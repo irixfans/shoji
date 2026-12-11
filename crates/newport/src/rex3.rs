@@ -63,6 +63,8 @@ pub mod drawmode0 {
     pub const COLOR_HOST: u32 = 1 << 6;
     pub const STOP_X: u32 = 1 << 8;
     pub const STOP_Y: u32 = 1 << 9;
+    /// Named in both the Linux and NetBSD headers; the shipped X server sets it on every stipple at draw depth 24.
+    pub const LENGTH32: u32 = 1 << 15;
     /// Each write to ZPATTERN's GO address draws one row, 1 bits in the colour, 0 bits left alone.
     pub const EN_ZPATTERN: u32 = 1 << 12;
 }

@@ -22,7 +22,7 @@ pub const SCC_LEN: u32 = 8;
 /// registers vector 21 (group 2 bit 5) and no write-register-2 vector (chips devices/int2, software expectation).
 const SCC_INTERRUPT: [u32; 3] = [2, 5, 0];
 /// The Z85C30's baud-rate input, 3.672 MHz, as IRIX and the Indigo's PROM use it: TC = (clock + 16 baud) / (32 baud) - 2 at x16.
-/// Whether it reaches the chip's PCLK pin or RTxC is unknown (chips devices/z85c30; Linux ip22zilog also uses 3.672 MHz).
+/// It arrives on RTxC (WR14 bit 1 clear in every shipped bring-up, inferred; chips devices/z85c30; Linux ip22zilog agrees on 3.672 MHz).
 pub const SCC_BAUD_CLOCK: u32 = 3_672_000;
 pub const SERIAL_NODE: &str = "scc";
 

@@ -2,7 +2,8 @@
 # usage: build.sh BOARD OUTDIR   Builds devarc for one machine in the toolchain image, then scans the code for instructions
 # outside MIPS IV (MIPS III for ip22: the Indy's R4400 lacks movz, movn, pref). BOARD is one of:
 #   ip27, ip35, ip30, o2   flash-BOARD.bin, a raw image from the reset vector (devarc-BOARD.elf is the ELF)
-#   ip27chain, ip35chain   layer-ip27.bin or layer-ip35.bin, the RAM image the chain loader's shim stages
+#   ip27chain, ip35chain, ip30chain, ip22chain   layer-ip27.bin, layer-ip35.bin, layer-ip30.bin or layer-ip22.bin, the RAM image the chain
+#                          loader's shim or the little-endian PROM's hand-over stages
 #   ip22                   layer-ip22.bin (the RAM image), stub.elf (the big-endian program SGI's PROM loads) and prom-patch.txt
 #                          (the reset-path patch and hook), and prom-patch-indigo2.txt, the same patch for the Indigo2's PROM
 #   o2prom                 flash-o2prom.bin, the O2 PROM's ARC segment, linked for RAM
@@ -25,8 +26,11 @@ cd "$here"
 export CARGO_TARGET_DIR=$out/target
 tgt=mipsel-devarc-none
 [ "$board" = ip22 ] && tgt=mipsel-devarc3-none
+[ "$board" = ip22chain ] && tgt=mipsel-devarc3-none
 feat=$board
 [ "$board" = ip27chain ] && feat=ip27,chain
+[ "$board" = ip30chain ] && feat=ip30,chain
+[ "$board" = ip22chain ] && feat=ip22,chain
 if [ "$board" = ip35chain ]; then
   # every IP35 board shares the 6.210 flash layout, so every stage image carries the way back to IRIX
   feat=ip35,chain,irix
@@ -40,6 +44,14 @@ if [ "$board" = ip27chain ]; then
   "$bin"/llvm-objcopy -O binary --only-section=.text* --only-section=.rodata* "$out/devarc-$board.elf" "$out/layer-ip27.bin"
   sh "$here/scan-isa.sh" "$bin"/llvm-objdump "$out/devarc-$board.elf"
   ls -l "$out/layer-ip27.bin"
+elif [ "$board" = ip30chain ]; then
+  "$bin"/llvm-objcopy -O binary --only-section=.text* --only-section=.rodata* "$out/devarc-$board.elf" "$out/layer-ip30.bin"
+  sh "$here/scan-isa.sh" "$bin"/llvm-objdump "$out/devarc-$board.elf"
+  ls -l "$out/layer-ip30.bin"
+elif [ "$board" = ip22chain ]; then
+  "$bin"/llvm-objcopy -O binary --only-section=.text* --only-section=.rodata* "$out/devarc-$board.elf" "$out/layer-ip22.bin"
+  sh "$here/scan-isa.sh" "$bin"/llvm-objdump "$out/devarc-$board.elf" mips3
+  ls -l "$out/layer-ip22.bin"
 elif [ "$board" = ip35chain ]; then
   "$bin"/llvm-objcopy -O binary --only-section=.text* --only-section=.rodata* "$out/devarc-$board.elf" "$out/layer-ip35.bin"
   sh "$here/scan-isa.sh" "$bin"/llvm-objdump "$out/devarc-$board.elf"

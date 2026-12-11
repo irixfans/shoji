@@ -8,26 +8,57 @@
 #![no_std]
 #![feature(asm_experimental_arch)]
 
+#[cfg(all(feature = "nt-handover", target_endian = "big"))]
+compile_error!("nt-handover is the little-endian build's: a big-endian PROM runs SGI's own start-up");
+#[cfg(all(not(feature = "nt-handover"), target_endian = "little"))]
+compile_error!("a little-endian build carries only the hand-over: build it with the nt-handover feature");
+
+#[cfg(feature = "nt-handover")]
+pub mod handover;
+#[cfg(all(feature = "nt-handover", target_endian = "little"))]
+pub mod le;
+
+// SGI's functions, rebuilt as the big-endian sequences they are: the little-endian image has none of them yet (README.md).
+#[cfg(target_endian = "big")]
 pub mod hw;
-#[cfg(feature = "os-type")]
+#[cfg(all(feature = "os-type", target_endian = "big"))]
 pub mod ostype;
 // One module per work package, named for the flash range it covers (see README.md).
+#[cfg(target_endian = "big")]
 pub mod pk_a;
+#[cfg(target_endian = "big")]
 pub mod pk_b;
+#[cfg(target_endian = "big")]
 pub mod pk_c;
+#[cfg(target_endian = "big")]
 pub mod pk_d;
+#[cfg(target_endian = "big")]
 pub mod pk_e;
+#[cfg(target_endian = "big")]
 pub mod pk_f;
+#[cfg(target_endian = "big")]
 pub mod pk_g;
+#[cfg(target_endian = "big")]
 pub mod pk_h;
+#[cfg(target_endian = "big")]
 pub mod pk_i;
+#[cfg(target_endian = "big")]
 pub mod pk_j;
+#[cfg(target_endian = "big")]
 pub mod pk_k;
+#[cfg(target_endian = "big")]
 pub mod pk_l;
+#[cfg(target_endian = "big")]
 pub mod pk_m;
+#[cfg(target_endian = "big")]
 pub mod pk_n;
+#[cfg(target_endian = "big")]
 pub mod pk_o;
+#[cfg(target_endian = "big")]
 pub mod pk_p;
+#[cfg(target_endian = "big")]
 pub mod pk_u;
+#[cfg(target_endian = "big")]
 pub mod pk_y;
+#[cfg(target_endian = "big")]
 pub mod pk_z;

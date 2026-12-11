@@ -15,6 +15,19 @@ pub fn display_name(vendor: u16, device: u16) -> &'static str {
     if (vendor, device) == CIRRUS { CIRRUS_NAME } else { VGA_NAME }
 }
 
+/// The Fuel's onboard ISP12160 has two buses, which are `scsi(0)` and `scsi(1)`; ISP1040 option cards number after them so the system disk keeps its path.
+pub const ONBOARD_BUSES: usize = 2;
+
+/// The ARC adapter number of the `card`th ISP1040 option card.
+pub const fn option_card_number(onboard: bool, card: usize) -> usize {
+    if onboard { ONBOARD_BUSES + card } else { card }
+}
+
+/// The tree name of SCSI adapter `number`: the onboard chip's buses name the ISP12160 (`ql12160`), the option cards the ISP1040 (the CD's `ql10wnt`).
+pub const fn scsi_name(onboard: bool, number: usize) -> &'static str {
+    if onboard && number < ONBOARD_BUSES { "QL12160" } else { "QL10WNT" }
+}
+
 /// The IOC3's UART registers from its BAR0: port A is the console and debugger port, port B is `ioc3ser`'s.
 pub const PORT_A: u32 = 0x2_0178;
 pub const PORT_B: u32 = 0x2_0170;
@@ -41,6 +54,14 @@ mod tests {
         for (v, d) in [(0x1234, 0x1111), (0x1013, 0x00a0), (0x5333, 0x8811)] {
             assert_eq!(display_name(v, d), "S3");
         }
+    }
+
+    #[test]
+    fn option_cards_on_a_fuel_number_after_the_onboard_chips_two_buses_and_keep_their_own_driver_name() {
+        assert_eq!((option_card_number(true, 0), option_card_number(true, 1)), (2, 3));
+        assert_eq!((option_card_number(false, 0), option_card_number(false, 1)), (0, 1));
+        assert_eq!((scsi_name(true, 0), scsi_name(true, 1), scsi_name(true, 2)), ("QL12160", "QL12160", "QL10WNT"));
+        assert_eq!(scsi_name(false, 0), "QL10WNT");
     }
 
     #[test]

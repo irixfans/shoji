@@ -12,7 +12,7 @@ fn writes(r: &Recorder) -> std::vec::Vec<(u64, u64)> {
         .collect()
 }
 
-const PCLK: u32 = PCLK_INDIGO_HZ;
+const PCLK: u32 = RTXC_INDIGO_HZ;
 
 fn cfg(baud: u32) -> Config {
     Config { baud, data_bits: 8, parity: Parity::None, stop: Stop::One }
@@ -111,6 +111,18 @@ fn eight_n_one_programs_what_the_prom_programs() {
 }
 
 #[test]
+fn the_baud_generator_stays_on_rtxc_through_every_wr14_write() {
+    let mut s = Sim::ioc2(PCLK);
+    let mut p = Port::new(Scc::IOC2.b, PCLK);
+    p.configure(&mut s, &cfg(9600)).unwrap();
+    assert_eq!(s.wr(false, 14) & regs::WR14_BRG_PCLK, 0);
+    p.set_baud(&mut s, 19_200).unwrap();
+    assert_eq!(s.wr(false, 14) & regs::WR14_BRG_PCLK, 0);
+    p.set_loopback(&mut s, true);
+    assert_eq!(s.wr(false, 14), regs::WR14_BRG_ENABLE | regs::WR14_LOOPBACK);
+}
+
+#[test]
 fn character_format_reaches_the_mode_and_size_fields() {
     let mut s = Sim::ioc2(PCLK);
     let mut p = Port::new(Scc::IOC2.a, PCLK);
@@ -139,7 +151,7 @@ fn a_bad_format_or_rate_writes_nothing() {
 
 #[test]
 fn the_rate_follows_the_pclk_the_port_was_given() {
-    for pclk in [PCLK_INDIGO_HZ, PCLK_IOC2_INTERNAL_HZ, PCLK_IOC2_INTERNAL_ALT_HZ] {
+    for pclk in [RTXC_INDIGO_HZ, PCLK_IOC2_INTERNAL_HZ, PCLK_IOC2_INTERNAL_ALT_HZ] {
         for baud in [1200, 9600, 19_200] {
             let mut s = Sim::ioc2(pclk);
             let mut p = Port::new(Scc::IOC2.b, pclk);

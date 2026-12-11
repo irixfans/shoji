@@ -1,6 +1,7 @@
 //! Indy (IP24) or Indigo2 (IP22) on iris, little-endian, entered by the stock PROM's hand-off: the PROM runs a small
 //! big-endian stub (`chainload/ip22`) that stages this image at physical 0x20000, moves a RAM bank to
-//! physical 0 and has the PROM's own byte-order routine restart the CPU little-endian into it. The
+//! physical 0 and has the PROM's own byte-order routine restart the CPU little-endian into it. With `chain` it is entered
+//! instead from the little-endian PROM rebuild (`ip22/prom`), which stages it at 0x411000 and describes RAM in a saved record. The
 //! console is the Z85C30 channel B, polled. Disks are found by probing the WD33C93A behind the HPC3
 //! and read through its DMA channel, by the same controller code the NT miniport uses.
 //!
@@ -44,7 +45,19 @@ const NAME: &str = "Indy (IP24)";
 #[cfg(feature = "indigo2")]
 const NAME: &str = "Indigo2 (IP22)";
 /// Banks 0 and 1 of 128 MiB, base-0 bank first, as the stub's MEMCFG leaves them.
+#[cfg(not(feature = "chain"))]
 const RAM_BYTES: u32 = 256 << 20;
+#[cfg(not(feature = "chain"))]
+fn ram_bytes() -> u32 {
+    RAM_BYTES
+}
+/// With the PROM's hand-over the size is the saved record's: the banks the PROM placed from physical 0.
+#[cfg(feature = "chain")]
+static RAM_TOTAL: Global<u32> = Global::new(0);
+#[cfg(feature = "chain")]
+fn ram_bytes() -> u32 {
+    *RAM_TOTAL.m()
+}
 /// CP0 Count at half of the 150 MHz R4400 model's clock.
 const COUNT_HZ: u32 = 75_000_000;
 /// The layer's image, stacks and the pages below stay out of NT's free memory: a restart re-enters
@@ -60,7 +73,6 @@ const SHADOW_BYTES: u32 = 1280 * 1024;
 const SHADOW_RESERVE: u32 = 2 << 20;
 #[cfg(not(feature = "newport"))]
 const SHADOW_RESERVE: u32 = 0;
-const SHADOW_PHYS: u32 = RAM_BYTES - SHADOW_RESERVE;
 /// The R4400SC's secondary cache, 1 MiB in the iris model (approximation: no document gives the module's size); the line comes
 /// from Config.SB. The R4600, R4700 and R5000 size theirs from EEPROM word 17, which the HAL decodes.
 const SC_BYTES: u32 = 1 << 20;
@@ -563,10 +575,10 @@ impl Platform for Ip22 {
         self.disks[i].as_mut().expect("a probed disk")
     }
     fn ram_map(&mut self) -> RamMap {
-        RamMap { ram_pages: RAM_BYTES >> 12, extra_first: 0, extra_pages: 0 }
+        RamMap { ram_pages: ram_bytes() >> 12, extra_first: 0, extra_pages: 0 }
     }
     fn ram(&mut self, phys: u32, len: u32) -> Option<&'static mut [u8]> {
-        (u64::from(phys) + u64::from(len) <= u64::from(RAM_BYTES))
+        (u64::from(phys) + u64::from(len) <= u64::from(ram_bytes()))
             .then(|| unsafe { core::slice::from_raw_parts_mut(kseg1(phys) as *mut u8, len as usize) })
     }
     /// Write back the primary D-cache and invalidate the I-cache by index, so what the loaders
@@ -605,6 +617,32 @@ fn trim(id: &[u8]) -> &str {
     core::str::from_utf8(id).unwrap_or("").trim_end_matches(|c: char| c == ' ' || c == '\0')
 }
 
+/// The saved-data record the PROM wrote, read a byte at a time, and the RAM it describes from physical 0.
+#[cfg(feature = "chain")]
+fn chained_ram() -> Option<u32> {
+    let base = 0xa000_0000 | chainload::ip22::RECORD_PHYS;
+    static COPY: Global<[u8; chainload::saved::MAX]> = Global::new([0; chainload::saved::MAX]);
+    let copy = COPY.m();
+    for (i, b) in copy.iter_mut().enumerate() {
+        *b = unsafe { read_volatile((base + i as u32) as *const u8) };
+    }
+    let r = match chainload::saved::Record::parse(copy) {
+        Ok(r) if r.board == chainload::saved::Board::Ip22 as u8 => r,
+        Ok(r) => {
+            arcfw::p!("saved record is for board {}, not an Indy or Indigo2: halted\n", r.board);
+            return None;
+        }
+        Err(e) => {
+            arcfw::p!("saved record refused: {:?}\n", e);
+            return None;
+        }
+    };
+    // the stage's pointers reach KSEG1 only, so RAM stops where the devices start
+    let total = r.ram_from_zero(|k| k == chainload::ip22::MEMORY_FREE).min(chainload::ip22::DEVICES_PHYS);
+    arcfw::p!("entered from the PROM: layer {} bytes, RAM {} MiB from its banks\n", r.header.layer_len, total >> 20);
+    (total >= 16 << 20).then_some(total as u32)
+}
+
 fn boot() -> ! {
     let plat = PLAT.m();
     install_vectors();
@@ -617,10 +655,15 @@ fn boot() -> ! {
     };
     scc_cmd(5, 0x68); // 8 bits, transmitter on
     fw::set_hooks(DevServices::for_platform(PLAT.m()), nv_store());
+    #[cfg(feature = "chain")]
+    match chained_ram() {
+        Some(total) => *RAM_TOTAL.m() = total,
+        None => loop {},
+    }
     plat.last = count();
     let cfg = config();
     arcfw::p!("\ndevarc: bring-up and diagnostics firmware\n");
-    arcfw::p!("board {}, CPU {}, RAM {} MiB\n", NAME, cpu_name(), RAM_BYTES >> 20);
+    arcfw::p!("board {}, CPU {}, RAM {} MiB\n", NAME, cpu_name(), ram_bytes() >> 20);
     arcfw::p!("[ip22] Config {:#x} (BE {}), MC CPUCTRL0 {:#x} (LITTLE {})\n", cfg, cfg >> 15 & 1, ctrl, ctrl >> 18 & 1);
     probe_ram();
     entry_state(cfg);
@@ -678,7 +721,7 @@ fn boot() -> ! {
         n += 1;
     }
     #[cfg(feature = "ramdisk")]
-    match crate::ramdisk::init(RAMDISK_PHYS, RAM_BYTES) {
+    match crate::ramdisk::init(RAMDISK_PHYS, ram_bytes()) {
         Some(d) => {
             arcfw::p!("RAM disk at {:#x}: {} KiB\n", RAMDISK_PHYS, d.len() / 1024);
             // the SCSI id of the bench disk NT's own miniport reads, so the ARC names match the stage's
@@ -691,22 +734,24 @@ fn boot() -> ! {
 
     let st = fw::stage();
     let shadow_pages = SHADOW_RESERVE >> 12;
-    st.layout = Layout {
-        ram_pages: fw::plat().ram_map().ram_pages,
-        ram_cap_pages: RAM_CAP_PAGES,
-        fixed: [
-            (0, 1, EXCEPTION_BLOCK),
-            (1, 2, SYSTEM_PARAMETER_BLOCK),
-            (2, PERMANENT_PAGES.0, FIRMWARE_TEMPORARY),
-            (PERMANENT_PAGES.0, PERMANENT_PAGES.1, FIRMWARE_PERMANENT),
-            ((RAM_BYTES >> 12) - shadow_pages, RAM_BYTES >> 12, FIRMWARE_PERMANENT),
-            (0, 0, 0),
-            (0, 0, 0),
-            (0, 0, 0),
-        ],
-        nfixed: if shadow_pages == 0 { 4 } else { 5 },
-        extra: (0, 0),
+    let top = ram_bytes() >> 12;
+    let mut fixed = [(0, 0, 0); 8];
+    let mut nfixed = 0;
+    let mut keep = |region: (u32, u32, u32)| {
+        fixed[nfixed] = region;
+        nfixed += 1;
     };
+    keep((0, 1, EXCEPTION_BLOCK));
+    keep((1, 2, SYSTEM_PARAMETER_BLOCK));
+    keep((2, PERMANENT_PAGES.0, FIRMWARE_TEMPORARY));
+    keep((PERMANENT_PAGES.0, PERMANENT_PAGES.1, FIRMWARE_PERMANENT));
+    // the layer itself, staged by the PROM, is firmware NT calls into
+    #[cfg(feature = "chain")]
+    keep((chainload::ip22::STAGING_PAGES.0, chainload::ip22::STAGING_PAGES.1, FIRMWARE_PERMANENT));
+    if shadow_pages != 0 {
+        keep((top - shadow_pages, top, FIRMWARE_PERMANENT));
+    }
+    st.layout = Layout { ram_pages: fw::plat().ram_map().ram_pages, ram_cap_pages: RAM_CAP_PAGES, fixed, nfixed, extra: (0, 0) };
     #[cfg(feature = "ramdisk")]
     if n != 0 {
         crate::ramdisk::reserve(&mut st.layout, RAMDISK_PHYS);
@@ -825,8 +870,8 @@ fn build_tree(st: &mut arcfw::stage::Stage, found: &[(u8, u8, [u8; 28], u32, u32
     let k = nvram::net_resources(&mut net, mac);
     t.add(Some(bus), CONTROLLER, NETWORK_CONTROLLER, IO, 0, "SEEQ8003", &net[..k]).expect("tree");
     // The SCC's channels; the HAL claims their ranges and the debugger's port so stock serial.sys leaves them alone (it stopped
-    // the first boot with STOP 0x1E on an unclaimed node). The Indigo2's INT2 layout is unknown, so only the Indy lists them.
-    #[cfg(not(feature = "indigo2"))]
+    // the first boot with STOP 0x1E on an unclaimed node). The Indigo2 wires the SCC to the same mappable bit behind local 0 bit 7
+    // in its INT2 at 0x1fbd9000 (chips devices/int2, software expectation), so it lists them as the Indy does.
     for n in 0..nodes::SCC_PORTS.len() {
         let mut ser = [0u8; 72];
         let k = nodes::serial_resources(&mut ser, n);
@@ -838,7 +883,7 @@ fn build_tree(st: &mut arcfw::stage::Stage, found: &[(u8, u8, [u8; 28], u32, u32
     #[cfg(feature = "newport")]
     {
         let mut disp = [0u8; 64];
-        let d = resource_list(&mut disp, &[], &[1, 0x1f0f_0000, 1280, 1024, 8, 8, 0, SHADOW_PHYS, SHADOW_BYTES, cfg!(feature = "indigo2") as u32]);
+        let d = resource_list(&mut disp, &[], &[1, 0x1f0f_0000, 1280, 1024, 8, 8, 0, ram_bytes() - SHADOW_RESERVE, SHADOW_BYTES, cfg!(feature = "indigo2") as u32]);
         // Setup takes the first display controller and maps its identifier through the OEM CD's [Map.Display]. The miniport and the
         // HAL read this node's data; no stand-in node goes ahead of it.
         for (key, id) in nodes::DISPLAY_NODES.iter().enumerate() {

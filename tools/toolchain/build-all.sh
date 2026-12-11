@@ -6,7 +6,7 @@
 #            check of import names against the ddk40x libraries)
 #   images   HAL, driver and spike images with their image checks: needs the NT kits
 #   all      both (the default)
-# or single steps: tooling host-tests firmware devarc ip27prom io6prom ip30prom ip35prom ip24prom hals-x86 loader-x86 drivers-x86 hals drivers spike. Three more commands build the
+# or single steps: tooling host-tests firmware devarc ip27prom io6prom ip30prom ip35prom ip24prom ip32prom hals-x86 loader-x86 drivers-x86 hals drivers spike. Three more commands build the
 # images: `image` (the toolchain), `kits-image` (layers the kits on it, mounting the mirror at
 # NT_KITS for that one build) and `ia64-image` (layers the IA-64 GCC, and rustc patched for ia64 with its GCC
 # backend, on it; about 1.5 hours and 10 GB in WORK_DIR). The IA-64 spike steps run in that image, built
@@ -23,14 +23,19 @@
 # `ip27prom-sgi`, in no group, builds the IP27 CPU PROM at SGI's addresses (build.sh --layout sgi) for reference; the free layout is the main build.
 # IP27PROM_PAYLOAD, the path of promkit's unpacked ip27prom.bin, lets the ip27prom step also run the differential scenarios;
 # IP27PROM_MUTATION=skip or a comma list of offsets scopes its mutation test for a package build
-# (tools/ip27prom-diff) against the ELF it builds; without it they skip. IP35PROM_PAYLOAD, promkit's ip35prom.bin, does the same
+# (tools/promdiff) against the ELF it builds. IP35PROM_PAYLOAD, promkit's ip35prom.bin, does the same
 # for the ip35prom step, IP24PROM_PAYLOAD, the Indy's 512 KiB ip24prom-5.3revB10.bin, for the ip24prom step, IP30PROM_PAYLOAD
-# (promkit's image.bin of IP30prom.bin) for the ip30prom step and IO6PROM_PAYLOAD, the base I/O monitor's ELF that
-# `tools/pack/baseio.py extract` writes, for the io6prom step.
+# (promkit's image.bin of IP30prom.bin) for the ip30prom step, IP32PROM_PAYLOAD, promkit's unpack directory of the O2's 4.18 image,
+# for the ip32prom step and IO6PROM_PAYLOAD, the base I/O monitor's ELF that the ip27prom.bin payload
+# carries (`tools/pack/baseio.py extract PAYLOAD OUT.elf`), for the io6prom step.
+# On the host each of them that is not set defaults to its image on Launcher's test bench (TESTBENCH, default
+# /path/to/nvme/origami/testbench: ip27/ip27prom.payload.bin, ip27/io6prom.elf, ip30/ip30prom.payload.bin, ip35/ip35prom.payload.bin,
+# ip24/ip24prom-5.3revB10.bin, ip32/prom-unpack) when the file is there, so a landing runs every PROM's scenarios. A variable that is set wins, and set to
+# nothing it skips that PROM's scenarios, which print that they skipped.
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../.." && pwd)
-CHECK="tooling host-tests firmware devarc ip27prom io6prom ip30prom ip35prom ip24prom hals-x86 loader-x86 drivers-x86"
+CHECK="tooling host-tests firmware devarc ip27prom io6prom ip30prom ip35prom ip24prom ip32prom hals-x86 loader-x86 drivers-x86"
 IMAGES="hals drivers spike"
 REFERENCE="ip27prom-sgi"
 IA64="ia64-efi ia64-tables ia64-abi ia64-probe ia64-sintwo ia64-drv"
@@ -73,7 +78,7 @@ BC=/src/tools/buildcache/buildcache
 
 in_tooling() {
   export PYTHONDONTWRITEBYTECODE=1
-  (cd /src/tools/pack && python3 -m unittest test_pack test_overlay test_funcmap test_asmgen test_ip27pack test_dualpack test_baseio test_lzmatune test_datamap test_freelink)
+  (cd /src/tools/pack && python3 -m unittest test_pack test_overlay test_funcmap test_asmgen test_ip27pack test_layerslot test_dualpack test_baseio test_lzmatune test_datamap test_freelink)
   (cd /src/tools/pack/elite && python3 -m unittest test_mipsplit)
   (cd /src/tools/pack/elite && python3 -m unittest test_cm)
   (cd /src/tools/pack/elite && python3 -m unittest test_elite)
@@ -93,15 +98,17 @@ in_tooling() {
   (cd /src/tools/bootcheck && python3 -m unittest test_bootcheck test_o2play test_videorec test_stage_build test_memwatch test_serialtest)
   (cd /src/tools/bootcheck/envtest && CARGO_TARGET_DIR=/w/target-envtest cargo test --offline)
   (cd /src/tools/os-type-nt && CARGO_TARGET_DIR=/w/target-os-type cargo test --offline)
-  (cd /src/ip22/prom/tools && python3 -m unittest test_ostype)
+  (cd /src/ip22/prom/tools && python3 -m unittest test_ostype test_handover test_mkflash)
+  (cd /src/ip30/prom/tools && python3 -m unittest test_handover test_mkflash)
   python3 -I /src/chainload/ip22/test_mkchip.py
   (cd /src/ip30/setup && python3 -m unittest)
   (cd /src/ip32/setup && python3 -m unittest)
-  (cd /src/devarc && python3 -m unittest test_o2_cache_keys test_o2_serial_nodes test_o2_byte_order test_o2_cold_reset test_flash_lane test_ip27_park test_ip30_park test_ip35_park test_prelude)
+  (cd /src/ip32/smoke && python3 -m unittest)
+  (cd /src/devarc && python3 -m unittest test_o2_cache_keys test_o2_serial_nodes test_o2_net_node test_o2prom_clock test_o2_byte_order test_o2_cold_reset test_flash_lane test_ip27_park test_ip30_park test_ip35_park test_prelude test_run_iris)
   for d in crime kona odsy; do (cd /src/drivers/$d && python3 -m unittest test_oemsetup); done
   (cd /src/drivers/mgras && python3 -m unittest test_display_inf)
   python3 -I /src/tools/bootcheck/bootcheck lint
-  (cd /src/devarc && python3 -m unittest test_ip35_park test_ip30_command test_ip30_park test_ip30_pciassign test_ip30_serial_nodes test_ip30_tree test_ip30_xio)
+  (cd /src/devarc && python3 -m unittest test_ip22_serial_nodes test_ip35_park test_ip35_nodes test_ip35_serial_nodes test_ip30_command test_ip30_park test_ip30_pciassign test_ip30_serial_nodes test_ip30_tree test_ip30_xio)
   (cd /src/ip30/setup && python3 -m unittest test_setup)
   (cd /src/tools/bootslot && python3 -m unittest test_bootslot)
   (cd /src/tools/prommerge && python3 -m unittest test_prommerge)
@@ -114,12 +121,13 @@ in_tooling() {
   python3 -I /src/tools/toolchain/test_cargo_units.py
   python3 -I /src/tools/toolchain/test_build_all.py
   python3 -I /src/tools/toolchain/test_ship_features.py
+  python3 -I /src/tools/toolchain/test_linkpad.py
   (cd /src/tools/landing-steps && python3 -m unittest test_landing_steps)
   (cd /src/tools/lint-mmio && python3 -m unittest test_lint_mmio)
   python3 -I /src/tools/lint-mmio/lint-mmio
   (cd $P/tools && python3 -m unittest test_post1_harness)
   (cd $P/tools && python3 -m unittest test_alt_copy_qemu)
-  (cd /src/tools/ip27prom-diff && python3 -m unittest test_harness test_discover)
+  (cd /src/tools/promdiff && python3 -m unittest test_harness test_discover test_o2)
   python3 $P/tools/check_modules.py $P/firmware-modules.json
 }
 
@@ -128,6 +136,7 @@ in_host_tests() {
   # the Origin 200 spike branch's lane model, in the crates that carry it
   sh /src/tools/toolchain/test-host.sh . -p bridge -p ioc3 --features bridge/spike-model,ioc3/spike-model
   sh /src/tools/toolchain/test-host.sh .
+  sh /src/tools/odsy-modes/test.sh
   # the chip crates that run in a driver must also build no_std for the NT target
   (cd /w/t && . /src/tools/toolchain/shared-target.sh && shared_target /w/target-nt-chip /src/Cargo.lock release mipsel-nt-coff && cargo build -p gr2 -p kona -p odsy -p mgras --release --target /src/tools/toolchain/mipsel-nt-coff.json -Zbuild-std=core -Zjson-target-spec)
 }
@@ -176,7 +185,7 @@ free_link_check() {
   python3 -I /src/tools/pack/freelink.py check "$port" "$payload" "$d/$port.free.img" "$d/$port.free.map" "$elf"
   (cd /src/tools/pack && env "${up}PROM_PAYLOAD=$payload" "${up}PROM_FREE_ELF=$elf" python3 -m unittest -v "test_freelink.Committed.test_$port")
   for only in "$@"; do
-    python3 -W ignore -I /src/tools/ip27prom-diff/run.py --machine "$port" --free --only "$only" "$payload" "$elf" | tail -1
+    python3 -W ignore -I /src/tools/promdiff/run.py --machine "$port" --free --only "$only" "$payload" "$elf" | tail -1
     [ "${PIPESTATUS[0]}" = 0 ] || return 1
   done
 }
@@ -197,9 +206,13 @@ in_ip27prom() {
   sh /src/ip27/prom/build.sh /w/out/ip27prom
   sh /src/ip27/prom/unpack/build.sh /w/out/ip27unpack
   (cd /src/tools/pack && IP27PROM_FREE_ELF=$elf IP27UNPACK_ELF=/w/out/ip27unpack/ip27unpack.elf python3 -m unittest -v test_ip27pack)
-  (cd /src/tools/ip27prom-diff && IP27PROM_ELF=$elf python3 -m unittest -v test_harness.PayloadTests)
+  (cd /src/tools/promdiff && IP27PROM_ELF=$elf python3 -m unittest -v test_harness.PayloadTests)
   [ -z "${IP27PROM_PAYLOAD:-}" ] || python3 -I /src/tools/pack/datamap.py check "$IP27PROM_PAYLOAD" /src/ip27/prom/data.txt $elf
-  [ -z "${IP27PROM_PAYLOAD:-}" ] || free_link_check ip27 "$IP27PROM_PAYLOAD" $elf ""
+  # the scenarios on this ELF's free image already ran in PayloadTests above, under the same rule
+  [ -z "${IP27PROM_PAYLOAD:-}" ] || free_link_check ip27 "$IP27PROM_PAYLOAD" $elf
+  # the ship build (os-type, nt-handover) runs the same checks: its hand-over code must not move what the scenarios pin
+  sh /src/ip27/prom/build.sh --features os-type,nt-handover /w/out/ip27prom-nt
+  [ -z "${IP27PROM_PAYLOAD:-}" ] || free_link_check ip27 "$IP27PROM_PAYLOAD" /w/out/ip27prom-nt/ip27prom.elf ""
   le_free_link ip27 /w/out/ip27prom-le-nt ip27prom-le.elf os-type,nt-handover
   le_free_link ip27 /w/out/ip27prom-le ip27prom-le.elf
 }
@@ -209,7 +222,7 @@ in_ip27prom() {
 in_ip27prom_sgi() {
   export PYTHONDONTWRITEBYTECODE=1
   sh /src/ip27/prom/build.sh --layout sgi /w/out/ip27prom-sgi
-  (cd /src/tools/ip27prom-diff && IP27PROM_LAYOUT=sgi IP27PROM_ELF=/w/out/ip27prom-sgi/ip27prom-sgi.elf python3 -m unittest -v test_harness.PayloadTests)
+  (cd /src/tools/promdiff && IP27PROM_LAYOUT=sgi IP27PROM_ELF=/w/out/ip27prom-sgi/ip27prom-sgi.elf python3 -m unittest -v test_harness.PayloadTests)
   [ -z "${IP27PROM_PAYLOAD:-}" ] || python3 -I /src/tools/pack/datamap.py check "$IP27PROM_PAYLOAD" /src/ip27/prom/data.txt /w/out/ip27prom-sgi/ip27prom-sgi.elf
 }
 
@@ -218,7 +231,7 @@ in_io6prom() {
   export PYTHONDONTWRITEBYTECODE=1
   sh /src/ip27/baseio/build.sh /w/out/io6prom
   if [ -n "${IO6PROM_PAYLOAD:-}" ]; then
-    python3 -W ignore /src/tools/ip27prom-diff/run.py --machine io6 "$IO6PROM_PAYLOAD" /w/out/io6prom/io6prom.elf
+    python3 -W ignore /src/tools/promdiff/run.py --machine io6 "$IO6PROM_PAYLOAD" /w/out/io6prom/io6prom.elf
   else
     echo "io6prom: IO6PROM_PAYLOAD not set, the differential scenarios skip"
   fi
@@ -229,10 +242,13 @@ in_ip30prom() {
   export PYTHONDONTWRITEBYTECODE=1
   sh /src/ip30/prom/build.sh /w/out/ip30prom
   if [ -n "${IP30PROM_PAYLOAD:-}" ]; then
-    python3 -W ignore /src/tools/ip27prom-diff/run.py --machine ip30 "$IP30PROM_PAYLOAD" /w/out/ip30prom/ip30prom.elf
+    python3 -W ignore /src/tools/promdiff/run.py --machine ip30 "$IP30PROM_PAYLOAD" /w/out/ip30prom/ip30prom.elf
   else
     echo "ip30prom: IP30PROM_PAYLOAD not set, the differential scenarios skip"
   fi
+  # the little-endian image: the reset path and the hand-over to the ARC layer (it holds none of SGI's functions)
+  sh /src/ip30/prom/build.sh --order le /w/out/ip30prom-le
+  (cd /src/ip30/prom/tools && IP30PROM_LE_ELF=/w/out/ip30prom-le/ip30prom-le.elf python3 -m unittest test_le_smoke)
 }
 
 # the IP35 CPU PROM rebuild: builds, and the differential scenarios run against SGI's payload when the user supplies it
@@ -241,12 +257,20 @@ in_ip35prom() {
   sh /src/ip35/prom/build.sh /w/out/ip35prom
   if [ -n "${IP35PROM_PAYLOAD:-}" ]; then
     python3 -I /src/tools/pack/datamap.py check "$IP35PROM_PAYLOAD" /src/ip35/prom/data.txt /w/out/ip35prom/ip35prom.elf
-    python3 -W ignore /src/tools/ip27prom-diff/run.py --machine ip35 "$IP35PROM_PAYLOAD" /w/out/ip35prom/ip35prom.elf
+    python3 -W ignore /src/tools/promdiff/run.py --machine ip35 "$IP35PROM_PAYLOAD" /w/out/ip35prom/ip35prom.elf
   else
     echo "ip35prom: IP35PROM_PAYLOAD not set, the differential scenarios skip"
   fi
   sh /src/ip35/prom/build.sh --layout free /w/out/ip35prom-free
   [ -z "${IP35PROM_PAYLOAD:-}" ] || free_link_check ip35 "$IP35PROM_PAYLOAD" /w/out/ip35prom-free/ip35prom-free.elf ""
+  # the ship build (os-type, nt-handover): the same checks, at SGI's addresses and in the free layout
+  sh /src/ip35/prom/build.sh --features os-type,nt-handover /w/out/ip35prom-nt
+  sh /src/ip35/prom/build.sh --layout free --features os-type,nt-handover /w/out/ip35prom-free-nt
+  if [ -n "${IP35PROM_PAYLOAD:-}" ]; then
+    python3 -I /src/tools/pack/datamap.py check "$IP35PROM_PAYLOAD" /src/ip35/prom/data.txt /w/out/ip35prom-nt/ip35prom.elf
+    python3 -W ignore /src/tools/promdiff/run.py --machine ip35 "$IP35PROM_PAYLOAD" /w/out/ip35prom-nt/ip35prom.elf
+    free_link_check ip35 "$IP35PROM_PAYLOAD" /w/out/ip35prom-free-nt/ip35prom-free.elf ""
+  fi
   le_free_link ip35 /w/out/ip35prom-le-free-nt ip35prom-le-free.elf os-type,nt-handover
   le_free_link ip35 /w/out/ip35prom-le-free ip35prom-le-free.elf
 }
@@ -256,9 +280,24 @@ in_ip24prom() {
   export PYTHONDONTWRITEBYTECODE=1
   sh /src/ip22/prom/build.sh /w/out/ip24prom
   if [ -n "${IP24PROM_PAYLOAD:-}" ]; then
-    python3 -W ignore /src/tools/ip27prom-diff/run.py --machine ip24 "$IP24PROM_PAYLOAD" /w/out/ip24prom/ip24prom.elf
+    python3 -W ignore /src/tools/promdiff/run.py --machine ip24 "$IP24PROM_PAYLOAD" /w/out/ip24prom/ip24prom.elf
   else
     echo "ip24prom: IP24PROM_PAYLOAD not set, the differential scenarios skip"
+  fi
+  sh /src/ip22/prom/build.sh --order le /w/out/ip24prom-le
+  (cd /src/ip22/prom/tools && IP24PROM_LE_ELF=/w/out/ip24prom-le/ip24prom-le.elf python3 -m unittest test_le_smoke)
+}
+
+# the O2 PROM rebuild (the first-stage loader, post1 and the firmware): builds, and the differential scenarios run against SGI's segments
+# when the user supplies promkit's unpack of the 4.18 image
+in_ip32prom() {
+  export PYTHONDONTWRITEBYTECODE=1
+  for c in sloader post1 firmware; do sh $TC/build.sh $c mips-r5000-none /w/out/ip32prom/$c; done
+  if [ -n "${IP32PROM_PAYLOAD:-}" ]; then
+    python3 -W ignore -I /src/tools/promdiff/run.py --machine ip32 "$IP32PROM_PAYLOAD" /w/out/ip32prom || return 1
+    python3 -W ignore -I /src/tools/promdiff/run.py --machine ip32fw "$IP32PROM_PAYLOAD" /w/out/ip32prom
+  else
+    echo "ip32prom: IP32PROM_PAYLOAD not set, the differential scenarios skip"
   fi
 }
 
@@ -277,10 +316,18 @@ in_devarc() {
   FEATURES=,fuel,vpro sh /src/devarc/build.sh ip35chain /w/out/devarc-ip35chain-fuel-vpro
   FEATURES=,vpro sh /src/devarc/build.sh ip30 /w/out/devarc-ip30-vpro
   FEATURES=,impact sh /src/devarc/build.sh ip30 /w/out/devarc-ip30-impact
+  sh /src/devarc/build.sh ip30chain /w/out/devarc-ip30chain
+  FEATURES=,vpro sh /src/devarc/build.sh ip30chain /w/out/devarc-ip30chain-vpro
+  FEATURES=,impact sh /src/devarc/build.sh ip30chain /w/out/devarc-ip30chain-impact
   sh /src/chainload/ip35/build.sh /w/out/chainload-ip35
   FEATURES=,newport sh /src/devarc/build.sh ip22 /w/out/devarc-ip22
   python3 -I /src/chainload/ip22/test_hook.py /w/out/devarc-ip22/prom-patch.txt /w/out/devarc-ip22/prom-patch-indigo2.txt
   FEATURES=,newport,indigo2 sh /src/devarc/build.sh ip22 /w/out/devarc-ip22-indigo2
+  FEATURES=,newport sh /src/devarc/build.sh ip22chain /w/out/devarc-ip22chain
+  FEATURES=,gr2,indigo2 sh /src/devarc/build.sh ip22chain /w/out/devarc-ip22chain-indigo2-gr2
+  # the layer reads the saved record the Indy's little-endian PROM writes
+  sh /src/ip22/prom/build.sh --order le /w/out/ip24prom-le
+  (cd /src/ip22/prom/tools && IP24PROM_LE_ELF=/w/out/ip24prom-le/ip24prom-le.elf IP24PROM_LAYER=/w/out/devarc-ip22chain/layer-ip22.bin python3 -m unittest test_le_smoke.WithTheLayer)
   FEATURES=,gr2,indigo2 sh /src/devarc/build.sh ip22 /w/out/devarc-ip22-indigo2-gr2
   FEATURES=,newport,ramdisk sh /src/devarc/build.sh ip22 /w/out/devarc-ip22-ram
   sh /src/devarc/build.sh o2 /w/out/devarc-o2
@@ -469,6 +516,18 @@ build_ia64() {
 }
 die() { echo "build-all: $*" >&2; exit 1; }
 
+# The user's PROM images on the test bench: a variable that is set, even to nothing, wins over the image of its name.
+bench=${TESTBENCH:-/path/to/nvme/origami/testbench}
+default_payload() { [ -n "${!1+x}" ] || [ ! -e "$2" ] || { export "$1=$2"; echo "$1 defaults to $2"; }; }
+default_payloads() {
+  default_payload IP27PROM_PAYLOAD "$bench/ip27/ip27prom.payload.bin"
+  default_payload IO6PROM_PAYLOAD "$bench/ip27/io6prom.elf"
+  default_payload IP30PROM_PAYLOAD "$bench/ip30/ip30prom.payload.bin"
+  default_payload IP35PROM_PAYLOAD "$bench/ip35/ip35prom.payload.bin"
+  default_payload IP24PROM_PAYLOAD "$bench/ip24/ip24prom-5.3revB10.bin"
+  default_payload IP32PROM_PAYLOAD "$bench/ip32/prom-unpack"
+}
+
 # Without -w, use Launcher's throwaway root, not the small shared /tmp tmpfs that unflagged builds filled.
 if [ -z "$work" ]; then
   root=$(cat "${XDG_CONFIG_HOME:-$HOME/.config}/origami/throwaway-root" 2>/dev/null || true)
@@ -478,6 +537,7 @@ fi
 mkdir -p "$work"
 work=$(cd "$work" && pwd)
 echo "work directory $work"
+default_payloads
 
 python3 -I "$here/../buildcache/buildcache" trim >&2 || true
 todo=()
@@ -543,6 +603,7 @@ payload_mounts() {
   [ -z "${IP30PROM_PAYLOAD:-}" ] || mounts="$mounts -v $IP30PROM_PAYLOAD:/ip30prom.bin:ro -e IP30PROM_PAYLOAD=/ip30prom.bin"
   [ -z "${IP35PROM_PAYLOAD:-}" ] || mounts="$mounts -v $IP35PROM_PAYLOAD:/ip35prom.bin:ro -e IP35PROM_PAYLOAD=/ip35prom.bin"
   [ -z "${IP24PROM_PAYLOAD:-}" ] || mounts="$mounts -v $IP24PROM_PAYLOAD:/ip24prom.bin:ro -e IP24PROM_PAYLOAD=/ip24prom.bin"
+  [ -z "${IP32PROM_PAYLOAD:-}" ] || mounts="$mounts -v $IP32PROM_PAYLOAD:/ip32prom:ro -e IP32PROM_PAYLOAD=/ip32prom"
 }
 
 logs=$work/logs
@@ -551,7 +612,7 @@ rm -f "$logs"/*.done "$logs"/*.start  # a job is over only when this run says so
 job_name() { echo "${1//[:\/]/_}"; }
 
 # usage: run_job JOB STREAM   Runs JOB in its container: its log is $logs/NAME.log, and $logs/NAME.done holds the exit code and the end time
-# when it is over. With STREAM the output also goes to the terminal as it comes.
+# when it is over. With STREAM the output also goes to the terminal as it comes. A job that passed keeps only its out/ (see below).
 run_job() {
   local job=$1 stream=$2 name img mounts jobdir=$work rc
   name=$(job_name "$job")
@@ -570,6 +631,8 @@ run_job() {
     rc=1
     [ -z "$stream" ] || cat "$logs/$name.log"
   fi
+  # A job that passed keeps only its out/ until the merge: its Wine prefix clone alone is over 600 MB, so keeping every job's directory held about 35 GB.
+  if [ $private = 1 ] && [ "$rc" = 0 ]; then find "$jobdir" -mindepth 1 -maxdepth 1 ! -name out -exec rm -rf {} +; fi
   echo "$rc $(date +%s)" > "$logs/$name.done"
 }
 

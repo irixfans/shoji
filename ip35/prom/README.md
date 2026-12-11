@@ -33,7 +33,7 @@ window). `promkit unpack` of `ip35prom.img` (sha256 `d74b4b7e...`) gives it (sha
 | `tools/console_stops.py` | finds the RAM console text of a stock capture and cuts the trace at a line (slice 4 on; the plugin's text stop sees only the shared data page) |
 | `tools/genpk.py` | writes functions of the payload as `naked_asm` items that assemble to SGI's bytes (names, labels, `fn_` calls) |
 | `../../tools/compare` | captures a run on QEMU's `origin300` (`scenario.py --machine origin300`) and compares two traces |
-| `../../tools/ip27prom-diff` | the Unicorn differential harness (`run.py --machine ip35`, `scenarios_ip35.py`) |
+| `../../tools/promdiff` | the Unicorn differential harness (`run.py --machine ip35`, `scenarios_ip35.py`) |
 
 ```sh
 promkit unpack ip35prom.img --out UNPACK          # sgi-retools; 6.210 is sha256 d74b4b7e...
@@ -85,7 +85,7 @@ The `naked_asm` modules in the table above are generated from SGI's bytes. They 
 
 `build.sh --features os-type OUTDIR` builds the ship image: the stock build plus the `os_type` early check of [os-type](../../docs/designs/os-type.md#12-the-origins-cpu-prom-side-as-built-2026-12-04) (`src/ostype.rs`, hooked behind the same feature). Without the feature the build, and so every scenario, is unchanged. With the byte at NVRAM `0x7c00` set to 1 in the Origin 300 family's table and a big-endian start, the PROM clears mode-word bit 15 in the node flash and restarts once; it never writes a second time. On this port the check is wired at the start of the base I/O segment loader but never reads a table on the Origin 300 model, whose console is the L1 (open: it needs the base I/O board's window, which this rebuild does not look up in Rust). Host tests: `ip27/prom/tools/test_ostype.py` (both ports); the model run is `tools/bootcheck/ostype-prom`.
 
-`build.sh --order le --features nt-handover OUTDIR` builds the little-endian ship image with the NT hand-over (`src/handover.rs`, [authentic-firmware section 1.3](../../docs/designs/authentic-firmware.md#13-the-rebuilt-proms-own-hand-over-ip27-and-ip35)): where the PROM would load the big-endian base I/O monitor it copies the ARC layer from the flash tail slot to RAM, writes the chain loader's `NTCL` record from the Bedrock's memory configuration, starts the other processors through the restart blocks (`reset::launch_slave_task`) and enters the layer. It refuses with a console line and carries on as the PROM would when the slot holds no whole record, the layer's byte sum differs or the memory configuration leaves no RAM under the staging area. The restart-block protocol and the slot are inferred; no guest has run it. Host tests: `ip27/prom/tools/test_ostype.py` (both ports); the build is checked by `build-all.sh`'s `ip35prom` step.
+`build.sh --order le --features nt-handover OUTDIR` builds the little-endian ship image with the NT hand-over (`src/handover.rs`, [authentic-firmware section 1.3](../../docs/designs/authentic-firmware.md#13-the-rebuilt-proms-own-hand-over-ip27-and-ip35)): where the PROM would load the big-endian base I/O monitor it copies the ARC layer from the slot `tools/pack/layerslot.py attach` writes after the payload (table at `0x1686c0`, record page and layer at `0x169000`) to RAM, writes the chain loader's `NTCL` record from the Bedrock's memory configuration, starts the other processors through the restart blocks (`reset::launch_slave_task`) and enters the layer. It refuses with a console line and carries on as the PROM would when the slot holds no whole record, the layer's byte sum differs or the memory configuration leaves no RAM under the staging area. The restart-block protocol is inferred, and so is that the flash past the payload is free for the slot; no guest has run it. Host tests: `ip27/prom/tools/test_ostype.py` (both ports); the build is checked by `build-all.sh`'s `ip35prom` step.
 
 ## Fast loop
 
@@ -136,7 +136,7 @@ places them (`fixed.txt` stays at SGI's offsets; the rest goes best-fit into the
 a second pass links them there with `PROM_LAYOUT=free` (`build.rs`: `fn_<offset>` and `k1_fn_<offset>` name our section).
 `freelink.py image` lays the ELF over the user's payload (`datamap.py` data at SGI's offsets, every code pointer and vector
 `j` word rewritten, a pointer table our code never reads left as SGI's bytes) and writes the address map that
-`tools/compare` reads (`--link-map`); `freelink.py check` fails unless image and map agree. `ip27prom-diff/run.py --free`
+`tools/compare` reads (`--link-map`); `freelink.py check` fails unless image and map agree. `promdiff/run.py --free`
 runs the differential scenarios on that image. `fixed.txt` (`freelink.py pinned ELF` writes it): the vector area, the reset
 code, and the cache-line walk at `0x4980` with the code it jumps into, every function linked at or called through the reset-vector alias, and everything `pre_copy.txt` lists. A function
 outside the first group stays at SGI's offset while its code fits SGI's span and moves once it outgrew it. The default

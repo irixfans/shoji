@@ -75,6 +75,69 @@ pub fn handoff_block(scsihostid: u32) -> [u32; 9] {
     [HANDOFF_MAGIC, LAYER_ENTRY, 0, 0, 0, LAYER_STACK, LAYER_STATUS, 0, scsihostid]
 }
 
+// ---- the little-endian PROM's hand-over (`ip22/prom`, feature `nt-handover`)
+
+pub use crate::ip27::{LAYER_MAX, LAYER_PHYS as STAGED_LAYER_PHYS, MEMORY_FREE, RECORD_MAX, RECORD_PHYS, STAGING_PAGES};
+
+/// The slot table (`tools/pack/layerslot.py`) follows the reset path in the PROM's flash (the 512 KiB part of the IP24 image; the
+/// little-endian image holds no SGI code). It names the flash that holds the record page and then the layer, which the packer puts
+/// after the table. The layer is the same `devarc` build, linked at the staging address.
+pub const SLOT_TABLE: u32 = 0x1_0000;
+pub const BLOB_FLASH: u32 = 0x1_0100;
+pub const SLOT_PAGE: u32 = 0x200;
+pub const FLASH_BYTES: u32 = 0x8_0000;
+pub const LAYER_ENTRY_STAGED: u32 = 0xa000_0000 | STAGED_LAYER_PHYS;
+
+/// The MC's memory configuration registers as a little-endian CPU reads them: the doubleword's even word (`MEMCFG0` is the big-endian
+/// view's `0xbfa000c4`, `MEMCFG1` `0xbfa000cc`; the CPU control register is the same rule, `0xbfa00004` to `0xbfa00000`).
+pub const MEMCFG0_LE: u32 = 0xbfa0_00c0;
+pub const MEMCFG1_LE: u32 = 0xbfa0_00c8;
+
+/// A bank's 16-bit word: bits 7:0 the base in 4 MiB units, 12:8 the size code (`code + 1` units), 13 valid, 14 sub-bank. Bank 0 is the
+/// high half of MEMCFG0, bank 1 its low half, banks 2 and 3 the halves of MEMCFG1 (MC specification 5.12; established).
+pub const BANK_VALID: u16 = 1 << 13;
+const BASE_MASK: u16 = 0xff;
+const UNIT: u64 = 4 << 20;
+/// The devices start here; no RAM window may cross it (the stock PROM places later RAM at `0x20000000`).
+pub const DEVICES_PHYS: u64 = 0x1f00_0000;
+pub const SECOND_RUN_PHYS: u64 = 0x2000_0000;
+
+pub const fn halves(memcfg0: u32, memcfg1: u32) -> [u16; 4] {
+    [(memcfg0 >> 16) as u16, memcfg0 as u16, (memcfg1 >> 16) as u16, memcfg1 as u16]
+}
+
+pub const fn words(h: [u16; 4]) -> (u32, u32) {
+    ((h[0] as u32) << 16 | h[1] as u32, (h[2] as u32) << 16 | h[3] as u32)
+}
+
+/// The bank's window in bytes, 0 when its valid bit is clear.
+pub const fn bank_bytes(h: u16) -> u64 {
+    if h & BANK_VALID == 0 { 0 } else { (((h >> 8) & 0x1f) as u64 + 1) * UNIT }
+}
+
+/// The `(first page, pages)` of each valid bank where its base puts it.
+pub fn banks(h: [u16; 4]) -> impl Iterator<Item = (u32, u32)> {
+    h.into_iter().filter(|w| w & BANK_VALID != 0).map(|w| ((((w & BASE_MASK) as u64 * UNIT) >> 12) as u32, (bank_bytes(w) >> 12) as u32))
+}
+
+/// Where the banks go so RAM answers at physical 0, as NT's loaders need: packed from 0 in bank order, a window that would cross the
+/// devices moved to `0x20000000` (where the stock PROM starts a second run). Inferred: the base field is writable (the stub writes it).
+pub fn place(mut h: [u16; 4]) -> [u16; 4] {
+    let mut at = 0u64;
+    for w in h.iter_mut() {
+        let size = bank_bytes(*w);
+        if size == 0 {
+            continue;
+        }
+        if at < DEVICES_PHYS && at + size > DEVICES_PHYS {
+            at = SECOND_RUN_PHYS;
+        }
+        *w = (*w & !BASE_MASK) | (at / UNIT) as u16;
+        at += size;
+    }
+    h
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -130,5 +193,53 @@ mod tests {
         // MEMCFG0 low half is bank 0, high half bank 1: bank 1's base field is 0
         assert_eq!(MEMCFG0 >> 16 & 0xff, 0x20);
         assert_eq!(MEMCFG0 & 0xff, 0);
+    }
+    #[test]
+    fn a_bank_word_decodes_as_the_mc_page_says() {
+        // chips devices/mc: 0x3f20 is valid, one sub-bank, size code 31 (128 MiB), base 0x20 (0x08000000)
+        assert_eq!(bank_bytes(0x3f20), 128 << 20);
+        assert_eq!(banks([0x3f20, 0, 0, 0]).collect::<std::vec::Vec<_>>(), [(0x8000, 0x8000)]);
+        assert_eq!(bank_bytes(0x1f20), 0, "valid clear");
+        assert_eq!(bank_bytes(0x2f60), 64 << 20);
+        assert_eq!(halves(0x7f20_7f40, 0x7f80_7fa0), [0x7f20, 0x7f40, 0x7f80, 0x7fa0]);
+        assert_eq!(words([0x7f20, 0x7f40, 0x7f80, 0x7fa0]), (0x7f20_7f40, 0x7f80_7fa0));
+    }
+
+    #[test]
+    fn four_128_mib_banks_pack_from_zero_and_the_last_skips_the_devices() {
+        // 0, 0x08000000 and 0x10000000 fit; the fourth would run 0x18000000 to 0x20000000 across 0x1f000000, so it starts at 0x20000000
+        assert_eq!(place([0x7f20, 0x7f40, 0x7f80, 0x7fa0]), [0x7f00, 0x7f20, 0x7f40, 0x7f80]);
+    }
+
+    #[test]
+    fn the_stubs_layout_is_a_packing_of_the_same_banks() {
+        // the stub's MEMCFG0/1 (bank 1 at 0, bank 0 at 0x08000000, bank 2 at 0x10000000, a 64 MiB bank 3 at 0x18000000) holds the
+        // same banks in another order; packing 128, 128, 128 and 64 MiB from 0 in bank order gives the same windows
+        let stub = halves(MEMCFG0, MEMCFG1);
+        let h = place(stub);
+        let mut got: std::vec::Vec<_> = banks(h).collect();
+        let mut want: std::vec::Vec<_> = banks(stub).collect();
+        got.sort();
+        want.sort();
+        assert_eq!(got, want);
+    }
+
+    #[test]
+    fn the_largest_machine_stays_inside_the_base_field() {
+        let h = place([0x7f20; 4]);
+        assert!(h.iter().all(|w| bank_bytes(*w) == 128 << 20));
+        assert_eq!(h[3] & 0xff, 0x80, "the fourth window starts at 0x20000000, base 0x80");
+    }
+
+    #[test]
+    fn an_invalid_bank_is_left_alone() {
+        assert_eq!(place([0, 0x5fff, 0, 0]), [0, 0x5fff, 0, 0]);
+        assert_eq!(banks([0, 0x5fff, 0, 0]).count(), 0);
+    }
+
+    #[test]
+    fn the_slot_fits_the_flash_with_the_reset_path_before_it() {
+        assert!(SLOT_TABLE + 72 <= BLOB_FLASH && BLOB_FLASH + SLOT_PAGE + LAYER_MAX <= FLASH_BYTES);
+        assert_eq!(LAYER_ENTRY_STAGED, crate::ip35::LAYER_ENTRY);
     }
 }

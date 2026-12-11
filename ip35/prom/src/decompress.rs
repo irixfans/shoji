@@ -1,5 +1,5 @@
 //! The decompressor subsystem (see subsystems.tsv): the block decoders of the gzip stream the PROM inflates (the base I/O PROM).
-//! Scenarios are in tools/ip27prom-diff/scenarios_ip35_decompress_1.py, _r8.py and scenarios_ip35_diag_h5.py (the dynamic block).
+//! Scenarios are in tools/promdiff/scenarios_ip35_decompress_1.py, _r8.py and scenarios_ip35_diag_h5.py (the dynamic block).
 
 use core::arch::asm;
 use core::mem::MaybeUninit;

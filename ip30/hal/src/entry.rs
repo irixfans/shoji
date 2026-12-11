@@ -66,7 +66,7 @@ unsafe fn profile_interrupt(frame: *mut c_void) {
 #[no_mangle]
 pub unsafe extern "C" fn hal_device_interrupt(frame: *mut c_void) {
     let s = crate::exports::state();
-    irq::dispatch_level0(&mut Mmio, || s.enables.heart, |vector| {
+    irq::dispatch_level0(&mut Mmio, || s.enables.heart, || s.enables.direct, |vector| {
         #[cfg(feature = "trace")]
         if let Some(u) = s.uart {
             let mut t = fault::Text::new();

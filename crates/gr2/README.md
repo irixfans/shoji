@@ -23,9 +23,13 @@ Design: [graphics-gr2](../../docs/designs/graphics-gr2.md), step 1 and the conso
   written out from the gr2 pages and compare word for word.
 - `timing`: `Timing::parse` splits the user's VC1 `.u` timing file (2176 bytes, four blocks) into SRAM loads and the clock
   bytes for 60 or 72 Hz; `Rate::for_monitor` picks the set from the monitor code.
-- `palette`: `load` writes XMAP5 colour-table entries through the broadcast port, polling the status word first.
+- `palette`: `load` writes XMAP5 colour-table entries of the text page through the broadcast port, polling the status word first; `load_at` takes any index.
+- `cursor`: VC1's 32 by 32 hardware cursor. `glyph_words` makes the two planes (black, white; an inverting pixel has none), `load` writes
+  them at SRAM 0xa00, registers 0x26 and 0x20 and colour-table entries 0x1c01 to 0x1c03, `position` writes registers 0x22 and 0x24
+  (and the frame table, register 0, when the x rule switches it) and `show` sets or clears `sysctl` bits 4 and 5. `gdi::Chip` uses them for
+  `set_pointer`, `move_pointer` and `restore_pointer`.
 - `text`: `TextHead` is `hal_display::Head` over the board: it runs the text start, sets the text colours, fills with
-  `RECTI2D` and draws a glyph as a background box plus one foreground box per run of set bits (the glyph token's operands are unread, GR2-3). `copy_up` reports false (no `RECTCOPY` in the kernel's console microcode).
+  `RECTI2D` and draws a glyph as a background box plus one foreground box per run of set bits (the glyph token's operands are read now: width on the token, then rows in the strip, words per row, x and y offsets, two advances and 18 row words, bottom row first, established from the PROM routine; the head keeps boxes because the console tokens' y origin is not settled: the gr2 header says y runs from the bottom, this head sends it from the top, inferred). `copy_up` reports false (no `RECTCOPY` in the kernel's console microcode).
 - `display`: the firmware stage's display-node configuration (`SGI-GR2`, one window, width and height) parsed from the registry's
   resource descriptor. `loader`: `IOCTL_CHECK_UCODE`, the miniport's check of the user's `hq2.bin` and `ge7.bin` against the
   full pair (IRIX 6.5's).
@@ -34,7 +38,7 @@ Design: [graphics-gr2](../../docs/designs/graphics-gr2.md), step 1 and the conso
   room), bursts whole commands in what fits and gives up after a bounded wait, marking the board dead (`cmd-core`'s accounting).
 - `gdi`: `Chip` is the display DLL's head (`gdi_core::Chip`). `push` writes a dirty rectangle of the 8-bit mirror as runs of one colour, each
   `COLOR` plus `RECTI2D` (5 words), a run merged downward while the next row repeats it exactly. `fill` takes a solid fill as the same pair
-  and declines a colour over 255. Copy, glyphs and the pointer are declined. y is from the top of the screen for both tokens: **inferred**
+  and declines a colour over 255. Copy and glyphs are declined. y is from the top of the screen for both tokens: **inferred**
   (only `RECTCOPY` is known to run from the bottom).
 - The tests run a board model that executes the two tokens into a framebuffer and print the step 3 baseline, stores per scene
   (`cargo test -p gr2 -- --nocapture the_baseline`): 5 words for a solid screen, 5 a run in general, so a checkerboard costs 5 per pixel.
@@ -49,7 +53,9 @@ Clock bytes, VC1 timing images and the microcode come from the user's media thro
   only.
 - Which byte lane the byte ports answer on from a little-endian CPU is unknown (request GR2-9); the probe finds it
   at run time instead of assuming it.
-- The hardware cursor and the cursor colours are open (GR2-5); the text head has no scroll by copy on the kernel's console pair.
+- The text head has no scroll by copy on the kernel's console pair.
+- The cursor's plane order (plane A is colour 0x1c01, plane B 0x1c02) and the y rule (the PROM text port's, without the kernel's extra
+  term) are inferred, and which screen lines a mode under 1280 by 1024 occupies is unknown, so a screen under 1026 wide has no cursor.
 - Word stores and the status read go through the probed lane rule like the narrow ports. Whether word accesses need it at all is the same
   open question as GR2-9 (the design reads them as byte-order neutral, which `Lane::Through` is).
 - The token catalogue is hand-written for the two tokens used, not generated (request GR2-10).

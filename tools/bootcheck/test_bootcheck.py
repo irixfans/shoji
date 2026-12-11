@@ -1639,7 +1639,8 @@ class Origin350MpTest(unittest.TestCase):
         self.assertIn("PerServer", (HERE / ".." / ".." / "ip35" / "setup-server" / "winnt.sif").read_text())
 
     SERVER_ORIGINS = ["origin200-server-setup", "origin2000-server-setup", "origin2000-mp2-server-setup", "rad4-server-setup", "origin2000-rad4km-server-setup",
-                      "origin2000-rad4km-mp2-server-setup", "origin200-server-desktop", "origin2000-server-desktop", "origin2000-mp4-server-desktop"]
+                      "origin2000-rad4km-mp2-server-setup", "origin200-server-desktop", "origin2000-server-desktop", "origin2000-mp4-server-desktop",
+                      "origin2000-3node-server-desktop", "origin2000-4node-server-desktop"]
 
     def test_the_origin_200_and_2000_server_checks_are_wired_to_the_server_cd(self):
         self.assertRegex(self.BOOT, r"origin200-server-setup\|origin2000-server-setup\|origin2000-mp2-server-setup\) echo \"\$NT_KITS/[^\"]*NTSVR40C\.iso\"")
@@ -1668,6 +1669,19 @@ class Origin350MpTest(unittest.TestCase):
         res = [m["re"] for m in bc.tomllib.loads((HERE / "checks" / "origin2000-mp4-server-desktop.toml").read_text())["marker"]]
         self.assertIn(r"4 System Processors \[[^]]*\] MultiProcessor Kernel", res)
         self.assertNotIn(r"2 System Processors \[[^]]*\] MultiProcessor Kernel", res)
+
+    def test_the_three_and_four_node_checks_expect_every_node_numbered_and_every_processor_started(self):
+        for nodes in (3, 4):
+            res = [m["re"] for m in bc.tomllib.loads((HERE / "checks" / f"origin2000-{nodes}node-server-desktop.toml").read_text())["marker"]]
+            for k in range(1, nodes):
+                self.assertIn(f"Hub on the other node numbered {k}", res)
+                self.assertIn(rf"OrigiNT HAL \(IP27\): processor {k} started on node {k}, cpu A", res)
+            self.assertIn(rf"{nodes} System Processors \[[^]]*\] MultiProcessor Kernel", res)
+
+    def test_the_three_and_four_node_profiles_fit_one_processor_to_each_node(self):
+        for nodes, mem in ((3, "384M"), (4, "512M")):
+            m = re.search(rf"(?m)^origin2000-{nodes}node-server-desktop\) .*\n  machine=origin2000,topology=origin2000-deskside,nodes={nodes},[^\n]* mp=1 smp={nodes} mem={mem} ;;", self.BOOT)
+            self.assertIsNotNone(m, nodes)
 
 
 class PromVariantTest(unittest.TestCase):
@@ -2339,7 +2353,7 @@ class SetupInputsOnTheRepoTest(unittest.TestCase):
               "origin350-setup", "origin350-up-setup", "origin350-server-setup", "tezro-setup", "tezro-up-setup", "tezro-server-setup", "onyx350-setup", "onyx350-up-setup",
               "onyx350-server-setup", "fuel-setup", "fuel-vpro-setup", "tezro-vpro-up-setup", "onyx350-vpro-up-setup",
               "rad4-server-setup", "origin2000-rad4km-setup", "origin2000-rad4km-server-setup", "origin2000-rad4km-mp2-setup", "origin2000-rad4km-mp2-server-setup", "origin2000-impact-setup"]
-    CHECKS += ["octane-setup", "octane2-setup", "octane-vga-setup", "octane2-vga-setup", "octane-vga-mp-setup"]
+    CHECKS += ["octane-setup", "octane2-setup", "octane-vga-setup", "octane2-vga-setup", "octane-vga-mp-setup", "indigo2-express-setup"]
 
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -2348,19 +2362,22 @@ class SetupInputsOnTheRepoTest(unittest.TestCase):
         for sub in ("drivers", "hals", "tests"):
             (self.root / "build" / sub).mkdir(parents=True)
         for name in ("ioc3kbd.sys", "ioc4kbd.sys", "bcm570x.sys", "ioc4ser.sys", "usbohci.sys", "ioc3ser.sys", "odsy.sys", "odsy.dll", "odsygl.dll", "ql12160.sys", "macekbd.sys", "rad4.sys", "rad4disp.dll", "crime.sys", "crime.dll", "newport.sys", "newport.dll", "wd33c93.sys",
-                     "ioc3net.sys", "crimegl.dll", "newptgl.dll", "maceser.sys", "sccser.sys", "seeq8003.sys", "rad1.sys", "rad1.dll", "mgras.sys", "mgras.dll", "bochsvga.sys"):
+                     "ioc3net.sys", "crimegl.dll", "newptgl.dll", "maceser.sys", "sccser.sys", "seeq8003.sys", "rad1.sys", "rad1.dll", "mgras.sys", "mgras.dll", "bochsvga.sys", "gr2.sys", "gr2.dll", "gr2gl.dll"):
             (self.root / "build/drivers" / name).write_text(name)
+        (self.root / "express").mkdir()
+        for name in ("gr2hq2", "gr2ge7", "gr2t60", "gr2t72"):
+            (self.root / "express" / name).write_text(name)
         for port in ("ip22", "ip27", "ip30", "ip32", "ip35"):
             (self.root / "build/hals" / f"{port}.dll").write_text(port)
         for name in ("NTWKS40A", "NTSVR40C"):
             p = self.root / f"kits/ftp.zx.net.nz/Media/Microsoft/{name}.iso"
             p.parent.mkdir(parents=True, exist_ok=True)
             p.write_text(name)
-        names = ("setup_src", "setup_cd", "cd_hash", "setup_profile", "setup_default_hal", "setup_build_file", "setup_inputs")
+        names = ("setup_src", "setup_cd", "cd_hash", "setup_profile", "setup_default_hal", "setup_build_file", "express_files", "setup_inputs")
         self.funcs = "".join(re.search(rf"^{n}\(\) \{{\n.*?^\}}\n", self.BOOT, re.S | re.M).group(0) for n in names)
 
-    def inputs(self, check, hal=""):
-        env = {**os.environ, "WORK": str(self.root / "work"), "BUILD": str(self.root / "build"), "NT_KITS": str(self.root / "kits")}
+    def inputs(self, check, hal="", **env_extra):
+        env = {**os.environ, "WORK": str(self.root / "work"), "BUILD": str(self.root / "build"), "NT_KITS": str(self.root / "kits"), "EXPRESS_FILES": str(self.root / "express"), **env_extra}
         return subprocess.run(["bash", "-c", f'set -eu\nrepo={HERE.parent.parent} here={HERE}\n{self.funcs}\nsetup_inputs {check} {hal}'], env=env, capture_output=True, text=True)
 
     def test_every_setup_check_has_inputs_that_name_its_hal_and_drivers_by_hash(self):
@@ -2372,7 +2389,7 @@ class SetupInputsOnTheRepoTest(unittest.TestCase):
                 self.assertEqual(lines[:1], ["recipe 2"])
                 self.assertTrue(lines[1].startswith("cd "))
                 port = ("ip35" if re.match(r"(origin300|origin350|tezro|onyx350|fuel)-", check) else "ip30" if check.startswith("octane") else "ip32" if check.startswith("o2-")
-                        else "ip22" if check in ("indy-setup", "indigo2-setup") else "ip27")
+                        else "ip22" if check in ("indy-setup", "indigo2-setup", "indigo2-express-setup") else "ip27")
                 hal = hashlib.sha256((self.root / "build/hals" / port).with_suffix(".dll").read_bytes()).hexdigest()
                 self.assertIn(f"build:hal {hal}", lines)
                 self.assertTrue(any(l.startswith("stage ") for l in lines))
@@ -2385,6 +2402,19 @@ class SetupInputsOnTheRepoTest(unittest.TestCase):
         self.assertTrue([l for l in indigo2.splitlines() if "ip22/setup-indigo2/" in l])
         self.assertIn("machine=indigo2_ip22", indigo2)
         self.assertIn("newport,indigo2", [l for l in indigo2.splitlines() if l.startswith("stage ")][0])
+
+    def test_the_express_key_hashes_the_users_files_and_wants_them_all(self):
+        lines = self.inputs("indigo2-express-setup").stdout.splitlines()
+        want = hashlib.sha256(b"gr2ge7").hexdigest()
+        self.assertIn(f"{want}  gr2ge7", lines)
+        self.assertTrue([l for l in lines if "ip22/setup-indigo2-express/" in l])
+        self.assertIn("machine=indigo2_ip22", lines)
+        self.assertIn("ip22,gr2,indigo2", [l for l in lines if l.startswith("stage ")][0].split()[1])
+        (self.root / "express" / "gr2t72").unlink()
+        r = self.inputs("indigo2-express-setup")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("gr2t72 is missing", r.stderr)
+        self.assertNotEqual(self.inputs("indigo2-express-setup", EXPRESS_FILES="").returncode, 0)
 
     def test_the_key_hashes_the_bench_inf(self):
         want = hashlib.sha256((HERE.parent / "ntsetup/bench/bench.inf").read_bytes()).hexdigest()
@@ -2489,11 +2519,64 @@ class SetupProfileTest(unittest.TestCase):
         self.assertEqual((indy["machine"], indy["stage"]), ("indy_ip24", "ip22,newport"))
         indigo2 = self.profile("indigo2-setup")
         self.assertEqual((indigo2["machine"], indigo2["nfeatures"], indigo2["stage"]), ("indigo2_ip22", ",newport,indigo2", "ip22,newport,indigo2"))
+        express = self.profile("indigo2-express-setup")
+        self.assertEqual((express["machine"], express["nfeatures"], express["stage"]), ("indigo2_ip22", ",gr2,indigo2", "ip22,gr2,indigo2"))
         self.assertIn('FEATURES="$nfeatures" sh /src/devarc/build.sh ip22', self.BOOT)
         self.assertIn("DEVARC_IRIS_MACHINE=$machine", self.BOOT)
 
     def test_the_origin_branch_takes_its_machine_from_the_profile(self):
         self.assertIn('eval "$(setup_profile $check)"', self.BOOT)
+
+
+class IndyIrisRunWiringTest(unittest.TestCase):
+    """The Indy and Indigo2 branches of boot that start iris: SCC channel A's host peer and the Express board's files."""
+    BOOT = (HERE / "boot").read_text()
+
+    def express_files(self, **env):
+        fn = re.search(r"^express_files\(\) \{\n.*?^\}\n", self.BOOT, re.S | re.M).group(0)
+        return subprocess.run(["bash", "-c", fn + "express_files indigo2-express-desktop"], env={**os.environ, **env}, capture_output=True, text=True)
+
+    def test_the_serial_check_moves_the_pattern_over_channel_a_at_rates_the_scc_can_make(self):
+        self.assertIn('indy-serial|indigo2-serial) "$here/serialtest" pattern "$out" >/dev/null; "$here/serialtest" batch "$out" 9600,38400', self.BOOT)
+        self.assertIn("export DEVARC_SERIAL_A=$out/a.sock", self.BOOT)
+        self.assertIn('python3 "$here/serialtest" peer "$out" $((secs + 60)) a &', self.BOOT)
+        self.assertIn('--blob com1=$out/a.rx', self.BOOT)
+        check = tomllib.loads((HERE / "checks" / "indy-serial.toml").read_text())
+        com1 = [b for b in check["blob"] if b["name"] == "com1"]
+        self.assertEqual(sum(1 for b in com1 if b.get("length") == 4096), 4)
+        self.assertTrue(any("rx38400" in b.get("re", "") for b in com1))
+        self.assertFalse(any("115200" in b.get("re", "") for b in com1))
+
+    def test_the_indigo2_serial_check_runs_the_indy_serial_steps_on_the_indigo2_disk(self):
+        self.assertIn('indy-serial|indigo2-serial) "$here/serialtest" pattern', self.BOOT)
+        self.assertIn("if [ $check = indy-serial ] || [ $check = indigo2-serial ]; then", self.BOOT)
+        self.assertRegex(self.BOOT, r'indigo2-desktop\|indigo2-prom-desktop\|indigo2-net\|indigo2-serial\) port=ip22 features=",newport,indigo2" iris_machine=indigo2_ip22')
+        check = tomllib.loads((HERE / "checks" / "indigo2-serial.toml").read_text())
+        indy = tomllib.loads((HERE / "checks" / "indy-serial.toml").read_text())
+        self.assertEqual(check["blob"], indy["blob"], "the same pattern moves over the same channel")
+        self.assertTrue(any("Windigo2 HAL" in m["re"] for m in check["marker"]))
+
+    def test_the_express_files_are_all_four_or_the_run_is_refused(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.assertEqual(self.express_files().returncode, 2)
+            self.assertIn("EXPRESS_FILES names the directory", self.express_files().stderr)
+            for n in ("gr2hq2", "gr2ge7", "gr2t60"):
+                pathlib.Path(d, n).write_bytes(b"x")
+            r = self.express_files(EXPRESS_FILES=d)
+            self.assertEqual(r.returncode, 2)
+            self.assertIn("gr2t72 is missing", r.stderr)
+            pathlib.Path(d, "gr2t72").write_bytes(b"x")
+            self.assertEqual(self.express_files(EXPRESS_FILES=d).returncode, 0)
+
+    def test_the_express_desktop_boots_the_express_setup_disk_on_iris_with_the_xz_board(self):
+        self.assertIn("indigo2-express-desktop) want=indigo2-express-setup ;;", self.BOOT)
+        self.assertRegex(self.BOOT, r"(?m)^indigo2-express-desktop\) port=ip22 features=\",gr2,indigo2\" iris_machine=indigo2_ip22 express=1")
+        self.assertIn('[ -z "${express:-}" ] || export DEVARC_GRAPHICS=xz', self.BOOT)
+        self.assertIn("    export DEVARC_GRAPHICS=xz\n", self.BOOT)
+        self.assertIn("indigo2-express*) nfeatures=\",gr2,indigo2\"", self.BOOT)
+        self.assertIn('checkdisplay /o/media/disk.raw $display', self.BOOT)
+        for name in ("indigo2-express-setup", "indigo2-express-desktop"):
+            self.assertTrue((HERE / "checks" / f"{name}.toml").is_file())
 
 
 class O2SetupDiskTest(SetupDiskTest):
@@ -2684,6 +2767,7 @@ class Ip27DispatchTest(unittest.TestCase):
         "origin2000-server-desktop": "origin2000-rad4km-server-setup",
         "origin2000-mp2-desktop": "origin2000-rad4km-mp2-setup", "origin2000-mp2-prom-desktop": "origin2000-rad4km-mp2-setup", "origin2000-mp4-desktop": "origin2000-rad4km-mp2-setup",
         "origin2000-mp4-server-desktop": "origin2000-rad4km-mp2-server-setup",
+        "origin2000-3node-server-desktop": "origin2000-rad4km-mp2-server-setup", "origin2000-4node-server-desktop": "origin2000-rad4km-mp2-server-setup",
         "origin2000-impact-desktop": "origin2000-impact-setup", "origin2000-impact-gdi-scene": "origin2000-impact-setup",
         "origin2000-impact-gl-scene": "origin2000-impact-setup", "origin2000-impact-stop": "origin2000-impact-setup",
         "origin200-net": "origin200-setup", "origin200-serial": "origin200-setup", "origin200-audio-install": "origin200-setup",
@@ -2945,12 +3029,12 @@ class SetupDiskBranchTest(unittest.TestCase):
 class Ip22Ip32DispatchTest(unittest.TestCase):
     """ip22_ip32_setup_for names the Setup check an Indy, Indigo2 or O2 check boots, or refuses with what is missing."""
     BOOT = (HERE / "boot").read_text()
-    FUNCS = boot_funcs("setup_src", "ip22_ip32_setup_for")
+    FUNCS = boot_funcs("setup_src", "express_files", "ip22_ip32_setup_for")
     MAPPED = {
         "indy-desktop": "indy-setup", "indy-prom-desktop": "indy-setup", "indy-serial": "indy-setup", "indy-restart": "indy-setup", "indy-gdi-scene": "indy-setup",
         "indy-gl-scene": "indy-setup", "indy-stop": "indy-setup", "indy-audio-install": "indy-setup",
-        "indigo2-desktop": "indigo2-setup", "indigo2-prom-desktop": "indigo2-setup",
-        "indy-net": "indy-setup", "indigo2-net": "indigo2-setup",
+        "indigo2-desktop": "indigo2-setup", "indigo2-prom-desktop": "indigo2-setup", "indigo2-express-desktop": "indigo2-express-setup",
+        "indy-net": "indy-setup", "indigo2-net": "indigo2-setup", "indigo2-serial": "indigo2-setup",
         "o2-desktop": "o2-setup", "o2-prom-desktop": "o2-setup", "o2-audio-install": "o2-setup",
         "o2-gdi-scene-8": "o2-setup", "o2-stop": "o2-setup", "o2-gdi-scene-16": "o2-16-setup",
         "o2-gdi-scene-32": "o2-32-setup", "o2-gl-scene": "o2-32-setup", "o2-gl-tri": "o2-32-setup",
@@ -2969,7 +3053,7 @@ class Ip22Ip32DispatchTest(unittest.TestCase):
             r, here = d / "repo", d / "here"
             (here / "checks").mkdir(parents=True)
             if answers:
-                for setup in ("indy-setup", "indigo2-setup", "o2-setup", "o2-16-setup", "o2-32-setup"):
+                for setup in ("indy-setup", "indigo2-setup", "indigo2-express-setup", "o2-setup", "o2-16-setup", "o2-32-setup"):
                     src = subprocess.run(["bash", "-c", self.FUNCS + f"setup_src {setup}"], capture_output=True, text=True).stdout.strip()
                     (r / src).mkdir(parents=True, exist_ok=True)
                     (r / src / "manifest.toml").write_text("")
@@ -2977,6 +3061,10 @@ class Ip22Ip32DispatchTest(unittest.TestCase):
                 (here / "checks" / f"{n}.toml").write_text("")
             env = dict(os.environ)
             env.pop("INSTALL_DISK", None)
+            (d / "express").mkdir()
+            for n in ("gr2hq2", "gr2ge7", "gr2t60", "gr2t72"):
+                (d / "express" / n).write_text("")
+            env["EXPRESS_FILES"] = str(d / "express")
             if install_disk:
                 (d / "run").mkdir()
                 (d / "run/big.img").write_text("")
@@ -3442,7 +3530,7 @@ class Ip35Ip30DispatchTest(unittest.TestCase):
         "origin350-prom-desktop": "origin350-up-setup", "origin350-prom-boot": "origin350-up-setup", "origin350-net": "origin350-up-setup", "origin350-serial": "origin350-up-setup",
         "tezro-prom-desktop": "tezro-up-setup", "tezro-two-pic-desktop": "tezro-up-setup", "onyx350-prom-desktop": "onyx350-up-setup",
         "tezro-net": "tezro-up-setup", "tezro-serial": "tezro-up-setup", "onyx350-net": "onyx350-up-setup", "onyx350-serial": "onyx350-up-setup",
-        "fuel-prom-desktop": "fuel-setup",
+        "fuel-prom-desktop": "fuel-setup", "fuel-head-e-isp": "fuel-isp-setup",
         "fuel-vpro-desktop": "fuel-vpro-setup", "fuel-vpro-stop": "fuel-vpro-setup", "fuel-vpro-stop-cut": "fuel-vpro-setup",
         "octane-desktop": "octane-vga-setup", "octane-logon": "octane-vga-setup", "octane-audio-install": "octane-vga-setup",
         "octane2-desktop": "octane2-vga-setup",
@@ -3628,6 +3716,48 @@ class Ip35Ip30SetupWiringTest(unittest.TestCase):
         self.assertEqual((p["machine"], p["nfeatures"], p["ssmp"], p["smem"], p["scsi"], p["stage"]), ("fuel,topology=fuel,nodes=1", ",fuel", "1", "512M", "bus=scsi.0", "ip35,fuel"))
         self.assertEqual(p["card"], "-vga none -device VGA,bus=head-e.0,addr=2,romfile=,vgamem_mb=1")
         self.assertIn("-vga none -device VGA,bus=head-e.0,addr=2,romfile=,vgamem_mb=1", self.BOOT.split("fuel-prom-desktop) port=ip35")[1])
+
+    def test_the_fuels_isp_setup_adds_an_isp1040_card_and_its_disk_to_the_fuel_setup_and_installs_from_the_same_answer_set(self):
+        p = self.profile("fuel-isp-setup")
+        base = self.profile("fuel-setup")
+        self.assertEqual({k: v for k, v in p.items() if k not in ("card", "stage")}, {k: v for k, v in base.items() if k not in ("card", "stage")})
+        # head E device 1 is the option slot the IRIX PROM and the HAL's interrupt map use; device 2 keeps the display
+        self.assertEqual(p["card"], base["card"] + " -drive if=none,id=d1,file=@ISPDISK@,format=raw,snapshot=on -device qlogic-isp1040,bus=head-e.0,addr=1,id=isp1 -device scsi-hd,bus=isp1.0,scsi-id=1,drive=d1")
+        for fn in ("setup_src", "setup_dir"):
+            self.assertEqual(self.shell((fn,), f"{fn} fuel-isp-setup").removeprefix("/r/"), "ip35/setup-fuel")
+
+    def test_the_isp_check_boots_the_card_and_its_disk_and_runs_the_batch_file_from_the_system_directory(self):
+        self.assertIn("file=$out/isp-disk.raw,format=raw,snapshot=on -device qlogic-isp1040,bus=head-e.0,addr=1,id=isp1 -device scsi-hd,bus=isp1.0,scsi-id=1,drive=d1", self.BOOT)
+        self.assertIn("case $check in fuel-head-e-isp) check=fuel-prom-desktop; isp_card=1 ;; esac", self.BOOT)
+        # the system volume's letter is not assumed: the batch file lives in %SystemRoot% and lists every letter
+        self.assertIn("for %%d in (c d e f g h) do dir %%d:\\ >>%SystemRoot%\\ISP.TXT", self.BOOT)
+        self.assertIn("sys_put /o/SYSBENCH.BAT", self.BOOT)
+        self.assertIn("SYSBENCH=$([ $check != fuel-isp-setup ] || echo 1)", self.BOOT)
+        self.assertIn("sysbench.inf", self.BOOT.split("setup_inputs()")[1].split("setup_build_file")[0])
+        script = (HERE / "fuel-head-e-isp.script").read_text()
+        self.assertIn("@desktop", script)
+        t = tomllib.loads((CHECKS / "fuel-head-e-isp.toml").read_text())
+        self.assertEqual({b["name"] for b in t["blob"]}, {"listing", "volume"})
+        self.assertIn("--blob volume=$out/isp-listing.txt", self.BOOT)
+
+    def test_the_option_card_disk_is_a_16_mib_fat16_volume_called_fuelisp_with_the_marker_file_and_its_own_disk_signature(self):
+        loader = importlib.machinery.SourceFileLoader("ispdisk", str(HERE / "ispdisk"))
+        spec = importlib.util.spec_from_loader("ispdisk", loader)
+        mod = importlib.util.module_from_spec(spec)
+        loader.exec_module(mod)
+        with tempfile.TemporaryDirectory() as d:
+            img = pathlib.Path(d) / "isp.raw"
+            mod.build(img)
+            raw = img.read_bytes()
+            self.assertEqual(len(raw), 16 << 20)
+            self.assertEqual(raw[510:512], b"\x55\xaa")
+            self.assertEqual(struct.unpack("<I", raw[0x1B8:0x1BC])[0], 0x31534946)
+            self.assertNotEqual(struct.unpack("<I", raw[0x1B8:0x1BC])[0], 0)
+            start, count = struct.unpack("<II", raw[454:462])
+            self.assertEqual((raw[450], start), (6, 32))
+            part = raw[start * 512:(start + count) * 512]
+            self.assertEqual(part[43:54], b"FUELISP    ")
+            self.assertIn(b"FUELINTX", raw)
 
     def test_the_fuels_vpro_setup_has_the_v12_where_the_vpro_desktop_checks_put_it_and_no_vga(self):
         p = self.profile("fuel-vpro-setup")

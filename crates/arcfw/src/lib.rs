@@ -13,6 +13,7 @@ pub mod iso;
 pub mod status;
 pub mod coff;
 pub mod env;
+pub mod flashlog;
 pub mod memdesc;
 pub mod o2cpu;
 pub mod ostype;

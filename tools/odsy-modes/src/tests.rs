@@ -147,6 +147,8 @@ fn every_symbol_lands_in_the_word_the_builder_table_names() {
     want.extend([(236, 0x301), (240, 0x302), (244, 0x305), (248, 0x306)]);
     // digital output: no TTL sync 3, so 264 is 0; the porches and width halved; total in two fields; the two constants
     want.extend([(268, 12), (272, 68), (276, 80), (280, 512), (288, 64), (296, 0x41), (300, 5), (308, 142)]);
+    // 64.956 MHz: no divider at 1 fits, the second (x2 = 129.9) does; the product is in 80 to 140
+    want.extend([(260, 255), (292, 1), (304, 19)]);
     want.extend([(192, 64.956f64.to_bits().to_be_bytes()[..4].iter().fold(0u32, |a, b| a << 8 | *b as u32)), (196, 64.956f64.to_bits() as u32)]);
     want.sort();
     // the achieved clock's high word has the exponent; compare the sorted lists
@@ -156,11 +158,19 @@ fn every_symbol_lands_in_the_word_the_builder_table_names() {
 }
 
 #[test]
-fn the_words_nothing_publishes_stay_zero() {
+fn the_words_the_builder_never_stores_stay_zero() {
     let m = convert_syms(&base()).unwrap();
-    for off in [260, 292, 304, 172, 184, 252, 220, 224, 92, 188, 204, 228, 232, 256, 284, 312, 316] {
+    for off in [172, 184, 252, 220, 224, 92, 188, 204, 228, 232, 256, 284, 312, 316] {
         assert_eq!(word(&m.record, off), 0, "word at {off}");
     }
+}
+
+#[test]
+fn the_clock_words_follow_the_achieved_frequency() {
+    let m = convert_syms(&with("AchievedFrequency", V::Double(180.0))).unwrap();
+    assert_eq!((word(&m.record, 260), word(&m.record, 292), word(&m.record, 304)), (187, 0, 3));
+    let m = convert_syms(&with("AchievedFrequency", V::Double(25.175))).unwrap();
+    assert_eq!((word(&m.record, 260), word(&m.record, 292), word(&m.record, 304)), (255, 2, 19));
 }
 
 #[test]

@@ -1,5 +1,5 @@
 //! The crosstalk subsystem (see subsystems.tsv): the widget numbers a brick's buses sit at, the widget register saves and
-//! reports, and the port scans. Scenarios are in tools/ip27prom-diff/scenarios_ip35_unknown_r6.py and
+//! reports, and the port scans. Scenarios are in tools/promdiff/scenarios_ip35_unknown_r6.py and
 //! scenarios_ip35_xtalk_r7.py.
 
 use core::arch::asm;

@@ -47,6 +47,8 @@ pub struct RasterState {
     /// x, y, width and height, row 0 at the bottom.
     pub scissor: [i32; 4],
     pub tex_env: u32,
+    /// `GL_TEXTURE_ENV_COLOR`, which the BLEND function mixes in.
+    pub tex_env_color: [f32; 4],
     pub smooth: bool,
     pub cull: bool,
     pub cull_mode: u32,
@@ -68,6 +70,7 @@ impl RasterState {
             scissor_test: false,
             scissor: [0, 0, w as i32, h as i32],
             tex_env: MODULATE,
+            tex_env_color: [0.0; 4],
             smooth: true,
             cull: false,
             cull_mode: BACK,
@@ -136,6 +139,7 @@ pub struct DepthTest {
 pub struct TexUse<'a> {
     pub tex: &'a Texture,
     pub env: u32,
+    pub env_color: [f32; 4],
 }
 
 /// Where a CPU rasteriser wrote, for a back end that turns the writes into something else.
@@ -157,7 +161,7 @@ pub trait Sink {
     /// A triangle that survived culling, in window coordinates (row 0 at the bottom). `engine`: an engine could draw it as it
     /// is (unblended, unscissored, inside the window); `flat` is the colour when not `smooth`; `depth` is None when the depth
     /// test is off; `tex` is the texture it is drawn with, if any.
-    fn triangle(&mut self, _engine: bool, _v: [&Win; 3], _flat: [f32; 4], _smooth: bool, _depth: Option<DepthTest>, _tex: Option<TexUse>) {}
+    fn triangle(&mut self, _engine: bool, _v: [&Win; 3], _flat: [f32; 4], _smooth: bool, _depth: Option<DepthTest>, _tex: Option<TexUse>, _blend: Option<[u32; 2]>) {}
     /// A primitive only the CPU draws (a line or a point).
     fn cpu_only(&mut self) {}
 }
@@ -208,7 +212,7 @@ impl<S: Sink> Raster for CpuRaster<S> {
             (s.scissor_test, s.scissor) = (st.scissor_test, st.scissor);
         }
         if dirty & dirty::TEXENV != 0 {
-            s.tex_env = st.tex_env;
+            (s.tex_env, s.tex_env_color) = (st.tex_env, st.tex_env_color);
         }
         if dirty & dirty::PRIMITIVE != 0 {
             (s.smooth, s.cull, s.cull_mode, s.front_ccw, s.point_size) = (st.smooth, st.cull, st.cull_mode, st.front_ccw, st.point_size);
@@ -440,9 +444,11 @@ fn factor(f: u32, src: [f32; 4], dst: [f32; 4]) -> [f32; 4] {
 
 /// What a texel does to the fragment colour `c`.
 #[inline(always)]
-fn tex_env(mode: u32, c: [f32; 4], tc: [f32; 4]) -> [f32; 4] {
+fn tex_env(mode: u32, c: [f32; 4], tc: [f32; 4], ec: [f32; 4]) -> [f32; 4] {
     match mode {
         REPLACE => tc,
+        // Cf * (1 - Ct) + Cc * Ct, alpha Af * At (OpenGL's equation; the engine's rounding is unknown)
+        BLEND => [c[0] + (ec[0] - c[0]) * tc[0], c[1] + (ec[1] - c[1]) * tc[1], c[2] + (ec[2] - c[2]) * tc[2], c[3] * tc[3]],
         DECAL => [c[0] + (tc[0] - c[0]) * tc[3], c[1] + (tc[1] - c[1]) * tc[3], c[2] + (tc[2] - c[2]) * tc[3], c[3]],
         _ => [c[0] * tc[0], c[1] * tc[1], c[2] * tc[2], c[3] * tc[3]],
     }
@@ -538,7 +544,7 @@ impl<S: Sink> CpuRaster<S> {
             return;
         }
         if let Some(t) = tex {
-            c = tex_env(self.st.tex_env, c, t.sample(st[0] / iw, st[1] / iw, false));
+            c = tex_env(self.st.tex_env, c, t.sample(st[0] / iw, st[1] / iw, false), self.st.tex_env_color);
         }
         if self.st.blend {
             c = blend_px(self.st.blend_src, self.st.blend_dst, c, self.color[at]);
@@ -565,10 +571,10 @@ impl<S: Sink> CpuRaster<S> {
             let (w, h) = (self.w as f32, self.h as f32);
             let inside = |v: &Win| v.x >= 0.0 && v.x <= w && v.y >= 0.0 && v.y <= h && v.z >= 0.0 && v.z <= 1.0;
             let st = &self.st;
-            !st.blend && !st.scissor_test && inside(a) && inside(b) && inside(c)
+            !st.scissor_test && inside(a) && inside(b) && inside(c)
         };
         let depth = self.st.depth_test.then_some(DepthTest { func: self.st.depth_func - NEVER, write: self.st.depth_mask });
-        self.sink.triangle(engine, [a, b, c], flat, self.st.smooth, depth, tex.map(|tex| TexUse { tex, env: self.st.tex_env }));
+        self.sink.triangle(engine, [a, b, c], flat, self.st.smooth, depth, tex.map(|tex| TexUse { tex, env: self.st.tex_env, env_color: self.st.tex_env_color }), self.st.blend.then_some([self.st.blend_src, self.st.blend_dst]));
         let (mut b, mut c) = (b, c);
         if !ccw {
             core::mem::swap(&mut b, &mut c);
@@ -650,7 +656,7 @@ impl<S: Sink> CpuRaster<S> {
     /// The triangle's rows. `DEPTH` is the depth test, `TEX` a texture to apply and `VARY` a colour interpolated per pixel.
     fn rows<const DEPTH: bool, const TEX: bool, const VARY: bool>(&mut self, t: &Tri<'_>) {
         let CpuRaster { color, depth, st, sink, stats, w, .. } = self;
-        let (w, blend, dwrite, env) = (*w as usize, st.blend, st.depth_mask, st.tex_env);
+        let (w, blend, dwrite, env, ec) = (*w as usize, st.blend, st.depth_mask, st.tex_env, st.tex_env_color);
         let (bs, bd, dmask) = (st.blend_src, st.blend_dst, depth_mask(st.depth_func));
         let tex = t.tex.unwrap_or(&NO_TEXTURE);
         // copies: the pixel loop reads them from the stack
@@ -703,7 +709,7 @@ impl<S: Sink> CpuRaster<S> {
                             let iw = l0 * va.iw + l1 * vb.iw + l2 * vc.iw;
                             let s = l0 * va.t[0] * va.iw + l1 * vb.t[0] * vb.iw + l2 * vc.t[0] * vc.iw;
                             let tt = l0 * va.t[1] * va.iw + l1 * vb.t[1] * vb.iw + l2 * vc.t[1] * vc.iw;
-                            c = tex_env(env, c, tex.sample(s / iw, tt / iw, false));
+                            c = tex_env(env, c, tex.sample(s / iw, tt / iw, false), ec);
                         }
                         if blend {
                             // SAFETY: as above

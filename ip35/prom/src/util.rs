@@ -1,6 +1,6 @@
 //! The utility subsystem (see subsystems.tsv): bit and nibble helpers, a 64-word queue, a ring of 24-byte entries, the
 //! next-byte reader of a doubleword stream and the timer-driven resume of a saved context. Scenarios are in
-//! tools/ip27prom-diff/scenarios_ip35_util_1.py.
+//! tools/promdiff/scenarios_ip35_util_1.py.
 
 use core::arch::asm;
 use core::mem::MaybeUninit;

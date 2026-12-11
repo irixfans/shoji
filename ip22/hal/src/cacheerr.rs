@@ -18,7 +18,8 @@ pub struct CacheErrState {
 }
 
 /// Which CacheErr layout the processor has. The R4400 differs from the R4000 by the EW bit; the R5000 family follows the
-/// NEC VR5000's layout (inferred for an SGI part); the R4600 and R4700 layout is unknown, so nothing is decoded for them.
+/// NEC VR5000's layout (inferred for an SGI part). The R4600 and R4700 are read with the R4000 layout because IRIX does (software
+/// expectation: no R4600 manual is held); any other processor is not decoded.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Layout {
     R4000,
@@ -31,7 +32,7 @@ impl Layout {
     pub fn of(prid: u32) -> Layout {
         match ((prid >> 8) & 0xff, prid & 0xff) {
             (0x04, rev) if rev >= 0x40 => Layout::R4400,
-            (0x04, _) => Layout::R4000,
+            (0x04 | 0x20 | 0x21, _) => Layout::R4000,
             (0x23, _) => Layout::R5000,
             _ => Layout::Unknown,
         }
@@ -67,7 +68,7 @@ pub fn describe(s: &CacheErrState) -> Line {
     let mut l = Line::new();
     let layout = Layout::of(s.prid);
     if layout == Layout::Unknown {
-        // unknown: no R4600 or R4700 CacheErr layout is documented, so the raw value is all that is said
+        // a processor IRIX has no layout for: the raw value is all that is said
         let _ = write!(
             l,
             "\r\nWindy HAL: cache error, CacheErr layout of PRId {:#06x} unknown, CacheErr {:#010x} ErrorEPC {:#010x} Status {:#010x}\r\n",
@@ -120,8 +121,9 @@ mod tests {
         assert_eq!(Layout::of(0x0430), Layout::R4000);
         assert_eq!(Layout::of(0x0450), Layout::R4400);
         assert_eq!(Layout::of(0x2321), Layout::R5000);
-        assert_eq!(Layout::of(0x2012), Layout::Unknown, "R4600");
-        assert_eq!(Layout::of(0x2110), Layout::Unknown, "R4700");
+        assert_eq!(Layout::of(0x2012), Layout::R4000, "R4600, as IRIX reads it");
+        assert_eq!(Layout::of(0x2110), Layout::R4000, "R4700, as IRIX reads it");
+        assert_eq!(Layout::of(0x2800), Layout::Unknown);
     }
 
     #[test]
@@ -159,10 +161,13 @@ mod tests {
     }
 
     #[test]
-    fn an_r4600_is_not_decoded() {
-        let s = CacheErrState { cache_err: 0xffff_ffff, prid: 0x2012, ..Default::default() };
+    fn an_r4600_is_decoded_with_the_r4000_layout_and_an_unknown_processor_is_not() {
+        let s = CacheErrState { cache_err: 1 << 31 | 1 << 29 | 0x5, prid: 0x2012, ..Default::default() };
         let t = text(&s);
-        assert!(t.contains("layout of PRId 0x2012 unknown"), "{t}");
+        assert!(t.contains("primary cache, data reference: ED SIdx 0x0 PIdx 0x5"), "{t}");
+        let s = CacheErrState { cache_err: 0xffff_ffff, prid: 0x2800, ..Default::default() };
+        let t = text(&s);
+        assert!(t.contains("layout of PRId 0x2800 unknown"), "{t}");
         assert!(!t.contains("data reference") && !t.contains(" ED"));
     }
 

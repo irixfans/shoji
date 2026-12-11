@@ -64,6 +64,9 @@
 #          fuel-vpro-stop (fuel-vpro-desktop with stopdesk.exe from the Run key (with ack): the hard error bug-checks and the HAL's STOP screen, drawn on the V12 through its command FIFO by odsy's text head, must replace the desktop)
 #          fuel-prom-desktop (the Fuel (IP34): one processor, 512 MiB, the disk on the onboard ISP12160 under ql12160.sys, QEMU's VGA in head E, the keyboard on the IOC3's PS/2 port;
 #          reached through SGI's stock IP35 PROM 6.210 and the chain loader)
+#          fuel-isp-setup (fuel-setup with an ISP1040 option card in head E device 1 and a 16 MiB FAT disk (volume FUELISP) behind it, from ip35/setup-fuel: text mode finds the card as QL10WNT and installs the CD's own ql10wnt.sys beside ql12160.sys)
+#          fuel-head-e-isp (fuel-prom-desktop on fuel-isp-setup's disk with the card and its disk fitted: NT's stock ql10wnt.sys takes the card's interrupts through the HAL's head E map for the disk to be found;
+#          a batch file in %SystemRoot%, started by the bench INF's BenchSys value, lists every drive into %SystemRoot%\ISP.TXT, which the host reads back and wants FUELINTX.TXT in)
 #          origin350-net (the Origin 350 as origin350-prom-desktop with bcm570x.sys in place of the Jazz adapter's driver, on a tap device in a private network
 #          namespace: NT's ping to the host, 32 and 1400 bytes, and the host's ping of the guest; needs QEMU an earlier change and INSTALLED to be a network install)
 #          onyx350-prom-desktop (QEMU `onyx350,topology=onyx350-ip53`, four R16000 and 8 GiB, with the Origin 350's stage and drivers on NT's uniprocessor kernel; the bench Cirrus card is in head 1, since QEMU's USB card has head 0's device 2; needs INSTALLED and QEMU sgi-origami 1adb205c6c4 or later)
@@ -85,12 +88,14 @@
 #          and the counters must show the frame went through the display driver; needs BUILD/drivers/newptgl.dll and BUILD/tests/glscene.exe)
 #          indy-stop (the Indy as indy-desktop, plus stopdesk.exe: after the desktop the program raises a hard error, the kernel bug-checks, and the HAL's
 #          blue STOP screen must replace the desktop, pointer and taskbar included; STOP_BUSY=1 also repaints from a second thread; needs BUILD/tests/stopdesk.exe)
-#          indy-serial (the Indy as indy-desktop, whose Setup installs sccser.sys: the driver's load-time loopback lines must be on the console; not run)
+#          indy-serial (the Indy as indy-desktop, whose Setup installs sccser.sys: the driver's load-time loopback lines must be on the console, and SERIAL.BAT from the Run key moves a 4 KiB pattern file
+#                both ways over COM1, SCC channel A on a host socket (iris serial_socket_a), at 9600 and 38400 baud; not run)
+#          indigo2-serial (indy-serial on iris's indigo2_ip22 with ip22/setup-indigo2's answer set, whose tree lists the SCC's channels as the Indy's; not run)
 #          indy-net, indigo2-net (the Indy, or the Indigo2 on iris's indigo2_ip22, as indy-desktop with seeq8003.sys from their Setup's [Network] section: NT's ping
 #          sends ten echoes to iris's NAT gateway, 192.168.0.1, from the Run box with its output on D:, which the run keeps and the host reads; not run)
 #          indy-restart (the Indy: envtest.exe, a Win32 program started from a Run value, sets a boot variable, Start > Shut Down > Restart brings NT back to logon,
 #          and the program reads the variable again; its log on D: is read after the run; needs BUILD/tests/envtest.exe)
-#          Refused until a Setup disk fits (see ip22_ip32_setup_for): indigo2-stop, indigo2-gdi, indigo2-express-desktop, indigo2-sound (boot does not run them yet), o2-net, o2-serial, o2-ntdll,
+#          Refused until a Setup disk fits (see ip22_ip32_setup_for): indigo2-stop, indigo2-gdi, indigo2-sound (boot does not run them yet), o2-net, o2-serial, o2-ntdll,
 #          and o2-audio and indy-audio unless INSTALL_DISK is an audio-install check's disk. What each was is kept below, for the run they get back.
 #          o2-gdi-scene-8, o2-gdi-scene-16, o2-gdi-scene-32 (the O2 at 1280 x 1024 and that many bits, under crime.sys and our display driver crime.dll:
 #          gdiscene.exe draws a fixed GDI scene after logon, the driver prints its store counts on the serial line and the scene's screen hash is checked;
@@ -121,6 +126,8 @@
 #          origin200-server-setup, origin2000-server-setup, origin2000-mp2-server-setup (those three Setup checks from the NT 4.0 Server CD with ip27/setup-server,
 #          setup-vga-server and setup-mp-server; checkinstall then requires ProductType ServerNT), origin200-server-desktop, origin2000-server-desktop and
 #          origin2000-mp4-server-desktop (the desktops on the disks they kept; the last boots the two-node disk on four processors)
+#          origin2000-3node-server-desktop, origin2000-4node-server-desktop (the two-node Server disk on a deskside of three or four nodes, one processor on each: the stage numbers nodes 2 and 3 through the
+#          routers and NT Server starts every processor; not run)
 #          rad4-server-setup, origin2000-rad4km-setup, origin2000-rad4km-server-setup, origin2000-rad4km-mp2-setup, origin2000-rad4km-mp2-server-setup (those Setup checks with the display the Origin
 #          desktops boot: a RAD4 in the Origin 200's slot 5, or a RAD4-KM in the PCI carrier's first slot of the one-node or two-node Origin 2000, from ip27/setup-rad4-server and
 #          ip27/setup-rad4km, -rad4km-server, -rad4km-mp and -rad4km-mp-server; the Server ones from the Server CD)
@@ -151,6 +158,8 @@
 #          1280 x 1024 and 8 bits; needs QEMU_O2), o2-16-setup and o2-32-setup (the same with ip32/setup-16's and setup-32's answer sets, 16 and 32 bits: the disks o2-gdi-scene-16, and o2-gdi-scene-32,
 #          o2-gl-scene and o2-gl-tri boot) and o2-server-setup (the Server CD with ip32/setup-server's answer set)
 #          indigo2-setup (indy-setup on iris's indigo2_ip22, with ip22/setup-indigo2's answer set; indigo2-desktop and indigo2-prom-desktop boot its disk)
+#          indigo2-express-setup (indigo2-setup with iris's Express board, graphics.board = "xz", and ip22/setup-indigo2-express's answer set: gr2.sys and gr2.dll are the display; EXPRESS_FILES names the directory
+#                irixfw cut from the user's IRIX media (gr2hq2, gr2ge7, gr2t60, gr2t72), which the volume header carries for the HAL's text head; indigo2-express-desktop boots its disk; not run)
 #          indy-setup (NT Setup itself on the Indy, unattended: setupldr from iris's CD, text mode, GUI mode, two restarts, the installed system
 #          logged on and the proof stage, through devarc, and ntsetup/checkdisplay on the kept disk; needs an iris with the unaligned-access BadVAddr fix, branch indy/nt)
 #          o2-ntdll (the O2 under devarc's RAM-disk mode with no display driver: stock aic78xx.sys reads the disk and Win32 starts, and
@@ -183,6 +192,7 @@
 #              The Origin 200 and 2000 chain checks refuse a QEMU without an earlier change (the node flash's doubleword reading), which the sgi-origami branch has.
 #   QEMU_O2    for the O2 checks: the same sgi-origami build as QEMU (0e2174a57e9 or later; the O2 is on trunk)
 #   IRIS       directory holding iris and mkvh, for indy-desktop (the iris branch indy/nt)
+#   EXPRESS_FILES  directory holding gr2hq2, gr2ge7, gr2t60 and gr2t72 as tools/ntsetup/irixfw MEDIA OUT VH cuts them, for indigo2-express-setup and indigo2-express-desktop
 #   INSTALLED  (retired) no check reads it: every check boots the disk its Setup check kept (see SETUP_DISKS), is refused with what it lacks, or boots INSTALL_DISK. The
 #              Magnum-made disk stays until the winnt32 oracle probe (docs/designs/oem-driver-install.md)
 #   SETUP_DISKS  where `setup_disk SETUP_CHECK HAL` keeps the disks the Setup checks make, one directory per check and key (default $WORK/setup-disks) with disk.raw,
@@ -237,6 +247,7 @@ setup_dir() {
   origin300-setup) echo "$repo/ip35/setup" ;;
   origin300-usb-setup) echo "$repo/ip35/setup-origin300-usb" ;;
   origin300-server-setup) echo "$repo/ip35/setup-server" ;;
+  fuel-isp-setup) echo "$repo/ip35/setup-fuel" ;;
   origin350-setup|origin350-up-setup|origin350-server-setup|tezro-setup|tezro-up-setup|tezro-server-setup|onyx350-setup|onyx350-up-setup|onyx350-server-setup|fuel-setup|fuel-vpro-setup|tezro-vpro-up-setup|onyx350-vpro-up-setup) echo "$repo/ip35/setup-${1%-setup}" ;;
   octane-setup) echo "$repo/ip30/setup" ;;
   octane2-setup) echo "$repo/ip30/setup-octane2" ;;
@@ -286,6 +297,10 @@ PY
 # Puts files (container paths) on D: of the run's disk copy. A Setup disk's bench INF made the Run value that starts D:\BENCH.BAT, so no registry is edited.
 bench_put() {
   ctr sh -c "MTOOLS_SKIP_CHECK=1 mcopy -o -i /o/disk/big.img@@$(d_offset) $* ::/" >>"$out/bench.log" 2>&1 || { tail -20 "$out/bench.log"; exit 1; }
+}
+# Puts files (container paths) in D:\WINNT, %SystemRoot%, for a batch file that must not depend on the system volume's drive letter (see the bench INF's BenchSys value).
+sys_put() {
+  ctr sh -c "MTOOLS_SKIP_CHECK=1 mcopy -o -i /o/disk/big.img@@$(d_offset) $* ::/WINNT/" >>"$out/bench.log" 2>&1 || { tail -20 "$out/bench.log"; exit 1; }
 }
 # the OEM driver disk of an audio-install check, for D: of the run's copy: DRIVER's oemsetup.inf (CRLF line ends), its .sys and .dll, the tag file and the
 # test signal. Sets audio_files.
@@ -360,6 +375,9 @@ half_failed=""
 return_check=""
 ostype_log=""
 case $check in origin300-return) check=origin300-prom-desktop; return_check=1; ostype_log=1 ;; esac
+# fuel-head-e-isp is fuel-prom-desktop with the option card and the disk behind it that fuel-isp-setup installed for
+isp_card=""
+case $check in fuel-head-e-isp) check=fuel-prom-desktop; isp_card=1 ;; esac
 # the os_type checks are origin300-desktop and origin200-desktop with os_type.exe from a Run value and the Timekeeper store in a file the run keeps
 os_type_check=""
 case $check in
@@ -409,6 +427,7 @@ setup_src() {
   origin300-setup) echo ip35/setup ;;
   origin300-usb-setup) echo ip35/setup-origin300-usb ;;
   origin300-server-setup) echo ip35/setup-server ;;
+  fuel-isp-setup) echo ip35/setup-fuel ;;
   origin350-setup|origin350-up-setup|origin350-server-setup|tezro-setup|tezro-up-setup|tezro-server-setup|onyx350-setup|onyx350-up-setup|onyx350-server-setup|fuel-setup|fuel-vpro-setup|tezro-vpro-up-setup|onyx350-vpro-up-setup) echo "ip35/setup-${1%-setup}" ;;
   octane-setup) echo ip30/setup ;;
   octane2-setup) echo ip30/setup-octane2 ;;
@@ -430,6 +449,7 @@ setup_src() {
   o2-server-setup) echo ip32/setup-server ;;
   indy-setup) echo ip22/setup ;;
   indigo2-setup) echo ip22/setup-indigo2 ;;
+  indigo2-express-setup) echo ip22/setup-indigo2-express ;;
   *) echo "boot: $1 is not a Setup check" >&2; return 1 ;;
   esac
 }
@@ -502,6 +522,11 @@ setup_profile() {
   # -vga none: any other -vga makes the Fuel fit its default VPro
   fuel-setup)
     port=ip35 board=ip35 machine=fuel,topology=fuel,nodes=1 nfeatures=",fuel" ssmp=1 smem=512M card="-vga none -device VGA,bus=head-e.0,addr=2,romfile=,vgamem_mb=1" ;;
+  # the Fuel with an ISP1040 option card in head E device 1 and a FAT disk (volume FUELISP) behind it, so Setup finds the card as QL10WNT and installs the CD's own ql10wnt.sys for it;
+  # @ISPDISK@ is the disk's path, which the Setup branch fills in. Its answer set is fuel-setup's.
+  fuel-isp-setup)
+    port=ip35 board=ip35 machine=fuel,topology=fuel,nodes=1 nfeatures=",fuel" ssmp=1 smem=512M
+    card="-vga none -device VGA,bus=head-e.0,addr=2,romfile=,vgamem_mb=1 -drive if=none,id=d1,file=@ISPDISK@,format=raw,snapshot=on -device qlogic-isp1040,bus=head-e.0,addr=1,id=isp1 -device scsi-hd,bus=isp1.0,scsi-id=1,drive=d1" ;;
   # the Octane's first onboard ISP1040 (scsi.0) holds the disk and the CD. The default display is the machine's own graphics, the one its impact and vpro checks boot (the stage
   # starts the board and names it); the -vga-setup checks put QEMU's VGA card in the onboard Bridge's slot 5 instead, a fixture no Octane has
   octane-setup) port=ip30 board=ip30 machine=octane nfeatures=",impact" ssmp=1 smem=128M card="-vga none -device sgi-mgras,slot=widget-11,product=si" ;;
@@ -514,6 +539,8 @@ setup_profile() {
     card="" extra="${BOOT_QEMU_EXTRA--icount shift=3,sleep=off}" ;;
   indy-setup) port=ip22 board=ip22 machine=indy_ip24 nfeatures=",newport" ssmp=1 smem="" scsi="cdrom scsi id 4" ;;
   indigo2-setup) port=ip22 board=ip22 machine=indigo2_ip22 nfeatures=",newport,indigo2" ssmp=1 smem="" scsi="cdrom scsi id 4" ;;
+  # the Express board (iris's [graphics] board = "xz", run-iris.py's DEVARC_GRAPHICS) in the Indigo2's graphics slot, the stage's SGI-GR2 display node
+  indigo2-express-setup) port=ip22 board=ip22 machine=indigo2_ip22 nfeatures=",gr2,indigo2" ssmp=1 smem="" scsi="cdrom scsi id 4" ;;
   esac
   stage=$board$nfeatures
   [ $1 != o2-prom-setup ] || stage=o2prom
@@ -552,6 +579,8 @@ setup_inputs() {
     printf '%s\n' tools/ntsetup/{prepare,mkoem,mktxtsetup,sifedit.py,mkdisk.sh,mkiso.sh,mklocalsrc.sh,checkdisplay,checkinstall,probecheck,bench/bench.inf}; } | xargs sha256sum) || return 1
   # the crash-dump check's Setup disk is made with the INF that turns the dump on, so it is a disk of its own
   [ -z "${SETUP_CRASHDUMP:-}" ] || files="$files"$'\n'"crashdump $(cd "$repo" && sha256sum tools/ntsetup/bench/dumpon.inf)"
+  # the option-card check's Setup disk runs the INF for %SystemRoot%\SYSBENCH.BAT too
+  [ $1 != fuel-isp-setup ] || files="$files"$'\n'"sysbench $(cd "$repo" && sha256sum tools/ntsetup/bench/sysbench.inf)"
   # the built files: the HAL and the drivers the manifest names from the build, which a new Setup run installs
   built=""
   for name in $(grep -o '"build:[^"]*"' "$repo/$dir/manifest.toml" | sed 's|^"build:||; s|"$||' | sort -u); do
@@ -560,6 +589,8 @@ setup_inputs() {
   done
   profile=$(setup_profile "$1") || return 1
   stage=$(eval "$profile"; echo "$stage")
+  # the user's Express files are in the volume header of every run, so a different set is a different disk
+  [ "$1" != indigo2-express-setup ] || { express_files "$1" || return 1; extra=$(cd "$EXPRESS_FILES" && sha256sum gr2hq2 gr2ge7 gr2t60 gr2t72) || return 1; }
   if [ "$1" = o2-prom-setup ]; then trees=(--tree ip32/prom --tree ip32/toolchain); extra=$(cd "$repo" && sha256sum tools/bootcheck/o2prom-image.sh) || return 1
     # SGI's firmware segment the image copies from is an input too
     [ -z "${PROM_UNPACK:-}" ] || extra="$extra"$'\n'"$(sha256sum "$PROM_UNPACK/segments/firmware.bin")" || return 1
@@ -638,7 +669,7 @@ ip27_setup_for() {
   origin2000-desktop|origin2000-prom-desktop|origin2000-rad4-gdi-scene) want=origin2000-rad4km-setup ;;
   origin2000-server-desktop) want=origin2000-rad4km-server-setup ;;
   origin2000-mp2-desktop|origin2000-mp2-prom-desktop|origin2000-mp4-desktop) want=origin2000-rad4km-mp2-setup ;;
-  origin2000-mp4-server-desktop) want=origin2000-rad4km-mp2-server-setup ;;
+  origin2000-mp4-server-desktop|origin2000-3node-server-desktop|origin2000-4node-server-desktop) want=origin2000-rad4km-mp2-server-setup ;;
   origin2000-impact-desktop|origin2000-impact-gdi-scene|origin2000-impact-gl-scene|origin2000-impact-stop) want=origin2000-impact-setup ;;
   # the net and serial checks run on the disk of the Setup check made under the display they boot with: QEMU's VGA card, which ioc3net and ioc3ser were installed beside
   origin200-net|origin200-serial|origin200-audio-install) want=origin200-setup ;;
@@ -660,13 +691,23 @@ ip27_setup_for() {
   fi
   setup_check=$want
 }
+# The Express board's console microcode and timing files are the user's, cut from their IRIX media by `tools/ntsetup/irixfw MEDIA OUT VH`: EXPRESS_FILES is that VH
+# directory, and run-iris.sh puts what it holds in the volume header. Fails (and says so) when one of the four is missing, since the text head would stay dark.
+express_files() {
+  local f
+  [ -n "${EXPRESS_FILES:-}" ] || { echo "boot: $1 starts the Express board from the user's console files: EXPRESS_FILES names the directory that tools/ntsetup/irixfw MEDIA OUT VH wrote" >&2; return 2; }
+  for f in gr2hq2 gr2ge7 gr2t60 gr2t72; do
+    [ -f "$EXPRESS_FILES/$f" ] || { echo "boot: $1: $EXPRESS_FILES/$f is missing (irixfw names the file it could not cut)" >&2; return 2; }
+  done
+}
 # `ip22_ip32_setup_for CHECK` sets $setup_check as ip27_setup_for does, for an Indy, Indigo2 or O2 check, and leaves it empty for an audio check that boots
 # INSTALL_DISK (the disk an audio-install check left, with its provenance.toml beside it). A check no Setup disk fits is refused with what is missing.
 ip22_ip32_setup_for() {
   local want="" why=""
   case $1 in
   indy-desktop|indy-prom-desktop|indy-serial|indy-net|indy-restart|indy-gdi-scene|indy-gl-scene|indy-stop|indy-audio-install) want=indy-setup ;;
-  indigo2-desktop|indigo2-prom-desktop|indigo2-net) want=indigo2-setup ;;
+  indigo2-desktop|indigo2-prom-desktop|indigo2-net|indigo2-serial) want=indigo2-setup ;;
+  indigo2-express-desktop) want=indigo2-express-setup ;;
   o2-desktop|o2-prom-desktop|o2-audio-install|o2-gdi-scene-8|o2-stop) want=o2-setup ;;
   o2-gdi-scene-16) want=o2-16-setup ;;
   o2-gdi-scene-32|o2-gl-scene|o2-gl-tri) want=o2-32-setup ;;
@@ -674,7 +715,6 @@ ip22_ip32_setup_for() {
     [ -n "${INSTALL_DISK:-}" ] || why="the audio driver installed through the Multimedia applet's driver disk: run ${1%-audio}-audio-install, then INSTALL_DISK=its disk/big.img" ;;
   # these check files are ahead of boot: it wires the Indigo2's machine, features and bench INF value only for indigo2-desktop and indigo2-prom-desktop
   indigo2-stop|indigo2-gdi) why="boot to run it: the Indigo2's bench INF value and run steps are not wired (indy-stop and indy-gdi-scene's are the Indy's), on indigo2-setup's disk" ;;
-  indigo2-express-desktop) why="a Setup run of ip22/setup-indigo2-express on an iris Indigo2 with an Express board (iris does not model one yet), and a HAL text head for the board" ;;
   indigo2-sound) why="hal2.sys installed through the Multimedia applet's driver disk (no answer set installs it) and boot to run it on indigo2-setup's disk" ;;
   o2-net) why="the Ethernet adapter installed by Setup (macenet by its oemsetup.inf); no answer set installs it, and the machine's own station address is not read yet" ;;
   o2-serial) why="the MACE serial driver installed by Setup; no answer set installs it" ;;
@@ -691,6 +731,7 @@ ip22_ip32_setup_for() {
     echo "boot: $1 boots a disk NT Setup made${want:+ ($want)} and has none: it needs $why. Not run." >&2
     return 2
   fi
+  [ "$1" != indigo2-express-desktop ] || express_files "$1" || return 2
   setup_check=$want
 }
 
@@ -710,7 +751,8 @@ ip35_ip30_setup_for() {
   origin300-desktop) want=origin300-setup ;;
   origin350-mp-prom-desktop) want=origin350-setup ;;
   origin350-mp-prom-desktop-server) want=origin350-server-setup ;;
-  fuel-prom-desktop) want=fuel-setup ;;
+  fuel-prom-desktop) want=fuel-setup; [ -z "${isp_card:-}" ] || want=fuel-isp-setup ;;
+  fuel-head-e-isp) want=fuel-isp-setup ;;
   octane-desktop|octane-logon|octane-audio-install|octane-net|octane-serial) want=octane-vga-setup ;;
   octane2-desktop) want=octane2-vga-setup ;;
   octane-impact-desktop|octane-impact-stop) want=octane-setup ;;
@@ -723,8 +765,8 @@ ip35_ip30_setup_for() {
   origin300-prom-desktop|origin300-usb|origin300-return|origin300-mp-logon)
     want=origin300-usb-setup
     grep -qs '"SGI-USB-KEYB"' "$repo/devarc/src/ip35.rs" || why="the stage (devarc/src/ip35.rs) to describe the USB keyboard and pointer as SGI-USB-KEYB and SGI-USBM, which the origin300-usb-setup set maps to usbohci.sys" ;;
-  origin300-net) why="the IO-8's station address from the one-wire part (not modelled here), and an Ethernet entry in ip35/setup-origin300-usb" ;;
-  fuel-net) why="the Fuel's station address from its system serial (unknown how the HAL reads it) and an Ethernet entry in ip35/setup-fuel" ;;
+  origin300-net) why="the IO-8's station address from the one-wire part (not modelled here); ip35/setup-origin300-usb installs ioc3net on bus 1" ;;
+  fuel-net) why="the Fuel's station address from its system serial (unknown how the HAL reads it); ip35/setup-fuel installs ioc3net on bus 1" ;;
   origin300-serial) why="a way to attach a host peer to the IOC3's port B: only the IOC4's UART 1 is known to be a chardev here (DEVARC_SERIAL_B), and whether QEMU's origin300 offers one for the IOC3 is unknown" ;;
   fuel-serial) why="a way to attach a host peer to the IOC3's port B: only the IOC4's UART 1 is known to be a chardev here (DEVARC_SERIAL_B), and whether QEMU's fuel offers one for the IOC3 is unknown" ;;
   onyx350-usb) why="the stage to describe a USB keyboard and pointer as SGI-USB-KEYB and SGI-USBM for the PIC boards, and the EHCI function's BAR size and HCCPARAMS (unknown) for usbehci.sys" ;;
@@ -752,7 +794,7 @@ ip35_ip30_setup_for() {
   setup_check=$want
 }
 
-case $check in origin200-setup|origin200-mp-setup|rad4-setup|onyx2-setup|origin2000-setup|origin2000-mp2-setup|origin300-setup|origin300-usb-setup|origin300-server-setup|origin350-setup|origin350-up-setup|origin350-server-setup|tezro-setup|tezro-up-setup|tezro-server-setup|onyx350-setup|onyx350-up-setup|onyx350-server-setup|fuel-setup|fuel-vpro-setup|tezro-vpro-up-setup|onyx350-vpro-up-setup|octane-setup|octane2-setup|octane-vga-setup|octane2-vga-setup|octane-vga-mp-setup|origin200-server-setup|origin2000-server-setup|origin2000-mp2-server-setup|rad4-server-setup|origin2000-rad4km-setup|origin2000-rad4km-server-setup|origin2000-rad4km-mp2-setup|origin2000-rad4km-mp2-server-setup|origin2000-impact-setup)
+case $check in origin200-setup|origin200-mp-setup|rad4-setup|onyx2-setup|origin2000-setup|origin2000-mp2-setup|origin300-setup|origin300-usb-setup|origin300-server-setup|origin350-setup|origin350-up-setup|origin350-server-setup|tezro-setup|tezro-up-setup|tezro-server-setup|onyx350-setup|onyx350-up-setup|onyx350-server-setup|fuel-setup|fuel-isp-setup|fuel-vpro-setup|tezro-vpro-up-setup|onyx350-vpro-up-setup|octane-setup|octane2-setup|octane-vga-setup|octane2-vga-setup|octane-vga-mp-setup|origin200-server-setup|origin2000-server-setup|origin2000-mp2-server-setup|rad4-server-setup|origin2000-rad4km-setup|origin2000-rad4km-server-setup|origin2000-rad4km-mp2-setup|origin2000-rad4km-mp2-server-setup|origin2000-impact-setup)
   # Setup on the Origin 200, the one-node Origin 2000 and the two-node one: the stage starts setupldr from the CD, the answer file runs text mode and
   # GUI mode, the guest restarts twice (run-qemu.py puts the processors back little-endian each time) and the last boot is the
   # installed system, logged on, then the proof stage
@@ -761,11 +803,15 @@ case $check in origin200-setup|origin200-mp-setup|rad4-setup|onyx2-setup|origin2
   # the Origin 200 and 2000 read the disk and the CD through the Bridge's ISP1040 by the board's own SCSI bus and show the VGA card in slot 5; the Origin 300
   # has an ISP1040 option card in head E's first slot, the Cad Duo in the second and the bench Cirrus CL-GD5446 card in the third (as origin300-desktop): setup_profile
   eval "$(setup_profile $check)"
+  case $card in *@ISPDISK@*)
+    ctr python3 -I /src/tools/bootcheck/ispdisk /o/isp-disk.raw || exit 1
+    card=${card//@ISPDISK@/$out/isp-disk.raw} ;;
+  esac
   oemset=$(setup_dir $check) hal=${2:-$(setup_default_hal $check)}
   # the display miniports and DLLs and the keyboard driver are the manifest's build: names, found in BUILD/drivers
   ctr env SHOJI_NATIVE=1 FEATURES="$nfeatures" sh /src/devarc/build.sh $board /o/devarc >"$out/devarc-build.log" 2>&1 \
     || { tail -20 "$out/devarc-build.log"; exit 1; }
-  CRASHDUMP=${SETUP_CRASHDUMP:-} BENCH=1 NT_CD=$(setup_cd $check) HAL=$hal SETUP=$oemset "$repo/tools/ntsetup/prepare" "$out/media" >"$out/prepare.log" 2>&1 \
+  CRASHDUMP=${SETUP_CRASHDUMP:-} SYSBENCH=$([ $check != fuel-isp-setup ] || echo 1) BENCH=1 NT_CD=$(setup_cd $check) HAL=$hal SETUP=$oemset "$repo/tools/ntsetup/prepare" "$out/media" >"$out/prepare.log" 2>&1 \
     || { tail -20 "$out/prepare.log"; exit 1; }
   export TMPDIR=$WORK/tmp; mkdir -p "$TMPDIR"
   gate() { "$here/bootcheck" gate "$here/checks/$toml.toml" "$1"; }
@@ -948,15 +994,23 @@ case $check in origin350-prom-stage|origin350-prom-boot|origin350-prom-desktop|o
   exit ;;
 esac
 
-if [ $check = indy-setup ] || [ $check = indigo2-setup ]; then
+if [ $check = indy-setup ] || [ $check = indigo2-setup ] || [ $check = indigo2-express-setup ]; then
   # Setup on the Indy (or the Indigo2, an iris machine of its own): the stage starts setupldr from the CD (iris's SCSI id 4), text mode and GUI mode run unattended,
   # the guest restarts twice through the PROM's hook and the last boot is the installed system. Setup's text mode maps newport.sys's shadow frame buffer.
+  # indigo2-express-setup puts iris's Express board in the graphics slot instead: the HAL's text head starts it from the user's files in the volume header
+  # (EXPRESS_FILES) and gr2.sys and gr2.dll are the installed display.
   : "${IRIS:?}"
+  oem_files="$BUILD/drivers/wd33c93.sys $BUILD/drivers/newport.sys $BUILD/drivers/newport.dll" display=newport
+  if [ $check = indigo2-express-setup ]; then
+    express_files $check || exit 2
+    oem_files="$BUILD/drivers/wd33c93.sys $BUILD/drivers/gr2.sys $BUILD/drivers/gr2.dll" display=gr2
+    export DEVARC_GRAPHICS=xz
+  fi
   [ "${STAGE:-devarc}" = devarc ] && [ "${RAMDISK:-0}" = 0 ] || { echo "boot: $check reads its disk through devarc (no RAMDISK)" >&2; exit 2; }
   eval "$(setup_profile $check)"
   ctr env SHOJI_NATIVE=1 FEATURES="$nfeatures" sh /src/devarc/build.sh ip22 /o/devarc >"$out/devarc-build.log" 2>&1 \
     || { tail -20 "$out/devarc-build.log"; exit 1; }
-  BENCH=1 NT_CD=$NT_KITS/ftp.zx.net.nz/Media/Microsoft/NTWKS40A.iso HAL=${2:-$BUILD/hals/ip22.dll} OEM_FILES="$BUILD/drivers/wd33c93.sys $BUILD/drivers/newport.sys $BUILD/drivers/newport.dll" \
+  BENCH=1 NT_CD=$NT_KITS/ftp.zx.net.nz/Media/Microsoft/NTWKS40A.iso HAL=${2:-$BUILD/hals/ip22.dll} OEM_FILES="$oem_files" \
     SETUP=$repo/$(setup_src $check) "$repo/tools/ntsetup/prepare" "$out/media" >"$out/prepare.log" 2>&1 \
     || { tail -20 "$out/prepare.log"; exit 1; }
   export TMPDIR=$WORK/tmp; mkdir -p "$TMPDIR" "$out/disk"
@@ -973,7 +1027,7 @@ if [ $check = indy-setup ] || [ $check = indigo2-setup ]; then
   # shellcheck disable=SC2086
   "$here/bootcheck" verify "$here/checks/$toml.toml" --log "$out/serial.log" $shotargs
   # the installed system runs the OEM display entry, not the CD's framebuf.dll
-  ctr sh /src/tools/ntsetup/checkdisplay /o/media/disk.raw newport
+  ctr sh /src/tools/ntsetup/checkdisplay /o/media/disk.raw $display
   exit
 fi
 
@@ -1014,6 +1068,11 @@ origin2000-mp2-desktop) port=ip27 features=",bridge-le,display5,origin2000"; qem
 # two nodes of two processors each, the most the stage numbers (QEMU's deskside takes up to four nodes)
 origin2000-mp4-desktop|origin2000-mp4-server-desktop) port=ip27 features=",bridge-le,display5,origin2000"; qemu_extra="$o2k_rad4km"; display=rad4 wired=6
   machine=origin2000,topology=origin2000-deskside,nodes=2,baseio-preset=io6g mp=1 smp=4 mem=256M ;;
+# one processor on each node of a three- or four-node deskside: the stage numbers nodes 2 and 3 through the routers (the PROM manual's Table 6-1 routes), 128 MiB a node
+origin2000-3node-server-desktop) port=ip27 features=",bridge-le,display5,origin2000"; qemu_extra="$o2k_rad4km"; display=rad4 wired=6
+  machine=origin2000,topology=origin2000-deskside,nodes=3,baseio-preset=io6g mp=1 smp=3 mem=384M ;;
+origin2000-4node-server-desktop) port=ip27 features=",bridge-le,display5,origin2000"; qemu_extra="$o2k_rad4km"; display=rad4 wired=6
+  machine=origin2000,topology=origin2000-deskside,nodes=4,baseio-preset=io6g mp=1 smp=4 mem=512M ;;
 origin2000-mp2-prom-desktop) : "${IO6_PROM:?}"; port=ip27 features=",bridge-le,display5,origin2000"; qemu_extra="$o2k_rad4km"; display=rad4 wired=6
   machine=origin2000,topology=origin2000-deskside,nodes=2,baseio-preset=io6g,io-prom=$IO6_PROM mp=1 smp=2 mem=256M ;;
 origin200-net) port=ip27 features=",bridge-le,display5"; qemu_extra="-device VGA,romfile=,addr=5 -nic tap,id=n0,ifname=tap0,script=,downscript= -object filter-dump,id=fd,netdev=n0,file=$out/net.pcap"; serial=net secs=${SECS:-900} ;;
@@ -1063,10 +1122,12 @@ fuel-vpro-desktop|fuel-vpro-stop|fuel-vpro-stop-cut) port=ip35 machine=fuel,topo
   qemu_extra="-device sgi-odyssey,slot=widget-13,product=v12" ;;
 fuel-prom-desktop) port=ip35 machine=fuel,topology=fuel,nodes=1 smp=1 mem=512M secs=${SECS:-1500} display=1 kbd=1
   # -vga none: any other -vga makes the Fuel fit its default VPro, whose graphics console takes the PROM's menu off the serial line
-  qemu_extra="-vga none -device VGA,bus=head-e.0,addr=2,romfile=,vgamem_mb=1" ;;
+  qemu_extra="-vga none -device VGA,bus=head-e.0,addr=2,romfile=,vgamem_mb=1"
+  [ -z "$isp_card" ] || qemu_extra="$qemu_extra -drive if=none,id=d1,file=$out/isp-disk.raw,format=raw,snapshot=on -device qlogic-isp1040,bus=head-e.0,addr=1,id=isp1 -device scsi-hd,bus=isp1.0,scsi-id=1,drive=d1" ;;
 indy-desktop|indy-serial|indy-net|indy-restart|indy-gdi-scene|indy-gl-scene|indy-stop|indy-audio|indy-prom-desktop) port=ip22 features=",newport" ;;
 indy-audio-install) port=ip22 features=",newport" install=1 ;;
-indigo2-desktop|indigo2-prom-desktop|indigo2-net) port=ip22 features=",newport,indigo2" iris_machine=indigo2_ip22 ;;
+indigo2-desktop|indigo2-prom-desktop|indigo2-net|indigo2-serial) port=ip22 features=",newport,indigo2" iris_machine=indigo2_ip22 ;;
+indigo2-express-desktop) port=ip22 features=",gr2,indigo2" iris_machine=indigo2_ip22 express=1 ;;
 o2-ntdll) port=ip32 ;;
 o2-desktop) port=ip32 ;;
 o2-prom-desktop) port=ip32 ;;
@@ -1142,7 +1203,7 @@ elif [ $stage = chain ]; then
   fi
   mkdir -p "$out/devarc"
 else
-  nfeatures=""; case $check in fuel-vpro-desktop|fuel-vpro-stop|fuel-vpro-stop-cut) nfeatures=",fuel,vpro" ;; origin2000*|onyx2-desktop) nfeatures=",origin2000" ;; onyx2-kona-*) nfeatures=",origin2000,kona-display" ;; indy*) nfeatures=",newport" ;; indigo2*) nfeatures=",newport,indigo2" ;; octane2-vpro-desktop|octane2-vpro-gdi-scene|octane2-vpro-stop|octane2-vpro-stop-cut) nfeatures=",vpro" ;; octane-impact-*) nfeatures=",impact" ;; esac
+  nfeatures=""; case $check in fuel-vpro-desktop|fuel-vpro-stop|fuel-vpro-stop-cut) nfeatures=",fuel,vpro" ;; origin2000*|onyx2-desktop) nfeatures=",origin2000" ;; onyx2-kona-*) nfeatures=",origin2000,kona-display" ;; indy*) nfeatures=",newport" ;; indigo2-express*) nfeatures=",gr2,indigo2" ;; indigo2*) nfeatures=",newport,indigo2" ;; octane2-vpro-desktop|octane2-vpro-gdi-scene|octane2-vpro-stop|octane2-vpro-stop-cut) nfeatures=",vpro" ;; octane-impact-*) nfeatures=",impact" ;; esac
   nfeatures="$nfeatures${STAGE_FEATURES:-}"
   ctr env SHOJI_NATIVE=1 FEATURES="$nfeatures" sh /src/devarc/build.sh $board /o/devarc >"$out/devarc-build.log" 2>&1 \
     || { tail -20 "$out/devarc-build.log"; exit 1; }
@@ -1184,6 +1245,9 @@ elif [ -n "$setup_check" ]; then
     indy-audio-install) audio_install_disk hal2; files=$audio_files ;;
     octane-audio-install|origin200-audio-install|origin2000-audio-install) audio_install_disk rad1; files=$audio_files ;;
     octane-serial) "$here/serialtest" pattern "$out" >/dev/null; files=/o/PAT.BIN ;;
+    # the Indy's SCC makes no 115200, so its batch moves the pattern at 9600 and 38400; the batch finds the COM name channel A got
+    indy-serial|indigo2-serial) "$here/serialtest" pattern "$out" >/dev/null; "$here/serialtest" batch "$out" 9600,38400
+      bench_batch "$out/BENCH.BAT" 'D:\SERIAL.BAT'; batch=1; files="/o/PAT.BIN /o/SERIAL.BAT" ;;
     # COM1's pattern file on D:; the one-node Origin 2000's batch (SERIAL.BAT, which finds COM1 itself) starts from the bench INF's Run value
     origin200-serial) "$here/serialtest" pattern "$out" >/dev/null; files=/o/PAT.BIN ;;
     origin2000-serial) "$here/serialtest" pattern "$out" >/dev/null; "$here/serialtest" batch "$out"
@@ -1195,6 +1259,13 @@ elif [ -n "$setup_check" ]; then
     fi
   fi
   [ -z "$files" ] || bench_put ${batch:+/o/BENCH.BAT} $files
+  if [ -n "$isp_card" ]; then
+    # the option card's disk takes volume letters ahead of the system disk's when its driver starts first, so the batch file lives in %SystemRoot%, lists every drive there,
+    # and the host finds the volume by its label
+    ctr python3 -I /src/tools/bootcheck/ispdisk /o/isp-disk.raw || exit 1
+    printf '%s\r\n' '@echo off' 'for %%d in (c d e f g h) do dir %%d:\ >>%SystemRoot%\ISP.TXT 2>&1' >"$out/SYSBENCH.BAT"
+    sys_put /o/SYSBENCH.BAT
+  fi
 else
   echo "boot: $check has no NT disk to boot" >&2; exit 2
 fi
@@ -1304,6 +1375,10 @@ elif [ $port = ip35 ] && { [ -n "${usb:-}" ] || [ $stage = chain ] || [ ${check#
   shotargs="--shot logon-dialog=$out/logon-dialog.ppm --shot desktop=$out/desktop.ppm --shot next-tip=$out/next-tip.ppm"
   # the PS/2 keyboard has no mouse to click Next Tip: the proof stage's Escape closes the Welcome box
   [ -z "${kbd:-}" ] || { seq=""; shotargs="--shot logon-dialog=$out/logon-dialog.ppm --shot desktop=$out/desktop.ppm"; }
+  if [ -n "$isp_card" ]; then
+    seq=$("$here/serialtest" seq "$here/fuel-head-e-isp.script" "$out" "$here/checks/$toml.toml")
+    shotargs="$shotargs --blob listing=$out/isp-listing.txt --blob volume=$out/isp-listing.txt"
+  fi
   if [ $check = fuel-vpro-stop ] || [ $check = fuel-vpro-stop-cut ]; then
     # as octane2-vpro-stop: the bar's screen is saved, Ctrl lets stopdesk.exe raise its hard error, and the HAL's STOP screen, drawn on the
     # V12 through its FIFO, is saved once it shows
@@ -1336,9 +1411,16 @@ elif [ $port = ip35 ] && { [ -n "${usb:-}" ] || [ $stage = chain ] || [ ${check#
   # the NT disk: an ISP1040 option card in head E, or on the Fuel the onboard ISP12160's first bus
   nt_disk="-device qlogic-isp1040,bus=head-e.0,addr=1,id=isp0 -drive if=none,id=d0,file=$out/disk/big.img,format=raw$nt_snapshot -device scsi-hd,bus=isp0.0,scsi-id=1,drive=d0"
   case $check in fuel-prom-desktop|fuel-vpro-desktop|fuel-vpro-stop|fuel-vpro-stop-cut) nt_disk="-drive if=none,id=d0,file=$out/disk/big.img,format=raw,snapshot=on -device scsi-hd,bus=scsi.0,scsi-id=1,drive=d0" ;; esac
+  # the guest's listing must reach the image
+  [ -z "$isp_card" ] || nt_disk=${nt_disk/format=raw,snapshot=on/format=raw}
   DEVARC_PRELUDE=$prelude DEVARC_MACHINE=$machine DEVARC_MEM=$mem DEVARC_SMP=$smp DEVARC_SHOTS=$shots DEVARC_INPUT=$keys DEVARC_SEQ=$seq DEVARC_STOP_AFTER=2 \
     DEVARC_QEMU_ARGS="$nt_disk $shim_disk ${qemu_extra:-}" \
     python3 "$repo/devarc/run-qemu.py" $runboard "$QEMU" "$flash" - "$out/serial.log" $secs
+  if [ -n "$isp_card" ]; then
+    # D:\WINNT\ISP.TXT, which the guest's batch file wrote: every drive's listing, whatever letters the volumes took
+    ctr sh -c "MTOOLS_SKIP_CHECK=1 mtype -i /o/disk/big.img@@$(d_offset) ::/WINNT/ISP.TXT" >"$out/isp-listing.txt" 2>&1 || :
+    echo "guest ISP.TXT:"; cat "$out/isp-listing.txt"
+  fi
 elif [ $port = ip35 ]; then
   # the Origin 300 reads its disk through an ISP1040 option card in head E's first slot
   isp_args="-device qlogic-isp1040,bus=head-e.0,addr=1,id=isp0 -drive if=none,id=d0,file=$out/disk/big.img,format=raw$nt_snapshot -device scsi-hd,bus=isp0.0,scsi-id=1,drive=d0"
@@ -1609,6 +1691,17 @@ else
     keys="$keys;ps2 key ctrl down;ps2 esc;ps2 key ctrl up;wait 3;ps2 type r;wait 5;ps2 type cmd /c ping -n 10 192.168.0.1 >d:/ping.log;wait 2;ps2 enter;wait 30"
     export DEVARC_KEEP_DISK=1
   fi
+  peer=""
+  if [ $check = indy-serial ] || [ $check = indigo2-serial ]; then
+    # SCC channel A (the HAL keeps channel B) is a host socket: the batch from the Run key moves the pattern over it, and the peer
+    # logs what NT writes and sends the pattern back when NT says it is reading
+    secs=${SECS:-4000}
+    rm -f "$out/a.sock" "$out/a.rx"
+    export DEVARC_SERIAL_A=$out/a.sock
+    DEVARC_SCRIPT=$("$here/serialtest" batchscript "$out" "$here/checks/$toml.toml" png); export DEVARC_SCRIPT
+    python3 "$here/serialtest" peer "$out" $((secs + 60)) a &
+    peer=$!
+  fi
   if [ $check = indy-gl-scene ]; then
     # glscene.exe starts at logon, registers the ICD, draws its scene in a window at (100, 100) and then a white bar above the
     # taskbar; the screen is saved at the bar and a minute later the HAL prints the counts, which takes the screen.
@@ -1660,8 +1753,13 @@ else
     export DEVARC_KEEP_DISK=1
   fi
   proof_stage
+  [ -z "${express:-}" ] || export DEVARC_GRAPHICS=xz
   DEVARC_IRIS_MACHINE=${iris_machine:-indy_ip24} DEVARC_RAM=$ramdisk DEVARC_OUT=$out/devarc DISK=$out/disk DEVARC_SHOT=$out/logon.png DEVARC_AFTER=$after DEVARC_MON="$keys" DEVARC_UNTIL="$until" \
     sh "$repo/ip22/run-iris.sh" "$out/hal.dll" "$out/serial.log" $secs
+  if [ -n "$peer" ]; then
+    kill "$peer" 2>/dev/null || :; wait "$peer" 2>/dev/null || :
+    shotargs="$shotargs --blob com1=$out/a.rx"
+  fi
   if [ $check = indy-audio-install ]; then
     audio_rc=0
     install_check hal2 hal2.sys hal2.dll

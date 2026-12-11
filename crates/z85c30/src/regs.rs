@@ -69,6 +69,9 @@ pub const WR11_BRG: u8 = 0x50;
 
 /// WR14.
 pub const WR14_BRG_ENABLE: u8 = 1 << 0;
+/// Baud generator source: set takes PCLK, clear takes RTxC. The Indy's shipped code leaves it clear (inferred, chips
+/// `devices/z85c30`), so this is never written.
+pub const WR14_BRG_PCLK: u8 = 1 << 1;
 /// Local loopback: the receiver takes the transmitter's output (data sheet figure 18).
 pub const WR14_LOOPBACK: u8 = 1 << 4;
 

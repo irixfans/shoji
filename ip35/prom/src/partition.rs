@@ -1,5 +1,5 @@
 //! The partition subsystem (see subsystems.tsv): the per-node scan of the configuration table that reports disabled
-//! memory. Scenarios are in tools/ip27prom-diff/scenarios_ip35_miscb_r10.py.
+//! memory. Scenarios are in tools/promdiff/scenarios_ip35_miscb_r10.py.
 
 use core::arch::asm;
 use core::mem::MaybeUninit;

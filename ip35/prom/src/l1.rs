@@ -1,5 +1,5 @@
 //! The system controller (L1) subsystem (see subsystems.tsv): the console input rings, the controller UART set-up and
-//! the revision and table reports. Scenarios are in tools/ip27prom-diff/scenarios_ip35_l11.py, scenarios_ip35_l1_h1.py, scenarios_ip35_l1_h2.py, scenarios_ip35_l1_h3.py and scenarios_ip35_l1_h4.py.
+//! the revision and table reports. Scenarios are in tools/promdiff/scenarios_ip35_l11.py, scenarios_ip35_l1_h1.py, scenarios_ip35_l1_h2.py, scenarios_ip35_l1_h3.py and scenarios_ip35_l1_h4.py.
 
 use core::arch::asm;
 use core::mem::MaybeUninit;

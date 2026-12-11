@@ -8,7 +8,7 @@ needs. All Rust, `no_std`, built with the toolchain in `tools/toolchain`.
 | `o2hw` | The hardware backend: device access through KSEG1 and the R5000's CACHE, coprocessor 0 and TLB operations. The chips are in `crates/crime` (with the CRIME and MACE byte-order rule) and `crates/mace`; host tests run over `mmio`'s recorder |
 | `hal` | `hal.dll`: logic modules generic over the backend, and the 69 exports. `HalDisplayString` also draws the blue boot text on the GBE ([design](../docs/designs/hal-boot-display.md)); `FEATURES=stop-test` bug-checks 15 s of clock ticks after a video driver takes the display, for a STOP screen dump (off in every shipped build) |
 | `video` | `crime.sys`, the VideoPort miniport for CRIME and GBE under stock `videoprt.sys`, with `crime.dll` as the display driver (`drivers/crime`, `drivers/crime-dll`) |
-| `smoke` | A driver that checks the generated function table by unwinding an exception through it |
+| `smoke` | A test driver that checks the generated function table by unwinding an exception through it; not part of any Setup ([guest tests](#guest-tests)) |
 
 Setup: `ip32/setup` holds the answer file and `txtsetup.oem` for unattended NT Setup on the O2 (HAL as the OEM HAL, stock `aic78xx.sys`
 asked for by name; [tools/ntsetup](../tools/ntsetup/README.md) prepares the CD and disk, the `o2-setup` check in [tools/bootcheck](../tools/bootcheck/README.md)
@@ -32,32 +32,28 @@ library from a generated `.def`, links with `LINK32` under Wine and fixes the he
 Structure layouts come from bindgen over the DDK headers in the kit: nothing from the kits
 is committed.
 
-`drivers/crime/build.sh` builds `crime.sys` and `drivers/crime-dll/build.sh` `crime.dll`; install it as the hive's `jazzg364.sys` service with `bigdisk.sh`
-(`DISPLAY_SYS=`). The keyboard and mouse driver is `drivers/macekbd`
-(`macekbd.sys`, installed over `i8042prt.sys` with `KBD_SYS=`). Run devarc built with `FEATURES=,gbe` for
-the display node and the shadow frame.
+`drivers/crime/build.sh` builds `crime.sys` and `drivers/crime-dll/build.sh` `crime.dll`. Setup installs both from the OEM disk: the loader runs `crime.sys` under its own
+identifier `SGI-CRIME`, which the stage's display node reports, and the display entry in `txtsetup.oem` makes the installed service. The keyboard and mouse driver is `drivers/macekbd`
+(`macekbd.sys`, its own service for the nodes `SGI-MACE-KEYB` and `SGI-MACEM`, so no stock file is replaced).
 
 ## Booting from a SCSI disk
 
-`bigdisk.sh` (in `ip27/guest`) builds the disk: `MINIPORT=aic78xx MINIPORT_SYS=AIC78XX.SYS`
-(the stock driver from the NT CD), `DISPLAY_SYS=crime.sys DISPLAY_DLL=crime.dll KBD_SYS=macekbd.sys`,
-`DISABLE_SERVICES=Serial IGNORE_SERVICES=Ncr53c9x`, and `RAMDISK_KIB=18448`: the O2's RAM disk must end
-below 32 MiB, where the model's memory ends before CRIME's banks are programmed, and the MBR carries how
-much of the disk the RAM disk holds. Attach the full image to the model with
-`DEVARC_QEMU_ARGS="-drive if=none,id=d0,file=big.img,format=raw,snapshot=on -device scsi-hd,bus=aic0.0,scsi-id=1,drive=d0"`
-and run `devarc/run-qemu.py o2 ... ramdisk.img` with a devarc built `FEATURES=,gbe`. It needs the O2 model's
-scatter-gather fix (QEMU `aic-sg-20261123`) and, for devarc's 65 MHz GBE pixel clock, the lazy GBE line counter (`sgi-origami-o2-unified-20261122` at `738ace99c6e` or later). Keys and mouse go in with the monitor's `sendkey` and
-`mouse_move`; the logon screen takes `ctrl-alt-delete` and `ret`.
+The disk is the one Setup makes (`o2-setup`, and `o2-16-setup`, `o2-32-setup` and `o2-server-setup` for the other answer sets): stock `aic78xx.sys` asked for by name, our HAL as the OEM HAL,
+no hive or file edited afterwards. The O2 model accepts no PCI card beyond its two AIC-7880s, so `symc810.sys` cannot be tried on an `lsi53c810`. The earlier spike's scripts
+(`scsi-boot-disk.sh`, `hive-start.py`, `guest-patch.sh`) edited a hive in place and are gone.
+It needs the O2 model's scatter-gather fix (QEMU `aic-sg-20261123`) and, for devarc's 65 MHz GBE pixel clock, the lazy GBE line counter (`sgi-origami-o2-unified-20261122` at `738ace99c6e` or later).
+Keys and mouse go in with the monitor's `sendkey` and `mouse_move`; the logon screen takes `ctrl-alt-delete` and `ret`.
+
+The stage's tree (both front-ends) describes the MACE Ethernet as a `MACE-EC` network controller. The PROM-carried layer puts the PROM's `eaddr` in it as a six-byte block when
+the ID chip read gave a valid address; the stand-alone stage puts none (it has neither the PROM nor a one-wire reader), and `macenet` then asks the HAL for `eaddr`. A user's
+`NetworkAddress` always wins. Not run in a guest: whether NT answers `NdisMQueryAdapterResources` from this node for an adapter it found by scanning the bus is unobserved.
 
 ## Guest tests
 
 Wide registers: the HAL and the MACE drivers read the CRIME ID at start-up and follow the byte order it shows (reversed on QEMU's O2 model). The HAL prints which on UART 1 after its banner.
 
-The smoke driver runs on NT 4.0 under QEMU `magnum`: copy the installed disk to a raw file,
-`guest-patch.sh DISK demand` (or `boot`), boot it with `qemu-system-mips64el -M magnum`, wait for
-the logon screen, and `guest-patch.sh DISK read` after QEMU exits. `Marker` and `Exception`
-in the service key say whether DriverEntry ran and the exception unwound.
-
-`scsi-boot-disk.sh` builds a SCSI boot disk for a stock miniport (aic78xx today). The o2
-model accepts no PCI card beyond its two AIC-7880s, so `symc810.sys` cannot be tried on an
-`lsi53c810` yet.
+The smoke driver (`ip32/smoke`) is a test driver: no answer set installs it and it is never in a ship build. On a Setup-made disk, install it in the guest with its own INF
+(`rundll32 setupapi,InstallHinfSection DefaultInstall 128 <path>\oemsetup.inf`, which copies `smoke.sys` as `w2smoke.sys` and adds the demand-start service `w2smoke`),
+then `net start w2smoke`. `Marker` and `Exception` under `Services\w2smoke` say whether `DriverEntry` ran and the exception unwound; read them from the stopped disk's SYSTEM hive
+(`hivexsh`, `cd \ControlSet001\Services\w2smoke`, `lsval`). `python3 -m unittest` in `ip32/smoke` checks the INF against the driver's source. Not run on the O2: the driver last ran on QEMU
+`magnum` as a spike, and the INF has not been through setupapi on a guest.

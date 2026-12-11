@@ -201,13 +201,21 @@ impl<R: Raster> Gl<R> {
 
     pub fn tex_env(&mut self, target: u32, pname: u32, v: u32) {
         match (target, pname, v) {
-            (TEXTURE_ENV, TEXTURE_ENV_MODE, MODULATE | DECAL | REPLACE) => {
+            (TEXTURE_ENV, TEXTURE_ENV_MODE, MODULATE | DECAL | BLEND | REPLACE) => {
                 self.rs.tex_env = v;
                 self.mark(dirty::TEXENV);
             }
-            // blend needs the environment colour, which is not kept
             _ => self.err(INVALID_ENUM),
         }
+    }
+
+    /// `glTexEnvfv(GL_TEXTURE_ENV, GL_TEXTURE_ENV_COLOR, c)`, clamped to 0 to 1 as GL stores it.
+    pub fn tex_env_color(&mut self, target: u32, c: [f32; 4]) {
+        if target != TEXTURE_ENV {
+            return self.err(INVALID_ENUM);
+        }
+        self.rs.tex_env_color = c.map(crate::math::clamp01);
+        self.mark(dirty::TEXENV);
     }
 
     pub fn pixel_store(&mut self, pname: u32, v: i32) {

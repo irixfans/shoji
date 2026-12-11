@@ -11,10 +11,12 @@ usage:
   serialtest run SCRIPT OUTDIR QEMU FLASH DISKDIR LOG SECS
   serialtest seq SCRIPT OUTDIR CHECK   prints SCRIPT as the DEVARC_SEQ text devarc/run-qemu.py runs (the O2 has no port B)
   serialtest script OUTDIR CHECK PROOFS  prints the DEVARC_SCRIPT text origin350-serial types into NT (gates from CHECK and PROOFS)
-  serialtest batch OUTDIR              writes OUTDIR/SERIAL.BAT, the commands origin2000-serial runs from the Run key (no typed keys; the COM name
-                                      comes from HKLM\\HARDWARE\\DEVICEMAP\\SERIALCOMM, COM1 if that has none)
-  serialtest batchscript OUTDIR CHECK  prints the DEVARC_SCRIPT text origin2000-serial runs: wait for the desktop, then for the batch to end
-  serialtest peer OUTDIR SECS          the host end of OUTDIR/b.sock (the IOC4's UART 1): logs what the guest writes to OUTDIR/b.rx and sends the
+  serialtest batch OUTDIR [RATES]      writes OUTDIR/SERIAL.BAT, the commands origin2000-serial runs from the Run key (no typed keys; the COM name
+                                      comes from HKLM\\HARDWARE\\DEVICEMAP\\SERIALCOMM, COM1 if that has none); RATES is a comma list, 9600,115200 by
+                                      default (the Indy's SCC cannot make 115200: its check passes 9600,38400)
+  serialtest batchscript OUTDIR CHECK [EXT]  prints the DEVARC_SCRIPT text origin2000-serial runs: wait for the desktop, then for the batch to end;
+                                      its screens are OUTDIR/cmd.EXT and done.EXT (ppm by default, png for iris)
+  serialtest peer OUTDIR SECS [NAME]   the host end of OUTDIR/NAME.sock (b by default; the IOC4's UART 1, or the Indy's SCC channel A as a): logs what the guest writes to OUTDIR/NAME.rx and sends the
                                        pattern and Ctrl-Z of PATZ_64K.BIN after each marker line the guest writes (rxreadya, rxreadyb),
                                        then pads while the guest is still reading
 
@@ -159,47 +161,47 @@ def lookup() -> list[str]:
             rf'for %%c in ({names}) do findstr /i /r /c:"=.%%c.$" {SERIALCOMM_DUMP} >nul && set P=%%c']
 
 
-def batch(port="com1") -> bytes:
+def batch(port="com1", rates=(9600, 115200)) -> bytes:
     """The commands `script` types, as a batch file the Run key starts (a loaded host drops typed keys). `ping -n N` is a delay in guest
     seconds for the last few padding bytes (see `peer`) to arrive. `port` "SERIALCOMM" reads the COM name from the registry instead of
     assuming COM1."""
     look = port == "SERIALCOMM"
     com = "%P%" if look else port
     out = ["@echo off"] + (lookup() if look else [])
-    for rate in (9600, 115200):
+    for rate in rates:
         out += [f"mode {com}:{rate},n,8,1", rf"copy d:\pat.bin {com}"]
-    for rate, mark in ((9600, "a"), (115200, "b")):
+    for rate, mark in zip(rates, "ab"):
         out += [f"mode {com}:{rate},n,8,1", rf"echo rxready{mark}>{com}&copy {com} d:\rx{rate}.bin", rf"copy d:\rx{rate}.bin {com}", "ping -n 250 127.0.0.1>nul"]
-    out += [rf"fc /b d:\rx{rate}.bin d:\pat.bin>{com}" for rate in (9600, 115200)]
+    out += [rf"fc /b d:\rx{rate}.bin d:\pat.bin>{com}" for rate in rates]
     out += [rf"dir d:\rx*.bin>{com}", "echo done"]
     return ("\r\n".join(out) + "\r\n").encode()
 
 
-def batchscript(out, check, wait=1800):
+def batchscript(out, check, ext="ppm", wait=1800):
     """Steps for run_script: the desktop shows, a screen of the batch's window, then `wait` seconds (over a thousand are needed on a
     loaded host) and the screen again."""
     t = tomllib.loads(pathlib.Path(check).read_text())
     g = next(g for g in t["screen"] if g["shot"] == "desktop")
     gate = "+".join(str(n) for n in g["crop"]) + "+" + g["sha256"]
-    return "|".join([f"gate {gate} 900", "wait 120", f"shot {out}/cmd.ppm", f"wait {wait}", f"shot {out}/done.ppm"])
+    return "|".join([f"gate {gate} 900", "wait 120", f"shot {out}/cmd.{ext}", f"wait {wait}", f"shot {out}/done.{ext}"])
 
 
 PAD_CHUNK = 16
 
 
-def peer(out, secs, delay=6.0):
+def peer(out, secs, delay=6.0, name="b"):
     """Logs what the guest writes on OUTDIR/b.sock to b.rx; `delay` s after each marker line sends the pattern and Ctrl-Z, then
     PAD_CHUNK padding bytes at a time while the guest keeps taking them, until it writes. Why: copy needs a full buffer before
     it sees the Ctrl-Z, and padding still queued when copy ends lands ahead of the next round's pattern."""
     out = pathlib.Path(out).resolve()
-    sock = out / "b.sock"
+    sock = out / f"{name}.sock"
     rounds = [{"mark": b"rxreadya\r\n"}, {"mark": b"rxreadyb\r\n"}]
     data = (out / "PATZ_64K.BIN").read_bytes()
     head = data[:data.index(b"\x1a") + 1]
     buf = bytearray()
     end = time.time() + secs
     c = None
-    with open(out / "b.rx", "wb") as rx, open(out / "b.stamps", "w") as stamps:
+    with open(out / f"{name}.rx", "wb") as rx, open(out / f"{name}.stamps", "w") as stamps:
         def stamp(text):
             stamps.write(f"{time.time():.1f} {text}\n")
             stamps.flush()
@@ -337,16 +339,17 @@ def main() -> int:
     if len(a) == 4 and a[0] == "script":
         print(script(*a[1:]))
         return 0
-    if len(a) == 2 and a[0] == "batch":
+    if len(a) in (2, 3) and a[0] == "batch":
         d = pathlib.Path(a[1])
         d.mkdir(parents=True, exist_ok=True)
-        (d / "SERIAL.BAT").write_bytes(batch("SERIALCOMM"))
+        rates = tuple(int(r) for r in a[2].split(",")) if len(a) == 3 else (9600, 115200)
+        (d / "SERIAL.BAT").write_bytes(batch("SERIALCOMM", rates))
         return 0
-    if len(a) == 3 and a[0] == "batchscript":
+    if len(a) in (3, 4) and a[0] == "batchscript":
         print(batchscript(*a[1:]))
         return 0
-    if len(a) == 3 and a[0] == "peer":
-        peer(a[1], float(a[2]))
+    if len(a) in (3, 4) and a[0] == "peer":
+        peer(a[1], float(a[2]), name=a[3] if len(a) == 4 else "b")
         return 0
     if len(a) == 8 and a[0] == "run":
         run(*a[1:3], *a[3:7], float(a[7]))

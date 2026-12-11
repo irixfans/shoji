@@ -1102,8 +1102,9 @@ fn start_onboard(win: u32, found: &mut Probed0, nfound: &mut usize) -> bool {
 fn publish_disks(plat: &mut Ip35, found: &Probed0, nfound: usize) {
     for (i, f) in found[..nfound].iter().enumerate() {
         let (card, target, _, id, last, bs) = *f;
+        // the onboard chip's buses are the first numbers; option cards (ISPS) follow them on a Fuel
         #[cfg(feature = "isp12160")]
-        let onboard = *ONBOARD_UP.m();
+        let onboard = *ONBOARD_UP.m() && card < stage_nodes::ONBOARD_BUSES;
         #[cfg(not(feature = "isp12160"))]
         let onboard = false;
         plat.disks[i] = if onboard {
@@ -1115,7 +1116,7 @@ fn publish_disks(plat: &mut Ip35, found: &Probed0, nfound: usize) {
             unreachable!()
         } else {
             Dev::Isp(IspDisk {
-                isp: ISPS.m()[card].as_mut().expect("a started card") as *mut Isp,
+                isp: ISPS.m()[card - stage_nodes::option_card_number(cfg!(feature = "fuel"), 0)].as_mut().expect("a started card") as *mut Isp,
                 target,
                 ss: bs,
                 sectors: u64::from(last) + 1,
@@ -1195,9 +1196,26 @@ fn probe_xbridge(plat: &mut Ip35) -> Probed {
         plat.cad_duo = true;
     }
 
-    // the ISP1040s: BAR1 and the device window at a PCI megabyte of their own, then the targets behind them
     let mut found: Probed0 = [(0, 0, 0, [0; 28], 0, 0); 8];
     let mut nfound = 0;
+    // the Fuel's own disk: the ISP12160 on head F, both buses, its card numbers the bus numbers, and first so an option card's disks list after them
+    #[cfg(feature = "fuel")]
+    for (d, s) in io_slots.iter().enumerate() {
+        if !(s.present && s.vendor == 0x1077 && s.device == 0x1216) {
+            continue;
+        }
+        unsafe {
+            bridge32(VA_HEAD_F, cfg(d as u32, 0x14), ISP12160_PCI);
+            bridge32(VA_HEAD_F, cfg(d as u32, 0x04), 0x6);
+            bridge32(VA_HEAD_F, 0x200 + 8 * d as u32, 0x1000 | (ISP12160_PCI >> 20));
+        }
+        let win = VA_HEAD_F + if d < 2 { 0x20_0000 + 0x20_0000 * d as u32 } else { 0x60_0000 + 0x10_0000 * (d as u32 - 2) };
+        if !start_onboard(win, &mut found, &mut nfound) {
+            arcfw::p!("ISP12160 in head F slot {} did not answer\n", d);
+        }
+    }
+
+    // the ISP1040s: BAR1 and the device window at a PCI megabyte of their own, then the targets behind them
     let mut cards = 0;
     for (d, s) in slots.iter().enumerate() {
         if !(s.present && s.vendor == 0x1077 && s.device == 0x1020) || cards == 2 {
@@ -1213,13 +1231,14 @@ fn probe_xbridge(plat: &mut Ip35) -> Probed {
         let rings: &'static mut Rings = unsafe { &mut *(&mut RINGS.m()[cards] as *mut Rings) };
         match Isp::start(win, rings, count) {
             Some(isp) => {
+                let number = stage_nodes::option_card_number(cfg!(feature = "fuel"), cards);
                 ISPS.m()[cards] = Some(isp);
                 let isp = ISPS.m()[cards].as_mut().expect("just started");
                 for target in 0..8u32 {
                     if let Some((typ, id)) = isp.inquiry(target) {
                         if (typ == 0 || typ == 5) && nfound < found.len() {
                             let cap = isp.capacity(target).unwrap_or((0, 512));
-                            found[nfound] = (cards, target, typ, id, cap.0, cap.1);
+                            found[nfound] = (number, target, typ, id, cap.0, cap.1);
                             nfound += 1;
                         }
                     }
@@ -1228,23 +1247,6 @@ fn probe_xbridge(plat: &mut Ip35) -> Probed {
             None => arcfw::p!("ISP1040 in slot {} did not answer\n", d),
         }
         cards += 1;
-    }
-
-    // the Fuel's own disk: the ISP12160 on head F, both buses, its card numbers the bus numbers
-    #[cfg(feature = "fuel")]
-    for (d, s) in io_slots.iter().enumerate() {
-        if !(s.present && s.vendor == 0x1077 && s.device == 0x1216) {
-            continue;
-        }
-        unsafe {
-            bridge32(VA_HEAD_F, cfg(d as u32, 0x14), ISP12160_PCI);
-            bridge32(VA_HEAD_F, cfg(d as u32, 0x04), 0x6);
-            bridge32(VA_HEAD_F, 0x200 + 8 * d as u32, 0x1000 | (ISP12160_PCI >> 20));
-        }
-        let win = VA_HEAD_F + if d < 2 { 0x20_0000 + 0x20_0000 * d as u32 } else { 0x60_0000 + 0x10_0000 * (d as u32 - 2) };
-        if !start_onboard(win, &mut found, &mut nfound) {
-            arcfw::p!("ISP12160 in head F slot {} did not answer\n", d);
-        }
     }
 
     publish_disks(plat, &found, nfound);
@@ -1435,11 +1437,11 @@ fn build_tree(st: &mut arcfw::stage::Stage, found: &[(usize, u32, u8, [u8; 28], 
         let bus = t.add(Some(sys), ADAPTER, MULTI_ADAPTER, 0, 0, "IP35-Internal Bus", &[]).expect("tree");
         t.add(Some(bus), CONTROLLER, DISPLAY_CONTROLLER, OUTPUT, 0, stage_nodes::display_name(vendor, device), &data[..n]).expect("tree");
     }
-    let mut card_node = [usize::MAX; 2];
+    let mut card_node = [usize::MAX; 4];
     for (i, f) in found.iter().enumerate() {
         let (card, target, typ, id, _, _) = *f;
         if card_node[card] == usize::MAX {
-            card_node[card] = t.add(Some(sys), ADAPTER, SCSI_ADAPTER, 0, card as u32, if cfg!(any(feature = "fuel", feature = "pic")) { "QL12160" } else { "QL10WNT" }, &[]).expect("tree");
+            card_node[card] = t.add(Some(sys), ADAPTER, SCSI_ADAPTER, 0, card as u32, if cfg!(feature = "pic") { "QL12160" } else { stage_nodes::scsi_name(cfg!(feature = "fuel"), card) }, &[]).expect("tree");
         }
         let parent = card_node[card];
         let node = if typ == 5 {

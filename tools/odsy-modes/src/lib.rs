@@ -63,8 +63,7 @@ fn word(r: &[u8], off: usize) -> u32 {
     u32::from_be_bytes([r[off], r[off + 1], r[off + 2], r[off + 3]])
 }
 
-/// The structure from one file. Words left zero here are the ones nothing published gives a value to (260, 292, 304), the
-/// ones the builder never stores, the board record's (172, 184, 252), and the genlock forms (220, 224, 236 to 248 with the
+/// The structure from one file. Words left zero here are the ones the builder never stores, the board record's (172, 184, 252), and the genlock forms (220, 224, 236 to 248 with the
 /// screen record's word 136 clear).
 pub fn convert(data: &[u8]) -> Result<Mode, Error> {
     let sdb = Sdb::open(data).map_err(Error::Sdb)?;
@@ -152,6 +151,11 @@ pub fn convert(data: &[u8]) -> Result<Mode, Error> {
     put(308, 142);
     // the achieved pixel clock is a double, which the builder's scalar getter stores whole (inferred; the loader never reads it)
     let hz_clock = double("AchievedFrequency")?;
+    // words 260, 292 and 304 follow from the pixel clock in MHz as the loader computes them
+    let dcd = odsy::timing::dcd::words(hz_clock);
+    put(260, dcd.w260);
+    put(292, dcd.w292);
+    put(304, dcd.w304);
     r[192..200].copy_from_slice(&hz_clock.to_be_bytes());
 
     let hz = double("FramesPerSecond")?.round() as u32;

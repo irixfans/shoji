@@ -409,3 +409,123 @@ fn the_registers_reply_round_trips_each_lane_rule_and_refuses_an_unknown_code() 
     assert_eq!(RegsReply { base: 0, lane: 3 }.lane(), None);
     assert_eq!(core::mem::size_of::<RegsReply>(), 8);
 }
+
+/// A board for the cursor: a status word with room, a readable `sysctl`, and a log of every store as (offset, value),
+/// a port's value taken from its lane.
+struct CursorRig {
+    ev: Vec<(u64, u32)>,
+    sysctl: u8,
+}
+
+impl Io for CursorRig {
+    fn io_read(&mut self, pa: u64, _: u8) -> u64 {
+        match pa {
+            0x6c11c => 0x0200_0000,
+            0x6c058 => (self.sysctl as u64) << 24,
+            _ => 0,
+        }
+    }
+    fn io_write(&mut self, pa: u64, _: u8, v: u64) {
+        let half = pa == 0x6c040 || pa == 0x6c048;
+        let v = if half { v >> 16 } else { v >> 24 } as u32;
+        if pa == 0x6c058 {
+            self.sysctl = v as u8;
+        }
+        self.ev.push((pa, v));
+    }
+    fn sync(&mut self) {}
+}
+
+impl Stall for CursorRig {
+    fn stall_us(&mut self, _: u32) {}
+}
+
+fn pointer_chip(width: u16) -> Chip<CursorRig> {
+    let board = Board { revision: 2, backend: 2, monitor: 0, planes: 8, z: false, engines: 1, ge_rev: 0, class: 0, width, height: 1024 };
+    Chip::new(CursorRig { ev: Vec::new(), sysctl: 0x0c }, WIN, &board)
+}
+
+fn arrow() -> gdi_core::Pointer {
+    let mut p = gdi_core::Pointer { w: 3, h: 2, and: [!0; 32], xor: [0; 32] };
+    p.and[0] = 0x3fff_ffff;
+    p.xor[0] = 0x4000_0000;
+    p
+}
+
+/// The values stored to VC1's command port, in order, with the register each went to.
+fn vc1_regs(c: &Chip<CursorRig>) -> Vec<(u32, u32)> {
+    let mut lo = 0;
+    let mut v = Vec::new();
+    for &(pa, x) in &c.b.ev {
+        match pa {
+            0x6c050 => lo = x,
+            0x6c040 => v.push((lo, x)),
+            _ => {}
+        }
+    }
+    v
+}
+
+#[test]
+fn a_pointer_loads_the_glyph_then_is_placed_by_its_hot_spot_and_switched_on() {
+    let mut c = pointer_chip(1280);
+    assert!(c.set_pointer(Some(&arrow()), Point { x: 1, y: 2 }, Some(Point { x: 100, y: 50 })));
+    // mode and glyph pointer, the frame table (written on every load), then x and y; x is over 32 so no x adjustment
+    assert_eq!(vc1_regs(&c), [(0x26, 0), (0x20, 0xa00), (0, 0x900), (0x22, 99), (0x24, 48 + 35)]);
+    assert_eq!(c.b.sysctl, 0x3c);
+    let sram: Vec<u32> = c.b.ev.iter().filter(|e| e.0 == 0x6c048).map(|e| e.1).collect();
+    assert_eq!((sram.len(), sram[0], sram[64]), (128, 0x8000, 0x4000));
+}
+
+#[test]
+fn a_move_writes_only_the_position_and_a_move_under_the_threshold_switches_the_frame_table_once() {
+    let mut c = pointer_chip(1280);
+    c.set_pointer(Some(&arrow()), Point::default(), Some(Point { x: 100, y: 50 }));
+    c.b.ev.clear();
+    c.move_pointer(Some(Point { x: 120, y: 60 }));
+    assert_eq!(vc1_regs(&c), [(0x22, 120), (0x24, 95)]);
+    c.b.ev.clear();
+    c.move_pointer(Some(Point { x: 10, y: 60 }));
+    assert_eq!(vc1_regs(&c), [(0, 0x800), (0x22, 260), (0x24, 95)]);
+    c.b.ev.clear();
+    c.move_pointer(Some(Point { x: 11, y: 60 }));
+    assert_eq!(vc1_regs(&c), [(0x22, 261), (0x24, 95)]);
+    c.b.ev.clear();
+    c.move_pointer(Some(Point { x: 40, y: 60 }));
+    assert_eq!(vc1_regs(&c), [(0, 0x900), (0x22, 40), (0x24, 95)]);
+}
+
+#[test]
+fn hiding_a_pointer_clears_the_display_bit_and_restoring_loads_it_again() {
+    let mut c = pointer_chip(1280);
+    c.set_pointer(Some(&arrow()), Point::default(), Some(Point { x: 100, y: 50 }));
+    c.move_pointer(None);
+    assert_eq!(c.b.sysctl, 0x1c);
+    c.b.ev.clear();
+    c.restore_pointer();
+    assert_eq!(c.b.sysctl, 0x1c, "a restore keeps the pointer hidden while it has no position");
+    assert_eq!(c.b.ev.iter().filter(|e| e.0 == 0x6c048).count(), 128);
+    c.move_pointer(Some(Point { x: 100, y: 50 }));
+    assert_eq!(c.b.sysctl, 0x3c);
+}
+
+#[test]
+fn a_pointer_the_cursor_cannot_show_is_declined_and_the_old_one_goes_off() {
+    let mut c = pointer_chip(1280);
+    assert!(c.set_pointer(Some(&arrow()), Point::default(), Some(Point { x: 100, y: 50 })));
+    let mut inv = arrow();
+    inv.and[1] = 0x8000_0000;
+    inv.xor[1] = 0x8000_0000;
+    assert!(!c.set_pointer(Some(&inv), Point::default(), Some(Point { x: 100, y: 50 })));
+    assert_eq!(c.b.sysctl & 0x20, 0);
+    c.b.ev.clear();
+    c.move_pointer(Some(Point { x: 5, y: 5 }));
+    assert!(c.b.ev.is_empty(), "nothing is loaded to move");
+}
+
+#[test]
+fn a_screen_under_1026_wide_has_no_cursor() {
+    let mut c = pointer_chip(1024);
+    assert!(!c.set_pointer(Some(&arrow()), Point::default(), Some(Point { x: 100, y: 50 })));
+    assert!(c.b.ev.is_empty());
+}

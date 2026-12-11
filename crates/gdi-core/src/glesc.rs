@@ -49,6 +49,13 @@ pub mod wire {
     pub const ENG_TEX_ROW: u32 = 8;
     pub const ENG_TEX_BIND: u32 = 9;
     pub const ENG_TRI_TEX: u32 = 10;
+    /// `ENG_TEX_ENV` (op, rgba) sets the environment colour a bind with the BLEND function uses, red in bits 31:24, so it goes
+    /// before that bind. `ENG_BLEND` (op, on, source factor, destination factor) sets the blend state for the triangles after
+    /// it, the factors GL's enumerants; a frame's first triangle is preceded by one.
+    pub const ENG_TEX_ENV: u32 = 11;
+    pub const ENG_BLEND: u32 = 12;
+    pub const ENG_TEX_ENV_LEN: usize = 2;
+    pub const ENG_BLEND_LEN: usize = 4;
     pub const ENG_TEX_RESET_LEN: usize = 1;
     pub const ENG_TEX_DEFINE_LEN: usize = 3;
     pub const ENG_TEX_ROW_HEAD: usize = 3;
@@ -57,7 +64,7 @@ pub mod wire {
     /// The widest texture row an op may carry.
     pub const ENG_TEX_MAX_ROW: usize = 256;
     /// `ENG_TEX_BIND`'s params: bit 0 minification and bit 1 magnification linear (else nearest), bit 2 and bit 3 repeat s and t
-    /// (else clamp to the edge), and the environment function in bits 5:4 (0 modulate, 1 decal, 3 replace).
+    /// (else clamp to the edge), and the environment function in bits 5:4 (0 modulate, 1 decal, 2 blend, 3 replace).
     pub const TEX_MIN_LINEAR: u32 = 1;
     pub const TEX_MAG_LINEAR: u32 = 2;
     pub const TEX_REPEAT_S: u32 = 4;

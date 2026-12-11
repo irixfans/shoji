@@ -52,19 +52,19 @@ addresses alike, which `scsiport`, `videoprt` and `ndis` use without calling `Mm
 
 ## Two processors
 
-`KERNEL_MP=1` in `guest/bigdisk.sh` installs `NTKRNLMP.EXE` as the kernel; with `DEVARC_SMP=2` (QEMU `-smp 2`) the
-second processor parks in devarc and `HalStartNextProcessor` starts it. The HAL gives it its own clock and IPI mask
+The `setup-mp*` answer sets install `NTKRNLMP.EXE` as the kernel (the `origin200-mp-setup` check); with `DEVARC_SMP=2` (QEMU `-smp 2`) the
+second processor parks in devarc and `HalStartNextProcessor` starts it. Not run in a guest since the checks moved to Setup-made disks. The HAL gives it its own clock and IPI mask
 once it idles (the kernel rebuilds its interrupt table after `HalInitializeProcessor`); each processor writes the wired entry
 itself in `HalInitializeProcessor`.
 
 ## Guest run under devarc
 
-`guest/bigdisk.sh` builds an ISP1040 disk from an installed NT 4.0 MIPS disk, the CD and this HAL
-with `ql10wnt.sys` as a boot-start driver, and `guest/run.sh` starts devarc (`ip27`, with feature
-`bridge-le` for QEMU's Bridge little-endian mode) on QEMU's Origin 200. `DISPLAY_SYS=bochsvga.sys`
-installs the display miniport, `KBD_SYS=ioc3kbd.sys` the input driver (`drivers/ioc3kbd/build.sh`; keys and mouse go in with
-`DEVARC_INPUT="SECONDS:sendkey ctrl-alt-delete|..."`), and `QEMU_EXTRA="-device VGA,romfile=,addr=5"` with
-devarc feature `display5` provides the card; the logon screen appears after about 200 s. With a HAL built with
+Unattended Setup (`ip27/setup*`, run by the `*-setup` checks of `tools/bootcheck`) builds the ISP1040 disk with this HAL and
+`ql10wnt.sys` as a boot-start driver, and `guest/run.sh` starts devarc (`ip27`, with feature
+`bridge-le` for QEMU's Bridge little-endian mode) on QEMU's Origin 200 from a disk directory. The `[[driver]]` tables of the setup
+directory install the display miniport (`bochsvga.sys`) and the input driver (`ioc3kbd.sys`); keys and mouse go in with
+`DEVARC_INPUT="SECONDS:sendkey ctrl-alt-delete|..."`, and `QEMU_EXTRA="-device VGA,romfile=,addr=5"` with
+devarc feature `display5` provides the card; the logon screen appears after about 200 s on the earlier hand-built disk. With a HAL built with
 `FEATURES=trace,tick-log` the console shows the banner, the HAL's bus calls, a `tick` line per
 clock interrupt and, with the display drivers removed (`novideo`), STOP `c0000143` for the missing
 display driver after the kernel has booted from the SCSI disk.

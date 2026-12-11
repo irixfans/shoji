@@ -1,0 +1,94 @@
+"""Run: python3 -m unittest test_mkflash (from this directory)."""
+import os
+import re
+import struct
+import unittest
+
+import mkflash
+import layerslot
+
+ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..")
+
+
+def rust_const(path, name):
+    with open(os.path.join(ROOT, path)) as f:
+        m = re.search(rf"pub const {name}: u32 = ([0-9a-fx_]+)", f.read())
+    return int(m[1].replace("_", ""), 0)
+
+
+def elf(*segs):
+    """A little-endian ELF64 with one PT_LOAD per (vaddr, data)."""
+    hdr = bytearray(64)
+    hdr[:6] = b"\x7fELF\x02\x01"
+    struct.pack_into("<Q", hdr, 0x20, 64)
+    struct.pack_into("<HH", hdr, 0x36, 56, len(segs))
+    body = bytearray()
+    phdrs = bytearray()
+    off = 64 + 56 * len(segs)
+    for vaddr, data in segs:
+        phdrs += struct.pack("<IIQQQQQQ", 1, 5, off + len(body), vaddr, vaddr, len(data), len(data), 4)
+        body += data
+    return bytes(hdr + phdrs + body)
+
+
+def read_record(page):
+    """What the PROM's read_header and chainload's reader accept: magic, version, a zero byte sum over the used part."""
+    assert page[:4] == b"NTCL" and page[4] == 1
+    end = 28 + 16 * page[6] + 12 * page[7] + 2
+    assert sum(page[:end]) & 0xff == 0
+    return struct.unpack(">5I", page[8:28])
+
+
+class MkFlash(unittest.TestCase):
+    def test_the_constants_are_the_chain_loaders(self):
+        c = "crates/chainload/src/ip30.rs"
+        self.assertEqual(mkflash.TABLE_FLASH, rust_const(c, "SLOT_TABLE"))
+        self.assertEqual(mkflash.BLOB_FLASH, rust_const(c, "BLOB_FLASH"))
+        self.assertEqual(layerslot.FLASH_END[mkflash.BOARD_NAME], rust_const(c, "PDS_FLASH"))
+        self.assertEqual(mkflash.FLASH_BYTES, 1 << 20)
+        self.assertEqual(mkflash.LAYER_MAX, rust_const("crates/chainload/src/ip27.rs", "LAYER_MAX"))
+
+    def test_the_layout_and_the_record(self):
+        layer = bytes(range(251)) * 20
+        code = b"\x11\x22\x33\x44" * 8
+        img = mkflash.image(elf((mkflash.RESET_VECTOR, code), (mkflash.RESET_VECTOR + 0x200, b"\xaa\xbb")), layer)
+        self.assertEqual(len(img), mkflash.FLASH_BYTES)
+        self.assertEqual(img[:32], code)
+        self.assertEqual(img[0x200:0x202], b"\xaa\xbb")
+        blob = layerslot.read(img, mkflash.TABLE_FLASH)
+        self.assertEqual(blob, layerslot.blob(mkflash.BOARD_NAME, layer))
+        entry, stack, at, length, total = read_record(blob[:layerslot.SLOT_PAGE])
+        self.assertEqual((entry, stack, at, length, total), (0xa0411000, 0xa0060000, 0x411000, len(layer), sum(layer)))
+        self.assertEqual(blob[layerslot.SLOT_PAGE:], layer)
+        self.assertEqual(img[mkflash.BLOB_FLASH + layerslot.SLOT_PAGE:][:len(layer)], layer)
+
+    def test_everything_else_reads_as_erased_flash(self):
+        img = mkflash.image(elf((mkflash.RESET_VECTOR, b"\0" * 16)), b"x" * 100)
+        end = mkflash.BLOB_FLASH + layerslot.SLOT_PAGE + 100
+        self.assertEqual(set(img[end:]), {0xff})
+        self.assertEqual(set(img[16:mkflash.TABLE_FLASH]), {0xff})
+        self.assertEqual(set(img[0xf0000:]), {0xff})
+
+    def test_a_damaged_table_or_record_is_not_accepted(self):
+        img = bytearray(mkflash.image(elf((mkflash.RESET_VECTOR, b"\0" * 16)), b"abc"))
+        bad = bytearray(img)
+        bad[mkflash.TABLE_FLASH + 9] ^= 1
+        self.assertIsNone(layerslot.read(bytes(bad), mkflash.TABLE_FLASH))
+        page = bytearray(layerslot.read(bytes(img), mkflash.TABLE_FLASH)[:layerslot.SLOT_PAGE])
+        page[10] ^= 1
+        with self.assertRaises(AssertionError):
+            read_record(bytes(page))
+
+    def test_a_layer_that_does_not_fit_or_code_outside_the_slot_is_refused(self):
+        with self.assertRaises(ValueError):
+            mkflash.image(elf((mkflash.RESET_VECTOR, b"\0")), b"")
+        with self.assertRaises(ValueError):
+            mkflash.image(elf((mkflash.RESET_VECTOR, b"\0")), b"x" * (mkflash.LAYER_MAX + 1))
+        with self.assertRaises(ValueError):
+            mkflash.image(elf((mkflash.RESET_VECTOR + mkflash.TABLE_FLASH, b"\0")), b"x")
+        with self.assertRaises(ValueError):
+            mkflash.image(b"\x7fELF\x01\x01" + bytes(60), b"x")
+
+
+if __name__ == "__main__":
+    unittest.main()

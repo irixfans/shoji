@@ -14,9 +14,9 @@ use ntglue::{MmMapIoSpace, NtStatus, UNSUCCESSFUL};
 use serialport::{Chip, Mapped, PortNode, INTERNAL};
 use z85c30::ioc2 as scc;
 
-/// The baud generator's input: what the PROM and IRIX compute their time constants from. The IOC2's clock select moves PCLK,
-/// which the generator, left on its RTxC source as they leave it, does not use.
-const BAUD_CLOCK_HZ: u32 = z85c30::PCLK_INDIGO_HZ;
+/// The baud generator's input, the 3.672 MHz on RTxC the PROM and IRIX compute their time constants from (WR11 0x50 and WR14 1,
+/// inferred). The IOC2's clock select moves PCLK, which the generator does not use.
+const BAUD_CLOCK_HZ: u32 = z85c30::RTXC_INDIGO_HZ;
 
 struct Scc;
 

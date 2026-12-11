@@ -198,6 +198,14 @@ fn_2d524 precopy
 fn_2d8cc precopy
 fn_309cc precopy
 fn_30ccc precopy
+fn_34b04 adjacent
+fn_34b18 adjacent
+fn_34b20 adjacent
+fn_34b28 adjacent
+fn_34b30 adjacent
+fn_34b38 adjacent
+fn_34b40 adjacent
+fn_34b48 adjacent
 fn_41f38 precopy
 fn_42184 precopy
 fn_4223c precopy

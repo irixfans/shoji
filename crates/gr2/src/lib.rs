@@ -8,6 +8,7 @@
 extern crate std;
 
 pub mod bringup;
+pub mod cursor;
 pub mod did;
 pub mod display;
 pub mod fifo;

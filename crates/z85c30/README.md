@@ -25,13 +25,15 @@ the shape a serial core calls. A window is addressed from channel B's command po
 **Time constant.** `(PCLK + 16 baud) / (32 baud) - 2` at the x16 clock, the form the Indigo PROM and IRIX use
 (chips `devices/z85c30/registers.toml`, wr12).
 
-**Unknown: PCLK.** The IOC specification (4.6, DMA_SEL bits 5:4) gives a 10 MHz internal default, 6.67 MHz or an
-external clock. The Indigo's shipped code and Linux's IP22 driver use 3.672 MHz. No capture says what an Indy
-feeds the chip, so `Port` takes PCLK from its caller. `ioc2_pclk_hz` turns a DMA_SEL value into a frequency and
-returns `None` for the external clock; `PCLK_INDIGO_HZ` names the 3.672 MHz figure.
+**Clock.** The baud input is 3.672 MHz (`RTXC_INDIGO_HZ`): the Indigo PROM, IRIX and Linux's IP22 driver all compute
+their time constants from it. They write WR11 `0x50` and WR14 `1`, which leaves the generator-source bit (WR14 bit 1)
+clear, so the generator takes RTxC and not PCLK (inferred from the bit's name in the data sheet and Linux; nothing was
+measured). The IOC specification's DMA_SEL (4.6, bits 5:4) moves PCLK only, so the driver does not read it. `Port`
+takes the frequency from its caller; `ioc2_pclk_hz` still turns a DMA_SEL value into a PCLK frequency and returns
+`None` for the external clock.
 
 **Also unknown.** Every register's reset value (the data sheet has no table), the smallest legal time constant,
-and the baud generator's clock-source polarity. WR7' and RR14 (extended read) are inferred in the RE pages and
+and the baud generator's source for a board that wires PCLK. WR7' and RR14 (extended read) are inferred in the RE pages and
 are not used.
 
 **Sources.** IOC specification (`irix-artifacts:bukosek.si/sgi-indy/indy-public-specs-20260819-ioc.pdf`, sections

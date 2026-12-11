@@ -1,5 +1,5 @@
 //! The hub (node controller) subsystem (see subsystems.tsv): node register addresses and tables, the pending-bit drain, a random
-//! value from CP0 Random, the register block reads, a directory entry printer and the PLL report. Scenarios are in tools/ip27prom-diff/scenarios_ip35_hub_1.py.
+//! value from CP0 Random, the register block reads, a directory entry printer and the PLL report. Scenarios are in tools/promdiff/scenarios_ip35_hub_1.py.
 
 use core::arch::asm;
 

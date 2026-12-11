@@ -28,14 +28,18 @@ pub enum Source {
     Pin(u8),
     /// Pin 0 to 7 of the Bridge of PCI bus 1 or 2, an expansion's.
     Expansion(u8, u8),
+    /// A level 0 HEART vector a widget raises itself, with no Bridge between (the VPro board's flags source): the stage chose it
+    /// and wrote it in the display node.
+    Direct(u8),
 }
 
 impl Source {
     /// The PCI bus whose Bridge raises it, and the pin.
-    fn bus_pin(self) -> (u8, u8) {
+    fn bus_pin(self) -> Option<(u8, u8)> {
         match self {
-            Source::Pin(pin) => (0, pin),
-            Source::Expansion(bus, pin) => (bus, pin),
+            Source::Pin(pin) => Some((0, pin)),
+            Source::Expansion(bus, pin) => Some((bus, pin)),
+            Source::Direct(_) => None,
         }
     }
 }
@@ -45,6 +49,7 @@ fn heart_vector(p: &Platform, s: Source) -> Option<u8> {
     match s {
         Source::Pin(pin) => Some(heart::pin_vector(pin)),
         Source::Expansion(bus, pin) => p.expansion_vector(bus, pin),
+        Source::Direct(v) => p.direct_vector(v).then_some(v),
     }
 }
 
@@ -56,14 +61,24 @@ pub fn source_of_vector(p: &Platform, v: u32) -> Option<Source> {
     let heart_vector = u8::try_from(v.checked_sub(VECTOR_BASE)?).ok()?;
     match heart::vector_pin(heart_vector) {
         Some(pin) => Some(Source::Pin(pin)),
-        None => p.expansion_source(heart_vector).map(|(bus, pin)| Source::Expansion(bus, pin)),
+        None => p
+            .expansion_source(heart_vector)
+            .map(|(bus, pin)| Source::Expansion(bus, pin))
+            .or_else(|| p.direct_vector(heart_vector).then_some(Source::Direct(heart_vector))),
     }
 }
 
 pub fn irql(s: Source) -> u8 {
     match s {
-        Source::Pin(_) | Source::Expansion(..) => IRQL_DEVICE,
+        Source::Pin(_) | Source::Expansion(..) | Source::Direct(_) => IRQL_DEVICE,
     }
+}
+
+/// `HalGetInterruptVector` for an Internal interface: the driver passes the HEART vector the stage wrote in its display node as the
+/// vector. `None` for a vector that is not a free level 0 one.
+pub fn from_direct(p: &Platform, vector: u32) -> Option<(u32, u8)> {
+    let v = u8::try_from(vector).ok()?;
+    self::vector(p, Source::Direct(v)).map(|nt| (nt, IRQL_DEVICE))
 }
 
 /// `HalGetInterruptVector` takes the bus and the bus level, which `HalAssignSlotResources` made the card's
@@ -94,6 +109,8 @@ fn expansion_pin_device(pin: u8) -> u8 {
 pub struct Enables {
     /// Interrupt Enable of each PCI bus's Bridge.
     pub bridge: [u32; crate::platform::MAX_BUSES],
+    /// The enabled vectors of widgets that raise their own, whose HEART bit nothing clears but the HAL.
+    pub direct: u64,
     /// The device vectors in this processor's mask, as the HAL set them (the IRQL 3 demultiplexer serves only these).
     pub heart: u64,
     /// This processor's own vectors: its IPI, debugger stop and bus error.
@@ -123,6 +140,8 @@ pub fn quiesce<B: Backend>(b: &mut B, p: &Platform, ioc3_bar: Option<u64>) {
     heart::set_heart64(b, heart_pi(pi::CLR_ISR), p.owned_vectors());
     // a guarded probe in the stage may have latched a bus error, which would bug-check the moment its vector is armed
     heart::set_heart64(b, heart_pi(pi::CLR_ISR), (0..MAX_CPUS).fold(0, |bits, c| bits | own_bits(c)));
+    // so do the widget errors an empty-widget probe latched (CAUSE bit 16, WID_ERR_TYPE bit 3)
+    heart::clear_widget_errors(b);
 }
 
 /// Processor `cpu`'s vectors the HAL arms in its mask: the IRIX kernel arms these and the exception vector 63 in each processor
@@ -208,10 +227,14 @@ fn program_expansion<B: Backend>(b: &mut B, p: &Platform, bus: u8, upper: u32, l
 impl Enables {
     /// Enables a source at its Bridge, then in HEART's mask. False, and nothing written, for a pin no card can raise.
     pub fn enable<B: Backend>(&mut self, b: &mut B, p: &Platform, s: Source) -> bool {
-        let (bus, pin) = s.bus_pin();
-        let (Some(v), Some(widget)) = (heart_vector(p, s), p.widget_of(bus)) else { return false };
-        self.bridge[bus as usize] |= 1 << pin;
-        bridge::set_bridge32(b, widget, bridge::INT_ENABLE, self.bridge[bus as usize]);
+        let Some(v) = heart_vector(p, s) else { return false };
+        if let Some((bus, pin)) = s.bus_pin() {
+            let Some(widget) = p.widget_of(bus) else { return false };
+            self.bridge[bus as usize] |= 1 << pin;
+            bridge::set_bridge32(b, widget, bridge::INT_ENABLE, self.bridge[bus as usize]);
+        } else {
+            self.direct |= 1 << v;
+        }
         self.heart |= 1 << v;
         heart::set_heart64(b, heart_pi(imr(0)), self.heart | self.own);
         true
@@ -224,12 +247,18 @@ impl Enables {
     }
 
     pub fn disable<B: Backend>(&mut self, b: &mut B, p: &Platform, s: Source) {
-        let (bus, pin) = s.bus_pin();
-        let (Some(v), Some(widget)) = (heart_vector(p, s), p.widget_of(bus)) else { return };
+        let Some(v) = heart_vector(p, s) else { return };
+        let bridge_side = s.bus_pin().map(|(bus, pin)| (bus, pin, p.widget_of(bus)));
+        if let Some((_, _, None)) = bridge_side {
+            return;
+        }
         self.heart &= !(1 << v);
+        self.direct &= !(1 << v);
         heart::set_heart64(b, heart_pi(imr(0)), self.heart | self.own);
-        self.bridge[bus as usize] &= !(1 << pin);
-        bridge::set_bridge32(b, widget, bridge::INT_ENABLE, self.bridge[bus as usize]);
+        if let Some((bus, pin, Some(widget))) = bridge_side {
+            self.bridge[bus as usize] &= !(1 << pin);
+            bridge::set_bridge32(b, widget, bridge::INT_ENABLE, self.bridge[bus as usize]);
+        }
     }
 }
 
@@ -262,8 +291,10 @@ pub const MAX_ROUNDS: u32 = 16;
 /// (asked again each round, since an ISR may disable its own source) and calls `service` with
 /// each vector, lowest first, until nothing is left or `MAX_ROUNDS` passes. A source is cleared in
 /// its device; the HEART bit drops with the Bridge's clear packet, so nothing is written to HEART
-/// here. Returns the number of vectors serviced.
-pub fn dispatch_level0<B: Backend>(b: &mut B, mut enabled: impl FnMut() -> u64, mut service: impl FnMut(u32)) -> u32 {
+/// here, except for the `direct` vectors of widgets that raise their own: no clear packet is known for them, so HEART's bit is cleared
+/// before the service routine runs (unknown: whether the board sends one; clearing first loses nothing either way).
+/// Returns the number of vectors serviced.
+pub fn dispatch_level0<B: Backend>(b: &mut B, mut enabled: impl FnMut() -> u64, mut direct: impl FnMut() -> u64, mut service: impl FnMut(u32)) -> u32 {
     let mut n = 0;
     for _ in 0..MAX_ROUNDS {
         let mut pending = heart::heart64(b, heart_pi(pi::ISR)) & enabled();
@@ -273,6 +304,9 @@ pub fn dispatch_level0<B: Backend>(b: &mut B, mut enabled: impl FnMut() -> u64, 
         while pending != 0 {
             let v = pending.trailing_zeros();
             pending &= pending - 1;
+            if direct() >> v & 1 != 0 {
+                heart::set_heart64(b, heart_pi(pi::CLR_ISR), 1 << v);
+            }
             service(VECTOR_BASE + v);
             n += 1;
         }
@@ -325,10 +359,40 @@ mod tests {
         for pin in 0..8 {
             assert_eq!(source_of_vector(&P, vector(&P, Source::Pin(pin)).unwrap()), Some(Source::Pin(pin)));
         }
-        for v in [0x00, 0x1f, 0x20, 0x27, 0x30, 0x60, 0x1_0028, 0xff] {
+        for v in [0x00, 0x1f, 0x30, 0x60, 0x1_0028, 0xff] {
             assert_eq!(source_of_vector(&P, v), None, "{v:#x}");
         }
         assert_eq!(irql(Source::Pin(2)), 3);
+    }
+
+    #[test]
+    fn a_free_level_0_vector_is_a_direct_source_and_a_bridge_pins_is_not() {
+        assert_eq!(vector(&P, Source::Direct(3)), Some(0x23));
+        assert_eq!(source_of_vector(&P, 0x23), Some(Source::Direct(3)));
+        assert_eq!(vector(&P, Source::Direct(8)), None, "pin 0 of the onboard Bridge");
+        assert_eq!(vector(&P, Source::Direct(16)), None, "level 1");
+        assert_eq!(vector(&BOTH, Source::Direct(5)), None, "the expansions' pins hold 0 to 7");
+        assert_eq!(from_direct(&P, 3), Some((0x23, 3)));
+        assert_eq!([from_direct(&P, 8), from_direct(&P, 0x1_0003)], [None, None]);
+        assert_eq!(from_direct(&MODULE, 5), None, "the module's six pins hold 0 to 5");
+        assert_eq!(from_direct(&MODULE, 6), Some((0x26, 3)));
+    }
+
+    #[test]
+    fn a_direct_source_enables_only_heart_and_a_pending_one_is_cleared_before_it_is_served() {
+        let mut r = Recorder::new();
+        let mut e = Enables::default();
+        assert!(e.enable(&mut r, &P, Source::Direct(4)));
+        assert_eq!(r.io_writes(), [(0x0ff1_0000, 8, (1u64 << 4).swap_bytes())], "no Bridge register is written");
+        assert_eq!((e.heart, e.direct), (1 << 4, 1 << 4));
+        assert!(!e.enable(&mut r, &P, Source::Direct(9)), "a Bridge pin's vector");
+        r.queue(ISR, (1u64 << 4).swap_bytes());
+        let mut seen = Vec::new();
+        let n = dispatch_level0(&mut r, || e.heart, || e.direct, |v| seen.push(v));
+        assert_eq!((n, seen), (1, std::vec![0x24]));
+        assert!(r.io_writes().contains(&(0x0ff1_0028, 8, (1u64 << 4).swap_bytes())), "CLR_ISR before the routine");
+        e.disable(&mut r, &P, Source::Direct(4));
+        assert_eq!((e.heart, e.direct), (0, 0));
     }
 
     #[test]
@@ -505,7 +569,7 @@ mod tests {
         r.queue(ISR, ((1u64 << 5) | (1 << 9) | (1 << 12)).swap_bytes());
         r.queue(ISR, 0);
         let mut seen = Vec::new();
-        let n = dispatch_level0(&mut r, || e.heart, |v| seen.push(v));
+        let n = dispatch_level0(&mut r, || e.heart, || e.direct, |v| seen.push(v));
         assert_eq!(seen, [0x29, 0x2c]);
         assert_eq!(n, 2);
     }
@@ -518,7 +582,7 @@ mod tests {
         r.queue(ISR, (1u64 << 10).swap_bytes());
         r.queue(ISR, 0);
         let mut n = 0;
-        dispatch_level0(&mut r, || e.heart, |_| n += 1);
+        dispatch_level0(&mut r, || e.heart, || e.direct, |_| n += 1);
         assert_eq!(n, 2);
     }
 
@@ -528,7 +592,7 @@ mod tests {
         let e = Enables { heart: 1 << 8, ..Default::default() };
         r.regs.insert(ISR, (1u64 << 8).swap_bytes()); // stuck
         let mut n = 0;
-        dispatch_level0(&mut r, || e.heart, |_| n += 1);
+        dispatch_level0(&mut r, || e.heart, || e.direct, |_| n += 1);
         assert_eq!(n, MAX_ROUNDS);
         assert!(r.io_writes().is_empty(), "nothing is written to HEART to acknowledge");
     }
@@ -610,6 +674,18 @@ mod tests {
         r.regs.insert(ISR, (1u64 << 46 | 1 << 42 | 1 << 20).swap_bytes());
         assert_eq!(take_level2(&mut r, 0), Level2 { ipi: true, debugger: true });
         assert_eq!(r.io_writes(), [(CLR, 8, (1u64 << 46 | 1 << 42).swap_bytes())], "another level-2 vector is not ours to clear");
+    }
+
+    #[test]
+    fn quiesce_clears_the_widget_error_a_probe_of_an_empty_widget_latched() {
+        let mut r = Recorder::new();
+        let (cause, ty) = (heart::PI + heart::pi::CAUSE, heart::widget_err::TYPE);
+        r.regs.insert(cause, (1u64 << 16).swap_bytes());
+        r.regs.insert(ty, 8u64.swap_bytes());
+        quiesce(&mut r, &P, None);
+        let w = r.io_writes();
+        assert!(w.contains(&(cause, 8, (1u64 << 16).swap_bytes())), "CAUSE bit 16 written back");
+        assert!(w.contains(&(ty, 8, 8u64.swap_bytes())), "WID_ERR_TYPE bit 3 written back");
     }
 
     #[test]

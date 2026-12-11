@@ -3,7 +3,8 @@
 # (ro), /w the work directory with the unpacked kits (tools/toolchain/extract.sh) and /w/out for
 # results. PORT is the directory of a port (ip32, ip27) holding the cargo workspace, the
 # `hal` and `smoke` crates and optionally prebuild.sh, which is sourced before cargo runs.
-# rustc writes Microsoft MIPS COFF objects, tools/toolchain adds .pdata, LINK32 under Wine links.
+# rustc writes Microsoft MIPS COFF objects, tools/toolchain adds .pdata, LINK32 under Wine links (linkpad.py pads the image when
+# LINK32 gives up placing code at the end of a page).
 set -eu
 port=$1
 what=${2:-hal}
@@ -51,13 +52,13 @@ hal)
   cp /w/crates/hal-common/hal.def .
   cd objs && wine LIB32.EXE -out:../hal.lib -machine:mips -def:../hal.def *.obj >/dev/null 2>&1 || true
   cd ..
-  wine $LINKDIR/LINK32.EXE -out:hal.dll -machine:mips -subsystem:native,4.00 -base:0x80010000 \
-    -align:0x1000 -dll -entry:HalInitSystem -version:4.00 -debug:none hal.exp objs/*.obj pdata.obj ntimports.lib
+  python3 -I $T/linkpad.py -- wine $LINKDIR/LINK32.EXE -out:hal.dll -machine:mips -subsystem:native,4.00 -base:0x80010000 \
+    -align:0x1000 -dll -entry:HalInitSystem -version:4.00 -debug:none hal.exp @PAD@ objs/*.obj pdata.obj ntimports.lib
   python3 -I $T/fixpe.py hal.dll --dll
   ;;
 smoke)
-  wine $LINKDIR/LINK32.EXE -out:smoke.sys -machine:mips -subsystem:native,4.00 -base:0x10000 \
-    -align:0x1000 -entry:DriverEntry -version:4.00 -debug:none objs/*.obj pdata.obj ntimports.lib
+  python3 -I $T/linkpad.py -- wine $LINKDIR/LINK32.EXE -out:smoke.sys -machine:mips -subsystem:native,4.00 -base:0x10000 \
+    -align:0x1000 -entry:DriverEntry -version:4.00 -debug:none @PAD@ objs/*.obj pdata.obj ntimports.lib
   python3 -I $T/fixpe.py smoke.sys
   ;;
 esac

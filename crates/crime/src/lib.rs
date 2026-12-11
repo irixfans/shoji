@@ -2,6 +2,7 @@
 #![no_std]
 #![cfg_attr(all(target_arch = "mips", feature = "nt"), feature(asm_experimental_arch))]
 
+pub mod blend;
 pub mod gdi;
 pub mod probe;
 pub mod refresh;

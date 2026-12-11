@@ -1,0 +1,3 @@
+# Steps for the fuel-head-e-isp check (see serialtest seq): the batch file from the Run value lists the option card's disk at logon, so the only
+# step is to wait for the desktop and give the listing time. The "@desktop" hold is a gate in the check file.
+40@desktop shot done

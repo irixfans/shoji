@@ -10,6 +10,8 @@
 #   RAMDISK     RAM-disk mode without DISK: devarc/mkdisk.sh output directory (ramdisk.img)
 #   DISK        a disk directory in the layout of the removed ip27/guest/bigdisk.sh output; in RAM-disk mode its ramdisk.img replaces RAMDISK's and HAL.DLL is not copied in
 #   DEVARC_CDROM  optional: an ISO the Indy sees as a CD-ROM at SCSI id 4 (NT Setup's CD)
+#   EXPRESS_FILES  optional: a directory with the Express board's console microcode and timing files (gr2hq2, gr2ge7, gr2t60, gr2t72, as
+#               `tools/ntsetup/irixfw MEDIA OUT VH` cuts them); each one present goes into the volume header for the stub to stage
 # TMPDIR names a scratch directory. Run from a checkout with the toolchain image built; mcopy runs in it through tools/toolchain/ctr.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
@@ -35,5 +37,8 @@ if [ "${DEVARC_RAM:-0}" != 1 ]; then
 else
   extra="ramdisk=$w/ramdisk.img"
 fi
+for f in gr2hq2 gr2ge7 gr2t60 gr2t72; do
+  [ -z "${EXPRESS_FILES:-}" ] || [ ! -f "$EXPRESS_FILES/$f" ] || extra="$extra $f=$EXPRESS_FILES/$f"
+done
 "$IRIS/mkvh" build "$w/vh.img" stub="$DEVARC_OUT/stub.elf" ${DEVARC_SHOT:+sash="$DEVARC_OUT/stub.elf"} layer="$DEVARC_OUT/layer-ip22.bin" $extra >/dev/null
 uv run --script "$here/../devarc/run-iris.py" "$IRIS/iris" "$DEVARC_OUT" "$w/vh.img" "$log" "$secs"

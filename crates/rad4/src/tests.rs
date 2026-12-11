@@ -71,16 +71,28 @@ fn the_mode_table_is_the_drivers_with_a_stride_of_four_times_the_width() {
 #[test]
 fn the_pll_bytes_give_each_modes_pixel_clock_from_a_33_mhz_reference() {
     // RGB561: M * fref / (N * L) for range code 3, M * fref / (2 * N * L) otherwise; L 4, 2, 1, 1 for codes 0 to 3
-    let clock = |p: [u8; 2]| {
-        let (code, mm, n) = (p[0] >> 6, (p[0] & 0x3f) as u64 + 65, (p[1] & 0x1f) as u64);
-        let l = [4u64, 2, 1, 1][code as usize];
-        let div = if code == 3 { n * l } else { 2 * n * l };
-        33_000_000 * mm / div
-    };
     let want = [108_000_000u64, 130_821_428, 148_500_000, 178_200_000, 199_941_176, 186_000_000, 186_000_000, 31_968_750, 36_000_000, 64_232_142, 75_000_000, 199_941_176, 84_975_000];
     for (m, w) in MODES.iter().zip(want) {
-        assert_eq!(clock(m.pll), w, "{m:?}");
+        assert_eq!(m.pixel_clock_hz(), w, "{m:?}");
     }
+}
+
+#[test]
+fn only_mode_9_has_a_clock_between_two_pll_ranges_and_it_is_not_offered() {
+    let gap: Vec<usize> = (0..MODES.len()).filter(|&i| !MODES[i].clock_in_range()).collect();
+    assert_eq!(gap, [9]);
+    // 64.23 MHz with range code 2, which starts at 65 MHz; range code 1 ends at 64 MHz
+    assert_eq!((MODES[9].width, MODES[9].height, MODES[9].pll[0] >> 6, MODES[9].pixel_clock_hz()), (1024, 768, 2, 64_232_142));
+    assert!(!MODES[9].offered());
+    let listed: Vec<usize> = offered().collect();
+    assert_eq!(listed, [0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 12], "the others keep their indices");
+}
+
+#[test]
+fn the_plane_mask_groups_are_colour_overlay_and_window_type() {
+    assert_eq!(plane::COLOR | plane::OVERLAY | plane::WINDOW_TYPE, 0xffff_ffff);
+    assert_eq!(plane::COLOR & plane::OVERLAY, 0);
+    assert_eq!((plane::SCREEN, plane::OVERLAY), (0x0fff_ffff, 0x0f00_0000));
 }
 
 #[test]
@@ -243,7 +255,7 @@ fn the_bus_interface_gets_a_32_bit_local_bus_and_the_dma_read_command() {
 fn clearing_opens_the_mask_for_the_visible_area_and_leaves_the_top_byte_masked_after() {
     let mut r = Rec::default();
     clear(&mut r, &MODES[7]); // 640 x 480
-    assert_eq!(r.writes.first(), Some(&(2, bar2::PLANE_MASK, 0xffff_ffff)));
+    assert_eq!(r.writes.first(), Some(&(2, bar2::PLANE_MASK, 0x0fff_ffff)), "colour and overlay, not the window type nibble");
     assert_eq!(r.writes.last(), Some(&(2, bar2::PLANE_MASK, 0x00ff_ffff)));
     assert_eq!(r.writes.len() as u32, 2 + 640 * 480);
     assert!(r.writes[1..r.writes.len() - 1].iter().all(|x| x.1 < MODES[7].bytes() && x.2 == 0));
@@ -424,6 +436,7 @@ mod window {
         assert_eq!(mode_index(11, 1920, 1080, 32), Some(11));
         assert_eq!(mode_index(13, 1280, 1024, 32), None);
         assert_eq!(mode_index(0, 1024, 768, 32), None);
+        assert_eq!(mode_index(9, 1024, 768, 32), None, "mode 9 is not offered");
         assert_eq!(mode_index(0, 1280, 1024, 16), None);
     }
 }

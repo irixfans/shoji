@@ -38,8 +38,12 @@ pub const ENG_TEX_DEFINE: u32 = 7;
 pub const ENG_TEX_ROW: u32 = 8;
 pub const ENG_TEX_BIND: u32 = 9;
 pub const ENG_TRI_TEX: u32 = 10;
+/// `[11, rgba]` sets the colour a BLEND bind mixes in (red in 31:24); `[12, on, source, destination]` sets the blend state for
+/// the triangles after it, GL's factor enumerants. A frame that leaves blending on ends with `[12, 0, 1, 0]`.
+pub const ENG_TEX_ENV: u32 = 11;
+pub const ENG_BLEND: u32 = 12;
 /// `[9]`'s params: bits 0 and 1 linear minify and magnify, bits 2 and 3 repeat s and t, bits 5:4 the function (0 modulate,
-/// 1 decal, 3 replace).
+/// 1 decal, 2 blend, 3 replace).
 pub const TEX_MIN_LINEAR: u32 = 1;
 pub const TEX_MAG_LINEAR: u32 = 2;
 pub const TEX_REPEAT_S: u32 = 4;
@@ -203,9 +207,9 @@ impl Sink for Option<SpanStream> {
     }
 
     #[inline]
-    fn triangle(&mut self, engine: bool, v: [&Win; 3], flat: [f32; 4], smooth: bool, depth: Option<DepthTest>, tex: Option<TexUse>) {
+    fn triangle(&mut self, engine: bool, v: [&Win; 3], flat: [f32; 4], smooth: bool, depth: Option<DepthTest>, tex: Option<TexUse>, blend: Option<[u32; 2]>) {
         if let Some(s) = self {
-            s.eng_tri(engine, v, flat, smooth, depth, tex);
+            s.eng_tri(engine, v, flat, smooth, depth, tex, blend);
         }
     }
 
@@ -237,12 +241,14 @@ pub struct SpanStream {
     eng_tex_on: bool,
     eng_tex: Vec<u32>,
     eng_tex_tiles: u32,
-    eng_bound: Option<(u32, u32)>,
+    eng_bound: Option<(u32, u32, u32)>,
+    /// The blend state the head holds at this point of the frame's ops: None is off, as it is at the start of every frame.
+    eng_blend: Option<[u32; 2]>,
 }
 
 impl SpanStream {
     pub fn new(h: u32) -> Self {
-        SpanStream { h: h as i32, out: Vec::new(), dirty: alloc::vec![CLEAN; h as usize], rect: None, stats: StreamStats::default(), eng: Vec::new(), eng_on: false, eng_ok: true, eng_tris: 0, eng_depth: false, eng_box: EMPTY_BOX, eng_tex_on: false, eng_tex: Vec::new(), eng_tex_tiles: 0, eng_bound: None }
+        SpanStream { h: h as i32, out: Vec::new(), dirty: alloc::vec![CLEAN; h as usize], rect: None, stats: StreamStats::default(), eng: Vec::new(), eng_on: false, eng_ok: true, eng_tris: 0, eng_depth: false, eng_box: EMPTY_BOX, eng_tex_on: false, eng_tex: Vec::new(), eng_tex_tiles: 0, eng_bound: None, eng_blend: None }
     }
 
     pub fn set_height(&mut self, h: u32) {
@@ -265,6 +271,7 @@ impl SpanStream {
         self.eng_tex.clear();
         self.eng_tex_tiles = 0;
         self.eng_bound = None;
+        self.eng_blend = None;
     }
 
     fn eng_clear(&mut self, whole: bool, color: Option<u32>, depth: Option<u32>) {
@@ -285,13 +292,18 @@ impl SpanStream {
         self.eng_depth |= depth.is_some();
     }
 
-    fn eng_tri(&mut self, engine: bool, v: [&Win; 3], flat: [f32; 4], smooth: bool, depth: Option<DepthTest>, tex: Option<TexUse>) {
+    fn eng_tri(&mut self, engine: bool, v: [&Win; 3], flat: [f32; 4], smooth: bool, depth: Option<DepthTest>, tex: Option<TexUse>, blend: Option<[u32; 2]>) {
         if !self.eng_on || !self.eng_ok {
             return;
         }
-        if !engine || (depth.is_some() && !self.eng_depth) || tex.map_or(false, |t| !self.eng_texture(t)) {
+        if !engine || (depth.is_some() && !self.eng_depth) || blend.map_or(false, |b| !engine_blend(b)) || tex.map_or(false, |t| !self.eng_texture(t)) {
             self.eng_ok = false;
             return;
+        }
+        if self.eng_blend != blend {
+            let [s, d] = blend.unwrap_or([1, 0]);
+            self.eng.extend_from_slice(&[ENG_BLEND, blend.is_some() as u32, s, d]);
+            self.eng_blend = blend;
         }
         let z = depth.map_or(0, |d| ENG_DEPTH | d.func << ENG_DEPTH_FUNC_SHIFT | if d.write { 0 } else { ENG_DEPTH_READ_ONLY });
         self.eng.extend_from_slice(&[if tex.is_some() { ENG_TRI_TEX } else { ENG_TRI }, smooth as u32 * ENG_SMOOTH | z]);
@@ -315,6 +327,7 @@ impl SpanStream {
             MODULATE => 0,
             DECAL => 1,
             REPLACE => 3,
+            BLEND => 2,
             _ => return false,
         };
         let (w, h) = (t.w, t.h);
@@ -345,9 +358,14 @@ impl SpanStream {
             | (t.wrap_s == REPEAT) as u32 * TEX_REPEAT_S
             | (t.wrap_t == REPEAT) as u32 * TEX_REPEAT_T
             | func << TEX_FUNC_SHIFT;
-        if self.eng_bound != Some((t.uid, params)) {
+        // the environment colour matters to the BLEND function only
+        let env = if u.env == BLEND { env_word(u.env_color) } else { 0 };
+        if self.eng_bound != Some((t.uid, params, env)) {
+            if u.env == BLEND {
+                self.eng.extend_from_slice(&[ENG_TEX_ENV, env]);
+            }
             self.eng.extend_from_slice(&[ENG_TEX_BIND, t.uid, params]);
-            self.eng_bound = Some((t.uid, params));
+            self.eng_bound = Some((t.uid, params, env));
         }
         true
     }
@@ -357,6 +375,9 @@ impl SpanStream {
         let b = self.eng_box;
         let seen = b[0] >= vis[0] as f32 && b[1] >= vis[1] as f32 && b[2] <= vis[2] as f32 && b[3] <= vis[3] as f32;
         let go = self.eng_on && self.eng_ok && self.eng_tris > 0 && seen;
+        if go && self.eng_blend.is_some() {
+            self.eng.extend_from_slice(&[ENG_BLEND, 0, 1, 0]);
+        }
         let ops = core::mem::take(&mut self.eng);
         self.restart_engine();
         if go {
@@ -511,6 +532,18 @@ pub fn visible_part(win: [i32; 4], screen: (i32, i32)) -> [i32; 4] {
     [x.max(0) - x, y + h - (y + h).min(screen.1), (x + w).min(screen.0) - x, y + h - y.max(0)]
 }
 
+/// Whether the engine takes this source and destination factor pair for sure: the ones that read neither destination alpha (the
+/// screen has none, so the engine would read it as constant) nor a constant colour (there is no `glBlendColor` here).
+fn engine_blend([s, d]: [u32; 2]) -> bool {
+    matches!(s, ZERO | ONE | DST_COLOR | ONE_MINUS_DST_COLOR | SRC_ALPHA | ONE_MINUS_SRC_ALPHA)
+        && matches!(d, ZERO | ONE | SRC_COLOR | ONE_MINUS_SRC_COLOR | SRC_ALPHA | ONE_MINUS_SRC_ALPHA)
+}
+
+/// The environment colour as the engine's register takes it: each component scaled to 255 and truncated, red on top.
+fn env_word(c: [f32; 4]) -> u32 {
+    c.iter().fold(0, |w, &x| w << 8 | (x * 255.0) as u32 & 0xff)
+}
+
 /// Words in the op whose first word is `head`; a word that is no op counts as one so a walk always ends.
 pub fn op_len(head: u32) -> usize {
     match head & 0xff {
@@ -520,6 +553,8 @@ pub fn op_len(head: u32) -> usize {
         ENG_CLEAR_DEPTH => 2,
         ENG_TRI => 2 + 3 * 7,
         ENG_TEX_DEFINE | ENG_TEX_BIND => 3,
+        ENG_TEX_ENV => 2,
+        ENG_BLEND => 4,
         ENG_TEX_ROW => 3 + (head >> 8) as usize,
         ENG_TRI_TEX => 2 + 3 * 10,
         _ => 1,

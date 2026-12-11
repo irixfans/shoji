@@ -7,6 +7,7 @@ use gdi_core::{Chip, GlTexFunc, GlTexParams, GlTri, Mirror, Point, Rect};
 use mmio::Io;
 
 use crate::rule::Rule;
+use crate::blend;
 use crate::tex::{self, Func, Kind, Layout, Sampling, Wrap};
 use crate::tri;
 use crime_defs::{mte, re};
@@ -167,13 +168,18 @@ pub struct Gdi<I: Io, M: TileMem> {
     tex: [Option<TexSlot>; TEX_SLOTS],
     tex_used: u32,
     tex_bound: Option<(usize, Sampling)>,
+    /// The environment colour a BLEND bind uses, as `Texture.envColor` takes it.
+    tex_env: u32,
+    /// `Blend.func` for the triangles now (None: blending off), and the word last stored.
+    blend: Option<u32>,
+    blend_stored: Option<u32>,
 }
 
 impl<I: Io, M: TileMem> Gdi<I, M> {
     /// `io` reaches the engine window at [`RE_BASE`], `mem` the tile pool the engine's table and GBE's list name, `mode` is
     /// the one set. Loads the draw state the fill and copy sequences assume.
     pub fn new(io: I, mem: M, rule: Rule, mode: Mode, accel: Accel) -> Self {
-        let mut g = Gdi { io, mem, rule, mode, accel, mirror: None, draw: 0, busy: false, mte_mode: None, mte_set: false, mte_dirty: false, src_linear: false, writes: 0, reads: 0, tris: 0, depth_first: 0, depth_func: None, cpu_depth_clear: false, gl_origin: Point::default(), tiles_phys: 0, tex_first: 0, tex_count: 0, tex: [None; TEX_SLOTS], tex_used: 0, tex_bound: None };
+        let mut g = Gdi { io, mem, rule, mode, accel, mirror: None, draw: 0, busy: false, mte_mode: None, mte_set: false, mte_dirty: false, src_linear: false, writes: 0, reads: 0, tris: 0, depth_first: 0, depth_func: None, cpu_depth_clear: false, gl_origin: Point::default(), tiles_phys: 0, tex_first: 0, tex_count: 0, tex: [None; TEX_SLOTS], tex_used: 0, tex_bound: None, tex_env: 0, blend: None, blend_stored: None };
         g.init();
         g
     }
@@ -309,7 +315,13 @@ impl<I: Io, M: TileMem> Gdi<I, M> {
                 self.depth_func = Some(word);
             }
         }
-        self.set_draw(s.draw_mode);
+        if let Some(word) = self.blend {
+            if self.blend_stored != Some(word) {
+                self.w32(re::blend_func::OFFSET, word);
+                self.blend_stored = Some(word);
+            }
+        }
+        self.set_draw(s.draw_mode | if self.blend.is_some() { tri::DM_BLEND } else { 0 });
         self.gl_win_offset(true);
         for st in s.stores() {
             if st.width == 4 {
@@ -390,9 +402,11 @@ impl<I: Io, M: TileMem> Gdi<I, M> {
         let func = match p.func {
             GlTexFunc::Modulate => Func::Modulate,
             GlTexFunc::Decal => Func::Decal,
+            GlTexFunc::Blend => Func::Blend(self.tex_env),
             GlTexFunc::Replace => Func::Replace,
         };
-        let s = Sampling { min_linear: p.min_linear, mag_linear: p.mag_linear, wrap_s: wrap(p.repeat_s), wrap_t: wrap(p.repeat_t), func };
+        // only level 0 is held, so the minify codes are NEAREST and LINEAR
+        let s = Sampling { min_filter: p.min_linear as u32, mag_linear: p.mag_linear, wrap_s: wrap(p.repeat_s), wrap_t: wrap(p.repeat_t), func };
         if self.tex_bound == Some((slot, s)) {
             return true;
         }
@@ -401,6 +415,9 @@ impl<I: Io, M: TileMem> Gdi<I, M> {
             let regs = tex::tlb_image(&t.layout, |j| (base + j * TILE_BYTES) >> re::TLB_TILE_SHIFT);
             tex::load_tlb(&mut self.io, self.rule, &regs);
             self.writes += tex::TLB_REGS as u32 + 1;
+        }
+        if let Some((off, v)) = tex::env_store(&s) {
+            self.w32(off, v);
         }
         self.w32(re::tex_mode::OFFSET, tex::mode_word(&t.layout, &s));
         self.w64(re::tex_format::OFFSET, tex::format_word(&t.layout));
@@ -638,6 +655,22 @@ impl<I: Io, M: TileMem> Chip for Gdi<I, M> {
 
     fn gl_tex_bind(&mut self, id: u32, p: &GlTexParams) -> bool {
         self.tex_bind(id, p)
+    }
+
+    fn gl_tex_env(&mut self, rgba: u32) -> bool {
+        self.tex_env = rgba;
+        true
+    }
+
+    fn gl_blend(&mut self, on: bool, src: u32, dst: u32) -> bool {
+        if !on {
+            self.blend = None;
+            return true;
+        }
+        // the screen has no destination alpha, and no constant colour is given, so those factors have no word
+        let word = blend::func_word(blend::gl::FUNC_ADD, src, dst, false).filter(|_| !blend::is_constant(src) && !blend::is_constant(dst));
+        self.blend = word;
+        word.is_some()
     }
 
     fn gl_triangle(&mut self, t: &GlTri) -> bool {
@@ -1835,5 +1868,76 @@ mod tests {
         g.bus_reset();
         g.gl_tex_reset();
         assert!(g.bus().1 > 0, "the status word is read");
+    }
+
+    fn plain_tri() -> GlTri {
+        let c = [255.0, 255.0, 255.0, 255.0];
+        GlTri { xyz: [[4.0, 4.0, 0.5], [20.0, 4.0, 0.5], [4.0, 20.0, 0.5]], rgba: [c; 3], smooth: false, depth: false, depth_func: 1, depth_write: true, tex: None }
+    }
+
+    #[test]
+    fn blending_stores_blend_func_once_per_change_and_sets_the_draw_mode_bit_for_the_triangles_it_covers() {
+        let mut g = tex_head(Rule::Reversed);
+        let (src, dst) = (crate::blend::gl::SRC_ALPHA, crate::blend::gl::ONE_MINUS_SRC_ALPHA);
+        assert!(Chip::gl_triangle(&mut g, &plain_tri()));
+        assert!(g.io.log.iter().all(|w| w.0 != re::blend_func::OFFSET));
+        g.io.log.clear();
+        assert!(g.gl_blend(true, src, dst));
+        for _ in 0..2 {
+            assert!(Chip::gl_triangle(&mut g, &plain_tri()));
+        }
+        assert_eq!(written(&g, re::blend_func::OFFSET), [0x45]);
+        assert_eq!(written(&g, re::drawmode::OFFSET).len(), 1);
+        assert_eq!(written(&g, re::drawmode::OFFSET)[0] & 1 << 10, 1 << 10);
+        // off again: the bit goes and the word is not stored again
+        g.io.log.clear();
+        assert!(g.gl_blend(false, 0, 0));
+        assert!(Chip::gl_triangle(&mut g, &plain_tri()));
+        assert_eq!(written(&g, re::drawmode::OFFSET)[0] & 1 << 10, 0);
+        assert!(written(&g, re::blend_func::OFFSET).is_empty());
+    }
+
+    #[test]
+    fn a_factor_the_head_has_no_word_for_is_refused_and_the_screens_missing_alpha_rewrites_dst_alpha() {
+        let mut g = tex_head(Rule::Reversed);
+        use crate::blend::gl::*;
+        // SRC_COLOR is no source factor, DST_COLOR no destination factor, and the constant ones need a colour the stream lacks
+        for (s, d) in [(SRC_COLOR, ZERO), (ONE, DST_COLOR), (ONE, SRC_ALPHA_SATURATE), (CONSTANT_COLOR, ZERO), (ONE, ONE_MINUS_CONSTANT_ALPHA), (0x1234, ONE)] {
+            assert!(!g.gl_blend(true, s, d), "{s:#x} {d:#x}");
+        }
+        assert!(Chip::gl_triangle(&mut g, &plain_tri()));
+        assert_eq!(g.blend, None, "a refused pair leaves blending off");
+        // no destination alpha on the screen: DST_ALPHA reads as ONE, its complement and saturate as ZERO
+        g.io.log.clear();
+        assert!(g.gl_blend(true, SRC_ALPHA_SATURATE, ONE_MINUS_DST_ALPHA));
+        assert!(Chip::gl_triangle(&mut g, &plain_tri()));
+        assert_eq!(written(&g, re::blend_func::OFFSET), [0x00]);
+        assert!(g.gl_blend(true, DST_ALPHA, DST_ALPHA));
+        assert!(Chip::gl_triangle(&mut g, &plain_tri()));
+        assert_eq!(written(&g, re::blend_func::OFFSET), [0x00, 0x11]);
+    }
+
+    #[test]
+    fn a_blend_bind_stores_the_environment_colour_before_the_mode_and_only_then() {
+        let mut g = tex_head(Rule::Reversed);
+        texture(&mut g, 1, 8, 8, |_, _| 0);
+        assert!(g.gl_tex_env(0xff7f_00ff));
+        g.io.log.clear();
+        assert!(g.gl_tex_bind(1, &GlTexParams { func: GlTexFunc::Blend, ..params() }));
+        assert_eq!(written(&g, re::tex_envcolor::OFFSET), [0xff7f_00ff]);
+        assert_eq!(written(&g, re::tex_mode::OFFSET)[0] & 3, 2);
+        let at = |off: u64| g.io.log.iter().position(|w| w.0 == off).unwrap();
+        assert!(at(re::tex_envcolor::OFFSET) < at(re::tex_mode::OFFSET));
+        // a new colour is a new bind; a function that ignores the colour is not affected by it
+        g.io.log.clear();
+        assert!(g.gl_tex_env(0));
+        assert!(g.gl_tex_bind(1, &GlTexParams { func: GlTexFunc::Blend, ..params() }));
+        assert_eq!(written(&g, re::tex_envcolor::OFFSET), [0]);
+        g.io.log.clear();
+        assert!(g.gl_tex_bind(1, &GlTexParams { func: GlTexFunc::Modulate, ..params() }));
+        assert!(written(&g, re::tex_envcolor::OFFSET).is_empty());
+        assert!(g.gl_tex_env(0x1234_5678));
+        assert!(g.gl_tex_bind(1, &GlTexParams { func: GlTexFunc::Modulate, ..params() }));
+        assert_eq!(g.io.log.iter().filter(|w| w.0 == re::tex_mode::OFFSET).count(), 1, "the colour does not matter to MODULATE");
     }
 }

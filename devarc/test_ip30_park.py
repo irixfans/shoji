@@ -20,8 +20,15 @@ def program():
     text = SRC.read_text()
     body = text[text.index("global_asm!(") :]
     lines = []
+    chained = False  # the PROM-chained entry is a different reset path, not the one under test
     for s in re.findall(r'"((?:[^"\\]|\\.)*)"', body):
         s = s.replace("{status}", "0x2040").replace("{prid_hi}", "0xaff5").strip()
+        if s.startswith(".if {chain}"):
+            chained = True
+        elif s == ".else":
+            chained = False
+        if chained or s.startswith((".if", ".else", ".endif")):
+            continue
         if not s.startswith((".set", ".section", ".globl")):
             lines.append(s)
         if s.startswith("jr $9") and "secondary:" in lines:

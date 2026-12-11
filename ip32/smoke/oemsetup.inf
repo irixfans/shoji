@@ -1,0 +1,28 @@
+; The windo2 smoke driver as a demand-start service of its own. Run it in the guest on a Setup-made disk, never from an answer file:
+; rundll32 setupapi,InstallHinfSection DefaultInstall 128 <path>\oemsetup.inf, then `net start w2smoke`.
+[Version]
+Signature = "$Windows NT$"
+
+[DefaultInstall]
+CopyFiles = Smoke.Files
+
+[DefaultInstall.Services]
+AddService = w2smoke, 0x00000002, Smoke.Service
+
+[DestinationDirs]
+Smoke.Files = 12
+
+[Smoke.Files]
+w2smoke.sys, smoke.sys
+
+[SourceDisksNames]
+1 = "SGI Windows NT Drivers",,0
+
+[SourceDisksFiles]
+smoke.sys = 1
+
+[Smoke.Service]
+ServiceType  = 1
+StartType    = 3
+ErrorControl = 1
+ServiceBinary = %12%\w2smoke.sys

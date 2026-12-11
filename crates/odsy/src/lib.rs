@@ -11,6 +11,7 @@ pub mod display;
 pub mod fifo;
 pub mod gdi;
 pub mod head;
+pub mod intr;
 pub mod modeset;
 pub mod probe;
 pub mod setup;

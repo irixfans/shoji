@@ -1,0 +1,69 @@
+name = "fuel-head-e-isp"
+about = """The Fuel as fuel-prom-desktop (QEMU fuel, one processor, through SGI's stock IP35 PROM 6.210 and the chain loader) on the disk fuel-isp-setup made, with the ISP1040 option card in head E device 1 and its 16 MiB FAT disk (volume FUELISP, one file, FUELINTX.TXT) fitted as at that Setup. NT's stock ql10wnt.sys, a second boot-start miniport beside ql12160.sys, finds the card through HalAssignSlotResources and takes its interrupt from the HAL's Fuel head E map (device 1 reaches Hub level 17, NT vector 0x31). At logon a batch file from %SystemRoot% (the Run value of bench/sysbench.inf) lists drives C: to H: into %SystemRoot%\\ISP.TXT, which the host reads back from the disk image: the volume label and the file name are in it only if the card's commands completed, and they complete only through interrupts. The listing is by drive letter and the volumes' letters are not assumed. The map is a software expectation, not a measured wiring (QEMU's Fuel page, its head E interrupt map), so a pass shows agreement with the model. Not yet run: whether Setup installed ql10wnt.sys for the card is unknown. The screen crops are fuel-prom-desktop's, not recorded on this disk."""
+run = "IP35PROM_PAYLOAD=.../ip35prom.payload.bin tools/bootcheck/boot fuel-head-e-isp"
+
+[[marker]]
+re = 'shim: sector 0 rewritten with the dual-order block and the stub; the mode word is still big-endian'
+
+[[marker]]
+re = 'shim: record and layer written to the flash tail'
+
+[[marker]]
+re = 'shim: mode word bit 15 cleared'
+
+[[marker]]
+re = 'entered from the boot block: record for IP35'
+
+[[marker]]
+re = 'RAM 256 MiB from the PROM.s memory configuration \(its top answers\)'
+
+[[marker]]
+re = 'board Fuel \(IP34\), CPU R14000, RAM 256 MiB'
+
+# the option card behind the onboard chip's two buses, and its disk (ispdisk's 16 MiB)
+[[marker]]
+re = 'scsi\(2\) target 1: .* 16 MiB, 512-byte blocks'
+
+[[marker]]
+re = 'Sindows HAL \(IP35\): Bedrock 0x2c11006c, XBridge 0x2d002049 at widget 14, nasid 0, cpu A, Count [0-9]+ Hz'
+
+[[marker]]
+re = 'Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381'
+
+[[marker]]
+re = '1 System Processor \['
+
+[[marker]]
+re = 'ioc3kbd: keyboard reset replies 00aafa02'
+
+[[marker]]
+re = 'ioc3kbd: mouse reset replies 00aafa03'
+
+[[marker]]
+re = 'ioc3kbd: ready'
+
+# the Logon Information dialog, reached by Ctrl+Alt+Delete typed on the IOC3's PS/2 keyboard
+[[screen]]
+shot = "logon-dialog"
+crop = [208, 128, 384, 100]
+sha256 = "692e111f634c65d09756e8e62c01c075065c08d35816468c06e7484e1a9314db"
+
+# the taskbar's Start button, drawn once Enter has logged on
+[[screen]]
+shot = "desktop"
+crop = [0, 572, 58, 28]
+sha256 = "232697a25424cfe697671de9299fdcf3fed99a1cfc219acfec1abfbe691c36df"
+
+# the Begin Logon box, up before Ctrl+Alt+Delete: boot waits for it
+[begin_logon]
+crop = [236, 160, 326, 120]
+sha256 = "ade5cf00b09a91860c14dadae0c317e16b86ff715ce7bb2289f8392a8ec369d2"
+
+# what the batch file listed, read from %SystemRoot%\ISP.TXT on the disk image: the file is on the option card's volume, not the system's
+[[blob]]
+name = "listing"
+re = 'FUELINTX\.TXT'
+
+[[blob]]
+name = "volume"
+re = 'Volume in drive [A-Z] is FUELISP'

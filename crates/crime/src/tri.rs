@@ -14,6 +14,8 @@ const DM_SHADE: u32 = 1 << 16;
 const DM_DEPTH_TEST: u32 = 1 << 2;
 const DM_DEPTH_MASK: u32 = 1 << 1;
 const DM_TEXTURE: u32 = 1 << 15;
+/// `DrawMode` bit 10: blend with `Blend.func`.
+pub const DM_BLEND: u32 = 1 << re::drawmode::alpha_blend::SHIFT;
 /// Window z runs 0 to 0x3fffffff and the register is that times 64: a 24-bit depth with 12 fraction bits.
 const WINDOW_Z_MAX: f32 = 0x3fff_ffff as f32;
 const DEPTH_SCALE: f32 = 64.0;

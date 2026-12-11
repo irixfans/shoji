@@ -169,6 +169,15 @@ class Ip35Profile(Fixture, unittest.TestCase):
         self.assertEqual(out[0x20:0x24], struct.pack(">I", 2 << 26 | 0xfd68700 >> 2))
         self.assertEqual(out[0x168700:0x16870c], b"\x44" * 12)
 
+    def test_the_compiler_made_functions_sit_in_the_tail_where_the_link_put_them(self):
+        stock = bytes([0xaa]) * 0x1686a8
+        rc, out = self.run_overlay([(".text.helpers", 0xc00000001fd686c0, b"\x55" * 16)], stock)
+        self.assertEqual((rc, out[0x1686c0:0x1686d0]), (0, b"\x55" * 16))
+        rc, _ = self.run_overlay([(".text.helpers", 0xc00000001ffffffa, b"\x55" * 16)], stock)
+        self.assertEqual(rc, 1)
+        rc, _ = self.run_overlay([(".text.helpers", 0xc00000001fc10000, b"\x55" * 16)], stock)
+        self.assertEqual(rc, 1)        # over SGI's own bytes
+
     def test_the_tail_ends_at_the_boot_windows_end(self):
         stock = bytes([0xaa]) * 0x1686a8
         rc, _ = self.run_overlay([(".text.ovf.fn_00020", 0xc00000001ffffffa, b"\x44" * 12)], stock)

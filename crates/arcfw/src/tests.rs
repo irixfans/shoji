@@ -474,6 +474,15 @@ fn the_layouts_ram_cap_limits_the_memory_list() {
     assert_eq!(end(big(crate::memdesc::KSEG0_CAP_PAGES)), crate::memdesc::KSEG0_CAP_PAGES);
 }
 
+#[test]
+fn the_stage_lists_the_ram_of_every_node_it_was_given() {
+    let mut st = Stage::new(Layout { extra: (1 << 20, 0x4000), ..layout() });
+    st.more_ram = [(2 << 20, 0x4000), (3 << 20, 0x2000)];
+    st.link(0x8000_4000);
+    let tail: Vec<(u32, u32, u32)> = st.mem.list().iter().rev().take(3).map(|d| (d.typ, d.base, d.pages)).collect();
+    assert_eq!(tail, [(2, 3 << 20, 0x2000), (2, 2 << 20, 0x4000), (2, 1 << 20, 0x4000)]);
+}
+
 fn _unused(_: &mut dyn Disk, _: &mut dyn Platform) {}
 
 

@@ -55,4 +55,4 @@ Each `ip35/setup-*` directory is one machine's unattended Setup: `winnt.sif`, `t
 | `setup-fuel` | Fuel, uniprocessor | `ioc3ser.sys` |
 | `setup-fuel-vpro`, `setup-tezro-vpro-up`, `setup-onyx350-vpro-up` | the same boards with a V12 | `odsy.sys`, `odsy.dll` and `odsygl.dll` as an OEM display entry on a second OEM disk (`sgiodsy.tag`) |
 
-The headless Origin 300, Origin 350, Tezro and Onyx 350 use the Windows NT CD's own Cirrus driver on a CL-GD5446 card; the stage must name that node `CIRRUS` (it names a fitted PCI display `S3`, which loads `vga.sys`). `tools/bootcheck/boot` holds the checks that install and boot each set.
+The headless Origin 300, Origin 350, Tezro and Onyx 350 use the Windows NT CD's own Cirrus driver on a CL-GD5446 card; the stage names that node `CIRRUS` and any other fitted PCI display, QEMU's VGA fixture, `S3`, which loads `vga.sys` (`stage_nodes::display_name`). `tools/bootcheck/boot` holds the checks that install and boot each set.

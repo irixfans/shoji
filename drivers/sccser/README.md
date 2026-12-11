@@ -13,8 +13,8 @@ debug port, when the HAL sets it), claims the rest in one `IoReportResourceUsage
 (`0x1fbd9838`) is second. Each claims eight bytes. Where no node lists a port the claim uses these ranges.
 
 **Clock.** The baud time constant comes from a 3.672 MHz input, the figure the Indigo's PROM, IRIX and Linux's IP22 driver all use
-for the baud generator, which they leave on its RTxC source. The IOC2's clock select (DMA_SEL, bits 5:4) moves PCLK, not that
-input, so the driver neither reads it nor refuses an external setting. Whether the input arrives on RTxC or on PCLK is unknown. A
+for the baud generator, which they leave on its RTxC source (WR11 `0x50`, WR14 `1`: bit 1 clear; inferred from the bit's name).
+The IOC2's clock select (DMA_SEL, bits 5:4) moves PCLK, not that input, so the driver neither reads it nor refuses an external setting. A
 rate the generator cannot make within 3% is refused with an invalid-parameter status, so 115200 does not work (and 57600 is
 0.4% off at a time constant of 0) while 9600, 19200 and 38400 do. The load-time loopback test reports `loopback skipped, rate
 not supported` for 115200 rather than passing at a rate it never set.

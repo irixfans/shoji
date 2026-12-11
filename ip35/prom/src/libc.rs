@@ -1,5 +1,5 @@
 //! The libc subsystem (see subsystems.tsv): the formatted print of one value, the hex digits of a byte and the string
-//! appenders built on them. Scenarios: tools/ip27prom-diff/scenarios_ip35_libc_r9.py.
+//! appenders built on them. Scenarios: tools/promdiff/scenarios_ip35_libc_r9.py.
 
 use core::arch::asm;
 use core::mem::MaybeUninit;

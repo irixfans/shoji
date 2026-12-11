@@ -70,7 +70,9 @@ impl Buses {
         let n = u8::try_from(bus).map_err(|_| AssignError::NoBus)?;
         let slots = p.bus_slots(n).ok_or(AssignError::NoBus)?;
         let t = self.bus.get_mut(bus as usize).and_then(Option::as_mut).ok_or(AssignError::NoBus)?;
-        pci::assign_slot(b, &slots, &t.windows, t.big, &mut t.io, &mut t.mem, slot).map_err(AssignError::Slot)
+        // the module's and the adapter's cards route all four pins; the onboard Bridge's own slots keep the default rule
+        let route = if n == 0 { pci::interrupt_pin } else { pci::octane_module_pin };
+        pci::assign_slot_routed(b, &slots, &t.windows, t.big, &mut t.io, &mut t.mem, slot, route).map_err(AssignError::Slot)
     }
 }
 
@@ -206,6 +208,20 @@ mod tests {
         let a = t.assign(&mut r, &BOTH, 2, 1).unwrap();
         assert_eq!((a.pin, a.ports[0]), (Some(1), (0x0a00_0000, 0x100)));
         assert_eq!(r.regs[&(ADAPTER + 0x2_0000 + 0x1000 + 0x3c)] & 0xff, 2);
+    }
+
+    #[test]
+    fn a_card_on_the_module_with_intc_or_intd_gets_the_pins_of_inta_and_intb() {
+        let mut r = Recorder::new();
+        let mut t = buses(&mut r, &BOTH);
+        for (device, int_pin, pin) in [(2, 3, 2), (2, 4, 6), (3, 3, 3), (1, 2, 5)] {
+            card(&mut r, MODULE, device);
+            let c = MODULE + 0x2_0000 + device * 0x1000 + 0x3c;
+            r.regs.insert(c, int_pin << 8 | 0x0f);
+            let a = t.assign(&mut r, &BOTH, 1, device as u32).unwrap();
+            assert_eq!(a.pin, Some(pin as u8), "device {device} INT{}", (b'A' + int_pin as u8 - 1) as char);
+            assert_eq!(r.regs[&c] & 0xff, pin + 1, "the Interrupt Line byte is the pin's level");
+        }
     }
 
     #[test]

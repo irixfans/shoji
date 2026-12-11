@@ -15,7 +15,9 @@ registers above) come from `VideoPortGetAccessRanges` and `VideoPortGetDeviceBas
 big window and the odd page of its wired pair and returns a pointer, so `framebuf.dll` draws straight into the card (no
 shadow, no push) at 32 bits a pixel with red in bits 23:16. `HwInitialize` writes the bus interface and the RAMDAC's
 general set-up; each mode-set programs the PLL and the three horizontal and the vertical timing banks in the driver's
-order, clears the visible frame buffer and leaves the plane mask at `0x00ffffff`. All 13 modes of the board are offered
+order, clears the visible frame buffer (colour and overlay open, `rad4::plane`) and leaves the plane mask at `0x00ffffff`. 12 of the board's 13 modes are offered: mode 9
+(1024 x 768 at 60 Hz) asks for 64.23 MHz with range code 2, which starts at 65 MHz, and code 1 ends at 64 MHz, and whether the PLL locks in that gap is unknown, so it is not listed
+(the others keep their indices)
 (sync on green, negative polarities, `rad4setres`'s defaults). No hardware pointer, interrupt, DMA, EEPROM or flash.
 
 What the registers do beyond what the IRIX driver writes is unknown (the psitech repository grades each fact), and a real

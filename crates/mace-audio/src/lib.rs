@@ -78,8 +78,10 @@ pub struct Block {
 /// AD1843 register numbers (data sheet register map).
 mod ad {
     pub const STATUS: u8 = 0;
+    pub const ADC_INPUT: u8 = 2;
     pub const MONO_CONTROL: u8 = 8;
     pub const DAC1_OUTPUT: u8 = 9;
+    pub const DAC2_OUTPUT: u8 = 10;
     pub const DAC1_DIGITAL: u8 = 11;
     pub const CLOCK_SELECT: u8 = 15;
     pub const CLOCK1_HZ: u8 = 17;
@@ -94,6 +96,7 @@ mod ad {
     pub const PDNI: u16 = 1 << 15;
     pub const C1EN: u16 = 1 << 11;
     pub const C2EN: u16 = 1 << 12;
+    pub const C3EN: u16 = 1 << 13;
     pub const ADTLK: u16 = 1 << 4;
     pub const DA1F_MASK: u16 = 3 << 8;
     /// The two ADC format fields, left (1:0) and right (3:2): both signed 16-bit.
@@ -107,6 +110,12 @@ mod ad {
     pub const ADRC_GEN1: u16 = 1 << 2;
     pub const ADLC_GEN1: u16 = 1;
     pub const DA1EN: u16 = 1 << 8;
+    pub const DA2EN: u16 = 1 << 9;
+    /// The stereo headphone driver's power: the IRIX start-up sets it with both DACs (`a3_init_codec`).
+    pub const HPEN: u16 = 1 << 6;
+    /// DAC2 runs from clock generator 3, as the IRIX start-up selects (register 15 bits 11:10).
+    pub const DA2C_MASK: u16 = 3 << 10;
+    pub const DA2C_GEN3: u16 = 3 << 10;
     pub const ANAEN: u16 = 1 << 7;
     pub const AAMEN: u16 = 1 << 4;
     pub const ADREN: u16 = 1 << 1;
@@ -115,6 +124,40 @@ mod ad {
     pub const MNOM: u16 = 1 << 6;
     /// DAC1 analog and digital mute bits, left and right.
     pub const DAC1_MUTES: u16 = 1 << 15 | 1 << 7;
+    /// The analog output registers' mute bits, left and right (registers 9 and 10).
+    pub const OUT_MUTES: u16 = 0x8080;
+    /// The left (15:13) and right (7:5) ADC analog source fields of register 2; the gains and microphone boosts around them are kept.
+    pub const ADC_SOURCES: u16 = 0xe0e0;
+    /// The gain code of 0 dB, and the code for the lowest gain.
+    pub const GAIN_0DB: u16 = 8;
+}
+
+/// The two analog output interfaces IRIX drives (`a3_set_analog_out_if_params`): the first is DAC1's gain (register 9) and the mono and
+/// headphone mutes (register 8 bits 6:5), the second DAC2's gain and mutes (register 10). Which output pin or jack each serves is unknown.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Output {
+    First,
+    Second,
+}
+
+/// The O2's capture ports, as IRIX's driver selects them (`a3`, software expectation): the line input is on the AUX1 pins, the microphone on the
+/// microphone pins and the camera microphone (a machine with the video board only) on the line pins, which is the codec's reset source.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Input {
+    Line,
+    Mic,
+    CameraMic,
+}
+
+impl Input {
+    /// The codec's analog source code (register 2: line 0, microphone 1, AUX1 2).
+    const fn source(self) -> u16 {
+        match self {
+            Input::Line => 2,
+            Input::Mic => 1,
+            Input::CameraMic => 0,
+        }
+    }
 }
 
 /// The sample rates the clock generators reach with every resource on (data sheet: 4 to 49 kHz; the output
@@ -191,8 +234,9 @@ impl<B: Bus> Audio<B> {
         self.codec_write(reg, v & !clear | set);
     }
 
-    /// The data sheet's start-up order, with OpenBSD's delays; returns the codec revision. The output ends up
-    /// unmuted at 0 dB on DAC1 with the headphone and mono outputs unmuted, 48 kHz, signed 16-bit.
+    /// The data sheet's start-up order, with OpenBSD's delays and the enables and unmutes IRIX's start-up makes (`a3_init_codec`: both DACs, the
+    /// headphone driver, all three clock generators, both outputs unmuted at 0 dB, register 8 cleared); returns the codec revision. 48 kHz,
+    /// signed 16-bit.
     pub fn init(&mut self) -> Result<u8, InitError> {
         if self.rd(CONTROL) & CTL_CODEC_PRESENT == 0 {
             return Err(InitError::NoCodec);
@@ -221,13 +265,17 @@ impl<B: Bus> Audio<B> {
         if !up {
             return Err(InitError::PowerUp);
         }
-        self.codec_update(ad::POWER_CLOCK, 0, ad::C1EN | ad::C2EN);
+        self.codec_update(ad::POWER_CLOCK, 0, ad::C1EN | ad::C2EN | ad::C3EN);
         self.codec_update(ad::FORMAT, ad::DA1F_MASK, ad::ADTLK | ad::PCM16 << 8);
-        self.codec_update(ad::CLOCK_SELECT, ad::DA1C_MASK | 3 << 2 | 3, ad::DA1C_GEN2 | ad::ADRC_GEN1 | ad::ADLC_GEN1);
+        self.codec_update(ad::CLOCK_SELECT, ad::DA2C_MASK | ad::DA1C_MASK | 3 << 2 | 3, ad::DA2C_GEN3 | ad::DA1C_GEN2 | ad::ADRC_GEN1 | ad::ADLC_GEN1);
         self.codec_write(ad::CLOCK2_HZ, RATE_MAX as u16);
-        self.codec_update(ad::ENABLES, 0, ad::DA1EN | ad::ANAEN | ad::AAMEN | ad::ADREN | ad::ADLEN);
+        self.codec_update(ad::ENABLES, 0, ad::DA1EN | ad::DA2EN | ad::ANAEN | ad::HPEN | ad::AAMEN | ad::ADREN | ad::ADLEN);
         self.codec_update(ad::DAC1_DIGITAL, ad::DAC1_MUTES | 0x3f3f, 0);
-        self.codec_update(ad::MONO_CONTROL, ad::HPOM | ad::MNOM, 0);
+        self.codec_write(ad::MONO_CONTROL, 0);
+        // the reset source is the camera microphone's pins, which a machine without the video board has nothing on
+        self.set_input(Input::Line);
+        self.set_output_mute(Output::Second, false);
+        self.set_output_gain(Output::Second, ad::GAIN_0DB as u8, ad::GAIN_0DB as u8);
         self.set_volume(u32::MAX, u32::MAX);
         Ok((self.codec_read(ad::STATUS) & ad::REVISION) as u8)
     }
@@ -249,8 +297,34 @@ impl<B: Bus> Audio<B> {
     /// gain code, mutes clear. Code 8 is 0 dB (0 is +12 dB, data sheet p. 34), and each step above it is 1.5 dB less up to 63.
     pub fn set_volume(&mut self, left: u32, right: u32) {
         let code = |v: u32| (8 + ((u32::MAX - v) as u64 * 56 >> 32)) as u16;
-        self.codec_write(ad::DAC1_OUTPUT, code(left) << 8 | code(right));
+        let kept = self.codec_read(ad::DAC1_OUTPUT) & 0xc0c0;
+        self.codec_write(ad::DAC1_OUTPUT, kept & !ad::OUT_MUTES | code(left) << 8 | code(right));
         self.volume = (left, right);
+    }
+
+    /// An output interface's gain codes (0 is +12 dB, 8 is 0 dB, 63 the lowest), keeping the mute bits as they are (IRIX keeps the shadow's
+    /// `0xc0c0`).
+    pub fn set_output_gain(&mut self, out: Output, left: u8, right: u8) {
+        let reg = if out == Output::First { ad::DAC1_OUTPUT } else { ad::DAC2_OUTPUT };
+        let kept = self.codec_read(reg) & 0xc0c0;
+        self.codec_write(reg, kept | (left as u16 & 0x3f) << 8 | right as u16 & 0x3f);
+    }
+
+    /// An output interface's mute: the first sets or clears the mono-output and headphone mutes (register 8 bits 6:5) and leaves DAC1's gain
+    /// mutes alone; the second sets or clears register 10's two mute bits.
+    pub fn set_output_mute(&mut self, out: Output, mute: bool) {
+        let (reg, bits) = match out {
+            Output::First => (ad::MONO_CONTROL, ad::HPOM | ad::MNOM),
+            Output::Second => (ad::DAC2_OUTPUT, ad::OUT_MUTES),
+        };
+        let (clear, set) = if mute { (0, bits) } else { (bits, 0) };
+        self.codec_update(reg, clear, set);
+    }
+
+    /// Selects the ADC source of both sides (`rec_start` leaves it alone).
+    pub fn set_input(&mut self, input: Input) {
+        let code = input.source();
+        self.codec_update(ad::ADC_INPUT, ad::ADC_SOURCES, code << 13 | code << 5);
     }
 
     pub fn volume(&self) -> (u32, u32) {

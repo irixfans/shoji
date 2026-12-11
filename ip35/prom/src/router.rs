@@ -1,5 +1,5 @@
 //! The router subsystem (see subsystems.tsv): the network vector register accessors, the router port report and the
-//! router record walks. Scenarios are in tools/ip27prom-diff/scenarios_ip35_router1.py, scenarios_ip35_router_2.py and the later scenarios_ip35_router_*.py files.
+//! router record walks. Scenarios are in tools/promdiff/scenarios_ip35_router1.py, scenarios_ip35_router_2.py and the later scenarios_ip35_router_*.py files.
 
 use core::arch::asm;
 use core::hint::assert_unchecked;

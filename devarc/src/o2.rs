@@ -678,7 +678,8 @@ fn boot() -> ! {
         crate::ramdisk::reserve(&mut st.layout, RAMDISK_PHYS);
     }
     let frames = gbe::Frames::below(ram_top);
-    o2tree::build(st, &found[..nfound], prid(), &[1, gbe::W, gbe::H, 8, frames.list(), 0, frames.shadow, gbe::SHADOW_BYTES]);
+    // no network address: the ID chip's one-wire read is the PROM's and the HAL's (`eaddr`), and this stage has neither
+    o2tree::build(st, &found[..nfound], prid(), &[1, gbe::W, gbe::H, 8, frames.list(), 0, frames.shadow, gbe::SHADOW_BYTES], None);
 
     // the environment: the PROM's own segment in the boot flash
     let (ci, co) = ("multi(0)key(0)keyboard(0)console(0)", "multi(0)video(0)monitor(0)console(0)");

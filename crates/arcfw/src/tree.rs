@@ -421,9 +421,38 @@ pub fn resource_list(out: &mut [u8], res: &[(u8, [u32; 3])], data: &[u32]) -> us
     at
 }
 
+/// A resource list with one device-specific block of raw bytes and nothing else: what a network node carries as its station
+/// address (`ndis_eth::addr::from_resource_list` reads it back). Returns the bytes written to `out`.
+pub fn device_block(out: &mut [u8], data: &[u8]) -> usize {
+    put(out, 0, 0x0002_0001);
+    put(out, 4, 1);
+    put(out, 8, 5 | 1 << 8);
+    put(out, 12, data.len() as u32);
+    put(out, 16, 0);
+    put(out, 20, 0);
+    out[24..24 + data.len()].copy_from_slice(data);
+    24 + data.len()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_device_block_reads_back_as_the_station_address_the_miniport_looks_for() {
+        let mac = [0x08, 0x00, 0x69, 0xe1, 0x02, 0xa0];
+        let mut out = [0u8; 32];
+        let n = device_block(&mut out, &mac);
+        assert_eq!(n, 30);
+        assert_eq!(ndis_eth::addr::from_resource_list(&out[..n]), Some(mac));
+    }
+
+    #[test]
+    fn a_device_block_of_another_length_is_not_a_station_address() {
+        let mut out = [0u8; 32];
+        let n = device_block(&mut out, &[1, 2, 3, 4, 5, 6, 7, 8]);
+        assert_eq!(ndis_eth::addr::from_resource_list(&out[..n]), None);
+    }
 
     fn sample() -> Tree {
         let mut t = Tree::new();

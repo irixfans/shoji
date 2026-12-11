@@ -75,5 +75,55 @@ class SerialCommLookupTest(unittest.TestCase):
             self.assertEqual((pathlib.Path(d) / "SERIAL.BAT").read_bytes(), st.batch("SERIALCOMM"))
 
 
+class RatesAndPeerTest(unittest.TestCase):
+    def test_the_rates_a_port_cannot_make_are_left_out_of_every_step_and_names_follow_the_rates(self):
+        text = st.batch("SERIALCOMM", (9600, 38400)).decode()
+        self.assertNotIn("115200", text)
+        self.assertIn("mode %P%:38400,n,8,1", text)
+        self.assertIn(r"fc /b d:\rx38400.bin d:\pat.bin>%P%", text)
+        self.assertIn(r"echo rxreadyb>%P%&copy %P% d:\rx38400.bin", text)
+        self.assertEqual(st.batch("SERIALCOMM"), st.batch("SERIALCOMM", (9600, 115200)))
+
+    def test_the_batch_command_takes_a_rate_list(self):
+        with tempfile.TemporaryDirectory() as d:
+            old = st.sys.argv
+            st.sys.argv = ["serialtest", "batch", d, "9600,38400"]
+            try:
+                self.assertEqual(st.main(), 0)
+            finally:
+                st.sys.argv = old
+            self.assertEqual((pathlib.Path(d) / "SERIAL.BAT").read_bytes(), st.batch("SERIALCOMM", (9600, 38400)))
+
+    def test_the_batch_script_names_its_screens_by_the_extension_the_emulator_saves(self):
+        check = pathlib.Path(tempfile.mkdtemp()) / "c.toml"
+        check.write_text('[[screen]]\nshot = "desktop"\ncrop = [0, 1, 2, 3]\nsha256 = "ab"\n')
+        self.assertIn("shot /o/cmd.png", st.batchscript("/o", str(check), "png"))
+        self.assertIn("shot /o/done.ppm", st.batchscript("/o", str(check)))
+
+    def test_the_peer_talks_on_the_socket_it_is_named_for_and_logs_to_a_file_of_that_name(self):
+        import socket
+        import threading
+        with tempfile.TemporaryDirectory() as d:
+            pat = st.pattern()
+            (pathlib.Path(d) / "PATZ_64K.BIN").write_bytes(pat + b"\x1a" + b"x" * (65536 - len(pat) - 1))
+            srv = socket.socket(socket.AF_UNIX)
+            srv.bind(str(pathlib.Path(d) / "a.sock"))
+            srv.listen(1)
+            t = threading.Thread(target=st.peer, args=(d, 4), kwargs={"delay": 0.2, "name": "a"})
+            t.start()
+            c, _ = srv.accept()
+            c.sendall(b"rxreadya\r\n")
+            c.settimeout(5)
+            got = b""
+            while len(got) < len(pat):
+                got += c.recv(65536)
+            c.close()
+            t.join(10)
+            srv.close()
+            self.assertTrue(got.startswith(pat[:62]))
+            self.assertEqual((pathlib.Path(d) / "a.rx").read_bytes(), b"rxreadya\r\n")
+            self.assertFalse((pathlib.Path(d) / "b.rx").exists())
+
+
 if __name__ == "__main__":
     unittest.main()

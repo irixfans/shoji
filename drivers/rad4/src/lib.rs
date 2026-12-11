@@ -1,7 +1,7 @@
 //! VideoPort miniport for the PsiTech RAD4 in a Bridge slot, under stock `videoprt.sys` and `framebuf.dll`. The board
 //! register sequences are in the `rad4` crate; this is the VideoPort glue. The 16 MiB BAR2 is the frame buffer (the
 //! bottom 8 MiB) and the board registers; the HAL maps it with a wired page through a Hub big window and returns a
-//! pointer, so `framebuf.dll` draws straight into the card with no shadow. All 13 of the board's modes are offered, all
+//! pointer, so `framebuf.dll` draws straight into the card with no shadow. The 12 modes whose clock lies inside its PLL range are offered (mode 9's lock is unknown), all
 //! 32 bits a pixel; no hardware pointer, interrupt or DMA.
 #![no_std]
 #![no_builtins]
@@ -167,7 +167,7 @@ unsafe extern "C" fn start_io(e: vp::PVOID, rp: vp::PVIDEO_REQUEST_PACKET) -> vp
     sb.Information = 0;
     let too_small = vp::ERROR_INSUFFICIENT_BUFFER as i32;
     let ok = vp::NO_ERROR as i32;
-    let n_modes = MODES.len() as u32;
+    let n_modes = rad4::offered().count() as u32;
 
     sb.Status = match r.IoControlCode {
         vp::K_IOCTL_VIDEO_QUERY_NUM_AVAIL_MODES => match out_buf::<vp::VIDEO_NUM_MODES>(r) {
@@ -185,8 +185,8 @@ unsafe extern "C" fn start_io(e: vp::PVOID, rp: vp::PVIDEO_REQUEST_PACKET) -> vp
                 too_small
             } else {
                 let out = r.OutputBuffer as *mut vp::VIDEO_MODE_INFORMATION;
-                for i in 0..n_modes {
-                    mode_info(&mut *out.add(i as usize), i);
+                for (k, i) in rad4::offered().enumerate() {
+                    mode_info(&mut *out.add(k), i as u32);
                 }
                 sb.Information = need as u32;
                 ok
@@ -204,7 +204,7 @@ unsafe extern "C" fn start_io(e: vp::PVOID, rp: vp::PVIDEO_REQUEST_PACKET) -> vp
             Some(m) => {
                 let flags = vp::VIDEO_MODE_NO_ZERO_MEMORY | vp::VIDEO_MODE_MAP_MEM_LINEAR;
                 let index = m.RequestedMode & !flags;
-                if index >= n_modes {
+                if MODES.get(index as usize).is_none_or(|m| !m.offered()) {
                     vp::ERROR_INVALID_PARAMETER as i32
                 } else {
                     d.mode = index;

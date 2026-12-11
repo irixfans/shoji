@@ -179,6 +179,8 @@ pub struct Stage {
     pub env: Env,
     pub mem: MemMap,
     pub layout: Layout,
+    /// `(first page, pages)` of free RAM on up to two nodes past the one `layout.extra` names: `(0, 0)` for none.
+    pub more_ram: [(u32, u32); 2],
     files: [File; MAX_FILES],
     pending: Option<u8>,
     scratch: [u8; MAX_SECTOR],
@@ -203,6 +205,7 @@ impl Stage {
             env: Env::new(),
             mem: MemMap::new(),
             layout,
+            more_ram: [(0, 0); 2],
             files: [FREE; MAX_FILES],
             pending: None,
             scratch: [0; MAX_SECTOR],
@@ -235,6 +238,9 @@ impl Stage {
     fn rebuild_memory(&mut self) {
         let l = &self.layout;
         self.mem.rebuild(l.ram_pages, l.ram_cap_pages, &l.fixed[..l.nfixed], self.loaded, l.extra);
+        for &more in &self.more_ram {
+            self.mem.add_extra(more);
+        }
     }
 
     // ---- files

@@ -411,6 +411,16 @@ pub fn interrupt_pin(s: &Slots, device: u8, int_pin: u8) -> Option<u8> {
     }
 }
 
+/// The Octane's PCI module and one-slot adapter: INTA and INTC at input d, INTB and INTD at d ^ 4 (the IRIX kernel's
+/// `pcibr_intr_bits`, chips `devices/octane-pci-module`; the board's own traces are unknown, so a software expectation).
+pub fn octane_module_pin(_: &Slots, device: u8, int_pin: u8) -> Option<u8> {
+    match int_pin {
+        1 | 3 => Some(device),
+        2 | 4 => Some(device ^ 4),
+        _ => None,
+    }
+}
+
 /// The Fuel's head E: devices 1 and 2 only, INTA and INTC at input d, INTB and INTD at d ^ 4 (OpenBSD's xbridge
 /// and Linux, a software expectation).
 pub fn fuel_head_e_pin(_: &Slots, device: u8, int_pin: u8) -> Option<u8> {
@@ -915,6 +925,14 @@ mod tests {
         assert_eq!(interrupt_pin(&P, 6, 2), Some(2));
         assert_eq!(interrupt_pin(&P, 5, 3), None);
         assert_eq!(interrupt_pin(&P, 2, 1), Some(3), "the IOC3 SuperIO pin");
+    }
+
+    #[test]
+    fn the_octane_module_routes_inta_and_intc_to_the_device_and_intb_and_intd_to_its_partner() {
+        let pins = |d| [1, 2, 3, 4].map(|p| octane_module_pin(&P, d, p));
+        assert_eq!(pins(1), [Some(1), Some(5), Some(1), Some(5)]);
+        assert_eq!(pins(3), [Some(3), Some(7), Some(3), Some(7)]);
+        assert_eq!([0, 5].map(|p| octane_module_pin(&P, 2, p)), [None, None], "no pin, no interrupt");
     }
 
     #[test]

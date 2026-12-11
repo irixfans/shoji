@@ -50,3 +50,13 @@ source = "drv:ioc3ser/oemsetup.inf"
 dest = "$OEM$/IOC3SER/IOC3SER.SYS"
 source = "build:ioc3ser.sys"
 installed = ["D:/WINNT/system32/drivers/ioc3ser.sys"]
+
+# The IOC3's Ethernet adapter, an NDIS miniport under its own service; the answer file's [Network] section installs it from here (bus 1, the IOC3 head).
+[[file]]
+dest = "$OEM$/NET/IOC3NET/OEMSETUP.INF"
+source = "drv:ioc3net/oemsetup.inf"
+
+[[file]]
+dest = "$OEM$/NET/IOC3NET/IOC3NET.SYS"
+source = "build:ioc3net.sys"
+installed = ["D:/WINNT/system32/drivers/ioc3net.sys"]

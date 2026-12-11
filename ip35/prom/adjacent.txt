@@ -7,3 +7,4 @@
 0x6b5f8 0x6b601 a pad of no-ops that runs on into the next function
 0x6b85c 0x6b861 a pad of one no-op that runs on into 0x6b860
 0x6b8b4 0x6b97d a pad that runs on into 0x6b8c0, the register save routine that 0x6b934 and 0x6b97c reach with a 16-bit branch
+0x34b04 0x34b49 the status cases of 0x34abc branch back into its rejoin at 0x34b04 with a 16-bit branch

@@ -1,5 +1,5 @@
 name = "indy-serial"
-about = """Not run. Indy (iris indy_ip24, R4400SC) booting the disk its own Setup check (indy-setup) made, kept and booted as Setup left it: the answer set installs sccser.sys, the SCC serial driver, as its own service beside stock Serial (ip22/setup, drivers/sccser/oemsetup.inf from cmdlines.txt). The check reaches the logon dialog and the desktop and wants the driver's load-time loopback lines on the console: 9600 baud passes with every byte back, and 115200 is refused because the SCC's 3.672 MHz baud input makes no such rate within 3 percent, so the driver says it skipped it. iris takes a socket for channel B only, which the HAL's debugger holds, so no data is moved over a port: a pattern file test needs a socket on channel A in iris. The HAL claims the SCC's ranges so stock Serial leaves them; unknown is whether sccser's own claim of the same ranges conflicts with the HAL's, and whether the baud input arrives on RTxC or PCLK."""
+about = """Not run. Indy (iris indy_ip24, R4400SC) booting the disk its own Setup check (indy-setup) made, kept and booted as Setup left it: the answer set installs sccser.sys, the SCC serial driver, as its own service beside stock Serial (ip22/setup, drivers/sccser/oemsetup.inf from cmdlines.txt). The run puts the 4 KiB pattern file and SERIAL.BAT on D: and serves SCC channel A on a host Unix socket (iris's serial_socket_a); the bench INF's Run value starts the batch after logon. NT's own mode and copy move the pattern to the host at 9600 and at 38400 baud, the host sends it back at each rate, NT stores it, and fc says each copy is identical. Channel B is the HAL's debug port, so channel A is the lowest COM name in SERIALCOMM, which the batch looks up. The SCC's 3.672 MHz baud input makes no 115200 within 3 percent, so the driver's load-time loopback skips that rate, and the transfers use 38400 instead. iris may not pace its transmitter, so the rate is not shown by the transfer time. The 3.672 MHz input arrives on RTxC (inferred). Unknown: whether sccser's claim of the SCC's ranges conflicts with the HAL's."""
 run = "tools/bootcheck/boot indy-serial"   # no INSTALLED: the first run makes the disk through indy-setup (about 15 minutes), later runs reuse it
 
 [[marker]]
@@ -29,3 +29,55 @@ re = 'sccser: loopback at 9600 bytes ok 00000100'
 
 [[marker]]
 re = 'sccser: loopback skipped, rate not supported'
+
+# what the guest wrote to channel A, as the host's socket saw it: the pattern copied at 9600 baud, then at 38400, the marker that tells the
+# host NT is reading, the pattern NT stored from the host's 9600 copy sent back, the next marker, the 38400 copy, and last fc's verdicts and
+# dir. Each 4096-byte hash is of the pattern alone, not of the 64 KiB padded file the host sends: copy stops at the Ctrl-Z.
+[[blob]]
+name = "com1"
+offset = 0
+length = 4096
+sha256 = "2b562d24a11cbf6f3cf5bd6b6cb7cfff13bb3a8f321c601b83c5301c63036582"
+
+[[blob]]
+name = "com1"
+offset = 4096
+length = 4096
+sha256 = "2b562d24a11cbf6f3cf5bd6b6cb7cfff13bb3a8f321c601b83c5301c63036582"
+
+[[blob]]
+name = "com1"
+offset = 8192
+re = '^rxreadya\r\n'
+
+[[blob]]
+name = "com1"
+offset = 8202
+length = 4096
+sha256 = "2b562d24a11cbf6f3cf5bd6b6cb7cfff13bb3a8f321c601b83c5301c63036582"
+
+[[blob]]
+name = "com1"
+offset = 12298
+re = '^rxreadyb\r\n'
+
+[[blob]]
+name = "com1"
+offset = 12308
+length = 4096
+sha256 = "2b562d24a11cbf6f3cf5bd6b6cb7cfff13bb3a8f321c601b83c5301c63036582"
+
+[[blob]]
+name = "com1"
+offset = 16404
+re = '(?is)no differences encountered.*no differences encountered'
+
+[[blob]]
+name = "com1"
+offset = 16404
+re = '(?i)4,096 rx9600\.bin'
+
+[[blob]]
+name = "com1"
+offset = 16404
+re = '(?i)4,096 rx38400\.bin'

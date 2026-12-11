@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Pack an IP27 PROM image so the PROM unpacks itself to RAM instead of copying itself.
 
-    ip27pack.py HYBRID.bin UNPACK.elf PINNED.txt OUT.bin [--map OUT.map]
+    ip27pack.py HYBRID.bin UNPACK.elf PINNED.txt OUT.bin [--map OUT.map] [--layer LAYER.bin]
 
 HYBRID.bin is the image `freelink.py image` writes (SGI's PROM with our functions laid over it; `overlay.py` for the SGI-address layout); UNPACK.elf is
 `ip27/prom/unpack`'s build. The PROM's own routine at flash 0x5668 copies the first COPY_LEN bytes of flash
@@ -10,6 +10,8 @@ raw pieces (the code that runs before the copy, the base I/O PROM's gzip stream,
 streams (the rest). The streams, the unpacker and its descriptor sit in flash that the copy would have left
 idle, around the ranges PINNED.txt lists: flash the PROM runs or reads as data.
 OUT.map lists the flash ranges the packing rewrote, one `LO HI` pair per line.
+--layer puts the ARC layer and its record page in the flash the streams leave idle, in at most eight pieces, and writes the table
+that names them (layerslot.py) at SLOT_TABLE, for the little-endian PROM's own hand-over to NT (ip27/prom/src/handover.rs).
 """
 import lzma
 import struct
@@ -18,6 +20,7 @@ import zlib
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import layerslot  # noqa: E402
 import overlay  # noqa: E402
 
 COPY_LEN = 0xDDE00      # what the PROM's copy moves: the image length rounded up to 64 bytes
@@ -29,6 +32,8 @@ PATCH = DESC + 0x140        # SGI's copy routine, 0x78 bytes, which the stub rep
 MAX_CHUNKS = 16
 RAW_HEAD = DESC         # flash below this runs before the copy and stays raw
 RAW_TAIL = 0xDD000      # the PROM's address words and data above this stay raw too
+SLOT_TABLE = layerslot.TABLE["ip27"]   # the 72 bytes between the patch and the unpacker's code
+assert PATCH + 0x78 <= SLOT_TABLE and SLOT_TABLE + layerslot.TABLE_BYTES <= CODE
 FILL = 0xFF
 KIND_RAW, KIND_LZMA = 1, 2
 FILTERS = [{"id": lzma.FILTER_LZMA1, "preset": 9 | lzma.PRESET_EXTREME, "lc": 3, "lp": 0, "pb": 2, "dict_size": 1 << 20}]
@@ -61,8 +66,22 @@ def free_spans(lo, hi, blocked, least=64):
     return [(a, b) for a, b in out if b - a >= least and a < hi]
 
 
-def pack(image, elf, pinned=()):
-    """(packed image, bytes left idle, ranges rewritten). `pinned` is the flash the PROM runs or reads as data: it stays."""
+def slot_pieces(spans, need):
+    """The largest of `spans` that hold `need` bytes together, as (offset, length) pieces in flash order; the last one taken may be cut."""
+    take, got = [], 0
+    for a, b in sorted(spans, key=lambda s: s[0] - s[1]):
+        if got >= need:
+            break
+        take.append((a, min(b - a, need - got)))
+        got += take[-1][1]
+    if got < need or len(take) > layerslot.MAX_PIECES:
+        raise SystemExit("ip27pack: the layer (%d bytes with its record page) does not fit in %d pieces of the idle flash" % (need, layerslot.MAX_PIECES))
+    return sorted(take)
+
+
+def pack(image, elf, pinned=(), layer=None):
+    """(packed image, bytes left idle, ranges rewritten). `pinned` is the flash the PROM runs or reads as data: it stays.
+    `layer` is the ARC layer; its slot (record page, layer and the table that names the pieces) goes in the flash the streams leave idle."""
     image = bytes(image)
     if len(image) < COPY_LEN - 63:
         raise SystemExit("ip27pack: image shorter than the copy")
@@ -100,6 +119,21 @@ def pack(image, elf, pinned=()):
     for a, n in chunks:
         out[a:a + n] = data[pos:pos + n]
         pos += n
+    idle = sum(b - a for a, b in spans) - sum(n for _, n in chunks)
+    slot = []
+    if layer is not None:
+        data = layerslot.blob("ip27", layer)
+        used = dict(chunks)
+        pieces = slot_pieces([(a + used.get(a, 0), b) for a, b in spans if b - a - used.get(a, 0) >= 64], len(data))
+        pos = 0
+        for a, n in pieces:
+            out[a:a + n] = data[pos:pos + n]
+            pos += n
+        out[SLOT_TABLE:SLOT_TABLE + layerslot.TABLE_BYTES] = bytes([FILL]) * layerslot.TABLE_BYTES
+        t = layerslot.table(pieces)
+        out[SLOT_TABLE:SLOT_TABLE + len(t)] = t
+        slot = [(SLOT_TABLE, SLOT_TABLE + len(t))] + [(a, a + n) for a, n in pieces]
+        idle -= len(data)
     segs, voff = [], 0
     for (lo, hi), s in zip(regions, streams):
         segs.append((KIND_LZMA, lo, hi - lo, voff, g0))
@@ -115,8 +149,7 @@ def pack(image, elf, pinned=()):
     out[CHUNK_TABLE:CHUNK_TABLE + len(table)] = table
     out[COPY_FN:COPY_FN + 8] = struct.pack(">II", (2 << 26) | (((0x1FC00000 + CODE) & 0x0FFFFFFF) >> 2), 0)
     out[COPY_FN + 8:COPY_FN + 0x78] = bytes(0x70)
-    idle = sum(b - a for a, b in spans) - sum(n for _, n in chunks)
-    return bytes(out), idle, [(COPY_FN, COPY_FN + 0x78)] + [(lo, hi) for lo, hi in regions]
+    return bytes(out), idle, [(COPY_FN, COPY_FN + 0x78)] + [(lo, hi) for lo, hi in regions] + slot
 
 
 def read_pinned(path):
@@ -126,11 +159,12 @@ def read_pinned(path):
 def main(argv):
     argv = list(argv)
     mp = argv.pop(argv.index("--map") + 1) if "--map" in argv else None
-    args = [a for a in argv[1:] if a != "--map"]
+    lf = argv.pop(argv.index("--layer") + 1) if "--layer" in argv else None
+    args = [a for a in argv[1:] if a not in ("--map", "--layer")]
     if len(args) != 4:
         raise SystemExit(__doc__)
     image = Path(args[0]).read_bytes()
-    packed, idle, ranges = pack(image, Path(args[1]).read_bytes(), read_pinned(args[2]))
+    packed, idle, ranges = pack(image, Path(args[1]).read_bytes(), read_pinned(args[2]), Path(lf).read_bytes() if lf else None)
     Path(args[3]).write_bytes(packed)
     if mp:
         Path(mp).write_text("".join("%#x %#x\n" % r for r in ranges))

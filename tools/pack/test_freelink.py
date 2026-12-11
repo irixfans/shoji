@@ -163,6 +163,14 @@ class FreeLink(unittest.TestCase):
         taken = [(offs[s.name], offs[s.name] + len(s.data)) for s in F.text_sections(secs)]
         self.assertFalse(any(at < b and a < at + 0x20 for a, b in taken))
 
+    def test_the_image_carries_the_compiler_made_helpers_where_the_link_put_them(self):
+        e = elf(extra=[(F.HELPERS, M + 0x120, bytes([0x55]) * 0x20)])
+        img, mt, e = self.image(e)
+        self.assertEqual(img[0x120:0x140], bytes([0x55]) * 0x20)
+        self.assertEqual(self.errs(img, mt, e), [])
+        img[0x125] ^= 1
+        self.assertTrue(any("other bytes than .text.helpers" in x for x in self.errs(img, mt, e)))
+
     def test_any_other_unnamed_section_is_refused_by_the_layout(self):
         secs = F.elf_sections(elf(extra=[(".text.memcpy", M + 0x10, bytes(8))]))[0]
         with self.assertRaisesRegex(SystemExit, "cannot place: .text.memcpy"):

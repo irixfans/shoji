@@ -40,6 +40,12 @@ impl Rate {
         }
     }
 
+    /// The set's cursor adjustments, as its file records them.
+    pub const fn cursor_adjust(self) -> crate::cursor::Adjust {
+        let (x, y) = self.expect().2;
+        crate::cursor::Adjust { x: x as i32, y: y as i32 }
+    }
+
     /// Byte counts of the four blocks, the clock selector, the cursor adjustments and the format id.
     const fn expect(self) -> ([u32; 4], u32, (u32, u32), u32) {
         match self {

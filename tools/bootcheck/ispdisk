@@ -1,0 +1,32 @@
+#!/usr/bin/env python3
+"""usage: ispdisk OUT.raw   Writes a 16 MiB MBR disk with one FAT16 partition (volume FUELISP) holding FUELINTX.TXT, for NT to list from a disk behind a
+PCI option card. Needs mtools (the toolchain image has it). The disk signature differs from the Setup disk's, so NT takes both disks."""
+import pathlib
+import struct
+import subprocess
+import sys
+import tempfile
+
+SECTORS = 32768
+START = 32
+
+
+def build(out: pathlib.Path) -> None:
+    n = SECTORS - START
+    with tempfile.TemporaryDirectory() as tmp:
+        part = pathlib.Path(tmp) / "p.img"
+        marker = pathlib.Path(tmp) / "m.txt"
+        part.write_bytes(bytes(n * 512))
+        marker.write_text("fuel head E option card\r\n")
+        env = {"MTOOLS_SKIP_CHECK": "1", "PATH": "/usr/bin:/bin"}
+        subprocess.run(["mformat", "-i", str(part), "-T", str(n), "-h", "4", "-s", "32", "-c", "4", "-v", "FUELISP", "::"], check=True, env=env)
+        subprocess.run(["mcopy", "-i", str(part), str(marker), "::/FUELINTX.TXT"], check=True, env=env)
+        mbr = bytearray(512)
+        mbr[0x1B8:0x1BC] = struct.pack("<I", 0x31534946)
+        mbr[446:462] = struct.pack("<B3sB3sII", 0, b"\xfe\xff\xff", 0x06, b"\xfe\xff\xff", START, n)
+        mbr[510:512] = b"\x55\xaa"
+        out.write_bytes(bytes(mbr) + bytes((START - 1) * 512) + part.read_bytes())
+
+
+if __name__ == "__main__":
+    build(pathlib.Path(sys.argv[1]))

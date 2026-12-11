@@ -1,6 +1,6 @@
 //! A head's four device windows: short views into PCI memory or I/O space inside the head's 8 MiB,
 //! each aimed at a PCI megabyte by Device(n). Layout is the XBridge's with four windows instead of eight
-//! (IP35 design section 3.3); a card's BARs must fit one, or take the big-window route the HAL lacks.
+//! (IP35 design section 3.3); a card's BARs must fit one, or take the big-window route of `big`.
 use crate::{device, Head, SLOTS};
 use mmio::Io;
 

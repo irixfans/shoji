@@ -32,6 +32,15 @@ pub mod bar0 {
     pub const DMA_READ_COMMAND: u32 = 0xc;
 }
 
+/// The plane mask's three groups, the finest split any shipped program makes (psitech `devices/rad4/README.md`): colour 23:0, overlay 27:24,
+/// window type 31:28 (not pixel data to the RAMDAC). The bit order inside a group is unknown. The X server uses `SCREEN` at start.
+pub mod plane {
+    pub const COLOR: u32 = 0x00ff_ffff;
+    pub const OVERLAY: u32 = 0x0f00_0000;
+    pub const WINDOW_TYPE: u32 = 0xf000_0000;
+    pub const SCREEN: u32 = COLOR | OVERLAY;
+}
+
 pub mod bar2 {
     pub const RAMDAC_INDEX_LOW: u32 = 0x90_0000;
     pub const RAMDAC_INDEX_HIGH: u32 = 0x91_0000;
@@ -82,6 +91,44 @@ pub const MODES: [Mode; 13] = [
     m(1920, 1080, 75, [591, 111, 8, 43], [1125, 45, 3, 3], [0xe6, 0x11]),
     m(1024, 1024, 60, [332, 76, 6, 14], [1064, 40, 4, 3], [0xa6, 0x14]),
 ];
+
+/// The board's reference clock: 33 MHz reproduces all 13 clock fields of the driver's table (inferred; that a crystal of that frequency is
+/// fitted cannot be told from the sheet, which allows 4 to 100 MHz).
+pub const REFERENCE_HZ: u64 = 33_000_000;
+
+/// The RGB561 PLL's output range in Hz for each frequency range code (bits 7:6 of index 0x21), from the sheet: 16.25 to 32, 32.5 to 64, 65 to 128
+/// and 128 to 256 MHz (established).
+const PLL_RANGE_HZ: [(u64, u64); 4] = [(16_250_000, 32_000_000), (32_500_000, 64_000_000), (65_000_000, 128_000_000), (128_000_000, 256_000_000)];
+
+impl Mode {
+    /// The pixel clock the PLL bytes give: `M * ref / (2 * N * L)`, or `M * ref / N` in the top range, with M = bits 5:0 plus 65, N = bits
+    /// 4:0 of the second byte and L = 4, 2, 1, 1 by range code (established arithmetic, inferred reference), truncated as the table's own
+    /// clock fields are.
+    pub const fn pixel_clock_hz(&self) -> u64 {
+        let (code, m, n) = ((self.pll[0] >> 6) as usize, (self.pll[0] & 0x3f) as u64 + 65, (self.pll[1] & 0x1f) as u64);
+        let l = [4u64, 2, 1, 1][code];
+        let div = if code == 3 { n * l } else { 2 * n * l };
+        REFERENCE_HZ * m / div
+    }
+
+    /// Whether the clock lies inside the limits of the range its code selects. Outside them the sheet says nothing about the PLL.
+    pub const fn clock_in_range(&self) -> bool {
+        let (lo, hi) = PLL_RANGE_HZ[(self.pll[0] >> 6) as usize];
+        let hz = self.pixel_clock_hz();
+        lo <= hz && hz <= hi
+    }
+
+    /// Whether the miniport lists the mode. Mode 9's 64.23 MHz with range code 2 (from 65 MHz) lies in the gap above code 1 (to 64 MHz);
+    /// whether the PLL locks there is unknown, so it is not offered. The other 12 lie inside their range.
+    pub const fn offered(&self) -> bool {
+        self.clock_in_range()
+    }
+}
+
+/// The modes the miniport lists, as indices into [`MODES`] (a mode keeps its index when another is not offered).
+pub fn offered() -> impl Iterator<Item = usize> {
+    (0..MODES.len()).filter(|&i| MODES[i].offered())
+}
 
 /// The mode the firmware stage programs and the HAL's text screen draws in: index 0, 1280x1024 at 60 Hz.
 pub const BOOT_MODE: usize = 0;
@@ -210,7 +257,7 @@ pub fn init_ramdac<B: Bus>(b: &mut B) {
     run(b, 0x01, &[0x2c, 0x19, 0x41, 0x45]);
     // interleave control and the four window attribute segment registers: off
     run(b, 0x05, &[0; 5]);
-    // overlay chroma keys 0 and masks 0x0f
+    // overlay chroma keys 0 and masks 0x0f in X'0012 and X'0013: the four overlay bits (psitech `init_RGB561`)
     run(b, 0x10, &[0, 0, 0x0f, 0x0f]);
     // cursor control (separate cursor and cross-hair, cursor on top, none enabled), then cross-hair, blink, hot spot and
     // location registers, scissor and pattern registers and the VRAM bit masks: all zero
@@ -221,7 +268,8 @@ pub fn init_ramdac<B: Bus>(b: &mut B) {
     // DAC control: 10-bit DAC, normal output current, fast slew; dot clock output disabled
     run(b, 0x5f, &[0x04]);
     run(b, 0x82, &[0]);
-    // auxiliary window attribute tables: frame buffer (gamma used), overlay (0x28: enabled, gamma used, key 0)
+    // auxiliary window attribute tables: frame buffer (gamma used), overlay (0x28 in all 16 entries: CK = 1, OL = 1, UL = 0, GB = 0, XH = 0,
+    // OT = 0 per the sheet: overlay enabled, no underlay, gamma used)
     multi(b, 0x0e00, &[0; 16]);
     multi(b, 0x0f00, &[0x28; 16]);
     // frame buffer window attribute entries: two cycles each, which make the entry 0x36 (24-bit true colour, buffer A,
@@ -271,10 +319,10 @@ pub fn init_bus<B: Bus>(b: &mut B) {
     b.bar0_write(bar0::EEPROM_CTL, v & !0xf | bar0::DMA_READ_COMMAND);
 }
 
-/// Opens the plane mask, clears the visible frame buffer and then masks the top byte (overlay and window type),
+/// Opens the colour and overlay groups, clears the visible frame buffer and then masks the top byte (overlay and window type),
 /// which framebuf.dll's pixels leave alone.
 pub fn clear<B: Bus>(b: &mut B, m: &Mode) {
-    b.bar2_write(bar2::PLANE_MASK, 0xffff_ffff);
+    b.bar2_write(bar2::PLANE_MASK, plane::SCREEN);
     for off in (0..m.bytes()).step_by(4) {
         b.bar2_write(off, 0);
     }
@@ -283,14 +331,14 @@ pub fn clear<B: Bus>(b: &mut B, m: &Mode) {
 
 /// The plane mask for drawing: colour only, the overlay and window-type byte left alone.
 pub fn open_mask<B: Bus>(b: &mut B) {
-    b.bar2_write(bar2::PLANE_MASK, 0x00ff_ffff);
+    b.bar2_write(bar2::PLANE_MASK, plane::COLOR);
 }
 
 /// Everything the driver does for one mode at attach, in its order.
 pub fn start<B: Bus>(b: &mut B, m: &Mode, s: Sync) {
     init_bus(b);
     init_ramdac(b);
-    b.bar2_write(bar2::PLANE_MASK, 0xffff_ffff);
+    b.bar2_write(bar2::PLANE_MASK, plane::SCREEN);
     program_mode(b, m, s);
     clear(b, m);
 }

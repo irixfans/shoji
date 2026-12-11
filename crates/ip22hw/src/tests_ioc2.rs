@@ -95,6 +95,63 @@ mod beeper {
     }
 }
 
+mod eisa {
+    use crate::rec::Recorder;
+    use ioc2::eisa::*;
+
+    fn id_at(r: &mut Recorder, slot: u32, id: [u8; 4]) {
+        for (i, b) in id.iter().enumerate() {
+            r.set(8, port_addr(slot * 0x1000 + 0xc80 + i as u32), *b as u32);
+        }
+    }
+
+    #[test]
+    fn the_id_is_four_byte_reads_of_the_slots_own_ports_in_order() {
+        let mut r = Recorder::new();
+        id_at(&mut r, 2, [0x25, 0xa4, 0x01, 0x23]);
+        assert_eq!(slot_id(&mut r, 2), Some(SlotId::Board([0x25, 0xa4, 0x01, 0x23])));
+        let reads: std::vec::Vec<u32> = r.ops.iter().filter_map(|o| if let crate::rec::Op::Read8(a, _) = o { Some(*a) } else { None }).collect();
+        assert_eq!(reads, (0..4).map(|i| port_addr(0x2c80 + i)).collect::<std::vec::Vec<_>>());
+        assert_eq!(r.ops.len(), 4, "nothing but the four reads");
+    }
+
+    #[test]
+    fn four_ff_bytes_are_an_empty_slot_and_one_other_byte_is_a_board() {
+        let mut r = Recorder::new();
+        id_at(&mut r, 1, [0xff; 4]);
+        assert_eq!(slot_id(&mut r, 1), Some(SlotId::Empty));
+        id_at(&mut r, 3, [0xff, 0xff, 0xff, 0xfe]);
+        assert_eq!(slot_id(&mut r, 3), Some(SlotId::Board([0xff, 0xff, 0xff, 0xfe])));
+    }
+
+    #[test]
+    fn a_first_byte_with_a_7_nibble_is_read_again_until_it_changes_or_the_bound() {
+        let mut r = Recorder::new();
+        id_at(&mut r, 4, [0x0e, 0x11, 0x22, 0x33]);
+        r.queue(8, port_addr(0x4c80), 0x75);
+        r.queue(8, port_addr(0x4c80), 0x7f);
+        assert_eq!(slot_id(&mut r, 4), Some(SlotId::Board([0x0e, 0x11, 0x22, 0x33])));
+        let mut r = Recorder::new();
+        id_at(&mut r, 4, [0x75, 0, 0, 0]);
+        assert_eq!(slot_id(&mut r, 4), Some(SlotId::NotReady));
+    }
+
+    #[test]
+    fn slots_outside_1_to_4_are_not_read() {
+        let mut r = Recorder::new();
+        assert_eq!(slot_id(&mut r, 0), None);
+        assert_eq!(slot_id(&mut r, 5), None);
+        assert!(r.ops.is_empty());
+    }
+
+    #[test]
+    fn ports_sit_in_the_io_window_on_the_byte_lane_mirror() {
+        assert_eq!(port_addr(0x43), 0x0008_0040);
+        assert_eq!(port_addr(0xffff), 0x0008_fffc);
+        assert_eq!(EIU_PROBE, 0x0009_ffc0);
+    }
+}
+
 mod int3 {
     #[cfg(test)]
     mod tests {

@@ -483,13 +483,15 @@ fn a_frame_with_any_primitive_the_engine_cannot_draw_goes_entirely_by_spans() {
     assert!(none.is_none() && spans > 0, "a line is the CPU's");
     let (none, _) = frame(|g| {
         g.enable(BLEND);
+        // the screen has no destination alpha, so a factor that reads it is left to the CPU's buffer
+        g.blend_func(DST_ALPHA, ZERO);
         g.begin(TRIANGLES);
         g.vertex3(-0.5, -0.5, -3.0);
         g.vertex3(0.5, -0.5, -3.0);
         g.vertex3(0.0, 0.5, -3.0);
         g.end();
     });
-    assert!(none.is_none(), "a blended triangle is the CPU's");
+    assert!(none.is_none(), "a blend that reads destination alpha is the CPU's");
     let mut g = Gl::new_spans(scene::WIDTH as u32, scene::HEIGHT as u32, "test", "test");
     g.hw_enable(true);
     g.hw_engine(true);
@@ -812,4 +814,140 @@ fn the_new_texture_ops_have_the_lengths_the_stream_reader_steps_by() {
     assert_eq!(op_len(ENG_TEX_BIND), 3);
     assert_eq!(op_len(ENG_TEX_ROW | 64 << 8), 3 + 64);
     assert_eq!(op_len(ENG_TRI_TEX), 32);
+}
+
+/// The ops of the first engine frame `draw` makes, after the clear and the view.
+fn blend_frame(draw: impl FnOnce(&mut Gl<crate::span::SpanRaster>)) -> Option<Vec<u32>> {
+    tex_frame(false, |g| {
+        g.disable(DEPTH_TEST);
+        draw(g);
+    })
+}
+
+#[test]
+fn a_blended_frame_tells_the_engine_the_factors_before_its_first_triangle_and_switches_blending_off_at_its_end() {
+    use crate::span::*;
+    let ops = blend_frame(|g| {
+        g.enable(BLEND);
+        g.blend_func(SRC_ALPHA, ONE_MINUS_SRC_ALPHA);
+        tex_tri(g, -3.0);
+        tex_tri(g, -4.0);
+    })
+    .expect("a blend of source alpha is one the engine draws");
+    let heads: Vec<u32> = op_heads(&ops).iter().map(|h| h.0).collect();
+    assert_eq!(heads, [ENG_CLEAR, ENG_BLEND, ENG_TRI, ENG_TRI, ENG_BLEND]);
+    let b = op_heads(&ops).iter().find(|h| h.0 == ENG_BLEND).unwrap().1;
+    assert_eq!(ops[b..b + 4], [ENG_BLEND, 1, SRC_ALPHA, ONE_MINUS_SRC_ALPHA]);
+    assert_eq!(ops[ops.len() - 4..], [ENG_BLEND, 0, 1, 0]);
+}
+
+#[test]
+fn a_change_of_blend_factors_mid_frame_and_switching_it_off_are_ops_between_the_triangles_and_an_unblended_frame_has_none() {
+    use crate::span::*;
+    let ops = blend_frame(|g| {
+        tex_tri(g, -3.0);
+        g.enable(BLEND);
+        g.blend_func(ONE, ONE);
+        tex_tri(g, -3.0);
+        tex_tri(g, -3.0);
+        g.blend_func(DST_COLOR, ZERO);
+        tex_tri(g, -3.0);
+        g.disable(BLEND);
+        tex_tri(g, -3.0);
+    })
+    .unwrap();
+    let heads: Vec<u32> = op_heads(&ops).iter().map(|h| h.0).collect();
+    assert_eq!(heads, [ENG_CLEAR, ENG_TRI, ENG_BLEND, ENG_TRI, ENG_TRI, ENG_BLEND, ENG_TRI, ENG_BLEND, ENG_TRI]);
+    let ops_of = |op| op_heads(&ops).iter().filter(|h| h.0 == op).map(|h| ops[h.1 + 1..h.1 + 4].to_vec()).collect::<Vec<_>>();
+    assert_eq!(ops_of(ENG_BLEND), [[1, ONE, ONE], [1, DST_COLOR, ZERO], [0, 1, 0]]);
+    let plain = blend_frame(|g| tex_tri(g, -3.0)).unwrap();
+    assert!(op_heads(&plain).iter().all(|h| h.0 != ENG_BLEND));
+}
+
+#[test]
+fn only_factor_pairs_that_read_neither_destination_alpha_nor_a_constant_colour_go_to_the_engine() {
+    let goes = |s: u32, d: u32| {
+        blend_frame(|g| {
+            g.enable(BLEND);
+            g.blend_func(s, d);
+            tex_tri(g, -3.0);
+        })
+        .is_some()
+    };
+    for (s, d) in [(ZERO, ONE), (DST_COLOR, SRC_COLOR), (ONE_MINUS_DST_COLOR, ONE_MINUS_SRC_COLOR), (SRC_ALPHA, ONE_MINUS_SRC_ALPHA)] {
+        assert!(goes(s, d), "{s:#x} {d:#x}");
+    }
+    for (s, d) in [(DST_ALPHA, ZERO), (ONE, ONE_MINUS_DST_ALPHA), (0x308, ONE), (0x8001, ZERO), (ONE, 0x8002), (SRC_COLOR, ZERO), (ONE, DST_COLOR)] {
+        assert!(!goes(s, d), "{s:#x} {d:#x}");
+    }
+}
+
+#[test]
+fn a_texture_in_the_blend_function_sends_its_environment_colour_before_the_bind_and_binds_again_when_it_changes() {
+    use crate::span::*;
+    let ops = tex_frame(true, |g| {
+        texture(g, 8, 8, 0);
+        g.tex_env(TEXTURE_ENV, TEXTURE_ENV_MODE, BLEND);
+        g.tex_env_color(TEXTURE_ENV, [1.0, 0.5, 0.0, 2.0]);
+        tex_tri(g, -3.0);
+        tex_tri(g, -4.0);
+        g.tex_env_color(TEXTURE_ENV, [0.0, 0.0, 1.0, 0.0]);
+        tex_tri(g, -5.0);
+    })
+    .unwrap();
+    let heads: Vec<u32> = op_heads(&ops).iter().map(|h| h.0).collect();
+    assert_eq!(heads.iter().filter(|&&h| h == ENG_TEX_ENV).count(), 2);
+    assert_eq!(heads.iter().filter(|&&h| h == ENG_TEX_BIND).count(), 2);
+    let envs: Vec<u32> = op_heads(&ops).iter().filter(|h| h.0 == ENG_TEX_ENV).map(|h| ops[h.1 + 1]).collect();
+    // each component scaled to 255 and truncated; the alpha 2.0 clamps to 1
+    assert_eq!(envs, [0xff7f_00ff, 0x0000_ff00]);
+    let at = op_heads(&ops).iter().find(|h| h.0 == ENG_TEX_ENV).unwrap().1;
+    assert_eq!(ops[at + 2] & 0xff, ENG_TEX_BIND, "the colour comes first");
+    assert_eq!(ops[at + 4] >> TEX_FUNC_SHIFT & 3, 2);
+    // the colour matters to blend only: another function with another colour is no new bind
+    let ops = tex_frame(true, |g| {
+        texture(g, 8, 8, 0);
+        g.tex_env_color(TEXTURE_ENV, [1.0; 4]);
+        tex_tri(g, -3.0);
+        g.tex_env_color(TEXTURE_ENV, [0.0; 4]);
+        tex_tri(g, -4.0);
+    })
+    .unwrap();
+    assert!(op_heads(&ops).iter().all(|h| h.0 != ENG_TEX_ENV));
+    assert_eq!(op_heads(&ops).iter().filter(|h| h.0 == ENG_TEX_BIND).count(), 1);
+}
+
+#[test]
+fn the_blend_texture_function_mixes_the_environment_colour_in_by_the_texel_on_the_cpu() {
+    let mut g = gl(4, 1);
+    // a one texel texture of 25% grey, alpha 50%
+    let id = g.gen_textures(1)[0];
+    g.bind_texture(TEXTURE_2D, id);
+    let px = [64u8, 64, 64, 128];
+    // SAFETY: one RGBA pixel
+    unsafe { g.tex_image_2d(TEXTURE_2D, 0, 1, 1, 0, RGBA, UNSIGNED_BYTE, px.as_ptr()) };
+    g.enable(TEXTURE_2D);
+    g.tex_env(TEXTURE_ENV, TEXTURE_ENV_MODE, BLEND);
+    g.tex_env_color(TEXTURE_ENV, [1.0, 0.0, 0.0, 0.0]);
+    g.color4(0.0, 1.0, 0.0, 1.0);
+    g.begin(QUADS);
+    for (x, y) in [(0.0, 0.0), (4.0, 0.0), (4.0, 1.0), (0.0, 1.0)] {
+        g.tex_coord2(0.5, 0.5);
+        g.vertex4(x, y, 0.0, 1.0);
+    }
+    g.end();
+    let p = g.raster.color[0];
+    let (r, gr, b, a) = (p & 0xff, p >> 8 & 0xff, p >> 16 & 0xff, p >> 24);
+    // Cf (0, 1, 0) * (1 - Ct) + Cc (1, 0, 0) * Ct with Ct = 64/255 each, alpha 1 * 128/255
+    assert!((r as i32 - 64).abs() <= 1 && (gr as i32 - 191).abs() <= 1 && b == 0 && (a as i32 - 128).abs() <= 1, "{p:#010x}");
+}
+
+#[test]
+fn texture_env_colour_clamps_to_0_to_1_and_blend_is_a_valid_mode() {
+    let mut g = gl(2, 2);
+    g.tex_env(TEXTURE_ENV, TEXTURE_ENV_MODE, BLEND);
+    g.tex_env_color(TEXTURE_ENV, [-1.0, 0.25, 5.0, 1.0]);
+    assert_eq!((g.get_error(), g.rs.tex_env, g.rs.tex_env_color), (0, BLEND, [0.0, 0.25, 1.0, 1.0]));
+    g.tex_env_color(TEXTURE_2D, [0.0; 4]);
+    assert_eq!(g.get_error(), INVALID_ENUM);
 }

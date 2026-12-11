@@ -217,6 +217,11 @@ fn main() {
         };
         entries.push((false, key, format!("  {HELPERS} {at} : SUBALIGN(4) {{ *(.text._R* .text._ZN*) }} :mapped\n")));
     }
+    if !free {
+        // SGI's addresses hold no gap for the compiler-made functions (the hand-over's): they follow the overflow functions in the tail.
+        let (at, key) = if tail_next == 0 { (format!("{TAIL:#x}"), TAIL) } else { (String::new(), TAIL + tail_next + 1) };
+        entries.push((false, key, format!("  {HELPERS} {at} : SUBALIGN(4) {{ *(.text._R* .text._ZN*) }} :mapped\n")));
+    }
     entries.sort_by_key(|e| (e.0, e.1));
     for (_, _, text) in &entries {
         ld.push_str(text);

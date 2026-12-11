@@ -9,6 +9,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import ip27pack  # noqa: E402
+import layerslot  # noqa: E402
+from test_overlay import elf as make_elf  # noqa: E402
 
 ELF = os.environ.get("IP27UNPACK_ELF")
 # Physical flash and RAM, and the KSEG1 and KSEG0 addresses the PROM reaches them by.
@@ -108,6 +110,77 @@ class PackTests(unittest.TestCase):
         self.assertEqual(ram[:ip27pack.COPY_LEN], img + b"\xff" * (ip27pack.COPY_LEN - PAYLOAD_LEN))
 
 
+def fake_unpacker():
+    """An ELF with one .text where the unpacker's code goes, enough for the packer's layout; nothing runs it."""
+    return make_elf([(".text", 0xFFFFFFFFBFC00000 + ip27pack.CODE, bytes(0x400))])
+
+
+class LayerSlot(unittest.TestCase):
+    """The ARC layer's slot in the packed image: the table the PROM reads and the flash its pieces occupy."""
+
+    def packed(self, layer, pinned=PINNED, img=None):
+        return ip27pack.pack(img or image()[0], fake_unpacker(), pinned, layer)
+
+    def test_the_layer_and_its_page_come_back_through_the_table_the_proms_reader_uses(self):
+        layer = bytes(random.Random(5).randrange(256) for _ in range(72_932))
+        packed, _, ranges = self.packed(layer)
+        self.assertEqual(layerslot.read(packed, ip27pack.SLOT_TABLE), layerslot.blob("ip27", layer))
+        self.assertIn((ip27pack.SLOT_TABLE, ip27pack.SLOT_TABLE + 8 + 8 * (len(ranges) - 4)), ranges)
+
+    def test_the_pieces_touch_no_stream_chunk_pinned_flash_or_the_unpackers_own_bytes(self):
+        layer = bytes(range(256)) * 200
+        packed, idle, ranges = self.packed(layer)
+        without, idle_without, _ = self.packed(None)
+        self.assertEqual(idle_without - idle, len(layer) + layerslot.SLOT_PAGE)
+        pieces = [r for r in ranges[3:] if r[0] != ip27pack.SLOT_TABLE]
+        taken = pieces + [(ip27pack.DESC, ip27pack.CODE + 0x400)] + list(PINNED)
+        for i, (a, b) in enumerate(taken):
+            for c, d in taken[i + 1:]:
+                self.assertTrue(b <= c or d <= a, (hex(a), hex(b), hex(c), hex(d)))
+        n, = struct.unpack_from(">I", packed, ip27pack.CHUNK_TABLE)
+        chunks = [struct.unpack_from(">II", packed, ip27pack.CHUNK_TABLE + 4 + 8 * k) for k in range(n)]
+        for a, b in pieces:
+            for off, length in chunks:
+                self.assertTrue(b <= off or off + length <= a, (hex(a), hex(off)))
+        # every other byte is what the layer-less packing wrote
+        keep = bytearray(packed)
+        for a, b in pieces + [(ip27pack.SLOT_TABLE, ip27pack.SLOT_TABLE + layerslot.TABLE_BYTES)]:
+            keep[a:b] = without[a:b]
+        self.assertEqual(bytes(keep), without)
+
+    def test_without_a_layer_the_table_is_left_erased(self):
+        packed, _, ranges = self.packed(None)
+        self.assertEqual(packed[ip27pack.SLOT_TABLE:ip27pack.SLOT_TABLE + layerslot.TABLE_BYTES], b"\xff" * layerslot.TABLE_BYTES)
+        self.assertEqual(len(ranges), 3)
+        self.assertIsNone(layerslot.read(packed, ip27pack.SLOT_TABLE))
+
+    def test_the_pieces_are_the_largest_idle_runs_and_at_most_eight(self):
+        spans = [(0x1000 * i, 0x1000 * i + 100 * (i + 1)) for i in range(1, 12)]
+        got = ip27pack.slot_pieces(spans, 3000)
+        self.assertEqual(got, [(0x9000, 700), (0xA000, 1100), (0xB000, 1200)])
+        with self.assertRaises(SystemExit):
+            ip27pack.slot_pieces([(0x1000 * i, 0x1000 * i + 64) for i in range(9)], 64 * 9)
+        with self.assertRaises(SystemExit):
+            ip27pack.slot_pieces(spans, 100_000)
+
+    def test_a_layer_the_idle_flash_cannot_hold_is_refused(self):
+        with self.assertRaises(SystemExit):
+            self.packed(bytes(layerslot.LAYER_MAX), pinned=[(0x5E000, 0xD0000)])
+
+    def test_the_table_sits_in_the_gap_between_the_patch_and_the_unpackers_code(self):
+        self.assertEqual((ip27pack.SLOT_TABLE, layerslot.TABLE_BYTES), (0x5B1B8, 72))
+        self.assertEqual(ip27pack.PATCH + 0x78, ip27pack.SLOT_TABLE)
+        self.assertEqual(ip27pack.SLOT_TABLE + layerslot.TABLE_BYTES, ip27pack.CODE)
+
+    @unittest.skipUnless(ELF, "IP27UNPACK_ELF not set")
+    def test_the_unpacker_still_rebuilds_the_copy_with_a_layer_in_the_idle_flash(self):
+        img, _ = image()
+        packed, _, _ = ip27pack.pack(img, Path(ELF).read_bytes(), PINNED, bytes(range(256)) * 280)
+        ram, v0 = run_unpacker(packed)
+        self.assertEqual(v0, 0)
+        self.assertEqual(ram[:ip27pack.COPY_LEN], img[:ip27pack.COPY_LEN])
+
+
 PAYLOAD, FREE_ELF = os.environ.get("IP27PROM_PAYLOAD"), os.environ.get("IP27PROM_FREE_ELF")
 
 
@@ -125,6 +198,18 @@ class FreeLinkedHybrid(unittest.TestCase):
         self.assertEqual(v0, 0)
         want = hybrid + b"\xff" * (ip27pack.COPY_LEN - len(hybrid))
         self.assertEqual(ram[:ip27pack.COPY_LEN], want)
+
+    def test_the_layer_fits_the_idle_flash_of_the_hybrid_and_the_copy_is_unchanged(self):
+        import freelink
+        root = Path(__file__).resolve().parents[2] / "ip27" / "prom"
+        hybrid, _ = freelink.build_image(freelink.World("ip27", root), Path(PAYLOAD).read_bytes(), Path(FREE_ELF).read_bytes())
+        layer = bytes(random.Random(9).randrange(256) for _ in range(72_932))
+        packed, idle, ranges = ip27pack.pack(hybrid, Path(ELF).read_bytes(), ip27pack.read_pinned(root / "pinned.txt"), layer)
+        self.assertGreater(idle, 0)
+        self.assertEqual(layerslot.read(packed, ip27pack.SLOT_TABLE), layerslot.blob("ip27", layer))
+        ram, v0 = run_unpacker(packed, count=400_000_000)
+        self.assertEqual(v0, 0)
+        self.assertEqual(ram[:ip27pack.COPY_LEN], hybrid + b"\xff" * (ip27pack.COPY_LEN - len(hybrid)))
 
 
 if __name__ == "__main__":

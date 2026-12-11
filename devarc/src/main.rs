@@ -3,8 +3,8 @@
 #![no_std]
 #![no_main]
 
-#[cfg(all(feature = "chain", not(any(feature = "ip27", feature = "ip35"))))]
-compile_error!("the chain feature is an Origin entered from the boot block: build it with ip27 or ip35");
+#[cfg(all(feature = "chain", not(any(feature = "ip27", feature = "ip35", feature = "ip30", feature = "ip22"))))]
+compile_error!("the chain feature is entered from a PROM or boot block: build it with ip27, ip35, ip30 or ip22");
 
 #[cfg(all(any(feature = "fuel", feature = "pic"), not(feature = "ip35")))]
 compile_error!("the fuel and pic features are boards of the ip35 stage");

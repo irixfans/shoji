@@ -46,7 +46,7 @@ python3 tools/pack/baseio.py extract UNPACK/segments/ip27prom.bin MONITOR.elf
 ip27/baseio/build.sh OUT                                    # OUT/io6prom.elf
 python3 tools/pack/overlay.py --profile io6 MONITOR.elf OUT/io6prom.elf ip27/baseio/functions.txt HYBRID.elf
 python3 tools/pack/baseio.py embed UNPACK/segments/ip27prom.bin HYBRID.elf HYBRID.bin
-python3 tools/ip27prom-diff/run.py --machine io6 MONITOR.elf OUT/io6prom.elf         # the differential scenarios, in the toolchain image
+python3 tools/promdiff/run.py --machine io6 MONITOR.elf OUT/io6prom.elf         # the differential scenarios, in the toolchain image
 PAYLOAD=... STOCK_TRACE=... LAUNCHER=... QEMU=... SLICE=b1.env ip27/baseio/tools/trial.sh WORKDIR
 ```
 

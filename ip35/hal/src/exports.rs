@@ -58,6 +58,10 @@ pub struct State {
     windows_later: Option<[Windows; 2]>,
     /// The wired small windows (PCI head, then IOC3 head) once phase 1 has reserved their virtual range.
     small: Option<SmallWindow>,
+    /// A PIC head's memory BAR that no device window holds (`pic::big`), the bus it is on, and the node's big windows it came from.
+    big: Option<pci::Big>,
+    big_bus: u8,
+    big_windows: bedrock::big::Table,
     /// Per NT processor: its interrupt masks. The heads' pin-enable words are shared, in `heads`.
     pub enables: [irq::Enables; MAX_CPUS],
     pub heads: irq::Heads,
@@ -187,7 +191,7 @@ impl wired::Reserve for PtePool {
 unsafe fn install_wired(s: &State, b: &mut Mmio) {
     if let Some(sw) = s.small {
         // pairs: the PCI heads' small windows, then the display's (see `graphics::pages`)
-        wired::install(b, sw.va, &graphics::pages(&s.platform, sw.small_window, s.vpro.as_ref()));
+        wired::install(b, sw.va, &graphics::pages(&s.platform, sw.small_window, s.vpro.as_ref(), s.big.map(|g| g.io_page)));
     }
 }
 
@@ -259,9 +263,26 @@ pub unsafe extern "C" fn HalInitSystem(phase: u32, loader_block: *mut c_void) ->
         // every processor runs phase 1: the first reserves the range, each writes its own entry
         if s.small.is_none() {
             let widget = bedrock::widget_base(s.platform.bridge_widget);
-            match wired::reserve_pairs(&mut PtePool, widget, if s.vpro.is_some() { 2 } else { 1 }) {
+            // a PIC card's BAR no device window holds goes through a Bedrock big window and the fourth wired page
+            if s.platform.board.is_pic() {
+                let pics = s.platform.pics();
+                for bus in 0..pics.buses() {
+                    let Some(head) = pics.head(bus) else { continue };
+                    let found = at_high(|| head.plan_big(&mut b, s.platform.present(bus) as u32, 0, &mut s.big_windows));
+                    if let Some(p) = found {
+                        s.big = Some(pci::Big { slot: p.device as u32, va: 0, pci: p.pci, size: p.size, window: p.window as u32, io_page: p.io_page });
+                        s.big_bus = bus;
+                        break;
+                    }
+                }
+                trace!("HAL: big BAR {:x?} on bus {}\n", s.big, s.big_bus);
+            }
+            match wired::reserve_pairs(&mut PtePool, widget, if s.vpro.is_some() || s.big.is_some() { 2 } else { 1 }) {
                 Some(va) => {
                     s.small = Some(SmallWindow { va, small_window: widget });
+                    if let Some(g) = s.big.as_mut() {
+                        g.va = va + 3 * wired::PAGE;
+                    }
                     trace!("HAL: wired window at {:#x}\n", va);
                 }
                 None => bug_check(HAL_BUGCHECK, init::WHY_NO_WIRED_RANGE, 0, 0, 0),
@@ -286,6 +307,9 @@ pub unsafe extern "C" fn HalInitSystem(phase: u32, loader_block: *mut c_void) ->
                 windows_io: ph.io_windows,
                 windows_later: ph.later_windows,
                 small: None,
+                big: None,
+                big_bus: 0,
+                big_windows: bedrock::big::Table::new(0),
                 enables: [irq::Enables::default(); MAX_CPUS],
                 heads: irq::Heads::default(),
                 spread: irq::Spread::default(),
@@ -574,6 +598,8 @@ unsafe fn ate_unmap(phys: u64) {
 }
 
 static mut ADAPTER: dma::Adapter = dma::Adapter { magic: dma::ADAPTER_MAGIC, map_registers: 0 };
+/// The adapter of a master whose description asked for 64-bit addresses (see `dma::wants_64_bit`).
+static mut ADAPTER64: dma::Adapter = dma::Adapter { magic: dma::ADAPTER64_MAGIC, map_registers: 0 };
 /// What a `MapRegisterBase` points at: nothing is mapped, but drivers test it for non-NULL.
 static mut MAP_REGISTER_BASE: u32 = 0;
 
@@ -588,6 +614,10 @@ pub unsafe extern "C" fn HalGetAdapter(desc: *mut _DEVICE_DESCRIPTION, map_regis
     }
     let n = dma::map_registers(d.MaximumLength);
     *map_registers = n;
+    if dma::wants_64_bit(d.Reserved1) {
+        (*(&raw mut ADAPTER64)).map_registers = n;
+        return (&raw mut ADAPTER64).cast();
+    }
     (*(&raw mut ADAPTER)).map_registers = n;
     (&raw mut ADAPTER).cast()
 }
@@ -623,13 +653,23 @@ pub unsafe extern "C" fn IoFlushAdapterBuffers(_adapter: *mut c_void, mdl: *mut 
 /// The physical run at `va`, as the bus address a head reaches it at, and its length in `*length`: through the direct window where
 /// it fits, else through the translation table, which may cover less than was asked (the driver maps the rest next).
 #[no_mangle]
-pub unsafe extern "C" fn IoMapTransfer(_adapter: *mut c_void, mdl: *mut _MDL, _base: *mut c_void, va: *mut c_void, length: *mut u32, _write: u8) -> _LARGE_INTEGER {
+pub unsafe extern "C" fn IoMapTransfer(adapter: *mut c_void, mdl: *mut _MDL, _base: *mut c_void, va: *mut c_void, length: *mut u32, _write: u8) -> _LARGE_INTEGER {
     let m = &*mdl;
     let view = dma::Mdl { start_va: m.StartVa as u32, byte_offset: m.ByteOffset, byte_count: m.ByteCount, pages: mdl_pages(mdl) };
     let reg = st().direct_map;
     trace!("HAL: map transfer va {:#x} len {}\n", va as usize, *length);
     let mut out: _LARGE_INTEGER = core::mem::zeroed();
     let run = dma::transfer_run(&view, va as u32, *length, CRASH_DUMP);
+    // a master that asked for 64-bit addresses reaches any run through the 64-bit direct window: no translation entry, no length cut
+    if !adapter.is_null() && (*adapter.cast::<dma::Adapter>()).magic == dma::ADAPTER64_MAGIC {
+        if let Some((p, n)) = run {
+            if let Some(l) = dma::logical64(p, dma::bedrock_widget(reg)) {
+                *length = n;
+                out.QuadPart = l as i64;
+                return out;
+            }
+        }
+    }
     match run.and_then(|(p, n)| dma::reachable(p, n, reg).map(|l| (l, n)).or_else(|| ate_map(p, n))) {
         Some((logical, n)) => {
             *length = n;
@@ -684,6 +724,14 @@ pub unsafe extern "C" fn HalTranslateBusAddress(interface: u32, bus_number: u32,
     }
     // the bus behind a bridge is reached through its head's windows: head 0's
     let bus_number = if s.platform.secondary_bus() == Some(bus_number as u8) { 0 } else { bus_number };
+    // a BAR the head's device windows do not hold is a pointer into the wired page of its big window
+    if let Some(g) = s.big.filter(|_| s.big_bus as u32 == bus_number && small.is_some()) {
+        if let Some((p, sp)) = graphics::translate_big(&g, interface, addr, *space) {
+            *space = sp;
+            *out = p;
+            return TRUE;
+        }
+    }
     let r = at_high(|| match bus_number {
         // bus 1 is the IOC3 head, the second page of the wired pair; a PIC's head 1 is in the first
         1 => {
@@ -791,7 +839,7 @@ pub unsafe extern "C" fn HalAssignSlotResources(
     let (io, mem) = if behind { (&mut s.behind_io, &mut s.behind_mem) } else { (&mut s.io_packer, &mut s.mem_packer) };
     let r = at_high(|| {
         let _lock = CFG1_LOCK.enter(hal_display::lock::SPINS);
-        pci::assign_slot_routed(&mut Mmio, &p, w, None, io, mem, slot, s.platform.pin_rule(bus))
+        pci::assign_slot_routed(&mut Mmio, &p, w, s.big.filter(|_| s.big_bus as u32 == bus), io, mem, slot, s.platform.pin_rule(bus))
     });
     trace!("HAL: assign slot {:#x}: {:?}\n", slot, r);
     let a = match r {

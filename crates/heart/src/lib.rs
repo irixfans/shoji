@@ -127,6 +127,31 @@ pub const fn vector_pin(vector: u8) -> Option<u8> {
     if vector >= PIN_VECTOR_BASE && vector < PIN_VECTOR_BASE + 8 { Some(vector - PIN_VECTOR_BASE) } else { None }
 }
 
+/// The level 0 vectors the HAL routes Bridge pins to: the onboard Bridge's 8 to 15 and the first `expansion_pins` for the expansions' Bridges.
+/// Every other level 0 vector is free for a widget that raises its own (the VPro board's sources).
+pub const fn pin_vectors(expansion_pins: u32) -> u64 {
+    (0xffu64 << PIN_VECTOR_BASE) | ((1u64 << expansion_pins) - 1)
+}
+
+/// The Bridge inputs an expansion with cards in the device slots of `present` (bit d: device d) can raise: each device's own and its partner's
+/// (`bridge::pci::octane_module_pin`, software expectation).
+pub const fn module_pins(present: u8) -> u8 {
+    let mut m = 0;
+    let mut d = 0;
+    while d < 8 {
+        if present >> d & 1 != 0 {
+            m |= 1 << d | 1 << (d ^ 4);
+        }
+        d += 1;
+    }
+    m
+}
+
+/// HEART's revision: the top nibble of its widget identification word (software expectation: the IRIX kernel's allocator tests it against 3).
+pub const fn revision(widget_id: u32) -> u8 {
+    (widget_id >> 28) as u8
+}
+
 /// A Bridge interrupt packet reaches HEART as a Crosstalk write to widget 8, address `0x80`
 /// (the destination OpenBSD and Linux program into the onboard Bridge).
 pub const INT_DEST_ADDRESS: u32 = 0x80;
@@ -135,6 +160,38 @@ pub const INT_DEST_ADDRESS: u32 = 0x80;
 /// bits 47:32, lower the address bits 31:0.
 pub const fn int_destination() -> (u32, u32) {
     ((WIDGET as u32) << 16, INT_DEST_ADDRESS)
+}
+
+/// HEART's own widget-error registers, in widget 8's small window, and the bits a failed probe leaves (established for the accesses: the
+/// IRIX kernel's `badaddr`; chips `platforms/ip30/dual-processor.md`). That an empty widget sets exactly these two is a software expectation.
+pub mod widget_err {
+    pub const CMDWORD: u64 = super::WIDGET_ID + 0x40;
+    pub const TYPE: u64 = super::WIDGET_ID + 0x60;
+    /// WID_ERR_TYPE bit 3: a PIO read nothing answered.
+    pub const PIO_RD_TIMEOUT: u64 = 1 << 3;
+    /// CAUSE bit 16: a widget holds an error.
+    pub const CAUSE_WIDGET_ERR: u64 = 1 << 16;
+}
+
+/// Clears what an earlier probe left: the command word to zero, then WID_ERR_TYPE and CAUSE written back as read (write-one-to-clear, inferred).
+pub fn clear_widget_errors<B: Io>(b: &mut B) {
+    set_heart64(b, widget_err::CMDWORD, 0);
+    let ty = heart64(b, widget_err::TYPE);
+    set_heart64(b, widget_err::TYPE, ty);
+    let cause = heart64(b, PI + pi::CAUSE);
+    set_heart64(b, PI + pi::CAUSE, cause);
+}
+
+/// Runs `access` the way the IRIX kernel probes an address that may not answer: error state cleared first, and afterwards a read time-out
+/// or CAUSE bit 16 means nothing answered, whatever `access` returned. The state is cleared again so the HAL never sees the probe's error.
+pub fn guarded_access<B: Io, T>(b: &mut B, access: impl FnOnce(&mut B) -> Option<T>) -> Option<T> {
+    clear_widget_errors(b);
+    let got = access(b);
+    b.sync();
+    let cause = heart64(b, PI + pi::CAUSE);
+    let ty = heart64(b, widget_err::TYPE);
+    clear_widget_errors(b);
+    if cause & widget_err::CAUSE_WIDGET_ERR != 0 || ty & widget_err::PIO_RD_TIMEOUT != 0 { None } else { got }
 }
 
 /// Memory bank descriptors (32-bit words at `pi::BANK0`): bit 31 valid, bits 21:16 the size in 32 MiB
@@ -196,6 +253,25 @@ mod tests {
     }
 
     #[test]
+    fn the_pin_vectors_are_the_onboard_bridges_and_the_first_few_below_them() {
+        assert_eq!(pin_vectors(0), 0xff00);
+        assert_eq!(pin_vectors(6), 0xff00 | 0b11_1111);
+        assert_eq!(pin_vectors(8), 0xffff);
+    }
+
+    #[test]
+    fn a_module_with_cards_in_devices_1_to_3_raises_six_inputs() {
+        assert_eq!(module_pins(0b1110), 0b1110_1110);
+        assert_eq!(module_pins(0b0010), 0b0010_0010);
+        assert_eq!(module_pins(0), 0);
+    }
+
+    #[test]
+    fn the_revision_is_the_top_nibble_of_the_widget_id() {
+        assert_eq!([revision(0x3c01_0c01), revision(0xf000_0000), revision(0x0fff_ffff)], [3, 15, 0]);
+    }
+
+    #[test]
     fn each_processor_has_its_own_mask_and_ipi_bit() {
         assert_eq!((pi::imr(0), pi::imr(1)), (pi::IMR0, pi::IMR0 + 8));
         assert_eq!((ipi_vector(0), ipi_vector(1)), (46, 47));
@@ -246,6 +322,51 @@ mod tests {
         assert_eq!(bank::phys(bank::wrapped(0x8107_0008)), 0x1000_0000, "a second bank follows the first");
         assert!(!bank::valid(0));
         assert_eq!(bank::bytes(0), 0);
+    }
+
+    /// A widget 8 that latches errors for reads of `dead` and clears the written-back bits, as the probe protocol assumes.
+    struct Heart {
+        regs: std::collections::BTreeMap<u64, u64>,
+        dead: u64,
+    }
+
+    impl Io for Heart {
+        fn io_read(&mut self, pa: u64, _: u8) -> u64 {
+            if pa == self.dead {
+                *self.regs.entry(PI + pi::CAUSE).or_default() |= widget_err::CAUSE_WIDGET_ERR;
+                *self.regs.entry(widget_err::TYPE).or_default() |= widget_err::PIO_RD_TIMEOUT;
+                return 0xffff_ffff;
+            }
+            self.regs.get(&pa).copied().unwrap_or(0).swap_bytes()
+        }
+        fn io_write(&mut self, pa: u64, _: u8, v: u64) {
+            let e = self.regs.entry(pa).or_default();
+            *e = if pa == widget_err::TYPE || pa == PI + pi::CAUSE { *e & !v.swap_bytes() } else { v.swap_bytes() };
+        }
+        fn sync(&mut self) {}
+    }
+
+    #[test]
+    fn a_read_nothing_answers_fails_and_leaves_no_error_behind() {
+        let mut h = Heart { regs: Default::default(), dead: 0x1e00_0004 };
+        assert_eq!(guarded_access(&mut h, |b| Some(b.io_read(0x1e00_0004, 4) as u32)), None);
+        assert_eq!(h.regs[&widget_err::TYPE], 0);
+        assert_eq!(h.regs[&(PI + pi::CAUSE)], 0);
+        assert_eq!(guarded_access(&mut h, |b| Some(b.io_read(0x1d00_0004, 4) as u32)), Some(0));
+    }
+
+    #[test]
+    fn a_bus_error_on_the_access_fails_it() {
+        let mut h = Heart { regs: Default::default(), dead: 0 };
+        assert_eq!(guarded_access::<_, u32>(&mut h, |_| None), None);
+    }
+
+    #[test]
+    fn an_error_an_earlier_probe_left_does_not_fail_the_next_one() {
+        let mut h = Heart { regs: Default::default(), dead: 0x1e00_0004 };
+        h.regs.insert(widget_err::TYPE, widget_err::PIO_RD_TIMEOUT);
+        h.regs.insert(PI + pi::CAUSE, widget_err::CAUSE_WIDGET_ERR);
+        assert_eq!(guarded_access(&mut h, |_| Some(7u32)), Some(7));
     }
 
     #[test]

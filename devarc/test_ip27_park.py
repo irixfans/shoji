@@ -136,6 +136,8 @@ class Cpu:
             v = int(r[reg(a[1])] < r[reg(a[2])])
         elif op == "sll":
             v = sx32(r[reg(a[1])] << int(a[2], 0))
+        elif op == "sllv":
+            v = sx32(r[reg(a[1])] << (r[reg(a[2])] & 31))
         elif op == "dsll32":
             v = (r[reg(a[1])] << (32 + int(a[2], 0))) & M64
         elif op == "dsrl32":
@@ -195,8 +197,19 @@ class Park(unittest.TestCase):
                     h = hub(cpu_num, slot, pb)
                     self.assertEqual(self.first_ready(1, h, 4), [want])
 
+    def test_each_processor_of_four_nodes_takes_the_block_of_its_place(self):
+        # node k is slot N(k+1), raw slot identity 7 - k; its slices follow k nodes of as many slices as the Hub has
+        for present_b in (1, 0):
+            for node in range(4):
+                for cpu_num in range(1 + present_b):
+                    if node == cpu_num == 0:
+                        continue  # the boot processor builds the blocks
+                    with self.subTest(slices=1 + present_b, node=node, cpu_num=cpu_num):
+                        h = hub(cpu_num, SLOT0 - node, present_b)
+                        self.assertEqual(self.first_ready(1, h, 8), [node * (1 + present_b) + cpu_num])
+
     def test_a_node_that_was_never_numbered_takes_no_block(self):
-        # only node 1 is numbered; a further node's Hub still reads node 0 and its processors wait
+        # a node's Hub still reads node 0 until the master numbers it, and its processors wait
         h = hub(0, 6, 1)
         h[0x01600000] = 0
         mem = {}

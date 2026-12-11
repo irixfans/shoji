@@ -41,7 +41,7 @@ unsafe impl Sync for Shared {}
 static STATE: Shared = Shared(UnsafeCell::new(Globals { magic: 0x5343_4331, pclk_hz: 0, ports: [None, None] }));
 
 /// The PCLK the clock select value names, or `None` for the external clock, whose frequency is unknown. The baud generator
-/// does not use it (see `PCLK_INDIGO_HZ`).
+/// does not use it (see `RTXC_INDIGO_HZ`).
 pub fn pclk_for(dma_sel: u8) -> Option<u32> {
     crate::ioc2_pclk_hz(dma_sel)
 }

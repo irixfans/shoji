@@ -7,6 +7,10 @@ description = "VideoPort miniport (crime.sys) for the O2's CRM graphics: sets GB
 [lib]
 crate-type = ["rlib"]
 
+[features]
+# answers `IOCTL_SAY`, the display driver's console line for the bench checks; a ship miniport does not
+test-hooks = []
+
 [dependencies]
 crime = { path = "../../crates/crime", features = ["nt"] }
 gbe = { path = "../../crates/gbe" }

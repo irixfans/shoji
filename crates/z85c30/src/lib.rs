@@ -33,9 +33,9 @@ pub const PCLK_IOC2_INTERNAL_HZ: u32 = 10_000_000;
 /// IOC2 "6.67 MHz internal clock", as the specification rounds it.
 pub const PCLK_IOC2_INTERNAL_ALT_HZ: u32 = 6_670_000;
 /// The baud generator's input, from the Indigo's PROM, the IRIX driver and Linux's IP22 driver (chips
-/// `devices/z85c30`); the generator is left on its RTxC source (WR14 bit 1 clear), as they leave it, so the IOC2's PCLK select
-/// does not set the baud. Whether the input arrives on RTxC or PCLK is unknown.
-pub const PCLK_INDIGO_HZ: u32 = 3_672_000;
+/// `devices/z85c30`). Every one of them leaves WR14 bit 1 clear, which names RTxC as the source, so the 3.672 MHz arrives on
+/// RTxC and the IOC2's PCLK select does not set the baud (inferred from the bit's name; nothing was measured).
+pub const RTXC_INDIGO_HZ: u32 = 3_672_000;
 
 /// The PCLK frequency a DMA_SEL value selects, or None for the external clock (values 2 and 3),
 /// whose frequency is unknown.

@@ -24,9 +24,11 @@ Of the shipped ODSY directory that leaves the formats up to 1280 x 1024 without 
 
 - stereo and `2@` dual-head formats (they need board state the driver does not set up);
 - formats larger than 1280 x 1024 (the scan-out surfaces and the drawable pitch are sized for that);
-- any file whose structure would need a word nothing published gives a value to. Words 260, 292 and 304 come from the pixel clock
-  by constants and a divider search odsy has not published, so the tool leaves them zero and the miniport refuses a record that
-  has them set.
+- any file whose structure would need a word nothing published gives a value to (the builder stores 0 in words 92, 188, 204,
+  228, 232, 256, 284, 312 and 316, and the miniport refuses a record that has them set).
+
+Words 260, 292 and 304 are computed from the file's achieved pixel clock as `odyssey.so` computes them
+([`odsy::timing::dcd`](../../crates/odsy/src/timing.rs)): software expectation, from the loader's constants and divider search.
 
 **Host tests.** In the toolchain image:
 

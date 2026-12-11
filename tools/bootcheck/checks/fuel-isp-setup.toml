@@ -1,0 +1,54 @@
+name = "fuel-isp-setup"
+about = """NT 4.0 Workstation installed by Setup itself on the Fuel as fuel-setup does it (ip35/setup-fuel, QEMU fuel, one processor, the CD and the disk behind the board's own ISP12160 under ql12160.sys), with an ISP1040 option card in head E device 1 and a 16 MiB FAT disk (volume FUELISP, one file, FUELINTX.TXT) behind it. The stage numbers the card scsi(2), after the onboard chip's two buses, and names it QL10WNT, so text mode finds a SCSI adapter the CD's own ql10wnt.sys claims and installs that stock driver as a second boot-start miniport beside ours; no file of the CD is replaced. The disk is fuel-head-e-isp's: it boots this Setup's disk with the card fitted and reads what the guest listed. The Setup tree also runs bench/sysbench.inf, which starts a batch file from %SystemRoot% at logon (the option card's volume can take drive letters ahead of the system disk's, so D:\\BENCH.BAT is not found). Not yet run: no guest has booted this answer file with the card, so whether text mode loads ql10wnt.sys for the card is unknown. The desktop crop is fuel-setup's, not recorded on this machine. A pass would show the stage, the HAL and the model agreeing, not what the hardware does."""
+run = "tools/bootcheck/boot fuel-isp-setup"
+
+# NoWaitAfterGuiMode and the autologon INF in the OEM tree take every key the install needs: the key log must show none
+[install]
+keys = 0
+
+[[marker]]
+re = 'board Fuel \(IP34\), CPU R14000, RAM 256 MiB'
+
+# the option card behind the onboard chip's two buses, and its disk
+[[marker]]
+re = 'scsi\(2\) target 1: .* 16 MiB, 512-byte blocks'
+
+[[marker]]
+re = 'no NT system on disk: running Setup from the CD'
+
+[[marker]]
+re = 'executing scsi\(0\)cdrom\(4\)fdisk\(0\)\\mips\\setupldr'
+
+# the OEM HAL, named by the answer file's ComputerType
+[[marker]]
+re = 'Setup is loading files \(SGI Fuel \(IP34\)\)'
+
+# text mode's kernel
+[[marker]]
+re = 'Sindows HAL \(IP35\): Bedrock 0x2c11006c, XBridge 0x2d002049 at widget 14, nasid 0, cpu A, Count [0-9]+ Hz'
+
+# after text mode's restart: the boot variables Setup wrote lead to the osloader it installed (GUI mode)
+[[marker]]
+re = 'executing scsi\(0\)disk\(1\)rdisk\(0\)partition\(1\)\\os\\winnt40\\osloader\.exe'
+
+[[marker]]
+re = 'Sindows HAL \(IP35\)'
+
+# after GUI mode's restart: the installed system
+[[marker]]
+re = 'executing scsi\(0\)disk\(1\)rdisk\(0\)partition\(1\)\\os\\winnt40\\osloader\.exe'
+
+[[marker]]
+re = 'Sindows HAL \(IP35\)'
+
+[[marker]]
+re = '1 System Processor \['
+
+[[marker]]
+re = 'ioc3kbd: ready'
+
+# the taskbar's Start button, drawn once the shell is up
+[[screen]]
+shot = "desktop"
+crop = [0, 452, 58, 28]
+sha256 = "1c52c4c0c3e44327f5daafacf1457892ed2164d3d9040bec8109c771360df930"

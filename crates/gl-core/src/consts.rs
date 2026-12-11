@@ -113,6 +113,7 @@ pub const LUMINANCE_ALPHA: u32 = 0x190A;
 
 pub const TEXTURE_ENV: u32 = 0x2300;
 pub const TEXTURE_ENV_MODE: u32 = 0x2200;
+pub const TEXTURE_ENV_COLOR: u32 = 0x2201;
 pub const MODULATE: u32 = 0x2100;
 pub const DECAL: u32 = 0x2101;
 pub const REPLACE: u32 = 0x1E01;

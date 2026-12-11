@@ -2,6 +2,7 @@
 //! the Newport slot are `Internal`, physical equals the bus address, and I/O space is reported
 //! as memory because MIPS has no port space. Everything else, EISA and PCI included, is refused.
 use crate::irq::INTERNAL;
+use ioc2::eisa::SlotId;
 
 const MEMORY_SPACE: u32 = 0;
 
@@ -10,10 +11,39 @@ pub fn translate(interface: u32, bus: u32, addr: u64, _space: u32) -> Option<(u6
     (interface == INTERNAL && bus == 0).then_some((addr, MEMORY_SPACE))
 }
 
-/// Bytes `HalGetBusData` and `HalSetBusData` move for any bus data type: none. Unknown: no source
-/// describes EISA or GIO configuration data here, so nothing is invented for either.
+/// Bytes `HalSetBusData` and every other bus data call move for a type with no data here: none. Unknown: no source
+/// describes GIO configuration data, and EISA's is only the slot ID ([`eisa_slot_information`]).
 pub fn bus_data(_bus_data_type: u32, _bus: u32, _slot: u32, _len: u32) -> u32 {
     0
+}
+
+/// `EisaConfiguration` in the DDK's bus data types.
+pub const EISA_CONFIGURATION: u32 = 1;
+/// Bytes of the DDK's `CM_EISA_SLOT_INFORMATION`: return code, flags, major and minor revision, a 16-bit checksum, the
+/// function count, the function information byte and the compressed ID.
+pub const EISA_SLOT_LEN: usize = 12;
+/// The EISA BIOS return code for an empty slot.
+const EISA_EMPTY_SLOT: u8 = 0x83;
+
+/// The slot record for what the ID reads said. Only the ID is ever read from a slot, so the function count is 0 and the
+/// revisions, flags and checksum are zero (no function records are held in any shipped software). `None` for a board that
+/// never became ready.
+pub fn eisa_slot_information(id: SlotId) -> Option<[u8; EISA_SLOT_LEN]> {
+    let mut r = [0u8; EISA_SLOT_LEN];
+    match id {
+        SlotId::Empty => r[0] = EISA_EMPTY_SLOT,
+        SlotId::Board(b) => r[8..].copy_from_slice(&b),
+        SlotId::NotReady => return None,
+    }
+    Some(r)
+}
+
+/// Copies `len` bytes of `src` from `off` into `dst`, as many as fit; the count moved.
+pub fn copy_out(src: &[u8], off: u32, len: u32, dst: &mut [u8]) -> u32 {
+    let tail = src.get(off as usize..).unwrap_or(&[]);
+    let n = tail.len().min(len as usize).min(dst.len());
+    dst[..n].copy_from_slice(&tail[..n]);
+    n as u32
 }
 
 /// A DMA master's bus address for a physical page: the MC decodes it with the CPU's map, so
@@ -67,10 +97,33 @@ mod tests {
 
     #[test]
     fn no_bus_data_type_moves_a_byte() {
-        // 1 is EisaConfiguration and 4 PCIConfiguration; 11 and 0x80 are past the DDK's list.
+        // 1 is EisaConfiguration (answered by `eisa_slot_information`, not here) and 4 PCIConfiguration; 11 and 0x80 are
+        // past the DDK's list.
         for ty in [0, 1, 2, 4, 10, 11, 0x80] {
             assert_eq!(bus_data(ty, 0, 0, 256), 0, "type {ty}");
         }
+    }
+
+    #[test]
+    fn an_empty_slot_answers_with_the_bios_code_and_a_board_with_its_id_and_no_functions() {
+        let e = eisa_slot_information(SlotId::Empty).unwrap();
+        assert_eq!((e[0], &e[1..]), (0x83, &[0u8; 11][..]));
+        let b = eisa_slot_information(SlotId::Board([0x25, 0xa4, 0x01, 0x23])).unwrap();
+        assert_eq!(b, [0, 0, 0, 0, 0, 0, 0, 0, 0x25, 0xa4, 0x01, 0x23]);
+        assert_eq!(u32::from_le_bytes(b[8..].try_into().unwrap()), 0x2301_a425, "the compressed ID is the bytes in port order");
+        assert_eq!(eisa_slot_information(SlotId::NotReady), None);
+    }
+
+    #[test]
+    fn copy_out_moves_what_fits_from_the_offset() {
+        let src = [1u8, 2, 3, 4, 5];
+        let mut d = [0u8; 8];
+        assert_eq!(copy_out(&src, 0, 8, &mut d), 5);
+        assert_eq!(copy_out(&src, 3, 8, &mut d), 2);
+        assert_eq!(d[..2], [4, 5]);
+        assert_eq!(copy_out(&src, 2, 2, &mut d), 2);
+        assert_eq!(copy_out(&src, 9, 4, &mut d), 0);
+        assert_eq!(copy_out(&src, 0, 5, &mut d[..3]), 3);
     }
 
     #[test]

@@ -108,15 +108,14 @@ global_asm!(
     "  andi $13, $13, 7",
     "  xori $14, $13, 7",
     "  or $12, $12, $14",
-    // $24 becomes the restart block this processor takes: a node's slices, then the next node's (PI_CPU_PRESENT_B says
-    // whether a Hub has two). Only node 1 is numbered; a further node's processors wait for a node number below and never
-    // take a block (unknown: the route words a Hub's vector port takes to reach a router and the Hubs past it; the PROM's
-    // numbers and tables are in chips platforms/ip27/prom-routing-tables.md).
+    // $24 becomes the restart block this processor takes: node k's slices follow k nodes of as many slices as this Hub has
+    // (PI_CPU_PRESENT_B says whether it has two, so k nodes have k << that bit; nodes are fitted alike, and node k is slot Nk+1,
+    // $14). A node's processors wait for the master to number its Hub below, so a node that was not numbered never takes a block.
     "  beqz $14, 9f",
     "  ld $13, 0x48($10)",
     "  dsrl32 $13, $13, 24",
     "  andi $13, $13, 1",
-    "  addiu $13, $13, 1",
+    "  sllv $13, $14, $13",
     "  addu $24, $24, $13",
     "9:",
     ".endif",
@@ -503,13 +502,13 @@ unsafe fn hub_wr(a: u32, v: u64) {
     unsafe { sd64(a, v.swap_bytes()) }
 }
 
-/// One vector PIO operation (how firmware reaches a Hub with no node number) over route 0, the Hub
-/// across the cable. `op` 0 reads, 1 writes; `reg` is the offset in the NI block.
+/// One vector PIO operation (how firmware reaches a chip with no node number) over `route`. `op` 0 reads, 1 writes; `reg` is the
+/// offset in the target's own space (address bits 19:3).
 #[cfg(feature = "origin2000")]
-unsafe fn vector(op: u64, reg: u64, data: u64) -> Option<u64> {
+unsafe fn vector(route: u64, op: u64, reg: u64, data: u64) -> Option<u64> {
     unsafe {
         hub_wr(NI + 0x380, 0); // clear the status
-        hub_wr(NI + 0x208, 0); // route: the Hub on the other end of the cable
+        hub_wr(NI + 0x208, route);
         hub_wr(NI + 0x210, data);
         hub_wr(NI + 0x200, reg | op); // launches
         for _ in 0..100_000 {
@@ -522,26 +521,39 @@ unsafe fn vector(op: u64, reg: u64, data: u64) -> Option<u64> {
     None
 }
 
-/// Gives the Hub on the other end of the cable node number 1 (every Hub comes up as node 0), so its
-/// processor can see this node's memory. Returns whether a Hub answered.
+/// The module's chips as `hub::net` reaches them: this Hub by its own registers, the rest by vector route.
 #[cfg(feature = "origin2000")]
-unsafe fn number_partner() -> bool {
-    const NODE_SHIFT: u32 = 8;
-    const NODE_MASK: u64 = 0x1ff << NODE_SHIFT;
-    unsafe {
-        let Some(status) = vector(0, 0, 0) else { return false };
-        vector(1, 0, (status & !NODE_MASK) | 1 << NODE_SHIFT).is_some()
+struct Module;
+
+#[cfg(feature = "origin2000")]
+impl hub::net::Net for Module {
+    fn read(&mut self, at: hub::net::Target, reg: u64) -> Option<u64> {
+        match at {
+            hub::net::Target::Own => Some(unsafe { hub_rd(NI + reg as u32) }),
+            hub::net::Target::Route(r) => unsafe { vector(r, 0, reg, 0) },
+        }
+    }
+    fn write(&mut self, at: hub::net::Target, reg: u64, value: u64) -> bool {
+        match at {
+            hub::net::Target::Own => {
+                unsafe { hub_wr(NI + reg as u32, value) };
+                true
+            }
+            hub::net::Target::Route(r) => unsafe { vector(r, 1, reg, value) }.is_some(),
+        }
     }
 }
 
+/// The other nodes numbered, bit k for node k (zero, so it stays in .bss; node 0 is this one).
 #[cfg(feature = "origin2000")]
-static NODE1: Global<bool> = Global::new(false);
+static PEERS: Global<u8> = Global::new(0);
+/// Each node's RAM, found by `size_node` (index 0 unused: node 0's is `Ip27::ram_bytes`).
 #[cfg(feature = "origin2000")]
-static NODE1_BYTES: Global<u32> = Global::new(0);
+static NODE_BYTES: Global<[u32; 4]> = Global::new([0; 4]);
 
 /// The widget the Bridge's packets name to reach the Hub: any on a direct-attached Origin 200. On an
 /// Origin 2000 it is the Hub's Crossbow port (9 on QEMU's one-node deskside), which the HAL finds
-/// from the Crossbow's link status when the word says 0xff.
+/// from the Crossbow's link status when the word says 0xff, unless a third node shares the Crossbow (`hub_widget_word`).
 const HUB_WIDGET: u32 = if cfg!(feature = "origin2000") { 0xff } else { 0 };
 /// The widget the stage's own DMA names while it reads the disk: the Hub's Crossbow port on QEMU's
 /// one-node deskside (observed). It serves the loader's reads too, so it stays; the HAL finds the
@@ -733,7 +745,7 @@ impl Platform for Ip27 {
     }
     fn ram_map(&mut self) -> RamMap {
         #[cfg(feature = "origin2000")]
-        return RamMap { ram_pages: self.ram_bytes >> 12, extra_first: (NODE1_BASE >> 12) as u32, extra_pages: *NODE1_BYTES.m() >> 12 };
+        return RamMap { ram_pages: self.ram_bytes >> 12, extra_first: (node_base(1) >> 12) as u32, extra_pages: NODE_BYTES.m()[1] >> 12 };
         #[cfg(not(feature = "origin2000"))]
         RamMap { ram_pages: self.ram_bytes >> 12, extra_first: 0, extra_pages: 0 }
     }
@@ -820,19 +832,21 @@ fn size_ram() -> u32 {
     lo << 20
 }
 
-/// Where the second node's RAM starts: node 1 sits one 4 GiB node stride up.
+/// Where node `k`'s RAM starts: nodes sit one 4 GiB node stride apart.
 #[cfg(feature = "origin2000")]
-const NODE1_BASE: u64 = 1 << 32;
+const fn node_base(k: u32) -> u64 {
+    (k as u64) << 32
+}
 #[cfg(feature = "origin2000")]
 const VA_PROBE: u32 = 0xc600_0000;
 
-/// The top of node 1's RAM at 1 MiB granularity below 256 MiB, found like `size_ram`: the first
+/// The top of node `k`'s RAM at 1 MiB granularity below 256 MiB, found like `size_ram`: the first
 /// address that takes a bus error. Beyond that the model maps mirrors of the Hub's own memory
 /// windows, so the search stops where `size_ram`'s does.
 #[cfg(feature = "origin2000")]
-fn size_node1() -> u32 {
+fn size_node(k: u32) -> u32 {
     let readable = |off: u32| {
-        unsafe { map_ram(2, VA_PROBE, NODE1_BASE + u64::from(off & !0xff_ffff)) };
+        unsafe { map_ram(2, VA_PROBE, node_base(k) + u64::from(off & !0xff_ffff)) };
         guarded_read(VA_PROBE + (off & 0xff_ffff)).is_some()
     };
     let (mut lo, mut hi) = (0u32, 256u32); // MiB known good, MiB limit
@@ -865,12 +879,21 @@ fn cache_keys() -> (u32, u32) {
     (cache_key(32 << 10, 64), cache_key(32 << 10, 32))
 }
 
+/// The Hub's widget as the platform block carries it: named once a third node puts a second Hub on this Crossbow, else `HUB_WIDGET`.
+fn hub_widget_word() -> u32 {
+    #[cfg(feature = "origin2000")]
+    if let Some(w) = (hub::net::Module { nodes: *PEERS.m() | 1, ..Default::default() }).hub_widget() {
+        return u32::from(w);
+    }
+    HUB_WIDGET
+}
+
 /// The platform block the HAL reads from the system node: OrigiNT's platform words (version 2, board
 /// kind, widgets, nasid, CPU slice, IOC3 pin and device, mask of slots holding a card, the second Bridge's widget (0 for none)
 /// and its mask).
 fn platform_config(slots: u32, carrier: (u32, u32), xio_boards: u32, pipe: bool) -> [u8; 72] {
     let words: [u32; 18] =
-        [0x0002_0001, 1, 0x0000_0005, 48, 0, 0, 2, board_kind(pipe), 8, HUB_WIDGET, 0, 1, IOC3_PIN, IOC3_DEV, slots, carrier.0, carrier.1, xio_boards];
+        [0x0002_0001, 1, 0x0000_0005, 48, 0, 0, 2, board_kind(pipe), 8, hub_widget_word(), 0, 1, IOC3_PIN, IOC3_DEV, slots, carrier.0, carrier.1, xio_boards];
     let mut b = [0u8; 72];
     for (i, w) in words.iter().enumerate() {
         b[4 * i..4 * i + 4].copy_from_slice(&w.to_le_bytes());
@@ -878,12 +901,12 @@ fn platform_config(slots: u32, carrier: (u32, u32), xio_boards: u32, pipe: bool)
     b
 }
 
-/// Processors the HAL can start, one restart block each: this Hub's slices and, when it answered, the Hub numbered 1's,
-/// taken to be fitted alike. Nodes 2 and 3 stay unnumbered (unknown: the vector route to a router), so their processors get no block.
+/// Processors the HAL can start, one restart block each: this Hub's slices and those of every other numbered node, taken to be
+/// fitted alike.
 fn cpu_count() -> u32 {
     let slice_b = unsafe { hub_rd(VA_HUB + hub::pi::CPU_PRESENT_B as u32) } & 1 != 0;
     #[cfg(feature = "origin2000")]
-    let nodes = 1 + u32::from(*NODE1.m());
+    let nodes = 1 + PEERS.m().count_ones();
     #[cfg(not(feature = "origin2000"))]
     let nodes = 1;
     (nodes * (1 + u32::from(slice_b))).min(arcfw::restart::MAX_CPUS as u32)
@@ -903,7 +926,14 @@ fn boot() -> ! {
         map_io(1, VA_HUB, HUB_PHYS);
         #[cfg(feature = "origin2000")]
         {
-            *NODE1.m() = number_partner();
+            let found = hub::net::bring_up(&mut Module);
+            *PEERS.m() = found.nodes & !1;
+            if found.unknown {
+                pr("the first chip on route 0 is neither a Hub nor a Router: no node is numbered\n");
+            }
+            if found.failed != 0 {
+                arcfw::p!("{} routing writes were refused\n", found.failed);
+            }
         }
         hand_off_bridge(VA_BRIDGE);
         // the IOC3: BAR0, memory and bus master, its device window, chip control, 8N1
@@ -940,10 +970,10 @@ fn boot() -> ! {
     }
     arcfw::p!("board {}, CPU {}, RAM {} MiB\n", NAME, cpu_name(), plat.ram_bytes >> 20);
     #[cfg(feature = "origin2000")]
-    if *NODE1.m() {
-        pr("Hub on the other node numbered 1\n");
-        *NODE1_BYTES.m() = size_node1();
-        arcfw::p!("node 1 RAM {} MiB at {:#x}\n", *NODE1_BYTES.m() >> 20, NODE1_BASE);
+    for k in (1..4).filter(|&k| *PEERS.m() >> k & 1 != 0) {
+        arcfw::p!("Hub on the other node numbered {}\n", k);
+        NODE_BYTES.m()[k as usize] = size_node(k);
+        arcfw::p!("node {} RAM {} MiB at {:#x}\n", k, NODE_BYTES.m()[k as usize] >> 20, node_base(k));
     }
 
     let slots = probe_slots(VA_BRIDGE);
@@ -1097,6 +1127,10 @@ fn boot() -> ! {
         nfixed: if cfg!(feature = "chain") { 5 } else { 4 },
         extra: (ram.extra_first, ram.extra_pages),
     };
+    #[cfg(feature = "origin2000")]
+    for k in 2..4 {
+        st.more_ram[k - 2] = ((node_base(k as u32) >> 12) as u32, NODE_BYTES.m()[k] >> 12);
+    }
     #[cfg(feature = "ramdisk")]
     if nfound != 0 {
         crate::ramdisk::reserve(&mut st.layout, RAMDISK_PHYS);

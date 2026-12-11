@@ -8,7 +8,7 @@ its `.text.fn_<offset>` and `.text.k1.fn_<offset>` sections replaces the stock f
 stock function's whole range is cleared to zero words first, then ours is written at the start, and ours
 must fit. A `.text.ovf.fn_<offset>` section is a function that did not fit: it sits in the flash tail and a
 jump written at SGI's address (the rest of the range cleared) enters it; one that continues in a second piece
-(`.text.ovf.fn_<offset>.<word>`) has no jump of its own for that piece. Other loadable sections (`.rodata*`) are written at their address's flash offset (its low 20
+(`.text.ovf.fn_<offset>.<word>`) has no jump of its own for that piece. Other loadable sections (`.rodata*`, and `.text.helpers`, the compiler-made functions) are written at their address's flash offset (its low 20
 bits). OUT.bin is the stock payload with those changes; it grows (erased bytes) only to reach the flash tail. A report of what was replaced
 goes to stdout, and OUT.bin.ovf lists the flash ranges of overflow functions with the offset of
 the function each stands for. Nothing of SGI's is read except STOCK.bin.
@@ -192,8 +192,10 @@ def main(argv):
                 replaced.append((fn, len(data), size))
                 cleared.append((off, off + size))
                 written.append((off, off + len(data)))
-        elif name.startswith(".rodata"):
-            if flash + len(data) > TAIL_END:
+        elif name.startswith(".rodata") or name == ".text.helpers":
+            if name == ".text.helpers" and flash < len(orig):
+                errors.append("%s: at %#x, inside SGI's %#x-byte image" % (name, flash, len(orig)))
+            elif flash + len(data) > TAIL_END:
                 errors.append("%s: runs past the flash tail" % name)
             else:
                 grow(stock, flash + len(data))

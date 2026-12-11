@@ -68,8 +68,13 @@ impl MemMap {
             self.free(at, end, loaded);
         }
         if extra.1 > 0 && extra.0 >= end {
-            self.push(FREE_MEMORY, extra.0, extra.0 + extra.1);
+            self.free(extra.0, extra.0 + extra.1, None);
         }
+    }
+
+    /// Free RAM on one more node, as `(first page, pages)`: described after `rebuild`'s blocks, so it follows `extra`.
+    pub fn add_extra(&mut self, extra: (u32, u32)) {
+        self.push(FREE_MEMORY, extra.0, extra.0 + extra.1);
     }
 
     /// Free memory, cut at the KSEG0 boundary so no descriptor spans the physical pages the loaders reach through KSEG0 and those past them.
@@ -151,6 +156,14 @@ mod tests {
     }
 
     #[test]
+    fn a_far_block_that_crosses_the_kseg0_boundary_is_cut_there() {
+        let mut m = MemMap::new();
+        m.rebuild(0x1_0000, 0x1_0000, &FIXED[..3], None, (0x1_0000, 0x3_0000));
+        let tail: std::vec::Vec<_> = m.list().iter().rev().take(2).copied().collect();
+        assert_eq!(tail, [Desc { typ: FREE_MEMORY, base: KSEG0_CAP_PAGES, pages: 0x4_0000 - KSEG0_CAP_PAGES }, Desc { typ: FREE_MEMORY, base: 0x1_0000, pages: KSEG0_CAP_PAGES - 0x1_0000 }]);
+    }
+
+    #[test]
     fn the_cap_is_a_parameter_and_a_larger_one_describes_more_ram() {
         let mut m = MemMap::new();
         m.rebuild(0x10_0000, KSEG0_CAP_PAGES, &FIXED[..3], None, (0, 0));
@@ -159,6 +172,19 @@ mod tests {
         m.rebuild(0x10_0000, RAM_CAP_PAGES, &FIXED[..3], None, (0, 0));
         let last = m.list().last().unwrap();
         assert_eq!(last.base + last.pages, RAM_CAP_PAGES, "the default cap is unchanged");
+    }
+
+    #[test]
+    fn a_further_nodes_ram_is_a_free_block_after_the_second_nodes() {
+        let mut m = MemMap::new();
+        let node = |k: u32| (k << 20, 0x8000);
+        m.rebuild(0x8000, RAM_CAP_PAGES, &FIXED[..3], None, node(1));
+        m.add_extra(node(2));
+        m.add_extra(node(3));
+        m.add_extra((0, 0));
+        let last: [Desc; 3] = core::array::from_fn(|i| m.list()[m.list().len() - 3 + i]);
+        assert_eq!(last.map(|d| (d.typ, d.base, d.pages)), [(FREE_MEMORY, 1 << 20, 0x8000), (FREE_MEMORY, 2 << 20, 0x8000), (FREE_MEMORY, 3 << 20, 0x8000)]);
+        assert_eq!(m.list().len(), 7, "an empty block adds nothing");
     }
 
     #[test]

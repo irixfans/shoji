@@ -621,8 +621,22 @@ gl!(glTexParameteriv(t: u32, p: u32, v: *const i32) |g| g.tex_parameter(t, p, v.
 gl!(glTexParameterfv(t: u32, p: u32, v: *const f32) |g| g.tex_parameter(t, p, v.read() as u32));
 gl!(glTexEnvi(t: u32, p: u32, v: i32) |g| g.tex_env(t, p, v as u32));
 gl!(glTexEnvf(t: u32, p: u32, v: f32) |g| g.tex_env(t, p, v as u32));
-gl!(glTexEnviv(t: u32, p: u32, v: *const i32) |g| g.tex_env(t, p, v.read() as u32));
-gl!(glTexEnvfv(t: u32, p: u32, v: *const f32) |g| g.tex_env(t, p, v.read() as u32));
+gl!(glTexEnviv(t: u32, p: u32, v: *const i32) |g| {
+    if p == TEXTURE_ENV_COLOR {
+        // integer colours map [-2^31, 2^31 - 1] to [-1, 1]
+        let c = |k| (v.add(k).read() as f32) / 2147483648.0;
+        g.tex_env_color(t, [c(0), c(1), c(2), c(3)])
+    } else {
+        g.tex_env(t, p, v.read() as u32)
+    }
+});
+gl!(glTexEnvfv(t: u32, p: u32, v: *const f32) |g| {
+    if p == TEXTURE_ENV_COLOR {
+        g.tex_env_color(t, [v.read(), v.add(1).read(), v.add(2).read(), v.add(3).read()])
+    } else {
+        g.tex_env(t, p, v.read() as u32)
+    }
+});
 gl!(glPixelStorei(p: u32, v: i32) |g| g.pixel_store(p, v));
 gl!(glPixelStoref(p: u32, v: f32) |g| g.pixel_store(p, v as i32));
 gl!(glReadPixels(x: i32, y: i32, w: i32, h: i32, fmt: u32, ty: u32, out: *mut u8) |g| {

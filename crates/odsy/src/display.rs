@@ -7,8 +7,13 @@ pub const IDENTIFIER: &str = "SGI-ODSY";
 
 /// Version of the device-specific block this parser reads.
 pub const VERSION: u32 = 1;
+/// Version 2 adds the host's interrupt allocation after the version 1 words.
+pub const VERSION_2: u32 = 2;
 /// Words in a version 1 block: version, widget, window address, lane rule, width, height.
 const WORDS: usize = 6;
+/// Words a version 2 block adds: the NT interrupt level and vector, the target, the five source vectors (one byte each, the
+/// first four in one word), and the two addresses (low, high).
+const ROUTE_WORDS: usize = 9;
 /// Physical address of widget 0's small window on the Octane: widget `n` is at this plus `n << 24`.
 const SMALL_WINDOWS: u32 = 0x1000_0000;
 /// The widgets a board is found at, from the published `hinv` captures (odsy `devices/board/widget-placement.md`): the Octane's
@@ -68,6 +73,7 @@ pub const FULL_PREFIX: usize = 8;
 const HEADER: usize = 8;
 const DESC: usize = 16;
 const TYPE_DEVICE_SPECIFIC: u8 = 5;
+type Vec9 = [u32; ROUTE_WORDS];
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct Config {
@@ -77,12 +83,54 @@ pub struct Config {
     pub lane: Lane,
     pub width: u32,
     pub height: u32,
+    /// The host's interrupt allocation, when the stage that wrote the node made one (version 2). Without it the driver takes no interrupt.
+    pub irq: Option<Irq>,
+}
+
+/// What the host allocated for the board's five sources and the NT interrupt the HAL maps them to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Irq {
+    pub level: u32,
+    pub vector: u32,
+    pub route: crate::intr::Route,
+}
+
+impl Irq {
+    /// The words a version 2 block adds after the version 1 words.
+    pub const fn words(&self) -> [u32; ROUTE_WORDS] {
+        let v = self.route.vectors;
+        [
+            self.level,
+            self.vector,
+            self.route.target as u32,
+            u32::from_le_bytes([v[0], v[1], v[2], v[3]]),
+            v[4] as u32,
+            self.route.error_addr as u32,
+            (self.route.error_addr >> 32) as u32,
+            self.route.flags_addr as u32,
+            (self.route.flags_addr >> 32) as u32,
+        ]
+    }
+
+    /// Whether the allocation is one a driver can use: a nonzero NT vector, a 4-bit target, vectors below the 128 levels of a
+    /// Bedrock interface and addresses in the 48 bits the registers hold.
+    fn parse(w: &[u32]) -> Option<Irq> {
+        let b = w[3].to_le_bytes();
+        let route = crate::intr::Route {
+            target: u8::try_from(w[2]).ok().filter(|t| *t < 16)?,
+            vectors: [b[0], b[1], b[2], b[3], u8::try_from(w[4]).ok()?],
+            error_addr: w[5] as u64 | (w[6] as u64) << 32,
+            flags_addr: w[7] as u64 | (w[8] as u64) << 32,
+        };
+        let ok = w[1] != 0 && route.vectors.iter().all(|v| *v < 128) && route.error_addr >> 48 == 0 && route.flags_addr >> 48 == 0;
+        ok.then_some(Irq { level: w[0], vector: w[1], route })
+    }
 }
 
 impl Config {
     /// The board at `widget`, scanning out the 1280 x 1024 the stage's start-up sets.
     pub const fn new(widget: u8, lane: Lane) -> Config {
-        Config { widget: widget as u32, base: SMALL_WINDOWS + ((widget as u32) << 24), lane, width: 1280, height: 1024 }
+        Config { widget: widget as u32, base: SMALL_WINDOWS + ((widget as u32) << 24), lane, width: 1280, height: 1024, irq: None }
     }
 
     /// The board of `host`: the Octane2's in the Octane's small window, the others by their node's crossbar port.
@@ -98,6 +146,7 @@ impl Config {
         Config { base: (widget as u32) << 24, ..Config::new(widget, lane) }
     }
 
+    /// The version 1 words; a node with an allocation sets word 0 to [`VERSION_2`] and appends [`Irq::words`].
     pub const fn words(&self) -> [u32; WORDS] {
         [VERSION, self.widget, self.base, crate::gdi::lane_code(self.lane), self.width, self.height]
     }
@@ -118,13 +167,18 @@ impl Config {
             if d[0] == TYPE_DEVICE_SPECIFIC {
                 extra = u32::from_le_bytes(d[4..8].try_into().ok()?) as usize;
                 let data = list.get(at + DESC..at + DESC + extra)?;
-                if data.len() >= WORDS * 4 && word(data, 0) == VERSION {
+                let version = if data.len() >= WORDS * 4 { word(data, 0) } else { 0 };
+                if version == VERSION || (version == VERSION_2 && data.len() >= (WORDS + ROUTE_WORDS) * 4) {
+                    let words: Vec9 = core::array::from_fn(|i| if version == VERSION_2 { word(data, WORDS + i) } else { 0 });
+                    // an allocation a driver cannot use leaves the board without interrupts; it does not refuse the board
+                    let irq = if version == VERSION_2 { Irq::parse(&words) } else { None };
                     let c = Config {
                         widget: word(data, 1),
                         base: word(data, 2),
                         lane: crate::gdi::lane_from_code(word(data, 3))?,
                         width: word(data, 4),
                         height: word(data, 5),
+                        irq,
                     };
                     let placed = (OCTANE_WIDGETS.contains(&c.widget) && c.base == SMALL_WINDOWS + (c.widget << 24))
                         || (NODE_WIDGETS.contains(&c.widget) && c.base == c.widget << 24);
@@ -213,6 +267,45 @@ mod tests {
         let mut full = std::vec![0u8; FULL_PREFIX];
         full.extend(list(&c.words()));
         assert_eq!(Config::parse(&full), Some(c));
+    }
+
+    fn list_with_irq(c: &Config, irq: &Irq) -> Vec<u8> {
+        let mut w = c.words().to_vec();
+        w[0] = VERSION_2;
+        w.extend(irq.words());
+        list(&w)
+    }
+
+    fn irq() -> Irq {
+        Irq { level: 4, vector: 0x30, route: crate::intr::Route { target: 8, vectors: [3, 4, 5, 6, 7], error_addr: 0x0000_1234_5678_9a80, flags_addr: 0x0000_4321_8765_4380 } }
+    }
+
+    #[test]
+    fn a_version_2_node_carries_the_hosts_interrupt_allocation() {
+        let c = Config::new(11, Lane::Through);
+        let got = Config::parse_list(&list_with_irq(&c, &irq())).unwrap();
+        assert_eq!(got.irq, Some(irq()));
+        assert_eq!((got.widget, got.base, got.width), (11, 0x1b00_0000, 1280));
+        assert_eq!(Config::parse_list(&list(&c.words())).unwrap().irq, None, "version 1 has none");
+    }
+
+    #[test]
+    fn an_allocation_that_cannot_be_used_leaves_the_board_without_interrupts() {
+        let c = Config::new(11, Lane::Through);
+        let bad = [
+            Irq { vector: 0, ..irq() },
+            Irq { route: crate::intr::Route { target: 16, ..irq().route }, ..irq() },
+            Irq { route: crate::intr::Route { vectors: [3, 4, 5, 128, 7], ..irq().route }, ..irq() },
+            Irq { route: crate::intr::Route { error_addr: 1 << 48, ..irq().route }, ..irq() },
+        ];
+        for irq in bad {
+            let got = Config::parse_list(&list_with_irq(&c, &irq)).unwrap();
+            assert_eq!((got.irq, got.widget), (None, 11), "{irq:?}");
+        }
+        // a version 2 block without its extra words is not a block at all
+        let mut w = c.words();
+        w[0] = VERSION_2;
+        assert_eq!(Config::parse_list(&list(&w)), None);
     }
 
     #[test]

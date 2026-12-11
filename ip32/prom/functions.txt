@@ -1,0 +1,26 @@
+# offset size name: the stock 4.18 first stage's entry points and call targets (flash offsets, from sloader/address-map.txt and its calls),
+# for tools/promdiff --machine ip32. A name is the Rust item that does the work in ours. A routine that nothing calls and no scenario
+# enters is not listed, so a scenario that runs through its code runs it as SGI's (strlen at 0x1534 and strncmp at 0x1564 are such).
+0x00000 0x50 start
+0x00100 0x20 reenter
+0x00200 0x10 vector_0
+0x00280 0x10 vector_1
+0x00300 0x10 vector_2
+0x00380 0x10 vector_3
+0x008f0 0x190 stack_in_cache
+0x00a80 0xf0 loader_main
+0x015f0 0x2c arcs_slot_2
+0x0161c 0x2c arcs_slot_3
+0x01648 0x2c arcs_slot_4
+0x01674 0x2c arcs_slot_5
+0x016a0 0x30 arcs_slot_6
+0x016d0 0x80 segment::find_segment
+0x01750 0x68 segment::find_checked
+0x017b8 0xbc segment::next_segment
+0x01874 0x80 segment::body_ok
+0x018f4 0xbc segment::header_ok
+0x019b0 0x3e8 cache_init
+# post1 (flash 0xbfc04400), from post1/address-map.txt: the routines that stand alone in ours.
+0x05998 0x94 mem::unmap_bank
+0x065f8 0xb8 mte::wait_fifo
+0x06740 0x3e8 post1::cache_init

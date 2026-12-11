@@ -74,8 +74,10 @@ mod tests {
     }
 
     #[test]
-    fn the_bus_data_exports_go_through_the_refusal() {
+    fn the_bus_data_exports_read_only_the_indigo2s_eisa_slot_id_and_refuse_the_rest() {
         let src = include_str!("exports.rs");
-        assert_eq!(src.matches("bus::bus_data(ty, bus, slot, len)").count(), 4);
+        assert_eq!(src.matches("bus::bus_data(ty, bus, slot, len)").count(), 3, "the getters' fallback and the two setters");
+        assert!(src.contains("if board_now() != Board::Indigo2 || bus != 0 {\n        return None;"));
+        assert!(src.contains("Mmio.read32(ioc2::eisa::EIU_PROBE)"));
     }
 }

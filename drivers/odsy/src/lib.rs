@@ -1,8 +1,8 @@
 //! VideoPort miniport for the VPro (Odyssey) board, under stock `videoprt.sys` with our `odsy.dll` as the display driver.
-//! The firmware starts the board (microcode, command FIFO, scan-out); this driver finds it where the stage's display node says
-//! (the Octane2's widget 11 when there is none), finds the
-//! byte-lane rule by the identity probe, sends the console driver's set-up words once, and offers the one mode the firmware
-//! scans out: 1280 x 1024 at 32 bits. A board found down is refused, so the HAL's serial console stays.
+//! The firmware starts the board (microcode, command FIFO, scan-out); our own stage leaves the microcode to this driver, which loads the user's
+//! array from `System32\ucode\buzz_ucode.bin` when it is there. The driver finds the board where the stage's display node says
+//! (the Octane2's widget 11 when there is none), finds the byte-lane rule by the identity probe, sends the console driver's set-up words once,
+//! and offers the one mode the firmware scans out: 1280 x 1024 at 32 bits. A board found down is refused, so the HAL's serial console stays.
 //! The board has no host-addressable pixels, so there is no frame buffer to map; the display driver draws by command words.
 #![no_std]
 #![no_builtins]
@@ -27,6 +27,8 @@ use odsy::probe::{microcode_ready, probe, probe_lane};
 use odsy::timing::{Mode, Modes};
 use odsy::{setup, Window};
 
+mod ucode;
+
 #[cfg(feature = "test-hooks")]
 extern "C" {
     fn HalDisplayString(s: *const u8);
@@ -48,6 +50,10 @@ pub struct DevExt {
     lane: u32,
     /// Whether the mode was set.
     mode_set: u32,
+    /// Whether the node gave an interrupt allocation and the board's sources were routed to it.
+    irq_routed: u32,
+    /// Whether our own stage started the board (its display node is there), which leaves the microcode unloaded.
+    staged: u32,
     /// The mode set: its index (0 is the firmware's, then the registry's settable modes in order), size and rate.
     cur_index: u32,
     cur_width: u32,
@@ -127,6 +133,8 @@ unsafe extern "C" fn find_adapter(e: vp::PVOID, _context: vp::PVOID, _args: vp::
     }
     let mut node = Node { seen: false, config: None };
     vp::VideoPortGetDeviceData(e, vp::_VIDEO_DEVICE_DATA_TYPE_VpControllerData, Some(query_display), (&mut node as *mut Node).cast());
+    let irq = node.config.as_ref().and_then(|c| c.irq);
+    let staged = node.config.is_some() as u32;
     let found = match (node.config, node.seen) {
         (Some(c), _) => Found::Node(c),
         (None, true) => Found::Rejected,
@@ -163,6 +171,16 @@ unsafe extern "C" fn find_adapter(e: vp::PVOID, _context: vp::PVOID, _args: vp::
     }
     d.lane = lane_code(lane);
     d.mode_set = 0;
+    d.irq_routed = 0;
+    d.staged = staged;
+    if let Some(irq) = irq {
+        // the stage's allocation: route the five sources to it and take the video port's interrupt. No source is enabled yet
+        // (nothing here services DMA, retrace or software sync), so the handler only answers for the flags source.
+        odsy::intr::route(&mut bus, &win, &irq.route);
+        c.BusInterruptLevel = irq.level;
+        c.BusInterruptVector = irq.vector;
+        d.irq_routed = 1;
+    }
     set_firmware_mode(d);
     vp::NO_ERROR as i32
 }
@@ -172,6 +190,16 @@ fn set_firmware_mode(d: &mut DevExt) {
     d.cur_width = WIDTH;
     d.cur_height = HEIGHT;
     d.cur_hz = REFRESH_HZ;
+}
+
+unsafe extern "C" fn hw_interrupt(e: vp::PVOID) -> vp::BOOLEAN {
+    let d = ext(e);
+    let Some(lane) = odsy::gdi::lane_from_code(d.lane) else { return 0 };
+    if d.irq_routed == 0 {
+        return 0;
+    }
+    let mut bus = Bus(Mapped(d.base));
+    odsy::intr::flags_interrupt(&mut bus, &Window { base: 0, lane }).is_some() as vp::BOOLEAN
 }
 
 unsafe extern "C" fn read_modes(_e: vp::PVOID, ctx: vp::PVOID, _name: vp::PWSTR, data: vp::PVOID, len: u32) -> vp::VP_STATUS {
@@ -232,6 +260,9 @@ unsafe extern "C" fn initialize(e: vp::PVOID) -> vp::BOOLEAN {
     let Some(lane) = odsy::gdi::lane_from_code(d.lane) else { return 0 };
     let mut bus = Bus(Mapped(d.base));
     let win = Window { base: 0, lane };
+    if d.staged != 0 {
+        ucode::load_array(&mut bus, &win);
+    }
     let mut fifo = Fifo::standard(win);
     setup::run(&mut bus, &win, &mut fifo).is_ok() as vp::BOOLEAN
 }
@@ -382,8 +413,8 @@ pub unsafe extern "C" fn DriverEntry(driver: *mut c_void, registry: *mut c_void)
     hw.AdapterInterfaceType = vp::_INTERFACE_TYPE_Internal;
     hw.HwFindAdapter = Some(find_adapter);
     hw.HwInitialize = Some(initialize);
-    // unknown: the host's vector and target for the board's five sources (the HAL has no crossbar interrupt allocator), so none is taken
-    hw.HwInterrupt = None;
+    // the video port calls this only when the display node's allocation gave an NT interrupt (find_adapter sets the level and vector)
+    hw.HwInterrupt = Some(hw_interrupt);
     hw.HwStartIO = Some(start_io);
     hw.HwDeviceExtensionSize = size_of::<DevExt>() as u32;
     vp::VideoPortInitialize(driver, registry, &mut hw, ptr::null_mut())

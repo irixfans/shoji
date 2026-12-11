@@ -29,15 +29,27 @@ mod tests {
     }
 
     #[test]
-    fn the_year_register_holds_1940_to_2039() {
-        assert_eq!(encode_year(1940), Some(0x00));
+    fn the_year_is_written_from_1940_and_only_where_it_reads_back() {
+        assert_eq!(encode_year(1985), Some(0x45));
         assert_eq!(encode_year(1999), Some(0x59));
         assert_eq!(encode_year(2024), Some(0x84));
         assert_eq!(encode_year(2039), Some(0x99));
         assert_eq!(encode_year(2040), None);
+        // 1984 would write 44 and read back as 2014
+        assert_eq!(encode_year(1984), None);
         assert_eq!(encode_year(1939), None);
-        assert_eq!(decode_year(0x84), Some(2024));
         assert_eq!(decode_year(0x9a), None);
+    }
+
+    #[test]
+    fn a_year_byte_below_45_counts_from_1970_as_irix_reads_it() {
+        assert_eq!(decode_year(0x84), Some(2024));
+        assert_eq!(decode_year(0x45), Some(1985));
+        assert_eq!(decode_year(0x44), Some(2014));
+        assert_eq!(decode_year(0x00), Some(1970));
+        for y in 1985..2040 {
+            assert_eq!(decode_year(encode_year(y).unwrap()), Some(y));
+        }
     }
 
     fn set_clock(r: &mut Recorder, regs: [(u32, u8); 6]) {

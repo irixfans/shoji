@@ -10,9 +10,11 @@ crate-type = ["rlib"]
 [features]
 # nothing is ever stored to the board: the screen the pushing build's hash must equal
 punt = []
+# the stats, reset and say escapes the bench checks read; a ship build answers none of them
+test-hooks = ["gdi-core/test-hooks"]
 
 [dependencies]
-gdi-core = { path = "../../crates/gdi-core", features = ["nt"] }
+gdi-core = { path = "../../crates/gdi-core", features = ["nt-ship"] }
 rad4 = { path = "../../crates/rad4" }
 nt-bindings = { path = "../../crates/nt-bindings", features = ["winddi"] }
 nt-mem = { path = "../../crates/nt-mem" }

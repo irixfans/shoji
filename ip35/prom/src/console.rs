@@ -1,5 +1,5 @@
 //! The console subsystem (see subsystems.tsv): text output to the console ports, the monitor's value and
-//! controller NVRAM commands and the --More-- pager. Scenarios are in tools/ip27prom-diff/scenarios_ip35_console1.py.
+//! controller NVRAM commands and the --More-- pager. Scenarios are in tools/promdiff/scenarios_ip35_console1.py.
 
 use core::arch::asm;
 use core::mem::MaybeUninit;

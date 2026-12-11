@@ -197,14 +197,28 @@ fn init_follows_the_data_sheet_and_leaves_dac1_unmuted() {
     assert_eq!(pl.audio.init(), Ok(0xc001u16 as u8 & 0xf));
     let f = pl.audio.bus();
     assert_eq!(f.codec[28] & 0x8000, 0, "PDNI cleared");
-    assert_eq!(f.codec[28] & 0x1800, 0x1800, "clock generators 1 and 2 on");
+    assert_eq!(f.codec[28] & 0x3800, 0x3800, "all three clock generators on");
     assert_eq!(f.codec[9], 0x0808, "DAC1 at code 8, 0 dB, unmuted");
-    assert_eq!(f.codec[8] & 0x60, 0, "headphone and mono outputs unmuted");
-    assert_eq!(f.codec[27] & 0x0193, 0x0193, "DAC1, analog, mixer and both ADCs enabled");
+    assert_eq!(f.codec[10], 0x0808, "DAC2 at code 8, 0 dB, unmuted");
+    assert_eq!(f.codec[8], 0, "register 8 cleared as IRIX's start-up does");
+    assert_eq!(f.codec[27] & 0x03d3, 0x03d3, "both DACs, analog, headphone driver, mixer and both ADCs enabled");
+    assert_eq!(f.codec[15] >> 10 & 3, 3, "DAC2 on generator 3");
     assert_eq!(f.codec[26] >> 8 & 3, 1, "signed 16-bit");
     assert_eq!(f.codec[15] >> 8 & 3, 2, "DAC1 on generator 2");
     assert_eq!(f.codec[20], 48000);
     assert_eq!(f.reg(RING_BASE) & !0x7fff, BUS as u64, "ring base");
+}
+
+#[test]
+fn init_selects_the_line_input_and_a_port_change_keeps_the_gains() {
+    let (mut pl, _) = rig();
+    pl.audio.init().unwrap();
+    assert_eq!(pl.audio.bus().codec[2], 0x4040, "AUX1 on both sides, the code IRIX writes for its line-in port");
+    pl.audio.bus().codec[2] = 0x4040 | 0x0a0b | 0x1010;
+    pl.audio.set_input(Input::Mic);
+    assert_eq!(pl.audio.bus().codec[2], 0x2020 | 0x0a0b | 0x1010, "the gains and boosts stay");
+    pl.audio.set_input(Input::CameraMic);
+    assert_eq!(pl.audio.bus().codec[2], 0x0a0b | 0x1010);
 }
 
 #[test]
@@ -224,6 +238,38 @@ fn volume_runs_from_0_db_at_code_8_down_to_code_63_with_the_mute_bits_clear() {
     pl.audio.set_volume(0x8000_0000, 0);
     assert_eq!(pl.audio.bus().codec[9], (8 + 27) << 8 | 63);
     assert_eq!(pl.audio.volume(), (0x8000_0000, 0));
+}
+
+#[test]
+fn the_first_output_interface_is_register_9_and_the_mono_and_headphone_mutes_and_the_second_is_register_10() {
+    let (mut pl, _) = rig();
+    pl.audio.init().unwrap();
+    // a gain write keeps the mute bits it finds
+    pl.audio.bus().codec[9] = 0x8080 | 0x0404;
+    pl.audio.set_output_gain(Output::First, 12, 40);
+    assert_eq!(pl.audio.bus().codec[9], 0x8080 | 12 << 8 | 40);
+    pl.audio.bus().codec[10] = 0x8080;
+    pl.audio.set_output_gain(Output::Second, 63, 0);
+    assert_eq!(pl.audio.bus().codec[10], 0x8080 | 63 << 8);
+    // the first interface's mute is register 8 bits 6:5 and leaves DAC1's gain mutes alone
+    pl.audio.set_output_mute(Output::First, true);
+    assert_eq!((pl.audio.bus().codec[8], pl.audio.bus().codec[9] & 0x8080), (0x60, 0x8080));
+    pl.audio.set_output_mute(Output::First, false);
+    assert_eq!(pl.audio.bus().codec[8], 0);
+    // the second sets and clears register 10's two mute bits
+    pl.audio.set_output_mute(Output::Second, false);
+    assert_eq!(pl.audio.bus().codec[10], 63 << 8);
+    pl.audio.set_output_mute(Output::Second, true);
+    assert_eq!(pl.audio.bus().codec[10], 63 << 8 | 0x8080);
+}
+
+#[test]
+fn the_volume_keeps_reserved_bits_and_clears_the_mutes() {
+    let (mut pl, _) = rig();
+    pl.audio.init().unwrap();
+    pl.audio.bus().codec[9] = 0xc0c0;
+    pl.audio.set_volume(u32::MAX, u32::MAX);
+    assert_eq!(pl.audio.bus().codec[9], 0x4040 | 8 << 8 | 8);
 }
 
 #[test]

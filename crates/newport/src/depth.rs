@@ -2,7 +2,7 @@
 //! REX3 specification 3.10 for the host pixel; XMAP9 specification table 3f for the mode entry; the choices follow the
 //! newport repository's `devices/xmap9/README.md` (the ide diagnostics' `rgb24` visual and NetBSD's 24-bit setup).
 
-use crate::rex3::drawmode1 as dm1;
+use crate::rex3::{drawmode0 as dm0, drawmode1 as dm1};
 use crate::{xmap9, HOST_DRAWMODE1};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -52,6 +52,16 @@ impl Depth {
             Depth::Rgb24 => {
                 dm1::PLANES_RGB_CI | dm1::DRAW_DEPTH_24 | dm1::HOST_DEPTH_32 | dm1::RGBMODE | dm1::COMPARE_ALL | dm1::LOGICOP_SRC
             }
+        }
+    }
+
+    /// `DRAWMODE0` for a stippled glyph row. At 24 bits it is the shipped X server's `0x9106`, whose transparent background leaves
+    /// `COLORBACK` alone; the 8-bit word is the one the engine path has always used (no source held reads what `LENGTH32` adds there).
+    pub const fn stipple_drawmode0(self) -> u32 {
+        let base = dm0::DRAW | dm0::BLOCK | dm0::STOP_X | dm0::EN_ZPATTERN;
+        match self {
+            Depth::Ci8 => base,
+            Depth::Rgb24 => base | dm0::LENGTH32,
         }
     }
 

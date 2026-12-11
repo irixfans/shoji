@@ -19,7 +19,8 @@ after the start instead, and two of them are the script's own: `wait N` sleeps N
 `shot FILE` saves the screen (with DEVARC_SHOT set), so a guest with no serial output can be
 driven by the clock. DEVARC_DISK names a raw disk
 attached at SCSI id 2 (copy-on-write), the boot device the layer's tree describes, and DEVARC_CDROM an ISO at id 4.
-DEVARC_AUDIO names a file for the frames iris's HAL2 plays (an iris with IRIS_AUDIO_DUMP). DEVARC_SHOT names a PNG: the run then has Newport (headless off, iris --ci) and the screen is
+DEVARC_GRAPHICS names iris's graphics board (`xz` for the Express board, which needs the user's console files in the volume header: ip22/run-iris.sh's EXPRESS_FILES)
+and DEVARC_SERIAL_A a Unix socket path for SCC channel A (channel B is the console). DEVARC_AUDIO names a file for the frames iris's HAL2 plays (an iris with IRIS_AUDIO_DUMP). DEVARC_SHOT names a PNG: the run then has Newport (headless off, iris --ci) and the screen is
 saved there at the end. The layer needs the `newport` feature for the HAL to draw on it.
 DEVARC_KEEP_DISK=1 merges the disk's overlay into DEVARC_DISK once the script ends (iris's `cow commit`), so a Setup run leaves the installed disk behind.
 DEVARC_SCRIPT="STEP|STEP|..." runs after DEVARC_MON: the steps `bootcheck proof` writes (see `run_script` in
@@ -43,11 +44,15 @@ CONFIG = """prom_patch = "{patch}"
 headless = {headless}
 {ci}{noaudio}banks = [128, 128, 128, 64]
 serial_socket_b = "{sock}"
-serial_log = "{log}"
+{serial_a}serial_log = "{log}"
 [scsi.1]
 path = "{vh}"
 cdrom = false
 {extra}"""
+
+GRAPHICS = """[graphics]
+board = "{board}"
+"""
 
 AUDIO = """[audio]
 host = "null"
@@ -128,6 +133,26 @@ class Console:
         self.cmd(f"ps2 type {text}")
 
 
+def config_text(env, out, vh, log, sock, ci_sock):
+    """The iris configuration for a run, from the DEVARC_* settings in `env`."""
+    disk = env.get("DEVARC_DISK")
+    extra = DISK.format(disk=os.path.abspath(disk)) if disk else ""
+    if env.get("DEVARC_CDROM"):
+        extra += CDROM.format(iso=os.path.abspath(env["DEVARC_CDROM"]))
+    # DEVARC_AUDIO=FILE: HAL2 runs, with no host sound, and iris records the frames its codec reads into FILE
+    # (IRIS_AUDIO_DUMP: records of rate, count and s16 pairs, before any conversion)
+    audio = env.get("DEVARC_AUDIO")
+    if audio:
+        extra += AUDIO
+    # DEVARC_GRAPHICS=xz puts iris's Express board in the graphics slot; DEVARC_SERIAL_A=PATH serves SCC channel A on a Unix socket
+    if env.get("DEVARC_GRAPHICS"):
+        extra += GRAPHICS.format(board=env["DEVARC_GRAPHICS"])
+    serial_a = f'serial_socket_a = "{os.path.abspath(env["DEVARC_SERIAL_A"])}"\n' if env.get("DEVARC_SERIAL_A") else ""
+    screen = env.get("DEVARC_SHOT") or env.get("DEVARC_VIDEO")
+    return CONFIG.format(sock=sock, log=log, vh=vh, extra=extra, serial_a=serial_a, patch=f"{out}/prom-patch.txt", headless="false" if screen else "true",
+                         ci=CI.format(sock=ci_sock) if screen else "", noaudio="" if audio else "no_audio = true\n")
+
+
 def main():
     iris, out, vh, log = (os.path.abspath(a) for a in sys.argv[1:5])
     secs = float(sys.argv[5]) if len(sys.argv) > 5 else 120
@@ -136,20 +161,10 @@ def main():
         cfg = f"{d}/iris.toml"
         if os.path.exists(log):
             os.unlink(log)
-        disk = os.environ.get("DEVARC_DISK")
-        extra = DISK.format(disk=os.path.abspath(disk)) if disk else ""
-        if os.environ.get("DEVARC_CDROM"):
-            extra += CDROM.format(iso=os.path.abspath(os.environ["DEVARC_CDROM"]))
-        # DEVARC_AUDIO=FILE: HAL2 runs, with no host sound, and iris records the frames its codec reads into FILE
-        # (IRIS_AUDIO_DUMP: records of rate, count and s16 pairs, before any conversion)
-        audio = os.environ.get("DEVARC_AUDIO")
-        if audio:
-            extra += AUDIO
         shot = os.environ.get("DEVARC_SHOT")
         video = os.environ.get("DEVARC_VIDEO")
-        ci = CI.format(sock=f"{d}/ci") if shot or video else ""
-        open(cfg, "w").write(CONFIG.format(sock=sock, log=log, vh=vh, extra=extra, patch=f"{out}/prom-patch.txt", headless="false" if shot or video else "true", ci=ci,
-                                       noaudio="" if audio else "no_audio = true\n"))
+        audio = os.environ.get("DEVARC_AUDIO")
+        open(cfg, "w").write(config_text(os.environ, out, vh, log, sock, f"{d}/ci"))
         env = dict(os.environ)
         if audio:
             env["IRIS_AUDIO_DUMP"] = os.path.abspath(audio)
@@ -245,4 +260,5 @@ def main():
                 rec.encode()
 
 
-main()
+if __name__ == "__main__":
+    main()

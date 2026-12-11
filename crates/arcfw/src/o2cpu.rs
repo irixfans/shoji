@@ -21,6 +21,21 @@ pub fn cpu(prid: u32) -> Option<Cpu> {
     }
 }
 
+/// The CRIME timer rate the stock PROM assumes when it measures Count against it (PROM 4.9 and later; chips
+/// `platforms/ip32/prom-r5000.md`, "Finding the CPU clock", established for the PROM, an assumption for the board).
+pub const PROM_TIMER_HZ: u64 = 66_666_500;
+/// The PROM's measurement: four spans, each waiting for this many timer ticks.
+pub const CAL_TIMER_TICKS: u32 = 23_496;
+pub const CAL_RUNS: u32 = 4;
+/// What the HAL assumes when no timer answers: the 200 MHz R5000's Count rate.
+pub const NOMINAL_COUNT_HZ: u32 = 100_000_000;
+
+/// Count ticks a second from the Count and timer ticks that passed over the same spans; `None` when the timer did not run.
+pub fn count_hz(count_ticks: u64, timer_ticks: u64) -> Option<u32> {
+    let hz = count_ticks.checked_mul(PROM_TIMER_HZ)?.checked_div(timer_ticks)?;
+    u32::try_from(hz).ok().filter(|&h| h != 0)
+}
+
 const K0_MASK: u32 = 7;
 /// Cacheable, noncoherent: the attribute the HAL maps its pages with and the PROM leaves on every CPU.
 const K0_CACHED: u32 = 3;
@@ -215,6 +230,21 @@ mod tests {
 
     fn r10000() -> Geometry {
         geometry(Cpu::R10000, R10000_CONFIG).unwrap()
+    }
+
+    #[test]
+    fn a_count_at_half_a_200_mhz_clock_measures_100_mhz_against_the_timer() {
+        // 4 spans of 23496 timer ticks at 66.6665 MHz; Count at 100 MHz runs 1.5 ticks per timer tick
+        let timer = u64::from(CAL_TIMER_TICKS) * u64::from(CAL_RUNS);
+        let count = timer * 3 / 2;
+        let hz = count_hz(count, timer).unwrap();
+        assert!((99_999_000..=100_001_000).contains(&hz), "{hz}");
+    }
+
+    #[test]
+    fn a_timer_that_did_not_run_gives_no_rate() {
+        assert_eq!(count_hz(1000, 0), None);
+        assert_eq!(count_hz(0, 1000), None);
     }
 
     #[test]

@@ -75,6 +75,18 @@ pub fn run<C: Chip>(plat: &mut Platform<C>, win: Rect, t: &Target, p: &[u8]) -> 
                 release(plat, &mut held);
                 eng_tex_bind(plat, p, i)
             }
+            wire::ENG_TEX_ENV => {
+                release(plat, &mut held);
+                wire::word(p, i + 1).filter(|&c| plat.chip.gl_tex_env(c)).map(|_| wire::ENG_TEX_ENV_LEN)
+            }
+            wire::ENG_BLEND => {
+                release(plat, &mut held);
+                let w = [wire::word(p, i + 1), wire::word(p, i + 2), wire::word(p, i + 3)];
+                match w {
+                    [Some(on), Some(src), Some(dst)] if on <= 1 && plat.chip.gl_blend(on == 1, src, dst) => Some(wire::ENG_BLEND_LEN),
+                    _ => None,
+                }
+            }
             _ => None,
         };
         match ok {
@@ -191,8 +203,9 @@ fn eng_tex_bind<C: Chip>(plat: &mut Platform<C>, p: &[u8], i: usize) -> Option<u
     let func = match (v & wire::TEX_FUNC_MASK) >> wire::TEX_FUNC_SHIFT {
         0 => GlTexFunc::Modulate,
         1 => GlTexFunc::Decal,
-        3 => GlTexFunc::Replace,
-        _ => return None,
+        2 => GlTexFunc::Blend,
+        // 3: the field is two bits wide
+        _ => GlTexFunc::Replace,
     };
     let params = GlTexParams { min_linear: v & wire::TEX_MIN_LINEAR != 0, mag_linear: v & wire::TEX_MAG_LINEAR != 0, repeat_s: v & wire::TEX_REPEAT_S != 0, repeat_t: v & wire::TEX_REPEAT_T != 0, func };
     plat.chip.gl_tex_bind(id, &params).then_some(wire::ENG_TEX_BIND_LEN)
@@ -556,6 +569,8 @@ mod tests {
         Row(u32, u32, Vec<u32>),
         Bind(u32, GlTexParams),
         Tri(GlTri),
+        Env(u32),
+        Blend(bool, u32, u32),
     }
 
     /// A chip that takes textures and says what it was told; `refuse` makes it refuse a define.
@@ -584,6 +599,14 @@ mod tests {
         fn gl_triangle(&mut self, t: &GlTri) -> bool {
             self.log.push(Tx::Tri(*t));
             true
+        }
+        fn gl_tex_env(&mut self, rgba: u32) -> bool {
+            self.log.push(Tx::Env(rgba));
+            true
+        }
+        fn gl_blend(&mut self, on: bool, src: u32, dst: u32) -> bool {
+            self.log.push(Tx::Blend(on, src, dst));
+            src != 0x1234
         }
     }
 
@@ -628,19 +651,31 @@ mod tests {
     }
 
     #[test]
-    fn each_environment_function_code_decodes_and_the_one_the_chip_has_no_use_for_stops_the_stream() {
+    fn each_environment_function_code_decodes_and_blend_takes_the_colour_set_before_it() {
         let (mut p, _pix) = tex_plat(false);
         let f = Format::Masks { r: 0xff, g: 0xff00, b: 0xff0000, bytes: 4 };
         let t = Target { fmt: &f, lut: None };
         let win = Rect::new(0, 0, 8, 8);
-        for (code, want) in [(0, GlTexFunc::Modulate), (1, GlTexFunc::Decal), (3, GlTexFunc::Replace)] {
+        for (code, want) in [(0, GlTexFunc::Modulate), (1, GlTexFunc::Decal), (2, GlTexFunc::Blend), (3, GlTexFunc::Replace)] {
             assert_eq!(run(&mut p, win, &t, &words(&[wire::ENG_TEX_BIND, 1, code << wire::TEX_FUNC_SHIFT])), Ok(1));
             assert!(matches!(p.chip.log.last(), Some(Tx::Bind(1, q)) if q.func == want && !q.min_linear && !q.repeat_s));
         }
-        // 2 is BLEND, which the chip does not draw
-        let n = p.chip.log.len();
-        assert_eq!(run(&mut p, win, &t, &words(&[wire::ENG_TEX_BIND, 1, 2 << wire::TEX_FUNC_SHIFT])), Err(Bad(0)));
-        assert_eq!(p.chip.log.len(), n);
+        assert_eq!(run(&mut p, win, &t, &words(&[wire::ENG_TEX_ENV, 0xff7f_00ff, wire::ENG_TEX_BIND, 1, 2 << wire::TEX_FUNC_SHIFT])), Ok(2));
+        assert_eq!(p.chip.log[p.chip.log.len() - 2], Tx::Env(0xff7f_00ff));
+        assert_eq!(run(&mut p, win, &t, &words(&[wire::ENG_TEX_ENV])), Err(Bad(0)));
+    }
+
+    #[test]
+    fn a_blend_op_reaches_the_chip_with_its_factors_and_one_it_refuses_or_a_bad_flag_stops_the_stream() {
+        let (mut p, _pix) = tex_plat(false);
+        let f = Format::Masks { r: 0xff, g: 0xff00, b: 0xff0000, bytes: 4 };
+        let t = Target { fmt: &f, lut: None };
+        let win = Rect::new(0, 0, 8, 8);
+        assert_eq!(run(&mut p, win, &t, &words(&[wire::ENG_BLEND, 1, 0x302, 0x303, wire::ENG_BLEND, 0, 1, 0])), Ok(2));
+        assert_eq!(p.chip.log, [Tx::Blend(true, 0x302, 0x303), Tx::Blend(false, 1, 0)]);
+        assert_eq!(run(&mut p, win, &t, &words(&[wire::ENG_BLEND, 1, 0x1234, 0])), Err(Bad(0)));
+        assert_eq!(run(&mut p, win, &t, &words(&[wire::ENG_BLEND, 2, 1, 0])), Err(Bad(0)));
+        assert_eq!(run(&mut p, win, &t, &words(&[wire::ENG_BLEND, 1, 1])), Err(Bad(0)));
     }
 
     #[test]

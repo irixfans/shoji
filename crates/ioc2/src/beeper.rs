@@ -4,8 +4,7 @@
 
 use mmio::Io;
 
-/// The EISA I/O space, 64 KiB (MC specification, section 3.1).
-pub const EISA_IO: u32 = 0x0008_0000;
+pub use crate::eisa::IO_BASE as EISA_IO;
 pub const PORT_COUNTER2: u32 = 0x42;
 pub const PORT_CONTROL: u32 = 0x43;
 pub const PORT_SPEAKER: u32 = 0x61;
@@ -20,11 +19,7 @@ pub const TIMER_HZ: u32 = 1_193_000;
 /// IRIX limits the pitch to 12500 Hz.
 pub const PITCH_MAX: u32 = 12_500;
 
-/// The address a little-endian CPU uses for an I/O port: a byte lane flips as it does on the board's other 8-bit devices
-/// (inferred; the EISA lanes under a little-endian CPU are unknown).
-pub const fn port_addr(port: u32) -> u32 {
-    EISA_IO + (port ^ 3)
-}
+pub use crate::eisa::port_addr;
 
 /// The address the presence probe reads (a no-fault read, done by the caller).
 pub const PROBE_ADDR: u32 = port_addr(PORT_CONTROL);

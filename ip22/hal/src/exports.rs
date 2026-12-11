@@ -709,15 +709,46 @@ pub unsafe extern "C" fn HalTranslateBusAddress(interface: u32, bus_number: u32,
     }
 }
 
-/// The bus data calls refuse every type ([`bus::bus_data`]): nothing is read or written.
-#[no_mangle]
-pub unsafe extern "C" fn HalGetBusData(ty: u32, bus: u32, slot: u32, _buf: *mut c_void, len: u32) -> u32 {
+/// The Indigo2's EISA interface unit: 0 not probed yet, 1 answered, 2 absent.
+static mut EISA_UNIT: u8 = 0;
+
+/// The slot record of EISA slot `slot` on the Indigo2, read once the interface unit has answered a no-fault probe.
+unsafe fn eisa_slot_record(bus: u32, slot: u32) -> Option<[u8; bus::EISA_SLOT_LEN]> {
+    if board_now() != Board::Indigo2 || bus != 0 {
+        return None;
+    }
+    at_high(|| {
+        let unit = &mut *(&raw mut EISA_UNIT);
+        if *unit == 0 {
+            (*(&raw mut PROBE)).begin();
+            Mmio.read32(ioc2::eisa::EIU_PROBE);
+            *unit = if (*(&raw mut PROBE)).end() { 2 } else { 1 };
+        }
+        if *unit != 1 {
+            return None;
+        }
+        bus::eisa_slot_information(ioc2::eisa::slot_id(&mut Mmio, slot)?)
+    })
+}
+
+/// The slot's ID as an EISA slot record on the Indigo2 and nothing for any other type ([`bus::bus_data`]).
+unsafe fn get_bus_data(ty: u32, bus: u32, slot: u32, buf: *mut c_void, off: u32, len: u32) -> u32 {
+    if ty == bus::EISA_CONFIGURATION && !buf.is_null() {
+        if let Some(rec) = eisa_slot_record(bus, slot) {
+            return bus::copy_out(&rec, off, len, core::slice::from_raw_parts_mut(buf.cast::<u8>(), len as usize));
+        }
+    }
     bus::bus_data(ty, bus, slot, len)
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn HalGetBusDataByOffset(ty: u32, bus: u32, slot: u32, _buf: *mut c_void, _off: u32, len: u32) -> u32 {
-    bus::bus_data(ty, bus, slot, len)
+pub unsafe extern "C" fn HalGetBusData(ty: u32, bus: u32, slot: u32, buf: *mut c_void, len: u32) -> u32 {
+    get_bus_data(ty, bus, slot, buf, 0, len)
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn HalGetBusDataByOffset(ty: u32, bus: u32, slot: u32, buf: *mut c_void, off: u32, len: u32) -> u32 {
+    get_bus_data(ty, bus, slot, buf, off, len)
 }
 
 #[no_mangle]

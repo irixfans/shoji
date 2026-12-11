@@ -614,6 +614,8 @@ pub unsafe extern "C" fn HalTranslateBusAddress(interface: u32, bus_number: u32,
 }
 
 const PCI_CONFIGURATION: u32 = 4;
+/// `INTERFACE_TYPE` Internal: a device on the system board itself.
+const INTERNAL: u32 = 0;
 
 /// Configuration space of the PCI buses, one per Bridge: the other bus data types (EISA, POS, CMOS) do not exist here.
 unsafe fn bus_data(ty: u32, bus: u32, slot: u32, buf: *mut c_void, offset: u32, len: u32, write: bool) -> u32 {
@@ -695,10 +697,12 @@ pub unsafe extern "C" fn HalAdjustResourceList(_list: *mut *mut c_void) -> i32 {
 // ---- interrupts, clock and time ----
 
 #[no_mangle]
-pub unsafe extern "C" fn HalGetInterruptVector(_interface: u32, bus: u32, level: u32, _vector: u32, irql: *mut u8, affinity: *mut u32) -> u32 {
-    trace!("HAL: interrupt vector for bus {} level {} vector {}\n", bus, level, _vector);
-    // HalAssignSlotResources reports the Bridge pin as both level and vector
-    match irq::from_bus_level(&st().platform, bus, level) {
+pub unsafe extern "C" fn HalGetInterruptVector(interface: u32, bus: u32, level: u32, vector: u32, irql: *mut u8, affinity: *mut u32) -> u32 {
+    trace!("HAL: interrupt vector for interface {} bus {} level {} vector {}\n", interface, bus, level, vector);
+    let p = &st().platform;
+    // an Internal interface is a widget that raises its own interrupt; a PCI card's level is the Bridge pin HalAssignSlotResources reported
+    let found = if interface == INTERNAL { irq::from_direct(p, vector) } else { irq::from_bus_level(p, bus, level) };
+    match found {
         Some((v, i)) => {
             *irql = i;
             *affinity = 1;

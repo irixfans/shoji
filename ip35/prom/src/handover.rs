@@ -208,7 +208,7 @@ pub trait Board {
     fn say(&mut self, text: &'static [u8]);
     /// The record page the installer left with the layer, copied into `rec` (`READ_MAX` bytes). False when the image has none.
     fn load_record_page(&mut self, rec: &mut [u8]) -> bool;
-    /// Copies the layer to RAM at `LAYER_PHYS`, `len` bytes, and gives the bytes as RAM holds them.
+    /// Copies the layer to RAM at `LAYER_PHYS`, `len` bytes, and gives the bytes as RAM holds them; empty when the image has fewer.
     fn load_layer(&mut self, len: u32) -> &[u8];
     /// The RAM at `RECORD_PHYS`, `RECORD_MAX` bytes.
     fn record_ram(&mut self) -> &mut [u8];
@@ -255,6 +255,97 @@ impl<T: Copy, const N: usize> Fixed<T, N> {
     }
 }
 
+/// Where the packer keeps the layer in the PROM image: a table of the flash pieces that hold the record page and then the layer
+/// (`tools/pack/layerslot.py`), so the layer can sit in whatever flash the image leaves idle. The table is big-endian bytes that sum to
+/// zero: magic, version, piece count, a zero byte and the balance, then (flash offset, length) per piece.
+pub const SLOT_MAGIC: u32 = u32::from_be_bytes(*b"NTLS");
+pub const SLOT_VERSION: u8 = 1;
+pub const SLOT_PIECES: usize = 8;
+/// The record page's length in the slot; the layer follows it.
+pub const SLOT_PAGE: u32 = READ_MAX as u32;
+
+pub struct Slot {
+    pieces: Fixed<(u32, u32), SLOT_PIECES>,
+}
+
+impl Slot {
+    /// An empty slot, for `read` to fill: the PROM build has no `memcpy`, so a table is not built in a value and moved out.
+    pub fn new() -> Slot {
+        Slot { pieces: Fixed::new() }
+    }
+
+    /// Fills the slot from the table at flash offset `at`; false unless every field and the sum are right.
+    pub fn read(&mut self, flash: &mut dyn FnMut(u32) -> u8, at: u32) -> bool {
+        let mut magic = 0u32;
+        for i in 0..4 {
+            magic = magic << 8 | u32::from(flash(at + i));
+        }
+        let count = flash(at + 5) as usize;
+        if magic != SLOT_MAGIC || flash(at + 4) != SLOT_VERSION || flash(at + 6) != 0 || count == 0 || count > SLOT_PIECES {
+            return false;
+        }
+        let mut sum = 0u8;
+        for i in 0..8 + 8 * count as u32 {
+            sum = sum.wrapping_add(flash(at + i));
+        }
+        if sum != 0 {
+            return false;
+        }
+        for k in 0..count as u32 {
+            let mut word = |o: u32| {
+                let mut v = 0u32;
+                for i in 0..4 {
+                    v = v << 8 | u32::from(flash(at + 8 + 8 * k + o + i));
+                }
+                v
+            };
+            let (off, n) = (word(0), word(4));
+            if n == 0 || off.checked_add(n).is_none() {
+                return false;
+            }
+            self.pieces.push((off, n));
+        }
+        true
+    }
+
+    /// The bytes the pieces hold together.
+    pub fn total(&self) -> u32 {
+        self.pieces.as_slice().iter().fold(0u32, |t, (_, n)| t.saturating_add(*n))
+    }
+
+    /// The flash offset of byte `i` of the slot's contents.
+    fn locate(&self, mut i: u32) -> Option<u32> {
+        for (off, n) in self.pieces.as_slice() {
+            if i < *n {
+                return Some(off + i);
+            }
+            i -= *n;
+        }
+        None
+    }
+
+    /// Fills `out` from byte `from` of the contents; false when the pieces end first.
+    pub fn copy(&self, flash: &mut dyn FnMut(u32) -> u8, from: u32, out: &mut [u8]) -> bool {
+        for (k, b) in out.iter_mut().enumerate() {
+            let Some(at) = self.locate(from.wrapping_add(k as u32)) else { return false };
+            *b = flash(at);
+        }
+        true
+    }
+}
+
+/// The record page of the slot at `table` into `rec`.
+pub fn slot_page(flash: &mut dyn FnMut(u32) -> u8, table: u32, rec: &mut [u8]) -> bool {
+    let mut s = Slot::new();
+    s.read(flash, table) && s.copy(flash, 0, rec)
+}
+
+/// The layer of the slot at `table` into `dst`; false when the slot holds fewer bytes than `dst` after the page.
+pub fn slot_layer(flash: &mut dyn FnMut(u32) -> u8, table: u32, dst: &mut [u8]) -> bool {
+    let mut s = Slot::new();
+    s.read(flash, table) && s.total() >= SLOT_PAGE.saturating_add(dst.len() as u32) && s.copy(flash, SLOT_PAGE, dst)
+}
+
 /// The layer's bytes, its record and the processors it starts, in that order: a processor is never launched at a layer that is
 /// not in RAM, and nothing is written to the node before every check has passed.
 pub fn hand_over<B: Board>(b: &mut B, no_layer: &'static [u8], bad_layer: &'static [u8], no_ram: &'static [u8], full: &'static [u8]) -> Outcome {
@@ -291,7 +382,8 @@ pub fn hand_over<B: Board>(b: &mut B, no_layer: &'static [u8], bad_layer: &'stat
         b.say(no_ram);
         return Outcome::Refused(Why::NoRam);
     }
-    if sum32(b.load_layer(h.layer_len)) != h.layer_sum {
+    let layer = b.load_layer(h.layer_len);
+    if layer.len() != h.layer_len as usize || sum32(layer) != h.layer_sum {
         b.say(bad_layer);
         return Outcome::Refused(Why::BadLayer);
     }
@@ -413,7 +505,7 @@ mod common_tests {
         fn load_layer(&mut self, len: u32) -> &[u8] {
             self.log.push("load layer".into());
             self.layer_in_ram = true;
-            &self.layer[..len as usize]
+            &self.layer[..(len as usize).min(self.layer.len())]
         }
         fn record_ram(&mut self) -> &mut [u8] {
             self.log.push("record".into());
@@ -604,6 +696,155 @@ mod common_tests {
         assert!(b.0.said(&FULL));
         assert!(!b.0.log.iter().any(|l| l.starts_with("launch") || l.starts_with("enter")));
     }
+
+    /// The table the packer writes for `pieces`: `tools/pack/layerslot.py`'s `table`.
+    fn table_for(pieces: &[(u32, u32)]) -> Vec<u8> {
+        let mut t = Vec::new();
+        t.extend_from_slice(b"NTLS");
+        t.extend_from_slice(&[1, pieces.len() as u8, 0, 0]);
+        for (off, n) in pieces {
+            t.extend_from_slice(&off.to_be_bytes());
+            t.extend_from_slice(&n.to_be_bytes());
+        }
+        t[7] = 0u8.wrapping_sub(t.iter().fold(0u8, |s, b| s.wrapping_add(*b)));
+        t
+    }
+
+    /// A flash with the table at `at` and the record page and layer cut into the pieces, which sit apart from each other.
+    fn flash_with(layer: &[u8], at: usize, cuts: &[u32]) -> Vec<u8> {
+        let mut blob = page_for(layer)[..SLOT_PAGE as usize].to_vec();
+        blob.extend_from_slice(layer);
+        let mut flash = std::vec![0xffu8; 0x4_0000];
+        let (mut pieces, mut from, mut place) = (Vec::new(), 0usize, 0x1_0000u32);
+        for cut in cuts.iter().map(|c| *c as usize).chain([blob.len()]) {
+            flash[place as usize..place as usize + (cut - from)].copy_from_slice(&blob[from..cut]);
+            pieces.push((place, (cut - from) as u32));
+            from = cut;
+            place += 0x8000;
+        }
+        let t = table_for(&pieces);
+        flash[at..at + t.len()].copy_from_slice(&t);
+        flash
+    }
+
+    fn reader(flash: &[u8]) -> impl FnMut(u32) -> u8 + '_ {
+        move |o| flash[o as usize]
+    }
+
+    #[test]
+    fn the_packers_table_for_two_pieces_reads_back() {
+        // the bytes tools/pack/test_layerslot.py asserts its table for the same pieces is
+        let golden: [u8; 24] = [0x4e, 0x54, 0x4c, 0x53, 1, 2, 0, 0xa7, 0, 5, 0xc0, 0, 0, 0, 3, 0, 0, 7, 0, 0, 0, 0, 0x12, 0x34];
+        assert_eq!(table_for(&[(0x5c000, 0x300), (0x70000, 0x1234)]), golden);
+        let mut flash = std::vec![0xffu8; 0x100];
+        flash[0x20..0x38].copy_from_slice(&golden);
+        let mut s = Slot::new();
+        assert!(s.read(&mut reader(&flash), 0x20));
+        assert_eq!(s.total(), 0x300 + 0x1234);
+        assert_eq!((s.locate(0), s.locate(0x2ff), s.locate(0x300), s.locate(0x1533), s.locate(0x1534)), (Some(0x5c000), Some(0x5c2ff), Some(0x70000), Some(0x71233), None));
+    }
+
+    #[test]
+    fn a_table_that_is_not_whole_is_not_read() {
+        let good = table_for(&[(0x1000, 0x40), (0x2000, 0x40)]);
+        let read = |t: &[u8]| {
+            let mut flash = std::vec![0xffu8; 0x100];
+            flash[..t.len()].copy_from_slice(t);
+            Slot::new().read(&mut reader(&flash), 0)
+        };
+        assert!(read(&good));
+        for i in 0..good.len() {
+            let mut bad = good.clone();
+            bad[i] ^= 0x10;
+            assert!(!read(&bad), "byte {i}");
+        }
+        assert!(!read(&table_for(&[])), "no pieces");
+        assert!(!read(&table_for(&[(0, 0x40); SLOT_PIECES + 1])), "too many pieces");
+        assert!(read(&table_for(&[(0, 0x40); SLOT_PIECES])));
+        assert!(!read(&table_for(&[(0x1000, 0)])), "an empty piece");
+        assert!(!read(&table_for(&[(0xffff_fff0, 0x20)])), "a piece that runs off the end of the offsets");
+        assert!(!read(&[0xff; 80]), "erased flash");
+    }
+
+    #[test]
+    fn the_record_page_and_layer_come_out_of_pieces_that_cut_them_anywhere() {
+        let layer = layer_bytes(5000);
+        // the first cut falls inside the record page, the second inside the layer
+        let flash = flash_with(&layer, 0x300, &[100, 0x200, 3000]);
+        let mut page = std::vec![0u8; READ_MAX];
+        assert!(slot_page(&mut reader(&flash), 0x300, &mut page));
+        assert_eq!(page, page_for(&layer)[..READ_MAX]);
+        assert_eq!(read_header(&page).map(|h| (h.layer_len, h.layer_sum)), Some((5000, chainload::saved::sum32(&layer))));
+        let mut out = std::vec![0u8; 5000];
+        assert!(slot_layer(&mut reader(&flash), 0x300, &mut out));
+        assert_eq!(out, layer);
+    }
+
+    #[test]
+    fn a_slot_shorter_than_the_record_says_gives_no_layer() {
+        let layer = layer_bytes(5000);
+        let flash = flash_with(&layer, 0, &[]);
+        let mut out = std::vec![0u8; 5001];
+        assert!(!slot_layer(&mut reader(&flash), 0, &mut out));
+        let mut none = std::vec![0u8; 4];
+        assert!(!slot_layer(&mut reader(&[0xff; 0x100]), 0, &mut none), "erased flash holds no slot");
+        assert!(!slot_page(&mut reader(&[0xff; 0x100]), 0, &mut none));
+    }
+
+    /// The slot as a board reads it: the record page and the layer out of flash through the shared readers.
+    struct Slotted(Mock, Vec<u8>, Vec<u8>);
+    impl Board for Slotted {
+        const BOARD: u8 = 27;
+        fn say(&mut self, t: &'static [u8]) { self.0.say(t) }
+        fn load_record_page(&mut self, r: &mut [u8]) -> bool { slot_page(&mut reader(&self.1), 0x300, r) }
+        fn load_layer(&mut self, l: u32) -> &[u8] {
+            self.0.log.push("load layer".into());
+            self.0.layer_in_ram = true;
+            self.2 = std::vec![0u8; l as usize];
+            if !slot_layer(&mut reader(&self.1), 0x300, &mut self.2) {
+                self.2.clear();
+            }
+            &self.2
+        }
+        fn record_ram(&mut self) -> &mut [u8] { self.0.record_ram() }
+        fn regs(&mut self, o: &mut dyn FnMut(u64, u64)) { self.0.regs(o) }
+        fn ranges(&mut self, o: &mut dyn FnMut(u32, u32)) { self.0.ranges(o) }
+        fn others(&mut self, o: &mut dyn FnMut(u64, u64)) { self.0.others(o) }
+        fn launch(&mut self, n: u64, p: u64, e: u64, a: u64) { self.0.launch(n, p, e, a) }
+        fn enter(&mut self, e: u32, a: u32) { self.0.enter(e, a) }
+    }
+
+    #[test]
+    fn a_layer_held_in_a_slot_is_entered_and_one_damaged_there_is_not() {
+        let layer = layer_bytes(5000);
+        let mut b = Slotted(Mock::new(&layer), flash_with(&layer, 0x300, &[100, 3000]), Vec::new());
+        assert_eq!(hand_over(&mut b, &NO_LAYER, &BAD_LAYER, &NO_RAM, &FULL), Outcome::Entered);
+        let mut b = Slotted(Mock::new(&layer), flash_with(&layer, 0x300, &[100, 3000]), Vec::new());
+        b.1[0x1_8000 + SLOT_PAGE as usize + 7 - 100] ^= 1;
+        assert_eq!(hand_over(&mut b, &NO_LAYER, &BAD_LAYER, &NO_RAM, &FULL), Outcome::Refused(Why::BadLayer));
+        assert!(!b.0.log.iter().any(|l| l == "record" || l.starts_with("launch") || l.starts_with("enter")), "{:?}", b.0.log);
+        let mut b = Slotted(Mock::new(&layer), std::vec![0xffu8; 0x4_0000], Vec::new());
+        assert_eq!(hand_over(&mut b, &NO_LAYER, &BAD_LAYER, &NO_RAM, &FULL), Outcome::Refused(Why::NoLayer));
+    }
+
+    #[test]
+    fn a_board_that_has_no_bytes_for_the_layer_is_refused_even_when_the_sum_is_zero() {
+        // the byte sum of an empty layer is zero, which a record of all-zero bytes also claims
+        let layer = std::vec![0u8; 64];
+        let mut m = Mock::new(&layer);
+        m.layer.clear();
+        assert_eq!(go(&mut m), Outcome::Refused(Why::BadLayer));
+        assert!(!m.log.iter().any(|l| l == "record" || l.starts_with("enter")), "{:?}", m.log);
+    }
+
+    #[test]
+    fn the_packers_record_page_is_a_record_the_hand_over_believes() {
+        // tools/pack/test_layerslot.py asserts `record_page("ip27", layer)` begins with these bytes for the same 64-byte layer
+        let mut page = std::vec![0u8; READ_MAX];
+        page[..30].copy_from_slice(&[0x4e, 0x54, 0x43, 0x4c, 0x01, 0x1b, 0x00, 0x00, 0xa0, 0x41, 0x10, 0x00, 0xa0, 0x06, 0x00, 0x00, 0x00, 0x41, 0x10, 0x00, 0x00, 0x00, 0x00, 0x40, 0x00, 0x00, 0x1c, 0xe0, 0x00, 0x8f]);
+        let layer = layer_bytes(64);
+        assert_eq!(read_header(&page), Some(Header { entry: ENTRY, stack: STACK, layer_at: LAYER_PHYS, layer_len: 64, layer_sum: sum32(&layer) }));
+    }
 }
 
 // ---- the board: Origin 300, 350, Fuel and Tezro
@@ -653,9 +894,9 @@ mod board {
     const PI1_OFFSET: u64 = 0x20_0000;
     const CPU_NUM: u64 = 0x20;
     const CPU_PRESENT_A: u64 = 0x40;
-    /// Where the installer leaves the record page and the layer after it: the tail of the stock payload
-    /// (`chainload::ip35::BLOB_FLASH`), outside the byte sum. Inferred to stay the slot until the packer places the layer itself.
-    const BLOB_FLASH: u64 = 0x16_8800;
+    /// Where `tools/pack/layerslot.py` writes the slot table (`SLOT_TABLE` there): in the gap between the payload's end, `0x1686a8`,
+    /// and the chain loader's tail slot at `0x168800`.
+    const SLOT_TABLE: u32 = 0x16_86c0;
     const BOARD_IP35: u8 = 35;
 
     pub struct Ip35;
@@ -665,25 +906,23 @@ mod board {
         unsafe { core::slice::from_raw_parts_mut((RAM + u64::from(phys)) as *mut u8, len) }
     }
 
+    fn flash(off: u32) -> u8 {
+        unsafe { rd_flash8(FLASH + u64::from(off)) }
+    }
+
     impl Board for Ip35 {
         const BOARD: u8 = BOARD_IP35;
         fn say(&mut self, text: &'static [u8]) {
             unsafe { printf(text.as_ptr() as u64) };
         }
         fn load_record_page(&mut self, rec: &mut [u8]) -> bool {
-            for (i, b) in rec.iter_mut().enumerate() {
-                *b = unsafe { rd_flash8(FLASH + BLOB_FLASH + i as u64) };
-            }
-            true
+            slot_page(&mut flash, SLOT_TABLE, rec)
         }
         fn load_layer(&mut self, len: u32) -> &[u8] {
             // dirty lines the PROM left over the staging area would be written back over what is stored uncached next
             unsafe { flush_scache() };
             let dst = ram(LAYER_PHYS, len as usize);
-            for (i, b) in dst.iter_mut().enumerate() {
-                *b = unsafe { rd_flash8(FLASH + BLOB_FLASH + RECORD_MAX as u64 + i as u64) };
-            }
-            dst
+            if slot_layer(&mut flash, SLOT_TABLE, dst) { dst } else { &[] }
         }
         fn record_ram(&mut self) -> &mut [u8] {
             ram(RECORD_PHYS, RECORD_MAX)

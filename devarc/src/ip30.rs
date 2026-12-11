@@ -80,13 +80,39 @@ const DIRECT_OFFSET_WRAPPED: u32 = 8;
 
 // Status.BEV set, ERL clear, CU1 on for the loaders' FPU probe; exceptions land in flash. The
 // stack sits at the top of the firmware's RAM, which .bss leaves free below it.
+#[cfg(not(feature = "chain"))]
 const STATUS_HI: u32 = 0x2040;
+// Chained behind the PROM, BEV is clear: exceptions land in RAM vectors the stage installs, not in the PROM's flash.
+#[cfg(feature = "chain")]
+const STATUS_HI: u32 = 0x2000;
+const CHAIN: u32 = cfg!(feature = "chain") as u32;
 
 global_asm!(
     ".set noreorder",
     ".section .text.reset,\"ax\"",
     ".globl _start",
     "_start:",
+    // Chained, the PROM's reset path has run: banks wrapped, the other processor parked, the console up. It enters with a stack in RAM
+    // not yet this stage's, so the stage takes its own and clears its data.
+    ".if {chain}",
+    "  .set mips3",
+    "  lui $8, {status}",
+    "  mtc0 $8, $12",
+    "  nop", "  nop", "  nop", "  nop",
+    "  lui $29, 0xa006",
+    "  lui $9, %hi(__bss_start)",
+    "  addiu $9, $9, %lo(__bss_start)",
+    "  lui $10, %hi(__bss_end)",
+    "  addiu $10, $10, %lo(__bss_end)",
+    "5: sltu $11, $9, $10",
+    "  beqz $11, 6f",
+    "  nop",
+    "  sw $zero, 0($9)",
+    "  b 5b",
+    "  addiu $9, $9, 4",
+    "6: j fw_main",
+    "  nop",
+    ".else",
     "  mtc0 $zero, $13",
     "  lui $8, {status}",
     "  mtc0 $8, $12",
@@ -192,6 +218,12 @@ global_asm!(
     "  nop", "  nop", "  nop", "  nop",
     "  jr $9",
     "  nop",
+    ".endif",
+    ".if {chain}",
+    ".text",
+    ".globl fw_exc",
+    "fw_exc:",
+    ".else",
     ".section .text.exc200,\"ax\"",
     "  j fw_exception",
     "  lui $29, 0xa005",
@@ -204,6 +236,7 @@ global_asm!(
     // The general exception vector recovers from one guarded load: a bus error at `probe_lw` resumes
     // at `probe_fail`, as the PROM and the kernels treat a fault on an empty slot as "absent".
     ".section .text.exc380,\"ax\"",
+    ".endif",
     "  mfc0 $26, $14",
     "  lui $27, %hi(probe_lw)",
     "  addiu $27, $27, %lo(probe_lw)",
@@ -231,6 +264,33 @@ global_asm!(
     "  nop", "  nop", "  nop", "  nop",
     "  jr $31",
     "  dsrl32 $3, $2, 0",
+    // heart_ld(addr) -> u64 and heart_sd(addr, value): one doubleword through KSEG1, which needs Status.KX as heart_status does.
+    ".globl heart_ld",
+    "heart_ld:",
+    "  lui $8, {status}",
+    "  ori $9, $8, 0x80",
+    "  mtc0 $9, $12",
+    "  nop", "  nop", "  nop", "  nop",
+    "  ld $2, 0($4)",
+    "  mtc0 $8, $12",
+    "  nop", "  nop", "  nop", "  nop",
+    "  jr $31",
+    "  dsrl32 $3, $2, 0",
+    ".globl heart_sd",
+    "heart_sd:",
+    "  lui $8, {status}",
+    "  ori $9, $8, 0x80",
+    "  mtc0 $9, $12",
+    "  nop", "  nop", "  nop", "  nop",
+    "  dsll32 $10, $7, 0",
+    "  dsll32 $11, $6, 0",
+    "  dsrl32 $11, $11, 0",
+    "  or $10, $10, $11",
+    "  sd $10, 0($4)",
+    "  mtc0 $8, $12",
+    "  nop", "  nop", "  nop", "  nop",
+    "  jr $31",
+    "  nop",
     ".globl probe_read",
     "probe_read:",
     "probe_lw:",
@@ -242,6 +302,7 @@ global_asm!(
     "  jr $31",
     "  li $3, 1",
     status = const STATUS_HI,
+    chain = const CHAIN,
     prid_hi = const HEART_PRID >> 16,
     status_hi = const HEART_STATUS >> 16,
     status_lo = const HEART_STATUS & 0xffff,
@@ -254,6 +315,28 @@ unsafe extern "C" {
     fn probe_read(addr: u32) -> u64;
     /// HEART's status word as a little-endian processor reads it.
     fn heart_status() -> u64;
+    fn heart_ld(addr: u32) -> u64;
+    fn heart_sd(addr: u32, v: u64);
+}
+
+/// HEART's doublewords through KSEG1, for the widget-error protocol.
+struct StageHeart;
+
+impl mmio::Io for StageHeart {
+    fn io_read(&mut self, pa: u64, bytes: u8) -> u64 {
+        assert!(bytes == 8 && pa < 0x2000_0000);
+        unsafe { heart_ld(0xa000_0000 | pa as u32) }
+    }
+    fn io_write(&mut self, pa: u64, bytes: u8, v: u64) {
+        assert!(bytes == 8 && pa < 0x2000_0000);
+        unsafe { heart_sd(0xa000_0000 | pa as u32, v) }
+    }
+    fn sync(&mut self) {}
+}
+
+/// A load from a widget that may be empty: a bus error, or the error HEART latches for a read nothing answered, both mean `None`.
+fn widget_read(addr: u32) -> Option<u32> {
+    heart::guarded_access(&mut StageHeart, |_| guarded_read(addr))
 }
 
 /// Processors HEART found: one present bit each in status bits 7:4 (software expectation: the PROM and the IRIX kernel
@@ -287,6 +370,95 @@ extern "C" fn fw_exception() -> ! {
     loop {}
 }
 
+// ---- entered from the PROM's hand-over
+
+/// The RAM the PROM's record describes and how the memory list covers it: the first 256 MiB are one block with HEART's registers
+/// carved out of it (they answer in place of the RAM that wrapped under them), and the rest is a block of its own.
+#[cfg(feature = "chain")]
+struct Chained {
+    /// Bytes from physical 0 that the bank descriptors cover without a gap.
+    total: u64,
+    /// The part below the first 256 MiB's end, which the stage's own pointers reach.
+    low: u32,
+}
+
+#[cfg(feature = "chain")]
+const FIRST_BLOCK: u64 = 256 << 20;
+
+#[cfg(feature = "chain")]
+impl Chained {
+    /// The memory list's layout: the stage's pages, the staged image, HEART's window when RAM runs over it, and RAM past the
+    /// first block described too, as free, for NT to use (`MemMap::rebuild` cuts it at the KSEG0 boundary).
+    fn layout(&self) -> Layout {
+        let mut fixed = [(0, 0, 0); 8];
+        fixed[0] = (0, 1, EXCEPTION_BLOCK);
+        fixed[1] = (1, 2, SYSTEM_PARAMETER_BLOCK);
+        fixed[2] = (PERMANENT_PAGES.0, PERMANENT_PAGES.1, FIRMWARE_PERMANENT);
+        fixed[3] = (PERMANENT_PAGES.1, FIRMWARE_END_PAGE, FIRMWARE_TEMPORARY);
+        fixed[4] = (chainload::ip30::STAGING_PAGES.0, chainload::ip30::STAGING_PAGES.1, FIRMWARE_PERMANENT);
+        let mut nfixed = 5;
+        let first = self.total.min(FIRST_BLOCK);
+        if first > u64::from(RAM_LIMIT) {
+            fixed[5] = (RAM_LIMIT >> 12, (FIRST_BLOCK >> 12) as u32, FIRMWARE_PERMANENT);
+            nfixed = 6;
+        }
+        let rest = self.total.saturating_sub(FIRST_BLOCK);
+        Layout {
+            ram_pages: (first >> 12) as u32,
+            ram_cap_pages: (self.total >> 12) as u32,
+            fixed,
+            nfixed,
+            extra: if rest == 0 { (0, 0) } else { ((FIRST_BLOCK >> 12) as u32, (rest >> 12) as u32) },
+        }
+    }
+}
+
+/// The flash vectors are the PROM's own, so BEV is clear and each RAM vector jumps to `fw_exc`.
+#[cfg(feature = "chain")]
+fn install_vectors() {
+    unsafe extern "C" {
+        fn fw_exc();
+    }
+    let target = fw_exc as *const () as usize as u32;
+    // lui k0, hi; ori k0, k0, lo; jr k0; nop
+    let code = [0x3c1a_0000 | target >> 16, 0x375a_0000 | target & 0xffff, 0x0340_0008, 0];
+    for vec in [0xa000_0000u32, 0xa000_0080, 0xa000_0100, 0xa000_0180] {
+        for (i, w) in code.iter().enumerate() {
+            unsafe { write_volatile((vec + 4 * i as u32) as *mut u32, *w) };
+        }
+    }
+}
+
+/// The saved-data record the PROM wrote, read a byte at a time so either order's reader agrees, and the RAM it describes.
+#[cfg(feature = "chain")]
+fn chained_ram() -> Option<Chained> {
+    let base = 0xa000_0000 | chainload::ip30::RECORD_PHYS;
+    static COPY: Global<[u8; chainload::saved::MAX]> = Global::new([0; chainload::saved::MAX]);
+    let copy = COPY.m();
+    for (i, b) in copy.iter_mut().enumerate() {
+        *b = unsafe { read_volatile((base + i as u32) as *const u8) };
+    }
+    let r = match chainload::saved::Record::parse(copy) {
+        Ok(r) if r.board == chainload::saved::Board::Ip30 as u8 => r,
+        Ok(r) => {
+            arcfw::p!("saved record is for board {}, not an Octane: halted\n", r.board);
+            return None;
+        }
+        Err(e) => {
+            arcfw::p!("saved record refused: {:?}\n", e);
+            return None;
+        }
+    };
+    let total = r.ram_from_zero(|k| k == chainload::ip30::MEMORY_FREE);
+    arcfw::p!("entered from the PROM: layer {} bytes, RAM {} MiB from its bank descriptors\n", r.header.layer_len, total >> 20);
+    // RAM that answers must reach HEART's registers, which the model puts over the wrapped first bank
+    if total < (16 << 20) || guarded_read(0xa000_0000 + (total.min(FIRST_BLOCK) as u32).min(RAM_LIMIT) - 4).is_none() {
+        pr("the record's RAM does not answer: halted\n");
+        return None;
+    }
+    Some(Chained { total, low: total.min(u64::from(RAM_LIMIT)) as u32 })
+}
+
 // ---- CPU and window helpers
 
 fn count() -> u32 {
@@ -314,6 +486,7 @@ unsafe fn bridge32(off: u32, v: u32) {
 /// reset in big-endian system mode, so this runs first and with the big-endian lanes (registers at
 /// slot offset 4, byte-swapped); once SYS_END is clear the model answers at the slot offset. Swap
 /// bits first, SYS_END last.
+#[cfg_attr(feature = "chain", allow(dead_code))]
 unsafe fn hand_off_bridge() {
     unsafe { hand_off_bridge_at(VA_BRIDGE) }
 }
@@ -420,7 +593,7 @@ fn probe_expansions() -> [Option<Expansion>; 2] {
     let mut n = 0;
     for widget in (9..=MODULE_WIDGET).rev() {
         let base = widget_va(widget);
-        let Some(raw) = guarded_read(base + 4) else { continue };
+        let Some(raw) = widget_read(base + 4) else { continue };
         // out of reset a Bridge is in big-endian system mode: its word at offset 4 reads byte-swapped
         if !is_bridge(raw.swap_bytes()) {
             continue;
@@ -587,6 +760,7 @@ fn trim(id: &[u8]) -> &str {
 
 /// Bytes of RAM the bank descriptors describe once wrapped, below HEART's registers: bank sizes
 /// are `(field + 1) * 32 MiB` (software expectation: Linux and OpenBSD), summed over valid banks.
+#[cfg_attr(feature = "chain", allow(dead_code))]
 fn ram_from_banks() -> u32 {
     let mut total = 0u64;
     for i in 0..4 {
@@ -665,7 +839,7 @@ fn start_vpro() -> Option<odsy::display::Config> {
 fn find_impact() -> Option<mgras::display::Config> {
     for (_, widget) in XIO_SLOTS {
         let phys = 0x1000_0000 + (widget << 24);
-        let Some(raw) = guarded_read(0xa000_0000 | phys | 4) else { continue };
+        let Some(raw) = widget_read(0xa000_0000 | phys | 4) else { continue };
         if !(mgras::Identity::decode(raw).is_impact() || mgras::Identity::decode(raw.swap_bytes()).is_impact()) {
             continue;
         }
@@ -682,6 +856,10 @@ fn find_impact() -> Option<mgras::display::Config> {
 
 fn boot() -> ! {
     let plat = PLAT.m();
+    // Chained, the PROM did the Bridge hand-off, the direct map and the IOC3's set-up (a second hand-off would misread the Bridge).
+    #[cfg(feature = "chain")]
+    install_vectors();
+    #[cfg(not(feature = "chain"))]
     unsafe {
         hand_off_bridge();
         // the direct map: HEART's widget, offset the wrapped bank
@@ -697,7 +875,16 @@ fn boot() -> ! {
     fw::set_hooks(DevServices::for_platform(PLAT.m()), STORE.m());
     pr("\ndevarc: bring-up and diagnostics firmware\n");
 
-    *RAM.m() = ram_from_banks();
+    #[cfg(not(feature = "chain"))]
+    {
+        *RAM.m() = ram_from_banks();
+    }
+    #[cfg(feature = "chain")]
+    let chained = {
+        let Some(c) = chained_ram() else { loop {} };
+        *RAM.m() = c.low;
+        c
+    };
     arcfw::p!("board {}, CPU {}, RAM {} MiB\n", NAME, cpu_name(), plat_ram() >> 20);
     arcfw::p!("HEART: {} processor(s)\n", cpu_count());
     if guarded_read(0xa000_0000 + plat_ram().saturating_sub(4)).is_none() || plat_ram() < (16 << 20) {
@@ -806,23 +993,30 @@ fn boot() -> ! {
     plat.ndisks = nfound;
 
     let st = fw::stage();
-    let ram = fw::plat().ram_map();
-    st.layout = Layout {
-        ram_pages: ram.ram_pages,
-        ram_cap_pages: RAM_CAP_PAGES,
-        fixed: [
-            (0, 1, EXCEPTION_BLOCK),
-            (1, 2, SYSTEM_PARAMETER_BLOCK),
-            (PERMANENT_PAGES.0, PERMANENT_PAGES.1, FIRMWARE_PERMANENT),
-            (PERMANENT_PAGES.1, FIRMWARE_END_PAGE, FIRMWARE_TEMPORARY),
-            (0, 0, 0),
-            (0, 0, 0),
-            (0, 0, 0),
-            (0, 0, 0),
-        ],
-        nfixed: 4,
-        extra: (0, 0),
-    };
+    #[cfg(not(feature = "chain"))]
+    {
+        let ram = fw::plat().ram_map();
+        st.layout = Layout {
+            ram_pages: ram.ram_pages,
+            ram_cap_pages: RAM_CAP_PAGES,
+            fixed: [
+                (0, 1, EXCEPTION_BLOCK),
+                (1, 2, SYSTEM_PARAMETER_BLOCK),
+                (PERMANENT_PAGES.0, PERMANENT_PAGES.1, FIRMWARE_PERMANENT),
+                (PERMANENT_PAGES.1, FIRMWARE_END_PAGE, FIRMWARE_TEMPORARY),
+                (0, 0, 0),
+                (0, 0, 0),
+                (0, 0, 0),
+                (0, 0, 0),
+            ],
+            nfixed: 4,
+            extra: (0, 0),
+        };
+    }
+    #[cfg(feature = "chain")]
+    {
+        st.layout = chained.layout();
+    }
     build_tree(st, &found[..nfound], mask, &expansions, display, vga);
 
     // the environment lives in RAM: the IP30 PROM keeps its own in the DS1687 NVRAM, in a layout nobody has read

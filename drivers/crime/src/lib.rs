@@ -19,7 +19,9 @@ use core::ptr;
 use core::slice;
 
 use crime::probe;
-use crime::gdi::{load_tile_table, RegsReply, TileMem, IOCTL_FLUSH, IOCTL_PROBE, IOCTL_REGS, IOCTL_SAY, RE_BASE, RE_WINDOW, TEX_POOL_TILES};
+use crime::gdi::{load_tile_table, RegsReply, TileMem, IOCTL_FLUSH, IOCTL_PROBE, IOCTL_REGS, RE_BASE, RE_WINDOW, TEX_POOL_TILES};
+#[cfg(feature = "test-hooks")]
+use crime::gdi::IOCTL_SAY;
 use crime::tri::load_depth_table;
 use crime::nt_io::{Pool, Window};
 use crime::refresh::{self, Refresher};
@@ -29,6 +31,7 @@ use nt_bindings::kernel as nk;
 use nt_bindings::videoport as vp;
 use nt_mem as _;
 
+#[cfg(feature = "test-hooks")]
 extern "C" {
     fn HalDisplayString(s: *const u8);
 }
@@ -575,6 +578,8 @@ unsafe extern "C" fn start_io(e: vp::PVOID, rp: vp::PVIDEO_REQUEST_PACKET) -> vp
             Some(m) => vp::VideoPortUnmapMemory(e, m.RequestedVirtualAddress, ptr::null_mut()),
             None => too_small,
         },
+        // the display driver's console line is a bench aid: a ship miniport does not take it
+        #[cfg(feature = "test-hooks")]
         IOCTL_SAY => {
             // the display driver's line for the serial console; the HAL takes the screen to print it
             let mut line = [0u8; 128];

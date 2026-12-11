@@ -281,7 +281,7 @@ unsafe extern "C" fn start_io(e: vp::PVOID, rp: vp::PVIDEO_REQUEST_PACKET) -> vp
             }
             None => too_small,
         },
-        // none reported: gr2.dll declines the pointer, so the engine draws it into the mirror
+        // none reported: gr2.dll programs VC1's cursor itself, and the engine draws the pointer when it declines
         vp::K_IOCTL_VIDEO_QUERY_POINTER_CAPABILITIES => match out_buf::<vp::VIDEO_POINTER_CAPABILITIES>(r) {
             Some(p) => {
                 *p = core::mem::zeroed();

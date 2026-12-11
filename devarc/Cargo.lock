@@ -45,6 +45,7 @@ dependencies = [
  "cmd-core",
  "ds1386",
  "gr2",
+ "heart",
  "hpc3",
  "hub",
  "ioc4",
@@ -53,6 +54,7 @@ dependencies = [
  "mc",
  "mgras",
  "mmio",
+ "ndis-eth",
  "newport",
  "nodeflash",
  "odsy",
@@ -101,6 +103,13 @@ version = "0.0.0"
 [[package]]
 name = "hal-display"
 version = "0.0.0"
+
+[[package]]
+name = "heart"
+version = "0.0.0"
+dependencies = [
+ "mmio",
+]
 
 [[package]]
 name = "hpc3"
@@ -178,6 +187,10 @@ version = "0.0.0"
 dependencies = [
  "mips-cpu",
 ]
+
+[[package]]
+name = "ndis-eth"
+version = "0.0.0"
 
 [[package]]
 name = "newport"

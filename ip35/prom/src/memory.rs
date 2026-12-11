@@ -1,5 +1,5 @@
 //! The memory subsystem (see subsystems.tsv): the pattern fills and checks of the memory test, the DIMM and syndrome
-//! text of its reports and two small helpers. Scenarios are in tools/ip27prom-diff/scenarios_ip35_memory1.py.
+//! text of its reports and two small helpers. Scenarios are in tools/promdiff/scenarios_ip35_memory1.py.
 
 use core::arch::asm;
 use core::mem::MaybeUninit;

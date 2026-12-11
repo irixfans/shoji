@@ -66,7 +66,12 @@ origin/main)`: the steps of `check`, with each PROM step (`ip27prom`,
 since the merge base, the working tree included, touches a file that PROM's
 build or differential reads, plus `images` when it touches a crate, a driver
 or a port's HAL. Every step runs when the diff cannot be computed or the build
-scripts changed.
+scripts changed. A PROM step that runs also runs its differential scenarios against
+SGI's image: each `*PROM_PAYLOAD` variable that is not set defaults to the image in
+Launcher's test bench (`/path/to/nvme/origami/testbench/<machine>/`, `TESTBENCH`
+moves it; [the harness README](tools/promdiff/README.md#payloads) lists the files),
+so no extra environment is needed. A variable that is set wins; set to nothing it skips
+that PROM's scenarios.
 
 The kits are not in this repository. `images` unpacks them from the `NT_KITS`
 mirror, or runs in a private kits image (`NT_KITS=... tools/build kits-image`)

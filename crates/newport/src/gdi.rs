@@ -80,13 +80,9 @@ impl<B: Block + Counting> Gdi<B> {
         Gdi { rex, accel, cursor, shapes: 0, moves: 0, declined: 0, cmap_rev: None, depth: Depth::Ci8 }
     }
 
-    /// The mode set's depth. In 24-bit RGB only the fill stays on the engine (colour from `COLORI`, REX3 specification table 7);
-    /// the copy and stipple setup at draw depth 24 and the cursor's colours there are unknown, so those calls are written from the mirror.
+    /// The mode set's depth. At 24 bits the engine draws with the shipped X server's sequences (newport `devices/rex3/colour-and-patterns.md`).
     pub fn with_depth(mut self, depth: Depth) -> Self {
         self.depth = depth;
-        if depth != Depth::Ci8 {
-            self.accel = Accel { fill: self.accel.fill, ..Accel::NONE };
-        }
         self
     }
 
@@ -233,7 +229,7 @@ impl<B: Block + Counting> Chip for Gdi<B> {
             return false;
         }
         let rex = &mut self.rex;
-        rex.state(reg::DRAWMODE1, HOST_DRAWMODE1);
+        rex.state(reg::DRAWMODE1, self.depth.host_drawmode1());
         rex.state(reg::DRAWMODE0, dm0::SCR2SCR | BLOCK);
         rex.set(reg::XYSTARTI, xy(src.x, src.y));
         rex.set(reg::XYENDI, xy(src.x + dst.width() as i32 - 1, src.y + dst.height() as i32 - 1));
@@ -246,9 +242,9 @@ impl<B: Block + Counting> Chip for Gdi<B> {
             return false;
         }
         let rex = &mut self.rex;
-        rex.state(reg::DRAWMODE1, HOST_DRAWMODE1);
-        rex.state(reg::COLORI, color);
-        rex.state(reg::DRAWMODE0, dm0::DRAW | dm0::BLOCK | dm0::STOP_X | dm0::EN_ZPATTERN);
+        rex.state(reg::DRAWMODE1, self.depth.host_drawmode1());
+        rex.state(reg::COLORI, self.depth.fill_color(color));
+        rex.state(reg::DRAWMODE0, self.depth.stipple_drawmode0());
         for g in glyphs {
             if g.w == 0 {
                 return false;
@@ -515,14 +511,52 @@ mod tests {
     }
 
     #[test]
-    fn in_24_bit_rgb_the_engine_is_never_asked_to_draw_what_the_head_cannot_vouch_for() {
+    fn in_24_bit_rgb_a_copy_is_the_x_servers_screen_to_screen_block_with_the_destination_offset() {
         let mut g = head(Lanes::Fixed, Accel::ALL).with_depth(Depth::Rgb24);
-        assert!(!g.copy(Point { x: 0, y: 0 }, Rect::new(8, 8, 16, 16)));
+        assert!(g.copy(Point { x: 300, y: 400 }, Rect::new(10, 20, 74, 84)));
+        let w = writes(&g);
+        assert!(w.contains(&(reg::DRAWMODE1, 0x3000_f319)));
+        assert!(w.contains(&(reg::DRAWMODE0, 0x327)));
+        assert!(w.contains(&(reg::XYSTARTI, 300 << 16 | 400)) && w.contains(&(reg::XYENDI, 363 << 16 | 463)));
+        assert_eq!(w.last(), Some(&(reg::XYMOVE | 0x800, 0xfede_fe84)));
+        assert!(!w.iter().any(|x| x.0 == reg::COLORI || x.0 == reg::COLORBACK), "a copy takes no colour register");
+    }
+
+    #[test]
+    fn in_24_bit_rgb_a_glyph_is_a_transparent_stipple_of_the_packed_colour_with_red_in_the_low_byte() {
+        let mut g = head(Lanes::Fixed, Accel::ALL).with_depth(Depth::Rgb24);
+        let bits = [0x80u8, 0x00, 0x01, 0x80];
+        let mut it = [Glyph { x: 5, y: 7, w: 9, h: 2, pitch: 2, bits: &bits }].into_iter();
+        // a mirror pixel is 0x00BBGGRR: alpha dropped, red still bits 7:0
+        assert!(g.glyphs(0xff30_2010, &mut it));
+        let w = writes(&g);
+        assert!(w.contains(&(reg::DRAWMODE1, 0x3000_f319)));
+        assert!(w.contains(&(reg::DRAWMODE0, 0x9106)));
+        assert!(w.contains(&(reg::COLORI, 0x30_2010)));
+        assert!(!w.iter().any(|x| x.0 == reg::COLORBACK), "COLORBACK is the opaque stipple's");
+        let rows: Vec<u32> = w.iter().filter(|w| w.0 == reg::ZPATTERN | 0x800).map(|w| w.1).collect();
+        assert_eq!(rows, [0x8000_0000, 0x0180_0000]);
+        assert!(g.glyph_accel());
+    }
+
+    #[test]
+    fn the_8_bit_glyph_keeps_its_draw_mode() {
+        let mut g = head(Lanes::Fixed, Accel::ALL);
         let bits = [0x80u8];
-        assert!(!g.glyphs(1, &mut [Glyph { x: 0, y: 0, w: 1, h: 1, pitch: 1, bits: &bits }].into_iter()));
-        assert!(!g.glyph_accel());
-        assert!(!g.set_pointer(Some(&arrow()), Point::default(), Some(Point { x: 5, y: 5 })));
-        assert!(writes(&g).is_empty());
+        assert!(g.glyphs(7, &mut [Glyph { x: 0, y: 0, w: 1, h: 1, pitch: 1, bits: &bits }].into_iter()));
+        assert!(writes(&g).contains(&(reg::DRAWMODE0, 0x1106)));
+        assert!(writes(&g).contains(&(reg::COLORI, 7)));
+    }
+
+    #[test]
+    fn in_24_bit_rgb_the_pointer_is_the_same_cursor_glyph_and_colour_map_entries() {
+        let mut g = head(Lanes::Fixed, Accel::ALL).with_depth(Depth::Rgb24);
+        assert!(g.set_pointer(Some(&arrow()), Point { x: 1, y: 2 }, Some(Point { x: 100, y: 50 })));
+        let w = writes(&g);
+        // the cursor entries sit at 0x1ce1 and 0x1ce2 at any depth (newport devices/rex3/colour-and-patterns.md)
+        assert_eq!(cmap::CURSOR_BASE, 0x1ce0);
+        assert!(w.contains(&(reg::DCBDATA0, 2 << 24 | (100 - 1 + 29) << 8)));
+        assert_eq!((g.shapes, g.declined), (1, 0));
     }
 
     /// 3 by 2: black, white, clear on the first row.

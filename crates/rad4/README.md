@@ -1,6 +1,6 @@
 # rad4
 
-The PsiTech RAD4 display card: the mode table (13 modes, 32 bits a pixel), the timing words, the IBM RGB561 RAMDAC sequences and the plane mask. The PLX 9060 bus interface is in BAR0, and BAR2 holds the 8 MiB frame buffer and the board registers. `drivers/rad4` wraps the crate as the VideoPort miniport `rad4.sys`, under stock `videoprt.sys` and `framebuf.dll`.
+The PsiTech RAD4 display card: the mode table (13 modes, 32 bits a pixel, the pixel clock each PLL pair gives from a 33 MHz reference, and mode 9 not offered because its clock lies between two PLL ranges), the timing words, the IBM RGB561 RAMDAC sequences and the plane mask. The PLX 9060 bus interface is in BAR0, and BAR2 holds the 8 MiB frame buffer and the board registers. `drivers/rad4` wraps the crate as the VideoPort miniport `rad4.sys`, under stock `videoprt.sys` and `framebuf.dll`.
 
 **Hardware.** The RAD4 (PCI `12d1:0104`) for the Origin 200, and the RAD4-KM (`12d1:0105`) for the Origin 2000 carrier. The crate defines the RAD4-KM ID but nothing here drives it. Revision not recorded.
 

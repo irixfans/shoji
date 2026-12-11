@@ -34,7 +34,7 @@ and `rad1` through the drivers' own INFs run from `cmdlines.txt`. The OEM disk i
 | `setup-vga-mp` | the Octane fixture on two processors, computer id `SGI_IP30_MP` | `octane-vga-mp-setup` |
 
 No guest has run these sets. The serial and audio INFs were written for the unattended route and have not been through Setup anywhere. The Octane2 has the one HAL and its own product name in `setup-octane2` and `setup-vga-octane2`.
-`tools/bootcheck/boot` maps each desktop, network and serial check to the Setup check made under its display. The stage's stand-in node names `SGI-IOC3-KEYB` and `SGI-IOC3M` stay as they are: the CD's own `TXTSETUP.SIF` maps its keyboard and pointer drivers by those names, so text mode needs them.
+`tools/bootcheck/boot` maps each desktop, network and serial check to the Setup check made under its display. The stage names the keyboard and pointer peripherals `SGI-IOC3-KEYB` and `SGI-IOC3M` (our identifiers, not retail names) and they stay as they are: the CD's own `TXTSETUP.SIF` maps its keyboard and pointer drivers by those names, so text mode needs them.
 
 ## Build and test
 

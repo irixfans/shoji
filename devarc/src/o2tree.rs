@@ -60,8 +60,9 @@ pub fn cache_keys(prid: u32) -> (u32, u32) {
 const IO: u32 = INPUT | OUTPUT;
 
 /// The configuration tree. Without a `PCI` node NT's scsiport never asks a PCI miniport for its
-/// adapter, and the display is found only under an internal bus adapter, as on the Jazz trace.
-pub fn build(st: &mut arcfw::stage::Stage, found: &[Found], prid: u32, display: &[u32; 8]) {
+/// adapter, and the display is found only under an internal bus adapter, as on the Jazz trace. `mac` is the board's station
+/// address when the front-end has it (the PROM's `eaddr`); with none the network node carries no address and macenet refuses to start.
+pub fn build(st: &mut arcfw::stage::Stage, found: &[Found], prid: u32, display: &[u32; 8], mac: Option<[u8; 6]>) {
     let t = &mut st.tree;
     let (cpu_name, fpu_name) = cpu_names(prid);
     let sys = t.add(None, SYSTEM, ARC_SYSTEM, 0, 0, "SGI-IP32", &[]).expect("tree");
@@ -98,6 +99,11 @@ pub fn build(st: &mut arcfw::stage::Stage, found: &[Found], prid: u32, display: 
         let n = resource_list(&mut res, &[(1, [*base, 0, UART_LEN]), (2, [UART_LEVEL[key], UART_LEVEL[key], 0])], &[0x0002_0001, UART_CLOCK]);
         t.add(Some(bus), CONTROLLER, SERIAL_CONTROLLER, INPUT | OUTPUT, key as u32, "MACE-16550", &res[..n]).expect("tree");
     }
+    // The MACE Ethernet, named as the stock PROM names its network node; it carries the six-byte address as that node does, and macenet
+    // reads it after the registry override (software expectation: whether NT hands this list to an adapter it finds by bus scan is unobserved).
+    let mut net = [0u8; 32];
+    let k = mac.map_or(0, |m| device_block(&mut net, &m));
+    t.add(Some(bus), CONTROLLER, NETWORK_CONTROLLER, IO, 0, "MACE-EC", &net[..k]).expect("tree");
     // display data: version, size, depth, tile list, entry view, shadow
     let mut disp = [0u8; 56];
     let d = resource_list(&mut disp, &[], display);

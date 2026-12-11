@@ -359,14 +359,14 @@ def build_image(world, payload, elf):
     secs, syms, order = elf_sections(elf)
     if order != ">":
         raise SystemExit("freelink: a little-endian image needs the flash reading, which is not settled; link the ELF only")
-    if bad := unplaceable(secs):
+    if bad := [n for n in unplaceable(secs) if n != HELPERS]:
         raise SystemExit("freelink: the ELF has sections the link cannot place: " + " ".join(bad[:6]))
     mt = map_text(secs, syms, world.sizes)
     relocs = [r for r in world.relocs if r[0] not in world.dead]
     image = datamap.build(payload, world.spans, relocs, resolver(read_map(mt)), jumps=world.jumps)
     cleared, written = list(world.code_spans), []
     for s in secs:
-        if s.kind:
+        if s.kind or s.name == HELPERS:
             if not any(lo <= s.off and s.end <= hi for lo, hi in world.code_spans):
                 raise SystemExit("freelink: %s at %#x..%#x is not inside the code spans" % (s.name, s.off, s.end))
             image[s.off:s.end] = s.data
@@ -409,6 +409,11 @@ def check(world, payload, image, mt, elf, src=None):
             got[fix - s.off] = s.data[fix - s.off]
         if got != s.data:
             errs.append("the image holds other bytes than %s at %#x" % (s.name, s.off))
+    for s in secs:
+        if s.name == HELPERS:
+            placed.append((s.off, s.end, s.name))
+            if image[s.off:s.end] != s.data:
+                errs.append("the image holds other bytes than %s at %#x" % (s.name, s.off))
     every = sorted(placed + [(s.off, s.end, s.name) for s in secs if s.at is not None])
     for (a, b, na), (c, d, nc) in zip(every, every[1:]):
         if b > c:

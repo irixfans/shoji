@@ -6,11 +6,11 @@ use gdi_core::{Chip, Mirror, Rect};
 
 use crate::{open_mask, program_mode, Bus, BOOT_MODE, DEFAULT_SYNC, FB_LEN, MODES};
 
-/// The index of the mode the miniport reports as current, if it is a mode of [`MODES`] with that size at 32 bits a pixel.
+/// The index of the mode the miniport reports as current, if it is an offered mode of [`MODES`] with that size at 32 bits a pixel.
 /// A mismatch means the miniport is not ours, and the DLL then declines the board.
 pub fn mode_index(index: u32, width: u32, height: u32, bits: u32) -> Option<usize> {
     let m = MODES.get(index as usize)?;
-    (bits == 32 && m.width == width && m.height == height).then_some(index as usize)
+    (bits == 32 && m.width == width && m.height == height && m.offered()).then_some(index as usize)
 }
 
 /// The frame buffer as `MAP_VIDEO_MEMORY` maps it: the bottom [`FB_LEN`] bytes of BAR2. The bus interface and the board

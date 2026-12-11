@@ -35,6 +35,23 @@ class DisplayNodeTests(unittest.TestCase):
         self.assertNotIn("G364", TREE)
 
 
+class ScsiAdapterNumberTests(unittest.TestCase):
+    def test_the_fuels_option_cards_number_after_the_onboard_chip_and_the_chip_is_probed_first(self):
+        probe = re.search(r"fn probe_xbridge\(.*?\n}\n", TREE, re.S).group(0)
+        self.assertIn("stage_nodes::option_card_number(cfg!(feature = \"fuel\"), cards)", probe)
+        self.assertLess(probe.index("start_onboard("), probe.index("Isp::start("))
+
+    def test_a_disk_is_on_the_onboard_chip_only_by_its_adapter_number_not_by_the_chip_being_up(self):
+        body = re.search(r"fn publish_disks\(.*?\n}\n", TREE, re.S).group(0)
+        self.assertIn("*ONBOARD_UP.m() && card < stage_nodes::ONBOARD_BUSES", body)
+        self.assertIn("ISPS.m()[card - stage_nodes::option_card_number(cfg!(feature = \"fuel\"), 0)]", body)
+
+    def test_the_tree_names_each_adapter_for_its_own_driver_and_has_room_for_four(self):
+        body = tree_fn()
+        self.assertIn("let mut card_node = [usize::MAX; 4];", body)
+        self.assertIn('stage_nodes::scsi_name(cfg!(feature = "fuel"), card)', body)
+
+
 class UsbNodeTests(unittest.TestCase):
     def test_the_origin_300s_input_is_a_usb_keyboard_and_pointer_under_the_ioc3_head_adapter(self):
         block = re.search(r"    if ohci && !cad_duo \{.*?\n    \}\n", tree_fn(), re.S).group(0)

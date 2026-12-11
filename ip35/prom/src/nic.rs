@@ -1,6 +1,6 @@
 //! The Dallas 1-wire part ("NIC") subsystem (see subsystems.tsv): the bit and byte transfers over the bus operation, the
 //! CRC16, the Match ROM and page reads, and the text and board record helpers. Scenarios are in
-//! tools/ip27prom-diff/scenarios_ip35_nic1.py.
+//! tools/promdiff/scenarios_ip35_nic1.py.
 
 use core::arch::asm;
 use core::mem::MaybeUninit;

@@ -25,22 +25,24 @@ impl From<Timeout> for Error {
     }
 }
 
-/// Writes `rgb` from entry `first` of the page. The address pair is set once and the pointer advances after each
-/// entry's third byte. Status bit 1 (room for a burst) is waited for before each run of 256 entries, as the kernel's
-/// colour table clear does.
+/// Writes `rgb` from entry `first` of the page.
 pub fn load<B: Io + Stall>(win: &Window, b: &mut B, first: usize, rgb: impl ExactSizeIterator<Item = [u8; 3]>) -> Result<(), Error> {
     if first + rgb.len() > ENTRIES {
         return Err(Error::Range);
     }
-    if rgb.len() == 0 {
-        return Ok(());
-    }
-    let index = PAGE + first as u16;
+    load_at(win, b, PAGE + first as u16, rgb)
+}
+
+/// Writes `rgb` from colour-table index `index`. The address pair is set once and the pointer advances after each
+/// entry's third byte. Status bit 1 (room for a burst) is waited for before each run of 256 entries, as the kernel's
+/// colour table clear does.
+pub fn load_at<B: Io + Stall>(win: &Window, b: &mut B, index: u16, rgb: impl ExactSizeIterator<Item = [u8; 3]>) -> Result<(), Error> {
     for (i, c) in rgb.enumerate() {
         if i % ENTRIES == 0 {
             WAIT.run(b, |b| (win.port_rd(b, XMAP_STATUS) & 2 != 0).then_some(()))?;
-            win.port_wr(b, ADDRHI, (index >> 8 & 0x1f) as u8);
-            win.port_wr(b, ADDRLO, index as u8);
+            let at = index + i as u16;
+            win.port_wr(b, ADDRHI, (at >> 8 & 0x1f) as u8);
+            win.port_wr(b, ADDRLO, at as u8);
         }
         c.iter().for_each(|&v| win.port_wr(b, CLUT, v));
     }

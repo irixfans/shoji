@@ -43,8 +43,34 @@ fn sections(dir: &Path, out: &mut Vec<String>) {
     }
 }
 
+/// The little-endian image: the reset path at the reset vector, the exception vectors at their offsets in the same window, and
+/// the rest of the code behind them. It holds none of SGI's functions, so nothing is placed at SGI's addresses.
+const LE_LINK: &str = "ENTRY(_start)
+SECTIONS {
+  .text.reset 0xffffffffbfc00000 : { KEEP(*(.text.reset)) }
+  .text.exc200 0xffffffffbfc00200 : { KEEP(*(.text.exc200)) }
+  .text.exc280 0xffffffffbfc00280 : { KEEP(*(.text.exc280)) }
+  .text.exc300 0xffffffffbfc00300 : { KEEP(*(.text.exc300)) }
+  .text.exc380 0xffffffffbfc00380 : { KEEP(*(.text.exc380)) }
+  .text 0xffffffffbfc00400 : { *(.text .text.*) }
+  .rodata : { *(.rodata .rodata.*) }
+  /DISCARD/ : { *(.MIPS.abiflags) *(.MIPS.options) *(.reginfo) *(.gnu.attributes) *(.comment) *(.pdr) *(.mdebug*) *(.got) *(.eh_frame*) }
+}
+ASSERT(SIZEOF(.data) == 0 && SIZEOF(.bss) == 0, \"the little-endian PROM has no RAM data: its state is on the stack\")
+ASSERT(SIZEOF(.text) + SIZEOF(.rodata) < 0x10000 - 0x400, \"the little-endian code runs into the layer's flash slot\")
+";
+
 fn main() {
     let dir = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap());
+    if std::env::var("CARGO_CFG_TARGET_ENDIAN").as_deref() == Ok("little") {
+        println!("cargo:rerun-if-changed=src");
+        let out = PathBuf::from(std::env::var("OUT_DIR").unwrap()).join("link.ld");
+        std::fs::write(&out, LE_LINK).unwrap();
+        if std::env::var("CARGO_CFG_TARGET_ARCH").as_deref() == Ok("mips64") {
+            println!("cargo:rustc-link-arg-bins=-T{}", out.display());
+        }
+        return;
+    }
     println!("cargo:rerun-if-changed=functions.txt");
     println!("cargo:rerun-if-changed=src");
     let mut found = Vec::new();

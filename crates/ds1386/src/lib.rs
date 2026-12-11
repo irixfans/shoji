@@ -22,9 +22,11 @@ const CMD_FREEZE: u8 = 0x80;
 const HOURS_12: u8 = 0x40;
 const HOURS_PM: u8 = 0x20;
 
-/// The year register holds two BCD digits. The PROM writes `year - 1940` (observed in iris), so
-/// the representable years are 1940 to 2039. Unknown on hardware.
+/// Base the PROM and IRIX write against: the year register holds `year - 1940` (chips
+/// devices/ds1286/README.md, established for the PROM and IRIX 6.5.22).
 pub const YEAR_PIVOT: u16 = 1940;
+/// IRIX reads a byte below this as `1970 + yy`, the miniroot's base; otherwise `1940 + yy`.
+pub const YEAR_SPLIT: u8 = 45;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Time {
@@ -52,16 +54,17 @@ pub fn unbcd(v: u8) -> Option<u8> {
     }
 }
 
+/// IRIX's read rule: below 45 the byte counts from 1970, else from 1940.
 pub fn decode_year(r: u8) -> Option<u16> {
-    unbcd(r).map(|y| YEAR_PIVOT + y as u16)
+    let yy = unbcd(r)?;
+    Some(if yy < YEAR_SPLIT { 1970 } else { YEAR_PIVOT } + yy as u16)
 }
 
+/// Writes `year - 1940` like IRIX. A year below 1985 would read back 30 years late under the
+/// split above and 2040 gives an invalid byte, so those are refused.
 pub fn encode_year(year: u16) -> Option<u8> {
-    if (YEAR_PIVOT..YEAR_PIVOT + 100).contains(&year) {
-        Some(bcd((year - YEAR_PIVOT) as u8))
-    } else {
-        None
-    }
+    let yy = year.checked_sub(YEAR_PIVOT).filter(|&y| (YEAR_SPLIT as u16..100).contains(&y))?;
+    Some(bcd(yy as u8))
 }
 
 fn decode_hours(r: u8) -> Option<u8> {

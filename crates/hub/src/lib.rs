@@ -5,6 +5,8 @@
 #[cfg(any(test, feature = "rec"))]
 extern crate std;
 
+pub mod net;
+
 use mmio::Backend;
 
 /// A little-endian CPU reads a 64-bit Hub register byte-reversed in the model; hardware

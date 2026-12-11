@@ -8,8 +8,9 @@ register per word, four bytes apart.
 - `write_time` sets 24-hour time and the weekday and leaves the clock running.
 - `seconds` reads the seconds register alone, for a tick log.
 
-The year register holds two BCD digits counted from 1940, so it covers 1940 to 2039. The PROM's
-offset was observed in the iris model. Unknown on hardware.
+The year register holds `year - 1940` in two BCD digits, as the PROM and IRIX write it. Reading
+follows IRIX: a byte below 45 counts from 1970 (the miniroot's base), anything else from 1940. Only
+1985 to 2039 round-trip, so `write_time` refuses other years.
 
 ## Hardware
 
@@ -20,7 +21,8 @@ That is not checked here.
 ## Sources
 
 The register layout is from the DS1386 datasheet, as the crate comment cites. It was not re-checked for
-this README. The year offset is observed in iris, not on hardware.
+this README. The year rule is chips `devices/ds1286/README.md` (IRIX 6.5.22 `rtodc`/`wtodc`, PROM 5.3
+Rev E), established from the binaries.
 
 ## Build and test
 

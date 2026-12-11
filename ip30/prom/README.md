@@ -29,7 +29,7 @@ alias (`0xffffffff9fc00000`). It holds two stages that each begin with a table o
 | `../../tools/pack/overlay.py --profile ip30` | lays the ELF's functions over the user's unpacked segment |
 | `../../tools/pack/modmap.py ip30/prom` | what a slice executes and how much of it is rebuilt |
 | `../../tools/compare` | captures a run on QEMU's `octane` (`scenario.py --machine octane`) and compares two traces (`promtrace.py --machine octane`) |
-| `../../tools/ip27prom-diff` | the Unicorn differential harness (`run.py --machine ip30`, `scenarios_ip30.py`) |
+| `../../tools/promdiff` | the Unicorn differential harness (`run.py --machine ip30`, `scenarios_ip30.py`) |
 
 ```sh
 promkit unpack IP30prom.bin --out UNPACK           # sgi-retools; 4.17 is sha256 ee4722ca...
@@ -87,6 +87,19 @@ block at flash offset `0x420c4`, where the PROM starts waiting on the clock (ins
 instructions and `promtrace.py --stop-block 0x1fc420c4` ends both traces there. The slice executes 397 functions (131,292 bytes): slice 2's 222 and 175 more (69,032 bytes). The first 80 of the 175 are rebuilt in `pk_k` and `pk_l`
 (305 functions, 70,432 bytes, 14.0%, in all); 95 (60,960 bytes) remain. Two comparison rules are new and declared in [divergences.d/s3.txt](divergences.d/s3.txt): graphics-board status polls are one request whatever their pass count, and the flash
 erase code the PROM copies to RAM stores a counter-plus-constant deadline that follows the instruction count.
+
+## The little-endian build
+
+SGI's PROM is big-endian code, so a little-endian CPU (QEMU's `x-cpu-byte-order=little` restart, the only way an Octane runs NT: [the Octane design](../../docs/designs/octane-nt-platform.md#13-the-route-to-nt-through-the-rebuilt-prom)) cannot run the rebuilt functions above, which are SGI's sequences. `build.sh --order le OUTDIR` builds `ip30prom-le.elf` with the feature `nt-handover`: a reset path of its own (`src/le.rs`) and the hand-over (`src/handover.rs`, the logic above its board marker is the IP27 and IP35 ports' text, tested by `tools/test_handover.py`). The image holds none of SGI's functions. The reset path:
+
+1. sets Status, reads HEART's processor ID, and parks any processor but 0 in the loop that waits for the layer's restart block (the stage's loop, moved here);
+2. adds `0x1f0` to the base of each valid HEART bank descriptor so RAM answers at physical 0 (QEMU's `x-heart-bank-wrap`, the owner's declared approximation, not hardware), with no RAM touched before it;
+3. hands the Bridge off, points its direct map at HEART, brings up the IOC3's UART (8N1) for a console, as the layer's own reset code does on the model;
+4. reads the record page and the layer through the slot table at flash `0x10000` (`tools/pack/layerslot.py`, the same reader the IP27 and IP35 PROMs use; the packer puts the record page and then the layer at `0x10100`), checks the layer's byte sum and that the descriptors cover the staging area, copies the layer to `0x411000`, writes the saved-data record (board 30, the banks as ranges) at `0x410000` and enters the layer with the record's address in a0.
+
+Any failed check prints a line on the console and halts in the PROM. `tools/mkflash.py PROM_LE_ELF LAYER_BIN OUT` writes the 1 MiB flash image (the layer is devarc's `ip30chain` build, [devarc](../../devarc/README.md)) with `layerslot.py`; the record page it leaves in the slot is the one the PROM reads for the layer's length and sum, and the slot ends below the variable block at `0xf0000`. `tools/test_le_smoke.py` runs the ELF from its reset vector in Unicorn against stand-in devices and checks the staged layer, the record, the console lines and the refusals; the stand-in is ours, not the model's. Not run on QEMU: no guest has booted this path.
+
+Ratings. The descriptor layout (valid bit 31, size in 32 MiB units less one in bits 21:16, base in bits 8:0) is software expectation (Linux `heart.h`, OpenBSD `ip30.h`). The bank wrap is an approximation. The Bridge and IOC3 sequence, and the byte lanes it uses, are what the layer's reset code measured on the model, not what a PROM does. Unknown, so not done: what the stock PROM writes to HEART's memory registers to size and time the DIMMs (the density decoding is not in a held source), the flash's byte lanes for a little-endian CPU on hardware, and any use of the second processor before the layer's restart block exists. The hand-over leaves the secondary-cache and primary-cache state as reset leaves it (the layer runs uncached from KSEG1).
 
 ## Rules a rebuilt function lives by
 

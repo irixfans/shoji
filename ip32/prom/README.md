@@ -11,7 +11,9 @@ repository; images come from the user.
 | Path | What |
 |---|---|
 | `sloader/` | the crate; `address-map.txt` (4.8: `address-map-4.8.txt`) names each stock range and the Rust item that replaces it |
-| `sloader/tests/` | unit tests against answers recorded from the stock loader under Unicorn |
+| `sloader/tests/` | unit tests against answers recorded from the stock loader under Unicorn (PROM 4.8's reset code; 4.18's runs in `tools/promdiff`) |
+| `functions.txt` | the stock loader and post1 routines promdiff enters, for `tools/promdiff --machine ip32` |
+| `firmware-functions.txt` | the stock firmware routines promdiff enters, for `--machine ip32fw` |
 | `post1/` | the crate; `address-map.txt` names each stock range and its Rust item; `tests/` has the host unit tests |
 | `firmware/` | the crate for the `firmware` segment; `address-map.d/` has one map file per module |
 | `firmware-modules.json` | the module map of the 4.18 firmware segment: which functions make up each module, what it depends on and which stage rebuilds it |

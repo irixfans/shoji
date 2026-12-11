@@ -1,5 +1,5 @@
 //! The error reporting subsystem (see subsystems.tsv): the routines that decode error registers and print what they hold.
-//! Scenarios are in tools/ip27prom-diff/scenarios_ip35_error_report1.py, scenarios_ip35_error_report_r5.py, scenarios_ip35_error_report_r6.py and
+//! Scenarios are in tools/promdiff/scenarios_ip35_error_report1.py, scenarios_ip35_error_report_r5.py, scenarios_ip35_error_report_r6.py and
 //! scenarios_ip35_error_report_r7.py, scenarios_ip35_error_report_r8.py, scenarios_ip35_error_report_r9.py and
 //! scenarios_ip35_error_report_r10.py, scenarios_ip35_error_report_h2.py, scenarios_ip35_error_report_h3.py, scenarios_ip35_error_report_h4.py and scenarios_ip35_error_report_h6.py.
 

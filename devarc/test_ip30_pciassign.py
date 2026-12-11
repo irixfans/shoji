@@ -34,7 +34,8 @@ class PciAssign(unittest.TestCase):
 
     def test_the_crate_is_a_dependency_of_the_ip30_feature_only(self):
         toml = (HERE / "Cargo.toml").read_text()
-        self.assertRegex(toml, r'(?m)^ip30 = \["dep:pciprom"\]$')
+        self.assertRegex(toml, r'(?m)^ip30 = \[.*"dep:pciprom".*\]$')
+        self.assertEqual(toml.count('"dep:pciprom"'), 1)
         self.assertRegex(toml, r'(?m)^pciprom = \{ path = "\.\./crates/pciprom", optional = true \}$')
 
 

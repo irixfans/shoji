@@ -50,6 +50,11 @@ pub mod at {
     pub const I2C_CLOCK: usize = 216;
     pub const SYNC_MODE: usize = 220;
     pub const GENLOCK_FLAG: usize = 224;
+    /// The digital-output board's clock part words: byte 5 of its register 5 start value, register 6, register 2 and register 5 ([`super::Mode::dcd2_writes`]).
+    pub const DCD_REG5_START: usize = 256;
+    pub const DCD_260: usize = 260;
+    pub const DCD_292: usize = 292;
+    pub const DCD_304: usize = 304;
 }
 
 /// Bits of the flags word (offset 200), from the X module's builder (README, "The 320-byte structure builder").
@@ -61,9 +66,65 @@ pub mod flag {
     pub const FIELD_SEQUENTIAL: u32 = 1 << 5;
 }
 
-/// Words nothing published gives a value to, by byte offset. The builder stores 0 in 92, 188, 204, 228, 232, 256, 284, 312 and 316;
-/// 260, 292 and 304 come from the pixel clock by constants and a divider search that are not published.
-const UNKNOWN_WORDS: [usize; 12] = [92, 188, 204, 228, 232, 256, 260, 284, 292, 304, 312, 316];
+/// Words nothing published gives a value to, by byte offset: the builder stores 0 in all of them. Words 260, 292 and 304 are
+/// computed from the pixel clock ([`dcd`]).
+const UNKNOWN_WORDS: [usize; 9] = [92, 188, 204, 228, 232, 256, 284, 312, 316];
+
+/// The three words of the structure that the digital-output board's clock part takes, as `odsyLoadTimingTable` in `odyssey.so`
+/// computes them from the pixel clock (odsy `devices/display/README.md`, "Words 260, 292 and 304"): software expectation, the
+/// chip behind them is unknown there.
+pub mod dcd {
+    /// The divider tables, indexed by the three fields of word 292.
+    const A: [u32; 4] = [1, 2, 4, 8];
+    const B: [u32; 4] = [1, 3, 5, 4];
+    const C: [u32; 4] = [1, 3, 5, 4];
+
+    /// The three words.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct Words {
+        pub w260: u32,
+        pub w292: u32,
+        pub w304: u32,
+    }
+
+    /// The pixel clock in MHz: the total lines and total pixels of a frame times its rate.
+    pub fn pixel_clock_mhz(total_lines: u32, total_pixels: u32, frames_per_second: f64) -> f64 {
+        total_lines as f64 * total_pixels as f64 * frames_per_second / 1_000_000.0
+    }
+
+    /// Word 260 is 187 above 165 MHz and 255 otherwise. Word 292 is `c << 4 | b << 2 | a` for the first combination (c outermost,
+    /// a innermost) whose product of three ratios and the clock is strictly between 69 and 230, 0 if none is. Word 304 is by
+    /// that product: 3 from 140, 18 under 80, else 19; after a failed search the product is the last combination's, 128 times
+    /// the clock.
+    pub fn words(p: f64) -> Words {
+        let w260 = if 165.0 < p { 187 } else { 255 };
+        let mut v = 0.0;
+        for (c, rc) in C.iter().enumerate() {
+            for (b, rb) in B.iter().enumerate() {
+                for (a, ra) in A.iter().enumerate() {
+                    v = (rc * rb * ra) as f64 * p;
+                    if 69.0 < v && v < 230.0 {
+                        return Words { w260, w292: (c << 4 | b << 2 | a) as u32, w304: w304(v) };
+                    }
+                }
+            }
+        }
+        Words { w260, w292: 0, w304: w304(v) }
+    }
+
+    fn w304(v: f64) -> u32 {
+        if v >= 140.0 {
+            3
+        } else if v < 80.0 {
+            18
+        } else {
+            19
+        }
+    }
+}
+
+/// The pause between the clock part's first eight registers and its last two (`odsy_usdelay` 600000).
+pub const DCD2_SETTLE_US: u32 = 600_000;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Refusal {
@@ -86,6 +147,8 @@ pub enum Refusal {
     Genlock,
     /// Zero, or larger than the 1280 x 1024 the surfaces are sized for.
     Size,
+    /// A digital-output word (byte offset 260, 292 or 304) is not one [`dcd::words`] can give.
+    Dcd(usize),
 }
 
 /// One mode's view into the value.
@@ -139,6 +202,14 @@ impl<'a> Mode<'a> {
         })
     }
 
+    /// The writes `odsy_LoadDCD2Regs` makes to the digital-output board's clock part: registers 0 to 7 from words 284 to 312 (so
+    /// word 292 is register 2 and 304 register 5), then, after [`DCD2_SETTLE_US`], register 5 from word 256 and register 6 from
+    /// word 260. Each value is the low byte of its word.
+    pub fn dcd2_writes(&self) -> ([(u8, u8); 8], [(u8, u8); 2]) {
+        let w = |off| self.word(off) as u8;
+        (core::array::from_fn(|i| (i as u8, w(284 + 4 * i))), [(5, w(at::DCD_REG5_START)), (6, w(at::DCD_260))])
+    }
+
     /// What the mode set can and cannot do with this record. Everything it refuses is a case whose board behaviour is not published.
     pub fn check(&self) -> Result<(), Refusal> {
         let (fl, ll) = (self.frame_entries(), self.line_entries());
@@ -153,6 +224,16 @@ impl<'a> Mode<'a> {
         }
         if let Some(&off) = UNKNOWN_WORDS.iter().find(|&&o| self.word(o) != 0) {
             return Err(Refusal::UnknownWord(off));
+        }
+        let (w260, w292, w304) = (self.word(at::DCD_260), self.word(at::DCD_292), self.word(at::DCD_304));
+        if ![187, 255].contains(&w260) {
+            return Err(Refusal::Dcd(at::DCD_260));
+        }
+        if w292 > 0x3f {
+            return Err(Refusal::Dcd(at::DCD_292));
+        }
+        if ![3, 18, 19].contains(&w304) {
+            return Err(Refusal::Dcd(at::DCD_304));
         }
         let flags = self.word(at::FLAGS);
         let known = flag::INTERLACED | flag::FIELD_SEQUENTIAL;
@@ -244,7 +325,7 @@ pub(crate) mod tests {
     use super::*;
     use std::vec::Vec;
 
-    /// A record the checks accept: 1280 x 1024, flags 0, every unknown word 0.
+    /// A record the checks accept: 1280 x 1024, flags 0, every unknown word 0, the clock words of 100 MHz.
     pub fn record(frame: usize, line: usize) -> [u8; RECORD_LEN] {
         let mut r = [0u8; RECORD_LEN];
         let mut set = |off: usize, v: u32| r[off..off + 4].copy_from_slice(&v.to_be_bytes());
@@ -252,6 +333,9 @@ pub(crate) mod tests {
         set(at::LINE_LEN, line as u32);
         set(at::WIDTH, 1280);
         set(at::HEIGHT, 1024);
+        // a 100 MHz clock: 255, divider search at the first combination, 19
+        set(at::DCD_260, 255);
+        set(at::DCD_304, 19);
         r
     }
 
@@ -400,6 +484,63 @@ pub(crate) mod tests {
         for off in [at::VTG_CONTROL, at::GENLOCK, at::CLOCK_A, at::CLOCK_B, at::DAC_CONTROL, 172, 184, 192, 196, 252, 264, 296, 308] {
             assert_eq!(UNKNOWN_WORDS.contains(&off), false, "word at {off}");
         }
+    }
+
+    #[test]
+    fn the_divider_search_gives_the_words_the_loader_computes_for_the_clocks_worked_by_hand() {
+        use super::dcd::{pixel_clock_mhz, words, Words};
+        // (clock, word 260, word 292, word 304): 25.175 MHz lands on A[2] = 4 with V = 100.7; 108 and 202.5 on the first combination
+        let want = [(25.175, 255, 2, 19), (108.0, 255, 0, 19), (202.5, 187, 0, 3), (65.0, 255, 1, 19), (165.0, 255, 0, 3), (165.5, 187, 0, 3)];
+        for (p, w260, w292, w304) in want {
+            assert_eq!(words(p), Words { w260, w292, w304 }, "{p} MHz");
+        }
+        // 69 is a strict limit: 69 MHz needs the next ratio
+        assert_eq!(words(69.0).w292, 1);
+        // 35 MHz x 2 is 70, under 80
+        assert_eq!(words(35.0).w304, 18);
+        assert_eq!(words(pixel_clock_mhz(806, 1344, 60.0)), words(806.0 * 1344.0 * 60.0 / 1e6));
+        assert_eq!(pixel_clock_mhz(1000, 1000, 60.0), 60.0);
+    }
+
+    #[test]
+    fn a_clock_no_ratio_fits_gives_292_zero_and_a_word_304_from_the_last_combination() {
+        use super::dcd::words;
+        // above 230 MHz no ratio fits; the last combination's product is 128 times the clock
+        let w = words(300.0);
+        assert_eq!((w.w292, w.w304), (0, 3));
+        // 0.1 MHz is too slow for every combination (the largest product is 200)
+        assert_eq!(words(0.1).w304, 18);
+    }
+
+    #[test]
+    fn the_clock_words_must_be_values_the_search_can_give() {
+        assert_eq!(refuse(with(at::DCD_260, 0), &FRAME, &LINE), Refusal::Dcd(260));
+        assert_eq!(refuse(with(at::DCD_260, 186), &FRAME, &LINE), Refusal::Dcd(260));
+        assert_eq!(refuse(with(at::DCD_292, 64), &FRAME, &LINE), Refusal::Dcd(292));
+        assert_eq!(refuse(with(at::DCD_304, 0), &FRAME, &LINE), Refusal::Dcd(304));
+        assert_eq!(refuse(with(at::DCD_304, 20), &FRAME, &LINE), Refusal::Dcd(304));
+        for (a, b, c) in [(187u32, 0x3fu32, 3u32), (255, 0, 18), (255, 0x15, 19)] {
+            let mut r = with(at::DCD_260, a);
+            r[at::DCD_292..at::DCD_292 + 4].copy_from_slice(&b.to_be_bytes());
+            r[at::DCD_304..at::DCD_304 + 4].copy_from_slice(&c.to_be_bytes());
+            let v = one(&r, &FRAME, &LINE);
+            assert_eq!(Modes::parse(&v).unwrap().get(0).unwrap().check(), Ok(()), "{a} {b} {c}");
+        }
+    }
+
+    #[test]
+    fn the_digital_output_clock_registers_are_words_284_to_312_then_256_and_260_after_the_pause() {
+        let mut r = good();
+        for (i, off) in (284..=312).step_by(4).enumerate() {
+            r[off..off + 4].copy_from_slice(&(0x1100 + i as u32).to_be_bytes());
+        }
+        r[at::DCD_260..at::DCD_260 + 4].copy_from_slice(&187u32.to_be_bytes());
+        r[at::DCD_REG5_START..at::DCD_REG5_START + 4].copy_from_slice(&0xabcd_ef77u32.to_be_bytes());
+        let v = one(&r, &FRAME, &LINE);
+        let e = Modes::parse(&v).unwrap().get(0).unwrap();
+        let (first, last) = e.dcd2_writes();
+        assert_eq!(first, [(0, 0), (1, 1), (2, 2), (3, 3), (4, 4), (5, 5), (6, 6), (7, 7)], "low bytes of words 284 to 312");
+        assert_eq!(last, [(5, 0x77), (6, 187)], "register 5 from word 256, register 6 from word 260");
     }
 
     #[test]

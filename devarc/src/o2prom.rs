@@ -9,6 +9,7 @@ use arcfw::disk::Disk;
 use arcfw::env::{Env, Store};
 use arcfw::fw::{self, Global};
 use arcfw::memdesc::*;
+use arcfw::o2cpu;
 use arcfw::promsvc::*;
 use arcfw::stage::{Exit, Layout, Platform};
 use arcfw::status::EIO;
@@ -17,8 +18,10 @@ use crate::o2tree::{self, trim, Found};
 
 /// Bank 0 control; the PROM has sized and programmed the eight banks by the time the layer runs.
 const CRIME_BANKS: u32 = 0xb400_0208;
-/// CP0 Count runs at half the 195 MHz CPU clock in the model.
-const COUNT_HZ: u32 = 97_500_000;
+/// The CRIME timer, a doubleword at `+0x38` of the register block; its low word is the count.
+const CRIME_TIMER: u32 = 0xb400_0038;
+/// Timer polls before a measurement span is abandoned as a timer that does not run.
+const CAL_POLLS: u32 = 10_000_000;
 /// The layer's data is in uncached RAM above the PROM's heap (physical 0x1400000); the display's shadow frame follows at 0x1500000.
 const SHADOW_PHYS: u32 = 0x0150_0000;
 /// The region NT must leave alone ends here: the PROM's pages, the layer's data and the shadow.
@@ -94,6 +97,8 @@ impl Disk for PromDisk {
 }
 
 struct O2Prom {
+    /// Measured at entry; the static stays zero, since the layer holds no initialised data.
+    count_hz: u32,
     last: u32,
     ticks: u64,
     disks: [Option<PromDisk>; MAX_DISKS],
@@ -102,7 +107,7 @@ struct O2Prom {
     ram_bytes: u64,
 }
 
-static PLAT: Global<O2Prom> = Global::new(O2Prom { last: 0, ticks: 0, disks: [const { None }; MAX_DISKS], ndisks: 0, ram_bytes: 0 });
+static PLAT: Global<O2Prom> = Global::new(O2Prom { count_hz: 0, last: 0, ticks: 0, disks: [const { None }; MAX_DISKS], ndisks: 0, ram_bytes: 0 });
 
 /// A CRIME register: a doubleword load, in the registers' big-endian order.
 fn crime_reg(addr: u32) -> u64 {
@@ -121,6 +126,28 @@ fn crime_reg(addr: u32) -> u64 {
     ((u64::from(hi) << 32) | u64::from(lo)).swap_bytes()
 }
 
+/// Count against the CRIME timer as the PROM measures its CPU clock; the HAL's nominal rate if the timer does not run.
+fn measure_count_hz() -> u32 {
+    let (mut counts, mut ticks) = (0u64, 0u64);
+    for _ in 0..o2cpu::CAL_RUNS {
+        let (t0, c0) = (crime_reg(CRIME_TIMER) as u32, count());
+        let mut polls = 0;
+        loop {
+            let (t1, c1) = (crime_reg(CRIME_TIMER) as u32, count());
+            if t1.wrapping_sub(t0) >= o2cpu::CAL_TIMER_TICKS {
+                counts += u64::from(c1.wrapping_sub(c0));
+                ticks += u64::from(t1.wrapping_sub(t0));
+                break;
+            }
+            polls += 1;
+            if polls > CAL_POLLS {
+                return o2cpu::NOMINAL_COUNT_HZ;
+            }
+        }
+    }
+    o2cpu::count_hz(counts, ticks).unwrap_or(o2cpu::NOMINAL_COUNT_HZ)
+}
+
 impl Platform for O2Prom {
     fn put(&mut self, b: u8) {
         (svc().console_write)(&b, 1);
@@ -133,7 +160,7 @@ impl Platform for O2Prom {
         let now = count();
         self.ticks += u64::from(now.wrapping_sub(self.last));
         self.last = now;
-        self.ticks / (u64::from(COUNT_HZ) / 1000)
+        self.ticks / (u64::from(self.count_hz) / 1000)
     }
     fn ndisks(&self) -> usize {
         self.ndisks
@@ -250,6 +277,7 @@ pub extern "C" fn layer_entry(services: *const Services) -> u32 {
 
 fn boot(s: &'static Services) -> u32 {
     let plat = PLAT.m();
+    plat.count_hz = measure_count_hz();
     plat.last = count();
     plat.ram_bytes = crimeram::total_bytes(&core::array::from_fn(|n| crime_reg(CRIME_BANKS + 8 * n as u32)));
     fw::set_hooks(DevServices::for_platform(PLAT.m()), STORE.m());
@@ -291,8 +319,10 @@ fn boot(s: &'static Services) -> u32 {
         nfixed: 3,
         extra: (ram.extra_first, ram.extra_pages),
     };
-    o2tree::build(st, &found[..n], prid(), &[1, disp.width, disp.height, 8, disp.list_phys, 0, SHADOW_PHYS, disp.width * disp.height]);
+    // the PROM's variables first: `eaddr` is the station address the PROM read from the ID chip (ff:ff:... when that read failed)
     STORE.m().load(&mut st.env);
+    let mac = st.env.first(b"eaddr").and_then(ndis_eth::addr::parse).filter(|m| ndis_eth::addr::validate(m).is_ok());
+    o2tree::build(st, &found[..n], prid(), &[1, disp.width, disp.height, 8, disp.list_phys, 0, SHADOW_PHYS, disp.width * disp.height], mac);
     fw::install(1, s.general_vector, s.utlb_vector);
 
     let derived = st.derive_boot(fw::plat(), STORE.m());

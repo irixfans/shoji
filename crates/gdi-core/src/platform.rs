@@ -96,6 +96,8 @@ pub struct GlTri {
 pub enum GlTexFunc {
     Modulate,
     Decal,
+    /// With the colour of the last [`Chip::gl_tex_env`].
+    Blend,
     Replace,
 }
 
@@ -190,6 +192,15 @@ pub trait Chip {
     /// Makes `id` the texture [`GlTri::tex`] triangles draw with, sampled as `p` says. False: no such texture or a state the
     /// head cannot draw.
     fn gl_tex_bind(&mut self, _id: u32, _p: &GlTexParams) -> bool {
+        false
+    }
+    /// Sets the environment colour (red in bits 31:24) that a [`GlTexFunc::Blend`] bind uses. False: the head has no such colour.
+    fn gl_tex_env(&mut self, _rgba: u32) -> bool {
+        false
+    }
+    /// Turns blending on, with GL's source and destination factors, or off for the triangles after it. False: the head cannot
+    /// draw that pair (a factor it has no code for, or one that needs a constant colour it was not given).
+    fn gl_blend(&mut self, _on: bool, _src: u32, _dst: u32) -> bool {
         false
     }
     /// Whole GL commands for a board that runs the stream itself (the `TOKENS` escape). False: the board refused or stopped taking them.

@@ -55,11 +55,30 @@ pub struct Adapter {
 }
 
 pub const ADAPTER_MAGIC: u32 = 0x4f52_4144; // "ORAD"
+/// The adapter for a master that asked for 64-bit addresses: `IoMapTransfer` gives it a 64-bit direct address.
+pub const ADAPTER64_MAGIC: u32 = u32::from_be_bytes(*b"ORA6");
+
+/// Whether `desc` asks for 64-bit addresses: NT 4's `DEVICE_DESCRIPTION` has no such field, and the byte its header calls `Reserved1`
+/// ("must be false") is the one later NT versions name `Dma64BitAddresses`. A driver that leaves it false keeps the 32-bit adapter.
+pub const fn wants_64_bit(reserved1: u8) -> bool {
+    reserved1 != 0
+}
+
+/// A bus address for RAM at physical `p` in the PIC's and the XBridge's 64-bit direct window: the target widget in bits 63:60 over the 48-bit
+/// crosstalk address, which for memory is the physical address unchanged (established as the drivers' declaration, chips `devices/pic/README.md`
+/// "DMA address attributes"). Bits 59:55 (prefetch, precise, virtual channel, barrier, swap) stay clear: their effect on a little-endian
+/// transfer is unknown. `None` above 48 bits.
+pub const fn logical64(p: u64, widget: u8) -> Option<u64> {
+    if p >> 48 != 0 {
+        return None;
+    }
+    Some((widget as u64 & 0xf) << 60 | p)
+}
 
 /// Map registers the crash dump path may use: no more than `HalGetAdapter` reported for the adapter, and none for an
 /// adapter that was never handed out. The direct map needs no entries, so this is bookkeeping for the kernel's dump driver.
 pub fn crash_dump_registers(a: &Adapter, wanted: u32) -> Option<u32> {
-    (a.magic == ADAPTER_MAGIC).then(|| wanted.min(a.map_registers)).filter(|&n| n != 0)
+    (a.magic == ADAPTER_MAGIC || a.magic == ADAPTER64_MAGIC).then(|| wanted.min(a.map_registers)).filter(|&n| n != 0)
 }
 
 /// Unmapped cached memory is physically contiguous from `va` whatever an MDL says.
@@ -114,6 +133,22 @@ mod tests {
     fn the_translation_entries_name_the_widget_the_direct_map_aims_at() {
         assert_eq!(bedrock_widget(0x00a0_0001), 0xa);
         assert_eq!(bedrock_widget(0), 0);
+    }
+
+    #[test]
+    fn a_64_bit_address_names_the_widget_over_the_physical_address_and_leaves_the_attributes_clear() {
+        assert_eq!(logical64(0x1234_5000, 0xa), Some(0xa000_0000_1234_5000));
+        assert_eq!(logical64(0x1_8000_0000, 0), Some(0x1_8000_0000));
+        assert_eq!(logical64(0xffff_ffff_f000, 0xf), Some(0xf000_ffff_ffff_f000));
+        assert_eq!(logical64(1 << 48, 0xa), None);
+        assert_eq!(logical64(0x1000, 0x1a), Some(0xa000_0000_0000_1000), "four bits of widget");
+        assert_eq!(logical64(0x1000, 0xa).unwrap() & 0x0ff8_0000_0000_0000, 0, "attributes 59:55 clear");
+    }
+
+    #[test]
+    fn only_a_nonzero_reserved_byte_asks_for_64_bit_addresses_and_either_adapter_serves_the_dump() {
+        assert!(!wants_64_bit(0) && wants_64_bit(1));
+        assert_eq!(crash_dump_registers(&Adapter { magic: ADAPTER64_MAGIC, map_registers: 16 }, 8), Some(8));
     }
 
     fn adapter(registers: u32) -> Adapter {

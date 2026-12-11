@@ -132,7 +132,7 @@ rebuilt whole, including paths that run never or only later.
 
 `build.sh --features os-type OUTDIR` builds the ship image: the stock build plus the `os_type` early check of [os-type](../../docs/designs/os-type.md#12-the-origins-cpu-prom-side-as-built-2026-12-04) (`src/ostype.rs`, hooked behind the same feature). Without the feature the build, and so every scenario, is unchanged. With the byte at NVRAM `0x7c00` set to 1 in the Origin 200 and 2000's table and a big-endian start, the PROM clears mode-word bit 15 in the node flash and restarts once; it never writes a second time. On this port on QEMU's `origin200` the console shows the switch line and the CPU restarts little-endian; the little-endian half does not exist in the image yet. The way back (`src/ostype_le.rs`, in the little-endian build) erases and reprograms sector 0 from a RAM image with bit 15 and the credit's top bit set, then cold-resets; it refuses before the erase on any doubt. Which RAM the PROM leaves free for the 64 KiB image is unknown, so the board hands it no buffer and it refuses with a console line. Host tests: `ip27/prom/tools/test_ostype.py` (both ports); the model run is `tools/bootcheck/ostype-prom`.
 
-`build.sh --order le --features nt-handover OUTDIR` builds the little-endian ship image with the NT hand-over (`src/handover.rs`, [authentic-firmware section 1.3](../../docs/designs/authentic-firmware.md#13-the-rebuilt-proms-own-hand-over-ip27-and-ip35)), entered after the os-type check in place of loading the base I/O monitor. The hand-over logic is the IP35 port's; the IP27 board decodes `MD_MEMORY_CONFIG`'s three-bit bank codes and would start the other slice through the PROM's launch call, but it always refuses ("this image carries no ARC layer") because where the compressed image keeps the layer is unknown: the packer and unpacker have no slot for it. Host tests: `tools/test_ostype.py`; the build is checked by `build-all.sh`'s `ip27prom` step.
+`build.sh --order le --features nt-handover OUTDIR` builds the little-endian ship image with the NT hand-over (`src/handover.rs`, [authentic-firmware section 1.3](../../docs/designs/authentic-firmware.md#13-the-rebuilt-proms-own-hand-over-ip27-and-ip35)), entered after the os-type check in place of loading the base I/O monitor. The hand-over logic is the IP35 port's; the IP27 board decodes `MD_MEMORY_CONFIG`'s three-bit bank codes, reads the record page and layer from the slot `ip27pack.py --layer` writes (a table at flash `0x5b1b8`, the pieces in the flash the streams leave idle; `tools/pack/layerslot.py`), and starts the other slice through the PROM's launch call. It refuses with a console line when the image was packed without a layer or the slot is not whole. Host tests: `tools/test_ostype.py`; the build is checked by `build-all.sh`'s `ip27prom` step.
 
 ## Fast loop
 
@@ -170,7 +170,7 @@ places them (`fixed.txt` stays at SGI's offsets; the rest goes best-fit into the
 a second pass links them there with `PROM_LAYOUT=free` (`build.rs`: `fn_<offset>` and `k1_fn_<offset>` name our section).
 `freelink.py image` lays the ELF over the user's payload (`datamap.py` data at SGI's offsets, every code pointer and vector
 `j` word rewritten, a pointer table our code never reads left as SGI's bytes) and writes the address map that
-`tools/compare` reads (`--link-map`); `freelink.py check` fails unless image and map agree. `ip27prom-diff/run.py --free`
+`tools/compare` reads (`--link-map`); `freelink.py check` fails unless image and map agree. `promdiff/run.py --free`
 runs the differential scenarios on that image. `fixed.txt` (`freelink.py pinned ELF` writes it): the vector area, the reset
 code, every function linked at or called through the reset-vector alias, and everything `pre_copy.txt` lists. A function
 outside the first group stays at SGI's offset while its code fits SGI's span and moves once it outgrew it. What the free link does not yet take: Rust or assembly that names an SGI address (data kept inside a
@@ -199,6 +199,7 @@ around `pinned.txt`: the ranges the PROM reads as data or runs from there before
 [ip27-compressed-prom](../../docs/designs/ip27-compressed-prom.md). `tools/pack/test_ip27pack.py` runs the unpacker in Unicorn
 (`IP27UNPACK_ELF`), and with `IP27PROM_PAYLOAD` and `IP27PROM_FREE_ELF` on the real free-linked hybrid; the `ip27prom` step does both. Compare a packed run with the stock captures as above, with `--ours-image PACKED.bin` and `packed.d/` added to
 the divergence list; `tools/copycheck.py TRACE HYBRID FLASH PACKED.map` checks the RAM copy against the hybrid. A packed free-linked image has been checked only in Unicorn, not yet against stock's slices on QEMU.
+`--layer LAYER.bin` adds the ARC layer for the little-endian hand-over: the record page and layer go into the idle flash in at most eight pieces, a 72-byte table at `0x5b1b8` names them, and the packer stops when the idle flash is too small. `test_ip27pack.py` rebuilds the real free-linked image in Unicorn with a 72,932-byte layer in place and reads the layer back.
 
 ## Status
 

@@ -1,9 +1,10 @@
-"""The reset-time assembly against what SGI's loader did, recorded under Unicorn.
+"""PROM 4.8's reset-time assembly against what SGI's loader did, recorded under Unicorn.
 
     SHOJI_SLOADER_BUILD=DIR python3 -m unittest test_asm
 
 DIR holds sloader.bin and sloader.elf from toolchain/build.sh, of the 4.18 or the 4.8 build
-(the ARCS routine addresses say which, and so which fixtures apply). Needs unicorn
+(the ARCS routine addresses say which). The 4.18 build skips: tools/promdiff `--machine ip32` runs
+the same scenarios against SGI's 4.18 segment itself (the ip32prom step). Needs unicorn
 (sgi-retools' toolchain container has it) and a binutils `nm` for big-endian
 MIPS on PATH, or NM naming one. Skips without them.
 """
@@ -23,7 +24,7 @@ except ImportError as e:      # unicorn missing
     WHY = str(e)
 
 # The first ARCS routine's address tells the releases apart.
-FIXTURES = {0xBFC015F0: ("4.18", HERE / "asm-fixtures.json"), 0xBFC01590: ("4.8", HERE / "asm-fixtures-4.8.json")}
+FIXTURES = {0xBFC01590: ("4.8", HERE / "asm-fixtures-4.8.json")}
 
 
 def symbol(elf, name):
@@ -42,7 +43,10 @@ class Scenarios(unittest.TestCase):
         binary = (build / "sloader.bin").read_bytes()
         self.flash = binary + bytes([0xFF]) * (0x80000 - len(binary))
         elf = build / "sloader.elf"
-        self.rev, self.fixtures = FIXTURES[symbol(elf, "arcs_slot_2")]
+        slot = symbol(elf, "arcs_slot_2")
+        if slot not in FIXTURES:
+            self.skipTest("the 4.18 loader is checked by tools/promdiff --machine ip32")
+        self.rev, self.fixtures = FIXTURES[slot]
         self.main = symbol(elf, "loader_main") | 0xFFFFFFFF00000000
 
     def test_every_scenario_matches_the_recorded_stock_answer(self):

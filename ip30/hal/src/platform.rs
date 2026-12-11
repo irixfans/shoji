@@ -119,11 +119,11 @@ impl Platform {
         Some(bridge::pci::Slots { widget: e.widget, head: None, present: e.present, skip: None, ioc3_device: NO_DEVICE, ioc3_pin: 0 })
     }
 
-    /// The Bridge pins of expansion `bus` a card can raise: INTA at its device's own pin and INTB at the pin with bit 2 flipped
-    /// (`bridge::pci::interrupt_pin`, a software expectation: OpenBSD and Linux; no board trace is held).
+    /// The Bridge pins of expansion `bus` a card can raise: INTA and INTC at its device's own pin, INTB and INTD at the pin with bit 2
+    /// flipped (`bridge::pci::octane_module_pin`, a software expectation: the IRIX kernel's rule; no board trace is held).
     pub fn expansion_pins(&self, bus: u8) -> u8 {
         let Some(e) = self.expansion(bus) else { return 0 };
-        (0..8u8).filter(|d| e.present >> d & 1 != 0).fold(0, |m, d| m | 1 << d | 1 << (d ^ 4))
+        heart::module_pins(e.present)
     }
 
     /// The HEART vector of expansion `bus`'s pin `pin`: 0 up over the pins `expansion_pins` names, in bus order. The vector is the OS's
@@ -144,8 +144,12 @@ impl Platform {
 
     /// Every HEART vector bit the HAL routes a Bridge pin to.
     pub fn owned_vectors(&self) -> u64 {
-        let expansion: u32 = (1..self.buses()).map(|b| self.expansion_pins(b).count_ones()).sum();
-        (0xffu64 << heart::PIN_VECTOR_BASE) | ((1u64 << expansion) - 1)
+        heart::pin_vectors((1..self.buses()).map(|b| self.expansion_pins(b).count_ones()).sum())
+    }
+
+    /// Whether HEART level 0 vector `v` is free for a widget that raises its own interrupt: not one of the Bridge pins' vectors.
+    pub fn direct_vector(&self, v: u8) -> bool {
+        v < 16 && self.owned_vectors() >> v & 1 == 0
     }
 }
 
@@ -341,6 +345,8 @@ mod tests {
         assert_eq!((p.expansion_source(5), p.expansion_source(6)), (Some((2, 5)), None));
         assert_eq!(p.owned_vectors(), 0xff00 | 0b11_1111);
         assert_eq!(Platform::OCTANE.owned_vectors(), 0xff00);
+        assert_eq!([0, 2, 7, 8, 15, 16].map(|v| Platform::OCTANE.direct_vector(v)), [true, true, true, false, false, false]);
+        assert_eq!([5, 6, 7].map(|v| p.direct_vector(v)), [false, true, true], "the six pins hold 0 to 5");
         // the worst case the parser admits still fits vectors 0 to 7
         let worst = Platform::parse(&[5, 4, 15, 8, 1, 4, 2, 0x0f, 2, 13, 0b1110, 9, 0b0010]).unwrap();
         assert_eq!(worst.expansion_vector(2, 5), Some(7));

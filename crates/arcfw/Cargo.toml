@@ -6,6 +6,9 @@ description = "The NT ARC stage's logic: the ARC calls NT's loaders make, over d
 
 [dependencies]
 
+[dev-dependencies]
+ndis-eth = { path = "../ndis-eth" }
+
 [features]
 # The firmware-side calls (MIPS only). A HAL that reads the environment store leaves it off.
 default = ["fw"]

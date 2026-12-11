@@ -2,6 +2,7 @@
 #![no_std]
 
 pub mod beeper;
+pub mod eisa;
 pub mod int3;
 pub mod ioc;
 

@@ -10,7 +10,9 @@ const HEADER: usize = 28;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Board {
+    Ip22 = 22,
     Ip27 = 27,
+    Ip30 = 30,
     Ip35 = 35,
 }
 

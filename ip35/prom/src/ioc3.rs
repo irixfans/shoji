@@ -1,6 +1,6 @@
 //! The IOC3 keyboard and mouse port (see subsystems.tsv): the byte exchange with the two PS/2 devices and their
 //! self-tests, then the serial port's set-up and receive routines. Scenarios are in
-//! tools/ip27prom-diff/scenarios_ip35_unknown_r5.py, scenarios_ip35_ioc3_r7.py and scenarios_ip35_error_report_h2.py.
+//! tools/promdiff/scenarios_ip35_unknown_r5.py, scenarios_ip35_ioc3_r7.py and scenarios_ip35_error_report_h2.py.
 //!
 //! `base` is the IOC3 register block; the port's registers are the control and status word at +156, then a read and a
 //! write word per device (keyboard +160 and +168, mouse +164 and +172). `mouse` selects the mouse.

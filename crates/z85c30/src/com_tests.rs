@@ -26,8 +26,8 @@ fn a_rate_the_generator_misses_by_more_than_the_budget_is_refused() {
     assert_eq!(divisor(PCLK, 115_200), None);
     assert_eq!(divisor(PCLK, 57_600), None);
     // 3.672 MHz cannot make 115200 at all
-    assert_eq!(divisor(PCLK_INDIGO_HZ, 115_200), None);
-    assert_eq!(divisor(PCLK_INDIGO_HZ, 9600), Some(10));
+    assert_eq!(divisor(RTXC_INDIGO_HZ, 115_200), None);
+    assert_eq!(divisor(RTXC_INDIGO_HZ, 9600), Some(10));
 }
 
 #[test]

@@ -1,7 +1,7 @@
 //! One mode set, in the order IRIX's board manager follows for a plain (not externally synchronised) timing: odsy
 //! `devices/display/README.md`, "The order of one mode set", steps 1 to 13. Writes are 64-bit display-FIFO stores (header, data).
 //! A level wait that times out abandons the set with whatever was written left on the board, as the shipped driver does.
-use crate::timing::{at, Mode, Refusal};
+use crate::timing::{at, Mode, Refusal, DCD2_SETTLE_US};
 use crate::Window;
 use cmd_core::Stall;
 use mmio::Io;
@@ -29,6 +29,9 @@ pub enum ClockPart {
     Pll26,
     /// Address 0x58, registers 0 to 7.
     Fs58,
+    /// The digital-output board's part (board halfword 298 = 3), loaded as `odsy_LoadDCD2Regs` does ([`Mode::dcd2_writes`]). The loader
+    /// passing the record to that helper is established; whether it replaces or follows the 0x26 and 0x58 writes is not.
+    Dcd2,
 }
 
 /// Reset value for the 0x26 part's register 8 (README step 4).
@@ -110,6 +113,11 @@ fn send_block<B: Io + Stall>(b: &mut B, win: &Window, addr: u64, n: usize, entry
     Ok(())
 }
 
+/// Writes the registers in order, stopping at the first failure.
+fn write_clock<B: Io + Stall, C: ClockPort>(b: &mut B, clock: &mut C, part: ClockPart, regs: impl IntoIterator<Item = (u8, u8)>) -> bool {
+    regs.into_iter().all(|(reg, v)| clock.write(b, part, reg, v).is_ok())
+}
+
 /// Sets `mode`. Returns whether the clock part took all its writes: a failed write skips the rest and the set goes on, as the
 /// shipped driver's does.
 pub fn set_mode<B: Io + Stall, C: ClockPort>(b: &mut B, win: &Window, mode: &Mode, part: ClockPart, clock: &mut C) -> Result<bool, ModeError> {
@@ -134,14 +142,18 @@ pub fn set_mode<B: Io + Stall, C: ClockPort>(b: &mut B, win: &Window, mode: &Mod
     dbe(b, win, genlock_ctl::OFFSET, 0);
 
     // 4. the clock part: a failed write skips the rest, including the reset
-    let mut clock_ok = true;
-    let regs = mode.clock(part == ClockPart::Fs58);
-    let reset = (part == ClockPart::Pll26).then_some(PLL26_RESET);
-    for (reg, v) in regs.into_iter().chain(reset) {
-        if clock.write(b, part, reg, v).is_err() {
-            clock_ok = false;
-            break;
+    let mut clock_ok;
+    if part == ClockPart::Dcd2 {
+        let (first, last) = mode.dcd2_writes();
+        clock_ok = write_clock(b, clock, part, first);
+        if clock_ok {
+            delay(b, DCD2_SETTLE_US);
+            clock_ok = write_clock(b, clock, part, last);
         }
+    } else {
+        let regs = mode.clock(part == ClockPart::Fs58);
+        let reset = (part == ClockPart::Pll26).then_some(PLL26_RESET);
+        clock_ok = write_clock(b, clock, part, regs.into_iter().chain(reset));
     }
 
     // 5. the clock settles
@@ -392,6 +404,20 @@ mod tests {
         run(&full(), ClockPart::Fs58, &mut b, &mut port()).unwrap();
         let clock: Vec<_> = events(&b).into_iter().filter(|e| matches!(e, Ev::Clock(..))).collect();
         assert_eq!(clock, (0..8).map(|r| Ev::Clock(1, r, 0xb0 + r)).collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn the_digital_output_part_takes_eight_registers_then_5_and_6_from_words_256_and_260_with_the_builders_zeros() {
+        let mut b = board();
+        let blob = mode_with(&[(260, 187), (288, 64), (292, 3), (304, 19), (308, 142)], &FRAME, &LINE);
+        assert_eq!(run(&blob, ClockPart::Dcd2, &mut b, &mut port()), Ok(true));
+        let clock: Vec<_> = events(&b).into_iter().filter(|e| matches!(e, Ev::Clock(..))).collect();
+        let want = [(0, 0), (1, 64), (2, 3), (3, 0), (4, 0), (5, 19), (6, 142), (7, 0), (5, 0), (6, 187)];
+        assert_eq!(clock, want.map(|(r, v)| Ev::Clock(2, r, v)));
+        // a failure in the first eight skips the pause and the last two
+        let mut p = Port { fail_at: Some(4), calls: 0 };
+        assert_eq!(run(&blob, ClockPart::Dcd2, &mut board(), &mut p), Ok(false));
+        assert_eq!(p.calls, 4);
     }
 
     #[test]

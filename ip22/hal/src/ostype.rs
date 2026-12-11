@@ -6,7 +6,8 @@ use ioc2::ioc::Board;
 use mmio::Io;
 
 pub const NAME: &[u8] = b"os_type";
-/// Offset in the block. Inside the checksummed area; whether IRIX uses it is unknown (design section 10, item 7).
+/// Offset in the block, the first of eight bytes (242 to 249) the IP22 kernel header marks free, inside the checksummed area. A
+/// raw use of them by a shipped binary is unchecked (chips platforms/ip22/prom-environment.md).
 pub const OFFSET: usize = 242;
 
 pub fn is_name(name: &[u8]) -> bool {
@@ -25,7 +26,8 @@ fn read_block<B: Io>(b: &mut B) -> [u8; LEN] {
     blk
 }
 
-/// Copy the mode and a NUL into `out`. `ENOENT` on the Indigo2, whose EEPROM has no byte known to be free (unknown), and `EIO`
+/// Copy the mode and a NUL into `out`. `ENOENT` on the Indigo2: its block is in the HPC3's 93CS56 (the same bytes are free there)
+/// and no write path to that part is built here, so there is nowhere to keep the byte. `EIO`
 /// when the block is not one the PROM accepts, which is never reinitialised from here.
 pub fn read<B: Io>(b: &mut B, board: Board, out: &mut [u8]) -> u32 {
     if board != Board::Indy {

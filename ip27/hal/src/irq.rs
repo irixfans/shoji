@@ -3,7 +3,8 @@
 //! Bridge level `24 + pin`, vector `0x20 + level`. IPIs use
 //! the second bank on IP3. Any free Hub level serves a carrier pin if its host register, the destination and the mask agree,
 //! so 24 to 31 is a choice (established: IRIX allocates levels the same way); a card's INTB and INTD go to the pin with bit 2
-//! of its slot flipped (software expectation, `bridge::pci::interrupt_pin`).
+//! of its slot flipped (established: the IP27 kernel's `pcibr_intr_bits`, chips be3fea7e `platforms/ip27/pci-discovery.md`; which
+//! carrier trace reaches a slot's INTB is unknown, `bridge::pci::interrupt_pin`).
 //! Both slices of the Bridges' node unmask levels in their own Hub masks and share each Bridge's
 //! enable; the pins are spread over the slices by `device_cpu`. The kernel dispatches on Cause bits, so an IRQL is a property of the CPU line.
 use crate::cpus::{Cpus, Place};
@@ -246,13 +247,14 @@ pub fn high_source(cause: u32) -> Option<High> {
 /// `PI_INT_PEND_MOD`: number in bits 6:0, bit 8 set to raise and clear to drop.
 const PEND_MOD_SET: u64 = 0x100;
 
-/// Processors the HAL holds state for: four nodes of two, the most QEMU's Origin 2000 and Onyx2 take. The stage
-/// numbers only node 1 beside the boot node (unknown: the vector route to a router, so nodes 2 and 3 have no number).
+/// Processors the HAL holds state for: four nodes of two, the most QEMU's Origin 2000 and Onyx2 take. The stage numbers every
+/// node it finds, 0 to 3, by the routes of the PROM manual's Table 6-1.
 pub const MAX_CPUS: u8 = 8;
 
 /// The slice of the Bridges' node that NT processor `cpu` is, or `None` on another node: the Bridges
 /// are aimed at one Hub, so only that Hub's processors see their levels. A device interrupt for another node is refused
-/// (inferred: the local Hub's I/O interface forwards a write addressed to another node's `PI_INT_PEND_MOD`).
+/// (unknown: that the local Hub's I/O interface forwards a Bridge's write to another node's `PI_INT_PEND_MOD` is inferred in
+/// chips, and QEMU's Hub and Router pages only describe what the model does, so nothing established says a Hub accepts it).
 pub fn device_slice(p: &Platform, cpus: &Cpus, cpu: u8) -> Option<u8> {
     cpus.place(cpu).filter(|at| at.nasid == p.nasid).map(|at| at.slice)
 }

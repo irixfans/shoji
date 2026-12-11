@@ -166,13 +166,25 @@ pub fn start<B: Io + Stall>(b: &mut B, win: &Window, master: u32, ucode: Option<
     if let Some(records) = ucode {
         load_ucode(b, win, records);
     }
-    win.wr64(b, BOARD_CMD_FIFO_PORT, 0x7f0, 0x3b9a_ca00);
+    end_of_load(b, win);
 
     // scan-out size; the timing load that belongs with it is the PROM's table, left out
     config_fb(b, win, WIDTH, HEIGHT);
     dbe(b, win, scan_width::OFFSET as u32, WIDTH);
     dbe(b, win, scan_height::OFFSET as u32, HEIGHT);
     Ok(board)
+}
+
+/// The word the console install sends after its microcode step, whether or not the program was loaded.
+fn end_of_load<B: Io>(b: &mut B, win: &Window) {
+    win.wr64(b, BOARD_CMD_FIFO_PORT, 0x7f0, 0x3b9a_ca00);
+}
+
+/// Loads the program into a board [`start`] already brought up without one, and sends the word that closes the step again.
+/// The stage that starts the board has no file system, so the miniport calls this once it can read the user's array.
+pub fn load_microcode<B: Io>(b: &mut B, win: &Window, records: &[[u8; 12]]) {
+    load_ucode(b, win, records);
+    end_of_load(b, win);
 }
 
 fn pulse_flow_clear<B: Io>(b: &mut B, win: &Window) {
