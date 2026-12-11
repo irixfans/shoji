@@ -62,10 +62,9 @@ pub struct Step {
     pub v: u32,
 }
 
-/// The attach writes in order. `ctrl_fields` is the target widget and credit count for the widget
-/// control register, whose field positions no source gives (K14). Not here: the interrupt
-/// destination and vector words (interrupts stay off) and the output-DMA water marks at `+0x74`
-/// (field positions unread, K14).
+/// The attach writes in order. `ctrl_fields` is the target widget, credit count and widget number for the widget
+/// control register (`xg::ctrl_fields`). Not here: the interrupt destination and vector words (interrupts stay off)
+/// and the output-DMA water marks at `+0x74`.
 pub fn steps(lanes: &Lanes, ctrl_fields: u32) -> [Step; 4] {
     let sys_end = if lanes.sys_end { xg::SYS_END } else { 0 };
     let ctrl = (xg::XT_CTRL_RESET & !xg::SYS_END) | sys_end | ctrl_fields;

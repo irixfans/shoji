@@ -13,13 +13,21 @@ and passes the bytes to the class service callbacks. A chip that returns an `irq
 source, no vector or a failed connect the port stays polled, and the 15 ms timer runs either way as the repeat clock and a
 net for a lost interrupt. No chip names a source yet, so every driver is still polled. Set 2 scan codes become set 1
 through the translator in [`crates/ps2`](../../crates/ps2), E0 and E1 prefixes included, because the 8042 that did this in
-hardware is absent. Mouse input is three-byte packets. At start it resets both devices and prints the replies.
+hardware is absent. Mouse input is three-byte packets, or four with a wheel. At start it resets both devices and prints the replies.
 
 `IOCTL_KEYBOARD_SET_INDICATORS` and `SET_TYPEMATIC` store what the class driver set (typematic outside the 2 to 30 repeats per
 second and 250 to 1000 ms the port reports is refused), the queries return it, and a chip that drives them reads
-`ps2port::indicators()` and `ps2port::typematic()` from its events pass; `usbohci` does. The PS/2 chips do not: sending a
-PS/2 keyboard its LED mask (command 0xed) or typematic byte (0xf3) needs the acknowledge read out of the receive path
-the poll owns, which is not built, so a PS/2 keyboard's LEDs and repeat stay as the keyboard has them.
+`ps2port::indicators()` and `ps2port::typematic()` from its events pass; `usbohci` does. A PS/2 chip with `HOST_COMMANDS` set
+(`macekbd`) gets them sent to its keyboard: the poll queues the LED command (0xed and the mask) and the typematic command (0xf3 and
+a rate and delay byte) in [`ps2::cmd`](../../crates/ps2/src/cmd.rs) when the setting changed, sends one byte per pass, and takes the
+reply bytes (0xfa, 0xfe, 0xff) off the keyboard's stream before the scan-code translator sees them. A missing reply or 0xfe resends,
+at most twice, as IRIX's MACE routine does. The IOC3 and IOC4 do not set it: how their send paths behave with a command in flight is
+unknown, so a keyboard on them keeps its own LEDs and repeat.
+
+The same chips ask their mouse for the wheel after its reset: sample rates 200, 100 and 80, then Get Device ID, and ID 3 switches the parser to
+four-byte packets. A wheel turn reaches the mouse class driver as `MOUSE_WHEEL` (0x0400) in `ButtonFlags` and the count times 120 in
+`ButtonData`; the USB chips' `Pointer` carries the wheel the same way. That NT 4.0's win32k reads those fields is a software expectation (the
+flag is defined in later releases' headers, not NT 4.0's public one), so the worst case is a wheel that does nothing.
 
 First-free is right only when every lower unit is a mapped port: with the only port at `\Device\KeyboardPort3` a guest lost
 its input, so the class drivers seem to expect ordinals 0 to count-1. Ours at 1 beside a stock `i8042prt` at 0 is untested.
@@ -36,7 +44,7 @@ Sources: the NT 4.0 keyboard and mouse port IOCTLs, which the stock `i8042prt.sy
 from the DDK headers); the set 2 to set 1 table in the `ps2` crate, which replaces the 8042's translation.
 
 Unsure: how real controllers answer the reset and enable sequences, and their timing; the 15 ms poll rate under load; the
-mouse has no wheel.
+whether NT 4.0 acts on the wheel fields (above); the IOC3 and IOC4 mice stay three-byte for the reason their keyboards keep their own LEDs.
 
 See the [Origin design, 5.2](../../docs/designs/origint-nt-platform.md#5-2-ioc3-keyboard-and-mouse-new) and the
 [O2 design, 4.2](../../docs/designs/windo2-nt-platform.md#4-2-keyboard-and-mouse-new-port-driver).

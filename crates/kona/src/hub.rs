@@ -1,6 +1,6 @@
-//! The Hub's request-buffer entry for a graphics widget, as IRIX's `hub_setup_prb(nasid, widget, 3, 2)` sets it on an IP35 node. Only
-//! the arithmetic is here: nothing writes it, because the alias base is not read from any held file and what the entry's other fields
-//! mean is unknown (kona 087929eb `platforms/ir/ip35-attach.md`; chips `platforms/ip35/graphics-widget-attach.md`).
+//! The Hub's request-buffer entry for a graphics widget, as IRIX's `hub_setup_prb(nasid, widget, 3, 2)` leaves it on an IP35 node. Only
+//! the arithmetic is here: [`crate::ip35::plan`] refuses until the local alias base is known (no held file reads it; kona
+//! `platforms/ir/ip35-attach.md`; chips `platforms/ip35/graphics-widget-attach.md`, `devices/bedrock_ii/registers.md`).
 
 /// The II block's local alias (inferred: chips writes the entry as +0x400198 from the local block, kona calls the base unknown).
 pub const II_LOCAL_ALIAS: u64 = 0x9200_0000_01c0_0000;
@@ -29,10 +29,17 @@ pub const fn prb_address(base: u64, widget: u32) -> Option<u64> {
     }
 }
 
-/// `old` with the credits in the low byte and the mode bit as `hub_setup_prb` leaves them. The other bits are kept as read: the reading
-/// does not say the call clears them.
+/// The request-buffer entry's fields (chips `devices/bedrock_ii/registers.md`, `pio_request_buffer_w0`; Linux 2.5.40 SN1 headers).
+const NACK_A: u64 = 0x3fff << 8;
+const NACK_B: u64 = 0x3fff << 24;
+const OVERFLOW_SHIFT: u32 = 43;
+const OVERFLOW_MASK: u64 = 0x1f << OVERFLOW_SHIFT;
+
+/// `old` as `hub_setup_prb(nasid, widget, credits, mode)` leaves it (software expectation, from the call's stores): both NACK counters
+/// (21:8 and 37:24) cleared, the overflow count (47:43) set to 1, the credits in the low byte, and bit 42 (fire-and-forget) set when `mode` is
+/// not 1. The other bits, error flags and the 41:40 mode field, are kept as read; the reading does not say the call touches them.
 pub const fn prb_value(old: u64, credits: u8, mode: u32) -> u64 {
-    let v = (old & !CREDITS_MASK) | credits as u64;
+    let v = (old & !(NACK_A | NACK_B | OVERFLOW_MASK | CREDITS_MASK)) | 1 << OVERFLOW_SHIFT | credits as u64;
     if mode != 1 { v | MODE_BIT } else { v }
 }
 
@@ -54,9 +61,21 @@ mod tests {
     }
 
     #[test]
-    fn a_call_with_mode_2_sets_the_mode_bit_and_three_credits_and_keeps_the_rest() {
-        assert_eq!(prb_value(0, 3, 2), 0x0000_0400_0000_0003);
-        assert_eq!(prb_value(0xffff_0000_0000_00ff, 3, 2) & 0xffff_0000_0000_0000, 0xffff_0000_0000_0000);
-        assert_eq!(prb_value(0x7, 3, 1), 3, "mode 1 sets no bit");
+    fn a_call_with_mode_2_sets_the_mode_bit_one_overflow_and_three_credits() {
+        assert_eq!(prb_value(0, 3, 2), 0x0000_0c00_0000_0003);
+        assert_eq!(prb_value(0x7, 3, 1), 0x0000_0800_0000_0003, "mode 1 sets no mode bit");
+    }
+
+    #[test]
+    fn the_nack_counters_and_old_overflow_count_are_cleared_and_the_error_bits_are_kept() {
+        let old = u64::MAX;
+        let v = prb_value(old, 1, 1);
+        assert_eq!(v & (0x3fff << 8 | 0x3fff << 24), 0, "nack counters");
+        assert_eq!(v >> 43 & 0x1f, 1, "overflow count");
+        assert_eq!(v & 0xff, 1, "credits");
+        // errors (63, 51:48), fire-and-forget (42), mode (41:40) and the gaps between the fields stay as read
+        for bit in [63, 51, 50, 49, 48, 42, 41, 40, 39, 38, 23, 22] {
+            assert_eq!(v >> bit & 1, 1, "bit {bit}");
+        }
     }
 }

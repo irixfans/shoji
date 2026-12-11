@@ -1,7 +1,5 @@
 [workspace]
-members = ["hal", "video"]
-# the miniport builds only for the NT target
-default-members = ["hal"]
+members = ["hal"]
 resolver = "2"
 
 [profile.release]

@@ -5,7 +5,8 @@ use mmio::Backend;
 pub use m48t35::Time;
 use m48t35::{Lanes, Years};
 
-/// The IP27 machines' year cell counts from 1970 (OpenBSD; the model's cell is 56 for 2026).
+/// The year cell counts from 1970 with no pivot (IRIX IP27 kernel and IO6 PROM; chips `platforms/ip27/prom-environment.md`). Unknown: the
+/// leap-cycle marker at NVRAM 0x3883 is neither read nor written, and a little-endian CPU's lanes (XOR 3 is carried from IP35, inferred).
 const YEARS: Years = Years::Base(1970);
 
 /// Offset of the NVRAM's 32 KiB from the IOC3 memory BAR0, and of the clock's eight bytes at its end.

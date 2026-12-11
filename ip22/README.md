@@ -42,9 +42,9 @@ RAM disk. Build the layer with `devarc/build.sh ip22 OUT`, the RAM disk with `de
 `TMPDIR=... IRIS=... DEVARC_OUT=OUT RAMDISK=DIR ip22/run-iris.sh hal.dll console.log`. The console
 shows the HAL banner, the kernel's version line and `STOP: 0x0000007B` (no boot device driver).
 
-To boot from a disk, build one with `ip27/guest/bigdisk.sh` (`MINIPORT=wd33c93
-MINIPORT_SYS=wd33c93.sys`, an installed NT 4.0 MIPS disk, the CD and the HAL) and run with
-`DISK=DIR` (iris `spike/indy-nt-disk`): without a display driver NT loads the miniport and stops at the
+To boot from a disk, `ip27/guest/bigdisk.sh` once built one (`MINIPORT=wd33c93
+MINIPORT_SYS=wd33c93.sys`, an installed NT 4.0 MIPS disk, the CD and the HAL); it is gone from the tree, and the Setup-built disks of
+`ip22/setup*` (see [ntsetup](../tools/ntsetup/README.md)) replace it. The spike ran with `DISK=DIR` (iris `spike/indy-nt-disk`): without a display driver NT loads the miniport and stops at the
 missing display driver. With `DISPLAY_SYS=newport.sys`, `DISABLE_SERVICES=Serial` (stock `serial.sys`
 crashes on the Zilog controller) and `IGNORE_SERVICES=Ncr53c9x` (the Jazz SCSI driver fails to load here, which
 raises a Service Control Manager box) the same boot reaches the logon screen, and the desktop after a

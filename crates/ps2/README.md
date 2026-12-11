@@ -5,6 +5,12 @@ which NT's keyboard class expects. `Translator::feed` takes one byte and returns
 bytes. It keeps state for the `E0` extended prefix, the `F0` break prefix and the eight-byte `E1`
 Pause sequence. Protocol bytes (ack, self-test pass, resend) and unknown codes produce nothing.
 
+`cmd` is the host's side of the keyboard protocol: the LED and typematic commands, the acknowledge and resend handling, and the typematic byte for a rate and delay.
+
+`mouse` decodes the mouse's three-byte packets and, in wheel mode, the four-byte ones of Microsoft's IntelliMouse protocol (the wheel is a signed
+four-bit count in the fourth byte's low bits), and holds the command sequence that asks a mouse for the wheel: sample rates 200, 100 and 80, then
+Get Device ID, which a wheel mouse answers with 3. Linux's `psmouse` is the source; a software expectation, not read from a mouse of ours.
+
 ## Hardware
 
 Keyboards on the PS/2 blocks that do no translation themselves: the IOC3 PS/2 ports (Origin boards)
@@ -23,6 +29,7 @@ pairing was checked against. The keyboard path was run under QEMU, with `sendkey
 
 `tools/build host-tests`. The tests cover letters on make and break, the number row and function keys,
 extended keys keeping their prefix, modifiers against their extended twins, Pause as a fixed sequence
-with no break, protocol bytes, recovery after a bad Pause sequence, and distinct set 1 codes.
+with no break, protocol bytes, recovery after a bad Pause sequence, and distinct set 1 codes; the command state machine's acknowledge, resend
+and timeout paths; and the mouse parser's sign extension, resynchronisation, wheel byte and the wheel handshake.
 
 Design: [windo2 design](../../docs/designs/windo2-nt-platform.md) for the MACE keyboard.

@@ -15,8 +15,10 @@ for triple in mipsel-unknown-linux-gnu mipsel-pc-windows-msvc; do
     -I$w/farm/inc -I$w/farm/crt $src/crates/nt-bindings/layout-probe.c
   echo "layout-probe.c: $triple ok"
 done
-rm -rf $w/t $w/crates
-cp -r $src/crates $w/crates
-cp $src/Cargo.toml $src/Cargo.lock $w/
-cd $w
+# a workspace of its own: a Cargo.toml in $w itself would capture the spike crates built there
+rm -rf $w/nb
+mkdir $w/nb
+cp -r $src/crates $w/nb/crates
+cp $src/Cargo.toml $src/Cargo.lock $w/nb/
+cd $w/nb
 NT_DDK_FARM=$w/farm CARGO_TARGET_DIR=$w/target-nb cargo test -p nt-bindings --features kernel

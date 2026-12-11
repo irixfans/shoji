@@ -298,16 +298,11 @@ unsafe fn station_address(cfg: nd::NDIS_HANDLE, regs: *mut u8) -> Result<(Mac, S
     r
 }
 
-/// The slot holding an IOC3 on bus 0, its BAR0 and its command register.
-unsafe fn find_ioc3() -> Option<(u32, u32, u16)> {
-    let mut cfg = [0u32; 16];
-    for slot in 0..8 {
-        let n = HalGetBusData(PCI_CONFIGURATION, 0, slot, cfg.as_mut_ptr().cast(), 0x40);
-        if n >= 0x40 && cfg[0] as u16 == ioc3::ps2::VENDOR && (cfg[0] >> 16) as u16 == ioc3::ps2::DEVICE_ID {
-            return Some((slot, cfg[4] & !0xf, cfg[1] as u16));
-        }
-    }
-    None
+/// The IOC3 on any PCI bus: its bus, slot, BAR0 and command register.
+unsafe fn find_ioc3() -> Option<ioc3_eth::scan::Found> {
+    ioc3_eth::scan::find_on_buses(ioc3::ps2::VENDOR, ioc3::ps2::DEVICE_ID, |bus, slot, cfg| {
+        HalGetBusData(PCI_CONFIGURATION, bus, slot, cfg.as_mut_ptr().cast(), 0x40) as usize
+    })
 }
 
 fn phys(lo: u32) -> nd::NDIS_PHYSICAL_ADDRESS {
@@ -341,14 +336,14 @@ unsafe extern "C" fn mp_initialize(
     let ctx = addr_of_mut!(ADAPTER) as nd::NDIS_HANDLE;
     nd::NdisMSetAttributes(handle, ctx, 1, nd::_NDIS_INTERFACE_TYPE_NdisInterfacePci);
 
-    let Some((slot, bar, command)) = find_ioc3() else {
+    let Some(ioc3_eth::scan::Found { bus, slot, bar0: bar, command }) = find_ioc3() else {
         dbg(NAME, "no IOC3");
         return status(nd::K_NDIS_STATUS_ADAPTER_NOT_FOUND);
     };
     dbg_hex(NAME, "IOC3 at bus address ", Some(bar));
     // memory decoding and bus mastering on, which the PROM may not have done for a NIC
     let mut cmd = [command | COMMAND_MEMORY_MASTER];
-    HalSetBusDataByOffset(PCI_CONFIGURATION, 0, slot, cmd.as_mut_ptr().cast(), PCI_COMMAND, 2);
+    HalSetBusDataByOffset(PCI_CONFIGURATION, bus, slot, cmd.as_mut_ptr().cast(), PCI_COMMAND, 2);
 
     let mut regs: *mut c_void = ptr::null_mut();
     if nd::NdisMMapIoSpace(&mut regs, handle, phys(bar), MAP_LEN) != OK {

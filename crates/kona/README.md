@@ -32,7 +32,7 @@ Design: [graphics-kona](../../docs/designs/graphics-kona.md), steps B, D and the
   ARM access off, `HH_ARM_UNSTALL`. A file that fails the checks leaves the pipe in its textport (`LoadError::Refused`, no
   register written); a read that fails mid-load leaves the ARM stalled (`Aborted`). `Files` is the host's file access; the
   miniport's is over `ZwCreateFile` in `drivers/kona`.
-- `xg`: hand-written XG layout, each constant flagged K14.
+- `xg`: kona-defs's generated XG module under the names the attach code uses, plus the flow-controlled kick register and `ctrl_fields`, which builds the widget-control fields (interrupt target, crossbar credits, widget number) the attach adds.
 - `tokens`: the words of the six commands a push sends and the three a fill sends, with the payload counts hard-coded from
   the design's table (kona-defs has none for host tokens) and the recorded 24-bit and 8-bit graphics-context and set-up words.
 - `gdi`: `Chip`, `gdi_core::Chip` over the XG window. `push` sends `X_LOADGC`, `X_PIX_SETUP`, `X_LOADPOS`, `X_LOADCLIP`,
@@ -50,10 +50,11 @@ Design: [graphics-kona](../../docs/designs/graphics-kona.md), steps B, D and the
 
 ## Gaps
 
-- The Onyx 3000 and Onyx 350 attach is not built: the widget window form (`0x9200000000000000 + (nasid << 33) + (widget << 24)`), the
-  Bedrock's credit rule for the widget control register, `hub_setup_prb` where a textport is active, and the interrupt words are documented
-  (chips `platforms/ip35/graphics-widget-attach.md`, kona `platforms/ir/ip35-attach.md`, `reset-and-interrupts.md`) but nothing here reads
-  them, so `attach` takes the control fields from its caller and `display` computes the window as `widget << 24`, the Onyx2's form. Which widget the
+- The Onyx 350 attach is planned and refused: `ip35` has the window form (`0x9200000000000000 + (nasid << 33) + (widget << 24)`), the
+  crossbar's credit rule, the widget-control fields and the Hub's request-buffer entry (`hub::prb_value`: NACK counters cleared, overflow count 1,
+  credits in the low byte, bit 42 for mode 2), and `ip35::plan` gives a plan only when the Hub's local alias base and the crossbar's identity word are
+  supplied. No held file gives the base, so the stage prints the refusal and attaches nothing (chips `platforms/ip35/graphics-widget-attach.md`,
+  kona `platforms/ir/ip35-attach.md`, `reset-and-interrupts.md`). `display` still computes the window as `widget << 24`, the Onyx2's form. Which widget the
   Onyx 3000's N-brick pipe sits on is unknown, and nothing attaches it. Per kona `ir4-against-ir3.md` the Onyx 350's IR4 has the same
   registers and firmware as IR3; what this crate models of the difference is `board::Kind` (board set 6, texture code 6).
 - The display DLL does not route `CREATE` and `SUBMIT` to `Port` yet (gdi-core has no hook for a head's sub-escapes), and no pinned memory or
@@ -67,11 +68,10 @@ Design: [graphics-kona](../../docs/designs/graphics-kona.md), steps B, D and the
   The design's "widget block is plain" was wrong for the model; what hardware does is K3.
 - A full map RAM test is 262144 entries, minutes of KX accesses on the model, so `bring_up` takes how many to test (the stage and
   miniport pass 4096). Not every entry is tested.
-- K14: XG, DG and GE definitions are not in kona-defs. The tokens in `wire::WIRE` come from kona-defs's descriptive names,
+- The DG and GE definitions are not in kona-defs yet. The tokens in `wire::WIRE` come from kona-defs's descriptive names,
   not the header names, and that map is unconfirmed. `X_BOX6` and `X_LOADPOS` are the least certain.
-- The widget control register's target-widget and credit fields, the water marks at `+0x74`, and the interrupt destination
-  and vector words have no known field positions; `attach` takes the control fields from the caller and leaves the others
-  out (interrupts stay off). The write that clears `+0x6c` writes zero, clear semantics unread.
+- The water marks at `+0x74` and the interrupt destination and vector words are generated now but not written: `attach` takes
+  the widget-control fields from the caller and leaves the rest out (interrupts stay off). The write that clears `+0x6c` writes zero, clear semantics unread.
 - Which rule the host window and command page follow is taken as one rule for the whole window; the widget block and map RAM are
   plain. The probe tests the command page and the mailbox only.
 - A pixel write's pixel-word count is the caller's (`XFramer::pixels`); `tokens::pixel_words` holds the formula for the plain pixel sizes only.

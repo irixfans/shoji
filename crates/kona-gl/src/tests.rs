@@ -244,7 +244,7 @@ fn the_buffer_configuration_is_sent_once_and_again_after_the_context_takes_the_p
     let mut r = Rig::with(Config { buffers: Buffers::Config(words) });
     r.triangle();
     let w = r.take();
-    assert_eq!(w[..11], [0x1, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+    assert_eq!(w[..13], [0x1, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 0x2, 0], "the pack token follows the ten words");
     r.triangle();
     assert!(!has(&r.take(), &[0x1, 1, 2]));
     r.g.make_current(core::ptr::null_mut());
@@ -412,4 +412,40 @@ fn a_clear_colour_is_clamped_to_zero_and_one_and_a_nan_goes_through() {
     token::clear_color(&mut w, [-0.5, 2.0, 0.25, f32::NAN]);
     assert_eq!(w[..4], [0x1d, 0, 1.0f32.to_bits(), 0.25f32.to_bits()]);
     assert!(f32::from_bits(w[4]).is_nan());
+}
+
+#[test]
+fn the_mask_takes_what_is_encoded_or_served_by_the_front_end_and_nothing_else() {
+    let r = Rig::new();
+    for name in ["glVertex3f", "glBegin", "glViewport", "glTexGeni", "glGetError", "glGetString", "glGetIntegerv", "glColor3ub", "glColor4ubv", "glDrawArrays"] {
+        assert!(r.g.allows(name), "{name}");
+    }
+    // the senders are not read, or the stream cannot say it: an error, not a silent no-op
+    for name in ["glLineWidth", "glNewList", "glDrawPixels", "glStencilFunc", "glVertex2s", "glFogf", "glNotAFunction"] {
+        assert!(!r.g.allows(name), "{name}");
+    }
+}
+
+#[test]
+fn the_front_end_list_is_sorted_real_slots_the_map_does_not_encode() {
+    assert!(table::FRONT_END.windows(2).all(|w| w[0] < w[1]));
+    for name in table::FRONT_END {
+        assert!(gl_core::slots::SLOTS.contains(&name), "{name} is not a dispatch slot");
+        assert!(!table::allowed(name), "{name} has a token and needs no entry here");
+    }
+    // every packed colour form: the front end holds the colour as floats
+    for c in ["glColor3b", "glColor3s", "glColor3ub", "glColor3us", "glColor4b", "glColor4s", "glColor4ub", "glColor4us"] {
+        assert!(table::taken(c) && table::taken(&alloc::format!("{c}v")), "{c}");
+    }
+}
+
+#[test]
+fn the_dispatch_mask_leaves_the_calls_a_scene_makes_and_masks_the_rest() {
+    let r = Rig::new();
+    let m = gl_core::slots::mask(|n| r.g.allows(n));
+    let on = |n: &str| m[gl_core::slots::slot(n)];
+    assert!(on("glVertex3f") && on("glGetError") && on("glColor3ub") && on("glTexImage2D"));
+    assert!(!on("glNewList") && !on("glLineWidth") && !on("glDrawPixels") && !on("glBitmap"));
+    let taken = m.iter().filter(|&&b| b).count();
+    assert!(taken > 150 && taken < gl_core::slots::SLOT_COUNT, "{taken}");
 }

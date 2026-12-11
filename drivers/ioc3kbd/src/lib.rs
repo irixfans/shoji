@@ -99,6 +99,7 @@ impl Ioc3 {
 impl Chip for Ioc3 {
     const NAME: &'static str = NAME;
     const SERVICE: &'static str = NAME;
+    // HOST_COMMANDS stays false: unknown how the IOC3 PS/2 send path behaves with a keyboard command in flight
 
     /// The first IOC3 whose keyboard port answers, else the first one found.
     unsafe fn map() -> NtStatus {

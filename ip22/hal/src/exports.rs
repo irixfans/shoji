@@ -6,7 +6,7 @@ use crate::fault::{self, Outcome, Probe};
 use crate::init::{self, Kernel, HAL_BUGCHECK};
 use crate::nt::*;
 use crate::isr::{self, Stats};
-use crate::{banner, bootvars, bus, cacheerr, clock, dma, irq, nodes, ostype, reset};
+use crate::{banner, bootvars, bus, cacheerr, clock, dma, express, irq, nodes, ostype, reset};
 use ioc2::ioc::Board;
 use hal_display::{font, loader, Console};
 use core::arch::global_asm;
@@ -49,7 +49,7 @@ struct State {
     /// Count ticks between profile interrupts, as `HalSetProfileInterval` last set them.
     profile_ticks: u32,
     reset_display: *mut c_void,
-    console: Option<Console<'static, newport::display::Display<ip22hw::window::Rex3Window<Mmio>>>>,
+    console: Option<Screen>,
     /// False while a video driver has the display; the next text takes it back.
     hal_owns_display: bool,
     /// Physical address and size of the boot-variable page the ARC stage named, if it did.
@@ -336,7 +336,7 @@ pub unsafe extern "C" fn HalInitSystem(phase: u32, loader_block: *mut c_void) ->
                 count_hz: ph.count_hz,
                 profile_ticks: clock::profile_ticks(ph.count_hz, clock::PROFILE_DEFAULT),
                 reset_display: core::ptr::null_mut(),
-                console: open_console(loader_block as u32),
+                console: open_console(loader_block as u32, ph.board, ph.count_hz),
                 hal_owns_display: true,
                 boot_vars: boot_vars_page(loader_block as u32),
                 board: ph.board,
@@ -365,20 +365,105 @@ unsafe fn boot_vars_page(block: u32) -> Option<(u32, u32)> {
     bootvars::page_of(&data[..n])
 }
 
-/// Newport text, when the loader's tree has a Newport display controller and the loader gave a font.
-unsafe fn open_console(block: u32) -> Option<Console<'static, newport::display::Display<ip22hw::window::Rex3Window<Mmio>>>> {
+type NewportHead = newport::display::Display<ip22hw::window::Rex3Window<Mmio>>;
+type ExpressHead = gr2::text::TextHead<'static, express::ExpressBus<Mmio>>;
+
+/// The text console on whichever display board the loader's tree describes.
+enum Screen {
+    Newport(Console<'static, NewportHead>),
+    Express(Console<'static, ExpressHead>),
+}
+
+impl Screen {
+    fn write(&mut self, s: &[u8]) {
+        match self {
+            Screen::Newport(c) => c.write(s),
+            Screen::Express(c) => c.write(s),
+        }
+    }
+
+    fn size(&self) -> (u32, u32) {
+        match self {
+            Screen::Newport(c) => c.size(),
+            Screen::Express(c) => c.size(),
+        }
+    }
+
+    fn cursor(&self) -> (u32, u32) {
+        match self {
+            Screen::Newport(c) => c.cursor(),
+            Screen::Express(c) => c.cursor(),
+        }
+    }
+
+    fn set_cursor(&mut self, col: u32, row: u32) {
+        match self {
+            Screen::Newport(c) => c.set_cursor(col, row),
+            Screen::Express(c) => c.set_cursor(col, row),
+        }
+    }
+
+    fn reclaim(&mut self) -> Result<(), hal_display::Fault> {
+        match self {
+            Screen::Newport(c) => c.reclaim(),
+            Screen::Express(c) => c.reclaim(),
+        }
+    }
+}
+
+/// Text on Newport or Express, whichever display controller node the loader's tree has, with the loader's font.
+unsafe fn open_console(block: u32, board: Board, count_hz: u32) -> Option<Screen> {
     let mem = |a: u32| *(a as *const u8);
     let mut cfg = [0u8; 128];
-    let n = loader::display_node_named(&mem, block, nodes::NEWPORT_DISPLAY.as_bytes(), &mut cfg)?;
-    let d = newport::config::parse_list(&cfg[..n]).filter(|d| d.rex3_base == rex3::INDY_BASE)?;
-    let font = loader::font_address(&mem, block);
-    if font == 0 {
+    let font_at = loader::font_address(&mem, block);
+    if font_at == 0 {
         return None;
     }
     // the resource's own size field, capped
-    let size = ((font + 2) as *const u32).read_unaligned().min(0x4000) as usize;
-    let font = font::Font::parse(core::slice::from_raw_parts(font as *const u8, size), &mut *(&raw mut GLYPHS))?;
-    let head = newport::display::Display::new(ip22hw::window::Rex3Window(Mmio), d.width, d.height);
+    let size = ((font_at + 2) as *const u32).read_unaligned().min(0x4000) as usize;
+    let bytes = core::slice::from_raw_parts(font_at as *const u8, size);
+    if let Some(n) = loader::display_node_named(&mem, block, nodes::NEWPORT_DISPLAY.as_bytes(), &mut cfg) {
+        let d = newport::config::parse_list(&cfg[..n]).filter(|d| d.rex3_base == rex3::INDY_BASE)?;
+        let font = font::Font::parse(bytes, &mut *(&raw mut GLYPHS))?;
+        let head = newport::display::Display::new(ip22hw::window::Rex3Window(Mmio), d.width, d.height);
+        return Console::new(head, font, &mut *(&raw mut CELLS)).ok().map(Screen::Newport);
+    }
+    let n = loader::display_node_named(&mem, block, gr2::display::IDENTIFIER.as_bytes(), &mut cfg)?;
+    let (screen, files) = gr2::display::Config::parse_files_list(&cfg[..n])?;
+    let font = font::Font::parse(bytes, &mut *(&raw mut GLYPHS))?;
+    open_express(screen, files, font, board, count_hz).map(Screen::Express)
+}
+
+/// The staged file at `f` through KSEG1, or none when the stage staged nothing or described memory that is not RAM.
+unsafe fn staged_bytes(f: gr2::display::File) -> &'static [u8] {
+    match f.addr.checked_add(f.len) {
+        Some(end) if f.addr != 0 && f.len != 0 && end < 0x1000_0000 => core::slice::from_raw_parts((0xa000_0000 | f.addr) as *const u8, f.len as usize),
+        _ => &[],
+    }
+}
+
+/// What a prepared Express board keeps for its head's life: the checked images and the VC1 blocks point into the stage's memory.
+static mut EXPRESS: Option<gr2::handover::Prepared<'static>> = None;
+
+/// The Express text head: the board reset, probed and its files checked, then started by the console's first reclaim. Any
+/// refusal (no files, a board that does not answer or a bus error, a monitor or timing the files do not cover) leaves the screen
+/// dark and serial channel B as the only output.
+unsafe fn open_express(screen: gr2::display::Config, files: gr2::display::Files, font: font::Font<'static>, board: Board, count_hz: u32) -> Option<Console<'static, ExpressHead>> {
+    let mut bus = express::ExpressBus::new(Mmio, board, u64::from(screen.base), count_hz)?;
+    let staged = gr2::handover::Staged {
+        console_hq2: staged_bytes(files.console_hq2),
+        console_ge7: staged_bytes(files.console_ge7),
+        timing_60hz: staged_bytes(files.timing_60hz),
+        timing_72hz: staged_bytes(files.timing_72hz),
+    };
+    (*(&raw mut PROBE)).begin();
+    let prepared = gr2::handover::Prepared::new(&mut bus, u64::from(screen.base), screen.width, screen.height, staged);
+    if (*(&raw mut PROBE)).end() {
+        return None;
+    }
+    *(&raw mut EXPRESS) = Some(prepared.ok()?);
+    let p = (*(&raw const EXPRESS)).as_ref()?;
+    let head = gr2::text::TextHead::new(bus, p.win, p.board, p.data());
     Console::new(head, font, &mut *(&raw mut CELLS)).ok()
 }
 

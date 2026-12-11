@@ -13,6 +13,7 @@ trace = []
 stop-test = []
 
 [dependencies]
+arcfw = { path = "../../crates/arcfw", default-features = false }
 hal-common = { path = "../../crates/hal-common" }
 mmio = { path = "../../crates/mmio", default-features = false }
 mips-cpu = { path = "../../crates/mips-cpu" }

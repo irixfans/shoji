@@ -3,7 +3,10 @@
 use core::fmt;
 use core::mem::{offset_of, size_of};
 
-pub const MAX_NODES: usize = 48;
+/// Components a tree holds: eight processors take 33, and the boards, SCSI devices and IOC3 ports of a full Origin 2000 take about as many again.
+/// The sibling and child links are `u8` indexes plus one, so 254 is the most.
+pub const MAX_NODES: usize = 128;
+const _: () = assert!(MAX_NODES <= 254);
 const ID_BYTES: usize = 1536;
 const CFG_BYTES: usize = 4096;
 
@@ -185,11 +188,10 @@ impl Tree {
         Some(())
     }
 
-    /// A display controller as Setup and a HAL read it: the frame-buffer entry `stand_in` first, which `setupldr` takes for the
-    /// display and maps by `[Map.Display]`, then the real controller `id` with the same words. Returns the real node's index.
-    pub fn add_display(&mut self, parent: Option<usize>, stand_in: &str, id: &str, cfg: &[u8]) -> Option<usize> {
-        self.add(parent, CONTROLLER, DISPLAY_CONTROLLER, OUTPUT, 0, stand_in, cfg)?;
-        self.add(parent, CONTROLLER, DISPLAY_CONTROLLER, CONSOLE_OUT | OUTPUT, 1, id, cfg)
+    /// A display controller as Setup and a HAL read it: one node named `id`, the identifier the family's `[[driver]]` table maps
+    /// onto our driver, with the board's words in `cfg`. Returns its index.
+    pub fn add_display(&mut self, parent: Option<usize>, id: &str, cfg: &[u8]) -> Option<usize> {
+        self.add(parent, CONTROLLER, DISPLAY_CONTROLLER, CONSOLE_OUT | OUTPUT, 0, id, cfg)
     }
 
     /// A display card other than the RAD4, named for the stock `[Map.Display]` entry that loads `vga.sys` ("S3"): text-mode Setup
@@ -517,25 +519,23 @@ mod tests {
     }
 
     #[test]
-    fn a_display_comes_after_its_stand_in_with_the_same_words() {
+    fn a_display_is_one_node_under_its_own_identifier() {
         let mut t = Tree::new();
         let sys = t.add(None, SYSTEM, ARC_SYSTEM, 0, 0, "SGI-IP27", &[]).unwrap();
         let pci = t.add(Some(sys), ADAPTER, MULTI_ADAPTER, 0, 0, "PCI", &[]).unwrap();
         let mut words = [0u8; 56];
         let n = resource_list(&mut words, &[], &[1, 0x1000, 1280, 1024, 5120, 32, 3]);
-        let real = t.add_display(Some(pci), "G364", "SGI-RAD4", &words[..n]).unwrap();
+        let real = t.add_display(Some(pci), "SGI-RAD4", &words[..n]).unwrap();
         t.link(0x8000_1000);
-        let stand_in = t.index(t.child(t.child(t.child(0)))).unwrap();
-        assert_eq!(real, stand_in + 1);
-        assert_eq!((t.identifier(stand_in), t.component(stand_in).flags), ("G364", OUTPUT));
+        assert_eq!(real, pci + 1);
         assert_eq!((t.identifier(real), t.component(real).flags), ("SGI-RAD4", CONSOLE_OUT | OUTPUT));
-        assert_eq!(t.config(stand_in), t.config(real));
         assert_eq!(t.config(real), &words[..n]);
-        assert_eq!(t.peer(t.addr(stand_in)), t.addr(real));
+        assert_eq!(t.peer(t.addr(real)), 0, "no second display node follows it");
+        assert_eq!(t.child(t.addr(pci)), t.addr(real));
     }
 
     #[test]
-    fn a_vga_card_is_one_s3_node_with_no_stand_in() {
+    fn a_vga_card_is_one_s3_node() {
         let mut t = Tree::new();
         let sys = t.add(None, SYSTEM, ARC_SYSTEM, 0, 0, "SGI-IP27", &[]).unwrap();
         let s3 = t.add_vga_display(sys).unwrap();
@@ -548,7 +548,59 @@ mod tests {
         let n = resource_list(&mut words, &[], &[1, 800, 600, 16]);
         assert_eq!(t.config(s3), &words[..n]);
         assert_eq!(t.peer(t.addr(s3)), 0);
-        assert!((0..3).all(|i| t.identifier(i) != "G364"));
+    }
+
+    #[test]
+    fn a_full_origin_2000_tree_fits() {
+        // eight processors, the IOC3's keyboard and mouse, two XIO displays, two PCI buses, a card of seven disks and one of a CD and six disks, and four IOC3s' ports
+        let mut t = Tree::new();
+        let sys = t.add(None, SYSTEM, ARC_SYSTEM, 0, 0, "SGI-IP27", &[0; 64]).unwrap();
+        t.add_cpus(sys, 8, "MIPS-R12000", "MIPS-R12000FPC", 7, 8).unwrap();
+        let ioc3 = t.add(Some(sys), ADAPTER, MULTI_ADAPTER, 0, 0, "IOC3", &[]).unwrap();
+        for (ctl, ty, id) in [(KEYBOARD_CONTROLLER, KEYBOARD_PERIPHERAL, "SGI-IOC3-KEYB"), (POINTER_CONTROLLER, POINTER_PERIPHERAL, "SGI-IOC3M")] {
+            let c = t.add(Some(ioc3), CONTROLLER, ctl, INPUT, 0, "IOC3-PS2", &[]).unwrap();
+            t.add(Some(c), PERIPHERAL, ty, INPUT, 0, id, &[]).unwrap();
+        }
+        for id in ["SGI-KONA", "SGI-MGRAS"] {
+            t.add_display(Some(ioc3), id, &[0; 72]).unwrap();
+        }
+        let pci = t.add(Some(sys), ADAPTER, MULTI_ADAPTER, 0, 0, "PCI", &[]).unwrap();
+        t.add(Some(sys), ADAPTER, MULTI_ADAPTER, 0, 1, "PCI", &[]).unwrap();
+        t.add_display(Some(pci), "SGI-RAD4", &[0; 56]).unwrap();
+        for card in 0..2 {
+            let scsi = t.add(Some(sys), ADAPTER, SCSI_ADAPTER, 0, card, "QL10WNT", &[]).unwrap();
+            for target in 0..7 {
+                let (class, ty) = if card == 1 && target == 0 { (CDROM_CONTROLLER, FLOPPY_PERIPHERAL) } else { (DISK_CONTROLLER, DISK_PERIPHERAL) };
+                let c = t.add(Some(scsi), CONTROLLER, class, 0, target, "", &[]).unwrap();
+                t.add(Some(c), PERIPHERAL, ty, INPUT | OUTPUT, 0, "SEAGATE ST39140N", &[]).unwrap();
+            }
+        }
+        for port in 0..8 {
+            t.add(Some(pci), CONTROLLER, SERIAL_CONTROLLER, INPUT | OUTPUT, port, "IOC3-UART", &[0; 80]).unwrap();
+        }
+        assert!(t.len() > 48, "the old limit would have refused this tree: {} nodes", t.len());
+        t.link(0x8000_1000);
+        let last = t.index(t.addr(t.len() - 1)).unwrap();
+        assert_eq!((t.identifier(last), t.parent(t.addr(last))), ("IOC3-UART", t.addr(pci)));
+    }
+
+    #[test]
+    fn a_tree_refuses_a_node_past_its_limit_and_keeps_the_ones_it_has() {
+        let mut t = Tree::new();
+        let sys = t.add(None, SYSTEM, ARC_SYSTEM, 0, 0, "S", &[]).unwrap();
+        for k in 1..MAX_NODES as u32 {
+            t.add(Some(sys), ADAPTER, MULTI_ADAPTER, 0, k, "A", &[]).unwrap();
+        }
+        assert_eq!(t.len(), MAX_NODES);
+        assert!(t.add(Some(sys), ADAPTER, MULTI_ADAPTER, 0, 0, "A", &[]).is_none());
+        t.link(0x8000_1000);
+        let mut n = 0;
+        let mut a = t.child(t.child(0));
+        while a != 0 {
+            n += 1;
+            a = t.peer(a);
+        }
+        assert_eq!(n, MAX_NODES - 1, "every adapter is reachable through the sibling links");
     }
 
     #[test]

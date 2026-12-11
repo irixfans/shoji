@@ -1,0 +1,5 @@
+[package]
+name = "pciprom"
+version = "0.0.0"
+edition = "2021"
+description = "The Octane PROM's PCI address assignment behind a Bridge or XBridge: which base address registers it places, where, and what it writes to the Device register and command word, host-tested"

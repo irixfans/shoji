@@ -7,6 +7,8 @@ pub mod fm;
 pub mod hip;
 pub mod query;
 pub mod token;
+pub mod ucode;
 pub mod voc;
 pub mod words;
+pub mod xg;
 pub mod xmap;

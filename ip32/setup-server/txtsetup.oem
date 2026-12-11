@@ -1,6 +1,6 @@
 ; OEM set for text-mode Setup on the O2: the HAL and the CRIME display miniport and DLL. Setup names each by winnt.sif.
 [Disks]
-d1 = "SGI O2 support disk", \windo2.tag, \
+d1 = "SGI Windows NT Drivers", \windo2.tag, \
 
 [Defaults]
 computer = SGI_IP32

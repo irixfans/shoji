@@ -189,6 +189,19 @@ mod tests {
     }
 
     #[test]
+    fn the_seeq_miniports_parser_reads_back_the_windows_interrupt_and_address() {
+        let mut out = [0u8; 96];
+        let n = net_resources(&mut out, Some(MAC));
+        let r = seeq8003::enet_cfg::parse(&out[..n]);
+        assert_eq!(r.chip, Some((0x1fbd_4000, 0x100)));
+        assert_eq!(r.channels, Some((0x1fb9_4000, 0x4000)));
+        assert_eq!(r.irq, Some((0, 3)));
+        assert_eq!(r.mac, Some(MAC));
+        let n = net_resources(&mut out, None);
+        assert_eq!(seeq8003::enet_cfg::parse(&out[..n]).mac, None);
+    }
+
+    #[test]
     fn no_address_leaves_the_device_block_out() {
         let mut out = [0u8; 96];
         let n = net_resources(&mut out, None);

@@ -125,10 +125,10 @@ class DisplayInf(unittest.TestCase):
     def test_names_are_the_ones_the_driver_builds_make(self):
         for head, svc, dll, icd, inf in self.heads():
             sys_dir, dll_dir, icd_dir = BUILDS[head]
-            self.assertIn(f"-out:{svc}.sys", (DRIVERS / sys_dir / "build.sh").read_text())
+            self.assertRegex((DRIVERS / sys_dir / "build.sh").read_text(), rf"(?m)^(build|link) {svc}\b|-out:{svc}\.sys")
             self.assertRegex((DRIVERS / dll_dir / "build.sh").read_text(), rf"(?m)^build {dll}\b")
             if icd:
-                self.assertIn(f"-out:{icd}.dll", (DRIVERS / icd_dir / "build.sh").read_text())
+                self.assertRegex((DRIVERS / icd_dir / "build.sh").read_text(), rf"(?m)^build {icd}\b|-out:{icd}\.dll")
 
     def test_the_manifest_lint_finds_the_service_and_file(self):
         # tools/ntsetup/mkoem lint wants the INF to name `<service>.sys` and the service as a whole word

@@ -1,0 +1,72 @@
+name = "origin2000-rad4km-mp2-server-setup"
+about = """Two-node Origin 2000 running NT 4.0 Server Setup from the Server CD (NTSVR40C, MIPS) the way origin2000-rad4km-mp2-setup does, from ip27/setup-rad4km-mp-server: the multiprocessor kernel on two processors. The answer file adds AdvServerType = SERVERNT and the per-server licence, and after the run checkinstall reads the kept disk: the SYSTEM hive's ProductType must be ServerNT. The screen crops and hashes are rad4-setup's (the same 1280 x 1024 x 32 screens under rad4disp.dll, and the Server CD's dialogs match the Workstation's); no run has recorded this check's own, so the first run checks them. Unknown: whether text mode shows on the RAD4-KM in the carrier; the HAL draws NT's text screen into the card's BAR2 through the Hub's big window as it does on the Origin 200's RAD4, and the stock PROMs do not draw on the card, so the first run settles it."""
+run = "tools/bootcheck/boot origin2000-rad4km-mp2-server-setup"
+
+[[marker]]
+re = 'board Origin 2000 \(IP27\)'
+
+[[marker]]
+re = 'Hub on the other node numbered 1'
+
+[[marker]]
+re = 'no NT system on disk: running Setup from the CD'
+
+[[marker]]
+re = 'executing scsi\(0\)cdrom\(4\)fdisk\(0\)\\mips\\setupldr'
+
+# the OEM HAL, named by the answer file's ComputerType
+[[marker]]
+re = 'Setup is loading files \(SGI Origin 2000 \(IP27\) Multiprocessor\)'
+
+# text mode's kernel
+[[marker]]
+re = 'OrigiNT HAL \(IP27\): Hub 0x1c10106d, Bridge 0x4c00206d at widget 8, nasid 0, cpu A, Count [0-9]+ Hz'
+
+[[marker]]
+re = '2 System Processors \[[^]]*\] MultiProcessor Kernel'
+
+# after text mode's restart: the boot variables Setup wrote lead to the osloader it installed (GUI mode)
+[[marker]]
+re = 'executing scsi\(0\)disk\(1\)rdisk\(0\)partition\(1\)\\os\\winnt40\\osloader\.exe'
+
+[[marker]]
+re = 'OrigiNT HAL \(IP27\)'
+
+# after GUI mode's restart: the installed system
+[[marker]]
+re = 'executing scsi\(0\)disk\(1\)rdisk\(0\)partition\(1\)\\os\\winnt40\\osloader\.exe'
+
+[[marker]]
+re = 'OrigiNT HAL \(IP27\)'
+
+[[marker]]
+re = 'ioc3kbd: ready'
+
+[[marker]]
+re = 'carrier \(widget 12\) slot 0: 12d1:0105'
+
+[[marker]]
+re = 'RAD4 in slot 0 of the Bridge at widget 12: 1280x1024'
+
+# the end of GUI mode: the first line of its closing dialog, before the key that restarts the computer
+[[screen]]
+shot = "install-done"
+crop = [470, 448, 260, 16]
+sha256 = "c33a44894c11cc08cbdc0e0b228e85b395b93dd24b230d108a115eaa6509aedf"
+
+# the Logon Information dialog, after Ctrl+Alt+Delete: title bar, prompt and user name; the password field is left out because its caret blinks
+[[screen]]
+shot = "logon-dialog"
+crop = [448, 268, 384, 100]
+sha256 = "bb2a62d51cde972a71fbc79cc7b9c908a56f31ba2b8169fbc3ad6938762d211a"
+
+# the taskbar's Start button, drawn once the blank Administrator password has been accepted and the shell is up
+[[screen]]
+shot = "desktop"
+crop = [0, 996, 58, 28]
+sha256 = "395b7826dfa144fd467ef764dd1e36fbeb36130690a04df00bcfeb1937749cdf"
+
+# the Begin Logon box, up before Ctrl+Alt+Delete: the run waits for it
+[begin_logon]
+crop = [480, 302, 320, 116]
+sha256 = "54e9ac4a3617d203b62ddc1d7cb05288e8b787cd382e1269156878be158c0890"

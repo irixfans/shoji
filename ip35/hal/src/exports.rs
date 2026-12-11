@@ -8,7 +8,7 @@ use crate::nt::*;
 use bridge::pci::{self, IoPacker, MemPacker, SmallWindow, Windows};
 use crate::irq::MAX_CPUS;
 use crate::platform::Platform;
-use crate::{bootvars, clock, console, dma, entry, graphics, irix, irq, reset, rtc, smp};
+use crate::{ate, bootvars, clock, console, dma, entry, graphics, irix, irq, isa, reset, rtc, smp};
 use arcfw::env::Env;
 use mips_cpu::wired;
 use core::ffi::c_void;
@@ -78,6 +78,8 @@ pub struct State {
     behind_mem: MemPacker,
     /// Bridge direct map register as the firmware left it.
     direct_map: u32,
+    /// Translation entries handed out for runs beyond the direct window.
+    ates: ate::Table,
     pub uart: Option<console::Uart>,
     uart_pci: Option<console::Pci>,
     /// Physical address of the console chip's memory BAR0, where the calendar clock is.
@@ -299,8 +301,12 @@ pub unsafe extern "C" fn HalInitSystem(phase: u32, loader_block: *mut c_void) ->
                 io_packer: IoPacker::new(pci::IO_BASE),
                 mem_packer: MemPacker::new(),
                 behind_io: IoPacker::new(pic::behind::IO_BASE),
-                behind_mem: MemPacker::within(pic::behind::MEM_BASE, pic::behind::MEM_LIMIT),
+                behind_mem: {
+                    let (base, limit) = ph.platform.behind_mem_range(&mut b);
+                    MemPacker::within(base, limit)
+                },
                 direct_map: dma::read_direct_map(&mut b, &ph.platform),
+                ates: ate::Table::new(ate::entries(&ph.platform)),
                 uart: ph.uart,
                 uart_pci: ph.uart_pci,
                 clock_bar: ph.uart.map(console::Uart::bar0),
@@ -519,12 +525,15 @@ pub unsafe extern "C" fn HalAllocateCommonBuffer(_adapter: *mut c_void, len: u32
         return va;
     }
     let phys = MmGetPhysicalAddress(va).QuadPart as u64;
-    match (dma::logical(phys, reg), dma::logical(phys + len as u64 - 1, reg)) {
-        (Some(l), Some(_)) => {
+    // outside the window the buffer is mapped through the translation table; HalFreeCommonBuffer gives the entries back
+    let bus = dma::reachable(phys, len, reg).or_else(|| ate_map(phys, len).filter(|&(_, n)| n == len).map(|(l, _)| l));
+    match bus {
+        Some(l) => {
             *logical = LargeInt::from_u64(l as u64);
             va
         }
-        _ => {
+        None => {
+            ate_unmap(phys);
             MmFreeContiguousMemory(va);
             core::ptr::null_mut()
         }
@@ -533,12 +542,35 @@ pub unsafe extern "C" fn HalAllocateCommonBuffer(_adapter: *mut c_void, len: u32
 
 #[no_mangle]
 pub unsafe extern "C" fn HalFreeCommonBuffer(_adapter: *mut c_void, _len: u32, _logical: u64, va: *mut c_void, _cached: u8) {
+    ate_unmap(MmGetPhysicalAddress(va).QuadPart as u64);
     MmFreeContiguousMemory(va);
 }
 
 #[no_mangle]
 pub unsafe extern "C" fn HalFlushCommonBuffer() -> u8 {
     TRUE
+}
+
+/// Serialises the translation table and the entries written for it.
+static ATE_LOCK: hal_display::lock::Lock = hal_display::lock::Lock::new();
+
+/// Maps the physical run `phys`, `bytes` long, through the translated window: its bus address and the bytes it covers.
+unsafe fn ate_map(phys: u64, bytes: u32) -> Option<(u32, u32)> {
+    let s = st();
+    let _lock = ATE_LOCK.enter(hal_display::lock::SPINS);
+    let m = s.ates.map(phys, bytes)?;
+    let widget = dma::bedrock_widget(s.direct_map);
+    at_high(|| ate::program(&mut Mmio, &s.platform, &m, phys, widget));
+    Some((m.logical, m.bytes))
+}
+
+/// Frees the translation entries of the run that began at `phys`, if it has any.
+unsafe fn ate_unmap(phys: u64) {
+    let s = st();
+    let _lock = ATE_LOCK.enter(hal_display::lock::SPINS);
+    if let Some((first, pages)) = s.ates.unmap(phys) {
+        at_high(|| ate::clear(&mut Mmio, &s.platform, first, pages));
+    }
 }
 
 static mut ADAPTER: dma::Adapter = dma::Adapter { magic: dma::ADAPTER_MAGIC, map_registers: 0 };
@@ -577,14 +609,19 @@ pub unsafe extern "C" fn IoFreeAdapterChannel(_adapter: *mut c_void) {}
 #[no_mangle]
 pub unsafe extern "C" fn IoFreeMapRegisters(_adapter: *mut c_void, _base: *mut c_void, _registers: u32) {}
 
-/// A coherent machine has nothing to flush when a transfer ends.
+/// A coherent machine has nothing to flush when a transfer ends, but a run mapped through the translation table gives its entries back.
 #[no_mangle]
-pub unsafe extern "C" fn IoFlushAdapterBuffers(_adapter: *mut c_void, _mdl: *mut _MDL, _base: *mut c_void, _va: *mut c_void, _len: u32, _write: u8) -> u8 {
+pub unsafe extern "C" fn IoFlushAdapterBuffers(_adapter: *mut c_void, mdl: *mut _MDL, _base: *mut c_void, va: *mut c_void, len: u32, _write: u8) -> u8 {
+    let m = &*mdl;
+    let view = dma::Mdl { start_va: m.StartVa as u32, byte_offset: m.ByteOffset, byte_count: m.ByteCount, pages: mdl_pages(mdl) };
+    if let Some((phys, _)) = dma::transfer_run(&view, va as u32, len, CRASH_DUMP) {
+        ate_unmap(phys);
+    }
     TRUE
 }
 
-/// The physical run at `va`, as the Bridge's bus address, and its length in `*length`. A run
-/// outside the direct map cannot be reached by the device: stop rather than hand out a bad address.
+/// The physical run at `va`, as the bus address a head reaches it at, and its length in `*length`: through the direct window where
+/// it fits, else through the translation table, which may cover less than was asked (the driver maps the rest next).
 #[no_mangle]
 pub unsafe extern "C" fn IoMapTransfer(_adapter: *mut c_void, mdl: *mut _MDL, _base: *mut c_void, va: *mut c_void, length: *mut u32, _write: u8) -> _LARGE_INTEGER {
     let m = &*mdl;
@@ -592,12 +629,14 @@ pub unsafe extern "C" fn IoMapTransfer(_adapter: *mut c_void, mdl: *mut _MDL, _b
     let reg = st().direct_map;
     trace!("HAL: map transfer va {:#x} len {}\n", va as usize, *length);
     let mut out: _LARGE_INTEGER = core::mem::zeroed();
-    match dma::transfer_run(&view, va as u32, *length, CRASH_DUMP).and_then(|(p, n)| dma::logical(p, reg).map(|l| (l, n))) {
+    let run = dma::transfer_run(&view, va as u32, *length, CRASH_DUMP);
+    match run.and_then(|(p, n)| dma::reachable(p, n, reg).map(|l| (l, n)).or_else(|| ate_map(p, n))) {
         Some((logical, n)) => {
             *length = n;
             out.QuadPart = logical as i64;
         }
-        None => bug_check(init::HAL_BUGCHECK, init::WHY_DMA_RANGE, va as u32, *length, 0),
+        // no run, or every translation entry is in use
+        None => bug_check(init::HAL_BUGCHECK, if run.is_some() { init::WHY_DMA_ATES } else { init::WHY_DMA_RANGE }, va as u32, *length, 0),
     }
     out
 }
@@ -630,6 +669,11 @@ pub unsafe extern "C" fn HalReadDmaCounter(_adapter: *mut c_void) -> u32 {
 pub unsafe extern "C" fn HalTranslateBusAddress(interface: u32, bus_number: u32, addr: u64, space: *mut u32, out: *mut u64) -> u8 {
     let s = st();
     let small = s.small;
+    let (interface, bus_number) = match isa::route(interface, bus_number, addr, *space, || console_vga_bus(s)) {
+        isa::Route::AsAsked => (interface, bus_number),
+        isa::Route::Pci(bus) => (bridge::pci::PCI_BUS, bus),
+        isa::Route::Refuse => return FALSE,
+    };
     // the VPro's widget page is the HAL's second wired entry: a pointer into it, address space 1, as a PCI window gives
     if let (Some(v), Some(w), 0, 0) = (s.vpro.as_ref(), small, interface, bus_number) {
         if let Some(p) = wired::pointer(w.va + wired::PAIR, 0, u64::from(v.base), addr) {
@@ -668,6 +712,11 @@ pub unsafe extern "C" fn HalTranslateBusAddress(interface: u32, bus_number: u32,
         }
         None => FALSE,
     }
+}
+
+/// The first PCI bus holding a VGA controller: the head the console card is on.
+fn console_vga_bus(s: &State) -> Option<u32> {
+    (0..s.platform.buses()).find(|&b| s.platform.bus_slots(b).is_some_and(|p| at_high(|| pci::has_vga(&mut Mmio, &p)))).map(u32::from)
 }
 
 const PCI_CONFIGURATION: u32 = 4;

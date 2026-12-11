@@ -1,5 +1,5 @@
 name = "origin2000-setup"
-about = """One-node Origin 2000 (QEMU origin2000, deskside topology, io6g BaseIO) running NT 4.0 Setup itself through the NT ARC stage, unattended. The stage finds no NT system on the disk and starts setupldr from the CD; text mode loads our HAL as the OEM HAL and stock atdisk.sys, vga.sys and a keyboard driver standing in for i8042prt.sys, copies the files and writes the boot variables to the NVRAM; the guest restarts, boots what Setup installed for GUI mode, restarts again and boots the installed system to the Logon Information dialog and, with the blank Administrator password, the desktop at 640 x 480 on QEMU's VGA card; then the proof stage opens System Properties and Windows NT Diagnostics."""
+about = """One-node Origin 2000 (QEMU origin2000, deskside topology, io6g BaseIO) running NT 4.0 Setup itself through the NT ARC stage, unattended. The stage finds no NT system on the disk and starts setupldr from the CD; text mode loads our HAL as the OEM HAL and stock atdisk.sys, vga.sys (text mode only) and our ioc3kbd.sys, which the tree's SGI-IOC3-KEYB and SGI-IOC3M map to (Microsoft's i8042prt.sys stays untouched), and installs bochsvga.sys, an emulated-device driver for QEMU's VGA card, as the installed display, copies the files and writes the boot variables to the NVRAM; the guest restarts, boots what Setup installed for GUI mode, restarts again and boots the installed system to the Logon Information dialog and, with the blank Administrator password, the desktop at 640 x 480 on QEMU's VGA card; then the proof stage opens System Properties and Windows NT Diagnostics."""
 # first-logon box the proof stage closes with Esc before it opens System Properties and winmsd
 proof_dismiss = ["welcome"]
 run = "tools/bootcheck/boot origin2000-setup"
@@ -15,7 +15,7 @@ re = 'executing scsi\(0\)cdrom\(4\)fdisk\(0\)\\mips\\setupldr'
 
 # the OEM HAL, named by the answer file's ComputerType
 [[marker]]
-re = 'Setup is loading files \(SGI Origin 200 \(IP27\)\)'
+re = 'Setup is loading files \(SGI Origin 2000 \(IP27\)\)'
 
 # text mode's kernel
 [[marker]]

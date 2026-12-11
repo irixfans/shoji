@@ -10,6 +10,7 @@ extern crate std;
 pub mod cache;
 pub mod platform;
 pub mod buses;
+pub mod bigbar;
 pub mod irq;
 pub mod clock;
 pub mod dma;

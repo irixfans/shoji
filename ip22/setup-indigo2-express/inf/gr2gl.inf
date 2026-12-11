@@ -1,0 +1,9 @@
+; Names our OpenGL driver for the display driver gr2: opengl32 reads OpenGLDrivers\<display driver> and loads that DLL. Run from cmdlines.txt.
+[Version]
+Signature = "$Windows NT$"
+
+[DefaultInstall]
+AddReg = Gr2gl.AddReg
+
+[Gr2gl.AddReg]
+HKLM,"SOFTWARE\Microsoft\Windows NT\CurrentVersion\OpenGLDrivers","gr2",0,"gr2gl"

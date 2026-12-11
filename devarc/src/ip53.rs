@@ -156,7 +156,8 @@ pub fn report() {
 }
 
 /// An Onyx 350's InfiniteReality4 pipe is port 10, free when the Bedrock is widget 11. Names it and publishes no display node.
-/// Unknown: what `hub_setup_prb(nasid, widget, 3, 2)` writes into the request-buffer entry, so the attach is not guessed.
+/// The attach is `kona::ip35::plan`, which is refused while the Hub's request-buffer base is unknown; the stage reads neither that
+/// nor the crossbar's identity word, so it prints the refusal's reason.
 pub fn refuse_ir4() {
     if bedrock_widget() != 11 {
         return;
@@ -164,7 +165,8 @@ pub fn refuse_ir4() {
     let Some(raw) = guarded_read(VA_IR4 + 4) else { return };
     let is_xg = |id: u32| id >> 12 & 0xffff == XG_PART && id >> 1 & 0x7ff == XG_MANUFACTURER;
     if is_xg(raw) || is_xg(raw.swap_bytes()) {
-        arcfw::p!("InfiniteReality4 pipe at widget {} (id word {:#010x}): not attached, no display node; its Bedrock set-up is not known\n", IR4_WIDGET, raw);
+        let why = kona::ip35::plan(0, IR4_WIDGET, bedrock_widget(), None, None).err().map_or("", |r| r.why());
+        arcfw::p!("InfiniteReality4 pipe at widget {} (id word {:#010x}): not attached, no display node; {}\n", IR4_WIDGET, raw, why);
     } else {
         arcfw::p!("widget {} answers {:#010x}, which is not an InfiniteReality4 pipe\n", IR4_WIDGET, raw);
     }
@@ -173,7 +175,9 @@ pub fn refuse_ir4() {
 /// The buses the configuration tree gets a `PCI` node for, as a bit mask: head 0's, and each head with a card.
 pub fn pci_buses(mask: u32, io_mask: u32) -> u8 {
     let second = STATE.m().second_present;
-    pics().described_buses(&[mask, io_mask, second[0] as u32, second[1] as u32])
+    let heads = pics().described_buses(&[mask, io_mask, second[0] as u32, second[1] as u32]);
+    // the bus behind a bridge is the first NT bus after the heads (`Platform::secondary_bus`)
+    heads | behind().map_or(0, |_| 1 << pics().buses())
 }
 
 /// Reads configuration devices 1 to 4 of every head under the bus-error guard, places the BARs of head 0's onboard devices, brings
@@ -194,7 +198,7 @@ pub fn probe(plat: &mut Ip35) -> Probed {
             arcfw::p!("PIC head {} device {}: {:04x}:{:04x} class {:06x}\n", head, dev, id as u16, (id >> 16) as u16, class);
             // a fitted display card is the Setup display: the tree names it for stock vga.sys, and the HAL assigns its BARs
             if class >> 16 == 3 {
-                plat.vga = true;
+                plat.vga = Some((id as u16, (id >> 16) as u16));
             }
             // a PCI-to-PCI bridge (the Tezro's PCI2050 at device 2) is numbered and opened, then the bus behind it is read
             if head == 0 && id == pic::behind::ID && class >> 8 == 0x0604 {
@@ -229,6 +233,18 @@ fn probe_behind(h: Head, bridge: u8) {
         let Some(id) = guarded_read(va(h.base() + pic::cfg::CFG1)).filter(|&id| id != 0xffff_ffff && id != 0) else { continue };
         st.behind_present |= 1 << dev;
         arcfw::p!("PCI2050 at head 0 device {}, bus {} device {}: {:04x}:{:04x}\n", bridge, pic::behind::SECONDARY_BUS, dev, id as u16, (id >> 16) as u16);
+    }
+    // the window starts at one megabyte; widen it to what the cards' memory BARs need, so the HAL places them inside
+    let Some(behind) = pic::behind::Behind::new(bridge, pic::behind::SECONDARY_BUS, st.behind_present) else { return };
+    let mut sizes = [0u32; 16];
+    let n = h.behind_mem_bars(&mut bus, behind, &mut sizes);
+    match pic::behind::mem_window(&sizes[..n]) {
+        Some((_, limit)) if limit != pic::behind::MEM_LIMIT => {
+            h.program_bridge_mem(&mut bus, bridge, limit);
+            arcfw::p!("PCI2050 memory window widened to {:#x}-{:#x} for {} memory BARs\n", pic::behind::MEM_BASE, limit, n);
+        }
+        Some(_) => {}
+        None => arcfw::p!("PCI2050: its memory BARs do not fit {} MiB, the most one head window serves; the window stays at 1 MiB\n", pic::behind::MEM_MAX >> 20),
     }
 }
 

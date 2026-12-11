@@ -752,6 +752,23 @@ mod tests {
     }
 
     #[test]
+    fn a_head_e_card_on_pin_1_is_enabled_and_dispatched_as_level_17_vector_0x31() {
+        // the Interrupt Line byte of a card on pin 1 is the bus level 2; NT asks for its vector, enables it, and the Hub's level 17 reaches it
+        let (vector, irql) = from_bus_level(0, bridge::pci::bus_level(1)).unwrap();
+        assert_eq!((vector, irql, source_of_vector(vector)), (0x31, IRQL_DEVICE, Some(Source::Pin(1))));
+        assert_eq!(device_level(Source::Pin(1)), Some(17));
+        let mut r = Recorder::new();
+        let mut e = Enables::default();
+        e.enable(&mut Heads::default(), &mut r, &P, Position(0), source_of_vector(vector).unwrap());
+        assert_eq!(r.io_writes(), [(E + 0x108, 4, 0b10), (0x0180_00a8, 8, (1u64 << 17).swap_bytes())]);
+        r.queue(PEND0, (1u64 << 17).swap_bytes());
+        r.queue(PEND0, 0);
+        let mut seen = Vec::new();
+        dispatch_bank0(&mut r, || e.hub0, |v| seen.push(v));
+        assert_eq!(seen, [0x31]);
+    }
+
+    #[test]
     fn enabling_an_onboard_pin_sets_the_second_heads_enable_and_its_own_hub_level() {
         let mut r = Recorder::new();
         let mut e = Enables::default();

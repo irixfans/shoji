@@ -1,0 +1,15 @@
+# What the disk Setup makes from this directory must hold besides the built manifest's files, for tools/ntsetup/checkinstall.
+
+# inf/gr2gl.inf ran from cmdlines.txt
+[[value]]
+hive = "software"
+key = "\\Microsoft\\Windows NT\\CurrentVersion\\OpenGLDrivers"
+name = "gr2"
+expect = "gr2gl"
+
+# drivers/sccser/oemsetup.inf ran from cmdlines.txt: its service is Type 1, Start 1, group Base
+[[service]]
+name = "sccser"
+start = 1
+type = 1
+group = "Base"

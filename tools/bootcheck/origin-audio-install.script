@@ -1,0 +1,3 @@
+# Steps for the origin200-audio-install and origin2000-audio-install checks (see serialtest seq): the Multimedia applet's Add button installs rad1 from the
+# OEM driver disk on D:, as NT 4.0 expects. The steps are the keyboard route octane-audio-install takes; the screens that gate them are the check file's own.
+0 include octane-audio-install.script

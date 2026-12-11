@@ -1,0 +1,6 @@
+name = "fuel-vpro-prom-desktop"
+about = """Refused by tools/bootcheck/boot until it has what it needs: a way to drive SGI's stock PROM when a V12 is fitted. With any display fitted the PROM's menu and prompts move to the graphics console, and the harness's prelude (expect Option?, send 5, boot -f install) reads and writes the serial line, so whether the stock PROM keeps a serial console (its console variable) when it finds the V12 is unknown. It would check the Fuel with the V12 as its only display, reached through the stock PROM and the chain loader as fuel-prom-desktop is, and booting fuel-vpro-setup's disk. No run exists, and the marker below is the board's own line from the stage, kept so the file has a shape."""
+run = "tools/bootcheck/boot fuel-vpro-prom-desktop"
+
+[[marker]]
+re = 'board Fuel \(IP34\), CPU R14000, RAM 256 MiB'

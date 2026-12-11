@@ -2,11 +2,15 @@
 # SP1 is on the CD, so Setup installs it.
 csdversion = 0x100
 
-# our keyboard driver stands in for the stock one and starts at boot
+# observed on the Origin 300: Setup leaves the stock keyboard service at Start 4 when ours is installed, and no failed-service dialog opens
 [[service]]
 name = "i8042prt"
-start = 1
-type = 1
+start = 4
+
+# Setup copies no i8042prt.sys, and none of ours goes by that name
+[[absent]]
+drive = "D"
+path = "/WINNT/system32/drivers/i8042prt.sys"
 
 # the answer file's AdvServerType: a Workstation install writes WinNT here
 [[value]]

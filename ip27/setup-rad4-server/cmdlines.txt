@@ -1,0 +1,3 @@
+[Commands]
+"rundll32 setupapi,InstallHinfSection DefaultInstall 128 .\KBDPORT.INF"
+"rundll32 setupapi,InstallHinfSection DefaultInstall 128 .\IOC3SER\OEMSETUP.INF"

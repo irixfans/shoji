@@ -90,6 +90,8 @@ struct Mace;
 impl Chip for Mace {
     const NAME: &'static str = NAME;
     const SERVICE: &'static str = NAME;
+    // the MACE send routine is IRIX's, and the port reads the acknowledge in its poll
+    const HOST_COMMANDS: bool = true;
 
     unsafe fn map() -> NtStatus {
         if !detect_byte_order() {

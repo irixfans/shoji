@@ -5,7 +5,8 @@
 pub mod display;
 pub mod mode;
 
-/// Pixel order inside one GBE fetch: software expectation (Linux's linear frame buffer works on O2s), not measured.
+/// Pixel order inside one GBE fetch: software expectation (Linux's frame buffer and NetBSD's crmfb work on O2s), not measured;
+/// crime `devices/gbe/gbe.md` "Tile and pixel layout by depth".
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum PixelOrder {
     LeftmostAtLowAddress,

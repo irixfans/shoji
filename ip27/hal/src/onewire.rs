@@ -1,5 +1,7 @@
-//! The station address, from the one-wire memory part on the IOC3's one-wire port: the first add-only part (family `0x09`)
-//! whose page 0 starts `0x0a` holds it in bytes 10 down to 5.
+//! The station address, from a one-wire memory part on the IOC3's one-wire port. A family `0x91` part (UniqueWare) is read as IRIX
+//! reads it: Read Memory at address 0, 14 bytes, `0x8d 0x0a` first, CRC-16 residue `0xb001` over bytes 1 to 13, the address in
+//! bytes 11 down to 6 (kudzu `formats/nic_record`, `nic_eaddr`; observed on the Origin 200, inferred on the Origin 2000). The first
+//! add-only part (family `0x09`) whose page 0 starts `0x0a` holds it in bytes 10 down to 5: that is the model's part.
 use mmio::Io;
 
 /// IOC3 one-wire control: `(pulse << 10) | (sample << 2)` in microseconds starts a slot; bit 1 is done, bit 0 the sampled line.
@@ -12,6 +14,12 @@ const MCR_LINE: u32 = 1;
 /// A part that never finishes a slot must not hang the HAL.
 const POLL_LIMIT: u32 = 100_000;
 
+/// UniqueWare: the custom bit on the DS2501 class's family code. Its Read Memory has no echoed command CRC.
+const FAMILY_UNIQUEWARE: u8 = 0x91;
+/// What IRIX's reader looks for in a record: its first two bytes, its length and the CRC-16 residue of bytes 1 to 13.
+const RECORD_BYTES: usize = 14;
+const RECORD_MARK: [u8; 2] = [0x8d, 0x0a];
+const RECORD_RESIDUE: u16 = 0xb001;
 const MATCH_ROM: u8 = 0x55;
 const SEARCH_ROM: u8 = 0xf0;
 const READ_MEMORY: u8 = 0xf0;
@@ -32,6 +40,18 @@ pub fn crc8(data: &[u8]) -> u8 {
         crc ^= byte;
         for _ in 0..8 {
             crc = if crc & 1 != 0 { (crc >> 1) ^ 0x8c } else { crc >> 1 };
+        }
+    }
+    crc
+}
+
+/// The reflected CRC-16 (polynomial `0xa001`, zero start) that one-wire memory records end with.
+pub fn crc16(data: &[u8]) -> u16 {
+    let mut crc = 0u16;
+    for &byte in data {
+        crc ^= byte as u16;
+        for _ in 0..8 {
+            crc = if crc & 1 != 0 { (crc >> 1) ^ 0xa001 } else { crc >> 1 };
         }
     }
     crc
@@ -134,15 +154,18 @@ impl<B: Io> Bus<'_, B> {
         Some(count)
     }
 
-    /// Selects `rom`, sends a memory command with its address and checks the CRC the part echoes. The data follows.
-    fn command(&mut self, rom: u64, cmd: u8, addr: u16) -> Option<()> {
+    /// Resets the bus and selects `rom`.
+    fn select(&mut self, rom: u64) -> Option<()> {
         if !self.reset()? {
             return None;
         }
         self.write_byte(MATCH_ROM)?;
-        for byte in rom.to_le_bytes() {
-            self.write_byte(byte)?;
-        }
+        rom.to_le_bytes().into_iter().try_for_each(|byte| self.write_byte(byte))
+    }
+
+    /// Selects `rom`, sends a memory command with its address and checks the CRC the part echoes. The data follows.
+    fn command(&mut self, rom: u64, cmd: u8, addr: u16) -> Option<()> {
+        self.select(rom)?;
         let head = [cmd, addr as u8, (addr >> 8) as u8];
         for byte in head {
             self.write_byte(byte)?;
@@ -164,6 +187,22 @@ impl<B: Io> Bus<'_, B> {
             *d = self.read_byte()?;
         }
         (data[0] == ADDRESS_MARK).then(|| [data[10], data[9], data[8], data[7], data[6], data[5]])
+    }
+}
+
+impl<B: Io> Bus<'_, B> {
+    /// The address a UniqueWare part holds: Read Memory at address 0 and 14 bytes straight after (no command CRC), the way IRIX's
+    /// `nic_eaddr` reads it. The record's address is bytes 11 down to 6.
+    fn station_address_record(&mut self, rom: u64) -> Option<[u8; 6]> {
+        self.select(rom)?;
+        for byte in [READ_MEMORY, 0, 0] {
+            self.write_byte(byte)?;
+        }
+        let mut rec = [0u8; RECORD_BYTES];
+        for r in &mut rec {
+            *r = self.read_byte()?;
+        }
+        (rec[..2] == RECORD_MARK && crc16(&rec[1..]) == RECORD_RESIDUE).then(|| [rec[11], rec[10], rec[9], rec[8], rec[7], rec[6]])
     }
 }
 
@@ -212,7 +251,11 @@ fn probe<B: Io>(b: &mut B, bar0: u64, delay: &mut dyn FnMut(u32)) -> Option<[u8;
     let mut bus = Bus { b, bar0, delay };
     let mut roms = [0u64; MAX_PARTS];
     let n = bus.search(&mut roms)?;
-    roms[..n].iter().filter(|r| **r as u8 == FAMILY_ADD_ONLY).find_map(|&r| bus.station_address(r))
+    roms[..n].iter().find_map(|&r| match r as u8 {
+        FAMILY_UNIQUEWARE => bus.station_address_record(r),
+        FAMILY_ADD_ONLY => bus.station_address(r),
+        _ => None,
+    })
 }
 
 /// `xx:xx:xx:xx:xx:xx`, lower case, as the PROM's `eaddr` reads.
@@ -257,6 +300,21 @@ mod tests {
             mem[10 - i] = *m;
         }
         Part { rom: rom(0x09, serial), mem, status: [0xff; 8] }
+    }
+
+    /// A family 0x91 part whose first 14 bytes are IRIX's record for `mac`: the marks, the address in bytes 11 down to 6 and the
+    /// inverted CRC-16 of bytes 1 to 11 after it.
+    fn record_part(serial: [u8; 6], mac: [u8; 6]) -> Part {
+        let mut mem = [0xff; 128];
+        mem[0] = 0x8d;
+        mem[1] = 0x0a;
+        for (i, m) in mac.iter().enumerate() {
+            mem[11 - i] = *m;
+        }
+        let crc = !crc16(&mem[1..12]);
+        mem[12] = crc as u8;
+        mem[13] = (crc >> 8) as u8;
+        Part { rom: rom(FAMILY_UNIQUEWARE, serial), mem, status: [0xff; 8] }
     }
 
     #[derive(Debug)]
@@ -321,7 +379,9 @@ mod tests {
             let addr = got[1] as usize | (got[2] as usize) << 8;
             let src: &[u8] = if got[0] == READ_STATUS { &part.status } else { &part.mem };
             let mut out: VecDeque<u8> = VecDeque::new();
-            for byte in std::iter::once(crc).chain(src[addr..].iter().copied()) {
+            // a UniqueWare part answers Read Memory with the data at once, no echoed CRC
+            let echo = (part.rom[0] != FAMILY_UNIQUEWARE).then_some(crc);
+            for byte in echo.into_iter().chain(src[addr..].iter().copied()) {
                 (0..8).for_each(|i| out.push_back(byte >> i & 1));
             }
             self.phase = Phase::Out(out);
@@ -453,6 +513,35 @@ mod tests {
         let mut io = Ioc3::new(vec![mac_part([1, 2, 3, 4, 5, 6], MAC)]);
         assert_eq!(eaddr(&mut io), Some(MAC));
         assert_eq!(&format(&MAC), b"08:00:69:0c:4c:3b");
+    }
+
+    #[test]
+    fn the_crc16_is_the_reflected_0xa001_one_and_a_whole_record_leaves_its_residue() {
+        assert_eq!(crc16(b"123456789"), 0xbb3d);
+        let p = record_part([1, 2, 3, 4, 5, 6], MAC);
+        assert_eq!(crc16(&p.mem[1..14]), RECORD_RESIDUE);
+    }
+
+    #[test]
+    fn a_uniqueware_part_gives_the_address_in_record_bytes_eleven_down_to_six() {
+        let mut io = Ioc3::new(vec![record_part([1, 2, 3, 4, 5, 6], MAC)]);
+        assert_eq!(eaddr(&mut io), Some(MAC));
+    }
+
+    #[test]
+    fn a_uniqueware_part_is_picked_out_from_parts_that_hold_no_address() {
+        let serial = Part { rom: rom(0x0b, [9, 9, 9, 9, 9, 9]), mem: [0; 128], status: [0xff; 8] };
+        let mut io = Ioc3::new(vec![serial, record_part([1, 2, 3, 4, 5, 6], MAC)]);
+        assert_eq!(eaddr(&mut io), Some(MAC));
+    }
+
+    #[test]
+    fn a_uniqueware_record_with_a_wrong_mark_or_a_bad_crc_gives_none() {
+        for (at, v) in [(0, 0x00), (1, 0x0b), (7, 0x00), (13, 0x00)] {
+            let mut p = record_part([1, 2, 3, 4, 5, 6], MAC);
+            p.mem[at] = v;
+            assert_eq!(eaddr(&mut Ioc3::new(vec![p])), None, "byte {at}");
+        }
     }
 
     #[test]

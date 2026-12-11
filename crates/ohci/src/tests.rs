@@ -193,11 +193,20 @@ fn mouse_movement_and_clicks_arrive_with_their_buttons() {
     press(&r, 1, &[1, 40, 0xef, 0]);
     frames(&mut r, 20);
     let (_, m) = report_keys(&mut hid, &mut r.hc);
-    assert_eq!(m, [MouseEvent { buttons: 1, dx: 40, dy: -17 }]);
+    assert_eq!(m, [MouseEvent { buttons: 1, dx: 40, dy: -17, wheel: 0 }]);
     press(&r, 1, &[0, 0, 0, 0]);
     frames(&mut r, 20);
     let (_, m) = report_keys(&mut hid, &mut r.hc);
-    assert_eq!(m, [MouseEvent { buttons: 0, dx: 0, dy: 0 }]);
+    assert_eq!(m, [MouseEvent { buttons: 0, dx: 0, dy: 0, wheel: 0 }]);
+}
+
+#[test]
+fn a_wheel_turn_on_the_usb_mouse_arrives_as_notches() {
+    let (mut r, mut hid) = bound(keyboard_and_mouse());
+    press(&r, 1, &[0, 0, 0, 0xfe]);
+    frames(&mut r, 20);
+    let (_, m) = report_keys(&mut hid, &mut r.hc);
+    assert_eq!(m, [MouseEvent { buttons: 0, dx: 0, dy: 0, wheel: -2 }]);
 }
 
 #[test]

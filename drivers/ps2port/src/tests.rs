@@ -260,3 +260,108 @@ fn a_typematic_request_outside_the_limits_or_too_short_is_refused() {
 fn the_queried_defaults_are_the_limits_the_attributes_report() {
     assert_eq!((indicators(), typematic()), (0, (30, 250)));
 }
+
+#[test]
+fn a_changed_led_mask_is_sent_as_the_led_command_and_the_mask() {
+    let mut cmds = ps2::cmd::Commands::new();
+    let mut sent = (0, TYPEMATIC_RATE_MAX, TYPEMATIC_DELAY_MIN);
+    let want = (4, TYPEMATIC_RATE_MAX, TYPEMATIC_DELAY_MIN);
+    assert_eq!(next_host_byte(&mut cmds, &mut sent, want), Some(0xed));
+    assert!(cmds.filter(0xfa));
+    assert_eq!(next_host_byte(&mut cmds, &mut sent, want), Some(0x04));
+    assert!(cmds.filter(0xfa));
+    assert_eq!(next_host_byte(&mut cmds, &mut sent, want), None);
+    assert_eq!(sent.0, 4);
+}
+
+#[test]
+fn nothing_is_sent_while_the_settings_are_the_ones_already_sent() {
+    let mut cmds = ps2::cmd::Commands::new();
+    let mut sent = (0, TYPEMATIC_RATE_MAX, TYPEMATIC_DELAY_MIN);
+    for _ in 0..20 {
+        assert_eq!(next_host_byte(&mut cmds, &mut sent, (0, TYPEMATIC_RATE_MAX, TYPEMATIC_DELAY_MIN)), None);
+    }
+}
+
+#[test]
+fn a_changed_typematic_setting_is_sent_as_the_typematic_command_and_its_byte() {
+    let mut cmds = ps2::cmd::Commands::new();
+    let mut sent = (0, TYPEMATIC_RATE_MAX, TYPEMATIC_DELAY_MIN);
+    let want = (0, 10, 500);
+    assert_eq!(next_host_byte(&mut cmds, &mut sent, want), Some(0xf3));
+    assert!(cmds.filter(0xfa));
+    assert_eq!(next_host_byte(&mut cmds, &mut sent, want), Some(0x2c));
+}
+
+#[test]
+fn only_the_chip_that_asks_for_host_commands_gets_them() {
+    assert!(!<Fake as Chip>::HOST_COMMANDS);
+}
+
+/// A mouse that answers the sample-rate commands and, once it has seen 200, 100, 80, Get Device ID with `id`.
+fn fake_mouse(id: u8, ack_everything: bool) -> impl FnMut(u8, &mut [u8; 8]) -> usize {
+    let mut rates = std::vec::Vec::new();
+    let mut want_rate = false;
+    move |b, reply| {
+        if !ack_everything {
+            return 0;
+        }
+        reply[0] = 0xfa;
+        if want_rate {
+            rates.push(b);
+            want_rate = false;
+        } else if b == 0xf3 {
+            want_rate = true;
+        } else if b == 0xf2 {
+            reply[1] = if rates == [200, 100, 80] { id } else { 0 };
+            return 2;
+        }
+        1
+    }
+}
+
+#[test]
+fn a_mouse_that_answers_id_three_after_the_sequence_has_a_wheel() {
+    assert!(negotiate_wheel(fake_mouse(3, true)));
+}
+
+#[test]
+fn a_mouse_that_answers_id_zero_or_nothing_has_no_wheel() {
+    assert!(!negotiate_wheel(fake_mouse(0, true)));
+    assert!(!negotiate_wheel(fake_mouse(3, false)));
+    assert!(!negotiate_wheel(fake_mouse(4, true)));
+}
+
+#[test]
+fn a_mouse_that_stops_acknowledging_part_way_has_no_wheel() {
+    let mut mouse = fake_mouse(3, true);
+    let mut seen = 0;
+    let got = negotiate_wheel(|b, r| {
+        seen += 1;
+        if seen == 4 { 0 } else { mouse(b, r) }
+    });
+    assert!(!got);
+    assert_eq!(seen, 4, "the sequence stops at the first byte with no acknowledge");
+}
+
+#[test]
+fn a_wheel_notch_is_one_hundred_twenty_in_button_data_with_the_wheel_flag() {
+    assert_eq!(wheel_data(1), (0x0400, 120));
+    assert_eq!(wheel_data(-1), (0x0400, 0xff88));
+    assert_eq!(wheel_data(0), (0, 0));
+}
+
+#[test]
+fn a_large_wheel_count_stays_inside_a_signed_sixteen_bits() {
+    assert_eq!(wheel_data(1000), (0x0400, 0x7fff));
+    assert_eq!(wheel_data(-1000), (0x0400, 0x8000));
+}
+
+#[test]
+fn the_wheel_flag_is_not_one_of_the_button_flags() {
+    for changed in 0..8 {
+        for now in 0..8 {
+            assert_eq!(button_flags(changed, now) & 0x0400, 0);
+        }
+    }
+}

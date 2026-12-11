@@ -20,6 +20,14 @@ fn nothing_to_use_is_refused_not_invented() {
     assert!(!Refusal::NoSource.reason().is_empty());
 }
 
+/// `NdisReadNetworkAddress` fails the same way for a missing value and one it cannot parse, so a miniport passes `None` for both and the machine's
+/// address is used: a user's unparsable `NetworkAddress` is not reported (an NT limit). A value NDIS did return is never replaced.
+#[test]
+fn an_unparsable_registry_value_looks_absent_and_one_ndis_returned_is_never_replaced() {
+    assert_eq!(resolve(None, Some(MACH)), Ok((MACH, Source::Machine)));
+    assert_eq!(resolve(Some(&REG[..5]), Some(MACH)), Err(Refusal::RegistryLength));
+}
+
 #[test]
 fn bad_registry_value_is_refused_even_with_a_good_machine_address() {
     assert_eq!(resolve(Some(&REG[..5]), Some(MACH)), Err(Refusal::RegistryLength));

@@ -1,5 +1,6 @@
 """Run: python3 -m unittest test_ostype (from this directory). Builds each port's src/ostype.rs, and the IP27's src/ostype_le.rs, as host
-test binaries and runs them, and checks that the part of ostype.rs above the board marker is one text in both ports."""
+test binaries and runs them, and checks that the part of ostype.rs above the board marker is one text in both ports. The NT hand-over
+(src/handover.rs) is tested here too: the same, and its record is read back by crates/chainload's own reader."""
 import os
 import subprocess
 import tempfile
@@ -28,6 +29,30 @@ class OsType(unittest.TestCase):
         anchor = {"ip27": "fn_514c4", "ip35": "fn_05594"}
         head = {}
         for port, path in SRC.items():
+            with open(path) as f:
+                head[port] = f.read().split(MARKER)[0].replace(anchor[port], "fn_ANCHOR")
+        self.assertEqual(head["ip27"], head["ip35"])
+
+
+CHAINLOAD = os.path.join(HERE, "..", "..", "..", "crates", "chainload", "src", "lib.rs")
+HANDOVER = {port: src(port, "handover.rs") for port in ("ip27", "ip35")}
+
+
+class HandOver(unittest.TestCase):
+    def test_host_tests_of_each_port(self):
+        with tempfile.TemporaryDirectory() as d:
+            rlib = os.path.join(d, "libchainload.rlib")
+            subprocess.run(["rustc", "--edition", "2021", "--crate-type", "rlib", "--crate-name", "chainload", "-o", rlib, CHAINLOAD], check=True)
+            for port, path in HANDOVER.items():
+                with self.subTest(port=port):
+                    exe = os.path.join(d, f"handover-{port}")
+                    subprocess.run(["rustc", "--edition", "2024", "--test", "--extern", f"chainload={rlib}", "-o", exe, path], check=True)
+                    subprocess.run([exe, "--quiet"], check=True)
+
+    def test_the_logic_is_one_text_in_both_ports(self):
+        anchor = {"ip27": "fn_514c4", "ip35": "fn_05594"}
+        head = {}
+        for port, path in HANDOVER.items():
             with open(path) as f:
                 head[port] = f.read().split(MARKER)[0].replace(anchor[port], "fn_ANCHOR")
         self.assertEqual(head["ip27"], head["ip35"])

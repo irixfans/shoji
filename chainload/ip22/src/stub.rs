@@ -139,6 +139,37 @@ fn seed(fw: &mut Arcs32, argv0: &[u8]) {
     }
 }
 
+/// The Express board's files, when the volume-header disk has them: the area is zeroed, so an absent file reads as length 0,
+/// and the descriptor page records each staged file's length.
+#[cfg(not(feature = "ramdisk"))]
+fn express(fw: &mut Arcs32, argv0: &[u8]) {
+    let area = 0xa000_0000 | BANK1_OLD | EXPRESS_PHYS;
+    unsafe { core::slice::from_raw_parts_mut(area as *mut u8, (EXPRESS_PAGES * 0x1000) as usize) }.fill(0);
+    let mut lens = [0u32; 4];
+    for (i, &(name, phys, size)) in EXPRESS_FILES.iter().enumerate() {
+        let mut p = [0u8; 64];
+        let n = arcs::sibling_path(argv0, name, &mut p);
+        let at = 0xa000_0000 | BANK1_OLD | phys;
+        let Some(len) = (unsafe { arcs::load(fw, &p[..n], at as *mut u8, CHUNK) }) else { continue };
+        arcs::print(fw, &p[..n - 1]);
+        if len > size {
+            arcs::print(fw, b" is too big, ignored\r\n");
+            continue;
+        }
+        arcs::print(fw, b": ");
+        arcs::print_hex(fw, len);
+        arcs::print(fw, b" bytes\r\n");
+        le_image(at, len);
+        lens[i] = len;
+    }
+    if lens != [0; 4] {
+        let d = area as *mut u32;
+        for (i, w) in express_block(lens).iter().enumerate() {
+            unsafe { write_volatile(d.add(lanes::le_word_slot(i)), *w) };
+        }
+    }
+}
+
 /// argv[0] as bytes (empty with no arguments).
 fn argv0(argc: u32, argv: *const *const u8) -> &'static [u8] {
     if argc == 0 || argv.is_null() {
@@ -161,7 +192,10 @@ extern "C" fn stub_main(argc: u32, argv: *const *const u8) -> ! {
     #[cfg(feature = "ramdisk")]
     stage(fw, argv0, b"ramdisk", RAMDISK_PHYS);
     #[cfg(not(feature = "ramdisk"))]
-    seed(fw, argv0);
+    {
+        seed(fw, argv0);
+        express(fw, argv0);
+    }
 
     // The block goes where bank 1 sits now, so the remap puts it at HANDOFF_PHYS. The hook reads
     // it little-endian, so each word goes to the slot that read lands on.

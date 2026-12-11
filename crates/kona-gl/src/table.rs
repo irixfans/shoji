@@ -272,7 +272,69 @@ pub fn find(name: &str) -> Option<&'static Entry> {
         .or_else(|| READ.binary_search_by(|e| e.name.cmp(name)).ok().map(|i| &READ[i]))
 }
 
-/// Whether the ICD may pass `name` to the pipe: found and not a refused form. Every other entry point is `GL_INVALID_OPERATION`.
+/// Whether `name` is an entry point whose senders this crate encodes: found and not a refused form.
 pub fn allowed(name: &str) -> bool {
     find(name).is_some_and(|e| e.kind() == Kind::Encoded)
+}
+
+/// Entry points with no token of their own that `gl-core` answers or turns into the tokens above: queries, pixel store, the texture object
+/// calls (a frame that texture-maps goes to the CPU path), client arrays (expanded into vertices), the point size (points are dropped) and the
+/// packed colour forms (converted to the float colour the pipe is sent). Sorted by name.
+pub static FRONT_END: [&str; 52] = [
+    "glArrayElement",
+    "glBindTexture",
+    "glColor3b",
+    "glColor3bv",
+    "glColor3s",
+    "glColor3sv",
+    "glColor3ub",
+    "glColor3ubv",
+    "glColor3us",
+    "glColor3usv",
+    "glColor4b",
+    "glColor4bv",
+    "glColor4s",
+    "glColor4sv",
+    "glColor4ub",
+    "glColor4ubv",
+    "glColor4us",
+    "glColor4usv",
+    "glColorPointer",
+    "glDeleteTextures",
+    "glDisableClientState",
+    "glDrawArrays",
+    "glDrawElements",
+    "glEnableClientState",
+    "glGenTextures",
+    "glGetBooleanv",
+    "glGetDoublev",
+    "glGetError",
+    "glGetFloatv",
+    "glGetIntegerv",
+    "glGetPointerv",
+    "glGetString",
+    "glHint",
+    "glIsEnabled",
+    "glIsTexture",
+    "glNormalPointer",
+    "glPixelStoref",
+    "glPixelStorei",
+    "glPointSize",
+    "glReadPixels",
+    "glTexCoordPointer",
+    "glTexEnvf",
+    "glTexEnvfv",
+    "glTexEnvi",
+    "glTexEnviv",
+    "glTexImage2D",
+    "glTexParameterf",
+    "glTexParameterfv",
+    "glTexParameteri",
+    "glTexParameteriv",
+    "glTexSubImage2D",
+    "glVertexPointer",];
+
+/// Whether the ICD passes `name` on: encoded as a token or served by the front end. Every other entry point is `GL_INVALID_OPERATION`.
+pub fn taken(name: &str) -> bool {
+    allowed(name) || FRONT_END.binary_search(&name).is_ok()
 }

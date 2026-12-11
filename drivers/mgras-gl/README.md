@@ -20,5 +20,5 @@ state and writes the words of gr4's `gl-commands.md` (encoded in `mgras::token`)
 table loads of the listing's destinations (the exp tables, and the three blocks from the table file the install step copied), and `src/submit.rs` cuts the stream at command boundaries into `TOKENS` escape bodies
 (at most 1024 words each) that `mgras.dll` sends with `Fifo::send_stream`. The CPU path still draws every frame, because the swap, the buffer-select write and the board's frame output are unknown, so the screen does not depend on the stream.
 Without microcode, or without the table file, no context attaches and the DLL is the fill path above. Nothing here has run on a guest.
-It refuses, never guesses: texturing, an enabled blend and an empty scissor box make `can` false, and `gl-core` draws that frame on the CPU path. Unknown and so not sent: the `0x9f04` and `0x9e00` visual words, the idle wait after `glFinish`,
+It refuses, never guesses: texturing and an empty scissor box make `can` false, and `gl-core` draws that frame on the CPU path. Unknown and so not sent: the `0x9f04` and `0x9e00` visual words, the idle wait after `glFinish`,
 and any per-context save and restore (one context owns the board; taking it replays its state).

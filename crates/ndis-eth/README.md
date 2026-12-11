@@ -9,7 +9,10 @@ numbers and enum values in, so this crate holds none of them.
 `addr` picks the station address: the registry `NetworkAddress` override if the key has one, else the
 machine's own address, else a refusal with a loggable reason. It rejects zero, broadcast and
 multicast addresses, and parses the PROM's `xx:xx:xx:xx:xx:xx` text. A registry value that is present
-but unusable is refused, not replaced by the machine's address. `pick` is that order over a driver's
+but unusable is refused, not replaced by the machine's address. One limit is NT's: `NdisReadNetworkAddress` has a
+single failure status for a missing value and for one NDIS cannot parse (not hex, or the wrong length), so a miniport
+cannot tell them apart and falls back to the machine's address for both; only a value NDIS parsed and returned (say, five
+bytes) is refused here. `pick` is that order over a driver's
 machine sources; `ioc3net`, `macenet` and `seeq8003` follow it, `bcm570x` reads the chip after its reset.
 
 ## Hardware

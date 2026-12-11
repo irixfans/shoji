@@ -1,7 +1,7 @@
 """Host test for the Octane's Setup answer sets: `python3 -m unittest test_setup` in this directory.
 
-Four sets share the HAL, `ioc3kbd` and the net, serial and audio drivers and differ in the display (the Octane's IMPACT board, the Octane2's VPro board,
-QEMU's VGA fixture) and in the kernel (the multiprocessor id). Checks the files agree with each other and with the names the stage's configuration tree
+Five sets share the HAL, `ioc3kbd` and the net, serial and audio drivers and differ in the display (the Octane's IMPACT board, the Octane2's VPro board,
+QEMU's VGA fixture, once under each product name) and in the kernel (the multiprocessor id). Checks the files agree with each other and with the names the stage's configuration tree
 reports (devarc/src/ip30.rs), which is what Setup reads. tools/ntsetup/mkoem lint and build check the rest."""
 import configparser
 import pathlib
@@ -13,7 +13,7 @@ HERE = pathlib.Path(__file__).resolve().parent
 IP30 = HERE.parent
 REPO = IP30.parent
 STAGE = (REPO / "devarc" / "src" / "ip30.rs").read_text()
-SETS = {"setup": "impact", "setup-octane2": "vpro", "setup-vga": None, "setup-vga-mp": None}
+SETS = {"setup": "impact", "setup-octane2": "vpro", "setup-vga": None, "setup-vga-mp": None, "setup-vga-octane2": None}
 HEADS = {"impact": ("mgras", "crates/mgras/src/display.rs"), "vpro": ("odsy", "crates/odsy/src/display.rs")}
 
 
@@ -35,7 +35,7 @@ def each():
 
 
 class AnswerSet(unittest.TestCase):
-    def test_there_are_four_sets(self):
+    def test_there_are_five_sets(self):
         self.assertEqual(sorted(p.name for p in IP30.glob("setup*") if (p / "winnt.sif").is_file()), sorted(SETS))
 
     def test_the_answer_file_names_a_computer_the_oem_set_offers(self):
@@ -56,6 +56,8 @@ class AnswerSet(unittest.TestCase):
         names = {d: re.search(r'ComputerType\s*=\s*"([^"]+)"', (IP30 / d / "winnt.sif").read_text()).group(1) for d in SETS}
         self.assertEqual(names["setup"], "SGI Octane (IP30)")
         self.assertEqual(names["setup-octane2"], "SGI Octane2 (IP30)")
+        self.assertEqual(names["setup-vga-octane2"], "SGI Octane2 (IP30)")
+        self.assertEqual(names["setup-vga"], "SGI Octane (IP30)")
         self.assertEqual(names["setup-vga-mp"], "SGI Octane (IP30) Multiprocessor")
 
     def test_the_oem_disk_has_the_one_label_and_the_families_one_tag_file(self):
@@ -129,13 +131,29 @@ class AnswerSet(unittest.TestCase):
             self.assertEqual(list(winnt["DisplayDrivers"].items()), [('"%s"' % t["Display"][opt].strip('"'), "OEM")], "the answer file picks the OEM entry")
             self.assertEqual({k: winnt["Display"][k] for k in ("BitsPerPel", "XResolution", "YResolution")}, {"BitsPerPel": "32", "XResolution": "1280", "YResolution": "1024"}, "the board's one mode")
 
-    def test_the_vga_sets_have_no_display_entry_of_ours_and_keep_the_fixtures_mode(self):
+    def test_the_vga_sets_install_the_card_as_the_emulated_device_bochsvga_with_the_fixtures_mode(self):
         for d, head in SETS.items():
             if head:
                 continue
-            self.assertNotIn("Display", ini(d, "txtsetup.oem"), d)
-            self.assertNotIn("DisplayDrivers", ini(d, "winnt.sif"), d)
+            t = ini(d, "txtsetup.oem")
+            self.assertEqual(t["Display"], {"BOCHSVGA": '"QEMU Bochs VGA (emulated device)"'}, d)
+            self.assertEqual(t["Defaults"]["display"], "BOCHSVGA", d)
+            self.assertEqual(t["Files.display.BOCHSVGA"], {"driver": "d1, bochsvga.sys, bochsvga"}, "on the family's one disk")
+            self.assertEqual(list(t["Disks"]), ["d1"], d)
+            self.assertIn('"Device0", InstalledDisplayDrivers, REG_MULTI_SZ, "framebuf"', (IP30 / d / "txtsetup.oem").read_text(), d)
+            self.assertEqual(list(ini(d, "winnt.sif")["DisplayDrivers"].items()), [('"QEMU Bochs VGA (emulated device)"', "OEM")], d)
+            f = {x["dest"]: x for x in manifest(d)["file"]}["$OEM$/TEXTMODE/BOCHSVGA.SYS"]
+            self.assertEqual((f["source"], f["installed"]), ("build:bochsvga.sys", ["D:/WINNT/system32/drivers/bochsvga.sys"]), d)
             self.assertEqual(ini(d, "winnt.sif")["Display"]["XResolution"], "800", d)
+
+    def test_the_two_vga_sets_that_differ_only_in_product_name_agree_in_everything_else(self):
+        a, b = IP30 / "setup-vga", IP30 / "setup-vga-octane2"
+        self.assertEqual(sorted(p.relative_to(a) for p in a.rglob("*") if p.is_file()), sorted(p.relative_to(b) for p in b.rglob("*") if p.is_file()))
+        for f in (p for p in a.rglob("*") if p.is_file()):
+            x, y = f.read_text(), (b / f.relative_to(a)).read_text()
+            if f.name in ("winnt.sif", "txtsetup.oem"):
+                x, y = x.replace("Octane (IP30)", "Octane2 (IP30)").replace("the Octane with", "the Octane2 with"), y
+            self.assertEqual(x, y, f.name)
 
     def test_the_net_adapter_comes_from_oem_net_at_the_fixed_bench_address_and_no_station_address_is_written(self):
         for d in SETS:

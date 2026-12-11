@@ -79,7 +79,9 @@ class OemSetup(unittest.TestCase):
         self.assertEqual(flags, "0")
         self.assertEqual(data, '"konagl"')
         self.assertEqual(self.s["kona.icd"], ["konagl.dll"])
-        self.assertIn("LIBRARY konagl", (ROOT / "drivers/kona-gl/build.sh").read_text())
+        build = (ROOT / "drivers/kona-gl/build.sh").read_text()
+        self.assertIn('build konagl ""', build)
+        self.assertIn('echo "LIBRARY $1"', build)
 
     def test_every_string_token_is_defined(self):
         text = (HERE / "oemsetup.inf").read_text()

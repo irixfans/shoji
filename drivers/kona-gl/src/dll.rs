@@ -13,6 +13,7 @@ use crate::submit::bodies;
 
 extern "C" {
     fn ExtEscape(hdc: *mut c_void, esc: i32, cbin: i32, pin: *const u8, cbout: i32, pout: *mut u8) -> i32;
+    fn GetPixelFormat(hdc: *mut c_void) -> i32;
 }
 
 #[global_allocator]
@@ -85,6 +86,10 @@ impl Geometry for Board {
         self.be.pixels(op)
     }
 
+    fn allows(&self, name: &str) -> bool {
+        self.be.allows(name)
+    }
+
     fn make_current(&mut self, hdc: *mut c_void, st: &GeomState) {
         self.hdc = hdc;
         self.be.make_current(hdc, st);
@@ -110,8 +115,9 @@ impl Geometry for Board {
 
 /// A new context takes the pipe if the display driver gives it an id, and otherwise draws on the CPU path.
 unsafe fn attach(hdc: *mut c_void, gl: &mut Gl<SpanRaster>) {
-    // unknown: the buffer configuration's ten words, so none are sent
-    let (be, handle) = TokenGeometry::new(Config { buffers: Buffers::Omitted });
+    // the pixel format the window was set to says which buffers the pipe is told to configure; a format we do not list sends none
+    let buffers = kona::visual::words(GetPixelFormat(hdc)).map_or(Buffers::Omitted, Buffers::Config);
+    let (be, handle) = TokenGeometry::new(Config { buffers });
     let mut board = Board { be, handle, hdc, ctx: 0 };
     let id = board.escape(CREATE, &[]);
     if id <= 0 {

@@ -128,6 +128,14 @@ impl Platform {
 }
 
 impl Platform {
+    /// The memory window (base, limit) of the bridge behind head 0 as the stage programmed it, or the fixed one when it reads as
+    /// off or outside the one head window the HAL serves.
+    pub fn behind_mem_range<B: mmio::Io>(&self, b: &mut B) -> (u32, u32) {
+        use pic::behind::{MEM_BASE, MEM_LIMIT, MEM_MAX};
+        let programmed = self.behind.zip(self.pics().head(0)).and_then(|(x, head)| head.bridge_mem_window(b, x.bridge));
+        programmed.filter(|&(base, limit)| base == MEM_BASE && limit >= MEM_LIMIT && limit - MEM_BASE < MEM_MAX).unwrap_or((MEM_BASE, MEM_LIMIT))
+    }
+
     /// The PICs of a PIC board, first PIC first.
     pub fn pics(&self) -> pic::Pics {
         pic::Pics::new(self.bridge_widget, (self.second_widget != 0).then_some(self.second_widget))
@@ -230,6 +238,26 @@ mod tests {
     use super::*;
 
     const DEFAULT: [u32; WORDS] = [4, 3, 14, 15, 0xa, 0, 1, 0, 4, 0, 0x10];
+
+    #[test]
+    fn the_bridges_window_is_what_the_stage_programmed_and_the_fixed_one_when_that_is_off_or_odd() {
+        use mmio::rec::Recorder;
+        let mut p = Platform::ORIGIN300;
+        p.board = Board::Origin350;
+        p.bridge_widget = 15;
+        p.behind = pic::behind::Behind::new(2, 16, 0b100);
+        let reg = pic::Head::new(15, 0).base() + pic::cfg::offset(2, 0, 0x20);
+        let fixed = (pic::behind::MEM_BASE, pic::behind::MEM_LIMIT);
+        let mut r = Recorder::new();
+        r.regs.insert(reg, 0x0d10_0d00);
+        assert_eq!(p.behind_mem_range(&mut r), (pic::behind::MEM_BASE, pic::behind::MEM_BASE + 0x1f_ffff));
+        r.regs.insert(reg, 0x0000_fff0);
+        assert_eq!(p.behind_mem_range(&mut r), fixed, "window off");
+        r.regs.insert(reg, 0x0e10_0e00);
+        assert_eq!(p.behind_mem_range(&mut r), fixed, "not the range the head window serves");
+        p.behind = None;
+        assert_eq!(p.behind_mem_range(&mut r), fixed, "no bridge");
+    }
 
     #[test]
     fn a_block_parses_into_the_platform() {

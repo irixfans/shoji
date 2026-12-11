@@ -270,14 +270,6 @@ name = "nt-mem"
 version = "0.0.0"
 
 [[package]]
-name = "origint-video"
-version = "0.0.0"
-dependencies = [
- "nt-bindings",
- "nt-mem",
-]
-
-[[package]]
 name = "pic"
 version = "0.0.0"
 dependencies = [

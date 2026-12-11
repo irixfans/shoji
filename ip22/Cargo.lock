@@ -68,6 +68,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "cmd-core"
+version = "0.0.0"
+dependencies = [
+ "mmio",
+]
+
+[[package]]
 name = "ds1386"
 version = "0.0.0"
 dependencies = [
@@ -90,6 +97,10 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0e9c71c2167ca323c882b99918929403426e2373ea17242ff5653e0d5e1058be"
 
 [[package]]
+name = "file-core"
+version = "0.0.0"
+
+[[package]]
 name = "gdi-core"
 version = "0.0.0"
 dependencies = [
@@ -103,12 +114,30 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e4eba85ea1d0a966a983acd07deee566e67395d2d96b6fb39e62b5a833f1eb0b"
 
 [[package]]
+name = "gr2"
+version = "0.0.0"
+dependencies = [
+ "cmd-core",
+ "file-core",
+ "gdi-core",
+ "gr2-defs",
+ "hal-display",
+ "mmio",
+]
+
+[[package]]
+name = "gr2-defs"
+version = "0.0.0"
+
+[[package]]
 name = "hal"
 version = "0.0.0"
 dependencies = [
  "arcfw",
+ "cmd-core",
  "ds1386",
  "eeprom",
+ "gr2",
  "hal-common",
  "hal-display",
  "hpc3",
@@ -119,6 +148,7 @@ dependencies = [
  "mmio",
  "newport",
  "nt-bindings",
+ "seeq8003",
  "z85c30",
 ]
 

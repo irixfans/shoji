@@ -80,7 +80,8 @@ pub unsafe extern "C" fn hal_device_interrupt(frame: *mut c_void) {
     });
 }
 
-/// IRQL 7: the clock, HEART errors and interprocessor interrupts.
+/// IRQL 7: the clock, HEART errors and interprocessor interrupts. A debugger stop is cleared and otherwise ignored: NT stops a processor
+/// for its debugger with an interprocessor interrupt.
 #[no_mangle]
 pub unsafe extern "C" fn hal_high_interrupt(frame: *mut c_void) {
     let mut b = Mmio;
@@ -89,9 +90,10 @@ pub unsafe extern "C" fn hal_high_interrupt(frame: *mut c_void) {
             Some(irq::High::Clock) => clock_tick(&mut b, frame),
             Some(irq::High::HeartError) => heart_error(&mut b),
             Some(irq::High::Ipi) => {
-                if irq::take_ipi(&mut b, pcr().Number as u8) {
+                let taken = irq::take_level2(&mut b, pcr().Number as u8);
+                if taken.ipi {
                     ipi_interrupt(frame);
-                } else {
+                } else if !taken.debugger {
                     break;
                 }
             }

@@ -1,7 +1,6 @@
 ; OEM set for text-mode Setup on the Onyx 350 with NT's uniprocessor kernel: the HAL under a computer id without the _mp ending, and the onboard ISP12160 as the SCSI miniport.
 [Disks]
 d1 = "SGI Windows NT Drivers", \sindows.tag, \
-d2 = "SGI Windows NT Drivers", \sgiodsy.tag, \
 
 [Defaults]
 computer = SGI_IP35
@@ -24,8 +23,8 @@ driver = d1, ql12160.sys, ql12160
 ODSY = "SGI VPro (Odyssey)"
 
 [Files.display.ODSY]
-driver = d2, odsy.sys, odsy
-dll = d2, odsy.dll
+driver = d1, odsy.sys, odsy
+dll = d1, odsy.dll
 
 ; text mode makes no Device0 key, and without it Win32 stops at DISPLAY_DRIVER.DLL
 [Config.ODSY]

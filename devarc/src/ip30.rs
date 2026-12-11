@@ -31,11 +31,11 @@ const ID_POINTER: &str = "pcms";
 /// power-on test compares it with `Name:IP30`). An expansion's Bridge reports a name nobody has captured, so its node has no identifier.
 const ID_ONBOARD_WIDGET: &str = "IP30";
 /// What NT's setup finds in the PROM's names, and the PROM leaves unnamed: the keyboard and pointer peripherals carry no identifier on a real
-/// Octane, and text-mode Setup stops at a NULL one. These are ours, and `ioc3kbd` is mapped to them.
+/// Octane, and text-mode Setup stops at a NULL one. These are ours, and `ioc3kbd` is mapped to them. Kept as they are: the CD's Map sections require them.
 const ID_KEYBOARD_PERIPHERAL: &str = "SGI-IOC3-KEYB";
 const ID_POINTER_PERIPHERAL: &str = "SGI-IOC3M";
 /// The PROM's SCSI adapter is `QLISP1040`, which the CD's `[Map.SCSI]` (`*QL10WNT`) does not match, so the stage keeps the name that selects the
-/// stock ql10wnt.sys until a guest shows Setup taking an added map line for the PROM's name.
+/// stock ql10wnt.sys: kept as it is, the CD's Map section requires it.
 const ID_SCSI: &str = "QL10WNT";
 /// CP0 Count runs at half the processor clock: 97.5 MHz on the Octane's 195 MHz R10000, 180 MHz on the
 /// Octane2's 360 MHz R12000. The HAL measures the rate against HEART's counter.
@@ -65,6 +65,9 @@ const UART_A_OFF: u32 = 0x2_0178;
 const UART_B_OFF: u32 = 0x2_0170;
 const UART_LEN: u32 = 8;
 const UART: u32 = VA_BRIDGE + IOC3_WIN + UART_A_OFF; // byte registers, stride 1
+/// Where the stage puts a PCI display card's frame buffer BAR (16 MiB on QEMU's VGA card) and its register BAR, clear of each other.
+const VGA_BAR0: u32 = 0x0c00_0000;
+const VGA_BAR2: u32 = 0x0d00_0000;
 /// HEART's Crossbow widget, which the Bridge's direct map and interrupt packets name.
 const HEART_WIDGET: u32 = 8;
 /// Bridge pin of the IOC3's SuperIO interrupt (Linux and OpenBSD, and the model's wiring).
@@ -394,6 +397,22 @@ struct Expansion {
     present: u32,
 }
 
+/// An expansion Bridge's configuration space and Device registers as the stage reaches them, after the hand-off: 32-bit words at the register's
+/// own offset. The assignment pass is only offered slots a guarded read found a card in.
+struct ExpansionBridge(u32);
+
+impl pciprom::Bridge for ExpansionBridge {
+    fn cfg_read(&mut self, slot: u32, reg: u32) -> u32 {
+        unsafe { read_volatile((self.0 + cfg(slot, reg)) as *const u32) }
+    }
+    fn cfg_write(&mut self, slot: u32, reg: u32, v: u32) {
+        unsafe { write_volatile((self.0 + cfg(slot, reg)) as *mut u32, v) }
+    }
+    fn set_device(&mut self, slot: u32, v: u32) {
+        unsafe { write_volatile((self.0 + 0x200 + 8 * slot) as *mut u32, v) }
+    }
+}
+
 /// The Bridges on Crossbow ports 13 down to 9, at most two: the PCI module and a one-slot PCI adapter. Each is handed off as the
 /// onboard one is and given the direct map to HEART's wrapped bank; the HAL does the rest.
 fn probe_expansions() -> [Option<Expansion>; 2] {
@@ -422,6 +441,17 @@ fn probe_expansions() -> [Option<Expansion>; 2] {
                 present |= 1 << d;
                 arcfw::p!("PCI bus {} (widget {}, {}) slot {}: {:04x}:{:04x}\n", n + 1, widget, port_name(widget), d, id as u16, (id >> 16) as u16);
             }
+        }
+        // the PROM's own pass: the cards' BARs where it would put them, so NT finds them there. It runs for an XBridge and for a Bridge in PCI mode.
+        let status = unsafe { read_volatile((base + 0x8) as *const u32) };
+        if pciprom::runs_for(raw.swap_bytes(), status) {
+            pciprom::assign(&mut ExpansionBridge(base), present, |p| match p {
+                pciprom::Placed::Bar { slot, reg, addr, size, io } => {
+                    arcfw::p!("PCI bus {} slot {} BAR {:#x}: {} {:#x} + {:#x}\n", n + 1, slot, reg, if io { "I/O" } else { "memory" }, addr, size)
+                }
+                pciprom::Placed::Rom { slot, addr, size } => arcfw::p!("PCI bus {} slot {} ROM: {:#x} + {:#x}\n", n + 1, slot, addr, size),
+                pciprom::Placed::Device { slot, value } => arcfw::p!("PCI bus {} slot {} Device register {:#010x}\n", n + 1, slot, value),
+            });
         }
         out[n] = Some(Expansion { widget, present });
         n += 1;
@@ -704,12 +734,13 @@ fn boot() -> ! {
         }
     }
 
-    // a display card gets memory and I/O decode and free PCI memory for its BARs, as a PROM does for the console display
+    // a display card gets memory and I/O decode and free PCI memory for its BARs, as a PROM does for the console display;
+    // the HAL moves a 16 MiB frame buffer BAR (QEMU's VGA card) to its own range once it starts, so the two BARs just must not overlap until then
     for (d, s) in slots.iter().enumerate() {
         if s.present && s.class >> 16 == 3 {
             unsafe {
-                bridge32(cfg(d as u32, 0x10), 0x0c00_0000);
-                bridge32(cfg(d as u32, 0x18), 0x0c40_0000);
+                bridge32(cfg(d as u32, 0x10), VGA_BAR0);
+                bridge32(cfg(d as u32, 0x18), VGA_BAR2);
                 bridge32(cfg(d as u32, 0x04), 0x7);
             }
         }

@@ -72,8 +72,11 @@ fn sections(dir: &Path, out: &mut Vec<Placed>) {
         if p.is_dir() {
             sections(&p, out);
         } else if p.extension().is_some_and(|x| x == "rs") {
-            // the ship build's pieces are named in ostype.rs; the stock build's script must not know them
+            // the ship builds' pieces are named in ostype.rs and handover.rs; the stock build's script must not know them
             if p.file_name().is_some_and(|n| n == "ostype.rs") && std::env::var_os("CARGO_FEATURE_OS_TYPE").is_none() {
+                continue;
+            }
+            if p.file_name().is_some_and(|n| n == "handover.rs") && std::env::var_os("CARGO_FEATURE_NT_HANDOVER").is_none() {
                 continue;
             }
             let text = std::fs::read_to_string(&p).unwrap();

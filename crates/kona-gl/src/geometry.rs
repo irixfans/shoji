@@ -10,6 +10,7 @@ use gl_core::consts::*;
 use gl_core::geom::dirty;
 use gl_core::{GeomState, GeomVertex, Geometry, PixelOp};
 
+use crate::table;
 use crate::token::{self, Emit};
 
 /// Why a state is not drawn, as the bits of [`refusals`].
@@ -36,7 +37,8 @@ pub mod refused {
 pub enum Buffers {
     /// Send no buffer configuration. Whether the pipe draws without it is unknown: for bring-up on a pipe or a model.
     Omitted,
-    /// Send the buffer configuration token with these ten payload words; where they come from is not in the pages.
+    /// Send the buffer configuration token with these ten payload words (`kona::visual` builds them from a pixel format), then the pack token
+    /// that follows it in IRIX's sender.
     Config([u32; 10]),
 }
 
@@ -146,7 +148,9 @@ impl TokenGeometry {
         }
         self.opened = true;
         if let Buffers::Config(w) = &self.cfg.buffers {
-            token::buffer_config(&mut self.shared.borrow_mut().out, w);
+            let out = &mut self.shared.borrow_mut().out;
+            token::buffer_config(out, w);
+            token::pack(out);
         }
     }
 }
@@ -307,6 +311,10 @@ impl Geometry for TokenGeometry {
         if mask != 0 {
             token::clear(&mut self.shared.borrow_mut().out, mask);
         }
+    }
+
+    fn allows(&self, name: &str) -> bool {
+        table::taken(name)
     }
 
     /// The pipe cannot be read back through this stream.

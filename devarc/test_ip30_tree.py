@@ -68,5 +68,11 @@ class TreeNames(unittest.TestCase):
         self.assertIn("ID_SCSI", build_tree())
 
 
+class KeptNames(unittest.TestCase):
+    def test_the_names_the_cds_map_sections_require_say_so(self):
+        text = SRC[SRC.index("What NT's setup finds"): SRC.index("const ID_SCSI")]
+        self.assertEqual(text.count("the CD's Map section"), 2)
+
+
 if __name__ == "__main__":
     unittest.main()

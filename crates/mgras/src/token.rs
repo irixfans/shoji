@@ -106,6 +106,8 @@ const NORMAL_3F: u32 = 0x0000_070c;
 /// The enable token of each switch the stream sets: depth test `0x66`, blend `0x65`, scissor `0x6e`, each with 1 or 0.
 const ENABLE_DEPTH_TEST: u32 = 0x66;
 const ENABLE_BLEND: u32 = 0x65;
+/// `glBlendFunc` is `0x3f` with two words, the source and destination factors as the GL enumerants (gl-commands.md, "Context setup and state").
+const BLEND_FUNC: u32 = 0x3f;
 
 /// The only visual the stream is built for: 8-bit RGBA, with the format code the client computes for 8-bit components (gl-commands.md
 /// "Format words": a component size of 8 gives `0x2200`).
@@ -244,9 +246,14 @@ pub fn depth_mask<E: Emit + ?Sized>(e: &mut E, on: bool) {
     put(e, DEPTH_MASK, &[on as u32]);
 }
 
-/// Only the disabled state: the blend function's words are not known, so an enabled blend is refused by the caller.
-pub fn blend_off<E: Emit + ?Sized>(e: &mut E) {
-    put(e, ENABLE_BLEND, &[0]);
+/// Blending on or off. With `GL_LOGIC_OP` on the client enables the colour logic op instead; `gl-core` has no logic op, so that case does not arise.
+pub fn blend_enable<E: Emit + ?Sized>(e: &mut E, on: bool) {
+    put(e, ENABLE_BLEND, &[on as u32]);
+}
+
+/// The blend factors, `GL_ZERO` to `GL_SRC_ALPHA_SATURATE`, sent as they are.
+pub fn blend_func<E: Emit + ?Sized>(e: &mut E, src: u32, dst: u32) {
+    put(e, BLEND_FUNC, &[src, dst]);
 }
 
 pub fn shade_model<E: Emit + ?Sized>(e: &mut E, smooth: bool) {

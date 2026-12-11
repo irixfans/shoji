@@ -51,7 +51,11 @@ class LittleEndianFreeLink(unittest.TestCase):
                     "sh /src/ip%s/prom/build.sh %s %s" % (port, LE, d),
                     "python3 -I /src/tools/pack/freelink.py elf ip%s %s/%s" % (port, d, f),
                 ])
-                self.assertEqual(len([c for c in ran if LE in c]), 1)
+                self.assertEqual(len([c for c in ran if LE in c and "--features" not in c]), 1)
+                # the ship build (os-type with nt-handover) is linked and checked before it
+                ship = "sh /src/ip%s/prom/build.sh %s --features os-type,nt-handover %s-nt" % (port, LE, d)
+                self.assertEqual(ran[-4], ship)
+                self.assertTrue(ran[-3].startswith("python3 -I /src/tools/pack/freelink.py elf ip%s " % port))
 
     def test_a_broken_little_endian_build_or_check_fails_the_step(self):
         for port in ("27", "35"):
@@ -202,10 +206,10 @@ class HostJobs(unittest.TestCase):
         rc, out = self.build("-j", "4", "hals", "drivers", FAKE_SLEEP="0.1")
         self.assertEqual(rc, 0, out)
         jobs = set(self.spans())
-        self.assertTrue({"hals:ip32", "hals:ip27", "hals:smoke", "drivers:bcm570x", "drivers:video", "drivers:envtest"} <= jobs, jobs)
+        self.assertTrue({"hals:ip32", "hals:ip27", "hals:smoke", "drivers:bcm570x", "drivers:bochsvga", "drivers:envtest", "drivers:os-type-nt", "drivers:checks"} <= jobs, jobs)
         self.assertNotIn("hals", jobs)
         # the same name in many jobs' out/ ends as the last job's, as when they ran in turn; nothing else is left behind
-        self.assertEqual((self.work / "out" / "shared.txt").read_text().strip(), "drivers:envtest")
+        self.assertEqual((self.work / "out" / "shared.txt").read_text().strip(), "drivers:checks")
         self.assertTrue((self.work / "out" / "hals_ip32.txt").exists())
         self.assertFalse((self.work / "jobs").exists())
 
@@ -216,6 +220,23 @@ class HostJobs(unittest.TestCase):
         self.assertIn("hals", self.spans())
         self.assertFalse((self.work / "jobs").exists())
         self.assertTrue((self.work / "out" / "tooling.txt").exists())
+
+
+class TestsAreRun(unittest.TestCase):
+    """A host test file that no step runs guards nothing: the install tooling's and the drivers' test modules are all named by the tooling step."""
+    ROOT = SCRIPT.parent.parent.parent
+
+    def test_every_install_tooling_test_module_is_in_the_tooling_step(self):
+        tooling = function_text("in_tooling")
+        for d in ("tools/ntsetup", "tools/ntsetup/probes", "tools/bootcheck"):
+            for f in sorted((self.ROOT / d).glob("test_*.py")):
+                self.assertRegex(tooling, r"\b%s\b" % f.stem, f"{d}/{f.name}")
+
+    def test_every_setup_directory_test_is_run_by_the_tooling_step(self):
+        tooling = function_text("in_tooling")
+        for f in sorted(self.ROOT.glob("ip*/setup*/test_*.py")):
+            rel = str(f.relative_to(self.ROOT))
+            self.assertIn("cd /src/%s &&" % f.parent.relative_to(self.ROOT), tooling, rel)
 
 
 if __name__ == "__main__":

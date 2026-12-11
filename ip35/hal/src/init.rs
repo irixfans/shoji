@@ -23,6 +23,10 @@ pub const FRAME_MASK: u32 = 0xf000;
 
 /// XBridge Device register swap bits: translated, direct and programmed (bits 20, 19, 13).
 const DEV_SWAPS: u32 = (1 << 20) | (1 << 19) | (1 << 13);
+/// Control bits 3:0: the head's own widget number. It resets to 15, and the interrupt packets the head sends name it as their source; IRIX
+/// writes the head's number there (observed on QEMU's fuel, evidence note 2026-12-10).
+const CONTROL_WIDGET_ID: u32 = 0xf;
+
 /// The DMA swap bits alone, which the IOC3's device keeps: its DMA words are big-endian and only a
 /// word reversal at a little-endian bridge turns them into a byte stream (as ip27/hal does).
 const DEV_DMA_SWAPS: u32 = (1 << 20) | (1 << 19);
@@ -40,6 +44,8 @@ pub const WHY_BRIDGE_BIG_ENDIAN: u32 = 1;
 pub const WHY_CACHE_ERROR: u32 = 2;
 pub const WHY_HUB_ERROR: u32 = 3;
 pub const WHY_DMA_RANGE: u32 = 4;
+/// A run beyond the direct window found no free translation entry.
+pub const WHY_DMA_ATES: u32 = 9;
 /// A PIC head did not answer as one.
 pub const WHY_NOT_A_PIC: u32 = 7;
 /// The Bedrock's widget control register names no crossbar port a bridge could aim at; parameter 2 is the widget it read.
@@ -91,6 +97,10 @@ fn check_head<B: Backend>(b: &mut B, p: &Platform, widget: u8, ioc3_device: Opti
         if want != old {
             bridge::set_bridge32(b, widget, bridge::device(slot), want);
         }
+    }
+    let ctl = bridge::bridge32(b, widget, bridge::CONTROL);
+    if ctl & CONTROL_WIDGET_ID != widget as u32 {
+        bridge::set_bridge32(b, widget, bridge::CONTROL, ctl & !CONTROL_WIDGET_ID | widget as u32);
     }
     let dm = bridge::bridge32(b, widget, bridge::DIRECT_MAP);
     let want = dm & !bridge::DIRECT_WIDGET | (p.bedrock_widget as u32) << 20;
@@ -466,6 +476,16 @@ mod tests {
         assert_eq!(r.regs[&ioc3], (0x1800_1007 | DEV_DMA_SWAPS) as u64);
         assert_eq!(r.regs[&(F + 0x200 + 8 * 3)], 0x1800_1006, "another device on the IOC3 head loses its swaps");
         assert_eq!(r.regs[&(E + 0x200 + 8 * 4)], 0x1800_1008, "head E has no IOC3");
+    }
+
+    #[test]
+    fn each_head_is_given_its_own_widget_number_and_keeps_the_rest_of_control() {
+        let mut r = machine();
+        phase0(&mut r, &mut Kern { major: 1, ..Default::default() }, &Platform::ORIGIN300).ok().unwrap();
+        assert_eq!(r.regs[&(E + 0x20)], 0x0f00_300e, "head E is widget 14, as IRIX sets it");
+        assert_eq!(r.regs[&(F + 0x20)], 0x0f00_300f, "head F already reads 15 and is not rewritten");
+        let writes_to_f_control = r.ops.iter().filter(|o| matches!(o, Op::IoWrite { pa, .. } if *pa == F + 0x20)).count();
+        assert_eq!(writes_to_f_control, 0);
     }
 
     #[test]

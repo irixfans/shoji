@@ -1,5 +1,5 @@
 name = "origin2000-impact-stop"
-about = """Refused by tools/bootcheck/boot until it has a disk NT Setup made: it needs a Setup under the IMPACT board's OEM display entry (mgras.sys, mgras.dll) and its check file. The description below is what the check did before, on a Jazz-made or refreshed disk. origin2000-impact-gdi-scene's machine with stopdesk.exe from the Run key (with ack): after the desktop it parks the pointer and draws a white bar above the taskbar, the host saves that screen and presses Ctrl, and the program asks the kernel for a hard error. The kernel bug-checks (STOP c000021a) and the HAL's STOP screen, drawn on the IMPACT board through its command FIFO by mgras's text head, must replace the desktop.""" 
+about = """origin2000-impact-gdi-scene's machine with stopdesk.exe from the Run key (with ack): after the desktop it parks the pointer and draws a white bar above the taskbar, the host saves that screen and presses Ctrl, and the program asks the kernel for a hard error. The kernel bug-checks (STOP c000021a) and the HAL's STOP screen, drawn on the IMPACT board through its command FIFO by mgras's text head, must replace the desktop.""" 
 run = "tools/bootcheck/boot origin2000-impact-stop"
 [[marker]]
 re = 'board Origin 2000 \(IP27\)'

@@ -12,7 +12,7 @@ OemSkipEula = yes
 NoWaitAfterTextMode = 1
 ComputerType = "SGI Origin 200 (IP27)", OEM
 
-; setupldr still loads the CD copy of rad4.sys as jazzg364.sys (see tools/ntsetup); this entry is what the installed system runs
+; the loader runs rad4.sys from the driver table's TXTSETUP.SIF entry; this OEM entry is what the installed system runs
 [DisplayDrivers]
 "PsiTech RAD4 (Origin 200)" = OEM
 

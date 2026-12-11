@@ -1,5 +1,5 @@
 name = "origin2000-impact-gdi-scene"
-about = """Refused by tools/bootcheck/boot until it has a disk NT Setup made: it needs a Setup under the IMPACT board's OEM display entry (mgras.sys, mgras.dll) and its check file. The description below is what the check did before, on a Jazz-made or refreshed disk. origin2000-impact-desktop on INSTALLED's disk (mgras.sys in the Magnum miniport's place, mgras.dll in framebuf.dll's), plus gdiscene.exe from the Run key: the scene's screen hash must equal the all-punting build's (MGRAS_DLL=mgras-punt) and the board stores mgras.dll counted must stay under a bound. The HAL prints the counts on the serial line."""
+about = """origin2000-impact-desktop on the disk origin2000-impact-setup made (mgras.sys and mgras.dll from its OEM display entry), plus gdiscene.exe from the Run key: the scene's screen hash must equal the all-punting build's (MGRAS_DLL=mgras-punt) and the board stores mgras.dll counted must stay under a bound. The HAL prints the counts on the serial line."""
 run = "tools/bootcheck/boot origin2000-impact-gdi-scene"
 [[marker]]
 re = 'board Origin 2000 \(IP27\)'

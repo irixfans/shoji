@@ -1,7 +1,4 @@
 # What the OEM tree for this answer file holds (tools/ntsetup/mkoem). build:NAME is a binary given to mkoem with --build.
-# Microsoft files this machine still replaces on the CD with a driver of ours. Delete the list once the machine's drivers
-# install under their own names; the builder accepts only these two stand-ins.
-legacy_standins = ["MIPS/I8042PRT.SYS", "MIPS/JAZZG364.SYS"]
 
 [[file]]
 dest = "MIPS/WINNT.SIF"
@@ -17,27 +14,40 @@ source = "build:hal"
 installed = ["C:/os/winnt40/hal.dll"]
 
 [[file]]
-dest = "MIPS/I8042PRT.SYS"
-source = "build:kbd"
-installed = ["D:/WINNT/system32/drivers/i8042prt.sys"]
-
-[[file]]
 dest = "$OEM$/TEXTMODE/KONA.SYS"
 source = "build:kona.sys"
-installed = ["D:/WINNT/system32/drivers/kona.sys"]
 
 [[file]]
 dest = "$OEM$/TEXTMODE/KONA.DLL"
 source = "build:kona.dll"
-installed = ["D:/WINNT/system32/kona.dll"]
 
-[[file]]
-dest = "MIPS/JAZZG364.SYS"
-source = "build:display"
+# The loader's display and the installed one: the tree's SGI-KONA node maps to kona.sys in TXTSETUP.SIF. The OEM display entry in txtsetup.oem
+# is what writes Device0\InstalledDisplayDrivers.
+[[driver]]
+name = "kona"
+class = "display"
+sys = "build:kona.sys"
+dll = "build:kona.dll"
+routes = ["text"]
+type = 1
+start = 1
+group = "Video"
+identifier = "SGI-KONA"
+description = "SGI InfiniteReality display adapter"
 
 [[file]]
 dest = "$OEM$/CMDLINES.TXT"
 source = "cmdlines.txt"
+
+# The IOC3's port B as COM1 under its own service, beside stock Serial. cmdlines.txt runs the INF, which copies the file beside it to system32\drivers.
+[[file]]
+dest = "$OEM$/IOC3SER/OEMSETUP.INF"
+source = "drv:ioc3ser/oemsetup.inf"
+
+[[file]]
+dest = "$OEM$/IOC3SER/IOC3SER.SYS"
+source = "build:ioc3ser.sys"
+installed = ["D:/WINNT/system32/drivers/ioc3ser.sys"]
 
 [[file]]
 dest = "$OEM$/AUTOLOGN.INF"
@@ -51,3 +61,22 @@ source = "drv:ioc3net/oemsetup.inf"
 dest = "$OEM$/NET/IOC3NET/IOC3NET.SYS"
 source = "build:ioc3net.sys"
 installed = ["D:/WINNT/system32/drivers/ioc3net.sys"]
+
+# The IOC3's PS/2 keyboard and mouse. Text mode gives the service the pointer entry's group, and inf/kbdport.inf sets Keyboard Port.
+[[driver]]
+name = "ioc3kbd"
+class = "keyboard"
+sys = "build:ioc3kbd.sys"
+routes = ["text"]
+type = 1
+start = 1
+group = "Keyboard Port"
+identifier = "SGI-IOC3-KEYB"
+description = "SGI IOC3 keyboard"
+pointer_identifier = "SGI-IOC3M"
+pointer_key = "ioc3ptr"
+pointer_description = "SGI IOC3 pointer"
+
+[[file]]
+dest = "$OEM$/KBDPORT.INF"
+source = "inf/kbdport.inf"

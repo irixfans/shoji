@@ -55,6 +55,7 @@ struct Ioc4;
 impl Chip for Ioc4 {
     const NAME: &'static str = NAME;
     const SERVICE: &'static str = NAME;
+    // HOST_COMMANDS stays false: unknown how the IOC4 PS/2 send path behaves with a keyboard command in flight
 
     unsafe fn map() -> NtStatus {
         let Some((bus, bar)) = find_bar() else {

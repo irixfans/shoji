@@ -44,6 +44,7 @@ dependencies = [
  "chainload",
  "cmd-core",
  "ds1386",
+ "gr2",
  "hpc3",
  "hub",
  "ioc4",
@@ -55,6 +56,7 @@ dependencies = [
  "newport",
  "nodeflash",
  "odsy",
+ "pciprom",
  "pic",
  "qlogic-isp",
  "rad4",
@@ -79,6 +81,22 @@ version = "0.0.0"
 dependencies = [
  "mmio",
 ]
+
+[[package]]
+name = "gr2"
+version = "0.0.0"
+dependencies = [
+ "cmd-core",
+ "file-core",
+ "gdi-core",
+ "gr2-defs",
+ "hal-display",
+ "mmio",
+]
+
+[[package]]
+name = "gr2-defs"
+version = "0.0.0"
 
 [[package]]
 name = "hal-display"
@@ -188,6 +206,10 @@ dependencies = [
 
 [[package]]
 name = "odsy-defs"
+version = "0.0.0"
+
+[[package]]
+name = "pciprom"
 version = "0.0.0"
 
 [[package]]

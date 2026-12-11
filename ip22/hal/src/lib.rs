@@ -14,6 +14,7 @@ pub mod cache;
 pub mod cacheerr;
 pub mod clock;
 pub mod dma;
+pub mod express;
 pub mod fault;
 pub mod init;
 pub mod irq;
@@ -56,6 +57,13 @@ mod tests {
         let src = include_str!("exports.rs");
         assert!(src.contains("if board_now() != Board::Indigo2 {\n        return FALSE;"));
         assert!(src.contains("Mmio.read8(ioc2::beeper::PROBE_ADDR)"));
+    }
+
+    #[test]
+    fn the_express_head_is_probed_under_the_bus_error_guard() {
+        let src = include_str!("exports.rs");
+        assert!(src.contains("(*(&raw mut PROBE)).begin();\n    let prepared = gr2::handover::Prepared::new("));
+        assert!(src.contains("gr2::display::IDENTIFIER.as_bytes()"));
     }
 
     #[test]

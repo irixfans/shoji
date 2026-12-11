@@ -1,30 +1,9 @@
-//! DS1685 calendar clock (design 3.11). Registers are one per 256 bytes in byte lane 7.
+//! DS1685 calendar clock (design 3.11). The registers sit one per 256 bytes in byte lane 7; the decode, the update-cycle wait
+//! and the writes are `arcfw::ds1685`, the same code the ARC stage reads the clock with.
 use crate::Backend;
+use arcfw::ds1685::{self, Regs};
+use arcfw::stage;
 use mace::dev::{self, RTC};
-
-const SEC: u32 = 0;
-const MIN: u32 = 2;
-const HOUR: u32 = 4;
-const WEEKDAY: u32 = 6;
-const DATE: u32 = 7;
-const MONTH: u32 = 8;
-const YEAR: u32 = 9;
-const REG_A: u32 = 0x0a;
-const REG_B: u32 = 0x0b;
-/// Bank 1 only.
-const CENTURY: u32 = 0x48;
-
-const A_UIP: u8 = 0x80;
-/// Bank select (DV0).
-const A_BANK: u8 = 0x10;
-const B_SET: u8 = 0x80;
-/// Data mode: binary when set.
-const B_DM: u8 = 0x04;
-/// 24-hour mode when set.
-const B_24H: u8 = 0x02;
-
-/// Upper bound on polls of the update-in-progress flag before giving up.
-const UIP_POLLS: u32 = 1_000_000;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub struct Time {
@@ -34,7 +13,7 @@ pub struct Time {
     pub hour: u8,
     pub minute: u8,
     pub second: u8,
-    /// 1 = Sunday as the chip keeps it; NT's Weekday counts from 0 = Sunday.
+    /// NT's Weekday, 0 = Sunday (the chip's register counts from 1).
     pub weekday: u8,
 }
 
@@ -46,84 +25,60 @@ pub fn bin_to_bcd(v: u8) -> u8 {
     (v / 10) << 4 | (v % 10)
 }
 
-fn reg<B: Backend>(b: &mut B, n: u32) -> u8 {
-    dev::read(b, RTC, n)
-}
+/// The chip's registers through the HAL's device backend.
+struct Chip<'a, B: Backend>(&'a mut B);
 
-fn put<B: Backend>(b: &mut B, n: u32, v: u8) {
-    dev::write(b, RTC, n, v)
-}
-
-/// Reads the century from bank 1, leaving the bank bit as it was.
-fn century<B: Backend>(b: &mut B) -> u8 {
-    let a = reg(b, REG_A);
-    put(b, REG_A, a | A_BANK);
-    let c = reg(b, CENTURY);
-    put(b, REG_A, a);
-    c
-}
-
-/// Returns `None` if the update flag never clears.
-pub fn read_time<B: Backend>(b: &mut B) -> Option<Time> {
-    let mut polls = 0;
-    while reg(b, REG_A) & A_UIP != 0 {
-        polls += 1;
-        if polls > UIP_POLLS {
-            return None;
-        }
+impl<B: Backend> Regs for Chip<'_, B> {
+    fn read(&mut self, n: u8) -> u8 {
+        dev::read(self.0, RTC, u32::from(n))
     }
-    let rb = reg(b, REG_B);
-    let conv = |v: u8| if rb & B_DM != 0 { v } else { bcd_to_bin(v) };
-    let second = conv(reg(b, SEC));
-    let minute = conv(reg(b, MIN));
-    let raw_hour = reg(b, HOUR);
-    let hour = if rb & B_24H != 0 {
-        conv(raw_hour)
-    } else {
-        // 12-hour: bit 7 is PM, 12 is the first hour of its half
-        let h = conv(raw_hour & 0x7f) % 12;
-        if raw_hour & 0x80 != 0 { h + 12 } else { h }
-    };
-    let weekday = conv(reg(b, WEEKDAY));
-    let day = conv(reg(b, DATE));
-    let month = conv(reg(b, MONTH));
-    let yy = conv(reg(b, YEAR));
-    let c = century(b);
-    let c = conv(c);
-    let year = if (19..=99).contains(&c) { c as u16 * 100 + yy as u16 } else if yy >= 70 { 1900 + yy as u16 } else { 2000 + yy as u16 };
-    Some(Time { year, month, day, hour, minute, second, weekday: weekday.wrapping_sub(1) % 7 })
+    fn write(&mut self, n: u8, v: u8) {
+        dev::write(self.0, RTC, u32::from(n), v)
+    }
+}
+
+/// Returns `None` if the update flag never clears or the chip holds no valid date (a flat battery).
+pub fn read_time<B: Backend>(b: &mut B) -> Option<Time> {
+    let c = ds1685::read(&mut Chip(b))?;
+    let t = c.time;
+    Some(Time { year: t.year, month: t.month as u8, day: t.day as u8, hour: t.hour as u8, minute: t.minute as u8, second: t.second as u8, weekday: c.weekday })
 }
 
 /// Sets the clock: updates stop (SET), the fields go in the chip's own data mode, SET clears.
 pub fn write_time<B: Backend>(b: &mut B, t: &Time) {
-    let rb = reg(b, REG_B);
-    put(b, REG_B, rb | B_SET);
-    let conv = |v: u8| if rb & B_DM != 0 { v } else { bin_to_bcd(v) };
-    put(b, SEC, conv(t.second));
-    put(b, MIN, conv(t.minute));
-    let hour = if rb & B_24H != 0 {
-        conv(t.hour)
-    } else {
-        let pm = t.hour >= 12;
-        let h12 = if t.hour % 12 == 0 { 12 } else { t.hour % 12 };
-        conv(h12) | if pm { 0x80 } else { 0 }
+    let when = stage::Time {
+        year: t.year,
+        month: t.month.into(),
+        day: t.day.into(),
+        hour: t.hour.into(),
+        minute: t.minute.into(),
+        second: t.second.into(),
     };
-    put(b, HOUR, hour);
-    put(b, WEEKDAY, conv(t.weekday % 7 + 1));
-    put(b, DATE, conv(t.day));
-    put(b, MONTH, conv(t.month));
-    put(b, YEAR, conv((t.year % 100) as u8));
-    let a = reg(b, REG_A);
-    put(b, REG_A, a | A_BANK);
-    put(b, CENTURY, conv((t.year / 100) as u8));
-    put(b, REG_A, a);
-    put(b, REG_B, rb & !B_SET);
+    ds1685::write(&mut Chip(b), &when, t.weekday);
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::testutil::*;
+
+    const SEC: u32 = 0;
+    const MIN: u32 = 2;
+    const HOUR: u32 = 4;
+    const WEEKDAY: u32 = 6;
+    const DATE: u32 = 7;
+    const MONTH: u32 = 8;
+    const YEAR: u32 = 9;
+    const REG_A: u32 = 0x0a;
+    const REG_B: u32 = 0x0b;
+    /// Bank 1 only.
+    const CENTURY: u32 = 0x48;
+    const A_UIP: u8 = 0x80;
+    const B_SET: u8 = 0x80;
+    /// Data mode: binary when set.
+    const B_DM: u8 = 0x04;
+    /// 24-hour mode when set.
+    const B_24H: u8 = 0x02;
 
     fn at_reg(n: u32) -> u64 {
         dev::reg(RTC, n)
@@ -141,6 +96,9 @@ mod tests {
     fn chip(r: &mut Recorder, rb: u8, regs: &[(u32, u8)], century: u8) {
         set8(r, at_reg(REG_A), 0);
         set8(r, at_reg(REG_B), rb);
+        // a calendar that has never been set reads as no time, so every test starts on the 1st of January
+        set8(r, at_reg(DATE), 1);
+        set8(r, at_reg(MONTH), 1);
         for &(n, v) in regs {
             set8(r, at_reg(n), v);
         }
@@ -219,5 +177,13 @@ mod tests {
         assert_eq!(at(YEAR), Some(0x26));
         assert_eq!(at(CENTURY), Some(0x20));
         assert_eq!(at(WEEKDAY), Some(0x04));
+    }
+
+    #[test]
+    fn a_calendar_that_was_never_set_is_no_time() {
+        let mut r = Recorder::new();
+        set8(&mut r, at_reg(REG_A), 0);
+        set8(&mut r, at_reg(REG_B), B_DM | B_24H);
+        assert_eq!(read_time(&mut r), None, "month 0 and day 0");
     }
 }

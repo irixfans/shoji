@@ -49,7 +49,8 @@ fn the_enable_tokens_take_one_or_zero() {
     assert_eq!(words(|e| depth_test(e, true)), [0x6604, 1]);
     assert_eq!(words(|e| depth_test(e, false)), [0x6604, 0]);
     assert_eq!(words(|e| scissor_test(e, true)), [0x6e04, 1]);
-    assert_eq!(words(blend_off), [0x6504, 0]);
+    assert_eq!(words(|e| blend_enable(e, false)), [0x6504, 0]);
+    assert_eq!(words(|e| blend_enable(e, true)), [0x6504, 1]);
     assert_eq!(words(|e| normalize(e, true)), [0xa304, 1]);
 }
 

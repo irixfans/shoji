@@ -2,6 +2,9 @@
 //! 8042 did this in hardware, the MACE PS/2 block does not.
 #![no_std]
 
+pub mod cmd;
+pub mod mouse;
+
 /// Set 1 make code for each set 2 make code; 0 means no key.
 const BASE: [u8; 0x84] = {
     let mut t = [0u8; 0x84];

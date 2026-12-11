@@ -21,8 +21,23 @@ class RamTests(unittest.TestCase):
             self.assertIn("extra: (ram.extra_first, ram.extra_pages)", src, name)
             self.assertNotIn("extra: (0, 0)", src, name)
 
-    def test_the_stage_tests_each_bank_before_it_counts_it(self):
-        self.assertIn("present_banks(bank_answers)", SOURCES["o2.rs"])
+    def test_the_stage_probes_every_bank_and_packs_them_as_the_prom_does(self):
+        src = SOURCES["o2.rs"]
+        self.assertIn("*b = probe_bank(n)", src)
+        self.assertIn("crimeram::layout(&banks)", src)
+        self.assertNotIn("present_banks", src)
+        self.assertNotIn("controls_for", src)
+
+    def test_a_bank_0_that_reads_back_nothing_halts_instead_of_running_on(self):
+        src = SOURCES["o2.rs"]
+        self.assertRegex(src, r"let Some\(controls\) = crimeram::layout\(&banks\) else \{[^}]*loop \{\}")
+
+    def test_the_stages_own_data_sits_below_the_first_128_mib_not_at_a_fixed_address(self):
+        src = SOURCES["o2.rs"]
+        self.assertNotIn("RAM_BYTES", src)
+        self.assertIn("crimeram::stage_bytes(plat.ram_bytes)", src)
+        self.assertIn("gbe::Frames::below(ram_top)", src)
+        self.assertNotIn("RAM_BYTES", (ROOT / "devarc/src/gbe.rs").read_text())
 
 
 if __name__ == "__main__":

@@ -103,21 +103,36 @@ fn mouse(s: &mut Slot, r: &[u8]) -> Vec<MouseEvent> {
 #[test]
 fn a_mouse_report_gives_signed_movement_and_the_buttons() {
     let mut s = slot(Kind::Mouse);
-    assert_eq!(mouse(&mut s, &[1, 40, 0xef]), [MouseEvent { buttons: 1, dx: 40, dy: -17 }]);
+    assert_eq!(mouse(&mut s, &[1, 40, 0xef]), [MouseEvent { buttons: 1, dx: 40, dy: -17, wheel: 0 }]);
 }
 
 #[test]
 fn a_button_change_without_movement_is_still_reported() {
     let mut s = slot(Kind::Mouse);
     mouse(&mut s, &[1, 0, 0]);
-    assert_eq!(mouse(&mut s, &[0, 0, 0]), [MouseEvent { buttons: 0, dx: 0, dy: 0 }]);
+    assert_eq!(mouse(&mut s, &[0, 0, 0]), [MouseEvent { buttons: 0, dx: 0, dy: 0, wheel: 0 }]);
     assert_eq!(mouse(&mut s, &[0, 0, 0]), [], "nothing changed");
 }
 
 #[test]
-fn a_wheel_byte_is_ignored() {
+fn a_fourth_byte_is_the_wheel_and_is_signed() {
     let mut s = slot(Kind::Mouse);
-    assert_eq!(mouse(&mut s, &[0, 1, 2, 0x7f]), [MouseEvent { buttons: 0, dx: 1, dy: 2 }]);
+    assert_eq!(mouse(&mut s, &[0, 1, 2, 0x01]), [MouseEvent { buttons: 0, dx: 1, dy: 2, wheel: 1 }]);
+    assert_eq!(mouse(&mut s, &[0, 0, 0, 0xff]), [MouseEvent { buttons: 0, dx: 0, dy: 0, wheel: -1 }]);
+    assert_eq!(mouse(&mut s, &[0, 0, 0, 0x80]), [MouseEvent { buttons: 0, dx: 0, dy: 0, wheel: -128 }]);
+}
+
+#[test]
+fn a_wheel_turn_alone_is_reported_and_a_still_wheel_is_not() {
+    let mut s = slot(Kind::Mouse);
+    assert_eq!(mouse(&mut s, &[0, 0, 0, 3]), [MouseEvent { buttons: 0, dx: 0, dy: 0, wheel: 3 }]);
+    assert_eq!(mouse(&mut s, &[0, 0, 0, 0]), []);
+}
+
+#[test]
+fn a_three_byte_report_has_no_wheel() {
+    let mut s = slot(Kind::Mouse);
+    assert_eq!(mouse(&mut s, &[0, 1, 2]), [MouseEvent { buttons: 0, dx: 1, dy: 2, wheel: 0 }]);
 }
 
 fn bus_with(nodes: Vec<Node>) -> (Logical, Bus) {
@@ -184,7 +199,7 @@ fn a_removed_mouse_releases_its_buttons() {
     push(&mut hc, 0, &[5, 0, 0]);
     drain(&mut hid, &mut hc);
     hid.unbind(&mut hc, 1);
-    assert_eq!(drain(&mut hid, &mut hc).1, [MouseEvent { buttons: 0, dx: 0, dy: 0 }]);
+    assert_eq!(drain(&mut hid, &mut hc).1, [MouseEvent { buttons: 0, dx: 0, dy: 0, wheel: 0 }]);
     let (mut hc, bus) = bus_with(std::vec![Node::mouse()]);
     let mut hid = Hid::new();
     hid.bind(&mut hc, &bus);

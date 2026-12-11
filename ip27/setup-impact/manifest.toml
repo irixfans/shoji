@@ -1,0 +1,77 @@
+# What the OEM tree for this answer file holds (tools/ntsetup/mkoem). build:NAME is a binary given to mkoem with --build.
+
+[[file]]
+dest = "MIPS/WINNT.SIF"
+source = "winnt.sif"
+
+[[file]]
+dest = "$OEM$/TEXTMODE/TXTSETUP.OEM"
+source = "txtsetup.oem"
+
+[[file]]
+dest = "$OEM$/TEXTMODE/ORIGINT.DLL"
+source = "build:hal"
+
+[[file]]
+dest = "$OEM$/TEXTMODE/MGRAS.SYS"
+source = "build:mgras.sys"
+
+[[file]]
+dest = "$OEM$/TEXTMODE/MGRAS.DLL"
+source = "build:mgras.dll"
+
+# The loader's display and the installed one: the tree's SGI-MGRAS node maps to mgras.sys in TXTSETUP.SIF. The OEM display entry in txtsetup.oem
+# is what writes Device0\InstalledDisplayDrivers.
+[[driver]]
+name = "mgras"
+class = "display"
+sys = "build:mgras.sys"
+dll = "build:mgras.dll"
+routes = ["text"]
+type = 1
+start = 1
+group = "Video"
+identifier = "SGI-MGRAS"
+description = "SGI IMPACT display adapter"
+
+[[file]]
+dest = "$OEM$/NET/IOC3NET/OEMSETUP.INF"
+source = "drv:ioc3net/oemsetup.inf"
+
+[[file]]
+dest = "$OEM$/NET/IOC3NET/IOC3NET.SYS"
+source = "build:ioc3net.sys"
+installed = ["D:/WINNT/system32/drivers/ioc3net.sys"]
+
+[[file]]
+dest = "$OEM$/CMDLINES.TXT"
+source = "cmdlines.txt"
+
+# The IOC3's port B as COM1 under its own service, beside stock Serial. cmdlines.txt runs the INF, which copies the file beside it to system32\drivers.
+[[file]]
+dest = "$OEM$/IOC3SER/OEMSETUP.INF"
+source = "drv:ioc3ser/oemsetup.inf"
+
+[[file]]
+dest = "$OEM$/IOC3SER/IOC3SER.SYS"
+source = "build:ioc3ser.sys"
+installed = ["D:/WINNT/system32/drivers/ioc3ser.sys"]
+
+# The IOC3's PS/2 keyboard and mouse. Text mode gives the service the pointer entry's group, and inf/kbdport.inf sets Keyboard Port.
+[[driver]]
+name = "ioc3kbd"
+class = "keyboard"
+sys = "build:ioc3kbd.sys"
+routes = ["text"]
+type = 1
+start = 1
+group = "Keyboard Port"
+identifier = "SGI-IOC3-KEYB"
+description = "SGI IOC3 keyboard"
+pointer_identifier = "SGI-IOC3M"
+pointer_key = "ioc3ptr"
+pointer_description = "SGI IOC3 pointer"
+
+[[file]]
+dest = "$OEM$/KBDPORT.INF"
+source = "inf/kbdport.inf"

@@ -1,0 +1,67 @@
+name = "origin2000-audio-install"
+about = """The one-node Origin 2000 as origin2000-audio, but no audio driver is on the disk: the disk origin2000-rad4km-setup made (the RAD4-KM in the XIO PCI carrier, the MediaIO's RAD1 at BaseIO-G Bridge device 7), and on D: the files of an OEM driver disk (oemsetup.inf, rad1.sys, rad1.dll and the tag file sgiaudio) beside the test signal and audiotool.exe. After logon the script opens the Multimedia applet (control mmsys.cpl), takes its Devices tab, Add, Unlisted or Updated Driver, the root of D: and the SGI driver, the route NT 4.0 gives a driver disk. The host then reads the SYSTEM and SOFTWARE hives and the files out of the disk image and installcheck compares them with what a hand-edited install has: the rad1 service, the wave, aux and mixer values of Drivers32 and the two files in system32. Running tools/bootcheck/boot origin2000-audio, or origin2000-audio-bus1, with INSTALL_DISK set to this check's disk/big.img boots that disk and runs the whole audio check on it. Not run: the applet's screens at 1280 x 1024 are unseen."""
+run = "tools/bootcheck/boot origin2000-audio-install"   # no INSTALLED: the first run makes the disk through origin2000-rad4km-setup
+
+[[marker]]
+re = 'board Origin 2000 \(IP27\)'
+
+[[marker]]
+re = 'PCI slot 7: 10a9:0005 class 040100'
+
+[[marker]]
+re = 'carrier \(widget 12\) slot 0: 12d1:0105'
+
+[[marker]]
+re = 'RAD4 in slot 0 of the Bridge at widget 12: 1280x1024'
+
+[[marker]]
+re = 'OrigiNT HAL \(IP27\): Hub 0x1c10106d, Bridge 0x4c00206d at widget 8, nasid 0, cpu A, Count [0-9]+ Hz'
+
+[[marker]]
+re = 'Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381'
+
+[[marker]]
+re = '1 System Processor \['
+
+[[marker]]
+re = 'ioc3kbd: keyboard reset replies 00aafa02'
+
+[[marker]]
+re = 'ioc3kbd: mouse reset replies 00aafa03'
+
+[[marker]]
+re = 'ioc3kbd: ready'
+
+# the Logon Information dialog: title bar, prompt and user name; the password field is left out because its caret blinks
+[[screen]]
+shot = "logon-dialog"
+crop = [448, 268, 384, 100]
+sha256 = "bb2a62d51cde972a71fbc79cc7b9c908a56f31ba2b8169fbc3ad6938762d211a"
+
+# the taskbar's Start button, drawn once the desktop is up
+[[screen]]
+shot = "desktop"
+crop = [0, 996, 58, 28]
+sha256 = "395b7826dfa144fd467ef764dd1e36fbeb36130690a04df00bcfeb1937749cdf"
+
+# the Begin Logon box, up before Ctrl+Alt+Delete: boot waits for it
+[begin_logon]
+crop = [480, 302, 320, 116]
+sha256 = "54e9ac4a3617d203b62ddc1d7cb05288e8b787cd382e1269156878be158c0890"
+
+# the signal and what the capture must show of it. QEMU plays the frames it reads unchanged (see octane-audio), so the bounds are tight.
+# 900 Hz and 1.8 kHz because the fit needs a whole number of cycles in the common period, and 44100 / 900 is 49 frames
+[audio]
+rate = 44100
+left_hz = 900
+right_hz = 1800
+seconds = 2.0
+lead = 2205
+click = 8
+amplitude = 16384
+margin = 100
+gain = [0.999, 1.001]
+offset = [-0.01, 0.01]
+residual_max = 1e-4
+tone_share = 0.999
+length = [-0.5, 0.5]

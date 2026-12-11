@@ -167,6 +167,9 @@ struct Globals {
     indicators: u16,
     rate: u16,
     delay: u16,
+    /// A chip with [`Chip::HOST_COMMANDS`]: the commands to the keyboard in flight, and the settings already sent to it (LEDs, rate, delay).
+    cmds: ps2::cmd::Commands,
+    sent: (u16, u16, u16),
     interrupt: *mut c_void,
     irq_masked: bool,
     /// Set by an unload: the interrupt and deferred routines then do nothing more.
@@ -183,10 +186,12 @@ static mut G: Globals = Globals {
     kbd_dev: null_mut(),
     mou_dev: null_mut(),
     translator: None,
-    mouse: MouseState { bytes: [0; 3], n: 0, buttons: 0 },
+    mouse: MouseState { parser: ps2::mouse::Parser::new(), buttons: 0 },
     indicators: 0,
     rate: TYPEMATIC_RATE_MAX,
     delay: TYPEMATIC_DELAY_MIN,
+    cmds: ps2::cmd::Commands::new(),
+    sent: (0, TYPEMATIC_RATE_MAX, TYPEMATIC_DELAY_MIN),
     interrupt: null_mut(),
     irq_masked: false,
     unloading: false,
@@ -322,6 +327,19 @@ fn parse_typematic(buf: &[u8]) -> Result<(u16, u16), NtStatus> {
     Ok((rate, delay))
 }
 
+/// The byte to send the keyboard this poll, if any: a setting the class driver changed since the last one is queued first.
+fn next_host_byte(cmds: &mut ps2::cmd::Commands, sent: &mut (u16, u16, u16), want: (u16, u16, u16)) -> Option<u8> {
+    if want.0 & 7 != sent.0 {
+        cmds.set_leds(want.0);
+        sent.0 = want.0 & 7;
+    }
+    if (want.1, want.2) != (sent.1, sent.2) {
+        cmds.set_typematic(want.1, want.2);
+        (sent.1, sent.2) = (want.1, want.2);
+    }
+    cmds.step()
+}
+
 /// The two PS/2 ports, as a [`Chip`] numbers them.
 const KBD_PORT: usize = 0;
 const MOU_PORT: usize = 1;
@@ -346,6 +364,9 @@ pub trait Chip {
     const PS2: bool = true;
     /// True for a chip that must be stopped before the machine restarts ([`Chip::shutdown`]).
     const SHUTDOWN: bool = false;
+    /// True for a chip whose send path is known to work with a keyboard command in flight, so the port sends the class driver's LED and
+    /// typematic settings to a PS/2 keyboard and reads the acknowledge from the receive path. False where that is unknown (IOC3, IOC4).
+    const HOST_COMMANDS: bool = false;
     unsafe fn map() -> NtStatus;
     unsafe fn send(_port: usize, _byte: u8) {}
     /// The bytes a port has received, oldest first, up to eight.
@@ -388,12 +409,14 @@ pub struct Key {
     pub released: bool,
 }
 
-/// Relative pointer movement, y positive down, and the buttons now down (bit 0 left, 1 right, 2 middle).
+/// Relative pointer movement, y positive down, the buttons now down (bit 0 left, 1 right, 2 middle) and the wheel's
+/// notches, positive away from the user.
 #[derive(Clone, Copy)]
 pub struct Pointer {
     pub buttons: u8,
     pub dx: i32,
     pub dy: i32,
+    pub wheel: i32,
 }
 
 /// Sends a command byte to a port and collects its replies for about `ms` milliseconds.
@@ -421,14 +444,44 @@ unsafe fn init_devices<C: Chip>() {
     say_hex(C::NAME, "keyboard enable replies ", Some(n as u32 | (r[0] as u32) << 8));
     let n = command::<C>(MOU_PORT, 0xff, 100, &mut r);
     say_hex(C::NAME, "mouse reset replies ", Some(n as u32 | (r[0] as u32) << 8 | (r[1] as u32) << 16 | (r[2] as u32) << 24));
+    if C::HOST_COMMANDS {
+        let wheel = negotiate_wheel(|b, reply| command::<C>(MOU_PORT, b, 20, reply));
+        g().mouse.parser.set_wheel(wheel);
+        say(C::NAME, if wheel { "mouse has a wheel" } else { "mouse has no wheel" });
+    }
     let n = command::<C>(MOU_PORT, 0xf4, 20, &mut r);
     say_hex(C::NAME, "mouse enable replies ", Some(n as u32 | (r[0] as u32) << 8));
 }
 
 struct MouseState {
-    bytes: [u8; 3],
-    n: usize,
+    parser: ps2::mouse::Parser,
     buttons: u8,
+}
+
+/// Runs the IntelliMouse sequence through `exchange` (send a byte, collect its replies) and says whether the mouse answered
+/// every byte and then ID 3. A mouse that fails any step stays in three-byte packets.
+fn negotiate_wheel(mut exchange: impl FnMut(u8, &mut [u8; 8]) -> usize) -> bool {
+    let mut r = [0u8; 8];
+    let mut n = 0;
+    for &b in &ps2::mouse::WHEEL_SEQUENCE {
+        n = exchange(b, &mut r);
+        if !ps2::mouse::acked(&r[..n.min(8)]) {
+            return false;
+        }
+    }
+    ps2::mouse::is_wheel_id(&r[..n.min(8)])
+}
+
+/// `MOUSE_WHEEL` in `ButtonFlags`, and the wheel in `ButtonData` as a signed count in units of `WHEEL_DELTA` (120) a notch.
+/// The flag is the one later NT releases' mouse class defines; NT 4.0's win32k reading it is a software expectation.
+const MOUSE_WHEEL: u16 = 0x0400;
+const WHEEL_DELTA: i32 = 120;
+
+fn wheel_data(notches: i32) -> (u16, u16) {
+    if notches == 0 {
+        return (0, 0);
+    }
+    (MOUSE_WHEEL, notches.saturating_mul(WHEEL_DELTA).clamp(i16::MIN as i32, i16::MAX as i32) as i16 as u16)
 }
 
 /// The class driver's button transition flags for the buttons in `changed`, given those now down.
@@ -560,7 +613,9 @@ unsafe extern "C" fn poll<C: Chip>(_dpc: *mut c_void, _ctx: *mut c_void, _a: *mu
             &mut |e| {
                 if nm < moves.len() {
                     let ms = &mut g().mouse;
-                    moves[nm].button_flags = button_flags(e.buttons ^ ms.buttons, e.buttons);
+                    let (wf, wd) = wheel_data(e.wheel);
+                    moves[nm].button_flags = button_flags(e.buttons ^ ms.buttons, e.buttons) | wf;
+                    moves[nm].button_data = wd;
                     moves[nm].raw_buttons = e.buttons as u32;
                     moves[nm].x = e.dx;
                     moves[nm].y = e.dy;
@@ -572,6 +627,10 @@ unsafe extern "C" fn poll<C: Chip>(_dpc: *mut c_void, _ctx: *mut c_void, _a: *mu
     }
     let t = g().translator.get_or_insert_with(ps2::Translator::new);
     for &b in unsafe { c.get_unchecked(..k) } {
+        // the reply to a command in flight is not a scan code
+        if C::HOST_COMMANDS && g().cmds.filter(b) {
+            continue;
+        }
         let out = t.feed(b);
         let s = out.as_slice();
         let mut e0 = false;
@@ -599,31 +658,27 @@ unsafe extern "C" fn poll<C: Chip>(_dpc: *mut c_void, _ctx: *mut c_void, _a: *mu
             svc(e.connect.class_device, keys.as_mut_ptr(), keys.as_mut_ptr().add(nk), &mut consumed);
         }
     }
-    // mouse: three-byte packets
+    if C::PS2 && C::HOST_COMMANDS {
+        let (rate, delay) = typematic();
+        let want = (indicators(), rate, delay);
+        if let Some(b) = next_host_byte(&mut g().cmds, &mut g().sent, want) {
+            C::send(KBD_PORT, b);
+        }
+    }
+    // mouse: three-byte packets, four with the wheel
     let (c, k) = C::recv(MOU_PORT);
     let ms = &mut g().mouse;
     for &b in unsafe { c.get_unchecked(..k) } {
-        if ms.n == 0 && b & 0x08 == 0 {
-            continue;
-        }
-        // n is 0 to 2 here: it resets at 3
-        unsafe { *ms.bytes.get_unchecked_mut(ms.n) = b };
-        ms.n += 1;
-        if ms.n < 3 {
-            continue;
-        }
-        ms.n = 0;
-        let h = ms.bytes[0];
-        let dx = ms.bytes[1] as i32 - if h & 0x10 != 0 { 256 } else { 0 };
-        let dy = ms.bytes[2] as i32 - if h & 0x20 != 0 { 256 } else { 0 };
-        let now = h & 7;
-        let bf = button_flags(now ^ ms.buttons, now);
-        ms.buttons = now;
+        let Some(p) = ms.parser.feed(b) else { continue };
+        let (wf, wd) = wheel_data(p.wheel);
+        let bf = button_flags(p.buttons ^ ms.buttons, p.buttons) | wf;
+        ms.buttons = p.buttons;
         if nm < moves.len() {
             moves[nm].button_flags = bf;
-            moves[nm].raw_buttons = now as u32;
-            moves[nm].x = dx;
-            moves[nm].y = -dy;
+            moves[nm].button_data = wd;
+            moves[nm].raw_buttons = p.buttons as u32;
+            moves[nm].x = p.dx;
+            moves[nm].y = p.dy;
             nm += 1;
         }
     }

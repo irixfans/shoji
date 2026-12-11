@@ -19,6 +19,8 @@ pub mod diag;
 pub mod environment;
 pub mod error_report;
 pub mod flash;
+#[cfg(feature = "nt-handover")]
+pub mod handover;
 pub mod hub;
 pub mod i2c;
 pub mod ioc3;

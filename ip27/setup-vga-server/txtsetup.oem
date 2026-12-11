@@ -1,12 +1,24 @@
-; OEM set for text-mode Setup on the one-node Origin 2000, which has QEMU's VGA card: the HAL. Setup names it by ComputerType in winnt.sif.
+; OEM set for text-mode Setup on the one-node Origin 2000, which has QEMU's VGA card: the HAL and the display miniport for that card (an emulated device). Setup names it by ComputerType in winnt.sif.
 [Disks]
-d1 = "SGI Origin 200 support disk", \origint.tag, \
+d1 = "SGI Windows NT Drivers", \origint.tag, \
 
 [Defaults]
 computer = SGI_IP27
+display = BOCHSVGA
 
 [Computer]
-SGI_IP27 = "SGI Origin 200 (IP27)", SGI_IP27
+SGI_IP27 = "SGI Origin 2000 (IP27)", SGI_IP27
 
 [Files.computer.SGI_IP27]
 hal = d1, origint.dll
+
+[Display]
+BOCHSVGA = "QEMU Bochs VGA (emulated device)"
+
+[Files.display.BOCHSVGA]
+driver = d1, bochsvga.sys, bochsvga
+
+; the miniport maps the card and the CD's own framebuf.dll draws into it. Text mode makes no Device0 key, and without it Win32 stops at DISPLAY_DRIVER.DLL
+[Config.BOCHSVGA]
+value = "Device0", InstalledDisplayDrivers, REG_MULTI_SZ, "framebuf"
+value = "Device0", VgaCompatible, REG_DWORD, 0

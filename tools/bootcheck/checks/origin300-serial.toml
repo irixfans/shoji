@@ -1,0 +1,6 @@
+name = "origin300-serial"
+about = """Refused by tools/bootcheck/boot until it has what it needs: a way to attach a host peer to the IOC3's port B: only the IOC4's UART 1 is known to be a chardev here (DEVARC_SERIAL_B), and whether QEMU's origin300 offers one for the IOC3 is unknown. It would check a pattern file over COM1 under ioc3ser.sys with a host peer, as origin350-serial does for the IOC4. No run exists, and the marker below is the board's own line from the stage, kept so the file has a shape."""
+run = "tools/bootcheck/boot origin300-serial"
+
+[[marker]]
+re = 'board Origin 300 \(IP35\), CPU R14000, RAM 256 MiB'

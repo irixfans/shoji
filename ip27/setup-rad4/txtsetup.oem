@@ -1,6 +1,6 @@
 ; OEM set for text-mode Setup on the Origin 200: the HAL and the RAD4 display miniport. Setup names each by winnt.sif.
 [Disks]
-d1 = "SGI Origin 200 support disk", \origint.tag, \
+d1 = "SGI Windows NT Drivers", \origint.tag, \
 
 [Defaults]
 computer = SGI_IP27
@@ -17,8 +17,9 @@ RAD4 = "PsiTech RAD4 (Origin 200)"
 
 [Files.display.RAD4]
 driver = d1, rad4.sys, rad4
+dll = d1, rad4disp.dll
 
-; rad4.sys maps the card's frame buffer and the CD's own framebuf.dll draws into it. Text mode makes no Device0 key, and without it Win32 stops at DISPLAY_DRIVER.DLL
+; rad4.sys maps the card's frame buffer and our rad4disp.dll draws into it. Text mode makes no Device0 key, and without it Win32 stops at DISPLAY_DRIVER.DLL
 [Config.RAD4]
-value = "Device0", InstalledDisplayDrivers, REG_MULTI_SZ, "framebuf"
+value = "Device0", InstalledDisplayDrivers, REG_MULTI_SZ, "rad4disp"
 value = "Device0", VgaCompatible, REG_DWORD, 0

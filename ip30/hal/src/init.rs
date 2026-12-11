@@ -41,6 +41,8 @@ pub const WHY_HEART_ERROR: u32 = 3;
 pub const WHY_DMA_RANGE: u32 = 4;
 /// An expansion's Bridge is in big-endian system mode; parameter 2 is its widget.
 pub const WHY_EXPANSION_BIG_ENDIAN: u32 = 5;
+/// Phase 1 could not reserve the 32 MiB of system PTEs the big BAR's wired page is cut from.
+pub const WHY_NO_WIRED_RANGE: u32 = 6;
 pub trait Kernel {
     fn prcb_major_version(&self) -> u16;
     fn set_tb_entries(&mut self, n: u32);

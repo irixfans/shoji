@@ -1,6 +1,6 @@
 //! The HID class driver for boot keyboards and mice (HID 1.11 appendix B). It puts each boot
 //! interface into the boot protocol, opens its interrupt pipe and turns the fixed-format reports
-//! into key and button events. Key events carry scan code set 1, which is what NT's keyboard
+//! into key, button and wheel events. Key events carry scan code set 1, which is what NT's keyboard
 //! class driver takes. A USB keyboard does not repeat a held key, so the poll does, from the
 //! controller's frame counter; the lock LEDs go out as an output report.
 #![no_std]
@@ -56,6 +56,8 @@ pub struct MouseEvent {
     pub dx: i32,
     /// Positive is down, as NT's mouse class driver has it.
     pub dy: i32,
+    /// Wheel notches, positive away from the user.
+    pub wheel: i32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -117,7 +119,7 @@ impl Hid {
             slots: [None; MAX_PIPES],
             keys: [KeyEvent { code: 0, extended: false, released: false }; PENDING_KEYS],
             n_keys: 0,
-            mice: [MouseEvent { buttons: 0, dx: 0, dy: 0 }; MAX_PIPES],
+            mice: [MouseEvent { buttons: 0, dx: 0, dy: 0, wheel: 0 }; MAX_PIPES],
             n_mice: 0,
             delay_ms: 250,
             interval_ms: 1000 / 30,
@@ -341,15 +343,17 @@ fn repeat_due(s: &mut Slot, now: u32, interval_ms: u32, key: &mut dyn FnMut(KeyE
     r.due = if late as u32 >= interval_ms { now.wrapping_add(interval_ms) } else { r.due.wrapping_add(interval_ms) };
 }
 
-/// Three bytes of buttons and movement; a boot mouse may add a wheel byte, which is ignored.
+/// Three bytes of buttons and movement; a mouse with a wheel adds a fourth, a signed count that is positive when the wheel
+/// turns away from the user (the layout Linux's `usbmouse` reads; the boot protocol itself fixes only three bytes).
 fn mouse_report(s: &mut Slot, r: &[u8], mouse: &mut dyn FnMut(MouseEvent)) {
     if r.len() < 3 {
         return;
     }
     let buttons = r[0] & 7;
     let (dx, dy) = (r[1] as i8 as i32, r[2] as i8 as i32);
-    if dx != 0 || dy != 0 || buttons != s.buttons {
-        mouse(MouseEvent { buttons, dx, dy });
+    let wheel = r.get(3).map_or(0, |&w| w as i8 as i32);
+    if dx != 0 || dy != 0 || wheel != 0 || buttons != s.buttons {
+        mouse(MouseEvent { buttons, dx, dy, wheel });
     }
     s.buttons = buttons;
 }

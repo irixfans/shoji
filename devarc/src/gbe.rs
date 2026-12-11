@@ -4,18 +4,32 @@
 //! Differences, none from the QEMU model: the tiles and list sit at the top of RAM, the monitor and
 //! flat-panel probes are skipped (the panel constants are the PROM's for no panel) and no delay is
 //! taken (the PLL lock time).
-use crate::o2::RAM_BYTES;
 use core::ptr::{read_volatile, write_volatile};
 
 const REGS: u32 = 0xb600_0000;
 pub const W: u32 = 1024;
 pub const H: u32 = 768;
-/// The top 4 MiB of RAM, in three 1 MiB parts: the shadow frame, the tiles and the tile list.
+/// The top 4 MiB of the stage's RAM, in three 1 MiB parts: the shadow frame, the tiles and the tile list.
 pub const SHADOW_RESERVE: u32 = 4 << 20;
-pub const SHADOW_PHYS: u32 = RAM_BYTES - SHADOW_RESERVE;
 pub const SHADOW_BYTES: u32 = W * H;
-const TILES_PHYS: u32 = SHADOW_PHYS + (1 << 20);
-pub const LIST_PHYS: u32 = SHADOW_PHYS + (2 << 20);
+
+/// Where the frame, the tiles and the tile list sit, from the top of the RAM the stage keeps its data in.
+#[derive(Clone, Copy)]
+pub struct Frames {
+    pub shadow: u32,
+}
+
+impl Frames {
+    pub const fn below(top: u32) -> Frames {
+        Frames { shadow: top - SHADOW_RESERVE }
+    }
+    const fn tiles(self) -> u32 {
+        self.shadow + (1 << 20)
+    }
+    pub const fn list(self) -> u32 {
+        self.shadow + (2 << 20)
+    }
+}
 const TILES_ACROSS: u32 = (W + 0x1ff) >> 9;
 const TILE_ROWS: u32 = (H + 0x7f) >> 7;
 
@@ -116,7 +130,7 @@ fn start_positions(t: &Timing) -> [u32; 3] {
     [did, crs, vc]
 }
 
-pub fn start() {
+pub fn start(f: Frames) {
     let t = &T;
     unsafe {
         // the gamma ramp, identity (`load_gamma_ramp`, for the CTRLSTAT bits GBE resets with)
@@ -138,9 +152,9 @@ pub fn start() {
             wr(CMAP + 4 * i, i << 24 | i << 16 | i << 8);
         }
         for i in 0..TILES_ACROSS * TILE_ROWS {
-            let at = TILES_PHYS + i * 0x10000;
+            let at = f.tiles() + i * 0x10000;
             let e = (at >> 16) as u16;
-            write_volatile((0xa000_0000 | (LIST_PHYS + 2 * i)) as *mut u16, e.swap_bytes());
+            write_volatile((0xa000_0000 | (f.list() + 2 * i)) as *mut u16, e.swap_bytes());
             // a stripe pattern so a screendump of the idle machine shows the layout
             let col = (i % TILES_ACROSS) * 512;
             for row in 0..128u32 {
@@ -184,7 +198,7 @@ pub fn start() {
         wr(FRM_SIZE_TILE, size_tile);
         wr(OVR_WIDTH_TILE, 0x2000);
         wr(OVR_WIDTH_TILE, 0);
-        wr(FRM_CONTROL, LIST_PHYS | 1);
+        wr(FRM_CONTROL, f.list() | 1);
         wr(DID_CONTROL, 0);
         // the plane's live word reads 1 once the first vertical blank has copied the pointer
         for _ in 0..4_000_000 {

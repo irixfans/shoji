@@ -23,6 +23,8 @@ flash-words = []
 flash-pairs = []
 # The ship build: the os_type early check (docs/designs/os-type.md). Off, the image is the stock build.
 os-type = []
+# The little-endian build's NT hand-over (src/handover.rs): enter the ARC layer in place of loading the base I/O monitor.
+nt-handover = []
 
 [profile.release]
 panic = "abort"

@@ -73,3 +73,13 @@ source = "drv:sccser/oemsetup.inf"
 dest = "$OEM$/SCCSER/SCCSER.SYS"
 source = "build:sccser.sys"
 installed = ["D:/WINNT/system32/drivers/sccser.sys"]
+
+# The Seeq 8003 on the HPC3, bound by [Network] in winnt.sif from $OEM$\NET.
+[[file]]
+dest = "$OEM$/NET/SEEQ8003/OEMSETUP.INF"
+source = "drv:seeq8003/oemsetup.inf"
+
+[[file]]
+dest = "$OEM$/NET/SEEQ8003/SEEQ8003.SYS"
+source = "build:seeq8003.sys"
+installed = ["D:/WINNT/system32/drivers/seeq8003.sys"]

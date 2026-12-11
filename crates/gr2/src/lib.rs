@@ -8,14 +8,17 @@
 extern crate std;
 
 pub mod bringup;
+pub mod did;
 pub mod display;
 pub mod fifo;
 pub mod gdi;
+pub mod handover;
 pub mod image;
 pub mod load;
 pub mod loader;
 pub mod palette;
 pub mod probe;
+pub mod start;
 pub mod text;
 pub mod timing;
 pub mod token;

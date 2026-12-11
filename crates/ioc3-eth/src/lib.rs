@@ -11,6 +11,7 @@ use mmio::Io;
 use ndis_eth::{filter, Counters};
 
 pub mod onewire;
+pub mod scan;
 
 /// Register offsets from the card's memory BAR0.
 pub mod reg {

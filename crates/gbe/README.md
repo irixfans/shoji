@@ -11,9 +11,7 @@ a `hal_display::Head` over the tile list the stage's display node names, drawing
 (background index 0, foreground index 1, loaded by `reset`) and leaving the shadow and the refresher to the miniport. `parse_list`
 reads the node's data as the loader holds it, without the video port's prefix.
 
-Unsure: the pixel order inside a fetch (the head's pixels are bytes, so it follows the same one value). `PIXEL_ORDER` holds the one value the code uses: leftmost pixel at the lowest
-address, each pixel big-endian, a software expectation read from Linux's frame buffer, not measured. The GBE specification's own wording (pages 13 and 14) read strictly would put it at the highest
-address; crime `devices/gbe/gbe.md`, "Tile and pixel layout by depth" (2026-11-27) gives the reading.
+Pixel order (software expectation, not measured): inside a 512-byte tile row pixel x is at byte `x * bytes_per_pixel`, leftmost at the lowest address, each pixel big-endian (a 32-bit word is `0xRRGGBBAA`, so NT's `0x00RRGGBB` is stored as `0xRRGGBB00`). It is read from Linux's linear frame buffer and NetBSD's `crmfb`, both of which display correctly on silicon, and `PIXEL_ORDER` is the one place the code states it. The GBE specification's own wording (pages 13 and 14) read strictly would put the leftmost pixel at the highest address of each 32-byte group; crime `devices/gbe/gbe.md`, "Tile and pixel layout by depth, and what a little-endian processor stores" (2026-11-27, crime `f217fe6`), gives the reading and rejects the strict one.
 
 **Hardware.** GBE on the O2 (IP32). The windo2 design cites the GBE 1.1 specification. The crate names no
 revision.

@@ -309,19 +309,19 @@ fn texturing_sends_the_frame_to_the_cpu_path_until_it_is_off() {
 }
 
 #[test]
-fn an_enabled_blend_sends_the_frame_to_the_cpu_path_and_is_never_sent() {
+fn an_enabled_blend_is_sent_with_its_factors_and_off_is_said_when_it_goes_off() {
     let mut r = Rig::new();
     r.g.enable(BLEND);
     r.g.blend_func(SRC_ALPHA, ONE_MINUS_SRC_ALPHA);
     r.triangle();
-    assert!(!r.g.on_board());
+    assert!(r.g.on_board());
     let w = r.take();
-    assert!(!w.contains(&0x3f08) && !w.contains(&0x6504), "no blend word while it is on");
+    assert!(has(&w, &[0x6504, 1]) && has(&w, &[0x3f08, SRC_ALPHA, ONE_MINUS_SRC_ALPHA]), "enable, then the two factors as GL enumerants");
     r.g.flush();
     r.g.disable(BLEND);
     r.triangle();
-    assert!(has(&r.take(), &[0x6504, 0]), "off is said once it is off again");
-    assert!(r.g.on_board());
+    let w = r.take();
+    assert!(has(&w, &[0x6504, 0]) && !w.contains(&0x3f08), "off sends no factors");
 }
 
 #[test]

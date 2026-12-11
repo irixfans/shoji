@@ -7,6 +7,7 @@ use crate::xg::hip;
 use kona_defs::hip::{
     armspace_icu_ctrl, host_arm_address, host_arm_ctrl, host_arm_data, host_arm_data_incr, host_arm_unstall, host_reset, host_tfifo_hi,
 };
+use kona_defs::ucode as u;
 use mmio::Io;
 
 /// The four files, in the loader's order.
@@ -79,25 +80,25 @@ impl Default for Options {
     }
 }
 
-pub const DIR_WORDS: usize = 56;
+pub const DIR_WORDS: usize = (u::DIRECTORY_BYTES / 4) as usize;
 const DIR_HEADER_WORDS: usize = 16;
-pub const DIR_RECORDS: usize = (DIR_WORDS - DIR_HEADER_WORDS) / 4;
+pub const DIR_RECORDS: usize = u::DIRECTORY_RECORDS_MAX as usize;
 /// Section directory records are tagged by the engine file magic's high half.
-const TAG_GED1B: u32 = 0x4591;
-const TAG_GEIF: u32 = 0x4592;
-const TAG_GE11: u32 = 0x4593;
+const TAG_GED1B: u32 = u::TAG_DISTRIBUTOR;
+const TAG_GEIF: u32 = u::TAG_SLOT_TABLE;
+const TAG_GE11: u32 = u::TAG_ENGINE;
 const MAGIC_LOW: u32 = 0x0003;
 
-const AIF_HEADER: u32 = 0x80;
+const AIF_HEADER: u32 = u::AIF_HEADER_BYTES;
 /// The ARM's reset code: the first 0x2c bytes of `arm1.u`, loaded at ARM 0.
-const RESET_CODE: u32 = 0x2c;
+const RESET_CODE: u32 = u::CONTAINER_HEADER_BYTES;
 /// The AIF image base the read-only part is linked at; its load address (the alias without bit 27) is the table's, not derived.
 const AIF_IMAGE_BASE: u32 = 0x0c00_0000;
-const ARM_RO_BASE: u32 = 0x0400_0000;
+const ARM_RO_BASE: u32 = u::LOAD_RO_ARM_ADDR;
 const ARM_LIMIT: u32 = 0x1000_0000;
 const GEIF_BYTES: u32 = 2048;
 const ARM_SPACE: u32 = 0x20_0000;
-const TFIFO_HI: u32 = 5;
+const TFIFO_HI: u32 = u::LOAD_TFIFO_HI;
 const MAX_SECTIONS: usize = 4 + DIR_RECORDS;
 const BUF: usize = 1024;
 

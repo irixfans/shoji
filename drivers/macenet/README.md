@@ -1,6 +1,6 @@
 # macenet
 
-`macenet.sys`, an NDIS 3.0 miniport for the O2's MACE Ethernet MAC-110, in place of `sonic.sys` on a Jazz-made install.
+`macenet.sys`, an NDIS 3.0 miniport for the O2's MACE Ethernet MAC-110. No O2 answer set installs it yet, so `o2-net` is refused.
 The ring, the receive cluster FIFO, the filter and the link check are in [`crates/mace-eth`](../../crates/mace-eth) and run on the host;
 the request answers are in [`crates/ndis-eth`](../../crates/ndis-eth); this crate is the NDIS glue.
 
@@ -19,7 +19,7 @@ from the cluster with the whole frame as lookahead. The interrupt handler latche
 receive and transmit interrupts off, which follow a condition and would fire again at once; `MiniportHandleInterrupt` does the work and
 switches them on. The hang check polls the PHY for speed and duplex.
 
-Needs: the adapter's registry key has `BusType` 0 (the Jazz adapter's own; `bigdisk.sh` with `NET_SYS` and `NET_BUSTYPE=0`). A
+Needs: the adapter's registry key has `BusType` 0, which `oemsetup.inf` writes. A
 `NetworkAddress` value is optional. The station address is the first that applies of: the `NetworkAddress` value (the user's
 override, refused if malformed rather than replaced), the PROM's `eaddr` through `HalGetEnvironmentVariable`, and a 6-byte
 device-specific block in the node's resources. With none the adapter does not start and says why on the debug port. Unknown:

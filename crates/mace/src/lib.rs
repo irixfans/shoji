@@ -244,12 +244,14 @@ pub mod ps2 {
     const RX: u64 = 0x08;
     const CTRL: u64 = 0x10;
     const STATUS: u64 = 0x18;
-    const TX_EMPTY: u64 = 1 << 3;
     const RX_FULL: u64 = 1 << 4;
     /// Transmit enable and clock enable; the other bits stay clear.
     const CTRL_RUN: u64 = 1 << 1 | 1 << 4;
-    /// Polls of the transmit-empty bit, 10 us apart, before the byte goes out anyway.
-    const TX_WAIT: u32 = 1000;
+    /// Status bits that are set while a stream is moving: reception in progress (5) and transmit in progress (2).
+    const BUSY: u64 = 1 << 5 | 1 << 2;
+    /// IRIX polls the busy bits every 2 us, at most this many times, before it sends anyway (chips devices/mace_ps2).
+    const IDLE_POLLS: u32 = 20834;
+    const IDLE_POLL_US: u32 = 2;
 
     fn port(base: u64, i: usize) -> u64 {
         base + (i & 1) as u64 * PORT_STRIDE
@@ -269,18 +271,21 @@ pub mod ps2 {
         }
     }
 
+    /// IRIX's sequence: wait for the line to go idle, hold the control register at zero for the 100 us the device's clock poll needs,
+    /// write the byte, and restore the control register with transmit and clock enabled.
     pub fn send<B: Io>(b: &mut B, base: u64, i: usize, byte: u8, mut stall_us: impl FnMut(u32)) {
         let p = port(base, i);
-        for _ in 0..TX_WAIT {
-            if rd(b, p + STATUS) & TX_EMPTY != 0 {
+        for _ in 0..IDLE_POLLS {
+            if rd(b, p + STATUS) & BUSY == 0 {
                 break;
             }
-            stall_us(10);
+            stall_us(IDLE_POLL_US);
         }
+        let saved = rd(b, p + CTRL);
         wr(b, p + CTRL, 0);
         stall_us(100);
         wr(b, p + TX, byte as u64);
-        wr(b, p + CTRL, CTRL_RUN);
+        wr(b, p + CTRL, saved | CTRL_RUN);
     }
 
     /// Every byte waiting, up to eight; each read of the receive buffer frees the next.
@@ -315,13 +320,15 @@ pub mod ps2 {
         }
 
         #[test]
-        fn a_byte_goes_out_after_the_buffer_empties_with_control_cleared_around_it() {
+        fn a_byte_goes_out_once_the_line_is_idle_with_control_cleared_around_it() {
             let mut r = Recorder::new();
+            r.queue(BASE + 0x38, be(1 << 5));
+            r.queue(BASE + 0x38, be(1 << 2));
             r.queue(BASE + 0x38, be(0));
-            r.queue(BASE + 0x38, be(TX_EMPTY));
+            r.queue(BASE + 0x30, be(0x10));
             let mut waits = Vec::new();
             send(&mut r, BASE, 1, 0xf4, |us| waits.push(us));
-            assert_eq!(waits, [10, 100]);
+            assert_eq!(waits, [2, 2, 100]);
             assert_eq!(
                 r.io_writes(),
                 [(BASE + 0x30, 8, be(0)), (BASE + 0x20, 8, be(0xf4)), (BASE + 0x30, 8, be(0x12))]
@@ -329,11 +336,22 @@ pub mod ps2 {
         }
 
         #[test]
-        fn a_stuck_buffer_does_not_hang_the_driver() {
+        fn the_control_register_comes_back_with_its_saved_bits_and_transmit_and_clock_enable() {
             let mut r = Recorder::new();
+            r.queue(BASE + 0x30, be(0x08));
+            send(&mut r, BASE, 1, 0xed, |_| {});
+            assert_eq!(r.io_writes()[2], (BASE + 0x30, 8, be(0x1a)));
+        }
+
+        #[test]
+        fn a_line_that_never_goes_idle_waits_irixs_20834_polls_and_sends_anyway() {
+            let mut r = Recorder::new();
+            for _ in 0..IDLE_POLLS + 1 {
+                r.queue(BASE + 0x18, be(1 << 5));
+            }
             let mut n = 0;
             send(&mut r, BASE, 0, 0xff, |_| n += 1);
-            assert_eq!(n, TX_WAIT as usize + 1);
+            assert_eq!(n, IDLE_POLLS as usize + 1);
             assert_eq!(r.io_writes().len(), 3);
         }
 

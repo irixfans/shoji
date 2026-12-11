@@ -1,7 +1,10 @@
 //! Hub interrupts (design 4.4). Device interrupts all arrive on Cause IP2 from the first pending
 //! bank of the Hub; a pin of the primary Bridge raises Hub level `16 + pin` and a pin of the carrier's
 //! Bridge level `24 + pin`, vector `0x20 + level`. IPIs use
-//! the second bank on IP3. Both slices of the Bridges' node unmask levels in their own Hub masks and share each Bridge's
+//! the second bank on IP3. Any free Hub level serves a carrier pin if its host register, the destination and the mask agree,
+//! so 24 to 31 is a choice (established: IRIX allocates levels the same way); a card's INTB and INTD go to the pin with bit 2
+//! of its slot flipped (software expectation, `bridge::pci::interrupt_pin`).
+//! Both slices of the Bridges' node unmask levels in their own Hub masks and share each Bridge's
 //! enable; the pins are spread over the slices by `device_cpu`. The kernel dispatches on Cause bits, so an IRQL is a property of the CPU line.
 use crate::cpus::{Cpus, Place};
 use crate::platform::Platform;
@@ -244,12 +247,12 @@ pub fn high_source(cause: u32) -> Option<High> {
 const PEND_MOD_SET: u64 = 0x100;
 
 /// Processors the HAL holds state for: four nodes of two, the most QEMU's Origin 2000 and Onyx2 take. The stage
-/// numbers only node 1 beside the boot node (unknown: the router routes to further nodes).
+/// numbers only node 1 beside the boot node (unknown: the vector route to a router, so nodes 2 and 3 have no number).
 pub const MAX_CPUS: u8 = 8;
 
 /// The slice of the Bridges' node that NT processor `cpu` is, or `None` on another node: the Bridges
-/// are aimed at one Hub, so only that Hub's processors see their levels. Delivery to another node is not modelled
-/// (unknown: no evidence of the Hub-to-Hub interrupt forwarding the stage would need).
+/// are aimed at one Hub, so only that Hub's processors see their levels. A device interrupt for another node is refused
+/// (inferred: the local Hub's I/O interface forwards a write addressed to another node's `PI_INT_PEND_MOD`).
 pub fn device_slice(p: &Platform, cpus: &Cpus, cpu: u8) -> Option<u8> {
     cpus.place(cpu).filter(|at| at.nasid == p.nasid).map(|at| at.slice)
 }
@@ -264,7 +267,8 @@ pub fn device_cpu(p: &Platform, cpus: &Cpus, s: Source, running: u32) -> Option<
 }
 
 /// Raises the IPI level of each NT processor in `mask` (bit n is processor n), sent by processor
-/// `me`. A processor on another node is reached through that node's Hub registers, named in the address.
+/// `me`. A processor on another node is reached through that node's Hub registers, named in the address (IRIX and the
+/// PROM store `(107 + slice) | 0x100` there, established; that the Hub accepts the store is inferred).
 pub fn send_ipi<B: Backend>(b: &mut B, mask: u32, me: u8, cpus: &Cpus) {
     let here = cpus.place(me).map(|at| at.nasid);
     for cpu in 0..cpus.len() {

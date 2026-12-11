@@ -1,5 +1,5 @@
 name = "origin200-gdi-scene"
-about = """Origin 200 (QEMU origin200), as origin200-desktop, a PsiTech RAD4 under rad4.sys and stock framebuf.dll at 1280x1024x32, on the disk rad4-setup made, plus gdiscene.exe, which the bench INF's Run value starts from D:\\BENCH.BAT: a fixed GDI scene (a full-screen image, 1,000 fills, 1,000 screen copies, 500 lines of text). The scene's screen hash is the one a RAD4 display DLL must reproduce. The model has no access counter, so the run also traces QEMU's memory_region_ops events through bar2rle and `bootcheck bar2` prints the guest's loads and stores to BAR2 per part of the scene, recorded and not checked."""
+about = """Origin 200 (QEMU origin200), as origin200-desktop, a PsiTech RAD4 under rad4.sys and rad4disp.dll at 1280x1024x32, on the disk rad4-setup made, plus gdiscene.exe, which the bench INF's Run value starts from D:\\BENCH.BAT: a fixed GDI scene (a full-screen image, 1,000 fills, 1,000 screen copies, 500 lines of text). The scene's screen hash is the one a RAD4 display DLL must reproduce. The model has no access counter, so the run also traces QEMU's memory_region_ops events through bar2rle and `bootcheck bar2` prints the guest's loads and stores to BAR2 per part of the scene, recorded and not checked."""
 run = "tools/bootcheck/boot origin200-gdi-scene"
 
 [[marker]]

@@ -8,7 +8,7 @@
 #   DEVARC_OUT  devarc/build.sh ip22 output (stub.elf, layer-ip22.bin, prom-patch.txt)
 #   DEVARC_RAM  1 for the RAM-disk mode
 #   RAMDISK     RAM-disk mode without DISK: devarc/mkdisk.sh output directory (ramdisk.img)
-#   DISK        ip27/guest/bigdisk.sh output directory; in RAM-disk mode its ramdisk.img replaces RAMDISK's and HAL.DLL is not copied in
+#   DISK        a disk directory in the layout of the removed ip27/guest/bigdisk.sh output; in RAM-disk mode its ramdisk.img replaces RAMDISK's and HAL.DLL is not copied in
 #   DEVARC_CDROM  optional: an ISO the Indy sees as a CD-ROM at SCSI id 4 (NT Setup's CD)
 # TMPDIR names a scratch directory. Run from a checkout with the toolchain image built; mcopy runs in it through tools/toolchain/ctr.
 set -eu

@@ -24,6 +24,17 @@ pub fn logical(p: u64, direct_reg: u32) -> Option<u32> {
     (rel < 1 << 31).then(|| bridge::PCI_DIRECT_BASE + rel as u32)
 }
 
+/// The bus address of the run of `len` bytes at `p`, if the whole run is inside the direct window.
+pub fn reachable(p: u64, len: u32, direct_reg: u32) -> Option<u32> {
+    let first = logical(p, direct_reg)?;
+    logical(p + len.saturating_sub(1) as u64, direct_reg).map(|_| first)
+}
+
+/// The crossbar widget the direct map aims at (bits 23:20), which a translation entry names too.
+pub fn bedrock_widget(direct_reg: u32) -> u8 {
+    (direct_reg >> 20 & 0xf) as u8
+}
+
 /// The direct map register of the PCI head (a PIC's is 64 bits wide; the fields used are in the low word).
 pub fn read_direct_map<B: Backend>(b: &mut B, p: &Platform) -> u32 {
     if p.board.is_pic() {
@@ -89,6 +100,20 @@ mod tests {
     fn a_nonzero_offset_replaces_the_512_mib() {
         assert_eq!(direct_base((1 << 17) | 1), 1 << 31);
         assert_eq!(logical(0x8000_1000, 1), Some(0x8000_1000));
+    }
+
+    #[test]
+    fn a_run_is_reachable_only_if_both_ends_are_inside_the_window() {
+        assert_eq!(reachable(0x7fff_f000, 0x1000, 0), Some(0xffff_f000));
+        assert_eq!(reachable(0x7fff_f000, 0x2000, 0), None, "it runs off the top");
+        assert_eq!(reachable(0x8000_0000, 0x1000, 0), None);
+        assert_eq!(reachable(0x1000, 0, 0), Some(0x8000_1000));
+    }
+
+    #[test]
+    fn the_translation_entries_name_the_widget_the_direct_map_aims_at() {
+        assert_eq!(bedrock_widget(0x00a0_0001), 0xa);
+        assert_eq!(bedrock_widget(0), 0);
     }
 
     fn adapter(registers: u32) -> Adapter {

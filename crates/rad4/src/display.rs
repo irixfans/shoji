@@ -154,4 +154,20 @@ mod tests {
         // glyph 1 has its rightmost column set in every row: the cell's last pixel on the first row is at x = 7
         assert!(w.contains(&(0x5000_0000 + 4 * 7, 4, 0x00ff_ffff)));
     }
+
+    // mode 0 is the card's boot mode: 0x00RRGGBB pixels from BAR2 offset 0 with a row stride of four times the width (psitech text-console page)
+    #[test]
+    fn the_boot_mode_screen_is_linear_from_the_start_of_bar2_with_a_four_byte_pixel() {
+        let c = Config::for_mode(0x5000_0000, crate::BOOT_MODE);
+        assert_eq!((c.width, c.height, c.stride), (1280, 1024, 5120));
+        let (mut rows, mut cells) = (fixture::rows(), [0u8; 160 * 85]);
+        let font = Font::parse(&fixture::fnt(), &mut rows).unwrap();
+        let mut con = Console::new(head(Recorder::new(), &c), font, &mut cells).unwrap();
+        assert_eq!(con.size(), (160, 85));
+        con.write(b"\n\x01");
+        let w = con.head().surface().io.io_writes();
+        assert!(w.iter().all(|x| x.0 >= 0x5000_0000 && x.0 < 0x5000_0000 + 0x80_0000));
+        // glyph 1 on the second text row: its rightmost pixel of the first scan line, 12 rows down
+        assert!(w.contains(&(0x5000_0000 + 12 * 5120 + 4 * 7, 4, 0x00ff_ffff)));
+    }
 }

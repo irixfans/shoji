@@ -41,3 +41,18 @@ and the node's local reset for a restart.
   Origin 300's IO-8 has no PS/2 ports. The keyboard is a Cad Duo (an IOC3 card with PS/2 ports) in head E's option slot, which is PCI bus 0: the
   stage sets up its BAR and window, the HAL's bus 0 code serves it unchanged and `ioc3kbd.sys` takes it. No resource assignment for bus 1.
 - The PIC family (Origin 350, Tezro, Onyx 350): a platform block of version 5 (board kind 6) names the PIC widget. Phase 0 checks both heads, routes their pins through `crates/pic`, takes the IOC4's BAR0 from head 0, maps UART 0 and prints the banner there; configuration cycles, device windows and slot assignment go through `bridge::pci`'s PIC head. The IOC4's calendar clock is read through the same M48T35 code as the IOC3's (BAR0 + `0x87ff8`, byte lane xor 3, year base 1968). The IOC4's interrupt mask and divisor, a head in PCI-X mode, slot assignment on head 1 and big BARs are not written. The stage's Origin 350 front-end writes the block, and the HAL has run on QEMU's `origin350` to a logged-in desktop (`origin350-prom-desktop`, QEMU an earlier change); nothing ran on a machine. The Origin 3000 is not covered. The Fuel (`Board::Fuel`, platform block board kind 5) runs on the same HAL: the onboard head's pins are routed (Hub levels 24 to 31, bus 1) for `ql12160.sys`.
+
+## Setup answer sets
+
+Each `ip35/setup-*` directory is one machine's unattended Setup: `winnt.sif`, `txtsetup.oem`, a `manifest.toml` of what goes on the OEM tree and an `installed.toml` of what the finished disk must hold. The drivers install under their own service names from the OEM disk "SGI Windows NT Drivers"; no Microsoft file is replaced.
+
+| Directory | Machine and kernel | Beyond the board's disk, keyboard and HAL |
+|---|---|---|
+| `setup`, `setup-server` | Origin 300, multiprocessor, Cad Duo | the Cad Duo's IOC3 keyboard |
+| `setup-origin300-usb` | Origin 300, multiprocessor, no Cad Duo | `usbohci.sys` on the IO-8's OpenHCI controller, `ioc3ser.sys`, a Cirrus CL-GD5446 console |
+| `setup-origin350`, `setup-tezro`, `setup-onyx350` (and `-server`) | PIC boards, multiprocessor | `bcm570x.sys`, `ioc4ser.sys` |
+| `setup-origin350-up`, `setup-tezro-up`, `setup-onyx350-up` | PIC boards, uniprocessor | the same; the desktop, net and serial checks boot these |
+| `setup-fuel` | Fuel, uniprocessor | `ioc3ser.sys` |
+| `setup-fuel-vpro`, `setup-tezro-vpro-up`, `setup-onyx350-vpro-up` | the same boards with a V12 | `odsy.sys`, `odsy.dll` and `odsygl.dll` as an OEM display entry on a second OEM disk (`sgiodsy.tag`) |
+
+The headless Origin 300, Origin 350, Tezro and Onyx 350 use the Windows NT CD's own Cirrus driver on a CL-GD5446 card; the stage must name that node `CIRRUS` (it names a fitted PCI display `S3`, which loads `vga.sys`). `tools/bootcheck/boot` holds the checks that install and boot each set.

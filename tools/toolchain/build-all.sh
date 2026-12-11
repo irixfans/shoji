@@ -82,14 +82,27 @@ in_tooling() {
   (cd /src/ip35/prom/tools && python3 -m unittest test_hw)
   (cd /src/ip27/prom/tools && python3 -m unittest test_ostype)
   (cd /src/tools/compare && python3 -m unittest test_promtrace test_scenario)
-  (cd /src/tools/ntdisk && python3 -m unittest test_ntdisk)
   (cd /src/tools/vhdisk && python3 -m unittest test_vhdisk)
-  (cd /src/tools/ntsetup && python3 -m unittest test_devrefresh test_hivelib test_oemtree test_clonename test_probecheck test_checkinstall test_sifedit test_mktxtsetup test_mkoem test_setupcache test_update test_irixfw)
+  (cd /src/tools/ntsetup && python3 -m unittest test_devrefresh test_oemtree test_clonename test_probecheck test_checkinstall test_sifedit test_mktxtsetup test_mkoem test_setupcache test_update test_irixfw test_ip35_family test_audio_unattend test_ip22_family)
   (cd /src/tools/ntsetup/probes && python3 -m unittest test_oemprobe)
-  (cd /src/tools/bootcheck && python3 -m unittest test_bootcheck test_o2play test_videorec test_stage_build)
+  (cd /src/drivers/bochsvga && python3 -m unittest test_oemsetup)
+  (cd /src/ip27/setup-vga && python3 -m unittest test_setup)
+  (cd /src/ip27 && python3 -m unittest test_setup_dirs)
+  (cd /src/ip27/setup-onyx2 && python3 -m unittest)
+  (cd /src/ip27/setup && python3 -m unittest)
+  (cd /src/tools/bootcheck && python3 -m unittest test_bootcheck test_o2play test_videorec test_stage_build test_memwatch test_serialtest)
   (cd /src/tools/bootcheck/envtest && CARGO_TARGET_DIR=/w/target-envtest cargo test --offline)
+  (cd /src/tools/os-type-nt && CARGO_TARGET_DIR=/w/target-os-type cargo test --offline)
+  (cd /src/ip22/prom/tools && python3 -m unittest test_ostype)
+  python3 -I /src/chainload/ip22/test_mkchip.py
+  (cd /src/ip30/setup && python3 -m unittest)
+  (cd /src/ip32/setup && python3 -m unittest)
+  (cd /src/devarc && python3 -m unittest test_o2_cache_keys test_o2_serial_nodes test_o2_byte_order test_o2_cold_reset test_flash_lane test_ip27_park test_ip30_park test_ip35_park test_prelude)
+  for d in crime kona odsy; do (cd /src/drivers/$d && python3 -m unittest test_oemsetup); done
+  (cd /src/drivers/mgras && python3 -m unittest test_display_inf)
   python3 -I /src/tools/bootcheck/bootcheck lint
-  (cd /src/devarc && python3 -m unittest test_ip35_park)
+  (cd /src/devarc && python3 -m unittest test_ip35_park test_ip30_command test_ip30_park test_ip30_pciassign test_ip30_serial_nodes test_ip30_tree test_ip30_xio)
+  (cd /src/ip30/setup && python3 -m unittest test_setup)
   (cd /src/tools/bootslot && python3 -m unittest test_bootslot)
   (cd /src/tools/prommerge && python3 -m unittest test_prommerge)
   (cd /src/tools/promfast && python3 -m unittest test_promfast)
@@ -100,6 +113,7 @@ in_tooling() {
   python3 -I /src/tools/toolchain/test_shared_target.py
   python3 -I /src/tools/toolchain/test_cargo_units.py
   python3 -I /src/tools/toolchain/test_build_all.py
+  python3 -I /src/tools/toolchain/test_ship_features.py
   (cd /src/tools/landing-steps && python3 -m unittest test_landing_steps)
   (cd /src/tools/lint-mmio && python3 -m unittest test_lint_mmio)
   python3 -I /src/tools/lint-mmio/lint-mmio
@@ -168,9 +182,10 @@ free_link_check() {
 }
 
 # The little-endian free link of a CPU PROM: the ELF only, since its image waits on the flash reading. Run last in a step,
-# so a broken build cannot hide the big-endian checks. Arguments: port, output directory, the ELF's name in it.
+# so a broken build cannot hide the big-endian checks. Arguments: port, output directory, the ELF's name in it, optionally the
+# features to build with.
 le_free_link() {
-  sh /src/$1/prom/build.sh --order le --layout free "$2"
+  sh /src/$1/prom/build.sh --order le --layout free ${4:+--features "$4"} "$2"
   python3 -I /src/tools/pack/freelink.py elf "$1" "$2/$3"
 }
 
@@ -185,6 +200,7 @@ in_ip27prom() {
   (cd /src/tools/ip27prom-diff && IP27PROM_ELF=$elf python3 -m unittest -v test_harness.PayloadTests)
   [ -z "${IP27PROM_PAYLOAD:-}" ] || python3 -I /src/tools/pack/datamap.py check "$IP27PROM_PAYLOAD" /src/ip27/prom/data.txt $elf
   [ -z "${IP27PROM_PAYLOAD:-}" ] || free_link_check ip27 "$IP27PROM_PAYLOAD" $elf ""
+  le_free_link ip27 /w/out/ip27prom-le-nt ip27prom-le.elf os-type,nt-handover
   le_free_link ip27 /w/out/ip27prom-le ip27prom-le.elf
 }
 
@@ -231,6 +247,7 @@ in_ip35prom() {
   fi
   sh /src/ip35/prom/build.sh --layout free /w/out/ip35prom-free
   [ -z "${IP35PROM_PAYLOAD:-}" ] || free_link_check ip35 "$IP35PROM_PAYLOAD" /w/out/ip35prom-free/ip35prom-free.elf ""
+  le_free_link ip35 /w/out/ip35prom-le-free-nt ip35prom-le-free.elf os-type,nt-handover
   le_free_link ip35 /w/out/ip35prom-le-free ip35prom-le-free.elf
 }
 
@@ -258,10 +275,13 @@ in_devarc() {
   FEATURES=,pic,vpro sh /src/devarc/build.sh ip35chain /w/out/devarc-ip35chain-pic-vpro
   FEATURES=,fuel sh /src/devarc/build.sh ip35chain /w/out/devarc-ip35chain-fuel
   FEATURES=,fuel,vpro sh /src/devarc/build.sh ip35chain /w/out/devarc-ip35chain-fuel-vpro
+  FEATURES=,vpro sh /src/devarc/build.sh ip30 /w/out/devarc-ip30-vpro
+  FEATURES=,impact sh /src/devarc/build.sh ip30 /w/out/devarc-ip30-impact
   sh /src/chainload/ip35/build.sh /w/out/chainload-ip35
   FEATURES=,newport sh /src/devarc/build.sh ip22 /w/out/devarc-ip22
   python3 -I /src/chainload/ip22/test_hook.py /w/out/devarc-ip22/prom-patch.txt /w/out/devarc-ip22/prom-patch-indigo2.txt
   FEATURES=,newport,indigo2 sh /src/devarc/build.sh ip22 /w/out/devarc-ip22-indigo2
+  FEATURES=,gr2,indigo2 sh /src/devarc/build.sh ip22 /w/out/devarc-ip22-indigo2-gr2
   FEATURES=,newport,ramdisk sh /src/devarc/build.sh ip22 /w/out/devarc-ip22-ram
   sh /src/devarc/build.sh o2 /w/out/devarc-o2
   FEATURES=,ramdisk sh /src/devarc/build.sh o2 /w/out/devarc-o2-ram
@@ -337,10 +357,14 @@ in_hals() {
 
 in_drivers() {
   kits_ready
-  for b in /src/drivers/*/build.sh /src/ip27/video/build.sh /src/tools/bootcheck/envtest/build.sh; do
+  for b in /src/drivers/*/build.sh /src/tools/bootcheck/envtest/build.sh /src/tools/os-type-nt/build.sh; do
     [ -z "${1:-}" ] || [ "$1" = "$(basename "$(dirname "$b")")" ] || continue
     sh "$b"
   done
+  [ -z "${1:-}" ] || [ "$1" = checks ] || return 0
+  # the offsets the drivers hard-code, against the DDK headers under clang, and the kernel file-call layouts
+  python3 -I /src/tools/toolchain/test_probe_nt_offsets.py
+  sh /src/crates/nt-bindings/test.sh
 }
 
 # the first drivers, C and Rust, and the spike HAL
@@ -487,7 +511,7 @@ joblist=()
 for s in "${todo[@]}"; do
   case $s:$private in
   hals:1) for pre in "$repo"/*/prebuild.sh; do joblist+=("hals:$(basename "$(dirname "$pre")")"); done; joblist+=(hals:smoke) ;;
-  drivers:1) for b in "$repo"/drivers/*/build.sh "$repo"/ip27/video/build.sh "$repo"/tools/bootcheck/envtest/build.sh; do joblist+=("drivers:$(basename "$(dirname "$b")")"); done ;;
+  drivers:1) for b in "$repo"/drivers/*/build.sh "$repo"/tools/bootcheck/envtest/build.sh "$repo"/tools/os-type-nt/build.sh; do joblist+=("drivers:$(basename "$(dirname "$b")")"); done; joblist+=(drivers:checks) ;;
   *) joblist+=("$s") ;;
   esac
 done

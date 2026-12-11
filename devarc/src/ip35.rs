@@ -49,6 +49,10 @@ pub fn serving() -> bool {
 #[path = "ip53.rs"]
 mod ip53;
 
+/// The names the tree gives a display card and the IOC3's serial ports, defined with the HAL's host tests.
+#[path = "../../ip35/hal/src/stage_nodes.rs"]
+mod stage_nodes;
+
 const NAME: &str =
     if cfg!(feature = "pic") { "IP53 (Origin 350, Tezro)" } else if cfg!(feature = "fuel") { "Fuel (IP34)" } else { "Origin 300 (IP35)" };
 /// The CPU's Count rate in Hz, measured against the Bedrock's real-time counter once the hub window is mapped (`calibrate_count`).
@@ -159,7 +163,7 @@ const VA_HEAD_F: u32 = VA_HEAD_E + 0x100_0000;
 /// interface's presence registers, which say how many processors the node has.
 const HUB_PHYS: u32 = 0x0100_0000;
 const VA_HUB: u32 = 0xc400_0000;
-/// The VPro's crossbar widget: 13 on the Fuel, 12 on the Tezro and Onyx 350 (chips platforms/ip35/graphics-widget-attach.md).
+/// The VPro's crossbar widget: 13 on the Fuel, 12 on the Tezro and Onyx 350 (chips platforms/ip35/graphics-widget-attach.md; observed on the Onyx 350, inferred for the Tezro).
 /// Its small window is one 16 MiB page of its own, the even page of a pair whose odd page is left invalid.
 #[cfg(feature = "vpro")]
 const VPRO_WIDGET: u8 = if cfg!(feature = "pic") { 12 } else { 13 };
@@ -229,6 +233,8 @@ const RETRY_HOLD: u32 = 4 << 16;
 const ISP12160_PCI: u32 = 0x1020_0000;
 /// Bridge pin of the IOC3's SuperIO interrupt on the IO-8 (the model's wiring).
 const IOC3_PIN: u32 = 0;
+/// Where the stage puts the IO-8's IOC3's BAR0 on head F.
+const IOC3_BAR0: u32 = 0x1000_0000;
 /// The controller, keyboard and pointer identifiers of the board's own PS/2 chip, mapped by the `[[driver]]` table of its `ip35/setup-*`
 /// directory: the Fuel's IOC3 and the PIC boards' IOC4. The Origin 300 has none on board.
 const ONBOARD_PS2: Option<(&str, &str, &str)> = if cfg!(feature = "pic") {
@@ -794,7 +800,10 @@ struct Ip35 {
     ndisks: usize,
     /// An IOC3 card (a Cad Duo) and a display card sit in head E's slots: the tree names their devices for Setup.
     cad_duo: bool,
-    vga: bool,
+    /// The display card's PCI vendor and device ids, which pick the `[Map.Display]` name the tree gives it.
+    vga: Option<(u16, u16)>,
+    /// An OpenHCI controller on the IOC3 head: the Origin 300's keyboard and pointer are USB.
+    ohci: bool,
 }
 
 /// A disk behind the ISP1040 of an option slot or, on the Fuel, the onboard ISP12160. `Absent` comes first so a
@@ -833,7 +842,7 @@ impl Disk for Dev {
     }
 }
 
-static PLAT: Global<Ip35> = Global::new(Ip35 { last: 0, ticks: 0, ram_bytes: 0, ram_pages: 0, disks: [const { Dev::Absent }; 8], ndisks: 0, cad_duo: false, vga: false });
+static PLAT: Global<Ip35> = Global::new(Ip35 { last: 0, ticks: 0, ram_bytes: 0, ram_pages: 0, disks: [const { Dev::Absent }; 8], ndisks: 0, cad_duo: false, vga: None, ohci: false });
 static STORE: Global<Option<NvBlock<'static>>> = Global::new(None);
 
 fn store() -> &'static mut NvBlock<'static> {
@@ -1055,7 +1064,7 @@ fn setup_xbridge() {
             bridge32(VA_HEAD_F, 0x80, bedrock_widget() << 20);
         }
         // the IO-8's IOC3 on head F: BAR0, memory and bus master, a device window, chip control, 8N1
-        bridge32(VA_HEAD_F, cfg(IOC3_DEV, 0x10), 0x1000_0000);
+        bridge32(VA_HEAD_F, cfg(IOC3_DEV, 0x10), IOC3_BAR0);
         bridge32(VA_HEAD_F, cfg(IOC3_DEV, 0x04), 0x6);
         bridge32(VA_HEAD_F, 0x200 + 8 * 2, 0x1100);
         bridge32(VA_HEAD_F, IOC3_WIN + 0x28, 0x0007_ae5e);
@@ -1131,6 +1140,7 @@ fn probe_xbridge(plat: &mut Ip35) -> Probed {
     // as a PROM leaves a device its own drivers use; `usbohci.sys` takes it from there
     for (d, s) in io_slots.iter().enumerate() {
         if s.present && s.class == CLASS_OHCI {
+            plat.ohci = true;
             unsafe {
                 bridge32(VA_HEAD_F, cfg(d as u32, 0x10), OHCI_BAR);
                 bridge32(VA_HEAD_F, cfg(d as u32, 0x04), 0x6);
@@ -1159,7 +1169,7 @@ fn probe_xbridge(plat: &mut Ip35) -> Probed {
     // a display card gets memory and I/O decode and free PCI memory for its BARs, as a PROM does for the console display
     for (d, s) in slots.iter().enumerate() {
         if s.present && s.class >> 16 == 3 {
-            plat.vga = true;
+            plat.vga = Some((s.vendor, s.device));
             unsafe {
                 bridge32(VA_HEAD_E, cfg(d as u32, 0x10), 0x0c00_0000);
                 bridge32(VA_HEAD_E, cfg(d as u32, 0x18), 0x0c40_0000);
@@ -1300,7 +1310,7 @@ fn boot() -> ! {
 
     let st = fw::stage();
     st.layout = Layout { ram_pages: plat.ram_pages, ram_cap_pages: plat.ram_pages, fixed: FIXED.0, nfixed: FIXED.1, extra: (0, 0) };
-    build_tree(st, &found[..nfound], mask, io_mask, plat.cad_duo, plat.vga, display);
+    build_tree(st, &found[..nfound], mask, io_mask, plat.cad_duo, plat.vga, plat.ohci, display);
 
     // the environment lives in RAM, and in the page NT's HAL reads: the IP35 PROM keeps its own in boot flash, in a layout nobody has read
     let (ci, co) = ("multi(0)key(0)keyboard(0)console(0)", "multi(0)video(0)monitor(0)console(0)");
@@ -1337,7 +1347,7 @@ fn boot() -> ! {
 
 /// The configuration tree, from what probing found. Without a `PCI` node NT's scsiport never asks a
 /// PCI miniport for its adapter.
-fn build_tree(st: &mut arcfw::stage::Stage, found: &[(usize, u32, u8, [u8; 28], u32, u32)], slot_mask: u32, io_mask: u32, cad_duo: bool, vga: bool, display: Option<(&str, [u32; 6])>) {
+fn build_tree(st: &mut arcfw::stage::Stage, found: &[(usize, u32, u8, [u8; 28], u32, u32)], slot_mask: u32, io_mask: u32, cad_duo: bool, vga: Option<(u16, u16)>, ohci: bool, display: Option<(&str, [u32; 6])>) {
     let t = &mut st.tree;
     t.assert_empty();
     let (cfg, cfg_len) = platform_config(slot_mask, io_mask);
@@ -1357,21 +1367,22 @@ fn build_tree(st: &mut arcfw::stage::Stage, found: &[(usize, u32, u8, [u8; 28], 
     };
     let sys = t.add(None, SYSTEM, ARC_SYSTEM, 0, 0, "SGI-IP35", cfg).expect("tree");
     t.add_cpus(sys, cpu_count(), name, fpu, ic, dc).expect("tree");
-    // No node for the stage's console port: its address is the stage's own virtual one, which the stock serial.sys Setup installs
-    // maps as a physical one and takes a data bus error on (STOP 0x2E). The PIC boards' UART 1 has one, below, at its bus address.
+    // No node carries the stage's own virtual console address: stock serial.sys maps it as a physical one and takes a data bus error
+    // (STOP 0x2E). The UART nodes below are at bus addresses the HAL translates.
     let chip = if cfg!(feature = "pic") { "IOC4" } else { "IOC3" };
     let io_chip = t.add(Some(sys), ADAPTER, MULTI_ADAPTER, 0, 0, chip, &[]).expect("tree");
-    // an XIO board is no PCI device: its controller goes under the multifunction adapter, as the Octane stage's does; "G364" is Setup's stand-in
+    // an XIO board is no PCI device: its controller goes under the multifunction adapter, as the Octane stage's does
     if let Some((id, words)) = display {
         let mut disp = [0u8; 64];
         let d = resource_list(&mut disp, &[], &words);
-        t.add_display(Some(io_chip), "G364", id, &disp[..d]).expect("tree");
+        t.add_display(Some(io_chip), id, &disp[..d]).expect("tree");
     }
     // videoprt asks a PCI display miniport only for buses with a PCI node, keyed by bus number
     #[cfg(feature = "pic")]
     let pci_buses = ip53::pci_buses(slot_mask, io_mask);
+    // the IOC3 head is bus 1 for NT: its serial ports are listed under it
     #[cfg(not(feature = "pic"))]
-    let pci_buses = 1u8;
+    let pci_buses = 0b11u8;
     for bus in (0..8).filter(|b| pci_buses >> b & 1 != 0) {
         let _pci = t.add(Some(sys), ADAPTER, MULTI_ADAPTER, 0, bus, "PCI", &[]).expect("tree");
         // The IOC4's UART 1, the port `ioc4ser` takes, with its interrupt. UART 0 is the stage's console and has no node.
@@ -1381,6 +1392,17 @@ fn build_tree(st: &mut arcfw::stage::Stage, found: &[(usize, u32, u8, [u8; 28], 
             let n = ip53::uart_node(&mut res);
             t.add(Some(_pci), CONTROLLER, SERIAL_CONTROLLER, INPUT | OUTPUT, 0, "IOC4-UART", &res[..n]).expect("tree");
         }
+        // The IO-8's IOC3 ports at BAR0 + offset on PCI bus 1, with the card's interrupt: `ioc3ser` takes port B, port A is the HAL's
+        // console. Unknown: the UART's clock, so none is listed.
+        #[cfg(not(feature = "pic"))]
+        if bus == 1 {
+            for (key, (offset, console)) in [(stage_nodes::PORT_A, true), (stage_nodes::PORT_B, false)].into_iter().enumerate() {
+                let mut res = [0u8; stage_nodes::NODE_BYTES];
+                let n = stage_nodes::ioc3_uart_list(IOC3_BAR0, offset, IOC3_PIN + 1, &mut res);
+                let flags = INPUT | OUTPUT | if console { CONSOLE_IN | CONSOLE_OUT } else { 0 };
+                t.add(Some(_pci), CONTROLLER, SERIAL_CONTROLLER, flags, key as u32, "IOC3-UART", &res[..n]).expect("tree");
+            }
+        }
     }
     if let Some((ctl, kb_id, mouse_id)) = ONBOARD_PS2 {
         // The board's own PS/2 chip, under its multifunction adapter; same identifiers rule as the Cad Duo's below.
@@ -1388,6 +1410,14 @@ fn build_tree(st: &mut arcfw::stage::Stage, found: &[(usize, u32, u8, [u8; 28], 
         t.add(Some(kb), PERIPHERAL, KEYBOARD_PERIPHERAL, INPUT, 0, kb_id, &[]).expect("tree");
         let mouse = t.add(Some(io_chip), CONTROLLER, POINTER_CONTROLLER, INPUT, 0, ctl, &[]).expect("tree");
         t.add(Some(mouse), PERIPHERAL, POINTER_PERIPHERAL, INPUT, 0, mouse_id, &[]).expect("tree");
+    }
+    if ohci && !cad_duo {
+        // The IO-8 has no PS/2 ports: its keyboard and pointer are on the OpenHCI controller, which Setup's text mode maps to usbohci.sys
+        // by these identifiers (the `[[driver]]` table of ip35/setup-origin300-usb).
+        let kb = t.add(Some(io_chip), CONTROLLER, KEYBOARD_CONTROLLER, INPUT, 0, "USB-OHCI", &[]).expect("tree");
+        t.add(Some(kb), PERIPHERAL, KEYBOARD_PERIPHERAL, INPUT, 0, "SGI-USB-KEYB", &[]).expect("tree");
+        let mouse = t.add(Some(io_chip), CONTROLLER, POINTER_CONTROLLER, INPUT, 0, "USB-OHCI", &[]).expect("tree");
+        t.add(Some(mouse), PERIPHERAL, POINTER_PERIPHERAL, INPUT, 0, "SGI-USBM", &[]).expect("tree");
     }
     if cad_duo {
         // Our identifiers, mapped by the [[driver]] table of ip35/setup*: Setup stops at a NULL string copying files for an unmapped keyboard or pointer.
@@ -1397,12 +1427,13 @@ fn build_tree(st: &mut arcfw::stage::Stage, found: &[(usize, u32, u8, [u8; 28], 
         let mouse = t.add(Some(cad), CONTROLLER, POINTER_CONTROLLER, INPUT, 0, "IOC3-PS2", &[]).expect("tree");
         t.add(Some(mouse), PERIPHERAL, POINTER_PERIPHERAL, INPUT, 0, "SGI-IOC3M", &[]).expect("tree");
     }
-    if vga {
-        // Named for the stock [Map.Display] entry that loads vga.sys ("S3"): text-mode Setup stops at a menu for a display it cannot identify.
+    if let Some((vendor, device)) = vga {
+        // Named for the stock [Map.Display] entry of the card's own driver (the Cirrus CL-GD5446's "CIRRUS"), else the one that loads
+        // vga.sys ("S3"): text-mode Setup stops at a menu for a display it cannot identify.
         let mut data = [0u8; 48];
         let n = resource_list(&mut data, &[], &[1, 800, 600, 16]);
         let bus = t.add(Some(sys), ADAPTER, MULTI_ADAPTER, 0, 0, "IP35-Internal Bus", &[]).expect("tree");
-        t.add(Some(bus), CONTROLLER, DISPLAY_CONTROLLER, OUTPUT, 0, "S3", &data[..n]).expect("tree");
+        t.add(Some(bus), CONTROLLER, DISPLAY_CONTROLLER, OUTPUT, 0, stage_nodes::display_name(vendor, device), &data[..n]).expect("tree");
     }
     let mut card_node = [usize::MAX; 2];
     for (i, f) in found.iter().enumerate() {

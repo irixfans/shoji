@@ -1,0 +1,759 @@
+//! The NT hand-over of the little-endian build (feature `nt-handover`): in place of loading the base I/O monitor, which is
+//! big-endian code, the PROM puts the ARC layer in RAM, writes the saved-data record `crates/chainload` defines, starts the
+//! node's other processors in the layer as IRIX starts them, and enters it. The text above the board marker is the same in both ports.
+#![allow(dead_code)]
+
+/// Where the record and then the layer sit in RAM, the layer's entry and its stack: the chain loader's staging area
+/// (`chainload::ip27`), so the layer cannot tell this route from the shim's.
+pub const RECORD_PHYS: u32 = 0x0041_0000;
+pub const RECORD_MAX: usize = 0x1000;
+/// How much of the installer's record page the PROM reads: a record with eight ranges, four registers and no environment is 190 bytes,
+/// and a page on the PROM's stack would be 4 KiB.
+pub const READ_MAX: usize = 0x200;
+pub const LAYER_PHYS: u32 = RECORD_PHYS + RECORD_MAX as u32;
+pub const LAYER_MAX: u32 = 0x3_f000;
+pub const ENTRY: u32 = 0xa000_0000 | LAYER_PHYS;
+pub const STACK: u32 = 0xa006_0000;
+/// ARC 1.2 `MemoryFree`.
+pub const MEMORY_FREE: u8 = 7;
+/// The staging area and the layer's data and stack below it must lie in RAM the node reports.
+pub const NEEDED_BYTES: u64 = (LAYER_PHYS + LAYER_MAX) as u64;
+/// Other processors one node can have.
+pub const MAX_OTHERS: usize = 7;
+pub const MAX_RANGES: usize = 8;
+pub const MAX_REGS: usize = 4;
+
+const MAGIC: u32 = u32::from_be_bytes(*b"NTCL");
+const VERSION: u8 = 1;
+const HEADER: usize = 28;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub struct Header {
+    pub entry: u32,
+    pub stack: u32,
+    pub layer_at: u32,
+    pub layer_len: u32,
+    pub layer_sum: u32,
+}
+
+/// The byte sum of a layer as a word, the integrity check the record carries.
+pub fn sum32(data: &[u8]) -> u32 {
+    data.iter().fold(0u32, |s, b| s.wrapping_add(u32::from(*b)))
+}
+
+// The PROM build cannot place the compiler's panic helpers, `memcpy` or `memset`: nothing below indexes a slice, copies one in
+// bulk or fills one at once.
+
+/// The byte at `i`, or 0 past the end.
+fn at(b: &[u8], i: usize) -> u8 {
+    b.get(i).copied().unwrap_or(0)
+}
+
+/// Stores `v` at `i`, ignoring a store past the end. Volatile, so the loops that call it stay loops.
+fn set(b: &mut [u8], i: usize, v: u8) {
+    if let Some(x) = b.get_mut(i) {
+        // SAFETY: `x` is a live reference.
+        unsafe { core::ptr::write_volatile(x, v) };
+    }
+}
+
+fn put(b: &mut [u8], to: usize, src: &[u8]) {
+    for (i, v) in src.iter().enumerate() {
+        set(b, to + i, *v);
+    }
+}
+
+fn put32(b: &mut [u8], to: usize, v: u32) {
+    put(b, to, &v.to_be_bytes());
+}
+
+fn get32(b: &[u8], from: usize) -> u32 {
+    u32::from_be_bytes([at(b, from), at(b, from + 1), at(b, from + 2), at(b, from + 3)])
+}
+
+/// The byte sum of `b[..end]`.
+fn sum8(b: &[u8], end: usize) -> u8 {
+    let mut s = 0u8;
+    for i in 0..end {
+        s = s.wrapping_add(at(b, i));
+    }
+    s
+}
+
+/// The record, in the byte layout `chainload::saved` reads: a header, register pairs, memory ranges, an empty environment and a
+/// balance byte that makes the byte sum zero, so either byte order reads it with byte loads.
+pub struct Writer<'a> {
+    buf: &'a mut [u8],
+    len: usize,
+    regs: u8,
+    ranges: u8,
+}
+
+impl<'a> Writer<'a> {
+    /// `None` when the buffer cannot hold even an empty record. Inlined so the `Option` is not copied out through a `memcpy`.
+    #[inline(always)]
+    pub fn new(buf: &'a mut [u8], board: u8, h: Header) -> Option<Self> {
+        if buf.len() < HEADER + 2 {
+            return None;
+        }
+        for i in 0..buf.len() {
+            set(buf, i, 0);
+        }
+        put32(buf, 0, MAGIC);
+        put(buf, 4, &[VERSION, board]);
+        put32(buf, 8, h.entry);
+        put32(buf, 12, h.stack);
+        put32(buf, 16, h.layer_at);
+        put32(buf, 20, h.layer_len);
+        put32(buf, 24, h.layer_sum);
+        Some(Self { buf, len: HEADER, regs: 0, ranges: 0 })
+    }
+
+    /// One byte for the environment's terminator and one for the balance stay free.
+    fn room(&self, n: usize) -> bool {
+        self.len + n + 2 <= self.buf.len()
+    }
+
+    /// Registers come first, then memory.
+    pub fn reg(&mut self, addr: u64, value: u64) -> bool {
+        if !self.room(16) || self.ranges != 0 {
+            return false;
+        }
+        put(self.buf, self.len, &addr.to_be_bytes());
+        put(self.buf, self.len + 8, &value.to_be_bytes());
+        self.len += 16;
+        self.regs += 1;
+        true
+    }
+
+    pub fn range(&mut self, kind: u8, first_page: u32, pages: u32) -> bool {
+        if !self.room(12) {
+            return false;
+        }
+        set(self.buf, self.len, kind);
+        put32(self.buf, self.len + 4, first_page);
+        put32(self.buf, self.len + 8, pages);
+        self.len += 12;
+        self.ranges += 1;
+        true
+    }
+
+    /// Ends the (empty) environment, sets the counts and the balance byte; gives the record's length.
+    pub fn finish(self) -> usize {
+        set(self.buf, 6, self.regs);
+        set(self.buf, 7, self.ranges);
+        set(self.buf, self.len, 0);
+        let end = self.len + 1;
+        set(self.buf, end, 0);
+        let sum = sum8(self.buf, end + 1);
+        set(self.buf, end, 0u8.wrapping_sub(sum));
+        end + 1
+    }
+}
+
+/// The header of a record that is whole: magic, version and byte sum right. The installer's record is read this way for
+/// the layer's length and sum; everything else in the new record comes from the node as it is now.
+pub fn read_header(b: &[u8]) -> Option<Header> {
+    if b.len() < HEADER || get32(b, 0) != MAGIC || at(b, 4) != VERSION {
+        return None;
+    }
+    let mut p = HEADER + 16 * at(b, 6) as usize + 12 * at(b, 7) as usize;
+    // the environment ends at an empty string
+    loop {
+        if p + 2 > b.len() {
+            return None;
+        }
+        if at(b, p) == 0 {
+            break;
+        }
+        while at(b, p) != 0 {
+            p += 1;
+            if p >= b.len() {
+                return None;
+            }
+        }
+        p += 1;
+    }
+    let end = p + 2;
+    if end > b.len() || sum8(b, end) != 0 {
+        return None;
+    }
+    Some(Header { entry: get32(b, 8), stack: get32(b, 12), layer_at: get32(b, 16), layer_len: get32(b, 20), layer_sum: get32(b, 24) })
+}
+
+/// Why the PROM did not enter the layer. The board says it on the console, and the PROM goes on as it would without the hand-over.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Why {
+    /// The image carries no layer, or its record page does not read as a record.
+    NoLayer,
+    /// The layer's length is out of range, or its bytes do not add up to the record's sum.
+    BadLayer,
+    /// The node's memory configuration gives no RAM under the staging area.
+    NoRam,
+    /// The record did not fit its page.
+    Full,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Outcome {
+    Refused(Why),
+    /// The board's `enter` returned, which only a test's does.
+    Entered,
+}
+
+/// What the hand-over needs of a board. Every accessor of RAM works on bytes in the order the record names.
+pub trait Board {
+    /// The board number the record carries (`chainload::saved::Board`).
+    const BOARD: u8;
+    fn say(&mut self, text: &'static [u8]);
+    /// The record page the installer left with the layer, copied into `rec` (`READ_MAX` bytes). False when the image has none.
+    fn load_record_page(&mut self, rec: &mut [u8]) -> bool;
+    /// Copies the layer to RAM at `LAYER_PHYS`, `len` bytes, and gives the bytes as RAM holds them.
+    fn load_layer(&mut self, len: u32) -> &[u8];
+    /// The RAM at `RECORD_PHYS`, `RECORD_MAX` bytes.
+    fn record_ram(&mut self) -> &mut [u8];
+    /// The Hub or Bedrock registers the layer writes back after a reset (`chainload`'s `RESTORE`), as (physical address, value).
+    fn regs(&mut self, out: &mut dyn FnMut(u64, u64));
+    /// The RAM the memory configuration describes, as (first page, pages).
+    fn ranges(&mut self, out: &mut dyn FnMut(u32, u32));
+    /// The node's other processors that are fitted: (node number, position).
+    fn others(&mut self, out: &mut dyn FnMut(u64, u64));
+    /// Posts a launch (entry, argument) to a processor waiting in the PROM's loop.
+    fn launch(&mut self, node: u64, position: u64, entry: u64, arg: u64);
+    /// Leaves the PROM for the layer. A board never comes back from it.
+    fn enter(&mut self, entry: u32, arg: u32);
+}
+
+/// A short list that is never filled in advance: initialising an array would call `memset` or `memcpy`, which the PROM build lacks.
+/// Counts what does not fit, so the caller can refuse instead of dropping it.
+struct Fixed<T: Copy, const N: usize> {
+    items: [core::mem::MaybeUninit<T>; N],
+    kept: usize,
+    seen: usize,
+}
+
+impl<T: Copy, const N: usize> Fixed<T, N> {
+    fn new() -> Self {
+        Self { items: [const { core::mem::MaybeUninit::uninit() }; N], kept: 0, seen: 0 }
+    }
+
+    fn push(&mut self, v: T) {
+        if let Some(slot) = self.items.get_mut(self.kept) {
+            *slot = core::mem::MaybeUninit::new(v);
+            self.kept += 1;
+        }
+        self.seen += 1;
+    }
+
+    fn overflowed(&self) -> bool {
+        self.seen > N
+    }
+
+    fn as_slice(&self) -> &[T] {
+        // SAFETY: the first `kept` items were written by `push`.
+        unsafe { core::slice::from_raw_parts(self.items.as_ptr().cast::<T>(), self.kept) }
+    }
+}
+
+/// The layer's bytes, its record and the processors it starts, in that order: a processor is never launched at a layer that is
+/// not in RAM, and nothing is written to the node before every check has passed.
+pub fn hand_over<B: Board>(b: &mut B, no_layer: &'static [u8], bad_layer: &'static [u8], no_ram: &'static [u8], full: &'static [u8]) -> Outcome {
+    // Zeroed by volatile stores: the PROM build has no `memset`, which `[0u8; N]` would call.
+    let mut slot = core::mem::MaybeUninit::<[u8; READ_MAX]>::uninit();
+    let at = slot.as_mut_ptr().cast::<u8>();
+    for i in 0..READ_MAX {
+        // SAFETY: `i` is inside the array.
+        unsafe { core::ptr::write_volatile(at.add(i), 0) };
+    }
+    // SAFETY: every byte was written above.
+    let page = unsafe { &mut *slot.as_mut_ptr() };
+    let installed = b.load_record_page(page).then(|| read_header(page)).flatten();
+    let Some(h) = installed else {
+        b.say(no_layer);
+        return Outcome::Refused(Why::NoLayer);
+    };
+    if h.layer_at != LAYER_PHYS || h.layer_len == 0 || h.layer_len > LAYER_MAX {
+        b.say(bad_layer);
+        return Outcome::Refused(Why::BadLayer);
+    }
+    let mut found = Fixed::<(u32, u32), MAX_RANGES>::new();
+    b.ranges(&mut |first, pages| {
+        if pages != 0 {
+            found.push((first, pages));
+        }
+    });
+    if found.overflowed() {
+        b.say(full);
+        return Outcome::Refused(Why::Full);
+    }
+    let ranges = found.as_slice();
+    if !covers(ranges, NEEDED_BYTES) {
+        b.say(no_ram);
+        return Outcome::Refused(Why::NoRam);
+    }
+    if sum32(b.load_layer(h.layer_len)) != h.layer_sum {
+        b.say(bad_layer);
+        return Outcome::Refused(Why::BadLayer);
+    }
+    let header = Header { entry: ENTRY, stack: STACK, layer_at: LAYER_PHYS, layer_len: h.layer_len, layer_sum: h.layer_sum };
+    let mut kept = Fixed::<(u64, u64), MAX_REGS>::new();
+    b.regs(&mut |pa, v| kept.push((pa, v)));
+    let regs = kept.as_slice();
+    let mut written = false;
+    if !kept.overflowed() {
+        if let Some(mut w) = Writer::new(b.record_ram(), B::BOARD, header) {
+            written = regs.iter().all(|(pa, v)| w.reg(*pa, *v)) && ranges.iter().all(|(first, pages)| w.range(MEMORY_FREE, *first, *pages));
+            if written {
+                w.finish();
+            }
+        }
+    }
+    if !written {
+        b.say(full);
+        return Outcome::Refused(Why::Full);
+    }
+    let mut fitted = Fixed::<(u64, u64), MAX_OTHERS>::new();
+    b.others(&mut |node, position| fitted.push((node, position)));
+    let arg = 0xa000_0000 | RECORD_PHYS;
+    for (node, position) in fitted.as_slice() {
+        // sign-extended, as the stub's `lui` forms the same KSEG1 address
+        b.launch(*node, *position, ENTRY as i32 as i64 as u64, arg as i32 as i64 as u64);
+    }
+    b.enter(ENTRY, arg);
+    Outcome::Entered
+}
+
+/// Whether the ranges, taken from page 0 on, hold the first `bytes` bytes without a gap.
+pub fn covers(ranges: &[(u32, u32)], bytes: u64) -> bool {
+    let want = bytes.div_ceil(4096);
+    let mut top = 0u64;
+    loop {
+        let next = ranges.iter().find(|(first, pages)| u64::from(*first) <= top && u64::from(*first) + u64::from(*pages) > top);
+        match next {
+            Some((first, pages)) => top = u64::from(*first) + u64::from(*pages),
+            None => return top >= want,
+        }
+        if top >= want {
+            return true;
+        }
+    }
+}
+
+/// Console lines, NUL-ended for the PROM's printf, kept in code pieces: `.rodata` lands past the end of the PROM's RAM copy.
+macro_rules! nt_text {
+    ($name:ident, $s:expr) => {
+        #[cfg_attr(not(test), unsafe(link_section = ".text.ovf.fn_05594.nthdata"))]
+        pub static $name: [u8; $s.len()] = *$s;
+    };
+}
+nt_text!(NO_LAYER, b"nt-handover: this image carries no ARC layer; staying with the PROM.\n\0");
+nt_text!(BAD_LAYER, b"nt-handover: the ARC layer does not match its record; staying with the PROM.\n\0");
+nt_text!(NO_RAM, b"nt-handover: the memory configuration gives no RAM under the staging area; staying with the PROM.\n\0");
+nt_text!(FULL, b"nt-handover: the saved-data record does not fit its page; staying with the PROM.\n\0");
+
+#[cfg(test)]
+mod common_tests {
+    extern crate chainload;
+    extern crate std;
+    use super::*;
+    use std::string::String;
+    use std::vec::Vec;
+
+    /// A board that keeps what the hand-over asks of it, in order.
+    struct Mock {
+        page: Option<Vec<u8>>,
+        layer: Vec<u8>,
+        ram: Vec<u8>,
+        config: u64,
+        banks: Vec<(u32, u32)>,
+        others: Vec<(u64, u64)>,
+        log: Vec<String>,
+        layer_in_ram: bool,
+    }
+
+    fn layer_bytes(n: usize) -> Vec<u8> {
+        (0..n).map(|i| (i * 7 + 3) as u8).collect()
+    }
+
+    /// The record page the installer would leave for `layer`, made with the chain loader's own writer.
+    fn page_for(layer: &[u8]) -> Vec<u8> {
+        let mut buf = std::vec![0u8; RECORD_MAX];
+        let h = chainload::saved::Header { entry: ENTRY, stack: STACK, layer_at: LAYER_PHYS, layer_len: layer.len() as u32, layer_sum: chainload::saved::sum32(layer) };
+        let mut w = chainload::saved::Writer::new(&mut buf, chainload::saved::Board::Ip35, h);
+        w.reg(0x0178_0008, 0x31).unwrap();
+        w.range(chainload::saved::Range { kind: 7, first_page: 0, pages: 0x1_0000 }).unwrap();
+        w.finish();
+        buf
+    }
+
+    impl Mock {
+        fn new(layer: &[u8]) -> Mock {
+            Mock { page: Some(page_for(layer)), layer: layer.to_vec(), ram: std::vec![0; RECORD_MAX], config: 0x31, banks: std::vec![(0, 0x1_0000)], others: std::vec![(0, 1)], log: Vec::new(), layer_in_ram: false }
+        }
+        fn said(&self, text: &'static [u8]) -> bool {
+            self.log.iter().any(|l| l.as_bytes() == &text[..text.len() - 1])
+        }
+    }
+
+    impl Board for Mock {
+        const BOARD: u8 = 27;
+        fn say(&mut self, text: &'static [u8]) {
+            assert_eq!(text[text.len() - 1], 0, "the PROM's printf wants a NUL");
+            self.log.push(String::from_utf8(text[..text.len() - 1].to_vec()).unwrap());
+        }
+        fn load_record_page(&mut self, rec: &mut [u8]) -> bool {
+            match &self.page {
+                Some(p) => {
+                    rec.copy_from_slice(&p[..rec.len()]);
+                    true
+                }
+                None => false,
+            }
+        }
+        fn load_layer(&mut self, len: u32) -> &[u8] {
+            self.log.push("load layer".into());
+            self.layer_in_ram = true;
+            &self.layer[..len as usize]
+        }
+        fn record_ram(&mut self) -> &mut [u8] {
+            self.log.push("record".into());
+            &mut self.ram
+        }
+        fn regs(&mut self, out: &mut dyn FnMut(u64, u64)) {
+            out(0x0178_0008, self.config);
+        }
+        fn ranges(&mut self, out: &mut dyn FnMut(u32, u32)) {
+            for (first, pages) in &self.banks {
+                out(*first, *pages);
+            }
+        }
+        fn others(&mut self, out: &mut dyn FnMut(u64, u64)) {
+            for (n, p) in &self.others {
+                out(*n, *p);
+            }
+        }
+        fn launch(&mut self, node: u64, position: u64, entry: u64, arg: u64) {
+            assert!(self.layer_in_ram, "launched before the layer was in RAM");
+            assert!(self.log.iter().any(|l| l == "record"), "launched before the record was written");
+            // sign-extended KSEG1 addresses, as the stub's `lui` forms them
+            assert_eq!((entry, arg), (0xffff_ffff_a041_1000, 0xffff_ffff_a041_0000));
+            self.log.push(std::format!("launch {node} {position}"));
+        }
+        fn enter(&mut self, entry: u32, arg: u32) {
+            self.log.push(std::format!("enter {entry:#x} {arg:#x}"));
+        }
+    }
+
+    fn go(m: &mut Mock) -> Outcome {
+        hand_over(m, &NO_LAYER, &BAD_LAYER, &NO_RAM, &FULL)
+    }
+
+    #[test]
+    fn the_record_it_writes_is_the_one_the_chain_loader_reads() {
+        let layer = layer_bytes(5000);
+        let mut m = Mock::new(&layer);
+        assert_eq!(go(&mut m), Outcome::Entered);
+        let r = chainload::saved::Record::parse(&m.ram).unwrap();
+        assert_eq!(r.board, 27);
+        assert_eq!((r.header.entry, r.header.stack, r.header.layer_at, r.header.layer_len), (ENTRY, STACK, LAYER_PHYS, 5000));
+        assert_eq!(r.header.layer_sum, chainload::saved::sum32(&layer));
+        assert_eq!(r.regs().collect::<Vec<_>>(), [(0x0178_0008, 0x31)]);
+        assert_eq!(r.ranges().map(|x| (x.kind, x.first_page, x.pages)).collect::<Vec<_>>(), [(7, 0, 0x1_0000)]);
+        assert_eq!(r.env().count(), 0);
+        assert_eq!(r.ram_from_zero(|k| k == 7), 256 << 20);
+    }
+
+    #[test]
+    fn the_node_is_described_as_it_is_now_not_as_the_installer_saw_it() {
+        let mut m = Mock::new(&layer_bytes(64));
+        m.config = 0x33;
+        m.banks = std::vec![(0, 0x1_0000), (0x4_0000, 0x1_0000)];
+        assert_eq!(go(&mut m), Outcome::Entered);
+        let r = chainload::saved::Record::parse(&m.ram).unwrap();
+        assert_eq!(r.regs().collect::<Vec<_>>(), [(0x0178_0008, 0x33)]);
+        assert_eq!(r.ranges().count(), 2);
+    }
+
+    #[test]
+    fn it_has_the_chain_loaders_constants() {
+        assert_eq!((RECORD_PHYS, LAYER_PHYS, LAYER_MAX), (chainload::ip27::RECORD_PHYS, chainload::ip27::LAYER_PHYS, chainload::ip27::LAYER_MAX));
+        assert_eq!(RECORD_MAX as u32, chainload::ip27::RECORD_MAX);
+        assert_eq!(ENTRY, chainload::ip35::LAYER_ENTRY);
+        assert_eq!(MEMORY_FREE, chainload::ip27::MEMORY_FREE);
+        assert_eq!(chainload::saved::MAX, RECORD_MAX);
+    }
+
+    #[test]
+    fn the_largest_record_fits_the_part_the_prom_reads() {
+        assert!(HEADER + 16 * MAX_REGS + 12 * MAX_RANGES + 2 <= READ_MAX);
+        let mut m = Mock::new(&layer_bytes(64));
+        let mut page = page_for(&layer_bytes(64));
+        // what lies past the part read does not matter to the PROM
+        for b in &mut page[READ_MAX..] {
+            *b = 0xa5;
+        }
+        m.page = Some(page);
+        assert_eq!(go(&mut m), Outcome::Entered);
+    }
+
+    #[test]
+    fn the_layer_is_in_ram_before_a_processor_is_launched_and_the_boot_processor_enters_last() {
+        let mut m = Mock::new(&layer_bytes(64));
+        m.others = std::vec![(0, 1), (0, 2), (0, 3)];
+        assert_eq!(go(&mut m), Outcome::Entered);
+        let order: Vec<&str> = m.log.iter().map(|s| s.as_str()).collect();
+        assert_eq!(order, ["load layer", "record", "launch 0 1", "launch 0 2", "launch 0 3", "enter 0xa0411000 0xa0410000"]);
+    }
+
+    #[test]
+    fn a_page_that_is_not_a_record_leaves_the_node_alone() {
+        for page in [None, Some(std::vec![0u8; RECORD_MAX]), Some(std::vec![0xffu8; RECORD_MAX])] {
+            let mut m = Mock::new(&layer_bytes(64));
+            m.page = page;
+            assert_eq!(go(&mut m), Outcome::Refused(Why::NoLayer));
+            assert!(m.said(&NO_LAYER));
+            assert_eq!(m.log.len(), 1, "{:?}", m.log);
+        }
+    }
+
+    #[test]
+    fn a_record_with_a_flipped_byte_is_not_believed() {
+        let layer = layer_bytes(64);
+        let page = page_for(&layer);
+        for i in 0..40 {
+            let mut m = Mock::new(&layer);
+            let mut bad = page.clone();
+            bad[i] ^= 0x04;
+            m.page = Some(bad);
+            assert_eq!(go(&mut m), Outcome::Refused(Why::NoLayer), "byte {i}");
+        }
+    }
+
+    #[test]
+    fn a_layer_that_does_not_add_up_is_refused_before_anything_is_written() {
+        let layer = layer_bytes(64);
+        let mut m = Mock::new(&layer);
+        m.layer[10] ^= 1;
+        assert_eq!(go(&mut m), Outcome::Refused(Why::BadLayer));
+        assert!(m.said(&BAD_LAYER));
+        assert!(!m.log.iter().any(|l| l == "record" || l.starts_with("launch") || l.starts_with("enter")), "{:?}", m.log);
+    }
+
+    #[test]
+    fn a_layer_longer_than_its_staging_area_or_elsewhere_is_refused() {
+        for (at, len) in [(LAYER_PHYS, LAYER_MAX + 1), (LAYER_PHYS, 0), (LAYER_PHYS + 0x1000, 64)] {
+            let layer = layer_bytes(64);
+            let mut m = Mock::new(&layer);
+            let mut buf = std::vec![0u8; RECORD_MAX];
+            let h = chainload::saved::Header { entry: ENTRY, stack: STACK, layer_at: at, layer_len: len, layer_sum: chainload::saved::sum32(&layer) };
+            chainload::saved::Writer::new(&mut buf, chainload::saved::Board::Ip35, h).finish();
+            m.page = Some(buf);
+            assert_eq!(go(&mut m), Outcome::Refused(Why::BadLayer), "{at:#x} {len}");
+            assert!(!m.log.iter().any(|l| l == "load layer"));
+        }
+    }
+
+    #[test]
+    fn no_ram_under_the_staging_area_is_refused_and_a_gap_counts() {
+        for banks in [std::vec![], std::vec![(0x8000, 0x8000)], std::vec![(0, 0x100)], std::vec![(0, 0x200), (0x300, 0x1_0000)]] {
+            let mut m = Mock::new(&layer_bytes(64));
+            m.banks = banks;
+            assert_eq!(go(&mut m), Outcome::Refused(Why::NoRam));
+            assert!(m.said(&NO_RAM));
+            assert!(!m.log.iter().any(|l| l == "load layer" || l == "record"));
+        }
+    }
+
+    #[test]
+    fn ranges_that_touch_cover_the_staging_area_together() {
+        assert!(covers(&[(0, 0x200), (0x200, 0x300)], NEEDED_BYTES));
+        assert!(covers(&[(0x200, 0x300), (0, 0x200)], NEEDED_BYTES));
+        assert!(!covers(&[(0, 0x44f)], NEEDED_BYTES));
+        assert!(covers(&[(0, 0x450)], NEEDED_BYTES));
+    }
+
+    #[test]
+    fn eight_ranges_fit_and_a_ninth_is_refused_not_cut() {
+        let mut m = Mock::new(&layer_bytes(64));
+        m.banks = (0..8).map(|i| (i * 0x2_0000, 0x1_0000)).collect();
+        assert_eq!(go(&mut m), Outcome::Entered);
+        assert_eq!(chainload::saved::Record::parse(&m.ram).unwrap().ranges().count(), 8);
+        let mut m = Mock::new(&layer_bytes(64));
+        m.banks = (0..9).map(|i| (i * 0x2_0000, 0x1_0000)).collect();
+        assert_eq!(go(&mut m), Outcome::Refused(Why::Full));
+        assert!(!m.log.iter().any(|l| l == "load layer" || l.starts_with("launch") || l.starts_with("enter")));
+    }
+
+    #[test]
+    fn a_page_too_small_for_the_record_is_refused() {
+        struct Tiny(Mock, Vec<u8>);
+        impl Board for Tiny {
+            const BOARD: u8 = 27;
+            fn say(&mut self, t: &'static [u8]) { self.0.say(t) }
+            fn load_record_page(&mut self, r: &mut [u8]) -> bool { self.0.load_record_page(r) }
+            fn load_layer(&mut self, l: u32) -> &[u8] { self.0.load_layer(l) }
+            fn record_ram(&mut self) -> &mut [u8] { &mut self.1 }
+            fn regs(&mut self, o: &mut dyn FnMut(u64, u64)) { self.0.regs(o) }
+            fn ranges(&mut self, o: &mut dyn FnMut(u32, u32)) { self.0.ranges(o) }
+            fn others(&mut self, o: &mut dyn FnMut(u64, u64)) { self.0.others(o) }
+            fn launch(&mut self, n: u64, p: u64, e: u64, a: u64) { self.0.launch(n, p, e, a) }
+            fn enter(&mut self, e: u32, a: u32) { self.0.enter(e, a) }
+        }
+        let mut b = Tiny(Mock::new(&layer_bytes(64)), std::vec![0u8; 40]);
+        assert_eq!(hand_over(&mut b, &NO_LAYER, &BAD_LAYER, &NO_RAM, &FULL), Outcome::Refused(Why::Full));
+        assert!(b.0.said(&FULL));
+        assert!(!b.0.log.iter().any(|l| l.starts_with("launch") || l.starts_with("enter")));
+    }
+}
+
+// ---- the board: Origin 300, 350, Fuel and Tezro
+
+/// Size of one populated bank from its lane's code: 32 MiB shifted left by the code, 0 meaning none.
+pub const fn bank_bytes(code: u64) -> u64 {
+    if code == 0 { 0 } else { 32 << 20 << code }
+}
+
+/// The `(first page, pages)` of each enabled bank: lane `l` holds its size code in bits `8l+7:8l+4` and the enables of banks
+/// `2l` and `2l+1` below; a bank starts at its number << 30, address bits 31:30 xor the swap (`chainload::ip35::banks`).
+pub fn banks(config: u64, mut out: impl FnMut(u32, u32)) {
+    let swap = (config >> 32) & 3;
+    for b in 0..8u64 {
+        let lane = config >> (8 * (b >> 1));
+        let bytes = bank_bytes(lane >> 4 & 15);
+        if lane >> (b & 1) & 1 == 0 || bytes == 0 {
+            continue;
+        }
+        let number = (b & 4) | ((b & 3) ^ swap);
+        out(((number << 30) >> 12) as u32, (bytes >> 12) as u32);
+    }
+}
+
+#[cfg(not(test))]
+mod board {
+    use super::*;
+    use crate::hw::{rd_bedrock, rd_flash8};
+
+    unsafe extern "C" {
+        #[link_name = "fn_680cc"]
+        fn printf(fmt: u64, ...) -> u64;
+        #[link_name = "fn_6b5d0"]
+        fn node_number() -> u64;
+        /// 0x3084: index writeback-invalidate of the secondary cache.
+        #[link_name = "fn_03084"]
+        fn flush_scache();
+    }
+
+    /// The node's own registers through the uncached I/O window, as the PROM's reset code reaches them.
+    const LOCAL: u64 = 0x9200_0000_0100_0000;
+    /// Uncached node memory.
+    const RAM: u64 = 0x9000_0000_0000_0000;
+    /// The boot flash through the node-local boot space.
+    const FLASH: u64 = 0x9000_0000_1800_0000;
+    const MD_MEMORY_CONFIG: u64 = LOCAL + 0x78_0008;
+    const PI1_OFFSET: u64 = 0x20_0000;
+    const CPU_NUM: u64 = 0x20;
+    const CPU_PRESENT_A: u64 = 0x40;
+    /// Where the installer leaves the record page and the layer after it: the tail of the stock payload
+    /// (`chainload::ip35::BLOB_FLASH`), outside the byte sum. Inferred to stay the slot until the packer places the layer itself.
+    const BLOB_FLASH: u64 = 0x16_8800;
+    const BOARD_IP35: u8 = 35;
+
+    pub struct Ip35;
+
+    /// The RAM page the record sits in, through the uncached window.
+    fn ram(phys: u32, len: usize) -> &'static mut [u8] {
+        unsafe { core::slice::from_raw_parts_mut((RAM + u64::from(phys)) as *mut u8, len) }
+    }
+
+    impl Board for Ip35 {
+        const BOARD: u8 = BOARD_IP35;
+        fn say(&mut self, text: &'static [u8]) {
+            unsafe { printf(text.as_ptr() as u64) };
+        }
+        fn load_record_page(&mut self, rec: &mut [u8]) -> bool {
+            for (i, b) in rec.iter_mut().enumerate() {
+                *b = unsafe { rd_flash8(FLASH + BLOB_FLASH + i as u64) };
+            }
+            true
+        }
+        fn load_layer(&mut self, len: u32) -> &[u8] {
+            // dirty lines the PROM left over the staging area would be written back over what is stored uncached next
+            unsafe { flush_scache() };
+            let dst = ram(LAYER_PHYS, len as usize);
+            for (i, b) in dst.iter_mut().enumerate() {
+                *b = unsafe { rd_flash8(FLASH + BLOB_FLASH + RECORD_MAX as u64 + i as u64) };
+            }
+            dst
+        }
+        fn record_ram(&mut self) -> &mut [u8] {
+            ram(RECORD_PHYS, RECORD_MAX)
+        }
+        fn regs(&mut self, out: &mut dyn FnMut(u64, u64)) {
+            let pa = MD_MEMORY_CONFIG & 0x0fff_ffff;
+            out(pa, unsafe { rd_bedrock(MD_MEMORY_CONFIG) });
+        }
+        fn ranges(&mut self, out: &mut dyn FnMut(u32, u32)) {
+            banks(unsafe { rd_bedrock(MD_MEMORY_CONFIG) }, |first, pages| out(first, pages));
+        }
+        /// The fitted positions but this processor's own, which PI_CPU_NUM names (software expectation: the stage reads it so).
+        fn others(&mut self, out: &mut dyn FnMut(u64, u64)) {
+            let node = unsafe { node_number() };
+            let me = unsafe { rd_bedrock(LOCAL + CPU_NUM) } & 3;
+            for position in 0..4u64 {
+                if position == me {
+                    continue;
+                }
+                let reg = LOCAL + (position >> 1) * PI1_OFFSET + CPU_PRESENT_A + 8 * (position & 1);
+                if unsafe { rd_bedrock(reg) } & 1 != 0 {
+                    out(node, position);
+                }
+            }
+        }
+        fn launch(&mut self, node: u64, position: u64, entry: u64, arg: u64) {
+            unsafe { crate::reset::launch_slave_task(node, position, entry, arg, 0, 0) };
+        }
+        fn enter(&mut self, entry: u32, arg: u32) {
+            // no cache clean-up flags: the layer runs uncached, and the secondary cache was written back before the stores
+            unsafe { crate::baseio::jump_to_program(entry as i32 as i64 as u64, arg as i32 as i64 as u64, 0, 0, 0) };
+        }
+    }
+
+    /// Called from the base I/O PROM's loader in place of loading the monitor; it returns only when it refused.
+    #[inline(never)]
+    #[unsafe(export_name = "rb_nt_handover")]
+    #[unsafe(link_section = ".text.ovf.fn_05594.nthand")]
+    pub extern "C" fn enter_layer() {
+        hand_over(&mut Ip35, &NO_LAYER, &BAD_LAYER, &NO_RAM, &FULL);
+    }
+}
+
+#[cfg(not(test))]
+pub use board::enter_layer;
+
+#[cfg(test)]
+mod tests {
+    extern crate chainload;
+    extern crate std;
+    use super::*;
+    use std::vec::Vec;
+
+    fn decode(config: u64) -> Vec<(u32, u32)> {
+        let mut v = Vec::new();
+        banks(config, |first, pages| v.push((first, pages)));
+        v
+    }
+
+    #[test]
+    fn the_banks_are_the_chain_loaders() {
+        for config in [0x31, 0x33, 0x30, 0x01, 0x0700_0000_0000_0031, 0x0000_0001_0000_0055, 0x0000_0003_5353_5353, 0x1234_5678_9abc_def0] {
+            assert_eq!(decode(config), chainload::ip35::banks(config).collect::<Vec<_>>(), "{config:#x}");
+        }
+    }
+
+    #[test]
+    fn a_256_mib_bank_zero_starts_at_page_zero_and_the_swap_moves_bank_one() {
+        assert_eq!(decode(0x31), [(0, 0x1_0000)]);
+        assert_eq!(decode(0x33), [(0, 0x1_0000), (0x4_0000, 0x1_0000)]);
+        assert_eq!(decode(0x0000_0002_0000_0033), [(0x8_0000, 0x1_0000), (0xc_0000, 0x1_0000)]);
+    }
+}

@@ -62,7 +62,7 @@ walk a stream by its own framing. `Fifo::send_stream` sends one to the command w
 GIO: the user FIFO `0x70080`), polling the FIFO level before each burst.
 
 Every word is a software expectation (what the shipped client sends), not a board measurement. Not encoded because the page does not give the
-words or their meaning: the blend function, texture state and images, fog, polygon offset, stencil, the `0x9f04` and `0x9e00` visual words, the
+words or their meaning: texture state and images, fog, polygon offset, stencil, the `0x9f04` and `0x9e00` visual words, the
 contents and destinations of the five geometry-engine tables, and the per-context image. Open: whether `0x120400` is the FIFO the packets reach
 at `0x20400` (gr4 `two-re.md`), so a caller that mixes the two should wait for idle between them; how many FIFO entries a 32-bit store takes (one
 is assumed, the cautious reading); and the swap's second half (the buffer-select write at retrace), which is not done here.

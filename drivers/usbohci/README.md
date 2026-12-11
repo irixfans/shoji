@@ -64,6 +64,6 @@ interrupt lock, disconnects the interrupt, frees the common buffers and unmaps B
 shutdown notification and both port devices. The other keyboard drivers do not unload.
 
 **Unsure.** Nothing sets the line on the Origin 300's head F yet (the HAL or ARC stage must write it, open), so the driver
-polls there; delivery was shown on a Fuel only. No key repeat, no LEDs. The bus and HID rescans have host tests; the work item, the unload and their kernel calls have never run in a guest. Run on QEMU's model only.
+polls there; delivery was shown on a Fuel only. Key repeat and the lock LEDs are `usbhid`'s and the wheel byte reaches the mouse class driver as `MOUSE_WHEEL` (host-tested; the class driver's reading of it is a software expectation). The bus and HID rescans have host tests; the work item, the unload and their kernel calls have never run in a guest. Run on QEMU's model only.
 
 **Design.** [nt4-usb.md](../../docs/designs/nt4-usb.md); notebook [ip35](../../docs/notebooks/ip35.md).

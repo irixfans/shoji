@@ -1,0 +1,31 @@
+name = "indy-serial"
+about = """Not run. Indy (iris indy_ip24, R4400SC) booting the disk its own Setup check (indy-setup) made, kept and booted as Setup left it: the answer set installs sccser.sys, the SCC serial driver, as its own service beside stock Serial (ip22/setup, drivers/sccser/oemsetup.inf from cmdlines.txt). The check reaches the logon dialog and the desktop and wants the driver's load-time loopback lines on the console: 9600 baud passes with every byte back, and 115200 is refused because the SCC's 3.672 MHz baud input makes no such rate within 3 percent, so the driver says it skipped it. iris takes a socket for channel B only, which the HAL's debugger holds, so no data is moved over a port: a pattern file test needs a socket on channel A in iris. The HAL claims the SCC's ranges so stock Serial leaves them; unknown is whether sccser's own claim of the same ranges conflicts with the HAL's, and whether the baud input arrives on RTxC or PCLK."""
+run = "tools/bootcheck/boot indy-serial"   # no INSTALLED: the first run makes the disk through indy-setup (about 15 minutes), later runs reuse it
+
+[[marker]]
+re = 'Windy HAL \(IP24 Indy\): MC rev 3, IOC 1\.3, R4400SC, Count [0-9]+ Hz'
+
+[[marker]]
+re = 'Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381'
+
+[[marker]]
+re = '1 System Processor \['
+
+# the Logon Information dialog: title bar, prompt and user name; the password field is left out because its caret blinks
+[[screen]]
+shot = "logon-dialog"
+crop = [448, 270, 384, 100]
+sha256 = "a8a992a8463d0b01e2ee49e413ce8eb0c7d9e8d398adb5f2917f3b50e9ddabe0"
+
+# the taskbar's Start button
+[[screen]]
+shot = "desktop"
+crop = [0, 997, 58, 27]
+sha256 = "9dd29190eb2986ca434ebd28df85dc8e0c327ed38a2745f28c71b8a2c5619624"
+
+# sccser's load-time loopback, printed through the HAL console like ioc3ser's: the byte count is the driver's 256-byte test
+[[marker]]
+re = 'sccser: loopback at 9600 bytes ok 00000100'
+
+[[marker]]
+re = 'sccser: loopback skipped, rate not supported'

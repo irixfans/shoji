@@ -500,7 +500,7 @@ impl Chip for Usb {
                 c.hid.poll(
                     hc,
                     &mut |e| key(Key { code: e.code, extended: e.extended, released: e.released }),
-                    &mut |e| mouse(Pointer { buttons: e.buttons, dx: e.dx, dy: e.dy }),
+                    &mut |e| mouse(Pointer { buttons: e.buttons, dx: e.dx, dy: e.dy, wheel: e.wheel }),
                 );
                 c.passes = c.passes.saturating_add(1);
                 let ports = wants_rescan(usb::root_changed(hc), c.passes, c.bus.devices().any(|d| d.is_hub()));

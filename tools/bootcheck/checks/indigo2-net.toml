@@ -1,6 +1,6 @@
 name = "indigo2-net"
-about = """Refused by tools/bootcheck/boot until it has a disk NT Setup made: it needs seeq8003.sys installed by Setup (no answer set installs it) and boot to run it on indigo2-setup's disk. The description below is what the check file asks for; it has not run. Indigo2 (iris indigo2_ip22, R4400SC, Newport) as indigo2-desktop with seeq8003.sys on the HPC3's Seeq 8003 and TCP/IP at 192.0.2.1/24 on it, and the machine's Ethernet on the host side of a private network at 192.0.2.1, as the Origin 200 and O2 net checks do. NT's ping sends ten echoes to the host with its output redirected to COM1 (NT 4.0's ping prints a line per reply and no summary, so the check wants ten reply lines); the host pings the guest ten times. Unknown, so unchecked here: how iris attaches the Seeq to a host network, and the adapter description ipconfig prints for seeq8003 (it has no INF yet), so there is no adapter blob. seeq8003.sys has never run under NT."""
-run = "IRIS=.../iris-dir tools/bootcheck/boot indigo2-net"
+about = """Indigo2 (iris indigo2_ip22, R4400SC, Newport) booting the disk indigo2-setup made (ip22/setup-indigo2), kept and booted as Setup left it, with seeq8003.sys on the HPC3's Seeq 8003, installed by the answer set's [Network] section from $OEM$\\NET\\SEEQ8003 and bound to TCP/IP at 192.168.0.2/24 with iris's built-in NAT gateway, 192.168.0.1, as the gateway. NT's ping sends ten echoes to the gateway from the Run box with its output redirected to D:\\PING.LOG, which the host reads from the kept disk afterwards. Not run. Unknown, so unchecked here: whether iris's NAT gateway answers ICMP echo, the TTL it puts on a reply (so the pattern takes any), whether `ps2 type` carries the redirect character, and the adapter description ipconfig prints for seeq8003 (so there is no adapter blob). seeq8003.sys has never run under NT."""
+run = "IRIS=.../iris-dir tools/bootcheck/boot indigo2-net"   # no INSTALLED: the first run makes the disk through indigo2-setup
 
 [[marker]]
 re = 'board Indigo2 \(IP22\), CPU R4400'
@@ -14,7 +14,7 @@ re = 'Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381'
 [[marker]]
 re = '1 System Processor \['
 
-# the stage's station address, read from the Indigo2's settings EEPROM (a block that fails its checksum gives the other line and no address)
+# the stage's station address, read from the settings block (a block that fails its checksum gives the other line and no address)
 [[marker]]
 re = '\[ip22\] station address [0-9a-f]{2}(:[0-9a-f]{2}){5}'
 
@@ -30,10 +30,7 @@ shot = "desktop"
 crop = [0, 997, 58, 27]
 sha256 = "9dd29190eb2986ca434ebd28df85dc8e0c327ed38a2745f28c71b8a2c5619624"
 
+# NT 4.0's ping prints a line per reply and no summary, so ten replies are ten lines
 [[blob]]
-name = "com1"
-re = '(Reply from 10\.77\.0\.1: bytes=32 time[<=]\d+ms TTL=64\s+){10}'
-
-[[blob]]
-name = "host"
-re = '10 packets transmitted, 10 received, 0% packet loss'
+name = "guest"
+re = '(Reply from 192\.168\.0\.1: bytes=32 time[<=]\d+ms TTL=\d+\s+){10}'

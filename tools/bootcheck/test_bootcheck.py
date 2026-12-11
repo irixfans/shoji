@@ -942,6 +942,56 @@ class O2AudioInstallCheckTest(unittest.TestCase):
         self.assertEqual(ic.check(svc, d32, {"maceaud.sys", "maceaud.dll"}, "maceaud", "maceaud.sys", "maceaud.dll")[1], [])
 
 
+class OriginAudioInstallCheckTest(unittest.TestCase):
+    BOOT = (HERE / "boot").read_text()
+    NAMES = ("origin200-audio-install", "origin2000-audio-install")
+
+    def test_the_check_files_parse_and_carry_the_screens_and_signal_the_install_needs(self):
+        for name in self.NAMES:
+            with self.subTest(name):
+                check = bc.tomllib.loads((HERE / "checks" / f"{name}.toml").read_text())
+                self.assertEqual(check["name"], name)
+                for m in check["marker"]:
+                    re.compile(m["re"])
+                self.assertIn("begin_logon", check)
+                self.assertIn("audio", check)
+                self.assertNotIn("volume", check)
+                self.assertEqual({s["shot"] for s in check["screen"]}, {"logon-dialog", "desktop"})
+                self.assertFalse([m for m in check["marker"] if "rad1:" in m["re"]], "the driver is not installed when the guest boots")
+
+    def test_the_script_is_accepted_and_ends_the_install_dialogs(self):
+        for name in self.NAMES:
+            with self.subTest(name), tempfile.TemporaryDirectory() as d:
+                r = subprocess.run([sys.executable, "-I", str(HERE / "serialtest"), "seq", str(HERE / "origin-audio-install.script"), d, str(HERE / "checks" / f"{name}.toml")],
+                                   capture_output=True, text=True, env={"PATH": "/nonexistent"})
+                self.assertEqual(r.returncode, 0, r.stderr)
+                self.assertEqual(r.stdout.count("mm-devices.ppm"), 1)
+
+    def test_boot_puts_the_driver_disk_on_the_setup_disk_and_reads_the_install_back(self):
+        self.assertIn("octane-audio-install|origin200-audio-install|origin2000-audio-install) audio_install_disk rad1; files=$audio_files ;;", self.BOOT)
+        self.assertRegex(self.BOOT, r"origin200-audio\|origin200-audio-install\) port=ip27")
+        self.assertRegex(self.BOOT, r"origin2000-audio\|origin2000-audio-install\) port=ip27")
+        self.assertIn("origin200-audio-install|origin2000-audio-install) install=1 audio_script=origin-audio-install", self.BOOT)
+        branch = self.BOOT[self.BOOT.index("elif [ $port = ip27 ]; then"):]
+        self.assertIn("install_check rad1 rad1.sys rad1.dll", branch[:branch.index('elif [ "$serial" = net ]')])
+
+
+class OriginSerialCheckTest(unittest.TestCase):
+    BOOT = (HERE / "boot").read_text()
+
+    def test_boot_puts_the_pattern_on_d_and_the_one_node_origin_2000_starts_its_batch_from_the_run_value(self):
+        self.assertIn('origin200-serial) "$here/serialtest" pattern "$out" >/dev/null; files=/o/PAT.BIN ;;', self.BOOT)
+        self.assertIn("""bench_batch "$out/BENCH.BAT" 'D:\\SERIAL.BAT'; batch=1; files="/o/PAT.BIN /o/SERIAL.BAT" ;;""", self.BOOT)
+
+    def test_the_batch_the_run_value_starts_finds_com1_and_moves_the_pattern_both_ways(self):
+        with tempfile.TemporaryDirectory() as d:
+            r = subprocess.run([sys.executable, "-I", str(HERE / "serialtest"), "batch", d], capture_output=True, text=True)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            text = pathlib.Path(d, "SERIAL.BAT").read_text()
+        for want in ("SERIALCOMM", r"copy d:\pat.bin %P%", r"copy %P% d:\rx9600.bin", r"fc /b d:\rx115200.bin d:\pat.bin>%P%"):
+            self.assertIn(want, text)
+
+
 class IndyAudioInstallCheckTest(unittest.TestCase):
     TOML = HERE / "checks" / "indy-audio-install.toml"
     SCRIPT = HERE / "indy-audio-install.script"
@@ -1268,15 +1318,15 @@ class BenchWiringTest(unittest.TestCase):
             self.assertEqual(r.returncode, 0, r.stderr)
             self.assertEqual(f.read_bytes(), b"@echo off\r\nD:\\stopdesk.exe\r\n")
 
-    def test_the_dump_and_profile_checks_start_from_bench_bat_and_only_the_crash_settings_are_edited(self):
+    def test_the_dump_and_profile_checks_start_from_bench_bat_and_no_hive_is_edited(self):
         self.assertIn('bench_put ${batch:+/o/BENCH.BAT} $files', self.BOOT)
-        call = next(l for l in self.BOOT.splitlines() if "bootcheck/exedisk" in l)
-        self.assertNotIn("$exe", call)
-        self.assertNotIn("proftest.exe", call)
-        text = (HERE / "exedisk").read_text()
-        self.assertNotIn("hivex", text)
-        self.assertNotIn("software", text)
-        self.assertIn("CrashDumpEnabled", text)
+        self.assertNotIn("exedisk", self.BOOT)
+        self.assertFalse((HERE / "exedisk").exists())
+
+    def test_the_dump_check_asks_for_a_setup_disk_made_with_the_crash_dump_inf(self):
+        self.assertIn("origin200-dump) check=origin200-desktop; dump_check=1; export SETUP_CRASHDUMP=1 ;;", self.BOOT)
+        self.assertIn("CRASHDUMP=${SETUP_CRASHDUMP:-}", self.BOOT)
+        self.assertIn("tools/ntsetup/bench/dumpon.inf", self.BOOT)
 
     def test_bench_put_copies_to_the_root_of_d_without_touching_a_hive(self):
         body = re.search(r"^bench_put\(\) \{\n.*?^\}\n", self.BOOT, re.S | re.M).group(0)
@@ -1432,13 +1482,13 @@ class PicBedrockLineTest(unittest.TestCase):
                     line = f"PIC at widget 15, Bedrock at widget {widget} (read from its widget control register), IOC4 console at 0xc3600380"
                     self.assertTrue(bc.re.search(m["re"], line), f"{path.name}: {widget}")
                 self.assertFalse(bc.re.search(m["re"], "PIC at widget 15, Bedrock at widget 0xa (assumed), IOC4 console at 0xc3600380"), path.name)
-        self.assertEqual(found, 10)
+        self.assertEqual(found, 14)
 
 
 class Onyx350VgaTest(unittest.TestCase):
     def test_the_vga_is_in_head_1_since_qemus_usb_card_has_head_0s_device_2(self):
         boot = (HERE / "boot").read_text()
-        self.assertIn("onyx350-prom-desktop) machine=onyx350,topology=onyx350-ip53,nodes=1 smp=4 mem=8G vgabus=pic-pic-head-1.0", boot)
+        self.assertIn("onyx350-prom-desktop|onyx350-net|onyx350-serial) machine=onyx350,topology=onyx350-ip53,nodes=1 smp=4 mem=8G vgabus=pic-pic-head-1.0", boot)
         res = [m["re"] for m in bc.tomllib.loads((HERE / "checks" / "onyx350-prom-desktop.toml").read_text())["marker"]]
         self.assertIn("PIC head 1 device 2: 1234:1111 class 030000", res)
 
@@ -1588,25 +1638,28 @@ class Origin350MpTest(unittest.TestCase):
             re.compile(m["re"])
         self.assertIn("PerServer", (HERE / ".." / ".." / "ip35" / "setup-server" / "winnt.sif").read_text())
 
-    SERVER_ORIGINS = ["origin200-server-setup", "origin2000-server-setup", "origin2000-mp2-server-setup",
-                      "origin200-server-desktop", "origin2000-server-desktop", "origin2000-mp4-server-desktop"]
+    SERVER_ORIGINS = ["origin200-server-setup", "origin2000-server-setup", "origin2000-mp2-server-setup", "rad4-server-setup", "origin2000-rad4km-server-setup",
+                      "origin2000-rad4km-mp2-server-setup", "origin200-server-desktop", "origin2000-server-desktop", "origin2000-mp4-server-desktop"]
 
     def test_the_origin_200_and_2000_server_checks_are_wired_to_the_server_cd(self):
         self.assertRegex(self.BOOT, r"origin200-server-setup\|origin2000-server-setup\|origin2000-mp2-server-setup\) echo \"\$NT_KITS/[^\"]*NTSVR40C\.iso\"")
+        self.assertRegex(self.BOOT, r"rad4-server-setup\|origin2000-rad4km-server-setup\|origin2000-rad4km-mp2-server-setup\) echo \"\$NT_KITS/[^\"]*NTSVR40C\.iso\"")
         for name in self.SERVER_ORIGINS:
             check = bc.tomllib.loads((HERE / "checks" / f"{name}.toml").read_text())
             self.assertEqual(check["run"], f"tools/bootcheck/boot {name}")
             self.assertIn(name, self.BOOT)
             for m in check["marker"]:
                 re.compile(m["re"])
-        for src in ("setup-server", "setup-vga-server", "setup-mp-server"):
+        for src in ("setup-server", "setup-vga-server", "setup-mp-server", "setup-rad4-server", "setup-rad4km-server", "setup-rad4km-mp-server"):
             self.assertIn("SERVERNT", (HERE / ".." / ".." / "ip27" / src / "winnt.sif").read_text())
 
     def test_each_server_setup_check_builds_its_oem_tree_from_the_directory_it_installs_from(self):
         # setup_dir() feeds mkoem and setup_src() names the answer files; the default branch is the Workstation tree
         funcs = "\n".join(re.search(rf"^{f}\(\) \{{.*?^\}}", self.BOOT, re.S | re.M).group(0) for f in ("setup_dir", "setup_src"))
         for name, src in (("origin200-server-setup", "ip27/setup-server"), ("origin2000-server-setup", "ip27/setup-vga-server"),
-                          ("origin2000-mp2-server-setup", "ip27/setup-mp-server")):
+                          ("origin2000-mp2-server-setup", "ip27/setup-mp-server"), ("rad4-server-setup", "ip27/setup-rad4-server"),
+                          ("origin2000-rad4km-server-setup", "ip27/setup-rad4km-server"), ("origin2000-rad4km-mp2-server-setup", "ip27/setup-rad4km-mp-server"),
+                          ("origin2000-rad4km-setup", "ip27/setup-rad4km"), ("origin2000-rad4km-mp2-setup", "ip27/setup-rad4km-mp"), ("origin2000-impact-setup", "ip27/setup-impact")):
             out = subprocess.run(["bash", "-c", f'repo=/r\n{funcs}\nsetup_dir "$1"; setup_src "$1"', "bash", name],
                                  capture_output=True, text=True, check=True).stdout.split()
             self.assertEqual(out, [f"/r/{src}", src], name)
@@ -1667,8 +1720,9 @@ class SetupDirTest(unittest.TestCase):
 
     def test_the_microsoft_display_dll_is_never_shipped_under_another_name(self):
         oem = (self.REPO / "ip27/setup-rad4/txtsetup.oem").read_text()
-        self.assertNotRegex(oem, r"(?m)^dll\s*=")
-        self.assertIn('InstalledDisplayDrivers, REG_MULTI_SZ, "framebuf"', oem)
+        self.assertRegex(oem, r"(?m)^dll = d1, rad4disp\.dll$")
+        self.assertIn('InstalledDisplayDrivers, REG_MULTI_SZ, "rad4disp"', oem)
+        self.assertNotIn("framebuf", oem)
         self.assertNotIn("RAD4.DLL", (self.REPO / "ip27/setup-rad4/manifest.toml").read_text())
         self.assertNotRegex(self.BOOT, r"cp\s+framebuf\.dll")
 
@@ -1765,16 +1819,18 @@ class Origin2000SerialTest(unittest.TestCase):
         self.assertEqual(serial, "peer")
         self.assertEqual(self.fixture("origin200-serial")[2], "1")
 
-    def test_the_check_file_has_the_two_rounds_each_way_and_the_logon_screens_of_the_800x600_desktop(self):
-        c, e = self.toml("origin2000-serial"), self.toml("origin350-serial")
+    def test_the_check_file_has_the_two_rounds_each_way_and_the_logon_screens_of_the_setup_disk(self):
+        c, e = self.toml("origin2000-serial"), self.toml("origin2000-setup")
         for m in c["marker"]:
             re.compile(m["re"])
         self.assertEqual([m["re"] for m in c["marker"]][1:], [m["re"] for m in self.toml("origin200-serial")["marker"]])
         pat = [x for x in c["blob"] if x.get("length") == 4096]
         self.assertEqual(len(pat), 4)
         self.assertEqual({x["sha256"] for x in pat}, {hashlib.sha256(st.pattern()).hexdigest()})
-        for k in ("screen", "begin_logon"):
-            self.assertEqual(c[k], e[k], k)
+        # the disk is origin2000-setup's, so its logon, desktop and Begin Logon screens are that check's
+        for k in ("logon-dialog", "desktop"):
+            self.assertEqual([g for g in c["screen"] if g["shot"] == k], [g for g in e["screen"] if g["shot"] == k], k)
+        self.assertEqual(c["begin_logon"], e["begin_logon"])
 
     def test_the_batch_file_runs_what_origin_350_types_and_every_wait_follows_a_read(self):
         lines = st.batch().decode().split("\r\n")[:-1]
@@ -2281,7 +2337,8 @@ class SetupInputsOnTheRepoTest(unittest.TestCase):
     CHECKS = ["origin200-setup", "origin200-mp-setup", "rad4-setup", "origin2000-setup", "origin2000-mp2-setup", "origin300-setup", "origin300-usb-setup", "origin300-server-setup",
               "origin200-server-setup", "origin2000-server-setup", "origin2000-mp2-server-setup", "o2-setup", "o2-16-setup", "o2-32-setup", "o2-server-setup", "indy-setup", "indigo2-setup",
               "origin350-setup", "origin350-up-setup", "origin350-server-setup", "tezro-setup", "tezro-up-setup", "tezro-server-setup", "onyx350-setup", "onyx350-up-setup",
-              "onyx350-server-setup", "fuel-setup", "fuel-vpro-setup", "tezro-vpro-up-setup", "onyx350-vpro-up-setup"]
+              "onyx350-server-setup", "fuel-setup", "fuel-vpro-setup", "tezro-vpro-up-setup", "onyx350-vpro-up-setup",
+              "rad4-server-setup", "origin2000-rad4km-setup", "origin2000-rad4km-server-setup", "origin2000-rad4km-mp2-setup", "origin2000-rad4km-mp2-server-setup", "origin2000-impact-setup"]
     CHECKS += ["octane-setup", "octane2-setup", "octane-vga-setup", "octane2-vga-setup", "octane-vga-mp-setup"]
 
     def setUp(self):
@@ -2290,8 +2347,8 @@ class SetupInputsOnTheRepoTest(unittest.TestCase):
         self.root = pathlib.Path(tmp.name)
         for sub in ("drivers", "hals", "tests"):
             (self.root / "build" / sub).mkdir(parents=True)
-        for name in ("ioc3kbd.sys", "ioc4kbd.sys", "bcm570x.sys", "ioc4ser.sys", "usbohci.sys", "ioc3ser.sys", "odsy.sys", "odsy.dll", "odsygl.dll", "ql12160.sys", "macekbd.sys", "rad4.sys", "crime.sys", "crime.dll", "newport.sys", "newport.dll", "wd33c93.sys",
-                     "ioc3net.sys", "crimegl.dll", "newptgl.dll", "maceser.sys", "sccser.sys", "rad1.sys", "rad1.dll", "mgras.sys", "mgras.dll"):
+        for name in ("ioc3kbd.sys", "ioc4kbd.sys", "bcm570x.sys", "ioc4ser.sys", "usbohci.sys", "ioc3ser.sys", "odsy.sys", "odsy.dll", "odsygl.dll", "ql12160.sys", "macekbd.sys", "rad4.sys", "rad4disp.dll", "crime.sys", "crime.dll", "newport.sys", "newport.dll", "wd33c93.sys",
+                     "ioc3net.sys", "crimegl.dll", "newptgl.dll", "maceser.sys", "sccser.sys", "seeq8003.sys", "rad1.sys", "rad1.dll", "mgras.sys", "mgras.dll", "bochsvga.sys"):
             (self.root / "build/drivers" / name).write_text(name)
         for port in ("ip22", "ip27", "ip30", "ip32", "ip35"):
             (self.root / "build/hals" / f"{port}.dll").write_text(port)
@@ -2320,10 +2377,12 @@ class SetupInputsOnTheRepoTest(unittest.TestCase):
                 self.assertIn(f"build:hal {hal}", lines)
                 self.assertTrue(any(l.startswith("stage ") for l in lines))
 
-    def test_the_indigo2_key_is_its_own_though_it_installs_from_the_indy_answer_set(self):
+    def test_the_indigo2_key_is_its_own_and_hashes_its_own_answer_set(self):
         indy, indigo2 = self.inputs("indy-setup").stdout, self.inputs("indigo2-setup").stdout
         self.assertNotEqual(indy, indigo2)
-        self.assertEqual([l for l in indy.splitlines() if "ip22/setup/" in l], [l for l in indigo2.splitlines() if "ip22/setup/" in l])
+        self.assertTrue([l for l in indy.splitlines() if "ip22/setup/" in l])
+        self.assertFalse([l for l in indigo2.splitlines() if "ip22/setup/" in l])
+        self.assertTrue([l for l in indigo2.splitlines() if "ip22/setup-indigo2/" in l])
         self.assertIn("machine=indigo2_ip22", indigo2)
         self.assertIn("newport,indigo2", [l for l in indigo2.splitlines() if l.startswith("stage ")][0])
 
@@ -2331,11 +2390,12 @@ class SetupInputsOnTheRepoTest(unittest.TestCase):
         want = hashlib.sha256((HERE.parent / "ntsetup/bench/bench.inf").read_bytes()).hexdigest()
         self.assertIn(f"{want}  tools/ntsetup/bench/bench.inf", self.inputs("origin200-setup").stdout.splitlines())
 
-    def test_the_rad4_runs_under_the_cds_framebuf_so_only_its_miniport_is_hashed(self):
+    def test_the_rad4_hashes_its_miniport_and_its_own_display_dll_and_no_stand_in(self):
         lines = self.inputs("rad4-setup").stdout.splitlines()
         self.assertFalse(any("rad4.dll" in l for l in lines))
         self.assertIn("build:rad4.sys " + hashlib.sha256(b"rad4.sys").hexdigest(), lines)
-        self.assertIn("build:display " + hashlib.sha256(b"rad4.sys").hexdigest(), lines)
+        self.assertIn("build:rad4disp.dll " + hashlib.sha256(b"rad4disp.dll").hexdigest(), lines)
+        self.assertFalse(any(l.startswith(("build:display", "build:kbd")) for l in lines))
 
     def test_a_caller_hal_replaces_the_default_in_the_key(self):
         (self.root / "other.dll").write_text("a HAL under test")
@@ -2363,8 +2423,9 @@ class SetupProfileTest(unittest.TestCase):
         return dict(l.split("=", 1) for l in out.splitlines())
 
     def test_the_origin_200_and_2000_checks(self):
-        vga = "-device VGA,romfile=,addr=5,vgamem_mb=1"
+        vga = "-device VGA,romfile=,addr=5"
         o2k = "origin2000,topology=origin2000-deskside,nodes=%d,baseio-preset=io6g"
+        km = "-device sgi-pci-carrier,slot=io2,id=io2 -device psitech-rad4,bus=io2.0,addr=0,product=rad4-km"
         want = {
             "origin200-setup": ("origin200", "", 1, "128M", vga, "ip27"),
             "origin200-server-setup": ("origin200", "", 1, "128M", vga, "ip27"),
@@ -2374,12 +2435,32 @@ class SetupProfileTest(unittest.TestCase):
             "origin2000-server-setup": (o2k % 1, ",origin2000", 1, "128M", vga, "ip27,origin2000"),
             "origin2000-mp2-setup": (o2k % 2, ",origin2000", 2, "256M", vga, "ip27,origin2000"),
             "origin2000-mp2-server-setup": (o2k % 2, ",origin2000", 2, "256M", vga, "ip27,origin2000"),
+            "rad4-server-setup": ("origin200", "", 1, "128M", "-device psitech-rad4,addr=5", "ip27"),
+            "origin2000-rad4km-setup": (o2k % 1, ",origin2000", 1, "128M", km, "ip27,origin2000"),
+            "origin2000-rad4km-server-setup": (o2k % 1, ",origin2000", 1, "128M", km, "ip27,origin2000"),
+            "origin2000-rad4km-mp2-setup": (o2k % 2, ",origin2000", 2, "256M", km, "ip27,origin2000"),
+            "origin2000-rad4km-mp2-server-setup": (o2k % 2, ",origin2000", 2, "256M", km, "ip27,origin2000"),
+            "origin2000-impact-setup": (o2k % 1, ",origin2000", 1, "128M", "-device sgi-mgras,slot=io3,product=si", "ip27,origin2000"),
         }
         for check, (machine, features, smp, mem, card, stage) in want.items():
             with self.subTest(check):
                 p = self.profile(check)
                 self.assertEqual((p["port"], p["board"], p["machine"], p["nfeatures"], int(p["ssmp"]), p["smem"], p["isp"], p["scsi"], p["card"], p["stage"]),
                                  ("ip27", "ip27", machine, features, smp, mem, "", "bus=scsi.0", card, stage))
+
+    def test_no_origin_check_shrinks_the_vga_cards_frame_buffer_to_fit_a_device_window(self):
+        # the HAL places the card's 16 MiB BAR0 through a Hub big window, as it does the RAD4's BAR2
+        for n, line in enumerate(self.BOOT.splitlines(), 1):
+            if "-device VGA" in line and ("port=ip27" in line or "addr=5" in line and "bus=" not in line):
+                self.assertNotIn("vgamem_mb", line, f"boot:{n}")
+
+    def test_no_octane_check_shrinks_the_vga_cards_frame_buffer_either(self):
+        # the Octane HAL maps the card's 16 MiB BAR0 through a wired page (ip30/hal/src/bigbar.rs)
+        lines = [n for n, line in enumerate(self.BOOT.splitlines(), 1) if "-device VGA,bus=pci," in line]
+        self.assertGreaterEqual(len(lines), 8)
+        for n, line in enumerate(self.BOOT.splitlines(), 1):
+            if "-device VGA,bus=pci," in line:
+                self.assertNotIn("vgamem_mb", line, f"boot:{n}")
 
     def test_the_origin_300_checks_read_the_stage_features_from_the_environment(self):
         for check in ("origin300-setup", "origin300-server-setup"):
@@ -2435,7 +2516,7 @@ class Origin200MpSetupDiskTest(SetupDiskTest):
     TOML = "tools/bootcheck/checks/origin200-mp-setup.toml"
 
     def test_the_key_reads_the_real_answer_file_directory(self):
-        self.assertEqual(sorted(p.name for p in (HERE.parent.parent / "ip27/setup-vga-mp").iterdir()), ["manifest.toml", "txtsetup.oem", "winnt.sif"])
+        self.assertEqual(sorted(p.name for p in (HERE.parent.parent / "ip27/setup-vga-mp").iterdir()), ["cmdlines.txt", "inf", "installed.toml", "manifest.toml", "txtsetup.oem", "winnt.sif"])
 
 
 class VerdictTest(unittest.TestCase):
@@ -2546,7 +2627,9 @@ class Origin200MpSetupTest(unittest.TestCase):
         name = "SGI Origin 200 (IP27) Multiprocessor"
         self.assertIn(f'SGI_IP27_MP = "{name}", SGI_IP27_MP', oem)
         self.assertIn(f'ComputerType = "{name}", OEM', sif)
-        self.assertNotIn("[Files.display", oem)
+        # QEMU's VGA card is the display, under bochsvga.sys and no other display file
+        self.assertEqual(oem.count("[Files.display"), 1)
+        self.assertIn("[Files.display.BOCHSVGA]", oem)
 
     def test_proof_and_gate_print(self):
         p = self.run_bootcheck("proof", str(self.CHECK), "/o/shot")
@@ -2596,6 +2679,15 @@ class Ip27DispatchTest(unittest.TestCase):
         "origin200-mp-desktop": "origin200-mp-setup", "origin200-mp-prom-desktop": "origin200-mp-setup",
         "onyx2-desktop": "origin2000-setup",
         "onyx2-kona-desktop": "onyx2-setup", "onyx2-kona-gdi-scene": "onyx2-setup", "onyx2-kona-stop": "onyx2-setup",
+        "origin200-server-desktop": "rad4-server-setup",
+        "origin2000-desktop": "origin2000-rad4km-setup", "origin2000-prom-desktop": "origin2000-rad4km-setup", "origin2000-rad4-gdi-scene": "origin2000-rad4km-setup",
+        "origin2000-server-desktop": "origin2000-rad4km-server-setup",
+        "origin2000-mp2-desktop": "origin2000-rad4km-mp2-setup", "origin2000-mp2-prom-desktop": "origin2000-rad4km-mp2-setup", "origin2000-mp4-desktop": "origin2000-rad4km-mp2-setup",
+        "origin2000-mp4-server-desktop": "origin2000-rad4km-mp2-server-setup",
+        "origin2000-impact-desktop": "origin2000-impact-setup", "origin2000-impact-gdi-scene": "origin2000-impact-setup",
+        "origin2000-impact-gl-scene": "origin2000-impact-setup", "origin2000-impact-stop": "origin2000-impact-setup",
+        "origin200-net": "origin200-setup", "origin200-serial": "origin200-setup", "origin200-audio-install": "origin200-setup",
+        "origin2000-net": "origin2000-setup", "origin2000-serial": "origin2000-setup", "origin2000-audio-install": "origin2000-rad4km-setup",
     }
     REWRITTEN = ("origin200-os-type", "origin200-dump", "origin200-profile")
 
@@ -2607,9 +2699,17 @@ class Ip27DispatchTest(unittest.TestCase):
                 out.add(n)
         return out
 
-    def run_for(self, check, repo=None, checks=None):
+    def run_for(self, check, repo=None, checks=None, install_disk=False, provenance=False):
         with tempfile.TemporaryDirectory() as d:
             d = pathlib.Path(d)
+            env = dict(os.environ)
+            env.pop("INSTALL_DISK", None)
+            if install_disk:
+                (d / "run").mkdir()
+                (d / "run/big.img").write_text("")
+                if provenance:
+                    (d / "run/provenance.toml").write_text("recorded = true\n")
+                env["INSTALL_DISK"] = str(d / "run/big.img")
             r = repo
             if r is None:
                 r = d / "repo"
@@ -2621,7 +2721,7 @@ class Ip27DispatchTest(unittest.TestCase):
             (here / "checks").mkdir(parents=True)
             for n in (checks if checks is not None else set(self.MAPPED.values())):
                 (here / "checks" / f"{n}.toml").write_text("")
-            return subprocess.run(["bash", "-c", f'repo={r} here={here}\n{self.FUNCS}ip27_setup_for {check} && echo "setup=$setup_check"'], capture_output=True, text=True)
+            return subprocess.run(["bash", "-c", f'repo={r} here={here}\n{self.FUNCS}ip27_setup_for {check} && echo "setup=$setup_check"'], capture_output=True, text=True, env=env)
 
     def test_each_mapped_check_boots_the_setup_check_that_made_its_display(self):
         for check, setup in self.MAPPED.items():
@@ -2653,14 +2753,27 @@ class Ip27DispatchTest(unittest.TestCase):
         self.assertEqual(r.returncode, 2)
         self.assertIn("is not an Origin 200", r.stderr)
 
-    def test_what_no_setup_installs_yet_is_refused_and_says_which_driver(self):
-        for check, word in (("origin200-net", "ioc3net"), ("origin2000-serial", "serial driver"), ("origin2000-audio-bus1", "RAD1"),
-                            ("origin2000-desktop", "RAD4-KM"), ("origin2000-mp2-desktop", "SGI_IP27_MP"), ("origin2000-impact-stop", "mgras.sys"),
-                            ("origin200-server-desktop", "Server Setup")):
+    def test_an_audio_check_is_refused_without_its_install_disk_and_names_the_check_that_makes_it(self):
+        for check, maker in (("origin200-audio", "origin200-audio-install"), ("origin2000-audio", "origin2000-audio-install"), ("origin2000-audio-bus1", "origin2000-audio-install")):
             with self.subTest(check):
                 r = self.run_for(check)
                 self.assertEqual(r.returncode, 2)
-                self.assertIn(word, r.stderr)
+                self.assertIn(f"run {maker}, then INSTALL_DISK=", r.stderr)
+
+    def test_an_audio_check_boots_only_an_install_disk_with_its_provenance(self):
+        for check in ("origin200-audio", "origin2000-audio", "origin2000-audio-bus1"):
+            with self.subTest(check):
+                r = self.run_for(check, install_disk=True)
+                self.assertEqual(r.returncode, 2)
+                self.assertIn("provenance.toml", r.stderr)
+                r = self.run_for(check, install_disk=True, provenance=True)
+                self.assertEqual((r.returncode, r.stdout.strip()), (0, "setup="), r.stderr)
+
+    def test_the_net_and_serial_checks_boot_the_disk_made_under_the_display_they_run_with(self):
+        for check in ("origin200-net", "origin200-serial", "origin2000-net", "origin2000-serial"):
+            about = tomllib.loads((CHECKS / f"{check}.toml").read_text())["about"]
+            self.assertIn("ioc3ser.sys", about, check)
+            self.assertIn(f"origin200{'0' if '2000' in check else ''}-setup made", about, check)
 
     def test_a_setup_check_without_its_check_file_or_answer_set_is_refused_naming_it(self):
         r = self.run_for("origin200-desktop", checks=set())
@@ -2674,7 +2787,8 @@ class Ip27DispatchTest(unittest.TestCase):
 
     def test_on_the_repository_the_rad4_and_vga_setups_exist_and_the_onyx2_one_is_refused_until_it_does(self):
         repo = HERE.parent.parent
-        for check, setup in (("origin200-desktop", "rad4-setup"), ("origin200-mp-prom-desktop", "origin200-mp-setup"), ("onyx2-desktop", "origin2000-setup")):
+        for check, setup in (("origin200-desktop", "rad4-setup"), ("origin200-mp-prom-desktop", "origin200-mp-setup"), ("onyx2-desktop", "origin2000-setup"),
+                             ("origin2000-mp4-server-desktop", "origin2000-rad4km-mp2-server-setup"), ("origin2000-impact-stop", "origin2000-impact-setup")):
             r = self.run_for(check, repo=repo, checks={p.stem for p in CHECKS.glob("*.toml")})
             self.assertEqual((r.returncode, r.stdout.strip()), (0, f"setup={setup}"), (check, r.stderr))
         if not (repo / "ip27/setup-onyx2/manifest.toml").exists():
@@ -2801,11 +2915,9 @@ class SetupDiskBranchTest(unittest.TestCase):
         self.assertIn(b"D:\\os_type.exe irix /y /stage >>D:\\OSTYPE.LOG", bat)
         self.assertIn("bench_put /o/BENCH.BAT /o/os_type.exe", log)
 
-    def test_only_the_dump_check_edits_the_registry_and_it_marks_its_copy_of_the_provenance_first(self):
+    def test_the_dump_check_edits_no_registry(self):
         r, log, _, _, _ = self.run_branch("origin200-desktop", "rad4-setup", dump="1")
-        ctr = [l for l in log if l.startswith("ctr")]
-        self.assertEqual(len(ctr), 1)
-        self.assertEqual(ctr[0], "ctr python3 -I /src/tools/bootcheck/exedisk /o/disk/big.img@@12320 /o/disk/provenance.toml")
+        self.assertEqual([l for l in log if l.startswith("ctr")], [])
 
     def test_nothing_here_calls_devrefresh_or_bigdisk_or_copies_a_microsoft_file(self):
         for word in ("devrefresh", "bigdisk", "FRAMEBUF", "framebuf", "refresh_args"):
@@ -2835,9 +2947,10 @@ class Ip22Ip32DispatchTest(unittest.TestCase):
     BOOT = (HERE / "boot").read_text()
     FUNCS = boot_funcs("setup_src", "ip22_ip32_setup_for")
     MAPPED = {
-        "indy-desktop": "indy-setup", "indy-prom-desktop": "indy-setup", "indy-restart": "indy-setup", "indy-gdi-scene": "indy-setup",
+        "indy-desktop": "indy-setup", "indy-prom-desktop": "indy-setup", "indy-serial": "indy-setup", "indy-restart": "indy-setup", "indy-gdi-scene": "indy-setup",
         "indy-gl-scene": "indy-setup", "indy-stop": "indy-setup", "indy-audio-install": "indy-setup",
         "indigo2-desktop": "indigo2-setup", "indigo2-prom-desktop": "indigo2-setup",
+        "indy-net": "indy-setup", "indigo2-net": "indigo2-setup",
         "o2-desktop": "o2-setup", "o2-prom-desktop": "o2-setup", "o2-audio-install": "o2-setup",
         "o2-gdi-scene-8": "o2-setup", "o2-stop": "o2-setup", "o2-gdi-scene-16": "o2-16-setup",
         "o2-gdi-scene-32": "o2-32-setup", "o2-gl-scene": "o2-32-setup", "o2-gl-tri": "o2-32-setup",
@@ -2856,7 +2969,7 @@ class Ip22Ip32DispatchTest(unittest.TestCase):
             r, here = d / "repo", d / "here"
             (here / "checks").mkdir(parents=True)
             if answers:
-                for setup in ("indy-setup", "o2-setup", "o2-16-setup", "o2-32-setup"):
+                for setup in ("indy-setup", "indigo2-setup", "o2-setup", "o2-16-setup", "o2-32-setup"):
                     src = subprocess.run(["bash", "-c", self.FUNCS + f"setup_src {setup}"], capture_output=True, text=True).stdout.strip()
                     (r / src).mkdir(parents=True, exist_ok=True)
                     (r / src / "manifest.toml").write_text("")
@@ -3080,9 +3193,10 @@ class Onyx2SetupWiringTest(unittest.TestCase):
                              "card": "-device sgi-kona,slot=io3,product=ir3", "stage": "ip27,origin2000,kona-display"})
 
     def test_the_display_it_hashes_into_the_key_is_kona_sys_and_the_branch_checks_the_installed_display(self):
-        self.assertIn("onyx2-setup) f=$BUILD/drivers/kona.sys", self.BOOT)
+        self.assertIn("build:kona.sys", (HERE.parent.parent / "ip27/setup-onyx2/manifest.toml").read_text())
+        self.assertNotIn("onyx2-setup) f=$BUILD/drivers/kona.sys", self.BOOT, "the display is named by its manifest, not by a role")
         self.assertIn('[ $check != onyx2-setup ] || ctr sh /src/tools/ntsetup/checkdisplay /o/media/disk.raw kona', self.BOOT)
-        self.assertIn('[ $check != onyx2-setup ] || displaysys=$BUILD/drivers/kona.sys', self.BOOT)
+        self.assertNotIn("displaysys=$BUILD/drivers/kona.sys", self.BOOT)
 
     def test_boot_runs_it_as_a_setup_check_and_asks_for_no_installed_disk(self):
         self.assertRegex(self.BOOT, r"case \$check in origin200-setup\|origin200-mp-setup\|rad4-setup\|onyx2-setup\|")
@@ -3091,48 +3205,6 @@ class Onyx2SetupWiringTest(unittest.TestCase):
             r = subprocess.run(["bash", str(HERE / "boot"), "onyx2-setup"], env=env, capture_output=True, text=True)
             self.assertNotEqual(r.returncode, 0)
             self.assertNotIn("INSTALLED", r.stderr)
-
-
-class ExediskMarkTest(unittest.TestCase):
-    """exedisk marks the run's copy of a Setup disk's provenance unrecorded, whatever it said, and leaves every other line."""
-    def load(self):
-        loader = importlib.machinery.SourceFileLoader("exedisk", str(HERE / "exedisk"))
-        mod = importlib.util.module_from_spec(importlib.util.spec_from_loader("exedisk", loader))
-        loader.exec_module(mod)
-        return mod
-
-    PROV = '# written by tools/ntsetup/setupcache\nrecorded = true\nkey = "abc"\ncheck = "rad4-setup"\ninputs = \'\'\'\nrecorded = not a key\n\'\'\'\n'
-
-    def test_a_recorded_provenance_becomes_unrecorded_with_the_reason_and_keeps_the_rest(self):
-        with tempfile.TemporaryDirectory() as d:
-            p = pathlib.Path(d, "provenance.toml")
-            p.write_text(self.PROV)
-            self.load().mark_unrecorded(p)
-            got = tomllib.loads(p.read_text())
-            self.assertIs(got["recorded"], False)
-            self.assertIn("CrashDumpEnabled", got["unrecorded_reason"])
-            self.assertEqual((got["key"], got["check"]), ("abc", "rad4-setup"))
-            self.assertIn("recorded = not a key", got["inputs"])
-            self.assertTrue(p.read_text().startswith("# written by tools/ntsetup/setupcache\n"))
-
-    def test_a_second_mark_leaves_one_pair(self):
-        with tempfile.TemporaryDirectory() as d:
-            p = pathlib.Path(d, "provenance.toml")
-            p.write_text(self.PROV)
-            mod = self.load()
-            mod.mark_unrecorded(p)
-            mod.mark_unrecorded(p)
-            self.assertEqual(p.read_text().count("unrecorded_reason = "), 1)
-            self.assertIs(tomllib.loads(p.read_text())["recorded"], False)
-
-    def test_the_verdict_on_a_marked_provenance_is_unrecorded_not_ok(self):
-        with tempfile.TemporaryDirectory() as d:
-            p = pathlib.Path(d, "provenance.toml")
-            p.write_text(self.PROV)
-            self.load().mark_unrecorded(p)
-            recorded, problems = bc.provenance_state(str(p))
-            self.assertEqual((recorded, problems), (False, []))
-            self.assertEqual(bc.verdict([], recorded), ("unrecorded", bc.EXIT_UNRECORDED))
 
 
 class OriginSetupAnswerSetsTest(unittest.TestCase):
@@ -3369,6 +3441,7 @@ class Ip35Ip30DispatchTest(unittest.TestCase):
         "origin350-mp-prom-desktop": "origin350-setup", "origin350-mp-prom-desktop-server": "origin350-server-setup",
         "origin350-prom-desktop": "origin350-up-setup", "origin350-prom-boot": "origin350-up-setup", "origin350-net": "origin350-up-setup", "origin350-serial": "origin350-up-setup",
         "tezro-prom-desktop": "tezro-up-setup", "tezro-two-pic-desktop": "tezro-up-setup", "onyx350-prom-desktop": "onyx350-up-setup",
+        "tezro-net": "tezro-up-setup", "tezro-serial": "tezro-up-setup", "onyx350-net": "onyx350-up-setup", "onyx350-serial": "onyx350-up-setup",
         "fuel-prom-desktop": "fuel-setup",
         "fuel-vpro-desktop": "fuel-vpro-setup", "fuel-vpro-stop": "fuel-vpro-setup", "fuel-vpro-stop-cut": "fuel-vpro-setup",
         "octane-desktop": "octane-vga-setup", "octane-logon": "octane-vga-setup", "octane-audio-install": "octane-vga-setup",
@@ -3376,6 +3449,7 @@ class Ip35Ip30DispatchTest(unittest.TestCase):
         "octane-impact-desktop": "octane-setup", "octane-impact-stop": "octane-setup",
         "octane2-vpro-desktop": "octane2-setup", "octane2-vpro-gdi-scene": "octane2-setup", "octane2-vpro-stop": "octane2-setup", "octane2-vpro-stop-cut": "octane2-setup",
         "octane-mp-desktop": "octane-vga-mp-setup",
+        "octane-net": "octane-vga-setup", "octane-serial": "octane-vga-setup",
         "origin350-prom-stage": "",
     }
     # boot rewrites these before it dispatches (origin300-desktop and origin300-prom-desktop with a program); origin300-switch has no NT disk and is handled before
@@ -3433,7 +3507,8 @@ class Ip35Ip30DispatchTest(unittest.TestCase):
         for check, word in (("origin300-prom-desktop", "SGI-USB-KEYB"), ("origin300-usb", "SGI-USB-KEYB"), ("origin300-return", "SGI-USB-KEYB"), ("origin300-mp-logon", "SGI-USB-KEYB"),
                             ("origin300-logon", "no Cad Duo"),
                             ("origin300-stop7b", "STOP 0x7B"), ("octane-stop7b", "STOP 0x7B"),
-                            ("tezro-audio", "ice1724.sys"), ("octane-audio", "Multimedia applet")):
+                            ("tezro-audio", "ice1724.sys"), ("fuel-vpro-prom-desktop", "graphics console"), ("origin300-net", "station address"), ("fuel-net", "station address"), ("origin300-serial", "port B"), ("fuel-serial", "port B"),
+                            ("onyx350-usb", "HCCPARAMS"), ("origin350-stop", "STOP text"), ("tezro-stop", "STOP text"), ("onyx350-stop", "STOP text"), ("octane-audio", "Multimedia applet")):
             with self.subTest(check):
                 r = self.run_for(check)
                 self.assertEqual(r.returncode, 2)
@@ -3533,7 +3608,7 @@ class Ip35Ip30SetupWiringTest(unittest.TestCase):
                 self.assertEqual(self.shell(("setup_cd",), f"setup_cd {check}").endswith("NTSVR40C.iso"), server)
         self.assertEqual(self.shell(("setup_src",), "setup_src fuel-setup"), "ip35/setup-fuel")
         for check, src in (("octane-setup", "ip30/setup"), ("octane2-setup", "ip30/setup-octane2"), ("octane-vga-setup", "ip30/setup-vga"),
-                           ("octane2-vga-setup", "ip30/setup-vga"), ("octane-vga-mp-setup", "ip30/setup-vga-mp")):
+                           ("octane2-vga-setup", "ip30/setup-vga-octane2"), ("octane-vga-mp-setup", "ip30/setup-vga-mp")):
             self.assertEqual(self.shell(("setup_src",), f"setup_src {check}"), src)
             self.assertEqual(self.shell(("setup_dir",), f"setup_dir {check}"), f"/r/{src}")
             self.assertTrue(self.shell(("setup_cd",), f"setup_cd {check}").endswith("NTWKS40A.iso"))
@@ -3560,13 +3635,27 @@ class Ip35Ip30SetupWiringTest(unittest.TestCase):
         self.assertEqual(p["card"], "-device sgi-odyssey,slot=widget-13,product=v12")
         self.assertIn('qemu_extra="-device sgi-odyssey,slot=widget-13,product=v12"', self.BOOT)
 
-    def test_the_pic_boards_vpro_setups_are_refused_by_name_until_a_stage_and_qemu_start_a_v12_there(self):
-        for check in ("tezro-vpro-up-setup", "onyx350-vpro-up-setup"):
-            with self.subTest(check), tempfile.TemporaryDirectory() as d:
-                r = subprocess.run(["bash", str(HERE / "boot"), check], capture_output=True, text=True,
-                                   env=dict(PATH="/usr/bin:/bin", WORK=d, BUILD="/b", NT_KITS="/k", QEMU="/q"))
-                self.assertEqual(r.returncode, 2)
-                self.assertIn("no stage or QEMU slot starts one there", r.stderr)
+    def test_the_pic_boards_vpro_setups_have_the_v12_at_widget_12_and_no_cirrus_card(self):
+        for check, machine in (("tezro-vpro-up-setup", "tezro,topology=tezro-ip53,nodes=1"), ("onyx350-vpro-up-setup", "onyx350,topology=onyx350-ip53,nodes=1")):
+            with self.subTest(check):
+                p = self.profile(check)
+                self.assertEqual((p["machine"], p["nfeatures"], p["ssmp"], p["stage"]), (machine, ",pic,vpro", "4", "ip35,pic,vpro"))
+                self.assertEqual(p["card"], "-device sgi-odyssey,slot=widget-12,product=v12")
+        self.assertNotIn("no stage or QEMU slot starts one there", self.BOOT)
+
+    def test_the_tezro_and_onyx_350_net_and_serial_checks_are_the_origin_350s_on_their_board(self):
+        branch = [l for l in self.BOOT.splitlines() if l.startswith("case $check in origin350-prom-stage|")][0]
+        for check, desk in (("tezro-net", "tezro-prom-desktop"), ("tezro-serial", "tezro-prom-desktop"), ("onyx350-net", "onyx350-prom-desktop"), ("onyx350-serial", "onyx350-prom-desktop")):
+            with self.subTest(check):
+                self.assertRegex(branch, rf"\|{check}[|)]")
+                kind = check.rsplit("-", 1)[1]
+                got = tomllib.loads((CHECKS / f"{check}.toml").read_text())
+                want = tomllib.loads((CHECKS / f"origin350-{kind}.toml").read_text())
+                res = [m["re"] for m in got["marker"]]
+                self.assertEqual([m for m in res if "bcm570x" in m or "ioc4ser" in m], [m["re"] for m in want["marker"] if "bcm570x" in m["re"] or "ioc4ser" in m["re"]])
+                self.assertEqual(got["blob"], want["blob"])
+                self.assertIn(desk.split("-")[0], got["run"])
+        self.assertIn("${check%-serial}-prom-desktop.toml", self.BOOT)
 
     def test_the_octane_and_the_octane2_default_to_their_own_graphics_and_the_vga_fixture_is_a_variant(self):
         a, b = self.profile("octane-setup"), self.profile("octane2-setup")
@@ -3578,11 +3667,11 @@ class Ip35Ip30SetupWiringTest(unittest.TestCase):
         self.assertEqual(b["card"], "-vga none -device sgi-odyssey,slot=widget-11,product=v12")
         self.assertIn('qemu_extra="-device sgi-mgras,slot=widget-11,product=si"', self.BOOT)
         self.assertIn('qemu_extra="-device sgi-odyssey,slot=widget-11,product=v12"', self.BOOT)
-        fixture = "-vga none -device VGA,bus=pci,addr=5,romfile=,vgamem_mb=1"
+        fixture = "-vga none -device VGA,bus=pci,addr=5,romfile="
         for check, machine, smem, ssmp in (("octane-vga-setup", "octane", "128M", "1"), ("octane2-vga-setup", "octane2", "256M", "1"), ("octane-vga-mp-setup", "octane", "128M", "2")):
             p = self.profile(check)
             self.assertEqual((p["machine"], p["smem"], p["ssmp"], p["nfeatures"], p["card"], p["stage"]), (machine, smem, ssmp, "", fixture, "ip30"), check)
-        self.assertIn("qemu_extra=\"-device VGA,bus=pci,addr=5,romfile=,vgamem_mb=1\"", self.BOOT)
+        self.assertIn("qemu_extra=\"-device VGA,bus=pci,addr=5,romfile=\"", self.BOOT)
 
     def test_an_octane_setup_run_gets_a_writable_boot_flash_for_the_boot_variables_and_no_other_board_does(self):
         branch = re.search(r"^case \$check in origin200-setup\|.*?^esac\n", self.BOOT, re.S | re.M).group(0)
@@ -3609,25 +3698,40 @@ class Ip35Ip30SetupWiringTest(unittest.TestCase):
         self.assertEqual(subprocess.run(["bash", "-c", script], capture_output=True, text=True, env={**os.environ, "SMP": "4"}).stdout.strip(), "octane|4|1|ip30|128M")
         self.assertIn('DEVARC_QEMU_ARGS="-vga none ${mp:+-smp $smp} -drive', self.BOOT)
 
+    def octane_profile(self, check):
+        start, end = self.BOOT.index("o2k_rad4km="), self.BOOT.index('*) echo "boot: unknown check')
+        script = f'check={check}; out=/o; secs=1\n{self.BOOT[start:end]}esac\necho "$port|$machine|$mem|$serial|$qemu_extra"'
+        return subprocess.run(["bash", "-c", script], capture_output=True, text=True, env={**os.environ, "SECS": ""}).stdout.strip().split("|")
 
-class ExediskEditTest(unittest.TestCase):
-    """exedisk sets the crash values in place through tools/ntsetup/hivelib.py, since ip27/guest/hivepatch.py is gone."""
+    def test_the_octane_net_check_puts_the_iocs_ethernet_on_a_tap_device_and_captures_it(self):
+        port, machine, mem, serial, extra = self.octane_profile("octane-net")
+        self.assertEqual((port, machine, mem, serial), ("ip30", "octane", "128M", "net"))
+        self.assertIn("-nic tap,id=n0,ifname=tap0,script=,downscript=", extra)
+        self.assertIn("filter-dump,id=fd,netdev=n0,file=/o/net.pcap", extra)
+        self.assertIn("-device VGA,bus=pci,addr=5,romfile=", extra)
+        self.assertIn('"$here/netns" python3 "$repo/devarc/run-qemu.py" ip30', self.BOOT)
+        self.assertIn('"$here/bootcheck" pcap "$out/net.pcap" --guest 192.0.2.1 --host 192.0.2.1 --count 10', self.BOOT)
 
-    def test_the_edit_changes_only_the_value_bytes_named(self):
-        sys.path.insert(0, str(HERE.parent / "ntsetup"))
-        try:
-            import test_hivelib
-        finally:
-            sys.path.pop(0)
-        loader = importlib.machinery.SourceFileLoader("exedisk", str(HERE / "exedisk"))
-        mod = importlib.util.module_from_spec(importlib.util.spec_from_loader("exedisk", loader))
-        loader.exec_module(mod)
-        d = test_hivelib.hive()
-        before = bytes(d)
-        mod.enable_dump(d, key="\\Svc", names=("Start",))
-        diff = [i for i in range(len(d)) if d[i] != before[i]]
-        self.assertEqual((len(diff), d[diff[0]]), (1, 1))
-        self.assertEqual((mod.CRASH_KEY, mod.CRASH_VALUES), ("\\ControlSet001\\Control\\CrashControl", ("CrashDumpEnabled", "AutoReboot")))
+    def test_the_octane_serial_check_puts_port_b_on_a_host_socket_and_sends_the_pattern_to_d(self):
+        port, machine, mem, serial, extra = self.octane_profile("octane-serial")
+        self.assertEqual((port, machine, mem, serial), ("ip30", "octane", "128M", "peer"))
+        self.assertNotIn("-nic", extra)
+        self.assertIn("DEVARC_SERIAL_B=chardev:sb", self.BOOT)
+        self.assertIn("-trace sgi_ioc3_serial_write,file=$out/trace.txt", self.BOOT)
+        self.assertRegex(self.BOOT, r'(?m)^    octane-serial\) "\$here/serialtest" pattern "\$out" >/dev/null; files=/o/PAT\.BIN ;;$')
+
+    def test_both_new_octane_checks_log_on_through_the_octane_desktops_screens_and_name_the_ioc3_drivers(self):
+        desk = tomllib.loads((CHECKS / "octane-desktop.toml").read_text())
+        for check in ("octane-net", "octane-serial"):
+            with self.subTest(check):
+                c = tomllib.loads((CHECKS / f"{check}.toml").read_text())
+                for key in ("screen", "begin_logon"):
+                    self.assertEqual(c[key], desk[key] if key == "begin_logon" else [s for s in desk[key] if s.get("proof") is None and s["shot"] in ("logon-dialog", "desktop")])
+                self.assertFalse(c["about"].startswith("Refused"))
+                self.assertIn("ioc3", c["about"])
+        self.assertIn("ioc3ser: COM1 is the IOC3's port B", (CHECKS / "octane-serial.toml").read_text())
+        self.assertIn("SGI IOC3 Ethernet Adapter", (HERE.parent.parent / "drivers/ioc3net/oemsetup.inf").read_text())
+        self.assertIn("SGI IOC3 Ethernet Adapter", (CHECKS / "octane-net.toml").read_text())
 
 
 if __name__ == "__main__":

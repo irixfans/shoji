@@ -1,0 +1,25 @@
+; OEM set for text-mode Setup on the one-node Origin 2000 with an IMPACT board: the HAL and the display miniport and DLL. Setup names each by winnt.sif.
+[Disks]
+d1 = "SGI Windows NT Drivers", \origint.tag, \
+
+[Defaults]
+computer = SGI_IP27
+display = MGRAS
+
+[Computer]
+SGI_IP27 = "SGI Origin 2000 (IP27)", SGI_IP27
+
+[Files.computer.SGI_IP27]
+hal = d1, origint.dll
+
+[Display]
+MGRAS = "SGI IMPACT (Origin 2000)"
+
+[Files.display.MGRAS]
+driver = d1, mgras.sys, mgras
+dll = d1, mgras.dll
+
+; mgras.dll is our own display DLL. Text mode makes no Device0 key, and without it Win32 stops at DISPLAY_DRIVER.DLL
+[Config.MGRAS]
+value = "Device0", InstalledDisplayDrivers, REG_MULTI_SZ, "mgras"
+value = "Device0", VgaCompatible, REG_DWORD, 0

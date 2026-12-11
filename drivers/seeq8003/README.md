@@ -39,7 +39,8 @@ connected), multicast takes the Seeq's all-multicast mode and leaves the list
 to NDIS, collision counters are per interrupt, not per frame. A buffer that is
 not a mapped nonpaged MDL fails the send.
 
-Not yet run under NT. Running it needs the Windy HAL (interrupt level 0 vector
+Not yet run under NT. `ip22/setup`, `setup-indigo2` and `setup-indigo2-express` install it from `$OEM$\NET\SEEQ8003` and bind it through `[Network]`
+in `winnt.sif` (interface type and bus number 0, a static address); `indy-net` and `indigo2-net` check it. Running it needs the Windy HAL (interrupt level 0 vector
 3 through `HalGetInterruptVector`, `HalAllocateCommonBuffer` giving uncached
 memory on this machine, GIO_MISC bit 1 set with
 `hpc3::set_descriptor_endian_little`), an ARC tree with a

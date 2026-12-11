@@ -38,3 +38,28 @@ XResolution = 1280
 YResolution = 1024
 VRefresh = 60
 AutoConfirm = 1
+
+; The HPC3's Seeq Ethernet from $OEM$\NET\SEEQ8003; no NetworkAddress, the driver reads the machine's own (the stage's network node).
+; Key names follow KB Q155197; no MIPS Setup run has bound an NDIS miniport from this yet.
+[Network]
+InstallAdapters = SeeqAdapters
+InstallProtocols = ProtocolsSection
+JoinWorkgroup = WORKGROUP
+
+[SeeqAdapters]
+seeq8003 = SeeqParams, \$OEM$\NET\SEEQ8003
+
+; the HPC3 is NdisInterfaceInternal, bus 0; the INF writes the same BusType and BusNumber
+[SeeqParams]
+!AutoNetInterfaceType = 0
+!AutoNetBusNumber = 0
+
+[ProtocolsSection]
+TC = TCParameters
+
+; iris's built-in NAT gateway answers at 192.168.0.1 on its default 192.0.2.1/24 subnet (iris NETWORKING.md)
+[TCParameters]
+DHCP = no
+IPAddress = 192.168.0.2
+Subnet = 255.255.255.0
+Gateway = 192.168.0.1

@@ -1,0 +1,6 @@
+name = "origin350-stop"
+about = """Refused by tools/bootcheck/boot until it has what it needs: where the HAL's STOP text goes on the PIC boards (the IOC4 console or the Cirrus card) and what it reads: nothing records it. It would check a hard error raised by stopdesk.exe after logon, with the bug check's text read where the HAL prints it. No run exists, and the marker below is the board's own line from the stage, kept so the file has a shape."""
+run = "tools/bootcheck/boot origin350-stop"
+
+[[marker]]
+re = 'board IP53 \(Origin 350, Tezro\), CPU R1[46]000, RAM 256 MiB'

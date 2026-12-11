@@ -227,6 +227,11 @@ pub fn buffer_config<E: Emit + ?Sized>(e: &mut E, words: &[u32; 10]) {
     put(e, t::CONFIGURE_FRAME_BUFFER_LAYOUT, words);
 }
 
+/// The pack token, one payload word of 0, which IRIX's sender writes straight after the buffer configuration (`HP_PACK`, token 2).
+pub fn pack<E: Emit + ?Sized>(e: &mut E) {
+    put(e, t::FLUSH_REBUILD_HARDWARE_TOKEN_MAP_PACKED, &[0]);
+}
+
 /// `glTexGeni`: the mode word goes out as the integer the caller gave, then six zeros (token 0x14, nine words).
 pub fn texgen_mode<E: Emit + ?Sized>(e: &mut E, coord: u32, mode: i32) {
     put(e, t::TEXTURE_COORDINATE_GENERATION_014, &[coord, MODE_NAME, mode as u32, 0, 0, 0, 0, 0, 0]);

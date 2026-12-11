@@ -1,5 +1,5 @@
 name = "origin2000-server-setup"
-about = """One-node Origin 2000 (QEMU origin2000, deskside topology, io6g BaseIO) running NT 4.0 Server Setup itself, unattended through the NT ARC stage from the Server CD (NTSVR40C, MIPS) with our overlay laid over it (tools/ntsetup/mkoem builds the tree). The stage finds no NT system on the disk and starts setupldr from the CD; text mode loads our HAL as the OEM HAL and stock atdisk.sys, vga.sys and a keyboard driver standing in for i8042prt.sys; the guest restarts, boots what Setup installed for GUI mode, restarts again and boots the installed system to the Logon Information dialog and, with the blank Administrator password, the desktop at 640 x 480 on QEMU's VGA card. The answer file adds AdvServerType = SERVERNT and the per-server licence, as origin300-server-setup's does, and after the run checkinstall reads the kept disk: the SYSTEM hive's ProductType must be ServerNT (a Workstation install writes WinNT), beside the files, service and Service Pack level the overlay says. The screen crops are the Workstation checks', which the Server CD's dialogs match; there is no proof stage."""
+about = """One-node Origin 2000 (QEMU origin2000, deskside topology, io6g BaseIO) running NT 4.0 Server Setup itself, unattended through the NT ARC stage from the Server CD (NTSVR40C, MIPS) with our overlay laid over it (tools/ntsetup/mkoem builds the tree). The stage finds no NT system on the disk and starts setupldr from the CD; text mode loads our HAL as the OEM HAL and stock atdisk.sys, vga.sys (text mode only) and our ioc3kbd.sys, which the tree's SGI-IOC3-KEYB and SGI-IOC3M map to (Microsoft's i8042prt.sys stays untouched), and installs bochsvga.sys, an emulated-device driver for QEMU's VGA card, as the installed display; the guest restarts, boots what Setup installed for GUI mode, restarts again and boots the installed system to the Logon Information dialog and, with the blank Administrator password, the desktop at 640 x 480 on QEMU's VGA card. The answer file adds AdvServerType = SERVERNT and the per-server licence, as origin300-server-setup's does, and after the run checkinstall reads the kept disk: the SYSTEM hive's ProductType must be ServerNT (a Workstation install writes WinNT), beside the files, service and Service Pack level the overlay says. The screen crops are the Workstation checks', which the Server CD's dialogs match; there is no proof stage."""
 run = "tools/bootcheck/boot origin2000-server-setup"
 
 [[marker]]
@@ -13,7 +13,7 @@ re = 'executing scsi\(0\)cdrom\(4\)fdisk\(0\)\\mips\\setupldr'
 
 # the OEM HAL, named by the answer file's ComputerType
 [[marker]]
-re = 'Setup is loading files \(SGI Origin 200 \(IP27\)\)'
+re = 'Setup is loading files \(SGI Origin 2000 \(IP27\)\)'
 
 # text mode's kernel
 [[marker]]

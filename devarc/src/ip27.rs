@@ -49,6 +49,12 @@ const IOC3_WIN: u32 = 0x60_0000;
 const IOC3_PCI: u32 = 0x1000_0000;
 /// IOC3 cards the tree lists ports for: the Bridge's and the carrier's, as many as the HAL's report holds.
 const MAX_IOC3: usize = 4;
+/// Where the stage puts a PCI display card's frame buffer BAR (16 MiB by default) and its register BAR, clear of each other.
+const VGA_BAR0: u32 = 0x0c00_0000;
+const VGA_BAR2: u32 = 0x0d00_0000;
+/// The IOC3's keyboard and pointer identifiers, mapped by the `[[driver]]` table (ioc3kbd) of each `ip27/setup*` directory.
+const KEYBOARD_ID: &str = "SGI-IOC3-KEYB";
+const POINTER_ID: &str = "SGI-IOC3M";
 const UART: u32 = VA_BRIDGE + IOC3_WIN + 0x20178; // byte registers, stride 1
 const NVRAM: u32 = VA_BRIDGE + IOC3_WIN + 0x80000;
 
@@ -104,7 +110,8 @@ global_asm!(
     "  or $12, $12, $14",
     // $24 becomes the restart block this processor takes: a node's slices, then the next node's (PI_CPU_PRESENT_B says
     // whether a Hub has two). Only node 1 is numbered; a further node's processors wait for a node number below and never
-    // take a block (unknown: the router routes that would let `number_partner` reach nodes 2 and 3).
+    // take a block (unknown: the route words a Hub's vector port takes to reach a router and the Hubs past it; the PROM's
+    // numbers and tables are in chips platforms/ip27/prom-routing-tables.md).
     "  beqz $14, 9f",
     "  ld $13, 0x48($10)",
     "  dsrl32 $13, $13, 24",
@@ -542,7 +549,8 @@ const HUB_WIDGET: u32 = if cfg!(feature = "origin2000") { 0xff } else { 0 };
 const DMA_WIDGET: u32 = if cfg!(feature = "origin2000") { 9 } else { 0 };
 /// Bridge pin of the IOC3's interrupt: 3 on the Origin 200's system board, 4 on a BaseIO.
 const IOC3_PIN: u32 = if cfg!(feature = "origin2000") { 4 } else { 3 };
-/// Platform block board kind: 1 Origin 200, 2 Origin 2000, 3 Onyx2 (an Origin 2000 whose Crossbow has an InfiniteReality pipe).
+/// Platform block board kind: 1 Origin 200, 2 Origin 2000, 3 Onyx2 (an Origin 2000 whose Crossbow has an InfiniteReality pipe;
+/// inferred: unknown whether the PROM tells an Onyx2 from an Origin 2000 by anything else).
 const fn board_kind(pipe: bool) -> u32 {
     if !cfg!(feature = "origin2000") {
         1
@@ -871,7 +879,7 @@ fn platform_config(slots: u32, carrier: (u32, u32), xio_boards: u32, pipe: bool)
 }
 
 /// Processors the HAL can start, one restart block each: this Hub's slices and, when it answered, the Hub numbered 1's,
-/// taken to be fitted alike. Nodes 2 and 3 stay unnumbered (unknown: their router routes), so their processors get no block.
+/// taken to be fitted alike. Nodes 2 and 3 stay unnumbered (unknown: the vector route to a router), so their processors get no block.
 fn cpu_count() -> u32 {
     let slice_b = unsafe { hub_rd(VA_HUB + hub::pi::CPU_PRESENT_B as u32) } & 1 != 0;
     #[cfg(feature = "origin2000")]
@@ -948,12 +956,13 @@ fn boot() -> ! {
     }
 
     // a display card gets memory and I/O decode and free PCI memory for its BARs, as a PROM does for the console display;
-    // a RAD4's 16 MiB BAR2 does not fit a device window, so the HAL places that card
+    // a RAD4's 16 MiB BAR2 does not fit a device window, so the HAL places that card, and the frame buffer of QEMU's VGA card
+    // (a 16 MiB BAR0) once it starts; the two BARs just must not overlap until then
     for (d, s) in slots.iter().enumerate() {
         if s.present && s.class >> 16 == 3 && s.vendor != rad4::VENDOR {
             unsafe {
-                bridge32(cfg(d as u32, 0x10), 0x0c00_0000);
-                bridge32(cfg(d as u32, 0x18), 0x0c40_0000);
+                bridge32(cfg(d as u32, 0x10), VGA_BAR0);
+                bridge32(cfg(d as u32, 0x18), VGA_BAR2);
                 bridge32(cfg(d as u32, 0x04), 0x7);
             }
         }
@@ -1169,36 +1178,33 @@ fn build_tree(st: &mut arcfw::stage::Stage, found: &[(usize, u32, u8, [u8; 28], 
     let sys = t.add(None, SYSTEM, ARC_SYSTEM, 0, 0, "SGI-IP27", &cfg).expect("tree");
     t.add_cpus(sys, cpu_count(), name, fpu, ic, dc).expect("tree");
     let ioc3 = t.add(Some(sys), ADAPTER, MULTI_ADAPTER, 0, 0, "IOC3", &[]).expect("tree");
-    // The keyboard and mouse on the IOC3's PS/2 ports, named as TXTSETUP.SIF's [Map.Keyboard] and [Map.Mouse] name them:
-    // Setup leaves a keyboard it cannot find without a driver key and stops at a NULL string when it copies files.
+    // The keyboard and mouse on the IOC3's PS/2 ports, under our identifiers: the ioc3kbd table of ip27/setup* maps them, and Setup
+    // stops at a NULL string copying files for a keyboard or pointer it has no entry for.
     let kb = t.add(Some(ioc3), CONTROLLER, KEYBOARD_CONTROLLER, INPUT, 0, "IOC3-PS2", &[]).expect("tree");
-    t.add(Some(kb), PERIPHERAL, KEYBOARD_PERIPHERAL, INPUT, 0, "PCAT_ENHANCED", &[]).expect("tree");
+    t.add(Some(kb), PERIPHERAL, KEYBOARD_PERIPHERAL, INPUT, 0, KEYBOARD_ID, &[]).expect("tree");
     let mouse = t.add(Some(ioc3), CONTROLLER, POINTER_CONTROLLER, INPUT, 0, "IOC3-PS2", &[]).expect("tree");
-    t.add(Some(mouse), PERIPHERAL, POINTER_PERIPHERAL, INPUT, 0, "PS2 MOUSE", &[]).expect("tree");
+    t.add(Some(mouse), PERIPHERAL, POINTER_PERIPHERAL, INPUT, 0, POINTER_ID, &[]).expect("tree");
     // an XIO pipe is no PCI device: its display controller goes under the first multifunction adapter, the machine's internal bus,
-    // where an Internal-bus miniport asks for bus 0. "G364" is Setup's stand-in, the second node the real one. Without the feature
-    // the pipe stays unclaimed and the VGA fixture is the display.
+    // where an Internal-bus miniport asks for bus 0. Without the feature the pipe stays unclaimed and the VGA fixture is the display.
     #[cfg(feature = "kona-display")]
     if let Some(k) = &pipe {
         let mut disp = [0u8; 72];
         let d = resource_list(&mut disp, &[], &k.words());
-        t.add_display(Some(ioc3), "G364", kona::display::IDENTIFIER, &disp[..d]).expect("tree");
+        t.add_display(Some(ioc3), kona::display::IDENTIFIER, &disp[..d]).expect("tree");
     }
-    // an XIO board is no PCI device: its display controller goes under the first multifunction adapter, the machine's internal bus,
-    // where an Internal-bus miniport asks for bus 0. "G364" is Setup's stand-in, the second node the real one, as for the RAD4.
+    // an IMPACT board is no PCI device either: its display controller goes beside the pipe's
     if let Some(m) = &mgras {
         let mut disp = [0u8; 64];
         let d = resource_list(&mut disp, &[], &m.words());
-        t.add_display(Some(ioc3), "G364", mgras::display::IDENTIFIER, &disp[..d]).expect("tree");
+        t.add_display(Some(ioc3), mgras::display::IDENTIFIER, &disp[..d]).expect("tree");
     }
     let pci = t.add(Some(sys), ADAPTER, MULTI_ADAPTER, 0, 0, "PCI", &[]).expect("tree");
     let pci1 = (carrier.0 != 0).then(|| t.add(Some(sys), ADAPTER, MULTI_ADAPTER, 0, 1, "PCI", &[]).expect("tree"));
     if let Some((c, bus)) = rad4 {
         let mut disp = [0u8; 56];
         let d = resource_list(&mut disp, &[], &c.words());
-        // Setup takes the first display controller and picks a loader driver by [Map.Display]: "G364" maps to jazzg364.sys, which
-        // the media carries as rad4.sys. The HAL finds the RAD4 node by name.
-        t.add_display(Some(if bus == 1 { pci1.unwrap_or(pci) } else { pci }), "G364", rad4::display::IDENTIFIER, &disp[..d]).expect("tree");
+        // Setup picks the loader's display driver by [Map.Display]; the ip27/setup-rad4* tables map this identifier to rad4.sys.
+        t.add_display(Some(if bus == 1 { pci1.unwrap_or(pci) } else { pci }), rad4::display::IDENTIFIER, &disp[..d]).expect("tree");
     } else if slots.iter().any(|s| s.present && s.class >> 16 == 3) {
         t.add_vga_display(sys).expect("tree");
     }

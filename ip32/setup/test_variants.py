@@ -118,6 +118,15 @@ class Server(unittest.TestCase):
     def test_the_server_file_stays_at_the_base_depth(self):
         self.assertEqual(sif(IP32 / "setup-server")["Display"]["BitsPerPel"], str(VARIANTS["setup-server"]))
 
+    def test_the_oem_disk_carries_the_one_family_label_and_tag(self):
+        # a vendor's driver disk has one label for the family; the product and board are in ComputerType
+        for d in (HERE, *(IP32 / n for n in VARIANTS)):
+            with self.subTest(d.name):
+                text = (d / "txtsetup.oem").read_text()
+                self.assertIn('d1 = "SGI Windows NT Drivers", \\windo2.tag, \\', text)
+                self.assertIn('SGI_IP32 = "SGI O2 (IP32)", SGI_IP32', text)
+                self.assertNotIn("support disk", text)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -12,6 +12,7 @@ pub mod platform;
 pub mod irq;
 pub mod clock;
 pub mod dma;
+pub mod ate;
 pub mod fault;
 pub mod console;
 pub mod rtc;
@@ -22,6 +23,8 @@ pub mod banner;
 pub mod init;
 pub mod smp;
 pub mod graphics;
+pub mod isa;
+pub mod stage_nodes;
 
 #[cfg(target_os = "none")]
 mod entry;

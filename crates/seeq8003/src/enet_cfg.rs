@@ -54,18 +54,13 @@ pub fn parse(list: &[u8]) -> Resources {
                     r.irq.get_or_insert((level, vector));
                 }
             }
-            TYPE_DEVICE_SPECIFIC => {
-                extra = u32_at(d, 4).unwrap_or(0) as usize;
-                if extra == 6 {
-                    if let Some(m) = list.get(at + DESC..at + DESC + 6) {
-                        r.mac.get_or_insert(m.try_into().unwrap());
-                    }
-                }
-            }
+            TYPE_DEVICE_SPECIFIC => extra = u32_at(d, 4).unwrap_or(0) as usize,
             _ => {}
         }
         at += DESC + extra;
     }
+    // the station address block is the miniports' shared reading of the list
+    r.mac = ndis_eth::addr::from_resource_list(list);
     r
 }
 

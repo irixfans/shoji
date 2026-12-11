@@ -11,6 +11,24 @@ pub const INT3: u32 = IOC + 0x80;
 /// Indigo2: a separate INT2 block. Its register layout beyond the address is unknown.
 pub const INT2: u32 = 0x1fbd_9000;
 
+/// The Indigo2's PORT_CONFIG byte: serial-port bits and, for the two graphics slots, the board reset and retrace latch
+/// clear lines (chips platforms/ip22/gio-graphics-slots.md, established). It sits at INT2 + 0x1c for a little-endian CPU
+/// (0x1fbd901f for a big-endian one).
+pub const INT2_PORT_CONFIG: u32 = INT2 + 0x1c;
+
+/// PORT_CONFIG bits for the graphics slot (SG) and the first expansion slot (S0), all active low.
+pub mod port_config {
+    pub const SG_RESET_N: u8 = 0x02;
+    pub const S0_RESET_N: u8 = 0x04;
+    pub const CLR_SG_RETRACE_N: u8 = 0x08;
+    pub const CLR_S0_RETRACE_N: u8 = 0x10;
+}
+
+/// The Indy's IOC2 general-control byte. Bit 0 clears an Express board's retrace latch; the Express driver is the only
+/// software that uses it (chips platforms/ip22/graphics-reset-and-retrace-latch.md, software expectation).
+pub const GEN_CONTROL: u32 = IOC + 0x4c;
+pub const GEN_CONTROL_RETRACE_CLEAR_N: u8 = 0x01;
+
 pub const SYSID: u32 = IOC + 0x58;
 pub const PANEL: u32 = IOC + 0x50;
 /// Serial channel B (the PROM console) at the lower address; A at +8 (IOC 4.1).

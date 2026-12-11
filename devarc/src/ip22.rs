@@ -35,7 +35,9 @@ mod nodes;
 // The stub and the PROM hook share these values with the layer.
 #[cfg(feature = "ramdisk")]
 use chainload::ip22::RAMDISK_PHYS;
-use chainload::ip22::{HANDOFF_MAGIC, HANDOFF_PHYS as RESTART_PHYS, LAYER_ENTRY, LAYER_STACK, LAYER_STATUS, SEED_PHYS, SEED_SIZE};
+use chainload::ip22::{EXPRESS_PAGES, EXPRESS_PHYS, HANDOFF_MAGIC, HANDOFF_PHYS as RESTART_PHYS, LAYER_ENTRY, LAYER_STACK, LAYER_STATUS, SEED_PHYS, SEED_SIZE};
+#[cfg(feature = "gr2")]
+use chainload::ip22::express_files;
 
 #[cfg(not(feature = "indigo2"))]
 const NAME: &str = "Indy (IP24)";
@@ -47,7 +49,8 @@ const RAM_BYTES: u32 = 256 << 20;
 const COUNT_HZ: u32 = 75_000_000;
 /// The layer's image, stacks and the pages below stay out of NT's free memory: a restart re-enters
 /// the layer, and the HAL reads them.
-const PERMANENT_PAGES: (u32, u32) = (0x20, 0x64);
+/// With the Express node, the area where the stub stages the user's console microcode and timing files stays too.
+const PERMANENT_PAGES: (u32, u32) = (0x20, if cfg!(feature = "gr2") { (EXPRESS_PHYS >> 12) + EXPRESS_PAGES } else { 0x64 });
 /// The display miniport's shadow frame (1280x1024, one byte a pixel), kept out of NT's free memory.
 /// `MmMapVideoDisplay` maps in 1 MiB TLB pages and rounds the base down to one, so the shadow
 /// starts on a 1 MiB boundary and the 2 MiB pair behind it is reserved.
@@ -841,5 +844,21 @@ fn build_tree(st: &mut arcfw::stage::Stage, found: &[(u8, u8, [u8; 28], u32, u32
         for (key, id) in nodes::DISPLAY_NODES.iter().enumerate() {
             t.add(Some(bus), CONTROLLER, DISPLAY_CONTROLLER, CONSOLE_OUT | OUTPUT, key as u32, id, &disp[..d]).expect("tree");
         }
+    }
+    // The Express board in the graphics slot: its window, the screen the stage expects and where the stub staged the user's
+    // console microcode and timing files (absent ones read as zero), for the HAL's text head and gr2.sys.
+    #[cfg(feature = "gr2")]
+    {
+        let cfg = gr2::display::Config { base: 0x1f00_0000, size: gr2::display::WINDOW_BYTES, width: 1280, height: 1024 };
+        let mut staged = [0u32; 5];
+        for (i, w) in staged.iter_mut().enumerate() {
+            *w = unsafe { read_volatile((kseg1(EXPRESS_PHYS) as *const u32).add(i)) };
+        }
+        let f = express_files(staged).map(|(addr, len)| gr2::display::File { addr, len });
+        let files = gr2::display::Files { console_hq2: f[0], console_ge7: f[1], timing_60hz: f[2], timing_72hz: f[3] };
+        arcfw::p!("[ip22] Express files staged: console {}+{} bytes, timing {}+{} bytes\n", f[0].len, f[1].len, f[2].len, f[3].len);
+        let mut disp = [0u8; 80];
+        let d = resource_list(&mut disp, &[], &cfg.words_with_files(&files));
+        t.add(Some(bus), CONTROLLER, DISPLAY_CONTROLLER, CONSOLE_OUT | OUTPUT, 0, gr2::display::IDENTIFIER, &disp[..d]).expect("tree");
     }
 }

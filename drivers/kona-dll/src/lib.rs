@@ -8,7 +8,7 @@
 use core::ffi::c_void;
 use core::ptr::null_mut;
 
-use gdi_core::glesc::{self, PixelFormat};
+use gdi_core::glesc::PixelFormat;
 use gdi_core::nt::{d, Driver};
 use gdi_core::stopblock::{Reply, StopBlock, IOCTL_STOP_BLOCK};
 use kona::gdi::{Chip, GlChip, RegsReply, IOCTL_REGS};
@@ -87,9 +87,9 @@ impl Driver for KonaDriver {
     type Chip = Board;
     const NAME: &'static str = "kona";
 
-    /// The CPU path's one format: the pipe's own are not built.
+    /// The formats `konagl.dll` turns into the pipe's buffer configuration (`kona::visual`).
     fn pixel_formats() -> &'static [PixelFormat] {
-        glesc::CPU_ONLY
+        &kona::visual::FORMATS
     }
 
     unsafe fn open(hdriver: d::HANDLE) -> Option<Self::Chip> {

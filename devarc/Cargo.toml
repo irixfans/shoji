@@ -15,9 +15,9 @@ fuel = ["isp12160"]
 # The ISP12160 as a boot disk, read polled by the stage (the Fuel's onboard chip, the Origin 350's IO9).
 isp12160 = ["dep:qlogic-isp"]
 # With ip35: the Origin 350 (IP53 behind a PIC, the IO9's IOC4 console and ISP12160) instead of the Origin 300.
-pic = ["isp12160", "dep:pic", "dep:ioc4"]
+pic = ["isp12160", "dep:pic", "dep:ioc4", "dep:kona"]
 # The Octane and Octane2 (IP30) on QEMU, little-endian from the reset vector.
-ip30 = []
+ip30 = ["dep:pciprom"]
 # With ip30 (widget 11) or ip35 (the Fuel's widget 13): start the VPro board as the PROM's graphics console install does (reset, command FIFO, scan-out), for NT's odsy.sys to inherit.
 vpro = ["dep:odsy", "dep:mmio", "mmio/kx", "mmio/uncached-xkphys"]
 # With ip30: find an IMPACT board on a graphics port (widgets 9 to 12) and describe it in the display node, for NT's mgras.sys. Not with vpro.
@@ -32,6 +32,8 @@ ip22 = ["dep:hpc3", "dep:wd33c93", "dep:mmio", "dep:chainload", "dep:mc", "dep:z
 indigo2 = []
 # With ip22: a display controller node for the Newport the iris run has (not headless).
 newport = ["dep:newport"]
+# With ip22: a display controller node for an Express (GR2) board in the graphics slot, for NT's gr2.sys. Not with newport.
+gr2 = ["dep:gr2"]
 # With ip27 or ip35: entered from the chain loader's boot block in flash, linked in RAM, with the saved record. Not at the reset vector.
 chain = ["dep:chainload"]
 # With ip35 and chain, every IP35 board (`ip35chain` always builds it): the way back to IRIX, a firmware menu entry and OSMODE=irix at a restart.
@@ -54,6 +56,7 @@ trace = ["arcfw/trace"]
 arcfw = { path = "../crates/arcfw" }
 chainload = { path = "../crates/chainload", optional = true }
 nodeflash = { path = "../crates/nodeflash", optional = true }
+pciprom = { path = "../crates/pciprom", optional = true }
 m48t35 = { path = "../crates/m48t35", optional = true }
 mmio = { path = "../crates/mmio", default-features = false, optional = true }
 hpc3 = { path = "../crates/hpc3", optional = true }
@@ -62,6 +65,7 @@ wd33c93 = { path = "../crates/wd33c93", optional = true }
 z85c30 = { path = "../crates/z85c30", optional = true }
 ds1386 = { path = "../crates/ds1386", optional = true }
 newport = { path = "../crates/newport", optional = true }
+gr2 = { path = "../crates/gr2", optional = true }
 bridge = { path = "../crates/bridge", optional = true }
 hub = { path = "../crates/hub", optional = true }
 rad4 = { path = "../crates/rad4", optional = true }

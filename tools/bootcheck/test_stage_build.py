@@ -33,7 +33,7 @@ HAL = r'''#!/bin/sh
 mkdir -p "$W/out/hal"; echo "$GEN" > "$W/out/hal/hal.dll"
 '''
 ENVTEST = r'''#!/bin/sh
-mkdir -p "$W/out/envtest"; for f in autochk.exe osmode.exe; do echo "$GEN" > "$W/out/envtest/$f"; done
+mkdir -p "$W/out/envtest"; for f in envtest.exe; do echo "$GEN" > "$W/out/envtest/$f"; done
 '''
 OSTYPE = r'''#!/bin/sh
 [ -z "${OSTYPEFAIL:-}" ] || { echo "error: os_type" >&2; exit 1; }
@@ -48,7 +48,7 @@ class StageBuild(unittest.TestCase):
         self.src, self.work, self.build = t / "src", t / "work", t / "build"
         for rel, text in (("tools/toolchain/ctr", CTR), ("tools/buildcache/buildcache", "pass\n"),
                           ("tools/bootcheck/envtest/build.sh", ENVTEST), ("tools/os-type-nt/build.sh", OSTYPE), ("drivers/aaa/build.sh", DRIVER),
-                          ("drivers/zzz/build.sh", '#!/bin/sh\ntouch "$W/zzz-ran"\n'), ("ip27/video/build.sh", "#!/bin/sh\n:\n")):
+                          ("drivers/zzz/build.sh", '#!/bin/sh\ntouch "$W/zzz-ran"\n')):
             self.put(rel, text)
         for port in ("ip27", "ip35", "ip30", "ip22", "ip32"):
             self.put(port + "/build.sh", HAL)
@@ -84,7 +84,15 @@ class StageBuild(unittest.TestCase):
         r = self.stage("new")
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual((self.build / "tests/os_type.exe").read_text().strip(), "new")
-        self.assertEqual((self.build / "tests/autochk.exe").read_text().strip(), "new")
+        self.assertEqual((self.build / "tests/envtest.exe").read_text().strip(), "new")
+        self.assertEqual(sorted(p.name for p in (self.build / "tests").glob("*.exe") if p.name in ("autochk.exe", "osmode.exe")), [], "a stock Microsoft file name")
+
+    def test_the_drivers_the_new_checks_install_are_staged(self):
+        r = self.stage("new")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        for name in ("sccser.sys", "ice1724.sys", "ice1724.dll", "usbehci.sys", "gr2.sys", "gr2.dll", "gr2gl.dll", "konagl.dll", "odsygl.dll", "rad4disp.dll",
+                     "rad4disp-punt.dll", "newport-bench.dll", "crime-bench.dll"):
+            self.assertEqual(self.staged(name), "new", name)
 
     def test_a_failed_os_type_build_stops_the_stage(self):
         r = self.stage("new", OSTYPEFAIL="1")

@@ -1,6 +1,6 @@
 ; OEM set for text-mode Setup on the Onyx2: the HAL and the InfiniteReality (KONA) display miniport and DLL. Setup names each by winnt.sif.
 [Disks]
-d1 = "SGI Onyx2 support disk", \origint.tag, \
+d1 = "SGI Windows NT Drivers", \origint.tag, \
 
 [Defaults]
 computer = SGI_IP27

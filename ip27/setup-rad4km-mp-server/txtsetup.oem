@@ -1,0 +1,25 @@
+; OEM set for text-mode Setup on the two-node Origin 2000: the HAL, under a computer id that ends in _mp so Setup installs the multiprocessor kernel, and the RAD4-KM display miniport and DLL. Setup names each by winnt.sif.
+[Disks]
+d1 = "SGI Windows NT Drivers", \origint.tag, \
+
+[Defaults]
+computer = SGI_IP27_MP
+display = RAD4
+
+[Computer]
+SGI_IP27_MP = "SGI Origin 2000 (IP27) Multiprocessor", SGI_IP27_MP
+
+[Files.computer.SGI_IP27_MP]
+hal = d1, origint.dll
+
+[Display]
+RAD4 = "PsiTech RAD4-KM (Origin 2000)"
+
+[Files.display.RAD4]
+driver = d1, rad4.sys, rad4
+dll = d1, rad4disp.dll
+
+; rad4.sys maps the card's frame buffer and our rad4disp.dll draws into it. Text mode makes no Device0 key, and without it Win32 stops at DISPLAY_DRIVER.DLL
+[Config.RAD4]
+value = "Device0", InstalledDisplayDrivers, REG_MULTI_SZ, "rad4disp"
+value = "Device0", VgaCompatible, REG_DWORD, 0

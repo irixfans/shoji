@@ -82,8 +82,11 @@ fn sections(dir: &Path, out: &mut Vec<Placed>) {
         if p.is_dir() {
             sections(&p, out);
         } else if p.extension().is_some_and(|x| x == "rs") {
-            // the ship build's pieces are named in ostype.rs; the stock build's script must not know them
+            // the ship builds' pieces are named in ostype.rs and handover.rs; the stock build's script must not know them
             if p.file_name().is_some_and(|n| n == "ostype.rs") && std::env::var_os("CARGO_FEATURE_OS_TYPE").is_none() {
+                continue;
+            }
+            if p.file_name().is_some_and(|n| n == "handover.rs") && std::env::var_os("CARGO_FEATURE_NT_HANDOVER").is_none() {
                 continue;
             }
             let text = std::fs::read_to_string(&p).unwrap();
@@ -237,8 +240,8 @@ fn main() {
     // `.rodata.at_<offset>` replaces SGI's data object at that flash offset; the rest lands in the tail.
     let at = if layout.is_empty() && tail_next == 0 { format!("{TAIL:#x}") } else { String::new() };
     writeln!(ld, "  .rodata {at} : {{ *(.rodata .rodata.*) }} :mapped").unwrap();
-    // The ship build's data piece is a section the linker places an orphan `.MIPS.options` after, inside the layout's pieces.
-    let options = if std::env::var_os("CARGO_FEATURE_OS_TYPE").is_some() { "*(.MIPS.options) " } else { "" };
+    // The ship builds' data pieces are sections the linker places an orphan `.MIPS.options` after, inside the layout's pieces.
+    let options = if std::env::var_os("CARGO_FEATURE_OS_TYPE").is_some() || std::env::var_os("CARGO_FEATURE_NT_HANDOVER").is_some() { "*(.MIPS.options) " } else { "" };
     writeln!(ld, "  /DISCARD/ : {{ *(.MIPS.abiflags) {options}*(.reginfo) *(.gnu.attributes) *(.comment) *(.pdr) *(.mdebug*) *(.got) *(.eh_frame*) }}\n}}").unwrap();
     for line in std::fs::read_to_string(dir.join("functions.txt")).unwrap().lines() {
         if line.starts_with('#') || line.is_empty() {

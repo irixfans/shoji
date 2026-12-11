@@ -1,4 +1,4 @@
-"""The Onyx2's answer set installs the HAL and the InfiniteReality display as their own files, and replaces no Microsoft file but the two stand-ins."""
+"""The Onyx2's answer set installs the HAL and the InfiniteReality display as their own files and replaces no Microsoft file but the keyboard stand-in."""
 import importlib.machinery
 import importlib.util
 import pathlib
@@ -29,21 +29,24 @@ class OnyxAnswers(unittest.TestCase):
         with tempfile.TemporaryDirectory() as t:
             t = pathlib.Path(t)
             builds = {}
-            for n in ("hal", "kbd", "display", "kona.sys", "kona.dll"):
+            for n in ("hal", "ioc3kbd.sys", "ioc3ser.sys", "kona.sys", "kona.dll", "ioc3net.sys"):
                 (t / n).write_bytes(n.encode())
                 builds[n] = str(t / n)
             mkoem.build(HERE, t / "o", builds, cd)
             built = mkoem.tomllib.loads((t / "o/manifest.toml").read_text())
             where = {f["dest"]: f.get("installed") for f in built["file"]}
-            self.assertEqual(where["$OEM$/TEXTMODE/KONA.SYS"], ["D:/WINNT/system32/drivers/kona.sys"])
-            self.assertEqual(where["$OEM$/TEXTMODE/KONA.DLL"], ["D:/WINNT/system32/kona.dll"])
+            self.assertEqual(where["MIPS/KONA.SYS"], ["D:/WINNT/system32/drivers/kona.sys"])
+            self.assertEqual(where["MIPS/KONA.DLL"], ["D:/WINNT/system32/kona.dll"])
             textmode = sorted(p.name for p in (t / "o/cd/$OEM$/TEXTMODE").iterdir())
-            self.assertEqual(textmode, ["KONA.DLL", "KONA.SYS", "ORIGINT.DLL", "TXTSETUP.OEM"])
+            self.assertEqual(textmode, ["KONA.DLL", "KONA.SYS", "ORIGINT.DLL", "ORIGINT.TAG", "TXTSETUP.OEM"])
             self.assertEqual((t / "o/cd/$OEM$/TEXTMODE/KONA.SYS").read_bytes(), b"kona.sys")
 
-    def test_the_stand_ins_are_the_keyboard_and_the_loaders_display_only(self):
+    def test_the_loaders_display_is_the_pipes_own_driver_under_the_trees_identifier(self):
         manifest = mkoem.tomllib.loads((HERE / "manifest.toml").read_text())
-        self.assertEqual(manifest["legacy_standins"], ["MIPS/I8042PRT.SYS", "MIPS/JAZZG364.SYS"])
+        self.assertNotIn("legacy_standins", manifest)
+        [kona] = [d for d in manifest["driver"] if d["class"] == "display"]
+        self.assertEqual((kona["name"], kona["class"], kona["identifier"]), ("kona", "display", "SGI-KONA"))
+        self.assertNotIn("MIPS/JAZZG364.SYS", [f["dest"] for f in manifest["file"]])
 
     def test_the_answer_file_selects_the_hal_and_the_oem_display_entry_txtsetup_defines(self):
         sif, oem = (HERE / "winnt.sif").read_text(), (HERE / "txtsetup.oem").read_text()

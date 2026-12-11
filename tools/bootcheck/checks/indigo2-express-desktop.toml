@@ -1,0 +1,15 @@
+name = "indigo2-express-desktop"
+about = """Refused by tools/bootcheck/boot until it has a disk NT Setup made: it needs a Setup run of ip22/setup-indigo2-express (gr2.sys, gr2.dll and gr2gl.dll as the Express display driver) on an Indigo2 with an Express board, which iris does not model yet (its xz and extreme are in bring-up), and the HAL has no text head for the board. The description below is what the check file asks for; it has not run. Indigo2 (iris indigo2_ip22, R4400SC) with the Express board in the graphics slot, booting the disk that Setup run made: the stage's SGI-GR2 display node (devarc feature gr2), gr2.sys starting the board with the user's microcode and gr2.dll drawing the desktop. The screen hashes are not recorded, since no board has drawn one."""
+run = "IRIS=.../iris-dir tools/bootcheck/boot indigo2-express-desktop"
+
+[[marker]]
+re = 'board Indigo2 \(IP22\), CPU R4400'
+
+[[marker]]
+re = 'Windigo2 HAL \(IP22 Indigo2\): MC rev [0-9]+, IOC [0-9.]+, R4400SC, Count [0-9]+ Hz'
+
+[[marker]]
+re = 'Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381'
+
+[[marker]]
+re = '1 System Processor \['

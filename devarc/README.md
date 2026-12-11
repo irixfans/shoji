@@ -76,7 +76,7 @@ there when `chainload/ip22` is built with `ramdisk`), and the memory list keeps 
   `HalSetEnvironmentVariable`, over `arcfw::env` built without the `fw` feature), so a variable NT sets
   is there after NT's restart.
 
-- **O2.** Programs the CRIME memory banks and takes the MACE ISA bus out of reset, as the PROM does. Finds the two AIC-7880s at PCI
+- **O2.** Sets Config.K0 to 3 and initialises the TLB and the caches as the PROM's first stage does (`arcfw::o2cpu`), sizes the CRIME memory banks with the PROM's four-offset probe, packs them as it does (128 MiB parts first, then 32 MiB parts, empty banks as copies of bank 0) and takes the MACE ISA bus out of reset. Finds the two AIC-7880s at PCI
   devices 1 and 2 through the MACE bridge, gives each an I/O window and bus mastering, and drives them from `src/aic.rs`, a polled
   initiator written from OpenBSD's `ahc` driver: chip reset, scratch RAM, the on-chip SCB list, the host queues and the sequencer program
   (`src/aic7880_seq.rs`, OpenBSD's firmware with its patch table applied for this part by `aic7880-seq.py`, BSD licence). It probes targets 0 to 6 of the
@@ -88,7 +88,7 @@ there when `chainload/ip22` is built with `ramdisk`), and the memory list keeps 
   with the PROM's defaults when the flash has none and kept sector by sector. The AT29C040A cannot be read while it programs, so the
   load and the wait run from a RAM routine copied at start, with a RAM exception vector that skips a store the model refuses (it ends
   a load whose bytes arrive more than 150 us of virtual time apart, which a busy host causes) and a verify-and-retry in the caller. At
-  the loaders' `FlushAllCaches` the controllers are put back in reset, as they come up at power on, which NT's driver waits for.
+  the loaders' `FlushAllCaches` the data cache is written back and the instruction cache invalidated by index (the PROM's sequence), and the controllers are put back in reset, as they come up at power on, which NT's driver waits for.
 
 - **O2 inside the PROM (`o2prom`).** The layer of [authentic-firmware](../docs/designs/authentic-firmware.md) step 3. It does none of the above
   hardware set-up. It takes the console (the PROM's ARCS `Write` and `Read`, so `console=g` shows the loader on the graphical terminal),
@@ -106,8 +106,9 @@ When no disk holds an NT system either and a CD holds `\mips\setupldr`, the stag
 starts NT Setup as the firmware's "run a program" would (the loader and `AutoLoad` stay in RAM; the system partition, the first disk's
 partition 1, goes to the store because Setup reads it). `HalSetEnvironmentVariable` in the Origin HAL writes the same NVRAM through
 `arcfw::env`, so the variables Setup sets are what the stage reads at the next restart, taking the first element of a `new;old` list.
-`partition(n)` numbers the primary partitions and then the logical drives of the extended partition, as NT does. On the Origin 200 the
-tree carries the IOC3's PS/2 keyboard (`PCAT_ENHANCED`) and mouse (`PS2 MOUSE`) and, for a PCI display card that is not a RAD4, a display
+`partition(n)` numbers the primary partitions and then the logical drives of the extended partition, as NT does. On the Origin 200 and 2000 the
+tree carries the IOC3's PS/2 keyboard and mouse as `SGI-IOC3-KEYB` and `SGI-IOC3M` (mapped to `ioc3kbd` by the `[[driver]]` table of each `ip27/setup*`), one display
+controller named for its board (`SGI-RAD4`, `SGI-KONA` or `SGI-MGRAS`, mapped to our driver the same way) and, for a PCI display card that is not a RAD4, a display
 controller named `S3`, the identifier TXTSETUP.SIF maps to stock `vga.sys`. The Origin 300's Cad Duo keyboard and pointer nodes are named `SGI-IOC3-KEYB` and `SGI-IOC3M`, which the `[[driver]]` table of `ip35/setup` maps to `ioc3kbd`. Its tree has no serial controller node, for the O2's reason below (observed: STOP 0x2E in `serial.sys` at the node's port).
 
 The O2 and the Indy do the same when no disk holds an NT system and a CD holds `\mips\setupldr`. Three things differ. The O2's tree has no
@@ -146,6 +147,11 @@ and `ntenv` (or `ramdisk`) through the PROM, turns them into little-endian image
 physical 0 and calls the PROM's flip routine; the restart finds the hook at the patched reset path, which enters the layer if the hand-off block is in
 RAM and otherwise runs the PROM's own flip. It needs the iris branch with the little-endian CPU mode, the lane mirror and the `prom_patch` option, which
 refuses a PROM whose hash is not the patch's. [The hand-off note](../docs/designs/indy-firmware-handoff.md) says what a product ARC stage must provide.
+An Express board (build with `gr2`) also needs the user's console microcode and timing files, which the HAL's text head reads before any driver
+exists. The stub stages up to four optional volume-header files into seven firmware-permanent pages at physical `0x64000`: `gr2hq2` and `gr2ge7` (the
+console pair, the PROM's or the kernel's, cut out as the gr2 repository's `console-microcode-ip22.md` describes) and `gr2t60` and `gr2t72` (the two 2,176-byte
+VC1 timing files). A disk without them boots as before and the head stays dark. `chainload/ip22/mkchip.py` writes the modified PROM chip's image from
+`prom-patch.txt` and the user's PROM, which it checks by SHA-256; it recomputes no checksum.
 
 ## Divergences from SGI's firmware and from real hardware
 
@@ -157,18 +163,19 @@ Rated as in the replan: established, observed, software expectation, inferred, a
 | No cache is initialised and `FlushAllCaches` does nothing on the Origin; the R10000 comes out of reset with undefined cache state | emulator only |
 | Primary cache keys are the R10000 family's fixed 32 KiB two-way, 64-byte instruction and 32-byte data lines; QEMU's Config does not carry the size fields. No secondary cache node | software expectation (R10000 manual); not decoded |
 | RAM size is found by guarded reads at 1 MiB steps up to 256 MiB, because the model's `MD_MEMORY_CONFIG` is stored only | approximation |
+| The PROM route of the Origins and the IP35 family (feature `nt-handover` of the little-endian PROM rebuilds, [authentic-firmware section 1.3](../docs/designs/authentic-firmware.md#13-the-rebuilt-proms-own-hand-over-ip27-and-ip35)) does not use the guarded RAM sizing above: it decodes the memory configuration the PROM programmed, as the chain loader does, and starts the other processors through the PROM's launch call instead of the stage's park-and-release. The layer, record and staging are the chain loader's. IP35's launch blocks and layer slot are chips' reading of the stock PROM; the IP27 PROM has no layer slot in its compressed image and refuses | inferred (IP35 launch and slot), unknown (IP27 layer slot) |
 | The Indy's secondary cache is the iris model's 1 MiB, not decoded from the CPU-config EEPROM word 17 | approximation |
 | The Origin tree has no display controller node and the Indy's comes from the `newport` feature, not from probing | approximation |
 | The Origin NVRAM's `COUNTDOWN`, `FWSEARCHPATH`, `LASTKNOWNGOOD` and `LOADIDENTIFIER` have no field and stay in RAM; the replan's file on the system partition is not built | not done |
 | The Indy stage keeps the clock fixed (no DS1386 read) | not done |
 | The O2 `env` flash segment's short last page is padded with what the flash holds and polled like the others, because the AT29C040A starts its programming cycle when loads stop and a read during it returns toggling bits, so an unpolled page left the flash unreadable to the next load (observed: STOP 0x2E in the HAL at the first read) | inferred from the part's data sheet behaviour and the model's trace |
 | The AIC-7880 is started with no SEEPROM or BIOS settings: SCSI ID 7, termination on, 32 ms selection time-out (the part's default is 256 ms), asynchronous narrow transfers, no disconnect or tags | approximation |
-| The O2 stage programs eight 128 MiB banks, keeps the leading ones that hold distinct RAM at the PROM's four test offsets (read through uncached xkphys, KX set only around the access), copies bank 0's control into the empty ones, and hands NT the total the controls then give by the PROM's rule: up to 256 MiB at 0 and the rest as one free block at the full window's address (0x50000 pages onward); 32 MiB parts are not sized (a bank that is not 128 MiB of distinct RAM ends the count), and the GBE's 4 MiB shadow, tiles and tile list stay at the top of the first 128 MiB; the R5000's secondary cache has no node and no cache is initialised | approximation |
-| The O2 stage reads no calendar clock (the DS1685 is not touched) and assigns each AIC-7880's I/O BAR at 0x1000 and 0x1100 and leaves its memory BAR for the HAL | not done |
+| The O2 stage probes each bank as the PROM does (four doublewords through uncached xkphys, KX set only around the access), packs the 128 MiB banks first and the 32 MiB banks after, copies bank 0's control into the empty ones, and hands NT the total the controls give by the PROM's rule: up to 256 MiB at 0 and the rest as one free block at the full window's address (0x50000 pages onward). The GBE's 4 MiB shadow, tiles and tile list sit at the top of the first 128 MiB, or of all the RAM when it is less. The R5000's secondary cache has no node and the stage leaves it disabled (SE clear). Host-tested; not run on a guest | approximation |
+| The O2 stage assigns each AIC-7880's I/O BAR at 0x1000 and 0x1100 and leaves its memory BAR for the HAL | not done |
 | The Octane stage replaces the stock PROM and starts at the reset vector in flash after QEMU's byte-order restart, as the Origin stages do; the design's route (the stock PROM netboots a big-endian stage that hands over) is not used. It needs `x-heart-bank-wrap`: the bank descriptors it writes put RAM at physical 0, which no evidence says any HEART does | approximation (emulator only) |
 | The Octane stage gives NT the RAM below HEART's registers (up to 255 MiB), though a larger bank exists, and reads no calendar clock | approximation |
 | The RAM-disk mode reads an image of at most the RAM above its load address, whose MBR may record in bytes 0x1b0 to 0x1b3 how much of a bigger disk was loaded (the first 28 MiB of a Jazz-made install); the loader's files and the kernel must lie in that prefix. NT's own miniport reads the rest from the real disk | by design |
 | The stage has no menu or command monitor: it autoboots when `AutoLoad` is on and stops otherwise | by design |
 | `o2prom` reads the PROM's bank controls for the RAM it hands NT (as the stage does) and marks 0xd50000 to 0x1700000 (the PROM's code, heap, tiles and tile list, the layer's data and the display's shadow frame) firmware-permanent; the stage's `FirmwareTemporary` is not used, since the layer re-enters the PROM to halt or restart | approximation |
-| `o2prom` runs on the R5000 module. On the R10000 module the kernel and HAL run but file reads by NT's own driver come back wrong (a different image fails its checksum each run); the stand-alone stage on the R10000 stops earlier with STOP 0xA in the HAL. Cause not found; `windo2`'s design lists the R10000 as out of scope | unknown |
+| `o2prom` runs on the R5000 module. On the R10000 module the kernel and HAL ran but file reads by NT's own driver came back wrong (a different image failed its checksum each run); the stand-alone stage on the R10000 stopped earlier with STOP 0xA in the HAL. The stage never wrote Config.K0 or initialised the caches, which the HAL's entry contract assumes the firmware did; it now does both as the PROM's first stage does. Whether that was the cause is not known: no guest was run after the change | unknown |
 | `o2prom` writes the flash `env` segment through the PROM's rewrite routine when it derives boot variables. On a loaded host under QEMU that routine hung in its wait for a page (cause not shown: the model ends a page load whose bytes arrive more than 150 us apart), and with `-icount 3` it reported "NO VALID FLASH SEGMENT" and kept the variables in RAM; the check seeds the variables in the image | approximation (emulator timing) |

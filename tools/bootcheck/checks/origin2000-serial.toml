@@ -1,5 +1,5 @@
 name = "origin2000-serial"
-about = """Refused by tools/bootcheck/boot until it has a disk NT Setup made: it needs the IOC3 serial driver installed by Setup; no Origin 2000 answer set installs it yet (ip27/setup, the Origin 200's, does). The description below is what the check did before, on a Jazz-made or refreshed disk. One-node Origin 2000 (QEMU origin2000, deskside topology, io6g BaseIO), uniprocessor kernel, Jazz-made disk, QEMU's VGA card in the BaseIO's slot 5, ioc3ser.sys in place of serial.sys on the BaseIO-G's IOC3, with its port B on a host socket. After logon a command window opens and NT's own mode and copy move a 4 KiB pattern file to the host at 9600 and at 115200 baud; the host sends it back at each rate, NT stores it, and fc says each copy is identical to the original. Port B is COM1; port A stays the HAL's console. The model does not pace its transmitter, so the rate is shown by the divisor writes in the QEMU trace, not by the transfer time."""
+about = """One-node Origin 2000 (QEMU origin2000, deskside topology, io6g BaseIO), uniprocessor kernel, booting the disk origin2000-setup made (ip27/setup-vga), kept and booted as Setup left it: cmdlines.txt installed ioc3ser.sys beside stock Serial, and QEMU's VGA card is in the BaseIO's slot 5. The run puts the 4 KiB pattern file and SERIAL.BAT on D:, the BaseIO-G's IOC3 port B is on a host socket, and the bench INF's Run value starts the batch after logon: NT's own mode and copy move the pattern to the host at 9600 and at 115200 baud, the host sends it back at each rate, NT stores it, and fc says each copy is identical to the original. Port B is COM1; port A stays the HAL's console. The model does not pace its transmitter, so the rate is shown by the divisor writes in the QEMU trace, not by the transfer time. The screen hashes are origin2000-setup's, which are unverified. Not run on a Setup disk."""
 run = "tools/bootcheck/boot origin2000-serial"
 
 [[marker]]
@@ -17,22 +17,22 @@ re = 'ioc3ser: loopback at 115200 bytes ok 00000100'
 [[marker]]
 re = "ioc3ser: COM1 is the IOC3's port B"
 
-# the Logon Information dialog, reached by Ctrl+Alt+Delete typed on the BaseIO-G's PS/2 keyboard
+# the Logon Information dialog, after Ctrl+Alt+Delete: title bar, prompt and user name (the password caret blinks)
 [[screen]]
 shot = "logon-dialog"
-crop = [208, 128, 384, 100]
-sha256 = "692e111f634c65d09756e8e62c01c075065c08d35816468c06e7484e1a9314db"
+crop = [128, 90, 385, 100]
+sha256 = "3c5d8361c289191c686795e315b61c2d53501e453d8e06947f1aaeb6be94da9c"
 
-# the taskbar's Start button, drawn once Enter has logged on
+# the taskbar's Start button, drawn once the blank Administrator password has been accepted and the shell is up
 [[screen]]
 shot = "desktop"
-crop = [0, 572, 58, 28]
-sha256 = "232697a25424cfe697671de9299fdcf3fed99a1cfc219acfec1abfbe691c36df"
+crop = [0, 452, 58, 28]
+sha256 = "1c52c4c0c3e44327f5daafacf1457892ed2164d3d9040bec8109c771360df930"
 
-# the Begin Logon box, up before Ctrl+Alt+Delete: boot waits for it
+# the Begin Logon box, up before Ctrl+Alt+Delete: the run waits for it
 [begin_logon]
-crop = [236, 160, 326, 120]
-sha256 = "ade5cf00b09a91860c14dadae0c317e16b86ff715ce7bb2289f8392a8ec369d2"
+crop = [160, 125, 320, 110]
+sha256 = "e3c5d1fc2b670a651b33f8b6cd7041f5a32e4f2f22df46966f1d7b4d4926e721"
 
 
 # what the guest wrote to COM1, as the host's socket saw it: the pattern copied at 9600 baud, then at 115200, the marker that tells

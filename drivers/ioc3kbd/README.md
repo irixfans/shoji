@@ -1,6 +1,6 @@
 # ioc3kbd
 
-`ioc3kbd.sys`, a keyboard and mouse port driver for the IOC3's PS/2 block, in place of `i8042prt.sys`. The port logic is
+`ioc3kbd.sys`, a keyboard and mouse port driver for the IOC3's PS/2 block. Setup installs it under its own file and service name: the stage's `SGI-IOC3-KEYB` and `SGI-IOC3M` nodes map to it, and Microsoft's `i8042prt.sys` stays untouched. The port logic is
 the shared [`ps2port`](../ps2port) core; this crate finds the IOC3 on the Bridge and supplies its register access. The
 register map is `ioc3::ps2` in [`crates/ioc3`](../../crates/ioc3), host-tested.
 

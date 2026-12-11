@@ -5,12 +5,13 @@
 use core::arch::{asm, global_asm};
 use core::ptr::{read_volatile, write_volatile};
 
-use arcfw::crimeram::{self, FULL_WINDOW};
+use arcfw::crimeram::{self, Bank, FULL_WINDOW};
 use arcfw::devsvc::{DevServices, RamMap};
 use arcfw::disk::Disk;
 use arcfw::env::{Flash, O2Env, Store};
 use arcfw::fw::{self, Global};
 use arcfw::memdesc::*;
+use arcfw::o2cpu;
 use arcfw::stage::{Exit, Layout, Platform};
 #[cfg_attr(feature = "ramdisk", allow(unused_imports))]
 use arcfw::tree::*;
@@ -23,8 +24,6 @@ const NAME: &str = "O2 (IP32)";
 /// Where the emulator's loader device puts the RAM disk (`run-qemu.py`'s DISK_AT).
 #[cfg(feature = "ramdisk")]
 const RAMDISK_PHYS: u32 = 0x00df_c000;
-/// The first bank, where the stage keeps its framebuffer shadow, the RAM disk and its load area.
-pub const RAM_BYTES: u32 = 128 << 20;
 /// CP0 Count runs at half the 195 MHz CPU clock in the model.
 const COUNT_HZ: u32 = 97_500_000;
 /// Firmware pages: exception block, SPB, the restart blocks (kept for the HAL), then code, data and stack.
@@ -56,6 +55,12 @@ global_asm!(
     "  mtc0 $zero, $13",
     "  lui $8, {status}",
     "  mtc0 $8, $12",
+    // Config.K0 := 3 (cacheable, noncoherent) before any cache or RAM use, as the PROM's first stage does
+    "  mfc0 $8, $16",
+    "  ori $8, $8, 7",
+    "  xori $8, $8, 4",
+    "  mtc0 $8, $16",
+    "  nop", "  nop", "  nop",
     "  lui $29, 0xa006",
     "  lui $9, %hi(__bss_start)",
     "  addiu $9, $9, %lo(__bss_start)",
@@ -224,32 +229,121 @@ unsafe fn window_sd(off: u32, v: u64) {
     }
 }
 
-/// Whether bank `n`, programmed as 128 MiB, holds distinct data at the four offsets the PROM tests. An
-/// empty bank reads zero in the model, and a 32 MiB part repeats and overwrites its own patterns.
-fn bank_answers(n: usize) -> bool {
-    const OFFSETS: [u32; 4] = [0, (32 << 20) - 8, 32 << 20, (128 << 20) - 8];
+/// Probes bank `n` as the PROM's sizing routine does: every bank from `n` up decodes 128 MiB at
+/// `n * 128 MiB`, four doublewords go in through the full window and come back, and zero goes over three
+/// neighbours. An empty bank reads zero in the model, and a 32 MiB part repeats and overwrites itself.
+fn probe_bank(n: usize) -> Bank {
     let base = n as u32 * (128 << 20);
-    let key = |i: usize| 0x0123_4567_89ab_cdef_u64 ^ ((n as u64) << 56) ^ ((i as u64 + 1) << 48);
+    let control = crimeram::probe_control(n);
     unsafe {
-        for (i, o) in OFFSETS.into_iter().enumerate() {
-            window_sd(base + o, key(i));
+        for bank in n..8 {
+            reg_sd(CRIME_BANKS + 8 * bank as u32, control);
         }
-        OFFSETS.into_iter().enumerate().all(|(i, o)| window_ld(base + o) == key(i))
+        for o in crimeram::PROBE_OFFSETS {
+            window_sd(base + o, crimeram::probe_value(o));
+        }
+        for o in [0x10, 0x18, 0x20] {
+            window_sd(base + o, 0);
+        }
+        crimeram::classify(&crimeram::PROBE_OFFSETS.map(|o| window_ld(base + o)))
     }
 }
 
-/// The controls read back as `expected` and RAM answers at the ends of the first (and, past 128 MiB, the
-/// second) bank; the full window, which reaches the rest, is probed by `bank_answers`.
+/// The controls read back as `expected` and RAM answers at the ends of each 32 MiB the low aliases reach;
+/// the full window, which reaches the rest, is probed by `probe_bank`.
 fn memory_ok(expected: &[u64; 8], total: u64) -> bool {
     const PATTERN: u64 = 0x0123_4567_89ab_cdef;
-    let ends: &[u32] = if total > u64::from(RAM_BYTES) { &[0xa000_0000, 0xa7ff_fff8, 0xa800_0000, 0xafff_fff8] } else { &[0xa000_0000, 0xa7ff_fff8] };
     unsafe {
         read_banks() == *expected
-            && ends.iter().all(|&a| {
+            && crimeram::low_check_offsets(total).all(|o| {
+                let a = 0xa000_0000 | o;
                 sd64(a, PATTERN ^ u64::from(a));
                 ld64(a) == PATTERN ^ u64::from(a)
             })
     }
+}
+
+// ---- the processor state the HAL expects
+
+/// The caches `init_cpu` found, once it has; all zero until then, because the firmware keeps no initialised RAM data.
+static CACHES: Global<(bool, o2cpu::Geometry)> =
+    Global::new((false, o2cpu::Geometry { cpu: o2cpu::Cpu::R5000, i_size: 0, i_line: 0, d_size: 0, d_line: 0, s_size: 0, s_line: 0 }));
+
+fn config() -> u32 {
+    let v: u32;
+    unsafe { asm!(".set push", ".set noat", "mfc0 {0}, $16", ".set pop", out(reg) v, options(nomem, nostack)) };
+    v
+}
+
+unsafe fn tlb_write(index: u32, hi: u32, lo: u32) {
+    unsafe {
+        asm!(
+            ".set push", ".set noat", ".set noreorder",
+            "mtc0 {hi}, $10", "mtc0 {lo}, $2", "mtc0 {lo}, $3", "mtc0 {i}, $0",
+            "nop", "nop", "nop",
+            "tlbwi",
+            "nop", "nop",
+            ".set pop",
+            hi = in(reg) hi, lo = in(reg) lo, i = in(reg) index,
+            options(nostack),
+        );
+    }
+}
+
+/// One CACHE instruction, with TagLo loaded first; its operation is an immediate, so each one the
+/// `o2cpu` sequences issue has an arm.
+unsafe fn cache_op(c: o2cpu::Cache) {
+    macro_rules! go {
+        ($code:expr) => {
+            unsafe {
+                asm!(
+                    ".set push", ".set noat", ".set noreorder", ".set mips3",
+                    "mtc0 {t}, $28", "nop", "nop",
+                    "cache {op}, 0({a})",
+                    "nop",
+                    ".set pop",
+                    op = const $code, t = in(reg) c.tag_lo, a = in(reg) c.addr,
+                    options(nostack),
+                )
+            }
+        };
+    }
+    use o2cpu::op::*;
+    match c.op {
+        INDEX_INVALIDATE_I => go!(INDEX_INVALIDATE_I),
+        INDEX_WRITEBACK_INVALIDATE_D => go!(INDEX_WRITEBACK_INVALIDATE_D),
+        INDEX_WRITEBACK_INVALIDATE_S => go!(INDEX_WRITEBACK_INVALIDATE_S),
+        INDEX_STORE_TAG_I => go!(INDEX_STORE_TAG_I),
+        INDEX_STORE_TAG_D => go!(INDEX_STORE_TAG_D),
+        INDEX_STORE_TAG_S => go!(INDEX_STORE_TAG_S),
+        INDEX_STORE_DATA_I => go!(INDEX_STORE_DATA_I),
+        INDEX_STORE_DATA_D => go!(INDEX_STORE_DATA_D),
+        INDEX_STORE_DATA_S => go!(INDEX_STORE_DATA_S),
+        _ => {}
+    }
+}
+
+/// The state the HAL's entry contract assumes (Config.K0 = 3, TLB and caches initialised), set as the
+/// PROM's first stage sets it. Runs from the flash through KSEG1, so the caches are never in use while
+/// they are being emptied. The R5000's SE is cleared first. The CPU or Config it cannot describe is an error.
+fn init_cpu() -> Result<(), &'static str> {
+    let cpu = o2cpu::cpu(prid()).ok_or("unsupported CPU")?;
+    let cfg = o2cpu::entry_config(cpu, config());
+    unsafe { asm!(".set push", ".set noat", "mtc0 {0}, $16", "nop", "nop", "nop", ".set pop", in(reg) cfg, options(nomem, nostack)) };
+    let g = o2cpu::geometry(cpu, cfg).ok_or("reserved secondary cache size")?;
+    unsafe {
+        asm!("mtc0 $0, $6", "mtc0 $0, $5", "mtc0 $0, $29", options(nomem, nostack));
+        for i in 0..o2cpu::tlb_entries(cpu) {
+            let (hi, lo) = o2cpu::tlb_entry(cpu, i);
+            tlb_write(i, hi, lo);
+        }
+        if cpu == o2cpu::Cpu::R10000 {
+            asm!("mtc0 $0, $26", options(nomem, nostack));
+        }
+        o2cpu::init_ops(&g, |c| cache_op(c));
+    }
+    *CACHES.m() = (true, g);
+    Ok(())
 }
 
 // ---- the boot flash
@@ -432,11 +526,16 @@ impl Platform for O2 {
         (u64::from(phys) + u64::from(len) <= self.ram_bytes.min(crimeram::LOW_BYTES))
             .then(|| unsafe { core::slice::from_raw_parts_mut((0xa000_0000 | phys) as *mut u8, len as usize) })
     }
-    /// The loaders flush the caches once before they enter the kernel. The part is left reset, as
-    /// NT's driver finds it at power on; a later read starts it again.
+    /// The loaders flush the caches once before they enter the kernel: the data cache written back,
+    /// the instruction cache invalidated. The part is left reset, as NT's driver finds it at power on;
+    /// a later read starts it again.
     fn flush_caches(&mut self) {
         for a in AICS.m().iter_mut().flatten() {
             a.quiesce();
+        }
+        let (ready, g) = CACHES.m();
+        if *ready {
+            o2cpu::flush_ops(g, |c| unsafe { cache_op(c) });
         }
     }
     fn rtc(&mut self) -> Option<arcfw::stage::Time> {
@@ -448,22 +547,51 @@ impl Platform for O2 {
     }
 }
 
+/// Bytes to the console before the firmware's own output is usable (it needs RAM).
+fn raw_print(msg: &str) {
+    for b in msg.bytes() {
+        unsafe {
+            while read_volatile(reg(5) as *const u8) & 0x20 == 0 {}
+            write_volatile(reg(0) as *mut u8, b);
+        }
+    }
+}
+
 fn boot() -> ! {
     let plat = PLAT.m();
+    let cpu = init_cpu();
     load_ramtext();
-    // Program all eight 128 MiB banks to test each, then leave the empty ones as copies of bank 0.
-    program_banks(&crimeram::controls_for(8));
-    let controls = crimeram::controls_for(crimeram::present_banks(bank_answers));
-    program_banks(&controls);
-    plat.ram_bytes = crimeram::total_bytes(&read_banks());
     unsafe {
         reg_sd(MACE_ISA, 0);
         write_volatile(reg(3) as *mut u8, 0x03); // 8N1
     }
+    // Size the banks as the PROM does: probe each, then pack the 128 MiB parts first, the 32 MiB parts
+    // next and each empty bank as a copy of bank 0. Bank 0 holds the stage's own RAM, so a bank 0 that
+    // reads back nothing is a refusal, as in the PROM.
+    let mut banks = [Bank::Absent; 8];
+    for (n, b) in banks.iter_mut().enumerate() {
+        *b = probe_bank(n);
+    }
+    let Some(controls) = crimeram::layout(&banks) else {
+        raw_print("\r\ndevarc: bank 0 holds no RAM: halted\r\n");
+        loop {}
+    };
+    program_banks(&controls);
+    plat.ram_bytes = crimeram::total_bytes(&read_banks());
+    let ram_top = crimeram::stage_bytes(plat.ram_bytes);
     plat.last = count();
     fw::set_hooks(DevServices::for_platform(PLAT.m()), STORE.m());
     arcfw::p!("\ndevarc: bring-up and diagnostics firmware\n");
+    if let Err(why) = cpu {
+        arcfw::p!("{}: PRId {:#x}, Config {:#x}: halted\n", why, prid(), config());
+        loop {}
+    }
     arcfw::p!("board {}, CPU {}, RAM {} MiB{}\n", NAME, o2tree::cpu_names(prid()).0, plat.ram_bytes >> 20, if memory_ok(&controls, plat.ram_bytes) { "" } else { " (does not read back)" });
+    arcfw::p!("RAM banks 0 to 7 (MiB, 0 empty): {:?}\n", banks.map(|b| match b {
+        Bank::Absent => 0,
+        Bank::Mib32 => 32,
+        Bank::Mib128 => 128,
+    }));
     arcfw::p!("CRIME id {:#x}\n", unsafe { reg_ld(CRIME_ID) } & 0xff);
 
     // The two AIC-7880s: an I/O window and bus mastering, then every target answering INQUIRY. An
@@ -505,7 +633,7 @@ fn boot() -> ! {
     unsafe { write_volatile(MACE_PCI_ERROR_FLAGS as *mut u32, 0) };
 
     #[cfg(feature = "ramdisk")]
-    match crate::ramdisk::init(RAMDISK_PHYS, RAM_BYTES) {
+    match crate::ramdisk::init(RAMDISK_PHYS, ram_top) {
         Some(d) => {
             arcfw::p!("RAM disk at {:#x}: {} KiB\n", RAMDISK_PHYS, d.len() / 1024);
             found[0] = (0, 1, 0, crate::ramdisk::ID, (d.len() / 512 - 1) as u32, 512);
@@ -537,7 +665,7 @@ fn boot() -> ! {
             (1, 2, SYSTEM_PARAMETER_BLOCK),
             (PERMANENT_PAGES.0, PERMANENT_PAGES.1, FIRMWARE_PERMANENT),
             (PERMANENT_PAGES.1, FIRMWARE_END_PAGE, FIRMWARE_TEMPORARY),
-            ((RAM_BYTES - gbe::SHADOW_RESERVE) >> 12, RAM_BYTES >> 12, FIRMWARE_PERMANENT),
+            ((ram_top - gbe::SHADOW_RESERVE) >> 12, ram_top >> 12, FIRMWARE_PERMANENT),
             (0, 0, 0),
             (0, 0, 0),
             (0, 0, 0),
@@ -549,12 +677,13 @@ fn boot() -> ! {
     if nfound != 0 {
         crate::ramdisk::reserve(&mut st.layout, RAMDISK_PHYS);
     }
-    o2tree::build(st, &found[..nfound], prid(), &[1, gbe::W, gbe::H, 8, gbe::LIST_PHYS, 0, gbe::SHADOW_PHYS, gbe::SHADOW_BYTES]);
+    let frames = gbe::Frames::below(ram_top);
+    o2tree::build(st, &found[..nfound], prid(), &[1, gbe::W, gbe::H, 8, frames.list(), 0, frames.shadow, gbe::SHADOW_BYTES]);
 
     // the environment: the PROM's own segment in the boot flash
     let (ci, co) = ("multi(0)key(0)keyboard(0)console(0)", "multi(0)video(0)monitor(0)console(0)");
     STORE.m().load(&mut st.env);
-    gbe::start();
+    gbe::start(frames);
     fw::install(1, 0xbfc0_0380, 0xbfc0_0200);
     if st.derive_boot(fw::plat(), STORE.m()) {
         arcfw::p!("boot variables derived from the NT layout on disk\n");

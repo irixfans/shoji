@@ -1,6 +1,6 @@
 # ioc4kbd
 
-`ioc4kbd.sys`, a keyboard and mouse port driver for the IOC4's PS/2 block, in place of `i8042prt.sys`. The port logic is the shared [`ps2port`](../ps2port) core; this crate finds the IOC4 and supplies its register access. The registers are `ioc4::ps2` in [`crates/ioc4`](../../crates/ioc4), host-tested.
+`ioc4kbd.sys`, a keyboard and mouse port driver for the IOC4's PS/2 block. Setup installs it under its own file and service name: the stage's `SGI-IOC4-KEYB` and `SGI-IOC4M` nodes map to it, and Microsoft's `i8042prt.sys` stays untouched. The port logic is the shared [`ps2port`](../ps2port) core; this crate finds the IOC4 and supplies its register access. The registers are `ioc4::ps2` in [`crates/ioc4`](../../crates/ioc4), host-tested.
 
 Serves the Origin 350 (and, by the same IO9, the Onyx 350 and Tezro) in NT's bus numbering: the IOC4 is configuration device 1 of PIC head 0, PCI bus 0. IOC4 chip revision `0x53` in the published Origin 350 captures. Nothing here has run on a machine.
 

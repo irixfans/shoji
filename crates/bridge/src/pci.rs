@@ -183,7 +183,7 @@ impl Slots {
 /// A device number no slot has.
 const NO_DEVICE: u8 = 0xff;
 const PAGE: u32 = 4096;
-const PCI_BUS: u32 = 5;
+pub const PCI_BUS: u32 = 5;
 const INTERNAL: u32 = 0;
 pub const SPACE_MEMORY: u32 = 0;
 pub const SPACE_IO: u32 = 1;
@@ -260,12 +260,21 @@ pub fn translate<B: Io>(b: &mut B, w: &mut Windows, small: Option<SmallWindow>, 
 /// machine; with no card to decode them the Bridge's read ends in a bus error that bug-checks NT, where the Indy and the O2 answer
 /// "no such address".
 pub fn vga_absent<B: Io>(b: &mut B, s: &Slots, interface: u32, addr: u64, space: u32) -> bool {
-    let legacy = if space == SPACE_IO { (0x3b0..0x3e0).contains(&addr) || (0x1ce..0x1d0).contains(&addr) } else { (0xa_0000..0xc_0000).contains(&addr) };
-    // class 0x0300 is a VGA-compatible controller, 0x0001 the pre-class-code VGA
-    interface == PCI_BUS
-        && legacy
-        && !(0..crate::DEVICES as u32).any(|d| present(b, s, d, 0) && matches!(s.cfg32(b, d as u8, 8) >> 16, 0x0300 | 0x0001))
+    interface == PCI_BUS && legacy_vga(addr, space) && !has_vga(b, s)
 }
+
+/// An address the legacy VGA decodes: ports 0x3b0 to 0x3df and 0x1ce, memory 0xa0000 to 0xbffff.
+pub fn legacy_vga(addr: u64, space: u32) -> bool {
+    if space == SPACE_IO { (0x3b0..0x3e0).contains(&addr) || (0x1ce..0x1d0).contains(&addr) } else { (0xa_0000..0xc_0000).contains(&addr) }
+}
+
+/// Whether a card on the bus is a VGA controller: class 0x0300 is VGA-compatible, 0x0001 the pre-class-code VGA.
+pub fn has_vga<B: Io>(b: &mut B, s: &Slots) -> bool {
+    (0..crate::DEVICES as u32).any(|d| present(b, s, d, 0) && matches!(s.cfg32(b, d as u8, 8) >> 16, 0x0300 | 0x0001))
+}
+
+/// The ISA bus interface type: a miniport that asks for legacy ports and memory (the CD's `cirrus.sys` and `vga.sys` do) names it.
+pub const ISA: u32 = 1;
 
 /// Packs I/O BAR sizes (powers of two up to a page) into the two pages of PCI I/O space starting
 /// at `base`, each aligned to its size, first fit. `None` if they do not fit: the caller logs and
@@ -799,6 +808,18 @@ mod tests {
         let mut r = prom();
         card_5(&mut r, 0x03_0000);
         assert!(!refused(&mut r, 0x3b0, SPACE_IO) && !refused(&mut r, 0xa_0000, SPACE_MEMORY));
+    }
+
+    #[test]
+    fn has_vga_sees_a_vga_class_card_and_not_a_display_that_is_not_vga() {
+        let s = Slots { present: 0b10_0111, ..P };
+        let mut r = prom();
+        assert!(!has_vga(&mut r, &s));
+        card_5(&mut r, 0x03_8000);
+        assert!(!has_vga(&mut r, &s));
+        card_5(&mut r, 0x03_0000);
+        assert!(has_vga(&mut r, &s));
+        assert!(legacy_vga(0x3c0, SPACE_IO) && !legacy_vga(0x3c0, SPACE_MEMORY) && legacy_vga(0xa_0000, SPACE_MEMORY));
     }
 
     #[test]

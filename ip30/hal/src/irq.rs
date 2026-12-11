@@ -4,7 +4,7 @@
 //! Cause bits, so an IRQL is a property of the CPU line.
 use crate::platform::Platform;
 use heart::pi::{self, imr};
-use heart::ipi_vector;
+use heart::{bus_error_vector, debugger_vector, ipi_vector};
 use mmio::Backend;
 
 /// IRQL of Cause line IP0..IP7 (NTDDK.H: `IPI_LEVEL` 7, `SYNCH_LEVEL` 6; the clock level is a
@@ -96,8 +96,8 @@ pub struct Enables {
     pub bridge: [u32; crate::platform::MAX_BUSES],
     /// The device vectors in this processor's mask, as the HAL set them (the IRQL 3 demultiplexer serves only these).
     pub heart: u64,
-    /// This processor's own IPI bit.
-    pub ipi: u64,
+    /// This processor's own vectors: its IPI, debugger stop and bus error.
+    pub own: u64,
 }
 
 /// Processors the HAL starts: the Octane has two at most.
@@ -121,12 +121,19 @@ pub fn quiesce<B: Backend>(b: &mut B, p: &Platform, ioc3_bar: Option<u64>) {
     }
     // a vector we own that is already pending is stale
     heart::set_heart64(b, heart_pi(pi::CLR_ISR), p.owned_vectors());
-    heart::set_heart64(b, heart_pi(pi::CLR_ISR), ipi_bits(0b11));
+    // a guarded probe in the stage may have latched a bus error, which would bug-check the moment its vector is armed
+    heart::set_heart64(b, heart_pi(pi::CLR_ISR), (0..MAX_CPUS).fold(0, |bits, c| bits | own_bits(c)));
+}
+
+/// Processor `cpu`'s vectors the HAL arms in its mask: the IRIX kernel arms these and the exception vector 63 in each processor
+/// (established, chips `platforms/ip30/dual-processor.md` G5); the HAL leaves 63 and the widget errors alone.
+pub const fn own_bits(cpu: u8) -> u64 {
+    heart::bit(ipi_vector(cpu)) | heart::bit(debugger_vector(cpu)) | heart::bit(bus_error_vector(cpu))
 }
 
 /// The pending bits of the IPIs to the processors in `mask` (bit n is processor n).
 fn ipi_bits(mask: u32) -> u64 {
-    (0..MAX_CPUS).filter(|c| mask & (1 << c) != 0).fold(0, |bits, c| bits | 1 << ipi_vector(c))
+    (0..MAX_CPUS).filter(|c| mask & (1 << c) != 0).fold(0, |bits, c| bits | heart::bit(ipi_vector(c)))
 }
 
 /// Raises the IPI of each processor in `mask`: one store sets every bit.
@@ -137,15 +144,22 @@ pub fn send_ipi<B: Backend>(b: &mut B, mask: u32) {
     }
 }
 
-/// Takes processor `cpu`'s IPI: true if its bit was pending, and then clears it before the request is served, so a
-/// request that arrives meanwhile raises the line again.
-pub fn take_ipi<B: Backend>(b: &mut B, cpu: u8) -> bool {
-    let bit = 1u64 << ipi_vector(cpu);
-    if heart::heart64(b, heart_pi(pi::ISR)) & bit == 0 {
-        return false;
+/// What a level-2 interrupt (Cause IP4) on a processor was: its IPI, its debugger stop, or both.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Level2 {
+    pub ipi: bool,
+    pub debugger: bool,
+}
+
+/// Takes processor `cpu`'s level-2 vectors: each pending one is cleared before it is served, so a request that arrives
+/// meanwhile raises the line again. NT has no debugger stop, so the caller only drops the line for that one.
+pub fn take_level2<B: Backend>(b: &mut B, cpu: u8) -> Level2 {
+    let (ipi, debugger) = (heart::bit(ipi_vector(cpu)), heart::bit(debugger_vector(cpu)));
+    let hit = heart::heart64(b, heart_pi(pi::ISR)) & (ipi | debugger);
+    if hit != 0 {
+        heart::set_heart64(b, heart_pi(pi::CLR_ISR), hit);
     }
-    heart::set_heart64(b, heart_pi(pi::CLR_ISR), bit);
-    true
+    Level2 { ipi: hit & ipi != 0, debugger: hit & debugger != 0 }
 }
 
 /// The Bridge's interrupt destination: HEART's widget and the address of its interrupt packet
@@ -199,28 +213,29 @@ impl Enables {
         self.bridge[bus as usize] |= 1 << pin;
         bridge::set_bridge32(b, widget, bridge::INT_ENABLE, self.bridge[bus as usize]);
         self.heart |= 1 << v;
-        heart::set_heart64(b, heart_pi(imr(0)), self.heart | self.ipi);
+        heart::set_heart64(b, heart_pi(imr(0)), self.heart | self.own);
         true
     }
 
-    /// Arms processor `cpu`'s IPI in its own mask, beside the device bits the mask already holds.
-    pub fn enable_ipi<B: Backend>(&mut self, b: &mut B, cpu: u8) {
-        self.ipi = 1 << ipi_vector(cpu);
-        heart::set_heart64(b, heart_pi(imr(cpu)), self.heart | self.ipi);
+    /// Arms processor `cpu`'s own vectors in its mask, beside the device bits the mask already holds.
+    pub fn enable_own<B: Backend>(&mut self, b: &mut B, cpu: u8) {
+        self.own = own_bits(cpu);
+        heart::set_heart64(b, heart_pi(imr(cpu)), self.heart | self.own);
     }
 
     pub fn disable<B: Backend>(&mut self, b: &mut B, p: &Platform, s: Source) {
         let (bus, pin) = s.bus_pin();
         let (Some(v), Some(widget)) = (heart_vector(p, s), p.widget_of(bus)) else { return };
         self.heart &= !(1 << v);
-        heart::set_heart64(b, heart_pi(imr(0)), self.heart | self.ipi);
+        heart::set_heart64(b, heart_pi(imr(0)), self.heart | self.own);
         self.bridge[bus as usize] &= !(1 << pin);
         bridge::set_bridge32(b, widget, bridge::INT_ENABLE, self.bridge[bus as usize]);
     }
 }
 
-/// What the IRQL 7 slot serves, by Cause line: the clock on IP7, a HEART error on IP6 and an interprocessor
-/// interrupt on IP4, in that order (HEART's timer on IP5 and its levels 1 and 3 on IP3 are never enabled).
+/// What the IRQL 7 slot serves, by Cause line: the clock on IP7, a HEART error (a bus error among them) on IP6 and an
+/// interprocessor interrupt or debugger stop on IP4, in that order (HEART's timer on IP5 and its levels 1 and 3 on IP3 are
+/// never enabled).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum High {
     Clock,
@@ -538,19 +553,32 @@ mod tests {
     const SET: u64 = 0x0ff1_0020;
     const CLR: u64 = 0x0ff1_0028;
 
+    /// Processor 0's IPI, debugger stop and bus error (46, 42, 59) and processor 1's (47, 43, 60).
+    const OWN0: u64 = 1 << 46 | 1 << 42 | 1 << 59;
+    const OWN1: u64 = 1 << 47 | 1 << 43 | 1 << 60;
+
     #[test]
-    fn a_processors_ipi_is_armed_in_its_own_mask_beside_its_device_bits() {
+    fn a_processor_arms_its_ipi_debugger_stop_and_bus_error_and_no_other_processors() {
+        assert_eq!((own_bits(0), own_bits(1)), (OWN0, OWN1));
+        assert_eq!(own_bits(0) & own_bits(1), 0);
+        assert_eq!(own_bits(0) & heart::bit(heart::EXC_VECTOR), 0, "vector 63 is left alone");
+    }
+
+    #[test]
+    fn a_processors_own_vectors_are_armed_in_its_own_mask_beside_its_device_bits() {
         let mut r = Recorder::new();
         let mut e0 = Enables::default();
-        e0.enable_ipi(&mut r, 0);
+        e0.enable_own(&mut r, 0);
         e0.enable(&mut r, &P, Source::Pin(4));
         let mut e1 = Enables::default();
-        e1.enable_ipi(&mut r, 1);
+        e1.enable_own(&mut r, 1);
         let w = r.io_writes();
-        assert_eq!(w[0], (0x0ff1_0000, 8, (1u64 << 46).swap_bytes()));
-        assert_eq!(w[2], (0x0ff1_0000, 8, ((1u64 << 46) | (1 << 12)).swap_bytes()), "a device enable keeps the IPI bit");
-        assert_eq!(w[3], (IMR1, 8, (1u64 << 47).swap_bytes()));
+        assert_eq!(w[0], (0x0ff1_0000, 8, OWN0.swap_bytes()));
+        assert_eq!(w[2], (0x0ff1_0000, 8, (OWN0 | 1 << 12).swap_bytes()), "a device enable keeps the processor's vectors");
+        assert_eq!(w[3], (IMR1, 8, OWN1.swap_bytes()));
         assert_eq!(e0.heart, 1 << 12, "the demultiplexer's set holds device bits only");
+        e0.disable(&mut r, &P, Source::Pin(4));
+        assert_eq!(r.io_writes()[4], (0x0ff1_0000, 8, OWN0.swap_bytes()), "disabling a device keeps them too");
     }
 
     #[test]
@@ -564,13 +592,24 @@ mod tests {
     }
 
     #[test]
-    fn taking_an_ipi_clears_this_processors_pending_bit_only_when_it_is_set() {
+    fn taking_level_2_clears_this_processors_pending_bits_only_when_they_are_set() {
         let mut r = Recorder::new();
-        r.regs.insert(ISR, (1u64 << 46).swap_bytes());
-        assert!(!take_ipi(&mut r, 1), "processor 0's bit is not processor 1's");
-        assert!(r.io_writes().is_empty());
-        assert!(take_ipi(&mut r, 0));
-        assert_eq!(r.io_writes(), [(CLR, 8, (1u64 << 46).swap_bytes())]);
+        r.regs.insert(ISR, (1u64 << 46 | 1 << 43).swap_bytes());
+        assert_eq!(take_level2(&mut r, 1), Level2 { ipi: false, debugger: true }, "processor 0's IPI is not processor 1's");
+        assert_eq!(r.io_writes(), [(CLR, 8, (1u64 << 43).swap_bytes())]);
+        assert_eq!(take_level2(&mut r, 0), Level2 { ipi: true, debugger: false });
+        assert_eq!(r.io_writes()[1], (CLR, 8, (1u64 << 46).swap_bytes()));
+        let mut idle = Recorder::new();
+        assert_eq!(take_level2(&mut idle, 0), Level2::default());
+        assert!(idle.io_writes().is_empty(), "nothing pending, nothing cleared");
+    }
+
+    #[test]
+    fn both_level_2_vectors_pending_are_taken_in_one_clear() {
+        let mut r = Recorder::new();
+        r.regs.insert(ISR, (1u64 << 46 | 1 << 42 | 1 << 20).swap_bytes());
+        assert_eq!(take_level2(&mut r, 0), Level2 { ipi: true, debugger: true });
+        assert_eq!(r.io_writes(), [(CLR, 8, (1u64 << 46 | 1 << 42).swap_bytes())], "another level-2 vector is not ours to clear");
     }
 
     #[test]
@@ -579,6 +618,6 @@ mod tests {
         quiesce(&mut r, &P, None);
         let w = r.io_writes();
         assert!(w.contains(&(IMR1, 8, 0)), "mask 1");
-        assert!(w.contains(&(CLR, 8, (3u64 << 46).swap_bytes())), "stale IPIs");
+        assert!(w.contains(&(CLR, 8, (OWN0 | OWN1).swap_bytes())), "stale IPIs, debugger stops and bus errors");
     }
 }

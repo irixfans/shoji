@@ -8,11 +8,11 @@ use crate::nt::*;
 use bridge::pci;
 use crate::buses::{AssignError, Buses};
 use crate::platform::Platform;
-use crate::{bootvars, clock, console, dma, entry, irq, reset, rtc, serial};
+use crate::{bigbar, bootvars, clock, console, dma, entry, irq, reset, rtc, serial};
 use hal_display::{font, loader, Console, Head};
 use core::ffi::c_void;
 use core::panic::PanicInfo;
-use mips_cpu::Cp0;
+use mips_cpu::{wired, Cp0};
 use mmio::Mmio;
 use mmio::Io;
 
@@ -65,6 +65,9 @@ pub struct State {
     pub uart: Option<u64>,
     /// The IOC3's BAR0 as a PCI address: what the serial nodes and the reported ranges are relative to.
     ioc3_bar: u32,
+    /// A memory BAR too big for a device window, once phase 1 has planned it; its `va` is the wired page's, set when the range is reserved.
+    big: Option<pci::Big>,
+    big_planned: bool,
     reset_display: *mut c_void,
     /// The boot text on the V12 or the IMPACT board, when the loader's tree describes one and gave a font.
     screen: Option<Screen>,
@@ -178,6 +181,28 @@ fn at_high<R>(f: impl FnOnce() -> R) -> R {
     }
 }
 
+/// The range comes from the kernel's system PTE pool through `MmMapIoSpace`.
+struct PtePool;
+
+impl wired::Reserve for PtePool {
+    fn map(&mut self, pa: u64, len: u32) -> Option<u32> {
+        let mut at: _LARGE_INTEGER = unsafe { core::mem::zeroed() };
+        at.QuadPart = pa as i64;
+        let va = unsafe { MmMapIoSpace(at, len, 0) };
+        (!va.is_null()).then_some(va as u32)
+    }
+    fn unmap(&mut self, va: u32, len: u32) {
+        unsafe { MmUnmapIoSpace(va as *mut c_void, len) }
+    }
+}
+
+/// This processor's wired entry for the big BAR, once its range exists. The TLB is per processor.
+unsafe fn install_big(s: &State, b: &mut Mmio) {
+    if let Some(g) = s.big.filter(|g| g.va != 0) {
+        bigbar::install(b, g.va, g.io_page);
+    }
+}
+
 // ---- start up ----
 
 struct Kern;
@@ -240,9 +265,25 @@ pub unsafe extern "C" fn HalInitSystem(phase: u32, loader_block: *mut c_void) ->
         // lowers IRQL. The second processor's clock and IPI mask wait for `secondary_ready`: its HAL
         // interrupt entries do not exist yet, and a line raised before they do is never cleared.
         let s = st();
+        if !s.big_planned {
+            // a BAR no device window holds (QEMU's VGA card's frame buffer) goes through the widget's 2 GiB window and a wired page of its own
+            s.big_planned = true;
+            let slots = s.platform.slots();
+            s.big = at_high(|| bigbar::plan(&mut b, &slots));
+            trace!("HAL: big BAR {:x?}\n", s.big);
+            if let Some(g) = s.big.as_mut() {
+                // any 4 KiB-aligned physical address outside RAM: the PTEs MmMapIoSpace writes are never loaded, the wired entry covers the range
+                match wired::reserve(&mut PtePool, bridge::bridge_base(s.platform.bridge_widget)) {
+                    Some(va) => g.va = va,
+                    None => bug_check(HAL_BUGCHECK, init::WHY_NO_WIRED_RANGE, 0, 0, 0),
+                }
+            }
+            s.buses.set_big(s.big);
+        }
+        at_high(|| install_big(s, &mut b));
         if pcr().Number == 0 {
             s.clock = clock::Clock::arm(&mut b, s.clock.interval);
-            at_high(|| s.enables.enable_ipi(&mut b, 0));
+            at_high(|| s.enables.enable_own(&mut b, 0));
         }
         return TRUE;
     }
@@ -263,6 +304,8 @@ pub unsafe extern "C" fn HalInitSystem(phase: u32, loader_block: *mut c_void) ->
                 profile_ticks: clock::profile_ticks(ph.cal.rate, clock::PROFILE_DEFAULT),
                 uart: ph.uart,
                 ioc3_bar: ph.ioc3_bar,
+                big: None,
+                big_planned: false,
                 reset_display: core::ptr::null_mut(),
                 screen: open_screen(loader_block as u32),
                 hal_owns_display: true,
@@ -314,6 +357,7 @@ pub unsafe extern "C" fn HalInitializeProcessor(number: u32) {
     let mut k = Kern;
     k.install_irql_tables(irq::irql_mask(), irq::irql_table());
     k.set_stall_scale(s.stall_scale);
+    at_high(|| install_big(s, &mut Mmio));
 }
 
 /// The second processor's interrupts, once the kernel has finished with its PCR: the HAL's entries in
@@ -324,8 +368,10 @@ unsafe fn secondary_ready() {
     let mut k = Kern;
     k.install_error_routines();
     k.install_interrupt_entries();
+    // phase 1 may have reserved the range after this processor's own initialisation
+    at_high(|| install_big(s, &mut b));
     at_high(|| {
-        s.enables_b.enable_ipi(&mut b, 1);
+        s.enables_b.enable_own(&mut b, 1);
         s.clock_b = clock::Clock::arm(&mut b, s.clock.interval);
         s.b_ready = true;
     });

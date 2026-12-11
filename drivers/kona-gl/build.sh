@@ -14,7 +14,7 @@ ICD=DrvCopyContext,DrvCreateContext,DrvCreateLayerContext,DrvDeleteContext,DrvDe
 ROOTS=$(echo $ICD,DllEntryPoint,_RNvCsSpIW33BCx0_7___rustc35___rust_no_alloc_shim_is_unstable_v2,_RNvCsSpIW33BCx0_7___rustc26___rust_alloc_error_handler | tr ',' '\n')
 K32=GetProcessHeap,HeapAlloc,HeapFree
 U32=WindowFromDC,GetClientRect,ClientToScreen
-G32=ExtEscape
+G32=ExtEscape,GetPixelFormat
 sh $S/tools/toolchain/winimp.sh $OUT/impgl kernel32:$K32 user32:$U32 gdi32:$G32
 cd $OUT
 export WINEPATH=$(winepath -w $LINKDIR)

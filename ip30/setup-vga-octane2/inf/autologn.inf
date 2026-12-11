@@ -1,0 +1,13 @@
+; Winlogon logs Administrator on at the next start, with the blank password OEMBlankAdminPassword leaves. Run from cmdlines.txt;
+; Winlogon clears AutoAdminLogon after the first logon (observed), so this logs on once.
+[Version]
+Signature = "$Windows NT$"
+
+[DefaultInstall]
+AddReg = Autologon.AddReg
+
+[Autologon.AddReg]
+HKLM,"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon","AutoAdminLogon",0,"1"
+HKLM,"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon","DefaultUserName",0,"Administrator"
+HKLM,"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon","DefaultPassword",0,""
+HKLM,"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon","DefaultDomainName",0,"PROBE"

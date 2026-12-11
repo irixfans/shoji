@@ -42,3 +42,16 @@ fn no_block_and_no_registry_value_is_a_refusal() {
     assert_eq!(station(None, None), Err(Refusal::NoSource));
     assert_eq!(station(None, parse(&list(&[0xff; 6])).mac), Err(Refusal::MachineInvalid(Invalid::Broadcast)));
 }
+
+#[test]
+fn a_device_block_of_another_size_is_skipped_and_the_next_six_byte_block_is_the_address() {
+    let mut v = [0u8; HEADER + DESC + 4 + DESC + 6];
+    v[4] = 2;
+    v[HEADER] = TYPE_DEVICE_SPECIFIC;
+    v[HEADER + 4] = 4;
+    let second = HEADER + DESC + 4;
+    v[second] = TYPE_DEVICE_SPECIFIC;
+    v[second + 4] = 6;
+    v[second + DESC..].copy_from_slice(&NODE);
+    assert_eq!(parse(&v).mac, Some(NODE));
+}

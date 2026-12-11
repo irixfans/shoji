@@ -8,6 +8,8 @@
 #![feature(asm_experimental_arch)]
 
 pub mod hw;
+#[cfg(feature = "nt-handover")]
+pub mod handover;
 pub mod hub;
 // Subsystem modules (cpu, l1, memory and time so far) and, until each moves, one module per work package, named for the flash range it covers (see README.md).
 // Subsystem modules (cpu, error_report, l1 and time so far) and, until each moves, one module per work package, named for the flash range it covers (see README.md).

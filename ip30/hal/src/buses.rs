@@ -1,7 +1,7 @@
 //! The PCI buses NT sees: bus 0 is the onboard Bridge's, bus 1 and 2 the PCI module's and a one-slot adapter's, in the order
 //! the platform block lists them. Each Bridge has its own PCI address space, device windows and I/O and memory packers.
 use crate::platform::{Platform, MAX_BUSES, MAX_EXPANSIONS};
-use bridge::pci::{self, Assigned, IoPacker, MemPacker, SmallWindow, Windows};
+use bridge::pci::{self, Assigned, Big, IoPacker, MemPacker, SmallWindow, Windows};
 use mmio::Io;
 
 /// `PCIBus` of `INTERFACE_TYPE`.
@@ -13,12 +13,14 @@ struct Bus {
     small: SmallWindow,
     io: IoPacker,
     mem: MemPacker,
+    /// A memory BAR too big for a device window, reached through its own wired page (`bigbar`); the onboard Bridge's only.
+    big: Option<Big>,
 }
 
 impl Bus {
     fn new(widget: u8, windows: Windows) -> Bus {
         let small_window = bridge::bridge_base(widget);
-        Bus { windows, small: SmallWindow { va: 0xa000_0000 | small_window as u32, small_window }, io: IoPacker::new(pci::IO_BASE), mem: MemPacker::new() }
+        Bus { windows, small: SmallWindow { va: 0xa000_0000 | small_window as u32, small_window }, io: IoPacker::new(pci::IO_BASE), mem: MemPacker::new(), big: None }
     }
 }
 
@@ -45,11 +47,21 @@ impl Buses {
         Buses { bus }
     }
 
+    /// Records the BAR the HAL moved out of the device windows, whose wired page starts at `big.va`.
+    pub fn set_big(&mut self, big: Option<Big>) {
+        if let Some(Some(t)) = self.bus.get_mut(0) {
+            t.big = big;
+        }
+    }
+
     /// `HalTranslateBusAddress`. A PCI address on bus n is a pointer into that Bridge's own small window; the PCI code is told
-    /// bus 0 because each Bridge is bus 0 of its own window.
+    /// bus 0 because each Bridge is bus 0 of its own window. An address in the big BAR is a pointer into its wired page.
     pub fn translate<B: Io>(&mut self, b: &mut B, interface: u32, bus: u32, addr: u64, space: u32) -> Option<(u64, u32)> {
         let pci = interface == PCI_BUS;
         let t = self.bus.get_mut(if pci { bus } else { 0 } as usize)?.as_mut()?;
+        if let Some(g) = t.big.filter(|g| pci && g.va != 0 && space != pci::SPACE_IO && (g.pci as u64..g.pci as u64 + g.size as u64).contains(&addr)) {
+            return Some((g.va as u64 + (addr - g.pci as u64), pci::SPACE_IO));
+        }
         pci::translate(b, &mut t.windows, Some(t.small), None, interface, if pci { 0 } else { bus }, addr, space)
     }
 
@@ -58,7 +70,7 @@ impl Buses {
         let n = u8::try_from(bus).map_err(|_| AssignError::NoBus)?;
         let slots = p.bus_slots(n).ok_or(AssignError::NoBus)?;
         let t = self.bus.get_mut(bus as usize).and_then(Option::as_mut).ok_or(AssignError::NoBus)?;
-        pci::assign_slot(b, &slots, &t.windows, None, &mut t.io, &mut t.mem, slot).map_err(AssignError::Slot)
+        pci::assign_slot(b, &slots, &t.windows, t.big, &mut t.io, &mut t.mem, slot).map_err(AssignError::Slot)
     }
 }
 
@@ -116,6 +128,59 @@ mod tests {
         let (o, _) = t.translate(&mut r, PCI_BUS, 0, 0x0a30_0040, SPACE_MEMORY).unwrap();
         assert_eq!(o, 0xa000_0000 | 0x1f00_0000u32 as u64 + 0x60_0040);
         assert_eq!(t.translate(&mut r, PCI_BUS, 3, 0x0a30_0040, SPACE_MEMORY), None, "no bus 3");
+    }
+
+    /// QEMU's VGA card in slot 5 of the onboard Bridge, moved to the big base: a 16 MiB BAR 0 and a 4 KiB BAR 2.
+    fn vga_card(r: &mut Recorder, big: bool) {
+        let c = 0x1f00_0000 + 0x2_0000 + 5 * 0x1000;
+        r.regs.insert(c, 0x1111_1234);
+        r.regs.insert(c + 4, 0x0300_0000);
+        r.regs.insert(c + 0x10, if big { 0x3000_0008 } else { 0x0c00_0008 });
+        r.masked.insert(c + 0x10, (0xff00_0000, 8));
+        r.regs.insert(c + 0x18, 0x0d00_0000);
+        r.masked.insert(c + 0x18, (0xffff_f000, 0));
+        r.regs.insert(c + 0x3c, 0x0000_0100);
+    }
+
+    /// The onboard Bridge with the card in slot 5 marked present, as the stage does for QEMU's VGA card.
+    const WITH_VGA: Platform = Platform { pci_present: 0b10_1111, ..BOTH };
+
+    fn big() -> Big {
+        Big { slot: 5, va: 0xc200_0000, pci: 0x3000_0000, size: 16 << 20, window: 0, io_page: 0xf_f000_0000 }
+    }
+
+    #[test]
+    fn an_address_in_the_big_bar_is_a_pointer_into_its_wired_page_and_nothing_else_is() {
+        let mut r = Recorder::new();
+        let mut t = buses(&mut r, &BOTH);
+        t.set_big(Some(big()));
+        assert_eq!(t.translate(&mut r, PCI_BUS, 0, 0x3000_0000, SPACE_MEMORY), Some((0xc200_0000, 1)));
+        assert_eq!(t.translate(&mut r, PCI_BUS, 0, 0x30ff_ffff, SPACE_MEMORY), Some((0xc2ff_ffff, 1)), "the page's last byte");
+        let (p, _) = t.translate(&mut r, PCI_BUS, 0, 0x3100_0000, SPACE_MEMORY).unwrap();
+        assert_ne!(p >> 24, 0xc2, "one past the BAR is a device window's, not the wired page");
+        let (q, _) = t.translate(&mut r, PCI_BUS, 0, 0x3000_0000, SPACE_IO).unwrap();
+        assert_ne!(q, 0xc200_0000, "the same number in I/O space is not the BAR");
+        let (m, _) = t.translate(&mut r, PCI_BUS, 1, 0x3000_0000, SPACE_MEMORY).unwrap();
+        assert_ne!(m, 0xc200_0000, "the module's bus has no big BAR");
+        t.set_big(Some(Big { va: 0, ..big() }));
+        let (n, _) = t.translate(&mut r, PCI_BUS, 0, 0x3000_0000, SPACE_MEMORY).unwrap();
+        assert!(n < 0xc000_0000, "before the HAL reserved its range the BAR has no pointer");
+    }
+
+    #[test]
+    fn the_big_bar_is_kept_where_the_planner_put_it_and_the_register_bar_is_placed_by_the_packer() {
+        let mut r = Recorder::new();
+        let mut t = buses(&mut r, &WITH_VGA);
+        vga_card(&mut r, true);
+        t.set_big(Some(big()));
+        let a = t.assign(&mut r, &WITH_VGA, 0, 5).unwrap();
+        assert_eq!(a.mems[0], (0x3000_0000, 16 << 20), "kept");
+        assert_eq!(a.mems[1], (0x0c00_0000, 0x1000), "the 4 KiB BAR comes from the packer");
+        // without the planner's record the 16 MiB BAR cannot be placed at all
+        let mut r2 = Recorder::new();
+        let mut t2 = buses(&mut r2, &WITH_VGA);
+        vga_card(&mut r2, false);
+        assert_eq!(t2.assign(&mut r2, &WITH_VGA, 0, 5), Err(AssignError::Slot(pci::AssignError::DoesNotFit(0))));
     }
 
     #[test]

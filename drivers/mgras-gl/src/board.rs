@@ -1,5 +1,5 @@
 //! The IMPACT board as a `gl-core` geometry back end: object-space vertices and changed state become the command words of
-//! `mgras::token`, which collect behind a [`Handle`] for the head to send. Texturing, an enabled blend and an empty scissor box are refused
+//! `mgras::token`, which collect behind a [`Handle`] for the head to send. Texturing and an empty scissor box are refused
 //! ([`Geometry::can`] is false and `gl-core` draws the frame on the CPU path), and nothing the pages do not give is sent.
 use alloc::rc::Rc;
 use alloc::vec::Vec;
@@ -14,8 +14,6 @@ use mgras::token::{self, Emit, LightColor};
 pub mod refused {
     /// Texturing is on: no texture word is known.
     pub const TEXTURE: u32 = 1;
-    /// Blending is on: the blend function's words are not known.
-    pub const BLEND: u32 = 2;
     /// The scissor test is on over an empty box.
     pub const EMPTY_SCISSOR: u32 = 4;
 }
@@ -58,9 +56,6 @@ pub fn refusals(st: &GeomState) -> u32 {
     let mut b = 0;
     if st.texture_2d {
         b |= refused::TEXTURE;
-    }
-    if rs.blend {
-        b |= refused::BLEND;
     }
     if rs.scissor_test && (rs.scissor[2] <= 0 || rs.scissor[3] <= 0) {
         b |= refused::EMPTY_SCISSOR;
@@ -197,9 +192,11 @@ impl Geometry for TokenGeometry {
             token::depth_func(&mut sh.out, rs.depth_func);
             token::depth_mask(&mut sh.out, rs.depth_mask);
         }
-        // an enabled blend is refused below, so the board keeps it off
-        if d & dirty::BLEND != 0 && !rs.blend {
-            token::blend_off(&mut sh.out);
+        if d & dirty::BLEND != 0 {
+            token::blend_enable(&mut sh.out, rs.blend);
+            if rs.blend {
+                token::blend_func(&mut sh.out, rs.blend_src, rs.blend_dst);
+            }
         }
         if d & dirty::SCISSOR != 0 {
             if rs.scissor_test {

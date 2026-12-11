@@ -1,0 +1,6 @@
+name = "fuel-net"
+about = """Refused by tools/bootcheck/boot until it has what it needs: the Fuel's station address from its system serial (unknown how the HAL reads it) and an Ethernet entry in ip35/setup-fuel. It would check the Fuel's IOC3 Ethernet under ioc3net.sys on a tap device, as origin350-net does for the BCM5701. No run exists, and the marker below is the board's own line from the stage, kept so the file has a shape."""
+run = "tools/bootcheck/boot fuel-net"
+
+[[marker]]
+re = 'board Fuel \(IP34\), CPU R14000, RAM 256 MiB'

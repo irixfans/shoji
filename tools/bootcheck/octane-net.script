@@ -1,0 +1,30 @@
+# Steps for the octane-net check (see serialtest seq): each time is the delay in seconds after the step before, and
+# "@name" holds the step until that screen shows (a gate in the check file). Log on, dismiss the first-run dialogs,
+# run NT's ping and ipconfig from the Run box with their output on D:, and have the host ping the guest.
+5@begin-logon key ctrl-alt-delete
+5@logon-dialog shot logon-dialog
+2 key ret
+5@desktop shot desktop
+10 key esc
+8 key esc
+8 key esc
+8 key esc
+8 key esc
+8 key esc
+10 key ctrl-esc
+8 key r
+10 type cmd /c ping -n 10 192.0.2.1 > d:\ping.txt
+5 key ret
+# the host pings the guest while the guest's own ping is still running or just over
+60 host-run ping-in.txt ping -c 10 -i 1 -W 3 192.0.2.1
+30 key ctrl-esc
+8 key r
+10 type cmd /c ipconfig /all > d:\ipconfig.txt
+5 key ret
+# long frames: 1442 bytes each way, which the transmit side sends through a concatenation pointer
+30 key ctrl-esc
+8 key r
+10 type cmd /c ping -n 10 -l 1400 192.0.2.1 > d:\ping1400.txt
+5 key ret
+60 host-run ping-in-1400.txt ping -c 10 -i 1 -W 3 -s 1400 192.0.2.1
+30 shot done

@@ -91,7 +91,8 @@ fn hex(c: u8) -> Option<u8> {
 }
 
 /// The registry value wins when the key has one, even a bad one: a user's mistake is reported, not
-/// papered over with the machine's address. `machine` is `None` when the source is missing or failed.
+/// papered over with the machine's address. `machine` is `None` when the source is missing or failed. A value NDIS could not parse never gets here:
+/// `NdisReadNetworkAddress` reports it as absent, the same as a missing one.
 pub fn resolve(registry: Option<&[u8]>, machine: Option<Mac>) -> Result<(Mac, Source), Refusal> {
     if let Some(r) = registry {
         let a: Mac = r.try_into().map_err(|_| Refusal::RegistryLength)?;
