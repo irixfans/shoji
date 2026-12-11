@@ -1,7 +1,6 @@
 #!/bin/sh
 # usage: checkdisplay DISK.raw NAME [DLL]   Fails unless Setup installed NAME.sys and the display driver DLL (NAME.dll, or the CD's DLL.dll when given) on D:
-# and the SYSTEM hive runs them: service NAME starts at system start with the DLL's name as Device0's InstalledDisplayDrivers, and the CD's stand-in
-# service Jazzg364 is disabled. Needs mtools and hivex, a stopped guest.
+# and the SYSTEM hive runs them: service NAME starts at system start with the DLL's name as Device0's InstalledDisplayDrivers. Needs mtools and hivex, a stopped guest.
 set -eu
 disk=$1 name=$2 dll=${3:-$2}
 export MTOOLS_SKIP_CHECK=1
@@ -18,5 +17,4 @@ val() { printf 'cd %s\\%s\nlsval\n' "$svc" "$1" | hivexsh "$w/system" | grep -F 
 val "$name" Start | grep -q 'dword:00000001' || fail "service $name does not start at system start"
 want=$(printf '%s' "$dll" | od -An -v -tx1 -w1 | tr -d ' ' | sed 's/$/,00/' | paste -sd, -)
 val "$name\\Device0" InstalledDisplayDrivers | grep -qF "hex(7):$want,00,00,00,00" || fail "Device0 InstalledDisplayDrivers is not $dll"
-val Jazzg364 Start | grep -q 'dword:00000004' || fail "the stand-in service Jazzg364 is not disabled"
 echo "checkdisplay: $name.sys and $dll.dll installed and in use"

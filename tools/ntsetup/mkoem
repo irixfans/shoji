@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """usage: mkoem build SRC OUT --cd NT.iso [--build NAME=PATH]... [--build-dir DIR]   assembles one machine's OEM tree from SRC/manifest.toml
+       mkoem build ... --crash-dump                 with --bench, also puts bench/dumpon.inf in the tree and runs it from CMDLINES.TXT: the crash dump and automatic restart on
        mkoem build ... --bench                      also puts bench/bench.inf in the tree and runs it from CMDLINES.TXT (made if SRC has none): a Run value for D:\\BENCH.BAT
        mkoem lint SRC [--cd NT.iso] [--bench]      checks SRC's answer file, txtsetup.oem, cmdlines.txt and names; with the CD, also stock names and identifiers
        mkoem verify OUT/manifest.toml --cd NT.iso --overlay SETUP.iso [--tolerate PREFIX]...   checks the overlay CD is the user's CD plus the manifest
@@ -7,13 +8,14 @@
 SRC (ip35/setup, ...) holds committed text and a manifest.toml of `[[file]]` tables: `dest` (path from the CD root, 8.3, upper case), `source` (a file under
 SRC, `build:NAME` for a binary, `drv:PATH` for a file under drivers/) and `installed`, the paths ("D:/WINNT/system32/hal.dll") where Setup leaves the
 file, which tools/ntsetup/checkinstall reads from the built manifest. `[[driver]]` tables declare a driver instead of its files: `name` (the service and
-file name), `class`, `sys` (and `dll`) as `build:NAME`, `files` (our INFs, `drv:NAME/oemsetup.inf`), `routes` (`text`: the CD's TXTSETUP.SIF, which
+file name), `class`, `sys` (and `dll`) as `build:NAME` (the DLL keeps the file name its build name gives, `rad4disp.dll`, and is `NAME.dll` when it says so), `files` (our INFs, `drv:NAME/oemsetup.inf`), `routes` (`text`: the CD's TXTSETUP.SIF, which
 tools/ntsetup/mktxtsetup extends; `unattended`: $OEM$) and the expected service `type`, `start` and `group`; a text-mode class adds the identifier its tree node
 reports and the entry's description (TEXT_FIELDS below lists them). A keyboard `[[driver]]` with `stock = "i8042prt"` instead maps its `identifier`,
 `pointer_identifier` and `pointer_key` onto Microsoft's own entries for that service (copied from the CD's TXTSETUP.SIF; `stock_key` and `stock_pointer_key`
 name the retail line when several use it): no file, service or [Extenders.Load] line of ours, and no [[service]] in the built manifest. `build:NAME` is found with --build, else under DIR/{drivers,hals,tests}.
-Microsoft's files are never replaced: lint fails on a destination or a name the CD already has, except the one extended TXTSETUP.SIF. The top-level
-`legacy_standins` lists the two stand-ins (I8042PRT.SYS, JAZZG364.SYS) that the machines not yet moved to their own drivers still lay over the CD.
+Every txtsetup.oem has one [Disks] entry labelled OEM_DISK_LABEL with its family's tag file (FAMILY_TAGS; build puts the tag file in TEXTMODE), and every
+ComputerType is an SGI product name and board. Microsoft's files are never replaced: lint fails on a destination or a name the CD already has, except the one extended TXTSETUP.SIF. The top-level
+A manifest's old `legacy_standins` list is refused: no machine lays a driver of ours over a Microsoft file any more.
 OUT gets cd/ (laid over the CD root), textmode/ ($OEM$\\TEXTMODE), ls/ (the rest of $OEM$, staged beside it in the local source) and manifest.toml with each
 file's SHA-256, each driver's table and the services it expects. Needs xorriso for the CD checks."""
 import argparse
@@ -31,8 +33,6 @@ import tomllib
 REPO = pathlib.Path(__file__).resolve().parent.parent.parent
 DRIVERS = REPO / "drivers"
 SIF_DEST = "MIPS/TXTSETUP.SIF"
-# the only files a manifest may still lay over the CD; delete this and `legacy_standins` when the last manifest drops its list
-LEGACY_STANDINS = {"MIPS/I8042PRT.SYS", "MIPS/JAZZG364.SYS"}
 CLASSES = {"keyboard", "serial", "net", "display", "scsi", "audio"}
 ROUTES = {"text", "unattended"}
 # the fields a text-mode class needs on top of the common ones
@@ -44,9 +44,17 @@ sifedit = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(sifedit)
 OEM = "$OEM$/"
 TEXTMODE = OEM + "TEXTMODE/"
+# the owner's rulings (design: oem-driver-install, rulings of 2026-12-10): one OEM disk per family, one label, one tag file per family
+OEM_DISK_LABEL = "SGI Windows NT Drivers"
+FAMILY_TAGS = {"ip22": "windy.tag", "ip27": "origint.tag", "ip30": "octant.tag", "ip32": "windo2.tag", "ip35": "sindows.tag"}
+# a ComputerType display string is the SGI product name and the board: "SGI O2 (IP32)", "SGI Origin 300 (IP35) Multiprocessor"
+COMPUTER_NAME = re.compile(r"SGI [A-Za-z0-9][A-Za-z0-9 ]* \(IP\d+\)( Multiprocessor)?")
 # the bench tree's INF: sets the Run value that starts D:\BENCH.BAT, so a check needs no hive edit to run its program
 BENCH_INF = pathlib.Path(__file__).resolve().parent / "bench" / "bench.inf"
 BENCH_RUN = '"rundll32 setupapi,InstallHinfSection DefaultInstall 128 .\\BENCH.INF"'
+# the crash-dump check's INF: turns the crash dump and the automatic restart on, which Setup leaves off, so no hive is edited afterwards
+CRASHDUMP_INF = pathlib.Path(__file__).resolve().parent / "bench" / "dumpon.inf"
+CRASHDUMP_RUN = '"rundll32 setupapi,InstallHinfSection DefaultInstall 128 .\\DUMPON.INF"'
 # winnt.sif sections and keys (design section 3.1); a name outside this list is a typo or a key nobody has tried
 SIF = {
     "data": {"msdosinitiated"},
@@ -131,11 +139,12 @@ def expand(d):
     def put(dest, source, installed=None):
         out.append({"dest": dest, "source": source, **({"installed": [installed]} if installed else {}), "driver": n})
 
-    for key, ext, where, final in (("sys", "SYS", "SYSTEM32/DRIVERS", f"D:/WINNT/system32/drivers/{n}.sys"), ("dll", "DLL", "SYSTEM32", f"D:/WINNT/system32/{n}.dll")):
+    dll = sifedit.dll_file(d) or f"{n}.dll"
+    for key, file, where, final in (("sys", f"{up}.SYS", "SYSTEM32/DRIVERS", f"D:/WINNT/system32/drivers/{n}.sys"), ("dll", dll.upper(), "SYSTEM32", f"D:/WINNT/system32/{dll}")):
         if d.get(key):
             dests = (["MIPS"] if "text" in routes else []) + ([f"{OEM}$$/{where}"] if "unattended" in routes else [])
             for i, base in enumerate(dests):
-                put(f"{base}/{up}.{ext}", d[key], final if i == 0 else None)
+                put(f"{base}/{file}", d[key], final if i == 0 else None)
     if "unattended" in routes:
         for f in d.get("files", []):
             put(f"{OEM}{up}/{f.rpartition('/')[2].upper()}", f)
@@ -180,6 +189,8 @@ def lint_driver(d, drivers_dir):
     for k in ("sys", "dll"):
         if k in d and not d[k].startswith("build:"):
             bad.append(f"driver {n}: {k} is a binary, so build:NAME")
+    if d.get("dll", "build:x.dll").startswith("build:") and not re.fullmatch(r"build:[a-z0-9_]{1,8}\.dll", d.get("dll", "build:x.dll")):
+        bad.append(f"driver {n}: dll is build:NAME.dll, with NAME 1 to 8 lower-case letters, digits or _")
     for k in ("type", "start"):
         if k in d and not isinstance(d[k], int):
             bad.append(f"driver {n}: {k} is a number")
@@ -198,21 +209,22 @@ def lint_driver(d, drivers_dir):
     return bad
 
 
-def lint(src, cd=None, drivers_dir=DRIVERS, bench=False):
+def lint(src, cd=None, drivers_dir=DRIVERS, bench=False, crashdump=False):
     """Problems in SRC's tree, as text; an empty list is a clean tree. With CD (a Cd), also the names and identifiers the user's CD already has.
     With BENCH, the tree as `build --bench` makes it."""
     src, manifest = load(src)
     cmdlines = None
     if bench:
-        manifest, cmdlines = with_bench(src, manifest)
+        manifest, cmdlines = with_bench(src, manifest, crashdump)
+    manifest, tag = with_tag(src, manifest)
 
     def text_of(s):
-        return cmdlines if s == "bench:cmdlines.txt" else BENCH_INF.read_text() if s == "bench:bench.inf" else (src / s).read_text()
+        return (cmdlines if s == "bench:cmdlines.txt" else BENCH_INF.read_text() if s == "bench:bench.inf" else CRASHDUMP_INF.read_text() if s == "bench:dumpon.inf"
+                else tag if s == "tag:oem" else (src / s).read_text())
 
     drivers = manifest.get("driver", [])
-    legacy = set(manifest.get("legacy_standins", []))
     files = manifest.get("file", []) + [f for d in drivers for f in expand(d)]
-    bad = [f"legacy_standins: {p} is not one of {', '.join(sorted(LEGACY_STANDINS))}" for p in sorted(legacy - LEGACY_STANDINS)]
+    bad = ["legacy_standins is gone; Microsoft's files are not replaced"] if "legacy_standins" in manifest else []
     names = [d.get("name") for d in drivers]
     bad += [f"driver {n} is listed twice" for n in sorted({n for n in names if names.count(n) > 1})]
     sound = []
@@ -242,13 +254,13 @@ def lint(src, cd=None, drivers_dir=DRIVERS, bench=False):
         if s.startswith("drv:"):
             if not (drivers_dir / s[4:]).is_file():
                 bad.append(f"{d}: source {s} is not a file under drivers/")
-        elif s.startswith("bench:"):
+        elif s.startswith(("bench:", "tag:")):
             pass
         elif not s.startswith("build:") and not (src / s).is_file():
             bad.append(f"{d}: source {s} is not in {src}")
     if cd is not None:
         for d, f in dests.items():
-            if d in legacy or d == SIF_DEST:
+            if d == SIF_DEST:
                 continue
             if d.upper() in cd.paths:
                 bad.append(f"{d} is a file on the CD; Microsoft's files are not replaced (only {SIF_DEST} is extended)")
@@ -273,6 +285,7 @@ def lint(src, cd=None, drivers_dir=DRIVERS, bench=False):
         return bad + ["the manifest needs MIPS/WINNT.SIF and $OEM$/TEXTMODE/TXTSETUP.OEM"]
     answers = parse_ini(text_of(sif))
     setup = parse_ini(text_of(oem))
+    bad += lint_disks(setup, src.resolve().parent.name)
     netsecs = network_sections(answers)
     for sec in answers:
         if sec in FREE or sec in netsecs:
@@ -294,6 +307,8 @@ def lint(src, cd=None, drivers_dir=DRIVERS, bench=False):
             comps = {unquote(v.split(",")[0]) for v in setup["computer"].values()} if ("computer" in setup) else set()
             if desc[0] not in comps:
                 bad.append(f"winnt.sif: ComputerType {desc[0]!r} is not a [Computer] entry of txtsetup.oem")
+            if not COMPUTER_NAME.fullmatch(desc[0]):
+                bad.append(f"winnt.sif: ComputerType {desc[0]!r} is not an SGI product name and board, like 'SGI O2 (IP32)'")
     for sec, comp in OEM_SECTION.items():
         if not (sec in answers):
             continue
@@ -328,9 +343,50 @@ def lint(src, cd=None, drivers_dir=DRIVERS, bench=False):
     return bad
 
 
-def with_bench(src, manifest):
+def oem_disks(setup):
+    """[(label, tag)] for each [Disks] line of a parsed txtsetup.oem; a tag file is `\\name`."""
+    out = []
+    for v in setup.get("disks", {}).values():
+        parts = [x.strip() for x in v.split(",")]
+        out.append((unquote(parts[0]), parts[1].lstrip("\\") if len(parts) > 1 else ""))
+    return out
+
+
+def with_tag(src, manifest):
+    """(manifest, tag file's text): the manifest with the OEM disk's tag file added to TEXTMODE, the way a driver floppy carries it at its root. None for the text
+    when txtsetup.oem is not there or names no tag, which lint reports."""
+    files = [dict(f) for f in manifest.get("file", [])]
+    oem = next((f for f in files if f["dest"] == TEXTMODE + "TXTSETUP.OEM"), None)
+    if oem is None or not (src / oem["source"]).is_file():
+        return manifest, None
+    disks = oem_disks(parse_ini((src / oem["source"]).read_text()))
+    if len(disks) != 1 or not disks[0][1]:
+        return manifest, None
+    dest = TEXTMODE + disks[0][1].upper()
+    if any(f["dest"] == dest for f in files):
+        return manifest, None
+    files.append({"dest": dest, "source": "tag:oem"})
+    return {**manifest, "file": files}, disks[0][0] + "\r\n"
+
+
+def lint_disks(setup, family):
+    """Problems with txtsetup.oem's [Disks]: one disk, labelled OEM_DISK_LABEL, whose tag file is the family's (FAMILY is the port directory, ip35 and so on)."""
+    disks = oem_disks(setup)
+    if len(disks) != 1:
+        return [f"txtsetup.oem: [Disks] has {len(disks)} disks; there is one OEM disk per family"]
+    label, tag = disks[0]
+    bad = [f"txtsetup.oem: the disk is labelled {label!r}, not {OEM_DISK_LABEL!r}"] if label != OEM_DISK_LABEL else []
+    want = FAMILY_TAGS.get(family)
+    if want and tag.lower() != want:
+        bad.append(f"txtsetup.oem: the tag file is {tag!r}, not the {family} family's {want!r}")
+    elif not want and not re.fullmatch(r"[a-z0-9]{1,8}\.tag", tag.lower()):
+        bad.append(f"txtsetup.oem: the tag file {tag!r} is not an 8.3 name ending in .tag")
+    return bad
+
+
+def with_bench(src, manifest, crashdump=False):
     """(manifest, cmdlines text) for a bench tree: the manifest with BENCH.INF added and CMDLINES.TXT (the tree's, or a new one) as the second value says,
-    which is the tree's own text with the line that runs BENCH.INF after its last command."""
+    which is the tree's own text with the line that runs BENCH.INF after its last command. With CRASHDUMP, DUMPON.INF is added and run after it."""
     files = [dict(f) for f in manifest.get("file", [])]
     cmd = next((f for f in files if f["dest"] == OEM + "CMDLINES.TXT"), None)
     text = (src / cmd["source"]).read_bytes().decode("latin-1") if cmd else "[Commands]\n"
@@ -340,12 +396,14 @@ def with_bench(src, manifest):
     if "bench.inf" in text.lower():
         raise SystemExit("mkoem: --bench: CMDLINES.TXT already runs a BENCH.INF")
     eol = "\r\n" if "\r\n" in text else "\n"
-    text = text.rstrip("\r\n") + eol + BENCH_RUN + eol
+    text = text.rstrip("\r\n") + eol + BENCH_RUN + eol + (CRASHDUMP_RUN + eol if crashdump else "")
     if cmd:
         cmd["source"] = "bench:cmdlines.txt"
     else:
         files.append({"dest": OEM + "CMDLINES.TXT", "source": "bench:cmdlines.txt"})
     files.append({"dest": OEM + "BENCH.INF", "source": "bench:bench.inf"})
+    if crashdump:
+        files.append({"dest": OEM + "DUMPON.INF", "source": "bench:dumpon.inf"})
     return {**manifest, "file": files}, text
 
 
@@ -368,14 +426,15 @@ def resolve_builds(names, given, build_dir):
     return out
 
 
-def build(src, out, builds, cd=None, build_dir=None, drivers_dir=DRIVERS, bench=False):
+def build(src, out, builds, cd=None, build_dir=None, drivers_dir=DRIVERS, bench=False, crashdump=False):
     src, manifest = load(src)
-    problems = lint(src, cd, drivers_dir, bench)
+    problems = lint(src, cd, drivers_dir, bench, crashdump)
     if problems:
         raise SystemExit("mkoem: " + "\nmkoem: ".join(problems))
     cmdlines = None
     if bench:
-        manifest, cmdlines = with_bench(src, manifest)
+        manifest, cmdlines = with_bench(src, manifest, crashdump)
+    manifest, tag = with_tag(src, manifest)
     drivers = manifest.get("driver", [])
     files = manifest.get("file", []) + [f for d in drivers for f in expand(d)]
     builds = resolve_builds({f["source"][6:] for f in files if f["source"].startswith("build:")}, builds, build_dir)
@@ -384,8 +443,6 @@ def build(src, out, builds, cd=None, build_dir=None, drivers_dir=DRIVERS, bench=
     for d in ("cd", "textmode", "ls"):
         shutil.rmtree(out / d, ignore_errors=True)
     lines = ["# written by mkoem: the files this tree holds, from SRC and the build, with their SHA-256\n"]
-    if manifest.get("legacy_standins"):
-        lines.append(f"legacy_standins = {json.dumps(manifest['legacy_standins'])}\n")
     for d in drivers:
         lines.append("\n[[driver]]\n" + "".join(f"{k} = {json.dumps(v)}\n" for k, v in d.items()))
     for d in (d for d in drivers if not d.get("stock")):
@@ -398,9 +455,14 @@ def build(src, out, builds, cd=None, build_dir=None, drivers_dir=DRIVERS, bench=
             origin = pathlib.Path(builds[s[6:]])
         elif s == "bench:bench.inf":
             origin = BENCH_INF
+        elif s == "bench:dumpon.inf":
+            origin = CRASHDUMP_INF
         elif s == "bench:cmdlines.txt":
             origin = out / "cmdlines.bench.txt"
             origin.write_bytes(cmdlines.encode("latin-1"))
+        elif s == "tag:oem":
+            origin = out / "oem.tag"
+            origin.write_bytes(tag.encode("latin-1"))
         else:
             origin = (drivers_dir / s[4:]) if s.startswith("drv:") else src / s
         if not origin.is_file():
@@ -416,6 +478,7 @@ def build(src, out, builds, cd=None, build_dir=None, drivers_dir=DRIVERS, bench=
         lines.append(f'\n[[file]]\ndest = "{f["dest"]}"\nsource = "{s}"\nsha256 = "{sha(origin)}"\n'
                      + (f"installed = {json.dumps(f['installed'])}\n" if f.get("installed") else ""))
     (out / "cmdlines.bench.txt").unlink(missing_ok=True)
+    (out / "oem.tag").unlink(missing_ok=True)
     (out / "manifest.toml").write_text("".join(lines))
 
 
@@ -457,16 +520,16 @@ def verify(manifest, cd, overlay, tolerate=()):
     """Problems with OVERLAY as the user's CD plus the manifest's files. Every Microsoft file is as on the CD, except TXTSETUP.SIF, which is the CD's
     lines plus the manifest's drivers' lines and nothing else; nothing is added that the manifest does not list. A new file under a TOLERATE prefix (a probe's own $OEM$ tree) is not held to the manifest."""
     m = tomllib.loads(pathlib.Path(manifest).read_text())
-    ours, legacy = {f["dest"]: f for f in m.get("file", [])}, set(m.get("legacy_standins", []))
+    ours = {f["dest"]: f for f in m.get("file", [])}
     before, after = iso_files(cd), iso_files(overlay)
-    bad = [f"legacy_standins: {p} is not one of {', '.join(sorted(LEGACY_STANDINS))}" for p in sorted(legacy - LEGACY_STANDINS)]
+    bad = ["legacy_standins is gone; Microsoft's files are not replaced"] if "legacy_standins" in m else []
     free = lambda p: p.startswith(tuple(tolerate)) and p not in before
     bad += [f"{p} is on the CD and not in the overlay" for p in sorted(before) if p not in after]
     bad += [f"{p} was added and is not in the manifest" for p in sorted(after) if p not in before and p not in ours and not free(p)]
     bad += [f"{p} is a Microsoft file and differs from the CD's" for p in sorted(before) if p in after and p not in ours and p != SIF_DEST and after[p] != before[p]]
     for d, f in ours.items():
-        if d in before and d != SIF_DEST and d not in legacy:
-            bad.append(f"{d} is on the CD and is not a stand-in")
+        if d in before and d != SIF_DEST:
+            bad.append(f"{d} is on the CD; Microsoft's files are not replaced")
         if d not in after:
             bad.append(f"{d} is missing from the overlay")
         elif after[d] != f["sha256"] and not free(d):
@@ -496,6 +559,7 @@ def main(argv):
     b.add_argument("--build", action="append", default=[], metavar="NAME=PATH")
     b.add_argument("--build-dir")
     b.add_argument("--bench", action="store_true")
+    b.add_argument("--crash-dump", action="store_true", help="with --bench: the crash dump and the automatic restart on, set by an INF")
     li = sub.add_parser("lint")
     li.add_argument("src")
     li.add_argument("--cd")
@@ -507,7 +571,9 @@ def main(argv):
     v.add_argument("--tolerate", action="append", default=[], metavar="PREFIX")
     a = ap.parse_args(argv[1:])
     if a.cmd == "build":
-        build(a.src, a.out, dict(x.split("=", 1) for x in a.build), Cd.from_iso(a.cd), a.build_dir, bench=a.bench)
+        if a.crash_dump and not a.bench:
+            ap.error("--crash-dump needs --bench")
+        build(a.src, a.out, dict(x.split("=", 1) for x in a.build), Cd.from_iso(a.cd), a.build_dir, bench=a.bench, crashdump=a.crash_dump)
         return 0
     if a.cmd == "lint":
         bad = lint(a.src, Cd.from_iso(a.cd) if a.cd else None, bench=a.bench)

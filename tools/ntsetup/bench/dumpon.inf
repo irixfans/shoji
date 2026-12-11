@@ -1,0 +1,11 @@
+; Crash-dump check only (mkoem build --bench --crash-dump). Setup leaves the crash dump and the automatic restart off; this turns them on
+; from cmdlines.txt, as a vendor's INF would, so the Setup disk is made with them and no hive is edited afterwards.
+[Version]
+Signature = "$Windows NT$"
+
+[DefaultInstall]
+AddReg = CrashDump.AddReg
+
+[CrashDump.AddReg]
+HKLM,"SYSTEM\CurrentControlSet\Control\CrashControl","CrashDumpEnabled",0x00010001,1
+HKLM,"SYSTEM\CurrentControlSet\Control\CrashControl","AutoReboot",0x00010001,1

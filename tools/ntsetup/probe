@@ -13,8 +13,6 @@
 #   oem-kbd           probe A: TXTSETUP.SIF extended with a keyboard and pointer entry for ioc3kbd.sys under its own name, our identifiers in [Map.Keyboard]
 #                     and [Map.Mouse], and the stage reporting them
 #   oem-kbd-unmapped  the same CD, the stage reporting identifiers no map knows
-#   oem-kbd-standin   oem-kbd with the stand-in i8042prt.sys back on the CD, so text mode can find a keyboard and reach the map (the retail loader loads that name)
-#   oem-kbd-standin-unmapped   the same with identifiers no map knows
 #   oem-disp-unmapped the stand-in keyboard and retail identifiers the stage had before the OEM CD builder, and the display node called XY instead of S3, which no map knows
 #   oem-disp-ext      the same with XY in [Map.Display], [Display.Load] and [Display] (vga.sys under our identifier)
 #   oem-fileN         probe N: the control, plus a file that only TXTSETUP.SIF lists (not DOSNET.INF) in the always-copied list
@@ -49,8 +47,8 @@ if [ "${VIDEO:-1}" != 0 ]; then export DEVARC_VIDEO="$out/$name" DEVARC_VIDEO_FP
 
 sif=$repo/ip35/setup/winnt.sif cdtree="" lstree="" keys=3 snaps=0 prepare=1
 # OEM probe knobs over ip35/setup's manifest: ext/drop/add/txtoem/svc edit the CD, kbdid/ptrid/dispid rename the stage's nodes,
-# nodriver/withdrv/standin let a probe that lists its own TXTSETUP.SIF drop, prepend or stand in for the [[driver]] table.
-ext="" ext2="" txtoem="" kbdid="" ptrid="" dispid="" svc="" sifadd="" drop=() add=() watch="ioc3kbd:" manifest="" installed="" nodriver="" withdrv="" standin=""
+# nodriver/withdrv let a probe that lists its own TXTSETUP.SIF drop or prepend the [[driver]] table.
+ext="" ext2="" txtoem="" kbdid="" ptrid="" dispid="" svc="" sifadd="" drop=() add=() watch="ioc3kbd:" manifest="" installed="" nodriver="" withdrv=""
 case $name in
 control) ;;
 tree) sif=$here/probes/oembootfiles.sif cdtree=$here/probes/tree-cd lstree=$here/probes/tree-ls snaps=2 ;;
@@ -64,11 +62,7 @@ oem-kbd-load-key) keys=0 snaps=1 ext=$here/probes/ext-kbd.add ext2=$here/probes/
 oem-kbd-load-id) keys=0 snaps=1 ext=$here/probes/ext-kbd.add ext2=$here/probes/ext-kbd-load-id.add kbdid=SGI-IOC3-KEYB ptrid=SGI-IOC3M nodriver=1 add=(MIPS/TXTSETUP.SIF=txtsetup.sif MIPS/IOC3KBD.SYS=build:kbd) ;;
 oem-mouse-load) keys=0 snaps=1 ext=$here/probes/ext-kbd.add ext2=$here/probes/ext-mouse-load.add kbdid=SGI-IOC3-KEYB ptrid=SGI-IOC3M nodriver=1 add=(MIPS/TXTSETUP.SIF=txtsetup.sif MIPS/IOC3KBD.SYS=build:kbd) ;;
 oem-kbd-extender) keys=0 snaps=1 ext=$here/probes/ext-kbd.add ext2=$here/probes/ext-extender.add kbdid=SGI-IOC3-KEYB ptrid=SGI-IOC3M nodriver=1 add=(MIPS/TXTSETUP.SIF=txtsetup.sif MIPS/IOC3KBD.SYS=build:kbd) ;;
-oem-kbd-standin) keys=0 snaps=1 ext=$here/probes/ext-kbd.add kbdid=SGI-IOC3-KEYB ptrid=SGI-IOC3M nodriver=1 standin=1 add=(MIPS/TXTSETUP.SIF=txtsetup.sif MIPS/IOC3KBD.SYS=build:kbd MIPS/I8042PRT.SYS=build:kbd) ;;
-oem-kbd-standin-unmapped) keys=0 snaps=1 ext=$here/probes/ext-kbd.add kbdid=SGI-NOMAP-KEY ptrid=SGI-NOMAP nodriver=1 standin=1 add=(MIPS/TXTSETUP.SIF=txtsetup.sif MIPS/IOC3KBD.SYS=build:kbd MIPS/I8042PRT.SYS=build:kbd) ;;
 oem-kbd-unmapped) keys=0 snaps=1 ext=$here/probes/ext-kbd.add kbdid=SGI-NOMAP-KEY ptrid=SGI-NOMAP nodriver=1 add=(MIPS/TXTSETUP.SIF=txtsetup.sif MIPS/IOC3KBD.SYS=build:kbd) ;;
-oem-disp-unmapped) keys=0 snaps=1 dispid=XY kbdid=PCAT_ENHANCED ptrid="PS2 MOUSE" nodriver=1 standin=1 add=(MIPS/I8042PRT.SYS=build:kbd) ;;
-oem-disp-ext) keys=0 snaps=1 ext=$here/probes/ext-disp.add dispid=XY kbdid=PCAT_ENHANCED ptrid="PS2 MOUSE" nodriver=1 standin=1 add=(MIPS/TXTSETUP.SIF=txtsetup.sif MIPS/I8042PRT.SYS=build:kbd) ;;
 oem-fileN) keys=0 snaps=1 ext=$here/probes/ext-n.add nodriver=1 withdrv=1 add=(MIPS/TXTSETUP.SIF=txtsetup.sif MIPS/IOC3KBD.SYS=build:kbd MIPS/SGIPRBN.TXT=sgiprbn.txt) ;;
 oem-kbd-oem) keys=0 snaps=1 txtoem=$here/probes/txtsetup-kbd.oem sifadd=$here/probes/kbd-oem-sif.add kbdid=PCAT_ENHANCED ptrid="PS2 MOUSE" nodriver=1 add=('$OEM$/TEXTMODE/IOC3KBD.SYS=build:kbd') ;;
 svc-addreg) keys=0 svc=$here/probes/tree-svc-addreg ;;
@@ -116,7 +110,6 @@ fi
 [ ! -f "$here/probes/sgiprbn.txt" ] || cp "$here/probes/sgiprbn.txt" "$out/setup/"
 margs=(); for d in "${drop[@]}"; do margs+=(--drop "$d"); done; for a in "${add[@]}"; do margs+=(--add "$a"); done
 [ -z "$nodriver" ] || margs+=(--no-driver)
-[ -z "$standin" ] || margs+=(--legacy MIPS/I8042PRT.SYS)
 python3 -I "$here/probes/oemprobe.py" manifest "${manifest:-$repo/ip35/setup/manifest.toml}" "$out/setup/manifest.toml" "${margs[@]}"
 # a manifest edited by hand is no longer the overlay `prepare` verifies against the CD, and verify is skipped when an OEM tree is named
 if [ -n "$ext" ]; then cdtree=$out/cdtree; mkdir -p "$cdtree"; fi

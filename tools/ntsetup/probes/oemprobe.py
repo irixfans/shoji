@@ -8,10 +8,9 @@
   retag FILE OLD NEW               replaces OLD with NEW (the same length) in a binary, which must hold it exactly once
   phases LOG TEXT                  one line per phase of a serial log (text mode, GUI mode, the installed system: the loader reading the
                                    installed osloader.exe starts the next) saying how many lines hold TEXT, with the first two quoted
-  manifest IN.toml OUT.toml [--drop DEST]... [--add DEST=SOURCE]... [--no-driver] [--legacy DEST]...
+  manifest IN.toml OUT.toml [--drop DEST]... [--add DEST=SOURCE]... [--no-driver]
                                    a mkoem manifest with files dropped and added (SOURCE as in the manifest: a file name or build:NAME),
-                                   with its [[driver]] tables removed (a probe that lists its own TXTSETUP.SIF), and with DEST named in
-                                   legacy_standins (a probe that lays a stand-in over the CD)
+                                   with its [[driver]] tables removed (a probe that lists its own TXTSETUP.SIF)
   driverlines IN.toml OUT.add      the TXTSETUP.SIF lines IN's [[driver]] tables add, as an `extend` add-file, for a probe that adds more to them
 """
 import argparse
@@ -61,14 +60,13 @@ def phase_lines(log, needle):
             for name, hits in phases(log, needle)]
 
 
-def manifest(text, drop, add, no_driver=False, legacy=()):
+def manifest(text, drop, add, no_driver=False):
     """A mkoem manifest's text without the [[file]] tables whose dest is in DROP (and without its [[driver]] tables when NO_DRIVER), with ADD's
-    (dest, source) appended and LEGACY named in legacy_standins."""
+    (dest, source) appended."""
     blocks = re.split(r"(?m)^(?=\[\[)", text)
     keep = [b for b in blocks if not (no_driver and b.startswith("[[driver]]"))
             and not any(re.search(rf'(?m)^dest = "{re.escape(d)}"$', b) for d in drop)]
-    head = f"legacy_standins = {list(legacy)!r}\n\n".replace("'", '"') if legacy else ""
-    return head + "".join(keep) + "".join(f'\n[[file]]\ndest = "{d}"\nsource = "{s}"\n' for d, s in add)
+    return "".join(keep) + "".join(f'\n[[file]]\ndest = "{d}"\nsource = "{s}"\n' for d, s in add)
 
 
 def driver_add(text):
@@ -99,7 +97,6 @@ def main(argv):
     m.add_argument("--drop", action="append", default=[])
     m.add_argument("--add", action="append", default=[])
     m.add_argument("--no-driver", action="store_true")
-    m.add_argument("--legacy", action="append", default=[])
     dl = sub.add_parser("driverlines")
     dl.add_argument("inp")
     dl.add_argument("out")
@@ -122,7 +119,7 @@ def main(argv):
         open(a.out, "w").write(driver_add(open(a.inp).read()))
     else:
         text = open(a.inp).read()
-        open(a.out, "w").write(manifest(text, a.drop, [tuple(x.split("=", 1)) for x in a.add], a.no_driver, a.legacy))
+        open(a.out, "w").write(manifest(text, a.drop, [tuple(x.split("=", 1)) for x in a.add], a.no_driver))
     return 0
 
 

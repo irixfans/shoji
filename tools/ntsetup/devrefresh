@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Put a new HAL and driver files on a disk NT Setup made, without running Setup again. A developer shortcut: the disk is marked unrecorded.
 
-usage: devrefresh DISK.raw [--hal HAL.DLL] [--file NAME=PATH]... [--display NAME=SYS[,DLL] [--mode WxHxBITS@HZ]]
+usage: devrefresh DISK.raw [--hal HAL.DLL] [--file NAME=PATH]...
 
 The HAL replaces os/winnt40/hal.dll on partition 1 (and WINNT/system32/hal.dll on D: if Setup left one: the Indy's does not). Each
 --file replaces the file of that name wherever Setup installed it (D:'s WINNT/system32/drivers and WINNT/system32, partition 1's
@@ -9,12 +9,8 @@ os/winnt40), and fails if there is none. The files are written with mtools and r
 and read-only attributes are kept. Partitions come from the MBR and the extended partition's first logical drive, as
 tools/ntsetup/mkdisk.sh lays them out.
 
---display NAME=SYS,DLL makes NAME the installed display: SYS and DLL are written as D:'s NAME.sys and NAME.dll (created if absent), and
-the SYSTEM hive's ControlSet001 gets service NAME (system start, group Video) with Device0's InstalledDisplayDrivers, and every other
-service in groups Video, Video Init and Video Save (the stock VgaStart and VgaSave) is disabled. Nothing else in the hive changes, and a
-disk that already runs NAME is left as it is. --display NAME=SYS, with no DLL, is a miniport that the CD's own framebuf.dll draws
-under: only SYS is written, InstalledDisplayDrivers is framebuf, and the disk must already hold WINNT/system32/framebuf.dll (Setup puts it there). --mode also gives Device0 the DefaultSettings of that mode (the display's own, such as
-800x600x16@60, which Setup's stock VGA settings of 640 x 480 x 4 bits are not); without it the miniport's first mode applies. Needs the hivex Python binding, so run it in the toolchain image. Needs mtools and a stopped guest.
+No registry is edited: a display or driver that Setup should install goes in the machine's answer set, where its INF does it.
+Needs mtools and a stopped guest.
 
 A disk edited this way is not what Setup or a vendor update made. Before it writes anything devrefresh renames the disk to NAME.UNRECORDED.EXT (the old
 name stays as a link to it) and sets `recorded = false`, with the reason, in the provenance.toml beside it, creating one when there is none. A check that
@@ -22,7 +18,6 @@ boots the disk ends `unrecorded`, `checkinstall` refuses it and the Setup-disk c
 """
 import argparse
 import hashlib
-import importlib.util
 import json
 import os
 import pathlib
@@ -30,7 +25,6 @@ import re
 import struct
 import subprocess
 import sys
-import tempfile
 import time
 import tomllib
 
@@ -39,9 +33,6 @@ P1_HAL = "os/winnt40/hal.dll"
 D_HAL = "WINNT/system32/hal.dll"
 D_DIRS = ("WINNT/system32/drivers", "WINNT/system32")
 P1_DIRS = ("os/winnt40",)
-D_SYSTEM = "WINNT/system32/config/system"
-SERVICES = "ControlSet001"
-VIDEO_GROUPS = ("video", "video init", "video save")  # Video Init and Video Save hold the stock VgaStart and VgaSave, both vga.sys
 
 
 def partitions(disk):
@@ -143,150 +134,25 @@ def hits(d, p1, name):
             for dir in dirs if attrs(vol, f"{dir}/{name}") is not None]
 
 
-def u16(*strings):
-    return b"".join((s + "\0").encode("utf-16le") for s in strings)
-
-
-def display_values(name, mode=None, dll=None):
-    """(key under Services, value, type, data) for the service and its Device0 key, as Setup's own OEM display entry writes them, and
-    DefaultSettings for mode (width, height, bits, hertz) when given. The display driver DLL is DLL, else NAME's own."""
-    dw = lambda n: struct.pack("<I", n)
-    settings = [] if mode is None else [(name + r"\Device0", f"DefaultSettings.{k}", 4, dw(v))
-                                        for k, v in zip(("XResolution", "YResolution", "BitsPerPel", "VRefresh"), mode)]
-    return [(name, "Type", 4, dw(1)), (name, "Start", 4, dw(1)), (name, "ErrorControl", 4, dw(1)), (name, "Group", 1, u16("Video")),
-            (name, "ImagePath", 2, u16(rf"system32\drivers\{name}.sys")),
-            (name + r"\Device0", "InstalledDisplayDrivers", 7, u16(dll or name) + b"\0\0"),
-            (name + r"\Device0", "VgaCompatible", 4, dw(0))] + settings
-
-
-def find(h, node, path):
-    for part in path.split("\\"):
-        node = h.node_get_child(node, part) if node else None
-    return node
-
-
-def value(h, node, name):
-    """A node's value, or None: hivex's binding raises RuntimeError for an absent one on some keys (a Server service with no Group)."""
-    try:
-        return h.node_get_value(node, name)
-    except RuntimeError:
-        return None
-
-
-def pending(h, name, mode=None, dll=None):
-    """What the hive still lacks: ((key, value, type, data) to set, [other video-group services not yet disabled])."""
-    svcs = find(h, h.root(), SERVICES + r"\Services")
-    if not svcs:
-        sys.exit(f"devrefresh: the SYSTEM hive has no {SERVICES}\\Services")
-    todo = []
-    for key, val, typ, data in display_values(name, mode, dll):
-        node = find(h, svcs, key)
-        v = node and value(h, node, val)
-        if not v or h.value_value(v) != (typ, data):
-            todo.append((key, val, typ, data))
-    old = []
-    for n in h.node_children(svcs):
-        grp, start = value(h, n, "Group"), value(h, n, "Start")
-        if (h.node_name(n).lower() != name.lower() and grp and h.value_value(grp)[1].decode("utf-16le").rstrip("\0").lower() in VIDEO_GROUPS
-                and start and h.value_value(start)[1][:4] != struct.pack("<I", 4)):
-            old.append(h.node_name(n))
-    return todo, old
-
-
-def swap_display(path, name, mode=None, dll=None):
-    """Edit the hive file at path to run display service NAME; False when it already does."""
-    import hivex
-    h = hivex.Hivex(path)
-    todo, old = pending(h, name, mode, dll)
-    del h
-    if not todo and not old:
-        return False
-    h = hivex.Hivex(path, write=True)
-    svcs = find(h, h.root(), SERVICES + r"\Services")
-    for key, val, typ, data in todo:
-        node = svcs
-        for part in key.split("\\"):
-            node = h.node_get_child(node, part) or h.node_add_child(node, part)
-        h.node_set_value(node, {"key": val, "t": typ, "value": data})
-    h.commit(None)
-    del h
-    # hivex grows the hive to rewrite a value, so an existing Start is flipped in place, and its lh lists become the lf NT 4 reads
-    spec = importlib.util.spec_from_file_location("hivelib", pathlib.Path(__file__).resolve().parent / "hivelib.py")
-    hivelib = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(hivelib)
-    buf = bytearray(pathlib.Path(path).read_bytes())
-    hivelib.lh_to_lf(buf)
-    for svc in old:
-        hivelib.set_dword(buf, f"\\{SERVICES}\\Services\\{svc}", "Start", 4)
-    pathlib.Path(path).write_bytes(buf)
-    h = hivex.Hivex(path)
-    left = pending(h, name, mode, dll)
-    del h
-    if left != ([], []):
-        sys.exit(f"devrefresh: the SYSTEM hive still lacks {left} after the edit")
-    return True
-
-
-STOCK_DLL = "framebuf"
-
-
-def set_display(d, p1, name, sys_path, dll_path, mode=None):
-    """dll_path None: the miniport runs under the CD's framebuf.dll, which Setup already installed."""
-    if dll_path is None and attrs(d, f"WINNT/system32/{STOCK_DLL}.dll") is None:
-        sys.exit(f"devrefresh: {name} draws under {STOCK_DLL}.dll, which is not in D:WINNT/system32")
-    for f, canon, src in ((f"{name}.sys", "WINNT/system32/drivers", sys_path), (f"{name}.dll", "WINNT/system32", dll_path)):
-        if src is None:
-            continue
-        targets = hits(d, p1, f)
-        if not any(path == f"{canon}/{f}" for _, _, path in targets):
-            targets.append((d, "D", f"{canon}/{f}"))
-        for vol, label, path in targets:
-            replace(vol, label, path, src)
-    if attrs(d, D_SYSTEM) is None:
-        sys.exit(f"devrefresh: {D_SYSTEM} is not on the disk")
-    with tempfile.TemporaryDirectory() as tmp:
-        hive = pathlib.Path(tmp, "system")
-        hive.write_bytes(read(d, D_SYSTEM))
-        if swap_display(str(hive), name, mode, STOCK_DLL if dll_path is None else None):
-            replace(d, "D", D_SYSTEM, str(hive))
-        else:
-            print(f"devrefresh: D:{D_SYSTEM} already runs {name}")
-
-
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("disk")
     ap.add_argument("--hal")
     ap.add_argument("--file", action="append", default=[], metavar="NAME=PATH")
-    ap.add_argument("--display", metavar="NAME=SYS[,DLL]")
-    ap.add_argument("--mode", metavar="WxHxBITS@HZ")
     a = ap.parse_args()
-    if not (a.hal or a.file or a.display):
-        sys.exit("devrefresh: nothing to do: give --hal, --file or --display")
-    mode = None
-    if a.mode:
-        m = re.fullmatch(r"(\d+)x(\d+)x(\d+)@(\d+)", a.mode)
-        if not m or not a.display:
-            sys.exit(f"devrefresh: --mode WxHxBITS@HZ goes with --display, not {a.mode!r}")
-        mode = tuple(int(g) for g in m.groups())
-    display = None
-    if a.display:
-        name, _, rest = a.display.partition("=")
-        sys_path, _, dll_path = rest.partition(",")
-        if not name.isidentifier() or not sys_path or ("," in rest and not dll_path):
-            sys.exit(f"devrefresh: --display wants NAME=SYS[,DLL], not {a.display!r}")
-        display = (name, sys_path, dll_path or None, mode)
+    if not (a.hal or a.file):
+        sys.exit("devrefresh: nothing to do: give --hal or --file")
     files = []
     for spec in a.file:
         name, sep, path = spec.partition("=")
         if not sep or not name or not path:
             sys.exit(f"devrefresh: --file wants NAME=PATH, not {spec!r}")
         files.append((name, path))
-    for path in ([a.hal] if a.hal else []) + [p for _, p in files] + ([p for p in display[1:3] if p] if display else []):
+    for path in ([a.hal] if a.hal else []) + [p for _, p in files]:
         if not os.path.isfile(path):
             sys.exit(f"devrefresh: {path} is not a file")
     o1, od = partitions(a.disk)
-    summary = ", ".join((["hal"] if a.hal else []) + [n for n, _ in files] + ([f"display {display[0]}"] if display else []))
+    summary = ", ".join((["hal"] if a.hal else []) + [n for n, _ in files])
     disk = mark_unrecorded(a.disk, summary)
     p1, d = f"{disk}@@{o1}", f"{disk}@@{od}"
     if a.hal:
@@ -301,8 +167,6 @@ def main():
             sys.exit(f"devrefresh: {name} is not installed on the disk")
         for vol, label, path in found:
             replace(vol, label, path, src)
-    if display:
-        set_display(d, p1, *display)
 
 
 if __name__ == "__main__":

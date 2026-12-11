@@ -1,17 +1,16 @@
 #!/bin/bash
 # usage: prepare OUTDIR   Makes what unattended Setup needs on one machine: OUTDIR/setup.iso, the user's NT 4.0 MIPS CD with our
-# answer file, OEM set, keyboard driver and, where the machine has no VGA card, display miniport laid over it, and OUTDIR/disk.raw, a disk as arcinst leaves it (a system partition and D:)
+# answer file and OEM set laid over it, and OUTDIR/disk.raw, a disk as arcinst leaves it (a system partition and D:)
 # with the local source Setup reads in unattended mode staged on D:. Both stay private: they hold Microsoft's files.
 # Environment (absolute paths):
 #   NT_CD  the NT 4.0 Workstation MIPS CD image
 #   SETUP  the directory with winnt.sif, txtsetup.oem and manifest.toml (default ip27/setup); tools/ntsetup/mkoem assembles the tree it lists
 #   BENCH  non-empty: a bench tree (mkoem build --bench), whose INF sets the Run value for D:\BENCH.BAT; the checks put their program and batch file on D: afterwards
+#   CRASHDUMP  non-empty (with BENCH): the tree also runs bench/dumpon.inf, which turns the crash dump and automatic restart on (mkoem build --crash-dump)
 #   BUILD  the directory stage-build fills: each build:NAME in the manifest is the file NAME in BUILD/drivers, hals or tests
-# Kept for machines whose manifests still stand in for Microsoft's drivers (tools/bootcheck/boot passes them) and named by role, not by file:
+# Named by role, not by file (tools/bootcheck/boot passes them):
 #   HAL    the machine's HAL (build:hal)
-#   KBD    the keyboard port driver the CD copy carries as i8042prt.sys (build:kbd)
 #   OEM_FILES  more files for the OEM disk (the Indy's SCSI miniport), space-separated; each is build:NAME by its file name
-#   DISPLAY_SYS  a display miniport the CD copy carries as jazzg364.sys (build:display)
 #   OEM_TREE_CD  optional: a directory laid over the CD's \$OEM$ (CMDLINES.TXT, $$, drive-letter folders; TEXTMODE is made from the OEM set)
 #   OEM_TREE_LS  optional: the same for the local source on D:, which is what Setup reads when the answer file says MsDosInitiated
 # Needs xorriso and mtools.
@@ -30,9 +29,8 @@ mkdir -p "$out/cd" "$out/lsw"
 builds=()
 [ -z "${BUILD:-}" ] || builds+=(--build-dir "$BUILD")
 [ -z "${BENCH:-}" ] || builds+=(--bench)
+[ -z "${CRASHDUMP:-}" ] || builds+=(--crash-dump)
 [ -z "${HAL:-}" ] || builds+=(--build "hal=$HAL")
-[ -z "${KBD:-}" ] || builds+=(--build "kbd=$KBD")
-[ -z "${DISPLAY_SYS:-}" ] || builds+=(--build "display=$DISPLAY_SYS")
 for f in ${OEM_FILES:-}; do builds+=(--build "$(basename "$f")=$f"); done
 python3 -I "$here/mkoem" build "$setup" "$out/oem" --cd "$NT_CD" "${builds[@]}"
 cp -R "$out/oem/cd"/. "$out/cd/"

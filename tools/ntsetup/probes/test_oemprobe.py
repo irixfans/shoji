@@ -121,12 +121,12 @@ class Manifest(unittest.TestCase):
         self.assertTrue(out.endswith('[[file]]\ndest = "MIPS/IOC3KBD.SYS"\nsource = "build:kbd"\n'))
 
 
-    def test_no_driver_drops_the_tables_and_legacy_names_the_stand_in(self):
+    def test_no_driver_drops_the_tables(self):
         base = self.BASE + '\n[[driver]]\nname = "ioc3kbd"\n\n[[file]]\ndest = "MIPS/X.SYS"\nsource = "x"\n'
-        out = oemprobe.manifest(base, [], [], True, ["MIPS/I8042PRT.SYS"])
+        out = oemprobe.manifest(base, [], [], True)
         self.assertNotIn("[[driver]]", out)
         self.assertIn("X.SYS", out)
-        self.assertTrue(out.startswith('legacy_standins = ["MIPS/I8042PRT.SYS"]\n'))
+        self.assertNotIn("legacy_standins", out)
 
     def test_driverlines_are_the_lines_the_cd_builder_adds(self):
         text = (tm.REPO / "ip35/setup/manifest.toml").read_text()
@@ -137,7 +137,7 @@ class Manifest(unittest.TestCase):
 
 
 def probe_cases():
-    """[(name, manifest file, nodriver, standin, drop, add, ext files, withdrv)] from the case table of tools/ntsetup/probe."""
+    """[(name, manifest file, nodriver, drop, add, ext files, withdrv)] from the case table of tools/ntsetup/probe."""
     out = []
     for line in (HERE.parent / "probe").read_text().splitlines():
         m = re.match(r"^([A-Za-z0-9][A-Za-z0-9-]*)(?: \| [^)]*)?\) (.*) ;;$", line)
@@ -147,7 +147,7 @@ def probe_cases():
         arr = lambda k: shlex.split(re.search(rf"\b{k}=\(([^)]*)\)", rest).group(1)) if re.search(rf"\b{k}=\(", rest) else []
         man = re.search(r"\bmanifest=\$here/probes/(\S+)", rest)
         ext = re.findall(r"\bext2?=\$here/probes/(\S+)", rest)
-        out.append((name, man.group(1) if man else None, "nodriver=1" in rest, "standin=1" in rest, arr("drop"), arr("add"), ext, "withdrv=1" in rest))
+        out.append((name, man.group(1) if man else None, "nodriver=1" in rest, arr("drop"), arr("add"), ext, "withdrv=1" in rest))
     return out
 
 
@@ -174,15 +174,15 @@ class ProbeCds(unittest.TestCase):
 
     def test_the_case_table_is_read(self):
         names = {c[0] for c in probe_cases()}
-        self.assertLessEqual({"oem-stock", "oem-kbd", "oem-kbd-standin", "oem-fileN", "q-keys", "oem-cd"}, names)
+        self.assertLessEqual({"oem-stock", "oem-kbd", "oem-fileN", "q-keys", "oem-cd"}, names)
 
     def test_every_probe_builds_lints_and_verifies(self):
-        for name, man, nodriver, standin, drop, add, ext, withdrv in probe_cases():
+        for name, man, nodriver, drop, add, ext, withdrv in probe_cases():
             with self.subTest(probe=name):
                 src = self.t / name / "setup"
                 shutil.copytree(tm.REPO / "ip35/setup", src)
                 base = HERE / man if man else tm.REPO / "ip35/setup/manifest.toml"
-                text = oemprobe.manifest(base.read_text(), drop, [tuple(a.split("=", 1)) for a in add], nodriver, ["MIPS/I8042PRT.SYS"] if standin else [])
+                text = oemprobe.manifest(base.read_text(), drop, [tuple(a.split("=", 1)) for a in add], nodriver)
                 (src / "manifest.toml").write_text(text)
                 if "MIPS/TXTSETUP.SIF=txtsetup.sif" in add:
                     adds = ([oemprobe.driver_add((tm.REPO / "ip35/setup/manifest.toml").read_text())] if withdrv else [])

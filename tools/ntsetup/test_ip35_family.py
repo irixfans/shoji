@@ -100,7 +100,7 @@ class Sets(unittest.TestCase):
         block = re.search(r"const ONBOARD_PS2.*?\n\};", tree, re.S).group(0)
         self.assertRegex(block, r'cfg!\(feature = "pic"\) \{\s*Some\(\("IOC4-PS2", "SGI-IOC4-KEYB", "SGI-IOC4M"\)\)')
         self.assertRegex(block, r'cfg!\(feature = "fuel"\) \{\s*Some\(\("IOC3-PS2", "SGI-IOC3-KEYB", "SGI-IOC3M"\)\)')
-        self.assertIn("plat.vga = true", (REPO / "devarc/src/ip53.rs").read_text())
+        self.assertIn("plat.vga = Some(", (REPO / "devarc/src/ip53.rs").read_text())
 
     def test_the_cds_extended_file_maps_the_set_s_identifiers_and_loads_its_driver(self):
         for d, (_, chip, _) in DIRS.items():
@@ -213,7 +213,7 @@ VPRO = ["ip35/setup-fuel-vpro", "ip35/setup-tezro-vpro-up", "ip35/setup-onyx350-
 
 
 class Vpro(unittest.TestCase):
-    """The V12 as an OEM display entry on its own disk, with the tag file of the VPro family, and its OpenGL driver registered from an INF."""
+    """The V12 as an OEM display entry on the family's one OEM disk, and its OpenGL driver registered from an INF."""
 
     def test_the_sets_lint_clean_against_the_cd(self):
         cd = mkoem.Cd(CD_PATHS, SYNTH_SIF)
@@ -221,12 +221,12 @@ class Vpro(unittest.TestCase):
             self.assertEqual(mkoem.lint(REPO / d), [], d)
             self.assertEqual(mkoem.lint(REPO / d, cd), [], d)
 
-    def test_the_display_is_an_oem_entry_on_the_vpro_disk_under_its_own_names(self):
+    def test_the_display_is_an_oem_entry_on_the_one_oem_disk_under_its_own_names(self):
         for d in VPRO:
             setup, sif = oem(d), answers(d)
-            self.assertEqual(setup["disks"]["d2"].split(",")[:2], ['"SGI Windows NT Drivers"', " \\sgiodsy.tag"], d)
+            self.assertEqual(list(setup["disks"]), ["d1"], d)
             self.assertEqual(setup["defaults"]["display"], "ODSY", d)
-            self.assertEqual(setup["files.display.odsy"], {"driver": "d2, odsy.sys, odsy", "dll": "d2, odsy.dll"}, d)
+            self.assertEqual(setup["files.display.odsy"], {"driver": "d1, odsy.sys, odsy", "dll": "d1, odsy.dll"}, d)
             [(desc, how)] = sif["displaydrivers"].items()
             self.assertEqual((mkoem.unquote(desc), how.strip().upper()), ("sgi vpro (odyssey)", "OEM"), d)
             self.assertEqual(mkoem.unquote(desc), mkoem.unquote(setup["display"]["odsy"]).lower(), d)

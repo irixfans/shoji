@@ -119,6 +119,11 @@ def stock_entry(sif_text, sec, service, key=None):
     return found[0]
 
 
+def dll_file(d):
+    """The file name of a driver's display DLL: the build name its `dll` gives (`build:rad4disp.dll`), which is `NAME.dll` unless the DLL has a name of its own."""
+    return d["dll"].partition(":")[2].lower() if d.get("dll") else None
+
+
 def driver_lines(drivers, sif_text=None):
     """{section: [lines]} that the text-mode [[driver]] tables add: the maps for their identifiers, the entries, the file lists and the loader's list.
     The keyboard class is both keyboard and pointer (one service, as i8042prt is) and goes in [Extenders.Load] so the loader starts it.
@@ -141,7 +146,7 @@ def driver_lines(drivers, sif_text=None):
         files = f"files.{n}"
         put("SourceDisksFiles.mips", f"{n}.sys = 1,,,,,,_x,4,1")
         if d.get("dll"):
-            put("SourceDisksFiles.mips", f"{n}.dll = 1,,,,,,,2,1")
+            put("SourceDisksFiles.mips", f"{dll_file(d)} = 1,,,,,,,2,1")
         if cls == "keyboard":
             put("Map.Keyboard", f"{n} = {quote(d['identifier'])}")
             put("Map.Mouse", f"{d['pointer_key']} = {quote(d['pointer_identifier'], True)}")
@@ -154,7 +159,7 @@ def driver_lines(drivers, sif_text=None):
             put("Display", f'{n} = "{d["description"]}",{files}')
         put(files, f"{n}.sys,4")
         if d.get("dll"):
-            put(files, f"{n}.dll,2")
+            put(files, f"{dll_file(d)},2")
     return add
 
 

@@ -62,6 +62,11 @@ class Lines(unittest.TestCase):
         self.assertEqual(add["SourceDisksFiles.mips"], ["newport.sys = 1,,,,,,_x,4,1", "newport.dll = 1,,,,,,,2,1"])
         self.assertNotIn("Extenders.Load", add)
 
+    def test_a_display_dll_with_a_name_of_its_own_is_listed_under_it(self):
+        add = sifedit.driver_lines([{**DISP, "name": "rad4", "identifier": "SGI-RAD4", "dll": "build:rad4disp.dll"}])
+        self.assertEqual(add["files.rad4"], ["rad4.sys,4", "rad4disp.dll,2"])
+        self.assertEqual(add["SourceDisksFiles.mips"], ["rad4.sys = 1,,,,,,_x,4,1", "rad4disp.dll = 1,,,,,,,2,1"])
+
     def test_an_exact_display_map_is_quoted(self):
         add = sifedit.driver_lines([{**DISP, "match": "exact"}])
         self.assertEqual(add["Map.Display"], ['newport = "SGI-NEWPORT"'])

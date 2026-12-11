@@ -1,6 +1,6 @@
 ; The Origin 300's OEM set plus a driver file on the computer entry, with [Config] lines for the service key it should make (probe Q).
 [Disks]
-d1 = "SGI Origin 300 support disk", \sindows.tag, \
+d1 = "SGI Windows NT Drivers", \sindows.tag, \
 
 [Defaults]
 computer = SGI_IP35_MP

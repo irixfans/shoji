@@ -1,6 +1,6 @@
 ; q-oem without its [Config] lines: what Setup makes of a computer entry's driver line by itself (probe Q, control).
 [Disks]
-d1 = "SGI Origin 300 support disk", \sindows.tag, \
+d1 = "SGI Windows NT Drivers", \sindows.tag, \
 
 [Defaults]
 computer = SGI_IP35_MP
