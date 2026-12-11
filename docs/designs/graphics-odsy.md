@@ -228,22 +228,22 @@ served from the mirror and a push is the only way a pixel reaches the board.
 
 | Hook | Board path | First version |
 |---|---|---|
-| `DrvBitBlt`, `DrvPaint`, `DrvStrokePath` and `DrvFillPath` as fills | a solid quad per rectangle: begin `0x14400` operand 7, colour word `0xc580cc08` with three operands, four `0x8080c800` vertices with x and y, end `0x14001`. 19 words, then the 4-word quick settle group | yes. A software expectation (OpenBSD fills with exactly this) and an observed shape (the X module's `odsyPolyFillRectSolid`) |
-| `DrvCopyBits` screen to screen, `DrvBitBlt` with `SRCCOPY` | the eight-word class-0 copy (id `0x031`) after block `0x258` with `0x00120000` and block `0x053`, source and destination as x low and y high (OpenBSD's copy) | yes. Observed (X module's `odsyCopyRectBody`; semantics inferred); the board's behaviour on overlapping rectangles is unknown, so overlapping copies are pushed |
+| `DrvBitBlt`, `DrvPaint`, `DrvStrokePath` and `DrvFillPath` as fills | a solid quad per rectangle: begin `0x14400` operand 7, colour word `0xc580cc08` with three operands, four `0x8080c800` vertices with x and y, end `0x14001`. 19 words, then the 4-word quick settle group | built. A software expectation (OpenBSD fills with exactly this) and an observed shape (the X module's `odsyPolyFillRectSolid`) |
+| `DrvCopyBits` screen to screen, `DrvBitBlt` with `SRCCOPY` | the eight-word class-0 copy (id `0x031`) after block `0x258` with `0x00120000` and block `0x053`, source and destination as x low and y high (OpenBSD's copy) | built. Observed (X module's `odsyCopyRectBody`; semantics inferred); the board's behaviour on overlapping rectangles is unknown, so overlapping copies, and any outside the 16-bit operand fields, are declined and pushed |
 | `DrvCopyBits` host to screen, large images | descriptor DMA (section 4.5) | after V4; until then PIO |
-| image pushes and every punt | the PIO rectangle write cut into cells at most 16 pixels wide (odsy `rectangle-write.md`): the ten-operand destination, the unnamed pair `0x4570` and `0x71`, bursts of at most 14 words led by `0x00014011 \| (n << 10)` | yes. About 1.3 words a pixel plus about 60 words of set-up a cell (counted from the page's sequence; inferred) |
-| `DrvTextOut` | cell push first; later the stipple route (blocks `0x04e`, `0x04f`, `0x03f` and a quad), which the X module's terminal-emulator path uses | `glyph_accel` false at first. Which stipple bit is which pixel is unknown (odsy `opengl.md`), so the stipple waits for V6 |
+| image pushes and every punt | the PIO rectangle write cut into cells at most 12 pixels wide (odsy `rectangle-write.md` allows 16): the ten-operand destination, the unnamed pair `0x4570` and `0x71`, bursts of at most 14 words led by `0x00014011 \| (n << 10)` | built. About 1.3 words a pixel plus about 60 words of set-up a cell (counted from the page's sequence; inferred). The cell is 12 wide because QEMU's model draws a 14-pixel burst one pixel short and the public console driver sends a 12-pixel burst; a real board's limit is the page's 16 |
+| `DrvTextOut` | cell push first (built; glyphs punt); later the stipple route (blocks `0x04e`, `0x04f`, `0x03f` and a quad), which the X module's terminal-emulator path uses | `glyph_accel` false at first. Which stipple bit is which pixel is unknown (odsy `opengl.md`), so the stipple waits for V6 |
 | `DrvSetPointerShape`, `DrvMovePointer` | decline at first: the engine draws the pointer into the mirror and the push follows | later the board cursor through the display FIFO (32x32 glyph at 4 bits, alpha at 2 bits, 15 colours at `0x2590`, position at `0x2580`, control at `0x2581`). The glyph half is observed; alpha codes 1 and 2 and the control word's fields are unknown (V6) |
 | `DrvSetPalette` | colour-map entries by display FIFO type-3 writes (8-bit mode only) | with the 8-bit mode |
 | `DrvStretchBlt`, `DrvPlgBlt` | not hooked, as everywhere | |
 
 A hardware fill needs raster state the shipped senders set first: window descriptor `0x04b`, drawable `0x017`, logic op `0x022`, raster mode
 `0x004`, draw mask `0x024`, and colour-mode select words `0x22008000`/`0x23008002` (odsy `opengl.md`, "State sent before any draw"). The
-DLL sends the minimal set OpenBSD sends. Because the ICD changes the same state, the DLL carries a **state generation** (section 6.4):
+DLL sends the minimal set OpenBSD sends (the state generation below is not built: the DLL draws on the state the console driver left). Because the ICD changes the same state, the DLL carries a **state generation** (section 6.4):
 a counter the miniport bumps at every context switch, compared with the generation the DLL last sent. A mismatch makes the next batch resend the
 state. This is cheap and removes any assumption about what another context left.
 
-**Push arithmetic.** A full-screen push at 1280x1024x32 by PIO is 1,310,720 pixels at 21 words per 16 (1.3125) plus 80 cells of about 65 words of set-up:
+**Push arithmetic** (for the page's 16-pixel cells; the built 12-pixel cell costs more set-up). A full-screen push at 1280x1024x32 by PIO is 1,310,720 pixels at 21 words per 16 (1.3125) plus 80 cells of about 65 words of set-up:
 about 1.73 million 32-bit uncached stores. Newport's packed 8-bit push sends a quarter of a store per pixel
 ([graphics notebook](../notebooks/graphics.md#2026-11-27-the-vc2-cursor-and-packed-image-pushes)), so VPro pays over five times as many stores
 a pixel. The count is inferred from the word grammar, not measured. It is why fills and copies matter and why the DMA path is worth the V4 answer.
@@ -532,6 +532,14 @@ Each step builds only what the one before proved. Bench: QEMU octane2 then fuel.
 | 11 | The IP35 hosts: Fuel, Tezro, Onyx 350 with the HAL's flags and interrupts (V3, V12) | `fuel-gdi-scene`, `fuel-gl-scene` |
 | 12 | Swap by flip, 8-bit mode, the remaining pixel formats, display lists and evaluators in `gl-core` | per feature |
 
+**State on `main`.** None of this has run in a guest on a Setup-made disk; the checks named exist and are unrun there.
+
+- Steps 1 to 3: built for the quad fill and the non-overlapping copy (`odsy::gdi`); the state generation is not built. Step 2's check `octane2-vpro-gdi-scene` exists (screen hash against the all-punting build `ODSY_DLL=odsy-punt`) and has never run on the Setup disk.
+- Step 4: the HAL head's takeback (`driver_ran`, `with_takeback` in `odsy::head`, called by the Octane2 HAL at a bug check) is built. The checks `octane2-vpro-stop`, `octane2-vpro-stop-cut`, `fuel-vpro-stop` and `fuel-vpro-stop-cut` exist, unrun.
+- Step 5: `tools/odsy-modes` converts the user's `.vfo` files into the registry value `odsy::timing` reads, and `odsy::modeset::set_mode` follows the board manager's order. No second mode has been set on a board or the model.
+- Step 7: `odsygl.dll` (`drivers/odsy-gl`) is `gl-core` with the board's own triangle path for untextured, unblended, depth-off triangles once the microcode-ready word reads `0x003d0046`; a depth-tested frame goes as pixels because the depth scale is unknown. Steps 8 to 10 and 12 are not built.
+- Step 11: the Fuel, Tezro and Onyx 350 checks `fuel-vpro-desktop`, `fuel-vpro-setup`, `tezro-vpro-up-setup` and `onyx350-vpro-up-setup` exist, unrun.
+
 CPU rasteriser speed is a separate item: `gl-core`'s rasteriser is the fallback only here ([graphics-shared section 14](graphics-shared.md#14-optimising-the-cpu-rasteriser)).
 
 ## 11. What is shared, and what VPro wants
@@ -556,7 +564,9 @@ The new shared pieces VPro asked for here are designed in [graphics-shared](grap
 - The DMA contract (V4), and everything about interrupts on HEART and Bedrock (V12).
 - Most field layouts of the GL state blocks (V8), which bound how much of OpenGL the first ICD can send.
 - Where the microcode array and the display timing tables come from on a bench with no PROM: both are SGI's bytes, never committed, and the stage skips them.
-  `odsy::startup::start` takes the array (`ucode`) for the disk-preparation step that does not exist yet; the timing needs the `.vfo` reader (step 5).
+  `irixfw` copies the array to `System32\ucode\buzz_ucode.bin`, and `odsy.sys` loads it with `odsy::ucode::load` when our own stage started the board (the display node is
+  there); the path is the driver's own because no shipped binary names a registry value. A boot PROM's board already has its program, so a board with no node is not reloaded.
+  The HAL's takeback still restarts without the array (the miniport does not hand it over); the timing needs the `.vfo` reader (step 5).
 - How many pixels one PIO burst may carry: the public driver sends bursts of 14, and QEMU's model draws a 14-pixel burst short by its last pixel (a bench run,
   notebook 2026-12-04), so the head pushes cells of 12. Whether a board takes 14 is unknown.
 - Whether QEMU's `sgi-odyssey` is faithful in any of the above. It is an approximation in the context switch port, save record, fence layout,

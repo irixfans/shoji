@@ -31,7 +31,7 @@ Stages, in order, each a QEMU boot with a stated acceptance test ([section 8](#8
 **Origin 200, one CPU**: the IP29 board, one node, the Hub wired straight to a Bridge (widget 8); (2) **Origin 2000, node
 0**: the same Hub and BaseIO with a Crossbow between them; (3) **both CPUs of a node**.
 
-Out of scope: more than two nodes (two are built), R12000 beyond the notes below, Onyx2 graphics (Onyx2 is the Origin 2000 board set, headless
+Out of scope: more than four nodes (the stage numbers up to four, nodes 2 and 3 by the PROM manual's Table 6-1 routes, and has not been run past two), R12000 beyond the notes below, Onyx2 graphics (Onyx2 is the Origin 2000 board set, headless
 or with a PCI VGA-class card), audio, USB, power management, NUMA-aware memory, the L1 controller and the router fabric. Real
 hardware is not a concern yet.
 
@@ -438,7 +438,7 @@ OID answers are [`ndis-eth`](../../crates/ndis-eth)). Constraints the driver mee
 and `BusNumber` (the disk builder gives `BusType` 5; whether the Jazz adapter's 0 would do was not tried);
 `NdisMAllocateSharedMemory` returns NULL until a bus master has asked for map registers, which is what creates the DMA adapter; INTA of the IOC3 is
 the Bridge pin of its device number (the HAL's bus level is the pin plus one); and the IOC3's DMA needs the swap bits of 4.7. The station
-address is a `NetworkAddress` registry value: the chip's one-wire part is not read. Stock `amdpcn.sys` and `dc21x4.sys` remain untried
+address is the `NetworkAddress` registry value if there is one, else the PROM's `eaddr`, else the IOC3's one-wire part (`ioc3net.sys` reads QEMU's add-only part; the HAL's `eaddr` also reads a UniqueWare record, family `0x91`, as IRIX does). Stock `amdpcn.sys` and `dc21x4.sys` remain untried
 and are no longer needed for the Origin 200.
 
 ### 5.5 Display
@@ -541,7 +541,7 @@ stage without NT.
 | 9 | 2 | Origin 2000 node 0 | milestones 3 to 5 repeat unchanged in configuration on `origin2000` with one node, except the NIC test (no option slots); the banner reports a Crossbow at widget 0 and the BaseIO Bridge at widget 8; interrupts reach the Hub through the Crossbow; a forced bus error on a dead widget produces the HAL's decoded message | L1, L3 |
 | 10 | 3 | Second CPU | with `NTKRNLMP.EXE` as the kernel, `KeNumberProcessors` is 2 (printed by the smoke driver); an IPI test runs a function on each CPU through `KeIpiGenericCall`-style paths; a TLB shootdown test remaps a page under a reader on the other CPU and sees the change; both CPUs take clock ticks; the disk test of milestone 4 runs while both are busy | L3 |
 
-Later: more than two nodes. One test per unknown, each written to fail if the policy is wrong rather than the model: Bridge
+Later: running more than two nodes (the stage numbers three and four). One test per unknown, each written to fail if the policy is wrong rather than the model: Bridge
 register lane, configuration lane, Hub swap, the clock level, and, a read through the wired page compared with the KX-window read of the same address.
 
 ## 9. Risks and unknowns

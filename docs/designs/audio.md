@@ -86,7 +86,7 @@ and `necsnd.sys`.
   answers `DRV_INSTALL` by creating the service of its own chip only (`maceaud`, `hal2` or `rad1`, a kernel driver started at system start) and asking for a
   restart, the way the stock card DLLs do (`sndblst.dll` imports the service control functions: [research note](../research/nt4-mips-sound-path.md#the-add-button)). No other
   step creates the service. The boot checks that skip the applet write the same `Drivers32` values and service key
-  by hand (`ip27/guest/bigdisk.sh`, as `tools/ntdisk` already does for `macenet` and `seeq8003`).
+  by hand (an offline hive edit; its script, `bigdisk.sh`, is no longer on main).
 
 #### One user-mode DLL per chip
 

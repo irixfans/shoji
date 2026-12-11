@@ -90,7 +90,7 @@ The microcode is one pair for all of them: IRIX 6.5's `usr/gfx/ucode` holds one 
 | Layer | Image or crate | State today |
 |---|---|---|
 | Register definitions | `crates/gr2-defs`: the gr2 repository's `generated/rust` (`hq2`, `ge7`, `re3`, `xmap5`, `vc1_express`, `clock`, `bt457`, `bt475`), pinned by `PIN` like `crates/crime-defs`, checked by `tools/defs-pin check` | new. The generated crate has no FIFO slot table, so the token catalogue is a gap in G6 |
-| Chip crate | `crates/gr2`: probe decode, bring-up sequence, microcode loaders and image checker, FIFO flow control, token encoders, the text head (`hal_display::Head`) and the 2D head (`gdi_core::Chip`) | built and host-tested, text head included (`text`, `handover`: files checked, reset, lane probe, probe, timing set by monitor; `display`: the stage's description of the files). The HAL builds the head (`ip22/hal` `express.rs`); no board or model has run it. The 2D head fills solid 8-bit colours and pushes runs, and declines copies, glyphs and the pointer |
+| Chip crate | `crates/gr2`: probe decode, bring-up sequence, microcode loaders and image checker, FIFO flow control, token encoders, the text head (`hal_display::Head`) and the 2D head (`gdi_core::Chip`) | built and host-tested, text head included (`text`, `handover`: files checked, reset, lane probe, probe, timing set by monitor; `display`: the stage's description of the files). The HAL builds the head (`ip22/hal` `express.rs`); no board or model has run it. The 2D head fills solid 8-bit colours, pushes runs and drives VC1's cursor for black and white pointers, and declines copies and glyphs |
 | Miniport | `drivers/gr2` builds `gr2.sys`, a VideoPort miniport | not written: waits on the port-core crate and the microcode hand-over. The request code and two-word reply the DLL sends are defined in `gr2-dll` and unchecked against a miniport |
 | Display DLL | `drivers/gr2-dll` builds `gr2.dll` on `gdi-core` plus `crates/gr2` | code-complete, links, never run; `glesc::CPU_ONLY` is its one pixel format |
 | OpenGL ICD | `drivers/gr2-gl` builds `gr2gl.dll` on `gl-core` plus a Gr2 back end | code-complete, links, never run; it is `gl-core`'s CPU rasteriser as `newport-gl` is, with no Gr2 back end yet |
@@ -144,7 +144,7 @@ How the bytes reach the HAL, the miniport and the DLL is a design choice. Three 
 - **B.** The display DLL loads a resource-only image with `EngLoadModule` and `EngFindResource` and passes it to the miniport by IOCTL. No permanent memory. Whether NT 4.0's `winddi.h` has those calls is **unverified** here, and the HAL still needs the console pair by route A.
 - **C.** The miniport reads the registry. Values of 600 KiB, and VideoPort offers no file API.
 
-**Built for the Indy and Indigo2: the stub, not the ARC stage, reads the files.** It stages four optional volume-header files (`gr2hq2`, `gr2ge7`, `gr2t60`, `gr2t72`) beside the environment seed, so the HAL has them before any file system, and the stage describes them in a version 2 display block. Disk preparation must put them in the volume header; `tools/ntsetup/irixfw` does not yet cut them from the user's media.
+**Built for the Indy and Indigo2: the stub, not the ARC stage, reads the files.** It stages four optional volume-header files (`gr2hq2`, `gr2ge7`, `gr2t60`, `gr2t72`) beside the environment seed, so the HAL has them before any file system, and the stage describes them in a version 2 display block. `tools/ntsetup/irixfw MEDIA OUT VH` cuts them from the user's IRIX media (the kernel's console pair out of `gr2.a`, and `60hz.u` and `72hz.u`) into `VH`, and `ip22/run-iris.sh` puts that directory in the volume header.
 
 **Choice: route A for the console pair, the timing image and the clock bytes, and for the full pair unless the kit shows B works.** The HAL needs the first three before any driver can load, so the mechanism must exist for them anyway. It is the same one IMPACT (host-interface microcode if needed), VPro and InfiniteReality (four firmware files) need, so it is a shared piece (section 10).
 
@@ -187,7 +187,7 @@ A VideoPort miniport under stock `videoprt.sys`, like `newport.sys`: imports fro
 | `DrvSetPalette` | CLUT writes | same | none |
 | `DrvRealizeBrush` | engine brush | engine brush | engine brush |
 
-`DrvStretchBlt` and `DrvPlgBlt` are not hooked. The y origin is a hazard: `RECTCOPY` runs from the bottom of a 1024-line screen, while `RECTI2D` and `DRAWCHAR` are top-origin (inferred). The host test per token compares the mirror and the recording backend's token stream for a rectangle at each corner.
+`DrvStretchBlt` and `DrvPlgBlt` are not hooked. The y origin is a hazard: `RECTCOPY` runs from the bottom of a 1024-line screen, while `RECTI2D` and `DRAWCHAR` are taken as top-origin here (inferred). The gr2 repository's `GR2.h` says all four console drawing tokens use GL-style y from the bottom, and `DRAWCHAR` sends its rows bottom first, which fits it; `DRAWCHAR`'s operand layout (25 words, established from the PROM) is not encoded until a run settles which is right. The host test per token compares the mirror and the recording backend's token stream for a rectangle at each corner.
 
 The console image carries `RECTCOPY` and the full image does not, so D1 can scroll and copy, and D2 can copy only through the X tokens. That is why D1 is its own stage.
 
@@ -199,7 +199,7 @@ The final push is the image token or pixel DMA (D2). DMA moves the mirror, in ho
 
 ### 7.3 Cursor
 
-D1 is software: the engine draws the pointer into the mirror. The hardware cursor is the VC1 path: 128 half-words at SRAM `0xa00`, register `0x20` = `0xa00`, positions in `0x22` and `0x24` after the hot spot and the timing file's adjustments (60 Hz: 250 and 35, 72 Hz: 240 and 34), the wide-screen frame-table switch handled at retrace, `sysctl` bit 5 on. The glyph's two-plane layout is inferred and the cursor colours' place is unknown, so the head declines pointer images until GR2-5 gives both; then it takes a black, white and transparent image up to 32 by 32 as Newport's does.
+D1 is software: the engine draws the pointer into the mirror. The hardware cursor is the VC1 path: 128 half-words at SRAM `0xa00`, register `0x20` = `0xa00`, positions in `0x22` and `0x24` after the hot spot and the timing file's adjustments (60 Hz: 250 and 35, 72 Hz: 240 and 34), the wide-screen frame-table switch handled at retrace, `sysctl` bit 5 on. The X server writes the cursor colours to colour-table entries `0x1c01` to `0x1c03`; the glyph's plane-to-colour order and the y rule are inferred. The head takes a black, white and transparent image up to 32 by 32 as Newport's does: black is plane A (`0x1c01`), white plane B (`0x1c02`), and an image that inverts the screen is declined. The position is the pointer less the hot spot plus the timing file's adjustments (x only under 32, with the standard frame table; otherwise the cursor frame table), which is the PROM text port's rule; the kernel's extra y term is unexplained and left out. The frame-table switch is written at once, where the retrace handler defers it. A screen under 1026 wide has no cursor.
 
 ### 7.4 Window state, the mirror and GL windows
 

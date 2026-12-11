@@ -15,6 +15,7 @@ Every result is from an emulator. None of these machines has been run on real ha
 | Origin 200, serial and network | `origin200-serial`, `origin200-net` | the same | the same | COM1 moves a file both ways; ping both ways |
 | Origin 2000, one node (IP27) | `origin2000-desktop` | QEMU `sgi-origami` `0b261798b42` or later (the carrier's catalogue slots) | devarc at reset (proving path). Through the stock PROM, the base I/O PROM and the chain loader: `origin2000-prom-desktop` (built, [chain-load](designs/chain-load.md)) | logon and desktop on a RAD4-KM in the XIO PCI carrier |
 | Origin 2000, two nodes | `origin2000-mp2-desktop` | the same | the same; through the stock PROM, the base I/O PROM and the chain loader with node count 2: `origin2000-mp2-prom-desktop` (built, [chain-load](designs/chain-load.md#36-two-processors-and-two-nodes)) | logon and desktop, two processors, the same display |
+| Origin 2000, three and four nodes | `origin2000-3node-server-desktop`, `origin2000-4node-server-desktop` | the same | devarc at reset: the stage numbers nodes 2 and 3 through the module's routers and offers each node's RAM; one processor on each node, NT Server (licensed for four) | not run |
 | Origin 300 (IP35) | `origin300-logon`, `origin300-mp-logon`, `origin300-desktop`, `origin300-usb` | QEMU `origin300`, `d48d8dabc8b` (and held draft an earlier change for the logon screen; an earlier change on it for the Cad Duo) | devarc at reset (proving path); through the stock PROM 6.210 and the chain loader: `origin300-prom-desktop` (built, [chain-load](designs/chain-load.md)) | the Begin Logon screen on one or two processors; the desktop with a Cad Duo keyboard (`origin300-desktop`) or with the board's USB keyboard and mouse (`origin300-usb`) |
 | Fuel (IP34) | `fuel-prom-desktop` | QEMU `fuel`, `b5d0e2ed2da` | through the stock PROM 6.210 and the chain loader ([chain-load](designs/chain-load.md)); the disk is the onboard ISP12160 under `ql12160.sys` | logon and desktop on one processor, the IOC3's PS/2 keyboard, System Properties and winmsd (identifier `SGI-IP35`) |
 | Origin 350 (IP53) | `origin350-prom-desktop` | QEMU `origin350` with an earlier change (`e5558ae9d39`) | through the stock PROM 6.210 and the chain loader; the disk is the IO9's ISP12160 under `ql12160.sys`, the display a VGA fixture in head 0 | logon and desktop on one processor, the IOC4's PS/2 keyboard (`ioc4kbd.sys`), COM1 on the IOC4's UART 1 (`ioc4ser.sys`, its loopback only), System Properties and winmsd (identifier `SGI-IP35`) |
@@ -162,8 +163,9 @@ passes for each multiprocessor check after its fixes (2026-11-24). Under `-accel
 stopped in 29 of 32 runs with 0x3B, so the checks use the default MTTCG. COM1 moved a 4 KiB file both ways at 9600 and at
 115200 baud. Ping got ten replies each way.
 
-Not shown: the station address (it comes from a `NetworkAddress` registry value; the chip's one-wire part is not read); TCP
-under load; multicast; the other 12 RAD4 modes.
+The station address is the `NetworkAddress` registry value if there is one, else the PROM's `eaddr`, else the IOC3's one-wire part (`ioc3net.sys`
+reads QEMU's add-only part; the HAL's `eaddr` also reads a UniqueWare record, family `0x91`, as IRIX does). Not shown: the one-wire read on real
+hardware; TCP under load; multicast; the other 12 RAD4 modes.
 
 Proof: the [Origin notebook](notebooks/origint.md), 2026-11-24. Screenshots:
 [RAD4 desktop](notebooks/origint/origin200-rad4-desktop.png),

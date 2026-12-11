@@ -52,7 +52,7 @@ benches. Read for this page, at these commits (branch `origami-re` for gr2 and g
 | Tag | Repository and commit | Read |
 |---|---|---|
 | gr2 | `gr2` `b47e9b4` | `platforms/express/README.md`, `host-contract.md` sections 1 and 2, `microcode.md` (head), `ip22-slot-comparison.md` (head) |
-| newport | `newport` `1496704` | `README.md`, the directory list: LG1 and REX1 pages only, no REX3 page yet |
+| newport | `newport` `cf1b3c4` | the REX3 pages (`devices/rex3`: registers, byte lanes, host pixels, colour and patterns), XMAP9, CMAP, VC2 and the board page `platforms/newport`; the first read (`1496704`) found LG1 and REX1 pages only |
 | crime | `crime` `326e127` | `README.md`, `devices/re/README.md`, `de-2d-drawing.md` (head), `memory.md` (head) |
 | gr4 | `gr4` `433bc0c` | `README.md`, `devices/mgras/board-facts.md` (head); the rest through [big-iron-graphics](big-iron-graphics.md) at `5914884` |
 | odsy | `odsy` `be520c2` | `questions/README.md` (head); the rest through big-iron-graphics at `e4a086c7` |
@@ -173,7 +173,7 @@ work for every head is in section 5.2.
 |---|---|---|
 | Machines | Indy: XL8 and XL24, both Newport; Indigo2: XL | Indy XL8 and XL24: observed (owner reports, Usenet `<41DAC393.7EEF6EBA@fotoni.at>`, `<87oebo4wc7.fsf@tjahns.news.arcor.de>`); Indigo2 XL: inferred |
 | Drawing engine | REX3: block and span fills, screen-to-screen copy, stipple patterns, host writes through HOSTRW0 | established (REX3 specification 3.1 and 3.13, as `crates/newport` cites) |
-| RE repository | `newport` holds LG1 (REX1, VC1, Bt479) pages only; REX3 has no page | observed, newport `1496704` |
+| RE repository | `newport` holds the REX3 pages (registers from the public Linux and NetBSD headers, byte lanes, host pixels, shade formats and the 24-bit formats), XMAP9, CMAP (8K by 24; the three RGB ramps at `0x1D00`, `0x1E00` and `0x1F00`, inferred from the part's data sheet and XMAP9's tag rule), VC2 and how software finds the depth | observed, newport `cf1b3c4`; the page ratings are the page's own |
 | Emulators | iris models Newport and runs NT to the desktop on it; QEMU has no Indy | observed ([windy notebook](../notebooks/windy.md)) |
 
 **Driver work.** Fills by REX3 block draw (a handful of register writes per rectangle against 20480 word writes per pushed band today),
@@ -181,10 +181,9 @@ copies by REX3's copy mode, text as stipple rows (the boot head in `crates/newpo
 (RWPACKED, four 8-bit pixels a word; done), the cursor on VC2 (done for black, white and transparent images up to 32 by 32; the rest is GDI's). Modes: 8 bits on XL8; 8 and 24 on XL24, by XMAP9 mode and plane configuration;
 the PROM's timing stays. An owner posting says neither Newport nor Express has reprogrammable video modes
 (`<nicoya-7C6575.11180923122004@shawnews.wp.shawcable.net>`), a claim not evidence, so request G4 asks the software. How an XL24 differs
-beyond plane count, and iris's XL24 support, are **unknown**. The plane count is read from colour map 0's revision register where it says (`cmap::planes`: board revision above 1, bit 7 set for 8 planes; the driver reports it as `planes`, 0 where the register does not say, which is revision 0 and 1 boards and iris's); the 12-bit write-and-read test for those is not built, and nor is a 24-bit mode.
+beyond plane count, and iris's XL24 support, are **unknown**. The plane count is read from colour map 0's revision register where it says (`cmap::planes`: board revision above 1, bit 7 set for 8 planes; the driver reports it as `planes`, 0 where the register does not say, which is revision 0 and 1 boards and iris's); the 12-bit write-and-read test for those is built (`newport::probe::depth`) and the 24-bit mode is built and not run: the engine draws it with the shipped X server's sequences (`DRAWMODE1` `0x3000f319`, stipple `0x9106`, copy `0x327`, packed colour with red in bits 7:0 of `COLORI`), and only the shade registers' red field stays unknown.
 
-**Unknowns that decide correctness.** Which bytes of DCBDATA0 and HOSTRW0 REX3 takes from a word store on a little-endian CPU. A REX3
-page in the newport repository is the cited source for every register the DLL adds (request G1).
+**Unknowns that decide correctness.** Which bytes of DCBDATA0 and HOSTRW0 REX3 takes from a word store on a little-endian CPU: the newport page `devices/rex3/byte-lanes.md` establishes that the memory controller and GIO path swap no bytes and infers that a 32-bit register takes the numeric value, but rates the rule for `DCBDATA0` and `HOSTRW0` data wider than a byte **unknown** (three candidate rules, no shipped software or source runs REX3 from a little-endian CPU). The newport REX3 pages are the cited source for every register the DLL adds (request G1, answered).
 
 ### 4.2 CRM: GBE and CRIME (O2), second
 
@@ -368,6 +367,8 @@ as the spans and rectangles the CPU rasteriser's pixels make: its DDA line is no
 say so. So the only source for those draw modes is the published REX3 specification, which gives the registers and not what the colour map does with a 3-3-2 RGB byte on this board: the XMAP9 page rates the ramp addresses (0x1D00, 0x1E00, 0x1F00) *inferred* and the colour map's reading of them *unknown*, because no colour-map
 specification is held there. An RGB visual for the GL window also needs a display-ID entry in VC2's line table (RAM from 0x1000, written by the PROM and kernel) kept in step with the window as it moves, resizes and is covered, which the stream does not track (it clips to the window rectangle only), and a mode-table entry (`rgb8`, entry 4 in the diagnostics' table) that no code here writes.
 iris would accept any of it and prove nothing about the board. Request G1 stays open for exactly this: the draw modes and the colour map's ramp rule. Until it is answered the head draws what the CPU decided, flat fills and host pixels, which are exact on every board.
+
+*Update, 2026-12: what the newport repository answers since.* `devices/rex3/colour-and-patterns.md` gives the shade registers' printed formats (COLORRED `o12.11`, the others `o8.11`, slopes sign-magnitude on write and two's complement on read; the in-word bit positions are inferred and the red integer position in RGB mode is unknown because the specification conflicts with itself), the dither, and the 24-bit formats (PLANES 1, DRAWDEPTH 3, RGBMODE 1; host pixels at HOSTDEPTH 32 are red-low). `devices/cmap/README.md` rates the ramp addresses above as inferred. So the colour map's ramp rule is no longer unknown, but the display-ID entry in VC2's line table that an RGB visual needs is still not tracked here and the red-integer unknown blocks Gouraud spans, so the decision stands: not built. Not run: this describes the pages, not any guest.
 
 Exports, NT 4.0 form: `DrvCreateContext`, `DrvCreateLayerContext`, `DrvDeleteContext`, `DrvCopyContext`, `DrvShareLists`,
 `DrvSetContext`, `DrvReleaseContext`, `DrvGetProcAddress`, the layer-plane and palette calls, `DrvSwapLayerBuffers` and

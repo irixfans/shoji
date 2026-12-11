@@ -238,7 +238,7 @@ NT Setup runs unattended on one machine, the Origin 200, from the user's own NT 
 | `tools/build` | Runs every host suite and builds and checks every image in the toolchain container; exits non-zero if anything fails. `check` needs no kits; `images` needs the NT kits |
 | `tools/toolchain` | Builds MIPS PE images on x86: rustc writes Microsoft MIPS COFF and the NT 3.5 SDK's `LINK32.EXE` links it under Wine |
 | `tools/bootcheck` | Boots a machine and compares the serial console and screenshots with a check file (marker lines in order, pixel-crop hashes). Every desktop check stays green on `main` ([running.md](running.md)) |
-| `tools/compare`, `tools/ip27prom-diff`, `tools/pack` | PROM rebuild proof: capture and compare device-request traces, run single functions differentially, lay a rebuilt PROM over a flash image |
+| `tools/compare`, `tools/promdiff`, `tools/pack` | PROM rebuild proof: capture and compare device-request traces, run single functions differentially, lay a rebuilt PROM over a flash image |
 | `tools/ntsetup` | Prepare the Setup CD, local source and disk |
 | `tools/lint-mmio` | Fails a machine HAL that issues raw MMIO |
 | `tools/status-site` | Builds a static page of each machine's latest notebook headline and screenshot from `origin/main` |
