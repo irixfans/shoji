@@ -44,6 +44,25 @@ def parse_nm(text):
     return sorted(set(out))
 
 
+def parse_nm_data(text):
+    """{name: (address, size)} of each data symbol (an initialised, zeroed or read-only object) of `nm -C -n -S --defined-only` output,
+    with the crate prefix dropped."""
+    out = {}
+    for line in text.splitlines():
+        m = re.match(r"([0-9a-f]{8}) ([0-9a-f]{8}) [BbDdRr] (.+)$", line)
+        if m and not m.group(3).startswith(("$", ".")):
+            out[norm(m.group(3))] = (int(m.group(1), 16), int(m.group(2), 16))
+    return out
+
+
+def elf_data_symbols(elf_path):
+    nm = os.environ.get("NM", "mips-linux-gnu-nm")
+    r = subprocess.run([nm, "-C", "-n", "-S", "--defined-only", elf_path], capture_output=True, text=True)
+    if r.returncode:
+        raise O2Error("%s failed on %s: %s" % (nm, elf_path, r.stderr.strip()))
+    return parse_nm_data(r.stdout)
+
+
 def elf_symbols(elf_path):
     """The text symbols of an ELF, demangled, by the binutils `nm` that reads big-endian MIPS (NM names it; the toolchain image has one)."""
     nm = os.environ.get("NM", "mips-linux-gnu-nm")
@@ -144,6 +163,15 @@ def fw_images(payload, build):
     if not os.path.exists(ours):
         raise O2Error("%s has no firmware/firmware.bin" % build)
     return flat(open(os.path.join(top, "segments", "firmware.bin"), "rb").read()), flat(open(ours, "rb").read())
+
+
+# The firmware's zeroed statics start where the segment's file image ends: RAM no image bytes back.
+FW_BSS = (0xFFFFFFFF81060000, 0xFFFFFFFF81080000)
+
+
+def fw_data(build):
+    """The firmware rebuild's data symbols and the RAM window its statics sit in."""
+    return elf_data_symbols(os.path.join(build, "firmware", "firmware.elf")), [FW_BSS]
 
 
 def fw_placement(build, sizes):

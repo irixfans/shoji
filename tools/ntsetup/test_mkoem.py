@@ -30,18 +30,19 @@ INF = "[Version]\nSignature=\"$Windows NT$\"\n[Add]\nCopyFiles=Files\nAddService
 LAYOUTS = {
     "ip22/setup": ["WINDY.DLL", "WD33C93.SYS", "NEWPORT.SYS", "NEWPORT.DLL"],
     "ip32/setup": ["WINDO2.DLL", "CRIME.SYS", "CRIME.DLL"],
-    "ip27/setup": ["ORIGINT.DLL"], "ip27/setup-vga": ["ORIGINT.DLL", "BOCHSVGA.SYS"], "ip27/setup-vga-mp": ["ORIGINT.DLL", "BOCHSVGA.SYS"], "ip27/setup-mp": ["ORIGINT.DLL"],
+    "ip27/setup": ["ORIGINT.DLL"], "ip27/setup-vga": ["ORIGINT.DLL"], "ip27/setup-vga-mp": ["ORIGINT.DLL"], "ip27/setup-mp": ["ORIGINT.DLL"],
     "ip27/setup-rad4": ["ORIGINT.DLL", "RAD4.SYS", "RAD4DISP.DLL"], "ip27/setup-onyx2": ["ORIGINT.DLL", "KONA.SYS", "KONA.DLL"],
-    "ip27/setup-server": ["ORIGINT.DLL"], "ip27/setup-vga-server": ["ORIGINT.DLL", "BOCHSVGA.SYS"], "ip27/setup-mp-server": ["ORIGINT.DLL"],
+    "ip27/setup-server": ["ORIGINT.DLL"], "ip27/setup-vga-server": ["ORIGINT.DLL"], "ip27/setup-mp-server": ["ORIGINT.DLL"],
     "ip35/setup": ["SINDOWS.DLL"], "ip35/setup-server": ["SINDOWS.DLL"],
 }
 NET = ["$OEM$/NET/IOC3NET/IOC3NET.SYS", "$OEM$/NET/IOC3NET/OEMSETUP.INF"]
 SEEQ = ["$OEM$/NET/SEEQ8003/SEEQ8003.SYS", "$OEM$/NET/SEEQ8003/OEMSETUP.INF"]
+MACENET = ["$OEM$/NET/MACENET/MACENET.SYS", "$OEM$/NET/MACENET/OEMSETUP.INF"]
 # a serial driver's two files in the OEM tree: the INF that cmdlines.txt runs and the driver beside it, which the INF copies
 SER = {n: [f"$OEM$/{n.upper()}/{n.upper()}.SYS", f"$OEM$/{n.upper()}/OEMSETUP.INF"] for n in ("ioc3ser", "maceser", "sccser")}
 EXTRA = {"ip27/setup-onyx2": ["$OEM$/AUTOLOGN.INF", "$OEM$/CMDLINES.TXT", "MIPS/KONA.DLL", "MIPS/KONA.SYS"] + NET,
          "ip22/setup": ["$OEM$/$$/SYSTEM32/NEWPTGL.DLL", "$OEM$/CMDLINES.TXT", "$OEM$/NEWPTGL.INF", "MIPS/NEWPORT.DLL", "MIPS/NEWPORT.SYS", *SER["sccser"], *SEEQ],
-         "ip32/setup": ["$OEM$/CMDLINES.TXT", "$OEM$/$$/SYSTEM32/CRIMEGL.DLL", "$OEM$/KBDPORT.INF", "$OEM$/OPENGL.INF", "MIPS/CRIME.DLL", "MIPS/CRIME.SYS", "MIPS/MACEKBD.SYS", *SER["maceser"]],
+         "ip32/setup": ["$OEM$/CMDLINES.TXT", "$OEM$/$$/SYSTEM32/CRIMEGL.DLL", "$OEM$/KBDPORT.INF", "$OEM$/OPENGL.INF", "MIPS/CRIME.DLL", "MIPS/CRIME.SYS", "MIPS/MACEKBD.SYS", *SER["maceser"], *MACENET],
          "ip35/setup": ["$OEM$/AUTOLOGN.INF", "$OEM$/CMDLINES.TXT", "$OEM$/KBDPORT.INF", "MIPS/IOC3KBD.SYS"],
          "ip35/setup-server": ["$OEM$/CMDLINES.TXT", "$OEM$/KBDPORT.INF", "MIPS/IOC3KBD.SYS"]}
 IOC3KBD = ["$OEM$/CMDLINES.TXT", "$OEM$/KBDPORT.INF", "MIPS/IOC3KBD.SYS"]

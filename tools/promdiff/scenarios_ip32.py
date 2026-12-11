@@ -198,7 +198,7 @@ def main_case(name, note, patch=(), ret=0, reason=3, battery=-1, copy_at=None, *
 
 BAD_WORD = struct.pack(">I", 0x12345678)
 main_case("both-found", "post1 and the firmware are found: the lamps clear and post1 is entered with the reason, firmware and counter",
-          reach=(("CALL", "fn_04400"),))
+          reach=(("CALL", "post1_start"),))
 main_case("post1-returns-zero", "post1 returns 0: the loader goes on to the recovery loader without clearing the lamps again", ret=0,
           reach=(("DR",),))
 main_case("post1-returns-one", "post1 returns nonzero: the lamps clear again, then the recovery loader", ret=1)
@@ -210,10 +210,10 @@ main_case("post1-header-bad", "post1's magic is wrong: it is not a segment", pat
 main_case("post1-body-bad-copy", "post1's body sum fails and a good copy follows later in the flash: the copy is entered",
           patch=[(POST1_AT + 0x40, BAD_WORD), (0x70000, synthetic_post1())], copy_at=0x70000, reach=(("CALL", "fn_70000"),))
 main_case("post1-copy-only-after-good", "a good post1 first: a later copy is not looked at",
-          patch=[(0x70000, synthetic_post1())], copy_at=0x70000, reach=(("CALL", "fn_04400"),))
+          patch=[(0x70000, synthetic_post1())], copy_at=0x70000, reach=(("CALL", "post1_start"),))
 main_case("firmware-header-bad", "the firmware segment's magic is wrong: it is not found", patch=[(0x9200 + 8, b"BAD!")])
 main_case("firmware-body-bad", "the firmware's body sum is not looked at by the loader: it is still entered with it",
-          patch=[(0x9200 + 0x40, BAD_WORD)], reach=(("CALL", "fn_04400"),))
+          patch=[(0x9200 + 0x40, BAD_WORD)], reach=(("CALL", "post1_start"),))
 
 # the finder's cases again through the loader's main, which reads the real flash: the real post1 and firmware are hidden (their magic
 # changed) and a generated window of segments sits in the free flash at 0x70000
@@ -269,3 +269,58 @@ for nm, prid in (("r5000", R5K), ("rm52xx", RM52), ("rm52xx-b", RM52 + 0x100), (
     for cn, cf in (("small", cfg(0, 0)), ("32k", cfg(3, 3)), ("secondary-1m", cfg(3, 3, 1)), ("secondary-2m-with-bits-3-and-12-set", cfg(3, 3, 2, 0x1008))):
         add(Scenario(name="cache_init.%s.%s" % (nm, cn), function=0x6740, ret_bits=0, cp0={PRID: prid, CONFIG: cf}, ram=RESET_RAM, budget=1500000,
                      note="the caches' invalidation loops run over this CPU's sizes"))
+
+
+# ---- post1 whole: its entry to the firmware's (or its return to the loader), against a scripted board (o2board.py)
+# Compared by the old post1 harness's rule: ordered requests, RAM stores outside the compiled-code ranges, and how the run ended.
+
+import o2board as B
+
+FW_FLASH = 0x9200            # the firmware segment in the flash image
+POST1_BASE = dict(prid=R10K, config=0x6C198603, crime_id=0xA1, mte=[0x1E000000, 0x1E004104, 0x1E009249], banks=[128] * 8, uart=[{}, {}])
+R5K_CONFIG = 0x206F3         # 32 KiB caches, no secondary cache
+
+
+def post1(name, note, **kw):
+    sc = dict(POST1_BASE)
+    sc.update(kw.pop("board", {}))
+    cp0 = {PRID: sc["prid"], CONFIG: sc["config"], STATUS: B.STATUS_ENTRY}
+    return add(Scenario(name="whole." + name, function=POST1_AT, ret_bits=0, budget=kw.pop("budget", 8_000_000), note=note, real="all",
+                        regs={4: 0, 5: B.FW_SEGMENT, 6: 1, 7: 0xFFFFFFFFBF310008, "sp": B.STACK_TOP, 16: 0xFFFFFFFF80000000, 31: B.RETURN_TO},
+                        cp0=cp0, halt=(B.FIRMWARE, B.RETURN_TO, *B.VECTORS), board=lambda sc=sc: B.Post1Board(sc),
+                        dev_default=B.dev_read, on_dev_write=B.dev_write, **kw))
+
+
+def edit(**edits):
+    """Flash bytes of the firmware segment (offset into it, as xNN) set, in both images."""
+    return [(FW_FLASH + int(off[1:], 16), val) for off, val in edits.items()]
+
+
+def stuck(addr, width, value, bit):
+    """A bit of the first-page test stuck: the load of `value` at `addr` reads it flipped."""
+    return [dict(addr=addr, width=width, value=value, xor=1 << bit)]
+
+
+post1("cold", "a cold start on an R10000 and eight banks: the diagnostic, the memory sizing, the firmware copied and entered")
+for nm, banks, extra in (("bank1-32mb", [128, 32] + [128] * 6, {}), ("bank2-absent", [128, 128, 0] + [128] * 5, {}),
+                         ("bank0-absent", [0] + [128] * 7, dict(lamp_limit=8)), ("banks-all-32mb", [32] * 8, {})):
+    post1(nm, "the memory sizing finds these banks", board=dict(banks=banks, **extra))
+for nm, flt, note in (("page-walking-ones", stuck(0x18, 8, 1, 0), "a stuck bit in the walking-ones phase"),
+                      ("page-walking-zeros", stuck(0x18, 8, 0xFFFFFFFFFFFFFFFE, 0), "a stuck bit in the walking-zeros phase"),
+                      ("page-neighbour", stuck(0x0, 4, 0x5A5A5A5A, 1), "a stuck bit in the neighbour phase"),
+                      ("page-address-fill", stuck(0x40, 8, 0xA00000405FFFFFBF, 3), "a stuck bit in the address-fill phase"),
+                      ("page-inverted-verify", stuck(0x40, 8, 0x5FFFFFBFA0000040, 3), "a stuck bit in the inverted verify")):
+    post1(nm, note + " of the first-page test: the lamps blink", board=dict(faults=flt, lamp_limit=8))
+post1("no-engine", "a CRIME without the memory transfer engine", board=dict(crime_id=0xA0))
+for nm, prid in (("r5000", R5K), ("rm52xx", RM52), ("rm7000", RM7K)):
+    post1("cpu-" + nm, "post1 on this CPU", board=dict(prid=prid, config=R5K_CONFIG))
+post1("fw-type-not-3", "the firmware segment's type is not 3", patch=edit(x12=b"\x04"))
+post1("fw-bad-sum", "one bit of the firmware's body is bad", xorpatch=((FW_FLASH + 0x100, 1),))
+post1("fw-address-unaligned", "the firmware's load address is not aligned", patch=edit(x40=(0x81000002).to_bytes(4, "big")))
+post1("fw-address-in-flash", "the firmware's load address is in the flash", patch=edit(x40=(0xBFC05000).to_bytes(4, "big")))
+post1("fw-length-unaligned", "the firmware's length is not a multiple of 16", patch=edit(x44=(0x48E72).to_bytes(4, "big")))
+post1("uart-scratch-fail", "port 1's scratch register reads back wrong", board=dict(uart=[dict(scratch="stuck"), {}]))
+for port, nm in ((0, "uart1"), (1, "uart2")):
+    for echo in ("none", "corrupt"):
+        post1("%s-echo-%s" % (nm, echo), "the loopback byte of port %d is %s" % (port + 1, "lost" if echo == "none" else "corrupted"),
+              board=dict(uart=[dict(echo=echo) if i == port else {} for i in range(2)]))

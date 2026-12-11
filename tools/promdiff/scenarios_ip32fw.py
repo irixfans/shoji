@@ -6,7 +6,7 @@ the image, at BUF, since the rebuild's data is not where SGI's is.
 """
 import struct
 
-from harness import Scenario
+from harness import Scenario, Stub
 
 ALL = []
 
@@ -87,3 +87,86 @@ add(Scenario(name="add_64.result-over-the-first", function=0x3E620, args=(PAIRS6
              init=[(PAIRS64, struct.pack(">II", 1, 0xFFFFFFFF)), (PAIRS64 + 8, struct.pack(">II", 0, 1))]))
 add(Scenario(name="add_64.result-over-the-second", function=0x3E620, args=(PAIRS64, PAIRS64 + 8, PAIRS64 + 8), ram=RAM, out=[(PAIRS64, 0x10)], ret_bits=0,
              init=[(PAIRS64, struct.pack(">II", 1, 0xFFFFFFFF)), (PAIRS64 + 8, struct.pack(">II", 0, 1))]))
+
+
+# ---- the string table: 1136 bytes, 47 pointer slots, storage from 188, free pointer at 1128, count at 1132. The compiler tied the rebuild's
+# routines to the environment table's static, so each side holds the table at its own address (ours_init) and the pointers in it are
+# compared as offsets into it (rebase).
+
+ENV = "env_core::ENV_TABLE"
+TAB_SIZE = 1136
+TAB = BUF + 0x1000
+STRTAB = {"set": 0x3AA94, "find": 0x3AB0C, "get": 0x3AC18, "delete": 0x3ACD4, "add": 0x3ADD0}
+PRINTF = 0x442DC
+NAME_AT, VALUE_AT, OUT_AT = BUF + 0x400, BUF + 0x500, BUF + 0x600
+REAL = (STRTAB["find"], STRTAB["add"], STRTAB["delete"], 0x460C0, TO_UPPER)
+
+
+def table(base, entries, junk=0):
+    """A string table at `base` (a 32-bit address) holding `entries` as NAME=VALUE text; `junk` bytes of dead text sit before the live strings."""
+    t = bytearray(TAB_SIZE)
+    at = 188 + junk
+    t[188:188 + junk] = b"x" * junk
+    for i, e in enumerate(entries):
+        struct.pack_into(">I", t, 4 * i, (base + at) & 0xFFFFFFFF)
+        t[at:at + len(e) + 1] = e + b"\0"
+        at += len(e) + 1
+    struct.pack_into(">I", t, 1128, (base + at) & 0xFFFFFFFF)
+    struct.pack_into(">I", t, 1132, len(entries))
+    return bytes(t)
+
+
+def cstr(m, a):
+    """The NUL-terminated text at `a`, so a message is logged by its words and not by where each image keeps it."""
+    out = bytearray()
+    while len(out) < 64 and (b := m.model.read(a + len(out), 1)) != b"\0":
+        out += b
+    return bytes(out)
+
+
+MSG = Stub(ret=0, args=1, name="printf_console", view=lambda m, a: (cstr(m, a[0]),))
+
+BASE = [b"PATH=/bin", b"console=d", b"Eaddr=08:00:69:00:00:01", b"OSLoadOptions=auto"]
+FULL = [b"V%d=%d" % (i, i * 7) for i in range(46)]
+
+
+def strtab(name, fn, args, entries, note, junk=0, strings=(), ret=32, **kw):
+    """`fn` over a table of `entries`: the strings the arguments point to sit at NAME_AT and VALUE_AT, and the table and the name buffer are compared after.
+    The compiler tied the rebuild's `strtab_find` to the static, so it takes no table argument; the others do."""
+    args = tuple(TAB if a == "t" else a for a in args)
+    own = (lambda p: tuple(a for a in args if a != TAB)) if fn == "find" else (lambda p: tuple(p.sym(ENV) if a == TAB else a for a in args))
+    init = [(NAME_AT, strings[0] + b"\0"), (VALUE_AT, (strings[1] if len(strings) > 1 else b"") + b"\0"), (OUT_AT, b"\xAA" * 96)]
+    add(Scenario(name="strtab_%s.%s" % (fn, name), function=STRTAB[fn], args=args, ram=RAM, init=init + [(TAB, table(TAB & 0xFFFFFFFF, entries, junk))],
+                 ours_init=lambda p: init + [(p.sym(ENV), table(p.sym(ENV) & 0xFFFFFFFF, entries, junk))],
+                 ours_args=own,
+                 out=[(TAB, TAB_SIZE), (OUT_AT, 96)], ours_out=lambda p: [(p.sym(ENV), TAB_SIZE), (OUT_AT, 96)],
+                 rebase=((ENV, TAB & 0xFFFFFFFF, TAB_SIZE),), ret_bits=ret, real=REAL, stubs={PRINTF: MSG}, note=note, **kw))
+
+
+for nm, name, ents in (("first", b"PATH", BASE), ("middle", b"eaddr", BASE), ("last", b"OSLOADOPTIONS", BASE), ("absent", b"missing", BASE),
+                       ("name-is-a-prefix-of-another", b"consol", BASE), ("name-longer-than-the-entry", b"console=dx", BASE), ("empty-table", b"PATH", [])):
+    for out_nm, out in (("with-name-out", OUT_AT), ("without", 0)):
+        strtab(nm + "." + out_nm, "find", (NAME_AT, "t", out), ents, "removes the entry NAME= in any case; its stored spelling goes to the buffer", strings=(name,), ret=0)
+strtab("long-name-is-not-copied", "find", (NAME_AT, "t", OUT_AT), [b"A" * 90 + b"=1"] + BASE, "an entry name of 79 or more characters is removed but not copied out",
+       strings=(b"A" * 90,), ret=0)
+strtab("name-of-78-is-copied", "find", (NAME_AT, "t", OUT_AT), [b"B" * 78 + b"=1"] + BASE, "78 characters is the longest name that is copied out", strings=(b"b" * 78,), ret=0)
+
+strtab("name-of-79-is-not-copied", "find", (NAME_AT, "t", OUT_AT), [b"C" * 79 + b"=1"] + BASE, "79 characters is the shortest name that is not copied out", strings=(b"c" * 79,), ret=0)
+strtab("name-of-79-and-an-entry-of-80-without-equals", "find", (NAME_AT, "t", OUT_AT), [b"D" * 80] + BASE, "a prefix match with no '=' after it removes nothing", strings=(b"d" * 79,), ret=0)
+
+for nm, name, ents in (("present", b"CONSOLE", BASE), ("absent", b"nothing", BASE), ("prefix-only", b"consol", BASE), ("empty", b"PATH", [])):
+    strtab(nm, "get", (NAME_AT, "t"), ents, "the whole NAME=VALUE string of the entry, or null", strings=(name,))
+
+for nm, name, value, ents, junk in (("new", b"newvar", b"1", BASE, 0), ("empty-value", b"x", b"", BASE, 0), ("into-empty", b"a", b"b", [], 0),
+                                    ("last-slot", b"v", b"w", FULL[:45], 0), ("table-full", b"v", b"w", FULL, 0),
+                                    ("storage-just-fits", b"n", b"v" * 880, BASE, 0), ("compaction-makes-room", b"n", b"v" * 600, BASE, 400),
+                                    ("compaction-is-not-enough", b"n", b"v" * 900, BASE, 400), ("no-space", b"n", b"v" * 2000, BASE, 0)):
+    strtab(nm, "add", (NAME_AT, VALUE_AT, "t"), ents, "appends NAME=VALUE; -1 when the slots or the storage are full, compacting once first", junk=junk, strings=(name, value),
+           budget=400000)
+
+for nm, name, value, ents in (("replace-keeps-the-old-spelling", b"path", b"/usr/bin", BASE), ("new", b"fresh", b"2", BASE), ("replace-last", b"osloadoptions", b"manual", BASE),
+                              ("into-empty", b"a", b"b", [])):
+    strtab(nm, "set", (NAME_AT, VALUE_AT, "t"), ents, "drops an entry of that name in any case and appends NAME=VALUE", strings=(name, value), budget=400000)
+
+for nm, s, ents, junk in (("appends", b"WHOLE=string", BASE, 0), ("empty-string", b"", BASE, 0), ("table-full", b"a=b", FULL, 0), ("compaction", b"c=" + b"d" * 600, BASE, 500)):
+    strtab(nm, "delete", (NAME_AT, "t"), ents, "appends the string as an entry", junk=junk, strings=(s,), budget=400000)

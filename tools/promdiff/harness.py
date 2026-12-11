@@ -75,7 +75,7 @@ def use_profile(name):
     the 1.4 MB IP35 payload), ip24 (the Indy and Indigo2's 512 KiB, 32-bit code), ip32 (the O2's 512 KiB, 32-bit code, laid out
     by o2image.py rather than overlay.py) or io6 (the base I/O monitor, a program in RAM). tools/pack/overlay.py takes the
     same name for the others."""
-    global PROFILE, FLASH, SENTINEL, KSEG1, FLASH_PA, FLASH_ALIASES, IMAGE_RAM, SAVED_PATTERN, HOME
+    global PROFILE, FLASH, SENTINEL, KSEG1, FLASH_PA, FLASH_ALIASES, IMAGE_RAM, SAVED_PATTERN, HOME, SCRATCH, SCRATCH_PHYS
     PROFILE = name
     HOME = 16 if name.startswith("ip32") else 0
     SAVED_PATTERN = 0x5A5A0000 if name.startswith("ip32") else 0x5A5A000000000000     # the O2's 32-bit code saves and reloads 32 bits
@@ -90,6 +90,8 @@ def use_profile(name):
     if name == "ip32fw":                # the O2's firmware segment, run from RAM where its code is linked
         FLASH_PA, KSEG1, IMAGE_RAM = 0x01000000, 0xFFFFFFFF81000000, True
         FLASH_ALIASES = (KSEG1, 0xFFFFFFFFA1000000)
+    # the O2's post1 runs code from the first RAM page and the stack page sits at physical 0: the scratch window moves clear of them
+    SCRATCH_PHYS, SCRATCH = (0x100000, 0xFFFFFFFF80100000) if name == "ip32" else (0x1000, 0xFFFFFFFF80001000)
     SENTINEL = KSEG1 + FLASH - 0x10
     flash_offset.cache_clear()
 
@@ -139,7 +141,7 @@ class Scenario:
     regs: dict = field(default_factory=dict)     # initial registers: number, name (gp, k0, ra...), "f<n>", "hi" or "lo" -> value
     cp0: dict = field(default_factory=dict)      # (register, select) -> int | list of ints
     stubs: dict = field(default_factory=dict)    # flash offset -> Stub | int | list | function
-    real: tuple = ()                    # flash offsets of callees to run as SGI's code (both sides run the same bytes)
+    real: object = ()                   # flash offsets of callees to run as SGI's code (both sides run the same bytes); "all": every listed routine runs
     out: list = field(default_factory=list)      # (address, length) buffers compared after the run
     ret_bits: int = 64                  # width of the return value compared; 0 for a function that returns nothing
     budget: int = 200000
@@ -155,6 +157,17 @@ class Scenario:
     fill: int = 0                       # a seed: RAM nobody wrote reads back as seeded words (mostly 0, 1 and small, some random) instead of zeros
     ours_args: Optional[tuple] = None   # the rebuild's arguments when its signature is not SGI's (a length for a terminator); None: `args`
     wordpatch: tuple = ()               # (lo, hi, old, new): each word `old` in the flash range lo..hi becomes `new` in both images (a wait shortened alike)
+    # Where the rebuild keeps data SGI keeps elsewhere (the O2's string table, which the compiler tied to one static). Each is a list, or a
+    # function(placement) -> list so it can name the rebuild's symbols with placement.sym(); None means the rebuild runs on the stock field.
+    ours_init: object = None            # the rebuild's `init`; an address may be a data symbol's name
+    ours_out: object = None             # the rebuild's `out`
+    ours_ram: object = None             # RAM windows the rebuild's statics sit in, beyond `ram`
+    rebase: tuple = ()                  # (symbol, SGI's address, size): the rebuild's block at the symbol is SGI's at that address; compared as the same
+    # A whole stage against a scripted board (o2board.py): `board` makes a fresh model for each run; `halt` addresses end a run where it is
+    # (a hand-over, a return to the loader), `outcome` names what the run ends with and is compared too.
+    board: Optional[Callable] = None
+    halt: tuple = ()
+    xorpatch: tuple = ()                # (flash offset, mask): the byte there has these bits flipped in both images (a sum that is bad by one bit)
 
 
 class Model:
@@ -258,6 +271,10 @@ class Machine:
         self.folded = 0                     # stack-frame stores left out of the trace
         self.stack_lo = STACK_TOP - FRAME_SPAN
         self.nullify = False
+        self.board = scn.board() if scn.board else None
+        if self.board:
+            self.model.windows += self.board.windows
+        self.halted = None                  # the address a `halt` ended the run at
         mu = self.mu = Uc(UC_ARCH_MIPS, UC_MODE_MIPS64 | (UC_MODE_LITTLE_ENDIAN if little else UC_MODE_BIG_ENDIAN))
         if TCG_BUFFER:
             mu.ctl_set_tcg_buffer_size(TCG_BUFFER)      # the default is 1 GiB, whose mapping took 1 to 40 ms of every run
@@ -265,9 +282,11 @@ class Machine:
         span = max(FLASH, (len(image) + 0xFFF) & ~0xFFF)
         mu.mem_map(FLASH_PA, span)
         mu.mem_map(SCRATCH_PHYS, 0x1000)
+        for lo, size in (self.board.code_ram if self.board else ()):     # RAM the code runs from: a copy of the model's bytes, kept by the stores
+            mu.mem_map(lo, size)
         # Unicorn's flash is not written again (stores go to the scratch window), so fetches read this copy of it: a Unicorn call per instruction was a quarter of the CPU time
         self.code = bytearray(image) + bytes(span - len(image))
-        stub_code, code, under_test = struct.pack(self.E + "II", 0x03E00008, 0), self.code, {scn.function, *scn.real}     # jr ra; nop
+        stub_code, code, under_test = struct.pack(self.E + "II", 0x03E00008, 0), self.code, {scn.function, *(() if scn.real == "all" else scn.real)}     # jr ra; nop
         for off in stubs:
             if off in nowrite if nowrite is not None else off + 4 in under_test:      # a padding word listed as a function: its stub would overwrite the first word of the code under test
                 continue
@@ -315,6 +334,12 @@ class Machine:
         for p in pend:
             p()
         off = flash_offset(pc)
+        if pc in self.scn.halt:
+            self.halted = pc
+            self.log("END", pc)
+            self.stopped = self.done = True
+            self.mu.emu_stop()
+            return
         if pc == SENTINEL or off == FLASH - 0x10:    # a return through another alias of the flash still ends the run
             self.done = True
             self.mu.emu_stop()
@@ -352,6 +377,8 @@ class Machine:
             self.mu.reg_write(mc.UC_MIPS_REG_PC, pc + 4)       # the move is done here and stepped over
         elif op == 0x2F:                                   # cache
             ea = (self.r((w >> 21) & 31) + sext(w, 16)) & M64
+            if self.board:
+                self.board.before_cache(self)
             self.log("C", (w >> 16) & 31, ea)
         elif op == 0 and (w & 0x3F) == 0x0F:               # sync
             self.log("S")
@@ -414,6 +441,12 @@ class Machine:
         ea = (self.r(rs) + imm) & M64
         if kind in ("l", "c", "f") and ea & (n - 1):
             raise HarnessError("misaligned %s at %#x" % (name, ea))
+        discard = False
+        if self.board:                      # the board's view of the address: a physical page or an alias of one, or a store that goes nowhere
+            ea = self.board.xlate(self, ea, n, kind in ("s", "d", "g", "v"))
+            discard = ea is None
+            if discard:
+                ea = self.board.NOWHERE
         ram = self.model.is_ram(ea) or flash_offset(ea) is not None and kind in ("l", "u", "f", "c")
         if kind in ("l", "c", "f", "u"):
             if not ram:
@@ -448,12 +481,16 @@ class Machine:
             return
         raw = v.to_bytes(n, "little" if self.little else "big")    # the bytes at ea, in address order
         v = int.from_bytes(raw, "big")                              # logged as a big-endian CPU would move them
-        if ram:
+        if discard:
+            pass
+        elif ram:
             if self.stack_lo <= ea < self.sp0 + HOME:
                 self.folded += 1
             else:
                 self.log("W", ea, n, v)
             self.model.write(ea, raw)
+            if self.board:
+                self.board.after_store(self, ea, raw)
         else:
             self.log("DW", ea, n, v)
             if self.scn.on_dev_write:
@@ -499,8 +536,12 @@ class Machine:
                 self.pend.append(lambda: self.w(rt, old))
         elif rs >= 16 and (w & 0x3F) == 1:                 # tlbr: the EntryHi/Lo reads that follow come from the script
             self.log("TLBR")
+            if self.board:
+                self.board.tlbr(self)
         elif rs >= 16 and (w & 0x3F) == 2:                 # tlbwi
             self.log("TLBWI")
+            if self.board:
+                self.board.tlbwi(self)
         elif rs >= 16 and (w & 0x3F) == 6:                  # tlbwr
             self.log("TLBWR")
         elif rs >= 16 and (w & 0x3F) == 0x18:               # eret: the run ends here with every register on record
@@ -536,6 +577,12 @@ class Machine:
                 mu.reg_write(getattr(mc, "UC_MIPS_REG_%s" % k.upper()), v & M64)
             else:
                 self.w(k if isinstance(k, int) else GPR_NAMES[k], v)
+        if 29 in self.scn.regs or "sp" in self.scn.regs:
+            self.sp0 = self.r(29)
+            self.stack_lo = self.sp0 - FRAME_SPAN
+        if self.board:
+            self.stack_lo = 1 << 64         # a whole stage's stores are all compared: the board's rule says which ranges are not
+            self.board.start(self)
         self.start_saved = {n: self.r(n) for n in SAVED_REGS}
         try:
             mu.emu_start(KSEG1 + (entry_off if self.entry_at is not None else self.scn.entry or entry_off), SENTINEL, count=self.scn.budget)
@@ -559,6 +606,8 @@ class Trace:
     returned: bool = True       # false when a stub ended the run: the callee-saved registers say nothing then
     pcs: frozenset = frozenset()    # flash offsets of the instructions the run executed
     folded: int = 0             # stores into the stack-frame class, left out of `events`
+    result: tuple = ()          # what a board's run ended with (the way it ended, the registers the next stage reads), compared as it is
+    rule: object = None         # a board's comparison rule (see stream_compare); None compares the events one for one
 
 
 _STUB_BASE = {}
@@ -575,7 +624,7 @@ def stub_table(scn, functions):
         if not isinstance(s, Stub):
             s = Stub(ret=s)
         table[off] = Stub(s.ret, s.args, s.name or functions.get(off, "fn_%05x" % off), s.view, s.stop, s.quiet)
-    for off in (scn.function, *scn.real):
+    for off in (scn.function, *(tuple(functions) if scn.real == "all" else scn.real)):
         table.pop(off, None)
     return table if scn.stubs.keys() <= held[1].keys() else dict(sorted(table.items()))
 
@@ -584,10 +633,12 @@ class Placement:
     """Where a free link put our code: `start` maps SGI's function offsets to our section starts and `reserved` is the
     footprint (at least a stub's 8 bytes) of each section, as sorted (lo, hi)."""
 
-    def __init__(self, start, reserved, sizes, lengths=None, strict=False):
+    def __init__(self, start, reserved, sizes, lengths=None, strict=False, data=None, ram_extra=()):
         """`strict`: the rebuild is laid out as its own (the O2's), so an SGI function it has no counterpart of is not stubbed
-        where the rebuild has code at that address."""
+        where the rebuild has code at that address. `data` maps the rebuild's data symbols to (address, size), `ram_extra` the
+        windows its statics sit in."""
         self.start, self.reserved, self.fns, self.size, self.strict = start, sorted(reserved), sorted(sizes), sizes, strict
+        self.data, self.ram_extra = data or {}, tuple(ram_extra)
         self.inverse = sorted((o, o + (lengths or {}).get(f, 0), f) for f, o in start.items())
 
     def ours(self, off):
@@ -620,6 +671,18 @@ class Placement:
                 return base + self.ours(v - base)
         return v
 
+    def sym(self, name):
+        """The rebuild's address of a data symbol, as the 64-bit register form of a KSEG address."""
+        if name not in self.data:
+            raise HarnessError("the rebuild has no data symbol %s" % name)
+        a = self.data[name][0]
+        return a | 0xFFFFFFFF00000000 if a & 0x80000000 else a
+
+    def _ours_list(self, v):
+        """A scenario's `ours_*` list: called with the placement if it is a function, a symbol name in an address put in its place."""
+        v = v(self) if callable(v) else v
+        return [(self.sym(a) if isinstance(a, str) else a, *rest) for a, *rest in v]
+
     def ours_scenario(self, scn):
         """`scn` with each 64-bit argument, register, `init` and `patch` doubleword that is SGI's address of a function's entry
         or of one of its stubs moved to ours (where the stub runs)."""
@@ -634,11 +697,41 @@ class Placement:
                 return v
             c = mv(~v & M64)
             return mv(v) if mv(v) != v else ~c & M64 if c != ~v & M64 else v
-        return dataclasses.replace(scn, init=init, patch=patch, args=tuple(mv(a) for a in (scn.args if scn.ours_args is None else scn.ours_args)),
+        if scn.ours_init is not None:
+            init = [(a, b) for a, b in self._ours_list(scn.ours_init)]
+        ours_args = scn.args if scn.ours_args is None else scn.ours_args(self) if callable(scn.ours_args) else scn.ours_args
+        ram = list(scn.ram) + self._ours_list(scn.ours_ram if scn.ours_ram is not None else []) + list(self.ram_extra)
+        out = scn.out if scn.ours_out is None else self._ours_list(scn.ours_out)
+        return dataclasses.replace(scn, init=init, patch=patch, args=tuple(mv(a) for a in ours_args), ram=ram, out=out,
                                    regs={k: mv(v) for k, v in scn.regs.items()},
                                    dev={a: dev(v) for a, v in scn.dev.items()})
 
-    def align(self, stock, ours):
+    def unbase(self, scn):
+        """The (lo, size, SGI's lo) of each of `scn`'s `rebase` blocks, in 32-bit addresses."""
+        return [(self.sym(name) & 0xFFFFFFFF, size, stock & 0xFFFFFFFF) for name, stock, size in scn.rebase]
+
+    @staticmethod
+    def _unbase_value(v, blocks):
+        """An int, or a byte string, tuple or event of them, with each address in a rebuilt block put at SGI's place for it."""
+        if isinstance(v, bool):
+            return v
+        if isinstance(v, int) and v >= 0:
+            lo32 = v & 0xFFFFFFFF
+            for lo, size, to in blocks:
+                if lo <= lo32 < lo + size:
+                    return (v & ~0xFFFFFFFF) | ((lo32 - lo + to) & 0xFFFFFFFF)
+            return v
+        if isinstance(v, tuple):
+            return tuple(Placement._unbase_value(x, blocks) for x in v)
+        if isinstance(v, bytes):
+            out = bytearray(v)
+            for i in range(0, len(v) - 3, 4):
+                w = struct.unpack_from(">I", v, i)[0]
+                struct.pack_into(">I", out, i, Placement._unbase_value(w, blocks))
+            return bytes(out)
+        return v
+
+    def align(self, stock, ours, scn=None):
         """`ours` with each value that differs from SGI's run's in the same place, and is our code's address for it, put back
         to SGI's. A value that agrees stays, so a scenario's own flash-shaped constant is never rewritten. The place may be
         an int or a flash offset (a function pointer kept as a 32-bit word), the complement of an address (a check word), a
@@ -677,6 +770,11 @@ class Placement:
             if isinstance(a, int) and isinstance(b, int) and self.sgi_value(m64 ^ b) == m64 ^ a:
                 return a
             return b
+        blocks = self.unbase(scn) if scn is not None and scn.rebase else []
+        if blocks:      # the rebuild's own copy of a block SGI keeps elsewhere: its addresses and the pointers inside it, as SGI's
+            ub = lambda v: self._unbase_value(v, blocks)
+            ours = dataclasses.replace(ours, events=[ub(e) for e in ours.events], ret=ub(ours.ret), saved={k: ub(v) for k, v in ours.saved.items()},
+                                       out=[ub(o) for o in ours.out])
         ev = [tuple(fix(x, y) for x, y in zip(e, f)) + f[len(e):] if len(e) <= len(f) else f for e, f in zip(stock.events, ours.events)]
         ev += ours.events[len(ev):]
         saved = {k: fix(stock.saved.get(k), v) for k, v in ours.saved.items()}
@@ -696,11 +794,13 @@ def run_one(image, scn, functions, little=False, data=None, place=None):
     if scn.wordpatch:
         image = patch_words(image, scn.wordpatch)
         data = None if data is None else patch_words(data, scn.wordpatch)
-    if scn.patch:
+    if scn.patch or scn.xorpatch:
         data = bytearray(image if data is None else data)       # a patch is data: a flag word, not an instruction
         for off, b in ((place.ours(o), b) for o, b in scn.patch) if place else scn.patch:
             data.extend(b"\xff" * (off + len(b) - len(data)))   # a patch past the image's end lands there, not at its tail
             data[off:off + len(b)] = b
+        for off, mask in scn.xorpatch:
+            data[off] ^= mask
         if not little:
             image, data = data, None
     stubs, nowrite, canon, entry = stub_table(scn, functions), None, None, scn.function
@@ -710,7 +810,7 @@ def run_one(image, scn, functions, little=False, data=None, place=None):
             to = place.ours(off)
             if place.strict and to == off and off not in place.start and off not in scn.stubs and place.covered(off, off + 8):
                 continue                # SGI's function with no counterpart: the rebuild's own code is there
-            if to + 4 == place.ours(scn.entry or scn.function) or to + 4 in {place.ours(r) for r in scn.real}:
+            if to + 4 == place.ours(scn.entry or scn.function) or to + 4 in {place.ours(r) for r in (() if scn.real == "all" else scn.real)}:
                 nowrite.add(to)         # a 4-byte function's stub would overwrite the first word of the code that follows it
             moved[to] = st
             canon[to] = off
@@ -728,7 +828,8 @@ def run_one(image, scn, functions, little=False, data=None, place=None):
     saved = {n: v for n, v in saved.items() if v != m.start_saved[n] or n == 29}
     mask = (1 << scn.ret_bits) - 1
     saved = {n: v for n, v in saved.items() if n != 29}
-    t = Trace(m.events, m.r(2) & mask, saved if not m.stopped else {}, out, m.insns, m.error, pcs=frozenset(m.pcs), folded=m.folded)
+    t = Trace(m.events, m.r(2) & mask, saved if not m.stopped else {}, out, m.insns, m.error, pcs=frozenset(m.pcs), folded=m.folded,
+              result=m.board.result(m) if m.board else (), rule=m.board.rule if m.board else None)
     m.mu._Uc__finalizer()        # Unicorn's callbacks keep the emulator in a cycle until the next collection; close it now (16 workers held gigabytes)
     m.model = m.code = None
     return t
@@ -746,7 +847,7 @@ def patch_words(image, patches):
 
 def fmt(e):
     k = e[0]
-    if k in ("DR", "DW", "W"):
+    if k in ("DR", "DW", "W") and len(e) == 4:
         a, n, v = e[1:]
         return "%s %#x w%s %s" % (k, a, n, "%#x" % v if isinstance(v, int) else v)
     if k == "CALL":
@@ -759,7 +860,94 @@ def fmt(e):
         return "%s fcr%d %#x" % (k, e[1], e[2])
     if k == "ERET":
         return "ERET " + " ".join("%x" % x for x in e[1:])
-    return k
+    if k == "END":
+        return "END at %#x" % e[1]
+    if k in ("TLBWI", "TLBR", "S"):
+        return k
+    return " ".join("%#x" % x if isinstance(x, int) and x > 9 else str(x) for x in e)
+
+
+def fold_stores(stores):
+    """Runs of three or more stores of one width at a constant address stride and value step become one record (width, address,
+    stride, count, value, step), as tools/compare/promtrace.py does, so a fill is compared as a fill."""
+    items = list(stores)
+    i = 0
+    while i < len(items):
+        w, a, v = items[i]
+        j = i + 1
+        if j + 1 < len(items) and items[j][0] == w and items[j + 1][0] == w:
+            stride, step = items[j][1] - a, items[j][2] - v
+            if items[j + 1][1] - items[j][1] == stride and items[j + 1][2] - items[j][2] == step:
+                j += 2
+                while j < len(items) and items[j][0] == w and items[j][1] - items[j - 1][1] == stride and items[j][2] - items[j - 1][2] == step:
+                    j += 1
+                yield (w, a, stride, j - i, v, step)
+                i = j
+                continue
+        yield (w, a, 0, 1, v, 0)
+        i += 1
+
+
+def fmt_run(run):
+    w, a, stride, count, v, step = run
+    if count == 1:
+        return "%d-byte store %#x <- %#x" % (w, a, v)
+    return "%d x %d-byte stores from %#x stride %d, value %#x step %d" % (count, w, a, stride, v, step)
+
+
+def requests(events, rule):
+    """A whole stage's events as its requests: the ones that reach the board or the CPU, with consecutive reads of one register as one
+    (and, for a timer, reads with only stores between), a read's value left out, and CP0 and TLB reads, which only move values, dropped."""
+    out, last = [], None
+    for e in events:
+        if e[0] in ("MF", "TLBR"):
+            continue
+        if e[0] == "DR":
+            prev = last if e[1] in rule.time else out[-1] if out else None
+            if prev is not None and prev[:3] == e[:3]:
+                continue
+            e = e[:3]
+        out.append(e)
+        if e[0] != "W":
+            last = e
+    return [e for e in out if e[0] != "W"]
+
+
+def stream_compare(stock, ours):
+    """A whole stage's runs by the old post1 harness's rule: the ordered requests, then the stores outside the ranges the rule sets aside
+    (a rebuild's call frames and the copies of its own code), then how the run ended."""
+    rule = stock.rule
+    d = []
+    ra, rb = requests(stock.events, rule), requests(ours.events, rule)
+    i = next((k for k, (x, y) in enumerate(zip(ra, rb)) if x != y), None)
+    if i is None and len(ra) != len(rb):
+        i = min(len(ra), len(rb))
+    if i is not None:
+        d.append("requests: first difference at %d (stock %d, rebuilt %d)" % (i, len(ra), len(rb)))
+        d += ["    " + fmt(t) for t in ra[max(0, i - 3):i]]
+        d.append("  stock %s" % (fmt(ra[i]) if i < len(ra) else "(ends)"))
+        d.append("  rebuilt %s" % (fmt(rb[i]) if i < len(rb) else "(ends)"))
+
+    def stores(t):
+        kept = []
+        for e in t.events:
+            if e[0] != "W":
+                continue
+            _, ea, n, v = e
+            pa = rule.pa(ea)
+            if any(lo <= pa and pa + n <= hi for lo, hi in rule.skip):
+                continue
+            kept.append((n, pa, 0 if any(lo <= pa and pa + n <= hi for lo, hi in rule.novalue) else v))
+        return list(fold_stores(kept))
+    sa, sb = stores(stock), stores(ours)
+    if sa != sb:
+        k = next((k for k, (x, y) in enumerate(zip(sa, sb)) if x != y), min(len(sa), len(sb)))
+        d.append("ram stores: first difference at record %d (stock %d, rebuilt %d)" % (k + 1, len(sa), len(sb)))
+        d += ["  stock %s" % fmt_run(r) for r in sa[max(0, k - 2):k + 3]]
+        d += ["  rebuilt %s" % fmt_run(r) for r in sb[max(0, k - 2):k + 3]]
+    if stock.result != ours.result:
+        d.append("outcome: stock %s, rebuilt %s" % (stock.result, ours.result))
+    return d
 
 
 def compare(stock, ours):
@@ -770,6 +958,8 @@ def compare(stock, ours):
             d.append("%s run failed: %s" % (side, t.error))
     if d:
         return d
+    if stock.rule:
+        return stream_compare(stock, ours)
     n = min(len(stock.events), len(ours.events))
     for i in range(n):
         if stock.events[i] != ours.events[i]:
@@ -995,7 +1185,7 @@ def check(scn, stock_img, ours_img, functions, sizes, rebuilt=None, ours_data=No
         return Outcome(scn, "skip", ["fn_%05x is SGI's bytes in this ELF (not rebuilt); the scenario's path runs on them" % off], a)
     b = run_one(ours_img, scn, functions, little, ours_data, place)
     if place:
-        b = place.align(a, b)
+        b = place.align(a, b, scn)
     miss = reached(scn, a) if not a.error else []
     if miss:
         return Outcome(scn, "unreached", ["stock run never produced %s" % (miss,)], a, b)
@@ -1225,13 +1415,15 @@ class Session:
         if PROFILE == "ip32fw":
             self.stock, self.ours = o2image.fw_images(unpack, build)
             start, reserved, lengths = o2image.fw_placement(build, self.sizes)
+            data, ram_extra = o2image.fw_data(build)
         else:
+            data, ram_extra = {}, ()
             self.stock, self.ours, stages = o2image.images(unpack, build)
             start, reserved, lengths = o2image.placement(build, stages, self.sizes)
         self.rebuilt = set(start)
         self.ovf = {fn: (to, to + lengths[fn]) for fn, to in start.items()}
         self.ours_data = None
-        self.place = Placement(start, reserved, self.sizes, lengths, strict=True)
+        self.place = Placement(start, reserved, self.sizes, lengths, strict=True, data=data, ram_extra=ram_extra)
 
     def free_link(self, elf_path, functions_path):
         if self.little:

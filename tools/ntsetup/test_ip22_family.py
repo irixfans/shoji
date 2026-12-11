@@ -34,6 +34,12 @@ class Sets(unittest.TestCase):
             # the HPC3's Ethernet is NdisInterfaceInternal (0) on bus 0, what the INF writes too
             self.assertEqual((sif["seeqparams"]["!autonetinterfacetype"], sif["seeqparams"]["!autonetbusnumber"]), ("0", "0"), d)
 
+    def test_tcpip_takes_its_address_from_irises_dhcp_because_nt_rejects_a_zero_octet_in_ipaddress(self):
+        # stock TCPCFG.DLL's unattended IPAddress check needs every octet 1..255 (first 1..223): 192.168.0.2 stops Setup
+        for d in DIRS:
+            tc = mkoem.parse_ini((REPO / d / "winnt.sif").read_text())["tcparameters"]
+            self.assertEqual(tc, {"dhcp": "yes"}, d)
+
     def test_both_sets_lint_clean_and_keep_microsofts_files(self):
         cd = mkoem.Cd(CD_PATHS, SYNTH_SIF)
         for d in DIRS:

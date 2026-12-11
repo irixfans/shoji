@@ -13,6 +13,7 @@ DIRS = {  # directory -> (computer id, chip, server)
     "ip35/setup-tezro": ("SGI_IP35_MP", "ioc4", False), "ip35/setup-tezro-server": ("SGI_IP35_MP", "ioc4", True),
     "ip35/setup-onyx350": ("SGI_IP35_MP", "ioc4", False), "ip35/setup-onyx350-server": ("SGI_IP35_MP", "ioc4", True),
     "ip35/setup-origin350-up": ("SGI_IP35", "ioc4", False), "ip35/setup-tezro-up": ("SGI_IP35", "ioc4", False),
+    "ip35/setup-tezro-audio-up": ("SGI_IP35", "ioc4", False),
     "ip35/setup-onyx350-up": ("SGI_IP35", "ioc4", False),
     "ip35/setup-fuel": ("SGI_IP35", "ioc3", False),
 }
@@ -98,7 +99,7 @@ class Sets(unittest.TestCase):
     def test_the_stage_names_the_pic_boards_chip_and_the_fuels_with_the_set_that_maps_it(self):
         tree = (REPO / "devarc/src/ip35.rs").read_text()
         block = re.search(r"const ONBOARD_PS2.*?\n\};", tree, re.S).group(0)
-        self.assertRegex(block, r'cfg!\(feature = "pic"\) \{\s*Some\(\("IOC4-PS2", "SGI-IOC4-KEYB", "SGI-IOC4M"\)\)')
+        self.assertRegex(block, r'cfg!\(feature = "pic"\) && !cfg!\(feature = "usb-input"\) \{\s*Some\(\("IOC4-PS2", "SGI-IOC4-KEYB", "SGI-IOC4M"\)\)')
         self.assertRegex(block, r'cfg!\(feature = "fuel"\) \{\s*Some\(\("IOC3-PS2", "SGI-IOC3-KEYB", "SGI-IOC3M"\)\)')
         self.assertIn("plat.vga = Some(", (REPO / "devarc/src/ip53.rs").read_text())
 
@@ -199,6 +200,46 @@ class Origin300Usb(unittest.TestCase):
         self.assertTrue(any(m.startswith("2 System Processors") for m in markers))
 
 
+ONYX_USB = "ip35/setup-onyx350-usb"
+
+
+class Onyx350Usb(unittest.TestCase):
+    """The Onyx 350 with the USB card as its input: usbohci.sys takes the card's OpenHCI functions and usbehci.sys its EHCI function, after usbohci."""
+
+    def test_it_lints_clean_against_the_cd_and_names_the_uniprocessor_kernel_on_the_one_oem_disk(self):
+        cd = mkoem.Cd(CD_PATHS, SYNTH_SIF)
+        self.assertEqual(mkoem.lint(REPO / ONYX_USB), [])
+        self.assertEqual(mkoem.lint(REPO / ONYX_USB, cd), [])
+        self.assertEqual(oem(ONYX_USB)["defaults"]["computer"], "SGI_IP35")
+        self.assertEqual(oem(ONYX_USB)["disks"]["d1"].split(",")[0], '"SGI Windows NT Drivers"')
+
+    def test_usbohci_maps_the_stages_usb_nodes_and_ioc4kbd_is_not_installed(self):
+        m = mkoem.load(REPO / ONYX_USB)[1]
+        [drv] = m["driver"]
+        self.assertEqual((drv["name"], drv["identifier"], drv["pointer_identifier"], drv["group"]), ("usbohci", "SGI-USB-KEYB", "SGI-USBM", "Keyboard Port"))
+        self.assertFalse([f for f in m["file"] if "IOC4KBD" in f["dest"].upper() or "I8042PRT" in f["dest"].upper()])
+        self.assertIn('Services\\usbohci","Group",0,"Keyboard Port"', (REPO / ONYX_USB / "inf/kbdport.inf").read_text())
+
+    def test_usbehci_installs_from_an_inf_as_its_own_service_that_waits_for_usbohci(self):
+        files = {f["dest"]: f for f in mkoem.load(REPO / ONYX_USB)[1]["file"]}
+        self.assertEqual(files["$OEM$/USBEHCI/OEMSETUP.INF"]["source"], "drv:usbehci/oemsetup.inf")
+        self.assertEqual(files["$OEM$/USBEHCI/USBEHCI.SYS"]["installed"], ["D:/WINNT/system32/drivers/usbehci.sys"])
+        self.assertIn(r"InstallHinfSection DefaultInstall 128 .\USBEHCI\OEMSETUP.INF", (REPO / ONYX_USB / "cmdlines.txt").read_text())
+        inf = (REPO / "drivers/usbehci/oemsetup.inf").read_text()
+        self.assertIn('Services\\usbehci",DependOnService,0x00010000,"usbohci"', inf)
+        self.assertRegex(inf, r"AddService\s*=\s*usbehci,")
+        installed = tomllib.loads((REPO / ONYX_USB / "installed.toml").read_text())
+        for name in ("usbohci", "usbehci"):
+            self.assertIn({"name": name, "start": 1, "type": 1}, installed["service"])
+
+    def test_the_setup_check_and_the_desktop_check_name_the_usb_driver_not_the_ps2_one(self):
+        for name in ("onyx350-usb-setup", "onyx350-usb"):
+            markers = [m["re"] for m in tomllib.loads((CHECKS / f"{name}.toml").read_text())["marker"]]
+            self.assertIn("usbohci: ready", markers, name)
+            self.assertFalse([m for m in markers if "ioc4kbd" in m], name)
+        self.assertTrue(any(m.startswith("1 System Processor") for m in markers))
+
+
 class FuelSerial(unittest.TestCase):
     def test_the_fuels_ioc3_serial_port_installs_under_ioc3ser_from_cmdlines(self):
         d = "ip35/setup-fuel"
@@ -270,6 +311,8 @@ class Built(Tree):
         cd = mkoem.Cd(CD_PATHS, SYNTH_SIF)
         for d, (_, chip, _) in DIRS.items():
             names = {"hal", "ql12160.sys", f"{chip}kbd.sys"} | ({"bcm570x.sys", "ioc4ser.sys"} if chip == "ioc4" else {"ioc3ser.sys", "ioc3net.sys"})
+            audio = d.endswith("-audio-up")
+            names |= {"ice1724.sys", "ice1724.dll"} if audio else set()
             builds = {}
             for n in names:
                 (self.t / f"b-{d.replace('/', '-')}-{n}").write_bytes(n.encode())
@@ -287,6 +330,8 @@ class Built(Tree):
                 for want in ("$OEM$/NET/IOC3NET/OEMSETUP.INF", "$OEM$/NET/IOC3NET/IOC3NET.SYS"):
                     self.assertIn(want, got, d)
             self.assertNotIn("MIPS/I8042PRT.SYS", got, d)
+            for want in ("$OEM$/ICE1724/UNATTEND.INF", "$OEM$/ICE1724/ICE1724.SYS", "$OEM$/ICE1724/ICE1724.DLL"):
+                self.assertEqual(want in got, audio, (d, want))
             merged = tomllib.loads((out / "manifest.toml").read_text())
             self.assertEqual([x["name"] for x in merged["driver"]], [f"{chip}kbd"], d)
 

@@ -16,7 +16,7 @@ not compared, because a rebuild's frame and call sites differ by design, but cou
 | `harness.py` | the machine model, `Scenario`, `Stub`, comparison and the mutation check; the little-endian overlay (`hybrid_le`) |
 | `scenarios.py` | one or more scenarios per work package, each naming the unverified path it drives |
 | `discover.py` | finds the scenario files by name: `scenarios_ip27_*.py` and the early lettered files for the IP27, `scenarios_ip35_*.py` for the IP35. A new file in either pattern needs no registry line |
-| `o2image.py`, `scenarios_ip32.py`, `test_o2.py` | the O2 profile: its flash images and placement, its scenarios, and engine tests on hand-encoded code (see below) |
+| `o2image.py`, `o2board.py`, `scenarios_ip32.py`, `test_o2.py` | the O2 profile: its flash images and placement, the scripted board a whole stage runs on, its scenarios, and engine tests on hand-encoded code (see below) |
 | `run.py` | `run.py PAYLOAD ELF [--only TEXT] [-v] [--events] [--mutate] [--report] [--cover]` |
 | `test_harness.py` | engine tests on hand-encoded code, then every scenario and a mutation check against the user's files |
 | `test_discover.py` | a new file is found and counted; no scenario file is left unfound |
@@ -125,6 +125,10 @@ it through the routine that holds it. The same harness rules apply, with these f
   Both are what the pinned toolchain makes of the source, so a scenario that stops matching after a compiler change shows as a divergence.
 - SGI's routines that nothing lists in `functions.txt` (the string routines inside the finder) run as SGI's code. A listed routine with no
   counterpart in the rebuild is not stubbed where the rebuild has its own code.
+- A routine the compiler tied to one static (the string table's, to the environment table) reads and writes it at the rebuild's own address,
+  so a scenario gives `ours_init`, `ours_out` and `ours_ram` (lists, or functions of the placement that name the ELF's data symbols with
+  `placement.sym("env_core::ENV_TABLE")`) and `ours_args` for the signature the compiler left, and `rebase=((symbol, SGI's address, size),)`
+  says the rebuild's block is SGI's at that address: addresses in it, and the pointers stored in it, compare as SGI's.
 - The 16 bytes at the entry sp are o32's argument home area, which each compiler spills differently: they are not compared. Callee-saved
   registers start with 32-bit patterns, since 32-bit code reloads only the low word. `wordpatch` shortens a wait (`dsll32 a2,a2,0`) in both images.
 - Little-endian builds and PROM 4.8 are not run: the image of a little-endian dual flash is another layout, and SGI's 4.8 segment is not on the bench.
@@ -134,19 +138,30 @@ The loader's scenarios are the five ARCS routines (byte for byte SGI's), the seg
 each start reason, the four vectors) with the stack builder and cache initialisation run as code on both sides, and `loader_main` over
 the real flash with segments damaged, copied and missing, ending at the recovery loader's first UART read. `post1` has its leaf routines:
 `mem::unmap_bank` (the TLB reads and writes, with SGI's one-instruction CP0 helpers run as code), `mte::wait_fifo` (the engine's queue
-wait) and its cache and TLB set-up on each CPU family and cache size. The `post1_main` path stays with the older harness below.
+wait) and its cache and TLB set-up on each CPU family and cache size.
+
+`post1` as a whole (`whole.*`) runs from its entry to the firmware's first instruction, or to its return to the loader, on `o2board.py`'s
+scripted board: CRIME, the memory transfer engine, the lamps, the UST timer, two UARTs and eight banks of 128 MiB, 32 MiB (which wrap) or
+none, with the loader's stack page held as the two images it has until the first cache operation, TLB-mapped accesses turned into
+physical ones, and a RAM fault that flips a bit of the first-page test. Its 24 scenarios are the old post1 harness's, from the cold boot
+through a bank that is absent or wraps, each stuck bit of the page test, the CPU families, each refusal of the firmware segment and each
+UART failure. The comparison keeps that harness's rule: the ordered requests (a read of one register in a row, or of a clock register
+with only stores between, is one request, and a read's value is not compared), the RAM stores outside the ranges compiled code stores
+differently in (call frames, the diagnostic's RAM copy, the firmware's copy; runs of stores at a constant stride compare as one record),
+and how the run ended with the registers the next stage reads. For these runs the scratch window moves to physical 0x100000, clear of
+the first-page test's RAM.
 
 The firmware segment runs from RAM at `0x81000000`, so `ip32fw` lays both segments out at their run-time addresses by the regions of the
 payload's json (the rebuild keeps SGI's chunk addresses and lengths) and places items from `firmware/address-map.d` and the ELF
 (`BUILD/firmware/firmware.elf`). `ip32/prom/firmware-functions.txt` lists the routines the scenarios enter; any other routine runs as
-SGI's code. Buffers live outside the image, since the rebuild's data is not where SGI's is. Covered: `libc_string_mem` (`memmove`,
+SGI's code. Buffers live outside the image, since the rebuild's data is not where SGI's is. Covered: the string table and `libc_string_mem` (`memmove`,
 `memset_zero`, `to_upper_via_table`, `strcasecmp`, `strncasecmp`), `setjmp` and `longjmp`, and `add_64` (stores only: the rebuild's
-compiled code leaves no result, which all four callers ignore). Not comparable yet: the string table's routines, which the compiler
-specialised to the environment table's address, and every routine that reads or writes a global the scenario cannot place on both sides.
+compiled code leaves no result, which all four callers ignore). The string table's five routines (`strtab_set`, `strtab_find`, `strtab_get_entry`, `strtab_delete`, `strtab_add`) run on a table at each side's own address. Not comparable yet: every routine that reads or writes a global the scenario cannot place on both sides.
 The firmware's other modules are replayed by the recorders under `ip32/prom/firmware/tests/record/` and the module tests.
 
-What the O2's own harnesses still carry: `ip32/prom/tools/post1_harness.py` and `post1_scenarios.py` (the whole `post1` segment against a
-scripted board with the stack page's cache and RAM images, TLB-mapped banks that wrap and fault injection; `post1/tests/harness-fixtures.json`
-holds the recorded answers); `tools/asm_scenarios.py`, `record_segment.py` and the 4.8 fixtures for PROM 4.8's loader; the serial
+What the O2's own harnesses still carry: `ip32/prom/tools/post1_harness.py` and `post1_scenarios.py` (`post1`'s scenarios are now run here
+too, under the same rule; the older harness stays for `qemu-check`, which confirms its board against a QEMU trace of the stock image, and
+for `post1/tests/harness-fixtures.json`, the recorded stock answers that the rebuild is held to without SGI's image; they retire when
+this one has a QEMU check and recorded answers of its own); `tools/asm_scenarios.py`, `record_segment.py` and the 4.8 fixtures for PROM 4.8's loader; the serial
 recovery loader's recorded unit tests; and the firmware modules' recorders under `ip32/prom/firmware/tests/record/`. The 4.18 loader's
 `asm-fixtures.json` is retired: the scenarios above cover its cases against SGI's segment.
