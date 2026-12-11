@@ -128,6 +128,19 @@ class CacheTests(Base):
         self.assertEqual((self.tmp / "w2/kits/ddk40x/f").read_text(), "kit\n")
         self.assertEqual((self.tmp / "w1/kits/vc40x").resolve(), (self.tmp / "w2/kits/vc40x").resolve())
 
+    def test_builds_that_need_a_kit_at_once_unpack_it_once(self):
+        extract = self.tmp / "extract.sh"
+        script(extract, '#!/bin/sh\nsleep 0.5\necho x >> "$COUNT"\nmkdir -p "$W/kits/$KITS"\necho kit > "$W/kits/$KITS/f"\n')
+        counted = self.tmp / "count"
+        env = {**os.environ, "COUNT": str(counted), "SHOJI_CACHE": str(self.cache)}
+        code = "import sys, importlib.machinery as m, importlib.util as u, pathlib\n" \
+               f"l = m.SourceFileLoader('bc', {str(HERE / 'buildcache')!r}); b = u.module_from_spec(u.spec_from_loader('bc', l)); l.exec_module(b)\n" \
+               f"b.CLONE = {GOOD_CLONE!r}; b.EXTRACT = pathlib.Path({str(extract)!r}); b.kits(pathlib.Path({str(self.cache)!r}), ['ddk40x'], pathlib.Path(sys.argv[1]))\n"
+        procs = [subprocess.Popen([sys.executable, "-c", code, str(self.tmp / f"w{n}")], env=env) for n in range(4)]
+        self.assertEqual([p.wait() for p in procs], [0] * 4)
+        self.assertEqual(len(counted.read_text().split()), 1)
+        self.assertTrue(all((self.tmp / f"w{n}/kits/ddk40x/f").is_file() for n in range(4)))
+
     def test_a_wine_prefix_is_cloned_per_task_and_task_writes_stay_there(self):
         bin = self.tmp / "bin"
         bin.mkdir()
@@ -350,6 +363,13 @@ class SharedTargetTests(Base):
         self.assertFalse((self.cache / "cargo-seeds").exists())
         self.assertTrue((self.cache / "kits").exists())
 
+    def test_the_shell_helper_judges_by_content_with_or_without_the_cache(self):
+        for cache in (str(self.cache), ""):
+            done = subprocess.run(["sh", "-c", f'. {HERE.parent / "toolchain" / "shared-target.sh"}; shared_target {self.tmp}/t {self.lock} release t; '
+                                   'echo "$CARGO_BUILD_FINGERPRINT $CARGO_UNSTABLE_CHECKSUM_FRESHNESS"'],
+                                  env={**os.environ, "SHOJI_CACHE": cache}, capture_output=True, text=True)
+            self.assertEqual(done.stdout.split(), ["content", "true"], done.stderr)
+
     def test_the_shell_helper_links_the_target_and_holds_its_lock(self):
         helper = self.tmp / "shared-target.sh"
         helper.write_text((HERE.parent / "toolchain" / "shared-target.sh").read_text().replace("/src/tools/buildcache", str(HERE)))
@@ -375,6 +395,97 @@ class SharedTargetTests(Base):
         with open(lockfile, "w") as probe, self.assertRaises(BlockingIOError):
             fcntl.flock(probe, fcntl.LOCK_EX | fcntl.LOCK_NB)
         first.stdin.close()
+
+
+class UnitsTests(Base):
+    """The std and host units of a cargo target, kept for the next target of the same build."""
+
+    def setUp(self):
+        super().setUp()
+        bin = self.tmp / "bin"
+        bin.mkdir()
+        script(bin / "rustc", '#!/bin/sh\necho "rustc 1.0"\n')
+        patch = mock.patch.dict(os.environ, {"PATH": f"{bin}{os.pathsep}{os.environ['PATH']}"})
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.ws = self.tmp / "ws"
+        self.ws.mkdir()
+        (self.ws / "Cargo.toml").write_text("[workspace]\n[profile.release]\nopt-level = 2\n")
+        (self.ws / "Cargo.lock").write_text("lock one\n")
+        (self.ws / "mips.json").write_text("{}")
+        self.cwd = mock.patch("os.getcwd", return_value=str(self.ws))
+        self.cwd.start()
+        self.addCleanup(self.cwd.stop)
+
+    def target(self, name, units=True):
+        """A target dir as cargo's build directory leaves it: std units, a host build script, a crate of the workspace."""
+        t = self.tmp / name
+        if units:
+            for rel in ("mips/release/build/core/h1", "mips/release/build/compiler_builtins/h2", "release/build/compiler_builtins/h3",
+                        "release/build/bindgen/h4", "mips/release/build/mycrate/h5"):
+                (t / rel / "out").mkdir(parents=True)
+                (t / rel / "out" / "x").write_text(rel)
+        return t
+
+    def run_units(self, action, target, environ=None):
+        with mock.patch.dict(os.environ, environ or {}):
+            bc.units(self.cache, action, str(target), str(self.ws / "mips.json"), "release", "core")
+
+    def test_a_target_gets_the_std_and_host_units_of_an_earlier_one_and_not_its_workspace_crates(self):
+        self.run_units("keep", self.target("a"))
+        fresh = self.target("b", units=False)
+        self.run_units("seed", fresh)
+        have = sorted(str(p.relative_to(fresh)) for p in fresh.glob("**/build/*/*"))
+        self.assertEqual(have, ["mips/release/build/compiler_builtins/h2", "mips/release/build/core/h1", "release/build/bindgen/h4", "release/build/compiler_builtins/h3"])
+        self.assertEqual((fresh / "mips/release/build/core/h1/out/x").read_text(), "mips/release/build/core/h1")
+
+    def test_units_a_target_already_has_are_left_as_they_are(self):
+        self.run_units("keep", self.target("a"))
+        fresh = self.target("b", units=False)
+        (fresh / "mips/release/build/core/h1/out").mkdir(parents=True)
+        (fresh / "mips/release/build/core/h1/out/x").write_text("newer")
+        self.run_units("seed", fresh)
+        self.assertEqual((fresh / "mips/release/build/core/h1/out/x").read_text(), "newer")
+
+    def test_the_std_units_follow_the_flags_spec_and_profile_but_not_the_lock_file_and_the_host_units_follow_the_lock_file(self):
+        base = bc.unit_keys(str(self.ws / "mips.json"), "release", "core", {})
+        self.assertEqual(base, bc.unit_keys(str(self.ws / "mips.json"), "release", "core", {"CARGO_TARGET_DIR": "/elsewhere", "CARGO_BUILD_JOBS": "3", "PATH": "x"}))
+        for what, keys in (("RUSTFLAGS", bc.unit_keys(str(self.ws / "mips.json"), "release", "core", {"RUSTFLAGS": "-Zx"})),
+                           ("profile flag", bc.unit_keys(str(self.ws / "mips.json"), "release", "core", {"CARGO_PROFILE_RELEASE_CODEGEN_UNITS": "10000"})),
+                           ("profile", bc.unit_keys(str(self.ws / "mips.json"), "debug", "core", {})),
+                           ("crates", bc.unit_keys(str(self.ws / "mips.json"), "release", "core,alloc", {}))):
+            self.assertNotEqual(keys[0], base[0], what)
+        (self.ws / "mips.json").write_text('{"a": 1}')
+        self.assertNotEqual(bc.unit_keys(str(self.ws / "mips.json"), "release", "core", {})[0], base[0])
+        (self.ws / "mips.json").write_text("{}")
+        (self.ws / "Cargo.lock").write_text("lock two\n")
+        again = bc.unit_keys(str(self.ws / "mips.json"), "release", "core", {})
+        self.assertEqual((again[0], again[1] != base[1]), (base[0], True))
+        (self.ws / "Cargo.toml").write_text("[workspace]\n[profile.release]\nopt-level = 2\n[profile.firmware]\ninherits = \"release\"\n# a comment\n")
+        self.assertEqual(bc.unit_keys(str(self.ws / "mips.json"), "release", "core", {}), again)   # another profile, and a comment, change nothing
+        self.assertNotEqual(bc.unit_keys(str(self.ws / "mips.json"), "firmware", "core", {})[0], base[0])
+        (self.ws / "Cargo.toml").write_text("[workspace]\n[profile.release]\nopt-level = 3\n")
+        self.assertNotEqual(bc.unit_keys(str(self.ws / "mips.json"), "release", "core", {})[0], base[0])
+
+    def test_a_build_that_compiled_no_std_keeps_none(self):
+        t = self.target("a", units=False)
+        (t / "release/build/bindgen/h4/out").mkdir(parents=True)
+        self.run_units("keep", t)
+        self.assertFalse((self.cache / bc.STD).exists())
+        self.assertTrue((self.cache / bc.HOST).exists())
+
+    def test_a_clone_that_fails_adds_nothing(self):
+        self.run_units("keep", self.target("a"))
+        fresh = self.target("b", units=False)
+        with mock.patch.object(bc, "CLONE", ["false"]):
+            self.run_units("seed", fresh)
+        self.assertEqual(list(fresh.glob("**/build/*/*")) if fresh.exists() else [], [])
+
+    def test_the_units_command_never_fails_a_build(self):
+        with mock.patch.dict(os.environ, {"SHOJI_CACHE": str(self.cache)}):
+            self.assertEqual(bc.main(["units", "keep", str(self.target("a")), str(self.ws / "mips.json"), "release", "core"]), 0)
+            self.assertEqual(bc.main(["units", "seed", str(self.tmp / "b"), str(self.ws / "mips.json"), "release", "core"]), 0)
+        self.assertTrue((self.tmp / "b/mips/release/build/core/h1").is_dir())
 
 
 if __name__ == "__main__":

@@ -38,12 +38,15 @@ LAYOUTS = {
     "ip35/setup": ["SINDOWS.DLL"], "ip35/setup-server": ["SINDOWS.DLL"],
 }
 NET = ["$OEM$/NET/IOC3NET/IOC3NET.SYS", "$OEM$/NET/IOC3NET/OEMSETUP.INF"]
+# a serial driver's two files in the OEM tree: the INF that cmdlines.txt runs and the driver beside it, which the INF copies
+SER = {n: [f"$OEM$/{n.upper()}/{n.upper()}.SYS", f"$OEM$/{n.upper()}/OEMSETUP.INF"] for n in ("ioc3ser", "maceser", "sccser")}
 EXTRA = {"ip27/setup-onyx2": ["$OEM$/AUTOLOGN.INF", "$OEM$/CMDLINES.TXT"] + NET,
-         "ip22/setup": ["$OEM$/$$/SYSTEM32/NEWPTGL.DLL", "$OEM$/CMDLINES.TXT", "$OEM$/NEWPTGL.INF", "MIPS/NEWPORT.DLL", "MIPS/NEWPORT.SYS"],
-         "ip32/setup": ["$OEM$/CMDLINES.TXT", "$OEM$/$$/SYSTEM32/CRIMEGL.DLL", "$OEM$/KBDPORT.INF", "$OEM$/OPENGL.INF", "MIPS/CRIME.DLL", "MIPS/CRIME.SYS", "MIPS/MACEKBD.SYS"],
+         "ip22/setup": ["$OEM$/$$/SYSTEM32/NEWPTGL.DLL", "$OEM$/CMDLINES.TXT", "$OEM$/NEWPTGL.INF", "MIPS/NEWPORT.DLL", "MIPS/NEWPORT.SYS", *SER["sccser"]],
+         "ip32/setup": ["$OEM$/CMDLINES.TXT", "$OEM$/$$/SYSTEM32/CRIMEGL.DLL", "$OEM$/KBDPORT.INF", "$OEM$/OPENGL.INF", "MIPS/CRIME.DLL", "MIPS/CRIME.SYS", "MIPS/MACEKBD.SYS", *SER["maceser"]],
          "ip35/setup": ["$OEM$/AUTOLOGN.INF", "$OEM$/CMDLINES.TXT", "$OEM$/KBDPORT.INF", "MIPS/IOC3KBD.SYS"],
          "ip35/setup-server": ["$OEM$/CMDLINES.TXT", "$OEM$/KBDPORT.INF", "MIPS/IOC3KBD.SYS"]}
 EXTRA.update({d: NET for d in LAYOUTS if d.startswith("ip27/") and d != "ip27/setup-onyx2"})
+EXTRA["ip27/setup"] = NET + ["$OEM$/CMDLINES.TXT", *SER["ioc3ser"]]
 STAND = {"ip27/setup-rad4": ["I8042PRT.SYS", "JAZZG364.SYS"], "ip27/setup-onyx2": ["I8042PRT.SYS", "JAZZG364.SYS"]}
 
 
@@ -130,25 +133,25 @@ class Lint(Tree):
         self.assertTrue(any("characters; the DOS first phase takes 64" in p for p in mkoem.lint(d)))
 
     def test_cmdlines_names_an_inf_the_tree_lacks(self):
-        d = self.copy("ip27/setup")
+        d = self.copy("ip27/setup-mp")
         (d / "cmdlines.txt").write_text('[Commands]\r\n"rundll32 setupapi,InstallHinfSection DefaultInstall 128 .\\GONE.INF"\r\n')
         with open(d / "manifest.toml", "a") as f:
             f.write('\n[[file]]\ndest = "$OEM$/CMDLINES.TXT"\nsource = "cmdlines.txt"\n')
         self.assertEqual(mkoem.lint(d), ["cmdlines.txt: GONE.INF is not in the tree"])
 
     def test_the_sections_network_names_are_free_and_an_unnamed_one_is_not(self):
-        d = self.copy("ip27/setup")
+        d = self.copy("ip27/setup-mp")
         self.assertEqual(mkoem.lint(d), [])
         self.edit(d, "winnt.sif", "[ProtocolsSection]", "[Stray]\nKey = 1\n\n[ProtocolsSection]")
         self.assertEqual(mkoem.lint(d), ["winnt.sif: section [stray] is not in the key list"])
 
     def test_an_adapter_inf_under_net_needs_no_cmdlines(self):
-        d = self.copy("ip27/setup")
+        d = self.copy("ip27/setup-mp")
         self.assertIn("$OEM$/NET/IOC3NET/OEMSETUP.INF", (d / "manifest.toml").read_text())
         self.assertEqual(mkoem.lint(d), [])
 
     def test_no_wait_after_gui_mode_needs_the_autologon(self):
-        d = self.copy("ip27/setup")
+        d = self.copy("ip27/setup-mp")
         self.edit(d, "winnt.sif", "NoWaitAfterTextMode = 1", "NoWaitAfterTextMode = 1\nNoWaitAfterGuiMode = 1")
         self.assertEqual(mkoem.lint(d), ["winnt.sif: NoWaitAfterGuiMode = 1 with no INF that sets AutoAdminLogon leaves Setup at Begin Logon"])
 
@@ -170,12 +173,12 @@ class CdLint(Tree):
             self.assertEqual(mkoem.lint(REPO / src, self.cd), [], src)
 
     def test_a_stand_in_needs_the_legacy_list(self):
-        d = self.copy("ip27/setup")
+        d = self.copy("ip27/setup-mp")
         self.edit(d, "manifest.toml", 'legacy_standins = ["MIPS/I8042PRT.SYS"]\n', "")
         self.assertEqual(mkoem.lint(d, self.cd), ["MIPS/I8042PRT.SYS is a file on the CD; Microsoft's files are not replaced (only MIPS/TXTSETUP.SIF is extended)"])
 
     def test_the_legacy_list_may_name_only_the_two_stand_ins(self):
-        d = self.copy("ip27/setup")
+        d = self.copy("ip27/setup-mp")
         self.edit(d, "manifest.toml", 'legacy_standins = ["MIPS/I8042PRT.SYS"]', 'legacy_standins = ["MIPS/I8042PRT.SYS", "MIPS/KBDUS.DLL"]')
         self.assertEqual(mkoem.lint(d, self.cd), ["legacy_standins: MIPS/KBDUS.DLL is not one of MIPS/I8042PRT.SYS, MIPS/JAZZG364.SYS"])
 
@@ -366,7 +369,7 @@ class Drivers(Tree):
 
     def test_the_legacy_list_reaches_the_built_manifest(self):
         out = self.t / "o"
-        mkoem.build(REPO / "ip27/setup", out, fake_builds(self.t, "ip27/setup"), self.cd)
+        mkoem.build(REPO / "ip27/setup-mp", out, fake_builds(self.t, "ip27/setup-mp"), self.cd)
         self.assertEqual(mkoem.tomllib.loads((out / "manifest.toml").read_text())["legacy_standins"], ["MIPS/I8042PRT.SYS"])
 
 
@@ -428,7 +431,7 @@ class Build(Tree):
             mkoem.build(REPO / "ip35/setup", self.t / "o", {})
 
     def test_manifest_has_each_hash(self):
-        mkoem.build(REPO / "ip27/setup", self.t / "o", fake_builds(self.t, "ip27/setup"))
+        mkoem.build(REPO / "ip27/setup-mp", self.t / "o", fake_builds(self.t, "ip27/setup-mp"))
         text = (self.t / "o" / "manifest.toml").read_text()
         self.assertIn(mkoem.sha(self.t / "b-hal"), text)
         self.assertIn('dest = "MIPS/I8042PRT.SYS"', text)
@@ -455,11 +458,11 @@ class Bench(Tree):
         self.assertEqual((out / "ls/CMDLINES.TXT").read_bytes(), got)
 
     def test_a_family_with_none_gets_a_cmdlines_that_runs_only_the_bench_inf(self):
-        out = self.built("ip27/setup")
+        out = self.built("ip27/setup-mp")
         self.assertEqual((out / "cd/$OEM$/CMDLINES.TXT").read_text(), "[Commands]\n" + self.RUN + "\n")
 
     def test_the_inf_is_in_both_trees_with_the_run_value_for_the_batch_file(self):
-        out = self.built("ip27/setup")
+        out = self.built("ip27/setup-mp")
         inf = (out / "ls/BENCH.INF").read_bytes()
         self.assertEqual((out / "cd/$OEM$/BENCH.INF").read_bytes(), inf)
         self.assertEqual(inf, (HERE / "bench/bench.inf").read_bytes())
@@ -518,7 +521,7 @@ class Overlay(Tree):
         (cd / "MIPS" / "TXTSETUP.SIF").write_bytes(SYNTH_SIF.encode("latin-1"))
         self.iso = self.t / "nt.iso"
         self.xorriso("-outdev", self.iso, "-map", cd, "/", "-commit")
-        mkoem.build(REPO / "ip27/setup", self.t / "o", fake_builds(self.t, "ip27/setup"))
+        mkoem.build(REPO / "ip27/setup-mp", self.t / "o", fake_builds(self.t, "ip27/setup-mp"))
         self.over = self.t / "setup.iso"
         self.overlay(self.t / "o" / "cd")
 
@@ -596,7 +599,7 @@ class MkIso(CdFixture, Tree):
     def setUp(self):
         super().setUp()
         self.make_cd()
-        mkoem.build(REPO / "ip27/setup", self.out, fake_builds(self.t, "ip27/setup"), self.cd)
+        mkoem.build(REPO / "ip27/setup-mp", self.out, fake_builds(self.t, "ip27/setup-mp"), self.cd)
 
     def test_iso_index_and_read_give_the_files_bytes(self):
         self.assertEqual(mkoem.iso_read(self.iso, "MIPS/KBDUS.DLL"), b"ms-KBDUS.DLL")
@@ -758,8 +761,8 @@ class Prepare(Tree):
         (cd / "I8042PRT.SYS").write_bytes(b"ms")
         iso = self.t / "nt.iso"
         subprocess.run(["xorriso", "-outdev", iso, "-map", self.t / "cd", "/", "-commit"], check=True, capture_output=True)
-        b = fake_builds(self.t, "ip27/setup")
-        env = {**os.environ, "MTOOLS_SKIP_CHECK": "1", "NT_CD": str(iso), "HAL": b["hal"], "KBD": b["kbd"], "BUILD": self.drivers_dir(b), "SETUP": str(REPO / "ip27/setup")}
+        b = fake_builds(self.t, "ip27/setup-mp")
+        env = {**os.environ, "MTOOLS_SKIP_CHECK": "1", "NT_CD": str(iso), "HAL": b["hal"], "KBD": b["kbd"], "BUILD": self.drivers_dir(b), "SETUP": str(REPO / "ip27/setup-mp")}
         r = subprocess.run(["bash", HERE / "prepare", self.t / "m"], env=env, capture_output=True, text=True)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertEqual(sorted(p for p in mkoem.iso_files(self.t / "m" / "setup.iso") if "/" in p and "KBDUS" not in p),
@@ -775,8 +778,8 @@ class Prepare(Tree):
         (cd / "I8042PRT.SYS").write_bytes(b"ms")
         iso = self.t / "nt.iso"
         subprocess.run(["xorriso", "-outdev", iso, "-map", self.t / "cd", "/", "-commit"], check=True, capture_output=True)
-        b = fake_builds(self.t, "ip27/setup")
-        env = {**os.environ, "MTOOLS_SKIP_CHECK": "1", "NT_CD": str(iso), "HAL": b["hal"], "KBD": b["kbd"], "BUILD": self.drivers_dir(b), "SETUP": str(REPO / "ip27/setup"), "BENCH": "1"}
+        b = fake_builds(self.t, "ip27/setup-mp")
+        env = {**os.environ, "MTOOLS_SKIP_CHECK": "1", "NT_CD": str(iso), "HAL": b["hal"], "KBD": b["kbd"], "BUILD": self.drivers_dir(b), "SETUP": str(REPO / "ip27/setup-mp"), "BENCH": "1"}
         r = subprocess.run(["bash", HERE / "prepare", self.t / "m"], env=env, capture_output=True, text=True)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         on_cd = mkoem.iso_files(self.t / "m" / "setup.iso")

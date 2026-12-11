@@ -52,10 +52,10 @@ def main(argv):
             print("little-endian ELF: the rebuild runs on a little-endian CPU, compared with SGI's big-endian run by byte address")
         bad = 0
         folded = [0, 0]
-        for scn in scenarios.ALL:
-            if not wanted(scn.name):
-                continue
-            o = s.check(scn)
+        todo = [scn for scn in scenarios.ALL if wanted(scn.name)]
+        # the scenarios are independent: over worker processes (IP27PROM_JOBS) unless the traces themselves are asked for
+        outcomes = (s.check(scn) for scn in todo) if a.verbose or a.events or a.mutate else H.check_all(s, todo)
+        for scn, o in zip(todo, outcomes):
             print("%-9s %s" % (o.status.upper() if o.status in ("diverge", "stale", "unreached") else o.status, scn.name))
             if a.verbose and scn.note:
                 print("          %s" % scn.note)

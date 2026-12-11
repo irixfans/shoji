@@ -5,6 +5,9 @@ usage: buildcache path                 the cache directory ("" when there is non
        buildcache prefix seed|publish DIR   a Wine prefix: clone the cached one into DIR, or keep DIR's as the cached one
        buildcache kits NAME...         unpack kits once (tools/toolchain/extract.sh), link them into /w
        buildcache target DIR LOCKFILE PROFILE TRIPLE   the shared cargo target to link as DIR (the target, then its lock file)
+       buildcache units seed|keep TARGET SPEC PROFILE [BUILD_STD]   fill a cargo target with the build-std crates and the host's build-script crates
+                                       an earlier build kept, or keep the target's (run in the workspace with the build's flags in the environment;
+                                       SPEC is the target's .json or triple, PROFILE the profile's directory name)
        buildcache tag DIR              mark DIR as reclaimable with a CACHEDIR.TAG
        buildcache trim                 drop entries unused for IDLE_DAYS, then the least recently used beyond CAP_BYTES
        buildcache cargo-trim           keep the shared CARGO_HOME within CARGO_HOME_CAP, unless a build is using it
@@ -12,21 +15,33 @@ The cache is SHOJI_CACHE ("off" disables it), else <throwaway-root>/cache/shoji 
 Entries are CACHE/KIND/KEY/payload, published by rename. Clones are reflinks and never fall back to a full copy.
 New prefix and kit entries trim the store as they are published, and handing out the cargo home trims it.
 Shared cargo targets are CACHE/cargo-targets/KEY/target, one per toolchain, lock file, profile, triple and flags; builds
-point at them and hold the key's lock, and creating a new one removes all but the MAX_TARGETS most recently used."""
+point at them and hold the key's lock, and creating a new one removes all but the MAX_TARGETS most recently used.
+The standard library a -Zbuild-std build compiles is kept once per CACHE/cargo-std/KEY, and what the host compiles for build scripts
+once per CACHE/cargo-host/KEY, whatever the crate built with them; both are copied into each new target before cargo runs, so cargo
+finds them fresh (it still checks each) instead of compiling them again."""
 import fcntl
 import hashlib
+import json
 import os
 import pathlib
 import shutil
 import subprocess
 import sys
 import time
+import tomllib
 
 IDLE_DAYS = 7
 CAP_BYTES = 20 * 1024 ** 3
 TARGETS = "cargo-targets"
 CARGO_HOME_CAP = 64 * 1024 ** 2  # the lock files of every port need about 36 MB, 29 of it source extractions
-MAX_TARGETS = 64  # about 140 MB each, so a few lock-file generations of every target name
+MAX_TARGETS = 160  # about 140 MB each; a full build uses about 70 (a driver each), so fewer made every build start cold
+STD, HOST = "cargo-std", "cargo-host"
+# the units -Zbuild-std compiles, and the build script of compiler_builtins; cargo checks each it finds, so a stray name only costs space
+STD_PACKAGES = ("core", "alloc", "std", "compiler_builtins", "rustc-std-workspace-core", "rustc-std-workspace-alloc", "rustc-std-workspace-std",
+                "panic_abort", "panic_unwind", "unwind")
+STD_ENV = ("RUSTFLAGS", "CARGO_ENCODED_RUSTFLAGS", "RUSTC_BOOTSTRAP")
+STD_ENV_PREFIXES = ("CARGO_PROFILE_", "CARGO_BUILD_", "CARGO_UNSTABLE_", "CARGO_TARGET_", "CARGO_ENCODED_")
+STD_ENV_IGNORED = ("CARGO_TARGET_DIR", "CARGO_BUILD_TARGET_DIR", "CARGO_BUILD_BUILD_DIR", "CARGO_BUILD_JOBS")  # where and how fast, not what
 CACHEDIR_TAG = "Signature: 8a477f597d28d172789f06886806bc55\n# Reclaimable build output (https://bford.info/cachedir/).\n"
 CLONE = ["cp", "--reflink=always", "-a"]
 HERE = pathlib.Path(__file__).resolve().parent
@@ -180,6 +195,19 @@ def extract_here(name, work):
     subprocess.run(["sh", str(EXTRACT)], check=True, env={**os.environ, "W": str(work), "KITS": name})
 
 
+def unpack_kit(cache, key, name):
+    staging = pathlib.Path(cache) / "kits" / f"{key}.unpack-{os.getpid()}"
+    shutil.rmtree(staging, ignore_errors=True)
+    staging.mkdir(parents=True)
+    try:
+        extract_here(name, staging)
+        unpacked = staging / "nt4" if name == "nt4" else staging / "kits" / name
+        if unpacked.is_dir():
+            publish(cache, "kits", key, unpacked, move=True)
+    finally:
+        shutil.rmtree(staging, ignore_errors=True)
+
+
 def kits(cache, names, work=pathlib.Path("/w")):
     recipe = hashlib.sha256(EXTRACT.read_bytes()).hexdigest()[:12]
     for name in names:
@@ -189,16 +217,11 @@ def kits(cache, names, work=pathlib.Path("/w")):
             if not cache:
                 raise OSError("no cache")
             if not find(cache, "kits", key):
-                staging = pathlib.Path(cache) / "kits" / f"{key}.unpack-{os.getpid()}"
-                shutil.rmtree(staging, ignore_errors=True)
-                staging.mkdir(parents=True)
-                try:
-                    extract_here(name, staging)
-                    unpacked = staging / "nt4" if name == "nt4" else staging / "kits" / name
-                    if unpacked.is_dir():
-                        publish(cache, "kits", key, unpacked, move=True)
-                finally:
-                    shutil.rmtree(staging, ignore_errors=True)
+                (pathlib.Path(cache) / "kits" / ".locks").mkdir(parents=True, exist_ok=True)
+                with open(pathlib.Path(cache) / "kits" / ".locks" / f"{key}.unpack.lock", "w") as lock:
+                    fcntl.flock(lock, fcntl.LOCK_EX)  # parallel builds wait for the one unpacking, then find it
+                    if not find(cache, "kits", key):
+                        unpack_kit(cache, key, name)
             if find(cache, "kits", key):
                 link.parent.mkdir(parents=True, exist_ok=True)
                 if not (link.is_symlink() or link.exists()):
@@ -243,6 +266,129 @@ def shared_target(cache, directory, lockfile, profile, triple, environ=os.enviro
     if created:
         trim_targets(cache)  # the only writes that grow the store are new keys
     return top / "target", entry(cache, TARGETS, ".locks") / f"{key}.lock"
+
+
+def workspace(cwd):
+    """(root directory, its manifest as a table) of the workspace cwd is in; the manifest of cwd itself when none says [workspace]."""
+    here = pathlib.Path(cwd or os.getcwd()).absolute()
+    for directory in (here, *here.parents):
+        manifest = directory / "Cargo.toml"
+        if manifest.is_file():
+            try:
+                table = tomllib.loads(manifest.read_text())
+            except tomllib.TOMLDecodeError:
+                continue
+            if "workspace" in table or directory == here:
+                return directory, table
+    return here, {}
+
+
+def build_flags(environ):
+    return [f"{k}={v}" for k, v in sorted(environ.items()) if (k in STD_ENV or k.startswith(STD_ENV_PREFIXES)) and k not in STD_ENV_IGNORED]
+
+
+def unit_keys(spec, profile, build_std, environ=os.environ, cwd=None):
+    """(std key, host key), or None without a toolchain. The standard library depends on the toolchain, the target spec's content,
+    the profile and the crates built, the build's flags, the workspace's table for the profile, and every .cargo/config.toml above cwd.
+    The host's units (build scripts and what they use) depend on the toolchain, the profile, the lock file and the profile flags."""
+    try:
+        toolchain = subprocess.run(["rustc", "-vV"], capture_output=True, text=True, check=True).stdout
+    except (OSError, subprocess.CalledProcessError):
+        return None
+    spec_file = pathlib.Path(spec)
+    spec_text = spec_file.read_text() if spec_file.suffix == ".json" and spec_file.is_file() else spec
+    root, table = workspace(cwd)
+    here = pathlib.Path(cwd or os.getcwd()).absolute()
+    configs = []
+    for directory in (here, *here.parents):
+        for config in (directory / ".cargo" / "config.toml", directory / ".cargo" / "config"):
+            try:
+                parsed = tomllib.loads(config.read_text()) if config.is_file() else {}
+            except tomllib.TOMLDecodeError:
+                parsed = {"unreadable": config.read_text()}
+            if parsed:
+                configs.append(json.dumps(parsed, sort_keys=True))
+    # only the profile this build uses, with the ones it inherits from: another profile's settings do not change the compiled crates
+    profiles, name = {}, {"debug": "dev"}.get(profile, profile)
+    while name in table.get("profile", {}) and name not in profiles:
+        profiles[name] = table["profile"][name]
+        name = profiles[name].get("inherits", "")
+    profiles = json.dumps(profiles, sort_keys=True)
+    lock = (root / "Cargo.lock").read_text() if (root / "Cargo.lock").is_file() else ""
+    flags = build_flags(environ)
+    host = [f for f in flags if f.startswith("CARGO_PROFILE_")]
+    return (digest("std", toolchain, spec_text, profile, build_std, profiles, *configs, *flags),
+            digest("host", toolchain, profile, lock, profiles, *host))
+
+
+def unit_dirs(target, trees, names=None):
+    """The unit directories (TREE/build/NAME/HASH, relative to target) of the given trees, only those of the named packages if given."""
+    for tree in trees:
+        for unit in sorted((pathlib.Path(target) / tree / "build").glob("*/*")):
+            if unit.is_dir() and (names is None or unit.parent.name in names):
+                yield tree / "build" / unit.parent.name / unit.name
+
+
+def copy_units(source, target, units):
+    """Reflink each unit directory of source that target lacks into target. The units added, or None after removing them if one failed."""
+    added = []
+    for unit in units:
+        to = pathlib.Path(target) / unit
+        if to.exists():
+            continue
+        to.parent.mkdir(parents=True, exist_ok=True)
+        added.append(to)
+        if subprocess.run([*CLONE, str(pathlib.Path(source) / unit), str(to)], capture_output=True).returncode != 0:
+            for path in added:
+                remove(path)
+            return None
+    return added
+
+
+def seed_units(cache, kind, key, target):
+    """Fill target with the units kept under key; how many it added."""
+    kept = find(cache, kind, key)
+    if kept is None:
+        return 0
+    added = copy_units(kept, target, sorted(p.relative_to(kept) for p in kept.glob("**/build/*/*") if p.is_dir()))
+    if added is None:
+        print("buildcache: units not reused: the clone failed", file=sys.stderr)
+        return 0
+    touch(cache, kind, key)
+    return len(added)
+
+
+def keep_units(cache, kind, key, target, units):
+    """Keep the unit directories of target under key, unless some are; true when this call did."""
+    if find(cache, kind, key) or not units:
+        return False
+    stage = pathlib.Path(cache) / kind / f".stage-{key}-{os.getpid()}"
+    shutil.rmtree(stage, ignore_errors=True)
+    stage.mkdir(parents=True)
+    try:
+        return copy_units(target, stage, units) is not None and publish(cache, kind, key, stage, move=True)
+    except OSError as error:
+        print(f"buildcache: not keeping {kind} units: {error}", file=sys.stderr)
+        return False
+    finally:
+        shutil.rmtree(stage, ignore_errors=True)
+
+
+def units(cache, action, target, spec, profile, build_std=""):
+    """seed: fill target with the std and host units kept for this build; keep: keep the ones target holds. profile is the directory name."""
+    keys = unit_keys(spec, profile, build_std)
+    if keys is None:
+        return
+    triple = pathlib.Path(spec).stem if spec.endswith(".json") else spec
+    std_key, host_key = keys
+    if action == "seed":
+        added = seed_units(cache, STD, std_key, target) + seed_units(cache, HOST, host_key, target)
+        print(f"buildcache: {added} units reused", file=sys.stderr)
+        return
+    std = list(unit_dirs(target, (pathlib.Path(profile), pathlib.Path(triple) / profile), STD_PACKAGES))
+    if any(u.parts[0] == triple for u in std):   # without the triple's, the build compiled none of them
+        keep_units(cache, STD, std_key, target, std)
+    keep_units(cache, HOST, host_key, target, list(unit_dirs(target, (pathlib.Path(profile),))))
 
 
 def trim_targets(cache, keep=None):
@@ -337,7 +483,7 @@ def trim(cache, cap=None, idle_days=None, now=None):
 
 def main(argv):
     command, args = (argv[0], argv[1:]) if argv else ("", [])
-    if command not in ("path", "cargo-home", "cargo-trim", "prefix", "kits", "trim", "target", "tag"):
+    if command not in ("path", "cargo-home", "cargo-trim", "prefix", "kits", "trim", "target", "tag", "units"):
         print(__doc__, file=sys.stderr)
         return 2
     try:
@@ -358,6 +504,8 @@ def main(argv):
             found = shared_target(cache, *args)
             if found:
                 print(*found, sep="\n")
+        elif cache and command == "units" and len(args) in (4, 5) and args[0] in ("seed", "keep"):
+            units(cache, *args)
         elif cache and command == "cargo-trim":
             trim_cargo_home(cache)
         elif cache and command == "trim":

@@ -10,6 +10,7 @@ import struct
 import sys
 import tempfile
 import unittest
+import unittest.mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -66,6 +67,49 @@ def image(*funcs):
 def hw_base(rt, tmp=1):
     """rt = 0x9200000001600108 (a Hub register address, written the way the PROM builds one)."""
     return [lui(rt, 0x9200), DSLL32(rt, rt, 0), lui(tmp, 0x160), i_(0x0D, tmp, tmp, 0x108), OR(rt, rt, tmp)]
+
+
+@unittest.skipIf(H is None, "needs unicorn")
+class WorkerTests(unittest.TestCase):
+    """Scenarios and mutations run over worker processes and come out as they do one after the other."""
+
+    class Fake:
+        """A session whose check and mutations answer from the scenario's name, as the real ones do from its run."""
+
+        def check(self, scn):
+            tr = H.Trace([], 0, {}, [], len(scn.name), None, folded=1)
+            return H.Outcome(scn, "pass" if len(scn.name) % 2 else "identical", [scn.name], 0, tr, tr)
+
+        def mutations(self, scn):
+            return [H.Outcome(scn, "diverge" if (scn.function + at) % 3 else "pass", at=at) for at in range(4)]
+        mutation_report = H.Session.mutation_report if H else None
+
+    SCENARIOS = [H.Scenario("s" * n, 0x100 * (n % 5)) for n in range(1, 40)] if H else []
+
+    def test_workers_return_what_a_loop_would_in_the_same_order(self):
+        self.assertEqual(H.pmap(lambda x: x * x, list(range(50)), 4), [x * x for x in range(50)])
+
+    def test_an_error_in_a_worker_reaches_the_caller(self):
+        def boom(x):
+            if x == 7:
+                raise H.HarnessError("scenario 7")
+            return x
+        with self.assertRaises(H.HarnessError):
+            H.pmap(boom, list(range(20)), 3)
+
+    def test_check_all_keeps_the_outcomes_and_cuts_the_traces_to_their_counts(self):
+        fake = self.Fake()
+        for jobs in (1, 3):
+            got = H.check_all(fake, self.SCENARIOS, jobs)
+            self.assertEqual([(o.scenario.name, o.status, o.detail) for o in got], [(s.name, fake.check(s).status, [s.name]) for s in self.SCENARIOS])
+            self.assertEqual(got[2].stock, H.Counts(insns=3, folded=1))
+
+    def test_the_mutation_report_is_the_same_over_workers(self):
+        fake = self.Fake()
+        self.assertEqual(fake.mutation_report(self.SCENARIOS), fake.mutation_report(self.SCENARIOS, only={0x100, 0x200}) | fake.mutation_report([s for s in self.SCENARIOS if s.function not in (0x100, 0x200)]))
+        with unittest.mock.patch.dict(os.environ, {"IP27PROM_JOBS": "1"}):
+            serial = fake.mutation_report(self.SCENARIOS)
+        self.assertEqual(fake.mutation_report(self.SCENARIOS), serial)
 
 
 @unittest.skipIf(H is None, "needs unicorn")
@@ -568,8 +612,7 @@ class PayloadTests(unittest.TestCase):
     def test_every_scenario_passes_or_is_a_documented_divergence(self):
         bad = []
         ran = 0
-        for s in self.scn.ALL:
-            o = self.session.check(s)
+        for s, o in zip(self.scn.ALL, H.check_all(self.session, self.scn.ALL)):
             ran += o.status != "skip"
             if o.status in ("diverge", "stale", "unreached"):
                 bad.append("%s: %s %s" % (s.name, o.status, "; ".join(o.detail)))

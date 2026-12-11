@@ -239,11 +239,13 @@ class Machine:
         span = max(FLASH, (len(image) + 0xFFF) & ~0xFFF)
         mu.mem_map(FLASH_PA, span)
         mu.mem_map(SCRATCH_PHYS, 0x1000)
-        mu.mem_write(FLASH_PA, bytes(image) + bytes(span - len(image)))
+        # Unicorn's flash is not written again (stores go to the scratch window), so fetches read this copy of it: a Unicorn call per instruction was a quarter of the CPU time
+        self.code = bytearray(image) + bytes(span - len(image))
         for off, st in stubs.items():
             if off in nowrite if nowrite is not None else off + 4 == scn.function or off + 4 in scn.real:      # a padding word listed as a function: its stub would overwrite the first word of the code under test
                 continue
-            mu.mem_write(FLASH_PA + off, struct.pack(self.E + "II", 0x03E00008, 0))     # jr ra; nop
+            self.code[off:off + 8] = struct.pack(self.E + "II", 0x03E00008, 0)     # jr ra; nop
+        mu.mem_write(FLASH_PA, bytes(self.code))
         # KX for the 64-bit address forms, CU1 and FR for the PROM's use of $f0 as scratch.
         mu.reg_write(mc.UC_MIPS_REG_CP0_STATUS, 0x20000000 | (1 << 26) | 0x80)
         mu.hook_add(UC_HOOK_CODE, self._hook)
@@ -285,7 +287,8 @@ class Machine:
         pend, self.pend = self.pend, []
         for p in pend:
             p()
-        if pc == SENTINEL or flash_offset(pc) == FLASH - 0x10:    # a return through another alias of the flash still ends the run
+        off = flash_offset(pc)
+        if pc == SENTINEL or off == FLASH - 0x10:    # a return through another alias of the flash still ends the run
             self.done = True
             self.mu.emu_stop()
             return
@@ -293,15 +296,14 @@ class Machine:
             self.nullify = False
             return
         self.insns += 1
-        off = flash_offset(pc)
         self.pcs.add(off)
         if off in self.stubs:
             self._call_stub(off)
             return
-        w = struct.unpack(self.E + "I", bytes(self.mu.mem_read(pc & 0x1FFFFFFF, 4)))[0]
+        w = self._word(pc)
         op = w >> 26
         if op == 0 and w & 0x3F == 8:                       # jr whose delay slot moves CP0 register 7: Unicorn raises in a slot, so the move is done here and the jump taken
-            w2 = struct.unpack(self.E + "I", bytes(self.mu.mem_read((pc + 4) & 0x1FFFFFFF, 4)))[0]
+            w2 = self._word(pc + 4)
             if w2 >> 26 == 0x10 and (w2 >> 21) & 31 in (0, 1, 4, 5) and (w2 >> 11) & 31 == 7:
                 self.insns += 1
                 self._cop0(w2, pc + 4, self.r((w >> 21) & 31))
@@ -335,6 +337,12 @@ class Machine:
                 self.pend.append(lambda: self.w(rs, tgt))
         elif op == 0 and (w & 0x3F) in (0x0C, 0x0D):
             raise HarnessError("syscall or break at %#x" % pc)
+
+    def _word(self, pc):
+        at = (pc & 0x1FFFFFFF) - FLASH_PA
+        if 0 <= at <= len(self.code) - 4:
+            return struct.unpack_from(self.E + "I", self.code, at)[0]
+        return struct.unpack(self.E + "I", bytes(self.mu.mem_read(pc & 0x1FFFFFFF, 4)))[0]
 
     def _taken(self, w):
         op, rs, rt = w >> 26, self.r((w >> 21) & 31), self.r((w >> 16) & 31)
@@ -926,6 +934,51 @@ def check(scn, stock_img, ours_img, functions, sizes, rebuilt=None, ours_data=No
     return Outcome(scn, "identical" if same else "pass", [], a, b)
 
 
+_WORK = None
+
+
+def default_jobs():
+    """IP27PROM_JOBS worker processes, else one per CPU up to 16."""
+    given = os.environ.get("IP27PROM_JOBS", "")
+    return int(given) if given.isdigit() and int(given) > 0 else min(16, len(os.sched_getaffinity(0)))
+
+
+def _work(i):
+    fn, items = _WORK
+    return fn(items[i])
+
+
+def pmap(fn, items, jobs=None):
+    """[fn(x) for x in items], over forked workers that share the session and the scenarios as they are now. The results travel back
+    by pickle, so they must be small; a scenario (it holds functions) cannot."""
+    import multiprocessing
+    global _WORK
+    jobs = default_jobs() if jobs is None else jobs
+    if jobs <= 1 or len(items) < 2:
+        return [fn(x) for x in items]
+    _WORK = (fn, items)
+    try:
+        with multiprocessing.get_context("fork").Pool(min(jobs, len(items))) as pool:
+            return pool.map(_work, range(len(items)), chunksize=max(1, len(items) // (jobs * 8)))
+    finally:
+        _WORK = None
+
+
+@dataclass
+class Counts:
+    """What an outcome keeps of a trace when it comes back from a worker."""
+    insns: int
+    folded: int
+
+
+def check_all(session, scenarios, jobs=None):
+    """session.check of each scenario, in order, over worker processes: the outcomes with each trace cut down to its Counts."""
+    def one(scn):
+        o = session.check(scn)
+        return o.status, o.detail, o.at, o.stock and Counts(o.stock.insns, o.stock.folded), o.ours and Counts(o.ours.insns, o.ours.folded)
+    return [Outcome(scn, *r) for scn, r in zip(scenarios, pmap(one, scenarios, jobs))]
+
+
 def load_sizes(path):
     sizes = {}
     with open(path) as f:
@@ -1021,11 +1074,11 @@ class Session:
     def mutation_report(self, scenarios, only=None):
         """{function offset: (immediates changed, immediates some scenario noticed)} over the scenarios given,
         limited to the offsets in `only` when it is given."""
+        scenarios = [scn for scn in scenarios if only is None or scn.function in only]
+        caught = pmap(lambda scn: [(o.at, o.status in ("diverge", "documented")) for o in self.mutations(scn)], scenarios)
         seen = {}
-        for scn in scenarios:
-            if only is not None and scn.function not in only:
-                continue
+        for scn, found in zip(scenarios, caught):
             tried = seen.setdefault(scn.function, {})
-            for o in self.mutations(scn):
-                tried[o.at] = tried.get(o.at, False) or o.status in ("diverge", "documented")
+            for at, hit in found:
+                tried[at] = tried.get(at, False) or hit
         return {f: (len(t), sum(t.values())) for f, t in seen.items()}

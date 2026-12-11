@@ -12,9 +12,12 @@ DIRS = {  # directory -> (computer id, chip, server)
     "ip35/setup-origin350": ("SGI_IP35_MP", "ioc4", False), "ip35/setup-origin350-server": ("SGI_IP35_MP", "ioc4", True),
     "ip35/setup-tezro": ("SGI_IP35_MP", "ioc4", False), "ip35/setup-tezro-server": ("SGI_IP35_MP", "ioc4", True),
     "ip35/setup-onyx350": ("SGI_IP35_MP", "ioc4", False), "ip35/setup-onyx350-server": ("SGI_IP35_MP", "ioc4", True),
+    "ip35/setup-origin350-up": ("SGI_IP35", "ioc4", False), "ip35/setup-tezro-up": ("SGI_IP35", "ioc4", False),
+    "ip35/setup-onyx350-up": ("SGI_IP35", "ioc4", False),
     "ip35/setup-fuel": ("SGI_IP35", "ioc3", False),
 }
 CHECKS = REPO / "tools/bootcheck/checks"
+ALL = sorted(p.parent.relative_to(REPO).as_posix() for p in (REPO / "ip35").glob("setup*/txtsetup.oem"))
 
 
 def answers(d):
@@ -26,6 +29,13 @@ def oem(d):
 
 
 class Sets(unittest.TestCase):
+    def test_every_set_has_the_one_oem_disk_and_a_computer_type_naming_product_and_board(self):
+        self.assertGreaterEqual(len(ALL), 9)
+        for d in ALL:
+            self.assertEqual(oem(d)["disks"]["d1"].split(",")[:2], ['"SGI Windows NT Drivers"', " \\sindows.tag"], d)
+            ctype = mkoem.unquote(answers(d)["unattended"]["computertype"].split(",")[0])
+            self.assertRegex(ctype, r"^SGI (Origin 300|Origin 350|Tezro|Onyx 350|Fuel) \(IP\d\d\)", d)
+
     def test_every_set_lints_clean_and_keeps_microsofts_files(self):
         cd = mkoem.Cd(CD_PATHS, SYNTH_SIF)
         for d in DIRS:
@@ -56,7 +66,7 @@ class Sets(unittest.TestCase):
             self.assertEqual(key, cid.lower(), d)
             ctype = answers(d)["unattended"]["computertype"]
             self.assertEqual(mkoem.unquote(ctype.split(",")[0]).lower(), mkoem.unquote(value.split(",")[0]).lower(), d)
-            self.assertEqual(cid.endswith("_MP"), "Fuel" not in ctype, d)
+            self.assertEqual(cid.endswith("_MP"), "Multiprocessor" in ctype, d)
 
     def test_the_server_sets_ask_for_the_server_product_and_the_workstation_sets_log_on_alone(self):
         for d, (_, _, server) in DIRS.items():
@@ -107,11 +117,146 @@ class Sets(unittest.TestCase):
             self.assertTrue(any("'sgi isp12160' = OEM has no [scsi] entry" in p for p in mkoem.lint(d)))
 
 
+PIC = [d for d, (_, chip, _) in DIRS.items() if chip == "ioc4"]
+
+
+class PicNetworkAndSerial(unittest.TestCase):
+    def test_the_adapter_is_the_bcm5701_on_pci_bus_0_from_the_oem_net_folder(self):
+        for d in PIC:
+            s = answers(d)
+            adapters = s[s["network"]["installadapters"].lower()]
+            self.assertEqual(adapters, {"bcm570x": "BCMNetParams, \\$OEM$\\NET\\BCM570X"}, d)
+            self.assertEqual(s["bcmnetparams"], {"!autonetinterfacetype": "5", "!autonetbusnumber": "0"}, d)
+            self.assertEqual(s[s["network"]["installprotocols"].lower()], {"tc": "TCParameters"}, d)
+            self.assertEqual(s["tcparameters"], {"dhcp": "no", "ipaddress": "192.0.2.1", "subnet": "255.255.255.0", "gateway": "192.0.2.1"}, d)
+
+    def test_no_station_address_is_written(self):
+        for d in PIC:
+            keys = [l for l in (REPO / d / "winnt.sif").read_text().splitlines() if not l.lstrip().startswith(";")]
+            self.assertNotRegex("\n".join(keys), r"(?i)NetworkAddress|NET_MAC", d)
+
+    def test_the_answer_files_option_is_the_one_the_adapter_inf_offers(self):
+        options = re.search(r"(?ims)^\[Options\]\s*\n(.*?)^\[", (REPO / "drivers/bcm570x/oemsetup.inf").read_text()).group(1).split()
+        self.assertEqual(options, ["bcm570x"])
+
+    def test_the_serial_inf_runs_from_cmdlines_and_the_manifest_hashes_both_drivers(self):
+        for d in PIC:
+            files = {f["dest"]: f for f in mkoem.load(REPO / d)[1]["file"]}
+            self.assertEqual(files["$OEM$/NET/BCM570X/OEMSETUP.INF"]["source"], "drv:bcm570x/oemsetup.inf", d)
+            self.assertEqual(files["$OEM$/NET/BCM570X/BCM570X.SYS"]["installed"], ["D:/WINNT/system32/drivers/bcm570x.sys"], d)
+            self.assertEqual(files["$OEM$/IOC4SER/OEMSETUP.INF"]["source"], "drv:ioc4ser/oemsetup.inf", d)
+            self.assertEqual(files["$OEM$/IOC4SER/IOC4SER.SYS"]["installed"], ["D:/WINNT/system32/drivers/ioc4ser.sys"], d)
+            self.assertIn(r"InstallHinfSection DefaultInstall 128 .\IOC4SER\OEMSETUP.INF", (REPO / d / "cmdlines.txt").read_text(), d)
+            installed = tomllib.loads((REPO / d / "installed.toml").read_text())
+            self.assertIn({"name": "ioc4ser", "start": 1, "type": 1}, installed["service"], d)
+
+    def test_the_serial_inf_leaves_stock_serial_running(self):
+        inf = (REPO / "drivers/ioc4ser/oemsetup.inf").read_text()
+        default = re.search(r"(?ims)^\[DefaultInstall\]\s*\n(.*?)^\[", inf).group(1)
+        self.assertNotIn("Stock.Disable", default)
+
+
+USB = "ip35/setup-origin300-usb"
+
+
+class Origin300Usb(unittest.TestCase):
+    """The Origin 300 with no Cad Duo: the IO-8's OpenHCI controller is the input, under usbohci.sys's own service, and ioc3ser.sys is the COM port."""
+
+    def test_it_lints_clean_against_the_cd_and_names_the_multiprocessor_kernel(self):
+        cd = mkoem.Cd(CD_PATHS, SYNTH_SIF)
+        self.assertEqual(mkoem.lint(REPO / USB), [])
+        self.assertEqual(mkoem.lint(REPO / USB, cd), [])
+        self.assertEqual(oem(USB)["defaults"]["computer"], "SGI_IP35_MP")
+        self.assertEqual(oem(USB)["disks"]["d1"].split(",")[0], '"SGI Windows NT Drivers"')
+
+    def test_usbohci_installs_as_its_own_keyboard_service_and_never_as_i8042prt(self):
+        m = mkoem.load(REPO / USB)[1]
+        [drv] = m["driver"]
+        self.assertEqual((drv["name"], drv["sys"], drv["group"], drv["start"], drv["type"]), ("usbohci", "build:usbohci.sys", "Keyboard Port", 1, 1))
+        self.assertEqual((drv["identifier"], drv["pointer_identifier"]), ("SGI-USB-KEYB", "SGI-USBM"))
+        self.assertIn('Services\\usbohci","Group",0,"Keyboard Port"', (REPO / USB / "inf/kbdport.inf").read_text())
+        self.assertFalse([f for f in m["file"] if "I8042PRT" in f["dest"].upper()])
+
+    def test_the_extended_cd_file_maps_the_usb_nodes_and_loads_the_driver(self):
+        text = sifedit.extended(SYNTH_SIF.encode("latin-1"), mkoem.load(REPO / USB)[1]["driver"]).decode("latin-1")
+        for line in ("usbohci = SGI-USB-KEYB", 'usbptr = "SGI-USBM"', "usbohci = usbohci.sys,4"):
+            self.assertIn(line, text.splitlines())
+
+    def test_the_serial_driver_installs_from_cmdlines_under_its_own_service(self):
+        files = {f["dest"]: f for f in mkoem.load(REPO / USB)[1]["file"]}
+        self.assertEqual(files["$OEM$/IOC3SER/OEMSETUP.INF"]["source"], "drv:ioc3ser/oemsetup.inf")
+        self.assertEqual(files["$OEM$/IOC3SER/IOC3SER.SYS"]["installed"], ["D:/WINNT/system32/drivers/ioc3ser.sys"])
+        self.assertIn(r"InstallHinfSection DefaultInstall 128 .\IOC3SER\OEMSETUP.INF", (REPO / USB / "cmdlines.txt").read_text())
+        installed = tomllib.loads((REPO / USB / "installed.toml").read_text())
+        for name in ("usbohci", "ioc3ser"):
+            self.assertIn({"name": name, "start": 1, "type": 1}, installed["service"])
+
+    def test_the_setup_check_markers_name_the_kernel_and_the_usb_driver(self):
+        check = tomllib.loads((CHECKS / "origin300-usb-setup.toml").read_text())
+        markers = [m["re"] for m in check["marker"]]
+        self.assertIn("usbohci: ready", markers)
+        self.assertFalse([m for m in markers if "ioc3kbd" in m or "IOC3 card" in m])
+        self.assertTrue(any(m.startswith("2 System Processors") for m in markers))
+
+
+class FuelSerial(unittest.TestCase):
+    def test_the_fuels_ioc3_serial_port_installs_under_ioc3ser_from_cmdlines(self):
+        d = "ip35/setup-fuel"
+        files = {f["dest"]: f for f in mkoem.load(REPO / d)[1]["file"]}
+        self.assertEqual(files["$OEM$/IOC3SER/OEMSETUP.INF"]["source"], "drv:ioc3ser/oemsetup.inf")
+        self.assertEqual(files["$OEM$/IOC3SER/IOC3SER.SYS"]["installed"], ["D:/WINNT/system32/drivers/ioc3ser.sys"])
+        self.assertIn(r"InstallHinfSection DefaultInstall 128 .\IOC3SER\OEMSETUP.INF", (REPO / d / "cmdlines.txt").read_text())
+        self.assertIn({"name": "ioc3ser", "start": 1, "type": 1}, tomllib.loads((REPO / d / "installed.toml").read_text())["service"])
+
+
+VPRO = ["ip35/setup-fuel-vpro", "ip35/setup-tezro-vpro-up", "ip35/setup-onyx350-vpro-up"]
+
+
+class Vpro(unittest.TestCase):
+    """The V12 as an OEM display entry on its own disk, with the tag file of the VPro family, and its OpenGL driver registered from an INF."""
+
+    def test_the_sets_lint_clean_against_the_cd(self):
+        cd = mkoem.Cd(CD_PATHS, SYNTH_SIF)
+        for d in VPRO:
+            self.assertEqual(mkoem.lint(REPO / d), [], d)
+            self.assertEqual(mkoem.lint(REPO / d, cd), [], d)
+
+    def test_the_display_is_an_oem_entry_on_the_vpro_disk_under_its_own_names(self):
+        for d in VPRO:
+            setup, sif = oem(d), answers(d)
+            self.assertEqual(setup["disks"]["d2"].split(",")[:2], ['"SGI Windows NT Drivers"', " \\sgiodsy.tag"], d)
+            self.assertEqual(setup["defaults"]["display"], "ODSY", d)
+            self.assertEqual(setup["files.display.odsy"], {"driver": "d2, odsy.sys, odsy", "dll": "d2, odsy.dll"}, d)
+            [(desc, how)] = sif["displaydrivers"].items()
+            self.assertEqual((mkoem.unquote(desc), how.strip().upper()), ("sgi vpro (odyssey)", "OEM"), d)
+            self.assertEqual(mkoem.unquote(desc), mkoem.unquote(setup["display"]["odsy"]).lower(), d)
+            self.assertEqual((sif["display"]["bitsperpel"], sif["display"]["xresolution"], sif["display"]["yresolution"]), ("32", "1280", "1024"), d)
+
+    def test_the_stages_display_identifier_maps_to_the_driver_and_the_cds_files_are_untouched(self):
+        for d in VPRO:
+            [drv] = [x for x in mkoem.load(REPO / d)[1]["driver"] if x["class"] == "display"]
+            self.assertEqual((drv["name"], drv["identifier"], drv["group"], drv["sys"], drv["dll"]), ("odsy", "SGI-ODSY", "Video", "build:odsy.sys", "build:odsy.dll"), d)
+            text = sifedit.extended(SYNTH_SIF.encode("latin-1"), [drv]).decode("latin-1")
+            for line in ("odsy = *SGI-ODSY", "odsy = odsy.sys", "odsy.dll,2"):
+                self.assertIn(line, text.splitlines(), d)
+
+    def test_the_icd_is_registered_from_an_inf_run_by_cmdlines(self):
+        for d in VPRO:
+            self.assertIn('"odsy",0,"odsygl"', (REPO / d / "inf/opengl.inf").read_text(), d)
+            self.assertIn(r"InstallHinfSection DefaultInstall 128 .\OPENGL.INF", (REPO / d / "cmdlines.txt").read_text(), d)
+            files = {f["dest"]: f for f in mkoem.load(REPO / d)[1]["file"]}
+            self.assertEqual(files["$OEM$/$$/SYSTEM32/ODSYGL.DLL"]["installed"], ["D:/WINNT/system32/odsygl.dll"], d)
+
+    def test_the_vpro_family_tag_matches_the_applets_disk(self):
+        inf = (REPO / "drivers/odsy/oemsetup.inf").read_text()
+        self.assertIn("TAGFILE = sgiodsy", inf)
+
+
 class Built(Tree):
     def test_the_built_tree_holds_the_hal_the_miniport_and_our_keyboard_and_no_stock_name(self):
         cd = mkoem.Cd(CD_PATHS, SYNTH_SIF)
         for d, (_, chip, _) in DIRS.items():
-            names = {"hal", "ql12160.sys", f"{chip}kbd.sys"}
+            names = {"hal", "ql12160.sys", f"{chip}kbd.sys"} | ({"bcm570x.sys", "ioc4ser.sys"} if chip == "ioc4" else {"ioc3ser.sys"})
             builds = {}
             for n in names:
                 (self.t / f"b-{d.replace('/', '-')}-{n}").write_bytes(n.encode())
@@ -122,6 +267,9 @@ class Built(Tree):
             self.assertIn("$OEM$/TEXTMODE/QL12160.SYS", got, d)
             self.assertIn("$OEM$/TEXTMODE/SINDOWS.DLL", got, d)
             self.assertIn(f"MIPS/{chip.upper()}KBD.SYS", got, d)
+            if chip == "ioc4":
+                for want in ("$OEM$/NET/BCM570X/OEMSETUP.INF", "$OEM$/NET/BCM570X/BCM570X.SYS", "$OEM$/IOC4SER/OEMSETUP.INF", "$OEM$/IOC4SER/IOC4SER.SYS"):
+                    self.assertIn(want, got, d)
             self.assertNotIn("MIPS/I8042PRT.SYS", got, d)
             merged = tomllib.loads((out / "manifest.toml").read_text())
             self.assertEqual([x["name"] for x in merged["driver"]], [f"{chip}kbd"], d)
@@ -141,7 +289,7 @@ class Checks(unittest.TestCase):
             self.assertEqual("begin_logon" in check, server, name)
             kbd = mkoem.load(REPO / d)[1]["driver"][0]["name"]
             self.assertIn(f"{kbd}: ready", markers, d)
-            count = 1 if "fuel" in name else (4 if server else 2)
+            count = 1 if "fuel" in name or "-up-" in name else (4 if server else 2)
             self.assertTrue(any(m.startswith(f"{count} System Processor") for m in markers), name)
 
 

@@ -1,0 +1,115 @@
+#!/usr/bin/env python3
+"""usage: irixfw MEDIA OUT   Copies the graphics microcode the drivers read from the user's IRIX media into an OEM tree.
+MEDIA is the unpacked IRIX install media (the tree with usr/ and var/), OUT the tree to lay over the installed system: files land under
+OUT/$$/System32 (KONA) and OUT/$$/System32/ucode (IMPACT). SGI's files are the user's and are never bundled; the digests below are the
+only part of them kept here. Exit 0 when something was copied, 1 when nothing was found, 2 for a bad argument."""
+import hashlib
+import os
+import sys
+
+HQ_BYTES = 5120 * 4
+GE_BYTES = 0xE800 * 12
+PROBE_BYTES = 0x300
+PROBE_SHA256 = "cdc447a0c759065091a0d5f85ea027f472a1d5826b2803f6c78cea9709b1b0c1"
+TABLE_BYTES = 3 * 156 * 4
+TABLE_SHA256 = "736203fa5b2641c4dcb00a461fddc669d5f158d5160b71284969dd09a8ddb801"
+# where the table sits in the IRIX 6.5.0 IP28GR432 library; other builds are found by scanning
+TABLE_OFFSET = 0x1BF9D0
+
+IMPACT_BIN = {"ge11.bin": GE_BYTES, "ge11_revB.bin": GE_BYTES, "ge11_revB_HQ4.bin": GE_BYTES,
+              "hq3.bin": HQ_BYTES, "hq3_revB.bin": HQ_BYTES, "hq3_revB_HQ4.bin": HQ_BYTES}
+IMPACT_LISTINGS = ["hq3.u", "hq3_revB.u", "hq3_revB_HQ4.u"]
+KONA_FILES = ["arm1.u", "geif.u", "ged1b.u", "ge11.u"]
+
+
+def find(root, name, under=None):
+    """The first file called `name` below root (below `under` there first), or None."""
+    for top in [os.path.join(root, under)] if under else []:
+        for d, _, files in sorted(os.walk(top)):
+            if name in files:
+                return os.path.join(d, name)
+    for d, _, files in sorted(os.walk(root)):
+        if name in files:
+            return os.path.join(d, name)
+    return None
+
+
+def window(path, size, digest, offset=None, step=4):
+    """The `size` bytes of `path` whose SHA-256 is `digest`: at `offset` first, else at any `step`-aligned offset."""
+    with open(path, "rb") as f:
+        data = f.read()
+    if offset is not None and hashlib.sha256(data[offset:offset + size]).hexdigest() == digest:
+        return data[offset:offset + size]
+    for at in range(0, len(data) - size + 1, step):
+        if hashlib.sha256(data[at:at + size]).hexdigest() == digest:
+            return data[at:at + size]
+    return None
+
+
+def read(path):
+    if not path:
+        return b""
+    with open(path, "rb") as f:
+        return f.read()
+
+
+def put(out, rel, data, report):
+    path = os.path.join(out, "$$", "System32", *rel.split("/"))
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "wb") as f:
+        f.write(data)
+    report.append("copied  " + rel)
+
+
+def run(media, out, probe_sha=PROBE_SHA256, table_sha=TABLE_SHA256):
+    report = []
+    ucode = "usr/gfx/ucode"
+    for name, size in IMPACT_BIN.items():
+        src = find(media, name, ucode)
+        data = read(src)
+        if len(data) == size and any(data):
+            put(out, "ucode/" + name, data, report)
+        else:
+            report.append("missing " + name + (" (wrong size)" if src else ""))
+    for name in IMPACT_LISTINGS:
+        src = find(os.path.join(media, ucode, "MGRAS") if os.path.isdir(os.path.join(media, ucode, "MGRAS")) else media, name)
+        data = read(src)
+        if data:
+            put(out, "ucode/MGRAS/" + name, data, report)
+        else:
+            report.append("missing MGRAS/" + name)
+    # the revision probe's program is an object inside SGI's kernel archive for the board, and the table is data in its OpenGL library
+    probe = table = None
+    for d, _, files in sorted(os.walk(media)):
+        for n in sorted(files):
+            p = os.path.join(d, n)
+            if probe is None and n.startswith("mgras") and (n.endswith(".a") or n.endswith(".o")):
+                probe = window(p, PROBE_BYTES, probe_sha)
+            if table is None and n.startswith("libGL.so"):
+                table = window(p, TABLE_BYTES, table_sha, TABLE_OFFSET)
+    for name, data in (("gevers.bin", probe), ("gltable.bin", table)):
+        if data:
+            put(out, "ucode/" + name, data, report)
+        else:
+            report.append("missing " + name)
+    for name in KONA_FILES:
+        src = find(media, name, ucode)
+        data = read(src)
+        if data:
+            put(out, name, data, report)
+        else:
+            report.append("missing " + name)
+    return report
+
+
+def main(argv):
+    if len(argv) != 3 or not os.path.isdir(argv[1]):
+        print(__doc__, file=sys.stderr)
+        return 2
+    report = run(argv[1], argv[2])
+    print("\n".join(report))
+    return 0 if any(r.startswith("copied") for r in report) else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))
