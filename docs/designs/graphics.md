@@ -514,7 +514,7 @@ an ICD (section 5.1). Still open:
   Our `<<24` stores are right only under the "fixed lanes" candidate; the start-up probe is a word write of 0x5A to the XMAP9 cursor MSB
   read back. XL24 detection and configuration are on `devices/xmap9`; iris's XL24 support and which GL pixel formats an XL8 can show are
   still unchecked (steps 3 and 7);
-- CRIME's behaviour for a little-endian CPU on wide registers, and GBE's pixel order (steps 5 and 9): the HAL's "byte-swap the 64-bit
+- CRIME's behaviour for a little-endian CPU on wide registers (steps 5 and 9; GBE's pixel order is a software expectation, `gbe::PIXEL_ORDER`): the HAL's "byte-swap the 64-bit
   doubleword" is not confirmed (crime `0073fce`, `1d14181`, `82fc697`, `d674ce4`, fixes `6a8a9da`, `967281d`). The inferred rule is lanes
   passed through (`sd` leaves the value unswapped, narrow accesses use `addr^4`), tested at run time by `ld` of the CRIME ID at +0 and `lw`
   of GBE DEVICE_ID (0x666, or 0x66060000 if reversed); the 2D fill, copy, line and push sequences are in `devices/re/de-2d-drawing.md`;

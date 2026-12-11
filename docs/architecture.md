@@ -52,7 +52,7 @@ flowchart TB
 | Boot display | The HAL's blue text screen over a per-head trait: `Newport`, the generic linear 32-bit head (RAD4), and the GBE's tiles | [hal-boot-display](designs/hal-boot-display.md) |
 | Drivers | One `.sys` per chip family, named for the device. Stock Microsoft drivers stay where they work | section 5 below; [drivers README](../drivers/README.md) |
 | Chip crates | Pure register logic over a backend trait with a recording backend, so each chip is tested on the host | [root README](../README.md#layout) |
-| Tools | `tools/build`, `tools/bootcheck`, `tools/compare`, `tools/pack`, `tools/ntdisk`, `tools/ntsetup`, `tools/status-site` (section 8) | [running.md](running.md) |
+| Tools | `tools/build`, `tools/bootcheck`, `tools/compare`, `tools/pack`, `tools/ntsetup`, `tools/status-site` (section 8) | [running.md](running.md) |
 
 The chip crates are `mc`, `ioc2`, `hpc3`, `wd33c93`, `seeq8003`, `newport`, `hal2` (audio), `ds1386`, `eeprom` (Indy and Indigo2); `crime`, `mace`, `mace-eth`, `mace-audio`, `gbe` (O2); `hub`, `bridge`, `xbow`, `ioc3`, `ioc3-eth`, `m48t35`, `rad4` (Origin); `bedrock` (IP35); `heart`, `ds1687` (Octane); `usb`, `usbhid`, `ohci`, `ps2`. The register layer is `mmio`; the R4000-class and R10000 CPU code is `mips-cpu`. `tools/lint-mmio` fails a HAL that issues raw MMIO.
 
@@ -208,7 +208,7 @@ Stock drivers are in plain type, ours in code style where they are new. "Fixture
 | O2 (IP32) | AIC-7880, stock `aic78xx.sys` | GBE and CRIME's rendering engine, `crime.sys` with `crime.dll`, 8, 16 and 32 bits | MACE PS/2, `macekbd.sys` | MACE Ethernet, `macenet.sys` (ping 10 of 10 both ways) |
 | Origin 200 | ISP1040, stock `ql10wnt.sys` | PsiTech RAD4 in PCI, `rad4.sys`, 1280x1024x32 through a Hub big window | IOC3 PS/2, `ioc3kbd.sys` | IOC3 Ethernet, `ioc3net.sys` (ping 10 of 10 both ways); `ioc3ser.sys` for COM1 |
 | Origin 2000 | ISP1040 on the BaseIO, stock `ql10wnt.sys` | RAD4-KM in the XIO PCI carrier (PCI bus 1), `rad4.sys` | IOC3 PS/2 | IOC3 Ethernet |
-| Origin 300 | ISP1040 option card in head E, stock `ql10wnt.sys` (onboard ISP12160 needs `ql12160.sys`, not built) | VGA fixture (`originfb`) in head E | a Cad Duo (an IOC3 card) in head E's option slot, or the board's USB keyboard and mouse via `usbohci.sys` (the IO-8 has no PS/2) | none yet |
+| Origin 300 | ISP1040 option card in head E, stock `ql10wnt.sys` (onboard ISP12160 needs `ql12160.sys`, not built) | VGA fixture (`bochsvga`, an emulated-device driver) in head E | a Cad Duo (an IOC3 card) in head E's option slot, or the board's USB keyboard and mouse via `usbohci.sys` (the IO-8 has no PS/2) | none yet |
 | Octane, Octane2 | ISP1040, stock `ql10wnt.sys` | VGA fixture; RAD1 and IMPACT later | IOC3 PS/2, `ioc3kbd.sys` | none |
 
 Every SGI head except the RAD4 is to get our own accelerated display DLL in place of `framebuf.dll`, with a full OpenGL ICD ([D-0033](decisions/D-0033-own-display-dll-per-head.md), [D-0036](decisions/D-0036-full-opengl-icd-on-every-head.md); nothing built), and later heads (IMPACT, VPro, InfiniteReality) draw their boot text through the `Head` trait ([graphics](designs/graphics.md), facts in [big-iron-graphics](designs/big-iron-graphics.md)). The Origin 350 needs a BCM5701 network driver; NT 4.0 MIPS ships none.
@@ -239,7 +239,7 @@ NT Setup runs unattended on one machine, the Origin 200, from the user's own NT 
 | `tools/toolchain` | Builds MIPS PE images on x86: rustc writes Microsoft MIPS COFF and the NT 3.5 SDK's `LINK32.EXE` links it under Wine |
 | `tools/bootcheck` | Boots a machine and compares the serial console and screenshots with a check file (marker lines in order, pixel-crop hashes). Every desktop check stays green on `main` ([running.md](running.md)) |
 | `tools/compare`, `tools/ip27prom-diff`, `tools/pack` | PROM rebuild proof: capture and compare device-request traces, run single functions differentially, lay a rebuilt PROM over a flash image |
-| `tools/ntdisk`, `tools/ntsetup` | Put our files into a Jazz-made disk (a shortcut that retires), and prepare the Setup CD, local source and disk |
+| `tools/ntsetup` | Prepare the Setup CD, local source and disk |
 | `tools/lint-mmio` | Fails a machine HAL that issues raw MMIO |
 | `tools/status-site` | Builds a static page of each machine's latest notebook headline and screenshot from `origin/main` |
 

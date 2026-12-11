@@ -144,7 +144,7 @@ stock PROM is not used. The target is the stock PROM plus the chain loader ([cha
 
 The disk is the Jazz-made install on the ISP1040, read by the stock `ql10wnt.sys`. The keyboard is `ioc3kbd.sys`. The
 display is `rad4.sys` on a PsiTech RAD4 in slot 5 for `origin200-desktop` (1280 by 1024, 32 bits), and QEMU's VGA card
-with `originfb.sys` for the other checks. `origin200-serial` puts `ioc3ser.sys` in place of `serial.sys`, with the IOC3's
+with `bochsvga.sys` (an emulated-device driver) for the other checks. `origin200-serial` puts `ioc3ser.sys` in place of `serial.sys`, with the IOC3's
 port B as COM1. `origin200-net` puts `ioc3net.sys` in place of the Jazz adapter's driver.
 
 ```sh
@@ -225,7 +225,7 @@ The firmware here is always devarc at reset (the proving path). It writes the Be
 configuration before it touches RAM, which a RAM disk loaded by the emulator would precede, so this board has no RAM-disk mode. The target is the stock PROM plus the chain loader, landing.
 
 The disk is the Jazz-made install behind an ISP1040 option card in head E, read by `ql10wnt.sys`. `origin300-logon` puts
-QEMU's VGA card in head E's second slot with `originfb.sys`. The IOC3 is on head F, presented to NT as PCI bus 1 in the
+QEMU's VGA card in head E's second slot with `bochsvga.sys`. The IOC3 is on head F, presented to NT as PCI bus 1 in the
 two-processor check; the one-processor logon check has no drivers on it.
 
 ```sh
@@ -264,7 +264,7 @@ merged), set as `QEMU`. The boot script runs the machine with `-M octane,x-heart
 
 The firmware is always devarc's `ip30` front-end ([devarc](../devarc/README.md)). It replaces
 the PROM at the reset vector, so the stock PROM is not used. This is the proving path; the target is a little-endian module and a rebuilt PROM, not started. The disk is the Jazz-made install on the onboard ISP1040, read by
-`ql10wnt.sys`. The keyboard is `ioc3kbd.sys` on the IOC3. The display is QEMU's VGA card with `originfb.sys` in the onboard
+`ql10wnt.sys`. The keyboard is `ioc3kbd.sys` on the IOC3. The display is QEMU's VGA card with `bochsvga.sys` in the onboard
 Bridge's slot 5. No Octane has that slot, so the card is a fixture.
 
 This is emulator only. A real Octane has no RAM at physical 0 and does not start little-endian. The route relies on two QEMU

@@ -29,7 +29,7 @@ the NEC VR5000 manual, "chips" our reading repository at `815f5956`. Design choi
 | `crime.sys` miniport and `crime.dll` display driver | mode set and drawing into the GBE tiles, CRIME's drawing engine for fills and copies; under stock `videoprt.sys` ([4.3](#4-3-display)) | new |
 | `aic78xx.sys` over `scsiport.sys`; class drivers, file systems, `videoprt`; `framebuf.dll` in Setup | SCSI and the rest | stock |
 | Setup CD and disk builder | `tools/ntsetup` and `tools/bootcheck`; lays our files over the owner's NT CD | new |
-| Ethernet (`macenet.sys`), audio (`maceaud.sys`, [audio](audio.md)), OpenGL (`crimegl.dll`); serial not built | [4.4](#4-4-serial-and-ethernet), [O2 status](../status/ip32-o2.md) | new |
+| Ethernet (`macenet.sys`, not installed by any answer set yet), audio (`maceaud.sys`, [audio](audio.md)), serial (`maceser.sys`, installed by `ip32/setup`), OpenGL (`crimegl.dll`) | [4.4](#4-4-serial-and-ethernet), [O2 status](../status/ip32-o2.md) | new |
 
 ### 1.2 Language and build
 
@@ -75,7 +75,8 @@ in/out, USB, the parallel port, power management.
 
 Established from [o2-feasibility](../research/o2-feasibility.md) (CRIME Table 3-1), the MACE spec (9.3 and
 its address figure) and the chips MACE page. Everything the boot needs is below 512 MiB, so the HAL uses KSEG1 with no TLB
-entries, as the NEC reading shows for that HAL. PCI device memory is the exception
+entries for it, as the NEC reading shows for that HAL; RAM above the first 256 MiB (the full alias at `0x40000000` plus the offset) is reached
+only through the temporary mappings the cache, zeroing and DMA code makes, which are host-tested and have not run in a guest. PCI device memory is the exception
 ([3.8](#3-8-bus-address-translation-and-pci)); the low PCI memory alias at `0x1a000000` is not used.
 
 ## 3. The HAL
@@ -230,15 +231,17 @@ after enumeration.
 | Count rate | half the pipeline clock by default (software expectation: chips `prom-r5000.md`; about 100.25 MHz on a 200 MHz part in a public boot report). Measured: zero Count and the CRIME timer (`0xB4000038`, about 66.67 MHz), wait 23496 CRIME ticks, read Count, repeat four times and average |
 | `KeQueryPerformanceCounter` | 64-bit sum of Count wraps accumulated in the clock ISR plus current Count; frequency is the measured rate |
 | `KeStallExecutionProcessor` | busy-wait on Count at the measured rate; `StallScaleFactor` is filled from the same calibration |
-| Profile | the three `Hal*ProfileInterrupt` exports succeed and do nothing; later MACE compare timer 1. The MACE timers are level-sensitive through CRIME group A, too low for the clock (MACE 7.1) |
+| Profile | `ProfileTime` runs from Count/Compare: `HalStartProfileInterrupt` arms Compare at the interval `HalSetProfileInterval` set (100 ns units, floor 100 us, default 1 ms) and the clock ISR hands each tick to `KeProfileInterrupt`; the other sources are CPU event counters and are not driven. The MACE timers are level-sensitive through CRIME group A, too low for the clock (MACE 7.1), so they are not used. Host-tested; `origin200-profile` is the Origin 200's guest check and the O2 has none |
 
 ### 3.6 R5000 cache routines
 
 The kernel has no cache instructions; all maintenance is HAL code. The R5000 has separate 32 KiB, two-way, 32-byte-line
 primary caches (the way is address bit 14, the set bits 13:5) and an optional direct-mapped secondary cache that Config.SE
 enables (VR5000 manual, chips `r5000/README.md`). **Decision: run with the secondary cache disabled.** The firmware leaves
-SE clear, the configuration tree reports none, and every routine skips it; slower and correct, and enabling it is a later
-stage. Operation codes are in the VR5000 manual's CACHE table (`0x00`, `0x01`, `0x0d`, `0x10`, `0x11` and `0x15` are the
+SE clear and the configuration tree reports none, so the HAL never enables it. The routines do look at Config: when SE is set and the size
+code says a cache is there, an index sweep also page-invalidates the secondary and a page flush invalidates its page (the code Linux's
+`sc-r5k.c` uses), and an R10000 module's two-way secondary is swept with its own way bit. That is host-tested against a recording backend and has not run
+with a secondary cache. Operation codes are in the VR5000 manual's CACHE table (`0x00`, `0x01`, `0x0d`, `0x10`, `0x11` and `0x15` are the
 ones used).
 
 | Export | What it does |
@@ -367,8 +370,8 @@ flash. The names NT writes (`LOADIDENTIFIER`, `OSLOADER`, `OSLOADPARTITION`, `OS
 Calling the firmware's `SetEnvironmentVariable` through the vector is rejected: the HAL would depend on firmware memory
 the kernel has since changed. Unknown: flash write timing, settled by a write-and-reboot test.
 
-**Remaining exports.** All 69 exist from the first build. `HalCallBios`, `HalMakeBeep`, `HalReadDmaCounter`, `HalAllocateCrashDumpRegisters` and
-the multiprocessor exports are stubs; the partition and drive-letter routines forward to the standard implementations
+**Remaining exports.** All 69 exist from the first build. `HalCallBios` and `HalMakeBeep` answer FALSE, `HalReadDmaCounter` returns 0 (the hardware has no
+counter), and the multiprocessor exports are stubs; `HalAllocateCrashDumpRegisters` hands back the adapter itself as the dump path's base; the partition and drive-letter routines forward to the standard implementations
 through `HalDispatchTable`; `KdPort*` use UART 1, polled, honouring `/BAUDRATE`.
 
 ## 4. Drivers, in install order
@@ -436,13 +439,13 @@ tiles.
 ### 4.4 Serial and Ethernet
 
 Neither is needed to install or reach the desktop. Ethernet is built: `macenet.sys`, an NDIS 3.0 miniport over `mace-eth`
-with `be64` descriptors, passes the ping check ([crates/mace-eth](../../crates/mace-eth/README.md), [O2 status](../status/ip32-o2.md)). The MACE Ethernet block is a 64-bit
+with `be64` descriptors, passed the ping check on a Jazz-made disk (2026-11-27); no answer set installs it yet, so `o2-net` is refused ([crates/mace-eth](../../crates/mace-eth/README.md), [O2 status](../status/ip32-o2.md)). The MACE Ethernet block is a 64-bit
 register set with DMA rings, not a PCI NIC (chips MACE page); the station address comes from the network controller's configuration data (observed: magnum trace, the SONIC node). The payload
 byte order is unknown.
 
-Serial is not built. Stock `serial.sys` uses registers 0 to 7 at a compile-time stride (DDK
-`SERIAL.H` `SERIAL_REGISTER_STRIDE`, default 1, baked into a shipped binary); the MACE UARTs have one register per 256
-bytes, so a new driver is needed (`ntddser.h` IOCTLs, 16550 FIFO, ISA bits 20 and 26).
+Serial is built as `maceser.sys`, under its own service beside stock `Serial`, for the second UART (COM1); the first stays the HAL's console. Stock `serial.sys`
+reads registers 0 to 7 at a compile-time stride of 1 (STOP 0x2E at the third register in the 2026-11-25 Setup run), and the MACE UARTs have one register per 256
+bytes. `ip32/setup` installs it from `cmdlines.txt`, and `o2-serial` passed three of three on 2026-12-10 (a guest run on an earlier tree).
 
 ## 5. Install path
 
@@ -499,10 +502,10 @@ development runs on four loops that need no setup:
    vvfat driver. The firmware's `OSLoadPartition` and `SystemPartition` point at it, and it holds `osloader`, `hal.dll`
    and the boot drivers, so a rebuilt HAL needs only a guest reboot. That NT's osloader reads from vvfat is inferred
    until tested. Read-only, because vvfat writes are fragile.
-2. **Offline patching.** The powered-off qcow2 is patched directly: files go in with mtools, or with guestfish or
-   ntfs-3g for NTFS, and registry hives are edited with hivex or chntpw. Each experiment gets its own qcow2 overlay, so
-   reverting is deleting the overlay. All of it runs in a container. `tools/ntsetup/refresh` does the file swap for a Setup-made disk.
-3. **Skipping setup.** The NT 4.0 MIPS install from the magnum spike
+2. **Offline patching.** The powered-off disk gets files with mtools, in a container, and each experiment its own overlay, so
+   reverting is deleting the overlay. No registry is edited offline any more: an INF does that in Setup. `tools/ntsetup/devrefresh` does the file swap for a
+   Setup-made disk and marks the disk unrecorded.
+3. **Skipping setup (retired).** Every check now boots a disk Setup made. The NT 4.0 MIPS install from the magnum spike
    ([trace note](../research/spike-magnum-arc-trace.md)) is cloned: its system and boot trees are copied,
    our HAL and drivers are swapped in, and the registry is fixed offline, so NT boots on the O2 without setup. The
    spike's disk is in local scratch, so it is copied to durable storage before this loop depends on it. That the
@@ -583,8 +586,8 @@ through the bridge model, read at every width), the DMA view (a bus-master write
 (a four-colour 2x2-tile image against the expected scan) and the CRIME error offset (read the revision, then force a bus
 error). They pass in QEMU by construction; the owner runs the same tests on hardware.
 
-**Later**, each needing its own plan: the Ethernet miniport (an ARP request and reply in QEMU's network dump), serial, a
-hardware cursor and DID overlays, secondary cache enable, profile through a MACE timer, a diskette
+**Later**, each needing its own plan: installing the Ethernet miniport from an answer set, a
+hardware cursor and DID overlays, secondary cache enable, a diskette
 route for OEM drivers, and trials on the owner's O2 (each needs the owner's agreement and a proposal).
 
 ## 8. Risks and unknowns
@@ -598,7 +601,7 @@ route for OEM drivers, and trials on the owner's O2 (each needs the owner's agre
 | 5 | What `setupdd.sys` needs beyond kernel, HAL display, keyboard and disk | settled in QEMU: `o2-setup` completes with these drivers ([O2 status](../status/ip32-o2.md)); hardware unknown | extra driver or HAL export | a Setup run on hardware |
 | 6 | GBE pixel order; shadow pass cost | pixel order a software expectation (not measured); pass cost unknown | wrong colours; slow screen | frame dump; the milestone 4 measurement |
 | 7 | `TXTSETUP.SIF` grammar and the other files that name files | settled in QEMU: `o2-setup` installs from the CD `tools/ntsetup` makes | Setup does not install | a Setup run on hardware |
-| 8 | QEMU is coherent; the secondary cache is off | limitation; choice | a missing flush is invisible | recording-backend tests; hardware |
+| 8 | QEMU is coherent; the secondary cache is left off by the HAL (its maintenance code is host-tested only) | limitation; choice | a missing flush is invisible | recording-backend tests; hardware |
 
 ## 9. Sources
 

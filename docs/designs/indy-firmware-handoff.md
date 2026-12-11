@@ -18,6 +18,7 @@ a result of the iris model.
 |---|---|---|
 | `prom_patch` option (`--prom-patch`), hash-pinned | iris `spike/indy-prom-hook` (`src/dev/prom_patch.rs`) | built, 6 unit tests |
 | The hook and its patch file | `chainload/ip22/src/hook.rs`, `chainload/ip22/mkpatch.sh` | built, 5 host tests under Unicorn (`chainload/ip22/test_hook.py`, run by `tools/build check`) |
+| The chip image | `chainload/ip22/mkchip.py` | built, 5 host tests on synthetic images; writes the patched image from the user's PROM after a SHA-256 check. Whether the stock PROM tests a checksum and which flash part holds the image are unknown |
 | Big-endian stub and layer | `chainload/ip22/src/stub.rs` (on the shared [chainload crate](../../crates/chainload/README.md)), `devarc/src/board/ip22.rs` | devarc: development only, replaced by D |
 
 The option takes a file of `offset word` lines headed by `prom-blake3 <hash>`. iris refuses any PROM image

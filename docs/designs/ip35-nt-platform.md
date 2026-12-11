@@ -355,6 +355,11 @@ mode per window: software expectation, QEMU `xbridge.rst`), so the window alloca
 device window is reached through a Bedrock big window and the PIC's memory alias (section 3.3, where the entry arithmetic is); the first option
 cards still have BARs of 1 MiB or less, and the HAL gains the big-window route when a larger card is wanted.
 
+A miniport written for the ISA bus (the CD's `cirrus.sys` and `vga.sys`) asks `HalTranslateBusAddress` for the legacy VGA ports (`0x3b0` to `0x3df`, `0x1ce`) and
+memory (`0xa0000` to `0xbffff`) with the ISA interface type. The board has no ISA bus, so the HAL answers those, and only those, as PCI addresses on the first bus that holds a
+VGA-class controller; any other ISA address is refused (unknown: whether the bridge or the IOC3 decodes other legacy ranges). On a Tezro the bus behind the PCI2050 has its own
+memory window, sized by the stage from the memory BARs of the cards behind it, in whole megabytes up to the 2 MiB one head window serves (64-bit BARs and BARs above 2 MiB are not placed), and the HAL reads that window back from the bridge.
+
 ### 4.4 Interrupts
 
 The Cause lines and IRQLs are OrigiNT's table with Bedrock sources (software expectation: Linux and OpenBSD IP35
@@ -424,6 +429,15 @@ second virtual channel, 56 barrier, 55 swap and 47:0 the physical address (**est
 are **inferred** from the XBridge's Table 88 and the byte positions under swap are unknown). Our drivers use the 32-bit window on a conventional-PCI head, as the IOC4's
 IDE driver does in IRIX. The one little-endian DMA run on the PIC model, 2026-11-30, saw the stage's ISP12160 rings arrive with their 32-bit words exchanged on QEMU `811656ae350`, because the stage keeps Device bit 19 clear under rule R; rule R's DMA half is unsettled.
 
+**Memory beyond the direct window.** A run whose pages the 2 GiB direct window does not reach is mapped through the translated window
+(PCI `0x4000_0000` upward, 4 KiB pages) with one entry per page, in every head's table because the HAL does not know which head a device is behind. An
+entry is valid (bit 0), coherent (bit 1), carries the target widget in bits 11:8 (the Bedrock's, taken from the direct-map register; the field width is
+**inferred**) and the page address in bits 47:12; the PIC's table is 1024 entries at `+0x10000` of each head (**established**, the IRIX attach clears
+them), and bit 29 of a translated address selects swap, which the HAL leaves clear. The XBridge's real table size is **unknown**, so its boards are
+held to the 512 entries the QEMU model has, and the byte order of its table keeps the existing `set_ate` approximation. The 64-bit direct form
+is not used: the IOC3, OHCI, ICE1724 and ISP12160 are 32-bit masters. `IoMapTransfer` maps as far as the free entries go and the driver maps the rest;
+`IoFlushAdapterBuffers` and `HalFreeCommonBuffer` give the entries back, and a transfer that finds none free stops the machine with HAL code 9.
+
 ### 4.7 Restart, RTC, environment and console
 
 | Item | Design |
@@ -439,6 +453,9 @@ IDE driver does in IRIX. The one little-endian DMA run on the PIC model, 2026-11
 registers 0 and 2), not as slots A and B of one interface. A processor learns its position from its own CPU number register; the local register window reaches
 the reader's own interface, so IPIs and interrupt masks go through the node-named window (`0x0180_0000 + 0x200000 * interface`). FrameMask is per
 processor and is written on each. Device interrupts are enabled for the first processor only.
+
+**Done on the Origin 350** (QEMU, not hardware): four processors under NT 4.0 Server (`origin350-mp-prom-desktop-server`) and two under Workstation, its licence limit
+([Origin 350 status](../status/ip35-origin-350.md)). The Onyx 350's four-processor check has not been run.
 
 OrigiNT's design, with the Bedrock's four CPU slots per node. The `origin300` machine needs at least two CPUs and
 `origin350` four (observed, IP35 spike), so every stage parks the others from the start: devarc reads the Bedrock CPU
@@ -559,7 +576,7 @@ Each port's RS-232 mode is a general-purpose pin (4 to 7 for ports 0 to 3) the d
 Linux and IRIX). The input clock should come from the PIC's Control bits 5:4 (section 4.9; RE-10), not from the IOC4. Acceptance is replan work area C's: a 4 KiB
 pattern both ways at 9600 and 115200 baud on each port.
 
-Built (2026-11-28): `ioc4ser.sys` takes UART 1 as COM1 on the shared `serialport` core, polled as above. It sets UART 1's transceiver pin to RS-232 and, for now, takes the clock from the IOC4's `+0x24` bit 0 as OpenBSD does, because the HAL does not yet hand the PIC's speed field to drivers. Only the load-time loopback has run, on QEMU's Origin 350 and Tezro; the pattern transfer has not, and ports 2 and 3 are not claimed.
+Built (2026-11-28): `ioc4ser.sys` takes UART 1 as COM1 on the shared `serialport` core, polled as above. It sets UART 1's transceiver pin to RS-232 and, for now, takes the clock from the IOC4's `+0x24` bit 0 as OpenBSD does, because the HAL does not yet hand the PIC's speed field to drivers. Load-time loopback has run on QEMU's Origin 350 and Tezro. The 4 KiB pattern went both ways on the Origin 350 (`origin350-serial`, QEMU, 2026-12-06); the Tezro has no data run, and ports 2 and 3 are not claimed.
 
 ### 5.4 Network
 

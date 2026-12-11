@@ -15,6 +15,8 @@ general USB stack in Rust, with the Origin 300's keyboard and mouse as its first
         +-- usbhid   boot keyboard and mouse: reports to scan code set 1 events and buttons
         +-- usb      descriptors, standard and hub requests, the bus walk, hubs behind hubs
         +-- ohci     OpenHCI 1.0a: registers, HCCA, EDs and TDs, root hub, one pool of DMA memory
+  usbehci.sys  ----- the same, over ehci: EHCI 0.95 for the NEC card's high speed function, full and low speed devices left to its OpenHCI companions
+        +-- ehci     queue heads and qTDs, split transactions behind a high speed hub, the legacy hand-off
 ```
 
 Each box is a host-tested crate except the top two, which are NT glue. A crate sees only the one below it through
@@ -27,7 +29,9 @@ That is how EHCI, UHCI or a different class driver slot in later without touchin
 | `crates/ohci` | controller reset and hand-off, lists, control and interrupt transfers, root hub | a software OpenHCI written from the specification (`ohci/src/sim.rs`), over the simulated topology |
 | `crates/usb` | `Setup`, descriptor parsing, `Bus::scan_root` (debounce, reset, address, configure, hub walk) | `usb::sim`: a root hub, keyboard, mouse and hubs, at transfer level |
 | `crates/usbhid` | boot protocol binding, keyboard and mouse report parsing, HID usage to set 1 | report tables, and end to end through the controller simulation |
-| `drivers/usbohci` | `usbohci.sys`: finds the controller, maps it, builds the pool, runs the bus walk, feeds `ps2port` | boot check `origin300-usb` |
+| `crates/ehci` | EHCI controller for the NEC uPD720101's high speed function: legacy hand-off, schedules, control and interrupt transfers, split transactions | a software EHCI in the crate's tests; never run on a guest |
+| `drivers/usbohci` | `usbohci.sys`: finds the controller, maps it, builds the pool, runs the bus walk, feeds `ps2port` | boot check `origin300-usb` (refused until the stage names the USB nodes) |
+| `drivers/usbehci` | `usbehci.sys`: the same for the EHCI function; must start after `usbohci.sys` | none: `onyx350-usb` is refused for want of the function's BAR size and HCCPARAMS |
 
 ## 2. Binary names (ruling 2: device name in 8.3 form; the owner named `usbohci.sys` on 2026-11-26)
 
@@ -45,9 +49,12 @@ a prefix flag and a break flag, and mouse buttons and movement) and skips the PS
 `Chip::events` and `usbhid` produces the events, so no scan code translator is needed for USB and the PS/2 path is
 unchanged in behaviour (the images differ after the change; `origin200-desktop` is the check).
 
-Not done: LEDs (SET_REPORT), key repeat (a PS/2 keyboard repeats a held key itself and the class driver does not; a USB
-keyboard reports only changes, so a held key does not repeat until the driver repeats it from its poll), wheel and extra
-buttons (boot protocol only), and hot-plug after start-up.
+A USB keyboard reports only changes, so `usbhid` repeats a held key from the poll at the typematic rate and delay the class driver set (a PS/2
+keyboard repeats itself), and sends the lock LEDs as a boot-keyboard output report (SET_REPORT); a hot-plugged keyboard gets the LEDs too. The
+mouse's fourth report byte is the wheel, a signed count positive away from the user, which `ps2port` hands the class driver as `MOUSE_WHEEL` with
+the count in units of 120; that NT 4.0 acts on it is a software expectation. Hot-plug is a rescan from a system work item after the poll sees a
+root-port change (every poll) or a hub change (about once a second), with release events queued for what left. All of it is host-tested over the
+controller simulations; none of it has run in a guest. Extra buttons stay unhandled (boot protocol only), and no report descriptor is parsed.
 
 ## 4. DMA and byte order
 
@@ -92,9 +99,8 @@ desktop over it.
 
 ## 8. Later
 
-EHCI (the Fuel and Tezro may carry a USB 2.0 controller; unknown) and UHCI behind the same `HostController` trait; bulk
-transfers in `ohci` (ED and list code exists for the control list and carries over); mass storage; hot-plug (a
-work item that re-walks a port when the root hub reports a change); several controllers.
+UHCI behind the same `HostController` trait; bulk transfers in `ohci` and `ehci` (ED and list code exists for the control list and carries over);
+mass storage; several OpenHCI controllers' sharing of one hub walk. EHCI and hot-plug are built (section 3 and `crates/ehci`), not run in a guest.
 
 ## 9. What reverse engineering answered, and what is still open
 
@@ -177,5 +183,6 @@ From `chips` `platforms/ip35/usb-ohci.md` and `software/kernel/ip35/usb-ohci-dri
 ## 11. Status
 
 2026-11-25: `origin300-usb` passes on QEMU's `origin300` (see the [IP35 notebook](../notebooks/ip35.md#2026-11-25)), and again after the specification check of section 10 (four fixes, IRIX's start-up adopted in part). 43 host tests pass.
-Open: the interrupt route and DMA swap settings (section 9), real hardware (never run), key repeat, hot-plug, bulk and mass
-storage, EHCI and UHCI, the Fuel and Tezro. The `ioc3kbd.sys` image is no longer byte-identical after the `ps2port` change; `origin200-desktop` passes with it.
+Built since, host-tested and not run in a guest: key repeat, LEDs, the wheel, hot-plug, EHCI and `usbehci.sys`.
+Open: the interrupt route and DMA swap settings (section 9), real hardware (never run), bulk and mass
+storage, UHCI, the Fuel and Tezro. The `ioc3kbd.sys` image is no longer byte-identical after the `ps2port` change; `origin200-desktop` passes with it.

@@ -167,7 +167,7 @@ addresses alike, and a pointer into the page it wires itself (`ip27/hal/src/wire
 What it costs, and what it does not do:
 
 - **User-mode device mappings stop working.** `VideoPortMapMemory` with a process handle goes through `ZwMapViewOfSection`
-  and builds ordinary PTEs. `originfb.sys` takes the system-space path only, and `framebuf.dll` under it draws through the
+  and builds ordinary PTEs. `originfb.sys` (now `bochsvga.sys`) takes the system-space path only, and `framebuf.dll` under it draws through the
   kernel's pointer.
 - A driver that calls `MmMapIoSpace` on a translated address without testing the returned address space breaks (`serial.sys`
   and `vga.sys` are unchecked). `originkbd.sys` is ours and tests it.
@@ -449,8 +449,8 @@ display: `s3.sys` is out (it imports `VideoPortInt10` and `VideoPortScanRom`, an
 (**observed**). `vga.sys` was tried before any new miniport: it is on the media, imports no `Int10`, only port,
 register and `VideoPortMapMemory` calls and `VideoPortSetTrappedEmulatorPorts` (**observed**, review), and setup's loader
 names it already. QEMU's `VGA` decodes I/O `0x3c0` and memory `0xa0000`, reachable through two device windows (B7). **Observed: it does not work**: `vga.sys` made 44 port accesses and set no mode. The fallback is built:
-`ip27/video` is `originfb.sys`, a miniport for the same card's Bochs VBE interface (frame buffer in BAR0, 16-bit mode
-registers in BAR2 at `0x500`, no legacy port) under stock `videoprt.sys` and `framebuf.dll`, one mode, 800x600 at 16 bits.
+`drivers/bochsvga` is `bochsvga.sys` (first written as `originfb.sys` under `ip27/video`), a miniport for the same card's Bochs VBE interface (frame buffer in BAR0, 16-bit mode
+registers in BAR2 at `0x500`, no legacy port) under stock `videoprt.sys` and `framebuf.dll`. The first version had one mode, 800x600 at 16 bits, the size of a 1 MiB device window; the current one offers every mode the card and its 16 MiB BAR0 allow, through the HAL's big-BAR path (not yet run on a guest).
 QEMU needs two writes the BIOS does on a PC, both in BAR2: VGA attribute index bit 5 (`0x3c0` at `+0x400`), without which it
 draws nothing, and the frame buffer's byte order (`+0x604`, `0x1e1e1e1e`), which it otherwise takes from the target, so that
 every pixel came out byte-swapped. The logon screen appears on the Origin 200 and on the one-node Origin 2000.

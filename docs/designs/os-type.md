@@ -128,7 +128,7 @@ Design, with the facts each route rests on. Every route writes `os_type` in NVRA
 
 - **First: the Origins.** Their CPU PROM rebuilds are complete, so the ship-build row, the early check, the shortcuts and the override go into the IP27 and IP35 rebuilds, with the HAL's row writes.
 - **The O2.** Its rebuild is complete too. There the row only records the choice and prints the module instruction. Built 2026-12-06 in the ship build of both byte orders and run on the model by `o2-prom-dualboot` ([windo2 notebook](../notebooks/windo2.md)); the check has no IRIX boot yet.
-- **The Indy and Indigo2** wait for their PROM rebuilds.
+- **The Indy and Indigo2.** The Indy's table byte, checksum, EEPROM write and restart are in `ip22/prom/src/ostype.rs` and the HAL's `ip22/hal/src/ostype.rs`, with host tests (not run in a guest). Nothing in the PROM calls it yet, because there is no little-endian Indy PROM, so the feature's image is the stock one. The Indigo2's store is still unknown.
 - **The Octane** gets the one-line refusal.
 
 ## 10. Open, and checkable on the model

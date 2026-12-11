@@ -19,7 +19,7 @@ The rule of this page is **real hardware paths, not CPU rendering**. The mirror 
 | Modes? | One: the monitor code's 1280x1024. Depth is a per-window mapper setting; 8 bits first. Code 6 (1024x768) is refused, as IRIX's kernel does. | established that the kernel refuses code 6; modes beyond the monitor code's: none, per [D-0034](../decisions/D-0034-modes-from-cited-sources-and-run-time-video-formats.md) |
 | Bench | iris's Indigo2 (windy's IP22 path, which has no desktop run yet). No Indigo model exists. Nothing can be tested on real hardware: our only SGI machines are an Origin 350, an Octane2 and an O2. | iris models XZ and Extreme per [windigo](windigo-nt-platform.md) section 5.4, not re-checked here |
 
-What blocks what: the text head waits for the data hand-over (5.2) and the revision-4 start-up facts (GR2-2). D1 waits for nothing else. D2 and the ICD wait for GR2-3 to GR2-6.
+What blocks what: the text head is written and hands over through the stub (section 5.2); it waits for a run and for the revision-4 start-up facts of the Indy and Indigo2 kernels (GR2-2). D1 waits for nothing else. D2 and the ICD wait for GR2-3 to GR2-6.
 
 ## 2. Rules, sources, and what was not opened
 
@@ -90,7 +90,7 @@ The microcode is one pair for all of them: IRIX 6.5's `usr/gfx/ucode` holds one 
 | Layer | Image or crate | State today |
 |---|---|---|
 | Register definitions | `crates/gr2-defs`: the gr2 repository's `generated/rust` (`hq2`, `ge7`, `re3`, `xmap5`, `vc1_express`, `clock`, `bt457`, `bt475`), pinned by `PIN` like `crates/crime-defs`, checked by `tools/defs-pin check` | new. The generated crate has no FIFO slot table, so the token catalogue is a gap in G6 |
-| Chip crate | `crates/gr2`: probe decode, bring-up sequence, microcode loaders and image checker, FIFO flow control, token encoders, the text head (`hal_display::Head`) and the 2D head (`gdi_core::Chip`) | built and host-tested except the text head, which is not written (the start exists as data, `TEXT_START`). The 2D head fills solid 8-bit colours and pushes runs, and declines copies, glyphs and the pointer |
+| Chip crate | `crates/gr2`: probe decode, bring-up sequence, microcode loaders and image checker, FIFO flow control, token encoders, the text head (`hal_display::Head`) and the 2D head (`gdi_core::Chip`) | built and host-tested, text head included (`text`, `handover`: files checked, reset, lane probe, probe, timing set by monitor; `display`: the stage's description of the files). The HAL builds the head (`ip22/hal` `express.rs`); no board or model has run it. The 2D head fills solid 8-bit colours and pushes runs, and declines copies, glyphs and the pointer |
 | Miniport | `drivers/gr2` builds `gr2.sys`, a VideoPort miniport | not written: waits on the port-core crate and the microcode hand-over. The request code and two-word reply the DLL sends are defined in `gr2-dll` and unchecked against a miniport |
 | Display DLL | `drivers/gr2-dll` builds `gr2.dll` on `gdi-core` plus `crates/gr2` | code-complete, links, never run; `glesc::CPU_ONLY` is its one pixel format |
 | OpenGL ICD | `drivers/gr2-gl` builds `gr2gl.dll` on `gl-core` plus a Gr2 back end | code-complete, links, never run; it is `gl-core`'s CPU rasteriser as `newport-gl` is, with no Gr2 back end yet |
@@ -143,6 +143,8 @@ How the bytes reach the HAL, the miniport and the DLL is a design choice. Three 
 - **A.** The ARC stage reads the files from the NT disk into firmware-permanent memory and describes them in the display node's configuration data (base, size, hash), as the Newport shadow's base is passed today. One mechanism for the HAL (before any driver), the miniport and the DLL, and no file API in any of them. It holds about 0.7 MiB for the system's life, and the ARC stage must read the partition (it already does for the loader).
 - **B.** The display DLL loads a resource-only image with `EngLoadModule` and `EngFindResource` and passes it to the miniport by IOCTL. No permanent memory. Whether NT 4.0's `winddi.h` has those calls is **unverified** here, and the HAL still needs the console pair by route A.
 - **C.** The miniport reads the registry. Values of 600 KiB, and VideoPort offers no file API.
+
+**Built for the Indy and Indigo2: the stub, not the ARC stage, reads the files.** It stages four optional volume-header files (`gr2hq2`, `gr2ge7`, `gr2t60`, `gr2t72`) beside the environment seed, so the HAL has them before any file system, and the stage describes them in a version 2 display block. Disk preparation must put them in the volume header; `tools/ntsetup/irixfw` does not yet cut them from the user's media.
 
 **Choice: route A for the console pair, the timing image and the clock bytes, and for the full pair unless the kit shows B works.** The HAL needs the first three before any driver can load, so the mechanism must exist for them anyway. It is the same one IMPACT (host-interface microcode if needed), VPro and InfiniteReality (four firmware files) need, so it is a shared piece (section 10).
 
