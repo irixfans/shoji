@@ -3,10 +3,14 @@
 MEDIA is the unpacked IRIX install media (the tree with usr/ and var/), OUT the tree to lay over the installed system: files land under
 OUT/$$/System32 (KONA) and OUT/$$/System32/ucode (IMPACT and VPro). With VH, the Express board's console microcode and VC1 timing files (gr2hq2,
 gr2ge7, gr2t60, gr2t72) are written there for the Indy and Indigo2 disk's volume header, where the stub stages them for the HAL. SGI's files
-are the user's and are never bundled; the digests below are the only part of them kept here. Exit 0 when something was copied, 1 when
+are the user's and are never bundled; the digests below are the only part of them kept here. The VPro's `.vfo` modes become OUT/ODSYMODE.INF, which the OEM
+tree's CMDLINES.TXT runs, through the odsy-modes tool (ODSY_MODES names it, else it is looked for on PATH). Exit 0 when something was copied, 1 when
 nothing was found, 2 for a bad argument."""
+import glob
 import hashlib
 import os
+import shutil
+import subprocess
 import sys
 
 HQ_BYTES = 5120 * 4
@@ -96,7 +100,25 @@ def put(out, rel, data, report):
     report.append("copied  " + rel)
 
 
-def run(media, out, probe_sha=PROBE_SHA256, table_sha=TABLE_SHA256, array=(ARRAY_BYTES, ARRAY_SHA256, ARRAY_PREFIX), xform=(XFORM_BYTES, XFORM_SHA256)):
+def vpro_modes(media, out, report, tool=None):
+    """OUT/ODSYMODE.INF from the media's VPro video format files, which sets the registry value odsy.sys offers its extra modes from."""
+    vofs = sorted(glob.glob(os.path.join(media, "usr", "gfx", "ucode", "ODSY", "vof", "*.vfo")))
+    tool = tool or os.environ.get("ODSY_MODES") or shutil.which("odsy-modes")
+    if not vofs:
+        report.append("missing ODSYMODE.INF (no .vfo files under usr/gfx/ucode/ODSY/vof)")
+    elif not tool:
+        report.append("missing ODSYMODE.INF (odsy-modes is not on PATH; set ODSY_MODES)")
+    else:
+        inf = os.path.join(out, "ODSYMODE.INF")
+        os.makedirs(out, exist_ok=True)
+        r = subprocess.run([tool, "--inf", inf] + vofs, capture_output=True, text=True)
+        if r.returncode == 0 and os.path.exists(inf):
+            report.append("copied  ODSYMODE.INF (" + str(len(vofs)) + " files read)")
+        else:
+            report.append("missing ODSYMODE.INF (odsy-modes found no mode it can set)")
+
+
+def run(media, out, probe_sha=PROBE_SHA256, table_sha=TABLE_SHA256, array=(ARRAY_BYTES, ARRAY_SHA256, ARRAY_PREFIX), xform=(XFORM_BYTES, XFORM_SHA256), modes_tool=None):
     report = []
     ucode = "usr/gfx/ucode"
     for name, size in IMPACT_BIN.items():
@@ -142,6 +164,7 @@ def run(media, out, probe_sha=PROBE_SHA256, table_sha=TABLE_SHA256, array=(ARRAY
             put(out, "ucode/" + name, data, report)
         else:
             report.append("missing " + name)
+    vpro_modes(media, out, report, modes_tool)
     for name in KONA_FILES:
         src = find(media, name, ucode)
         data = read(src)

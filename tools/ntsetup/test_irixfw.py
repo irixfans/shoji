@@ -53,7 +53,8 @@ class Irixfw(unittest.TestCase):
 
     def test_every_file_lands_under_the_service_directories(self):
         rep, files, data = self.run_tool(media)
-        self.assertFalse([r for r in rep if r.startswith("missing")], rep)
+        # the modes INF needs .vfo files and the odsy-modes tool, which the next tests give it
+        self.assertFalse([r for r in rep if r.startswith("missing") and "ODSYMODE.INF" not in r], rep)
         self.assertIn("$$/System32/ucode/hq3_revB_HQ4.bin", files)
         self.assertIn("$$/System32/ucode/MGRAS/hq3_revB_HQ4.u", files)
         self.assertIn("$$/System32/arm1.u", files)
@@ -94,6 +95,30 @@ class Irixfw(unittest.TestCase):
         self.assertIn("missing buzz_xform.bin", rep)
         self.assertNotIn("$$/System32/ucode/buzz_ucode.bin", files)
         self.assertNotIn("$$/System32/ucode/buzz_xform.bin", files)
+
+    def test_vfo_files_go_to_the_modes_tool_and_its_inf_lands_at_the_tree_root(self):
+        import os
+        import stat
+
+        def build(root):
+            media(root)
+            put(root, "usr/gfx/ucode/ODSY/vof/b.vfo", b"b")
+            put(root, "usr/gfx/ucode/ODSY/vof/a.vfo", b"a")
+            tool = pathlib.Path(root) / "fake-odsy-modes"
+            tool.write_text('#!/bin/sh\n[ "$1" = --inf ] || exit 2\nshift\nout=$1\nshift\nprintf "%s\\n" "$@" | sed "s,.*/,," > "$out"\n')
+            tool.chmod(tool.stat().st_mode | stat.S_IXUSR)
+            self.tool = str(tool)
+
+        with tempfile.TemporaryDirectory() as m, tempfile.TemporaryDirectory() as o:
+            build(m)
+            rep = irixfw.run(m, o, sha(PROBE), sha(TABLE), (len(ARRAY), sha(ARRAY), irixfw.ARRAY_PREFIX), (len(XFORM), sha(XFORM)), modes_tool=self.tool)
+            self.assertIn("copied  ODSYMODE.INF (2 files read)", rep)
+            self.assertEqual((pathlib.Path(o) / "ODSYMODE.INF").read_text().split(), ["a.vfo", "b.vfo"])
+
+    def test_without_the_tool_or_the_files_the_inf_is_reported_missing(self):
+        rep, files, _ = self.run_tool(media)
+        self.assertIn("missing ODSYMODE.INF (no .vfo files under usr/gfx/ucode/ODSY/vof)", rep)
+        self.assertNotIn("ODSYMODE.INF", files)
 
     def test_the_real_digests_are_the_published_ones_and_the_prefix_is_the_first_record(self):
         self.assertTrue(irixfw.ARRAY_SHA256.startswith("9955bc1b") and irixfw.ARRAY_SHA256.endswith("9133"))

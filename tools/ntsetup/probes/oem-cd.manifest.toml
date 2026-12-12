@@ -26,6 +26,10 @@ source = "inf/autologn.inf"
 dest = "$OEM$/KBDPORT.INF"
 source = "inf/kbdport.inf"
 
+[[file]]
+dest = "$OEM$/WELCOME.INF"
+source = "inf/welcome.inf"
+
 # Text mode gives the service the pointer entry's group, and inf/kbdport.inf sets Keyboard Port
 [[driver]]
 name = "ioc3kbd"

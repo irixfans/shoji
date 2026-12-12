@@ -43,7 +43,7 @@ SER = {n: [f"$OEM$/{n.upper()}/{n.upper()}.SYS", f"$OEM$/{n.upper()}/OEMSETUP.IN
 EXTRA = {"ip27/setup-onyx2": ["$OEM$/AUTOLOGN.INF", "$OEM$/CMDLINES.TXT", "MIPS/KONA.DLL", "MIPS/KONA.SYS"] + NET,
          "ip22/setup": ["$OEM$/$$/SYSTEM32/NEWPTGL.DLL", "$OEM$/CMDLINES.TXT", "$OEM$/NEWPTGL.INF", "MIPS/NEWPORT.DLL", "MIPS/NEWPORT.SYS", *SER["sccser"], *SEEQ],
          "ip32/setup": ["$OEM$/CMDLINES.TXT", "$OEM$/$$/SYSTEM32/CRIMEGL.DLL", "$OEM$/KBDPORT.INF", "$OEM$/OPENGL.INF", "MIPS/CRIME.DLL", "MIPS/CRIME.SYS", "MIPS/MACEKBD.SYS", *SER["maceser"], *MACENET],
-         "ip35/setup": ["$OEM$/AUTOLOGN.INF", "$OEM$/CMDLINES.TXT", "$OEM$/KBDPORT.INF", "MIPS/IOC3KBD.SYS"],
+         "ip35/setup": ["$OEM$/AUTOLOGN.INF", "$OEM$/CMDLINES.TXT", "$OEM$/KBDPORT.INF", "$OEM$/WELCOME.INF", "MIPS/IOC3KBD.SYS"],
          "ip35/setup-server": ["$OEM$/CMDLINES.TXT", "$OEM$/KBDPORT.INF", "MIPS/IOC3KBD.SYS"]}
 IOC3KBD = ["$OEM$/CMDLINES.TXT", "$OEM$/KBDPORT.INF", "MIPS/IOC3KBD.SYS"]
 EXTRA.update({d: NET + IOC3KBD + SER["ioc3ser"] for d in LAYOUTS if d.startswith("ip27/") and d != "ip27/setup-onyx2"})
@@ -522,6 +522,23 @@ class Bench(Tree):
         # the guard: a disk whose check left no batch file must not show a missing-file box at logon
         self.assertIn("if exist D:\\BENCH.BAT call D:\\BENCH.BAT", text)
 
+    def test_the_facts_batch_goes_to_the_system_root_and_the_inf_starts_it_from_there(self):
+        out = self.built("ip32/setup")
+        bat = (HERE / "bench/facts.bat").read_bytes()
+        self.assertEqual((out / "cd/$OEM$/$$/FACTS.BAT").read_bytes(), bat)
+        self.assertEqual((out / "ls/$$/FACTS.BAT").read_bytes(), bat)
+        inf = (out / "ls/BENCH.INF").read_text()
+        # %SystemRoot% is expanded by cmd, so the value holds on a disk whose letters shift; the guard keeps a missing file quiet
+        self.assertIn('"Facts",0,"cmd /c if exist %SystemRoot%\\FACTS.BAT call %SystemRoot%\\FACTS.BAT"', inf)
+        m = tomllib.loads((out / "manifest.toml").read_text())
+        facts = next(f for f in m["file"] if f["dest"] == "$OEM$/$$/FACTS.BAT")
+        self.assertEqual((facts["sha256"], facts["installed"]), (mkoem.sha(HERE / "bench/facts.bat"), ["D:/WINNT/FACTS.BAT"]))
+
+    def test_a_tree_without_bench_has_no_facts_batch(self):
+        out = self.t / "plain"
+        mkoem.build(REPO / "ip32/setup", out, fake_builds(self.t, "ip32/setup"))
+        self.assertFalse((out / "cd/$OEM$/$$/FACTS.BAT").exists())
+
     def test_the_built_manifest_hashes_both_new_files_and_the_derived_cmdlines(self):
         out = self.built("ip35/setup")
         m = tomllib.loads((out / "manifest.toml").read_text())
@@ -657,6 +674,40 @@ class Overlay(Tree):
         self.assertEqual(self.verify(), ["MIPS/I8042PRT.SYS is a Microsoft file and differs from the CD's"])
 
 
+class WelcomeOff(unittest.TestCase):
+    """The IMPACT trees turn the Welcome box off: Explorer starts the Run values (bench, facts) only after it closes."""
+
+    def test_the_impact_trees_ship_and_run_an_inf_that_sets_tips_show_to_zero(self):
+        for d in ("ip30/setup", "ip27/setup-impact"):
+            m = mkoem.load(REPO / d)[1]
+            self.assertIn({"dest": "$OEM$/WELCOME.INF", "source": "inf/welcome.inf"}, m["file"], d)
+            self.assertIn("128 .\\WELCOME.INF", (REPO / d / "cmdlines.txt").read_text(), d)
+            self.assertIn('Explorer\\Tips","Show",0x00010001,0', (REPO / d / "inf/welcome.inf").read_text(), d)
+
+    def test_every_ip35_tree_that_logs_on_by_itself_does_the_same(self):
+        trees = [d for d in sorted((REPO / "ip35").glob("setup*")) if any(f["dest"] == "$OEM$/AUTOLOGN.INF" for f in mkoem.load(d)[1]["file"])]
+        self.assertGreater(len(trees), 10)
+        for d in trees:
+            self.assertIn({"dest": "$OEM$/WELCOME.INF", "source": "inf/welcome.inf"}, mkoem.load(d)[1]["file"], d.name)
+            self.assertIn("128 .\\WELCOME.INF", (d / "cmdlines.txt").read_text(), d.name)
+            self.assertIn('Explorer\\Tips","Show",0x00010001,0', (d / "inf/welcome.inf").read_text(), d.name)
+
+
+class IcdRegistered(unittest.TestCase):
+    """The IMPACT trees install the OpenGL ICD and register it under the display driver's name, as the O2's tree does for crime."""
+
+    def test_the_impact_trees_ship_the_icd_and_an_inf_that_registers_it(self):
+        for d in ("ip30/setup", "ip27/setup-impact"):
+            m = mkoem.load(REPO / d)[1]
+            files = {f["dest"]: f for f in m["file"]}
+            self.assertEqual(files["$OEM$/$$/SYSTEM32/MGRASGL.DLL"]["source"], "build:mgrasgl.dll", d)
+            self.assertEqual(files["$OEM$/$$/SYSTEM32/MGRASGL.DLL"]["installed"], ["D:/WINNT/system32/mgrasgl.dll"], d)
+            self.assertEqual(files["$OEM$/OPENGL.INF"]["source"], "inf/opengl.inf", d)
+            self.assertIn("128 .\\OPENGL.INF", (REPO / d / "cmdlines.txt").read_text(), d)
+            self.assertIn('OpenGLDrivers","mgras",0,"mgrasgl"', (REPO / d / "inf/opengl.inf").read_text(), d)
+            self.assertIn('name = "mgras"\nexpect = "mgrasgl"', (REPO / d / "installed.toml").read_text(), d)
+
+
 class CdFixture:
     """A small CD of Microsoft's names, the CD built over it, and mkiso.sh run on it."""
 
@@ -766,7 +817,7 @@ class DriverCd(CdFixture, Drivers):
         self.assertIn("mkoem: verify: ok", r.stdout)
         got, was = mkoem.iso_files(self.new), mkoem.iso_files(self.iso)
         self.assertEqual(sorted(p for p in got if p not in was), ["$OEM$/AUTOLOGN.INF", "$OEM$/CMDLINES.TXT", "$OEM$/KBDPORT.INF", "$OEM$/TEXTMODE/SINDOWS.DLL", "$OEM$/TEXTMODE/SINDOWS.TAG", "$OEM$/TEXTMODE/TXTSETUP.OEM",
-                                                                   "MIPS/IOC3KBD.SYS", "MIPS/WINNT.SIF"])
+                                                                   "$OEM$/WELCOME.INF", "MIPS/IOC3KBD.SYS", "MIPS/WINNT.SIF"])
         self.assertEqual(sorted(p for p in was if got[p] != was[p]), ["MIPS/TXTSETUP.SIF"])
         new = mkoem.iso_read(self.new, "MIPS/TXTSETUP.SIF")
         self.assertTrue(sifedit.added_only(mkoem.iso_read(self.iso, "MIPS/TXTSETUP.SIF"), new))

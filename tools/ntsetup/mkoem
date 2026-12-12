@@ -2,7 +2,8 @@
 """usage: mkoem build SRC OUT --cd NT.iso [--build NAME=PATH]... [--build-dir DIR]   assembles one machine's OEM tree from SRC/manifest.toml
        mkoem build ... --sysbench                   with --bench, also puts bench/sysbench.inf in the tree and runs it from CMDLINES.TXT: a Run value for %SystemRoot%\\SYSBENCH.BAT
        mkoem build ... --crash-dump                 with --bench, also puts bench/dumpon.inf in the tree and runs it from CMDLINES.TXT: the crash dump and automatic restart on
-       mkoem build ... --bench                      also puts bench/bench.inf in the tree and runs it from CMDLINES.TXT (made if SRC has none): a Run value for D:\\BENCH.BAT
+       mkoem build ... --bench                      also puts bench/bench.inf in the tree and runs it from CMDLINES.TXT (made if SRC has none): a Run value for D:\\BENCH.BAT and one for
+                                                    %SystemRoot%\\FACTS.BAT, which bench/facts.bat makes in the tree as $OEM$\\$$\\FACTS.BAT
        mkoem lint SRC [--cd NT.iso] [--bench]      checks SRC's answer file, txtsetup.oem, cmdlines.txt and names; with the CD, also stock names and identifiers
        mkoem verify OUT/manifest.toml --cd NT.iso --overlay SETUP.iso [--tolerate PREFIX]...   checks the overlay CD is the user's CD plus the manifest
 
@@ -53,6 +54,8 @@ COMPUTER_NAME = re.compile(r"SGI [A-Za-z0-9][A-Za-z0-9 ]* \(IP\d+\)( Multiproces
 # the bench tree's INF: sets the Run value that starts D:\BENCH.BAT, so a check needs no hive edit to run its program
 BENCH_INF = pathlib.Path(__file__).resolve().parent / "bench" / "bench.inf"
 BENCH_RUN = '"rundll32 setupapi,InstallHinfSection DefaultInstall 128 .\\BENCH.INF"'
+# the batch the bench INF's Facts Run value starts at every logon: it writes FACTS.TXT (see tools/bootcheck), and lands in %SystemRoot% through $OEM$\\$$
+BENCH_FACTS = pathlib.Path(__file__).resolve().parent / "bench" / "facts.bat"
 # the crash-dump check's INF: turns the crash dump and the automatic restart on, which Setup leaves off, so no hive is edited afterwards
 CRASHDUMP_INF = pathlib.Path(__file__).resolve().parent / "bench" / "dumpon.inf"
 CRASHDUMP_RUN = '"rundll32 setupapi,InstallHinfSection DefaultInstall 128 .\\DUMPON.INF"'
@@ -389,7 +392,7 @@ def lint_disks(setup, family):
 
 
 def with_bench(src, manifest, crashdump=False, sysbench=False):
-    """(manifest, cmdlines text) for a bench tree: the manifest with BENCH.INF added and CMDLINES.TXT (the tree's, or a new one) as the second value says,
+    """(manifest, cmdlines text) for a bench tree: the manifest with BENCH.INF and FACTS.BAT (which the INF's Facts Run value starts) added and CMDLINES.TXT (the tree's, or a new one) as the second value says,
     which is the tree's own text with the line that runs BENCH.INF after its last command. With CRASHDUMP, DUMPON.INF is added and run after it, and with SYSBENCH, SYSBENCH.INF."""
     files = [dict(f) for f in manifest.get("file", [])]
     cmd = next((f for f in files if f["dest"] == OEM + "CMDLINES.TXT"), None)
@@ -406,6 +409,7 @@ def with_bench(src, manifest, crashdump=False, sysbench=False):
     else:
         files.append({"dest": OEM + "CMDLINES.TXT", "source": "bench:cmdlines.txt"})
     files.append({"dest": OEM + "BENCH.INF", "source": "bench:bench.inf"})
+    files.append({"dest": OEM + "$$/FACTS.BAT", "source": "bench:facts.bat", "installed": ["D:/WINNT/FACTS.BAT"]})
     if crashdump:
         files.append({"dest": OEM + "DUMPON.INF", "source": "bench:dumpon.inf"})
     if sysbench:
@@ -461,6 +465,8 @@ def build(src, out, builds, cd=None, build_dir=None, drivers_dir=DRIVERS, bench=
             origin = pathlib.Path(builds[s[6:]])
         elif s == "bench:bench.inf":
             origin = BENCH_INF
+        elif s == "bench:facts.bat":
+            origin = BENCH_FACTS
         elif s == "bench:dumpon.inf":
             origin = CRASHDUMP_INF
         elif s == "bench:sysbench.inf":

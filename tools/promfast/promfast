@@ -606,7 +606,7 @@ def ghidra_image():
 
 def ghidra_run(image, mounts, argv, log):
     """analyzeHeadless the way sgi-retools' re-run does: rootless podman, the caller's uid, no SELinux labels."""
-    cmd = ["podman", "run", "--rm", "--userns=keep-id", "--security-opt", "label=disable", "-e", "HOME=/tmp",
+    cmd = [os.path.join(REPO, "tools", "toolchain", "engine"), "run", "--rm", "--userns=keep-id", "--security-opt", "label=disable", "-e", "HOME=/tmp",
            "-e", "XDG_CONFIG_HOME=/tmp/.config", "-w", "/tmp"]
     for src, dst, mode in mounts:
         cmd += ["-v", "%s:%s:%s" % (src, dst, mode)]

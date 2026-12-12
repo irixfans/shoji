@@ -118,6 +118,28 @@ class Sets(unittest.TestCase):
             self.assertTrue(any("'sgi isp12160' = OEM has no [scsi] entry" in p for p in mkoem.lint(d)))
 
 
+class FuelOptionCard(unittest.TestCase):
+    D = "ip35/setup-fuel-isp"
+
+    def test_the_set_names_the_cds_ql10wnt_beside_the_oem_miniport_and_expects_its_service(self):
+        cd = mkoem.Cd(CD_PATHS, SYNTH_SIF)
+        self.assertEqual(mkoem.lint(REPO / self.D), [])
+        self.assertEqual(mkoem.lint(REPO / self.D, cd), [])
+        # the description is the CD's [SCSI] entry for ql10wnt (TXTSETUP.SIF), and RETAIL asks for Microsoft's file by it
+        drivers = {mkoem.unquote(k): v.strip().upper() for k, v in answers(self.D)["massstoragedrivers"].items()}
+        self.assertEqual(drivers, {"sgi isp12160 scsi controller": "OEM", "qlogic pci scsi host adapter": "RETAIL"})
+        installed = tomllib.loads((REPO / self.D / "installed.toml").read_text())
+        self.assertIn({"name": "ql10wnt", "start": 0, "type": 1}, installed["service"])
+        # no file of ours takes the stock driver's name, and the OEM scsi entry is still only the ISP12160's
+        files = {f["dest"] for f in mkoem.load(REPO / self.D)[1]["file"]}
+        self.assertFalse([n for n in files if "QL10WNT" in n.upper()])
+        self.assertEqual(oem(self.D)["scsi"], oem("ip35/setup-fuel")["scsi"])
+
+    def test_the_isp_setup_check_installs_from_it(self):
+        check = tomllib.loads((CHECKS / "fuel-isp-setup.toml").read_text())
+        self.assertIn("ip35/setup-fuel-isp", check["about"])
+
+
 PIC = [d for d, (_, chip, _) in DIRS.items() if chip == "ioc4"]
 
 

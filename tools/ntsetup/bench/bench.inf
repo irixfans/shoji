@@ -1,5 +1,6 @@
 ; Bench trees only (mkoem build --bench). Starts D:\BENCH.BAT at every logon when a check has put one there, through the Run key.
 ; The guard keeps a disk with no batch file from showing a "cannot find the file" box. Run from cmdlines.txt.
+; The Facts value starts %SystemRoot%\FACTS.BAT, which $OEM$\$$ puts there: it writes FACTS.TXT for the checks' [[fact]] tables.
 [Version]
 Signature = "$Windows NT$"
 
@@ -8,3 +9,4 @@ AddReg = Bench.AddReg
 
 [Bench.AddReg]
 HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\Run","Bench",0,"cmd /c if exist D:\BENCH.BAT call D:\BENCH.BAT"
+HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\Run","Facts",0,"cmd /c if exist %SystemRoot%\FACTS.BAT call %SystemRoot%\FACTS.BAT"
