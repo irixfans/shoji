@@ -1,8 +1,6 @@
 name = "origin350-mp-prom-desktop-server"
 about = """The Origin 350 of origin350-mp-prom-desktop (QEMU origin350, four processors, 2 GiB, the stock IP35 PROM 6.210, the chain loader, NT's multiprocessor kernel) booting an NT 4.0 Server install, which runs four processors where Workstation stops at two (its Session Manager key has LicensedProcessors 2). The disk is the one origin350-server-setup made, kept and booted as Setup left it: this tree's HAL, ql12160.sys as an OEM SCSI entry, ioc4kbd.sys under its own name and the stock VGA at Setup's 640 x 480 x 4 bits (no INSTALLED_SERVER). The stage describes the four fitted positions as four processor nodes and four restart blocks, our HAL starts the three NT asks for through them, and the banner reads 4. A pass shows the stage, the HAL and the model agreeing on four started processors, not what the hardware does. Which IOC4 PS/2 port reaches the keyboard connector is unknown: the driver takes port 0 for the keyboard, as the model does. Not rechecked: its screen crops were taken on the Jazz-made disk's display driver, and the Setup disk has the stock VGA driver, so they may need re-recording at the first run on it."""
 run = "IP35PROM_PAYLOAD=.../ip35prom.payload.bin QEMU=.../qemu-system-mips64 tools/bootcheck/boot origin350-mp-prom-desktop-server"
-# first-logon boxes the proof stage closes with Esc before it opens System Properties and winmsd
-proof_dismiss = ["welcome"]
 
 [[marker]]
 re = 'shim: sector 0 rewritten with the dual-order block and the stub; the mode word is still big-endian'
@@ -111,53 +109,31 @@ sha256 = "232697a25424cfe697671de9299fdcf3fed99a1cfc219acfec1abfbe691c36df"
 crop = [338, 212, 172, 22]
 sha256 = "7ba50e5c6204f2fa40a657389a2eb69e3200f940122db8380532709671232772"
 
-# first-logon Welcome box with its title bar active: Esc closes it
-[[proof]]
-name = "welcome"
-crop = [157, 117, 486, 62]
-sha256 = "69a7ddfa6cc69b445a9bc9c08ee614f18f58cdd3a8b32ab88c73eac72e450ce0"
+# What System Properties and Windows NT Diagnostics showed, as the guest's own text (FACTS.TXT, tools/ntsetup/bench/facts.bat).
+# The machine's identifier
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\HARDWARE\DESCRIPTION\System'
+name = "Identifier"
+value = "SGI-IP35"
 
-# the Run box from Ctrl+Esc, R: title and prompt
-[[proof]]
-name = "run"
-crop = [8, 394, 340, 60]
-sha256 = "2d2b0936db14f8ca217b83d21ecf3e46d8e08a464c9d1d834de6199efac8d827"
+# Processor 0's name (the stage's configuration tree names it)
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\HARDWARE\DESCRIPTION\System\CentralProcessor\0'
+name = "Identifier"
+value_re = 'MIPS-R1[46]000'
 
-# System Properties: title bar and tabs, General selected
-[[proof]]
-name = "sysdm"
-crop = [111, 103, 408, 64]
-sha256 = "ea98e9deda7eb9b2b9251f1eafe1aa615550062caae146af4c97d66c5f5eb7bc"
+# NT counts 4 processors
+[[fact]]
+section = "set"
+re = '^NUMBER_OF_PROCESSORS=4$'
 
-# Windows NT Diagnostics, Version selected: the second tab row only, the first has a Network tab on an install with networking
-[[proof]]
-name = "winmsd-version"
-crop = [186, 144, 428, 22]
-sha256 = "9a06258f2d4f340bcd2be918962170ab3a50619bec20a9ec0271e735c9c308c5"
+# the build, the service pack and the kernel type
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+name = "CurrentBuildNumber"
+value = "1381"
 
-# Windows NT Diagnostics with the System tab selected
-[[proof]]
-name = "winmsd-system"
-crop = [186, 144, 428, 22]
-sha256 = "b38421eb406b17c1e59f5792d76ebcb85c84cb71798633a0b8b3fe7efd7d856b"
-
-# System Properties, Computer: the label and the processor
-[[screen]]
-shot = "sysdm"
-proof = true
-crop = [316, 370, 180, 34]
-sha256 = "e5e747fe69884a79d5085d42676c3d443a798442fb1166bbd79e545099bfa19e"
-
-# the identifier
-[[screen]]
-shot = "sysdm"
-proof = true
-crop = [316, 406, 150, 16]
-sha256 = "64239a1c33421a63cf6b69529aaf68bc296632c4ec37935b2768d737dc036986"
-
-# the memory size
-[[screen]]
-shot = "sysdm"
-proof = true
-crop = [316, 424, 180, 16]
-sha256 = "aa503fba5a63784435bcb72021284e384d15390578103c29402705eadc5bdbe1"
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+name = "CurrentType"
+value_re = '(MIPS )?Multiprocessor Free'

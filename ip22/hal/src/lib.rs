@@ -23,6 +23,7 @@ pub mod nodes;
 pub mod nvram;
 pub mod ostype;
 pub mod reset;
+pub mod scache;
 pub mod selftest;
 
 #[cfg(target_os = "none")]

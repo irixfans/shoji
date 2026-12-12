@@ -31,7 +31,8 @@ fn refusal(r: &Refusal) -> String {
     match r {
         Refusal::Table => "a frame or line table is empty, too long for the board's area, or the frame table does not end in (0, 0)".into(),
         Refusal::UnknownWord(o) => format!("structure word at byte {o} is not zero and no source says what it means"),
-        Refusal::Flags(f) => format!("format flags {f:#x} (stereo, dual-head or an unpublished bit) are not supported"),
+        Refusal::Flags(f) => format!("format flags {f:#x} (dual-head or an unpublished bit) are not supported"),
+        Refusal::FullScreenStereo => "full-screen stereo is not supported (the format reader refuses it in modes the pages do not name)".into(),
         Refusal::ExternalSync => "external-sync form is not supported".into(),
         Refusal::Genlock => "genlock enable is not supported".into(),
         Refusal::Size => "size is zero or larger than the 1280 x 1024 the surfaces are sized for".into(),

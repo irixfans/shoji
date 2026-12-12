@@ -160,3 +160,12 @@ fn resource_list_ignores_blocks_of_other_sizes_and_short_lists() {
     l[8 + 16 + 4] = 0xff;
     assert_eq!(from_resource_list(&l), None);
 }
+
+#[test]
+fn registry_value_is_a_resource_list_behind_the_interface_type_and_bus_number() {
+    let mut v = std::vec![0u8; 8];
+    v.extend_from_slice(&list(&MACH));
+    assert_eq!(from_registry_value(&v), Some(MACH));
+    assert_eq!(from_registry_value(&list(&MACH)), None, "a bare list has no such header");
+    assert_eq!(from_registry_value(&[0; 4]), None);
+}

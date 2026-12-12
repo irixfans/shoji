@@ -45,20 +45,25 @@ Design: [graphics-kona](../../docs/designs/graphics-kona.md), steps B, D and the
 - `glctx`: the pipe's owner and the privileged packets of a GL context switch (deactivate and wait for event `0x101`, load or init,
   clip, read-clip, bank, activate), planned as data and run over a `Bus`. Refuses where the pages are silent: no pinned save area or
   return page, no way to wait for the event, an X token in a GL context, a switch back to the desktop.
-- `glsub`: the `CREATE` and `SUBMIT` sub-escapes the ICD sends and `Port`, which answers them over a `Chip` (1 done, -1 bad or given
-  up, 0 unsupported). `Chip::gl_run` writes a checked run; `Chip::privileged` frames a packet with the kicks.
+- `glsub`: the `CREATE`, `SUBMIT`, `DELETE` and `WINDOW` sub-escapes the ICD sends and `Port`, which answers them over a `Chip` (1 done, -1 bad or given
+  up, 0 unsupported), lends each GL context a slot of the miniport's pool and swaps a window's buffers. `Chip::gl_run` writes a checked run; `Chip::privileged` frames a packet with the kicks.
+- `hostmem`, `events`, `startup`, `window`, `pool`: host memory named to the pipe in its two address forms and the map RAM runs behind one, the event page and the
+  ARM's text channel, the start-up packets after the firmware runs (event page, desktop context, board configuration, `X_INIT`, display IDs), a window's clip, bank, swap and
+  display-ID painting words, and the record the miniport hands the display driver. None has run on a pipe; K3 (the lanes of words the pipe writes into host memory) is
+  taken from the register lane rule as a software expectation.
 
 ## Gaps
 
 - The Onyx 350 attach is planned and refused: `ip35` has the window form (`0x9200000000000000 + (nasid << 33) + (widget << 24)`), the
   crossbar's credit rule, the widget-control fields and the Hub's request-buffer entry (`hub::prb_value`: NACK counters cleared, overflow count 1,
-  credits in the low byte, bit 42 for mode 2), and `ip35::plan` gives a plan only when the Hub's local alias base and the crossbar's identity word are
-  supplied. No held file gives the base, so the stage prints the refusal and attaches nothing (chips `platforms/ip35/graphics-widget-attach.md`,
+  credits in the low byte, bit 42 for mode 2), the Hub entry's address (the kernels' node alias `0x9200000001c00000 + (nasid << 33) + 0x198 + 8 * i`), and `ip35::plan` gives a plan only when the crossbar's
+  identity word is supplied. Nothing reads that word yet, so the stage prints the refusal and attaches nothing (chips `platforms/ip35/graphics-widget-attach.md`,
   kona `platforms/ir/ip35-attach.md`, `reset-and-interrupts.md`). `display` still computes the window as `widget << 24`, the Onyx2's form. Which widget the
   Onyx 3000's N-brick pipe sits on is unknown, and nothing attaches it. Per kona `ir4-against-ir3.md` the Onyx 350's IR4 has the same
   registers and firmware as IR3; what this crate models of the difference is `board::Kind` (board set 6, texture code 6).
-- The display DLL does not route `CREATE` and `SUBMIT` to `Port` yet (gdi-core has no hook for a head's sub-escapes), and no pinned memory or
-  event wait exists for a second GL context: `Port` runs one context, the others answer unsupported.
+- A pipe with no firmware (QEMU's model) has no pinned memory and no event page: `Port` stays power-up-only, one context runs and a second answers unsupported.
+  On a pipe whose firmware ran, a window overlapped by another is clipped by an obscured flag and no window-ID painting (K6), `wnd_changed` does nothing, and the
+  first clip a new context draws with is unknown.
 - It has run against QEMU's `sgi-kona` model only (`onyx2-rack`, `product=ir3`; the rack refuses `ir2`): the stage attaches, the
   miniport attaches again and the DLL fills and pushes, in `onyx2-kona-desktop`. The probe passes on the model by construction and
   proves nothing about silicon, and no start-up packet sequence is sent (K1): the model draws from power-up. The firmware load has run on host tests with

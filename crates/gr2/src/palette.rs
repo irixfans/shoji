@@ -52,7 +52,7 @@ pub fn load_at<B: Io + Stall>(win: &Window, b: &mut B, index: u16, rgb: impl Exa
 #[cfg(test)]
 mod tests {
     use super::*;
-    use mmio::Lane;
+    use crate::Lane;
     use std::vec::Vec;
 
     const WIN: Window = Window { base: 0, lane: Lane::Through };

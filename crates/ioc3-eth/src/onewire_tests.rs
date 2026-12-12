@@ -1,4 +1,5 @@
 extern crate std;
+use std::vec;
 use std::vec::Vec;
 
 use mmio::Io;
@@ -22,32 +23,52 @@ fn page(mac: [u8; 6]) -> [u8; 32] {
     p
 }
 
+/// A ROM id with the family byte, a serial and the CRC-8 the part carries.
+fn rom(family: u8, serial: u8) -> [u8; 8] {
+    let mut r = [family, serial, 0xa5, 0, 0, 0, 0x11, 0];
+    r[7] = crc8(&r[..7]);
+    r
+}
+
+struct Dev {
+    rom: [u8; 8],
+    page: [u8; 32],
+    active: bool,
+}
+
 #[derive(PartialEq, Debug)]
-enum State {
-    Idle,
+enum Mode {
+    /// After a reset: the ROM command byte is coming.
     RomCmd,
+    /// Search ROM: the bit number and its phase (0 the id bit, 1 its complement, 2 the master's choice).
+    Search(usize, u8),
+    Match,
     FnCmd,
     Addr,
     Out,
+    Idle,
 }
 
-/// A MicroLAN master and one DS2502-class part, driven bit by bit from the timing fields of each
-/// slot as Linux's `sgi_w1` writes them, and answering Skip ROM and Read Memory with CRC.
+/// A MicroLAN master and the parts on its bus, driven bit by bit from the timing fields of each slot as Linux's `sgi_w1` writes them.
+/// Every read slot answers the wired-AND of the parts still selected, so Skip ROM with several parts reads as garbage, and Search ROM
+/// and Match ROM narrow the selection as the real bus does.
 struct Fake {
     enabled: bool,
-    part: bool,
-    page: [u8; 32],
+    devs: Vec<Dev>,
     /// What the master read last, for the done bit and data.
     mcr: u32,
-    state: State,
+    mode: Mode,
     shifted: u8,
     nbits: u8,
-    addr: Vec<u8>,
-    out: Vec<u8>,
+    /// The bytes the master has written in the current phase.
+    got: Vec<u8>,
+    out: Vec<Vec<u8>>,
     out_bit: usize,
     corrupt_crc: bool,
-    /// Every command byte the part decoded, in order.
+    /// Every ROM and function command byte the parts decoded, in order.
     commands: Vec<u8>,
+    /// The ROM ids Match ROM named, in order.
+    matched: Vec<[u8; 8]>,
     slots: u32,
     stalls: u32,
     max_stall: u32,
@@ -56,19 +77,23 @@ struct Fake {
 
 impl Fake {
     fn new(page: [u8; 32]) -> Self {
+        Fake::with(vec![Dev { rom: rom(0x91, 1), page, active: true }])
+    }
+
+    fn with(devs: Vec<Dev>) -> Self {
         Fake {
             enabled: false,
-            part: true,
-            page,
+            devs,
             mcr: 0,
-            state: State::Idle,
+            mode: Mode::Idle,
             shifted: 0,
             nbits: 0,
-            addr: Vec::new(),
+            got: Vec::new(),
             out: Vec::new(),
             out_bit: 0,
             corrupt_crc: false,
             commands: Vec::new(),
+            matched: Vec::new(),
             slots: 0,
             stalls: 0,
             max_stall: 0,
@@ -80,13 +105,16 @@ impl Fake {
         let (pulse, sample) = (v >> 10, v >> 2 & 0xff);
         self.slots += 1;
         let level = if pulse >= 480 {
-            // reset: a part holds the line low during presence
-            self.state = State::RomCmd;
+            // reset: every part holds the line low during presence
+            self.mode = Mode::RomCmd;
             self.shifted = 0;
             self.nbits = 0;
-            self.addr.clear();
-            !self.part
-        } else if !self.part {
+            self.got.clear();
+            for d in &mut self.devs {
+                d.active = true;
+            }
+            self.devs.is_empty()
+        } else if self.devs.iter().all(|d| !d.active) {
             true
         } else if pulse >= 60 {
             assert_eq!(sample, 30, "a zero slot is 80 low and 30 more");
@@ -94,19 +122,44 @@ impl Fake {
             false
         } else {
             assert_eq!((pulse, sample), (6, 13), "a one or read slot is 6 low and 13 more");
-            if self.state == State::Out {
-                let b = self.out[self.out_bit / 8] >> (self.out_bit % 8) & 1 != 0;
-                self.out_bit += 1;
-                b
-            } else {
-                self.write_bit(true);
-                true
+            match self.mode {
+                Mode::Out => {
+                    let at = self.out_bit;
+                    self.out_bit += 1;
+                    let mut level = true;
+                    for (d, o) in self.devs.iter().zip(&self.out) {
+                        if d.active {
+                            level &= o[at / 8] >> (at % 8) & 1 != 0;
+                        }
+                    }
+                    level
+                }
+                Mode::Search(n, phase @ (0 | 1)) => {
+                    let mut level = true;
+                    for d in self.devs.iter().filter(|d| d.active) {
+                        let b = d.rom[n / 8] >> (n % 8) & 1 != 0;
+                        level &= if phase == 0 { b } else { !b };
+                    }
+                    self.mode = Mode::Search(n, phase + 1);
+                    level
+                }
+                _ => {
+                    self.write_bit(true);
+                    true
+                }
             }
         };
         self.mcr = 2 | level as u32;
     }
 
     fn write_bit(&mut self, b: bool) {
+        if let Mode::Search(n, 2) = self.mode {
+            for d in &mut self.devs {
+                d.active &= (d.rom[n / 8] >> (n % 8) & 1 != 0) == b;
+            }
+            self.mode = if n == 63 { Mode::Idle } else { Mode::Search(n + 1, 0) };
+            return;
+        }
         self.shifted |= (b as u8) << self.nbits;
         self.nbits += 1;
         if self.nbits < 8 {
@@ -115,22 +168,49 @@ impl Fake {
         let byte = self.shifted;
         self.shifted = 0;
         self.nbits = 0;
-        self.commands.push(byte);
-        match self.state {
-            State::RomCmd => self.state = if byte == 0xcc { State::FnCmd } else { State::Idle },
-            State::FnCmd => self.state = if byte == 0xc3 { State::Addr } else { State::Idle },
-            State::Addr => {
-                self.addr.push(byte);
-                if self.addr.len() == 2 {
-                    let cmd = [0xc3, self.addr[0], self.addr[1]];
-                    let mut o = Vec::new();
-                    o.push(crc8(&cmd));
-                    o.extend_from_slice(&self.page);
-                    let tail = crc8(&self.page) ^ self.corrupt_crc as u8;
-                    o.push(tail);
-                    self.out = o;
+        match self.mode {
+            Mode::RomCmd => {
+                self.commands.push(byte);
+                self.mode = match byte {
+                    0xf0 => Mode::Search(0, 0),
+                    0x55 => Mode::Match,
+                    // Skip ROM selects every part
+                    0xcc => Mode::FnCmd,
+                    _ => Mode::Idle,
+                };
+            }
+            Mode::Match => {
+                self.got.push(byte);
+                if self.got.len() == 8 {
+                    let id: [u8; 8] = self.got[..].try_into().unwrap();
+                    self.matched.push(id);
+                    for d in &mut self.devs {
+                        d.active &= d.rom == id;
+                    }
+                    self.got.clear();
+                    self.mode = Mode::FnCmd;
+                }
+            }
+            Mode::FnCmd => {
+                self.commands.push(byte);
+                self.mode = if byte == 0xc3 { Mode::Addr } else { Mode::Idle };
+            }
+            Mode::Addr => {
+                self.got.push(byte);
+                if self.got.len() == 2 {
+                    let cmd = [0xc3, self.got[0], self.got[1]];
+                    self.out = self
+                        .devs
+                        .iter()
+                        .map(|d| {
+                            let mut o = vec![crc8(&cmd)];
+                            o.extend_from_slice(&d.page);
+                            o.push(crc8(&d.page) ^ self.corrupt_crc as u8);
+                            o
+                        })
+                        .collect();
                     self.out_bit = 0;
-                    self.state = State::Out;
+                    self.mode = Mode::Out;
                 }
             }
             _ => {}
@@ -192,12 +272,58 @@ fn page_check_refuses_a_wrong_marker_or_embedded_crc() {
 }
 
 #[test]
-fn reads_the_address_with_skip_rom_and_read_memory_with_crc() {
+fn reads_the_address_with_search_rom_match_rom_and_read_memory_with_crc() {
     let mut io = Fake::new(page(MAC));
     assert_eq!(read_station_address(&mut io, 0), Ok(MAC));
-    assert_eq!(io.commands, [0xcc, 0xc3, 0, 0]);
+    assert_eq!(io.commands, [0xf0, 0x55, 0xc3]);
+    assert_eq!(io.matched, [rom(0x91, 1)]);
     assert!(io.enabled, "the MicroLAN route is enabled first");
     assert!(io.max_stall <= 50, "no single stall over the 50 microseconds NT allows");
+}
+
+/// The Octane's IOC3 bus: the frontplane and power-supply parts answer beside the Ethernet-address part.
+#[test]
+fn finds_the_ethernet_part_among_three_on_the_bus_and_never_sends_skip_rom() {
+    let board = |n| {
+        let mut p = [0xff; 32];
+        p[0] = 0x0b;
+        p[1] = n;
+        p
+    };
+    for order in [[0usize, 1, 2], [1, 0, 2], [2, 1, 0]] {
+        let all = [
+            Dev { rom: rom(0x91, 7), page: page(MAC), active: true },
+            Dev { rom: rom(0x09, 2), page: board(2), active: true },
+            Dev { rom: rom(0x09, 200), page: board(3), active: true },
+        ];
+        let mut all: Vec<Option<Dev>> = all.into_iter().map(Some).collect();
+        let mut io = Fake::with(order.iter().map(|&i| all[i].take().unwrap()).collect());
+        assert_eq!(read_station_address(&mut io, 0), Ok(MAC), "{order:?}");
+        assert!(!io.commands.contains(&0xcc), "Skip ROM would be answered by all three");
+        assert_eq!(io.matched.last(), Some(&rom(0x91, 7)), "the part it read is the one Match ROM named last");
+    }
+}
+
+#[test]
+fn skips_a_part_whose_page_is_not_an_address_and_one_of_another_family() {
+    let mut other = [0xff; 32];
+    other[0] = 0x0b;
+    let mut io = Fake::with(vec![
+        Dev { rom: rom(0x2d, 1), page: page(MAC), active: true },
+        Dev { rom: rom(0x09, 2), page: other, active: true },
+        Dev { rom: rom(0x89, 3), page: page(MAC), active: true },
+    ]);
+    assert_eq!(read_station_address(&mut io, 0), Ok(MAC));
+    assert_eq!(io.matched, [rom(0x09, 2), rom(0x89, 3)], "the family 0x2d part was never selected");
+}
+
+#[test]
+fn a_part_whose_rom_crc_fails_is_not_selected() {
+    let mut bad = rom(0x91, 1);
+    bad[7] ^= 0x40;
+    let mut io = Fake::with(vec![Dev { rom: bad, page: page(MAC), active: true }]);
+    assert_eq!(read_station_address(&mut io, 0), Err(Error::Crc));
+    assert!(io.matched.is_empty());
 }
 
 #[test]
@@ -210,8 +336,7 @@ fn a_master_that_never_finishes_a_slot_times_out() {
 
 #[test]
 fn no_part_is_reported_not_guessed() {
-    let mut io = Fake::new(page(MAC));
-    io.part = false;
+    let mut io = Fake::with(Vec::new());
     assert_eq!(read_station_address(&mut io, 0), Err(Error::NoPart));
     assert_eq!(io.slots, 1, "nothing is sent after a reset with no presence");
 }

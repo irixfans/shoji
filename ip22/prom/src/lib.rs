@@ -15,6 +15,10 @@ compile_error!("a little-endian build carries only the hand-over: build it with 
 
 #[cfg(feature = "nt-handover")]
 pub mod handover;
+#[cfg(feature = "nt-handover")]
+pub mod mcinit;
+#[cfg(feature = "nt-handover")]
+pub mod newport;
 #[cfg(all(feature = "nt-handover", target_endian = "little"))]
 pub mod le;
 

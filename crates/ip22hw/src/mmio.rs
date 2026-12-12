@@ -37,6 +37,7 @@ impl mmio::Io for Mmio {
         unsafe {
             match bytes {
                 1 => read_volatile(va as *const u8) as u64,
+                2 => read_volatile(va as *const u16) as u64,
                 4 => read_volatile(va as *const u32) as u64,
                 _ => panic!("device access width"),
             }
@@ -47,6 +48,7 @@ impl mmio::Io for Mmio {
         unsafe {
             match bytes {
                 1 => write_volatile(va as *mut u8, v as u8),
+                2 => write_volatile(va as *mut u16, v as u16),
                 4 => write_volatile(va as *mut u32, v as u32),
                 _ => panic!("device access width"),
             }

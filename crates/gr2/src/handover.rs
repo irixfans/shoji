@@ -7,7 +7,7 @@ use crate::probe::{probe, probe_lane, Board, ProbeError};
 use crate::timing::{self, Rate, Timing};
 use crate::Window;
 use gr2_defs::hq2;
-use mmio::Lane;
+use crate::Lane;
 
 /// The bytes of the files the stage staged, as slices of its memory.
 #[derive(Clone, Copy, Debug)]
@@ -144,26 +144,35 @@ mod tests {
 
     impl Io for Rig {
         // word registers are the same in every lane rule; only the port page follows `hw`
-        fn io_read(&mut self, pa: u64, _: u8) -> u64 {
+        fn io_read(&mut self, pa: u64, bytes: u8) -> u64 {
             let raw = pa - BASE;
             if raw == 0x6a07c {
                 return if self.present { 0xdead_beef } else { 0 };
             }
             if self.port(raw) {
-                let off = self.hw.addr(pa, 4) - BASE;
-                return self.hw.wire32(u32::from(self.ports.get(&off).copied().unwrap_or(0)) << 24) as u64;
+                return match self.hw.word() {
+                    Some(w) => w.wire32(u32::from(self.ports.get(&(w.addr(pa, 4) - BASE)).copied().unwrap_or(0)) << 24) as u64,
+                    // a byte at +3 of the port's word
+                    None if bytes == 1 => u64::from(self.ports.get(&(raw - 3)).copied().unwrap_or(0)),
+                    None => 0,
+                };
             }
             u64::from(self.mem.get(&raw).copied().unwrap_or(0))
         }
 
-        fn io_write(&mut self, pa: u64, _: u8, v: u64) {
+        fn io_write(&mut self, pa: u64, bytes: u8, v: u64) {
             self.stores += 1;
             let raw = pa - BASE;
             if self.port(raw) {
                 // only the lane probe's register takes a store; the rest of the port page is read-only or absent
-                let off = self.hw.addr(pa, 4) - BASE;
-                if off == 0x6c110 {
-                    self.ports.insert(off, (self.hw.wire32(v as u32) >> 24) as u8);
+                match self.hw.word() {
+                    Some(w) if w.addr(pa, 4) - BASE == 0x6c110 => {
+                        self.ports.insert(0x6c110, (w.wire32(v as u32) >> 24) as u8);
+                    }
+                    None if bytes == 1 && raw == 0x6c113 => {
+                        self.ports.insert(0x6c110, v as u8);
+                    }
+                    _ => {}
                 }
             } else {
                 self.mem.insert(raw, v as u32);
@@ -236,7 +245,7 @@ mod tests {
     #[test]
     fn the_lane_the_board_answers_on_is_the_one_the_window_uses() {
         let f = Files::new();
-        for hw in [Lane::Through, Lane::Xor4, Lane::Reversed] {
+        for hw in [Lane::Narrow, Lane::Through, Lane::Xor4, Lane::Reversed] {
             let p = prepare(&f, &mut Rig::new(0, hw)).unwrap();
             assert_eq!(p.win.lane, hw);
             assert_eq!(p.board.revision, 4, "the probe read its ports through {hw:?}");

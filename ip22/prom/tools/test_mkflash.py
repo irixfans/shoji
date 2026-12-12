@@ -1,4 +1,5 @@
 """Run: python3 -m unittest test_mkflash (from this directory)."""
+import hashlib
 import os
 import re
 import struct
@@ -108,6 +109,34 @@ class MkFlash(unittest.TestCase):
         with self.assertRaises(ValueError):
             mkflash.image(b"\x7fELF\x02\x01" + bytes(60), b"x")
 
+
+    def test_the_newport_tables_come_from_the_users_image_at_the_offsets_the_prom_reads(self):
+        n = "ip22/prom/src/newport.rs"
+        self.assertEqual(mkflash.TABLES, (rust_const(n, "TABLES_START"), rust_const(n, "TABLES_END")))
+        span = bytes(range(251)) * 40
+        span = span[:mkflash.TABLES[1] - mkflash.TABLES[0]]
+        prom = bytearray(b"\xff" * mkflash.FLASH_BYTES)
+        prom[mkflash.TABLES[0]:mkflash.TABLES[1]] = span
+        prom[0x100] = 0x5a
+        old = mkflash.PROM_SHA256
+        mkflash.PROM_SHA256 = hashlib.sha256(prom).hexdigest()
+        try:
+            self.assertEqual(mkflash.tables(bytes(prom)), span)
+            prom[0x100] = 0
+            with self.assertRaises(ValueError):
+                mkflash.tables(bytes(prom))
+        finally:
+            mkflash.PROM_SHA256 = old
+        img = mkflash.image(elf((mkflash.RESET_VECTOR, b"\0" * 16)), b"x" * 100, span)
+        self.assertEqual(img[mkflash.TABLES[0]:mkflash.TABLES[1]], span)
+        self.assertEqual(set(img[mkflash.TABLES[1]:]), {0xff})
+        self.assertEqual(set(img[mkflash.BLOB_FLASH + layerslot.SLOT_PAGE + 100:mkflash.TABLES[0]]), {0xff})
+        self.assertEqual(mkflash.image(elf((mkflash.RESET_VECTOR, b"\0" * 16)), b"x" * 100)[mkflash.TABLES[0]:mkflash.TABLES[1]], b"\xff" * len(span))
+
+    def test_a_tables_span_of_the_wrong_size_is_refused_and_the_biggest_layer_stops_short_of_it(self):
+        with self.assertRaises(ValueError):
+            mkflash.image(elf((mkflash.RESET_VECTOR, b"\0")), b"x", b"\0" * 16)
+        self.assertLessEqual(mkflash.BLOB_FLASH + layerslot.SLOT_PAGE + mkflash.LAYER_MAX, mkflash.TABLES[0])
 
 if __name__ == "__main__":
     unittest.main()

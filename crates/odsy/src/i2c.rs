@@ -150,11 +150,49 @@ impl TwoWire {
     }
 }
 
+impl TwoWire {
+    /// The last byte of a read: the master refuses to acknowledge it, the byte is taken from the status while the bus is still busy, then
+    /// the stop (`odsy_i2c_long_recvbyte`, acknowledge flag 0, stop flag 1).
+    fn receive_last<B: Io + Stall>(&mut self, b: &mut B) -> Result<u8, Failed> {
+        level(b, &self.win, 15).map_err(|_| Failed)?;
+        let v = set(set(self.shadow, ctl::send::SHIFT, false), ctl::start::SHIFT, false);
+        self.shadow = set(v, ctl::nack::SHIFT, true);
+        self.push(b);
+        self.poll(b, st::done::SHIFT, true, DONE_POLLS)?;
+        let status = self.status(b, 15)?;
+        if status >> st::busy::SHIFT & 1 == 0 {
+            return Err(Failed);
+        }
+        level(b, &self.win, 15).map_err(|_| Failed)?;
+        self.shadow = set(self.shadow, ctl::stop::SHIFT, true);
+        self.push(b);
+        self.poll(b, st::done::SHIFT, true, DONE_POLLS)?;
+        Ok(status as u8)
+    }
+
+    /// `odsy_i2cPLLRegRead`: the register number, then a second start with the read bit set, then one byte.
+    pub fn read_register<B: Io + Stall>(&mut self, b: &mut B, device: u8, reg: u8) -> Result<u8, ClockFailed> {
+        let r = self
+            .start(b, device << 1)
+            .and_then(|()| self.send(b, reg, false))
+            .and_then(|()| self.start(b, device << 1 | 1))
+            .and_then(|()| self.receive_last(b));
+        if r.is_err() {
+            self.reset(b);
+        }
+        r.map_err(|Failed| ClockFailed)
+    }
+}
+
 impl ClockPort for TwoWire {
     const PROGRAMMABLE: bool = true;
 
     fn write<B: Io + Stall>(&mut self, b: &mut B, part: ClockPart, reg: u8, value: u8) -> Result<(), ClockFailed> {
         self.write_register(b, part.device(), reg, value)
+    }
+
+    fn read<B: Io + Stall>(&mut self, b: &mut B, part: ClockPart, reg: u8) -> Result<u8, ClockFailed> {
+        self.read_register(b, part.device(), reg)
     }
 }
 
@@ -183,6 +221,8 @@ mod tests {
         no_busy: bool,
         /// The state field never reads idle.
         stuck_state: bool,
+        /// The byte a read returns.
+        read_byte: u8,
     }
 
     /// The controller and the display registers around it: pushes to 0x2740 drive the model, everything else goes to the recorder.
@@ -196,6 +236,9 @@ mod tests {
         pushes: Vec<u32>,
         /// Completed transfers: device, register, value.
         done: Vec<(u8, u8, u8)>,
+        /// Completed reads: device, register.
+        reads: Vec<(u8, u8)>,
+        reg: u8,
         /// Two-wire addresses reading the other word of the slot would give garbage.
         stalls: u64,
     }
@@ -204,7 +247,7 @@ mod tests {
         fn new(f: Faults) -> Self {
             let mut rec = Recorder::new();
             rec.regs.insert(LEVELS, 0);
-            Board { rec, f, ctl: 0, status: 0, bytes: Vec::new(), pushes: Vec::new(), done: Vec::new(), stalls: 0 }
+            Board { rec, f, ctl: 0, status: 0, bytes: Vec::new(), pushes: Vec::new(), done: Vec::new(), reads: Vec::new(), reg: 0, stalls: 0 }
         }
 
         fn push(&mut self, v: u32) {
@@ -223,8 +266,15 @@ mod tests {
                     }
                 }
                 self.bytes.push(v as u8);
+                if self.bytes.len() == 2 {
+                    self.reg = v as u8;
+                }
                 let nack = self.f.nack_byte == Some(self.bytes.len() - 1);
                 self.status = self.status & !(1 << 8) | (nack as u32) << 8 | if self.f.no_done { 0 } else { 1 << 9 };
+            } else if bit(10) && bit(9) && !bit(12) && !bit(11) {
+                // the last byte of a read, refused acknowledge: the byte comes up in the status
+                self.reads.push((self.bytes[0] >> 1, self.reg));
+                self.status = self.status & !0xff | self.f.read_byte as u32 | 1 << 9;
             } else if bit(11) || bit(13) {
                 self.status = self.status & !(1 << 22) | if self.f.no_done { 0 } else { 1 << 9 };
                 if bit(11) && self.bytes.len() == 3 {
@@ -280,6 +330,26 @@ mod tests {
         assert_eq!(b.done, vec![(0x26, 5, 0xa0)]);
         // force idle, release, address (start, xfer, send), register, value, value with stop (xfer cleared)
         assert_eq!(b.pushes, vec![0x4000, 0, 0x134c, 0x1205, 0x12a0, 0x18a0]);
+    }
+
+    #[test]
+    fn a_register_read_restarts_with_the_read_bit_and_takes_the_byte_from_the_status() {
+        let mut b = Board::new(Faults { read_byte: 0x5a, ..Faults::default() });
+        assert_eq!(TwoWire::option(win()).read_register(&mut b, 0x26, 7), Ok(0x5a));
+        assert_eq!(b.reads, vec![(0x26, 7)]);
+        // the read address byte, then the receive push with the refuse-acknowledge bit, then the stop alone
+        let n = b.pushes.len();
+        assert_eq!(b.pushes[n - 3] & 0xff, 0x4d);
+        assert_eq!(b.pushes[n - 2] & (1 << 10 | 1 << 12), 1 << 10);
+        assert_eq!(b.pushes[n - 1] & 1 << 11, 1 << 11);
+    }
+
+    #[test]
+    fn a_read_the_device_does_not_acknowledge_ends_in_the_reset() {
+        let mut b = Board::new(Faults { nack_byte: Some(0), ..Faults::default() });
+        assert_eq!(TwoWire::option(win()).read_register(&mut b, 0x26, 7), Err(ClockFailed));
+        assert!(b.reads.is_empty());
+        assert_eq!(b.pushes.last(), Some(&0));
     }
 
     #[test]
@@ -394,12 +464,18 @@ mod tests {
         let m = Modes::parse(&blob).unwrap().get(0).unwrap();
         let mut b = Board::new(Faults::default());
         assert_eq!(set_mode(&mut b, &win(), &m, ClockPart::Dcd2, &mut TwoWire::option(win())), Ok(true));
+        // the strap reads 0, so the main part is the one at 0x26; its eight registers and the reset come first, then the card's DAC series
+        assert_eq!(b.done.len(), 9 + 1051 + 8 + 2 + 4 + 7);
+        assert_eq!(b.done[..2], [(0x26, 5, 0), (0x26, 4, 0)]);
+        assert_eq!(b.done[9..12], [(0x1f, 3, 0), (0x1f, 5, 0x18), (0x1f, 4, 0)]);
+        assert!(b.done[9..1060].iter().all(|w| w.0 == 0x1f));
         let want = [
             (0x5c, 0, 0), (0x5c, 1, 0), (0x5c, 2, 0x15), (0x5c, 3, 0), (0x5c, 4, 0), (0x5c, 5, 19), (0x5c, 6, 0), (0x5c, 7, 0),
             (0x1f, 5, 0), (0x1f, 6, 187),
+            (0x1f, 3, 8), (0x1f, 1, 0), (0x1f, 2, 0), (0x1f, 3, 1),
             (0x17, 0, 240), (0x17, 1, 0x30), (0x17, 2, 0x31), (0x17, 3, 0x32), (0x17, 4, 0x34), (0x17, 5, 0x12), (0x17, 0x32, 7),
         ];
-        assert_eq!(b.done, want);
+        assert_eq!(b.done[1060..], want);
     }
 
     #[test]

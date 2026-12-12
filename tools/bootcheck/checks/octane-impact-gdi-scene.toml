@@ -1,0 +1,71 @@
+name = "octane-impact-gdi-scene"
+about = """Boots the disk octane-setup made (ip30/setup: the IMPACT board's OEM display entry, mgras.sys and mgras.dll) and kept, as Setup left it, with gdiscene.exe started by the bench INF's Run value. octane-impact-desktop's machine (an R10000, 128 MiB, QEMU's sgi-mgras at widget 11 as the only display): the scene's screen hash must equal the all-punting build's (the origin2000-impact-gdi-scene value: the same NT drawing the same pixels), and the board stores mgras.dll counted must stay under a bound. The run puts the bench driver pair (mgras-bench.sys, mgras-bench.dll) over the installed files so the HAL can print the counts on the serial line. Not yet run on this machine: the scene hash and bound are the Origin 2000 check's."""
+run = "tools/bootcheck/boot octane-impact-gdi-scene"
+
+[[marker]]
+re = 'board Octane \(IP30\), CPU R10000, RAM 128 MiB'
+
+[[marker]]
+re = 'IMPACT at widget 11: identity 0x[0-9a-f]{8}, HQ revision [0-9]+, lane rule [A-Za-z0-9]+'
+
+[[marker]]
+re = 'Octant HAL \(IP30\): HEART 0x[0-9a-f]{8}, Bridge 0x[0-9a-f]{8} at widget 15, Count [0-9]+ Hz'
+
+[[marker]]
+re = 'Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381'
+
+[[marker]]
+re = '1 System Processor \['
+
+[[marker]]
+re = 'ioc3kbd: keyboard reset replies 00aafa02'
+
+[[marker]]
+re = 'ioc3kbd: mouse reset replies 00aafa03'
+
+[[marker]]
+re = 'ioc3kbd: ready'
+
+[[marker]]
+re = 'mgras.sys: board at widget 11, 1280x1024x32'
+
+
+# the Logon Information dialog: title bar, prompt and user name; the password field is left out because its caret blinks
+[[screen]]
+shot = "logon-dialog"
+crop = [448, 268, 384, 100]
+sha256 = "bb2a62d51cde972a71fbc79cc7b9c908a56f31ba2b8169fbc3ad6938762d211a"
+
+# the taskbar's Start button, drawn once the desktop is up
+[[screen]]
+shot = "desktop"
+crop = [0, 996, 58, 28]
+sha256 = "395b7826dfa144fd467ef764dd1e36fbeb36130690a04df00bcfeb1937749cdf"
+
+# the Begin Logon box's prompt line, up before Ctrl+Alt+Delete: boot waits for it (the hand beside it is animated)
+[begin_logon]
+crop = [580, 356, 170, 18]
+sha256 = "e3cb32fb52096af79a7a3010c490bb63736c7de5afc36d156b130f5c5da21a1e"
+
+# the scene area, above the taskbar and the done bar: the pixels the all-punting build draws for the same calls
+[[screen]]
+shot = "scene"
+crop = [0, 0, 1280, 984]
+sha256 = "8e53945ba0f414038b4b1f76c73ab6aaee59b25251068d2d7137d56473ede5df"
+
+# the white bar gdiscene.exe draws when the scene is done: the host saves the scene when it shows
+[[screen]]
+shot = "scene-done"
+crop = [1156, 985, 100, 10]
+sha256 = "2d8227b1f2806ac177672a2c8bce6454b1b428810e61d94442cf66d25a29ff04"
+
+# board stores the driver counted in each part (image, fills, copies, text), added up: the accelerated run measured 5,827,710, the all-punting run 7,205,710
+[[counter]]
+re = 'gdi \w+ bus_writes=(\d+)'
+count = 4
+sum_max = 6000000
+
+# D:\BENCHRUN.LOG, read off the kept disk: the bench INF's Run value started the batch file. Without it a missing scene says nothing about why
+[[blob]]
+name = "benchrun"
+re = 'started'

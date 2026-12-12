@@ -211,6 +211,11 @@ pub trait Chip {
     fn gl_escape(&mut self, _sub: u32, _body: &[u8]) -> Option<i32> {
         None
     }
+    /// The window system swapped the double-buffered window whose visible part is `r` (`obscured`: other windows cover part of it), for a
+    /// board that flips its own buffers. True: the board did it.
+    fn gl_swap(&mut self, _r: Rect, _obscured: bool) -> bool {
+        false
+    }
     /// Triangles [`Chip::gl_triangle`] has drawn.
     fn gl_triangles(&self) -> u32 {
         0
@@ -303,6 +308,12 @@ impl<C: Chip> Platform<C> {
         } else {
             wire::BAD
         }
+    }
+
+    /// A swap the window system asks for, handed to a board that swaps itself; the context that swaps takes the board.
+    pub fn gl_swap(&mut self, ctx: u32, r: Rect, obscured: bool) -> bool {
+        self.set_owner(Owner::Context(ctx));
+        self.board(|c| c.gl_swap(r, obscured))
     }
 
     /// A sub-escape in the head's own range goes to its chip, with the board bracketed as for any other write; None for one outside the
@@ -603,6 +614,7 @@ mod tests {
         take: bool,
         subs: Vec<(u32, usize)>,
         owners: Vec<(Owner, Owner)>,
+        swaps: Vec<(Rect, bool)>,
     }
 
     impl Chip for Head {
@@ -618,16 +630,29 @@ mod tests {
             self.subs.push((sub, body.len()));
             (sub == 0x61).then_some(7)
         }
+        fn gl_swap(&mut self, r: Rect, obscured: bool) -> bool {
+            self.swaps.push((r, obscured));
+            self.take
+        }
     }
 
     fn head(take: bool) -> Platform<Head> {
         static PIXELS: [u8; 16] = [0; 16];
         let m = unsafe { Mirror::new(PIXELS.as_ptr(), 4, 4, 4, 1) };
-        Platform::new(Head { words: Vec::new(), take, subs: Vec::new(), owners: Vec::new() }, m)
+        Platform::new(Head { words: Vec::new(), take, subs: Vec::new(), owners: Vec::new(), swaps: Vec::new() }, m)
     }
 
     fn le(words: &[u32]) -> Vec<u8> {
         words.iter().flat_map(|w| w.to_le_bytes()).collect()
+    }
+
+    #[test]
+    fn a_swap_reaches_the_board_with_its_window_and_the_context_takes_the_board() {
+        let mut p = head(true);
+        assert!(p.gl_swap(1, Rect::new(10, 20, 110, 220), true));
+        assert_eq!(p.chip.swaps, [(Rect::new(10, 20, 110, 220), true)]);
+        assert_eq!(p.chip.owners, [(Owner::Desktop, Owner::Context(1))]);
+        assert!(!head(false).gl_swap(1, Rect::new(0, 0, 1, 1), false), "a board that cannot swap says so");
     }
 
     #[test]

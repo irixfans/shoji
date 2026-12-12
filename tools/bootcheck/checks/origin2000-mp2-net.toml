@@ -1,0 +1,26 @@
+name = "origin2000-mp2-net"
+about = """The two-node Origin 2000 (QEMU origin2000, deskside topology, nodes=2, io6g BaseIO, one processor a node, 256 MiB), NT's multiprocessor kernel, booting the disk origin2000-mp2-setup made (ip27/setup-mp), kept and booted as Setup left it: origin2000-net on two nodes. The BaseIO's IOC3 is on node 0's Bridge, so every Ethernet and serial interrupt must be taken by node 0's processor (the HAL refuses another node as a target: a Bridge write to another node's Hub is unproven) while the kernel also runs a processor on node 1; the ping must still complete both ways. QEMU's VGA card is in the BaseIO's slot 5. The answer set's [Network] section binds ioc3net.sys to TCP/IP at 192.0.2.1/24 (gateway 192.0.2.1) and cmdlines.txt installs ioc3ser.sys as COM1. The Ethernet is on a tap device in a private network namespace whose side is 192.0.2.1: NT pings the host ten times with the output on COM1, and the host pings the guest ten times. net-mp2.script is net.script 150 s later. Not run."""
+run = "tools/bootcheck/boot origin2000-mp2-net"   # no INSTALLED: the first run makes the disk through origin2000-mp2-setup
+
+[[marker]]
+re = 'board Origin 2000 \(IP27\)'
+
+[[marker]]
+re = 'Hub on the other node numbered 1'
+
+[[marker]]
+re = '2 System Processors \[[^]]*\] MultiProcessor Kernel'
+
+[[marker]]
+re = 'ioc3ser: IOC3 at bus address'
+
+[[marker]]
+re = "ioc3ser: COM1 is the IOC3's port B"
+
+[[blob]]
+name = "com1"
+re = '(Reply from 10\.77\.1\.1: bytes=32 time[<=]\d+ms TTL=64\s+){10}'
+
+[[blob]]
+name = "host"
+re = '10 packets transmitted, 10 received, 0% packet loss'

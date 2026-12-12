@@ -53,6 +53,7 @@ Each `ip35/setup-*` directory is one machine's unattended Setup: `winnt.sif`, `t
 | `setup-origin350`, `setup-tezro`, `setup-onyx350` (and `-server`) | PIC boards, multiprocessor | `bcm570x.sys`, `ioc4ser.sys` |
 | `setup-origin350-up`, `setup-tezro-up`, `setup-onyx350-up` | PIC boards, uniprocessor | the same; the desktop, net and serial checks boot these |
 | `setup-fuel` | Fuel, uniprocessor | `ioc3ser.sys` |
+| `setup-fuel-isp` | `setup-fuel` for a Fuel with an ISP1040 option card in head E | the CD's own `ql10wnt.sys`, named `RETAIL`, beside `ql12160.sys` |
 | `setup-fuel-vpro`, `setup-tezro-vpro-up`, `setup-onyx350-vpro-up` | the same boards with a V12 | `odsy.sys`, `odsy.dll` and `odsygl.dll` as an OEM display entry on a second OEM disk (`sgiodsy.tag`) |
 
-The headless Origin 300, Origin 350, Tezro and Onyx 350 use the Windows NT CD's own Cirrus driver on a CL-GD5446 card; the stage names that node `CIRRUS` and any other fitted PCI display, QEMU's VGA fixture, `S3`, which loads `vga.sys` (`stage_nodes::display_name`). `tools/bootcheck/boot` holds the checks that install and boot each set.
+The headless Origin 300, Origin 350, Tezro and Onyx 350 have a Cirrus CL-GD5446 card as their console. The CD's own `cirrus.sys` keeps no mode for that chip, so the stage names every PCI display `S3`, the entry that loads the CD's `vga.sys` (`stage_nodes::DISPLAY_NAME`). `tools/bootcheck/boot` holds the checks that install and boot each set.

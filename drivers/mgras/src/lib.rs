@@ -83,6 +83,8 @@ pub struct DevExt {
     ucode_state: UcodeState,
     /// The first state query has tried the load.
     autoload_tried: bool,
+    /// The microcode directory, read where the stack is shallow.
+    ucode_dir: ucode::DirBuf,
     /// Setup's text-mode frame and the head its refresher draws through.
     frame: MaybeUninit<Frame>,
     gdi: MaybeUninit<Gdi<Kx>>,
@@ -199,6 +201,7 @@ unsafe extern "C" fn find_adapter(
     d.ucode_loaded = false;
     d.ucode_state = UcodeState::NONE;
     d.autoload_tried = false;
+    ucode::read_dir(e, &mut d.ucode_dir);
     d.gdi = MaybeUninit::new(Gdi::for_host(Kx::new(stall, mapped), dc.host, base, dc.lane));
     d.frame = MaybeUninit::new(Frame::new());
     if !d.frame.assume_init_mut().attach(e, dc.shadow, geometry()) {
@@ -286,7 +289,7 @@ unsafe extern "C" fn start_io(e: vp::PVOID, rp: vp::PVIDEO_REQUEST_PACKET) -> vp
         #[cfg(feature = "test-hooks")]
         IOCTL_SAY => say(r),
         IOCTL_LOAD_UCODE => ucode::handle(d, r, sb),
-        IOCTL_UCODE_STATE => ucode::state(e, d, r, sb),
+        IOCTL_UCODE_STATE => ucode::state(d, r, sb),
         IOCTL_REGS => match out_buf::<RegsReply>(r) {
             Some(o) => {
                 let cfg = d.cfg.assume_init_ref();

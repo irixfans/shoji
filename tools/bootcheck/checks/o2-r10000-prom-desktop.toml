@@ -1,8 +1,20 @@
 name = "o2-r10000-prom-desktop"
-about = """The same boot as o2-prom-desktop on the R10000 module (`processor=r10000-195mhz-1mb`, `-cpu R10000,big-endian=off`): little-endian from power-on because the mode word the module's ROM gives CRIME has bit 15 (MemEnd) clear, established for the CPU and CRIME 1.5, with the part fitted unknown. The HAL tells the kernel 64 TLB entries here and keeps its page-flush window wired. Reaches the logon dialog and the desktop, then System Properties and Windows NT Diagnostics (`MIPS-R10000`). Crops to re-record: the welcome, run, winmsd-version, winmsd-system proof crops were moved from the 1024 x 768 measurement and have not been recorded at 1280 x 1024; record them on the first run at that size and drop their `unverified` comments."""
+about = """The same boot as o2-prom-desktop on the R10000 module (`processor=r10000-195mhz-1mb`, `-cpu R10000,big-endian=off`): little-endian from power-on because the mode word the module's ROM gives CRIME has bit 15 (MemEnd) clear, established for the CPU and CRIME 1.5, with the part fitted unknown. The HAL tells the kernel 64 TLB entries here and keeps its page-flush window wired. Reaches the logon dialog and the desktop, then the guest's own facts file (`MIPS-R10000`)."""
 run = "PROM_UNPACK=... tools/bootcheck/boot o2-r10000-prom-desktop"
-# first-logon boxes the proof stage closes with Esc before it opens System Properties and winmsd
-proof_dismiss = ["welcome"]
+
+# The PS/2 mouse: QEMU's model keeps what a long move leaves over for the next one, so no move is over 100 counts but the first, which
+# leaves the pointer in the top left corner whatever it was doing. NT doubles a packet over 6 counts (measured: 100 counts made 200 pixels,
+# 5 made 5). At 1280 x 1024 the first move's leftover swallows the first 100 right (measured: four 100s landed at x = 617), so five 100s
+# and 250 down put the pointer on Next Tip, which is then clicked.
+[click]
+after = "welcome"
+moves = [[-600, -600], [100, 0], [100, 0], [100, 0], [100, 0], [100, 0], [0, 100], [0, 100], [0, 50]]
+
+# the tip text of the Welcome box must change when Next Tip is clicked
+[[differs]]
+a = "next-tip-before"
+b = "next-tip-after"
+crop = [419, 413, 328, 152]
 
 [[marker]]
 re = 'Starting up the system'
@@ -48,75 +60,48 @@ sha256 = "9dd29190eb2986ca434ebd28df85dc8e0c327ed38a2745f28c71b8a2c5619624"
 crop = [575, 303, 225, 112]
 sha256 = "01c86b8cf3e3c41ff3612f57f5ce94de13a7dd500a247f2d297c819948d32fe0"
 
-# first-logon Welcome box with its title bar active: Esc closes it
-# unverified: moved from the 1024 x 768 measurement (centred windows by 128 and 128, the Run box down 256), not remeasured at 1280 x 1024
+# first-logon Welcome box with its title bar active
+# the crop and hash o2-prom-desktop records; the R10000 run matched them at 1280 x 1024
 [[proof]]
 name = "welcome"
 crop = [397, 361, 486, 62]
 sha256 = "e4c8f4563bf2df26b0a473b92f2c7ba4cd17211eb37ab64464a24781b6dda317"
 
-# the Run box from Ctrl+Esc, R: title and prompt
-# unverified: moved from the 1024 x 768 measurement (centred windows by 128 and 128, the Run box down 256), not remeasured at 1280 x 1024
-[[proof]]
-name = "run"
-crop = [8, 816, 340, 60]
-sha256 = "1780a7b5e2eefef12320171d71f8dd3494d054b616e9ffcad14b251b88a8d2ef"
+# What System Properties and Windows NT Diagnostics showed, as the guest's own text (FACTS.TXT, tools/ntsetup/bench/facts.bat).
+# The machine's identifier
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\HARDWARE\DESCRIPTION\System'
+name = "Identifier"
+value = "SGI-IP32"
 
-# System Properties: title bar and tabs, General selected
-[[proof]]
-name = "sysdm"
-crop = [92, 92, 402, 76]
-sha256 = "446584ac54de26f19d99e9cf71e99ea64855640d7c7226875986248ecf0641d7"
+# Processor 0's name (the stage's configuration tree names it)
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\HARDWARE\DESCRIPTION\System\CentralProcessor\0'
+name = "Identifier"
+value_re = 'MIPS-R10000'
 
-# Windows NT Diagnostics, Version selected: the second tab row only, the first has a Network tab on an install with networking
-# unverified: moved from the 1024 x 768 measurement (centred windows by 128 and 128, the Run box down 256), not remeasured at 1280 x 1024
-[[proof]]
-name = "winmsd-version"
-crop = [442, 357, 398, 17]
-sha256 = "dd196775bc5368bb17ea887c87e7dcbb63d57465c1becfbc3f5e9c1434d44522"
+# NT counts 1 processor
+[[fact]]
+section = "set"
+re = '^NUMBER_OF_PROCESSORS=1$'
 
-# Windows NT Diagnostics with the System tab selected
-# unverified: moved from the 1024 x 768 measurement (centred windows by 128 and 128, the Run box down 256), not remeasured at 1280 x 1024
-[[proof]]
-name = "winmsd-system"
-crop = [442, 357, 398, 17]
-sha256 = "e1b9cf452ba5fbfc374ad7ea96c77c6e76d1be53d33127b393b39822bda4657f"
+# the 1 processor under HARDWARE\DESCRIPTION
+[[fact]]
+keys = 'hkey_local_machine\\hardware\\description\\system\\centralprocessor\\[0-9]+'
+count = 1
 
-# System Properties, Computer: the label and the processor
-[[screen]]
-shot = "sysdm"
-proof = true
-crop = [295, 357, 200, 34]
-sha256 = "dbdfc3625a2111246e7e009b9fbd5649fc56d754a9cd918ec64411a496e5fc25"
+# the build, the service pack and the kernel type
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+name = "CurrentBuildNumber"
+value = "1381"
 
-# the identifier's first eight characters (what follows is not checked)
-[[screen]]
-shot = "sysdm"
-proof = true
-crop = [312, 392, 45, 15]
-sha256 = "2559bf773940589b72ac6c88bca63849dad9bab1af5000e9e9df44a9cbc028dd"
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+name = "CSDVersion"
+value = 'Service Pack 1'
 
-# the build and the kernel type (uniprocessor or multiprocessor)
-# unverified: moved from the 1024 x 768 measurement (centred windows by 128 and 128, the Run box down 256), not remeasured at 1280 x 1024
-[[screen]]
-shot = "winmsd-version"
-proof = true
-crop = [458, 545, 220, 34]
-sha256 = "0355dc31da6a84c2cf21c1df9b8178440fbc244826ebc8e35d8fac90c699b7a7"
-
-# the identifier's first eight characters
-# unverified: moved from the 1024 x 768 measurement (centred windows by 128 and 128, the Run box down 256), not remeasured at 1280 x 1024
-[[screen]]
-shot = "winmsd-system"
-proof = true
-crop = [558, 408, 46, 17]
-sha256 = "25dd66046aa09ed5587c242e2bc758cf3432ca9d6d28f335ff1d67c1442caddc"
-
-# the first processor
-# unverified: moved from the 1024 x 768 measurement (centred windows by 128 and 128, the Run box down 256), not remeasured at 1280 x 1024
-[[screen]]
-shot = "winmsd-system"
-proof = true
-crop = [504, 607, 120, 16]
-sha256 = "0695e14f21a558c088c63dae8ee7ed92c8b271f1a235e491936d88e5f167dd01"
-
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+name = "CurrentType"
+value_re = '(MIPS )?Uniprocessor Free'

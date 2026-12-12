@@ -62,3 +62,8 @@ sha256 = "2d8227b1f2806ac177672a2c8bce6454b1b428810e61d94442cf66d25a29ff04"
 re = 'gdi \w+ bus_writes=(\d+)'
 count = 4
 sum_max = 6000000
+
+# D:\BENCHRUN.LOG, read off the kept disk: the bench INF's Run value started the batch file. Without it a missing scene says nothing about why
+[[blob]]
+name = "benchrun"
+re = 'started'

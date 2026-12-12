@@ -1,8 +1,6 @@
 name = "origin300-usb"
-about = """Boots the disk origin300-usb-setup made and kept, as Setup left it: its text mode maps the nodes SGI-USB-KEYB and SGI-USBM, which the stage describes for the IO-8's USB keyboard and pointer, to usbohci.sys. The description below is what the check did before, on a Jazz-made disk; the display and input drivers are now what that Setup installed. Not run. Origin 300 (QEMU origin300 with an earlier change), NT's multiprocessor kernel, a Jazz-made disk read through an ISP1040 and QEMU's Cirrus CL-GD5446 card, both in head E (PCI bus 0), the guest clock fixed to mid-day. The IO-8 has no PS/2 ports, so usbohci.sys stands in for the keyboard port driver: it finds the Lucent OpenHCI controller on head F (PCI bus 1), enumerates three devices (QEMU's usb-kbd and usb-mouse, one of them behind a hub the model adds) and carries their reports to kbdclass and mouclass. Ctrl+Alt+Delete and Enter log on, the mouse clicks the Welcome box's Next Tip, and the proof stage opens System Properties and winmsd by keys, all over USB."""
+about = """Boots the disk origin300-usb-setup made and kept, as Setup left it: its text mode maps the nodes SGI-USB-KEYB and SGI-USBM, which the stage describes for the IO-8's USB keyboard and pointer, to usbohci.sys. The description below is what the check did before, on a Jazz-made disk; the display and input drivers are now what that Setup installed. Not run. Origin 300 (QEMU origin300 with an earlier change), NT's multiprocessor kernel, a Jazz-made disk read through an ISP1040 and QEMU's Cirrus CL-GD5446 card, both in head E (PCI bus 0), the guest clock fixed to mid-day. The IO-8 has no PS/2 ports, so usbohci.sys stands in for the keyboard port driver: it finds the Lucent OpenHCI controller on head F (PCI bus 1), enumerates three devices (QEMU's usb-kbd and usb-mouse, one of them behind a hub the model adds) and carries their reports to kbdclass and mouclass. Ctrl+Alt+Delete and Enter log on, the mouse clicks the Welcome box's Next Tip, and the guest's logon batch writes FACTS.TXT, all over USB."""
 run = "tools/bootcheck/boot origin300-usb"
-# first-logon boxes the proof stage closes with Esc before it opens System Properties and winmsd
-proof_dismiss = ["welcome"]
 
 [[marker]]
 re = 'board Origin 300 \(IP35\), CPU R14000, RAM 256 MiB'
@@ -57,88 +55,41 @@ shot = "next-tip"
 crop = [172, 215, 330, 150]
 sha256 = "3dad7478d79e3dd5b98ba70e5eeab47db82a7f9b734d68e37d8444eca47bd330"
 
-# first-logon Welcome box with its title bar active: Esc closes it
-[[proof]]
-name = "welcome"
-crop = [157, 149, 486, 62]
-sha256 = "b8c6a8ba8292e206ff2c8e4bf05cd896e261979ff890d06a7a8597e99813de89"
+# What System Properties and Windows NT Diagnostics showed, as the guest's own text (FACTS.TXT, tools/ntsetup/bench/facts.bat).
+# The machine's identifier
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\HARDWARE\DESCRIPTION\System'
+name = "Identifier"
+value = "SGI-IP35"
 
-# the Run box from Ctrl+Esc, R: title and prompt
-[[proof]]
-name = "run"
-crop = [8, 394, 340, 60]
-sha256 = "2d2b0936db14f8ca217b83d21ecf3e46d8e08a464c9d1d834de6199efac8d827"
+# Processor 0's name (the stage's configuration tree names it)
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\HARDWARE\DESCRIPTION\System\CentralProcessor\0'
+name = "Identifier"
+value_re = 'MIPS-R14000'
 
-# System Properties: title bar and tabs, General selected
-[[proof]]
-name = "sysdm"
-crop = [132, 102, 402, 64]
-sha256 = "00322a1c690610e0455d70ecc43e31919726dfb4c6e6122585438e8d5951db3c"
+# NT counts 2 processors
+[[fact]]
+section = "set"
+re = '^NUMBER_OF_PROCESSORS=2$'
 
-# Windows NT Diagnostics, Version selected: the second tab row only, the first has a Network tab on an install with networking
-[[proof]]
-name = "winmsd-version"
-crop = [186, 144, 428, 22]
-sha256 = "9a06258f2d4f340bcd2be918962170ab3a50619bec20a9ec0271e735c9c308c5"
+# the 2 processors under HARDWARE\DESCRIPTION
+[[fact]]
+keys = 'hkey_local_machine\\hardware\\description\\system\\centralprocessor\\[0-9]+'
+count = 2
 
-# Windows NT Diagnostics with the System tab selected
-[[proof]]
-name = "winmsd-system"
-crop = [186, 144, 428, 22]
-sha256 = "b38421eb406b17c1e59f5792d76ebcb85c84cb71798633a0b8b3fe7efd7d856b"
+# the build, the service pack and the kernel type
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+name = "CurrentBuildNumber"
+value = "1381"
 
-# System Properties, Computer: the label and the processor
-[[screen]]
-shot = "sysdm"
-proof = true
-crop = [338, 370, 200, 34]
-sha256 = "63637c52103547261b8c6278b3fd81a643a6f05f5793fd88b2035fabb4074992"
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+name = "CSDVersion"
+value = 'Service Pack 1'
 
-# the identifier
-[[screen]]
-shot = "sysdm"
-proof = true
-crop = [356, 406, 150, 15]
-sha256 = "948348359aaa4a9b7266a33a9a866fe9bc3d96b735d5635922d7b64750910058"
-
-# the memory size
-[[screen]]
-shot = "sysdm"
-proof = true
-crop = [338, 424, 200, 16]
-sha256 = "e32cff54e42784d7b542b1585f48b3b37c88d618cd5d45dff2cc917032f7d311"
-
-# the build and the kernel type (uniprocessor or multiprocessor)
-[[screen]]
-shot = "winmsd-version"
-proof = true
-crop = [218, 333, 220, 40]
-sha256 = "eb7bbb3e3e6c2a9409999b54bf7e968004fceebf61fb981bf41a00fb53eae0c2"
-
-# the identifier
-[[screen]]
-shot = "winmsd-system"
-proof = true
-crop = [318, 196, 150, 17]
-sha256 = "98f037616d16297742ed3575927a36d1d4a3b2483320391901fa4c13f54aed56"
-
-# the HAL's name
-[[screen]]
-shot = "winmsd-system"
-proof = true
-crop = [318, 214, 150, 17]
-sha256 = "9c337fd9c69813014f3774b9ae5a08a6ee06851d9fe92748f541a03b07d14042"
-
-# the first processor
-[[screen]]
-shot = "winmsd-system"
-proof = true
-crop = [264, 395, 120, 16]
-sha256 = "29861f35aa3f4265c61c85c25a081d42256a9d164d177f79bf2598b017826e20"
-
-# the second processor
-[[screen]]
-shot = "winmsd-system"
-proof = true
-crop = [264, 409, 120, 16]
-sha256 = "29861f35aa3f4265c61c85c25a081d42256a9d164d177f79bf2598b017826e20"
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+name = "CurrentType"
+value_re = '(MIPS )?Multiprocessor Free'

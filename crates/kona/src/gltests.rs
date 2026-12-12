@@ -197,7 +197,17 @@ fn a_new_context_is_initialised_and_given_its_return_page() {
     let mut o = Owner::<4>::default();
     assert!(o.create(1, slot(1)));
     let p = o.plan(1, &window(), None).unwrap();
-    assert_eq!(sent(&p), [(0x1fd, vec![0x11, 0x4000, 0x1_0000]), (0x1f2, vec![0x21, 0x6000, 0x4000])]);
+    assert_eq!(
+        sent(&p),
+        [
+            (0x1fd, vec![0x11, 0x4000, 0x1_0000]),
+            (0x1f2, vec![0x21, 0x6000, 0x4000]),
+            (0x1f3, vec![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]),
+            (0x1ee, vec![21, 22, 23]),
+            (0x1f4, vec![31, 32]),
+        ],
+        "the window's packets follow the initialisation, as KONAvalidateclip sends them outside a switch"
+    );
 }
 
 #[test]
@@ -222,8 +232,8 @@ fn a_second_context_deactivates_the_first_and_waits_for_the_pipe() {
     assert_eq!(o.switches, 1, "the context that runs is not switched in again");
     o.enter(&mut bus, 2, &window(), None).unwrap();
     assert_eq!(o.current(), Some(2));
-    let at = bus.0.len() - 4;
-    assert_eq!(bus.0[at..], [(0x1fc, vec![1]), (0xffff, vec![0x101]), (0x1fd, vec![0x12, 0x8000, 0x1_0000]), (0x1f2, vec![0x22, 0xa000, 0x4000])]);
+    let at = bus.0.len() - 7;
+    assert_eq!(bus.0[at..at + 4], [(0x1fc, vec![1]), (0xffff, vec![0x101]), (0x1fd, vec![0x12, 0x8000, 0x1_0000]), (0x1f2, vec![0x22, 0xa000, 0x4000])]);
     // back to the first, seen before: load, then the clip packets and the activate token the pipe left
     let p = o.plan(1, &window(), Some(resume())).unwrap();
     assert_eq!(
@@ -424,4 +434,277 @@ fn the_chip_with_a_port_answers_the_head_sub_escapes_and_draws_as_before() {
     assert_eq!(g.gl_escape(glsub::SUBMIT, &body(id as u32, 0, &[0xd2, 0])), Some(glsub::DONE));
     assert_eq!(cmd(&g.chip), [0xd2, 0]);
     assert!(g.fill(gdi_core::Rect::new(0, 0, 2, 2), 1));
+}
+
+/// A bus that logs every packet and wait, and says yes to all of them.
+#[derive(Default)]
+struct Log(Vec<(u32, Vec<u32>)>);
+
+impl Bus for Log {
+    fn packet(&mut self, token: u32, payload: &[u32]) -> bool {
+        self.0.push((token, payload.to_vec()));
+        true
+    }
+    fn wait(&mut self, event: u32) -> bool {
+        self.0.push((0xffff, vec![event]));
+        true
+    }
+}
+
+#[test]
+fn the_desktop_is_a_context_of_its_own_and_a_gl_context_never_gets_its_tokens() {
+    let mut o = Owner::<4>::default();
+    assert!(o.create_desktop(slot(0)));
+    assert!(!o.create_desktop(slot(0)), "one desktop");
+    assert!(!o.create(0, slot(1)), "id 0 is the desktop's");
+    o.create(1, slot(1));
+    let mut bus = Log::default();
+    // the desktop is initialised first and takes no window packets: its X tokens carry the clip
+    o.enter(&mut bus, 0, &window(), None).unwrap();
+    assert_eq!(bus.0, [(0x1fd, vec![0x10, 0, 0x1_0000]), (0x1f2, vec![0x20, 0x2000, 0x4000])]);
+    bus.0.clear();
+    o.enter(&mut bus, 1, &window(), None).unwrap();
+    assert_eq!(bus.0[..2], [(0x1fc, vec![0]), (0xffff, vec![0x101])], "the desktop is deactivated by its slot");
+    bus.0.clear();
+    // back: the desktop's image is loaded and its activate token sent, with no clip or bank packets
+    let p = o.plan(0, &window(), Some(resume())).unwrap();
+    assert_eq!(sent(&p), [(0x1fc, vec![1]), (0xffff, vec![0x101]), (0x1f9, vec![0x800, 0x10, 0, 0xeded_eded]), (0x1fa, vec![0x1b9])]);
+}
+
+#[test]
+fn a_window_that_moved_is_sent_to_the_context_that_runs_and_not_before() {
+    let mut o = Owner::<4>::default();
+    o.create(1, slot(1));
+    let mut bus = Log::default();
+    assert_eq!(o.revalidate(&mut bus, 1), Ok(false), "a context the pipe does not run is told at its switch-in");
+    o.enter(&mut bus, 1, &window(), None).unwrap();
+    bus.0.clear();
+    assert_eq!(o.revalidate(&mut bus, 1), Ok(false), "nothing changed");
+    let w = Window { clip: [9; 11], read_clip: [8; 3], bank: [1, 1] };
+    assert!(o.set_window(1, w));
+    assert_eq!(o.revalidate(&mut bus, 1), Ok(true));
+    assert_eq!(bus.0, [(0x1f3, vec![9; 11]), (0x1ee, vec![8; 3]), (0x1f4, vec![1, 1])]);
+    assert_eq!(o.revalidate(&mut bus, 1), Ok(false), "sent once");
+    assert_eq!(o.revalidate(&mut bus, 7), Err(Refused::NoSlot));
+}
+
+#[test]
+fn a_swap_flips_the_bank_and_sends_the_four_packets_in_order() {
+    let mut o = Owner::<4>::default();
+    o.create(1, slot(1));
+    let mut bus = Log::default();
+    assert_eq!(o.swap(&mut bus, 1, 13, 5), Err(Refused::NoSlot), "only the context that runs swaps");
+    o.enter(&mut bus, 1, &window(), None).unwrap();
+    bus.0.clear();
+    assert_eq!(o.swap(&mut bus, 1, 13, 5), Ok(()));
+    assert_eq!(bus.0, [(0x1f4, vec![1, 1]), (0x172, vec![0]), (0x1e6, vec![0, 13, 1]), (0x1e7, vec![5])]);
+    assert_eq!(o.bank(1), 1);
+    bus.0.clear();
+    o.swap(&mut bus, 1, 13, 6).unwrap();
+    assert_eq!(bus.0, [(0x1f4, vec![0, 0]), (0x172, vec![0]), (0x1e6, vec![0, 13, 0]), (0x1e7, vec![6])], "the second swap shows the first buffer again");
+    assert_eq!(o.window(1).unwrap().bank, [0, 0], "a later switch-in sends the bank the swaps left");
+}
+
+#[test]
+fn a_context_switched_back_reads_its_length_and_token_from_its_save_area() {
+    let mut words = [0u32; 16];
+    words[0] = 0x800;
+    words[2] = 0x1b9;
+    let mut o = Owner::<4>::default();
+    o.create(1, slot(1));
+    assert!(o.set_page(1, unsafe { crate::events::HostPage::new(words.as_mut_ptr() as usize, Lane::Through) }));
+    assert_eq!(o.resume_of(1), None, "the pipe has not run it");
+    let mut bus = Log::default();
+    o.enter(&mut bus, 1, &window(), None).unwrap();
+    assert_eq!(o.resume_of(1), Some(Resume { image_len: 0x800, activate: 0x1b9 }));
+    assert_eq!(o.resume_of(2), None);
+}
+
+#[test]
+fn an_adopted_desktop_is_running_and_is_deactivated_by_the_first_gl_context() {
+    let mut words = [0u32; 16];
+    words[0] = 0x900;
+    words[2] = 0x1ba;
+    let mut o = Owner::<4>::default();
+    assert!(o.adopt_desktop(slot(0), unsafe { crate::events::HostPage::new(words.as_mut_ptr() as usize, Lane::Through) }));
+    assert_eq!(o.current(), Some(0));
+    assert!(o.enter(&mut Log::default(), 0, &window(), None).is_ok(), "already running: nothing to send");
+    o.create(1, slot(1));
+    let mut bus = Log::default();
+    o.enter(&mut bus, 1, &window(), None).unwrap();
+    assert_eq!(bus.0[..2], [(0x1fc, vec![0]), (0xffff, vec![0x101])]);
+    bus.0.clear();
+    let back = o.plan(0, &window(), o.resume_of(0)).unwrap();
+    assert_eq!(sent(&back)[2], (0x1f9, vec![0x900, 0x10, 0, 0xeded_eded]), "the desktop's image, as the pipe left it");
+}
+
+/// A pipe that has the geometry-engine bit up and a context-deactivate record in the event page whenever the host looks, so a switch
+/// finds the event it waits for. The retrace register stays 0: a swap's tag wait runs out, which the chip survives.
+struct Live {
+    rec: Recorder,
+    page: *mut u32,
+}
+
+impl Io for Live {
+    fn io_read(&mut self, pa: u64, bytes: u8) -> u64 {
+        if pa == BASE + hip(kona_defs::hip::host_intr_status::OFFSET) {
+            unsafe { self.page.write(0x101) };
+            return 0x20;
+        }
+        self.rec.io_read(pa, bytes)
+    }
+    fn io_write(&mut self, pa: u64, bytes: u8, v: u64) {
+        self.rec.io_write(pa, bytes, v)
+    }
+    fn sync(&mut self) {}
+}
+
+impl Stall for Live {
+    fn stall_us(&mut self, _us: u32) {}
+}
+
+fn info(i: u32) -> crate::pool::SlotInfo {
+    // the pages are never read here: a context seen again is not switched back to
+    crate::pool::SlotInfo { index: i, save_hi: 0x40 + i, save_lo: 0x9000, rdata_hi: 0x1000_0050 + i, rdata_lo: 0x9000, save_va: 0, rdata_va: 0 }
+}
+
+/// A started port and its chip. The words are what the pages hold; they live as long as the test.
+fn started(words: &'static mut [u32; 32]) -> (glsub::Port, Chip<Live>) {
+    let pipe = Pipe { base: BASE, lanes: Lanes::STRAIGHT, revision: 0, map_entries: 0 };
+    let events = crate::events::EventPage {
+        page: unsafe { crate::events::HostPage::new(words.as_mut_ptr() as usize, Lane::Through) },
+        base: BASE,
+        lanes: Lanes::STRAIGHT,
+        wait: cmd_core::Wait { polls: 4, stall_us: 1 },
+    };
+    let chip = Chip::new(Live { rec: Recorder::new(), page: words.as_mut_ptr() }, &pipe, Mode::Rgb24, 1280, 1024).with_events(events);
+    // the desktop's save area is the second half of the words, with an image length and an activate token in it
+    words[16] = 0x800;
+    words[18] = 0x1b9;
+    let mut desktop = info(0);
+    desktop.save_va = words[16..].as_ptr() as usize;
+    let mut r = crate::pool::StartReply { started: 1, desktop, ..Default::default() };
+    (1..=crate::pool::POOL).for_each(|i| r.pool[i - 1] = info(i as u32));
+    let mut port = glsub::Port::default();
+    assert!(unsafe { port.start(&r, Lane::Through) });
+    (port, chip)
+}
+
+fn leak() -> &'static mut [u32; 32] {
+    std::boxed::Box::leak(std::boxed::Box::new([0; 32]))
+}
+
+fn words_of(c: &Chip<Live>) -> Vec<u32> {
+    c.io.rec.io_writes().into_iter().filter(|w| w.0 == CMD).map(|w| w.2 as u32).collect()
+}
+
+fn has(words: &[u32], seq: &[u32]) -> bool {
+    words.windows(seq.len()).any(|w| w == seq)
+}
+
+fn window_body(ctx: u32, x: i32, y: i32, w: u32, h: u32, flags: u32) -> [u8; 24] {
+    glsub::window_body(ctx, crate::window::Rect { x, y, w, h }, flags)
+}
+
+#[test]
+fn a_window_body_is_six_little_endian_words_with_signed_corners() {
+    let b = window_body(3, -5, 7, 640, 480, glsub::WINDOW_DOUBLE);
+    let w: Vec<u32> = b.chunks(4).map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect();
+    assert_eq!(w, [3, (-5i32) as u32, 7, 640, 480, 1]);
+}
+
+#[test]
+fn a_started_port_gives_each_context_a_slot_of_the_pool_and_takes_it_back_on_delete() {
+    let (mut port, mut c) = started(leak());
+    let ids: Vec<i32> = (0..crate::pool::POOL).map(|_| port.escape(&mut c, glsub::CREATE, &[]).unwrap()).collect();
+    assert_eq!(ids, [1, 2, 3, 4]);
+    assert_eq!(port.escape(&mut c, glsub::CREATE, &[]), Some(0), "the pool is spent");
+    assert_eq!(port.escape(&mut c, glsub::DELETE, &2u32.to_le_bytes()), Some(glsub::DONE));
+    assert_eq!(port.escape(&mut c, glsub::CREATE, &[]), Some(5), "the freed slot is lent again");
+}
+
+#[test]
+fn a_gl_context_switches_in_over_the_desktop_and_the_desktop_comes_back_for_its_x_tokens() {
+    let (mut port, mut c) = started(leak());
+    let id = port.escape(&mut c, glsub::CREATE, &[]).unwrap() as u32;
+    assert_eq!(port.escape(&mut c, glsub::WINDOW, &window_body(id, 100, 200, 300, 400, glsub::WINDOW_DOUBLE)), Some(glsub::DONE));
+    let w = words_of(&c);
+    // the desktop is the one that runs: the window's id is painted in it, and its mode byte is loaded
+    assert!(has(&w, &[crate::tokens::DISPMODE, 0, 13, 0]), "{w:x?}");
+    assert_eq!(port.server.owner.current(), Some(0));
+    assert_eq!(port.escape(&mut c, glsub::SUBMIT, &body(id, 0, &[0xd2, 0])), Some(glsub::DONE));
+    assert_eq!(port.server.owner.current(), Some(id));
+    let w = words_of(&c);
+    assert!(has(&w, &[0x1fc, 0]), "the desktop's context is deactivated");
+    assert!(has(&w, &[0x1fd, 0x41, 0x9000, 0x1_0000]), "the new context is initialised in its slot");
+    assert!(has(&w, &[0x1f3]), "and its window is sent");
+    port.ensure_desktop(&mut c);
+    assert_eq!(port.server.owner.current(), Some(0), "X tokens run in the desktop's context");
+    assert!(has(&words_of(&c), &[0x1fc, 1]), "the GL context is deactivated for it");
+}
+
+#[test]
+fn a_swap_flips_the_bank_and_publishes_a_tag_for_the_window_that_holds_the_bounds() {
+    let (mut port, mut c) = started(leak());
+    let a = port.escape(&mut c, glsub::CREATE, &[]).unwrap() as u32;
+    let b = port.escape(&mut c, glsub::CREATE, &[]).unwrap() as u32;
+    port.escape(&mut c, glsub::WINDOW, &window_body(a, 0, 0, 640, 480, glsub::WINDOW_DOUBLE));
+    port.escape(&mut c, glsub::WINDOW, &window_body(b, 100, 100, 200, 200, glsub::WINDOW_DOUBLE));
+    let at = |x, y, w, h| crate::window::Rect { x, y, w, h };
+    assert_eq!(port.server.context_at(at(120, 120, 100, 100)), Some(b), "the smaller window that holds them");
+    assert_eq!(port.server.context_at(at(0, 0, 640, 480)), Some(a));
+    assert_eq!(port.server.context_at(at(0, 0, 1280, 1024)), None);
+    assert!(!port.swap_at(&mut c, at(0, 0, 1280, 1024), false));
+    let before = words_of(&c).len();
+    assert!(port.swap_at(&mut c, at(0, 0, 640, 480), false));
+    let w = &words_of(&c)[before..];
+    let did = 13;
+    // validate bank (flipped), no-op, mode with the new bank, retrace tag
+    assert!(has(w, &[0x1f4, 1, 1]) && has(w, &[crate::tokens::DISPMODE, 0, did, 1]) && has(w, &[0x1e7, 1]), "{w:x?}");
+    assert_eq!(port.server.owner.bank(a), 1);
+    assert_eq!(port.server.swaps, 1);
+}
+
+#[test]
+fn a_single_buffered_window_and_a_pipe_without_firmware_send_no_swap() {
+    let (mut port, mut c) = started(leak());
+    let id = port.escape(&mut c, glsub::CREATE, &[]).unwrap() as u32;
+    port.escape(&mut c, glsub::WINDOW, &window_body(id, 0, 0, 100, 100, 0));
+    let n = words_of(&c).len();
+    assert_eq!(port.server.swap(&mut c, id), glsub::DONE);
+    assert_eq!(words_of(&c).len(), n, "nothing flips");
+    let mut p = glsub::Port::default();
+    let mut c = chip();
+    let id = p.escape(&mut c, glsub::CREATE, &[]).unwrap() as u32;
+    assert_eq!(p.escape(&mut c, glsub::WINDOW, &window_body(id, 0, 0, 100, 100, glsub::WINDOW_DOUBLE)), Some(glsub::DONE));
+    assert_eq!(p.server.swap(&mut c, id), glsub::DONE);
+    assert!(stores(&c).is_empty(), "the power-up pipe has no windows or banks");
+    assert_eq!(p.escape(&mut c, glsub::WINDOW, &window_body(99, 0, 0, 1, 1, 0)), Some(glsub::BAD), "no such context");
+    assert_eq!(p.escape(&mut c, glsub::WINDOW, &[0; 8]), Some(glsub::BAD), "a short body");
+}
+
+#[test]
+fn a_window_off_the_screen_is_recorded_and_paints_nothing() {
+    let (mut port, mut c) = started(leak());
+    let id = port.escape(&mut c, glsub::CREATE, &[]).unwrap() as u32;
+    let n = words_of(&c).len();
+    assert_eq!(port.escape(&mut c, glsub::WINDOW, &window_body(id, 2000, 0, 100, 100, glsub::WINDOW_DOUBLE)), Some(glsub::DONE));
+    assert_eq!(words_of(&c).len(), n);
+    assert!(port.server.owner.window(id).is_some());
+}
+
+#[test]
+fn the_chip_swaps_the_window_that_holds_the_reported_bounds_and_brings_the_desktop_back_for_its_tokens() {
+    use gdi_core::{Chip as _, Owner, Rect as R};
+    let (mut port, chip) = started(leak());
+    let mut g = unsafe { crate::gdi::GlChip::new(chip, &mut port) };
+    let id = g.gl_escape(glsub::CREATE, &[]).unwrap() as u32;
+    g.gl_escape(glsub::WINDOW, &window_body(id, 10, 10, 200, 100, glsub::WINDOW_DOUBLE));
+    assert!(!g.gl_swap(R::new(0, 0, 1280, 1024), false), "no window holds the whole screen");
+    assert!(g.gl_swap(R::new(10, 10, 210, 110), false));
+    assert_eq!(port.server.owner.current(), Some(id));
+    g.owner_changed(Owner::Context(1), Owner::Desktop);
+    assert_eq!(port.server.owner.current(), Some(0));
+    g.owner_changed(Owner::Desktop, Owner::Context(1));
+    assert_eq!(port.server.owner.current(), Some(0), "only a change to the desktop brings it back");
 }

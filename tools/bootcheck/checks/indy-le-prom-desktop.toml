@@ -1,0 +1,74 @@
+name = "indy-le-prom-desktop"
+about = """The Indy through the little-endian PROM rebuild (`ip22/prom`, feature nt-handover) in place of SGI's stock PROM: the chip image (`ip22/prom/tools/mkflash.py`) holds the PROM and devarc's `ip22chain` layer, iris starts it with the CPU-config EEROM word 0 at 0xfbff (little-endian MC and CPU bits, what the stock PROM's flip leaves) and the MC's bank registers empty, as iris leaves them at reset, so the PROM brings the memory controller up itself (`src/mcinit.rs`). The PROM hands over to the layer, and NT boots from the disk the Indy's Setup check made (kept and booted as Setup left it) to the logon dialog, the desktop, and System Properties and winmsd with the HAL row, the same screens as `indy-prom-desktop`. The run is a cold power-on; the PROM also sets up Newport's video (`src/newport.rs`: reset pulse, clock, VC2 tables, XMAP9, colour map, plane clears) from the timing records `mkflash.py` copies out of the user's IP24 image (`IP24PROM_PAYLOAD`), so the screens can be taken. Needs an iris with the EEROM byte-order latch (branch indy/nt)."""
+run = "IRIS=.../iris-dir IP24PROM_PAYLOAD=.../ip24prom-5.3revB10.bin tools/bootcheck/boot indy-le-prom-desktop"
+
+# the PROM rebuilt little-endian reaches the layer through its own hand-over, not the stock PROM's flip
+[[marker]]
+re = 'shoji PROM \(Indy, little-endian\): handing over to the ARC layer'
+
+# the layer starts little-endian with the MC's own bit set and the EEROM word the restart latched
+[[marker]]
+re = '\[ip22\] Config 0x[0-9a-f]+ \(BE 0\), MC CPUCTRL0 0x[0-9a-f]+ \(LITTLE 1\)'
+
+[[marker]]
+re = '\[ip22\] CPU-config EEPROM word 0 0xfbff'
+
+[[marker]]
+re = 'Windy HAL \(IP24 Indy\): MC rev 3, IOC 1\.3, R4400SC, Count [0-9]+ Hz'
+
+[[marker]]
+re = 'Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381'
+
+[[marker]]
+re = '1 System Processor \['
+
+# the Logon Information dialog: title bar, prompt and user name; the password field is left out because its caret blinks
+[[screen]]
+shot = "logon-dialog"
+crop = [448, 270, 384, 100]
+sha256 = "a8a992a8463d0b01e2ee49e413ce8eb0c7d9e8d398adb5f2917f3b50e9ddabe0"
+
+# the taskbar's Start button
+[[screen]]
+shot = "desktop"
+crop = [0, 997, 58, 27]
+sha256 = "9dd29190eb2986ca434ebd28df85dc8e0c327ed38a2745f28c71b8a2c5619624"
+
+# What System Properties and Windows NT Diagnostics showed, as the guest's own text (FACTS.TXT, tools/ntsetup/bench/facts.bat).
+# The machine's identifier
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\HARDWARE\DESCRIPTION\System'
+name = "Identifier"
+value = "SGI-IP22"
+
+# Processor 0's name (the stage's configuration tree names it)
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\HARDWARE\DESCRIPTION\System\CentralProcessor\0'
+name = "Identifier"
+value_re = 'MIPS-R(4400|5000)'
+
+# NT counts 1 processor
+[[fact]]
+section = "set"
+re = '^NUMBER_OF_PROCESSORS=1$'
+
+# the 1 processor under HARDWARE\DESCRIPTION
+[[fact]]
+keys = 'hkey_local_machine\\hardware\\description\\system\\centralprocessor\\[0-9]+'
+count = 1
+
+# the build, the service pack and the kernel type
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+name = "CurrentBuildNumber"
+value = "1381"
+
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+name = "CSDVersion"
+value = 'Service Pack 1'
+
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+name = "CurrentType"
+value_re = '(MIPS )?Uniprocessor Free'

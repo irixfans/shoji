@@ -73,11 +73,53 @@ const SHADOW_BYTES: u32 = 1280 * 1024;
 const SHADOW_RESERVE: u32 = 2 << 20;
 #[cfg(not(any(feature = "newport", feature = "gr2")))]
 const SHADOW_RESERVE: u32 = 0;
-/// The R4400SC's secondary cache, 1 MiB in the iris model (approximation: no document gives the module's size); the line comes
-/// from Config.SB. The R4600, R4700 and R5000 size theirs from EEPROM word 17, which the HAL decodes.
-const SC_BYTES: u32 = 1 << 20;
+// The secondary-cache size the PROM's own probe finds ([`scache`]); the line comes from Config.SB.
+#[allow(dead_code)]
+#[path = "../../ip22/hal/src/scache.rs"]
+mod scache;
+static SC_SIZE: Global<u32> = Global::new(0);
 /// Config.SC set means no secondary cache.
 const SC: u32 = 1 << 17;
+
+/// The secondary cache's bytes, probed on first use with the PROM's loads and Index Load Tag at doubling offsets.
+fn sc_bytes() -> u32 {
+    let size = SC_SIZE.m();
+    if *size == 0 {
+        let tag_at = |offset: u32| -> u32 {
+            let t: u32;
+            unsafe {
+                asm!(
+                    ".set push", ".set noreorder", ".set noat", ".set mips3",
+                    "cache 0x07, 0({a})",
+                    "nop", "nop", "nop",
+                    "mfc0 {t}, $28",
+                    ".set pop",
+                    a = in(reg) 0x8000_0000u32 + offset, t = out(reg) t, options(nostack),
+                );
+            }
+            t
+        };
+        unsafe {
+            // fill: every doubling offset becomes a valid line, then index 0 of every cache is cleared
+            let mut o = scache::MIN;
+            while o < scache::LIMIT {
+                read_volatile((0x8000_0000u32 + o) as *const u32);
+                o <<= 1;
+            }
+            asm!(
+                ".set push", ".set noreorder", ".set noat", ".set mips3",
+                "mtc0 $0, $28", "mtc0 $0, $29",
+                "cache 0x08, 0({a})", "cache 0x09, 0({a})", "cache 0x0b, 0({a})",
+                ".set pop",
+                a = in(reg) 0x8000_0000u32, options(nostack),
+            );
+        }
+        *size = scache::size_from_tags(tag_at);
+        // Index Load Tag left a tag in TagLo; the index stores that follow need it zero
+        unsafe { asm!("mtc0 $0, $28", "mtc0 $0, $29", options(nomem, nostack)) };
+    }
+    *size
+}
 /// The environment's NT block, and the seed text the stub stages from the volume-header disk.
 const BOOT_VARS_PHYS: u32 = RESTART_PHYS + 0x1000;
 const BOOT_VARS_SIZE: u32 = 0x1000;
@@ -261,7 +303,7 @@ pub fn flush_caches() {
     unsafe {
         index_all::<0x01>(4096 << (cfg >> 6 & 7), 16 << (cfg >> 4 & 1));
         if cfg & SC == 0 {
-            index_all::<0x03>(SC_BYTES, 16 << (cfg >> 22 & 3));
+            index_all::<0x03>(sc_bytes(), 16 << (cfg >> 22 & 3));
         }
         index_all::<0x00>(4096 << (cfg >> 9 & 7), 16 << (cfg >> 5 & 1));
     }
@@ -304,7 +346,7 @@ fn entry_state(cfg: u32) {
         index_all::<0x08>(isz, iline);
         index_all::<0x09>(dsz, dline);
         if cfg & SC == 0 {
-            index_all::<0x0b>(SC_BYTES, 16 << (cfg >> 22 & 3));
+            index_all::<0x0b>(sc_bytes(), 16 << (cfg >> 22 & 3));
         }
         // Byte registers at the lane the CPU's endian bit selects: offset +0.
         for off in [0x84u32, 0x8c, 0x94, 0x98] {
@@ -314,6 +356,9 @@ fn entry_state(cfg: u32) {
     }
     arcfw::p!("[ip22] entry state: K0 3, I-cache {} KiB/{} B and D-cache {} KiB/{} B tagged clear, TLB cleared, INT3 masked, SCSI DMA stopped\n",
         isz >> 10, iline, dsz >> 10, dline);
+    if cfg & SC == 0 {
+        arcfw::p!("[ip22] secondary cache {} KiB, {} B lines (probed with Index Load Tag)\n", sc_bytes() >> 10, 16 << (cfg >> 22 & 3));
+    }
 }
 
 const MC_EEROM: u32 = 0xbfa0_0030;
@@ -818,8 +863,6 @@ fn nv_restore(env: &mut Env) -> bool {
     NV.m().as_ref().is_some_and(|b| b.restore(env))
 }
 
-// The R4400 model's primary caches: 16 KiB each, 16-byte lines, and the secondary cache of the
-// R4400SC model: 1 MiB, 128-byte lines (Config.SB 3).
 const IO: u32 = INPUT | OUTPUT;
 
 /// The configuration tree, from what probing found. `words` are the HAL's platform words: version, board
@@ -840,7 +883,7 @@ fn build_tree(st: &mut arcfw::stage::Stage, found: &[(u8, u8, [u8; 28], u32, u32
     t.add(Some(cpu), PROCESSOR, FPU, 0, 0, "MIPS-R4400FPC", &[]).expect("tree");
     // The loader reads this into the PCR: Config has the line size but not the size.
     if cfg & SC == 0 {
-        t.add(Some(cpu), CACHE, SECONDARY_CACHE, 0, cache_key(SC_BYTES, 128), "", &[]).expect("tree");
+        t.add(Some(cpu), CACHE, SECONDARY_CACHE, 0, cache_key(sc_bytes(), 16 << (cfg >> 22 & 3)), "", &[]).expect("tree");
     }
     let mut res = [0u8; 96];
     let n = resource_list(&mut res, &[(3, [0x1fbc_4000, 0, 0x400]), (3, [0x1fb9_0000, 0, 0x2000]), (2, [0, 1, 0])], &[0x0002_0001, 0, 20]);

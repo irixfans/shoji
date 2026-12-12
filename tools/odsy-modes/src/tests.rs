@@ -185,13 +185,10 @@ fn the_format_flags_pick_their_bits_and_the_unsupported_ones_are_refused() {
     assert_eq!(word(&m.record, 200), 1);
     let m = convert_syms(&with("FormatInfo_FieldSequential", V::Int(1))).unwrap();
     assert_eq!(word(&m.record, 200), 0x20);
-    for (name, v, bits) in [
-        ("FormatInfo_Stereo", V::Bool(true), 4),
-        ("FormatInfo_FullScreenStereo", V::Bool(true), 8),
-        ("FormatInfo_DualHead", V::Int(1), 16),
-    ] {
-        assert_eq!(convert_syms(&with(name, v)), Err(Error::Refused(Refusal::Flags(bits))), "{name}");
-    }
+    let m = convert_syms(&with("FormatInfo_Stereo", V::Bool(true))).unwrap();
+    assert_eq!(word(&m.record, 200), 4);
+    assert_eq!(convert_syms(&with("FormatInfo_FullScreenStereo", V::Bool(true))), Err(Error::Refused(Refusal::FullScreenStereo)));
+    assert_eq!(convert_syms(&with("FormatInfo_DualHead", V::Int(1))), Err(Error::Refused(Refusal::Flags(16))));
 }
 
 #[test]

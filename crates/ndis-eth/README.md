@@ -27,7 +27,7 @@ says the driver asserts the filter bits against the DDK's values. That check is 
 here. The IOC3 driver's sources are in the [origint notebook](../../docs/notebooks/origint.md).
 
 `addr::first_machine` asks a driver's machine sources in order and stops at the first valid address, and
-`addr::from_resource_list` reads a 6-byte device-specific block from the list `NdisMQueryAdapterResources` returns.
+`addr::from_resource_list` reads a 6-byte device-specific block from a partial resource list, and `addr::from_registry_value` from a node's "Configuration Data" value (the list behind an interface type and bus number).
 
 ## Build and test
 

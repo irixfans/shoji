@@ -21,6 +21,11 @@ source = "cmdlines.txt"
 dest = "$OEM$/AUTOLOGN.INF"
 source = "inf/autologn.inf"
 
+# Keeps the first-logon Welcome box away: Explorer starts the Run values only after it closes.
+[[file]]
+dest = "$OEM$/WELCOME.INF"
+source = "inf/welcome.inf"
+
 # The IO-8's OpenHCI controller and the USB keyboard and mouse on it, under the service usbohci. The stage describes the pair as SGI-USB-KEYB and
 # SGI-USBM. Text mode gives the service the pointer entry's group, and inf/kbdport.inf sets Keyboard Port.
 [[driver]]

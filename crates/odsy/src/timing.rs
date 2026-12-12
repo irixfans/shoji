@@ -50,6 +50,10 @@ pub mod at {
     pub const I2C_CLOCK: usize = 216;
     pub const SYNC_MODE: usize = 220;
     pub const GENLOCK_FLAG: usize = 224;
+    /// Low byte: the first clock part's register 0 on the external-sync path (the builder stores 0 here).
+    pub const GEN_PLL_INPUT: usize = 228;
+    /// Four words, the second part's registers 1, 2, 5 and 6 for running locked (`GEN_AMI_REG1`, 2, 5, 6).
+    pub const GEN_AMI: usize = 236;
     /// The digital-output board's clock part words: byte 5 of its register 5 start value, register 6, register 2 and register 5 ([`super::Mode::dcd2_writes`]).
     pub const DCD_REG5_START: usize = 256;
     /// Five words, the low byte of each a register of the output board's device 0x17; the second byte of the last is its register 5.
@@ -142,11 +146,13 @@ pub enum Refusal {
     Length,
     /// A word nothing published gives a value to is not zero (its byte offset).
     UnknownWord(usize),
-    /// Flags other than interlaced and field-sequential: stereo and dual-head need board state this driver does not set.
+    /// Flags other than interlace, stereo and field-sequential: dual-head needs the option board's set-up, whose DAC series is unpublished.
     Flags(u32),
-    /// Word 220 is -2: the external-sync form, which needs the genlock interrupt and the second clock programming.
+    /// Full-screen stereo: the format reader's usability test refuses it in some modes and the pages do not say which (unknown).
+    FullScreenStereo,
+    /// The external-sync retune is not published for the digital-output board's clock part.
     ExternalSync,
-    /// Word 224 is set: the genlock enable, with its interrupt.
+    /// Word 224 is set: the framelock target, whose detector words come from a second format the record does not carry.
     Genlock,
     /// Zero, or larger than the 1280 x 1024 the surfaces are sized for.
     Size,
@@ -248,12 +254,13 @@ impl<'a> Mode<'a> {
             return Err(Refusal::Dcd(at::DCD_304));
         }
         let flags = self.word(at::FLAGS);
-        let known = flag::INTERLACED | flag::FIELD_SEQUENTIAL;
+        // the loader never reads bit 2: stereo reaches the board only through the data-path word and the tables (odsy display-files.md)
+        let known = flag::INTERLACED | flag::STEREO | flag::FIELD_SEQUENTIAL;
+        if flags & flag::FULL_SCREEN_STEREO != 0 {
+            return Err(Refusal::FullScreenStereo);
+        }
         if flags & !known != 0 {
             return Err(Refusal::Flags(flags & !known));
-        }
-        if self.word(at::SYNC_MODE) as i32 == -2 {
-            return Err(Refusal::ExternalSync);
         }
         if self.word(at::GENLOCK_FLAG) != 0 {
             return Err(Refusal::Genlock);
@@ -556,22 +563,21 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn only_interlace_and_field_sequential_pass_the_flags() {
-        let ok = flag::INTERLACED | flag::FIELD_SEQUENTIAL;
+    fn only_interlace_stereo_and_field_sequential_pass_the_flags() {
+        let ok = flag::INTERLACED | flag::STEREO | flag::FIELD_SEQUENTIAL;
         let v = one(&with(at::FLAGS, ok), &FRAME, &LINE);
         assert_eq!(Modes::parse(&v).unwrap().get(0).unwrap().check(), Ok(()));
-        for bad in [flag::STEREO, flag::FULL_SCREEN_STEREO, flag::DUAL_HEAD, 1 << 1, 1 << 6, 1 << 31] {
+        for bad in [flag::DUAL_HEAD, 1 << 1, 1 << 6, 1 << 31] {
             assert_eq!(refuse(with(at::FLAGS, bad | flag::INTERLACED), &FRAME, &LINE), Refusal::Flags(bad));
         }
+        assert_eq!(refuse(with(at::FLAGS, flag::FULL_SCREEN_STEREO | flag::STEREO), &FRAME, &LINE), Refusal::FullScreenStereo);
     }
 
     #[test]
-    fn external_sync_and_genlock_are_refused() {
-        assert_eq!(refuse(with(at::SYNC_MODE, -2i32 as u32), &FRAME, &LINE), Refusal::ExternalSync);
-        // every other value is the plain form
-        for plain in [0, 1, 2, -1i32 as u32, 0xfffe_0000] {
-            let v = one(&with(at::SYNC_MODE, plain), &FRAME, &LINE);
-            assert_eq!(Modes::parse(&v).unwrap().get(0).unwrap().check(), Ok(()), "{plain:#x}");
+    fn external_sync_passes_and_a_framelock_target_is_refused() {
+        for sync in [0, 1, 2, -1i32 as u32, -2i32 as u32, 0xfffe_0000] {
+            let v = one(&with(at::SYNC_MODE, sync), &FRAME, &LINE);
+            assert_eq!(Modes::parse(&v).unwrap().get(0).unwrap().check(), Ok(()), "{sync:#x}");
         }
         assert_eq!(refuse(with(at::GENLOCK_FLAG, 1), &FRAME, &LINE), Refusal::Genlock);
     }

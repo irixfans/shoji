@@ -708,6 +708,9 @@ pub unsafe fn describe_pixel_format<D: Driver>(_dhpdev: d::DHPDEV, index: i32, c
     glesc::describe_index(D::pixel_formats(), index, out)
 }
 
+/// `CLIPOBJ.iDComplexity` of a clip with more than one rectangle.
+const DC_COMPLEX: u32 = 3;
+
 unsafe extern "C" fn wnd_changed(_pwo: *mut d::WNDOBJ, _fl: u32) {}
 
 /// `win32k` looks the window's WNDOBJ up on every swap and fails the swap when the driver made none here.
@@ -725,12 +728,21 @@ pub unsafe fn set_pixel_format<D: Driver>(pso: *mut d::SURFOBJ, index: i32, hwnd
 
 /// Puts the surface on the screen: converted into the mirror, then pushed like any other touched rectangle. A surface
 /// drawn by span streams is on the screen already.
-pub unsafe fn swap_buffers<D: Driver>(pso: *mut d::SURFOBJ, _pwo: *mut c_void) -> i32 {
+pub unsafe fn swap_buffers<D: Driver>(pso: *mut d::SURFOBJ, pwo: *mut c_void) -> i32 {
     let Some(p) = dev_of::<D>(pso, null_mut()) else { return 0 };
     let p = &mut *p;
     if D::GL && p.gl.stream && p.gl.w != 0 {
         p.gl.presents += 1;
         return 1;
+    }
+    // a window the board draws and flips itself has no surface here: the window's visible part says which one to swap
+    if D::GL && p.gl.w == 0 && !pwo.is_null() {
+        let c = &(*(pwo as *mut d::WNDOBJ)).coClient;
+        let b = c.rclBounds;
+        if p.plat.assume_init_mut().gl_swap(GL_CONTEXT, Rect::new(b.left, b.top, b.right, b.bottom), c.iDComplexity as u32 == DC_COMPLEX) {
+            p.gl.presents += 1;
+            return 1;
+        }
     }
     if !D::GL || p.gl.w == 0 || p.gl_px.is_null() {
         return 0;

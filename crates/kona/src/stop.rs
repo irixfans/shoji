@@ -124,10 +124,11 @@ pub fn take_back<B: Io + Stall>(io: &mut B, pipe: &Pipe, block: &mut StopBlock, 
     };
     let ok = done.is_ok();
     if ok {
-        // the pipe is between whole commands now, and the next writer starts clean
+        // between whole commands now and the HAL's: the display driver's writer must not draw over the STOP screen when
+        // win32k, which keeps running after a hard error, paints again
         a.owed = 0;
         a.burst_open = 0;
-        a.dead = 0;
+        a.dead = 1;
         for (i, v) in pack(&a).into_iter().enumerate() {
             // SAFETY: as above
             unsafe { core::ptr::addr_of_mut!(block.tail[i]).write_volatile(v) }

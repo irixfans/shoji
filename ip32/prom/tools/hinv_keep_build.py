@@ -40,5 +40,5 @@ script = ("cargo build --profile firmware -p firmware --target targets/mips-r500
           "bin=$(rustc --print sysroot)/lib/rustlib/x86_64-unknown-linux-gnu/bin && "
           "$bin/llvm-objcopy -O binary /out/firmware.elf /out/firmware.bin && "
           "$bin/llvm-nm -n /out/firmware.elf > /out/firmware.nm")
-subprocess.run([os.environ.get("CONTAINER_ENGINE", "podman"), "run", "--rm", "--memory", "8g", "--userns=keep-id"]
+subprocess.run([os.environ.get("CONTAINER_ENGINE", os.path.join(repo, "tools", "toolchain", "engine")), "run", "--rm", "--memory", "8g", "--userns=keep-id"]
                + env + mounts + ["-w", "/src/ip32", "localhost/shoji-rust-fw", "sh", "-eu", "-c", script], check=True)

@@ -1,0 +1,50 @@
+#!/usr/bin/env python3
+"""podman, made safe to run inside a Slurm job: usage `engine ARGS...`, the arguments podman takes.
+
+A rootless container started under srun lands in the user's own cgroup, outside the job's CPU and memory limits, because
+podman's cgroup manager is systemd. In a job (SLURM_JOB_ID set) `run` and `create` therefore get --cgroups=disabled, which
+keeps the container in the job's cgroup, and a slurm.job_id label; the resource flags podman refuses without a cgroup of its
+own are dropped, since the job's allocation is the limit. Everything else, and every call outside a job, is plain podman."""
+import os
+import sys
+
+# `run` options that take no value, so the next word is not theirs. Any other option without "=" takes one.
+FLAGS = {"-d", "-i", "-t", "-it", "-ti", "-q", "-P", "--detach", "--interactive", "--tty", "--init", "--privileged", "--read-only",
+         "--replace", "--rm", "--no-hosts", "--no-healthcheck", "--quiet", "--sig-proxy", "--oom-kill-disable", "--publish-all"}
+# Options that need the container's own cgroup, so they fail with --cgroups=disabled.
+DROPPED = ("--memory", "--memory-swap", "--memory-reservation", "--memory-swappiness", "--cpus", "--cpuset-cpus", "--cpuset-mems", "--cpu-shares",
+           "--cpu-period", "--cpu-quota", "--pids-limit", "--cgroup-parent", "--blkio-weight", "--oom-kill-disable", "--cgroups", "-m")
+
+
+def dropped(arg):
+    name = arg.split("=", 1)[0]
+    return name in DROPPED or (arg.startswith("-m") and arg[2:3].isdigit())
+
+
+def rewrite(argv, environ):
+    """argv for podman, rewritten for a Slurm job when `run` or `create` is the subcommand and SLURM_JOB_ID is set."""
+    job = environ.get("SLURM_JOB_ID", "").strip()
+    if not job or not argv or argv[0] not in ("run", "create"):
+        return list(argv)
+    out = [argv[0], "--cgroups=disabled", "--label", f"slurm.job_id={job}"]
+    i = 1
+    while i < len(argv):
+        arg = argv[i]
+        if arg == "--" or not arg.startswith("-") or arg == "-":
+            out += argv[i:]  # the image and the container's command are not ours to read
+            break
+        # a value is the next word unless it is attached (--opt=v, -m512m) or the option has none
+        step = 1 if "=" in arg or arg in FLAGS or (arg[1] != "-" and len(arg) > 2) else 2
+        if not dropped(arg):
+            out += argv[i:i + step]
+        i += step
+    return out
+
+
+def main():
+    argv = rewrite(sys.argv[1:], os.environ)
+    os.execvp("podman", ["podman"] + argv)
+
+
+if __name__ == "__main__":
+    main()

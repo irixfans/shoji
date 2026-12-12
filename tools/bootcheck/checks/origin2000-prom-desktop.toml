@@ -1,8 +1,6 @@
 name = "origin2000-prom-desktop"
 about = """One-node Origin 2000 (QEMU origin2000, deskside topology, io6g BaseIO with SGI's base I/O PROM) reached through SGI's stock CPU PROM 6.156 and the chain loader: the PROM boots the shim from a volume header, which installs the dual-order boot block and later clears the mode word's bit 15, and the little-endian stage runs from the node flash and RAM. A PsiTech RAD4-KM sits in the PCI carrier in XIO slot 2 (widget 12), as in origin2000-desktop. Reaches the logon dialog and the desktop at 1280x1024x32. Boots the disk its Setup check (origin2000-rad4km-setup) made with the RAD4-KM as the display, kept and booted as Setup left it (the disk's key covers this HAL and ioc3kbd.sys; no INSTALLED, no refresh). Unknown: whether the RAD4-KM in the carrier shows NT's text on the screen, which the HAL draws through BAR2 as it does on the Origin 200's RAD4; the first run of the Setup check settles it."""
 run = "IP27PROM_PAYLOAD=.../ip27prom.payload.bin IO6_PROM=.../io6prom.img tools/bootcheck/boot origin2000-prom-desktop"
-# first-logon boxes the proof stage closes with Esc before it opens System Properties and winmsd
-proof_dismiss = ["welcome"]
 
 [[marker]]
 re = 'shim: stub staged in the flash tail'
@@ -63,76 +61,41 @@ sha256 = "395b7826dfa144fd467ef764dd1e36fbeb36130690a04df00bcfeb1937749cdf"
 crop = [480, 302, 320, 116]
 sha256 = "54e9ac4a3617d203b62ddc1d7cb05288e8b787cd382e1269156878be158c0890"
 
-# first-logon Welcome box with its title bar active: Esc closes it
-[[proof]]
-name = "welcome"
-crop = [397, 327, 486, 62]
-sha256 = "73befe33733225fc4b6d538127864ab1f162fa02a4068a8ebf019f6e13b1af8f"
+# What System Properties and Windows NT Diagnostics showed, as the guest's own text (FACTS.TXT, tools/ntsetup/bench/facts.bat).
+# The machine's identifier
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\HARDWARE\DESCRIPTION\System'
+name = "Identifier"
+value = "SGI-IP27"
 
-# the Run box from Ctrl+Esc, R: title and prompt
-[[proof]]
-name = "run"
-crop = [8, 816, 340, 60]
-sha256 = "1780a7b5e2eefef12320171d71f8dd3494d054b616e9ffcad14b251b88a8d2ef"
+# Processor 0's name (the stage's configuration tree names it)
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\HARDWARE\DESCRIPTION\System\CentralProcessor\0'
+name = "Identifier"
+value_re = 'MIPS-R10000'
 
-# System Properties: title bar and tabs, General selected. Its window sits where the guest's window cascade is, so the gate finds it
-[[proof]]
-name = "sysdm"
-movable = true
-crop = [133, 133, 402, 76]
-sha256 = "4f79b2926ddd93d718f3fdbc55592bf82860d83b13a565bcd54700c2b7e4d287"
+# NT counts 1 processor
+[[fact]]
+section = "set"
+re = '^NUMBER_OF_PROCESSORS=1$'
 
-# Windows NT Diagnostics: menu and tabs, Version selected (the title bar names the computer, which Setup's answer file sets)
-[[proof]]
-name = "winmsd-version"
-crop = [426, 310, 428, 68]
-sha256 = "6ca77fbc9e945332780c26454ee49b1e601465037fcf6a2a9cfe4e51a3060a17"
+# the 1 processor under HARDWARE\DESCRIPTION
+[[fact]]
+keys = 'hkey_local_machine\\hardware\\description\\system\\centralprocessor\\[0-9]+'
+count = 1
 
-# Windows NT Diagnostics with the System tab selected
-[[proof]]
-name = "winmsd-system"
-crop = [426, 310, 428, 68]
-sha256 = "e7e1bad0087c5ded67171e4bb7613c4eed2d88117e91b05c88823eb8b105eefc"
+# the build, the service pack and the kernel type
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+name = "CurrentBuildNumber"
+value = "1381"
 
-# System Properties, Computer: the label and the processor
-[[screen]]
-shot = "sysdm"
-proof = true
-crop = [336, 398, 200, 34]
-sha256 = "e7b17b4b53d0556b7041cfdc614a4ff6745d7fa69a7c8e9f71ce9b4acc7af688"
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+name = "CSDVersion"
+value = 'Service Pack 1'
 
-# the identifier
-[[screen]]
-shot = "sysdm"
-proof = true
-crop = [353, 433, 150, 15]
-sha256 = "ee030b8c4fec15697a883ce9220ec1c1a075d62462b7ff3049ade1a565f687b4"
-
-# the memory size
-[[screen]]
-shot = "sysdm"
-proof = true
-crop = [336, 451, 200, 16]
-sha256 = "e38aa46fa33c212eba5432cda7fcadf946662f0fc39a240c90c56aa78f09c70c"
-
-# the build and the kernel type (uniprocessor or multiprocessor)
-[[screen]]
-shot = "winmsd-version"
-proof = true
-crop = [458, 545, 220, 34]
-sha256 = "0355dc31da6a84c2cf21c1df9b8178440fbc244826ebc8e35d8fac90c699b7a7"
-
-# the identifier
-[[screen]]
-shot = "winmsd-system"
-proof = true
-crop = [558, 408, 150, 17]
-sha256 = "fa474194ef732fa0e6f04e4cb15f3c2825c0bcd62d7db068399601a05115d814"
-
-# the first processor
-[[screen]]
-shot = "winmsd-system"
-proof = true
-crop = [504, 607, 120, 16]
-sha256 = "0695e14f21a558c088c63dae8ee7ed92c8b271f1a235e491936d88e5f167dd01"
-
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+name = "CurrentType"
+value_re = '(MIPS )?Uniprocessor Free'

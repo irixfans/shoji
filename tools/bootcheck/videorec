@@ -507,7 +507,7 @@ def load_serial(d):
 def encode(prefix, codec="h264", fps=DEFAULT_FPS, lines=SERIAL_LINES, keep=False, dry=False, engine=None, image=None):
     """Makes PREFIX.mp4 (or .webm) and PREFIX.srt (or .vtt) from PREFIX.frames; returns the video's path."""
     d = prefix + ".frames"
-    engine = engine or os.environ.get("CONTAINER_ENGINE", "podman")
+    engine = engine or os.environ.get("CONTAINER_ENGINE") or os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "toolchain", "engine")
     image = image or os.environ.get("VIDEO_IMAGE", IMAGE)
     frames, end = load_index(d)
     rows = load_serial(d)

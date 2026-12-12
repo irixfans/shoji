@@ -131,7 +131,7 @@ pub fn show<B: Io>(win: &Window, b: &mut B, on: bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use mmio::Lane;
+    use crate::Lane;
     use std::vec::Vec;
 
     const WIN: Window = Window { base: 0, lane: Lane::Through };

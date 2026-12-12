@@ -22,3 +22,10 @@ type = 1
 [[absent]]
 drive = "D"
 path = "/$WIN_NT$.~LS"
+
+# the ICD registration from inf/opengl.inf
+[[value]]
+hive = "software"
+key = "\\Microsoft\\Windows NT\\CurrentVersion\\OpenGLDrivers"
+name = "mgras"
+expect = "mgrasgl"

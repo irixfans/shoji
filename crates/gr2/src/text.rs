@@ -145,7 +145,8 @@ mod tests {
     use crate::load::rig::Board as Store;
     use crate::timing::CLOCK7_60;
     use cmd_core::Stall;
-    use mmio::{Io, Lane};
+    use crate::Lane;
+    use mmio::Io;
     use std::collections::BTreeMap;
     use std::vec::Vec;
 

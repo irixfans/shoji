@@ -35,3 +35,10 @@ type = 1
 name = "rad1"
 start = 1
 type = 1
+
+# the ICD registration from inf/opengl.inf
+[[value]]
+hive = "software"
+key = "\\Microsoft\\Windows NT\\CurrentVersion\\OpenGLDrivers"
+name = "mgras"
+expect = "mgrasgl"

@@ -41,7 +41,7 @@ pub fn full_start<B: Io + Stall>(win: &Window, b: &mut B, class: u32) -> Result<
 #[cfg(test)]
 mod tests {
     use super::*;
-    use mmio::Lane;
+    use crate::Lane;
     use std::vec::Vec;
 
     const WIN: Window = Window { base: 0, lane: Lane::Through };

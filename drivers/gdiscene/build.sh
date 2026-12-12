@@ -9,7 +9,7 @@ mkdir -p $OUT
 export CARGO_TARGET_DIR=/w/target-nt RUSTFLAGS="-Zcross-crate-inline-threshold=always" ROOT=start
 sh $S/tools/toolchain/driver-objs.sh drivers gdiscene-app $OUT/gdiscene-build
 K32=ExitProcess,GetCommandLineA,Sleep,VirtualAlloc
-U32=GetAsyncKeyState,GetDC,ReleaseDC,SetCursorPos
+U32=FindWindowA,GetAsyncKeyState,GetDC,PostMessageA,ReleaseDC,SetCursorPos
 G32=BitBlt,CreateSolidBrush,DeleteObject,ExtEscape,GdiFlush,GetDeviceCaps,PatBlt,SelectObject,SetBkColor,SetBkMode,SetDIBitsToDevice,SetTextColor,TextOutA
 sh $S/tools/toolchain/winimp.sh $OUT/imp kernel32:$K32 user32:$U32 gdi32:$G32
 cd $OUT

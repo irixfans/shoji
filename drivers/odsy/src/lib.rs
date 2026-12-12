@@ -26,7 +26,8 @@ use odsy::gdi::{lane_code, Gdi, RegsReply, IOCTL_REGS};
 use odsy::gdi::IOCTL_SAY;
 use odsy::mapped::Mapped;
 use odsy::i2c::TwoWire;
-use odsy::modeset::{set_mode, ClockPart, ClockPort};
+use odsy::genlock::{Genlock, GEN_LOCK_FLAG};
+use odsy::modeset::{dual_channel_fitted, set_mode_sync, ClockPart, ClockPort, Sync};
 use odsy::probe::{microcode_ready, probe, probe_lane};
 use odsy::timing::{Mode, Modes};
 use odsy::{setup, Window};
@@ -50,6 +51,12 @@ const REFRESH_HZ: u32 = 60;
 /// The registry value `tools/odsy-modes` writes under the service's `Device0` key: the modes beyond the firmware's.
 const MODES_VALUE: [u16; 10] = [b'O' as u16, b'd' as u16, b's' as u16, b'y' as u16, b'M' as u16, b'o' as u16, b'd' as u16, b'e' as u16, b's' as u16, 0];
 
+/// The DWORD under the service's `Device0` key that picks the sync source of a registry mode: 1 locks to the genlock input (`setmon`'s
+/// external input-sync source), anything else or absent runs free.
+const GENLOCK_VALUE: [u16; 14] = [
+    b'G' as u16, b'e' as u16, b'n' as u16, b'l' as u16, b'o' as u16, b'c' as u16, b'k' as u16, b'S' as u16, b'o' as u16, b'u' as u16, b'r' as u16, b'c' as u16, b'e' as u16, 0,
+];
+
 #[repr(C)]
 pub struct DevExt {
     base: *mut u8,
@@ -65,6 +72,12 @@ pub struct DevExt {
     cur_width: u32,
     cur_height: u32,
     cur_hz: u32,
+    /// The mode set is running: a genlock event in that time is picked up by the set's own last pass.
+    setting: u32,
+    /// `genlock` holds the state of the external-sync mode now set, and the interrupt queues `genlock_dpc` for the flags source's bit 31.
+    genlock_on: u32,
+    genlock: MaybeUninit<Genlock>,
+    genlock_dpc: MaybeUninit<nk::KDPC>,
     /// Setup's text-mode frame and the head its refresher draws through.
     frame: MaybeUninit<Frame>,
     gdi: MaybeUninit<Gdi<Bus>>,
@@ -243,7 +256,39 @@ unsafe extern "C" fn hw_interrupt(e: vp::PVOID) -> vp::BOOLEAN {
         return 0;
     }
     let mut bus = Bus(Mapped(d.base));
-    odsy::intr::flags_interrupt(&mut bus, &Window { base: 0, lane }).is_some() as vp::BOOLEAN
+    let Some(pending) = odsy::intr::flags_interrupt(&mut bus, &Window { base: 0, lane }) else { return 0 };
+    // the retune is two-wire traffic that polls for tens of milliseconds, so it runs from a DPC
+    if pending & GEN_LOCK_FLAG != 0 && d.genlock_on != 0 {
+        nk::KeInsertQueueDpc(d.genlock_dpc.as_mut_ptr(), ptr::null_mut(), ptr::null_mut());
+    }
+    1
+}
+
+/// The retune after a genlock event, at DISPATCH_LEVEL. A mode set in progress finishes with its own pass.
+unsafe extern "C" fn genlock_dpc(_dpc: *mut nk::KDPC, e: vp::PVOID, _a: vp::PVOID, _b: vp::PVOID) {
+    let d = ext(e);
+    let Some(lane) = odsy::gdi::lane_from_code(d.lane) else { return };
+    if d.genlock_on == 0 || d.setting != 0 {
+        return;
+    }
+    let (mut bus, win) = (Bus(Mapped(d.base)), Window { base: 0, lane });
+    let f = d.frame.assume_init_mut();
+    f.tick_lock();
+    d.genlock.assume_init_mut().service(&mut bus, &win, &mut TwoWire::option(win));
+    f.tick_unlock();
+}
+
+/// One DWORD of the service's registry key, or `None` when it is absent or not four bytes.
+unsafe fn registry_dword(e: vp::PVOID, name: &[u16]) -> Option<u32> {
+    unsafe extern "C" fn take(_e: vp::PVOID, ctx: vp::PVOID, _name: vp::PWSTR, data: vp::PVOID, len: u32) -> vp::VP_STATUS {
+        if len == 4 {
+            *(ctx as *mut Option<u32>) = Some(ptr::read_unaligned(data as *const u32));
+        }
+        vp::NO_ERROR as i32
+    }
+    let mut v: Option<u32> = None;
+    vp::VideoPortGetRegistryParameters(e, name.as_ptr() as vp::PWSTR, 0, Some(take), (&mut v as *mut Option<u32>).cast());
+    v
 }
 
 unsafe extern "C" fn read_modes(_e: vp::PVOID, ctx: vp::PVOID, _name: vp::PWSTR, data: vp::PVOID, len: u32) -> vp::VP_STATUS {
@@ -279,18 +324,36 @@ unsafe fn set_registry_mode(e: vp::PVOID, k: u32) -> bool {
     let d = ext(e);
     let (base, lane) = (d.base, d.lane);
     let Some(lane) = odsy::gdi::lane_from_code(lane) else { return false };
+    // locking to the genlock input needs the interrupt: without one the clock could never follow a lock change
+    let external = registry_dword(e, &GENLOCK_VALUE) == Some(1);
+    if external && d.irq_routed == 0 {
+        return false;
+    }
+    // a board with the Dual Channel Display card loads the card's registers after the mode (odsy_LoadDCD2Regs)
+    let dual = dual_channel_fitted(&mut Bus(Mapped(base)), &Window { base: 0, lane }, &mut TwoWire::option(Window { base: 0, lane }));
     let mut done = None;
+    d.genlock_on = 0;
+    d.setting = 1;
     registry_modes(e, |i, m| {
         if i == k {
             let mut bus = Bus(Mapped(base));
             let win = Window { base: 0, lane };
-            // the strap's board revision picks the part (inferred); the digital-output board's variant halfword has no known source, so Dcd2 is never chosen
-            let part = ClockPart::of_board(&mut bus, &win);
-            if set_mode(&mut bus, &win, m, part, &mut TwoWire::option(win)).is_ok() {
+            // the strap's board revision picks the part (inferred); the card, found by its register 0, is loaded after it
+            let part = if dual { ClockPart::Dcd2 } else { ClockPart::of_board(&mut bus, &win) };
+            let mut clock = TwoWire::option(win);
+            let sync = if external { Sync::External } else { Sync::Internal };
+            if set_mode_sync(&mut bus, &win, m, part, &mut clock, sync).is_ok() {
                 done = Some((m.width(), m.height(), m.hz));
+                if let Some(mut g) = Genlock::for_mode(m, part).filter(|_| external) {
+                    // a lock that came before the interrupt was enabled raises no event, so take the state once
+                    g.service(&mut bus, &win, &mut clock);
+                    d.genlock = MaybeUninit::new(g);
+                    d.genlock_on = 1;
+                }
             }
         }
     });
+    d.setting = 0;
     let Some((w, h, hz)) = done else { return false };
     d.cur_index = k + 1;
     d.cur_width = w;
@@ -303,6 +366,7 @@ unsafe fn set_registry_mode(e: vp::PVOID, k: u32) -> bool {
 unsafe extern "C" fn initialize(e: vp::PVOID) -> vp::BOOLEAN {
     let d = ext(e);
     d.frame.assume_init_mut().init(refresh_dpc, e);
+    nk::KeInitializeDpc(d.genlock_dpc.as_mut_ptr(), Some(genlock_dpc), e);
     let Some(lane) = odsy::gdi::lane_from_code(d.lane) else { return 0 };
     let mut bus = Bus(Mapped(d.base));
     let win = Window { base: 0, lane };

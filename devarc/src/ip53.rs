@@ -41,6 +41,8 @@ struct State {
     /// A PCI-to-PCI bridge `probe` found on head 0: its device (0: none) and the mask of devices that answered behind it.
     bridge: u8,
     behind_present: u16,
+    /// Per head, the functions 1 to 7 that answered, byte n for device n + 1 (`pic::block::Block::functions`).
+    functions: [u32; BUSES],
 }
 
 /// PCI buses of the most PICs a board has.
@@ -51,7 +53,7 @@ const BUSES: usize = pic::pics::MAX * pic::HEADS as usize;
 static WINDOWS: Global<core::mem::MaybeUninit<Windows>> = Global::new(core::mem::MaybeUninit::zeroed());
 
 static STATE: Global<State> =
-    Global::new(State { uart: 0, second: false, err: [0; BUSES], raw: [0; BUSES], id: [0; BUSES], speed: [0; BUSES], pcix: [false; BUSES], second_present: [0; 2], bridge: 0, behind_present: 0 });
+    Global::new(State { uart: 0, second: false, err: [0; BUSES], raw: [0; BUSES], id: [0; BUSES], speed: [0; BUSES], pcix: [false; BUSES], second_present: [0; 2], bridge: 0, behind_present: 0, functions: [0; BUSES] });
 
 /// The console's UART, through head 0's window; the register lane is `reg`'s.
 pub fn uart() -> u32 {
@@ -77,6 +79,11 @@ pub fn second() -> Option<pic::block::Second> {
 pub fn behind() -> Option<pic::behind::Behind> {
     let st = STATE.m();
     pic::behind::Behind::new(st.bridge, pic::behind::SECONDARY_BUS, st.behind_present)
+}
+
+/// The functions `probe` saw answer, for the platform block: the HAL reads no function the stage did not.
+pub fn functions() -> [u32; 4] {
+    STATE.m().functions
 }
 
 /// Whether `widget` answers with a PIC's identity word (in either byte order). An empty widget reads zero or takes a bus error.
@@ -156,8 +163,8 @@ pub fn report() {
 }
 
 /// An Onyx 350's InfiniteReality4 pipe is port 10, free when the Bedrock is widget 11. Names it and publishes no display node.
-/// The attach is `kona::ip35::plan`, which is refused while the Hub's request-buffer base is unknown; the stage reads neither that
-/// nor the crossbar's identity word, so it prints the refusal's reason.
+/// The attach is `kona::ip35::plan`, which is refused while the crossbar's identity word is unread; the stage does not read it, so it prints
+/// the refusal's reason.
 pub fn refuse_ir4() {
     if bedrock_widget() != 11 {
         return;
@@ -165,7 +172,7 @@ pub fn refuse_ir4() {
     let Some(raw) = guarded_read(VA_IR4 + 4) else { return };
     let is_xg = |id: u32| id >> 12 & 0xffff == XG_PART && id >> 1 & 0x7ff == XG_MANUFACTURER;
     if is_xg(raw) || is_xg(raw.swap_bytes()) {
-        let why = kona::ip35::plan(0, IR4_WIDGET, bedrock_widget(), None, None).err().map_or("", |r| r.why());
+        let why = kona::ip35::plan(0, IR4_WIDGET, bedrock_widget(), None).err().map_or("", |r| r.why());
         arcfw::p!("InfiniteReality4 pipe at widget {} (id word {:#010x}): not attached, no display node; {}\n", IR4_WIDGET, raw, why);
     } else {
         arcfw::p!("widget {} answers {:#010x}, which is not an InfiniteReality4 pipe\n", IR4_WIDGET, raw);
@@ -195,6 +202,7 @@ pub fn probe(plat: &mut Ip35) -> Probed {
             let Some(id) = guarded_read(at).filter(|&id| id != 0xffff_ffff && id != 0) else { continue };
             let class = h.cfg_read32(&mut bus, dev, 0, 8) >> 8;
             masks[head as usize] |= 1 << dev;
+            note_functions(h, head, dev);
             arcfw::p!("PIC head {} device {}: {:04x}:{:04x} class {:06x}\n", head, dev, id as u16, (id >> 16) as u16, class);
             // a fitted display card is the Setup display: the tree names it for stock vga.sys, and the HAL assigns its BARs
             if class >> 16 == 3 {
@@ -227,6 +235,19 @@ pub fn probe(plat: &mut Ip35) -> Probed {
     STATE.m().second_present = [masks[2] as u8, masks[3] as u8];
     publish_disks(plat, &found, nfound);
     (found, nfound, masks[0], masks[1])
+}
+
+/// Records which of functions 1 to 7 of a multi-function device answer, each under the bus-error guard: an absent one takes a bus error,
+/// which NT's kernel turns into a bug check when the HAL is the one that reads it.
+fn note_functions(h: Head, head: u8, dev: u8) {
+    if h.cfg_read32(&mut Bus, dev, 0, 0xc) >> 16 & 0x80 == 0 {
+        return;
+    }
+    for f in 1..8u8 {
+        if guarded_read(va(h.base() + pic::cfg::offset(dev, f, 0))).is_some_and(|id| id & 0xffff != 0xffff && id != 0) {
+            STATE.m().functions[head as usize] |= 1 << (8 * (dev - 1) + f);
+        }
+    }
 }
 
 /// Where a USB card's function BARs go on a PIC head: a megabyte clear of the console's, the disk's and the BCM5701's, 4 KiB to a function

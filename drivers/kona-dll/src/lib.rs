@@ -12,6 +12,7 @@ use gdi_core::glesc::PixelFormat;
 use gdi_core::nt::{d, Driver};
 use gdi_core::stopblock::{Reply, StopBlock, IOCTL_STOP_BLOCK};
 use kona::gdi::{Chip, GlChip, RegsReply, IOCTL_REGS};
+use kona::pool::{StartReply, IOCTL_START};
 #[cfg(feature = "test-hooks")]
 use kona::gdi::IOCTL_SAY;
 use kona::kx::Kx;
@@ -71,6 +72,17 @@ type Board = GlChip<Kx>;
 /// Pool tag of the GL sub-escape server, "Kgls".
 const PORT_TAG: u32 = 0x736c_674b;
 
+/// The context memory the miniport pinned, or a record that says the firmware did not run.
+unsafe fn started(hdriver: d::HANDLE) -> StartReply {
+    let mut r = StartReply::default();
+    let mut ret = 0u32;
+    let ok = d::EngDeviceIoControl(hdriver, IOCTL_START, null_mut(), 0, &mut r as *mut _ as *mut c_void, core::mem::size_of::<StartReply>() as u32, &mut ret) == 0;
+    if ok { r } else { StartReply::default() }
+}
+
+/// How many polls a switch or swap waits for the pipe: the DLL cannot stall, so a poll is one register read.
+const EVENT_POLLS: u32 = 2_000_000;
+
 /// The miniport's STOP block, null when it answers no block of this layout.
 unsafe fn stop_block(hdriver: d::HANDLE) -> *mut StopBlock {
     let mut r = Reply::default();
@@ -86,6 +98,8 @@ pub struct KonaDriver;
 impl Driver for KonaDriver {
     type Chip = Board;
     const NAME: &'static str = "kona";
+    /// Without it win32k finds no pixel formats and no `OPENGL_CMD` escape, so no ICD context could ever reach the pipe.
+    const GL: bool = true;
 
     /// The formats `konagl.dll` turns into the pipe's buffer configuration (`kona::visual`).
     fn pixel_formats() -> &'static [PixelFormat] {
@@ -99,7 +113,12 @@ impl Driver for KonaDriver {
         if !ok || r.base == 0 {
             return None;
         }
-        let chip = Chip::new(Kx { stall: no_stall, now_us: Some(now_us) }, &r.pipe()?, Mode::Rgb24, 1280, 1024).with_stop(stop_block(hdriver));
+        let pipe = r.pipe()?;
+        let start = started(hdriver);
+        let mut chip = Chip::new(Kx { stall: no_stall, now_us: Some(now_us) }, &pipe, Mode::Rgb24, 1280, 1024).with_stop(stop_block(hdriver));
+        if start.started != 0 {
+            chip = chip.with_events(start.events(&pipe, cmd_core::Wait { polls: EVENT_POLLS, stall_us: 0 }));
+        }
         #[cfg(feature = "test-hooks")]
         let chip = chip.on_dead(say_fifo_dead, hdriver as usize);
         #[cfg(feature = "punt")]
@@ -112,6 +131,10 @@ impl Driver for KonaDriver {
                 return None;
             }
             kona::glsub::Port::init_zeroed(port);
+            // a pipe whose firmware ran has the desktop's context on it already; one that draws from power-up keeps the one-context path
+            if start.started != 0 {
+                (*port).start(&start, pipe.lanes.lane);
+            }
             Some(GlChip::new(chip, port))
         }
     }

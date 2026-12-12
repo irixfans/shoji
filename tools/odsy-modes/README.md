@@ -20,9 +20,9 @@ converted (`--strict`: when all did), 1 otherwise. At most 32 modes go into one 
 **What is converted.** The 320-byte structure IRIX's board manager loads, filled from the file's symbols by the table in odsy's
 `devices/display/README.md` ("The 320-byte structure builder in the X module"), with the frame and line tables inline. The value
 format and what is refused are [`odsy::timing`](../../crates/odsy/src/timing.rs)'s, so the tool refuses what the miniport would.
-Of the shipped ODSY directory that leaves the formats up to 1280 x 1024 without stereo or dual-head flags (18 of 71 files). Refused:
+Of the shipped ODSY directory that leaves the formats up to 1280 x 1024 without full-screen stereo or dual-head flags (18 plain files, plus the stereo files that fit; not counted without the media). Refused:
 
-- stereo and `2@` dual-head formats (they need board state the driver does not set up);
+- `2@` dual-head formats (the option board's DAC set-up is not fully published) and full-screen stereo (`1280x492_*s`: the format reader's own usability test refuses them in modes the pages do not name). Plain stereo formats are converted: the loader never reads the stereo bits, so a stereo mode set is the tables plus the data-path word;
 - formats larger than 1280 x 1024 (the scan-out surfaces and the drawable pitch are sized for that);
 - any file whose structure would need a word nothing published gives a value to (the builder stores 0 in words 92, 188, 204,
   228, 232, 256, 284, 312 and 316, and the miniport refuses a record that has them set).

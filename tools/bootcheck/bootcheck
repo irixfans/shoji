@@ -6,11 +6,12 @@
 """Compare a boot against a named check file.
 
 usage:
-  bootcheck verify CHECK.toml --log SERIAL.LOG [--shot NAME=IMAGE]... [--blob NAME=FILE]... [--proof] [--provenance FILE]
+  bootcheck verify CHECK.toml --log SERIAL.LOG [--shot NAME=IMAGE]... [--blob NAME=FILE]... [--proof] [--facts-disk IMAGE] [--provenance FILE]
   bootcheck lint [--boot FILE] [CHECK.toml]...
   bootcheck hash IMAGE x,y,w,h
   bootcheck gate CHECK.toml SHOT      (SHOT: a screen, or begin-logon)
-  bootcheck proof CHECK.toml OUTDIR [ppm|png]
+  bootcheck proof CHECK.toml OUTDIR [ppm|png] [--disk IMAGE [--blind]]
+  bootcheck facts IMAGE
   bootcheck png SRC DST
   bootcheck tlb TRACE --wired N [--user-device FILE]
   bootcheck nvram IMAGE --os-type irix|nt
@@ -25,12 +26,12 @@ show, in order, an `[[absent]]` `re` it must not show anywhere, and for each nam
 must add up to at most `sum_max`. A named blob is bytes a host
 captured from a guest port: `offset` and `length` with the `sha256` of that range, or a `re` the blob's text
 must match after `offset`. Images are PPM (QEMU's
-screendump) or PNG (iris). `hash` prints the digest to put in a check file. `proof` prints the script that opens System
-Properties and Windows NT Diagnostics on the desktop and saves a screen of each (see `proof_script`). `tlb` checks the HAL's wired TLB
+screendump) or PNG (iris). `hash` prints the digest to put in a check file. `proof` prints the script that waits for the desktop and then for the guest's FACTS.TXT on `--disk` (see `facts_script`); the `[[fact]]` tables
+of the check match that file (see `facts_problems`). `facts` prints that file off a disk image (see `read_facts`). `tlb` checks the HAL's wired TLB
 entries against a QEMU `mips_tlb_write` trace of the low indices (see `tlb_problems`). `nvram` reads an Origin Timekeeper image a run left
 and checks the table's checksum and the `os_type` byte (see `nvram_problems`); `nvram-seed` writes a valid table with that byte into one. `audio-make` writes the test WAV the
 `[audio]` table of a check file describes and `audio` compares the WAV an emulator's audio backend captured with it (see
-`audio_problems`). `lint` fails a check file that names `devrefresh`, the unrecorded developer shortcut, and a `boot` with more devrefresh calls than `LEGACY_BOOT_DEVREFRESH` (see `lint_problems`). A run on a Setup disk whose provenance (`--provenance`, or BOOTCHECK_PROVENANCE, which boot's `setup_disk` exports) says `recorded = false` ends `unrecorded` and exits 3, never `ok` (see `verdict`).
+`audio_problems`). `lint` fails a check file that gates on System Properties or winmsd pixels (`sysdm`, `winmsd-*`) and one that names `devrefresh`, the unrecorded developer shortcut, and a `boot` with more devrefresh calls than `LEGACY_BOOT_DEVREFRESH` (see `lint_problems`). A run on a Setup disk whose provenance (`--provenance`, or BOOTCHECK_PROVENANCE, which boot's `setup_disk` exports) says `recorded = false` ends `unrecorded` and exits 3, never `ok` (see `verdict`).
 """
 import argparse
 import hashlib
@@ -177,9 +178,228 @@ def pixel_problems(path: pathlib.Path, s: dict) -> list[str]:
     return []
 
 
+FACTS_FILE = "/FACTS.TXT"
+FACTS_END = "==== end"  # the last line the facts batch writes before it renames FACTS.NEW to FACTS.TXT
+FACTS_WINMSD_END = "==== winmsd-end"  # winmsd's report follows it; it is evidence, never a gate
+
+
+def nt_partition_offset(f) -> int:
+    """Byte offset of the NT partition (D: on our disks) in the raw disk file F: the MBR's second partition, or the first logical drive when that
+    one is the extended partition (a Setup-made disk has D: at sector 12320)."""
+    def entry(b, i):
+        typ, start = struct.unpack_from("<4xB3xI", b, 446 + 16 * i)
+        return typ, start
+
+    typ, start = entry(f.read(512), 1)
+    if typ in (5, 0xf, 0x85):
+        f.seek(start * 512)
+        start += entry(f.read(512), 0)[1]
+    return start * 512
+
+
+class FatVolume:
+    """A read-only FAT12, FAT16 or FAT32 volume at byte `base` of the open file F, for 8.3 names (a long name's directory entries are skipped).
+    The guest may be writing the volume as it is read, so a torn chain or table gives an error or a short file, never a hang."""
+
+    def __init__(self, f, base: int):
+        self.f, self.base = f, base
+        f.seek(base)
+        b = f.read(512)
+        u16 = lambda o: struct.unpack_from("<H", b, o)[0]
+        u32 = lambda o: struct.unpack_from("<I", b, o)[0]
+        self.bps, self.spc = u16(11), b[13]
+        reserved, nfats, root_entries = u16(14), b[16], u16(17)
+        total, fat_sectors = u16(19) or u32(32), u16(22) or u32(36)
+        if self.bps not in (512, 1024, 2048, 4096) or not self.spc or not nfats or not fat_sectors or b[510:512] != b"\x55\xaa":
+            raise ValueError("not a FAT volume")
+        root_sectors = (root_entries * 32 + self.bps - 1) // self.bps
+        self.root_start = reserved + nfats * fat_sectors
+        self.data_start = self.root_start + root_sectors
+        self.clusters = (total - self.data_start) // self.spc
+        self.kind = 12 if self.clusters < 4085 else 16 if self.clusters < 65525 else 32
+        self.root_cluster = u32(44) if self.kind == 32 else None
+        self.fat = self.sectors(reserved, fat_sectors)
+
+    def sectors(self, first: int, count: int) -> bytes:
+        self.f.seek(self.base + first * self.bps)
+        return self.f.read(count * self.bps)
+
+    def next(self, c: int):
+        """The cluster after C, or None at the end of the chain (or a free or bad entry, which a torn read can show)."""
+        if self.kind == 12:
+            v = struct.unpack_from("<H", self.fat, c * 3 // 2)[0]
+            v = v >> 4 if c & 1 else v & 0xfff
+            end = 0xff8
+        elif self.kind == 16:
+            v, end = struct.unpack_from("<H", self.fat, c * 2)[0], 0xfff8
+        else:
+            v, end = struct.unpack_from("<I", self.fat, c * 4)[0] & 0x0fffffff, 0x0ffffff8
+        return None if v < 2 or v >= end else v
+
+    def chain(self, c: int) -> bytes:
+        out, seen = [], 0
+        while c is not None and seen <= self.clusters:
+            out.append(self.sectors(self.data_start + (c - 2) * self.spc, self.spc))
+            c, seen = self.next(c), seen + 1
+        return b"".join(out)
+
+    def entries(self, cluster):
+        """(name, attributes, first cluster, size) of a directory's entries; CLUSTER None is the FAT12 or FAT16 root."""
+        if cluster is None and self.kind != 32:
+            raw = self.sectors(self.root_start, self.data_start - self.root_start)
+        else:
+            raw = self.chain(cluster if cluster is not None else self.root_cluster)
+        for i in range(0, len(raw) - 31, 32):
+            e = raw[i:i + 32]
+            if e[0] == 0:
+                return
+            if e[0] == 0xe5 or e[11] == 0x0f or e[11] & 0x08:  # deleted, long-name part, volume label
+                continue
+            name = e[0:8].decode("latin-1").rstrip()
+            ext = e[8:11].decode("latin-1").rstrip()
+            first = struct.unpack_from("<H", e, 26)[0] | (struct.unpack_from("<H", e, 20)[0] << 16 if self.kind == 32 else 0)
+            yield name + ("." + ext if ext else ""), e[11], first, struct.unpack_from("<I", e, 28)[0]
+
+    def read(self, path: str):
+        """The bytes of the file at PATH ("/WINNT/FILE.EXT", 8.3 names, any case), or None when it is not there."""
+        cluster = None
+        parts = [p for p in path.upper().split("/") if p]
+        for i, part in enumerate(parts):
+            hit = next(((a, c, n) for name, a, c, n in self.entries(cluster) if name.upper() == part), None)
+            if hit is None:
+                return None
+            attr, cluster, size = hit
+            if i == len(parts) - 1:
+                return None if attr & 0x10 else self.chain(cluster)[:size]
+            if not attr & 0x10:
+                return None
+        return None
+
+
+def read_facts(image):
+    """The text of FACTS.TXT in the NT partition of the raw disk IMAGE, or None when the file is not there or the disk cannot be read as it is.
+    The guest's batch writes it (tools/ntsetup/bench/facts.bat): NULs a Unicode writer would leave are dropped, and CRs."""
+    try:
+        with open(image, "rb") as f:
+            data = FatVolume(f, nt_partition_offset(f)).read(FACTS_FILE)
+    except (OSError, ValueError, struct.error, IndexError):
+        return None
+    return None if data is None else data.decode("latin-1").replace("\0", "").replace("\r", "")
+
+
+def facts_sections(text: str) -> dict[str, str]:
+    """{name: text} of the parts of FACTS.TXT, each opened by a `==== NAME` line."""
+    out, name = {}, None
+    for line in text.split("\n"):
+        if line.startswith("==== "):
+            name = line[5:].strip()
+            out.setdefault(name, "")
+        elif name is not None:
+            out[name] += line + "\n"
+    return out
+
+
+REG_VALUE = re.compile(r'^(?:"((?:[^"\\]|\\.)*)"|(@))=(.*)$')
+
+
+def reg_values(text: str) -> dict[str, dict[str, str]]:
+    """{key (lower case): {value name (lower case): value}} from the REGEDIT4 exports FACTS.TXT holds (regedit /e). A string is its text with the
+    escapes undone, a number is `dword:XXXXXXXX`, binary data `hex:..` or `hex(7):..` with its continuation lines joined."""
+    keys, cur, pending = {}, None, None
+    for line in text.split("\n"):
+        line = line.strip()
+        if pending is not None:
+            pending[1] += line
+            if line.endswith("\\"):
+                pending[1] = pending[1][:-1]
+                continue
+            keys[cur][pending[0]], pending = pending[1], None
+            continue
+        if line.startswith("[") and line.endswith("]"):
+            cur = line[1:-1].lower()
+            keys.setdefault(cur, {})
+            continue
+        m = REG_VALUE.match(line)
+        if cur is None or not m:
+            continue
+        name, value = ("" if m[2] else re.sub(r"\\(.)", r"\1", m[1])).lower(), m[3]
+        if value.startswith('"') and value.endswith('"') and len(value) >= 2:
+            value = re.sub(r"\\(.)", r"\1", value[1:-1])
+        elif value.startswith("hex") and value.endswith("\\"):
+            pending = [name, value[:-1]]
+            continue
+        keys[cur][name] = value
+    return keys
+
+
+def facts_problems(check: dict, text: str) -> list[str]:
+    """What the guest's FACTS.TXT does not say that the check's `[[fact]]` tables want. A table is one of:
+    `re` (with an optional `section`: one `==== NAME` part of the file; `absent = true` wants no match) matched with ^ and $ at each line,
+    `key` + `name` + `value` (or `value_re`) for a registry value an export holds, and `keys` (a regex over key names) + `count`."""
+    lines = text.split("\n")
+    problems = [] if FACTS_END in lines else [f"FACTS.TXT is incomplete: no `{FACTS_END}` line (the guest's batch did not finish)"]
+    sections, reg = facts_sections(text), reg_values(text)
+    for f in check.get("fact", []):
+        if "keys" in f:
+            n = sum(1 for k in reg if re.fullmatch(f["keys"], k, re.I))
+            if n != f["count"]:
+                problems.append(f"fact: {n} registry keys match {f['keys']}, check file has {f['count']}")
+        elif "key" in f:
+            got = reg.get(f["key"].lower(), {}).get(f["name"].lower())
+            if got is None:
+                problems.append(f"fact: {f['key']} has no value {f['name']!r} in FACTS.TXT")
+            elif "value_re" in f and not re.fullmatch(f["value_re"], got):
+                problems.append(f"fact: {f['key']} {f['name']} is {got!r}, not a match for {f['value_re']}")
+            elif "value" in f and got != f["value"]:
+                problems.append(f"fact: {f['key']} {f['name']} is {got!r}, check file has {f['value']!r}")
+        else:
+            where = sections.get(f["section"]) if "section" in f else text
+            if where is None:
+                problems.append(f"fact: FACTS.TXT has no `==== {f['section']}` part")
+                continue
+            found = re.search(f["re"], where, re.M)
+            if f.get("absent") and found:
+                problems.append(f"fact: a line that must not appear: {found.group(0)!r}")
+            elif not f.get("absent") and not found:
+                problems.append(f"fact: no match for {f['re']}" + (f" in {f['section']}" if "section" in f else ""))
+    return problems
+
+
+def wait_facts(image, until: float, sleep, clock, grace: float = 120) -> bool:
+    """Polls IMAGE (a disk the guest writes straight to) until FACTS.TXT is whole (`FACTS_END`), then up to `grace` seconds more for winmsd's
+    report after it. False if `until` came first."""
+    while True:
+        text = read_facts(image)
+        if text is not None and FACTS_END in text.split("\n"):
+            break
+        if clock() >= until:
+            return False
+        sleep(5)
+    stop = min(until, clock() + grace)
+    while clock() < stop and FACTS_WINMSD_END not in text.split("\n"):
+        sleep(5)
+        text = read_facts(image) or text
+    return True
+
+
+# KeWaitForSingleObject's load of its Object in NTKRNLMP.EXE build 1381 (export RVA 0xa965c, +0x70)
+KE_WAIT_NULL_OBJECT_RVA = 0xA96CC
+KE_WAIT_NULL_STOP = re.compile(
+    r"\*\*\* STOP: 0x0000000A \(0x0+,0x0*2,0x0+,(0x[0-9A-F]{8})\)\s+IRQL_NOT_LESS_OR_EQUAL\*\*\* [0-9A-F]+ has base at ([0-9A-F]{8}) - ntoskrnl\.exe")
+
+
+def known_nt_race(text: str) -> str | None:
+    """A note when the log's bug check is the NT 4.0 kernel's own race in MiMapImageHeaderInHyperSpace (D-0040), else None."""
+    m = KE_WAIT_NULL_STOP.search(text)
+    if m and int(m.group(1), 16) - int(m.group(2), 16) == KE_WAIT_NULL_OBJECT_RVA:
+        return "STOP 0xA in KeWaitForSingleObject on a null object: NT 4.0's own image-header mapping race (docs/decisions/D-0040-stop-a-image-mapping-race.md), not a HAL or model fault; rerun"
+    return None
+
+
 def verify(check: dict, log: pathlib.Path, shots: dict[str, pathlib.Path], blobs: dict[str, pathlib.Path] | None = None,
-           proof: bool = False, keys: pathlib.Path | None = None) -> list[str]:
-    """Problems found, empty if the boot matches. A screen marked `proof = true` is checked only when the proof stage ran.
+           proof: bool = False, keys: pathlib.Path | None = None, facts: str | None = None) -> list[str]:
+    """Problems found, empty if the boot matches. `[[differs]]` is checked only when PROOF (the click stage ran), and the `[[fact]]`
+    tables only when FACTS (the text of the guest's FACTS.TXT) is given.
     A check with `[install] keys = N` needs the key log (devarc's `.keys` file) and fails unless it holds N install-phase keys."""
     problems = []
     if "install" in check:
@@ -190,6 +410,9 @@ def verify(check: dict, log: pathlib.Path, shots: dict[str, pathlib.Path], blobs
             if len(sent) != check["install"]["keys"]:
                 problems.append(f"{len(sent)} keys were sent during the install, check file has {check['install']['keys']}: {'; '.join(sent[:3])}")
     text = log.read_bytes().decode("latin-1").replace("\r", "")
+    note = known_nt_race(text)
+    if note:
+        problems.append(note)
     pos = 0
     for m in check.get("marker", []):
         found = re.compile(m["re"]).search(text, pos)
@@ -209,19 +432,19 @@ def verify(check: dict, log: pathlib.Path, shots: dict[str, pathlib.Path], blobs
             problems.append(f"counter {c['re']}: sum {sum(found)} is above {c['sum_max']}")
     for s in check.get("screen", []):
         name = s["shot"]
-        if s.get("proof") and not proof:
-            continue
         if name not in shots:
             problems.append(f"no screenshot named {name}")
             continue
         try:
-            got = crop_hash(shots[name], shift_crop(s["crop"], shot_offset(shots[name])))
+            got = crop_hash(shots[name], s["crop"])
         except (OSError, ValueError) as e:  # a stage that ended early saved no screen
             problems.append(f"screen {name}: {e}")
             continue
         want = s["sha256"] if isinstance(s["sha256"], list) else [s["sha256"]]
         if got not in want:
             problems.append(f"screen {name} crop {s['crop']}: hash {got}, check file has {', '.join(want)}")
+    if facts is not None:
+        problems += facts_problems(check, facts)
     for sim in check.get("similar", []):
         if sim["shot"] not in shots:
             problems.append(f"no screenshot named {sim['shot']}")
@@ -270,9 +493,8 @@ def verify(check: dict, log: pathlib.Path, shots: dict[str, pathlib.Path], blobs
     return problems
 
 
-def icmp_echoes(pcap: bytes) -> list[tuple[str, str, int, int, int]]:
-    """(source, destination, type, id, sequence) of each ICMP echo request (8) and reply (0) in a classic pcap of
-    Ethernet frames, in capture order."""
+def pcap_frames(pcap: bytes):
+    """The Ethernet frames of a classic pcap, in capture order."""
     magic = pcap[:4]
     if magic == b"\xd4\xc3\xb2\xa1":
         end = "<"
@@ -282,11 +504,18 @@ def icmp_echoes(pcap: bytes) -> list[tuple[str, str, int, int, int]]:
         raise ValueError("not a classic pcap")
     if struct.unpack(end + "I", pcap[20:24])[0] != 1:
         raise ValueError("pcap link type is not Ethernet")
-    out, i = [], 24
+    i = 24
     while i + 16 <= len(pcap):
         caplen = struct.unpack(end + "I", pcap[i + 8:i + 12])[0]
-        f = pcap[i + 16:i + 16 + caplen]
+        yield pcap[i + 16:i + 16 + caplen]
         i += 16 + caplen
+
+
+def icmp_echoes(pcap: bytes) -> list[tuple[str, str, int, int, int]]:
+    """(source, destination, type, id, sequence) of each ICMP echo request (8) and reply (0) in a classic pcap of
+    Ethernet frames, in capture order."""
+    out = []
+    for f in pcap_frames(pcap):
         if len(f) < 42 or f[12:14] != b"\x08\x00" or f[14] >> 4 != 4 or f[23] != 1:
             continue
         ihl = (f[14] & 15) * 4
@@ -297,6 +526,12 @@ def icmp_echoes(pcap: bytes) -> list[tuple[str, str, int, int, int]]:
     return out
 
 
+def ip_source_macs(pcap: bytes, ip: str) -> set[str]:
+    """The Ethernet source addresses (lower-case, colon-separated) of the IPv4 frames sent from `ip`."""
+    return {":".join(f"{b:02x}" for b in f[6:12]) for f in pcap_frames(pcap)
+            if len(f) >= 34 and f[12:14] == b"\x08\x00" and f[14] >> 4 == 4 and ".".join(map(str, f[26:30])) == ip}
+
+
 def echo_counts(echoes, a: str, b: str) -> tuple[int, int]:
     """Echo requests from a to b, and how many of them b answered (same id and sequence, first reply only)."""
     asked = {(i, s) for src, dst, t, i, s in echoes if (src, dst, t) == (a, b, 8)}
@@ -304,54 +539,22 @@ def echo_counts(echoes, a: str, b: str) -> tuple[int, int]:
     return len(asked), len(asked & answered)
 
 
-def proof_script(check: dict, out: str, ext: str = "ppm") -> str:
-    """The steps (see `run_script`) that show System Properties and Windows NT Diagnostics.
+BLIND_FACTS_SECONDS = 300
 
-    Each dialog is waited for by a crop of its frame (`[[proof]]` entries, by name), so a slow guest stretches the run, and
-    a step whose screen never shows (a key the guest dropped) is tried again. The `proof_dismiss` screens (first-logon
-    boxes) get Esc first, and again after a pause (a box still loading drops the first key); then `quiet` waits for the
-    desktop to stop changing, since a box that pops up late takes the keys meant for the Run box. The Run box and the
-    dialog have a retry budget each, so a dialog that took its tries to open does not leave the Run box none. Control
-    Panel's applet is opened with `control sysdm.cpl` because the bare name has no association; Diagnostics' System tab is
-    Ctrl+Tab from the Version tab. An entry with `movable = true` may sit anywhere the guest's window cascade puts it: the
-    gate finds it and the shot records the offset (see `find_window`). The screens are saved as OUT/sysdm, winmsd-version
-    and winmsd-system.
-    """
-    gates = {g.get("name", g.get("shot")): "+".join(str(n) for n in g["crop"]) + "+" + g["sha256"] + ("+move" if g.get("movable") else "")
-             for g in check.get("screen", []) + check.get("proof", []) if not g.get("proof")}
 
-    def wait(name, seconds=600, label=None, keys="esc,esc", tries=2):
-        return f"gate {gates[name]} {seconds}" + (f" retry {label} {tries} {keys}" if label else "")
-
-    steps = [wait("desktop")]
+def facts_script(check: dict, out: str, ext: str, image: str, blind: bool = False, seconds: int = 1800) -> str:
+    """The steps (see `run_script`) of a desktop check that reads the guest's own facts: wait for the desktop, do the `[click]` test if the check has
+    one (a pointer test, so pixels are what it measures), then wait for FACTS.TXT on IMAGE. IMAGE must be a disk the guest writes to directly.
+    BLIND is for an emulator that keeps the guest's writes in an overlay until the run ends: nothing can be polled, so the step sleeps a fixed time."""
+    gates = {g.get("name", g.get("shot")): "+".join(str(n) for n in g["crop"]) + "+" + g["sha256"]
+             for g in check.get("screen", []) + check.get("proof", [])}
+    steps = [f"gate {gates['desktop']} 600"]
     click = check.get("click")
     if click:
-        # the pointer goes to the first moves' corner and on to the button; the two shots must differ where the tip text is
-        steps += [wait(click["after"])] + [f"move {dx} {dy} 300" for dx, dy in click["moves"]]
+        steps += [f"gate {gates[click['after']]} 600"] + [f"move {dx} {dy} 300" for dx, dy in click["moves"]]
         steps += [f"shot {out}/next-tip-before.{ext}", "click", "change 300", f"shot {out}/next-tip-after.{ext}"]
-    for name in check.get("proof_dismiss", []):
-        steps += [wait(name), "key esc", "wait 4", "key esc"]
-    steps.append("quiet 60")
-    for command, name in (("control sysdm.cpl", "sysdm"), ("winmsd", "winmsd-version")):
-        steps += [f"label {name}", f"label {name}-run", "key ctrl-esc", "key r", wait("run", 120, f"{name}-run", tries=4),
-                  f"type {command}", "key ret", wait(name, 240, name), f"shot {out}/{name}.{ext}"]
-        if name == "sysdm":
-            steps.append("key esc")
-    steps += ["label tab", "key ctrl-tab", wait("winmsd-system", 120, "tab", ""), f"shot {out}/winmsd-system.{ext}", "key ret"]
+    steps.append(f"facts {image} {BLIND_FACTS_SECONDS if blind else seconds}" + (" blind" if blind else ""))
     return "|".join(steps)
-
-
-def shift_crop(crop: list[int], offset: tuple[int, int]) -> list[int]:
-    return [crop[0] + offset[0], crop[1] + offset[1], crop[2], crop[3]]
-
-
-def shot_offset(path: pathlib.Path) -> tuple[int, int]:
-    """Where the window of a screen was found against its usual place: the `dx dy` in PATH.offset, or (0, 0)."""
-    try:
-        dx, dy = (int(n) for n in pathlib.Path(str(path) + ".offset").read_text().split())
-        return dx, dy
-    except (OSError, ValueError):
-        return 0, 0
 
 
 def crop_hash_of(w: int, rgb: bytes, crop: list[int]) -> str:
@@ -362,67 +565,24 @@ def crop_hash_of(w: int, rgb: bytes, crop: list[int]) -> str:
     return m.hexdigest()
 
 
-# an active title bar in NT's standard scheme, 40 pixels of it, in the 256-colour and the VGA 16-colour palette's navy
-TITLE_BARS = (bytes((0, 0, 128)) * 40, bytes((0, 0, 168)) * 40)
-SEARCH_SLACK = 8  # pixels either way from a title bar's corner: how far in a crop's corner may sit from it
-
-
-def find_window(rgb_image: tuple[int, int, bytes], crop: list[int], sha: str) -> tuple[int, int] | None:
-    """The (dx, dy) that moves `crop` onto a window with its digest, or None. A dialog opened from Control Panel lands where
-    the window cascade has got to, which depends on the boxes shown before it, so only its content is part of the check. Each
-    candidate comes from the top edge of an active title bar, tried within a few pixels of its corner, so no search runs over
-    the whole screen. The crop's corner is taken to sit near the window's title bar corner."""
-    w, h, rgb = rgb_image
-    x, y, cw, ch = crop
-    seen = set()
-    for bar in TITLE_BARS:
-        for row in range(h):
-            line = rgb[row * w * 3:(row + 1) * w * 3]
-            at = line.find(bar)
-            while at >= 0:
-                if at % 3:  # matched across pixel boundaries
-                    at = line.find(bar, at + 1)
-                    continue
-                bx = at // 3
-                above = rgb[((row - 1) * w + bx) * 3:((row - 1) * w + bx) * 3 + 3] if row else b""
-                if above != bar[:3]:  # the top row of the bar, not a lower one
-                    for ty in range(row - SEARCH_SLACK, row + SEARCH_SLACK + 1):
-                        for tx in range(bx - SEARCH_SLACK, bx + SEARCH_SLACK + 1):
-                            if (tx, ty) in seen or tx < 0 or ty < 0 or tx + cw > w or ty + ch > h:
-                                continue
-                            seen.add((tx, ty))
-                            if crop_hash_of(w, rgb, [tx, ty, cw, ch]) == sha:
-                                return tx - x, ty - y
-                end = at
-                while end < len(line) and line[end:end + 3] == bar[:3]:
-                    end += 3
-                at = line.find(bar, end)
-    return None
-
-
 KEY_GAP = 1.0  # seconds between keys: a loaded guest drops keys it has not read yet
 
 
-def screen_shows(drv, spec: str, until: float, tmp: str, sleep, clock) -> tuple[int, int] | None:
-    """Polls the screen until the crop in `spec` (X+Y+W+H+SHA256) hashes to its digest, or `until` passes. The offset of the
-    crop is returned ((0, 0) where it was meant to be), None if it never showed. A spec ending in `+move` also accepts the
-    window elsewhere (see `find_window`)."""
-    x, y, w, h, sha, *flags = spec.split("+")
+def screen_shows(drv, spec: str, until: float, tmp: str, sleep, clock) -> bool:
+    """Polls the screen until the crop in `spec` (X+Y+W+H+SHA256) hashes to its digest, or `until` passes; False if it never showed."""
+    x, y, w, h, sha = spec.split("+")
     crop = [int(x), int(y), int(w), int(h)]
     while True:
         drv.screen(tmp)
         try:
             image = read_image(pathlib.Path(tmp))
-            found = (0, 0) if crop[0] + crop[2] <= image[0] and crop[1] + crop[3] <= image[1] and crop_hash_of(image[0], image[2], crop) == sha else None
-            if found is None and "move" in flags:
-                found = find_window(image, crop, sha)
-            if found is not None:
+            if crop[0] + crop[2] <= image[0] and crop[1] + crop[3] <= image[1] and crop_hash_of(image[0], image[2], crop) == sha:
                 sleep(2)  # let the window finish drawing
-                return found
+                return True
         except (OSError, ValueError, IndexError, struct.error, zlib.error):
             pass  # no screen yet, or one still being written
         if clock() >= until:
-            return None
+            return False
         sleep(3)
 
 
@@ -432,38 +592,18 @@ def desktop_hash(path: str) -> str:
     return hashlib.sha256(rgb[:w * (h - 30 if h > 120 else h) * 3]).hexdigest()
 
 
-def quiet(drv, seconds: float, until: float, tmp: str, sleep, clock) -> bool:
-    """Waits until the screen (taskbar clock left out) has held still for `seconds`, so a box that pops up late is on the screen
-    before the next key; False if `until` came first. A pointer or blinking caret that never stops ends it the same way."""
-    still_since, last = None, None
-    while True:
-        drv.screen(tmp)
-        try:
-            now_hash = desktop_hash(tmp)
-        except (OSError, ValueError, IndexError, struct.error, zlib.error):
-            now_hash = None
-        if now_hash is not None and now_hash == last:
-            if clock() - still_since >= seconds:
-                return True
-        else:
-            still_since, last = clock(), now_hash
-        if clock() >= until:
-            return False
-        sleep(3)
-
-
 def run_script(script: str, drv, deadline: float, failed: str, sleep=time.sleep, clock=time.time) -> bool:
-    """Runs the steps of `proof_script` one after the other on `drv`, which the emulator's launcher provides: `ext` (the
+    """Runs the steps of `facts_script` one after the other on `drv`, which the emulator's launcher provides: `ext` (the
     format `screen` saves), `screen(path)`, `key(name)` and `type(text)`. The steps are `gate SPEC SECONDS [retry LABEL N
     [KEY,KEY]]`, which waits for that part of the screen and, when it never shows, sends the keys and starts again at
     `label LABEL` (N times in all) or else saves the screen to `failed` and ends the script; `label NAME`, `key NAME`,
-    `type TEXT`, `shot PATH` (with PATH.offset when the gate before it found its window moved) and `wait SECONDS`; `quiet SECONDS` waits for the screen to hold still; `move DX DY SECONDS` sends a relative pointer move and `change SECONDS` follows a click; both wait until the
+    `type TEXT`, `shot PATH` and `wait SECONDS`; `facts IMAGE SECONDS [blind]` waits until the guest's batch has finished FACTS.TXT on the raw disk IMAGE (see `wait_facts`; `blind` sleeps SECONDS where the disk cannot be read before the run ends); `move DX DY SECONDS` sends a relative pointer move and `change SECONDS` follows a click; both wait until the
     screen (taskbar clock left out) has changed and then stopped changing, so a loaded host is waited for, not guessed at; `click` presses and
     releases the left button.
     True if every step ran."""
     steps = [s for s in script.split("|") if s]
     labels = {s.split(" ", 1)[1]: i for i, s in enumerate(steps) if s.startswith("label ")}
-    left, i, shot_hash, offset = {}, 0, [""], [(0, 0)]
+    left, i, shot_hash = {}, 0, [""]
     with tempfile.TemporaryDirectory() as d:
         while i < len(steps):
             verb, _, arg = steps[i].partition(" ")
@@ -471,9 +611,7 @@ def run_script(script: str, drv, deadline: float, failed: str, sleep=time.sleep,
             if verb == "gate":
                 spec, cap, *retry = arg.split(" ")
                 retry = retry[1:]  # after the word "retry": LABEL N [KEYS]
-                found = screen_shows(drv, spec, min(deadline, clock() + float(cap)), f"{d}/gate.{drv.ext}", sleep, clock)
-                if found is not None:
-                    offset[0] = found
+                if screen_shows(drv, spec, min(deadline, clock() + float(cap)), f"{d}/gate.{drv.ext}", sleep, clock):
                     continue
                 if retry and left.setdefault(retry[0], int(retry[1])) > 0 and clock() < deadline:
                     left[retry[0]] -= 1
@@ -494,13 +632,14 @@ def run_script(script: str, drv, deadline: float, failed: str, sleep=time.sleep,
             elif verb == "shot":
                 drv.screen(arg)
                 shot_hash[0] = desktop_hash(arg)
-                sidecar = pathlib.Path(arg + ".offset")
-                sidecar.unlink(missing_ok=True)
-                if offset[0] != (0, 0):
-                    sidecar.write_text("%d %d\n" % offset[0])
-                offset[0] = (0, 0)
-            elif verb == "quiet":
-                quiet(drv, float(arg), min(deadline, clock() + 600), f"{d}/q.{drv.ext}", sleep, clock)
+            elif verb == "facts":
+                image, cap, *mode = arg.split(" ")
+                if mode == ["blind"]:
+                    sleep(float(cap))
+                elif not wait_facts(image, min(deadline, clock() + float(cap)), sleep, clock):
+                    print(f"bootcheck: no whole FACTS.TXT on {image} in {cap} seconds, script ends; the screen is in {failed}", file=sys.stderr)
+                    drv.screen(failed)
+                    return False
             elif verb == "wait":
                 sleep(float(arg))
             elif verb == "move" or verb == "change":
@@ -988,6 +1127,8 @@ LEGACY_BOOT_DEVREFRESH = 0
 DEVREFRESH_CALL = re.compile(r"python3 (?:-I )?\S*ntsetup/devrefresh\b")
 
 
+# System Properties and winmsd facts come from the guest's FACTS.TXT, not from pixels
+PIXEL_FACT = re.compile(r"^\s*(name|shot)\s*=\s*\"(sysdm|winmsd-[a-z]+)\"")
 # the station address comes from the machine; only a check named NAME-address-override may set the registry value, and boot only on a line marked so
 NETADDR = re.compile(r"\b(NET_MAC|NetworkAddress)\b")
 NETADDR_OVERRIDE_SUFFIX = "-address-override"
@@ -1003,6 +1144,8 @@ def lint_problems(check_files, boot_text):
         for n, line in enumerate(text.splitlines(), 1):
             if re.search(r"\bdevrefresh\b", line):
                 problems.append(f"{name}:{n}: names devrefresh, which leaves an unrecorded disk; a check runs on a disk Setup or a recorded update made")
+            if PIXEL_FACT.search(line):
+                problems.append(f"{name}:{n}: gates on System Properties or winmsd pixels; the guest's FACTS.TXT carries those facts, as a [[fact]] table")
             if NETADDR.search(line) and not override:
                 problems.append(f"{name}:{n}: sets a station address; the machine supplies it, and only a check named *{NETADDR_OVERRIDE_SUFFIX} tests the registry override")
     for n, line in enumerate(boot_text.splitlines(), 1):
@@ -1024,8 +1167,9 @@ def main() -> int:
     v.add_argument("--log", type=pathlib.Path, required=True)
     v.add_argument("--shot", action="append", default=[], metavar="NAME=IMAGE")
     v.add_argument("--blob", action="append", default=[], metavar="NAME=FILE")
-    v.add_argument("--proof", action="store_true", help="the proof stage ran: its screens are checked too")
+    v.add_argument("--proof", action="store_true", help="the click stage ran: the check's [[differs]] tables are checked too")
     v.add_argument("--keys", type=pathlib.Path, help="the key log of the run, for a check with an [install] table")
+    v.add_argument("--facts-disk", type=pathlib.Path, help="the raw disk the guest wrote FACTS.TXT to: the check's [[fact]] tables are matched against it, and a copy is kept beside --log")
     v.add_argument("--failed", action="append", default=[], metavar="STEP", help="a step run outside verify (audio) failed: the verdict is FAILED")
     v.add_argument("--provenance", type=pathlib.Path, default=os.environ.get("BOOTCHECK_PROVENANCE"), metavar="FILE",
                    help="the provenance.toml of the Setup disk the run booted (boot's setup_disk exports it as BOOTCHECK_PROVENANCE): a disk it does not record cannot end ok")
@@ -1036,10 +1180,14 @@ def main() -> int:
     h = sub.add_parser("hash")
     h.add_argument("image", type=pathlib.Path)
     h.add_argument("crop", help="x,y,w,h")
-    pr = sub.add_parser("proof", help="print the DEVARC_SCRIPT that opens System Properties and winmsd and saves their screens")
+    pr = sub.add_parser("proof", help="print the DEVARC_SCRIPT that waits for the desktop and then for the guest's FACTS.TXT")
     pr.add_argument("check", type=pathlib.Path)
     pr.add_argument("out")
     pr.add_argument("ext", nargs="?", default="ppm", choices=["ppm", "png"])
+    pr.add_argument("--disk", required=False, help="the raw disk the guest writes FACTS.TXT to")
+    pr.add_argument("--blind", action="store_true", help="with --disk: the emulator keeps the guest's writes in an overlay, so the wait is a fixed time")
+    fa = sub.add_parser("facts", help="print the FACTS.TXT the guest wrote to a raw disk image")
+    fa.add_argument("image", type=pathlib.Path)
     g = sub.add_parser("gate", help="print a check's screen as X+Y+W+H+SHA256, the form run-qemu.py waits for")
     g.add_argument("check", type=pathlib.Path)
     g.add_argument("shot")
@@ -1066,6 +1214,7 @@ def main() -> int:
     p.add_argument("--guest", required=True)
     p.add_argument("--host", required=True)
     p.add_argument("--count", type=int, required=True, help="answered echoes wanted each way")
+    p.add_argument("--guest-mac", help="the station address the machine was configured with: every IPv4 frame from the guest must carry it")
     am = sub.add_parser("audio-make", help="write the test WAV an [audio] table describes")
     am.add_argument("check", type=pathlib.Path)
     am.add_argument("out", type=pathlib.Path)
@@ -1102,6 +1251,10 @@ def main() -> int:
             asked, answered = echo_counts(echoes, src, dst)
             print(f"bootcheck: pcap: {who}: {asked} echo requests, {answered} answered")
             bad |= answered < a.count
+        if a.guest_mac:
+            seen = ip_source_macs(a.pcap.read_bytes(), a.guest)
+            print(f"bootcheck: pcap: guest frames come from {', '.join(sorted(seen)) or 'no address'}, the machine has {a.guest_mac.lower()}")
+            bad |= seen != {a.guest_mac.lower()}
         print(f"bootcheck: pcap: {'FAILED' if bad else 'ok'}")
         return 1 if bad else 0
     if a.cmd == "nvram":
@@ -1142,9 +1295,20 @@ def main() -> int:
     if a.cmd == "hash":
         print(crop_hash(a.image, [int(n) for n in a.crop.split(",")]))
         return 0
+    if a.cmd == "facts":
+        text = read_facts(a.image)
+        if text is None:
+            print(f"bootcheck: facts: no FACTS.TXT on {a.image}", file=sys.stderr)
+            return 1
+        sys.stdout.write(text)
+        return 0
     check = tomllib.loads(a.check.read_text())
     if a.cmd == "proof":
-        print(proof_script(check, a.out, a.ext))
+        if not check.get("fact"):
+            ap.error("the check has no [[fact]] tables")
+        if not a.disk:
+            ap.error("a check with [[fact]] tables needs --disk")
+        print(facts_script(check, a.out, a.ext, a.disk, a.blind))
         return 0
     if a.cmd == "audio-make":
         left, right = audio_reference(check["audio"])
@@ -1181,7 +1345,14 @@ def main() -> int:
         name, _, path = s.partition("=")
         shots[name] = pathlib.Path(path)
     blobs = {n: pathlib.Path(p) for n, _, p in (b.partition("=") for b in a.blob)}
-    problems = verify(check, a.log, shots, blobs, a.proof, a.keys) + [f"{n} check FAILED (see its lines above)" for n in a.failed]
+    facts = None
+    if a.facts_disk:
+        facts = read_facts(a.facts_disk)
+        if facts is not None:
+            (a.log.parent / "facts.txt").write_text(facts)
+    problems = verify(check, a.log, shots, blobs, a.proof, a.keys, facts) + [f"{n} check FAILED (see its lines above)" for n in a.failed]
+    if a.facts_disk and facts is None:
+        problems.append(f"no FACTS.TXT on {a.facts_disk}: the guest's logon batch did not write one")
     recorded = True
     if a.provenance:
         recorded, more = provenance_state(a.provenance)

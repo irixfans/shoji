@@ -22,6 +22,9 @@ extern "C" {
     fn o2hw_cache_10(a: u32);
     fn o2hw_cache_11(a: u32);
     fn o2hw_cache_15(a: u32);
+    fn o2hw_cache_03(a: u32);
+    fn o2hw_cache_13(a: u32);
+    fn o2hw_cache_17(a: u32);
 }
 
 pub struct Mmio;
@@ -82,6 +85,9 @@ impl Cache for Mmio {
                 HIT_INVALIDATE_I => o2hw_cache_10(addr),
                 HIT_INVALIDATE_D => o2hw_cache_11(addr),
                 HIT_WRITEBACK_INVALIDATE_D => o2hw_cache_15(addr),
+                INDEX_WRITEBACK_INVALIDATE_S => o2hw_cache_03(addr),
+                HIT_INVALIDATE_S => o2hw_cache_13(addr),
+                HIT_WRITEBACK_INVALIDATE_S => o2hw_cache_17(addr),
                 _ => panic!("unsupported CACHE operation"),
             }
         }

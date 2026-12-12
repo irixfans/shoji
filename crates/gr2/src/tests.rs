@@ -7,7 +7,8 @@ use crate::token::{color, recti2d, slot_addr, DATA_PORT};
 use crate::Window;
 use cmd_core::{Error, Stall, Wait};
 use gdi_core::{Chip as _, Glyph, Mirror, Point, Rect};
-use mmio::{Io, Lane};
+use crate::Lane;
+use mmio::Io;
 use std::collections::BTreeMap;
 use std::vec;
 use std::vec::Vec;
@@ -493,10 +494,10 @@ fn an_all_punting_platform_pushes_the_mirror_as_ordered_fifo_runs() {
 #[test]
 fn the_registers_reply_round_trips_each_lane_rule_and_refuses_an_unknown_code() {
     use crate::gdi::RegsReply;
-    for lane in [Lane::Through, Lane::Xor4, Lane::Reversed] {
+    for lane in [Lane::Through, Lane::Xor4, Lane::Reversed, Lane::Narrow] {
         assert_eq!(RegsReply::new(0xbf00_0000, lane).lane(), Some(lane));
     }
-    assert_eq!(RegsReply { base: 0, lane: 3 }.lane(), None);
+    assert_eq!(RegsReply { base: 0, lane: 4 }.lane(), None);
     assert_eq!(core::mem::size_of::<RegsReply>(), 8);
 }
 

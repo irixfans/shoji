@@ -1,8 +1,6 @@
 name = "indigo2-desktop"
-about = """Indigo2 (iris indigo2_ip22, R4400SC, Newport), the disk indigo2-setup made (our WD33C93A miniport, newport.sys and newport.dll installed by Setup), through SGI's stock IP22 5.3 Rev E PROM, the 25-word hook as a modified chip carries it (`--prom-patch`), the big-endian stub and the NT ARC layer. Reaches the logon dialog and the desktop at 1280x1024x8, then System Properties and winmsd with the HAL row. iris crops from its 1282-pixel screen, so every crop stays left of column 1280. Needs an iris with the EEROM byte-order latch (branch indy/nt). Always the ntarc stage."""
+about = """Indigo2 (iris indigo2_ip22, R4400SC, Newport), the disk indigo2-setup made (our WD33C93A miniport, newport.sys and newport.dll installed by Setup), through SGI's stock IP22 5.3 Rev E PROM, the 25-word hook as a modified chip carries it (`--prom-patch`), the big-endian stub and the NT ARC layer. Reaches the logon dialog and the desktop at 1280x1024x8, then the guest's own facts file (processors, HAL, build). iris crops from its 1282-pixel screen, so every crop stays left of column 1280. Needs an iris with the EEROM byte-order latch (branch indy/nt). Always the ntarc stage."""
 run = "IRIS=.../iris-dir tools/bootcheck/boot indigo2-desktop"
-# first-logon boxes the proof stage closes with Esc before it opens System Properties and winmsd
-proof_dismiss = ["welcome"]
 
 [[marker]]
 re = 'board Indigo2 \(IP22\), CPU R4400'
@@ -28,83 +26,41 @@ shot = "desktop"
 crop = [0, 997, 58, 27]
 sha256 = "9dd29190eb2986ca434ebd28df85dc8e0c327ed38a2745f28c71b8a2c5619624"
 
-# first-logon Welcome box with its title bar active: Esc closes it
-[[proof]]
-name = "welcome"
-crop = [397, 361, 486, 62]
-sha256 = "e4c8f4563bf2df26b0a473b92f2c7ba4cd17211eb37ab64464a24781b6dda317"
+# What System Properties and Windows NT Diagnostics showed, as the guest's own text (FACTS.TXT, tools/ntsetup/bench/facts.bat).
+# The machine's identifier
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\HARDWARE\DESCRIPTION\System'
+name = "Identifier"
+value = "SGI-IP22"
 
-# the Run box from Ctrl+Esc, R: title and prompt
-[[proof]]
-name = "run"
-crop = [8, 816, 340, 60]
-sha256 = "1780a7b5e2eefef12320171d71f8dd3494d054b616e9ffcad14b251b88a8d2ef"
+# Processor 0's name (the stage's configuration tree names it)
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\HARDWARE\DESCRIPTION\System\CentralProcessor\0'
+name = "Identifier"
+value_re = 'MIPS-R(4400|5000)'
 
-# System Properties: title bar and tabs, General selected. It opens 22 pixels further down and right than on the 2026-11-27 disk, which had no
-# adapter (cause not isolated); position and crops as indigo2-setup records them
-[[proof]]
-name = "sysdm"
-crop = [114, 114, 402, 76]
-sha256 = "446584ac54de26f19d99e9cf71e99ea64855640d7c7226875986248ecf0641d7"
+# NT counts 1 processor
+[[fact]]
+section = "set"
+re = '^NUMBER_OF_PROCESSORS=1$'
 
-# Windows NT Diagnostics: menu and tabs, Version selected, with the Network tab a disk with an adapter has (the title bar names the computer, which Setup's answer file sets)
-[[proof]]
-name = "winmsd-version"
-crop = [426, 310, 428, 68]
-sha256 = "6ca77fbc9e945332780c26454ee49b1e601465037fcf6a2a9cfe4e51a3060a17"
+# the 1 processor under HARDWARE\DESCRIPTION
+[[fact]]
+keys = 'hkey_local_machine\\hardware\\description\\system\\centralprocessor\\[0-9]+'
+count = 1
 
-# Windows NT Diagnostics with the System tab selected
-[[proof]]
-name = "winmsd-system"
-crop = [426, 310, 428, 68]
-sha256 = "e7e1bad0087c5ded67171e4bb7613c4eed2d88117e91b05c88823eb8b105eefc"
+# the build, the service pack and the kernel type
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+name = "CurrentBuildNumber"
+value = "1381"
 
-# System Properties, Computer: the label and the processor
-[[screen]]
-shot = "sysdm"
-proof = true
-crop = [317, 379, 200, 34]
-sha256 = "b65d91d68a2dd48cf8288000bcc2cb73d3b38b4a85dd354126ee7ecb108930ab"
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+name = "CSDVersion"
+value = 'Service Pack 1'
 
-# the identifier's first eight characters (what follows is not checked)
-[[screen]]
-shot = "sysdm"
-proof = true
-crop = [334, 414, 45, 15]
-sha256 = "dc685f2d308a4b3359df60c0e20a6a0b27b8feb81205c034b165f0a2556eeada"
-
-# the memory size
-[[screen]]
-shot = "sysdm"
-proof = true
-crop = [317, 432, 200, 16]
-sha256 = "09b758556d0d989698f1399c8dc0a993703dd3320b9a8a01c7ca8ac7de8a5d12"
-
-# the build and the kernel type (uniprocessor or multiprocessor)
-[[screen]]
-shot = "winmsd-version"
-proof = true
-crop = [458, 545, 220, 34]
-sha256 = "0355dc31da6a84c2cf21c1df9b8178440fbc244826ebc8e35d8fac90c699b7a7"
-
-# the identifier's first eight characters
-[[screen]]
-shot = "winmsd-system"
-proof = true
-crop = [558, 408, 46, 17]
-sha256 = "142753c6164ab294c952382a7c9c756b16f709fbb2f7862e100fb03f95020ba2"
-
-# the HAL's name
-[[screen]]
-shot = "winmsd-system"
-proof = true
-crop = [558, 426, 150, 17]
-sha256 = "8ab54d798cd1b228101864a72f96a262f561bf084ac4cc9a7923beeaae2deebe"
-
-# the first processor
-[[screen]]
-shot = "winmsd-system"
-proof = true
-crop = [504, 607, 120, 16]
-sha256 = "0cd01bd7facf844415ad5ce7d593d5345a55dcc93407bd8d9dde9d516032105e"
-
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+name = "CurrentType"
+value_re = '(MIPS )?Uniprocessor Free'

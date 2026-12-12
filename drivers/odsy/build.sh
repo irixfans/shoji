@@ -31,7 +31,7 @@ build() { # NAME FEATURES
   # the display FIFO port takes doubleword stores
   python3 -I $S/tools/toolchain/check-videoport.py $1.sys --allow-sd \
     --allow videoprt.sys:VideoPortInitialize,VideoPortGetDeviceBase,VideoPortGetDeviceData,VideoPortGetRegistryParameters,VideoPortVerifyAccessRanges,VideoPortStallExecution,VideoPortGetCurrentIrql,VideoPortMapMemory,VideoPortUnmapMemory,VideoPortZeroDeviceMemory \
-    --allow ntoskrnl.exe:ExAllocatePool,ExFreePool,ZwCreateFile,ZwReadFile,ZwClose,KeInitializeSpinLock,KeInitializeTimerEx,KeInitializeDpc,KeSetTimerEx,KeCancelTimer,KeAcquireSpinLockRaiseToDpc,KeReleaseSpinLock,KeAcquireSpinLockAtDpcLevel,KeReleaseSpinLockFromDpcLevel \
+    --allow ntoskrnl.exe:ExAllocatePool,ExFreePool,ZwCreateFile,ZwReadFile,ZwClose,KeInitializeSpinLock,KeInitializeTimerEx,KeInitializeDpc,KeSetTimerEx,KeCancelTimer,KeAcquireSpinLockRaiseToDpc,KeReleaseSpinLock,KeAcquireSpinLockAtDpcLevel,KeReleaseSpinLockFromDpcLevel,KeInsertQueueDpc \
     --allow hal.dll:HalDisplayString,HalSetDisplayMicrocode \
     --require VideoPortInitialize,VideoPortGetDeviceBase
 }

@@ -1,8 +1,7 @@
-# The desktop, proof-stage and System Properties crops are octane2-vpro-desktop's, taken on the same machine and display on the earlier Jazz-made disk: unverified on this Setup's disk until a run matches them.
+# The desktop crops are octane2-vpro-desktop's, taken on the same machine and display on the earlier Jazz-made disk: unverified on this Setup's disk until a run matches them.
 name = "octane2-setup"
 about = """Octane2 (QEMU octane2 with the emulator-only bank wrap and a little-endian restart) running NT 4.0 Setup itself through devarc, unattended, on one processor, an R12000 and 256 MiB of which HEART's registers leave 255 MiB, under the Octane2's own graphics: a V12 (QEMU's sgi-odyssey at widget 11) is the only display, the stage starts it and names its node SGI-ODSY, and no VGA card is fitted. The first onboard ISP1040 holds the disk and the CD. The stage finds no NT system on the disk and starts setupldr from the CD; text mode loads our HAL as the OEM HAL (SGI_IP30 in ip30/setup-octane2), our ioc3kbd.sys, which the CD's TXTSETUP.SIF maps to the keyboard and pointer nodes the stage names SGI-IOC3-KEYB and SGI-IOC3M, and odsy.sys under its own identifier, then copies the files and writes the boot variables to the flash PDS; GUI mode installs ioc3net.sys from $OEM$ NET folder, ioc3ser.sys and rad1.sys from the OEM tree and sets the board's mode, 1280 x 1024 x 32; the guest restarts for GUI mode, restarts again and boots the installed system to the logon dialog. Never run: no screen crops, and the install INFs of the serial and audio drivers have not been through a guest."""
 run = "tools/bootcheck/boot octane2-setup"
-proof_dismiss = ["welcome"]
 
 # NoWaitAfterGuiMode and the autologon INF in the OEM tree take the keys the install used to need: the key log must show none
 [install]
@@ -63,69 +62,36 @@ shot = "desktop"
 crop = [0, 996, 58, 28]
 sha256 = "395b7826dfa144fd467ef764dd1e36fbeb36130690a04df00bcfeb1937749cdf"
 
-[[proof]]
-name = "welcome"
-crop = [397, 361, 486, 62]
-sha256 = "e4c8f4563bf2df26b0a473b92f2c7ba4cd17211eb37ab64464a24781b6dda317"
+# What System Properties and Windows NT Diagnostics showed, as the guest's own text (FACTS.TXT, tools/ntsetup/bench/facts.bat).
+# The machine's identifier
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\HARDWARE\DESCRIPTION\System'
+name = "Identifier"
+value = "SGI-IP30"
 
-[[proof]]
-name = "run"
-crop = [8, 818, 340, 60]
-sha256 = "4957a59a63537d6bfab53b309db2de90a3631bca862ab651c5ae4248d4b3845b"
+# Processor 0's name (the stage's configuration tree names it)
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\HARDWARE\DESCRIPTION\System\CentralProcessor\0'
+name = "Identifier"
+value_re = 'MIPS-R12000'
 
-[[proof]]
-name = "sysdm"
-crop = [92, 92, 402, 76]
-sha256 = "446584ac54de26f19d99e9cf71e99ea64855640d7c7226875986248ecf0641d7"
+# NT counts 1 processor
+[[fact]]
+section = "set"
+re = '^NUMBER_OF_PROCESSORS=1$'
 
-[[proof]]
-name = "winmsd-version"
-crop = [426, 356, 428, 22]
-sha256 = "6d4585d5809796094c74262b29526d90d646b8d0325f01fb1570079b5bd78d0b"
+# the build, the service pack and the kernel type
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+name = "CurrentBuildNumber"
+value = "1381"
 
-[[proof]]
-name = "winmsd-system"
-crop = [426, 356, 428, 22]
-sha256 = "ee021c33462769b5eaf764beb934b0826ef366bbcd3abebbb6dea1795a9681d1"
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+name = "CSDVersion"
+value = 'Service Pack 1'
 
-[[screen]]
-shot = "sysdm"
-proof = true
-crop = [295, 357, 200, 34]
-sha256 = "9e19aecf768917f430546e9a340fb148662500b44ea64efcff59813ab91f4b54"
-
-[[screen]]
-shot = "sysdm"
-proof = true
-crop = [312, 392, 150, 15]
-sha256 = "6431832951f8eb20951791e4d2b7271abbe266310fbff25bf5533c0566aa1c4e"
-
-[[screen]]
-shot = "sysdm"
-proof = true
-crop = [295, 410, 200, 16]
-sha256 = "53b5b41c30350e55aca9cdf3cd0dfd69d6a7edc7faff5e1253ef8786b1fae4b9"
-
-[[screen]]
-shot = "winmsd-version"
-proof = true
-crop = [458, 545, 220, 40]
-sha256 = "dff0a238b2295cc4fc6070c68662a2498415925add3f449510fe51ef327d8207"
-
-[[screen]]
-shot = "winmsd-system"
-proof = true
-crop = [558, 408, 150, 17]
-sha256 = "e64d3d4213dac94f148f236e11478e39bbd6143ffac05fddb481a918b9d07dba"
-
-[[screen]]
-shot = "winmsd-system"
-proof = true
-crop = [558, 426, 150, 17]
-sha256 = "6566e47db86e4d5a51f5f18f47de5990b7749bdfbba43fdc3ed332157b9d120e"
-
-[[screen]]
-shot = "winmsd-system"
-proof = true
-crop = [504, 607, 120, 16]
-sha256 = "4f29188b1ffeebeaca7817be83d7b34c2f35b4601bcbbb2f6a5926b31c653275"
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+name = "CurrentType"
+value_re = '(MIPS )?Uniprocessor Free'

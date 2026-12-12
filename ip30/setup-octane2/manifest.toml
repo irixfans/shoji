@@ -38,6 +38,11 @@ description = "SGI VPro display adapter"
 dest = "$OEM$/CMDLINES.TXT"
 source = "cmdlines.txt"
 
+# The VPro modes: a placeholder, replaced by the INF irixfw writes from the user's .vfo files.
+[[file]]
+dest = "$OEM$/ODSYMODE.INF"
+source = "inf/odsymode.inf"
+
 [[file]]
 dest = "$OEM$/AUTOLOGN.INF"
 source = "inf/autologn.inf"

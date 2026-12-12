@@ -15,7 +15,7 @@ mkdir -p "$OUT" "$DEF"
 sh $S/tools/toolchain/driver-objs.sh drivers $name-drv $OUT/$name-build
 
 # The kernel and HAL imports, by name: the DDK headers are not needed for these.
-NT=IoCreateDevice,IoCreateSymbolicLink,IofCompleteRequest,RtlInitUnicodeString,KeInitializeDpc,KeInitializeTimerEx,KeSetTimerEx,KeInitializeSpinLock,KeAcquireSpinLockRaiseToDpc,KeReleaseSpinLock,KeAcquireSpinLockAtDpcLevel,KeReleaseSpinLockFromDpcLevel,MmMapIoSpace,ExFreePool
+NT=IoCreateDevice,IoCreateSymbolicLink,IofCompleteRequest,RtlInitUnicodeString,KeInitializeDpc,KeInitializeTimerEx,KeSetTimerEx,KeInitializeSpinLock,KeAcquireSpinLockRaiseToDpc,KeReleaseSpinLock,KeAcquireSpinLockAtDpcLevel,KeReleaseSpinLockFromDpcLevel,MmMapIoSpace,ExFreePool,DbgPrint
 HAL=HalGetAdapter,HalAllocateCommonBuffer,HalGetBusData,HalAssignSlotResources,HalTranslateBusAddress,HalDisplayString,KeStallExecutionProcessor
 { printf 'NAME ntoskrnl.exe\nEXPORTS\n'; echo $NT | tr , '\n'; } > $DEF/ntoskrnl.def
 { printf 'NAME hal.dll\nEXPORTS\n'; echo $HAL | tr , '\n'; } > $DEF/hal.def
@@ -30,4 +30,4 @@ wine $LINKDIR/LINK32.EXE -out:$name.sys -machine:mips -subsystem:native,4.00 -ba
 python3 -I $S/tools/toolchain/fixpe.py $name.sys
 python3 -I $S/tools/toolchain/check-videoport.py $name.sys --allow-sd \
   --allow ntoskrnl.exe:$NT --allow hal.dll:$HAL \
-  --require IoCreateDevice,IoCreateSymbolicLink,KeSetTimerEx,HalAssignSlotResources,HalAllocateCommonBuffer,MmMapIoSpace
+  --require IoCreateDevice,IoCreateSymbolicLink,KeSetTimerEx,HalAssignSlotResources,HalAllocateCommonBuffer,MmMapIoSpace,DbgPrint

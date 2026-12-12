@@ -75,3 +75,18 @@ pointer_description = "SGI IOC3 pointer"
 [[file]]
 dest = "$OEM$/KBDPORT.INF"
 source = "inf/kbdport.inf"
+
+# Keeps the first-logon Welcome box away: Explorer starts the Run values only after it closes.
+[[file]]
+dest = "$OEM$/WELCOME.INF"
+source = "inf/welcome.inf"
+
+# The OpenGL ICD. Setup copies $OEM$\$$ over the system root, and the INF registers the ICD by the display driver's name.
+[[file]]
+dest = "$OEM$/$$/SYSTEM32/MGRASGL.DLL"
+source = "build:mgrasgl.dll"
+installed = ["D:/WINNT/system32/mgrasgl.dll"]
+
+[[file]]
+dest = "$OEM$/OPENGL.INF"
+source = "inf/opengl.inf"

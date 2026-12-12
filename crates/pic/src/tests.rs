@@ -345,16 +345,19 @@ fn configuration_cycles_are_dword_accesses_at_the_devices_window() {
 }
 
 #[test]
-fn the_stage_places_the_ethernet_the_disk_and_the_console_in_megabytes_of_their_own() {
+fn the_stage_places_the_onboard_bars_so_a_vga_miniport_still_finds_a_free_window() {
     // a driver reads the BCM5701's BAR0 from configuration space; unplaced it reads 0 and the chip is mapped at bus address 0
     let eth = cfg::onboard_bar(0x1645_14e4).expect("the IO9's BCM5701 gets a BAR");
     assert_eq!(eth.reg, 0x10);
-    let all = [cfg::onboard_bar(0x100a_10a9).unwrap(), cfg::onboard_bar(0x1216_1077).unwrap(), eth];
-    for (i, a) in all.iter().enumerate() {
-        assert!(a.addr != 0 && a.addr % (1 << 20) == 0, "{a:x?}");
-        assert!(all[i + 1..].iter().all(|b| b.addr >> 20 != a.addr >> 20), "{a:x?} shares a megabyte");
-    }
+    let (console, disk) = (cfg::onboard_bar(0x100a_10a9).unwrap(), cfg::onboard_bar(0x1216_1077).unwrap());
     assert_eq!(cfg::onboard_bar(0x0000_0000), None);
+    // the console has a megabyte to itself; the disk and the ethernet sit in megabyte 0 below the VGA aperture, beside the window
+    // `vga.sys` makes for it, so the head's four windows hold the console, the aperture, the VGA ports and one more
+    assert!(console.addr % (1 << 20) == 0 && console.addr >> 20 != 0);
+    for b in [disk, eth] {
+        assert!(b.addr != 0 && b.addr >> 20 == 0, "{b:x?}");
+    }
+    assert!(disk.addr + 0x1_0000 <= eth.addr && eth.addr % 0x1_0000 == 0 && eth.addr + 0x1_0000 <= 0xa_0000);
 }
 
 #[test]
@@ -476,7 +479,7 @@ mod block_tests {
     use crate::behind::Behind;
     use crate::block::*;
 
-    const ONE: Block = Block { widget: 15, bedrock_widget: 0xa, nasid: 0, cpu_slices: 1, ioc4_pin: 0, ioc4_device: 1, present: [0x1a, 0], second: None, behind: None };
+    const ONE: Block = Block { widget: 15, bedrock_widget: 0xa, nasid: 0, cpu_slices: 1, ioc4_pin: 0, ioc4_device: 1, present: [0x1a, 0], second: None, behind: None, functions: [0; 4] };
     const TWO: Block = Block { second: Some(Second { widget: 11, present: [0x06, 0x02] }), cpu_slices: 2, ..ONE };
 
     #[test]
@@ -551,6 +554,36 @@ mod block_tests {
         assert_eq!(with(11, 0x01), None, "a card in device 0");
         assert_eq!(with(12, 0x20), None, "a card in device 5");
         assert_eq!(with(1, 3), None, "an XBridge kind");
-        assert_eq!(with(0, 8), None, "a version that does not exist");
+        assert_eq!(with(0, 9), None, "a version that does not exist");
+    }
+
+    /// Device 2 of head 0 with functions 1 and 2 (the Onyx 350's USB card), in version 8's byte for device 2.
+    const NEC: [u32; 4] = [0x0000_0600, 0, 0, 0];
+
+    #[test]
+    fn answering_functions_make_it_version_8_with_or_without_a_bridge_or_a_second_pic() {
+        let x = Behind::new(2, 16, 0b100).unwrap();
+        for block in [Block { functions: NEC, present: [0x16, 0], ..ONE }, Block { functions: NEC, present: [0x16, 0], behind: Some(x), ..TWO }, Block { functions: [0, 0, 0x0000_0400, 0], present: [0x16, 0], ..TWO }] {
+            let (w, n) = block.words();
+            assert_eq!((w[0], n), (8, WORDS_4));
+            assert_eq!(Block::decode(&w[..n]), Some(block));
+        }
+        let (w, n) = Block { functions: NEC, present: [0x16, 0], ..ONE }.words();
+        assert_eq!(&w[..n], &[8, 6, 15, 0xa, 0, 1, 0, 1, 0x16, 0, 0, 0, 0, 0, 0, 0, 0x600, 0, 0, 0], "no bridge and no second PIC are zero words");
+    }
+
+    #[test]
+    fn a_function_the_stage_cannot_have_recorded_refuses_the_whole_block() {
+        let with = |i: usize, v: u32| {
+            let mut w = Block { functions: NEC, present: [0x16, 0], ..ONE }.words().0;
+            w[i] = v;
+            Block::decode(&w)
+        };
+        assert_eq!(Block::decode(&Block { functions: NEC, present: [0x16, 0], ..ONE }.words().0[..19]), None, "short");
+        assert_eq!(with(16, 0x0000_0700), None, "function 0 is the device's own mask bit");
+        assert_eq!(with(16, 0x0006_0000), None, "device 3 did not answer");
+        assert_eq!(with(17, 0x0000_0600), None, "head 1 has no devices");
+        assert_eq!(with(18, 0x0000_0600), None, "no second PIC");
+        assert!(with(16, 0x0000_0600).is_some());
     }
 }

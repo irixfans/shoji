@@ -7,8 +7,10 @@
 #[cfg(test)]
 extern crate std;
 
+pub mod dcd2;
 pub mod display;
 pub mod fifo;
+pub mod genlock;
 pub mod gdi;
 pub mod head;
 pub mod i2c;

@@ -12,22 +12,27 @@ extern crate std;
 pub mod attach;
 pub mod board;
 pub mod display;
+pub mod events;
 pub mod fw;
 pub mod gdi;
 pub mod glctx;
 pub mod glsub;
 pub mod glwire;
 pub mod head;
+pub mod hostmem;
 pub mod hub;
 pub mod ip35;
 #[cfg(all(target_arch = "mips", feature = "kx"))]
 pub mod kx;
 pub mod lanes;
 pub mod mapram;
+pub mod pool;
 pub mod probe;
+pub mod startup;
 pub mod stop;
 pub mod tokens;
 pub mod visual;
+pub mod window;
 pub mod wire;
 pub mod xg;
 

@@ -155,8 +155,8 @@ const START_HEAD: &[Op] = &[Reset];
 /// The clock start below revision 4: select, 17 bytes, load.
 const CLOCK_BELOW_4_OPS: &[Op] = &[Port(clock::port0::OFFSET, Val::ClockSel), Port(clock::port1::OFFSET, Lit(0)), ClockBytes, Port(clock::port1::OFFSET, Lit(0x40))];
 
-/// The clock start from revision 4 up: select, 56 bits, 3 us, then `port1` 0 and 1 (devices/clock, ip22-startup).
-const CLOCK_4_UP_OPS: &[Op] = &[Port(clock::port0::OFFSET, Val::Port0Late), ClockBits56, Delay(3), Port(clock::port1::OFFSET, Lit(0)), Port(clock::port1::OFFSET, Lit(1))];
+/// The clock start from revision 4 up: select, 56 bits, then `port1` 0, 3 us, 1 (gr2 devices/clock).
+const CLOCK_4_UP_OPS: &[Op] = &[Port(clock::port0::OFFSET, Val::Port0Late), ClockBits56, Port(clock::port1::OFFSET, Lit(0)), Delay(3), Port(clock::port1::OFFSET, Lit(1))];
 
 /// The back-end registers, the six HQ2 words, the console images, the start and the first tokens, the unblank
 /// and the ready word. Rated in the README: established for the stores, inferred where noted.
@@ -365,7 +365,7 @@ pub fn text_start<B: Bus>(win: &Window, b: &mut B, board: &Board, data: &Data<'_
 mod tests {
     use super::*;
     use crate::image::{fixture::*, Kind};
-    use mmio::Lane;
+    use crate::Lane;
     use std::collections::BTreeMap;
     use std::vec::Vec;
 
@@ -383,17 +383,20 @@ mod tests {
         b: crate::load::rig::Board,
         regs: BTreeMap<u64, u64>,
         ev: Vec<Ev>,
+        /// The address and width of every store.
+        widths: Vec<(u64, u8)>,
     }
 
     impl Io for Rig {
         fn io_read(&mut self, pa: u64, _: u8) -> u64 {
             self.ev.push(Ev::R(pa));
             // an idle XMAP5 reads busy clear, room for a burst set, in the first lane of either byte order
-            let idle = if pa == 0x6c11c { 0x0200_0002 } else { self.b.load(pa) as u64 };
+            let idle = if pa == 0x6c11c { 0x0200_0002 } else if pa == 0x6c11f { 2 } else { self.b.load(pa) as u64 };
             self.regs.get(&pa).copied().unwrap_or(idle)
         }
-        fn io_write(&mut self, pa: u64, _: u8, v: u64) {
+        fn io_write(&mut self, pa: u64, bytes: u8, v: u64) {
             self.ev.push(Ev::W(pa, v));
+            self.widths.push((pa, bytes));
             self.b.store(pa, v as u32);
         }
         fn sync(&mut self) {}
@@ -461,8 +464,8 @@ mod tests {
                         p8(&mut e, 0x6c020, (c >> k & 1) | if last { 2 } else { 0 });
                     }
                 }
-                e.push(Ev::Delay(3));
                 p8(&mut e, 0x6c004, 0);
+                e.push(Ev::Delay(3));
                 p8(&mut e, 0x6c004, 1);
             }
         }
@@ -644,6 +647,25 @@ mod tests {
         assert_eq!(a.ev.len(), b.ev.len());
         // the first port store: select 1 in bits 31:24 through, in bits 7:0 reversed
         assert_eq!((a.ev[1], b.ev[1]), (Ev::W(0x6c000, 1 << 24), Ev::W(0x6c000, 1)));
+    }
+
+    #[test]
+    fn narrow_ports_get_byte_and_half_word_stores_and_only_the_xmap_mode_port_a_word() {
+        let (hr, gr) = parsed();
+        let (hq, ge) = (Image::parse(Kind::Hq2, &hr).unwrap(), Image::parse(Kind::Ge7, &gr).unwrap());
+        let vc = [Vc1Load { addr: 0x0800, data: &IMAGE }];
+        let d = Data { clock: &crate::timing::CLOCK7_60, vc1: &vc, second_board: false, hq2: &hq, ge7: &ge };
+        let mut rig = Rig::default();
+        text_start(&Window { base: 0, lane: Lane::Narrow }, &mut rig, &board4(2, 0, 4), &d).unwrap();
+        let page = |pa: u64| (0x6c000..0x6d000).contains(&pa);
+        let words: Vec<u64> = rig.widths.iter().filter(|&&(pa, n)| page(pa) && n == 4).map(|w| w.0).collect();
+        assert_eq!(words, [XMAP_ALL + xmap5::mode::OFFSET], "a word store to the colour table port would be a whole entry");
+        assert!(rig.widths.iter().filter(|&&(pa, n)| page(pa) && n == 1).all(|w| w.0 & 3 == 3));
+        let halves: Vec<u64> = rig.widths.iter().filter(|&&(pa, n)| page(pa) && n == 2).map(|w| w.0 & !3).collect();
+        assert!(!halves.is_empty() && halves.iter().all(|&pa| pa == 0x6c040 || pa == 0x6c048), "VC1 command and sram only");
+        assert!(rig.widths.iter().filter(|&&(pa, n)| page(pa) && n == 2).all(|w| w.0 & 3 == 2));
+        // the half-word carries its value unswapped
+        assert!(rig.ev.contains(&Ev::W(0x6c04a, 0x1234)));
     }
 
     #[test]

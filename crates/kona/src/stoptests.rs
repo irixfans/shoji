@@ -141,7 +141,7 @@ fn cut_and_take_back(pixels: u32, cuts: &[u32], call: &dyn Fn(&mut Chip<Bus>)) {
         let all: Vec<u32> = sent.into_iter().chain(cmd_words(&b)).collect();
         assert!(whole(&all, pixels), "cut {n} leaves a partial command");
         assert_eq!((blk.0.state, blk.0.takeovers), (sb::STATE_TAKEN_BACK, 1), "cut {n}");
-        assert_eq!(stop::published(&blk.0).map(|a| (a.owed, a.burst_open, a.dead)), Some((0, 0, 0)), "cut {n}");
+        assert_eq!(stop::published(&blk.0).map(|a| (a.owed, a.burst_open, a.dead)), Some((0, 0, 1)), "cut {n}");
     }
 }
 
@@ -158,6 +158,34 @@ fn a_bug_check_inside_an_image_write_is_padded_across_its_bursts() {
     let buf = std::vec![0x55u8; 64 * 64 * 4];
     let cuts = [1, 3, 14, 22, 33, 34, 35, 36, 37, 1000, 1055, 1056, 1057, 2079, 2080, 2081, 4000, 4130, 4131, 4132];
     cut_and_take_back(4096, &cuts, &|c| c.push(&mirror(&buf, 64, 64), Rect::new(0, 0, 64, 64)));
+}
+
+/// With a STOP block the words are counted in its tail, not in the chip's own copy, so a reset must start from the tail's count.
+#[test]
+fn the_store_counter_restarts_from_the_count_in_the_stop_block() {
+    let mut blk = Block(StopBlock::new(1));
+    let mut c = attached(&mut blk, None);
+    assert!(c.fill(Rect::new(0, 0, 9, 9), 1));
+    let first = c.bus().0;
+    assert!(first > 0);
+    c.bus_reset();
+    assert_eq!(c.bus().0, 0);
+    assert!(c.fill(Rect::new(0, 0, 9, 9), 1));
+    let second = c.bus().0;
+    assert!(second > 0 && second <= first, "{second} words after the reset, {first} for the first fill alone");
+}
+
+/// A hard error leaves win32k running, so its caret blink or a repaint reaches the display driver after the HAL drew the STOP screen.
+#[test]
+fn a_display_driver_taken_back_draws_nothing_over_the_stop_screen() {
+    let mut blk = Block(StopBlock::new(1));
+    let mut c = attached(&mut blk, None);
+    assert!(c.fill(Rect::new(94, 122, 102, 125), 0));
+    take_back(&mut bus(None), &pipe(Lane::Through), &mut blk.0, 1000).unwrap();
+    let sent = cmd_words(&c.io).len();
+    assert!(!c.fill(Rect::new(94, 122, 102, 125), 0));
+    assert!(!c.privileged(0x1f8, &[0x103]));
+    assert_eq!(cmd_words(&c.io).len(), sent);
 }
 
 #[test]
@@ -205,7 +233,7 @@ fn a_lost_accounting_sends_the_mop_up_packet_under_each_lane_rule() {
             let want = [at(xg::KICK, 0x30000), at(xg::CMD_PAGE, 0x1f8), at(xg::KICK, 0x10000), at(xg::CMD_PAGE, 0x103), at(xg::KICK, 0)];
             assert_eq!(b.rec.io_writes(), want, "{lane:?} {why:?}");
             assert_eq!((blk.0.state, blk.0.takeovers), (sb::STATE_TAKEN_BACK, 1));
-            assert_eq!(stop::published(&blk.0).map(|a| (a.owed, a.dead)), Some((0, 0)));
+            assert_eq!(stop::published(&blk.0).map(|a| (a.owed, a.dead)), Some((0, 1)));
         }
     }
     assert_eq!([xg::KICK_PRIV | xg::KICK_FORCE, xg::KICK_PRIV], [0x30000, 0x10000]);

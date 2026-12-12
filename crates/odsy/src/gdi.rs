@@ -170,7 +170,7 @@ impl<B: Io + Stall> Chip for Gdi<B> {
     }
 
     fn gl_triangle(&mut self, t: &GlTri) -> bool {
-        // unknown: the depth scale the board's z buffer takes, so a depth-tested triangle is refused and the ICD sends pixels
+        // unknown: the words that allocate a depth buffer in board memory are not published (design request V9), so a depth-tested triangle is refused and the ICD sends pixels
         if t.depth || self.fifo.acct.is_dead() || !t.xyz.iter().flatten().all(|v| v.is_finite()) {
             return false;
         }

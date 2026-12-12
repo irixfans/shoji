@@ -46,7 +46,7 @@ Keys and mouse go in with the monitor's `sendkey` and `mouse_move`; the logon sc
 
 The stage's tree (both front-ends) describes the MACE Ethernet as a `MACE-EC` network controller. The PROM-carried layer puts the PROM's `eaddr` in it as a six-byte block when
 the ID chip read gave a valid address; the stand-alone stage puts none (it has neither the PROM nor a one-wire reader), and `macenet` then asks the HAL for `eaddr`. A user's
-`NetworkAddress` always wins. Not run in a guest: whether NT answers `NdisMQueryAdapterResources` from this node for an adapter it found by scanning the bus is unobserved.
+`NetworkAddress` always wins. `NdisMQueryAdapterResources` returns c00000bb for this adapter, so `macenet` reads the node's "Configuration Data" from the hardware description in the registry; `o2-net-node` checks that route.
 
 ## Guest tests
 

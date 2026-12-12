@@ -1,0 +1,6 @@
+; Placeholder for the VPro modes. tools/ntsetup/irixfw writes ODSYMODE.INF over this file when the user's IRIX media gives .vfo files;
+; that file adds the OdsyModes value to odsy.sys's Device0 key.
+[Version]
+Signature = "$Windows NT$"
+
+[DefaultInstall]

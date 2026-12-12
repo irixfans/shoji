@@ -61,7 +61,9 @@ impl Fake {
     }
 
     fn send_all(&mut self, upto: u32) {
-        let tbr = (self.reg(reg::TBR_L) & !TBR_LARGE_RING) as u64;
+        // bit 0 of the base register selects 512 descriptors over 128 (QEMU's model; Linux leaves it clear)
+        let entries = if self.reg(reg::TBR_L) & 1 != 0 { 512 } else { 128 };
+        let tbr = (self.reg(reg::TBR_L) & !1) as u64;
         let mut at = self.reg(reg::TCIR) & !TCIR_IDLE;
         while at != upto {
             let d = tbr + at as u64;
@@ -72,7 +74,7 @@ impl Fake {
             let a = self.be64_at(d + 8);
             assert_eq!(a / 0x4000, (a + n as u64 - 1) / 0x4000, "a buffer must not cross 16 KiB");
             self.sent.push(unsafe { core::slice::from_raw_parts(self.host(a), n) }.to_vec());
-            at = ((at as usize + TX_DESC) % (TX_RING * TX_DESC)) as u32;
+            at = ((at as usize + TX_DESC) % (entries * TX_DESC)) as u32;
         }
         self.regs.insert(reg::TCIR, at | TCIR_IDLE);
         *self.regs.entry(reg::ISR).or_default() |= isr::TX_EXPLICIT;
@@ -208,7 +210,7 @@ fn init_resets_then_programs_the_address_and_rings_then_starts_the_engines() {
     assert_eq!(r.nic.io.reg(reg::MAR_L), 0x0169_0008, "bytes 0 to 3, byte 0 lowest");
     assert_eq!(r.nic.io.reg(reg::MAR_H), 0x0302, "bytes 4 and 5 (the address is 08:00:69:01:02:03)");
     assert_eq!(r.nic.io.reg(reg::RBR_L), BUS + RX_PTRS as u32);
-    assert_eq!(r.nic.io.reg(reg::TBR_L), BUS + TX_DESCS as u32 | 1, "the 128-entry ring");
+    assert_eq!(r.nic.io.reg(reg::TBR_L), BUS + TX_DESCS as u32, "the ring-size bit clear: 128 descriptors, as Linux drives the chip");
     assert_eq!(r.nic.io.reg(reg::RPIR), 64 * 8, "64 buffers handed over");
     let m = r.nic.io.reg(reg::MCR);
     let on = mcr::TX_DMA | mcr::TX | mcr::RX_DMA | mcr::RX | mcr::PADEN | mcr::PARITY | mcr::LARGE_SSRAM;

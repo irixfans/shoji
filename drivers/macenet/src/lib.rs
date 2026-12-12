@@ -1,7 +1,7 @@
 //! NDIS 3.0 miniport for the O2's MACE Ethernet MAC, on the MACE's internal bus. The chip logic is in
 //! `mace-eth`, the request answers in `ndis-eth`; this is the NDIS glue (see the README). One adapter.
 //! The station address is the `NetworkAddress` registry value if there is one, else the PROM's
-//! `eaddr` through the HAL, else the node's device-specific data; with none the adapter does not start.
+//! `eaddr` through the HAL, else the device-specific data of its hardware-description node; with none the adapter does not start.
 #![no_std]
 #![no_builtins]
 #![feature(asm_experimental_arch)]
@@ -19,15 +19,23 @@ use ndis_eth::addr::{self, Mac, Source};
 use ndis_eth::{self as info, Adapter as InfoAdapter, Consts, Oid, Profile, Reply, Set, SetError, Settings, HEADER, MAX_FRAME};
 use nt_bindings::kernel as nk;
 use nt_bindings::ndis as nd;
-use ntglue::{dbg, dbg_hex};
+use ntglue::{dbg, dbg_hex, wstr, UnicodeString};
 
 extern "C" {
     fn HalGetEnvironmentVariable(var: *const u8, len: u16, buf: *mut u8) -> u32;
+    fn ZwOpenKey(handle: *mut *mut c_void, access: u32, attributes: *mut c_void) -> i32;
+    fn ZwQueryValueKey(key: *mut c_void, name: *mut UnicodeString, class: u32, info: *mut c_void, len: u32, got: *mut u32) -> i32;
+    fn ZwClose(handle: *mut c_void) -> i32;
+    fn RtlInitUnicodeString(dst: *mut UnicodeString, src: *const u16);
     fn MmMapIoSpace(pa: i64, len: u32, cache: u8) -> *mut c_void;
     fn MmUnmapIoSpace(va: *mut c_void, len: u32);
 }
 
 const NAME: &str = "macenet";
+const KEY_READ: u32 = 0x0002_0019;
+const OBJ_CASE_INSENSITIVE: u32 = 0x40;
+/// `KeyValuePartialInformation`.
+const KEY_VALUE_PARTIAL_INFORMATION: u32 = 2;
 
 /// NDIS version the miniport declares, major in the high byte.
 const NDIS_VERSION: u16 = 0x0300;
@@ -259,17 +267,59 @@ unsafe fn eaddr() -> Option<Mac> {
     addr::parse(&text[..n])
 }
 
-/// A 6-byte device-specific block in the adapter's resources, if the node has one.
-unsafe fn node_address(cfg: nd::NDIS_HANDLE) -> Option<Mac> {
-    let mut buf = [0u32; 64];
-    let mut len = size_of::<[u32; 64]>() as u32;
-    let mut st: nd::NDIS_STATUS = OK;
-    nd::NdisMQueryAdapterResources(&mut st, cfg, buf.as_mut_ptr().cast(), &mut len);
-    if st != OK {
+/// A 6-byte device-specific block in the network controller's hardware-description node, if it has one.
+/// `NdisMQueryAdapterResources` fails (c00000bb) on NT 4.0, so the loader's copy of the ARC node is read.
+unsafe fn node_address() -> Option<Mac> {
+    for bus in 0..16u32 {
+        let mut path = [0u16; 128];
+        let n = key_path(&mut path, bus);
+        if let Some(mac) = node_value(&mut path[..n]) {
+            return Some(mac);
+        }
+    }
+    None
+}
+
+const KEY_ROOT: &str = "\\Registry\\Machine\\Hardware\\Description\\System\\MultifunctionAdapter\\";
+const KEY_TAIL: &str = "\\NetworkController\\0";
+
+/// `KEY_ROOT`, the adapter number and `KEY_TAIL` as UTF-16; returns the length.
+fn key_path(out: &mut [u16; 128], bus: u32) -> usize {
+    let mut n = 0;
+    let mut put = |c: u8| {
+        out[n] = u16::from(c);
+        n += 1;
+    };
+    KEY_ROOT.bytes().for_each(&mut put);
+    if bus >= 10 {
+        put(b'0' + (bus / 10) as u8);
+    }
+    put(b'0' + (bus % 10) as u8);
+    KEY_TAIL.bytes().for_each(&mut put);
+    n
+}
+
+unsafe fn node_value(path: &mut [u16]) -> Option<Mac> {
+    let mut name = UnicodeString { length: (path.len() * 2) as u16, max: (path.len() * 2) as u16, buffer: path.as_ptr() };
+    let mut oa: nk::OBJECT_ATTRIBUTES = core::mem::zeroed();
+    nk::InitializeObjectAttributes(&mut oa, (&mut name as *mut UnicodeString).cast(), OBJ_CASE_INSENSITIVE, ptr::null_mut(), ptr::null_mut());
+    let mut key: *mut c_void = ptr::null_mut();
+    if ZwOpenKey(&mut key, KEY_READ, (&mut oa as *mut nk::OBJECT_ATTRIBUTES).cast()) < 0 {
         return None;
     }
-    let n = (len as usize).min(size_of::<[u32; 64]>());
-    addr::from_resource_list(core::slice::from_raw_parts(buf.as_ptr().cast::<u8>(), n))
+    let mut value = UnicodeString { length: 0, max: 0, buffer: ptr::null() };
+    RtlInitUnicodeString(&mut value, wstr!("Configuration Data"));
+    // KEY_VALUE_PARTIAL_INFORMATION: TitleIndex, Type, DataLength, then the data
+    let mut buf = [0u32; 64];
+    let mut got = 0u32;
+    let st = ZwQueryValueKey(key, &mut value, KEY_VALUE_PARTIAL_INFORMATION, buf.as_mut_ptr().cast(), size_of::<[u32; 64]>() as u32, &mut got);
+    ZwClose(key);
+    if st < 0 {
+        return None;
+    }
+    let bytes = core::slice::from_raw_parts(buf.as_ptr().cast::<u8>(), size_of::<[u32; 64]>());
+    let len = buf[2] as usize;
+    addr::from_registry_value(bytes.get(12..12 + len)?)
 }
 
 /// The station address, in the order registry override, PROM `eaddr`, the node's data; a source is
@@ -285,7 +335,7 @@ unsafe fn station_address(cfg: nd::NDIS_HANDLE) -> Result<Mac, addr::Refusal> {
         a
     };
     let mut node = || {
-        let a = node_address(cfg);
+        let a = node_address();
         if a.is_some() {
             from.set("the node's data");
         }

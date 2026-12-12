@@ -1,11 +1,14 @@
 #!/usr/bin/env python3
-"""usage: mkflash.py PROM_LE_ELF LAYER_BIN OUT   Writes the Indy's little-endian flash image: the PROM's code at the reset vector, the slot
+"""usage: mkflash.py PROM_LE_ELF LAYER_BIN OUT [IP24_PROM_IMAGE]   Writes the Indy's little-endian flash image: the PROM's code at the reset vector, the slot
 table (tools/pack/layerslot.py) after it and, after the table, the record page and the ARC layer the table names (crates/chainload/src/ip22.rs).
 Flash elsewhere is erased (0xff). The layer is devarc's `ip22chain` build.
 The file is in the flash's own word order: the chip's bytes are assembled into bus words most significant first, whatever the CPU's byte
 order, so a little-endian CPU's words are stored byte-reversed (`flash_order`; inferred from iris, no hardware says so).
+With the user's stock IP24 5.3 Rev B10 image as a fourth argument, the Newport timing tables the PROM's video set-up reads (ip22/prom/src/newport.rs)
+are copied from it at their own offsets; without it the flash has none and the PROM leaves the screen dark and says so.
 The record page is the packer's: no registers, no ranges and no environment, so the PROM takes RAM and the other fields from the machine
 and reads only the layer's length and byte sum from it."""
+import hashlib
 import struct
 import sys
 from pathlib import Path
@@ -19,6 +22,10 @@ RESET_VECTOR = 0xbfc0_0000
 TABLE_FLASH = layerslot.TABLE[BOARD_NAME]
 BLOB_FLASH = layerslot.BLOB_AT[BOARD_NAME]
 LAYER_MAX = layerslot.LAYER_MAX
+# The stock IP24 5.3 Rev B10 image (part 070-9101-011), whose offsets the Newport page gives, and the span of it that holds the 19 timing
+# blocks, the three lists and two small tables (newport.rs TABLES_START and TABLES_END).
+PROM_SHA256 = "333a0b2e39bb828a28a758b6f633ae7290030129dc747297a1be68dc317b86ae"
+TABLES = (0x7_5e40, 0x7_7b50)
 
 
 def segments(elf):
@@ -35,7 +42,14 @@ def segments(elf):
     return out
 
 
-def image(elf, layer):
+def tables(prom):
+    """The span of the user's stock image the PROM's Newport set-up reads; any other image has other offsets and is refused."""
+    if hashlib.sha256(prom).hexdigest() != PROM_SHA256:
+        raise ValueError("not the IP24 5.3 Rev B10 image (070-9101-011): the Newport tables are at other offsets there")
+    return prom[TABLES[0]:TABLES[1]]
+
+
+def image(elf, layer, newport_tables=None):
     if not 0 < len(layer) <= LAYER_MAX:
         raise ValueError(f"the layer is {len(layer)} bytes; the slot holds 1 to {LAYER_MAX}")
     code = bytearray()
@@ -46,7 +60,12 @@ def image(elf, layer):
         code[len(code):] = b"\xff" * (at + len(data) - len(code))
         code[at:at + len(data)] = data
     flash = layerslot.attach_tail(bytes(code), BOARD_NAME, layer, BLOB_FLASH)
-    return flash + b"\xff" * (FLASH_BYTES - len(flash))
+    flash = bytearray(flash + b"\xff" * (FLASH_BYTES - len(flash)))
+    if newport_tables is not None:
+        if len(newport_tables) != TABLES[1] - TABLES[0]:
+            raise ValueError(f"the Newport tables are {len(newport_tables)} bytes; the span is {TABLES[1] - TABLES[0]}")
+        flash[TABLES[0]:TABLES[1]] = newport_tables
+    return bytes(flash)
 
 
 def flash_order(img):
@@ -60,14 +79,18 @@ def flash_order(img):
 
 
 def main(argv):
-    if len(argv) != 4:
+    if len(argv) not in (4, 5):
         sys.exit(__doc__)
     with open(argv[1], "rb") as f:
         elf = f.read()
     with open(argv[2], "rb") as f:
         layer = f.read()
+    newport = None
+    if len(argv) == 5:
+        with open(argv[4], "rb") as f:
+            newport = tables(f.read())
     with open(argv[3], "wb") as f:
-        f.write(flash_order(image(elf, layer)))
+        f.write(flash_order(image(elf, layer, newport)))
 
 
 if __name__ == "__main__":

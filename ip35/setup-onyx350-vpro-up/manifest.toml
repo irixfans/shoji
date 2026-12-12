@@ -42,9 +42,19 @@ pointer_description = "SGI IOC4 pointer"
 dest = "$OEM$/KBDPORT.INF"
 source = "inf/kbdport.inf"
 
+# The VPro modes: a placeholder, replaced by the INF irixfw writes from the user's .vfo files.
+[[file]]
+dest = "$OEM$/ODSYMODE.INF"
+source = "inf/odsymode.inf"
+
 [[file]]
 dest = "$OEM$/AUTOLOGN.INF"
 source = "inf/autologn.inf"
+
+# Keeps the first-logon Welcome box away: Explorer starts the Run values only after it closes.
+[[file]]
+dest = "$OEM$/WELCOME.INF"
+source = "inf/welcome.inf"
 
 # The IO9's BCM5701, an adapter INF the Network applet reads; winnt.sif's [Network] installs it from here.
 [[file]]

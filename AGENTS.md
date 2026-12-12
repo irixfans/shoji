@@ -9,7 +9,7 @@ Project decisions live in [the replan](docs/plans/replan.md#10-1-owner-rulings-2
 - Work in a worktree made by Launcher's `tools/launcher worktree new NAME --repo shoji`,
   and release it with `tools/launcher release` when done.
 - Land on `main` directly; there are no pull requests. Rebase onto `origin/main`, run
-  `tools/build -w DIR $(tools/landing-steps/landing-steps origin/main)` (`check`'s steps, minus the PROM
+  `tools/bootslot/bootslot tools/build -w DIR $(tools/landing-steps/landing-steps origin/main)` (`check`'s steps, minus the PROM
   differentials your change cannot reach, plus `images` for HAL, driver or crate changes; the PROM steps that run
   take their SGI images from the test bench with no environment set), and run the boot
   checks your change can affect. Push as a separate command, never chained after a rebase or a check.
@@ -17,8 +17,12 @@ Project decisions live in [the replan](docs/plans/replan.md#10-1-owner-rulings-2
   directory goes to `$TMPDIR` or `/tmp`, a small shared tmpfs that a few 2-4 GB builds fill.
   The builds' shared cache (cargo home, kits, Wine prefix, shared cargo targets) needs no setup where Launcher names a
   throwaway root; `SHOJI_CACHE=off` disables it.
-- Run every boot check, guest run and trace capture through `tools/bootslot/bootslot`, which
-  admits three at a time host-wide; parallel agents' emulators otherwise drive the host's load past 300.
+- Run every boot check, guest run, trace capture and landing build through `tools/bootslot/bootslot`. It submits the command
+  to Slurm (partition, on this host, QOS) sized from the command: a boot check gets its guest's
+  processors + 2 and RAM + 4G, `tools/build` 32 processors and 64G, anything else 8 and 16G (`BOOTSLOT_CPUS`,
+  `BOOTSLOT_MEM` and `BOOTSLOT_TIME` override). The job queues fairly with every other job and its limits hold the
+  command's containers too (`tools/toolchain/engine` keeps them in the job's cgroup). Without `srun` (CI) or with
+  `BOOTSLOT_LOCAL=1` the command waits for a local slot instead. Inside a job it just runs; do not start a second `srun`.
 - Take a boot check's inputs (QEMU, PROM payloads, installed disk) from the test bench, never another run scratch:
   [running a proof](tools/bootcheck/README.md#running-a-proof).
 - Keep every desktop boot check in `tools/bootcheck` green. A change that breaks one is reverted.

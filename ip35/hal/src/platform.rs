@@ -43,6 +43,8 @@ pub struct Platform {
     pub second_present: [u8; 2],
     /// A bridge on the first PIC's head 0 (a Tezro's PCI2050) and the bus behind it, which NT sees as the bus after the heads.
     pub behind: Option<pic::behind::Behind>,
+    /// Per PIC head, the functions above 0 the stage found answering (see `pic::block::Block::functions`); the HAL reads no others.
+    pub functions: [u32; 4],
 }
 
 pub const VERSION: u32 = 4;
@@ -57,6 +59,9 @@ pub const PIC2_WORDS: usize = pic::block::WORDS_2;
 /// The same with a bridge.
 pub const PIC3_VERSION: u32 = pic::block::VERSION_3;
 pub const PIC3_WORDS: usize = pic::block::WORDS_3;
+/// The same with the functions the stage found answering.
+pub const PIC4_VERSION: u32 = pic::block::VERSION_4;
+pub const PIC4_WORDS: usize = pic::block::WORDS_4;
 
 impl Platform {
     pub const ORIGIN300: Platform = Platform {
@@ -73,6 +78,7 @@ impl Platform {
         second_widget: 0,
         second_present: [0; 2],
         behind: None,
+        functions: [0; 4],
     };
 
     /// Words: version, board kind (3 Origin 300, 5 Fuel), PCI head widget, IOC3 head widget, Bedrock
@@ -81,7 +87,7 @@ impl Platform {
     /// range, so a bad block is not half used.
     pub fn parse(w: &[u32]) -> Option<Platform> {
         let small = |v: u32, max: u32| (v <= max).then_some(v as u8);
-        if matches!(w.first(), Some(&PIC_VERSION | &PIC2_VERSION | &PIC3_VERSION)) {
+        if matches!(w.first(), Some(&PIC_VERSION | &PIC2_VERSION | &PIC3_VERSION | &PIC4_VERSION)) {
             let b = pic::block::Block::decode(w)?;
             let second = b.second.unwrap_or(pic::block::Second { widget: 0, present: [0; 2] });
             return Some(Platform {
@@ -98,6 +104,7 @@ impl Platform {
                 second_widget: second.widget,
                 second_present: second.present,
                 behind: b.behind,
+                functions: b.functions,
             });
         }
         if w.len() < WORDS || w[0] != VERSION {
@@ -123,6 +130,7 @@ impl Platform {
             second_widget: 0,
             second_present: [0; 2],
             behind: None,
+            functions: [0; 4],
         })
     }
 }
@@ -182,7 +190,7 @@ impl Platform {
             return None;
         }
         if self.board.is_pic() {
-            return bridge::pci::Slots::pic_bus(&self.pics(), bus, self.present(bus));
+            return bridge::pci::Slots::pic_bus(&self.pics(), bus, self.present(bus), self.functions[bus as usize & 3]);
         }
         let (widget, io) = if bus == 0 { (self.bridge_widget, false) } else { (self.io_widget, true) };
         let (ioc3_device, ioc3_pin) = if io { (self.ioc3_device, self.ioc3_pin) } else { (NO_DEVICE, 0) };
@@ -225,11 +233,11 @@ impl Platform {
         if size < 4 * PIC_WORDS.min(WORDS) || data.len() < 24 + size {
             return None;
         }
-        let mut w = [0u32; PIC3_WORDS];
+        let mut w = [0u32; PIC4_WORDS];
         for (i, v) in w.iter_mut().enumerate().take(size / 4) {
             *v = word(6 + i)?;
         }
-        Platform::parse(&w[..(size / 4).min(PIC3_WORDS)])
+        Platform::parse(&w[..(size / 4).min(PIC4_WORDS)])
     }
 }
 
@@ -381,6 +389,22 @@ mod tests {
     }
 
     #[test]
+    fn the_functions_the_stage_recorded_reach_each_buss_slots_and_an_old_block_records_none() {
+        // device 2 of head 0 answered with functions 1 and 2
+        let w = [8, 6, 15, 0xa, 0, 1, 0, 1, 0x1a | 4, 0, 0, 0, 0, 0, 0, 0, 0x0600, 0, 0, 0];
+        let p = Platform::parse(&w).unwrap();
+        assert_eq!(p.bus_slots(0).map(|s| s.head.map(|h| h.functions)), Some(Some(0x0600)));
+        assert_eq!(p.bus_slots(1).map(|s| s.head.map(|h| h.functions)), Some(Some(0)));
+        assert_eq!(Platform::parse(&PIC).unwrap().bus_slots(0).map(|s| s.head.map(|h| h.functions)), Some(Some(0)));
+        // out of the node's resource list, where a block of version 8 is longer than any before it
+        let mut words = std::vec![0x0002_0001, 1, 5, 4 * (w.len() as u32 + 3), 0, 0];
+        words.extend_from_slice(&w);
+        words.extend_from_slice(&[0x1000, 4096, 0x8000_0000]);
+        let p = Platform::from_resource_list(&list(&words)).expect("a version 8 block parses");
+        assert_eq!((p.board, p.functions[0]), (Board::Origin350, 0x0600));
+    }
+
+    #[test]
     fn a_block_with_the_second_pic_left_out_parses_as_one() {
         let w = [6, 6, 15, 0xa, 0, 1, 0, 1, 0x1a, 0, 0, 0, 0];
         assert_eq!(Platform::parse(&w).map(|p| (p.second_widget, p.buses())), Some((0, 2)));
@@ -473,6 +497,7 @@ mod tests {
             present: [0x16, 0],
             second: None,
             behind: pic::behind::Behind::new(2, 16, 0b100),
+            functions: [0; 4],
         };
         let (w, n) = block.words();
         let mut words = std::vec![0x0002_0001, 1, 5, 4 * (n as u32 + 3), 0, 0];

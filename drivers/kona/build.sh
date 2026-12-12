@@ -33,7 +33,7 @@ build() { # NAME FEATURES
     -align:0x1000 -entry:DriverEntry -version:4.00 -debug:none $1-build/objs/*.obj videoprt.lib ntoskrnl.lib hal.lib
   python3 -I $S/tools/toolchain/check-videoport.py $1.sys --allow-sd \
     --allow videoprt.sys:VideoPortInitialize,VideoPortGetDeviceData,VideoPortStallExecution,VideoPortGetRegistryParameters,VideoPortVerifyAccessRanges,VideoPortGetDeviceBase,VideoPortGetCurrentIrql,VideoPortMapMemory,VideoPortUnmapMemory,VideoPortZeroDeviceMemory \
-    --allow ntoskrnl.exe:ExAllocatePool,ZwCreateFile,ZwReadFile,ZwQueryInformationFile,ZwClose,KeInitializeSpinLock,KeInitializeTimerEx,KeInitializeDpc,KeSetTimerEx,KeCancelTimer,KeAcquireSpinLockRaiseToDpc,KeReleaseSpinLock,KeAcquireSpinLockAtDpcLevel,KeReleaseSpinLockFromDpcLevel \
+    --allow ntoskrnl.exe:ExAllocatePool,MmAllocateContiguousMemory,MmGetPhysicalAddress,ZwCreateFile,ZwReadFile,ZwQueryInformationFile,ZwClose,KeInitializeSpinLock,KeInitializeTimerEx,KeInitializeDpc,KeSetTimerEx,KeCancelTimer,KeAcquireSpinLockRaiseToDpc,KeReleaseSpinLock,KeAcquireSpinLockAtDpcLevel,KeReleaseSpinLockFromDpcLevel \
     --allow hal.dll:HalDisplayString \
     --require VideoPortInitialize,VideoPortGetDeviceData
 }

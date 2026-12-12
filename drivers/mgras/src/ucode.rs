@@ -2,7 +2,7 @@
 //! A refusal comes back in the reply with status success, because the I/O manager drops the output buffer of an error status.
 use core::ffi::c_void;
 use core::mem::size_of;
-use core::ptr::null_mut;
+use core::ptr::{null, null_mut};
 use core::slice;
 
 use mgras::kx::Kx;
@@ -63,7 +63,14 @@ extern "C" {
         key: *mut u32,
     ) -> i32;
     fn ZwClose(handle: *mut c_void) -> i32;
+    fn ExQueueWorkItem(item: *mut c_void, queue: u32);
+    fn KeInitializeEvent(event: *mut c_void, kind: u32, state: u8);
+    fn KeSetEvent(event: *mut c_void, increment: i32, wait: u8) -> i32;
+    fn KeWaitForSingleObject(object: *mut c_void, reason: u32, mode: u8, alertable: u8, timeout: *mut i64) -> i32;
 }
+
+/// `DelayedWorkQueue` of `WORK_QUEUE_TYPE`.
+const DELAYED_WORK_QUEUE: u32 = 1;
 
 /// FILE_GENERIC_READ, FILE_SHARE_READ, FILE_OPEN, and a synchronous open of a file that is not a directory.
 const ACCESS_READ: u32 = 0x0012_0089;
@@ -137,10 +144,40 @@ impl Drop for Pool {
     }
 }
 
-unsafe fn run(d: &mut DevExt, req: &Request) -> LoadReply {
+/// The caller of a load can be deep in the display driver's call chain, with too little of its 12 KiB stack left for a file system open, so
+/// the load runs on a system worker thread's own stack and the caller waits for it.
+struct Job {
+    /// A `WORK_QUEUE_ITEM` of the NT 4.0 DDK, 16 bytes: the list entry, then the routine at 8 and its context at 12.
+    item: [usize; 4],
+    /// A `KEVENT`, 16 bytes.
+    done: [u32; 4],
+    d: *mut DevExt,
+    /// Null for the automatic load, which builds its request from the directory `find_adapter` read.
+    req: *const Request,
+    reply: LoadReply,
+}
+
+unsafe extern "C" fn job_main(p: *mut c_void) {
+    let j = p as *mut Job;
+    let d = &mut *(*j).d;
+    (*j).reply = if (*j).req.is_null() { autoload_here(d) } else { run_here(d, &*(*j).req) };
+    KeSetEvent((*j).done.as_mut_ptr().cast(), 0, 0);
+}
+
+unsafe fn run(d: &mut DevExt, req: *const Request) -> LoadReply {
     if vp::VideoPortGetCurrentIrql() != 0 {
         return LoadReply::refused(Outcome::WrongIrql);
     }
+    let mut job = Job { item: [0; 4], done: [0; 4], d, req, reply: LoadReply::refused(Outcome::WrongIrql) };
+    let jp = &mut job as *mut Job;
+    KeInitializeEvent((*jp).done.as_mut_ptr().cast(), 0, 0);
+    (*jp).item = [0, 0, job_main as *const () as usize, jp as usize];
+    ExQueueWorkItem((*jp).item.as_mut_ptr().cast(), DELAYED_WORK_QUEUE);
+    KeWaitForSingleObject((*jp).done.as_mut_ptr().cast(), 0, 0, 0, null_mut());
+    core::ptr::read_volatile(&(*jp).reply)
+}
+
+unsafe fn run_here(d: &mut DevExt, req: &Request) -> LoadReply {
     // a second load would stall a program that is running; whether that is safe is unknown
     if d.ucode_loaded {
         return LoadReply::refused(Outcome::AlreadyLoaded);
@@ -195,9 +232,13 @@ const fn widen<const N: usize>(s: &[u8; N]) -> [u16; N] {
     o
 }
 
-struct DirBuf {
+pub struct DirBuf {
     buf: [u16; MAX_DIR_CHARS],
     n: usize,
+}
+
+impl DirBuf {
+    pub const EMPTY: DirBuf = DirBuf { buf: [0; MAX_DIR_CHARS], n: 0 };
 }
 
 unsafe extern "C" fn dir_callback(_e: vp::PVOID, ctx: vp::PVOID, _name: vp::PWSTR, data: vp::PVOID, len: u32) -> vp::VP_STATUS {
@@ -212,33 +253,44 @@ unsafe extern "C" fn dir_callback(_e: vp::PVOID, ctx: vp::PVOID, _name: vp::PWST
     vp::NO_ERROR as i32
 }
 
-/// The load the display driver's first state query triggers: the files are the user's, copied at install, and the directory comes from the
-/// registry or the default. Once only: a refusal is read back in the state and a second try would find the same files.
-unsafe fn autoload(e: vp::PVOID, d: &mut DevExt) {
-    if d.autoload_tried {
-        return;
-    }
-    d.autoload_tried = true;
-    let mut dir = DirBuf { buf: [0; MAX_DIR_CHARS], n: 0 };
+/// Reads the microcode directory from the registry or the default, in `find_adapter`: a registry read made later, from inside the display
+/// driver's call chain, overflowed the 12 KiB kernel stack.
+pub unsafe fn read_dir(e: vp::PVOID, dir: &mut DirBuf) {
+    dir.n = 0;
     let mut name = DIR_VALUE;
-    vp::VideoPortGetRegistryParameters(e, name.as_mut_ptr(), 0, Some(dir_callback), (&mut dir as *mut DirBuf).cast());
+    vp::VideoPortGetRegistryParameters(e, name.as_mut_ptr(), 0, Some(dir_callback), (dir as *mut DirBuf).cast());
     if dir.n == 0 {
         for (o, c) in dir.buf.iter_mut().zip(DEFAULT_DIR) {
             *o = *c as u16;
         }
         dir.n = DEFAULT_DIR.len();
     }
+}
+
+/// The load the display driver's first state query triggers: the files are the user's, copied at install, and the directory comes from the
+/// registry or the default. Once only: a refusal is read back in the state and a second try would find the same files.
+unsafe fn autoload(d: &mut DevExt) {
+    if d.autoload_tried {
+        return;
+    }
+    d.autoload_tried = true;
+    run(d, null());
+}
+
+/// On the worker's stack: the request is built here, not in the caller's frame.
+unsafe fn autoload_here(d: &mut DevExt) -> LoadReply {
     let mut raw = [0u8; 12 + 2 * MAX_DIR_CHARS];
-    let Some(n) = Request::encode(&dir.buf[..dir.n], u32::MAX, &mut raw) else { return };
-    if let Ok(req) = Request::parse(&raw[..n]) {
-        run(d, &req);
+    let Some(n) = Request::encode(&d.ucode_dir.buf[..d.ucode_dir.n], u32::MAX, &mut raw) else { return LoadReply::refused(Outcome::BadRequest) };
+    match Request::parse(&raw[..n]) {
+        Ok(req) => run_here(d, &req),
+        Err(o) => LoadReply::refused(o),
     }
 }
 
 /// `IOCTL_UCODE_STATE`: what is running, for the display driver. The first query loads the microcode.
-pub unsafe fn state(e: vp::PVOID, d: &mut DevExt, r: &vp::VIDEO_REQUEST_PACKET, sb: &mut vp::STATUS_BLOCK) -> vp::VP_STATUS {
+pub unsafe fn state(d: &mut DevExt, r: &vp::VIDEO_REQUEST_PACKET, sb: &mut vp::STATUS_BLOCK) -> vp::VP_STATUS {
     let Some(out) = out_buf::<UcodeState>(r) else { return vp::ERROR_INSUFFICIENT_BUFFER as i32 };
-    autoload(e, d);
+    autoload(d);
     *out = d.ucode_state;
     sb.Information = size_of::<UcodeState>() as u32;
     vp::NO_ERROR as i32

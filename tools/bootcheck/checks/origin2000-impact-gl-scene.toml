@@ -101,3 +101,8 @@ sha256 = "85c942716964fa5eda29e4aed30d0958476c2598af8f96746329e2284e98437c"
 crop = [480, 302, 320, 116]
 sha256 = "54e9ac4a3617d203b62ddc1d7cb05288e8b787cd382e1269156878be158c0890"
 
+
+# D:\BENCHRUN.LOG, read off the kept disk: the bench INF's Run value started the batch file. Without it a missing scene says nothing about why
+[[blob]]
+name = "benchrun"
+re = 'started'

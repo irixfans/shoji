@@ -1,8 +1,6 @@
 name = "o2-prom-desktop"
-about = """The O2's primary check. The R5000 module (QEMU o2 with `processor=r5000-200mhz-1mb`, all 1 GiB of it offered to NT) comes up little-endian at power-on, the module variant whose mode PROM stream has the byte-order bit clear: QEMU's `-cpu R5000,...,big-endian=off`, set before the first instruction and never changed by the harness or the guest (inferred as the hardware mechanism; chips platforms/ip32/reset-byte-order). It boots the little-endian rebuild of SGI's PROM 4.18 with the NT ARC layer as a segment of its image and no separate ARC stage: the PROM's own start-up, console on the serial line, its disk scan and SCSI layer read the disk o2-setup made (kept and booted as Setup left it: the disk's key covers this HAL and the drivers), its environment holds NT's boot variables and the GBE comes up as the PROM brings it up for 1024x768. Stock aic78xx.sys, and crime.sys, crime.dll and macekbd.sys. Reaches the logon dialog and the desktop, then System Properties and Windows NT Diagnostics (the proof stage)."""
+about = """The O2's primary check. The R5000 module (QEMU o2 with `processor=r5000-200mhz-1mb`, all 1 GiB of it offered to NT) comes up little-endian at power-on, the module variant whose mode PROM stream has the byte-order bit clear: QEMU's `-cpu R5000,...,big-endian=off`, set before the first instruction and never changed by the harness or the guest (inferred as the hardware mechanism; chips platforms/ip32/reset-byte-order). It boots the little-endian rebuild of SGI's PROM 4.18 with the NT ARC layer as a segment of its image and no separate ARC stage: the PROM's own start-up, console on the serial line, its disk scan and SCSI layer read the disk o2-setup made (kept and booted as Setup left it: the disk's key covers this HAL and the drivers), its environment holds NT's boot variables and the GBE comes up as the PROM brings it up for 1024x768. Stock aic78xx.sys, and crime.sys, crime.dll and macekbd.sys. Reaches the logon dialog and the desktop, then the guest's own facts file (processors, HAL, build)."""
 run = "PROM_UNPACK=... tools/bootcheck/boot o2-prom-desktop"   # no INSTALLED, see o2-desktop
-# first-logon boxes the proof stage closes with Esc before it opens System Properties and winmsd
-proof_dismiss = ["welcome"]
 
 # The PS/2 mouse: QEMU's model keeps what a long move leaves over for the next one, so no move is over 100 counts but the first, which
 # leaves the pointer in the top left corner whatever it was doing. NT doubles a packet over 6 counts (measured: 100 counts made 200 pixels,
@@ -62,75 +60,48 @@ sha256 = "9dd29190eb2986ca434ebd28df85dc8e0c327ed38a2745f28c71b8a2c5619624"
 crop = [575, 303, 225, 112]
 sha256 = "01c86b8cf3e3c41ff3612f57f5ce94de13a7dd500a247f2d297c819948d32fe0"
 
-# first-logon Welcome box with its title bar active: Esc closes it
+# first-logon Welcome box with its title bar active
 # measured at 1280 x 1024 on a Setup-made disk by this check (its gate matched)
 [[proof]]
 name = "welcome"
 crop = [397, 361, 486, 62]
 sha256 = "e4c8f4563bf2df26b0a473b92f2c7ba4cd17211eb37ab64464a24781b6dda317"
 
-# the Run box from Ctrl+Esc, R: title and prompt
-# the crop and hash o2-setup measured at 1280 x 1024 on this disk (the same guest, booted from the stage there)
-[[proof]]
-name = "run"
-crop = [8, 816, 340, 60]
-sha256 = "1780a7b5e2eefef12320171d71f8dd3494d054b616e9ffcad14b251b88a8d2ef"
+# What System Properties and Windows NT Diagnostics showed, as the guest's own text (FACTS.TXT, tools/ntsetup/bench/facts.bat).
+# The machine's identifier
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\HARDWARE\DESCRIPTION\System'
+name = "Identifier"
+value = "SGI-IP32"
 
-# System Properties: title bar and tabs, General selected
-[[proof]]
-name = "sysdm"
-crop = [158, 158, 402, 76]
-sha256 = "446584ac54de26f19d99e9cf71e99ea64855640d7c7226875986248ecf0641d7"
+# Processor 0's name (the stage's configuration tree names it)
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\HARDWARE\DESCRIPTION\System\CentralProcessor\0'
+name = "Identifier"
+value_re = 'MIPS-R5000'
 
-# Windows NT Diagnostics, Version selected: the second tab row only, the first has a Network tab on an install with networking
-# the crop and hash o2-setup measured at 1280 x 1024 on this disk (the same guest, booted from the stage there)
-[[proof]]
-name = "winmsd-version"
-crop = [426, 290, 428, 88]
-sha256 = "14cfc4563cfb0f099e8b90e51f1b06a410b3d3dc29d3cf88f0ee1dfee333f52c"
+# NT counts 1 processor
+[[fact]]
+section = "set"
+re = '^NUMBER_OF_PROCESSORS=1$'
 
-# Windows NT Diagnostics with the System tab selected
-# the crop and hash o2-setup measured at 1280 x 1024 on this disk (the same guest, booted from the stage there)
-[[proof]]
-name = "winmsd-system"
-crop = [426, 290, 428, 88]
-sha256 = "0f3f9a46d58d204f5d9dc1c4d36eb8bd3b428c7f8f5f07cc41e37da92f4f1343"
+# the 1 processor under HARDWARE\DESCRIPTION
+[[fact]]
+keys = 'hkey_local_machine\\hardware\\description\\system\\centralprocessor\\[0-9]+'
+count = 1
 
-# System Properties, Computer: the label and the processor
-[[screen]]
-shot = "sysdm"
-proof = true
-crop = [361, 423, 200, 34]
-sha256 = "5fc2f3964f336e87f15aabc56b11b2114980f7cf3ffd5288caa3a0dc2f349579"
+# the build, the service pack and the kernel type
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+name = "CurrentBuildNumber"
+value = "1381"
 
-# the identifier's first eight characters (what follows is not checked)
-[[screen]]
-shot = "sysdm"
-proof = true
-crop = [378, 458, 45, 15]
-sha256 = "2559bf773940589b72ac6c88bca63849dad9bab1af5000e9e9df44a9cbc028dd"
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+name = "CSDVersion"
+value = 'Service Pack 1'
 
-# the build and the kernel type (uniprocessor or multiprocessor)
-# the crop and hash o2-setup measured at 1280 x 1024 on this disk (the same guest, booted from the stage there)
-[[screen]]
-shot = "winmsd-version"
-proof = true
-crop = [458, 546, 220, 31]
-sha256 = "54ef1eed5c4e19b2685997321a8c7ad30c4c4122132f77a301bb172ace64bfc9"
-
-# the identifier's first eight characters
-# the crop and hash o2-setup measured at 1280 x 1024 on this disk (the same guest, booted from the stage there)
-[[screen]]
-shot = "winmsd-system"
-proof = true
-crop = [558, 408, 46, 17]
-sha256 = "25dd66046aa09ed5587c242e2bc758cf3432ca9d6d28f335ff1d67c1442caddc"
-
-# the first processor
-# the crop and hash o2-setup measured at 1280 x 1024 on this disk (the same guest, booted from the stage there)
-[[screen]]
-shot = "winmsd-system"
-proof = true
-crop = [504, 607, 120, 16]
-sha256 = "96a4fe3acabc04c5e60396b550317880367500590993d556cafd6e8e6574430d"
-
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+name = "CurrentType"
+value_re = '(MIPS )?Uniprocessor Free'

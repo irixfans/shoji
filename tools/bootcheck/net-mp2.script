@@ -1,0 +1,23 @@
+# The origin2000-mp2-net check's keystrokes and host commands: net.script's, each 150 s later (two nodes boot slower; seconds from the run's start, see serialtest).
+# Log on, open a command window, then ping both ways: the guest's output goes to COM1 (the IOC3's port B).
+395 key ctrl-alt-delete
+418 key ret
+450 key esc
+454 key esc
+458 key esc
+462 key esc
+466 key esc
+475 key ctrl-esc
+480 key r
+484 type cmd
+492 key ret
+500 key esc
+506 shot cmd
+# NT to host: ten echoes, then the adapter's view of the network
+510 type ping -n 10 192.0.2.1 > com1
+540 key ret
+# host to NT, once the guest's own run is over
+670 host-run ping-in.txt ping -c 10 -i 1 -W 3 192.0.2.1
+710 type ipconfig /all > com1
+740 key ret
+850 shot done

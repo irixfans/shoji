@@ -27,7 +27,7 @@ impl StageWords {
     /// From the system node's configuration data (see `Platform::from_resource_list`). `None` for a block that has no such words
     /// or names a page outside RAM or an entry outside KSEG1.
     pub fn from_resource_list(data: &[u8]) -> Option<StageWords> {
-        use crate::platform::{PIC2_VERSION, PIC2_WORDS, PIC_VERSION, PIC_WORDS, VERSION, WORDS};
+        use crate::platform::{PIC2_VERSION, PIC2_WORDS, PIC3_VERSION, PIC3_WORDS, PIC4_VERSION, PIC4_WORDS, PIC_VERSION, PIC_WORDS, VERSION, WORDS};
         let word = |i: usize| data.get(4 * i..4 * i + 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]));
         if word(1)? != 1 || word(2)? as u8 != 5 {
             return None;
@@ -36,6 +36,8 @@ impl StageWords {
             VERSION => WORDS,
             PIC_VERSION => PIC_WORDS,
             PIC2_VERSION => PIC2_WORDS,
+            PIC3_VERSION => PIC3_WORDS,
+            PIC4_VERSION => PIC4_WORDS,
             _ => return None,
         };
         let (phys, size, entry) = (word(6 + at)?, word(7 + at)?, word(8 + at)?);
@@ -132,6 +134,12 @@ mod tests {
         let p = list(&[0x0002_0001, 1, 5, 52, 0, 0, 5, 6, 15, 0xa, 0, 1, 0, 1, 0x1a, 0, 0x3000, 0x1000, 0]);
         assert_eq!(StageWords::from_resource_list(&p), Some(StageWords { page: (0x3000, 0x1000), irix_entry: 0 }));
         assert_eq!(crate::platform::Platform::from_resource_list(&p).map(|p| p.board), Some(crate::platform::Board::Origin350));
+        // a Tezro with its PCI2050 publishes version 7; without its words text mode finds no SYSTEMPARTITION
+        let t = list(&[0x0002_0001, 1, 5, 76, 0, 0, 7, 6, 15, 0xa, 0, 1, 0, 1, 0x1a, 0, 0, 0, 0, 2, 16, 0x04, 0x3000, 0x1000, 0xa041_1100]);
+        assert_eq!(StageWords::from_resource_list(&t), Some(StageWords { page: (0x3000, 0x1000), irix_entry: 0xa041_1100 }));
+        // the function masks add four words to the block, and the stage's words follow them
+        let o = list(&[0x0002_0001, 1, 5, 96, 0, 0, 8, 6, 15, 0xa, 0, 1, 0, 1, 0x1a, 0, 0, 0, 0, 0, 0, 0, 0x06, 0, 0, 0, 0x3000, 0x1000, 0xa041_1100]);
+        assert_eq!(StageWords::from_resource_list(&o), Some(StageWords { page: (0x3000, 0x1000), irix_entry: 0xa041_1100 }));
     }
 
     #[test]

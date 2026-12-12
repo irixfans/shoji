@@ -134,8 +134,10 @@ pub const LIST_HEADER: usize = 8;
 pub const LIST_DESC: usize = 16;
 pub const TYPE_DEVICE_SPECIFIC: u8 = 5;
 
-/// The 6-byte device-specific block of an NT `CM_PARTIAL_RESOURCE_LIST` (what
-/// `NdisMQueryAdapterResources` returns): an 8-byte header with the count at 4, then 16-byte
+/// Interface type and bus number ahead of the partial list in a node's "Configuration Data" registry value.
+pub const FULL_DESCRIPTOR_HEADER: usize = 8;
+
+/// The 6-byte device-specific block of an NT `CM_PARTIAL_RESOURCE_LIST`: an 8-byte header with the count at 4, then 16-byte
 /// descriptors, a device-specific one followed by its data. The driver asserts the layout against
 /// the DDK's.
 pub fn from_resource_list(list: &[u8]) -> Option<Mac> {
@@ -153,4 +155,10 @@ pub fn from_resource_list(list: &[u8]) -> Option<Mac> {
         at = at.checked_add(LIST_DESC)?.checked_add(extra)?;
     }
     None
+}
+
+/// The block in a hardware-description node's "Configuration Data" value, a full resource descriptor:
+/// the loader stores the ARC node's data there. `NdisMQueryAdapterResources` returns c00000bb for this adapter on NT 4.0.
+pub fn from_registry_value(value: &[u8]) -> Option<Mac> {
+    from_resource_list(value.get(FULL_DESCRIPTOR_HEADER..)?)
 }

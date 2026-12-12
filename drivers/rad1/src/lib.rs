@@ -270,8 +270,9 @@ unsafe extern "system" fn dispatch_cleanup(dev: *mut c_void, irp: *mut c_void) -
             (pl.overruns(), pl.lost_frames())
         });
         if overruns != 0 {
-            say_hex(NAME, "refills late enough to replay old frames: ", Some(overruns));
-            say_hex(NAME, "frames replayed: ", Some(lost as u32));
+            // after Win32 loaded: HalDisplayString here takes the screen from the video driver
+            dbg_hex(NAME, "refills late enough to replay old frames: ", Some(overruns));
+            dbg_hex(NAME, "frames replayed: ", Some(lost as u32));
         }
         complete_done();
         g().owner = null_mut();

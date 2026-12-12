@@ -131,6 +131,12 @@ fn be32(d: &[u8], at: usize) -> u32 {
     u32::from_be_bytes([d[at], d[at + 1], d[at + 2], d[at + 3]])
 }
 
+/// A record's checksum: its address and second half-words as numbers plus every data byte, modulo 65536 (gr2
+/// `platforms/express/microcode.md`, established over every record of the shipped images).
+fn checksum(rec: &[u8]) -> u16 {
+    rec[4..].iter().fold(be16(rec, 0).wrapping_add(be16(rec, 2)), |s, &x| s.wrapping_add(x as u16))
+}
+
 impl<'a> Image<'a> {
     /// Checks magic, header, exact length, terminator, addresses and every record's checksum.
     pub fn parse(kind: Kind, data: &'a [u8]) -> Result<Self, Error> {
@@ -169,8 +175,7 @@ impl<'a> Image<'a> {
             if addr == TERMINATOR || addr as u32 >= limit {
                 return Err(Error::Address { record: i });
             }
-            let sum = data[p..p + rl - 2].iter().fold(0u16, |s, &x| s.wrapping_add(x as u16));
-            if sum != be16(data, p + rl - 2) {
+            if checksum(&data[p..p + rl - 2]) != be16(data, p + rl - 2) {
                 return Err(Error::Checksum { record: i });
             }
         }
@@ -255,7 +260,7 @@ pub(crate) mod fixture {
             for k in 0..kind.data_len() / 4 {
                 r[4 + 4 * k..8 + 4 * k].copy_from_slice(&w[k].to_be_bytes());
             }
-            let sum = r[..rl - 2].iter().fold(0u16, |s, &x| s.wrapping_add(x as u16));
+            let sum = checksum(&r[..rl - 2]);
             r[rl - 2..].copy_from_slice(&sum.to_be_bytes());
             v.extend_from_slice(&r);
         }
@@ -333,6 +338,17 @@ mod tests {
         assert_eq!(Image::parse(Kind::Ge7, &img[..100]).err(), Some(Error::Short));
         let hq = build(Kind::Hq2, &[(0x2000, [0; 5])]);
         assert_eq!(Image::parse(Kind::Hq2, &hq).err(), Some(Error::Address { record: 0 }));
+    }
+
+    #[test]
+    fn a_record_is_summed_with_its_address_as_a_number_not_as_two_bytes() {
+        // addresses above 255 are where the two readings differ: 0x0191 + 1 + 0x62 + 0x01 = 0x01f5
+        let mut img = build(Kind::Hq2, &[(0x191, [0x0000_6201, 0, 0, 0, 0])]);
+        let at = 0x8cc + 8;
+        assert_eq!(img[at..at + 2], [0x01, 0xf5]);
+        assert!(Image::parse(Kind::Hq2, &img).is_ok());
+        img[at + 1] ^= 1;
+        assert_eq!(Image::parse(Kind::Hq2, &img).err(), Some(Error::Checksum { record: 0 }));
     }
 
     #[test]

@@ -40,15 +40,27 @@ import tempfile
 import threading
 import time
 
-CONFIG = """prom_patch = "{patch}"
-headless = {headless}
+CONFIG = """{boot}headless = {headless}
 {ci}{noaudio}banks = [128, 128, 128, 64]
 serial_socket_b = "{sock}"
 {serial_a}serial_log = "{log}"
-[scsi.1]
+{vh_disk}{extra}"""
+
+# The stock PROM, patched at load, boots the stub from a volume-header disk at SCSI id 1.
+STOCK_BOOT = """prom_patch = "{patch}"
+"""
+STOCK_VH = """[scsi.1]
 path = "{vh}"
 cdrom = false
-{extra}"""
+"""
+# The little-endian PROM rebuild is the chip's whole image; its CPU-config EEROM is a file the run writes first.
+LE_BOOT = """prom = "{flash}"
+nvram = "{nvram}"
+"""
+
+# A little-endian start: the MC latches it from EEROM word 0, which the stock PROM's flip leaves as 0xfbff (MC and CPU bits
+# little-endian); the other words read as an erased part.
+LE_EEROM_WORD0 = 0xFBFF
 
 GRAPHICS = """[graphics]
 board = "{board}"
@@ -149,8 +161,18 @@ def config_text(env, out, vh, log, sock, ci_sock):
         extra += GRAPHICS.format(board=env["DEVARC_GRAPHICS"])
     serial_a = f'serial_socket_a = "{os.path.abspath(env["DEVARC_SERIAL_A"])}"\n' if env.get("DEVARC_SERIAL_A") else ""
     screen = env.get("DEVARC_SHOT") or env.get("DEVARC_VIDEO")
-    return CONFIG.format(sock=sock, log=log, vh=vh, extra=extra, serial_a=serial_a, patch=f"{out}/prom-patch.txt", headless="false" if screen else "true",
-                         ci=CI.format(sock=ci_sock) if screen else "", noaudio="" if audio else "no_audio = true\n")
+    flash = env.get("DEVARC_LE_FLASH")
+    boot = LE_BOOT.format(flash=os.path.abspath(flash), nvram=f"{os.path.dirname(sock)}/nvram.bin") if flash else STOCK_BOOT.format(patch=f"{out}/prom-patch.txt")
+    return CONFIG.format(sock=sock, log=log, extra=extra, serial_a=serial_a, boot=boot, headless="false" if screen else "true",
+                         vh_disk="" if flash else STOCK_VH.format(vh=vh), ci=CI.format(sock=ci_sock) if screen else "", noaudio="" if audio else "no_audio = true\n")
+
+
+def write_le_eerom(path):
+    """The CPU-config EEROM file (128 big-endian words) of a part that starts little-endian."""
+    words = [0xFFFF] * 128
+    words[0] = LE_EEROM_WORD0
+    with open(path, "wb") as f:
+        f.write(b"".join(w.to_bytes(2, "big") for w in words))
 
 
 def main():
@@ -165,6 +187,8 @@ def main():
         video = os.environ.get("DEVARC_VIDEO")
         audio = os.environ.get("DEVARC_AUDIO")
         open(cfg, "w").write(config_text(os.environ, out, vh, log, sock, f"{d}/ci"))
+        if os.environ.get("DEVARC_LE_FLASH"):
+            write_le_eerom(f"{d}/nvram.bin.cpu-eerom")
         env = dict(os.environ)
         if audio:
             env["IRIS_AUDIO_DUMP"] = os.path.abspath(audio)
@@ -197,6 +221,8 @@ def main():
             typed = 0
             start = time.time()
             end = start + secs
+            if os.environ.get("DEVARC_LE_FLASH"):
+                typed = 2  # no menu: the PROM is the chip's own
             after = float(os.environ.get("DEVARC_AFTER", 0))
             while time.time() < end:
                 if after and time.time() > start + after:

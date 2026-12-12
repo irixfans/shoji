@@ -139,26 +139,30 @@ pub struct Slots {
 pub struct PicBus {
     pub head: u8,
     pub behind: Option<pic::behind::Behind>,
+    /// The functions 1 to 7 the stage saw answer, byte n for device n + 1 (`pic::block`): the HAL reads no other function, since an
+    /// absent one takes a bus error.
+    pub functions: u32,
 }
 
 impl PicBus {
     pub const fn head(head: u8) -> PicBus {
-        PicBus { head, behind: None }
+        PicBus { head, behind: None, functions: 0 }
     }
 }
 
 impl Slots {
     /// PCI bus `bus` of a PIC board, `present` marking its occupied devices. No device is the IOC4: it is on bus 0 and an interrupt on a
     /// PIC head never takes the IOC3 rule.
-    pub fn pic_bus(pics: &pic::Pics, bus: u8, present: u8) -> Option<Slots> {
-        let head = pics.head(bus)?;
-        Some(Slots { widget: head.widget, head: Some(PicBus::head(head.head)), present, skip: None, ioc3_device: NO_DEVICE, ioc3_pin: 0 })
+    pub fn pic_bus(pics: &pic::Pics, bus: u8, present: u8, functions: u32) -> Option<Slots> {
+        let h = pics.head(bus)?;
+        let head = Some(PicBus { functions, ..PicBus::head(h.head) });
+        Some(Slots { widget: h.widget, head, present, skip: None, ioc3_device: NO_DEVICE, ioc3_pin: 0 })
     }
 
     /// The bus behind `behind`'s bridge on head `head` of the PIC board.
     pub fn pic_behind(pics: &pic::Pics, head: u8, behind: pic::behind::Behind) -> Option<Slots> {
         let h = pics.head(head)?;
-        let bus = Some(PicBus { head: h.head, behind: Some(behind) });
+        let bus = Some(PicBus { head: h.head, behind: Some(behind), functions: 0 });
         Some(Slots { widget: h.widget, head: bus, present: 0, skip: None, ioc3_device: NO_DEVICE, ioc3_pin: 0 })
     }
 
@@ -175,16 +179,16 @@ impl Slots {
     pub fn cfg32_fn<B: Io>(&self, b: &mut B, device: u8, function: u8, reg: u16) -> u32 {
         match self.head {
             None => crate::cfg32(b, self.widget, device, reg),
-            Some(PicBus { head, behind: None }) => pic::Head::new(self.widget, head).cfg_read32(b, device, function, reg),
-            Some(PicBus { head, behind: Some(x) }) => pic::Head::new(self.widget, head).cfg1_read32(b, x.bus, device, function, reg),
+            Some(PicBus { head, behind: None, .. }) => pic::Head::new(self.widget, head).cfg_read32(b, device, function, reg),
+            Some(PicBus { head, behind: Some(x), .. }) => pic::Head::new(self.widget, head).cfg1_read32(b, x.bus, device, function, reg),
         }
     }
 
     pub fn set_cfg32_fn<B: Io>(&self, b: &mut B, device: u8, function: u8, reg: u16, v: u32) {
         match self.head {
             None => crate::set_cfg32(b, self.widget, device, reg, v),
-            Some(PicBus { head, behind: None }) => pic::Head::new(self.widget, head).cfg_write32(b, device, function, reg, v),
-            Some(PicBus { head, behind: Some(x) }) => pic::Head::new(self.widget, head).cfg1_write32(b, x.bus, device, function, reg, v),
+            Some(PicBus { head, behind: None, .. }) => pic::Head::new(self.widget, head).cfg_write32(b, device, function, reg, v),
+            Some(PicBus { head, behind: Some(x), .. }) => pic::Head::new(self.widget, head).cfg1_write32(b, x.bus, device, function, reg, v),
         }
     }
 }
@@ -317,8 +321,8 @@ pub fn split_slot(slot: u32) -> (u32, u32) {
 
 /// Whether a slot holds a card: the firmware stage's mask says so, and the HAL does not read a
 /// slot it did not mark (its configuration read would end in a bus error). A PIC head's functions sit 0x100 apart and are read only
-/// when function 0 says the device has them; an XBridge's function stride is not in the Bridge text read (design 4.8), so its other
-/// functions answer as absent.
+/// when the stage recorded them (`PicBus::functions`); an XBridge's function stride is not in the Bridge text read (design 4.8), so its
+/// other functions answer as absent, and so do the ones behind a bridge.
 fn present<B: Io>(b: &mut B, s: &Slots, device: u32, function: u32) -> bool {
     let marked = match s.head {
         Some(PicBus { behind: Some(x), .. }) => device < pic::behind::DEVICES as u32 && x.answers(device as u8),
@@ -331,13 +335,9 @@ fn present<B: Io>(b: &mut B, s: &Slots, device: u32, function: u32) -> bool {
         return false;
     }
     function == 0
-        || function < 8
-            && s.cfg32(b, device as u8, 0xc) & HEADER_MULTIFUNCTION != 0
-            && s.cfg32_fn(b, device as u8, function as u8, 0) as u16 != INVALID_VENDOR
+        || matches!(s.head, Some(PicBus { behind: None, functions, .. })
+            if (1..8).contains(&function) && (1..=4).contains(&device) && functions >> (8 * (device - 1) + function) & 1 != 0)
 }
-
-/// Header type bit 7, in configuration dword 0xc: the device has functions 1 to 7.
-const HEADER_MULTIFUNCTION: u32 = 0x80 << 16;
 
 /// Reads `buf.len()` bytes of configuration space at `offset`, as `HalGetBusDataByOffset` does:
 /// the bytes read, or for a slot with no card 2 bytes of 0xffff when the read starts at offset 0
@@ -1213,16 +1213,27 @@ mod tests {
         }
     }
 
+    /// Device 2's functions 1 and 2, as the stage records the NEC card's.
+    const NEC_FUNCTIONS: u32 = 0b110 << 8;
+
     #[test]
-    fn a_pic_heads_second_and_third_function_are_read_at_100_hex_strides_when_function_0_says_they_exist() {
-        let p = Slots { present: 0b0_0110, ..PIC_P };
+    fn a_pic_heads_second_and_third_function_are_read_at_100_hex_strides_only_when_the_stage_recorded_them() {
+        let p = Slots { present: 0b0_0110, head: Some(PicBus { functions: NEC_FUNCTIONS, ..PicBus::head(1) }), ..PIC_P };
         let mut r = Recorder::new();
         nec_card(&mut r);
         let mut b = [0u8; 4];
         assert_eq!(config_read(&mut r, &p, 2 | 2 << 5, 0, &mut b), 4);
         assert_eq!(b, [0x33, 0x10, 0xe0, 0x00]);
-        r.regs.insert(HEAD_BASE + 0x2_0000 + 2 * 0x1000 + 0x300, 0xffff_ffff);
+        // function 3 takes a bus error on the model, so no read of it may be made at all
+        let n = r.ops.len();
         assert_eq!(config_read(&mut r, &p, 2 | 3 << 5, 0, &mut b), 2, "no function 3");
+        assert_eq!(config_read(&mut r, &p, 2 | 7 << 5, 0, &mut b), 2, "no function 7");
+        assert!(r.io_reads()[n.min(r.io_reads().len())..].iter().all(|&(pa, _)| pa < HEAD_BASE + 0x2_0000 + 2 * 0x1000 + 0x300), "function 3 not read");
+        // without a record the other functions of a multi-function device are not asked for either
+        let unrecorded = Slots { present: 0b0_0110, ..PIC_P };
+        let n = r.ops.len();
+        assert_eq!(config_read(&mut r, &unrecorded, 2 | 1 << 5, 0, &mut b), 2);
+        assert_eq!(r.ops.len(), n + 1, "only function 0's vendor dword is read");
         // a device whose function 0 is single-function is never asked for function 1
         let mut one = Recorder::new();
         pic_card(&mut one);
@@ -1234,7 +1245,7 @@ mod tests {
 
     #[test]
     fn each_usb_function_is_assigned_its_own_bar_and_the_pin_its_own_interrupt_letter_names() {
-        let p = Slots { present: 0b0_0110, ..PIC_P };
+        let p = Slots { present: 0b0_0110, head: Some(PicBus { functions: NEC_FUNCTIONS, ..PicBus::head(1) }), ..PIC_P };
         let mut r = Recorder::new();
         nec_card(&mut r);
         let w = Windows::pic(HEAD);
@@ -1354,18 +1365,18 @@ mod tests {
 
     #[test]
     fn each_bus_of_a_two_pic_board_is_one_head_and_none_is_the_ioc4() {
-        let at = |bus| Slots::pic_bus(&TWO, bus, 0b0_0110).map(|s| (s.widget, s.head.map(|h| h.head), s.ioc3_device));
+        let at = |bus| Slots::pic_bus(&TWO, bus, 0b0_0110, 0).map(|s| (s.widget, s.head.map(|h| h.head), s.ioc3_device));
         assert_eq!([0, 1, 2, 3].map(at), [Some((15, Some(0), 0xff)), Some((15, Some(1), 0xff)), Some((11, Some(0), 0xff)), Some((11, Some(1), 0xff))]);
         assert_eq!(at(4), None);
-        assert_eq!(Slots::pic_bus(&pic::Pics::new(15, None), 2, 0), None);
-        let later = Slots::pic_bus(&TWO, 2, 0b0_0010).unwrap();
+        assert_eq!(Slots::pic_bus(&pic::Pics::new(15, None), 2, 0, 0), None);
+        let later = Slots::pic_bus(&TWO, 2, 0b0_0010, 0).unwrap();
         assert_eq!(interrupt_pin(&later, 1, 1), Some(0), "device 1 on a later head is a card, not the IOC4");
     }
 
     #[test]
     fn the_second_pics_configuration_is_read_at_widget_11() {
         let mut r = Recorder::new();
-        let s = Slots::pic_bus(&TWO, 3, 0b0_0110).unwrap();
+        let s = Slots::pic_bus(&TWO, 3, 0b0_0110, 0).unwrap();
         let mut b = [0u8; 4];
         let base = 0x0b00_0000u64 + 0x80_0000 + 0x2_0000;
         r.regs.insert(base + 2 * 0x1000, 0x1234_5678);

@@ -32,6 +32,19 @@ class Config(unittest.TestCase):
         c = config(DEVARC_SERIAL_A="/w/a.sock")
         self.assertEqual((c["serial_socket_a"], c["serial_socket_b"]), ("/w/a.sock", "/w/ser"))
 
+    def test_the_little_endian_prom_is_the_chip_image_with_no_patch_or_volume_header(self):
+        c = config(DEVARC_LE_FLASH="/f/flash.bin", DEVARC_DISK="/d/big.img")
+        self.assertEqual((c["prom"], c["nvram"]), ("/f/flash.bin", "/w/nvram.bin"))
+        self.assertNotIn("prom_patch", c)
+        self.assertEqual(list(c["scsi"]), ["2"])
+
+    def test_the_cpu_config_eerom_file_starts_little_endian_and_is_256_bytes(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            run_iris.write_le_eerom(f"{d}/e")
+            b = pathlib.Path(d, "e").read_bytes()
+        self.assertEqual((len(b), b[:2], set(b[2:])), (256, b"\xfb\xff", {0xFF}))
+
 
 if __name__ == "__main__":
     unittest.main()

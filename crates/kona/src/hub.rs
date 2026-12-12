@@ -1,9 +1,11 @@
-//! The Hub's request-buffer entry for a graphics widget, as IRIX's `hub_setup_prb(nasid, widget, 3, 2)` leaves it on an IP35 node. Only
-//! the arithmetic is here: [`crate::ip35::plan`] refuses until the local alias base is known (no held file reads it; kona
-//! `platforms/ir/ip35-attach.md`; chips `platforms/ip35/graphics-widget-attach.md`, `devices/bedrock_ii/registers.md`).
+//! The Hub's request-buffer entry for a graphics widget, as IRIX's `hub_setup_prb(nasid, widget, 3, 2)` leaves it on an IP35 node
+//! (kona `platforms/ir/ip35-attach.md`; chips `platforms/ip35/graphics-widget-attach.md`, `devices/bedrock_ii/registers.md`).
 
-/// The II block's local alias (inferred: chips writes the entry as +0x400198 from the local block, kona calls the base unknown).
-pub const II_LOCAL_ALIAS: u64 = 0x9200_0000_01c0_0000;
+/// The node-addressed II block alias the kernels' own constant names: the Hub alias `0x9200000001800000` plus the I/O block offset `0x400000`,
+/// then `nasid << 33` on IP35 (established: a `.lit8` literal in the IP27 and IP35 kernels, kona `ip35-attach.md`).
+pub const II_NODE_ALIAS: u64 = 0x9200_0000_01c0_0000;
+/// The same block through the node's local alias, `0x9200000001400000` (the entry is `0x9200000001400198 + 8 * i`; established).
+pub const II_LOCAL_ALIAS: u64 = 0x9200_0000_0140_0000;
 /// Offset of entry 0 inside the II block, and the entry stride (established by the Bedrock page: `0x198 + 8 * i`).
 pub const PRB_OFFSET: u64 = 0x198;
 pub const PRB_STRIDE: u64 = 8;
@@ -55,8 +57,9 @@ mod tests {
 
     #[test]
     fn the_address_is_the_block_base_plus_0x198_and_eight_a_widget() {
-        assert_eq!(prb_address(II_LOCAL_ALIAS, 0), Some(0x9200_0000_01c0_0198));
-        assert_eq!(prb_address(II_LOCAL_ALIAS, 10), Some(0x9200_0000_01c0_0198 + 24));
+        assert_eq!(prb_address(II_LOCAL_ALIAS, 0), Some(0x9200_0000_0140_0198));
+        assert_eq!(prb_address(II_LOCAL_ALIAS, 10), Some(0x9200_0000_0140_0198 + 24));
+        assert_eq!(prb_address(II_NODE_ALIAS + (3 << 33), 0), Some(0x9200_0000_01c0_0198 + (3 << 33)));
         assert_eq!(prb_address(0x1000, 3), None);
     }
 

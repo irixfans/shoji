@@ -1,0 +1,72 @@
+# What the OEM tree for this answer file holds (tools/ntsetup/mkoem). build:NAME is a binary given to mkoem with --build.
+
+[[file]]
+dest = "MIPS/WINNT.SIF"
+source = "winnt.sif"
+
+[[file]]
+dest = "$OEM$/TEXTMODE/TXTSETUP.OEM"
+source = "txtsetup.oem"
+
+[[file]]
+dest = "$OEM$/TEXTMODE/SINDOWS.DLL"
+source = "build:hal"
+installed = ["C:/os/winnt40/hal.dll"]
+
+# The onboard ISP12160's miniport, an OEM [scsi] entry: Setup copies it and makes the boot-start service under its own name.
+[[file]]
+dest = "$OEM$/TEXTMODE/QL12160.SYS"
+source = "build:ql12160.sys"
+installed = ["D:/WINNT/system32/drivers/ql12160.sys"]
+
+[[file]]
+dest = "$OEM$/CMDLINES.TXT"
+source = "cmdlines.txt"
+
+# The IO's PS/2 keyboard and mouse. Text mode gives the service the pointer entry's group, and inf/kbdport.inf sets Keyboard Port.
+[[driver]]
+name = "ioc3kbd"
+class = "keyboard"
+sys = "build:ioc3kbd.sys"
+routes = ["text"]
+type = 1
+start = 1
+group = "Keyboard Port"
+identifier = "SGI-IOC3-KEYB"
+description = "SGI IOC3 keyboard"
+pointer_identifier = "SGI-IOC3M"
+pointer_key = "ioc3ptr"
+pointer_description = "SGI IOC3 pointer"
+
+[[file]]
+dest = "$OEM$/KBDPORT.INF"
+source = "inf/kbdport.inf"
+
+[[file]]
+dest = "$OEM$/AUTOLOGN.INF"
+source = "inf/autologn.inf"
+
+# Keeps the first-logon Welcome box away: Explorer starts the Run values only after it closes.
+[[file]]
+dest = "$OEM$/WELCOME.INF"
+source = "inf/welcome.inf"
+
+# The IOC3's serial port as COM1 under its own service, beside stock Serial. cmdlines.txt runs the INF, which copies the file beside it to system32\drivers.
+[[file]]
+dest = "$OEM$/IOC3SER/OEMSETUP.INF"
+source = "drv:ioc3ser/oemsetup.inf"
+
+[[file]]
+dest = "$OEM$/IOC3SER/IOC3SER.SYS"
+source = "build:ioc3ser.sys"
+installed = ["D:/WINNT/system32/drivers/ioc3ser.sys"]
+
+# The IOC3's Ethernet adapter, an NDIS miniport under its own service; the answer file's [Network] section installs it from here (bus 1, the IOC3 head).
+[[file]]
+dest = "$OEM$/NET/IOC3NET/OEMSETUP.INF"
+source = "drv:ioc3net/oemsetup.inf"
+
+[[file]]
+dest = "$OEM$/NET/IOC3NET/IOC3NET.SYS"
+source = "build:ioc3net.sys"
+installed = ["D:/WINNT/system32/drivers/ioc3net.sys"]

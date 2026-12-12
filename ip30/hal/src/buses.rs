@@ -1,7 +1,7 @@
 //! The PCI buses NT sees: bus 0 is the onboard Bridge's, bus 1 and 2 the PCI module's and a one-slot adapter's, in the order
 //! the platform block lists them. Each Bridge has its own PCI address space, device windows and I/O and memory packers.
 use crate::platform::{Platform, MAX_BUSES, MAX_EXPANSIONS};
-use bridge::pci::{self, Assigned, Big, IoPacker, MemPacker, SmallWindow, Windows};
+use bridge::pci::{self, Assigned, Big, IoPacker, MemPacker, SmallWindow, Slots, Windows};
 use mmio::Io;
 
 /// `PCIBus` of `INTERFACE_TYPE`.
@@ -9,6 +9,8 @@ const PCI_BUS: u32 = 5;
 
 struct Bus {
     windows: Windows,
+    /// The slots the stage found cards in, for the legacy-VGA test of `translate`.
+    slots: Slots,
     /// The Bridge's small window through KSEG1: a device pointer is `0xa0000000 | physical`.
     small: SmallWindow,
     io: IoPacker,
@@ -18,9 +20,9 @@ struct Bus {
 }
 
 impl Bus {
-    fn new(widget: u8, windows: Windows) -> Bus {
+    fn new(widget: u8, windows: Windows, slots: Slots) -> Bus {
         let small_window = bridge::bridge_base(widget);
-        Bus { windows, small: SmallWindow { va: 0xa000_0000 | small_window as u32, small_window }, io: IoPacker::new(pci::IO_BASE), mem: MemPacker::new(), big: None }
+        Bus { windows, slots, small: SmallWindow { va: 0xa000_0000 | small_window as u32, small_window }, io: IoPacker::new(pci::IO_BASE), mem: MemPacker::new(), big: None }
     }
 }
 
@@ -38,10 +40,10 @@ pub struct Buses {
 impl Buses {
     pub fn new(p: &Platform, onboard: Windows, expansion: [Option<Windows>; MAX_EXPANSIONS]) -> Buses {
         let mut bus = [const { None }; MAX_BUSES];
-        bus[0] = Some(Bus::new(p.bridge_widget, onboard));
+        bus[0] = Some(Bus::new(p.bridge_widget, onboard, p.slots()));
         for (i, w) in expansion.into_iter().enumerate() {
-            if let (Some(w), Some(widget)) = (w, p.widget_of(i as u8 + 1)) {
-                bus[i + 1] = Some(Bus::new(widget, w));
+            if let (Some(w), Some(widget), Some(slots)) = (w, p.widget_of(i as u8 + 1), p.bus_slots(i as u8 + 1)) {
+                bus[i + 1] = Some(Bus::new(widget, w, slots));
             }
         }
         Buses { bus }
@@ -54,11 +56,16 @@ impl Buses {
         }
     }
 
-    /// `HalTranslateBusAddress`. A PCI address on bus n is a pointer into that Bridge's own small window; the PCI code is told
+    /// `HalTranslateBusAddress`. The legacy VGA ports and memory are refused on a bus with no VGA card: stock `vga.sys` probes them
+    /// on any machine, and the Bridge's read of an address nothing decodes ends in a bus error that bug-checks NT.
+    /// A PCI address on bus n is a pointer into that Bridge's own small window; the PCI code is told
     /// bus 0 because each Bridge is bus 0 of its own window. An address in the big BAR is a pointer into its wired page.
     pub fn translate<B: Io>(&mut self, b: &mut B, interface: u32, bus: u32, addr: u64, space: u32) -> Option<(u64, u32)> {
         let pci = interface == PCI_BUS;
         let t = self.bus.get_mut(if pci { bus } else { 0 } as usize)?.as_mut()?;
+        if pci::vga_absent(b, &t.slots, interface, addr, space) {
+            return None;
+        }
         if let Some(g) = t.big.filter(|g| pci && g.va != 0 && space != pci::SPACE_IO && (g.pci as u64..g.pci as u64 + g.size as u64).contains(&addr)) {
             return Some((g.va as u64 + (addr - g.pci as u64), pci::SPACE_IO));
         }
@@ -183,6 +190,22 @@ mod tests {
         let mut t2 = buses(&mut r2, &WITH_VGA);
         vga_card(&mut r2, false);
         assert_eq!(t2.assign(&mut r2, &WITH_VGA, 0, 5), Err(AssignError::Slot(pci::AssignError::DoesNotFit(0))));
+    }
+
+    #[test]
+    fn the_legacy_vga_ports_are_refused_on_a_bus_with_no_vga_card_and_translated_with_one() {
+        let mut r = Recorder::new();
+        let mut t = buses(&mut r, &BOTH);
+        for (a, sp) in [(0x3b0, SPACE_IO), (0x3ce, SPACE_IO), (0x1ce, SPACE_IO), (0xa_0000, SPACE_MEMORY)] {
+            assert_eq!(t.translate(&mut r, PCI_BUS, 0, a, sp), None, "{a:#x} space {sp}");
+        }
+        assert!(t.translate(&mut r, PCI_BUS, 0, 0x3af, SPACE_IO).is_some(), "the next port down is not the VGA's");
+        let mut r = Recorder::new();
+        let mut t = buses(&mut r, &WITH_VGA);
+        vga_card(&mut r, false);
+        r.regs.insert(0x1f00_0000 + 0x2_0000 + 5 * 0x1000 + 8, 0x0300_0000);
+        assert!(t.translate(&mut r, PCI_BUS, 0, 0x3ce, SPACE_IO).is_some(), "QEMU's VGA card decodes them");
+        assert_eq!(t.translate(&mut r, PCI_BUS, 1, 0x3ce, SPACE_IO), None, "the module's bus has no card");
     }
 
     #[test]

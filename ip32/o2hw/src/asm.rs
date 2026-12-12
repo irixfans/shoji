@@ -25,6 +25,9 @@ cache_op!("o2hw_cache_0d", "0x0d");
 cache_op!("o2hw_cache_10", "0x10");
 cache_op!("o2hw_cache_11", "0x11");
 cache_op!("o2hw_cache_15", "0x15");
+cache_op!("o2hw_cache_03", "0x03");
+cache_op!("o2hw_cache_13", "0x13");
+cache_op!("o2hw_cache_17", "0x17");
 
 global_asm!(
     ".set push",

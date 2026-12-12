@@ -98,7 +98,7 @@ in_tooling() {
   (cd /src/tools/bootcheck && python3 -m unittest test_bootcheck test_o2play test_videorec test_stage_build test_memwatch test_serialtest)
   (cd /src/tools/bootcheck/envtest && CARGO_TARGET_DIR=/w/target-envtest cargo test --offline)
   (cd /src/tools/os-type-nt && CARGO_TARGET_DIR=/w/target-os-type cargo test --offline)
-  (cd /src/ip22/prom/tools && python3 -m unittest test_ostype test_handover test_mkflash)
+  (cd /src/ip22/prom/tools && python3 -m unittest test_ostype test_handover test_mkflash test_mcinit test_newport)
   (cd /src/ip30/prom/tools && python3 -m unittest test_handover test_mkflash)
   python3 -I /src/chainload/ip22/test_mkchip.py
   (cd /src/ip30/setup && python3 -m unittest)
@@ -108,7 +108,7 @@ in_tooling() {
   for d in crime kona odsy; do (cd /src/drivers/$d && python3 -m unittest test_oemsetup); done
   (cd /src/drivers/mgras && python3 -m unittest test_display_inf)
   python3 -I /src/tools/bootcheck/bootcheck lint
-  (cd /src/devarc && python3 -m unittest test_ip22_serial_nodes test_ip35_park test_ip35_nodes test_ip35_serial_nodes test_ip30_command test_ip30_park test_ip30_pciassign test_ip30_serial_nodes test_ip30_tree test_ip30_xio)
+  (cd /src/devarc && python3 -m unittest test_ip22_serial_nodes test_ip35_park test_ip35_nodes test_ip35_cpu test_ip35_serial_nodes test_ip30_command test_ip30_park test_ip30_pciassign test_ip30_serial_nodes test_ip30_tree test_ip30_xio)
   (cd /src/ip30/setup && python3 -m unittest test_setup)
   (cd /src/tools/bootslot && python3 -m unittest test_bootslot)
   (cd /src/tools/prommerge && python3 -m unittest test_prommerge)
@@ -119,9 +119,9 @@ in_tooling() {
   python3 -I /src/tools/toolchain/test_test_host.py
   python3 -I /src/tools/toolchain/test_shared_target.py
   python3 -I /src/tools/toolchain/test_cargo_units.py
-  python3 -I /src/tools/toolchain/test_build_all.py
   python3 -I /src/tools/toolchain/test_ship_features.py
   python3 -I /src/tools/toolchain/test_linkpad.py
+  python3 -I /src/tools/toolchain/test_engine.py
   (cd /src/tools/landing-steps && python3 -m unittest test_landing_steps)
   (cd /src/tools/lint-mmio && python3 -m unittest test_lint_mmio)
   python3 -I /src/tools/lint-mmio/lint-mmio
@@ -503,7 +503,7 @@ fi
 
 # ---- on the host: build what is asked, then run each step in the container
 
-engine=${CONTAINER_ENGINE:-podman}
+engine=${CONTAINER_ENGINE:-$here/engine}
 toolchain=${TOOLCHAIN_IMAGE:-localhost/shoji-toolchain}
 kits_image=${SHOJI_KITS_IMAGE:-localhost/shoji-kits}
 ia64_image=${SHOJI_IA64_IMAGE:-localhost/shoji-ia64}

@@ -12,9 +12,21 @@ use gdi_core::{Chip, Mirror, Rect};
 pub const BAND_ROWS: u32 = 16;
 /// A `u64` marks every band of a 1024-line screen.
 pub const MAX_BANDS: u32 = 64;
-/// `MmMapVideoDisplay` maps a video range in 1 MiB TLB pages and rounds the physical base down to one (observed on the Indy: an
-/// unaligned shadow was drawn 0xC0000 bytes early), so a frame starts on a 1 MiB boundary and its last page pair stays reserved.
 const PAGE: u32 = 1 << 20;
+
+/// The TLB page size `MmMapVideoDisplay` picks for a range of `bytes` (the smallest 4 KiB times a power of four whose count of
+/// 8 KiB units covers it, read from the NT 4.0 MIPS kernel). It rounds the physical base down to that size and maps the page
+/// pair, so a frame must start on a page and keep the whole pair: 1 MiB for the Indy's 1.25 MiB frame (observed: an unaligned
+/// one was drawn 0xC0000 bytes early), 4 MiB for a 5 MiB one.
+pub const fn video_page(bytes: u32) -> u32 {
+    let mut left = bytes.saturating_sub(1) >> 13;
+    let mut page = 4096;
+    while left != 0 {
+        left >>= 2;
+        page <<= 2;
+    }
+    page
+}
 
 /// The frame the stage kept out of NT's memory: its physical address and size, both 0 when the stage left none.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -39,19 +51,21 @@ impl Shadow {
         self.base % 4 == 0 && self.size as u64 >= geo.bytes() as u64
     }
 
-    /// The frame for `geo` and the bytes to reserve for it, placed to end at `top` (a 1 MiB multiple, the end of the RAM the stage
-    /// describes). None when the geometry cannot be served or `top` leaves no room.
+    /// The frame for `geo` and the bytes to reserve for it, placed to end at or below `top` (a 1 MiB multiple, the end of the RAM
+    /// the stage describes). None when the geometry cannot be served or `top` leaves no room.
     pub const fn below(top: u32, geo: Geometry) -> Option<(Shadow, u32)> {
         if !geo.valid() || top % PAGE != 0 {
             return None;
         }
-        // whole 1 MiB pages, and an even count so the last TLB page pair is ours
-        let pages = (geo.bytes() as u32).div_ceil(PAGE);
-        let reserve = (pages + pages % 2) * PAGE;
-        if top < reserve {
+        let bytes = geo.bytes() as u32;
+        // the pair of TLB pages `MmMapVideoDisplay` maps, on its own pair boundary
+        let pair = 2 * video_page(bytes);
+        let reserve = bytes.div_ceil(pair) * pair;
+        let end = top / pair * pair;
+        if end <= reserve {
             return None;
         }
-        Some((Shadow { base: top - reserve, size: geo.bytes() as u32 }, reserve))
+        Some((Shadow { base: end - reserve, size: bytes }, reserve))
     }
 }
 
@@ -311,15 +325,28 @@ mod tests {
     }
 
     #[test]
-    fn a_frame_is_placed_on_a_megabyte_with_its_last_page_pair_reserved() {
+    fn the_kernels_video_page_grows_by_powers_of_four_with_the_range() {
+        // the Indy's 1.25 MiB frame maps in 1 MiB pages (observed), a 5 MiB one in 4 MiB pages and past 8 MiB it is 16 MiB
+        assert_eq!(video_page(1280 * 1024), 1 << 20);
+        assert_eq!(video_page(1280 * 1024 * 4), 4 << 20);
+        assert_eq!(video_page(8 << 20), 4 << 20);
+        assert_eq!(video_page((8 << 20) + 1), 16 << 20);
+        assert_eq!(video_page(1), 4096);
+    }
+
+    #[test]
+    fn a_frame_is_placed_on_a_page_with_the_whole_page_pair_reserved() {
         // the Indy's 1.25 MiB frame keeps its 2 MiB
         let g8 = Geometry { width: 1280, height: 1024, bytes_per_pixel: 1 };
         assert_eq!(Shadow::below(0x1000_0000, g8), Some((Shadow { base: 0x0fe0_0000, size: 0x14_0000 }, 2 << 20)));
-        // 5 MiB is five pages, so six are kept
+        // 5 MiB maps in 4 MiB pages: the base is on one and the pair, 8 MiB, is kept
         let g32 = Geometry { width: 1280, height: 1024, bytes_per_pixel: 4 };
-        let (s, reserve) = Shadow::below(0x0ff0_0000, g32).unwrap();
-        assert_eq!((s.base, s.size, reserve), (0x0ff0_0000 - (6 << 20), 5 << 20, 6 << 20));
-        assert_eq!(s.base % (1 << 20), 0);
+        let (s, reserve) = Shadow::below(0x0800_0000, g32).unwrap();
+        assert_eq!((s.base, s.size, reserve), (0x0780_0000, 5 << 20, 8 << 20));
+        assert_eq!(s.base % (4 << 20), 0);
+        // a top that is not on a pair boundary drops to the one below, so the pair never reaches past the top
+        let (s, _) = Shadow::below(0x0ff0_0000, g32).unwrap();
+        assert_eq!(s.base, 0x0f00_0000);
         assert!(s.holds(g32) && !s.holds(Geometry { width: 1600, height: 1024, bytes_per_pixel: 4 }));
     }
 
@@ -328,6 +355,7 @@ mod tests {
         let g32 = Geometry { width: 1280, height: 1024, bytes_per_pixel: 4 };
         assert_eq!(Shadow::below(0x1000_0000 + 4096, g32), None);
         assert_eq!(Shadow::below(4 << 20, g32), None);
+        assert_eq!(Shadow::below(12 << 20, g32), None);
         assert_eq!(Shadow::below(0x1000_0000, Geometry { width: 1280, height: 1030, bytes_per_pixel: 4 }), None);
     }
 
@@ -338,7 +366,7 @@ mod tests {
         let mut r = Reserve::new((256 << 20) + 0x1234);
         let a = r.take(g);
         let b = r.take(g);
-        assert_eq!((a.base, b.base), ((256 << 20) - (6 << 20), (256 << 20) - (12 << 20)));
+        assert_eq!((a.base, b.base), ((256 << 20) - (8 << 20), (256 << 20) - (16 << 20)));
         assert_eq!(r.regions(), [(a.base >> 12, 256 << 8), (b.base >> 12, a.base >> 12)]);
         assert!(a.holds(g) && b.holds(g));
     }

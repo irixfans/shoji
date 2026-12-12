@@ -10,13 +10,14 @@ use crate::token::{cmov2i, color, drawchar, recti2d_top, Cmd, STRIP_ROWS, STRIP_
 use crate::Window;
 use cmd_core::{Error, Stall};
 use gdi_core::{Chip as GdiChip, Glyph, Mirror, Point, Pointer, Rect};
-use mmio::{Io, Lane};
+use crate::Lane;
+use mmio::Io;
 
 /// The miniport's private request for the display driver: the board window and the lane rule the miniport probed.
 pub const IOCTL_REGS: u32 = 0x0023_2000;
 pub use gdi_core::IOCTL_SAY;
 
-/// What `IOCTL_REGS` returns: the window's kernel address and the lane rule (0 through, 1 xor 4, 2 reversed).
+/// What `IOCTL_REGS` returns: the window's kernel address and the lane rule (0 through, 1 xor 4, 2 reversed, 3 narrow accesses).
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct RegsReply {
@@ -30,6 +31,7 @@ impl RegsReply {
             Lane::Through => 0,
             Lane::Xor4 => 1,
             Lane::Reversed => 2,
+            Lane::Narrow => 3,
         };
         RegsReply { base, lane }
     }
@@ -39,6 +41,7 @@ impl RegsReply {
             0 => Some(Lane::Through),
             1 => Some(Lane::Xor4),
             2 => Some(Lane::Reversed),
+            3 => Some(Lane::Narrow),
             _ => None,
         }
     }

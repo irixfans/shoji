@@ -1,8 +1,6 @@
 name = "onyx350-prom-desktop"
-about = """Boots the disk onyx350-up-setup made and kept, as Setup left it (no INSTALLED, no bigdisk.sh): NT's uniprocessor kernel, our HAL, ql12160.sys, ioc4kbd.sys, ioc4ser.sys and the Ethernet driver all come from that Setup. What follows is what the check did on a Jazz-made disk, where originfb.sys drew on the bench card; the display is now whatever the Setup disk installed. Onyx 350 (QEMU onyx350,topology=onyx350-ip53: four R16000, 8 GiB), reached through SGI's stock IP35 PROM 6.210 and the chain loader as origin350-prom-boot is, with the Origin 350's stage, HAL and drivers unchanged: NT's uniprocessor kernel starts our HAL on the PIC, ql12160.sys reads a Jazz-made disk at id 1 of the IO9's ISP12160, originfb.sys draws on QEMU's VGA card in head 1's device 2 (a bench display, in place of the XIO graphics, which has no NT path; head 0's device 2 is QEMU's USB card), and the keyboard is the IOC4's PS/2 port under ioc4kbd.sys, as on the Origin 350; the Onyx 350 guide's keyboard path is a USB card, which is not exercised. Ctrl+Alt+Delete and Return log on, then System Properties and Windows NT Diagnostics open. The model is a test bench: a pass shows the stage, HAL and drivers agree with it, not what an Onyx 350 does."""
+about = """Boots the disk onyx350-up-setup made and kept, as Setup left it (no INSTALLED, no bigdisk.sh): NT's uniprocessor kernel, our HAL, ql12160.sys, ioc4kbd.sys, ioc4ser.sys and the Ethernet driver all come from that Setup. What follows is what the check did on a Jazz-made disk, where originfb.sys drew on the bench card; the display is now whatever the Setup disk installed. Onyx 350 (QEMU onyx350,topology=onyx350-ip53: four R16000, 8 GiB), reached through SGI's stock IP35 PROM 6.210 and the chain loader as origin350-prom-boot is, with the Origin 350's stage, HAL and drivers unchanged: NT's uniprocessor kernel starts our HAL on the PIC, ql12160.sys reads a Jazz-made disk at id 1 of the IO9's ISP12160, originfb.sys draws on QEMU's VGA card in head 1's device 2 (a bench display, in place of the XIO graphics, which has no NT path; head 0's device 2 is QEMU's USB card), and the keyboard is the IOC4's PS/2 port under ioc4kbd.sys, as on the Origin 350; the Onyx 350 guide's keyboard path is a USB card, which is not exercised. Ctrl+Alt+Delete and Return log on, then the guest's logon batch writes FACTS.TXT, which the [[fact]] tables match. The model is a test bench: a pass shows the stage, HAL and drivers agree with it, not what an Onyx 350 does."""
 run = "IP35PROM_PAYLOAD=.../ip35prom.payload.bin QEMU=.../qemu-system-mips64 tools/bootcheck/boot onyx350-prom-desktop"
-# first-logon boxes the proof stage closes with Esc before it opens System Properties and winmsd
-proof_dismiss = ["welcome"]
 
 [[marker]]
 re = 'shim: sector 0 rewritten with the dual-order block and the stub; the mode word is still big-endian'
@@ -102,74 +100,41 @@ sha256 = "232697a25424cfe697671de9299fdcf3fed99a1cfc219acfec1abfbe691c36df"
 crop = [236, 160, 326, 120]
 sha256 = "ade5cf00b09a91860c14dadae0c317e16b86ff715ce7bb2289f8392a8ec369d2"
 
-# first-logon Welcome box with its title bar active: Esc closes it
-[[proof]]
-name = "welcome"
-crop = [157, 149, 486, 62]
-sha256 = "b8c6a8ba8292e206ff2c8e4bf05cd896e261979ff890d06a7a8597e99813de89"
+# What System Properties and Windows NT Diagnostics showed, as the guest's own text (FACTS.TXT, tools/ntsetup/bench/facts.bat).
+# The machine's identifier
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\HARDWARE\DESCRIPTION\System'
+name = "Identifier"
+value = "SGI-IP35"
 
-# the Run box from Ctrl+Esc, R: title and prompt
-[[proof]]
-name = "run"
-crop = [8, 394, 340, 60]
-sha256 = "2d2b0936db14f8ca217b83d21ecf3e46d8e08a464c9d1d834de6199efac8d827"
+# Processor 0's name (the stage's configuration tree names it)
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\HARDWARE\DESCRIPTION\System\CentralProcessor\0'
+name = "Identifier"
+value_re = 'MIPS-R1[46]000'
 
-# System Properties: title bar and tabs, General selected
-[[proof]]
-name = "sysdm"
-crop = [132, 102, 402, 64]
-sha256 = "00322a1c690610e0455d70ecc43e31919726dfb4c6e6122585438e8d5951db3c"
+# NT counts 1 processor
+[[fact]]
+section = "set"
+re = '^NUMBER_OF_PROCESSORS=1$'
 
-# Windows NT Diagnostics, Version selected: the second tab row only, the first has a Network tab on an install with networking
-[[proof]]
-name = "winmsd-version"
-crop = [186, 144, 428, 22]
-sha256 = "9a06258f2d4f340bcd2be918962170ab3a50619bec20a9ec0271e735c9c308c5"
+# the 1 processor under HARDWARE\DESCRIPTION
+[[fact]]
+keys = 'hkey_local_machine\\hardware\\description\\system\\centralprocessor\\[0-9]+'
+count = 1
 
-# Windows NT Diagnostics with the System tab selected
-[[proof]]
-name = "winmsd-system"
-crop = [186, 144, 428, 22]
-sha256 = "b38421eb406b17c1e59f5792d76ebcb85c84cb71798633a0b8b3fe7efd7d856b"
+# the build, the service pack and the kernel type
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+name = "CurrentBuildNumber"
+value = "1381"
 
-# System Properties, Computer: the label and the processor
-[[screen]]
-shot = "sysdm"
-proof = true
-crop = [338, 370, 200, 34]
-sha256 = "63637c52103547261b8c6278b3fd81a643a6f05f5793fd88b2035fabb4074992"
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+name = "CSDVersion"
+value = 'Service Pack 1'
 
-# the identifier
-[[screen]]
-shot = "sysdm"
-proof = true
-crop = [356, 406, 150, 15]
-sha256 = "948348359aaa4a9b7266a33a9a866fe9bc3d96b735d5635922d7b64750910058"
-
-# the memory size
-[[screen]]
-shot = "sysdm"
-proof = true
-crop = [338, 424, 200, 16]
-sha256 = "e32cff54e42784d7b542b1585f48b3b37c88d618cd5d45dff2cc917032f7d311"
-
-# the build and the kernel type (uniprocessor or multiprocessor)
-[[screen]]
-shot = "winmsd-version"
-proof = true
-crop = [218, 333, 220, 40]
-sha256 = "3d571219c6d31afcec77e04b8e8f3e3e4d4fce6449008a61425a233662392fe7"
-
-# the identifier
-[[screen]]
-shot = "winmsd-system"
-proof = true
-crop = [318, 196, 150, 17]
-sha256 = "98f037616d16297742ed3575927a36d1d4a3b2483320391901fa4c13f54aed56"
-
-# the first processor
-[[screen]]
-shot = "winmsd-system"
-proof = true
-crop = [264, 395, 120, 16]
-sha256 = "29861f35aa3f4265c61c85c25a081d42256a9d164d177f79bf2598b017826e20"
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+name = "CurrentType"
+value_re = '(MIPS )?Uniprocessor Free'

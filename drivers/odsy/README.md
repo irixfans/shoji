@@ -39,9 +39,13 @@ part, both table areas, the scan-out and output words, the generator's words. Th
 display registers 0x2740 and 0x2741), by the driver's sequence for one register: start with the address byte, the register number, the value with the stop, each byte's done flag polled
 (800 passes of 100 microseconds, then 400 for the acknowledge and for busy) and the driver's reset on any failure. The reset's wait for an idle controller has no limit in the driver and
 is capped here at 100 ms. The part is chosen by the strap word's board revision, 0 the part at 0x26 and anything else the part at 0x58 (inferred). **Every `.vfo` mode the converter accepts is
-offered** (18 of the 71 shipped files: no stereo, dual-head, external-sync or genlock forms and nothing above 1280 x 1024, which the facts do not allow). The digital-output board's writes
-(`ClockPart::Dcd2`, `Dcd2Dac` and `Dcd2Dev17`: devices 0x5c, 0x1f and 0x17 in `odsy_LoadDCD2Regs`' order, from words 284 to 312, 256 and 260, then 264 to 280) are in odsy and host-tested, but the miniport
-never selects that part: the board-record halfword that says it is fitted has no known source, and the two helpers that bracket the writes (`odsy_initDCD2DAC`, `odsy_reconfigDCD2FPLD`) are unpublished beyond one register, so they are not written.
+offered** (18 of the 71 shipped files: no full-screen stereo or dual-head forms and nothing above 1280 x 1024, which the facts do not allow). A board with the Dual Channel Display card (the option card's register 0, low nibble 3, read over the option port at 0x1f when display register 0x2701 bit 10 is clear; `odsy::modeset::dual_channel_fitted`)
+writes its main clock part as any board does and then, last, the card's own load in `odsy_LoadDCD2Regs`' order (odsy d03f81ab, `software/kernel/dcd2-dac-init.md`): device 0x1f register 3 = 0, the 1050 DAC writes (fifteen calls and the 256-entry ramp, each failure ignored but the first),
+device 0x5c from words 284 to 312, 600 ms, device 0x1f from words 256 and 260, the logic reprogramming (register 3 = 8, registers 1 and 2 = 0, register 3 = 1, 600 ms) and device 0x17 from words 264 to 280. The driver's behaviour is established, the DAC registers' meanings are inferred; no model of the card exists, so this is tested against a fake controller only.
+**Genlock.** The DWORD `GenlockSource` under the service's `Device0` key picks the sync source of every registry mode: 1 sets the external-sync form of the mode set (the generator
+word with 0x42, the clock part retuned for locking, the genlock enable and the flags interrupt's bit 31) and keeps the lock state, 0 or absent runs free. The flags source's bit 31 then queues a DPC
+that retunes the clock part to the locked or free values as IRIX's genlock handler does (`odsy::genlock`); it needs the stage's interrupt allocation, so without one an external mode is refused. Not
+built: framelock (word 224 names a second format whose detector words the record would have to carry) and the digital-output board's retune.
 No mode has been set on a board or on the model yet: the mode set and the controller sequence are tested only against a fake controller.
 
 **Private requests** (`odsy::gdi`): `IOCTL_REGS` returns the mapped window and the lane rule; `IOCTL_SAY` prints a line on the HAL's console.

@@ -128,7 +128,7 @@ mod tests {
     use super::rig::Board;
     use super::*;
     use crate::image::fixture::*;
-    use mmio::Lane;
+    use crate::Lane;
     use std::vec::Vec;
 
     const WIN: Window = Window { base: 0, lane: Lane::Through };

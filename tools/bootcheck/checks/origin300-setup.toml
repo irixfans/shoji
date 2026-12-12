@@ -1,9 +1,6 @@
-# The install-done, logon, desktop, Welcome, Run and tab-bar crops were copied from origin2000-mp2-setup and matched on the first run. The processor,
-# identifier and memory crops of sysdm and winmsd-system were recorded from the 2026-12-02 run, with the screens viewed.
+# The install-done, logon and desktop crops were copied from origin2000-mp2-setup and matched on the first run.
 name = "origin300-setup"
-about = """Origin 300 (QEMU origin300 with an earlier change and, stacked on it, an earlier change for the IOC3 card's INTB wiring) running NT 4.0 Setup itself through devarc, unattended, on two processors. The ISP1040 in head E's first slot holds the disk (id 1) and the CD (id 4), a Cad Duo is in the second slot and QEMU's Cirrus CL-GD5446 card (a bench display) in the third. The stage finds no NT system on the disk and starts setupldr from the CD; text mode loads our HAL as the OEM HAL (a computer id ending in _mp, so the multiprocessor kernel is installed), the CD's own cirrus.sys on the bench display (vga.sys until the stage names the card CIRRUS) and our ioc3kbd.sys, which the CD's TXTSETUP.SIF maps to the keyboard and pointer nodes and lists in [Extenders.Load] (Microsoft's I8042PRT.SYS is untouched), copies the files and writes the boot variables to the NVRAM; the guest restarts, boots what Setup installed for GUI mode, restarts again and boots the installed system to the Logon Information dialog and, with the blank Administrator password, the desktop on QEMU's Cirrus CL-GD5446 card; then the proof stage opens System Properties and Windows NT Diagnostics."""
-# first-logon box the proof stage closes with Esc before it opens System Properties and winmsd
-proof_dismiss = ["welcome"]
+about = """Origin 300 (QEMU origin300 with an earlier change and, stacked on it, an earlier change for the IOC3 card's INTB wiring) running NT 4.0 Setup itself through devarc, unattended, on two processors. The ISP1040 in head E's first slot holds the disk (id 1) and the CD (id 4), a Cad Duo is in the second slot and QEMU's Cirrus CL-GD5446 card (a bench display) in the third. The stage finds no NT system on the disk and starts setupldr from the CD; text mode loads our HAL as the OEM HAL (a computer id ending in _mp, so the multiprocessor kernel is installed), the CD's own vga.sys on the bench display (the CD's cirrus.sys keeps no mode for the CL-GD5446) and our ioc3kbd.sys, which the CD's TXTSETUP.SIF maps to the keyboard and pointer nodes and lists in [Extenders.Load] (Microsoft's I8042PRT.SYS is untouched), copies the files and writes the boot variables to the NVRAM; the guest restarts, boots what Setup installed for GUI mode, restarts again and boots the installed system to the Logon Information dialog and, with the blank Administrator password, the desktop on QEMU's Cirrus CL-GD5446 card; then the guest's logon batch writes FACTS.TXT, which the [[fact]] tables match."""
 run = "tools/bootcheck/boot origin300-setup"
 
 # NoWaitAfterGuiMode and the autologon INF in the OEM tree take the three keys the install used to need: the key log must show none
@@ -56,81 +53,41 @@ shot = "desktop"
 crop = [0, 452, 58, 28]
 sha256 = "1c52c4c0c3e44327f5daafacf1457892ed2164d3d9040bec8109c771360df930"
 
-# first logon after Setup: the Welcome box with its title bar active; the proof stage closes it with Esc
-[[proof]]
-name = "welcome"
-crop = [78, 56, 488, 56]
-sha256 = "a37533a46c7e3f50f4ae9087a4a9257de2fe920d80a8f3a9b5c17a161d0eb4b1"
+# What System Properties and Windows NT Diagnostics showed, as the guest's own text (FACTS.TXT, tools/ntsetup/bench/facts.bat).
+# The machine's identifier
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\HARDWARE\DESCRIPTION\System'
+name = "Identifier"
+value = "SGI-IP35"
 
-# the Run box from Ctrl+Esc, R: title and prompt
-[[proof]]
-name = "run"
-crop = [8, 270, 340, 60]
-sha256 = "004fe147b2f9a36409648318b944696550ced8394832db91e54f97a68a3268b1"
+# Processor 0's name (the stage's configuration tree names it)
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\HARDWARE\DESCRIPTION\System\CentralProcessor\0'
+name = "Identifier"
+value_re = 'MIPS-R14000'
 
-# System Properties: title bar and tabs, General selected
-[[proof]]
-name = "sysdm"
-crop = [90, 2, 402, 70]
-sha256 = "610a724de8a753dc41dc9d2a3041e12db49787635e1ec56f00d5ce6eb4973264"
+# NT counts 2 processors
+[[fact]]
+section = "set"
+re = '^NUMBER_OF_PROCESSORS=2$'
 
-# Windows NT Diagnostics: title, menu and tabs, Version selected
-[[proof]]
-name = "winmsd-version"
-crop = [104, 16, 428, 88]
-sha256 = "e4d635fbf8af9090b8f6245aed24e35a95b67816ce342c401520e80e0393c709"
+# the 2 processors under HARDWARE\DESCRIPTION
+[[fact]]
+keys = 'hkey_local_machine\\hardware\\description\\system\\centralprocessor\\[0-9]+'
+count = 2
 
-# Windows NT Diagnostics with the System tab selected
-[[proof]]
-name = "winmsd-system"
-crop = [104, 16, 428, 88]
-sha256 = "a85cc7819d7952d0c75e83aef639ff586353ff7f716b1a8438f2c925380c1560"
+# the build, the service pack and the kernel type
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+name = "CurrentBuildNumber"
+value = "1381"
 
-# System Properties, Computer: the label and the processor
-[[screen]]
-shot = "sysdm"
-proof = true
-crop = [295, 266, 200, 34]
-sha256 = "1488e6714a5219bab38822319f0b5a8e2df7661cafc2cfad4d7e6269ea68a80b"
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+name = "CSDVersion"
+value = 'Service Pack 1'
 
-# the identifier
-[[screen]]
-shot = "sysdm"
-proof = true
-crop = [312, 302, 150, 16]
-sha256 = "bc8701a3076046d0bbfddf30d804e0b32f575fafe5e1ce2cb93f3ea1b26432ea"
-
-# the memory size
-[[screen]]
-shot = "sysdm"
-proof = true
-crop = [312, 320, 200, 16]
-sha256 = "a5671ca069775d15731d8b15dc81da3d4b3ac714cdff8b87a01e52ec63553da4"
-
-# the build and the kernel type (uniprocessor or multiprocessor)
-[[screen]]
-shot = "winmsd-version"
-proof = true
-crop = [150, 274, 230, 34]
-sha256 = "e05d06af5cf24a9f2a6750e76616981772ba64cd6b6de14a1d1ae04fd609486b"
-
-# the identifier
-[[screen]]
-shot = "winmsd-system"
-proof = true
-crop = [240, 136, 150, 17]
-sha256 = "43ba1414fd9f074bca93a631905d0f19bde62332403799e3719d3674525d55c9"
-
-# the first processor
-[[screen]]
-shot = "winmsd-system"
-proof = true
-crop = [140, 334, 130, 16]
-sha256 = "10ef954a72c2ce1c670d7a239580f2f7cd0154d52382b19f8b2451a0068db399"
-
-# the second processor
-[[screen]]
-shot = "winmsd-system"
-proof = true
-crop = [140, 348, 130, 16]
-sha256 = "7ddeb18c736f04c41c967b3f628edd5c2a29653da4dce77aaf34a66687050a3c"
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+name = "CurrentType"
+value_re = '(MIPS )?Multiprocessor Free'

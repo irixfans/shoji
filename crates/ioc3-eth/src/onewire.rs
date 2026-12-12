@@ -1,8 +1,9 @@
 //! The IOC3's MicroLAN (one-wire) master and a read of the Ethernet-address part behind it, which
 //! holds the board's station address. The control register layout and the part's read framing
 //! follow Linux's `sgi_w1` and `w1_ds250x` drivers (software expectation); OpenBSD's bit-banging
-//! agrees on the register. The part is addressed with Skip ROM, as Linux does for a bus with one
-//! part. Launcher `docs/datasheets/ioc3.md`, "The Ethernet-address NIC's read protocol".
+//! agrees on the register. The part is found with a Search ROM walk and selected with Match ROM, as
+//! OpenBSD does and as the Octane needs: its IOC3 bus carries three parts, and Skip ROM would make them
+//! all answer. Launcher `docs/datasheets/ioc3.md`, "The Ethernet-address NIC's read protocol".
 use ndis_eth::addr::Mac;
 
 use crate::{reg, Bus};
@@ -14,7 +15,12 @@ const DONE: u32 = 0x2;
 /// Polls of the done bit, 10 microseconds apart: well past the longest slot, the reset's 585.
 const POLLS: u32 = 200;
 
-const SKIP_ROM: u8 = 0xcc;
+const SEARCH_ROM: u8 = 0xf0;
+const MATCH_ROM: u8 = 0x55;
+/// Families whose Read Memory with CRC framing this reads: DS2502, DS2502-UNW and the custom DS2501 the boards carry (Linux `w1_ds250x`).
+const FAMILIES: [u8; 3] = [0x09, 0x89, 0x91];
+/// An IOC3 bus holds three parts (the Ethernet address, the frontplane and the power supply); the walk stops after this many.
+const MAX_PARTS: usize = 8;
 /// Read Memory with CRC: a CRC-8 of the command and address, 32 bytes, then a CRC-8 of those.
 const READ_MEMORY_CRC: u8 = 0xc3;
 const PAGE: usize = 32;
@@ -127,13 +133,54 @@ fn read_byte<B: Bus>(io: &mut B, bar: u64) -> Result<u8, Error> {
     Ok(b)
 }
 
-/// The station address from the part's first page. `bar` is the register block's offset in `io`.
-/// A bus with more than one part is not handled: Skip ROM would make them answer together.
-pub fn read_station_address<B: Bus>(io: &mut B, bar: u64) -> Result<Mac, Error> {
-    io.write32(bar + reg::GPCR_S, GPCR_MLAN_EN);
+/// Where a Search ROM walk stands between two parts (Maxim AN187).
+struct Search {
+    rom: [u8; 8],
+    last_discrepancy: u8,
+    done: bool,
+}
+
+/// The next ROM id of the walk: the bus is reset, each of the 64 bits is read with its complement and the side to follow at a
+/// collision is written back. `None` when no part answers the bits; the flag is whether the id's CRC-8 holds.
+fn search_next<B: Bus>(io: &mut B, bar: u64, st: &mut Search) -> Result<Option<([u8; 8], bool)>, Error> {
     reset(io, bar)?;
+    write_byte(io, bar, SEARCH_ROM)?;
+    let mut rom = [0u8; 8];
+    let mut last_zero = 0;
+    for n in 1..=64u8 {
+        let (id, cmp) = (bit(io, bar, true)?, bit(io, bar, true)?);
+        if id && cmp {
+            return Ok(None);
+        }
+        let (at, mask) = ((n as usize - 1) / 8, 1 << ((n - 1) % 8));
+        let dir = if id != cmp {
+            id
+        } else {
+            let d = if n < st.last_discrepancy { st.rom[at] & mask != 0 } else { n == st.last_discrepancy };
+            if !d {
+                last_zero = n;
+            }
+            d
+        };
+        if dir {
+            rom[at] |= mask;
+        }
+        bit(io, bar, dir)?;
+    }
+    st.last_discrepancy = last_zero;
+    st.rom = rom;
+    st.done = last_zero == 0;
+    Ok(Some((rom, crc8(&rom) == 0)))
+}
+
+/// The first page of the part with ROM id `rom`: Match ROM selects it alone, then Read Memory with CRC from address 0.
+fn read_page<B: Bus>(io: &mut B, bar: u64, rom: [u8; 8]) -> Result<[u8; PAGE], Error> {
+    reset(io, bar)?;
+    write_byte(io, bar, MATCH_ROM)?;
+    for b in rom {
+        write_byte(io, bar, b)?;
+    }
     let cmd = [READ_MEMORY_CRC, 0, 0];
-    write_byte(io, bar, SKIP_ROM)?;
     for b in cmd {
         write_byte(io, bar, b)?;
     }
@@ -147,7 +194,30 @@ pub fn read_station_address<B: Bus>(io: &mut B, bar: u64) -> Result<Mac, Error> 
     if read_byte(io, bar)? != crc8(&page) {
         return Err(Error::Crc);
     }
-    station_address(&page)
+    Ok(page)
+}
+
+/// The station address from the first accepted-family part whose page holds one. `bar` is the register block's offset in `io`.
+pub fn read_station_address<B: Bus>(io: &mut B, bar: u64) -> Result<Mac, Error> {
+    io.write32(bar + reg::GPCR_S, GPCR_MLAN_EN);
+    let mut st = Search { rom: [0; 8], last_discrepancy: 0, done: false };
+    let mut why = Error::NoPart;
+    for _ in 0..MAX_PARTS {
+        let Some((rom, crc_ok)) = search_next(io, bar, &mut st)? else { break };
+        if !crc_ok {
+            why = Error::Crc;
+        } else if FAMILIES.contains(&rom[0]) {
+            match read_page(io, bar, rom).and_then(|page| station_address(&page)) {
+                Ok(mac) => return Ok(mac),
+                Err(e @ Error::Timeout) => return Err(e),
+                Err(e) => why = e,
+            }
+        }
+        if st.done {
+            break;
+        }
+    }
+    Err(why)
 }
 
 /// Checks a page and takes the address out of it: byte 0 is the marker, bytes 11 and 12 an

@@ -1,4 +1,4 @@
-"""The IP35 stage's tree names what Setup and the drivers look for: the Cirrus card, the USB keyboard and pointer, the IOC3 ports.
+"""The IP35 stage's tree names what Setup and the drivers look for: the USB keyboard and pointer, the IOC3 ports.
 
 devarc is a no_std binary with no host test harness, so this reads the source. The names and resource lists themselves are in
 ip35/hal/src/stage_nodes.rs, which the stage includes with #[path] and the HAL's host tests run.
@@ -21,11 +21,9 @@ class DisplayNodeTests(unittest.TestCase):
     def test_the_stage_includes_the_file_the_hal_tests_run(self):
         self.assertIn('#[path = "../../ip35/hal/src/stage_nodes.rs"]\nmod stage_nodes;', TREE)
 
-    def test_a_pci_display_is_named_from_its_ids_not_always_for_vga_sys(self):
-        body = tree_fn()
-        self.assertIn("stage_nodes::display_name(vendor, device)", body)
-        self.assertNotIn('DISPLAY_CONTROLLER, OUTPUT, 0, "S3"', body)
-        self.assertIn('pub const CIRRUS: (u16, u16) = (0x1013, 0x00b8);', SHARED)
+    def test_a_pci_display_is_named_for_the_entry_that_loads_vga_sys(self):
+        self.assertIn("stage_nodes::DISPLAY_NAME", tree_fn())
+        self.assertIn('pub const DISPLAY_NAME: &str = "S3";', SHARED)
 
     def test_both_probes_record_the_ids_of_the_card_they_found(self):
         self.assertIn("plat.vga = Some((s.vendor, s.device));", TREE)

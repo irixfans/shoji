@@ -2,18 +2,9 @@
 //! stage (`devarc/src/ip35.rs`, `#[path]`), so the tree and these tests share one definition. It uses only `core` and `arcfw`.
 use arcfw::tree::resource_list;
 
-/// The Cirrus Logic CL-GD5446 (PCI vendor and device): the headless console card, which the CD's own `cirrus.sys` drives.
-pub const CIRRUS: (u16, u16) = (0x1013, 0x00b8);
-
-/// The `[Map.Display]` name of the CD's Cirrus entry, and of the entry that loads `vga.sys`. Text-mode Setup stops at a menu for a
-/// display it cannot identify.
-pub const CIRRUS_NAME: &str = "CIRRUS";
-pub const VGA_NAME: &str = "S3";
-
-/// The identifier a fitted PCI display card gets: the Cirrus its own, any other card (QEMU's VGA fixture) the `vga.sys` entry.
-pub fn display_name(vendor: u16, device: u16) -> &'static str {
-    if (vendor, device) == CIRRUS { CIRRUS_NAME } else { VGA_NAME }
-}
+/// The `[Map.Display]` name of the entry that loads the CD's `vga.sys`: text-mode Setup stops at a menu for a display it cannot
+/// identify, and the CD's `cirrus.sys` keeps no mode for the CL-GD5446 (chip type 46), so every PCI display card gets this one.
+pub const DISPLAY_NAME: &str = "S3";
 
 /// The Fuel's onboard ISP12160 has two buses, which are `scsi(0)` and `scsi(1)`; ISP1040 option cards number after them so the system disk keeps its path.
 pub const ONBOARD_BUSES: usize = 2;
@@ -46,15 +37,6 @@ pub fn ioc3_uart_list(bar0: u32, offset: u32, level: u32, out: &mut [u8; NODE_BY
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn only_the_cirrus_card_is_named_for_the_cds_cirrus_driver() {
-        assert_eq!(display_name(0x1013, 0x00b8), "CIRRUS");
-        // QEMU's VGA, an older Cirrus part and a card of another make keep the entry that loads vga.sys
-        for (v, d) in [(0x1234, 0x1111), (0x1013, 0x00a0), (0x5333, 0x8811)] {
-            assert_eq!(display_name(v, d), "S3");
-        }
-    }
 
     #[test]
     fn option_cards_on_a_fuel_number_after_the_onboard_chips_two_buses_and_keep_their_own_driver_name() {

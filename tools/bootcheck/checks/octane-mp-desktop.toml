@@ -1,8 +1,6 @@
 name = "octane-mp-desktop"
-about = """Boots the disk octane-vga-mp-setup made (ip30/setup-vga-mp: the computer id SGI_IP30_MP installs the multiprocessor kernel) and kept, as Setup left it. Octane (QEMU octane, -smp 2, with the emulator-only bank wrap and a little-endian restart), NT's multiprocessor kernel (NTKRNLMP as ntoskrnl.exe), the disk read through the first onboard ISP1040 and booted by ql10wnt, bochsvga.sys on QEMU's VGA card in the onboard Bridge's slot 5 (a fixture), ioc3kbd.sys on the IOC3's keyboard port. Both processors run the stage from the reset vector, the one whose HEART processor ID is not 0 parks on its restart block, and our HAL releases it through HalStartNextProcessor and reaches it with HEART IPI bits 46 and 47. NT Workstation starts two. Ctrl+Alt+Delete and Return reach the desktop, System Properties shows MIPS-R10000, and winmsd shows MIPS Multiprocessor Free with CPU 0 and CPU 1. The crops were recorded on this disk on 2026-12-11. Passes show the stage, the HAL and the model agreeing on two started processors, not what a dual-processor board does."""
+about = """Boots the disk octane-vga-mp-setup made (ip30/setup-vga-mp: the computer id SGI_IP30_MP installs the multiprocessor kernel) and kept, as Setup left it. Octane (QEMU octane, -smp 2, with the emulator-only bank wrap and a little-endian restart), NT's multiprocessor kernel (NTKRNLMP as ntoskrnl.exe), the disk read through the first onboard ISP1040 and booted by ql10wnt, bochsvga.sys on QEMU's VGA card in the onboard Bridge's slot 5 (a fixture), ioc3kbd.sys on the IOC3's keyboard port. Both processors run the stage from the reset vector, the one whose HEART processor ID is not 0 parks on its restart block, and our HAL releases it through HalStartNextProcessor and reaches it with HEART IPI bits 46 and 47. NT Workstation starts two. Ctrl+Alt+Delete and Return reach the desktop, the facts file shows MIPS-R10000 and MIPS Multiprocessor Free with CPU 0 and CPU 1. The crops were recorded on this disk on 2026-12-11. Passes show the stage, the HAL and the model agreeing on two started processors, not what a dual-processor board does."""
 run = "tools/bootcheck/boot octane-mp-desktop"
-# first-logon boxes the proof stage closes with Esc before it opens System Properties and winmsd
-proof_dismiss = ["welcome"]
 
 [[marker]]
 re = 'board Octane \(IP30\), CPU R10000, RAM 128 MiB'
@@ -48,89 +46,41 @@ sha256 = "232697a25424cfe697671de9299fdcf3fed99a1cfc219acfec1abfbe691c36df"
 crop = [236, 160, 326, 120]
 sha256 = "ade5cf00b09a91860c14dadae0c317e16b86ff715ce7bb2289f8392a8ec369d2"
 
-# first-logon Welcome box with its title bar active: Esc closes it
-[[proof]]
-name = "welcome"
-crop = [157, 149, 486, 62]
-sha256 = "b8c6a8ba8292e206ff2c8e4bf05cd896e261979ff890d06a7a8597e99813de89"
+# What System Properties and Windows NT Diagnostics showed, as the guest's own text (FACTS.TXT, tools/ntsetup/bench/facts.bat).
+# The machine's identifier
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\HARDWARE\DESCRIPTION\System'
+name = "Identifier"
+value = "SGI-IP30"
 
-# the Run box from Ctrl+Esc, R: title and prompt
-[[proof]]
-name = "run"
-crop = [8, 394, 340, 60]
-sha256 = "2d2b0936db14f8ca217b83d21ecf3e46d8e08a464c9d1d834de6199efac8d827"
+# Processor 0's name (the stage's configuration tree names it)
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\HARDWARE\DESCRIPTION\System\CentralProcessor\0'
+name = "Identifier"
+value_re = 'MIPS-R10000'
 
-# System Properties: title bar and tabs, General selected
-[[proof]]
-name = "sysdm"
-movable = true
-crop = [1, 2, 402, 70]
-sha256 = "1adab6a7d501762ad6ce6548a8affa8099a0263f2101fea0d63e2759c0908f7c"
+# NT counts 2 processors
+[[fact]]
+section = "set"
+re = '^NUMBER_OF_PROCESSORS=2$'
 
-# Windows NT Diagnostics, Version selected: the second tab row only, the first has a Network tab on an install with networking
-[[proof]]
-name = "winmsd-version"
-crop = [186, 144, 428, 22]
-sha256 = "9a06258f2d4f340bcd2be918962170ab3a50619bec20a9ec0271e735c9c308c5"
+# the 2 processors under HARDWARE\DESCRIPTION
+[[fact]]
+keys = 'hkey_local_machine\\hardware\\description\\system\\centralprocessor\\[0-9]+'
+count = 2
 
-# Windows NT Diagnostics with the System tab selected
-[[proof]]
-name = "winmsd-system"
-crop = [186, 144, 428, 22]
-sha256 = "b38421eb406b17c1e59f5792d76ebcb85c84cb71798633a0b8b3fe7efd7d856b"
+# the build, the service pack and the kernel type
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+name = "CurrentBuildNumber"
+value = "1381"
 
-# System Properties, Computer: the label and the processor
-[[screen]]
-shot = "sysdm"
-proof = true
-crop = [185, 269, 200, 34]
-sha256 = "a4c260e40567f88719573ed9c5b3f39100cf1bebeee753fa6bd19d64365f11ce"
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+name = "CSDVersion"
+value = 'Service Pack 1'
 
-# the identifier
-[[screen]]
-shot = "sysdm"
-proof = true
-crop = [202, 305, 150, 16]
-sha256 = "36c7b3ab5b81916c89debfee823e1bf41edf720c2de97c4ae0ae1f3484f617cc"
-
-# the memory size
-[[screen]]
-shot = "sysdm"
-proof = true
-crop = [185, 322, 200, 16]
-sha256 = "117fb688edc8370141a64f90825d4e25aaa459bbc8942036208061e2ade31116"
-
-# the build and the kernel type (uniprocessor or multiprocessor)
-[[screen]]
-shot = "winmsd-version"
-proof = true
-crop = [218, 333, 220, 30]
-sha256 = "aeaced24797dd781291b12033808c11fd75f8cb64920be1da9b893f668b7966e"
-
-# the identifier
-[[screen]]
-shot = "winmsd-system"
-proof = true
-crop = [318, 196, 150, 17]
-sha256 = "b430cac4108edb130599755ac0b19bec983c1f88252c1679f4ca45fb1100d147"
-
-# the HAL's name
-[[screen]]
-shot = "winmsd-system"
-proof = true
-crop = [318, 214, 150, 17]
-sha256 = "f52c4c3f96e12f30303ed187846ee53252051b8d0148f8d108fefd639a30f760"
-
-# the first processor
-[[screen]]
-shot = "winmsd-system"
-proof = true
-crop = [264, 395, 120, 16]
-sha256 = "0695e14f21a558c088c63dae8ee7ed92c8b271f1a235e491936d88e5f167dd01"
-
-# the second processor's row
-[[screen]]
-shot = "winmsd-system"
-proof = true
-crop = [264, 411, 120, 16]
-sha256 = "4b9b71d622c5d621db5a5e1d31a1d1e20d32d6666682a80c808713cd758d2041"
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+name = "CurrentType"
+value_re = '(MIPS )?Multiprocessor Free'

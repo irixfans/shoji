@@ -411,13 +411,23 @@ global_asm!(
     "  bnez $24, 7b",
     "  nop",
     ".endif",
+    // ProcessorStart only answers ProcessorReady, so a stale one from a restart that left the dead boot's blocks is
+    // cleared; and a block the new stage rebuilds loses Ready, which sends this processor back to park on it again.
     "  lw $11, 28($10)",
+    "  addiu $12, $zero, -257",
+    "  and $11, $11, $12",
     "  ori $11, $11, 0x40",
     "  sw $11, 28($10)",
     "8: lw $11, 28($10)",
-    "  andi $11, $11, 0x100",
-    "  beqz $11, 8b",
+    "  andi $12, $11, 0x100",
+    "  bnez $12, secondary_go",
     "  nop",
+    "  andi $12, $11, 0x40",
+    "  beqz $12, secondary",
+    "  nop",
+    "  b 8b",
+    "  nop",
+    "secondary_go:",
     "  lw $4, 40($10)",
     "  lw $9, 44($10)",
     "  lui $8, 0x2000",
@@ -1064,9 +1074,9 @@ fn platform_config(slots: u32, io_slots: u32) -> ([u8; 80], usize) {
     (b, 80)
 }
 
-/// The PIC machines' block (`pic::block`): version 5 for one PIC, version 6 with a Tezro's second one, version 7 with its PCI-to-PCI bridge, then the HAL's three words.
+/// The PIC machines' block (`pic::block`): version 5 for one PIC, version 6 with a Tezro's second one, version 7 with its PCI-to-PCI bridge, version 8 with the functions that answered, then the HAL's three words.
 #[cfg(feature = "pic")]
-fn platform_config(slots: u32, io_slots: u32) -> ([u8; 100], usize) {
+fn platform_config(slots: u32, io_slots: u32) -> ([u8; 4 * (9 + pic::block::WORDS_4)], usize) {
     let (page, entry) = hal_words();
     let block = pic::block::Block {
         widget: pic::WIDGET,
@@ -1078,13 +1088,14 @@ fn platform_config(slots: u32, io_slots: u32) -> ([u8; 100], usize) {
         present: [slots as u8, io_slots as u8],
         second: ip53::second(),
         behind: ip53::behind(),
+        functions: ip53::functions(),
     };
     let (w, n) = block.words();
-    let mut words = [0u32; 6 + pic::block::WORDS_3 + 3];
+    let mut words = [0u32; 9 + pic::block::WORDS_4];
     words[..6].copy_from_slice(&[0x0002_0001, 1, 0x0000_0005, 4 * (n as u32 + 3), 0, 0]);
     words[6..6 + n].copy_from_slice(&w[..n]);
     words[6 + n..9 + n].copy_from_slice(&[page, ENV_BYTES, entry]);
-    let mut b = [0u8; 100];
+    let mut b = [0u8; 4 * (9 + pic::block::WORDS_4)];
     for (i, w) in words[..9 + n].iter().enumerate() {
         b[4 * i..4 * i + 4].copy_from_slice(&w.to_le_bytes());
     }
@@ -1534,13 +1545,12 @@ fn build_tree(st: &mut arcfw::stage::Stage, found: &[(usize, u32, u8, [u8; 28], 
         let mouse = t.add(Some(cad), CONTROLLER, POINTER_CONTROLLER, INPUT, 0, "IOC3-PS2", &[]).expect("tree");
         t.add(Some(mouse), PERIPHERAL, POINTER_PERIPHERAL, INPUT, 0, "SGI-IOC3M", &[]).expect("tree");
     }
-    if let Some((vendor, device)) = vga {
-        // Named for the stock [Map.Display] entry of the card's own driver (the Cirrus CL-GD5446's "CIRRUS"), else the one that loads
-        // vga.sys ("S3"): text-mode Setup stops at a menu for a display it cannot identify.
+    if vga.is_some() {
+        // The entry that loads the CD's vga.sys: its cirrus.sys keeps no mode for the CL-GD5446, and Setup stops at a menu for an unknown display.
         let mut data = [0u8; 48];
         let n = resource_list(&mut data, &[], &[1, 800, 600, 16]);
         let bus = t.add(Some(sys), ADAPTER, MULTI_ADAPTER, 0, 0, "IP35-Internal Bus", &[]).expect("tree");
-        t.add(Some(bus), CONTROLLER, DISPLAY_CONTROLLER, OUTPUT, 0, stage_nodes::display_name(vendor, device), &data[..n]).expect("tree");
+        t.add(Some(bus), CONTROLLER, DISPLAY_CONTROLLER, OUTPUT, 0, stage_nodes::DISPLAY_NAME, &data[..n]).expect("tree");
     }
     let mut card_node = [usize::MAX; 4];
     for (i, f) in found.iter().enumerate() {

@@ -316,6 +316,7 @@ mod tests {
     use super::*;
     use crate::testutil::*;
     use mips_cpu::STATUS_QUIET;
+    use std::format;
 
     const G: Geometry = Geometry::R5000;
 
@@ -712,6 +713,34 @@ mod tests {
         let mut r = Recorder::new();
         flush_io_buffers(&mut r, &G10, &big, true, true);
         assert!(ops(&r).iter().all(|&(op, _)| op == INDEX_WRITEBACK_INVALIDATE_D || op == INDEX_WRITEBACK_INVALIDATE_S));
+    }
+
+    #[test]
+    fn every_cache_op_the_hal_issues_has_a_hardware_backend_arm() {
+        let mmio = include_str!("../../o2hw/src/mmio.rs");
+        let asm = include_str!("../../o2hw/src/asm.rs");
+        let pages = [0u32; 9];
+        let buf = IoBuf { start_va: 0, byte_offset: 0, byte_count: 1 << 20, pages: &pages, code: true };
+        let mut used = std::collections::BTreeSet::new();
+        for g in [Geometry::R5000, GS, G10] {
+            let mut r = Recorder::new();
+            sweep_dcache(&mut r, &g);
+            sweep_icache(&mut r, &g);
+            sweep_dcache_range(&mut r, &g, 0x1000, 0x2000);
+            sweep_icache_range(&mut r, &g, 0x1000, 0x2000);
+            flush_dcache_page(&mut r, &g, 0x2000, 7, PAGE);
+            purge_dcache_page(&mut r, &g, 0x2000, 7, PAGE);
+            purge_icache_page(&mut r, &g, 0x2000, 7, PAGE);
+            flush_kseg0(&mut r, &g, 0x8000_1000, 0x2000);
+            zero_page(&mut r, &g, 0x1000, 0x2000, 7, || {});
+            flush_io_buffers(&mut r, &g, &buf, true, true);
+            used.extend(ops(&r).into_iter().map(|(op, _)| op));
+        }
+        assert!(used.contains(&INDEX_WRITEBACK_INVALIDATE_S) && used.contains(&HIT_WRITEBACK_INVALIDATE_S));
+        for op in used {
+            assert!(mmio.contains(&format!("=> o2hw_cache_{op:02x}(addr)")), "mmio.rs has no arm for CACHE op {op:#04x}");
+            assert!(asm.contains(&format!("cache_op!(\"o2hw_cache_{op:02x}\", \"{op:#04x}\")")), "asm.rs has no wrapper for {op:#04x}");
+        }
     }
 
     #[test]

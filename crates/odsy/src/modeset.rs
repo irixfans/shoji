@@ -1,6 +1,7 @@
 //! One mode set, in the order IRIX's board manager follows for a plain (not externally synchronised) timing: odsy
 //! `devices/display/README.md`, "The order of one mode set", steps 1 to 13. Writes are 64-bit display-FIFO stores (header, data).
 //! A level wait that times out abandons the set with whatever was written left on the board, as the shipped driver does.
+use crate::dcd2;
 use crate::timing::{at, Mode, Refusal, DCD2_SETTLE_US};
 use crate::Window;
 use cmd_core::Stall;
@@ -29,8 +30,8 @@ pub enum ClockPart {
     Pll26,
     /// Address 0x58, registers 0 to 7.
     Fs58,
-    /// The digital-output board's part (board halfword 298 = 3), loaded as `odsy_LoadDCD2Regs` does ([`Mode::dcd2_writes`]). The loader
-    /// passing the record to that helper is established; whether it replaces or follows the 0x26 and 0x58 writes is not.
+    /// The digital-output board's part (board halfword 298 = 3), loaded as `odsy_LoadDCD2Regs` does ([`Mode::dcd2_writes`]). As a mode
+    /// set's part it means the board is fitted: the 0x26 or 0x58 part is written as on any board, then this card last (established).
     Dcd2,
     /// The same board's device at 0x1f, which takes registers 5 and 6 after the pause.
     Dcd2Dac,
@@ -74,6 +75,9 @@ pub trait ClockPort {
     const PROGRAMMABLE: bool;
 
     fn write<B: Io + Stall>(&mut self, b: &mut B, part: ClockPart, reg: u8, value: u8) -> Result<(), ClockFailed>;
+
+    /// One register back, as `odsy_i2cPLLRegRead` does (the genlock handler needs the 0x26 part's register 7).
+    fn read<B: Io + Stall>(&mut self, b: &mut B, part: ClockPart, reg: u8) -> Result<u8, ClockFailed>;
 }
 
 /// A port that cannot program the clock: a mode is refused rather than set with the pixel clock unchanged.
@@ -85,6 +89,18 @@ impl ClockPort for NoClockPort {
     fn write<B: Io + Stall>(&mut self, _b: &mut B, _part: ClockPart, _reg: u8, _value: u8) -> Result<(), ClockFailed> {
         Err(ClockFailed)
     }
+
+    fn read<B: Io + Stall>(&mut self, _b: &mut B, _part: ClockPart, _reg: u8) -> Result<u8, ClockFailed> {
+        Err(ClockFailed)
+    }
+}
+
+/// Where the mode's sync comes from. `External` is the loader's word 220 = -2 (`setmon` input-sync source -2): the generator locks to the
+/// genlock input and the clock part is retuned for it. The record's own word 220 = -2 means the same.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Sync {
+    Internal,
+    External,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -101,7 +117,7 @@ pub(crate) fn dbe<B: Io>(b: &mut B, win: &Window, addr: u64, v: u32) {
     win.wr64(b, BOARD_DISPLAY_FIFO_PORT, 0x3000_0001 | ((addr as u32) << 14), v);
 }
 
-fn readback<B: Io>(b: &mut B, win: &Window, addr: u64) -> u32 {
+pub(crate) fn readback<B: Io>(b: &mut B, win: &Window, addr: u64) -> u32 {
     win.rd(b, READBACK + addr as u32 * 8 + 4)
 }
 
@@ -149,9 +165,19 @@ fn write_clock<B: Io + Stall, C: ClockPort>(b: &mut B, clock: &mut C, part: Cloc
 /// Sets `mode`. Returns whether the clock part took all its writes: a failed write skips the rest and the set goes on, as the
 /// shipped driver's does.
 pub fn set_mode<B: Io + Stall, C: ClockPort>(b: &mut B, win: &Window, mode: &Mode, part: ClockPart, clock: &mut C) -> Result<bool, ModeError> {
+    set_mode_sync(b, win, mode, part, clock, Sync::Internal)
+}
+
+/// [`set_mode`] with the sync source named: steps 11 to 13 of the order take the external-sync form.
+pub fn set_mode_sync<B: Io + Stall, C: ClockPort>(b: &mut B, win: &Window, mode: &Mode, part: ClockPart, clock: &mut C, sync: Sync) -> Result<bool, ModeError> {
     mode.check().map_err(ModeError::Refused)?;
     if !C::PROGRAMMABLE {
         return Err(ModeError::NoClockPort);
+    }
+    let external = sync == Sync::External || mode.word(at::SYNC_MODE) as i32 == -2;
+    // the external-sync retune of the digital-output board's clock is not in any page: which variant its board record holds is unknown
+    if external && matches!(part, ClockPart::Dcd2 | ClockPart::Dcd2Dac | ClockPart::Dcd2Dev17) {
+        return Err(ModeError::Refused(Refusal::ExternalSync));
     }
     let w = |off| mode.word(off);
 
@@ -169,22 +195,12 @@ pub fn set_mode<B: Io + Stall, C: ClockPort>(b: &mut B, win: &Window, mode: &Mod
     // 3. the genlock word is cleared before the clock changes
     dbe(b, win, genlock_ctl::OFFSET, 0);
 
-    // 4. the clock part: a failed write skips the rest, including the reset
-    let mut clock_ok;
-    if part == ClockPart::Dcd2 {
-        // odsy_LoadDCD2Regs' order. Unknown, so not written: the bodies of odsy_initDCD2DAC (before the first group) and
-        // odsy_reconfigDCD2FPLD (before the last), which the page does not publish beyond device 0x1f register 3 = 0.
-        let (first, last) = mode.dcd2_writes();
-        clock_ok = write_clock(b, clock, ClockPart::Dcd2, first);
-        if clock_ok {
-            delay(b, DCD2_SETTLE_US);
-            clock_ok = write_clock(b, clock, ClockPart::Dcd2Dac, last) && write_clock(b, clock, ClockPart::Dcd2Dev17, mode.dcd2_tail());
-        }
-    } else {
-        let regs = mode.clock(part == ClockPart::Fs58);
-        let reset = (part == ClockPart::Pll26).then_some(PLL26_RESET);
-        clock_ok = write_clock(b, clock, part, regs.into_iter().chain(reset));
-    }
+    // 4. the clock part: a failed write skips the rest, including the reset. A board with the digital-output card keeps its own part
+    // (the strap picks it) and loads the card's registers last, after the generator is set (odsyLoadTimingTable's order).
+    let main = if part == ClockPart::Dcd2 { ClockPart::of_board(b, win) } else { part };
+    let regs = mode.clock(main == ClockPart::Fs58);
+    let reset = (main == ClockPart::Pll26).then_some(PLL26_RESET);
+    let mut clock_ok = write_clock(b, clock, main, regs.into_iter().chain(reset));
 
     // 5. the clock settles
     delay(b, CLOCK_SETTLE_US);
@@ -218,23 +234,98 @@ pub fn set_mode<B: Io + Stall, C: ClockPort>(b: &mut B, win: &Window, mode: &Mod
     dbe(b, win, datapath_ctl::OFFSET, if dp & 0x40 != 0 { dp | 0x80 } else { dp });
     dbe(b, win, aux_ctl::OFFSET, w(at::SM_CONTROL));
 
-    // 10. the twelve genlock detector words (the record's own copy of word 224 is zero: genlock is refused)
+    // 10. the twelve genlock detector words (word 224, the framelock target, is refused, so the record's copy is zero)
     for i in 0..at::GENLOCK_WORDS {
         dbe(b, win, gen_sync_detect::OFFSET + i as u64, w(at::GENLOCK + 4 * i));
     }
 
-    // 11. plain timing. Bit 6 of the generator word stays clear: only the external-sync path, which is refused, sets it.
+    // 11 and 12. Plain timing keeps bit 6 of the generator word clear (the old copy's bit, which step 6 left 0); the external-sync form
+    // writes it with 0x42 or-ed in, then retunes the clock part.
     level(b, win, 13)?;
-    dbe(b, win, vtg_ctl::OFFSET, w(at::VTG_CONTROL) & !0x40);
+    dbe(b, win, vtg_ctl::OFFSET, vtg_word(mode, external));
     dbe(b, win, vtg_init_state::OFFSET, w(at::VTG_INIT));
     let chan = readback(b, win, vtg_chan_en::OFFSET);
     dbe(b, win, vtg_chan_en::OFFSET, (w(at::VTG_CHAN_EN) & !0x20) | (chan & 0x20));
+    if external {
+        let (regs, n) = match part {
+            // the second part: registers 1, 2, 5 and 6 from words 236 to 248
+            ClockPart::Fs58 => (genlock_registers(mode), 4),
+            // the first part: register 0 from the low byte of word 228 (the builder leaves it 0), register 7 from the free-running value with bit 7 clear
+            _ => ([(0, w(at::GEN_PLL_INPUT) as u8), (7, (w(at::CLOCK_A + 24) & 0x7f) as u8), (0, 0), (0, 0)], 2),
+        };
+        clock_ok &= write_clock(b, clock, part, regs[..n].iter().copied());
+    }
 
-    // 13. (12 is the external-sync form.) Without genlock the flag-enable word's bit 31 is cleared and the genlock word stays 0.
+    // 13. With genlock (external sync, or a framelock target, which is refused) bit 31 of the flag-enable word is set and the genlock word
+    // written; without, bit 31 is cleared and the word stays 0.
     level(b, win, 15)?;
     let flags = win.rd(b, BOARD_FLAG_INTR_ENABLE);
-    win.wr(b, BOARD_FLAG_INTR_ENABLE, flags & !FLAG_BIT31);
+    if external {
+        win.wr(b, BOARD_FLAG_INTR_ENABLE, flags | FLAG_BIT31);
+        dbe(b, win, genlock_ctl::OFFSET, w(at::GENLOCK_CONTROL));
+    } else {
+        win.wr(b, BOARD_FLAG_INTR_ENABLE, flags & !FLAG_BIT31);
+    }
+    // 14. the digital-output card's own load, last (established order; the final wait before it is the one above, inferred)
+    if part == ClockPart::Dcd2 {
+        clock_ok &= load_dcd2(b, clock, mode);
+    }
     Ok(clock_ok)
+}
+
+/// `odsy_LoadDCD2Regs`: the DAC series (its calls after the first ignore failures, as the driver does), device 0x5c, a pause, device
+/// 0x1f registers 5 and 6, the logic reprogramming and its pause, then device 0x17. False when a write that the driver checks failed.
+fn load_dcd2<B: Io + Stall, C: ClockPort>(b: &mut B, clock: &mut C, mode: &Mode) -> bool {
+    if clock.write(b, ClockPart::Dcd2Dac, dcd2::FLASH_OFF.0, dcd2::FLASH_OFF.1).is_err() {
+        return false;
+    }
+    for c in dcd2::dac_calls() {
+        // a failed select skips the value that follows it
+        if c.select.is_none_or(|s| clock.write(b, ClockPart::Dcd2Dac, 5, s).is_ok()) {
+            let _ = clock.write(b, ClockPart::Dcd2Dac, 4, c.value);
+        }
+    }
+    let (first, last) = mode.dcd2_writes();
+    if !write_clock(b, clock, ClockPart::Dcd2, first) {
+        return false;
+    }
+    delay(b, DCD2_SETTLE_US);
+    if !write_clock(b, clock, ClockPart::Dcd2Dac, last) || !write_clock(b, clock, ClockPart::Dcd2Dac, dcd2::RECONFIG) {
+        return false;
+    }
+    delay(b, DCD2_SETTLE_US);
+    write_clock(b, clock, ClockPart::Dcd2Dev17, mode.dcd2_tail())
+}
+
+/// Bit 10 of the display chip's identification word (display address 0x2701): set means no option card on the option port (inferred).
+const ID_NO_OPTION: u32 = 1 << 10;
+/// The low nibble of the option card's register 0 that says it is the dual-channel card (the board record's halfword 298 = 3).
+const DUAL_CHANNEL: u8 = 3;
+
+/// `odsyInitDBE`'s option probe: with the identification word's bit 10 clear, register 0 of the device at 0x1f on the option port; a low
+/// nibble of 3 is the Dual Channel Display card. A failed read is "absent", as in the driver (odsy `devices/pbj/PBJ.h`, section 3).
+pub fn dual_channel_fitted<B: Io + Stall, C: ClockPort>(b: &mut B, win: &Window, clock: &mut C) -> bool {
+    if level(b, win, 0).is_err() || readback(b, win, 0x2701) & ID_NO_OPTION != 0 {
+        return false;
+    }
+    clock.read(b, ClockPart::Dcd2Dac, 0).is_ok_and(|v| v & 0xf == DUAL_CHANNEL)
+}
+
+/// Registers 1, 2, 5 and 6 of the part at 0x58 with the values for running locked: the low bytes of words 236 to 248.
+pub fn genlock_registers(mode: &Mode) -> [(u8, u8); 4] {
+    const REGS: [u8; 4] = [1, 2, 5, 6];
+    core::array::from_fn(|i| (REGS[i], mode.word(at::GEN_AMI + 4 * i) as u8))
+}
+
+/// Registers 1, 2, 5 and 6 of the part at 0x58 with the free-running values, words 132, 136, 148 and 152: what the mode set programmed.
+pub fn free_registers(mode: &Mode) -> [(u8, u8); 4] {
+    const REGS: [u8; 4] = [1, 2, 5, 6];
+    core::array::from_fn(|i| (REGS[i], mode.clock(true)[REGS[i] as usize].1))
+}
+
+/// The generator's first control word the mode set writes (step 11 or 12): the genlock handler keeps the same word as its shadow.
+pub fn vtg_word(mode: &Mode, external: bool) -> u32 {
+    if external { mode.word(at::VTG_CONTROL) | 0x42 } else { mode.word(at::VTG_CONTROL) & !0x40 }
 }
 
 #[cfg(test)]
@@ -253,6 +344,8 @@ mod tests {
     const FLAGS_EN: u64 = BASE + 0x1034;
     /// Where the fake clock port logs a write, so it sits in the recorder's order with the display stores.
     const CLOCK_LOG: u64 = 0xc10c_0000;
+    /// Where a stall is logged, in the same order.
+    const STALL_LOG: u64 = 0xc10d_0000;
 
     struct Board(Recorder);
 
@@ -267,7 +360,9 @@ mod tests {
     }
 
     impl Stall for Board {
-        fn stall_us(&mut self, _us: u32) {}
+        fn stall_us(&mut self, us: u32) {
+            self.0.io_write(STALL_LOG, 4, us as u64);
+        }
     }
 
     struct Port {
@@ -285,6 +380,10 @@ mod tests {
             }
             b.io_write(CLOCK_LOG, 4, (part as u64) << 16 | (reg as u64) << 8 | value as u64);
             Ok(())
+        }
+
+        fn read<B: Io + Stall>(&mut self, _b: &mut B, _part: ClockPart, _reg: u8) -> Result<u8, ClockFailed> {
+            Err(ClockFailed)
         }
     }
 
@@ -436,20 +535,71 @@ mod tests {
         assert_eq!(clock, (0..8).map(|r| Ev::Clock(1, r, 0xb0 + r)).collect::<Vec<_>>());
     }
 
-    #[test]
-    fn the_digital_output_part_takes_its_three_groups_in_order_with_the_builders_zeros() {
+    /// The clock events of a mode set on a board with the digital-output card, with the zeros the builder leaves in words 264 to 280.
+    fn dcd2_events() -> Vec<Ev> {
         let mut b = board();
-        let blob = mode_with(&[(260, 187), (288, 64), (292, 3), (304, 19), (308, 142)], &FRAME, &LINE);
+        let mut words = vec![(260, 187), (288, 64), (292, 3), (304, 19), (308, 142)];
+        words.extend((0..8).map(|i| (at::CLOCK_A + 4 * i, 0xa0 + i as u32)));
+        let blob = mode_with(&words, &FRAME, &LINE);
         assert_eq!(run(&blob, ClockPart::Dcd2, &mut b, &mut port()), Ok(true));
-        let clock: Vec<_> = events(&b).into_iter().filter(|e| matches!(e, Ev::Clock(..))).collect();
-        // the first eight and the last two go to different devices; the record has no words 264 to 280 (all zero), so the tail is zeros and 0x32 = 7
-        let want = [(2, 0, 0), (2, 1, 64), (2, 2, 3), (2, 3, 0), (2, 4, 0), (2, 5, 19), (2, 6, 142), (2, 7, 0), (3, 5, 0), (3, 6, 187)];
+        events(&b).into_iter().filter(|e| matches!(e, Ev::Clock(..))).collect()
+    }
+
+    #[test]
+    fn the_digital_output_board_writes_its_main_part_then_the_cards_groups_in_the_drivers_order() {
+        let clock = dcd2_events();
+        // the strap says the first part, written as on any board: eight registers and the reset
+        let main = [(5, 0xa0), (4, 0xa1), (2, 0xa2), (3, 0xa3), (0, 0xa4), (1, 0xa5), (7, 0xa6), (6, 0xa7), (8, 90)].map(|(r, v)| Ev::Clock(0, r, v));
+        assert_eq!(&clock[..9], &main);
+        // then device 0x1f: the flash write, 26 fixed writes and the 1024 of the ramp
+        assert_eq!(clock[9], Ev::Clock(3, 3, 0));
+        assert_eq!(clock[10..14], [Ev::Clock(3, 5, 0x18), Ev::Clock(3, 4, 0), Ev::Clock(3, 5, 0x1b), Ev::Clock(3, 4, 9)]);
+        assert!(clock[9..1060].iter().all(|e| matches!(e, Ev::Clock(3, ..))));
+        assert_eq!(clock[1059], Ev::Clock(3, 4, 255));
+        // device 0x5c's eight, device 0x1f's two and the logic reprogramming, device 0x17's seven
+        let rest = [(2, 0, 0), (2, 1, 64), (2, 2, 3), (2, 3, 0), (2, 4, 0), (2, 5, 19), (2, 6, 142), (2, 7, 0), (3, 5, 0), (3, 6, 187)];
+        let reconfig = [(3, 3, 8), (3, 1, 0), (3, 2, 0), (3, 3, 1)];
         let tail = [(4, 0, 0), (4, 1, 0), (4, 2, 0), (4, 3, 0), (4, 4, 0), (4, 5, 0), (4, 0x32, 7)];
-        assert_eq!(clock, want.into_iter().chain(tail).map(|(p, r, v)| Ev::Clock(p, r, v)).collect::<Vec<_>>());
-        // a failure in the first eight skips the pause and the last two
-        let mut p = Port { fail_at: Some(4), calls: 0 };
+        assert_eq!(&clock[1060..], &rest.into_iter().chain(reconfig).chain(tail).map(|(p, r, v)| Ev::Clock(p, r, v)).collect::<Vec<_>>()[..]);
+    }
+
+    #[test]
+    fn the_cards_load_runs_last_with_a_600_ms_pause_after_device_0x5c_and_after_the_reprogramming() {
+        let mut b = board();
+        run(&mode_with(&[], &FRAME, &LINE), ClockPart::Dcd2, &mut b, &mut port()).unwrap();
+        let ops = &b.0.ops;
+        let at = |f: &dyn Fn(u64, u64) -> bool| ops.iter().position(|o| matches!(*o, Op::IoWrite { pa, v, .. } if f(pa, v))).unwrap();
+        let flags = at(&|pa, _| pa == FLAGS_EN);
+        let card = at(&|pa, v| pa == CLOCK_LOG && v >> 16 == 3);
+        assert!(flags < card, "the flag-enable word is written before the card's first register");
+        let stalls_between = |lo: usize, hi: usize| -> u64 {
+            ops[lo..hi].iter().map(|o| match *o { Op::IoWrite { pa, v, .. } if pa == STALL_LOG => v, _ => 0 }).sum()
+        };
+        let dev5c = at(&|pa, v| pa == CLOCK_LOG && v >> 16 == 2 && v >> 8 & 0xff == 7);
+        let dev1f_6 = at(&|pa, v| pa == CLOCK_LOG && v >> 16 == 3 && v >> 8 & 0xff == 6);
+        assert_eq!(stalls_between(dev5c, dev1f_6), 600_000);
+        let last = at(&|pa, v| pa == CLOCK_LOG && v >> 16 == 4 && v >> 8 & 0xff == 0);
+        let reconfig_end = ops.iter().rposition(|o| matches!(*o, Op::IoWrite { pa, v, .. } if pa == CLOCK_LOG && v >> 16 == 3 && v >> 8 & 0xff == 3 && v & 0xff == 1)).unwrap();
+        assert_eq!(stalls_between(reconfig_end, last), 600_000);
+    }
+
+    #[test]
+    fn a_failed_check_in_the_cards_load_stops_it_and_the_set_reports_it() {
+        let blob = mode_with(&[], &FRAME, &LINE);
+        // the first write to device 0x1f (call 10, after the nine of the main part) ends the series
+        let mut p = Port { fail_at: Some(10), calls: 0 };
         assert_eq!(run(&blob, ClockPart::Dcd2, &mut board(), &mut p), Ok(false));
-        assert_eq!(p.calls, 4);
+        assert_eq!(p.calls, 10);
+        // a failed select skips its value and the series goes on: call 11 is the first select
+        let mut b = board();
+        let mut p = Port { fail_at: Some(11), calls: 0 };
+        assert_eq!(run(&blob, ClockPart::Dcd2, &mut b, &mut p), Ok(true));
+        assert_eq!(p.calls, 9 + 1051 - 1 + 8 + 2 + 4 + 7);
+        // a failed write in device 0x5c's group skips the pause and everything after it
+        let mut b = board();
+        let mut p = Port { fail_at: Some(9 + 1051 + 3), calls: 0 };
+        assert_eq!(run(&blob, ClockPart::Dcd2, &mut b, &mut p), Ok(false));
+        assert_eq!(p.calls, 9 + 1051 + 3);
     }
 
     #[test]
@@ -476,15 +626,37 @@ mod tests {
 
     #[test]
     fn a_refused_mode_and_a_port_that_cannot_program_the_clock_write_nothing() {
-        let blob = mode_with(&[(at::SYNC_MODE, -2i32 as u32)], &FRAME, &LINE);
+        let blob = mode_with(&[(at::GENLOCK_FLAG, 1)], &FRAME, &LINE);
         let mut b = board();
-        assert_eq!(run(&blob, ClockPart::Pll26, &mut b, &mut port()), Err(ModeError::Refused(Refusal::ExternalSync)));
+        assert_eq!(run(&blob, ClockPart::Pll26, &mut b, &mut port()), Err(ModeError::Refused(Refusal::Genlock)));
         let mut b2 = board();
         let ok = full();
         let m_ok = Modes::parse(&ok).unwrap().get(0).unwrap();
         assert_eq!(set_mode(&mut b2, &win(), &m_ok, ClockPart::Pll26, &mut NoClockPort), Err(ModeError::NoClockPort));
         assert!(b.0.ops.is_empty());
         assert!(b2.0.ops.is_empty());
+    }
+
+    struct Option0(Option<u8>);
+
+    impl ClockPort for Option0 {
+        const PROGRAMMABLE: bool = true;
+        fn write<B: Io + Stall>(&mut self, _b: &mut B, _p: ClockPart, _r: u8, _v: u8) -> Result<(), ClockFailed> {
+            Ok(())
+        }
+        fn read<B: Io + Stall>(&mut self, _b: &mut B, part: ClockPart, reg: u8) -> Result<u8, ClockFailed> {
+            assert_eq!((part.device(), reg), (0x1f, 0));
+            self.0.ok_or(ClockFailed)
+        }
+    }
+
+    #[test]
+    fn the_dual_channel_card_is_the_option_card_whose_register_0_ends_in_3() {
+        for (id, card, want) in [(0, Some(0x13), true), (0, Some(0x03), true), (0, Some(0x12), false), (0, None, false), (1 << 10, Some(3), false)] {
+            let mut b = board();
+            b.0.regs.insert(readback(0x2701), id);
+            assert_eq!(dual_channel_fitted(&mut b, &win(), &mut Option0(card)), want, "{id:#x} {card:?}");
+        }
     }
 
     #[test]

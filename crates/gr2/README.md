@@ -8,8 +8,9 @@ Design: [graphics-gr2](../../docs/designs/graphics-gr2.md), step 1 and the conso
   order and refuses a board with no probe word, a zero revision or back end, monitor code 6 or 14, or a flat-panel
   adapter on the I2C window (revision 4 and up). `attach` decodes the ports of a board that is already running
   without any store, for a driver that must not disturb the text console. `probe_lane` finds the
-  byte-lane rule for the byte ports through XMAP5 chip 0's address-low port; it returns `None` unless exactly one rule
-  round-trips, and the caller must then refuse the start.
+  byte-lane rule for the byte ports through XMAP5 chip 0's address-low port: byte and half-word accesses at +3 and +2 of the
+  port's word first (the host contract's advice, and what the vendor code issues), then the three word-store rules, of which exactly one
+  must round-trip; it returns `None` otherwise and the caller must refuse the start.
 - `image`: `Image::parse` checks magic, header, exact record length, terminator, record addresses and every record's
   checksum. `Checker::full` also requires one of the listed lengths and SHA-256s (the four published `hq2.bin` and
   `ge7.bin`), and `Checker::pair` that both come from one release. No microcode bytes are in the repository; the
@@ -58,7 +59,8 @@ Clock bytes, VC1 timing images and the microcode come from the user's media thro
 - The revision 4 and up start (clock, `INIT` class, monitor decode, I2C) is built from the gr2 pages and tested against our own model
   only.
 - Which byte lane the byte ports answer on from a little-endian CPU is unknown (request GR2-9); the probe finds it
-  at run time instead of assuming it.
+  at run time instead of assuming it. A word store to a port is not a neutral fallback: iris's colour table port takes a
+  word as a whole packed entry and its VC1 takes a half-word as the register value, so the narrow accesses come first.
 - The text head has no scroll by copy on the kernel's console pair.
 - The cursor's plane order (plane A is colour 0x1c01, plane B 0x1c02) is inferred. Its y register is the kernel's rule, the pointer's
   line in the picture (`cursor::Picture::line`: `max(0, y + height - 1024)`, or `max(0, y)` for the flat panel) less the hot spot plus the

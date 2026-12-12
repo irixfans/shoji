@@ -112,7 +112,7 @@ pub const TRIANGLE_WORDS: usize = 2 + 3 * 8 + 1 + 4;
 
 /// One triangle: per vertex a colour (three bytes, red first) then the float position (x, y, z in the pixel units of the
 /// quad's integer corners), one chunk. libGLcore sends the same begin, attribute, position and end words for a triangle; the
-/// depth scale z reaches the board by is unknown, so the caller leaves depth testing off.
+/// words that allocate a depth buffer are unknown (the clear depth's scale is published), so the caller leaves depth testing off.
 pub fn triangle<S: Sink>(s: &mut S, xyz: [[f32; 3]; 3], rgb: [[u8; 3]; 3]) {
     let mut b = Buf::<TRIANGLE_WORDS>::new();
     b.extend(&[CMD_PRIM_BEGIN, TRIANGLES]);

@@ -11,10 +11,10 @@ The IOC3's Ethernet MAC: descriptor rings, transmit and receive, the address fil
 - The host tests run against a software IOC3 built from those two drivers. They show the driver keeps to that protocol, not that the chip does.
 - The OrigiNT design says the IOC3's DMA needs the Bridge swap bits set. Hardware behaviour is not checked.
 
-**One-wire address part.** `onewire` reads the station address from the part behind the MicroLAN register: Skip ROM,
+**One-wire address part.** `onewire` reads the station address from the part behind the MicroLAN register: a Search ROM walk, Match ROM on the first part of an accepted family (0x09, 0x89, 0x91) whose page holds an address,
 Read Memory with CRC for page 0, the address reversed in bytes 5 to 10 and the embedded CRC-16 checked, as Linux's
 `sgi_w1`, `w1_ds250x` and `ioc3-eth` do (software expectation; Launcher `docs/datasheets/ioc3.md` records the same
-framing and 40 of 40 captured Origin 200 buses carrying this part). A bus with several parts is not handled. The tests
+framing and 40 of 40 captured Origin 200 buses carrying this part). The Octane's bus carries three parts, so Skip ROM is never sent. The tests
 run against a software master and part, so they show the read keeps to that protocol, not that the chip does.
 
 **Sources.** OpenBSD `iec(4)` (BSD licence) and Linux's `ioc3-eth`.

@@ -87,8 +87,6 @@ const TCSR_FULL: u32 = 17 << 16 | 11 << 8 | 21;
 /// A produce index write takes effect only with this bit.
 const PIR_SET: u32 = 0x8000_0000;
 const TCIR_IDLE: u32 = 0x8000_0000;
-/// Bit 0 of the transmit ring base selects the 128-entry ring (IRIX sets it); clear, the ring is shorter.
-const TBR_LARGE_RING: u32 = 1;
 const SEED: u32 = 0x4d69_6f64;
 const GPCR_PHY_RESET: u32 = 0x20;
 
@@ -447,7 +445,8 @@ impl<B: Bus> Nic<B> {
         self.hang_mark = None;
         let (rb, tb) = (self.bus(RX_PTRS), self.bus(TX_DESCS));
         self.wr(reg::TBR_H, 0);
-        self.wr(reg::TBR_L, tb | TBR_LARGE_RING);
+        // ring-size bit clear: 128 descriptors; set, the chip walks 512 and runs past our 16 KiB ring
+        self.wr(reg::TBR_L, tb);
         self.wr(reg::TCIR, 0);
         self.wr(reg::TPIR, 0);
         let _ = self.rd(reg::TCIR);

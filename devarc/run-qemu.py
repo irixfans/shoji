@@ -235,13 +235,20 @@ class Console:
         monitor(self.mon, f"mouse_button {mask}")
 
 
-def switch_little(mon):
+def wait_for_monitor(mon, proc, tries=100):
+    """Wait for QEMU's monitor socket; a QEMU that quit instead (a stale socket file answers with a refusal) ends the run with its status."""
+    for _ in range(tries):
+        if proc is not None and proc.poll() is not None:
+            sys.exit(f"run-qemu: QEMU exited with status {proc.returncode} before its monitor was up")
+        if os.path.exists(mon):
+            return
+        time.sleep(0.1)
+
+
+def switch_little(mon, proc=None):
     """Restart every CPU little-endian at the reset vector, then run: the stage in flash is
     little-endian code, so the machine is held (-S) until the order is set."""
-    for _ in range(100):
-        if os.path.exists(mon):
-            break
-        time.sleep(0.1)
+    wait_for_monitor(mon, proc)
     monitor(mon, "qom-set /machine x-cpu-byte-order little")
     for _ in range(100):
         if "little" in monitor(mon, "qom-get /machine x-cpu-byte-order"):
@@ -281,7 +288,8 @@ def check_stop(mon):
         w["pos"] = f.tell()
     if STOP_TEXT in new:
         print(f"run-qemu: the guest bug-checked; saving {w['size']:#x} bytes of RAM to {w['dump']}", file=sys.stderr)
-        monitor(mon, f"pmemsave 0 {w['size']} {w['dump']}")
+        # quoted: unquoted, the monitor reads the path's leading "/" as a division of the size
+        monitor(mon, f"pmemsave 0 {w['size']} \"{w['dump']}\"")
         raise GuestStopped(w["dump"])
 
 
@@ -340,6 +348,11 @@ def prelude(conn, log, steps, mon, stage_path=None, board="ip35prom"):
             raise SystemExit(f"run-qemu: unknown prelude step {step!r}")
 
 
+def ip35_cpu(machine):
+    """The processor a QEMU IP35 machine takes: the IP53 products accept only the R16000, the Origin 300 and the Fuel the R14000."""
+    return "R16000" if machine.split(",")[0] in ("origin350", "onyx350", "tezro") else "R14000"
+
+
 def main():
     board, qemu, flash, disk, log = sys.argv[1:6]
     secs = float(sys.argv[6]) if len(sys.argv) > 6 else 60
@@ -382,9 +395,17 @@ def main():
         elif board == "ip35":
             full = f"{d}/flash-full.bin"
             open(full, "wb").write(open(flash, "rb").read().ljust(IP35_PROM_BYTES, b"\xff"))
-            cmd = [qemu, "-M", os.environ.get("DEVARC_MACHINE", "origin300"), "-cpu", cpu or "R14000",
+            machine = os.environ.get("DEVARC_MACHINE", "origin300")
+            stores = []
+            if os.environ.get("DEVARC_NVRAM"):
+                # the IO9 machines refuse to start without their Timekeeper stores, flash or no flash
+                for name in ("nvram0", "nvram0-clock"):
+                    shutil.copyfile(f"{os.environ['DEVARC_NVRAM']}/{name}.raw", f"{d}/{name}.raw")
+                    stores += ["-blockdev", f"driver=file,filename={d}/{name}.raw,node-name={name}"]
+                machine += ",nvram0=nvram0,nvram0-clock=nvram0-clock"
+            cmd = [qemu, "-M", machine, "-cpu", cpu or ip35_cpu(machine),
                    "-m", os.environ.get("DEVARC_MEM", "512M"), "-smp", os.environ.get("DEVARC_SMP", "2"),
-                   "-bios", full, "-S"]
+                   *stores, "-bios", full, "-S"]
         else:
             machine = os.environ.get("DEVARC_MACHINE", "origin200")  # or origin2000
             cmd = [qemu, "-M", machine, "-m", os.environ.get("DEVARC_MEM", "128M"), "-smp", os.environ.get("DEVARC_SMP", "1"),
@@ -424,7 +445,7 @@ def main():
         rec = videorec().start("qmp", f"{d}/qmp", log) if os.environ.get("DEVARC_VIDEO") else None
         try:
             if board in ("ip27", "ip35", "ip30"):
-                switch_little(mon)
+                switch_little(mon, p)
             if board in ("ip27prom", "ip35prom") or (board == "o2" and os.environ.get("DEVARC_PRELUDE")):
                 import socket
                 for _ in range(100):

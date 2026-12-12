@@ -13,7 +13,7 @@ set -eu
 out=$1
 iso=$2
 inst=${3:-}
-engine=${CONTAINER_ENGINE:-podman}
+engine=${CONTAINER_ENGINE:-$(dirname "$0")/../tools/toolchain/engine}
 mkdir -p "$out"
 $engine run --rm --memory 4g -v "$out":/out -v "$iso":/iso.iso:ro \
   ${inst:+-v "$inst":/inst.raw:ro} -e INST="${inst:+yes}" \

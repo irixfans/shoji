@@ -37,7 +37,7 @@ class StopDump(unittest.TestCase):
         self.write(b"*** STOP: 0x0000000A (0x00000000,0x00000002,0x00000000,0x804F96CC)\n")
         with self.assertRaises(run_qemu.GuestStopped):
             run_qemu.check_stop("mon")
-        self.assertEqual(self.sent, ["pmemsave 0 134217728 /o/stop-ram.raw"])
+        self.assertEqual(self.sent, ['pmemsave 0 134217728 "/o/stop-ram.raw"'])
 
     def test_a_stop_line_split_across_two_reads_is_still_seen(self):
         self.watch()

@@ -6,7 +6,8 @@ use core::ffi::c_void;
 use gl_core::icd::{register_geometry, HeadInfo, ProcessHeap};
 use gl_core::span::SpanRaster;
 use gl_core::{CpuPath, GeomState, GeomVertex, Geometry, Gl, PixelOp};
-use kona::glsub::{CREATE, DELETE, DONE, SUBMIT};
+use kona::glsub::{window_body, CREATE, DELETE, DONE, SUBMIT, WINDOW, WINDOW_DOUBLE};
+use kona::window::Rect;
 use kona_gl::{Buffers, Config, Handle, TokenGeometry};
 
 use crate::submit::bodies;
@@ -14,6 +15,9 @@ use crate::submit::bodies;
 extern "C" {
     fn ExtEscape(hdc: *mut c_void, esc: i32, cbin: i32, pin: *const u8, cbout: i32, pout: *mut u8) -> i32;
     fn GetPixelFormat(hdc: *mut c_void) -> i32;
+    fn WindowFromDC(hdc: *mut c_void) -> *mut c_void;
+    fn GetClientRect(hwnd: *mut c_void, r: *mut [i32; 4]) -> i32;
+    fn ClientToScreen(hwnd: *mut c_void, p: *mut [i32; 2]) -> i32;
 }
 
 #[global_allocator]
@@ -32,6 +36,9 @@ struct Board {
     handle: Handle,
     hdc: *mut c_void,
     ctx: u32,
+    /// Whether the window's pixel format is double-buffered, and the window as the display driver was last told.
+    double: bool,
+    told: Option<Rect>,
 }
 
 impl Board {
@@ -44,7 +51,26 @@ impl Board {
         ExtEscape(self.hdc, OPENGL_CMD, b.len() as i32, b.as_ptr(), 0, core::ptr::null_mut())
     }
 
+    /// Tells the display driver where the window is, when it moved or changed size since the last time: it paints the window's display ID
+    /// and the next switch-in sends the pipe the clip.
+    unsafe fn place(&mut self) {
+        let hwnd = WindowFromDC(self.hdc);
+        let (mut r, mut o) = ([0i32; 4], [0i32; 2]);
+        if hwnd.is_null() || GetClientRect(hwnd, &mut r) == 0 || ClientToScreen(hwnd, &mut o) == 0 {
+            return;
+        }
+        let at = Rect { x: o[0], y: o[1], w: (r[2] - r[0]).max(1) as u32, h: (r[3] - r[1]).max(1) as u32 };
+        if self.told == Some(at) {
+            return;
+        }
+        let body = window_body(self.ctx, at, if self.double { WINDOW_DOUBLE } else { 0 });
+        if self.escape(WINDOW, &body) == DONE {
+            self.told = Some(at);
+        }
+    }
+
     fn submit(&mut self) {
+        unsafe { self.place() };
         let words: Vec<u32> = self.handle.take_words();
         let wants_finish = self.handle.take_finish();
         // a run the check refuses is dropped whole, and so is what follows a run the display driver refuses
@@ -92,7 +118,9 @@ impl Geometry for Board {
 
     fn make_current(&mut self, hdc: *mut c_void, st: &GeomState) {
         self.hdc = hdc;
+        self.told = None;
         self.be.make_current(hdc, st);
+        unsafe { self.place() };
     }
 
     fn flush(&mut self) {
@@ -116,9 +144,11 @@ impl Geometry for Board {
 /// A new context takes the pipe if the display driver gives it an id, and otherwise draws on the CPU path.
 unsafe fn attach(hdc: *mut c_void, gl: &mut Gl<SpanRaster>) {
     // the pixel format the window was set to says which buffers the pipe is told to configure; a format we do not list sends none
-    let buffers = kona::visual::words(GetPixelFormat(hdc)).map_or(Buffers::Omitted, Buffers::Config);
+    let format = GetPixelFormat(hdc);
+    let buffers = kona::visual::words(format).map_or(Buffers::Omitted, Buffers::Config);
+    let double = kona::visual::words(format).is_some_and(|w| w[3] == 1);
     let (be, handle) = TokenGeometry::new(Config { buffers });
-    let mut board = Board { be, handle, hdc, ctx: 0 };
+    let mut board = Board { be, handle, hdc, ctx: 0, double, told: None };
     let id = board.escape(CREATE, &[]);
     if id <= 0 {
         return;

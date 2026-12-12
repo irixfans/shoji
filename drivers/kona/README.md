@@ -31,6 +31,8 @@ reads it from is unverified), else `\SystemRoot\System32`. A missing or refused 
 the caller keeps memory. No frame buffer to map, no palette, no pointer (the DLL draws its own into its mirror), no interrupt
 (`HwInterrupt` is none, the video interrupt is not routed).
 
+**Start-up.** A pipe whose firmware loaded gets the start-up packets here, with one contiguous block of pinned memory (event page, the desktop's context and four GL contexts) named to the pipe by map RAM runs and the physical form; `IOCTL_START` returns that record (`kona::pool::StartReply`) to the display driver. A start-up that fails fails the adapter.
+
 **Private requests.** `IOCTL_REGS` returns the window's address, the lane rule, `SYS_END` and the map RAM entry count (`kona::gdi::RegsReply`);
 `IOCTL_SAY` prints a line on the HAL's console; `IOCTL_STOP_BLOCK` returns the address and length of the STOP block that `kona.dll` keeps the writer's
 accounting in. `HwResetHw` is the HAL's hand-over: it reads that block and pads the open command (`kona::stop::take_back`), or sends the

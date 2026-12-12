@@ -21,6 +21,11 @@ source = "cmdlines.txt"
 dest = "$OEM$/AUTOLOGN.INF"
 source = "inf/autologn.inf"
 
+# Keeps the first-logon Welcome box away: Explorer starts the Run values only after it closes.
+[[file]]
+dest = "$OEM$/WELCOME.INF"
+source = "inf/welcome.inf"
+
 # The Cad Duo's PS/2 keyboard and mouse. Text mode gives the service the pointer entry's group, and inf/kbdport.inf sets Keyboard Port.
 [[driver]]
 name = "ioc3kbd"

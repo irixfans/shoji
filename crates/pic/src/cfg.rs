@@ -50,11 +50,13 @@ impl Head {
     }
 }
 
-/// Where the stage places the BARs of head 0's onboard devices, a megabyte each so a window serves one. The firmware that ran
-/// before the stage leaves them unset, and a driver reads the BAR from configuration space.
+/// Where the stage places the BARs of head 0's onboard devices. A head has four device windows, and a miniport that maps the
+/// legacy VGA aperture and ports takes two of them, so the disk and the ethernet share the low megabyte with that aperture
+/// (below it, 64 KiB each) and only the console has a megabyte of its own. The firmware that ran before the stage leaves them
+/// unset, and a driver reads the BAR from configuration space.
 pub const IOC4_BAR0: u32 = 0x1000_0000;
-pub const ISP12160_BAR1: u32 = 0x1020_0000;
-pub const BCM5701_BAR0: u32 = 0x1040_0000;
+pub const ISP12160_BAR1: u32 = 0x0001_0000;
+pub const BCM5701_BAR0: u32 = 0x0002_0000;
 
 /// A BAR the stage sets: its configuration register and bus address.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

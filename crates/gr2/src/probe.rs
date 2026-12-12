@@ -1,8 +1,8 @@
 //! The board probe and the byte-lane probe. The probe follows the kernel's order: ports, the I2C probe (revision 4
 //! and up), engine probe, HQ2 program counter, GE7 revision, then the monitor test.
-use crate::Window;
+use crate::{Lane, Window};
 use gr2_defs::{clock, ge7, hq2, xmap5};
-use mmio::{Io, Lane};
+use mmio::Io;
 
 pub const GE_SLOT_BASE: u64 = 0x68000;
 pub const GE_SLOT_STRIDE: u64 = 0x400;
@@ -162,18 +162,25 @@ fn engines<B: Io>(win: &Window, b: &mut B) -> u8 {
     n
 }
 
-/// Finds which byte-lane rule a little-endian CPU needs for the byte ports: for each rule, write a
-/// distinctive byte to XMAP5 chip 0's address-low port and read it back through the same rule. Exactly one
-/// rule may stick; none or several settle nothing and the caller must refuse the start. Leaves the port 0.
+/// Finds how a little-endian CPU reaches the byte ports: for each rule, write a distinctive byte to XMAP5 chip 0's
+/// address-low port and read it back the same way. Byte accesses at the lane-equivalent address come first, as the host
+/// contract advises, and decide alone when they stick; otherwise exactly one word-store rule may stick, and none or
+/// several settle nothing, so the caller must refuse the start. Leaves the port 0.
 pub fn probe_lane<B: Io>(base: u64, b: &mut B) -> Option<Lane> {
-    let mut found = None;
-    for lane in [Lane::Through, Lane::Xor4, Lane::Reversed] {
+    let sticks = |b: &mut B, lane| {
         let win = Window { base, lane };
         win.port_wr(b, LANE_PORT, 0);
         win.port_wr(b, LANE_PORT, LANE_PATTERN);
         let stuck = win.port_rd(b, LANE_PORT) == LANE_PATTERN;
         win.port_wr(b, LANE_PORT, 0);
-        if stuck {
+        stuck
+    };
+    if sticks(b, Lane::Narrow) {
+        return Some(Lane::Narrow);
+    }
+    let mut found = None;
+    for lane in [Lane::Through, Lane::Xor4, Lane::Reversed] {
+        if sticks(b, lane) {
             if found.is_some() {
                 return None;
             }
@@ -352,23 +359,26 @@ mod tests {
         assert!(m.log.iter().all(|e| e.1 != 0x6c1e0));
     }
 
-    /// A byte port that only the true rule reaches: the model decodes raw accesses as `truth` issues them.
+    /// A byte port that only the true rule reaches: the model decodes raw accesses as `truth` issues them. A narrow
+    /// board answers a byte at +3 of the port's word and nothing else.
     struct LaneBoard {
         truth: Lane,
         reg: u8,
     }
 
     impl Io for LaneBoard {
-        fn io_read(&mut self, pa: u64, _: u8) -> u64 {
-            if pa == self.truth.addr(0x6c110, 4) {
-                self.truth.wire32((self.reg as u32) << 24) as u64
-            } else {
-                0
+        fn io_read(&mut self, pa: u64, bytes: u8) -> u64 {
+            match self.truth.word() {
+                Some(w) if bytes == 4 && pa == w.addr(0x6c110, 4) => w.wire32((self.reg as u32) << 24) as u64,
+                None if bytes == 1 && pa == 0x6c113 => self.reg as u64,
+                _ => 0,
             }
         }
-        fn io_write(&mut self, pa: u64, _: u8, v: u64) {
-            if pa == self.truth.addr(0x6c110, 4) {
-                self.reg = (self.truth.wire32(v as u32) >> 24) as u8;
+        fn io_write(&mut self, pa: u64, bytes: u8, v: u64) {
+            match self.truth.word() {
+                Some(w) if bytes == 4 && pa == w.addr(0x6c110, 4) => self.reg = (w.wire32(v as u32) >> 24) as u8,
+                None if bytes == 1 && pa == 0x6c113 => self.reg = v as u8,
+                _ => {}
             }
         }
         fn sync(&mut self) {}
@@ -376,7 +386,7 @@ mod tests {
 
     #[test]
     fn the_lane_probe_finds_the_one_rule_that_sticks() {
-        for truth in [Lane::Through, Lane::Xor4, Lane::Reversed] {
+        for truth in [Lane::Narrow, Lane::Through, Lane::Xor4, Lane::Reversed] {
             let mut b = LaneBoard { truth, reg: 0 };
             assert_eq!(probe_lane(0, &mut b), Some(truth));
             assert_eq!(b.reg, 0, "the port is left 0");
@@ -384,7 +394,23 @@ mod tests {
     }
 
     #[test]
-    fn the_lane_probe_refuses_when_nothing_or_everything_sticks() {
+    fn byte_accesses_at_the_lane_equivalent_address_win_over_word_stores_when_both_stick() {
+        // a board that holds a byte wherever it is stored answers every rule
+        struct Echo(u8);
+        impl Io for Echo {
+            fn io_read(&mut self, _: u64, bytes: u8) -> u64 {
+                if bytes == 4 { (self.0 as u64) << 24 } else { self.0 as u64 }
+            }
+            fn io_write(&mut self, _: u64, bytes: u8, v: u64) {
+                self.0 = if bytes == 4 { (v >> 24) as u8 } else { v as u8 };
+            }
+            fn sync(&mut self) {}
+        }
+        assert_eq!(probe_lane(0, &mut Echo(0)), Some(Lane::Narrow));
+    }
+
+    #[test]
+    fn the_lane_probe_refuses_when_nothing_sticks() {
         struct Dead;
         impl Io for Dead {
             fn io_read(&mut self, _: u64, _: u8) -> u64 {
@@ -394,8 +420,15 @@ mod tests {
             fn sync(&mut self) {}
         }
         assert_eq!(probe_lane(0, &mut Dead), None);
-        // a plain register file answers every rule's own write, so it settles nothing
+    }
+
+    #[test]
+    fn the_narrow_ports_are_reached_with_byte_and_half_word_accesses_at_plus_3_and_plus_2() {
         let mut r = mmio::rec::Recorder::new();
-        assert_eq!(probe_lane(0, &mut r), None);
+        let win = Window { base: 0x1f00_0000, lane: Lane::Narrow };
+        win.port_wr(&mut r, 0x6c110, 0x5a);
+        win.port16_wr(&mut r, 0x6c048, 0x1234);
+        use mmio::rec::Op;
+        assert_eq!(r.ops, [Op::IoWrite { pa: 0x1f06_c113, bytes: 1, v: 0x5a }, Op::IoWrite { pa: 0x1f06_c04a, bytes: 2, v: 0x1234 }]);
     }
 }

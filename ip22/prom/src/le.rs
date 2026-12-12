@@ -1,7 +1,9 @@
-//! The little-endian reset path of the Indy and Indigo2 (feature `nt-handover`): it places the RAM banks at physical 0, refuses a memory
-//! controller that holds none, and hands over to the layer (`handover.rs`). It cannot bring the controller up from reset (README.md).
+//! The little-endian reset path of the Indy and Indigo2 (feature `nt-handover`): it brings the memory controller up from reset
+//! (`mcinit.rs`), places the RAM banks at physical 0 and hands over to the layer (`handover.rs`).
 use core::arch::{asm, global_asm};
 use core::ptr::{read_volatile, write_volatile};
+
+use crate::{mcinit, newport};
 
 /// Uncached RAM and flash windows.
 pub const KSEG1: u32 = 0xa000_0000;
@@ -67,14 +69,125 @@ global_asm!(
     "  or $10, $10, $11",
     "  sw $10, 0($4)",
     "  sync",
+    // The MC up from reset, one leaf phase per call (no stack yet; mcinit::bring_up is the same sequence). State lives in $16-$23
+    // and $30; a failed DMA clear restarts the probe.
+    "  jal mc_init",
+    "  nop",
+    "mc_again:",
+    "  jal mc_start",
+    "  nop",
+    "  move $16, $2",
+    "  move $17, $zero",
+    "  move $20, $zero",
+    "mc_bank:",
+    "  move $4, $20",
+    "  jal mc_lane",
+    "  move $5, $16",
+    "  bnez $2, mc_bank_next",
+    "  move $30, $2",
+    "  jal mc_wrap",
+    "  move $4, $16",
+    "  move $30, $3",
+    "  move $4, $20",
+    "  move $5, $16",
+    "  jal mc_sub_bank",
+    "  move $6, $2",
+    "  move $21, $2",
+    "  srl $22, $21, 1",
+    "  move $23, $zero",
+    "mc_pass:",
+    "  move $4, $23",
+    "  jal mc_data_fill",
+    "  move $5, $22",
+    "  move $18, $22",
+    "mc_group:",
+    "  addiu $19, $zero, 4",
+    "mc_word:",
+    "  addiu $19, $19, -1",
+    "  move $4, $18",
+    "  move $5, $19",
+    "  move $6, $23",
+    "  jal mc_data_word",
+    "  move $7, $22",
+    "  bnez $2, mc_data_failed",
+    "  nop",
+    "  bnez $19, mc_word",
+    "  nop",
+    "  beqz $18, mc_group_end",
+    "  nop",
+    "  b mc_group",
+    "  move $18, $zero",
+    "mc_group_end:",
+    "  bnez $23, mc_data_passed",
+    "  nop",
+    "  b mc_pass",
+    "  nor $23, $zero, $zero",
+    "mc_data_passed:",
+    "  b mc_bank_end",
+    "  addiu $5, $zero, 1",
+    "mc_data_failed:",
+    "  move $5, $zero",
+    "mc_bank_end:",
+    "  jal mc_bank_done",
+    "  move $4, $20",
+    "mc_bank_next:",
+    "  srl $2, $30, 12",
+    "  sll $3, $20, 2",
+    "  sllv $2, $2, $3",
+    "  or $17, $17, $2",
+    "  addiu $20, $20, 1",
+    "  sltiu $2, $20, 4",
+    "  bnez $2, mc_bank",
+    "  nop",
+    "  jal mc_place_start",
+    "  move $4, $16",
+    "  move $22, $2",
+    "  addiu $21, $zero, 32",
+    "mc_count:",
+    "  move $20, $zero",
+    "mc_place:",
+    "  move $4, $20",
+    "  move $5, $21",
+    "  move $6, $16",
+    "  jal mc_place_bank",
+    "  move $7, $22",
+    "  move $22, $2",
+    "  addiu $20, $20, 1",
+    "  sltiu $2, $20, 4",
+    "  bnez $2, mc_place",
+    "  nop",
+    "  srl $21, $21, 1",
+    "  bnez $21, mc_count",
+    "  nop",
+    "  move $4, $16",
+    "  jal mc_place_totals",
+    "  move $5, $22",
+    "  move $18, $2",
+    "  move $19, $3",
+    "  move $4, $16",
+    "  move $5, $18",
+    "  move $6, $19",
+    "  jal mc_check",
+    "  move $7, $17",
+    "  bnez $2, halt",
+    "  nop",
+    "  jal mc_address_test",
+    "  move $4, $18",
+    "  bnez $2, halt",
+    "  nop",
+    "  move $4, $18",
+    "  jal mc_clear",
+    "  move $5, $19",
+    "  bnez $2, mc_again",
+    "  nop",
+    "  jal mc_finish",
+    "  move $4, $16",
+    // The hand-over places and records banks in 4 MiB units; revision 5 and later count 16 MiB (never seen on an Indy).
+    "  sltiu $2, $16, 5",
+    "  beqz $2, refuse_units",
+    "  lui $4, 0xbfa0",
     "  lw $5, {memcfg0}($4)",
     "  lw $6, {memcfg1}($4)",
-    // No valid bank: the controller was not brought up for RAM, which this image cannot do (unknown: the sizing sequence).
-    "  or $7, $5, $6",
-    "  lui $8, 0x2000",
-    "  ori $8, $8, 0x2000",
-    "  and $7, $7, $8",
-    "  beqz $7, refuse_cold",
     "  move $10, $zero",
     "  srl $14, $5, 16",
     "  PLACE",
@@ -104,11 +217,14 @@ global_asm!(
     "  lui $29, 0xa006",
     "  j nt_boot",
     "  nop",
-    // The two refusals print from flash with registers only: with no RAM there is no stack.
-    "refuse_cold:",
-    "  lui $4, %hi(cold_text)",
+    "halt:",
+    "  b halt",
+    "  nop",
+    // This refusal prints from flash with registers only: the banks it moves are the RAM, so there is no stack.
+    "refuse_units:",
+    "  lui $4, %hi(units_text)",
     "  b refuse",
-    "  addiu $4, $4, %lo(cold_text)",
+    "  addiu $4, $4, %lo(units_text)",
     "refuse_base:",
     "  lui $4, %hi(base_text)",
     "  addiu $4, $4, %lo(base_text)",
@@ -132,8 +248,8 @@ global_asm!(
     "3: b 3b",
     "  nop",
     ".section .rodata",
-    "cold_text:",
-    "  .asciz \"\\nshoji PROM: the memory controller holds no RAM bank: bringing it up from reset is unknown, halted\\n\"",
+    "units_text:",
+    "  .asciz \"\\nshoji PROM: memory controller revision 5 or later: its 16 MiB bank units are not handed over, halted\\n\"",
     "base_text:",
     "  .asciz \"\\nshoji PROM: the memory controller kept its bank bases: RAM is not at physical 0, halted\\n\"",
     ".section .text.exc200,\"ax\"",
@@ -153,6 +269,252 @@ global_asm!(
     memcfg0 = const MEMCFG0,
     memcfg1 = const MEMCFG1,
 );
+
+/// The board as `mcinit` reaches it: every access one volatile word, the TLB and caches through CP0 and `cache`.
+struct Cpu;
+
+impl mcinit::Hw for Cpu {
+    #[inline(always)]
+    fn config(&mut self) -> u32 {
+        let v: u32;
+        unsafe { asm!("mfc0 {0}, $16", out(reg) v, options(nomem, nostack)) };
+        v
+    }
+    #[inline(always)]
+    fn mc_read(&mut self, off: u32) -> u32 {
+        unsafe { read_volatile((MC + off) as *const u32) }
+    }
+    #[inline(always)]
+    fn mc_write(&mut self, off: u32, v: u32) {
+        unsafe { write_volatile((MC + off) as *mut u32, v) }
+    }
+    #[inline(always)]
+    fn hpc3_load(&mut self) {
+        unsafe { read_volatile(0xbfbb_0000 as *const u32) };
+    }
+    #[inline(always)]
+    fn map_window(&mut self, entries: u32) {
+        // Uncached (C = 2), dirty, valid, global; two 16 MiB pages a pair. PageMask 16 MiB.
+        let mut i = 0;
+        while i < entries {
+            let hi = WINDOW + i * 0x200_0000;
+            let lo0 = (hi >> 6) | 0x17;
+            tlb_write(i, 0x01ff_e000, hi, lo0, lo0 + 0x4_0000);
+            i += 1;
+        }
+    }
+    #[inline(always)]
+    fn unmap_window(&mut self, entries: u32) {
+        let mut i = 0;
+        while i < entries {
+            tlb_write(i, 0, 0x8000_0000 + i * 0x2000, 0, 0);
+            i += 1;
+        }
+    }
+    #[inline(always)]
+    fn win_read(&mut self, off: u32) -> u32 {
+        unsafe { read_volatile((WINDOW + off) as *const u32) }
+    }
+    #[inline(always)]
+    fn win_write(&mut self, off: u32, v: u32) {
+        unsafe { write_volatile((WINDOW + off) as *mut u32, v) }
+    }
+    #[inline(always)]
+    fn low_read(&mut self, off: u32) -> u32 {
+        unsafe { read_volatile((KSEG1 + LOW + off) as *const u32) }
+    }
+    #[inline(always)]
+    fn low_write(&mut self, off: u32, v: u32) {
+        unsafe { write_volatile((KSEG1 + LOW + off) as *mut u32, v) }
+    }
+    #[inline(always)]
+    fn tag_caches(&mut self) {
+        // Index Store Tag with zero tags: primary data, primary instruction and secondary at 0x88020000, then the secondary alone at each
+        // doubled offset to 0x88400000.
+        unsafe {
+            asm!(".set push", ".set noreorder", ".set noat", "mtc0 $zero, $28", "mtc0 $zero, $29", "nop", "nop", "nop", ".set pop", options(nostack));
+            let a = 0x8802_0000u32;
+            asm!(".set push", ".set noreorder", ".set noat", "cache 0x09, 0({a})", "cache 0x08, 0({a})", "cache 0x0b, 0({a})", ".set pop", a = in(reg) a, options(nostack));
+            let mut o = 0x4_0000u32;
+            while o <= 0x40_0000 {
+                asm!(".set push", ".set noreorder", ".set noat", "cache 0x0b, 0({a})", ".set pop", a = in(reg) 0x8800_0000 + o, options(nostack));
+                o <<= 1;
+            }
+        }
+    }
+    #[inline(always)]
+    fn say(&mut self, text: &str) {
+        console_ready();
+        for b in text.bytes() {
+            put(b);
+        }
+    }
+    #[inline(always)]
+    fn say_hex(&mut self, v: u32) {
+        console_ready();
+        hex(v);
+    }
+}
+
+/// Newport is the first REX3 (physical 0x1f0f0000) and the IOC's system ID register sits beside the console's SCC.
+const REX3: u32 = 0xbf0f_0000;
+const IOC_ID: u32 = 0xbfbd_9858;
+
+impl newport::Hw for Cpu {
+    fn mc_read(&mut self, off: u32) -> u32 {
+        unsafe { read_volatile((MC + off) as *const u32) }
+    }
+    fn mc_write(&mut self, off: u32, v: u32) {
+        unsafe { write_volatile((MC + off) as *mut u32, v) }
+    }
+    fn ioc_id(&mut self) -> u8 {
+        unsafe { read_volatile(IOC_ID as *const u8) }
+    }
+    fn rex_read(&mut self, off: u32) -> u32 {
+        unsafe { read_volatile((REX3 + off) as *const u32) }
+    }
+    fn rex_write(&mut self, off: u32, v: u32) {
+        unsafe { write_volatile((REX3 + off) as *mut u32, v) }
+    }
+    fn flash_byte(&mut self, off: u32) -> u8 {
+        flash_byte(off)
+    }
+    fn say(&mut self, text: &str) {
+        console_ready();
+        for b in text.bytes() {
+            put(b);
+        }
+    }
+    fn say_hex(&mut self, v: u32) {
+        console_ready();
+        hex(v);
+    }
+    fn say_dec(&mut self, mut v: u32) {
+        let mut digits = [0u8; 10];
+        let mut i = digits.len();
+        loop {
+            i -= 1;
+            digits[i] = b'0' + (v % 10) as u8;
+            v /= 10;
+            if v == 0 {
+                break;
+            }
+        }
+        console_ready();
+        for d in &digits[i..] {
+            put(*d);
+        }
+    }
+}
+
+/// The uncached window the bank probe uses, mapped by TLB from physical 0x20000000, and the low RAM window's physical base.
+const WINDOW: u32 = 0x2000_0000;
+const LOW: u32 = 0x0800_0000;
+
+/// One TLB entry through CP0, with the hazard cycles a R4000 needs around `tlbwi`.
+#[inline(always)]
+fn tlb_write(index: u32, mask: u32, hi: u32, lo0: u32, lo1: u32) {
+    unsafe {
+        asm!(
+            ".set push", ".set noreorder", ".set noat",
+            "mtc0 {index}, $0", "mtc0 {mask}, $5", "mtc0 {hi}, $10", "mtc0 {lo0}, $2", "mtc0 {lo1}, $3",
+            "nop", "nop", "nop", "tlbwi", "nop", "nop", "nop",
+            ".set pop",
+            index = in(reg) index, mask = in(reg) mask, hi = in(reg) hi, lo0 = in(reg) lo0, lo1 = in(reg) lo1,
+            options(nostack)
+        )
+    };
+}
+
+/// The console channel's transmitter on, as the old refusal path did it.
+#[inline(always)]
+fn console_ready() {
+    unsafe {
+        write_volatile(SCC_B as *mut u8, 5);
+        write_volatile(SCC_B as *mut u8, 0x68);
+    }
+}
+
+// The bring-up phases `reset_main` calls in the page's order, state in its saved registers. Each is a leaf with no stack, since there
+// is no RAM until the DMA clear has run; the smoke test runs the reset path with SP at zero, so a phase that spills fails there.
+#[unsafe(no_mangle)]
+extern "C" fn mc_init() {
+    mcinit::init(&mut Cpu)
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn mc_start() -> u32 {
+    mcinit::start(&mut Cpu)
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn mc_lane(bank: u32, rev: u32) -> u32 {
+    mcinit::lane_test(&mut Cpu, bank, rev)
+}
+
+/// The wrap distance in `$2` and the lane flags a partial wrap found in `$3`.
+#[unsafe(no_mangle)]
+extern "C" fn mc_wrap(rev: u32) -> u64 {
+    let (dist, flags) = mcinit::wrap(&mut Cpu, rev);
+    u64::from(dist) | u64::from(flags) << 32
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn mc_sub_bank(bank: u32, rev: u32, dist: u32) -> u32 {
+    mcinit::sub_bank(&mut Cpu, bank, rev, dist)
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn mc_data_fill(fill: u32, mid: u32) {
+    mcinit::data_fill(&mut Cpu, fill, mid)
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn mc_data_word(at: u32, word: u32, fill: u32, mid: u32) -> u32 {
+    mcinit::data_word(&mut Cpu, at, word, fill, mid)
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn mc_bank_done(bank: u32, passed: u32) {
+    mcinit::bank_done(&mut Cpu, bank, passed)
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn mc_place_start(rev: u32) -> u32 {
+    mcinit::place_start(rev)
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn mc_place_bank(bank: u32, count: u32, rev: u32, next: u32) -> u32 {
+    mcinit::place_bank(&mut Cpu, bank, count, rev, next)
+}
+
+/// The low window's bytes in `$2` and the high window's in `$3`.
+#[unsafe(no_mangle)]
+extern "C" fn mc_place_totals(rev: u32, next: u32) -> u64 {
+    let (low, high) = mcinit::place_totals(rev, next);
+    u64::from(low) | u64::from(high) << 32
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn mc_check(rev: u32, low: u32, high: u32, lanes: u32) -> u32 {
+    mcinit::check(&mut Cpu, rev, low, high, lanes)
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn mc_address_test(low: u32) -> u32 {
+    mcinit::address_test(&mut Cpu, low)
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn mc_clear(low: u32, high: u32) -> u32 {
+    mcinit::clear(&mut Cpu, low, high)
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn mc_finish(rev: u32) {
+    mcinit::finish(&mut Cpu, rev)
+}
 
 /// The four bank words as the reset path left them, in bank order.
 pub fn bank_words() -> [u16; 4] {
@@ -211,6 +573,7 @@ extern "C" fn nt_boot() -> ! {
         write_volatile(SCC_B as *mut u8, 5);
         write_volatile(SCC_B as *mut u8, 0x68);
     }
+    newport::init(&mut Cpu);
     say(b"\nshoji PROM (Indy, little-endian): handing over to the ARC layer\n\0");
     crate::handover::enter_layer();
     say(b"halted\n\0");

@@ -43,5 +43,5 @@ if segment:
 script = ("cargo build --profile firmware -p firmware --target targets/mips-r5000-none.json "
           "-Zbuild-std=core,compiler_builtins -Zjson-target-spec && "
           "cp /out/target/mips-r5000-none/firmware/firmware /out/firmware.elf")
-subprocess.run([os.environ.get("CONTAINER_ENGINE", "podman"), "run", "--rm", "--memory", "8g", "--userns=keep-id"]
+subprocess.run([os.environ.get("CONTAINER_ENGINE", os.path.join(repo, "tools", "toolchain", "engine")), "run", "--rm", "--memory", "8g", "--userns=keep-id"]
                + env + mounts + ["-w", "/src/ip32", "localhost/shoji-rust-fw", "sh", "-eu", "-c", script], check=True)

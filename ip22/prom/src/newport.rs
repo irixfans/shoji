@@ -1,0 +1,908 @@
+//! Newport from cold start to a lit screen, in the order of the newport repository's `platforms/newport/prom-bringup.md` at f5968138.
+//! Timing records are read from flash, where `mkflash.py` copies them from the user's IP24 image; each failure is one console line.
+#![allow(dead_code)]
+
+/// MC registers at the even word a little-endian CPU uses (see `mcinit::reg`).
+mod mc {
+    pub const CPUCTRL0: u32 = 0x00;
+    pub const GIO64_ARB: u32 = 0x80;
+    pub const RPSS_CTR: u32 = 0x1000;
+}
+/// CPUCTRL0 bit 10: clear holds the graphics boards in reset (step 3).
+const GFX_RESET_N: u32 = 1 << 10;
+/// GIO64_ARB bit 1 is the board 0 width bit, which REX3 CONFIG bit 1 sets; CONFIG's start value has it clear (steps 6 to 9).
+const ARB_WIDTH: u32 = 1 << 1;
+/// RPSS ticks are 100 ns (`mcinit`): a delay of `n` is taken as `n` microseconds.
+const TICKS_PER_US: u32 = 10;
+
+mod rex {
+    pub const DRAWMODE1: u32 = 0x000;
+    pub const DRAWMODE0: u32 = 0x004;
+    pub const LSMODE: u32 = 0x008;
+    pub const COLORBACK: u32 = 0x018;
+    pub const COLORVRAM: u32 = 0x01c;
+    pub const SMASK0X: u32 = 0x028;
+    pub const SMASK0Y: u32 = 0x02c;
+    pub const XSTART: u32 = 0x100;
+    pub const XSAVE: u32 = 0x110;
+    pub const XYMOVE: u32 = 0x114;
+    pub const BRESRNDINC2: u32 = 0x124;
+    pub const XSTARTI: u32 = 0x148;
+    pub const XYSTARTI: u32 = 0x150;
+    pub const XYENDI: u32 = 0x154;
+    pub const COLORRED: u32 = 0x200;
+    pub const COLORALPHA: u32 = 0x204;
+    pub const COLORGRN: u32 = 0x208;
+    pub const COLORBLUE: u32 = 0x20c;
+    pub const WRMASK: u32 = 0x220;
+    pub const COLORI: u32 = 0x224;
+    pub const HOSTRW0: u32 = 0x230;
+    pub const DCBMODE: u32 = 0x238;
+    pub const DCBDATA0: u32 = 0x240;
+    pub const TOPSCAN: u32 = 0x1320;
+    pub const XYWIN: u32 = 0x1324;
+    pub const CLIPMODE: u32 = 0x1328;
+    pub const CONFIG: u32 = 0x1330;
+    pub const STATUS: u32 = 0x1338;
+    pub const USER_STATUS: u32 = 0x133c;
+    /// OR into a register offset to start the primitive when it is written.
+    pub const GO: u32 = 0x800;
+    /// USER_STATUS bit 3 (draw engine) and the graphics FIFO level; bit 4 is the display bus.
+    pub const GFX_BUSY: u32 = 1 << 3 | 0x3f << 7;
+    pub const BACK_BUSY: u32 = 1 << 4;
+}
+
+/// REX3 CONFIG's start value: the VRAM refresh count (step 6).
+const CONFIG: u32 = 0x0002_0000;
+/// What XSTART reads after XSTARTI is written 0x12348765, if a REX3 is there (step 13).
+const PROBE_WRITE: u32 = 0x1234_8765;
+const PROBE_READ: u32 = 0x043b_2800;
+
+/// DCBMODE words of the page's table, as the stock PROM writes them.
+mod dcbmode {
+    pub const VC2_WRITE: u32 = 0x0084_100b;
+    pub const VC2_INDEX: u32 = 0x0084_1009;
+    pub const VC2_READ: u32 = 0x0084_101a;
+    pub const VC2_RAM: u32 = 0x0084_1032;
+    pub const BT_ADDR: u32 = 0x0084_6381;
+    pub const BT_PALETTE: u32 = 0x0084_6393;
+    pub const BT_CTRL: u32 = 0x0084_63a1;
+    pub const BT_FORMAT: u32 = 0x0084_63d1;
+    pub const BT_SETUP: u32 = 0x0084_63e1;
+    pub const CLOCK_CHIP: u32 = 0x0084_4581;
+    pub const CMAP0_REV: u32 = 0x0084_8161;
+    pub const CMAP1_REV: u32 = 0x0084_81e1;
+    pub const CMAP0_STATUS: u32 = 0x0084_8141;
+    pub const CMAP0_READ_END: u32 = 0x0084_8171;
+    pub const CMAP1_READ_END: u32 = 0x0084_81f1;
+    pub const CMAP_COMMAND: u32 = 0x0084_80b1;
+    pub const CMAP_ADDR: u32 = 0x1084_808a;
+    pub const CMAP_RGB: u32 = 0x0084_80a3;
+    pub const XMAP0_CONFIG: u32 = 0x0104_0281;
+    pub const XMAP1_CONFIG: u32 = 0x0104_0301;
+    pub const XMAP_CURSOR_MSB: u32 = 0x0104_0231;
+    pub const XMAP_POPUP_MSB: u32 = 0x0104_0241;
+    pub const XMAP0_FIFO: u32 = 0x0104_62a1;
+    /// XMAP9 chip 0, CRS 3, read and write: the lane probe's register (the driver's choice, as it is the one nothing else changes).
+    pub const XMAP0_CURSOR_MSB_READ: u32 = 0x0104_62b1;
+    pub const XMAP0_CURSOR_MSB_WRITE: u32 = 0x0104_02b1;
+    /// The mode-table write, by pixel clock: 120 MHz and up, 60 to 119, below 60 (step 60).
+    pub const XMAP_MODE_FAST: u32 = 0x0104_0250;
+    pub const XMAP_MODE_MID: u32 = 0x0294_0250;
+    pub const XMAP_MODE_SLOW: u32 = 0x0630_0250;
+}
+
+/// Where `mkflash.py` puts the user's tables: the offsets of the IP24 5.3 Rev B10 image, which holds 19 timing blocks, the three
+/// lists of seven record pointers, and the page's two small tables. The first byte past the blocks is the first list.
+pub const TABLES_START: u32 = 0x7_5e40;
+pub const LISTS: [u32; 3] = [0x7_7abc, 0x7_7ad8, 0x7_7af4];
+pub const TABLES_END: u32 = 0x7_7b50;
+const RECORD_BYTES: u32 = 0x24;
+
+/// Why the board was left alone or half set up.
+#[derive(Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(test, derive(Debug))]
+pub enum Skip {
+    Indigo2,
+    /// No REX3 answered at the first board's address.
+    Absent,
+    /// The two byte-lane readings of the display bus both stuck or neither did.
+    Lanes,
+    /// The flash holds no usable timing tables.
+    Tables,
+    /// A flat-panel board (monitor ID 0x82 or 0x83): its panel transfers are not known.
+    Panel(u8),
+    /// A status poll ran out; the name says which.
+    Timeout(&'static str),
+}
+
+/// What the display came up as.
+#[derive(Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(test, derive(Debug))]
+pub struct Done {
+    pub id: u32,
+    pub width: u32,
+    pub height: u32,
+    pub hz: u32,
+    pub planes: u32,
+}
+
+/// Everything the sequence touches, so the host tests can stand in for it.
+pub trait Hw {
+    fn mc_read(&mut self, off: u32) -> u32;
+    fn mc_write(&mut self, off: u32, v: u32);
+    /// The IOC's system ID byte at 0xbfbd9858; bit 0 set is an Indigo2 (step 4).
+    fn ioc_id(&mut self) -> u8;
+    /// A 32-bit access to the first REX3 (physical 0x1f0f0000), offset in bytes.
+    fn rex_read(&mut self, off: u32) -> u32;
+    fn rex_write(&mut self, off: u32, v: u32);
+    /// A byte of the flash, by file offset.
+    fn flash_byte(&mut self, off: u32) -> u8;
+    fn say(&mut self, text: &str);
+    fn say_hex(&mut self, v: u32);
+    fn say_dec(&mut self, v: u32);
+}
+
+/// Which lanes of a word REX3 takes a display-bus transfer from on a little-endian CPU. The page leaves this unknown, so the
+/// sequence finds it the way the NT driver does (`probe_lanes`) and uses the transfer's bytes first byte on top for both.
+#[derive(Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(test, derive(Debug))]
+pub enum Lanes {
+    /// The big-endian constants stand: the first byte of the transfer is bits 31:24.
+    Fixed,
+    /// The first byte of the transfer is bits 7:0.
+    Numeric,
+}
+
+impl Lanes {
+    const fn word(self, v: u32) -> u32 {
+        match self {
+            Lanes::Fixed => v,
+            Lanes::Numeric => v.swap_bytes(),
+        }
+    }
+}
+
+/// Step 20 and the page's selection rule: the list from the board and Bt445 revisions, 0 for A, 1 for B and 2 for C.
+pub const fn list_for(board_rev: u32, bt445_rev: u32) -> usize {
+    if board_rev < 3 {
+        0
+    } else if board_rev >= 4 && bt445_rev >= 11 {
+        2
+    } else {
+        1
+    }
+}
+
+/// The list entry for a monitor ID (0 1024x768 at 70 Hz, 1 at 60, 2 1280x1024 at 60, 3 at 72, 4 at 76). Flat panels (0x82, 0x83)
+/// are refused: their transfers are unknown.
+pub const fn entry_for(id: u32, board_rev: u32, monitor: Option<u8>) -> Result<usize, Skip> {
+    // Index 4 is replaced by 3 on a board below revision 4.
+    let fast = if board_rev < 4 { 3 } else { 4 };
+    Ok(match id {
+        0x82 | 0x83 => return Err(Skip::Panel(id as u8)),
+        6 => 0,
+        10 | 12 | 13 => 2,
+        9 => 3,
+        1 | 2 | 11 => fast,
+        _ => match monitor {
+            Some(b'h' | b'H') => 2,
+            Some(b'S') => fast,
+            _ => 1,
+        },
+    })
+}
+
+/// A timing record, with its tables as flash offsets and halfword counts (the page's "Where the tables live").
+#[derive(Clone, Copy)]
+#[cfg_attr(test, derive(Debug, PartialEq, Eq))]
+pub struct Timing {
+    pub flags: u32,
+    pub width: u32,
+    pub height: u32,
+    pub hz: u32,
+    pub mhz: u32,
+    pub frame: u32,
+    pub frame_len: u32,
+    pub line: u32,
+    pub line_len: u32,
+    pub clock: u32,
+    pub chip: u32,
+}
+
+/// A pointer into the PROM through either alias, as a flash offset, when it lands in `lo..hi`.
+const fn flash_ptr(p: u32, lo: u32, hi: u32) -> Option<u32> {
+    let off = p & 0xf_ffff;
+    if (p >> 20 == 0x9fc || p >> 20 == 0xbfc) && off >= lo && off < hi { Some(off) } else { None }
+}
+
+// No `memcpy` in the PROM build: inline so the record and result never move through memory.
+/// The timing record at flash offset `rec` (0x24 bytes, big-endian); erased flash or a bad table pointer yields None.
+#[inline(always)]
+fn parse<H: Hw>(h: &mut H, rec: u32) -> Option<Timing> {
+    let w32 = |h: &mut H, o: u32| (0..4).fold(0u32, |a, i| a << 8 | u32::from(h.flash_byte(rec + o + i)));
+    let w16 = |h: &mut H, o: u32| u32::from(be16(h, rec + o));
+    let table = |h: &mut H, o: u32, len: u32| flash_ptr(w32(h, o), TABLES_START, LISTS[0]).filter(|off| off + len <= LISTS[0]);
+    let (frame_len, line_len) = (w16(h, 0x10), w16(h, 0x18));
+    let t = Timing {
+        flags: w32(h, 0),
+        width: w16(h, 4),
+        height: w16(h, 6),
+        hz: w16(h, 8),
+        mhz: w16(h, 0xa),
+        frame: table(h, 0x0c, 2 * frame_len)?,
+        frame_len,
+        line: table(h, 0x14, 2 * line_len)?,
+        line_len,
+        clock: table(h, 0x1c, 6)?,
+        chip: table(h, 0x20, 7)?,
+    };
+    (t.width != 0 && t.height != 0 && t.mhz != 0 && frame_len != 0 && line_len != 0).then_some(t)
+}
+
+#[inline(always)]
+fn read_timing<H: Hw>(h: &mut H, list: usize, entry: usize) -> Result<Timing, Skip> {
+    let at = LISTS[list] + 4 * entry as u32;
+    let ptr = (0..4).fold(0u32, |a, i| a << 8 | u32::from(h.flash_byte(at + i)));
+    let rec = flash_ptr(ptr, TABLES_START, LISTS[0] - RECORD_BYTES + 1).ok_or(Skip::Tables)?;
+    parse(h, rec).ok_or(Skip::Tables)
+}
+
+fn be16<H: Hw>(h: &mut H, off: u32) -> u16 {
+    u16::from(h.flash_byte(off)) << 8 | u16::from(h.flash_byte(off + 1))
+}
+
+struct Newport<'a, H: Hw> {
+    h: &'a mut H,
+    lanes: Lanes,
+}
+
+impl<H: Hw> Newport<'_, H> {
+    fn set(&mut self, r: u32, v: u32) {
+        self.h.rex_write(r, v)
+    }
+    fn go(&mut self, r: u32, v: u32) {
+        self.h.rex_write(r | rex::GO, v)
+    }
+    fn get(&mut self, r: u32) -> u32 {
+        self.h.rex_read(r)
+    }
+
+    /// Polls USER_STATUS (which a read does not disturb, unlike STATUS) until `mask` is clear.
+    fn wait(&mut self, mask: u32, what: &'static str) -> Result<(), Skip> {
+        let mut n = 0;
+        while n < 100_000 {
+            if self.get(rex::USER_STATUS) & mask == 0 {
+                return Ok(());
+            }
+            n += 1;
+        }
+        Err(Skip::Timeout(what))
+    }
+    fn back_idle(&mut self) -> Result<(), Skip> {
+        self.wait(rex::BACK_BUSY, "display bus")
+    }
+    fn gfx_idle(&mut self) -> Result<(), Skip> {
+        self.wait(rex::GFX_BUSY, "draw engine")
+    }
+
+    /// The delay unit is unknown (the page infers microseconds from the stock PROM's calibrated loop); this counts RPSS ticks.
+    fn delay(&mut self, us: u32) {
+        let t0 = self.h.mc_read(mc::RPSS_CTR);
+        while self.h.mc_read(mc::RPSS_CTR).wrapping_sub(t0) < us * TICKS_PER_US {}
+    }
+
+    /// One display-bus write: `v` holds the transfer's bytes, first byte on top.
+    fn dcb_write(&mut self, mode: u32, v: u32) {
+        self.set(rex::DCBMODE, mode);
+        let w = self.lanes.word(v);
+        self.set(rex::DCBDATA0, w);
+    }
+    fn dcb_read(&mut self, mode: u32) -> u32 {
+        self.set(rex::DCBMODE, mode);
+        let w = self.get(rex::DCBDATA0);
+        self.lanes.word(w)
+    }
+
+    /// Steps 11 to 13: CONFIG, a wait on STATUS (whose read the stock PROM makes here) and the XSTARTI test.
+    fn probe_rex3(&mut self) -> bool {
+        self.set(rex::CONFIG, CONFIG);
+        let mut n = 0;
+        while self.get(rex::STATUS) & 1 << 3 != 0 {
+            n += 1;
+            if n == 100_000 {
+                return false;
+            }
+        }
+        self.set(rex::XSTARTI, PROBE_WRITE);
+        self.get(rex::XSTART) == PROBE_READ
+    }
+
+    /// A one-byte write of 0x5a to XMAP9's cursor colour-map MSB in each lane form: only the one REX3 takes sticks.
+    fn probe_lanes(&mut self) -> Result<Lanes, Skip> {
+        const PATTERN: u32 = 0x5a;
+        let mut stuck = [0u32; 2];
+        for (i, form) in [PATTERN, PATTERN << 24].into_iter().enumerate() {
+            for v in [0, form] {
+                self.back_idle()?;
+                self.set(rex::DCBMODE, dcbmode::XMAP0_CURSOR_MSB_WRITE);
+                self.set(rex::DCBDATA0, v);
+            }
+            self.back_idle()?;
+            self.set(rex::DCBMODE, dcbmode::XMAP0_CURSOR_MSB_READ);
+            stuck[i] = self.get(rex::DCBDATA0);
+        }
+        self.back_idle()?;
+        self.set(rex::DCBMODE, dcbmode::XMAP0_CURSOR_MSB_WRITE);
+        self.set(rex::DCBDATA0, 0);
+        let numeric = stuck[0] & 0xff == PATTERN && stuck[1] & 0xff == 0;
+        let fixed = stuck[1] >> 24 == PATTERN && stuck[0] >> 24 == 0;
+        match (numeric, fixed) {
+            (true, false) => Ok(Lanes::Numeric),
+            (false, true) => Ok(Lanes::Fixed),
+            _ => Err(Skip::Lanes),
+        }
+    }
+
+    /// Bt445 register `reg` through the address register and the data port `crs_mode`.
+    fn bt(&mut self, crs_mode: u32, reg: u32, v: u32) {
+        self.dcb_write(dcbmode::BT_ADDR, reg << 24);
+        self.dcb_write(crs_mode, v << 24);
+    }
+    fn bt_read(&mut self, reg: u32) -> u32 {
+        self.dcb_write(dcbmode::BT_ADDR, reg << 24);
+        self.dcb_read(dcbmode::BT_CTRL) >> 24
+    }
+
+    fn vc2(&mut self, idx: u32, v: u32) {
+        self.dcb_write(dcbmode::VC2_WRITE, idx << 24 | (v & 0xffff) << 8);
+    }
+    fn vc2_read(&mut self, idx: u32) -> u32 {
+        self.dcb_write(dcbmode::VC2_INDEX, idx << 24);
+        self.dcb_read(dcbmode::VC2_READ) >> 16
+    }
+
+    /// Starts a VC2 RAM write at `addr`; `vc2_word` stores each halfword, with a wait for the bus every 16.
+    fn vc2_ram(&mut self, addr: u32) -> Result<(), Skip> {
+        self.back_idle()?;
+        self.vc2(7, addr);
+        self.back_idle()?;
+        self.set(rex::DCBMODE, dcbmode::VC2_RAM);
+        Ok(())
+    }
+    fn vc2_word(&mut self, i: u32, w: u32) -> Result<(), Skip> {
+        if i != 0 && i % 16 == 0 {
+            self.back_idle()?;
+        }
+        let v = self.lanes.word((w & 0xffff) << 16);
+        self.set(rex::DCBDATA0, v);
+        Ok(())
+    }
+
+    /// A table of the flash, a halfword at a time, into VC2 RAM at `addr`.
+    fn vc2_table(&mut self, addr: u32, off: u32, halfwords: u32) -> Result<(), Skip> {
+        self.vc2_ram(addr)?;
+        let mut i = 0;
+        while i < halfwords {
+            let w = be16(self.h, off + 2 * i);
+            self.vc2_word(i, u32::from(w))?;
+            i += 1;
+        }
+        self.back_idle()
+    }
+
+    fn cmap_command(&mut self, v: u32) {
+        self.dcb_write(dcbmode::CMAP_COMMAND, v << 24);
+    }
+    fn cmap_address(&mut self, a: u32) {
+        self.dcb_write(dcbmode::CMAP_ADDR, a << 16);
+    }
+    fn cmap_rgb(&mut self, r: u32, g: u32, b: u32) {
+        self.dcb_write(dcbmode::CMAP_RGB, r << 24 | g << 16 | b << 8);
+    }
+
+    /// Steps 34 to 46: the Bt445 and the pixel clock, with VC2 held in soft reset.
+    fn clock(&mut self, t: &Timing, board_rev: u32) -> Result<(), Skip> {
+        let extra = if board_rev == 0 || board_rev >= 6 { 0x80 } else { 0 };
+        // Unknown: what these Bt445 registers mean (the page has no data sheet), so each value is the stock PROM's.
+        self.vc2(0x1f, 0);
+        self.bt(dcbmode::BT_CTRL, 6, 0x40);
+        self.back_idle()?;
+        for &(reg, v) in &[(0x0d, 0x20), (0x09, 0x00), (0x0e, 0x18), (0x0a, 0x82)] {
+            self.bt(dcbmode::BT_SETUP, reg, v);
+            self.back_idle()?;
+        }
+        // Registers 0 to 3, 8 to 0x0b, 0x10 to 0x13, 0x18 to 0x1b and 0x20 to 0x23, a wait after each four.
+        static FORMAT: [(u32, u32); 20] = [
+            (0x00, 0x07), (0x01, 0x08), (0x02, 0xff), (0x03, 0x00), (0x08, 0x0f), (0x09, 0x08), (0x0a, 0xff), (0x0b, 0x00),
+            (0x10, 0x17), (0x11, 0x08), (0x12, 0xff), (0x13, 0x00), (0x18, 0x1c), (0x19, 0x04), (0x1a, 0x00), (0x1b, 0x00),
+            (0x20, 0x1f), (0x21, 0x03), (0x22, 0x00), (0x23, 0x00),
+        ];
+        for (i, &(reg, v)) in FORMAT.iter().enumerate() {
+            self.bt(dcbmode::BT_FORMAT, reg, v);
+            if i % 4 == 3 {
+                self.back_idle()?;
+            }
+        }
+        let c0 = u32::from(be16(self.h, t.clock));
+        let c1 = u32::from(be16(self.h, t.clock + 2));
+        let c2 = u32::from(be16(self.h, t.clock + 4));
+        self.bt(dcbmode::BT_SETUP, 5, c0);
+        self.delay(100_000);
+        self.bt(dcbmode::BT_SETUP, 5, c0);
+        self.bt(dcbmode::BT_SETUP, 6, c1 | c2 << 6);
+        self.delay(100_000);
+        let v = t.mhz << c2;
+        let word = (if v < 90 { 7 } else if v < 120 { 6 } else if v < 140 { 4 } else { 1 }) | extra;
+        if word & 0x80 == 0 {
+            // The clock chip at display-bus address 11 takes the seven bytes a bit at a time, byte 0 and bit 0 first; the last store
+            // carries 2 more. Unknown: the chip (a serial clock generator, by the public Linux header's name for the address).
+            self.set(rex::DCBMODE, dcbmode::CLOCK_CHIP);
+            let mut n = 0;
+            while n < 56 {
+                let byte = self.h.flash_byte(t.chip + n / 8);
+                let bit = u32::from(byte >> (n % 8) & 1) | if n == 55 { 2 } else { 0 };
+                let w = self.lanes.word(bit << 24);
+                self.set(rex::DCBDATA0, w);
+                n += 1;
+            }
+        }
+        self.delay(100_000);
+        self.bt(dcbmode::BT_SETUP, 7, word);
+        self.delay(100_000);
+        self.bt(dcbmode::BT_SETUP, 3, 1);
+        self.back_idle()?;
+        self.bt(dcbmode::BT_SETUP, 0x0b, 1);
+        self.back_idle()?;
+        self.delay(100_000);
+        self.bt(dcbmode::BT_SETUP, 1, 0x00);
+        self.back_idle()?;
+        self.bt(dcbmode::BT_SETUP, 1, 0xc1);
+        self.back_idle()?;
+        self.bt(dcbmode::BT_SETUP, 8, 0x04);
+        self.back_idle()?;
+        self.vc2(0x1f, 1);
+        Ok(())
+    }
+
+    /// Steps 47 to 55.
+    fn vc2_tables(&mut self, t: &Timing, k: u32) -> Result<(), Skip> {
+        self.vc2(0x1f, if t.mhz < 70 { 3 } else { 1 });
+        self.vc2_table(0x000, t.line, t.line_len)?;
+        self.vc2_table(0x400, t.frame, t.frame_len)?;
+        self.vc2(0, 0x400);
+        // The DID table: one 0x1000 a scanline and an end mark.
+        self.vc2_ram(0x600)?;
+        let mut i = 0;
+        while i < t.height {
+            self.vc2_word(i, 0x1000)?;
+            i += 1;
+        }
+        self.vc2_word(i, 0xffff)?;
+        self.back_idle()?;
+        // Two words the stock PROM reads from its data: 0x0000 and 0xffe0.
+        self.vc2_ram(0x1000)?;
+        self.vc2_word(0, 0x0000)?;
+        self.vc2_word(1, 0xffe0)?;
+        self.back_idle()?;
+        self.vc2(5, 0x600);
+        self.vc2(6, (2 * k + t.width) << 5);
+        self.vc2(0x10, 0x0004);
+        self.back_idle()
+    }
+
+    /// Step 57: whether the frame buffer keeps 12-bit pixels, for a board whose colour map carries no depth bit.
+    fn depth_probe(&mut self) -> Result<u32, Skip> {
+        self.gfx_idle()?;
+        self.set(rex::WRMASK, 0xfff);
+        self.set(rex::XYSTARTI, 0);
+        self.set(rex::XYENDI, 0x0001_0000);
+        self.set(rex::DRAWMODE1, 0x3400_7291);
+        self.set(rex::DRAWMODE0, 0x66);
+        let pair = self.lanes.word(0x0abc_0def);
+        self.go(rex::HOSTRW0, pair);
+        self.gfx_idle()?;
+        // The page names the read opcode but not its coordinates or address: these follow the NT driver's `probe::depth`.
+        self.set(rex::XYSTARTI, 0);
+        self.set(rex::XYENDI, 0x0001_0000);
+        self.set(rex::DRAWMODE0, 0x65);
+        let w = self.get(rex::HOSTRW0 | rex::GO);
+        let back = self.lanes.word(w);
+        self.gfx_idle()?;
+        self.set(rex::CONFIG, CONFIG);
+        Ok(if back & 0x0fff_0fff == 0x0abc_0def { 24 } else { 8 })
+    }
+
+    /// Steps 58 to 60.
+    fn xmap(&mut self, t: &Timing, planes: u32) -> Result<(), Skip> {
+        let (c0, c1) = if planes == 24 { (0x01, 0x03) } else { (0x05, 0x07) };
+        self.dcb_write(dcbmode::XMAP0_CONFIG, c0 << 24);
+        self.dcb_write(dcbmode::XMAP1_CONFIG, c1 << 24);
+        self.dcb_write(dcbmode::XMAP_CURSOR_MSB, 0xe7 << 24);
+        self.dcb_write(dcbmode::XMAP_POPUP_MSB, 0);
+        let mode = if t.mhz >= 120 { dcbmode::XMAP_MODE_FAST } else if t.mhz >= 60 { dcbmode::XMAP_MODE_MID } else { dcbmode::XMAP_MODE_SLOW };
+        let mut entry = 0;
+        while entry < 32 {
+            let mut n = 0;
+            loop {
+                self.back_idle()?;
+                if self.dcb_read(dcbmode::XMAP0_FIFO) >> 24 & 3 == 2 {
+                    break;
+                }
+                n += 1;
+                if n == 400_000 {
+                    return Err(Skip::Timeout("XMAP9 mode FIFO"));
+                }
+            }
+            self.dcb_write(mode, entry << 24 | 0x400);
+            entry += 1;
+        }
+        Ok(())
+    }
+
+    /// Steps 61 to 66.
+    fn cmap(&mut self, cmap_rev: u32) -> Result<(), Skip> {
+        if cmap_rev >= 2 {
+            self.dcb_read(dcbmode::CMAP0_READ_END);
+            self.dcb_read(dcbmode::CMAP1_READ_END);
+        }
+        self.cmap_command(7);
+        self.cmap_address(0);
+        self.cmap_rgb(0, 0, 0);
+        self.cmap_command(3);
+        let mut i = 0;
+        while i < 0x300 {
+            self.cmap_command(7);
+            self.cmap_address(0x1d00 + i);
+            self.cmap_rgb(i & 0xff, i & 0xff, i & 0xff);
+            self.cmap_command(3);
+            i += 1;
+            if i % 16 == 0 {
+                self.back_idle()?;
+            }
+            if i % 32 == 0 {
+                // The colour map's FIFO half-full flag, status bit 3.
+                let mut n = 0;
+                while self.dcb_read(dcbmode::CMAP0_STATUS) >> 24 & 8 == 0 {
+                    n += 1;
+                    if n == 100_000 {
+                        return Err(Skip::Timeout("colour map FIFO"));
+                    }
+                }
+            }
+        }
+        self.dcb_write(dcbmode::BT_ADDR, 0);
+        let mut i = 0;
+        while i < 256 {
+            self.dcb_write(dcbmode::BT_PALETTE, i << 24 | i << 16 | i << 8);
+            i += 1;
+            if i % 16 == 0 {
+                self.back_idle()?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Steps 68 to 71: the REX3 draw state a clear and the first drawing assume.
+    fn rex3_state(&mut self, k: u32) -> Result<(), Skip> {
+        for r in [rex::LSMODE, 0x00c, 0x010, 0x014] {
+            self.set(r, 0);
+        }
+        self.set(rex::COLORBACK, 0xdead_beef);
+        self.set(rex::COLORVRAM, 0x00ff_ffff);
+        for r in [rex::SMASK0X, rex::SMASK0Y, rex::XSAVE, rex::XYMOVE] {
+            self.set(r, 0);
+        }
+        self.gfx_idle()?;
+        let mut r = 0x118;
+        while r <= 0x134 {
+            self.set(r, if r == rex::BRESRNDINC2 { 0xff00_0000 } else { 0 });
+            r += 4;
+        }
+        for r in [rex::COLORRED, rex::COLORGRN, rex::COLORBLUE, rex::COLORALPHA] {
+            self.set(r, 0);
+        }
+        self.set(rex::WRMASK, 0xff);
+        self.set(rex::XYWIN, 0x1000_1000 + (k << 16));
+        self.set(rex::CLIPMODE, 0x0000_1e00);
+        self.set(rex::TOPSCAN, 0x0000_03ff);
+        Ok(())
+    }
+
+    /// Steps 72 to 80: blank, clear the control, pop-up, overlay and colour planes, unblank.
+    fn clears(&mut self, height: u32, planes: u32) -> Result<(), Skip> {
+        let v = self.vc2_read(0x10);
+        self.vc2(0x10, v & !0x02);
+        self.back_idle()?;
+        let win = self.get(rex::XYWIN);
+        self.set(rex::XYWIN, 0x1000_1000);
+        self.set(rex::DRAWMODE0, 0x0326);
+        let clear = |n: &mut Self, mask: u32, mode1: u32, colour: bool| -> Result<(), Skip> {
+            n.set(rex::WRMASK, mask);
+            n.set(rex::DRAWMODE1, mode1);
+            if colour {
+                n.set(rex::COLORI, 0);
+            }
+            n.set(rex::XYSTARTI, 0);
+            n.go(rex::XYENDI, 0x053f_0000 | height);
+            n.gfx_idle()
+        };
+        clear(self, 0x33, 0x3000_710e, true)?;
+        clear(self, 0xcc, 0x3000_710d, false)?;
+        if planes == 24 {
+            clear(self, 0xff_ff00, 0x3000_710c, false)?;
+            clear(self, 0xff_ffff, 0x3000_7319, true)?;
+        } else {
+            clear(self, 0xff, 0x3000_7109, true)?;
+        }
+        self.set(rex::DRAWMODE1, 0x3000_7109);
+        self.set(rex::XYWIN, win);
+        self.back_idle()?;
+        let v = self.vc2_read(0x10);
+        self.vc2(0x10, v | 0x02);
+        Ok(())
+    }
+
+    /// Steps 83 to 85: the cursor's three colours at colour map entries 0x1ce0 to 0x1ce2, black, red and white.
+    fn cursor_colours(&mut self) {
+        self.cmap_command(7);
+        self.cmap_address(0x1ce0);
+        self.cmap_rgb(0, 0, 0);
+        self.cmap_rgb(0xff, 0, 0);
+        self.cmap_rgb(0xff, 0xff, 0xff);
+        self.cmap_command(3);
+    }
+}
+
+/// Step 3: the graphics reset pulse. The memory controller's bring-up leaves the bit clear, which holds the board in reset.
+fn reset_pulse<H: Hw>(h: &mut H) {
+    let v = h.mc_read(mc::CPUCTRL0);
+    h.mc_write(mc::CPUCTRL0, v & !GFX_RESET_N);
+    h.mc_read(mc::CPUCTRL0);
+    let t0 = h.mc_read(mc::RPSS_CTR);
+    while h.mc_read(mc::RPSS_CTR).wrapping_sub(t0) < 5 * TICKS_PER_US {}
+    h.mc_write(mc::CPUCTRL0, v | GFX_RESET_N);
+    h.mc_read(mc::CPUCTRL0);
+}
+
+/// The whole sequence for the board at the first REX3 address. `monitor` is the PROM's `monitor` variable's first character, which
+/// this PROM has no way to read yet.
+#[inline(always)]
+pub fn bring_up<H: Hw>(h: &mut H, monitor: Option<u8>) -> Result<Done, Skip> {
+    reset_pulse(h);
+    if h.ioc_id() & 1 != 0 {
+        return Err(Skip::Indigo2);
+    }
+    let arb = h.mc_read(mc::GIO64_ARB);
+    h.mc_write(mc::GIO64_ARB, arb & !ARB_WIDTH);
+    let mut n = Newport { h, lanes: Lanes::Fixed };
+    if !n.probe_rex3() {
+        n.h.mc_write(mc::GIO64_ARB, arb);
+        return Err(Skip::Absent);
+    }
+    n.lanes = n.probe_lanes()?;
+
+    // Steps 15 to 22: the board, its depth bit and its monitor.
+    n.back_idle()?;
+    let bt_rev = n.bt_read(1) >> 4;
+    n.back_idle()?;
+    let cmap0 = n.dcb_read(dcbmode::CMAP0_REV) >> 24;
+    let board_rev = cmap0 >> 4 & 7;
+    n.back_idle()?;
+    let cmap1 = n.dcb_read(dcbmode::CMAP1_REV) >> 24;
+    let id = cmap1 >> 4 & 0xf;
+    let cmap_rev = (cmap0 & 7).min(cmap1 & 7);
+    let t = read_timing(n.h, list_for(board_rev, bt_rev), entry_for(id, board_rev, monitor)?)?;
+    let mut planes = if board_rev >= 2 { if cmap0 & 0x80 != 0 { 8 } else { 24 } } else { 0 };
+    let k = (t.flags & 0xe0) >> 4;
+
+    // Steps 23 to 25, then 29 to 46.
+    n.delay(100_000);
+    let word = 5 | if board_rev == 0 || board_rev >= 6 { 0x80 } else { 0 };
+    n.bt(dcbmode::BT_SETUP, 7, word);
+    n.vc2(0x1f, 1);
+    n.vc2(0x10, 0);
+    n.clock(&t, board_rev)?;
+    n.vc2_tables(&t, k)?;
+    if planes == 0 {
+        planes = n.depth_probe()?;
+    }
+    n.xmap(&t, planes)?;
+    n.cmap(cmap_rev)?;
+    let v = n.vc2_read(0x10);
+    n.vc2(0x10, v | 0x9b);
+    n.rex3_state(k)?;
+    n.clears(t.height, planes)?;
+    n.cursor_colours();
+    n.back_idle()?;
+    Ok(Done { id, width: t.width, height: t.height, hz: t.hz, planes })
+}
+
+/// Brings the board up and says what happened on the console.
+pub fn init<H: Hw>(h: &mut H) {
+    match bring_up(h, None) {
+        Ok(d) => {
+            h.say("\nNewport: monitor ID ");
+            h.say_dec(d.id);
+            h.say(", ");
+            h.say_dec(d.width);
+            h.say(" x ");
+            h.say_dec(d.height);
+            h.say(" at ");
+            h.say_dec(d.hz);
+            h.say(" Hz, ");
+            h.say_dec(d.planes);
+            h.say(" planes\n");
+        }
+        Err(Skip::Indigo2) => h.say("\nNewport: an Indigo2's board sequence is not built, video not set up\n"),
+        Err(Skip::Absent) => h.say("\nNewport: no REX3 at the first board's address, video not set up\n"),
+        Err(Skip::Lanes) => h.say("\nNewport: the display bus's byte lanes are not known, video not set up\n"),
+        Err(Skip::Tables) => h.say("\nNewport: no timing tables in the flash (mkflash.py takes them from the IP24 PROM image), video not set up\n"),
+        Err(Skip::Panel(id)) => {
+            h.say("\nNewport: flat panel, monitor ID ");
+            h.say_hex(u32::from(id));
+            h.say(": its transfers are not known, video not set up\n");
+        }
+        Err(Skip::Timeout(what)) => {
+            h.say("\nNewport: ");
+            h.say(what);
+            h.say(" did not go idle, video set-up stopped\n");
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::BTreeMap;
+    use std::string::String;
+    use std::vec::Vec;
+
+    /// A flash with the page's layout and 19 records, each tagged with a distinct refresh rate (`hz`), and the three lists pointing at
+    /// them as the page's table has it: A, B and C each have five full-size entries and share the two panel records (A and B).
+    struct Flash {
+        bytes: BTreeMap<u32, u8>,
+        say: String,
+    }
+
+    /// The record tag of list `l` (0 A, 1 B, 2 C) entry `e`: 100 + 10 l + e, but the panel entries of A and B are the same record.
+    fn tag(l: usize, e: usize) -> u32 {
+        if (e == 5 || e == 6) && l < 2 { 100 + 10 + e as u32 } else { 100 + 10 * l as u32 + e as u32 }
+    }
+
+    impl Flash {
+        fn new() -> Flash {
+            let mut f = Flash { bytes: BTreeMap::new(), say: String::new() };
+            let mut at = TABLES_START;
+            let mut place = std::collections::BTreeMap::new();
+            for l in 0..3 {
+                for e in 0..7 {
+                    let t = tag(l, e);
+                    if place.contains_key(&t) {
+                        continue;
+                    }
+                    // A clock block, the chip bytes, the two tables, then the record.
+                    let (clock, chip, frame, line, rec) = (at, at + 8, at + 16, at + 24, at + 32);
+                    let ptr = |o: u32| 0x9fc0_0000 + o;
+                    let mut r = [0u8; 0x24];
+                    r[0..4].copy_from_slice(&(0x20u32 * (l as u32 + 1)).to_be_bytes());
+                    r[4..6].copy_from_slice(&1280u16.to_be_bytes());
+                    r[6..8].copy_from_slice(&1024u16.to_be_bytes());
+                    r[8..10].copy_from_slice(&(t as u16).to_be_bytes());
+                    r[10..12].copy_from_slice(&100u16.to_be_bytes());
+                    r[12..16].copy_from_slice(&ptr(frame).to_be_bytes());
+                    r[16..18].copy_from_slice(&2u16.to_be_bytes());
+                    r[20..24].copy_from_slice(&ptr(line).to_be_bytes());
+                    r[24..26].copy_from_slice(&2u16.to_be_bytes());
+                    r[28..32].copy_from_slice(&ptr(clock).to_be_bytes());
+                    r[32..36].copy_from_slice(&ptr(chip).to_be_bytes());
+                    for (i, b) in r.iter().enumerate() {
+                        f.bytes.insert(rec + i as u32, *b);
+                    }
+                    place.insert(t, rec);
+                    at += 32 + 0x24;
+                    at = (at + 7) & !7;
+                }
+            }
+            assert!(at <= LISTS[0], "the synthetic records fit before the lists");
+            for l in 0..3 {
+                for e in 0..7 {
+                    let p = 0x9fc0_0000 + place[&tag(l, e)];
+                    for (i, b) in p.to_be_bytes().iter().enumerate() {
+                        f.bytes.insert(LISTS[l] + 4 * e as u32 + i as u32, *b);
+                    }
+                }
+            }
+            f
+        }
+    }
+
+    impl Hw for Flash {
+        fn mc_read(&mut self, _: u32) -> u32 { 0 }
+        fn mc_write(&mut self, _: u32, _: u32) {}
+        fn ioc_id(&mut self) -> u8 { 0 }
+        fn rex_read(&mut self, _: u32) -> u32 { 0 }
+        fn rex_write(&mut self, _: u32, _: u32) {}
+        fn flash_byte(&mut self, off: u32) -> u8 { *self.bytes.get(&off).unwrap_or(&0xff) }
+        fn say(&mut self, t: &str) { self.say.push_str(t) }
+        fn say_hex(&mut self, _: u32) {}
+        fn say_dec(&mut self, _: u32) {}
+    }
+
+    /// The record the page's rule picks for a board revision, Bt445 revision and monitor ID, as the list and entry it names.
+    fn pick(board_rev: u32, bt445_rev: u32, id: u32, monitor: Option<u8>) -> Result<u32, Skip> {
+        let mut f = Flash::new();
+        let t = read_timing(&mut f, list_for(board_rev, bt445_rev), entry_for(id, board_rev, monitor)?)?;
+        Ok(t.hz)
+    }
+
+    const A: u32 = 100;
+    const B: u32 = 110;
+    const C: u32 = 120;
+
+    #[test]
+    fn the_list_follows_the_board_revision_and_then_the_bt445_revision() {
+        let lists: Vec<_> = [(0, 0), (2, 15), (3, 0), (3, 15), (4, 10), (4, 11), (7, 11), (7, 0)].iter().map(|&(b, t)| list_for(b, t)).collect();
+        assert_eq!(lists, [0, 0, 1, 1, 1, 2, 2, 1]);
+    }
+
+    #[test]
+    fn each_monitor_id_picks_its_entry_of_the_list() {
+        // The simulated Newport of iris: board revision 0, Bt445 revision 10, monitor ID 10 is 1280 x 1024 at 60 Hz in list A.
+        assert_eq!(pick(0, 10, 10, None), Ok(A + 2));
+        for (id, entry) in [(6, 0), (10, 2), (12, 2), (13, 2), (9, 3), (1, 4), (2, 4), (11, 4)] {
+            assert_eq!(pick(4, 11, id, None), Ok(C + entry), "list C, ID {id}");
+            assert_eq!(pick(3, 0, id, None), Ok(B + if entry == 4 { 3 } else { entry }), "list B, ID {id}");
+        }
+        for id in [0, 3, 4, 5, 7, 8, 14, 15, 16, 0x40, 0x81, 0xff] {
+            assert_eq!((pick(0, 0, id, None), pick(4, 10, id, None), pick(5, 11, id, None)), (Ok(A + 1), Ok(B + 1), Ok(C + 1)), "ID {id}");
+        }
+    }
+
+    #[test]
+    fn the_76_hz_entry_gives_way_to_72_below_board_revision_4() {
+        assert_eq!(pick(2, 0, 1, None), Ok(A + 3));
+        assert_eq!(pick(3, 0, 11, None), Ok(B + 3));
+        assert_eq!(pick(4, 10, 2, None), Ok(B + 4));
+        assert_eq!(pick(4, 11, 2, None), Ok(C + 4));
+    }
+
+    #[test]
+    fn the_monitor_variable_counts_only_for_an_id_in_the_default_group() {
+        assert_eq!(pick(4, 11, 0, Some(b'h')), Ok(C + 2));
+        assert_eq!(pick(4, 11, 0, Some(b'H')), Ok(C + 2));
+        assert_eq!(pick(4, 11, 0, Some(b'S')), Ok(C + 4));
+        assert_eq!(pick(3, 0, 0, Some(b'S')), Ok(B + 3));
+        assert_eq!(pick(4, 11, 0, Some(b'x')), Ok(C + 1));
+        assert_eq!(pick(4, 11, 6, Some(b'h')), Ok(C), "ID 6 is not in the default group");
+    }
+
+    #[test]
+    fn a_flat_panel_is_refused() {
+        assert_eq!(pick(4, 11, 0x82, None), Err(Skip::Panel(0x82)));
+        assert_eq!(pick(0, 0, 0x83, Some(b'h')), Err(Skip::Panel(0x83)));
+    }
+
+    #[test]
+    fn erased_flash_has_no_tables() {
+        let mut f = Flash::new();
+        f.bytes.clear();
+        assert_eq!(read_timing(&mut f, 0, 2), Err(Skip::Tables));
+    }
+
+    #[test]
+    fn a_pointer_outside_the_copied_blocks_is_refused() {
+        let mut f = Flash::new();
+        // The list's entry 2 now points a few pages below the blocks.
+        f.bytes.insert(LISTS[0] + 8 + 2, 0x4e);
+        assert_eq!(read_timing(&mut f, 0, 2), Err(Skip::Tables));
+    }
+
+    #[test]
+    fn a_record_is_read_as_the_page_lays_it_out() {
+        let mut f = Flash::new();
+        let t = read_timing(&mut f, 1, 2).unwrap();
+        assert_eq!((t.flags, t.width, t.height, t.hz, t.mhz, t.frame_len, t.line_len), (0x40, 1280, 1024, 112, 100, 2, 2));
+        assert!(t.frame >= TABLES_START && t.line > t.frame && t.chip > t.clock);
+    }
+}

@@ -1,0 +1,2 @@
+# batch files run on NT, whose cmd.exe wants CRLF
+tools/ntsetup/bench/*.bat -text

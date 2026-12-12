@@ -20,7 +20,7 @@ libs() {
   export WINEPATH=$(winepath -w $LINKDIR)
   wine LIB32.EXE -out:videoprt.lib -machine:mips -def:videoport.def
   # the Zw file calls are declared in the driver, not in the bindings subset
-  grep -q ZwCreateFile kernel.def || printf 'ZwCreateFile\nZwReadFile\nZwClose\n' >> kernel.def
+  for f in ZwCreateFile ZwReadFile ZwClose ExQueueWorkItem KeInitializeEvent KeSetEvent KeWaitForSingleObject; do grep -qx $f kernel.def || echo $f >> kernel.def; done
   wine LIB32.EXE -out:ntoskrnl.lib -machine:mips -def:kernel.def
   printf 'NAME hal.dll\nEXPORTS\nHalDisplayString\n' > hal.def
   wine LIB32.EXE -out:hal.lib -machine:mips -def:hal.def
@@ -33,7 +33,7 @@ build() { # NAME FEATURES
     -align:0x1000 -entry:DriverEntry -version:4.00 -debug:none $1-build/objs/*.obj videoprt.lib ntoskrnl.lib hal.lib
   python3 -I $S/tools/toolchain/check-videoport.py $1.sys --allow-sd \
     --allow videoprt.sys:VideoPortInitialize,VideoPortGetDeviceData,VideoPortStallExecution,VideoPortVerifyAccessRanges,VideoPortGetDeviceBase,VideoPortGetCurrentIrql,VideoPortGetRegistryParameters,VideoPortMapMemory,VideoPortUnmapMemory,VideoPortZeroDeviceMemory \
-    --allow ntoskrnl.exe:ExAllocatePool,ExFreePool,ZwCreateFile,ZwReadFile,ZwClose,KeInitializeSpinLock,KeInitializeTimerEx,KeInitializeDpc,KeSetTimerEx,KeCancelTimer,KeAcquireSpinLockRaiseToDpc,KeReleaseSpinLock,KeAcquireSpinLockAtDpcLevel,KeReleaseSpinLockFromDpcLevel \
+    --allow ntoskrnl.exe:ExAllocatePool,ExFreePool,ZwCreateFile,ZwReadFile,ZwClose,ExQueueWorkItem,KeInitializeEvent,KeSetEvent,KeWaitForSingleObject,KeInitializeSpinLock,KeInitializeTimerEx,KeInitializeDpc,KeSetTimerEx,KeCancelTimer,KeAcquireSpinLockRaiseToDpc,KeReleaseSpinLock,KeAcquireSpinLockAtDpcLevel,KeReleaseSpinLockFromDpcLevel \
     --allow hal.dll:HalDisplayString \
     --require VideoPortInitialize,VideoPortGetDeviceData
 }

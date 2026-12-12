@@ -1,6 +1,7 @@
 //! The pipe as a display driver DLL's head: an image-write push and solid fills over the command FIFO. Copies, text,
 //! patterns, the pointer and the 8-bit palette are declined (K9, K10); the platform pushes those from the mirror.
 use crate::attach::Pipe;
+use crate::events::EventPage;
 use crate::lanes::Rule;
 use crate::glwire;
 use crate::stop;
@@ -70,6 +71,8 @@ pub struct Chip<B: Io + Stall> {
     on_dead: (fn(usize), usize),
     /// The kick register of the command port, where a privileged packet's framing goes.
     kick: u64,
+    /// Where the pipe's events arrive, for the waits of a context switch and a swap; none on a pipe with no firmware.
+    events: Option<EventPage>,
 }
 
 /// The accounting the writer updates: the block's when attached, else the chip's own.
@@ -80,7 +83,7 @@ fn acct_of<'a>(live: *mut Accounting, own: &'a mut Accounting) -> &'a mut Accoun
 
 impl<B: Io + Stall> Chip<B> {
     pub fn new(io: B, pipe: &Pipe, mode: Mode, width: i32, height: i32) -> Self {
-        Chip { io, acct: Accounting::new(), live: core::ptr::null_mut(), fault: None, writer: pipe.writer(), mode, width, height, pos_loaded: false, sent_at_reset: 0, on_dead: (|_| {}, 0), kick: pipe.base + crate::xg::KICK }
+        Chip { io, acct: Accounting::new(), live: core::ptr::null_mut(), fault: None, writer: pipe.writer(), mode, width, height, pos_loaded: false, sent_at_reset: 0, on_dead: (|_| {}, 0), kick: pipe.base + crate::xg::KICK, events: None }
     }
 
     /// Keeps the writer's accounting in `block`'s tail, where a bug check reads it exact, and marks the block alive. A null,
@@ -109,6 +112,20 @@ impl<B: Io + Stall> Chip<B> {
     pub fn accounting(&self) -> Accounting {
         // SAFETY: `with_stop` vouched for the pointer
         unsafe { self.live.as_ref() }.copied().unwrap_or(self.acct)
+    }
+
+    /// Where the pipe's events arrive, once the start-up named the page to it.
+    pub fn with_events(mut self, events: EventPage) -> Self {
+        self.events = Some(events);
+        self
+    }
+
+    /// The retrace sequence number the pipe has reached (`HH_SEQID`); 0 with no event page.
+    pub fn retrace_seq(&mut self) -> u32 {
+        match self.events {
+            Some(e) => crate::events::seqid(&mut self.io, e.base, &e.lanes),
+            None => 0,
+        }
     }
 
     /// Calls `f(ctx)` once, when a wait on the full command FIFO runs out and the pipe is given up: every later call draws
@@ -178,6 +195,18 @@ impl<B: Io + Stall> Chip<B> {
             acct.burst_open = 0;
         }
         Ok(())
+    }
+
+    /// Writes a run of X commands (fills, a clip, a position), whole commands of the writer's table: the desktop's drawing and a window's
+    /// ID painting. True: written.
+    pub fn x_run(&mut self, words: &[u32]) -> bool {
+        self.fault = None;
+        self.send(words)
+    }
+
+    /// The next push or fill sends `X_LOADPOS` again: the desktop's context was just initialised, or the pipe's state is not the one it left.
+    pub fn forget_position(&mut self) {
+        self.pos_loaded = false;
     }
 
     /// Writes a run of an ICD's GL commands, whole commands of the [`glwire`] table, to the command page; the run is checked
@@ -328,19 +357,29 @@ impl<B: Io + Stall> gdi_core::Chip for Chip<B> {
     }
 
     fn bus_reset(&mut self) {
-        self.sent_at_reset = self.acct.sent;
+        self.sent_at_reset = self.accounting().sent;
     }
 }
 
-/// The context switch runs its packets here. The pipe's deactivate event has no register the pages locate (the wait would poll
-/// the arm mailbox or an event page), so a wait is not done and the switch that needs one is refused.
+/// The context switch runs its packets here. The deactivate event arrives in the event page the start-up named to the pipe; a chip
+/// with no event page (a pipe with no firmware) cannot wait, and the switch that needs one is refused.
 impl<B: Io + Stall> crate::glctx::Bus for Chip<B> {
     fn packet(&mut self, token: u32, payload: &[u32]) -> bool {
         self.privileged(token, payload)
     }
 
-    fn wait(&mut self, _event: u32) -> bool {
-        false
+    fn wait(&mut self, event: u32) -> bool {
+        match self.events {
+            Some(e) => e.wait_event(&mut self.io, event),
+            None => false,
+        }
+    }
+
+    fn tag(&mut self, tag: u32) -> bool {
+        match self.events {
+            Some(e) => e.wait_tag(&mut self.io, tag),
+            None => false,
+        }
     }
 }
 
@@ -371,6 +410,20 @@ impl<B: Io + Stall> gdi_core::Chip for GlChip<B> {
     fn gl_escape(&mut self, sub: u32, body: &[u8]) -> Option<i32> {
         // SAFETY: `new`'s contract
         unsafe { (*self.port).escape(&mut self.chip, sub, body) }
+    }
+
+    fn gl_swap(&mut self, r: Rect, obscured: bool) -> bool {
+        let bounds = crate::window::Rect { x: r.left, y: r.top, w: (r.right - r.left).max(0) as u32, h: (r.bottom - r.top).max(0) as u32 };
+        // SAFETY: `new`'s contract
+        unsafe { (*self.port).swap_at(&mut self.chip, bounds, obscured) }
+    }
+
+    /// The desktop's 2D work follows a GL context's: the desktop's context has to run first, or its X tokens would run in the GL one.
+    fn owner_changed(&mut self, _from: gdi_core::Owner, to: gdi_core::Owner) {
+        if to == gdi_core::Owner::Desktop {
+            // SAFETY: `new`'s contract
+            unsafe { (*self.port).ensure_desktop(&mut self.chip) };
+        }
     }
 
     fn bus(&self) -> (u32, u32) {

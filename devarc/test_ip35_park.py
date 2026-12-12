@@ -47,6 +47,166 @@ class Park(unittest.TestCase):
             self.assertTrue(sr & KX, f"{ln!r} runs with Status {sr:#x}, KX clear")
 
 
+M64 = (1 << 64) - 1
+SPB, BLOCK0, BLOCK1 = 0xA000_1000, 0xA000_3000, 0xA000_3040
+READY, START = 0x40, 0x100
+
+
+def sx32(v):
+    v &= 0xFFFF_FFFF
+    return (v | ~0xFFFF_FFFF) & M64 if v & 0x8000_0000 else v
+
+
+class Parked:
+    """Runs the park loop's real text on a tiny MIPS interpreter against a word memory, one instruction a step.
+
+    Only what the loop uses: branches have a delay slot, `ld` of the Bedrock's registers answers from `io`."""
+
+    def __init__(self, text, position=1):
+        lines = [m.group(1) for m in re.finditer(r'^\s*"\s*([^"]*?)\s*",\s*$', text, re.M)]
+        start = lines.index("secondary_wait:")
+        body, skip = [], False
+        for ln in lines[start:lines.index("jr $9", start) + 1]:
+            if ln.startswith(".if"):  # only the build-time park delay
+                skip = True
+            elif ln.startswith(".endif"):
+                skip = False
+            elif not skip:
+                body.append(ln)
+        self.code, self.labels = [], []
+        for ln in body:
+            m = re.match(r"^(\w+):\s*(.*)$", ln)
+            while m:
+                self.labels.append((m.group(1), len(self.code)))
+                ln = m.group(2)
+                m = re.match(r"^(\w+):\s*(.*)$", ln)
+            if ln:
+                self.code.append(ln)
+        self.mem, self.pc, self.jumped = {}, 0, None
+        self.r = {f"${n}": 0 for n in range(32)} | {"$zero": 0}
+        self.r["$2"], self.r["$8"] = position, 0x2000_0000
+        # the memory configuration answers, and processors 0 and 1 are fitted
+        self.io = {0x0178_0008: 0x31 << 56, 0x0180_0040: 1 << 56, 0x0180_0048: 1 << 56}
+
+    def target(self, name, here):
+        if name[:-1].isdigit() and name[-1] in "bf":
+            hits = [i for n, i in self.labels if n == name[:-1]]
+            return max(i for i in hits if i <= here) if name[-1] == "b" else min(i for i in hits if i > here)
+        return dict(self.labels)[name]
+
+    def word(self, a):
+        return self.mem.get(a & 0x1FFF_FFFF, 0)
+
+    def step(self):
+        ln = self.code[self.pc]
+        op, _, args = ln.partition(" ")
+        a = [x.strip() for x in args.split(",")]
+        r, here = self.r, self.pc
+        mem = re.match(r"(-?\w+)\((\$\d+)\)", a[-1]) if a[-1].endswith(")") else None
+        ea = (r[mem.group(2)] + int(mem.group(1), 0)) & M64 if mem else 0
+        branch = None
+        if op == "jr":
+            self.jumped = r[a[0]] & 0xFFFF_FFFF
+            return
+        if op in ("beq", "bne"):
+            if (r[a[0]] == r[a[1]]) == (op == "beq"):
+                branch = a[2]
+        elif op in ("beqz", "bnez"):
+            if (r[a[0]] == 0) == (op == "beqz"):
+                branch = a[1]
+        elif op == "b":
+            branch = a[0]
+        elif op == "lui":
+            r[a[0]] = sx32(int(a[1], 0) << 16)
+        elif op == "ori":
+            r[a[0]] = r[a[1]] | int(a[2], 0)
+        elif op == "andi":
+            r[a[0]] = r[a[1]] & int(a[2], 0)
+        elif op == "or":
+            r[a[0]] = r[a[1]] | r[a[2]]
+        elif op == "and":
+            r[a[0]] = r[a[1]] & r[a[2]]
+        elif op == "addu":
+            r[a[0]] = sx32(r[a[1]] + r[a[2]])
+        elif op == "addiu":
+            r[a[0]] = sx32(r[a[1]] + int(a[2], 0))
+        elif op == "sltiu":
+            r[a[0]] = int(r[a[1]] < int(a[2], 0) & M64)
+        elif op == "li":
+            r[a[0]] = int(a[1], 0) & M64
+        elif op == "move":
+            r[a[0]] = r[a[1]]
+        elif op == "sll":
+            r[a[0]] = sx32(r[a[1]] << int(a[2], 0))
+        elif op == "srl":
+            r[a[0]] = (r[a[1]] & 0xFFFF_FFFF) >> int(a[2], 0)
+        elif op == "dsll32":
+            r[a[0]] = (r[a[1]] << (32 + int(a[2], 0))) & M64
+        elif op == "dsrl32":
+            r[a[0]] = r[a[1]] >> (32 + int(a[2], 0))
+        elif op == "ld":
+            r[a[0]] = self.io[ea & 0xFFFF_FFFF]
+        elif op == "lw":
+            r[a[0]] = sx32(self.word(ea))
+        elif op == "sw":
+            self.mem[ea & 0x1FFF_FFFF] = r[a[0]] & 0xFFFF_FFFF
+        elif op not in ("nop", "mtc0"):
+            raise AssertionError(f"the interpreter has no {ln!r}")
+        r["$0"] = 0
+        self.pc += 1
+        if branch is not None:
+            self.step()  # the delay slot
+            self.pc = self.target(branch, here)
+
+    def run(self, steps=3000):
+        for _ in range(steps):
+            if self.jumped is not None:
+                break
+            self.step()
+
+    def block(self, addr, status, nxt=0):
+        self.mem[addr & 0x1FFF_FFFF] = 0x5342_5253
+        self.mem[(addr + 12) & 0x1FFF_FFFF] = nxt
+        self.mem[(addr + 28) & 0x1FFF_FFFF] = status
+
+    def status(self, addr):
+        return self.word(addr + 28)
+
+
+class ParkOnStaleBlocks(unittest.TestCase):
+    """A restart that leaves the SPB and restart blocks of the dead boot in RAM must not release or lose the parked processor."""
+
+    def setUp(self):
+        self.p = Parked(SRC.read_text())
+        self.p.mem[SPB & 0x1FFF_FFFF] = 0x5343_5241
+        self.p.mem[(SPB + 12) & 0x1FFF_FFFF] = BLOCK0
+        self.p.mem[(BLOCK1 + 40) & 0x1FFF_FFFF] = 0xDEAD
+        self.p.mem[(BLOCK1 + 44) & 0x1FFF_FFFF] = 0x8010_0000
+        self.p.block(BLOCK0, 3, BLOCK1)
+
+    def test_a_block_that_still_says_started_does_not_release_the_processor(self):
+        self.p.block(BLOCK1, READY | START | 0x2)
+        self.p.run()
+        self.assertIsNone(self.p.jumped, "it jumped to the dead kernel's entry")
+        self.assertTrue(self.p.status(BLOCK1) & READY)
+        self.assertFalse(self.p.status(BLOCK1) & START)
+
+    def test_a_block_the_new_stage_rebuilds_is_marked_ready_again(self):
+        self.p.block(BLOCK1, 0)
+        self.p.run()
+        self.assertTrue(self.p.status(BLOCK1) & READY)
+        self.p.block(BLOCK1, 0)  # the stage's data clear and chain
+        self.p.run()
+        self.assertTrue(self.p.status(BLOCK1) & READY, "the processor waits on a block that no longer says ready")
+
+    def test_the_hal_starting_a_ready_block_releases_the_processor_at_its_entry(self):
+        self.p.block(BLOCK1, 0)
+        self.p.run()
+        self.p.mem[(BLOCK1 + 28) & 0x1FFF_FFFF] |= START
+        self.p.run()
+        self.assertEqual((self.p.jumped, self.p.r["$4"]), (0x8010_0000, 0xDEAD))
+
+
 def xk_probe_asm(text):
     lines = [m.group(1) for m in re.finditer(r'^\s*"\s*([^"]*?)\s*",\s*$', text, re.M)]
     start = lines.index("probe_read_xk:")

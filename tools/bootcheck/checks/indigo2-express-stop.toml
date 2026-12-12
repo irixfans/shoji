@@ -1,0 +1,78 @@
+name = "indigo2-express-stop"
+about = """Not run. The Indigo2 with iris's Express board (graphics.board = "xz") booting indigo2-express-setup's disk, plus stopdesk.exe from the Run key, as indigo2-stop does on Newport: after the desktop it parks the pointer, draws a white bar above the taskbar and, once the host has saved the screen and pressed Ctrl, raises a shutdown hard error. The kernel bug-checks and the Windigo2 HAL takes the display back from gr2.sys and draws NT's blue STOP screen through its Express text head, which resets and restarts the board (a bug check restarts the text console from its cells). The screen hashes are indigo2-stop's, since the STOP text, its colours and the memory size are the HAL's, not the board's; none is measured on the Express board, and the pointer square before the stop is not hashed (the cursor's place on iris's Express board is unchecked)."""
+run = "IRIS=.../iris-dir EXPRESS_FILES=.../vh-dir tools/bootcheck/boot indigo2-express-stop"
+
+[[marker]]
+re = '\[ip22\] Express files staged: console 3552\+9142 bytes, timing 2176\+2176 bytes'
+
+[[marker]]
+re = 'board Indigo2 \(IP22\), CPU R4400'
+
+[[marker]]
+re = 'Windigo2 HAL \(IP22 Indigo2\): MC rev [0-9]+, IOC [0-9.]+, R4400SC, Count [0-9]+ Hz'
+
+[[marker]]
+re = 'Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381'
+
+[[marker]]
+re = '1 System Processor \['
+
+# the Logon Information dialog: title bar, prompt and user name; the password field is left out because its caret blinks
+[[screen]]
+shot = "logon-dialog"
+crop = [448, 270, 384, 100]
+sha256 = "a8a992a8463d0b01e2ee49e413ce8eb0c7d9e8d398adb5f2917f3b50e9ddabe0"
+
+# the taskbar's Start button
+[[screen]]
+shot = "desktop"
+crop = [0, 997, 58, 27]
+sha256 = "9dd29190eb2986ca434ebd28df85dc8e0c327ed38a2745f28c71b8a2c5619624"
+
+# the desktop as stopdesk.exe leaves it: the white bar above the taskbar
+[[screen]]
+shot = "before"
+crop = [1156, 985, 100, 10]
+sha256 = "2d8227b1f2806ac177672a2c8bce6454b1b428810e61d94442cf66d25a29ff04"
+
+# the STOP screen's text: the status line and the four lines under it, then the recovery paragraph
+[[screen]]
+shot = "stop"
+crop = [0, 10, 420, 50]
+sha256 = "6e5d17a23362555f61294b0180e1d361087fba85ae42841f4fb711bff6cc606b"
+
+[[screen]]
+shot = "stop"
+crop = [0, 70, 540, 40]
+sha256 = "c5478b36a7fc5bda0c32cc330c9eb47c726055fec9b4d57b94f9f6cd5b67049e"
+
+# everything the desktop had is gone, plain blue: where the pointer was (the VC2 cursor is hidden by the miniport's reset), where the
+# white bar was, the taskbar, the Welcome box and the middle of the screen. Each hash is that of a uniform crop of its size.
+[[screen]]
+shot = "stop"
+crop = [180, 680, 60, 60]
+sha256 = "ba5a228bdeb9d5c12a092dd608ec85c2bea42db8d866793996c3d5e75d099527"
+
+[[screen]]
+shot = "stop"
+crop = [1156, 985, 100, 10]
+sha256 = "221cc26c07c4ed76f0853672724d60719a6f275f3a423490d710d88850945950"
+
+[[screen]]
+shot = "stop"
+crop = [0, 990, 1280, 34]
+sha256 = "ee90072ef22e3548c0c966a7a491a4dafdbddd254168bcd38afa18f8ea1844c1"
+
+[[screen]]
+shot = "stop"
+crop = [395, 358, 490, 280]
+sha256 = "0a90d2828854cdbd08e4adcee0772c0418d187949227fd1b970028a2648ceb6c"
+
+[[screen]]
+shot = "stop"
+crop = [300, 300, 700, 300]
+sha256 = "eb30270593ff2d456bade99b50107fe6afe4fe7308fb44879d1be6256bdc3489"
+
+# the kernel's bug check, on the serial line as well as the screen
+[[marker]]
+re = 'STOP: c000021a \{Fatal System Error\}'

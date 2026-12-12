@@ -1,8 +1,6 @@
 name = "origin300-desktop"
 about = """Origin 300 (QEMU origin300 with an earlier change and, stacked on it, an earlier change for the IOC3 card's INTB wiring), NT's multiprocessor kernel on its two processors. The disk is read through an ISP1040 in head E device 1, a Cad Duo (an IOC3 card with PS/2 ports) is in device 2, and QEMU's Cirrus CL-GD5446 card (a bench display, the riser has no third slot) is in device 3. ioc3kbd.sys finds the IO-8's IOC3 on PCI bus 1, which has no PS/2 ports, passes it over and takes the Cad Duo's on bus 0. Ctrl+Alt+Delete and Return reach the desktop. The disk is the one origin300-setup made, kept and booted as Setup left it (the disk's key covers this HAL and ioc3kbd.sys; no INSTALLED, no refresh). Not rechecked: its screen crops were taken on the Jazz-made disk's display driver, and the Setup disk has the stock VGA driver, so they may need re-recording at the first run on it."""
 run = "tools/bootcheck/boot origin300-desktop"
-# first-logon boxes the proof stage closes with Esc before it opens System Properties and winmsd
-proof_dismiss = ["welcome"]
 
 [[marker]]
 re = 'board Origin 300 \(IP35\), CPU R14000, RAM 256 MiB'
@@ -45,88 +43,41 @@ sha256 = "232697a25424cfe697671de9299fdcf3fed99a1cfc219acfec1abfbe691c36df"
 crop = [236, 160, 326, 120]
 sha256 = "ade5cf00b09a91860c14dadae0c317e16b86ff715ce7bb2289f8392a8ec369d2"
 
-# first-logon Welcome box with its title bar active: Esc closes it
-[[proof]]
-name = "welcome"
-crop = [157, 149, 486, 62]
-sha256 = "b8c6a8ba8292e206ff2c8e4bf05cd896e261979ff890d06a7a8597e99813de89"
+# What System Properties and Windows NT Diagnostics showed, as the guest's own text (FACTS.TXT, tools/ntsetup/bench/facts.bat).
+# The machine's identifier
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\HARDWARE\DESCRIPTION\System'
+name = "Identifier"
+value = "SGI-IP35"
 
-# the Run box from Ctrl+Esc, R: title and prompt
-[[proof]]
-name = "run"
-crop = [8, 394, 340, 60]
-sha256 = "2d2b0936db14f8ca217b83d21ecf3e46d8e08a464c9d1d834de6199efac8d827"
+# Processor 0's name (the stage's configuration tree names it)
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\HARDWARE\DESCRIPTION\System\CentralProcessor\0'
+name = "Identifier"
+value_re = 'MIPS-R14000'
 
-# System Properties: title bar and tabs, General selected
-[[proof]]
-name = "sysdm"
-crop = [92, 92, 402, 76]
-sha256 = "ff1c92e2d1fcbcadc0e82c08187adeb9206a5fd97b12b31a386622755de8b48e"
+# NT counts 2 processors
+[[fact]]
+section = "set"
+re = '^NUMBER_OF_PROCESSORS=2$'
 
-# Windows NT Diagnostics, Version selected: the second tab row only, the first has a Network tab on an install with networking
-[[proof]]
-name = "winmsd-version"
-crop = [186, 144, 428, 22]
-sha256 = "9a06258f2d4f340bcd2be918962170ab3a50619bec20a9ec0271e735c9c308c5"
+# the 2 processors under HARDWARE\DESCRIPTION
+[[fact]]
+keys = 'hkey_local_machine\\hardware\\description\\system\\centralprocessor\\[0-9]+'
+count = 2
 
-# Windows NT Diagnostics with the System tab selected
-[[proof]]
-name = "winmsd-system"
-crop = [186, 144, 428, 22]
-sha256 = "b38421eb406b17c1e59f5792d76ebcb85c84cb71798633a0b8b3fe7efd7d856b"
+# the build, the service pack and the kernel type
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+name = "CurrentBuildNumber"
+value = "1381"
 
-# System Properties, Computer: the label and the processor (MIPS-R14000)
-[[screen]]
-shot = "sysdm"
-proof = true
-crop = [295, 357, 200, 34]
-sha256 = "6363d0caf0397c58cacdff0556e48c09cd995a7bb71a5f9b4ae3a8187734c17c"
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+name = "CSDVersion"
+value = 'Service Pack 1'
 
-# the identifier
-[[screen]]
-shot = "sysdm"
-proof = true
-crop = [312, 392, 150, 15]
-sha256 = "948348359aaa4a9b7266a33a9a866fe9bc3d96b735d5635922d7b64750910058"
-
-# the memory size
-[[screen]]
-shot = "sysdm"
-proof = true
-crop = [295, 410, 200, 16]
-sha256 = "ae26ce787004a63f7fcd31244789955b9e0a98856d12c9434f86ca26906bf534"
-
-# the build and the kernel type (uniprocessor or multiprocessor)
-[[screen]]
-shot = "winmsd-version"
-proof = true
-crop = [218, 333, 220, 40]
-sha256 = "eb7bbb3e3e6c2a9409999b54bf7e968004fceebf61fb981bf41a00fb53eae0c2"
-
-# the identifier
-[[screen]]
-shot = "winmsd-system"
-proof = true
-crop = [318, 196, 150, 17]
-sha256 = "98f037616d16297742ed3575927a36d1d4a3b2483320391901fa4c13f54aed56"
-
-# the HAL's name
-[[screen]]
-shot = "winmsd-system"
-proof = true
-crop = [318, 214, 150, 17]
-sha256 = "9c337fd9c69813014f3774b9ae5a08a6ee06851d9fe92748f541a03b07d14042"
-
-# the first processor
-[[screen]]
-shot = "winmsd-system"
-proof = true
-crop = [264, 395, 120, 16]
-sha256 = "29861f35aa3f4265c61c85c25a081d42256a9d164d177f79bf2598b017826e20"
-
-# the second processor
-[[screen]]
-shot = "winmsd-system"
-proof = true
-crop = [264, 409, 120, 16]
-sha256 = "29861f35aa3f4265c61c85c25a081d42256a9d164d177f79bf2598b017826e20"
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+name = "CurrentType"
+value_re = '(MIPS )?Multiprocessor Free'

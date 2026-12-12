@@ -4,6 +4,9 @@
 //! the attach found, and finishes the command it left open at a bug check. The chip logic is in `kona`. The window is reached through the KX window (the HAL and the firmware
 //! stage do the same), since the HAL maps no XIO widget for a driver.
 //!
+//! A pipe whose firmware runs also gets the start-up packets here, with pinned memory for the event page and the contexts' save areas and
+//! return pages, which `IOCTL_START` hands the display driver (it cannot allocate contiguous memory itself).
+//!
 //! A client that draws into memory (Setup's text mode) gets a shadow frame in the memory the firmware stage reserved, which a timer
 //! pushes to the pipe as image writes; the refresher starts when a client maps the frame, so the display driver is never overdrawn.
 #![no_std]
@@ -21,9 +24,12 @@ use gdi_core::{Chip as _, Rect};
 use kona::board::Kind;
 use kona::display::Config;
 use kona::gdi::{Chip, RegsReply, IOCTL_REGS};
+use kona::hostmem::{self, IoSpace};
+use kona::pool::{SlotInfo, StartReply, IOCTL_START, POOL};
 #[cfg(feature = "test-hooks")]
 use kona::gdi::IOCTL_SAY;
 use kona::kx::Kx;
+use kona::startup::Fail;
 use kona::tokens::Mode as PixelMode;
 use kona::Pipe;
 use nt_bindings::kernel as nk;
@@ -96,9 +102,20 @@ fn kind_name(k: Kind) -> &'static str {
     }
 }
 
+/// What the firmware load left the pipe as.
+#[derive(PartialEq)]
+enum Loaded {
+    /// The ARM runs: the start-up packets follow.
+    Started,
+    /// No files, or files the loader refused: the pipe keeps its textport.
+    Textport,
+    /// A read failed mid-load and the ARM is stalled.
+    Failed,
+}
+
 /// Loads the firmware from the user's IRIX files, if the install has them. Absent or refused files leave the pipe in its
 /// textport; a read that fails mid-load leaves the ARM stalled, so that one fails the adapter.
-unsafe fn load_firmware(e: vp::PVOID, kx: &mut Kx, pipe: &Pipe) -> bool {
+unsafe fn load_firmware(e: vp::PVOID, kx: &mut Kx, pipe: &Pipe) -> Loaded {
     use kona::fw::{Error, LoadError};
     let mut dir = [0u16; fwfile::DIR_MAX];
     let n = fwfile::directory(e, &mut dir);
@@ -106,13 +123,13 @@ unsafe fn load_firmware(e: vp::PVOID, kx: &mut Kx, pipe: &Pipe) -> bool {
         Ok(f) => f,
         Err(f) => {
             say_line(&["kona.sys: firmware file ", f.name(), " not found, the pipe keeps its textport"]);
-            return true;
+            return Loaded::Textport;
         }
     };
     match kona::fw::load(kx, pipe, &mut files, kona::fw::Options::default()) {
         Ok(()) => {
             say_line(&["kona.sys: firmware loaded, ARM started"]);
-            true
+            Loaded::Started
         }
         Err(LoadError::Refused(er)) => {
             let (what, f) = match er {
@@ -123,11 +140,11 @@ unsafe fn load_firmware(e: vp::PVOID, kx: &mut Kx, pipe: &Pipe) -> bool {
                 Error::Layout => ("files do not fit the section directory", None),
             };
             say_line(&["kona.sys: error: firmware ", f.map_or("", |f| f.name()), if f.is_some() { " " } else { "" }, what, ", the pipe keeps its textport"]);
-            true
+            Loaded::Textport
         }
         Err(LoadError::Aborted(_)) => {
             say_line(&["kona.sys: error: firmware read failed mid-load, the ARM is stalled"]);
-            false
+            Loaded::Failed
         }
     }
 }
@@ -135,6 +152,82 @@ unsafe fn load_firmware(e: vp::PVOID, kx: &mut Kx, pipe: &Pipe) -> bool {
 /// Called once when the command FIFO stays full past the bound and the pipe is given up.
 fn log_fifo_dead(_: usize) {
     unsafe { HalDisplayString(b"kona.sys: error: command FIFO still full after at least 60 s of stalls, drawing stopped\n\0".as_ptr()) }
+}
+
+/// 16 KiB pages of a context's memory: its 64 KiB save area and its return page.
+const SAVE_PAGES: u32 = 4;
+const CONTEXT_PAGES: u32 = SAVE_PAGES + 1;
+/// The retry bound of the start-up's waits for the pipe's replies, and of its text channel.
+const REPLY_WAIT: Wait = Wait { polls: 100_000, stall_us: 20 };
+const TEXT_WAIT: Wait = Wait { polls: 2000, stall_us: 50 };
+
+/// Pinned memory for the event page, the desktop's context and `POOL` GL contexts, in one contiguous block, and the record that names it
+/// for the pipe: save areas through map RAM runs, the event page and return pages in the physical form. False: no memory or no map RAM.
+unsafe fn alloc_contexts(d: &mut DevExt, pipe: &Pipe) -> bool {
+    let pages = 1 + CONTEXT_PAGES * (1 + POOL as u32);
+    let mut limit: nk::PHYSICAL_ADDRESS = core::mem::zeroed();
+    limit.QuadPart = 0xffff_ffff;
+    let raw = nk::MmAllocateContiguousMemory(hostmem::block_bytes(pages as u64 * hostmem::PAGE) as u32, limit) as *mut u8;
+    if raw.is_null() {
+        return false;
+    }
+    let skip = hostmem::align_offset(nk::MmGetPhysicalAddress(raw.cast()).QuadPart as u64);
+    let (va, pa) = (raw.add(skip as usize), nk::MmGetPhysicalAddress(raw.cast()).QuadPart as u64 + skip);
+    ptr::write_bytes(va, 0, (pages as u64 * hostmem::PAGE) as usize);
+    let mut kx = Kx { stall, now_us: None };
+    let event = hostmem::physical(pa);
+    let mut slots = [SlotInfo::default(); 1 + POOL];
+    for (i, info) in slots.iter_mut().enumerate() {
+        let at = (1 + CONTEXT_PAGES * i as u32) as u64 * hostmem::PAGE;
+        let Some(first) = d.space.alloc(SAVE_PAGES) else { return false };
+        if !hostmem::map_run(&mut kx, pipe.base, &pipe.lanes, first, pa + at, SAVE_PAGES) {
+            return false;
+        }
+        let save = hostmem::mapped(hostmem::pipe_addr(first, 0));
+        let rdata_at = at + SAVE_PAGES as u64 * hostmem::PAGE;
+        let rdata = hostmem::physical(pa + rdata_at);
+        *info = SlotInfo {
+            index: i as u32,
+            save_hi: save.hi,
+            save_lo: save.lo,
+            rdata_hi: rdata.hi,
+            rdata_lo: rdata.lo,
+            save_va: va as usize + at as usize,
+            rdata_va: va as usize + rdata_at as usize,
+        };
+    }
+    d.start = StartReply { started: 0, board_set: 0, event_va: va as usize, event_hi: event.hi, event_lo: event.lo, desktop: slots[0], pool: [SlotInfo::default(); POOL] };
+    d.start.pool.copy_from_slice(&slots[1..]);
+    true
+}
+
+/// The start-up packets over a running ARM: the event page, the desktop's context, the board's configuration, the X server's tables and
+/// the desktop's display ID painted over the screen. On success the record `IOCTL_START` answers says the pipe runs.
+unsafe fn start_pipe(d: &mut DevExt) -> bool {
+    let pipe = *d.pipe.assume_init_ref();
+    if !alloc_contexts(d, &pipe) {
+        say_line(&["kona.sys: error: no memory for the pipe's contexts"]);
+        return false;
+    }
+    let mem = d.start.memory(pipe.lanes.lane);
+    let m = &MODES[0];
+    let mut chip = head(&pipe, d.stop).with_events(kona::startup::events(&mem, &pipe, REPLY_WAIT));
+    let report = match kona::startup::run(&mut chip, &pipe, &mem, m.width, m.height, REPLY_WAIT, TEXT_WAIT) {
+        Ok(r) => r,
+        Err(f) => {
+            let (Fail::Packet(step) | Fail::NoReply(step)) = f;
+            say_line(&["kona.sys: error: start-up stopped at ", step]);
+            return false;
+        }
+    };
+    if kona::startup::paint_desktop(&mut chip, m.width, m.height).is_err() {
+        say_line(&["kona.sys: error: the desktop's display ID was not painted"]);
+        return false;
+    }
+    say_line(&["kona.sys: pipe configured, board ", kind_name(report.kind())]);
+    d.start.started = 1;
+    d.start.board_set = report.board_set;
+    true
 }
 
 fn stall(us: u32) {
@@ -166,6 +259,10 @@ pub struct DevExt {
     stop_mem: [u32; stopblock::BYTES / 4 + 1],
     /// The block inside `stop_mem`, null until the pipe attached.
     stop: *mut StopBlock,
+    /// What `IOCTL_START` answers: zero until the firmware runs and the start-up packets went out.
+    start: StartReply,
+    /// Map RAM entries the contexts' save areas took.
+    space: IoSpace<{ MAP_TEST_ENTRIES as usize / 64 }>,
 }
 
 /// The map RAM entries the attach tests: a full test of the 262144 takes minutes on QEMU's model, a bounded poll of KX accesses.
@@ -260,7 +357,8 @@ unsafe extern "C" fn find_adapter(
     }
 
     // last: a loaded ARM has no textport, so no textport token may follow
-    if !load_firmware(e, &mut kx, &pipe) {
+    let loaded = load_firmware(e, &mut kx, &pipe);
+    if loaded == Loaded::Failed {
         return vp::ERROR_DEV_NOT_EXIST as i32;
     }
 
@@ -277,9 +375,14 @@ unsafe extern "C" fn find_adapter(
     // no head ids are assigned yet
     d.stop.write(StopBlock { lane_rule: kona::display::lane_code(pipe.lanes.lane), ..StopBlock::new(0) });
     d.pipe = MaybeUninit::new(pipe);
+    d.space = IoSpace::new(MAP_TEST_ENTRIES);
     d.frame = MaybeUninit::new(Frame::new());
     if !d.frame.assume_init_mut().attach(e, dc.shadow, geometry()) {
         return vp::ERROR_NOT_ENOUGH_MEMORY as i32;
+    }
+    // a pipe whose ARM runs gets the start-up packets now; one that failed them has no textport to fall back to
+    if loaded == Loaded::Started && !start_pipe(d) {
+        return vp::ERROR_DEV_NOT_EXIST as i32;
     }
     announce(dc.widget);
     vp::NO_ERROR as i32
@@ -371,6 +474,14 @@ unsafe extern "C" fn start_io(e: vp::PVOID, rp: vp::PVIDEO_REQUEST_PACKET) -> vp
             Some(o) => {
                 *o = RegsReply::of(d.pipe.assume_init_ref());
                 sb.Information = size_of::<RegsReply>() as u32;
+                ok
+            }
+            None => too_small,
+        },
+        IOCTL_START => match out_buf::<StartReply>(r) {
+            Some(o) => {
+                *o = d.start;
+                sb.Information = size_of::<StartReply>() as u32;
                 ok
             }
             None => too_small,

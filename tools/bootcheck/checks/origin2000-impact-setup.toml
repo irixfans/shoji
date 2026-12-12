@@ -1,9 +1,13 @@
 name = "origin2000-impact-setup"
-about = """One-node Origin 2000 (QEMU origin2000, deskside topology, io6g BaseIO) running NT 4.0 Setup unattended through the NT ARC stage with an IMPACT SI board (QEMU sgi-mgras) in XIO slot 3 as the display, from ip27/setup-impact: the tree's SGI-MGRAS node maps to our mgras.sys, which the OEM display entry installs with mgras.dll, drawn through the board's command FIFO at 1280 x 1024 x 32. The screen crops and hashes are rad4-setup's (the same NT drawing the same pixels through a different board); no run has recorded this check's own, so the first run checks them. Unknown: GUI mode's screens under mgras.dll have not been seen."""
+about = """One-node Origin 2000 (QEMU origin2000, deskside topology, io6g BaseIO) running NT 4.0 Setup unattended through the NT ARC stage with an IMPACT SI board (QEMU sgi-mgras) in XIO slot 3 as the display, from ip27/setup-impact: the tree's SGI-MGRAS node maps to our mgras.sys, which the OEM display entry installs with mgras.dll, drawn through the board's command FIFO at 1280 x 1024 x 32. The screen crops and hashes are rad4-setup's (the same NT drawing the same pixels through a different board), and the 2026-12-12 run matched them. Text mode draws through a shadow frame in RAM that mgras.sys refreshes to the board."""
 run = "tools/bootcheck/boot origin2000-impact-setup"
 
 [[marker]]
 re = 'board Origin 2000 \(IP27\)'
+
+# the stage finds the board and starts it, then keeps the text-mode frame
+[[marker]]
+re = 'IMPACT at widget [0-9]+: identity 0x[0-9a-f]{8}, HQ revision [0-9]+, lane rule '
 
 [[marker]]
 re = 'text-mode frame at 0x[0-9a-f]+, [0-9]+ MiB kept'
@@ -38,9 +42,6 @@ re = 'OrigiNT HAL \(IP27\)'
 
 [[marker]]
 re = 'ioc3kbd: ready'
-
-[[marker]]
-re = 'IMPACT at widget [0-9]+: identity 0x[0-9a-f]{8}, HQ revision [0-9]+, lane rule '
 
 # the end of GUI mode: the first line of its closing dialog, before the key that restarts the computer
 [[screen]]

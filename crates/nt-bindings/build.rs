@@ -64,7 +64,7 @@ const SUBSETS: &[Subset] = &[
             "UNICODE_STRING", "PHYSICAL_ADDRESS", "LARGE_INTEGER", "KeStallExecutionProcessor",
             "Ke(Query|Flush).*", "Rtl(Init|Write|Query|Zero|Move|Fill).*", "Io(Create|Delete|AllocateMdl|FreeMdl).*",
             "Mm(Get|Map|Unmap|AllocateContiguousMemory|FreeContiguousMemory|BuildMdlForNonPagedPool).*", "ExAllocatePool.*", "ExFreePool", "POOL_TYPE",
-            "KeInitializeDpc", "KeInitializeSpinLock", "KeInitializeTimerEx", "KeSetTimerEx",
+            "KeInitializeDpc", "KeInsertQueueDpc", "KeInitializeSpinLock", "KeInitializeTimerEx", "KeSetTimerEx",
             "KeCancelTimer", "KeAcquireSpinLock.*", "KeReleaseSpinLock.*", "KDPC", "KTIMER",
             "KSPIN_LOCK", "KIRQL", "TIMER_TYPE", "CM_.*", "CmResourceType.*",
             // File reads from \SystemRoot (microcode loaders); InitializeObjectAttributes is a

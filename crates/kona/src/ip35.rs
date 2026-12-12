@@ -1,8 +1,8 @@
 //! The InfiniteReality4 attach on an IP35 node (Onyx 350), as far as the pages give it (kona `platforms/ir/ip35-attach.md`,
 //! `reset-and-interrupts.md` section 5; chips `platforms/ip35/graphics-widget-attach.md` sections 2 and 5): the window, the
 //! crossbar credit rule, the widget-control fields and the Hub's request-buffer entry. [`plan`] gives a plan only when every input it
-//! needs is known. The Hub entry's base address is not in any held file, so today every plan is refused, and a caller that writes
-//! nothing on a refusal never touches the Hub.
+//! needs is known. The crossbar's identity word is read by the caller (the pages place it but leave the shift that finds it circular),
+//! so a plan without it is refused, and a caller that writes nothing on a refusal never touches the Hub.
 use crate::hub;
 use crate::xg;
 
@@ -42,8 +42,8 @@ pub const fn same_pipe(record_widget: u32, record_node: u64, widget: u32, node: 
 pub enum Refusal {
     /// Not a crossbar port a pipe uses, or not a node.
     Place { nasid: u64, widget: u32 },
-    /// An input the pages leave unknown or the caller did not read: the crossbar's identity word, the Hub's local alias base.
-    Missing { crossbar_word: bool, prb_base: bool },
+    /// The crossbar's identity word, which the caller did not read.
+    Missing,
 }
 
 /// The attach as data: where the pipe is, the fields for its widget control register, and the Hub entry to write.
@@ -64,13 +64,12 @@ impl Plan {
 }
 
 /// The attach for the pipe at `widget` of node `nasid`, whose interrupts the Hub widget `hub_widget` takes (11 on an Onyx 350: inferred). The
-/// crossbar's identity word and the Hub's local alias base are the two inputs no held file gives; a plan without either is refused.
-pub const fn plan(nasid: u64, widget: u32, hub_widget: u32, crossbar_word: Option<u32>, prb_base: Option<u64>) -> Result<Plan, Refusal> {
+/// crossbar's identity word is the one input the caller has to read; a plan without it is refused. The Hub entry is the kernels' node-addressed
+/// alias of the II block plus `nasid << 33`.
+pub const fn plan(nasid: u64, widget: u32, hub_widget: u32, crossbar_word: Option<u32>) -> Result<Plan, Refusal> {
     let Some(window) = window(nasid, widget) else { return Err(Refusal::Place { nasid, widget }) };
-    let (Some(xbar), Some(base)) = (crossbar_word, prb_base) else {
-        return Err(Refusal::Missing { crossbar_word: crossbar_word.is_none(), prb_base: prb_base.is_none() });
-    };
-    let Some(prb) = hub::prb_address(base, widget) else { return Err(Refusal::Place { nasid, widget }) };
+    let Some(xbar) = crossbar_word else { return Err(Refusal::Missing) };
+    let Some(prb) = hub::prb_address(hub::II_NODE_ALIAS + (nasid << NODE_SHIFT), widget) else { return Err(Refusal::Place { nasid, widget }) };
     let credits = crossbar_credits(xbar);
     Ok(Plan { window, ctrl_fields: xg::ctrl_fields(widget, hub_widget, credits), credits, prb })
 }
@@ -80,9 +79,7 @@ impl Refusal {
     pub const fn why(&self) -> &'static str {
         match self {
             Refusal::Place { .. } => "not a crossbar port or node an InfiniteReality4 pipe attaches at",
-            Refusal::Missing { crossbar_word: true, prb_base: true } => "the crossbar's identity word is not read and the Hub's request-buffer base is not in any source",
-            Refusal::Missing { crossbar_word: true, prb_base: false } => "the crossbar's identity word is not read",
-            Refusal::Missing { crossbar_word: false, prb_base: _ } => "the Hub's request-buffer base is not in any source",
+            Refusal::Missing => "the crossbar's identity word is not read",
         }
     }
 }
@@ -116,27 +113,24 @@ mod tests {
     }
 
     #[test]
-    fn a_plan_is_refused_while_the_hub_base_or_the_crossbar_word_is_unknown() {
-        assert_eq!(plan(0, 10, 11, Some(0xd100 << 12), None), Err(Refusal::Missing { crossbar_word: false, prb_base: true }));
-        assert_eq!(plan(0, 10, 11, None, Some(hub::II_LOCAL_ALIAS)), Err(Refusal::Missing { crossbar_word: true, prb_base: false }));
-        assert_eq!(plan(0, 10, 11, None, None), Err(Refusal::Missing { crossbar_word: true, prb_base: true }));
-        assert_eq!(plan(0, 16, 11, Some(0), Some(0)), Err(Refusal::Place { nasid: 0, widget: 16 }));
-        assert_eq!(plan(0, 5, 11, Some(0), Some(0)), Err(Refusal::Place { nasid: 0, widget: 5 }), "widgets 1 to 7 have no entry");
+    fn a_plan_is_refused_while_the_crossbar_word_is_unread_or_the_place_is_no_pipe_port() {
+        assert_eq!(plan(0, 10, 11, None), Err(Refusal::Missing));
+        assert_eq!(plan(0, 16, 11, Some(0)), Err(Refusal::Place { nasid: 0, widget: 16 }));
+        assert_eq!(plan(0, 5, 11, Some(0)), Err(Refusal::Place { nasid: 0, widget: 5 }), "widgets 1 to 7 have no entry");
     }
 
     #[test]
     fn a_plan_with_every_input_gives_the_window_the_fields_and_the_entry() {
-        let p = plan(0, 10, 11, Some(0xd100 << 12 | 3 << 28), Some(0x9200_0000_0040_0000)).unwrap();
-        assert_eq!(p.window, 0x9200_0000_0a00_0000);
+        let p = plan(2, 10, 11, Some(0xd100 << 12 | 3 << 28)).unwrap();
+        assert_eq!(p.window, 0x9200_0000_0a00_0000 + (2 << 33));
         assert_eq!(p.credits, 4);
         assert_eq!(xg::XT_CTRL_RESET | p.ctrl_fields, 0x02e4_0200 | 4 << 12 | 10, "target 11, four credits, widget 10");
-        assert_eq!(p.prb, 0x9200_0000_0040_0198 + 8 * 3);
+        assert_eq!(p.prb, 0x9200_0000_01c0_0198 + (2 << 33) + 8 * 3, "the node's alias plus the entry of widget 10");
         assert_eq!(Plan::prb_value(0xffff_ffff_ffff_ffff) & 0xff, 3);
     }
 
     #[test]
     fn the_refusal_says_what_is_missing() {
-        assert!(Refusal::Missing { crossbar_word: true, prb_base: true }.why().contains("base"));
-        assert!(Refusal::Missing { crossbar_word: true, prb_base: false }.why().contains("identity"));
+        assert!(Refusal::Missing.why().contains("identity"));
     }
 }
