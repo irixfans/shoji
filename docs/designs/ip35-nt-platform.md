@@ -258,6 +258,14 @@ captured Onyx 350 (section 4.4).
 The XBridge window allocator carries over with four windows a head instead of eight. Option cards whose BARs do not fit a
 window need an alias, so the first option cards are ones with 1 MiB or smaller BARs.
 
+Four windows is tight. The CD's `vga.sys` takes two (the legacy ports, an I/O window at megabyte 0, and the aperture at `0xa0000`,
+a memory window at megabyte 0), the IOC4 takes one for its memory BAR and the stock `Serial` driver one more, in I/O space, for the
+UART node. With the disk and the ethernet each in a megabyte of its own the installed system's last boot found no window left for
+the aperture: `HalTranslateBusAddress` returned no address for `0xa0000` (read from the HAL's trace output on the Origin 350's Setup
+disk) and Windows NT stopped with `c0000143` for `DISPLAY_DRIVER.DLL`; the BCM5701 could not be mapped either. The stage now puts
+the disk and the ethernet in megabyte 0 below the aperture, which `vga.sys` already has a window for. Observed: with a window free
+the same disk boots past the display.
+
 **What sits in the slots.** "pci id" is the configuration device number the PROM prints; OpenBSD's logical device is one lower.
 
 | Machine | Head | Device | Part | Basis |
@@ -361,6 +369,8 @@ VGA-class controller; any other ISA address is refused (unknown: whether the bri
 memory window, sized by the stage from the memory BARs of the cards behind it, in whole megabytes up to the 2 MiB one head window serves (64-bit BARs and BARs above 2 MiB are not placed), and the HAL reads that window back from the bridge.
 
 On a PCI bus the CD's `cirrus.sys` does not use those ISA ports when the card reports a second range: it moves its VGA port ranges to that range's start plus `0x3b0` and `0x3c0` (observed in the MIPS miniport's PCI branch, which checks the chip with a write and read of the graphics index at BAR1 plus `0x3ce`). The CL-GD5446 data sheet (Technical Reference Manual, November 1996, 9.2.1.3 and Table 9-3) puts its VGA registers in the first 32 bytes of BAR1 at the port minus `0x3c0`, and QEMU's `cirrus-vga` matches that, so the miniport's check reads a BitBLT register and the PCI branch fails. The HAL therefore does not assign that BAR (vendor `1013`, device `00b8`, BAR1); the miniport then keeps its legacy ports, which the card decodes as PCI I/O cycles through an XBridge device window in I/O mode. Which of the miniport and the data sheet describes the shipped silicon is unknown.
+
+With the legacy ports reached, the CD's `cirrus.sys` (Build 1381) still fails, and the failure is in its mode table, not in the bus. It reads CR27 (`0xb8` on the data sheet and on QEMU, so chip type 46, the 5446), passes its SR6 and chip checks, and runs its mode loop; each of the 88 table entries is kept only when the entry's chip mask holds the chip's bit and the entry has a register table for that chip. Read from the loaded image after a failed boot (the table in guest memory, entry flag byte at +60), no entry was kept. The table's 8-bit and 16-bit entries carry a mask of zero or of the older chips (bits `0x3c`), and its planar and 1152 x 864 entries have no register table for chip type 46. By the code, `HwFindAdapter` then returns 87 (`ERROR_INVALID_PARAMETER`; the return value itself was not captured), which would leave no `\Device\Video0` for text-mode Setup to open, and `STATUS_OBJECT_NAME_NOT_FOUND` (`0xc0000034`) is the "(0, 0xc0000034)" of the error screen (inferred). The Origin 350 shows the same screen. This is neither our HAL nor QEMU: the data sheet agrees with QEMU's chip ID, and the driver has nothing to offer for that chip (observed in the image and one guest run; not tried on a real card, and not tried with a later service pack's `cirrus.sys`). With the same card named `S3` in the stage's tree (stock `vga.sys`), `origin300-setup` runs text mode, GUI mode and two restarts to System Properties at 640 x 480 (one run, crops not recorded). The owner's choice of the CD's own `cirrus.sys` for the headless console therefore cannot be met by the stock file. The stage names every PCI display `S3` (`stage_nodes::DISPLAY_NAME`), so the card stays the Cirrus CL-GD5446 and the CD's `vga.sys` drives it; a service pack's driver, if one supports the 5446, or an OEM miniport would replace that.
 
 ### 4.4 Interrupts
 

@@ -18,7 +18,7 @@ Making processor 0 run in the window (needs emulator-specific behaviour or a cha
 
 ## Consequences
 
-Single-threaded 32 of 32 cannot be met in the HAL. Unverified: the cause itself (one gdb stop on processor 1 passed 8 of 8, which fits but does not prove it) and the separate STOP 0xA at the same point.
+Single-threaded 32 of 32 cannot be met in the HAL. Unverified: the cause itself (one gdb stop on processor 1 passed 8 of 8, which fits but does not prove it). The separate STOP 0xA is settled by [D-0040](D-0040-stop-a-image-mapping-race.md).
 
 ## Update 2026-11-28
 
