@@ -163,10 +163,22 @@ unsafe fn heart_error(b: &mut Mmio) {
     bug_check(crate::init::HAL_BUGCHECK, crate::init::WHY_HEART_ERROR, 0, 0, 0);
 }
 
-/// `PCR.DataBusError` and `InstructionBusError`: say what HEART saw, then decline, so the kernel
-/// raises its own bus error bug check with the exception's parameters.
-pub unsafe extern "C" fn bus_error(_record: *mut _EXCEPTION_RECORD, _frame: *mut _KEXCEPTION_FRAME, _trap: *mut _KTRAP_FRAME, _va: PVOID, _pa: PHYSICAL_ADDRESS) -> BOOLEAN {
-    report_heart_error(&mut Mmio);
+/// `PCR.DataBusError` and `InstructionBusError`: say where the processor stopped and what HEART saw, then decline, so the kernel
+/// raises its own bus error bug check (whose parameters are all zero).
+pub unsafe extern "C" fn bus_error(record: *mut _EXCEPTION_RECORD, _frame: *mut _KEXCEPTION_FRAME, _trap: *mut _KTRAP_FRAME, va: PVOID, _pa: PHYSICAL_ADDRESS) -> BOOLEAN {
+    let mut b = Mmio;
+    // ExceptionAddress is the fourth word of the record
+    if let Some(u) = crate::exports::state_opt().and_then(|s| s.uart) {
+        if !record.is_null() {
+            let pc = *(record as *const u32).add(3);
+            // the faulting page is mapped (that is how the access got to the bus) and faults again if read
+            let bad = va as usize as u32 & !0xfff;
+            let valid = |a: u32| hal_common::image::may_hold_image(a) && a & !0xfff != bad && MmIsAddressValid(a as *mut c_void) != 0;
+            let image = hal_common::image::image_containing(&valid, &|x| *(x as *const u8), pc);
+            crate::console::put_str(&mut b, u, fault::describe_bus_error_pc(pc, va as usize as u32, image.as_ref()).bytes());
+        }
+    }
+    report_heart_error(&mut b);
     0
 }
 

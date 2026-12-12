@@ -101,3 +101,8 @@ source = "drv:ioc3net/oemsetup.inf"
 dest = "$OEM$/NET/IOC3NET/IOC3NET.SYS"
 source = "build:ioc3net.sys"
 installed = ["D:/WINNT/system32/drivers/ioc3net.sys"]
+
+# Keeps the first-logon Welcome box away: Explorer starts the Run values only after it closes.
+[[file]]
+dest = "$OEM$/WELCOME.INF"
+source = "inf/welcome.inf"
