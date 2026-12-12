@@ -102,6 +102,12 @@ The pointer conversion in `Platform` and `Pointer` stays; the cursor encoding is
 
 A real `WNDOBJ` consumer replaces today's empty callback: `DrvSetPixelFormat` makes the window object with `EngCreateWnd` (observed: without it `SwapBuffers` never reaches the driver, [graphics 5.1](graphics.md#51-what-the-era-did)), and the callback keeps a per-window record: client origin, visible rectangle list, the head's window id or display id, and a generation number. On a change it marks every context bound to the window as needing a clip resend, as SGI's display driver suspends and rebinds the window's rendering nodes (observed, cobalt `opengl-escapes.md` "Window and clip information"). The head receives the rectangles; how many it takes per command is its own (IMPACT four, VPro four, Express one through the scissor token, InfiniteReality through `VALIDATE_CLIP`).
 
+### 5.6 Text-mode shadow frame
+
+Setup's text mode draws through the frame buffer that `IOCTL_VIDEO_MAP_VIDEO_MEMORY` maps; a miniport that answers it with `ERROR_INVALID_FUNCTION` ends Setup with status `0xc0000002`. The IMPACT, VPro and InfiniteReality boards have no linear frame buffer, so they follow the Indy's and the O2's design: the stage reserves a firmware-permanent region of RAM and names it in the display node (the version 3 blocks of `mgras`, `odsy` and `kona`), the miniport maps it uncached for the request, and a 33 ms timer compares it a band of 16 rows at a time with a private copy and pushes the changed bands through the head's `Chip::push`. The part that does not depend on the board is the `shadow-refresh` crate (placement, band comparison, the scan budget) and `port-core`'s `frame` module (the timer, spinlock and mapping calls); each miniport supplies only its geometry and its `Chip`. The refresher starts when a client maps the frame and stops on unmap, on a reset and at a bug check, so a display DLL is never overdrawn by a stale shadow.
+
+The stage places each frame on a 1 MiB boundary from the top of RAM down, one per board. The 1 MiB step and the spare megabyte kept after a frame of an odd number of megabytes (a 1280 x 1024 x 32 frame is 5 MiB and keeps 6) follow how the memory manager maps a video range in 1 MiB pages (inferred; not traced on these boards). Not yet run on a guest, and three points are open: whether the video port calls the miniport's start-I/O routine above dispatch level for a board with an interrupt (the frame code takes its lock at the current level and refuses a map there), the cost of a 5 MiB uncached scan per tick (the budget is four bands scanned and two pushed per tick, chosen without measuring), and the 5 MiB pool copy on a small guest. `newport::refresh`, `crime`'s refresher and `gr2`'s still carry their own copies; moving them onto this crate is separate work.
+
 ## 6. `gl-core`: one front end, two back-end levels
 
 ### 6.1 The shared front end
@@ -400,8 +406,9 @@ Done, bit-exact, with 3 to 5 times fewer MIPS instructions a frame: triangles wa
 |---|---|---|
 | `gdi-core` | exists, grows: `Chip` hooks, pixel-format list and STOP block layout landed (`f17e8ce6`) | section 5 and the kernel half of section 8 |
 | `gl-core` | exists; raster back end split out (`3b621a0d`) | section 6; the CPU raster back end and geometry stage stay modules of it unless the owner wants the rasteriser as its own crate |
+| `shadow-refresh` | new | section 5.6: the text-mode frame's placement, band comparison and refresh budget |
 | `cmd-core` | exists (`62b698a5`): the writer, word accounting and bounded wait | section 7 |
-| `port-core` | exists (`0dc7db3a`); only Newport's miniport uses it, the O2's and the RAD4's keep their own copies | miniport helpers, mode tables, shared-block allocation, memory and file services |
+| `port-core` | exists (`0dc7db3a`); Newport's miniport uses it, and the `frame` module serves the IMPACT, VPro and InfiniteReality miniports; the O2's and the RAD4's keep their own copies | miniport helpers, mode tables, shared-block allocation, memory and file services |
 | `file-core` | exists (`dc0b77fd`) | SDB reader, blob list, hash check |
 | `mmio` | has the lane-rule type `Lane` (`d2fbea0b`) | |
 | `hal-common` | has the private HAL interface's definition (`d6fb4703`) | XIO services, post-driver record |
@@ -422,7 +429,7 @@ What moves out of today's code:
 | `glesc::Surface`, `PIXELS`, `convert_row` | unchanged, as the CPU path's frame transport | the fallback on every head |
 | `gl-core` `raster.rs`, `pipe.rs`, the buffers in `Gl`, `icd.rs` `present` and `HeadInfo` | section 6.5 | the two back-end levels |
 
-Stays where it is: `newport::gdi` and `crime::gdi` (the heads' `Chip`s), `newport::refresh` (Setup's text mode and stock `framebuf.dll` still map the shadow), the boot heads in `newport::display` and `gbe::display`, `crime-defs` and its pin.
+Stays where it is: `newport::gdi` and `crime::gdi` (the heads' `Chip`s), `newport::refresh` (Setup's text mode and stock `framebuf.dll` still map the shadow), the boot heads in `newport::display` and `gbe::display`, `crime-defs` and its pin. The IMPACT, VPro and InfiniteReality heads take the shared refresher of [5.6](#56-text-mode-shadow-frame) instead.
 
 ## 16. Implementation order: every family at once
 

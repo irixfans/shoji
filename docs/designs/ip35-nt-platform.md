@@ -360,6 +360,8 @@ memory (`0xa0000` to `0xbffff`) with the ISA interface type. The board has no IS
 VGA-class controller; any other ISA address is refused (unknown: whether the bridge or the IOC3 decodes other legacy ranges). On a Tezro the bus behind the PCI2050 has its own
 memory window, sized by the stage from the memory BARs of the cards behind it, in whole megabytes up to the 2 MiB one head window serves (64-bit BARs and BARs above 2 MiB are not placed), and the HAL reads that window back from the bridge.
 
+On a PCI bus the CD's `cirrus.sys` does not use those ISA ports when the card reports a second range: it moves its VGA port ranges to that range's start plus `0x3b0` and `0x3c0` (observed in the MIPS miniport's PCI branch, which checks the chip with a write and read of the graphics index at BAR1 plus `0x3ce`). The CL-GD5446 data sheet (Technical Reference Manual, November 1996, 9.2.1.3 and Table 9-3) puts its VGA registers in the first 32 bytes of BAR1 at the port minus `0x3c0`, and QEMU's `cirrus-vga` matches that, so the miniport's check reads a BitBLT register and the PCI branch fails. The HAL therefore does not assign that BAR (vendor `1013`, device `00b8`, BAR1); the miniport then keeps its legacy ports, which the card decodes as PCI I/O cycles through an XBridge device window in I/O mode. Which of the miniport and the data sheet describes the shipped silicon is unknown.
+
 ### 4.4 Interrupts
 
 The Cause lines and IRQLs are OrigiNT's table with Bedrock sources (software expectation: Linux and OpenBSD IP35
