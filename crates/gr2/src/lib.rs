@@ -19,6 +19,7 @@ pub mod load;
 pub mod loader;
 pub mod palette;
 pub mod probe;
+pub mod refresh;
 pub mod start;
 pub mod text;
 pub mod timing;

@@ -23,7 +23,7 @@ installation (a later change) has to make `usbehci` depend on `usbohci`. Setting
 companions for the length of a root port scan, so a keyboard `usbohci.sys` already bound drops off and comes back when
 its port is released; `usbohci.sys` should find it again through its connection-change poll (not run).
 
-**Polled.** Nothing is connected to the controller's interrupt (INTC, wiring on the Onyx 350 unknown) and USBINTR stays 0.
+**Polled.** Nothing is connected to the controller's interrupt (INTC, inferred from QEMU's `nec-usb-hcd` page) and USBINTR stays 0.
 The poll is `ps2port`'s 15 ms timer. Key repeat and the lock LEDs work as in `usbohci.sys`: repeat in `usbhid`, the LEDs as
 a SET_REPORT sent by the work item.
 
@@ -32,7 +32,7 @@ hubs on the bus; either queues one system work item that rescans. `DriverUnload`
 holds a port device open.
 
 **Unsure.** Nothing here has run in a guest or on hardware. Whether the stock PROM sets CONFIGFLAG or holds the controller
-through the legacy semaphore, the BAR size and the part's EHCI revision are unknown. The configuration dword write for
+through the legacy semaphore and the part's EHCI revision are unknown. The 256-byte BAR and HCCPARAMS `0x0000e806` are inferred. The configuration dword write for
 the semaphore reads the whole space and writes back the bytes up to it with the status word zero, because NT 4.0's
 `HalSetBusData` writes from offset 0 (software expectation). Four interrupt pipes and 16 devices per bus, four HID
 interfaces per controller. No bulk, so no mass storage.

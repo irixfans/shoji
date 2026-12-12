@@ -39,6 +39,16 @@ class NetworkInstall(unittest.TestCase):
             self.assertEqual(s[s["network"]["installprotocols"].lower()], {"tc": "TCParameters"}, d.name)
             self.assertEqual(s["tcparameters"], {"dhcp": "no", "ipaddress": "192.0.2.1", "subnet": "255.255.255.0", "gateway": "192.0.2.1"}, d.name)
 
+    def test_the_addresses_pass_tcpcfg_dll_unattended_check(self):
+        # tcpcfg.dll rejects an IPAddress or Gateway with a zero octet ("The IPAddress key has an invalid IP address", seen on the Origin 2000 run
+        # of 2026-12-11) and a first octet outside 1..223; the subnet mask is not checked
+        for d in SETS:
+            t = sections((d / "winnt.sif").read_text())["tcparameters"]
+            for key in ("ipaddress", "gateway"):
+                octets = [int(o) for o in t[key].split(".")]
+                self.assertEqual(len(octets), 4, (d.name, key))
+                self.assertTrue(1 <= octets[0] < 224 and all(1 <= o < 256 for o in octets[1:]), (d.name, key, t[key]))
+
     def test_no_station_address_is_written(self):
         for d in SETS:
             keys = [l for l in (d / "winnt.sif").read_text().splitlines() if not l.lstrip().startswith(";")]

@@ -57,9 +57,7 @@ seeq8003 = SeeqParams, \$OEM$\NET\SEEQ8003
 [ProtocolsSection]
 TC = TCParameters
 
-; iris's built-in NAT gateway answers at 192.168.0.1 on its default 192.0.2.1/24 subnet (iris NETWORKING.md)
+; iris's NAT gateway leases 192.168.0.2/24 with itself, 192.168.0.1, as gateway. A static IPAddress with a zero octet
+; stops unattended Setup (stock TCPCFG.DLL wants every octet 1..255), so the address comes from DHCP.
 [TCParameters]
-DHCP = no
-IPAddress = 192.168.0.2
-Subnet = 255.255.255.0
-Gateway = 192.168.0.1
+DHCP = yes

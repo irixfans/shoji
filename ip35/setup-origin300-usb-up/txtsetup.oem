@@ -1,0 +1,12 @@
+; OEM set for text-mode Setup on the Origin 300 with NT's uniprocessor kernel: the HAL under a computer id without the _mp ending.
+[Disks]
+d1 = "SGI Windows NT Drivers", \sindows.tag, \
+
+[Defaults]
+computer = SGI_IP35
+
+[Computer]
+SGI_IP35 = "SGI Origin 300 (IP35)", SGI_IP35
+
+[Files.computer.SGI_IP35]
+hal = d1, sindows.dll

@@ -31,6 +31,24 @@ fn u32_at(b: &[u8], o: usize) -> Option<u32> {
     Some(u32::from_le_bytes(b.get(o..o + 4)?.try_into().ok()?))
 }
 
+impl Resources {
+    /// What NDIS gave, with each missing part taken from `node`.
+    pub fn or(self, node: Resources) -> Resources {
+        Resources {
+            channels: self.channels.or(node.channels),
+            chip: self.chip.or(node.chip),
+            irq: self.irq.or(node.irq),
+            mac: self.mac.or(node.mac),
+        }
+    }
+}
+
+/// A node's configuration data as `IoQueryDeviceDescription` gives it: a `CM_FULL_RESOURCE_DESCRIPTOR`, the
+/// interface type and bus number (8 bytes) and then the partial list `parse` walks.
+pub fn parse_full(data: &[u8]) -> Resources {
+    parse(data.get(8..).unwrap_or(&[]))
+}
+
 /// Walk the list. Anything malformed stops the walk and leaves what was found.
 pub fn parse(list: &[u8]) -> Resources {
     let mut r = Resources::default();
@@ -79,6 +97,40 @@ mod tests {
         assert!(DEFAULT_CHANNELS.1 >= 0x2000 + 0x1004 + 4);
         // register 7 at the lane, one register per word
         assert!(DEFAULT_CHIP.1 >= 7 * 4 + 1);
+    }
+
+    /// The node's `CM_FULL_RESOURCE_DESCRIPTOR`: interface and bus, then the list, 16-byte descriptors.
+    fn node_data() -> [u8; 8 + 8 + 16 * 3 + 16 + 6] {
+        let mut d = [0u8; 8 + 8 + 16 * 3 + 16 + 6];
+        let mut put = |at: usize, words: &[u32]| {
+            for (i, w) in words.iter().enumerate() {
+                d[at + 4 * i..at + 4 * i + 4].copy_from_slice(&w.to_le_bytes());
+            }
+        };
+        put(8, &[0x0002_0001, 4]);
+        put(16, &[u32::from(TYPE_MEMORY), 0x1fbd_4000, 0, 0x100]);
+        put(32, &[u32::from(TYPE_MEMORY), 0x1fb9_4000, 0, 0x4000]);
+        put(48, &[u32::from(TYPE_INTERRUPT), 0, 3, 0]);
+        put(64, &[u32::from(TYPE_DEVICE_SPECIFIC), 6, 0, 0]);
+        d[80..].copy_from_slice(&[8, 0, 0x69, 1, 2, 3]);
+        d
+    }
+
+    #[test]
+    fn the_node_data_has_the_interface_and_bus_before_the_list_and_gives_the_station_address() {
+        let r = parse_full(&node_data());
+        assert_eq!(r.mac, Some([8, 0, 0x69, 1, 2, 3]));
+        assert_eq!((r.channels, r.chip, r.irq), (Some((0x1fb9_4000, 0x4000)), Some((0x1fbd_4000, 0x100)), Some((0, 3))));
+        assert_eq!(parse_full(&[0; 4]), Resources::default());
+    }
+
+    #[test]
+    fn what_ndis_lacks_comes_from_the_node_and_what_it_has_wins() {
+        let ndis = Resources { irq: Some((1, 9)), ..Resources::default() };
+        let r = ndis.or(parse_full(&node_data()));
+        assert_eq!(r.irq, Some((1, 9)));
+        assert_eq!(r.mac, Some([8, 0, 0x69, 1, 2, 3]));
+        assert_eq!(r.chip, Some((0x1fbd_4000, 0x100)));
     }
 
     #[test]

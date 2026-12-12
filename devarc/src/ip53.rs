@@ -200,6 +200,11 @@ pub fn probe(plat: &mut Ip35) -> Probed {
             if class >> 16 == 3 {
                 plat.vga = Some((id as u16, (id >> 16) as u16));
             }
+            // an OpenHCI card (the Onyx 350's NEC card is two OpenHCI functions and an EHCI one): its BARs and Interrupt Lines, which no firmware sets
+            if class == super::CLASS_OHCI {
+                plat.ohci = true;
+                place_usb(h, dev);
+            }
             // a PCI-to-PCI bridge (the Tezro's PCI2050 at device 2) is numbered and opened, then the bus behind it is read
             if head == 0 && id == pic::behind::ID && class >> 8 == 0x0604 {
                 h.program_bridge(&mut bus, dev);
@@ -222,6 +227,30 @@ pub fn probe(plat: &mut Ip35) -> Probed {
     STATE.m().second_present = [masks[2] as u8, masks[3] as u8];
     publish_disks(plat, &found, nfound);
     (found, nfound, masks[0], masks[1])
+}
+
+/// Where a USB card's function BARs go on a PIC head: a megabyte clear of the console's, the disk's and the BCM5701's, 4 KiB to a function
+/// (the EHCI function's BAR is 256 bytes) and 16 KiB to a device.
+const USB_BAR: u32 = 0x1060_0000;
+
+/// Gives every USB function of `dev` (functions 1 to 7 only when function 0's header type says they exist) a BAR0, the Interrupt Line byte
+/// the HAL reads back as the pin plus one, and memory decode and bus mastering. The stock PROM sets none of them (its OpenHCI-only driver
+/// takes what it needs), so this is the stage's own convention, not a firmware fact.
+fn place_usb(h: Head, dev: u8) {
+    let mut bus = Bus;
+    let functions = if h.cfg_read32(&mut bus, dev, 0, 0xc) >> 16 & 0x80 != 0 { 8 } else { 1 };
+    for f in 0..functions {
+        let answers = guarded_read(va(h.base() + pic::cfg::offset(dev, f, 0))).is_some_and(|id| id & 0xffff != 0xffff && id != 0);
+        if !answers || h.cfg_read32(&mut bus, dev, f, 8) >> 16 != 0x0c03 {
+            continue;
+        }
+        h.cfg_write32(&mut bus, dev, f, 0x10, USB_BAR + 0x4000 * u32::from(dev) + 0x1000 * u32::from(f));
+        let line = h.cfg_read32(&mut bus, dev, f, 0x3c);
+        if let Some(l) = pic::irq::line_of(dev, (line >> 8) as u8) {
+            h.cfg_write32(&mut bus, dev, f, 0x3c, line & !0xff | u32::from(l));
+        }
+        h.cfg_write32(&mut bus, dev, f, 0x04, 0x6);
+    }
 }
 
 /// Reads devices 0 to 15 behind the bridge at `bridge` through the head's type-1 window and records the ones that answer.

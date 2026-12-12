@@ -14,6 +14,16 @@ pub const fn pin_of(device: u8, intx: u8) -> u8 {
     if intx & 1 == 0 { slot } else { slot ^ 4 }
 }
 
+/// The Interrupt Line byte of a function of `device` whose Interrupt Pin register says `int_pin` (1 for INTA to 4 for INTD): the bus level
+/// the HAL turns back into the pin's vector, which is the pin plus one because level 0 means "no interrupt" to stock miniports. `None` for a
+/// function with no pin or a device the PIC does not answer.
+pub const fn line_of(device: u8, int_pin: u8) -> Option<u8> {
+    if !crate::cfg::answers(device) || int_pin == 0 || int_pin > 4 {
+        return None;
+    }
+    Some(pin_of(device, int_pin - 1) + 1)
+}
+
 /// The slot behind a pin, for the interrupt-device word.
 pub const fn slot_of_pin(pin: u8) -> u8 {
     pin & 3

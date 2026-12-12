@@ -41,6 +41,7 @@ would otherwise probe the ports through a failed translation and store through a
 
 The calendar clock is read at the model's byte lanes (address XOR 3, as the IOC3's UARTs) with the year counted from 1970
 (the IP27 machines' OpenBSD base; the model's cell is 56 for 2026), through `m48t35::Lanes`; whether a real IOC3 does the same is unknown.
+Setting the clock writes only its eight bytes: the leap-cycle marker IRIX keeps at NVRAM 0x3883 (value 1 or 2, never touched by the PROMs) is left alone because which year takes which value is unknown.
 Not run: the cache-error vector (QEMU models no caches).
 A PCI display needs a card: QEMU's `VGA` in option slot 5 (devarc feature `display5`). Stock
 `vga.sys` probes the legacy VGA ports and never sets a mode here, and without a card its first port
@@ -81,6 +82,7 @@ bytes), `HalGetBusData`, `HalTranslateBusAddress` and `HalAssignSlotResources` a
 packers, and the Crossbow's Hub search leaves its port out. It takes one more half-entry of wired TLB (the carrier's small window), and a
 16 MiB BAR on it (a RAD4-KM's BAR2) another, so Wired is 6 (design 4.3 and 4.8). Its interrupt pins are not routed. The Origin 2000 boot
 checks put a RAD4-KM in it and need devarc's `ip27` front-end, which finds the carrier; its RAM-disk mode does not.
+A RAD4 or RAD4-KM's text console draws with the 8 by 15 font in the card's expansion ROM when the stage could enable the ROM (display node version 2), else with the font NT's loader leaves; the ROM layout is the held 1.3k ROM's, and whether the emulated card has a ROM BAR is not known.
 
 Against an older QEMU Origin 200 branch that predates the Bridge little-endian change, build the
 HAL with `FEATURES=spike-model` and devarc without `bridge-le`; stock miniports do not work there

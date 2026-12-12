@@ -99,7 +99,8 @@ impl Allocator {
 }
 
 /// Reads a device's BARs, assigning any the firmware did not, and turns on its I/O, memory and
-/// bus-master enables. Returns the BARs found; `out` holds at most six.
+/// bus-master enables. The PROM leaves an I/O BAR it skipped holding its all-ones probe (chips
+/// `platforms/ip32/mace-base.md`), which counts as unassigned. Returns the BARs found; `out` holds at most six.
 pub fn claim<B: Backend>(b: &mut B, dev: u32, func: u32, alloc: &mut Allocator, out: &mut [Bar; 6]) -> usize {
     let mut n = 0;
     for i in 0..6 {
@@ -115,7 +116,7 @@ pub fn claim<B: Backend>(b: &mut B, dev: u32, func: u32, alloc: &mut Allocator, 
         }
         let size = (!(probe & mask)).wrapping_add(1);
         let mut addr = old & mask;
-        if addr == 0 {
+        if addr == 0 || addr == probe & mask {
             addr = Allocator::take(if io { &mut alloc.io } else { &mut alloc.mem }, size);
             write32(b, dev, func, reg, addr | (old & !mask));
         }
@@ -124,8 +125,10 @@ pub fn claim<B: Backend>(b: &mut B, dev: u32, func: u32, alloc: &mut Allocator, 
     }
     let cmd = read32(b, dev, func, COMMAND);
     write32(b, dev, func, COMMAND, (cmd & 0xffff) | COMMAND_ENABLES);
+    // the PROM's chip set-up leaves cache line 0x20 and latency 0x10; fill in only what it left at zero
     let line = read32(b, dev, func, CACHE_LINE);
-    write32(b, dev, func, CACHE_LINE, (line & !0xffff) | 0x4008); // latency 0x40, cache line 8 words
+    let (cache, latency) = (if line & 0xff == 0 { 8 } else { line & 0xff }, if line >> 8 & 0xff == 0 { 0x40 } else { line >> 8 & 0xff });
+    write32(b, dev, func, CACHE_LINE, (line & !0xffff) | latency << 8 | cache);
     n
 }
 
@@ -255,6 +258,53 @@ mod tests {
         let w = cfg_ops(&r);
         assert!(w.contains(&(CONFIG_DATA, 0x1001)), "BAR0 assigned: {w:x?}");
         assert!(w.iter().any(|&(a, v)| a == CONFIG_DATA && v & 7 == 7));
+    }
+
+    /// What the PROM leaves on an AIC-7880: BAR0 the all-ones probe of an I/O register, BAR1 memory at
+    /// `mem`, command 0x46, cache line 0x20 and latency 0x10.
+    fn as_the_prom_left_it(r: &mut Recorder, mem: u32) {
+        aic(r);
+        for v in [0xffff_ff01, 0xffff_ff01, mem, 0xffff_f000, 0, 0, 0, 0, 0, 0, 0, 0, 0x46, 0x1020] {
+            r.queue(CONFIG_DATA, wire32(v) as u64);
+        }
+    }
+
+    #[test]
+    fn an_io_bar_the_prom_left_all_ones_is_assigned_and_the_memory_bar_kept() {
+        let mut r = Recorder::new();
+        as_the_prom_left_it(&mut r, 0x8000_2000);
+        let mut bars = [Bar { kind: Kind::Io, address: 0, len: 0 }; 6];
+        let n = claim(&mut r, 2, 0, &mut Allocator::new(), &mut bars);
+        assert_eq!(n, 2);
+        assert_eq!(bars[0], Bar { kind: Kind::Io, address: 0x1000, len: 0x100 });
+        assert_eq!(bars[1], Bar { kind: Kind::Memory, address: 0x8000_2000, len: 0x1000 });
+        let data: std::vec::Vec<u32> = cfg_ops(&r).into_iter().filter(|&(a, _)| a == CONFIG_DATA).map(|(_, v)| v).collect();
+        assert_eq!(&data[..4], &[u32::MAX, 0xffff_ff01, 0x1001, u32::MAX], "BAR0 probed, restored, assigned; then BAR1 probed");
+        assert_eq!(data[4], 0x8000_2000, "the firmware's memory base is written back as it was");
+    }
+
+    #[test]
+    fn the_enables_go_on_and_the_proms_cache_line_and_latency_stay() {
+        let mut r = Recorder::new();
+        as_the_prom_left_it(&mut r, 0x8000_1000);
+        let mut bars = [Bar { kind: Kind::Io, address: 0, len: 0 }; 6];
+        claim(&mut r, 1, 0, &mut Allocator::new(), &mut bars);
+        let data: std::vec::Vec<u32> = cfg_ops(&r).into_iter().filter(|&(a, _)| a == CONFIG_DATA).map(|(_, v)| v).collect();
+        assert_eq!(data[data.len() - 2], 0x47, "command 0x46 with I/O decode added");
+        assert_eq!(data[data.len() - 1] & 0xffff, 0x1020);
+    }
+
+    #[test]
+    fn a_cache_line_and_latency_the_prom_left_at_zero_get_defaults() {
+        let mut r = Recorder::new();
+        aic(&mut r);
+        for v in [0, 0xffff_ff01, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x46, 0] {
+            r.queue(CONFIG_DATA, wire32(v) as u64);
+        }
+        let mut bars = [Bar { kind: Kind::Io, address: 0, len: 0 }; 6];
+        claim(&mut r, 1, 0, &mut Allocator::new(), &mut bars);
+        let last = cfg_ops(&r).into_iter().filter(|&(a, _)| a == CONFIG_DATA).last().unwrap().1;
+        assert_eq!(last & 0xffff, 0x4008);
     }
 
     #[test]

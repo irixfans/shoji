@@ -6,6 +6,12 @@ run = "tools/bootcheck/boot origin2000-rad4km-server-setup"
 re = 'board Origin 2000 \(IP27\)'
 
 [[marker]]
+re = 'carrier \(widget 12\) slot 0: 12d1:0105'
+
+[[marker]]
+re = 'RAD4 in slot 0 of the Bridge at widget 12: 1280x1024'
+
+[[marker]]
 re = 'no NT system on disk: running Setup from the CD'
 
 [[marker]]
@@ -35,12 +41,6 @@ re = 'OrigiNT HAL \(IP27\)'
 
 [[marker]]
 re = 'ioc3kbd: ready'
-
-[[marker]]
-re = 'carrier \(widget 12\) slot 0: 12d1:0105'
-
-[[marker]]
-re = 'RAD4 in slot 0 of the Bridge at widget 12: 1280x1024'
 
 # the end of GUI mode: the first line of its closing dialog, before the key that restarts the computer
 [[screen]]

@@ -203,9 +203,9 @@ fn set_mode_requests_match_the_old_driver() {
     }
 }
 
-/// The old `IOCTL_SAY` arm, verbatim.
+/// The old `IOCTL_SAY` arm, with the line length now shared (it was 128).
 unsafe fn old_say(r: &vp::VIDEO_REQUEST_PACKET) {
-    let mut line = [0u8; 128];
+    let mut line = [0u8; port_core::req::SAY_LINE];
     let n = (r.InputBufferLength as usize).min(line.len() - 1);
     ptr::copy_nonoverlapping(r.InputBuffer as *const u8, line.as_mut_ptr(), n);
     HalDisplayString(line.as_ptr());
@@ -225,6 +225,6 @@ fn say_matches_the_old_driver() {
         assert_eq!(st, vp::NO_ERROR as i32);
         assert_eq!(said.len(), 2);
         assert_eq!(said[0], said[1], "len {len}");
-        assert_eq!(said[1].len(), len.min(127));
+        assert_eq!(said[1].len(), len.min(port_core::req::SAY_LINE - 1));
     }
 }

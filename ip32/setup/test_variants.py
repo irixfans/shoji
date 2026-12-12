@@ -130,3 +130,22 @@ class Server(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Network(unittest.TestCase):
+    def test_every_set_binds_the_mace_ethernet_on_the_internal_bus_at_the_bench_address(self):
+        for d in (HERE, *(IP32 / n for n in VARIANTS)):
+            with self.subTest(d.name):
+                a = sif(d)
+                self.assertEqual(a["Network"]["InstallAdapters"], "MaceAdapters")
+                self.assertEqual(a["MaceAdapters"]["macenet"], r"MaceNetParams, \$OEM$\NET\MACENET")
+                self.assertEqual((a["MaceNetParams"]["!AutoNetInterfaceType"], a["MaceNetParams"]["!AutoNetBusNumber"]), ("0", "0"))
+                self.assertEqual((a["TCParameters"]["IPAddress"], a["TCParameters"]["Gateway"], a["TCParameters"]["DHCP"]), ("192.0.2.1", "192.0.2.1", "no"))
+                self.assertNotIn("NetworkAddress", a["MaceNetParams"])
+                # tcpcfg.dll's unattended reader rejects an octet of 0 in IPAddress and Gateway (observed: "The IPAddress key has an invalid IP address")
+                for key in ("IPAddress", "Gateway"):
+                    octets = [int(o) for o in a["TCParameters"][key].split(".")]
+                    self.assertTrue(all(1 <= o <= 255 for o in octets) and octets[0] <= 223, (key, octets))
+                dests = {f["dest"]: f for f in tomllib.loads((d / "manifest.toml").read_text())["file"]}
+                self.assertEqual(dests["$OEM$/NET/MACENET/MACENET.SYS"]["source"], "build:macenet.sys")
+                self.assertEqual(dests["$OEM$/NET/MACENET/OEMSETUP.INF"]["source"], "drv:macenet/oemsetup.inf")

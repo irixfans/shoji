@@ -40,51 +40,52 @@ name = "run"
 crop = [8, 816, 340, 60]
 sha256 = "1780a7b5e2eefef12320171d71f8dd3494d054b616e9ffcad14b251b88a8d2ef"
 
-# System Properties: title bar and tabs, General selected
+# System Properties: title bar and tabs, General selected. It opens 22 pixels further down and right than on the 2026-11-27 disk, which had no
+# adapter (cause not isolated); position and crops as indigo2-setup records them
 [[proof]]
 name = "sysdm"
-crop = [92, 92, 402, 76]
+crop = [114, 114, 402, 76]
 sha256 = "446584ac54de26f19d99e9cf71e99ea64855640d7c7226875986248ecf0641d7"
 
-# Windows NT Diagnostics: title, menu and tabs, Version selected
+# Windows NT Diagnostics: menu and tabs, Version selected, with the Network tab a disk with an adapter has (the title bar names the computer, which Setup's answer file sets)
 [[proof]]
 name = "winmsd-version"
-crop = [426, 290, 428, 88]
-sha256 = "e4c412bcc27179f753c4de4507c77a8c30f79ea861478115f64f442791c44d7a"
+crop = [426, 310, 428, 68]
+sha256 = "6ca77fbc9e945332780c26454ee49b1e601465037fcf6a2a9cfe4e51a3060a17"
 
 # Windows NT Diagnostics with the System tab selected
 [[proof]]
 name = "winmsd-system"
-crop = [426, 290, 428, 88]
-sha256 = "5880808900cee42ab239cd6a6fd1d1286a54e5919c6097db12c421eec2cb77ae"
+crop = [426, 310, 428, 68]
+sha256 = "e7e1bad0087c5ded67171e4bb7613c4eed2d88117e91b05c88823eb8b105eefc"
 
 # System Properties, Computer: the label and the processor
 [[screen]]
 shot = "sysdm"
 proof = true
-crop = [295, 357, 200, 34]
+crop = [317, 379, 200, 34]
 sha256 = "b65d91d68a2dd48cf8288000bcc2cb73d3b38b4a85dd354126ee7ecb108930ab"
 
 # the identifier's first eight characters (what follows is not checked)
 [[screen]]
 shot = "sysdm"
 proof = true
-crop = [312, 392, 45, 15]
+crop = [334, 414, 45, 15]
 sha256 = "dc685f2d308a4b3359df60c0e20a6a0b27b8feb81205c034b165f0a2556eeada"
 
 # the memory size
 [[screen]]
 shot = "sysdm"
 proof = true
-crop = [295, 410, 200, 16]
+crop = [317, 432, 200, 16]
 sha256 = "09b758556d0d989698f1399c8dc0a993703dd3320b9a8a01c7ca8ac7de8a5d12"
 
 # the build and the kernel type (uniprocessor or multiprocessor)
 [[screen]]
 shot = "winmsd-version"
 proof = true
-crop = [458, 545, 220, 40]
-sha256 = "dff0a238b2295cc4fc6070c68662a2498415925add3f449510fe51ef327d8207"
+crop = [458, 545, 220, 34]
+sha256 = "0355dc31da6a84c2cf21c1df9b8178440fbc244826ebc8e35d8fac90c699b7a7"
 
 # the identifier's first eight characters
 [[screen]]

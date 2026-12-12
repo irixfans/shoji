@@ -248,6 +248,13 @@ fn registers_are_only_ever_touched_by_doubleword() {
 }
 
 #[test]
+fn the_interrupt_line_byte_is_the_pin_plus_one_and_absent_without_a_pin() {
+    // the NEC card at device 2 has INTA and INTC on input 1, INTB on input 5
+    assert_eq!([1, 2, 3].map(|p| irq::line_of(2, p)), [Some(2), Some(6), Some(2)]);
+    assert_eq!((irq::line_of(2, 0), irq::line_of(2, 5), irq::line_of(0, 1), irq::line_of(5, 1)), (None, None, None, None));
+}
+
+#[test]
 fn a_pin_is_the_slot_xor_4_for_b_and_d() {
     assert_eq!([0, 1, 2, 3].map(|x| irq::pin_of(1, x)), [0, 4, 0, 4]);
     assert_eq!([0, 1, 2, 3].map(|x| irq::pin_of(3, x)), [2, 6, 2, 6]);

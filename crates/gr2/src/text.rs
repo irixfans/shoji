@@ -1,11 +1,12 @@
-//! The Express board as the HAL's text head: the console microcode's `COLOR` and `RECTI2D` for fills and glyph runs.
+//! The Express board as the HAL's text head: the console microcode's `COLOR` and `RECTI2D` for fills and `CMOV2I` with
+//! `DRAWCHAR` for glyphs.
 //! `reset` is the whole text start, so the first boot text and the screen after a bug check take one path, and the two
 //! text colours are palette entries of the page the boot window reads (CLUT index 4096 + n).
 use crate::bringup::{text_start, Bus, Data};
 use crate::fifo::Fifo;
 use crate::palette;
 use crate::probe::Board;
-use crate::token::{color, recti2d, Cmd};
+use crate::token::{cmov2i, color, drawchar, recti2d_top, Cmd, STRIP_ROWS};
 use crate::Window;
 use hal_display::{Fault, Head, Rgb};
 
@@ -50,15 +51,18 @@ impl<'a, B: Bus> TextHead<'a, B> {
         self.fifo.send(&mut self.bus, &self.batch[..n]).map_err(|_| Fault)
     }
 
-    /// Queues the box of `colour` at (`x`, `y`), `w` by `h`; an empty box draws nothing.
+    /// Queues the box of `colour` at (`x`, `y`), `w` by `h` from the top; an empty box draws nothing and lines past the
+    /// picture are cut off.
     fn rect(&mut self, x: u32, y: u32, w: u32, h: u32, colour: u8) -> Result<(), Fault> {
+        let height = self.board.height;
+        let h = h.min((height as u32).saturating_sub(y));
         if w == 0 || h == 0 {
             return Ok(());
         }
         let f = |v: u32| u16::try_from(v).map_err(|_| Fault);
-        let (x2, y2) = (f(x.checked_add(w - 1).ok_or(Fault)?)?, f(y.checked_add(h - 1).ok_or(Fault)?)?);
+        let (x2, y2) = (f(x.checked_add(w - 1).ok_or(Fault)?)?, f(y + h - 1)?);
         self.queue(color(colour))?;
-        self.queue(recti2d(f(x)?, f(y)?, x2, y2))
+        self.queue(recti2d_top(f(x)?, f(y)?, x2, y2, height).ok_or(Fault)?)
     }
 
     /// One palette entry of the text page.
@@ -90,22 +94,26 @@ impl<B: Bus> Head for TextHead<'_, B> {
         self.flush()
     }
 
-    /// The cell's background, then one box in the foreground for each run of set bits in a row. The glyph token's
-    /// operand layout is unread (request GR2-3), so there is no microcode glyph path.
+    /// The cell's background box, then the set bits in the foreground, `DRAWCHAR` a strip of up to 18 rows from the
+    /// bottom up. The token is transparent, so the box comes first; a cell the picture cuts off keeps only its box.
     fn glyph(&mut self, x: u32, y: u32, w: u32, rows: &[u8]) -> Result<(), Fault> {
         self.rect(x, y, w, rows.len() as u32, BACK)?;
-        for (r, bits) in rows.iter().enumerate() {
-            let mut c = 0;
-            while c < w.min(8) {
-                if bits & (0x80 >> c) == 0 {
-                    c += 1;
-                    continue;
+        let (n, height) = (rows.len() as u32, self.board.height as u32);
+        let w = w.min(8);
+        if w != 0 && n != 0 && y + n <= height {
+            let x = u16::try_from(x).map_err(|_| Fault)?;
+            let keep = 0xff00u32 >> w & 0xff;
+            self.queue(color(FORE))?;
+            for (k, strip) in rows.rchunks(STRIP_ROWS).enumerate() {
+                // row words run from the strip's bottom row, the leftmost pixel in bit 15
+                let mut words = [0u32; STRIP_ROWS];
+                for (word, &bits) in words.iter_mut().zip(strip.iter().rev()) {
+                    *word = (bits as u32 & keep) << 8;
                 }
-                let start = c;
-                while c < w.min(8) && bits & (0x80 >> c) != 0 {
-                    c += 1;
-                }
-                self.rect(x + start, y + r as u32, c - start, 1, FORE)?;
+                let line = y + n - 1 - (k * STRIP_ROWS) as u32;
+                let at = u16::try_from(height - 1 - line).map_err(|_| Fault)?;
+                self.queue(cmov2i(x, at))?;
+                self.queue(drawchar(w, &words[..strip.len()]).ok_or(Fault)?)?;
             }
         }
         self.flush()
@@ -132,17 +140,23 @@ mod tests {
     const FIFO: u64 = 0x40000;
     const COLOR_AT: u64 = FIFO + 0x648;
     const RECT_AT: u64 = FIFO + 0x654;
+    const CMOV_AT: u64 = FIFO + 0x658;
+    const CHAR_AT: u64 = FIFO + 0x660;
     const DATA_AT: u64 = FIFO + 0x77c;
     const W: usize = 64;
     const H: usize = 48;
 
-    /// A board that keeps the microstores, executes `COLOR` and `RECTI2D` into a frame buffer of palette indices, applies
-    /// colour table writes through the XMAP5 broadcast port, and drains a status count of 20 a read.
+    /// A board that keeps the microstores, executes `COLOR`, `RECTI2D`, `CMOV2I` and `DRAWCHAR` into a frame buffer of
+    /// palette indices (counting y from the bottom as the board does), applies colour table writes through the XMAP5
+    /// broadcast port, and drains a status count of 20 a read.
     struct Rig {
         store: Store,
         fb: Vec<u8>,
         colour: u8,
-        pending: Vec<u32>,
+        /// The token being collected: its address and the words so far.
+        pending: (u64, Vec<u32>),
+        /// The `CMOV2I` position, y from the bottom.
+        at: (u32, u32),
         count: u32,
         stuck: Option<u32>,
         overflowed: bool,
@@ -151,11 +165,20 @@ mod tests {
         rgb: Vec<u8>,
         clut: BTreeMap<u16, [u8; 3]>,
         resets: u32,
+        /// Every box the board was sent, as the four words of `RECTI2D`.
+        boxes: Vec<[u32; 4]>,
+        /// Every `DRAWCHAR` as its 25 words, with the position it drew at.
+        chars: Vec<((u32, u32), Vec<u32>)>,
     }
 
     impl Rig {
+        /// One pixel at (`x`, `y`), y from the bottom, in the current colour.
+        fn paint(&mut self, x: u32, y: u32) {
+            self.fb[(H - 1 - y as usize) * W + x as usize] = self.colour;
+        }
+
         fn new() -> Self {
-            Rig { store: Store::default(), fb: std::vec![7; W * H], colour: 0, pending: Vec::new(), count: 0, stuck: None, overflowed: false, stores: 0, addr: [0; 2], rgb: Vec::new(), clut: BTreeMap::new(), resets: 0 }
+            Rig { store: Store::default(), fb: std::vec![7; W * H], colour: 0, pending: (0, Vec::new()), at: (0, 0), count: 0, stuck: None, overflowed: false, stores: 0, addr: [0; 2], rgb: Vec::new(), clut: BTreeMap::new(), resets: 0, boxes: Vec::new(), chars: Vec::new() }
         }
     }
 
@@ -194,18 +217,33 @@ mod tests {
                     self.overflowed |= self.count > 63;
                     match p {
                         COLOR_AT => self.colour = v as u8,
-                        RECT_AT => self.pending = std::vec![v],
-                        DATA_AT => self.pending.push(v),
+                        RECT_AT | CMOV_AT | CHAR_AT => self.pending = (p, std::vec![v]),
+                        DATA_AT => self.pending.1.push(v),
                         _ => {}
                     }
-                    if self.pending.len() == 4 {
-                        let q = core::mem::take(&mut self.pending);
-                        for y in q[1]..=q[3] {
-                            for x in q[0]..=q[2] {
-                                self.fb[y as usize * W + x as usize] = self.colour;
+                    let (kind, q) = (self.pending.0, self.pending.1.clone());
+                    match (kind, q.len()) {
+                        (RECT_AT, 4) => {
+                            self.boxes.push([q[0], q[1], q[2], q[3]]);
+                            for y in q[1]..=q[3] {
+                                (q[0]..=q[2]).for_each(|x| self.paint(x, y));
                             }
                         }
+                        (CMOV_AT, 2) => self.at = (q[0], q[1]),
+                        (CHAR_AT, 25) => {
+                            for i in 0..q[1] {
+                                for c in 0..q[0] {
+                                    let row = q[7 + i as usize];
+                                    if row >> (if q[2] == 1 { 15 } else { 31 } - c) & 1 != 0 {
+                                        self.paint(self.at.0 + c, self.at.1 + i);
+                                    }
+                                }
+                            }
+                            self.chars.push((self.at, q));
+                        }
+                        _ => return,
                     }
+                    self.pending = (0, Vec::new());
                 }
                 _ => self.store.store(pa, v),
             }
@@ -279,12 +317,31 @@ mod tests {
     }
 
     #[test]
+    fn a_fill_is_sent_from_the_bottom_line_of_the_picture_and_a_box_past_it_is_cut_off() {
+        let (hr, gr) = images();
+        let (hq, ge) = (Image::parse(Kind::Hq2, &hr).unwrap(), Image::parse(Kind::Ge7, &gr).unwrap());
+        let mut h = head(Rig::new(), &hq, &ge, &CLOCK7_60, 4);
+        h.reset(BLUE, WHITE).unwrap();
+        h.bus.boxes.clear();
+        h.fill(3, 2, 4, 2).unwrap();
+        // lines 2 and 3 of 48 are rows 45 and 44 from the bottom, the lower first
+        assert_eq!(h.bus.boxes, [[3, 44, 6, 45]]);
+        h.bus.boxes.clear();
+        h.fill(0, H as u32 - 2, 8, 5).unwrap();
+        assert_eq!(h.bus.boxes, [[0, 0, 7, 1]], "the last two lines");
+        h.bus.boxes.clear();
+        h.fill(0, H as u32, 8, 5).unwrap();
+        assert!(h.bus.boxes.is_empty(), "wholly below the picture");
+    }
+
+    #[test]
     fn a_glyph_paints_its_cell_in_the_background_and_its_set_bits_in_the_foreground() {
         let (hr, gr) = images();
         let (hq, ge) = (Image::parse(Kind::Hq2, &hr).unwrap(), Image::parse(Kind::Ge7, &gr).unwrap());
         let mut h = head(Rig::new(), &hq, &ge, &CLOCK7_60, 4);
         h.reset(BLUE, WHITE).unwrap();
         h.bus.fb.fill(9);
+        let before = h.bus.stores;
         // three rows: a run of two at the left edge, two single bits, and a blank row
         h.glyph(8, 4, 8, &[0b1100_0000, 0b0101_0000, 0]).unwrap();
         let px = |x: usize, y: usize| h.bus.fb[y * W + x];
@@ -294,6 +351,74 @@ mod tests {
         assert_eq!(row(6), [0; 8]);
         assert_eq!((px(7, 4), px(16, 4), px(8, 3), px(8, 7)), (9, 9, 9, 9), "nothing outside the cell");
         assert!(!h.bus.overflowed);
+        // COLOR and a box, COLOR, then one CMOV2I and one 25-word DRAWCHAR for the whole cell
+        assert_eq!(h.bus.stores - before, 5 + 1 + 2 + 25);
+        assert_eq!(h.bus.boxes.last(), Some(&[8, 41, 15, 43]));
+    }
+
+    #[test]
+    fn a_glyph_is_one_strip_at_its_lowest_line_with_the_bottom_row_first_and_the_leftmost_pixel_on_top() {
+        let (hr, gr) = images();
+        let (hq, ge) = (Image::parse(Kind::Hq2, &hr).unwrap(), Image::parse(Kind::Ge7, &gr).unwrap());
+        let mut h = head(Rig::new(), &hq, &ge, &CLOCK7_60, 4);
+        h.reset(BLUE, WHITE).unwrap();
+        h.glyph(8, 4, 8, &[0b1100_0000, 0b0101_0000, 0b0000_0001]).unwrap();
+        let (at, words) = h.bus.chars.last().unwrap();
+        // the cell's last line is 6 from the top, so row 41 from the bottom of 48
+        assert_eq!(*at, (8, 41));
+        let mut want = [0u32; 25];
+        want[..10].copy_from_slice(&[8, 3, 1, 0, 0, 0, 0, 0x0100, 0x5000, 0xc000]);
+        assert_eq!(words[..], want[..]);
+    }
+
+    #[test]
+    fn a_narrow_cell_draws_only_its_own_columns() {
+        let (hr, gr) = images();
+        let (hq, ge) = (Image::parse(Kind::Hq2, &hr).unwrap(), Image::parse(Kind::Ge7, &gr).unwrap());
+        let mut h = head(Rig::new(), &hq, &ge, &CLOCK7_60, 4);
+        h.reset(BLUE, WHITE).unwrap();
+        h.glyph(0, 0, 3, &[0xff]).unwrap();
+        let (_, words) = h.bus.chars.last().unwrap();
+        assert_eq!((words[0], words[7]), (3, 0xe000), "width 3 and only the top three bits");
+        assert_eq!((0..8).map(|x| h.bus.fb[x]).collect::<Vec<u8>>(), [1, 1, 1, 0, 0, 0, 0, 0]);
+    }
+
+    #[test]
+    fn a_cell_taller_than_one_strip_is_sent_as_strips_of_18_rows_from_the_bottom_up() {
+        let (hr, gr) = images();
+        let (hq, ge) = (Image::parse(Kind::Hq2, &hr).unwrap(), Image::parse(Kind::Ge7, &gr).unwrap());
+        let mut h = head(Rig::new(), &hq, &ge, &CLOCK7_60, 4);
+        h.reset(BLUE, WHITE).unwrap();
+        // 20 rows, row r holding the single bit r mod 8 from the left, so a misplaced strip shows
+        let rows: Vec<u8> = (0..20).map(|r| 0x80 >> (r % 8)).collect();
+        h.glyph(2, 10, 8, &rows).unwrap();
+        assert_eq!(h.bus.chars.len(), 2);
+        let ((lo_at, lo), (hi_at, hi)) = (&h.bus.chars[0], &h.bus.chars[1]);
+        // the lower strip holds lines 2 to 19 of the cell with its last line first, the upper lines 0 and 1
+        assert_eq!((lo_at.1, lo[1]), (48 - 1 - 29, 18));
+        assert_eq!((hi_at.1, hi[1]), (48 - 1 - 11, 2));
+        assert_eq!(lo[7], 0x80u32 >> (19 % 8) << 8);
+        assert_eq!(hi[7], 0x80u32 >> (1 % 8) << 8);
+        for r in 0..20usize {
+            let row: Vec<u8> = (2..10).map(|x| h.bus.fb[(10 + r) * W + x]).collect();
+            let mut want = [0u8; 8];
+            want[r % 8] = 1;
+            assert_eq!(row, want, "line {r}");
+        }
+        assert!(!h.bus.overflowed);
+    }
+
+    #[test]
+    fn a_cell_the_picture_cuts_off_keeps_its_clipped_box_and_draws_no_glyph() {
+        let (hr, gr) = images();
+        let (hq, ge) = (Image::parse(Kind::Hq2, &hr).unwrap(), Image::parse(Kind::Ge7, &gr).unwrap());
+        let mut h = head(Rig::new(), &hq, &ge, &CLOCK7_60, 4);
+        h.reset(BLUE, WHITE).unwrap();
+        h.bus.fb.fill(9);
+        h.glyph(0, H as u32 - 2, 8, &[0xff; 4]).unwrap();
+        assert!(h.bus.chars.is_empty());
+        assert_eq!(h.bus.fb[(H - 2) * W..(H - 1) * W].iter().filter(|&&p| p == 0).count(), 8);
+        assert_eq!(h.bus.fb[(H - 3) * W], 9);
     }
 
     #[test]

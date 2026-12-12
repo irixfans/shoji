@@ -178,7 +178,7 @@ impl Platform for O2Prom {
     }
     /// The loaders flush the caches once before they enter the kernel, after their last read. The SCSI
     /// controllers go back to reset, as they come up at power on and NT's driver waits for, and get the
-    /// I/O windows the HAL's slot assignment expects the firmware to have given them.
+    /// base registers and command the PROM's own set-up leaves them, for the HAL's slot assignment.
     fn flush_caches(&mut self) {
         (svc().quiesce_scsi)();
         assign_scsi_windows();
@@ -202,25 +202,28 @@ impl Platform for O2Prom {
 const MACE_PCI: u32 = 0xbf08_0000;
 const MACE_PCI_ERROR_FLAGS: u32 = MACE_PCI + 0x04;
 
-/// The two onboard AIC-7880s sit at PCI devices 1 and 2 on the MACE bridge. Each gets an I/O window at
-/// 0x1000 and 0x1100 and bus mastering; the HAL turns memory decode on with its own BAR.
-fn assign_scsi_windows() {
-    for (card, dev) in [1u32, 2].into_iter().enumerate() {
-        let cfg = |reg: u32| ((dev << 11) | reg).swap_bytes();
+/// Configuration cycles through the MACE bridge (`arcfw::o2scsi`).
+struct Bridge;
+
+impl arcfw::o2scsi::Config for Bridge {
+    fn read(&mut self, dev: u32, reg: u32) -> u32 {
         unsafe {
-            write_volatile((MACE_PCI + 0xcf8) as *mut u32, cfg(0));
-            if read_volatile((MACE_PCI + 0xcfc) as *const u32).swap_bytes() != 0x8078_9004 {
-                continue;
-            }
-            write_volatile((MACE_PCI + 0xcf8) as *mut u32, cfg(0x10));
-            write_volatile((MACE_PCI + 0xcfc) as *mut u32, (0x1000 + 0x100 * card as u32 | 1).swap_bytes());
-            // the PROM left a cache line size and latency timer in the controller's header
-            write_volatile((MACE_PCI + 0xcf8) as *mut u32, cfg(0x0c));
-            write_volatile((MACE_PCI + 0xcfc) as *mut u32, 0);
-            write_volatile((MACE_PCI + 0xcf8) as *mut u32, cfg(0x04));
-            write_volatile((MACE_PCI + 0xcfc) as *mut u32, 5u32.swap_bytes());
+            write_volatile((MACE_PCI + 0xcf8) as *mut u32, ((dev << 11) | reg).swap_bytes());
+            read_volatile((MACE_PCI + 0xcfc) as *const u32).swap_bytes()
         }
     }
+    fn write(&mut self, dev: u32, reg: u32, v: u32) {
+        unsafe {
+            write_volatile((MACE_PCI + 0xcf8) as *mut u32, ((dev << 11) | reg).swap_bytes());
+            write_volatile((MACE_PCI + 0xcfc) as *mut u32, v.swap_bytes());
+        }
+    }
+}
+
+/// The two onboard AIC-7880s get back what the PROM's slot scan and chip set-up leave: memory bases
+/// 0x80001000 and 0x80002000, the I/O base register unassigned, command 0x46. The HAL assigns the I/O port.
+fn assign_scsi_windows() {
+    arcfw::o2scsi::assign(&mut Bridge);
     // an empty device number answers all ones and sets the bridge's master-abort flag
     unsafe { write_volatile(MACE_PCI_ERROR_FLAGS as *mut u32, 0) };
 }

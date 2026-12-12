@@ -89,10 +89,31 @@ IP30_FLASH_BYTES = 1 << 20
 IP30_PDS_START = IP30_FLASH_BYTES - (64 << 10)
 
 
+def ip30_pds_block(entries):
+    """The flash PDS block holding NAME=VALUE entries, laid out as the HAL's pds.rs writes it: a header (magic, erase count 1, ones' complement
+    checksum), then one valid environment entry each. This stands in for variables an `arcinst` or `setenv` run left in a real machine."""
+    def sum16(b):
+        s = sum(int.from_bytes(b[i:i + 2].ljust(2, b"\0"), "big") for i in range(0, len(b), 2))
+        while s > 0xFFFF:
+            s = (s & 0xFFFF) + (s >> 16)
+        return s
+    h = bytearray(24)
+    h[:4], h[4:8] = b"FPDS", (1).to_bytes(4, "big")
+    h[22:] = (~sum16(h[:22]) & 0xFFFF).to_bytes(2, "big")
+    for e in entries:
+        data = e.encode() + b"\0"
+        data += b"\0" * (len(data) & 1)
+        if len(data) > 128:
+            raise SystemExit(f"run-qemu: PDS entry {e!r} does not fit 128 bytes")
+        h += bytes([1, len(data) // 2, 0xFF, 0xFF]) + data
+    return bytes(h)
+
+
 def ip30_command(qemu, flash, d, cpu=None):
     """The QEMU command for the Octane or Octane2 stage. The processor count is DEVARC_SMP (one by default; a -smp in DEVARC_QEMU_ARGS wins).
     The stage is `-bios` (a ROM, which a flash write cannot program) unless DEVARC_IP30_PFLASH is set: then a 1 MiB copy of it, erased
-    above the stage, is the machine's own boot flash (`node0-flash`), so the HAL's flash PDS writes reach a part and the next run starts fresh."""
+    above the stage, is the machine's own boot flash (`node0-flash`), so the HAL's flash PDS writes reach a part and the next run starts fresh.
+    DEVARC_IP30_PDS (`NAME=VALUE;...`) seeds that block, as the variables an earlier arcinst left."""
     machine = os.environ.get("DEVARC_MACHINE", "octane") + ",x-heart-bank-wrap=on"
     cmd = [qemu, "-M", machine, "-m", os.environ.get("DEVARC_MEM", "128M")]
     if "-smp" not in os.environ.get("DEVARC_QEMU_ARGS", "").split():
@@ -101,8 +122,12 @@ def ip30_command(qemu, flash, d, cpu=None):
         image = pathlib.Path(flash).read_bytes()
         if len(image) > IP30_PDS_START:
             raise SystemExit(f"run-qemu: the stage is {len(image)} bytes; the flash PDS block starts at {IP30_PDS_START}")
+        image = image.ljust(IP30_FLASH_BYTES, b"\xff")
+        if os.environ.get("DEVARC_IP30_PDS"):
+            block = ip30_pds_block(os.environ["DEVARC_IP30_PDS"].split(";"))
+            image = image[:IP30_PDS_START] + block.ljust(IP30_FLASH_BYTES - IP30_PDS_START, b"\xff")
         with open(f"{d}/flash.raw", "wb") as f:
-            f.write(image.ljust(IP30_FLASH_BYTES, b"\xff"))
+            f.write(image)
         cmd[2] += ",node0-flash=flash"
         cmd += ["-blockdev", f"driver=file,filename={d}/flash.raw,node-name=flash"]
     else:
@@ -225,13 +250,13 @@ def switch_little(mon):
 
 
 def idle(mon, board, seconds):
-    """Sleeps. On the Origin boards it also puts the processors back little-endian after a restart the guest asked for:
-    a Hub port reset brings them back big-endian (QEMU's ip27 manual page), and the stage in flash is little-endian code.
+    """Sleeps. On the Origin boards and the Octane it also puts the processors back little-endian after a restart the guest asked for:
+    a Hub port reset (Octane: HEART's reset bit) brings them back big-endian (QEMU's ip27 manual page), and the stage in flash is little-endian code.
     The O2 restarts itself: the HAL's CRIME cold-reset store resets the model."""
     end = time.time() + seconds
     while end > time.time():
         time.sleep(min(end - time.time(), 0.3))
-        if board in ("ip27", "ip35") and '"big"' in monitor(mon, "qom-get /machine x-cpu-byte-order"):
+        if board in ("ip27", "ip35", "ip30") and '"big"' in monitor(mon, "qom-get /machine x-cpu-byte-order"):
             print("run-qemu: the guest restarted; the processors are little-endian again", file=sys.stderr)
             switch_little(mon)
 

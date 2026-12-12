@@ -53,6 +53,34 @@ class Ip30CommandTests(unittest.TestCase):
             self.command({"DEVARC_IP30_PFLASH": "1"}, size=run_qemu.IP30_PDS_START + 1)
         self.command({"DEVARC_IP30_PFLASH": "1"}, size=run_qemu.IP30_PDS_START)
 
+    def test_seeded_pds_variables_make_a_block_the_stage_and_hal_accept(self):
+        var = "SystemPartition=scsi(0)disk(1)rdisk(0)partition(1)"
+        _, raw, _ = self.command({"DEVARC_IP30_PFLASH": "1", "DEVARC_IP30_PDS": var + ";OSLoadOptions=x"})
+        pds = raw[run_qemu.IP30_PDS_START:]
+        self.assertEqual(raw[: run_qemu.IP30_PDS_START], b"\x5a" * 4096 + b"\xff" * (run_qemu.IP30_PDS_START - 4096))
+        self.assertEqual(pds[:4], b"FPDS")
+        words = [int.from_bytes(pds[i : i + 2], "big") for i in range(0, 24, 2)]
+        s = sum(words)
+        while s > 0xFFFF:
+            s = (s & 0xFFFF) + (s >> 16)
+        self.assertEqual(~s & 0xFFFF, 0, "the header sums to the complement the stage and HAL check")
+        data = var.encode() + b"\0"
+        data += b"\0" * (len(data) & 1)
+        self.assertEqual(pds[24 : 24 + 4 + len(data)], bytes([1, len(data) // 2, 0xFF, 0xFF]) + data)
+        self.assertEqual(pds[24 + 4 + len(data) + 4 : 24 + 4 + len(data) + 4 + 12], b"OSLoadOption")
+        self.assertEqual(pds[-1:], b"\xff")
+
+    def test_a_restart_the_guest_asked_for_puts_the_processors_back_little_endian(self):
+        # the HAL's reset after Setup's text and GUI modes brings the CPU back big-endian, and the stage is little-endian code
+        sent = []
+        with tempfile.NamedTemporaryFile() as mon:
+            def fake(path, cmd):
+                sent.append(cmd)
+                return '"big"' if cmd.startswith("qom-get") and sent.count(cmd) == 1 else '"little"'
+            with mock.patch.object(run_qemu, "monitor", fake):
+                run_qemu.idle(mon.name, "ip30", 0.5)
+        self.assertLess(sent.index("qom-set /machine x-cpu-byte-order little"), sent.index("cont"))
+
     def test_a_cpu_is_passed_through(self):
         cmd, _, _ = self.command(cpu="R12000")
         self.assertEqual(cmd[-2:], ["-cpu", "R12000"])

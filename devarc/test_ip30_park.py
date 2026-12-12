@@ -135,5 +135,26 @@ class SerialNodes(unittest.TestCase):
         self.assertIn("SERIAL_CONTROLLER", loop.group(2))
 
 
+class SetupFromTheCd(unittest.TestCase):
+    """A disk with no NT system boots Setup from the CD, as the other stages do: without it the Octane's Setup checks stop at "nothing to boot"."""
+
+    def test_the_stage_falls_back_to_derive_setup_after_derive_boot(self):
+        text = SRC.read_text()
+        self.assertRegex(text, r"if st\.derive_boot\(fw::plat\(\), STORE\.m\(\)\) \{[^}]*\} else if st\.derive_setup\(fw::plat\(\), STORE\.m\(\)\) \{")
+
+
+class NvramFormat(unittest.TestCase):
+    """A blank NVRAM would make the HAL refuse Setup's AUTOLOAD write (EIO) and Setup stop at "cannot add a selection"."""
+
+    def test_a_store_the_prom_would_reject_is_formatted_before_the_variables_are_read(self):
+        text = SRC.read_text()
+        self.assertRegex(text, r"if !STORE\.m\(\)\.nvram\.valid\(\) \{\s*STORE\.m\(\)\.nvram\.format\(\);[^}]*\}\s*let env = STORE\.m\(\)\.read\(")
+
+    def test_the_checksum_is_written_after_every_data_byte(self):
+        body = SRC.read_text().split("fn format(&mut self)")[1].split("\n    }\n")[0]
+        self.assertLess(body.index("for off in 2..DS_EXT_FROM"), body.index("for off in DS_EXT_FROM.."))
+        self.assertLess(body.index("for off in DS_EXT_FROM.."), body.index("img[1]"))
+
+
 if __name__ == "__main__":
     unittest.main()

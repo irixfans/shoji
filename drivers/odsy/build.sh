@@ -20,7 +20,7 @@ libs() {
   # the Zw file calls are declared in the driver, not in the bindings subset
   grep -q ZwCreateFile kernel.def || printf 'ZwCreateFile\nZwReadFile\nZwClose\n' >> kernel.def
   wine LIB32.EXE -out:ntoskrnl.lib -machine:mips -def:kernel.def
-  printf 'NAME hal.dll\nEXPORTS\nHalDisplayString\n' > hal.def
+  printf 'NAME hal.dll\nEXPORTS\nHalDisplayString\nHalSetDisplayMicrocode\n' > hal.def
   wine LIB32.EXE -out:hal.lib -machine:mips -def:hal.def
 }
 build() { # NAME FEATURES
@@ -32,7 +32,7 @@ build() { # NAME FEATURES
   python3 -I $S/tools/toolchain/check-videoport.py $1.sys --allow-sd \
     --allow videoprt.sys:VideoPortInitialize,VideoPortGetDeviceBase,VideoPortGetDeviceData,VideoPortGetRegistryParameters,VideoPortVerifyAccessRanges,VideoPortStallExecution,VideoPortGetCurrentIrql \
     --allow ntoskrnl.exe:ExAllocatePool,ExFreePool,ZwCreateFile,ZwReadFile,ZwClose \
-    --allow hal.dll:HalDisplayString \
+    --allow hal.dll:HalDisplayString,HalSetDisplayMicrocode \
     --require VideoPortInitialize,VideoPortGetDeviceBase
 }
 build odsy ""

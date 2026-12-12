@@ -35,7 +35,9 @@ pub enum Val {
     Port0Late,
     /// VC1 frame table pointer: 0x800 below 1026 wide, else 0x900.
     FrameTable,
-    /// End of VC1's display-ID table: 0xb00 plus two bytes a line.
+    /// Start of VC1's display-ID table: it ends at 0x1300, so it begins two bytes a line below that.
+    DidStart,
+    /// End of VC1's display-ID table.
     DidEnd,
 }
 
@@ -107,7 +109,7 @@ pub enum Error {
 }
 
 /// VC1 SRAM: the display-ID table (a half-word a line) and the two default line tables it points at.
-const DID_TABLE: u16 = 0xb00;
+const DID_END: u16 = 0x1300;
 const DID_LINE: u16 = 0x1400;
 const DID_LINE_LAST: u16 = 0x1404;
 pub const BT457: [u64; 3] = [0x6c0a0, 0x6c0c0, 0x6c0e0];
@@ -171,7 +173,7 @@ pub const START_TAIL: &[Op] = &[
     Vc1Reg(0, Val::FrameTable),
     DisplayIds,
     Vc1Reg(0x14, Lit(0)),
-    Vc1Reg(0x40, Lit(0xb00)),
+    Vc1Reg(0x40, Val::DidStart),
     Vc1Reg(0x42, Val::DidEnd),
     Vc1Reg(0x44, Lit(0xff04)),
     Vc1Reg(0x60, Lit(0)),
@@ -220,6 +222,12 @@ pub const START_TAIL: &[Op] = &[
     Word(ge7::ucode_ready::OFFSET, Lit(1)),
 ];
 
+/// Where a picture of `height` lines starts its display-ID table: the kernel's `0x1300 - 2 * height` (gr2 `devices/vc1-express`,
+/// `Gr2SetMonitor`), 0xb00 for the 1024 lines the board starts with.
+const fn did_start(height: u16) -> u16 {
+    DID_END - 2 * height
+}
+
 fn val(v: Val, board: &Board, data: &Data<'_>) -> u32 {
     match v {
         Lit(x) => x,
@@ -249,7 +257,8 @@ fn val(v: Val, board: &Board, data: &Data<'_>) -> u32 {
                 0x900
             }
         }
-        Val::DidEnd => 0xb00 + 2 * board.height as u32,
+        Val::DidStart => did_start(board.height) as u32,
+        Val::DidEnd => DID_END as u32,
     }
 }
 
@@ -299,7 +308,7 @@ impl Run<'_> {
                 }
                 DisplayIds => {
                     let h = board.height as u32;
-                    self.vc1_addr(b, DID_TABLE);
+                    self.vc1_addr(b, did_start(board.height));
                     (0..h).for_each(|y| win.port16_wr(b, vc1::sram::OFFSET, if y + 1 == h { DID_LINE_LAST } else { DID_LINE }));
                     for (addr, words) in [(DID_LINE, &[1u16, 0][..]), (DID_LINE_LAST, &[5, 0, 0, 0, 0, 0][..])] {
                         self.vc1_addr(b, addr);
@@ -569,6 +578,26 @@ mod tests {
             assert_eq!(rig.ev.len(), want.len());
             assert!(rig.ev == want, "first difference at {:?}", rig.ev.iter().zip(&want).position(|(a, b)| a != b));
         }
+    }
+
+    #[test]
+    fn a_short_picture_starts_its_display_id_table_at_0x1300_less_two_bytes_a_line() {
+        let (hr, gr) = parsed();
+        let (hq, ge) = (Image::parse(Kind::Hq2, &hr).unwrap(), Image::parse(Kind::Ge7, &gr).unwrap());
+        let vc = [Vc1Load { addr: 0x0800, data: &IMAGE }];
+        let d = Data { clock: &crate::timing::CLOCK7_60, vc1: &vc, second_board: false, hq2: &hq, ge7: &ge };
+        let mut rig = Rig::default();
+        let short = Board { height: 768, ..board4(2, 0, 4) };
+        text_start(&WIN, &mut rig, &short, &d).unwrap();
+        // the table goes in at 0xd00, one half-word a line, and registers 0x40 and 0x42 bound it
+        let at = rig.ev.windows(2).position(|e| e == [Ev::W(0x6c054, 0x0d << 24), Ev::W(0x6c050, 0)]).expect("table address");
+        let lines = rig.ev[at + 2..].iter().take_while(|e| matches!(e, Ev::W(0x6c048, _))).count();
+        assert_eq!(lines, 768);
+        let mut regs = Vec::new();
+        for (r, v) in [(0x40, 0xd00), (0x42, 0x1300)] {
+            vc1reg(&mut regs, r, v);
+        }
+        assert!(rig.ev.windows(regs.len()).any(|e| e == regs), "registers 0x40 and 0x42 back to back");
     }
 
     #[test]

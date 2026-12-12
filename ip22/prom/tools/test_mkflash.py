@@ -73,6 +73,14 @@ class MkFlash(unittest.TestCase):
         self.assertEqual(blob[layerslot.SLOT_PAGE:], layer)
         self.assertEqual(img[mkflash.BLOB_FLASH + layerslot.SLOT_PAGE:][:len(layer)], layer)
 
+    def test_the_file_holds_each_word_most_significant_byte_first(self):
+        # j 0xbfc00400 is 0x0bf00100 to the CPU; iris, reading the chip as bus words, only runs it from the bytes 0b f0 01 00
+        img = mkflash.image(elf((mkflash.RESET_VECTOR, bytes.fromhex("0001f00b"))), b"x" * 100)
+        out = mkflash.flash_order(img)
+        self.assertEqual(out[:4], bytes.fromhex("0bf00100"))
+        self.assertEqual(len(out), mkflash.FLASH_BYTES)
+        self.assertEqual(mkflash.flash_order(out), img)
+
     def test_everything_else_reads_as_erased_flash(self):
         img = mkflash.image(elf((mkflash.RESET_VECTOR, b"\0" * 16)), b"x" * 100)
         end = mkflash.BLOB_FLASH + layerslot.SLOT_PAGE + 100

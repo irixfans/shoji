@@ -349,9 +349,7 @@ pub unsafe extern "C" fn HalInitSystem(phase: u32, loader_block: *mut c_void) ->
                 ioc::scc_put(&mut h, c);
             }
             // Stock `Serial` skips the port this names; channel B is the one the HAL's own output uses.
-            if ph.board == Board::Indy {
-                *(&raw mut KdComPortInUse) = nodes::DEBUG_PORT;
-            }
+            *(&raw mut KdComPortInUse) = nodes::DEBUG_PORT;
         }
     }
     TRUE
@@ -482,12 +480,7 @@ pub unsafe extern "C" fn HalReportResourceUsage() {
     let info = IoGetConfigurationInformation();
     (*info).AtDiskPrimaryAddressClaimed = TRUE;
     (*info).AtDiskSecondaryAddressClaimed = TRUE;
-    let name = banner::name(st().board);
-    if st().board == Board::Indy {
-        report_hal_ranges(name, &mut nodes::serial_report());
-    } else {
-        report_hal_name(name);
-    }
+    report_hal_ranges(banner::name(st().board), &mut nodes::serial_report());
 }
 
 /// `report_hal_name` with a resource list: the HAL's name and the ranges it owns. Physical addresses need no translation, so one

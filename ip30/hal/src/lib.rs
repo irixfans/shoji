@@ -46,4 +46,23 @@ mod tests {
             assert!(defined, "{n} is not defined in exports.rs");
         }
     }
+
+    #[test]
+    fn the_hal_claims_both_at_disk_ports_for_the_setup_loaders_atdisk() {
+        let src = include_str!("exports.rs");
+        let report = &src[src.find("fn HalReportResourceUsage").unwrap()..];
+        let report = &report[..report.find("\n}\n").unwrap()];
+        for field in ["AtDiskPrimaryAddressClaimed", "AtDiskSecondaryAddressClaimed"] {
+            assert!(report.contains(&std::format!("(*info).{field} = TRUE;")), "{field}");
+        }
+    }
+
+    #[test]
+    fn every_extra_export_has_a_definition() {
+        let src = include_str!("exports.rs");
+        for n in include_str!("../../hal-extra.def").lines().filter_map(|l| l.split_whitespace().next()) {
+            assert!(src.contains(&std::format!("fn {n}(")), "{n} is not defined in exports.rs");
+            assert!(!EXPORT_NAMES.contains(&n), "{n} is already in hal.def");
+        }
+    }
 }

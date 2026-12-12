@@ -734,6 +734,25 @@ fn recording_position_reports_samples_and_bytes_like_playback() {
 }
 
 #[test]
+fn a_chip_names_the_mixer_line_and_the_default_is_speakers() {
+    use crate::mixer::*;
+    let mut f = Fake::new();
+    let name = |l: &abi::LineW, long: bool| {
+        let w = if long { &l.long[..] } else { &l.short[..] };
+        w.iter().take_while(|c| **c != 0).map(|c| *c as u8 as char).collect::<std::string::String>()
+    };
+    let mut l: abi::LineW = unsafe { core::mem::zeroed() };
+    l.size = LINE_LEN as u32;
+    unsafe {
+        assert_eq!(mxd_message(&mut f, 0, MXDM_GETLINEINFO, 0, &mut l as *mut _ as usize, 0), 0);
+        assert_eq!((name(&l, false), name(&l, true)), ("Speakers".into(), "Speakers".into()));
+        let r = mxd_message_named(&mut f, ("Speaker", "Speaker/Line Out"), 0, MXDM_GETLINEINFO, 0, &mut l as *mut _ as usize, 0);
+        assert_eq!(r, 0);
+        assert_eq!((name(&l, false), name(&l, true)), ("Speaker".into(), "Speaker/Line Out".into()));
+    }
+}
+
+#[test]
 fn a_missing_wave_device_is_no_device_to_every_message_set() {
     use crate::mixer::*;
     let mut f = Fake::new();

@@ -1,5 +1,5 @@
-//! The user's microcode array, read with `Zw` calls at PASSIVE_LEVEL and handed to `odsy::ucode::load`. Only a board our own stage started
-//! (the display node is there) needs it: a boot PROM leaves the board with its built-in program loaded.
+//! The user's microcode array, read with `Zw` calls at PASSIVE_LEVEL and handed to `odsy::ucode::load`, then to the HAL for its STOP-screen
+//! takeback. Only a board our own stage started (the display node is there) needs it: a boot PROM leaves the board with its built-in program loaded.
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr::null_mut;
@@ -7,7 +7,7 @@ use core::ptr::null_mut;
 use mmio::Io;
 use nt_bindings::kernel as nk;
 use nt_bindings::videoport as vp;
-use odsy::ucode::{load, LoadError, PATH, READ_LEN};
+use odsy::ucode::{load, LoadError, ARRAY_LEN, PATH, READ_LEN};
 use odsy::Window;
 
 #[repr(C)]
@@ -35,6 +35,8 @@ struct IoStatusBlock {
 
 // Not in the bindings' kernel subset; build.sh adds them to the import library.
 extern "C" {
+    /// Our HALs' private export (`hal-extra.def`): keeps the verified array for the takeback. Non-zero when it took it.
+    fn HalSetDisplayMicrocode(array: *const u8, len: u32) -> u8;
     #[allow(clippy::too_many_arguments)]
     fn ZwCreateFile(
         handle: *mut *mut c_void, access: u32, attributes: *mut ObjectAttributes, io: *mut IoStatusBlock, allocation: *mut i64,
@@ -106,18 +108,23 @@ unsafe fn read_file(buf: &mut [u8]) -> Option<usize> {
     ok.then_some(got)
 }
 
-/// Loads the array when the board needs it. A missing or wrong file leaves the board as the stage started it, and the driver goes on.
+/// Loads the array when the board needs it and gives the HAL the same bytes, which stay in non-paged memory for good because a bug
+/// check has no file system. A missing or wrong file leaves the board as the stage started it, and the driver goes on.
 pub unsafe fn load_array<B: Io>(bus: &mut B, win: &Window) {
     if vp::VideoPortGetCurrentIrql() != 0 {
         return;
     }
-    let p = nk::ExAllocatePool(nk::_POOL_TYPE_PagedPool, READ_LEN as u32);
+    let p = nk::ExAllocatePool(nk::_POOL_TYPE_NonPagedPool, READ_LEN as u32);
     if p.is_null() {
         return;
     }
     let buf = &mut *(p as *mut [u8; READ_LEN]);
     // a refusal changes nothing on the board, so there is nothing to report
-    let _: Result<(), LoadError> = load(bus, win, buf, |b| read_file(b));
+    let loaded: Result<(), LoadError> = load(bus, win, buf, |b| read_file(b));
+    // the HAL checks the bytes again, and keeps only an array it accepts
+    if loaded.is_ok() && HalSetDisplayMicrocode(p as *const u8, ARRAY_LEN as u32) != 0 {
+        return;
+    }
     nk::ExFreePool(p);
 }
 

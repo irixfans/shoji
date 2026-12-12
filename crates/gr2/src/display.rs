@@ -9,8 +9,11 @@ pub const VERSION: u32 = 1;
 /// Version 2 is version 1 followed by where the stage left the user's files: an address and a length for each of
 /// the console HQ2 image, the console GE7 image and the 60 Hz and 72 Hz timing files (0 for a file that is absent).
 pub const VERSION_FILES: u32 = 2;
+/// Version 3 is version 2 followed by the shadow frame the stage reserved: its address and its size.
+pub const VERSION_SHADOW: u32 = 3;
 const WORDS: usize = 5;
 const WORDS_FILES: usize = WORDS + 2 * FILES;
+const WORDS_SHADOW: usize = WORDS_FILES + 2;
 const FILES: usize = 4;
 /// Physical addresses of the graphics slot and of GIO slot 0, the two boards the IP22 kernel's table probes.
 const BOARDS: [u32; 2] = [0x1f00_0000, 0x1f40_0000];
@@ -31,6 +34,14 @@ pub struct Config {
     pub size: u32,
     pub width: u32,
     pub height: u32,
+}
+
+/// The frame the stage kept out of NT's memory for a client that draws into memory (Setup's text mode): one byte a pixel,
+/// both words 0 when the stage left none.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Shadow {
+    pub base: u32,
+    pub size: u32,
 }
 
 /// A file the stage read into firmware-permanent memory: its physical address and length, both 0 when it is absent.
@@ -62,16 +73,17 @@ impl Files {
 }
 
 /// The words of one device-specific block when it carries `version` and is long enough for it.
-fn block_words(data: &[u8], version: u32) -> Option<[u32; WORDS_FILES]> {
+fn block_words(data: &[u8], version: u32) -> Option<[u32; WORDS_SHADOW]> {
     let n = match version {
         VERSION => WORDS,
         VERSION_FILES => WORDS_FILES,
+        VERSION_SHADOW => WORDS_SHADOW,
         _ => return None,
     };
     if data.len() < n * 4 {
         return None;
     }
-    let mut w = [0u32; WORDS_FILES];
+    let mut w = [0u32; WORDS_SHADOW];
     for (i, c) in data[..n * 4].chunks_exact(4).enumerate() {
         w[i] = u32::from_le_bytes(c.try_into().unwrap());
     }
@@ -89,9 +101,15 @@ impl Config {
         [VERSION_FILES, self.base, self.size, self.width, self.height, f[0], f[1], f[2], f[3], f[4], f[5], f[6], f[7]]
     }
 
+    /// The version 3 block: the screen, where the files are and the shadow frame.
+    pub const fn words_with_shadow(&self, files: &Files, shadow: &Shadow) -> [u32; WORDS_SHADOW] {
+        let w = self.words_with_files(files);
+        [VERSION_SHADOW, w[1], w[2], w[3], w[4], w[5], w[6], w[7], w[8], w[9], w[10], w[11], w[12], shadow.base, shadow.size]
+    }
+
     /// The first device-specific block of a bare NT resource list that carries a known version (any, or with `files` only
-    /// version 2) whose window is a known board's and big enough. A block that does not fit is skipped like another version.
-    fn find(list: &[u8], files: bool) -> Option<(Config, Files)> {
+    /// version 2 or 3) whose window is a known board's and big enough. A block that does not fit is skipped like another version.
+    fn find(list: &[u8], files: bool) -> Option<(Config, Files, Shadow)> {
         let count = u32::from_le_bytes(list.get(4..8)?.try_into().ok()?) as usize;
         let mut at = HEADER;
         for _ in 0..count {
@@ -101,10 +119,12 @@ impl Config {
                 extra = u32::from_le_bytes(d[4..8].try_into().ok()?) as usize;
                 let data = list.get(at + DESC..at + DESC + extra)?;
                 let version = data.get(..4).map_or(0, |v| u32::from_le_bytes(v.try_into().unwrap()));
-                if let Some(w) = block_words(data, version).filter(|_| version == VERSION_FILES || !files) {
+                if let Some(w) = block_words(data, version).filter(|_| version >= VERSION_FILES || !files) {
                     let c = Config { base: w[1], size: w[2], width: w[3], height: w[4] };
                     if BOARDS.contains(&c.base) && c.size >= WINDOW_BYTES {
-                        return Some((c, if version == VERSION_FILES { Files::from_words(&w[WORDS..]) } else { Files::default() }));
+                        let files = if version >= VERSION_FILES { Files::from_words(&w[WORDS..]) } else { Files::default() };
+                        let shadow = if version == VERSION_SHADOW { Shadow { base: w[WORDS_FILES], size: w[WORDS_FILES + 1] } } else { Shadow::default() };
+                        return Some((c, files, shadow));
                     }
                 }
             }
@@ -115,7 +135,7 @@ impl Config {
 
     /// The window and screen of the first block of either version.
     pub fn parse_list(list: &[u8]) -> Option<Config> {
-        Self::find(list, false).map(|(c, _)| c)
+        Self::find(list, false).map(|(c, ..)| c)
     }
 
     /// The same from the full resource descriptor the video port returns.
@@ -123,9 +143,14 @@ impl Config {
         Self::parse_list(full.get(FULL_PREFIX..)?)
     }
 
-    /// The window, screen and files of the first version 2 block; a version 1 block carries no files and is skipped.
+    /// The window, screen and files of the first version 2 or 3 block; a version 1 block carries no files and is skipped.
     pub fn parse_files_list(list: &[u8]) -> Option<(Config, Files)> {
-        Self::find(list, true)
+        Self::find(list, true).map(|(c, f, _)| (c, f))
+    }
+
+    /// The window and screen from the full resource descriptor, with the shadow frame: empty in a block of an older version.
+    pub fn parse_shadow(full: &[u8]) -> Option<(Config, Shadow)> {
+        Self::find(full.get(FULL_PREFIX..)?, false).map(|(c, _, s)| (c, s))
     }
 }
 
@@ -179,6 +204,25 @@ mod tests {
         both[4..8].copy_from_slice(&2u32.to_le_bytes());
         both.extend_from_slice(&v2[HEADER..]);
         assert_eq!(Config::parse_files_list(&both), Some((OURS, FILES)));
+    }
+
+    #[test]
+    fn a_version_3_block_carries_the_shadow_and_parses_as_version_2_for_the_rest() {
+        let shadow = Shadow { base: 0x07e0_0000, size: 0x14_0000 };
+        let full = |words: &[u32]| {
+            let mut v = std::vec![0u8; FULL_PREFIX];
+            v.extend(list(words, 0));
+            v
+        };
+        let v3 = OURS.words_with_shadow(&FILES, &shadow);
+        assert_eq!(Config::parse_shadow(&full(&v3)), Some((OURS, shadow)));
+        assert_eq!(Config::parse_files_list(&list(&v3, 0)), Some((OURS, FILES)));
+        assert_eq!(Config::parse_list(&list(&v3, 0)), Some(OURS));
+        assert_eq!(v3[1..13], OURS.words_with_files(&FILES)[1..]);
+        // older blocks carry none, and a version 3 block cut short is skipped
+        assert_eq!(Config::parse_shadow(&full(&OURS.words_with_files(&FILES))), Some((OURS, Shadow::default())));
+        assert_eq!(Config::parse_shadow(&full(&OURS.words())), Some((OURS, Shadow::default())));
+        assert_eq!(Config::parse_shadow(&full(&v3[..14])), None);
     }
 
     #[test]

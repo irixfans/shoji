@@ -11,6 +11,7 @@ extern crate std;
 mod tests;
 pub mod display;
 pub mod gdi;
+pub mod rom;
 
 pub const VENDOR: u16 = 0x12d1;
 pub const DEVICE: u16 = 0x0104;
@@ -119,7 +120,8 @@ impl Mode {
     }
 
     /// Whether the miniport lists the mode. Mode 9's 64.23 MHz with range code 2 (from 65 MHz) lies in the gap above code 1 (to 64 MHz);
-    /// whether the PLL locks there is unknown, so it is not offered. The other 12 lie inside their range.
+    /// whether the PLL locks there is unknown (the data sheet gives no VCO window or lock behaviour; psitech 22e2de0), so it is not offered.
+    /// The other 12 lie inside their range.
     pub const fn offered(&self) -> bool {
         self.clock_in_range()
     }

@@ -61,7 +61,7 @@ class = "keyboard"
 routes = ["text"]
 stock = "i8042prt"
 identifier = "SGI-IOC2-KEYB"
-pointer_identifier = "SGI-IOC2M"
+pointer_identifier = "SGI-IOC2-PS2"
 pointer_key = "ioc2ptr"
 
 # The Zilog SCC's two channels under its own service, beside stock Serial. cmdlines.txt runs the INF, which copies the file beside it to system32\drivers.

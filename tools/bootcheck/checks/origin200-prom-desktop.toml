@@ -60,33 +60,33 @@ sha256 = "54e9ac4a3617d203b62ddc1d7cb05288e8b787cd382e1269156878be158c0890"
 # first-logon Welcome box with its title bar active: Esc closes it
 [[proof]]
 name = "welcome"
-crop = [397, 361, 486, 62]
-sha256 = "d7ccd734edd9330a6c6196d61519f4889da2f9cee7a979d9e190af461a1e9513"
+crop = [397, 327, 486, 62]
+sha256 = "73befe33733225fc4b6d538127864ab1f162fa02a4068a8ebf019f6e13b1af8f"
 
 # the Run box from Ctrl+Esc, R: title and prompt
 [[proof]]
 name = "run"
 crop = [8, 816, 340, 60]
-sha256 = "b7c84927691d42bc5b20360cd5b9538fca4c1dc57d2574b76666cbf81b0a2b4b"
+sha256 = "1780a7b5e2eefef12320171d71f8dd3494d054b616e9ffcad14b251b88a8d2ef"
 
 # System Properties: title bar and tabs, General selected. Its window sits where the guest's window cascade is, so the gate finds it
 [[proof]]
 name = "sysdm"
 movable = true
 crop = [133, 133, 402, 76]
-sha256 = "9aa9e9eec7b0803bef81345a82c21e9ea70d2c90e4045e71798207e5ef508a81"
+sha256 = "4f79b2926ddd93d718f3fdbc55592bf82860d83b13a565bcd54700c2b7e4d287"
 
 # Windows NT Diagnostics: menu and tabs, Version selected (the title bar names the computer, which Setup's answer file sets)
 [[proof]]
 name = "winmsd-version"
 crop = [426, 310, 428, 68]
-sha256 = "6a0978103e1d270eda349cd17b5003b6b610f129fb0ee25271c62666451d9492"
+sha256 = "6ca77fbc9e945332780c26454ee49b1e601465037fcf6a2a9cfe4e51a3060a17"
 
 # Windows NT Diagnostics with the System tab selected
 [[proof]]
 name = "winmsd-system"
 crop = [426, 310, 428, 68]
-sha256 = "e99b9136e1c0b598c6470e54920de1ffb59532649eb38f06be72e763587883e1"
+sha256 = "e7e1bad0087c5ded67171e4bb7613c4eed2d88117e91b05c88823eb8b105eefc"
 
 # System Properties, Computer: the label and the processor
 [[screen]]

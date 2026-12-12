@@ -8,6 +8,7 @@ extern crate std;
 use mmio::Backend;
 
 pub mod big;
+pub mod l1;
 pub mod rate;
 
 /// A little-endian CPU reads a 64-bit Bedrock register byte-reversed in the model; hardware

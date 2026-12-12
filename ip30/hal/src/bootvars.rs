@@ -5,6 +5,8 @@
 //! until restart.
 use crate::{nic, pds};
 use arcfw::env::Env;
+// the variable table's NVRAM fields and checksum are the stage's too
+use arcfw::env_ip30::{Field as Row, FIELDS as ROWS};
 use ds1687::{ADDRESS_PORT, DATA_PORT};
 use mmio::Io;
 
@@ -27,41 +29,6 @@ const SUM_REG: u8 = 0x0f;
 const SUM_OFF: usize = 1;
 const REV_OFF: usize = 2;
 const REV: u8 = 7;
-
-struct Row {
-    name: &'static str,
-    off: usize,
-    len: usize,
-}
-
-const fn row(name: &'static str, off: usize, len: usize) -> Row {
-    Row { name, off, len }
-}
-
-/// The variable table's NVRAM fields. `eaddr` has none (the PROM reads it from the IOC3's ID part, see `nic`) and the CPU-disable word, flash
-/// counters, uptime and PROM flags are not variables.
-const ROWS: &[Row] = &[
-    row("console", 3, 2),
-    row("pagecolor", 5, 6),
-    row("dbaud", 11, 8),
-    row("diskless", 19, 1),
-    row("AutoLoad", 20, 1),
-    row("diagmode", 21, 8),
-    row("netaddr", 29, 20),
-    row("nogfxkbd", 49, 1),
-    row("keybd", 50, 5),
-    row("passwd_key", 55, 17),
-    row("volume", 72, 3),
-    row("sgilogo", 75, 1),
-    row("rbaud", 76, 8),
-    row("bootmaster", 84, 1),
-    row("monitor", 85, 8),
-    row("rebound", 93, 1),
-    row("boottune", 94, 1),
-    row("ef0mode", 95, 6),
-    row("autopower", 103, 1),
-    row("uncachedprom", 120, 1),
-];
 
 /// Kept in the PROM's flash PDS.
 const FLASH_PDS: &[&str] = &["OSLoadOptions", "SystemPartition", "OSLoadPartition", "OSLoader", "OSLoadFilename", "fastfan"];
@@ -100,7 +67,7 @@ struct Image([u8; SIZE]);
 impl Image {
     /// The PROM's rule: seed 0xa5, then xor and rotate left one bit for each byte from the revision to the end.
     fn checksum(&self) -> u8 {
-        self.0[REV_OFF..].iter().fold(0xa5u8, |s, &b| (s ^ b).rotate_left(1))
+        arcfw::env_ip30::checksum(&self.0)
     }
 
     /// The revision and checksum agree. The PROM's tolerance for a crash mid CPU-mask update is not applied: such a store is refused.

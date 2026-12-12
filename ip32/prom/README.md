@@ -72,7 +72,8 @@ memory banks, CRIME and UARTs: failure paths and CPU families the model never ta
 compares two flash images scenario by scenario; `qemu-check` confirms the harness reproduces a QEMU
 trace of the stock image, so its verdicts mean something. `post1/tests/harness-fixtures.json` holds
 the recorded stock answers that `test_post1_harness.py` (with `SHOJI_STOCK_PROM`, `SHOJI_POST1_BUILD`)
-holds the build to. The harness runs a MIPS IV core model (`UC_CPU_MIPS64_VR5432`) because the rebuild
+holds the build to. `tools/promdiff` runs the same 24 scenarios against SGI's segment (`--machine ip32 --only whole.`).
+The harness runs a MIPS IV core model (`UC_CPU_MIPS64_VR5432`) because the rebuild
 uses `movz` and `movn`, and decodes memory accesses in its per-instruction hook: a Unicorn memory hook
 makes a branch whose delay slot stores run its target twice.
 

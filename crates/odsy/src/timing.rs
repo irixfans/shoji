@@ -52,6 +52,9 @@ pub mod at {
     pub const GENLOCK_FLAG: usize = 224;
     /// The digital-output board's clock part words: byte 5 of its register 5 start value, register 6, register 2 and register 5 ([`super::Mode::dcd2_writes`]).
     pub const DCD_REG5_START: usize = 256;
+    /// Five words, the low byte of each a register of the output board's device 0x17; the second byte of the last is its register 5.
+    pub const DCD_FPLD: usize = 264;
+    pub const DCD_FPLD_WORDS: usize = 5;
     pub const DCD_260: usize = 260;
     pub const DCD_292: usize = 292;
     pub const DCD_304: usize = 304;
@@ -208,6 +211,15 @@ impl<'a> Mode<'a> {
     pub fn dcd2_writes(&self) -> ([(u8, u8); 8], [(u8, u8); 2]) {
         let w = |off| self.word(off) as u8;
         (core::array::from_fn(|i| (i as u8, w(284 + 4 * i))), [(5, w(at::DCD_REG5_START)), (6, w(at::DCD_260))])
+    }
+
+    /// The writes `odsy_LoadDCD2Regs` makes last, to the output board's device at 0x17 after `odsy_reconfigDCD2FPLD`: registers 0 to 4 from the
+    /// low bytes of words 264 to 280, register 5 from the second byte of word 280, and register 0x32 = 7 when the dual-head flag (bit 4 of word 200)
+    /// is clear.
+    pub fn dcd2_tail(&self) -> impl Iterator<Item = (u8, u8)> + '_ {
+        let regs = (0..at::DCD_FPLD_WORDS).map(|i| (i as u8, self.word(at::DCD_FPLD + 4 * i) as u8));
+        let last = self.word(at::DCD_FPLD + 4 * (at::DCD_FPLD_WORDS - 1));
+        regs.chain([(5, (last >> 8) as u8)]).chain((self.word(at::FLAGS) & flag::DUAL_HEAD == 0).then_some((0x32, 7)))
     }
 
     /// What the mode set can and cannot do with this record. Everything it refuses is a case whose board behaviour is not published.

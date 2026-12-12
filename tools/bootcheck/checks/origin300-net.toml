@@ -1,6 +1,90 @@
 name = "origin300-net"
-about = """Refused by tools/bootcheck/boot until it has what it needs: the IO-8's station address (the IO-8's board record layout and whether it has a one-wire part are unknown; ip35/setup-origin300-usb installs ioc3net on PCI bus 1). It would check the Origin 300's IOC3 Ethernet under ioc3net.sys on a tap device, as origin350-net does for the BCM5701. No run exists, and the marker below is the board's own line from the stage, kept so the file has a shape."""
-run = "tools/bootcheck/boot origin300-net"
+about = """Boots the disk origin300-usb-setup made and kept, as Setup left it, through SGI's stock IP35 PROM 6.210 and the chain loader, as origin300-prom-desktop: Origin 300 (QEMU origin300, two processors, 512 MiB), the USB keyboard and pointer under usbohci.sys, QEMU's Cirrus card in head E's second slot. The machine's Ethernet is the IOC3's on PCI bus 1 (head F), ioc3net.sys installed from the answer file's [Network] section ($OEM$\\NET\\IOC3NET), on a tap device in a private network namespace whose side is 192.0.2.1, with the guest at 192.0.2.1/24 from the answer file. NT's ping, run from the Run box with its output on D:, sends ten echoes of 32 bytes and ten of 1400 to the host (NT 4.0's ping prints a line per reply and no summary, so the check wants ten reply lines, read back from the disk image); the host pings the guest ten times each way too, and the packet capture holds ten echoes and ten replies each way. The station address is not set by the check: the stage reads it from the L1 controller (the IO-8's board record by request 6) and publishes it as eaddr, which ioc3net.sys reads through the HAL. Not run. Unknown, and what a first run decides: whether QEMU's origin300 gives the IOC3 the -nic backend, whether the controller model the run uses answers that request with a programmed address, and the first-run dialogs' count and timing (the steps are origin350-net's)."""
+run = "IP35PROM_PAYLOAD=.../ip35prom.payload.bin tools/bootcheck/boot origin300-net"
+
+[[marker]]
+re = 'shim: sector 0 rewritten with the dual-order block and the stub; the mode word is still big-endian'
+
+[[marker]]
+re = 'shim: record and layer written to the flash tail'
+
+[[marker]]
+re = 'shim: mode word bit 15 cleared'
+
+[[marker]]
+re = 'entered from the boot block: record for IP35'
+
+[[marker]]
+re = 'RAM 256 MiB from the PROM.s memory configuration \(its top answers\)'
 
 [[marker]]
 re = 'board Origin 300 \(IP35\), CPU R14000, RAM 256 MiB'
+
+[[marker]]
+re = 'Sindows HAL \(IP35\): Bedrock 0x2c11006c, XBridge 0x2d002049 at widget 14, nasid 0, cpu A, Count [0-9]+ Hz'
+
+[[marker]]
+re = 'Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381'
+
+[[marker]]
+re = '2 System Processors \[[^]]*\] MultiProcessor Kernel'
+
+[[marker]]
+re = 'usbohci: controller at bus address 10100000'
+
+[[marker]]
+re = 'usbohci: root hub ports 00000002'
+
+[[marker]]
+re = 'usbohci: devices on the bus 00000003'
+
+[[marker]]
+re = 'usbohci: device vendor/product 06270001'
+
+[[marker]]
+re = 'usbohci: HID boot interfaces 00000002'
+
+[[marker]]
+re = 'usbohci: ready'
+
+# NT starts the network driver after the input driver; the stage's eaddr gave the station address
+[[marker]]
+re = "ioc3net: the PROM's eaddr"
+
+# the Logon Information dialog, reached by Ctrl+Alt+Delete typed on the USB keyboard
+[[screen]]
+shot = "logon-dialog"
+crop = [208, 128, 384, 100]
+sha256 = "692e111f634c65d09756e8e62c01c075065c08d35816468c06e7484e1a9314db"
+
+# the taskbar's Start button, drawn once Enter has logged on
+[[screen]]
+shot = "desktop"
+crop = [0, 572, 58, 28]
+sha256 = "232697a25424cfe697671de9299fdcf3fed99a1cfc219acfec1abfbe691c36df"
+
+# the Begin Logon box, up before Ctrl+Alt+Delete: boot waits for it
+[begin_logon]
+crop = [236, 160, 326, 120]
+sha256 = "ade5cf00b09a91860c14dadae0c317e16b86ff715ce7bb2289f8392a8ec369d2"
+
+[[blob]]
+name = "guest"
+re = '(Reply from 10\.77\.0\.1: bytes=32 time[<=]\d+ms TTL=64\s+){10}'
+
+[[blob]]
+name = "guest1400"
+re = '(Reply from 10\.77\.0\.1: bytes=1400 time[<=]\d+ms TTL=64\s+){10}'
+
+# the adapter's name is the INF's ProductHardware description, which ipconfig /all prints
+[[blob]]
+name = "adapter"
+re = 'Description[ .]*: SGI IOC3 Ethernet Adapter\s+IP Address[ .]*: 10\.77\.0\.2'
+
+[[blob]]
+name = "host"
+re = '10 packets transmitted, 10 received, 0% packet loss'
+
+[[blob]]
+name = "host1400"
+re = '10 packets transmitted, 10 received, 0% packet loss'

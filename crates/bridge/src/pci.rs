@@ -164,18 +164,27 @@ impl Slots {
 
     /// A configuration dword of `device`, function 0.
     pub fn cfg32<B: Io>(&self, b: &mut B, device: u8, reg: u16) -> u32 {
-        match self.head {
-            None => crate::cfg32(b, self.widget, device, reg),
-            Some(PicBus { head, behind: None }) => pic::Head::new(self.widget, head).cfg_read32(b, device, 0, reg),
-            Some(PicBus { head, behind: Some(x) }) => pic::Head::new(self.widget, head).cfg1_read32(b, x.bus, device, 0, reg),
-        }
+        self.cfg32_fn(b, device, 0, reg)
     }
 
     pub fn set_cfg32<B: Io>(&self, b: &mut B, device: u8, reg: u16, v: u32) {
+        self.set_cfg32_fn(b, device, 0, reg, v)
+    }
+
+    /// A dword of function `function`. An XBridge's window has no function stride the HAL knows, so it serves function 0 whatever is asked.
+    pub fn cfg32_fn<B: Io>(&self, b: &mut B, device: u8, function: u8, reg: u16) -> u32 {
+        match self.head {
+            None => crate::cfg32(b, self.widget, device, reg),
+            Some(PicBus { head, behind: None }) => pic::Head::new(self.widget, head).cfg_read32(b, device, function, reg),
+            Some(PicBus { head, behind: Some(x) }) => pic::Head::new(self.widget, head).cfg1_read32(b, x.bus, device, function, reg),
+        }
+    }
+
+    pub fn set_cfg32_fn<B: Io>(&self, b: &mut B, device: u8, function: u8, reg: u16, v: u32) {
         match self.head {
             None => crate::set_cfg32(b, self.widget, device, reg, v),
-            Some(PicBus { head, behind: None }) => pic::Head::new(self.widget, head).cfg_write32(b, device, 0, reg, v),
-            Some(PicBus { head, behind: Some(x) }) => pic::Head::new(self.widget, head).cfg1_write32(b, x.bus, device, 0, reg, v),
+            Some(PicBus { head, behind: None }) => pic::Head::new(self.widget, head).cfg_write32(b, device, function, reg, v),
+            Some(PicBus { head, behind: Some(x) }) => pic::Head::new(self.widget, head).cfg1_write32(b, x.bus, device, function, reg, v),
         }
     }
 }
@@ -307,18 +316,28 @@ pub fn split_slot(slot: u32) -> (u32, u32) {
 }
 
 /// Whether a slot holds a card: the firmware stage's mask says so, and the HAL does not read a
-/// slot it did not mark (its configuration read would end in a bus error). Function 0 only: the function stride is not in the
-/// Bridge text read (design 4.8), so other functions answer as absent.
+/// slot it did not mark (its configuration read would end in a bus error). A PIC head's functions sit 0x100 apart and are read only
+/// when function 0 says the device has them; an XBridge's function stride is not in the Bridge text read (design 4.8), so its other
+/// functions answer as absent.
 fn present<B: Io>(b: &mut B, s: &Slots, device: u32, function: u32) -> bool {
     let marked = match s.head {
         Some(PicBus { behind: Some(x), .. }) => device < pic::behind::DEVICES as u32 && x.answers(device as u8),
         _ => device < crate::DEVICES as u32 && s.present & (1 << device) != 0,
     };
-    if function != 0 || !marked || s.skip == Some(device as u8) {
+    if !marked || s.skip == Some(device as u8) || (function != 0 && s.head.is_none()) {
         return false;
     }
-    s.cfg32(b, device as u8, 0) as u16 != INVALID_VENDOR
+    if s.cfg32(b, device as u8, 0) as u16 == INVALID_VENDOR {
+        return false;
+    }
+    function == 0
+        || function < 8
+            && s.cfg32(b, device as u8, 0xc) & HEADER_MULTIFUNCTION != 0
+            && s.cfg32_fn(b, device as u8, function as u8, 0) as u16 != INVALID_VENDOR
 }
+
+/// Header type bit 7, in configuration dword 0xc: the device has functions 1 to 7.
+const HEADER_MULTIFUNCTION: u32 = 0x80 << 16;
 
 /// Reads `buf.len()` bytes of configuration space at `offset`, as `HalGetBusDataByOffset` does:
 /// the bytes read, or for a slot with no card 2 bytes of 0xffff when the read starts at offset 0
@@ -340,7 +359,7 @@ pub fn config_read<B: Io>(b: &mut B, s: &Slots, slot: u32, offset: u32, buf: &mu
     let mut at = 0;
     while at < n {
         let pos = offset as usize + at;
-        let dword = s.cfg32(b, device as u8, (pos & !3) as u16).to_le_bytes();
+        let dword = s.cfg32_fn(b, device as u8, function as u8, (pos & !3) as u16).to_le_bytes();
         let from = pos & 3;
         let take = (4 - from).min(n - at);
         buf[at..at + take].copy_from_slice(&dword[from..from + take]);
@@ -363,13 +382,13 @@ pub fn config_write<B: Io>(b: &mut B, s: &Slots, slot: u32, offset: u32, data: &
         let reg = (pos & !3) as u16;
         let from = pos & 3;
         let take = (4 - from).min(n - at);
-        let mut dword = s.cfg32(b, device as u8, reg).to_le_bytes();
+        let mut dword = s.cfg32_fn(b, device as u8, function as u8, reg).to_le_bytes();
         dword[from..from + take].copy_from_slice(&data[at..at + take]);
         let mut v = u32::from_le_bytes(dword);
         if reg == 4 {
             v &= 0xffff;
         }
-        s.set_cfg32(b, device as u8, reg, v);
+        s.set_cfg32_fn(b, device as u8, function as u8, reg, v);
         at += take;
     }
     n
@@ -566,18 +585,18 @@ pub fn assign_slot_routed<B: Io>(
     if !present(b, s, device, function) {
         return Err(AssignError::NoDevice);
     }
-    let dev = device as u8;
-    let cmd = s.cfg32(b, dev, CMD);
+    let (dev, func) = (device as u8, function as u8);
+    let cmd = s.cfg32_fn(b, dev, func, CMD);
     // decoding off while the BARs are sized
-    s.set_cfg32(b, dev, CMD, cmd & 0xf8);
+    s.set_cfg32_fn(b, dev, func, CMD, cmd & 0xf8);
     let mut out = Assigned { ports: [(0, 0); BARS], n_ports: 0, mems: [(0, 0); BARS], n_mems: 0, pin: None };
     let mut i = 0;
     while i < BARS {
         let reg = 0x10 + 4 * i as u16;
-        let orig = s.cfg32(b, dev, reg);
-        s.set_cfg32(b, dev, reg, 0xffff_ffff);
-        let probe = s.cfg32(b, dev, reg);
-        s.set_cfg32(b, dev, reg, orig);
+        let orig = s.cfg32_fn(b, dev, func, reg);
+        s.set_cfg32_fn(b, dev, func, reg, 0xffff_ffff);
+        let probe = s.cfg32_fn(b, dev, func, reg);
+        s.set_cfg32_fn(b, dev, func, reg, orig);
         let wide = probe & 1 == 0 && (probe >> 1) & 3 == 2;
         if probe == 0 || probe == 0xffff_ffff {
             i += 1;
@@ -587,7 +606,7 @@ pub fn assign_slot_routed<B: Io>(
             let size = (!(probe & !3 | 0xffff_0000)).wrapping_add(1) & 0xffff;
             let size = if size == 0 { 0x1_0000 } else { size };
             let at = io.place(size).ok_or(AssignError::DoesNotFit(i))?;
-            s.set_cfg32(b, dev, reg, at | 1);
+            s.set_cfg32_fn(b, dev, func, reg, at | 1);
             out.ports[out.n_ports] = (at, size);
             out.n_ports += 1;
         } else {
@@ -596,22 +615,22 @@ pub fn assign_slot_routed<B: Io>(
             let in_big = big.is_some_and(|g| g.slot == slot && g.pci == old && g.size == size);
             let kept = in_big || old != 0 && w.find(old, Space::Memory).is_some() && old & (size - 1) == 0 && w.find(old + size - 1, Space::Memory).is_some();
             let at = if kept { old } else { mem.place(size).ok_or(AssignError::DoesNotFit(i))? };
-            s.set_cfg32(b, dev, reg, at | (orig & 0xf));
+            s.set_cfg32_fn(b, dev, func, reg, at | (orig & 0xf));
             if wide {
-                s.set_cfg32(b, dev, reg + 4, 0);
+                s.set_cfg32_fn(b, dev, func, reg + 4, 0);
             }
             out.mems[out.n_mems] = (at, size);
             out.n_mems += 1;
         }
         i += if wide { 2 } else { 1 };
     }
-    let int_pin = s.cfg32(b, dev, INTERRUPT_LINE) >> 8 & 0xff;
+    let int_pin = s.cfg32_fn(b, dev, func, INTERRUPT_LINE) >> 8 & 0xff;
     out.pin = route(s, dev, int_pin as u8);
     if let Some(pin) = out.pin {
-        let v = s.cfg32(b, dev, INTERRUPT_LINE) & !0xff | bus_level(pin);
-        s.set_cfg32(b, dev, INTERRUPT_LINE, v);
+        let v = s.cfg32_fn(b, dev, func, INTERRUPT_LINE) & !0xff | bus_level(pin);
+        s.set_cfg32_fn(b, dev, func, INTERRUPT_LINE, v);
     }
-    s.set_cfg32(b, dev, CMD, (cmd | COMMAND_ENABLE | CMD_IO_MEM_MASTER) & 0xffff);
+    s.set_cfg32_fn(b, dev, func, CMD, (cmd | COMMAND_ENABLE | CMD_IO_MEM_MASTER) & 0xffff);
     Ok(out)
 }
 
@@ -1136,6 +1155,55 @@ mod tests {
         assert_eq!(r.ops.len(), n);
     }
 
+    /// Device 2 as the Onyx 350's USB card: two OpenHCI functions (INTA, INTB) and an EHCI one (INTC), header type bit 7 set on function 0.
+    fn nec_card(r: &mut Recorder) {
+        let c = HEAD_BASE + 0x2_0000 + 2 * 0x1000;
+        for (f, (id, class, pin, bar)) in [(0x0035, 0x0c03_1043, 1, 0xfff), (0x0035, 0x0c03_1043, 2, 0xfff), (0x00e0, 0x0c03_2043, 3, 0xff)].into_iter().enumerate() {
+            let at = c + 0x100 * f as u64;
+            r.regs.insert(at, 0x1033 | id << 16);
+            r.regs.insert(at + 8, class);
+            r.regs.insert(at + 0xc, if f == 0 { 0x0080_0000 } else { 0 });
+            r.regs.insert(at + 0x10, 0);
+            r.masked.insert(at + 0x10, (!bar, 0));
+            r.regs.insert(at + 0x3c, pin << 8);
+        }
+    }
+
+    #[test]
+    fn a_pic_heads_second_and_third_function_are_read_at_100_hex_strides_when_function_0_says_they_exist() {
+        let p = Slots { present: 0b0_0110, ..PIC_P };
+        let mut r = Recorder::new();
+        nec_card(&mut r);
+        let mut b = [0u8; 4];
+        assert_eq!(config_read(&mut r, &p, 2 | 2 << 5, 0, &mut b), 4);
+        assert_eq!(b, [0x33, 0x10, 0xe0, 0x00]);
+        r.regs.insert(HEAD_BASE + 0x2_0000 + 2 * 0x1000 + 0x300, 0xffff_ffff);
+        assert_eq!(config_read(&mut r, &p, 2 | 3 << 5, 0, &mut b), 2, "no function 3");
+        // a device whose function 0 is single-function is never asked for function 1
+        let mut one = Recorder::new();
+        pic_card(&mut one);
+        let q = Slots { present: 0b0_1000, ..PIC_P };
+        let n = one.ops.len();
+        assert_eq!(config_read(&mut one, &q, 3 | 1 << 5, 0, &mut b), 2);
+        assert!(one.io_reads()[n..].iter().all(|&(pa, _)| pa < HEAD_BASE + 0x2_0000 + 3 * 0x1000 + 0x100), "function 1 not read");
+    }
+
+    #[test]
+    fn each_usb_function_is_assigned_its_own_bar_and_the_pin_its_own_interrupt_letter_names() {
+        let p = Slots { present: 0b0_0110, ..PIC_P };
+        let mut r = Recorder::new();
+        nec_card(&mut r);
+        let w = Windows::pic(HEAD);
+        let (mut io, mut mem) = (IoPacker::new(IO_BASE), MemPacker::new());
+        let a = [0, 1, 2].map(|f| assign_slot(&mut r, &p, &w, None, &mut io, &mut mem, 2 | f << 5).unwrap());
+        assert_eq!(a.map(|a| a.mems[0].1), [0x1000, 0x1000, 0x100], "the EHCI function's BAR is 256 bytes");
+        // INTA and INTC of device 2 reach input 1, INTB input 5
+        assert_eq!(a.map(|a| a.pin), [Some(1), Some(5), Some(1)]);
+        let c = HEAD_BASE + 0x2_0000 + 2 * 0x1000;
+        assert_eq!([0, 1, 2].map(|f| r.regs[&(c + 0x100 * f + 0x3c)] & 0xff), [2, 6, 2]);
+        assert_eq!([0, 1, 2].map(|f| r.regs[&(c + 0x100 * f + 4)] & 7), [7, 7, 7]);
+    }
+
     #[test]
     fn a_pic_routes_all_four_pins_of_a_device_and_the_ioc3_rule_does_not_apply() {
         assert_eq!([1, 2, 3, 4].map(|p| interrupt_pin(&PIC_P, 3, p)), [Some(2), Some(6), Some(2), Some(6)]);
@@ -1202,9 +1270,9 @@ mod tests {
         assert_eq!(b, [0x12, 0x14, 0x24, 0x17]);
         assert!(r.io_writes().contains(&(H0 + pic::cfg::CFG1_SELECT, 8, 0x0010_1000)), "bus 16, device 2");
         assert!(r.io_reads().iter().all(|&(pa, bytes)| bytes == 8 || pa >= H0 + pic::cfg::CFG1), "no type-0 cycle");
+        assert_eq!(config_read(&mut r, &s, 2 | 1 << 5, 0, &mut b), 2, "the card is single-function");
         let n = r.ops.len();
         assert_eq!(config_read(&mut r, &s, 3, 0, &mut b), 2, "device 3 did not answer");
-        assert_eq!(config_read(&mut r, &s, 2 | 1 << 5, 0, &mut b), 2, "function 1 is not read");
         assert_eq!(config_read(&mut r, &s, 16, 0, &mut b), 2, "no IDSEL 16");
         assert_eq!(r.ops.len(), n);
     }

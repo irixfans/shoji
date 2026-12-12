@@ -73,9 +73,10 @@ name = "run"
 crop = [8, 270, 340, 60]
 sha256 = "004fe147b2f9a36409648318b944696550ced8394832db91e54f97a68a3268b1"
 
-# System Properties: title bar and tabs, General selected
+# System Properties: title bar and tabs, General selected. Its window sits where the guest's window cascade is, so the gate finds it
 [[proof]]
 name = "sysdm"
+movable = true
 crop = [90, 2, 402, 70]
 sha256 = "610a724de8a753dc41dc9d2a3041e12db49787635e1ec56f00d5ce6eb4973264"
 
@@ -83,13 +84,13 @@ sha256 = "610a724de8a753dc41dc9d2a3041e12db49787635e1ec56f00d5ce6eb4973264"
 [[proof]]
 name = "winmsd-version"
 crop = [104, 16, 428, 88]
-sha256 = "e4d635fbf8af9090b8f6245aed24e35a95b67816ce342c401520e80e0393c709"
+sha256 = "a6cc3fa895cb203dd7609b1e14ceec4e249ce66a943d6164249f91b6c95ec90a"
 
 # Windows NT Diagnostics with the System tab selected
 [[proof]]
 name = "winmsd-system"
 crop = [104, 16, 428, 88]
-sha256 = "a85cc7819d7952d0c75e83aef639ff586353ff7f716b1a8438f2c925380c1560"
+sha256 = "0ea39eea45f3c15370dd21f90a23769517b67ce3d2bce8c91fae35cbce38aba0"
 
 # System Properties, Computer: the label and the processor
 [[screen]]

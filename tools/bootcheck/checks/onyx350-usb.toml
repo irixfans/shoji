@@ -1,6 +1,187 @@
 name = "onyx350-usb"
-about = """Refused by tools/bootcheck/boot until it has what it needs: the stage to describe a USB keyboard and pointer as SGI-USB-KEYB and SGI-USBM for the PIC boards, and the EHCI function's BAR size and HCCPARAMS (unknown) for usbehci.sys. It would check the Onyx 350's NEC USB card (two OpenHCI functions and an EHCI one) under usbohci.sys with QEMU's usb-kbd and usb-mouse. No run exists, and the marker below is the board's own line from the stage, kept so the file has a shape."""
-run = "tools/bootcheck/boot onyx350-usb"
+about = """Boots the disk onyx350-usb-setup made and kept, as Setup left it: NT's uniprocessor kernel, our HAL, ql12160.sys, usbohci.sys, usbehci.sys, ioc4ser.sys and the Ethernet driver all come from that Setup. The Onyx 350 (QEMU onyx350,topology=onyx350-ip53: four R16000, 8 GiB) is reached through SGI's stock IP35 PROM 6.210 and the chain loader as onyx350-prom-desktop is, with the stage built with usb-input: the keyboard and pointer are QEMU's usb-kbd and usb-mouse on the NEC card at head 0 device 2 (two OpenHCI functions and an EHCI one; the stage gives the three their BARs and Interrupt Lines, the HAL reads all three functions), taken by usbohci.sys, which hands the EHCI function's ports back to its OpenHCI companions before usbehci.sys sets the configure flag. Ctrl+Alt+Delete and Return are typed on the USB keyboard, then System Properties and Windows NT Diagnostics open. The EHCI function's facts are the NEC part's own: a 256-byte BAR, HCCPARAMS 0x0000e806 and a configure flag the stock PROM leaves clear (chips and sysco, rated inferred for the card); the model's card is a test bench, so a pass shows the stage, HAL and drivers agree with it, not what the card on an Onyx 350 does. Not yet run; the crop hashes are onyx350-prom-desktop's, since the display and the dialogs are the same."""
+run = "IP35PROM_PAYLOAD=.../ip35prom.payload.bin QEMU=.../qemu-system-mips64 tools/bootcheck/boot onyx350-usb"
+# first-logon boxes the proof stage closes with Esc before it opens System Properties and winmsd
+proof_dismiss = ["welcome"]
+
+[[marker]]
+re = 'shim: sector 0 rewritten with the dual-order block and the stub; the mode word is still big-endian'
+
+[[marker]]
+re = 'shim: record and layer written to the flash tail'
+
+[[marker]]
+re = 'shim: mode word bit 15 cleared'
+
+[[marker]]
+re = 'entered from the boot block: record for IP35'
 
 [[marker]]
 re = 'board IP53 \(Origin 350, Tezro\), CPU R1[46]000, RAM 256 MiB'
+
+[[marker]]
+re = 'PIC head 0: id 0x3d102049, PCI, bus speed code 0, little-endian'
+
+[[marker]]
+re = 'PIC head 1: id 0x3d112049, PCI, bus speed code 0, little-endian'
+
+[[marker]]
+re = 'PIC at widget 15, Bedrock at widget 0x[0-9a-f]+ \(read from its widget control register\), IOC4 console at 0xc3600380'
+
+[[marker]]
+re = 'PIC head 0 device 1: 10a9:100a class 0b4000'
+
+[[marker]]
+re = 'PIC head 0 device 3: 1077:1216 class 010000'
+
+[[marker]]
+re = 'PIC head 0 device 4: 14e4:1645 class 020000'
+
+[[marker]]
+re = 'PIC head 1 device 2: 1234:1111 class 030000'
+
+[[marker]]
+re = 'scsi\(0\) target 2: .* 4 MiB, 512-byte blocks'
+
+[[marker]]
+re = "class 0 type 0 key 0 flags 0x0 cfg 76 id 'SGI-IP35'"
+
+[[marker]]
+re = "class 3 type 12 key 0 flags 0x0 cfg 0 id 'IOC4'"
+
+[[marker]]
+re = 'executing scsi\(0\)disk\(1\)rdisk\(0\)partition\(1\)\\os\\winnt40\\osloader\.exe'
+
+[[marker]]
+re = 'Sindows HAL \(IP35\): Bedrock 0x[0-9a-f]+, PIC 0x3d102049 at widget 15, nasid 0, cpu A, Count [0-9]+ Hz'
+
+[[marker]]
+re = 'Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381'
+
+[[marker]]
+re = '1 System Processor \['
+
+[[marker]]
+re = 'PIC head 0 device 2: 1033:0035 class 0c0310'
+
+[[marker]]
+re = 'usbohci: bus address 10608000'
+
+[[marker]]
+re = 'usbohci: bus address 10609000'
+
+[[marker]]
+re = 'usbohci: EHCI function at slot 00000042'
+
+[[marker]]
+re = 'usbohci: ready'
+
+[[marker]]
+re = 'usbehci: bus address 1060a000'
+
+[[marker]]
+re = 'usbehci: ready'
+
+[[marker]]
+re = 'ioc4ser: IOC4 at bus address'
+
+[[marker]]
+re = 'ioc4ser: UART clock Hz'
+
+[[marker]]
+re = 'ioc4ser: loopback at 9600 bytes ok 00000100'
+
+[[marker]]
+re = 'ioc4ser: loopback at 115200 bytes ok 00000100'
+
+[[marker]]
+re = "ioc4ser: COM1 is the IOC4's UART 1"
+
+# the Logon Information dialog, reached by Ctrl+Alt+Delete typed on the USB keyboard
+[[screen]]
+shot = "logon-dialog"
+crop = [208, 128, 384, 100]
+sha256 = "692e111f634c65d09756e8e62c01c075065c08d35816468c06e7484e1a9314db"
+
+# the taskbar's Start button, drawn once Enter has logged on
+[[screen]]
+shot = "desktop"
+crop = [0, 572, 58, 28]
+sha256 = "232697a25424cfe697671de9299fdcf3fed99a1cfc219acfec1abfbe691c36df"
+
+# the Begin Logon box, up before Ctrl+Alt+Delete: boot waits for it
+[begin_logon]
+crop = [236, 160, 326, 120]
+sha256 = "ade5cf00b09a91860c14dadae0c317e16b86ff715ce7bb2289f8392a8ec369d2"
+
+# first-logon Welcome box with its title bar active: Esc closes it
+[[proof]]
+name = "welcome"
+crop = [157, 149, 486, 62]
+sha256 = "b8c6a8ba8292e206ff2c8e4bf05cd896e261979ff890d06a7a8597e99813de89"
+
+# the Run box from Ctrl+Esc, R: title and prompt
+[[proof]]
+name = "run"
+crop = [8, 394, 340, 60]
+sha256 = "2d2b0936db14f8ca217b83d21ecf3e46d8e08a464c9d1d834de6199efac8d827"
+
+# System Properties: title bar and tabs, General selected
+[[proof]]
+name = "sysdm"
+crop = [132, 102, 402, 64]
+sha256 = "00322a1c690610e0455d70ecc43e31919726dfb4c6e6122585438e8d5951db3c"
+
+# Windows NT Diagnostics, Version selected: the second tab row only, the first has a Network tab on an install with networking
+[[proof]]
+name = "winmsd-version"
+crop = [186, 144, 428, 22]
+sha256 = "9a06258f2d4f340bcd2be918962170ab3a50619bec20a9ec0271e735c9c308c5"
+
+# Windows NT Diagnostics with the System tab selected
+[[proof]]
+name = "winmsd-system"
+crop = [186, 144, 428, 22]
+sha256 = "b38421eb406b17c1e59f5792d76ebcb85c84cb71798633a0b8b3fe7efd7d856b"
+
+# System Properties, Computer: the label and the processor
+[[screen]]
+shot = "sysdm"
+proof = true
+crop = [338, 370, 200, 34]
+sha256 = "63637c52103547261b8c6278b3fd81a643a6f05f5793fd88b2035fabb4074992"
+
+# the identifier
+[[screen]]
+shot = "sysdm"
+proof = true
+crop = [356, 406, 150, 15]
+sha256 = "948348359aaa4a9b7266a33a9a866fe9bc3d96b735d5635922d7b64750910058"
+
+# the memory size
+[[screen]]
+shot = "sysdm"
+proof = true
+crop = [338, 424, 200, 16]
+sha256 = "e32cff54e42784d7b542b1585f48b3b37c88d618cd5d45dff2cc917032f7d311"
+
+# the build and the kernel type (uniprocessor or multiprocessor)
+[[screen]]
+shot = "winmsd-version"
+proof = true
+crop = [218, 333, 220, 40]
+sha256 = "3d571219c6d31afcec77e04b8e8f3e3e4d4fce6449008a61425a233662392fe7"
+
+# the identifier
+[[screen]]
+shot = "winmsd-system"
+proof = true
+crop = [318, 196, 150, 17]
+sha256 = "98f037616d16297742ed3575927a36d1d4a3b2483320391901fa4c13f54aed56"
+
+# the first processor
+[[screen]]
+shot = "winmsd-system"
+proof = true
+crop = [264, 395, 120, 16]
+sha256 = "29861f35aa3f4265c61c85c25a081d42256a9d164d177f79bf2598b017826e20"

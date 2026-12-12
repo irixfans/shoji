@@ -1165,14 +1165,31 @@ fn boot() -> ! {
     loop {}
 }
 
+/// A megabyte of PCI memory for the RAD4's bus interface registers, clear of the ISPs'.
+const BAR0_PCI: u32 = 0x1060_0000;
+
+/// The card's expansion ROM, for its console font: the BAR's size comes from the probe store, and it goes after BAR0's registers in the same
+/// megabyte of the device window, which `bar0` is the address of. `None`, with the ROM left disabled, when the card has none or asks for a size
+/// that does not fit there.
+fn place_rom(va: u32, slot: u32, device: u16, bar0: u64) -> Option<rad4::display::Rom> {
+    let at = (va + cfg(slot, 0x30)) as *mut u32;
+    unsafe { write_volatile(at, 0xffff_f800) };
+    let size = rad4::rom::size_from_probe(unsafe { read_volatile(at) });
+    let Some(off) = rad4::rom::placement(size) else {
+        unsafe { write_volatile(at, 0) };
+        return None;
+    };
+    unsafe { write_volatile(at, (BAR0_PCI + off) | 1) };
+    Some(rad4::display::Rom { address: (bar0 + u64::from(off)) as u32, size, device })
+}
+
 /// The RAD4 or RAD4-KM as a PROM leaves its console display: BAR2 in the Bridge's large range behind Hub big window 1
 /// (the HAL's own placement, so it keeps it), BAR0 behind the slot's device window, and the boot mode programmed by the
 /// miniport's register sequence. The card sits on the Bridge at `widget` (small window mapped at `va`). Returns what the
 /// display node carries.
 fn bring_up_rad4(widget: u8, va: u32, slots: &[Slot; 8], mask: u32, ioc3_device: u8) -> Option<rad4::display::Config> {
-    /// A megabyte of PCI memory for the bus interface registers, clear of the ISPs'.
-    const BAR0_PCI: u32 = 0x1060_0000;
     let d = slots.iter().position(|s| s.present && s.vendor == rad4::VENDOR && matches!(s.device, rad4::DEVICE | rad4::DEVICE_KM))? as u32;
+    let device = slots[d as usize].device;
     let mut io = mmio::Mmio;
     let found = bridge::pci::Slots { widget, head: None, present: mask as u8, skip: None, ioc3_device, ioc3_pin: 3 };
     let big = bridge::pci::plan_big(&mut io, &found).filter(|b| b.slot == d)?;
@@ -1181,11 +1198,16 @@ fn bring_up_rad4(widget: u8, va: u32, slots: &[Slot; 8], mask: u32, ioc3_device:
         bridge32_at(va, 0x200 + 8 * d, 0x1000 | (BAR0_PCI >> 20));
         bridge32_at(va, cfg(d, 0x04), 0x6);
     }
-    let mut bus = rad4::display::IoBus { io, bar0: u64::from(bridge::bridge_base(widget)) + u64::from(bridge::pci::window_offset(d as usize)), bar2: big.io_page };
+    let bar0 = u64::from(bridge::bridge_base(widget)) + u64::from(bridge::pci::window_offset(d as usize));
+    let rom = place_rom(va, d, device, bar0);
+    let mut bus = rad4::display::IoBus { io, bar0, bar2: big.io_page };
     let mode = &rad4::MODES[rad4::BOOT_MODE];
     rad4::start(&mut bus, mode, rad4::DEFAULT_SYNC);
     arcfw::p!("RAD4 in slot {} of the Bridge at widget {}: {}x{}, frame buffer at I/O address {:#x}\n", d, widget, mode.width, mode.height, big.io_page);
-    Some(rad4::display::Config::for_mode(big.io_page as u32, rad4::BOOT_MODE))
+    if rom.is_none() {
+        pr("RAD4: no expansion ROM; the HAL's console takes the loader's font\n");
+    }
+    Some(rad4::display::Config { rom, ..rad4::display::Config::for_mode(big.io_page as u32, rad4::BOOT_MODE) })
 }
 
 /// The configuration tree, from what probing found. Without a `PCI` node NT's scsiport never asks a
@@ -1235,8 +1257,9 @@ fn build_tree(st: &mut arcfw::stage::Stage, found: &[(usize, u32, u8, [u8; 28], 
     let pci = t.add(Some(sys), ADAPTER, MULTI_ADAPTER, 0, 0, "PCI", &[]).expect("tree");
     let pci1 = (carrier.0 != 0).then(|| t.add(Some(sys), ADAPTER, MULTI_ADAPTER, 0, 1, "PCI", &[]).expect("tree"));
     if let Some((c, bus)) = rad4 {
-        let mut disp = [0u8; 56];
-        let d = resource_list(&mut disp, &[], &c.words());
+        let mut disp = [0u8; 80];
+        let (w, n) = c.node_words();
+        let d = resource_list(&mut disp, &[], &w[..n]);
         // Setup picks the loader's display driver by [Map.Display]; the ip27/setup-rad4* tables map this identifier to rad4.sys.
         t.add_display(Some(if bus == 1 { pci1.unwrap_or(pci) } else { pci }), rad4::display::IDENTIFIER, &disp[..d]).expect("tree");
     } else if slots.iter().any(|s| s.present && s.class >> 16 == 3) {

@@ -11,6 +11,8 @@ extern "C" {
     fn mmio_io_wr16(lo: u32, hi: u32, v: u32);
     fn mmio_io_wr32(lo: u32, hi: u32, v: u32);
     fn mmio_io_wr64(lo: u32, hi: u32, vlo: u32, vhi: u32);
+    fn mmio_sp_rd64(lo: u32, hi: u32) -> u64;
+    fn mmio_sp_wr64(lo: u32, hi: u32, vlo: u32, vhi: u32);
     fn mmio_ram_sd(addr: u32, lo: u32, hi: u32);
     fn mmio_ram_lw(addr: u32) -> u32;
     fn mmio_sync();
@@ -42,6 +44,10 @@ pub struct Mmio;
 impl Io for Mmio {
     fn io_read(&mut self, pa: u64, bytes: u8) -> u64 {
         let (lo, hi) = (pa as u32, (pa >> 32) as u32);
+        if pa & crate::SPECIAL_SPACE != 0 {
+            assert!(bytes == 8, "Hub special space takes 64-bit accesses");
+            return unsafe { mmio_sp_rd64(lo, hi & 0x7fff_ffff) };
+        }
         unsafe {
             match bytes {
                 1 => mmio_io_rd8(lo, hi),
@@ -54,6 +60,10 @@ impl Io for Mmio {
     }
     fn io_write(&mut self, pa: u64, bytes: u8, v: u64) {
         let (lo, hi) = (pa as u32, (pa >> 32) as u32);
+        if pa & crate::SPECIAL_SPACE != 0 {
+            assert!(bytes == 8, "Hub special space takes 64-bit accesses");
+            return unsafe { mmio_sp_wr64(lo, hi & 0x7fff_ffff, v as u32, (v >> 32) as u32) };
+        }
         unsafe {
             match bytes {
                 1 => mmio_io_wr8(lo, hi, v as u32),

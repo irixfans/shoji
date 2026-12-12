@@ -57,8 +57,9 @@ sha256 = "2d2b0936db14f8ca217b83d21ecf3e46d8e08a464c9d1d834de6199efac8d827"
 # System Properties: title bar and tabs, General selected
 [[proof]]
 name = "sysdm"
-crop = [92, 92, 402, 76]
-sha256 = "ff1c92e2d1fcbcadc0e82c08187adeb9206a5fd97b12b31a386622755de8b48e"
+movable = true
+crop = [1, 2, 402, 70]
+sha256 = "1adab6a7d501762ad6ce6548a8affa8099a0263f2101fea0d63e2759c0908f7c"
 
 # Windows NT Diagnostics, Version selected: the second tab row only, the first has a Network tab on an install with networking
 [[proof]]
@@ -76,29 +77,29 @@ sha256 = "b38421eb406b17c1e59f5792d76ebcb85c84cb71798633a0b8b3fe7efd7d856b"
 [[screen]]
 shot = "sysdm"
 proof = true
-crop = [295, 357, 200, 34]
-sha256 = "8dc6aa134a326b44d660e4ad4e7c4949d341b5f2988ea8321faf83f64b04a24f"
+crop = [185, 269, 200, 34]
+sha256 = "a4c260e40567f88719573ed9c5b3f39100cf1bebeee753fa6bd19d64365f11ce"
 
 # the identifier
 [[screen]]
 shot = "sysdm"
 proof = true
-crop = [312, 392, 150, 15]
-sha256 = "6f1b9b6a57c79a8e8adf3577aea7e85dbdde88cc08b1966239d569dfc86a1d28"
+crop = [202, 305, 150, 16]
+sha256 = "36c7b3ab5b81916c89debfee823e1bf41edf720c2de97c4ae0ae1f3484f617cc"
 
 # the memory size
 [[screen]]
 shot = "sysdm"
 proof = true
-crop = [295, 410, 200, 16]
-sha256 = "42d245cf8fea2d4538a69740665009724256b4bfe6a55fbc519b6e86b408a59d"
+crop = [185, 322, 200, 16]
+sha256 = "117fb688edc8370141a64f90825d4e25aaa459bbc8942036208061e2ade31116"
 
 # the build and the kernel type (uniprocessor or multiprocessor)
 [[screen]]
 shot = "winmsd-version"
 proof = true
-crop = [218, 333, 220, 40]
-sha256 = "3d571219c6d31afcec77e04b8e8f3e3e4d4fce6449008a61425a233662392fe7"
+crop = [218, 333, 220, 30]
+sha256 = "395b411fbaa597c18b0c9234c1a1bba54b81610182a29f2a62c0d4701f1b1cfe"
 
 # the identifier
 [[screen]]

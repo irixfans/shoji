@@ -54,7 +54,7 @@ class ScsiAdapterNumberTests(unittest.TestCase):
 
 class UsbNodeTests(unittest.TestCase):
     def test_the_origin_300s_input_is_a_usb_keyboard_and_pointer_under_the_ioc3_head_adapter(self):
-        block = re.search(r"    if ohci && !cad_duo \{.*?\n    \}\n", tree_fn(), re.S).group(0)
+        block = re.search(r"    if ohci && !cad_duo[^{]*\{.*?\n    \}\n", tree_fn(), re.S).group(0)
         self.assertIn('KEYBOARD_CONTROLLER, INPUT, 0, "USB-OHCI"', block)
         self.assertIn('KEYBOARD_PERIPHERAL, INPUT, 0, "SGI-USB-KEYB"', block)
         self.assertIn('POINTER_CONTROLLER, INPUT, 0, "USB-OHCI"', block)

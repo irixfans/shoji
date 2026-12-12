@@ -6,7 +6,7 @@ pub use m48t35::Time;
 use m48t35::{Lanes, Years};
 
 /// The year cell counts from 1970 with no pivot (IRIX IP27 kernel and IO6 PROM; chips `platforms/ip27/prom-environment.md`). Unknown: the
-/// leap-cycle marker at NVRAM 0x3883 is neither read nor written, and a little-endian CPU's lanes (XOR 3 is carried from IP35, inferred).
+/// leap-cycle marker at NVRAM 0x3883 (IRIX writes 1 or 2, the PROMs never touch it) is neither read nor written, as its rule is not known.
 const YEARS: Years = Years::Base(1970);
 
 /// Offset of the NVRAM's 32 KiB from the IOC3 memory BAR0, and of the clock's eight bytes at its end.
@@ -36,5 +36,17 @@ mod tests {
         }
         let t = read_time(&mut r, 0x0800_0000).expect("a valid time");
         assert_eq!((t.year, t.month, t.day, t.hour, t.minute, t.second), (2026, 11, 25, 11, 30, 14));
+    }
+
+    #[test]
+    fn setting_the_clock_counts_the_year_from_1970_and_writes_only_the_clocks_eight_bytes() {
+        let mut r = Recorder::new();
+        let bar = 0x0800_0000;
+        let t = Time { year: 2026, month: 11, day: 25, hour: 11, minute: 30, second: 14, weekday: 2 };
+        write_time(&mut r, bar, &t);
+        let clock = bar + CLOCK;
+        let writes = r.io_writes();
+        assert!(writes.iter().all(|w| (clock..clock + 8).contains(&(w.0 ^ 3))), "no NVRAM cell, 0x3883 included, is written");
+        assert!(writes.contains(&((clock + 7) ^ 3, 1, 0x56)), "2026 is cell 0x56 from 1970, not 0x26");
     }
 }

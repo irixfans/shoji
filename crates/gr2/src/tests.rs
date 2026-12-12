@@ -6,7 +6,7 @@ use crate::probe::Board;
 use crate::token::{color, recti2d, slot_addr, DATA_PORT};
 use crate::Window;
 use cmd_core::{Error, Stall, Wait};
-use gdi_core::{Chip as _, Mirror, Point, Rect};
+use gdi_core::{Chip as _, Glyph, Mirror, Point, Rect};
 use mmio::{Io, Lane};
 use std::collections::BTreeMap;
 use std::vec;
@@ -16,15 +16,19 @@ const FIFO: u64 = 0x40000;
 const STATUS: u64 = 0x6a040;
 const COLOR: u64 = FIFO + 0x648;
 const RECT: u64 = FIFO + 0x654;
+const CMOV: u64 = FIFO + 0x658;
+const CHAR: u64 = FIFO + 0x660;
 
-/// A board that answers the status count, runs `COLOR` and `RECTI2D` into a `w` by `h` framebuffer and
-/// logs every FIFO store. Each status read reports the queued words and then drains `drain` of them.
+/// A board that answers the status count, runs `COLOR`, `RECTI2D`, `CMOV2I` and `DRAWCHAR` into a `w` by `h` framebuffer
+/// (y from the bottom, as the board counts it) and logs every FIFO store. Each status read reports the queued words and then drains `drain` of them.
 struct Rig {
     w: usize,
     h: usize,
     fb: Vec<u8>,
     colour: u8,
-    pending: Vec<u32>,
+    /// The token being collected: its address and the words so far.
+    pending: (u64, Vec<u32>),
+    at: (u32, u32),
     count: u32,
     drain: u32,
     stuck: Option<u32>,
@@ -37,7 +41,7 @@ struct Rig {
 
 impl Rig {
     fn new(w: usize, h: usize) -> Self {
-        Rig { w, h, fb: vec![0; w * h], colour: 0, pending: Vec::new(), count: 0, drain: 20, stuck: None, overflowed: false, log: Vec::new(), ports: BTreeMap::new(), mem: BTreeMap::new(), other_writes: 0 }
+        Rig { w, h, fb: vec![0; w * h], colour: 0, pending: (0, Vec::new()), at: (0, 0), count: 0, drain: 20, stuck: None, overflowed: false, log: Vec::new(), ports: BTreeMap::new(), mem: BTreeMap::new(), other_writes: 0 }
     }
 
     fn board(&self) -> Board {
@@ -46,6 +50,11 @@ impl Rig {
 
     fn stores(&self) -> usize {
         self.log.len()
+    }
+
+    /// One pixel at (`x`, `y`), y from the bottom, in the current colour.
+    fn paint(&mut self, x: u32, y: u32) {
+        self.fb[(self.h - 1 - y as usize) * self.w + x as usize] = self.colour;
     }
 }
 
@@ -75,21 +84,32 @@ impl Io for Rig {
         self.log.push((pa, v));
         self.count += 1;
         self.overflowed |= self.count > 63;
-        if pa == COLOR {
-            self.colour = v as u8;
-        } else if pa == RECT {
-            self.pending = vec![v];
-        } else if pa == DATA_PORT {
-            self.pending.push(v);
+        match pa {
+            COLOR => self.colour = v as u8,
+            RECT | CMOV | CHAR => self.pending = (pa, vec![v]),
+            DATA_PORT => self.pending.1.push(v),
+            _ => {}
         }
-        if self.pending.len() == 4 {
-            let p = core::mem::take(&mut self.pending);
-            for y in p[1]..=p[3] {
-                for x in p[0]..=p[2] {
-                    self.fb[y as usize * self.w + x as usize] = self.colour;
+        let (kind, q) = (self.pending.0, self.pending.1.clone());
+        match (kind, q.len()) {
+            (RECT, 4) => {
+                for y in q[1]..=q[3] {
+                    (q[0]..=q[2]).for_each(|x| self.paint(x, y));
                 }
             }
+            (CMOV, 2) => self.at = (q[0], q[1]),
+            (CHAR, 25) => {
+                for i in 0..q[1] {
+                    for c in 0..q[0] {
+                        if q[7 + i as usize] >> (if q[2] == 1 { 15 } else { 31 } - c) & 1 != 0 {
+                            self.paint(self.at.0 + c, self.at.1 + i);
+                        }
+                    }
+                }
+            }
+            _ => return,
         }
+        self.pending = (0, Vec::new());
     }
 
     fn sync(&mut self) {}
@@ -131,10 +151,10 @@ fn tokens_address_their_slot_and_carry_the_box_in_four_words() {
 #[test]
 fn a_fill_at_each_corner_stores_the_token_then_the_data_port_words() {
     let corners = [
-        (Rect::new(0, 0, 4, 3), [0, 0, 3, 2]),
-        (Rect::new(60, 0, 64, 3), [60, 0, 63, 2]),
-        (Rect::new(0, 45, 4, 48), [0, 45, 3, 47]),
-        (Rect::new(60, 45, 64, 48), [60, 45, 63, 47]),
+        (Rect::new(0, 0, 4, 3), [0, 45, 3, 47]),
+        (Rect::new(60, 0, 64, 3), [60, 45, 63, 47]),
+        (Rect::new(0, 45, 4, 48), [0, 0, 3, 2]),
+        (Rect::new(60, 45, 64, 48), [60, 0, 63, 2]),
     ];
     for (r, w) in corners {
         let mut c = chip(Rig::new(64, 48));
@@ -150,7 +170,8 @@ fn a_push_of_known_runs_is_the_expected_stream_and_merges_vertically() {
     let pix = rows(8, &[&[1, 1, 2, 2, 2, 3, 3, 3], &[1, 1, 2, 2, 2, 3, 3, 3], &[1, 1, 1, 2, 2, 3, 3, 3], &[1, 1, 1, 2, 2, 3, 3, 3]]);
     let mut c = chip(Rig::new(8, 4));
     c.push(&mirror(8, 4, &pix), Rect::new(0, 0, 8, 4));
-    let run = |p: u32, x0: u32, y0: u32, x1: u32, y1: u32| [(COLOR, p), (RECT, x0), (DATA_PORT, y0), (DATA_PORT, x1), (DATA_PORT, y1)];
+    // rows from the top, sent from the bottom of the 4-line screen
+    let run = |p: u32, x0: u32, y0: u32, x1: u32, y1: u32| [(COLOR, p), (RECT, x0), (DATA_PORT, 3 - y1), (DATA_PORT, x1), (DATA_PORT, 3 - y0)];
     let want: Vec<(u64, u32)> = [run(1, 0, 0, 1, 1), run(2, 2, 0, 4, 1), run(3, 5, 0, 7, 3), run(1, 0, 2, 2, 3), run(2, 3, 2, 4, 3)].concat();
     assert_eq!(c.b.log, want);
     assert_eq!(c.stores(), 25);
@@ -274,11 +295,11 @@ fn a_big_push_never_overflows_a_slow_draining_fifo() {
 }
 
 #[test]
-fn the_head_takes_solid_fills_and_declines_everything_else() {
+fn the_head_takes_solid_fills_and_text_and_declines_everything_else() {
     let mut c = chip(Rig::new(64, 48));
     assert!(!c.fill(Rect::new(0, 0, 4, 4), 0x100));
     assert!(!c.copy(Point { x: 0, y: 0 }, Rect::new(8, 8, 12, 12)));
-    assert!(!c.glyph_accel());
+    assert!(c.glyph_accel());
     assert!(!c.set_pointer(None, Point::default(), None));
     assert_eq!(c.stores(), 0);
     // a fill off the screen is nothing to draw, and succeeds
@@ -286,11 +307,78 @@ fn the_head_takes_solid_fills_and_declines_everything_else() {
     assert_eq!(c.stores(), 0);
 }
 
+/// A 1-bit glyph from rows of `pitch` bytes.
+fn glyph<'a>(x: i32, y: i32, w: u32, h: u32, pitch: usize, bits: &'a [u8]) -> Glyph<'a> {
+    Glyph { x, y, w, h, pitch, bits }
+}
+
+#[test]
+fn a_glyph_is_color_then_a_move_to_its_lowest_line_and_a_strip_of_row_words_bottom_row_first() {
+    let mut c = chip(Rig::new(64, 48));
+    let bits = [0b1000_0001, 0b0100_0010, 0b1111_0000];
+    assert!(c.glyphs(5, &mut [glyph(10, 20, 8, 3, 1, &bits)].into_iter()));
+    let mut words = [0u32; 25];
+    words[..10].copy_from_slice(&[8, 3, 1, 0, 0, 0, 0, 0xf000, 0x4200, 0x8100]);
+    let mut want = vec![(COLOR, 5), (CMOV, 10), (DATA_PORT, 48 - 1 - 22), (CHAR, words[0])];
+    want.extend(words[1..].iter().map(|&w| (DATA_PORT, w)));
+    assert_eq!(c.b.log, want);
+    assert!(!c.b.overflowed);
+    let px = |x: usize, y: usize| c.b.fb[y * 64 + x];
+    let row = |y: usize| (10..18).map(|x| px(x, y)).collect::<Vec<u8>>();
+    assert_eq!((row(20), row(21), row(22)), (vec![5, 0, 0, 0, 0, 0, 0, 5], vec![0, 5, 0, 0, 0, 0, 5, 0], vec![5, 5, 5, 5, 0, 0, 0, 0]));
+    assert_eq!(c.b.fb.iter().filter(|&&p| p != 0).count(), 8, "only the set bits");
+}
+
+#[test]
+fn a_wide_tall_glyph_is_split_into_32_pixel_columns_and_18_row_strips_and_drawn_whole() {
+    let (w, h, pitch) = (40u32, 20u32, 5usize);
+    // a bit pattern that differs in every row and column group
+    let bit = |x: u32, y: u32| (x * 7 + y * 3) % 5 < 2;
+    let bits: Vec<u8> = (0..h).flat_map(|y| (0..pitch as u32).map(move |b| (0..8).fold(0u8, |v, i| v | (bit(b * 8 + i, y) as u8) << (7 - i)))).collect();
+    let mut c = chip(Rig::new(64, 48));
+    assert!(c.glyphs(9, &mut [glyph(8, 12, w, h, pitch, &bits)].into_iter()));
+    // two columns (32 and 8 wide) of two strips (18 and 2 rows), 27 words each after the one COLOR
+    assert_eq!(c.stores(), 1 + 4 * (2 + 25));
+    let draws: Vec<u32> = c.b.log.iter().filter(|e| e.0 == CHAR).map(|e| e.1).collect();
+    assert_eq!(draws, [32, 32, 8, 8]);
+    for y in 0..h {
+        for x in 0..w {
+            let got = c.b.fb[(12 + y as usize) * 64 + 8 + x as usize];
+            assert_eq!(got, if bit(x, y) { 9 } else { 0 }, "({x}, {y})");
+        }
+    }
+    assert_eq!(c.b.fb.iter().filter(|&&p| p != 0).count(), (0..h).flat_map(|y| (0..w).map(move |x| (x, y))).filter(|&(x, y)| bit(x, y)).count());
+    assert!(!c.b.overflowed);
+}
+
+#[test]
+fn a_glyph_the_token_cannot_take_is_declined_and_an_empty_run_stores_nothing() {
+    let mut c = chip(Rig::new(64, 48));
+    let bits = [0xffu8; 4];
+    assert!(c.glyphs(1, &mut core::iter::empty()));
+    assert_eq!(c.stores(), 0);
+    assert!(!c.glyphs(0x100, &mut [glyph(0, 0, 8, 1, 1, &bits)].into_iter()), "a colour over 255");
+    assert_eq!(c.stores(), 0);
+    for g in [glyph(60, 0, 8, 1, 1, &bits), glyph(0, 46, 8, 3, 1, &bits), glyph(-1, 0, 8, 1, 1, &bits), glyph(0, 0, 0, 1, 1, &bits), glyph(0, 0, 8, 0, 1, &bits)] {
+        assert!(!c.glyphs(1, &mut [g].into_iter()));
+    }
+    assert_eq!(c.b.fb.iter().filter(|&&p| p != 0).count(), 0);
+}
+
+#[test]
+fn a_run_with_a_glyph_off_the_screen_is_declined_after_the_glyphs_before_it() {
+    let mut c = chip(Rig::new(64, 48));
+    let bits = [0xffu8];
+    let mut run = [glyph(0, 0, 8, 1, 1, &bits), glyph(100, 0, 8, 1, 1, &bits), glyph(8, 0, 8, 1, 1, &bits)].into_iter();
+    assert!(!c.glyphs(2, &mut run));
+    assert_eq!(c.b.fb.iter().filter(|&&p| p == 2).count(), 8, "the first glyph went out before the decline");
+}
+
 #[test]
 fn a_fill_is_clipped_to_the_screen() {
     let mut c = chip(Rig::new(64, 48));
     assert!(c.fill(Rect::new(60, 44, 70, 60), 2));
-    assert_eq!(c.b.log[1..], [(RECT, 60), (DATA_PORT, 44), (DATA_PORT, 63), (DATA_PORT, 47)]);
+    assert_eq!(c.b.log[1..], [(RECT, 60), (DATA_PORT, 0), (DATA_PORT, 63), (DATA_PORT, 3)]);
 }
 
 #[test]
@@ -382,11 +470,12 @@ fn an_all_punting_platform_pushes_the_mirror_as_ordered_fifo_runs() {
 
     p.fill(Rect::new(0, 0, 2, 2), 0x100);
     p.copy(Point { x: 8, y: 0 }, Rect::new(4, 4, 6, 6));
-    p.text(1, Rect::new(10, 8, 14, 10), &mut core::iter::empty::<Glyph>());
+    // a colour the token cannot name
+    p.text(0x100, Rect::new(10, 8, 14, 10), &mut core::iter::empty::<Glyph>());
     assert_eq!(p.chip.bus(), (0, 0), "nothing reaches the board before the push");
     p.flush();
 
-    let run = |c: u32, x0: u32, y0: u32, x1: u32, y1: u32| [(COLOR, c), (RECT, x0), (DATA_PORT, y0), (DATA_PORT, x1), (DATA_PORT, y1)];
+    let run = |c: u32, x0: u32, y0: u32, x1: u32, y1: u32| [(COLOR, c), (RECT, x0), (DATA_PORT, 11 - y1), (DATA_PORT, x1), (DATA_PORT, 11 - y0)];
     let want: Vec<(u64, u32)> = [run(4, 0, 0, 1, 1), run(5, 4, 4, 4, 5), run(6, 5, 4, 5, 5), run(7, 10, 8, 11, 9), run(8, 12, 8, 13, 8), run(9, 12, 9, 13, 9)].concat();
     let writes: Vec<(u64, u32)> = p.chip.b.0.ops.iter().filter_map(|op| match *op {
         Op::IoWrite { pa, bytes: 4, v } => Some((pa, v as u32)),
@@ -528,4 +617,16 @@ fn a_screen_under_1026_wide_has_no_cursor() {
     let mut c = pointer_chip(1024);
     assert!(!c.set_pointer(Some(&arrow()), Point::default(), Some(Point { x: 100, y: 50 })));
     assert!(c.b.ev.is_empty());
+}
+
+#[test]
+fn a_short_screens_pointer_is_placed_by_its_line_in_the_bottom_rows_of_the_1024_line_space() {
+    let board = Board { revision: 2, backend: 2, monitor: 0, planes: 8, z: false, engines: 1, ge_rev: 0, class: 0, width: 1280, height: 768 };
+    let mut c = Chip::new(CursorRig { ev: Vec::new(), sysctl: 0x0c }, WIN, &board);
+    assert!(c.set_pointer(Some(&arrow()), Point::default(), Some(Point { x: 100, y: 300 })));
+    // line 300 of the pointer space is line 44 of the picture that starts at 256
+    assert_eq!(vc1_regs(&c).last(), Some(&(0x24, 44 + 35)));
+    c.b.ev.clear();
+    c.move_pointer(Some(Point { x: 100, y: 100 }));
+    assert_eq!(vc1_regs(&c), [(0x22, 100), (0x24, 35)], "above the picture it stays on the first line");
 }

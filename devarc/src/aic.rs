@@ -5,6 +5,7 @@
 use core::ptr::{read_volatile, write_volatile};
 
 use arcfw::disk::Disk;
+use arcfw::o2scsi;
 use arcfw::status::*;
 
 use crate::aic7880_seq::SEQ;
@@ -154,7 +155,7 @@ pub enum Fault {
 }
 
 pub struct Aic {
-    /// CPU address of port 0 of the part's I/O window (uncached; one byte at a time).
+    /// CPU address of the part's memory base (uncached; one byte at a time, in the lane `o2scsi::register_address` gives).
     io: u32,
     mem: &'static mut Shared,
     ticks: fn() -> u32,
@@ -172,10 +173,10 @@ impl Aic {
     }
 
     fn r(&mut self, reg: u32) -> u32 {
-        u32::from(unsafe { read_volatile((self.io + reg) as *const u8) })
+        u32::from(unsafe { read_volatile(o2scsi::register_address(self.io, reg) as *const u8) })
     }
     fn w(&mut self, reg: u32, v: u32) {
-        unsafe { write_volatile((self.io + reg) as *mut u8, v as u8) };
+        unsafe { write_volatile(o2scsi::register_address(self.io, reg) as *mut u8, v as u8) };
     }
     fn w4(&mut self, reg: u32, v: u32) {
         for i in 0..4 {

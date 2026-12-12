@@ -32,8 +32,8 @@ YResolution = 600
 VRefresh = 60
 AutoConfirm = 1
 
-; IOC3 Ethernet from $OEM$\NET\IOC3NET; no NetworkAddress, the driver reads the machine's own (HalGetEnvironmentVariable "eaddr"; the stage publishes none yet,
-; so the adapter does not start until it does). The IOC3 is on the onboard XBridge head F, PCI bus 1; ioc3net's own default is bus 0, so the answer is explicit.
+; IOC3 Ethernet from $OEM$\NET\IOC3NET; no NetworkAddress, the driver reads the machine's own (HalGetEnvironmentVariable "eaddr", which the stage reads from the L1 controller;
+; the adapter does not start when that gives none). The IOC3 is on the onboard XBridge head F, PCI bus 1; ioc3net's own default is bus 0, so the answer is explicit.
 [Network]
 InstallAdapters = IOC3Adapters
 InstallProtocols = ProtocolsSection

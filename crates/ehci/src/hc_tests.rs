@@ -180,6 +180,22 @@ fn a_controller_the_firmware_does_not_hold_is_left_alone_but_its_smis_are_turned
     assert_eq!(sim.0.borrow().cf, 1);
 }
 
+/// The NEC EHCI function as the PROM leaves it: HCCPARAMS 0x0000e806 puts the legacy support capability at configuration offset 0xe8, and
+/// the function's CONFIGFLAG resets to 0 and stays there (chips and sysco, rated inferred for the card).
+#[test]
+fn the_necs_hccparams_name_the_legacy_capability_at_e8_and_a_clear_configure_flag_stays_clear() {
+    let (mut sim, mut cfg) = legacy_rig(0);
+    {
+        let mut s = sim.0.borrow_mut();
+        s.hcc = 0x0000_e806;
+        s.cf = 0;
+    }
+    cfg.dwords.insert(0xe8, 1);
+    assert_eq!(take_from_bios(&mut sim, &mut cfg), Handoff::NotHeld);
+    assert_eq!(cfg.writes, [(0xec, 0)], "the capability at 0xe8, its system management interrupts off");
+    assert_eq!(sim.0.borrow().cf, 0);
+}
+
 #[test]
 fn the_capability_list_is_walked_past_other_capabilities_and_a_loop_ends() {
     let (mut sim, mut cfg) = legacy_rig(0x00b0_0a);

@@ -12,6 +12,7 @@ use arcfw::env::{Flash, O2Env, Store};
 use arcfw::fw::{self, Global};
 use arcfw::memdesc::*;
 use arcfw::o2cpu;
+use arcfw::o2scsi;
 use arcfw::stage::{Exit, Layout, Platform};
 #[cfg_attr(feature = "ramdisk", allow(unused_imports))]
 use arcfw::tree::*;
@@ -38,7 +39,6 @@ const MACE_ISA_MISC: u32 = MACE_ISA + 0x08;
 const FLASH_WRITE: u64 = 1;
 const MACE_PCI: u32 = 0xbf08_0000;
 const MACE_PCI_ERROR_FLAGS: u32 = MACE_PCI + 0x04;
-const PCI_IO: u32 = 0xb800_0000;
 const FLASH: u32 = 0xbfc0_0000;
 
 // ---- reset and exceptions
@@ -466,8 +466,17 @@ unsafe fn cfg_wr(dev: u32, reg: u32, v: u32) {
     }
 }
 
-/// The two onboard controllers sit at PCI devices 1 and 2.
-const AIC_DEVICES: [u32; 2] = [1, 2];
+/// The MACE bridge's configuration cycles, for the PROM's slot scan and chip set-up (`arcfw::o2scsi`).
+struct Bridge;
+
+impl arcfw::o2scsi::Config for Bridge {
+    fn read(&mut self, dev: u32, reg: u32) -> u32 {
+        unsafe { cfg_rd(dev, reg) }
+    }
+    fn write(&mut self, dev: u32, reg: u32, v: u32) {
+        unsafe { cfg_wr(dev, reg, v) }
+    }
+}
 
 // ---- the platform
 
@@ -594,25 +603,21 @@ fn boot() -> ! {
     }));
     arcfw::p!("CRIME id {:#x}\n", unsafe { reg_ld(CRIME_ID) } & 0xff);
 
-    // The two AIC-7880s: an I/O window and bus mastering, then every target answering INQUIRY. An
-    // empty device number answers all ones (and sets the bridge's master-abort flag, cleared after).
+    // The two AIC-7880s as the PROM leaves them (memory base, bus master, I/O decode off), then every target
+    // answering INQUIRY. An empty device number answers all ones (and sets the bridge's master-abort flag, cleared after).
     let mut found: [Found; 8] = [(0, 0, 0, [0; 28], 0, 0); 8];
     let mut nfound = 0;
-    let devices: &[u32] = if cfg!(feature = "ramdisk") { &[] } else { &AIC_DEVICES };
+    let devices: &[u32] = if cfg!(feature = "ramdisk") { &[] } else { &o2scsi::DEVICES };
+    let bars = if devices.is_empty() { [None; 2] } else { o2scsi::assign(&mut Bridge) };
     for (card, &dev) in devices.iter().enumerate() {
-        let id = unsafe { cfg_rd(dev, 0) };
-        if id != 0x8078_9004 {
-            if id != 0xffff_ffff {
+        let Some(bar) = bars[card] else {
+            let id = unsafe { cfg_rd(dev, 0) };
+            if id != 0xffff_ffff && id != o2scsi::ID {
                 arcfw::p!("PCI device {}: {:08x}\n", dev, id);
             }
             continue;
-        }
-        let port = 0x1000 + 0x100 * card as u32;
-        unsafe {
-            cfg_wr(dev, 0x10, port | 1);
-            cfg_wr(dev, 0x04, 0x5); // I/O and bus master; the HAL turns memory on with its own BAR
-        }
-        let aic = Aic::new(PCI_IO + port, unsafe { &mut *(&mut SHARED.m()[card] as *mut Shared) }, count);
+        };
+        let aic = Aic::new(o2scsi::register_base(bar), unsafe { &mut *(&mut SHARED.m()[card] as *mut Shared) }, count);
         AICS.m()[card] = Some(aic);
         let aic = AICS.m()[card].as_mut().expect("just made");
         if !aic.init() {

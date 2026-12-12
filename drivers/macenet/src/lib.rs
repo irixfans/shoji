@@ -23,6 +23,8 @@ use ntglue::{dbg, dbg_hex};
 
 extern "C" {
     fn HalGetEnvironmentVariable(var: *const u8, len: u16, buf: *mut u8) -> u32;
+    fn MmMapIoSpace(pa: i64, len: u32, cache: u8) -> *mut c_void;
+    fn MmUnmapIoSpace(va: *mut c_void, len: u32);
 }
 
 const NAME: &str = "macenet";
@@ -308,15 +310,16 @@ fn high(p: nd::NDIS_PHYSICAL_ADDRESS) -> u32 {
     unsafe { (p.QuadPart >> 32) as u32 }
 }
 
-/// Reads the CRIME ID through a short-lived mapping to choose the byte-order rule this image follows.
-unsafe fn detect_byte_order(handle: nd::NDIS_HANDLE) -> bool {
-    let mut crime_va: *mut c_void = ptr::null_mut();
-    if nd::NdisMMapIoSpace(&mut crime_va, handle, phys(crime::BASE as u32), MAP_LEN) != OK {
+/// Reads the CRIME ID through a short-lived mapping to choose the byte-order rule this image follows. The mapping is the
+/// kernel's, not NDIS's: the display driver owns CRIME's range, and `NdisMMapIoSpace` fails on that conflict.
+unsafe fn detect_byte_order() -> bool {
+    let crime_va = MmMapIoSpace(crime::BASE as i64, MAP_LEN, 0);
+    if crime_va.is_null() {
         dbg(NAME, "cannot map CRIME");
         return false;
     }
     let rule = crime::rule::init_at(&mut Mapped { base: crime_va.cast() }, 0);
-    nd::NdisMUnmapIoSpace(handle, crime_va, MAP_LEN);
+    MmUnmapIoSpace(crime_va, MAP_LEN);
     if let Err(id) = rule {
         dbg_hex(NAME, "CRIME ID matches no byte-order rule, high word ", Some((id >> 32) as u32));
         dbg_hex(NAME, "CRIME ID matches no byte-order rule, low word ", Some(id as u32));
@@ -344,7 +347,7 @@ unsafe extern "C" fn mp_initialize(
     let Ok(mac) = station_address(cfg) else {
         return status(nd::K_NDIS_STATUS_ADAPTER_NOT_FOUND);
     };
-    if !detect_byte_order(handle) {
+    if !detect_byte_order() {
         return status(nd::K_NDIS_STATUS_ADAPTER_NOT_FOUND);
     }
     let mut regs: *mut c_void = ptr::null_mut();

@@ -223,13 +223,73 @@ struct Found {
     node_mac: Option<Mac>,
 }
 
+/// The network node's configuration data, copied out by `node_callout`.
+struct NodeData {
+    buf: [u8; 128],
+    len: usize,
+}
+
+/// ControllerInformation is the identifier, the configuration data, then the component information: the data is in slot 1.
+unsafe extern "C" fn node_callout(
+    ctx: *mut c_void,
+    _path: *const c_void,
+    _bus_type: u32,
+    _bus: u32,
+    _bus_info: *const *const u8,
+    _ctl_type: u32,
+    _ctl: u32,
+    ctl_info: *const *const u8,
+    _periph_type: u32,
+    _periph: u32,
+    _periph_info: *const *const u8,
+) -> i32 {
+    let out = &mut *ctx.cast::<NodeData>();
+    let info = if ctl_info.is_null() { ptr::null() } else { *ctl_info.add(1) };
+    if !info.is_null() && out.len == 0 {
+        // KEY_VALUE_FULL_INFORMATION: the data's offset from the start and its length are at 8 and 12
+        let at = ptr::read_volatile(info.add(8).cast::<u32>()) as usize;
+        let len = (ptr::read_volatile(info.add(12).cast::<u32>()) as usize).min(out.buf.len());
+        out.buf[..len].copy_from_slice(core::slice::from_raw_parts(info.add(at), len));
+        out.len = len;
+    }
+    0
+}
+
+extern "C" {
+    fn IoQueryDeviceDescription(
+        bus_type: *const u32,
+        bus: *const u32,
+        ctl_type: *const u32,
+        ctl: *const u32,
+        periph_type: *const u32,
+        periph: *const u32,
+        callout: unsafe extern "C" fn(
+            *mut c_void, *const c_void, u32, u32, *const *const u8, u32, u32, *const *const u8, u32, u32, *const *const u8,
+        ) -> i32,
+        ctx: *mut c_void,
+    ) -> i32;
+}
+
+/// The firmware tree's network node, under any bus type. NDIS hands a miniport on the internal bus an
+/// empty list, so this is where the node's address and windows come from (seen on iris).
+unsafe fn node_resources() -> enet_cfg::Resources {
+    const NETWORK_CONTROLLER: u32 = 18;
+    const BUS_TYPES: u32 = 16;
+    let mut node = NodeData { buf: [0; 128], len: 0 };
+    let ctl_type = NETWORK_CONTROLLER;
+    for bus_type in 0..BUS_TYPES {
+        IoQueryDeviceDescription(&bus_type, ptr::null(), &ctl_type, ptr::null(), ptr::null(), ptr::null(), node_callout, (&mut node as *mut NodeData).cast());
+    }
+    enet_cfg::parse_full(&node.buf[..node.len])
+}
+
 unsafe fn find_resources(cfg: nd::NDIS_HANDLE) -> Found {
     let mut buf = [0u32; 64];
     let mut len = size_of::<[u32; 64]>() as u32;
     let mut st: nd::NDIS_STATUS = OK;
     nd::NdisMQueryAdapterResources(&mut st, cfg, buf.as_mut_ptr().cast(), &mut len);
     let bytes = core::slice::from_raw_parts(buf.as_ptr().cast::<u8>(), if st == OK { len as usize } else { 0 });
-    let r = enet_cfg::parse(bytes);
+    let r = enet_cfg::parse(bytes).or(node_resources());
     Found {
         channels: r.channels.unwrap_or(enet_cfg::DEFAULT_CHANNELS),
         chip: r.chip.unwrap_or(enet_cfg::DEFAULT_CHIP),

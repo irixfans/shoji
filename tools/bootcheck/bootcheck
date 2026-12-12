@@ -362,7 +362,8 @@ def crop_hash_of(w: int, rgb: bytes, crop: list[int]) -> str:
     return m.hexdigest()
 
 
-TITLE_BAR = bytes((0, 0, 128)) * 40  # an active title bar in NT's standard scheme, 40 pixels of it
+# an active title bar in NT's standard scheme, 40 pixels of it, in the 256-colour and the VGA 16-colour palette's navy
+TITLE_BARS = (bytes((0, 0, 128)) * 40, bytes((0, 0, 168)) * 40)
 SEARCH_SLACK = 8  # pixels either way from a title bar's corner: how far in a crop's corner may sit from it
 
 
@@ -374,27 +375,28 @@ def find_window(rgb_image: tuple[int, int, bytes], crop: list[int], sha: str) ->
     w, h, rgb = rgb_image
     x, y, cw, ch = crop
     seen = set()
-    for row in range(h):
-        line = rgb[row * w * 3:(row + 1) * w * 3]
-        at = line.find(TITLE_BAR)
-        while at >= 0:
-            if at % 3:  # matched across pixel boundaries
-                at = line.find(TITLE_BAR, at + 1)
-                continue
-            bx = at // 3
-            above = rgb[((row - 1) * w + bx) * 3:((row - 1) * w + bx) * 3 + 3] if row else b""
-            if above != TITLE_BAR[:3]:  # the top row of the bar, not a lower one
-                for ty in range(row - SEARCH_SLACK, row + SEARCH_SLACK + 1):
-                    for tx in range(bx - SEARCH_SLACK, bx + SEARCH_SLACK + 1):
-                        if (tx, ty) in seen or tx < 0 or ty < 0 or tx + cw > w or ty + ch > h:
-                            continue
-                        seen.add((tx, ty))
-                        if crop_hash_of(w, rgb, [tx, ty, cw, ch]) == sha:
-                            return tx - x, ty - y
-            end = at
-            while end < len(line) and line[end:end + 3] == TITLE_BAR[:3]:
-                end += 3
-            at = line.find(TITLE_BAR, end)
+    for bar in TITLE_BARS:
+        for row in range(h):
+            line = rgb[row * w * 3:(row + 1) * w * 3]
+            at = line.find(bar)
+            while at >= 0:
+                if at % 3:  # matched across pixel boundaries
+                    at = line.find(bar, at + 1)
+                    continue
+                bx = at // 3
+                above = rgb[((row - 1) * w + bx) * 3:((row - 1) * w + bx) * 3 + 3] if row else b""
+                if above != bar[:3]:  # the top row of the bar, not a lower one
+                    for ty in range(row - SEARCH_SLACK, row + SEARCH_SLACK + 1):
+                        for tx in range(bx - SEARCH_SLACK, bx + SEARCH_SLACK + 1):
+                            if (tx, ty) in seen or tx < 0 or ty < 0 or tx + cw > w or ty + ch > h:
+                                continue
+                            seen.add((tx, ty))
+                            if crop_hash_of(w, rgb, [tx, ty, cw, ch]) == sha:
+                                return tx - x, ty - y
+                end = at
+                while end < len(line) and line[end:end + 3] == bar[:3]:
+                    end += 3
+                at = line.find(bar, end)
     return None
 
 

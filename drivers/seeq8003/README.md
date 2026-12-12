@@ -49,8 +49,11 @@ memory on this machine, GIO_MISC bit 1 set with
 device-specific data), and a setup image whose `TXTSETUP.SIF` and
 `Services\seeq8003` entry install and bind the miniport. Unverified until it
 runs: the by-value 64-bit arguments of `NdisMMapIoSpace` and
-`NdisMAllocateSharedMemory`, that `NdisMQueryAdapterResources` returns the
-node's device-specific block, that `TransferData` is only called during the
-indication, and the MAC option bits.
+`NdisMAllocateSharedMemory`, that `TransferData` is only called during the
+indication, and the MAC option bits. `NdisMQueryAdapterResources` returns no
+list for this adapter on iris (observed 2026-12-11: every field came from the
+defaults and the adapter refused to start for want of an address), so the driver
+reads the node with `IoQueryDeviceDescription` for `NetworkController` and takes
+from it what NDIS lacks.
 
 Install: [`oemsetup.inf`](oemsetup.inf) is the script-form adapter INF the Network applet reads (Adapters, Add, Have Disk) and an unattended `[Network] InstallAdapters` names. It copies `seeq8003.sys`, makes the driver's and the adapter's services and writes `BusType` and `BusNumber` for `"Jazz-Internal Bus"`, `BusType` 0; it never writes `NetworkAddress`. Checked on the host by `crates/ndis-eth/tests/oemsetup_inf.rs`; the script has not run under NT.

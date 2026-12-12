@@ -21,6 +21,20 @@ pub fn debugger_port(bar0: u32, initialize: bool) -> Option<u32> {
     (initialize && bar0 != 0).then(|| bar0 + UART_A as u32)
 }
 
+/// Whether `addr` lies in either UART's register block. The tree files the serial nodes under the IOC3 adapter, which stock
+/// `Serial` asks for as the Internal bus.
+fn is_uart(bar0: u32, addr: u64) -> bool {
+    let at = |off: u64| u64::from(bar0) + off;
+    bar0 != 0 && (at(UART_B)..at(UART_A) + u64::from(PORT_LEN)).contains(&addr)
+}
+
+/// Whether `HalTranslateBusAddress` must refuse an Internal address. Stock `Serial` asks for a memory address (space 0), maps
+/// the raw bar-relative value as physical memory and takes a bus error on its probe; a claim by `IoReportResourceUsage` (a
+/// driver's own, `ioc3ser`'s too) asks for the same range as ports (space 1) and needs an answer.
+pub fn refuses_internal(bar0: u32, addr: u64, space: u32) -> bool {
+    space == 0 && is_uart(bar0, addr)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -59,5 +73,17 @@ mod tests {
     fn the_debugger_port_is_a_and_only_once_the_debugger_initialises() {
         assert_eq!(debugger_port(BAR, true), Some(0x1002_0178));
         assert_eq!(debugger_port(BAR, false), None);
+    }
+
+    #[test]
+    fn only_a_memory_request_for_either_uart_is_refused() {
+        for a in [0x1002_0170, 0x1002_0176, 0x1002_0178, 0x1002_017f] {
+            assert!(refuses_internal(BAR, a, 0), "{a:#x}");
+            assert!(!refuses_internal(BAR, a, 1), "{a:#x}");
+        }
+        for a in [0x1002_016f, 0x1002_0180] {
+            assert!(!refuses_internal(BAR, a, 0), "{a:#x}");
+        }
+        assert!(!refuses_internal(0, 0x178, 0));
     }
 }

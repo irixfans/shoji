@@ -22,6 +22,10 @@ pub mod mapped;
 #[cfg(any(test, feature = "rec"))]
 pub mod rec;
 
+/// Set in a physical address, it selects Hub special space (plain uncached memory space, `0x9000...`) in place of the
+/// I/O window (`0x9200...`). Only the Bedrock's L1 UART lives there; the access must be 64 bits wide.
+pub const SPECIAL_SPACE: u64 = 1 << 63;
+
 /// Status inside the KX window: CU1 and KX; IE, the interrupt mask, EXL and ERL clear.
 pub const STATUS_KX_WINDOW: u32 = 0x2000_0080;
 

@@ -67,11 +67,11 @@ const PERMANENT_PAGES: (u32, u32) = (0x20, if cfg!(feature = "gr2") { (EXPRESS_P
 /// The display miniport's shadow frame (1280x1024, one byte a pixel), kept out of NT's free memory.
 /// `MmMapVideoDisplay` maps in 1 MiB TLB pages and rounds the base down to one, so the shadow
 /// starts on a 1 MiB boundary and the 2 MiB pair behind it is reserved.
-#[cfg(feature = "newport")]
+#[cfg(any(feature = "newport", feature = "gr2"))]
 const SHADOW_BYTES: u32 = 1280 * 1024;
-#[cfg(feature = "newport")]
+#[cfg(any(feature = "newport", feature = "gr2"))]
 const SHADOW_RESERVE: u32 = 2 << 20;
-#[cfg(not(feature = "newport"))]
+#[cfg(not(any(feature = "newport", feature = "gr2")))]
 const SHADOW_RESERVE: u32 = 0;
 /// The R4400SC's secondary cache, 1 MiB in the iris model (approximation: no document gives the module's size); the line comes
 /// from Config.SB. The R4600, R4700 and R5000 size theirs from EEPROM word 17, which the HAL decodes.
@@ -891,7 +891,8 @@ fn build_tree(st: &mut arcfw::stage::Stage, found: &[(u8, u8, [u8; 28], u32, u32
         }
     }
     // The Express board in the graphics slot: its window, the screen the stage expects and where the stub staged the user's
-    // console microcode and timing files (absent ones read as zero), for the HAL's text head and gr2.sys.
+    // console microcode and timing files (absent ones read as zero), for the HAL's text head and gr2.sys, and the shadow frame
+    // gr2.sys hands Setup's text mode.
     #[cfg(feature = "gr2")]
     {
         let cfg = gr2::display::Config { base: 0x1f00_0000, size: gr2::display::WINDOW_BYTES, width: 1280, height: 1024 };
@@ -902,8 +903,9 @@ fn build_tree(st: &mut arcfw::stage::Stage, found: &[(u8, u8, [u8; 28], u32, u32
         let f = express_files(staged).map(|(addr, len)| gr2::display::File { addr, len });
         let files = gr2::display::Files { console_hq2: f[0], console_ge7: f[1], timing_60hz: f[2], timing_72hz: f[3] };
         arcfw::p!("[ip22] Express files staged: console {}+{} bytes, timing {}+{} bytes\n", f[0].len, f[1].len, f[2].len, f[3].len);
-        let mut disp = [0u8; 80];
-        let d = resource_list(&mut disp, &[], &cfg.words_with_files(&files));
+        let shadow = gr2::display::Shadow { base: ram_bytes() - SHADOW_RESERVE, size: SHADOW_BYTES };
+        let mut disp = [0u8; 96];
+        let d = resource_list(&mut disp, &[], &cfg.words_with_shadow(&files, &shadow));
         t.add(Some(bus), CONTROLLER, DISPLAY_CONTROLLER, CONSOLE_OUT | OUTPUT, 0, gr2::display::IDENTIFIER, &disp[..d]).expect("tree");
     }
 }

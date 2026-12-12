@@ -47,6 +47,20 @@ impl<'a> Font<'a> {
         Some(f)
     }
 
+    /// A font from `bytes`, glyph after glyph of `height` row bytes for characters 0 up, bit 7 leftmost, `width` pixels wide. Characters
+    /// past the last glyph are blank. Nothing is written to `rows` unless the whole font is taken.
+    pub fn from_glyphs(width: u32, height: u32, bytes: &[u8], rows: &'a mut Rows) -> Option<Font<'a>> {
+        let h = height as usize;
+        if width == 0 || width > 8 || h == 0 || h > MAX_HEIGHT || bytes.is_empty() || bytes.len() % h != 0 || bytes.len() / h > 256 {
+            return None;
+        }
+        rows.fill([0; MAX_HEIGHT]);
+        for (c, g) in bytes.chunks(h).enumerate() {
+            rows[c][..h].copy_from_slice(g);
+        }
+        Some(Font { width, height, rows })
+    }
+
     pub fn glyph(&self, c: u8) -> &[u8] {
         &self.rows[c as usize][..self.height as usize]
     }
@@ -87,6 +101,7 @@ mod tests {
     use super::fixture::{fnt, rows};
     use super::*;
     use std::vec;
+    use std::vec::Vec;
 
     #[test]
     fn glyph_rows_come_from_the_character_table() {
@@ -95,6 +110,28 @@ mod tests {
         assert_eq!((f.width, f.height), (8, 12));
         assert_eq!(f.glyph(1), [1; 12]);
         assert_eq!(f.glyph(3), [3; 12]);
+    }
+
+    #[test]
+    fn glyph_bytes_are_taken_in_order_and_the_rest_are_blank() {
+        let mut r = rows();
+        r[200] = [0xff; MAX_HEIGHT];
+        let bytes: Vec<u8> = (0..3 * 15).map(|i| i as u8 / 15 + 1).collect();
+        let f = Font::from_glyphs(8, 15, &bytes, &mut r).unwrap();
+        assert_eq!((f.width, f.height), (8, 15));
+        assert_eq!((f.glyph(0), f.glyph(2)), (&[1u8; 15][..], &[3u8; 15][..]));
+        assert_eq!((f.glyph(3), f.glyph(200)), (&[0u8; 15][..], &[0u8; 15][..]), "stale rows are cleared");
+    }
+
+    #[test]
+    fn glyph_bytes_that_are_not_whole_glyphs_or_too_wide_are_refused_and_leave_the_rows_alone() {
+        let mut r = rows();
+        r[1] = [7; MAX_HEIGHT];
+        assert!(Font::from_glyphs(8, 15, &[0; 16], &mut r).is_none());
+        assert!(Font::from_glyphs(9, 15, &[0; 15], &mut r).is_none());
+        assert!(Font::from_glyphs(8, 17, &[0; 17], &mut r).is_none());
+        assert!(Font::from_glyphs(8, 15, &[], &mut r).is_none());
+        assert_eq!(r[1], [7; MAX_HEIGHT]);
     }
 
     #[test]

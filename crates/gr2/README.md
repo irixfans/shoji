@@ -24,22 +24,28 @@ Design: [graphics-gr2](../../docs/designs/graphics-gr2.md), step 1 and the conso
 - `timing`: `Timing::parse` splits the user's VC1 `.u` timing file (2176 bytes, four blocks) into SRAM loads and the clock
   bytes for 60 or 72 Hz; `Rate::for_monitor` picks the set from the monitor code.
 - `palette`: `load` writes XMAP5 colour-table entries of the text page through the broadcast port, polling the status word first; `load_at` takes any index.
-- `cursor`: VC1's 32 by 32 hardware cursor. `glyph_words` makes the two planes (black, white; an inverting pixel has none), `load` writes
+- `cursor`: VC1's 32 by 32 hardware cursor. `place` takes the `Picture` (height, flat panel) for the kernel's y term. `glyph_words` makes the two planes (black, white; an inverting pixel has none), `load` writes
   them at SRAM 0xa00, registers 0x26 and 0x20 and colour-table entries 0x1c01 to 0x1c03, `position` writes registers 0x22 and 0x24
   (and the frame table, register 0, when the x rule switches it) and `show` sets or clears `sysctl` bits 4 and 5. `gdi::Chip` uses them for
   `set_pointer`, `move_pointer` and `restore_pointer`.
 - `text`: `TextHead` is `hal_display::Head` over the board: it runs the text start, sets the text colours, fills with
-  `RECTI2D` and draws a glyph as a background box plus one foreground box per run of set bits (the glyph token's operands are read now: width on the token, then rows in the strip, words per row, x and y offsets, two advances and 18 row words, bottom row first, established from the PROM routine; the head keeps boxes because the console tokens' y origin is not settled: the gr2 header says y runs from the bottom, this head sends it from the top, inferred). `copy_up` reports false (no `RECTCOPY` in the kernel's console microcode).
+  `RECTI2D` and draws a glyph as its background box and then `CMOV2I` and `DRAWCHAR` (the cell's rows bottom row first, one
+  halfword a row with the leftmost pixel in bit 15, strips of 18 rows with one `CMOV2I` each; the token is transparent). The
+  console tokens count y from the bottom, so `RECTI2D` and `CMOV2I` take `height - 1 - y` (`token::recti2d_top`; inferred, see
+  the commit that settled it). A cell cut off by the picture's last line keeps its clipped box and draws no glyph. `copy_up` reports
+  false (no `RECTCOPY` in the kernel's console microcode).
 - `display`: the firmware stage's display-node configuration (`SGI-GR2`, one window, width and height) parsed from the registry's
   resource descriptor. `loader`: `IOCTL_CHECK_UCODE`, the miniport's check of the user's `hq2.bin` and `ge7.bin` against the
   full pair (IRIX 6.5's).
-- `token`: `color` (slot 402) and `recti2d` (slot 405) as a command, the token's address and its operand words; the first word goes to the
+- `token`: `color` (slot 402), `recti2d` (slot 405), `cmov2i` (406) and `drawchar` (408, 25 words) as a command, the token's address and its operand words; the first word goes to the
   slot, the rest to the data port at `+0x4077c`. `fifo`: `Fifo::send` polls the status word's count (bits 12:6, depth 63, overflow reads as no
   room), bursts whole commands in what fits and gives up after a bounded wait, marking the board dead (`cmd-core`'s accounting).
 - `gdi`: `Chip` is the display DLL's head (`gdi_core::Chip`). `push` writes a dirty rectangle of the 8-bit mirror as runs of one colour, each
   `COLOR` plus `RECTI2D` (5 words), a run merged downward while the next row repeats it exactly. `fill` takes a solid fill as the same pair
-  and declines a colour over 255. Copy and glyphs are declined. y is from the top of the screen for both tokens: **inferred**
-  (only `RECTCOPY` is known to run from the bottom).
+  and declines a colour over 255. `glyphs` is one `COLOR`, then `CMOV2I` and `DRAWCHAR` for each strip of 32 columns by 18 rows of
+  each glyph (the mirror already holds the text, so an opaque background is the platform's own fill); a colour over 255 or a
+  glyph not wholly on the screen is declined and the platform pushes the rest. Copy is declined. y is sent from the bottom
+  (`recti2d_top`): **inferred**.
 - The tests run a board model that executes the two tokens into a framebuffer and print the step 3 baseline, stores per scene
   (`cargo test -p gr2 -- --nocapture the_baseline`): 5 words for a solid screen, 5 a run in general, so a checkerboard costs 5 per pixel.
 
@@ -54,8 +60,13 @@ Clock bytes, VC1 timing images and the microcode come from the user's media thro
 - Which byte lane the byte ports answer on from a little-endian CPU is unknown (request GR2-9); the probe finds it
   at run time instead of assuming it.
 - The text head has no scroll by copy on the kernel's console pair.
-- The cursor's plane order (plane A is colour 0x1c01, plane B 0x1c02) and the y rule (the PROM text port's, without the kernel's extra
-  term) are inferred, and which screen lines a mode under 1280 by 1024 occupies is unknown, so a screen under 1026 wide has no cursor.
+- The cursor's plane order (plane A is colour 0x1c01, plane B 0x1c02) is inferred. Its y register is the kernel's rule, the pointer's
+  line in the picture (`cursor::Picture::line`: `max(0, y + height - 1024)`, or `max(0, y)` for the flat panel) less the hot spot plus the
+  timing file's adjustment; that the pointer's y is top-origin in a 1024-line space, with a short CRT picture in the bottom rows, is a
+  reading of the kernel's constants (inferred). The probe refuses a panel, so only the CRT picture is reachable. A screen under 1026 wide
+  has no cursor.
+- Whether the top bit of a `DRAWCHAR` row word is the leftmost pixel is inferred from the PROM banner, and the console tokens' bottom-origin
+  y from NetBSD and the kernel's constants; neither has been seen on a board.
 - Word stores and the status read go through the probed lane rule like the narrow ports. Whether word accesses need it at all is the same
   open question as GR2-9 (the design reads them as byte-order neutral, which `Lane::Through` is).
 - The token catalogue is hand-written for the two tokens used, not generated (request GR2-10).

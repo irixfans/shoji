@@ -384,21 +384,39 @@ pub unsafe extern "C" fn HalInitSystem(phase: u32, loader_block: *mut c_void) ->
     TRUE
 }
 
-/// The boot text head the loader's display controller names, when this HAL has one for it and the loader gave a font.
-unsafe fn open_screen(block: u32) -> Option<Screen> {
-    let mem = |a: u32| *(a as *const u8);
-    let at = loader::font_address(&mem, block);
+/// The font NT's loader left in memory, when it did.
+unsafe fn loader_font(mem: &impl Fn(u32) -> u8, block: u32) -> Option<font::Font<'static>> {
+    let at = loader::font_address(mem, block);
     if at == 0 {
         return None;
     }
     // the resource's own size field, capped
     let size = ((at + 2) as *const u32).read_unaligned().min(0x4000) as usize;
-    let font = font::Font::parse(core::slice::from_raw_parts(at as *const u8, size), &mut *(&raw mut GLYPHS))?;
+    font::Font::parse(core::slice::from_raw_parts(at as *const u8, size), &mut *(&raw mut GLYPHS))
+}
+
+/// The RAD4's own console font from the expansion ROM the stage enabled; PCI memory reads as little-endian words.
+unsafe fn rom_font(rom: &rad4::display::Rom) -> Option<font::Font<'static>> {
+    use mmio::Io;
+    let mut glyphs = [0u8; rad4::rom::FONT_BYTES];
+    let byte = |o: u32| (Mmio.read32(u64::from(rom.address) + u64::from(o & !3)) >> (8 * (o & 3))) as u8;
+    if !rad4::rom::read_font(rom.size, rom.device, byte, &mut glyphs) {
+        return None;
+    }
+    font::Font::from_glyphs(rad4::rom::GLYPH_WIDTH, rad4::rom::GLYPH_ROWS as u32, &glyphs, &mut *(&raw mut GLYPHS))
+}
+
+/// The boot text head the loader's display controller names, when this HAL has one for it. A RAD4 draws with its own ROM's font when the
+/// stage enabled the ROM, else the loader's; the other heads need the loader's.
+unsafe fn open_screen(block: u32) -> Option<Screen> {
+    let mem = |a: u32| *(a as *const u8);
     let mut cfg = [0u8; 128];
     if let Some(n) = loader::display_node_named(&mem, block, rad4::display::IDENTIFIER.as_bytes(), &mut cfg) {
         let d = rad4::display::Config::parse_list(&cfg[..n])?;
+        let font = d.rom.as_ref().and_then(|r| rom_font(r)).or_else(|| loader_font(&mem, block))?;
         return Console::new(rad4::display::head(Mmio, &d), font, &mut *(&raw mut CELLS)).ok().map(Screen::Rad4);
     }
+    let font = loader_font(&mem, block)?;
     if let Some(n) = loader::display_node_named(&mem, block, mgras::display::IDENTIFIER.as_bytes(), &mut cfg) {
         let d = mgras::display::Config::parse_list(&cfg[..n])?;
         let head = mgras::head::TextHead::new(Port, d.base as u64, d.lane, d.width, d.height);

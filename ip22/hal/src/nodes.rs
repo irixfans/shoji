@@ -7,9 +7,10 @@ pub const NEWPORT_DISPLAY: &str = "SGI-NEWPORT";
 
 /// The keyboard and pointer peripherals' identifiers. Setup's loader looks them up in `[Map.Keyboard]` and `[Map.Mouse]` of the OEM CD's
 /// `TXTSETUP.SIF`, which `ip22/setup/manifest.toml` extends to Microsoft's own `i8042prt` entries: the IOC's keyboard port is an 8042
-/// interface, so no driver of ours is involved.
+/// interface, so no driver of ours is involved. The pointer's carries "PS2": i8042prt attaches no mouse to a pointer peripheral
+/// whose identifier lacks it.
 pub const KEYBOARD_ID: &str = "SGI-IOC2-KEYB";
-pub const POINTER_ID: &str = "SGI-IOC2M";
+pub const POINTER_ID: &str = "SGI-IOC2-PS2";
 
 /// The display controller nodes the stage adds, in key order: the real node alone.
 pub const DISPLAY_NODES: [&str; 1] = [NEWPORT_DISPLAY];
@@ -21,15 +22,13 @@ pub const SCC_LEN: u32 = 8;
 /// One INT3 mappable bit serves both channels: ARC level 2, vector 5, which is mappable-0 bit 5 behind local 0 bit 7 on IP2. IRIX
 /// registers vector 21 (group 2 bit 5) and no write-register-2 vector (chips devices/int2, software expectation).
 const SCC_INTERRUPT: [u32; 3] = [2, 5, 0];
-/// The Z85C30's baud-rate input, 3.672 MHz, as IRIX and the Indigo's PROM use it: TC = (clock + 16 baud) / (32 baud) - 2 at x16.
-/// It arrives on RTxC (WR14 bit 1 clear in every shipped bring-up, inferred; chips devices/z85c30; Linux ip22zilog agrees on 3.672 MHz).
-pub const SCC_BAUD_CLOCK: u32 = 3_672_000;
 pub const SERIAL_NODE: &str = "scc";
 
 /// The resource list of channel `n`'s SerialController node: the port as the tree gives every on-board register (a memory-space
-/// Port descriptor), the interrupt and the `CM_SERIAL_DEVICE_DATA` block: version 0 and [`SCC_BAUD_CLOCK`].
+/// Port descriptor) and the interrupt. No baud-clock block: stock Serial accepts only 1.8432, 3.072, 4.2336 and 8 MHz and its
+/// error path for any other value dereferences NULL (STOP 0x1E), and the SCC's 3.672 MHz is sccser's own constant.
 pub fn serial_resources(out: &mut [u8], n: usize) -> usize {
-    arcfw::tree::resource_list(out, &[(1, [SCC_PORTS[n], 0, SCC_LEN]), (2, SCC_INTERRUPT)], &[0, SCC_BAUD_CLOCK])
+    arcfw::tree::resource_list(out, &[(1, [SCC_PORTS[n], 0, SCC_LEN]), (2, SCC_INTERRUPT)], &[])
 }
 
 /// Words of [`serial_report`]'s list.
@@ -86,6 +85,11 @@ mod tests {
         for id in [KEYBOARD_ID, POINTER_ID] {
             assert!(id != "PCAT_ENHANCED" && id != "PS2 MOUSE" && !id.to_ascii_uppercase().ends_with("MOUSE"), "{id} matches a retail map pattern");
         }
+    }
+
+    #[test]
+    fn the_pointer_identifier_names_ps2_because_i8042prt_looks_for_it() {
+        assert!(POINTER_ID.contains("PS2"));
     }
 
     /// Setup takes the first display controller, so a stand-in ahead of the real node would hide it from the loader's map.
@@ -160,19 +164,16 @@ mod tests {
     }
 
     #[test]
-    fn a_serial_node_lists_its_port_the_shared_interrupt_and_the_baud_clock() {
+    fn a_serial_node_lists_its_port_and_the_shared_interrupt_and_no_baud_clock() {
         for (n, start) in SCC_PORTS.iter().enumerate() {
             let mut b = [0u8; 64];
             let len = serial_resources(&mut b, n);
-            // version 1 revision 2, two descriptors of 16 bytes and the device data's descriptor and 8 bytes
-            assert_eq!(len, 8 + 2 * 16 + 16 + 8);
+            // version 1 revision 2 and two descriptors of 16 bytes: a device-specific one would be read as a BaudClock
+            assert_eq!(len, 8 + 2 * 16);
             let w = words(&b[..len]);
-            assert_eq!(w[..2], [0x0002_0001, 3]);
+            assert_eq!(w[..2], [0x0002_0001, 2]);
             assert_eq!(w[2..6], [1 | 1 << 8, *start, 0, 8], "Port, memory space, 8 bytes");
             assert_eq!(w[6..10], [2 | 1 << 8, 2, 5, 0], "Interrupt level 2 vector 5");
-            // the device-specific descriptor (type 5, 8 bytes), then version 0 and the baud clock
-            assert_eq!(w[10..14], [5 | 1 << 8, 8, 0, 0]);
-            assert_eq!(w[14..], [0, 3_672_000], "BaudClock");
         }
     }
 
@@ -197,10 +198,12 @@ mod tests {
 
     /// The debugger's port is the one the HAL itself writes to, so it is the first node's port.
     #[test]
-    fn the_debugger_port_is_a_node_port_and_the_hal_sets_it_on_the_indy() {
+    fn the_debugger_port_is_a_node_port_and_the_hal_sets_it_on_both_boards() {
         assert!(SCC_PORTS.contains(&DEBUG_PORT));
         let src = include_str!("exports.rs");
         assert!(src.contains("mut KdComPortInUse) = nodes::DEBUG_PORT"));
         assert!(src.contains("nodes::serial_report()"));
+        // the Indigo2's tree lists the same SCC channels, and its console died when stock Serial probed them
+        assert!(!src.contains("ph.board == Board::Indy") && !src.contains("st().board == Board::Indy"));
     }
 }

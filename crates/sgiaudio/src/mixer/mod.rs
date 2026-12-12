@@ -64,6 +64,10 @@ pub trait Wave {
     fn caps(&mut self, out: &mut [u8; WAVECAPS_LEN]) -> bool;
     fn get_volume(&mut self) -> Option<(u32, u32)>;
     fn set_volume(&mut self, left: u32, right: u32) -> bool;
+    /// The short (15 characters at most) and long names of the one destination line.
+    fn line_names(&self) -> (&'static str, &'static str) {
+        DEFAULT_LINE_NAMES
+    }
 }
 
 unsafe fn put32(p: *mut u8, off: usize, v: u32) {
@@ -148,8 +152,9 @@ unsafe fn fill_line(w: &mut dyn Wave, l: *mut u8) {
     put32(l, 28, 2); // channels
     put32(l, 32, 0); // connections
     put32(l, 36, 1); // controls
-    put_name(l, 40, 16, "Speakers");
-    put_name(l, 72, 64, "Speakers");
+    let (short, long) = w.line_names();
+    put_name(l, 40, 16, short);
+    put_name(l, 72, 64, long);
     put32(l, 200, TARGET_WAVEOUT);
     put32(l, 204, 0); // device id
     l.add(208).cast::<u16>().write_unaligned(t.mid);
@@ -275,18 +280,33 @@ pub unsafe fn message(w: &mut dyn Wave, dev: u32, msg: u32, inst: usize, p1: usi
     }
 }
 
+/// The name the destination line has unless a chip gives its own.
+pub const DEFAULT_LINE_NAMES: (&str, &str) = ("Speakers", "Speakers");
+
 /// The mixer over a chip's wave device 0: `mxdMessage` as `winmm` calls it.
 ///
 /// # Safety
 /// As [`message`].
 pub unsafe fn mxd_message(sys: &mut dyn Sys, dev: u32, msg: u32, inst: usize, p1: usize, p2: usize) -> u32 {
-    message(&mut OutDevice(sys), dev, msg, inst, p1, p2)
+    mxd_message_named(sys, DEFAULT_LINE_NAMES, dev, msg, inst, p1, p2)
+}
+
+/// [`mxd_message`] with the destination line's short (15 characters at most) and long names.
+///
+/// # Safety
+/// As [`message`].
+pub unsafe fn mxd_message_named(sys: &mut dyn Sys, names: (&'static str, &'static str), dev: u32, msg: u32, inst: usize, p1: usize, p2: usize) -> u32 {
+    message(&mut OutDevice(sys, names), dev, msg, inst, p1, p2)
 }
 
 /// The output device's volume and name as the mixer's [`Wave`], one control call each (the device is opened and closed for every call).
-struct OutDevice<'a>(&'a mut dyn Sys);
+struct OutDevice<'a>(&'a mut dyn Sys, (&'static str, &'static str));
 
 impl Wave for OutDevice<'_> {
+    fn line_names(&self) -> (&'static str, &'static str) {
+        self.1
+    }
+
     fn present(&mut self) -> bool {
         self.0.probe(Dir::Out, 0)
     }

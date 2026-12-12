@@ -163,6 +163,13 @@ const VA_HEAD_F: u32 = VA_HEAD_E + 0x100_0000;
 /// interface's presence registers, which say how many processors the node has.
 const HUB_PHYS: u32 = 0x0100_0000;
 const VA_HUB: u32 = 0xc400_0000;
+/// Hub special space holds the L1's UART, a page of its own at physical 0x3000_0000 (`bedrock::l1`).
+#[cfg(not(feature = "pic"))]
+const L1_PHYS: u32 = 0x3000_0000;
+#[cfg(not(feature = "pic"))]
+const VA_L1: u32 = 0xcc00_0000;
+#[cfg(not(feature = "pic"))]
+const L1_TLB: u32 = 5;
 /// The VPro's crossbar widget: 13 on the Fuel, 12 on the Tezro and Onyx 350 (chips platforms/ip35/graphics-widget-attach.md; observed on the Onyx 350, inferred for the Tezro).
 /// Its small window is one 16 MiB page of its own, the even page of a pair whose odd page is left invalid.
 #[cfg(feature = "vpro")]
@@ -237,7 +244,7 @@ const IOC3_PIN: u32 = 0;
 const IOC3_BAR0: u32 = 0x1000_0000;
 /// The controller, keyboard and pointer identifiers of the board's own PS/2 chip, mapped by the `[[driver]]` table of its `ip35/setup-*`
 /// directory: the Fuel's IOC3 and the PIC boards' IOC4. The Origin 300 has none on board.
-const ONBOARD_PS2: Option<(&str, &str, &str)> = if cfg!(feature = "pic") {
+const ONBOARD_PS2: Option<(&str, &str, &str)> = if cfg!(feature = "pic") && !cfg!(feature = "usb-input") {
     Some(("IOC4-PS2", "SGI-IOC4-KEYB", "SGI-IOC4M"))
 } else if cfg!(feature = "fuel") {
     Some(("IOC3-PS2", "SGI-IOC3-KEYB", "SGI-IOC3M"))
@@ -521,12 +528,10 @@ unsafe extern "C" {
     /// The same through a 64-bit address, the high and low words given, with Status.KX on around it.
     #[cfg(feature = "chain")]
     fn probe_read_xk(hi: u32, lo: u32) -> u64;
-    #[cfg(feature = "pic")]
     fn probe_read64(addr: u32, out: *mut u64) -> u32;
 }
 
 /// A doubleword load at `addr`, `None` if the access takes a bus error.
-#[cfg(feature = "pic")]
 fn guarded_read64(addr: u32) -> Option<u64> {
     let mut v = 0u64;
     (unsafe { probe_read64(addr, &mut v) } == 0).then_some(v)
@@ -602,6 +607,72 @@ unsafe fn map_io_pair(index: u32, va: u32, pa0: u32, pa1: u32) {
             t = out(reg) _, u = out(reg) _,
             options(nostack),
         );
+    }
+}
+
+/// One 16 MiB page of Hub special space (uncached, not the I/O attribute) at `pa`; the odd page of the pair is left invalid.
+#[cfg(not(feature = "pic"))]
+unsafe fn map_special_page(index: u32, va: u32, pa: u32) {
+    unsafe {
+        asm!(
+            ".set push", ".set noat", ".set mips3",
+            "mtc0 {pm}, $5",
+            "mtc0 {va}, $10",
+            "mtc0 {lo0}, $2",
+            "li {t}, 1",
+            "mtc0 {t}, $3",
+            "mtc0 {ix}, $0",
+            "nop", "nop", "nop", "nop",
+            "tlbwi",
+            "nop", "nop", "nop", "nop",
+            ".set pop",
+            pm = in(reg) 0x01ff_e000u32, va = in(reg) va, lo0 = in(reg) (pa >> 6) | 0x17, ix = in(reg) index,
+            t = out(reg) _,
+            options(nostack),
+        );
+    }
+}
+
+/// The L1's UART in the node's remote register window of Hub special space, one doubleword per register with the byte in its
+/// low lane (a little-endian processor reads it reversed). A faulting read answers 0, which the client takes for a silent UART.
+#[cfg(not(feature = "pic"))]
+struct StageL1;
+
+#[cfg(not(feature = "pic"))]
+impl bedrock::l1::Uart for StageL1 {
+    fn read(&mut self, reg: u8) -> u8 {
+        guarded_read64(VA_L1 + bedrock::l1::UART_BASE_OFFSET + u32::from(reg) * 8).map_or(0, |v| v.swap_bytes() as u8)
+    }
+    fn write(&mut self, reg: u8, v: u8) {
+        unsafe { sd64(VA_L1 + bedrock::l1::UART_BASE_OFFSET + u32::from(reg) * 8, u64::from(v).swap_bytes()) }
+    }
+    fn ticks(&mut self) -> u64 {
+        bedrock::rate::Clocks::rt_ticks(&mut StageClocks)
+    }
+}
+
+/// Puts the station address the board's controller holds into the environment as `eaddr`, as the PROM does. The Fuel's L1 serves it as
+/// request 8's text, the Origin 300's is in the IO-8's board record (request 6). Neither has a fallback: with no answer there is no
+/// `eaddr`, and the HAL says not found.
+#[cfg(not(feature = "pic"))]
+fn publish_station_address(env: &mut arcfw::env::Env) {
+    use bedrock::l1;
+    unsafe { map_special_page(L1_TLB, VA_L1, L1_PHYS) };
+    let mut area = [0u8; l1::AREA_MAX];
+    let got = if cfg!(feature = "fuel") {
+        l1::fuel_station_address(&mut StageL1).map_err(l1::Error::reason)
+    } else {
+        l1::read_io8_board_area(&mut StageL1, &mut area)
+            .map_err(l1::Error::reason)
+            .and_then(|n| l1::bia_station_address(&area[..n]).map_err(l1::Bia::reason))
+    };
+    match got {
+        Ok(mac) => {
+            let text = l1::colon_form(&mac);
+            env.set(b"eaddr", &text);
+            arcfw::p!("station address {} from the L1\n", core::str::from_utf8(&text).unwrap_or(""));
+        }
+        Err(why) => arcfw::p!("no station address: {}\n", why),
     }
 }
 
@@ -723,13 +794,40 @@ fn start_vpro() -> Option<odsy::display::Config> {
     match startup::start(&mut bus, &win, bedrock_widget(), None) {
         Ok(b) => {
             arcfw::p!("VPro: rev {}, {} MB, lane {:?}; started without microcode or timing tables\n", b.revision, b.memory_mb, lane);
-            Some(odsy::display::Config::on_node(VPRO_WIDGET, lane))
+            let irq = vpro_allocation();
+            if let Some(i) = &irq {
+                arcfw::p!("VPro: interrupt levels {:?} on the Bedrock, widget {}; the HAL maps level {} (vector {:#x})\n", i.route.vectors, i.route.target, i.level, i.vector);
+            }
+            Some(odsy::display::Config { irq, ..odsy::display::Config::on_node(VPRO_WIDGET, lane) })
         }
         Err(e) => {
             arcfw::p!("VPro: start-up failed ({:?})\n", e);
             None
         }
     }
+}
+
+/// The interrupt allocation the display node carries (version 2): the Bedrock's allocator gives a node's first five requests levels
+/// 10 to 14, after the ten the kernel keeps (software expectation), and each source writes the node's `PI_INT_PEND_MOD` through
+/// its widget. The board's driver takes the flags source, so the HAL is told that source's level and its vector.
+#[cfg(feature = "vpro")]
+fn vpro_allocation() -> Option<odsy::display::Irq> {
+    let (vectors, _) = odsy::intr::bedrock_levels(0)?;
+    let addr = bedrock::int_pend_mod_xio(0);
+    let level = u32::from(vectors[odsy::intr::source::FLAGS]);
+    let route = odsy::intr::Route { target: bedrock_widget() as u8, vectors, error_addr: addr, flags_addr: addr };
+    Some(odsy::display::Irq { level, vector: 0x20 + level, route })
+}
+
+/// The device-specific words of a display node: version 1, or version 2 when the board has an allocation.
+#[cfg(feature = "vpro")]
+fn display_words(c: &odsy::display::Config) -> ([u32; 15], usize) {
+    let mut w = [0u32; 15];
+    w[..6].copy_from_slice(&c.words());
+    let Some(irq) = &c.irq else { return (w, 6) };
+    w[0] = odsy::display::VERSION_2;
+    w[6..].copy_from_slice(&irq.words());
+    (w, 15)
 }
 
 // ---- the XBridge heads
@@ -1145,6 +1243,11 @@ fn probe_xbridge(plat: &mut Ip35) -> Probed {
             unsafe {
                 bridge32(VA_HEAD_F, cfg(d as u32, 0x10), OHCI_BAR);
                 bridge32(VA_HEAD_F, cfg(d as u32, 0x04), 0x6);
+                // INTA reaches the Bridge input of its own device number, and the HAL reads the line byte back as that input plus one
+                let line = read_volatile((VA_HEAD_F + cfg(d as u32, 0x3c)) as *const u32);
+                if line >> 8 & 0xff == 1 {
+                    bridge32(VA_HEAD_F, cfg(d as u32, 0x3c), line & !0xff | d as u32 + 1);
+                }
                 if s.vendor == LUCENT_VENDOR && matches!(s.device, 0x5801 | 0x5802) {
                     let t = read_volatile((VA_HEAD_F + BUS_TIMEOUT) as *const u32);
                     bridge32(VA_HEAD_F, BUS_TIMEOUT, t & !RETRY_HOLD_MASK | RETRY_HOLD);
@@ -1304,9 +1407,9 @@ fn boot() -> ! {
 
     // the display node the HAL draws its console from, when a started board is there
     #[cfg(feature = "vpro")]
-    let display = start_vpro().map(|c| (odsy::display::IDENTIFIER, c.words()));
+    let display = start_vpro().map(|c| (odsy::display::IDENTIFIER, display_words(&c)));
     #[cfg(not(feature = "vpro"))]
-    let display: Option<(&str, [u32; 6])> = None;
+    let display: Option<(&str, ([u32; 15], usize))> = None;
     #[cfg(feature = "pic")]
     ip53::refuse_ir4();
 
@@ -1316,9 +1419,10 @@ fn boot() -> ! {
 
     // the environment lives in RAM, and in the page NT's HAL reads: the IP35 PROM keeps its own in boot flash, in a layout nobody has read
     let (ci, co) = ("multi(0)key(0)keyboard(0)console(0)", "multi(0)video(0)monitor(0)console(0)");
-    // No `eaddr` here. Unknown: the byte layout of the IO8 board area the L1 serves on request 6, whether the IO8 has a one-wire part, and
-    // how the Fuel derives its address from the serial number (L1 request 8). The HAL answers not-found rather than a made-up address.
     store().load(&mut st.env);
+    // the Origin 300's IO-8 one-wire part is unknown, so its address comes from the L1's board record only
+    #[cfg(not(feature = "pic"))]
+    publish_station_address(&mut st.env);
     fw::install(cpu_count() as usize, 0xbfc0_0380, 0xbfc0_0200);
     if st.derive_boot(fw::plat(), store()) {
         pr("boot variables derived from the NT layout on disk\n");
@@ -1349,7 +1453,7 @@ fn boot() -> ! {
 
 /// The configuration tree, from what probing found. Without a `PCI` node NT's scsiport never asks a
 /// PCI miniport for its adapter.
-fn build_tree(st: &mut arcfw::stage::Stage, found: &[(usize, u32, u8, [u8; 28], u32, u32)], slot_mask: u32, io_mask: u32, cad_duo: bool, vga: Option<(u16, u16)>, ohci: bool, display: Option<(&str, [u32; 6])>) {
+fn build_tree(st: &mut arcfw::stage::Stage, found: &[(usize, u32, u8, [u8; 28], u32, u32)], slot_mask: u32, io_mask: u32, cad_duo: bool, vga: Option<(u16, u16)>, ohci: bool, display: Option<(&str, ([u32; 15], usize))>) {
     let t = &mut st.tree;
     t.assert_empty();
     let (cfg, cfg_len) = platform_config(slot_mask, io_mask);
@@ -1374,9 +1478,9 @@ fn build_tree(st: &mut arcfw::stage::Stage, found: &[(usize, u32, u8, [u8; 28], 
     let chip = if cfg!(feature = "pic") { "IOC4" } else { "IOC3" };
     let io_chip = t.add(Some(sys), ADAPTER, MULTI_ADAPTER, 0, 0, chip, &[]).expect("tree");
     // an XIO board is no PCI device: its controller goes under the multifunction adapter, as the Octane stage's does
-    if let Some((id, words)) = display {
-        let mut disp = [0u8; 64];
-        let d = resource_list(&mut disp, &[], &words);
+    if let Some((id, (words, n))) = display {
+        let mut disp = [0u8; 128];
+        let d = resource_list(&mut disp, &[], &words[..n]);
         t.add_display(Some(io_chip), id, &disp[..d]).expect("tree");
     }
     // videoprt asks a PCI display miniport only for buses with a PCI node, keyed by bus number
@@ -1413,9 +1517,10 @@ fn build_tree(st: &mut arcfw::stage::Stage, found: &[(usize, u32, u8, [u8; 28], 
         let mouse = t.add(Some(io_chip), CONTROLLER, POINTER_CONTROLLER, INPUT, 0, ctl, &[]).expect("tree");
         t.add(Some(mouse), PERIPHERAL, POINTER_PERIPHERAL, INPUT, 0, mouse_id, &[]).expect("tree");
     }
-    if ohci && !cad_duo {
-        // The IO-8 has no PS/2 ports: its keyboard and pointer are on the OpenHCI controller, which Setup's text mode maps to usbohci.sys
-        // by these identifiers (the `[[driver]]` table of ip35/setup-origin300-usb).
+    if ohci && !cad_duo && (!cfg!(feature = "pic") || cfg!(feature = "usb-input")) {
+        // The IO-8 has no PS/2 ports, and an Onyx 350 built with `usb-input` takes its keyboard from the USB card: the keyboard and pointer are
+        // on the OpenHCI controller, which Setup's text mode maps to usbohci.sys by these identifiers (the `[[driver]]` tables of
+        // ip35/setup-origin300-usb and ip35/setup-onyx350-usb).
         let kb = t.add(Some(io_chip), CONTROLLER, KEYBOARD_CONTROLLER, INPUT, 0, "USB-OHCI", &[]).expect("tree");
         t.add(Some(kb), PERIPHERAL, KEYBOARD_PERIPHERAL, INPUT, 0, "SGI-USB-KEYB", &[]).expect("tree");
         let mouse = t.add(Some(io_chip), CONTROLLER, POINTER_CONTROLLER, INPUT, 0, "USB-OHCI", &[]).expect("tree");

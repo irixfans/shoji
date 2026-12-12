@@ -21,9 +21,11 @@ The 11-bit frame number is extended to the 16 bits the class drivers time key re
 transaction translator buffer clear after a failed split control transfer, hub per-port translators, port suspend and
 test modes, 64-bit buffer addresses (the segment is written 0 and the pool must be below 4 GiB).
 
+**Inferred.** The NEC part's BAR is 256 bytes, HCCPARAMS reads `0x0000e806` (extended capabilities at config `0xe8`, the
+legacy support capability), CONFIGFLAG resets to 0 and the EHCI function uses INTC (QEMU's `nec-usb-hcd` manual page).
+
 **Unknown.** Whether the stock SGI PROM sets CONFIGFLAG or holds the controller through the legacy support capability;
-the controller's BAR size and HCCPARAMS (the data sheet gives no register map); the NEC part's EHCI revision (0.95 or
-1.0); how INTC is wired on the Onyx 350; short-packet handling when a qTD's alternate pointer is terminate (the rings
+the NEC part's EHCI revision (0.95 or 1.0); short-packet handling when a qTD's alternate pointer is terminate (the rings
 and the control data stage always name an alternate). Not run on hardware or in a guest.
 
 **Sources.** Registers and descriptors are EHCI 0.95 as Linux's `include/linux/usb/ehci_def.h` and

@@ -9,7 +9,7 @@ use core::ptr::{read_volatile, write_volatile};
 
 use arcfw::devsvc::{DevServices, RamMap};
 use arcfw::disk::Disk;
-use arcfw::env::{Store, Volatile};
+use arcfw::env_ip30::{Bytes, Ip30Env};
 use arcfw::fw::{self, Global};
 use arcfw::memdesc::*;
 use arcfw::stage::{Exit, Layout, Platform, Time};
@@ -642,9 +642,110 @@ struct Ip30 {
 }
 
 static PLAT: Global<Ip30> = Global::new(Ip30 { last: 0, ticks: 0, disks: [const { None }; 8], ndisks: 0 });
-static STORE: Global<Volatile> = Global::new(Volatile);
+static STORE: Global<Ip30Env<Nvram, Pds>> = Global::new(Ip30Env { nvram: Nvram, pds: Pds { at: 0 } });
 static RINGS: Global<[Rings; 2]> = Global::new([Rings::new(), Rings::new()]);
 static ISPS: Global<[Option<Isp>; 2]> = Global::new([None, None]);
+
+/// The PROM's NVRAM: the DS1687's 242 battery-backed bytes on the IOC3's byte bus (the HAL's `bootvars` reads the same registers through the same two
+/// ports, a software expectation; a wrong lane shows as a failed checksum and no variables, never a write to the store).
+struct Nvram;
+
+const DS_ADDRESS: u32 = VA_BRIDGE + IOC3_WIN + 0x0a_0000;
+const DS_DATA: u32 = VA_BRIDGE + IOC3_WIN + 0x0c_0000;
+const DS_CONTROL_A: u8 = 0x0a;
+const DS_BANK1: u8 = 0x10;
+/// Store offset n is register 0x0e + n up to 113 (registers 0x40 and up are bank 0's); the rest is the extended RAM behind registers 0x50 and 0x53.
+const DS_FIRST_REG: u8 = 0x0e;
+const DS_EXT_FROM: usize = 114;
+
+unsafe fn ds_read(reg: u8) -> u8 {
+    unsafe {
+        write_volatile(DS_ADDRESS as *mut u8, reg);
+        read_volatile(DS_DATA as *const u8)
+    }
+}
+
+unsafe fn ds_write(reg: u8, v: u8) {
+    unsafe {
+        write_volatile(DS_ADDRESS as *mut u8, reg);
+        write_volatile(DS_DATA as *mut u8, v);
+    }
+}
+
+impl Bytes for Nvram {
+    fn byte(&mut self, off: usize) -> u8 {
+        unsafe {
+            // Control A as found, minus the read-only update-in-progress bit, is put back after the bank bit changes
+            let a = ds_read(DS_CONTROL_A) & 0x7f;
+            let v = if off < DS_EXT_FROM {
+                ds_write(DS_CONTROL_A, a & !DS_BANK1);
+                ds_read(DS_FIRST_REG + off as u8)
+            } else {
+                ds_write(DS_CONTROL_A, a | DS_BANK1);
+                ds_write(0x50, (off - DS_EXT_FROM) as u8);
+                ds_read(0x53)
+            };
+            ds_write(DS_CONTROL_A, a);
+            v
+        }
+    }
+}
+
+impl Nvram {
+    /// Whether the store is a revision 7 one the PROM (and the HAL) would accept.
+    fn valid(&mut self) -> bool {
+        let mut img = [0u8; arcfw::env_ip30::NVRAM_LEN];
+        for (i, b) in img.iter_mut().enumerate() {
+            *b = self.byte(i);
+        }
+        arcfw::env_ip30::valid(&img)
+    }
+
+    /// Writes an empty revision 7 store, the checksum last, through the same ports and bank bit the HAL's `bootvars` uses.
+    fn format(&mut self) {
+        let img = arcfw::env_ip30::empty_image();
+        unsafe {
+            let a = ds_read(DS_CONTROL_A) & 0x7f;
+            ds_write(DS_CONTROL_A, a & !DS_BANK1);
+            for off in 2..DS_EXT_FROM {
+                ds_write(DS_FIRST_REG + off as u8, img[off]);
+            }
+            ds_write(DS_CONTROL_A, a | DS_BANK1);
+            for off in DS_EXT_FROM..img.len() {
+                ds_write(0x50, (off - DS_EXT_FROM) as u8);
+                ds_write(0x53, img[off]);
+            }
+            ds_write(DS_CONTROL_A, a & !DS_BANK1);
+            ds_write(DS_FIRST_REG + 1, img[1]);
+            ds_write(DS_CONTROL_A, a);
+        }
+    }
+}
+
+/// The PROM's flash PDS: the last 64 KiB block of the boot flash at either of the two bases the PROM tries (physical 0x1fc00000, 0x1fe00000), the first
+/// one that holds a header. The window is big-endian, so a little-endian word load is reversed (the HAL's `pds` makes the same assumption for 16-bit
+/// loads); a wrong guess finds no header and the block reads as absent.
+struct Pds {
+    /// 0 until looked for, then the block's address or `NO_PDS`: zero so the static stays out of initialised data.
+    at: u32,
+}
+
+const NO_PDS: u32 = 1;
+const PDS_BASES: [u32; 2] = [0xbfc0_0000 + 0xf_0000, 0xbfe0_0000 + 0xf_0000];
+
+fn flash_word(addr: u32) -> Option<[u8; 4]> {
+    guarded_read(addr).map(|w| w.swap_bytes().to_be_bytes())
+}
+
+impl Bytes for Pds {
+    fn byte(&mut self, off: usize) -> u8 {
+        if self.at == 0 {
+            self.at = PDS_BASES.into_iter().find(|&b| flash_word(b) == Some(*b"FPDS")).unwrap_or(NO_PDS);
+        }
+        // anything the part cannot give reads as erased
+        if self.at == NO_PDS { 0xff } else { flash_word(self.at + (off & !3) as u32).map_or(0xff, |w| w[off & 3]) }
+    }
+}
 
 /// The model's IOC3 byte registers sit at the address XOR 3 once the XBridge is little-endian
 /// (measured: a store at UART+3 reached register 0).
@@ -832,6 +933,29 @@ fn start_vpro() -> Option<odsy::display::Config> {
     }
 }
 
+/// The host's interrupt allocation for the VPro board, as IRIX's HEART allocator would give it: five level 0 vectors, the lowest free (3 to 7
+/// first from revision 3), clear of the ones the HAL routes Bridge pins to. Only the flags source is serviced and the HAL serves level 0
+/// alone, so it must land there. Both are software expectation; the packet address is the one the Bridge's pins use (inferred).
+#[cfg(feature = "vpro")]
+fn vpro_irq(expansion_pins: u32) -> Option<odsy::display::Irq> {
+    let rev = heart::revision(heart::heart64(&mut StageHeart, heart::WIDGET_ID) as u32);
+    let free = odsy::intr::HEART_FREE_AT_BOOT & !heart::pin_vectors(expansion_pins);
+    let Some((vectors, _)) = odsy::intr::heart_vectors(free, rev) else {
+        pr("VPro: no free HEART vectors; the driver takes no interrupt\n");
+        return None;
+    };
+    let flags = vectors[odsy::intr::source::FLAGS];
+    if flags >= 16 {
+        // unknown: nothing serves HEART's level 1
+        arcfw::p!("VPro: its flags vector would be {}, beyond level 0; the driver takes no interrupt\n", flags);
+        return None;
+    }
+    let addr = u64::from(heart::INT_DEST_ADDRESS);
+    let route = odsy::intr::Route { target: odsy::intr::HEART_WIDGET, vectors, error_addr: addr, flags_addr: addr };
+    arcfw::p!("VPro: HEART vectors {:?}, flags {}\n", vectors, flags);
+    Some(odsy::display::Irq { level: u32::from(flags), vector: u32::from(flags), route })
+}
+
 /// An IMPACT board on one of the Crossbow's graphics ports (widgets 12 down to 9, slots A, B, D, C, so a primary in A wins over a second head): the first whose widget identification word (offset 4)
 /// names the IMPACT part and manufacturer, with the byte-lane rule that makes its identity word at offset 0 read as one. Reads only:
 /// the miniport sets the board up, as on the Origin 2000. The small window is physical `0x10000000 + (widget << 24)`, in KSEG1 here.
@@ -893,24 +1017,32 @@ fn boot() -> ! {
     }
 
     // the display node the HAL draws its console from, when a started board is there
-    let mut display_words = [0u32; 8];
+    let expansions = probe_expansions();
+    let mut display_words = [0u32; 16];
     #[allow(unused_mut)]
     let mut display: Option<(&str, usize)> = None;
     #[cfg(feature = "vpro")]
     if let Some(c) = start_vpro() {
         let w = c.words();
         display_words[..w.len()].copy_from_slice(&w);
-        display = Some((odsy::display::IDENTIFIER, w.len()));
+        let mut n = w.len();
+        let pins = expansions.iter().flatten().map(|e| heart::module_pins(e.present as u8).count_ones()).sum();
+        if let Some(irq) = vpro_irq(pins) {
+            let r = irq.words();
+            display_words[0] = odsy::display::VERSION_2;
+            display_words[n..n + r.len()].copy_from_slice(&r);
+            n += r.len();
+        }
+        display = Some((odsy::display::IDENTIFIER, n));
     }
     #[cfg(feature = "impact")]
     if let Some(c) = find_impact() {
         let w = c.words();
-        display_words.copy_from_slice(&w);
+        display_words[..w.len()].copy_from_slice(&w);
         display = Some((mgras::display::IDENTIFIER, w.len()));
     }
     let display = display.map(|(id, n)| (id, &display_words[..n]));
 
-    let expansions = probe_expansions();
     let slots = probe_slots();
     let vga = slots.iter().any(|s| s.present && s.class >> 16 == 3);
     let mut mask = 0u32;
@@ -1019,12 +1151,19 @@ fn boot() -> ! {
     }
     build_tree(st, &found[..nfound], mask, &expansions, display, vga);
 
-    // the environment lives in RAM: the IP30 PROM keeps its own in the DS1687 NVRAM, in a layout nobody has read
+    // the PROM's own variables: the DS1687 NVRAM (layout revision 7) and the flash PDS; what NT writes through the HAL is there at the next start
     let (ci, co) = ("multi(0)key(0)keyboard(0)console(0)", "multi(0)video(0)monitor(0)console(0)");
-    STORE.m().load(&mut st.env);
+    if !STORE.m().nvram.valid() {
+        STORE.m().nvram.format();
+        pr("NVRAM was not a revision 7 store: wrote an empty one\n");
+    }
+    let env = STORE.m().read(&mut st.env);
+    arcfw::p!("environment: NVRAM {} ({} variables), flash PDS {} entries\n", if env.nvram_valid { "valid" } else { "not a revision 7 store" }, env.nvram, env.pds);
     fw::install(cpu_count() as usize, 0xbfc0_0380, 0xbfc0_0200);
     if st.derive_boot(fw::plat(), STORE.m()) {
         pr("boot variables derived from the NT layout on disk\n");
+    } else if st.derive_setup(fw::plat(), STORE.m()) {
+        pr("no NT system on disk: running Setup from the CD\n");
     }
     st.runtime_defaults(ci, co);
     arcfw::p!("SPB at 0x1000, vector 35 entries at 0x1800, restart block {:#x}\n", fw::stage_restart());
@@ -1071,7 +1210,7 @@ fn build_tree(
     t.add(Some(mouse), PERIPHERAL, POINTER_PERIPHERAL, INPUT, 0, ID_POINTER_PERIPHERAL, &[]).expect("tree");
     // an XIO board is no PCI device: its controller goes under the multifunction adapter, as the Origin's boards do, under the head's own identifier
     if let Some((id, words)) = display {
-        let mut disp = [0u8; 64];
+        let mut disp = [0u8; 128];
         let d = resource_list(&mut disp, &[], words);
         t.add(Some(ioc3), CONTROLLER, DISPLAY_CONTROLLER, CONSOLE_OUT | OUTPUT, 0, id, &disp[..d]).expect("tree");
     }

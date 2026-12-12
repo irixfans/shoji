@@ -23,6 +23,8 @@ pub struct TextHead<B: Io + Stall> {
     bus: B,
     fifo: Fifo,
     takeback: Option<TakeBack>,
+    /// The kernel's microcode array, once the miniport has handed it over; the takeback loads it.
+    ucode: Option<&'static [[u8; 12]]>,
     stage: [u32; STAGE_WORDS],
     size: (u32, u32),
     back: u32,
@@ -36,13 +38,18 @@ fn pixel(c: Rgb) -> u32 {
 
 impl<B: Io + Stall> TextHead<B> {
     pub fn new(bus: B, fifo: Fifo, width: u32, height: u32) -> Self {
-        TextHead { bus, fifo, takeback: None, stage: [0; STAGE_WORDS], size: (width, height), back: 0, fore: 0 }
+        TextHead { bus, fifo, takeback: None, ucode: None, stage: [0; STAGE_WORDS], size: (width, height), back: 0, fore: 0 }
     }
 
     /// Lets [`Head::driver_ran`] reset and restart the board; `master` is the host's widget number.
     pub fn with_takeback(mut self, win: Window, master: u32) -> Self {
         self.takeback = Some(TakeBack { win, master });
         self
+    }
+
+    /// Keeps the checked array ([`crate::ucode::check`]) for [`Head::driver_ran`], which has no file system to read it from.
+    pub fn set_microcode(&mut self, records: &'static [[u8; 12]]) {
+        self.ucode = Some(records);
     }
 
     #[cfg(test)]
@@ -108,11 +115,11 @@ impl<B: Io + Stall> Head for TextHead<B> {
     }
 
     /// A driver may have stopped inside a command, and what the board does with one is unknown, so reset and restart it
-    /// (as IRIX's panic path does), without SGI's microcode and timing tables, which the HAL does not hold.
+    /// (as IRIX's panic path does). The microcode is loaded when the miniport handed it over; the timing tables the HAL never holds.
     fn driver_ran(&mut self) {
         let Some(t) = self.takeback else { return };
         self.fifo.acct = Accounting::new();
-        if start(&mut self.bus, &t.win, t.master, None).is_err() || setup::run(&mut self.bus, &t.win, &mut self.fifo).is_err() {
+        if start(&mut self.bus, &t.win, t.master, self.ucode).is_err() || setup::run(&mut self.bus, &t.win, &mut self.fifo).is_err() {
             self.fifo.acct.dead = 1;
         }
     }

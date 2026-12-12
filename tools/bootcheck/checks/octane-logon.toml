@@ -1,5 +1,5 @@
 name = "octane-logon"
-about = """Octane (QEMU octane with the emulator-only bank wrap and a little-endian restart), uniprocessor kernel, the disk octane-setup made, read through the first onboard ISP1040 and booted by ql10wnt on HEART's interrupts, bochsvga.sys (an emulated-device driver) on QEMU's VGA card in the onboard Bridge's slot 5 (a fixture: an Octane's display is a graphics board, or a PCI module card). The kernel starts Win32 and shows the Begin Logon screen at 800x600x16 with the Service Control Manager's box for the drivers whose hardware this machine does not describe. Not rechecked: its screen crops were taken on the Jazz-made disk's display driver, and the Setup disk has the stock VGA driver, so they may need re-recording at the first run on it."""
+about = """Octane (QEMU octane with the emulator-only bank wrap and a little-endian restart), uniprocessor kernel, the disk octane-setup made, read through the first onboard ISP1040 and booted by ql10wnt on HEART's interrupts, bochsvga.sys (an emulated-device driver) on QEMU's VGA card in the onboard Bridge's slot 5 (a fixture: an Octane's display is a graphics board, or a PCI module card). The kernel starts Win32 and shows the Begin Logon screen at 800x600x16. On the Setup-made disk no Service Control Manager box covers it (the Jazz-made disk showed one for drivers whose hardware this machine does not describe), so the crop is the Begin Logon window, the one octane-desktop waits for."""
 run = "tools/bootcheck/boot octane-logon"
 
 [[marker]]
@@ -14,8 +14,8 @@ re = 'Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381'
 [[marker]]
 re = '1 System Processor \['
 
-# the Service Control Manager's box over the Begin Logon window: title bar, icon, message and button
+# the Begin Logon window, with no Service Control Manager box over it on the Setup-made disk
 [[screen]]
 shot = "logon"
-crop = [160, 264, 488, 116]
-sha256 = "3a47ab743a4283abe9f0f4db3ac55a7021f88b8dde58d698098158ceb009a2de"
+crop = [236, 160, 326, 120]
+sha256 = "ade5cf00b09a91860c14dadae0c317e16b86ff715ce7bb2289f8392a8ec369d2"

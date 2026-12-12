@@ -31,9 +31,16 @@ pub enum Source {
     IoPin(u8),
     /// Interrupt pin 0 to 7 of PCI bus 2 or 3, the second PIC's heads.
     LaterPin(u8, u8),
+    /// One of the VPro's five crossbar interrupts, Bedrock level 10 to 14 (the stage's allocation, `odsy::intr::bedrock_levels`).
+    Vpro(u8),
     /// Interprocessor interrupt to CPU slice 0 or 1.
     Ipi(u8),
 }
+
+/// The Bedrock level of the VPro's first source: the allocator gives levels from 0 and the kernel reserves 0 to 9, so the board
+/// that is allocated first gets 10 to 14 (software expectation). No pin level (16 and up) is among them.
+pub const VPRO_FIRST_LEVEL: u8 = 10;
+pub const VPRO_SOURCES: u8 = 5;
 
 pub const fn pin_level(pin: u8) -> u8 {
     pi::FIRST_PIN_LEVEL + pin
@@ -54,12 +61,16 @@ pub fn vector(s: Source) -> u32 {
             Source::Pin(p) => pin_level(p) as u32,
             Source::IoPin(p) => io_pin_level(p) as u32,
             Source::LaterPin(bus, p) => bus_pin_level(bus, p) as u32,
+            Source::Vpro(k) => (VPRO_FIRST_LEVEL + k) as u32,
             Source::Ipi(c) => (IPI_LEVEL_BASE + c) as u32,
         }
 }
 
 /// `source_of_vector` on a board whose second PIC adds levels 32 to 47; without it those vectors name nothing.
 pub fn source_on(p: &Platform, v: u32) -> Option<Source> {
+    if let Some(vp) = vpro_source(v) {
+        return Some(vp);
+    }
     let n = v.checked_sub(VECTOR_BASE + pi::FIRST_PIN_LEVEL as u32)?;
     let bus = (n / bridge::PINS as u32) as u8;
     if (2..p.buses()).contains(&bus) {
@@ -68,7 +79,16 @@ pub fn source_on(p: &Platform, v: u32) -> Option<Source> {
     source_of_vector(v)
 }
 
+/// The VPro source a vector names, if it is one of its five.
+fn vpro_source(v: u32) -> Option<Source> {
+    let k = v.checked_sub(VECTOR_BASE + VPRO_FIRST_LEVEL as u32).filter(|k| *k < VPRO_SOURCES as u32)?;
+    Some(Source::Vpro(k as u8))
+}
+
 pub fn source_of_vector(v: u32) -> Option<Source> {
+    if let Some(vp) = vpro_source(v) {
+        return Some(vp);
+    }
     let level = v.checked_sub(VECTOR_BASE)?;
     match level {
         16..=23 => Some(Source::Pin((level - 16) as u8)),
@@ -80,7 +100,7 @@ pub fn source_of_vector(v: u32) -> Option<Source> {
 
 pub fn irql(s: Source) -> u8 {
     match s {
-        Source::Pin(_) | Source::IoPin(_) | Source::LaterPin(..) => IRQL_DEVICE,
+        Source::Pin(_) | Source::IoPin(_) | Source::LaterPin(..) | Source::Vpro(_) => IRQL_DEVICE,
         Source::Ipi(_) => IRQL_IPI,
     }
 }
@@ -89,6 +109,10 @@ pub fn irql(s: Source) -> u8 {
 /// Interrupt Line byte: the Bridge pin plus one (level 0 is "no interrupt" to stock miniports). Bus 1
 /// is the onboard head, whose devices name their pin the same way, and buses 2 and 3 the second PIC's. The caller checks the bus exists.
 pub fn from_bus_level(bus: u32, level: u32) -> Option<(u32, u8)> {
+    // the display node names the VPro's flags source by its Bedrock level, which no PCI pin level (1 to 8) can equal
+    if let Some(k) = level.checked_sub(VPRO_FIRST_LEVEL as u32).filter(|k| *k < VPRO_SOURCES as u32) {
+        return Some((vector(Source::Vpro(k as u8)), IRQL_DEVICE));
+    }
     if !(1..=bridge::PINS as u32).contains(&level) {
         return None;
     }
@@ -179,6 +203,9 @@ pub fn quiesce<B: Backend>(b: &mut B, p: &Platform, ioc3_bar: Option<u64>) {
             bedrock::set_bedrock64(b, bedrock::PI + pi::INT_PEND_MOD, bus_pin_level(bus, pin) as u64);
         }
     }
+    for k in 0..VPRO_SOURCES {
+        bedrock::set_bedrock64(b, bedrock::PI + pi::INT_PEND_MOD, (VPRO_FIRST_LEVEL + k) as u64);
+    }
 }
 
 /// The bridge's interrupt destination: the Bedrock's widget and the XIO address of `PI_INT_PEND_MOD`
@@ -245,6 +272,10 @@ impl Enables {
                 self.hub0 |= 1 << bus_pin_level(bus, pin);
                 bedrock::set_bedrock64(b, m0, self.hub0);
             }
+            Source::Vpro(k) => {
+                self.hub0 |= 1 << (VPRO_FIRST_LEVEL + k);
+                bedrock::set_bedrock64(b, m0, self.hub0);
+            }
             Source::Ipi(c) => {
                 self.hub1 |= 1 << c;
                 bedrock::set_bedrock64(b, m1, self.hub1);
@@ -273,6 +304,10 @@ impl Enables {
                 let mask = &mut heads.later[bus as usize & 1];
                 *mask &= !(1 << pin);
                 set_head_enable(b, p, bus, *mask);
+            }
+            Source::Vpro(k) => {
+                self.hub0 &= !(1 << (VPRO_FIRST_LEVEL + k));
+                bedrock::set_bedrock64(b, m0, self.hub0);
             }
             Source::Ipi(c) => {
                 self.hub1 &= !(1 << c);
@@ -458,6 +493,11 @@ pub fn dispatch_bank0<B: Backend>(b: &mut B, mut enabled: impl FnMut() -> u64, m
         while pending != 0 {
             let level = pending.trailing_zeros();
             pending &= pending - 1;
+            // IRIX's dispatcher stores the level (bit 8 clear, bit 6 the bank) to PI_INT_PEND_MOD before it calls the handler, and the
+            // board's handlers never ack at the Hub (chips 9afdf344, graphics-widget-attach.md step 7). Bank 0 only: levels 10 to 14.
+            if vpro_source(VECTOR_BASE + level).is_some() {
+                bedrock::set_bedrock64(b, bedrock::PI + pi::INT_PEND_MOD, level as u64);
+            }
             service(VECTOR_BASE + level);
             n += 1;
         }
@@ -769,6 +809,68 @@ mod tests {
     }
 
     #[test]
+    fn the_vpros_flags_source_is_level_11_vector_0x2b_on_any_bus_and_agrees_with_the_stages_allocator() {
+        assert_eq!(odsy::intr::bedrock_levels(0).unwrap().0, [10, 11, 12, 13, 14], "the stage hands out the levels the HAL maps");
+        for (bus, level, vector) in [(0, 11, 0x2b), (1, 10, 0x2a), (0, 14, 0x2e)] {
+            assert_eq!(from_bus_level(bus, level), Some((vector, IRQL_DEVICE)));
+        }
+        assert_eq!(from_bus_level(0, 15), None);
+        assert_eq!(from_bus_level(0, 9), None);
+        assert_eq!((source_of_vector(0x2b), source_on(&P, 0x2e), source_on(&PIC, 0x2a)), (Some(Source::Vpro(1)), Some(Source::Vpro(4)), Some(Source::Vpro(0))));
+        assert_eq!(source_of_vector(0x29), None);
+        assert_eq!(device_level(Source::Vpro(1)), Some(11));
+    }
+
+    #[test]
+    fn enabling_a_vpro_source_sets_only_its_hub_level_and_dispatch_drops_the_hub_bit_before_the_handler() {
+        let mut r = Recorder::new();
+        let mut e = Enables::default();
+        e.enable(&mut Heads::default(), &mut r, &P, Position(0), Source::Vpro(1));
+        assert_eq!(r.io_writes(), [(0x0180_00a8, 8, (1u64 << 11).swap_bytes())], "no bridge enable is written");
+        r.queue(PEND0, ((1u64 << 11) | 1 << 17).swap_bytes());
+        r.queue(PEND0, 0);
+        e.hub0 |= 1 << 17;
+        let mut order = Vec::new();
+        dispatch_bank0(&mut r, || e.hub0, |v| order.push((v,)));
+        assert_eq!(order.iter().map(|o| o.0).collect::<Vec<_>>(), [0x2b, 0x31]);
+        let w = r.io_writes();
+        assert_eq!(w[1], (0x0100_0090, 8, 11u64.swap_bytes()), "only the VPro's level is cleared by the HAL");
+        assert_eq!(w.len(), 2);
+        let before = r.io_writes().len();
+        e.disable(&mut Heads::default(), &mut r, &P, Position(0), Source::Vpro(1));
+        assert_eq!(e.hub0, 1 << 17);
+        let w = r.io_writes();
+        assert_eq!(w[before..], [(0x0180_00a8, 8, (1u64 << 17).swap_bytes())], "disconnect writes the mask and nothing to PI_INT_PEND_MOD");
+    }
+
+    #[test]
+    fn every_vpro_level_is_cleared_with_its_bare_level_number_in_bank_0() {
+        let mut r = Recorder::new();
+        let mut e = Enables::default();
+        for k in 0..VPRO_SOURCES {
+            e.enable(&mut Heads::default(), &mut r, &P, Position(0), Source::Vpro(k));
+        }
+        let before = r.io_writes().len();
+        r.queue(PEND0, (0b1_1111u64 << VPRO_FIRST_LEVEL).swap_bytes());
+        r.queue(PEND0, 0);
+        let mut seen = Vec::new();
+        dispatch_bank0(&mut r, || e.hub0, |v| seen.push(v));
+        assert_eq!(seen, [0x2a, 0x2b, 0x2c, 0x2d, 0x2e]);
+        let clears: Vec<u64> = r.io_writes()[before..].iter().filter(|w| w.0 == 0x0100_0090).map(|w| w.2.swap_bytes()).collect();
+        // value bit 8 clear (a clear, not a raise) and bit 6 clear (the first pending register)
+        assert_eq!(clears, [10, 11, 12, 13, 14]);
+        assert!(clears.iter().all(|c| c & 0x140 == 0));
+    }
+
+    #[test]
+    fn quiescing_clears_a_stale_vpro_level() {
+        let mut r = Recorder::new();
+        quiesce(&mut r, &P, None);
+        let cleared: Vec<u64> = r.io_writes().iter().filter(|w| w.0 == 0x0100_0090).map(|w| w.2.swap_bytes()).collect();
+        assert!(cleared.windows(5).any(|w| w == [10, 11, 12, 13, 14]));
+    }
+
+    #[test]
     fn enabling_an_onboard_pin_sets_the_second_heads_enable_and_its_own_hub_level() {
         let mut r = Recorder::new();
         let mut e = Enables::default();
@@ -818,7 +920,8 @@ mod tests {
         assert!(w.contains(&(E + 0x108, 4, 0)) && w.contains(&(0x0f00_0108, 4, 0)), "both heads' pins off");
         assert!(w.contains(&(0x0f60_0024, 4, 0xffff_ffff)), "IOC3 SIO_IEC");
         let stale: Vec<_> = w.iter().filter(|&&(pa, _, _)| pa == 0x0100_0090).map(|&(_, _, v)| v).collect();
-        assert_eq!(stale, (0..8).flat_map(|p: u64| [16 + p, 24 + p]).map(u64::swap_bytes).collect::<Vec<_>>());
+        let expected = (0..8).flat_map(|p: u64| [16 + p, 24 + p]).chain(10..15).map(u64::swap_bytes).collect::<Vec<_>>();
+        assert_eq!(stale, expected, "the pin levels, then the VPro's five");
     }
 
     #[test]

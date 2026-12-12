@@ -60,8 +60,8 @@ sha256 = "e3c5d1fc2b670a651b33f8b6cd7041f5a32e4f2f22df46966f1d7b4d4926e721"
 # first logon after Setup: the Welcome box with its title bar active; the proof stage closes it with Esc
 [[proof]]
 name = "welcome"
-crop = [75, 87, 488, 56]
-sha256 = "3d4a700a14d1ea1dc367e702fa7f4ccc885d8bd6db9a0b57eda3b33130a40639"
+crop = [78, 56, 488, 56]
+sha256 = "a37533a46c7e3f50f4ae9087a4a9257de2fe920d80a8f3a9b5c17a161d0eb4b1"
 
 # the Run box from Ctrl+Esc, R: title and prompt
 [[proof]]
@@ -80,13 +80,13 @@ sha256 = "610a724de8a753dc41dc9d2a3041e12db49787635e1ec56f00d5ce6eb4973264"
 [[proof]]
 name = "winmsd-version"
 crop = [104, 16, 428, 88]
-sha256 = "e4d635fbf8af9090b8f6245aed24e35a95b67816ce342c401520e80e0393c709"
+sha256 = "a6cc3fa895cb203dd7609b1e14ceec4e249ce66a943d6164249f91b6c95ec90a"
 
 # Windows NT Diagnostics with the System tab selected
 [[proof]]
 name = "winmsd-system"
 crop = [104, 16, 428, 88]
-sha256 = "a85cc7819d7952d0c75e83aef639ff586353ff7f716b1a8438f2c925380c1560"
+sha256 = "0ea39eea45f3c15370dd21f90a23769517b67ce3d2bce8c91fae35cbce38aba0"
 
 # System Properties, Computer: the label and the processor
 [[screen]]

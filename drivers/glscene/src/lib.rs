@@ -260,14 +260,9 @@ fn say(_screen: Hdc, o: &mut Out) {
     o.line = o.n;
 }
 
-/// Sends the lines one at a time, as the miniport's request takes a line.
+/// Sends every line in one request: the Indy's HAL keeps its IRQL raised after the first line, which a second request would not survive.
 unsafe fn flush(screen: Hdc, o: &mut Out) {
-    let mut at = 0;
-    while at < o.n {
-        let end = at + o.buf[at..o.n].iter().position(|&b| b == b'\n').unwrap_or(o.n - at - 1) + 1;
-        ExtEscape(screen, ESC_SAY, (end - at) as i32, o.buf.as_ptr().add(at), 0, null_mut());
-        at = end;
-    }
+    ExtEscape(screen, ESC_SAY, o.n as i32, o.buf.as_ptr(), 0, null_mut());
     o.n = 0;
     o.line = 0;
 }

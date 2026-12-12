@@ -33,6 +33,28 @@ pub struct Adjust {
     pub y: i32,
 }
 
+/// The picture the pointer moves over: its lines, and whether it is the flat panel the I2C probe finds (monitor code 0x82).
+/// The pointer's y counts lines of a 1024-line space from the top; a short CRT picture is the bottom `height` of them and a
+/// panel the top 768 (gr2 `devices/vc1-express`, "What the clamped y term is for"; inferred).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Picture {
+    pub height: u16,
+    pub panel: bool,
+}
+
+impl Picture {
+    /// The picture's own line for a pointer at `y`, which is what the kernel adds to the timing adjustment: `max(0, y + height -
+    /// 1024)`, or `max(0, y)` for the panel. It replaces `y`, it is not added to it (the 1024-line screen would double).
+    pub const fn line(self, y: i32) -> i32 {
+        let line = if self.panel { y } else { y + self.height as i32 - 1024 };
+        if line < 0 {
+            0
+        } else {
+            line
+        }
+    }
+}
+
 /// Where the glyph goes: the two position registers and the frame table that goes with them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Place {
@@ -62,13 +84,14 @@ pub fn glyph_words(p: &Pointer) -> Option<[u16; GLYPH_WORDS]> {
     Some(g)
 }
 
-/// The registers for the pointer at `at` with hot spot `hot`: x and y are the pointer less the hot spot, plus the timing
-/// adjustments, the x one only under the threshold where the standard frame table is used. This is the PROM text port's
-/// rule; the kernel's extra y term is unexplained and left out (inferred). None where a register would be negative.
-pub fn place(at: Point, hot: Point, adj: Adjust) -> Option<Place> {
+/// The registers for the pointer at `at` with hot spot `hot`: x is the pointer less the hot spot, plus the timing adjustment
+/// only under the threshold where the standard frame table is used; y is the picture's line for the pointer ([`Picture::line`])
+/// less the hot spot, plus the timing adjustment, as the kernel's `Gr2PositionCursor` writes it. None where a register would
+/// be negative.
+pub fn place(at: Point, hot: Point, adj: Adjust, pic: Picture) -> Option<Place> {
     let x = at.x - hot.x;
     let (x, frame) = if x < X_THRESHOLD { (x + adj.x, FRAME_STANDARD) } else { (x, FRAME_CURSOR) };
-    let y = at.y - hot.y + adj.y;
+    let y = pic.line(at.y) - hot.y + adj.y;
     Some(Place { x: u16::try_from(x).ok()?, y: u16::try_from(y).ok()?, frame })
 }
 
@@ -113,6 +136,7 @@ mod tests {
 
     const WIN: Window = Window { base: 0, lane: Lane::Through };
     const ADJ: Adjust = Adjust { x: 250, y: 35 };
+    const FULL: Picture = Picture { height: 1024, panel: false };
 
     /// Logs stores as (offset, value) with a port's byte or half-word taken from its lane; the status read has room
     /// and `sysctl` reads back what was last written.
@@ -184,18 +208,42 @@ mod tests {
 
     #[test]
     fn under_the_x_threshold_the_standard_table_and_the_x_adjustment_apply() {
-        let p = place(pt(40, 100), pt(10, 4), ADJ).unwrap();
+        let p = place(pt(40, 100), pt(10, 4), ADJ, FULL).unwrap();
         assert_eq!(p, Place { x: 30 + 250, y: 96 + 35, frame: FRAME_STANDARD });
         // at the threshold the cursor frame table is used and no x adjustment
-        let p = place(pt(42, 100), pt(10, 4), ADJ).unwrap();
+        let p = place(pt(42, 100), pt(10, 4), ADJ, FULL).unwrap();
         assert_eq!(p, Place { x: 32, y: 96 + 35, frame: FRAME_CURSOR });
     }
 
     #[test]
+    fn a_1024_line_picture_follows_the_pointer_line_for_line_and_a_pointer_above_it_is_clamped() {
+        assert_eq!((FULL.line(0), FULL.line(500), FULL.line(1023)), (0, 500, 1023));
+        assert_eq!(FULL.line(-7), 0);
+        let p = place(pt(100, 500), pt(0, 4), ADJ, FULL).unwrap();
+        assert_eq!(p.y, 500 - 4 + 35, "the pointer's y once, not twice");
+    }
+
+    #[test]
+    fn a_short_crt_picture_is_the_bottom_lines_so_the_pointer_is_taken_relative_to_where_it_starts() {
+        let crt = Picture { height: 768, panel: false };
+        // the picture starts at pointer line 1024 - 768 = 256; above it the register stays at the first line
+        assert_eq!((crt.line(0), crt.line(255), crt.line(256), crt.line(300), crt.line(1023)), (0, 0, 0, 44, 767));
+        assert_eq!(place(pt(100, 300), pt(0, 4), ADJ, crt).unwrap().y, 44 - 4 + 35);
+        assert_eq!(place(pt(100, 10), pt(0, 0), ADJ, crt).unwrap().y, 35);
+    }
+
+    #[test]
+    fn the_flat_panel_is_the_top_lines_and_needs_no_correction() {
+        let panel = Picture { height: 768, panel: true };
+        assert_eq!((panel.line(-3), panel.line(0), panel.line(100), panel.line(767)), (0, 0, 100, 767));
+        assert_eq!(place(pt(100, 100), pt(0, 4), ADJ, panel).unwrap().y, 100 - 4 + 35);
+    }
+
+    #[test]
     fn a_position_that_would_be_negative_is_none() {
-        assert_eq!(place(pt(0, 0), pt(300, 0), ADJ), None);
-        assert_eq!(place(pt(5, 0), pt(0, 100), ADJ), None);
-        assert!(place(pt(0, 0), pt(250, 35), ADJ).is_some());
+        assert_eq!(place(pt(0, 0), pt(300, 0), ADJ, FULL), None);
+        assert_eq!(place(pt(5, 0), pt(0, 100), ADJ, FULL), None);
+        assert!(place(pt(0, 0), pt(250, 35), ADJ, FULL).is_some());
     }
 
     #[test]

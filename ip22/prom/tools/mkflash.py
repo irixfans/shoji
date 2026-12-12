@@ -2,6 +2,8 @@
 """usage: mkflash.py PROM_LE_ELF LAYER_BIN OUT   Writes the Indy's little-endian flash image: the PROM's code at the reset vector, the slot
 table (tools/pack/layerslot.py) after it and, after the table, the record page and the ARC layer the table names (crates/chainload/src/ip22.rs).
 Flash elsewhere is erased (0xff). The layer is devarc's `ip22chain` build.
+The file is in the flash's own word order: the chip's bytes are assembled into bus words most significant first, whatever the CPU's byte
+order, so a little-endian CPU's words are stored byte-reversed (`flash_order`; inferred from iris, no hardware says so).
 The record page is the packer's: no registers, no ranges and no environment, so the PROM takes RAM and the other fields from the machine
 and reads only the layer's length and byte sum from it."""
 import struct
@@ -47,6 +49,16 @@ def image(elf, layer):
     return flash + b"\xff" * (FLASH_BYTES - len(flash))
 
 
+def flash_order(img):
+    """The image as the chip holds it: each little-endian word's bytes reversed, so a CPU's word read of the bus gets the word back."""
+    if len(img) % 4:
+        raise ValueError("a flash image is whole words")
+    out = bytearray(img)
+    for i in range(0, len(out), 4):
+        out[i:i + 4] = out[i:i + 4][::-1]
+    return bytes(out)
+
+
 def main(argv):
     if len(argv) != 4:
         sys.exit(__doc__)
@@ -55,7 +67,7 @@ def main(argv):
     with open(argv[2], "rb") as f:
         layer = f.read()
     with open(argv[3], "wb") as f:
-        f.write(image(elf, layer))
+        f.write(flash_order(image(elf, layer)))
 
 
 if __name__ == "__main__":

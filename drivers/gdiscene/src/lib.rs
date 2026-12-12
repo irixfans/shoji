@@ -48,14 +48,16 @@ const PAGE_READWRITE: u32 = 4;
 
 /// One line for the serial console: nothing here may be zero-filled static data (.bss), so it lives on the stack.
 struct Out {
-    buf: [u8; 120],
+    buf: [u8; 640],
     n: usize,
+    /// Start of the line being written.
+    line: usize,
 }
 
 impl Out {
     fn s(&mut self, t: &str) {
         for b in t.bytes() {
-            if self.n < self.buf.len() - 2 {
+            if self.n - self.line < 118 && self.n < self.buf.len() - 2 {
                 self.buf[self.n] = b;
                 self.n += 1;
             }
@@ -117,10 +119,17 @@ unsafe fn part(hdc: Hdc, rows: &mut [[u32; 7]; 4], i: usize) {
     ExtEscape(hdc, ESC_RESET, 0, null(), 0, null_mut());
 }
 
-unsafe fn say(hdc: Hdc, o: &mut Out) {
+/// Ends the line. Nothing is sent until `flush`: the Indy's HAL keeps its IRQL raised after the first line it prints.
+fn say(o: &mut Out) {
     o.buf[o.n] = b'\n';
-    ExtEscape(hdc, ESC_SAY, (o.n + 1) as i32, o.buf.as_ptr(), 0, null_mut());
+    o.n += 1;
+    o.line = o.n;
+}
+
+unsafe fn flush(hdc: Hdc, o: &mut Out) {
+    ExtEscape(hdc, ESC_SAY, o.n as i32, o.buf.as_ptr(), 0, null_mut());
     o.n = 0;
+    o.line = 0;
 }
 
 /// With `ack` on the command line, each screen the host saves is held until it presses Ctrl, so a slow host cannot see a later step.
@@ -243,7 +252,7 @@ pub unsafe extern "C" fn start() -> ! {
     }
     // the HAL then takes the screen for the counts
     Sleep(40_000);
-    let mut o = Out { buf: [0; 120], n: 0 };
+    let mut o = Out { buf: [0; 640], n: 0, line: 0 };
     for (i, name) in ["image", "fills", "copies", "text"].iter().enumerate() {
         let r = rows[i];
         o.s("gdi ");
@@ -251,7 +260,7 @@ pub unsafe extern "C" fn start() -> ! {
         for (k, v) in [("bus_writes", r[0]), ("bus_reads", r[1]), ("hw_fills", r[2]), ("hw_copies", r[3]), ("hw_text_runs", r[4]), ("pushes", r[5])] {
             o.kv(k, v);
         }
-        say(hdc, &mut o);
+        say(&mut o);
     }
     let mut s = [0u32; 32];
     ExtEscape(hdc, ESC_STATS, 0, null(), 128, s.as_mut_ptr() as *mut u8);
@@ -259,13 +268,14 @@ pub unsafe extern "C" fn start() -> ! {
     for (k, v) in [("shapes", s[9]), ("moves", s[10]), ("declined", s[11]), ("board_rev", s[12]), ("planes", s[13])] {
         o.kv(k, v);
     }
-    say(hdc, &mut o);
+    say(&mut o);
     o.s("gdi geometry");
     o.kv("cx", cx as u32);
     o.kv("cy", cy as u32);
     o.kv("bpp", bpp as u32);
     o.kv("numeric_lanes", rows[0][6]);
-    say(hdc, &mut o);
+    say(&mut o);
+    flush(hdc, &mut o);
     ReleaseDC(null_mut(), hdc);
     ExitProcess(0)
 }

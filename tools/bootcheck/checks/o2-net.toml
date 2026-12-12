@@ -1,9 +1,12 @@
 name = "o2-net"
-about = """Refused by tools/bootcheck/boot until it has a disk NT Setup made: it needs the Ethernet adapter installed by Setup (macenet by its oemsetup.inf); no answer set installs it, and the machine's own station address is not read yet. The description below is what the check did before, on a Jazz-made disk. O2 (QEMU o2, R5000 module, little-endian CPU, 1 GiB) under the NT ARC stage, a Jazz-made disk with the NT network install (TCP/IP at 192.0.2.1/24 on the Jazz adapter Sonic1), macenet.sys in place of sonic.sys, stock aic78xx.sys, crime.sys with crime.dll and macekbd.sys, and the machine's Ethernet on a tap device in a private network namespace whose side is 192.0.2.1. NT's ping, run from the Run box with its output redirected to D:, sends ten echoes of 32 bytes and ten of 1400 to the host (NT 4.0's ping prints a line per reply and no summary, so the check wants ten reply lines, read back from the disk image); the host pings the guest ten times each way too; the packet capture holds ten echoes and ten replies each way."""
+about = """Boots the disk `o2-setup` made, whose answer set binds macenet.sys to TCP/IP at 192.0.2.1/24 through its [Network] section, from the rebuilt PROM (PROM_UNPACK; else the stage). The station address is the PROM's eaddr through the HAL, or the node's resource block (the driver's DbgPrint lines do not reach the console, so ipconfig's Physical Address on D: is what shows it). Older description, from a Jazz-made disk with the stage: O2 (QEMU o2, R5000 module, little-endian CPU, 1 GiB) under the NT ARC stage, a Jazz-made disk with the NT network install (TCP/IP at 192.0.2.1/24 on the Jazz adapter Sonic1), macenet.sys in place of sonic.sys, stock aic78xx.sys, crime.sys with crime.dll and macekbd.sys, and the machine's Ethernet on a tap device in a private network namespace whose side is 192.0.2.1. NT's ping, run from the Run box with its output redirected to D:, sends ten echoes of 32 bytes and ten of 1400 to the host (NT 4.0's ping prints a line per reply and no summary, so the check wants ten reply lines, read back from the disk image); the host pings the guest ten times each way too; the packet capture holds ten echoes and ten replies each way."""
 run = "tools/bootcheck/boot o2-net"
 
 [[marker]]
-re = 'devarc: bring-up and diagnostics firmware'
+re = 'Starting up the system'
+
+[[marker]]
+re = 'arcfw: NT ARC layer in the PROM, CPU MIPS-R5000'
 
 [[marker]]
 re = 'scsi\(0\) target 1: '
@@ -33,15 +36,15 @@ sha256 = "9dd29190eb2986ca434ebd28df85dc8e0c327ed38a2745f28c71b8a2c5619624"
 
 [[blob]]
 name = "guest"
-re = '(Reply from 10\.77\.0\.1: bytes=32 time[<=]\d+ms TTL=64\s+){10}'
+re = '(Reply from 10\.77\.1\.1: bytes=32 time[<=]\d+ms TTL=64\s+){10}'
 
 [[blob]]
 name = "guest1400"
-re = '(Reply from 10\.77\.0\.1: bytes=1400 time[<=]\d+ms TTL=64\s+){10}'
+re = '(Reply from 10\.77\.1\.1: bytes=1400 time[<=]\d+ms TTL=64\s+){10}'
 
 [[blob]]
 name = "adapter"
-re = 'Description[ .]*: SGI MACE Ethernet\s+IP Address[ .]*: 10\.77\.0\.2'
+re = 'Description[ .]*: SGI MACE Ethernet\s+IP Address[ .]*: 10\.77\.1\.2'
 
 [[blob]]
 name = "host"

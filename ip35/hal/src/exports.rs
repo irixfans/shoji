@@ -97,6 +97,8 @@ pub struct State {
     screen: Option<Console<'static, odsy::head::TextHead<Port>>>,
     /// False while a video driver has the display; the next text takes it back.
     hal_owns_display: bool,
+    /// The first STOP text has been offered to the L1 display (once: a bug check prints several strings).
+    stop_on_l1: bool,
 }
 
 /// The VPro's FIFO waits are bounded by their poll counts, so the stall does nothing.
@@ -339,6 +341,7 @@ pub unsafe extern "C" fn HalInitSystem(phase: u32, loader_block: *mut c_void) ->
                 vpro: display_config(loader_block as u32, &ph.platform),
                 screen: open_screen(loader_block as u32, &ph.platform),
                 hal_owns_display: true,
+                stop_on_l1: false,
             });
             let line = crate::banner::format(&ph.banner);
             if let Some(c) = st().screen.as_mut() {
@@ -1259,6 +1262,11 @@ pub unsafe extern "C" fn HalDisplayString(s: *const u8) {
         if let Some(u) = state.uart {
             console::put_str(&mut Mmio, u, cstr(s));
         }
+        // IRIX shows its panic on the L1 display of a tower Tezro only; `show_stop` asks the L1 which brick this is, and a silent L1 shows nothing
+        if state.platform.board.is_pic() && !state.stop_on_l1 && cstr(s).windows(5).any(|w| w == b"STOP:") {
+            state.stop_on_l1 = true;
+            let _ = bedrock::l1::show_stop(&mut bedrock::l1::IoUart { io: &mut Mmio, nasid: state.platform.nasid }, cstr(s));
+        }
     }
 }
 
@@ -1284,6 +1292,24 @@ pub unsafe extern "C" fn HalSetDisplayParameters(column: u32, row: u32) {
 pub unsafe extern "C" fn HalAcquireDisplayOwnership(reset: *mut c_void) {
     st().reset_display = reset;
     st().hal_owns_display = false;
+}
+
+/// The VPro miniport's hand-over of the kernel's microcode array (`hal-extra.def`, not an NT export): a STOP-screen takeback has no file
+/// system to read it from. The bytes must stay in non-paged memory for good; they are checked whole here, whatever the caller did.
+#[no_mangle]
+pub unsafe extern "C" fn HalSetDisplayMicrocode(array: *const u8, len: u32) -> u8 {
+    if array.is_null() {
+        return 0;
+    }
+    let _lock = DISPLAY_LOCK.enter(hal_display::lock::SPINS);
+    let file: &'static [u8] = core::slice::from_raw_parts(array, len as usize);
+    match (state_opt().and_then(|s| s.screen.as_mut()), odsy::ucode::check(file)) {
+        (Some(c), Ok(records)) => {
+            c.head().set_microcode(records);
+            TRUE
+        }
+        _ => 0,
+    }
 }
 
 #[no_mangle]

@@ -43,6 +43,26 @@ macro_rules! kx_window {
     };
 }
 
+// The same with Hub special space's window, 0x9000_0000_0000_0000 plain uncached memory space, whatever the feature (the L1's UART).
+macro_rules! kx_head_special {
+    () => {
+        concat!(
+            "  mfc0 $8, $12\n",
+            "  lui $9, 0x2000\n",
+            "  ori $9, $9, 0x80\n",
+            "  mtc0 $9, $12\n",
+            "  nop\n  nop\n  nop\n  nop\n",
+            "  dsll32 $10, $5, 0\n",
+            "  dsll32 $11, $4, 0\n",
+            "  dsrl32 $11, $11, 0\n",
+            "  or $10, $10, $11\n",
+            "  lui $11, 0x9000\n",
+            "  dsll32 $11, $11, 0\n",
+            "  or $10, $10, $11\n",
+        )
+    };
+}
+
 macro_rules! kx_head {
     () => {
         concat!(
@@ -94,6 +114,24 @@ global_asm!(
     "mmio_io_rd64:",
     kx_head!(),
     "  ld $2, 0($10)\n  nop\n  dsra32 $3, $2, 0\n  sll $2, $2, 0\n",
+    kx_tail!(),
+    ".set pop",
+);
+
+global_asm!(
+    ".set push", ".set noreorder", ".set mips3", ".text",
+    // u64 mmio_sp_rd64(lo, hi): one `ld` in Hub special space.
+    ".globl mmio_sp_rd64",
+    "mmio_sp_rd64:",
+    kx_head_special!(),
+    "  ld $2, 0($10)\n  nop\n  dsra32 $3, $2, 0\n  sll $2, $2, 0\n",
+    kx_tail!(),
+    // void mmio_sp_wr64(lo, hi, vlo, vhi): one `sd` in Hub special space.
+    ".globl mmio_sp_wr64",
+    "mmio_sp_wr64:",
+    kx_head_special!(),
+    "  dsll32 $12, $7, 0\n  dsll32 $13, $6, 0\n  dsrl32 $13, $13, 0\n  or $12, $12, $13\n",
+    "  sd $12, 0($10)\n",
     kx_tail!(),
     ".set pop",
 );

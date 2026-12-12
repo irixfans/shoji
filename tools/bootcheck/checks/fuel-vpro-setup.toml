@@ -13,6 +13,9 @@ re = 'board Fuel \(IP34\), CPU R14000, RAM 256 MiB'
 re = 'VPro: rev 10, 128 MB, lane [A-Za-z0-9]+; started without microcode or timing tables'
 
 [[marker]]
+re = 'VPro: interrupt levels \[10, 11, 12, 13, 14\] on the Bedrock, widget [0-9]+; the HAL maps level 11 \(vector 0x2b\)'
+
+[[marker]]
 re = 'no NT system on disk: running Setup from the CD'
 
 [[marker]]

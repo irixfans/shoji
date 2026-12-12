@@ -33,7 +33,9 @@ cargo rustc -p "$what" ${FEATURES:+--features "$FEATURES"} --release --target $T
 [ -z "$def_dir" ] || python3 -I $T/cargo-outputs.py defs "$def_dir" < "$OUT/cargo.json" > /dev/null
 rlibs=$(python3 -I $T/cargo-outputs.py rlibs "$CARGO_TARGET_DIR/mipsel-nt-coff" < "$OUT/cargo.json")
 case $what in
-hal) sed -n '3,$s/^ *//p' /w/crates/hal-common/hal.def > "$OUT/roots.txt" ;;
+hal) sed -n '3,$s/^ *//p' /w/crates/hal-common/hal.def > "$OUT/roots.txt"
+  # exports only this port's HAL has (a driver of the same machine imports them), numbered after the media HALs' 69
+  if [ -f /w/b/hal-extra.def ]; then sed 's/^ *//; s/ .*//' /w/b/hal-extra.def >> "$OUT/roots.txt"; fi ;;
 smoke) echo DriverEntry > "$OUT/roots.txt" ;;
 esac
 
@@ -50,6 +52,7 @@ wine LIB32.EXE -out:ntimports.lib -machine:mips -def:ntoskrnl.def >/dev/null
 case $what in
 hal)
   cp /w/crates/hal-common/hal.def .
+  if [ -f /w/b/hal-extra.def ]; then sed 's/^/    /' /w/b/hal-extra.def >> hal.def; fi
   cd objs && wine LIB32.EXE -out:../hal.lib -machine:mips -def:../hal.def *.obj >/dev/null 2>&1 || true
   cd ..
   python3 -I $T/linkpad.py -- wine $LINKDIR/LINK32.EXE -out:hal.dll -machine:mips -subsystem:native,4.00 -base:0x80010000 \

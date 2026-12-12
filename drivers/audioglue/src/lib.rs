@@ -354,29 +354,29 @@ mod trace {
 
 /// Runs one of the four message entry points and, in a trace build, logs it.
 #[inline(always)]
-unsafe fn traced(entry: u32, dev: u32, msg: u32, p1: usize, p2: usize, f: unsafe fn(&mut dyn Sys, u32, u32, usize, usize, usize) -> u32, user: usize) -> u32 {
-    let rc = f(&mut Win32, dev, msg, user, p1, p2);
+unsafe fn traced(entry: u32, dev: u32, msg: u32, p2: usize, f: impl FnOnce(&mut Win32) -> u32) -> u32 {
+    let rc = f(&mut Win32);
     #[cfg(feature = "trace")]
     trace::line(&[entry, msg, dev, p2 as u32, rc]);
     #[cfg(not(feature = "trace"))]
-    let _ = entry;
+    let _ = (entry, dev, msg, p2);
     rc
 }
 
 pub unsafe fn wod(dev: u32, msg: u32, user: usize, p1: usize, p2: usize) -> u32 {
-    traced(1, dev, msg, p1, p2, sgiaudio::wave::wod_message, user)
+    traced(1, dev, msg, p2, |s| sgiaudio::wave::wod_message(s, dev, msg, user, p1, p2))
 }
 
 pub unsafe fn wid(dev: u32, msg: u32, user: usize, p1: usize, p2: usize) -> u32 {
-    traced(2, dev, msg, p1, p2, sgiaudio::wave::wid_message, user)
+    traced(2, dev, msg, p2, |s| sgiaudio::wave::wid_message(s, dev, msg, user, p1, p2))
 }
 
 pub unsafe fn aux(dev: u32, msg: u32, user: usize, p1: usize, p2: usize) -> u32 {
-    traced(3, dev, msg, p1, p2, sgiaudio::aux::aux_message, user)
+    traced(3, dev, msg, p2, |s| sgiaudio::aux::aux_message(s, dev, msg, user, p1, p2))
 }
 
-pub unsafe fn mxd(dev: u32, msg: u32, inst: usize, p1: usize, p2: usize) -> u32 {
-    traced(4, dev, msg, p1, p2, sgiaudio::mixer::mxd_message, inst)
+pub unsafe fn mxd(names: (&'static str, &'static str), dev: u32, msg: u32, inst: usize, p1: usize, p2: usize) -> u32 {
+    traced(4, dev, msg, p2, |s| sgiaudio::mixer::mxd_message_named(s, names, dev, msg, inst, p1, p2))
 }
 
 /// Appends `s` to `buf` at `n` as UTF-16 and returns the new length.
@@ -458,10 +458,14 @@ pub unsafe fn driver_proc(service: &[u8], msg: u32) -> isize {
     rc
 }
 
-/// The exports of a chip's audio DLL, for the kernel driver of the given service name (`b"maceaud"`).
+/// The exports of a chip's audio DLL, for the kernel driver of the given service name (`b"maceaud"`) and, optionally, the
+/// mixer line's short and long names (`"Speaker", "Speaker/Line Out"`; the default is "Speakers" for both).
 #[macro_export]
 macro_rules! dll {
     ($service:expr) => {
+        $crate::dll!($service, "Speakers", "Speakers");
+    };
+    ($service:expr, $short:expr, $long:expr) => {
         #[no_mangle]
         pub unsafe extern "system" fn wodMessage(dev: u32, msg: u32, user: usize, p1: usize, p2: usize) -> u32 {
             $crate::wod(dev, msg, user, p1, p2)
@@ -479,7 +483,7 @@ macro_rules! dll {
 
         #[no_mangle]
         pub unsafe extern "system" fn mxdMessage(dev: u32, msg: u32, inst: usize, p1: usize, p2: usize) -> u32 {
-            $crate::mxd(dev, msg, inst, p1, p2)
+            $crate::mxd(($short, $long), dev, msg, inst, p1, p2)
         }
 
         #[no_mangle]

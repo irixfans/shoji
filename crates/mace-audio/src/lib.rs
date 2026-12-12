@@ -84,8 +84,10 @@ mod ad {
     pub const DAC2_OUTPUT: u8 = 10;
     pub const DAC1_DIGITAL: u8 = 11;
     pub const CLOCK_SELECT: u8 = 15;
+    /// The generators' Hz registers (crystal reference): 1 paces DAC1, 2 both ADCs, 3 DAC2.
     pub const CLOCK1_HZ: u8 = 17;
     pub const CLOCK2_HZ: u8 = 20;
+    pub const CLOCK3_HZ: u8 = 23;
     pub const FORMAT: u8 = 26;
     pub const ENABLES: u8 = 27;
     pub const POWER_CLOCK: u8 = 28;
@@ -104,18 +106,13 @@ mod ad {
     pub const ADF_PCM16: u16 = PCM16 << 2 | PCM16;
     /// Signed 16-bit two's complement; the ring always carries it.
     pub const PCM16: u16 = 1;
-    pub const DA1C_MASK: u16 = 3 << 8;
-    /// DAC1 runs from clock generator 2, the input converters from generator 1 (OpenBSD).
-    pub const DA1C_GEN2: u16 = 2 << 8;
-    pub const ADRC_GEN1: u16 = 1 << 2;
-    pub const ADLC_GEN1: u16 = 1;
+    /// Register 15's converter-to-generator selectors as IRIX writes them once (`a3_init_codec`, software expectation; the right ADC's is
+    /// inferred from the left): DAC1 on generator 1, both ADCs on 2, DAC2 on 3 (bits 11:10, 9:8, 3:2, 1:0).
+    pub const CLOCK_SELECT_IRIX: u16 = 3 << 10 | 1 << 8 | 2 << 2 | 2;
     pub const DA1EN: u16 = 1 << 8;
     pub const DA2EN: u16 = 1 << 9;
     /// The stereo headphone driver's power: the IRIX start-up sets it with both DACs (`a3_init_codec`).
     pub const HPEN: u16 = 1 << 6;
-    /// DAC2 runs from clock generator 3, as the IRIX start-up selects (register 15 bits 11:10).
-    pub const DA2C_MASK: u16 = 3 << 10;
-    pub const DA2C_GEN3: u16 = 3 << 10;
     pub const ANAEN: u16 = 1 << 7;
     pub const AAMEN: u16 = 1 << 4;
     pub const ADREN: u16 = 1 << 1;
@@ -133,11 +130,22 @@ mod ad {
 }
 
 /// The two analog output interfaces IRIX drives (`a3_set_analog_out_if_params`): the first is DAC1's gain (register 9) and the mono and
-/// headphone mutes (register 8 bits 6:5), the second DAC2's gain and mutes (register 10). Which output pin or jack each serves is unknown.
+/// headphone mutes (register 8 bits 6:5), the second DAC2's gain and mutes (register 10). The connectors each feeds are [`Output::jacks`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Output {
     First,
     Second,
+}
+
+impl Output {
+    /// The connectors the interface's converter drives: DAC1 the side headphone socket (HPOUT), the internal speaker (MOUT) and the side RCA line
+    /// out (LOUT1); DAC2 the rear 3.5 mm line out (LOUT2). Inferred from the codec's block diagram and IRIX's port names; no board schematic is held.
+    pub const fn jacks(self) -> &'static str {
+        match self {
+            Output::First => "headphone, speaker and line out 1",
+            Output::Second => "line out 2",
+        }
+    }
 }
 
 /// The O2's capture ports, as IRIX's driver selects them (`a3`, software expectation): the line input is on the AUX1 pins, the microphone on the
@@ -267,8 +275,10 @@ impl<B: Bus> Audio<B> {
         }
         self.codec_update(ad::POWER_CLOCK, 0, ad::C1EN | ad::C2EN | ad::C3EN);
         self.codec_update(ad::FORMAT, ad::DA1F_MASK, ad::ADTLK | ad::PCM16 << 8);
-        self.codec_update(ad::CLOCK_SELECT, ad::DA2C_MASK | ad::DA1C_MASK | 3 << 2 | 3, ad::DA2C_GEN3 | ad::DA1C_GEN2 | ad::ADRC_GEN1 | ad::ADLC_GEN1);
-        self.codec_write(ad::CLOCK2_HZ, RATE_MAX as u16);
+        self.codec_write(ad::CLOCK_SELECT, ad::CLOCK_SELECT_IRIX);
+        for reg in [ad::CLOCK1_HZ, ad::CLOCK2_HZ, ad::CLOCK3_HZ] {
+            self.codec_write(reg, RATE_MAX as u16);
+        }
         self.codec_update(ad::ENABLES, 0, ad::DA1EN | ad::DA2EN | ad::ANAEN | ad::HPEN | ad::AAMEN | ad::ADREN | ad::ADLEN);
         self.codec_update(ad::DAC1_DIGITAL, ad::DAC1_MUTES | 0x3f3f, 0);
         self.codec_write(ad::MONO_CONTROL, 0);
@@ -284,12 +294,12 @@ impl<B: Bus> Audio<B> {
         (RATE_MIN..=RATE_MAX).contains(&hz)
     }
 
-    /// The playback sample rate, from clock generator 2 (data sheet: the Hz register is the rate).
+    /// The playback sample rate, from clock generator 1, which paces DAC1 (data sheet: the Hz register is the rate).
     pub fn set_rate(&mut self, hz: u32) -> bool {
         if !Self::rate_ok(hz) {
             return false;
         }
-        self.codec_write(ad::CLOCK2_HZ, hz as u16);
+        self.codec_write(ad::CLOCK1_HZ, hz as u16);
         true
     }
 
@@ -337,12 +347,12 @@ impl<B: Bus> Audio<B> {
         unsafe { self.blk.va.add(REC_RING_AT + off).cast::<u32>() }
     }
 
-    /// Sets the input converters' sample rate (clock generator 1); false when the codec cannot make it.
+    /// Sets the input converters' sample rate (clock generator 2); false when the codec cannot make it.
     pub fn rec_set_rate(&mut self, hz: u32) -> bool {
         if !Self::rate_ok(hz) {
             return false;
         }
-        self.codec_write(ad::CLOCK1_HZ, hz as u16);
+        self.codec_write(ad::CLOCK2_HZ, hz as u16);
         true
     }
 

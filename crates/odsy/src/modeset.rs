@@ -5,13 +5,13 @@ use crate::timing::{at, Mode, Refusal, DCD2_SETTLE_US};
 use crate::Window;
 use cmd_core::Stall;
 use mmio::Io;
-use odsy_defs::board::{BOARD_DISPLAY_FIFO_PORT, BOARD_FLAG_INTR_ENABLE, BOARD_LEVELS_STRAPS};
+use odsy_defs::board::{strap::board_rev, BOARD_DISPLAY_FIFO_PORT, BOARD_FLAG_INTR_ENABLE, BOARD_LEVELS_STRAPS};
 use odsy_defs::display::{aux_ctl, cmap_unit_ctl, cursor_ctl, dac_ctl, datapath_ctl, frame_table, gen_sync_detect, genlock_ctl, line_table};
 use odsy_defs::display::{vtg_chan_en, vtg_ctl, vtg_init_state};
 use odsy_defs::pbj::{dcb_ctl, hif_ctl, scan_cfg_a, scan_cfg_b, scan_cfg_c, scan_height, scan_width};
 
 /// Display registers are read back through the window at board +0x220000, a doubleword per address, the data in the low word.
-const READBACK: u32 = 0x22_0000;
+pub(crate) const READBACK: u32 = 0x22_0000;
 /// A poll bound of one second at a microsecond a poll; the shipped driver's own bounds are not published.
 const LEVEL_POLLS: u32 = 1_000_000;
 /// Step 5: the clock settles for 100 ms.
@@ -32,6 +32,34 @@ pub enum ClockPart {
     /// The digital-output board's part (board halfword 298 = 3), loaded as `odsy_LoadDCD2Regs` does ([`Mode::dcd2_writes`]). The loader
     /// passing the record to that helper is established; whether it replaces or follows the 0x26 and 0x58 writes is not.
     Dcd2,
+    /// The same board's device at 0x1f, which takes registers 5 and 6 after the pause.
+    Dcd2Dac,
+    /// The same board's device at 0x17, written last ([`Mode::dcd2_tail`]).
+    Dcd2Dev17,
+}
+
+impl ClockPart {
+    /// The part's seven-bit two-wire address (odsy `devices/pbj/i2c-controller.md`).
+    pub const fn device(self) -> u8 {
+        match self {
+            ClockPart::Pll26 => 0x26,
+            ClockPart::Fs58 => 0x58,
+            ClockPart::Dcd2 => 0x5c,
+            ClockPart::Dcd2Dac => 0x1f,
+            ClockPart::Dcd2Dev17 => 0x17,
+        }
+    }
+
+    /// The part a board without the digital-output option carries, from the strap word's board revision: 0 the first, anything else the
+    /// second (inferred: the kernel picks by its variant word, and that word being this nibble is a reading of the strap decode).
+    pub fn from_strap(strap: u32) -> Self {
+        if board_rev::get(strap) == 0 { ClockPart::Pll26 } else { ClockPart::Fs58 }
+    }
+
+    /// [`ClockPart::from_strap`] of the word the board holds.
+    pub fn of_board<B: Io>(b: &mut B, win: &Window) -> Self {
+        Self::from_strap(win.rd(b, BOARD_LEVELS_STRAPS))
+    }
 }
 
 /// Reset value for the 0x26 part's register 8 (README step 4).
@@ -48,7 +76,7 @@ pub trait ClockPort {
     fn write<B: Io + Stall>(&mut self, b: &mut B, part: ClockPart, reg: u8, value: u8) -> Result<(), ClockFailed>;
 }
 
-/// The two-wire controller's register bits are graded unknown in odsy-defs (`i2c_opt_ctl`), so no write is attempted.
+/// A port that cannot program the clock: a mode is refused rather than set with the pixel clock unchanged.
 pub struct NoClockPort;
 
 impl ClockPort for NoClockPort {
@@ -69,7 +97,7 @@ pub enum ModeError {
     Timeout,
 }
 
-fn dbe<B: Io>(b: &mut B, win: &Window, addr: u64, v: u32) {
+pub(crate) fn dbe<B: Io>(b: &mut B, win: &Window, addr: u64, v: u32) {
     win.wr64(b, BOARD_DISPLAY_FIFO_PORT, 0x3000_0001 | ((addr as u32) << 14), v);
 }
 
@@ -78,7 +106,7 @@ fn readback<B: Io>(b: &mut B, win: &Window, addr: u64) -> u32 {
 }
 
 /// Waits until the display FIFO holds `most` entries or fewer.
-fn level<B: Io + Stall>(b: &mut B, win: &Window, most: u32) -> Result<(), ModeError> {
+pub(crate) fn level<B: Io + Stall>(b: &mut B, win: &Window, most: u32) -> Result<(), ModeError> {
     for _ in 0..LEVEL_POLLS {
         if win.rd(b, BOARD_LEVELS_STRAPS) & 0x7f <= most {
             return Ok(());
@@ -88,7 +116,7 @@ fn level<B: Io + Stall>(b: &mut B, win: &Window, most: u32) -> Result<(), ModeEr
     Err(ModeError::Timeout)
 }
 
-fn delay<B: Stall>(b: &mut B, mut us: u32) {
+pub(crate) fn delay<B: Stall>(b: &mut B, mut us: u32) {
     // Stall impls cap a single call
     while us > 0 {
         let n = us.min(1000);
@@ -144,11 +172,13 @@ pub fn set_mode<B: Io + Stall, C: ClockPort>(b: &mut B, win: &Window, mode: &Mod
     // 4. the clock part: a failed write skips the rest, including the reset
     let mut clock_ok;
     if part == ClockPart::Dcd2 {
+        // odsy_LoadDCD2Regs' order. Unknown, so not written: the bodies of odsy_initDCD2DAC (before the first group) and
+        // odsy_reconfigDCD2FPLD (before the last), which the page does not publish beyond device 0x1f register 3 = 0.
         let (first, last) = mode.dcd2_writes();
-        clock_ok = write_clock(b, clock, part, first);
+        clock_ok = write_clock(b, clock, ClockPart::Dcd2, first);
         if clock_ok {
             delay(b, DCD2_SETTLE_US);
-            clock_ok = write_clock(b, clock, part, last);
+            clock_ok = write_clock(b, clock, ClockPart::Dcd2Dac, last) && write_clock(b, clock, ClockPart::Dcd2Dev17, mode.dcd2_tail());
         }
     } else {
         let regs = mode.clock(part == ClockPart::Fs58);
@@ -407,13 +437,15 @@ mod tests {
     }
 
     #[test]
-    fn the_digital_output_part_takes_eight_registers_then_5_and_6_from_words_256_and_260_with_the_builders_zeros() {
+    fn the_digital_output_part_takes_its_three_groups_in_order_with_the_builders_zeros() {
         let mut b = board();
         let blob = mode_with(&[(260, 187), (288, 64), (292, 3), (304, 19), (308, 142)], &FRAME, &LINE);
         assert_eq!(run(&blob, ClockPart::Dcd2, &mut b, &mut port()), Ok(true));
         let clock: Vec<_> = events(&b).into_iter().filter(|e| matches!(e, Ev::Clock(..))).collect();
-        let want = [(0, 0), (1, 64), (2, 3), (3, 0), (4, 0), (5, 19), (6, 142), (7, 0), (5, 0), (6, 187)];
-        assert_eq!(clock, want.map(|(r, v)| Ev::Clock(2, r, v)));
+        // the first eight and the last two go to different devices; the record has no words 264 to 280 (all zero), so the tail is zeros and 0x32 = 7
+        let want = [(2, 0, 0), (2, 1, 64), (2, 2, 3), (2, 3, 0), (2, 4, 0), (2, 5, 19), (2, 6, 142), (2, 7, 0), (3, 5, 0), (3, 6, 187)];
+        let tail = [(4, 0, 0), (4, 1, 0), (4, 2, 0), (4, 3, 0), (4, 4, 0), (4, 5, 0), (4, 0x32, 7)];
+        assert_eq!(clock, want.into_iter().chain(tail).map(|(p, r, v)| Ev::Clock(p, r, v)).collect::<Vec<_>>());
         // a failure in the first eight skips the pause and the last two
         let mut p = Port { fail_at: Some(4), calls: 0 };
         assert_eq!(run(&blob, ClockPart::Dcd2, &mut board(), &mut p), Ok(false));

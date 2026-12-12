@@ -13,7 +13,7 @@ re = "ioc3ser: COM1 is the IOC3's port B"
 
 [[blob]]
 name = "com1"
-re = '(Reply from 10\.77\.0\.1: bytes=32 time[<=]\d+ms TTL=64\s+){10}'
+re = '(Reply from 10\.77\.1\.1: bytes=32 time[<=]\d+ms TTL=64\s+){10}'
 
 [[blob]]
 name = "host"

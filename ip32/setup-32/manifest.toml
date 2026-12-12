@@ -76,3 +76,13 @@ source = "drv:maceser/oemsetup.inf"
 dest = "$OEM$/MACESER/MACESER.SYS"
 source = "build:maceser.sys"
 installed = ["D:/WINNT/system32/drivers/maceser.sys"]
+
+# The MACE Ethernet adapter, bound by [Network] in winnt.sif from $OEM$\NET.
+[[file]]
+dest = "$OEM$/NET/MACENET/OEMSETUP.INF"
+source = "drv:macenet/oemsetup.inf"
+
+[[file]]
+dest = "$OEM$/NET/MACENET/MACENET.SYS"
+source = "build:macenet.sys"
+installed = ["D:/WINNT/system32/drivers/macenet.sys"]

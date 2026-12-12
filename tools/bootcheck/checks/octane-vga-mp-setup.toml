@@ -1,7 +1,8 @@
-# No screen crops yet: the stage's first run of this check records them, and they are not borrowed from another machine's.
+# Recorded from the run of 2026-12-11 (QEMU cf00f64c5de, 800 x 600 VGA, two processors): the welcome, System Properties and winmsd crops were taken from that run's screens and read by eye (Build 1381 Service Pack 1, MIPS Multiprocessor Free, two MIPS-R10000 processors, Octant HAL (IP30)); the desktop, Run box and winmsd tab and System-tab crops equal octane-vga-setup's. One recording run: no second run has repeated them.
 name = "octane-vga-mp-setup"
 about = """Octane on two processors (QEMU octane, -smp 2, with the emulator-only bank wrap and a little-endian restart; QEMU's VGA card in the onboard Bridge's slot 5 is the display, a fixture) running NT 4.0 Setup itself through devarc, unattended. Both processors run the stage; the one whose HEART processor ID is not 0 parks on its restart block. The stage finds no NT system on the disk and starts setupldr from the CD; text mode loads our HAL as the OEM HAL under SGI_IP30_MP (ip30/setup-vga-mp), whose id ends in _mp so Setup installs the multiprocessor kernel (NTKRNLMP as ntoskrnl.exe), then copies the files and writes the boot variables; the guest restarts for GUI mode, restarts again and boots the installed system to the logon dialog with two processors. octane-mp-desktop boots the disk this check makes. Never run: no screen crops."""
 run = "tools/bootcheck/boot octane-vga-mp-setup"
+proof_dismiss = ["welcome"]
 
 # NoWaitAfterGuiMode and the autologon INF in the OEM tree take the keys the install used to need: the key log must show none
 [install]
@@ -49,3 +50,83 @@ re = 'ioc3kbd: keyboard reset replies 00aafa02'
 
 [[marker]]
 re = 'ioc3kbd: ready'
+
+[[screen]]
+shot = "desktop"
+crop = [0, 572, 58, 28]
+sha256 = "232697a25424cfe697671de9299fdcf3fed99a1cfc219acfec1abfbe691c36df"
+
+[[proof]]
+name = "welcome"
+crop = [157, 114, 486, 62]
+sha256 = "a33612d78ac81204c81d7231834a47630068f2d7aca019a21d94820afa2bd9cd"
+
+[[proof]]
+name = "run"
+crop = [8, 394, 340, 60]
+sha256 = "2d2b0936db14f8ca217b83d21ecf3e46d8e08a464c9d1d834de6199efac8d827"
+
+[[proof]]
+name = "sysdm"
+movable = true
+crop = [111, 104, 402, 70]
+sha256 = "1adab6a7d501762ad6ce6548a8affa8099a0263f2101fea0d63e2759c0908f7c"
+
+[[proof]]
+name = "winmsd-version"
+crop = [186, 144, 428, 22]
+sha256 = "9a06258f2d4f340bcd2be918962170ab3a50619bec20a9ec0271e735c9c308c5"
+
+[[proof]]
+name = "winmsd-system"
+crop = [186, 144, 428, 22]
+sha256 = "b38421eb406b17c1e59f5792d76ebcb85c84cb71798633a0b8b3fe7efd7d856b"
+
+[[screen]]
+shot = "sysdm"
+proof = true
+crop = [295, 371, 200, 34]
+sha256 = "a4c260e40567f88719573ed9c5b3f39100cf1bebeee753fa6bd19d64365f11ce"
+
+[[screen]]
+shot = "sysdm"
+proof = true
+crop = [312, 407, 150, 16]
+sha256 = "36c7b3ab5b81916c89debfee823e1bf41edf720c2de97c4ae0ae1f3484f617cc"
+
+[[screen]]
+shot = "sysdm"
+proof = true
+crop = [295, 424, 200, 16]
+sha256 = "117fb688edc8370141a64f90825d4e25aaa459bbc8942036208061e2ade31116"
+
+[[screen]]
+shot = "winmsd-version"
+proof = true
+crop = [218, 333, 220, 30]
+sha256 = "aeaced24797dd781291b12033808c11fd75f8cb64920be1da9b893f668b7966e"
+
+[[screen]]
+shot = "winmsd-system"
+proof = true
+crop = [318, 196, 150, 17]
+sha256 = "b430cac4108edb130599755ac0b19bec983c1f88252c1679f4ca45fb1100d147"
+
+[[screen]]
+shot = "winmsd-system"
+proof = true
+crop = [318, 214, 150, 17]
+sha256 = "f52c4c3f96e12f30303ed187846ee53252051b8d0148f8d108fefd639a30f760"
+
+[[screen]]
+shot = "winmsd-system"
+proof = true
+crop = [264, 395, 120, 16]
+sha256 = "0695e14f21a558c088c63dae8ee7ed92c8b271f1a235e491936d88e5f167dd01"
+
+# the second processor's row
+[[screen]]
+shot = "winmsd-system"
+proof = true
+crop = [264, 411, 120, 16]
+sha256 = "4b9b71d622c5d621db5a5e1d31a1d1e20d32d6666682a80c808713cd758d2041"

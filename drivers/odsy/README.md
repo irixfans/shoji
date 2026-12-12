@@ -24,7 +24,8 @@ started board gives. A board found down leaves the HAL's serial console.
 are the firmware's; `devarc`'s `vpro` feature does its half on the bench (below). The stage starts the board without the microcode, so when the loader's
 display node is there (only our stage writes one) the miniport first loads the user's array from `\SystemRoot\System32\ucode\buzz_ucode.bin`
 (`odsy::ucode::load`: a fixed path, because no shipped binary names a registry value; a file that is missing or fails the SHA-256 check is left unloaded). A board
-with no node was started by a boot PROM, which loaded its own program, and is not reloaded.
+with no node was started by a boot PROM, which loaded its own program, and is not reloaded. A loaded array stays in non-paged memory and goes to the HAL through its private export `HalSetDisplayMicrocode` (checked there again), so the
+HAL's STOP-screen takeback loads it too.
 
 **Modes.** The firmware's: 1280 x 1024 at 60 Hz, 32 bits, red in bits 7:0 (the board's own order, so the display driver's mirror needs no
 conversion). Setting it changes nothing on the board. There is no frame buffer to map (the board has no host-addressable pixels), no colour
@@ -32,11 +33,16 @@ map, no pointer and no interrupt, and a client that maps video memory, such as `
 
 **Modes from `.vfo` files.** [`tools/odsy-modes`](../../tools/odsy-modes/README.md) converts the user's `.vfo` files into the `REG_BINARY` value
 `OdsyModes` under the service's `Device0` key (the miniport cannot read files), and `odsy::timing` walks it and refuses what no source gives a
-value to. `odsy::modeset::set_mode` sets a mode in the order of IRIX's board manager: the display FIFO's levels, the clock-speed codes, the clock
-part, both table areas, the scan-out and output words, the generator's words. **No extra mode is offered yet** (the timing words 260, 292 and 304 and the digital-output board's register writes are in odsy, `ClockPart::Dcd2`, but nothing drives them): the clock part is written over the
-board's two-wire controller, whose register bits odsy-defs grades unknown, so the only clock port refuses and the miniport lists the firmware's mode
-alone. The code that reads the value and sets a mode on request is built but unreachable until a port exists. Stereo, dual-head, external-sync and
-genlock forms and modes above 1280 x 1024 are refused whatever the port.
+value to. `odsy::modeset::set_mode` sets a mode in the order of IRIX's board manager: the display FIFO's levels, the clock-speed codes (timing words 208, 212 and 216 into display
+register 0x2b00 and bits 14:12 and 17:15 of 0x2700, as the driver copies them; the hardware's code-to-divisor table is unknown and not needed for that), the clock
+part, both table areas, the scan-out and output words, the generator's words. The clock part is written over the board's two-wire controller (`odsy::i2c::TwoWire`, the option port at
+display registers 0x2740 and 0x2741), by the driver's sequence for one register: start with the address byte, the register number, the value with the stop, each byte's done flag polled
+(800 passes of 100 microseconds, then 400 for the acknowledge and for busy) and the driver's reset on any failure. The reset's wait for an idle controller has no limit in the driver and
+is capped here at 100 ms. The part is chosen by the strap word's board revision, 0 the part at 0x26 and anything else the part at 0x58 (inferred). **Every `.vfo` mode the converter accepts is
+offered** (18 of the 71 shipped files: no stereo, dual-head, external-sync or genlock forms and nothing above 1280 x 1024, which the facts do not allow). The digital-output board's writes
+(`ClockPart::Dcd2`, `Dcd2Dac` and `Dcd2Dev17`: devices 0x5c, 0x1f and 0x17 in `odsy_LoadDCD2Regs`' order, from words 284 to 312, 256 and 260, then 264 to 280) are in odsy and host-tested, but the miniport
+never selects that part: the board-record halfword that says it is fitted has no known source, and the two helpers that bracket the writes (`odsy_initDCD2DAC`, `odsy_reconfigDCD2FPLD`) are unpublished beyond one register, so they are not written.
+No mode has been set on a board or on the model yet: the mode set and the controller sequence are tested only against a fake controller.
 
 **Private requests** (`odsy::gdi`): `IOCTL_REGS` returns the mapped window and the lane rule; `IOCTL_SAY` prints a line on the HAL's console.
 
@@ -52,7 +58,7 @@ the ten the Bedrock reserves, and on IP30 the lowest free HEART bits of the leve
 (group Video, system start), `odsy.sys`, `odsy.dll` and the OpenGL client driver `odsygl.dll` ([`odsy-gl`](../odsy-gl)), and `[OpenGLDrivers] odsy = odsygl`, which the script
 writes as the value `OpenGLDrivers\odsy` for `opengl32`. The disk needs the tag file `sgiodsy`. `test_oemsetup.py` checks the INF's names agree; no disk has been run through the applet.
 
-**Not done:** the takeback for a STOP screen, bring-up without firmware, a two-wire clock port (so no extra mode is offered), hardware fills beyond the quad (waiting for odsy's page on them),
+**Not done:** the takeback for a STOP screen, bring-up without firmware, the digital-output board's helpers and its fitted flag, hardware fills beyond the quad (waiting for odsy's page on them),
 enabling any interrupt source and a stage that writes the version 2 node, the Tezro, Onyx 350 and Origin 350 (their widget 12 is accepted, but the stage's start-up of an IP35 node looks only at widget 13),
 the Onyx 3000's N-brick pipe (widget unknown), a nasid other than 0, and the Display applet's disk (never run).
 

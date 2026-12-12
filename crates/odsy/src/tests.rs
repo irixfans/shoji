@@ -662,6 +662,21 @@ fn driver_ran_resets_and_restarts_the_board_then_the_head_draws() {
 }
 
 #[test]
+fn driver_ran_loads_the_microcode_the_miniport_handed_over() {
+    let sent = |ucode: Option<&'static [[u8; 12]]>| {
+        let mut h = TextHead::new(started_board(), fifo(SyncPolicy::PerBurst), 1280, 1024).with_takeback(window(Lane::Through), 8);
+        if let Some(r) = ucode {
+            h.set_microcode(r);
+        }
+        h.driver_ran();
+        h.bus().stored().len()
+    };
+    let records: &'static [[u8; 12]] = std::boxed::Box::leak(vec![[0x5a; 12]; crate::ucode::LOADED_RECORDS].into_boxed_slice());
+    // three sequencer words and six words for each record, on top of what the restart sends with no program
+    assert_eq!(sent(Some(records)) - sent(None), 3 + 6 * crate::ucode::LOADED_RECORDS);
+}
+
+#[test]
 fn a_take_back_that_fails_leaves_the_head_dead() {
     let mut b = started_board();
     b.rec.regs.insert(BASE + 0x201594, 0);

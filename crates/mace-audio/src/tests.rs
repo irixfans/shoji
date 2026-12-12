@@ -202,10 +202,9 @@ fn init_follows_the_data_sheet_and_leaves_dac1_unmuted() {
     assert_eq!(f.codec[10], 0x0808, "DAC2 at code 8, 0 dB, unmuted");
     assert_eq!(f.codec[8], 0, "register 8 cleared as IRIX's start-up does");
     assert_eq!(f.codec[27] & 0x03d3, 0x03d3, "both DACs, analog, headphone driver, mixer and both ADCs enabled");
-    assert_eq!(f.codec[15] >> 10 & 3, 3, "DAC2 on generator 3");
+    assert_eq!(f.codec[15], 0x0d0a, "DAC1 on generator 1, both ADCs on 2, DAC2 on 3, as IRIX writes it");
     assert_eq!(f.codec[26] >> 8 & 3, 1, "signed 16-bit");
-    assert_eq!(f.codec[15] >> 8 & 3, 2, "DAC1 on generator 2");
-    assert_eq!(f.codec[20], 48000);
+    assert_eq!([f.codec[17], f.codec[20], f.codec[23]], [48000; 3], "each generator at its converter's rate");
     assert_eq!(f.reg(RING_BASE) & !0x7fff, BUS as u64, "ring base");
 }
 
@@ -264,6 +263,12 @@ fn the_first_output_interface_is_register_9_and_the_mono_and_headphone_mutes_and
 }
 
 #[test]
+fn each_output_interface_names_the_connectors_its_converter_feeds() {
+    assert_eq!(Output::First.jacks(), "headphone, speaker and line out 1");
+    assert_eq!(Output::Second.jacks(), "line out 2");
+}
+
+#[test]
 fn the_volume_keeps_reserved_bits_and_clears_the_mutes() {
     let (mut pl, _) = rig();
     pl.audio.init().unwrap();
@@ -278,7 +283,8 @@ fn rates_outside_the_generator_range_are_refused() {
     pl.audio.init().unwrap();
     let f = Format { channels: 2, bits: 16, rate: 44100 };
     assert!(pl.set_format(f));
-    assert_eq!(pl.audio.bus().codec[20], 44100);
+    assert_eq!(pl.audio.bus().codec[17], 44100, "generator 1 paces DAC1");
+    assert_eq!(pl.audio.bus().codec[20], 48000, "the ADCs' generator is left alone");
     assert!(!pl.set_format(Format { rate: 3999, ..f }));
     assert!(!pl.set_format(Format { rate: 54000, ..f }));
 }
@@ -443,7 +449,7 @@ fn recorder() -> (Player<Fake>, *mut u8, Recorder) {
 fn capture_start_makes_both_adc_sides_16_bit_and_arms_the_half_full_interrupt() {
     let (mut pl, _, mut r) = recorder();
     assert!(r.set_format(&mut pl.audio, Format { channels: 2, bits: 16, rate: 22050 }));
-    assert_eq!(pl.audio.bus().codec[17], 22050, "clock generator 1 paces the ADCs");
+    assert_eq!(pl.audio.bus().codec[20], 22050, "clock generator 2 paces the ADCs");
     r.start(&mut pl.audio);
     let f = pl.audio.bus();
     assert_eq!(f.codec[26] & 0xf, 0b0101, "ADC left and right formats signed 16-bit");

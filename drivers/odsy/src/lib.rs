@@ -22,7 +22,8 @@ use odsy::gdi::{lane_code, RegsReply, IOCTL_REGS};
 #[cfg(feature = "test-hooks")]
 use odsy::gdi::IOCTL_SAY;
 use odsy::mapped::Mapped;
-use odsy::modeset::{set_mode, ClockPart, ClockPort, NoClockPort};
+use odsy::i2c::TwoWire;
+use odsy::modeset::{set_mode, ClockPart, ClockPort};
 use odsy::probe::{microcode_ready, probe, probe_lane};
 use odsy::timing::{Mode, Modes};
 use odsy::{setup, Window};
@@ -211,7 +212,7 @@ unsafe extern "C" fn read_modes(_e: vp::PVOID, ctx: vp::PVOID, _name: vp::PWSTR,
 /// Calls `each(k, mode)` for the k-th registry mode the board can be set to, in order. The value is only valid inside the call.
 /// Nothing is read while the clock port cannot program the clock, because no mode could be set.
 unsafe fn registry_modes(e: vp::PVOID, mut each: impl FnMut(u32, &Mode)) {
-    if !<NoClockPort as ClockPort>::PROGRAMMABLE {
+    if !<TwoWire as ClockPort>::PROGRAMMABLE {
         return;
     }
     let mut visit = |data: &[u8]| {
@@ -240,8 +241,9 @@ unsafe fn set_registry_mode(e: vp::PVOID, k: u32) -> bool {
         if i == k {
             let mut bus = Bus(Mapped(base));
             let win = Window { base: 0, lane };
-            // unknown: which clock part the board carries (the board record's variant word); no port exists to use it yet
-            if set_mode(&mut bus, &win, m, ClockPart::Pll26, &mut NoClockPort).is_ok() {
+            // the strap's board revision picks the part (inferred); the digital-output board's variant halfword has no known source, so Dcd2 is never chosen
+            let part = ClockPart::of_board(&mut bus, &win);
+            if set_mode(&mut bus, &win, m, part, &mut TwoWire::option(win)).is_ok() {
                 done = Some((m.width(), m.height(), m.hz));
             }
         }

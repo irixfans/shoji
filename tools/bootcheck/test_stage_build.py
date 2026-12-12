@@ -91,7 +91,7 @@ class StageBuild(unittest.TestCase):
         r = self.stage("new")
         self.assertEqual(r.returncode, 0, r.stderr)
         for name in ("sccser.sys", "ice1724.sys", "ice1724.dll", "usbehci.sys", "gr2.sys", "gr2.dll", "gr2gl.dll", "konagl.dll", "odsygl.dll", "rad4disp.dll",
-                     "rad4disp-punt.dll", "rad4disp-bench.dll", "newport-bench.dll", "crime-bench.dll", "crime-bench.sys"):
+                     "rad4disp-punt.dll", "rad4disp-bench.dll", "newport-bench.dll", "newport-bench.sys", "newptgl-bench.dll", "crime-bench.dll", "crime-bench.sys"):
             self.assertEqual(self.staged(name), "new", name)
 
     def test_a_failed_os_type_build_stops_the_stage(self):

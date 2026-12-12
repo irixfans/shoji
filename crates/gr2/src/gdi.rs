@@ -1,15 +1,15 @@
 //! The Express board as a display driver DLL's head on the console microcode set: a solid fill is `COLOR` then
-//! `RECTI2D`, every other call is declined and pushed from the mirror as runs. y runs from the top for both
-//! tokens (inferred); no glyph runs or copy until the console `RECTCOPY` is known. The pointer is VC1's hardware
-//! cursor ([`cursor`]), not the FIFO.
-use crate::cursor::{self, Adjust, GLYPH_WORDS};
+//! `RECTI2D`, a text run is `CMOV2I` and `DRAWCHAR` per glyph strip, and every other call is declined and pushed from
+//! the mirror as runs. The board counts y from the bottom ([`recti2d_top`]); no copy until the console `RECTCOPY` is
+//! known. The pointer is VC1's hardware cursor ([`cursor`]), not the FIFO.
+use crate::cursor::{self, Adjust, Picture, GLYPH_WORDS};
 use crate::fifo::Fifo;
 use crate::probe::{attach, Board, ProbeError};
 use crate::timing::Rate;
-use crate::token::{color, recti2d, Cmd};
+use crate::token::{cmov2i, color, drawchar, recti2d_top, Cmd, STRIP_ROWS, STRIP_WIDTH};
 use crate::Window;
 use cmd_core::{Error, Stall};
-use gdi_core::{Chip as GdiChip, Mirror, Point, Pointer, Rect};
+use gdi_core::{Chip as GdiChip, Glyph, Mirror, Point, Pointer, Rect};
 use mmio::{Io, Lane};
 
 /// The miniport's private request for the display driver: the board window and the lane rule the miniport probed.
@@ -59,6 +59,8 @@ pub struct Chip<B> {
     win: Window,
     /// The timing file's cursor adjustments; None where the cursor is not modelled (a screen under 1026 wide, no timing set).
     adjust: Option<Adjust>,
+    /// The picture the pointer moves over; the probe refuses a flat panel, so this is always a CRT.
+    picture: Picture,
     pointer: PointerState,
 }
 
@@ -84,7 +86,7 @@ impl<B: Io + Stall> Chip<B> {
         // the text start put the cursor frame table in on a wide screen; the narrow one is not modelled (unknown)
         let adjust = Rate::for_monitor(board.monitor).filter(|_| board.width > 1025).map(Rate::cursor_adjust);
         let pointer = PointerState { frame: cursor::FRAME_CURSOR, ..PointerState::NONE };
-        Chip { b, fifo: Fifo::new(win.base, win.lane), screen, fault: None, mark: (0, 0), batch: [Cmd::NONE; BATCH], queued: 0, win, adjust, pointer }
+        Chip { b, fifo: Fifo::new(win.base, win.lane), screen, fault: None, mark: (0, 0), batch: [Cmd::NONE; BATCH], queued: 0, win, adjust, picture: Picture { height: board.height, panel: false }, pointer }
     }
 
     /// Reads the board at `win` without storing to it, then takes it: the HAL or the miniport started it already.
@@ -139,7 +141,7 @@ impl<B: Io + Stall> Chip<B> {
     /// Moves the glyph to the saved position, or switches it off where the registers cannot hold it.
     fn place_pointer(&mut self) {
         let p = &mut self.pointer;
-        let spot = p.at.zip(self.adjust).and_then(|(at, adj)| cursor::place(at, p.hot, adj));
+        let spot = p.at.zip(self.adjust).and_then(|(at, adj)| cursor::place(at, p.hot, adj, self.picture));
         match spot {
             Some(s) => {
                 cursor::position(&self.win, &mut self.b, s, p.frame);
@@ -153,10 +155,43 @@ impl<B: Io + Stall> Chip<B> {
         }
     }
 
+    /// Queues `g` as strips of up to 32 columns and 18 rows, each its own `CMOV2I` at the strip's lowest line and a
+    /// `DRAWCHAR` of its rows bottom first. False for a glyph the token cannot take: empty, or not wholly on the screen.
+    fn glyph(&mut self, g: &Glyph<'_>) -> bool {
+        let inside = g.x >= 0 && g.y >= 0 && g.x as i64 + g.w as i64 <= self.screen.right as i64 && g.y as i64 + g.h as i64 <= self.screen.bottom as i64;
+        if g.w == 0 || g.h == 0 || !inside {
+            return false;
+        }
+        for col in (0..g.w).step_by(STRIP_WIDTH as usize) {
+            let width = (g.w - col).min(STRIP_WIDTH);
+            let mut above = g.h;
+            while above > 0 {
+                let n = above.min(STRIP_ROWS as u32);
+                let mut words = [0u32; STRIP_ROWS];
+                for (i, word) in words[..n as usize].iter_mut().enumerate() {
+                    let row = g.bits.get((above as usize - 1 - i) * g.pitch + col as usize / 8..).unwrap_or(&[]);
+                    let bits = row.iter().take(4).fold(0u32, |w, &b| w << 8 | b as u32) << (8 * (4 - row.len().min(4)));
+                    let bits = bits & (u32::MAX << (32 - width));
+                    *word = if width > 16 { bits } else { bits >> 16 };
+                }
+                let line = g.y as u32 + above - 1;
+                let (Some(at), Some(strip)) = (u16::try_from(self.screen.bottom as u32 - 1 - line).ok(), drawchar(width, &words[..n as usize])) else {
+                    return false;
+                };
+                self.queue(cmov2i((g.x as u32 + col) as u16, at));
+                self.queue(strip);
+                above -= n;
+            }
+        }
+        true
+    }
+
     /// One run: the corners are inclusive.
     fn run(&mut self, pixel: u8, x0: i32, y0: i32, x1: i32, y1: i32) {
-        self.queue(color(pixel));
-        self.queue(recti2d(x0 as u16, y0 as u16, x1 as u16, y1 as u16));
+        if let Some(c) = recti2d_top(x0 as u16, y0 as u16, x1 as u16, y1 as u16, self.screen.bottom as u16) {
+            self.queue(color(pixel));
+            self.queue(c);
+        }
     }
 }
 
@@ -203,6 +238,29 @@ impl<B: Io + Stall> GdiChip for Chip<B> {
         self.run(pixel as u8, r.left, r.top, r.right - 1, r.bottom - 1);
         self.flush();
         self.fault.is_none()
+    }
+
+    fn glyphs(&mut self, pixel: u32, glyphs: &mut dyn Iterator<Item = Glyph<'_>>) -> bool {
+        if pixel > 0xff || self.fault.is_some() {
+            return false;
+        }
+        let mut first = true;
+        let mut ok = true;
+        for g in glyphs {
+            if core::mem::take(&mut first) {
+                self.queue(color(pixel as u8));
+            }
+            ok = self.glyph(&g);
+            if !ok {
+                break;
+            }
+        }
+        self.flush();
+        ok && self.fault.is_none()
+    }
+
+    fn glyph_accel(&self) -> bool {
+        true
     }
 
     fn set_pointer(&mut self, p: Option<&Pointer>, hot: Point, at: Option<Point>) -> bool {

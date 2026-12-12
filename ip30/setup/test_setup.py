@@ -138,7 +138,8 @@ class AnswerSet(unittest.TestCase):
             t = ini(d, "txtsetup.oem")
             self.assertEqual(t["Display"], {"BOCHSVGA": '"QEMU Bochs VGA (emulated device)"'}, d)
             self.assertEqual(t["Defaults"]["display"], "BOCHSVGA", d)
-            self.assertEqual(t["Files.display.BOCHSVGA"], {"driver": "d1, bochsvga.sys, bochsvga"}, "on the family's one disk")
+            # text mode stops with "Illegal or missing file types" unless the entry has both a driver and a dll type (observed on a guest)
+            self.assertEqual(t["Files.display.BOCHSVGA"], {"driver": "d1, bochsvga.sys, bochsvga", "dll": "d1, bochsvga.sys"}, "on the family's one disk")
             self.assertEqual(list(t["Disks"]), ["d1"], d)
             self.assertIn('"Device0", InstalledDisplayDrivers, REG_MULTI_SZ, "framebuf"', (IP30 / d / "txtsetup.oem").read_text(), d)
             self.assertEqual(list(ini(d, "winnt.sif")["DisplayDrivers"].items()), [('"QEMU Bochs VGA (emulated device)"', "OEM")], d)
@@ -165,6 +166,15 @@ class AnswerSet(unittest.TestCase):
             files = {f["dest"]: f for f in manifest(d)["file"]}
             self.assertEqual(files["$OEM$/NET/IOC3NET/OEMSETUP.INF"]["source"], "drv:ioc3net/oemsetup.inf", d)
             self.assertEqual(files["$OEM$/NET/IOC3NET/IOC3NET.SYS"]["installed"], ["D:/WINNT/system32/drivers/ioc3net.sys"], d)
+
+    def test_the_addresses_pass_tcpcfg_dlls_unattended_check(self):
+        # it rejects an IPAddress or Gateway with a zero octet and a first octet outside 1..223 ("The IPAddress key has an invalid IP address")
+        for d in SETS:
+            t = dict(ini(d, "winnt.sif")["TCParameters"])
+            for key in ("IPAddress", "Gateway"):
+                octets = [int(o) for o in t[key].split(".")]
+                self.assertEqual(len(octets), 4, (d, key))
+                self.assertTrue(1 <= octets[0] < 224 and all(1 <= o < 256 for o in octets[1:]), (d, key, t[key]))
 
     def test_the_stage_serves_no_stand_in_display_and_no_retail_keyboard_names(self):
         self.assertNotIn("G364", STAGE)

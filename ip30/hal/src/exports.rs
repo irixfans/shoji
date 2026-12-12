@@ -383,8 +383,13 @@ pub unsafe extern "C" fn HalAllProcessorsStarted() -> u8 {
     TRUE
 }
 
+/// No ISA bus, so no AT disk ports: their translation fails and the `atdisk.sys` that `setupldr` always loads would
+/// store through a NULL base. Claimed addresses make it skip its default probe.
 #[no_mangle]
 pub unsafe extern "C" fn HalReportResourceUsage() {
+    let info = IoGetConfigurationInformation();
+    (*info).AtDiskPrimaryAddressClaimed = TRUE;
+    (*info).AtDiskSecondaryAddressClaimed = TRUE;
     let ranges = state_opt().and_then(|s| serial::ranges(s.ioc3_bar));
     report_hal_resources(crate::banner::NAME, ranges.as_ref().map_or(&[][..], |r| &r[..]));
 }
@@ -601,6 +606,10 @@ pub unsafe extern "C" fn HalReadDmaCounter(_adapter: *mut c_void) -> u32 {
 #[no_mangle]
 pub unsafe extern "C" fn HalTranslateBusAddress(interface: u32, bus_number: u32, addr: u64, space: *mut u32, out: *mut u64) -> u8 {
     let s = st();
+    // stock Serial maps the IOC3's UARTs as Internal memory addresses: refuse that so it leaves the ports alone
+    if interface == INTERNAL && serial::refuses_internal(s.ioc3_bar, addr, *space) {
+        return FALSE;
+    }
     let r = at_high(|| s.buses.translate(&mut Mmio, interface, bus_number, addr, *space));
     trace!("HAL: translate if {} bus {} addr {:#x} space {} -> {:x?}\n", interface, bus_number, addr, *space, r);
     match r {
@@ -976,6 +985,27 @@ pub unsafe extern "C" fn HalSetDisplayParameters(column: u32, row: u32) {
 pub unsafe extern "C" fn HalAcquireDisplayOwnership(reset: *mut c_void) {
     st().reset_display = reset;
     st().hal_owns_display = false;
+}
+
+/// The VPro miniport's hand-over of the kernel's microcode array (`hal-extra.def`, not an NT export): a STOP-screen takeback has no file
+/// system to read it from. The bytes must stay in non-paged memory for good; they are checked whole here, whatever the caller did.
+#[no_mangle]
+pub unsafe extern "C" fn HalSetDisplayMicrocode(array: *const u8, len: u32) -> u8 {
+    if array.is_null() {
+        return FALSE;
+    }
+    let _lock = DISPLAY_LOCK.enter(hal_display::lock::SPINS);
+    let file: &'static [u8] = core::slice::from_raw_parts(array, len as usize);
+    match state_opt().and_then(|s| s.screen.as_mut()) {
+        Some(Screen::Odsy(c)) => match odsy::ucode::check(file) {
+            Ok(records) => {
+                c.head().set_microcode(records);
+                TRUE
+            }
+            Err(_) => FALSE,
+        },
+        _ => FALSE,
+    }
 }
 
 #[no_mangle]

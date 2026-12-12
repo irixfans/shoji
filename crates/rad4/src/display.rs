@@ -14,7 +14,10 @@ pub const FORMAT: Format32 = XRGB8888;
 /// The node's device-specific words: version, then the frame buffer's address where the HAL's `Io`
 /// reaches it, width and height in pixels, row stride in bytes, bits a pixel and the mode table index.
 pub const VERSION: u32 = 1;
+/// Version 2 adds the card's expansion ROM after the version 1 words: its address where the HAL's `Io` reaches it, its size and the device ID.
+pub const VERSION_2: u32 = 2;
 const WORDS: usize = 7;
+pub const WORDS_V2: usize = WORDS + 3;
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct Config {
@@ -24,17 +27,37 @@ pub struct Config {
     pub stride: u32,
     pub bits_per_pixel: u32,
     pub mode: u32,
+    /// The expansion ROM the stage enabled, for its console font; `None` when the card has none or the stage did not place it.
+    pub rom: Option<Rom>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Rom {
+    pub address: u32,
+    pub size: u32,
+    pub device: u16,
 }
 
 impl Config {
     /// The node's data for mode `mode` of [`MODES`], with the frame buffer at `fb`.
     pub fn for_mode(fb: u32, mode: usize) -> Config {
         let m = &MODES[mode];
-        Config { fb, width: m.width, height: m.height, stride: m.stride(), bits_per_pixel: 32, mode: mode as u32 }
+        Config { fb, width: m.width, height: m.height, stride: m.stride(), bits_per_pixel: 32, mode: mode as u32, rom: None }
     }
 
     pub fn words(&self) -> [u32; WORDS] {
         [VERSION, self.fb, self.width, self.height, self.stride, self.bits_per_pixel, self.mode]
+    }
+
+    /// The words the stage writes and how many: version 1 without a ROM, version 2 with one.
+    pub fn node_words(&self) -> ([u32; WORDS_V2], usize) {
+        let w = self.words();
+        let mut out = [0u32; WORDS_V2];
+        out[..WORDS].copy_from_slice(&w);
+        let Some(r) = self.rom else { return (out, WORDS) };
+        out[0] = VERSION_2;
+        out[WORDS..].copy_from_slice(&[r.address, r.size, r.device as u32]);
+        (out, WORDS_V2)
     }
 
     /// The first version 1 device-specific block of an NT resource list (the bare list, as the loader block
@@ -49,8 +72,10 @@ impl Config {
             if d[0] == 5 {
                 extra = u32::from_le_bytes(d[4..8].try_into().ok()?) as usize;
                 let data = list.get(at + 16..at + 16 + extra)?;
-                if data.len() >= WORDS * 4 && word(data, 0) == VERSION {
-                    let c = Config { fb: word(data, 1), width: word(data, 2), height: word(data, 3), stride: word(data, 4), bits_per_pixel: word(data, 5), mode: word(data, 6) };
+                let version = if data.len() >= WORDS * 4 { word(data, 0) } else { 0 };
+                if version == VERSION || (version == VERSION_2 && data.len() >= WORDS_V2 * 4) {
+                    let rom = (version == VERSION_2).then(|| Rom { address: word(data, 7), size: word(data, 8), device: word(data, 9) as u16 }).filter(|r| r.size != 0 && r.device as u32 == word(data, 9));
+                    let c = Config { fb: word(data, 1), width: word(data, 2), height: word(data, 3), stride: word(data, 4), bits_per_pixel: word(data, 5), mode: word(data, 6), rom };
                     return (c.bits_per_pixel == 32 && c.stride >= 4 * c.width && c.stride as u64 * c.height as u64 <= crate::FB_LEN as u64).then_some(c);
                 }
             }
@@ -125,6 +150,31 @@ mod tests {
         let c = Config::for_mode(0x5000_0000, 0);
         assert_eq!((c.width, c.height, c.stride, c.bits_per_pixel), (1280, 1024, 5120, 32));
         assert_eq!(Config::parse_list(&list(&c.words())), Some(c));
+    }
+
+    #[test]
+    fn a_rom_makes_it_a_version_2_node_that_round_trips_and_a_version_1_node_has_none() {
+        let mut c = Config::for_mode(0x5000_0000, 0);
+        let (w, n) = c.node_words();
+        assert_eq!((n, w[0]), (7, 1));
+        c.rom = Some(Rom { address: 0x2060_0000, size: 0x1_0000, device: crate::DEVICE_KM });
+        let (w, n) = c.node_words();
+        assert_eq!((n, w[0], w[7..10].to_vec()), (10, 2, std::vec![0x2060_0000, 0x1_0000, 0x105]));
+        assert_eq!(Config::parse_list(&list(&w[..n])), Some(c));
+        assert_eq!(Config::parse_list(&list(&w[..9])), None, "a version 2 block cut short");
+    }
+
+    #[test]
+    fn a_rom_with_no_size_or_a_device_beyond_16_bits_is_no_rom() {
+        let mut w = [0u32; WORDS_V2];
+        w[..7].copy_from_slice(&Config::for_mode(0x5000_0000, 0).words());
+        w[0] = VERSION_2;
+        w[7] = 0x2060_0000;
+        w[9] = 0x105;
+        assert_eq!(Config::parse_list(&list(&w)).unwrap().rom, None, "size 0");
+        w[8] = 0x1_0000;
+        w[9] = 0x1_0105;
+        assert_eq!(Config::parse_list(&list(&w)).unwrap().rom, None, "the device ID is 16 bits");
     }
 
     #[test]

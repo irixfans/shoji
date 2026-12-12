@@ -21,6 +21,8 @@
 0x018f4 0xbc segment::header_ok
 0x019b0 0x3e8 cache_init
 # post1 (flash 0xbfc04400), from post1/address-map.txt: the routines that stand alone in ours.
+0x04400 0x48 post1_start
+0x04448 0x258 post1_main
 0x05998 0x94 mem::unmap_bank
 0x065f8 0xb8 mte::wait_fifo
 0x06740 0x3e8 post1::cache_init
