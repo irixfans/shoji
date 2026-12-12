@@ -2,6 +2,7 @@
 //! the widget, where its window is reached, the byte-lane rule the stage's probe picked and the mode the board
 //! is driven in. A version 2 block adds the host the board sits in (XIO widget or Indigo2 GIO slot), which picks its register layout.
 use mmio::Lane;
+pub use shadow_refresh::Shadow;
 
 use crate::layout::Host;
 
@@ -16,6 +17,9 @@ pub const VERSION_HOST: u32 = 2;
 const WORDS: usize = 8;
 /// A version 2 block has the host code after those.
 const WORDS_HOST: usize = 9;
+/// Version 3 is version 2 followed by the shadow frame the stage reserved: its address and its size.
+pub const VERSION_SHADOW: u32 = 3;
+const WORDS_SHADOW: usize = WORDS_HOST + 2;
 /// Physical address of an Indigo2's GIO graphics slot (board 0) and of its second slot (board 1) (established, IP22 and IP28 board tables).
 const GIO_BOARDS: [u32; 2] = [0x1f00_0000, 0x1f40_0000];
 /// What the kernel maps of a GIO board's window; whether it decodes more is unknown (gr4 `indigo2-second-board.md`).
@@ -63,12 +67,14 @@ pub struct Config {
     pub width: u32,
     pub height: u32,
     pub bits_per_pixel: u32,
+    /// The frame text-mode Setup draws into, which the stage kept out of NT's memory (version 3); none from an older block.
+    pub shadow: Shadow,
 }
 
 impl Config {
     /// The board at `widget` in the one mode this driver drives, 1280 x 1024 at 32 bits.
     pub const fn new(widget: u8, lane: Lane) -> Config {
-        Config { host: Host::Xio, widget: widget as u32, base: (widget as u32) << 24, size: WINDOW_BYTES, lane, width: 1280, height: 1024, bits_per_pixel: 32 }
+        Config { host: Host::Xio, widget: widget as u32, base: (widget as u32) << 24, size: WINDOW_BYTES, lane, width: 1280, height: 1024, bits_per_pixel: 32, shadow: Shadow::NONE }
     }
 
     /// The board at `widget` of the Octane's Crossbow, whose small window for the widget is a physical address.
@@ -102,6 +108,17 @@ impl Config {
         [VERSION_HOST, w[1], w[2], w[3], w[4], w[5], w[6], w[7], self.host.code()]
     }
 
+    /// The version 3 block: version 2's words, then the shadow frame; the same board with another frame is [`Config::with_shadow`].
+    pub const fn words_shadow(&self) -> [u32; WORDS_SHADOW] {
+        let w = self.words_host();
+        let s = self.shadow.words();
+        [VERSION_SHADOW, w[1], w[2], w[3], w[4], w[5], w[6], w[7], w[8], s[0], s[1]]
+    }
+
+    pub const fn with_shadow(self, shadow: Shadow) -> Config {
+        Config { shadow, ..self }
+    }
+
     /// Whether the address, window size and widget agree with each other for the host.
     const fn window_ok(&self) -> bool {
         match self.host {
@@ -126,6 +143,7 @@ impl Config {
                 let host = match version {
                     VERSION if data.len() >= WORDS * 4 => Some(Host::Xio),
                     VERSION_HOST if data.len() >= WORDS_HOST * 4 => Host::from_code(word(data, 8)),
+                    VERSION_SHADOW if data.len() >= WORDS_SHADOW * 4 => Host::from_code(word(data, 8)),
                     _ => None,
                 };
                 // an unreadable block, or a host this driver does not know, is skipped like another version
@@ -139,6 +157,7 @@ impl Config {
                         width: word(data, 5),
                         height: word(data, 6),
                         bits_per_pixel: word(data, 7),
+                        shadow: if version == VERSION_SHADOW { Shadow { base: word(data, 9), size: word(data, 10) } } else { Shadow::NONE },
                     };
                     return (c.window_ok() && c.bits_per_pixel == 32 && c.width != 0 && c.height != 0).then_some(c);
                 }
@@ -236,6 +255,27 @@ mod tests {
         assert!(Config::parse_list(&list(&w)).is_some());
         w[3] = GIO_WINDOW_BYTES - 1;
         assert_eq!(Config::parse_list(&list(&w)), None);
+    }
+
+    #[test]
+    fn a_version_3_block_carries_the_shadow_and_reads_as_version_2_for_the_rest() {
+        let shadow = Shadow { base: 0x0fa0_0000, size: 5 << 20 };
+        for c in [Config::new(11, Lane::Xor4), Config::octane(11, Lane::Through), Config::indigo2(1, Lane::Reversed)] {
+            let c = c.with_shadow(shadow);
+            let w = c.words_shadow();
+            assert_eq!((w[0], w[9], w[10]), (VERSION_SHADOW, shadow.base, shadow.size));
+            assert_eq!(Config::parse_list(&list(&w)), Some(c));
+            // the same block read as version 2 loses only the frame
+            assert_eq!(Config::parse_list(&list(&c.words_host())), Some(Config { shadow: Shadow::NONE, ..c }));
+        }
+    }
+
+    #[test]
+    fn a_version_3_block_without_its_shadow_words_is_refused() {
+        let w = Config::new(11, Lane::Through).with_shadow(Shadow { base: 0x0fa0_0000, size: 5 << 20 }).words_shadow();
+        assert_eq!(Config::parse_list(&list(&w[..10])), None);
+        // an older block describes no frame, which the miniport answers by refusing the frame buffer request
+        assert_eq!(Config::parse_list(&list(&Config::new(11, Lane::Through).words())).map(|c| c.shadow), Some(Shadow::NONE));
     }
 
     #[test]

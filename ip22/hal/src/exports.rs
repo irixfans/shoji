@@ -427,8 +427,14 @@ unsafe fn open_console(block: u32, board: Board, count_hz: u32) -> Option<Screen
         return Console::new(head, font, &mut *(&raw mut CELLS)).ok().map(Screen::Newport);
     }
     let n = loader::display_node_named(&mem, block, gr2::display::IDENTIFIER.as_bytes(), &mut cfg)?;
-    let (screen, files) = gr2::display::Config::parse_files_list(&cfg[..n])?;
-    let font = font::Font::parse(bytes, &mut *(&raw mut GLYPHS))?;
+    let Some((screen, files)) = gr2::display::Config::parse_files_list(&cfg[..n]) else {
+        express::say(&mut Mmio, format_args!("Express display node has no block with the files"));
+        return None;
+    };
+    let Some(font) = font::Font::parse(bytes, &mut *(&raw mut GLYPHS)) else {
+        express::say(&mut Mmio, format_args!("Express console font did not parse"));
+        return None;
+    };
     open_express(screen, files, font, board, count_hz).map(Screen::Express)
 }
 
@@ -447,7 +453,10 @@ static mut EXPRESS: Option<gr2::handover::Prepared<'static>> = None;
 /// refusal (no files, a board that does not answer or a bus error, a monitor or timing the files do not cover) leaves the screen
 /// dark and serial channel B as the only output.
 unsafe fn open_express(screen: gr2::display::Config, files: gr2::display::Files, font: font::Font<'static>, board: Board, count_hz: u32) -> Option<Console<'static, ExpressHead>> {
-    let mut bus = express::ExpressBus::new(Mmio, board, u64::from(screen.base), count_hz)?;
+    let Some(mut bus) = express::ExpressBus::new(Mmio, board, u64::from(screen.base), count_hz) else {
+        express::say(&mut Mmio, format_args!("Express board at {:#x} has no reset line on this machine", screen.base));
+        return None;
+    };
     let staged = gr2::handover::Staged {
         console_hq2: staged_bytes(files.console_hq2),
         console_ge7: staged_bytes(files.console_ge7),
@@ -457,12 +466,17 @@ unsafe fn open_express(screen: gr2::display::Config, files: gr2::display::Files,
     (*(&raw mut PROBE)).begin();
     let prepared = gr2::handover::Prepared::new(&mut bus, u64::from(screen.base), screen.width, screen.height, staged);
     if (*(&raw mut PROBE)).end() {
+        express::say(&mut Mmio, format_args!("bus error while probing the Express board"));
         return None;
     }
     *(&raw mut EXPRESS) = Some(prepared.ok()?);
     let p = (*(&raw const EXPRESS)).as_ref()?;
     let head = gr2::text::TextHead::new(bus, p.win, p.board, p.data());
-    Console::new(head, font, &mut *(&raw mut CELLS)).ok()
+    let console = Console::new(head, font, &mut *(&raw mut CELLS)).ok();
+    if console.is_none() {
+        express::say(&mut Mmio, format_args!("Express console not started"));
+    }
+    console
 }
 
 #[no_mangle]

@@ -16,6 +16,9 @@ re = 'board Octane \(IP30\), CPU R12000, RAM 255 MiB'
 re = 'VPro: rev 10, 128 MB, lane [A-Za-z0-9]+; started without microcode or timing tables'
 
 [[marker]]
+re = 'text-mode frame at 0x[0-9a-f]+, [0-9]+ MiB kept'
+
+[[marker]]
 re = 'no NT system on disk: running Setup from the CD'
 
 [[marker]]

@@ -93,7 +93,7 @@
 #          indy-serial (the Indy as indy-desktop, whose Setup installs sccser.sys: the driver's load-time loopback lines must be on the console, and SERIAL.BAT from the Run key moves a 4 KiB pattern file
 #                both ways over COM1, SCC channel A on a host socket (iris serial_socket_a), at 9600 and 38400 baud; not run)
 #          indigo2-serial (indy-serial on iris's indigo2_ip22 with ip22/setup-indigo2's answer set, whose tree lists the SCC's channels as the Indy's; not run)
-#          indigo2-gdi, indigo2-stop, indigo2-audio-install (indy-gdi-scene, indy-stop and indy-audio-install on iris's indigo2_ip22, on indigo2-setup's disk; not run)
+#          indigo2-gdi, indigo2-gl-scene, indigo2-restart, indigo2-stop, indigo2-audio-install (indy-gdi-scene, indy-gl-scene, indy-restart, indy-stop and indy-audio-install on iris's indigo2_ip22, on indigo2-setup's disk; not run)
 #          indigo2-sound (indy-audio on the disk indigo2-audio-install made: INSTALL_DISK=its disk/big.img; not run)
 #          indy-net, indigo2-net (the Indy, or the Indigo2 on iris's indigo2_ip22, as indy-desktop with seeq8003.sys from their Setup's [Network] section: NT's ping
 #          sends ten echoes to iris's NAT gateway, 192.168.0.1, from the Run box with its output on D:, which the run keeps and the host reads; not run)
@@ -199,6 +199,8 @@
 #   QEMU_O2    for the O2 checks: the same sgi-origami build as QEMU (0e2174a57e9 or later; the O2 is on trunk)
 #   IRIS       directory holding iris and mkvh, for indy-desktop (the iris branch indy/nt)
 #   EXPRESS_FILES  directory holding gr2hq2, gr2ge7, gr2t60 and gr2t72 as tools/ntsetup/irixfw MEDIA OUT VH cuts them, for indigo2-express-setup and indigo2-express-desktop
+#   GR2_BOARD  xz (default) or extreme: iris's Express board model for indigo2-express-setup and indigo2-express-desktop (the Setup disk's key covers it)
+#   GR2_TRACE  =1 for indigo2-express-setup: iris writes its annotated capture of the guest's FIFO words and what the board made of them to $out/gr2-fifo.trace (iris built with gputrace)
 #   INSTALLED  (retired) no check reads it: every check boots the disk its Setup check kept (see SETUP_DISKS), is refused with what it lacks, or boots INSTALL_DISK. The
 #              Magnum-made disk stays until the winnt32 oracle probe (docs/designs/oem-driver-install.md)
 #   SETUP_DISKS  where `setup_disk SETUP_CHECK HAL` keeps the disks the Setup checks make, one directory per check and key (default $WORK/setup-disks) with disk.raw,
@@ -350,6 +352,12 @@ install_check() {
 # the R10000 module's check is o2-prom-desktop with another module: its own check file, everything else the same
 toml=$check
 case $check in o2-r10000-prom-desktop) check=o2-prom-desktop; export DEVARC_O2_MODULE=r10000 ;; esac
+# o2-net-node is o2-net with the bench macenet, which ignores the PROM's eaddr, so only the node's address block can start the adapter
+node_only=""
+case $check in o2-net-node)
+  [ -n "${PROM_UNPACK:-}" ] || { echo "boot: o2-net-node needs the PROM route (PROM_UNPACK): the stand-alone stage writes no address block" >&2; exit 2; }
+  check=o2-net node_only=1 ;;
+esac
 # o2-prom-dualboot is o2-prom-desktop on the dual image with os_type=nt, after its other runs. The harness picks the byte order (APPROXIMATION, noted in the verdict).
 dualboot=""
 case $check in o2-prom-dualboot)
@@ -380,7 +388,7 @@ half_failed=""
 [ -z "$dualboot" ] || dualboot_halves
 # the Origin 300's return check is origin300-prom-desktop with a program that restarts it into IRIX and back (its own check file)
 return_check=""
-ostype_log=""
+ostype_log="" bench_run=""
 case $check in origin300-return) check=origin300-prom-desktop; return_check=1; ostype_log=1 ;; esac
 # fuel-head-e-isp is fuel-prom-desktop with the option card and the disk behind it that fuel-isp-setup installed for
 isp_card=""
@@ -413,6 +421,11 @@ bench_batch() { local f=$1; shift; { printf '%s\r\n' '@echo off' "$@"; } >"$f"; 
 nt_snapshot=,snapshot=on; [ -z "$ostype_log" ] || nt_snapshot=
 iso=/mirror/ftp.zx.net.nz/Media/Microsoft/NTWKS40A.iso
 export CTR_MOUNTS="-v $out:/o"
+# A bug check on the Origin and Onyx2 boards ends the run and leaves the guest's RAM in $out/stop-ram.raw (the faulting thread's stack is in it), because a
+# rare STOP 0xA or 0x3B is otherwise gone with the rerun. The checks that raise a STOP on purpose keep their own flow.
+case $check in
+origin200*|origin2000*|onyx2*|rad4-*) [ -n "$dump_check" ] || case $check in *-stop) ;; *) export DEVARC_STOP_DUMP="$out/stop-ram.raw" ;; esac ;;
+esac
 
 # the proof stage: after the desktop, System Properties and Windows NT Diagnostics (bootcheck proof). A check file with
 # [[proof]] screens has it; PROOF=0 leaves it out. The caller's secs and shotargs are extended here.
@@ -604,7 +617,7 @@ setup_inputs() {
   profile=$(setup_profile "$1") || return 1
   stage=$(eval "$profile"; echo "$stage")
   # the user's Express files are in the volume header of every run, so a different set is a different disk
-  [ "$1" != indigo2-express-setup ] || { express_files "$1" || return 1; extra=$(cd "$EXPRESS_FILES" && sha256sum gr2hq2 gr2ge7 gr2t60 gr2t72) || return 1; }
+  [ "$1" != indigo2-express-setup ] || { express_files "$1" || return 1; extra=$(cd "$EXPRESS_FILES" && sha256sum gr2hq2 gr2ge7 gr2t60 gr2t72) || return 1; extra="$extra"$'\n'"board $(express_board)" || return 1; }
   if [ "$1" = o2-prom-setup ]; then trees=(--tree ip32/prom --tree ip32/toolchain); extra=$(cd "$repo" && sha256sum tools/bootcheck/o2prom-image.sh) || return 1
     # SGI's firmware segment the image copies from is an input too
     [ -z "${PROM_UNPACK:-}" ] || extra="$extra"$'\n'"$(sha256sum "$PROM_UNPACK/segments/firmware.bin")" || return 1
@@ -714,13 +727,20 @@ express_files() {
     [ -f "$EXPRESS_FILES/$f" ] || { echo "boot: $1: $EXPRESS_FILES/$f is missing (irixfw names the file it could not cut)" >&2; return 2; }
   done
 }
+# The iris board model the Express checks put in the graphics slot: GR2_BOARD, xz (two geometry engines, the default) or extreme (eight). Prints it, or refuses.
+express_board() {
+  case ${GR2_BOARD:-xz} in
+  xz|extreme) echo "${GR2_BOARD:-xz}" ;;
+  *) echo "boot: GR2_BOARD is xz or extreme, not '$GR2_BOARD'" >&2; return 2 ;;
+  esac
+}
 # `ip22_ip32_setup_for CHECK` sets $setup_check as ip27_setup_for does, for an Indy, Indigo2 or O2 check, and leaves it empty for an audio check that boots
 # INSTALL_DISK (the disk an audio-install check left, with its provenance.toml beside it). A check no Setup disk fits is refused with what is missing.
 ip22_ip32_setup_for() {
   local want="" why=""
   case $1 in
   indy-desktop|indy-prom-desktop|indy-serial|indy-net|indy-restart|indy-gdi-scene|indy-gl-scene|indy-stop|indy-audio-install) want=indy-setup ;;
-  indigo2-desktop|indigo2-prom-desktop|indigo2-net|indigo2-serial|indigo2-gdi|indigo2-stop|indigo2-audio-install) want=indigo2-setup ;;
+  indigo2-desktop|indigo2-prom-desktop|indigo2-net|indigo2-serial|indigo2-restart|indigo2-gdi|indigo2-gl-scene|indigo2-stop|indigo2-audio-install) want=indigo2-setup ;;
   indigo2-express-desktop) want=indigo2-express-setup ;;
   o2-desktop|o2-prom-desktop|o2-audio-install|o2-gdi-scene-8|o2-stop|o2-net|o2-serial) want=o2-setup ;;
   o2-gdi-scene-16) want=o2-16-setup ;;
@@ -1011,9 +1031,9 @@ case $check in origin350-prom-stage|origin350-prom-boot|origin350-prom-desktop|o
     "${netns[@]}" python3 "$repo/devarc/run-qemu.py" ip35prom "$QEMU" "$out/stores/node0-flash.raw" - "$out/serial.log" ${SECS:-$secs} R16000
   [ -z "$peer" ] || { kill "$peer" 2>/dev/null || :; wait "$peer" 2>/dev/null || :; shotargs="$shotargs --blob com1=$out/b.rx --blob trace=$out/trace.txt"; }
   if [ -n "$net_check" ]; then
-    LC_ALL=C grep -a -o 'Reply from 10\.77\.0\.1: bytes=32 time[<=][0-9]*ms TTL=[0-9]*' "$out/disk/big.img" >"$out/guest-ping.txt" || :
-    LC_ALL=C grep -a -o 'Reply from 10\.77\.0\.1: bytes=1400 time[<=][0-9]*ms TTL=[0-9]*' "$out/disk/big.img" >"$out/guest-ping1400.txt" || :
-    LC_ALL=C grep -a -o -e 'Description[ .]*: Broadcom BCM5701 Gigabit Ethernet' -e 'IP Address[ .]*: 10\.77\.0\.2' "$out/disk/big.img" >"$out/guest-ipconfig.txt" || :
+    LC_ALL=C grep -a -o 'Reply from 10\.77\.1\.1: bytes=32 time[<=][0-9]*ms TTL=[0-9]*' "$out/disk/big.img" >"$out/guest-ping.txt" || :
+    LC_ALL=C grep -a -o 'Reply from 10\.77\.1\.1: bytes=1400 time[<=][0-9]*ms TTL=[0-9]*' "$out/disk/big.img" >"$out/guest-ping1400.txt" || :
+    LC_ALL=C grep -a -o -e 'Description[ .]*: Broadcom BCM5701 Gigabit Ethernet' -e 'IP Address[ .]*: 10\.77\.1\.2' "$out/disk/big.img" >"$out/guest-ipconfig.txt" || :
     "$here/bootcheck" pcap "$out/net.pcap" --guest 192.0.2.1 --host 192.0.2.1 --count 10 | tee "$out/pcap.txt"
   fi
   audio_rc=0
@@ -1033,11 +1053,14 @@ if [ $check = indy-setup ] || [ $check = indigo2-setup ] || [ $check = indigo2-e
   # indigo2-express-setup puts iris's Express board in the graphics slot instead: the HAL's text head starts it from the user's files in the volume header
   # (EXPRESS_FILES) and gr2.sys and gr2.dll are the installed display.
   : "${IRIS:?}"
-  oem_files="$BUILD/drivers/wd33c93.sys $BUILD/drivers/newport.sys $BUILD/drivers/newport.dll" display=newport
+  oem_files="$BUILD/drivers/wd33c93.sys $BUILD/drivers/newport.sys $BUILD/drivers/newport.dll" display=newport gr2_trace=
   if [ $check = indigo2-express-setup ]; then
     express_files $check || exit 2
     oem_files="$BUILD/drivers/wd33c93.sys $BUILD/drivers/gr2.sys $BUILD/drivers/gr2.dll" display=gr2
-    export DEVARC_GRAPHICS=xz
+    DEVARC_GRAPHICS=$(express_board) || exit 2; export DEVARC_GRAPHICS
+    # GR2_TRACE=1: iris's annotated capture of every word the guest writes to the FIFO and what the board made of it, from the first second
+    # (an iris built with gputrace; the file is $out/gr2-fifo.trace)
+    gr2_trace=${GR2_TRACE:+$out/gr2-fifo.trace}
   fi
   [ "${STAGE:-devarc}" = devarc ] && [ "${RAMDISK:-0}" = 0 ] || { echo "boot: $check reads its disk through devarc (no RAMDISK)" >&2; exit 2; }
   eval "$(setup_profile $check)"
@@ -1055,7 +1078,7 @@ if [ $check = indy-setup ] || [ $check = indigo2-setup ] || [ $check = indigo2-e
   secs=${SECS:-4200}
   DEVARC_SCRIPT="gate $(gate install-done) $secs|shot $out/install-done.png|key ret|gate $(gate begin-logon) $secs|key ctrl-alt-delete|gate $(gate logon-dialog) 300|shot $out/logon-dialog.png|key ret|gate $(gate desktop) 900|shot $out/desktop.png${DEVARC_SCRIPT:+|$DEVARC_SCRIPT}"
   export DEVARC_SCRIPT
-  DEVARC_IRIS_MACHINE=$machine DEVARC_KEEP_DISK=1 DEVARC_RAM=0 DEVARC_OUT=$out/devarc DISK=$out/disk DEVARC_CDROM=$out/media/setup.iso DEVARC_SHOT=$out/logon.png DEVARC_AFTER=1 DEVARC_MON="wait 1" \
+  DEVARC_IRIS_MACHINE=$machine DEVARC_KEEP_DISK=1 DEVARC_RAM=0 DEVARC_OUT=$out/devarc DISK=$out/disk DEVARC_CDROM=$out/media/setup.iso DEVARC_SHOT=$out/logon.png DEVARC_AFTER=1 DEVARC_MON="wait 1${gr2_trace:+;gr2 trace $gr2_trace hq,cpu}" \
     sh "$repo/ip22/run-iris.sh" "$BUILD/hals/ip22.dll" "$out/serial.log" $secs
   # shellcheck disable=SC2086
   "$here/bootcheck" verify "$here/checks/$toml.toml" --log "$out/serial.log" $shotargs
@@ -1164,7 +1187,7 @@ indy-desktop|indy-serial|indy-net|indy-restart|indy-gdi-scene|indy-gl-scene|indy
 indy-audio-install) port=ip22 features=",newport" install=1 ;;
 indigo2-audio-install) port=ip22 features=",newport,indigo2" iris_machine=indigo2_ip22 install=1 ;;
 indigo2-sound) port=ip22 features=",newport,indigo2" iris_machine=indigo2_ip22 ;;
-indigo2-desktop|indigo2-prom-desktop|indigo2-net|indigo2-serial|indigo2-gdi|indigo2-stop) port=ip22 features=",newport,indigo2" iris_machine=indigo2_ip22 ;;
+indigo2-desktop|indigo2-prom-desktop|indigo2-net|indigo2-serial|indigo2-restart|indigo2-gdi|indigo2-gl-scene|indigo2-stop) port=ip22 features=",newport,indigo2" iris_machine=indigo2_ip22 ;;
 indigo2-express-desktop) port=ip22 features=",gr2,indigo2" iris_machine=indigo2_ip22 express=1 ;;
 o2-ntdll) port=ip32 ;;
 o2-desktop) port=ip32 ;;
@@ -1277,15 +1300,15 @@ elif [ -n "$setup_check" ]; then
     origin200-gdi-scene|origin2000-rad4-gdi-scene|origin2000-impact-gdi-scene|onyx2-kona-gdi-scene) bench=gdiscene.exe ;;
     origin2000-impact-stop|onyx2-kona-stop) bench="stopdesk.exe ack" ;;
     # the O2's scene and stop checks: the program of their display's check, and the OpenGL ICD beside glscene.exe on D:
-    o2-gdi-scene-8|o2-gdi-scene-16|o2-gdi-scene-32) bench=gdiscene.exe ;;
+    o2-gdi-scene-8|o2-gdi-scene-16|o2-gdi-scene-32) bench=gdiscene.exe; bench_display=crime ;;
     o2-stop) bench="stopdesk.exe ack" ;;
-    o2-gl-scene|o2-gl-tri) bench=glscene.exe; [ $check = o2-gl-scene ] || bench="glscene.exe tri"; cp "$BUILD/drivers/crimegl.dll" "$out/"; files=/o/crimegl.dll ;;
+    o2-gl-scene|o2-gl-tri) bench=glscene.exe; bench_display=crime; [ $check = o2-gl-scene ] || bench="glscene.exe tri"; cp "$BUILD/drivers/crimegl-bench.dll" "$out/crimegl.dll"; files=/o/crimegl.dll ;;
     origin2000-impact-gl-scene) bench=glscene.exe; cp "$BUILD/drivers/mgrasgl.dll" "$out/"; files=/o/mgrasgl.dll ;;
     # the Indy's programs: the scene and stop ones hold each step for the host's Ctrl (`ack`); envtest runs at every logon and the batch file appends its lines to D:\ENVTEST.LOG
-    indy-gdi-scene|indigo2-gdi) bench="gdiscene.exe ack"; bench_display=1 ;;
+    indy-gdi-scene|indigo2-gdi) bench="gdiscene.exe ack"; bench_display=newport ;;
     indy-stop|indigo2-stop) bench="stopdesk.exe ${STOP_BUSY:+busy }ack" ;;
-    indy-gl-scene) bench=glscene.exe; bench_display=1; cp "$BUILD/drivers/newptgl-bench.dll" "$out/newptgl.dll"; files=/o/newptgl.dll ;;
-    indy-restart) bench='envtest.exe >>D:\ENVTEST.LOG' ;;
+    indy-gl-scene|indigo2-gl-scene) bench=glscene.exe; bench_display=newport; cp "$BUILD/drivers/newptgl-bench.dll" "$out/newptgl.dll"; files=/o/newptgl.dll ;;
+    indy-restart|indigo2-restart) bench='envtest.exe >>D:\ENVTEST.LOG' ;;
     # no driver is installed here: D: holds an OEM driver disk (oemsetup.inf, the files, a tag file) for the Multimedia applet's Add button
     o2-audio-install) audio_install_disk maceaud; files=$audio_files ;;
     indy-audio-install|indigo2-audio-install) audio_install_disk hal2; files=$audio_files ;;
@@ -1305,7 +1328,15 @@ elif [ -n "$setup_check" ]; then
       bench_batch "$out/BENCH.BAT" 'D:\SERIAL.BAT'; batch=1; files="/o/PAT.BIN /o/SERIAL.BAT" ;;
     esac
     if [ -n "$bench" ]; then
-      bench_batch "$out/BENCH.BAT" "D:\\${bench}"; batch=1
+      case $check in
+      # the batch notes that the Run value started it and that the program came back, in D:\BENCHRUN.LOG, which the check reads off the kept disk: a scene that never shows
+      # is then either a batch that never ran or a program that ran and did not draw
+      origin200-gdi-scene|origin2000-rad4-gdi-scene)
+        bench_run=1; export DISK_SNAPSHOT=off
+        bench_batch "$out/BENCH.BAT" 'echo started>>D:\BENCHRUN.LOG' "D:\\${bench}" 'echo returned>>D:\BENCHRUN.LOG' ;;
+      *) bench_batch "$out/BENCH.BAT" "D:\\${bench}" ;;
+      esac
+      batch=1
       cp "$BUILD/tests/${bench%% *}" "$out/"; files="$files /o/${bench%% *}"
     fi
   fi
@@ -1313,8 +1344,13 @@ elif [ -n "$setup_check" ]; then
   if [ -n "${bench_display:-}" ]; then
     # the counters come from the display driver's test hooks, which the ship build leaves out: the bench pair goes over the installed files under their names
     mkdir -p "$out/bench-display"
-    cp "$BUILD/drivers/newport-bench.sys" "$out/bench-display/newport.sys" && cp "$BUILD/drivers/newport-bench.dll" "$out/bench-display/newport.dll" || exit 1
-    ctr sh -c "MTOOLS_SKIP_CHECK=1 mcopy -o -i /o/disk/big.img@@$(d_offset) /o/bench-display/newport.sys ::/WINNT/SYSTEM32/DRIVERS/ && MTOOLS_SKIP_CHECK=1 mcopy -o -i /o/disk/big.img@@$(d_offset) /o/bench-display/newport.dll ::/WINNT/SYSTEM32/" >>"$out/bench.log" 2>&1 || { tail -20 "$out/bench.log"; exit 1; }
+    cp "$BUILD/drivers/$bench_display-bench.sys" "$out/bench-display/$bench_display.sys" && cp "$BUILD/drivers/$bench_display-bench.dll" "$out/bench-display/$bench_display.dll" || exit 1
+    ctr sh -c "MTOOLS_SKIP_CHECK=1 mcopy -o -i /o/disk/big.img@@$(d_offset) /o/bench-display/$bench_display.sys ::/WINNT/SYSTEM32/DRIVERS/ && MTOOLS_SKIP_CHECK=1 mcopy -o -i /o/disk/big.img@@$(d_offset) /o/bench-display/$bench_display.dll ::/WINNT/SYSTEM32/" >>"$out/bench.log" 2>&1 || { tail -20 "$out/bench.log"; exit 1; }
+  fi
+  if [ -n "$node_only" ]; then
+    mkdir -p "$out/bench-display"
+    cp "$BUILD/drivers/macenet-bench.sys" "$out/bench-display/macenet.sys" || exit 1
+    ctr sh -c "MTOOLS_SKIP_CHECK=1 mcopy -o -i /o/disk/big.img@@$(d_offset) /o/bench-display/macenet.sys ::/WINNT/SYSTEM32/DRIVERS/" >>"$out/bench.log" 2>&1 || { tail -20 "$out/bench.log"; exit 1; }
   fi
   if [ -n "$isp_card" ]; then
     # the option card's disk takes volume letters ahead of the system disk's when its driver starts first, so the batch file lives in %SystemRoot%, lists every drive there,
@@ -1670,13 +1706,16 @@ elif [ $port = ip27 ]; then
   if [ -n "$os_type_check" ]; then
     # the Run value starts the tool after each logon. The restart brings the logon again, so the keys are sent for both boots, and the run ends a minute after the
     # second one (the batch has read the byte and NT has written its log). The disk is kept (no snapshot) to read D:\OSTYPE.LOG from it
-    secs=${SECS:-1800} STOP_AFTER=60
-    shots="" shotargs=""
+    # two boots and the restart between them do not fit the single boot's 900 s on a loaded host. The desktop is not shot (the first boot restarts before it can
+    # match); each boot's logon dialog is, so a run that stops short shows which boot it reached
+    secs=${SECS:-3000} STOP_AFTER=60
+    shots="120:$out/logon.ppm,151@$(gate logon-dialog):$out/logon-dialog.ppm,155@$(gate logon-dialog):$out/logon-dialog-2.ppm"
+    shotargs="--shot logon-dialog=$out/logon-dialog.ppm --shot logon-dialog-2=$out/logon-dialog-2.ppm"
     keys="$keys|154@$(gate begin-logon):sendkey ctrl-alt-delete|156@$(gate logon-dialog):sendkey ret"
     export DISK_SNAPSHOT=off
   fi
   case $check in origin200-gdi-scene|origin2000-rad4-gdi-scene)
-    # stock framebuf.dll under gdiscene.exe, which starts at logon and draws a white bar when the scene is done. The model has no
+    # gdiscene.exe under the installed rad4disp.dll, which starts at logon and draws a white bar when the scene is done. The model has no
     # access counter, so QEMU's own memory_region_ops trace goes through a fifo to bar2rle, which keeps the RAD4's BAR2 accesses as runs
     secs=${SECS:-3000}
     shots="$shots,154@$(gate scene-done):$out/scene.ppm"
@@ -1746,7 +1785,7 @@ else
     after=${BOOT_SCREEN%% *}
     keys="${pre}wait $((150 - prev));$keys"
   fi
-  if [ $check = indy-restart ]; then
+  if [ $check = indy-restart ] || [ $check = indigo2-restart ]; then
     # Ctrl+Esc opens the Start menu, U picks Shut Down, Alt+R the restart choice, Enter answers Yes; the second boot
     # is given 150 s to reach its logon screen, as the first is
     secs=720
@@ -1772,7 +1811,7 @@ else
     python3 "$here/serialtest" peer "$out" $((secs + 60)) a &
     peer=$!
   fi
-  if [ $check = indy-gl-scene ]; then
+  if [ $check = indy-gl-scene ] || [ $check = indigo2-gl-scene ]; then
     # glscene.exe starts at logon, registers the ICD, draws its scene in a window at (100, 100) and then a white bar above the
     # taskbar; the screen is saved at the bar and a minute later the HAL prints the counts, which takes the screen.
     secs=${SECS:-1800} until='gl geometry'
@@ -1818,12 +1857,12 @@ else
     keys="$keys;$(sed -e '/^#/d' -e '/^$/d' -e "s|^shot \(.*\)|shot $out/\1.png|" "$here/indy-audio-install.script" | paste -sd';')"
     export DEVARC_AUDIO=$out/audio.dump DEVARC_KEEP_DISK=1
   fi
-  if [ $check = indy-restart ]; then
+  if [ $check = indy-restart ] || [ $check = indigo2-restart ]; then
     shotargs="$shotargs --shot restart-logon-dialog=$out/restart-logon-dialog.png --shot restart-desktop=$out/restart-desktop.png --blob envtest=$out/envtest.log"
     export DEVARC_KEEP_DISK=1
   fi
   proof_stage
-  [ -z "${express:-}" ] || export DEVARC_GRAPHICS=xz
+  [ -z "${express:-}" ] || { DEVARC_GRAPHICS=$(express_board) || exit 2; export DEVARC_GRAPHICS; }
   DEVARC_IRIS_MACHINE=${iris_machine:-indy_ip24} DEVARC_RAM=$ramdisk DEVARC_OUT=$out/devarc DISK=$out/disk DEVARC_SHOT=$out/logon.png DEVARC_AFTER=$after DEVARC_MON="$keys" DEVARC_UNTIL="$until" \
     sh "$repo/ip22/run-iris.sh" "$out/hal.dll" "$out/serial.log" $secs
   if [ -n "$peer" ]; then
@@ -1846,8 +1885,8 @@ failed=
 [ "${audio_rc:-0}" = 0 ] || failed="--failed audio"
 if { [ $port = ip30 ] && [ "$serial" = net ]; } || [ -n "$net_ip35" ]; then
   # what NT's ping and ipconfig left on D:, and the capture's count of echoes answered each way (the Origin 350's way; the Origin 300 and the Fuel too).
-  # The Octane's answer sets use 10.77.1.x (NT's TCP/IP setup refuses a zero octet), the Origin 300 family's still 10.77.0.x.
-  net=0; [ $port != ip30 ] || net=1
+  # The answer sets use 10.77.1.x: NT's TCP/IP setup refuses a zero octet.
+  net=1
   LC_ALL=C grep -a -o "Reply from 10\\.77\\.$net\\.1: bytes=32 time[<=][0-9]*ms TTL=[0-9]*" "$out/disk/big.img" >"$out/guest-ping.txt" || :
   LC_ALL=C grep -a -o "Reply from 10\\.77\\.$net\\.1: bytes=1400 time[<=][0-9]*ms TTL=[0-9]*" "$out/disk/big.img" >"$out/guest-ping1400.txt" || :
   LC_ALL=C grep -a -o -e 'Description[ .]*: SGI IOC3 Ethernet' -e "IP Address[ .]*: 10\\.77\\.$net\\.2" "$out/disk/big.img" >"$out/guest-ipconfig.txt" || :
@@ -1869,10 +1908,16 @@ if [ $check = indy-net ] || [ $check = indigo2-net ]; then
   echo "guest PING.LOG:"; cat "$out/guest-ping.txt"
   shotargs="$shotargs --blob guest=$out/guest-ping.txt"
 fi
-if [ $check = indy-restart ]; then
+if [ $check = indy-restart ] || [ $check = indigo2-restart ]; then
   # what envtest.exe printed at each logon (the run kept the disk)
   ctr sh -c "MTOOLS_SKIP_CHECK=1 mtype -i /o/disk/big.img@@$(d_offset) ::/ENVTEST.LOG" >"$out/envtest.log" 2>&1 || :
   echo "guest ENVTEST.LOG:"; cat "$out/envtest.log"
+fi
+if [ -n "$bench_run" ]; then
+  # what the bench batch wrote on D: (the run kept the disk)
+  ctr sh -c "MTOOLS_SKIP_CHECK=1 mtype -i /o/disk/big.img@@$(d_offset) ::/BENCHRUN.LOG" >"$out/benchrun.log" 2>&1 || :
+  echo "guest BENCHRUN.LOG:"; cat "$out/benchrun.log"
+  shotargs="$shotargs --blob benchrun=$out/benchrun.log"
 fi
 if [ -n "$os_type_check" ]; then
   # the Timekeeper file the run kept, as a big-endian PROM would read it: the byte the tool set and the checksum the PROM checks

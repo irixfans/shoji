@@ -17,6 +17,7 @@ dependencies = [
 name = "bridge"
 version = "0.0.0"
 dependencies = [
+ "bedrock",
  "hub",
  "mips-cpu",
  "mmio",
@@ -62,6 +63,7 @@ dependencies = [
  "pic",
  "qlogic-isp",
  "rad4",
+ "shadow-refresh",
  "wd33c93",
  "z85c30",
 ]
@@ -141,6 +143,7 @@ dependencies = [
  "hal-display",
  "kona-defs",
  "mmio",
+ "shadow-refresh",
 ]
 
 [[package]]
@@ -171,6 +174,7 @@ dependencies = [
  "hal-display",
  "mgras-defs",
  "mmio",
+ "shadow-refresh",
 ]
 
 [[package]]
@@ -215,6 +219,7 @@ dependencies = [
  "hal-display",
  "mmio",
  "odsy-defs",
+ "shadow-refresh",
 ]
 
 [[package]]
@@ -244,6 +249,13 @@ dependencies = [
  "gdi-core",
  "hal-display",
  "mmio",
+]
+
+[[package]]
+name = "shadow-refresh"
+version = "0.0.0"
+dependencies = [
+ "gdi-core",
 ]
 
 [[package]]

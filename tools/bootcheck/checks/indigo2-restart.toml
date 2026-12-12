@@ -1,0 +1,54 @@
+name = "indigo2-restart"
+about = """Not run yet. Indigo2 (iris indigo2_ip22, R4400SC, Newport) as indy-restart, on the disk indigo2-setup made. `envtest.exe`, a Win32 console program that the bench INF's Run value starts through `D:\\BENCH.BAT` at each logon, sets the boot variable NTENVTEST through the kernel's system-environment calls (the HAL writes the stage's NT block) and appends what it did to `D:\\ENVTEST.LOG`, which the check reads off the kept disk. The run picks Start > Shut Down > Restart, and the second boot comes back through the PROM's hook to the logon dialog and the desktop, where the program's second logon reads the variable still set. `indigo2-setup`'s own two restarts already go through the same HAL and PROM hook on iris's Indigo2; what this adds is the variable surviving the restart. No Indigo2 run of it yet, and the crops are indigo2-desktop's, which are the Indy's. No stock Microsoft file is replaced."""
+run = "IRIS=.../iris-dir tools/bootcheck/boot indigo2-restart"
+
+# first boot: the variable is not in the seed
+[[marker]]
+re = '\[ip22\] environment seeded from the volume-header disk'
+
+[[marker]]
+re = 'board Indigo2 \(IP22\), CPU R4400'
+
+[[marker]]
+re = 'Windigo2 HAL \(IP22 Indigo2\): MC rev [0-9]+, IOC [0-9.]+, R4400SC, Count [0-9]+ Hz'
+
+[[marker]]
+re = 'Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381'
+
+# NT's restart: the HAL's note, then the stage starts again with the NT block and not the seed
+[[marker]]
+re = 'Windy HAL: restarting, routine [23]'
+
+[[marker]]
+re = '\[ip22\] environment restored from the NT block'
+
+[[marker]]
+re = 'Windigo2 HAL \(IP22 Indigo2\): MC rev [0-9]+, IOC [0-9.]+, R4400SC, Count [0-9]+ Hz'
+
+[[marker]]
+re = 'Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381'
+
+# what envtest.exe printed, from D:\ENVTEST.LOG: the first logon finds the variable absent, sets it and reads it back; the second boot's logon finds it set
+[[blob]]
+name = "envtest"
+re = 'ENVTEST: NTENVTEST absent \(query [0-9a-f]{8}, privilege 00000000\)\s+ENVTEST: set NTENVTEST=shoji-1 status 00000000\s+ENVTEST: read back NTENVTEST=shoji-1\s+ENVTEST: NTENVTEST=shoji-1\s*$'
+
+[[screen]]
+shot = "logon-dialog"
+crop = [448, 270, 384, 100]
+sha256 = "a8a992a8463d0b01e2ee49e413ce8eb0c7d9e8d398adb5f2917f3b50e9ddabe0"
+
+[[screen]]
+shot = "desktop"
+crop = [0, 997, 58, 27]
+sha256 = "9dd29190eb2986ca434ebd28df85dc8e0c327ed38a2745f28c71b8a2c5619624"
+
+[[screen]]
+shot = "restart-logon-dialog"
+crop = [448, 270, 384, 100]
+sha256 = "a8a992a8463d0b01e2ee49e413ce8eb0c7d9e8d398adb5f2917f3b50e9ddabe0"
+
+[[screen]]
+shot = "restart-desktop"
+crop = [0, 997, 58, 27]
+sha256 = "9dd29190eb2986ca434ebd28df85dc8e0c327ed38a2745f28c71b8a2c5619624"

@@ -65,10 +65,8 @@ Clock bytes, VC1 timing images and the microcode come from the user's media thro
   timing file's adjustment; that the pointer's y is top-origin in a 1024-line space, with a short CRT picture in the bottom rows, is a
   reading of the kernel's constants (inferred). The probe refuses a panel, so only the CRT picture is reachable. A screen under 1026 wide
   has no cursor.
-- Whether the top bit of a `DRAWCHAR` row word is the leftmost pixel is inferred from the PROM banner, and the console tokens' bottom-origin
-  y from NetBSD and the kernel's constants; neither has been seen on a board.
-- Word stores and the status read go through the probed lane rule like the narrow ports. Whether word accesses need it at all is the same
-  open question as GR2-9 (the design reads them as byte-order neutral, which `Lane::Through` is).
+- `DRAWCHAR` and the origin (gr2 `platforms/express/pipeline.md`, "DRAWCHAR row words"): the words sent are established from the PROM and kernel text-port routines (a halfword a row zero-extended, two as `first << 16 | second`, 18 row words after six header words, the count word saying how many count, the first row word the glyph's bottom row). That the board draws the top bit as the leftmost pixel and the first row at the bottom is a software expectation from the PROM banner reading upright only that way (inferred); the kernel's text port sends one halfword a row and a wider glyph in 16-pixel columns, which is what the head sends for an 8-pixel cell. The console tokens' bottom-origin y is from NetBSD and the kernel's constants (inferred). Neither has been seen on a board.
+- Word stores (the FIFO's tokens and the microcode loads) and the status read carry the same value in both byte orders; only the byte and half-word ports follow the probed lane rule (`Fifo` takes no lane). That word accesses are neutral is inferred (design table, host contract 12).
 - The token catalogue is hand-written for the two tokens used, not generated (request GR2-10).
 - No emulator boots NT with this board (iris's xz model is in bring-up), so the head is code-complete with host tests only. The board model
   in the tests is ours, built from the gr2 pages, and shows nothing about the hardware.

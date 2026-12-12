@@ -29,7 +29,7 @@ impl<'a, B: Bus> TextHead<'a, B> {
     /// `win` is the window where `bus` reaches the board, with the lane rule the probe found; `board` is what `probe`
     /// returned and `data` the user's timing file and console images ([`text_start`]).
     pub fn new(bus: B, win: Window, board: Board, data: Data<'a>) -> Self {
-        TextHead { bus, win, board, data, fifo: Fifo::new(win.base, win.lane), batch: [Cmd::NONE; BATCH], queued: 0 }
+        TextHead { bus, win, board, data, fifo: Fifo::new(win.base), batch: [Cmd::NONE; BATCH], queued: 0 }
     }
 
     #[cfg(test)]
@@ -48,7 +48,13 @@ impl<'a, B: Bus> TextHead<'a, B> {
 
     fn flush(&mut self) -> Result<(), Fault> {
         let n = core::mem::take(&mut self.queued);
-        self.fifo.send(&mut self.bus, &self.batch[..n]).map_err(|_| Fault)
+        self.fifo.send(&mut self.bus, &self.batch[..n]).map_err(|e| {
+            // a dead FIFO fails every later draw the same way: say it once, when it dies
+            if e != cmd_core::Error::Dead {
+                self.bus.note(format_args!("Express FIFO stopped: {e:?}"));
+            }
+            Fault
+        })
     }
 
     /// Queues the box of `colour` at (`x`, `y`), `w` by `h` from the top; an empty box draws nothing and lines past the
@@ -67,7 +73,10 @@ impl<'a, B: Bus> TextHead<'a, B> {
 
     /// One palette entry of the text page.
     fn set_colour(&mut self, n: u8, c: Rgb) -> Result<(), Fault> {
-        palette::load(&self.win, &mut self.bus, n as usize, [[c.0, c.1, c.2]].into_iter()).map_err(|_| Fault)
+        palette::load(&self.win, &mut self.bus, n as usize, [[c.0, c.1, c.2]].into_iter()).map_err(|e| {
+            self.bus.note(format_args!("Express colour table write failed: {e:?}"));
+            Fault
+        })
     }
 }
 
@@ -78,9 +87,12 @@ impl<B: Bus> Head for TextHead<'_, B> {
 
     /// The text start empties the colour table past entry 255, so the two colours are written after it.
     fn reset(&mut self, back: Rgb, fore: Rgb) -> Result<(), Fault> {
-        text_start(&self.win, &mut self.bus, &self.board, &self.data).map_err(|_| Fault)?;
+        text_start(&self.win, &mut self.bus, &self.board, &self.data).map_err(|e| {
+            self.bus.note(format_args!("Express text start failed: {e:?}"));
+            Fault
+        })?;
         // a reset empties the FIFO, so the writer's dead mark and counts start over
-        self.fifo = Fifo::new(self.win.base, self.win.lane);
+        self.fifo = Fifo::new(self.win.base);
         self.queued = 0;
         self.set_colour(BACK, back)?;
         self.set_colour(FORE, fore)?;
@@ -169,6 +181,7 @@ mod tests {
         boxes: Vec<[u32; 4]>,
         /// Every `DRAWCHAR` as its 25 words, with the position it drew at.
         chars: Vec<((u32, u32), Vec<u32>)>,
+        notes: Vec<std::string::String>,
     }
 
     impl Rig {
@@ -178,7 +191,7 @@ mod tests {
         }
 
         fn new() -> Self {
-            Rig { store: Store::default(), fb: std::vec![7; W * H], colour: 0, pending: (0, Vec::new()), at: (0, 0), count: 0, stuck: None, overflowed: false, stores: 0, addr: [0; 2], rgb: Vec::new(), clut: BTreeMap::new(), resets: 0, boxes: Vec::new(), chars: Vec::new() }
+            Rig { store: Store::default(), fb: std::vec![7; W * H], colour: 0, pending: (0, Vec::new()), at: (0, 0), count: 0, stuck: None, overflowed: false, stores: 0, addr: [0; 2], rgb: Vec::new(), clut: BTreeMap::new(), resets: 0, boxes: Vec::new(), chars: Vec::new(), notes: Vec::new() }
         }
     }
 
@@ -263,6 +276,9 @@ mod tests {
             self.count = 0;
         }
         fn retrace_latch_pulse(&mut self) {}
+        fn note(&mut self, why: core::fmt::Arguments<'_>) {
+            self.notes.push(std::format!("{why}"));
+        }
     }
 
     fn images() -> (Vec<u8>, Vec<u8>) {
@@ -447,5 +463,19 @@ mod tests {
         assert_eq!(h.reset(BLUE, WHITE), Err(Fault));
         assert_eq!(h.bus.stores, 0);
         assert_eq!(h.copy_up(0, 8, 16, 8), Ok(false));
+        assert_eq!(h.bus().notes, ["Express text start failed: Clock { len: 17 }"]);
+    }
+
+    #[test]
+    fn a_fifo_that_stops_is_reported_once_and_not_again_for_every_later_draw() {
+        let (hr, gr) = images();
+        let (hq, ge) = (Image::parse(Kind::Hq2, &hr).unwrap(), Image::parse(Kind::Ge7, &gr).unwrap());
+        let mut h = head(Rig::new(), &hq, &ge, &CLOCK7_60, 4);
+        h.reset(BLUE, WHITE).unwrap();
+        assert!(h.bus().notes.is_empty());
+        h.bus.stuck = Some(63);
+        assert_eq!(h.fill(0, 0, 2, 2), Err(Fault));
+        assert_eq!(h.fill(0, 0, 2, 2), Err(Fault));
+        assert_eq!(h.bus().notes, ["Express FIFO stopped: Timeout"]);
     }
 }

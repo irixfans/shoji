@@ -16,6 +16,7 @@ mmio = { path = "../mmio" }
 hub = { path = "../hub" }
 mips-cpu = { path = "../mips-cpu" }
 pic = { path = "../pic" }
+bedrock = { path = "../bedrock" }
 
 [dev-dependencies]
 mmio = { path = "../mmio", features = ["rec"] }

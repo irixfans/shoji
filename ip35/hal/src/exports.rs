@@ -265,7 +265,7 @@ pub unsafe extern "C" fn HalInitSystem(phase: u32, loader_block: *mut c_void) ->
         // every processor runs phase 1: the first reserves the range, each writes its own entry
         if s.small.is_none() {
             let widget = bedrock::widget_base(s.platform.bridge_widget);
-            // a PIC card's BAR no device window holds goes through a Bedrock big window and the fourth wired page
+            // a card's BAR no device window holds goes through a Bedrock big window and the fourth wired page
             if s.platform.board.is_pic() {
                 let pics = s.platform.pics();
                 for bus in 0..pics.buses() {
@@ -278,6 +278,10 @@ pub unsafe extern "C" fn HalInitSystem(phase: u32, loader_block: *mut c_void) ->
                     }
                 }
                 trace!("HAL: big BAR {:x?} on bus {}\n", s.big, s.big_bus);
+            } else if let Some(head_e) = s.platform.bus_slots(0) {
+                // an XBridge board's option head: the same route through the XBridge's 32-bit memory alias
+                s.big = at_high(|| bridge::xbig::plan(&mut b, &head_e, 0, &mut s.big_windows));
+                trace!("HAL: big BAR {:x?} on bus 0\n", s.big);
             }
             match wired::reserve_pairs(&mut PtePool, widget, if s.vpro.is_some() || s.big.is_some() { 2 } else { 1 }) {
                 Some(va) => {

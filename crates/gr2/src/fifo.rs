@@ -1,27 +1,17 @@
 //! The FIFO writer: waits on the HQ2 status word's count, then bursts whole commands in what fits.
 //! It is `cmd-core`'s poll-then-burst with each command's own address, since a token's address is its slot.
 use crate::token::{Cmd, DATA_PORT};
-use cmd_core::{Accounting, Error, Flow, LaneRule, Stall, Wait};
+use cmd_core::{Accounting, Error, Flow, Stall, Wait};
 use gr2_defs::hq2::{self, status};
-use mmio::{Io, Lane};
-
-/// Word stores through the rule the lane probe found. Whether word stores follow the narrow ports' rule is
-/// open (request GR2-9): the design reads them as the same in both byte orders.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Rule(pub Lane);
-
-impl LaneRule for Rule {
-    fn store32<B: Io>(&self, b: &mut B, pa: u64, v: u32) {
-        self.0.write32(b, pa, v)
-    }
-}
+use mmio::Io;
 
 /// Room left in the FIFO from the status word's count (inferred to read at any time). A set overflow bit
-/// is fatal and only a graphics reset clears it, so it reads as no room and the wait times out.
+/// is fatal and only a graphics reset clears it, so it reads as no room and the wait times out. The FIFO and the
+/// status word are word registers: the byte-lane rule the probe found is for the narrow ports only (request GR2-9
+/// asks whether word accesses differ, and the design reads them as the same in both byte orders).
 #[derive(Clone, Copy, Debug)]
 pub struct Space {
     pub base: u64,
-    pub lane: Lane,
     /// Status reads so far.
     pub reads: u32,
 }
@@ -29,7 +19,7 @@ pub struct Space {
 impl Flow for Space {
     fn free<B: Io>(&mut self, b: &mut B) -> u32 {
         self.reads = self.reads.wrapping_add(1);
-        let st = self.lane.read32(b, self.base + status::OFFSET);
+        let st = b.read32(self.base + status::OFFSET);
         if status::fifo_overflow::get(st) != 0 {
             return 0;
         }
@@ -48,8 +38,8 @@ pub struct Fifo {
 }
 
 impl Fifo {
-    pub const fn new(base: u64, lane: Lane) -> Self {
-        Fifo { space: Space { base, lane, reads: 0 }, wait: WAIT, acct: Accounting::new() }
+    pub const fn new(base: u64) -> Self {
+        Fifo { space: Space { base, reads: 0 }, wait: WAIT, acct: Accounting::new() }
     }
 
     /// Sends closed commands. Each burst is at most the room the last poll saw, and a command is never split.
@@ -88,11 +78,10 @@ impl Fifo {
     }
 
     fn store<B: Io>(&mut self, b: &mut B, c: &Cmd) {
-        let rule = Rule(self.space.lane);
         let n = c.len();
         for (i, &w) in c.words().iter().enumerate() {
             let pa = self.space.base + if i == 0 { c.addr() } else { DATA_PORT };
-            rule.store32(b, pa, w);
+            b.write32(pa, w);
             self.acct.sent += 1;
             if i == 0 {
                 self.acct.first = w;

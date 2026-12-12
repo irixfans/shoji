@@ -13,6 +13,12 @@ dest = "$OEM$/TEXTMODE/ORIGINT.DLL"
 source = "build:hal"
 installed = ["C:/os/winnt40/hal.dll"]
 
+# QEMU's VGA card is an emulated device with no SGI part; bochsvga.sys is the OEM display entry of txtsetup.oem, under its own name
+[[file]]
+dest = "$OEM$/TEXTMODE/BOCHSVGA.SYS"
+source = "build:bochsvga.sys"
+installed = ["D:/WINNT/system32/drivers/bochsvga.sys"]
+
 [[file]]
 dest = "$OEM$/NET/IOC3NET/OEMSETUP.INF"
 source = "drv:ioc3net/oemsetup.inf"

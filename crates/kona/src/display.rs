@@ -3,6 +3,7 @@
 //! the pipe is driven in.
 use crate::board::Kind;
 use mmio::Lane;
+pub use shadow_refresh::Shadow;
 
 /// The display node's identifier.
 pub const IDENTIFIER: &str = "SGI-KONA";
@@ -10,6 +11,10 @@ pub const IDENTIFIER: &str = "SGI-KONA";
 /// Version of the device-specific block the stage writes. Version 1 stops after the bits a pixel; version 2 adds the board
 /// kind (`board::Kind::code`), and the parser still reads version 1 as an unspecified kind.
 pub const VERSION: u32 = 2;
+/// Version 3 is version 2 followed by the shadow frame the stage reserved: its address and its size.
+pub const VERSION_SHADOW: u32 = 3;
+/// Words in a version 3 block.
+const WORDS_SHADOW: usize = 12;
 /// Words in a version 1 block: version, widget, window address, window size, lane rule, `SYS_END`, width, height, bits a pixel.
 const WORDS_V1: usize = 9;
 /// Words in a version 2 block: the version 1 words, then the board kind.
@@ -56,12 +61,14 @@ pub struct Config {
     pub bits_per_pixel: u32,
     /// The product the stage's attach reads named; `Unspecified` from a version 1 block or a stage that did not probe.
     pub kind: Kind,
+    /// The frame text-mode Setup draws into, which the stage kept out of NT's memory (version 3); none from an older block.
+    pub shadow: Shadow,
 }
 
 impl Config {
     /// The board at `widget` in the one mode this driver drives, 1280 x 1024 at 32 bits, of unspecified kind.
     pub const fn new(widget: u8, lane: Lane, sys_end: bool) -> Config {
-        Config { widget: widget as u32, base: (widget as u32) << 24, size: WINDOW_BYTES, lane, sys_end, width: 1280, height: 1024, bits_per_pixel: 32, kind: Kind::Unspecified }
+        Config { widget: widget as u32, base: (widget as u32) << 24, size: WINDOW_BYTES, lane, sys_end, width: 1280, height: 1024, bits_per_pixel: 32, kind: Kind::Unspecified, shadow: Shadow::NONE }
     }
 
     pub const fn with_kind(self, kind: Kind) -> Config {
@@ -72,7 +79,18 @@ impl Config {
         [VERSION, self.widget, self.base, self.size, lane_code(self.lane), self.sys_end as u32, self.width, self.height, self.bits_per_pixel, self.kind.code()]
     }
 
-    /// The first version 1 or 2 device-specific block of a bare NT resource list (as the loader block holds it) that describes a
+    pub const fn with_shadow(self, shadow: Shadow) -> Config {
+        Config { shadow, ..self }
+    }
+
+    /// The version 3 block: version 2's words, then the shadow frame.
+    pub const fn words_shadow(&self) -> [u32; WORDS_SHADOW] {
+        let w = self.words();
+        let s = self.shadow.words();
+        [VERSION_SHADOW, w[1], w[2], w[3], w[4], w[5], w[6], w[7], w[8], w[9], s[0], s[1]]
+    }
+
+    /// The first version 1, 2 or 3 device-specific block of a bare NT resource list (as the loader block holds it) that describes a
     /// 32-bit mode over a window the board decodes.
     pub fn parse_list(list: &[u8]) -> Option<Config> {
         let word = |b: &[u8], i: usize| u32::from_le_bytes(b[i * 4..i * 4 + 4].try_into().unwrap());
@@ -88,6 +106,7 @@ impl Config {
                 let words = match version {
                     1 => WORDS_V1,
                     2 => WORDS,
+                    VERSION_SHADOW => WORDS_SHADOW,
                     _ => 0,
                 };
                 if words != 0 && data.len() >= words * 4 {
@@ -100,7 +119,8 @@ impl Config {
                         width: word(data, 6),
                         height: word(data, 7),
                         bits_per_pixel: word(data, 8),
-                        kind: if version == 2 { Kind::from_code(word(data, 9))? } else { Kind::Unspecified },
+                        kind: if version >= 2 { Kind::from_code(word(data, 9))? } else { Kind::Unspecified },
+                        shadow: if version == VERSION_SHADOW { Shadow { base: word(data, 10), size: word(data, 11) } } else { Shadow::NONE },
                     };
                     return (c.widget < 16 && c.base == c.widget << 24 && c.size >= WINDOW_BYTES && c.bits_per_pixel == 32 && c.width != 0 && c.height != 0)
                         .then_some(c);
@@ -151,7 +171,7 @@ mod tests {
     #[test]
     fn a_bad_block_is_refused_whole() {
         let ok = Config::new(11, Lane::Through, true).words();
-        for (i, v) in [(0, 3), (0, 0), (1, 16), (2, 0x0c00_0000), (3, 0x1000), (4, 3), (6, 0), (8, 8), (9, 1), (9, 4), (9, 7)] {
+        for (i, v) in [(0, 4), (0, 0), (1, 16), (2, 0x0c00_0000), (3, 0x1000), (4, 3), (6, 0), (8, 8), (9, 1), (9, 4), (9, 7)] {
             let mut w = ok;
             w[i] = v;
             assert_eq!(Config::parse_list(&list(&w)), None, "word {i} = {v:#x}");
@@ -168,6 +188,21 @@ mod tests {
             assert_eq!(Config::parse_list(&list(&c.words())), Some(c));
         }
         assert_eq!(Config::new(12, Lane::Through, true).kind, Kind::Unspecified);
+    }
+
+    #[test]
+    fn a_version_3_block_carries_the_shadow_and_older_ones_have_none() {
+        let shadow = Shadow { base: 0x0fa0_0000, size: 5 << 20 };
+        let c = Config::new(12, Lane::Reversed, true).with_kind(Kind::Ir4).with_shadow(shadow);
+        let w = c.words_shadow();
+        assert_eq!((w[0], w[10], w[11]), (VERSION_SHADOW, shadow.base, shadow.size));
+        assert_eq!(Config::parse_list(&list(&w[..11])), None, "version 3 without its size");
+        assert_eq!(Config::parse_list(&list(&c.words())).map(|c| c.shadow), Some(Shadow::NONE));
+        assert_eq!(Config::parse_list(&list(&w)), Some(c));
+        // the kind and the window rules hold in version 3 too
+        let mut bad = w;
+        bad[9] = 7;
+        assert_eq!(Config::parse_list(&list(&bad)), None);
     }
 
     #[test]

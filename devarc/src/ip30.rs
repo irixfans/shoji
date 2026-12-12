@@ -1018,26 +1018,24 @@ fn boot() -> ! {
 
     // the display node the HAL draws its console from, when a started board is there
     let expansions = probe_expansions();
-    let mut display_words = [0u32; 16];
+    let mut display_words = [0u32; 24];
+    // text-mode frames at the top of RAM, kept in the layout below
+    #[cfg(any(feature = "vpro", feature = "impact"))]
+    let mut frames = shadow_refresh::Reserve::new(plat_ram());
     #[allow(unused_mut)]
     let mut display: Option<(&str, usize)> = None;
     #[cfg(feature = "vpro")]
     if let Some(c) = start_vpro() {
-        let w = c.words();
-        display_words[..w.len()].copy_from_slice(&w);
-        let mut n = w.len();
         let pins = expansions.iter().flatten().map(|e| heart::module_pins(e.present as u8).count_ones()).sum();
-        if let Some(irq) = vpro_irq(pins) {
-            let r = irq.words();
-            display_words[0] = odsy::display::VERSION_2;
-            display_words[n..n + r.len()].copy_from_slice(&r);
-            n += r.len();
-        }
-        display = Some((odsy::display::IDENTIFIER, n));
+        let mut c = c.with_shadow(frames.take(crate::shadow::GEOMETRY));
+        c.irq = vpro_irq(pins);
+        let w = c.words_shadow();
+        display_words[..w.len()].copy_from_slice(&w);
+        display = Some((odsy::display::IDENTIFIER, w.len()));
     }
     #[cfg(feature = "impact")]
     if let Some(c) = find_impact() {
-        let w = c.words();
+        let w = c.with_shadow(frames.take(crate::shadow::GEOMETRY)).words_shadow();
         display_words[..w.len()].copy_from_slice(&w);
         display = Some((mgras::display::IDENTIFIER, w.len()));
     }
@@ -1148,6 +1146,11 @@ fn boot() -> ! {
     #[cfg(feature = "chain")]
     {
         st.layout = chained.layout();
+    }
+    #[cfg(any(feature = "vpro", feature = "impact"))]
+    if !crate::shadow::keep_all(&mut st.layout, &frames) {
+        pr("a text-mode frame does not fit the memory list\n");
+        loop {}
     }
     build_tree(st, &found[..nfound], mask, &expansions, display, vga);
 

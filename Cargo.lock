@@ -67,6 +67,7 @@ version = "0.0.0"
 name = "bridge"
 version = "0.0.0"
 dependencies = [
+ "bedrock",
  "hub",
  "mips-cpu",
  "mmio",
@@ -312,6 +313,7 @@ dependencies = [
  "hal-display",
  "kona-defs",
  "mmio",
+ "shadow-refresh",
 ]
 
 [[package]]
@@ -404,6 +406,7 @@ dependencies = [
  "hal-display",
  "mgras-defs",
  "mmio",
+ "shadow-refresh",
 ]
 
 [[package]]
@@ -479,6 +482,7 @@ dependencies = [
  "hal-display",
  "mmio",
  "odsy-defs",
+ "shadow-refresh",
 ]
 
 [[package]]
@@ -510,8 +514,10 @@ dependencies = [
 name = "port-core"
 version = "0.0.0"
 dependencies = [
+ "gdi-core",
  "newport",
  "nt-bindings",
+ "shadow-refresh",
 ]
 
 [[package]]
@@ -617,6 +623,13 @@ dependencies = [
 [[package]]
 name = "sgiaudio"
 version = "0.0.0"
+
+[[package]]
+name = "shadow-refresh"
+version = "0.0.0"
+dependencies = [
+ "gdi-core",
+]
 
 [[package]]
 name = "shlex"

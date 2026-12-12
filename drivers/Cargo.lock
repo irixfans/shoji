@@ -412,6 +412,7 @@ dependencies = [
  "hal-display",
  "kona-defs",
  "mmio",
+ "shadow-refresh",
 ]
 
 [[package]]
@@ -441,6 +442,7 @@ dependencies = [
  "nt-bindings",
  "nt-mem",
  "port-core",
+ "shadow-refresh",
 ]
 
 [[package]]
@@ -576,6 +578,7 @@ dependencies = [
  "hal-display",
  "mgras-defs",
  "mmio",
+ "shadow-refresh",
 ]
 
 [[package]]
@@ -603,6 +606,7 @@ dependencies = [
  "nt-bindings",
  "nt-mem",
  "port-core",
+ "shadow-refresh",
 ]
 
 [[package]]
@@ -713,6 +717,7 @@ dependencies = [
  "hal-display",
  "mmio",
  "odsy-defs",
+ "shadow-refresh",
 ]
 
 [[package]]
@@ -740,6 +745,8 @@ dependencies = [
  "nt-bindings",
  "nt-mem",
  "odsy",
+ "port-core",
+ "shadow-refresh",
 ]
 
 [[package]]
@@ -761,7 +768,9 @@ dependencies = [
 name = "port-core"
 version = "0.0.0"
 dependencies = [
+ "gdi-core",
  "nt-bindings",
+ "shadow-refresh",
 ]
 
 [[package]]
@@ -967,6 +976,13 @@ dependencies = [
 [[package]]
 name = "sgiaudio"
 version = "0.0.0"
+
+[[package]]
+name = "shadow-refresh"
+version = "0.0.0"
+dependencies = [
+ "gdi-core",
+]
 
 [[package]]
 name = "shlex"

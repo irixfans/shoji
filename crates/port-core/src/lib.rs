@@ -10,4 +10,6 @@ pub mod req;
 pub mod shared;
 
 #[cfg(feature = "nt")]
+pub mod frame;
+#[cfg(feature = "nt")]
 pub mod nt;

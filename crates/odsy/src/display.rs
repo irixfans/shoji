@@ -1,6 +1,7 @@
 //! The display node the firmware stage writes for a board it started, as the HAL reads it to draw its console: the
 //! widget, where its window is reached, the byte-lane rule the stage's probe picked and the scan-out size.
 use mmio::Lane;
+pub use shadow_refresh::Shadow;
 
 /// The display node's identifier.
 pub const IDENTIFIER: &str = "SGI-ODSY";
@@ -9,6 +10,9 @@ pub const IDENTIFIER: &str = "SGI-ODSY";
 pub const VERSION: u32 = 1;
 /// Version 2 adds the host's interrupt allocation after the version 1 words.
 pub const VERSION_2: u32 = 2;
+/// Version 3 is version 2 followed by the shadow frame the stage reserved (its address and size); the route words are there and
+/// read as no allocation when they are zero.
+pub const VERSION_3: u32 = 3;
 /// Words in a version 1 block: version, widget, window address, lane rule, width, height.
 const WORDS: usize = 6;
 /// Words a version 2 block adds: the NT interrupt level and vector, the target, the five source vectors (one byte each, the
@@ -85,6 +89,8 @@ pub struct Config {
     pub height: u32,
     /// The host's interrupt allocation, when the stage that wrote the node made one (version 2). Without it the driver takes no interrupt.
     pub irq: Option<Irq>,
+    /// The frame text-mode Setup draws into, which the stage kept out of NT's memory (version 3); none from an older block.
+    pub shadow: Shadow,
 }
 
 /// What the host allocated for the board's five sources and the NT interrupt the HAL maps them to.
@@ -130,7 +136,7 @@ impl Irq {
 impl Config {
     /// The board at `widget`, scanning out the 1280 x 1024 the stage's start-up sets.
     pub const fn new(widget: u8, lane: Lane) -> Config {
-        Config { widget: widget as u32, base: SMALL_WINDOWS + ((widget as u32) << 24), lane, width: 1280, height: 1024, irq: None }
+        Config { widget: widget as u32, base: SMALL_WINDOWS + ((widget as u32) << 24), lane, width: 1280, height: 1024, irq: None, shadow: Shadow::NONE }
     }
 
     /// The board of `host`: the Octane2's in the Octane's small window, the others by their node's crossbar port.
@@ -151,6 +157,22 @@ impl Config {
         [VERSION, self.widget, self.base, crate::gdi::lane_code(self.lane), self.width, self.height]
     }
 
+    /// The version 3 words: the version 1 words, the allocation's (zeros for none) and the shadow frame.
+    pub fn words_shadow(&self) -> [u32; WORDS + ROUTE_WORDS + 2] {
+        let mut w = [0u32; WORDS + ROUTE_WORDS + 2];
+        w[..WORDS].copy_from_slice(&self.words());
+        w[0] = VERSION_3;
+        if let Some(irq) = &self.irq {
+            w[WORDS..WORDS + ROUTE_WORDS].copy_from_slice(&irq.words());
+        }
+        w[WORDS + ROUTE_WORDS..].copy_from_slice(&self.shadow.words());
+        w
+    }
+
+    pub const fn with_shadow(self, shadow: Shadow) -> Config {
+        Config { shadow, ..self }
+    }
+
     /// The same from what the video port returns: the interface type and bus number, then the list.
     pub fn parse(full: &[u8]) -> Option<Config> {
         Config::parse_list(full.get(FULL_PREFIX..)?)
@@ -168,10 +190,14 @@ impl Config {
                 extra = u32::from_le_bytes(d[4..8].try_into().ok()?) as usize;
                 let data = list.get(at + DESC..at + DESC + extra)?;
                 let version = if data.len() >= WORDS * 4 { word(data, 0) } else { 0 };
-                if version == VERSION || (version == VERSION_2 && data.len() >= (WORDS + ROUTE_WORDS) * 4) {
-                    let words: Vec9 = core::array::from_fn(|i| if version == VERSION_2 { word(data, WORDS + i) } else { 0 });
+                let has_route = |v| v == VERSION_2 || v == VERSION_3;
+                let long = (WORDS + ROUTE_WORDS) * 4 + if version == VERSION_3 { 8 } else { 0 };
+                if version == VERSION || (has_route(version) && data.len() >= long) {
+                    let words: Vec9 = core::array::from_fn(|i| if has_route(version) { word(data, WORDS + i) } else { 0 });
                     // an allocation a driver cannot use leaves the board without interrupts; it does not refuse the board
-                    let irq = if version == VERSION_2 { Irq::parse(&words) } else { None };
+                    let irq = if has_route(version) { Irq::parse(&words) } else { None };
+                    let at = WORDS + ROUTE_WORDS;
+                    let shadow = if version == VERSION_3 { Shadow { base: word(data, at), size: word(data, at + 1) } } else { Shadow::NONE };
                     let c = Config {
                         widget: word(data, 1),
                         base: word(data, 2),
@@ -179,6 +205,7 @@ impl Config {
                         width: word(data, 4),
                         height: word(data, 5),
                         irq,
+                        shadow,
                     };
                     let placed = (OCTANE_WIDGETS.contains(&c.widget) && c.base == SMALL_WINDOWS + (c.widget << 24))
                         || (NODE_WIDGETS.contains(&c.widget) && c.base == c.widget << 24);
@@ -306,6 +333,27 @@ mod tests {
         let mut w = c.words();
         w[0] = VERSION_2;
         assert_eq!(Config::parse_list(&list(&w)), None);
+    }
+
+    #[test]
+    fn a_version_3_node_carries_the_shadow_with_or_without_an_allocation() {
+        let shadow = Shadow { base: 0x0fa0_0000, size: 5 << 20 };
+        let with = Config { irq: Some(irq()), ..Config::new(11, Lane::Xor4) }.with_shadow(shadow);
+        let got = Config::parse_list(&list(&with.words_shadow())).unwrap();
+        assert_eq!((got.irq, got.shadow, got.widget), (Some(irq()), shadow, 11));
+        let without = Config::on_node(13, Lane::Through).with_shadow(shadow);
+        let w = without.words_shadow();
+        assert_eq!(&w[WORDS..WORDS + ROUTE_WORDS], &[0; ROUTE_WORDS]);
+        assert_eq!(Config::parse_list(&list(&w)), Some(without));
+    }
+
+    #[test]
+    fn older_nodes_have_no_shadow_and_a_short_version_3_node_is_refused() {
+        let c = Config::new(11, Lane::Through);
+        assert_eq!(Config::parse_list(&list(&c.words())).unwrap().shadow, Shadow::NONE);
+        assert_eq!(Config::parse_list(&list_with_irq(&c, &irq())).unwrap().shadow, Shadow::NONE);
+        let w = c.with_shadow(Shadow { base: 0x0fa0_0000, size: 5 << 20 }).words_shadow();
+        assert_eq!(Config::parse_list(&list(&w[..w.len() - 1])), None);
     }
 
     #[test]

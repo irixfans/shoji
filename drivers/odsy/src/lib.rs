@@ -3,22 +3,25 @@
 //! array from `System32\ucode\buzz_ucode.bin` when it is there. The driver finds the board where the stage's display node says
 //! (the Octane2's widget 11 when there is none), finds the byte-lane rule by the identity probe, sends the console driver's set-up words once,
 //! and offers the one mode the firmware scans out: 1280 x 1024 at 32 bits. A board found down is refused, so the HAL's serial console stays.
-//! The board has no host-addressable pixels, so there is no frame buffer to map; the display driver draws by command words.
+//! The board has no host-addressable pixels, so the display driver draws by command words. A client that draws into memory (Setup's
+//! text mode) gets a shadow frame in the memory the firmware stage reserved, which a timer pushes to the board; the refresher starts
+//! when a client maps the frame, so the display driver is never overdrawn.
 #![no_std]
 #![no_builtins]
 
 use core::ffi::c_void;
-use core::mem::size_of;
+use core::mem::{size_of, MaybeUninit};
 use core::panic::PanicInfo;
 use core::ptr;
 
 use cmd_core::Stall;
 use mmio::Io;
+use nt_bindings::kernel as nk;
 use nt_bindings::videoport as vp;
 use nt_mem as _;
-use odsy::display::Found;
+use odsy::display::{Found, Shadow};
 use odsy::fifo::Fifo;
-use odsy::gdi::{lane_code, RegsReply, IOCTL_REGS};
+use odsy::gdi::{lane_code, Gdi, RegsReply, IOCTL_REGS};
 #[cfg(feature = "test-hooks")]
 use odsy::gdi::IOCTL_SAY;
 use odsy::mapped::Mapped;
@@ -27,6 +30,8 @@ use odsy::modeset::{set_mode, ClockPart, ClockPort};
 use odsy::probe::{microcode_ready, probe, probe_lane};
 use odsy::timing::{Mode, Modes};
 use odsy::{setup, Window};
+use port_core::frame::Frame;
+use shadow_refresh::Geometry;
 
 mod ucode;
 
@@ -60,6 +65,9 @@ pub struct DevExt {
     cur_width: u32,
     cur_height: u32,
     cur_hz: u32,
+    /// Setup's text-mode frame and the head its refresher draws through.
+    frame: MaybeUninit<Frame>,
+    gdi: MaybeUninit<Gdi<Bus>>,
 }
 
 unsafe fn ext<'a>(p: vp::PVOID) -> &'a mut DevExt {
@@ -70,6 +78,11 @@ fn phys(lo: u32) -> vp::PHYSICAL_ADDRESS {
     let mut p: vp::PHYSICAL_ADDRESS = unsafe { core::mem::zeroed() };
     p.QuadPart = lo as i64;
     p
+}
+
+/// The frame text-mode Setup draws for the mode now set: 32-bit pixels, red in bits 7:0, the board's word.
+fn geometry(d: &DevExt) -> Geometry {
+    Geometry { width: d.cur_width, height: d.cur_height, bytes_per_pixel: 4 }
 }
 
 /// The video port's stall, which takes short times only.
@@ -135,6 +148,7 @@ unsafe extern "C" fn find_adapter(e: vp::PVOID, _context: vp::PVOID, _args: vp::
     let mut node = Node { seen: false, config: None };
     vp::VideoPortGetDeviceData(e, vp::_VIDEO_DEVICE_DATA_TYPE_VpControllerData, Some(query_display), (&mut node as *mut Node).cast());
     let irq = node.config.as_ref().and_then(|c| c.irq);
+    let shadow = node.config.as_ref().map_or(Shadow::NONE, |c| c.shadow);
     let staged = node.config.is_some() as u32;
     let found = match (node.config, node.seen) {
         (Some(c), _) => Found::Node(c),
@@ -143,11 +157,16 @@ unsafe extern "C" fn find_adapter(e: vp::PVOID, _context: vp::PVOID, _args: vp::
     };
     // a node at a widget no host places the board at is not answered with a look at the Octane2's
     let Some(at) = found.base() else { return vp::ERROR_DEV_NOT_EXIST as i32 };
-    let mut range: vp::VIDEO_ACCESS_RANGE = core::mem::zeroed();
-    range.RangeStart = phys(at);
-    range.RangeLength = WINDOW_BYTES;
-    range.RangeVisible = 1;
-    let status = vp::VideoPortVerifyAccessRanges(e, 1, &mut range);
+    let mut ranges: [vp::VIDEO_ACCESS_RANGE; 2] = core::mem::zeroed();
+    ranges[0].RangeStart = phys(at);
+    ranges[0].RangeLength = WINDOW_BYTES;
+    ranges[0].RangeVisible = 1;
+    // the shadow is optional: without one only the display driver DLL can draw
+    let has_shadow = shadow.holds(firmware_geometry());
+    ranges[1].RangeStart = phys(shadow.base);
+    ranges[1].RangeLength = shadow.size;
+    ranges[1].RangeVisible = 1;
+    let status = vp::VideoPortVerifyAccessRanges(e, 1 + has_shadow as u32, ranges.as_mut_ptr());
     if status != vp::NO_ERROR as i32 {
         return status;
     }
@@ -159,7 +178,7 @@ unsafe extern "C" fn find_adapter(e: vp::PVOID, _context: vp::PVOID, _args: vp::
     c.VdmPhysicalVideoMemoryLength = 0;
 
     let d = ext(e);
-    d.base = vp::VideoPortGetDeviceBase(e, range.RangeStart, range.RangeLength, 0).cast();
+    d.base = vp::VideoPortGetDeviceBase(e, ranges[0].RangeStart, ranges[0].RangeLength, 0).cast();
     if d.base.is_null() {
         return vp::ERROR_NOT_ENOUGH_MEMORY as i32;
     }
@@ -183,7 +202,31 @@ unsafe extern "C" fn find_adapter(e: vp::PVOID, _context: vp::PVOID, _args: vp::
         d.irq_routed = 1;
     }
     set_firmware_mode(d);
+    d.gdi = MaybeUninit::new(Gdi::new(Bus(Mapped(d.base)), Fifo::standard(win)));
+    d.frame = MaybeUninit::new(Frame::new());
+    if !d.frame.assume_init_mut().attach(e, shadow, firmware_geometry()) {
+        return vp::ERROR_NOT_ENOUGH_MEMORY as i32;
+    }
     vp::NO_ERROR as i32
+}
+
+/// One refresher tick, at DISPATCH_LEVEL.
+unsafe extern "C" fn refresh_dpc(_dpc: *mut nk::KDPC, e: vp::PVOID, _a: vp::PVOID, _b: vp::PVOID) {
+    let d = ext(e);
+    let f = d.frame.assume_init_mut();
+    f.tick_lock();
+    f.tick(d.gdi.assume_init_mut());
+    f.tick_unlock();
+}
+
+/// The HAL's hand-over for a bug check: the refresher stops, with no lock taken.
+unsafe extern "C" fn reset_hw(e: vp::PVOID, _columns: u32, _rows: u32) -> vp::BOOLEAN {
+    ext(e).frame.assume_init_mut().stop_now();
+    0
+}
+
+fn firmware_geometry() -> Geometry {
+    Geometry { width: WIDTH, height: HEIGHT, bytes_per_pixel: 4 }
 }
 
 fn set_firmware_mode(d: &mut DevExt) {
@@ -259,6 +302,7 @@ unsafe fn set_registry_mode(e: vp::PVOID, k: u32) -> bool {
 /// The console driver's set-up words, once, over the state the firmware left.
 unsafe extern "C" fn initialize(e: vp::PVOID) -> vp::BOOLEAN {
     let d = ext(e);
+    d.frame.assume_init_mut().init(refresh_dpc, e);
     let Some(lane) = odsy::gdi::lane_from_code(d.lane) else { return 0 };
     let mut bus = Bus(Mapped(d.base));
     let win = Window { base: 0, lane };
@@ -363,16 +407,29 @@ unsafe extern "C" fn start_io(e: vp::PVOID, rp: vp::PVIDEO_REQUEST_PACKET) -> vp
             Some(m) if m.RequestedMode & keep == 0 => {
                 set_firmware_mode(d);
                 d.mode_set = 1;
+                let geo = geometry(d);
+                d.frame.assume_init_mut().mode_set(geo, m.RequestedMode & vp::VIDEO_MODE_NO_ZERO_MEMORY != 0);
                 ok
             }
             Some(m) if set_registry_mode(e, (m.RequestedMode & keep) - 1) => {
                 d.mode_set = 1;
+                let geo = geometry(d);
+                d.frame.assume_init_mut().mode_set(geo, m.RequestedMode & vp::VIDEO_MODE_NO_ZERO_MEMORY != 0);
                 ok
             }
             Some(_) => invalid,
             None => too_small,
         },
-        vp::K_IOCTL_VIDEO_RESET_DEVICE => ok,
+        vp::K_IOCTL_VIDEO_RESET_DEVICE => {
+            d.frame.assume_init_mut().stop();
+            ok
+        }
+        // the refresher starts when a client takes the frame; none to give means the request is not implemented
+        vp::K_IOCTL_VIDEO_MAP_VIDEO_MEMORY if d.mode_set != 0 => {
+            let geo = geometry(d);
+            d.frame.assume_init_mut().map_video_memory(e, r, sb, geo)
+        }
+        vp::K_IOCTL_VIDEO_UNMAP_VIDEO_MEMORY => d.frame.assume_init_mut().unmap_video_memory(e, r),
         // 32 bits a pixel: no colour map
         vp::K_IOCTL_VIDEO_SET_COLOR_REGISTERS => ok,
         // the display driver's console line is a bench aid: a ship miniport does not take it
@@ -419,6 +476,7 @@ pub unsafe extern "C" fn DriverEntry(driver: *mut c_void, registry: *mut c_void)
     hw.HwInterrupt = Some(hw_interrupt);
     hw.HwStartIO = Some(start_io);
     hw.HwDeviceExtensionSize = size_of::<DevExt>() as u32;
+    hw.HwResetHw = Some(reset_hw);
     vp::VideoPortInitialize(driver, registry, &mut hw, ptr::null_mut())
 }
 

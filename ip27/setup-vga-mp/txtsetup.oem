@@ -1,12 +1,26 @@
-; OEM set for text-mode Setup on the two-processor Origin 200, which has QEMU's VGA card: the HAL, under a computer id that ends in _mp so Setup installs the multiprocessor kernel.
+; OEM set for text-mode Setup on the two-processor Origin 200, which has QEMU's VGA card: the HAL and the display miniport for that card (an emulated device), the HAL under a computer id that ends in _mp so Setup installs the multiprocessor kernel.
 [Disks]
 d1 = "SGI Windows NT Drivers", \origint.tag, \
 
 [Defaults]
 computer = SGI_IP27_MP
+display = BOCHSVGA
 
 [Computer]
 SGI_IP27_MP = "SGI Origin 200 (IP27) Multiprocessor", SGI_IP27_MP
 
 [Files.computer.SGI_IP27_MP]
 hal = d1, origint.dll
+
+[Display]
+BOCHSVGA = "QEMU Bochs VGA (emulated device)"
+
+[Files.display.BOCHSVGA]
+driver = d1, bochsvga.sys, bochsvga
+; text mode rejects a display entry with no dll type (observed). The CD's framebuf.dll draws and no OEM disk may carry it, so the miniport is named as the dll to satisfy the check
+dll = d1, bochsvga.sys
+
+; the miniport maps the card and the CD's own framebuf.dll draws into it. Text mode makes no Device0 key, and without it Win32 stops at DISPLAY_DRIVER.DLL
+[Config.BOCHSVGA]
+value = "Device0", InstalledDisplayDrivers, REG_MULTI_SZ, "framebuf"
+value = "Device0", VgaCompatible, REG_DWORD, 0

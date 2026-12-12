@@ -17,6 +17,8 @@ pub trait Bus: Io + Stall {
     fn graphics_reset(&mut self);
     /// INT2's retrace latch clear: bit 3 of its port byte cleared, then set.
     fn retrace_latch_pulse(&mut self);
+    /// Why a start or a draw stopped, for the host to show (the HAL writes it to its serial console); dropped by default.
+    fn note(&mut self, _why: core::fmt::Arguments<'_>) {}
 }
 
 /// A value the board or the media decide.

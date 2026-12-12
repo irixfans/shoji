@@ -3,6 +3,10 @@
 //! FIFO and this driver only finds the board, sets the mode and hands the DLL the register window. The chip logic is in
 //! `mgras`. On an Origin the window is reached through the KX window (the HAL and the firmware stage do the same), since the
 //! HAL maps no XIO widget for a driver; on the Octane the HAL does map the widget's small window, so the video port maps it.
+//!
+//! A client that draws into memory (Setup's text mode) gets a shadow frame in the memory the firmware stage reserved, which a timer
+//! pushes to the board as runs of one colour; the refresher starts when a client maps the frame, so the display driver is never
+//! overdrawn.
 #![no_std]
 #![no_builtins]
 
@@ -14,7 +18,7 @@ use core::slice;
 
 use cmd_core::Accounting;
 use mgras::display::Config;
-use mgras::gdi::{RegsReply, IOCTL_REGS};
+use mgras::gdi::{Gdi, RegsReply, IOCTL_REGS};
 #[cfg(feature = "test-hooks")]
 use mgras::gdi::IOCTL_SAY;
 use mgras::loader::{UcodeState, IOCTL_LOAD_UCODE, IOCTL_UCODE_STATE};
@@ -23,7 +27,9 @@ use mgras::{check_state_on, fill, read_variant, start_desktop, Block, Fifo, Host
 use nt_bindings::kernel as nk;
 use nt_bindings::videoport as vp;
 use nt_mem as _;
+use port_core::frame::Frame;
 use port_core::nt::{avail_modes, current_mode, in_buf, num_modes, out_buf, requested_mode};
+use shadow_refresh::Geometry;
 #[cfg(feature = "test-hooks")]
 use port_core::nt::say;
 
@@ -48,6 +54,18 @@ fn stall(us: u32) {
     unsafe { vp::VideoPortStallExecution(us) }
 }
 
+fn phys(lo: u32) -> vp::PHYSICAL_ADDRESS {
+    let mut p: vp::PHYSICAL_ADDRESS = unsafe { core::mem::zeroed() };
+    p.QuadPart = lo as i64;
+    p
+}
+
+/// The frame text-mode Setup draws, in the mode's pixel format (red in bits 7:0, the board's word).
+fn geometry() -> Geometry {
+    let m = &MODES[0];
+    Geometry { width: m.width, height: m.height, bytes_per_pixel: m.bits_per_pixel / 8 }
+}
+
 #[repr(C)]
 pub struct DevExt {
     cfg: MaybeUninit<Config>,
@@ -65,6 +83,9 @@ pub struct DevExt {
     ucode_state: UcodeState,
     /// The first state query has tried the load.
     autoload_tried: bool,
+    /// Setup's text-mode frame and the head its refresher draws through.
+    frame: MaybeUninit<Frame>,
+    gdi: MaybeUninit<Gdi<Kx>>,
 }
 
 unsafe fn ext<'a>(p: vp::PVOID) -> &'a mut DevExt {
@@ -125,17 +146,31 @@ unsafe extern "C" fn find_adapter(
         return vp::ERROR_DEV_NOT_EXIST as i32;
     }
     // the stage probed the board; look again before anything is written, and refuse a window that is not an IMPACT's
-    let mut mapped: *mut u8 = ptr::null_mut();
+    let mut ranges: [vp::VIDEO_ACCESS_RANGE; 2] = core::mem::zeroed();
+    let mut count = 0;
     if dc.is_mapped() {
-        let mut range: vp::VIDEO_ACCESS_RANGE = core::mem::zeroed();
-        range.RangeStart.QuadPart = dc.base as i64;
-        range.RangeLength = dc.size;
-        range.RangeVisible = 1;
-        let status = vp::VideoPortVerifyAccessRanges(e, 1, &mut range);
+        ranges[0].RangeStart = phys(dc.base);
+        ranges[0].RangeLength = dc.size;
+        ranges[0].RangeVisible = 1;
+        count = 1;
+    }
+    // the shadow is optional: without one only the display driver DLL can draw
+    let has_shadow = dc.shadow.holds(geometry());
+    if has_shadow {
+        ranges[count].RangeStart = phys(dc.shadow.base);
+        ranges[count].RangeLength = dc.shadow.size;
+        ranges[count].RangeVisible = 1;
+        count += 1;
+    }
+    if count != 0 {
+        let status = vp::VideoPortVerifyAccessRanges(e, count as u32, ranges.as_mut_ptr());
         if status != vp::NO_ERROR as i32 {
             return status;
         }
-        mapped = vp::VideoPortGetDeviceBase(e, range.RangeStart, range.RangeLength, 0).cast();
+    }
+    let mut mapped: *mut u8 = ptr::null_mut();
+    if dc.is_mapped() {
+        mapped = vp::VideoPortGetDeviceBase(e, ranges[0].RangeStart, ranges[0].RangeLength, 0).cast();
         if mapped.is_null() {
             return vp::ERROR_NOT_ENOUGH_MEMORY as i32;
         }
@@ -164,21 +199,48 @@ unsafe extern "C" fn find_adapter(
     d.ucode_loaded = false;
     d.ucode_state = UcodeState::NONE;
     d.autoload_tried = false;
+    d.gdi = MaybeUninit::new(Gdi::for_host(Kx::new(stall, mapped), dc.host, base, dc.lane));
+    d.frame = MaybeUninit::new(Frame::new());
+    if !d.frame.assume_init_mut().attach(e, dc.shadow, geometry()) {
+        return vp::ERROR_NOT_ENOUGH_MEMORY as i32;
+    }
     announce(d.cfg.assume_init_ref().widget);
     vp::NO_ERROR as i32
 }
 
-unsafe extern "C" fn initialize(_e: vp::PVOID) -> vp::BOOLEAN {
+unsafe extern "C" fn initialize(e: vp::PVOID) -> vp::BOOLEAN {
+    ext(e).frame.assume_init_mut().init(refresh_dpc, e);
     1
 }
 
-/// The HAL's hand-over for a bug check. The board is not taken back (the HAL has no head for it), so it reports that.
-unsafe extern "C" fn reset_hw(_e: vp::PVOID, _columns: u32, _rows: u32) -> vp::BOOLEAN {
+/// One refresher tick, at DISPATCH_LEVEL.
+unsafe extern "C" fn refresh_dpc(_dpc: *mut nk::KDPC, e: vp::PVOID, _a: vp::PVOID, _b: vp::PVOID) {
+    let d = ext(e);
+    let f = d.frame.assume_init_mut();
+    f.tick_lock();
+    f.tick(d.gdi.assume_init_mut());
+    f.tick_unlock();
+}
+
+/// The HAL's hand-over for a bug check. The board is not taken back (the HAL has no head for it), so it reports that; the refresher
+/// stops, with no lock taken.
+unsafe extern "C" fn reset_hw(e: vp::PVOID, _columns: u32, _rows: u32) -> vp::BOOLEAN {
+    ext(e).frame.assume_init_mut().stop_now();
     0
 }
 
-/// Sets the board up on the first call, then clears the screen to black unless the caller keeps it.
+/// Sets the board up on the first call, then clears the screen to black unless the caller keeps it. The shadow goes to black with
+/// it and is drawn again.
 unsafe fn set_mode(d: &mut DevExt, keep: bool) -> vp::VP_STATUS {
+    d.frame.assume_init_mut().mode_set(geometry(), keep);
+    let old = d.frame.assume_init_mut().lock();
+    let st = set_mode_locked(d, keep);
+    d.frame.assume_init_mut().unlock(old);
+    st
+}
+
+/// The board's own part of [`set_mode`], with the lock the refresher's tick shares held.
+unsafe fn set_mode_locked(d: &mut DevExt, keep: bool) -> vp::VP_STATUS {
     let fifo = d.fifo.assume_init_ref();
     let mut kx = Kx::new(stall, d.mapped);
     if !d.started {
@@ -213,7 +275,13 @@ unsafe extern "C" fn start_io(e: vp::PVOID, rp: vp::PVIDEO_REQUEST_PACKET) -> vp
             Ok(m) => set_mode(d, m.keep_memory),
             Err(st) => st,
         },
-        vp::K_IOCTL_VIDEO_RESET_DEVICE => ok,
+        vp::K_IOCTL_VIDEO_RESET_DEVICE => {
+            d.frame.assume_init_mut().stop();
+            ok
+        }
+        // the refresher starts when a client takes the frame; none to give means the request is not implemented
+        vp::K_IOCTL_VIDEO_MAP_VIDEO_MEMORY => d.frame.assume_init_mut().map_video_memory(e, r, sb, geometry()),
+        vp::K_IOCTL_VIDEO_UNMAP_VIDEO_MEMORY => d.frame.assume_init_mut().unmap_video_memory(e, r),
         // the display driver's console line is a bench aid: a ship miniport does not take it
         #[cfg(feature = "test-hooks")]
         IOCTL_SAY => say(r),
@@ -240,7 +308,7 @@ unsafe extern "C" fn start_io(e: vp::PVOID, rp: vp::PVIDEO_REQUEST_PACKET) -> vp
             }
             None => too_small,
         },
-        // no frame buffer to map, no palette at 32 bits, and the rest: the display driver uses its defaults
+        // no palette at 32 bits, and the rest: the display driver uses its defaults
         _ => vp::ERROR_INVALID_FUNCTION as i32,
     };
     1

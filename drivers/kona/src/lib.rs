@@ -3,6 +3,9 @@
 //! FIFO and this driver only finds the pipe, attaches to it, clears the screen and hands the DLL the register window and what
 //! the attach found, and finishes the command it left open at a bug check. The chip logic is in `kona`. The window is reached through the KX window (the HAL and the firmware
 //! stage do the same), since the HAL maps no XIO widget for a driver.
+//!
+//! A client that draws into memory (Setup's text mode) gets a shadow frame in the memory the firmware stage reserved, which a timer
+//! pushes to the pipe as image writes; the refresher starts when a client maps the frame, so the display driver is never overdrawn.
 #![no_std]
 #![no_builtins]
 
@@ -26,7 +29,9 @@ use kona::Pipe;
 use nt_bindings::kernel as nk;
 use nt_bindings::videoport as vp;
 use nt_mem as _;
-use port_core::nt::{avail_modes, current_mode, in_buf, num_modes, out_buf, requested_mode};
+use port_core::frame::Frame;
+use port_core::nt::{avail_modes, current_mode, num_modes, out_buf, requested_mode};
+use shadow_refresh::Geometry;
 #[cfg(feature = "test-hooks")]
 use port_core::nt::say;
 
@@ -140,9 +145,23 @@ fn stall(us: u32) {
 /// leaves the block dead and the HAL on its serial line.
 const TAKE_BACK_BOUND_US: u64 = 1_000_000;
 
+/// The frame text-mode Setup draws: the mode's pixels, 0x00RRGGBB words.
+fn geometry() -> Geometry {
+    let m = &MODES[0];
+    Geometry { width: m.width, height: m.height, bytes_per_pixel: m.bits_per_pixel / 8 }
+}
+
+fn phys(lo: u32) -> vp::PHYSICAL_ADDRESS {
+    let mut p: vp::PHYSICAL_ADDRESS = unsafe { core::mem::zeroed() };
+    p.QuadPart = lo as i64;
+    p
+}
+
 #[repr(C)]
 pub struct DevExt {
     pipe: MaybeUninit<Pipe>,
+    /// Setup's text-mode frame, which the stage reserved.
+    frame: MaybeUninit<Frame>,
     /// Room for the STOP block, which must start 8-aligned for the accounting in its tail; the port promises 4.
     stop_mem: [u32; stopblock::BYTES / 4 + 1],
     /// The block inside `stop_mem`, null until the pipe attached.
@@ -205,6 +224,17 @@ unsafe extern "C" fn find_adapter(
     if dc.width != mode.width || dc.height != mode.height || dc.bits_per_pixel != mode.bits_per_pixel {
         return vp::ERROR_DEV_NOT_EXIST as i32;
     }
+    // the shadow is optional: without one only the display driver DLL can draw
+    if dc.shadow.holds(geometry()) {
+        let mut range: vp::VIDEO_ACCESS_RANGE = core::mem::zeroed();
+        range.RangeStart = phys(dc.shadow.base);
+        range.RangeLength = dc.shadow.size;
+        range.RangeVisible = 1;
+        let status = vp::VideoPortVerifyAccessRanges(e, 1, &mut range);
+        if status != vp::NO_ERROR as i32 {
+            return status;
+        }
+    }
     // the stage attached to the pipe; do it again here, which checks the identity and the lane rule before anything is drawn
     let mut kx = Kx { stall, now_us: None };
     let wait = Wait { polls: 5000, stall_us: 1 };
@@ -247,12 +277,32 @@ unsafe extern "C" fn find_adapter(
     // no head ids are assigned yet
     d.stop.write(StopBlock { lane_rule: kona::display::lane_code(pipe.lanes.lane), ..StopBlock::new(0) });
     d.pipe = MaybeUninit::new(pipe);
+    d.frame = MaybeUninit::new(Frame::new());
+    if !d.frame.assume_init_mut().attach(e, dc.shadow, geometry()) {
+        return vp::ERROR_NOT_ENOUGH_MEMORY as i32;
+    }
     announce(dc.widget);
     vp::NO_ERROR as i32
 }
 
-unsafe extern "C" fn initialize(_e: vp::PVOID) -> vp::BOOLEAN {
+unsafe extern "C" fn initialize(e: vp::PVOID) -> vp::BOOLEAN {
+    ext(e).frame.assume_init_mut().init(refresh_dpc, e);
     1
+}
+
+/// A head over the pipe for the mode's pixels, with the STOP block keeping its accounting.
+unsafe fn head(pipe: &Pipe, stop: *mut StopBlock) -> Chip<Kx> {
+    let m = &MODES[0];
+    Chip::new(Kx { stall, now_us: None }, pipe, PixelMode::Rgb24, m.width as i32, m.height as i32).on_dead(log_fifo_dead, 0).with_stop(stop)
+}
+
+/// One refresher tick, at DISPATCH_LEVEL.
+unsafe extern "C" fn refresh_dpc(_dpc: *mut nk::KDPC, e: vp::PVOID, _a: vp::PVOID, _b: vp::PVOID) {
+    let d = ext(e);
+    let f = d.frame.assume_init_mut();
+    f.tick_lock();
+    f.tick(&mut head(d.pipe.assume_init_ref(), d.stop));
+    f.tick_unlock();
 }
 
 /// The HAL's hand-over for a bug check: finishes the command kona.dll left open, or mops the pipe up if its count is lost. It
@@ -262,22 +312,25 @@ unsafe extern "C" fn reset_hw(e: vp::PVOID, _columns: u32, _rows: u32) -> vp::BO
     if d.stop.is_null() {
         return 0;
     }
+    // no lock: a tick already queued finds the refresher stopped
+    d.frame.assume_init_mut().stop_now();
     let mut kx = Kx { stall, now_us: None };
     kona::stop::take_back(&mut kx, d.pipe.assume_init_ref(), &mut *d.stop, TAKE_BACK_BOUND_US).is_ok() as vp::BOOLEAN
 }
 
-/// Unless the caller keeps the screen it is cleared to black. No start-up packet sequence
+/// Unless the caller keeps the screen it is cleared to black, and so is the shadow, which is drawn again. No start-up packet sequence
 /// is sent: the pipe is in the mode its fallback format gives it (K1).
 unsafe fn set_mode(d: &mut DevExt, keep: bool) -> vp::VP_STATUS {
-    let pipe = d.pipe.assume_init_ref();
-    if !keep {
-        let m = &MODES[0];
-        let mut chip = Chip::new(Kx { stall, now_us: None }, pipe, PixelMode::Rgb24, m.width as i32, m.height as i32).on_dead(log_fifo_dead, 0).with_stop(d.stop);
-        if !chip.fill(Rect::new(0, 0, m.width as i32, m.height as i32), 0) {
-            return vp::ERROR_INVALID_PARAMETER as i32;
-        }
+    d.frame.assume_init_mut().mode_set(geometry(), keep);
+    if keep {
+        return vp::NO_ERROR as i32;
     }
-    vp::NO_ERROR as i32
+    let m = &MODES[0];
+    // the tick draws through the same FIFO
+    let old = d.frame.assume_init_mut().lock();
+    let cleared = head(d.pipe.assume_init_ref(), d.stop).fill(Rect::new(0, 0, m.width as i32, m.height as i32), 0);
+    d.frame.assume_init_mut().unlock(old);
+    if cleared { vp::NO_ERROR as i32 } else { vp::ERROR_INVALID_PARAMETER as i32 }
 }
 
 unsafe extern "C" fn start_io(e: vp::PVOID, rp: vp::PVIDEO_REQUEST_PACKET) -> vp::BOOLEAN {
@@ -296,7 +349,13 @@ unsafe extern "C" fn start_io(e: vp::PVOID, rp: vp::PVIDEO_REQUEST_PACKET) -> vp
             Ok(m) => set_mode(d, m.keep_memory),
             Err(st) => st,
         },
-        vp::K_IOCTL_VIDEO_RESET_DEVICE => ok,
+        vp::K_IOCTL_VIDEO_RESET_DEVICE => {
+            d.frame.assume_init_mut().stop();
+            ok
+        }
+        // the refresher starts when a client takes the frame; none to give means the request is not implemented
+        vp::K_IOCTL_VIDEO_MAP_VIDEO_MEMORY => d.frame.assume_init_mut().map_video_memory(e, r, sb, geometry()),
+        vp::K_IOCTL_VIDEO_UNMAP_VIDEO_MEMORY => d.frame.assume_init_mut().unmap_video_memory(e, r),
         // the display driver's console line is a bench aid: a ship miniport does not take it
         #[cfg(feature = "test-hooks")]
         IOCTL_SAY => say(r),
@@ -325,7 +384,7 @@ unsafe extern "C" fn start_io(e: vp::PVOID, rp: vp::PVIDEO_REQUEST_PACKET) -> vp
             }
             None => too_small,
         },
-        // no frame buffer to map, no palette at 32 bits, and the rest: the display driver uses its defaults
+        // no palette at 32 bits, and the rest: the display driver uses its defaults
         _ => vp::ERROR_INVALID_FUNCTION as i32,
     };
     1

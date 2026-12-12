@@ -247,6 +247,10 @@ unsafe fn registry_value(cfg: nd::NDIS_HANDLE) -> Option<([u8; 16], usize)> {
 /// The PROM's `eaddr` through the HAL, which reads the board's DS2502 ID chip as the stock PROM does
 /// (the flash body has no `eaddr`); `None` when the chip does not answer.
 unsafe fn eaddr() -> Option<Mac> {
+    // bench build: leave the node's block as the only machine source
+    if cfg!(feature = "test-hooks") {
+        return None;
+    }
     let mut text = [0u8; 32];
     if HalGetEnvironmentVariable(b"eaddr\0".as_ptr(), 31, text.as_mut_ptr()) != 0 {
         return None;

@@ -15,6 +15,7 @@ mmio = { path = "../mmio", default-features = false }
 cmd-core = { path = "../cmd-core" }
 gdi-core = { path = "../gdi-core" }
 hal-display = { path = "../hal-display" }
+shadow-refresh = { path = "../shadow-refresh" }
 
 [dev-dependencies]
 mmio = { path = "../mmio", default-features = false, features = ["rec"] }

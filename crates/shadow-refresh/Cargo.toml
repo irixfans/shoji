@@ -1,0 +1,9 @@
+[package]
+name = "shadow-refresh"
+version = "0.0.0"
+edition = "2021"
+publish = false
+description = "Setup's text mode for a board with no host-addressable pixels: the frame the stage reserves in RAM and the refresher that pushes its changed bands to the board through the head's Chip"
+
+[dependencies]
+gdi-core = { path = "../gdi-core" }

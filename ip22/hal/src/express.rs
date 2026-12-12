@@ -46,6 +46,19 @@ impl<H: Hw> ExpressBus<H> {
     }
 }
 
+/// One diagnostic line on serial channel B: the Express board's screen is dark when its head is refused, so this is the only place
+/// the reason shows.
+pub fn say<H: Io>(h: &mut H, why: core::fmt::Arguments<'_>) {
+    struct Serial<'a, H: Io>(&'a mut H);
+    impl<H: Io> core::fmt::Write for Serial<'_, H> {
+        fn write_str(&mut self, s: &str) -> core::fmt::Result {
+            s.bytes().for_each(|c| ioc2::ioc::scc_put(self.0, c));
+            Ok(())
+        }
+    }
+    let _ = core::fmt::Write::write_fmt(&mut Serial(h), format_args!("[ip22] {why}\r\n"));
+}
+
 impl<H: Hw> Io for ExpressBus<H> {
     fn io_read(&mut self, pa: u64, bytes: u8) -> u64 {
         self.hw.io_read(pa, bytes)
@@ -88,6 +101,10 @@ impl<H: Hw> gr2::bringup::Bus for ExpressBus<H> {
             Board::Indy => self.pulse_byte(GEN_CONTROL, GEN_CONTROL_RETRACE_CLEAR_N, 0),
             Board::Indigo2 => self.pulse_byte(INT2_PORT_CONFIG, self.port.1, 0),
         }
+    }
+
+    fn note(&mut self, why: core::fmt::Arguments<'_>) {
+        say(&mut self.hw, why)
     }
 }
 
@@ -156,6 +173,17 @@ mod tests {
         let mut b = bus(Board::Indy, GRAPHICS_SLOT, r);
         b.retrace_latch_pulse();
         assert_eq!(b.hw.writes8(), [(GEN_CONTROL, 0xfe), (GEN_CONTROL, 0xff)]);
+    }
+
+    #[test]
+    fn a_note_goes_out_channel_b_as_a_line() {
+        use ioc2::ioc::{SCC_B_CMD, SCC_B_DATA};
+        let mut r = rec();
+        r.set(8, SCC_B_CMD, 0x04);
+        let mut b = bus(Board::Indigo2, GRAPHICS_SLOT, r);
+        b.note(format_args!("Express board refused: {:?}", 7));
+        let sent: std::vec::Vec<u8> = b.hw.writes8().into_iter().filter(|&(a, _)| a == SCC_B_DATA).map(|(_, v)| v).collect();
+        assert_eq!(sent, b"[ip22] Express board refused: 7\r\n");
     }
 
     #[test]

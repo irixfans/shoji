@@ -167,6 +167,21 @@ pub struct Layout {
 
 impl Layout {
     pub const EMPTY: Layout = Layout { ram_pages: 0, ram_cap_pages: 0, fixed: [(0, 0, 0); 8], nfixed: 0, extra: (0, 0) };
+
+    /// Adds `(first page, end page, type)` to `fixed` in its sorted place. False, with the layout unchanged, when the list is full,
+    /// the region is empty or past the RAM, or it overlaps one already there.
+    pub fn keep(&mut self, region: (u32, u32, u32)) -> bool {
+        let (lo, hi, _) = region;
+        let at = self.fixed[..self.nfixed].partition_point(|r| r.0 < lo);
+        let clear = (at == 0 || self.fixed[at - 1].1 <= lo) && (at == self.nfixed || hi <= self.fixed[at].0);
+        if self.nfixed == self.fixed.len() || lo >= hi || hi > self.ram_pages || !clear {
+            return false;
+        }
+        self.fixed.copy_within(at..self.nfixed, at + 1);
+        self.fixed[at] = region;
+        self.nfixed += 1;
+        true
+    }
 }
 
 const SETUPLDR: &[u8] = b"\\mips\\setupldr";

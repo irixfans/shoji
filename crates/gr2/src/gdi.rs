@@ -86,7 +86,7 @@ impl<B: Io + Stall> Chip<B> {
         // the text start put the cursor frame table in on a wide screen; the narrow one is not modelled (unknown)
         let adjust = Rate::for_monitor(board.monitor).filter(|_| board.width > 1025).map(Rate::cursor_adjust);
         let pointer = PointerState { frame: cursor::FRAME_CURSOR, ..PointerState::NONE };
-        Chip { b, fifo: Fifo::new(win.base, win.lane), screen, fault: None, mark: (0, 0), batch: [Cmd::NONE; BATCH], queued: 0, win, adjust, picture: Picture { height: board.height, panel: false }, pointer }
+        Chip { b, fifo: Fifo::new(win.base), screen, fault: None, mark: (0, 0), batch: [Cmd::NONE; BATCH], queued: 0, win, adjust, picture: Picture { height: board.height, panel: false }, pointer }
     }
 
     /// Reads the board at `win` without storing to it, then takes it: the HAL or the miniport started it already.

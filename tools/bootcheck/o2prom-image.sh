@@ -6,6 +6,7 @@
 #   PROM_VARIANT (default ship, with the boot art) or proof (no art, what the stock comparisons run) for every firmware build in the image
 #   PROM_CONSOLE (default d), PROM_AUTOLOAD (default Yes) and PROM_MONITOR (default l, 1024 x 768) are the boot variables seeded into the image
 #   PROM_OS_TYPE (default nt, the image boots NT) seeds os_type, which only the ship build knows
+#   PROM_FEATURES extra devarc Cargo features for the layer, with a leading comma (,trace logs every ARC call on the console)
 o2prom_image() {
   : "${PROM_UNPACK:?}"
   case ${PROM_VARIANT:-ship} in ship | proof) ;; *) echo "o2prom_image: PROM_VARIANT must be ship or proof" >&2; exit 2 ;; esac
@@ -16,7 +17,7 @@ o2prom_image() {
     SHOJI_FLASH_SHIFT=$shift_le fwbuild sh "$repo/ip32/toolchain/build.sh" $crate mipsel-r5000-none "$out/prom/$crate" \
       $([ $crate = firmware ] && echo arcfw) >"$out/prom-build-$crate.log" 2>&1 || { tail -20 "$out/prom-build-$crate.log"; exit 1; }
   done
-  ctr env SHOJI_NATIVE=1 FEATURES="" sh /src/devarc/build.sh o2prom /o/devarc >"$out/devarc-build.log" 2>&1 \
+  ctr env SHOJI_NATIVE=1 FEATURES="${PROM_FEATURES:-}" sh /src/devarc/build.sh o2prom /o/devarc >"$out/devarc-build.log" 2>&1 \
     || { tail -20 "$out/devarc-build.log"; exit 1; }
   # NT's boot variables are seeded, so the first start does not rewrite the flash env segment; the console is the serial line
   nt_env=(--env console=${PROM_CONSOLE:-d} --env AutoLoad=${PROM_AUTOLOAD:-Yes} --env monitor=${PROM_MONITOR:-l} --env 'SystemPartition=scsi(0)disk(1)rdisk(0)partition(1)'

@@ -14,6 +14,9 @@ re = 'board Origin 2000 \(IP27\)'
 re = 'InfiniteReality at widget 15: revision [0-9]+, lane rule [A-Za-z0-9]+, SYS_END (true|false), [0-9]+ map RAM entries'
 
 [[marker]]
+re = 'text-mode frame at 0x[0-9a-f]+, [0-9]+ MiB kept'
+
+[[marker]]
 re = 'no NT system on disk: running Setup from the CD'
 
 [[marker]]

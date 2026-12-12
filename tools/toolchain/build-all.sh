@@ -91,6 +91,7 @@ in_tooling() {
   (cd /src/tools/ntsetup && python3 -m unittest test_devrefresh test_oemtree test_clonename test_probecheck test_checkinstall test_sifedit test_mktxtsetup test_mkoem test_setupcache test_update test_irixfw test_ip35_family test_audio_unattend test_ip22_family)
   (cd /src/tools/ntsetup/probes && python3 -m unittest test_oemprobe)
   (cd /src/drivers/bochsvga && python3 -m unittest test_oemsetup)
+  (cd /src/ip27/setup-vga && python3 -m unittest test_setup)
   (cd /src/ip27 && python3 -m unittest test_setup_dirs)
   (cd /src/ip27/setup-onyx2 && python3 -m unittest)
   (cd /src/ip27/setup && python3 -m unittest)
@@ -103,7 +104,7 @@ in_tooling() {
   (cd /src/ip30/setup && python3 -m unittest)
   (cd /src/ip32/setup && python3 -m unittest)
   (cd /src/ip32/smoke && python3 -m unittest)
-  (cd /src/devarc && python3 -m unittest test_o2_cache_keys test_o2_serial_nodes test_o2_net_node test_o2prom_clock test_o2_byte_order test_o2_cold_reset test_o2_scsi test_flash_lane test_ip27_park test_ip30_park test_ip35_park test_prelude test_run_iris)
+  (cd /src/devarc && python3 -m unittest test_o2_cache_keys test_o2_serial_nodes test_o2_net_node test_o2prom_clock test_o2_byte_order test_o2_cold_reset test_o2_scsi test_flash_lane test_ip27_park test_ip30_park test_ip35_park test_prelude test_stop_dump test_run_iris)
   for d in crime kona odsy; do (cd /src/drivers/$d && python3 -m unittest test_oemsetup); done
   (cd /src/drivers/mgras && python3 -m unittest test_display_inf)
   python3 -I /src/tools/bootcheck/bootcheck lint

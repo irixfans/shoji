@@ -238,7 +238,7 @@ fn a_push_stays_inside_its_rectangle() {
 fn a_wait_that_times_out_is_an_error_and_the_board_stays_untouched() {
     let mut rig = Rig::new(64, 48);
     rig.stuck = Some(63);
-    let mut f = Fifo::new(0, Lane::Through);
+    let mut f = Fifo::new(0);
     f.wait = Wait { polls: 4, stall_us: 1 };
     assert_eq!(f.send(&mut rig, &[color(1)]), Err(Error::Timeout));
     assert!(f.acct.is_dead());
@@ -249,7 +249,7 @@ fn a_wait_that_times_out_is_an_error_and_the_board_stays_untouched() {
 
 #[test]
 fn an_overflow_bit_reads_as_no_room() {
-    let mut f = Fifo::new(0, Lane::Through);
+    let mut f = Fifo::new(0);
     f.wait = Wait { polls: 2, stall_us: 1 };
     // status with bit 5 set and a count of zero
     struct Ovf(Rig);
@@ -392,13 +392,14 @@ fn the_bus_counts_stores_and_status_reads_since_the_last_reset() {
 }
 
 #[test]
-fn a_store_follows_the_probed_lane_rule() {
-    for (lane, pa, v) in [(Lane::Through, RECT, 5), (Lane::Xor4, RECT ^ 4, 5), (Lane::Reversed, RECT, 5u32.swap_bytes())] {
-        let mut rig = Rig::new(64, 48);
-        let mut f = Fifo::new(0, lane);
-        // the status word is read through the same rule: count 0 reads as 0 in every byte order
-        f.send(&mut rig, &[recti2d(5, 0, 0, 0)]).unwrap();
-        assert_eq!(rig.log[0], (pa, v), "{lane:?}");
+fn token_words_and_the_status_read_ignore_the_byte_lane_rule() {
+    // a board whose byte ports sit in the low byte makes the probe settle on Reversed; the FIFO and status words are not ports
+    for lane in [Lane::Through, Lane::Xor4, Lane::Reversed] {
+        let rig = Rig::new(64, 48);
+        let board = rig.board();
+        let mut c = Chip::new(rig, Window { base: 0, lane }, &board);
+        assert!(c.fill(Rect::new(5, 0, 6, 1), 7), "{lane:?}");
+        assert_eq!(c.b.log, [(COLOR, 7), (RECT, 5), (DATA_PORT, 47), (DATA_PORT, 5), (DATA_PORT, 47)], "{lane:?}");
     }
 }
 

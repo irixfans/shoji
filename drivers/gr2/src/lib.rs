@@ -225,7 +225,7 @@ unsafe extern "C" fn find_adapter(e: vp::PVOID, _context: vp::PVOID, _args: vp::
 
     let d = ext(e);
     d.win = MaybeUninit::new(win);
-    d.fifo = MaybeUninit::new(Fifo::new(base, lane));
+    d.fifo = MaybeUninit::new(Fifo::new(base));
     d.chip = MaybeUninit::new(Chip::new(Mapped, win, &board));
     d.refresher = MaybeUninit::new(Refresher::new(GEO));
     d.board = MaybeUninit::new(board);

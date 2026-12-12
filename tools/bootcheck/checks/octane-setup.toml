@@ -16,6 +16,9 @@ re = 'board Octane \(IP30\), CPU R10000, RAM 128 MiB'
 re = 'IMPACT at widget 11: identity 0x[0-9a-f]{8}, HQ revision [0-9]+, lane rule [A-Za-z0-9]+'
 
 [[marker]]
+re = 'text-mode frame at 0x[0-9a-f]+, [0-9]+ MiB kept'
+
+[[marker]]
 re = 'no NT system on disk: running Setup from the CD'
 
 [[marker]]

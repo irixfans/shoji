@@ -11,10 +11,12 @@ required-features = ["nt"]
 
 [features]
 # The VideoPort glue over the DDK bindings, which needs NT_DDK_FARM to build.
-nt = ["dep:nt-bindings"]
+nt = ["dep:nt-bindings", "dep:gdi-core", "dep:shadow-refresh"]
 
 [dependencies]
-nt-bindings = { path = "../nt-bindings", features = ["videoport"], optional = true }
+nt-bindings = { path = "../nt-bindings", features = ["videoport", "kernel"], optional = true }
+gdi-core = { path = "../gdi-core", optional = true }
+shadow-refresh = { path = "../shadow-refresh", optional = true }
 
 [dev-dependencies]
 newport = { path = "../newport" }

@@ -36,6 +36,9 @@ DEVARC_INPUT="SECONDS:COMMAND|..." sends monitor commands (keys, mouse) at those
 DEVARC_STOP_AFTER=N the run ends N seconds after its last event instead of at SECONDS.
 DEVARC_UNTIL_LOG=TEXT ends the run once the console log shows TEXT (SECS still caps it), DEVARC_STOP_AFTER seconds later.
 DEVARC_QUIT=1 asks QEMU to quit through the monitor at the end, so its files are closed cleanly, before the kill.
+DEVARC_STOP_DUMP=FILE ends the run at the first "*** STOP:" the console shows and saves the guest's RAM (physical 0 up to DEVARC_MEM, at
+most 512 MiB; the first node's RAM on the Origin boards) to FILE with the monitor's pmemsave, so a rare bug check can be read after the
+fact: the faulting thread's stack and the callers' registers are in it. Left unset, a run sits at a STOP until its time is up.
 DEVARC_SEQ="DELAY:COMMAND|..." runs monitor commands one after another, each DELAY seconds after the one before finished
 (the first after the start), and a gate ("DELAY@X+Y+W+H+SHA256") holds a command until the screen matches as above; a
 `host FILE CMD ARGS...` command starts a host program with its output in FILE, so a script can follow the guest
@@ -249,6 +252,39 @@ def switch_little(mon):
     monitor(mon, "cont")
 
 
+class GuestStopped(Exception):
+    """The console showed a bug check and DEVARC_STOP_DUMP's RAM image is saved."""
+
+
+STOP_TEXT = b"*** STOP:"
+MAX_DUMP = 512 << 20
+# set by main(): the serial log, how much of it has been read, and where the RAM goes
+STOP_WATCH = {}
+
+
+def ram_bytes(spec):
+    """Bytes in a QEMU -m size such as 128M or 1G, capped at what a stop dump keeps."""
+    m = re.fullmatch(r"(\d+)([MG]?)", spec.strip().upper())
+    if not m:
+        raise SystemExit(f"run-qemu: DEVARC_MEM {spec!r} is not a size like 128M")
+    return min(int(m.group(1)) << {"": 0, "M": 20, "G": 30}[m.group(2)], MAX_DUMP)
+
+
+def check_stop(mon):
+    """If DEVARC_STOP_DUMP is set and the console has printed a bug check since the last look, save the RAM and stop the run."""
+    w = STOP_WATCH
+    if not w:
+        return
+    with open(w["log"], "rb") as f:
+        f.seek(max(w["pos"] - len(STOP_TEXT), 0))
+        new = f.read()
+        w["pos"] = f.tell()
+    if STOP_TEXT in new:
+        print(f"run-qemu: the guest bug-checked; saving {w['size']:#x} bytes of RAM to {w['dump']}", file=sys.stderr)
+        monitor(mon, f"pmemsave 0 {w['size']} {w['dump']}")
+        raise GuestStopped(w["dump"])
+
+
 def idle(mon, board, seconds):
     """Sleeps. On the Origin boards and the Octane it also puts the processors back little-endian after a restart the guest asked for:
     a Hub port reset (Octane: HEART's reset bit) brings them back big-endian (QEMU's ip27 manual page), and the stage in flash is little-endian code.
@@ -256,6 +292,7 @@ def idle(mon, board, seconds):
     end = time.time() + seconds
     while end > time.time():
         time.sleep(min(end - time.time(), 0.3))
+        check_stop(mon)
         if board in ("ip27", "ip35", "ip30") and '"big"' in monitor(mon, "qom-get /machine x-cpu-byte-order"):
             print("run-qemu: the guest restarted; the processors are little-endian again", file=sys.stderr)
             switch_little(mon)
@@ -379,6 +416,9 @@ def main():
         # DEVARC_SERIAL_B: a chardev spec for the second serial port (the IOC3's port B, NT's COM1 under ioc3ser)
         if os.environ.get("DEVARC_SERIAL_B"):
             cmd += ["-serial", os.environ["DEVARC_SERIAL_B"]]
+        STOP_WATCH.clear()
+        if os.environ.get("DEVARC_STOP_DUMP"):
+            STOP_WATCH.update(log=log, pos=0, dump=os.environ["DEVARC_STOP_DUMP"], size=ram_bytes(os.environ.get("DEVARC_MEM", "128M")))
         p = subprocess.Popen(cmd, stdin=subprocess.DEVNULL)
         hosts = []
         rec = videorec().start("qmp", f"{d}/qmp", log) if os.environ.get("DEVARC_VIDEO") else None
@@ -455,6 +495,8 @@ def main():
                 if extra:
                     regs += "\n== " + extra + "\n" + monitor(mon, extra)
             open(log + ".regs", "w").write(regs)
+        except GuestStopped as stop:
+            print(f"run-qemu: ended at the bug check; RAM is in {stop}", file=sys.stderr)
         finally:
             if rec:
                 rec.stop()  # while QEMU still answers, so the video ends on the last screen

@@ -475,6 +475,35 @@ fn the_layouts_ram_cap_limits_the_memory_list() {
 }
 
 #[test]
+fn a_region_kept_by_the_layout_goes_in_its_sorted_place_and_the_memory_list_keeps_it_out_of_free_memory() {
+    let mut l = Layout { fixed: [(0, 1, EXCEPTION_BLOCK), (1, 2, SYSTEM_PARAMETER_BLOCK), (2, 0x60, FIRMWARE_TEMPORARY), (0x700, 0x710, FIRMWARE_PERMANENT), (0, 0, 0), (0, 0, 0), (0, 0, 0), (0, 0, 0)], nfixed: 4, ..layout() };
+    assert!(l.keep((0x300, 0x400, FIRMWARE_PERMANENT)));
+    assert!(l.keep((0x7f0, 0x800, FIRMWARE_PERMANENT)));
+    assert_eq!(l.fixed[..l.nfixed].iter().map(|r| r.0).collect::<Vec<_>>(), [0, 1, 2, 0x300, 0x700, 0x7f0]);
+    let mut st = Stage::new(l);
+    st.link(0x8000_4000);
+    let kept: Vec<_> = st.mem.list().iter().filter(|d| d.typ == FIRMWARE_PERMANENT).map(|d| (d.base, d.base + d.pages)).collect();
+    assert_eq!(kept, [(0x300, 0x400), (0x700, 0x710), (0x7f0, 0x800)]);
+}
+
+#[test]
+fn the_layout_refuses_a_region_that_overlaps_is_empty_is_past_the_ram_or_does_not_fit() {
+    let full = || Layout { fixed: [(0, 1, EXCEPTION_BLOCK), (1, 2, SYSTEM_PARAMETER_BLOCK), (2, 0x60, FIRMWARE_TEMPORARY), (0x700, 0x710, FIRMWARE_PERMANENT), (0, 0, 0), (0, 0, 0), (0, 0, 0), (0, 0, 0)], nfixed: 4, ..layout() };
+    for region in [(0x5f, 0x70, 6), (0x70f, 0x720, 6), (0x6f0, 0x701, 6), (0x300, 0x300, 6), (0x7f0, RAM_PAGES + 1, 6)] {
+        let mut l = full();
+        assert!(!l.keep(region), "{region:?}");
+        assert_eq!(l.nfixed, 4);
+        assert_eq!(l.fixed[3], (0x700, 0x710, FIRMWARE_PERMANENT));
+    }
+    // the table holds eight regions
+    let mut l = full();
+    for i in 0..4 {
+        assert!(l.keep((0x100 + 0x10 * i, 0x108 + 0x10 * i, FIRMWARE_PERMANENT)));
+    }
+    assert!(!l.keep((0x400, 0x408, FIRMWARE_PERMANENT)));
+}
+
+#[test]
 fn the_stage_lists_the_ram_of_every_node_it_was_given() {
     let mut st = Stage::new(Layout { extra: (1 << 20, 0x4000), ..layout() });
     st.more_ram = [(2 << 20, 0x4000), (3 << 20, 0x2000)];

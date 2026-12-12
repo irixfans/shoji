@@ -26,10 +26,13 @@ pub const fn alias_address(head: u8, wide: bool, pci: u32, len: u32) -> Option<u
     Some(alias_base(head, wide) + pci as u64)
 }
 
-/// BARs from this size up do not fit a device window (1 MiB; 2 MiB for devices 0 and 1 of the head), up to the 16 MiB page the HAL wires.
+/// BARs from this size up do not fit a device window (1 MiB; 2 MiB for devices 0 and 1 of the head). The HAL wires one 16 MiB page
+/// (`BIG_PAGE`), so the first 16 MiB of a larger BAR are reachable and the rest is not (a HAL limit; the card still decodes it).
 pub const BIG_MIN: u32 = 2 << 20;
-pub const BIG_MAX: u32 = 16 << 20;
-/// Where a big BAR is placed in PCI memory: 16 MiB aligned and clear of the device windows' megabytes.
+pub const BIG_PAGE: u32 = 16 << 20;
+/// The largest BAR placed: QEMU's Cirrus CL-GD5446 has a 32 MiB one, and `BIG_BASE` plus 256 MiB ends at the 1 GiB alias's end.
+pub const BIG_MAX: u32 = 256 << 20;
+/// Where a big BAR is placed in PCI memory: aligned for every size up to `BIG_MAX` and clear of the device windows' megabytes.
 pub const BIG_BASE: u32 = 0x3000_0000;
 
 const CMD: u16 = 0x04;
@@ -48,7 +51,7 @@ pub struct Planned {
 }
 
 impl Head {
-    /// Finds the first memory BAR of a present card among the configuration devices in `present` that is 2 to 16 MiB, moves it to
+    /// Finds the first memory BAR of a present card among the configuration devices in `present` that is 2 MiB to `BIG_MAX`, moves it to
     /// `BIG_BASE` (a 64-bit BAR's upper half to 0: the 32-bit alias serves it; whether the 64-bit alias takes other addresses is
     /// unknown) and aims a big window of `table` at it. The card's decode is off while the BAR moves and as it was after.
     pub fn plan_big<B: Backend>(self, b: &mut B, present: u32, nasid: u8, table: &mut Table) -> Option<Planned> {
@@ -162,8 +165,22 @@ mod tests {
         assert_eq!(head.plan_big(&mut r, 0, 0, &mut t), None);
         assert!(r.io_writes().is_empty(), "an unmarked slot is not read");
         let mut r = Recorder::new();
-        card(&mut r, head, 0xfe00_0000, 0);
-        assert_eq!(head.plan_big(&mut r, 1 << 3, 0, &mut t), None, "32 MiB is past the wired page");
+        card(&mut r, head, 0xe000_0000, 0);
+        assert_eq!(head.plan_big(&mut r, 1 << 3, 0, &mut t), None, "512 MiB is past BIG_MAX");
+    }
+
+    #[test]
+    fn a_32_mib_bar_is_placed_whole_and_the_wired_page_serves_its_first_16_mib() {
+        let head = Head::new(15, 1);
+        let mut r = Recorder::new();
+        card(&mut r, head, 0xfe00_0000, 8);
+        let c = head.base() + 0x2_0000 + 3 * 0x1000;
+        let mut t = Table::new(0);
+        let p = head.plan_big(&mut r, 1 << 3, 0, &mut t).unwrap();
+        assert_eq!((p.size, p.pci), (32 << 20, 0x3000_0000));
+        assert_eq!(r.regs[&(c + 0x10)], 0x3000_0008, "prefetchable bit kept");
+        assert_eq!(p.io_page, bedrock::big::phys(0, p.window, 0x1000_0000));
+        assert_eq!(BIG_PAGE, 16 << 20);
     }
 
     #[test]

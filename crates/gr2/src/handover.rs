@@ -55,7 +55,16 @@ impl<'a> Prepared<'a> {
         Self::with_known(&CONSOLE_KNOWN, bus, base, width, height, files)
     }
 
+    /// As [`Prepared::new`] against `known` images; a refusal is also reported through [`Bus::note`], since the HAL has no
+    /// other way to say why its screen stayed dark.
     pub fn with_known<B: Bus>(known: &[Known], bus: &mut B, base: u64, width: u32, height: u32, files: Staged<'a>) -> Result<Self, Refusal> {
+        Self::check(known, bus, base, width, height, files).map_err(|r| {
+            bus.note(format_args!("Express board refused: {r:?}"));
+            r
+        })
+    }
+
+    fn check<B: Bus>(known: &[Known], bus: &mut B, base: u64, width: u32, height: u32, files: Staged<'a>) -> Result<Self, Refusal> {
         if files.console_hq2.is_empty() || files.console_ge7.is_empty() {
             return Err(Refusal::NoFiles);
         }
@@ -118,13 +127,14 @@ mod tests {
         present: bool,
         resets: u32,
         stores: u32,
+        notes: Vec<std::string::String>,
     }
 
     impl Rig {
         fn new(monitor: u8, hw: Lane) -> Self {
             // port 0: revision 4 (inverted) and the monitor code; port 1: back-end 1, 24 bit planes, Z
             let ports = BTreeMap::from([(0x6c000, !4u8 & 0xf | monitor << 4), (0x6c004, 0x31)]);
-            Rig { hw, ports, mem: BTreeMap::new(), present: true, resets: 0, stores: 0 }
+            Rig { hw, ports, mem: BTreeMap::new(), present: true, resets: 0, stores: 0, notes: Vec::new() }
         }
 
         fn port(&self, off: u64) -> bool {
@@ -172,6 +182,9 @@ mod tests {
             self.resets += 1;
         }
         fn retrace_latch_pulse(&mut self) {}
+        fn note(&mut self, why: core::fmt::Arguments<'_>) {
+            self.notes.push(std::format!("{why}"));
+        }
     }
 
     struct Files {
@@ -237,6 +250,14 @@ mod tests {
         rig.present = false;
         assert_eq!(prepare(&f, &mut rig).err(), Some(Refusal::NoBoard));
         assert_eq!((rig.resets, rig.stores), (1, 0));
+        assert_eq!(rig.notes, ["Express board refused: NoBoard"]);
+    }
+
+    #[test]
+    fn a_board_that_is_prepared_says_nothing() {
+        let mut rig = Rig::new(0, Lane::Through);
+        prepare(&Files::new(), &mut rig).unwrap();
+        assert!(rig.notes.is_empty());
     }
 
     #[test]

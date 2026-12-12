@@ -61,16 +61,16 @@ sha256 = "ade5cf00b09a91860c14dadae0c317e16b86ff715ce7bb2289f8392a8ec369d2"
 
 [[blob]]
 name = "guest"
-re = '(Reply from 10\.77\.0\.1: bytes=32 time[<=]\d+ms TTL=64\s+){10}'
+re = '(Reply from 10\.77\.1\.1: bytes=32 time[<=]\d+ms TTL=64\s+){10}'
 
 [[blob]]
 name = "guest1400"
-re = '(Reply from 10\.77\.0\.1: bytes=1400 time[<=]\d+ms TTL=64\s+){10}'
+re = '(Reply from 10\.77\.1\.1: bytes=1400 time[<=]\d+ms TTL=64\s+){10}'
 
 # the adapter's name is the INF's ProductHardware description, which ipconfig /all prints
 [[blob]]
 name = "adapter"
-re = 'Description[ .]*: SGI IOC3 Ethernet Adapter\s+IP Address[ .]*: 10\.77\.0\.2'
+re = 'Description[ .]*: SGI IOC3 Ethernet\s+IP Address[ .]*: 10\.77\.1\.2'
 
 [[blob]]
 name = "host"

@@ -61,6 +61,8 @@ mod isp12160;
 mod o2;
 #[cfg(feature = "ramdisk")]
 mod ramdisk;
+#[cfg(any(feature = "ip27", all(feature = "ip30", any(feature = "vpro", feature = "impact"))))]
+mod shadow;
 #[cfg(feature = "o2prom")]
 mod o2prom;
 

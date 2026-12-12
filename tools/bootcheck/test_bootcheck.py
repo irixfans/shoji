@@ -1185,6 +1185,31 @@ class NvramTest(unittest.TestCase):
         self.assertTrue(self.problems(seeded, "nt"))
 
 
+class RAD4SceneBenchRunTest(unittest.TestCase):
+    NAMES = ("origin200-gdi-scene", "origin2000-rad4-gdi-scene")
+
+    def problems(self, name, note):
+        check = bc.tomllib.loads((HERE / "checks" / f"{name}.toml").read_text())
+        with tempfile.TemporaryDirectory() as d:
+            b = pathlib.Path(d) / "benchrun.log"
+            b.write_bytes(note)
+            log = pathlib.Path(d) / "log"
+            log.write_bytes(b"")
+            return bc.verify(dict(name="t", marker=[], blob=check["blob"]), log, {}, {"benchrun": b})
+
+    def test_a_batch_that_the_run_value_started_passes_and_one_that_never_ran_fails_on_its_own_line(self):
+        for name in self.NAMES:
+            self.assertEqual(self.problems(name, b"started\r\nreturned\r\n"), [], name)
+            self.assertEqual(self.problems(name, b"started\r\n"), [], "the program may still be drawing when the run ends")
+            self.assertTrue(self.problems(name, b""), name)
+
+    def test_boot_keeps_the_disk_and_reads_the_note_for_both_checks(self):
+        boot = (HERE / "boot").read_text()
+        self.assertIn("origin200-gdi-scene|origin2000-rad4-gdi-scene)\n        bench_run=1; export DISK_SNAPSHOT=off", boot)
+        self.assertIn("--blob benchrun=$out/benchrun.log", boot)
+        self.assertIn("'echo started>>D:\\BENCHRUN.LOG'", boot)
+
+
 class OsTypeCheckTest(unittest.TestCase):
     # os_type.exe's log on D:, the evidence of both checks
     TOOL = (b"os_type was nt\r\nos_type set irix, status 00000000\r\nos_type reads back irix\r\nrestarting\r\n"
@@ -1235,6 +1260,26 @@ class OsTypeCheckTest(unittest.TestCase):
         self.assertNotIn("DEVARC_UNTIL_LOG='OSMODE", boot)
         self.assertIn('"$here/bootcheck" nvram "$out/stores/nvram0.raw" --os-type irix', boot)
 
+    def test_the_origin_200_check_shoots_both_boots_logon_dialogs_and_has_time_for_two_boots(self):
+        # a run stopped short once left no screen to say which boot it had reached
+        boot = (HERE / "boot").read_text()
+        block = boot.split('if [ -n "$os_type_check" ]; then\n    # the Run value starts', 1)[1].split("fi\n", 1)[0]
+        self.assertIn("--shot logon-dialog=$out/logon-dialog.ppm --shot logon-dialog-2=$out/logon-dialog-2.ppm", block)
+        self.assertIn("secs=${SECS:-3000}", block)
+        load = lambda n: bc.tomllib.loads((HERE / "checks" / f"{n}.toml").read_text())
+        want = [s for s in load("origin200-desktop")["screen"] if s["shot"] == "logon-dialog"][0]
+        got = {s["shot"]: s for s in load("origin200-os-type")["screen"]}
+        for shot in ("logon-dialog", "logon-dialog-2"):
+            self.assertEqual((got[shot]["crop"], got[shot]["sha256"]), (want["crop"], want["sha256"]))
+
+    def test_the_origin_and_onyx2_checks_keep_the_ram_of_a_bug_check_except_the_ones_that_raise_one(self):
+        boot = (HERE / "boot").read_text()
+        line = [l for l in boot.splitlines() if "DEVARC_STOP_DUMP" in l and l.startswith("origin200*")]
+        self.assertEqual(len(line), 1)
+        self.assertIn('[ -n "$dump_check" ] ||', line[0])
+        self.assertIn("*-stop) ;;", line[0])
+        self.assertIn('DEVARC_STOP_DUMP="$out/stop-ram.raw"', line[0])
+
     def test_the_origin_300_checks_run_the_tool_from_a_run_value_and_replace_no_stock_file(self):
         boot = (HERE / "boot").read_text()
         self.assertIn('if [ -n "$os_type_check" ]; then ostype_batch "$out/BENCH.BAT" \'irix /y\' \'\'; else ostype_batch "$out/BENCH.BAT" \'irix /y /stage\'; fi', boot)
@@ -1283,7 +1328,7 @@ class IndyRestartCheckTest(unittest.TestCase):
         self.assertTrue(self.problems(b"File not found - ::/ENVTEST.LOG\n"))
 
     def test_boot_starts_the_win32_program_from_a_run_value_and_replaces_no_stock_file(self):
-        self.assertIn("indy-restart) bench='envtest.exe >>D:\\ENVTEST.LOG' ;;", self.BOOT)
+        self.assertIn("indy-restart|indigo2-restart) bench='envtest.exe >>D:\\ENVTEST.LOG' ;;", self.BOOT)
         self.assertNotIn("ENVTEST.BAT", self.BOOT)
         self.assertNotIn("AUTOCHK=", self.BOOT)
         self.assertNotIn("tests/autochk.exe", self.BOOT)
@@ -2391,7 +2436,7 @@ class SetupInputsOnTheRepoTest(unittest.TestCase):
             p = self.root / f"kits/ftp.zx.net.nz/Media/Microsoft/{name}.iso"
             p.parent.mkdir(parents=True, exist_ok=True)
             p.write_text(name)
-        names = ("setup_src", "setup_cd", "cd_hash", "setup_profile", "setup_default_hal", "setup_build_file", "express_files", "setup_inputs")
+        names = ("setup_src", "setup_cd", "cd_hash", "setup_profile", "setup_default_hal", "setup_build_file", "express_files", "express_board", "setup_inputs")
         self.funcs = "".join(re.search(rf"^{n}\(\) \{{\n.*?^\}}\n", self.BOOT, re.S | re.M).group(0) for n in names)
 
     def inputs(self, check, hal="", **env_extra):
@@ -2428,6 +2473,8 @@ class SetupInputsOnTheRepoTest(unittest.TestCase):
         self.assertTrue([l for l in lines if "ip22/setup-indigo2-express/" in l])
         self.assertIn("machine=indigo2_ip22", lines)
         self.assertIn("ip22,gr2,indigo2", [l for l in lines if l.startswith("stage ")][0].split()[1])
+        self.assertIn("board xz", lines)
+        self.assertIn("board extreme", self.inputs("indigo2-express-setup", GR2_BOARD="extreme").stdout.splitlines())
         (self.root / "express" / "gr2t72").unlink()
         r = self.inputs("indigo2-express-setup")
         self.assertNotEqual(r.returncode, 0)
@@ -2577,11 +2624,28 @@ class IndyIrisRunWiringTest(unittest.TestCase):
     def test_the_indigo2_serial_check_runs_the_indy_serial_steps_on_the_indigo2_disk(self):
         self.assertIn('indy-serial|indigo2-serial) "$here/serialtest" pattern', self.BOOT)
         self.assertIn("if [ $check = indy-serial ] || [ $check = indigo2-serial ]; then", self.BOOT)
-        self.assertRegex(self.BOOT, r'indigo2-desktop\|indigo2-prom-desktop\|indigo2-net\|indigo2-serial\|indigo2-gdi\|indigo2-stop\) port=ip22 features=",newport,indigo2" iris_machine=indigo2_ip22')
+        self.assertRegex(self.BOOT, r'indigo2-desktop\|indigo2-prom-desktop\|indigo2-net\|indigo2-serial\|indigo2-restart\|indigo2-gdi\|indigo2-gl-scene\|indigo2-stop\) port=ip22 features=",newport,indigo2" iris_machine=indigo2_ip22')
         check = tomllib.loads((HERE / "checks" / "indigo2-serial.toml").read_text())
         indy = tomllib.loads((HERE / "checks" / "indy-serial.toml").read_text())
         self.assertEqual(check["blob"], indy["blob"], "the same pattern moves over the same channel")
         self.assertTrue(any("Windigo2 HAL" in m["re"] for m in check["marker"]))
+
+    def test_the_express_board_is_xz_or_extreme_and_nothing_else(self):
+        fn = re.search(r"^express_board\(\) \{\n.*?^\}\n", self.BOOT, re.S | re.M).group(0)
+        def run(**env):
+            return subprocess.run(["bash", "-c", fn + "express_board"], env={**{k: v for k, v in os.environ.items() if k != "GR2_BOARD"}, **env}, capture_output=True, text=True)
+        self.assertEqual(run().stdout, "xz\n")
+        self.assertEqual(run(GR2_BOARD="extreme").stdout, "extreme\n")
+        r = run(GR2_BOARD="elan")
+        self.assertEqual((r.returncode, r.stdout), (2, ""))
+        self.assertIn("GR2_BOARD is xz or extreme", r.stderr)
+        self.assertEqual(self.BOOT.count("DEVARC_GRAPHICS=xz"), 0, "both Express runs take the board from GR2_BOARD")
+
+    def test_the_express_setup_check_can_trace_the_fifo_in_iris_and_no_other_check_does(self):
+        self.assertIn('DEVARC_MON="wait 1${gr2_trace:+;gr2 trace $gr2_trace hq,cpu}"', self.BOOT)
+        self.assertIn("gr2_trace=${GR2_TRACE:+$out/gr2-fifo.trace}", self.BOOT)
+        # reset to empty for the other Setup checks, so only the Express one passes the monitor command
+        self.assertIn('display=newport gr2_trace=\n', self.BOOT)
 
     def test_the_express_files_are_all_four_or_the_run_is_refused(self):
         with tempfile.TemporaryDirectory() as d:
@@ -2598,8 +2662,8 @@ class IndyIrisRunWiringTest(unittest.TestCase):
     def test_the_express_desktop_boots_the_express_setup_disk_on_iris_with_the_xz_board(self):
         self.assertIn("indigo2-express-desktop) want=indigo2-express-setup ;;", self.BOOT)
         self.assertRegex(self.BOOT, r"(?m)^indigo2-express-desktop\) port=ip22 features=\",gr2,indigo2\" iris_machine=indigo2_ip22 express=1")
-        self.assertIn('[ -z "${express:-}" ] || export DEVARC_GRAPHICS=xz', self.BOOT)
-        self.assertIn("    export DEVARC_GRAPHICS=xz\n", self.BOOT)
+        self.assertIn('[ -z "${express:-}" ] || { DEVARC_GRAPHICS=$(express_board) || exit 2; export DEVARC_GRAPHICS; }', self.BOOT)
+        self.assertIn("    DEVARC_GRAPHICS=$(express_board) || exit 2; export DEVARC_GRAPHICS\n", self.BOOT)
         self.assertIn("indigo2-express*) nfeatures=\",gr2,indigo2\"", self.BOOT)
         self.assertIn('checkdisplay /o/media/disk.raw $display', self.BOOT)
         for name in ("indigo2-express-setup", "indigo2-express-desktop"):
@@ -2737,7 +2801,9 @@ class Origin200MpSetupTest(unittest.TestCase):
         name = "SGI Origin 200 (IP27) Multiprocessor"
         self.assertIn(f'SGI_IP27_MP = "{name}", SGI_IP27_MP', oem)
         self.assertIn(f'ComputerType = "{name}", OEM', sif)
-        self.assertNotIn("[Files.display", oem)
+        # QEMU's VGA card is the display, under bochsvga.sys and no other display file
+        self.assertEqual(oem.count("[Files.display"), 1)
+        self.assertIn("[Files.display.BOCHSVGA]", oem)
 
     def test_proof_and_gate_print(self):
         p = self.run_bootcheck("proof", str(self.CHECK), "/o/shot")
@@ -2958,7 +3024,9 @@ class SetupDiskBranchTest(unittest.TestCase):
 
     def test_the_scene_and_stop_checks_start_their_program_from_the_bench_batch_file(self):
         for check, setup, batch, files in (
-                ("origin200-gdi-scene", "rad4-setup", b"D:\\gdiscene.exe", "/o/gdiscene.exe"),
+                # the two RAD4 scene checks note the Run value's start and the program's return in D:\BENCHRUN.LOG, which the check reads
+                ("origin200-gdi-scene", "rad4-setup", b"echo started>>D:\\BENCHRUN.LOG\r\nD:\\gdiscene.exe\r\necho returned>>D:\\BENCHRUN.LOG", "/o/gdiscene.exe"),
+                ("origin2000-rad4-gdi-scene", "origin2000-rad4km-setup", b"echo started>>D:\\BENCHRUN.LOG\r\nD:\\gdiscene.exe\r\necho returned>>D:\\BENCHRUN.LOG", "/o/gdiscene.exe"),
                 ("onyx2-kona-gdi-scene", "onyx2-setup", b"D:\\gdiscene.exe", "/o/gdiscene.exe"),
                 ("onyx2-kona-stop", "onyx2-setup", b"D:\\stopdesk.exe ack", "/o/stopdesk.exe"),
                 ("origin2000-impact-stop", "origin2000-impact-setup", b"D:\\stopdesk.exe ack", "/o/stopdesk.exe"),
@@ -2977,9 +3045,12 @@ class SetupDiskBranchTest(unittest.TestCase):
                 ("indy-stop", {}, b"D:\\stopdesk.exe ack", "/o/stopdesk.exe", False),
                 ("indy-stop", {"STOP_BUSY": "1"}, b"D:\\stopdesk.exe busy ack", "/o/stopdesk.exe", False),
                 ("indy-gl-scene", {}, b"D:\\glscene.exe", "/o/newptgl.dll /o/glscene.exe", True),
-                ("indy-restart", {}, b"D:\\envtest.exe >>D:\\ENVTEST.LOG", "/o/envtest.exe", False)):
+                ("indy-restart", {}, b"D:\\envtest.exe >>D:\\ENVTEST.LOG", "/o/envtest.exe", False),
+                ("indigo2-gdi", {}, b"D:\\gdiscene.exe ack", "/o/gdiscene.exe", True),
+                ("indigo2-gl-scene", {}, b"D:\\glscene.exe", "/o/newptgl.dll /o/glscene.exe", True),
+                ("indigo2-restart", {}, b"D:\\envtest.exe >>D:\\ENVTEST.LOG", "/o/envtest.exe", False)):
             with self.subTest(check, env=env):
-                r, log, bat, _, _ = self.run_branch(check, "indy-setup", **env)
+                r, log, bat, _, _ = self.run_branch(check, "indigo2-setup" if check.startswith("indigo2") else "indy-setup", **env)
                 self.assertEqual(r.returncode, 0, r.stderr)
                 self.assertEqual(bat, b"@echo off\r\n" + batch + b"\r\n")
                 self.assertIn(f"bench_put /o/BENCH.BAT {files}", log)
@@ -3062,13 +3133,14 @@ class Ip22Ip32DispatchTest(unittest.TestCase):
         "indigo2-desktop": "indigo2-setup", "indigo2-prom-desktop": "indigo2-setup", "indigo2-express-desktop": "indigo2-express-setup",
         "indy-net": "indy-setup", "indigo2-net": "indigo2-setup", "indigo2-serial": "indigo2-setup",
         "indigo2-gdi": "indigo2-setup", "indigo2-stop": "indigo2-setup", "indigo2-audio-install": "indigo2-setup",
+        "indigo2-restart": "indigo2-setup", "indigo2-gl-scene": "indigo2-setup",
         "o2-desktop": "o2-setup", "o2-prom-desktop": "o2-setup", "o2-audio-install": "o2-setup",
         "o2-gdi-scene-8": "o2-setup", "o2-stop": "o2-setup", "o2-gdi-scene-16": "o2-16-setup",
         "o2-gdi-scene-32": "o2-32-setup", "o2-gl-scene": "o2-32-setup", "o2-gl-tri": "o2-32-setup",
         "o2-net": "o2-setup", "o2-serial": "o2-setup",
     }
     # boot rewrites these to o2-prom-desktop before it dispatches; the dualboot halves are verified by the dualboot run and never booted on their own
-    REWRITTEN = ("o2-r10000-prom-desktop", "o2-prom-dualboot", "o2-prom-dualboot-irix-half", "o2-prom-dualboot-mismatch", "o2-prom-dualboot-mismatch-autoload")
+    REWRITTEN = ("o2-r10000-prom-desktop", "o2-net-node", "o2-prom-dualboot", "o2-prom-dualboot-irix-half", "o2-prom-dualboot-mismatch", "o2-prom-dualboot-mismatch-autoload")
     # the Setup checks that exist on the repository: indigo2-setup has no check file yet
     HAVE = {"indy-setup", "o2-setup", "o2-16-setup", "o2-32-setup"}
 
@@ -3182,7 +3254,7 @@ class Ip22Ip32DispatchTest(unittest.TestCase):
             with self.subTest(check):
                 line = next(l for l in self.BOOT.splitlines() if re.match(r"\s+(o2-[a-z0-9|-]+)\)", l) and re.match(r"\s+(o2-[a-z0-9|-]+)\)", l).group(1).split("|").count(check) and "bench" in l)
                 self.assertIn(bench, line)
-        self.assertIn('cp "$BUILD/drivers/crimegl.dll"', self.BOOT)
+        self.assertIn('cp "$BUILD/drivers/crimegl-bench.dll"', self.BOOT)
 
     def test_boot_dispatches_before_it_builds_anything_and_asks_for_no_installed_disk(self):
         text = self.BOOT
@@ -3639,7 +3711,7 @@ class Ip35Ip30DispatchTest(unittest.TestCase):
                 t = tomllib.loads((CHECKS / f"{alias}.toml").read_text())
                 self.assertFalse(t["about"].startswith("Refused"))
                 self.assertEqual({b["name"] for b in t["blob"]}, {"guest", "guest1400", "adapter", "host", "host1400"})
-                self.assertIn("SGI IOC3 Ethernet Adapter", {b["name"]: b["re"] for b in t["blob"]}["adapter"])
+                self.assertIn(r"Description[ .]*: SGI IOC3 Ethernet\s+IP Address", {b["name"]: b["re"] for b in t["blob"]}["adapter"])
                 self.assertTrue(any("ioc3net: the PROM" in m["re"] for m in t["marker"]))
         self.assertIn("-nic tap,id=n0,ifname=tap0", self.BOOT.split('[ -z "$net_ip35" ] ||')[1].split("\n")[0])
         self.assertIn('"${netns[@]}" python3 "$repo/devarc/run-qemu.py" $runboard', self.BOOT)
@@ -3928,8 +4000,8 @@ class Ip35Ip30SetupWiringTest(unittest.TestCase):
         self.assertIn("filter-dump,id=fd,netdev=n0,file=/o/net.pcap", extra)
         self.assertIn("-device VGA,bus=pci,addr=5,romfile=", extra)
         self.assertIn('"$here/netns" python3 "$repo/devarc/run-qemu.py" ip30', self.BOOT)
-        # the Octane's answer sets use 10.77.1.x, which NT's TCP/IP setup accepts; the Origin 300 family's still use 10.77.0.x
-        self.assertIn('net=0; [ $port != ip30 ] || net=1', self.BOOT)
+        # the answer sets use 10.77.1.x, which NT's TCP/IP setup accepts
+        self.assertIn('\n  net=1\n', self.BOOT)
         self.assertIn('"$here/bootcheck" pcap "$out/net.pcap" --guest 10.77.$net.2 --host 10.77.$net.1 --count 10', self.BOOT)
         self.assertIn('Reply from 10\\\\.77\\\\.$net\\\\.1: bytes=32', self.BOOT)
 
@@ -3954,6 +4026,48 @@ class Ip35Ip30SetupWiringTest(unittest.TestCase):
         self.assertIn("SGI IOC3 Ethernet Adapter", (HERE.parent.parent / "drivers/ioc3net/oemsetup.inf").read_text())
         # NT's ipconfig prints the INF's description without its trailing " Adapter" (observed on the Octane, 2026-12-11)
         self.assertIn(r"Description[ .]*: SGI IOC3 Ethernet\s+IP Address", (CHECKS / "octane-net.toml").read_text())
+
+
+class O2BenchDisplayTest(unittest.TestCase):
+    """The ship crime.sys, crime.dll and crimegl.dll answer no test escape or hook, so the O2's scene checks, which read the display
+    driver's counters, run the bench pair over the installed files as the Indy's do."""
+    BOOT = (HERE / "boot").read_text()
+
+    def test_the_scene_checks_put_the_bench_driver_pair_over_the_installed_one(self):
+        for pattern in (r"o2-gdi-scene-8\|o2-gdi-scene-16\|o2-gdi-scene-32\) bench=gdiscene\.exe; bench_display=crime ;;",
+                        r"o2-gl-scene\|o2-gl-tri\) bench=glscene\.exe; bench_display=crime;"):
+            self.assertRegex(self.BOOT, pattern)
+        self.assertIn('cp "$BUILD/drivers/$bench_display-bench.sys" "$out/bench-display/$bench_display.sys"', self.BOOT)
+
+    def test_the_gl_checks_register_the_bench_icd_under_the_ship_name(self):
+        self.assertIn('cp "$BUILD/drivers/crimegl-bench.dll" "$out/crimegl.dll"', self.BOOT)
+        self.assertNotIn('cp "$BUILD/drivers/crimegl.dll"', self.BOOT)
+
+    def test_stage_build_stages_the_bench_files_the_checks_copy(self):
+        stage = (HERE / "stage-build").read_text()
+        for name in ("crime-bench.sys", "crime-bench.dll", "crimegl-bench.dll"):
+            self.assertIn('"$work/out/%s"' % name, stage)
+
+    def test_the_stop_check_keeps_the_ship_driver(self):
+        self.assertRegex(self.BOOT, r'o2-stop\) bench="stopdesk\.exe ack" ;;')
+
+    def test_the_node_check_is_the_net_check_on_the_bench_driver_and_wants_the_prom_route(self):
+        self.assertIn("o2-net-node)", self.BOOT)
+        self.assertIn('check=o2-net node_only=1', self.BOOT)
+        self.assertIn('cp "$BUILD/drivers/macenet-bench.sys" "$out/bench-display/macenet.sys"', self.BOOT)
+        with tempfile.TemporaryDirectory() as d:
+            env = dict(PATH="/usr/bin:/bin", WORK=str(pathlib.Path(d) / "w"), BUILD=d, NT_KITS=d)
+            r = subprocess.run(["bash", str(HERE / "boot"), "o2-net-node"], env=env, capture_output=True, text=True)
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("needs the PROM route", r.stderr)
+        body = (CHECKS / "o2-net-node.toml").read_text()
+        self.assertEqual(tomllib.loads(body)["name"], "o2-net-node")
+        self.assertEqual(body.split("\n[[marker]]", 1)[1], (CHECKS / "o2-net.toml").read_text().split("\n[[marker]]", 1)[1])
+
+    def test_the_bench_driver_ignores_eaddr_only_in_its_own_build(self):
+        src = (HERE.parent.parent / "drivers/macenet/src/lib.rs").read_text()
+        self.assertRegex(src, r'if cfg!\(feature = "test-hooks"\) \{\s+return None;')
+        self.assertIn("macenet-bench.sys equals the ship build", (HERE.parent.parent / "drivers/macenet/build.sh").read_text())
 
 
 if __name__ == "__main__":

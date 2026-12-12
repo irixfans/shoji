@@ -577,6 +577,16 @@ pub fn assign_slot<B: Io>(b: &mut B, s: &Slots, w: &Windows, big: Option<Big>, i
     assign_slot_routed(b, s, w, big, io, mem, slot, interrupt_pin)
 }
 
+/// Vendor and device ID of the Cirrus Logic CL-GD5446 (QEMU's `cirrus-vga`).
+const CIRRUS_GD5446: u32 = 0x00b8_1013;
+
+/// A BAR the HAL does not assign. The CL-GD5446's BAR1 (config 0x14) holds its VGA registers at offsets 0 to 0x1f (the port minus
+/// 0x3c0) and its BitBLT registers from 0x100 (Technical Reference Manual, 9.2.1.3 and 9.2.3), but the CD's `cirrus.sys` on a PCI
+/// bus reads them at BAR1 plus the port. With no second range it keeps the legacy ports 0x3b0 to 0x3df, which the card decodes.
+fn left_unassigned(id: u32, reg: u16) -> bool {
+    id == CIRRUS_GD5446 && reg == 0x14
+}
+
 /// `assign_slot` with the board's own rule for the Bridge pin of a card's interrupt.
 pub fn assign_slot_routed<B: Io>(
     b: &mut B, s: &Slots, w: &Windows, big: Option<Big>, io: &mut IoPacker, mem: &mut MemPacker, slot: u32, route: fn(&Slots, u8, u8) -> Option<u8>,
@@ -590,6 +600,7 @@ pub fn assign_slot_routed<B: Io>(
     // decoding off while the BARs are sized
     s.set_cfg32_fn(b, dev, func, CMD, cmd & 0xf8);
     let mut out = Assigned { ports: [(0, 0); BARS], n_ports: 0, mems: [(0, 0); BARS], n_mems: 0, pin: None };
+    let id = s.cfg32_fn(b, dev, func, 0);
     let mut i = 0;
     while i < BARS {
         let reg = 0x10 + 4 * i as u16;
@@ -598,7 +609,7 @@ pub fn assign_slot_routed<B: Io>(
         let probe = s.cfg32_fn(b, dev, func, reg);
         s.set_cfg32_fn(b, dev, func, reg, orig);
         let wide = probe & 1 == 0 && (probe >> 1) & 3 == 2;
-        if probe == 0 || probe == 0xffff_ffff {
+        if probe == 0 || probe == 0xffff_ffff || left_unassigned(id, reg) {
             i += 1;
             continue;
         }
@@ -619,7 +630,8 @@ pub fn assign_slot_routed<B: Io>(
             if wide {
                 s.set_cfg32_fn(b, dev, func, reg + 4, 0);
             }
-            out.mems[out.n_mems] = (at, size);
+            // a big BAR is served by one wired page: report what a driver can map
+            out.mems[out.n_mems] = (at, if in_big { size.min(wired::PAGE) } else { size });
             out.n_mems += 1;
         }
         i += if wide { 2 } else { 1 };
@@ -1035,6 +1047,25 @@ mod tests {
     const WITH_5: Slots = Slots { present: 1 << 5, ..P };
 
     #[test]
+    fn a_cirrus_gd5446s_register_bar_is_left_unassigned_so_the_driver_keeps_the_legacy_ports() {
+        let mut r = with_rad4();
+        let c = CFG + 5 * 0x1000;
+        r.regs.insert(c, 0x00b8_1013);
+        r.regs.insert(c + 0x10, 0x3000_0008);
+        r.masked.insert(c + 0x10, (0xfe00_0000, 0x3000_0008));
+        r.regs.insert(c + 0x14, 0);
+        r.masked.insert(c + 0x14, (0xffff_f000, 0));
+        r.regs.insert(c + 0x18, 0);
+        r.masked.insert(c + 0x18, (0, 0));
+        let g = Big { slot: 5, va: 0, pci: 0x3000_0000, size: 32 << 20, window: 1, io_page: 0x5000_0000 };
+        let w = Windows::from_bridge(&mut r, 8);
+        let (mut io, mut mem) = (IoPacker::new(IO_BASE), MemPacker::new());
+        let a = assign_slot(&mut r, &WITH_5, &w, Some(g), &mut io, &mut mem, 5).unwrap();
+        assert_eq!((a.n_mems, a.mems[0].1), (1, 16 << 20), "BAR0 only");
+        assert_eq!(r.regs[&(c + 0x14)], 0, "BAR1 is untouched");
+    }
+
+    #[test]
     fn a_16_mib_bar_is_placed_in_the_large_range_and_a_hub_big_window_aimed_at_it() {
         let mut r = with_rad4();
         let g = plan_big(&mut r, &WITH_5).unwrap();
@@ -1082,6 +1113,19 @@ mod tests {
         assert_eq!(a.mems[0].1, 128);
         assert_eq!(a.mems[1], (0x3000_0000, 16 << 20));
         assert_eq!(r.regs[&(CFG + 5 * 0x1000 + 4)] & 7, 7);
+    }
+
+    #[test]
+    fn a_big_bar_past_the_wired_page_is_reported_as_the_page() {
+        let mut r = with_rad4();
+        let c = CFG + 5 * 0x1000;
+        r.regs.insert(c + 0x18, 0x3000_0000);
+        r.masked.insert(c + 0x18, (0xfe00_0000, 0x3000_0000));
+        let g = Big { slot: 5, va: 0, pci: 0x3000_0000, size: 32 << 20, window: 1, io_page: 0x5000_0000 };
+        let w = Windows::from_bridge(&mut r, 8);
+        let (mut io, mut mem) = (IoPacker::new(IO_BASE), MemPacker::new());
+        let a = assign_slot(&mut r, &WITH_5, &w, Some(g), &mut io, &mut mem, 5).unwrap();
+        assert_eq!(a.mems[1], (0x3000_0000, 16 << 20));
     }
 
     #[test]

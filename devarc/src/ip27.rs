@@ -1135,6 +1135,11 @@ fn boot() -> ! {
     if nfound != 0 {
         crate::ramdisk::reserve(&mut st.layout, RAMDISK_PHYS);
     }
+    // text-mode frames at the top of RAM; a board whose frame does not fit goes without one and Setup's text mode fails there
+    let mut frames = shadow_refresh::Reserve::new(plat.ram_bytes.min(RAM_CAP_PAGES << 12));
+    #[cfg(feature = "kona-display")]
+    let pipe = pipe.map(|k| k.with_shadow(crate::shadow::place(&mut st.layout, &mut frames)));
+    let mgras = mgras.map(|m| m.with_shadow(crate::shadow::place(&mut st.layout, &mut frames)));
     build_tree(st, &found[..nfound], mask, carrier_words, rad4, pipe, mgras, &slots, &ioc3s[..nioc3]);
 
     // the environment: the PROM's own store in the Timekeeper NVRAM
@@ -1244,14 +1249,14 @@ fn build_tree(st: &mut arcfw::stage::Stage, found: &[(usize, u32, u8, [u8; 28], 
     // where an Internal-bus miniport asks for bus 0. Without the feature the pipe stays unclaimed and the VGA fixture is the display.
     #[cfg(feature = "kona-display")]
     if let Some(k) = &pipe {
-        let mut disp = [0u8; 72];
-        let d = resource_list(&mut disp, &[], &k.words());
+        let mut disp = [0u8; 96];
+        let d = resource_list(&mut disp, &[], &k.words_shadow());
         t.add_display(Some(ioc3), kona::display::IDENTIFIER, &disp[..d]).expect("tree");
     }
     // an IMPACT board is no PCI device either: its display controller goes beside the pipe's
     if let Some(m) = &mgras {
-        let mut disp = [0u8; 64];
-        let d = resource_list(&mut disp, &[], &m.words());
+        let mut disp = [0u8; 96];
+        let d = resource_list(&mut disp, &[], &m.words_shadow());
         t.add_display(Some(ioc3), mgras::display::IDENTIFIER, &disp[..d]).expect("tree");
     }
     let pci = t.add(Some(sys), ADAPTER, MULTI_ADAPTER, 0, 0, "PCI", &[]).expect("tree");

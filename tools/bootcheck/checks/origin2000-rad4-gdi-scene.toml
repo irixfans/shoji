@@ -46,14 +46,20 @@ sha256 = "395b7826dfa144fd467ef764dd1e36fbeb36130690a04df00bcfeb1937749cdf"
 crop = [480, 302, 320, 116]
 sha256 = "54e9ac4a3617d203b62ddc1d7cb05288e8b787cd382e1269156878be158c0890"
 
-# the scene area, above the taskbar and the done bar: the pixels stock framebuf.dll draws for the same calls
+# the scene area, above the taskbar and the done bar. Not yet seen on this machine: the value is origin200-gdi-scene's (the same program and
+# driver at the same size), so a mismatch prints what the carrier's RAD4-KM drew and the first run records it
 [[screen]]
 shot = "scene"
 crop = [0, 0, 1280, 984]
-sha256 = "0000000000000000000000000000000000000000000000000000000000000000"
+sha256 = "644dc41dc393016a2500e13b9f2154f7777e4b105fc6ada6fd4329a2af70f0f8"
 
 # the white bar gdiscene.exe draws when the scene is done: the host saves the scene when it shows
 [[screen]]
 shot = "scene-done"
 crop = [1156, 985, 100, 10]
 sha256 = "2d8227b1f2806ac177672a2c8bce6454b1b428810e61d94442cf66d25a29ff04"
+
+# D:\BENCHRUN.LOG, read off the kept disk: the bench INF's Run value started the batch file. Without it a missing scene says nothing about why
+[[blob]]
+name = "benchrun"
+re = 'started'

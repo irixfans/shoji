@@ -19,3 +19,14 @@ re = 'Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381'
 [[blob]]
 name = "ostype"
 re = 'os_type was nt\s+os_type set irix, status 00000000\s+os_type reads back irix\s+restarting\s+os_type is irix\s*$'
+
+# the Logon Information dialog of each boot: title bar, prompt and user name; the password field is left out because its caret blinks
+[[screen]]
+shot = "logon-dialog"
+crop = [448, 268, 384, 100]
+sha256 = "bb2a62d51cde972a71fbc79cc7b9c908a56f31ba2b8169fbc3ad6938762d211a"
+
+[[screen]]
+shot = "logon-dialog-2"
+crop = [448, 268, 384, 100]
+sha256 = "bb2a62d51cde972a71fbc79cc7b9c908a56f31ba2b8169fbc3ad6938762d211a"

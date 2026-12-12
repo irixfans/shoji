@@ -6,6 +6,9 @@ run = "tools/bootcheck/boot origin2000-impact-setup"
 re = 'board Origin 2000 \(IP27\)'
 
 [[marker]]
+re = 'text-mode frame at 0x[0-9a-f]+, [0-9]+ MiB kept'
+
+[[marker]]
 re = 'no NT system on disk: running Setup from the CD'
 
 [[marker]]

@@ -9,6 +9,7 @@ extern crate std;
 use mmio::Io;
 
 pub mod pci;
+pub mod xbig;
 
 pub const WIDGET: u8 = 8;
 pub const ID: u64 = 0x000;
