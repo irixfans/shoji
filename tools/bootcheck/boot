@@ -1364,6 +1364,10 @@ elif [ -n "$setup_check" ]; then
     # IMPACT: the counts come from the bench pair, mgras-bench.sys and mgras-bench.dll, over the installed files; the stop checks keep the ship driver
     origin2000-impact-gdi-scene|octane-impact-gdi-scene) bench=gdiscene.exe; bench_display=mgras ;;
     origin2000-impact-stop|octane-impact-stop|onyx2-kona-stop|origin200-stop|origin2000-rad4-stop) bench="stopdesk.exe ack" ;;
+    # the V12: the scene's counts come from the bench pair; the cut check's display DLL answers ESC_CUT (below), which stopdesk.exe asks for with `cut`
+    octane2-vpro-gdi-scene) bench=gdiscene.exe; bench_display=odsy ;;
+    octane2-vpro-stop) bench="stopdesk.exe ack" ;;
+    octane2-vpro-stop-cut) bench="stopdesk.exe ack cut" ;;
     # the O2's scene and stop checks: the program of their display's check, and the OpenGL ICD beside glscene.exe on D:
     o2-gdi-scene-8|o2-gdi-scene-16|o2-gdi-scene-32) bench=gdiscene.exe; bench_display=crime ;;
     o2-stop) bench="stopdesk.exe ack" ;;
@@ -1400,7 +1404,7 @@ elif [ -n "$setup_check" ]; then
       case $check in
       # the batch notes that the Run value started it and that the program came back, in D:\BENCHRUN.LOG, which the check reads off the kept disk: a scene that never shows
       # is then either a batch that never ran or a program that ran and did not draw
-      origin200-gdi-scene|origin2000-rad4-gdi-scene|*-impact-gdi-scene|*-impact-gl-scene)
+      origin200-gdi-scene|origin2000-rad4-gdi-scene|*-impact-gdi-scene|*-impact-gl-scene|octane2-vpro-gdi-scene)
         bench_run=1; export DISK_SNAPSHOT=off; nt_snapshot=
         bench_batch "$out/BENCH.BAT" 'echo started>>D:\BENCHRUN.LOG' "D:\\${bench}" 'echo returned>>D:\BENCHRUN.LOG' ;;
       *) bench_batch "$out/BENCH.BAT" "D:\\${bench}" ;;
@@ -1415,6 +1419,11 @@ elif [ -n "$setup_check" ]; then
     mkdir -p "$out/bench-display"
     cp "$BUILD/drivers/$bench_display-bench.sys" "$out/bench-display/$bench_display.sys" && cp "$BUILD/drivers/$bench_display-bench.dll" "$out/bench-display/$bench_display.dll" || exit 1
     ctr sh -c "MTOOLS_SKIP_CHECK=1 mcopy -o -i /o/disk/big.img@@$(d_offset) /o/bench-display/$bench_display.sys ::/WINNT/SYSTEM32/DRIVERS/ && MTOOLS_SKIP_CHECK=1 mcopy -o -i /o/disk/big.img@@$(d_offset) /o/bench-display/$bench_display.dll ::/WINNT/SYSTEM32/" >>"$out/bench.log" 2>&1 || { tail -20 "$out/bench.log"; exit 1; }
+  fi
+  if [ $check = octane2-vpro-stop-cut ]; then
+    mkdir -p "$out/bench-display"
+    cp "$BUILD/drivers/odsy-cut.dll" "$out/bench-display/odsy.dll" || exit 1
+    ctr sh -c "MTOOLS_SKIP_CHECK=1 mcopy -o -i /o/disk/big.img@@$(d_offset) /o/bench-display/odsy.dll ::/WINNT/SYSTEM32/" >>"$out/bench.log" 2>&1 || { tail -20 "$out/bench.log"; exit 1; }
   fi
   if [ -n "$node_only" ]; then
     mkdir -p "$out/bench-display"
@@ -1683,6 +1692,8 @@ elif [ $port = ip30 ] && [ -n "${desktop:-}" ]; then
     # gdiscene.exe starts at logon, draws the scene, then a bar above the taskbar: the scene is saved when the bar shows, and the run goes on until
     # the HAL has printed the counts a minute later (they take the screen)
     secs=${SECS:-3000} STOP_AFTER=400
+    # a loaded host stretches that minute past any fixed wait: the V12 check ends on the last line instead
+    [ $check != octane2-vpro-gdi-scene ] || { STOP_AFTER=120; export DEVARC_UNTIL_LOG="gdi geometry" DEVARC_QUIT=1; }
     shots="$shots,154@$(gate scene-done):$out/scene.ppm"
     shotargs="$shotargs --shot scene=$out/scene.ppm --shot scene-done=$out/scene.ppm" ;;
   octane2-vpro-stop|octane2-vpro-stop-cut|octane-impact-stop)

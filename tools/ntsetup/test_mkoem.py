@@ -675,10 +675,10 @@ class Overlay(Tree):
 
 
 class WelcomeOff(unittest.TestCase):
-    """The IMPACT trees turn the Welcome box off: Explorer starts the Run values (bench, facts) only after it closes."""
+    """The trees of the Setup checks that wait for the facts turn the Welcome box off: Explorer starts the Run values (bench, facts) only after it closes."""
 
-    def test_the_impact_trees_ship_and_run_an_inf_that_sets_tips_show_to_zero(self):
-        for d in ("ip30/setup", "ip27/setup-impact"):
+    def test_these_trees_ship_and_run_an_inf_that_sets_tips_show_to_zero(self):
+        for d in ("ip30/setup", "ip30/setup-octane2", "ip27/setup-impact", "ip22/setup-indigo2-express"):
             m = mkoem.load(REPO / d)[1]
             self.assertIn({"dest": "$OEM$/WELCOME.INF", "source": "inf/welcome.inf"}, m["file"], d)
             self.assertIn("128 .\\WELCOME.INF", (REPO / d / "cmdlines.txt").read_text(), d)

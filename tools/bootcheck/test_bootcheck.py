@@ -1083,7 +1083,7 @@ class SceneBenchRunTest(unittest.TestCase):
 
     def test_boot_keeps_the_disk_and_reads_the_note_for_both_checks(self):
         boot = (HERE / "boot").read_text()
-        self.assertIn("origin200-gdi-scene|origin2000-rad4-gdi-scene|*-impact-gdi-scene|*-impact-gl-scene)\n        bench_run=1; export DISK_SNAPSHOT=off; nt_snapshot=\n", boot)  # the Octane's launch reads nt_snapshot, the Origin's DISK_SNAPSHOT
+        self.assertIn("origin200-gdi-scene|origin2000-rad4-gdi-scene|*-impact-gdi-scene|*-impact-gl-scene|octane2-vpro-gdi-scene)\n        bench_run=1; export DISK_SNAPSHOT=off; nt_snapshot=\n", boot)  # the Octane's launch reads nt_snapshot, the Origin's DISK_SNAPSHOT
         self.assertIn("--blob benchrun=$out/benchrun.log", boot)
         self.assertIn("'echo started>>D:\\BENCHRUN.LOG'", boot)
 

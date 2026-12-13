@@ -1,12 +1,16 @@
 name = "indigo2-express-desktop"
-about = """Not run. Indigo2 (iris indigo2_ip22, R4400SC) with iris's Express board (graphics.board = "xz") in the graphics slot, booting the disk indigo2-express-setup made (ip22/setup-indigo2-express: gr2.sys, gr2.dll and gr2gl.dll as the Express display driver), kept and booted as Setup left it: the stage's SGI-GR2 display node (devarc feature gr2), the HAL's text head starting the board from the user's console files in the volume header (EXPRESS_FILES), gr2.sys keeping that start and gr2.dll drawing the desktop. The screen hashes are not recorded, since no board has drawn one."""
+about = """Indigo2 (iris indigo2_ip22, R4400SC) with iris's Express board (graphics.board = "xz") in the graphics slot, booting the disk indigo2-express-setup made (ip22/setup-indigo2-express: gr2.sys, gr2.dll and gr2gl.dll as the Express display driver), kept and booted as Setup left it: the stage's SGI-GR2 display node (devarc feature gr2), the HAL's text head starting the board from the user's console files in the volume header (EXPRESS_FILES), gr2.sys keeping that start and gr2.dll drawing the desktop. The screen hashes and facts are from its first passing run, on 2026-12-12."""
 run = "IRIS=.../iris-dir EXPRESS_FILES=.../vh-dir tools/bootcheck/boot indigo2-express-desktop"
 
-[[marker]]
-re = '\[ip22\] Express files staged: console 3552\+9142 bytes, timing 2176\+2176 bytes'
+# the HAL's text head says on serial why it did not start (files, lane, probe, screen, timing, a stopped FIFO); none of those may show
+[[absent]]
+re = '\[ip22\] Express (board refused|text start failed|FIFO stopped|colour table write failed)'
 
 [[marker]]
 re = 'board Indigo2 \(IP22\), CPU R4400'
+
+[[marker]]
+re = '\[ip22\] Express files staged: console 3552\+9142 bytes, timing 2176\+2176 bytes'
 
 [[marker]]
 re = 'Windigo2 HAL \(IP22 Indigo2\): MC rev [0-9]+, IOC [0-9.]+, R4400SC, Count [0-9]+ Hz'
@@ -16,3 +20,54 @@ re = 'Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381'
 
 [[marker]]
 re = '1 System Processor \['
+
+# the Logon Information dialog: title bar, prompt and user name; the password field is left out because its caret blinks
+[[screen]]
+shot = "logon-dialog"
+crop = [448, 270, 384, 100]
+sha256 = "a8a992a8463d0b01e2ee49e413ce8eb0c7d9e8d398adb5f2917f3b50e9ddabe0"
+
+# the taskbar's Start button
+[[screen]]
+shot = "desktop"
+crop = [0, 997, 58, 27]
+sha256 = "9dd29190eb2986ca434ebd28df85dc8e0c327ed38a2745f28c71b8a2c5619624"
+
+# What System Properties and Windows NT Diagnostics showed, as the guest's own text (FACTS.TXT, tools/ntsetup/bench/facts.bat).
+# The machine's identifier
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\HARDWARE\DESCRIPTION\System'
+name = "Identifier"
+value = "SGI-IP22"
+
+# Processor 0's name (the stage's configuration tree names it)
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\HARDWARE\DESCRIPTION\System\CentralProcessor\0'
+name = "Identifier"
+value_re = 'MIPS-R(4400|5000)'
+
+# NT counts 1 processor
+[[fact]]
+section = "set"
+re = '^NUMBER_OF_PROCESSORS=1$'
+
+# the 1 processor under HARDWARE\DESCRIPTION
+[[fact]]
+keys = 'hkey_local_machine\\hardware\\description\\system\\centralprocessor\\[0-9]+'
+count = 1
+
+# the build, the service pack and the kernel type
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+name = "CurrentBuildNumber"
+value = "1381"
+
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+name = "CSDVersion"
+value = 'Service Pack 1'
+
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+name = "CurrentType"
+value_re = '(MIPS )?Uniprocessor Free'

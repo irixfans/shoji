@@ -5,6 +5,10 @@ run = "IRIS=.../iris-dir EXPRESS_FILES=.../vh-dir tools/bootcheck/boot indigo2-e
 [[marker]]
 re = 'devarc: bring-up and diagnostics firmware'
 
+# the HAL's text head says on serial why it did not start (files, lane, probe, screen, timing, a stopped FIFO); none of those may show
+[[absent]]
+re = '\[ip22\] Express (board refused|text start failed|FIFO stopped|colour table write failed)'
+
 [[marker]]
 re = 'board Indigo2 \(IP22\), CPU R4400'
 
