@@ -1,3 +1,4 @@
 [Commands]
 "rundll32 setupapi,InstallHinfSection DefaultInstall 128 .\GR2GL.INF"
 "rundll32 setupapi,InstallHinfSection DefaultInstall 128 .\SCCSER\OEMSETUP.INF"
+"rundll32 setupapi,InstallHinfSection DefaultInstall 128 .\WELCOME.INF"
