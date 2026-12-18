@@ -120,7 +120,7 @@ One OEM tree per machine family, keyed to the ARC identifier (replan, kept). It 
 | `txtsetup.oem` | `[Disks]`, `[Computer]` (the HAL), `[scsi]` (mass storage), `[Display]`, `[Keyboard]`, `[Mouse]`, `[Files.*]`, `[Config.*]`, `[HardwareIds.*]` | IP27 today: one HAL entry, `SGI_IP27`, display name "SGI Origin 200 (IP27)" |
 | the HAL | the computer entry, copied as `hal.dll` | `origint.dll`; the other families' HALs from their designs |
 | drivers | text mode: mass storage, keyboard and mouse port, display miniport | stock `ql10wnt`, `aic78xx`, `i8042prt` (Indy) stay stock where they work ([D-0006](../decisions/D-0006-stock-drivers-stay.md)); ours: `ioc3kbd`, `macekbd`, `wdhpc3`, `gbe`, `newport`, `rad4` |
-| `oemsetup.inf` and files | GUI mode "Have Disk" items: network adapters (`ioc3net`, `macenet`, `seeqhpc3`). A display is a `txtsetup.oem` entry instead (above); the GUI-mode display INF route installs nothing unattended | none written |
+| `oemsetup.inf` and files | GUI mode "Have Disk" items: network adapters (`ioc3net`, `macenet`, `seeq8003`, `bcm570x`). A display is a `txtsetup.oem` entry instead (above); the GUI-mode display INF route installs nothing unattended | one `oemsetup.inf` per adapter driver in `drivers/<name>/`; the Indy and Indigo2 answer sets install `seeq8003`'s from `$OEM$\NET\SEEQ8003` |
 | the tag file named by `[Disks]` | what Setup looks for when it asks for the disk | `\origint.tag`; whether it is checked in the preinstall path was never varied (unknown) |
 
 Superseded by [oem-driver-install, section 3.3](oem-driver-install.md#33-the-oem-setup-cd): the OEM Setup CD removes the stand-in `I8042PRT.SYS`, so the overwrite below is not the design.

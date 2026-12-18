@@ -401,15 +401,14 @@ miniports), which clears the reserved ranges, and checks the chosen levels again
 
 The Bedrock's entry widget differs by machine: `0xa` on the Origin 300 and Fuel models (approximation for the Origin
 300, observed for the Fuel), `0xb` in the one published PROM trace of a four-processor IP53 module that reads as an Onyx 350
-(observed; the product is inferred, and why `0xb` is unknown), and unknown on a real Origin 350 or Tezro. The IP53 stage still
-assumes `0xa` today; it must read the widget instead (updated 2026-11-29, the Onyx 350 delta in [ip35-family section 4.4](ip35-family.md#4-4-the-onyx-350-beyond-the-origin-350-2026-11-29)).
-It takes bits 23:20 of head 0's direct-map register, which the stock PROM wrote, before its own bring-up rewrites the register
-(a software expectation: the PROM's write and the field are established, reading it back after firmware is not a reset value), and
-carries it in the platform block. The HAL takes the widget from the block, so the direct-map word (`0x00b0_0000` on an Onyx 350,
-section 4.6) and each pin's destination widget follow it. A value below 8 or equal to the PIC's own widget stops the stage with a
-message and never falls back to `0xa`. Under devarc's reset-vector route there is no PROM to read, so the widget comes from the
-platform data, and where that says "unknown" the HAL derives it from the crossbar's link status as OrigiNT's Crossbow probe does
-(the Origin 300's XBridge has an internal crossbar at widget 0: software expectation, QEMU `ip35.rst`).
+(observed; the product is inferred, and why `0xb` is unknown), and unknown on a real Origin 350 or Tezro. The stage no longer assumes `0xa`
+(`7ae13ab8`): it reads bits 3:0 of the Bedrock's widget control register (chips `devices/bedrock_ii`, `widget_control`, II + 0x20)
+through the hub window before it touches a head, and its console line says so (software expectation: reading a Bedrock register back
+is not a reset value). An earlier plan read bits 23:20 of head 0's direct-map register, which the stock PROM wrote; read before the
+stage's own bring-up it gave `0` on the model, so it was dropped. The stage carries the widget in the platform block and the HAL reads
+the same register again, so the direct-map word (`0x00b0_0000` on an Onyx 350, section 4.6) and each pin's destination widget follow
+it. A value below 8, or a bridge's own widget, stops the stage with a message and gives the HAL a bug check;
+neither falls back to `0xa`. The Origin 300 and Fuel stage (`devarc/src/ip35.rs`) reads the same register.
 
 The IOC3 sources (UARTs, PS/2, Ethernet) are OrigiNT's `SIO_IR` demultiplexer unchanged. The IOC4 has its own
 interrupt registers with the serial and PS/2 bits at different positions, so a second demultiplexer. Its serial word

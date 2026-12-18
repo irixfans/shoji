@@ -339,10 +339,10 @@ One crate per RE repository, made by `tools/defs-pin` from the repository's `gen
 
 | Crate | Repository modules | Status from the family pages | Missing (request) |
 |---|---|---|---|
-| `crime-defs` | `re`, `mte`, `gbe` | pinned at crime `c35c46c` | CRIME's own registers, MACE |
-| `newport-defs` | `rex3`, `rex1` | pinned at newport `85d42ef` | the colour map, VC2 and XMAP9 registers (G1 is answered for REX3 itself) |
-| `gr2-defs` | `hq2`, `ge7`, `re3`, `xmap5`, `vc1_express`, `clock`, `bt457`, `bt475` | pinned at gr2 `ee7fe13` | the FIFO slot table (GR2-10, G6); RE3 register names and reset values |
-| `mgras-defs` | `mgras`, `hq3`, `re4`, `pp1`, `te1`, `ge11`, `xtalk` | pinned at gr4 `077eb45` | `vc3`, `cmap`: generated upstream, not copied (G6) |
+| `crime-defs` | `re`, `mte`, `gbe` | pinned at crime `30abd3e` | CRIME's own registers, MACE |
+| `newport-defs` | `rex3`, `rex1` | pinned at newport `5d07b57` | the colour map, VC2 and XMAP9 registers (G1 is answered for REX3 itself) |
+| `gr2-defs` | `hq2`, `ge7`, `re3`, `xmap5`, `vc1_express`, `clock`, `bt457`, `bt475` | pinned at gr2 `6aded06` | the FIFO slot table (GR2-10, G6); RE3 register names and reset values |
+| `mgras-defs` | `mgras`, `hq3`, `re4`, `pp1`, `te1`, `ge11`, `xtalk` | pinned at gr4 `e9f4087` | `vc3`, `cmap`: generated upstream, not copied (G6) |
 | `odsy-defs` | the odsy `generated/rust` crate | pinned at odsy `ed2b34b` | none named |
 | `kona-defs` | `hip`, `fm`, `xmap`, `voc`, `dac`, `dacidx`, `dispreq`, `query`, `token`, `words` | pinned at kona `c52b63b0` | XG, DG and GE: generated upstream, not copied; the token-name map is kona's `formats/token/format.toml` (K14), not copied |
 | `rad4-defs` | `rad4` | pinned at psitech `08a2a1e` | none named |
