@@ -29,3 +29,10 @@ expect = "Administrator"
 [[absent]]
 drive = "D"
 path = "/$WIN_NT$.~LS"
+
+# the ICD registration from inf/opengl.inf
+[[value]]
+hive = "software"
+key = "\\Microsoft\\Windows NT\\CurrentVersion\\OpenGLDrivers"
+name = "kona"
+expect = "konagl"

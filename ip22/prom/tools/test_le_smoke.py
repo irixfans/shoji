@@ -57,16 +57,39 @@ def words(halves):
     return halves[0] << 16 | halves[1], halves[2] << 16 | halves[3]
 
 
+BATTERY_PHYS = 0x1fbe_0000
+BATTERY_TABLE = 0x100
+SCSI_HOST_ID, MONITOR = 235, 240
+
+
+def settings(at=None):
+    """The Indy's 256-byte settings table (chips, platforms/ip22/prom-environment.md): revision 8 at byte 1, `at` ({offset: byte})
+    set, and the checksum at byte 0 (seed 0xa5, each byte from 1 xored in, a rotate left after every odd one)."""
+    t = bytearray(256)
+    t[1] = 8
+    for off, v in (at or {}).items():
+        t[off] = v
+    c = 0xa5
+    for i in range(1, 256):
+        c ^= t[i]
+        if i & 1:
+            c = (c << 1 | c >> 7) & 0xff
+    t[0] = c
+    return bytes(t)
+
+
 class Newport:
     """REX3 at the first board's address and the chips behind its display bus, as far as the PROM's bring-up reaches them (the
     newport repository's platforms/newport/prom-bringup.md). `log` keeps the order of every REX3 store ("rex", offset, value), every
     display-bus write ("dcb", slave, crs, bytes) and every MC CPUCTRL0 write ("mc", value). `lanes` is the byte-lane rule of the display
     bus, which the page leaves unknown and the PROM has to find out: "fixed" takes a transfer's first byte from bits 31:24 of the word,
     "numeric" from bits 7:0 (the other bytes follow the same way). The board has board revision `cmap0 >> 4 & 7` and monitor ID
-    `cmap1 >> 4`; a frame buffer that keeps only `kept` of a host write is a 12-bit one."""
+    `cmap1 >> 4`; a frame buffer that keeps only `kept` of a host write is a 12-bit one. An Indigo2's board revision is the board
+    register's (display-bus address 10) bits 7:5, `board`."""
 
-    def __init__(self, lanes="fixed", present=True, cmap0=0x02, cmap1=0xa2, bt_rev=0xa0, kept=0x0fff_0fff):
+    def __init__(self, lanes="fixed", present=True, cmap0=0x02, cmap1=0xa2, bt_rev=0xa0, kept=0x0fff_0fff, board=7):
         self.lanes, self.present, self.cmap0, self.cmap1, self.bt_rev, self.kept = lanes, present, cmap0, cmap1, bt_rev, kept
+        self.board = board
         self.log, self.regs, self.mode, self.host, self.xstarti = [], {}, 0, 0, 0
         self.vc2, self.vc2_index, self.vc2_ram = {}, 0, {}
         self.bt_addr, self.bt, self.bt_palette = 0, {}, {}
@@ -163,6 +186,8 @@ class Newport:
             return (self.bt_rev if self.bt_addr == 1 else 0) << 24
         if slave in (2, 3) and crs == 6:
             return (self.cmap0 if slave == 2 else self.cmap1) << 24
+        if slave == 10 and crs == 0:
+            return self.board << 29
         if slave == 2 and crs == 4:
             return 0x18 << 24
         if slave == 5 and crs == 2:
@@ -176,11 +201,13 @@ CHIP = bytes(range(0x11, 0x18))
 LINE, FRAME = (0x1111, 0x2222), (0x3333, 0x4444)
 
 
-def newport_tables():
-    """A stand-in for the span of the user's PROM image that holds the timing records, made up here: 21 records (three lists of seven)
-    of 1280 x 1024 whose refresh rate field says which list and entry they are (100 + 10 * list + entry) and whose flags say the
-    list too, each with its own two small tables, clock block and clock-chip bytes. Not SGI's data."""
-    start, lists, end = 0x7_5e40, (0x7_7abc, 0x7_7ad8, 0x7_7af4), 0x7_7b50
+def newport_tables(indigo2=False):
+    """A stand-in for the span of the user's PROM image that holds the timing records, made up here: 21 records (three lists of seven;
+    an Indigo2 image has 18, lists of six, at its own offsets) of 1280 x 1024 whose refresh rate field says which list and entry they
+    are (100 + 10 * list + entry) and whose flags say the list too, each with its own two small tables, clock block and clock-chip
+    bytes. Not SGI's data."""
+    start, lists, end = (0x7_1370, (0x7_2f80, 0x7_2f98, 0x7_2fb0), 0x7_2fc8) if indigo2 else (0x7_5e40, (0x7_7abc, 0x7_7ad8, 0x7_7af4), 0x7_7b50)
+    entries = 6 if indigo2 else 7
     blob = bytearray(b"\xff" * (end - start))
 
     def put(off, data):
@@ -189,7 +216,7 @@ def newport_tables():
     ptr = lambda o: struct.pack(">I", 0x9fc0_0000 + o)
     at = start
     for l, lst in enumerate(lists):
-        for e in range(7):
+        for e in range(entries):
             clock, chip, frame, line, rec = at, at + 8, at + 16, at + 24, at + 32
             put(clock, struct.pack(">3H", 0x12, 0x05, 1))
             put(chip, CHIP)
@@ -202,6 +229,45 @@ def newport_tables():
             at = (at + 7) & ~7
     assert at <= lists[0]
     return bytes(blob)
+
+
+class Eeprom:
+    """The Indigo2's 93CS56 behind the HPC3's register (chips, devices/hpc1/README.md): selected, it takes a start bit, a 2-bit opcode and
+    an 8-bit address on rising clock edges, then answers READ with a dummy zero and the word, most significant bit first, one bit per
+    following rising edge. `table` is the 256 bytes it holds (erased, all ones, when None). `selects` counts selections. Ours, not the part."""
+    CS, SK, DI, DO = 1 << 1, 1 << 2, 1 << 3, 1 << 4
+
+    def __init__(self, table):
+        t = table if table is not None else b"\xff" * 256
+        self.words = [t[2 * i] << 8 | t[2 * i + 1] for i in range(128)]
+        self.cs = self.sk = False
+        self.cmd, self.bits, self.sent, self.word, self.pin, self.selects = None, 0, 0, 0, True, 0
+
+    def access(self, v):
+        if v is None:
+            return self.DO if self.pin else 0
+        cs, sk = bool(v & self.CS), bool(v & self.SK)
+        if not cs:
+            self.cmd, self.bits, self.word, self.pin = None, 0, 0, True
+        elif not self.cs:
+            self.selects += 1
+            self.sent = 0
+        if cs and sk and not self.sk:
+            di = bool(v & self.DI)
+            if self.cmd is None and self.bits == 0:
+                if di:
+                    self.cmd = 0
+            elif self.cmd is not None and self.bits < 10:
+                self.cmd = self.cmd << 1 | di
+                self.bits += 1
+                if self.bits == 10:
+                    assert self.cmd >> 8 == 0b10, "the READ opcode"
+                    self.word, self.pin = self.words[self.cmd & 0x7f], False
+            else:
+                self.pin = bool(self.word >> (15 - self.sent) & 1)
+                self.sent += 1
+        self.cs, self.sk = cs, sk
+        return 0
 
 
 class Bank:
@@ -223,7 +289,7 @@ class Board:
     MEMCFG writes once a clear has run (a controller whose base field is not writable). A word of an absent SIMM or sub-bank reads what
     the bus last carried."""
 
-    def __init__(self, flash, banks=(Bank(64, 2), Bank(64, 2)), rev=3, dma_fails=False, freeze_after_dma=False, newport=None, indigo2=False):
+    def __init__(self, flash, banks=(Bank(64, 2), Bank(64, 2)), rev=3, dma_fails=False, freeze_after_dma=False, newport=None, indigo2=False, table=None, sysid=None, eeprom=None):
         self.banks = list(banks) + [None] * (4 - len(banks))
         self.rev = rev
         self.dma_fails, self.freeze, self.cleared = dma_fails, freeze_after_dma, False
@@ -237,7 +303,11 @@ class Board:
         self.regs = {CPUCTRL0: 0x2000, MEMCFG0: 0, MEMCFG1: 0}
         self.flash = flash
         self.newport = newport or Newport()
-        self.indigo2 = indigo2
+        self.sysid = sysid if sysid is not None else 0x11 if indigo2 else 0x26
+        self.indigo2 = self.sysid & 1 != 0
+        self.port_config = 0xff
+        self.eeprom = Eeprom(eeprom)
+        self.table, self.battery_reads = table, []
         self.mu = self.build(native=False)
 
     def build(self, native):
@@ -249,9 +319,10 @@ class Board:
         mu.mem_write(0x1fc0_0000, self.flash)
         mu.mmio_map(MC_PHYS, 0x4000, self.mc_read, None, self.mc_write, None)
         mu.mmio_map(SCC_PHYS, 0x1000, self.scc_read, None, self.scc_write, None)
-        # The load from 0x1fbb0000 the stock PROM makes and discards (row 4 of the page).
-        mu.mmio_map(0x1fbb_0000, 0x1000, lambda *a: 0, None, lambda *a: None, None)
+        # The load from 0x1fbb0000 the stock PROM makes and discards (row 4 of the page); the Indigo2's 93CS56 is the word at 0x1fbb0008.
+        mu.mmio_map(0x1fbb_0000, 0x1000, self.hpc3_read, None, self.hpc3_write, None)
         mu.mmio_map(REX3_PHYS, 0x2000, self.newport.read, None, self.newport.write, None)
+        mu.mmio_map(BATTERY_PHYS, 0x1000, self.battery_read, None, lambda *a: None, None)
         mu.mmio_map(WINDOW, 0x2000_0000, self.win_read, None, self.win_write, None)
         if native:
             for i, bank in enumerate(self.banks):
@@ -366,12 +437,31 @@ class Board:
         if d and self.banks[d[0]].simms >> (d[2] >> 2 & 3) & 1:
             self.banks[d[0]].words[d[1:]] = value
 
+    def battery_read(self, uc, off, size, data):
+        """The DS1386's battery RAM: one byte of the table in the low byte of each 32-bit word from 0x1fbe0100, words only."""
+        assert size == 4, f"battery RAM access of {size} bytes"
+        i = (off - BATTERY_TABLE) // 4
+        self.battery_reads.append(i)
+        return self.table[i] if self.table and 0 <= i < 256 else 0
+
+    def hpc3_read(self, uc, off, size, data):
+        return self.eeprom.access(None) if off == 8 else 0
+
+    def hpc3_write(self, uc, off, size, value, data):
+        if off == 8:
+            assert size == 4, f"EEPROM register access of {size} bytes"
+            self.eeprom.access(value)
+
     def scc_read(self, uc, off, size, data):
-        return 4 if off == 0x830 else int(self.indigo2) if off == 0x858 else 0
+        return 4 if off == 0x830 else self.sysid if off == 0x858 else self.port_config if off == 0x1c else 0
 
     def scc_write(self, uc, off, size, value, data):
         if off == 0x834:
             self.out.append(value & 0xff)
+        elif off == 0x1c:
+            assert size == 1, f"PORT_CONFIG access of {size} bytes"
+            self.port_config = value & 0xff
+            self.newport.log.append(("pcon", value & 0xff))
 
     def read(self, phys, n):
         bank, at = self.ram(phys, n)
@@ -402,8 +492,9 @@ class Smoke(unittest.TestCase):
     layer = bytes((i * 7 + 3) & 0xff for i in range(70_000))
 
     def image(self, tables=None):
+        at = mkflash.TABLES_IP22[0] if tables is not None and len(tables) == mkflash.TABLES_IP22[1] - mkflash.TABLES_IP22[0] else mkflash.TABLES[0]
         with open(ELF, "rb") as f:
-            return mkflash.image(f.read(), self.layer, tables)
+            return mkflash.image(f.read(), self.layer, tables, at)
 
     @staticmethod
     def range(rec, i):
@@ -538,6 +629,44 @@ class Smoke(unittest.TestCase):
         self.assertEqual(b.read(0x6_2000, 0x1c00), bytes(0x1c00))
         self.assertEqual(b.u32(0x6_4000, 5), (0,) * 5)
 
+    def test_the_scsi_host_id_comes_from_the_settings_table(self):
+        b = self.boot(table=settings({SCSI_HOST_ID: ord("5")}))
+        self.assertEqual(b.u32(0x6_0000, 9)[8], 5)
+
+    def test_a_table_that_fails_its_checksum_reads_as_the_defaults(self):
+        t = bytearray(settings({SCSI_HOST_ID: ord("5")}))
+        t[0] ^= 1
+        b = self.boot(table=bytes(t))
+        self.assertEqual(b.u32(0x6_0000, 9)[8], 0)
+
+    def test_a_table_of_another_layout_revision_reads_as_the_defaults(self):
+        t = bytearray(settings({SCSI_HOST_ID: ord("5")}))
+        t[1] = 9
+        b = self.boot(table=bytes(t))
+        self.assertEqual(b.u32(0x6_0000, 9)[8], 0)
+
+    def test_an_indigo2s_settings_come_from_its_93cs56_and_not_the_indys_battery_ram(self):
+        b = self.boot(newport_tables(True), table=settings({SCSI_HOST_ID: ord("7")}), eeprom=settings({SCSI_HOST_ID: ord("5")}), indigo2=True)
+        self.assertEqual(b.battery_reads, [])
+        self.assertEqual(b.eeprom.selects, 256, "all 128 words, for the video set-up and again for the hand-over page")
+        self.assertEqual(b.u32(0x6_0000, 9)[8], 5)
+        self.assertIn(b"93CS56 settings table valid", b.text)
+
+    def test_an_indy_never_touches_the_eeprom_register(self):
+        b = self.boot(newport_tables(), table=settings({SCSI_HOST_ID: ord("5")}), eeprom=settings({SCSI_HOST_ID: ord("7")}))
+        self.assertEqual(b.eeprom.selects, 0)
+        self.assertEqual(b.u32(0x6_0000, 9)[8], 5)
+        self.assertIn(b"battery RAM settings table valid", b.text)
+
+    def test_an_erased_or_damaged_93cs56_reads_as_the_defaults_and_says_so(self):
+        bad = bytearray(settings({SCSI_HOST_ID: ord("5")}))
+        bad[0] ^= 1
+        for eeprom in (None, bytes(bad)):
+            with self.subTest(erased=eeprom is None):
+                b = self.boot(newport_tables(True), eeprom=eeprom, indigo2=True)
+                self.assertEqual(b.u32(0x6_0000, 9)[8], 0)
+                self.assertIn(b"93CS56 settings table invalid, defaults used", b.text)
+
     def test_a_restart_clears_ram_as_the_stock_reset_does_and_the_pages_are_made_again(self):
         b = self.boot()
         b.write(0x6_0000, struct.pack("<9I", 0x1e11_f00d, 0xa002_0000, 0, 0, 0, 0xa006_0000, 0x2000_0000, 0, 7))
@@ -546,7 +675,7 @@ class Smoke(unittest.TestCase):
         b.dma.clear()
         b.run(LAYER_VA)
         self.assertEqual(len(b.dma), 1, "the whole memory bring-up runs again")
-        self.assertEqual(b.u32(0x6_0000, 9)[8], 0, "the host id is the default again")
+        self.assertEqual(b.u32(0x6_0000, 9)[8], 0, "the host id is read again: the table has none")
         self.assertEqual(b.read(0x6_1000, 8), bytes(8))
         self.assertEqual(b.read(0x6_2000, 4), bytes(4))
 
@@ -610,6 +739,21 @@ class Smoke(unittest.TestCase):
         b, n = self.up(cmap0=0x42, bt_rev=0xb0)
         self.assertIn(b"at 122 Hz", b.text, "board revision 4 and Bt445 revision 11 give list C")
 
+    def test_the_monitor_variable_picks_the_entry_for_an_id_in_the_default_group(self):
+        # Board revision 0 and Bt445 revision 10 give list A; ID 0 is in the default group: entry 1, or 2 for h, or 3 for S on this board.
+        for monitor, tag in ((None, 101), (b"h", 102), (b"H", 102), (b"S", 103), (b"x", 101)):
+            with self.subTest(monitor=monitor):
+                table = settings({MONITOR: monitor[0]} if monitor else {})
+                n = Newport(cmap0=0x02, cmap1=0x02)
+                b = self.boot(newport_tables(), newport=n, table=table)
+                self.assertIn(f"at {tag} Hz".encode(), b.text)
+
+    def test_the_monitor_variable_of_a_table_that_fails_its_checksum_is_ignored(self):
+        t = bytearray(settings({MONITOR: ord("h")}))
+        t[0] ^= 1
+        b = self.boot(newport_tables(), newport=Newport(cmap0=0x02, cmap1=0x02), table=bytes(t))
+        self.assertIn(b"at 101 Hz", b.text)
+
     def test_a_board_without_a_depth_bit_is_probed_for_12_bit_pixels(self):
         b, n = self.up(cmap0=0x02)
         self.assertIn(b"24 planes", b.text)
@@ -636,10 +780,71 @@ class Smoke(unittest.TestCase):
         self.assertIn(b"no REX3 at the first board", b.text)
         self.assertEqual({e[0] for e in n.log}, {"mc"}, "only the MC's reset pulse is on record")
 
-    def test_an_indigo2_is_refused_after_the_reset_pulse(self):
-        b = self.boot(newport_tables(), newport=(n := Newport()), indigo2=True)
-        self.assertIn(b"Indigo2", b.text)
-        self.assertEqual(n.stores("rex"), [])
+    # An Indigo2: the same bring-up with the slot reset, the board register and its own tables.
+    def indigo2(self, sysid=0x11, **kw):
+        n = Newport(**{"cmap0": 0x32, **kw})
+        return self.boot(newport_tables(True), newport=n, sysid=sysid), n
+
+    def test_an_indigo2_arbitrates_with_the_word_its_board_revision_selects_and_then_the_main_routines(self):
+        # System ID bits 4:1 are the board revision: the reset path gives 0x6521 at 0 and 0xc621 above; the main routine 0x6521 below 2.
+        for sysid, first, then in ((0x01, 0x6521, 0x6521), (0x03, 0xc621, 0x6521), (0x05, 0xc621, 0xc621), (0x11, 0xc621, 0xc621)):
+            with self.subTest(sysid=hex(sysid)):
+                b, _ = self.indigo2(sysid)
+                arb = [v for o, v in b.writes if o == GIO64_ARB]
+                self.assertEqual(arb[:2], [first, then])
+        b = self.boot(newport_tables())
+        self.assertEqual([v for o, v in b.writes if o == GIO64_ARB][0], 0x401)
+
+    def test_an_indigo2_pulses_the_slot_reset_and_clears_the_retrace_latch_in_the_stock_orders(self):
+        b, n = self.indigo2()
+        pcon = [i for i, e in enumerate(n.log) if e[0] == "pcon"]
+        self.assertEqual([n.log[i][1] for i in pcon], [0xfd, 0xff, 0xe7, 0xff, 0xfd, 0xff], "slot reset, retrace latch, slot reset")
+        first_rex = next(i for i, e in enumerate(n.log) if e[0] == "rex")
+        self.assertTrue(all(i < first_rex for i in pcon[:4]), "the board is not probed before both pulses")
+        board = next(i for i, e in enumerate(n.log) if e[:3] == ("dcb", 10, 0))
+        self.assertTrue(first_rex < pcon[4] < pcon[5] < board, "the second slot reset precedes the board register")
+
+    def test_a_system_id_that_asks_for_the_discrete_interrupt_controller_skips_the_latch_clear(self):
+        b, n = self.indigo2(0x21)
+        self.assertEqual([e[1] for e in n.log if e[0] == "pcon"], [0xfd, 0xff, 0xfd, 0xff])
+
+    def test_an_indy_leaves_port_config_alone(self):
+        b, n = self.up()
+        self.assertEqual([e for e in n.log if e[0] == "pcon"], [])
+        self.assertEqual(n.dcb(10), [])
+        self.assertEqual(n.stores("rex")[0][1:], (0x1330, 0x0002_0000))
+
+    def test_an_indigo2_loads_rex3_config_with_the_pages_shadow_and_reads_then_sets_the_board_register(self):
+        b, n = self.indigo2()
+        self.assertEqual(n.stores("rex")[0][1:], (0x1330, 0x0002_c004))
+        self.assertEqual(n.dcb(10), [b"\x04", b"\x07"], "4, a wait, then 7")
+
+    def test_an_indigo2s_board_revision_comes_from_its_board_register_and_picks_the_list(self):
+        # Raw 7 is revision 1 and 0 is revision 2 (both list A); 3 is list B; 4 with a Bt445 of revision 11 is list C.
+        for raw, bt, tag in ((7, 0xa0, 102), (0, 0xa0, 102), (3, 0xa0, 112), (4, 0xb0, 122)):
+            with self.subTest(board=raw):
+                b, n = self.indigo2(board=raw, bt_rev=bt, cmap1=0x02)
+                self.assertIn(f"at {tag} Hz".encode(), b.text)
+
+    def test_an_indigo2_defaults_to_1280_by_1024_at_60_hz_whatever_the_monitor_variable_says(self):
+        for monitor in (None, ord("h"), ord("S")):
+            with self.subTest(monitor=monitor):
+                n = Newport(cmap0=0x32, cmap1=0x02)
+                table = settings({MONITOR: monitor} if monitor else {})
+                b = self.boot(newport_tables(True), newport=n, sysid=0x11, eeprom=table)
+                self.assertIn(b"1280 x 1024 at 102 Hz, 24 planes", b.text)
+
+    def test_an_indigo2_clock_word_carries_bit_7_only_for_board_register_value_7(self):
+        for raw, want in ((7, 0x85), (0, 0x05)):
+            with self.subTest(board=raw):
+                b, n = self.indigo2(board=raw)
+                self.assertEqual(n.dcb(7, 6)[0], bytes([want]), "the first Bt445 setup write")
+
+    def test_an_indigo2_hands_over_under_its_own_name(self):
+        b, n = self.indigo2()
+        self.assertIn(b"shoji PROM (Indigo2, little-endian): handing over to the ARC layer", b.text)
+        b = self.boot()
+        self.assertIn(b"shoji PROM (Indy, little-endian): handing over to the ARC layer", b.text)
 
     def test_a_byte_lane_rule_that_neither_reading_confirms_is_not_guessed(self):
         class Stuck(Newport):

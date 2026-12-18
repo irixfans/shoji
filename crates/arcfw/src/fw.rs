@@ -89,6 +89,7 @@ pub const PRIVATE_VECTOR: u32 = 0xa000_1c00;
 /// `GetDisplayStatus` and uses 80 by 25.
 const FW_VECTOR_ENTRIES: u32 = 35;
 const PRIVATE_ENTRIES: u32 = 13;
+const CPU_MHZ_ENTRY: u32 = 12;
 
 // ---- the vector
 
@@ -265,9 +266,22 @@ extern "C" fn set_file_information(_id: u32, _f: u32, _m: u32) -> u32 {
 extern "C" fn flush_all_caches() {
     plat().flush_caches();
 }
-/// Private-vector slots: nothing in NT reads them.
+/// Private-vector slots: nothing in NT reads them, except the CPU clock (entry 12).
 extern "C" fn private_stub() -> u32 {
     0
+}
+
+/// The Count rate the machine front-end reports, 0 until `set_count_hz`.
+static COUNT_HZ: Global<u32> = Global::new(0);
+
+/// Sets the Count rate private vector 12 reports. An O2 front-end calls it before `install`; the HAL reads the rate there.
+pub fn set_count_hz(hz: u32) {
+    *COUNT_HZ.m() = hz;
+}
+
+/// Private vector entry 12: the CPU clock in MHz, as the stock PROM's returns it.
+extern "C" fn cpu_mhz() -> u32 {
+    crate::o2cpu::cpu_mhz(*COUNT_HZ.m())
 }
 
 fn fp(f: *const ()) -> u32 {
@@ -298,6 +312,7 @@ fn install_vector() {
     for i in 0..PRIVATE_ENTRIES {
         unsafe { wr32(PRIVATE_VECTOR + 4 * i, fp(private_stub as *const ())) };
     }
+    unsafe { wr32(PRIVATE_VECTOR + 4 * CPU_MHZ_ENTRY, fp(cpu_mhz as *const ())) };
 }
 
 /// The restart-block address of the first CPU, for the SPB.

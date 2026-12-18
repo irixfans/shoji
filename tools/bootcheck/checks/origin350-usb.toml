@@ -1,0 +1,146 @@
+name = "origin350-usb"
+about = """Boots the disk origin350-usb-setup made and kept, as Setup left it: NT's uniprocessor kernel, our HAL, ql12160.sys, usbohci.sys, ioc4ser.sys and the Ethernet driver all come from that Setup. The Origin 350 (QEMU origin350,topology=origin350-ip53: four R16000, 2 GiB) is reached through SGI's stock IP35 PROM 6.210 and the chain loader as origin350-prom-desktop is, with the stage built with usb-input and an optional USB card fitted: the program plan lists "a USB card where fitted" for this product, but whether a shipped Origin 350 carries one is unknown (its guide lists no USB connector; two captures show a two-function OpenHCI card at head 0 device 2). The model fits the Onyx 350's NEC card there, given as nec-ehci and nec-ohci devices with QEMU's usb-kbd and usb-mouse on its bus (two OpenHCI functions and an EHCI one; the stage gives the three their BARs and Interrupt Lines, the HAL reads all three functions), taken by usbohci.sys, which leaves the EHCI function's ports with its OpenHCI companions (its configure flag stays clear; usbehci.sys is not installed, since with it owning the ports no key reaches NT on this model). The bench Cirrus card is in head 1 device 2. Ctrl+Alt+Delete and Return are typed on the USB keyboard, then the guest's logon batch writes FACTS.TXT, which the [[fact]] tables match. The model's card is a test bench, so a pass shows the stage, HAL and drivers agree with it, not what a card on an Origin 350 does. The crop hashes are origin350-prom-desktop's, since the display and the dialogs are the same."""
+run = "IP35PROM_PAYLOAD=.../ip35prom.payload.bin QEMU=.../qemu-system-mips64 tools/bootcheck/boot origin350-usb"
+
+[[marker]]
+re = 'shim: sector 0 rewritten with the dual-order block and the stub; the mode word is still big-endian'
+
+[[marker]]
+re = 'shim: record and layer written to the flash tail'
+
+[[marker]]
+re = 'shim: mode word bit 15 cleared'
+
+[[marker]]
+re = 'entered from the boot block: record for IP35'
+
+[[marker]]
+re = 'board IP53 \(Origin 350, Tezro\), CPU R1[46]000, RAM 256 MiB'
+
+[[marker]]
+re = 'PIC head 0: id 0x3d102049, PCI, bus speed code 0, little-endian'
+
+[[marker]]
+re = 'PIC head 1: id 0x3d112049, PCI, bus speed code 0, little-endian'
+
+[[marker]]
+re = 'PIC at widget 15, Bedrock at widget 0x[0-9a-f]+ \(read from its widget control register\), IOC4 console at 0xc3600380'
+
+[[marker]]
+re = 'PIC head 0 device 1: 10a9:100a class 0b4000'
+
+[[marker]]
+re = 'PIC head 0 device 2: 1033:0035 class 0c0310'
+
+[[marker]]
+re = 'PIC head 0 device 3: 1077:1216 class 010000'
+
+[[marker]]
+re = 'PIC head 0 device 4: 14e4:1645 class 020000'
+
+[[marker]]
+re = 'PIC head 1 device 2: 1013:00b8 class 030000'
+
+[[marker]]
+re = 'scsi\(0\) target 2: .* 4 MiB, 512-byte blocks'
+
+[[marker]]
+re = "class 0 type 0 key 0 flags 0x0 cfg 116 id 'SGI-IP35'"
+
+[[marker]]
+re = "class 3 type 12 key 0 flags 0x0 cfg 0 id 'IOC4'"
+
+[[marker]]
+re = 'executing scsi\(0\)disk\(1\)rdisk\(0\)partition\(1\)\\os\\winnt40\\osloader\.exe'
+
+[[marker]]
+re = 'Sindows HAL \(IP35\): Bedrock 0x[0-9a-f]+, PIC 0x3d102049 at widget 15, nasid 0, cpu A, Count [0-9]+ Hz'
+
+[[marker]]
+re = 'Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381'
+
+[[marker]]
+re = '1 System Processor \['
+
+[[marker]]
+re = 'ioc4ser: IOC4 at bus address'
+
+[[marker]]
+re = 'ioc4ser: loopback at 9600 bytes ok 00000100'
+
+[[marker]]
+re = 'ioc4ser: loopback at 115200 bytes ok 00000100'
+
+[[marker]]
+re = "ioc4ser: COM1 is the IOC4's UART 1"
+
+[[marker]]
+re = 'usbohci: EHCI function at slot 00000042'
+
+[[marker]]
+re = 'EHCI leaves the ports to the OpenHCI controllers'
+
+[[marker]]
+re = 'usbohci: bus address 10608000'
+
+[[marker]]
+re = 'usbohci: bus address 10609000'
+
+[[marker]]
+re = 'usbohci: ready'
+
+# the Logon Information dialog, reached by Ctrl+Alt+Delete typed on the USB keyboard
+[[screen]]
+shot = "logon-dialog"
+crop = [128, 88, 384, 100]
+sha256 = "6335e6b32be23a3a4383a684867002d965cc3516e84744b2a92f2a778c016a58"
+
+# the taskbar's Start button, drawn once Enter has logged on
+[[screen]]
+shot = "desktop"
+crop = [0, 452, 58, 28]
+sha256 = "1c52c4c0c3e44327f5daafacf1457892ed2164d3d9040bec8109c771360df930"
+
+# the Begin Logon box's text, up before Ctrl+Alt+Delete: boot waits for it. the box changes place while it waits (seen at three places in three runs), so the crop is where its text is when it first appears (156, 120) and holds no animated hand
+[begin_logon]
+crop = [260, 171, 170, 26]
+sha256 = "0357a4efd666d7f7cf195adefb6ee0c4e80c0555db61864aeae8c9bde9265113"
+
+# What System Properties and Windows NT Diagnostics showed, as the guest's own text (FACTS.TXT, tools/ntsetup/bench/facts.bat).
+# The machine's identifier
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\HARDWARE\DESCRIPTION\System'
+name = "Identifier"
+value = "SGI-IP35"
+
+# Processor 0's name (the stage's configuration tree names it)
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\HARDWARE\DESCRIPTION\System\CentralProcessor\0'
+name = "Identifier"
+value_re = 'MIPS-R1[46]000'
+
+# NT counts 1 processor
+[[fact]]
+section = "set"
+re = '^NUMBER_OF_PROCESSORS=1$'
+
+# the stage describes the model's four processors (the PROM finds 4); the uniprocessor kernel runs one
+[[fact]]
+keys = 'hkey_local_machine\\hardware\\description\\system\\centralprocessor\\[0-9]+'
+count = 4
+
+# the build, the service pack and the kernel type
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+name = "CurrentBuildNumber"
+value = "1381"
+
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+name = "CSDVersion"
+value = 'Service Pack 1'
+
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+name = "CurrentType"
+value_re = '(MIPS )?Uniprocessor Free'

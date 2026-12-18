@@ -1,5 +1,7 @@
 //! proftest.exe: profiles its own busy loop on `ProfileTime` and reports the hits the buckets took, then whether any came after
-//! the stop. Started from the Run key after logon; the lines go to D:\proftest.txt, and a white bar above the taskbar says it is done.
+//! the stop. The loop runs pinned to processor 0 and, when the system has a second processor, again pinned to processor 1, each time
+//! under a profile of that one processor. Started from the Run key after logon; the lines go to D:\proftest.txt, and a white bar
+//! above the taskbar says it is done.
 #![no_std]
 #![no_builtins]
 
@@ -11,6 +13,7 @@ type Handle = *mut c_void;
 
 extern "C" {
     fn Sleep(ms: u32);
+    fn SetThreadAffinityMask(thread: Handle, mask: u32) -> u32;
     fn ExitProcess(code: u32) -> !;
     fn CreateFileA(name: *const u8, access: u32, share: u32, security: *mut c_void, disposition: u32, flags: u32, template: Handle) -> Handle;
     fn WriteFile(h: Handle, data: *const u8, len: u32, written: *mut u32, overlapped: *mut c_void) -> i32;
@@ -37,13 +40,15 @@ const RANGE: u32 = 0x2000;
 /// 100 ns units.
 const SPAN: i64 = 20_000_000;
 const SE_SYSTEM_PROFILE_PRIVILEGE: u32 = 11;
+/// `GetCurrentThread()`: the pseudo handle -2.
+const CURRENT_THREAD: Handle = -2isize as Handle;
 const GENERIC_WRITE: u32 = 0x4000_0000;
 const CREATE_ALWAYS: u32 = 2;
 const PATCOPY: u32 = 0x00F0_0021;
 
 /// The report's lines, in a buffer on the stack (no `.bss`).
 struct Report {
-    b: [u8; 400],
+    b: [u8; 700],
     n: usize,
 }
 
@@ -103,30 +108,55 @@ fn hits(buf: &[u32; BUCKETS]) -> u32 {
     sum
 }
 
+/// One profile of `processor` alone over the loop, run by a thread pinned to it. Processor 0's lines are the ones a single-processor
+/// run has always written; the others carry `cpu N` after `PROFTEST:`. False when the thread cannot be pinned there.
+unsafe fn phase(r: &mut Report, processor: u32, base: *const u8) -> bool {
+    if SetThreadAffinityMask(CURRENT_THREAD, 1 << processor) == 0 {
+        return false;
+    }
+    // asleep, the thread comes back onto its new processor before the profile starts
+    Sleep(100);
+    let head = |r: &mut Report, what: &[u8]| {
+        r.text(b"PROFTEST: ");
+        if processor != 0 {
+            r.text(b"cpu ").dec(processor).text(b" ");
+        }
+        r.text(what);
+    };
+    let mut buf = [0u32; BUCKETS];
+    let mut h = 0isize;
+    // the current process (-1), ProfileTime (0), the one processor
+    let st = NtCreateProfile(&mut h, -1, base, RANGE, SHIFT, buf.as_mut_ptr(), (BUCKETS * 4) as u32, 0, 1 << processor);
+    head(r, b"create status ");
+    r.hex(st as u32).line();
+    if st >= 0 {
+        let st = NtStartProfile(h);
+        head(r, b"start status ");
+        r.hex(st as u32).line();
+        black_box(spin(SPAN));
+        let st = NtStopProfile(h);
+        let stopped = hits(&buf);
+        head(r, b"stop status ");
+        r.hex(st as u32).line();
+        head(r, b"hits ");
+        r.dec(stopped).line();
+        black_box(spin(SPAN / 10));
+        head(r, if hits(&buf) != stopped { b"hits after stop" } else { b"no hits after stop" });
+        r.line();
+    }
+    true
+}
+
 #[no_mangle]
 pub unsafe extern "C" fn start() -> ! {
     // let the logon finish and the shell's own painting settle first
     Sleep(10_000);
-    let mut r = Report { b: [0; 400], n: 0 };
+    let mut r = Report { b: [0; 700], n: 0 };
     let mut was = 0u8;
     RtlAdjustPrivilege(SE_SYSTEM_PROFILE_PRIVILEGE, 1, 0, &mut was);
-    let mut buf = [0u32; BUCKETS];
-    let mut h = 0isize;
     let base = (spin as *const () as usize & !0xfff) as *const u8;
-    // the current process (-1), ProfileTime (0), the one processor
-    let st = NtCreateProfile(&mut h, -1, base, RANGE, SHIFT, buf.as_mut_ptr(), (BUCKETS * 4) as u32, 0, 1);
-    r.text(b"PROFTEST: create status ").hex(st as u32).line();
-    if st >= 0 {
-        let st = NtStartProfile(h);
-        r.text(b"PROFTEST: start status ").hex(st as u32).line();
-        black_box(spin(SPAN));
-        let st = NtStopProfile(h);
-        let stopped = hits(&buf);
-        r.text(b"PROFTEST: stop status ").hex(st as u32).line();
-        r.text(b"PROFTEST: hits ").dec(stopped).line();
-        black_box(spin(SPAN / 10));
-        r.text(if hits(&buf) != stopped { b"PROFTEST: hits after stop" } else { b"PROFTEST: no hits after stop" }).line();
-    }
+    phase(&mut r, 0, base);
+    phase(&mut r, 1, base);
     r.text(b"PROFTEST: done").line();
     let f = CreateFileA(b"D:\\proftest.txt\0".as_ptr(), GENERIC_WRITE, 0, null_mut(), CREATE_ALWAYS, 0, null_mut());
     let mut w = 0u32;

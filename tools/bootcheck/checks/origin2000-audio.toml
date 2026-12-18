@@ -1,5 +1,5 @@
 name = "origin2000-audio"
-about = """Refused by tools/bootcheck/boot unless INSTALL_DISK is the disk origin2000-audio-install left (its provenance.toml beside it): rad1.sys is installed in the guest through the Multimedia applet's driver disk, and no answer set installs it. That disk is the one origin2000-rad4km-setup made. One-node Origin 2000 (QEMU origin2000, deskside topology, io6g BaseIO) as origin2000-desktop (the RAD4-KM display in the XIO PCI carrier), plus rad1.sys on the MediaIO daughtercard's RAD1 (BaseIO-G Bridge device 7, board 7) with QEMU's wav audiodev (`-audiodev wav,...` with `-global sgi-rad1-audio.audiodev=...`, since the machine sets none). NT's mplay32 plays a two-second 44.1 kHz 16-bit stereo WAV from D: through winmm, rad1.dll and rad1.sys: a click, then 900 Hz on the left and 1.8 kHz on the right. The host compares the captured samples with the source: the click's alignment, the frames after it, each channel's gain and tone. QEMU's MediaIO plays its analog output at a fixed 44.1 kHz whatever the clock generators say, so the signal is 44.1 kHz."""
+about = """Refused by tools/bootcheck/boot unless INSTALL_DISK is the disk origin2000-audio-install left (its provenance.toml beside it): rad1.sys is installed in the guest through the Multimedia applet's driver disk, and no answer set installs it. That disk is the one origin2000-rad4km-setup made. One-node Origin 2000 (QEMU origin2000, deskside topology, io6g BaseIO) as origin2000-desktop (the RAD4-KM display in the XIO PCI carrier), plus rad1.sys on the MediaIO daughtercard's RAD1 (BaseIO-G Bridge device 7, board 7) with QEMU's wav audiodev (`-audiodev wav,...` with `-global sgi-rad1-audio.audiodev=...`, since the machine sets none). NT's mplay32 plays a two-second 44.1 kHz 16-bit stereo WAV from D: through winmm, rad1.dll and rad1.sys: a click, then 900 Hz on the left and 1.8 kHz on the right. The host compares the captured samples with the source: the click's alignment, the frames after it, each channel's gain and tone, then a volume pass and a recording of the wave-in input (the emulator's audio input is fed a looping WAV, which the guest records through `audiotool rec 44100`). QEMU's MediaIO plays its analog output at a fixed 44.1 kHz whatever the clock generators say, so the signal is 44.1 kHz."""
 run = "tools/bootcheck/boot origin2000-audio"
 
 [[marker]]
@@ -84,3 +84,21 @@ sha256 = "54e9ac4a3617d203b62ddc1d7cb05288e8b787cd382e1269156878be158c0890"
 set = [49152, 24576]
 gain = [0.75, 0.375]
 tol = 0.01
+
+# wave in: the emulator's audio input is fed a looping one-second 44.1 kHz WAV of this signal (QEMU's wav backend, `input-path`), and the guest's
+# `audiotool rec 44100` records 65,536 frames (1.5 s) of it through winmm, rad1.dll and the wave-in device to D:\rec.wav. The MediaIO's analog input
+# runs at 44.1 kHz whatever the generator says (as the Octane's), so the source is at that rate and nothing resamples it. The input runs from the
+# codec's reset, so the recording starts anywhere in the loop: each channel is fitted with a sine of its own frequency at a free phase.
+# The bounds are octane-audio's, kept loose: the runs of 2026-12-18 measured gain 1.0000 and a residual of 1.8e-5 on both channels.
+[record]
+rate = 44100
+seconds = 1.0
+left_hz = 1000
+right_hz = 2000
+amplitude = 16384
+record_rate = 44100
+min_frames = 60000
+skip = 4410
+gain = [0.9, 1.1]
+residual_max = 0.1
+tone_share = 0.99

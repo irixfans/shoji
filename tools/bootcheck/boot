@@ -8,22 +8,26 @@
 #   --print-resources  prints "SMP MEM_MIB", the guest processors and RAM CHECK boots with (the larger of its own and its Setup check's), and
 #             exits without running anything; tools/bootslot/bootslot sizes its Slurm job from it. Exits 2 when the check cannot be sized.
 #   --rebuild (or SETUP_REBUILD=1)  a desktop check makes a new Setup disk (setup_disk) in place of the kept one for the same key; the kept one stays beside it
-#   CHECK  one of origin200-desktop origin200-prom-desktop origin2000-prom-desktop origin200-mp-prom-desktop origin2000-mp2-prom-desktop (the same desktops reached through SGI's stock PROM and the chain loader) origin200-mp-desktop origin2000-desktop origin2000-mp2-desktop indy-desktop
+#   CHECK  one of origin200-desktop origin200-prom-desktop origin2000-prom-desktop onyx2-prom-desktop origin200-mp-prom-desktop origin2000-mp2-prom-desktop (the same desktops reached through SGI's stock PROM and the chain loader) origin200-mp-desktop origin2000-desktop origin2000-mp2-desktop indy-desktop
 #          origin300-mp-logon (the same on two processors, with ioc3kbd.sys and ioc3ser.sys finding the IOC3 on PCI bus 1; the IO-8 has no PS/2 ports)
 #          origin300-usb (the Origin 300's own input: usbohci.sys finds the IO-8's OpenHCI controller on PCI bus 1, and QEMU's usb-kbd and
 #          usb-mouse log on and click Next Tip, then System Properties and winmsd open; needs QEMU an earlier change)
 #          octane-stop (octane-desktop's machine with stopdesk.exe from the bench INF's Run value: a minute after logon the hard error bug-checks and the HAL's STOP text must reach the console)
 #          octane-logon (the Octane booting from its onboard ISP1040 through HEART's interrupts to the logon screen on QEMU's VGA card)
 #          octane-desktop (the same with ioc3kbd.sys: Ctrl+Alt+Delete and Return reach the desktop)
-#          octane-prom-desktop (octane-desktop reached through the little-endian Octane PROM rebuild (ip30/prom, nt-handover) and devarc's ip30chain layer: tools/mkflash.py makes the flash)
+#          octane-prom-desktop (octane-desktop with the screens and markers recorded on the PROM route, which every Octane check takes: the little-endian Octane PROM rebuild (ip30/prom, nt-handover) and devarc's ip30chain layer, which ip30/prom/tools/mkflash.py puts in one flash)
 #          octane2-desktop (the Octane2, an R12000 and 256 MiB, the same way)
+#          octane2-prom-desktop (octane2-desktop reached through the little-endian Octane PROM rebuild and the ip30chain layer, as octane-prom-desktop)
+#          octane-prom-memory, octane2-prom-memory (octane-prom-desktop and the Octane2 with 512 MiB, two 256 MiB banks on the Octane and one 512 MiB bank on the Octane2: the PROM's record lists all of it, the layer offers NT the 255 MiB below the widget windows and says so, NT's count must read 255 MB)
 #          octane2-mp-desktop (octane-mp-desktop on the Octane2, two R12000s and 256 MiB, from octane2-vga-mp-setup's disk)
 #          octane2-vpro-desktop (octane2-desktop with a V12 (QEMU's sgi-odyssey at widget 11) as the only display: the stage starts the board as a PROM's
 #                graphics console does, and odsy.sys and odsy.dll draw the desktop; no VGA fixture)
 #          octane-impact-desktop (octane-desktop with an IMPACT SI board (QEMU's sgi-mgras at widget 11, the Octane's default graphics port) as the only display: the stage finds the board and
 #                describes it in the display node, mgras.sys maps its window and mgras.dll draws through the board's command FIFO; no VGA fixture; needs BUILD/drivers/mgras.sys and mgras.dll, MGRAS_DLL=mgras-punt the all-punting reference)
+#          octane-impact-ssi-desktop, octane-impact-mxi-desktop (octane-impact-desktop with an IMPACT SSI or MXI (product=ssi, product=mxi), the two-raster-engine variants: the stage prints the board's product, engine and TRAM counts, which the check pins)
 #          octane-impact-stop (octane-impact-desktop with stopdesk.exe: the hard error bug-checks and the HAL's STOP screen, drawn on the board by mgras's text head, must replace the desktop)
-#          octane2-audio (octane-audio on the Octane2, from octane2-vga-setup's disk; not run)
+#          octane2-net, octane2-serial (octane-net and octane-serial on the Octane2, from octane2-vga-setup's disk)
+#          octane2-audio (octane-audio on the Octane2, from octane2-vga-setup's disk)
 #          octane-audio (the Octane with rad1.sys on its onboard RAD1: mplay32 plays a known 48 kHz stereo WAV from D:, QEMU's wav audiodev on the RAD1 records it, and
 #          the capture is compared with the source as o2-audio does)
 #          octane-net (octane-desktop with ioc3net.sys on the onboard IOC3's Ethernet, on a tap device in a private network namespace: NT's ping and the host's ping each get ten replies, as origin350-net)
@@ -31,10 +35,14 @@
 #          onyx2-desktop (the one-node Onyx2 rack (QEMU onyx2, onyx2-rack topology, with its InfiniteReality pipe fitted by default in XIO slot 3) with QEMU's VGA card in the BaseIO's slot 5 as the
 #          display, the stand-in: the stage finds the pipe and leaves it unclaimed, the HAL leaves its widget out of the search for the Hub's, and NT reaches the desktop on the VGA card exactly as origin2000-mp2-desktop does)
 #          onyx2-mp-desktop (onyx2-desktop's machine with two processors on its one node, on the disk origin2000-mp2-setup made: NT's multiprocessor kernel starts both and the banner and the facts give 2 processors and 128 MB)
+#          onyx2-net, onyx2-serial (origin2000-net and origin2000-serial on onyx2-desktop's machine and the disk origin2000-setup made: the Onyx2's BaseIO-G IOC3 under ioc3net.sys and ioc3ser.sys, QEMU's VGA card as the stand-in display)
+#          onyx2-audio-install, onyx2-audio (origin2000-audio-install and origin2000-audio on that machine: the MediaIO's RAD1 under rad1.sys, installed through the Multimedia applet; onyx2-audio is refused without INSTALL_DISK)
 #          onyx2-kona-desktop (the same machine with no VGA card: the stage describes the pipe in the display node, kona.sys attaches to it and kona.dll draws NT's logon screen and desktop through its command FIFO;
 #          needs BUILD/drivers/kona.sys and kona.dll; KONA_DLL=kona-punt installs kona-punt.dll as kona.dll, the draw-everything-from-the-mirror reference)
 #          onyx2-kona-gdi-scene (onyx2-kona-desktop's machine on the disk onyx2-setup made, with gdiscene.exe started by the bench INF's Run value: the scene's screen hash must equal the all-punting build's
 #                (KONA_DLL=kona-punt), and the pipe stores the driver counted, printed on the serial line, must stay under a bound)
+#          onyx2-kona-gl-scene (onyx2-kona-gdi-scene's machine with glscene.exe and konagl-bench.dll beside it on D: the ICD sends the scene's tokens to the pipe as SUBMIT escapes; no firmware or microcode runs, so
+#                the pipe draws nothing; the check reads the ICD's lines and the pipe's store counts; needs BUILD/drivers/konagl-bench.dll and BUILD/tests/glscene.exe)
 #          onyx2-kona-stop (onyx2-kona-gdi-scene's machine with stopdesk.exe: the hard error bug-checks and the HAL's STOP screen, drawn on the pipe by kona's text head, must replace the desktop)
 #          onyx2-server-setup, onyx2-server-desktop (onyx2-setup and onyx2-kona-desktop from the NT 4.0 Server CD with ip27/setup-onyx2-server; checkinstall then requires ProductType ServerNT)
 #          origin2000-impact-gdi-scene (origin2000-impact-desktop's machine with gdiscene.exe started by the bench INF's Run value: the scene's screen hash must equal the all-punting build's
@@ -54,6 +62,7 @@
 #          origin2000-audio-bus1 (origin2000-audio with no MediaIO: the plain io6 BaseIO, and a PCI Digital Audio Board in the XIO PCI carrier, so rad1.sys finds the RAD1 on PCI bus 1 and plays through its AES3 output; the carrier's sgi-ioc3 is the keyboard)
 #          origin200-audio (the Origin 200 with the PCI Digital Audio Board (board 13) in Bridge slot 4: rad1.sys plays through its AES3 output, QEMU's aes-audiodev records it)
 #          origin300-prom-desktop (the Origin 300's desktop, typed on USB as origin300-usb, reached through SGI's stock IP35 PROM 6.210 and the chain loader)
+#          fuel-return (fuel-prom-desktop, and back as origin300-return: os_type.exe sets OSMODE=irix, the HAL rewrites the flash, SGI's PROM reaches its menu, the published IRIX image (IRIX_DISKS, SCSI id 3) boots to its login prompt, and the shim's commit returns to the desktop; needs QEMU, IP35PROM_PAYLOAD and IRIX_DISKS)
 #          origin300-return (origin300-prom-desktop, and back: after logon a Run value's batch file runs os_type.exe, which sets OSMODE=irix and restarts NT, the HAL rewrites the flash and SGI's PROM reaches its menu, `nt` returns to the desktop; needs QEMU and IP35PROM_PAYLOAD as origin300-switch does; the PROM's menu then boots IRIX from the published image (IRIX_DISKS) to its login prompt before `nt`)
 #          origin300-var (origin300-prom-desktop's disk and route; after logon a Run value's batch file runs os_type.exe var COUNTDOWN 7 /y, which sets the variable and restarts NT, and the stage's flash log must give it back to the second boot; needs QEMU and IP35PROM_PAYLOAD as origin300-prom-desktop does)
 #          o2-prom-irix (the dual-order PROM with os_type=irix on a harness-set big-endian module boots IRIX from the published O2 image (IRIX_DISKS) to its login prompt; needs QEMU_O2 and PROM_UNPACK)
@@ -64,8 +73,18 @@
 #          origin200-dump (origin200-desktop's machine on a Setup disk made with bench/dumpon.inf, which sets CrashDumpEnabled and AutoReboot, and stopdesk.exe (no `ack`) started from the bench INF's Run value: a minute after logon the hard error
 #          bug-checks, the kernel writes its dump through the HAL's crash dump registers, NT restarts, and the second boot's session manager copies the pagefile to D:\WINNT\MEMORY.DMP,
 #          whose size and header the host then reads from the kept disk; needs BUILD/tests/stopdesk.exe)
+#          origin200-mp-dump (origin200-dump on two processors: origin200-mp-desktop's machine and the Setup disk origin200-mp-setup makes with the dump INF; the other processor is frozen while the first writes the dump, and the header's processor count is 2)
+#          origin200-mp-profile (origin200-profile on two processors: origin200-mp-desktop's machine and disk; proftest.exe profiles its busy loop pinned to processor 0, then pinned to processor 1, each under a profile of that processor alone, and each must take hits)
 #          origin200-profile (origin200-dump's machine and disk with proftest.exe in place of stopdesk.exe in BENCH.BAT: after logon the program profiles its own busy loop on ProfileTime and writes
 #          the hits to D:\proftest.txt, which must be nonzero, and none after the stop; a white bar says it is done, and the host then reads the file from the kept disk; needs BUILD/tests/proftest.exe)
+#          octane-dump, octane-profile (the same two on the Octane: octane-desktop's machine, octane-dump on a Setup disk made with bench/dumpon.inf (octane-vga-setup's answer set), the bar of octane-profile at 676, 561 on the 800 x 600 screen)
+#          octane-restart (octane-desktop, then Ctrl+Esc, U, Alt+R and Return from the desktop: NT restarts through HalReturnToFirmware, HEART's reset bit brings the stage and NT back to logon and the desktop a second time)
+#          origin300-dump, origin350-dump, origin300-profile, origin350-profile (origin200-dump's and origin200-profile's on origin300-desktop's machine and origin350-mp-prom-desktop's: the dump's Setup disk is
+#          made with bench/dumpon.inf as origin200-dump's is, so it is a disk of its own; needs BUILD/tests/stopdesk.exe and proftest.exe; the Origin 350's restart goes back through the stock PROM)
+#          indy-dump, indigo2-dump (indy-desktop's and indigo2-desktop's machines on a Setup disk made with bench/dumpon.inf and stopdesk.exe (no `ack`) from the bench INF's Run value, as origin200-dump:
+#          the hard error bug-checks a minute after logon, the dump is written through the HAL's crash dump registers, NT restarts, and the second boot's session manager copies the pagefile to
+#          D:\WINNT\MEMORY.DMP, whose size and header the host reads from the kept disk; needs BUILD/tests/stopdesk.exe)
+#          indy-profile, indigo2-profile (the same machines and desktop disk with proftest.exe in BENCH.BAT, as origin200-profile; needs BUILD/tests/proftest.exe)
 #          origin300-switch (the Origin 300, no NT disk: the shim's install keeps a stock copy of sector 0 in the flash tail, `roundtrip` commits and switches back to IRIX from it, SGI's PROM
 #          comes up again, `nt` commits once more and the little-endian stage runs; needs IP35PROM_PAYLOAD and QEMU, no INSTALLED)
 #          origin200-reflash (the Origin 200, no NT disk: through SGI's PROM 6.156 the shim's install, then `reflash` writes a whole 14-sector code-area image over it and saves the old area to prev0, and `flashrestore`
@@ -83,14 +102,19 @@
 #          origin300-serial, fuel-serial (origin300-prom-desktop and fuel-prom-desktop with ioc3ser.sys's COM1, the IOC3's port B, on a host socket: SERIAL.BAT from the Run key moves a 4 KiB pattern file both ways at 9600 and 115200 baud, as origin2000-serial; port B is the third -serial line, after the L1 and port A)
 #          fuel-head-e-isp (fuel-prom-desktop on fuel-isp-setup's disk with the card and its disk fitted: NT's stock ql10wnt.sys takes the card's interrupts through the HAL's head E map for the disk to be found;
 #          a batch file in %SystemRoot%, started by the bench INF's BenchSys value, lists every drive into %SystemRoot%\ISP.TXT, which the host reads back and wants FUELINTX.TXT in)
+#          onyx350-audio-up-setup: onyx350-up-setup with a DM8 option board (QEMU's sgi-dm8) in head 1 device 1, from ip35/setup-onyx350-audio-up: ice1724.sys installed from the first-boot command list by drivers/ice1724/unattend.inf
+#          onyx350-audio (onyx350-prom-desktop on onyx350-audio-up-setup's disk with the board fitted and a wav audiodev recording the WAV mplay32 plays from D:, as tezro-audio; steps in tezro-audio.script)
 #          fuel-audio-setup (fuel-setup with a DM8 option board (QEMU's sgi-dm8) in head E device 1, from ip35/setup-fuel-audio: ice1724.sys installed from the first-boot command list by drivers/ice1724/unattend.inf)
 #          fuel-audio (fuel-prom-desktop on fuel-audio-setup's disk with the board fitted and a wav audiodev recording the WAV mplay32 plays from D:, as tezro-audio; steps in tezro-audio.script)
 #          fuel-usb-setup (fuel-setup with the stage built with usb-input: the Lucent OpenHCI controller at head F device 5 is the keyboard and pointer, QEMU's usb-kbd and usb-mouse on it, usbohci.sys from ip35/setup-fuel-usb)
 #          fuel-usb (fuel-prom-desktop on fuel-usb-setup's disk with the stage built with usb-input and QEMU's usb-kbd and usb-mouse fitted: the keyboard and pointer are usbohci.sys's)
+#          origin350-audio-up-setup (the Origin 350's Setup with a DM8 option board (QEMU's sgi-dm8) in head 1 device 1, from ip35/setup-origin350-audio-up: ice1724.sys installed from the first-boot command list by drivers/ice1724/unattend.inf)
+#          origin350-audio (origin350-prom-desktop on origin350-audio-up-setup's disk with the board fitted and a wav audiodev recording the WAV mplay32 plays from D:, as tezro-audio; steps in tezro-audio.script)
 #          origin350-net (the Origin 350 as origin350-prom-desktop with bcm570x.sys in place of the Jazz adapter's driver, on a tap device in a private network
 #          namespace: NT's ping to the host, 32 and 1400 bytes, and the host's ping of the guest; needs QEMU an earlier change and INSTALLED to be a network install)
 #          onyx350-prom-desktop (QEMU `onyx350,topology=onyx350-ip53`, four R16000 and 8 GiB, with the Origin 350's stage and drivers on NT's uniprocessor kernel; the bench Cirrus card is in head 1, since QEMU's USB card has head 0's device 2; needs INSTALLED and QEMU sgi-origami 1adb205c6c4 or later)
 #          tezro-two-pic-desktop (the two-PIC Tezro, QEMU `tezro,topology=tezro-ip53`: widget 15's PIC and a second at widget 11, then as tezro-prom-desktop; needs QEMU an earlier change and INSTALLED)
+#          tezro-mp-prom-desktop (the four-processor Tezro: tezro-two-pic-desktop's board on NT Server's multiprocessor kernel, which tezro-server-setup installed; its [[fact]] tables assert four processors; needs QEMU an earlier change)
 #          tezro-prom-desktop (the one-processor Tezro, QEMU `tezro,topology=tezro-one-processor`, with the Origin 350's stage and drivers; needs QEMU an earlier change and INSTALLED)
 #          origin350-mp-prom-desktop (origin350-prom-desktop on NT's multiprocessor kernel, which origin350-setup installed, and the stage's and HAL's four processors; its [[fact]] tables assert two processors)
 #          origin350-prom-stage, origin350-prom-boot, origin350-prom-desktop (the Origin 350 through the stock PROM and the chain loader: the stage's console and disk read, then NT's uniprocessor kernel
@@ -98,6 +122,8 @@
 #          tezro-net, tezro-serial, onyx350-net, onyx350-serial (origin350-net and origin350-serial on the one-processor Tezro and the Onyx 350, from tezro-up-setup's and onyx350-up-setup's disks)
 #          origin350-serial (the Origin 350 as origin350-prom-desktop, plus a command window: NT's own mode and copy move a 4 KiB pattern file over COM1, the IOC4's UART 1 on a host socket,
 #          to the host and from it at 9600 and 115200 baud, and fc and the host compare the copies; needs QEMU an earlier change and INSTALLED)
+#          origin300-stop, origin350-stop, tezro-stop, onyx350-stop (origin300-desktop's, origin350-prom-desktop's, tezro-prom-desktop's and onyx350-prom-desktop's machine and Setup disk with stopdesk.exe from the bench INF's Run value:
+#          a minute after logon the hard error bug-checks and the HAL's STOP line must reach the IOC3 or IOC4 console, where the run ends; the HAL draws nothing on the VGA card)
 #          origin300-desktop (the same on two processors with a Cad Duo, an IOC3 card, in head E's option slot 2: its PS/2 ports
 #          take Ctrl+Alt+Delete and Return to the desktop; needs QEMU an earlier change and an earlier change, the Cad Duo change stacked on it)
 #          indy-gdi-scene (the Indy under our display driver DLL, newport.dll, in framebuf.dll's place: gdiscene.exe draws a fixed GDI scene after
@@ -123,24 +149,28 @@
 #          The O2 scene and stop checks boot the Setup disks that function names:
 #          o2-gdi-scene-8, o2-gdi-scene-16, o2-gdi-scene-32 (the O2 at 1280 x 1024 and that many bits, under crime.sys and our display driver crime.dll:
 #          gdiscene.exe draws a fixed GDI scene after logon, the driver prints its store counts on the serial line and the scene's screen hash is checked;
-#          needs BUILD/drivers/crime.sys, crime.dll and BUILD/tests/gdiscene.exe; reads its disk through the stage, not a RAM disk)
+#          needs BUILD/drivers/crime.sys, crime.dll and BUILD/tests/gdiscene.exe and PROM_UNPACK; starts from the rebuilt PROM and reads its disk through the PROM's SCSI layer, not a RAM disk)
 #          o2-gl-scene (the O2 as o2-gdi-scene-32, but glscene.exe registers our OpenGL ICD, crimegl.dll (beside it on D:), draws a lit, depth-tested, textured scene through opengl32
 #          twice and swaps, first with the whole frame sent as pixels and then as a span stream that crime.dll draws with engine fills and pushes; the renderer string must be the ICD's,
 #          the read-back frame's hash must equal the host test's and the window's screen crop must hash to the recorded value; needs BUILD/drivers/crime.sys, crime.dll,
-#          crimegl.dll and BUILD/tests/glscene.exe; reads its disk through the stage)
+#          crimegl.dll and BUILD/tests/glscene.exe; from the rebuilt PROM as above)
 #          o2-poweroff (o2-desktop's machine and facts on o2-setup's disk, whose answer set has Winlogon power off after Shut Down: Start > Shut Down > Yes, and the HAL's DS1685
 #          power-off must make QEMU quit by itself; run-qemu.py's exit report is the check's blob)
 #          o2-stop (the O2 as o2-gdi-scene-8, plus stopdesk.exe: after the desktop the program raises a hard error, the kernel bug-checks, and the HAL's
-#          blue STOP screen must replace the desktop and the pointer; needs BUILD/drivers/crime.sys, crime.dll and BUILD/tests/stopdesk.exe)
+#          blue STOP screen must replace the desktop and the pointer; needs BUILD/drivers/crime.sys, crime.dll and BUILD/tests/stopdesk.exe; from the rebuilt PROM)
 #          indy-prom-desktop (the Indy's real route: stock PROM, the hook as a modified chip carries it, the EEROM flip and WR_ST;
 #          needs an iris with the EEROM byte-order latch, branch indy/nt)
 #          indy-le-prom-desktop (indy-prom-desktop reached through the little-endian Indy PROM rebuild (ip22/prom, nt-handover) and devarc's ip22chain layer:
-#          mkflash.py makes the flash, taking the video timing tables from IP24PROM_PAYLOAD; iris leaves the MC's banks empty at reset and the PROM brings the
-#          controller up, and then Newport's video, from that cold start)
+#          tools/pack/ip22dual.py makes the one-image flash, SGI's PROM (IP24PROM_PAYLOAD) compressed behind the little-endian PROM, whose Config.BE test at the
+#          reset vector takes the CPU to the little-endian half; iris leaves the MC's banks empty at reset and the PROM brings the controller up, and then
+#          Newport's video, from that cold start)
 #          indy-r5000-desktop, indigo2-r5000-desktop (indy-desktop and indigo2-desktop on iris's R5000 (180 MHz) in place of the R4400SC: the stage and the HAL name
 #          the part from PRId and measure Count at 90 MHz; the machine and Setup disk are the desktop checks'; needs an iris whose --cpu takes r5000)
 #          indigo2-desktop, indigo2-prom-desktop (the Indigo2 (IP22) on iris, on the disk indigo2-setup is to make, through the stock IP22 5.3 Rev E PROM and the same hook,
 #          stub and EEROM flip; the second also requires the layer's CPUCTRL0 and EEROM lines; needs an iris with the EEROM byte-order latch, branch indy/nt)
+#          indigo2-le-prom-desktop (indigo2-prom-desktop reached through the little-endian PROM rebuild (ip22/prom, nt-handover) and devarc's ip22chain layer: ip22/prom/tools/mkflash.py
+#          makes the whole-chip flash, with the Newport timing records of the user's IP22 5.3 Rev E image (IP22PROM_PAYLOAD) at the offsets that PROM reads; iris leaves the MC's
+#          banks empty at reset, the PROM brings the controller up, reads its settings from the 93CS56 and sets up Newport's video from that cold start)
 #          (origin200-desktop has a PsiTech RAD4 in slot 5 under rad4.sys at 1280 x 1024 x 32, the Origin 2000 desktops a RAD4-KM in the carrier or an IMPACT board; the other Origin checks use QEMU's VGA)
 #          origin200-net (the Origin 200 on the disk origin200-setup made, whose answer set binds ioc3net.sys to TCP/IP at 192.0.2.1/24 and installs ioc3ser.sys as COM1, on a tap device in a
 #          private network namespace: ping both ways, 10 echoes each, the guest's output on COM1; not run)
@@ -168,7 +198,9 @@
 #          a Cad Duo is in the second slot and QEMU's Cirrus card in the third; needs QEMU an earlier change and an earlier change)
 #          origin300-usb-up-setup (origin300-usb-setup with NT's uniprocessor kernel, from ip35/setup-origin300-usb-up)
 #          origin300-usb-setup (the same with no Cad Duo: QEMU's Cirrus card in the second slot and a USB keyboard and mouse, usbohci.sys and ioc3ser.sys installed from ip35/setup-origin300-usb; needs QEMU an earlier change)
+#          tezro-usb-setup (tezro-up-setup with the stage built with usb-input and the NEC card's three functions fitted at head 1 device 3, QEMU's usb-kbd and usb-mouse on it: usbohci.sys from ip35/setup-tezro-usb)
 #          onyx350-usb-setup (onyx350-setup on one processor with the stage built with usb-input: the NEC USB card at head 0 device 2 is the keyboard and pointer, usbohci.sys and usbehci.sys from ip35/setup-onyx350-usb)
+#          origin350-usb-setup (origin350-up-setup with an optional NEC USB card at head 0 device 2, given as nec-ehci and nec-ohci devices, the stage built with usb-input and QEMU's usb-kbd and usb-mouse as the input; usbohci.sys from ip35/setup-origin350-usb)
 #          origin350-setup, origin350-server-setup, tezro-setup, tezro-server-setup, onyx350-setup, onyx350-server-setup, fuel-setup (NT Setup on the PIC boards and the Fuel the same way, from the
 #                board's own ISP12160 under ql12160.sys as an OEM SCSI entry, with a bench Cirrus CL-GD5446 card (the Fuel's is QEMU's VGA); the Server ones from the Server CD; the stage runs from the reset vector, and whether QEMU's IO9 machines start so is unknown)
 #          fuel-vpro-setup (fuel-setup with the V12 as the only display, from ip35/setup-fuel-vpro: odsy.sys and odsy.dll as the OEM display entry under the tag file sgiodsy.tag, odsygl.dll as its OpenGL driver)
@@ -179,16 +211,16 @@
 #                multiprocessor kernel)
 #          Boot a disk Setup made (see ip35_ip30_setup_for): origin300-desktop and origin300-os-type (origin300-setup), origin350-mp-prom-desktop (origin350-setup), origin350-mp-prom-desktop-server
 #          (origin350-server-setup), origin350-prom-desktop, origin350-prom-boot, origin350-net and origin350-serial (origin350-up-setup, NT's uniprocessor kernel), tezro-prom-desktop,
-#          tezro-two-pic-desktop, tezro-net and tezro-serial (tezro-up-setup), tezro-audio (tezro-audio-up-setup: the four-processor Tezro with ice1724.sys installed by Setup, and a wav audiodev recording the WAV mplay32 plays from D:), onyx350-prom-desktop, onyx350-net and onyx350-serial (onyx350-up-setup), onyx350-usb (onyx350-usb-setup, the USB card as the input), fuel-prom-desktop (fuel-setup), fuel-vpro-desktop, fuel-vpro-gdi-scene, fuel-vpro-gl-scene, fuel-vpro-stop and fuel-vpro-stop-cut (fuel-vpro-setup), octane-desktop, octane-logon, octane-stop, octane-audio-install, octane-net and octane-serial (octane-vga-setup), octane2-desktop (octane2-vga-setup), octane-impact-desktop and
+#          tezro-two-pic-desktop, tezro-net and tezro-serial (tezro-up-setup), tezro-mp-prom-desktop (tezro-server-setup), tezro-audio (tezro-audio-up-setup: the four-processor Tezro with ice1724.sys installed by Setup, and a wav audiodev recording the WAV mplay32 plays from D:), onyx350-prom-desktop, onyx350-net and onyx350-serial (onyx350-up-setup), onyx350-audio (onyx350-audio-up-setup: the Onyx 350 with a DM8 in head 1 device 1 and ice1724.sys installed by Setup, and a wav audiodev recording the WAV mplay32 plays from D:), onyx350-usb (onyx350-usb-setup, the USB card as the input), tezro-usb (tezro-usb-setup, the same card fitted to the Tezro as the input), origin350-usb (origin350-usb-setup, the same card fitted to the Origin 350), fuel-prom-desktop (fuel-setup), fuel-vpro-desktop, fuel-vpro-gdi-scene, fuel-vpro-gl-scene, fuel-vpro-stop and fuel-vpro-stop-cut (fuel-vpro-setup), octane-desktop, octane-prom-memory, octane-logon, octane-stop, octane-audio-install, octane-net and octane-serial (octane-vga-setup), octane2-desktop, octane2-prom-desktop, octane2-prom-memory, octane2-net and octane2-serial (octane2-vga-setup), octane-impact-desktop and
 #          octane-impact-stop (octane-setup), the octane2-vpro checks (octane2-setup), octane-mp-desktop (octane-vga-mp-setup), octane2-mp-desktop (octane2-vga-mp-setup). A description below that
 #          names a Jazz-made disk, bigdisk.sh or devrefresh says what the check did before; what its disk holds now is what its Setup answer set installs.
 #          origin300-prom-desktop, origin300-usb, origin300-return, origin300-mp-logon, origin300-net and origin300-serial boot origin300-usb-setup's disk; fuel-net and fuel-serial boot fuel-setup's, fuel-audio fuel-audio-setup's and fuel-usb fuel-usb-setup's.
 #          Refused until a Setup disk fits (see ip35_ip30_setup_for):
 #          fuel-vpro-prom-desktop (the stock PROM's console with a V12 fitted is unknown),
-#          origin350-stop, tezro-stop, onyx350-stop (where the HAL's STOP text goes on a PIC board is unrecorded),
+#          fuel-le-prom-desktop (the rebuilt little-endian PROM does not start on the model: QEMU rewrites the mode word, and the code is not byte-order clean),
 #          o2-setup (NT Setup on the O2 the same way: stock aic78xx.sys, crime.sys and crime.dll as an OEM display entry (the loader's stand-in is crime.sys as jazzg364.sys), macekbd.sys, the installed desktop at
 #          1280 x 1024 and 8 bits; needs QEMU_O2), o2-16-setup and o2-32-setup (the same with ip32/setup-16's and setup-32's answer sets, 16 and 32 bits: the disks o2-gdi-scene-16, and o2-gdi-scene-32,
-#          o2-gl-scene and o2-gl-tri boot) and o2-server-setup (the Server CD with ip32/setup-server's answer set)
+#          o2-gl-scene and o2-gl-tri boot) and o2-server-setup (the Server CD with ip32/setup-server's answer set); the last three start from the rebuilt PROM as o2-prom-setup does and need PROM_UNPACK
 #          indigo2-setup (indy-setup on iris's indigo2_ip22, with ip22/setup-indigo2's answer set; indigo2-desktop and indigo2-prom-desktop boot its disk)
 #          indigo2-express-setup (indigo2-setup with iris's Express board, graphics.board = "xz", and ip22/setup-indigo2-express's answer set: gr2.sys and gr2.dll are the display; EXPRESS_FILES names the directory
 #                irixfw cut from the user's IRIX media (gr2hq2, gr2ge7, gr2t60, gr2t72), which the volume header carries for the HAL's text head; indigo2-express-desktop boots its disk, and
@@ -203,9 +235,8 @@
 #          o2-r10000-prom-desktop (the same on the R10000 module, whose mode word has bit 15 clear)
 #          o2-input (o2-prom-desktop with QEMU's PS/2 trace on and the check's `[keys] steps` sent after the pointer test: the keyboard's LED commands
 #          and typematic setting, and the mouse's wheel handshake and packets, are read from the trace; needs PROM_UNPACK)
-#          o2-prom-gdi-scene (o2-gdi-scene-8 from the PROM rebuild as o2-prom-desktop boots it: the scene's screen hash and store counts on the PROM route; needs PROM_UNPACK)
 #          o2-prom-dualboot (the dual-order PROM chosen by os_type: os_type=nt boots o2-prom-desktop's NT desktop on a little-endian module, os_type=irix
-#                reaches the big-endian half's menu on a big-endian one, which the harness sets from os_type, logged as an approximation; no IRIX disk is booted)
+#                reaches the big-endian half's menu on a big-endian one, which the harness sets from os_type, logged as an approximation; IRIX itself boots in o2-prom-irix)
 #          o2-audio (the O2 with maceaud.sys: mplay32 plays a known 48 kHz stereo WAV from D:, QEMU's wav audiodev on the MACE records it, and the capture
 #          is compared with the source: gain, each channel's tone and the click's alignment; PROM_UNPACK picks the PROM route, else devarc)
 #          o2-audio-install (the O2 as o2-audio with no audio driver on the disk: D: holds an OEM driver disk, the Multimedia applet's Add button installs maceaud.sys and
@@ -239,10 +270,11 @@
 #              A disk without a passing, recorded provenance for its key is refused. Other keys' disks are not removed.
 #   BOOT_QEMU_EXTRA, SECS  extra QEMU arguments; the run length in seconds
 #   STAGE  devarc (the default): the bring-up firmware, which reads the NT disk through the ISP1040, ISP12160, WD33C93A or AIC-7880.
-#          chain (origin200-prom-desktop, origin2000-prom-desktop, origin200-mp-prom-desktop, origin2000-mp2-prom-desktop, origin300-prom-desktop, fuel-prom-desktop): SGI's stock PROM, then the chain loader: the PROM boots the shim from a volume-header
+#          chain (origin200-prom-desktop, origin2000-prom-desktop, onyx2-prom-desktop, origin200-mp-prom-desktop, origin2000-mp2-prom-desktop, origin300-prom-desktop, fuel-prom-desktop): SGI's stock PROM, then the chain loader: the PROM boots the shim from a volume-header
 #          disk at SCSI id 2, which writes the dual-order boot block into the node flash, clears the mode word's bit 15 and
 #          cold-resets, and the little-endian stage starts from the flash. Needs IP27PROM_PAYLOAD, the stock 6.156 payload, and for the
 #          Origin 2000 IO6_PROM, the base I/O PROM image (QEMU's io-prom option). The two-node check gives the shim the node count 2, so node 1's flash is written too.
+#   OCTANE_STAGE  =1: the Octane and Octane2 checks start from devarc's reset-vector stage instead of the PROM rebuild, a bench path for telling a PROM fault from a stage one; the checks' PROM markers fail on it
 #   RAMDISK  (retired) devarc's RAM-disk mode took an image bigdisk.sh made; 1 is refused, and the default is 0.
 #   BOOT_SCREEN  space-separated seconds: also take a screendump of the boot text at each (boot-SECONDS.ppm, .png on the Indy);
 #                the Origin 200, the Indy and the O2 (o2-desktop) draw it
@@ -255,15 +287,15 @@
 #                   ,slow-start: the Origin 300 stage's boot processor waits 4 s before it clears its data, so the other processor reads the previous boot's SPB
 #   TLB_TRACE=1  (Origin checks) also records QEMU's mips_tlb_write for indices below 8 in $WORK/boot/CHECK/tlb-low.log
 #                and runs `bootcheck tlb` on it (TLB_WIRED, default 5, is the Wired the HAL's budget names)
-#   IRIX_DISKS  (origin300-return, o2-prom-irix) the directory holding the published IRIX images, attached behind a snapshot overlay, so the image is never written (tools/bootcheck/irix-disk.sh): NAME.chd,
-#               o2-uber-1ee192e6 for the O2, ip35-uber-48e7ad79 for the Origin 300
+#   IRIX_DISKS  (origin300-return, fuel-return, o2-prom-irix) the directory holding the published IRIX images, attached behind a snapshot overlay, so the image is never written (tools/bootcheck/irix-disk.sh): NAME.chd,
+#               o2-uber-1ee192e6 for the O2, ip35-uber-48e7ad79 for the Origin 300 and the Fuel
 #   PROM_OS_TYPE  (the O2 PROM checks) the os_type seeded into the ship image, nt by default; o2-prom-dualboot sets it for each half
 #   PROM_DUAL  (o2-prom-desktop, o2-r10000-prom-desktop) 1: the dual-order image, the big-endian and little-endian rebuilds in one flash (the little-endian CPU boots its half)
 #   PROM_UNPACK  (o2-prom-desktop) the promkit unpack of SGI's O2 PROM 4.18 (ip32prom.image.prom.json and segments/), whose bitmaps
 #                the rebuilt PROM's graphical console copies at build time
 #   IP35PROM_PAYLOAD  (origin300-prom-desktop, fuel-prom-desktop) SGI's IP35 CPU PROM 6.210 payload (promkit's ip35prom.payload.bin), seeded into the node's flash
 #   IP27PROM_PAYLOAD  (STAGE=chain) SGI's CPU PROM 6.156 payload, `-bios` of the Origin 200 (promkit's ip27prom.payload.bin)
-#   IO6_PROM  (origin2000-prom-desktop, origin2000-mp2-prom-desktop) SGI's base I/O PROM, the machine's io-prom (promkit's io6prom.img)
+#   IO6_PROM  (origin2000-prom-desktop, onyx2-prom-desktop, origin2000-mp2-prom-desktop) SGI's base I/O PROM, the machine's io-prom (promkit's io6prom.img)
 #   NT_KITS    the software mirror, for the NT CD at /mirror/ftp.zx.net.nz/Media/Microsoft/NTWKS40A.iso
 # Runs the existing launchers (devarc/build.sh, devarc/run-qemu.py, ip27/guest/run.sh, ip22/run-iris.sh)
 # in the toolchain image where they need it. Leave TMPDIR unset for them: it makes wine segfault.
@@ -297,7 +329,7 @@ setup_dir() {
   origin300-server-setup) echo "$repo/ip35/setup-server" ;;
   fuel-isp-setup) echo "$repo/ip35/setup-fuel-isp" ;;
   fuel-audio-setup) echo "$repo/ip35/setup-fuel-audio" ;;
-  origin350-setup|origin350-up-setup|origin350-server-setup|tezro-setup|tezro-up-setup|tezro-audio-up-setup|tezro-server-setup|onyx350-setup|onyx350-up-setup|onyx350-usb-setup|onyx350-server-setup|fuel-setup|fuel-usb-setup|fuel-vpro-setup|tezro-vpro-up-setup|onyx350-vpro-up-setup) echo "$repo/ip35/setup-${1%-setup}" ;;
+  origin350-setup|origin350-up-setup|origin350-audio-up-setup|origin350-server-setup|tezro-setup|tezro-up-setup|tezro-audio-up-setup|tezro-usb-setup|tezro-server-setup|onyx350-setup|onyx350-up-setup|onyx350-audio-up-setup|onyx350-usb-setup|origin350-usb-setup|onyx350-server-setup|fuel-setup|fuel-usb-setup|fuel-vpro-setup|tezro-vpro-up-setup|onyx350-vpro-up-setup) echo "$repo/ip35/setup-${1%-setup}" ;;
   octane-setup) echo "$repo/ip30/setup" ;;
   octane2-setup) echo "$repo/ip30/setup-octane2" ;;
   octane-vga-setup) echo "$repo/ip30/setup-vga" ;;
@@ -422,9 +454,6 @@ toml=$check
 case $check in o2-r10000-prom-desktop) check=o2-prom-desktop; export DEVARC_O2_MODULE=r10000 ;; esac
 # the R5000 variants are the desktop checks on iris's R5000 (Count at 90 MHz): their own check files (the part's names and rate), the same machine and Setup disk
 case $check in indy-r5000-desktop|indigo2-r5000-desktop) check=${check/-r5000/}; export DEVARC_CPU=r5000 ;; esac
-# o2-prom-gdi-scene is o2-gdi-scene-8 booted through the rebuilt PROM: its own check file (the PROM route's markers), the scene run unchanged
-prom_scene=""
-case $check in o2-prom-gdi-scene) check=o2-gdi-scene-8 prom_scene=1 ;; esac
 # o2-net-node is o2-net with the bench macenet, which ignores the PROM's eaddr, so only the node's address block can start the adapter
 node_only=""
 case $check in o2-net-node)
@@ -468,10 +497,13 @@ return_check=""
 ostype_log="" bench_run=""
 # origin300-var is origin300-prom-desktop with a variable set in the first boot, which then restarts: the second boot must find it (its own check file)
 var_check="" gate_toml=""
-case $check in origin300-return) check=origin300-prom-desktop; return_check=1; ostype_log=1 ;; origin300-var) check=origin300-prom-desktop; var_check=1; ostype_log=1; gate_toml=origin300-var ;; esac
+case $check in origin300-return) check=origin300-prom-desktop; return_check=1; ostype_log=1 ;; fuel-return) check=fuel-prom-desktop; return_check=1; ostype_log=1 ;; origin300-var) check=origin300-prom-desktop; var_check=1; ostype_log=1; gate_toml=origin300-var ;; esac
 # the return check lands in IRIX from its published image before NT comes back (IRIX_DISKS, see irix-disk.sh)
-irix_args=""
-[ -z "$return_check" ] || [ -n "$print_res" ] || irix_args=$(irix_drive ip35 irix0 scsi.0 1) || exit 2
+# the Fuel's NT disk is SCSI id 1 of its onboard bus, so its IRIX image takes id 3 (the Origin 300's NT disk is behind an option card, so its image has id 1)
+irix_args="" irix_id=1 irix_root=""
+# the kernel's root is the PROM's root variable, dks0d1s0 by default, which on the Fuel is the NT disk
+[ $toml != fuel-return ] || { irix_id=3; irix_root="send:setenv root dks0d3s0;sleep:2;"; }
+[ -z "$return_check" ] || [ -n "$print_res" ] || irix_args=$(irix_drive ip35 irix0 scsi.0 $irix_id) || exit 2
 # fuel-head-e-isp is fuel-prom-desktop with the option card and the disk behind it that fuel-isp-setup installed for
 isp_card=""
 case $check in fuel-head-e-isp) check=fuel-prom-desktop; isp_card=1 ;; esac
@@ -494,11 +526,31 @@ origin300-os-type) check=origin300-desktop; os_type_check=1; ostype_log=1 ;;
 origin200-os-type) check=origin200-desktop; os_type_check=1; ostype_log=1 ;;
 origin200-clock) check=origin200-desktop; clock_check=1; clock_set=2024-03-15 ;;
 esac
-# the dump check is origin200-desktop with a crash and a second boot, the profile check one with a profiling program
+# the dump check is origin200-desktop with a crash and a second boot, the profile check one with a profiling program; the Indy and Indigo2 have both on their desktop checks
 dump_check="" profile_check=""
 case $check in
-origin200-dump) check=origin200-desktop; dump_check=1; export SETUP_CRASHDUMP=1 ;;
-origin200-profile) check=origin200-desktop; profile_check=1 ;;
+origin200-dump|indy-dump|indigo2-dump) check=${check%-dump}-desktop; dump_check=1; export SETUP_CRASHDUMP=1 ;;
+origin200-mp-dump) check=origin200-mp-desktop; dump_check=1; export SETUP_CRASHDUMP=1 ;;
+origin200-profile|indy-profile|indigo2-profile) check=${check%-profile}-desktop; profile_check=1 ;;
+origin200-mp-profile) check=origin200-mp-desktop; profile_check=1 ;;
+octane-dump) check=octane-desktop; dump_check=1; export SETUP_CRASHDUMP=1 ;;
+octane-profile) check=octane-desktop; profile_check=1 ;;
+origin300-dump) check=origin300-desktop; dump_check=1; export SETUP_CRASHDUMP=1 ;;
+origin300-profile) check=origin300-desktop; profile_check=1 ;;
+origin350-dump) check=origin350-mp-prom-desktop; dump_check=1; export SETUP_CRASHDUMP=1 ;;
+origin350-profile) check=origin350-mp-prom-desktop; profile_check=1 ;;
+esac
+# the Octane's restart check is octane-desktop with Start > Shut Down > Restart from the desktop
+restart_check=""
+case $check in octane-restart) check=octane-desktop; restart_check=1 ;; esac
+# the IP35 STOP checks are their desktop checks with stopdesk.exe from the bench INF's Run value: a minute after logon its hard error bug-checks, and the HAL's STOP
+# line reaches the board's console (the IOC3's or IOC4's UART; the HAL has no head for the VGA card), where the run ends
+stop_check=""
+case $check in
+origin300-stop) check=origin300-desktop; stop_check=1 ;;
+origin350-stop) check=origin350-prom-desktop; stop_check=1 ;;
+tezro-stop) check=tezro-prom-desktop; stop_check=1 ;;
+onyx350-stop) check=onyx350-prom-desktop; stop_check=1 ;;
 esac
 # OSTYPE.BAT, the Run value: the first logon runs os_type.exe with $2 and leaves a marker so the restart's logon runs it with $3 (or not at all).
 # Output goes to D:\OSTYPE.LOG, which the check reads off the disk.
@@ -509,16 +561,48 @@ ostype_batch() {
 }
 # BENCH.BAT for the bench INF's Run value on a Setup disk (tools/ntsetup/bench): each argument is one command line
 bench_batch() { local f=$1; shift; { printf '%s\r\n' '@echo off' "$@"; } >"$f"; }
+# The dump check's stopdesk.exe or the profile check's proftest.exe, started from BENCH.BAT, on D: of the run's disk
+crash_bench_put() {
+  local exe=stopdesk.exe; [ -z "$profile_check" ] || exe=proftest.exe
+  bench_batch "$out/BENCH.BAT" "D:\\$exe"
+  cp "$BUILD/tests/$exe" "$out/"
+  bench_put /o/BENCH.BAT /o/$exe
+}
+# The run's end for a dump or profile check on a W x H screen. Dump: the run follows the dump's last line, then `crash_stop_after` seconds, in which the second boot copies it.
+# Profile: the program's white bar (100 x 10, 124 right and 39 up from the corner) is waited for. Sets crash_stop_after and exports what run-qemu.py reads.
+crash_run_env() {
+  local bar
+  export DEVARC_QUIT=1
+  if [ -n "$dump_check" ]; then
+    export DEVARC_UNTIL_LOG="Physical memory dump complete"
+    crash_stop_after=${DUMP_AFTER:-600}
+  else
+    bar="$(($1 - 124))+$(($2 - 39))+100+10+$(python3 -c 'import hashlib;print(hashlib.sha256(b"\xff"*3000).hexdigest())')"
+    DEVARC_SCRIPT="gate $bar $secs|wait 15"; export DEVARC_SCRIPT
+    crash_stop_after=1
+  fi
+}
+# What the host reads off the kept disk after a dump or profile run: the dump's directory entry and first page, or the profile program's report. Adds the blobs to shotargs.
+crash_blobs() {
+  if [ -n "$dump_check" ]; then
+    ctr sh -c "export MTOOLS_SKIP_CHECK=1; mdir -i /o/disk/big.img@@$(d_offset) ::/WINNT/MEMORY.DMP >/o/dump-dir.txt 2>&1; mcopy -n -i /o/disk/big.img@@$(d_offset) ::/WINNT/MEMORY.DMP - 2>/dev/null | head -c 4096 >/o/dump-head.bin" || :
+    shotargs="$shotargs --blob dump-dir=$out/dump-dir.txt --blob dump-head=$out/dump-head.bin"
+  fi
+  if [ -n "$profile_check" ]; then
+    ctr sh -c "MTOOLS_SKIP_CHECK=1 mtype -i /o/disk/big.img@@$(d_offset) ::/proftest.txt" >"$out/proftest.txt" 2>&1 || :
+    shotargs="$shotargs --blob proftest=$out/proftest.txt"
+  fi
+}
 # the NT disk's drive: the checks that read a file off it afterwards write to it (no snapshot)
 # a check with [[fact]] tables reads FACTS.TXT off the disk the guest wrote to, so that disk is no snapshot (PROOF=0 leaves the stage out)
 facts=""; [ "${PROOF:-1}" = 0 ] || ! grep -q '^\[\[fact\]\]' "$here/checks/$toml.toml" || facts=1
-nt_snapshot=,snapshot=on; [ -z "$ostype_log$facts$clock_check" ] || nt_snapshot=
+nt_snapshot=,snapshot=on; [ -z "$ostype_log$facts$clock_check$dump_check$profile_check" ] || nt_snapshot=
 iso=/mirror/ftp.zx.net.nz/Media/Microsoft/NTWKS40A.iso
 export CTR_MOUNTS="-v $out:/o"
 # A bug check on the Origin and Onyx2 boards ends the run and leaves the guest's RAM in $out/stop-ram.raw (the faulting thread's stack is in it), because a
 # rare STOP 0xA or 0x3B is otherwise gone with the rerun. The checks that raise a STOP on purpose keep their own flow.
 case $check in
-origin200*|origin2000*|onyx2*|rad4-*|octane-mp-desktop|octane-vga-mp-setup|octane2-mp-desktop|octane2-vga-mp-setup|octane-setup|octane-impact-*|octane2-setup|octane2-vpro-*|origin300-*|origin350-*|tezro-*|onyx350-*|fuel-*) [ -n "$dump_check" ] || case $check in *-stop|*-stop7b|*-stop-cut) ;; *) export DEVARC_STOP_DUMP="$out/stop-ram.raw" ;; esac ;;
+origin200*|origin2000*|onyx2*|rad4-*|octane-mp-desktop|octane-vga-mp-setup|octane2-mp-desktop|octane2-vga-mp-setup|octane-setup|octane-impact-*|octane2-setup|octane2-vpro-*|origin300-*|origin350-*|tezro-*|onyx350-*|fuel-*) [ -n "$dump_check$stop_check" ] || case $check in *-stop|*-stop7b|*-stop-cut) ;; *) export DEVARC_STOP_DUMP="$out/stop-ram.raw" ;; esac ;;
 esac
 
 # the facts stage: after the desktop, what the guest says about itself. A check file with [[fact]] tables waits for the FACTS.TXT the bench INF's Facts Run value
@@ -531,7 +615,7 @@ proof_stage() {
   # the Setup checks read their own disk; a desktop check's copy of the kept disk still holds the FACTS.TXT its Setup run's logon wrote, which the guest's
   # batch deletes too late for a poll. iris keeps the guest's writes in an overlay until its script ends (DEVARC_KEEP_DISK merges it), so there it waits blind.
   local img=$out/disk/big.img blind=""
-  case $toml in *-setup) img=$out/media/disk.raw ;; *) ctr sh -c "export MTOOLS_SKIP_CHECK=1; mdel -i /o/disk/big.img@@$(d_offset) ::/FACTS.TXT; mdel -i /o/disk/big.img@@$(d_offset) ::/FACTS.NEW" >/dev/null 2>&1 || : ;; esac
+  case $toml in *-setup) img=$out/media/disk.raw ;; *) "$here/bootcheck" unlink "$img" /FACTS.TXT /FACTS.NEW ;; esac
   [ $ext != png ] || blind=--blind
   DEVARC_SCRIPT=$("$here/bootcheck" proof "$here/checks/$toml.toml" "$out" $ext --disk "$img" $blind); export DEVARC_SCRIPT DISK_SNAPSHOT=off DEVARC_KEEP_DISK=1
   shotargs="$shotargs --proof --facts-disk $img"
@@ -558,7 +642,7 @@ setup_src() {
   origin300-server-setup) echo ip35/setup-server ;;
   fuel-isp-setup) echo ip35/setup-fuel-isp ;;
   fuel-audio-setup) echo ip35/setup-fuel-audio ;;
-  origin350-setup|origin350-up-setup|origin350-server-setup|tezro-setup|tezro-up-setup|tezro-audio-up-setup|tezro-server-setup|onyx350-setup|onyx350-up-setup|onyx350-usb-setup|onyx350-server-setup|fuel-setup|fuel-usb-setup|fuel-vpro-setup|tezro-vpro-up-setup|onyx350-vpro-up-setup) echo "ip35/setup-${1%-setup}" ;;
+  origin350-setup|origin350-up-setup|origin350-audio-up-setup|origin350-server-setup|tezro-setup|tezro-up-setup|tezro-audio-up-setup|tezro-usb-setup|tezro-server-setup|onyx350-setup|onyx350-up-setup|onyx350-audio-up-setup|onyx350-usb-setup|origin350-usb-setup|onyx350-server-setup|fuel-setup|fuel-usb-setup|fuel-vpro-setup|tezro-vpro-up-setup|onyx350-vpro-up-setup) echo "ip35/setup-${1%-setup}" ;;
   octane-setup) echo ip30/setup ;;
   octane2-setup) echo ip30/setup-octane2 ;;
   octane-vga-setup) echo ip30/setup-vga ;;
@@ -605,11 +689,17 @@ cd_hash() {
   fi
   cut -d' ' -f1 "$root/cd-$key"
 }
+# The NEC USB card of the Tezro's USB checks, the model's three functions on head 1 device 3 of the first PIC, with QEMU's keyboard and mouse on the EHCI's bus
+tezro_usb_card() {
+  local b=pic-pic-xio-f-head-1.0
+  echo "-device nec-ehci,id=ehci,bus=$b,addr=3.2 -device nec-ohci,id=ohci0,bus=$b,addr=3.0,multifunction=on,masterbus=ehci.0,firstport=0 -device nec-ohci,id=ohci1,bus=$b,addr=3.1,masterbus=ehci.0,firstport=2 -device usb-kbd,bus=ehci.0 -device usb-mouse,bus=ehci.0"
+}
 # The machine a Setup check runs on, as eval-able assignments the ip27 and ip35 branch reads and the key hashes (`stage` is the devarc feature list).
 # The o2 and indy lines only describe what their branches start with strings of their own.
 setup_profile() {
   local port=ip27 board=ip27 machine=origin200 nfeatures="" ssmp=1 smem=128M isp="" scsi="bus=scsi.0" card="-device VGA,romfile=,addr=5" extra="" stage
   local km_card="-device sgi-pci-carrier,slot=io2,id=io2 -device psitech-rad4,bus=io2.0,addr=0,product=rad4-km"
+  local nec_card="-device nec-ehci,bus=pic-pic-head-0.0,addr=2.2,multifunction=on,id=ehci -device nec-ohci,bus=pic-pic-head-0.0,addr=2.0,multifunction=on,masterbus=ehci.0,firstport=0 -device nec-ohci,bus=pic-pic-head-0.0,addr=2.1,multifunction=on,masterbus=ehci.0,firstport=2"
   case $1 in
   origin200-mp-setup) ssmp=2 ;;
   # not in any required list: text mode stops with STOP 0x2E (shared notebook, 2026-11-29)
@@ -638,13 +728,31 @@ setup_profile() {
   # the stage runs from the reset vector with the IO9 machines' Timekeeper stores attached
   origin350-setup|origin350-up-setup|origin350-server-setup)
     port=ip35 board=ip35 machine=origin350,topology=origin350-ip53,nodes=1 nfeatures=",pic" ssmp=4 smem=2G card="-device cirrus-vga,bus=pic-pic-head-0.0,addr=2,romfile=" ;;
+  # a DM8 option board in head 1 device 1: head 0's devices 1 to 4 are the IOC4, the bench card, the ISP12160 and the BCM5701, and its device 5 is reserved. QEMU's null audio
+  # backend keeps the Setup run off the host's sound.
+  origin350-audio-up-setup)
+    port=ip35 board=ip35 machine=origin350,topology=origin350-ip53,nodes=1 nfeatures=",pic" ssmp=4 smem=2G
+    card="-device cirrus-vga,bus=pic-pic-head-0.0,addr=2,romfile= -audiodev none,id=snd0 -device sgi-dm8,bus=pic-pic-head-1.0,addr=1,audiodev=snd0" ;;
+  # the Origin 350 with an optional NEC USB card at head 0 device 2, the Onyx 350's place for it. QEMU builds none on this board, so it is given here: the EHCI function first, the OHCI functions
+  # as its companions. The bench Cirrus card moves to head 1, and the card's usb-kbd and usb-mouse are the input (the stage describes them, not the IOC4's PS/2 port)
+  origin350-usb-setup)
+    port=ip35 board=ip35 machine=origin350,topology=origin350-ip53,nodes=1 nfeatures=",pic,usb-input" ssmp=4 smem=2G card="$nec_card -device usb-kbd -device usb-mouse -device cirrus-vga,bus=pic-pic-head-1.0,addr=2,romfile=" ;;
   tezro-setup|tezro-up-setup|tezro-audio-up-setup|tezro-server-setup)
     port=ip35 board=ip35 machine=tezro,topology=tezro-ip53,nodes=1 nfeatures=",pic" ssmp=4 smem=4G card="-device cirrus-vga,bus=pic-pic-xio-f-head-1.0,addr=2,romfile=" ;;
   onyx350-setup|onyx350-up-setup|onyx350-server-setup)
     port=ip35 board=ip35 machine=onyx350,topology=onyx350-ip53,nodes=1 nfeatures=",pic" ssmp=4 smem=8G card="-device cirrus-vga,bus=pic-pic-head-1.0,addr=2,romfile=" ;;
+  # the Onyx 350 with a DM8 option board in head 1 device 1, the free slot beside the bench VGA card (device 2), so the first boot's command list installs ice1724.sys for it. QEMU's null audio
+  # backend keeps the Setup run off the host's sound. Its answer set is onyx350-up's plus the audio driver.
+  onyx350-audio-up-setup)
+    port=ip35 board=ip35 machine=onyx350,topology=onyx350-ip53,nodes=1 nfeatures=",pic" ssmp=4 smem=8G
+    card="-device cirrus-vga,bus=pic-pic-head-1.0,addr=2,romfile= -audiodev none,id=snd0 -device sgi-dm8,bus=pic-pic-head-1.0,addr=1,audiodev=snd0" ;;
   # the USB card at head 0 device 2 (QEMU's own, with its usb-kbd and usb-mouse) is the input: the stage describes it, not the IOC4's PS/2 port
   onyx350-usb-setup)
-    port=ip35 board=ip35 machine=onyx350,topology=onyx350-ip53,nodes=1 nfeatures=",pic,usb-input" ssmp=4 smem=8G card="-device cirrus-vga,bus=pic-pic-head-1.0,addr=2,romfile=" ;;
+    port=ip35 board=ip35 machine=onyx350,topology=onyx350-ip53,nodes=1 nfeatures=",pic,usb-input" ssmp=4 smem=8G card="-device cirrus-vga,bus=pic-pic-head-1.0,addr=2,romfile= -device usb-kbd -device usb-mouse" ;;
+  # QEMU's Tezro builds no USB card: the NEC card's three functions (the EHCI first, so the OpenHCI functions can name its bus as their master, as the Onyx 350's machine wires it)
+  # go in head 1 device 3, the slot of the capture that shows one, beside the bench card in device 2; the stage describes the card, not the IOC4's PS/2 port
+  tezro-usb-setup)
+    port=ip35 board=ip35 machine=tezro,topology=tezro-ip53,nodes=1 nfeatures=",pic,usb-input" ssmp=4 smem=4G card="-device cirrus-vga,bus=pic-pic-xio-f-head-1.0,addr=2,romfile= $(tezro_usb_card)" ;;
   # the V12 on a PIC board is the only display, at widget 12 (observed on the Onyx 350, inferred for the Tezro); the stage starts it from the ,pic,vpro build
   tezro-vpro-up-setup)
     port=ip35 board=ip35 machine=tezro,topology=tezro-ip53,nodes=1 nfeatures=",pic,vpro" ssmp=4 smem=4G card="-device sgi-odyssey,slot=widget-12,product=v12" ;;
@@ -687,7 +795,7 @@ setup_profile() {
   indigo2-express-setup) port=ip22 board=ip22 machine=indigo2_ip22 nfeatures=",gr2,indigo2" ssmp=1 smem="" scsi="cdrom scsi id 4" ;;
   esac
   stage=$board$nfeatures
-  [ $1 != o2-prom-setup ] || stage=o2prom
+  case $1 in o2-prom-setup|o2-16-setup|o2-32-setup|o2-server-setup) stage=o2prom ;; esac
   printf '%s=%q\n' port "$port" board "$board" machine "$machine" nfeatures "$nfeatures" ssmp "$ssmp" smem "$smem" isp "$isp" scsi "$scsi" card "$card" extra "$extra" stage "$stage"
 }
 # the machine's own HAL when the caller names none
@@ -735,10 +843,10 @@ setup_inputs() {
   stage=$(eval "$profile"; echo "$stage")
   # the user's Express files are in the volume header of every run, so a different set is a different disk
   [ "$1" != indigo2-express-setup ] || { express_files "$1" || return 1; extra=$(cd "$EXPRESS_FILES" && sha256sum gr2hq2 gr2ge7 gr2t60 gr2t72) || return 1; extra="$extra"$'\n'"board $(express_board)" || return 1; }
-  if [ "$1" = o2-prom-setup ]; then trees=(--tree ip32/prom --tree ip32/toolchain); extra=$(cd "$repo" && sha256sum tools/bootcheck/o2prom-image.sh) || return 1
+  case $1 in o2-prom-setup|o2-16-setup|o2-32-setup|o2-server-setup) trees=(--tree ip32/prom --tree ip32/toolchain); extra=$(cd "$repo" && sha256sum tools/bootcheck/o2prom-image.sh) || return 1
     # SGI's firmware segment the image copies from is an input too
-    [ -z "${PROM_UNPACK:-}" ] || extra="$extra"$'\n'"$(sha256sum "$PROM_UNPACK/segments/firmware.bin")" || return 1
-  fi
+    [ -z "${PROM_UNPACK:-}" ] || extra="$extra"$'\n'"$(sha256sum "$PROM_UNPACK/segments/firmware.bin")" || return 1 ;;
+  esac
   h=$(python3 -I "$repo/tools/ntsetup/setupcache" stage "$repo" "$stage" "${trees[@]}") || return 1
   printf '%s\n' "recipe 2" "cd $iso_hash" "$files" "${built%$'\n'}" "profile" "$profile" "stage $stage $h"
   [ -z "$extra" ] || printf '%s\n' "$extra"
@@ -808,10 +916,12 @@ ip27_setup_for() {
   origin200-desktop|origin200-prom-desktop|origin200-gdi-scene|origin200-stop) want=rad4-setup ;;
   origin200-mp-desktop|origin200-mp-prom-desktop) want=origin200-mp-setup ;;
   # onyx2-desktop runs on QEMU's VGA card in the BaseIO's slot 5, the card origin2000-setup installed
-  onyx2-desktop) want=origin2000-setup ;;
+  onyx2-desktop|onyx2-prom-desktop) want=origin2000-setup ;;
   # the same card on the disk origin2000-mp2-setup made, which installs NT's multiprocessor kernel
   onyx2-mp-desktop) want=origin2000-mp2-setup ;;
-  onyx2-kona-desktop|onyx2-kona-gdi-scene|onyx2-kona-stop) want=onyx2-setup ;;
+  # the net, serial and audio-install checks keep the same card: the VGA Setup disk has no Welcome box, which would hold the Run values and the batch files they start
+  onyx2-net|onyx2-serial|onyx2-audio-install) want=origin2000-setup ;;
+  onyx2-kona-desktop|onyx2-kona-gdi-scene|onyx2-kona-gl-scene|onyx2-kona-stop) want=onyx2-setup ;;
   onyx2-server-desktop) want=onyx2-server-setup ;;
   origin200-server-desktop) want=rad4-server-setup ;;
   origin2000-desktop|origin2000-prom-desktop|origin2000-rad4-gdi-scene|origin2000-rad4-stop) want=origin2000-rad4km-setup ;;
@@ -824,7 +934,7 @@ ip27_setup_for() {
   origin2000-net|origin2000-serial) want=origin2000-setup ;;
   origin2000-mp2-net) want=origin2000-mp2-setup ;;
   origin2000-audio-install) want=origin2000-rad4km-setup ;;
-  origin200-audio|origin2000-audio|origin2000-audio-bus1)
+  origin200-audio|origin2000-audio|origin2000-audio-bus1|onyx2-audio)
     [ -n "${INSTALL_DISK:-}" ] || why="the audio driver installed through the Multimedia applet's driver disk: run ${1%-audio*}-audio-install, then INSTALL_DISK=its disk/big.img" ;;
   *) echo "boot: $1 is not an Origin 200, Origin 2000 or Onyx2 check" >&2; return 2 ;;
   esac
@@ -862,7 +972,7 @@ ip22_ip32_setup_for() {
   local want="" why=""
   case $1 in
   indy-desktop|indy-prom-desktop|indy-le-prom-desktop|indy-serial|indy-net|indy-restart|indy-poweroff|indy-gdi-scene|indy-gl-scene|indy-stop|indy-audio-install) want=indy-setup ;;
-  indigo2-desktop|indigo2-prom-desktop|indigo2-net|indigo2-serial|indigo2-restart|indigo2-poweroff|indigo2-gdi|indigo2-gl-scene|indigo2-stop|indigo2-audio-install) want=indigo2-setup ;;
+  indigo2-desktop|indigo2-prom-desktop|indigo2-le-prom-desktop|indigo2-net|indigo2-serial|indigo2-restart|indigo2-poweroff|indigo2-gdi|indigo2-gl-scene|indigo2-stop|indigo2-audio-install) want=indigo2-setup ;;
   indigo2-express-desktop|indigo2-express-gdi|indigo2-express-stop) want=indigo2-express-setup ;;
   o2-desktop|o2-prom-desktop|o2-audio-install|o2-gdi-scene-8|o2-stop|o2-poweroff|o2-net|o2-serial) want=o2-setup ;;
   o2-gdi-scene-16) want=o2-16-setup ;;
@@ -906,9 +1016,9 @@ ip35_ip30_setup_for() {
   origin350-mp-prom-desktop-server) want=origin350-server-setup ;;
   fuel-prom-desktop) want=fuel-setup; [ -z "${isp_card:-}" ] || want=fuel-isp-setup; [ -z "${audio_ip35:-}" ] || want=fuel-audio-setup; [ -z "${usb_fuel:-}" ] || want=fuel-usb-setup ;;
   fuel-head-e-isp) want=fuel-isp-setup ;;
-  octane-desktop|octane-prom-desktop|octane-logon|octane-stop|octane-audio|octane-audio-install|octane-net|octane-serial) want=octane-vga-setup ;;
-  octane2-desktop|octane2-audio) want=octane2-vga-setup ;;
-  octane-impact-desktop|octane-impact-gdi-scene|octane-impact-gl-scene|octane-impact-stop) want=octane-setup ;;
+  octane-desktop|octane-prom-desktop|octane-prom-memory|octane-logon|octane-stop|octane-audio|octane-audio-install|octane-net|octane-serial) want=octane-vga-setup ;;
+  octane2-desktop|octane2-prom-desktop|octane2-prom-memory|octane2-audio|octane2-net|octane2-serial) want=octane2-vga-setup ;;
+  octane-impact-desktop|octane-impact-ssi-desktop|octane-impact-mxi-desktop|octane-impact-gdi-scene|octane-impact-gl-scene|octane-impact-stop) want=octane-setup ;;
   octane2-vpro-desktop|octane2-vpro-gdi-scene|octane2-vpro-gl-scene|octane2-vpro-stop|octane2-vpro-stop-cut) want=octane2-setup ;;
   octane-mp-desktop) want=octane-vga-mp-setup ;;
   octane2-mp-desktop) want=octane2-vga-mp-setup ;;
@@ -921,15 +1031,22 @@ ip35_ip30_setup_for() {
   fuel-net|fuel-serial) want=fuel-setup ;;
   fuel-audio) want=fuel-audio-setup ;;
   fuel-usb) want=fuel-usb-setup ;;
-  origin350-stop|tezro-stop|onyx350-stop) why="where the HAL's STOP text goes on the PIC boards (the IOC4 console or the Cirrus card) and what it reads: nothing records it" ;;
+  fuel-le-prom-desktop) why="a little-endian PROM image that starts on the model: QEMU's start rewrites bytes 0x60 to 0xaf of the boot flash, the mode word included, so the processor starts big-endian on the image (FW-IP35-07), and the rebuilt code is not byte-order clean (FW-IP35-05)" ;;
   fuel-vpro-prom-desktop) why="a way to drive the stock PROM with a V12 fitted: its menu moves to the graphics console and the harness reads the serial line, and whether the PROM keeps a serial console then is unknown" ;;
   origin350-prom-desktop|origin350-prom-boot|origin350-net|origin350-serial) want=origin350-up-setup ;;
   tezro-prom-desktop|tezro-two-pic-desktop|tezro-net|tezro-serial) want=tezro-up-setup ;;
+  tezro-mp-prom-desktop) want=tezro-server-setup ;;
   onyx350-prom-desktop|onyx350-net|onyx350-serial) want=onyx350-up-setup ;;
   onyx350-usb) want=onyx350-usb-setup ;;
+  # the DM8 is an option board QEMU fits in head 1 device 1, so this Setup is made with it (ip35/setup-onyx350-audio-up) and installs ice1724.sys itself
+  onyx350-audio) want=onyx350-audio-up-setup ;;
+  origin350-usb) want=origin350-usb-setup ;;
+  tezro-usb) want=tezro-usb-setup ;;
   fuel-vpro-desktop|fuel-vpro-gdi-scene|fuel-vpro-gl-scene|fuel-vpro-stop|fuel-vpro-stop-cut) want=fuel-vpro-setup ;;
   # the audio card is on the four-processor topology only, so this Setup is made on it (ip35/setup-tezro-audio-up) and installs ice1724.sys itself
   tezro-audio) want=tezro-audio-up-setup ;;
+  # the same on the Origin 350: the DM8 is fitted by the boot case below, so this Setup is made with it and installs ice1724.sys itself
+  origin350-audio) want=origin350-audio-up-setup ;;
   *) echo "boot: $1 is not an Origin 300, Origin 350, Tezro, Onyx 350, Fuel or Octane check" >&2; return 2 ;;
   esac
   if [ -n "$want" ]; then
@@ -943,7 +1060,7 @@ ip35_ip30_setup_for() {
   setup_check=$want
 }
 
-case $check in origin200-setup|origin200-mp-setup|rad4-setup|onyx2-setup|origin2000-setup|origin2000-mp2-setup|origin300-setup|origin300-usb-setup|origin300-usb-up-setup|origin300-server-setup|origin350-setup|origin350-up-setup|origin350-server-setup|tezro-setup|tezro-up-setup|tezro-audio-up-setup|tezro-server-setup|onyx350-setup|onyx350-up-setup|onyx350-usb-setup|onyx350-server-setup|fuel-setup|fuel-isp-setup|fuel-audio-setup|fuel-usb-setup|fuel-vpro-setup|tezro-vpro-up-setup|onyx350-vpro-up-setup|octane-setup|octane2-setup|octane-vga-setup|octane2-vga-setup|octane-vga-mp-setup|octane2-vga-mp-setup|origin200-server-setup|origin2000-server-setup|origin2000-mp2-server-setup|onyx2-server-setup|rad4-server-setup|origin2000-rad4km-setup|origin2000-rad4km-server-setup|origin2000-rad4km-mp2-setup|origin2000-rad4km-mp2-server-setup|origin2000-impact-setup)
+case $check in origin200-setup|origin200-mp-setup|rad4-setup|onyx2-setup|origin2000-setup|origin2000-mp2-setup|origin300-setup|origin300-usb-setup|origin300-usb-up-setup|origin300-server-setup|origin350-setup|origin350-up-setup|origin350-audio-up-setup|origin350-server-setup|tezro-setup|tezro-up-setup|tezro-audio-up-setup|tezro-usb-setup|tezro-server-setup|onyx350-setup|onyx350-up-setup|onyx350-audio-up-setup|onyx350-usb-setup|origin350-usb-setup|onyx350-server-setup|fuel-setup|fuel-isp-setup|fuel-audio-setup|fuel-usb-setup|fuel-vpro-setup|tezro-vpro-up-setup|onyx350-vpro-up-setup|octane-setup|octane2-setup|octane-vga-setup|octane2-vga-setup|octane-vga-mp-setup|octane2-vga-mp-setup|origin200-server-setup|origin2000-server-setup|origin2000-mp2-server-setup|onyx2-server-setup|rad4-server-setup|origin2000-rad4km-setup|origin2000-rad4km-server-setup|origin2000-rad4km-mp2-setup|origin2000-rad4km-mp2-server-setup|origin2000-impact-setup)
   # Setup on the Origin 200, the one-node Origin 2000 and the two-node one: the stage starts setupldr from the CD, the answer file runs text mode and
   # GUI mode, the guest restarts twice (run-qemu.py puts the processors back little-endian each time) and the last boot is the
   # installed system, logged on, then the facts stage
@@ -1009,8 +1126,8 @@ case $check in o2-setup|o2-prom-setup|o2-16-setup|o2-32-setup|o2-server-setup)
   : "${QEMU_O2:?}"
   [ "${STAGE:-devarc}" = devarc ] && [ "${RAMDISK:-0}" = 0 ] || { echo "boot: o2-setup reads its disk through devarc (no RAMDISK)" >&2; exit 2; }
   flash=$out/devarc/flash-o2.bin
-  if [ $check = o2-prom-setup ]; then
-    # the rebuilt PROM's Start System runs the layer, whose CD fallback lets o2-prom-setup pass (evidence wave5-land-20261205)
+  if [ $check != o2-setup ]; then
+    # the rebuilt PROM's Start System runs the layer, whose CD fallback lets the PROM Setup checks pass (evidence wave5-land-20261205)
     . "$here/o2prom-image.sh"
     o2prom_image
     flash=$out/prom.bin
@@ -1044,16 +1161,16 @@ esac
 case $check in o2-prom-irix)
   [ -z "$print_res" ] || print_resources 1 1G
   # The dual-order PROM with os_type=irix and AutoLoad=No, a big-endian module the harness sets (an approximation), and the published O2 IRIX image
-  # (IRIX_DISKS) on the onboard bus, behind a snapshot overlay so the image is never written. The command monitor boots the kernel from it. No NT disk.
+  # (IRIX_DISKS) on the onboard bus, behind a snapshot overlay so the image is never written. The monitor lists the volume header, then `boot` starts sash from it, which loads /unix. No NT disk.
   : "${QEMU_O2:?}" "${PROM_UNPACK:?}"
   irix_args=$(irix_drive o2 irix0 aic0.0 1) || exit 2
-  export PROM_DUAL=1 PROM_OS_TYPE=irix PROM_AUTOLOAD=No
+  export PROM_DUAL=1 PROM_OS_TYPE=irix PROM_AUTOLOAD=No PROM_BOOT_ENV=irix
   . "$here/o2prom-image.sh"
   o2prom_image
   export TMPDIR=$WORK/tmp; mkdir -p "$TMPDIR"
   rm -f "$out/serial.log"
   DEVARC_O2_BYTE_ORDER=big DEVARC_QUIT=1 DEVARC_STOP_AFTER=15 DEVARC_UNTIL_LOG="login:" EXPECT_SECS=${EXPECT_SECS:-1800} \
-    DEVARC_PRELUDE='expect:Option? ;send:5;expect:> ;send:boot -f dksc(0,1,0)/unix' DEVARC_QEMU_ARGS="$irix_args ${BOOT_QEMU_EXTRA:-}" \
+    DEVARC_PRELUDE='expect:Option? ;send:5;expect:> ;send:ls dksc(0,1,8);expect:> #2;send:boot;expect:sash: ;send:boot -f dksc(0,1,0)/unix' DEVARC_QEMU_ARGS="$irix_args ${BOOT_QEMU_EXTRA:-}" \
     python3 "$repo/devarc/run-qemu.py" o2 "$QEMU_O2" "$out/prom.bin" - "$out/serial.log" ${SECS:-3600}
   echo "APPROXIMATION: the harness chose the CPU's byte order (DEVARC_O2_BYTE_ORDER=big). A real module's mode PROM sets it and firmware cannot (no write path); no mode-PROM emulator exists yet. The IRIX image is a published one, not built here." >"$out/notes.txt"
   "$here/bootcheck" verify "$here/checks/$toml.toml" --log "$out/serial.log" --note-file "$out/notes.txt"
@@ -1113,7 +1230,7 @@ esac
 setup_check=""
 case $check in origin300-*|origin350-*|onyx350-*|tezro-*|fuel-*|octane-*|octane2-*) ip35_ip30_setup_for "$check" || exit 2 ;; esac
 
-case $check in origin350-prom-stage|origin350-prom-boot|origin350-prom-desktop|origin350-mp-prom-desktop|origin350-mp-prom-desktop-server|origin350-net|origin350-serial|onyx350-prom-desktop|onyx350-usb|onyx350-net|onyx350-serial|tezro-prom-desktop|tezro-two-pic-desktop|tezro-audio|tezro-net|tezro-serial)
+case $check in origin350-prom-stage|origin350-prom-boot|origin350-prom-desktop|origin350-mp-prom-desktop|origin350-mp-prom-desktop-server|origin350-net|origin350-serial|origin350-usb|origin350-audio|onyx350-prom-desktop|onyx350-usb|onyx350-net|onyx350-serial|onyx350-audio|tezro-prom-desktop|tezro-two-pic-desktop|tezro-mp-prom-desktop|tezro-audio|tezro-net|tezro-serial|tezro-usb)
   # The Origin 350 through the stock PROM and the chain loader: install and commit as the Origin 300's check does, then the
   # little-endian stage prints on the IOC4. The stage check has no NT disk and stops at "nothing to boot"; the boot check
   # reads the Jazz-made NT disk through the ISP12160 under ql12160.sys and runs our HAL to the logon screen; the desktop check types
@@ -1125,16 +1242,21 @@ case $check in origin350-prom-stage|origin350-prom-boot|origin350-prom-desktop|o
   case $check in *-net) net_check=1 ;; *-serial) serial_check=1 ;; esac
   # the Onyx 350 board takes 8 GiB and nothing else
   # QEMU sgi-origami 1adb205c6c4 puts the Onyx 350's NEC USB card in head 0's device 2, so the VGA goes to head 1's
-  case $check in onyx350-prom-desktop|onyx350-usb|onyx350-net|onyx350-serial) machine=onyx350,topology=onyx350-ip53,nodes=1 smp=4 mem=8G vgabus=pic-pic-head-1.0 ;; esac
+  case $check in onyx350-prom-desktop|onyx350-usb|onyx350-net|onyx350-serial|onyx350-audio) machine=onyx350,topology=onyx350-ip53,nodes=1 smp=4 mem=8G vgabus=pic-pic-head-1.0 ;; esac
+  # the Origin 350's optional NEC USB card (origin350-usb-setup) takes head 0's device 2 and its keyboard and mouse are the input, so the VGA goes to head 1's too
+  usb_card=""
+  case $check in origin350-usb) vgabus=pic-pic-head-1.0 usb_card="-device nec-ehci,bus=pic-pic-head-0.0,addr=2.2,multifunction=on,id=ehci -device nec-ohci,bus=pic-pic-head-0.0,addr=2.0,multifunction=on,masterbus=ehci.0,firstport=0 -device nec-ohci,bus=pic-pic-head-0.0,addr=2.1,multifunction=on,masterbus=ehci.0,firstport=2 -device usb-kbd -device usb-mouse" ;; esac
+  # the Tezro's NEC card, fitted as devices because QEMU's Tezro builds none (head 1 device 3, beside the bench VGA card)
+  case $check in tezro-usb) usb_card=$(tezro_usb_card) ;; esac
   case $check in tezro-prom-desktop|tezro-net|tezro-serial) machine=tezro,topology=tezro-one-processor,nodes=1 smp=1 mem=4G vgabus=pic-pic-xio-f-head-0.0 ;; esac
   # the two-PIC board: widget 15's PIC is "xio-f", and its head 0 has devices 1 to 4 taken (IOC4, TI PCI2050 at 2, ISP12160, BCM5701), so the Cirrus card goes in head 1's free device 2; NT's uniprocessor kernel runs on one of the topology's four CPUs
-  case $check in tezro-two-pic-desktop|tezro-audio) machine=tezro,topology=tezro-ip53,nodes=1 smp=4 mem=4G vgabus=pic-pic-xio-f-head-1.0 ;; esac
+  case $check in tezro-two-pic-desktop|tezro-mp-prom-desktop|tezro-usb|tezro-audio) machine=tezro,topology=tezro-ip53,nodes=1 smp=4 mem=4G vgabus=pic-pic-xio-f-head-1.0 ;; esac
   [ -z "$print_res" ] || print_resources $smp $mem
   init=${QEMU_SGI_MACHINE_INIT:-$(dirname "$QEMU")/tools/sgi/qemu-sgi-machine-init}
   rm -rf "$out/stores"
   "$init" --machine $machine --boot-prom "$IP35PROM_PAYLOAD" "$out/stores" >"$out/init.log" 2>&1 \
     || { tail -5 "$out/init.log"; exit 1; }
-  ctr env SHOJI_NATIVE=1 FEATURES=",pic$([ $check != onyx350-usb ] || echo ,usb-input)" sh /src/devarc/build.sh ip35chain /o/devarc >"$out/devarc-build.log" 2>&1 \
+  ctr env SHOJI_NATIVE=1 FEATURES=",pic$([ $check != onyx350-usb ] && [ $check != origin350-usb ] && [ $check != tezro-usb ] || echo ,usb-input)" sh /src/devarc/build.sh ip35chain /o/devarc >"$out/devarc-build.log" 2>&1 \
     || { tail -20 "$out/devarc-build.log"; exit 1; }
   ctr env SHOJI_NATIVE=1 sh /src/chainload/ip35/build.sh /o/chain >"$out/chain-build.log" 2>&1 \
     || { tail -20 "$out/chain-build.log"; exit 1; }
@@ -1150,18 +1272,30 @@ case $check in origin350-prom-stage|origin350-prom-boot|origin350-prom-desktop|o
     cp "$hal" "$out/hal.dll"
     use_setup_disk
     [ -z "$serial_check" ] || { "$here/serialtest" pattern "$out" >/dev/null; bench_put /o/PAT.BIN; }
+    [ -z "$stop_check" ] || { bench_batch "$out/BENCH.BAT" 'D:\stopdesk.exe'; cp "$BUILD/tests/stopdesk.exe" "$out/"; bench_put /o/BENCH.BAT /o/stopdesk.exe; }
+    [ -z "$dump_check$profile_check" ] || crash_bench_put
     last="executing"
     # QEMU's Cirrus CL-GD5446 is the headless console, a bench display in device 2 of $vgabus's head, where the IO9's second connector is (inferred)
-    nt_disk="-drive if=none,id=d0,file=$out/disk/big.img,format=raw$nt_snapshot -device scsi-hd,bus=scsi.0,scsi-id=1,drive=d0 -device cirrus-vga,bus=$vgabus,addr=2,romfile="
+    nt_disk="-drive if=none,id=d0,file=$out/disk/big.img,format=raw$nt_snapshot -device scsi-hd,bus=scsi.0,scsi-id=1,drive=d0 -device cirrus-vga,bus=$vgabus,addr=2,romfile= $usb_card"
     stop=2
     [ $check != origin350-prom-boot ] || { shots="150@$("$here/bootcheck" gate "$here/checks/$toml.toml" logon):$out/logon.ppm"; shotargs="--shot logon=$out/logon.ppm"; }
   fi
-  if [ $check = origin350-prom-desktop ] || [ $check = onyx350-prom-desktop ] || [ $check = onyx350-usb ] || [ $check = origin350-mp-prom-desktop ] || [ $check = origin350-mp-prom-desktop-server ] || [ $check = tezro-prom-desktop ] || [ "$check" = tezro-two-pic-desktop ] || [ -n "$net_check" ] || [ -n "$serial_check" ]; then
+  if [ $check = origin350-prom-desktop ] || [ $check = onyx350-prom-desktop ] || [ $check = onyx350-usb ] || [ $check = origin350-usb ] || [ $check = tezro-usb ] || [ $check = origin350-mp-prom-desktop ] || [ $check = origin350-mp-prom-desktop-server ] || [ $check = tezro-prom-desktop ] || [ "$check" = tezro-two-pic-desktop ] || [ $check = tezro-mp-prom-desktop ] || [ -n "$net_check" ] || [ -n "$serial_check" ]; then
     gate() { "$here/bootcheck" gate "$here/checks/$toml.toml" "$1"; }
-    shots="151@$(gate logon-dialog):$out/logon-dialog.ppm,154@$(gate desktop):$out/desktop.ppm"
+    # the dump and profile checks have no desktop screen to gate on
+    shots="151@$(gate logon-dialog):$out/logon-dialog.ppm"
+    [ -n "$dump_check$profile_check" ] || shots="$shots,154@$(gate desktop):$out/desktop.ppm"
     keys="150@$(gate begin-logon):sendkey ctrl-alt-delete|152@$(gate logon-dialog):sendkey ret"
     shotargs="--shot logon-dialog=$out/logon-dialog.ppm --shot desktop=$out/desktop.ppm"
     [ -n "$net_check" ] || proof_stage
+  fi
+  if [ -n "$dump_check$profile_check" ]; then
+    # as origin300-dump and origin300-profile; the dump's second boot goes back through the PROM
+    secs=${SECS:-3000}
+    shots="151@$(gate logon-dialog):$out/logon-dialog.ppm"
+    shotargs="--shot logon-dialog=$out/logon-dialog.ppm"
+    crash_run_env 640 480
+    stop=$crash_stop_after
   fi
   netns=() seq=""
   if [ -n "$net_check" ]; then
@@ -1175,8 +1309,9 @@ case $check in origin350-prom-stage|origin350-prom-boot|origin350-prom-desktop|o
     netns=("$here/netns")
   fi
   audio_check=""
-  if [ $check = tezro-audio ]; then
-    # the DM8 behind the PCI2050 has no audio backend of its own: QEMU's default wav audiodev records it at 48 kHz, closed with its sizes by quitting through the
+  if [ $check = tezro-audio ] || [ $check = origin350-audio ] || [ $check = onyx350-audio ]; then
+    # the Tezro's DM8 behind the PCI2050 has no audio backend of its own, so QEMU's default wav audiodev records it; the Origin 350's and Onyx 350's, fitted in head 1 device 1,
+    # name it. It records at 48 kHz, closed with its sizes by quitting through the
     # monitor, with -icount so the codec model follows the guest's instructions (as octane-audio). The WAV and audiotool play from D:, so the disk is not a snapshot
     audio_check=1 secs=${SECS:-2400}
     cp "$BUILD/tests/audiotool.exe" "$out/"
@@ -1185,6 +1320,7 @@ case $check in origin350-prom-stage|origin350-prom-boot|origin350-prom-desktop|o
     rm -f "$out/audio.wav"
     seq=$("$here/serialtest" seq "$here/tezro-audio.script" "$out" "$here/checks/$toml.toml")
     nt_disk="${nt_disk/format=raw,snapshot=on/format=raw} -audiodev wav,id=snd0,path=$out/audio.wav,out.frequency=48000,out.channels=2 ${BOOT_QEMU_EXTRA--icount shift=3,sleep=off}"
+    [ $check != origin350-audio ] && [ $check != onyx350-audio ] || nt_disk="$nt_disk -device sgi-dm8,bus=pic-pic-head-1.0,addr=1,audiodev=snd0"
     shotargs="--shot logon-dialog=$out/logon-dialog.ppm --shot desktop=$out/desktop.ppm"
     export DEVARC_QUIT=1
   fi
@@ -1200,6 +1336,7 @@ case $check in origin350-prom-stage|origin350-prom-boot|origin350-prom-desktop|o
     python3 "$here/serialtest" peer "$out" $((secs + 60)) &
     peer=$!
   fi
+  [ -z "$stop_check" ] || { secs=${SECS:-1800}; export DEVARC_UNTIL_LOG='STOP: c000021a' DEVARC_QUIT=1; }
   DEVARC_SEQ=$seq DEVARC_NVRAM="$out/stores" DEVARC_MACHINE=$machine DEVARC_SMP=$smp DEVARC_MEM=$mem DEVARC_STOP_AFTER=$stop DEVARC_SHOTS=$shots DEVARC_INPUT=$keys \
   DEVARC_PRELUDE="expect:Option?;send:5;sleep:3;send:boot -f $boot install;expect:cold reset;expect:Option?#2;send:5;sleep:3;send:boot -f $boot commit;expect:$last" \
   DEVARC_QEMU_ARGS="$nt_disk -drive if=none,id=b0,file=$out/boot.img,format=raw,snapshot=on -device scsi-hd,bus=scsi.0,scsi-id=2,drive=b0 ${BOOT_QEMU_EXTRA:-}" \
@@ -1217,6 +1354,7 @@ case $check in origin350-prom-stage|origin350-prom-boot|origin350-prom-desktop|o
     cat "$out/audio.txt"
     audiotool_log
   fi
+  crash_blobs
   # shellcheck disable=SC2086
   "$here/bootcheck" verify "$here/checks/$toml.toml" --log "$out/serial.log" $shotargs
   exit $audio_rc ;;
@@ -1242,7 +1380,7 @@ if [ $check = indy-setup ] || [ $check = indigo2-setup ] || [ $check = indigo2-e
   eval "$(setup_profile $check)"
   ctr env SHOJI_NATIVE=1 FEATURES="$nfeatures" sh /src/devarc/build.sh ip22 /o/devarc >"$out/devarc-build.log" 2>&1 \
     || { tail -20 "$out/devarc-build.log"; exit 1; }
-  BENCH=1 NT_CD=$NT_KITS/ftp.zx.net.nz/Media/Microsoft/NTWKS40A.iso HAL=${2:-$BUILD/hals/ip22.dll} OEM_FILES="$oem_files" \
+  CRASHDUMP=${SETUP_CRASHDUMP:-} BENCH=1 NT_CD=$NT_KITS/ftp.zx.net.nz/Media/Microsoft/NTWKS40A.iso HAL=${2:-$BUILD/hals/ip22.dll} OEM_FILES="$oem_files" \
     SETUP=$repo/$(setup_src $check) "$repo/tools/ntsetup/prepare" "$out/media" >"$out/prepare.log" 2>&1 \
     || { tail -20 "$out/prepare.log"; exit 1; }
   export TMPDIR=$WORK/tmp; mkdir -p "$TMPDIR" "$out/disk"
@@ -1284,13 +1422,24 @@ onyx2-desktop) port=ip27 features=",bridge-le,display5,origin2000"; qemu_extra="
   machine=onyx2,topology=onyx2-rack,nodes=1 ;;
 onyx2-mp-desktop) port=ip27 features=",bridge-le,display5,origin2000"; qemu_extra="-device VGA,romfile=,addr=5 -device sgi-kona,slot=io3,product=ir3"; display=""
   machine=onyx2,topology=onyx2-rack,nodes=1 mp=1 smp=2 ;;
-onyx2-kona-desktop|onyx2-server-desktop|onyx2-kona-gdi-scene|onyx2-kona-stop) port=ip27 features=",bridge-le,display5,origin2000,kona-display"; qemu_extra="-device sgi-kona,slot=io3,product=ir3"; display=kona
+# onyx2-desktop through SGI's stock PROM: the Onyx2's BaseIO-G carries the base I/O PROM image as the Origin 2000's does
+onyx2-prom-desktop) : "${IO6_PROM:?}"; port=ip27 features=",bridge-le,display5,origin2000"; qemu_extra="-device VGA,romfile=,addr=5 -device sgi-kona,slot=io3,product=ir3"; display=""
+  machine=onyx2,topology=onyx2-rack,nodes=1,io-prom=$IO6_PROM ;;
+# the Origin 2000's net and serial wiring on the Onyx2's machine
+onyx2-net) port=ip27 features=",bridge-le,display5,origin2000"; qemu_extra="-device VGA,romfile=,addr=5 -device sgi-kona,slot=io3,product=ir3 -nic tap,id=n0,ifname=tap0,script=,downscript= -object filter-dump,id=fd,netdev=n0,file=$out/net.pcap"; serial=net secs=${SECS:-900}
+  machine=onyx2,topology=onyx2-rack,nodes=1 ;;
+onyx2-serial) port=ip27 features=",bridge-le,display5,origin2000"; qemu_extra="-device VGA,romfile=,addr=5 -device sgi-kona,slot=io3,product=ir3"; serial=peer secs=${SECS:-4000}
+  machine=onyx2,topology=onyx2-rack,nodes=1 ;;
+# the MediaIO's RAD1 (device 7) comes with the Onyx2's BaseIO-G, as with the Origin 2000's
+onyx2-audio|onyx2-audio-install) port=ip27 features=",bridge-le,display5,origin2000"; qemu_extra="-device VGA,romfile=,addr=5 -device sgi-kona,slot=io3,product=ir3"; audio=1 secs=${SECS:-2400}
+  audio_global=sgi-rad1-audio.audiodev=snd0 audio_script=origin2000-audio-rec machine=onyx2,topology=onyx2-rack,nodes=1 ;;
+onyx2-kona-desktop|onyx2-server-desktop|onyx2-kona-gdi-scene|onyx2-kona-gl-scene|onyx2-kona-stop) port=ip27 features=",bridge-le,display5,origin2000,kona-display"; qemu_extra="-device sgi-kona,slot=io3,product=ir3"; display=kona
   machine=onyx2,topology=onyx2-rack,nodes=1 ;;
 # an IMPACT SI board in XIO slot 3 in place of the carrier and its RAD4-KM; the BaseIO-G's IOC3 supplies the keyboard as before
 origin2000-impact-desktop|origin2000-impact-gdi-scene|origin2000-impact-gl-scene|origin2000-impact-stop) port=ip27 features=",bridge-le,display5,origin2000"; qemu_extra="-device sgi-mgras,slot=io3,product=si"; display=mgras
   machine=origin2000,topology=origin2000-deskside,nodes=1,baseio-preset=io6g ;;
 origin2000-audio|origin2000-audio-install) port=ip27 features=",bridge-le,display5,origin2000"; qemu_extra="$o2k_rad4km"; display=rad4 wired=6 audio=1 secs=${SECS:-2400}
-  audio_global=sgi-rad1-audio.audiodev=snd0 machine=origin2000,topology=origin2000-deskside,nodes=1,baseio-preset=io6g ;;
+  audio_global=sgi-rad1-audio.audiodev=snd0 audio_script=origin2000-audio-rec machine=origin2000,topology=origin2000-deskside,nodes=1,baseio-preset=io6g ;;
 # a RAD1 off PCI bus 0: the plain io6 BaseIO has no MediaIO at device 7, so the card in carrier device 1 is the first one rad1.sys finds; the
 # io6 has no PS/2 port, so the carrier's sgi-ioc3 (device 2) supplies the keyboard
 origin2000-audio-bus1) port=ip27 features=",bridge-le,display5,origin2000"; qemu_extra="$o2k_rad4km -device sgi-rad1-pci,bus=io2.0,addr=1 -device sgi-ioc3,bus=io2.0,addr=2,subsystem-id=0xffff,id=cad"; display=rad4 wired=6 audio=1 secs=${SECS:-2400}
@@ -1323,13 +1472,21 @@ octane-logon) port=ip30 machine=octane mem=128M secs=${SECS:-440} display=1
   qemu_extra="-device VGA,bus=pci,addr=5,romfile=" ;;
 octane-desktop) port=ip30 machine=octane mem=128M secs=${SECS:-900} display=1 desktop=1
   qemu_extra="-device VGA,bus=pci,addr=5,romfile=" ;;
-# the same machine behind the little-endian PROM rebuild: its reset path and hand-over reach the ARC layer in place of the reset-vector stage
-octane-prom-desktop) port=ip30 machine=octane mem=128M secs=${SECS:-900} display=1 desktop=1 prom=1
+# octane-desktop's machine and facts, with the PROM's own markers and screens (every Octane check starts from the PROM now)
+octane-prom-desktop) port=ip30 machine=octane mem=128M secs=${SECS:-900} display=1 desktop=1
+  qemu_extra="-device VGA,bus=pci,addr=5,romfile=" ;;
+# the PROM route with 512 MiB: two 256 MiB HEART banks on the Octane (bank 1 is the physical range from 256 MiB up, under the widget windows) and one 512 MiB bank on the Octane2
+octane-prom-memory) port=ip30 machine=octane,bank0-size=268435456,bank1-size=268435456 mem=512M secs=${SECS:-900} display=1 desktop=1
+  qemu_extra="-device VGA,bus=pci,addr=5,romfile=" ;;
+octane2-prom-memory) port=ip30 machine=octane2 mem=512M secs=${SECS:-900} display=1 desktop=1
   qemu_extra="-device VGA,bus=pci,addr=5,romfile=" ;;
 # both processors run the stage; our HAL starts the second; the disk is octane-vga-mp-setup's, which installs the multiprocessor kernel (SGI_IP30_MP)
 octane-mp-desktop) port=ip30 machine=octane mem=128M secs=${SECS:-900} display=1 desktop=1 mp=1 smp=${SMP:-2}
   qemu_extra="-device VGA,bus=pci,addr=5,romfile=" ;;
 octane2-desktop) port=ip30 machine=octane2 mem=256M secs=${SECS:-900} display=1 desktop=1
+  qemu_extra="-device VGA,bus=pci,addr=5,romfile=" ;;
+# the Octane2 behind the little-endian Octane PROM rebuild, as octane-prom-desktop: the reset path wraps the R12000 machine's HEART banks
+octane2-prom-desktop) port=ip30 machine=octane2 mem=256M secs=${SECS:-900} display=1 desktop=1
   qemu_extra="-device VGA,bus=pci,addr=5,romfile=" ;;
 # the Octane2 on two processors, as octane-mp-desktop; the disk is octane2-vga-mp-setup's
 octane2-mp-desktop) port=ip30 machine=octane2 mem=256M secs=${SECS:-900} display=1 desktop=1 mp=1 smp=${SMP:-2}
@@ -1338,6 +1495,10 @@ octane2-vpro-desktop|octane2-vpro-gdi-scene|octane2-vpro-gl-scene|octane2-vpro-s
   qemu_extra="-device sgi-odyssey,slot=widget-11,product=v12" ;;
 octane-impact-desktop|octane-impact-gdi-scene|octane-impact-gl-scene|octane-impact-stop) port=ip30 machine=octane mem=128M secs=${SECS:-1800} display=1 desktop=1 impact=1
   qemu_extra="-device sgi-mgras,slot=widget-11,product=si" ;;
+octane-impact-ssi-desktop) port=ip30 machine=octane mem=128M secs=${SECS:-1800} display=1 desktop=1 impact=1
+  qemu_extra="-device sgi-mgras,slot=widget-11,product=ssi" ;;
+octane-impact-mxi-desktop) port=ip30 machine=octane mem=128M secs=${SECS:-1800} display=1 desktop=1 impact=1
+  qemu_extra="-device sgi-mgras,slot=widget-11,product=mxi" ;;
 octane-audio) port=ip30 machine=octane mem=128M secs=${SECS:-2400} display=1 desktop=1 audio=1
   qemu_extra="-device VGA,bus=pci,addr=5,romfile=" ;;
 octane-audio-install) port=ip30 machine=octane mem=128M secs=${SECS:-2400} display=1 desktop=1 audio=1 install=1
@@ -1348,6 +1509,10 @@ octane2-audio) port=ip30 machine=octane2 mem=256M secs=${SECS:-2400} display=1 d
 octane-net) port=ip30 machine=octane mem=128M secs=${SECS:-2400} serial=net octane_station=08:00:69:0e:9a:12
   qemu_extra="-device VGA,bus=pci,addr=5,romfile= -nic tap,id=n0,ifname=tap0,script=,downscript= -object filter-dump,id=fd,netdev=n0,file=$out/net.pcap" ;;
 octane-serial) port=ip30 machine=octane mem=128M secs=${SECS:-4000} serial=peer
+  qemu_extra="-device VGA,bus=pci,addr=5,romfile=" ;;
+octane2-net) port=ip30 machine=octane2 mem=256M secs=${SECS:-2400} serial=net octane_station=08:00:69:0e:9a:13
+  qemu_extra="-device VGA,bus=pci,addr=5,romfile= -nic tap,id=n0,ifname=tap0,script=,downscript= -object filter-dump,id=fd,netdev=n0,file=$out/net.pcap" ;;
+octane2-serial) port=ip30 machine=octane2 mem=256M secs=${SECS:-4000} serial=peer
   qemu_extra="-device VGA,bus=pci,addr=5,romfile=" ;;
 origin300-usb) port=ip35 machine=origin300 smp=2 mem=512M secs=${SECS:-900} display=1 usb=1 mp=1
   qemu_extra="-device cirrus-vga,bus=head-e.0,addr=2,romfile= -device usb-kbd -device usb-mouse" ;;
@@ -1377,6 +1542,7 @@ indy-audio-install) port=ip22 features=",newport" install=1 ;;
 indigo2-audio-install) port=ip22 features=",newport,indigo2" iris_machine=indigo2_ip22 install=1 ;;
 indigo2-sound) port=ip22 features=",newport,indigo2" iris_machine=indigo2_ip22 ;;
 indigo2-desktop|indigo2-prom-desktop|indigo2-net|indigo2-serial|indigo2-restart|indigo2-poweroff|indigo2-gdi|indigo2-gl-scene|indigo2-stop) port=ip22 features=",newport,indigo2" iris_machine=indigo2_ip22 ;;
+indigo2-le-prom-desktop) port=ip22 features=",newport,indigo2" iris_machine=indigo2_ip22 prom=1 ;;
 indigo2-express-desktop|indigo2-express-gdi|indigo2-express-stop) port=ip22 features=",gr2,indigo2" iris_machine=indigo2_ip22 express=1 ;;
 o2-ntdll) port=ip32 ;;
 o2-desktop|o2-poweroff) port=ip32 ;;
@@ -1389,8 +1555,10 @@ o2-gdi-scene-8|o2-gdi-scene-16|o2-gdi-scene-32|o2-gl-scene|o2-gl-tri|o2-stop) po
 *) echo "boot: unknown check $check" >&2; exit 2 ;;
 esac
 [ -z "$print_res" ] || print_resources "$smp" "$mem"
+# the Octane's checks start from the little-endian PROM rebuild; OCTANE_STAGE=1 starts the reset-vector stage instead, a bench path
+[ $port != ip30 ] || [ -n "${OCTANE_STAGE:-}" ] || prom=1
 # an audio-install check has no driver on its disk: D: holds the OEM driver disk and the script installs it through the Multimedia applet
-case $check in origin200-audio-install|origin2000-audio-install) install=1 audio_script=origin-audio-install ;; esac
+case $check in origin200-audio-install|origin2000-audio-install|onyx2-audio-install) install=1 audio_script=origin-audio-install ;; esac
 qemu_extra="${qemu_extra:-} ${BOOT_QEMU_EXTRA:-}"
 clock_store=""
 if grep -q '^\[clock\]' "$here/checks/$toml.toml"; then
@@ -1425,8 +1593,8 @@ stage=${STAGE:-devarc}
 ramdisk=${RAMDISK:-0}
 # ip27/guest/run.sh and so serialtest take the RAM disk from here: "-" for none
 export DEVARC_RAMDISK=$([ $ramdisk = 0 ] && echo - || echo "$out/disk/ramdisk.img")
-case $check in origin200-prom-desktop|origin2000-prom-desktop|origin300-prom-desktop|fuel-prom-desktop|origin200-mp-prom-desktop|origin2000-mp2-prom-desktop) stage=chain ;; esac
-{ [ $check = o2-prom-desktop ] || [ -n "$prom_scene" ]; } && stage=prom
+case $check in origin200-prom-desktop|origin2000-prom-desktop|onyx2-prom-desktop|origin300-prom-desktop|fuel-prom-desktop|origin200-mp-prom-desktop|origin2000-mp2-prom-desktop) stage=chain ;; esac
+case $check in o2-prom-desktop|o2-gdi-scene-*|o2-gl-scene|o2-gl-tri|o2-stop) stage=prom ;; esac
 { [ $check = o2-audio ] || [ $check = o2-audio-install ] || [ $check = o2-serial ] || [ $check = o2-net ]; } && [ -n "${PROM_UNPACK:-}" ] && stage=prom
 case $stage in devarc) ;; chain|prom) ramdisk=0 ;; *) echo "boot: STAGE=$stage is not devarc" >&2; exit 2 ;; esac
 # the RAM-disk image was bigdisk.sh's output; every check boots a disk Setup made, which devarc reads through the SCSI controller
@@ -1436,7 +1604,7 @@ if [ $stage = prom ]; then
   . "$here/o2prom-image.sh"
   o2prom_image
 elif [ $stage = chain ]; then
-  case $check in origin200-prom-desktop|origin2000-prom-desktop|origin300-prom-desktop|fuel-prom-desktop|origin200-mp-prom-desktop|origin2000-mp2-prom-desktop) ;; *) echo "boot: STAGE=chain covers the prom-desktop checks only" >&2; exit 2 ;; esac
+  case $check in origin200-prom-desktop|origin2000-prom-desktop|onyx2-prom-desktop|origin300-prom-desktop|fuel-prom-desktop|origin200-mp-prom-desktop|origin2000-mp2-prom-desktop) ;; *) echo "boot: STAGE=chain covers the prom-desktop checks only" >&2; exit 2 ;; esac
   # the boot disk: the shim, the layer and a file the shim saves the stock sector 0 in (the way back)
   head -c 65536 /dev/zero >"$out/stock0.bin"
   if [ $check = origin300-prom-desktop ] || [ $check = fuel-prom-desktop ]; then
@@ -1453,7 +1621,7 @@ elif [ $stage = chain ]; then
     # the boot block needs QEMU an earlier change's doubleword reading of the node flash (the byte reading never gets past the CPU's first fetch);
     # that build's per-CPU flash view region name is the probe
     grep -qa 'cpu%u\.flash\.le%u' "$QEMU" || { echo "boot: $QEMU lacks QEMU an earlier change (a little-endian CPU's doubleword reading of the node flash), which $check needs" >&2; exit 2; }
-    nfeatures=""; case $check in origin2000*) nfeatures=",origin2000" ;; esac
+    nfeatures=""; case $check in origin2000*|onyx2-prom-desktop) nfeatures=",origin2000" ;; esac
     ctr env SHOJI_NATIVE=1 FEATURES="$nfeatures" sh /src/devarc/build.sh ip27chain /o/devarc >"$out/devarc-build.log" 2>&1 \
       || { tail -20 "$out/devarc-build.log"; exit 1; }
     ctr env SHOJI_NATIVE=1 sh /src/chainload/ip27/build.sh /o/chain >"$out/chain-build.log" 2>&1 \
@@ -1464,25 +1632,47 @@ elif [ $stage = chain ]; then
   fi
   mkdir -p "$out/devarc"
 else
-  nfeatures=""; case $check in fuel-vpro-desktop|fuel-vpro-gdi-scene|fuel-vpro-gl-scene|fuel-vpro-stop|fuel-vpro-stop-cut) nfeatures=",fuel,vpro" ;; origin2000*|onyx2-desktop|onyx2-mp-desktop) nfeatures=",origin2000" ;; onyx2-kona-*|onyx2-server-desktop) nfeatures=",origin2000,kona-display" ;; indy*) nfeatures=",newport" ;; indigo2-express*) nfeatures=",gr2,indigo2" ;; indigo2*) nfeatures=",newport,indigo2" ;; octane2-vpro-desktop|octane2-vpro-gdi-scene|octane2-vpro-gl-scene|octane2-vpro-stop|octane2-vpro-stop-cut) nfeatures=",vpro" ;; octane-impact-*) nfeatures=",impact" ;; esac
+  nfeatures=""; case $check in fuel-vpro-desktop|fuel-vpro-gdi-scene|fuel-vpro-gl-scene|fuel-vpro-stop|fuel-vpro-stop-cut) nfeatures=",fuel,vpro" ;; origin2000*|onyx2-desktop|onyx2-mp-desktop|onyx2-net|onyx2-serial|onyx2-audio*) nfeatures=",origin2000" ;; onyx2-kona-*|onyx2-server-desktop) nfeatures=",origin2000,kona-display" ;; indy*) nfeatures=",newport" ;; indigo2-express*) nfeatures=",gr2,indigo2" ;; indigo2*) nfeatures=",newport,indigo2" ;; octane2-vpro-desktop|octane2-vpro-gdi-scene|octane2-vpro-gl-scene|octane2-vpro-stop|octane2-vpro-stop-cut) nfeatures=",vpro" ;; octane-impact-*) nfeatures=",impact" ;; esac
   nfeatures="$nfeatures${STAGE_FEATURES:-}"
-  ctr env SHOJI_NATIVE=1 FEATURES="$nfeatures" sh /src/devarc/build.sh $board /o/devarc >"$out/devarc-build.log" 2>&1 \
-    || { tail -20 "$out/devarc-build.log"; exit 1; }
+  # the Octane's PROM route needs no stage: the flash is the PROM and the layer
+  if [ $port != ip30 ] || [ -z "${prom:-}" ]; then
+    ctr env SHOJI_NATIVE=1 FEATURES="$nfeatures" sh /src/devarc/build.sh $board /o/devarc >"$out/devarc-build.log" 2>&1 \
+      || { tail -20 "$out/devarc-build.log"; exit 1; }
+  fi
   if [ -n "${prom:-}" ] && [ $port = ip22 ]; then
-    # the Indy's: the layer built for the PROM's hand-over, the PROM's little-endian build, and the flash that holds both
+    # the layer built for the PROM's hand-over
     ctr env SHOJI_NATIVE=1 FEATURES="$nfeatures" sh /src/devarc/build.sh ip22chain /o/devarc-chain >"$out/devarc-chain-build.log" 2>&1 \
       || { tail -20 "$out/devarc-chain-build.log"; exit 1; }
+  fi
+  if [ -n "${prom:-}" ] && [ $check = indigo2-le-prom-desktop ]; then
+    # the Indigo2's: the little-endian PROM and the layer in mkflash.py's whole-chip image, with the timing records of the user's Rev E image
+    # at the offsets that PROM reads (no one-image flash: the Indigo2's is FW-IGO-03)
+    : "${IP22PROM_PAYLOAD:?the flash holds the Newport timing records of the user IP22 5.3 Rev E PROM image}"
     ctr env SHOJI_NATIVE=1 sh /src/ip22/prom/build.sh --order le /o/prom >"$out/prom-build.log" 2>&1 \
       || { tail -20 "$out/prom-build.log"; exit 1; }
-    : "${IP24PROM_PAYLOAD:?the Indy PROM's Newport set-up reads its video timing tables from the user's IP24 image}"
-    python3 "$repo/ip22/prom/tools/mkflash.py" "$out/prom/ip24prom-le.elf" "$out/devarc-chain/layer-ip22.bin" "$out/devarc/flash-ip24.bin" "$IP24PROM_PAYLOAD"
+    python3 "$repo/ip22/prom/tools/mkflash.py" "$out/prom/ip24prom-le.elf" "$out/devarc-chain/layer-ip22.bin" "$out/devarc/flash-ip22.bin" "$IP22PROM_PAYLOAD" \
+      || exit 1
+    export DEVARC_LE_FLASH=$out/devarc/flash-ip22.bin
+  elif [ -n "${prom:-}" ] && [ $port = ip22 ]; then
+    # the Indy's: the little-endian PROM linked for its half of the flash, the unpacker, and the one-image flash that holds them and SGI's PROM
+    # (ip22dual.py)
+    ctr env SHOJI_NATIVE=1 $(python3 "$repo/tools/pack/ip22dual.py" le-env) FEATURES=dual-image sh /src/ip22/prom/build.sh --order le /o/prom >"$out/prom-build.log" 2>&1 \
+      || { tail -20 "$out/prom-build.log"; exit 1; }
+    ctr env SHOJI_NATIVE=1 UNPACK_AT="$(python3 "$repo/tools/pack/ip22dual.py" unpack-at)" sh /src/ip22/prom/unpack/build.sh /o/unpack >"$out/unpack-build.log" 2>&1 \
+      || { tail -20 "$out/unpack-build.log"; exit 1; }
+    : "${IP24PROM_PAYLOAD:?the one-image flash holds the user IP24 PROM image: its Newport timing tables and its code}"
+    python3 "$repo/tools/pack/ip22dual.py" image "$IP24PROM_PAYLOAD" "$out/prom/ip24prom-le.elf" "$out/devarc-chain/layer-ip22.bin" "$out/unpack/ip24unpack.elf" "$out/devarc/flash-ip24.bin" \
+      || exit 1
+    python3 "$repo/tools/pack/ip22dual.py" check "$out/devarc/flash-ip24.bin" "$IP24PROM_PAYLOAD" "$out/prom/ip24prom-le.elf" "$out/devarc-chain/layer-ip22.bin" "$out/unpack/ip24unpack.elf" \
+      || exit 1
     export DEVARC_LE_FLASH=$out/devarc/flash-ip24.bin
   elif [ -n "${prom:-}" ]; then
     # the layer the PROM enters, the PROM's little-endian build, and the flash that holds both
-    ctr env SHOJI_NATIVE=1 sh /src/devarc/build.sh ip30chain /o/devarc-chain >"$out/devarc-chain-build.log" 2>&1 \
+    ctr env SHOJI_NATIVE=1 FEATURES="$nfeatures" sh /src/devarc/build.sh ip30chain /o/devarc-chain >"$out/devarc-chain-build.log" 2>&1 \
       || { tail -20 "$out/devarc-chain-build.log"; exit 1; }
     ctr env SHOJI_NATIVE=1 sh /src/ip30/prom/build.sh --order le /o/prom >"$out/prom-build.log" 2>&1 \
       || { tail -20 "$out/prom-build.log"; exit 1; }
+    mkdir -p "$out/devarc"
     python3 "$repo/ip30/prom/tools/mkflash.py" "$out/prom/ip30prom-le.elf" "$out/devarc-chain/layer-ip30.bin" "$out/devarc/flash-ip30.bin"
   fi
 fi
@@ -1492,7 +1682,7 @@ if [ -n "${INSTALL_DISK:-}" ]; then
   # the disk a driver install check left: boot it as it is, with its provenance, and no hand-made registry or files
   mkdir -p "$out/disk"; cp --sparse=always "$INSTALL_DISK" "$out/disk/big.img"
   if [ -f "${INSTALL_DISK%/*}/provenance.toml" ]; then cp "${INSTALL_DISK%/*}/provenance.toml" "$out/disk/"; export BOOTCHECK_PROVENANCE="$out/disk/provenance.toml"; fi
-  case $check in o2-audio|octane-audio) record_input ;; esac
+  case $check in o2-audio|octane-audio|origin2000-audio|onyx2-audio) record_input ;; esac
 elif [ -n "$setup_check" ]; then
   use_setup_disk
   # the bench INF's Run value starts D:\BENCH.BAT after logon, so a test program needs no registry edit. dump: stopdesk.exe, which raises its hard error a minute
@@ -1512,10 +1702,15 @@ elif [ -n "$setup_check" ]; then
     cp "$BUILD/tests/os_type.exe" "$out/"; files=/o/os_type.exe
   else
     case $check in
-    origin200-desktop) [ -z "$dump_check$profile_check" ] || { bench=stopdesk.exe; [ -z "$profile_check" ] || bench=proftest.exe; } ;;
+    origin300-desktop) [ -z "$stop_check" ] || bench=stopdesk.exe ;;
+    origin200-desktop|origin200-mp-desktop|octane-desktop) [ -z "$dump_check$profile_check" ] || { bench=stopdesk.exe; [ -z "$profile_check" ] || bench=proftest.exe; } ;;
+    origin300-desktop) [ -z "$dump_check$profile_check" ] || { bench=stopdesk.exe; [ -z "$profile_check" ] || bench=proftest.exe; } ;;
+    indy-desktop|indigo2-desktop) [ -z "$dump_check$profile_check" ] || { bench=stopdesk.exe; [ -z "$profile_check" ] || bench=proftest.exe; } ;;
     origin200-gdi-scene|origin2000-rad4-gdi-scene) bench=gdiscene.exe ;;
     # KONA: the counts come from the bench pair, kona-bench.sys and kona-bench.dll, as IMPACT's do
     onyx2-kona-gdi-scene) bench=gdiscene.exe; bench_display=kona ;;
+    # the pipe's OpenGL: the bench ICD, which has the test hooks, beside glscene.exe on D: where opengl32 finds it before the installed konagl.dll
+    onyx2-kona-gl-scene) bench=glscene.exe; bench_display=kona; cp "$BUILD/drivers/konagl-bench.dll" "$out/konagl.dll"; files=/o/konagl.dll ;;
     # IMPACT: the counts come from the bench pair, mgras-bench.sys and mgras-bench.dll, over the installed files; the stop checks keep the ship driver
     origin2000-impact-gdi-scene|octane-impact-gdi-scene) bench=gdiscene.exe; bench_display=mgras ;;
     origin2000-impact-stop|octane-impact-stop|onyx2-kona-stop|origin200-stop|origin2000-rad4-stop) bench="stopdesk.exe ack" ;;
@@ -1541,11 +1736,11 @@ elif [ -n "$setup_check" ]; then
     # no driver is installed here: D: holds an OEM driver disk (oemsetup.inf, the files, a tag file) for the Multimedia applet's Add button
     o2-audio-install) audio_install_disk maceaud; files=$audio_files ;;
     indy-audio-install|indigo2-audio-install) audio_install_disk hal2; files=$audio_files ;;
-    octane-audio-install|origin200-audio-install|origin2000-audio-install) audio_install_disk rad1; files=$audio_files ;;
+    octane-audio-install|origin200-audio-install|origin2000-audio-install|onyx2-audio-install) audio_install_disk rad1; files=$audio_files ;;
     # work pinned to each processor in turn; the program writes D:\MPTEST.TXT, which the host waits for and reads off the kept disk
     octane-mp-desktop|octane2-mp-desktop) bench=mptest.exe ;;
     # the batch file finds COM1 itself and starts from the bench INF's Run value, as origin2000-serial's; the host peer is on the IOC3's port B
-    octane-serial) "$here/serialtest" pattern "$out" >/dev/null; "$here/serialtest" batch "$out"
+    octane-serial|octane2-serial) "$here/serialtest" pattern "$out" >/dev/null; "$here/serialtest" batch "$out"
       bench_batch "$out/BENCH.BAT" 'D:\SERIAL.BAT'; batch=1; files="/o/PAT.BIN /o/SERIAL.BAT" ;;
     # the batch file finds COM1 itself (ioc3ser's SERIALCOMM entry); the host peer is on the IOC3's port B
     origin300-prom-desktop|fuel-prom-desktop) [ -z "$serial_ip35" ] || { "$here/serialtest" pattern "$out" >/dev/null; "$here/serialtest" batch "$out"
@@ -1565,14 +1760,14 @@ elif [ -n "$setup_check" ]; then
       bench_batch "$out/BENCH.BAT" 'D:\SERIAL.BAT'; batch=1; files="/o/PAT.BIN /o/SERIAL.BAT" ;;
     # COM1's pattern file on D:; the one-node Origin 2000's batch (SERIAL.BAT, which finds COM1 itself) starts from the bench INF's Run value
     origin200-serial) "$here/serialtest" pattern "$out" >/dev/null; files=/o/PAT.BIN ;;
-    origin2000-serial) "$here/serialtest" pattern "$out" >/dev/null; "$here/serialtest" batch "$out"
+    origin2000-serial|onyx2-serial) "$here/serialtest" pattern "$out" >/dev/null; "$here/serialtest" batch "$out"
       bench_batch "$out/BENCH.BAT" 'D:\SERIAL.BAT'; batch=1; files="/o/PAT.BIN /o/SERIAL.BAT" ;;
     esac
     if [ -n "$bench" ]; then
       case $check in
       # the batch notes that the Run value started it and that the program came back, in D:\BENCHRUN.LOG, which the check reads off the kept disk: a scene that never shows
       # is then either a batch that never ran or a program that ran and did not draw
-      origin200-gdi-scene|origin2000-rad4-gdi-scene|*-impact-gdi-scene|*-impact-gl-scene|octane2-vpro-gdi-scene|octane2-vpro-gl-scene|fuel-vpro-gdi-scene|fuel-vpro-gl-scene)
+      origin200-gdi-scene|origin2000-rad4-gdi-scene|*-impact-gdi-scene|*-impact-gl-scene|onyx2-kona-gl-scene|octane2-vpro-gdi-scene|octane2-vpro-gl-scene|fuel-vpro-gdi-scene|fuel-vpro-gl-scene)
         bench_run=1; export DISK_SNAPSHOT=off; nt_snapshot=
         bench_batch "$out/BENCH.BAT" 'echo started>>D:\BENCHRUN.LOG' "D:\\${bench}" 'echo returned>>D:\BENCHRUN.LOG' ;;
       *) bench_batch "$out/BENCH.BAT" "D:\\${bench}" ;;
@@ -1683,6 +1878,10 @@ if [ $port = ip32 ]; then
     shots="120:$out/logon.ppm,151@$(gate logon-dialog):$out/logon-dialog.ppm,153@$(gate desktop):$out/desktop.ppm"
     keys="150@$(gate begin-logon):sendkey ctrl-alt-delete|152@$(gate logon-dialog):sendkey ret"
     for t in ${BOOT_SCREEN:-}; do shots="$t:$out/boot-$t.ppm,$shots"; done
+    case $check in o2-gdi-scene-*|o2-gl-scene|o2-gl-tri|o2-stop)
+      # Explorer starts the Run values (the program under test) only after the first-logon Welcome box closes, and these Setup disks leave it open
+      keys="$keys|153.5@$(gate welcome):sendkey esc|153.6@$(gate desktop):sendkey esc" ;;
+    esac
     shotargs="--shot logon=$out/logon.ppm --shot logon-dialog=$out/logon-dialog.ppm --shot desktop=$out/desktop.ppm"
     export DEVARC_STOP_AFTER=5
     case $check in o2-gdi-scene-*|o2-gl-scene|o2-gl-tri)
@@ -1737,7 +1936,7 @@ elif [ $port = ip35 ] && { [ -n "${usb:-}" ] || [ $stage = chain ] || [ ${check#
     seq="5@$(gate desktop):mouse_move -3000 3000|3:mouse_move 285 0|2:mouse_move 0 -157|2:mouse_button 1|1:mouse_button 0|3:screendump $out/next-tip.ppm"
     shotargs="$shotargs --shot desktop=$out/desktop.ppm --shot next-tip=$out/next-tip.ppm"
   fi
-  # the PS/2 keyboard has no mouse to click Next Tip: the Welcome box stays open
+  # the USB mouse's Next Tip steps stay off with the PS/2 keyboard; the check's [click] drives its PS/2 mouse in the proof stage
   [ -z "${kbd:-}" ] || { seq=""; shotargs="--shot logon-dialog=$out/logon-dialog.ppm --shot desktop=$out/desktop.ppm"; }
   if [ -n "$isp_card" ]; then
     seq=$("$here/serialtest" seq "$here/fuel-head-e-isp.script" "$out" "$here/checks/$toml.toml")
@@ -1818,7 +2017,7 @@ elif [ $port = ip35 ] && { [ -n "${usb:-}" ] || [ $stage = chain ] || [ ${check#
     if [ -n "$return_check" ]; then
       # the first boot logs on so that the Run value runs os_type.exe, which restarts NT into the PROM's menu
       # the PROM's menu is reached a third time: IRIX boots from its own disk to the login prompt, the machine is reset, and `nt` brings NT back
-      prelude="$prelude;gate:$(gate begin-logon);key:ctrl-alt-delete;gate:$(gate logon-dialog);key:ret;expect:Option?#3;send:5;sleep:3;send:boot -f dksc(0,1,0)/unix;expect:login:;reset;expect:Option?#4;send:5;sleep:3;send:boot -f $commit"
+      prelude="$prelude;gate:$(gate begin-logon);key:ctrl-alt-delete;gate:$(gate logon-dialog);key:ret;expect:Option?#3;send:5;sleep:3;${irix_root}send:boot -f dksc(0,$irix_id,0)/unix;expect:login:;reset;expect:Option?#4;send:5;sleep:3;send:boot -f $commit"
       export EXPECT_SECS=${EXPECT_SECS:-1800}
     fi
     shim_disk="-drive if=none,id=b0,file=$out/boot.img,format=raw,snapshot=on -device scsi-hd,bus=scsi.0,scsi-id=2,drive=b0"
@@ -1860,7 +2059,14 @@ elif [ $port = ip35 ]; then
     gate() { "$here/bootcheck" gate "$here/checks/$gate_toml.toml" "$1"; }
     keys="150@$(gate begin-logon):sendkey ctrl-alt-delete|152@$(gate logon-dialog):sendkey ret"
     stop_after=5
-    if [ -n "$os_type_check" ]; then
+    if [ -n "$dump_check$profile_check" ]; then
+      # as origin200-dump and origin200-profile: no desktop screen, no facts, and the disk is kept (nt_snapshot is empty) for the host to read
+      secs=${SECS:-3000}
+      shotargs="--shot logon-dialog=$out/logon-dialog.ppm"
+      shots="151@$(gate logon-dialog):$out/logon-dialog.ppm"
+      crash_run_env 640 480
+      stop_after=$crash_stop_after
+    elif [ -n "$os_type_check" ]; then
       # the restart brings the logon again: the keys are sent for each boot, and the run ends a minute after the second one (the batch has read the byte and NT has written its log)
       stop_after=60
       shotargs="" shots=""
@@ -1870,6 +2076,7 @@ elif [ $port = ip35 ]; then
       shots="150@$(gate begin-logon):$out/logon.ppm,151@$(gate logon-dialog):$out/logon-dialog.ppm,153@$(gate desktop):$out/desktop.ppm"
       proof_stage
     fi
+    [ -z "$stop_check" ] || { secs=${SECS:-1800}; export DEVARC_UNTIL_LOG='STOP: c000021a' DEVARC_QUIT=1; }
     DEVARC_MACHINE=$machine DEVARC_MEM=$mem DEVARC_SMP=$smp \
       DEVARC_SHOTS="$shots" DEVARC_INPUT="$keys" DEVARC_STOP_AFTER=$stop_after \
       DEVARC_QEMU_ARGS="$isp_args ${qemu_extra:-}" \
@@ -1926,9 +2133,11 @@ elif [ $port = ip30 ] && [ -n "${serial:-}" ]; then
 elif [ $port = ip30 ] && [ -n "${desktop:-}" ]; then
   # as the Origin checks: each step waits for the screen it needs
   gate() { "$here/bootcheck" gate "$here/checks/$toml.toml" "$1"; }
-  shots="120:$out/logon.ppm,151@$(gate logon-dialog):$out/logon-dialog.ppm,153@$(gate desktop):$out/desktop.ppm"
+  shots="120:$out/logon.ppm,151@$(gate logon-dialog):$out/logon-dialog.ppm"
   keys="150@$(gate begin-logon):sendkey ctrl-alt-delete|152@$(gate logon-dialog):sendkey ret"
-  shotargs="--shot logon=$out/logon.ppm --shot logon-dialog=$out/logon-dialog.ppm --shot desktop=$out/desktop.ppm"
+  shotargs="--shot logon=$out/logon.ppm --shot logon-dialog=$out/logon-dialog.ppm"
+  # the dump and profile checks have no desktop screen: the first boot crashes, or the program's bar ends the run
+  [ -n "$dump_check$profile_check" ] || { shots="$shots,153@$(gate desktop):$out/desktop.ppm"; shotargs="$shotargs --shot desktop=$out/desktop.ppm"; }
   case $check in octane2-vpro-gdi-scene|octane2-vpro-gl-scene|octane-impact-gdi-scene|octane-impact-gl-scene)
     # gdiscene.exe starts at logon, draws the scene, then a bar above the taskbar: the scene is saved when the bar shows, and the run goes on until
     # the HAL has printed the counts a minute later (they take the screen)
@@ -1950,6 +2159,30 @@ elif [ $port = ip30 ] && [ -n "${desktop:-}" ]; then
     DEVARC_SCRIPT="gate $bar $secs|shot $out/before.ppm|key ctrl|wait 40|shot $out/stop.ppm"; export DEVARC_SCRIPT
     shotargs="$shotargs --shot before=$out/before.ppm --shot stop=$out/stop.ppm" ;;
   esac
+  if [ -n "$dump_check" ]; then
+    # as origin200-dump: the first boot logs on and a minute later stopdesk.exe crashes it; the run ends DUMP_AFTER seconds after the dump's last line, once the
+    # second boot's session manager has copied it. The disk is kept (no snapshot) to read MEMORY.DMP from it; there is no desktop screen.
+    secs=${SECS:-3000} nt_snapshot=
+    shots="120:$out/logon.ppm,151@$(gate logon-dialog):$out/logon-dialog.ppm"
+    shotargs="--shot logon-dialog=$out/logon-dialog.ppm"
+    export DEVARC_UNTIL_LOG="Physical memory dump complete" DEVARC_QUIT=1 STOP_AFTER=${DUMP_AFTER:-600}
+  fi
+  if [ -n "$profile_check" ]; then
+    # as origin200-profile: proftest.exe writes D:\proftest.txt and draws its white bar above the taskbar (the screen's width less 124, height less 39); the run ends
+    # a little after the bar shows, and the disk is kept to read the file from it
+    secs=${SECS:-3000} nt_snapshot=
+    shots="120:$out/logon.ppm,151@$(gate logon-dialog):$out/logon-dialog.ppm"
+    shotargs="--shot logon-dialog=$out/logon-dialog.ppm"
+    bar="676+561+100+10+$(python3 -c 'import hashlib;print(hashlib.sha256(b"\xff"*3000).hexdigest())')"
+    DEVARC_SCRIPT="gate $bar $secs|wait 15"; export DEVARC_SCRIPT DEVARC_QUIT=1
+  fi
+  if [ -n "$restart_check" ]; then
+    # after the desktop: Ctrl+Esc opens the Start menu, U picks Shut Down, Alt+R the restart choice, Return answers Yes. The second boot is given as long as the first
+    # to reach its Begin Logon box, then logs on again, and the run ends at its desktop. Fixed waits only between the menu's steps: each one is a menu drawing.
+    secs=${SECS:-3000}
+    DEVARC_SCRIPT="gate $(gate desktop) $secs|key ctrl-esc|wait 3|key u|wait 5|key alt-r|wait 2|shot $out/shutdown-dialog.ppm|key ret|gate $(gate begin-logon) $secs|key ctrl-alt-delete|gate $(gate restart-logon-dialog) $secs|shot $out/restart-logon-dialog.ppm|key ret|gate $(gate restart-desktop) $secs|shot $out/restart-desktop.ppm"; export DEVARC_SCRIPT
+    shotargs="$shotargs --shot restart-logon-dialog=$out/restart-logon-dialog.ppm --shot restart-desktop=$out/restart-desktop.ppm"
+  fi
   proof_stage
   if [ -n "${RECORD:-}" ]; then
     # a check's first run has no screen hashes to wait for: fixed times (RECORD_KEYS, "SECONDS:HMP|..."), a screen at each of
@@ -1986,7 +2219,7 @@ elif [ $port = ip27 ]; then
   if [ -n "${audio:-}" ]; then
     # as octane-audio, on the MediaIO's RAD1 (sgi-rad1-audio) or the PCI board's (sgi-rad1-pci): QEMU's wav backend at 44.1 kHz, the rate the models' outputs keep
     rm -f "$out/audio.wav"
-    DISK_SNAPSHOT=off QEMU_EXTRA="$qemu_extra -audiodev wav,id=snd0,path=$out/audio.wav,out.frequency=44100,out.channels=2 -global $audio_global ${BOOT_QEMU_EXTRA--icount shift=3,sleep=off}" \
+    DISK_SNAPSHOT=off QEMU_EXTRA="$qemu_extra -audiodev wav,id=snd0,path=$out/audio.wav,out.frequency=44100,out.channels=2$inwav -global $audio_global ${BOOT_QEMU_EXTRA--icount shift=3,sleep=off}" \
       DEVARC_MACHINE=$machine DEVARC_MEM=$mem DEVARC_SMP=$smp DEVARC_STOP_AFTER=20 DEVARC_QUIT=1 \
       DEVARC_SEQ=$("$here/serialtest" seq "$here/${audio_script:-origin2000-audio}.script" "$out" "$here/checks/$toml.toml") \
       sh "$repo/ip27/guest/run.sh" "$QEMU" "$out/devarc/flash-ip27.bin" "$out/disk" "$out/serial.log" $secs
@@ -1997,6 +2230,7 @@ elif [ $port = ip27 ]; then
     else
       "$here/bootcheck" audio "$here/checks/$toml.toml" "$out/audio.wav" >"$out/audio.txt" || audio_rc=1
       cat "$out/audio.txt"
+      record_check
     fi
     audiotool_log
   elif [ "$serial" = net ]; then
@@ -2073,13 +2307,15 @@ elif [ $port = ip27 ]; then
     export DEVARC_UNTIL_LOG="Physical memory dump complete" DEVARC_QUIT=1 DISK_SNAPSHOT=off STOP_AFTER=${DUMP_AFTER:-600}
   fi
   if [ -n "$profile_check" ]; then
-    # logs on, then proftest.exe writes D:\proftest.txt and draws stopdesk.exe's white bar; the run ends a little after it shows, and the disk is kept to read the file from it
+    # logs on, then proftest.exe writes D:\proftest.txt and draws stopdesk.exe's white bar (the screen's width less 124, height less 39: 800 x 600 on the VGA card's
+    # two-processor check, the RAD4's 1280 x 1024 otherwise); the run ends a little after it shows, and the disk is kept to read the file from it
     secs=${SECS:-3000}
-    bar="1156+985+100+10+$(python3 -c 'import hashlib;print(hashlib.sha256(b"\xff"*3000).hexdigest())')"
+    bar_at=1156+985; [ $toml != origin200-mp-profile ] || bar_at=676+561
+    bar="$bar_at+100+10+$(python3 -c 'import hashlib;print(hashlib.sha256(b"\xff"*3000).hexdigest())')"
     DEVARC_SCRIPT="gate $bar $secs|wait 15"; export DEVARC_SCRIPT DEVARC_QUIT=1 DISK_SNAPSHOT=off
     shotargs="--shot logon-dialog=$out/logon-dialog.ppm"
   fi
-  case $check in origin2000-impact-gdi-scene|origin2000-impact-gl-scene|onyx2-kona-gdi-scene)
+  case $check in origin2000-impact-gdi-scene|origin2000-impact-gl-scene|onyx2-kona-gdi-scene|onyx2-kona-gl-scene)
     # as the O2's scene checks: the counts come over the serial line from the HAL, a minute after the bar
     secs=${SECS:-3000} STOP_AFTER=400
     shots="$shots,154@$(gate scene-done):$out/scene.ppm"
@@ -2100,7 +2336,9 @@ elif [ $port = ip27 ]; then
     boot="dksc(0,2,8)shim"
     # the second node's flash is written when the shim is told the machine has two nodes
     nodes=""; [ $check != origin2000-mp2-prom-desktop ] || nodes=" 2"
-    DEVARC_PRELUDE="expect:Option?;send:5;sleep:3;send:boot -f $boot install$nodes;expect:cold reset;expect:Option?#2;send:5;sleep:3;send:boot -f $boot commit$nodes" \
+    # the Onyx2's PROM lists its pipe in the configuration list, which the monitor's hinv reads: both forms before the install, while the PROM is the only firmware up
+    hinv=""; [ $check != onyx2-prom-desktop ] || hinv="expect:>> ;send:hinv;expect:>> #2;send:hinv -v;expect:>> #3;"
+    DEVARC_PRELUDE="expect:Option?;send:5;sleep:3;${hinv}send:boot -f $boot install$nodes;expect:cold reset;expect:Option?#2;send:5;sleep:3;send:boot -f $boot commit$nodes" \
     DEVARC_MACHINE=${machine:-origin200} DEVARC_MEM=$mem DEVARC_SMP=$smp \
     DEVARC_SHOTS=$shots DEVARC_INPUT=$keys DEVARC_STOP_AFTER=5 \
     DEVARC_QEMU_ARGS="-drive if=none,id=d0,file=$out/disk/big.img,format=raw$nt_snapshot -device scsi-hd,bus=scsi.0,scsi-id=1,drive=d0 -drive if=none,id=b0,file=$out/boot.img,format=raw,snapshot=on -device scsi-hd,bus=scsi.0,scsi-id=2,drive=b0 $qemu_extra" \
@@ -2202,6 +2440,23 @@ else
     keys="$keys;$(sed -e '/^#/d' -e '/^$/d' -e "s|^shot \(.*\)|shot $out/\1.png|" "$here/indy-audio-install.script" | paste -sd';')"
     export DEVARC_AUDIO=$out/audio.dump DEVARC_KEEP_DISK=1
   fi
+  if [ -n "$dump_check" ]; then
+    # stopdesk.exe (no `ack`) bug-checks a minute after logon; the kernel dumps and NT restarts. savedump.exe copies the dump to MEMORY.DMP while the second boot's
+    # Begin Logon box is up, so the run waits for that box, then 900 s for the copy (168 of 254 MiB in 5 minutes at host load 138), and keeps the disk.
+    secs=${SECS:-3000}
+    gate() { "$here/bootcheck" gate "$here/checks/$toml.toml" "$1"; }
+    keys="$cad;wait 12;shot $out/logon-dialog.png;ps2 enter"
+    DEVARC_SCRIPT="gate $(gate begin-logon) $secs|wait 900"; export DEVARC_SCRIPT DEVARC_KEEP_DISK=1
+    shotargs="--shot logon-dialog=$out/logon-dialog.png"
+  fi
+  if [ -n "$profile_check" ]; then
+    # proftest.exe writes D:\proftest.txt and draws stopdesk.exe's white bar; the run ends a little after it shows, and the disk is kept to read the file from it
+    secs=${SECS:-3000}
+    bar="1156+985+100+10+$(python3 -c 'import hashlib;print(hashlib.sha256(b"\xff"*3000).hexdigest())')"
+    keys="$cad;wait 12;shot $out/logon-dialog.png;ps2 enter"
+    DEVARC_SCRIPT="gate $bar $secs|wait 15"; export DEVARC_SCRIPT DEVARC_KEEP_DISK=1
+    shotargs="--shot logon-dialog=$out/logon-dialog.png"
+  fi
   if [ $check = indy-restart ] || [ $check = indigo2-restart ]; then
     shotargs="$shotargs --shot restart-logon-dialog=$out/restart-logon-dialog.png --shot restart-desktop=$out/restart-desktop.png --blob envtest=$out/envtest.log"
     export DEVARC_KEEP_DISK=1
@@ -2278,15 +2533,7 @@ if [ -n "$clock_check" ]; then
   "$here/bootcheck" nvram "$out/stores/nvram0.raw" --os-type nt --clock-date "$clock_set" >"$out/nvram.txt" || failed="$failed --failed nvram"
   cat "$out/nvram.txt"
 fi
-if [ -n "$dump_check" ]; then
-  # the dump the second boot left: its directory entry (the size) and its first page (the header)
-  ctr sh -c "export MTOOLS_SKIP_CHECK=1; mdir -i /o/disk/big.img@@$(d_offset) ::/WINNT/MEMORY.DMP >/o/dump-dir.txt 2>&1; mcopy -n -i /o/disk/big.img@@$(d_offset) ::/WINNT/MEMORY.DMP - 2>/dev/null | head -c 4096 >/o/dump-head.bin" || :
-  shotargs="$shotargs --blob dump-dir=$out/dump-dir.txt --blob dump-head=$out/dump-head.bin"
-fi
-if [ -n "$profile_check" ]; then
-  ctr sh -c "MTOOLS_SKIP_CHECK=1 mtype -i /o/disk/big.img@@$(d_offset) ::/proftest.txt" >"$out/proftest.txt" 2>&1 || :
-  shotargs="$shotargs --blob proftest=$out/proftest.txt"
-fi
+crash_blobs
 if [ $check = octane-mp-desktop ] || [ $check = octane2-mp-desktop ]; then
   ctr sh -c "MTOOLS_SKIP_CHECK=1 mtype -i /o/disk/big.img@@$(d_offset) ::/MPTEST.TXT" >"$out/mptest.txt" 2>&1 || :
   echo "guest MPTEST.TXT:"; cat "$out/mptest.txt"
@@ -2301,7 +2548,7 @@ if [ -n "$dualboot" ]; then
   [ -z "$half_failed" ] || { echo "o2-prom-dualboot: a half failed: $half_failed"; failed="$failed --failed half"; }
   {
     echo "APPROXIMATION: the harness chose the CPU's byte order in every half (DEVARC_O2_BYTE_ORDER). A real module's mode PROM sets the byte order and firmware cannot (no write path), so the PROM only records os_type; no mode-PROM emulator exists yet."
-    echo "No IRIX kernel booted: no IRIX disk is on the bench, so the big-endian half was checked at its menu and command monitor. The switch from os_type and the reset it implies are not done."
+    echo "No IRIX kernel booted here (o2-prom-irix boots one): the big-endian half was checked at its menu and command monitor. Each half is a fresh start with the byte order the harness chose; the reset a switch implies is not done."
   } >"$out/notes.txt"
   failed="$failed --note-file $out/notes.txt"
 fi

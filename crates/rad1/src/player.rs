@@ -252,6 +252,10 @@ impl<B: Bus> Player<B> {
                 self.written += 1;
             }
         }
+        // silence written ahead of the last data frame is not committed: a buffer that arrives now follows the data, not the silence
+        if !self.paused && self.filled < self.len && self.written > self.data_end {
+            self.written = self.written.min(self.data_end.max(hw + MARGIN));
+        }
         let align = self.fmt.align();
         let limit = hw + RING_FRAMES as u64 - MARGIN;
         while self.written < limit {

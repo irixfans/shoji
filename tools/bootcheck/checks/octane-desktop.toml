@@ -17,6 +17,9 @@ name = "ps2"
 re = 'ps2_write_keyboard \S+ val 244\s+ps2_write_keyboard \S+ val 243\s+ps2_write_keyboard \S+ val 32\s'
 
 [[marker]]
+re = 'entered from the PROM: layer [0-9]+ bytes, RAM 128 MiB from its bank descriptors'
+
+[[marker]]
 re = 'board Octane \(IP30\), CPU R10000, RAM 128 MiB'
 
 [[marker]]

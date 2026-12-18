@@ -21,10 +21,11 @@ The 11-bit frame number is extended to the 16 bits the class drivers time key re
 transaction translator buffer clear after a failed split control transfer, hub per-port translators, port suspend and
 test modes, 64-bit buffer addresses (the segment is written 0 and the pool must be below 4 GiB).
 
-**Inferred.** The NEC part's BAR is 256 bytes, HCCPARAMS reads `0x0000e806` (extended capabilities at config `0xe8`, the
-legacy support capability), CONFIGFLAG resets to 0 and the EHCI function uses INTC (QEMU's `nec-usb-hcd` manual page).
+**Established.** For the NEC part, from the uPD720101 user's manual S16336EJ4V0UM (`chips` `devices/upd720101/README.md`, `66ca2252`): the BAR is 256 bytes and CAPLENGTH 0x20, HCCPARAMS is `0x0000e806` (the legacy support capability at config `0xe8`), USBLEGSUP resets to `0x00000001` (the BIOS-owned semaphore clear) and CONFIGFLAG resets to 0 (pp. 48 to 52, 76 to 84). The EHCI function uses INTC.
 
-**Unknown.** Whether the stock SGI PROM sets CONFIGFLAG or holds the controller through the legacy support capability;
+**Legacy support on the NEC part.** `take_from_bios` follows Linux's `ehci_bios_handoff` (`pci-quirks.c`, `db2ddb87`): the OS semaphore is set only when the BIOS one is, the BIOS one is cleared by force after a second, USBLEGCTLSTS is always zeroed, and CONFIGFLAG is cleared only when the firmware held the controller. On this part the path is the "not held" one: USBLEGSUP resets with the BIOS bit clear, and the IP35 PROM's USB stack is OHCI-only (strings of the I/O PROM image, `chips` `devices/upd720101`, inferred), so it never takes the EHCI. The one difference from Linux is the write width: Linux writes the semaphore bytes alone, while NT 4.0's `HalSetBusData` writes from offset 0, so a dword is changed by read-modify-write and a BIOS that cleared its bit between the read and the write would have it set again. That cannot happen here with the bit clear. Host test `the_necs_hccparams_name_the_legacy_capability_at_e8_and_a_clear_configure_flag_stays_clear`.
+
+**Unknown.** Whether the stock SGI PROM sets CONFIGFLAG or holds the controller through the legacy support capability (the strings say no; no code was read);
 the NEC part's EHCI revision (0.95 or 1.0); short-packet handling when a qTD's alternate pointer is terminate (the rings
 and the control data stage always name an alternate). Not run on hardware or in a guest.
 

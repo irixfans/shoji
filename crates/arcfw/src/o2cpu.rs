@@ -21,19 +21,65 @@ pub fn cpu(prid: u32) -> Option<Cpu> {
     }
 }
 
-/// The CRIME timer rate the stock PROM assumes when it measures Count against it (PROM 4.9 and later; chips
-/// `platforms/ip32/prom-r5000.md`, "Finding the CPU clock", established for the PROM, an assumption for the board).
-pub const PROM_TIMER_HZ: u64 = 66_666_500;
-/// The PROM's measurement: four spans, each waiting for this many timer ticks.
-pub const CAL_TIMER_TICKS: u32 = 23_496;
-pub const CAL_RUNS: u32 = 4;
-/// What the HAL assumes when no timer answers: the 200 MHz R5000's Count rate.
-pub const NOMINAL_COUNT_HZ: u32 = 100_000_000;
+/// The ARC system parameter block and the entry of its private vector that returns the CPU clock in MHz (twice the Count
+/// rate, whole MHz): the stock PROM's measured and rounded rate (chips `platforms/ip32/prom-firmware-env.md`, "Clock-rate
+/// vector", and `prom-firmware-memory.md`, established for PROM 4.18). The vector table is 13 words.
+const SPB: u32 = 0xa000_1000;
+const SPB_SIGNATURE: u32 = 0x5343_5241;
+const SPB_PRIVATE_LENGTH: u32 = SPB + 0x24;
+const SPB_PRIVATE_VECTOR: u32 = SPB + 0x28;
+const CPU_MHZ_ENTRY: u32 = 12;
 
-/// Count ticks a second from the Count and timer ticks that passed over the same spans; `None` when the timer did not run.
-pub fn count_hz(count_ticks: u64, timer_ticks: u64) -> Option<u32> {
-    let hz = count_ticks.checked_mul(PROM_TIMER_HZ)?.checked_div(timer_ticks)?;
-    u32::try_from(hz).ok().filter(|&h| h != 0)
+/// What the CPU-clock vector returns for a Count rate: the rate doubled, in whole MHz, as the PROM computes it.
+pub fn cpu_mhz(count_hz: u32) -> u32 {
+    (u64::from(count_hz) * 2 / 1_000_000) as u32
+}
+
+/// The Count rate a CPU clock of `mhz` MHz means: half of it. `None` for a vector that reports no clock.
+pub fn count_hz_from_cpu_mhz(mhz: i32) -> Option<u32> {
+    u32::try_from(mhz).ok().filter(|&m| m != 0)?.checked_mul(500_000)
+}
+
+/// The Count rate the firmware reports through its private vector 12, or `None` when there is no ARC system parameter
+/// block, its private vector is too short or the vector reports no clock. `read` loads the word at an address and
+/// `call` calls the function there.
+pub fn firmware_count_hz(read: impl Fn(u32) -> u32, call: impl Fn(u32) -> i32) -> Option<u32> {
+    if read(SPB) != SPB_SIGNATURE || read(SPB_PRIVATE_LENGTH) < 4 * (CPU_MHZ_ENTRY + 1) {
+        return None;
+    }
+    let entry = read(read(SPB_PRIVATE_VECTOR) + 4 * CPU_MHZ_ENTRY);
+    if entry == 0 {
+        return None;
+    }
+    count_hz_from_cpu_mhz(call(entry))
+}
+
+/// `firmware_count_hz` over the live SPB the layer or the HAL itself publishes (native word order).
+///
+/// # Safety
+/// The ARC system parameter block is mapped at its fixed KSEG1 address and, if it has the vector, the function it names
+/// may be called: true from the loader's hand-over until the kernel reuses the firmware's pages.
+pub unsafe fn firmware_count_hz_now() -> Option<u32> {
+    unsafe { live_count_hz(false) }
+}
+
+/// The same over the stock PROM's own block, which it keeps in SGI's big-endian word order (the rebuilt PROM writes
+/// every word of the block and its vectors swapped).
+///
+/// # Safety
+/// As `firmware_count_hz_now`, for the PROM's block.
+pub unsafe fn prom_count_hz_now() -> Option<u32> {
+    unsafe { live_count_hz(true) }
+}
+
+unsafe fn live_count_hz(swapped: bool) -> Option<u32> {
+    firmware_count_hz(
+        |a| {
+            let v = unsafe { core::ptr::read_volatile(a as *const u32) };
+            if swapped { v.swap_bytes() } else { v }
+        },
+        |f| unsafe { core::mem::transmute::<usize, extern "C" fn() -> i32>(f as usize)() },
+    )
 }
 
 const K0_MASK: u32 = 7;
@@ -233,18 +279,45 @@ mod tests {
     }
 
     #[test]
-    fn a_count_at_half_a_200_mhz_clock_measures_100_mhz_against_the_timer() {
-        // 4 spans of 23496 timer ticks at 66.6665 MHz; Count at 100 MHz runs 1.5 ticks per timer tick
-        let timer = u64::from(CAL_TIMER_TICKS) * u64::from(CAL_RUNS);
-        let count = timer * 3 / 2;
-        let hz = count_hz(count, timer).unwrap();
-        assert!((99_999_000..=100_001_000).contains(&hz), "{hz}");
+    fn the_cpu_clock_vector_is_twice_the_count_rate_in_whole_mhz() {
+        assert_eq!(cpu_mhz(100_000_000), 200);
+        assert_eq!(cpu_mhz(97_500_000), 195);
+        assert_eq!(cpu_mhz(87_370_000), 174, "truncated, as the PROM's vector is");
+        assert_eq!(count_hz_from_cpu_mhz(195), Some(97_500_000));
+        assert_eq!(count_hz_from_cpu_mhz(200), Some(100_000_000));
     }
 
     #[test]
-    fn a_timer_that_did_not_run_gives_no_rate() {
-        assert_eq!(count_hz(1000, 0), None);
-        assert_eq!(count_hz(0, 1000), None);
+    fn a_vector_that_reports_no_clock_gives_no_rate() {
+        assert_eq!(count_hz_from_cpu_mhz(0), None);
+        assert_eq!(count_hz_from_cpu_mhz(-1), None);
+        assert_eq!(count_hz_from_cpu_mhz(i32::MAX), None, "past what a u32 Count rate holds");
+    }
+
+    /// An SPB at `SPB` whose private vector is a table of `entries` words at 0xa0001c00 with `entry` at index 12.
+    fn spb(signature: u32, length: u32, entry: u32) -> impl Fn(u32) -> u32 {
+        move |a| match a {
+            SPB => signature,
+            SPB_PRIVATE_LENGTH => length,
+            SPB_PRIVATE_VECTOR => 0xa000_1c00,
+            0xa000_1c30 => entry,
+            _ => panic!("read of {a:#x}"),
+        }
+    }
+
+    #[test]
+    fn the_rate_comes_from_private_vector_12_through_the_spb() {
+        let read = spb(SPB_SIGNATURE, 0x34, 0x8101_7e1c);
+        assert_eq!(firmware_count_hz(&read, |f| if f == 0x8101_7e1c { 195 } else { 0 }), Some(97_500_000));
+    }
+
+    #[test]
+    fn no_spb_a_short_private_vector_or_an_empty_slot_gives_no_rate() {
+        let call = |_| 200;
+        assert_eq!(firmware_count_hz(spb(0, 0x34, 1), call), None, "no ARCS signature");
+        assert_eq!(firmware_count_hz(spb(SPB_SIGNATURE, 0x30, 1), call), None, "twelve entries");
+        assert_eq!(firmware_count_hz(spb(SPB_SIGNATURE, 0x34, 0), call), None, "no function");
+        assert_eq!(firmware_count_hz(spb(SPB_SIGNATURE, 0x34, 1), |_| 0), None, "the vector reports 0");
     }
 
     #[test]

@@ -42,8 +42,8 @@ re = 'Windy HAL \(IP24 Indy\): MC rev 3, IOC 1\.3, R4400SC, Count [0-9]+ Hz'
 # the end of GUI mode: its closing dialog, before the key that restarts the computer
 [[screen]]
 shot = "install-done"
-crop = [458, 414, 364, 90]
-sha256 = "62bb1412e931298c08bc978a6fade692b3566fb071ca68afa1c57ecef2c6e3f5"
+crop = [458, 414, 364, 70]
+sha256 = "8a657c9e4e98847946f9fa00be81d2455e2ad2cc5de25711f38455d7057b7624"
 
 # the Begin Logon box, up before Ctrl+Alt+Delete: title bar and prompt, left of the animated hand
 [begin_logon]

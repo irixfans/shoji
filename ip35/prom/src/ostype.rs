@@ -255,14 +255,45 @@ pub fn early_check<P: Platform>(p: &mut P, part: &Part) {
 
 // ---- the board: Origin 300, 350, Fuel and Tezro
 
+/// The Timekeeper's offset in the base I/O chip's register window (chips `devices/ioc4/bytebus-clock.md`).
+const TIMEKEEPER_AT: u64 = 0x8_0000;
+/// A little-endian CPU reaches the byte at natural offset `a` of that window at `a ^ 3` (inferred in the same page).
+const LE_BYTE_XOR: u64 = 3;
+
+/// The address of Timekeeper byte `off` on the chip whose registers start at `ioc`.
+#[inline(always)]
+pub const fn nvram_address(ioc: u64, off: u32, little_endian: bool) -> u64 {
+    let off = off as u64;
+    ioc + TIMEKEEPER_AT + if little_endian { off ^ LE_BYTE_XOR } else { off }
+}
+
+/// The registers of the base I/O chip: the IOC3's lookup first, then the IOC4's, the order the base I/O monitor tries them in
+/// (`prom-baseio-io9-init.md`); each gives 0 when the node has none.
+#[inline(always)]
+pub fn base_io(ioc3: impl FnOnce() -> u64, ioc4: impl FnOnce() -> u64) -> Option<u64> {
+    let found = ioc3();
+    let found = if found != 0 { found } else { ioc4() };
+    (found != 0).then_some(found)
+}
+
+/// Where the way back keeps sector 0's image: 64 KiB of the staging area the chain loader's shim and the hand-over already
+/// use (docs/designs/chain-load.md), which nothing has put anything in by the time this half runs.
+pub const WAY_BACK_PHYS: u64 = 0x41_1000;
+/// The end of that area: 256 KiB from `0x410000`.
+pub const STAGING_END: u64 = 0x45_0000;
+
 #[cfg(not(test))]
 mod board {
     use super::*;
     use crate::hw::{rd16, rd8, wr64, wr_bedrock};
+    use crate::klconfig::{flagged_slot_address, node_or_local};
 
     unsafe extern "C" {
         #[link_name = "fn_680cc"]
         fn printf(fmt: u64, ...) -> u64;
+        /// 0x3084: index writeback-invalidate of the secondary cache.
+        #[link_name = "fn_03084"]
+        fn flush_scache();
     }
 
     const IO: u64 = 0x9200_0000_0000_0000;
@@ -272,11 +303,23 @@ mod board {
     const HUB: u64 = 0x0100_0000;
     const NI_RESET_ENABLE: u64 = HUB + 0x68_0010;
     const NI_PORT_RESET: u64 = HUB + 0x68_0008;
+    /// Uncached node memory.
+    const RAM: u64 = 0x9000_0000_0000_0000;
+
+    /// The part sits in a code piece like the console lines: the way back takes it by reference, and a `.rodata` copy lands
+    /// past the PROM's RAM copy.
+    #[unsafe(link_section = ".text.ovf.fn_05594.osdata")]
+    static PART: Part = IP35_PART;
+
+    /// The local node's slot of `kind`, found before the base I/O PROM runs: SGI's lookups also want bit 5 of the slot's flags,
+    /// which is clear until that PROM has set the chip up (observed on the Origin 300 model: the flags are 0x11 here).
+    #[inline(never)]
+    #[unsafe(link_section = ".text.ovf.fn_05594.osslot")]
+    unsafe extern "C" fn base_io_slot(kind: u64) -> u64 {
+        unsafe { flagged_slot_address(node_or_local(u64::MAX), kind, 0) }
+    }
 
     pub struct Ip35;
-
-    // The Origin 300's way back is the little-endian stage's, not this PROM's.
-    text!(WRONG_WAY, b"os_type is \"irix\" but this machine started in Windows NT mode: this half cannot switch back.\n\0");
 
     impl Bus for Ip35 {
         /// A write is a 16-bit unit in a doubleword store at eight times the unit address, as the PROM's flash writer does.
@@ -300,14 +343,9 @@ mod board {
     impl Platform for Ip35 {
         #[inline(always)]
         fn nvram(&mut self, off: u32) -> Option<u8> {
-            // The console UART is the base I/O's IOC3 port A or B (0x20000 into its window) when it is not the L1's; its
-            // Timekeeper is at +0x80000. Any other console leaves no table to read.
-            let uart: u64;
-            unsafe { core::arch::asm!("ld {v}, -32352($gp)", v = out(reg) uart, options(readonly, nostack, preserves_flags)) };
-            if uart >> 56 != 0x92 || (uart & 0xf_ffff != 0x2_0178 && uart & 0xf_ffff != 0x2_0170) {
-                return None;
-            }
-            let v = unsafe { rd8((uart & !0xf_ffff) + 0x8_0000 + u64::from(off)) };
+            // The console may be the L1, so the base I/O chip is found as the base I/O monitor does, in this node's board records.
+            let ioc = base_io(|| unsafe { base_io_slot(6) }, || unsafe { base_io_slot(41) })?;
+            let v = unsafe { rd8(nvram_address(ioc, off, crate::hw::LE)) };
             self.delay_us(200);
             Some(v)
         }
@@ -341,7 +379,7 @@ mod board {
         }
         #[inline(always)]
         fn back(&mut self, _part: &Part) {
-            self.say(&WRONG_WAY);
+            back_to_irix();
         }
     }
 
@@ -350,14 +388,25 @@ mod board {
     #[unsafe(export_name = "rb_os_type_check")]
     #[unsafe(link_section = ".text.ovf.fn_05594.ostype")]
     pub extern "C" fn check_entry() {
-        early_check(&mut Ip35, &IP35_PART);
+        early_check(&mut Ip35, &PART);
+    }
+
+    /// The sector image goes in the staging area, through the uncached window.
+    #[inline(never)]
+    #[unsafe(export_name = "rb_os_type_back")]
+    #[unsafe(link_section = ".text.ovf.fn_05594.osback")]
+    extern "C" fn back_to_irix() {
+        // dirty lines the PROM left over the area would be written back over what is stored uncached next
+        unsafe { flush_scache() };
+        let buf = unsafe { core::slice::from_raw_parts_mut((RAM + WAY_BACK_PHYS) as *mut u8, crate::ostype_le::SECTOR) };
+        crate::ostype_le::back(&mut Ip35, &PART, Some(buf));
     }
 
     #[inline(never)]
     #[unsafe(export_name = "rb_os_type_flip")]
     #[unsafe(link_section = ".text.ovf.fn_05594.osflip")]
     extern "C" fn flip() {
-        switch(&mut Ip35, &IP35_PART);
+        switch(&mut Ip35, &PART);
     }
 }
 
@@ -627,5 +676,35 @@ mod tests {
             assert!(!t.contains(&b'%'));
         }
         assert_eq!(CREDIT, [0x80, 0, 0, 0]);
+    }
+
+    #[test]
+    fn a_timekeeper_byte_is_at_its_natural_offset_on_a_big_endian_start_and_at_xor_3_on_a_little_endian_one() {
+        let ioc = 0x9200_0000_0f80_0000;
+        assert_eq!(nvram_address(ioc, NVRAM_AT, false), ioc + 0x8_0000 + 0x7c00);
+        assert_eq!(nvram_address(ioc, TABLE_REV_AT, false), ioc + 0x8_0000 + 0x0e);
+        assert_eq!(nvram_address(ioc, NVRAM_AT, true), ioc + 0x8_0000 + 0x7c03);
+        assert_eq!(nvram_address(ioc, TABLE_REV_AT, true), ioc + 0x8_0000 + 0x0d);
+        // the four bytes of one word swap among themselves
+        let mut seen: Vec<u64> = (0..4).map(|n| nvram_address(0, 0x7c00 + n, true)).collect();
+        seen.sort();
+        assert_eq!(seen, [0x8_7c00, 0x8_7c01, 0x8_7c02, 0x8_7c03]);
+    }
+
+    #[test]
+    fn the_base_io_chip_is_the_ioc3_when_there_is_one_else_the_ioc4_else_none() {
+        use core::cell::Cell;
+        let asked4 = Cell::new(false);
+        assert_eq!(base_io(|| 0x3000, || { asked4.set(true); 0x4000 }), Some(0x3000));
+        assert!(!asked4.get(), "an IOC3 settles it: the IOC4 is not looked for");
+        assert_eq!(base_io(|| 0, || 0x4000), Some(0x4000));
+        assert_eq!(base_io(|| 0, || 0), None);
+    }
+
+    #[test]
+    fn the_way_back_image_lies_inside_the_staging_area_and_clear_of_its_record_page() {
+        assert!(WAY_BACK_PHYS >= 0x41_0000 + 0x1000, "the record page is the first 4 KiB");
+        assert!(WAY_BACK_PHYS + 0x1_0000 <= STAGING_END);
+        assert_eq!(WAY_BACK_PHYS % 4096, 0);
     }
 }

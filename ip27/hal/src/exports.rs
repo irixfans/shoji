@@ -1014,7 +1014,8 @@ pub unsafe extern "C" fn HalSetProfileInterval(interval: u32) -> u32 {
     clock::profile_interval(s.count_rate, s.profile_ticks)
 }
 
-/// `ProfileTime` (KPROFILE_SOURCE 0) is the only source driven: the others are CPU event counters.
+/// Approximation: only `ProfileTime` (KPROFILE_SOURCE 0) is driven, as a timer on Compare that runs `KeProfileInterrupt` inside the
+/// clock handler at IRQL 7, not at `PROFILE_LEVEL` 8. The event-counter sources are ignored: QEMU models no CPU counters to overflow.
 const PROFILE_TIME: u32 = 0;
 
 /// The kernel runs these on each processor that profiles; Compare is that processor's own.
@@ -1077,10 +1078,14 @@ pub unsafe extern "C" fn HalStartNextProcessor(loader_block: *mut c_void, state:
         };
         if number != 0 && status & START == 0 {
             if status & READY == 0 {
+                say(format_args!("OrigiNT HAL (IP27): processor {} not started: its restart block is not ready (status {:#x})\n", number, status));
                 return FALSE;
             }
             // a block the stage's table does not place is not started: its node and slice are unknown
-            let Some(place) = st().cpus.place(number) else { return FALSE };
+            let Some(place) = st().cpus.place(number) else {
+                say(format_args!("OrigiNT HAL (IP27): processor {} not started: the stage's table does not place it\n", number));
+                return FALSE;
+            };
             let ctx = state as *const u8;
             core::ptr::write_volatile(rb.add(10), *(ctx.add(CONTEXT_A0) as *const u32));
             core::ptr::write_volatile(rb.add(11), *(ctx.add(CONTEXT_FIR) as *const u32));

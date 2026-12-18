@@ -1,0 +1,70 @@
+name = "onyx350-audio-up-setup"
+about = """NT 4.0 Workstation installed by Setup itself on the Onyx 350 as onyx350-up-setup does it (ip35/setup-onyx350-audio-up, QEMU onyx350, topology onyx350-ip53, four processors, the CD and the disk behind the board's own ISP12160 under ql12160.sys, a bench Cirrus CL-GD5446 card as the display, through the devarc stage), with a DM8 option board (QEMU's sgi-dm8, PCI 1412:1724) in head 1 device 1, beside the bench card. The answer set is onyx350-up-setup's plus ice1724.sys and ice1724.dll, which the first-boot command list installs under their own service and DLL names by drivers/ice1724/unattend.inf (the Multimedia applet's Add button would leave the same registry and files), as fuel-audio-setup and tezro-audio-up-setup install them. The guest restarts twice and the installed system is logged on, by the autologon INF in the OEM tree, to the desktop; the installed system's boot shows ice1724.sys finding the card. onyx350-audio boots the disk this check keeps. Separate from onyx350-up-setup so that the other Onyx 350 checks boot a disk with no audio driver. Not yet run: no guest has booted this answer file. The desktop crop is onyx350-up-setup's, and there is no facts stage. The DM8 is an option on the Onyx 350 (SGI's DM8 note 007-4077-001 names it as a tested host; the program plan's table lists it), and which PIC head and slot it takes on a real machine is unknown, so a pass would show the stage, the HAL and the model agreeing, not what the hardware does."""
+run = "tools/bootcheck/boot onyx350-audio-up-setup"
+
+[install]
+keys = 0
+
+[[marker]]
+re = 'board IP53 \(Origin 350, Tezro\), CPU R1[46]000, RAM 256 MiB'
+
+[[marker]]
+re = 'PIC head 0: id 0x3d102049, PCI, bus speed code 0, little-endian'
+
+[[marker]]
+re = 'PIC head 0 device 3: 1077:1216 class 010000'
+
+# the option board, in the head the bench VGA card is in
+[[marker]]
+re = 'PIC head 1 device 1: 1412:1724 class 040100'
+
+[[marker]]
+re = 'no NT system on disk: running Setup from the CD'
+
+[[marker]]
+re = 'executing scsi\(0\)cdrom\(4\)fdisk\(0\)\\mips\\setupldr'
+
+# the OEM HAL, named by the answer file's ComputerType
+[[marker]]
+re = 'Setup is loading files \(SGI Onyx 350 \(IP53\)\)'
+
+# text mode's kernel
+[[marker]]
+re = 'Sindows HAL \(IP35\): Bedrock 0x[0-9a-f]+, PIC 0x3d102049 at widget 15, nasid 0, cpu A, Count [0-9]+ Hz'
+
+# after text mode's restart: the boot variables Setup wrote lead to the osloader it installed (GUI mode)
+[[marker]]
+re = 'executing scsi\(0\)disk\(1\)rdisk\(0\)partition\(1\)\\os\\winnt40\\osloader\.exe'
+
+[[marker]]
+re = 'Sindows HAL \(IP35\)'
+
+# after GUI mode's restart: the installed system
+[[marker]]
+re = 'executing scsi\(0\)disk\(1\)rdisk\(0\)partition\(1\)\\os\\winnt40\\osloader\.exe'
+
+[[marker]]
+re = 'Sindows HAL \(IP35\)'
+
+[[marker]]
+re = '1 System Processor \['
+
+# ice1724.sys found the card in head 1 on the installed system's boot
+[[marker]]
+re = 'ice1724: ICE1724 on PCI bus [0-9a-f]{8}'
+
+[[marker]]
+re = 'ice1724: ICE1724 in slot 00000001'
+
+[[marker]]
+re = 'ice1724: ready'
+
+# the keyboard driver's group (Keyboard Port) starts after ice1724's (Base)
+[[marker]]
+re = 'ioc4kbd: ready'
+
+# the taskbar's Start button, drawn once the shell is up
+[[screen]]
+shot = "desktop"
+crop = [0, 452, 58, 28]
+sha256 = "1c52c4c0c3e44327f5daafacf1457892ed2164d3d9040bec8109c771360df930"

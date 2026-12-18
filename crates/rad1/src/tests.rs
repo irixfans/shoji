@@ -513,6 +513,32 @@ fn an_empty_queue_while_the_engine_runs_on_plays_silence_not_old_data() {
 }
 
 #[test]
+fn a_buffer_queued_just_after_the_last_one_was_written_follows_it_with_no_silence_between() {
+    let mut p = rig();
+    p.chip.init();
+    let a = tone(20000);
+    assert!(unsafe { p.submit(1, a.as_ptr(), 80000) });
+    p.pump();
+    // the tick that writes the last frame of the first buffer also writes silence after it, up to the write point's lead
+    let mut ticks = 0;
+    while p.chip.bus().count + (RING_FRAMES as u64 - 32) < 20000 {
+        p.chip.bus().play(441);
+        p.pump();
+        ticks += 1;
+    }
+    assert!(ticks > 20, "the first buffer is longer than the ring");
+    let b = tone(3000);
+    assert!(unsafe { p.submit(2, b.as_ptr(), 12000) });
+    p.pump();
+    run(&mut p, 441, 200, |p| p.chip.bus().count > 24000);
+    let f = &p.chip.bus().frames;
+    assert_eq!(f[19999], tone_frame(19999));
+    for i in 0..3000 {
+        assert_eq!(f[20000 + i], tone_frame(i), "frame {i} of the second buffer, where the first one ended");
+    }
+}
+
+#[test]
 fn reset_returns_every_buffer_with_what_played_and_zeroes_the_position() {
     let mut p = rig();
     p.chip.init();

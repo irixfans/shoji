@@ -32,8 +32,9 @@ def payload():
     return bytes(p)
 
 
-def make_elf(sections, symbols=()):
-    """A big-endian ELF64 with one allocated PROGBITS section per (name, address, bytes), and a symbol table."""
+def make_elf(sections, symbols=(), little=False):
+    """An ELF64 (big-endian unless `little`) with one allocated PROGBITS section per (name, address, bytes), and a symbol table."""
+    o = "<" if little else ">"
     names, strtab = bytearray(b"\0"), bytearray(b"\0")
 
     def add(buf, s):
@@ -42,25 +43,25 @@ def make_elf(sections, symbols=()):
     body, hdrs = bytearray(), [bytes(64)]
     base = 64
     for name, addr, data in sections:
-        hdrs.append(struct.pack(">IIQQQQIIQQ", add(names, name), 1, 6, addr, base + len(body), len(data), 0, 0, 4, 0))
+        hdrs.append(struct.pack(o + "IIQQQQIIQQ", add(names, name), 1, 6, addr, base + len(body), len(data), 0, 0, 4, 0))
         body += data
     nsec = len(sections)
     syms = bytearray(24)
     for name, value in symbols:
-        syms += struct.pack(">IBBHQQ", add(strtab, name), 0x12, 0, 1, value, 0)
+        syms += struct.pack(o + "IBBHQQ", add(strtab, name), 0x12, 0, 1, value, 0)
     for nm, typ, blob, link, ent in ((".symtab", 2, syms, nsec + 3, 24), (".shstrtab", 3, None, 0, 0), (".strtab", 3, strtab, 0, 0)):
         hdrs.append(None)
     shstr_at = add(names, ".shstrtab")
     sym_at, str_at = add(names, ".symtab"), add(names, ".strtab")
     off = base + len(body)
-    hdrs[nsec + 1] = struct.pack(">IIQQQQIIQQ", sym_at, 2, 0, 0, off, len(syms), nsec + 3, 0, 8, 24)
+    hdrs[nsec + 1] = struct.pack(o + "IIQQQQIIQQ", sym_at, 2, 0, 0, off, len(syms), nsec + 3, 0, 8, 24)
     off += len(syms)
-    hdrs[nsec + 2] = struct.pack(">IIQQQQIIQQ", shstr_at, 3, 0, 0, off, len(names), 0, 0, 1, 0)
+    hdrs[nsec + 2] = struct.pack(o + "IIQQQQIIQQ", shstr_at, 3, 0, 0, off, len(names), 0, 0, 1, 0)
     off += len(names)
-    hdrs[nsec + 3] = struct.pack(">IIQQQQIIQQ", str_at, 3, 0, 0, off, len(strtab), 0, 0, 1, 0)
+    hdrs[nsec + 3] = struct.pack(o + "IIQQQQIIQQ", str_at, 3, 0, 0, off, len(strtab), 0, 0, 1, 0)
     blob = bytes(body) + bytes(syms) + bytes(names) + bytes(strtab)
     shoff = base + len(blob)
-    ehdr = b"\x7fELF\x02\x02\x01" + bytes(9) + struct.pack(">HHIQQQIHHHHHH", 2, 8, 1, 0, 0, shoff, 0, 64, 0, 0, 64, len(hdrs), nsec + 2)
+    ehdr = b"\x7fELF\x02" + bytes([1 if little else 2]) + b"\x01" + bytes(9) + struct.pack(o + "HHIQQQIHHHHHH", 2, 8, 1, 0, 0, shoff, 0, 64, 0, 0, 64, len(hdrs), nsec + 2)
     return ehdr + blob + b"".join(hdrs)
 
 
@@ -73,7 +74,7 @@ OURS = {"fn_00000": (".text.fn_00000", 0x00, 8), "fn_00040": (".text.fn_00040", 
         "fn_000c0": (".text.fn_000c0", 0xE0, 0x20), "fn_00100": (".text.fn_00100", 0x100, 0x20)}
 
 
-def elf(moves=None, drop=(), extra=(), label=None):
+def elf(moves=None, drop=(), extra=(), label=None, little=False):
     secs, syms = [], []
     for fn, (name, off, ln) in OURS.items():
         off = (moves or {}).get(fn, off)
@@ -81,7 +82,7 @@ def elf(moves=None, drop=(), extra=(), label=None):
             secs.append((name, M + off, code(ln)))
             if fn == "fn_000c0":
                 syms.append(("rb_fn_000c0_at_10", M + (label or off + 0x10)))
-    return make_elf(secs + list(extra), syms)
+    return make_elf(secs + list(extra), syms, little)
 
 
 FIXED = "fn_00000 vector\nfn_00040 reset\nfn_00080 k1alias\nfn_00100 precopy\n"
@@ -220,6 +221,48 @@ class FreeLink(unittest.TestCase):
         self.assertEqual(img[0x300:0x308], self.p[0x300:0x308])                                     # a dead table stays SGI's
         self.assertEqual(img[0x140:0x14C], b"hello world\0")
         self.assertIn("\nfn_000c0 0xe0 0x20 span=0x40 rb_fn_000c0_at_10=0x10\n", mt)
+
+    def little_world(self):
+        """The test port with a monitor stream at 0x340 (SGI's bytes there) that a little-endian image leaves out."""
+        w = world(self.d.name)
+        w.gzip_spans = [(0x340, 0x3C0)]
+        w.spans = sorted([x for x in w.spans if x[0] + x[1] <= 0x340 or x[0] >= 0x3C0] + [(0x340, 0x80, "gzip")])
+        p = bytearray(self.p)
+        p[0x340:0x3C0] = b"\x1f\x8b" * 0x40
+        return w, bytes(p)
+
+    def test_a_little_endian_elf_gives_an_image_with_our_code_in_the_monitor_stream_and_none_of_sgis(self):
+        w, p = self.little_world()
+        e = elf(moves={"fn_000c0": 0x340}, little=True)
+        img, mt = F.build_image(w, p, e)
+        self.assertEqual(F.check(w, p, img, mt, e, self.src), [])
+        self.assertEqual(img[0x340:0x360], code(0x20))
+        self.assertNotIn(b"\x1f\x8b", img[0x360:0x3C0])
+        # the vector table's j word is an instruction, so little-endian; a pointer is data and stays big-endian
+        self.assertEqual(struct.unpack_from("<I", img, 0x08)[0], datamap.jump_word(0x344))
+        self.assertEqual(struct.unpack_from(">I", img, 0x240)[0], datamap.WINDOW + 0x340)
+        self.assertEqual(struct.unpack_from(">Q", img, 0x208)[0] & 0xFFFFFFFF, datamap.WINDOW + 0x340 + 0x10)
+
+    def test_a_big_endian_elf_keeps_the_monitor_stream(self):
+        w, p = self.little_world()
+        img, mt = F.build_image(w, p, elf())
+        self.assertEqual(img[0x340:0x3C0], p[0x340:0x3C0])
+
+    def test_a_little_endian_image_with_a_changed_j_word_fails(self):
+        w, p = self.little_world()
+        e = elf(little=True)
+        img, mt = F.build_image(w, p, e)
+        img = bytearray(img)
+        img[0x08:0x0C] = struct.pack(">I", datamap.jump_word(0xE4))
+        self.assertTrue(any("j word" in x for x in F.check(w, p, bytes(img), mt, e, self.src)))
+
+    def test_the_layers_flash_is_not_given_to_code(self):
+        w, _ = self.little_world()
+        w.prof = dict(w.prof, le_reserve=(0x340, 0x3A0))
+        self.assertEqual(w.spans_for(">"), w.code_spans)
+        self.assertEqual(w.spans_for("<"), w.code_spans + [(0x3A0, 0x3C0)])
+        e = elf(extra=[(F.HELPERS, M + 0x340, bytes(0x20))], little=True)
+        self.assertTrue(any("runs over data" in x for x in F.elf_check(w, F.elf_sections(e)[0], "<")))
 
     def test_the_map_is_the_comparers(self):
         _, mt, _ = self.image()

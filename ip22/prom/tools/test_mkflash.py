@@ -113,30 +113,58 @@ class MkFlash(unittest.TestCase):
     def test_the_newport_tables_come_from_the_users_image_at_the_offsets_the_prom_reads(self):
         n = "ip22/prom/src/newport.rs"
         self.assertEqual(mkflash.TABLES, (rust_const(n, "TABLES_START"), rust_const(n, "TABLES_END")))
-        span = bytes(range(251)) * 40
-        span = span[:mkflash.TABLES[1] - mkflash.TABLES[0]]
-        prom = bytearray(b"\xff" * mkflash.FLASH_BYTES)
-        prom[mkflash.TABLES[0]:mkflash.TABLES[1]] = span
-        prom[0x100] = 0x5a
-        old = mkflash.PROM_SHA256
-        mkflash.PROM_SHA256 = hashlib.sha256(prom).hexdigest()
-        try:
-            self.assertEqual(mkflash.tables(bytes(prom)), span)
-            prom[0x100] = 0
-            with self.assertRaises(ValueError):
-                mkflash.tables(bytes(prom))
-        finally:
-            mkflash.PROM_SHA256 = old
-        img = mkflash.image(elf((mkflash.RESET_VECTOR, b"\0" * 16)), b"x" * 100, span)
-        self.assertEqual(img[mkflash.TABLES[0]:mkflash.TABLES[1]], span)
-        self.assertEqual(set(img[mkflash.TABLES[1]:]), {0xff})
-        self.assertEqual(set(img[mkflash.BLOB_FLASH + layerslot.SLOT_PAGE + 100:mkflash.TABLES[0]]), {0xff})
-        self.assertEqual(mkflash.image(elf((mkflash.RESET_VECTOR, b"\0" * 16)), b"x" * 100)[mkflash.TABLES[0]:mkflash.TABLES[1]], b"\xff" * len(span))
+        with open(os.path.join(ROOT, n)) as f:
+            m = re.search(r"INDIGO2_TABLES: Tables = Tables \{ start: ([0-9a-fx_]+), lists: \[[^]]*\], end: ([0-9a-fx_]+) \}", f.read())
+        self.assertEqual(mkflash.TABLES_IP22, tuple(int(g.replace("_", ""), 0) for g in m.groups()))
+        for sha, (lo, hi) in (("PROM_SHA256", mkflash.TABLES), ("PROM_SHA256_IP22", mkflash.TABLES_IP22)):
+            span = (bytes(range(251)) * 40)[:hi - lo]
+            prom = bytearray(b"\xff" * mkflash.FLASH_BYTES)
+            prom[lo:hi] = span
+            prom[0x100] = 0x5a
+            old = getattr(mkflash, sha)
+            setattr(mkflash, sha, hashlib.sha256(prom).hexdigest())
+            try:
+                self.assertEqual(mkflash.span_of(bytes(prom)), (lo, hi))
+                self.assertEqual(mkflash.tables(bytes(prom)), span)
+                prom[0x100] = 0
+                with self.assertRaises(ValueError):
+                    mkflash.tables(bytes(prom))
+            finally:
+                setattr(mkflash, sha, old)
+            img = mkflash.image(elf((mkflash.RESET_VECTOR, b"\0" * 16)), b"x" * 100, span, lo)
+            self.assertEqual(img[lo:hi], span)
+            self.assertEqual(set(img[hi:]), {0xff})
+            self.assertEqual(set(img[mkflash.BLOB_FLASH + layerslot.SLOT_PAGE + 100:lo]), {0xff})
+            self.assertEqual(mkflash.image(elf((mkflash.RESET_VECTOR, b"\0" * 16)), b"x" * 100)[lo:hi], b"\xff" * len(span))
+
+    @unittest.skipUnless(os.environ.get("IP22PROM_PAYLOAD"), "needs the user's IP22 Rev E image")
+    def test_the_rev_e_images_lists_resolve_to_records_inside_its_span(self):
+        with open(os.environ["IP22PROM_PAYLOAD"], "rb") as f:
+            prom = f.read()
+        lo, hi = mkflash.span_of(prom)
+        self.assertEqual((lo, hi), mkflash.TABLES_IP22)
+        n = "ip22/prom/src/newport.rs"
+        with open(os.path.join(ROOT, n)) as f:
+            lists = re.search(r"INDIGO2_TABLES: Tables = Tables \{ start: [0-9a-fx_]+, lists: \[([^]]*)\]", f.read())[1]
+        for at in (int(x.replace("_", ""), 0) for x in lists.split(",")):
+            for i in range(6):
+                (ptr,) = struct.unpack_from(">I", prom, at + 4 * i)
+                self.assertTrue(0x9fc0_0000 + lo <= ptr < 0x9fc0_0000 + hi, (hex(at), i, hex(ptr)))
+
+    def test_a_span_is_not_taken_for_the_other_boards_offsets(self):
+        span = b"\0" * (mkflash.TABLES[1] - mkflash.TABLES[0])
+        with self.assertRaises(ValueError):
+            mkflash.image(elf((mkflash.RESET_VECTOR, b"\0")), b"x", span, mkflash.TABLES_IP22[0])
+
+    def test_a_layer_that_reaches_the_tables_is_refused(self):
+        lo, hi = mkflash.TABLES_IP22
+        with self.assertRaises(ValueError):
+            mkflash.image(elf((mkflash.RESET_VECTOR, b"\0")), b"x" * (lo - mkflash.BLOB_FLASH - layerslot.SLOT_PAGE + 1), b"\0" * (hi - lo), lo)
 
     def test_a_tables_span_of_the_wrong_size_is_refused_and_the_biggest_layer_stops_short_of_it(self):
         with self.assertRaises(ValueError):
             mkflash.image(elf((mkflash.RESET_VECTOR, b"\0")), b"x", b"\0" * 16)
-        self.assertLessEqual(mkflash.BLOB_FLASH + layerslot.SLOT_PAGE + mkflash.LAYER_MAX, mkflash.TABLES[0])
+        self.assertLessEqual(mkflash.BLOB_FLASH + layerslot.SLOT_PAGE + mkflash.LAYER_MAX, min(mkflash.TABLES[0], mkflash.TABLES_IP22[0]))
 
 if __name__ == "__main__":
     unittest.main()

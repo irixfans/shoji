@@ -12,7 +12,7 @@ pub use ds1386::RTC;
 /// 8-bit devices: a word access to these is a bug (design section 3).
 pub const BYTE_DEVICES: [(u32, u32); 4] = [
     (HPC3 + 0x44000, 8),
-    (HPC3 + 0x4c000, 8),
+    (HPC3 + 0x48000, 8),
     (HPC3 + 0x54000, 0x100),
     (INT2, 0xc00),
 ];

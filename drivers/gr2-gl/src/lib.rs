@@ -12,7 +12,7 @@ use gl_core::icd::{HeadInfo, ProcessHeap};
 static HEAP: ProcessHeap = ProcessHeap;
 
 #[no_mangle]
-pub static GL_HEAD: HeadInfo = HeadInfo { vendor: "Origami", renderer: "Origami Express CPU frames (gr2gl)", driver_version: 1 };
+pub static GL_HEAD: HeadInfo = HeadInfo { vendor: "Origami", renderer: "Origami Express CPU frames (gr2gl)", driver_version: 1, engine_frames: false };
 
 // What rustc's final link would add for `alloc`: the build stops at objects, so the two symbols are defined here under
 // the names the pinned nightly mangles them to (a toolchain bump shows as two undefined externals at link time).

@@ -18,8 +18,11 @@ on a root port is released to a companion with the port-owner bit, so `usbohci.s
 
 **Order.** `usbohci.sys` must start first: it clears an EHCI function's CONFIGFLAG so its own controllers own the ports
 while they start, and this driver then sets the flag again. Started the other way round, `usbohci.sys` would clear the flag
-under a running EHCI and every port would go to the companions, leaving this driver a bus with nothing on it. The service
-installation (a later change) has to make `usbehci` depend on `usbohci`. Setting the flag takes every port from the
+under a running EHCI and every port would go to the companions, leaving this driver a bus with nothing on it. The I/O manager
+starts system drivers by their group's place in `ServiceGroupOrder` (`Base`, `Pointer Port`, `Keyboard Port`, `Pointer Class`,
+`Keyboard Class`) and not by `DependOnService`, so `oemsetup.inf` puts this service in `Keyboard Port` and the Onyx 350's Setup
+leaves `usbohci` in the `Pointer Port` group text mode gives it. (With `usbehci` in `Base` and a `DependOnService` on `usbohci`
+the boot log of `onyx350-usb` showed this driver ready first and `usbohci` then clearing its flag.) Setting the flag takes every port from the
 companions for the length of a root port scan, so a keyboard `usbohci.sys` already bound drops off and comes back when
 its port is released; `usbohci.sys` should find it again through its connection-change poll (not run).
 
@@ -32,7 +35,7 @@ hubs on the bus; either queues one system work item that rescans. `DriverUnload`
 holds a port device open.
 
 **Unsure.** Nothing here has run in a guest or on hardware. Whether the stock PROM sets CONFIGFLAG or holds the controller
-through the legacy semaphore and the part's EHCI revision are unknown. The 256-byte BAR and HCCPARAMS `0x0000e806` are inferred. The configuration dword write for
+through the legacy semaphore and the part's EHCI revision are unknown. The 256-byte BAR and HCCPARAMS `0x0000e806` are established for the NEC part by its user's manual (`crates/ehci/README.md`). The configuration dword write for
 the semaphore reads the whole space and writes back the bytes up to it with the status word zero, because NT 4.0's
 `HalSetBusData` writes from offset 0 (software expectation). Four interrupt pipes and 16 devices per bus, four HID
 interfaces per controller. No bulk, so no mass storage.

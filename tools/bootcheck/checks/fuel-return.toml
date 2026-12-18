@@ -1,0 +1,154 @@
+name = "fuel-return"
+about = """The Fuel (QEMU fuel, one processor, 512 MiB), reached through SGI's stock IP35 PROM 6.210 and the chain loader as in fuel-prom-desktop, and back: NT's way to IRIX, the Origin 300's way as origin300-return has it. The first boot logs on (Ctrl+Alt+Delete and Enter typed on the IOC3's PS/2 keyboard), and a Run value starts a batch file (`OSTYPE.BAT` on the system volume) that creates `\\SystemRoot\\ostype.done` and runs `os_type.exe irix /y /stage`, the Win32 console program built from tools/os-type-nt. It sets os_type=irix and OSMODE=irix through ntdll's system-environment calls and restarts through the shutdown call; its lines are appended to `D:\\OSTYPE.LOG`, which the check reads off the disk after the run. The HAL sees OSMODE=irix at the restart, has no other processor to stop, runs the stage's way back (flash sector 0 rewritten from the stock copy the shim's install kept, from memory NT leaves alone), puts the XBridge heads back and resets the node: SGI's PROM must reach its menu again. The way to IRIX is shown, not only left: at that menu `boot -f dksc(0,3,0)/unix` boots the published IRIX 6.5.30 image `ip35-uber-48e7ad79` from SCSI id 3 of the onboard bus (the NT disk is id 1, the shim's boot disk id 2), attached behind a snapshot overlay so the image is never written (`tools/bootcheck/irix-disk.sh`; `IRIX_DISKS` names its directory). The kernel takes its root from the PROM's `root` variable, which defaults to SCSI id 1 and is the NT disk here, so the check sets `root` to `dks0d3s0` first (the first run, without it, printed "Root device ... target/1 ... not available" and reset). The check waits for the login prompt, resets the machine and `boot -f dksc(0,2,8)shim commit` brings NT back: the stage runs again with a fresh environment (OSMODE absent), the logon keys are typed again and the batch file finds its marker file, so the machine is left alone and the desktop, the Start button's click and the facts file are reached. No stock Microsoft file is replaced. Passed on 2026-12-18, one run on QEMU `cf00f64c5de` (the run made the `fuel-setup` disk it boots). The disk is the one fuel-setup made, as fuel-prom-desktop boots it, and the screen crops are its 640 x 480 ones."""
+run = "IP35PROM_PAYLOAD=.../ip35prom.payload.bin QEMU=.../qemu-system-mips64 IRIX_DISKS=.../dir tools/bootcheck/boot fuel-return"
+
+[[marker]]
+re = 'shim: sector 0 rewritten with the dual-order block and the stub; the mode word is still big-endian'
+
+[[marker]]
+re = 'shim: record and layer written to the flash tail'
+
+[[marker]]
+re = 'shim: mode word bit 15 cleared'
+
+[[marker]]
+re = 'entered from the boot block: record for IP35'
+
+[[marker]]
+re = 'RAM 256 MiB from the PROM.s memory configuration \(its top answers\)'
+
+[[marker]]
+re = 'board Fuel \(IP34\), CPU R14000, RAM 256 MiB'
+
+[[marker]]
+re = 'Sindows HAL \(IP35\): Bedrock 0x2c11006c, XBridge 0x2d002049 at widget 14, nasid 0, cpu A, Count [0-9]+ Hz'
+
+[[marker]]
+re = 'Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381'
+
+[[marker]]
+re = '1 System Processor \['
+
+# the first boot logs on and the Run value's batch file finds no marker file: os_type.exe sets os_type and OSMODE (the stage's page) and restarts.
+# Its lines are in D:\OSTYPE.LOG, read after the run; the second boot's batch file leaves the machine alone, so the log ends at the restart
+[[blob]]
+name = "ostype"
+re = 'os_type was \w+\s+os_type set irix, status 00000000\s+os_type reads back irix\s+OSMODE set irix, status 00000000\s+restarting\s*$'
+
+# NT's restart reaches the HAL, which rewrites sector 0 and resets the node
+[[marker]]
+re = 'HAL: OSMODE irix: restarting in IRIX'
+
+[[marker]]
+re = 'HAL: return to IRIX: rewriting sector 0 from the stock copy'
+
+[[marker]]
+re = 'HAL: return to IRIX: sector 0 rewritten, big-endian, block kept; resetting the node'
+
+# SGI's PROM comes up on the rewritten sector 0
+[[marker]]
+re = 'Option\?'
+
+# `boot -f dksc(0,3,0)/unix` lands in IRIX: the published ip35 image (IRIX_DISKS) on the onboard bus, behind a snapshot overlay, so the image is never written, to its login prompt. The machine is then reset and the shim's commit runs
+[[marker]]
+re = 'IRIX Release 6\.5'
+
+[[marker]]
+re = 'login:'
+
+[[marker]]
+re = 'shim: record and layer written to the flash tail'
+
+[[marker]]
+re = 'shim: mode word bit 15 cleared'
+
+[[marker]]
+re = 'entered from the boot block: record for IP35'
+
+[[marker]]
+re = 'Sindows HAL \(IP35\): Bedrock 0x2c11006c, XBridge 0x2d002049 at widget 14, nasid 0, cpu A, Count [0-9]+ Hz'
+
+[[marker]]
+re = 'Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381'
+
+[[marker]]
+re = '1 System Processor \['
+
+# the second boot: the keyboard comes up, and the batch file finds its marker file and leaves the machine alone, so the logon below is reached
+[[marker]]
+re = 'ioc3kbd: keyboard reset replies 00aafa02'
+
+[[marker]]
+re = 'ioc3kbd: mouse reset replies 00aafa03'
+
+[[marker]]
+re = 'ioc3kbd: ready'
+
+# the Logon Information dialog, reached by Ctrl+Alt+Delete typed on the IOC3's PS/2 keyboard
+[[screen]]
+shot = "logon-dialog"
+crop = [128, 90, 385, 100]
+sha256 = "3c5d8361c289191c686795e315b61c2d53501e453d8e06947f1aaeb6be94da9c"
+
+# the taskbar's Start button, drawn once Enter has logged on
+[[screen]]
+shot = "desktop"
+crop = [0, 452, 58, 28]
+sha256 = "1c52c4c0c3e44327f5daafacf1457892ed2164d3d9040bec8109c771360df930"
+
+# the Begin Logon box, up before Ctrl+Alt+Delete: boot waits for it
+[begin_logon]
+crop = [160, 125, 320, 110]
+sha256 = "e3c5d1fc2b670a651b33f8b6cd7041f5a32e4f2f22df46966f1d7b4d4926e721"
+
+# The PS/2 mouse, as origin200-prom-desktop moves it, on this 640 x 480 console: no move over 100 counts but the first, which parks the pointer in the top
+# left corner; NT doubles a packet over 6 counts, so 10 counts right and 233 down put it on the Start button. The Setup disk keeps the Welcome box off, so
+# the Start menu opening is the click's proof. The last move starts above the taskbar, whose strip the screen test leaves out for the clock.
+[click]
+after = "desktop"
+moves = [[-600, -600], [10, 0], [0, 100], [0, 100], [0, 33]]
+
+# the Start menu opens above the button
+[[differs]]
+a = "next-tip-before"
+b = "next-tip-after"
+crop = [0, 330, 150, 110]
+
+# What System Properties and Windows NT Diagnostics showed, as the guest's own text (FACTS.TXT, tools/ntsetup/bench/facts.bat).
+# The machine's identifier
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\HARDWARE\DESCRIPTION\System'
+name = "Identifier"
+value = "SGI-IP35"
+
+# Processor 0's name (the stage's configuration tree names it)
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\HARDWARE\DESCRIPTION\System\CentralProcessor\0'
+name = "Identifier"
+value_re = 'MIPS-R14000'
+
+# NT counts 1 processor
+[[fact]]
+section = "set"
+re = '^NUMBER_OF_PROCESSORS=1$'
+
+# the 1 processor under HARDWARE\DESCRIPTION
+[[fact]]
+keys = 'hkey_local_machine\\hardware\\description\\system\\centralprocessor\\[0-9]+'
+count = 1
+
+# the build, the service pack and the kernel type
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+name = "CurrentBuildNumber"
+value = "1381"
+
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+name = "CSDVersion"
+value = 'Service Pack 1'
+
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+name = "CurrentType"
+value_re = '(MIPS )?Uniprocessor Free'

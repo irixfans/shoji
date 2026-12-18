@@ -30,6 +30,10 @@ impl TileMem for Mem {
         self.pool.store(off, bytes, v)
     }
 
+    fn load(&mut self, off: usize, bytes: usize) -> u64 {
+        self.pool.load(off, bytes)
+    }
+
     fn writeback(&mut self, off: usize, len: usize) {
         let mut range = [off as u32, len as u32];
         let mut ret = 0u32;

@@ -877,8 +877,8 @@ mod board {
     const LOCAL: u64 = 0x9200_0000_0100_0000;
     /// Uncached node memory.
     const RAM: u64 = 0x9000_0000_0000_0000;
-    /// The boot flash through the node's local boot space, uncached, as `ostype.rs` reaches it.
-    const FLASH: u64 = 0x9000_0000_1000_0000;
+    /// The boot flash through the reset vector's window (kseg1), the one a little-endian CPU's flash lane (`hw::FLASH_LANE`) describes.
+    const FLASH: u64 = 0xffff_ffff_bfc0_0000;
     const MD_MEMORY_CONFIG: u64 = LOCAL + 0x20_0018;
     const NI_STATUS_REV_ID: u64 = LOCAL + 0x60_0000;
     const CPU_NUM: u64 = 0x20;

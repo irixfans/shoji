@@ -1,0 +1,93 @@
+name = "octane-prom-memory"
+about = """Octane (QEMU octane with 512 MiB as two 256 MiB HEART banks: bank0-size and bank1-size) through the little-endian Octane PROM rebuild, as octane-prom-desktop but with a second bank. The PROM wraps both banks (bank 1 to physical 0x10000000), the saved-data record lists them and the layer reads 512 MiB. The model's XIO widget windows start at physical 0x10000000 and hide the wrapped RAM under them, so the layer offers NT the first 256 MiB less HEART's registers, 255 MiB, and says so; before it did, it offered the second bank as free memory and NT stopped 0x2E on a page-table page it took from there. The check asserts the layer's two lines, NT's own count (the kernel's banner and winmsd's physical memory total, both about 255 MiB and not the 512 MiB of the machine) and the desktop. Boots octane-vga-setup's disk. No pointer click and no clock step: those are octane-desktop's."""
+run = "tools/bootcheck/boot octane-prom-memory"
+
+[[marker]]
+re = 'entered from the PROM: layer [0-9]+ bytes, RAM 512 MiB from its bank descriptors'
+
+[[marker]]
+re = 'RAM from 256 MiB up lies under the widget windows: not offered'
+
+[[marker]]
+re = 'board Octane \(IP30\), CPU R10000, RAM 255 MiB'
+
+[[marker]]
+re = 'Octant HAL \(IP30\): HEART 0x[0-9a-f]{8}, Bridge 0x[0-9a-f]{8} at widget 15, Count [0-9]+ Hz'
+
+[[marker]]
+re = 'Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381'
+
+# the kernel's own count: 255 MB seen on both machines (HEART's registers take the last MiB of the first 256); 128 means a smaller machine, 511 or 512 means RAM from under the windows was offered
+[[marker]]
+re = '1 System Processor \[255 MB Memory\]'
+
+[[marker]]
+re = 'ioc3kbd: keyboard reset replies 00aafa02'
+
+[[marker]]
+re = 'ioc3kbd: mouse reset replies 00aafa03'
+
+[[marker]]
+re = 'ioc3kbd: ready'
+
+# the Logon Information dialog: title bar, prompt and user name; the password field is left out because its caret blinks
+[[screen]]
+shot = "logon-dialog"
+crop = [208, 128, 384, 100]
+sha256 = "692e111f634c65d09756e8e62c01c075065c08d35816468c06e7484e1a9314db"
+
+# the taskbar's Start button, drawn once the desktop is up
+[[screen]]
+shot = "desktop"
+crop = [0, 572, 58, 28]
+sha256 = "232697a25424cfe697671de9299fdcf3fed99a1cfc219acfec1abfbe691c36df"
+
+# the Begin Logon box, up before Ctrl+Alt+Delete: boot waits for it
+[begin_logon]
+crop = [236, 160, 326, 120]
+sha256 = "ade5cf00b09a91860c14dadae0c317e16b86ff715ce7bb2289f8392a8ec369d2"
+
+# What System Properties and Windows NT Diagnostics showed, as the guest's own text (FACTS.TXT, tools/ntsetup/bench/facts.bat).
+# The machine's identifier
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\HARDWARE\DESCRIPTION\System'
+name = "Identifier"
+value = "SGI-IP30"
+
+# Processor 0's name (the stage's configuration tree names it)
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\HARDWARE\DESCRIPTION\System\CentralProcessor\0'
+name = "Identifier"
+value_re = 'MIPS-R10000'
+
+# NT counts 1 processor
+[[fact]]
+section = "set"
+re = '^NUMBER_OF_PROCESSORS=1$'
+
+# the 1 processor under HARDWARE\DESCRIPTION
+[[fact]]
+keys = 'hkey_local_machine\\hardware\\description\\system\\centralprocessor\\[0-9]+'
+count = 1
+
+# the build, the service pack and the kernel type
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+name = "CurrentBuildNumber"
+value = "1381"
+
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+name = "CSDVersion"
+value = 'Service Pack 1'
+
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+name = "CurrentType"
+value_re = '(MIPS )?Uniprocessor Free'
+
+# NT's physical memory total, as winmsd's Memory Report reads it: 262,144 seen, the 256 MiB the layer described (its carve for HEART's registers included).
+# The machine's 512 MiB would read 524,288.
+[[fact]]
+section = "winmsd"
+re = '^Physical Memory \(K\)\n   Total: 262,144$'

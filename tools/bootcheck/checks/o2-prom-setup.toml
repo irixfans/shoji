@@ -49,6 +49,13 @@ shot = "desktop"
 crop = [0, 997, 58, 27]
 sha256 = "9dd29190eb2986ca434ebd28df85dc8e0c327ed38a2745f28c71b8a2c5619624"
 
+# the first-logon Welcome box's heading: the box is up before Explorer starts the Run values, so the host waits for it before it closes it by key
+# measured at 1280 x 1024 and 8 bits on the screen o2-setup stopped at (the title bar is left out: it is only active until another window takes the focus)
+[[proof]]
+name = "welcome"
+crop = [412, 358, 316, 32]
+sha256 = "fa504bb76c7c4f1d3b5bd8a9d33a59bebf85ab7a2bb122eb03bc3bd9137f4785"
+
 # the Begin Logon box, up before Ctrl+Alt+Delete: boot waits for it
 # measured at 1280 x 1024 on this stack by o2-gdi-scene-8 (the same crop and hash)
 [begin_logon]

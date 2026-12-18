@@ -1,0 +1,9 @@
+; Registers the InfiniteReality OpenGL ICD for opengl32, which finds it by the display driver's name. Run from cmdlines.txt.
+[Version]
+Signature = "$Windows NT$"
+
+[DefaultInstall]
+AddReg = Icd.AddReg
+
+[Icd.AddReg]
+HKLM,"SOFTWARE\Microsoft\Windows NT\CurrentVersion\OpenGLDrivers","kona",0,"konagl"

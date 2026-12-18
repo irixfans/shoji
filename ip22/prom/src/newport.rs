@@ -1,5 +1,5 @@
 //! Newport from cold start to a lit screen, in the order of the newport repository's `platforms/newport/prom-bringup.md` at f5968138.
-//! Timing records are read from flash, where `mkflash.py` copies them from the user's IP24 image; each failure is one console line.
+//! Timing records are read from flash, where `mkflash.py` copies them from the user's IP24 or IP22 image; each failure is one console line.
 #![allow(dead_code)]
 
 /// MC registers at the even word a little-endian CPU uses (see `mcinit::reg`).
@@ -52,8 +52,13 @@ mod rex {
     pub const BACK_BUSY: u32 = 1 << 4;
 }
 
-/// REX3 CONFIG's start value: the VRAM refresh count (step 6).
+/// REX3 CONFIG's start value: the VRAM refresh count (step 6). An Indigo2 sets EXTREGXCVR (bit 2) and bits 15:14 (step 7).
 const CONFIG: u32 = 0x0002_0000;
+const CONFIG_INDIGO2: u32 = ((CONFIG | 4) & !0x1_c000) | 0xc000;
+/// The Indigo2's `PORT_CONFIG` byte (INT2 + 0x1c, 0x1fbd901f for a big-endian CPU) bits for the graphics slot: its board reset and, with
+/// the second slot's, the retrace latch clears. All active low (chips `graphics-reset-and-retrace-latch.md`).
+const PCON_SG_RESET_N: u8 = 0x02;
+const PCON_CLR_RETRACE_N: u8 = 0x18;
 /// What XSTART reads after XSTARTI is written 0x12348765, if a REX3 is there (step 13).
 const PROBE_WRITE: u32 = 0x1234_8765;
 const PROBE_READ: u32 = 0x043b_2800;
@@ -70,6 +75,8 @@ mod dcbmode {
     pub const BT_FORMAT: u32 = 0x0084_63d1;
     pub const BT_SETUP: u32 = 0x0084_63e1;
     pub const CLOCK_CHIP: u32 = 0x0084_4581;
+    /// The Indigo2's board register, display-bus address 10, one byte (steps 7 and 18).
+    pub const BOARD: u32 = 0x0084_4501;
     pub const CMAP0_REV: u32 = 0x0084_8161;
     pub const CMAP1_REV: u32 = 0x0084_81e1;
     pub const CMAP0_STATUS: u32 = 0x0084_8141;
@@ -99,11 +106,23 @@ pub const LISTS: [u32; 3] = [0x7_7abc, 0x7_7ad8, 0x7_7af4];
 pub const TABLES_END: u32 = 0x7_7b50;
 const RECORD_BYTES: u32 = 0x24;
 
+/// Where a board's timing blocks, lists and base list lie in the flash.
+#[derive(Clone, Copy)]
+pub struct Tables {
+    pub start: u32,
+    pub lists: [u32; 3],
+    pub end: u32,
+}
+
+pub const INDY_TABLES: Tables = Tables { start: TABLES_START, lists: LISTS, end: TABLES_END };
+/// The IP22 5.3 Rev E image's, which holds 17 records in three lists of six pointers 0x18 bytes apart (the page's "IP22 Rev E against
+/// IP24 Rev B10"); the span ends at the base list's first word.
+pub const INDIGO2_TABLES: Tables = Tables { start: 0x7_1370, lists: [0x7_2f80, 0x7_2f98, 0x7_2fb0], end: 0x7_2fc8 };
+
 /// Why the board was left alone or half set up.
 #[derive(Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(test, derive(Debug))]
 pub enum Skip {
-    Indigo2,
     /// No REX3 answered at the first board's address.
     Absent,
     /// The two byte-lane readings of the display bus both stuck or neither did.
@@ -133,6 +152,9 @@ pub trait Hw {
     fn mc_write(&mut self, off: u32, v: u32);
     /// The IOC's system ID byte at 0xbfbd9858; bit 0 set is an Indigo2 (step 4).
     fn ioc_id(&mut self) -> u8;
+    /// The Indigo2's `PORT_CONFIG` byte.
+    fn port_config(&mut self) -> u8;
+    fn set_port_config(&mut self, v: u8);
     /// A 32-bit access to the first REX3 (physical 0x1f0f0000), offset in bytes.
     fn rex_read(&mut self, off: u32) -> u32;
     fn rex_write(&mut self, off: u32, v: u32);
@@ -174,9 +196,20 @@ pub const fn list_for(board_rev: u32, bt445_rev: u32) -> usize {
     }
 }
 
+/// The Indigo2's board revision from the display-bus board register's bits 7:5 (step 18): 7 is revision 1, 0 is revision 2 and the
+/// other values stand. Unknown: what the six other values mean.
+pub const fn indigo2_board_rev(raw: u32) -> u32 {
+    match raw {
+        7 => 1,
+        0 => 2,
+        r => r,
+    }
+}
+
 /// The list entry for a monitor ID (0 1024x768 at 70 Hz, 1 at 60, 2 1280x1024 at 60, 3 at 72, 4 at 76). Flat panels (0x82, 0x83)
-/// are refused: their transfers are unknown.
-pub const fn entry_for(id: u32, board_rev: u32, monitor: Option<u8>) -> Result<usize, Skip> {
+/// are refused: their transfers are unknown. An ID in the default group gives 1280 x 1024 at 60 Hz on an Indigo2, which never reads
+/// `monitor`, and 1024 x 768 at 60 Hz on an Indy unless `monitor` says otherwise.
+pub const fn entry_for(id: u32, board_rev: u32, monitor: Option<u8>, indigo2: bool) -> Result<usize, Skip> {
     // Index 4 is replaced by 3 on a board below revision 4.
     let fast = if board_rev < 4 { 3 } else { 4 };
     Ok(match id {
@@ -185,6 +218,7 @@ pub const fn entry_for(id: u32, board_rev: u32, monitor: Option<u8>) -> Result<u
         10 | 12 | 13 => 2,
         9 => 3,
         1 | 2 | 11 => fast,
+        _ if indigo2 => 2,
         _ => match monitor {
             Some(b'h' | b'H') => 2,
             Some(b'S') => fast,
@@ -219,12 +253,12 @@ const fn flash_ptr(p: u32, lo: u32, hi: u32) -> Option<u32> {
 // No `memcpy` in the PROM build: inline so the record and result never move through memory.
 /// The timing record at flash offset `rec` (0x24 bytes, big-endian); erased flash or a bad table pointer yields None.
 #[inline(always)]
-fn parse<H: Hw>(h: &mut H, rec: u32) -> Option<Timing> {
+fn parse<H: Hw>(h: &mut H, t: &Tables, rec: u32) -> Option<Timing> {
     let w32 = |h: &mut H, o: u32| (0..4).fold(0u32, |a, i| a << 8 | u32::from(h.flash_byte(rec + o + i)));
     let w16 = |h: &mut H, o: u32| u32::from(be16(h, rec + o));
-    let table = |h: &mut H, o: u32, len: u32| flash_ptr(w32(h, o), TABLES_START, LISTS[0]).filter(|off| off + len <= LISTS[0]);
+    let table = |h: &mut H, o: u32, len: u32| flash_ptr(w32(h, o), t.start, t.lists[0]).filter(|off| off + len <= t.lists[0]);
     let (frame_len, line_len) = (w16(h, 0x10), w16(h, 0x18));
-    let t = Timing {
+    let timing = Timing {
         flags: w32(h, 0),
         width: w16(h, 4),
         height: w16(h, 6),
@@ -237,15 +271,15 @@ fn parse<H: Hw>(h: &mut H, rec: u32) -> Option<Timing> {
         clock: table(h, 0x1c, 6)?,
         chip: table(h, 0x20, 7)?,
     };
-    (t.width != 0 && t.height != 0 && t.mhz != 0 && frame_len != 0 && line_len != 0).then_some(t)
+    (timing.width != 0 && timing.height != 0 && timing.mhz != 0 && frame_len != 0 && line_len != 0).then_some(timing)
 }
 
 #[inline(always)]
-fn read_timing<H: Hw>(h: &mut H, list: usize, entry: usize) -> Result<Timing, Skip> {
-    let at = LISTS[list] + 4 * entry as u32;
+fn read_timing<H: Hw>(h: &mut H, t: &Tables, list: usize, entry: usize) -> Result<Timing, Skip> {
+    let at = t.lists[list] + 4 * entry as u32;
     let ptr = (0..4).fold(0u32, |a, i| a << 8 | u32::from(h.flash_byte(at + i)));
-    let rec = flash_ptr(ptr, TABLES_START, LISTS[0] - RECORD_BYTES + 1).ok_or(Skip::Tables)?;
-    parse(h, rec).ok_or(Skip::Tables)
+    let rec = flash_ptr(ptr, t.start, t.lists[0] - RECORD_BYTES + 1).ok_or(Skip::Tables)?;
+    parse(h, t, rec).ok_or(Skip::Tables)
 }
 
 fn be16<H: Hw>(h: &mut H, off: u32) -> u16 {
@@ -255,6 +289,8 @@ fn be16<H: Hw>(h: &mut H, off: u32) -> u16 {
 struct Newport<'a, H: Hw> {
     h: &'a mut H,
     lanes: Lanes,
+    /// What REX3's CONFIG is loaded with: the PROM's RAM shadow of it.
+    config: u32,
 }
 
 impl<H: Hw> Newport<'_, H> {
@@ -306,7 +342,7 @@ impl<H: Hw> Newport<'_, H> {
 
     /// Steps 11 to 13: CONFIG, a wait on STATUS (whose read the stock PROM makes here) and the XSTARTI test.
     fn probe_rex3(&mut self) -> bool {
-        self.set(rex::CONFIG, CONFIG);
+        self.set(rex::CONFIG, self.config);
         let mut n = 0;
         while self.get(rex::STATUS) & 1 << 3 != 0 {
             n += 1;
@@ -402,8 +438,7 @@ impl<H: Hw> Newport<'_, H> {
     }
 
     /// Steps 34 to 46: the Bt445 and the pixel clock, with VC2 held in soft reset.
-    fn clock(&mut self, t: &Timing, board_rev: u32) -> Result<(), Skip> {
-        let extra = if board_rev == 0 || board_rev >= 6 { 0x80 } else { 0 };
+    fn clock(&mut self, t: &Timing, extra: u32) -> Result<(), Skip> {
         // Unknown: what these Bt445 registers mean (the page has no data sheet), so each value is the stock PROM's.
         self.vc2(0x1f, 0);
         self.bt(dcbmode::BT_CTRL, 6, 0x40);
@@ -509,7 +544,7 @@ impl<H: Hw> Newport<'_, H> {
         let w = self.get(rex::HOSTRW0 | rex::GO);
         let back = self.lanes.word(w);
         self.gfx_idle()?;
-        self.set(rex::CONFIG, CONFIG);
+        self.set(rex::CONFIG, self.config);
         Ok(if back & 0x0fff_0fff == 0x0abc_0def { 24 } else { 8 })
     }
 
@@ -665,44 +700,94 @@ fn reset_pulse<H: Hw>(h: &mut H) {
     h.mc_read(mc::CPUCTRL0);
 }
 
-/// The whole sequence for the board at the first REX3 address. `monitor` is the PROM's `monitor` variable's first character, which
-/// this PROM has no way to read yet.
+/// The Indigo2 slot's reset line, pulsed low for `low_us` and released: a read-modify-write of one `PORT_CONFIG` bit (chips
+/// `graphics-reset-and-retrace-latch.md`; the PROM's delays are in the unit its routine's arithmetic suggests, inferred microseconds).
+fn slot_reset<H: Hw>(n: &mut Newport<'_, H>) {
+    let v = n.h.port_config();
+    n.h.set_port_config(v & !PCON_SG_RESET_N);
+    n.delay(5);
+    let v = n.h.port_config();
+    n.h.set_port_config(v | PCON_SG_RESET_N);
+}
+
+/// Before the board is probed, the PROM clears the retrace latch of both slots with one low and high pair, on a board whose system ID
+/// bits 7:5 are not 001, which asks for the discrete interrupt controller (`0xbfc1a810`; which retail boards read 001 is unknown).
+fn clear_retrace_latch<H: Hw>(h: &mut H, sysid: u8) {
+    if sysid >> 5 == 1 {
+        return;
+    }
+    let v = h.port_config();
+    h.set_port_config(v & !PCON_CLR_RETRACE_N);
+    let v = h.port_config();
+    h.set_port_config(v | PCON_CLR_RETRACE_N);
+}
+
+/// The whole sequence for the board at the first REX3 address. `monitor` is the PROM's `monitor` variable's first character, which an
+/// Indigo2's PROM does not read. An Indigo2 differs in four places (the page's "IP22 Rev E against IP24 Rev B10" and steps 7, 18, 19, 23
+/// and 39): the slot reset through `PORT_CONFIG`, REX3's CONFIG, the board register at display-bus address 10 that gives the board
+/// revision, and the timing tables of its own image.
 #[inline(always)]
 pub fn bring_up<H: Hw>(h: &mut H, monitor: Option<u8>) -> Result<Done, Skip> {
     reset_pulse(h);
-    if h.ioc_id() & 1 != 0 {
-        return Err(Skip::Indigo2);
+    let sysid = h.ioc_id();
+    let indigo2 = sysid & 1 != 0;
+    let tables = if indigo2 { &INDIGO2_TABLES } else { &INDY_TABLES };
+    let mut n = Newport { h, lanes: Lanes::Fixed, config: if indigo2 { CONFIG_INDIGO2 } else { CONFIG } };
+    if indigo2 {
+        slot_reset(&mut n);
+        clear_retrace_latch(n.h, sysid);
     }
-    let arb = h.mc_read(mc::GIO64_ARB);
-    h.mc_write(mc::GIO64_ARB, arb & !ARB_WIDTH);
-    let mut n = Newport { h, lanes: Lanes::Fixed };
+    let arb = n.h.mc_read(mc::GIO64_ARB);
+    n.h.mc_write(mc::GIO64_ARB, arb & !ARB_WIDTH);
     if !n.probe_rex3() {
         n.h.mc_write(mc::GIO64_ARB, arb);
         return Err(Skip::Absent);
     }
     n.lanes = n.probe_lanes()?;
 
+    // On an Indigo2, the per-board entry: the slot reset again, then the board register read for its bits 7:5, written 4 and, after a
+    // wait, 7.
+    let indigo2_rev = if indigo2 {
+        slot_reset(&mut n);
+        n.delay(20_000);
+        let raw = n.dcb_read(dcbmode::BOARD) >> 29 & 7;
+        n.dcb_write(dcbmode::BOARD, 4 << 24);
+        n.delay(10_000);
+        n.dcb_write(dcbmode::BOARD, 7 << 24);
+        Some(raw)
+    } else {
+        None
+    };
+
     // Steps 15 to 22: the board, its depth bit and its monitor.
     n.back_idle()?;
     let bt_rev = n.bt_read(1) >> 4;
     n.back_idle()?;
     let cmap0 = n.dcb_read(dcbmode::CMAP0_REV) >> 24;
-    let board_rev = cmap0 >> 4 & 7;
+    let board_rev = match indigo2_rev {
+        Some(raw) => indigo2_board_rev(raw),
+        None => cmap0 >> 4 & 7,
+    };
     n.back_idle()?;
     let cmap1 = n.dcb_read(dcbmode::CMAP1_REV) >> 24;
     let id = cmap1 >> 4 & 0xf;
     let cmap_rev = (cmap0 & 7).min(cmap1 & 7);
-    let t = read_timing(n.h, list_for(board_rev, bt_rev), entry_for(id, board_rev, monitor)?)?;
-    let mut planes = if board_rev >= 2 { if cmap0 & 0x80 != 0 { 8 } else { 24 } } else { 0 };
+    let t = read_timing(n.h, tables, list_for(board_rev, bt_rev), entry_for(id, board_rev, monitor, indigo2)?)?;
+    // An Indigo2's depth always comes from the probe; an Indy board of revision 2 or later says it in its colour map.
+    let mut planes = if !indigo2 && board_rev >= 2 { if cmap0 & 0x80 != 0 { 8 } else { 24 } } else { 0 };
     let k = (t.flags & 0xe0) >> 4;
 
     // Steps 23 to 25, then 29 to 46.
     n.delay(100_000);
-    let word = 5 | if board_rev == 0 || board_rev >= 6 { 0x80 } else { 0 };
+    let clock_bit = match indigo2_rev {
+        Some(raw) => raw == 7,
+        None => board_rev == 0 || board_rev >= 6,
+    };
+    let word = 5 | if clock_bit { 0x80 } else { 0 };
     n.bt(dcbmode::BT_SETUP, 7, word);
     n.vc2(0x1f, 1);
     n.vc2(0x10, 0);
-    n.clock(&t, board_rev)?;
+    n.clock(&t, if clock_bit { 0x80 } else { 0 })?;
     n.vc2_tables(&t, k)?;
     if planes == 0 {
         planes = n.depth_probe()?;
@@ -719,8 +804,8 @@ pub fn bring_up<H: Hw>(h: &mut H, monitor: Option<u8>) -> Result<Done, Skip> {
 }
 
 /// Brings the board up and says what happened on the console.
-pub fn init<H: Hw>(h: &mut H) {
-    match bring_up(h, None) {
+pub fn init<H: Hw>(h: &mut H, monitor: Option<u8>) {
+    match bring_up(h, monitor) {
         Ok(d) => {
             h.say("\nNewport: monitor ID ");
             h.say_dec(d.id);
@@ -734,10 +819,9 @@ pub fn init<H: Hw>(h: &mut H) {
             h.say_dec(d.planes);
             h.say(" planes\n");
         }
-        Err(Skip::Indigo2) => h.say("\nNewport: an Indigo2's board sequence is not built, video not set up\n"),
         Err(Skip::Absent) => h.say("\nNewport: no REX3 at the first board's address, video not set up\n"),
         Err(Skip::Lanes) => h.say("\nNewport: the display bus's byte lanes are not known, video not set up\n"),
-        Err(Skip::Tables) => h.say("\nNewport: no timing tables in the flash (mkflash.py takes them from the IP24 PROM image), video not set up\n"),
+        Err(Skip::Tables) => h.say("\nNewport: no timing tables in the flash (mkflash.py takes them from the stock PROM image), video not set up\n"),
         Err(Skip::Panel(id)) => {
             h.say("\nNewport: flat panel, monitor ID ");
             h.say_hex(u32::from(id));
@@ -763,6 +847,8 @@ mod tests {
     struct Flash {
         bytes: BTreeMap<u32, u8>,
         say: String,
+        tables: Tables,
+        entries: usize,
     }
 
     /// The record tag of list `l` (0 A, 1 B, 2 C) entry `e`: 100 + 10 l + e, but the panel entries of A and B are the same record.
@@ -772,11 +858,20 @@ mod tests {
 
     impl Flash {
         fn new() -> Flash {
-            let mut f = Flash { bytes: BTreeMap::new(), say: String::new() };
-            let mut at = TABLES_START;
+            Flash::with(INDY_TABLES, 7)
+        }
+
+        /// An Indigo2's: the same records in lists of six.
+        fn indigo2() -> Flash {
+            Flash::with(INDIGO2_TABLES, 6)
+        }
+
+        fn with(tables: Tables, entries: usize) -> Flash {
+            let mut f = Flash { bytes: BTreeMap::new(), say: String::new(), tables, entries };
+            let mut at = tables.start;
             let mut place = std::collections::BTreeMap::new();
             for l in 0..3 {
-                for e in 0..7 {
+                for e in 0..entries {
                     let t = tag(l, e);
                     if place.contains_key(&t) {
                         continue;
@@ -804,12 +899,12 @@ mod tests {
                     at = (at + 7) & !7;
                 }
             }
-            assert!(at <= LISTS[0], "the synthetic records fit before the lists");
+            assert!(at <= tables.lists[0], "the synthetic records fit before the lists");
             for l in 0..3 {
-                for e in 0..7 {
+                for e in 0..entries {
                     let p = 0x9fc0_0000 + place[&tag(l, e)];
                     for (i, b) in p.to_be_bytes().iter().enumerate() {
-                        f.bytes.insert(LISTS[l] + 4 * e as u32 + i as u32, *b);
+                        f.bytes.insert(tables.lists[l] + 4 * e as u32 + i as u32, *b);
                     }
                 }
             }
@@ -821,6 +916,8 @@ mod tests {
         fn mc_read(&mut self, _: u32) -> u32 { 0 }
         fn mc_write(&mut self, _: u32, _: u32) {}
         fn ioc_id(&mut self) -> u8 { 0 }
+        fn port_config(&mut self) -> u8 { 0 }
+        fn set_port_config(&mut self, _: u8) {}
         fn rex_read(&mut self, _: u32) -> u32 { 0 }
         fn rex_write(&mut self, _: u32, _: u32) {}
         fn flash_byte(&mut self, off: u32) -> u8 { *self.bytes.get(&off).unwrap_or(&0xff) }
@@ -832,7 +929,15 @@ mod tests {
     /// The record the page's rule picks for a board revision, Bt445 revision and monitor ID, as the list and entry it names.
     fn pick(board_rev: u32, bt445_rev: u32, id: u32, monitor: Option<u8>) -> Result<u32, Skip> {
         let mut f = Flash::new();
-        let t = read_timing(&mut f, list_for(board_rev, bt445_rev), entry_for(id, board_rev, monitor)?)?;
+        let t = read_timing(&mut f, &INDY_TABLES, list_for(board_rev, bt445_rev), entry_for(id, board_rev, monitor, false)?)?;
+        Ok(t.hz)
+    }
+
+    /// The same for an Indigo2 board, whose revision comes from the board register's bits 7:5 and whose PROM never reads `monitor`.
+    fn pick_indigo2(raw: u32, bt445_rev: u32, id: u32) -> Result<u32, Skip> {
+        let mut f = Flash::indigo2();
+        let board_rev = indigo2_board_rev(raw);
+        let t = read_timing(&mut f, &INDIGO2_TABLES, list_for(board_rev, bt445_rev), entry_for(id, board_rev, None, true)?)?;
         Ok(t.hz)
     }
 
@@ -887,7 +992,7 @@ mod tests {
     fn erased_flash_has_no_tables() {
         let mut f = Flash::new();
         f.bytes.clear();
-        assert_eq!(read_timing(&mut f, 0, 2), Err(Skip::Tables));
+        assert_eq!(read_timing(&mut f, &INDY_TABLES, 0, 2), Err(Skip::Tables));
     }
 
     #[test]
@@ -895,14 +1000,49 @@ mod tests {
         let mut f = Flash::new();
         // The list's entry 2 now points a few pages below the blocks.
         f.bytes.insert(LISTS[0] + 8 + 2, 0x4e);
-        assert_eq!(read_timing(&mut f, 0, 2), Err(Skip::Tables));
+        assert_eq!(read_timing(&mut f, &INDY_TABLES, 0, 2), Err(Skip::Tables));
     }
 
     #[test]
     fn a_record_is_read_as_the_page_lays_it_out() {
         let mut f = Flash::new();
-        let t = read_timing(&mut f, 1, 2).unwrap();
+        let t = read_timing(&mut f, &INDY_TABLES, 1, 2).unwrap();
         assert_eq!((t.flags, t.width, t.height, t.hz, t.mhz, t.frame_len, t.line_len), (0x40, 1280, 1024, 112, 100, 2, 2));
         assert!(t.frame >= TABLES_START && t.line > t.frame && t.chip > t.clock);
+    }
+
+    #[test]
+    fn an_indigo2s_board_revision_comes_from_its_board_register() {
+        assert_eq!([7, 0, 1, 2, 3, 6].map(indigo2_board_rev), [1, 2, 1, 2, 3, 6]);
+    }
+
+    #[test]
+    fn an_indigo2_defaults_to_1280_by_1024_at_60_hz_and_never_reads_monitor() {
+        // Raw 0 is revision 2, so list A, whatever the Bt445 revision; ID 0 is in the default group.
+        assert_eq!(pick_indigo2(0, 10, 0), Ok(A + 2));
+        assert_eq!(pick_indigo2(0, 10, 0xf), Ok(A + 2));
+        // The IDs with an entry of their own still pick it.
+        assert_eq!([6, 9, 1, 12].map(|id| pick_indigo2(0, 10, id)), [Ok(A), Ok(A + 3), Ok(A + 3), Ok(A + 2)]);
+        // The same ID on an Indy, with no `monitor`, is 1024 x 768 at 60 Hz.
+        assert_eq!(pick(2, 10, 0, None), Ok(A + 1));
+        // Revision 3 and up take lists B and C as on an Indy.
+        assert_eq!((pick_indigo2(3, 0, 0), pick_indigo2(4, 11, 0)), (Ok(B + 2), Ok(C + 2)));
+    }
+
+    #[test]
+    fn an_indigo2s_tables_are_the_rev_e_images_and_a_panel_is_refused() {
+        let mut f = Flash::indigo2();
+        assert!(INDIGO2_TABLES.start < INDIGO2_TABLES.lists[0] && INDIGO2_TABLES.lists[2] + 24 == INDIGO2_TABLES.end);
+        let t = read_timing(&mut f, &INDIGO2_TABLES, 1, 2).unwrap();
+        assert_eq!((t.hz, t.width), (112, 1280));
+        assert!(t.frame >= INDIGO2_TABLES.start && t.chip < INDIGO2_TABLES.lists[0]);
+        assert_eq!(pick_indigo2(0, 0, 0x82), Err(Skip::Panel(0x82)));
+        // An Indy's offsets read nothing of an Indigo2's flash.
+        assert_eq!(read_timing(&mut f, &INDY_TABLES, 0, 2), Err(Skip::Tables));
+    }
+
+    #[test]
+    fn an_indigo2s_config_shadow_is_the_pages_0x2c004() {
+        assert_eq!((CONFIG, CONFIG_INDIGO2), (0x2_0000, 0x2_c004));
     }
 }

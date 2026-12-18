@@ -14,33 +14,23 @@ use core::ffi::c_void;
 use core::mem::{size_of, MaybeUninit};
 use core::panic::PanicInfo;
 use core::ptr;
+use core::sync::atomic::{AtomicU32, Ordering};
 
 use hpc3::dma::{self, Desc};
 use hpc3::{Layout, Regs};
 use mmio::Block;
+use wd33c93::commonbuf::{self, BOUNCE_DUMP, BOUNCE_FULL, CHAIN_ALIGN};
 use wd33c93::controller::{Completion, Config, Controller, Dir, Failure, Irq, Request};
 use nt_bindings::scsiport as sp;
 
 mod abi;
 
-/// Physical windows the miniport maps, in access-range order: the WD33C93A
-/// and the HPC3 SCSI channel. GIO_MISC is the HAL's.
-const WINDOWS: [(u32, u32); 2] = [(0x1fbc_4000, 0x400), (0x1fb9_0000, 0x2000)];
-
-/// What the configuration tree and HAL provide through `HwContext`. The
-/// Windy HAL design owns these; DriverEntry fills in channel 0 of an Indy.
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct HalContext {
-    pub irq_level: u32,
-    pub irq_vector: u32,
-}
-
-const INDY: HalContext = HalContext { irq_level: 0, irq_vector: 1 };
+/// The channels `hw_find_adapter` has handed out, bit n for channel n.
+static CLAIMED: AtomicU32 = AtomicU32::new(0);
 
 /// Longest transfer one request may carry and the most physical breaks in
 /// it: 64 KiB is at most 17 page runs, plus the final descriptor.
-const MAX_TRANSFER: u32 = 64 * 1024;
+const MAX_TRANSFER: u32 = BOUNCE_FULL;
 const MAX_BREAKS: u32 = 17;
 const CHAIN_DESCS: usize = 64;
 /// The R4400SC's secondary line, the longest on an Indy: a read not aligned to it is bounced, since the CPU
@@ -48,15 +38,16 @@ const CHAIN_DESCS: usize = 64;
 const LINE: u32 = 128;
 
 /// The two register windows, mapped by ScsiPort. `Layout` offsets are from
-/// the HPC3 block, so the window is chosen by range and rebased.
+/// the HPC3 block, so the window is chosen by range and rebased onto the channel's own layout.
 struct NtBackend {
     chip: *mut u8,
     chan: *mut u8,
+    layout: Layout,
 }
 
 impl NtBackend {
     fn at(&self, off: u32) -> *mut u8 {
-        let (w, base) = if off >= 0x44000 { (self.chip, 0x44000) } else { (self.chan, 0x10000) };
+        let (w, base) = if off >= self.layout.wd { (self.chip, self.layout.wd) } else { (self.chan, self.layout.dma) };
         unsafe { w.add((off - base) as usize) }
     }
 }
@@ -89,6 +80,7 @@ pub struct DevExt {
     chain: *mut Desc,
     chain_phys: u32,
     bounce: *mut u8,
+    bounce_len: u32,
     bounced: bool,
     cur: *mut sp::SCSI_REQUEST_BLOCK,
 }
@@ -104,28 +96,33 @@ pub unsafe extern "C" fn DriverEntry(driver: *mut c_void, registry: *mut c_void)
     hw.HwFindAdapter = Some(hw_find_adapter);
     hw.HwResetBus = Some(hw_reset_bus);
     hw.DeviceExtensionSize = size_of::<DevExt>() as u32;
-    hw.NumberOfAccessRanges = WINDOWS.len() as u32;
+    hw.NumberOfAccessRanges = 2;
     hw.MapBuffers = 1;
     hw.NeedPhysicalAddresses = 1;
-    let mut ctx = INDY;
-    sp::ScsiPortInitialize(driver, registry, &mut hw, (&mut ctx as *mut HalContext).cast()) as i32
+    sp::ScsiPortInitialize(driver, registry, &mut hw, ptr::null_mut()) as i32
 }
 
 unsafe extern "C" fn hw_find_adapter(
     ext: sp::PVOID,
-    context: sp::PVOID,
+    _context: sp::PVOID,
     _bus_info: sp::PVOID,
     _args: sp::PCHAR,
     cfg: *mut sp::PORT_CONFIGURATION_INFORMATION,
     again: sp::PBOOLEAN,
 ) -> u32 {
     *again = 0;
-    let ctx = *(context as *const HalContext);
     let c = &mut *cfg;
     let ranges = (*c.AccessRanges).as_mut_ptr();
+    // The tree's range names the channel; with none, the first call is the Indy's one controller. Asking again lets a
+    // second node (the Indigo2's) be found; a call that has no channel left ends the scan.
+    let chip = if (*ranges).RangeLength == 0 { 0 } else { abi::low((*ranges).RangeStart) };
+    let Some(ch) = hpc3::scsi_channel_for(chip, CLAIMED.load(Ordering::Relaxed)) else { return sp::SP_RETURN_NOT_FOUND };
+    CLAIMED.fetch_or(1 << ch, Ordering::Relaxed);
+    let layout = Layout::SCSI[ch];
+    let windows = [(hpc3::PHYS + layout.wd, hpc3::SCSI_CHIP_LEN), (hpc3::PHYS + layout.dma, hpc3::SCSI_DMA_LEN)];
     let mut bases = [ptr::null_mut::<u8>(); 2];
-    for (i, &(start, len)) in WINDOWS.iter().enumerate() {
-        // the configuration tree's range wins; the Indy's fills a missing one
+    for (i, &(start, len)) in windows.iter().enumerate() {
+        // the configuration tree's range wins; a missing one is the channel's own
         let ar = &mut *ranges.add(i);
         if ar.RangeLength == 0 {
             ar.RangeStart = abi::phys(start);
@@ -137,8 +134,8 @@ unsafe extern "C" fn hw_find_adapter(
         }
         bases[i] = b.cast();
     }
-    c.BusInterruptLevel = ctx.irq_level;
-    c.BusInterruptVector = ctx.irq_vector;
+    c.BusInterruptLevel = 0;
+    c.BusInterruptVector = hpc3::SCSI_IRQ_BIT[ch];
     c.InterruptMode = sp::_KINTERRUPT_MODE_LevelSensitive;
     c.MaximumTransferLength = MAX_TRANSFER;
     c.NumberOfPhysicalBreaks = MAX_BREAKS;
@@ -152,25 +149,36 @@ unsafe extern "C" fn hw_find_adapter(
     c.MapBuffers = 1;
     c.NeedPhysicalAddresses = 1;
 
-    // the port sizes the adapter's common buffer from the fields above
-    let chain = sp::ScsiPortGetUncachedExtension(ext, cfg, (CHAIN_DESCS * size_of::<Desc>()) as u32 + MAX_TRANSFER);
-    if chain.is_null() {
+    // the port sizes the adapter's common buffer from the fields above; the crash dump's copy of ScsiPort has under 8 KiB, so a smaller bounce buffer is the second ask
+    let chain_bytes = (CHAIN_DESCS * size_of::<Desc>()) as u32;
+    let mut bounce_len = BOUNCE_FULL;
+    let mut area = sp::ScsiPortGetUncachedExtension(ext, cfg, chain_bytes + bounce_len + CHAIN_ALIGN);
+    if area.is_null() {
+        bounce_len = BOUNCE_DUMP;
+        area = sp::ScsiPortGetUncachedExtension(ext, cfg, chain_bytes + bounce_len + CHAIN_ALIGN);
+    }
+    if area.is_null() {
         return sp::SP_RETURN_ERROR;
     }
     let mut len = 0u32;
-    let pa = sp::ScsiPortGetPhysicalAddress(ext, ptr::null_mut(), chain, &mut len);
+    let pa = sp::ScsiPortGetPhysicalAddress(ext, ptr::null_mut(), area, &mut len);
     if abi::high(pa) != 0 {
         return sp::SP_RETURN_ERROR;
     }
+    // the crash dump's port starts the extension on 8 bytes; the HPC3's descriptors sit on 16
+    let pad = commonbuf::pad_to(abi::low(pa), CHAIN_ALIGN);
+    let chain = area.cast::<u8>().add(pad as usize).cast::<core::ffi::c_void>();
 
-    let regs = Regs::new(NtBackend { chip: bases[0], chan: bases[1] }, Layout::SCSI0);
+    let regs = Regs::new(NtBackend { chip: bases[0], chan: bases[1], layout }, layout);
     let d = &mut *(ext as *mut DevExt);
     d.ctl = MaybeUninit::new(Controller::new(regs, Config::INDY));
     d.chain = chain.cast();
-    d.chain_phys = abi::low(pa);
+    d.chain_phys = abi::low(pa) + pad;
     d.bounce = chain.cast::<u8>().add(CHAIN_DESCS * size_of::<Desc>());
+    d.bounce_len = bounce_len;
     d.bounced = false;
     d.cur = ptr::null_mut();
+    *again = 1;
     sp::SP_RETURN_FOUND
 }
 
@@ -209,7 +217,7 @@ impl Iterator for Runs {
         }
         let mut n = 0u32;
         let pa = unsafe { sp::ScsiPortGetPhysicalAddress(self.e, self.srb, self.va.cast(), &mut n) };
-        let n = n.min(self.left);
+        let n = commonbuf::run_len(self.srb.is_null(), n, self.left);
         if n == 0 || abi::high(pa) != 0 {
             self.bad = true;
             return None;
@@ -263,6 +271,11 @@ unsafe extern "C" fn hw_start_io(e: sp::PVOID, srb: sp::PSCSI_REQUEST_BLOCK) -> 
         return 1;
     }
     d.bounced = len > 0 && dir == Dir::In && (s.DataBuffer as u32 | len) & (LINE - 1) != 0;
+    if d.bounced && !commonbuf::bounce_fits(len, d.bounce_len) {
+        d.bounced = false;
+        finish(e, srb, sp::SRB_STATUS_INVALID_REQUEST);
+        return 1;
+    }
     if len > 0 {
         let mut runs = if d.bounced {
             Runs { e, srb: ptr::null_mut(), va: d.bounce, left: len, bad: false }
@@ -335,6 +348,7 @@ fn panic(_: &PanicInfo) -> ! {
 
 #[cfg(target_pointer_width = "32")]
 const _: () = {
+    assert!(commonbuf::dump_room(size_of::<DevExt>() as u32) >= (CHAIN_DESCS * size_of::<Desc>()) as u32 + BOUNCE_DUMP + CHAIN_ALIGN);
     assert!(size_of::<sp::SCSI_REQUEST_BLOCK>() == 64);
     assert!(core::mem::offset_of!(sp::SCSI_REQUEST_BLOCK, SrbFlags) == 12);
     assert!(core::mem::offset_of!(sp::SCSI_REQUEST_BLOCK, DataBuffer) == 24);

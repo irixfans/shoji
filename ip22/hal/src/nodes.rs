@@ -31,6 +31,17 @@ pub fn serial_resources(out: &mut [u8], n: usize) -> usize {
     arcfw::tree::resource_list(out, &[(1, [SCC_PORTS[n], 0, SCC_LEN]), (2, SCC_INTERRUPT)], &[])
 }
 
+/// Identifier of a SCSI adapter node: the miniport's service entry (`*WD33C93`) matches it.
+pub const SCSI_NODE: &str = "WD33C93";
+
+/// The resource list of SCSI channel `n`'s adapter node: the chip's window, the HPC3 channel's DMA registers, its INT3 source
+/// and a block of device data (version words and the chip clock in MHz, as the Indy's node has carried since the first boot).
+pub fn scsi_resources(out: &mut [u8], n: usize) -> usize {
+    let l = hpc3::Layout::SCSI[n];
+    let res = [(3, [hpc3::PHYS + l.wd, 0, hpc3::SCSI_CHIP_LEN]), (3, [hpc3::PHYS + l.dma, 0, hpc3::SCSI_DMA_LEN]), (2, [0, hpc3::SCSI_IRQ_BIT[n], 0])];
+    arcfw::tree::resource_list(out, &res, &[0x0002_0001, 0, 20])
+}
+
 /// Words of [`serial_report`]'s list.
 pub const SERIAL_REPORT_WORDS: usize = 5 + 4 * SCC_PORTS.len();
 
@@ -153,6 +164,24 @@ mod tests {
 
     fn words(b: &[u8]) -> std::vec::Vec<u32> {
         b.chunks_exact(4).map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect()
+    }
+
+    /// Channel 0's node is the bytes the Indy's tree carried before channel 1 existed; channel 1's names its own windows and the
+    /// INT3 source the HAL turns into an enabled vector.
+    #[test]
+    fn a_scsi_node_lists_its_chip_its_dma_registers_and_its_interrupt() {
+        for (n, (chip, dma, bit, vector)) in [(0x1fbc_4000u32, 0x1fb9_0000u32, 1u32, 0x21u32), (0x1fbc_8000, 0x1fb9_2000, 2, 0x22)].into_iter().enumerate() {
+            let mut b = [0u8; 96];
+            let len = scsi_resources(&mut b, n);
+            assert_eq!(len, 8 + 3 * 16 + 16 + 12);
+            let w = words(&b[..len]);
+            assert_eq!(w[..2], [0x0002_0001, 4]);
+            assert_eq!(w[2..6], [3 | 1 << 8, chip, 0, 0x400]);
+            assert_eq!(w[6..10], [3 | 1 << 8, dma, 0, 0x2000]);
+            assert_eq!(w[10..14], [2 | 1 << 8, 0, bit, 0]);
+            assert_eq!(w[14..], [5 | 1 << 8, 12, 0, 0, 0x0002_0001, 0, 20]);
+            assert_eq!(crate::irq::get_vector(0, 0, bit), Some((vector, 3)), "channel {n}'s source is enabled");
+        }
     }
 
     #[test]

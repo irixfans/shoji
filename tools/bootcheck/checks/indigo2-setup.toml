@@ -42,8 +42,8 @@ re = 'Windigo2 HAL \(IP22 Indigo2\): MC rev [0-9]+, IOC [0-9.]+, R4400SC, Count 
 # the end of GUI mode: its closing dialog, before the key that restarts the computer
 [[screen]]
 shot = "install-done"
-crop = [458, 414, 364, 90]
-sha256 = "62bb1412e931298c08bc978a6fade692b3566fb071ca68afa1c57ecef2c6e3f5"
+crop = [458, 414, 364, 70]
+sha256 = "8a657c9e4e98847946f9fa00be81d2455e2ad2cc5de25711f38455d7057b7624"
 
 # the Begin Logon box, up before Ctrl+Alt+Delete: title bar and prompt, left of the animated hand
 [begin_logon]
@@ -76,6 +76,26 @@ value = "SGI-IP22"
 key = 'HKEY_LOCAL_MACHINE\HARDWARE\DESCRIPTION\System\CentralProcessor\0'
 name = "Identifier"
 value_re = 'MIPS-R(4400|5000)'
+
+# the HPC3's second SCSI port: the stage's second adapter node reaches NT's hardware tree beside the first
+[[fact]]
+keys = 'hkey_local_machine\\hardware\\description\\system\\scsiadapter\\[0-9]+'
+count = 2
+
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\HARDWARE\DESCRIPTION\System\ScsiAdapter\1'
+name = "Identifier"
+value = "WD33C93"
+
+# the miniport claimed both ports: winmsd's IRQ and Port report lists the second chip's interrupt (INT3 local 0 bit 2) and its
+# register window as well as the first's
+[[fact]]
+section = "winmsd"
+re = '^Wd33c93\s+2\s+0\s+0x00000000\s*$'
+
+[[fact]]
+section = "winmsd"
+re = '^Wd33c93\s+0x1fbc8000\s+0x00000400\s*$'
 
 # NT counts 1 processor
 [[fact]]

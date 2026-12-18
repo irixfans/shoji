@@ -29,7 +29,7 @@ class OnyxAnswers(unittest.TestCase):
         with tempfile.TemporaryDirectory() as t:
             t = pathlib.Path(t)
             builds = {}
-            for n in ("hal", "ioc3kbd.sys", "ioc3ser.sys", "kona.sys", "kona.dll", "ioc3net.sys"):
+            for n in ("hal", "ioc3kbd.sys", "ioc3ser.sys", "kona.sys", "kona.dll", "konagl.dll", "ioc3net.sys"):
                 (t / n).write_bytes(n.encode())
                 builds[n] = str(t / n)
             mkoem.build(HERE, t / "o", builds, cd)

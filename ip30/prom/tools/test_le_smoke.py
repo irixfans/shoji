@@ -21,6 +21,59 @@ UART_THR = 0x1f00_0000 + 0x60_0000 + 0x2_0178 + 3
 UART_LSR = 0x1f00_0000 + 0x60_0000 + 0x2_0178 + 6
 LAYER_VA = 0xffff_ffff_a041_1000
 HEART = 0x0ff0_0000
+DS_ADDRESS = 0x1f00_0000 + 0x60_0000 + 0x0a_0000
+DS_DATA = 0x1f00_0000 + 0x60_0000 + 0x0c_0000
+
+
+class Ds1687:
+    """The DS1687's NVRAM behind the IOC3's address and data ports, as the chips page lays it out: store offset n is register 0x0e + n below
+    114, else the extended RAM that registers 0x50 (index) and 0x53 (data) reach while Control A's bank bit is set. `writes` lists the store
+    offsets written."""
+
+    def __init__(self, mu, store=None):
+        self.regs = {0x0a: 0x20}
+        self.ext = [0] * 128
+        self.sel = 0
+        self.index = 0
+        self.writes = []
+        for off, b in enumerate(store or b""):
+            self.put(off, b)
+        mu.hook_add(unicorn.UC_HOOK_MEM_WRITE, self.write, begin=DS_ADDRESS, end=DS_DATA)
+        mu.hook_add(unicorn.UC_HOOK_MEM_READ, self.read, begin=DS_DATA, end=DS_DATA)
+
+    def put(self, off, b):
+        if off < 114:
+            self.regs[0x0e + off] = b
+        else:
+            self.ext[off - 114] = b
+
+    def store(self):
+        return bytes(self.regs.get(0x0e + o, 0) if o < 114 else self.ext[o - 114] for o in range(242))
+
+    def write(self, uc, access, address, size, value, data):
+        if address == DS_ADDRESS:
+            self.sel = value & 0xff
+        elif self.sel == 0x50:
+            self.index = value & 0x7f
+        elif self.sel == 0x53:
+            self.ext[self.index] = value & 0xff
+            self.writes.append(114 + self.index)
+        else:
+            self.regs[self.sel] = value & 0xff
+            if self.sel >= 0x0e:
+                self.writes.append(self.sel - 0x0e)
+
+    def read(self, uc, access, address, size, value, data):
+        v = self.ext[self.index] if self.sel == 0x53 else self.regs.get(self.sel, 0)
+        uc.mem_write(address, bytes([v]))
+
+
+def checksum(store):
+    s = 0xa5
+    for b in store[2:]:
+        s ^= b
+        s = (s << 1 | s >> 7) & 0xff
+    return s
 
 
 def machine(flash, banks=(0x8147_0000, 0, 0, 0), cpu=0):
@@ -90,6 +143,29 @@ class Smoke(unittest.TestCase):
         mu.emu_start(RESET, 0, count=2_000_000)
         self.assertIn(b"no RAM under the staging area", bytes(out))
         self.assertEqual(bytes(mu.mem_read(0x41_1000, 16)), bytes(16))
+
+    def test_a_blank_nvram_is_reinitialised_before_the_hand_over(self):
+        mu, out = machine(self.image())
+        ds = Ds1687(mu)
+        mu.emu_start(RESET, LAYER_VA, count=20_000_000)
+        store = ds.store()
+        self.assertIn(b"NVRAM checksum is incorrect: reinitializing.", bytes(out))
+        self.assertLess(bytes(out).index(b"NVRAM checksum"), bytes(out).index(b"handing over"))
+        self.assertEqual((store[1], store[2]), (0x9e, 7), "the chips page's blank store: revision 7, checksum 0x9e")
+        self.assertEqual(store[1], checksum(store))
+        self.assertEqual((store[3:5], store[11:15], store[20], store[101:103]), (b"g\0", b"9600", ord("Y"), b"\xb2\x10"))
+        self.assertEqual(ds.writes[-1], 1, "the checksum is written last")
+        self.assertEqual(ds.regs[0x0a], 0x20, "Control A is put back as found")
+
+    def test_a_store_that_passes_its_check_is_left_alone(self):
+        good = bytearray(242)
+        good[2], good[3] = 7, ord("d")
+        good[1] = checksum(good)
+        mu, out = machine(self.image())
+        ds = Ds1687(mu, bytes(good))
+        mu.emu_start(RESET, LAYER_VA, count=20_000_000)
+        self.assertNotIn(b"NVRAM", bytes(out))
+        self.assertEqual((ds.writes, ds.store()), ([], bytes(good)))
 
     def test_the_second_processor_parks_and_touches_nothing(self):
         mu, out = machine(self.image(), cpu=1)

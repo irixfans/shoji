@@ -3,6 +3,9 @@ about = """The Octane as `octane-audio`, but no audio driver is on the disk: the
 run = "tools/bootcheck/boot octane-audio-install"
 
 [[marker]]
+re = 'entered from the PROM: layer [0-9]+ bytes, RAM 128 MiB from its bank descriptors'
+
+[[marker]]
 re = 'board Octane \(IP30\), CPU R10000, RAM 128 MiB'
 
 [[marker]]

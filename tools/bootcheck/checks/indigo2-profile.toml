@@ -1,0 +1,48 @@
+name = "indigo2-profile"
+about = """Indigo2 (iris indigo2_ip22, R4400SC, Newport) on `indigo2-desktop`'s machine and disk and the profile interrupt: `proftest.exe`, a Win32 program of ours on D:, started by the bench INF's Run value, runs after logon. It creates a profile on its own process over the two code pages around a busy loop (ProfileTime, 16-byte buckets), starts it, spins for two seconds, stops it and writes the sum of the buckets to proftest.txt on D:, then draws a white bar above the taskbar. The IP22 HAL runs the profile interrupt on the processor's Compare, which it shares with the clock, so the program must take about 2000 hits at the 1 ms default interval, and the check wants at least 1000. The program then spins a tenth of a second more, and the buckets must not have changed. The run ends once the bar shows, and the host reads the file from the kept disk. Copied from origin200-profile; not run."""
+run = "IRIS=.../iris-dir tools/bootcheck/boot indigo2-profile"
+
+[[marker]]
+re = 'board Indigo2 \(IP22\), CPU R4400'
+
+[[marker]]
+re = 'Windigo2 HAL \(IP22 Indigo2\): MC rev [0-9]+, IOC [0-9.]+, R4400SC, Count [0-9]+ Hz'
+
+[[marker]]
+re = 'Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381'
+
+[[marker]]
+re = '1 System Processor \['
+
+# the Logon Information dialog, as the dump check's: the program starts after it
+[[screen]]
+shot = "logon-dialog"
+crop = [448, 270, 384, 100]
+sha256 = "a8a992a8463d0b01e2ee49e413ce8eb0c7d9e8d398adb5f2917f3b50e9ddabe0"
+
+# proftest.txt on D:, read from the kept disk: every call answered, at least 1000 hits (a 1 ms interval over two seconds gives about 2000, so
+# this also tests the interval's units) and none after the stop
+
+[[blob]]
+name = "proftest"
+re = 'PROFTEST: create status 00000000'
+
+[[blob]]
+name = "proftest"
+re = 'PROFTEST: start status 00000000'
+
+[[blob]]
+name = "proftest"
+re = 'PROFTEST: stop status 00000000'
+
+[[blob]]
+name = "proftest"
+re = 'PROFTEST: hits [1-9][0-9]{3,}'
+
+[[blob]]
+name = "proftest"
+re = 'PROFTEST: no hits after stop'
+
+[[blob]]
+name = "proftest"
+re = 'PROFTEST: done'

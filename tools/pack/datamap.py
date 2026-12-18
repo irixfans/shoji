@@ -446,9 +446,10 @@ def sgi_address(function, addend):
     return int(function.split("_")[1], 16) + addend
 
 
-def build(payload, spans, relocs, resolve=sgi_address, drop=(), jumps=()):
+def build(payload, spans, relocs, resolve=sgi_address, drop=(), jumps=(), jump_order=">"):
     """The payload's length of bytes: each non-code span copied from `payload` (except the kinds in `drop`), and every
-    relocation and `j` word written afresh as `resolve(function, addend)`, a flash offset, so a wrong map shows in the result."""
+    relocation and `j` word written afresh as `resolve(function, addend)`, a flash offset, so a wrong map shows in the result.
+    A `j` word is an instruction, so it takes the order of the code (`jump_order`); a pointer is data and stays big-endian."""
     out = bytearray(len(payload))
     for off, ln, kind in spans:
         if kind != "code" and kind not in drop:
@@ -459,7 +460,7 @@ def build(payload, spans, relocs, resolve=sgi_address, drop=(), jumps=()):
         at = WINDOW + resolve(function, addend)
         out[off:off + width] = struct.pack(">Q", PTR_HI << 32 | at) if width == 8 else struct.pack(">I", at)
     for off, function, addend in jumps:
-        out[off:off + 4] = struct.pack(">I", jump_word(resolve(function, addend)))
+        out[off:off + 4] = struct.pack(jump_order + "I", jump_word(resolve(function, addend)))
     return out
 
 

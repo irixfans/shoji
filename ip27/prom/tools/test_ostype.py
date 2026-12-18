@@ -12,7 +12,7 @@ def src(port, name):
 
 
 SRC = {port: src(port, "ostype.rs") for port in ("ip27", "ip35")}
-SRC_LE = {"ip27": src("ip27", "ostype_le.rs")}
+SRC_LE = {port: src(port, "ostype_le.rs") for port in ("ip27", "ip35")}
 MARKER = "// ---- the board"
 
 
@@ -32,6 +32,14 @@ class OsType(unittest.TestCase):
             with open(path) as f:
                 head[port] = f.read().split(MARKER)[0].replace(anchor[port], "fn_ANCHOR")
         self.assertEqual(head["ip27"], head["ip35"])
+
+    def test_a_little_endian_start_reaches_the_early_check(self):
+        # the way back runs from the check, so the hook in the segment loader must not be limited to a big-endian build
+        with open(os.path.join(HERE, "..", "..", "..", "ip35", "prom", "src", "baseio.rs")) as f:
+            text = f.read()
+        hook = text.index("crate::ostype::check_entry();")
+        self.assertIn('#[cfg(feature = "os-type")]\n', text[hook - 120:hook])
+        self.assertNotIn("target_endian", text[hook - 120:hook])
 
 
 CHAINLOAD = os.path.join(HERE, "..", "..", "..", "crates", "chainload", "src", "lib.rs")

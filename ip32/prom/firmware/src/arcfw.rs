@@ -1,12 +1,12 @@
 //! The `arcfw` option: the services the NT ARC layer calls (the PROM's console, SCSI, environment and cache
 //! routines) and the call into the layer, the flash segment `arcfw` copied to RAM.
 
+use arcfw::memdesc::Desc;
 use arcfw::promsvc::{DiskInfo, DisplayInfo, Services, DECLINED, LOAD_ADDRESS, MAGIC, VERSION};
 
 use crate::config_tree_core::{GetChild, GetPeer, CLASS, CLASS_CONTROLLER, IDENT, IDENT_LENGTH, KEY, PARENT, TYPE};
 use crate::flash_segment_find::{find_segment, FLASH_AREA};
 use crate::hw::r32;
-use crate::memory_sizing_regs::{FIRMWARE_TEMPORARY_LOW_BASE, FIRMWARE_TEMPORARY_BASE};
 use crate::regs::{FWV_ENTER_INTERACTIVE, FWV_HALT, FWV_POWER_DOWN, FWV_REBOOT, FWV_RESTART, SPB_FIRMWARE_VECTOR, SPB_GE_VECTOR, SPB_UTLB_VECTOR};
 use crate::rt::Global;
 use crate::scsi_command_layer::{scsi_command_layer_fn_028c0c, scsi_command_layer_fn_02992c, CDB_READ10};
@@ -178,6 +178,16 @@ extern "C" fn quiesce_scsi() {
     }
 }
 
+extern "C" fn memory_region(index: u32, out: *mut Desc) -> u32 {
+    match crate::memory_descriptors::descriptor_at(index) {
+        Some([typ, base, pages]) => {
+            unsafe { *out = Desc { typ, base, pages } };
+            0
+        }
+        None => 1,
+    }
+}
+
 extern "C" fn flush_caches() {
     crate::cpu::flush_all();
 }
@@ -206,8 +216,7 @@ pub fn start() -> u32 {
         version: VERSION,
         general_vector: r32(SPB_GE_VECTOR),
         utlb_vector: r32(SPB_UTLB_VECTOR),
-        fw_first_page: FIRMWARE_TEMPORARY_LOW_BASE >> 12,
-        fw_end_page: (FIRMWARE_TEMPORARY_BASE + 0x30_0000) >> 12,
+        memory_region,
         console_write,
         console_read,
         console_is_display,

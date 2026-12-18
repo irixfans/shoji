@@ -25,6 +25,13 @@ key = "\\Microsoft\\Windows NT\\CurrentVersion\\Winlogon"
 name = "DefaultUserName"
 expect = "Administrator"
 
+# the ICD registration from inf/opengl.inf
+[[value]]
+hive = "software"
+key = "\\Microsoft\\Windows NT\\CurrentVersion\\OpenGLDrivers"
+name = "kona"
+expect = "konagl"
+
 # the answer file's AdvServerType: a Workstation install writes WinNT here
 [[value]]
 hive = "system"

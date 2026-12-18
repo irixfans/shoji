@@ -62,6 +62,8 @@ impl RegsReply {
 /// The tile pool as the CPU reaches it, uncached: stores of 1, 2, 4 or 8 bytes at a byte offset, the integer little-endian.
 pub trait TileMem {
     fn store(&mut self, off: usize, bytes: usize, v: u64);
+    /// The inverse of `store`: `bytes` bytes at byte offset `off` as a little-endian integer.
+    fn load(&mut self, off: usize, bytes: usize) -> u64;
     /// Writes bytes `off..off + len` of the mirror back from the CPU's cache, so the engine reads what GDI drew.
     fn writeback(&mut self, _off: usize, _len: usize) {}
     /// Runs the miniport's byte-rule probe; a memory with no miniport behind it reads zeros.
@@ -152,6 +154,8 @@ pub struct Gdi<I: Io, M: TileMem> {
     reads: u32,
     /// Triangles given to the engine.
     tris: u32,
+    /// Screen pixels the engine's triangles may have changed since the mirror last followed the tiles (empty for none).
+    gl_drawn: Rect,
     /// The pool tile where the depth buffer's tiles start; 0 where the miniport allocated none.
     depth_first: u32,
     /// Depth.func as last stored; None until a depth-tested triangle or a clear stores it.
@@ -179,7 +183,7 @@ impl<I: Io, M: TileMem> Gdi<I, M> {
     /// `io` reaches the engine window at [`RE_BASE`], `mem` the tile pool the engine's table and GBE's list name, `mode` is
     /// the one set. Loads the draw state the fill and copy sequences assume.
     pub fn new(io: I, mem: M, rule: Rule, mode: Mode, accel: Accel) -> Self {
-        let mut g = Gdi { io, mem, rule, mode, accel, mirror: None, draw: 0, busy: false, mte_mode: None, mte_set: false, mte_dirty: false, src_linear: false, writes: 0, reads: 0, tris: 0, depth_first: 0, depth_func: None, cpu_depth_clear: false, gl_origin: Point::default(), tiles_phys: 0, tex_first: 0, tex_count: 0, tex: [None; TEX_SLOTS], tex_used: 0, tex_bound: None, tex_env: 0, blend: None, blend_stored: None };
+        let mut g = Gdi { io, mem, rule, mode, accel, mirror: None, draw: 0, busy: false, mte_mode: None, mte_set: false, mte_dirty: false, src_linear: false, writes: 0, reads: 0, tris: 0, gl_drawn: Rect::default(), depth_first: 0, depth_func: None, cpu_depth_clear: false, gl_origin: Point::default(), tiles_phys: 0, tex_first: 0, tex_count: 0, tex: [None; TEX_SLOTS], tex_used: 0, tex_bound: None, tex_env: 0, blend: None, blend_stored: None };
         g.init();
         g
     }
@@ -333,7 +337,53 @@ impl<I: Io, M: TileMem> Gdi<I, M> {
         self.gl_win_offset(false);
         self.commit();
         self.tris += 1;
+        self.gl_drawn = self.gl_drawn.union(&self.triangle_box(v));
         true
+    }
+
+    /// The pixels a triangle can touch: its vertices' box, widened because where in a pixel the engine samples is unknown.
+    fn triangle_box(&self, v: &[tri::Vertex; 3]) -> Rect {
+        let (w, h) = self.mode_size();
+        let edge = |f: fn(&tri::Vertex) -> f32, max: u32| {
+            let c = |p: &tri::Vertex| f(p).clamp(-1.0, max as f32) as i32;
+            (c(&v[0]).min(c(&v[1])).min(c(&v[2])) - 2, c(&v[0]).max(c(&v[1])).max(c(&v[2])) + 3)
+        };
+        let (x, y) = (edge(|p| p.x, w), edge(|p| p.y, h));
+        Rect::new(x.0, y.0, x.1, y.1)
+    }
+
+    /// Copies the tiles under the engine's triangles into the mirror, so a later push of the mirror over them writes what the
+    /// engine drew and GDI reads it back. The tiles hold everything GDI drew before this (the stream's pushes are done).
+    fn follow_engine(&mut self) {
+        let drawn = core::mem::take(&mut self.gl_drawn);
+        let (w, h) = self.mode_size();
+        let (Some(mm), Some(r)) = (self.mirror.filter(|_| self.engine_push()), drawn.intersect(&Rect::new(0, 0, w as i32, h as i32))) else { return };
+        self.wait_idle();
+        let bpp = self.mode.depth.bytes() as usize;
+        let per_row = self.mode.pixels_per_tile_row() as i32;
+        for y in r.top..r.bottom {
+            let mut x = r.left;
+            while x < r.right {
+                let end = r.right.min(x - x % per_row + per_row);
+                let (tile, at) = self.mode.locate(x as u32, y as u32);
+                // SAFETY: the mirror is `w * h` pixels (`mirror_bits`) and the rectangle is inside the screen
+                let row = unsafe { core::slice::from_raw_parts_mut(mm.va.add((y as usize * w as usize + x as usize) * bpp), (end - x) as usize * bpp) };
+                self.load_run(tile as usize * TILE_BYTES as usize + at as usize, row);
+                x = end;
+            }
+        }
+    }
+
+    /// The inverse of [`Gdi::store_run`] for the depths a GL frame is drawn at: fills `dst` from the pool at byte offset `off`.
+    fn load_run(&mut self, mut off: usize, dst: &mut [u8]) {
+        let mut i = 0;
+        while i < dst.len() {
+            let n = [8usize, 4, 2, 1].into_iter().find(|&n| off % n == 0 && dst.len() - i >= n).unwrap_or(1);
+            let v = self.mem.load(self.rule.ram_load(off, n), n);
+            dst[i..i + n].copy_from_slice(&self.rule.ram_bytes(v, n)[..n]);
+            off += n;
+            i += n;
+        }
     }
 
     /// Whether the head has a texture area to draw textured triangles from.
@@ -625,8 +675,16 @@ impl<I: Io, M: TileMem> Gdi<I, M> {
 }
 
 impl<I: Io, M: TileMem> Chip for Gdi<I, M> {
+    // An engine frame needs the mirror to follow the tiles ([`Gdi::follow_engine`]), which it can only where the platform's
+    // mirror is the chip's own memory.
     fn gl_ready(&mut self) -> bool {
-        self.accel.fill && self.mode.depth == Depth::Bits32 && self.depth_first != 0
+        self.accel.fill && self.mode.depth == Depth::Bits32 && self.depth_first != 0 && self.engine_push()
+    }
+
+    fn batch(&mut self, on: bool) {
+        if !on {
+            self.follow_engine();
+        }
     }
 
     fn gl_window(&mut self, origin: Point) {
@@ -850,6 +908,11 @@ mod tests {
         fn store(&mut self, off: usize, bytes: usize, v: u64) {
             self.0[off..off + bytes].copy_from_slice(&v.to_le_bytes()[..bytes]);
         }
+        fn load(&mut self, off: usize, bytes: usize) -> u64 {
+            let mut le = [0u8; 8];
+            le[..bytes].copy_from_slice(&self.0[off..off + bytes]);
+            u64::from_le_bytes(le)
+        }
         fn writeback(&mut self, off: usize, len: usize) {
             self.1.push((off, len));
         }
@@ -866,6 +929,9 @@ mod tests {
 
     impl TileMem for Spy {
         fn store(&mut self, _: usize, _: usize, _: u64) {}
+        fn load(&mut self, _: usize, _: usize) -> u64 {
+            0
+        }
         fn probe(&self) -> [u32; 5] {
             self.0.set(self.0.get() + 1);
             [1, 2, 3, 4, 5]
@@ -1152,7 +1218,7 @@ mod tests {
         let m = gbe::mode::mode(3 * 3 + 2);
         let colour = m.tile_count() as usize;
         let pool = Pool(vec![0; (colour + 80) * TILE_BYTES as usize], Vec::new());
-        let mut g = Gdi::new(Fake { rule: Rule::Reversed, log: Vec::new(), status: 1 << 28 }, pool, Rule::Reversed, m, Accel::ALL).with_depth(colour as u32).with_cpu_depth_clear();
+        let mut g = Gdi::new(Fake { rule: Rule::Reversed, log: Vec::new(), status: 1 << 28 }, pool, Rule::Reversed, m, Accel::ALL).with_depth(colour as u32).with_cpu_depth_clear().with_mirror(MirrorMem { va: core::ptr::null_mut(), phys: 0 });
         assert!(g.gl_ready());
         // the rectangle crosses a tile column (x = 128) and a tile row (y = 128); an odd edge widens to the pair
         g.bus_reset();
@@ -1418,6 +1484,11 @@ mod tests {
                 self.0[off..off + bytes].copy_from_slice(&v.to_le_bytes()[..bytes]);
                 self.1.borrow_mut().push(Ev::Store);
             }
+            fn load(&mut self, off: usize, bytes: usize) -> u64 {
+                let mut le = [0u8; 8];
+                le[..bytes].copy_from_slice(&self.0[off..off + bytes]);
+                u64::from_le_bytes(le)
+            }
             fn writeback(&mut self, off: usize, len: usize) {
                 self.1.borrow_mut().push(Ev::Writeback(off, len));
             }
@@ -1670,6 +1741,72 @@ mod tests {
             let ops: Vec<u32> = (100..100 + rows).flat_map(|y| run_op(20, y, bits, n)).collect();
             assert_eq!(all.stream(WIN, bits, &ops), Ok(rows as u32));
             (cost(&one), cost(&all))
+        }
+
+        /// A triangle op for the window's coordinates (row 0 at the bottom), flat red.
+        fn tri_op(v: [(f32, f32); 3]) -> Vec<u32> {
+            let mut w = vec![wire::ENG_TRI, 0];
+            for (x, y) in v {
+                w.extend([x, y, 0.5, 1.0, 0.0, 0.0, 1.0].map(f32::to_bits));
+            }
+            w
+        }
+
+        /// A rig whose tiles already hold what the engine drew: a pattern of nonzero bytes, as the display reads it.
+        fn drawn_rig() -> Rig {
+            let mut r = rig(Rule::Reversed, 32);
+            for (i, b) in r.plat.chip.mem.0.iter_mut().enumerate() {
+                *b = 1 + (i % 251) as u8;
+            }
+            r
+        }
+
+        const FRAME_WIN: Rect = Rect { left: 100, top: 50, right: 356, bottom: 242 };
+        // window (10,10), (200,10), (10,150): screen (109.5,231.5), (299.5,231.5), (109.5,91.5)
+        const BIG: [(f32, f32); 3] = [(10.0, 10.0), (200.0, 10.0), (10.0, 150.0)];
+
+        #[test]
+        fn an_engine_frame_is_read_back_into_the_mirror_where_the_triangle_drew() {
+            let mut r = drawn_rig();
+            assert_eq!(r.stream(FRAME_WIN, 32, &tri_op(BIG)), Ok(1));
+            // every pixel of the triangle's box shows what the engine put in the tiles, and nothing else moved
+            for (x, y) in [(150, 200), (120, 100), (290, 230), (109, 91), (299, 231)] {
+                assert_eq!(r.mirror_px(x, y), &r.shown(Rule::Reversed, x, y)[..], "at {x},{y}");
+                assert_ne!(r.mirror_px(x, y), &[0; 4][..], "at {x},{y}");
+            }
+            for (x, y) in [(0, 0), (50, 200), (600, 500), (1023, 767), (150, 60), (330, 200)] {
+                assert_eq!(r.mirror_px(x, y), &[0; 4][..], "outside the box at {x},{y}");
+            }
+        }
+
+        #[test]
+        fn a_push_over_an_engine_frame_leaves_the_screen_as_the_engine_drew_it() {
+            let mut r = drawn_rig();
+            assert_eq!(r.stream(FRAME_WIN, 32, &tri_op(BIG)), Ok(1));
+            let before = r.plat.chip.mem.0.clone();
+            // 8 by 8 pixels is under the transfer's minimum, so the CPU stores the mirror's pixels over the triangle
+            let p = &mut r.plat;
+            p.chip.push(&p.mirror, Rect::new(140, 190, 148, 198));
+            assert_eq!(r.plat.chip.mem.0, before);
+        }
+
+        #[test]
+        fn a_triangle_with_no_area_draws_nothing_and_the_mirror_is_not_read_back() {
+            let mut r = drawn_rig();
+            assert_eq!(r.stream(FRAME_WIN, 32, &tri_op([(10.0, 10.0), (20.0, 10.0), (30.0, 10.0)])), Ok(1));
+            assert!(r.pix.iter().all(|&b| b == 0));
+        }
+
+        #[test]
+        fn the_chip_takes_engine_frames_only_with_a_mirror_it_can_keep_current() {
+            let r = rig(Rule::Reversed, 32);
+            let mut g = r.plat.chip.with_depth(1);
+            assert!(g.gl_ready());
+            g.mirror = None;
+            assert!(!g.gl_ready(), "no mirror memory: the platform's own would go stale");
+            // under the pass-through rule the platform keeps its own mirror, which the chip cannot reach
+            let mut g = rig(Rule::PassThrough, 32).plat.chip.with_depth(1);
+            assert!(!g.gl_ready());
         }
 
         #[test]

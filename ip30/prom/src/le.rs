@@ -5,6 +5,8 @@
 use core::arch::{asm, global_asm};
 use core::ptr::{read_volatile, write_volatile};
 
+use crate::nvram;
+
 /// Uncached RAM and flash windows, sign-extended as a 64-bit CPU forms them from `lui`.
 pub const KSEG1: u64 = 0xffff_ffff_a000_0000;
 const FLASH: u64 = 0xffff_ffff_bfc0_0000;
@@ -207,6 +209,86 @@ pub fn say(text: &[u8]) {
     }
 }
 
+/// The DS1687's two ports on the IOC3's byte bus, as the layer and the HAL's `bootvars` reach them (a software expectation: a wrong lane reads
+/// as an invalid store and is rewritten, never a fault). Store offset n is register 0x0e + n up to 113; the rest is the extended RAM behind
+/// registers 0x50 and 0x53, selected by Control A's bank bit.
+const DS_ADDRESS: u64 = VA_BRIDGE + IOC3_WIN + 0x0a_0000;
+const DS_DATA: u64 = VA_BRIDGE + IOC3_WIN + 0x0c_0000;
+const DS_CONTROL_A: u8 = 0x0a;
+const DS_BANK1: u8 = 0x10;
+const DS_FIRST_REG: u8 = 0x0e;
+const DS_EXT_FROM: usize = 114;
+
+unsafe fn ds_read(reg: u8) -> u8 {
+    unsafe {
+        write_volatile(DS_ADDRESS as *mut u8, reg);
+        read_volatile(DS_DATA as *const u8)
+    }
+}
+
+unsafe fn ds_write(reg: u8, v: u8) {
+    unsafe {
+        write_volatile(DS_ADDRESS as *mut u8, reg);
+        write_volatile(DS_DATA as *mut u8, v);
+    }
+}
+
+/// Fills `img` from the part.
+fn nvram_read(img: &mut [u8; nvram::LEN]) {
+    unsafe {
+        // Control A as found, minus the read-only update-in-progress bit, is put back after the bank bit changes
+        let a = ds_read(DS_CONTROL_A) & 0x7f;
+        for (off, b) in img.iter_mut().enumerate() {
+            *b = if off < DS_EXT_FROM {
+                ds_write(DS_CONTROL_A, a & !DS_BANK1);
+                ds_read(DS_FIRST_REG + off as u8)
+            } else {
+                ds_write(DS_CONTROL_A, a | DS_BANK1);
+                ds_write(0x50, (off - DS_EXT_FROM) as u8);
+                ds_read(0x53)
+            };
+        }
+        ds_write(DS_CONTROL_A, a);
+    }
+}
+
+/// Writes offsets 2 up and the checksum last, so a store cut short fails its check and is written again.
+fn nvram_write(img: &[u8; nvram::LEN]) {
+    unsafe {
+        let a = ds_read(DS_CONTROL_A) & 0x7f;
+        ds_write(DS_CONTROL_A, a & !DS_BANK1);
+        for (off, b) in img.iter().enumerate().take(DS_EXT_FROM).skip(2) {
+            ds_write(DS_FIRST_REG + off as u8, *b);
+        }
+        ds_write(DS_CONTROL_A, a | DS_BANK1);
+        for (off, b) in img.iter().enumerate().skip(DS_EXT_FROM) {
+            ds_write(0x50, (off - DS_EXT_FROM) as u8);
+            ds_write(0x53, *b);
+        }
+        ds_write(DS_CONTROL_A, a & !DS_BANK1);
+        ds_write(DS_FIRST_REG + 1, img[1]);
+        ds_write(DS_CONTROL_A, a);
+    }
+}
+
+/// A store the PROM rejects is written over with its defaults before anything reads it, as the stock PROM's start-up does.
+fn nvram_check() {
+    // not `[0; LEN]`: the PROM build has no `memset`
+    let mut store = core::mem::MaybeUninit::<[u8; nvram::LEN]>::uninit();
+    let first = store.as_mut_ptr().cast::<u8>();
+    for i in 0..nvram::LEN {
+        unsafe { write_volatile(first.add(i), 0) };
+    }
+    // SAFETY: every byte was just written.
+    let img = unsafe { &mut *store.as_mut_ptr() };
+    nvram_read(img);
+    if !nvram::valid(img) {
+        say(b"NVRAM checksum is incorrect: reinitializing.\n\0");
+        nvram::reinitialise(img);
+        nvram_write(img);
+    }
+}
+
 /// Leaves the PROM for `entry` with the record's KSEG1 address in a0. The layer sets its own Status and stack.
 pub fn jump(entry: u32, arg: u32) -> ! {
     // sign-extended, as the layer's `lui` forms the same addresses
@@ -218,6 +300,7 @@ pub fn jump(entry: u32, arg: u32) -> ! {
 #[unsafe(no_mangle)]
 extern "C" fn nt_boot() -> ! {
     console_init();
+    nvram_check();
     say(b"\nshoji PROM (Octane, little-endian): handing over to the ARC layer\n\0");
     crate::handover::enter_layer();
     say(b"halted\n\0");

@@ -200,7 +200,7 @@ def nt_partition_offset(f) -> int:
 
 
 class FatVolume:
-    """A read-only FAT12, FAT16 or FAT32 volume at byte `base` of the open file F, for 8.3 names (a long name's directory entries are skipped).
+    """A FAT12, FAT16 or FAT32 volume at byte `base` of the open file F, read-only but for unlink_root, for 8.3 names (a long name's directory entries are skipped).
     The guest may be writing the volume as it is read, so a torn chain or table gives an error or a short file, never a hang."""
 
     def __init__(self, f, base: int):
@@ -276,6 +276,34 @@ class FatVolume:
             if not attr & 0x10:
                 return None
         return None
+
+    def unlink_root(self, name: str) -> bool:
+        """Marks the root directory entry NAME (8.3, any case) deleted and leaves the FAT alone, so a torn chain is never followed (mtools' mdel
+        walks it, and frees cluster 0 where it ends in a free entry, which clears the media byte in FAT entry 0). False when there is no such file."""
+        if self.kind == 32:
+            raise ValueError("FAT32 root directories are not supported")
+        at = self.base + self.root_start * self.bps
+        raw = self.sectors(self.root_start, self.data_start - self.root_start)
+        for i in range(0, len(raw) - 31, 32):
+            e = raw[i:i + 32]
+            if e[0] == 0:
+                return False
+            if e[0] == 0xe5 or e[11] == 0x0f or e[11] & 0x18:
+                continue
+            stem, ext = e[0:8].decode("latin-1").rstrip(), e[8:11].decode("latin-1").rstrip()
+            if (stem + ("." + ext if ext else "")).upper() == name.upper():
+                self.f.seek(at + i)
+                self.f.write(b"\xe5")
+                return True
+        return False
+
+
+def unlink_files(image, names):
+    """Deletes the root files NAMES from the NT partition of the raw disk IMAGE, as FatVolume.unlink_root does; the ones that are not there are skipped."""
+    with open(image, "r+b") as f:
+        vol = FatVolume(f, nt_partition_offset(f))
+        for name in names:
+            vol.unlink_root(name.lstrip("/"))
 
 
 def read_file(image, path):
@@ -410,7 +438,7 @@ def known_nt_race(text: str) -> str | None:
     """A note when the log's bug check is the NT 4.0 kernel's own race in MiMapImageHeaderInHyperSpace (D-0040), else None."""
     m = KE_WAIT_NULL_STOP.search(text)
     if m and int(m.group(1), 16) - int(m.group(2), 16) == KE_WAIT_NULL_OBJECT_RVA:
-        return "STOP 0xA in KeWaitForSingleObject on a null object: NT 4.0's own image-header mapping race (docs/decisions/D-0040-stop-a-image-mapping-race.md), not a HAL or model fault; rerun"
+        return "STOP 0xA in KeWaitForSingleObject on a null object: NT 4.0's own image-header mapping race (docs/decisions/D-0040-stop-a-image-mapping-race.md), not a HAL or model fault; a known-cause failure, not retried"
     return None
 
 
@@ -574,8 +602,9 @@ def facts_script(check: dict, out: str, ext: str, image: str, blind: bool = Fals
         steps += [f"shot {out}/next-tip-before.{ext}", "click", "change 300", f"shot {out}/next-tip-after.{ext}"]
         # Explorer starts the Run values (the facts batch) only after the Welcome box closes; the second Esc covers a dropped first one
         steps += ["key esc", "wait 4", "key esc"]
-    if check.get("close_welcome"):
-        steps.append("key alt-f4")
+    elif check.get("close_welcome"):
+        # Alt+F4 sent before the box shows shuts the desktop down, so wait for the box's heading; the second Esc covers a dropped first one
+        steps += [f"gate {gates['welcome']} 600", "key esc", "wait 4", "key esc"]
     # `[keys] press`: keys sent at the desktop, a check of what the guest's drivers do with them (a Caps Lock pair toggles the keyboard's LED on and off);
     # `steps` are further script steps after them (`key`, `wait`, `wheel`, `move`) for a check that needs the time between keys or the wheel
     keys = check.get("keys")
@@ -1269,6 +1298,9 @@ def main() -> int:
     pr.add_argument("--blind", action="store_true", help="with --disk: the emulator keeps the guest's writes in an overlay, so the wait is a fixed time")
     fa = sub.add_parser("facts", help="print the FACTS.TXT the guest wrote to a raw disk image")
     fa.add_argument("image", type=pathlib.Path)
+    ul = sub.add_parser("unlink", help="delete root files from the NT partition of a raw disk image without following their FAT chains")
+    ul.add_argument("image", type=pathlib.Path)
+    ul.add_argument("names", nargs="+")
     g = sub.add_parser("gate", help="print a check's screen as X+Y+W+H+SHA256, the form run-qemu.py waits for")
     g.add_argument("check", type=pathlib.Path)
     g.add_argument("shot")
@@ -1391,6 +1423,9 @@ def main() -> int:
     if a.cmd == "hash":
         print(crop_hash(a.image, [int(n) for n in a.crop.split(",")]))
         return 0
+    if a.cmd == "unlink":
+        unlink_files(a.image, a.names)
+        return 0
     if a.cmd == "facts":
         text = read_facts(a.image)
         if text is None:
@@ -1440,7 +1475,7 @@ def main() -> int:
         print(f"bootcheck: {check['name']}: audio: {'FAILED' if problems else 'ok'}")
         return 1 if problems else 0
     if a.cmd == "gate":
-        s = check["begin_logon"] if a.shot == "begin-logon" else next(s for s in check["screen"] if s["shot"] == a.shot)
+        s = check["begin_logon"] if a.shot == "begin-logon" else next(s for s in check["screen"] + check.get("proof", []) if s.get("shot", s.get("name")) == a.shot)
         print("+".join(str(n) for n in s["crop"]) + "+" + s["sha256"])
         return 0
     shots = {}

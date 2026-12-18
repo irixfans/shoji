@@ -327,7 +327,7 @@ unsafe fn tri_main(screen: Hdc, cx: i32, cy: i32) -> ! {
     let (da, ia, ha) = tri_frame(screen, a.1, 1);
     wglMakeCurrent(b.1, b.2);
     let (db, ib, hb) = tri_frame(screen, b.1, 2);
-    // a third window that never calls glOrigamiHardware: its frame must go as spans
+    // a third window that never calls glOrigamiHardware: it gets the ICD's default
     wglMakeCurrent(c.1, c.2);
     let (dc, ic, _) = tri_frame(screen, c.1, DEFAULT_MODE);
     let err = glGetError();

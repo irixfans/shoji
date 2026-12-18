@@ -4,7 +4,6 @@ Signature = "$Windows NT$"
 
 [DefaultInstall]
 CopyFiles = Ehci.Files
-AddReg = Ehci.AddReg
 
 [DefaultInstall.Services]
 AddService = usbehci, 0x00000002, Ehci.Service
@@ -26,8 +25,6 @@ ServiceType    = 1
 StartType      = 1
 ErrorControl   = 1
 ServiceBinary  = %12%\usbehci.sys
-LoadOrderGroup = Base
-
 ; usbohci clears the EHCI function's configure flag so its own controllers own the ports while they start, and this driver sets it again afterwards.
-[Ehci.AddReg]
-HKLM,"SYSTEM\CurrentControlSet\Services\usbehci",DependOnService,0x00010000,"usbohci"
+; The I/O manager orders system drivers by group only (not by service dependencies), so this group must come after usbohci's Pointer Port and before the class drivers.
+LoadOrderGroup = Keyboard Port

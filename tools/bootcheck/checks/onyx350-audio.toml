@@ -1,0 +1,145 @@
+name = "onyx350-audio"
+about = """Boots the disk of onyx350-audio-up-setup (ip35/setup-onyx350-audio-up, Setup with the uniprocessor kernel and ice1724.sys installed from the first-boot command list by drivers/ice1724/unattend.inf) as onyx350-prom-desktop boots onyx350-up-setup's: Onyx 350 (QEMU onyx350,topology=onyx350-ip53, four R16000 and 8 GiB, NT's uniprocessor kernel on one), through SGI's stock IP35 PROM 6.210 and the chain loader, the IOC4's PS/2 keyboard under ioc4kbd.sys, QEMU's Cirrus card in head 1 device 2, plus ice1724.sys on a DM8 option board: QEMU's `sgi-dm8` in its default `dm8` variant (PCI 1412:1724, revision 1, the Revolution 7.1's sub-device 3630 with a configuration EEPROM, AKM converters on the GPIO pins) in head 1 device 1, beside the Cirrus card, with QEMU's wav audiodev as its backend. NT's mplay32 plays a two-second 48 kHz 16-bit stereo WAV from D: through winmm, ice1724.dll and ice1724.sys: a click, then 1 kHz on the left and 2 kHz on the right; the host compares the captured samples with the source, then the guest sets the master volume through the mixer API and plays it again. The steps are tezro-audio's (tezro-audio.script). Not run. What a first run decides: whether the HAL assigns the card's two I/O windows on a PIC head's second bus (the driver fails with a message if it does not), the byte order of the DMA words through the PIC (the driver writes native order, and the capture shows whether the head swaps them), and whether the EEPROM path of the driver's start-up meets the model's image. Model facts it rests on, from QEMU's sgi-dm8 manual page: the card plays the frames it reads unchanged at the programmed rate and goes in any free slot of a PIC head (the driver uses no interrupt). The DM8 is an option on the Onyx 350 (SGI's DM8 note 007-4077-001 names it as a tested host; the program plan's table lists it), and which head and slot it takes, the sub-device ID, the EEPROM image and the byte order of the DMA words are inferred or unknown on a real Onyx 350, so a pass shows agreement with the model and not what hardware does. The screen crops are onyx350-serial's, the stock vga.sys at 640 x 480, not yet seen on this card's disk."""
+run = "IP35PROM_PAYLOAD=.../ip35prom.payload.bin QEMU=.../qemu-system-mips64 tools/bootcheck/boot onyx350-audio"
+
+[[marker]]
+re = 'shim: sector 0 rewritten with the dual-order block and the stub; the mode word is still big-endian'
+
+[[marker]]
+re = 'shim: record and layer written to the flash tail'
+
+[[marker]]
+re = 'shim: mode word bit 15 cleared'
+
+[[marker]]
+re = 'entered from the boot block: record for IP35'
+
+[[marker]]
+re = 'board IP53 \(Origin 350, Tezro\), CPU R1[46]000, RAM 256 MiB'
+
+[[marker]]
+re = 'PIC head 0: id 0x3d102049, PCI, bus speed code 0, little-endian'
+
+[[marker]]
+re = 'PIC head 1: id 0x3d112049, PCI, bus speed code 0, little-endian'
+
+[[marker]]
+re = 'PIC at widget 15, Bedrock at widget 0x[0-9a-f]+ \(read from its widget control register\), IOC4 console at 0xc3600380'
+
+[[marker]]
+re = 'PIC head 0 device 1: 10a9:100a class 0b4000'
+
+[[marker]]
+re = 'PIC head 0 device 3: 1077:1216 class 010000'
+
+[[marker]]
+re = 'PIC head 0 device 4: 14e4:1645 class 020000'
+
+[[marker]]
+re = 'PIC head 1 device 1: 1412:1724 class 040100'
+
+[[marker]]
+re = 'PIC head 1 device 2: 1234:1111 class 030000'
+
+[[marker]]
+re = 'scsi\(0\) target 2: .* 4 MiB, 512-byte blocks'
+
+[[marker]]
+re = "class 0 type 0 key 0 flags 0x0 cfg 76 id 'SGI-IP35'"
+
+[[marker]]
+re = "class 3 type 12 key 0 flags 0x0 cfg 0 id 'IOC4'"
+
+[[marker]]
+re = 'executing scsi\(0\)disk\(1\)rdisk\(0\)partition\(1\)\\os\\winnt40\\osloader\.exe'
+
+[[marker]]
+re = 'Sindows HAL \(IP35\): Bedrock 0x[0-9a-f]+, PIC 0x3d102049 at widget 15, nasid 0, cpu A, Count [0-9]+ Hz'
+
+[[marker]]
+re = 'Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381'
+
+[[marker]]
+re = '1 System Processor \['
+
+# ice1724.sys: the card in head 1 device 1, found by its PCI IDs; the sub-device word is the DM8 model's Revolution 7.1 pair 3630:1412 (vendor in the low half)
+[[marker]]
+re = 'ice1724: ICE1724 on PCI bus [0-9a-f]{8}'
+
+[[marker]]
+re = 'ice1724: ICE1724 in slot 00000001'
+
+[[marker]]
+re = 'ice1724: PCI revision 00000001'
+
+[[marker]]
+re = 'ice1724: PCI subsystem 36301412'
+
+[[marker]]
+re = 'ice1724: BAR0 at bus address [0-9a-f]{8}'
+
+[[marker]]
+re = 'ice1724: BAR1 at bus address [0-9a-f]{8}'
+
+[[marker]]
+re = 'ice1724: rings at bus address [0-9a-f]{8}'
+
+[[marker]]
+re = 'ice1724: configuration from the EEPROM'
+
+[[marker]]
+re = 'ice1724: converters on the GPIO pins'
+
+[[marker]]
+re = 'ice1724: ready'
+
+# the keyboard driver's group (Keyboard Port) starts after ice1724's (Base)
+[[marker]]
+re = 'ioc4kbd: keyboard reset replies 00aafa02'
+
+[[marker]]
+re = 'ioc4kbd: mouse reset replies 00aafa03'
+
+[[marker]]
+re = 'ioc4kbd: ready'
+
+# the Logon Information dialog, reached by Ctrl+Alt+Delete typed on the IOC4's PS/2 keyboard
+[[screen]]
+shot = "logon-dialog"
+crop = [128, 88, 384, 100]
+sha256 = "6335e6b32be23a3a4383a684867002d965cc3516e84744b2a92f2a778c016a58"
+
+# the taskbar's Start button, drawn once Enter has logged on
+[[screen]]
+shot = "desktop"
+crop = [0, 452, 58, 28]
+sha256 = "1c52c4c0c3e44327f5daafacf1457892ed2164d3d9040bec8109c771360df930"
+
+# the Begin Logon box, up before Ctrl+Alt+Delete: boot waits for it
+[begin_logon]
+crop = [156, 120, 326, 110]
+sha256 = "589e0d7deb1e8fb658aa70a5e1e81855914f7241427411e33eefc7e9b9f46523"
+
+# the signal and what the capture must show of it. QEMU's DM8 plays the frames it reads unchanged at the programmed rate (manual page
+# sgi-dm8), so the bounds are those of octane-audio; they have not been measured on this machine
+[audio]
+rate = 48000
+left_hz = 1000
+right_hz = 2000
+seconds = 2.0
+lead = 2400
+click = 8
+amplitude = 16384
+margin = 100
+gain = [0.999, 1.001]
+offset = [-0.01, 0.01]
+residual_max = 1e-4
+tone_share = 0.999
+length = [-0.5, 0.5]
+
+# the master volume the guest sets through the mixer API (audiotool mix): ice1724.sys scales each sample by (high word + 1) / 65536 in
+# software, so the second pass plays at 0.75 on the left and 0.375 on the right
+[[volume]]
+set = [49152, 24576]
+gain = [0.75, 0.375]
+tol = 0.01

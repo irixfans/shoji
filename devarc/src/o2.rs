@@ -690,6 +690,7 @@ fn boot() -> ! {
     let (ci, co) = ("multi(0)key(0)keyboard(0)console(0)", "multi(0)video(0)monitor(0)console(0)");
     STORE.m().load(&mut st.env);
     gbe::start(frames);
+    fw::set_count_hz(COUNT_HZ); // the HAL reads the clock from private vector 12; this stage has no PROM to measure it
     fw::install(1, 0xbfc0_0380, 0xbfc0_0200);
     if st.derive_boot(fw::plat(), STORE.m()) {
         arcfw::p!("boot variables derived from the NT layout on disk\n");

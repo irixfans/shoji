@@ -3,6 +3,9 @@ about = """Boots the disk octane2-setup made (ip30/setup-octane2: the V12's OEM 
 run = "tools/bootcheck/boot octane2-vpro-desktop"
 
 [[marker]]
+re = 'entered from the PROM: layer [0-9]+ bytes, RAM 256 MiB from its bank descriptors'
+
+[[marker]]
 re = 'board Octane \(IP30\), CPU R12000, RAM 255 MiB'
 
 [[marker]]

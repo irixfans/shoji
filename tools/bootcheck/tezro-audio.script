@@ -1,4 +1,4 @@
-# Steps for the tezro-audio and fuel-audio checks (see serialtest seq): log on, dismiss the first-run dialogs, play the signal on D: from the Run box with mplay32, set
+# Steps for the tezro-audio, fuel-audio and origin350-audio checks (see serialtest seq): log on, dismiss the first-run dialogs, play the signal on D: from the Run box with mplay32, set
 # the master volume with audiotool and play it again; the host side records QEMU's audio output. The tail is long because a loaded host plays slowly.
 5@begin-logon key ctrl-alt-delete
 5@logon-dialog shot logon-dialog

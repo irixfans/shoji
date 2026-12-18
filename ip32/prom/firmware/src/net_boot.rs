@@ -144,7 +144,7 @@ pub fn tftp_helper() {
 }
 
 /// Set up the records and enter the `tftp` device name.
-pub fn tftp_init() {
+pub extern "C" fn tftp_init() {
     tftp_helper();
     sys::register_device_name(sys::code_addr1(tftp_dispatch), sys::static_addr(NAME_TFTP), 0x10);
 }

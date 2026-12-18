@@ -24,7 +24,7 @@ dest = "$OEM$/CMDLINES.TXT"
 source = "cmdlines.txt"
 
 # The USB card's OpenHCI functions and the keyboard and pointer on them, under the service usbohci. The stage, built with usb-input, describes the
-# pair as SGI-USB-KEYB and SGI-USBM. Text mode gives the service the pointer entry's group, and inf/kbdport.inf sets Keyboard Port.
+# pair as SGI-USB-KEYB and SGI-USBM. Text mode gives the service the pointer entry's group, Pointer Port, which loads before usbehci's Keyboard Port.
 [[driver]]
 name = "usbohci"
 class = "keyboard"
@@ -32,16 +32,12 @@ sys = "build:usbohci.sys"
 routes = ["text"]
 type = 1
 start = 1
-group = "Keyboard Port"
+group = "Pointer Port"
 identifier = "SGI-USB-KEYB"
 description = "SGI USB keyboard"
 pointer_identifier = "SGI-USBM"
 pointer_key = "usbptr"
 pointer_description = "SGI USB pointer"
-
-[[file]]
-dest = "$OEM$/KBDPORT.INF"
-source = "inf/kbdport.inf"
 
 [[file]]
 dest = "$OEM$/AUTOLOGN.INF"
@@ -72,7 +68,7 @@ dest = "$OEM$/IOC4SER/IOC4SER.SYS"
 source = "build:ioc4ser.sys"
 installed = ["D:/WINNT/system32/drivers/ioc4ser.sys"]
 
-# The card's EHCI function, a second service that starts after usbohci (which clears the function's configure flag so its own controllers own the ports
+# The card's EHCI function, a second service that starts after usbohci, by its group (usbohci clears the function's configure flag so its own controllers own the ports
 # while they start). cmdlines.txt runs the INF, which copies the file beside it to system32\drivers.
 [[file]]
 dest = "$OEM$/USBEHCI/OEMSETUP.INF"

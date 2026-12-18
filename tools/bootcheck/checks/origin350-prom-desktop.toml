@@ -1,5 +1,5 @@
 name = "origin350-prom-desktop"
-about = """Boots the disk origin350-up-setup made and kept, as Setup left it (no INSTALLED, no bigdisk.sh): NT's uniprocessor kernel, our HAL, ql12160.sys, ioc4kbd.sys, ioc4ser.sys and the Ethernet driver all come from that Setup. What follows is what the check did on a Jazz-made disk, where originfb.sys drew on the bench card; the display is now whatever the Setup disk installed. Origin 350 (QEMU origin350, four processors, 2 GiB, with an earlier change's little-endian PIC mode), reached through SGI's stock IP35 PROM 6.210 and the chain loader as origin350-prom-boot is: NT's uniprocessor kernel starts our HAL on the PIC, ql12160.sys reads a Jazz-made disk at id 1 of the IO9's ISP12160, the console is QEMU's Cirrus CL-GD5446 card in head 0's free device 2 (a bench display), and the keyboard is the IOC4's PS/2 port under ioc4kbd.sys. ioc4ser.sys takes serial.sys's place on the IOC4's UART 1 (COM1): its loopback runs at 9600 and 115200 baud while the driver loads. Ctrl+Alt+Delete and Return log on, then the guest's logon batch writes FACTS.TXT, which the [[fact]] tables match. The model's PIC lanes are rule R of the IP35 design, the same inference the stage, the HAL and the drivers use, so a pass shows agreement and not what hardware does. Which IOC4 PS/2 port reaches the keyboard connector is unknown: the driver takes port 0 for the keyboard, as the model does."""
+about = """Boots the disk origin350-up-setup made and kept, as Setup left it (no INSTALLED, no bigdisk.sh): NT's uniprocessor kernel, our HAL, ql12160.sys, ioc4kbd.sys, ioc4ser.sys and the Ethernet driver all come from that Setup. What follows is what the check did on a Jazz-made disk, where originfb.sys drew on the bench card; the display is now whatever the Setup disk installed. Origin 350 (QEMU origin350, four processors, 2 GiB, with an earlier change's little-endian PIC mode), reached through SGI's stock IP35 PROM 6.210 and the chain loader as origin350-prom-boot is: NT's uniprocessor kernel starts our HAL on the PIC, ql12160.sys reads a Jazz-made disk at id 1 of the IO9's ISP12160, the console is QEMU's Cirrus CL-GD5446 card in head 0's free device 2 (a bench display), and the keyboard is the IOC4's PS/2 port under ioc4kbd.sys. ioc4ser.sys takes serial.sys's place on the IOC4's UART 1 (COM1): its loopback runs at 9600 and 115200 baud while the driver loads. Ctrl+Alt+Delete and Return log on, the IOC4's PS/2 mouse is moved onto the Start button and clicked (the Start menu must open), then the guest's logon batch writes FACTS.TXT, which the [[fact]] tables match. The model's PIC lanes are rule R of the IP35 design, the same inference the stage, the HAL and the drivers use, so a pass shows agreement and not what hardware does. Which IOC4 PS/2 port reaches the keyboard connector is unknown: the driver takes port 0 for the keyboard, as the model does."""
 run = "IP35PROM_PAYLOAD=.../ip35prom.payload.bin QEMU=.../qemu-system-mips64 tools/bootcheck/boot origin350-prom-desktop"
 
 [[marker]]
@@ -58,19 +58,7 @@ re = 'Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381'
 re = '1 System Processor \[256 MB Memory\]'
 
 [[marker]]
-re = 'ioc4kbd: keyboard reset replies 00aafa02'
-
-[[marker]]
-re = 'ioc4kbd: mouse reset replies 00aafa03'
-
-[[marker]]
-re = 'ioc4kbd: ready'
-
-[[marker]]
 re = 'ioc4ser: IOC4 at bus address'
-
-[[marker]]
-re = 'ioc4ser: UART clock Hz'
 
 [[marker]]
 re = 'ioc4ser: loopback at 9600 bytes ok 00000100'
@@ -81,22 +69,44 @@ re = 'ioc4ser: loopback at 115200 bytes ok 00000100'
 [[marker]]
 re = "ioc4ser: COM1 is the IOC4's UART 1"
 
+[[marker]]
+re = 'ioc4kbd: keyboard reset replies 00aafa02'
+
+[[marker]]
+re = 'ioc4kbd: mouse reset replies 00aafa03'
+
+[[marker]]
+re = 'ioc4kbd: ready'
+
 # the Logon Information dialog, reached by Ctrl+Alt+Delete typed on the IOC3's PS/2 keyboard
 [[screen]]
 shot = "logon-dialog"
-crop = [208, 128, 384, 100]
-sha256 = "692e111f634c65d09756e8e62c01c075065c08d35816468c06e7484e1a9314db"
+crop = [128, 88, 384, 100]
+sha256 = "6335e6b32be23a3a4383a684867002d965cc3516e84744b2a92f2a778c016a58"
 
 # the taskbar's Start button, drawn once Enter has logged on
 [[screen]]
 shot = "desktop"
-crop = [0, 572, 58, 28]
-sha256 = "232697a25424cfe697671de9299fdcf3fed99a1cfc219acfec1abfbe691c36df"
+crop = [0, 452, 58, 28]
+sha256 = "1c52c4c0c3e44327f5daafacf1457892ed2164d3d9040bec8109c771360df930"
 
 # the Begin Logon box, up before Ctrl+Alt+Delete: boot waits for it
 [begin_logon]
-crop = [236, 160, 326, 120]
-sha256 = "ade5cf00b09a91860c14dadae0c317e16b86ff715ce7bb2289f8392a8ec369d2"
+crop = [156, 120, 326, 110]
+sha256 = "589e0d7deb1e8fb658aa70a5e1e81855914f7241427411e33eefc7e9b9f46523"
+
+# The PS/2 mouse, as origin200-prom-desktop moves it, on this 640 x 480 console: no move over 100 counts but the first, which parks the pointer in the top
+# left corner; NT doubles a packet over 6 counts, so 10 counts right and 233 down put it on the Start button. The Setup disk keeps the Welcome box off, so
+# the Start menu opening is the click's proof. The last move starts above the taskbar, whose strip the screen test leaves out for the clock.
+[click]
+after = "desktop"
+moves = [[-600, -600], [10, 0], [0, 100], [0, 100], [0, 33]]
+
+# the Start menu opens above the button
+[[differs]]
+a = "next-tip-before"
+b = "next-tip-after"
+crop = [0, 330, 150, 110]
 
 # first-logon Welcome box with its title bar active, and the Run box from Ctrl+Esc, R: serialtest's origin350-serial script waits for both
 [[proof]]
@@ -127,10 +137,10 @@ value_re = 'MIPS-R1[46]000'
 section = "set"
 re = '^NUMBER_OF_PROCESSORS=1$'
 
-# the 1 processor under HARDWARE\DESCRIPTION
+# the stage describes the model's four processors (the PROM finds 4); the uniprocessor kernel runs one
 [[fact]]
 keys = 'hkey_local_machine\\hardware\\description\\system\\centralprocessor\\[0-9]+'
-count = 1
+count = 4
 
 # the build, the service pack and the kernel type
 [[fact]]

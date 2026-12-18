@@ -23,6 +23,9 @@ re = 'Starting up the system'
 re = 'arcfw: NT ARC layer in the PROM, CPU MIPS-R10000'
 
 [[marker]]
+re = 'arcfw: Count rate 97500000 Hz, from the PROM.s private vector 12'
+
+[[marker]]
 re = 'scsi\(0\) target 1: '
 
 [[marker]]

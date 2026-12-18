@@ -183,9 +183,9 @@ through the address map (`tools/compare` `--link-map`; `tools/trial.sh` builds a
 the free link adds: the four routines that store code addresses other than through sp (the jump buffer, a start hook, a callback, a table copy).
 The same image with the one pointer at `0xdd738` left at SGI's value diverges at request 249,298 of slice 2 and the run stalls.
 
-The little-endian free link (`--order le --layout free`) is an ELF only: `freelink.py image` and `check` refuse it until the
-flash reading is settled, and `freelink.py elf PORT ELF` checks its placement alone (no overlap, no section over data, pinned
-functions in place). Little-endian code may also use the monitor's gzip stream, which that image lacks. The
+The little-endian free link (`--order le --layout free`) lays out the same way: `freelink.py image` writes the RAM image, with our code little-endian, SGI's data as SGI stores it and the monitor's gzip range (bytes `0xb7000` to `0xca000` kept for the layer) free for code, and
+`freelink.py elf PORT ELF` checks its placement alone (no overlap, no section over data, pinned functions in place). `tools/pack/ip27le.py` turns that image and the ARC layer into the flash a node can boot (mode word, byte sum, layer slot, and QEMU's doubleword reading of the flash); `devarc/run-qemu.py ip27le` runs it with the image as the node's own flash. On QEMU the processor starts little-endian and reaches the TLB test, then stops at the mapped flash window, which QEMU's little-endian view does not cover (gap list, FW-IP27-04).
+The
 compiler-made functions (the bus accessors, `_R...` names) share one section, `.text.helpers`, that the layout places. build-all.sh builds and checks it last in the `ip27prom` step. `tools/build ip27prom-sgi` builds and checks the layout at SGI's addresses; it is in no default group.
 
 ## Packed image
@@ -228,7 +228,7 @@ The main routine at `0x58c3c` is the exception to the rules below. SGI's callees
 address, and its Rust is larger than the function, so `src/boot.rs` makes the frame and saves registers in SGI's
 order in assembly, and runs a body that has no frame of its own: it keeps its state in SGI's spill slots and reaches
 SGI's code through inline assembly. `tools/check_frameless.py` fails the build if the compiler gives the body a frame,
-a callee-saved register, or a value in `$at` across a call. It is larger than any one hole below the copy end, so it
+a callee-saved register, or a value in `$at` across a call, on both byte orders; the little-endian body reads and writes SGI-layout memory through `hw::frame`, whose accessors are inline and reverse by hand, because a call or a hoisted mask constant would make the compiler build a frame. It is larger than any one hole below the copy end, so it
 is an overflow function in two pieces, `.text.ovf.fn_58c3c` and `.text.ovf.fn_58c3c.post` (the code from the copy on);
 `ovf_layout.py` places each, and `overlay.py` writes the entry jump for the first only.
 

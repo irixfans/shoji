@@ -1,12 +1,15 @@
 name = "o2-gl-scene"
-about = """O2 (QEMU o2, R5000 module, little-endian CPU, 1 GiB) under the NT ARC stage with no RAM disk, as o2-gdi-scene-32 (crime.sys sets GBE to 1280 x 1024 at 32 bits, our display driver crime.dll draws), with our OpenGL installable client driver, crimegl.dll, beside glscene.exe on D:. glscene.exe registers the ICD (OpenGLDrivers\\crime = crimegl), makes a window at (100, 100) with a device pixel format, draws a lit, depth-tested, textured scene (gl-core's `scene`) through opengl32, finishes, swaps, and reads the frame back. It draws the scene twice: first with the ICD sending the whole frame as pixels (the CPU path, the baseline, pushed by the engine's transfer from the mirror), then with the ICD sending a span stream that crime.dll draws with engine fills and host-pixel pushes; each pass's register stores are counted from a reset. `gl renderer=` must be the ICD's string (Microsoft's software GL says "GDI Generic"), the hash of the read-back frame must equal the one gl-core's host test computes for the same scene, and the 256 by 192 window on the screen, which the span pass drew last, must hash to the value the host frame gives at 32 bits. The O2 pass is not required to store fewer registers than the pixel pass: one engine transfer moves the whole window, so the counts are recorded and not compared."""
-run = "tools/bootcheck/boot o2-gl-scene"
+about = """O2 (QEMU o2, R5000 module, little-endian CPU, 1 GiB) from the rebuilt little-endian PROM with the NT ARC layer in its image, as o2-gdi-scene-32 (crime.sys sets GBE to 1280 x 1024 at 32 bits, our display driver crime.dll draws), with our OpenGL installable client driver, crimegl.dll, beside glscene.exe on D:. glscene.exe registers the ICD (OpenGLDrivers\\crime = crimegl), makes a window at (100, 100) with a device pixel format, draws a lit, depth-tested, textured scene (gl-core's `scene`) through opengl32, finishes, swaps, and reads the frame back. It draws the scene twice: first with the ICD sending the whole frame as pixels (the CPU path, the baseline, pushed by the engine's transfer from the mirror), then with the ICD sending a span stream that crime.dll draws with engine fills and host-pixel pushes; each pass's register stores are counted from a reset. `gl renderer=` must be the ICD's string (Microsoft's software GL says "GDI Generic"), the hash of the read-back frame must equal the one gl-core's host test computes for the same scene, and the 256 by 192 window on the screen, which the span pass drew last, must hash to the value the host frame gives at 32 bits. The O2 pass is not required to store fewer registers than the pixel pass: one engine transfer moves the whole window, so the counts are recorded and not compared."""
+run = "PROM_UNPACK=... tools/bootcheck/boot o2-gl-scene"
 
 [[marker]]
-re = 'devarc: bring-up and diagnostics firmware'
+re = 'Starting up the system'
 
 [[marker]]
-re = 'board O2 \(IP32\)'
+re = 'arcfw: NT ARC layer in the PROM, CPU MIPS-R5000'
+
+[[marker]]
+re = 'arcfw: executing scsi\(0\)disk\(1\)rdisk\(0\)partition\(1\)\\os\\winnt40\\osloader\.exe'
 
 [[marker]]
 re = 'Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381'
@@ -81,6 +84,13 @@ sha256 = "2d8227b1f2806ac177672a2c8bce6454b1b428810e61d94442cf66d25a29ff04"
 shot = "scene"
 crop = [100, 100, 256, 192]
 sha256 = "85c942716964fa5eda29e4aed30d0958476c2598af8f96746329e2284e98437c"
+
+# the first-logon Welcome box's heading, up before Explorer starts the Run values: the host closes the box by key once it shows
+# measured at 1280 x 1024 and 32 bits on a Setup-made disk that stopped at the box (the title bar is left out, as o2-prom-desktop's crop does)
+[[proof]]
+name = "welcome"
+crop = [412, 358, 316, 32]
+sha256 = "fa504bb76c7c4f1d3b5bd8a9d33a59bebf85ab7a2bb122eb03bc3bd9137f4785"
 
 # the Begin Logon box, up before Ctrl+Alt+Delete: boot waits for it
 [begin_logon]

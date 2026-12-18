@@ -3,6 +3,7 @@
 //! behind the HPC3.
 #![no_std]
 
+pub mod commonbuf;
 pub mod controller;
 
 use hpc3::Regs;

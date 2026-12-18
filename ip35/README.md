@@ -52,10 +52,12 @@ Each `ip35/setup-*` directory is one machine's unattended Setup: `winnt.sif`, `t
 | `setup-origin300-usb` | Origin 300, multiprocessor, no Cad Duo | `usbohci.sys` on the IO-8's OpenHCI controller, `ioc3ser.sys`, a Cirrus CL-GD5446 console |
 | `setup-origin350`, `setup-tezro`, `setup-onyx350` (and `-server`) | PIC boards, multiprocessor | `bcm570x.sys`, `ioc4ser.sys` |
 | `setup-origin350-up`, `setup-tezro-up`, `setup-onyx350-up` | PIC boards, uniprocessor | the same; the desktop, net and serial checks boot these |
+| `setup-onyx350-audio-up` | `setup-onyx350-up` for an Onyx 350 with a DM8 option board in head 1 | `ice1724.sys` and `ice1724.dll`, installed from `cmdlines.txt` by `drivers/ice1724/unattend.inf` |
 | `setup-fuel` | Fuel, uniprocessor | `ioc3ser.sys` |
 | `setup-fuel-isp` | `setup-fuel` for a Fuel with an ISP1040 option card in head E | the CD's own `ql10wnt.sys`, named `RETAIL`, beside `ql12160.sys` |
 | `setup-fuel-audio` | `setup-fuel` for a Fuel with a DM8 option board in head E | `ice1724.sys` and `ice1724.dll`, installed from `cmdlines.txt` by `drivers/ice1724/unattend.inf` |
 | `setup-fuel-usb` | `setup-fuel` with the USB controller as the input | `usbohci.sys` on the Fuel's OpenHCI controller (head F device 5) in place of `ioc3kbd.sys`; the stage is built with `usb-input` |
+| `setup-tezro-usb` | `setup-tezro-up` with a NEC USB card as the input | `usbohci.sys` on the card's OpenHCI functions in place of `ioc4kbd.sys` (no `usbehci.sys`, as `setup-origin350-usb`); the stage is built with `usb-input` |
 | `setup-fuel-vpro`, `setup-tezro-vpro-up`, `setup-onyx350-vpro-up` | the same boards with a V12 | `odsy.sys`, `odsy.dll` and `odsygl.dll` as an OEM display entry on a second OEM disk (`sgiodsy.tag`) |
 
 The headless Origin 300, Origin 350, Tezro and Onyx 350 have a Cirrus CL-GD5446 card as their console. The CD's own `cirrus.sys` keeps no mode for that chip, so the stage names every PCI display `S3`, the entry that loads the CD's `vga.sys` (`stage_nodes::DISPLAY_NAME`). `tools/bootcheck/boot` holds the checks that install and boot each set.

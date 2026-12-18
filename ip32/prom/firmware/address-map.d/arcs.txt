@@ -70,7 +70,7 @@
 0x8100f9c0 0x8100fb40 arcs_path_resolve::find_component_for_path
 0x8100fb40 0x8100fba8 arcs_path_resolve::GetComponent    not run in the stock boot
 0x8100fba8 0x8100feb8 arcs_path_resolve::resolve_path_and_driver
-0x8100fec0 0x8100ff1c ~arcs_path_resolve::init_filesystem_drivers filesystem registration routines not rebuilt yet: the table is empty
+0x8100fec0 0x8100ff1c ~arcs_path_resolve::init_filesystem_drivers
 0x8100ff1c 0x8100ffbc arcs_path_resolve::register_device_name
 0x8100ffbc 0x81010070 arcs_path_resolve::unregister_device_name    not run in the stock boot
 0x81010070 0x81010154 arcs_path_resolve::path_name_helper    not run in the stock boot

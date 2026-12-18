@@ -1,0 +1,88 @@
+# What the OEM tree for this answer file holds (tools/ntsetup/mkoem). build:NAME is a binary given to mkoem with --build.
+
+[[file]]
+dest = "MIPS/WINNT.SIF"
+source = "winnt.sif"
+
+[[file]]
+dest = "$OEM$/TEXTMODE/TXTSETUP.OEM"
+source = "txtsetup.oem"
+
+[[file]]
+dest = "$OEM$/TEXTMODE/SINDOWS.DLL"
+source = "build:hal"
+installed = ["C:/os/winnt40/hal.dll"]
+
+# The onboard ISP12160's miniport, an OEM [scsi] entry: Setup copies it and makes the boot-start service under its own name.
+[[file]]
+dest = "$OEM$/TEXTMODE/QL12160.SYS"
+source = "build:ql12160.sys"
+installed = ["D:/WINNT/system32/drivers/ql12160.sys"]
+
+[[file]]
+dest = "$OEM$/CMDLINES.TXT"
+source = "cmdlines.txt"
+
+# The IO's PS/2 keyboard and mouse. Text mode gives the service the pointer entry's group, and inf/kbdport.inf sets Keyboard Port.
+[[driver]]
+name = "ioc4kbd"
+class = "keyboard"
+sys = "build:ioc4kbd.sys"
+routes = ["text"]
+type = 1
+start = 1
+group = "Keyboard Port"
+identifier = "SGI-IOC4-KEYB"
+description = "SGI IOC4 keyboard"
+pointer_identifier = "SGI-IOC4M"
+pointer_key = "ioc4ptr"
+pointer_description = "SGI IOC4 pointer"
+
+[[file]]
+dest = "$OEM$/KBDPORT.INF"
+source = "inf/kbdport.inf"
+
+[[file]]
+dest = "$OEM$/AUTOLOGN.INF"
+source = "inf/autologn.inf"
+
+# Keeps the first-logon Welcome box away: Explorer starts the Run values only after it closes.
+[[file]]
+dest = "$OEM$/WELCOME.INF"
+source = "inf/welcome.inf"
+
+# The IO9's BCM5701, an adapter INF the Network applet reads; winnt.sif's [Network] installs it from here.
+[[file]]
+dest = "$OEM$/NET/BCM570X/OEMSETUP.INF"
+source = "drv:bcm570x/oemsetup.inf"
+
+[[file]]
+dest = "$OEM$/NET/BCM570X/BCM570X.SYS"
+source = "build:bcm570x.sys"
+installed = ["D:/WINNT/system32/drivers/bcm570x.sys"]
+
+# The IOC4's UART 1 as COM1 under its own service, beside stock Serial. cmdlines.txt runs the INF, which copies the file beside it to system32\drivers.
+[[file]]
+dest = "$OEM$/IOC4SER/OEMSETUP.INF"
+source = "drv:ioc4ser/oemsetup.inf"
+
+[[file]]
+dest = "$OEM$/IOC4SER/IOC4SER.SYS"
+source = "build:ioc4ser.sys"
+installed = ["D:/WINNT/system32/drivers/ioc4ser.sys"]
+
+# The DM8 option board, an ICE1724 on the PIC's head 1: unattend.inf copies the two files beside it and writes the service and the Drivers32
+# values the Multimedia applet's Add button would. Only this set has it, because only an Origin 350 with the card fitted loads it.
+[[file]]
+dest = "$OEM$/ICE1724/UNATTEND.INF"
+source = "drv:ice1724/unattend.inf"
+
+[[file]]
+dest = "$OEM$/ICE1724/ICE1724.SYS"
+source = "build:ice1724.sys"
+installed = ["D:/WINNT/system32/drivers/ice1724.sys"]
+
+[[file]]
+dest = "$OEM$/ICE1724/ICE1724.DLL"
+source = "build:ice1724.dll"
+installed = ["D:/WINNT/system32/ice1724.dll"]

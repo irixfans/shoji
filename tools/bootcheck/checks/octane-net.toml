@@ -3,6 +3,9 @@ about = """Boots the disk octane-vga-setup made and kept, as Setup left it (no I
 run = "tools/bootcheck/boot octane-net"
 
 [[marker]]
+re = 'entered from the PROM: layer [0-9]+ bytes, RAM 128 MiB from its bank descriptors'
+
+[[marker]]
 re = 'board Octane \(IP30\), CPU R10000, RAM 128 MiB'
 
 [[marker]]

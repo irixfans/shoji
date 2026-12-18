@@ -80,3 +80,13 @@ pointer_description = "SGI IOC3 pointer"
 [[file]]
 dest = "$OEM$/KBDPORT.INF"
 source = "inf/kbdport.inf"
+
+# The OpenGL ICD. Setup copies $OEM$\$$ over the system root, and the INF registers the ICD by the display driver's name.
+[[file]]
+dest = "$OEM$/$$/SYSTEM32/KONAGL.DLL"
+source = "build:konagl.dll"
+installed = ["D:/WINNT/system32/konagl.dll"]
+
+[[file]]
+dest = "$OEM$/OPENGL.INF"
+source = "inf/opengl.inf"

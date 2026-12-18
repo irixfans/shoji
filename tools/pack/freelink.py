@@ -5,7 +5,11 @@
     freelink.py layout PORT ELF OUT                where each of the ELF's code sections goes (build.rs reads it)
     freelink.py image  PORT PAYLOAD ELF OUT MAP    the image: SGI's data, our code, every code pointer rewritten
     freelink.py check  PORT PAYLOAD IMAGE MAP ELF  fails unless the image and its map hold together
-    freelink.py elf    PORT ELF                    fails unless the ELF's placement holds alone (a little-endian link has no image yet)
+    freelink.py elf    PORT ELF                    fails unless the ELF's placement holds alone
+
+A little-endian ELF gives a little-endian image: SGI's data as SGI stores it (big-endian), our code in little-endian order, and the
+monitor's gzip stream (which that image does not carry) free for code, apart from `le_reserve`, which the flash maker fills with the
+ARC layer. How the flash lays those bytes out for a little-endian CPU is the maker's (tools/pack/ip27le.py).
 
 PORT is ip27 or ip35 (the files of `<port>/prom` are read from this checkout; `--root DIR` names another). PAYLOAD is
 the user's unpacked CPU PROM. ELF is a build with `PROM_LAYOUT=free` (build.rs): each `.text[.k1|.ovf].fn_<offset>`
@@ -61,8 +65,8 @@ HARD = {"vector", "reset", "cachewalk", "adjacent"}
 # vector_end: functions that start below it are the vector area; reset: the reset code; walk: the IP35's cache-line walk
 # and the code it jumps into; words/window: the words that give the IP27's copy end, else the whole payload up to `window`.
 PORTS = {
-    "ip27": dict(vector_end=0x800, reset=0x800, walk=(), words=(0xDD700, 0xDD708), window=None, profile="ip27", sum_byte=None),
-    "ip35": dict(vector_end=0x420, reset=0x400, walk=(0x4980, 0x4E80, 0x4E8C), words=None, window=0x200000, profile="ip35", sum_byte=0xFF),
+    "ip27": dict(vector_end=0x800, reset=0x800, walk=(), words=(0xDD700, 0xDD708), window=None, profile="ip27", sum_byte=None, le_reserve=(0xB7000, 0xCA000)),
+    "ip35": dict(vector_end=0x420, reset=0x400, walk=(0x4980, 0x4E80, 0x4E8C), words=None, window=0x200000, profile="ip35", sum_byte=0xFF, le_reserve=None),
 }
 
 
@@ -164,6 +168,19 @@ class World:
         self.gzip_spans = [(o, o + n) for o, n, k in self.spans if k == "gzip"]
         self.dead = self.dead_offsets()
 
+    def spans_for(self, order):
+        """The flash the code may use: the code spans, and for a little-endian image the monitor's gzip range less `le_reserve`."""
+        if order != "<":
+            return list(self.code_spans)
+        out = list(self.code_spans)
+        cut = self.prof.get("le_reserve")
+        for lo, hi in self.gzip_spans:
+            if cut and lo < cut[1] and cut[0] < hi:
+                out += [r for r in ((lo, max(lo, cut[0])), (min(hi, cut[1]), hi)) if r[1] > r[0]]
+            else:
+                out.append((lo, hi))
+        return out
+
     def dead_offsets(self):
         """Offsets of the pointers in `dead` tables: nothing reads them, so they stay as SGI's bytes."""
         dead = set()
@@ -257,7 +274,7 @@ def layout(world, secs, order=">"):
     """{section name: flash offset} for every code section: pinned ones at SGI's offset, the rest best-fit, largest
     first, into the code spans' gaps (little-endian code also into the monitor's gzip stream, which that image lacks).
     Raises SystemExit when a pinned section does not fit or the rest do not."""
-    spans = world.code_spans + (world.gzip_spans if order == "<" else [])
+    spans = world.spans_for(order)
     if bad := [n for n in unplaceable(secs) if n != HELPERS]:
         raise SystemExit("freelink: the ELF has sections the link cannot place: " + " ".join(bad[:6]))
     pins, movable, offs = world.fixed, [], {}
@@ -355,19 +372,20 @@ def resolver(entries):
 
 
 def build_image(world, payload, elf):
-    """(image bytes, map text) for the free link of `elf` over the user's `payload`."""
+    """(image bytes, map text) for the free link of `elf` over the user's `payload`. A little-endian ELF gives the image the
+    little-endian PROM holds in RAM: the monitor's gzip stream is not in it, and its range is free for code."""
     secs, syms, order = elf_sections(elf)
-    if order != ">":
-        raise SystemExit("freelink: a little-endian image needs the flash reading, which is not settled; link the ELF only")
     if bad := [n for n in unplaceable(secs) if n != HELPERS]:
         raise SystemExit("freelink: the ELF has sections the link cannot place: " + " ".join(bad[:6]))
     mt = map_text(secs, syms, world.sizes)
     relocs = [r for r in world.relocs if r[0] not in world.dead]
-    image = datamap.build(payload, world.spans, relocs, resolver(read_map(mt)), jumps=world.jumps)
-    cleared, written = list(world.code_spans), []
+    le = order == "<"
+    image = datamap.build(payload, world.spans, relocs, resolver(read_map(mt)), drop=("gzip",) if le else (), jumps=world.jumps, jump_order=order)
+    spans = world.spans_for(order)
+    written = []
     for s in secs:
         if s.kind or s.name == HELPERS:
-            if not any(lo <= s.off and s.end <= hi for lo, hi in world.code_spans):
+            if not any(lo <= s.off and s.end <= hi for lo, hi in spans):
                 raise SystemExit("freelink: %s at %#x..%#x is not inside the code spans" % (s.name, s.off, s.end))
             image[s.off:s.end] = s.data
             written.append((s.off, s.end))
@@ -376,7 +394,7 @@ def build_image(world, payload, elf):
                 raise SystemExit("freelink: %s is not at its own offset" % s.name)
             image[s.off:s.end] = s.data
     overlay.set_profile(world.prof["profile"])
-    overlay.keep_checksum(image, payload, [r for r in cleared], written)
+    overlay.keep_checksum(image, payload, spans, written)
     return bytes(image), mt
 
 
@@ -419,7 +437,7 @@ def check(world, payload, image, mt, elf, src=None):
         if b > c:
             errs.append("%s and %s overlap" % (na, nc))
     for a, b, name in placed:
-        if not any(lo <= a and b <= hi for lo, hi in world.code_spans):
+        if not any(lo <= a and b <= hi for lo, hi in world.spans_for(order)):
             errs.append("%s at %#x..%#x runs over data" % (name, a, b))
     # pinned set: stays put, and is everything the classes name
     need = required_pins(world, secs, src)
@@ -436,7 +454,8 @@ def check(world, payload, image, mt, elf, src=None):
             errs.append("pinned fn_%05x has no section" % fn)
     # code pointers and j words
     resolve = resolver(entries)
-    expect = datamap.build(payload, world.spans, [r for r in world.relocs if r[0] not in world.dead], resolve, jumps=world.jumps)
+    expect = datamap.build(payload, world.spans, [r for r in world.relocs if r[0] not in world.dead], resolve, drop=("gzip",) if order == "<" else (),
+                           jumps=world.jumps, jump_order=order)
     for off, width, fn, addend in world.relocs:
         if off in world.dead:
             continue
@@ -446,7 +465,7 @@ def check(world, payload, image, mt, elf, src=None):
         if image[off:off + 4] != expect[off:off + 4]:
             errs.append("the j word at %#x is not fn_%s%s as the map places it" % (off, fn[3:], "+%#x" % addend if addend else ""))
     for off, size, kind in world.spans:
-        if kind != "code" and not any(off < s.end and s.off < off + size for s in secs if s.at is not None) and image[off:off + size] != expect[off:off + size]:
+        if kind != "code" and not (kind == "gzip" and order == "<") and not any(off < s.end and s.off < off + size for s in secs if s.at is not None) and image[off:off + size] != expect[off:off + size]:
             bad = next(i for i in range(off, off + size) if image[i] != expect[i])
             errs.append("byte %#x of the %s span at %#x is neither SGI's nor a rewritten pointer" % (bad, kind, off))
     # the copy
@@ -465,7 +484,7 @@ def elf_check(world, secs, order):
     """What is wrong with the placement of an ELF with no image: sections that overlap or leave the spans, a pinned function
     that moved, a code entry without a section, a section the link has no rule for. Empty when it holds."""
     errs = []
-    spans = world.code_spans + (world.gzip_spans if order == "<" else [])
+    spans = world.spans_for(order)
     placed = sorted((s.off, s.end, s.name) for s in secs if s.kind or s.name == HELPERS)
     every = sorted(placed + [(s.off, s.end, s.name) for s in secs if s.at is not None])
     for (a, b, na), (c, d, nc) in zip(every, every[1:]):

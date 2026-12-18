@@ -5,7 +5,7 @@ use core::arch::global_asm;
 use crate::hw::*;
 use crate::regs::*;
 use crate::rt::Global;
-use crate::{arcs_io, arcs_loader, arcs_restart_block, autoboot_check, boot_env_defaults, config_tree_core, date_time,
+use crate::{arcs_io, arcs_loader, arcs_path_resolve, arcs_restart_block, autoboot_check, boot_env_defaults, config_tree_core, date_time,
     console_input_ring, console_open, cpu, dma_tile_pool, env_core, gbe_display, halt_restart, libc_stdio,
     libc_strtol, malloc_heap, mem_clear_mte, memory_descriptors, memory_sizing, menu_loop, net_stack,
     power_on_message, print_lock, rtc_init_poll, signals, spb_vectors, timeout_timer, trap_vectors, traps,
@@ -160,6 +160,7 @@ fn init_firmware_services() {
     arcs_restart_block::build_restart_block();
     arcs_io::clear_file_table();
     console_open::start_all_drivers();
+    arcs_path_resolve::init_filesystem_drivers();
     net_stack::mbuf_init();
     net_stack::net_clear_state();
     boot_env_defaults::check_boot_variables();

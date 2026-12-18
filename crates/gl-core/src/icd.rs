@@ -56,6 +56,9 @@ pub struct HeadInfo {
     pub renderer: &'static str,
     /// The driver version `OPENGL_GETINFO` reports and `DrvValidateVersion` checks.
     pub driver_version: u32,
+    /// Whether frames the chip takes go to it as engine ops unless the application says otherwise (`glOrigamiHardware(1)`). A head
+    /// sets this only where its display driver keeps the GDI mirror in step with those frames.
+    pub engine_frames: bool,
 }
 
 extern "Rust" {
@@ -102,7 +105,7 @@ struct Ctx {
     streams: u32,
     drawn: u32,
     /// Whether the display DLL's chip draws triangles (asked once at creation), whether the application allows it
-    /// (`glOrigamiHardware(2)`; off by default), and the frames and triangles that went to it.
+    /// (`GL_HEAD.engine_frames` until `glOrigamiHardware` sets it), and the frames and triangles that went to it.
     engine: bool,
     engine_allowed: bool,
     /// Whether the chip holds textures (asked once at creation).
@@ -291,7 +294,7 @@ pub unsafe extern "C" fn DrvSetCallbackProcs(_n: i32, _procs: *const c_void) {}
 
 unsafe fn create(hdc: *mut c_void) -> *mut c_void {
     let Some((_, _, w, h)) = geometry(hdc) else { return core::ptr::null_mut() };
-    let mut c = Box::new(Ctx { gl: Gl::new_spans(w as u32, h as u32, GL_HEAD.vendor, GL_HEAD.renderer), hdc, seen: 0, escapes: 0, uploads: 0, rows: 0, flushes: 0, streams: 0, drawn: 0, engine: false, engine_allowed: false, engine_tex: false, eng_frames: 0, eng_tris: 0 });
+    let mut c = Box::new(Ctx { gl: Gl::new_spans(w as u32, h as u32, GL_HEAD.vendor, GL_HEAD.renderer), hdc, seen: 0, escapes: 0, uploads: 0, rows: 0, flushes: 0, streams: 0, drawn: 0, engine: false, engine_allowed: GL_HEAD.engine_frames, engine_tex: false, eng_frames: 0, eng_tris: 0 });
     c.gl.hw_enable(true);
     c.engine = escape(&mut c, ENGINE, &[]);
     c.engine_tex = c.engine && escape(&mut c, ENGINE_TEXTURES, &[]);
@@ -414,8 +417,8 @@ unsafe extern "C" fn stats(out: *mut u32) {
     }
 }
 
-/// `glOrigamiHardware(mode)`, a test hook: 0 sends whole frames as pixels, 1 span streams only (the default), 2 also engine ops where the
-/// chip takes the frame: those leave the GDI mirror stale, so they are opt-in. The next flush repaints the whole window.
+/// `glOrigamiHardware(mode)`, a test hook: 0 sends whole frames as pixels, 1 span streams only, 2 also engine ops where the
+/// chip takes the frame (the default of a head with `engine_frames`). The next flush repaints the whole window.
 #[cfg(any(feature = "nt", feature = "test-hooks"))]
 unsafe extern "C" fn hardware(mode: u32) {
     if let Some(c) = cur() {

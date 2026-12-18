@@ -1,9 +1,0 @@
-; Text mode gives usbohci the pointer entry's group. It replaces i8042prt, which sits in Keyboard Port, so put it there. Run from cmdlines.txt.
-[Version]
-Signature = "$Windows NT$"
-
-[DefaultInstall]
-AddReg = Kbdport.AddReg
-
-[Kbdport.AddReg]
-HKLM,"SYSTEM\CurrentControlSet\Services\usbohci","Group",0,"Keyboard Port"

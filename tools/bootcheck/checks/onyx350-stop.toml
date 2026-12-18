@@ -1,6 +1,102 @@
 name = "onyx350-stop"
-about = """Refused by tools/bootcheck/boot until it has what it needs: where the HAL's STOP text goes on the PIC boards (the IOC4 console or the Cirrus card) and what it reads: nothing records it. It would check a hard error raised by stopdesk.exe after logon, with the bug check's text read where the HAL prints it. No run exists, and the marker below is the board's own line from the stage, kept so the file has a shape."""
+about = """Boots the disk onyx350-up-setup made, as Setup left it, on onyx350-prom-desktop's machine (QEMU onyx350,topology=onyx350-ip53: four R16000 and 8 GiB, SGI's stock IP35 PROM 6.210 and the chain loader, NT's uniprocessor kernel, our HAL, ql12160.sys, ioc4kbd.sys, and the bench Cirrus card in head 1's device 2 under the stock vga.sys). stopdesk.exe (no `ack`) starts from the bench INF's Run value; a minute after logon it raises a hard error and the kernel bug-checks (STOP c000021a). HalDisplayString writes the STOP text to the board's console UART, the IOC4's UART 0, and that line must reach the log; the run ends on it. The HAL has no head for the VGA card (its screen is a VPro text head only), so nothing draws the STOP on the card, and the screen is not checked after the bug check. The screen crops are onyx350-prom-desktop's. FAILED its first run 2026-12-18 (fresh onyx350-up-setup disk, QEMU cf00f64c5de): Begin Logon is drawn at the top right of the screen, so the 800 x 600 Begin Logon crop never matched and no key was sent. The markers and that crop now follow the run; the logon-dialog and desktop crops are still the stale 800 x 600 ones, never captured on this disk, so the check cannot pass yet."""
 run = "tools/bootcheck/boot onyx350-stop"
 
 [[marker]]
+re = 'shim: sector 0 rewritten with the dual-order block and the stub; the mode word is still big-endian'
+
+[[marker]]
+re = 'shim: record and layer written to the flash tail'
+
+[[marker]]
+re = 'shim: mode word bit 15 cleared'
+
+[[marker]]
+re = 'entered from the boot block: record for IP35'
+
+[[marker]]
 re = 'board IP53 \(Origin 350, Tezro\), CPU R1[46]000, RAM 256 MiB'
+
+[[marker]]
+re = 'PIC head 0: id 0x3d102049, PCI, bus speed code 0, little-endian'
+
+[[marker]]
+re = 'PIC head 1: id 0x3d112049, PCI, bus speed code 0, little-endian'
+
+[[marker]]
+re = 'PIC at widget 15, Bedrock at widget 0x[0-9a-f]+ \(read from its widget control register\), IOC4 console at 0xc3600380'
+
+[[marker]]
+re = 'PIC head 0 device 1: 10a9:100a class 0b4000'
+
+[[marker]]
+re = 'PIC head 0 device 3: 1077:1216 class 010000'
+
+[[marker]]
+re = 'PIC head 0 device 4: 14e4:1645 class 020000'
+
+[[marker]]
+re = 'PIC head 1 device 2: 1013:00b8 class 030000'
+
+[[marker]]
+re = 'scsi\(0\) target 2: .* 4 MiB, 512-byte blocks'
+
+[[marker]]
+re = "class 0 type 0 key 0 flags 0x0 cfg 116 id 'SGI-IP35'"
+
+[[marker]]
+re = "class 3 type 12 key 0 flags 0x0 cfg 0 id 'IOC4'"
+
+[[marker]]
+re = 'executing scsi\(0\)disk\(1\)rdisk\(0\)partition\(1\)\\os\\winnt40\\osloader\.exe'
+
+[[marker]]
+re = 'Sindows HAL \(IP35\): Bedrock 0x[0-9a-f]+, PIC 0x3d102049 at widget 15, nasid 0, cpu A, Count [0-9]+ Hz'
+
+[[marker]]
+re = 'Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381'
+
+[[marker]]
+re = '1 System Processor \['
+
+[[marker]]
+re = 'ioc4ser: IOC4 at bus address'
+
+[[marker]]
+re = 'ioc4ser: loopback at 9600 bytes ok 00000100'
+
+[[marker]]
+re = 'ioc4ser: loopback at 115200 bytes ok 00000100'
+
+[[marker]]
+re = "ioc4ser: COM1 is the IOC4's UART 1"
+
+[[marker]]
+re = 'ioc4kbd: keyboard reset replies 00aafa02'
+
+[[marker]]
+re = 'ioc4kbd: mouse reset replies 00aafa03'
+
+[[marker]]
+re = 'ioc4kbd: ready'
+
+# the Logon Information dialog, reached by Ctrl+Alt+Delete typed on the IOC3's PS/2 keyboard
+[[screen]]
+shot = "logon-dialog"
+crop = [208, 128, 384, 100]
+sha256 = "692e111f634c65d09756e8e62c01c075065c08d35816468c06e7484e1a9314db"
+
+# the taskbar's Start button, drawn once Enter has logged on
+[[screen]]
+shot = "desktop"
+crop = [0, 572, 58, 28]
+sha256 = "232697a25424cfe697671de9299fdcf3fed99a1cfc219acfec1abfbe691c36df"
+
+# the Begin Logon box, up before Ctrl+Alt+Delete: boot waits for it
+[begin_logon]
+crop = [256, 30, 320, 114]
+sha256 = "68f0bd97e2af4e24baa7e6a6c230ff5fe59ecd75509c1f20df57c869e4cf607b"
+
+# the hard error stopdesk.exe raises: the HAL's console text for the bug check, after the desktop
+[[marker]]
+re = 'STOP: c000021a \{Fatal System Error\}'

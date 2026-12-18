@@ -59,6 +59,18 @@ pub fn get_descriptor<M: Heap>(m: &M, prev: u32) -> u32 {
     }
 }
 
+/// The type, base page and page count of the `index`th node, or None past the last.
+pub fn nth_descriptor<M: Heap>(m: &M, index: u32) -> Option<[u32; 3]> {
+    let mut node = get_descriptor(m, 0);
+    for _ in 0..index {
+        if node == 0 {
+            break;
+        }
+        node = get_descriptor(m, node);
+    }
+    (node != 0).then(|| [m.read(node + TYPE), m.read(node + BASE), m.read(node + COUNT)])
+}
+
 /// The node whose pages hold `addr`, or 0.
 fn find_node<M: Heap>(m: &M, addr: u32) -> u32 {
     let mut node = m.head();
@@ -252,6 +264,12 @@ pub extern "C" fn GetMemoryDescriptor(prev: u32) -> u32 {
     get_descriptor(&Firmware, prev)
 }
 
+/// The `index`th node of the firmware's own list, as `nth_descriptor` gives it.
+#[cfg(all(target_arch = "mips", feature = "arcfw"))]
+pub fn descriptor_at(index: u32) -> Option<[u32; 3]> {
+    nth_descriptor(&Firmware, index)
+}
+
 #[cfg(target_arch = "mips")]
 pub fn init_memory_descriptors() {
     let first = *crate::start::FIRST_START.get() != 0;
@@ -403,6 +421,17 @@ mod tests {
                 [FREE_MEMORY, 0x1400, 0x10000 - 0x1400],
             ]
         );
+    }
+
+    #[test]
+    fn the_nth_descriptor_walks_the_list_by_index() {
+        let mut m = started();
+        split_type(&mut m, 0xd5_0000, 0x2b0, FIRMWARE_TEMPORARY);
+        assert_eq!(nth_descriptor(&m, 0), Some([EXCEPTION_BLOCK, 0, 1]));
+        assert_eq!(nth_descriptor(&m, 3), Some([FIRMWARE_TEMPORARY, 0xd50, 0x2b0]));
+        assert_eq!(nth_descriptor(&m, 4), Some([FREE_MEMORY, 0x1000, 0x10000 - 0x1000]));
+        assert_eq!(nth_descriptor(&m, 5), None);
+        assert_eq!(nth_descriptor(&Arena::new(), 0), None);
     }
 
     #[test]

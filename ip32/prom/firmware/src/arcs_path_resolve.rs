@@ -128,8 +128,9 @@ static KEYWORDS: [Keyword; 2] = [
 ];
 
 /// The routines that register the filesystems' names, in SGI's order (disk volume header,
-/// network file transfer, tape volume): added as those parts are rebuilt.
-static FILESYSTEM_INITS: [extern "C" fn(); 1] = [crate::fs_dvh::dvh_init];
+/// network file transfer, tape volume).
+pub static FILESYSTEM_INITS: [extern "C" fn(); 3] =
+    [crate::fs_dvh::dvh_init, crate::net_boot::tftp_init, crate::fs_tpd::tpd_init];
 
 /// What `parse_key_list` found: where the text goes on after the closing bracket (0 when the
 /// list is malformed) and the numbers.
@@ -493,4 +494,31 @@ pub fn path_match_name(name: u32, length: u32) -> u32 {
 pub fn reset_for_test() {
     *PATH_REMAINDER.get() = 0;
     *DEVICE_NAMES.get() = 0;
+}
+
+#[cfg(test)]
+mod filesystem_init_tests {
+    use super::FILESYSTEM_INITS;
+
+    // Stock runs the volume header, network and tape hooks; with none called, every `dksc(...)NAME` open fails ENXIO.
+    #[test]
+    fn the_table_holds_the_three_stock_hooks_in_order() {
+        let got: Vec<usize> = FILESYSTEM_INITS.iter().map(|f| *f as usize).collect();
+        let want = [
+            crate::fs_dvh::dvh_init as extern "C" fn() as usize,
+            crate::net_boot::tftp_init as extern "C" fn() as usize,
+            crate::fs_tpd::tpd_init as extern "C" fn() as usize,
+        ];
+        assert_eq!(got, want);
+    }
+
+    // start.rs builds only for the target, so its sequence is read as text: SGI registers the filesystems right after the drivers start.
+    #[test]
+    fn start_registers_the_filesystems_after_the_drivers() {
+        let src = include_str!("start.rs");
+        let drivers = src.find("console_open::start_all_drivers();").unwrap();
+        let fs = src.find("arcs_path_resolve::init_filesystem_drivers();").expect("start never registers the filesystems");
+        let mbuf = src.find("net_stack::mbuf_init();").unwrap();
+        assert!(drivers < fs && fs < mbuf);
+    }
 }

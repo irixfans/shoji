@@ -18,14 +18,10 @@ use crate::o2tree::{self, trim, Found};
 
 /// Bank 0 control; the PROM has sized and programmed the eight banks by the time the layer runs.
 const CRIME_BANKS: u32 = 0xb400_0208;
-/// The CRIME timer, a doubleword at `+0x38` of the register block; its low word is the count.
-const CRIME_TIMER: u32 = 0xb400_0038;
-/// Timer polls before a measurement span is abandoned as a timer that does not run.
-const CAL_POLLS: u32 = 10_000_000;
 /// The layer's data is in uncached RAM above the PROM's heap (physical 0x1400000); the display's shadow frame follows at 0x1500000.
 const SHADOW_PHYS: u32 = 0x0150_0000;
-/// The region NT must leave alone ends here: the PROM's pages, the layer's data and the shadow.
-const PERMANENT_END_PAGE: u32 = 0x1700;
+/// The layer's own pages NT must leave alone, after the PROM's: its data from 0x1400000 (`link-o2prom.ld`) and the shadow.
+const OWN_PAGES: (u32, u32) = (0x1400, 0x1700);
 const MAX_DISKS: usize = 8;
 const BOUNCE_BYTES: usize = 64 << 10;
 
@@ -126,26 +122,9 @@ fn crime_reg(addr: u32) -> u64 {
     ((u64::from(hi) << 32) | u64::from(lo)).swap_bytes()
 }
 
-/// Count against the CRIME timer as the PROM measures its CPU clock; the HAL's nominal rate if the timer does not run.
-fn measure_count_hz() -> u32 {
-    let (mut counts, mut ticks) = (0u64, 0u64);
-    for _ in 0..o2cpu::CAL_RUNS {
-        let (t0, c0) = (crime_reg(CRIME_TIMER) as u32, count());
-        let mut polls = 0;
-        loop {
-            let (t1, c1) = (crime_reg(CRIME_TIMER) as u32, count());
-            if t1.wrapping_sub(t0) >= o2cpu::CAL_TIMER_TICKS {
-                counts += u64::from(c1.wrapping_sub(c0));
-                ticks += u64::from(t1.wrapping_sub(t0));
-                break;
-            }
-            polls += 1;
-            if polls > CAL_POLLS {
-                return o2cpu::NOMINAL_COUNT_HZ;
-            }
-        }
-    }
-    o2cpu::count_hz(counts, ticks).unwrap_or(o2cpu::NOMINAL_COUNT_HZ)
+/// The Count rate the PROM measured, from its private vector 12; read before `fw::install` replaces the vector.
+fn prom_count_hz() -> Option<u32> {
+    unsafe { o2cpu::prom_count_hz_now() }
 }
 
 impl Platform for O2Prom {
@@ -280,7 +259,13 @@ pub extern "C" fn layer_entry(services: *const Services) -> u32 {
 
 fn boot(s: &'static Services) -> u32 {
     let plat = PLAT.m();
-    plat.count_hz = measure_count_hz();
+    let Some(hz) = prom_count_hz() else {
+        let msg = b"o2prom: the PROM reports no CPU clock\r\n";
+        (s.console_write)(msg.as_ptr(), msg.len() as u32);
+        return DECLINED;
+    };
+    plat.count_hz = hz;
+    fw::set_count_hz(hz);
     plat.last = count();
     plat.ram_bytes = crimeram::total_bytes(&core::array::from_fn(|n| crime_reg(CRIME_BANKS + 8 * n as u32)));
     fw::set_hooks(DevServices::for_platform(PLAT.m()), STORE.m());
@@ -306,22 +291,18 @@ fn boot(s: &'static Services) -> u32 {
     let st = fw::stage();
     let ram = fw::plat().ram_map();
     let ram_pages = ram.ram_pages;
-    st.layout = Layout {
-        ram_pages,
-        ram_cap_pages: RAM_CAP_PAGES,
-        fixed: [
-            (0, 1, EXCEPTION_BLOCK),
-            (1, 2, SYSTEM_PARAMETER_BLOCK),
-            (s.fw_first_page, PERMANENT_END_PAGE, FIRMWARE_PERMANENT),
-            (0, 0, 0),
-            (0, 0, 0),
-            (0, 0, 0),
-            (0, 0, 0),
-            (0, 0, 0),
-        ],
-        nfixed: 3,
-        extra: (ram.extra_first, ram.extra_pages),
-    };
+    st.layout = Layout { ram_pages, ram_cap_pages: RAM_CAP_PAGES, extra: (ram.extra_first, ram.extra_pages), ..Layout::EMPTY };
+    let prom_list = (0..).map_while(|i| {
+        let mut d = Desc { typ: 0, base: 0, pages: 0 };
+        ((s.memory_region)(i, &mut d) == 0).then_some(d)
+    });
+    let mut fits = st.layout.keep((0, 1, EXCEPTION_BLOCK)) && st.layout.keep((1, 2, SYSTEM_PARAMETER_BLOCK));
+    firmware_runs(prom_list, OWN_PAGES, |lo, hi| fits &= st.layout.keep((lo, hi, FIRMWARE_PERMANENT)));
+    if !fits {
+        // NT would be offered pages the PROM or the layer uses
+        arcfw::p!("arcfw: the PROM's memory list does not fit the layout\n");
+        return DECLINED;
+    }
     // the PROM's variables first: `eaddr` is the station address the PROM read from the ID chip (ff:ff:... when that read failed)
     STORE.m().load(&mut st.env);
     let mac = st.env.first(b"eaddr").and_then(ndis_eth::addr::parse).filter(|m| ndis_eth::addr::validate(m).is_ok());
@@ -337,6 +318,7 @@ fn boot(s: &'static Services) -> u32 {
     // say nothing when there is no NT system, so the PROM's own boot goes on as it would have
     let Some(path) = st.env.first(b"OSLOADER").filter(|p| p.contains(&b'(')) else { return DECLINED };
     arcfw::p!("\narcfw: NT ARC layer in the PROM, CPU {}\n", o2tree::cpu_names(prid()).0);
+    arcfw::p!("arcfw: Count rate {} Hz, from the PROM's private vector 12\n", plat.count_hz);
     for f in &found[..n] {
         arcfw::p!("scsi({}) target {}: {} {} MiB, {}-byte blocks\n", f.0, f.1, trim(&f.3), (u64::from(f.4) + 1) * u64::from(f.5) >> 20, f.5);
     }

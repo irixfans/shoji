@@ -58,8 +58,7 @@ if [ "$layout" = free ]; then
   python3 -I "$root/tools/pack/freelink.py" layout ip27 "$elf" free-layout.txt
   cp free-layout.txt "$out/free-layout.txt"
   build
-  # the little-endian body is not frame-clean yet; its check comes with the byte-order pass
-  [ "$order" != be ] || python3 -I "$here/tools/check_frameless.py" "$elf"
+  python3 -I "$here/tools/check_frameless.py" "$elf"
   cp "$elf" "$out/ip27prom$suffix.elf"
   ls -l "$out/ip27prom$suffix.elf"
   exit 0

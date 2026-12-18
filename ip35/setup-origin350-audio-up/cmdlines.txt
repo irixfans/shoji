@@ -1,0 +1,6 @@
+[Commands]
+"rundll32 setupapi,InstallHinfSection DefaultInstall 128 .\AUTOLOGN.INF"
+"rundll32 setupapi,InstallHinfSection DefaultInstall 128 .\WELCOME.INF"
+"rundll32 setupapi,InstallHinfSection DefaultInstall 128 .\KBDPORT.INF"
+"rundll32 setupapi,InstallHinfSection DefaultInstall 128 .\IOC4SER\OEMSETUP.INF"
+"rundll32 setupapi,InstallHinfSection DefaultInstall 128 .\ICE1724\UNATTEND.INF"

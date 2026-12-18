@@ -20,6 +20,7 @@ alias (`0xffffffff9fc00000`). It holds two stages that each begin with a table o
 
 | Path | What |
 |---|---|
+| `src/nvram.rs`, `src/le.rs` | the little-endian build's DS1687 check and reinitialisation (revision 7, chips `prom-environment.md`), run after the console is up; host test `tools/test_nvram.py`, Unicorn test in `tools/test_le_smoke.py` |
 | `src/pk_*.rs` | one module per work package: a flash range each (below) |
 | `functions.txt` | offset, size and neutral name of every function, from `tools/pack/funcmap.py --code ... --slots ...` with `hand.txt` |
 | `executed.d/s1.txt`, `s2.txt`, `slices.d/` | the blocks stock ran in each slice and what the slice is |

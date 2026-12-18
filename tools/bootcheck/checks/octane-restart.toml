@@ -1,0 +1,69 @@
+name = "octane-restart"
+about = """Octane (QEMU octane, 128 MiB, the emulator-only bank wrap and a little-endian restart; `octane-desktop`'s machine and the disk octane-vga-setup made). After the desktop the run presses Ctrl+Esc, U (Shut Down), Alt+R (Restart the computer) and Return. NT calls HalReturnToFirmware, which sets HEART's MODE reset bit; QEMU resets the machine, puts the processor back little-endian, the stage starts again and NT boots to its Begin Logon box, where Ctrl+Alt+Delete and Return reach the logon dialog and the desktop a second time. The crops are octane-desktop's, and the dialog's user name field reads Administrator in both boots. The Octane has no boot variable that survives under a name of ours (a name no NVRAM field exists for lives in RAM until the restart, ip30/hal/src/bootvars.rs), so nothing is carried across the restart but the disk. No stock Microsoft file is replaced."""
+run = "tools/bootcheck/boot octane-restart"
+
+# first boot
+[[marker]]
+re = 'entered from the PROM: layer [0-9]+ bytes, RAM 128 MiB from its bank descriptors'
+
+[[marker]]
+re = 'board Octane \(IP30\), CPU R10000, RAM 128 MiB'
+
+[[marker]]
+re = 'Octant HAL \(IP30\): HEART 0x[0-9a-f]{8}, Bridge 0x[0-9a-f]{8} at widget 15, Count [0-9]+ Hz'
+
+[[marker]]
+re = 'Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381'
+
+[[marker]]
+re = '1 System Processor \['
+
+[[marker]]
+re = 'ioc3kbd: ready'
+
+# NT's restart: the stage starts again, and so do the HAL, the kernel and the keyboard driver
+[[marker]]
+re = 'entered from the PROM: layer [0-9]+ bytes, RAM 128 MiB from its bank descriptors'
+
+[[marker]]
+re = 'board Octane \(IP30\), CPU R10000, RAM 128 MiB'
+
+[[marker]]
+re = 'Octant HAL \(IP30\): HEART 0x[0-9a-f]{8}, Bridge 0x[0-9a-f]{8} at widget 15, Count [0-9]+ Hz'
+
+[[marker]]
+re = 'Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381'
+
+[[marker]]
+re = '1 System Processor \['
+
+[[marker]]
+re = 'ioc3kbd: ready'
+
+# the Logon Information dialog: title bar, prompt and user name; the password field is left out because its caret blinks
+[[screen]]
+shot = "logon-dialog"
+crop = [208, 128, 384, 100]
+sha256 = "692e111f634c65d09756e8e62c01c075065c08d35816468c06e7484e1a9314db"
+
+# the taskbar's Start button, drawn once the desktop is up
+[[screen]]
+shot = "desktop"
+crop = [0, 572, 58, 28]
+sha256 = "232697a25424cfe697671de9299fdcf3fed99a1cfc219acfec1abfbe691c36df"
+
+# the same two screens after the restart
+[[screen]]
+shot = "restart-logon-dialog"
+crop = [208, 128, 384, 100]
+sha256 = "692e111f634c65d09756e8e62c01c075065c08d35816468c06e7484e1a9314db"
+
+[[screen]]
+shot = "restart-desktop"
+crop = [0, 572, 58, 28]
+sha256 = "232697a25424cfe697671de9299fdcf3fed99a1cfc219acfec1abfbe691c36df"
+
+# the Begin Logon box, up before Ctrl+Alt+Delete in both boots: boot waits for it
+[begin_logon]
+crop = [236, 160, 326, 120]
+sha256 = "ade5cf00b09a91860c14dadae0c317e16b86ff715ce7bb2289f8392a8ec369d2"

@@ -1533,9 +1533,9 @@ fn build_tree(st: &mut arcfw::stage::Stage, found: &[(usize, u32, u8, [u8; 28], 
         t.add(Some(mouse), PERIPHERAL, POINTER_PERIPHERAL, INPUT, 0, mouse_id, &[]).expect("tree");
     }
     if ohci && !cad_duo && (!cfg!(feature = "pic") || cfg!(feature = "usb-input")) {
-        // The IO-8 has no PS/2 ports, and an Onyx 350 built with `usb-input` takes its keyboard from the USB card: the keyboard and pointer are
-        // on the OpenHCI controller, which Setup's text mode maps to usbohci.sys by these identifiers (the `[[driver]]` tables of
-        // ip35/setup-origin300-usb and ip35/setup-onyx350-usb).
+        // The IO-8 has no PS/2 ports, and an Onyx 350 or Origin 350 built with `usb-input` takes its keyboard from the USB card: the keyboard and
+        // pointer are on the OpenHCI controller, which Setup's text mode maps to usbohci.sys by these identifiers (the `[[driver]]` tables of
+        // ip35/setup-origin300-usb, ip35/setup-onyx350-usb and ip35/setup-origin350-usb).
         let kb = t.add(Some(io_chip), CONTROLLER, KEYBOARD_CONTROLLER, INPUT, 0, "USB-OHCI", &[]).expect("tree");
         t.add(Some(kb), PERIPHERAL, KEYBOARD_PERIPHERAL, INPUT, 0, "SGI-USB-KEYB", &[]).expect("tree");
         let mouse = t.add(Some(io_chip), CONTROLLER, POINTER_CONTROLLER, INPUT, 0, "USB-OHCI", &[]).expect("tree");

@@ -24,7 +24,7 @@ extern "C" {
 static HEAP: ProcessHeap = ProcessHeap;
 
 #[no_mangle]
-pub static GL_HEAD: HeadInfo = HeadInfo { vendor: "Origami", renderer: "Origami InfiniteReality tokens (konagl)", driver_version: 1 };
+pub static GL_HEAD: HeadInfo = HeadInfo { vendor: "Origami", renderer: "Origami InfiniteReality tokens (konagl)", driver_version: 1, engine_frames: false };
 
 const OPENGL_CMD: i32 = 0x1100;
 const HEADER: usize = 16;

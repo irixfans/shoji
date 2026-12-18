@@ -39,9 +39,25 @@ pub struct Layout {
 
 impl Layout {
     pub const SCSI0: Layout = Layout { dma: 0x10000, wd: 0x44000 };
-    pub const SCSI1: Layout = Layout { dma: 0x12000, wd: 0x4c000 };
+    pub const SCSI1: Layout = Layout { dma: 0x12000, wd: 0x48000 };
+    /// The SCSI channels in order; the Indy has the first only.
+    pub const SCSI: [Layout; 2] = [Layout::SCSI0, Layout::SCSI1];
     /// Ethernet: `dma` is the receive channel (transmit is 0x2000 on), `wd` the Seeq.
     pub const ENET: Layout = Layout { dma: 0x14000, wd: 0x54000 };
+}
+
+/// Bytes a SCSI channel's WD33C93A window and its DMA registers span.
+pub const SCSI_CHIP_LEN: u32 = 0x400;
+pub const SCSI_DMA_LEN: u32 = 0x2000;
+/// The INT3 local 0 bit of each channel's chip interrupt (board wiring: chips devices/int2, software expectation).
+pub const SCSI_IRQ_BIT: [u32; 2] = [1, 2];
+
+/// Which SCSI channel a miniport's find-adapter call is for. `chip` is the WD33C93A window start the configuration tree
+/// gave, 0 when it gave none; bit n of `claimed` is set for a channel already taken. With no range only the first call has
+/// an answer (the Indy's), and no channel is handed out twice.
+pub fn scsi_channel_for(chip: u32, claimed: u32) -> Option<usize> {
+    let n = if chip == 0 { 0 } else { Layout::SCSI.iter().position(|l| PHYS + l.wd == chip)? };
+    (claimed >> n & 1 == 0 && (chip != 0 || claimed == 0)).then_some(n)
 }
 
 pub struct Regs<B: Block> {
@@ -137,5 +153,34 @@ impl<B: Block> Regs<B> {
     pub fn hpc_write(&mut self, r: Reg, v: u32) {
         let o = self.layout.dma + r as u32;
         self.write32(o, v);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The PROM and IRIX reach controller 1's chip at 0x1fbc8000 and iris decodes it only there.
+    #[test]
+    fn the_second_chip_is_at_the_address_the_prom_uses() {
+        assert_eq!(PHYS + Layout::SCSI1.wd, 0x1fbc_8000);
+        assert_eq!(PHYS + Layout::SCSI1.dma, 0x1fb9_2000);
+    }
+
+    #[test]
+    fn a_tree_range_selects_its_channel_once() {
+        assert_eq!(scsi_channel_for(0x1fbc_4000, 0), Some(0));
+        assert_eq!(scsi_channel_for(0x1fbc_8000, 0), Some(1));
+        assert_eq!(scsi_channel_for(0x1fbc_8000, 1), Some(1));
+        assert_eq!(scsi_channel_for(0x1fbc_4000, 1), None, "taken");
+        assert_eq!(scsi_channel_for(0x1fbc_8000, 2), None, "taken");
+        assert_eq!(scsi_channel_for(0x1fbd_0000, 0), None, "not a SCSI chip");
+    }
+
+    #[test]
+    fn no_range_means_the_indys_one_controller_and_only_once() {
+        assert_eq!(scsi_channel_for(0, 0), Some(0));
+        assert_eq!(scsi_channel_for(0, 1), None);
+        assert_eq!(scsi_channel_for(0, 2), None);
     }
 }

@@ -19,3 +19,11 @@ Hybrid (17 functions rebuilt, 14 of them executed here)
 Steady captures (scenario.py --steady, the prom notebook's 2026-11-26 entries), 17 functions rebuilt
   stock           509,328 records, 2,978,440,290 instructions on vCPU 0, trace sha256 1d4330edc3e399a0... (identical in every capture)
   hybrid          requests identical to stock (475,356), console identical (16 bytes); see the notebook for the 3 functions made SGI-length
+
+QEMU's configuration-record overwrite (observed 2026-12-18, QEMU sgi-origami 1f21b82a56d, docs/notebooks/prom/ip35-slice4-1f21b82a56d/)
+  The node flash a run leaves differs from the image in the record at 0x60 to 0xaf in five words: 0x64 (mode word) 0x5219a785 to 0x549aa985, 0x74 (clock,
+  low word) 0x17d78400 to 0x1dcd6500, 0x90 (machine type) 0 to 1, 0x98 (program count) 0 to 1 and 0x94 (checksum adjustment) 0 to 0x9c; the block's byte sum
+  stays 172. The hybrid's image holds the same 80 bytes as the stock one (the overlay changes only the byte at 0xff of the first 0x100), the record is the
+  one entry the port does not rebuild, and the flash the hybrid run leaves has the same record as stock's (promtrace.py files with --mask node0-flash.raw:0-96
+  and --mask node0-flash.raw:176-: identical in the record, differing only in masked bytes elsewhere). So the overwrite gives stock and hybrid the same record
+  and the comparison cannot show a wrong rebuilt record; it would have to be rebuilt before it could be.

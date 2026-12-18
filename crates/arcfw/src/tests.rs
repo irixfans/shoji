@@ -560,3 +560,35 @@ fn osmode_irix_asks_for_irix_in_any_case_and_nt_or_nothing_does_not() {
 }
 
 mod devsvc;
+
+// ---- the firmware pages of a PROM's own memory list
+
+fn prom(list: &[(u32, u32, u32)]) -> Vec<crate::memdesc::Desc> {
+    list.iter().map(|&(typ, base, pages)| crate::memdesc::Desc { typ, base, pages }).collect()
+}
+
+fn runs(list: &[(u32, u32, u32)], own: (u32, u32)) -> Vec<(u32, u32)> {
+    let mut out = vec![];
+    crate::memdesc::firmware_runs(prom(list), own, |lo, hi| out.push((lo, hi)));
+    out
+}
+
+#[test]
+fn the_o2_proms_firmware_pages_and_the_layers_own_make_one_run() {
+    // exception, parameter block, free, then the PROM's low temporary, permanent and high temporary pages, and free again
+    let list = [(0, 0, 1), (1, 1, 1), (3, 2, 0xd4e), (6, 0xd50, 0x2b0), (7, 0x1000, 0x100), (6, 0x1100, 0x300), (3, 0x1400, 0xec00)];
+    assert_eq!(runs(&list, (0x1400, 0x1700)), [(0xd50, 0x1700)]);
+}
+
+#[test]
+fn the_runs_follow_the_proms_list_not_a_fixed_range() {
+    let list = [(3, 2, 0x1000), (7, 0x1002, 0x10), (3, 0x1012, 0x2000), (6, 0x3012, 0x20)];
+    assert_eq!(runs(&list, (0x4000, 0x4100)), [(0x1002, 0x1012), (0x3012, 0x3032), (0x4000, 0x4100)]);
+}
+
+#[test]
+fn only_firmware_nodes_of_the_proms_list_are_kept() {
+    // free, bad, loaded program and the two lists' exception and parameter blocks are not the PROM's pages
+    let list = [(0, 0, 1), (1, 1, 1), (2, 2, 4), (3, 6, 4), (4, 10, 4), (5, 14, 4)];
+    assert_eq!(runs(&list, (0x1400, 0x1700)), [(0x1400, 0x1700)]);
+}

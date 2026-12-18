@@ -1,0 +1,89 @@
+name = "octane-impact-mxi-desktop"
+about = """Boots the disk octane-setup made (the IMPACT board's OEM display entry, mgras.sys and mgras.dll) and kept, as Setup left it: octane-impact-desktop's machine with the SI board replaced by an IMPACT MXI (QEMU's sgi-mgras, product=mxi, at widget 11). The MXI has two geometry engines and two raster engines, each with texture memory. The stage reads the two board-version words and prints what the board reports, which the second marker pins; mgras.sys reads the same words and, for two raster engines, selects both and tells the pixel processors the count before the desktop's first command (crates/mgras start_desktop), so the pass shows the two-engine set-up leaves NT's logon screen and desktop drawn as on the SI. The words are QEMU's inference: no capture gives a two-raster-engine board's register values (QEMU's manual page for sgi-mgras, approximated). The screen crops are octane-impact-desktop's, since the same NT draws the same pixels through the board's command FIFO; they matched on the first run, on the Setup disk. No VGA card, one processor, 128 MiB, 1280 x 1024 x 32; no microcode is executed."""
+run = "tools/bootcheck/boot octane-impact-mxi-desktop"
+
+[[marker]]
+re = 'entered from the PROM: layer [0-9]+ bytes, RAM 128 MiB from its bank descriptors'
+
+[[marker]]
+re = 'board Octane \(IP30\), CPU R10000, RAM 128 MiB'
+
+[[marker]]
+re = 'IMPACT at widget 11: identity 0x[0-9a-f]{8}, HQ revision [0-9]+, lane rule [A-Za-z0-9]+, product 3, 2 geometry engines, 2 raster engines, TRAMs 4\+4'
+
+[[marker]]
+re = 'Octant HAL \(IP30\): HEART 0x[0-9a-f]{8}, Bridge 0x[0-9a-f]{8} at widget 15, Count [0-9]+ Hz'
+
+[[marker]]
+re = 'Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381'
+
+[[marker]]
+re = '1 System Processor \['
+
+[[marker]]
+re = 'ioc3kbd: keyboard reset replies 00aafa02'
+
+[[marker]]
+re = 'ioc3kbd: mouse reset replies 00aafa03'
+
+[[marker]]
+re = 'ioc3kbd: ready'
+
+[[marker]]
+re = 'mgras.sys: board at widget 11, 1280x1024x32'
+
+# the Logon Information dialog: title bar, prompt and user name; the password field is left out because its caret blinks
+[[screen]]
+shot = "logon-dialog"
+crop = [448, 268, 384, 100]
+sha256 = "bb2a62d51cde972a71fbc79cc7b9c908a56f31ba2b8169fbc3ad6938762d211a"
+
+# the taskbar's Start button, drawn once the desktop is up
+[[screen]]
+shot = "desktop"
+crop = [0, 996, 58, 28]
+sha256 = "395b7826dfa144fd467ef764dd1e36fbeb36130690a04df00bcfeb1937749cdf"
+
+# the Begin Logon box's prompt line, up before Ctrl+Alt+Delete: boot waits for it (the hand beside it is animated)
+[begin_logon]
+crop = [580, 356, 170, 18]
+sha256 = "e3cb32fb52096af79a7a3010c490bb63736c7de5afc36d156b130f5c5da21a1e"
+
+# What System Properties and Windows NT Diagnostics showed, as the guest's own text (FACTS.TXT, tools/ntsetup/bench/facts.bat).
+# The machine's identifier
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\HARDWARE\DESCRIPTION\System'
+name = "Identifier"
+value = "SGI-IP30"
+
+# Processor 0's name (the stage's configuration tree names it)
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\HARDWARE\DESCRIPTION\System\CentralProcessor\0'
+name = "Identifier"
+value_re = 'MIPS-R10000'
+
+# NT counts 1 processor
+[[fact]]
+section = "set"
+re = '^NUMBER_OF_PROCESSORS=1$'
+
+# the 1 processor under HARDWARE\DESCRIPTION
+[[fact]]
+keys = 'hkey_local_machine\\hardware\\description\\system\\centralprocessor\\[0-9]+'
+count = 1
+
+# the build, the service pack and the kernel type
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+name = "CurrentBuildNumber"
+value = "1381"
+
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+name = "CSDVersion"
+value = 'Service Pack 1'
+
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+name = "CurrentType"
+value_re = '(MIPS )?Uniprocessor Free'

@@ -1,0 +1,76 @@
+name = "indy-dump"
+about = """Indy (iris indy_ip24, R4400SC) on `indy-desktop`'s disk, made by indy-setup with bench/dumpon.inf, which switches the crash dump and the automatic restart on (no hive is edited), and stopdesk.exe (no `ack`) started by the bench INF's Run value. A minute after logon the program raises a hard error and the kernel bug-checks (STOP c000021a). The kernel writes its dump to the pagefile through the disk dump driver, which takes map registers from the HAL's HalAllocateCrashDumpRegisters and maps them with IoMapTransfer; NT restarts, and on the second boot the session manager copies the pagefile to MEMORY.DMP in the system root. The run keeps the disk: the host reads MEMORY.DMP's directory entry (the dump's page count times 4 KiB, plus the 4 KiB header) and the header's signature, machine type, bug check code and page count from it. Copied from origin200-dump; the dump holds 64958 pages, 578 short of the 256 MiB the machine has, not all of RAM."""
+run = "tools/bootcheck/boot indy-dump"
+
+[[marker]]
+re = 'Windy HAL \(IP24 Indy\): MC rev 3, IOC 1\.3, R4400SC, Count [0-9]+ Hz'
+
+[[marker]]
+re = 'Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381'
+
+[[marker]]
+re = '1 System Processor \['
+
+# the hard error stopdesk.exe raises, then the dump
+[[marker]]
+re = 'STOP: c000021a \{Fatal System Error\}'
+
+[[marker]]
+re = 'Beginning dump of physical memory'
+
+[[marker]]
+re = 'Dumping physical memory to disk:\s+100'
+
+[[marker]]
+re = 'Physical memory dump complete\.'
+
+# NT restarted on its own and booted again
+[[marker]]
+re = 'Windy HAL \(IP24 Indy\): MC rev 3, IOC 1\.3, R4400SC, Count [0-9]+ Hz'
+
+[[marker]]
+re = 'Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381'
+
+[[marker]]
+re = '1 System Processor \['
+
+# the Logon Information dialog of the first boot: title bar, prompt and user name; the password field is left out because its caret blinks
+[[screen]]
+shot = "logon-dialog"
+crop = [448, 270, 384, 100]
+sha256 = "a8a992a8463d0b01e2ee49e413ce8eb0c7d9e8d398adb5f2917f3b50e9ddabe0"
+
+# the Begin Logon box, up before Ctrl+Alt+Delete: the second boot's is what the run waits for; savedump.exe copies the dump while it is up, so the run then waits for the copy
+[begin_logon]
+crop = [560, 300, 244, 76]
+sha256 = "b21946ccc39523d3f9af375f04538ac6186aab90703a7c52690f3cb96fc8b2e1"
+
+# MEMORY.DMP, read from the kept disk: the directory entry ((64958 pages and the 4 KiB header) x 4 KiB), then the header's
+# signature "PAGEDUMP", its machine type (0x166, MIPS R4000), bug check code (0xc000021a) and page count (64958), all little-endian
+[[blob]]
+name = "dump-dir"
+re = 'MEMORY\s+DMP\s+266072064 '
+
+[[blob]]
+name = "dump-head"
+offset = 0
+length = 8
+sha256 = "7776865f82c857a4ecf938fd55e825f9ada5aeab948fbb13160e814064c2de33"
+
+[[blob]]
+name = "dump-head"
+offset = 32
+length = 4
+sha256 = "5ab92a0c9c3751276a4be7bf9ea30323fa7d0f084aa5cd2488b7d53cc8550728"
+
+[[blob]]
+name = "dump-head"
+offset = 40
+length = 4
+sha256 = "914691dd31d162e64f59012ec48fad974f12dbb820f2a37ba61dcaf6f538f2d8"
+
+[[blob]]
+name = "dump-head"
+offset = 104
+length = 4
+sha256 = "16e86e55226a11e4c72a4a0ecfad7a65c11429cdca0ecf0339b6812b27cb6bbe"

@@ -42,6 +42,8 @@ pub mod monitor;
 pub mod nic;
 #[cfg(feature = "os-type")]
 pub mod ostype;
+#[cfg(feature = "os-type")]
+pub mod ostype_le;
 pub mod partition;
 pub mod reset;
 pub mod time;

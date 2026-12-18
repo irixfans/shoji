@@ -123,6 +123,25 @@ pub mod rule {
                 Rule::PassThrough => (off ^ (8 - n), be),
             }
         }
+
+        /// The inverse of [`Rule::ram_store`]: the offset to load `n` bytes from so they are the ones the device sees at
+        /// byte offset `off`, and (with [`Rule::ram_bytes`]) the bytes in order from the integer that load returns.
+        pub fn ram_load(self, off: usize, n: usize) -> usize {
+            match self {
+                Rule::Reversed => off,
+                Rule::PassThrough => off ^ (8 - n),
+            }
+        }
+
+        /// The `n` bytes, in the device's byte order, that a load at [`Rule::ram_load`]'s offset returned `v` for.
+        pub fn ram_bytes(self, v: u64, n: usize) -> [u8; 8] {
+            let mut b = [0u8; 8];
+            match self {
+                Rule::Reversed => b[..n].copy_from_slice(&v.to_le_bytes()[..n]),
+                Rule::PassThrough => b[..n].copy_from_slice(&v.to_be_bytes()[8 - n..]),
+            }
+            b
+        }
     }
 
     pub fn wire32(v: u32) -> u32 {
@@ -299,6 +318,20 @@ mod tests {
                     Rule::PassThrough => mem.chunks(8).flat_map(|d| d.iter().rev().copied()).collect(),
                 };
                 assert_eq!(&seen[off..off + b.len()], b, "{rule:?} at {off}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_ram_load_returns_the_bytes_a_ram_store_put_there() {
+        for rule in [Rule::Reversed, Rule::PassThrough] {
+            for (off, b) in [(0usize, &[1u8, 2, 3, 4, 5, 6, 7, 8][..]), (8, &[9, 10, 11, 12][..]), (12, &[13, 14][..]), (14, &[15][..])] {
+                let mut mem = [0u8; 16];
+                device_view(rule, &mut mem, off, b);
+                let at = rule.ram_load(off, b.len());
+                let mut le = [0u8; 8];
+                le[..b.len()].copy_from_slice(&mem[at..at + b.len()]);
+                assert_eq!(&rule.ram_bytes(u64::from_le_bytes(le), b.len())[..b.len()], b, "{rule:?} at {off}");
             }
         }
     }

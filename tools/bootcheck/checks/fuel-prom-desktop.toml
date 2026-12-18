@@ -1,5 +1,5 @@
 name = "fuel-prom-desktop"
-about = """Fuel (QEMU fuel, one processor, 512 MiB of which the stage describes the first 256 MiB bank, with the mode-word replay), reached through SGI's stock IP35 PROM 6.210 and the chain loader: the PROM boots the shim from a volume header on the onboard SCSI bus, which installs the dual-order boot block and a stub into sector 0 of the node flash, later writes the little-endian stage into the flash tail and clears the mode word's bit 15, and resets the node; the CPU comes up little-endian at the boot block, whose stub restores the memory configuration and starts the stage from RAM. NT's uniprocessor kernel reads the disk fuel-setup made through the onboard ISP12160 under ql12160.sys (the stage reads it with the same chip crate), draws on QEMU's VGA card there, and takes its keyboard from the Fuel's own IOC3 PS/2 port through ioc3kbd.sys. No x-cpu-byte-order property is set. The disk is the one fuel-setup made, kept and booted as Setup left it. Not rechecked: its screen crops were taken on the Jazz-made disk's display driver, and the Setup disk has the stock VGA driver, so they may need re-recording at the first run on it."""
+about = """Fuel (QEMU fuel, one processor, 512 MiB of which the stage describes the first 256 MiB bank, with the mode-word replay), reached through SGI's stock IP35 PROM 6.210 and the chain loader: the PROM boots the shim from a volume header on the onboard SCSI bus, which installs the dual-order boot block and a stub into sector 0 of the node flash, later writes the little-endian stage into the flash tail and clears the mode word's bit 15, and resets the node; the CPU comes up little-endian at the boot block, whose stub restores the memory configuration and starts the stage from RAM. NT's uniprocessor kernel reads the disk fuel-setup made through the onboard ISP12160 under ql12160.sys (the stage reads it with the same chip crate), draws on QEMU's VGA card there, and takes its keyboard from the Fuel's own IOC3 PS/2 port through ioc3kbd.sys. No x-cpu-byte-order property is set. The disk is the one fuel-setup made, kept and booted as Setup left it. The screen crops are the stock VGA driver's at 640 x 480. At the desktop the PS/2 mouse is moved onto the Start button and clicked, and the Start menu must open."""
 run = "IP35PROM_PAYLOAD=.../ip35prom.payload.bin tools/bootcheck/boot fuel-prom-desktop"
 
 [[marker]]
@@ -41,19 +41,32 @@ re = 'ioc3kbd: ready'
 # the Logon Information dialog, reached by Ctrl+Alt+Delete typed on the IOC3's PS/2 keyboard
 [[screen]]
 shot = "logon-dialog"
-crop = [208, 128, 384, 100]
-sha256 = "692e111f634c65d09756e8e62c01c075065c08d35816468c06e7484e1a9314db"
+crop = [128, 90, 385, 100]
+sha256 = "3c5d8361c289191c686795e315b61c2d53501e453d8e06947f1aaeb6be94da9c"
 
 # the taskbar's Start button, drawn once Enter has logged on
 [[screen]]
 shot = "desktop"
-crop = [0, 572, 58, 28]
-sha256 = "232697a25424cfe697671de9299fdcf3fed99a1cfc219acfec1abfbe691c36df"
+crop = [0, 452, 58, 28]
+sha256 = "1c52c4c0c3e44327f5daafacf1457892ed2164d3d9040bec8109c771360df930"
 
 # the Begin Logon box, up before Ctrl+Alt+Delete: boot waits for it
 [begin_logon]
-crop = [236, 160, 326, 120]
-sha256 = "ade5cf00b09a91860c14dadae0c317e16b86ff715ce7bb2289f8392a8ec369d2"
+crop = [160, 125, 320, 110]
+sha256 = "e3c5d1fc2b670a651b33f8b6cd7041f5a32e4f2f22df46966f1d7b4d4926e721"
+
+# The PS/2 mouse, as origin200-prom-desktop moves it, on this 640 x 480 console: no move over 100 counts but the first, which parks the pointer in the top
+# left corner; NT doubles a packet over 6 counts, so 10 counts right and 233 down put it on the Start button. The Setup disk keeps the Welcome box off, so
+# the Start menu opening is the click's proof. The last move starts above the taskbar, whose strip the screen test leaves out for the clock.
+[click]
+after = "desktop"
+moves = [[-600, -600], [10, 0], [0, 100], [0, 100], [0, 33]]
+
+# the Start menu opens above the button
+[[differs]]
+a = "next-tip-before"
+b = "next-tip-after"
+crop = [0, 330, 150, 110]
 
 # What System Properties and Windows NT Diagnostics showed, as the guest's own text (FACTS.TXT, tools/ntsetup/bench/facts.bat).
 # The machine's identifier

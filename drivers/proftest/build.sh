@@ -8,7 +8,7 @@ OUT=/w/out
 mkdir -p $OUT
 export CARGO_TARGET_DIR=/w/target-nt RUSTFLAGS="-Zcross-crate-inline-threshold=always" ROOT=start
 sh $S/tools/toolchain/driver-objs.sh drivers proftest-app $OUT/proftest-build
-K32=CloseHandle,CreateFileA,ExitProcess,FlushFileBuffers,Sleep,WriteFile
+K32=CloseHandle,CreateFileA,ExitProcess,FlushFileBuffers,SetThreadAffinityMask,Sleep,WriteFile
 U32=GetDC
 G32=CreateSolidBrush,GdiFlush,GetDeviceCaps,PatBlt,SelectObject
 NT=NtCreateProfile,NtQuerySystemTime,NtStartProfile,NtStopProfile,RtlAdjustPrivilege

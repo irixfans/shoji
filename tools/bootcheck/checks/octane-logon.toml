@@ -1,6 +1,9 @@
 name = "octane-logon"
-about = """Octane (QEMU octane with the emulator-only bank wrap and a little-endian restart), uniprocessor kernel, the disk octane-setup made, read through the first onboard ISP1040 and booted by ql10wnt on HEART's interrupts, bochsvga.sys (an emulated-device driver) on QEMU's VGA card in the onboard Bridge's slot 5 (a fixture: an Octane's display is a graphics board, or a PCI module card). The kernel starts Win32 and shows the Begin Logon screen at 800x600x16. On the Setup-made disk no Service Control Manager box covers it (the Jazz-made disk showed one for drivers whose hardware this machine does not describe), so the crop is the Begin Logon window, the one octane-desktop waits for."""
+about = """Octane (QEMU octane with the emulator-only bank wrap and a little-endian restart), uniprocessor kernel, the disk octane-setup made, read through the first onboard ISP1040 and booted by ql10wnt on HEART's interrupts, bochsvga.sys (an emulated-device driver) on QEMU's VGA card in the onboard Bridge's slot 5 (a fixture: an Octane's display is a graphics board, or a PCI module card). The kernel starts Win32 and shows the Begin Logon screen at 800x600x16. On the Setup-made disk no Service Control Manager box covers it (the Jazz-made disk showed one for drivers whose hardware this machine does not describe), so the crops are the Begin Logon window's title bar and prompt (its hand icon animates, so it is left out)."""
 run = "tools/bootcheck/boot octane-logon"
+
+[[marker]]
+re = 'entered from the PROM: layer [0-9]+ bytes, RAM 128 MiB from its bank descriptors'
 
 [[marker]]
 re = 'board Octane \(IP30\), CPU R10000, RAM 128 MiB'
@@ -14,8 +17,14 @@ re = 'Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381'
 [[marker]]
 re = '1 System Processor \['
 
-# the Begin Logon window, with no Service Control Manager box over it on the Setup-made disk
+# The Begin Logon window's title bar and prompt, with no Service Control Manager box over it. The screen is taken at a fixed time and the
+# window's hand icon animates, so the crops leave the icon out (the whole window's hash is the animation's frame at that second).
 [[screen]]
 shot = "logon"
-crop = [236, 160, 326, 120]
-sha256 = "ade5cf00b09a91860c14dadae0c317e16b86ff715ce7bb2289f8392a8ec369d2"
+crop = [236, 160, 326, 24]
+sha256 = "84326fd1cbc4b500763cd780be2e5c28bf2ba39a98ea9b927ce50a52ba86c3dd"
+
+[[screen]]
+shot = "logon"
+crop = [340, 205, 170, 40]
+sha256 = "07b365dedb6a0d7afdaebc45873f47d7bca7d7049f77ceeaf81ca5197d1caeb2"

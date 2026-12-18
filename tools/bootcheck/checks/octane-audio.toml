@@ -3,6 +3,9 @@ about = """Octane (QEMU octane with the emulator-only bank wrap and a little-end
 run = "tools/bootcheck/boot octane-audio"
 
 [[marker]]
+re = 'entered from the PROM: layer [0-9]+ bytes, RAM 128 MiB from its bank descriptors'
+
+[[marker]]
 re = 'board Octane \(IP30\), CPU R10000, RAM 128 MiB'
 
 [[marker]]

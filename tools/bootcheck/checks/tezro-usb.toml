@@ -1,0 +1,163 @@
+name = "tezro-usb"
+about = """Boots the disk tezro-usb-setup made and kept, as Setup left it: NT's uniprocessor kernel, our HAL, ql12160.sys, usbohci.sys, ioc4ser.sys and the Ethernet driver all come from that Setup. The Tezro (QEMU tezro,topology=tezro-ip53: two PICs, four R16000, 4 GiB; NT's uniprocessor kernel runs on one) is reached through SGI's stock IP35 PROM 6.210 and the chain loader as tezro-two-pic-desktop is, with the stage built with usb-input. The Tezro has no onboard USB: QEMU's Tezro builds no USB card, so the check fits the model's NEC functions (two nec-ohci and one nec-ehci, wired as the Onyx 350's machine wires its card) at device 3 of head 1 of the first PIC, beside the bench Cirrus card in device 2, the slot of the one capture that shows a NEC OpenHCI function on a Tezro (chips usb-ohci.md row 1d); the head and the card's part are inferred. The keyboard and pointer are QEMU's usb-kbd and usb-mouse on the card's bus, taken by usbohci.sys, which leaves the EHCI function's ports to its OpenHCI companions (usbehci.sys is not installed: with it the ports go to the EHCI and no key reaches NT, IP35-74); the stage gives the three functions their BARs and Interrupt Lines and the HAL reads them on NT's bus 1. Ctrl+Alt+Delete and Return are typed on the USB keyboard, then the guest's logon batch writes FACTS.TXT, which the [[fact]] tables match. The pointer is bound, not clicked. The EHCI function's facts are the NEC part's own (the stock PROM leaves its configure flag clear, rated inferred for the card, so usbohci's companions own the ports); the card is a test bench, so a pass shows the stage, HAL and drivers agree with the model, not what a card in a Tezro does. The crops are tezro-prom-desktop's, the same display and dialogs."""
+run = "IP35PROM_PAYLOAD=.../ip35prom.payload.bin QEMU=.../qemu-system-mips64 tools/bootcheck/boot tezro-usb"
+
+[[marker]]
+re = 'shim: sector 0 rewritten with the dual-order block and the stub; the mode word is still big-endian'
+
+[[marker]]
+re = 'shim: record and layer written to the flash tail'
+
+[[marker]]
+re = 'shim: mode word bit 15 cleared'
+
+[[marker]]
+re = 'entered from the boot block: record for IP35'
+
+[[marker]]
+re = 'board IP53 \(Origin 350, Tezro\), CPU R1[46]000, RAM 256 MiB'
+
+[[marker]]
+re = 'PIC head 0: id 0x3d102049, PCI, bus speed code 0, little-endian'
+
+[[marker]]
+re = 'PIC head 1: id 0x3d112049, PCI, bus speed code 0, little-endian'
+
+[[marker]]
+re = 'PIC head 2: id 0x3d102049, PCI(-X)?, bus speed code [0-9]+, little-endian'
+
+[[marker]]
+re = 'PIC head 3: id 0x3d112049, PCI(-X)?, bus speed code [0-9]+, little-endian'
+
+[[marker]]
+re = 'PIC at widget 15, Bedrock at widget 0x[0-9a-f]+ \(read from its widget control register\), IOC4 console at 0xc3600380'
+
+[[marker]]
+re = 'second PIC at widget 11: PCI buses 2 and 3'
+
+[[marker]]
+re = 'PIC head 0 device 1: 10a9:100a class 0b4000'
+
+[[marker]]
+re = 'PCI2050 at head 0 device 2, bus 16 device 2: 1412:1724'
+
+[[marker]]
+re = 'PIC head 0 device 3: 1077:1216 class 010000'
+
+[[marker]]
+re = 'PIC head 0 device 4: 14e4:1645 class 020000'
+
+[[marker]]
+re = 'PIC head 1 device 2: 1013:00b8 class 030000'
+
+# the NEC card fitted by the check (three functions, listed once by function 0)
+[[marker]]
+re = 'PIC head 1 device 3: 1033:0035 class 0c0310'
+
+[[marker]]
+re = 'scsi\(0\) target 2: .* 4 MiB, 512-byte blocks'
+
+[[marker]]
+re = "class 0 type 0 key 0 flags 0x0 cfg 116 id 'SGI-IP35'"
+
+[[marker]]
+re = "class 3 type 12 key 0 flags 0x0 cfg 0 id 'IOC4'"
+
+[[marker]]
+re = 'executing scsi\(0\)disk\(1\)rdisk\(0\)partition\(1\)\\os\\winnt40\\osloader\.exe'
+
+[[marker]]
+re = 'Sindows HAL \(IP35\): Bedrock 0x[0-9a-f]+, PIC 0x3d102049 at widget 15, nasid 0, cpu A, Count [0-9]+ Hz'
+
+[[marker]]
+re = 'Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381'
+
+[[marker]]
+re = '1 System Processor \['
+
+[[marker]]
+re = 'ioc4ser: IOC4 at bus address'
+
+[[marker]]
+re = 'ioc4ser: loopback at 9600 bytes ok 00000100'
+
+[[marker]]
+re = 'ioc4ser: loopback at 115200 bytes ok 00000100'
+
+[[marker]]
+re = "ioc4ser: COM1 is the IOC4's UART 1"
+
+# usbohci.sys reads the EHCI function first (device 3 function 2 is NT slot 0x43) and leaves its ports to the companions, then starts the two OpenHCI functions: QEMU's keyboard and mouse are on the first
+[[marker]]
+re = 'usbohci: EHCI function at slot 00000043'
+
+[[marker]]
+re = 'usbohci: bus address 1060c000'
+
+[[marker]]
+re = 'usbohci: devices on the bus 00000002'
+
+[[marker]]
+re = 'usbohci: HID boot interfaces 00000002'
+
+[[marker]]
+re = 'usbohci: bus address 1060d000'
+
+[[marker]]
+re = 'usbohci: ready'
+
+# the Logon Information dialog, reached by Ctrl+Alt+Delete typed on the USB keyboard
+[[screen]]
+shot = "logon-dialog"
+crop = [128, 88, 384, 100]
+sha256 = "6335e6b32be23a3a4383a684867002d965cc3516e84744b2a92f2a778c016a58"
+
+# the taskbar's Start button, drawn once Enter has logged on
+[[screen]]
+shot = "desktop"
+crop = [0, 452, 58, 28]
+sha256 = "1c52c4c0c3e44327f5daafacf1457892ed2164d3d9040bec8109c771360df930"
+
+# the Begin Logon box, up before Ctrl+Alt+Delete: boot waits for it
+[begin_logon]
+crop = [156, 120, 326, 110]
+sha256 = "589e0d7deb1e8fb658aa70a5e1e81855914f7241427411e33eefc7e9b9f46523"
+
+# What System Properties and Windows NT Diagnostics showed, as the guest's own text (FACTS.TXT, tools/ntsetup/bench/facts.bat).
+# The machine's identifier
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\HARDWARE\DESCRIPTION\System'
+name = "Identifier"
+value = "SGI-IP35"
+
+# Processor 0's name (the stage's configuration tree names it)
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\HARDWARE\DESCRIPTION\System\CentralProcessor\0'
+name = "Identifier"
+value_re = 'MIPS-R1[46]000'
+
+# NT counts 1 processor
+[[fact]]
+section = "set"
+re = '^NUMBER_OF_PROCESSORS=1$'
+
+# the stage describes the model's four processors (the PROM finds 4); the uniprocessor kernel runs one
+[[fact]]
+keys = 'hkey_local_machine\\hardware\\description\\system\\centralprocessor\\[0-9]+'
+count = 4
+
+# the build, the service pack and the kernel type
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+name = "CurrentBuildNumber"
+value = "1381"
+
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+name = "CSDVersion"
+value = 'Service Pack 1'
+
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+name = "CurrentType"
+value_re = '(MIPS )?Uniprocessor Free'

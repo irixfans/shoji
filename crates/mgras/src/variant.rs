@@ -55,6 +55,13 @@ impl Variant {
     }
 }
 
+/// The line the boot stage prints, so a check can tell the board's variants apart: `product 3, 2 geometry engines, 2 raster engines, TRAMs 4+4`.
+impl core::fmt::Display for Variant {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        write!(f, "product {}, {} geometry engines, {} raster engines, TRAMs {}+{}", self.product, self.ge_count, self.re_count, self.trams[0], self.trams[1])
+    }
+}
+
 /// Reads the two words where the host puts them (the display-bus windows sit 0x10000 lower on a GIO board) and decodes them.
 pub fn read_variant<B: Io>(b: &mut B, host: Host, lane: Lane, base: u64) -> Result<Variant, VariantError> {
     let l = host.layout();
@@ -109,6 +116,15 @@ mod tests {
             let v = variant(0, 1, rb << 4 | 0x02);
             assert_eq!((v.re_count, v.trams), (1, [4, 0]), "rb revision {rb}");
         }
+    }
+
+    #[test]
+    fn the_stage_line_tells_the_ssi_from_the_mxi() {
+        // the words QEMU's sgi-mgras answers: SSI 0x46 and 0x0f, MXI 0x66 and 0x00
+        let ssi = Variant::decode(0x46 << 24, 0x0f << 24).unwrap();
+        let mxi = Variant::decode(0x66 << 24, 0x00).unwrap();
+        assert_eq!(std::format!("{ssi}"), "product 2, 2 geometry engines, 2 raster engines, TRAMs 0+0");
+        assert_eq!(std::format!("{mxi}"), "product 3, 2 geometry engines, 2 raster engines, TRAMs 4+4");
     }
 
     #[test]

@@ -93,6 +93,108 @@ sgi!(u16, rd16, wr16, cell16);
 sgi!(u32, rd32, wr32, cell32);
 sgi!(u64, rd64, wr64, cell64);
 
+/// Twins of the SGI-layout accessors for code that runs on SGI's stack frame (the main routine's body). That code must make no
+/// call the compiler sees and keep no value in a callee-saved register, or the compiler builds a frame of its own. The reversal
+/// is hand-written for that: left to the compiler, the swap's mask constants are hoisted into registers that live across SGI's
+/// calls. Little-endian only; on the big-endian build the plain accessors are identity and already inline.
+pub mod inline {
+    #[cfg(all(target_endian = "little", not(test)))]
+    use core::arch::asm;
+
+    #[cfg(all(target_endian = "little", not(test)))]
+    macro_rules! swap32 {
+        ($x:expr) => {{
+            let r: u64;
+            unsafe {
+                asm!(
+                    ".set push\n .set noat",
+                    "srl {r}, {x}, 24", "sll {t}, {x}, 24", "or {r}, {r}, {t}",
+                    "srl {t}, {x}, 8", "andi {t}, {t}, 0xff00", "or {r}, {r}, {t}",
+                    "andi {t}, {x}, 0xff00", "sll {t}, {t}, 8", "or {r}, {r}, {t}",
+                    "dsll32 {r}, {r}, 0", "dsrl32 {r}, {r}, 0",
+                    ".set pop",
+                    r = out(reg) r, t = out(reg) _, x = in(reg) ($x) as u64, options(nomem, nostack)
+                )
+            };
+            r
+        }};
+    }
+
+    #[cfg(all(target_endian = "little", not(test)))]
+    #[inline(always)]
+    fn rev32(x: u32) -> u32 {
+        swap32!(x) as u32
+    }
+    #[cfg(all(target_endian = "little", not(test)))]
+    #[inline(always)]
+    fn rev64(x: u64) -> u64 {
+        let hi: u64;
+        unsafe { asm!("dsrl32 {h}, {x}, 0", h = out(reg) hi, x = in(reg) x, options(nomem, nostack)) };
+        let lo = swap32!(x);
+        let hi = swap32!(hi);
+        let r: u64;
+        unsafe { asm!("dsll32 {r}, {l}, 0", "or {r}, {r}, {h}", r = out(reg) r, l = in(reg) lo, h = in(reg) hi, options(nomem, nostack)) };
+        r
+    }
+    // The host tests run the portable reversal: the sequence above is MIPS assembly.
+    #[cfg(test)]
+    #[inline(always)]
+    fn rev32(x: u32) -> u32 {
+        if cfg!(target_endian = "little") { x.swap_bytes() } else { x }
+    }
+    #[cfg(test)]
+    #[inline(always)]
+    fn rev64(x: u64) -> u64 {
+        if cfg!(target_endian = "little") { x.swap_bytes() } else { x }
+    }
+    #[cfg(all(target_endian = "big", not(test)))]
+    #[inline(always)]
+    fn rev32(x: u32) -> u32 {
+        x
+    }
+    #[cfg(all(target_endian = "big", not(test)))]
+    #[inline(always)]
+    fn rev64(x: u64) -> u64 {
+        x
+    }
+
+    #[inline(always)]
+    pub unsafe fn rd32(addr: u64) -> u32 {
+        rev32(unsafe { core::ptr::read_volatile(addr as *const u32) })
+    }
+    #[inline(always)]
+    pub unsafe fn wr32(addr: u64, v: u32) {
+        unsafe { core::ptr::write_volatile(addr as *mut u32, rev32(v)) }
+    }
+    #[inline(always)]
+    pub unsafe fn rd64(addr: u64) -> u64 {
+        rev64(unsafe { core::ptr::read_volatile(addr as *const u64) })
+    }
+    #[inline(always)]
+    pub unsafe fn wr64(addr: u64, v: u64) {
+        unsafe { core::ptr::write_volatile(addr as *mut u64, rev64(v)) }
+    }
+    /// A store of a constant: reversed at compile time, so it costs no register that lives across a call.
+    #[inline(always)]
+    pub unsafe fn wr32c<const V: u32>(addr: u64) {
+        unsafe { core::ptr::write_volatile(addr as *mut u32, if cfg!(target_endian = "little") { V.swap_bytes() } else { V }) }
+    }
+    #[inline(always)]
+    pub unsafe fn wr64c<const V: u64>(addr: u64) {
+        unsafe { core::ptr::write_volatile(addr as *mut u64, if cfg!(target_endian = "little") { V.swap_bytes() } else { V }) }
+    }
+}
+
+/// What the main routine's body reads and writes SGI-layout memory with. On the little-endian build the inline twins, so the body
+/// makes no call the compiler sees; on the big-endian build the plain accessors, which are identity and already inline.
+pub mod frame {
+    pub use super::inline::{wr32c, wr64c};
+    #[cfg(target_endian = "big")]
+    pub use super::{rd32, rd64, wr32, wr64};
+    #[cfg(target_endian = "little")]
+    pub use super::inline::{rd32, rd64, wr32, wr64};
+}
+
 macro_rules! bus {
     ($t:ty, $rd:ident, $wr:ident, $sgi_rd:ident, $sgi_wr:ident) => {
         /// Volatile load of a bus register: the byte-address rule, the same bytes as SGI-layout memory.
@@ -371,6 +473,21 @@ mod tests {
                 wr64(at(&o), 0x0102_0304_0506_0708);
                 assert_eq!(o.0, [1, 2, 3, 4, 5, 6, 7, 8]);
             }
+        }
+    }
+
+    #[test]
+    fn the_inline_twins_move_the_same_bytes_as_the_accessors() {
+        unsafe {
+            let m = A(IMG);
+            assert_eq!(inline::rd32(at(&m)), rd32(at(&m)));
+            assert_eq!(inline::rd64(at(&m)), rd64(at(&m)));
+            let (a, b) = (A([0u8; 8]), A([0u8; 8]));
+            inline::wr32(at(&a), 0xdead_beef);
+            wr32(at(&b), 0xdead_beef);
+            inline::wr64(at(&a), 0x0102_0304_0506_0708);
+            wr64(at(&b), 0x0102_0304_0506_0708);
+            assert_eq!(a.0, b.0);
         }
     }
 

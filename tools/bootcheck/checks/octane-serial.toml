@@ -3,6 +3,9 @@ about = """Boots the disk octane-vga-setup made, as Setup left it: Octane (QEMU 
 run = "tools/bootcheck/boot octane-serial"
 
 [[marker]]
+re = 'entered from the PROM: layer [0-9]+ bytes, RAM 128 MiB from its bank descriptors'
+
+[[marker]]
 re = 'board Octane \(IP30\), CPU R10000, RAM 128 MiB'
 
 [[marker]]

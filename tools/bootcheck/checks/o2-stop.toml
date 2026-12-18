@@ -1,12 +1,15 @@
 name = "o2-stop"
-about = """O2 (QEMU o2, R5000 module, little-endian CPU, 1 GiB) as o2-gdi-scene-8 (crime.sys at 1280 x 1024 x 8, our display driver crime.dll), plus stopdesk.exe from the Run key. After the desktop it parks the pointer, draws a white bar above the taskbar and, once the host has saved the screen and pressed Ctrl, raises a shutdown hard error: the kernel bug-checks and the Windo2 HAL takes the display back from crime.dll and draws NT's blue STOP screen over the desktop. The STOP screen is saved forty seconds later."""
-run = "tools/bootcheck/boot o2-stop"
+about = """O2 (QEMU o2, R5000 module, little-endian CPU, 1 GiB) from the rebuilt little-endian PROM as o2-gdi-scene-8 (crime.sys at 1280 x 1024 x 8, our display driver crime.dll), plus stopdesk.exe from the Run key. After the desktop it parks the pointer, draws a white bar above the taskbar and, once the host has saved the screen and pressed Ctrl, raises a shutdown hard error: the kernel bug-checks and the Windo2 HAL takes the display back from crime.dll and draws NT's blue STOP screen over the desktop. The STOP screen is saved forty seconds later."""
+run = "PROM_UNPACK=... tools/bootcheck/boot o2-stop"
 
 [[marker]]
-re = 'devarc: bring-up and diagnostics firmware'
+re = 'Starting up the system'
 
 [[marker]]
-re = 'board O2 \(IP32\)'
+re = 'arcfw: NT ARC layer in the PROM, CPU MIPS-R5000'
+
+[[marker]]
+re = 'arcfw: executing scsi\(0\)disk\(1\)rdisk\(0\)partition\(1\)\\os\\winnt40\\osloader\.exe'
 
 [[marker]]
 re = 'Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381'
@@ -76,6 +79,13 @@ sha256 = "0a90d2828854cdbd08e4adcee0772c0418d187949227fd1b970028a2648ceb6c"
 shot = "stop"
 crop = [300, 300, 700, 300]
 sha256 = "eb30270593ff2d456bade99b50107fe6afe4fe7308fb44879d1be6256bdc3489"
+
+# the first-logon Welcome box's heading, up before Explorer starts the Run values: the host closes the box by key once it shows
+# measured at 1280 x 1024 and 8 bits on a Setup-made disk that stopped at the box (the title bar is left out, as o2-prom-desktop's crop does)
+[[proof]]
+name = "welcome"
+crop = [412, 358, 316, 32]
+sha256 = "fa504bb76c7c4f1d3b5bd8a9d33a59bebf85ab7a2bb122eb03bc3bd9137f4785"
 
 # the Begin Logon box, up before Ctrl+Alt+Delete: boot waits for it
 [begin_logon]

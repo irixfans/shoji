@@ -372,23 +372,19 @@ extern "C" fn fw_exception() -> ! {
 
 // ---- entered from the PROM's hand-over
 
-/// The RAM the PROM's record describes and how the memory list covers it: the first 256 MiB are one block with HEART's registers
-/// carved out of it (they answer in place of the RAM that wrapped under them), and the rest is a block of its own.
+/// The RAM the PROM's record describes that NT may have, and how the memory list covers it: one block with HEART's registers carved
+/// out of its top (they answer in place of the RAM that wrapped under them).
 #[cfg(feature = "chain")]
 struct Chained {
-    /// Bytes from physical 0 that the bank descriptors cover without a gap.
+    /// Bytes from physical 0 that the bank descriptors cover without a gap, up to the widget windows.
     total: u64,
-    /// The part below the first 256 MiB's end, which the stage's own pointers reach.
+    /// The part below HEART's registers, which the stage's own pointers reach.
     low: u32,
 }
 
 #[cfg(feature = "chain")]
-const FIRST_BLOCK: u64 = 256 << 20;
-
-#[cfg(feature = "chain")]
 impl Chained {
-    /// The memory list's layout: the stage's pages, the staged image, HEART's window when RAM runs over it, and RAM past the
-    /// first block described too, as free, for NT to use (`MemMap::rebuild` cuts it at the KSEG0 boundary).
+    /// The memory list's layout: the stage's pages, the staged image and HEART's window when RAM runs over it.
     fn layout(&self) -> Layout {
         let mut fixed = [(0, 0, 0); 8];
         fixed[0] = (0, 1, EXCEPTION_BLOCK);
@@ -397,19 +393,11 @@ impl Chained {
         fixed[3] = (PERMANENT_PAGES.1, FIRMWARE_END_PAGE, FIRMWARE_TEMPORARY);
         fixed[4] = (chainload::ip30::STAGING_PAGES.0, chainload::ip30::STAGING_PAGES.1, FIRMWARE_PERMANENT);
         let mut nfixed = 5;
-        let first = self.total.min(FIRST_BLOCK);
-        if first > u64::from(RAM_LIMIT) {
-            fixed[5] = (RAM_LIMIT >> 12, (FIRST_BLOCK >> 12) as u32, FIRMWARE_PERMANENT);
+        if self.total > u64::from(RAM_LIMIT) {
+            fixed[5] = (RAM_LIMIT >> 12, (self.total >> 12) as u32, FIRMWARE_PERMANENT);
             nfixed = 6;
         }
-        let rest = self.total.saturating_sub(FIRST_BLOCK);
-        Layout {
-            ram_pages: (first >> 12) as u32,
-            ram_cap_pages: (self.total >> 12) as u32,
-            fixed,
-            nfixed,
-            extra: if rest == 0 { (0, 0) } else { ((FIRST_BLOCK >> 12) as u32, (rest >> 12) as u32) },
-        }
+        Layout { ram_pages: (self.total >> 12) as u32, ram_cap_pages: (self.total >> 12) as u32, fixed, nfixed, extra: (0, 0) }
     }
 }
 
@@ -449,10 +437,14 @@ fn chained_ram() -> Option<Chained> {
             return None;
         }
     };
-    let total = r.ram_from_zero(|k| k == chainload::ip30::MEMORY_FREE);
-    arcfw::p!("entered from the PROM: layer {} bytes, RAM {} MiB from its bank descriptors\n", r.header.layer_len, total >> 20);
+    let described = r.ram_from_zero(|k| k == chainload::ip30::MEMORY_FREE);
+    arcfw::p!("entered from the PROM: layer {} bytes, RAM {} MiB from its bank descriptors\n", r.header.layer_len, described >> 20);
+    let total = chainload::ip30::usable_ram(described);
+    if total < described {
+        arcfw::p!("RAM from {} MiB up lies under the widget windows: not offered\n", total >> 20);
+    }
     // RAM that answers must reach HEART's registers, which the model puts over the wrapped first bank
-    if total < (16 << 20) || guarded_read(0xa000_0000 + (total.min(FIRST_BLOCK) as u32).min(RAM_LIMIT) - 4).is_none() {
+    if total < (16 << 20) || guarded_read(0xa000_0000 + (total as u32).min(RAM_LIMIT) - 4).is_none() {
         pr("the record's RAM does not answer: halted\n");
         return None;
     }
@@ -701,7 +693,9 @@ impl Nvram {
         arcfw::env_ip30::valid(&img)
     }
 
-    /// Writes an empty revision 7 store, the checksum last, through the same ports and bank bit the HAL's `bootvars` uses.
+    /// Writes an empty revision 7 store, the checksum last, through the same ports and bank bit the HAL's `bootvars` uses. The stage stands in
+    /// for the PROM here; chained, the PROM (`ip30/prom`) reinitialises the store itself.
+    #[cfg_attr(feature = "chain", allow(dead_code))]
     fn format(&mut self) {
         let img = arcfw::env_ip30::empty_image();
         unsafe {
@@ -969,7 +963,10 @@ fn find_impact() -> Option<mgras::display::Config> {
         }
         match mgras::probe_lane(&mut mmio::Mmio, u64::from(phys)) {
             Ok((lane, id)) => {
-                arcfw::p!("IMPACT at widget {}: identity {:#010x}, HQ revision {}, lane rule {:?}\n", widget, id.raw, id.hq_revision, lane);
+                match mgras::read_variant(&mut mmio::Mmio, mgras::Host::Xio, lane, u64::from(phys)) {
+                    Ok(v) => arcfw::p!("IMPACT at widget {}: identity {:#010x}, HQ revision {}, lane rule {:?}, {}\n", widget, id.raw, id.hq_revision, lane, v),
+                    Err(e) => arcfw::p!("IMPACT at widget {}: identity {:#010x}, HQ revision {}, lane rule {:?}, variant refused ({:?})\n", widget, id.raw, id.hq_revision, lane, e),
+                }
                 return Some(mgras::display::Config::octane(widget as u8, lane));
             }
             Err(e) => arcfw::p!("IMPACT at widget {} (id word {:#010x}): no byte-lane rule fits its identity word ({:?})\n", widget, raw, e),
@@ -1156,6 +1153,7 @@ fn boot() -> ! {
 
     // the PROM's own variables: the DS1687 NVRAM (layout revision 7) and the flash PDS; what NT writes through the HAL is there at the next start
     let (ci, co) = ("multi(0)key(0)keyboard(0)console(0)", "multi(0)video(0)monitor(0)console(0)");
+    #[cfg(not(feature = "chain"))]
     if !STORE.m().nvram.valid() {
         STORE.m().nvram.format();
         pr("NVRAM was not a revision 7 store: wrote an empty one\n");

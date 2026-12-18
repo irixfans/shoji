@@ -19,7 +19,7 @@ Wine (`tools/toolchain/driver-objs.sh`). Stock Microsoft drivers stay wherever t
 | `gr2-gl` | `gr2gl.dll` | Express OpenGL: `gl-core` with its CPU rasteriser, each frame sent to `gr2.dll` ([README](gr2-gl/README.md)) | OpenGL installable client driver (user-mode DLL) |
 | `glscene` | `glscene.exe` | the fixed OpenGL scene `indy-gl-scene` and `o2-gl-scene` draw and check ([README](glscene/README.md)) | Win32 test program |
 | `gdiscene` | `gdiscene.exe` | the fixed GDI scene `indy-gdi-scene` draws and counts ([README](gdiscene/README.md)) | Win32 test program |
-| `proftest` | `proftest.exe` | profiles its own process for `origin200-profile` ([README](proftest/README.md)) | Win32 test program |
+| `proftest` | `proftest.exe` | profiles its own process for `origin200-profile`, `origin300-profile` and `origin350-profile` ([README](proftest/README.md)) | Win32 test program |
 | `mptest` | `mptest.exe` | runs pinned work on each processor and reports each one's time and interrupts for `octane-mp-desktop` ([README](mptest/README.md)) | Win32 test program |
 | `stopdesk` | `stopdesk.exe` | the Indy's STOP-over-the-desktop check: a hard error from user mode makes the kernel bug-check with the display driver loaded ([README](stopdesk/README.md)) | Win32 test program |
 | `crime` | `crime.sys` | O2 CRM graphics: GBE mode set at 8, 16 and 32 bits, the rendering engine's window and the tiles for the display DLL ([README](crime/README.md)) | VideoPort miniport |

@@ -2,6 +2,7 @@
 //! panic stops the machine with `STUB_BUGCHECK`.
 use crate::cache::{self, Geometry, IoBuf};
 use crate::nt::*;
+use arcfw::o2cpu;
 use crate::{banner, bus, clock, cpu, dma, ds2502, env, irq, kd, pci, poweroff, reset, rtc, serial};
 use core::ffi::c_void;
 use core::panic::PanicInfo;
@@ -19,6 +20,8 @@ const STUB_BUGCHECK: u32 = 0x5749_4e32;
 const MISMATCHED_HAL: u32 = 0x79;
 /// The CRIME ID matched no byte-order rule; parameters 1 and 2 are its low and high words.
 const CRIME_RULE_UNKNOWN: u32 = 0x5749_4e43;
+/// The firmware reported no CPU clock through its private vector 12.
+const CPU_CLOCK_UNKNOWN: u32 = 0x5749_4e4b;
 const ESUCCESS: u32 = 0;
 const EIO: u32 = 8;
 const ENOENT: u32 = 14;
@@ -114,11 +117,13 @@ pub unsafe extern "C" fn HalInitSystem(phase: u32, loader_block: *mut c_void) ->
     (*HalDispatchTable).Version = 1;
     KeSetTimeIncrement(clock::TIME_INCREMENT, 10_000);
 
-    let (count_ticks, timer_ticks) = clock::measure_count_rate(&mut b);
-    let rate = clock::count_rate(count_ticks, timer_ticks);
+    // the firmware's measured rate: this HAL has none of its own to fall back on
+    let Some(rate) = o2cpu::firmware_count_hz_now() else {
+        bug_check(CPU_CLOCK_UNKNOWN, 0, 0, 0, 0)
+    };
     p.StallScaleFactor = clock::stall_scale(rate);
     SCREEN = open_screen(loader_block as u32);
-    COUNT_RATE = if rate == 0 { clock::NOMINAL_COUNT_HZ } else { rate };
+    COUNT_RATE = rate;
     CLOCK_INTERVAL = clock::interval_ticks(COUNT_RATE, clock::TIME_INCREMENT);
     PROFILE_TICKS = clock::profile_ticks(COUNT_RATE, clock::PROFILE_DEFAULT);
     isr::install();

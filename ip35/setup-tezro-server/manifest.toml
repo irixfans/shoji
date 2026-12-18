@@ -42,6 +42,11 @@ pointer_description = "SGI IOC4 pointer"
 dest = "$OEM$/KBDPORT.INF"
 source = "inf/kbdport.inf"
 
+# Keeps the first-logon Welcome box away: Explorer starts the Run values only after it closes.
+[[file]]
+dest = "$OEM$/WELCOME.INF"
+source = "inf/welcome.inf"
+
 # The IO9's BCM5701, an adapter INF the Network applet reads; winnt.sif's [Network] installs it from here.
 [[file]]
 dest = "$OEM$/NET/BCM570X/OEMSETUP.INF"

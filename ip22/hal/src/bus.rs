@@ -6,9 +6,13 @@ use ioc2::eisa::SlotId;
 
 const MEMORY_SPACE: u32 = 0;
 
+/// Internal buses 0 and 1: ScsiPort calls each SCSI adapter node's miniport on the bus numbered by the node's place in the tree
+/// (observed on iris: the Indigo2's second node arrives as bus 1). Addresses are physical on both.
+pub const INTERNAL_BUSES: u32 = 2;
+
 /// `HalTranslateBusAddress`: the physical address and the address space it lives in.
 pub fn translate(interface: u32, bus: u32, addr: u64, _space: u32) -> Option<(u64, u32)> {
-    (interface == INTERNAL && bus == 0).then_some((addr, MEMORY_SPACE))
+    (interface == INTERNAL && bus < INTERNAL_BUSES).then_some((addr, MEMORY_SPACE))
 }
 
 /// Bytes `HalSetBusData` and every other bus data call move for a type with no data here: none. Unknown: no source
@@ -84,7 +88,13 @@ mod tests {
     fn other_buses_and_numbers_are_refused() {
         assert_eq!(translate(5, 0, 0x1000, 0), None);
         assert_eq!(translate(2, 0, 0x1000, 0), None);
-        assert_eq!(translate(INTERNAL, 1, 0x1000, 0), None);
+        assert_eq!(translate(INTERNAL, INTERNAL_BUSES, 0x1000, 0), None);
+    }
+
+    /// ScsiPort numbers each SCSI adapter node's bus by its place in the tree and translates the node's ranges on that bus.
+    #[test]
+    fn the_second_scsi_adapters_bus_translates_its_chip() {
+        assert_eq!(translate(INTERNAL, 1, 0x1fbc_8000, 0), Some((0x1fbc_8000, 0)));
     }
 
     #[test]

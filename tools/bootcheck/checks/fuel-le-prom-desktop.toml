@@ -1,0 +1,6 @@
+name = "fuel-le-prom-desktop"
+about = """Refused by tools/bootcheck/boot until it has what it needs: a little-endian PROM image that starts on the model. It would boot the Fuel from our rebuilt little-endian CPU PROM (ip35/prom, laid out by tools/pack/ip35le.py and written by the shim's reflash and flashcommit) with no SGI PROM code running, then NT from the disk fuel-setup made, to the same logon dialog, desktop and Start menu as fuel-prom-desktop. Two things stop it, both recorded on the model (ip35/prom/README.md, "Little-endian image"): QEMU's start rewrites bytes 0x60 to 0xaf of the boot flash, the mode word included, so the processor starts big-endian on the image (Config0 6c9aa985, FW-IP35-07), and the rebuilt code is not byte-order clean (FW-IP35-05). No run exists, and the marker below is the board's own line from the stage, kept so the file has a shape."""
+run = "tools/bootcheck/boot fuel-le-prom-desktop"
+
+[[marker]]
+re = 'board Fuel \(IP34\), CPU R14000, RAM 256 MiB'

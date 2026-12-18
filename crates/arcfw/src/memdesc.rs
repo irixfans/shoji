@@ -6,6 +6,10 @@ pub const LOADED_PROGRAM: u32 = 4;
 pub const FIRMWARE_TEMPORARY: u32 = 5;
 pub const FIRMWARE_PERMANENT: u32 = 6;
 
+/// SGI's type numbers for firmware, as a PROM's own list reports them (its free types sit where NT's bad type does).
+pub const PROM_FIRMWARE_TEMPORARY: u32 = 6;
+pub const PROM_FIRMWARE_PERMANENT: u32 = 7;
+
 /// What a machine offers by default: the first 256 MiB of RAM.
 pub const RAM_CAP_PAGES: u32 = 256 << 8;
 /// The pages KSEG0 reaches (512 MiB). A machine that describes more passes its whole RAM as the cap; a free block is
@@ -27,6 +31,26 @@ pub struct Desc {
     pub typ: u32,
     pub base: u32,
     pub pages: u32,
+}
+
+/// The page runs `(first, end)` a PROM's list (sorted by base page, SGI's type numbers) gives its firmware, then `own`, the pages after
+/// them that the layer keeps for itself; adjacent runs join, so a gap of other types stays a gap.
+pub fn firmware_runs(prom: impl IntoIterator<Item = Desc>, own: (u32, u32), mut run: impl FnMut(u32, u32)) {
+    let firmware = prom.into_iter().filter(|d| matches!(d.typ, PROM_FIRMWARE_TEMPORARY | PROM_FIRMWARE_PERMANENT));
+    let mut open: Option<(u32, u32)> = None;
+    for (lo, hi) in firmware.map(|d| (d.base, d.base + d.pages)).chain([own]) {
+        open = match open {
+            Some((first, end)) if lo <= end => Some((first, end.max(hi))),
+            Some((first, end)) => {
+                run(first, end);
+                Some((lo, hi))
+            }
+            None => Some((lo, hi)),
+        };
+    }
+    if let Some((first, end)) = open {
+        run(first, end);
+    }
 }
 
 const EMPTY: Desc = Desc { typ: 0, base: 0, pages: 0 };

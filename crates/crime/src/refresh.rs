@@ -143,6 +143,11 @@ mod tests {
         fn store(&mut self, off: usize, bytes: usize, v: u64) {
             self.0[off..off + bytes].copy_from_slice(&v.to_le_bytes()[..bytes]);
         }
+        fn load(&mut self, off: usize, bytes: usize) -> u64 {
+            let mut le = [0u8; 8];
+            le[..bytes].copy_from_slice(&self.0[off..off + bytes]);
+            u64::from_le_bytes(le)
+        }
     }
 
     /// What the display reads from a pool stored under `rule`.

@@ -29,6 +29,7 @@ window). `promkit unpack` of `ip35prom.img` (sha256 `d74b4b7e...`) gives it (sha
 | `hand.txt` | the starts and removals set by hand, the `data LO HI` spans, and the starts the code pointer tables prove (`funcmap.py --table-starts --rebuilt src`, which leaves out a target inside a rebuilt function) |
 | `build.sh` | builds `ip35prom.elf` in the toolchain image, or `ip35prom-le.elf` with `--order le`; the targets are the IP27 rebuild's |
 | `../../tools/pack/overlay.py --profile ip35` | lays the ELF's functions over the user's unpacked segment |
+| `../../tools/pack/ip35le.py` | makes the little-endian code-area image from `freelink.py image`'s output and an ARC layer (below) |
 | `../../tools/pack/datamap.py` | writes `data.txt` from the segment and `functions.txt`, checks that it rebuilds the segment's non-code bytes and, given our ELF, its tables' states and labels, and builds them (`python3 tools/pack/datamap.py check SEGMENT data.txt [ELF]`) |
 | `tools/console_stops.py` | finds the RAM console text of a stock capture and cuts the trace at a line (slice 4 on; the plugin's text stop sees only the shared data page) |
 | `tools/genpk.py` | writes functions of the payload as `naked_asm` items that assemble to SGI's bytes (names, labels, `fn_` calls) |
@@ -38,7 +39,7 @@ window). `promkit unpack` of `ip35prom.img` (sha256 `d74b4b7e...`) gives it (sha
 ```sh
 promkit unpack ip35prom.img --out UNPACK          # sgi-retools; 6.210 is sha256 d74b4b7e...
 ip35/prom/build.sh OUT                             # OUT/ip35prom.elf
-ip35/prom/build.sh --order le OUT                  # OUT/ip35prom-le.elf, not yet laid out for the overlay
+ip35/prom/build.sh --order le OUT                  # OUT/ip35prom-le.elf, SGI's layout: overlaps, not for the overlay
 python3 tools/pack/overlay.py --profile ip35 UNPACK/segments/ip35prom.bin OUT/ip35prom.elf ip35/prom/functions.txt hybrid.bin
 python3 tools/compare/scenario.py --steady --origami LAUNCHER --qemu QEMU --machine origin300 --firmware hybrid.bin \
     --out CAPTURE --limit 20000000 --tb --stop-text 'Aug 26, 2004'
@@ -83,7 +84,7 @@ The `naked_asm` modules in the table above are generated from SGI's bytes. They 
 
 ## Ship build: os_type
 
-`build.sh --features os-type OUTDIR` builds the ship image: the stock build plus the `os_type` early check of [os-type](../../docs/designs/os-type.md#12-the-origins-cpu-prom-side-as-built-2026-12-04) (`src/ostype.rs`, hooked behind the same feature). Without the feature the build, and so every scenario, is unchanged. With the byte at NVRAM `0x7c00` set to 1 in the Origin 300 family's table and a big-endian start, the PROM clears mode-word bit 15 in the node flash and restarts once; it never writes a second time. On this port the check is wired at the start of the base I/O segment loader but never reads a table on the Origin 300 model, whose console is the L1 (open: it needs the base I/O board's window, which this rebuild does not look up in Rust). Host tests: `ip27/prom/tools/test_ostype.py` (both ports); the model run is `tools/bootcheck/ostype-prom`.
+`build.sh --features os-type OUTDIR` builds the ship image: the stock build plus the `os_type` early check of [os-type](../../docs/designs/os-type.md#12-the-origins-cpu-prom-side-as-built-2026-12-04) (`src/ostype.rs`, hooked behind the same feature). Without the feature the build, and so every scenario, is unchanged. With the byte at NVRAM `0x7c00` set to 1 in the Origin 300 family's table and a big-endian start, the PROM clears mode-word bit 15 in the node flash and restarts once; it never writes a second time. On this port the check is wired at the start of the base I/O segment loader, on a little-endian start as well. It finds the base I/O chip in the node's board records (the IOC3's slot, else the IOC4's, before the base I/O PROM has set the slot's bit 5, so SGI's own lookups, which want it, are not used) and reads the Timekeeper 0x80000 into it, at offset `^ 3` on a little-endian start (inferred). On the Origin 300 model the switch ran (`ostype-prom --port ip35`, 2026-12-18). With os_type irix on a little-endian start it takes the way back (`src/ostype_le.rs`, the IP27's without the memory directory and without slice indexing, which this PROM cannot place): sector 0 goes to 64 KiB of RAM at `0x411000` after a secondary cache flush, bit 15 and the credit's top bit are set, and the sector is erased, programmed and verified. It has host tests only, since no little-endian image boots yet. Host tests: `ip27/prom/tools/test_ostype.py` (both ports); the model run is `tools/bootcheck/ostype-prom`.
 
 `build.sh --order le --features nt-handover OUTDIR` builds the little-endian ship image with the NT hand-over (`src/handover.rs`, [authentic-firmware section 1.3](../../docs/designs/authentic-firmware.md#13-the-rebuilt-proms-own-hand-over-ip27-and-ip35)): where the PROM would load the big-endian base I/O monitor it copies the ARC layer from the slot `tools/pack/layerslot.py attach` writes after the payload (table at `0x1686c0`, record page and layer at `0x169000`) to RAM, writes the chain loader's `NTCL` record from the Bedrock's memory configuration, starts the other processors through the restart blocks (`reset::launch_slave_task`) and enters the layer. It refuses with a console line and carries on as the PROM would when the slot holds no whole record, the layer's byte sum differs or the memory configuration leaves no RAM under the staging area. The restart-block protocol is inferred, and so is that the flash past the payload is free for the slot; no guest has run it. Host tests: `ip27/prom/tools/test_ostype.py` (both ports); the build is checked by `build-all.sh`'s `ip35prom` step.
 
@@ -149,10 +150,32 @@ as `--ours-image`, and `scenario.py` the same map for `meta.json`. That comparis
 `dev timer`, the repeated-poll fold, the stop text over a range and the one-line hybrid boot), none of which is on Launcher's main, and no `ramcode` file
 exists for this port until a capture shows which routines store code addresses.
 
-The little-endian free link (`--order le --layout free`) is an ELF only: `freelink.py image` and `check` refuse it until the
-flash reading is settled, and `freelink.py elf PORT ELF` checks its placement alone (no overlap, no section over data, pinned
-functions in place). The compiler-made functions (the bus accessors, `_R...` names) share one section, `.text.helpers`, that
-the layout places. build-all.sh builds and checks it last in the `ip35prom` step.
+The compiler-made functions (the bus accessors, `_R...` names) share one section, `.text.helpers`, that the layout places.
+The little-endian free link (`--order le --layout free`) is in [Little-endian image](#little-endian-image).
+
+## Little-endian image
+
+`freelink.py elf PORT ELF` checks a little-endian free ELF's placement (no overlap, no section over data, pinned functions in
+place). `freelink.py image` lays it over the payload: SGI's data as SGI stores it (big-endian), our code little-endian, the
+base I/O monitor's gzip range (`0x8bbb0` to `0x12be48`, which the little-endian PROM never loads) free for code, 761 code pointers
+rewritten (`check` passes: 319 pinned functions). `ip35le.py image IMAGE LAYER OUT` then writes what the shim's `reflash` takes (its
+file `flash`) and `tools/bootcheck/ip35flash` seeds the model's boot flash from: that image, the slot table at `0x1686c0` and the
+record page and layer at `0x169000` (`layerslot.py`), mode-word bit 15 clear, the PROM's byte sum over the payload zero (the fix-up
+byte `0xff`) and the whole file's sum zero (a byte of idle flash after the table), because `reflash` and `flashcommit` check the
+file's. QEMU's IP35 model gives a little-endian CPU the flash byte by byte, which is what the PROM build's `FLASH_LANE` assumes, so
+the image is stored unchanged; the hardware's reading is unknown (approximation). `build-all.sh` runs both on every build with the
+user's payload and a stand-in layer.
+
+It does not run yet:
+
+- QEMU's start rewrites bytes `0x60` to `0xaf` of the boot flash (`sgi_ip35_flash_configure`, QEMU `1f21b82a56d`), mode word included,
+  so a flash that holds this image starts the processor big-endian (observed 2026-12-18, QEMU `cf00f64c5de`: Config0 `6c9aa985`, EPC
+  `0xbfc00008`, the processor at the exception vector `0xbfc00380`). `reflash` cannot be followed by SGI's PROM either, since the image has no big-endian half (FW-X03).
+- The code is not byte-order clean. `promdiff` on the little-endian ELF of SGI's layout (`build.sh --order le`, `run.py --machine ip35`)
+  passes 9,592 of 25,152 scenarios, 3,534 of them identical to SGI's bytes, and 15,560 diverge; the first are `naked_asm` routines that
+  store doublewords in SGI's order. `run.py --free` refuses a little-endian ELF.
+- `ostype.rs`'s `CREDIT` word lands at flash `0x47c63` in the little-endian free layout: odd, and outside sector 0, which the way
+  back rewrites, so it refuses (safely). Its home is the shared text of both ports' `ostype.rs`.
 
 ## Rules a rebuilt function lives by
 
@@ -167,9 +190,11 @@ at `0x8ac88` are free too but unclaimed until a trace shows nothing reads them. 
 
 ## Slice 4
 
-`slices.d/s4.txt` defines it: reset to the end of `No other nodes present; becoming partition master` (34,528,563 records, 3,895,481,805 instructions; 117 functions
+`slices.d/s4.txt` defines it: reset to the end of `No other nodes present; becoming partition master` (34,528,563 records, 3,895,481,805 instructions on the first QEMU; 117 functions
 new to slice 3, none rebuilt; the block list is `executed.d/s4.txt`). The plugin's text stop watches the shared data page only and the console is in RAM after the PROM's
-copy, so the capture runs to `--stop-ic` and `tools/console_stops.py --cut --copy 2` ends the trace at the line. Stock twins differ from record 26,226,037 (see the slice notes).
+copy, so the capture runs to its record limit and `tools/console_stops.py --cut --copy 1` ends the trace at the line (the first capture's recipe, the line with its end and `--copy 2`, finds nothing on that QEMU).
+On QEMU `1f21b82a56d` the line ends at record 16,951,382 and the stock twins are byte-identical; the difference at record 26,226,037 was on the earlier QEMU. The hybrid does not
+compare identical yet: it diverges in slice 1 (see the slice notes).
 
 ## Known since slice 3, and not known yet
 

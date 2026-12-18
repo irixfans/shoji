@@ -17,6 +17,13 @@ os-type = []
 # The little-endian build (build.sh --order le): the reset path and the hand-over to the ARC layer, in place of SGI's big-endian start-up.
 nt-handover = []
 
+# The little-endian build as one half of the one-image flash (tools/pack/ip22dual.py): linked at LE_AT, and the user's Newport tables are
+# read from the stock words the big-endian half keeps.
+dual-image = []
+
+# The IP22 5.3 Rev E build (build.sh --image reve): its functions at its own offsets, in place of the IP24 modules.
+rev-e = []
+
 [lib]
 path = "src/lib.rs"
 

@@ -1,0 +1,76 @@
+name = "origin200-mp-profile"
+about = """Origin 200 on two processors (QEMU origin200, `origin200-mp-desktop`'s machine, NT's multiprocessor kernel and QEMU's VGA card at 800 x 600) on the disk `origin200-mp-setup` made: `proftest.exe`, a Win32 program of ours on D:, started by the bench INF's Run value, runs after logon. It profiles its own busy loop twice (ProfileTime, 16-byte buckets over the two code pages around it, two seconds each): once pinned to processor 0 under a profile of processor 0, then pinned to processor 1 under a profile of processor 1, so each processor's Compare must raise the profile interrupt. It writes the sum of the buckets of each run, and whether any arrived after the stop, to proftest.txt on D:, then draws a white bar above the taskbar; the host reads the file from the kept disk. The check wants at least 1000 hits from each processor (the 1 ms default interval gives about 2000). Event-counter sources are not driven and the profile runs at IRQL 7 inside the clock handler, as on one processor."""
+run = "tools/bootcheck/boot origin200-mp-profile"
+
+[[marker]]
+re = 'board Origin 200 \(IP27\)'
+
+[[marker]]
+re = 'OrigiNT HAL \(IP27\): Hub 0x1c10106d, Bridge 0x4c00206d at widget 8, nasid 0, cpu A, Count [0-9]+ Hz'
+
+[[marker]]
+re = 'Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381'
+
+[[marker]]
+re = '2 System Processors \[[^]]*\] MultiProcessor Kernel'
+
+[[marker]]
+re = 'ioc3kbd: ready'
+
+# the Logon Information dialog of the boot: title bar, prompt and user name (the password caret blinks); origin2000-setup's crop at 800 x 600
+[[screen]]
+shot = "logon-dialog"
+crop = [208, 128, 384, 100]
+sha256 = "692e111f634c65d09756e8e62c01c075065c08d35816468c06e7484e1a9314db"
+
+# the Begin Logon box, up before Ctrl+Alt+Delete: boot waits for it
+[begin_logon]
+crop = [236, 160, 326, 120]
+sha256 = "ade5cf00b09a91860c14dadae0c317e16b86ff715ce7bb2289f8392a8ec369d2"
+
+# proftest.txt on D:, read from the kept disk: every call answered for each processor, at least 1000 hits from each (a 1 ms interval over two
+# seconds gives about 2000, so this also tests the interval's units) and none after the stop. The lines of processor 1 are those of processor 0 with `cpu 1`.
+
+[[blob]]
+name = "proftest"
+re = 'PROFTEST: create status 00000000'
+
+[[blob]]
+name = "proftest"
+re = 'PROFTEST: start status 00000000'
+
+[[blob]]
+name = "proftest"
+re = 'PROFTEST: stop status 00000000'
+
+[[blob]]
+name = "proftest"
+re = 'PROFTEST: hits [1-9][0-9]{3,}'
+
+[[blob]]
+name = "proftest"
+re = 'PROFTEST: no hits after stop'
+
+[[blob]]
+name = "proftest"
+re = 'PROFTEST: cpu 1 create status 00000000'
+
+[[blob]]
+name = "proftest"
+re = 'PROFTEST: cpu 1 start status 00000000'
+
+[[blob]]
+name = "proftest"
+re = 'PROFTEST: cpu 1 stop status 00000000'
+
+[[blob]]
+name = "proftest"
+re = 'PROFTEST: cpu 1 hits [1-9][0-9]{3,}'
+
+[[blob]]
+name = "proftest"
+re = 'PROFTEST: cpu 1 no hits after stop'
+
+[[blob]]
+name = "proftest"
+re = 'PROFTEST: done'

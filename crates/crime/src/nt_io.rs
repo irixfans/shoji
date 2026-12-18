@@ -41,6 +41,17 @@ impl TileMem for Pool {
     fn store(&mut self, off: usize, bytes: usize, v: u64) {
         unsafe { store(self.0.add(off), bytes, v) }
     }
+    fn load(&mut self, off: usize, bytes: usize) -> u64 {
+        let p = unsafe { self.0.add(off) };
+        unsafe {
+            match bytes {
+                1 => p.read_volatile() as u64,
+                2 => p.cast::<u16>().read_volatile() as u64,
+                4 => p.cast::<u32>().read_volatile() as u64,
+                _ => ld(p),
+            }
+        }
+    }
 }
 
 unsafe fn store(p: *mut u8, bytes: usize, v: u64) {

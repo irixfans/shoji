@@ -3,12 +3,14 @@
 
 /// `"NTAS"`, checked by the layer before it uses the table.
 pub const MAGIC: u32 = 0x4e54_4153;
-pub const VERSION: u32 = 1;
+pub const VERSION: u32 = 2;
 /// Where the PROM copies the layer's code and read-only data to run it (uncached RAM above the PROM's heap);
 /// its data follows in the pages below, from 0x01400000.
 pub const LOAD_ADDRESS: u32 = 0xa148_0000;
 /// The layer's entry answers this when it has nothing to start, and the PROM goes on with its own boot.
 pub const DECLINED: u32 = 0xffff_ffff;
+
+use crate::memdesc::Desc;
 
 /// A SCSI disk or CD-ROM the PROM's own scan found. `unit` names it to `Services::disk_read`.
 #[repr(C)]
@@ -42,9 +44,9 @@ pub struct Services {
     /// The PROM's exception vectors as its parameter block names them (kept for NT's).
     pub general_vector: u32,
     pub utlb_vector: u32,
-    /// The pages the PROM's own code, data, heap and tiles occupy: `[first, end)`.
-    pub fw_first_page: u32,
-    pub fw_end_page: u32,
+    /// The PROM's memory descriptor list, one node at a time in the PROM's own type numbers (`memdesc::PROM_FIRMWARE_*`); nonzero
+    /// past the last.
+    pub memory_region: extern "C" fn(index: u32, out: *mut Desc) -> u32,
     /// The ARC console the PROM opened: bytes to ConsoleOut, one byte from ConsoleIn (-1 for none).
     pub console_write: extern "C" fn(buf: *const u8, n: u32),
     pub console_read: extern "C" fn() -> i32,

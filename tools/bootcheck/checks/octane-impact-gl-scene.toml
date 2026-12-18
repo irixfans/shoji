@@ -3,6 +3,9 @@ about = """octane-impact-gdi-scene's machine (an Octane, R10000, 128 MiB, with a
 run = "tools/bootcheck/boot octane-impact-gl-scene"
 
 [[marker]]
+re = 'entered from the PROM: layer [0-9]+ bytes, RAM 128 MiB from its bank descriptors'
+
+[[marker]]
 re = 'board Octane \(IP30\), CPU R10000, RAM 128 MiB'
 
 [[marker]]

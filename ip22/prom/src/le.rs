@@ -3,7 +3,7 @@
 use core::arch::{asm, global_asm};
 use core::ptr::{read_volatile, write_volatile};
 
-use crate::{mcinit, newport};
+use crate::{env, mcinit, newport};
 
 /// Uncached RAM and flash windows.
 pub const KSEG1: u32 = 0xa000_0000;
@@ -281,6 +281,10 @@ impl mcinit::Hw for Cpu {
         v
     }
     #[inline(always)]
+    fn sysid(&mut self) -> u8 {
+        unsafe { read_volatile(IOC_ID as *const u8) }
+    }
+    #[inline(always)]
     fn mc_read(&mut self, off: u32) -> u32 {
         unsafe { read_volatile((MC + off) as *const u32) }
     }
@@ -359,6 +363,12 @@ impl mcinit::Hw for Cpu {
 /// Newport is the first REX3 (physical 0x1f0f0000) and the IOC's system ID register sits beside the console's SCC.
 const REX3: u32 = 0xbf0f_0000;
 const IOC_ID: u32 = 0xbfbd_9858;
+/// The Indigo2's INT2 `PORT_CONFIG` byte, at the little-endian CPU's address (0x1fbd901f for a big-endian one).
+const PORT_CONFIG: u32 = 0xbfbd_901c;
+/// The Indy's battery RAM (DS1386): the settings table, one byte in the low byte of each word.
+const BATTERY_RAM: u32 = 0xbfbe_0100;
+/// The Indigo2's settings store, a 93CS56 behind the HPC3's EEPROM register.
+const HPC3_EEPROM: u32 = 0xbfbb_0008;
 
 impl newport::Hw for Cpu {
     fn mc_read(&mut self, off: u32) -> u32 {
@@ -369,6 +379,12 @@ impl newport::Hw for Cpu {
     }
     fn ioc_id(&mut self) -> u8 {
         unsafe { read_volatile(IOC_ID as *const u8) }
+    }
+    fn port_config(&mut self) -> u8 {
+        unsafe { read_volatile(PORT_CONFIG as *const u8) }
+    }
+    fn set_port_config(&mut self, v: u8) {
+        unsafe { write_volatile(PORT_CONFIG as *mut u8, v) }
     }
     fn rex_read(&mut self, off: u32) -> u32 {
         unsafe { read_volatile((REX3 + off) as *const u32) }
@@ -523,6 +539,9 @@ pub fn bank_words() -> [u16; 4] {
 }
 
 pub fn flash_byte(off: u32) -> u8 {
+    // In the one-image flash the user's Newport tables stay as SGI stored them, for the big-endian half; a little-endian byte load of a
+    // word sees the lanes the other way round.
+    let off = if cfg!(feature = "dual-image") && (crate::newport::TABLES_START..crate::newport::TABLES_END).contains(&off) { off ^ 3 } else { off };
     unsafe { read_volatile((FLASH + off) as *const u8) }
 }
 
@@ -540,8 +559,30 @@ pub fn say(text: &[u8]) {
     }
 }
 
+/// Whether this is an Indigo2: bit 0 of the IOC's system ID.
+pub fn indigo2() -> bool {
+    let id = unsafe { read_volatile(IOC_ID as *const u8) };
+    id & 1 != 0
+}
+
+/// The settings table: the Indy's battery RAM, read as the stock PROM does (`lw`, low byte), or the Indigo2's 93CS56.
+pub fn environment() -> env::Env {
+    if indigo2() {
+        return env::read_eeprom(|v| unsafe {
+            match v {
+                Some(v) => {
+                    write_volatile(HPC3_EEPROM as *mut u32, v);
+                    0
+                }
+                None => read_volatile(HPC3_EEPROM as *const u32),
+            }
+        });
+    }
+    env::read(|i| unsafe { read_volatile((BATTERY_RAM + 4 * i) as *const u32) as u8 })
+}
+
 /// The pages the layer reads at entry: on a restart its own marker is there and everything stays, the environment block included. On
-/// a first entry the host id is 0 (unknown: the NVRAM variable is not read) and the environment seed and Express descriptor are zero.
+/// a first entry the host id is the table's `scsihostid` and the environment seed and Express descriptor are zero.
 pub fn prepare_pages() {
     let word = |phys: u32| (KSEG1 + phys) as *mut u32;
     unsafe {
@@ -552,6 +593,7 @@ pub fn prepare_pages() {
         for i in 1..9 {
             write_volatile(word(HANDOFF).add(i), 0);
         }
+        write_volatile(word(HANDOFF).add(8), u32::from(environment().host_id));
         for i in 0..SEED_SIZE / 4 {
             write_volatile(word(SEED_PHYS).add(i as usize), 0);
         }
@@ -573,8 +615,20 @@ extern "C" fn nt_boot() -> ! {
         write_volatile(SCC_B as *mut u8, 5);
         write_volatile(SCC_B as *mut u8, 0x68);
     }
-    newport::init(&mut Cpu);
-    say(b"\nshoji PROM (Indy, little-endian): handing over to the ARC layer\n\0");
+    // Indigo2 only: the main routine's arbitration word replaces the reset-time one before the board is probed.
+    let sysid = mcinit::Hw::sysid(&mut Cpu);
+    if sysid & 1 != 0 {
+        mcinit::Hw::mc_write(&mut Cpu, mcinit::reg::GIO64_ARB, mcinit::gio64_arb_settled(sysid));
+    }
+    let settings = environment();
+    say(if sysid & 1 != 0 { b"\nshoji PROM: 93CS56 settings table \0" } else { b"\nshoji PROM: battery RAM settings table \0" });
+    say(if settings.valid { b"valid\n\0" } else { b"invalid, defaults used\n\0" });
+    newport::init(&mut Cpu, settings.monitor);
+    say(if sysid & 1 != 0 {
+        b"\nshoji PROM (Indigo2, little-endian): handing over to the ARC layer\n\0"
+    } else {
+        b"\nshoji PROM (Indy, little-endian): handing over to the ARC layer\n\0"
+    });
     crate::handover::enter_layer();
     say(b"halted\n\0");
     loop {}

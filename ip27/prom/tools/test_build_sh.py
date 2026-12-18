@@ -84,8 +84,7 @@ class BuildSh(unittest.TestCase):
         self.assertEqual((rc, elfs), (0, ["ip27prom-le.elf"]), err)
         self.assertIn("cargo PROM_LAYOUT=free ", log[0])
         self.assertIn("mips64el-r10000-none", log[0])
-        # the little-endian body keeps callee-saved registers (82 findings on 2026-12-04): its frame check waits for the byte-order pass
-        self.assertNotIn("frameless", [l.split()[0] for l in log])
+        self.assertEqual(log[-1].split()[0], "frameless")
         rc, err, log, elfs = self.build("--order", "le", "--layout", "sgi")
         self.assertEqual((rc, elfs), (0, ["ip27prom-sgi-le.elf"]), err)
         self.assertIn("--noinhibit-exec", log[0])

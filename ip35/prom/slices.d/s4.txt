@@ -44,4 +44,35 @@ Twins (B and C, the same options with --stop-ic 3895481805, about 4,700 instruct
   cuts SPEC.md names are the suspect; unproven, and a model gap if so, since --steady is meant to remove them). The rule above makes the comparison
   independent of the answer for this run, not for other host-timed differences.
 
-Rebuilt functions of the hybrid: none yet (the image is the stock payload plus the byte at 0xff of slice 3's overlay; 330 functions, none new in this slice)
+
+Recapture on a current QEMU (2026-12-18; metadata and the slice 1 window list in docs/notebooks/prom/ip35-slice4-1f21b82a56d/)
+  Inputs          QEMU sgi-origami 1f21b82a56d build-fast; Launcher main 26b3367b66b with the fold patch refreshed against it
+                  (docs/notebooks/prom/ip35-slice1/pc-trace-ip35-origami-26b3367b66b.patch); scenario.py --steady --tb --ram --limit 60000000
+                  --stop-ic 3900000000; the hybrid is shoji main f68fdd2c's ip35prom through tools/pack/overlay.py (1,483 functions replaced)
+  Where it ends   The text has one run of stores and no line end in it: console_stops.py --cut OUT --copy 1 with 'No other nodes present; becoming
+                  partition master'. Stock: record 16,951,382, 1,132,616,815 instructions (34,528,563 records and 3,895,481,805 instructions on
+                  b5d0e2ed2da). The run reached its record limit at instruction 2,486,425,198, past the text.
+  Stock twins     Two captures (A, B) are byte-identical to each other, whole (60,000,000 records, 8,668,028,696 bytes) and cut (sha256 07d57814...).
+                  The difference at record 26,226,037 does not occur on this QEMU; why it occurred on b5d0e2ed2da, and why not here, is not known.
+                  promtrace.py diff A B --ram --whole-run with divergences.d/frames.txt, s3.txt and s4.txt: requests identical (16,527,484), RAM stores
+                  identical (184,803 records), console identical (16 bytes).
+  Hybrid          Cut at record 16,950,782, 1,151,708,080 instructions (sha256 6552cd75...). Against stock A the requests diverge at request 6301, which
+                  is in slice 1 (the end of a wait on another processor: stock's last pass reads two registers, the hybrid's three), and the RAM
+                  stores at record 548 of the PROM's copy (the bytes of Rust functions; divergences.d/s3.txt names nine). Slice 1 alone: the stock
+                  twins and stock with only the byte at 0xff changed are byte-identical (trace sha256 69db52bd...), so the harness and this QEMU are
+                  repeatable; the hybrid is not: 68,047 records against 68,006, and with --resync 84 divergence windows (44,861 stock and 44,905
+                  ours requests) in 15 functions of polling code, console identical. The first instruction-count difference is record 688, one
+                  instruction at the reset code's timer wait (0x2ab8 to 0x2ad8, unrebuilt), where the block of one pass is 28 bytes in stock and 32 in
+                  the hybrid at the same count.
+  Bisecting       The 290 functions the first processor runs in slice 1 (the plugin records that processor only), swapped one set at a time into
+                  the stock image and halved while a set still diverged: only fn_0cc88 moves the requests (alone, 8 windows; the other sets none).
+                  SGI's retires six instructions when the byte matches, the Rust five; QEMU schedules the two processors by instruction count.
+                  Fixed in ip35/prom/src/flash.rs (SGI's instructions), with a promdiff scenario that requires the count. The full hybrid then
+                  has 82 windows, not 84, still from request 6301. Of those 290 functions only fn_0cc5c retires a different count in any
+                  promdiff scenario (7 for 8, on the flash update's path, not the slice's); across the 1,472 functions the scenarios cover, 649
+                  retire a different count in at least one scenario, since those scenarios mostly do not require it. So the rest comes from
+                  functions only the second processor runs, which no capture here sees, or from instruction order inside a function (fn_1c9b4
+                  loads at other positions with the same count and moved no request). Not found.
+  So              Slice 4's stock side is repeatable on this QEMU. An identical hybrid comparison, slice 1 included, needs the second processor's
+                  code found first (a plugin that records it, or bisecting all 1,483 functions), or a declared timing window for the waits
+                  (`lewindow` holds one code range per window and these windows hold the timer routine's requests too).

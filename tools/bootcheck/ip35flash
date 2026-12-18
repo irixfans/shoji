@@ -29,7 +29,8 @@ SHA256 = {2: "6df02e413cc71206badcd375dfc53499e9fc6a193b76e3e37baca515e92b2f0f",
           1: "277bbe789c0657f048a41820e684f6ddece6af86301bf014293423cc4ab74c5b"}
 
 
-def build(payload: bytes, cpus: int) -> bytes:
+def build(payload: bytes, cpus: int, check: bool = True) -> bytes:
+    """`check` off is for a payload our build laid over SGI's: its image has another hash."""
     if cpus not in RECORDS:
         raise SystemExit(f"ip35flash: no reviewed seed for {cpus} processors")
     if len(payload) > LABEL_AT:
@@ -39,7 +40,7 @@ def build(payload: bytes, cpus: int) -> bytes:
     for at, rec in RECORDS[cpus]:
         image = image[:at] + rec + image[at + len(rec):]
     digest = hashlib.sha256(image).hexdigest()
-    if digest != SHA256[cpus]:
+    if check and digest != SHA256[cpus]:
         raise SystemExit(f"ip35flash: the {cpus}-processor seed is {digest}, not {SHA256[cpus]}: is this the 6.210 payload?")
     return image
 

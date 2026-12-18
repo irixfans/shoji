@@ -1,0 +1,21 @@
+[package]
+name = "ip24unpack"
+version = "0.0.0"
+edition = "2024"
+publish = false
+description = "LZMA unpacker for the Indy PROM's code in the one-image layout: puts it in RAM before the PROM's main routine runs"
+
+# Its own workspace, built for the PROM target like ../Cargo.toml.
+[workspace]
+
+[[bin]]
+name = "ip24unpack"
+path = "src/main.rs"
+test = false
+
+[profile.release]
+panic = "abort"
+opt-level = "s"
+lto = true
+codegen-units = 1
+debug = false

@@ -5,7 +5,7 @@
 # ///
 """Run the loader on QEMU and save the serial console.
 
-    run-qemu.py o2|ip27|ip35|ip30|ip27prom|ip35prom QEMU-SYSTEM-MIPS64 FLASH.BIN RAMDISK.IMG SERIAL.LOG [SECONDS] [CPU]
+    run-qemu.py o2|ip27|ip35|ip30|ip27prom|ip27le|ip35prom QEMU-SYSTEM-MIPS64 FLASH.BIN RAMDISK.IMG SERIAL.LOG [SECONDS] [CPU]
 
 The O2 runs the product profile (R5000 module, 1 GiB) and devarc programs the CRIME
 banks itself. The disk image lands in RAM through the generic loader device. The Origin 300
@@ -18,6 +18,9 @@ reset vector with no byte-order property, and DEVARC_PRELUDE="STEP;STEP;..." dri
 `gate:X+Y+W+H+SHA` (wait for that crop of the screen, as DEVARC_INPUT's gates do) or `key:NAME` (a monitor `sendkey`, to log on to NT between menus).
 The disks (the boot disk with the shim, the NT disk) are DEVARC_QEMU_ARGS. A little-endian restart comes from the node's
 flash, as the chain loader makes it, so the restart hack of the other Origin boards is off.
+
+ip27le is the Origin 200 with a little-endian PROM in its own boot flash (`tools/pack/ip27le.py`): FLASH.BIN is bound as the node's
+flash, so the machine reads the image's mode word at power-on (a `-bios` image's is the machine's, big-endian), and the run works on a copy.
 
 ip35prom is the Origin 300 the same way: FLASH.BIN is the 16 MiB boot flash `tools/bootcheck/ip35flash` seeds from SGI's 6.210 payload,
 bound as the node's writable pflash (programs persist across the guest's resets, in a snapshot overlay), and the first serial line, the
@@ -327,6 +330,11 @@ def wait_exit(p, deadline, report, reached=True):
         f.write(line + "\n")
 
 
+def script_sleep(mon, board):
+    """The sleep for bootcheck's script runner: a restart during the script (a Shut Down > Restart step) needs the processors put back little-endian too."""
+    return lambda seconds: idle(mon, board, seconds)
+
+
 def drain(conn):
     """Reads and drops what the console sends."""
     try:
@@ -436,6 +444,11 @@ def main():
             cmd = [qemu, "-M", machine, "-cpu", cpu or ip35_cpu(machine),
                    "-m", os.environ.get("DEVARC_MEM", "512M"), "-smp", os.environ.get("DEVARC_SMP", "2"),
                    *stores, "-bios", full, "-S"]
+        elif board == "ip27le":
+            open(f"{d}/flash.raw", "wb").write(open(flash, "rb").read().ljust(1 << 20, b"\xff"))
+            machine = os.environ.get("DEVARC_MACHINE", "origin200") + ",node0-flash=flash"
+            cmd = [qemu, "-M", machine, "-m", os.environ.get("DEVARC_MEM", "128M"), "-smp", os.environ.get("DEVARC_SMP", "1"),
+                   "-blockdev", f"driver=file,filename={d}/flash.raw,node-name=flash"]
         else:
             machine = os.environ.get("DEVARC_MACHINE", "origin200")  # or origin2000
             cmd = [qemu, "-M", machine, "-m", os.environ.get("DEVARC_MEM", "128M"), "-smp", os.environ.get("DEVARC_SMP", "1"),
@@ -532,7 +545,7 @@ def main():
                 if os.environ.get("DEVARC_SCRIPT"):
                     bc = bootcheck()
                     PHASE[0] = "proof"
-                    reached = bc.run_script(os.environ["DEVARC_SCRIPT"], Console(mon, bc.KEY_GAP), t0 + secs - 20, log + ".failed.ppm")
+                    reached = bc.run_script(os.environ["DEVARC_SCRIPT"], Console(mon, bc.KEY_GAP), t0 + secs - 20, log + ".failed.ppm", sleep=script_sleep(mon, board))
                 stop = os.environ.get("DEVARC_STOP_AFTER")
                 if os.environ.get("DEVARC_EXPECT_EXIT"):
                     wait_exit(p, t0 + secs, os.environ["DEVARC_EXPECT_EXIT"], reached)

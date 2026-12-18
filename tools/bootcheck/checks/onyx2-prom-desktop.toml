@@ -1,0 +1,66 @@
+name = "onyx2-prom-desktop"
+about = """One-node Onyx2 (QEMU onyx2, rack topology, one node, the BaseIO-G carrying SGI's base I/O PROM) with the InfiniteReality pipe in XIO slot 3 (widget 15) and QEMU's VGA card in the BaseIO's slot 5, reached through SGI's stock CPU PROM 6.156 and the chain loader as origin2000-prom-desktop reaches the Origin 2000: the PROM boots the shim from a volume header, which installs the dual-order boot block and later clears the mode word's bit 15, and the little-endian stage runs from the node flash and RAM. Before the install the monitor's hinv and hinv -v list what the PROM wrote into its configuration list, the Onyx2's pipe among it. The stage finds the pipe, attaches to it and leaves it unclaimed; NT boots the disk origin2000-setup made, as Setup left it, on one processor to the logon screen and desktop under bochsvga.sys, 800 x 600. The pipe draws nothing. The screen hashes are origin2000-setup's, as onyx2-desktop's."""
+run = "IP27PROM_PAYLOAD=.../ip27prom.payload.bin IO6_PROM=.../io6prom.img tools/bootcheck/boot onyx2-prom-desktop"
+
+# the PROM's hinv before the install lists the pipe from its configuration list: a graphics controller, and a KONA board (part 0xc102, type 0x51) in XIO slot io3
+[[marker]]
+re = 'Main memory size: 128 Mbytes\n(?:.*\n)*?Graphics Controller\n'
+
+[[marker]]
+re = 'ASIC XBOW Rev [0-9]+, on midplane of Module 1\nKONA Graphics Board, Module 1, Slot io3\n'
+
+[[marker]]
+re = 'shim: stub staged in the flash tail'
+
+[[marker]]
+re = 'shim: sector 0 rewritten with the dual-order block; the mode word is still big-endian'
+
+[[marker]]
+re = 'shim: mode word bit 15 cleared'
+
+[[marker]]
+re = 'entered from the boot block: record for IP27'
+
+[[marker]]
+re = 'RAM 128 MiB from the PROM.s memory configuration \(the probe agrees\)'
+
+[[marker]]
+re = 'board Origin 2000 \(IP27\)'
+
+[[marker]]
+re = 'InfiniteReality at widget 15: revision [0-9]+, lane rule [A-Za-z0-9]+, SYS_END (true|false), [0-9]+ map RAM entries'
+
+[[marker]]
+re = 'OrigiNT HAL \(IP27\): Hub 0x1c10106d, Bridge 0x4c00206d at widget 8, nasid 0, cpu A, Count [0-9]+ Hz'
+
+[[marker]]
+re = 'Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381'
+
+[[marker]]
+re = '1 System Processor \[128 MB Memory\]'
+
+[[marker]]
+re = 'ioc3kbd: keyboard reset replies 00aafa02'
+
+[[marker]]
+re = 'ioc3kbd: mouse reset replies 00aafa03'
+
+[[marker]]
+re = 'ioc3kbd: ready'
+
+# the Logon Information dialog, after Ctrl+Alt+Delete: title bar, prompt and user name (the password caret blinks)
+[[screen]]
+shot = "logon-dialog"
+crop = [208, 128, 384, 100]
+sha256 = "692e111f634c65d09756e8e62c01c075065c08d35816468c06e7484e1a9314db"
+
+# the taskbar's Start button, drawn once the blank Administrator password has been accepted and the shell is up
+[[screen]]
+shot = "desktop"
+crop = [0, 572, 58, 28]
+sha256 = "232697a25424cfe697671de9299fdcf3fed99a1cfc219acfec1abfbe691c36df"
+
+# the Begin Logon box, up before Ctrl+Alt+Delete: the run waits for it
+[begin_logon]
+crop = [236, 160, 326, 120]
+sha256 = "ade5cf00b09a91860c14dadae0c317e16b86ff715ce7bb2289f8392a8ec369d2"

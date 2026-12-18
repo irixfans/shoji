@@ -30,8 +30,9 @@ pub mod reg {
 pub const LITTLE: u32 = 1 << 18;
 const CPUCTRL0_BASE: u32 = 0x3c00_2014;
 const CPUCTRL1: u32 = 0x16;
-/// The IP24's value, written whatever the board; the IP22 reads its system ID for `0x6521` or `0xc621`.
-const GIO64_ARB: u32 = 0x0000_0401;
+const GIO64_ARB_INDY: u32 = 0x0000_0401;
+const GIO64_ARB_FULL_HOUSE_REV0: u32 = 0x0000_6521;
+const GIO64_ARB_FULL_HOUSE: u32 = 0x0000_c621;
 const CPU_MEMACC: u32 = 0x1145_3433;
 const GIO_MEMACC: u32 = 0x0003_4322;
 const RPSS_DIVIDER: u32 = 0x0104;
@@ -50,6 +51,24 @@ const ADDRESS_TEST_MAX: u32 = 0x1000_0000;
 /// The four patterns of the lane, wrap and data tests: one bit per SIMM's word of a 16-byte line.
 const fn pattern(i: u32) -> u32 {
     0x1111_1111 << i
+}
+
+/// Row 10: the reset-time GIO64_ARB from the IOC's system ID byte (bit 0 set is an Indigo2, board revision in bits 4:1). The IP22 image
+/// writes this at reset and its main routine later replaces it with `gio64_arb_settled`.
+pub const fn gio64_arb(sysid: u8) -> u32 {
+    match (sysid & 1, sysid >> 1 & 0xf) {
+        (0, _) => GIO64_ARB_INDY,
+        (_, 0) => GIO64_ARB_FULL_HOUSE_REV0,
+        _ => GIO64_ARB_FULL_HOUSE,
+    }
+}
+
+/// What the main routine leaves (the page's "After RAM is usable" table): `0x6521` below board revision 2, which differs from row 10 at revision 1.
+pub const fn gio64_arb_settled(sysid: u8) -> u32 {
+    match (sysid & 1, sysid >> 1 & 0xf) {
+        (1, 0 | 1) => GIO64_ARB_FULL_HOUSE_REV0,
+        _ => gio64_arb(sysid),
+    }
 }
 
 /// The line size from CP0 Config (row 6): `1 << (SB + 4)` with a secondary cache, else 32 when either primary line bit is set.
@@ -111,6 +130,8 @@ pub const fn small_bank(half: u32) -> bool {
 /// bank window at physical 0x20000000, `low_*` offsets bytes from physical 0x08000000, both uncached.
 pub trait Hw {
     fn config(&mut self) -> u32;
+    /// The IOC's system ID byte (row 10).
+    fn sysid(&mut self) -> u8;
     fn mc_read(&mut self, off: u32) -> u32;
     fn mc_write(&mut self, off: u32, v: u32);
     /// Row 4's load from 0x1fbb0000, result discarded.
@@ -262,7 +283,8 @@ pub fn init<H: Hw>(h: &mut H) {
     h.mc_read(reg::CPUCTRL0);
     h.mc_write(reg::CPUCTRL1, CPUCTRL1);
     h.mc_read(reg::CPUCTRL0);
-    h.mc_write(reg::GIO64_ARB, GIO64_ARB);
+    let sysid = h.sysid();
+    h.mc_write(reg::GIO64_ARB, gio64_arb(sysid));
     h.mc_read(reg::CPUCTRL0);
     h.mc_write(reg::CPU_MEMACC, CPU_MEMACC);
     h.mc_write(reg::GIO_MEMACC, GIO_MEMACC);
@@ -617,6 +639,7 @@ mod tests {
     /// An MC and DRAM that answer like the page's banks: a word of an absent SIMM or sub-bank reads what the bus last carried.
     struct Sim {
         rev: u32,
+        sysid: u8,
         config: u32,
         fitted: [Option<Fitted>; 4],
         regs: BTreeMap<u32, u32>,
@@ -634,7 +657,7 @@ mod tests {
 
     impl Sim {
         fn new(rev: u32, fitted: [Option<Fitted>; 4]) -> Sim {
-            Sim { rev, config: 3 << 22, fitted, regs: BTreeMap::new(), mem: BTreeMap::new(), bus: 0, rpss: 0, dma: Vec::new(), dma_reads: 0,
+            Sim { rev, sysid: 0x26, config: 3 << 22, fitted, regs: BTreeMap::new(), mem: BTreeMap::new(), bus: 0, rpss: 0, dma: Vec::new(), dma_reads: 0,
                   dma_failures: 0, mapped: 0, out_of_ram: 0, said: String::new(), order: Vec::new() }
         }
         fn half(&self, i: u32) -> u32 {
@@ -682,6 +705,9 @@ mod tests {
     }
 
     impl Hw for Sim {
+        fn sysid(&mut self) -> u8 {
+            self.sysid
+        }
         fn config(&mut self) -> u32 {
             self.config
         }
@@ -837,6 +863,26 @@ mod tests {
         assert_eq!(s.regs[&reg::GIO64_ARB], 0x401);
         assert_eq!((s.regs[&reg::CPU_MEMACC], s.regs[&reg::GIO_MEMACC], s.regs[&reg::RPSS_DIVIDER]), (0x1145_3433, 0x0003_4322, 0x104));
         assert!(s.rpss >= 100 * 6, "the 625-tick wait read the counter until it advanced");
+    }
+
+    #[test]
+    fn an_indigo2_writes_the_arbitration_word_its_board_revision_selects() {
+        // Bit 0 of the system ID is Full House; revision 0 is `0x6521`, every later one `0xc621` (row 10).
+        for (sysid, want) in [(0x01, 0x6521), (0x03, 0xc621), (0x11, 0xc621), (0x1b, 0xc621), (0x26, 0x401), (0x20, 0x401)] {
+            let mut s = Sim::new(3, [bank(16, 1), None, None, None]);
+            s.sysid = sysid;
+            bring_up(&mut s);
+            assert_eq!(s.regs[&reg::GIO64_ARB], want, "system ID {sysid:#x}");
+        }
+    }
+
+    #[test]
+    fn the_main_routines_word_differs_from_the_reset_time_one_only_at_board_revision_1() {
+        for sysid in 0..=0xffu8 {
+            let same = sysid & 1 == 0 || sysid >> 1 & 0xf != 1;
+            assert_eq!(gio64_arb(sysid) == gio64_arb_settled(sysid), same, "system ID {sysid:#x}");
+        }
+        assert_eq!((gio64_arb(0x03), gio64_arb_settled(0x03)), (0xc621, 0x6521));
     }
 
     #[test]

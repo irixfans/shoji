@@ -1,0 +1,65 @@
+name = "origin350-usb-setup"
+about = """NT 4.0 Workstation installed by Setup itself on the Origin 350 (QEMU origin350, topology origin350-ip53) as origin350-up-setup does it, with an optional USB card as the input. The program plan lists "a USB card where fitted" for this product; the Origin 350 guide lists no USB connector, so whether a shipped Origin 350 carries one is unknown, and the only evidence is two captures that show a two-function OpenHCI card at head 0 device 2 (observed; chips usb-ohci.md row 1c). The model therefore fits the NEC card of the Onyx 350 there, which QEMU builds only on that machine, so the check gives it as nec-ehci and nec-ohci devices (the EHCI function first, the OHCI functions as its companions) with QEMU's usb-kbd and usb-mouse on its bus. The stage is built with usb-input, so it describes the keyboard and pointer as SGI-USB-KEYB and SGI-USBM (the card's OpenHCI functions, which the stage gives BARs and Interrupt Lines) and text mode maps them to our usbohci.sys under its own service (ip35/setup-origin350-usb); The card's EHCI function is left to its OpenHCI companions: usbehci.sys is not installed, since with it owning the ports no key reaches NT on this model (origin350-usb). The bench Cirrus card is in head 1 device 2, since the card has head 0's. The screen crops are origin350-up-setup's. A pass shows the stage, HAL and drivers agree with the model, not what a card on a real Origin 350 does."""
+run = "tools/bootcheck/boot origin350-usb-setup"
+
+# NoWaitAfterGuiMode and the autologon INF in the OEM tree take every key the install needs: the key log must show none
+[install]
+keys = 0
+
+[[marker]]
+re = 'board IP53 \(Origin 350, Tezro\), CPU R1[46]000, RAM 256 MiB'
+
+[[marker]]
+re = 'PIC head 0: id 0x3d102049, PCI, bus speed code 0, little-endian'
+
+[[marker]]
+re = 'PIC head 0 device 2: 1033:0035 class 0c0310'
+
+[[marker]]
+re = 'PIC head 0 device 3: 1077:1216 class 010000'
+
+[[marker]]
+re = 'no NT system on disk: running Setup from the CD'
+
+[[marker]]
+re = 'executing scsi\(0\)cdrom\(4\)fdisk\(0\)\\mips\\setupldr'
+
+# the OEM HAL, named by the answer file's ComputerType
+[[marker]]
+re = 'Setup is loading files \(SGI Origin 350 \(IP53\)\)'
+
+# text mode's kernel
+[[marker]]
+re = 'Sindows HAL \(IP35\): Bedrock 0x[0-9a-f]+, PIC 0x3d102049 at widget 15, nasid 0, cpu A, Count [0-9]+ Hz'
+
+# after text mode's restart: the boot variables Setup wrote lead to the osloader it installed (GUI mode)
+[[marker]]
+re = 'executing scsi\(0\)disk\(1\)rdisk\(0\)partition\(1\)\\os\\winnt40\\osloader\.exe'
+
+[[marker]]
+re = 'Sindows HAL \(IP35\)'
+
+# after GUI mode's restart: the installed system
+[[marker]]
+re = 'executing scsi\(0\)disk\(1\)rdisk\(0\)partition\(1\)\\os\\winnt40\\osloader\.exe'
+
+[[marker]]
+re = 'Sindows HAL \(IP35\)'
+
+[[marker]]
+re = '1 System Processor \['
+
+[[marker]]
+re = 'usbohci: EHCI function at slot 00000042'
+
+[[marker]]
+re = 'EHCI leaves the ports to the OpenHCI controllers'
+
+[[marker]]
+re = 'usbohci: ready'
+
+# the taskbar's Start button, drawn once the shell is up
+[[screen]]
+shot = "desktop"
+crop = [0, 452, 58, 28]
+sha256 = "1c52c4c0c3e44327f5daafacf1457892ed2164d3d9040bec8109c771360df930"

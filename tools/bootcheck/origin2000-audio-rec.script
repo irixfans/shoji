@@ -1,0 +1,8 @@
+# Steps for the origin2000-audio and onyx2-audio checks (see serialtest seq): origin2000-audio's, then a recording of the wave-in input from the Run box.
+# The PCI Digital Audio Board (origin200-audio, origin2000-audio-bus1) has no analog input and no wave-in device, so those checks stop at the plain steps.
+0 include origin2000-audio.script
+10 key ctrl-esc
+8 key r
+10 type d:\audiotool.exe rec 44100
+5 key ret
+150 shot rec-done

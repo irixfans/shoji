@@ -1,0 +1,82 @@
+name = "origin350-dump"
+about = """Origin 350 (QEMU origin350, four processors of which NT's Workstation kernel starts two; `origin350-mp-prom-desktop`'s machine, reached through SGI's stock IP35 PROM and the chain loader, on the disk origin350-setup made), the Setup run made with bench/dumpon.inf, which switches the crash dump and the automatic restart on from cmdlines (no hive is edited, so it is a disk of its own), and stopdesk.exe (no `ack`) started by the bench INF's Run value. A minute after logon the program raises a hard error and the kernel bug-checks (STOP c000021a). The kernel writes its dump to the pagefile through the disk dump driver, which takes map registers from the HAL's HalAllocateCrashDumpRegisters with the other processor frozen and maps them with IoMapTransfer; NT restarts, the node reset takes the machine back through the PROM and the chain loader, and on the second boot the session manager copies the pagefile to MEMORY.DMP in the system root. The run keeps the disk: the host reads MEMORY.DMP's directory entry (NT's 256 MB of memory plus the 4 KiB header, as origin200-dump's was the size of its RAM plus the header) and the header's signature, machine type and bug check code from it. The HAL's blue-screen text reaches the console UART, so the dump's progress lines are read from the serial log. The screen is the Setup disk's stock vga.sys at 640 x 480; the two crops were taken from a run of this check's machine. Fails today (IP35-13): the dump prints "Beginning dump of physical memory" and stops, because in a dump ql12160.sys finds no adapter (ScsiPortGetBusData reads nothing there)."""
+run = "tools/bootcheck/boot origin350-dump"
+
+[[marker]]
+re = 'board IP53 \(Origin 350, Tezro\), CPU R1[46]000, RAM 256 MiB'
+
+[[marker]]
+re = 'PIC at widget 15, Bedrock at widget 0x[0-9a-f]+ \(read from its widget control register\), IOC4 console at 0xc3600380'
+
+[[marker]]
+re = 'executing scsi\(0\)disk\(1\)rdisk\(0\)partition\(1\)\\os\\winnt40\\osloader\.exe'
+
+[[marker]]
+re = 'Sindows HAL \(IP35\): Bedrock 0x[0-9a-f]+, PIC 0x3d102049 at widget 15, nasid 0, cpu A, Count [0-9]+ Hz'
+
+[[marker]]
+re = 'Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381'
+
+[[marker]]
+re = '2 System Processors \[[^]]*\] MultiProcessor Kernel'
+
+[[marker]]
+re = 'ioc4kbd: ready'
+
+# the hard error stopdesk.exe raises, then the dump
+[[marker]]
+re = 'STOP: c000021a \{Fatal System Error\}'
+
+[[marker]]
+re = 'Beginning dump of physical memory'
+
+[[marker]]
+re = 'Dumping physical memory to disk:\s+100'
+
+[[marker]]
+re = 'Physical memory dump complete\.'
+
+# NT restarted on its own and booted again
+[[marker]]
+re = 'executing scsi\(0\)disk\(1\)rdisk\(0\)partition\(1\)\\os\\winnt40\\osloader\.exe'
+
+[[marker]]
+re = 'Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381'
+
+[[marker]]
+re = '2 System Processors \[[^]]*\] MultiProcessor Kernel'
+
+# the Logon Information dialog of the first boot: title bar, prompt and user name; the password field is left out because its caret blinks
+[[screen]]
+shot = "logon-dialog"
+crop = [128, 88, 384, 100]
+sha256 = "6335e6b32be23a3a4383a684867002d965cc3516e84744b2a92f2a778c016a58"
+
+# the Begin Logon box, up before Ctrl+Alt+Delete: boot waits for it
+[begin_logon]
+crop = [160, 125, 320, 110]
+sha256 = "e3c5d1fc2b670a651b33f8b6cd7041f5a32e4f2f22df46966f1d7b4d4926e721"
+
+# MEMORY.DMP, read from the kept disk: the directory entry (the 256 MiB NT sees and the 4 KiB header), then the header's signature "PAGEDUMP", its
+# machine type (0x166, MIPS R4000) and bug check code (0xc000021a), all little-endian
+[[blob]]
+name = "dump-dir"
+re = 'MEMORY\s+DMP\s+268439552 '
+
+[[blob]]
+name = "dump-head"
+offset = 0
+length = 8
+sha256 = "7776865f82c857a4ecf938fd55e825f9ada5aeab948fbb13160e814064c2de33"
+
+[[blob]]
+name = "dump-head"
+offset = 32
+length = 4
+sha256 = "5ab92a0c9c3751276a4be7bf9ea30323fa7d0f084aa5cd2488b7d53cc8550728"
+
+[[blob]]
+name = "dump-head"
+offset = 40
+length = 4
+sha256 = "914691dd31d162e64f59012ec48fad974f12dbb820f2a37ba61dcaf6f538f2d8"

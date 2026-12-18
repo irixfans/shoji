@@ -389,6 +389,22 @@ mod tests {
     }
 
     #[test]
+    fn a_dump_transfer_on_node_1_goes_through_the_registers_reserved_for_the_dump() {
+        let (mut r, mut a): (Registers<u32>, _) = (Registers::new(), adapter(16));
+        assert_eq!(r.request(3, 0), Request::Granted(0));
+        let (first, n) = r.reserve_for_dump(&mut a, 2).unwrap();
+        assert_eq!((first, n), (3, 2));
+        // a dump's MDL: two pages on node 1, past the direct map
+        let m = mdl(0, 0x2000, &[0x10_0004, 0x10_0005]);
+        let got = map_crash_dump(&m, 0x0040_0000, 0x2000, 0, first, bridge::ATE_ENTRIES - first).unwrap();
+        assert_eq!(got, Mapped { pci: bridge::translated_pci(first, 0), len: 0x2000, entries: Some((first, 0)), pages: 2 });
+        let mut rec = Recorder::new();
+        write_entries(&mut rec, 8, 9, &m, &got);
+        let w = rec.io_writes();
+        assert_eq!((w.len(), w[0].0, w[1].0), (2, 0x0801_0000 + first as u64 * 8, 0x0801_0000 + (first as u64 + 1) * 8));
+    }
+
+    #[test]
     fn the_register_is_read_from_the_bridge() {
         let mut r = Recorder::new();
         r.regs.insert(0x0800_0080, 0x1_0000 | 7);

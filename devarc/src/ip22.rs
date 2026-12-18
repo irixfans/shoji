@@ -901,8 +901,8 @@ fn build_tree(st: &mut arcfw::stage::Stage, found: &[(u8, u8, [u8; 28], u32, u32
         t.add(Some(cpu), CACHE, SECONDARY_CACHE, 0, cache_key(sc_bytes(), 16 << (cfg >> 22 & 3)), "", &[]).expect("tree");
     }
     let mut res = [0u8; 96];
-    let n = resource_list(&mut res, &[(3, [0x1fbc_4000, 0, 0x400]), (3, [0x1fb9_0000, 0, 0x2000]), (2, [0, 1, 0])], &[0x0002_0001, 0, 20]);
-    let scsi = t.add(Some(sys), ADAPTER, SCSI_ADAPTER, 0, 0, "WD33C93", &res[..n]).expect("tree");
+    let n = nodes::scsi_resources(&mut res, 0);
+    let scsi = t.add(Some(sys), ADAPTER, SCSI_ADAPTER, 0, 0, nodes::SCSI_NODE, &res[..n]).expect("tree");
     for (i, f) in found.iter().enumerate() {
         let (target, typ, id, _, _) = *f;
         let node = if typ == 5 {
@@ -913,6 +913,12 @@ fn build_tree(st: &mut arcfw::stage::Stage, found: &[(u8, u8, [u8; 28], u32, u32
             t.add(Some(c), PERIPHERAL, DISK_PERIPHERAL, IO, 0, trim(&id), &[]).expect("tree")
         };
         t.set_disk(node, i);
+    }
+    // The Indigo2's HPC3 has a second SCSI port (iris's indigo2_ip22 models it); the stage does not scan it, so it lists no disks.
+    #[cfg(feature = "indigo2")]
+    {
+        let n = nodes::scsi_resources(&mut res, 1);
+        t.add(Some(sys), ADAPTER, SCSI_ADAPTER, 0, 1, nodes::SCSI_NODE, &res[..n]).expect("tree");
     }
     // The IOC's devices sit on a multifunction adapter, where i8042prt looks for them.
     let bus = t.add(Some(sys), ADAPTER, MULTI_ADAPTER, 0, 0, "IP22-Internal Bus", &[]).expect("tree");

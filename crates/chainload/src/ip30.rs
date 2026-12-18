@@ -49,6 +49,15 @@ pub const fn bank_range(d: u32) -> Option<(u32, u32)> {
     Some(((phys >> 12) as u32, (bytes >> 12) as u32))
 }
 
+/// The widget windows start here (`0x10000000 + (widget << 24)`, 16 MiB each; Linux `ip30-xtalk.c`). QEMU's wrapped RAM answers under
+/// them (HEART manual page, bank base wrap), so NT can have none of it.
+pub const WIDGET_WINDOWS_PHYS: u64 = 0x1000_0000;
+
+/// The bytes from physical 0 that NT may be given out of `total`.
+pub const fn usable_ram(total: u64) -> u64 {
+    if total < WIDGET_WINDOWS_PHYS { total } else { WIDGET_WINDOWS_PHYS }
+}
+
 /// The ranges of the four descriptors as the PROM left them.
 pub fn banks(descs: [u32; BANKS as usize]) -> impl Iterator<Item = (u32, u32)> {
     descs.into_iter().filter_map(bank_range)
@@ -85,6 +94,17 @@ mod tests {
         let d = [0x8147_0000, 0x8147_0008, 0, 0x8107_0018];
         let w: Vec<_> = banks(d.map(wrapped)).collect();
         assert_eq!(w, [(0, 0x1_0000), (0x1_0000, 0x1_0000), (0x3_0000, 0x1_0000)]);
+    }
+
+    #[test]
+    fn ram_above_the_widget_windows_is_not_offered_to_nt() {
+        // the model's widget windows start at 0x10000000 and hide wrapped RAM under them: 512 MiB as one bank or two reaches NT as 256
+        assert_eq!(usable_ram(128 << 20), 128 << 20);
+        assert_eq!(usable_ram(256 << 20), 256 << 20);
+        assert_eq!(usable_ram(512 << 20), 256 << 20);
+        assert_eq!(usable_ram(2 << 30), 256 << 20);
+        let two = banks([0x8147_0000, 0x8147_0008, 0, 0].map(wrapped)).fold(0, |n, (first, pages)| n.max(u64::from(first + pages) << 12));
+        assert_eq!(usable_ram(two), 256 << 20);
     }
 
     #[test]

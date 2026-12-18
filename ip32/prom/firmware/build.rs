@@ -20,9 +20,9 @@ fn main() {
         let dir = env::var("CARGO_MANIFEST_DIR").unwrap();
         // Every word access of a little-endian build reverses its bytes, which makes the code larger than
         // the 0x48e70 bytes SGI's layout allows. The 25 KiB SGI left empty below the cache routines take
-        // the code of two big modules; the rest of the layout is SGI's.
+        // the code of three modules; the rest of the layout is SGI's.
         let low = if env::var("CARGO_CFG_TARGET_ENDIAN").as_deref() == Ok("little") {
-            "  .text.low 0x81000110 : AT(0x81000110) { *(.text._R*11arcs_loader*) *(.text._R*7arcs_io*) }\n  ASSERT(ADDR(.text.low) + SIZEOF(.text.low) <= 0x81006518, \"the code moved below the cache routines does not fit\")"
+            "  .text.low 0x81000110 : AT(0x81000110) { *(.text._R*11arcs_loader*) *(.text._R*7arcs_io*) *(.text._R*12loader_reloc*) }\n  ASSERT(ADDR(.text.low) + SIZEOF(.text.low) <= 0x81006518, \"the code moved below the cache routines does not fit\")"
         } else {
             ""
         };
