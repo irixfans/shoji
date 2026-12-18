@@ -19,7 +19,8 @@ TARGETS = "ip27/prom/targets/"
 INPUTS = {
     "ip27prom": ("ip27/prom/",) + SHARED,
     "io6prom": ("ip27/baseio/", TARGETS) + SHARED,
-    "ip30prom": ("ip30/prom/", TARGETS) + SHARED,
+    # the Octane2's build (feature vpro) takes the V12 crates, so build.sh copies them all
+    "ip30prom": ("ip30/prom/", "crates/", TARGETS) + SHARED,
     "ip35prom": ("ip35/prom/", TARGETS, "ip27/prom/tools/ovf_layout.py") + SHARED,
     "ip35baseio": ("ip35/baseio/", TARGETS) + SHARED,
     "ip24prom": ("ip22/prom/",) + SHARED,

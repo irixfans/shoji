@@ -45,10 +45,10 @@ EXTRA = {"ip27/setup-onyx2": ["$OEM$/AUTOLOGN.INF", "$OEM$/CMDLINES.TXT", "MIPS/
          "ip22/setup": ["$OEM$/$$/SYSTEM32/NEWPTGL.DLL", "$OEM$/CMDLINES.TXT", "$OEM$/NEWPTGL.INF", "$OEM$/POWEROFF.INF", "$OEM$/WELCOME.INF", "MIPS/NEWPORT.DLL", "MIPS/NEWPORT.SYS", *SER["sccser"], *SEEQ],
          "ip32/setup": ["$OEM$/CMDLINES.TXT", "$OEM$/$$/SYSTEM32/CRIMEGL.DLL", "$OEM$/KBDPORT.INF", "$OEM$/OPENGL.INF", "$OEM$/POWEROFF.INF", "MIPS/CRIME.DLL", "MIPS/CRIME.SYS", "MIPS/MACEKBD.SYS", *SER["maceser"], *MACENET],
          "ip35/setup": ["$OEM$/AUTOLOGN.INF", "$OEM$/CMDLINES.TXT", "$OEM$/KBDPORT.INF", "$OEM$/WELCOME.INF", "MIPS/IOC3KBD.SYS"],
-         "ip35/setup-server": ["$OEM$/CMDLINES.TXT", "$OEM$/KBDPORT.INF", "MIPS/IOC3KBD.SYS"]}
+         "ip35/setup-server": ["$OEM$/CMDLINES.TXT", "$OEM$/KBDPORT.INF", "$OEM$/WELCOME.INF", "MIPS/IOC3KBD.SYS"]}
 IOC3KBD = ["$OEM$/CMDLINES.TXT", "$OEM$/KBDPORT.INF", "MIPS/IOC3KBD.SYS"]
 EXTRA.update({d: NET + IOC3KBD + SER["ioc3ser"] for d in LAYOUTS if d.startswith("ip27/") and not d.startswith("ip27/setup-onyx2")})
-for _d in ("ip27/setup", "ip27/setup-vga", "ip27/setup-vga-mp"):
+for _d in ("ip27/setup", "ip27/setup-vga", "ip27/setup-vga-mp", "ip27/setup-mp", "ip27/setup-mp-server", "ip27/setup-vga-server", "ip27/setup-server"):
     EXTRA[_d] = EXTRA[_d] + ["$OEM$/WELCOME.INF"]
 EXTRA["ip27/setup-rad4"] = NET + IOC3KBD + SER["ioc3ser"] + ["$OEM$/WELCOME.INF", "MIPS/RAD4.SYS", "MIPS/RAD4DISP.DLL"]
 EXTRA["ip27/setup-onyx2"] = EXTRA["ip27/setup-onyx2"] + ["$OEM$/KBDPORT.INF", "MIPS/IOC3KBD.SYS"] + SER["ioc3ser"]
@@ -680,10 +680,10 @@ class Overlay(Tree):
 
 
 class PowerdownAfterShutdown(unittest.TestCase):
-    """The Indy and Indigo2 trees set Winlogon's PowerdownAfterShutdown, or Shut down stops at Winlogon's own box and never reaches the HAL's power-off."""
+    """The Indy, Indigo2 and Indigo2 Express trees set Winlogon's PowerdownAfterShutdown, or Shut down stops at Winlogon's own box and never reaches the HAL's power-off."""
 
     def test_these_trees_ship_and_run_an_inf_that_sets_it_and_expect_it_installed(self):
-        for d in ("ip22/setup", "ip22/setup-indigo2"):
+        for d in ("ip22/setup", "ip22/setup-indigo2", "ip22/setup-indigo2-express"):
             m = mkoem.load(REPO / d)[1]
             self.assertIn({"dest": "$OEM$/POWEROFF.INF", "source": "inf/poweroff.inf"}, m["file"], d)
             self.assertIn("128 .\\POWEROFF.INF", (REPO / d / "cmdlines.txt").read_text(), d)
@@ -697,7 +697,7 @@ class WelcomeOff(unittest.TestCase):
     """The trees of the Setup checks that wait for the facts turn the Welcome box off: Explorer starts the Run values (bench, facts) only after it closes."""
 
     def test_these_trees_ship_and_run_an_inf_that_sets_tips_show_to_zero(self):
-        for d in ("ip30/setup", "ip30/setup-octane2", "ip27/setup-impact", "ip27/setup-rad4", "ip27/setup-rad4km", "ip27/setup-rad4-server", "ip22/setup", "ip22/setup-indigo2", "ip22/setup-indigo2-express", "ip27/setup", "ip27/setup-vga", "ip27/setup-vga-mp"):
+        for d in ("ip30/setup", "ip30/setup-octane2", "ip27/setup-impact", "ip27/setup-rad4", "ip27/setup-rad4km", "ip27/setup-rad4-server", "ip27/setup-rad4km-server", "ip27/setup-rad4km-mp", "ip27/setup-rad4km-mp-server", "ip32/setup-16", "ip32/setup-32", "ip22/setup", "ip22/setup-indigo2", "ip22/setup-indigo2-express", "ip27/setup", "ip27/setup-vga", "ip27/setup-vga-mp", "ip27/setup-mp", "ip27/setup-mp-server", "ip27/setup-vga-server", "ip27/setup-server"):
             m = mkoem.load(REPO / d)[1]
             self.assertIn({"dest": "$OEM$/WELCOME.INF", "source": "inf/welcome.inf"}, m["file"], d)
             self.assertIn("128 .\\WELCOME.INF", (REPO / d / "cmdlines.txt").read_text(), d)
@@ -719,11 +719,12 @@ class WelcomeOff(unittest.TestCase):
             self.assertIn("128 .\\WELCOME.INF", (d / "cmdlines.txt").read_text(), d.name)
             self.assertIn('Explorer\\Tips","Show",0x00010001,0', (d / "inf/welcome.inf").read_text(), d.name)
 
-    def test_the_tezro_server_tree_does_too_since_its_desktop_check_waits_for_the_facts_after_a_hand_logon(self):
-        d = REPO / "ip35/setup-tezro-server"
-        self.assertIn({"dest": "$OEM$/WELCOME.INF", "source": "inf/welcome.inf"}, mkoem.load(d)[1]["file"])
-        self.assertIn("128 .\\WELCOME.INF", (d / "cmdlines.txt").read_text())
-        self.assertIn('Explorer\\Tips","Show",0x00010001,0', (d / "inf/welcome.inf").read_text())
+    def test_every_ip35_server_tree_does_too_since_its_desktop_check_waits_for_the_facts_after_a_hand_logon(self):
+        for n in ("setup-server", "setup-origin350-server", "setup-tezro-server", "setup-onyx350-server"):
+            d = REPO / "ip35" / n
+            self.assertIn({"dest": "$OEM$/WELCOME.INF", "source": "inf/welcome.inf"}, mkoem.load(d)[1]["file"], n)
+            self.assertIn("128 .\\WELCOME.INF", (d / "cmdlines.txt").read_text(), n)
+            self.assertIn('Explorer\\Tips","Show",0x00010001,0', (d / "inf/welcome.inf").read_text(), n)
 
 
 class IcdRegistered(unittest.TestCase):
@@ -963,7 +964,7 @@ class Prepare(Tree):
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertEqual(sorted(p for p in mkoem.iso_files(self.t / "m" / "setup.iso") if "/" in p and "KBDUS" not in p),
                          ["$OEM$/CMDLINES.TXT", "$OEM$/IOC3SER/IOC3SER.SYS", "$OEM$/IOC3SER/OEMSETUP.INF", "$OEM$/KBDPORT.INF", "$OEM$/NET/IOC3NET/IOC3NET.SYS", "$OEM$/NET/IOC3NET/OEMSETUP.INF", "$OEM$/TEXTMODE/ORIGINT.DLL", "$OEM$/TEXTMODE/ORIGINT.TAG",
-                          "$OEM$/TEXTMODE/TXTSETUP.OEM", "MIPS/I8042PRT.SYS", "MIPS/IOC3KBD.SYS", "MIPS/TXTSETUP.SIF", "MIPS/WINNT.SIF"])
+                          "$OEM$/TEXTMODE/TXTSETUP.OEM", "$OEM$/WELCOME.INF", "MIPS/I8042PRT.SYS", "MIPS/IOC3KBD.SYS", "MIPS/TXTSETUP.SIF", "MIPS/WINNT.SIF"])
         ls = subprocess.run(["mdir", "-b", "-i", f"{self.t / 'm' / 'disk.raw'}@@{12320 * 512}", "::$WIN_NT$.~LS/$OEM$/TEXTMODE"], env=env, capture_output=True, text=True)
         self.assertIn("ORIGINT.DLL", ls.stdout.upper())
 

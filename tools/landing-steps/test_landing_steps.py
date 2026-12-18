@@ -75,7 +75,10 @@ class DiffTests(unittest.TestCase):
 
     def test_a_driver_diff_adds_the_images_and_no_prom_step(self):
         self.assertEqual(self.steps_after("drivers/a/lib.rs"), want(images=True))
-        self.assertEqual(self.steps_after("crates/x/src/lib.rs", "ip32/hal/src/lib.rs"), want(images=True))
+        self.assertEqual(self.steps_after("ip32/hal/src/lib.rs"), want(images=True))
+
+    def test_a_crate_diff_adds_the_images_and_the_octane_prom_that_builds_with_the_v12_crates(self):
+        self.assertEqual(self.steps_after("crates/odsy/src/lib.rs"), want("ip30prom", images=True))
 
     def test_each_cpu_prom_runs_for_its_own_sources_only(self):
         for step, path in (("ip27prom", "ip27/prom/src/main.rs"), ("ip35prom", "ip35/prom/src/main.rs"),

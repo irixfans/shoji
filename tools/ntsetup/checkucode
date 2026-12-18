@@ -1,0 +1,20 @@
+#!/bin/sh
+# usage: checkucode DISK.raw TREE   Fails unless every file under TREE/$$/System32/ucode is on D: at WINNT/system32/ucode with the same bytes: the user's
+# IMPACT microcode as tools/bootcheck/boot staged it (IMPACT_UCODE), which mgras.sys reads from there. Needs mtools, a stopped guest.
+set -eu
+disk=$1 tree=$2
+export MTOOLS_SKIP_CHECK=1
+d=$disk@@$((12320 * 512))
+src="$tree"'/$$/System32/ucode'
+[ -d "$src" ] || { echo "checkucode: $src is not a directory" >&2; exit 1; }
+w=$(mktemp -d "${TMPDIR:-/tmp}/checkucode.XXXXXX")
+trap 'rm -rf "$w"' EXIT
+n=0
+for f in $(cd "$src" && find . -type f | sed 's|^\./||' | sort); do
+  mcopy -n -i "$d" "::WINNT/system32/ucode/$f" "$w/got" 2>/dev/null || { echo "checkucode: $f is not on D:" >&2; exit 1; }
+  cmp -s "$src/$f" "$w/got" || { echo "checkucode: $f on D: differs from the staged file" >&2; exit 1; }
+  rm -f "$w/got"
+  n=$((n + 1))
+done
+[ $n -gt 0 ] || { echo "checkucode: $src holds no files" >&2; exit 1; }
+echo "checkucode: $n microcode files installed unchanged"
