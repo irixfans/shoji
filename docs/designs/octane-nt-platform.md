@@ -348,8 +348,8 @@ as the O2's `o2prom` is ([authentic firmware, section 1.2](authentic-firmware.md
 "estimate" means it is not.
 
 **Where the rebuild stands (measured).** The PROM image is 879,312 bytes: 1,766 functions, 501,788 bytes of code. Slice 2 (reset to `Re-Initializing PDS`, 42,463,254 instructions; it contains slice 1, which ends at `NVRAM checksum is incorrect: reinitializing.`) executes 222 functions,
-62,260 bytes, and all 222 are rebuilt. Slice 3 (reset to the PROM's first graphical screen, 302,541,482 instructions; it contains slice 2) executes 397 functions, 131,292 bytes: 302 are rebuilt and 95 (60,960 bytes) are not. 305 functions, 70,432 bytes (14.0% of the code), are rebuilt in all; 225 of them are in slices 1 and 2,
-where the hybrid compares identical to stock on QEMU's `octane` in requests (272,854), RAM stores (32,586 folded records) and console (144 bytes). 1,501 functions, 437,300 bytes of code, are not rebuilt.
+62,260 bytes, and all 222 are rebuilt. Slice 3 (reset to the PROM's first graphical screen, 302,541,482 instructions; it contains slice 2) executes 397 functions, 131,292 bytes: 342 are rebuilt and 55 (49,980 bytes) are not. 345 functions, 81,412 bytes (16.2% of the code), are rebuilt in all; 225 of them are in slices 1 and 2,
+where the hybrid compares identical to stock on QEMU's `octane` in requests (272,854), RAM stores (32,586 folded records) and console (144 bytes). 1,421 functions, 420,376 bytes of code, are not rebuilt.
 
 **What a rebuild that can hand over needs, in order.**
 

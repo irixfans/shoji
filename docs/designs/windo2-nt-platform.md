@@ -141,8 +141,8 @@ Phase 0, in order:
    This is `HalInitSystem`, not `HalInitializeProcessor`, because `halfxs` stores it in its init path (`0xfffff4cc` at
    `0x80018420`, `0x800184c8`, `0x800186e0`; observed).
 8. Fill `HalDispatchTable` (version 1) and call `KeSetTimeIncrement(100000, 10000)` (observed in `halfxs`).
-9. Initialise the display and print the banner `Windo2 HAL (IP32)`, CRIME and MACE revisions and the measured Count rate, also to
-   MACE UART 1 in a debug build.
+9. Initialise the display. The HAL prints no banner of its own: the boot checks read `RESOURCEMAP\Hardware Abstraction Layer\Windo2 HAL (IP32)`
+   from the guest's registry export.
 
 ### 3.3 PCR fields the HAL owns
 
@@ -490,7 +490,7 @@ The magnum spike drove NT with QMP `sendkey` and `screendump`; so does this. Two
   and on a small test application that fills known rectangles with known colours and changes one when clicked. It starts from the installed
   system's `Run` key, set up by an `$OEM$` command file on the Setup CD (the standard unattended-setup mechanism; inferred, not checked on MIPS media).
 
-UART 1 carries the HAL banner and `tick` lines in a debug build; UART 2 carries lines from a smoke driver started at boot
+UART 1 carries `tick` lines in a debug build; UART 2 carries lines from a smoke driver started at boot
 that exercises DMA alignment, uncached allocation and an exception under structured handling.
 
 ### 5.6 Development loops

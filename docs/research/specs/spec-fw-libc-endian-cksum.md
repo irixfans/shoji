@@ -17,11 +17,13 @@ Model behaviour is not hardware. The routines touch only the memory they are giv
 | `0x81040f6c` | 40 bytes | `libc_endian_cksum_fn_040f6c` | established | Reverses the four bytes of a value |
 | `0x81040f94` | 72 bytes | `libc_endian_cksum_fn_040f94` | established | Reverses the bytes of each word of an array, in place |
 | `0x81040fdc` | 48 bytes | `libc_endian_cksum_fn_040fdc` | established | Swaps the bytes of each halfword of an array, in place |
-| `0x8104100c` | 16 bytes | not rebuilt | not run | Return stub, not listed by the disassembler as a routine |
-| `0x81041028` | 40 bytes | not rebuilt | not run | Code the disassembler did not list as a routine (starts `lui a0,0x8106`) |
+| `0x8104100c` | 8 bytes | `caller_return_address` | established | Returns its return address (`jr ra` with `move v0,ra` in the slot); no caller |
+| `0x81041014` | 8 bytes | `caller_stack_pointer` | established | Returns the stack pointer the same way; no caller |
+| `0x81041028` | 20 bytes | `break_quiet` | established | Loads the address of the text `quiet` into `a0`, executes `break 1`; no caller |
+| `0x8104103c` | 20 bytes | not rebuilt | established | Swaps its first two arguments and calls `memmove` without saving `ra`, so `jr ra` returns to itself and the routine spins; no caller (a Unicorn run of it did not finish) |
 
 The stock boot to the first menu prompt never calls any of them (the module map marks all five not run), so nothing in
-the slice 1 comparison exercises them. The two unlisted blocks stay in `address-map.d/later.txt`.
+the slice 1 comparison exercises them. The three rebuilt ones are dead code, so the linker drops them from the image (the map marks them `~`) and `tools/promdiff` has nothing of ours to run against SGI's.
 
 ## Ones-complement checksum (`0x81040edc`)
 

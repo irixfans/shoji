@@ -57,7 +57,7 @@ Parts that came up and are not on the list:
 - **Jazz sound.** `mipssnd.sys` on the NT 4.0 MIPS CD drives the Magnum's sound hardware. It is no SGI part, and its use here is as a
   worked example of a shipped MIPS sound driver (section 3).
 
-The Fuel has no onboard audio (hardware guide 007-4480-001 p. 28, established). The Origin 300 shows none either (one of its 10 captures lists an EMU card).
+The Fuel has no onboard audio (hardware guide 007-4480-001 p. 28, established). The DM8 is an option for it (the program plan's table; the Fuel row above carries the user report), which QEMU fits in head E device 1 and the `fuel-audio` check plays through `ice1724.sys`; the slot the card takes on a real Fuel is unknown. The Origin 300 shows none either (one of its 10 captures lists an EMU card).
 
 ## 3. The NT 4.0 side, common to every chip
 

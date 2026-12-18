@@ -86,7 +86,7 @@ to a second for IR to clear; then reset (`HCR`), program `HcFmInterval` with the
 `HcLSThreshold` 0x628, the HCCA and list heads, and move to USBOPERATIONAL within the 2 ms the specification allows. The
 ARC stage and the HAL never touch the controller, and the IP35 PROM's own use ends before NT starts. Shutdown:
 `usbohci.sys` registers for shutdown and puts the controller in USBRESET, so that it does not keep writing the frame number into
-memory the next boot owns. Unload is not supported.
+memory the next boot owns. The driver sets `DriverUnload` (`ps2port`'s teardown, host-tested for its order): the I/O manager calls it only once no file object is open on the port devices, which `kbdclass.sys` and `mouclass.sys` keep, so it does not run under a logged-on NT. A software expectation; not run in a guest.
 
 ## 7. Test bench
 
