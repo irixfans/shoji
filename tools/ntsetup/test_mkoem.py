@@ -41,13 +41,13 @@ MACENET = ["$OEM$/NET/MACENET/MACENET.SYS", "$OEM$/NET/MACENET/OEMSETUP.INF"]
 # a serial driver's two files in the OEM tree: the INF that cmdlines.txt runs and the driver beside it, which the INF copies
 SER = {n: [f"$OEM$/{n.upper()}/{n.upper()}.SYS", f"$OEM$/{n.upper()}/OEMSETUP.INF"] for n in ("ioc3ser", "maceser", "sccser")}
 EXTRA = {"ip27/setup-onyx2": ["$OEM$/AUTOLOGN.INF", "$OEM$/CMDLINES.TXT", "MIPS/KONA.DLL", "MIPS/KONA.SYS"] + NET,
-         "ip22/setup": ["$OEM$/$$/SYSTEM32/NEWPTGL.DLL", "$OEM$/CMDLINES.TXT", "$OEM$/NEWPTGL.INF", "MIPS/NEWPORT.DLL", "MIPS/NEWPORT.SYS", *SER["sccser"], *SEEQ],
+         "ip22/setup": ["$OEM$/$$/SYSTEM32/NEWPTGL.DLL", "$OEM$/CMDLINES.TXT", "$OEM$/NEWPTGL.INF", "$OEM$/WELCOME.INF", "MIPS/NEWPORT.DLL", "MIPS/NEWPORT.SYS", *SER["sccser"], *SEEQ],
          "ip32/setup": ["$OEM$/CMDLINES.TXT", "$OEM$/$$/SYSTEM32/CRIMEGL.DLL", "$OEM$/KBDPORT.INF", "$OEM$/OPENGL.INF", "MIPS/CRIME.DLL", "MIPS/CRIME.SYS", "MIPS/MACEKBD.SYS", *SER["maceser"], *MACENET],
          "ip35/setup": ["$OEM$/AUTOLOGN.INF", "$OEM$/CMDLINES.TXT", "$OEM$/KBDPORT.INF", "$OEM$/WELCOME.INF", "MIPS/IOC3KBD.SYS"],
          "ip35/setup-server": ["$OEM$/CMDLINES.TXT", "$OEM$/KBDPORT.INF", "MIPS/IOC3KBD.SYS"]}
 IOC3KBD = ["$OEM$/CMDLINES.TXT", "$OEM$/KBDPORT.INF", "MIPS/IOC3KBD.SYS"]
 EXTRA.update({d: NET + IOC3KBD + SER["ioc3ser"] for d in LAYOUTS if d.startswith("ip27/") and d != "ip27/setup-onyx2"})
-EXTRA["ip27/setup-rad4"] = NET + IOC3KBD + SER["ioc3ser"] + ["MIPS/RAD4.SYS", "MIPS/RAD4DISP.DLL"]
+EXTRA["ip27/setup-rad4"] = NET + IOC3KBD + SER["ioc3ser"] + ["$OEM$/WELCOME.INF", "MIPS/RAD4.SYS", "MIPS/RAD4DISP.DLL"]
 EXTRA["ip27/setup-onyx2"] = EXTRA["ip27/setup-onyx2"] + ["$OEM$/KBDPORT.INF", "MIPS/IOC3KBD.SYS"] + SER["ioc3ser"]
 TAGS = {"ip22": "WINDY.TAG", "ip27": "ORIGINT.TAG", "ip32": "WINDO2.TAG", "ip35": "SINDOWS.TAG"}
 
@@ -678,7 +678,7 @@ class WelcomeOff(unittest.TestCase):
     """The trees of the Setup checks that wait for the facts turn the Welcome box off: Explorer starts the Run values (bench, facts) only after it closes."""
 
     def test_these_trees_ship_and_run_an_inf_that_sets_tips_show_to_zero(self):
-        for d in ("ip30/setup", "ip30/setup-octane2", "ip27/setup-impact", "ip22/setup-indigo2-express"):
+        for d in ("ip30/setup", "ip30/setup-octane2", "ip27/setup-impact", "ip27/setup-rad4", "ip27/setup-rad4km", "ip27/setup-rad4-server", "ip22/setup", "ip22/setup-indigo2", "ip22/setup-indigo2-express"):
             m = mkoem.load(REPO / d)[1]
             self.assertIn({"dest": "$OEM$/WELCOME.INF", "source": "inf/welcome.inf"}, m["file"], d)
             self.assertIn("128 .\\WELCOME.INF", (REPO / d / "cmdlines.txt").read_text(), d)

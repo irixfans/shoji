@@ -118,7 +118,7 @@ class BootslotSlurmTest(unittest.TestCase):
         write(build, "#!/bin/sh\necho built \"$@\"\n")
         r = self.run_bootslot(build, "-w", "bw", "tooling")
         self.assertEqual((r.returncode, r.stdout), (0, "built -w bw tooling\n"))
-        self.assertEqual(self.srun_argv(), OPTIONS + ["-c", "32", "--mem=64G", "-t", "04:00:00", "-J", "build", build, "-w", "bw", "tooling"])
+        self.assertEqual(self.srun_argv(), OPTIONS + ["-c", "16", "--mem=16G", "-t", "04:00:00", "-J", "build", build, "-w", "bw", "tooling"])
 
     def test_script_runners_are_named_after_the_script(self):
         write(os.path.join(self.d, "devarc", "build.sh"), "#!/bin/sh\n")

@@ -2,7 +2,7 @@
 # Run a command as a Slurm job on this host, so boots, builds and captures queue fairly with every other job and get real CPU
 # and memory limits. Usage: tools/bootslot/bootslot COMMAND [ARGS...]
 #   BOOTSLOT_CPUS, BOOTSLOT_MEM (such as 12G), BOOTSLOT_TIME  override the job's size; the defaults come from the command:
-#     tools/bootcheck/boot CHECK  the guest's processors + 2 and its RAM + 4G (boot --print-resources), tools/build  32 and 64G,
+#     tools/bootcheck/boot CHECK  the guest's processors + 2 and its RAM + 4G (boot --print-resources), tools/build  16 and 16G,
 #     anything else  8 and 16G; the time limit is 04:00:00
 #   The job is pinned to this host: the scratch disk is local to it.
 #   Inside a job the command just runs. Without srun (CI), or with BOOTSLOT_LOCAL=1, the command waits for one of BOOTSLOTS
@@ -20,7 +20,7 @@ if [ -z "${BOOTSLOT_LOCAL:-}" ]; then
       if r=$("$cmd" --print-resources "${args[@]}" 2>/dev/null) && [[ $r =~ ^([0-9]+)\ ([0-9]+)$ ]]; then
         cpus=$(( BASH_REMATCH[1] + 2 )) mem=$(( (BASH_REMATCH[2] + 1023) / 1024 + 4 ))G
       fi ;;
-    tools/build|toolchain/build-all.sh) cpus=32 mem=64G name=build ;;
+    tools/build|toolchain/build-all.sh) cpus=16 mem=16G name=build ;;
     */sh|*/bash|*/env|*/python3) for a in "${args[@]}"; do case $a in -c) break ;; -*|*=*) ;; *) name=${a##*/}; break ;; esac; done ;;
     esac
     name=${name//[^A-Za-z0-9._-]/_}
