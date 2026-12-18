@@ -14,7 +14,8 @@ DIRS = {  # directory -> (computer id, chip, server)
     "ip35/setup-onyx350": ("SGI_IP35_MP", "ioc4", False), "ip35/setup-onyx350-server": ("SGI_IP35_MP", "ioc4", True),
     "ip35/setup-origin350-up": ("SGI_IP35", "ioc4", False), "ip35/setup-tezro-up": ("SGI_IP35", "ioc4", False),
     "ip35/setup-tezro-audio-up": ("SGI_IP35", "ioc4", False),
-    "ip35/setup-onyx350-up": ("SGI_IP35", "ioc4", False),
+    "ip35/setup-origin350-audio-up": ("SGI_IP35", "ioc4", False),
+    "ip35/setup-onyx350-up": ("SGI_IP35", "ioc4", False), "ip35/setup-onyx350-audio-up": ("SGI_IP35", "ioc4", False),
     "ip35/setup-fuel": ("SGI_IP35", "ioc3", False), "ip35/setup-fuel-audio": ("SGI_IP35", "ioc3", False),
 }
 CHECKS = REPO / "tools/bootcheck/checks"
@@ -178,6 +179,86 @@ class FuelAudio(unittest.TestCase):
         self.assertEqual(check["volume"], tezro["volume"])
 
 
+class Origin350Audio(unittest.TestCase):
+    D = "ip35/setup-origin350-audio-up"
+
+    def test_the_set_is_the_uniprocessor_origin350_set_plus_the_ice1724_files_and_command(self):
+        up, audio = REPO / "ip35/setup-origin350-up", REPO / self.D
+        for f in ("txtsetup.oem", "winnt.sif"):
+            self.assertEqual((audio / f).read_text(), (up / f).read_text(), f)
+        base = (up / "cmdlines.txt").read_text().splitlines()
+        cmd = (audio / "cmdlines.txt").read_text().splitlines()
+        self.assertEqual(cmd[:len(base)], base)
+        self.assertIn(r'"rundll32 setupapi,InstallHinfSection DefaultInstall 128 .\ICE1724\UNATTEND.INF"', cmd)
+        files = {f["source"]: f for f in mkoem.load(audio)[1]["file"]}
+        self.assertEqual(files["drv:ice1724/unattend.inf"]["dest"], "$OEM$/ICE1724/UNATTEND.INF")
+        self.assertEqual(files["build:ice1724.sys"]["installed"], ["D:/WINNT/system32/drivers/ice1724.sys"])
+        self.assertEqual(files["build:ice1724.dll"]["installed"], ["D:/WINNT/system32/ice1724.dll"])
+        self.assertIn({"name": "ice1724", "start": 1, "type": 1}, tomllib.loads((audio / "installed.toml").read_text())["service"])
+        self.assertNotIn("ice1724", (up / "manifest.toml").read_text())
+
+    def test_the_setup_check_installs_from_it_and_the_audio_check_expects_the_dm8_on_head_1_the_models_dm8_variant(self):
+        setup = tomllib.loads((CHECKS / "origin350-audio-up-setup.toml").read_text())
+        self.assertIn(self.D, setup["about"])
+        self.assertTrue(any("ice1724: ready" in m["re"] for m in setup["marker"]))
+        check = tomllib.loads((CHECKS / "origin350-audio.toml").read_text())
+        # head 1 is NT bus 1 (the HAL's platform table), and head 0 has no free slot beside the bench card
+        res = [m["re"] for m in check["marker"]]
+        for want in ("ice1724: ICE1724 on PCI bus 00000001", "ice1724: ICE1724 in slot 00000001", "ice1724: PCI subsystem 36301412",
+                     "ice1724: configuration from the EEPROM", "ice1724: converters on the GPIO pins"):
+            self.assertIn(want, res)
+        # markers match in order: the stage's listing of the card, then the driver's lines before the keyboard driver's
+        stage = next(i for i, r in enumerate(res) if r.startswith("PIC head 1 device 1: 1412:1724"))
+        self.assertLess(max(i for i, r in enumerate(res) if r.startswith("PIC head 0 device ")), stage)
+        self.assertLess(stage, min(i for i, r in enumerate(res) if r.startswith("ice1724:")))
+        for t in (setup, check):
+            res = [m["re"] for m in t["marker"]]
+            self.assertLess(max(i for i, r in enumerate(res) if r.startswith("ice1724:")), min(i for i, r in enumerate(res) if r.startswith("ioc4kbd:")), t["name"])
+        tezro = tomllib.loads((CHECKS / "tezro-audio.toml").read_text())
+        self.assertEqual(check["audio"], tezro["audio"])
+        self.assertEqual(check["volume"], tezro["volume"])
+
+
+class Onyx350Audio(unittest.TestCase):
+    D = "ip35/setup-onyx350-audio-up"
+
+    def test_the_set_is_the_onyx350_uniprocessor_set_plus_the_ice1724_files_and_command(self):
+        up, audio = REPO / "ip35/setup-onyx350-up", REPO / self.D
+        for f in ("txtsetup.oem", "winnt.sif"):
+            self.assertEqual((audio / f).read_text(), (up / f).read_text(), f)
+        base = (up / "cmdlines.txt").read_text().splitlines()
+        cmd = (audio / "cmdlines.txt").read_text().splitlines()
+        self.assertEqual(cmd[:len(base)], base)
+        self.assertIn(r'"rundll32 setupapi,InstallHinfSection DefaultInstall 128 .\ICE1724\UNATTEND.INF"', cmd)
+        files = {f["source"]: f for f in mkoem.load(audio)[1]["file"]}
+        self.assertEqual(files["drv:ice1724/unattend.inf"]["dest"], "$OEM$/ICE1724/UNATTEND.INF")
+        self.assertEqual(files["build:ice1724.sys"]["installed"], ["D:/WINNT/system32/drivers/ice1724.sys"])
+        self.assertEqual(files["build:ice1724.dll"]["installed"], ["D:/WINNT/system32/ice1724.dll"])
+        self.assertIn({"name": "ice1724", "start": 1, "type": 1}, tomllib.loads((audio / "installed.toml").read_text())["service"])
+        self.assertNotIn("ice1724", (up / "manifest.toml").read_text())
+
+    def test_the_setup_check_installs_from_it_and_the_audio_check_expects_the_dm8_on_head_1_the_models_dm8_variant(self):
+        setup = tomllib.loads((CHECKS / "onyx350-audio-up-setup.toml").read_text())
+        self.assertIn(self.D, setup["about"])
+        check = tomllib.loads((CHECKS / "onyx350-audio.toml").read_text())
+        # head 1 is NT bus 1 (the HAL's platform table); the stage lists the card at device 1, beside the bench card at device 2
+        res = [m["re"] for m in check["marker"]]
+        for want in ("PIC head 1 device 1: 1412:1724 class 040100", "ice1724: ICE1724 in slot 00000001", "ice1724: PCI subsystem 36301412",
+                     "ice1724: configuration from the EEPROM", "ice1724: converters on the GPIO pins"):
+            self.assertIn(want, res)
+        # markers match in order: the stage's listing of the card, then the driver's lines before the keyboard driver's (group Base before Keyboard Port)
+        stage = res.index("PIC head 1 device 1: 1412:1724 class 040100")
+        self.assertLess(max(i for i, r in enumerate(res) if r.startswith("PIC head 0 device ")), stage)
+        self.assertLess(stage, min(i for i, r in enumerate(res) if r.startswith("ice1724:")))
+        for t in (setup, check):
+            res = [m["re"] for m in t["marker"]]
+            self.assertIn("ice1724: ready", res, t["name"])
+            self.assertLess(max(i for i, r in enumerate(res) if r.startswith("ice1724:")), min(i for i, r in enumerate(res) if r.startswith("ioc4kbd:")), t["name"])
+        tezro = tomllib.loads((CHECKS / "tezro-audio.toml").read_text())
+        self.assertEqual(check["audio"], tezro["audio"])
+        self.assertEqual(check["volume"], tezro["volume"])
+
+
 PIC = [d for d, (_, chip, _) in DIRS.items() if chip == "ioc4"]
 
 
@@ -276,17 +357,25 @@ class Onyx350Usb(unittest.TestCase):
     def test_usbohci_maps_the_stages_usb_nodes_and_ioc4kbd_is_not_installed(self):
         m = mkoem.load(REPO / ONYX_USB)[1]
         [drv] = m["driver"]
-        self.assertEqual((drv["name"], drv["identifier"], drv["pointer_identifier"], drv["group"]), ("usbohci", "SGI-USB-KEYB", "SGI-USBM", "Keyboard Port"))
+        self.assertEqual((drv["name"], drv["identifier"], drv["pointer_identifier"], drv["group"]), ("usbohci", "SGI-USB-KEYB", "SGI-USBM", "Pointer Port"))
         self.assertFalse([f for f in m["file"] if "IOC4KBD" in f["dest"].upper() or "I8042PRT" in f["dest"].upper()])
-        self.assertIn('Services\\usbohci","Group",0,"Keyboard Port"', (REPO / ONYX_USB / "inf/kbdport.inf").read_text())
+        self.assertFalse((REPO / ONYX_USB / "inf/kbdport.inf").exists(), "text mode already gives usbohci the Pointer Port group")
 
-    def test_usbehci_installs_from_an_inf_as_its_own_service_that_waits_for_usbohci(self):
+    def test_usbehci_loads_in_a_later_group_than_usbohci_and_before_the_class_drivers(self):
+        # the I/O manager starts system drivers by their group's place in ServiceGroupOrder and ignores DependOnService (oem-driver-install.md)
+        order = ["Base", "Pointer Port", "Keyboard Port", "Pointer Class", "Keyboard Class"]
+        [drv] = mkoem.load(REPO / ONYX_USB)[1]["driver"]
+        group = re.search(r"LoadOrderGroup\s*=\s*(.+)", (REPO / "drivers/usbehci/oemsetup.inf").read_text()).group(1).strip()
+        self.assertLess(order.index(drv["group"]), order.index(group))
+        self.assertLess(order.index(group), order.index("Pointer Class"))
+
+    def test_usbehci_installs_from_an_inf_as_its_own_service(self):
         files = {f["dest"]: f for f in mkoem.load(REPO / ONYX_USB)[1]["file"]}
         self.assertEqual(files["$OEM$/USBEHCI/OEMSETUP.INF"]["source"], "drv:usbehci/oemsetup.inf")
         self.assertEqual(files["$OEM$/USBEHCI/USBEHCI.SYS"]["installed"], ["D:/WINNT/system32/drivers/usbehci.sys"])
         self.assertIn(r"InstallHinfSection DefaultInstall 128 .\USBEHCI\OEMSETUP.INF", (REPO / ONYX_USB / "cmdlines.txt").read_text())
         inf = (REPO / "drivers/usbehci/oemsetup.inf").read_text()
-        self.assertIn('Services\\usbehci",DependOnService,0x00010000,"usbohci"', inf)
+        self.assertNotIn("DependOnService", inf)
         self.assertRegex(inf, r"AddService\s*=\s*usbehci,")
         installed = tomllib.loads((REPO / ONYX_USB / "installed.toml").read_text())
         for name in ("usbohci", "usbehci"):
@@ -298,6 +387,80 @@ class Onyx350Usb(unittest.TestCase):
             self.assertIn("usbohci: ready", markers, name)
             self.assertFalse([m for m in markers if "ioc4kbd" in m], name)
         self.assertTrue(any(m.startswith("1 System Processor") for m in markers))
+
+
+ORIGIN_USB = "ip35/setup-origin350-usb"
+
+
+class Origin350Usb(unittest.TestCase):
+    """The Origin 350 with an optional NEC USB card as its input: origin350-up-setup's answers with usbohci.sys, which takes the card's OpenHCI functions and leaves the EHCI function alone."""
+
+    def test_it_lints_clean_against_the_cd_and_keeps_the_origin_350_up_answers_and_names(self):
+        cd = mkoem.Cd(CD_PATHS, SYNTH_SIF)
+        self.assertEqual(mkoem.lint(REPO / ORIGIN_USB), [])
+        self.assertEqual(mkoem.lint(REPO / ORIGIN_USB, cd), [])
+        for f in ("winnt.sif", "txtsetup.oem"):
+            self.assertEqual((REPO / ORIGIN_USB / f).read_text().splitlines()[1:], (REPO / "ip35/setup-origin350-up" / f).read_text().splitlines()[1:], f)
+        self.assertEqual(oem(ORIGIN_USB)["computer"], oem("ip35/setup-origin350-up")["computer"])
+        self.assertEqual(oem(ORIGIN_USB)["scsi"], oem("ip35/setup-origin350-up")["scsi"])
+
+    def test_usbohci_alone_maps_the_stages_usb_nodes_and_neither_the_ps2_driver_nor_usbehci_is_installed(self):
+        # usbehci would take the ports from the OpenHCI functions, and no key reaches NT through it on this board (origin350-usb)
+        m = mkoem.load(REPO / ORIGIN_USB)[1]
+        [drv] = m["driver"]
+        self.assertEqual((drv["name"], drv["identifier"], drv["pointer_identifier"], drv["group"]), ("usbohci", "SGI-USB-KEYB", "SGI-USBM", "Pointer Port"))
+        self.assertFalse([f for f in m["file"] if any(n in f["dest"].upper() for n in ("IOC4KBD", "I8042PRT", "USBEHCI"))])
+        self.assertNotIn("usbehci", (REPO / ORIGIN_USB / "cmdlines.txt").read_text().lower())
+        self.assertNotIn("usbehci", [s["name"] for s in tomllib.loads((REPO / ORIGIN_USB / "installed.toml").read_text())["service"]])
+
+    def test_the_setup_check_and_the_desktop_check_name_the_usb_driver_not_the_ps2_one(self):
+        for name in ("origin350-usb-setup", "origin350-usb"):
+            markers = [m["re"] for m in tomllib.loads((CHECKS / f"{name}.toml").read_text())["marker"]]
+            for want in ("usbohci: ready", "PIC head 0 device 2: 1033:0035 class 0c0310", r"1 System Processor \["):
+                self.assertIn(want, markers, name)
+            self.assertFalse([m for m in markers if "ioc4kbd" in m or "usbehci" in m], name)
+        markers = [m["re"] for m in tomllib.loads((CHECKS / "origin350-usb-setup.toml").read_text())["marker"]]
+        self.assertIn(r"Setup is loading files \(SGI Origin 350 \(IP53\)\)", markers)
+
+
+class TezroUsb(unittest.TestCase):
+    """The Tezro with a NEC USB card as its input: tezro-up-setup's answers with usbohci.sys, which takes the card's OpenHCI functions and leaves the EHCI function alone."""
+    D = "ip35/setup-tezro-usb"
+
+    def test_it_lints_clean_against_the_cd_and_keeps_tezro_ups_answers_and_names_the_tezro_hal(self):
+        cd = mkoem.Cd(CD_PATHS, SYNTH_SIF)
+        self.assertEqual(mkoem.lint(REPO / self.D), [])
+        self.assertEqual(mkoem.lint(REPO / self.D, cd), [])
+        self.assertEqual((REPO / self.D / "winnt.sif").read_text(), (REPO / "ip35/setup-tezro-up/winnt.sif").read_text())
+        self.assertEqual(oem(self.D)["scsi"], oem("ip35/setup-tezro-up")["scsi"])
+        self.assertEqual(oem(self.D)["defaults"]["computer"], "SGI_IP35")
+        self.assertIn('"SGI Tezro (IP53)"', (REPO / self.D / "txtsetup.oem").read_text())
+
+    def test_usbohci_alone_maps_the_stages_usb_nodes_and_neither_the_ps2_driver_nor_usbehci_is_installed(self):
+        # usbehci would take the ports from the OpenHCI functions, and no key reaches NT through it (origin350-usb, tezro-usb)
+        m = mkoem.load(REPO / self.D)[1]
+        [drv] = m["driver"]
+        self.assertEqual((drv["name"], drv["identifier"], drv["pointer_identifier"], drv["group"]), ("usbohci", "SGI-USB-KEYB", "SGI-USBM", "Pointer Port"))
+        self.assertFalse([f for f in m["file"] if any(n in f["dest"].upper() for n in ("IOC4KBD", "I8042PRT", "USBEHCI"))])
+        self.assertNotIn("usbehci", (REPO / self.D / "cmdlines.txt").read_text().lower())
+        installed = tomllib.loads((REPO / self.D / "installed.toml").read_text())
+        self.assertIn({"name": "usbohci", "start": 1, "type": 1}, installed["service"])
+        self.assertNotIn("usbehci", [s["name"] for s in installed["service"]])
+        self.assertNotIn("ioc4kbd", [s["name"] for s in installed["service"]])
+        self.assertIn("$OEM$/IOC4SER/IOC4SER.SYS", {f["dest"] for f in m["file"]})
+
+    def test_both_checks_name_the_usb_driver_not_the_ps2_one_and_tezro_usb_checks_the_card_in_head_1(self):
+        for name in ("tezro-usb-setup", "tezro-usb"):
+            markers = [m["re"] for m in tomllib.loads((CHECKS / f"{name}.toml").read_text())["marker"]]
+            for want in ("usbohci: ready", "PIC head 1 device 3: 1033:0035 class 0c0310", r"1 System Processor \["):
+                self.assertIn(want, markers, name)
+            self.assertFalse([m for m in markers if "ioc4kbd" in m or "usbehci" in m or "ice1724" in m], name)
+        setup = tomllib.loads((CHECKS / "tezro-usb-setup.toml").read_text())
+        self.assertIn(self.D, setup["about"])
+        markers = [m["re"] for m in tomllib.loads((CHECKS / "tezro-usb.toml").read_text())["marker"]]
+        # device 3 of head 1 is NT slot 3 on bus 1; function 2 is slot 3 | 2 << 5; the stage's BARs are 0x10600000 + 0x4000 * device + 0x1000 * function
+        for want in ("usbohci: EHCI function at slot 00000043", "usbohci: bus address 1060c000", "usbohci: bus address 1060d000", "usbohci: HID boot interfaces 00000002"):
+            self.assertIn(want, markers)
 
 
 class FuelUsb(unittest.TestCase):

@@ -48,10 +48,11 @@ EXTRA = {"ip27/setup-onyx2": ["$OEM$/AUTOLOGN.INF", "$OEM$/CMDLINES.TXT", "MIPS/
          "ip35/setup-server": ["$OEM$/CMDLINES.TXT", "$OEM$/KBDPORT.INF", "MIPS/IOC3KBD.SYS"]}
 IOC3KBD = ["$OEM$/CMDLINES.TXT", "$OEM$/KBDPORT.INF", "MIPS/IOC3KBD.SYS"]
 EXTRA.update({d: NET + IOC3KBD + SER["ioc3ser"] for d in LAYOUTS if d.startswith("ip27/") and not d.startswith("ip27/setup-onyx2")})
-for _d in ("ip27/setup", "ip27/setup-vga"):
+for _d in ("ip27/setup", "ip27/setup-vga", "ip27/setup-vga-mp"):
     EXTRA[_d] = EXTRA[_d] + ["$OEM$/WELCOME.INF"]
 EXTRA["ip27/setup-rad4"] = NET + IOC3KBD + SER["ioc3ser"] + ["$OEM$/WELCOME.INF", "MIPS/RAD4.SYS", "MIPS/RAD4DISP.DLL"]
 EXTRA["ip27/setup-onyx2"] = EXTRA["ip27/setup-onyx2"] + ["$OEM$/KBDPORT.INF", "MIPS/IOC3KBD.SYS"] + SER["ioc3ser"]
+EXTRA["ip27/setup-onyx2"] = EXTRA["ip27/setup-onyx2"] + ["$OEM$/$$/SYSTEM32/KONAGL.DLL", "$OEM$/OPENGL.INF"]
 EXTRA["ip27/setup-onyx2-server"] = EXTRA["ip27/setup-onyx2"]
 TAGS = {"ip22": "WINDY.TAG", "ip27": "ORIGINT.TAG", "ip32": "WINDO2.TAG", "ip35": "SINDOWS.TAG"}
 
@@ -696,7 +697,7 @@ class WelcomeOff(unittest.TestCase):
     """The trees of the Setup checks that wait for the facts turn the Welcome box off: Explorer starts the Run values (bench, facts) only after it closes."""
 
     def test_these_trees_ship_and_run_an_inf_that_sets_tips_show_to_zero(self):
-        for d in ("ip30/setup", "ip30/setup-octane2", "ip27/setup-impact", "ip27/setup-rad4", "ip27/setup-rad4km", "ip27/setup-rad4-server", "ip22/setup", "ip22/setup-indigo2", "ip22/setup-indigo2-express", "ip27/setup", "ip27/setup-vga"):
+        for d in ("ip30/setup", "ip30/setup-octane2", "ip27/setup-impact", "ip27/setup-rad4", "ip27/setup-rad4km", "ip27/setup-rad4-server", "ip22/setup", "ip22/setup-indigo2", "ip22/setup-indigo2-express", "ip27/setup", "ip27/setup-vga", "ip27/setup-vga-mp"):
             m = mkoem.load(REPO / d)[1]
             self.assertIn({"dest": "$OEM$/WELCOME.INF", "source": "inf/welcome.inf"}, m["file"], d)
             self.assertIn("128 .\\WELCOME.INF", (REPO / d / "cmdlines.txt").read_text(), d)
@@ -717,6 +718,12 @@ class WelcomeOff(unittest.TestCase):
             self.assertIn({"dest": "$OEM$/WELCOME.INF", "source": "inf/welcome.inf"}, mkoem.load(d)[1]["file"], d.name)
             self.assertIn("128 .\\WELCOME.INF", (d / "cmdlines.txt").read_text(), d.name)
             self.assertIn('Explorer\\Tips","Show",0x00010001,0', (d / "inf/welcome.inf").read_text(), d.name)
+
+    def test_the_tezro_server_tree_does_too_since_its_desktop_check_waits_for_the_facts_after_a_hand_logon(self):
+        d = REPO / "ip35/setup-tezro-server"
+        self.assertIn({"dest": "$OEM$/WELCOME.INF", "source": "inf/welcome.inf"}, mkoem.load(d)[1]["file"])
+        self.assertIn("128 .\\WELCOME.INF", (d / "cmdlines.txt").read_text())
+        self.assertIn('Explorer\\Tips","Show",0x00010001,0', (d / "inf/welcome.inf").read_text())
 
 
 class IcdRegistered(unittest.TestCase):
@@ -742,6 +749,16 @@ class IcdRegistered(unittest.TestCase):
         self.assertIn("128 .\\OPENGL.INF", (REPO / d / "cmdlines.txt").read_text())
         self.assertIn('OpenGLDrivers","odsy",0,"odsygl"', (REPO / d / "inf/opengl.inf").read_text())
         self.assertIn('name = "odsy"\nexpect = "odsygl"', (REPO / d / "installed.toml").read_text())
+
+    def test_the_onyx2_tree_ships_the_kona_icd_and_an_inf_that_registers_it(self):
+        d = "ip27/setup-onyx2"
+        files = {f["dest"]: f for f in mkoem.load(REPO / d)[1]["file"]}
+        self.assertEqual(files["$OEM$/$$/SYSTEM32/KONAGL.DLL"]["source"], "build:konagl.dll")
+        self.assertEqual(files["$OEM$/$$/SYSTEM32/KONAGL.DLL"]["installed"], ["D:/WINNT/system32/konagl.dll"])
+        self.assertEqual(files["$OEM$/OPENGL.INF"]["source"], "inf/opengl.inf")
+        self.assertIn("128 .\\OPENGL.INF", (REPO / d / "cmdlines.txt").read_text())
+        self.assertIn('OpenGLDrivers","kona",0,"konagl"', (REPO / d / "inf/opengl.inf").read_text())
+        self.assertIn('name = "kona"\nexpect = "konagl"', (REPO / d / "installed.toml").read_text())
 
 
 class CdFixture:

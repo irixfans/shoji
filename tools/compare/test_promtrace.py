@@ -535,6 +535,49 @@ class DelayedPolls(unittest.TestCase):
         self.assertEqual(len(a), 2)
 
 
+class StreamingFolds(unittest.TestCase):
+    """A slice 4 capture has 17 million requests a side; the folds must not hold a trace in memory."""
+
+    def test_delayed_poll_fold_reads_a_few_requests_ahead_not_the_trace(self):
+        seen = []
+
+        def source():
+            for i in range(10000):
+                seen.append(i)
+                yield p.Req(("w", 4, i, i, 0, "ok"), "io w", 0, i, None, None)
+
+        out = iter(p.fold_delayed_polls(source()))
+        next(out)
+        self.assertLessEqual(len(seen), 8)
+
+    def test_delayed_poll_fold_matches_the_list_version_on_mixed_runs(self):
+        import itertools
+        timer = p.TIMER_PA
+        read = p.Req(("r", 4, 0x50, 0x50, "ok"), "r", 0, 1, None, 1)
+        wr = p.Req(("w", 4, timer, timer, 0, "ok"), "w", 0, 2, None, None)
+        wr2 = p.Req(("w", 4, timer, timer, 9, "ok"), "w2", 0, 3, None, None)
+        tr = p.Req(("r", 4, timer, timer, "ok"), "t", 0, 4, None, 5)
+        other = p.Req(("w", 4, 0x60, 0x60, 2, "ok"), "o", 0, 5, None, None)
+
+        def listed(rs):
+            rs = list(rs)
+            out, i = [], 0
+            while i < len(rs):
+                r = rs[i]
+                out.append(r)
+                if r.key[0] == "r" and i + 1 < len(rs):
+                    write = rs[i + 1].key
+                    while (i + 3 < len(rs) and rs[i + 1].key == write and write[0] == "w" and write[3] == timer
+                           and rs[i + 2].key[0] == "r" and rs[i + 2].key[3] == timer and rs[i + 3].key == r.key):
+                        i += 3
+                        out[-1] = rs[i]
+                i += 1
+            return out
+        for n in range(1, 8):
+            for seq in itertools.product((read, wr, wr2, tr, other), repeat=n):
+                self.assertEqual(list(p.fold_delayed_polls(iter(seq))), listed(seq), [r.text for r in seq])
+
+
 class TimeRegisters(unittest.TestCase):
     def test_reads_split_across_plugin_records_are_one_wait(self):
         # The plugin starts a new record at a fixed instruction count, so a

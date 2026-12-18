@@ -20,6 +20,7 @@ import bisect
 import dataclasses
 import functools
 import os
+import re
 import struct
 import sys
 from dataclasses import dataclass, field
@@ -1152,9 +1153,14 @@ def reached(scn, trace):
     return [r for r in scn.reach if not any(hit(r, e) for e in trace.events)]
 
 
-# What a ship build (os-type) adds to a run that SGI's PROM does not make: the events, as fmt prints them, and how many in a row.
-# The early check reads the node flash twice before the stock start-up goes on.
-SHIP_INSERTS = {"ip27": ("CALL fn_03fec()", 2)}
+# What a ship build (os-type) adds to a run that SGI's PROM does not make: the events, as fmt prints them, and how many in a row (`(text, count)`),
+# or one regular expression per event of the run. The IP27's early check reads the node flash twice before the stock start-up goes on. The IP35's
+# looks for the base I/O chip four times (two lookups for each of two table bytes), and on an empty node each lookup is two reads of the board
+# records and a call for the local node's number, at addresses that follow the node.
+SHIP_INSERTS = {
+    "ip27": ("CALL fn_03fec()", 2),
+    "ip35": (r"DR 0x[0-9a-f]+2048 w8 0x0", r"DR 0x[0-9a-f]+0014 w4 0x0", r"CALL fn_6b5d0\(\)") * 4,
+}
 
 
 def is_ship(elf):
@@ -1164,17 +1170,19 @@ def is_ship(elf):
 
 def without_inserts(ours, stock, insert):
     """`ours` less the declared insertion wherever it first departs from `stock`, repeatedly; the trace unchanged when something
-    else departs there. The insertion is `count` events in a row, never fewer and never in the middle of a run of others."""
-    text, count = insert
+    else departs there. The insertion is its events in a row, never fewer and never in the middle of a run of others."""
+    pats = [re.escape(insert[0])] * insert[1] if isinstance(insert[1], int) else list(insert)
+    n = len(pats)
+    hit = lambda e, k: re.fullmatch(pats[k], fmt(e)) is not None
     ev = list(ours.events)
     while True:
         i = next((k for k in range(min(len(ev), len(stock.events))) if ev[k] != stock.events[k]), None)
         if i is None:
             i = len(stock.events)
-        run = ev[i:i + count + 1]
-        if len(run) < count or any(fmt(e) != text for e in run[:count]) or len(run) > count and fmt(run[count]) == text:
+        run = ev[i:i + n + 1]
+        if len(run) < n or not all(hit(run[k], k) for k in range(n)) or len(run) > n and hit(run[n], 0):
             return dataclasses.replace(ours, events=ev)
-        del ev[i:i + count]
+        del ev[i:i + n]
 
 
 def check(scn, stock_img, ours_img, functions, sizes, rebuilt=None, ours_data=None, place=None, stock=None, insert=None):

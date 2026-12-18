@@ -2,7 +2,8 @@
 (0x5539c), the IOC3 port register print (0xc434), the PS/2 keyboard and mouse diagnostic (0xc540) and the three flash byte
 callbacks (0xcc5c, 0xcc7c, 0xcc88).
 
-Routines rebuilt in Rust retire fewer instructions than SGI's, so these scenarios do not require the same count. Callees are
+Routines rebuilt in Rust retire fewer instructions than SGI's, so these scenarios do not require the same count, except the flash byte
+comparison (0xcc88), which the second processor's timing follows. Callees are
 stubs. The printer's views log only the arguments a text takes, because SGI's code leaves stale values in the other argument
 registers, and stack words are read through the stub so the two frames' layouts do not matter. The diagnostic reads three words
 of its caller's stack that nothing stores; the scenarios put values there.
@@ -22,8 +23,8 @@ ENTRY_SP = STACK_TOP - 0x1000
 rnd = random.Random(0x5539C)
 
 
-def add(scn):
-    scn.same_count = False
+def add(scn, same_count=False):
+    scn.same_count = same_count
     ALL.append(scn)
     return scn
 
@@ -125,7 +126,7 @@ for i, (value, byte) in enumerate([(0xFF, 0x00), (0x0F, 0x0F), (0x0F, 0xF0), (0x
                  note="0 when the byte has no bit outside the value, else -3; the value's bits above the byte are ignored only by the AND"))
 for i, (value, byte) in enumerate([(0x5A, 0x5A), (0x5A, 0x5B), (0x1_5A, 0x5A), (M64, 0xFF), (0, 0)]):
     add(Scenario(name="flash.check_byte_equal.%d" % i, function=0xCC88, args=(value, BUF + 0x40), ram=RAM, init=[(BUF + 0x40, bytes([byte]))],
-                 note="the byte is compared with the whole value, so a value above 255 never matches: 0 or -4"))
+                 note="the byte is compared with the whole value, so a value above 255 never matches: 0 or -4"), same_count=True)
 for i, value in enumerate([0x5A, 0x1FF, 0xDEADBEEF, M64]):
     add(Scenario(name="flash.store_byte.%d" % i, function=0xCC7C, args=(value, BUF + 0x41 + i), ram=RAM, out=[(BUF + 0x38, 32)],
                  note="the low byte of the value only, and 0 returned"))

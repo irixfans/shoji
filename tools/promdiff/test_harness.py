@@ -636,6 +636,18 @@ class ShipInsertTests(unittest.TestCase):
             with self.subTest(ours=ours.events):
                 self.assertEqual(H.without_inserts(ours, stock, self.INSERT).events, ours.events)
 
+    def test_an_insertion_given_as_patterns_matches_each_event_of_the_run_whatever_its_address(self):
+        look = [("DR", 0x9600000600002048, 8, 0), ("DR", 0x9600000600000014, 4, 0), ("CALL", "fn_6b5d0")]
+        other = [("DR", 0x960000fe00002048, 8, 0), ("DR", 0x960000fe00000014, 4, 0), ("CALL", "fn_6b5d0")]
+        stock = self.trace(("CALL", "fn_6b5d0"), ("CALL", "fn_30158"))
+        ship = H.SHIP_INSERTS["ip35"]
+        ours = self.trace(stock.events[0], *(look + other + look + other), stock.events[1])
+        self.assertEqual(H.without_inserts(ours, stock, ship).events, stock.events)
+        for bad in (look * 3, look * 4 + look, [("DR", 0x9600000600002048, 8, 1)] + look * 3 + look[1:]):
+            with self.subTest(bad=len(bad)):
+                ours = self.trace(stock.events[0], *bad, stock.events[1])
+                self.assertEqual(H.without_inserts(ours, stock, ship).events, ours.events)
+
     def test_a_ship_build_passes_with_its_insertion_and_a_plain_build_diverges_on_it(self):
         words = [li(2, 5), JR_RA, NOP]
         ours = H.Scenario("t", 0)

@@ -536,21 +536,30 @@ TIMER_PA = 0x14000038
 
 def fold_delayed_polls(reqs):
     """A poll that waits between reads (read, timer write, timer reads, read again) is one read,
-    like fold_polls': how many times it loops depends on timing. The timer writes must agree."""
-    reqs = list(reqs)
-    out, i = [], 0
-    while i < len(reqs):
-        r = reqs[i]
-        out.append(r)
-        if r.key[0] == "r" and i + 1 < len(reqs):
-            write = reqs[i + 1].key
-            while (i + 3 < len(reqs) and reqs[i + 1].key == write and write[0] == "w" and write[3] == TIMER_PA
-                   and reqs[i + 2].key[0] == "r" and reqs[i + 2].key[3] == TIMER_PA
-                   and reqs[i + 3].key == r.key):
-                i += 3
-                out[-1] = reqs[i]
-        i += 1
-    return out
+    like fold_polls': how many times it loops depends on timing. The timer writes must agree.
+    Reads three requests ahead at most, so a trace of millions of requests streams through."""
+    it = iter(reqs)
+    ahead = collections.deque()
+
+    def fill(n):
+        while len(ahead) < n:
+            nxt = next(it, None)
+            if nxt is None:
+                return False
+            ahead.append(nxt)
+        return True
+
+    while fill(1):
+        first = r = ahead.popleft()
+        if r.key[0] == "r" and fill(1):
+            write = ahead[0].key
+            while (fill(3) and ahead[0].key == write and write[0] == "w" and write[3] == TIMER_PA
+                   and ahead[1].key[0] == "r" and ahead[1].key[3] == TIMER_PA
+                   and ahead[2].key == first.key):
+                ahead.popleft()
+                ahead.popleft()
+                r = ahead.popleft()
+        yield r
 
 
 def is_plain_read(r):
