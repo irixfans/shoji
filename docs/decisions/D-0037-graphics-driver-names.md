@@ -2,7 +2,7 @@
 
 - Date: 2026-11-27
 - Decided by: owner (naming always goes to the owner)
-- Status: in force; nothing built
+- Status: in force; nothing built. The RAD4 names changed on 2026-12-17: see the last amendment
 
 ## Context
 
@@ -21,7 +21,7 @@ Plain names, no prefix. Each head uses its reverse-engineering repository's name
 | VPro (`odsy`) | `odsy.sys` | `odsy.dll` | `odsygl.dll` |
 | InfiniteReality (`kona`) | `kona.sys` | `kona.dll` | `konagl.dll` |
 
-The RAD4 stays `rad4.sys` on `framebuf.dll`. The shared platform crate is `gdi-core`. The test programs are `gdiscene.exe` and `glscene.exe`; the boot checks are `<machine>-gdi-scene` and `<machine>-gl-scene`.
+The RAD4 stays `rad4.sys` on `framebuf.dll` (superseded: see the amendment of 2026-12-17). The shared platform crate is `gdi-core`. The test programs are `gdiscene.exe` and `glscene.exe`; the boot checks are `<machine>-gdi-scene` and `<machine>-gl-scene`.
 
 ## Alternatives rejected
 
@@ -46,6 +46,18 @@ Decided by owner.
 2. The defs crates are `gr2-defs`, `mgras-defs`, `odsy-defs`, `kona-defs` and `newport-defs`, one per repository, pinned.
 3. The two back ends of `gl-core` are the geometry back end and the raster back end ([graphics-shared section 6.2](../designs/graphics-shared.md#62-the-two-back-end-traits)).
 4. Check names are `<machine>[-<head>]-<check>`, with the head part only on machines that carry more than one graphics option.
+
+## Amendment, 2026-12-17: the RAD4's names
+
+Decided by owner (the display DLL's name on 2026-12-10, the OpenGL ruling on 2026-12-17).
+
+The sentence above about the RAD4 no longer holds. [D-0033](D-0033-own-display-dll-per-head.md)'s amendment of 2026-11-29 moved the RAD4 onto our own display DLL, and the owner then settled its names:
+
+| Head | Miniport | Display DLL | OpenGL ICD |
+|---|---|---|---|
+| RAD4 (`psitech`) | `rad4.sys` | `rad4disp.dll` | none |
+
+The display DLL is registered as `InstalledDisplayDrivers = rad4disp`. There is no `rad4gl.dll`: the RAD4 has no engine for an ICD to drive, so its OpenGL is NT's own software OpenGL and the registry holds no `<display driver name> = <ICD name>` value for it. Stock `framebuf.dll` stays only as the reference build.
 
 ## Links
 

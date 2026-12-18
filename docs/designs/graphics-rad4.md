@@ -1,6 +1,6 @@
 # Graphics under NT 4.0: the PsiTech RAD4 driver design
 
-Status: design, with the head's chip code written. `rad4.sys` under stock `framebuf.dll` is built and reaches the desktop on QEMU's Origin 200 and Origin 2000 ([origint notebook](../notebooks/origint.md)). `crates/rad4`'s `gdi` module (the CPU push, a punt-everything reference mode, BAR2 load and store counters and the STOP rule) is host-tested. No display DLL, `rad4.dll` or `rad4gl.dll`, exists yet.
+Status: design, with the head's chip code written. `rad4.sys` under stock `framebuf.dll` is built and reaches the desktop on QEMU's Origin 200 and Origin 2000 ([origint notebook](../notebooks/origint.md)). `crates/rad4`'s `gdi` module (the CPU push, a punt-everything reference mode, BAR2 load and store counters and the STOP rule) is host-tested. The display DLL is `rad4disp.dll` (`drivers/rad4disp-dll`). There is no OpenGL driver of ours and none is planned: OpenGL on the RAD4 is NT's own software OpenGL (section 6.2).
 
 The [amendment to D-0033](../decisions/D-0033-own-display-dll-per-head.md#amendment-2026-11-29-the-rad4-is-in-the-runs-definition-of-done) moves the RAD4 off `framebuf.dll` onto our own display DLL, and keeps stock `framebuf.dll` as the reference build. This page records what the board is, what a 2D DLL or an OpenGL driver could use on it, what each would cost, and the order to try things in. It is the detail behind the [RAD4 row](graphics.md#47-rad4-pci-stand-in-seventh) of the shared design.
 
@@ -13,7 +13,7 @@ The [amendment to D-0033](../decisions/D-0033-own-display-dll-per-head.md#amendm
 | Does it need microcode or a firmware load? | No. The driver loads nothing into the board. The expansion ROM holds console code for PsiTech's own PROM, which our firmware stage replaces by programming the board itself. | observed |
 | Is a 2D DLL worth building? | Not an accelerated one: there is no engine to hook. A mirror DLL on `gdi-core` deserves one measured experiment. It removes every read of the card, and `framebuf.dll` reads the card for copies and raster operations. The gain is an inference and cannot be timed here. It is counted as bus accesses per scene on QEMU. | inferred |
 | Is hardware OpenGL possible? | No. The board has no geometry, raster or command-stream hardware. | observed, with the unknown above |
-| Is software OpenGL through our ICD worth it? | Not ahead of the optimised CPU rasteriser, which is what it would be. The owner's definition of done still asks for an ICD, so `rad4gl.dll` goes in as `gl-core` plus the frame transport, and is not a hardware ICD (section 6.2). [D-0036](../decisions/D-0036-full-opengl-icd-on-every-head.md)'s exclusion of the RAD4 stands for a hardware ICD. | approximation (software rendering, not hardware GL) |
+| Is software OpenGL through our ICD worth it? | No ICD of ours. OpenGL on the RAD4 is NT's own software OpenGL (`opengl32.dll` with the stock generic implementation), which draws through the display DLL's bitmap path with no ICD. A `rad4gl.dll` would be `gl-core` with a name and a swap, and the board has no engine for it to drive. [D-0036](../decisions/D-0036-full-opengl-icd-on-every-head.md)'s exclusion of the RAD4 stands. | approximation (software rendering, not hardware GL) |
 | What is cheap and certain? | A hardware pointer in `rad4.sys` with no DLL, if `framebuf.dll` uses the miniport's pointer requests. That check comes first and has not been run. | established for the cursor registers, unknown for `framebuf.dll`'s use |
 
 DMA is not a drop-in. Its registers sit behind the board's 8 MiB expansion ROM window, which nothing on the NT side places or maps. The miniport needs host memory whose physical address it knows. The HAL sets up no DMA for the Origin 2000's carrier. Section 4.3 lists each. None is research, and all three are work on our side.
@@ -153,11 +153,11 @@ Everything is the CPU. PsiTech's driver has no request that draws anything but r
 | Kernel half | the DLL's `OPENGL_CMD` handler and swap hook, as on Newport, with no new escape. The frame crosses in 8 KiB escapes today. A mirror shared with user mode (host memory, so allowed by [D-0007](../decisions/D-0007-ip27-hal-patches-nothing.md)) would remove the copy and is a later improvement |
 | Pixel format | one: RGBA 8888 with 24 depth bits, double buffered in the ICD's own memory and shown by the swap, as on Newport |
 
-### 6.2 Is it worth it
+### 6.2 No ICD of ours
 
-Hardware GL is not worth building ahead of the optimised CPU rasteriser: there is no board engine to drive, so the CPU rasteriser is the whole driver, and until it is optimised there is nothing to compare. The owner's definition of done still asks for an ICD. `rad4gl.dll` therefore goes in as `gl-core` plus the frame transport (the swap that pushes the window's rectangle), and it is a software renderer with an ICD's entry points, not a hardware ICD.
+The RAD4's OpenGL is NT's own software OpenGL: `opengl32.dll` falls back to Microsoft's generic implementation, which renders into a bitmap and reaches the screen through the display DLL's `DrvCopyBits`. There is no board engine to drive, so an ICD of ours would only be `gl-core` with a name and a swap, as `newptgl.dll` is on Newport. That earns nothing the generic implementation does not already give, and the optimised rasteriser that could change this is not built. No `rad4gl.dll` is built or installed, and the status page's OpenGL text says "NT's software OpenGL".
 
-The benefit is our rasteriser against Microsoft's software GL, which already draws through `DrvCopyBits` with no ICD and is the baseline to beat. The planned optimisation of `gl-core`'s rasteriser is what could make an ICD worthwhile, and this board is the cleanest place to measure it, since the CPU rasteriser is the whole driver. `rad4gl.dll` would be `gl-core` with a name, as `newptgl.dll` is, and costs almost nothing once the DLL exists. Whether it earns its place is judged after step 5 of section 10 from a measured comparison on the host and in a guest.
+The measurement the earlier plan wanted (our rasteriser against Microsoft's) can still be made on this board, where the CPU rasteriser would be the whole driver, if `gl-core`'s rasteriser is ever optimised enough to judge. It would reopen the question and would be a new decision.
 
 The RGB561's overlay could back GL layer planes through `DrvDescribeLayerPlane`. The overlay bits' wiring is unknown, so that stays out.
 
@@ -223,7 +223,7 @@ The metric is bus accesses per scene part, from the DLL's own counter. QEMU comp
 | 2 | `rad4.dll` on `gdi-core` with the CPU push, and `rad4-punt.dll`. The chip code (`crates/rad4`'s `gdi`) is written; the DLL crate is next | `origin200-gdi-scene`: hash equal to `framebuf.dll`'s, BAR2 loads 0, stores against step 0. `origin2000-gdi-scene` on the carrier |
 | 3 | STOP over the desktop | `origin200-gdi-stop`, idle |
 | 4 | Platform for DMA (F5 to F7), then the DMA push | same hash, stores against step 2, the first-pixel byte test, `origin200-gdi-stop` mid-chain |
-| 5 | Optimised `gl-core`, then `rad4gl.dll` (the owner's definition of done asks for it; the comparison with Microsoft's software GL says whether it earns its keep) | `origin200-gl-scene` |
+| 5 | Dropped: no `rad4gl.dll`. OpenGL is NT's software OpenGL ([section 6.2](#62-no-icd-of-ours)). `origin200-gl-scene` can still run against it as a baseline | none |
 
 Step 0 lands before any code, because every later step rests on an inference no one has measured. If the baseline shows `framebuf.dll` makes no loads in the scene, step 2 loses its case for that scene and the decision drops to the pointer. The scene may under-represent a real desktop, which limits the check and is no reason to skip it.
 
@@ -231,7 +231,7 @@ Out of scope: modes other than the 13 ([D-0034](../decisions/D-0034-modes-from-c
 
 ## 11. Shared pieces
 
-Reused today: `gdi-core`, `gl-core`'s ICD and swap path through `glesc`, `Counted`, `gdiscene.exe`, `glscene.exe`, and the head and miniport layout of Newport and the O2.
+Reused today: `gdi-core`, `Counted`, `gdiscene.exe`, `glscene.exe`, and the head and miniport layout of Newport and the O2.
 
 Added here for others to use:
 
@@ -242,4 +242,4 @@ Added here for others to use:
 
 Used from the IMPACT design rather than added: the shared STOP block, and the bounded polled writer for the DMA done wait. Not needed: the hardware-ICD kernel half and the fine-grained `gl-core` back end, since the RAD4 has no hardware ICD. The DMA address comes from the HAL's existing adapter calls (a PCI device), not from the widget service IMPACT proposes.
 
-Not shared: the PLX 9060 chain builder and the RGB561 cursor encoder stay in `crates/rad4` until a second board uses the same part. The RAD4 is also the one head with no board drawing path, so it is where `gl-core`'s CPU rasteriser can be measured against Microsoft's with nothing else in the way.
+Not shared: the PLX 9060 chain builder and the RGB561 cursor encoder stay in `crates/rad4` until a second board uses the same part. The RAD4 is also the one head with no board drawing path, which is why it has no OpenGL driver of ours.

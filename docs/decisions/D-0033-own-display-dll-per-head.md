@@ -2,7 +2,7 @@
 
 - Date: 2026-11-27
 - Decided by: owner
-- Status: in force; amends D-0015 (replan ruling 20); nothing built
+- Status: in force; amends D-0015 (replan ruling 20); nothing built. The amendment of 2026-11-29 is itself amended on 2026-12-17: the RAD4 has no `rad4gl.dll`, and its display DLL is `rad4disp.dll`
 
 ## Context
 
@@ -28,6 +28,15 @@ Decided by owner.
 2. The RAD4 has no drawing engine. Its display DLL draws every call on the mirror and pushes the rectangle, so `rad4gl.dll` is `gl-core` with a name and a swap, not a board ICD: it has no geometry or raster back end to drive and no escape stream. [D-0036](D-0036-full-opengl-icd-on-every-head.md)'s exclusion of the RAD4 stands for a hardware ICD.
 3. Every head ships on our own display DLL, so stock `framebuf.dll` stays in the tree only as the reference build: the baseline of the card's accesses and the screen hash our DLL has to match run against it, and `rad4.sys` keeps working under it. It is not a shipped configuration.
 4. Order of work and proofs stay as [graphics-rad4](../designs/graphics-rad4.md) sets them. The first step is the stock-`framebuf.dll` baseline of its access to the card ([origint notebook](../notebooks/origint.md)), which says what the DLL has to beat.
+
+## Amendment, 2026-12-17: no `rad4gl.dll`; the display DLL is `rad4disp.dll`
+
+Decided by owner (the DLL's name on 2026-12-10, the OpenGL ruling on 2026-12-17).
+
+Items 1 and 2 of the amendment of 2026-11-29 are replaced; items 3 and 4 stand.
+
+1. The RAD4's display DLL is `rad4disp.dll` on `gdi-core` ([D-0037](D-0037-graphics-driver-names.md)'s amendment of the same date), built in `drivers/rad4disp-dll`. That settles "the DLL's own name is still the owner's".
+2. There is no `rad4gl.dll`. The RAD4 has no drawing engine, and its OpenGL is NT's own software OpenGL. [D-0036](D-0036-full-opengl-icd-on-every-head.md)'s exclusion of the RAD4 stands, and the definition of done asks for no RAD4 ICD.
 
 ## Links
 

@@ -16,7 +16,7 @@ Every result is from an emulator. None of these machines has been run on real ha
 | Origin 2000, one node (IP27) | `origin2000-desktop` | QEMU `sgi-origami` `0b261798b42` or later (the carrier's catalogue slots) | devarc at reset (proving path). Through the stock PROM, the base I/O PROM and the chain loader: `origin2000-prom-desktop` (built, [chain-load](designs/chain-load.md)) | logon and desktop on a RAD4-KM in the XIO PCI carrier |
 | Origin 2000, two nodes | `origin2000-mp2-desktop` | the same | the same; through the stock PROM, the base I/O PROM and the chain loader with node count 2: `origin2000-mp2-prom-desktop` (built, [chain-load](designs/chain-load.md#36-two-processors-and-two-nodes)) | logon and desktop, two processors, the same display |
 | Origin 2000, three and four nodes | `origin2000-3node-server-desktop`, `origin2000-4node-server-desktop` | the same | devarc at reset: the stage numbers nodes 2 and 3 through the module's routers and offers each node's RAM; one processor on each node, NT Server (licensed for four) | not run |
-| Origin 300 (IP35) | `origin300-mp-logon`, `origin300-desktop`, `origin300-usb` | QEMU `origin300`, `d48d8dabc8b` (and held draft an earlier change for the logon screen; an earlier change on it for the Cad Duo) | devarc at reset (proving path); through the stock PROM 6.210 and the chain loader: `origin300-prom-desktop` (built, [chain-load](designs/chain-load.md)) | the Begin Logon screen on one or two processors; the desktop with a Cad Duo keyboard (`origin300-desktop`) or with the board's USB keyboard and mouse (`origin300-usb`) |
+| Origin 300 (IP35) | `origin300-mp-logon`, `origin300-desktop`, `origin300-usb` | QEMU `origin300`, `d48d8dabc8b` (an earlier change, landed as `2b494d60f2a`, for the logon screen; an earlier change on it for the Cad Duo) | devarc at reset (proving path); through the stock PROM 6.210 and the chain loader: `origin300-prom-desktop` (built, [chain-load](designs/chain-load.md)) | the Begin Logon screen on one or two processors; the desktop with a Cad Duo keyboard (`origin300-desktop`) or with the board's USB keyboard and mouse (`origin300-usb`) |
 | Fuel (IP34) | `fuel-prom-desktop` | QEMU `fuel`, `b5d0e2ed2da` | through the stock PROM 6.210 and the chain loader ([chain-load](designs/chain-load.md)); the disk is the onboard ISP12160 under `ql12160.sys` | logon and desktop on one processor, the IOC3's PS/2 keyboard, System Properties and winmsd (identifier `SGI-IP35`) |
 | Origin 350 (IP53) | `origin350-prom-desktop` | QEMU `origin350` with an earlier change (`e5558ae9d39`) | through the stock PROM 6.210 and the chain loader; the disk is the IO9's ISP12160 under `ql12160.sys`, the display a VGA fixture in head 0 | logon and desktop on one processor, the IOC4's PS/2 keyboard (`ioc4kbd.sys`), COM1 on the IOC4's UART 1 (`ioc4ser.sys`, its loopback only), System Properties and winmsd (identifier `SGI-IP35`) |
 | Tezro, one processor (IP53) | `tezro-prom-desktop` | QEMU `tezro,topology=tezro-one-processor` with an earlier change (`e5558ae9d39`) | the Origin 350's route unchanged: one PIC at widget 15; the display is a VGA fixture in head 0, where a real Tezro has a TI bridge | logon and desktop, the IOC4's PS/2 keyboard, COM1 under `ioc4ser.sys` (loopback only), System Properties and winmsd (identifier `SGI-IP35`, one processor listed) |
@@ -90,7 +90,7 @@ Newport graphics, the PS/2 keyboard, the WD33C93A on the first of its two contro
 patched at load with the 25-word hook at that image's flip routine (`0xbfc01f00`, the call site `0xbfc003f4` is the same as the Indy's), the stub from the
 volume header (`devarc/build.sh ip22` with `FEATURES=,newport,indigo2` builds the stub, hook and layer for it), the EEROM flip and `WR_ST`. The same HAL runs
 on both boards and names the board from the IOC's system ID (`Windigo2 HAL (IP22 Indigo2)`). `indigo2-prom-desktop` also requires the layer's CPUCTRL0 line to read
-LITTLE 1 and EEROM word 0 `0xfbff`; on this iris the two checks take the same route. Not shown: the second SCSI controller, EISA, GR2 or Impact graphics, an R5000,
+LITTLE 1 and EEROM word 0 `0xfbff`; on this iris the two checks take the same route. Not shown: EISA, GR2 or Impact graphics, an R5000,
 the Indigo2's INT2 beyond what the keyboard and disk need, a power-off return to the PROM, hardware. Proof: the [Indy and Indigo2 notebook](notebooks/windy.md), 2026-11-27.
 
 ## O2 (IP32)
@@ -219,9 +219,9 @@ Proof: the [Origin notebook](notebooks/origint.md), 2026-11-25. Screenshots:
 
 The checks are `origin300-mp-logon` (two processors), `origin300-desktop` (a Cad Duo keyboard) and `origin300-usb` (the board's USB keyboard and mouse). The emulator is QEMU's
 `origin300` at `d48d8dabc8b`, with the IP35 byte-order restart (an earlier change) and the XBridge little-endian mode (an earlier change), both
-landed. The logon checks also need held draft an earlier change, which wires head E's option slots to their interrupts, and
+landed. The logon checks also need an earlier change (landed on `sgi-origami` as `2b494d60f2a`), which wires head E's option slots to their interrupts, and
 `origin300-desktop` needs an earlier change on it, which wires the Cad Duo's interrupt. The
-notebook's two-processor run used QEMU `e5dd758b28e` with an earlier change cherry-picked.
+notebook's two-processor run used QEMU `e5dd758b28e` with an earlier change cherry-picked, before it landed.
 
 The firmware here is always devarc at reset (the proving path). It writes the Bedrock's memory
 configuration before it touches RAM, which a RAM disk loaded by the emulator would precede, so this board has no RAM-disk mode. The target is the stock PROM plus the chain loader, landing.
@@ -244,7 +244,7 @@ Control Manager box over it (notebook, 2026-11-24, later entry).
 
 The IO-8 board has no PS/2 ports, so the IOC3 keyboard path finds nothing there. Input comes from a Cad Duo
 (`origin300-desktop`) or from the board's USB keyboard and mouse on the Lucent OHCI at head F (`origin300-usb`, which runs
-`usbohci.sys` on our USB stack; the driver polls, and the interrupt route is not known). Device interrupts on the second processor are not enabled. On the base topology, without an earlier change,
+`usbohci.sys` on our USB stack; the driver polls, and the interrupt route is not known). Device interrupts on the second processor are not enabled. On the base topology, on a QEMU without an earlier change,
 `ql10wnt` waits for an interrupt that never arrives.
 
 Proof: the [IP35 notebook](notebooks/ip35.md), 2026-11-24. Screenshots:
