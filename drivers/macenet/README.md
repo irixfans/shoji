@@ -1,6 +1,6 @@
 # macenet
 
-`macenet.sys`, an NDIS 3.0 miniport for the O2's MACE Ethernet MAC-110. No O2 answer set installs it yet, so `o2-net` is refused.
+`macenet.sys`, an NDIS 3.0 miniport for the O2's MACE Ethernet MAC-110. Every O2 answer set (`ip32/setup`, `setup-16`, `setup-32`, `setup-server`) installs it from `$OEM$\NET\MACENET` and binds it to TCP/IP; `o2-net` boots that disk.
 The ring, the receive cluster FIFO, the filter and the link check are in [`crates/mace-eth`](../../crates/mace-eth) and run on the host;
 the request answers are in [`crates/ndis-eth`](../../crates/ndis-eth); this crate is the NDIS glue.
 

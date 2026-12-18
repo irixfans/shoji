@@ -20,6 +20,7 @@ pub struct Recorder {
     started: bool,
     /// Bytes stored in buffers since the last reset.
     bytes: u64,
+    overruns: u32,
     done: [Done; SLOTS],
     ndone: usize,
 }
@@ -27,7 +28,7 @@ pub struct Recorder {
 impl Recorder {
     pub fn new(fmt: Format) -> Self {
         let empty = Slot { tag: 0, data: core::ptr::null_mut(), len: 0, pos: 0 };
-        Recorder { fmt, slots: [empty; SLOTS], head: 0, len: 0, started: false, bytes: 0, done: [Done { tag: 0, bytes: 0 }; SLOTS], ndone: 0 }
+        Recorder { fmt, slots: [empty; SLOTS], head: 0, len: 0, started: false, bytes: 0, overruns: 0, done: [Done { tag: 0, bytes: 0 }; SLOTS], ndone: 0 }
     }
 
     pub fn format(&self) -> Format {
@@ -97,6 +98,24 @@ impl Recorder {
             audio.rec_commit();
         }
         audio.rec_arm();
+    }
+
+    /// The deferred work of the capture interrupt. After a FIFO overflow the chip has stopped and only a channel reset clears it, so this takes
+    /// what the chip stored, resets and restarts the channel and keeps the queue; the frames lost in between are a gap in the recording.
+    pub fn service<B: Bus>(&mut self, audio: &mut Audio<B>) {
+        if self.started && audio.rec_faulted() {
+            self.pump(audio);
+            audio.rec_restart();
+            audio.rec_arm();
+            self.overruns += 1;
+        } else {
+            self.pump(audio);
+        }
+    }
+
+    /// Overflows recovered since the driver started.
+    pub fn overruns(&self) -> u32 {
+        self.overruns
     }
 
     /// Stops the capture and returns the buffer being filled with what it has (`waveInStop`); the others stay queued.

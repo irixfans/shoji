@@ -10,7 +10,7 @@ Wine (`tools/toolchain/driver-objs.sh`). Stock Microsoft drivers stay wherever t
 | Directory | Binary | Drives | Port |
 |---|---|---|---|
 | `wd33c93` | `wd33c93.sys` | WD33C93A behind the Indy's HPC3 | ScsiPort miniport |
-| `seeq8003` | `seeq8003.sys` | Seeq 8003 behind the Indy's and Indigo2's HPC3; installed by the three `ip22` answer sets, not yet run under NT ([README](seeq8003/README.md)) | NDIS 3.0 miniport |
+| `seeq8003` | `seeq8003.sys` | Seeq 8003 behind the Indy's and Indigo2's HPC3; installed by the three `ip22` answer sets; `indy-net` and `indigo2-net` passed 2026-12-11 ([README](seeq8003/README.md)) | NDIS 3.0 miniport |
 | `newport` | `newport.sys` | Indy Newport graphics: mode, palette, the register window for the display DLL | VideoPort miniport |
 | `newport-dll` | `newport.dll` | Indy Newport graphics: drawing through REX3 over a cached mirror ([README](newport-dll/README.md)) | display driver DLL for `win32k.sys` |
 | `newport-gl` | `newptgl.dll` | Indy Newport OpenGL: `gl-core` with its CPU rasteriser, each frame sent to `newport.dll` at the swap ([README](newport-gl/README.md)) | OpenGL installable client driver (user-mode DLL) |

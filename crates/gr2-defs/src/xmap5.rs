@@ -1,13 +1,13 @@
 // @generated from devices/xmap5/registers.toml by defs-gen - do not edit, change the source
 // SPDX-License-Identifier: BSD-3-Clause
 // defs-gen 5
-// input sha256 16b6070bb233d1af1da4ef209d70365aa464954f82eda820d7ca338b5819fb36
+// input sha256 8b243bcb30babfc489b833c1fcc7413f04057b1b5f7dfd3aa15fe75b1ed4bdc7
 // XMAP5 multimode colour mapper (five per Express board)
 #![allow(dead_code)]
 #![allow(clippy::doc_markdown)]
 #![cfg_attr(rustfmt, rustfmt_skip)]
 
-/// Miscellaneous register file, written through one port after the address pair is set to 0. Init writes 0, 0, 0, 14, 0 in order, so the port auto-increm (inferred)
+/// Miscellaneous register file, written through one port after the address pair is set; the diagnostic sizes it at six bytes. Init writes 0, 0, 0, 14, 0  (inferred)
 pub mod misc {
     pub const WIDTH: u32 = 8;
     pub const OFFSET: u64 = 0x0;
@@ -17,12 +17,12 @@ pub mod mode {
     pub const WIDTH: u32 = 32;
     pub const OFFSET: u64 = 0x4;
 }
-/// Colour table data port. Entry n is selected by addrhi = (n >> 8) & 0x1f and addrlo = n & 0xff; three byte writes (red, green, blue) store one entry an (established)
+/// Colour table data port. Entry n is selected by addrhi = (n >> 8) & 0x1f and addrlo = n & 0xff; three byte writes (red, green, blue) store one entry, a (established)
 pub mod clut {
     pub const WIDTH: u32 = 8;
     pub const OFFSET: u64 = 0x8;
 }
-/// Named CRC by NetBSD. Never accessed by the Indigo driver or PROM. Unknown. (unknown)
+/// Named CRC by NetBSD. Never accessed by the Indigo driver or PROM. The diagnostic can read it (its debug text calls it the crc register or revision) an (unknown)
 pub mod crc {
     pub const WIDTH: u32 = 8;
     pub const OFFSET: u64 = 0xc;
@@ -37,7 +37,7 @@ pub mod addrhi {
     pub const WIDTH: u32 = 8;
     pub const OFFSET: u64 = 0x14;
 }
-/// Named byte count by NetBSD. Never accessed by shipped drivers. Unknown. (unknown)
+/// Named byte count by NetBSD. Never accessed by shipped drivers; the diagnostic can read it (printed in decimal) and refuses writes (read only). What it (unknown)
 pub mod bytecount {
     pub const WIDTH: u32 = 8;
     pub const OFFSET: u64 = 0x18;
@@ -46,7 +46,7 @@ pub mod bytecount {
 pub mod fifostatus {
     pub const WIDTH: u32 = 8;
     pub const OFFSET: u64 = 0x1c;
-    pub mod overflow { // bits 2:2, unknown
+    pub mod no_overflow { // bits 2:2, inferred
         pub const SHIFT: u32 = 2;
         pub const MASK: u32 = 0x1;
         pub const fn get(v: u32) -> u32 {
@@ -56,7 +56,7 @@ pub mod fifostatus {
             (v & !(MASK << SHIFT)) | ((x & MASK) << SHIFT)
         }
     }
-    pub mod room { // bits 1:1, established
+    pub mod room { // bits 1:1, inferred
         pub const SHIFT: u32 = 1;
         pub const MASK: u32 = 0x1;
         pub const fn get(v: u32) -> u32 {
@@ -66,7 +66,7 @@ pub mod fifostatus {
             (v & !(MASK << SHIFT)) | ((x & MASK) << SHIFT)
         }
     }
-    pub mod busy { // bits 0:0, established
+    pub mod busy { // bits 0:0, inferred
         pub const SHIFT: u32 = 0;
         pub const MASK: u32 = 0x1;
         pub const fn get(v: u32) -> u32 {
@@ -77,10 +77,10 @@ pub mod fifostatus {
         }
     }
 }
-/// Mode table word, one per display ID, written through the mode port at byte address 4 * ID. Bit meaning is inferred: [binary] two points tie it to ship (inferred)
+/// Mode table word, one per display ID, written through the mode port at byte address 4 * ID. Field boundaries are [source] the IRIX diagnostic program's (established)
 pub mod mode_word {
     pub const WIDTH: u32 = 32;
-    pub mod pix_page { // bits 31:27, inferred
+    pub mod pix_page { // bits 31:27, established
         pub const SHIFT: u32 = 27;
         pub const MASK: u32 = 0x1f;
         pub const fn get(v: u32) -> u32 {
@@ -90,7 +90,7 @@ pub mod mode_word {
             (v & !(MASK << SHIFT)) | ((x & MASK) << SHIFT)
         }
     }
-    pub mod pix_mode { // bits 26:24, inferred
+    pub mod pix_mode { // bits 26:24, established
         pub const SHIFT: u32 = 24;
         pub const MASK: u32 = 0x7;
         pub const fn get(v: u32) -> u32 {
@@ -100,7 +100,7 @@ pub mod mode_word {
             (v & !(MASK << SHIFT)) | ((x & MASK) << SHIFT)
         }
     }
-    pub mod overlay_enable { // bits 23:20, inferred
+    pub mod overlay_enable { // bits 23:20, established
         pub const SHIFT: u32 = 20;
         pub const MASK: u32 = 0xf;
         pub const fn get(v: u32) -> u32 {
@@ -110,7 +110,7 @@ pub mod mode_word {
             (v & !(MASK << SHIFT)) | ((x & MASK) << SHIFT)
         }
     }
-    pub mod alt_video { // bits 19:18, unknown
+    pub mod alt_video { // bits 19:18, established
         pub const SHIFT: u32 = 18;
         pub const MASK: u32 = 0x3;
         pub const fn get(v: u32) -> u32 {
@@ -120,7 +120,7 @@ pub mod mode_word {
             (v & !(MASK << SHIFT)) | ((x & MASK) << SHIFT)
         }
     }
-    pub mod pd_mode { // bits 17:16, inferred
+    pub mod pd_mode { // bits 17:16, established
         pub const SHIFT: u32 = 16;
         pub const MASK: u32 = 0x3;
         pub const fn get(v: u32) -> u32 {
@@ -130,7 +130,7 @@ pub mod mode_word {
             (v & !(MASK << SHIFT)) | ((x & MASK) << SHIFT)
         }
     }
-    pub mod popup_flags { // bits 15:14, unknown
+    pub mod popup_flags { // bits 15:14, inferred
         pub const SHIFT: u32 = 14;
         pub const MASK: u32 = 0x3;
         pub const fn get(v: u32) -> u32 {
@@ -140,7 +140,7 @@ pub mod mode_word {
             (v & !(MASK << SHIFT)) | ((x & MASK) << SHIFT)
         }
     }
-    pub mod aux_page { // bits 13:9, inferred
+    pub mod aux_page { // bits 13:9, established
         pub const SHIFT: u32 = 9;
         pub const MASK: u32 = 0x1f;
         pub const fn get(v: u32) -> u32 {
@@ -150,7 +150,7 @@ pub mod mode_word {
             (v & !(MASK << SHIFT)) | ((x & MASK) << SHIFT)
         }
     }
-    pub mod underlay_enable { // bits 8:8, inferred
+    pub mod underlay_enable { // bits 8:8, established
         pub const SHIFT: u32 = 8;
         pub const MASK: u32 = 0x1;
         pub const fn get(v: u32) -> u32 {
@@ -160,9 +160,19 @@ pub mod mode_word {
             (v & !(MASK << SHIFT)) | ((x & MASK) << SHIFT)
         }
     }
-    pub mod popup_mode { // bits 7:0, unknown
+    pub mod popup_mode { // bits 6:5, inferred
+        pub const SHIFT: u32 = 5;
+        pub const MASK: u32 = 0x3;
+        pub const fn get(v: u32) -> u32 {
+            (v >> SHIFT) & MASK
+        }
+        pub const fn set(v: u32, x: u32) -> u32 {
+            (v & !(MASK << SHIFT)) | ((x & MASK) << SHIFT)
+        }
+    }
+    pub mod popup_page { // bits 4:0, inferred
         pub const SHIFT: u32 = 0;
-        pub const MASK: u32 = 0xff;
+        pub const MASK: u32 = 0x1f;
         pub const fn get(v: u32) -> u32 {
             (v >> SHIFT) & MASK
         }

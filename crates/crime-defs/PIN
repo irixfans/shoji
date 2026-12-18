@@ -1,6 +1,6 @@
 # Copied unchanged from crime, generated/rust/src/<file>. Move the commit with `tools/defs-pin/defs-pin update`.
 repo crime
-commit 2509c7149e8ac37a825c029e3faf592bc20338aa
-sha256 87844ffa000cd3714a60d4dd48b848a01fc97e7706cf1b157d0f785b091c1d1b gbe.rs
-sha256 745dec08228702f32c8e0ecd95bc816ce2aaedab2b421f2c529f2a98bf8f4673 mte.rs
-sha256 038b58007d8b69db629bab6d98804b2a03f5b01ca981fc3e51c409e8c26c5563 re.rs
+commit 30abd3e93db18f96955e2be8caa2013cf002eeea
+sha256 920aba7b246308c1409b5104dcf9f4e886a90d2e0852cf906fd3ac3d5e3b47e0 gbe.rs
+sha256 fdacfc8ca14a7200630563187ce51cf3fcf74ceee6c52a3f7426521516314c5f mte.rs
+sha256 0eb360446403a6d34f656e4f3cdf15f1196fa1856ea8cd2b93d5e4ed81eadc7a re.rs

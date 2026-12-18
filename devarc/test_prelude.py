@@ -28,6 +28,10 @@ class PreludeTests(unittest.TestCase):
         self.run_prelude("key:ctrl-alt-delete;key:ret")
         self.assertEqual(self.sent, ["sendkey ctrl-alt-delete", "sendkey ret"])
 
+    def test_a_reset_step_resets_the_machine_after_the_text_it_waited_for(self):
+        self.run_prelude("expect:Option?;reset;key:ret")
+        self.assertEqual(self.sent, ["system_reset", "sendkey ret"])
+
     def test_a_gate_step_waits_for_the_screen_before_the_next_step(self):
         shown = []
         run_qemu.wait_screen = lambda mon, board, gate, deadline, tmp: shown.append((gate, board)) or True

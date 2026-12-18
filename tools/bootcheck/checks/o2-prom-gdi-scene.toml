@@ -1,0 +1,56 @@
+name = "o2-prom-gdi-scene"
+about = """o2-gdi-scene-8 on the rebuilt-PROM route. Today the scene checks boot the O2 through the stand-alone stage and only o2-prom-desktop boots through the little-endian rebuild of SGI's PROM 4.18, so nothing proves that crime.sys and crime.dll draw the scene when the PROM starts them. Same machine as o2-prom-desktop (R5000 module, little-endian from power-on, 1 GiB, the disk o2-setup made, boot variables in the PROM image), same bench as o2-gdi-scene-8: crime.sys sets GBE to 1280 x 1024 at 8 bits, the bench display pair replaces the ship drivers, gdiscene.exe draws a fixed GDI scene at logon, and the driver's store counts, the scene's screen hash and the done bar are checked. The markers are the PROM route's, the screens and counts are o2-gdi-scene-8's: the display driver, not the firmware, draws the scene, so its hash must not change with the route."""
+run = "PROM_UNPACK=... tools/bootcheck/boot o2-prom-gdi-scene"
+
+[[marker]]
+re = 'Starting up the system'
+
+[[marker]]
+re = 'arcfw: NT ARC layer in the PROM, CPU MIPS-R5000'
+
+[[marker]]
+re = 'arcfw: executing scsi\(0\)disk\(1\)rdisk\(0\)partition\(1\)\\os\\winnt40\\osloader\.exe'
+
+[[marker]]
+re = 'Windo2 HAL \(IP32\): CRIME id 0x[0-9a-f]+, MACE rev 0x[0-9a-f]+, Count [0-9]+ Hz'
+
+[[marker]]
+re = 'Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381'
+
+[[marker]]
+re = 'macekbd: ready'
+
+# the Logon Information dialog: title bar, prompt and user name; the password field is left out because its caret blinks
+[[screen]]
+shot = "logon-dialog"
+crop = [448, 270, 384, 100]
+sha256 = "a8a992a8463d0b01e2ee49e413ce8eb0c7d9e8d398adb5f2917f3b50e9ddabe0"
+
+# the taskbar's Start button, drawn once the desktop is up
+[[screen]]
+shot = "desktop"
+crop = [0, 997, 58, 27]
+sha256 = "9dd29190eb2986ca434ebd28df85dc8e0c327ed38a2745f28c71b8a2c5619624"
+
+# the scene area, above the taskbar and the done bar: the pixels framebuf.dll draws for the same calls (o2-gdi-scene-8's hash)
+[[screen]]
+shot = "scene"
+crop = [0, 0, 1280, 984]
+sha256 = "0c74504a7dfc7fc54c70a19e10847d55446f8375d2f5dba7e406bb29b6e0a91c"
+
+# the white bar gdiscene.exe draws when the scene is done: the host saves the scene when it shows
+[[screen]]
+shot = "scene-done"
+crop = [1156, 985, 100, 10]
+sha256 = "2d8227b1f2806ac177672a2c8bce6454b1b428810e61d94442cf66d25a29ff04"
+
+# the Begin Logon box, up before Ctrl+Alt+Delete: boot waits for it
+[begin_logon]
+crop = [575, 303, 225, 112]
+sha256 = "01c86b8cf3e3c41ff3612f57f5ce94de13a7dd500a247f2d297c819948d32fe0"
+
+# store counts the driver made in each part (image, fills, copies, text), added up
+[[counter]]
+re = 'gdi \w+ bus_writes=(\d+)'
+count = 4
+sum_max = 10500

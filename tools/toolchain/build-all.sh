@@ -78,7 +78,7 @@ BC=/src/tools/buildcache/buildcache
 
 in_tooling() {
   export PYTHONDONTWRITEBYTECODE=1
-  (cd /src/tools/pack && python3 -m unittest test_pack test_overlay test_funcmap test_asmgen test_ip27pack test_layerslot test_dualpack test_baseio test_lzmatune test_datamap test_freelink)
+  (cd /src/tools/pack && python3 -m unittest test_pack test_overlay test_funcmap test_asmgen test_ip27pack test_layerslot test_dualpack test_baseio test_lzmatune test_datamap test_freelink test_startblock test_ip27dual)
   (cd /src/tools/pack/elite && python3 -m unittest test_mipsplit)
   (cd /src/tools/pack/elite && python3 -m unittest test_cm)
   (cd /src/tools/pack/elite && python3 -m unittest test_elite)
@@ -106,6 +106,7 @@ in_tooling() {
   (cd /src/ip32/smoke && python3 -m unittest)
   (cd /src/devarc && python3 -m unittest test_o2_cache_keys test_o2_serial_nodes test_o2_net_node test_o2prom_clock test_o2_byte_order test_o2_cold_reset test_o2_scsi test_flash_lane test_ip27_park test_ip30_park test_ip35_park test_prelude test_stop_dump test_run_iris)
   for d in crime kona odsy; do (cd /src/drivers/$d && python3 -m unittest test_oemsetup); done
+  (cd /src/drivers/crime && python3 -m unittest test_ship)
   (cd /src/drivers/mgras && python3 -m unittest test_display_inf)
   python3 -I /src/tools/bootcheck/bootcheck lint
   (cd /src/devarc && python3 -m unittest test_ip22_serial_nodes test_ip35_park test_ip35_nodes test_ip35_cpu test_ip35_serial_nodes test_ip30_command test_ip30_park test_ip30_pciassign test_ip30_serial_nodes test_ip30_tree test_ip30_xio)
@@ -205,7 +206,7 @@ in_ip27prom() {
   elf=/w/out/ip27prom/ip27prom.elf
   sh /src/ip27/prom/build.sh /w/out/ip27prom
   sh /src/ip27/prom/unpack/build.sh /w/out/ip27unpack
-  (cd /src/tools/pack && IP27PROM_FREE_ELF=$elf IP27UNPACK_ELF=/w/out/ip27unpack/ip27unpack.elf python3 -m unittest -v test_ip27pack)
+  (cd /src/tools/pack && IP27PROM_FREE_ELF=$elf IP27UNPACK_ELF=/w/out/ip27unpack/ip27unpack.elf python3 -m unittest -v test_ip27pack test_ip27dual)
   (cd /src/tools/promdiff && IP27PROM_ELF=$elf python3 -m unittest -v test_harness.PayloadTests)
   [ -z "${IP27PROM_PAYLOAD:-}" ] || python3 -I /src/tools/pack/datamap.py check "$IP27PROM_PAYLOAD" /src/ip27/prom/data.txt $elf
   # the scenarios on this ELF's free image already ran in PayloadTests above, under the same rule

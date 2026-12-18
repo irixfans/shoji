@@ -359,6 +359,11 @@ impl<B: Bus> Audio<B> {
     /// Resets the capture channel, makes both ADC sides signed 16-bit and leaves the channel with DMA enabled and no interrupt.
     pub fn rec_start(&mut self) {
         self.codec_update(ad::FORMAT, ad::ADF_MASK, ad::ADF_PCM16);
+        self.rec_restart();
+    }
+
+    /// Pulses the capture channel's reset, which clears its pointers, FIFO and error cause, and leaves DMA enabled with no interrupt.
+    pub fn rec_restart(&mut self) {
         self.wr(RC_CONTROL, CH_RESET);
         self.io.stall_us(1000);
         self.wr(RC_CONTROL, 0);

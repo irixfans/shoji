@@ -1,7 +1,7 @@
 // @generated from devices/rex3/registers.toml by defs-gen - do not edit, change the source
 // SPDX-License-Identifier: BSD-3-Clause
 // defs-gen 5
-// input sha256 7ba54c6ee573d96e32054fc5d3a0227ba4f16cf9fe67a4c195d8202f1ea7dea4
+// input sha256 4c32be7ad0b4c6bd91b2de397290ae087bd92f3fa8d87ffdf55949a9dd30d722
 // REX3 raster engine (Indy and Indigo2 graphics)
 #![allow(dead_code)]
 #![allow(clippy::doc_markdown)]
@@ -936,7 +936,7 @@ pub mod zpattern {
     pub const WIDTH: u32 = 32;
     pub const OFFSET: u64 = 0x14;
 }
-/// Background colour. NetBSD stores the glyph background colour index here. (established)
+/// Opaque-pattern colour, labelled AGBR or colour index in the specification's register table (PDF page 21); also the blend destination colour when DRAWM (established)
 pub mod colorback {
     pub const WIDTH: u32 = 32;
     pub const OFFSET: u64 = 0x18;
@@ -1161,42 +1161,42 @@ pub mod xstartendi {
     pub const WIDTH: u32 = 32;
     pub const OFFSET: u64 = 0x158;
 }
-/// Red (or colour-index) colour, full state. Named and placed by Linux alone, whose comment calls the group iterators with full state for a context switc (inferred)
+/// Red or colour-index shade, full state. Printed write and read format o12.11 (overflow bit, 12 integer bits, 11 fraction bits: bit 23, bits 22:11, bits (inferred)
 pub mod colorred {
     pub const WIDTH: u32 = 32;
     pub const OFFSET: u64 = 0x200;
 }
-/// Alpha colour, full state. Named and placed by Linux alone, whose comment calls the group iterators with full state for a context switch. Single source (inferred)
+/// Alpha shade, full state. Printed write and read format o8.11 (overflow bit, 8 integer bits, 11 fraction bits: bit 19, bits 18:11, bits 10:0, inferred) (inferred)
 pub mod coloralpha {
     pub const WIDTH: u32 = 32;
     pub const OFFSET: u64 = 0x204;
 }
-/// Green colour, full state. Named and placed by Linux alone, whose comment calls the group iterators with full state for a context switch. Single source (inferred)
+/// Green shade, full state. Printed write and read format o8.11 (overflow bit, 8 integer bits, 11 fraction bits: bit 19, bits 18:11, bits 10:0, inferred) (inferred)
 pub mod colorgrn {
     pub const WIDTH: u32 = 32;
     pub const OFFSET: u64 = 0x208;
 }
-/// Blue colour, full state. Named and placed by Linux alone, whose comment calls the group iterators with full state for a context switch. Single source; (inferred)
+/// Blue shade, full state. Printed write and read format o8.11 (overflow bit, 8 integer bits, 11 fraction bits: bit 19, bits 18:11, bits 10:0, inferred). (inferred)
 pub mod colorblue {
     pub const WIDTH: u32 = 32;
     pub const OFFSET: u64 = 0x20c;
 }
-/// Red (or colour-index) slope per pixel. Named and placed by Linux alone, whose comment calls the group iterators with full state for a context switch.  (inferred)
+/// Red or colour-index slope per pixel, signed-magnitude write and two's-complement read (the table's types 'sm' and '2c'). A write with 's' set is conve (inferred)
 pub mod slopered {
     pub const WIDTH: u32 = 32;
     pub const OFFSET: u64 = 0x210;
 }
-/// Alpha slope per pixel. Named and placed by Linux alone, whose comment calls the group iterators with full state for a context switch. Single source; t (inferred)
+/// Alpha slope per pixel, signed-magnitude write and two's-complement read (the table's types 'sm' and '2c'). A write with 's' set is converted from sign (inferred)
 pub mod slopealpha {
     pub const WIDTH: u32 = 32;
     pub const OFFSET: u64 = 0x214;
 }
-/// Green slope per pixel. Named and placed by Linux alone, whose comment calls the group iterators with full state for a context switch. Single source; t (inferred)
+/// Green slope per pixel, signed-magnitude write and two's-complement read (the table's types 'sm' and '2c'). A write with 's' set is converted from sign (inferred)
 pub mod slopegrn {
     pub const WIDTH: u32 = 32;
     pub const OFFSET: u64 = 0x218;
 }
-/// Blue slope per pixel. Named and placed by Linux alone, whose comment calls the group iterators with full state for a context switch. Single source; th (inferred)
+/// Blue slope per pixel, signed-magnitude write and two's-complement read (the table's types 'sm' and '2c'). A write with 's' set is converted from signe (inferred)
 pub mod slopeblue {
     pub const WIDTH: u32 = 32;
     pub const OFFSET: u64 = 0x21c;
@@ -1206,17 +1206,17 @@ pub mod wrmask {
     pub const WIDTH: u32 = 32;
     pub const OFFSET: u64 = 0x220;
 }
-/// Packed integer colour. NetBSD stores the glyph foreground colour index here. (established)
+/// Packed BGR or colour-index colour, 24 bits, which zeros the fractions of the shade registers. DRAWMODE1 RGBMODE must be programmed first to set the co (established)
 pub mod colori {
     pub const WIDTH: u32 = 32;
     pub const OFFSET: u64 = 0x224;
 }
-/// Linux declares a colour word here named colorx. Single source; role unknown beyond the name. (inferred)
+/// Colour-index shade written as 12.11, which zeros the overflow bit (specification name COLORX, PDF page 22). (inferred)
 pub mod colorx {
     pub const WIDTH: u32 = 32;
     pub const OFFSET: u64 = 0x228;
 }
-/// Linux declares a second red slope word here. Single source; role unknown beyond the name. (inferred)
+/// Second red slope word; the specification names it SLOPERED1, type sm and 2c, printed write format s(7)13.11, and says it is the same as SLOPERED (PDF  (inferred)
 pub mod slopered1 {
     pub const WIDTH: u32 = 32;
     pub const OFFSET: u64 = 0x22c;
@@ -1530,11 +1530,11 @@ pub mod stall1 {
     pub const WIDTH: u32 = 32;
     pub const OFFSET: u64 = 0x132c;
 }
-/// Configuration register. NetBSD names the offset; the bit groups are Linux's alone, and no reading of any of them exists, so every field is inferred as (inferred)
+/// Configuration: GIO bus width and mode, the two FIFO trigger depths and interrupt selects, the GIO timeout interval, the VRAM refresh count and the fra (established)
 pub mod config {
     pub const WIDTH: u32 = 32;
     pub const OFFSET: u64 = 0x1330;
-    pub mod fbtyp { // bits 20:20, inferred
+    pub mod fbtyp { // bits 20:20, established
         pub const SHIFT: u32 = 20;
         pub const MASK: u32 = 0x1;
         pub const fn get(v: u32) -> u32 {
@@ -1544,7 +1544,7 @@ pub mod config {
             (v & !(MASK << SHIFT)) | ((x & MASK) << SHIFT)
         }
     }
-    pub mod vr { // bits 19:17, inferred
+    pub mod vr { // bits 19:17, established
         pub const SHIFT: u32 = 17;
         pub const MASK: u32 = 0x7;
         pub const fn get(v: u32) -> u32 {
@@ -1554,7 +1554,7 @@ pub mod config {
             (v & !(MASK << SHIFT)) | ((x & MASK) << SHIFT)
         }
     }
-    pub mod to { // bits 16:14, inferred
+    pub mod to { // bits 16:14, established
         pub const SHIFT: u32 = 14;
         pub const MASK: u32 = 0x7;
         pub const fn get(v: u32) -> u32 {
@@ -1564,7 +1564,7 @@ pub mod config {
             (v & !(MASK << SHIFT)) | ((x & MASK) << SHIFT)
         }
     }
-    pub mod gfaint { // bits 13:13, inferred
+    pub mod gfaint { // bits 13:13, established
         pub const SHIFT: u32 = 13;
         pub const MASK: u32 = 0x1;
         pub const fn get(v: u32) -> u32 {
@@ -1574,7 +1574,7 @@ pub mod config {
             (v & !(MASK << SHIFT)) | ((x & MASK) << SHIFT)
         }
     }
-    pub mod gd { // bits 12:8, inferred
+    pub mod gd { // bits 12:8, established
         pub const SHIFT: u32 = 8;
         pub const MASK: u32 = 0x1f;
         pub const fn get(v: u32) -> u32 {
@@ -1584,7 +1584,7 @@ pub mod config {
             (v & !(MASK << SHIFT)) | ((x & MASK) << SHIFT)
         }
     }
-    pub mod bfaint { // bits 7:7, inferred
+    pub mod bfaint { // bits 7:7, established
         pub const SHIFT: u32 = 7;
         pub const MASK: u32 = 0x1;
         pub const fn get(v: u32) -> u32 {
@@ -1594,7 +1594,7 @@ pub mod config {
             (v & !(MASK << SHIFT)) | ((x & MASK) << SHIFT)
         }
     }
-    pub mod bd { // bits 6:3, inferred
+    pub mod bd { // bits 6:3, established
         pub const SHIFT: u32 = 3;
         pub const MASK: u32 = 0xf;
         pub const fn get(v: u32) -> u32 {
@@ -1614,7 +1614,7 @@ pub mod config {
             (v & !(MASK << SHIFT)) | ((x & MASK) << SHIFT)
         }
     }
-    pub mod bwidth { // bits 1:1, inferred
+    pub mod bwidth { // bits 1:1, established
         pub const SHIFT: u32 = 1;
         pub const MASK: u32 = 0x1;
         pub const fn get(v: u32) -> u32 {
@@ -1624,7 +1624,7 @@ pub mod config {
             (v & !(MASK << SHIFT)) | ((x & MASK) << SHIFT)
         }
     }
-    pub mod g32md { // bits 0:0, inferred
+    pub mod g32md { // bits 0:0, established
         pub const SHIFT: u32 = 0;
         pub const MASK: u32 = 0x1;
         pub const fn get(v: u32) -> u32 {
@@ -1639,17 +1639,7 @@ pub mod config {
 pub mod status {
     pub const WIDTH: u32 = 32;
     pub const OFFSET: u64 = 0x1338;
-    pub mod gfirq { // bits 20:20, inferred
-        pub const SHIFT: u32 = 20;
-        pub const MASK: u32 = 0x1;
-        pub const fn get(v: u32) -> u32 {
-            (v >> SHIFT) & MASK
-        }
-        pub const fn set(v: u32, x: u32) -> u32 {
-            (v & !(MASK << SHIFT)) | ((x & MASK) << SHIFT)
-        }
-    }
-    pub mod bfirq { // bits 19:19, inferred
+    pub mod gfirq { // bits 19:19, established
         pub const SHIFT: u32 = 19;
         pub const MASK: u32 = 0x1;
         pub const fn get(v: u32) -> u32 {
@@ -1659,7 +1649,17 @@ pub mod status {
             (v & !(MASK << SHIFT)) | ((x & MASK) << SHIFT)
         }
     }
-    pub mod blevel { // bits 17:13, inferred
+    pub mod bfirq { // bits 18:18, established
+        pub const SHIFT: u32 = 18;
+        pub const MASK: u32 = 0x1;
+        pub const fn get(v: u32) -> u32 {
+            (v >> SHIFT) & MASK
+        }
+        pub const fn set(v: u32, x: u32) -> u32 {
+            (v & !(MASK << SHIFT)) | ((x & MASK) << SHIFT)
+        }
+    }
+    pub mod blevel { // bits 17:13, established
         pub const SHIFT: u32 = 13;
         pub const MASK: u32 = 0x1f;
         pub const fn get(v: u32) -> u32 {
@@ -1679,7 +1679,7 @@ pub mod status {
             (v & !(MASK << SHIFT)) | ((x & MASK) << SHIFT)
         }
     }
-    pub mod vidint { // bits 6:6, inferred
+    pub mod vidint { // bits 6:6, established
         pub const SHIFT: u32 = 6;
         pub const MASK: u32 = 0x1;
         pub const fn get(v: u32) -> u32 {
@@ -1689,7 +1689,7 @@ pub mod status {
             (v & !(MASK << SHIFT)) | ((x & MASK) << SHIFT)
         }
     }
-    pub mod vrint { // bits 5:5, inferred
+    pub mod vrint { // bits 5:5, established
         pub const SHIFT: u32 = 5;
         pub const MASK: u32 = 0x1;
         pub const fn get(v: u32) -> u32 {
@@ -1730,12 +1730,12 @@ pub mod status {
         }
     }
 }
-/// Linux declares a second status word here. Single source; no reading of its bits. MAME's model returns the status word for it, which is a model, not ev (inferred)
+/// USER_STATUS: the STATUS word read without side effects. It has the STATUS layout; a read does not clear the vertical retrace latch or the two FIFO int (established)
 pub mod ustatus {
     pub const WIDTH: u32 = 32;
     pub const OFFSET: u64 = 0x133c;
 }
-/// Linux declares a display-bus reset word here. Single source; no driver writes it. Role inferred from the name only. (inferred)
+/// Display-bus reset. A write resets the display-bus state machine and flushes the back-end FIFO, and the revision 1 errata name it as the recovery from  (established)
 pub mod dcbreset {
     pub const WIDTH: u32 = 32;
     pub const OFFSET: u64 = 0x1340;

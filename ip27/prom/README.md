@@ -201,6 +201,8 @@ around `pinned.txt`: the ranges the PROM reads as data or runs from there before
 the divergence list; `tools/copycheck.py TRACE HYBRID FLASH PACKED.map` checks the RAM copy against the hybrid. A packed free-linked image has been checked only in Unicorn, not yet against stock's slices on QEMU.
 `--layer LAYER.bin` adds the ARC layer for the little-endian hand-over: the record page and layer go into the idle flash in at most eight pieces, a 72-byte table at `0x5b1b8` names them, and the packer stops when the idle flash is too small. `test_ip27pack.py` rebuilds the real free-linked image in Unicorn with a 72,932-byte layer in place and reads the layer back.
 
+`../../tools/pack/ip27dual.py` packs a little-endian half beside this one: its bytes ride the end of the two streams, which this unpacker never decodes, and a record at `0x5b080` locates them; `../../tools/pack/startblock.py` makes the reset vector reach either half's code in either byte order. Both are host-tested on stand-in halves only: the little-endian half image, its monitor and its unpacker do not exist yet, and the monitor alone (268,418 bytes as LZMA) is larger than the idle flash.
+
 ## Status
 
 208 of the 208 functions the stock run executes from reset to the first line of the banner are rebuilt

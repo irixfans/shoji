@@ -2,6 +2,21 @@ name = "origin200-prom-desktop"
 about = """Origin 200 (QEMU origin200 with the node flash replaying its mode word), reached through SGI's stock PROM 6.156 and the chain loader: the PROM boots the shim from a volume header, which installs the dual-order boot block and later clears the mode word's bit 15, and the little-endian stage runs from the node flash and RAM. Uniprocessor kernel, the disk its Setup check (rad4-setup) made with the RAD4 as the display, kept and booted as Setup left it (the disk's key covers this HAL and ioc3kbd.sys; no INSTALLED, no refresh), rad4.sys on a PsiTech RAD4 in slot 5 (its 16 MiB BAR2 reached through a Hub big window and the HAL's wired pair) under framebuf.dll, ioc3kbd on the IOC3. Reaches the logon dialog and the desktop at 1280x1024x32."""
 run = "IP27PROM_PAYLOAD=.../ip27prom.payload.bin tools/bootcheck/boot origin200-prom-desktop"
 
+
+# The PS/2 mouse, as o2-prom-desktop moves it: no move over 100 counts but the first (QEMU keeps what a long move leaves over), which parks the
+# pointer in the top left corner; NT doubles a packet over 6 counts. The pointer ends on the Start button, whose click must open the Start menu
+# (the Setup disk keeps the Welcome box off, so there is no Next Tip). A move inside the taskbar strip cannot be waited for (the screen test
+# leaves it out for the clock), so the last one starts above it. The shots keep the names the O2 checks give them.
+[click]
+after = "desktop"
+moves = [[-600, -600], [10, 0], [0, 100], [0, 100], [0, 100], [0, 100], [0, 52], [0, 52]]
+
+# the Start menu opens above the button
+[[differs]]
+a = "next-tip-before"
+b = "next-tip-after"
+crop = [0, 600, 260, 396]
+
 [[marker]]
 re = 'shim: stub staged in the flash tail'
 

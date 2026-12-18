@@ -1,6 +1,20 @@
 name = "onyx2-kona-desktop"
 about = """One-node Onyx2 (QEMU onyx2, rack topology, one node) with the InfiniteReality pipe the machine fits (QEMU sgi-kona, product ir3) in XIO slot 3 and no VGA card. The stage finds the pipe's widget, attaches to it (the byte-lane probe, the XG attach sequence and a map RAM test of its first 4096 entries) and describes it in a display controller node; kona.sys attaches again from that node, answers the mode requests and clears the screen; kona.dll, in framebuf.dll's place, draws from a cached mirror of the screen through the pipe's command FIFO, since the pipe has no host-addressable pixels. No firmware is loaded into the pipe and no start-up sequence is sent: the model draws from its power-up state, which proves nothing about a pipe. The window is reached through the KX window, as the HAL and the stage reach every device. The first logon shows the 1280 x 1024 x 32 desktop. Boots the disk onyx2-setup made, with kona.sys and kona.dll as the display Setup installed, as Setup left it; the first run makes that disk. Refused until onyx2-setup's answer set and check file exist."""
 run = "tools/bootcheck/boot onyx2-kona-desktop"
+
+# The PS/2 mouse, as o2-prom-desktop moves it: no move over 100 counts but the first (QEMU keeps what a long move leaves over), which parks the
+# pointer in the top left corner; NT doubles a packet over 6 counts. The pointer ends on the Welcome box's Close button, whose click must remove
+# the box (onyx2-setup's answer set keeps the box on, and Explorer starts the facts batch only after it closes). No Next Tip button on this box.
+[click]
+after = "welcome"
+moves = [[-600, -600], [100, 0], [100, 0], [100, 0], [100, 0], [0, 100], [0, 100], [0, 56]]
+
+# the box is gone after the click
+[[differs]]
+a = "next-tip-before"
+b = "next-tip-after"
+crop = [397, 326, 486, 343]
+
 [[marker]]
 re = 'board Origin 2000 \(IP27\)'
 
@@ -44,3 +58,9 @@ sha256 = "395b7826dfa144fd467ef764dd1e36fbeb36130690a04df00bcfeb1937749cdf"
 [begin_logon]
 crop = [480, 302, 320, 116]
 sha256 = "54e9ac4a3617d203b62ddc1d7cb05288e8b787cd382e1269156878be158c0890"
+
+# the first-logon Welcome box with its title bar active; identical on the Setup disk's own logon and on the desktop check's
+[[proof]]
+name = "welcome"
+crop = [397, 326, 486, 62]
+sha256 = "4bfbfae44d0388453cfe629d02d7d68f8d5dbd703a2451bbc4fe9492c1d985b4"

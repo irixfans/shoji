@@ -8,7 +8,7 @@ description = "VideoPort miniport (crime.sys) for the O2's CRM graphics: sets GB
 crate-type = ["rlib"]
 
 [features]
-# answers `IOCTL_SAY`, the display driver's console line for the bench checks; a ship miniport does not
+# answers `IOCTL_SAY` (the display driver's console line) and `IOCTL_PROBE` (the byte-rule probe) for the bench checks; a ship miniport answers neither
 test-hooks = []
 
 [dependencies]

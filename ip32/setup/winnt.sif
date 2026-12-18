@@ -41,7 +41,7 @@ VRefresh = 60
 AutoConfirm = 1
 
 ; The MACE Ethernet from $OEM$\NET\MACENET; no NetworkAddress, the driver reads the machine's own (the PROM's eaddr, or the node's resource block).
-; Key names follow KB Q155197; no MIPS Setup run has bound an NDIS miniport from this yet.
+; Key names follow KB Q155197. This section bound macenet to TCP/IP on the o2-setup disk (o2-net, 2026-12-11).
 [Network]
 InstallAdapters = MaceAdapters
 InstallProtocols = ProtocolsSection

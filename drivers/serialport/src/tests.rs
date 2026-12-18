@@ -31,7 +31,7 @@ std::thread_local! {
     static DLAB: Cell<bool> = const { Cell::new(false) };
     static SENT: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
     /// Loops every byte put back into the first port's receiver, as a UART in loopback does.
-    static ECHO: Cell<bool> = const { Cell::new(false) };
+    pub(crate) static ECHO: Cell<bool> = const { Cell::new(false) };
     /// The most bytes put between two LSR reads, and the run in progress.
     static MAX_RUN: Cell<usize> = const { Cell::new(0) };
     static RUN: Cell<usize> = const { Cell::new(0) };
@@ -123,6 +123,7 @@ impl Chip for Mock {
     const DEVICE_BASE: &'static str = "Serial";
     const PORTS: usize = 2;
     const INTERRUPTS: bool = true;
+    const RECORD: bool = true;
     const BANNER: &'static str = "";
     const SCREEN: bool = false;
     unsafe fn locate(port: usize) -> Result<PortNode, NtStatus> {

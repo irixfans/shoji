@@ -3,7 +3,8 @@
 //! the disk image. LEFT and RIGHT are decimal, 0 to 65535.
 //!
 //! `audiotool rec RATE` records about three seconds of 16-bit stereo from the first wave-in device through winmm and writes `D:\rec.wav`, with what each
-//! call answered in `D:\audiorec.txt`.
+//! call answered in `D:\audiorec.txt`. `audiotool rec RATE play` is the same run for a recording made while the guest plays (the caller starts the
+//! playback first): `D:\recplay.wav` and `D:\audiorecplay.txt`.
 #![no_std]
 #![no_builtins]
 
@@ -30,6 +31,12 @@ extern "system" {
     fn mixerGetControlDetailsW(h: Handle, d: *mut Details, flags: u32) -> u32;
     fn mixerSetControlDetails(h: Handle, d: *mut Details, flags: u32) -> u32;
     fn waveOutGetNumDevs() -> u32;
+    fn waveOutOpen(h: *mut Handle, id: u32, format: *const u8, callback: u32, instance: u32, flags: u32) -> u32;
+    fn waveOutPrepareHeader(h: Handle, hdr: *mut WaveHdr, size: u32) -> u32;
+    fn waveOutUnprepareHeader(h: Handle, hdr: *mut WaveHdr, size: u32) -> u32;
+    fn waveOutWrite(h: Handle, hdr: *mut WaveHdr, size: u32) -> u32;
+    fn waveOutReset(h: Handle) -> u32;
+    fn waveOutClose(h: Handle) -> u32;
     fn waveInGetNumDevs() -> u32;
     fn waveInOpen(h: *mut Handle, id: u32, format: *const u8, callback: u32, instance: u32, flags: u32) -> u32;
     fn waveInPrepareHeader(h: Handle, hdr: *mut WaveHdr, size: u32) -> u32;
@@ -61,6 +68,9 @@ struct WaveHdr {
 const WHDR_DONE: u32 = 1;
 const BUFFERS: usize = 16;
 const BUFFER_BYTES: u32 = 16384;
+/// The tone `rec ... play` plays while it records: 48 kHz stereo, `PLAY_BUFFERS` of `PLAY_BYTES` queued and each queued again as it finishes.
+const PLAY_BUFFERS: usize = 8;
+const PLAY_BYTES: u32 = 65536;
 const MEM_COMMIT_RESERVE: u32 = 0x3000;
 const PAGE_READWRITE: u32 = 4;
 
@@ -195,7 +205,44 @@ unsafe fn mix(log: &mut Log, left: u32, right: u32) {
     mixerClose(hmx);
 }
 
-unsafe fn rec(log: &mut Log, rate: u32) {
+/// Opens the wave-out device at 48 kHz stereo 16-bit and queues a 1 kHz square wave, for a recording made while the guest plays.
+unsafe fn start_play(log: &mut Log) -> Option<(Handle, *mut WaveHdr)> {
+    let mut fmt = [0u8; 18];
+    fmt[0..2].copy_from_slice(&1u16.to_le_bytes());
+    fmt[2..4].copy_from_slice(&2u16.to_le_bytes());
+    fmt[4..8].copy_from_slice(&48000u32.to_le_bytes());
+    fmt[8..12].copy_from_slice(&(48000u32 * 4).to_le_bytes());
+    fmt[12..14].copy_from_slice(&4u16.to_le_bytes());
+    fmt[14..16].copy_from_slice(&16u16.to_le_bytes());
+    let mut h: Handle = null_mut();
+    let rc = waveOutOpen(&mut h, 0, fmt.as_ptr(), 0, 0, 0);
+    log.s("waveOutOpen ").hex(rc).s("\r\n");
+    let mem = VirtualAlloc(null_mut(), PLAY_BUFFERS as u32 * PLAY_BYTES, MEM_COMMIT_RESERVE, PAGE_READWRITE) as *mut i16;
+    let hdrs = VirtualAlloc(null_mut(), 4096, MEM_COMMIT_RESERVE, PAGE_READWRITE) as *mut WaveHdr;
+    if rc != 0 || mem.is_null() || hdrs.is_null() {
+        return None;
+    }
+    for i in 0..PLAY_BUFFERS * PLAY_BYTES as usize / 4 {
+        let v = if i % 48 < 24 { 8192 } else { -8192 };
+        *mem.add(2 * i) = v;
+        *mem.add(2 * i + 1) = v;
+    }
+    let size = core::mem::size_of::<WaveHdr>() as u32;
+    for i in 0..PLAY_BUFFERS {
+        let hd = hdrs.add(i);
+        (*hd).data = mem.cast::<u8>().add(i * PLAY_BYTES as usize);
+        (*hd).length = PLAY_BYTES;
+        (*hd).flags = 0;
+        let rc = waveOutPrepareHeader(h, hd, size);
+        let rc2 = waveOutWrite(h, hd, size);
+        if rc != 0 || rc2 != 0 {
+            log.s("play buffer ").hex(i as u32).s(" prepare ").hex(rc).s(" write ").hex(rc2).s("\r\n");
+        }
+    }
+    Some((h, hdrs))
+}
+
+unsafe fn rec(log: &mut Log, rate: u32, wav: &[u8], play: bool) {
     log.s("wave in devices ").hex(waveInGetNumDevs()).s("\r\n");
     let mut fmt = [0u8; 18];
     fmt[0..2].copy_from_slice(&1u16.to_le_bytes());
@@ -229,6 +276,7 @@ unsafe fn rec(log: &mut Log, rate: u32) {
             log.s("buffer ").hex(i as u32).s(" prepare ").hex(rc).s(" add ").hex(rc2).s("\r\n");
         }
     }
+    let out = if play { start_play(log) } else { None };
     let rc = waveInStart(h);
     log.s("waveInStart ").hex(rc).s("\r\n");
     // everything in the queue is full about three seconds after the start; give a slow host a minute
@@ -237,6 +285,15 @@ unsafe fn rec(log: &mut Log, rate: u32) {
         let done = (0..BUFFERS).filter(|&i| core::ptr::read_volatile(&(*hdrs.add(i)).flags) & WHDR_DONE != 0).count();
         if done == BUFFERS || GetTickCount().wrapping_sub(t0) > 120_000 {
             break;
+        }
+        // the output keeps playing for as long as the recording runs
+        if let Some((ho, hp)) = out {
+            for i in 0..PLAY_BUFFERS {
+                let hd = hp.add(i);
+                if core::ptr::read_volatile(&(*hd).flags) & WHDR_DONE != 0 {
+                    waveOutWrite(ho, hd, core::mem::size_of::<WaveHdr>() as u32);
+                }
+            }
         }
         Sleep(100);
     }
@@ -258,7 +315,7 @@ unsafe fn rec(log: &mut Log, rate: u32) {
     head[20..36].copy_from_slice(&fmt[..16]);
     head[36..40].copy_from_slice(b"data");
     head[40..44].copy_from_slice(&total.to_le_bytes());
-    let h2 = CreateFileA(b"D:\\rec.wav\0".as_ptr(), GENERIC_WRITE, 0, null_mut(), CREATE_ALWAYS, 0, null_mut());
+    let h2 = CreateFileA(wav.as_ptr(), GENERIC_WRITE, 0, null_mut(), CREATE_ALWAYS, 0, null_mut());
     if h2 as isize != -1 {
         let mut w = 0u32;
         WriteFile(h2, head.as_ptr(), 44, &mut w, null_mut());
@@ -275,6 +332,14 @@ unsafe fn rec(log: &mut Log, rate: u32) {
     }
     let rc = waveInClose(h);
     log.s("waveInClose ").hex(rc).s("\r\n");
+    if let Some((ho, hp)) = out {
+        waveOutReset(ho);
+        for i in 0..PLAY_BUFFERS {
+            waveOutUnprepareHeader(ho, hp.add(i), size);
+        }
+        let rc = waveOutClose(ho);
+        log.s("waveOutClose ").hex(rc).s("\r\n");
+    }
 }
 
 #[no_mangle]
@@ -286,10 +351,11 @@ pub unsafe extern "C" fn start() -> ! {
     if n >= 4 && a[1][..3] == *b"mix" {
         mix(&mut log, number(&a[2]), number(&a[3]));
     } else if n >= 3 && a[1][..3] == *b"rec" {
-        name = b"D:\\audiorec.txt\0";
-        rec(&mut log, number(&a[2]));
+        let play = n >= 4 && a[3][0] == b'p';
+        name = if play { b"D:\\audiorecplay.txt\0" } else { b"D:\\audiorec.txt\0" };
+        rec(&mut log, number(&a[2]), if play { b"D:\\recplay.wav\0" } else { b"D:\\rec.wav\0" }, play);
     } else {
-        log.s("usage: audiotool mix LEFT RIGHT | rec RATE\r\n");
+        log.s("usage: audiotool mix LEFT RIGHT | rec RATE [play]\r\n");
     }
     log.flush(name);
     ExitProcess(0)

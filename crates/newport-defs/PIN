@@ -1,5 +1,5 @@
 # Copied unchanged from newport, generated/rust/src/<file>. Move the commit with `tools/defs-pin/defs-pin update`.
 repo newport
-commit 85d42ef73ceec60033817f1e862eeecdfc01f201
-sha256 f59ac9ca018ae4b312b22fa9cf53535b0ba6a5ebcac008b99c75d7cb284cb985 rex1.rs
-sha256 1484e5412e32fa1071c04fdb992f17dbb8c160f9da8995d41c3a44e9f1ce12dd rex3.rs
+commit 5d07b57807f3b6d67403b25ea15b57162f853e02
+sha256 e6467bae35c1a1e992747cb66ed2d40dda9fd7520c9856dfe57744e31f39ed74 rex1.rs
+sha256 6fe858ffccf328e984afcd820a093778de5fff80d81b02d13ca2ece27286808e rex3.rs

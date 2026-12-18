@@ -553,6 +553,8 @@ def facts_script(check: dict, out: str, ext: str, image: str, blind: bool = Fals
     if click:
         steps += [f"gate {gates[click['after']]} 600"] + [f"move {dx} {dy} 300" for dx, dy in click["moves"]]
         steps += [f"shot {out}/next-tip-before.{ext}", "click", "change 300", f"shot {out}/next-tip-after.{ext}"]
+        # Explorer starts the Run values (the facts batch) only after the Welcome box closes; the second Esc covers a dropped first one
+        steps += ["key esc", "wait 4", "key esc"]
     steps.append(f"facts {image} {BLIND_FACTS_SECONDS if blind else seconds}" + (" blind" if blind else ""))
     return "|".join(steps)
 
@@ -1224,6 +1226,7 @@ def main() -> int:
     rc = sub.add_parser("record", help="compare a WAV the guest recorded with the [record] table's signal")
     rc.add_argument("check", type=pathlib.Path)
     rc.add_argument("recording", type=pathlib.Path)
+    rc.add_argument("--table", default="record", choices=("record", "record_play"), help="the table whose bounds apply: `record_play` for a recording made while the guest plays")
     au = sub.add_parser("audio", help="compare a WAV the emulator captured with the [audio] table's signal")
     au.add_argument("check", type=pathlib.Path)
     au.add_argument("capture", type=pathlib.Path)
@@ -1319,10 +1322,11 @@ def main() -> int:
         a.out.write_bytes(wav_bytes(left, right, check["record"]["rate"]))
         return 0
     if a.cmd == "record":
-        problems, report = record_problems(check["record"], a.recording.read_bytes())
+        problems, report = record_problems(check[a.table], a.recording.read_bytes())
+        tag = a.table.replace("_", "-")
         for line in report + problems:
-            print(f"bootcheck: {check['name']}: record: {line}")
-        print(f"bootcheck: {check['name']}: record: {'FAILED' if problems else 'ok'}")
+            print(f"bootcheck: {check['name']}: {tag}: {line}")
+        print(f"bootcheck: {check['name']}: {tag}: {'FAILED' if problems else 'ok'}")
         return 1 if problems else 0
     if a.cmd in ("audio", "audio-dump"):
         if a.cmd == "audio":

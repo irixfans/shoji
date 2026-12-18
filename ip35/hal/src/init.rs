@@ -13,6 +13,8 @@ pub const MISMATCHED_HAL: u32 = 0x79;
 /// TLB entries of the R14000 and R16000 (the kernel seeds 48 on its generic R4000 path, which
 /// their processor id selects; the R10000's own path sets 64).
 pub const TB_ENTRIES: u32 = 64;
+/// What the kernel's early flush covers on that path, before the count above is set.
+pub const KERNEL_FLUSHED_TB_ENTRIES: u32 = 48;
 pub const PROCESS_IDS: u32 = 256;
 /// `KeSetTimeIncrement(max, min)` in 100 ns units, as the shipped HALs.
 pub const TIME_INCREMENT_MIN: u32 = 10_000;
@@ -149,12 +151,21 @@ pub fn secondary<B: Backend>(b: &mut B) {
     b.set_frame_mask(FRAME_MASK);
 }
 
+/// A node reset keeps the TLB, so entries 48..63 still map the previous boot's pages: the kernel flushed only the 48 it assumed, and a
+/// stale pair over a page-table page misdirects the system PTE free list's writes. Each gets its own invalid KSEG0 page.
+fn invalidate_unflushed_entries<B: Backend>(b: &mut B) {
+    for i in KERNEL_FLUSHED_TB_ENTRIES..TB_ENTRIES {
+        b.tlb_write_indexed(i, cache::KSEG0 | i << 13, 0, 0);
+    }
+}
+
 pub fn phase0<B: Backend, K: Kernel>(b: &mut B, k: &mut K, p: &Platform) -> Result<Phase0, BugCheck> {
     let major = k.prcb_major_version();
     if major != 1 {
         return Err(BugCheck { code: MISMATCHED_HAL, a: 1, b: major as u32 });
     }
     k.set_tb_entries(TB_ENTRIES);
+    invalidate_unflushed_entries(b);
     k.set_process_ids(PROCESS_IDS);
     b.set_frame_mask(FRAME_MASK);
     k.install_irql_tables(irq::irql_mask(), irq::irql_table());
@@ -400,6 +411,19 @@ mod tests {
         let e = phase0(&mut r, &mut k, &Platform::ORIGIN300).err().unwrap();
         assert_eq!(e, BugCheck { code: 0x79, a: 1, b: 2 });
         assert!(k.log.is_empty() && r.ops.is_empty());
+    }
+
+    #[test]
+    fn phase_0_invalidates_the_entries_the_kernel_did_not_flush() {
+        let mut r = machine();
+        phase0(&mut r, &mut Kern { major: 1, ..Default::default() }, &Platform::ORIGIN300).ok().unwrap();
+        let w = r.tlb_writes();
+        let idx: Vec<u32> = w.iter().map(|t| t.0).collect();
+        assert_eq!(idx, (KERNEL_FLUSHED_TB_ENTRIES..TB_ENTRIES).collect::<Vec<_>>(), "only the tail the kernel never reaches");
+        assert!(w.iter().all(|&(_, hi, lo0, lo1)| hi >= 0x8000_0000 && lo0 & 2 == 0 && lo1 & 2 == 0), "invalid, in KSEG0");
+        let mut his: Vec<u32> = w.iter().map(|t| t.1).collect();
+        his.dedup();
+        assert_eq!(his.len(), w.len(), "no two entries share a virtual page");
     }
 
     #[test]

@@ -234,11 +234,10 @@ unsafe extern "C" fn dpc(_d: *mut c_void, _ctx: *mut c_void, _a: *mut c_void, _b
     } else {
         locked(|pl| pl.pump());
     }
-    if locked(|pl| pl.audio.rec_faulted()) {
-        say(NAME, "memory error on the capture channel, stream reset");
-        locked(|pl| recorder().reset(&mut pl.audio));
-    } else {
-        locked(|pl| recorder().pump(&mut pl.audio));
+    let before = locked(|_| recorder().overruns());
+    locked(|pl| recorder().service(&mut pl.audio));
+    if locked(|_| recorder().overruns()) != before {
+        say(NAME, "capture FIFO overflow, channel reset and restarted");
     }
     complete_done();
     complete_recorded();

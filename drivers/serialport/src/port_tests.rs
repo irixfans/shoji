@@ -456,6 +456,8 @@ std::thread_local! {
     static TAKEN: RefCell<Vec<&'static str>> = const { RefCell::new(Vec::new()) };
     static LINKS: RefCell<Vec<(std::string::String, std::string::String)>> = const { RefCell::new(Vec::new()) };
     static SERIALCOMM: RefCell<Vec<(std::string::String, std::string::String)>> = const { RefCell::new(Vec::new()) };
+    /// Every other registry write: relative-to, type, path, value name and text.
+    pub(crate) static REGISTRY: RefCell<Vec<(u32, u32, std::string::String, std::string::String, std::string::String)>> = const { RefCell::new(Vec::new()) };
     static TIMER_CTX: RefCell<Vec<*mut c_void>> = const { RefCell::new(Vec::new()) };
     /// Device creation fails with `UNSUCCESSFUL` once this many have been made.
     static MAKE_LIMIT: Cell<usize> = const { Cell::new(usize::MAX) };
@@ -509,8 +511,15 @@ extern "C" fn IoCreateSymbolicLink(link: *const UnicodeString, target: *const Un
     SUCCESS
 }
 #[no_mangle]
-extern "C" fn RtlWriteRegistryValue(_rel: u32, _path: *const u16, name: *const u16, _ty: u32, data: *const c_void, _len: u32) -> NtStatus {
-    SERIALCOMM.with_borrow_mut(|s| s.push((wide(name), wide(data.cast()))));
+extern "C" fn RtlWriteRegistryValue(rel: u32, path: *const u16, name: *const u16, ty: u32, data: *const c_void, len: u32) -> NtStatus {
+    let (path, name, value) = (wide(path), wide(name), wide(data.cast()));
+    if path == "SERIALCOMM" {
+        SERIALCOMM.with_borrow_mut(|s| s.push((name, value)));
+    } else {
+        // a value is its UTF-16 text and a NUL
+        assert_eq!(len as usize, 2 * (value.len() + 1));
+        REGISTRY.with_borrow_mut(|r| r.push((rel, ty, path, name, value)));
+    }
     SUCCESS
 }
 #[no_mangle]

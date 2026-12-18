@@ -1,5 +1,5 @@
 //! The os_type check of the Indy's ship build (feature `os-type`, docs/designs/os-type.md); the logic comes first, for host tests, the board after `---- the board`.
-//! Not hooked in: no little-endian Indy PROM exists and the stock reset routine flips a little-endian start back. The Indigo2's EEPROM table is not covered.
+//! Not hooked in: the little-endian build's reset path does not call it and the stock reset routine flips a little-endian start back. The Indigo2's EEPROM table is not covered.
 #![allow(dead_code)]
 
 /// The os_type byte in the 256-byte settings table: `0` is irix, `1` is nt, anything else reads as irix. The table lists

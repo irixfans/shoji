@@ -22,7 +22,7 @@ The x86 NT 4.0 image is the same crate built through the staticlib wrapper [`dri
 
 **Rates.** Boards 12 and 7 play every exact division of the clock masters from 8 to 48 kHz. Board 13's AES3 output is only known to run at 44.1 kHz, so it advertises and accepts that rate alone: any other format query fails with `STATUS_NOT_SUPPORTED`, which `rad1.dll` turns into `WAVERR_BADFORMAT` so winmm's wave mapper converts. `DriverEntry`'s registry path goes to `HalAssignSlotResources`, which the x86 HAL requires.
 
-**Not done:** MIDI and the PCI board's ADAT output and AES3 input. The boot checks that skip the applet get the service key from `ip27/guest/bigdisk.sh` (`AUDIO_SYS`, with `AUDIO_SVC=rad1`) and the `Drivers32` values from its `AUDIO_DLL`.
+**Not done:** MIDI and the PCI board's ADAT output and AES3 input. The boot checks that skip the applet get the files, the service key and the `Drivers32` values from Setup, which runs [`unattend.inf`](unattend.inf) from `cmdlines.txt`.
 
 **Unsure.** What a little-endian CPU's DMA looks like to a real RAD1 (the driver probes it at load and logs the result), the ring length the analog engine takes, whether a real x86 NT 4.0 HAL ever returns 0 for slot 0 of an existing bus (the bus scan ends there; the NT 4.0 DDK is not in the Library, so this is unverified), and everything else the [crate README](../../crates/rad1/README.md) marks. The Octane is emulator-only for NT ([D-0013](../../docs/decisions/D-0013-octane-emulator-only.md)), so this is a test of the driver against QEMU's model; the MediaIO is a real product path, tested the same way.
 

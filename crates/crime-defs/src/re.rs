@@ -1,7 +1,7 @@
 // @generated from devices/re/registers.toml by defs-gen - do not edit, change the source
 // SPDX-License-Identifier: BSD-3-Clause
 // defs-gen 5
-// input sha256 24f78975fbed450c80cd7d08d66ccdcbc9f99f8f6f97ff76b677f1918862fe02
+// input sha256 9e24b409e1412538d3e4845ba812b8e1692d4bf4f986caebb801999a26a4d555
 // O2 CRIME rendering engine: interface buffer, linear TLBs and clip state
 #![allow(dead_code)]
 #![allow(clippy::doc_markdown)]
@@ -92,7 +92,7 @@ pub mod tlb_fb_c {
     pub const COUNT: u32 = 64;
     pub const STRIDE: u64 = 8;
 }
-/// Texture translation entries name 64 KiB tiles (established, [spec] PDF 164, Table 7-2). (established)
+/// Texture translation entries name 64 KiB tiles (established, [spec] PDF 164, Table 7-2). NetBSD (07004b2a9dac23a1cdd33b76dc45b65be56c6f1f, sys/arch/sgi (established)
 pub mod tlb_tex {
     pub const WIDTH: u32 = 64;
     pub const OFFSET: u64 = 0x1600;
@@ -319,7 +319,7 @@ pub mod drawmode {
             (v & !(MASK << SHIFT)) | ((x & MASK) << SHIFT)
         }
     }
-    pub mod logic_op { // bits 9:9, established
+    pub mod logic_op { // bits 9:9, inferred
         pub const SHIFT: u32 = 9;
         pub const MASK: u32 = 0x1;
         pub const fn get(v: u32) -> u32 {
@@ -329,7 +329,7 @@ pub mod drawmode {
             (v & !(MASK << SHIFT)) | ((x & MASK) << SHIFT)
         }
     }
-    pub mod dither { // bits 8:8, established
+    pub mod dither { // bits 8:8, inferred
         pub const SHIFT: u32 = 8;
         pub const MASK: u32 = 0x1;
         pub const fn get(v: u32) -> u32 {
@@ -660,7 +660,7 @@ pub mod xfer_src_addr {
     pub const WIDTH: u32 = 32;
     pub const OFFSET: u64 = 0x20a0;
 }
-/// (established)
+/// The specification's register table (Table 7-3, [spec] PDF 166) has no row at this offset. The public NetBSD framebuffer driver names it the transfer s (software expectation)
 pub mod xfer_src_stride {
     pub const WIDTH: u32 = 32;
     pub const OFFSET: u64 = 0x20a4;

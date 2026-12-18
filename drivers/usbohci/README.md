@@ -42,6 +42,8 @@ that routine acknowledges WDH, reads the pipes and unmasks. Only WDH is enabled:
 is found by the timer. A line of 0 or 0xff, no vector or a failed connect leaves the port on the 15 ms timer, which
 runs as the repeat clock and the net for a lost interrupt either way.
 
+**PCI-X.** A PIC head in PCI-X mode has no 32-bit direct DMA window and OpenHCI takes 32-bit pointers (`chips` `devices/pic/facts-outside-census.md`, established for IRIX, software expectation for the window). The mode is widget status bit 33, which the HAL sees and a driver does not, so the driver refuses any OpenHCI function that lists a PCI-X capability (id 7) in its capability list, says how many, and binds the rest. Unknown: whether any OpenHCI part carries the capability on a conventional head, which this would refuse too.
+
 **Several controllers.** Only the first started controller's Interrupt Line is connected; a controller on another line is not
 unmasked and is read by the 15 ms timer (a second line would need a second connect in `ps2port`, unknown whether the Onyx 350 uses
 INTA and INTB separately). Where the card sits (head, device) and which port holds the keyboard are unknown, so every function

@@ -54,6 +54,15 @@ mod tests {
     }
 
     #[test]
+    fn the_banner_goes_to_the_serial_channel_and_not_the_display() {
+        let src = include_str!("exports.rs");
+        let from = src.find("banner::format(&ph.banner)").unwrap();
+        let sent = &src[from..from + src[from..].find("KdComPortInUse").unwrap()];
+        assert!(sent.contains("ioc::scc_put("));
+        assert!(!sent.contains("console"), "the banner is written to the display console");
+    }
+
+    #[test]
     fn the_beep_is_probed_and_refused_off_the_indigo2() {
         let src = include_str!("exports.rs");
         assert!(src.contains("if board_now() != Board::Indigo2 {\n        return FALSE;"));

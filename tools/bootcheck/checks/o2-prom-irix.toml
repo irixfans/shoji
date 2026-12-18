@@ -1,0 +1,22 @@
+name = "o2-prom-irix"
+about = """The O2's dual-order PROM with os_type=irix lands in IRIX: a big-endian module the harness sets (an approximation), AutoLoad=No, and the published O2 IRIX 6.5.30 image `o2-uber-1ee192e6` (IRIX_DISKS, see tools/bootcheck/irix-disk.sh) attached behind a snapshot overlay, so the image is never written on the onboard SCSI bus at id 1. The command monitor boots `dksc(0,1,0)/unix` and the check waits for the login prompt. No NT disk. This is the IRIX half of the switch (os_type=irix and the module agree, so no notice); the way back to NT is not in it. Not run."""
+run = "PROM_UNPACK=... IRIX_DISKS=... tools/bootcheck/boot o2-prom-irix"
+
+[[marker]]
+re = 'Running power-on diagnostics'
+
+[[marker]]
+re = 'System Maintenance Menu'
+
+[[marker]]
+re = 'Command Monitor\.'
+
+[[marker]]
+re = 'IRIX Release 6\.5'
+
+[[marker]]
+re = 'login:'
+
+# os_type and the module agree: no notice
+[[absent]]
+re = 'os_type is "'

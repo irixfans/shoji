@@ -24,6 +24,8 @@ struct Fake {
     /// The capture channel's two pointers, in blocks: the chip owns the write pointer and software the read pointer.
     rec_rp: u32,
     rec_wp: u32,
+    /// The capture FIFO has overflowed: ISA status bit 3 reads set and DMA is stopped until the channel is reset.
+    rec_overflow: bool,
 }
 
 impl Fake {
@@ -47,6 +49,7 @@ impl Fake {
             stuck_init: false,
             rec_rp: 0,
             rec_wp: 0,
+            rec_overflow: false,
         }
     }
 
@@ -88,6 +91,7 @@ impl Io for Fake {
                 self.codec[(cc >> 17) as usize & 31] as u64
             }
             CH_DEPTH => ((self.depth() << 5) as u64) & 0xfe0,
+            ISA_STATUS => self.reg(r) | if self.rec_overflow { ST_REC_ERROR } else { 0 },
             RC_DEPTH => (((self.rec_wp + BLOCKS - self.rec_rp) % BLOCKS << 5) as u64) & 0xfe0,
             _ => self.reg(r),
         };
@@ -133,6 +137,7 @@ impl Io for Fake {
                 if v & CH_RESET != 0 {
                     self.rec_rp = 0;
                     self.rec_wp = 0;
+                    self.rec_overflow = false;
                 }
                 self.regs.insert(r, v);
             }
@@ -541,4 +546,41 @@ fn the_capture_interrupt_is_the_input_threshold_or_its_memory_error_in_the_isa_s
     assert!(pl.audio.rec_isr_pending());
     pl.audio.bus().regs.insert(ISA_STATUS, 1 << 3);
     assert!(pl.audio.rec_isr_pending() && pl.audio.rec_faulted());
+}
+
+#[test]
+fn a_capture_overflow_is_cleared_by_a_channel_reset_and_the_recording_goes_on() {
+    let (mut pl, p, mut r) = recorder();
+    let (mut a, mut b) = (vec![0u8; 400], vec![0u8; 400]);
+    assert!(unsafe { r.submit(1, a.as_mut_ptr(), 400) });
+    assert!(unsafe { r.submit(2, b.as_mut_ptr(), 400) });
+    r.start(&mut pl.audio);
+    capture(&mut pl, p, 10, sig, 0);
+    pl.audio.bus().rec_overflow = true;
+    r.service(&mut pl.audio);
+    assert_eq!(r.overruns(), 1);
+    assert!(r.is_started(), "the capture is running again");
+    assert!(!pl.audio.rec_faulted(), "the channel reset cleared the cause");
+    assert_eq!(pl.audio.bus().reg(RC_CONTROL), CH_DMA | 2 << 5, "DMA on, half-full interrupt armed");
+    assert_eq!(r.take_done(), None, "the buffers stay queued");
+    // the chip starts again at block 0 and the buffer in hand takes the frames after the gap
+    capture(&mut pl, p, 15, sig, 1000);
+    r.service(&mut pl.audio);
+    assert_eq!(r.take_done().map(|d| (d.tag, d.bytes)), Some((1, 400)));
+    let at = |v: &Vec<u8>, i: usize| (i16::from_le_bytes([v[4 * i], v[4 * i + 1]]), i16::from_le_bytes([v[4 * i + 2], v[4 * i + 3]]));
+    for i in 0..40 {
+        assert_eq!(at(&a, i), sig(i as u64), "frame {i} before the overflow");
+    }
+    for i in 40..100 {
+        assert_eq!(at(&a, i), sig(1000 + i as u64 - 40), "frame {i} after it");
+    }
+    assert_eq!(r.overruns(), 1);
+}
+
+#[test]
+fn a_capture_overflow_with_no_capture_running_changes_nothing() {
+    let (mut pl, _, mut r) = recorder();
+    pl.audio.bus().rec_overflow = true;
+    r.service(&mut pl.audio);
+    assert_eq!((r.overruns(), r.is_started()), (0, false));
 }

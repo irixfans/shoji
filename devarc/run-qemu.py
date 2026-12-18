@@ -316,7 +316,7 @@ def drain(conn):
 
 
 def prelude(conn, log, steps, mon, stage_path=None, board="ip35prom"):
-    """The chain loader's PROM dialogue: wait for console text, type lines, and (`gate:X+Y+W+H+SHA`, `key:NAME`) log on to NT between menus."""
+    """The chain loader's PROM dialogue: wait for console text, type lines, and (`gate:X+Y+W+H+SHA`, `key:NAME`) log on to NT between menus; `reset` resets the machine."""
     stage = None
     for step in steps.split(";"):
         kind, _, arg = step.partition(":")
@@ -336,6 +336,9 @@ def prelude(conn, log, steps, mon, stage_path=None, board="ip35prom"):
                 raise SystemExit(f"run-qemu: the screen never showed {arg!r}")
         elif kind == "key":
             monitor(mon, "sendkey " + arg)
+        elif kind == "reset":
+            # leaves an IRIX guest for the PROM's menu without waiting for its shutdown
+            monitor(mon, "system_reset")
         elif kind == "expect":
             text, _, nth = arg.partition("#")  # TEXT#N waits for the Nth occurrence
             end = time.time() + float(os.environ.get("EXPECT_SECS", "600"))

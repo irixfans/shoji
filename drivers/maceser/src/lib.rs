@@ -27,6 +27,7 @@ impl Chip for Mace {
     // Serial is a Start=2 service: it loads after Win32, so no text on the HAL console.
     const SCREEN: bool = false;
     const INTERRUPTS: bool = true;
+    const RECORD: bool = true;
 
     unsafe fn map() -> Result<*mut u8, NtStatus> {
         let p = MmMapIoSpace(dev::UART1 as i64, MAP_LEN, 0).cast::<u8>();

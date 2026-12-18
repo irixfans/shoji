@@ -4,7 +4,7 @@
 The second UART is COM1; the first stays the HAL's console and debugger port. The register functions are `mace::uart` in
 [`crates/mace`](../../crates/mace), host-tested; the driver body is the shared [`serialport`](../serialport) core.
 
-Serves the O2 (IP32) with a little-endian CPU. `o2-serial` runs it in a guest: it loads, the desktop comes up and the batch moves a 4 KiB file both ways at 9600 and 115200 baud. It reports through `DbgPrint`, not the HAL console: Serial is a Start=2 service, and a `HalDisplayString` after Win32 owns the display makes the HAL take the screen back.
+Serves the O2 (IP32) with a little-endian CPU. `o2-serial` runs it in a guest: it loads, the desktop comes up and the batch moves a 4 KiB file both ways at 9600 and 115200 baud. It reports through `DbgPrint` and the registry, not the HAL console: Serial is a Start=2 service, and a `HalDisplayString` after Win32 owns the display makes the HAL take the screen back.
 
 Why not stock `serial.sys`: it takes a controller node's port as consecutive byte registers, and the MACE UARTs' registers
 are 256 bytes apart (observed: STOP 0x2E at the third register in the 2026-11-25 Setup run).
@@ -13,9 +13,12 @@ Design: interrupt driven through the core in [serialport](../serialport). The tr
 bit 26, which the HAL takes as bus level 58); the driver enables the 16550's received-data and line-status interrupts
 (IER 0x05) and asks the port itself whether it is pending (IIR bit 0 clear). A port whose interrupt never announces input
 falls back to polling after three backstop ticks. On load it loops the transmitter back and sends 256 bytes at 9600 and at 115200
-baud and reports `maceser: loopback at 9600 bytes ok 00000100` and the same at 115200 to the debugger. The check does not see those lines.
+baud and reports `maceser: loopback at 9600 bytes ok 00000100` and the same at 115200 to the debugger, which the check does not see.
+So it also writes two strings under `Services\maceser` for the facts file: `Loopback` (`9600 ok 256 bad 0, 115200 ok 256 bad 0`) at load,
+and `Delivery` (`interrupt` or `polling`) when the port is armed. A port that falls back to polling after the three ticks changes `Delivery` to
+`polling after the interrupt gave up` at the next close of a handle, because the timer's deferred routine cannot write the registry.
 
-Install: [`oemsetup.inf`](oemsetup.inf) is the setupapi form run from `cmdlines.txt` (`rundll32 setupapi,InstallHinfSection DefaultInstall 128 <path>\oemsetup.inf`). It copies `maceser.sys` to `system32\drivers` and makes the service `maceser` (system start, group Base: the shape of `tools/ntsetup/probes/tree-svc-addservice`, observed to load at boot) beside stock Serial. The driver still reports through `DbgPrint` only. The `DisableStockSerial` section sets `Services\Serial\Start = 4`; it is not part of `DefaultInstall` and waits for probe D's outcome.
+Install: [`oemsetup.inf`](oemsetup.inf) is the setupapi form run from `cmdlines.txt` (`rundll32 setupapi,InstallHinfSection DefaultInstall 128 <path>\oemsetup.inf`). It copies `maceser.sys` to `system32\drivers` and makes the service `maceser` (system start, group Base: the shape of `tools/ntsetup/probes/tree-svc-addservice`, observed to load at boot) beside stock Serial. The `DisableStockSerial` section sets `Services\Serial\Start = 4`; it is not part of `DefaultInstall` and waits for probe D's outcome.
 
 Build and check the image (kits unpacked in `$W/kits` by `tools/toolchain/extract.sh`, this checkout mounted at `/src`):
 

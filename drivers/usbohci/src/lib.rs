@@ -28,6 +28,9 @@ const PCI_COMMAND_MEMORY: u32 = 2;
 const PCI_COMMAND_MEMORY_AND_MASTER: u32 = 6;
 /// Header type bit 7: the device has functions 1 to 7.
 const PCI_MULTIFUNCTION: u32 = 0x80;
+/// Status bit 4 (the high half of dword 1): a capability list starts at the pointer in dword 13.
+const PCI_STATUS_CAP_LIST: u32 = 0x10;
+const PCI_CAP_PCI_X: u32 = 0x07;
 /// Devices probed on each bus, as before; 2 buses are the two heads' worth NT numbers.
 const DEVICES: u32 = 8;
 const BUSES: u32 = 2;
@@ -271,13 +274,36 @@ struct Found {
     n_ohci: usize,
     ehci: [Func; MAX_EHCI],
     n_ehci: usize,
+    /// OpenHCI functions left out for carrying a PCI-X capability.
+    n_pci_x: usize,
+}
+
+/// Whether the function lists a PCI-X capability. A PCI-X head has no 32-bit DMA window and a driver cannot read
+/// the head's mode, so such a function is refused on any bus.
+fn has_pci_x_capability(cfg: &[u32; 64], bytes: u32) -> bool {
+    if cfg[1] >> 16 & PCI_STATUS_CAP_LIST == 0 {
+        return false;
+    }
+    let mut at = cfg[13] & 0xfc;
+    // the walk's bound stops a list that loops
+    for _ in 0..48 {
+        if at < 0x40 || at + 4 > bytes.min(256) {
+            return false;
+        }
+        let d = cfg[at as usize / 4];
+        if d & 0xff == PCI_CAP_PCI_X {
+            return true;
+        }
+        at = d >> 8 & 0xfc;
+    }
+    false
 }
 
 /// Every OpenHCI and EHCI function with a memory BAR on buses 0 and 1. Functions 1 to 7 are read only when
 /// function 0 says the device has them. `read` fills the 256-byte configuration space of a bus and slot and
 /// returns the bytes it had, 0 for none.
 fn find_functions(read: &mut dyn FnMut(u32, u32, &mut [u32; 64]) -> u32) -> Found {
-    let mut found = Found { ohci: [NO_FUNC; MAX_CONTROLLERS], n_ohci: 0, ehci: [NO_FUNC; MAX_EHCI], n_ehci: 0 };
+    let mut found = Found { ohci: [NO_FUNC; MAX_CONTROLLERS], n_ohci: 0, ehci: [NO_FUNC; MAX_EHCI], n_ehci: 0, n_pci_x: 0 };
     let mut cfg = [0u32; 64];
     for bus in 0..BUSES {
         for device in 0..DEVICES {
@@ -298,7 +324,9 @@ fn find_functions(read: &mut dyn FnMut(u32, u32, &mut [u32; 64]) -> u32) -> Foun
                     continue;
                 }
                 let f = Func { bus, slot, bar: cfg[4] & !0xf, cfg_3c: if n >= 0x40 { cfg[15] } else { 0 } };
-                if cfg[2] >> 8 == CLASS_OHCI && found.n_ohci < MAX_CONTROLLERS {
+                if cfg[2] >> 8 == CLASS_OHCI && has_pci_x_capability(&cfg, n) {
+                    found.n_pci_x += 1;
+                } else if cfg[2] >> 8 == CLASS_OHCI && found.n_ohci < MAX_CONTROLLERS {
                     found.ohci[found.n_ohci] = f;
                     found.n_ohci += 1;
                 } else if cfg[2] >> 8 == ehci::CLASS_EHCI && found.n_ehci < MAX_EHCI {
@@ -434,6 +462,9 @@ impl Chip for Usb {
 
     unsafe fn map() -> NtStatus {
         let found = find_functions(&mut |bus, slot, cfg| ps2port::HalGetBusData(PCI_CONFIGURATION, bus, slot, cfg.as_mut_ptr().cast(), 256));
+        if found.n_pci_x != 0 {
+            say_hex(NAME, "OpenHCI functions refused for a PCI-X capability ", Some(found.n_pci_x as u32));
+        }
         if found.n_ohci == 0 {
             say(NAME, "no OpenHCI controller");
             return NO_SUCH_DEVICE;
@@ -637,6 +668,40 @@ mod tests {
         m.insert((0, 3), cfg(0x000c_0300, 0x1000_0000, 0, false));
         let found = scan(&m);
         assert_eq!((found.n_ohci, found.n_ehci), (0, 0));
+    }
+
+    /// `cfg` with a capability list: status bit 4, the pointer at 0x34 and each (offset, id, next) as a dword.
+    fn with_caps(mut c: [u32; 64], caps: &[(usize, u32, u32)]) -> [u32; 64] {
+        c[1] |= 0x10 << 16;
+        c[13] = caps[0].0 as u32;
+        for &(at, id, next) in caps {
+            c[at / 4] = next << 8 | id;
+        }
+        c
+    }
+
+    #[test]
+    fn a_function_with_a_pci_x_capability_is_refused_wherever_the_list_puts_it() {
+        let mut m = BTreeMap::new();
+        m.insert((1, 1), with_caps(cfg(CLASS_OHCI, 0x1000_0000, 0, false), &[(0x40, 0x07, 0)]));
+        m.insert((1, 2), with_caps(cfg(CLASS_OHCI, 0x1001_0000, 0, false), &[(0x50, 0x01, 0x60), (0x60, 0x07, 0)]));
+        m.insert((1, 3), cfg(CLASS_OHCI, 0x1002_0000, 0, false));
+        let found = scan(&m);
+        assert_eq!((found.n_ohci, found.ohci[0].slot, found.n_pci_x), (1, 3, 2));
+    }
+
+    #[test]
+    fn a_conventional_capability_list_does_not_refuse_a_controller() {
+        let mut m = BTreeMap::new();
+        m.insert((1, 1), with_caps(cfg(CLASS_OHCI, 0x1000_0000, 0, false), &[(0x50, 0x01, 0)]));
+        // a list that loops back on itself ends at the walk's bound
+        m.insert((1, 2), with_caps(cfg(CLASS_OHCI, 0x1001_0000, 0, false), &[(0x50, 0x01, 0x50)]));
+        // without status bit 4 the pointer is not a list, whatever the bytes at 0x50 say
+        let mut no_list = with_caps(cfg(CLASS_OHCI, 0x1002_0000, 0, false), &[(0x50, 0x07, 0)]);
+        no_list[1] &= 0xffff;
+        m.insert((1, 3), no_list);
+        let found = scan(&m);
+        assert_eq!((found.n_ohci, found.n_pci_x), (3, 0));
     }
 
     #[test]

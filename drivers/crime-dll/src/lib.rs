@@ -8,7 +8,9 @@ use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr::null_mut;
 
-use crime::gdi::{Accel, Gdi, MirrorMem, RegsReply, TileMem, IOCTL_FLUSH, IOCTL_PROBE, IOCTL_REGS, RE_BASE};
+use crime::gdi::{Accel, Gdi, MirrorMem, RegsReply, TileMem, IOCTL_FLUSH, IOCTL_REGS, RE_BASE};
+#[cfg(feature = "test-hooks")]
+use crime::gdi::IOCTL_PROBE;
 use crime::nt_io::{Pool, Window};
 use crime::rule::Rule;
 use gdi_core::glesc::{self, PixelFormat};
@@ -34,6 +36,7 @@ impl TileMem for Mem {
         unsafe { d::EngDeviceIoControl(self.hdriver, IOCTL_FLUSH, range.as_mut_ptr().cast(), 8, null_mut(), 0, &mut ret) };
     }
 
+    #[cfg(feature = "test-hooks")]
     fn probe(&self) -> [u32; 5] {
         let (mut p, mut ret) = ([0u32; 5], 0u32);
         unsafe { d::EngDeviceIoControl(self.hdriver, IOCTL_PROBE, null_mut(), 0, p.as_mut_ptr().cast(), size_of::<[u32; 5]>() as u32, &mut ret) };

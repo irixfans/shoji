@@ -1,7 +1,7 @@
 // @generated from devices/re4/registers.toml by defs-gen - do not edit, change the source
 // SPDX-License-Identifier: BSD-3-Clause
 // defs-gen 5
-// input sha256 d826cf4cd23dad235f5abea2070ccd45e4af3d7b7f9eda4ae36f2df4ce9ffc1f
+// input sha256 e3cd206ae89298226d6583468d27fcdb992e3573dd03ea867c608e27f74d6c2d
 // raster engine register contract for the Impact graphics
 #![allow(dead_code)]
 #![allow(clippy::doc_markdown)]
@@ -352,7 +352,7 @@ pub mod color_alpha_span {
     pub const WIDTH: u32 = 32;
     pub const OFFSET: u64 = 0xe067;
 }
-/// (inferred)
+/// Z at the first pixel, high part (11 bits). Register 0x268 (Z_HI_LOW) is the double-load address of this register and the next: one 64-bit write loads  (inferred)
 pub mod depth_hi {
     pub const WIDTH: u32 = 32;
     pub const OFFSET: u64 = 0xe068;
@@ -397,11 +397,11 @@ pub mod xfer_abort {
     pub const WIDTH: u32 = 32;
     pub const OFFSET: u64 = 0xe100;
 }
-/// (inferred)
+/// Transfer control. Bit 0 starts a DMA transfer, bit 1 a programmed-I/O transfer, bit 2 picks the device (0 pixel processor, 1 texture memory), bit 3 is (inferred)
 pub mod xfer_control {
     pub const WIDTH: u32 = 32;
     pub const OFFSET: u64 = 0xe102;
-    pub mod busy { // bits 4:4, inferred
+    pub mod busy { // bits 4:4, established
         pub const SHIFT: u32 = 4;
         pub const MASK: u32 = 0x1;
         pub const fn get(v: u32) -> u32 {
@@ -411,7 +411,7 @@ pub mod xfer_control {
             (v & !(MASK << SHIFT)) | ((x & MASK) << SHIFT)
         }
     }
-    pub mod read { // bits 3:3, inferred
+    pub mod read { // bits 3:3, established
         pub const SHIFT: u32 = 3;
         pub const MASK: u32 = 0x1;
         pub const fn get(v: u32) -> u32 {
@@ -421,7 +421,7 @@ pub mod xfer_control {
             (v & !(MASK << SHIFT)) | ((x & MASK) << SHIFT)
         }
     }
-    pub mod device { // bits 2:2, inferred
+    pub mod device { // bits 2:2, established
         pub const SHIFT: u32 = 2;
         pub const MASK: u32 = 0x1;
         pub const fn get(v: u32) -> u32 {
@@ -430,8 +430,8 @@ pub mod xfer_control {
         pub const fn set(v: u32, x: u32) -> u32 {
             (v & !(MASK << SHIFT)) | ((x & MASK) << SHIFT)
         }
-        pub const FRAMEBUFFER: u32 = 0; // inferred
-        pub const TEXTURE_MEMORY: u32 = 1; // inferred
+        pub const FRAMEBUFFER: u32 = 0; // established
+        pub const TEXTURE_MEMORY: u32 = 1; // established
         #[derive(Debug, Clone, Copy, PartialEq, Eq)]
         pub enum Value {
             Framebuffer,
@@ -455,7 +455,7 @@ pub mod xfer_control {
             }
         }
     }
-    pub mod pio_start { // bits 1:1, inferred
+    pub mod pio_start { // bits 1:1, established
         pub const SHIFT: u32 = 1;
         pub const MASK: u32 = 0x1;
         pub const fn get(v: u32) -> u32 {
@@ -465,7 +465,7 @@ pub mod xfer_control {
             (v & !(MASK << SHIFT)) | ((x & MASK) << SHIFT)
         }
     }
-    pub mod dma_start { // bits 0:0, inferred
+    pub mod dma_start { // bits 0:0, established
         pub const SHIFT: u32 = 0;
         pub const MASK: u32 = 0x1;
         pub const fn get(v: u32) -> u32 {
@@ -1124,7 +1124,7 @@ pub mod xfer_counters {
     pub const WIDTH: u32 = 32;
     pub const OFFSET: u64 = 0xe158;
 }
-/// Transfer mode. Placed from what the drivers write: component type in 3:0, pixel format in 7:4, begin skip bytes in 10:8, begin skip bits in 13:11, str (inferred)
+/// Transfer mode. Field names are the IRIX diagnostic's: component type 3:0 (PixelCompType), pixel format 7:4 (PixelFormat), begin skip bytes 10:8 (Begin (inferred)
 pub mod xfer_mode {
     pub const WIDTH: u32 = 32;
     pub const OFFSET: u64 = 0xe159;
@@ -1168,7 +1168,7 @@ pub mod xfer_mode {
             (v & !(MASK << SHIFT)) | ((x & MASK) << SHIFT)
         }
     }
-    pub mod field_18 { // bits 18:18, inferred
+    pub mod read_mask_enable { // bits 18:18, inferred
         pub const SHIFT: u32 = 18;
         pub const MASK: u32 = 0x1;
         pub const fn get(v: u32) -> u32 {
@@ -1178,7 +1178,7 @@ pub mod xfer_mode {
             (v & !(MASK << SHIFT)) | ((x & MASK) << SHIFT)
         }
     }
-    pub mod field_17 { // bits 17:17, inferred
+    pub mod unpack_lsb_first { // bits 17:17, inferred
         pub const SHIFT: u32 = 17;
         pub const MASK: u32 = 0x1;
         pub const fn get(v: u32) -> u32 {
@@ -1275,7 +1275,7 @@ pub mod xfer_mode {
         }
     }
 }
-/// (inferred)
+/// Line stipple pattern (the IRIX hardware header calls it lspat). It is a full 32-bit word, not 16 bits: IRIX source declares it as a plain 32-bit regis (inferred)
 pub mod line_stipple_pattern {
     pub const WIDTH: u32 = 32;
     pub const OFFSET: u64 = 0xe15a;
@@ -1398,7 +1398,7 @@ mod tests {
     fn xfer_mode_40080() {
         assert_eq!(xfer_mode::comp_type::get(0x40080), 0);
         assert_eq!(xfer_mode::format::get(0x40080), 8);
-        assert_eq!(xfer_mode::field_18::get(0x40080), 1);
+        assert_eq!(xfer_mode::read_mask_enable::get(0x40080), 1);
         assert_eq!(xfer_mode::stride_skip_bytes::get(0x40080), 0);
     }
 
@@ -1408,7 +1408,7 @@ mod tests {
         assert_eq!(xfer_mode::format::get(0xc00080), 8);
         assert_eq!(xfer_mode::begin_skip_bytes::get(0xc00080), 0);
         assert_eq!(xfer_mode::stride_skip_bytes::get(0xc00080), 0);
-        assert_eq!(xfer_mode::field_18::get(0xc00080), 0);
+        assert_eq!(xfer_mode::read_mask_enable::get(0xc00080), 0);
         assert_eq!(xfer_mode::rgb_order::get(0xc00080), 1);
         assert_eq!(xfer_mode::opaque::get(0xc00080), 1);
     }
@@ -1419,7 +1419,7 @@ mod tests {
         assert_eq!(xfer_mode::format::get(0xc10080), 8);
         assert_eq!(xfer_mode::begin_skip_bytes::get(0xc10080), 0);
         assert_eq!(xfer_mode::stride_skip_bytes::get(0xc10080), 4);
-        assert_eq!(xfer_mode::field_18::get(0xc10080), 0);
+        assert_eq!(xfer_mode::read_mask_enable::get(0xc10080), 0);
         assert_eq!(xfer_mode::rgb_order::get(0xc10080), 1);
         assert_eq!(xfer_mode::opaque::get(0xc10080), 1);
     }
@@ -1430,7 +1430,7 @@ mod tests {
         assert_eq!(xfer_mode::format::get(0xc10480), 8);
         assert_eq!(xfer_mode::begin_skip_bytes::get(0xc10480), 4);
         assert_eq!(xfer_mode::stride_skip_bytes::get(0xc10480), 4);
-        assert_eq!(xfer_mode::field_18::get(0xc10480), 0);
+        assert_eq!(xfer_mode::read_mask_enable::get(0xc10480), 0);
         assert_eq!(xfer_mode::rgb_order::get(0xc10480), 1);
         assert_eq!(xfer_mode::opaque::get(0xc10480), 1);
     }

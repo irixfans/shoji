@@ -1,7 +1,7 @@
 // @generated from devices/gbe/registers.toml by defs-gen - do not edit, change the source
 // SPDX-License-Identifier: BSD-3-Clause
 // defs-gen 5
-// input sha256 0023aea84682198875c8cd840923aab749482c5f5580b2a5183b36c767a3f8ab
+// input sha256 85b085ae83bf6b0342cf4d016b7b338a34e29e78f28b4ea6ccfd364135967f5a
 // O2 GBE display back end register words
 #![allow(dead_code)]
 #![allow(clippy::doc_markdown)]
@@ -290,7 +290,7 @@ pub mod ctrlstat {
         }
     }
 }
-/// Bits 22 (out of range) and 23 (out of lock) are status bits. The table leaves their reset contents unspecified, and the spec gives no PLL lock time or (established)
+/// Bits 22 (out of range) and 23 (out of lock) are PLL status bits. The table leaves their reset contents and polarity unspecified, and the PLL text (pp. (established)
 pub mod dotclock {
     pub const WIDTH: u32 = 32;
     pub const OFFSET: u64 = 0x4;
@@ -390,7 +390,7 @@ pub mod i2c {
         }
     }
 }
-/// System PLL test controls, gains and divider ([gbe-spec] p. 37). Bits 1:0 are tdwni and tupi and bits 3:2 tm(1) and tm(0), described as normal operatio (established)
+/// System PLL test controls, gains and divider ([gbe-spec] p. 37). Bits 1:0 are tdwni and tupi and bits 3:2 tm(1) (bit 2) and tm(0) (bit 3), described as (established)
 pub mod sysclk {
     pub const WIDTH: u32 = 32;
     pub const OFFSET: u64 = 0xc;
@@ -465,7 +465,7 @@ pub mod device_id {
     pub const WIDTH: u32 = 32;
     pub const OFFSET: u64 = 0x14;
 }
-/// The shipped IRIX start-up sequence compares its whole unmasked value with the vertical blank start line; the stop sequence reads bit 31 as the freeze  (established)
+/// VT_0 holds a 12-bit X counter (bits 11:0) and a 12-bit Y counter (bits 23:12), both reset zero, and a freeze bit that resets set: vt_x increments only (established)
 pub mod vt_xy {
     pub const WIDTH: u32 = 32;
     pub const OFFSET: u64 = 0x10000;
@@ -575,7 +575,7 @@ pub mod vt_hsync {
         }
     }
 }
-/// Vertical blanking turns off and on at these lines (VT_4). The shipped IRIX timing routine stores it in the interlace case and when no dual-channel opt (established)
+/// Vertical blanking turns off and on at these lines (VT_4). The shipped IRIX timing routine stores it, packing the active height in the high field and 0 (established)
 pub mod vt_vblank {
     pub const WIDTH: u32 = 32;
     pub const OFFSET: u64 = 0x10010;
@@ -600,7 +600,7 @@ pub mod vt_vblank {
         }
     }
 }
-/// Horizontal blanking turns off and on at these pixel counts (VT_5). The shipped IRIX timing routine stores it in the interlace case and when no dual-ch (established)
+/// Horizontal blanking turns off and on at these pixel counts (VT_5). The shipped IRIX timing routine stores it, packing the active width in the high fie (established)
 pub mod vt_hblank {
     pub const WIDTH: u32 = 32;
     pub const OFFSET: u64 = 0x10014;
@@ -725,7 +725,7 @@ pub mod vt_f2rf_lock {
         }
     }
 }
-/// (established)
+/// Linux gbefb sets this register to 0xffffffff when it sets up a mode, which leaves both match lines above any visible line (software expectation, Linux (established)
 pub mod vt_intr01 {
     pub const WIDTH: u32 = 32;
     pub const OFFSET: u64 = 0x10020;
@@ -750,7 +750,7 @@ pub mod vt_intr01 {
         }
     }
 }
-/// (established)
+/// Linux gbefb sets this register to 0xffffffff when it sets up a mode, which leaves both match lines above any visible line (software expectation, Linux (established)
 pub mod vt_intr23 {
     pub const WIDTH: u32 = 32;
     pub const OFFSET: u64 = 0x10024;
@@ -1075,7 +1075,7 @@ pub mod ovr_inhwctrl {
         }
     }
 }
-/// The shipped IRIX stop routine clears its enable bit and leaves the word otherwise unwritten; reading the enable as a DMA enable is inferred. (established)
+/// The mode-change stop routine clears its enable bit and leaves the word otherwise unwritten; the shutdown routine also adds one pointer unit (0x20) aft (established)
 pub mod ovr_control {
     pub const WIDTH: u32 = 32;
     pub const OFFSET: u64 = 0x20008;
@@ -1203,7 +1203,7 @@ pub mod frm_inhwctrl {
         }
     }
 }
-/// The shipped IRIX stop routine saves it, clears its enable bit, and later writes it back with its pointer field bumped by one unit. (established)
+/// Both IRIX stop routines (the mode-change one and the shutdown one) save it, clear its enable bit, and later write it back with its pointer field bumpe (established)
 pub mod frm_control {
     pub const WIDTH: u32 = 32;
     pub const OFFSET: u64 = 0x3000c;
@@ -1253,7 +1253,7 @@ pub mod did_inhwctrl {
         }
     }
 }
-/// The shipped IRIX stop routine tests the enable bit at entry, clears it and leaves the word otherwise unwritten; the kernel never writes the table addr (established)
+/// The mode-change stop routine clears the enable bit and leaves the word otherwise unwritten; the shutdown routine also adds one pointer unit (0x20) aft (established)
 pub mod did_control {
     pub const WIDTH: u32 = 32;
     pub const OFFSET: u64 = 0x40004;
@@ -1329,8 +1329,8 @@ pub mod wid {
         pub const RGB4: u32 = 3; // established
         pub const RGB5: u32 = 4; // established
         pub const RGB8: u32 = 5; // established
-        pub const RGBA5: u32 = 6; // established
-        pub const RGB10: u32 = 7; // established
+        pub const RGBA5: u32 = 6; // inferred
+        pub const RGB10: u32 = 7; // inferred
         #[derive(Debug, Clone, Copy, PartialEq, Eq)]
         pub enum Value {
             I8,
@@ -1463,14 +1463,14 @@ pub mod cmap_fifo {
         }
     }
 }
-/// 256 gamma map entries (gbe-spec register table, page 34). The entry layout is not recorded here. (established)
+/// 256 gamma map entries (gbe-spec register table, page 34). Each entry is one word with red in bits 31:24, green in 23:16 and blue in 15:8, and bits 7:0 (established)
 pub mod gmap {
     pub const WIDTH: u32 = 32;
     pub const OFFSET: u64 = 0x60000;
     pub const COUNT: u32 = 256;
     pub const STRIDE: u64 = 4;
 }
-/// Cursor position, CRS_0. The table gives 16-bit X in bits 15:0 and Y in bits 31:16, reset zero. The spec's functional text (pp. 20-22) calls positions  (established)
+/// Cursor position, CRS_0. The table gives 16-bit X in bits 15:0 and Y in bits 31:16, reset zero (established, [gbe-spec] p. 46). The spec's functional t (established)
 pub mod crs_pos {
     pub const WIDTH: u32 = 32;
     pub const OFFSET: u64 = 0x70000;
@@ -1534,7 +1534,7 @@ pub mod crs_gly {
     pub const COUNT: u32 = 64;
     pub const STRIDE: u64 = 4;
 }
-/// (established)
+/// Both edges are inclusive. Reset state is zero for both fields, and bits 31:24 are unused (established, [gbe-spec] PDF 47). (established)
 pub mod vc_0 {
     pub const WIDTH: u32 = 32;
     pub const OFFSET: u64 = 0x80000;
@@ -1559,7 +1559,7 @@ pub mod vc_0 {
         }
     }
 }
-/// (established)
+/// Both edges are inclusive. Reset state is zero for both fields, and bits 31:24 are unused (established, [gbe-spec] PDF 47). (established)
 pub mod vc_1 {
     pub const WIDTH: u32 = 32;
     pub const OFFSET: u64 = 0x80004;
@@ -1584,7 +1584,7 @@ pub mod vc_1 {
         }
     }
 }
-/// The shipped IRIX video driver clears VC_0 to VC_3 (written as zero when a capture path stops); bit 0 of VC_2 enabling DMA is inferred from its start r (established)
+/// The shipped IRIX video driver clears VC_0 to VC_3 (written as zero when a capture path stops). Bit 0 enables capture DMA (established by the specifica (established)
 pub mod vc_2 {
     pub const WIDTH: u32 = 32;
     pub const OFFSET: u64 = 0x80008;
@@ -1806,8 +1806,11 @@ pub mod tile_list_entry {
 pub const CMAP_ENTRIES_REV1: u32 = 0x1200; // established
 pub const CMAP_ENTRIES_REV2: u32 = 0x1800; // inferred
 pub const CMAP_FIFO_DEPTH_REV1: u32 = 0x40; // established
-pub const CMAP_FIFO_DEPTH_REV2: u32 = 0x3f; // inferred
+pub const CMAP_FIFO_DEPTH_REV2: u32 = 0x3f; // established
+pub const CMAP_FIFO_EMPTY_REV2: u32 = 0x3f; // established
+pub const CMAP_FIFO_FULL_REV2: u32 = 0x0; // established
 pub const CMAP_FIFO_LOW_WATER: u32 = 0x30; // established
+pub const CMAP_FIFO_ROOM_ABOVE: u32 = 0x10; // established
 pub const CMFIFO_BATCH: u32 = 0x21; // established
 pub const DEVICE_ID_VALUE: u32 = 0x666; // established
 pub const DID_BLOCK_BYTES: u32 = 0x200; // established
@@ -1831,7 +1834,12 @@ pub const OPT_INSTALLED_LIMIT: u32 = 0x9; // established
 pub const OPT_PORT_ADDR: u32 = 0x7e; // established
 pub const OVERLAY_TRANSPARENT_INDEX: u32 = 0x0; // inferred
 pub const REF_CLOCK_KHZ: u32 = 0x4e20; // inferred
-pub const TILE_LIST_ALIGN_BYTES: u32 = 0x200; // inferred
+pub const REV2_BIST_OFFSET: u32 = 0x1c; // inferred
+pub const REV2_CONFIG_OFFSET: u32 = 0x18; // inferred
+pub const REV2_FRM_LINEAR_BIT: u32 = 0x1; // inferred
+pub const REV2_GMAP10_ENTRIES: u32 = 0x400; // inferred
+pub const REV2_GMAP10_OFFSET: u32 = 0x68000; // inferred
+pub const TILE_LIST_ALIGN_BYTES: u32 = 0x20; // established
 pub const TILE_LIST_BYTES_UNIT: u32 = 0x20; // established
 pub const TILE_LIST_OUTSTANDING: u32 = 0x8; // inferred
 pub const TILE_LIST_PAGE_BYTES: u32 = 0x2000; // inferred

@@ -9,7 +9,7 @@ mkdir -p $OUT
 export CARGO_TARGET_DIR=/w/target-nt RUSTFLAGS="-Zcross-crate-inline-threshold=always" ROOT=start
 TARGET=mipsel-nt-user sh $S/tools/toolchain/driver-objs.sh drivers audiotool-app $OUT/audiotool-build
 K32=CloseHandle,CreateFileA,ExitProcess,GetCommandLineA,GetTickCount,Sleep,VirtualAlloc,WriteFile
-WM=mixerClose,mixerGetControlDetailsW,mixerGetDevCapsW,mixerGetLineControlsW,mixerGetLineInfoW,mixerGetNumDevs,mixerOpen,mixerSetControlDetails,waveInAddBuffer,waveInClose,waveInGetNumDevs,waveInOpen,waveInPrepareHeader,waveInReset,waveInStart,waveInStop,waveInUnprepareHeader,waveOutGetNumDevs,waveOutGetVolume
+WM=mixerClose,mixerGetControlDetailsW,mixerGetDevCapsW,mixerGetLineControlsW,mixerGetLineInfoW,mixerGetNumDevs,mixerOpen,mixerSetControlDetails,waveInAddBuffer,waveInClose,waveInGetNumDevs,waveInOpen,waveInPrepareHeader,waveInReset,waveInStart,waveInStop,waveInUnprepareHeader,waveOutClose,waveOutGetNumDevs,waveOutGetVolume,waveOutOpen,waveOutPrepareHeader,waveOutReset,waveOutUnprepareHeader,waveOutWrite
 sh $S/tools/toolchain/winimp.sh $OUT/impatool kernel32:$K32 winmm:$WM
 cd $OUT
 export WINEPATH=$(winepath -w $LINKDIR)

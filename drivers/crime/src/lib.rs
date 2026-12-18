@@ -18,10 +18,11 @@ use core::panic::PanicInfo;
 use core::ptr;
 use core::slice;
 
-use crime::probe;
-use crime::gdi::{load_tile_table, RegsReply, TileMem, IOCTL_FLUSH, IOCTL_PROBE, IOCTL_REGS, RE_BASE, RE_WINDOW, TEX_POOL_TILES};
 #[cfg(feature = "test-hooks")]
-use crime::gdi::IOCTL_SAY;
+use crime::probe;
+use crime::gdi::{load_tile_table, RegsReply, TileMem, IOCTL_FLUSH, IOCTL_REGS, RE_BASE, RE_WINDOW, TEX_POOL_TILES};
+#[cfg(feature = "test-hooks")]
+use crime::gdi::{IOCTL_PROBE, IOCTL_SAY};
 use crime::tri::load_depth_table;
 use crime::nt_io::{Pool, Window};
 use crime::refresh::{self, Refresher};
@@ -55,8 +56,10 @@ const CTRLSTAT: u32 = 0;
 const CMFIFO_FILL: u32 = 0x3f;
 
 /// The three register windows the probe reads, by physical address.
+#[cfg(feature = "test-hooks")]
 struct Three([Window; 3]);
 
+#[cfg(feature = "test-hooks")]
 impl Three {
     fn at(&mut self, pa: u64) -> &mut Window {
         let i = if pa >= gbe::display::REGS as u64 { 2 } else if pa >= RE_BASE { 1 } else { 0 };
@@ -64,6 +67,7 @@ impl Three {
     }
 }
 
+#[cfg(feature = "test-hooks")]
 impl crime::Io for Three {
     fn io_read(&mut self, pa: u64, bytes: u8) -> u64 {
         self.at(pa).io_read(pa, bytes)
@@ -369,6 +373,7 @@ unsafe fn flush_mirror(d: &DevExt, off: u32, len: u32) -> bool {
 
 /// The byte-rule probe's readings (`crime::probe`): the ID's two words, the engine status word, GBE's ID and the verdict
 /// (0 none, 1 pass-through, 2 reversed). Only the diagnostic request runs it: start-up reads the CRIME ID and nothing else.
+#[cfg(feature = "test-hooks")]
 unsafe fn run_probe(d: &DevExt) -> [u32; 5] {
     let mut three = Three([Window { va: d.crime, pa_base: crime::BASE }, Window { va: d.engine, pa_base: RE_BASE }, Window { va: d.gbe, pa_base: gbe::display::REGS as u64 }]);
     let pr = probe::run(&mut three, crime::BASE, RE_BASE, gbe::display::REGS as u64);
@@ -578,7 +583,7 @@ unsafe extern "C" fn start_io(e: vp::PVOID, rp: vp::PVIDEO_REQUEST_PACKET) -> vp
             Some(m) => vp::VideoPortUnmapMemory(e, m.RequestedVirtualAddress, ptr::null_mut()),
             None => too_small,
         },
-        // the display driver's console line is a bench aid: a ship miniport does not take it
+        // the display driver's console line and the byte-rule probe are bench aids: a ship miniport takes neither
         #[cfg(feature = "test-hooks")]
         IOCTL_SAY => {
             // the display driver's line for the serial console; the HAL takes the screen to print it
@@ -608,6 +613,7 @@ unsafe extern "C" fn start_io(e: vp::PVOID, rp: vp::PVIDEO_REQUEST_PACKET) -> vp
             Some(_) => invalid,
             None => too_small,
         },
+        #[cfg(feature = "test-hooks")]
         IOCTL_PROBE => match out_buf::<[u32; 5]>(r) {
             Some(o) => {
                 *o = run_probe(d);

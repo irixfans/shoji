@@ -341,10 +341,8 @@ pub unsafe extern "C" fn HalInitSystem(phase: u32, loader_block: *mut c_void) ->
                 boot_vars: boot_vars_page(loader_block as u32),
                 board: ph.board,
             });
+            // Serial only: the screen belongs to NT's own boot text.
             let line = banner::format(&ph.banner);
-            if let Some(c) = st().console.as_mut() {
-                c.write(line.bytes());
-            }
             for &c in line.bytes() {
                 ioc::scc_put(&mut h, c);
             }

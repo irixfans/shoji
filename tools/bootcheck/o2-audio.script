@@ -37,3 +37,9 @@
 10 type d:\audiotool.exe rec 22050
 5 key ret
 150 shot rec-done
+# the same recording while the guest plays: audiotool starts a 48 kHz output and records at the same time, which is the load a capture overflow comes from
+10 key ctrl-esc
+8 key r
+10 type d:\audiotool.exe rec 22050 play
+5 key ret
+150 shot recplay-done

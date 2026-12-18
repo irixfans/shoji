@@ -72,3 +72,18 @@ skip = 2205
 gain = [0.9, 1.1]
 residual_max = 0.1
 tone_share = 0.99
+
+# the same input recorded while the guest plays a tone (`audiotool rec 22050 play`, D:\recplay.wav): capture and playback run on one codec and
+# one deferred routine, so a capture that stopped on overflow or lost frames to the playback shows as a gap, which the sine fit's residual catches
+[record_play]
+rate = 48000
+seconds = 1.0
+left_hz = 1000
+right_hz = 2000
+amplitude = 16384
+record_rate = 22050
+min_frames = 60000
+skip = 2205
+gain = [0.9, 1.1]
+residual_max = 0.1
+tone_share = 0.99

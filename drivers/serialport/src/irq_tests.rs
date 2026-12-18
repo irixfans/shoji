@@ -95,20 +95,20 @@ fn reset_world(hal: Hal) {
     IRQ_LOG.take();
 }
 
-const LEVEL: Irq = Irq { level: 4, vector: 0x19, latched: false };
+pub(crate) const LEVEL: Irq = Irq { level: 4, vector: 0x19, latched: false };
 
 fn node_with(irq: Option<Irq>) -> PortNode {
     PortNode { irq, ..unsafe { Mock::locate(0) }.unwrap() }
 }
 
-fn new_ext() -> Box<PortExt> {
+pub(crate) fn new_ext() -> Box<PortExt> {
     let e: Box<PortExt> = Box::new(unsafe { core::mem::zeroed() });
     super::tests::EXT.set(&*e);
     e
 }
 
 /// A port armed with the HAL giving `vector`.
-fn armed(irq: Option<Irq>, vector: u32) -> (Box<PortExt>, bool) {
+pub(crate) fn armed(irq: Option<Irq>, vector: u32) -> (Box<PortExt>, bool) {
     reset_world(Hal { vector, connect: SUCCESS });
     let mut e = new_ext();
     let on = unsafe { arm_port::<Mock>(&mut e, &node_with(irq)) };
@@ -272,7 +272,7 @@ fn opening_a_connected_port_enables_the_source_again_after_the_fifo_clear() {
     assert_eq!(IRQ_LOG.take(), ["enable"]);
 }
 
-fn timer_tick(e: &PortExt) {
+pub(crate) fn timer_tick(e: &PortExt) {
     unsafe { poll::<Mock>(null_mut(), (e as *const PortExt).cast_mut().cast(), null_mut(), null_mut()) };
 }
 

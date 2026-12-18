@@ -79,9 +79,10 @@ def slot_pieces(spans, need):
     return sorted(take)
 
 
-def pack(image, elf, pinned=(), layer=None):
+def pack(image, elf, pinned=(), layer=None, tails=(b"", b"")):
     """(packed image, bytes left idle, ranges rewritten). `pinned` is the flash the PROM runs or reads as data: it stays.
-    `layer` is the ARC layer; its slot (record page, layer and the table that names the pieces) goes in the flash the streams leave idle."""
+    `layer` is the ARC layer; its slot (record page, layer and the table that names the pieces) goes in the flash the streams leave idle.
+    `tails` go on the end of the two streams: the unpacker decodes only each region's length, so a half this unpacker does not know rides there."""
     image = bytes(image)
     if len(image) < COPY_LEN - 63:
         raise SystemExit("ip27pack: image shorter than the copy")
@@ -102,7 +103,7 @@ def pack(image, elf, pinned=(), layer=None):
             if p0 < p1:
                 out[p0:p1] = image[p0:p1]
     out[CODE:CODE + len(code)] = code
-    streams = [lzma_stream(image[lo:hi]) for lo, hi in regions]
+    streams = [lzma_stream(image[lo:hi] + t) for (lo, hi), t in zip(regions, tails)]
     blocked = list(pinned) + [(DESC, CODE + len(code))]
     spans = [s for lo, hi in regions for s in free_spans(lo, hi, blocked)]
     chunks, need = [], sum(len(s) for s in streams)

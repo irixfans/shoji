@@ -137,7 +137,10 @@ and SGI's under Unicorn (13,600 scenarios, 400 for each of 34, no difference; `-
 `spec-fw-ip32-alt-copy.md` says why). `tests/record/ip32_alt_copy_qemu.py` plans 242 scenarios over 25 of the 32 routines to call on QEMU's `o2`, beside SGI's, through the gdbstub; it has not been run yet (the spec names the seven it leaves out and why). The module map marks it `in_image: false`; `check_modules.py` holds it to that, and `check_map.py` fails if
 the image has a symbol of it or the stock boot runs a block of it. The production `firmware.bin` (proof build, R5000 offering, with the stock
 segment's assets) is byte for byte the same with and without the module: sha256 `aa31eda63445...`.
-One stub is left inside a rebuilt module: private vector 1 in the environment commands (stock 0x8100b0ec), which halts at `unreached`. It
+Two stubs stop the machine when reached. Private vector 1 in the environment commands (stock 0x8100b0ec) is in the private vector table
+(`spb_vectors.rs`) and halts at `unreached`. The terminal path of `console_mode_switch` (`libc_stdio/console.rs`) halts the same way, and
+`autoboot_check.rs`, `halt_restart.rs` and `menu_actions.rs` call it, and it stops only when the console answers the terminal query. Three more `later!` entries in `later.rs` (a second
+`private_vector_1`, and two routines of the byte-swap and checksum module at 0x8104100c and 0x81041028) are called by nothing. Private vector 1
 copies up to 324 bytes of the default variable table (26 entries and a terminator of name pointer, default pointer and zero) to the caller's
 buffer and returns 324 less the count. `assets.d` cannot supply that table: it holds addresses of strings in the stock segment's read-only data,
 and a copy lands in our blob at our own addresses, so callers would get pointers into stock's layout, where our image has other bytes. The way

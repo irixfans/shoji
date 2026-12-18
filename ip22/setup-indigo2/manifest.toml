@@ -83,3 +83,8 @@ source = "drv:seeq8003/oemsetup.inf"
 dest = "$OEM$/NET/SEEQ8003/SEEQ8003.SYS"
 source = "build:seeq8003.sys"
 installed = ["D:/WINNT/system32/drivers/seeq8003.sys"]
+
+# Keeps the first-logon Welcome box away: Explorer starts the Run values (bench, facts) only after it closes.
+[[file]]
+dest = "$OEM$/WELCOME.INF"
+source = "inf/welcome.inf"

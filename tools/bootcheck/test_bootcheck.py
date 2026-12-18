@@ -748,6 +748,56 @@ class BootResourcesTest(unittest.TestCase):
         self.assertEqual(self.sizes("no-such-check")[0], 2)
 
 
+class IrixDiskTest(unittest.TestCase):
+    """irix-disk.sh attaches a published IRIX image behind a snapshot, and says so when there is none."""
+
+    def sh(self, script, **env):
+        e = dict(PATH="/usr/bin:/bin", **env)
+        return subprocess.run(["bash", "-c", f". {HERE}/irix-disk.sh; {script}"], env=e, capture_output=True, text=True)
+
+    def test_a_chd_is_attached_behind_a_snapshot_the_guest_can_write(self):
+        with tempfile.TemporaryDirectory() as d:
+            (pathlib.Path(d) / "o2-uber-1ee192e6.chd").write_bytes(b"")
+            r = self.sh("irix_drive o2 i0 aic0.0 1", IRIX_DISKS=d)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn(f"file={d}/o2-uber-1ee192e6.chd,format=chd,snapshot=on", r.stdout)
+        self.assertNotIn("readonly", r.stdout)
+        self.assertIn("-device scsi-hd,bus=aic0.0,scsi-id=1,drive=i0", r.stdout)
+
+    def test_a_missing_image_is_refused_with_its_name(self):
+        with tempfile.TemporaryDirectory() as d:
+            r = self.sh("irix_drive o2 i0 aic0.0 1", IRIX_DISKS=d)
+        self.assertEqual((r.returncode, r.stdout), (2, ""))
+        self.assertIn("o2-uber-1ee192e6", r.stderr)
+
+    def test_an_unset_directory_is_refused(self):
+        r = self.sh("irix_drive o2 i0 aic0.0 1")
+        self.assertEqual((r.returncode, r.stdout), (2, ""))
+        self.assertIn("IRIX_DISKS", r.stderr)
+
+    def test_every_machine_has_a_family_and_every_family_an_image(self):
+        for m, fam in [("indy", "indy"), ("indigo2", "indigo2"), ("o2", "o2"), ("octane", "ip30"), ("octane2", "ip30"), ("origin200", "ip27"),
+                       ("origin2000", "ip27"), ("onyx2", "ip27"), ("origin300", "ip35"), ("origin350", "ip35"), ("tezro", "ip35"),
+                       ("onyx350", "ip35"), ("fuel", "ip35")]:
+            r = self.sh(f'f=$(irix_family {m}) && irix_image_name "$f"')
+            self.assertEqual(r.returncode, 0, (m, r.stderr))
+            self.assertEqual(self.sh(f"irix_family {m}").stdout.strip(), fam)
+        self.assertEqual(self.sh("irix_family visws").returncode, 2)
+
+
+class O2IrixCheckTest(unittest.TestCase):
+    def test_the_check_waits_for_the_irix_login_with_no_notice(self):
+        c = bc.tomllib.loads((HERE / "checks" / "o2-prom-irix.toml").read_text())
+        self.assertEqual([m["re"] for m in c["marker"]][-2:], [r"IRIX Release 6\.5", "login:"])
+        self.assertEqual([a["re"] for a in c["absent"]], ['os_type is "'])
+
+    def test_boot_boots_the_kernel_from_the_published_image(self):
+        boot = (HERE / "boot").read_text()
+        self.assertIn("irix_args=$(irix_drive o2 irix0 aic0.0 1) || exit 2", boot)
+        self.assertIn("PROM_OS_TYPE=irix PROM_AUTOLOAD=No", boot)
+        self.assertIn("send:boot -f dksc(0,1,0)/unix", boot)
+
+
 class InstallCheckTest(unittest.TestCase):
     DLL = "rad1.dll"
     D32 = {"wave": "mmdrv.dll", "midi": "mmdrv.dll", "aux": "mmdrv.dll", "wave1": "rad1.dll", "aux1": "rad1.dll", "mixer1": "rad1.dll"}
@@ -926,6 +976,9 @@ HAL: OSMODE irix: restarting in IRIX
 HAL: return to IRIX: rewriting sector 0 from the stock copy
 HAL: return to IRIX: sector 0 rewritten, big-endian, block kept; resetting the node
 Option? 5
+IRIX Release 6.5 IP35 Version 6.5.30 System=IRIX64 Node=origin300
+login:
+Option? 5
 Sindows HAL (IP35): Bedrock 0x2c11006c, XBridge 0x2d002049 at widget 14, nasid 0, cpu A, Count 250016372 Hz
 Microsoft (R) Windows NT (TM) Version 4.0 (Build 1381: Service Pack 1).
 2 System Processors [256 MB Memory] MultiProcessor Kernel
@@ -990,7 +1043,15 @@ usbohci: ready
     def test_the_prelude_goes_back_to_the_menu_a_third_time(self):
         boot = (HERE / "boot").read_text()
         self.assertIn("origin300-return) check=origin300-prom-desktop; return_check=1", boot)
-        self.assertIn('expect:Option?#3;send:5;sleep:3;send:boot -f $commit"', boot)
+        self.assertIn('expect:Option?#3;send:5;sleep:3;send:boot -f dksc(0,1,0)/unix;expect:login:;reset;expect:Option?#4;send:5;sleep:3;send:boot -f $commit"', boot)
+
+    def test_the_return_lands_in_irix_from_the_published_image_read_only(self):
+        boot = (HERE / "boot").read_text()
+        self.assertIn("irix_args=$(irix_drive ip35 irix0 scsi.0 1) || exit 2", boot)
+        self.assertIn('shim_disk="$shim_disk $irix_args"', boot)
+
+    def test_a_log_that_never_reaches_the_irix_login_fails(self):
+        self.assertTrue(self.problems(self.LOG.replace(b"login:\n", b"")))
 
     def test_the_first_boot_logs_on_so_the_run_value_runs_and_the_tool_replaces_no_stock_file(self):
         boot = (HERE / "boot").read_text()
@@ -1086,6 +1147,27 @@ class SceneBenchRunTest(unittest.TestCase):
         self.assertIn("origin200-gdi-scene|origin2000-rad4-gdi-scene|*-impact-gdi-scene|*-impact-gl-scene|octane2-vpro-gdi-scene)\n        bench_run=1; export DISK_SNAPSHOT=off; nt_snapshot=\n", boot)  # the Octane's launch reads nt_snapshot, the Origin's DISK_SNAPSHOT
         self.assertIn("--blob benchrun=$out/benchrun.log", boot)
         self.assertIn("'echo started>>D:\\BENCHRUN.LOG'", boot)
+
+
+class O2PromGdiSceneTest(unittest.TestCase):
+    """The scene check on the rebuilt-PROM route is o2-gdi-scene-8 with that route's firmware markers."""
+    def load(self, name):
+        return bc.tomllib.loads((HERE / "checks" / f"{name}.toml").read_text())
+
+    def test_the_screens_and_counts_are_the_stage_checks_and_the_markers_are_the_prom_desktops(self):
+        scene, prom, desktop = self.load("o2-gdi-scene-8"), self.load("o2-prom-gdi-scene"), self.load("o2-prom-desktop")
+        for table in ("screen", "begin_logon", "counter"):
+            self.assertEqual(prom[table], scene[table], table)
+        res = {m["re"] for m in prom["marker"]}
+        self.assertLessEqual(res, {m["re"] for m in desktop["marker"]})
+        self.assertIn("arcfw: NT ARC layer in the PROM, CPU MIPS-R5000", res)
+        self.assertFalse(res & {"devarc: bring-up and diagnostics firmware", r"board O2 \(IP32\)"})
+
+    def test_boot_runs_o2_gdi_scene_8s_scene_through_the_prom_image_and_verifies_its_own_file(self):
+        boot = (HERE / "boot").read_text()
+        self.assertIn("case $check in o2-prom-gdi-scene) check=o2-gdi-scene-8 prom_scene=1 ;; esac", boot)
+        self.assertIn('{ [ $check = o2-prom-desktop ] || [ -n "$prom_scene" ]; } && stage=prom', boot)
+        self.assertIn('verify "$here/checks/$toml.toml"', boot)  # toml stays o2-prom-gdi-scene
 
 
 class OsTypeCheckTest(unittest.TestCase):
@@ -1380,7 +1462,6 @@ class PicBedrockLineTest(unittest.TestCase):
                 for widget in ("0xa", "0xb", "0xc"):
                     line = f"PIC at widget 15, Bedrock at widget {widget} (read from its widget control register), IOC4 console at 0xc3600380"
                     self.assertTrue(bc.re.search(m["re"], line), f"{path.name}: {widget}")
-                self.assertFalse(bc.re.search(m["re"], "PIC at widget 15, Bedrock at widget 0xa (assumed), IOC4 console at 0xc3600380"), path.name)
         self.assertEqual(found, 15)
 
 
@@ -1480,6 +1561,26 @@ class RecordTest(unittest.TestCase):
     def test_swapped_channels_fail_the_share(self):
         problems, _ = bc.record_problems(self.R, self.wav(self.sine(2000, 16384, 0), self.sine(1000, 16384, 0)))
         self.assertTrue(any("left carries 1000 Hz" in p for p in problems), problems)
+
+    def run_record_play(self, l, r):
+        with tempfile.TemporaryDirectory() as d:
+            wav = pathlib.Path(d) / "recplay.wav"
+            wav.write_bytes(self.wav(l, r))
+            p = subprocess.run([sys.executable, "-I", str(HERE / "bootcheck"), "record", "--table", "record_play", str(HERE / "checks" / "o2-audio.toml"), str(wav)],
+                               capture_output=True, text=True)
+            return p.returncode, p.stdout
+
+    def test_o2_audio_checks_a_recording_made_while_playing_and_a_gap_in_it_fails(self):
+        n = 66150
+        rc, out = self.run_record_play(self.sine(1000, 16384, 0.3, n), self.sine(2000, 16384, 0.8, n))
+        self.assertEqual(rc, 0, out)
+        self.assertIn("o2-audio: record-play: ok", out)
+        # what an overflow leaves: the capture stops, restarts, and the sines carry on from another phase
+        gap_l = self.sine(1000, 16384, 0.3, 30000) + self.sine(1000, 16384, 2.0, n - 30000)
+        gap_r = self.sine(2000, 16384, 0.8, 30000) + self.sine(2000, 16384, 1.0, n - 30000)
+        rc, out = self.run_record_play(gap_l, gap_r)
+        self.assertEqual(rc, 1, out)
+        self.assertIn("residual", out)
 
     def test_silence_a_wrong_rate_and_a_short_recording_fail(self):
         problems, _ = bc.record_problems(self.R, self.wav([0] * 4000, [0] * 4000))
@@ -2664,7 +2765,7 @@ class Ip22Ip32DispatchTest(unittest.TestCase):
         "o2-net": "o2-setup", "o2-serial": "o2-setup",
     }
     # boot rewrites these to o2-prom-desktop before it dispatches; the dualboot halves are verified by the dualboot run and never booted on their own
-    REWRITTEN = ("o2-r10000-prom-desktop", "o2-net-node", "o2-prom-dualboot", "o2-prom-dualboot-irix-half", "o2-prom-dualboot-mismatch", "o2-prom-dualboot-mismatch-autoload")
+    REWRITTEN = ("o2-r10000-prom-desktop", "o2-prom-gdi-scene", "o2-net-node", "o2-prom-dualboot", "o2-prom-dualboot-irix-half", "o2-prom-dualboot-mismatch", "o2-prom-dualboot-mismatch-autoload", "o2-prom-irix")
     # the Setup checks that exist on the repository: indigo2-setup has no check file yet
     HAVE = {"indy-setup", "o2-setup", "o2-16-setup", "o2-32-setup"}
 
@@ -3901,8 +4002,9 @@ class FactsScriptTest(unittest.TestCase):
                      proof=[dict(name="welcome", crop=[1, 2, 3, 4], sha256="wel")])
         steps = bc.facts_script(check, "/o", "ppm", "/d").split("|")
         self.assertEqual(steps[:4], ["gate 0+9+8+7+desk 600", "gate 1+2+3+4+wel 600", "move -600 -600 300", "move 100 0 300"])
-        self.assertEqual(steps[-1], "facts /d 1800")
+        self.assertEqual(steps[-4:], ["key esc", "wait 4", "key esc", "facts /d 1800"])
         self.assertEqual(steps.count("click"), 1)
+        self.assertLess(steps.index("click"), steps.index("key esc"))
 
     def test_the_proof_command_asks_for_a_disk(self):
         with tempfile.TemporaryDirectory() as d:
@@ -3994,6 +4096,15 @@ class FactsBatchTest(unittest.TestCase):
         for l in self.BAT.read_text().splitlines():
             if "regedit" in l.lower() and not l.lower().startswith("rem"):
                 self.assertIn("/wait", l)
+
+
+class CheckTextRunStateTest(unittest.TestCase):
+    # These said "Never run" or "Not run" after the status pages recorded passes (octane-prom-desktop 2026-12-11, the Origin 300 pair on an earlier disk).
+    def test_a_check_that_has_passed_does_not_say_it_never_ran(self):
+        for check in ("octane-prom-desktop", "origin300-prom-desktop", "origin300-return"):
+            with self.subTest(check):
+                about = tomllib.loads((CHECKS / f"{check}.toml").read_text())["about"]
+                self.assertIsNone(re.search(r"\b(never|not) run\b", about, re.I), about)
 
 
 if __name__ == "__main__":

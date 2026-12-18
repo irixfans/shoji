@@ -15,6 +15,7 @@ use mmio::Io;
 use ntglue::*;
 
 mod ports;
+mod record;
 pub use ports::{Irq, PortNode, INTERNAL, MAX_PORTS, PCI_BUS};
 use ports::{first_free, numbered, unicode, Chosen, Chosens, Claim, Pick, NAME_CAP};
 
@@ -92,6 +93,8 @@ struct PortExt {
     missed: AtomicU32,
     /// Non-zero once the interrupt has been given up on and the port is polled.
     irq_dead: AtomicU32,
+    /// Non-zero from the give-up until the next passive-level call writes it to the registry (a deferred routine cannot).
+    mode_stale: AtomicU32,
     baud: u32,
     lcr: u8,
     mcr: u8,
@@ -190,6 +193,9 @@ pub trait Chip {
     /// The chip implements `interrupt_pending`, `mask_interrupt` and `enable_interrupt`, so a port with a vector may use it.
     /// Without it the port stays polled whatever the node says.
     const INTERRUPTS: bool = false;
+    /// A chip with one port leaves its loopback result and delivery mode under `Services\<NAME>` (see [`record`]), for the
+    /// facts file: a driver that loads after Win32 has no console to say them on.
+    const RECORD: bool = false;
     /// The last line `driver_entry` prints.
     const BANNER: &'static str;
     /// Print on the HAL's text console (true) or through `DbgPrint` (false). A driver that loads after Win32 must not use
@@ -396,6 +402,7 @@ unsafe extern "C" fn poll<C: Chip>(_dpc: *mut c_void, ctx: *mut c_void, _a: *mut
 /// stays masked and the timer goes back to the poll period.
 unsafe fn abandon_interrupt<C: Chip>(e: &PortExt) {
     e.irq_dead.store(1, Ordering::Relaxed);
+    e.mode_stale.store(1, Ordering::Relaxed);
     let (t, d) = (e.timer.0.as_ptr().cast_mut().cast::<c_void>(), e.dpc.0.as_ptr().cast_mut().cast::<c_void>());
     KeSetTimerEx(t, -(POLL_MS as i64) * 10_000, POLL_MS, d);
     dbg_hex(C::NAME, "no interrupt arrived for received input, polling port ", Some(e.index as u32));
@@ -461,8 +468,12 @@ unsafe fn open_port<C: Chip>(e: &PortExt) {
     });
 }
 
-unsafe extern "C" fn dispatch_cleanup(dev: *mut c_void, irp: *mut c_void) -> NtStatus {
+unsafe extern "C" fn dispatch_cleanup<C: Chip>(dev: *mut c_void, irp: *mut c_void) -> NtStatus {
     let e = ext_of(dev);
+    // passive level, which the registry write needs and the deferred routine that gave up the interrupt did not have
+    if C::RECORD && e.mode_stale.swap(0, Ordering::Relaxed) != 0 {
+        record::mode(C::NAME, record::POLLING_AFTER_GIVE_UP);
+    }
     // a closed port keeps no input for the next opener
     while ring_pop(e).is_some() {}
     complete(irp, SUCCESS, 0)
@@ -754,8 +765,11 @@ unsafe fn make_port<C: Chip>(driver: *mut c_void, regs: *mut u8, index: usize) -
 
 /// With the transmitter looped back to the receiver, sends 256 bytes at each rate and checks them.
 unsafe fn self_test<C: Chip>(e: &mut PortExt) {
-    for baud in [9600u32, 115_200] {
-        match loopback_at::<C>(e, baud) {
+    let mut results = [(0, None); 2];
+    for (slot, baud) in results.iter_mut().zip([9600u32, 115_200]) {
+        let result = loopback_at::<C>(e, baud);
+        *slot = (baud, result);
+        match result {
             Some((ok, bad)) => {
                 report::<C>(if baud == 9600 { "loopback at 9600 bytes ok " } else { "loopback at 115200 bytes ok " }, Some(ok));
                 if bad != 0 {
@@ -764,6 +778,9 @@ unsafe fn self_test<C: Chip>(e: &mut PortExt) {
             }
             None => report::<C>("loopback skipped, rate not supported ", Some(baud)),
         }
+    }
+    if C::RECORD {
+        record::loopback(C::NAME, &results);
     }
     locked(e, |io| C::reset(io, e.mcr));
     e.baud = 9600;
@@ -869,6 +886,9 @@ unsafe fn arm_port<C: Chip>(e: &mut PortExt, node: &PortNode) -> bool {
     if connected {
         locked(e, |io| C::enable_interrupt(io));
     }
+    if C::RECORD {
+        record::mode(C::NAME, if connected { record::INTERRUPT } else { record::POLLING });
+    }
     connected
 }
 
@@ -912,7 +932,7 @@ pub unsafe fn driver_entry<C: Chip>(driver: *mut c_void) -> NtStatus {
     let mf = driver.cast::<u8>().add(DRV_MAJOR_FUNCTION).cast::<usize>();
     *mf.add(IRP_MJ_CREATE) = dispatch_create::<C> as *const () as usize;
     *mf.add(IRP_MJ_CLOSE) = dispatch_close as *const () as usize;
-    *mf.add(IRP_MJ_CLEANUP) = dispatch_cleanup as *const () as usize;
+    *mf.add(IRP_MJ_CLEANUP) = dispatch_cleanup::<C> as *const () as usize;
     *mf.add(IRP_MJ_READ) = dispatch_read::<C> as *const () as usize;
     *mf.add(IRP_MJ_WRITE) = dispatch_write::<C> as *const () as usize;
     *mf.add(IRP_MJ_DEVICE_CONTROL) = dispatch_control::<C> as *const () as usize;
@@ -937,6 +957,8 @@ pub unsafe fn driver_entry<C: Chip>(driver: *mut c_void) -> NtStatus {
 
 #[cfg(test)]
 mod infs;
+#[cfg(test)]
+mod record_tests;
 #[cfg(test)]
 mod irq_tests;
 #[cfg(test)]

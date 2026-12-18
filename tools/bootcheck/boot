@@ -52,7 +52,8 @@
 #          origin2000-audio-bus1 (origin2000-audio with no MediaIO: the plain io6 BaseIO, and a PCI Digital Audio Board in the XIO PCI carrier, so rad1.sys finds the RAD1 on PCI bus 1 and plays through its AES3 output; the carrier's sgi-ioc3 is the keyboard)
 #          origin200-audio (the Origin 200 with the PCI Digital Audio Board (board 13) in Bridge slot 4: rad1.sys plays through its AES3 output, QEMU's aes-audiodev records it)
 #          origin300-prom-desktop (the Origin 300's desktop, typed on USB as origin300-usb, reached through SGI's stock IP35 PROM 6.210 and the chain loader)
-#          origin300-return (origin300-prom-desktop, and back: after logon a Run value's batch file runs os_type.exe, which sets OSMODE=irix and restarts NT, the HAL rewrites the flash and SGI's PROM reaches its menu, `nt` returns to the desktop; needs QEMU and IP35PROM_PAYLOAD as origin300-switch does)
+#          origin300-return (origin300-prom-desktop, and back: after logon a Run value's batch file runs os_type.exe, which sets OSMODE=irix and restarts NT, the HAL rewrites the flash and SGI's PROM reaches its menu, `nt` returns to the desktop; needs QEMU and IP35PROM_PAYLOAD as origin300-switch does; the PROM's menu then boots IRIX from the published image (IRIX_DISKS) to its login prompt before `nt`)
+#          o2-prom-irix (the dual-order PROM with os_type=irix on a harness-set big-endian module boots IRIX from the published O2 image (IRIX_DISKS) to its login prompt; needs QEMU_O2 and PROM_UNPACK)
 #          origin200-os-type, origin300-os-type (NT's switch tool, os_type.exe, sets os_type=irix through the HAL, started after logon from a Run value (origin200-desktop's Setup disk: the bench INF's, BENCH.BAT;
 #          origin300-desktop's: the hive's); its log on D: is read after the run); the run starts with the Timekeeper store's byte at nt, in a file the run keeps, and ends a minute after the second logon; the byte at 0x7c00
 #          and the table's checksum are then read from the file. Need QEMU, the family's PROM payload (qemu-sgi-machine-init makes the store) and, as the desktop and logon checks, their disks)
@@ -103,8 +104,8 @@
 #          sends ten echoes to iris's NAT gateway, 192.168.0.1, from the Run box with its output on D:, which the run keeps and the host reads; not run)
 #          indy-restart (the Indy: envtest.exe, a Win32 program started from a Run value, sets a boot variable, Start > Shut Down > Restart brings NT back to logon,
 #          and the program reads the variable again; its log on D: is read after the run; needs BUILD/tests/envtest.exe)
-#          Refused until a Setup disk fits (see ip22_ip32_setup_for): o2-ntdll,
-#          and o2-audio, indy-audio and indigo2-sound unless INSTALL_DISK is an audio-install check's disk. What each was is kept below, for the run they get back.
+#          Refused (exit 2): o2-ntdll, and o2-audio, indy-audio and indigo2-sound unless INSTALL_DISK is an audio-install check's disk (see ip22_ip32_setup_for).
+#          The O2 scene and stop checks boot the Setup disks that function names:
 #          o2-gdi-scene-8, o2-gdi-scene-16, o2-gdi-scene-32 (the O2 at 1280 x 1024 and that many bits, under crime.sys and our display driver crime.dll:
 #          gdiscene.exe draws a fixed GDI scene after logon, the driver prints its store counts on the serial line and the scene's screen hash is checked;
 #          needs BUILD/drivers/crime.sys, crime.dll and BUILD/tests/gdiscene.exe; reads its disk through the stage, not a RAM disk)
@@ -182,6 +183,7 @@
 #          o2-prom-desktop (the O2's primary check: the same, from the little-endian rebuild of the O2 PROM with the NT ARC layer in its
 #          image, on the R5000 module, little-endian from power-on as a module variant: no separate ARC stage; needs PROM_UNPACK)
 #          o2-r10000-prom-desktop (the same on the R10000 module, whose mode word has bit 15 clear)
+#          o2-prom-gdi-scene (o2-gdi-scene-8 from the PROM rebuild as o2-prom-desktop boots it: the scene's screen hash and store counts on the PROM route; needs PROM_UNPACK)
 #          o2-prom-dualboot (the dual-order PROM chosen by os_type: os_type=nt boots o2-prom-desktop's NT desktop on a little-endian module, os_type=irix
 #                reaches the big-endian half's menu on a big-endian one, which the harness sets from os_type, logged as an approximation; no IRIX disk is booted)
 #          o2-audio (the O2 with maceaud.sys: mplay32 plays a known 48 kHz stereo WAV from D:, QEMU's wav audiodev on the MACE records it, and the capture
@@ -233,6 +235,8 @@
 #                   ,slow-start: the Origin 300 stage's boot processor waits 4 s before it clears its data, so the other processor reads the previous boot's SPB
 #   TLB_TRACE=1  (Origin checks) also records QEMU's mips_tlb_write for indices below 8 in $WORK/boot/CHECK/tlb-low.log
 #                and runs `bootcheck tlb` on it (TLB_WIRED, default 5, is the Wired the HAL's budget names)
+#   IRIX_DISKS  (origin300-return, o2-prom-irix) the directory holding the published IRIX images, attached behind a snapshot overlay, so the image is never written (tools/bootcheck/irix-disk.sh): NAME.chd,
+#               o2-uber-1ee192e6 for the O2, ip35-uber-48e7ad79 for the Origin 300
 #   PROM_OS_TYPE  (the O2 PROM checks) the os_type seeded into the ship image, nt by default; o2-prom-dualboot sets it for each half
 #   PROM_DUAL  (o2-prom-desktop, o2-r10000-prom-desktop) 1: the dual-order image, the big-endian and little-endian rebuilds in one flash (the little-endian CPU boots its half)
 #   PROM_UNPACK  (o2-prom-desktop) the promkit unpack of SGI's O2 PROM 4.18 (ip32prom.image.prom.json and segments/), whose bitmaps
@@ -252,6 +256,7 @@ done
 check=$1
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../.." && pwd)
+. "$here/irix-disk.sh"
 # sizing reads no input, so the variables the real run requires get placeholders
 if [ -n "$print_res" ]; then
   for v in WORK BUILD NT_KITS QEMU QEMU_O2 IRIS IP35PROM_PAYLOAD IP27PROM_PAYLOAD IO6_PROM; do [ -n "${!v:-}" ] || export "$v=/nonexistent"; done
@@ -361,10 +366,15 @@ record_check() {
   rm -f "$out/rec.wav"
   ctr sh -c "MTOOLS_SKIP_CHECK=1 mcopy -n -i /o/disk/big.img@@$(d_offset) ::/rec.wav /o/rec.wav" >/dev/null 2>&1 || :
   "$here/bootcheck" record "$here/checks/$toml.toml" "$out/rec.wav" | tee -a "$out/audio.txt" || audio_rc=1
+  # the same input recorded while the guest plays (audiotool rec RATE play)
+  grep -q '^\[record_play\]' "$here/checks/$toml.toml" || return 0
+  rm -f "$out/recplay.wav"
+  ctr sh -c "MTOOLS_SKIP_CHECK=1 mcopy -n -i /o/disk/big.img@@$(d_offset) ::/recplay.wav /o/recplay.wav" >/dev/null 2>&1 || :
+  "$here/bootcheck" record --table record_play "$here/checks/$toml.toml" "$out/recplay.wav" | tee -a "$out/audio.txt" || audio_rc=1
 }
 # D:\audiotool.txt and D:\audiorec.txt, which the guest's audiotool wrote to the disk, and D:\sgiaudio.log, which only a trace build of the audio DLL writes (SGIAUDIO_FEATURES=trace)
 audiotool_log() {
-  for f in audiotool.txt audiorec.txt sgiaudio.log; do
+  for f in audiotool.txt audiorec.txt audiorecplay.txt sgiaudio.log; do
     ctr sh -c "MTOOLS_SKIP_CHECK=1 mtype -i /o/disk/big.img@@$(d_offset) ::/$f" >"$out/$f" 2>&1 || :
     [ ! -s "$out/$f" ] || grep -q "not found" "$out/$f" || { echo "guest $f:"; cat "$out/$f"; }
   done
@@ -379,6 +389,9 @@ install_check() {
 # the R10000 module's check is o2-prom-desktop with another module: its own check file, everything else the same
 toml=$check
 case $check in o2-r10000-prom-desktop) check=o2-prom-desktop; export DEVARC_O2_MODULE=r10000 ;; esac
+# o2-prom-gdi-scene is o2-gdi-scene-8 booted through the rebuilt PROM: its own check file (the PROM route's markers), the scene run unchanged
+prom_scene=""
+case $check in o2-prom-gdi-scene) check=o2-gdi-scene-8 prom_scene=1 ;; esac
 # o2-net-node is o2-net with the bench macenet, which ignores the PROM's eaddr, so only the node's address block can start the adapter
 node_only=""
 case $check in o2-net-node)
@@ -417,6 +430,9 @@ half_failed=""
 return_check=""
 ostype_log="" bench_run=""
 case $check in origin300-return) check=origin300-prom-desktop; return_check=1; ostype_log=1 ;; esac
+# the return check lands in IRIX from its published image before NT comes back (IRIX_DISKS, see irix-disk.sh)
+irix_args=""
+[ -z "$return_check" ] || [ -n "$print_res" ] || irix_args=$(irix_drive ip35 irix0 scsi.0 1) || exit 2
 # fuel-head-e-isp is fuel-prom-desktop with the option card and the disk behind it that fuel-isp-setup installed for
 isp_card=""
 case $check in fuel-head-e-isp) check=fuel-prom-desktop; isp_card=1 ;; esac
@@ -956,6 +972,25 @@ case $check in o2-setup|o2-prom-setup|o2-16-setup|o2-32-setup|o2-server-setup)
   exit ;;
 esac
 
+case $check in o2-prom-irix)
+  [ -z "$print_res" ] || print_resources 1 1G
+  # The dual-order PROM with os_type=irix and AutoLoad=No, a big-endian module the harness sets (an approximation), and the published O2 IRIX image
+  # (IRIX_DISKS) on the onboard bus, behind a snapshot overlay so the image is never written. The command monitor boots the kernel from it. No NT disk.
+  : "${QEMU_O2:?}" "${PROM_UNPACK:?}"
+  irix_args=$(irix_drive o2 irix0 aic0.0 1) || exit 2
+  export PROM_DUAL=1 PROM_OS_TYPE=irix PROM_AUTOLOAD=No
+  . "$here/o2prom-image.sh"
+  o2prom_image
+  export TMPDIR=$WORK/tmp; mkdir -p "$TMPDIR"
+  rm -f "$out/serial.log"
+  DEVARC_O2_BYTE_ORDER=big DEVARC_QUIT=1 DEVARC_STOP_AFTER=15 DEVARC_UNTIL_LOG="login:" EXPECT_SECS=${EXPECT_SECS:-1800} \
+    DEVARC_PRELUDE='expect:Option? ;send:5;expect:> ;send:boot -f dksc(0,1,0)/unix' DEVARC_QEMU_ARGS="$irix_args ${BOOT_QEMU_EXTRA:-}" \
+    python3 "$repo/devarc/run-qemu.py" o2 "$QEMU_O2" "$out/prom.bin" - "$out/serial.log" ${SECS:-3600}
+  echo "APPROXIMATION: the harness chose the CPU's byte order (DEVARC_O2_BYTE_ORDER=big). A real module's mode PROM sets it and firmware cannot (no write path); no mode-PROM emulator exists yet. The IRIX image is a published one, not built here." >"$out/notes.txt"
+  "$here/bootcheck" verify "$here/checks/$toml.toml" --log "$out/serial.log" --note-file "$out/notes.txt"
+  exit ;;
+esac
+
 case $check in origin300-switch)
   [ -z "$print_res" ] || print_resources 2 512M
   # Install (keeps the stock sector's copy in the tail), `roundtrip` (commit, then the switch back to IRIX, run big-endian), `nt` (commit
@@ -1278,7 +1313,7 @@ ramdisk=${RAMDISK:-0}
 # ip27/guest/run.sh and so serialtest take the RAM disk from here: "-" for none
 export DEVARC_RAMDISK=$([ $ramdisk = 0 ] && echo - || echo "$out/disk/ramdisk.img")
 case $check in origin200-prom-desktop|origin2000-prom-desktop|origin300-prom-desktop|fuel-prom-desktop|origin200-mp-prom-desktop|origin2000-mp2-prom-desktop) stage=chain ;; esac
-[ $check = o2-prom-desktop ] && stage=prom
+{ [ $check = o2-prom-desktop ] || [ -n "$prom_scene" ]; } && stage=prom
 { [ $check = o2-audio ] || [ $check = o2-audio-install ] || [ $check = o2-serial ] || [ $check = o2-net ]; } && [ -n "${PROM_UNPACK:-}" ] && stage=prom
 case $stage in devarc) ;; chain|prom) ramdisk=0 ;; *) echo "boot: STAGE=$stage is not devarc" >&2; exit 2 ;; esac
 # the RAM-disk image was bigdisk.sh's output; every check boots a disk Setup made, which devarc reads through the SCSI controller
@@ -1587,10 +1622,12 @@ elif [ $port = ip35 ] && { [ -n "${usb:-}" ] || [ $stage = chain ] || [ ${check#
     # NT's way to IRIX: the first boot ends at the PROM's menu a third time, and `nt` brings NT back for the main run
     if [ -n "$return_check" ]; then
       # the first boot logs on so that the Run value runs os_type.exe, which restarts NT into the PROM's menu
-      prelude="$prelude;gate:$(gate begin-logon);key:ctrl-alt-delete;gate:$(gate logon-dialog);key:ret;expect:Option?#3;send:5;sleep:3;send:boot -f $commit"
+      # the PROM's menu is reached a third time: IRIX boots from its own disk to the login prompt, the machine is reset, and `nt` brings NT back
+      prelude="$prelude;gate:$(gate begin-logon);key:ctrl-alt-delete;gate:$(gate logon-dialog);key:ret;expect:Option?#3;send:5;sleep:3;send:boot -f dksc(0,1,0)/unix;expect:login:;reset;expect:Option?#4;send:5;sleep:3;send:boot -f $commit"
       export EXPECT_SECS=${EXPECT_SECS:-1800}
     fi
     shim_disk="-drive if=none,id=b0,file=$out/boot.img,format=raw,snapshot=on -device scsi-hd,bus=scsi.0,scsi-id=2,drive=b0"
+    shim_disk="$shim_disk $irix_args"
     rm -f "$out/serial.log"
   fi
   # the NT disk: an ISP1040 option card in head E, or on the Fuel the onboard ISP12160's first bus
