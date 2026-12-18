@@ -23,16 +23,29 @@ Two threads of one process must map image headers at the same time, and the seco
 
 The HAL does not take part: the window is between two kernel instructions on either side of a PFN-lock release, and nothing the HAL provides (IPI, TLB shootdown, interrupt delivery) is on it. No HAL change was made, and the stock kernel file is not patched. It is the same kind of fault as D-0029's: an unsynchronised hand-over in the kernel that a real second processor rarely loses and a vCPU that the host deschedules for a few milliseconds loses more often. A later Service Pack kernel may have fixed it; **unverified**, none was tried.
 
-`tools/bootcheck/bootcheck` names the stop in a failed check's problems when the log shows it (`known_nt_race`), so a rerun is not mistaken for a model fault.
+`tools/bootcheck/bootcheck` names the stop in a failed check's problems when the log shows it (`known_nt_race`), so the stop is not mistaken for a model fault. Ruling 5 of the gap list applies: such a failure has a known cause and is not retried.
+
+## Re-examination for a HAL-side avoidance (gap item IP27-09, 2026-12-18)
+
+The saved RAM image of the Octane stop was read again for anything the HAL supplies between the lock release and the reload. Disassembly of NTKRNLMP.EXE build 1381 from that image (read locally; not committed):
+
+- The release is `KiReleaseSpinLock`, one `jr ra` with a store of zero in its delay slot. Between its return and the reload of `WaitingForImageMapping` the waiter runs eleven instructions: two thread-pointer loads from the PCR, two byte stores into the thread (the wait IRQL and the wait-next flag), and the global's load. None calls out; the HAL is not entered. The acquire side (`KeAcquireSpinLockRaiseToDpc`) raises the IRQL inline, with Status and `PCR.IrqlMask` writes, and the window does not lower it.
+- So the only HAL code that can run inside the window is an interrupt handler the processor takes there (clock, IPI, device). Those run at higher IRQL by design and any pass through them only lengthens the window, which the HAL cannot shorten. Masking them at DISPATCH_LEVEL would change guest-visible interrupt delivery to hide a kernel race, and a missed clock tick or IPI is a worse fault than this one.
+- The holder is a thread of the same process on the other processor, scheduled by the kernel. The HAL has no say in which threads run concurrently; the only HAL-side way to stop two of one process running at once is to leave the second processor out, which removes the multiprocessor support the checks exist to prove.
+
+No HAL-side avoidance exists: no ip27, ip30 or ip35 HAL change was made, and none is cut as a separate item. The stop stays a known-cause failure that is not retried. Rate counts remain the only honest measure, and none was taken for this item since nothing changed in the guest.
+
+One cause of the high rate is a guess, **unverified** and not measured: the waiting path runs only when two threads contend, so in QEMU's TCG its translation blocks are usually translated for the first time inside the window, which costs far more than the eleven instructions the holder needs. If that is so the cause is the emulator's timing, not the guest's code; a HAL cannot warm another processor's translation cache without a guest-visible hack, and none was tried.
 
 ## Alternatives rejected
 
 - Idle or IPI changes in the HAL: nothing in them is in the window.
+- Masking or delaying interrupts at DISPATCH_LEVEL, or starting the second processor late: the first hides a fault by changing delivery, the second removes the multiprocessor kernel's second processor.
 - Patching the kernel at install time: the OEM disk rules forbid replacing a stock Microsoft file.
 
 ## Consequences
 
-Multiprocessor checks can fail once in about fifteen boots with this stop and pass on a rerun. The 0x3B of D-0029 is still a separate fault. The harness now saves the RAM of a stop for the next unknown one.
+Multiprocessor checks can fail once in about fifteen to twenty-five boots with this stop. The failure is recorded with its known cause and is not retried (ruling 5). The 0x3B of D-0029 is still a separate fault. The harness now saves the RAM of a stop for the next unknown one.
 
 ## Links
 

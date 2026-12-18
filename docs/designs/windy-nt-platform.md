@@ -39,7 +39,7 @@ Order: **IP24 with an R4400** (iris models it), then R5000, then IP22; R4600 and
 | `0x08000000`..`0x17ffffff` | low RAM, banks 0 and 1, 256 MiB | established; KSEG0 `0x88000000` |
 | `0x1f000000`, `0x1f400000`, `0x1f600000` | GIO slots: graphics, EXP0, EXP1; REX3 registers at `+0xf0000` | established (MC, REX3) |
 | `0x1fa00000` | MC | established |
-| `0x1fb80000` | HPC3: SCSI and Ethernet DMA `+0x10000`, general `+0x30000`, WD33C93A 0 and 1 `+0x44000`, `+0x4c000`, Seeq `+0x54000`, RTC and battery RAM `+0x60000` | established (HPC3 section 3) |
+| `0x1fb80000` | HPC3: SCSI and Ethernet DMA `+0x10000`, general `+0x30000`, WD33C93A 0 and 1 `+0x44000`, `+0x48000`, Seeq `+0x54000`, RTC and battery RAM `+0x60000` | established (HPC3 section 3) |
 | `0x1fbd9800` | IOC: parallel `+0`, SCC `+0x30`..`0x3c`, keyboard `+0x40`, `+0x44`, INT3 `+0x80`..`0xac`, 8254 `+0xb0`..`0xbc`. Indigo2 INT2 at `0x1fbd9000` | established (IOC); INT2 address: software expectation (Linux, iris) |
 | `0x1fc00000` | boot PROM | established |
 | `0x20000000`+ | high RAM | not in KSEG0; out of scope |
@@ -156,7 +156,7 @@ Each driver uses `ip22hw` and `nt-bindings` ([6](#6-shared-crates)) and takes it
 
 No stock driver fits (the media's `[SCSI]` list has no WD33C93 or HPC3 entry), so: **a ScsiPort miniport**, one instance per channel.
 
-**Registers.** The WD33C93A shows two registers, address/status and data/command, at HPC3 `+0x44000` and `+0x44004` (channel 1 `+0x4c000`); the rest is indirect through the address register (established: HPC3 map, WD33C93A 6.2; Linux uses byte `+3` and `+7`, here `+0` and `+4`). Chip clock 20 MHz (software expectation: Linux). Burst DMA is DMA-mode select `001` in Control register bits 7:5, value `0x20` (established: WD33C93A 6.2.4).
+**Registers.** The WD33C93A shows two registers, address/status and data/command, at HPC3 `+0x44000` and `+0x44004` (channel 1 `+0x48000`, the address the stock PROM and IRIX use for it; iris decodes it nowhere else); the rest is indirect through the address register (established: HPC3 map, WD33C93A 6.2; Linux uses byte `+3` and `+7`, here `+0` and `+4`). Chip clock 20 MHz (software expectation: Linux). Burst DMA is DMA-mode select `001` in Control register bits 7:5, value `0x20` (established: WD33C93A 6.2.4).
 
 **DMA.** HPC3 SCSI channel 0 at `+0x10000` (channel 1 `+0x12000`): next-descriptor pointer, control, DMA and PIO configuration. Control bits: 0 interrupt latch, 1 endian, 2 direction, 3 flush, 4 `ch_active`, 5 `ch_active_mask`, 6 `ch_reset`, 7 parity error. Two rules bind the start sequence (established, HPC3 3.3): `ch_reset` is set at power-on and **must be 0 before `ch_active` can become active**; `ch_active` takes the written value only when `ch_active_mask` is 0 (the mask is write-only).
 

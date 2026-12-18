@@ -137,7 +137,7 @@ Phase 0, in order:
 5. Install the data and instruction bus-error routines and, with `KeSetCacheErrorRoutine`, a cache-error routine that logs
    `CacheErr` and bug-checks.
 6. Read the CRIME ID and revision, which selects the error register offsets.
-7. Calibrate the Count rate and `StallScaleFactor` against the CRIME timer ([3.5](#3-5-clock-profile-timer-and-stall)).
+7. Read the Count rate from the firmware's private vector 12 and fill `StallScaleFactor` from it ([3.5](#3-5-clock-profile-timer-and-stall)). A firmware that reports none bug-checks `0x57494e4b`.
    This is `HalInitSystem`, not `HalInitializeProcessor`, because `halfxs` stores it in its init path (`0xfffff4cc` at
    `0x80018420`, `0x800184c8`, `0x800186e0`; observed).
 8. Fill `HalDispatchTable` (version 1) and call `KeSetTimeIncrement(100000, 10000)` (observed in `halfxs`).
@@ -154,7 +154,7 @@ Observed in the DDK `KPCR` and the kernel and HAL readings (`nt4-mips-requiremen
 | `IrqlMask[32]` | `0x4e0` | Cause high nibble (IP7..IP4) and low nibble (IP3..IP0 plus 16), highest set bit wins |
 | `IrqlTable[9]` | `0x500` | Status IM mask per IRQL: `ff fe fc f8 f0 c0 80 00 00` |
 | `DataBusError`, `InstructionBusError` | `0x4d4`, `0x4d8` | routines that decode the CRIME error registers and bug-check |
-| `StallScaleFactor` | `0x4cc` | from the calibration |
+| `StallScaleFactor` | `0x4cc` | from the firmware's Count rate |
 | `HalReserved[16]` | `0x560` | per-processor HAL state (CRIME mask shadow, flags) |
 
 The kernel owns cache sizes, K0 policy, PRId and page-colour fields; the HAL only reads them.
@@ -228,9 +228,9 @@ after enumeration.
 | Item | Design |
 |---|---|
 | System clock | Count/Compare on IP7, 10 ms (increment 100000 in 100 ns units; range 1 to 10 ms). The ISR advances Compare by the interval (the write clears IP7), re-arms if Count already passed it, and calls `KeUpdateSystemTime(TrapFrame, increment)`. The kernel zeroes Count and Compare at start and leaves the source to the HAL (observed) |
-| Count rate | half the pipeline clock by default (software expectation: chips `prom-r5000.md`; about 100.25 MHz on a 200 MHz part in a public boot report). Measured: zero Count and the CRIME timer (`0xB4000038`, about 66.67 MHz), wait 23496 CRIME ticks, read Count, repeat four times and average |
+| Count rate | half the pipeline clock by default (software expectation: chips `prom-r5000.md`; about 100.25 MHz on a 200 MHz part in a public boot report). The HAL measures nothing: it calls ARC private vector 12 through the system parameter block, which returns the CPU clock in whole MHz (twice the Count rate) as the stock PROM measured and rounded it (chips `platforms/ip32/prom-firmware-env.md`, "Clock-rate vector"), so the HAL, the ARC layer and the firmware agree on one value |
 | `KeQueryPerformanceCounter` | 64-bit sum of Count wraps accumulated in the clock ISR plus current Count; frequency is the measured rate |
-| `KeStallExecutionProcessor` | busy-wait on Count at the measured rate; `StallScaleFactor` is filled from the same calibration |
+| `KeStallExecutionProcessor` | busy-wait on Count at the measured rate; `StallScaleFactor` is filled from the same rate |
 | Profile | `ProfileTime` runs from Count/Compare: `HalStartProfileInterrupt` arms Compare at the interval `HalSetProfileInterval` set (100 ns units, floor 100 us, default 1 ms) and the clock ISR hands each tick to `KeProfileInterrupt`; the other sources are CPU event counters and are not driven. The MACE timers are level-sensitive through CRIME group A, too low for the clock (MACE 7.1), so they are not used. Host-tested; `origin200-profile` is the Origin 200's guest check and the O2 has none |
 
 ### 3.6 R5000 cache routines
