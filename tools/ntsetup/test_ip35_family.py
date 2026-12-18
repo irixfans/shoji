@@ -15,7 +15,7 @@ DIRS = {  # directory -> (computer id, chip, server)
     "ip35/setup-origin350-up": ("SGI_IP35", "ioc4", False), "ip35/setup-tezro-up": ("SGI_IP35", "ioc4", False),
     "ip35/setup-tezro-audio-up": ("SGI_IP35", "ioc4", False),
     "ip35/setup-onyx350-up": ("SGI_IP35", "ioc4", False),
-    "ip35/setup-fuel": ("SGI_IP35", "ioc3", False),
+    "ip35/setup-fuel": ("SGI_IP35", "ioc3", False), "ip35/setup-fuel-audio": ("SGI_IP35", "ioc3", False),
 }
 CHECKS = REPO / "tools/bootcheck/checks"
 ALL = sorted(p.parent.relative_to(REPO).as_posix() for p in (REPO / "ip35").glob("setup*/txtsetup.oem"))
@@ -99,7 +99,7 @@ class Sets(unittest.TestCase):
     def test_the_stage_names_the_pic_boards_chip_and_the_fuels_with_the_set_that_maps_it(self):
         tree = (REPO / "devarc/src/ip35.rs").read_text()
         block = re.search(r"const ONBOARD_PS2.*?\n\};", tree, re.S).group(0)
-        self.assertRegex(block, r'cfg!\(feature = "pic"\) && !cfg!\(feature = "usb-input"\) \{\s*Some\(\("IOC4-PS2", "SGI-IOC4-KEYB", "SGI-IOC4M"\)\)')
+        self.assertRegex(block, r'cfg!\(feature = "usb-input"\) \{\s*None\s*\} else if cfg!\(feature = "pic"\) \{\s*Some\(\("IOC4-PS2", "SGI-IOC4-KEYB", "SGI-IOC4M"\)\)')
         self.assertRegex(block, r'cfg!\(feature = "fuel"\) \{\s*Some\(\("IOC3-PS2", "SGI-IOC3-KEYB", "SGI-IOC3M"\)\)')
         self.assertIn("plat.vga = Some(", (REPO / "devarc/src/ip53.rs").read_text())
 
@@ -138,6 +138,44 @@ class FuelOptionCard(unittest.TestCase):
     def test_the_isp_setup_check_installs_from_it(self):
         check = tomllib.loads((CHECKS / "fuel-isp-setup.toml").read_text())
         self.assertIn("ip35/setup-fuel-isp", check["about"])
+
+
+class FuelAudio(unittest.TestCase):
+    D = "ip35/setup-fuel-audio"
+
+    def test_the_set_is_the_fuel_set_plus_the_ice1724_files_and_command(self):
+        fuel, audio = REPO / "ip35/setup-fuel", REPO / self.D
+        for f in ("txtsetup.oem", "winnt.sif"):
+            self.assertEqual((audio / f).read_text(), (fuel / f).read_text(), f)
+        base = (fuel / "cmdlines.txt").read_text().splitlines()
+        cmd = (audio / "cmdlines.txt").read_text().splitlines()
+        self.assertEqual(cmd[:len(base)], base)
+        self.assertIn(r'"rundll32 setupapi,InstallHinfSection DefaultInstall 128 .\ICE1724\UNATTEND.INF"', cmd)
+        files = {f["source"]: f for f in mkoem.load(audio)[1]["file"]}
+        self.assertEqual(files["drv:ice1724/unattend.inf"]["dest"], "$OEM$/ICE1724/UNATTEND.INF")
+        self.assertEqual(files["build:ice1724.sys"]["installed"], ["D:/WINNT/system32/drivers/ice1724.sys"])
+        self.assertEqual(files["build:ice1724.dll"]["installed"], ["D:/WINNT/system32/ice1724.dll"])
+        self.assertIn({"name": "ice1724", "start": 1, "type": 1}, tomllib.loads((audio / "installed.toml").read_text())["service"])
+        self.assertNotIn("ice1724", (fuel / "manifest.toml").read_text())
+
+    def test_the_setup_check_installs_from_it_and_the_audio_check_boots_its_disk_with_the_dm8_in_head_e_device_1(self):
+        setup = tomllib.loads((CHECKS / "fuel-audio-setup.toml").read_text())
+        self.assertIn(self.D, setup["about"])
+        self.assertTrue(any("ice1724: ready" in m["re"] for m in setup["marker"]))
+        check = tomllib.loads((CHECKS / "fuel-audio.toml").read_text())
+        # the driver names the slot it found the card in: device 1 of head E (NT bus 0), the slot QEMU's card is fitted in
+        self.assertTrue(any(m["re"] == "ice1724: ICE1724 on PCI bus 00000000" for m in check["marker"]))
+        self.assertTrue(any(m["re"] == "ice1724: ICE1724 in slot 00000001" for m in check["marker"]))
+        # QEMU's default dm8 variant carries the Revolution 7.1 sub-device and an EEPROM, not the Tezro's AC'97 variant
+        self.assertTrue(any(m["re"] == "ice1724: PCI subsystem 36301412" for m in check["marker"]))
+        self.assertTrue(any(m["re"] == "ice1724: converters on the GPIO pins" for m in check["marker"]))
+        # markers match in order, and the first guest run printed the driver's lines before the keyboard driver's
+        for t in (setup, check):
+            res = [m["re"] for m in t["marker"]]
+            self.assertLess(max(i for i, r in enumerate(res) if r.startswith("ice1724:")), min(i for i, r in enumerate(res) if r.startswith("ioc3kbd:")), t["name"])
+        tezro = tomllib.loads((CHECKS / "tezro-audio.toml").read_text())
+        self.assertEqual(check["audio"], tezro["audio"])
+        self.assertEqual(check["volume"], tezro["volume"])
 
 
 PIC = [d for d, (_, chip, _) in DIRS.items() if chip == "ioc4"]
@@ -262,6 +300,50 @@ class Onyx350Usb(unittest.TestCase):
         self.assertTrue(any(m.startswith("1 System Processor") for m in markers))
 
 
+class FuelUsb(unittest.TestCase):
+    """The Fuel with the USB controller as its input: fuel-setup's set with usbohci.sys in place of ioc3kbd.sys."""
+    D = "ip35/setup-fuel-usb"
+
+    def test_it_lints_clean_against_the_cd_and_keeps_fuel_setups_answers_and_scsi_entry(self):
+        cd = mkoem.Cd(CD_PATHS, SYNTH_SIF)
+        self.assertEqual(mkoem.lint(REPO / self.D), [])
+        self.assertEqual(mkoem.lint(REPO / self.D, cd), [])
+        fuel = REPO / "ip35/setup-fuel"
+        for f in ("winnt.sif", "cmdlines.txt"):
+            self.assertEqual((REPO / self.D / f).read_text(), (fuel / f).read_text(), f)
+        self.assertEqual(oem(self.D)["scsi"], oem("ip35/setup-fuel")["scsi"])
+        self.assertEqual(oem(self.D)["defaults"]["computer"], "SGI_IP35")
+
+    def test_usbohci_maps_the_stages_usb_nodes_and_the_ps2_driver_is_not_installed(self):
+        m = mkoem.load(REPO / self.D)[1]
+        [drv] = m["driver"]
+        self.assertEqual((drv["name"], drv["identifier"], drv["pointer_identifier"], drv["group"]), ("usbohci", "SGI-USB-KEYB", "SGI-USBM", "Keyboard Port"))
+        self.assertFalse([f for f in m["file"] if "IOC3KBD" in f["dest"].upper() or "I8042PRT" in f["dest"].upper() or f["source"] == "build:ioc3kbd.sys"])
+        self.assertIn('Services\\usbohci","Group",0,"Keyboard Port"', (REPO / self.D / "inf/kbdport.inf").read_text())
+        self.assertNotIn("ioc3kbd", (REPO / self.D / "inf/kbdport.inf").read_text())
+        installed = tomllib.loads((REPO / self.D / "installed.toml").read_text())
+        self.assertIn({"name": "usbohci", "start": 1, "type": 1}, installed["service"])
+        self.assertNotIn("ioc3kbd", [s["name"] for s in installed["service"]])
+
+    def test_the_serial_driver_stays_and_the_network_adapter_is_the_ioc3s(self):
+        files = {f["dest"] for f in mkoem.load(REPO / self.D)[1]["file"]}
+        self.assertIn("$OEM$/IOC3SER/IOC3SER.SYS", files)
+        self.assertIn("$OEM$/NET/IOC3NET/IOC3NET.SYS", files)
+
+    def test_both_checks_name_the_usb_driver_not_the_ps2_one_and_fuel_usb_checks_the_enumeration(self):
+        for name in ("fuel-usb-setup", "fuel-usb"):
+            markers = [m["re"] for m in tomllib.loads((CHECKS / f"{name}.toml").read_text())["marker"]]
+            self.assertIn("usbohci: ready", markers, name)
+            self.assertFalse([m for m in markers if "ioc3kbd" in m or "ice1724" in m], name)
+            self.assertIn("1 System Processor \\[", " ".join(markers), name)
+        setup = tomllib.loads((CHECKS / "fuel-usb-setup.toml").read_text())
+        self.assertIn(self.D, setup["about"])
+        markers = [m["re"] for m in tomllib.loads((CHECKS / "fuel-usb.toml").read_text())["marker"]]
+        # head F device 5 is NT slot 5 on bus 1; the stage gives it BAR0 at 0x10100000; the model's two ports carry QEMU's keyboard and mouse
+        for want in ("usbohci: controller at slot 00000005", "usbohci: bus address 10100000", "usbohci: root hub ports 00000002", "usbohci: HID boot interfaces 00000002"):
+            self.assertIn(want, markers)
+
+
 class FuelSerial(unittest.TestCase):
     def test_the_fuels_ioc3_serial_port_installs_under_ioc3ser_from_cmdlines(self):
         d = "ip35/setup-fuel"
@@ -333,7 +415,7 @@ class Built(Tree):
         cd = mkoem.Cd(CD_PATHS, SYNTH_SIF)
         for d, (_, chip, _) in DIRS.items():
             names = {"hal", "ql12160.sys", f"{chip}kbd.sys"} | ({"bcm570x.sys", "ioc4ser.sys"} if chip == "ioc4" else {"ioc3ser.sys", "ioc3net.sys"})
-            audio = d.endswith("-audio-up")
+            audio = d.endswith(("-audio-up", "-audio"))
             names |= {"ice1724.sys", "ice1724.dll"} if audio else set()
             builds = {}
             for n in names:

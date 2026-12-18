@@ -1950,3 +1950,228 @@ seeded("l.board_send_bytes_edge", 0x3BB3C, (0, 1, 2, 3), args=lambda rng: (BOARD
        init=lambda rng: [(BUF + 0x2600, bytes(rng.getrandbits(8) for _ in range(7)))])
 for _i, _c in enumerate(((127, 127, 128, 0), (127, 128, 128, 0), (128, 128, 128, 0), (128, 128, 129, 0), (0xFF, 0xFF, 0, 0))):
     seeded("l.nearer_white_edge.%d" % _i, 0x6640C, (0,), args=lambda rng, _c=_c: _c)
+
+
+# ---- package m: the third group of slice 3
+# Every function here is SGI's sequence, so the scenarios show which paths a run reaches; the rebuilt bytes equal SGI's.
+
+MPTRS = (BUF + 0x100, BUF + 0x2000, BUF + 0x4000)
+METHOD = 0xFFFFFFFFBFC00000 + 0x84BF8         # a function the stub table covers, for the routines that call a method pointer
+MOBJ = BUF + 0x3400                           # an object whose table (+0) holds METHOD at +8, +24 and +48
+MFONT = BUF + 0x3600                          # the font table the text routines read: three entries of 24 bytes under it
+
+
+def m_object_ram(rng):
+    """The object at MOBJ: its table at +0 with methods at +8, +24 and +48, a handle at +8, a width at +68, the font table at +16."""
+    out = [(MOBJ, BE(BUF + 0x3500, 8)), (MOBJ + 8, BE(0x1234, 8)), (MOBJ + 16, BE(MFONT, 8)), (MOBJ + 68, BE(rng.choice((0, 2, 3, 160)), 4)),
+           (MOBJ + 64, BE(rng.choice((0, 2, 3, 100)), 4)), (MOBJ + 72, BE(rng.choice((1, 2, 8)), 4))]
+    out += [(BUF + 0x3500 + o, BE(METHOD, 8)) for o in (8, 24, 48)]
+    for k in range(3):
+        g = BUF + 0x3800 + 0x400 * k
+        out += [(MFONT + 24 * k, BE(BUF + 0x3700, 8)), (MFONT + 24 * k + 8, BE(g, 8)), (MFONT + 24 * k + 16, BE(rng.choice((8, 12, 16)), 2))]
+        out += [(g + i, bytes(rng.getrandbits(8) for _ in range(8))) for i in range(0, 0x3F0, 8)]
+    return out
+
+
+def m_head_ram(rng):
+    """The record at 0x20f2fb18 as the text routines read it: +16 the record with the font table, +24 the method table, +32 its handle."""
+    return m_object_ram(rng) + [(LHEAD + 16, BE(BUF + 0x3A00, 8)), (LHEAD + 24, BE(BUF + 0x3500, 8)), (LHEAD + 32, BE(0x77, 8)),
+                                (BUF + 0x3A00 + 16, BE(MFONT, 8)), (BUF + 0x3A00 + 48, BE(rng.choice((8, 20, 64)), 4)),
+                                (BUF + 0x3A00 + 52, BE(rng.choice((1, 2, 3)), 4))]
+
+
+# Seeds from a search for clean runs that reach the most of each function; the tuple names its callees (stubbed) in address order.
+for _off, _seeds, _callees in (
+    (0x34CA8, (43, 85, 0), (0x34C94, 0x34E90, 0x35248, 0x352E4, 0x3536C, 0x3544C, 0x4B140, 0x6B41C, 0x8E5FC)),
+    (0x34E90, (0, 6, 17), (0x34F78,)),
+    (0x3536C, (1,), (0x351C8, 0x35218, 0x52344, 0x6C574)),
+    (0x37214, (96, 0), (0x379E4,)),
+    (0x38948, (0, 2, 1, 49, 67, 76, 101), (0x379E4, 0x4468C)),
+    (0x391F4, (0, 5), (0x379E4, 0x52B48)),
+    (0x3A3B0, (18, 28), (0x3A4EC, 0x3A5C4, 0x3A60C, 0x3A614, 0x3A6D0, 0x44D10, 0x87F08)),
+    (0x3A4EC, (1, 26), (0x3A4E4, 0x3AC98, 0x499A8)),
+    (0x3B7E8, (7,), (0x3B9D4, 0x4106C, 0x6C574)),
+    (0x3BA34, (61, 5, 17), (0x3BBE8, 0x3C864, 0x3CADC, 0x3CD60, 0x3D00C, 0x3D75C, 0x3D7EC, 0x3E654, 0x4106C, 0x4114C, 0x80194)),
+    (0x3C6FC, (10,), (0x4106C, 0x412F8, 0x41314, 0x81720, 0x879A0)),
+    (0x40894, (79,), (0x40608,)),
+    (0x41330, (0, 25), (0x41470, 0x8DEE8)),
+    (0x43EA0, (15,), (0x44494, 0x44588, 0x44794, 0x812CC, 0x81570, 0x87F08)),
+    (0x44588, (112, 32), (0x432E0, 0x812CC)),
+    (0x4468C, (0, 2), (0x43EA0, 0x81880, 0x818C8, 0x879A0, 0x87F08)),
+    (0x44D10, (2, 1), (0x44A94, 0x68838, 0x82C58, 0x8BF70)),
+    (0x49A40, (0,), (0x6AAC4, 0x6B0D4)),
+    (0x53B14, (4,), (0x53A70, 0x53C48, 0x53C8C, 0x8BAB0)),
+    (0x5AF84, (23,), (0x58150,)),
+    (0x655DC, (4, 0), (0x6C574,)),
+    (0x66A98, (2, 4), ()),
+    (0x68838, (0,), (0x66BB0, 0x66DBC, 0x67464, 0x68784, 0x82C58, 0x8E140)),
+    (0x6DF6C, (1, 9), (0x6DE94, 0x6DF08, 0x82014, 0x830C8, 0x83210, 0x83798, 0x83828, 0x8BAB0)),
+    (0x78764, (7, 64), ()),
+    (0x7FB24, (2,), ()),
+    (0x7FE68, (0, 2), (0x7FB24, 0x7FCF8, 0x7FDAC, 0x7FE34)),
+    (0x7FF4C, (0, 3), (0x7FB24, 0x7FC2C)),
+    (0x80024, (5, 2), ()),
+    (0x80788, (1,), (0x4FDD4,)),
+    (0x81570, (1,), ()),
+    (0x81770, (5, 0), (0x812CC,)),
+    (0x82C58, (14, 10), (0x83828, 0x86034)),
+    (0x860D0, (9, 2, 36), (0x81150, 0x8DF90)),
+    (0x8E140, (0,), ()),
+    (0x8E210, (5,), ()),
+    (0x91A58, (51, 12), ()),
+
+):
+    seeded("m.f_%05x" % _off, _off, _seeds, ptrs=MPTRS, callees=_callees)
+
+seeded("m.rows", 0x8E140, tuple(range(8)), args=lambda rng: (MOBJ, rng.choice((0, 5, 0x10)), rng.choice((0, 1, 2)), rng.choice((0, 7, 99)), rng.choice((0, 1, 2, 3))),
+       init=m_object_ram)
+seeded("m.draw_char", 0x8E210, tuple(range(16)),
+       args=lambda rng: (MOBJ, rng.choice((0, 1, 6, 7, 0x1F, 0x20, 0x41, 0x7F, 0x80, 0xC2, 0xFF)), rng.choice((0, 1, 2)), 0), init=m_object_ram)
+seeded("m.draw_glyph_list", 0x91C10, (0, 1, 2), init=m_head_ram, ret_bits=0)
+
+
+def m_run_ram(rng):
+    return m_head_ram(rng) + [(BUF + 0x3F00, bytes(rng.choice((0, 1, 2, 3, 5, 9, 20)) for _ in range(24)))]
+
+
+seeded("m.draw_runs", 0x91A58, tuple(range(8)), args=lambda rng: (BUF + 0x3F00, rng.choice((0, 5, 100)), rng.choice((0, 3)), 0), init=m_run_ram, ret_bits=0)
+
+
+def m_text_ram(rng):
+    return m_head_ram(rng) + [(BUF + 0x3F00, rng.choice((b"\0", b"abc\0", b"ab\ncd\0", b"a\n\nb\n\0", b"\x80\x90 x\0", b"\x05\x01\n\x7f\0", b"\nab\0")))]
+
+
+seeded("m.measure_text", 0x857AC, tuple(range(10)), args=lambda rng: (BUF + 0x3F00, BUF + 0x3F80, BUF + 0x3F90, rng.choice((0, 1, 2))), init=m_text_ram, ret_bits=0)
+
+MWIN = BUF + 0x3000
+
+
+def m_move_ram(rng):
+    n = rng.choice((0, 1, 2, 3))
+    nodes = [BUF + 0x3100 + 0x80 * i for i in range(n)]
+    out = [(LHEAD, BE(nodes[0] if nodes else LHEAD, 8))] + [(MWIN + o, BE(rng.getrandbits(8), 4)) for o in (28, 32, 36, 40)]
+    for i, nd in enumerate(nodes):
+        out += [(nd, BE(nodes[i + 1] if i + 1 < n else LHEAD, 8)), (nd + 16, BE(rng.choice((MWIN, MWIN, BUF + 0x3F00)), 8))]
+        out += [(nd + o, BE(rng.getrandbits(8), 4)) for o in (28, 32, 36, 40)]
+    return out
+
+
+seeded("m.move_window", 0x830C8, tuple(range(12)), args=lambda rng: (MWIN, rng.choice((0, 1, 5, 100)), rng.choice((0, 2, 9)), 0), init=m_move_ram, ret_bits=0)
+
+_MA = aw(0x20F31B28)
+for _i, (_p, _tag, _flags) in enumerate(((0, 0, ()), (_MA + 0x110, 0, ()), (_MA + 0x8, 0xBEEFED, ()), (_MA + 0x110, 0xBEEFED, (1,)), (_MA + 0x110, 0xBEEFED, (0, 1)),
+                                         (_MA + 0x110, 0xBEEFED, (0, 0, 1)), (_MA + 0x110, 0xBEEFED, (0, 0, 0, 1)), (_MA + 0x40000000, 0xBEEFED, (1,)))):
+    _nodes = [_MA + 0x200 + 0x20 * j for j in range(len(_flags))]
+    _init = [(_p - 8, BE(_tag, 8)), (_p - 16, BE(_nodes[0] if _nodes else 0, 8))]
+    for _j, _nd in enumerate(_nodes):
+        _init += [(_nd, BE(_nodes[_j + 1] if _j + 1 < len(_nodes) else 0, 8)), (_nd + 8, BE(_flags[_j], 8))]
+    add(Scenario(name="m.free_block.%d" % _i, function=0x81570, args=(_p,), ram=SEEDRAM + [(_p - 0x100, _p + 0x100)], init=_init, ret_bits=0,
+                 note="a null pointer, a missing tag, a header below or past the arena, then the chain of free blocks after the block"))
+
+for _i, (_size, _align, _blk) in enumerate(((40, 3, BUF + 0x3200), (40, 0, BUF + 0x3200), (40, 8, BUF + 0x3200), (40, 16, BUF + 0x3200), (40, 32, 0), (40, 32, BUF + 0x3200),
+                                            (40, 32, BUF + 0x3210), (40, 64, BUF + 0x3250), (40, 4096, BUF + 0x3210), (0, 0x10000, BUF + 0x3100))):
+    add(Scenario(name="m.aligned_alloc.%d" % _i, function=0x81770, args=(_size, _align), ram=SEEDRAM, stubs={0x812CC: Stub(_blk, 1)}, ret_bits=64,
+                 note="a bad alignment, the plain call, and the carve of an aligned block from a larger one"))
+
+MREC, MREQ = BUF + 0x4200, BUF + 0x4300
+
+
+def m_command_ram(rng):
+    return [(MREC + 48, BE(rng.choice((0, 0, 1, 2, 5, 7, 9)), 4)), (MREC + 52, bytes([rng.choice((0, 0, 1))]))]
+
+
+seeded("m.run_command", 0x43EA0, tuple(range(40)), args=lambda rng: (rng.choice((0, 1)), rng.choice((0, 3)), 0, BUF + 0x4000, 6, BUF + 0x4100, 36), init=m_command_ram,
+       callees=(0x44494, 0x44588, 0x44794, 0x812CC, 0x81570, 0x87F08), picks={0x44588: (MREC, MREC, 0), 0x812CC: (MREQ, MREQ, 0)})
+
+
+def _clock_stub(reads):
+    def f(m, a):
+        n = m.state["clock"] = m.state.get("clock", 0) + 1
+        ret, hw = reads[min(n, len(reads)) - 1]
+        m.model.write(a[1], b"".join(BE(v, 2) for v in hw))
+        return ret
+    return f
+
+
+_GOOD = (0, (30, 31, 12, 17, 6, 2026))
+_BAD = {"call": (128, (30, 31, 12, 17, 6, 2026)), "sec": (0, (60, 31, 12, 17, 6, 2026)), "min": (0, (30, 60, 12, 17, 6, 2026)), "hour": (0, (30, 31, 24, 17, 6, 2026)),
+        "day": (0, (30, 31, 12, 32, 6, 2026)), "month": (0, (30, 31, 12, 17, 13, 2026)), "year": (0, (30, 31, 12, 17, 6, 1969))}
+for _i, (_name, _reads, _count) in enumerate([("good", [_GOOD], 0)] + [(k, [v, _GOOD], 0) for k, v in _BAD.items()] + [("twice", [_BAD["call"], _GOOD], 1), ("late", [_BAD["call"]], 5)]):
+    add(Scenario(name="m.read_clock.%d" % _i, function=0x53B14, args=(BUF + 0x4400,), ram=SEEDRAM, init=[(aw(0x20F25280), BE(_count, 4))], ret_bits=0, out=[(BUF + 0x4400, 14)],
+                 stubs={0x53C8C: Stub(_clock_stub(_reads), 2), 0x53A70: 0, 0x53C48: 0, 0x8BAB0: 0}, note="a good read, each field out of range once, and the failure counts"))
+
+
+def _fold_stub(m, a):
+    c = a[0] & 0xFF
+    return c | 0x20 if 0x41 <= c <= 0x5A else c
+
+
+for _i, (_a, _b) in enumerate(((b"PATH\0", b"path=/bin\0"), (b"path=x\0", b"PATH=/bin\0"), (b"pa\0", b"path=/bin\0"), (b"pa\0", b"pbth=1\0"), (b"\0", b"=x\0"), (b"\0", b"\0"),
+                               (b"abc\0", b"abd=1\0"), (b"a=\0", b"a=1\0"))):
+    add(Scenario(name="m.match_name.%d" % _i, function=0x860D0, args=(BUF + 0x4500, BUF + 0x4540), ram=SEEDRAM, init=[(BUF + 0x4500, _a), (BUF + 0x4540, _b)],
+                 stubs={0x8DF90: Stub(_fold_stub, 1)}, ret_bits=64, note="a name against NAME=value: a prefix, the equals sign, a mismatch"))
+add(Scenario(name="m.store_cell.0", function=0x860D0, entry=0x86198, args=(BUF + 0x4600,), ram=SEEDRAM, init=[(BUF + 0x4600, BE(0x1234, 8))], stubs={0x81150: Stub(0x5555, 2)}, ret_bits=0,
+             reach=(("CALL", "fn_81150"),), note="the routine at the range's end, which has no entry of its own in the function list"))
+
+for _i, (_g, _r1, _r2) in enumerate(((0, 0x55, 0xAA), (0, 0x54, 0xAA), (0, 0x55, 0xA9), (XK | 0x1B000000, 0x55, 0xAA), (XK | 0x1C000000, 0x55, 0xAA))):
+    add(Scenario(name="m.probe_scratch.%d" % _i, function=0x655DC, args=(XK | 0x1B000000,), ram=SEEDRAM, init=[(aw(0x20F29CA0), BE(_g, 8))] if _g else [], stubs={0x6C574: 0}, ret_bits=64,
+                 dev={XK | 0x1B000000 + 0x70000 + 11272: [_r1, _r2, _r2], XK | 0x1B000000 + 0x70000 + 11400: 0x40},
+                 note="the walking 0x55 and 0xaa test of the scratch byte, with each failure and a second board"))
+
+for _i, (_hit, _skip, _present) in enumerate(((0, 0, 1), (3, 0, 1), (6, 0, 1), (3, 1, 1), (6, 2, 1), (None, 0, 1), (3, 0, 0))):
+    _dev = {XK | (0x1F000000 - 0x1000000 * k) + 4: 0 for k in range(7)}
+    if _hit is not None:
+        _dev[XK | (0x1F000000 - 0x1000000 * _hit) + 4] = 0x1234 << 12 | 0x56 << 1 | 1
+        _dev[XK | (0x1F000000 - 0x1000000 * min(_hit + 1, 6)) + 4] = 0x1234 << 12 | 0x56 << 1 | 1
+    add(Scenario(name="m.find_widget.%d" % _i, function=0x49A40, args=(0x1234, 0x56, _skip), ram=SEEDRAM, dev=_dev, stubs={0x6B0D4: Stub(_present, 2), 0x6AAC4: 0}, ret_bits=64,
+                 note="the scan down the widgets: the match, skipped matches, no match, and no widget present"))
+
+
+def _list_stub(kinds):
+    def f(m, a):
+        for i, k in enumerate(kinds):
+            m.model.write(a[1] + 4 * i, BE(k))
+            m.model.write(a[0] + 8 * i, BE(0x100 + i, 8))
+        return len(kinds)
+    return f
+
+
+for _i, (_kinds, _r1, _r2, _d) in enumerate((k, a, b, d) for k in ((), (1,), (2,), (1, 2), (2, 1), (3,)) for a, b in ((0, 0), (M64, 0), (0, M64)) for d in (0, 1)):
+    add(Scenario(name="m.probe_entries.%d" % _i, function=0x3A3B0, ram=SEEDRAM, ret_bits=64,
+                 stubs={0x3A4EC: Stub(_list_stub(_kinds), 2), 0x3A614: _r1, 0x3A6D0: _r2, 0x3A5C4: _r1, 0x3A60C: _r2, 0x44D10: _d, 0x87F08: 0},
+                 note="each kind of entry, a failing first or second probe, and the final test"))
+add(Scenario(name="m.probe_entries.none", function=0x3A3B0, ram=SEEDRAM, ret_bits=64, stubs={0x3A4EC: M64, 0x44D10: [0, 1], 0x87F08: 0}, note="a negative count"))
+
+for _i, (_t, _b1) in enumerate([(t, 0) for t in range(11)] + [(0x10, 0), (0x11, 0), (0, 0x80), (3, 0x80)]):
+    add(Scenario(name="m.report_device.%d" % _i, function=0x38948, args=(1, 2), ram=SEEDRAM, init=[(BUF + 0x4800, bytes([_t, _b1]))], stubs={0x4468C: BUF + 0x4800, 0x379E4: 0}, ret_bits=64,
+                 note="each peripheral type's message, the qualifier bit, and a type of ten or more"))
+for _i, _r in enumerate((4, 0, 7)):
+    add(Scenario(name="m.bridge_slot.%d" % _i, function=0x391F4, args=(3,), ram=SEEDRAM, stubs={0x52B48: _r, 0x379E4: 0}, ret_bits=64, note="the three answers of the probe"))
+for _i, (_bit30, _slot, _fill) in enumerate(((0, 1, 0), (1, 1, 0), (1, 0, 0), (0, 0, 0), (1, 1, 5))):
+    _key, _p, _tab = BUF + 0x4A00, BUF + 0x4A40, aw(0x20F01C38 + 8)
+    add(Scenario(name="m.replace_slot.%d" % _i, function=0x3C6FC, args=(_key, _p), ram=SEEDRAM, fill=_fill and _fill | 1 << 40,
+                 init=[(_p, BE(0x40000000 if _bit30 else 0, 4)), (_tab, BE(BUF + 0x4B00 if _slot else 0, 8)), (_p + 24, BE(BUF + 0x4C00, 8)), (_p + 40, BE(BUF + 0x4C80, 8))],
+                 stubs={0x4106C: 1, 0x412F8: BUF + 0x4D00, 0x81720: [BUF + 0x4E00, BUF + 0x4E40, BUF + 0x4E80], 0x879A0: 0, 0x41314: 0}, ret_bits=0,
+                 note="a new or a replaced slot, with the 36 bytes kept when bit 30 of the record is set"))
+for _i, _r in enumerate((0, 1)):
+    add(Scenario(name="m.find_record.%d" % _i, function=0x44588, args=(1, 2, 0), ram=SEEDRAM, init=[(aw(0x20F17DC0 + 8), BE(1, 8))], stubs={0x432E0: _r, 0x812CC: BUF + 0x4F00}, ret_bits=64,
+                 note="a device the probe does not find, then one it does"))
+for _i, (_flash, _word, _r) in enumerate(((1, 0, 5), (1, 1, 5), (0, 1, 5), (0, 0, M64), (0, 0, 0), (0, 0, 7))):
+    add(Scenario(name="m.cache_answer.%d" % _i, function=0x44D10, ram=SEEDRAM, patch=[(0xBA620, BE(_flash))], init=[(aw(0x20F2406C), BE(_word, 4))],
+                 stubs={0x44A94: _r, 0x68838: 0, 0x82C58: 0, 0x8BF70: 0}, ret_bits=64, note="the cached word, the banner and the one-time answer"))
+for _i, _w in enumerate((0, 1)):
+    add(Scenario(name="m.paint_screen.%d" % _i, function=0x68838, ram=SEEDRAM, patch=[(0xA30D8, BE(_w))], init=[(aw(0x20F00000), b"")],
+                 stubs={0x66BB0: 0, 0x66DBC: 0, 0x67464: 0, 0x68784: 0, 0x82C58: 0, 0x8E140: 0}, ret_bits=0, note="the screen with and without the row fill"))
+for _i, (_blk, _link) in enumerate(((BUF + 0x3210, BUF + 0x3F00), (BUF + 0x3220, BUF + 0x3F00), (BUF + 0x3210, BUF + 0x3218), (BUF + 0x3210, 0))):
+    add(Scenario(name="m.aligned_alloc.link%d" % _i, function=0x81770, args=(40, 32), ram=SEEDRAM, init=[(_blk - 16, BE(_link, 8))], stubs={0x812CC: Stub(_blk, 1)}, ret_bits=64,
+                 note="the carve with the block's own link set: the rest of the block kept or not"))
+for _i, (_rec, _pick, _v, _flags, _w) in enumerate(((0, 0, 0, 0, 0), (0, BUF + 0x4900, 0, 0, 0), (BUF + 0x5000, 0, 0, 0, 0), (BUF + 0x5000, 0, 0, 0, 0), (BUF + 0x5000, 0, BUF + 0x5100, 0, 700),
+                                                    (BUF + 0x5000, 0, BUF + 0x5100, 0x20000, 699), (BUF + 0x5000, 0, BUF + 0x5100, 0, 699), (BUF + 0x5000, 0, BUF + 0x5110, 0, 700))):
+    add(Scenario(name="m.set_display.%d" % _i, function=0x82C58, args=(_rec,), ram=SEEDRAM + [(aw(0x1000), aw(0x2000))], fill=0,
+                 init=[(aw(0x1050), BE(BUF + 0x5200, 8)), (BUF + 0x5200 + 64, BE(METHOD, 8)), (BUF + 0x5100, b"n\0"), (BUF + 0x5110, b"x\0"), (BUF + 0x5000, BE(BUF + 0x5300, 8)),
+                       (BUF + 0x5008, BE(BUF + 0x5400, 8)), (LHEAD + 48, BE(_flags, 4))],
+                 stubs={METHOD - 0xFFFFFFFFBFC00000: Stub(_pick, 0), 0x86034: _v, 0x83828: _w}, ret_bits=0, note="the given record or the one the object hands back, and bit 16 of the flags"))
+add(Scenario(name="m.measure_text.newline", function=0x857AC, args=(BUF + 0x3F00, BUF + 0x3F80, BUF + 0x3F90, 1), ram=SEEDRAM, init=m_head_ram(random.Random(1)) + [(BUF + 0x3F00, b"\nab\0")],
+             ret_bits=0, note="a string that starts with a newline"))
+add(Scenario(name="m.measure_text.empty", function=0x857AC, args=(BUF + 0x3F00, BUF + 0x3F80, BUF + 0x3F90, 1), ram=SEEDRAM, init=m_head_ram(random.Random(1)) + [(BUF + 0x3F00, b"\0")], ret_bits=0,
+             note="an empty string"))

@@ -168,6 +168,10 @@ class Scenario:
     board: Optional[Callable] = None
     halt: tuple = ()
     xorpatch: tuple = ()                # (flash offset, mask): the byte there has these bits flipped in both images (a sum that is bad by one bit)
+    # Pointers each image keeps at its own addresses (a table of string addresses a routine copies out): `opaque` windows log their stores
+    # without the value, and `out_view(model, buffers)` returns the `out` buffers as a text both images share (each pointer as the string it names).
+    opaque: tuple = ()                  # (lo, hi) address windows whose stored values are not compared as events
+    out_view: Optional[Callable] = None
 
 
 class Model:
@@ -487,7 +491,7 @@ class Machine:
             if self.stack_lo <= ea < self.sp0 + HOME:
                 self.folded += 1
             else:
-                self.log("W", ea, n, v)
+                self.log("W", ea, n, 0 if any(lo <= ea < hi for lo, hi in self.scn.opaque) else v)
             self.model.write(ea, raw)
             if self.board:
                 self.board.after_store(self, ea, raw)
@@ -823,6 +827,8 @@ def run_one(image, scn, functions, little=False, data=None, place=None):
         m.place = place
     m.run(entry, scn.args, scn.sp_args)
     out = [bytes(m.model.read(a, n)) for a, n in scn.out]
+    if scn.out_view:
+        out = scn.out_view(m.model, out)
     out += [m.mu.reg_read(getattr(mc, "UC_MIPS_REG_F%d" % n)).to_bytes(8, "big") for n in scn.fout]
     saved = {n: m.r(n) for n in SAVED_REGS}
     saved = {n: v for n, v in saved.items() if v != m.start_saved[n] or n == 29}

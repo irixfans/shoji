@@ -79,7 +79,7 @@ class DiffTests(unittest.TestCase):
 
     def test_each_cpu_prom_runs_for_its_own_sources_only(self):
         for step, path in (("ip27prom", "ip27/prom/src/main.rs"), ("ip35prom", "ip35/prom/src/main.rs"),
-                           ("io6prom", "ip27/baseio/src/lib.rs"), ("ip30prom", "ip30/prom/src/lib.rs"),
+                           ("io6prom", "ip27/baseio/src/lib.rs"), ("ip35baseio", "ip35/baseio/src/lib.rs"), ("ip30prom", "ip30/prom/src/lib.rs"),
                            ("ip24prom", "ip22/prom/src/lib.rs")):
             self.assertEqual(self.steps_after(path), want(step), path)
 
@@ -95,7 +95,7 @@ class DiffTests(unittest.TestCase):
             self.assertEqual(self.steps_after(f), every, f)
 
     def test_the_ip27_target_specs_and_overlay_tool_reach_the_proms_that_borrow_them(self):
-        self.assertEqual(self.steps_after("ip27/prom/targets/mips64-r10000-none.json"), want("ip27prom", "io6prom", "ip30prom", "ip35prom"))
+        self.assertEqual(self.steps_after("ip27/prom/targets/mips64-r10000-none.json"), want("ip27prom", "io6prom", "ip30prom", "ip35prom", "ip35baseio"))
         self.assertEqual(self.steps_after("ip27/prom/tools/ovf_layout.py"), want("ip27prom", "ip35prom"))
 
     def test_a_deleted_prom_file_counts(self):
@@ -206,6 +206,7 @@ class InputTests(unittest.TestCase):
         "ip27prom": (tuple(f % "ip27prom" if "%" in f else f for f in free), ("ip27/prom/build.sh", "ip27/prom/unpack/build.sh")),
         "ip35prom": (tuple(f % "ip35prom" if "%" in f else f for f in free), ("ip35/prom/build.sh",)),
         "io6prom": (("in_io6prom",), ("ip27/baseio/build.sh",)),
+        "ip35baseio": (("in_ip35baseio",), ("ip35/baseio/build.sh",)),
         "ip30prom": (("in_ip30prom",), ("ip30/prom/build.sh",)),
         "ip24prom": (("in_ip24prom",), ("ip22/prom/build.sh",)),
         "ip32prom": (("in_ip32prom",), ()),
@@ -216,19 +217,20 @@ class InputTests(unittest.TestCase):
         return step in landing.steps_for_files([path + "/x" if (ROOT / path).is_dir() else path], CHECK, IMAGES)
 
     def test_every_cpu_prom_step_has_an_input_set_and_every_set_a_step(self):
-        self.assertEqual(sorted(s for s in CHECK if s.endswith("prom")), sorted(landing.INPUTS))
+        self.assertEqual(sorted(s for s in CHECK if s.endswith(("prom", "baseio"))), sorted(landing.INPUTS))
         self.assertEqual(sorted(self.steps), sorted(landing.INPUTS))
 
     def test_every_path_a_step_script_names_is_an_input(self):
         text = (ROOT / "tools/toolchain/build-all.sh").read_text()
         for step, (funcs, scripts) in self.steps.items():
             paths = script_paths(text, funcs, scripts)
-            self.assertIn("tools/promdiff/run.py" if step not in self.traced else "tools/pack/freelink.py", paths)
+            self.assertIn({"ip35baseio": "tools/pack/overlay.py"}.get(step, "tools/promdiff/run.py" if step not in self.traced else "tools/pack/freelink.py"), paths)
             for p in paths:
                 self.assertTrue(self.inputs(step, p), f"{step} names {p}, which landing-steps would not run it for")
 
     def test_the_target_spec_the_other_build_scripts_copy_is_an_input(self):
         for step, script, ref in (("io6prom", "ip27/baseio/build.sh", "/../prom/targets/mips64-r10000-none"),
+                                  ("ip35baseio", "ip35/baseio/build.sh", "ip27/prom/targets/mips64-r10000-none"),
                                   ("ip30prom", "ip30/prom/build.sh", "ip27/prom/targets/$target.json"),
                                   ("ip35prom", "ip35/prom/build.sh", "ip27/prom/targets/$json")):
             self.assertIn(ref, (ROOT / script).read_text())

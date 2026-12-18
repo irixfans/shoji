@@ -280,7 +280,7 @@ def main() -> int:
                     default=pathlib.Path(os.environ["LAUNCHER_ASSETS"]) if os.environ.get("LAUNCHER_ASSETS") else None,
                     help="origin300: the user's assets directory (default $LAUNCHER_ASSETS)")
     ap.add_argument("--set", action="append", default=[], metavar="NAME=VALUE",
-                    help="a further launcher setting, such as ec=3 for an R5000 offering")
+                    help="a further launcher setting, such as password-clear-input=0")
     ap.add_argument("--build-image-id", metavar="sha256:ID",
                     help="run in this existing Launcher build image, so the launch does not wait behind image builds")
     a = ap.parse_args()

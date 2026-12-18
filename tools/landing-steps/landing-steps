@@ -21,6 +21,7 @@ INPUTS = {
     "io6prom": ("ip27/baseio/", TARGETS) + SHARED,
     "ip30prom": ("ip30/prom/", TARGETS) + SHARED,
     "ip35prom": ("ip35/prom/", TARGETS, "ip27/prom/tools/ovf_layout.py") + SHARED,
+    "ip35baseio": ("ip35/baseio/", TARGETS) + SHARED,
     "ip24prom": ("ip22/prom/",) + SHARED,
     "ip32prom": ("ip32/prom/", "ip32/toolchain/", "ip32/targets/", "ip32/Cargo.toml", "ip32/Cargo.lock") + SHARED,
 }
@@ -28,7 +29,7 @@ INPUTS = {
 # The HAL, driver and spike images build from the crates, the drivers, each port's directory and the root manifests.
 # The PROM crates are their own workspaces and no HAL build.sh names them.
 IMAGE_INPUTS = ("crates/", "drivers/", "ip22/", "ip27/", "ip30/", "ip32/", "ip35/", "Cargo.toml", "Cargo.lock", "tools/bootcheck/envtest/")
-IMAGE_EXCLUDE = ("ip27/prom/", "ip27/baseio/", "ip30/prom/", "ip35/prom/", "ip22/prom/")
+IMAGE_EXCLUDE = ("ip27/prom/", "ip27/baseio/", "ip30/prom/", "ip35/prom/", "ip35/baseio/", "ip22/prom/")
 
 
 def matches(path, patterns):

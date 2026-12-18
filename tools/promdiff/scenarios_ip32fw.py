@@ -170,3 +170,33 @@ for nm, name, value, ents in (("replace-keeps-the-old-spelling", b"path", b"/usr
 
 for nm, s, ents, junk in (("appends", b"WHOLE=string", BASE, 0), ("empty-string", b"", BASE, 0), ("table-full", b"a=b", FULL, 0), ("compaction", b"c=" + b"d" * 600, BASE, 500)):
     strtab(nm, "delete", (NAME_AT, "t"), ents, "appends the string as an entry", junk=junk, strings=(s,), budget=400000)
+
+
+# ---- private vector 1(dst, size): up to 324 bytes of the default variable table, 27 rows of name, default and 0. Each image keeps the
+# strings at its own addresses, so the buffer is compared with every pointer shown as the string it names, and its stores by width and order.
+
+PV1 = 0xB0EC
+PV1_BUF = BUF + 0x3000
+
+
+def pointer_strings(model, out):
+    """`out` with each word that points into the firmware segment replaced by the text it names."""
+    shown = bytearray()
+    for i in range(0, len(out[0]) - 3, 4):
+        word = struct.unpack_from(">I", out[0], i)[0]
+        if 0x81000000 <= word < 0x81060000:
+            text = bytearray()
+            while (b := model.read(0xFFFFFFFF00000000 | (word + len(text)), 1)) != b"\0":
+                text += b
+            shown += b"<" + text + b">"
+        else:
+            shown += out[0][i:i + 4]
+    return [bytes(shown) + out[0][len(out[0]) - len(out[0]) % 4:]]
+
+
+# No size ends inside a pointer: a partial pointer is bytes of an address, which each image places differently.
+for nm, n in (("none", 0), ("one-word", 4), ("ends-in-a-zero-word", 11), ("one-row", 12), ("a-few-rows", 100), ("all-but-a-byte", 323), ("the-table", 324),
+              ("past-the-table", 325), ("far-past-the-table", 1000), ("a-negative-size", 0xFFFFFFFF)):
+    add(Scenario(name="private_vector_1." + nm, function=PV1, args=(PV1_BUF, n), ram=RAM, init=[(PV1_BUF, b"\xAA" * 400)], out=[(PV1_BUF, 400)],
+                 out_view=pointer_strings, opaque=((PV1_BUF, PV1_BUF + 400),), real=(0x40AE0,), ret_bits=32,
+                 note="copies min(size, 324) bytes of the table and returns the bytes left out; the size is unsigned"))

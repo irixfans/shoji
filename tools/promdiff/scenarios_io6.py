@@ -57,14 +57,15 @@ for i, (us, start, step) in enumerate(((0, 100, 1), (1, 100, 1), (8, 100, 1), (1
                  note="the deadline of 10 * us / 8 ticks over a counter that steps, including a wrapped multiply and a counter near the top"))
 
 
-def seeded(name, function, count, args=None, stubs=(), stops=(), regs=None, budget=300000, ram=(), init=None, entry=0, ret_bits=64, out=None):
+def seeded(name, function, count, args=None, stubs=(), stops=(), regs=None, budget=300000, ram=(), init=None, entry=0, ret_bits=64, out=None, seeds=None, fixed=None):
     """One scenario per seed: arguments, callee results, device reads and unwritten RAM all come from the seed, so the scenario
     reproduces from its name. `stubs` are callees whose results are drawn; `stops` end the run (a jump that never comes back)."""
-    for s in range(count):
+    for s in (range(count) if seeds is None else seeds):
         rng = random.Random(function * 7919 + s)
         a = args(rng) if args else tuple(rng.choice(ARGPOOL) for _ in range(4))
         st = {off: Stub([rng.choice((0, 1, M64, 2, 3, 5, rng.randrange(64), rng.getrandbits(32))) for _ in range(6)], 4) for off in stubs}
         st.update({off: Stub(0, 4, stop=True) for off in stops})
+        st.update(fixed or {})
 
         def dev(m, ea, w, seed=s + 1):
             k = m.state[ea] = m.state.get(ea, 0) + 1
@@ -461,6 +462,134 @@ for s in range(40):
     add(Scenario(name="g.launch_args.%d" % s, function=0x1132C, args=(argc, a1, FZ + 0x7300, FZ + 0x7380), ret_bits=64, ram=WIN + PTRWIN, fill=0,
                  init=ARGS + TXT + [(FZ + 0x7300, b"\0"), (FZ + 0x7380, b"\0")] + tab, stubs=st, budget=600000,
                  note="seeded: the table pointers, the option text and the callees' answers drawn from the seed"))
+
+# ---- package h (no capture): single, ping, diag_scsi and diag_enet with their callees, run by the harness only (src/pk_p.rs, src/pk_q.rs)
+# The routines of pk_p are SGI's instruction sequences, so their scenarios show that each path is reached and ends. The four of pk_q are
+# Rust and are compared event for event. Each routine is driven by seeds: arguments, callee answers and unwritten RAM come from the seed.
+
+# the routines of pk_p with the monitor's functions each calls (found from the image's call words), which the scenarios stub
+H_CALLEES = {
+    0x11DC: (0x388, 0x6F9F8, 0x7D41C, 0x7F4E8), 0x1860: (), 0x10320: (), 0x10490: (), 0x10604: (),
+    0x1067C: (0x10320, 0x10490, 0x10604, 0x14CE8, 0x17054, 0x66C34, 0x66C60), 0x10B5C: (0x388, 0x6F9F8, 0x6FB24, 0x6FB68, 0x6FC98, 0x6FE44, 0x702A0, 0x702E0, 0x70328, 0x703D4, 0x73944, 0x7D41C),
+    0x14CE8: (0x15860,), 0x15860: (), 0x17054: (), 0x17130: (0x1860,), 0x18F00: (0x73B74, 0x771AC, 0x7D9E0), 0x1D688: (0xF494, 0x11BA4, 0x771AC),
+    0x26E9C: (0x49F2C,), 0x26F70: (0x18EE8, 0x18F00), 0x27040: (0x49FB8,), 0x28134: (0x3460, 0x6D3D0, 0x6D514), 0x46AFC: (), 0x46BA0: (0x27040, 0x4BB3C, 0x7D41C, 0x7F1B0),
+    0x46F78: (0x46AFC, 0x46BA0, 0x46CF8, 0x46D3C, 0x4982C, 0x66408, 0x66E94, 0x672B0, 0x6E5FC, 0x73960, 0x739A0, 0x73BE8, 0x771AC, 0x7BB44, 0x7D41C, 0x7EC48, 0x7F1B0),
+    0x48C44: (0x30434, 0x6D440, 0x7D41C), 0x49FB8: (), 0x4BB3C: (0x26E9C, 0x26F70, 0x48C44, 0x66408, 0x7D388, 0x7D41C, 0x7E960, 0x7EC48, 0x7F1B0),
+    0x555FC: (0x16C50,), 0x56960: (0x7D41C,), 0x5BB3C: (0x698C0, 0x7D41C), 0x5BC18: (0x7D41C, 0x7E900, 0x7E90C, 0x7E918),
+    0x5BCB0: (0x5EAD8, 0x68DF4, 0x69EE4, 0x77800, 0x7D41C), 0x5BDD4: (0x7D41C,), 0x5BE08: (0x7D41C,), 0x5BE3C: (0x5BE78,), 0x5BE78: (0x75780, 0x7E8CC),
+    0x5C1B4: (0x55630, 0x55B90, 0x561D4, 0x56960, 0x56B44, 0x598B0, 0x59B1C, 0x5A7F0, 0x5AAA4, 0x5B598, 0x5BB3C, 0x5BBE8, 0x5BC18, 0x5BCB0, 0x5BDD4, 0x5BE08, 0x5BE78, 0x5EAD8, 0x69938, 0x73960, 0x7B410, 0x7D41C, 0x7E9D4, 0x7EA3C),
+    0x5EAD8: (0x555FC,), 0x6D440: (0x11DC, 0x1D688, 0x28134, 0x6FC98), 0x70328: (0x1067C, 0x17130, 0x7D180), 0x73BE8: (0x77800,),
+    0x7D9E0: (), 0x7E900: (), 0x7E90C: (), 0x7E918: (), 0x7F4E8: (),
+}
+# A screen record, its table of drawing routines and the list the monitor keeps: laid out in RAM so the pointer calls land on a stubbed routine.
+HOPS, HREC2, HCTX, HGLY, HBMP, HNODE1, HNODE2, HTXT = (FZ + 0x2000 + 0x100 * k for k in range(8))
+HHEAD = G7 + 24008
+
+
+def screen(rng):
+    """The globals' screen state: the record at +24024, the drawing table at +24032 and its context at +24040, the list at +24008."""
+    st = [P(HOPS + 8 * k, FNPTR) for k in range(10)]
+    st += [P(HREC2, HOPS), P(HREC2 + 8, HCTX), P(HREC2 + 16, HGLY), P(HREC2 + 48, rng.choice((4, 6, 20, 700, 1024)), 4), P(HREC2 + 52, rng.choice((1, 3, 0x40000002, 0x20000003)), 4),
+           P(HREC2 + 56, HTXT), P(HREC2 + 64, rng.choice((0, 7, 600)), 4), P(HREC2 + 68, rng.choice((2, 5, 9)), 4),
+           P(G7 + 24024, HREC2), P(G7 + 24032, HOPS), P(G7 + 24040, HCTX), P(G7 + 24056, rng.choice((0, 1, 0x10001)), 4)]
+    st += [P(HGLY + 24 * k, HBMP) for k in range(8)] + [P(HGLY + 24 * k + 8, HBMP + 0x40) for k in range(8)]
+    st += [P(HHEAD, HNODE1), P(HNODE1, HNODE2), P(HNODE1 + 48, FNPTR), P(HNODE2, HHEAD), P(HNODE2 + 48, FNPTR)]
+    st += [(HTXT, b"ab cd ef gh ij kl mn op qr st uv wx yz 01 23 45 67 89 ab cd ef gh ij kl mn op qr st uv wx yz\0"), (HBMP, bytes(rng.getrandbits(8) for _ in range(0x80)))]
+    return st
+
+
+def h_args(off):
+    return {0x15860: lambda r: (HREC2, r.choice((0, 3, 6, 7, 0x41, 0x80, 0x90, 200)), r.choice((0, 1, 2))),
+            0x14CE8: lambda r: (HTXT, r.choice((0, 1, 5))),
+            0x17054: lambda r: (HREC2, r.choice((0, 1, 3)), r.choice((0, 2)), r.choice((0, 1, 5)), r.choice((0, 1, 2, 4))),
+            0x10490: lambda r: (HTXT, r.choice((0, 3, 10)), r.choice((0, 2)), r.choice((0, 1, 5)), r.choice((0, 1, 2, 4))),
+            0x10604: lambda r: (HTXT + 1, r.choice((0, 1, 2)), r.choice((0, 2)), 0, 0),
+            0x46AFC: lambda r: (FZ + 0x100, r.choice((0, 1, 2, 3, 6, 7, 9, 20))),
+            0x27040: lambda r: (r.choice((0, 5, 0x1234)),),
+            0x46BA0: lambda r: (HCONN,),
+            0x4BB3C: lambda r: (HCONN, FZ + 0x2900)}.get(off)
+
+
+HCONN, HCONN2, HCONN3 = FZ + 0x2800, FZ + 0x2A00, FZ + 0x2C00
+
+
+def conn(rng):
+    """A connection record: its type word at +24, the transport it names at +80 (halfwords at +256 and +258, a table pointer at +312)."""
+    return [P(HCONN + 24, rng.choice((28161, 28163, 7)), 8), P(HCONN + 32, FZ + 0x2900), P(HCONN + 40, FNPTR), P(HCONN + 80, HCONN2), P(HCONN + 12, rng.getrandbits(32), 4),
+            P(HCONN2 + 258, rng.choice((0, 5, 0xFFFF)), 2), P(HCONN2 + 312, HCONN3), P(HCONN3 + 48, FNPTR), P(HCONN3 + 4, rng.choice((0, 2)), 2),
+            (FZ + 0x2900, bytes(rng.getrandbits(8) for _ in range(16)))]
+
+
+HSTATE = gl(0x11EB, 20592)                                   # the diagnostics' state words (flags, node number, register pointers)
+HSLOTS = gl(0x11CB, 20592) + 0x210000 - 12160                # the 16-byte slots the table routines scan (five)
+H_INIT = {
+    0x46BA0: conn, 0x4BB3C: conn,
+    0x18F00: lambda r: [P(G7 + 23924, r.choice((0, 1, 3, 5, 0xFFFFFFF0)), 4), P(G7 + 23920, r.choice((99, 200)), 4), P(G7 + 23928, r.choice((1, 7, 1000)), 4)],
+    0x56960: lambda r: [P(HSTATE + 9208, 0, 2), P(HSTATE + 9212, r.choice((0, 1)), 4), P(HSTATE + 9232, 0x9200000001C00130), P(HSTATE + 9240, FZ + 0x440), P(HSTATE + 9248, FZ + 0x400), P(HSTATE + 9264, FZ + 0x480), P(HSTATE + 9256, FZ + 0x4C0), P(HSTATE + 9224, FZ + 0x500),
+                        P(FZ + 0x440, r.choice((0, 0x40, 0x80, 0xC0, 0xFFFFFFFF)), 4), P(FZ + 0x400, r.getrandbits(32), 4)],
+    0x27040: lambda r: [P(HSLOTS + 16 * k, r.choice((0, 1, 2)), 4) for k in range(5)],
+    0x46AFC: lambda r: [(FZ + 0x100, bytes(r.getrandbits(8) for _ in range(24)))],
+}
+H_STUBS = {0x27040: {0x49FB8: Stub([0, FZ + 0x200, FZ + 0x240], 4)}, 0x11DC: {0x6F9F8: Stub([65, 66, 13, 10], 4)},
+           0x46BA0: {0x27040: Stub([0, FZ + 0x2B00], 4)}, 0x4BB3C: {0x48C44: Stub([0, FZ + 0x3000], 4), 0x7E960: Stub([0, 1], 4), 0x26F70: Stub(0, 4)},
+           0x48C44: {0x30434: Stub([FZ + 0x3000, 0, FZ + 0x3800], 4)}}
+H_SKIP = {0x18F00: (1, 14)}        # seeds whose callee answers make the time loop run past the budget on SGI's code too
+H_SCREEN = (0x1860, 0x10320, 0x10490, 0x10604, 0x1067C, 0x14CE8, 0x15860, 0x17054, 0x17130)
+for off, callees in H_CALLEES.items():
+    if off in (0x7F4E8, 0x5BE78, 0x5C1B4, 0x5BE3C, 0x46F78):
+        continue                     # a `break` instruction the harness refuses to run; the diagnostics are driven below with their option lists
+    init = H_INIT.get(off)
+    if off in H_SCREEN:
+        init = (lambda r, i=init: screen(r) + (i(r) if i else []))
+    seeded("h.fn_%05x" % off, off, 24 if off == 0x1067C else 16, args=h_args(off), stubs=tuple(c for c in callees if c not in H_STUBS.get(off, {})), ram=WIN, init=init, budget=600000,
+           fixed=H_STUBS.get(off), seeds=[s for s in range(16) if s not in H_SKIP.get(off, ())] if off in H_SKIP else None)
+
+# diag_enet and diag_scsi: the entries set a flag pair and call the option parser (0x5be78), whose jump table lands on 0x5c1b4 and in it (the body is one
+# routine the function map split in two), so a run that starts in the parser lets 0x5c1b4 run as SGI's code
+DIAG_ARGV, DIAG_STR = FZ + 0x1000, FZ + 0x1100
+DIAG_CASES = (("diag",), ("diag", "-h"), ("diag", "-e"), ("diag", "-v"), ("diag", "-N", "0"), ("diag", "-m", "1", "-s", "2"), ("diag", "-p", "3", "-v"),
+              ("diag", "-x"), ("diag", "-N"), ("diag", "-N", "12", "-e", "-v", "-h"))
+DIAG_CALLEES = (0x75780, 0x7E8CC, 0x55630, 0x55B90, 0x561D4, 0x56960, 0x56B44, 0x598B0, 0x59B1C, 0x5A7F0, 0x5AAA4, 0x5B598, 0x5BB3C, 0x5BBE8, 0x5BC18, 0x5BCB0,
+                0x5BDD4, 0x5BE08, 0x5EAD8, 0x69938, 0x73960, 0x7B410, 0x7D41C, 0x7E9D4, 0x7EA3C)
+for k, words in enumerate(DIAG_CASES):
+    argv = [P(DIAG_ARGV + 8 * i, DIAG_STR + 16 * i) for i in range(len(words))] + [(DIAG_STR + 16 * i, w.encode() + b"\0") for i, w in enumerate(words)]
+    for entry, fn, real, tag in ((0, 0x5BE78, (0x5C1B4,), "parse"), (0x5D0E0, 0x5C1B4, (0x5BE78,), "enet"), (0, 0x5BE3C, (0x5BE78, 0x5C1B4), "scsi")):
+        rng = random.Random(0x5BE78 * 31 + k)
+        st = {c: Stub(rng.choice((0, 1, 2, 3, 5)), 4) for c in DIAG_CALLEES}
+        st.update({0x7B410: Stub(0, 4), 0x7E8CC: Stub(0, 4)})       # a node number: the registers of other nodes are not in the model
+        add(Scenario(name="h.diag_%s.%d" % (tag, k), function=fn, entry=entry, args=(len(words), DIAG_ARGV), ram=WIN + NODEWIN, init=argv, stubs=st, real=real, fill=k + 1 | 1 << 40,
+                     budget=1_000_000, note="the option list %s through the %s entry" % (" ".join(words), tag)))
+
+# ping: the function holds a unit-suffix parser at its start (K, k, M, m, P, p scale a number) and the command's option loop at 0x47020
+SUFFIX = [(FZ + 0x1200 + 4 * i, s + b"\0") for i, s in enumerate((b"K", b"k", b"M", b"m", b"P", b"p", b"x", b""))]
+for i in range(8):
+    add(Scenario(name="h.ping_suffix.%d" % i, function=0x46F78, args=(FZ + 0x1300, FZ + 0x1310), ram=WIN, init=SUFFIX + [P(FZ + 0x1310, 7, 4)],
+                 stubs={0x6E5FC: Stub(FZ + 0x1200 + 4 * i, 4)}, ret_bits=64, out=[(FZ + 0x1310, 8)], note="the unit suffix after a number scales it (1,024, 1,048,576 and so on); another character leaves it"))
+PING_CASES = (("ping",), ("ping", "host"), ("ping", "-c", "3", "host"), ("ping", "-f", "host"), ("ping", "-i", "2", "host"), ("ping", "-s", "64", "host"),
+              ("ping", "-c", "3", "-i", "5K", "host"), ("ping", "-x"), ("ping", "-c"), ("ping", "-v", "-c", "1", "10.0.0.1"))
+PING_SALT = {2: 1}
+PING_CALLEES = (0x46AFC, 0x46BA0, 0x46CF8, 0x46D3C, 0x4982C, 0x66408, 0x66E94, 0x672B0, 0x73960, 0x739A0, 0x73BE8, 0x771AC, 0x7BB44, 0x7D41C, 0x7EC48, 0x7F1B0)
+for k, words in enumerate(PING_CASES):
+    argv = [P(DIAG_ARGV + 8 * i, DIAG_STR + 16 * i) for i in range(len(words))] + [(DIAG_STR + 16 * i, w.encode() + b"\0") for i, w in enumerate(words)]
+    rng = random.Random(0x47020 * 17 + k + 1000 * PING_SALT.get(k, 0))
+    st = {c: Stub(rng.choice((0, 1, 2, 3, 5)), 4) for c in PING_CALLEES}
+    st[0x6E5FC] = Stub(FZ + 0x1200 + 4 * (k % 8), 4)
+    add(Scenario(name="h.ping.%d" % k, function=0x46F78, entry=0x47020, args=(len(words), DIAG_ARGV), ram=WIN, init=argv + SUFFIX, stubs=st, fill=k + 1 | 1 << 40,
+                 budget=1_000_000, note="the option list %s" % " ".join(words)))
+
+# the four routines of pk_q, in Rust
+for i, (a, b) in enumerate(((0, 0), (1, 2), (2, 1), (M64, 0), (0, M64), (M64, M64 - 1), (0x8000000000000000, 0x7FFFFFFFFFFFFFFF), (0x7FFFFFFFFFFFFFFF, 0x8000000000000000),
+                            (5, 5), (0xFFFFFFFF, 0x100000000), (0x100000000, 0xFFFFFFFF), (0xFFFFFFFF80000000, 0x80000000))):
+    add(Scenario(name="h.max_signed.%d" % i, function=0x18EE8, args=(a, b), ret_bits=64, note="the larger of two signed 64-bit numbers, the second when they are equal"))
+for i, v in enumerate((0, 1, 0xFFFFFFFF, 0x12345678)):
+    add(Scenario(name="h.clear_word.%d" % i, function=0x49F2C, args=(FZ + 0x40,), ram=WIN, init=[P(FZ + 0x40, v, 4), P(FZ + 0x44, 0xFFFFFFFF, 4)], out=[(FZ + 0x38, 0x10)],
+                 ret_bits=0, note="the word cleared, its neighbours kept"))
+HREC = FZ + 0x3000
+for fn, name, off in ((0x66C34, "word_68", 68), (0x66C60, "word_64", 64)):
+    for i, v in enumerate((0, 1, 0x7FFFFFFF, 0x80000000, 0xFFFFFFFF, 0x1234ABCD)):
+        add(Scenario(name="h.%s.%d" % (name, i), function=fn, ret_bits=64, ram=WIN,
+                     init=[P(G7 + 24024, HREC), P(HREC + 64, v if off == 64 else 0x55555555, 4), P(HREC + 68, v if off == 68 else 0x66666666, 4)],
+                     note="word %d of the record the global pointer names, sign-extended" % off))
 
 # The Rust routines are the ones whose bytes differ from SGI's; these are the ones that must keep the event order.
 MUTATION_FUNCTIONS = (0x2B0, 0x7E8CC, 0x7EBA8)

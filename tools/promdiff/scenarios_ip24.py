@@ -1824,5 +1824,6 @@ import scenarios_ip24_n  # noqa: E402,F401  package n's scenarios register thems
 import scenarios_ip24_o  # noqa: E402,F401  (package o)
 import scenarios_ip24_p  # noqa: E402,F401  (and of package p)
 import scenarios_ip24_u  # noqa: E402,F401  (and of package u)
+import scenarios_ip24_q  # noqa: E402,F401  (package q, which builds on package u's helpers)
 import scenarios_ip24_y  # noqa: E402,F401  (and of package y)
 import scenarios_ip24_z  # noqa: E402,F401  (package z: 25 leaf routines no slice runs)

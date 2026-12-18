@@ -32,6 +32,7 @@ LAYOUTS = {
     "ip32/setup": ["WINDO2.DLL", "CRIME.SYS", "CRIME.DLL"],
     "ip27/setup": ["ORIGINT.DLL"], "ip27/setup-vga": ["ORIGINT.DLL", "BOCHSVGA.SYS"], "ip27/setup-vga-mp": ["ORIGINT.DLL", "BOCHSVGA.SYS"], "ip27/setup-mp": ["ORIGINT.DLL"],
     "ip27/setup-rad4": ["ORIGINT.DLL", "RAD4.SYS", "RAD4DISP.DLL"], "ip27/setup-onyx2": ["ORIGINT.DLL", "KONA.SYS", "KONA.DLL"],
+    "ip27/setup-onyx2-server": ["ORIGINT.DLL", "KONA.SYS", "KONA.DLL"],
     "ip27/setup-server": ["ORIGINT.DLL"], "ip27/setup-vga-server": ["ORIGINT.DLL", "BOCHSVGA.SYS"], "ip27/setup-mp-server": ["ORIGINT.DLL"],
     "ip35/setup": ["SINDOWS.DLL"], "ip35/setup-server": ["SINDOWS.DLL"],
 }
@@ -41,14 +42,17 @@ MACENET = ["$OEM$/NET/MACENET/MACENET.SYS", "$OEM$/NET/MACENET/OEMSETUP.INF"]
 # a serial driver's two files in the OEM tree: the INF that cmdlines.txt runs and the driver beside it, which the INF copies
 SER = {n: [f"$OEM$/{n.upper()}/{n.upper()}.SYS", f"$OEM$/{n.upper()}/OEMSETUP.INF"] for n in ("ioc3ser", "maceser", "sccser")}
 EXTRA = {"ip27/setup-onyx2": ["$OEM$/AUTOLOGN.INF", "$OEM$/CMDLINES.TXT", "MIPS/KONA.DLL", "MIPS/KONA.SYS"] + NET,
-         "ip22/setup": ["$OEM$/$$/SYSTEM32/NEWPTGL.DLL", "$OEM$/CMDLINES.TXT", "$OEM$/NEWPTGL.INF", "$OEM$/WELCOME.INF", "MIPS/NEWPORT.DLL", "MIPS/NEWPORT.SYS", *SER["sccser"], *SEEQ],
-         "ip32/setup": ["$OEM$/CMDLINES.TXT", "$OEM$/$$/SYSTEM32/CRIMEGL.DLL", "$OEM$/KBDPORT.INF", "$OEM$/OPENGL.INF", "MIPS/CRIME.DLL", "MIPS/CRIME.SYS", "MIPS/MACEKBD.SYS", *SER["maceser"], *MACENET],
+         "ip22/setup": ["$OEM$/$$/SYSTEM32/NEWPTGL.DLL", "$OEM$/CMDLINES.TXT", "$OEM$/NEWPTGL.INF", "$OEM$/POWEROFF.INF", "$OEM$/WELCOME.INF", "MIPS/NEWPORT.DLL", "MIPS/NEWPORT.SYS", *SER["sccser"], *SEEQ],
+         "ip32/setup": ["$OEM$/CMDLINES.TXT", "$OEM$/$$/SYSTEM32/CRIMEGL.DLL", "$OEM$/KBDPORT.INF", "$OEM$/OPENGL.INF", "$OEM$/POWEROFF.INF", "MIPS/CRIME.DLL", "MIPS/CRIME.SYS", "MIPS/MACEKBD.SYS", *SER["maceser"], *MACENET],
          "ip35/setup": ["$OEM$/AUTOLOGN.INF", "$OEM$/CMDLINES.TXT", "$OEM$/KBDPORT.INF", "$OEM$/WELCOME.INF", "MIPS/IOC3KBD.SYS"],
          "ip35/setup-server": ["$OEM$/CMDLINES.TXT", "$OEM$/KBDPORT.INF", "MIPS/IOC3KBD.SYS"]}
 IOC3KBD = ["$OEM$/CMDLINES.TXT", "$OEM$/KBDPORT.INF", "MIPS/IOC3KBD.SYS"]
-EXTRA.update({d: NET + IOC3KBD + SER["ioc3ser"] for d in LAYOUTS if d.startswith("ip27/") and d != "ip27/setup-onyx2"})
+EXTRA.update({d: NET + IOC3KBD + SER["ioc3ser"] for d in LAYOUTS if d.startswith("ip27/") and not d.startswith("ip27/setup-onyx2")})
+for _d in ("ip27/setup", "ip27/setup-vga"):
+    EXTRA[_d] = EXTRA[_d] + ["$OEM$/WELCOME.INF"]
 EXTRA["ip27/setup-rad4"] = NET + IOC3KBD + SER["ioc3ser"] + ["$OEM$/WELCOME.INF", "MIPS/RAD4.SYS", "MIPS/RAD4DISP.DLL"]
 EXTRA["ip27/setup-onyx2"] = EXTRA["ip27/setup-onyx2"] + ["$OEM$/KBDPORT.INF", "MIPS/IOC3KBD.SYS"] + SER["ioc3ser"]
+EXTRA["ip27/setup-onyx2-server"] = EXTRA["ip27/setup-onyx2"]
 TAGS = {"ip22": "WINDY.TAG", "ip27": "ORIGINT.TAG", "ip32": "WINDO2.TAG", "ip35": "SINDOWS.TAG"}
 
 
@@ -674,15 +678,37 @@ class Overlay(Tree):
         self.assertEqual(self.verify(), ["MIPS/I8042PRT.SYS is a Microsoft file and differs from the CD's"])
 
 
+class PowerdownAfterShutdown(unittest.TestCase):
+    """The Indy and Indigo2 trees set Winlogon's PowerdownAfterShutdown, or Shut down stops at Winlogon's own box and never reaches the HAL's power-off."""
+
+    def test_these_trees_ship_and_run_an_inf_that_sets_it_and_expect_it_installed(self):
+        for d in ("ip22/setup", "ip22/setup-indigo2"):
+            m = mkoem.load(REPO / d)[1]
+            self.assertIn({"dest": "$OEM$/POWEROFF.INF", "source": "inf/poweroff.inf"}, m["file"], d)
+            self.assertIn("128 .\\POWEROFF.INF", (REPO / d / "cmdlines.txt").read_text(), d)
+            inf = (REPO / d / "inf/poweroff.inf").read_text()
+            self.assertIn('Winlogon","PowerdownAfterShutdown",0,"1"', inf, d)
+            want = tomllib.loads((REPO / d / "installed.toml").read_text())["value"]
+            self.assertIn({"hive": "software", "key": "\\Microsoft\\Windows NT\\CurrentVersion\\Winlogon", "name": "PowerdownAfterShutdown", "expect": "1"}, want, d)
+
+
 class WelcomeOff(unittest.TestCase):
     """The trees of the Setup checks that wait for the facts turn the Welcome box off: Explorer starts the Run values (bench, facts) only after it closes."""
 
     def test_these_trees_ship_and_run_an_inf_that_sets_tips_show_to_zero(self):
-        for d in ("ip30/setup", "ip30/setup-octane2", "ip27/setup-impact", "ip27/setup-rad4", "ip27/setup-rad4km", "ip27/setup-rad4-server", "ip22/setup", "ip22/setup-indigo2", "ip22/setup-indigo2-express"):
+        for d in ("ip30/setup", "ip30/setup-octane2", "ip27/setup-impact", "ip27/setup-rad4", "ip27/setup-rad4km", "ip27/setup-rad4-server", "ip22/setup", "ip22/setup-indigo2", "ip22/setup-indigo2-express", "ip27/setup", "ip27/setup-vga"):
             m = mkoem.load(REPO / d)[1]
             self.assertIn({"dest": "$OEM$/WELCOME.INF", "source": "inf/welcome.inf"}, m["file"], d)
             self.assertIn("128 .\\WELCOME.INF", (REPO / d / "cmdlines.txt").read_text(), d)
             self.assertIn('Explorer\\Tips","Show",0x00010001,0', (REPO / d / "inf/welcome.inf").read_text(), d)
+
+    def test_every_ip30_tree_that_logs_on_by_itself_does_the_same(self):
+        trees = [d for d in sorted((REPO / "ip30").glob("setup*")) if any(f["dest"] == "$OEM$/AUTOLOGN.INF" for f in mkoem.load(d)[1]["file"])]
+        self.assertGreater(len(trees), 4)
+        for d in trees:
+            self.assertIn({"dest": "$OEM$/WELCOME.INF", "source": "inf/welcome.inf"}, mkoem.load(d)[1]["file"], d.name)
+            self.assertIn("128 .\\WELCOME.INF", (d / "cmdlines.txt").read_text(), d.name)
+            self.assertIn('Explorer\\Tips","Show",0x00010001,0', (d / "inf/welcome.inf").read_text(), d.name)
 
     def test_every_ip35_tree_that_logs_on_by_itself_does_the_same(self):
         trees = [d for d in sorted((REPO / "ip35").glob("setup*")) if any(f["dest"] == "$OEM$/AUTOLOGN.INF" for f in mkoem.load(d)[1]["file"])]
@@ -706,6 +732,16 @@ class IcdRegistered(unittest.TestCase):
             self.assertIn("128 .\\OPENGL.INF", (REPO / d / "cmdlines.txt").read_text(), d)
             self.assertIn('OpenGLDrivers","mgras",0,"mgrasgl"', (REPO / d / "inf/opengl.inf").read_text(), d)
             self.assertIn('name = "mgras"\nexpect = "mgrasgl"', (REPO / d / "installed.toml").read_text(), d)
+
+    def test_the_octane2_tree_ships_the_vpro_icd_and_an_inf_that_registers_it(self):
+        d = "ip30/setup-octane2"
+        files = {f["dest"]: f for f in mkoem.load(REPO / d)[1]["file"]}
+        self.assertEqual(files["$OEM$/$$/SYSTEM32/ODSYGL.DLL"]["source"], "build:odsygl.dll")
+        self.assertEqual(files["$OEM$/$$/SYSTEM32/ODSYGL.DLL"]["installed"], ["D:/WINNT/system32/odsygl.dll"])
+        self.assertEqual(files["$OEM$/OPENGL.INF"]["source"], "inf/opengl.inf")
+        self.assertIn("128 .\\OPENGL.INF", (REPO / d / "cmdlines.txt").read_text())
+        self.assertIn('OpenGLDrivers","odsy",0,"odsygl"', (REPO / d / "inf/opengl.inf").read_text())
+        self.assertIn('name = "odsy"\nexpect = "odsygl"', (REPO / d / "installed.toml").read_text())
 
 
 class CdFixture:
