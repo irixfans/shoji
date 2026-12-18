@@ -48,8 +48,8 @@ extern "C" {
 
 /// `DelayedWorkQueue` of `WORK_QUEUE_TYPE`.
 const DELAYED_WORK_QUEUE: u32 = 1;
-/// The poll runs every 15 ms and on interrupts, so 64 passes are about a second at most.
-const HUB_POLL_PASSES: u32 = 64;
+/// How long the hubs are left alone between looks.
+const HUB_POLL_MS: u32 = 1000;
 
 /// `DEVICE_DESCRIPTION` of the NT 4.0 DDK, 40 bytes.
 #[repr(C)]
@@ -158,12 +158,12 @@ struct Controller {
     rescan: bool,
     /// A port changed or a hub is due a look, as opposed to only a keyboard's LEDs to send.
     ports: bool,
-    /// Polls since the last look at the hubs.
-    passes: u32,
+    /// Time since the last look at the hubs, by the controller's frame counter.
+    hub_wait: usb::Stopwatch,
 }
 
 const NO_CONTROLLER: Controller =
-    Controller { hc: None, bus: Bus::new(), hid: Hid::new(), irq: None, regs: null_mut(), mapped: false, rescan: false, ports: false, passes: 0 };
+    Controller { hc: None, bus: Bus::new(), hid: Hid::new(), irq: None, regs: null_mut(), mapped: false, rescan: false, ports: false, hub_wait: usb::Stopwatch::new() };
 
 /// All the driver's state in one static with a non-zero first word, so it lands in `.data`: the
 /// image check refuses a `.bss` section.
@@ -205,10 +205,10 @@ fn on_line(controller: Option<IrqSource>, line: Option<IrqSource>) -> bool {
     line.is_some() && controller == line
 }
 
-/// A controller needs the work item when a root port changed, or every [`HUB_POLL_PASSES`] polls when a
-/// hub sits on its bus (a hub's port changes are only seen by asking it).
-fn wants_rescan(root_changed: bool, passes: u32, has_hub: bool) -> bool {
-    root_changed || (has_hub && passes >= HUB_POLL_PASSES)
+/// A controller needs the work item when a root port changed, or every [`HUB_POLL_MS`] when a hub sits on
+/// its bus (a hub's port changes are only seen by asking it).
+fn wants_rescan(root_changed: bool, hub_wait_ms: u32, has_hub: bool) -> bool {
+    root_changed || (has_hub && hub_wait_ms >= HUB_POLL_MS)
 }
 
 fn flag(f: &bool) -> bool {
@@ -233,7 +233,7 @@ unsafe extern "C" fn rescan_worker(_ctx: *mut c_void) {
                     say_hex(NAME, "devices removed ", Some(r.removed));
                     say_hex(NAME, "devices added ", Some(r.added));
                 }
-                c.passes = 0;
+                c.hub_wait.restart();
                 set_flag(&mut c.ports, false);
             }
             c.hid.sync_leds(hc);
@@ -533,8 +533,8 @@ impl Chip for Usb {
                     &mut |e| key(Key { code: e.code, extended: e.extended, released: e.released }),
                     &mut |e| mouse(Pointer { buttons: e.buttons, dx: e.dx, dy: e.dy, wheel: e.wheel }),
                 );
-                c.passes = c.passes.saturating_add(1);
-                let ports = wants_rescan(usb::root_changed(hc), c.passes, c.bus.devices().any(|d| d.is_hub()));
+                let waited = c.hub_wait.advance(hc.frame_number());
+                let ports = wants_rescan(usb::root_changed(hc), waited, c.bus.devices().any(|d| d.is_hub()));
                 // the LED transfer blocks, so it too runs in the work item
                 if ports || c.hid.leds_pending() {
                     set_flag(&mut c.ports, ports);
@@ -595,7 +595,7 @@ fn panic(_: &PanicInfo) -> ! {
 mod tests {
     extern crate std;
     use std::vec::Vec;
-    use super::{connected_line, find_functions, irq_source_of, on_line, wants_rescan, Func, IrqSource, CLASS_OHCI, HUB_POLL_PASSES, MAX_CONTROLLERS};
+    use super::{connected_line, find_functions, irq_source_of, on_line, wants_rescan, Func, IrqSource, CLASS_OHCI, HUB_POLL_MS, MAX_CONTROLLERS};
     use std::collections::BTreeMap;
 
     const CLASS_EHCI: u32 = 0x000c_0320;
@@ -739,11 +739,17 @@ mod tests {
     }
 
     #[test]
-    fn a_port_change_wants_a_rescan_at_once_and_a_hub_every_so_many_polls() {
+    fn a_port_change_wants_a_rescan_at_once_and_a_hub_every_second() {
         assert!(wants_rescan(true, 0, false));
-        assert!(!wants_rescan(false, HUB_POLL_PASSES, false), "no hub, nothing to ask");
-        assert!(!wants_rescan(false, HUB_POLL_PASSES - 1, true));
-        assert!(wants_rescan(false, HUB_POLL_PASSES, true));
+        assert!(!wants_rescan(false, HUB_POLL_MS, false), "no hub, nothing to ask");
+        assert!(!wants_rescan(false, HUB_POLL_MS - 1, true), "polls that come faster than the timer do not hurry the hubs");
+        assert!(wants_rescan(false, HUB_POLL_MS, true));
+    }
+
+    #[test]
+    fn the_driver_can_be_unloaded_and_stops_its_controller_at_shutdown() {
+        use ps2port::Chip;
+        assert!(super::Usb::UNLOAD && super::Usb::SHUTDOWN);
     }
 
     #[test]

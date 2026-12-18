@@ -100,6 +100,18 @@ class RatesAndPeerTest(unittest.TestCase):
         self.assertIn("shot /o/cmd.png", st.batchscript("/o", str(check), "png"))
         self.assertIn("shot /o/done.ppm", st.batchscript("/o", str(check)))
 
+    def test_the_command_window_script_skips_the_welcome_box_a_disk_does_not_show(self):
+        d = pathlib.Path(tempfile.mkdtemp())
+        check = d / "c.toml"
+        check.write_text('[[screen]]\nshot = "desktop"\ncrop = [0, 1, 2, 3]\nsha256 = "ab"\n'
+                         '[[proof]]\nname = "run"\ncrop = [4, 5, 6, 7]\nsha256 = "cd"\n')
+        steps = st.script("/o", str(check), str(check)).split("|")
+        self.assertEqual(steps[0], "gate 0+1+2+3+ab 900")
+        self.assertEqual(steps[1], "label run")
+        welcome = d / "w.toml"
+        welcome.write_text(check.read_text() + '[[proof]]\nname = "welcome"\ncrop = [8, 9, 10, 11]\nsha256 = "ef"\n')
+        self.assertEqual(st.script("/o", str(check), str(welcome)).split("|")[1], "gate 8+9+10+11+ef 600")
+
     def test_the_peer_talks_on_the_socket_it_is_named_for_and_logs_to_a_file_of_that_name(self):
         import socket
         import threading
@@ -123,6 +135,30 @@ class RatesAndPeerTest(unittest.TestCase):
             self.assertTrue(got.startswith(pat[:62]))
             self.assertEqual((pathlib.Path(d) / "a.rx").read_bytes(), b"rxreadya\r\n")
             self.assertFalse((pathlib.Path(d) / "b.rx").exists())
+
+    def test_the_peer_connects_by_the_path_it_was_given_not_the_one_a_symlink_resolves_to(self):
+        import socket
+        import threading
+        with tempfile.TemporaryDirectory() as d:
+            # the real directory is deeper than a socket path may be, as a deep scratch tree makes it; the emulator binds through the short link
+            real = pathlib.Path(d) / ("deep" * 30)
+            real.mkdir()
+            link = pathlib.Path(d) / "s"
+            link.symlink_to(real)
+            pat = st.pattern()
+            (real / "PATZ_64K.BIN").write_bytes(pat + b"\x1a" + b"x" * (65536 - len(pat) - 1))
+            srv = socket.socket(socket.AF_UNIX)
+            srv.bind(str(link / "b.sock"))
+            srv.listen(1)
+            srv.settimeout(5)
+            t = threading.Thread(target=st.peer, args=(str(link), 3), kwargs={"delay": 0.2})
+            t.start()
+            try:
+                c, _ = srv.accept()
+                c.close()
+            finally:
+                t.join(10)
+                srv.close()
 
 
 if __name__ == "__main__":

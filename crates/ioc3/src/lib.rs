@@ -410,8 +410,24 @@ pub mod ps2 {
         b.write32(bar + CTRL, CLAMP_3);
     }
 
-    pub fn send<B: Io>(b: &mut B, bar: u64, port: usize, byte: u8) {
-        b.write32(bar + TX[port & 1], byte as u32);
+    /// Control bit 0 (keyboard) or 1 (mouse): IRIX's `pckm_sendok` waits for it to clear before each transmit write. That it is a
+    /// transmit-busy flag is inferred from the routine's name.
+    const SEND_FLAG: [u32; 2] = [1, 2];
+    /// `pckm_sendok` reads the flag up to 250 times, 50 us apart.
+    const SEND_POLLS: u32 = 250;
+    const SEND_POLL_US: u32 = 50;
+
+    /// Sends `byte` once the port's send flag is clear. A flag still set after `SEND_POLLS` reads sends nothing and returns false:
+    /// IRIX writes anyway, and what the chip does with a write while the flag is set is unknown.
+    pub fn send<B: Io>(b: &mut B, bar: u64, port: usize, byte: u8, mut stall_us: impl FnMut(u32)) -> bool {
+        for _ in 0..SEND_POLLS {
+            if b.read32(bar + CTRL) & SEND_FLAG[port & 1] == 0 {
+                b.write32(bar + TX[port & 1], byte as u32);
+                return true;
+            }
+            stall_us(SEND_POLL_US);
+        }
+        false
     }
 
     /// The characters a receive register holds, oldest first: three slots, the oldest in the top
@@ -446,9 +462,41 @@ pub mod ps2 {
         #[test]
         fn each_port_has_its_own_transmit_register() {
             let mut r = Recorder::new();
-            send(&mut r, BAR, 0, 0xff);
-            send(&mut r, BAR, 1, 0xf4);
+            send(&mut r, BAR, 0, 0xff, |_| ());
+            send(&mut r, BAR, 1, 0xf4, |_| ());
             assert_eq!(r.io_writes(), [(BAR + 0xa8, 4, 0xff), (BAR + 0xac, 4, 0xf4)]);
+        }
+
+        #[test]
+        fn a_byte_waits_for_its_ports_send_flag_to_clear() {
+            let mut r = Recorder::new();
+            for v in [1, 1, 0] {
+                r.queue(BAR + 0x9c, v);
+            }
+            let mut stalls = 0;
+            assert!(send(&mut r, BAR, 0, 0xed, |us| {
+                assert_eq!(us, 50);
+                stalls += 1;
+            }));
+            assert_eq!((r.io_reads().len(), stalls), (3, 2));
+            assert_eq!(r.io_writes(), [(BAR + 0xa8, 4, 0xed)]);
+        }
+
+        #[test]
+        fn the_other_ports_send_flag_does_not_hold_a_byte() {
+            let mut r = Recorder::new();
+            r.regs.insert(BAR + 0x9c, 1);
+            assert!(send(&mut r, BAR, 1, 0xf4, |_| ()));
+            assert_eq!(r.io_writes(), [(BAR + 0xac, 4, 0xf4)]);
+        }
+
+        #[test]
+        fn a_send_flag_that_never_clears_writes_nothing() {
+            let mut r = Recorder::new();
+            r.regs.insert(BAR + 0x9c, 2);
+            assert!(!send(&mut r, BAR, 1, 0xed, |_| ()));
+            assert_eq!(r.io_reads().len(), 250);
+            assert_eq!(r.io_writes(), []);
         }
 
         #[test]

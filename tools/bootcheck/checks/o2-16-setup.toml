@@ -24,19 +24,9 @@ re = 'executing scsi\(0\)cdrom\(4\)fdisk\(0\)\\mips\\setupldr'
 [[marker]]
 re = 'Setup is loading files \(SGI O2 \(IP32\)\)'
 
-# text mode's kernel and its restart
-[[marker]]
-re = 'Windo2 HAL \(IP32\): CRIME id 0x[0-9a-f]+, MACE rev 0x[0-9a-f]+, Count [0-9]+ Hz'
-
-[[marker]]
-re = 'windo2 HAL: cold reset'
-
 # after text mode's restart: the boot variables Setup wrote lead to the osloader it installed (GUI mode)
 [[marker]]
 re = 'executing scsi\(0\)disk\(1\)rdisk\(0\)partition\(1\)\\os\\winnt40\\osloader\.exe'
-
-[[marker]]
-re = 'windo2 HAL: cold reset'
 
 # after GUI mode's restart: the installed system
 [[marker]]

@@ -5,3 +5,4 @@
 "rundll32 setupapi,InstallHinfSection DefaultInstall 128 .\RAD1\UNATTEND.INF"
 "rundll32 setupapi,InstallHinfSection DefaultInstall 128 .\ODSYMODE.INF"
 "rundll32 setupapi,InstallHinfSection DefaultInstall 128 .\WELCOME.INF"
+"rundll32 setupapi,InstallHinfSection DefaultInstall 128 .\OPENGL.INF"

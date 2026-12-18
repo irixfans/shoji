@@ -14,7 +14,7 @@ pub const TB_ENTRIES: u32 = 64;
 pub const PROCESS_IDS: u32 = 256;
 /// `KeSetTimeIncrement(max, min)` in 100 ns units, as the shipped HALs.
 pub const TIME_INCREMENT_MIN: u32 = 10_000;
-/// The R10000 path writes this to FrameMask itself; the R12000 takes the generic path, which never does.
+/// NT's R10000 path writes this to FrameMask itself on every processor; the R12000 takes the generic path, which never does.
 /// Without it NT's software bits 31:30 in a PTE become frame-number bits 37:36 of a TLB entry
 /// the kernel writes outside the refill.
 pub const FRAME_MASK: u32 = 0xf000;
@@ -68,6 +68,11 @@ pub struct Phase0 {
     /// The IOC3's BAR0 as the Bridge's configuration space holds it (a PCI address), 0 when never programmed.
     pub ioc3_bar: u32,
     pub banner: crate::banner::Info,
+}
+
+/// FrameMask is per processor and NT's kernel writes it only when PRId says R10000, so a further R12000 needs it from the HAL.
+pub fn secondary<B: Backend>(b: &mut B) {
+    b.set_frame_mask(FRAME_MASK);
 }
 
 pub fn phase0<B: Backend, K: Kernel>(b: &mut B, k: &mut K, p: &Platform) -> Result<Phase0, BugCheck> {
@@ -242,6 +247,13 @@ mod tests {
         let mask = r.ops.iter().position(|o| *o == Op::SetFrameMask(FRAME_MASK)).unwrap();
         let first_device = r.ops.iter().position(|o| matches!(o, Op::IoRead { .. })).unwrap();
         assert!(mask < first_device);
+    }
+
+    #[test]
+    fn a_further_processor_gets_the_frame_mask_too() {
+        let mut r = machine();
+        secondary(&mut r);
+        assert_eq!(r.ops, [Op::SetFrameMask(FRAME_MASK)]);
     }
 
     #[test]

@@ -36,6 +36,8 @@ DEVARC_INPUT="SECONDS:COMMAND|..." sends monitor commands (keys, mouse) at those
 DEVARC_STOP_AFTER=N the run ends N seconds after its last event instead of at SECONDS.
 DEVARC_UNTIL_LOG=TEXT ends the run once the console log shows TEXT (SECS still caps it), DEVARC_STOP_AFTER seconds later.
 DEVARC_QUIT=1 asks QEMU to quit through the monitor at the end, so its files are closed cleanly, before the kill.
+DEVARC_EXPECT_EXIT=FILE: after the script, waits for QEMU to quit by itself (a guest power-off asks it to) until the run's time is up, and writes
+what happened to FILE (see wait_exit) for a check's blob. Nothing is sent to the monitor once QEMU has gone.
 DEVARC_STOP_DUMP=FILE ends the run at the first "*** STOP:" the console shows and saves the guest's RAM (physical 0 up to DEVARC_MEM, at
 most 512 MiB; the first node's RAM on the Origin boards) to FILE with the monitor's pmemsave, so a rare bug check can be read after the
 fact: the faulting thread's stack and the callers' registers are in it. Left unset, a run sits at a STOP until its time is up.
@@ -234,6 +236,9 @@ class Console:
     def button(self, mask):
         monitor(self.mon, f"mouse_button {mask}")
 
+    def wheel(self, notches):
+        monitor(self.mon, f"mouse_move 0 0 {notches}")
+
 
 def wait_for_monitor(mon, proc, tries=100):
     """Wait for QEMU's monitor socket; a QEMU that quit instead (a stale socket file answers with a refusal) ends the run with its status."""
@@ -306,6 +311,22 @@ def idle(mon, board, seconds):
             switch_little(mon)
 
 
+def wait_exit(p, deadline, report, reached=True):
+    """Waits until `deadline` for QEMU to quit by itself and writes one line to `report`: its status and the seconds waited, or why it did not."""
+    start = time.time()
+    while reached and p.poll() is None and time.time() < deadline:
+        time.sleep(1)
+    waited = int(time.time() - start)
+    if not reached:
+        line = "qemu not asked to quit: the script ended before the shutdown request"
+    elif p.poll() is None:
+        line = f"qemu still running {waited} s after the shutdown request"
+    else:
+        line = f"qemu exited by itself with status {p.returncode} {waited} s after the shutdown request"
+    with open(report, "w") as f:
+        f.write(line + "\n")
+
+
 def drain(conn):
     """Reads and drops what the console sends."""
     try:
@@ -356,6 +377,11 @@ def ip35_cpu(machine):
     return "R16000" if machine.split(",")[0] in ("origin350", "onyx350", "tezro") else "R14000"
 
 
+def ip35prom_accel(extra):
+    """QEMU refuses MTTCG with -icount, so a run that asks for -icount (the audio checks, which need the codec to follow the guest's clock) gets single-threaded TCG."""
+    return "tcg,thread=single" if "-icount" in extra.split() else "tcg,thread=multi"
+
+
 def main():
     board, qemu, flash, disk, log = sys.argv[1:6]
     secs = float(sys.argv[6]) if len(sys.argv) > 6 else 60
@@ -394,7 +420,8 @@ def main():
                 machine += ",node0-flash=flash,nvram0=nvram0,nvram0-clock=nvram0-clock"
                 stores = [a for name in ("flash", "nvram0", "nvram0-clock") for a in ("-blockdev", f"driver=file,filename={d}/{name}.raw,node-name={name}")]
             cmd = [qemu, "-M", machine, "-cpu", cpu or "R14000", "-m", os.environ.get("DEVARC_MEM", "512M"),
-                   "-smp", os.environ.get("DEVARC_SMP", "2"), *stores, "-accel", "tcg,thread=multi"]
+                   "-smp", os.environ.get("DEVARC_SMP", "2"), *stores,
+                   "-accel", ip35prom_accel(os.environ.get("DEVARC_QEMU_ARGS", ""))]
         elif board == "ip35":
             full = f"{d}/flash-full.bin"
             open(full, "wb").write(open(flash, "rb").read().ljust(IP35_PROM_BYTES, b"\xff"))
@@ -501,12 +528,15 @@ def main():
                                                       stderr=subprocess.STDOUT))
                     else:
                         monitor(mon, hmp)
+                reached = True
                 if os.environ.get("DEVARC_SCRIPT"):
                     bc = bootcheck()
                     PHASE[0] = "proof"
-                    bc.run_script(os.environ["DEVARC_SCRIPT"], Console(mon, bc.KEY_GAP), t0 + secs - 20, log + ".failed.ppm")
+                    reached = bc.run_script(os.environ["DEVARC_SCRIPT"], Console(mon, bc.KEY_GAP), t0 + secs - 20, log + ".failed.ppm")
                 stop = os.environ.get("DEVARC_STOP_AFTER")
-                if os.environ.get("DEVARC_UNTIL_LOG"):
+                if os.environ.get("DEVARC_EXPECT_EXIT"):
+                    wait_exit(p, t0 + secs, os.environ["DEVARC_EXPECT_EXIT"], reached)
+                elif os.environ.get("DEVARC_UNTIL_LOG"):
                     # end when the console shows the text (at most SECS), then DEVARC_STOP_AFTER seconds later
                     want = os.environ["DEVARC_UNTIL_LOG"].encode()
                     while time.time() < t0 + secs and want not in open(log, "rb").read():
@@ -514,11 +544,12 @@ def main():
                     idle(mon, board, float(stop or 0))
                 else:
                     idle(mon, board, float(stop) if stop else max(secs - (time.time() - t0), 0))
-            regs = monitor(mon, "info registers")
-            for extra in os.environ.get("DEVARC_HMP", "").split(";"):
-                if extra:
-                    regs += "\n== " + extra + "\n" + monitor(mon, extra)
-            open(log + ".regs", "w").write(regs)
+            if not os.environ.get("DEVARC_EXPECT_EXIT") or p.poll() is None:
+                regs = monitor(mon, "info registers")
+                for extra in os.environ.get("DEVARC_HMP", "").split(";"):
+                    if extra:
+                        regs += "\n== " + extra + "\n" + monitor(mon, extra)
+                open(log + ".regs", "w").write(regs)
         except GuestStopped as stop:
             print(f"run-qemu: ended at the bug check; RAM is in {stop}", file=sys.stderr)
         finally:

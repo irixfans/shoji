@@ -1,0 +1,37 @@
+#!/usr/bin/env -S uv run --script
+# /// script
+# requires-python = ">=3.11"
+# dependencies = []
+# ///
+"""Builds the image the full-reflash checks (origin200-reflash, origin300-switch) write over a node's code area.
+
+    reflashimage PAYLOAD OUT END
+
+The image is SGI's PROM payload with a pattern after it up to END (0xe0000 on the Origin 200, where the code area is 14 sectors
+of 64 KiB, and 0x1e0000 on the Origin 300, inside its 2 MiB), the last byte set so the byte sum over the whole image is zero. SGI's
+PROM sums only its own payload, so it boots the image as it boots the stock one; the pattern is what the later restore has to
+erase again. It is a stand-in for the dual-order image, which no packer yet makes in a form that fits: it proves the installer's sector writes and
+its way back, not little-endian firmware.
+"""
+import pathlib
+import sys
+
+PAD = 0x5A
+CODE_AREA = 0x20_0000
+
+
+def build(payload: bytes, end: int) -> bytes:
+    if sum(payload) % 256:
+        raise SystemExit("reflashimage: the payload's byte sum is not zero: is this SGI's payload?")
+    if not len(payload) < end <= CODE_AREA or end % 2:
+        raise SystemExit(f"reflashimage: END {end:#x} is not past the payload and inside the code area")
+    image = bytearray(payload + bytes([PAD]) * (end - len(payload)))
+    image[-1] = 0
+    image[-1] = -sum(image) % 256
+    return bytes(image)
+
+
+if __name__ == "__main__":
+    if len(sys.argv) != 4:
+        raise SystemExit(__doc__)
+    pathlib.Path(sys.argv[2]).write_bytes(build(pathlib.Path(sys.argv[1]).read_bytes(), int(sys.argv[3], 0)))

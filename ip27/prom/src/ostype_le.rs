@@ -47,6 +47,23 @@ crate::text!(BACK_NO_BUFFER, b"os_type is \"irix\" but no RAM is known for the f
 crate::text!(BACK_REFUSED, b"os_type is \"irix\" but this flash sector 0 is not one the way back can rewrite: staying in Windows NT mode.\n\0");
 crate::text!(BACK_FAILED, b"os_type is \"irix\" but the flash write failed: the boot flash needs reprogramming outside the machine.\n\0");
 
+/// A node's memory directory: sixteen 64-byte entries at node offset 0x2000, each opening with this signature.
+const DIRECTORY_AT: u64 = 0x2000;
+const DIRECTORY_ENTRY: u64 = 64;
+const DIRECTORY_SIGNATURE: u64 = 0x434d_5f53_505f_5357;
+/// The entry for first free memory: the node's RAM from its offset up is the guest's to allocate.
+const FREE_MEMORY_ENTRY: u64 = 4;
+
+/// Node offset of the RAM for the sector image: first free memory, which the PROM has put nothing in. `read` is the
+/// doubleword of the node's RAM at an offset; `None` when the directory entry is invalid or leaves under a sector.
+pub fn free_memory(mut read: impl FnMut(u64) -> u64) -> Option<u64> {
+    let entry = DIRECTORY_AT + FREE_MEMORY_ENTRY * DIRECTORY_ENTRY;
+    let (signature, at, size) = (read(entry), read(entry + 8), read(entry + 0x18));
+    // a node's RAM window is 4 GiB
+    let fits = at.checked_add(SECTOR as u64).is_some_and(|end| end <= 1 << 32);
+    (signature == DIRECTORY_SIGNATURE && at != 0 && at % 4096 == 0 && size >= SECTOR as u64 && fits).then_some(at)
+}
+
 #[inline(always)]
 fn sum(buf: &[u8]) -> u8 {
     let mut s = 0u8;
@@ -583,6 +600,38 @@ mod tests {
             d.nv_byte = 1;
             early_check(&mut d, part);
             assert!(d.untouched() && d.says.is_empty() && d.fl.log.is_empty());
+        }
+    }
+
+    /// The directory of a node that has run the PROM: entry 4 is first free memory at 0x19000, size -1.
+    fn directory(entry: [u64; 3]) -> impl FnMut(u64) -> u64 {
+        move |off| match off - 0x2100 {
+            0 => entry[0],
+            8 => entry[1],
+            0x18 => entry[2],
+            _ => panic!("read outside entry 4: {off:#x}"),
+        }
+    }
+
+    #[test]
+    fn the_buffer_is_where_the_directory_puts_first_free_memory() {
+        assert_eq!(free_memory(directory([0x434d_5f53_505f_5357, 0x1_9000, u64::MAX])), Some(0x1_9000));
+        assert_eq!(free_memory(directory([0x434d_5f53_505f_5357, 0x1_9000, SECTOR as u64])), Some(0x1_9000));
+    }
+
+    #[test]
+    fn an_entry_that_is_not_valid_names_no_buffer() {
+        let sig: u64 = 0x434d_5f53_505f_5357;
+        for (why, e) in [
+            ("no signature", [0, 0x1_9000, u64::MAX]),
+            ("signature of another byte order", [sig.swap_bytes(), 0x1_9000, u64::MAX]),
+            ("offset zero", [sig, 0, u64::MAX]),
+            ("offset not a page", [sig, 0x1_9010, u64::MAX]),
+            ("smaller than a sector", [sig, 0x1_9000, SECTOR as u64 - 1]),
+            ("past the node's window", [sig, 0x1_ffff_f000, u64::MAX]),
+            ("offset wraps", [sig, u64::MAX & !0xfff, u64::MAX]),
+        ] {
+            assert_eq!(free_memory(directory(e)), None, "{why}");
         }
     }
 

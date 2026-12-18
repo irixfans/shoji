@@ -175,6 +175,14 @@ fn a_level_interrupt_is_connected_shareable_at_the_hals_irql_with_the_nodes_leve
 }
 
 #[test]
+fn a_chip_can_ask_the_hal_about_a_different_bus_than_the_node_is_filed_under() {
+    super::tests::ROUTE.set(Some((5, 1)));
+    armed(Some(LEVEL), 0x61);
+    super::tests::ROUTE.set(None);
+    assert_eq!(VECTORS.take(), [[5, 1, 4, 0x19]], "the chip's interface and bus, the node's level and vector");
+}
+
+#[test]
 fn a_latched_interrupt_is_connected_latched_and_not_shared() {
     armed(Some(Irq { latched: true, ..LEVEL }), 0x61);
     assert_eq!(CONNECTS.take(), [[0x61, IRQL as u32, IRQL as u32, 1, 0, AFFINITY]]);
@@ -320,4 +328,62 @@ fn a_backstop_tick_with_nothing_to_read_is_not_a_miss() {
         timer_tick(&e);
     }
     assert_eq!(e.irq_dead.load(Ordering::Relaxed), 0);
+}
+
+fn interrupt_then_dpc() {
+    ASKING.set(true);
+    let ctx = super::tests::EXT.get() as *mut c_void;
+    assert_eq!(unsafe { isr::<Mock>(null_mut(), ctx) }, 1);
+    unsafe { poll::<Mock>(null_mut(), ctx, null_mut(), null_mut()) };
+}
+
+fn timer_only() {
+    unsafe { poll::<Mock>(null_mut(), super::tests::EXT.get() as *mut c_void, null_mut(), null_mut()) };
+}
+
+/// Runs the receive proof on a port armed with an interrupt, with `nap` standing in for whatever the system does while it waits.
+fn proved(nap: Option<fn()>) -> (u32, u32) {
+    let (mut e, _) = armed(Some(LEVEL), 0x61);
+    super::tests::ECHO.set(true);
+    super::tests::ON_NAP.set(nap);
+    let r = unsafe { prove_receive::<Mock>(&mut e) };
+    super::tests::ON_NAP.set(None);
+    super::tests::ECHO.set(false);
+    r
+}
+
+#[test]
+fn a_byte_the_interrupt_announced_is_counted_as_delivered_by_the_interrupt() {
+    assert_eq!(proved(Some(interrupt_then_dpc)), (1, 0));
+}
+
+#[test]
+fn a_byte_only_the_timer_found_is_counted_as_delivered_by_the_poll() {
+    assert_eq!(proved(Some(timer_only)), (0, 1));
+}
+
+#[test]
+fn a_byte_nothing_delivered_is_counted_by_neither() {
+    assert_eq!(proved(None), (0, 0));
+}
+
+#[test]
+fn the_receive_proof_leaves_the_port_as_it_found_it() {
+    let (mut e, _) = armed(Some(LEVEL), 0x61);
+    super::tests::ECHO.set(true);
+    super::tests::ON_NAP.set(Some(timer_only));
+    unsafe { prove_receive::<Mock>(&mut e) };
+    super::tests::ON_NAP.set(None);
+    super::tests::ECHO.set(false);
+    assert_eq!(ring_len(&e), 0, "the test byte is not left for the reader");
+    assert_eq!(e.missed.load(Ordering::Relaxed), 0, "one byte the timer found is not a miss");
+    assert_eq!(e.irq_dead.load(Ordering::Relaxed), 0);
+}
+
+#[test]
+fn a_thread_side_drain_counts_as_the_poll() {
+    let (e, _) = armed(Some(LEVEL), 0x61);
+    super::tests::FIFO.with_borrow_mut(|f| f.extend([1, 2, 3]));
+    unsafe { drain::<Mock>(&e) };
+    assert_eq!((e.by_irq.load(Ordering::Relaxed), e.by_poll.load(Ordering::Relaxed)), (0, 3));
 }

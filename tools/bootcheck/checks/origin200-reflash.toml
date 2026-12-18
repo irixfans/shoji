@@ -1,0 +1,47 @@
+name = "origin200-reflash"
+about = """Origin 200 (QEMU origin200, SGI's stock PROM 6.156), no NT disk: the shim's full code-area reflash and its way back. `install` puts the dual-order block and the stub in the flash as the desktop checks do. `reflash` saves the whole current code area to the volume-header file `prev0`, writes `reflashimage`'s file over all 14 sectors (SGI's payload with a pattern after it, summing to zero: SGI's PROM sums its own payload only), sector 0 last, and resets with the mode word still big-endian; the PROM must reach its menu on it, and the stub and block the install left are gone. `flashrestore` writes `prev0` back and the PROM must come up again. The image is a stand-in: no dual-order image that fits exists yet, so this shows the installer's sector writes and its way back on the model, not little-endian firmware from a full image; `flashcommit` is covered by the host tests only."""
+run = "IP27PROM_PAYLOAD=.../ip27prom.payload.bin QEMU=.../qemu-system-mips64 tools/bootcheck/boot origin200-reflash"
+
+[[marker]]
+re = 'Option\?'
+
+[[marker]]
+re = 'shim: sector 0 rewritten with the dual-order block; the mode word is still big-endian'
+
+[[marker]]
+re = 'shim: boot block installed'
+
+[[marker]]
+re = 'Option\?'
+
+# the full reflash: sectors 0 and 13 differ from the installed flash, and one of them needs an erase
+[[marker]]
+re = 'shim: sectors rewritten 00000002'
+
+[[marker]]
+re = 'shim: sectors erased 00000001'
+
+[[marker]]
+re = 'shim: code area rewritten with the full image; the mode word is still big-endian'
+
+[[marker]]
+re = 'shim: boot block not installed'
+
+[[marker]]
+re = 'shim: payload byte sum 0'
+
+[[marker]]
+re = 'Option\?'
+
+# the saved area back: the block is installed again
+[[marker]]
+re = 'shim: stock code area restored'
+
+[[marker]]
+re = 'shim: boot block installed'
+
+[[marker]]
+re = 'shim: payload byte sum 0'
+
+[[marker]]
+re = 'Option\?'

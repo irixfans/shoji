@@ -1,0 +1,33 @@
+== size 0
+ret 324
+words -
+== size 4
+ret 320
+words s:OSLoadOptions
+== size b
+ret 313
+words s:OSLoadOptions s: b:000000
+== size c
+ret 312
+words s:OSLoadOptions s: 0
+== size 64
+ret 224
+words s:OSLoadOptions s: 0 s:SystemPartition s: 0 s:OSLoadPartition s: 0 s:OSLoader s: 0 s:OSLoadFilename s: 0 s:AutoLoad s:Yes 0 s:rbaud s: 0 s:console s:g 0 s:diagmode
+== size 143
+ret 1
+words s:OSLoadOptions s: 0 s:SystemPartition s: 0 s:OSLoadPartition s: 0 s:OSLoader s: 0 s:OSLoadFilename s: 0 s:AutoLoad s:Yes 0 s:rbaud s: 0 s:console s:g 0 s:diagmode s: 0 s:diskless s:0 0 s:nogfxkbd s: 0 s:keybd s: 0 s:lang s: 0 s:scsiretries s: 0 s:scsihostid s: 0 s:dbaud s:9600 0 s:pagecolor s: 0 s:volume s:80 0 s:sgilogo s:y 0 s:nogui s: 0 s:monitor s:h 0 s:passwd_key s: 0 s:netpasswd_key s: 0 s:TimeZone s:PST8PDT 0 s:netaddr s:192.0.2.1 0 s:crt_option s:1 0 0 0 b:000000
+== size 144
+ret 0
+words s:OSLoadOptions s: 0 s:SystemPartition s: 0 s:OSLoadPartition s: 0 s:OSLoader s: 0 s:OSLoadFilename s: 0 s:AutoLoad s:Yes 0 s:rbaud s: 0 s:console s:g 0 s:diagmode s: 0 s:diskless s:0 0 s:nogfxkbd s: 0 s:keybd s: 0 s:lang s: 0 s:scsiretries s: 0 s:scsihostid s: 0 s:dbaud s:9600 0 s:pagecolor s: 0 s:volume s:80 0 s:sgilogo s:y 0 s:nogui s: 0 s:monitor s:h 0 s:passwd_key s: 0 s:netpasswd_key s: 0 s:TimeZone s:PST8PDT 0 s:netaddr s:192.0.2.1 0 s:crt_option s:1 0 0 0 0
+== size 145
+ret 0
+words s:OSLoadOptions s: 0 s:SystemPartition s: 0 s:OSLoadPartition s: 0 s:OSLoader s: 0 s:OSLoadFilename s: 0 s:AutoLoad s:Yes 0 s:rbaud s: 0 s:console s:g 0 s:diagmode s: 0 s:diskless s:0 0 s:nogfxkbd s: 0 s:keybd s: 0 s:lang s: 0 s:scsiretries s: 0 s:scsihostid s: 0 s:dbaud s:9600 0 s:pagecolor s: 0 s:volume s:80 0 s:sgilogo s:y 0 s:nogui s: 0 s:monitor s:h 0 s:passwd_key s: 0 s:netpasswd_key s: 0 s:TimeZone s:PST8PDT 0 s:netaddr s:192.0.2.1 0 s:crt_option s:1 0 0 0 0
+== size 3e8
+ret 0
+words s:OSLoadOptions s: 0 s:SystemPartition s: 0 s:OSLoadPartition s: 0 s:OSLoader s: 0 s:OSLoadFilename s: 0 s:AutoLoad s:Yes 0 s:rbaud s: 0 s:console s:g 0 s:diagmode s: 0 s:diskless s:0 0 s:nogfxkbd s: 0 s:keybd s: 0 s:lang s: 0 s:scsiretries s: 0 s:scsihostid s: 0 s:dbaud s:9600 0 s:pagecolor s: 0 s:volume s:80 0 s:sgilogo s:y 0 s:nogui s: 0 s:monitor s:h 0 s:passwd_key s: 0 s:netpasswd_key s: 0 s:TimeZone s:PST8PDT 0 s:netaddr s:192.0.2.1 0 s:crt_option s:1 0 0 0 0
+== size 80000000
+ret 0
+words s:OSLoadOptions s: 0 s:SystemPartition s: 0 s:OSLoadPartition s: 0 s:OSLoader s: 0 s:OSLoadFilename s: 0 s:AutoLoad s:Yes 0 s:rbaud s: 0 s:console s:g 0 s:diagmode s: 0 s:diskless s:0 0 s:nogfxkbd s: 0 s:keybd s: 0 s:lang s: 0 s:scsiretries s: 0 s:scsihostid s: 0 s:dbaud s:9600 0 s:pagecolor s: 0 s:volume s:80 0 s:sgilogo s:y 0 s:nogui s: 0 s:monitor s:h 0 s:passwd_key s: 0 s:netpasswd_key s: 0 s:TimeZone s:PST8PDT 0 s:netaddr s:192.0.2.1 0 s:crt_option s:1 0 0 0 0
+== size ffffffff
+ret 0
+words s:OSLoadOptions s: 0 s:SystemPartition s: 0 s:OSLoadPartition s: 0 s:OSLoader s: 0 s:OSLoadFilename s: 0 s:AutoLoad s:Yes 0 s:rbaud s: 0 s:console s:g 0 s:diagmode s: 0 s:diskless s:0 0 s:nogfxkbd s: 0 s:keybd s: 0 s:lang s: 0 s:scsiretries s: 0 s:scsihostid s: 0 s:dbaud s:9600 0 s:pagecolor s: 0 s:volume s:80 0 s:sgilogo s:y 0 s:nogui s: 0 s:monitor s:h 0 s:passwd_key s: 0 s:netpasswd_key s: 0 s:TimeZone s:PST8PDT 0 s:netaddr s:192.0.2.1 0 s:crt_option s:1 0 0 0 0

@@ -43,8 +43,9 @@ re = 'executing scsi\(0\)disk\(1\)rdisk\(0\)partition\(1\)\\os\\winnt40\\osloade
 [[marker]]
 re = 'Sindows HAL \(IP35\)'
 
+# NT's own count of the RAM it was given: the stand-alone stage writes one 256 MiB bank, not the model's 2 GiB
 [[marker]]
-re = '2 System Processors \[[^]]*\] MultiProcessor Kernel'
+re = '2 System Processors \[256 MB Memory\] MultiProcessor Kernel'
 
 [[marker]]
 re = 'ioc4kbd: ready'

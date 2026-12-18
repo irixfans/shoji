@@ -1,7 +1,8 @@
 //! The Origin 300, Fuel and Tezro shim, booted by the stock PROM as an ELF64. First argument is the mode:
 //! `status` (read only), `install` (boot block, stub and stock copy, still big-endian), `commit` (layer into the flash
 //! tail, clear bit 15, reset), `roundtrip` (commit, then switch back to IRIX from the copy in the tail, reset) or
-//! `restore` (put `stock0` back). Booted as `nt` with no mode it commits. README.md and docs/designs/chain-load.md say more.
+//! `restore` (put `stock0` back); `reflash`, `flashcommit` and `flashrestore` do the same for a whole code-area image.
+//! Booted as `nt` with no mode it commits. README.md and docs/designs/chain-load.md say more.
 #![feature(asm_experimental_arch)]
 #![no_std]
 #![no_main]
@@ -93,6 +94,10 @@ impl Arcs64 {
         let f: extern "C" fn(u64, *const u8, u64, *mut u64) -> i64 = unsafe { core::mem::transmute(slot(27)) };
         let mut n = 0u64;
         (f(u64::from(file), s.as_ptr(), s.len() as u64, &mut n) == 0).then_some(n)
+    }
+    /// All of `s`, in `CHUNK`-byte writes: the PROM's SCSI path takes no more at once, and a longer write times out.
+    fn write_all(&mut self, file: u32, s: &[u8]) -> bool {
+        s.chunks(CHUNK as usize).all(|c| self.write_file(file, c) == Some(c.len() as u64))
     }
 }
 
@@ -249,6 +254,45 @@ fn keep_stock0(fw: &mut Arcs64, argv0: &[u8], stock: &[u8]) -> bool {
     matches!(read_stock0(fw, argv0), Some(back) if back == stock)
 }
 
+// ---- the whole code area: the image and the saved stock area on the boot disk
+
+fn area_len() -> usize {
+    (layout().code_sectors * layout().part.sector_bytes) as usize
+}
+
+/// The image file `flash`, whole: `None` when it is missing, empty or longer than the code area.
+fn read_image(fw: &mut Arcs64, argv0: &[u8]) -> Option<Vec<u8>> {
+    let mut p = [0u8; 64];
+    let n = arcs::sibling_path(argv0, b"flash", &mut p);
+    let mut v = vec![0u8; area_len()];
+    let len = arcs::load_into(fw, &p[..n], &mut v, CHUNK)?;
+    v.truncate(len as usize);
+    (len > 0).then_some(v)
+}
+
+/// `prev0` is the stock code area the reflash saved, made at the area's size (the volume header rewrites a file in place).
+fn read_prev(fw: &mut Arcs64, argv0: &[u8]) -> Option<Vec<u8>> {
+    let mut p = [0u8; 64];
+    let n = arcs::sibling_path(argv0, b"prev0", &mut p);
+    let mut v = vec![0u8; area_len()];
+    let len = arcs::load_into(fw, &p[..n], &mut v, CHUNK)?;
+    (len as usize == v.len()).then_some(v)
+}
+
+/// Writes the code area to `prev0` and reads it back, unless the file already holds it.
+fn keep_prev(fw: &mut Arcs64, argv0: &[u8], area: &[u8]) -> bool {
+    if matches!(read_prev(fw, argv0), Some(old) if old == area) {
+        say(fw, b"shim: the saved code area already matches the flash; kept\r\n");
+        return true;
+    }
+    let mut p = [0u8; 64];
+    let n = arcs::sibling_path(argv0, b"prev0", &mut p);
+    let Ok(id) = fw.open_rw(&p[..n]) else { return false };
+    let wrote = fw.write_all(id, area);
+    fw.close(id);
+    wrote && matches!(read_prev(fw, argv0), Some(back) if back == area)
+}
+
 // ---- staging in the flash tail
 
 /// Reads the layer, builds the record and returns the blob the flash tail holds: the record page, then the layer.
@@ -403,9 +447,51 @@ extern "C" fn shim_main(argc: u64, argv: *const *const u8) -> ! {
             status(fw);
             reset_node(fw)
         }
+        b"reflash" => {
+            let Some(image) = read_image(fw, argv0) else { fail(fw, b"no image in the flash file, or it is longer than the code area") };
+            let mut keep = |area: &[u8]| keep_prev(fw, argv0, area);
+            match install::reflash(&mut f, &l, &image, &mut keep) {
+                Ok(r) => {
+                    say_hex(fw, b"shim: sectors rewritten ", r.programmed.len() as u32);
+                    say_hex(fw, b"shim: sectors erased ", r.erased.len() as u32);
+                    say(fw, b"shim: code area rewritten with the full image; the mode word is still big-endian\r\n");
+                }
+                Err(e) => {
+                    say_hex(fw, b"shim: reflash failed, error ", e_code(&e));
+                    fail(fw, b"the code area was not rewritten or the saved copy could not be made");
+                }
+            }
+            status(fw);
+            reset_node(fw)
+        }
+        b"flashcommit" => {
+            let Some(image) = read_image(fw, argv0) else { fail(fw, b"no image in the flash file, or it is longer than the code area") };
+            match install::commit_image(&mut f, &l, &image) {
+                Ok(()) => say(fw, b"shim: mode word bit 15 cleared\r\n"),
+                Err(e) => {
+                    say_hex(fw, b"shim: commit failed, error ", e_code(&e));
+                    fail(fw, b"the mode word was not changed");
+                }
+            }
+            status(fw);
+            clear_spb();
+            reset_node(fw)
+        }
+        b"flashrestore" => {
+            let Some(prev) = read_prev(fw, argv0) else { fail(fw, b"no saved code area to restore from") };
+            match install::restore_all(&mut f, &l, &prev) {
+                Ok(_) => say(fw, b"shim: stock code area restored\r\n"),
+                Err(e) => {
+                    say_hex(fw, b"shim: restore failed, error ", e_code(&e));
+                    fail(fw, b"restore failed");
+                }
+            }
+            status(fw);
+            reset_node(fw)
+        }
         _ => {
             status(fw);
-            say(fw, b"shim: modes are status, install, commit, roundtrip and restore\r\n");
+            say(fw, b"shim: modes are status, install, commit, roundtrip, restore, reflash, flashcommit and flashrestore\r\n");
             loop {}
         }
     }
@@ -429,6 +515,7 @@ fn e_code(e: &install::Error) -> u32 {
         NoStockCopy => 12,
         BadStockCopy => 13,
         AlreadyBigEndian => 14,
+        BadImage => 15,
     }
 }
 

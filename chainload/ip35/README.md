@@ -19,6 +19,11 @@ flash, two 8 MiB positions behind the Bedrock's boot space; the shim uses positi
   program the installed image over it, bit 15 set, block kept), then reset, so SGI's PROM comes up again and the next `nt` is program-only. This runs the
   NT to IRIX rewrite while the CPU is still big-endian. The stage's menu entry "Restart in IRIX" runs it from the little-endian side ([devarc](../../devarc/README.md)); `origin300-switch` does both.
 - `restore`: put `stock0` back over sector 0 and reset: the way back to IRIX from the disk.
+- `reflash`, `flashcommit`, `flashrestore`: the same three steps for a whole code-area image, up to the 2 MiB the flasher uses (32 sectors). The volume header
+  carries the image as `flash` (its exact length is the byte-sum range) and `prev0`, a file of 2 MiB. `reflash` saves the current code area to `prev0` and
+  reads it back, writes the image (sector 0 last, a sector erased only when it must be, the node's own configuration record kept) and resets with the mode
+  word still big-endian; `flashcommit` clears bit 15 and the credit, program-only; `flashrestore` writes `prev0` back from any state. A full image replaces the
+  stub, the record and layer in the tail and the stock copy there, so the dual-order image has to carry its own.
 
 The reset is the stock PROM's own restart: reset enable 1, then a local and port reset (`6`) at the network interface (chips `platforms/ip35`).
 
@@ -35,4 +40,4 @@ whether the hardware window reaches that far is unknown. `status` has also run o
 ## Build and test
 
 `sh chainload/ip35/build.sh OUT` builds `OUT/shim.elf` in the toolchain image. `tools/bootcheck/boot origin300-prom-desktop` runs install and
-the `nt` commit and boots NT to the desktop; `origin300-switch` runs install, `roundtrip` and `nt` with no NT disk. The logic is tested in `crates/nodeflash` and `crates/chainload`.
+the `nt` commit and boots NT to the desktop; `origin300-switch` runs install, `roundtrip`, `nt`, the stage's way back, then `reflash` of a stand-in image (SGI's payload with a pattern after it, `tools/bootcheck/reflashimage`) and `flashrestore`, and `nt` once more, with no NT disk. The logic is tested in `crates/nodeflash` and `crates/chainload`.

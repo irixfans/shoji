@@ -24,6 +24,10 @@ BRANCH = {"beq", "bne", "blez", "bgtz", "bltz", "bgez", "bltzal", "bgezal", "beq
           "bltzall", "bgezall", "bc1f", "bc1t", "bc1fl", "bc1tl"}
 JUMP = {"j", "jal"}
 FP_OPS = {0x11, 0x31, 0x35, 0x39, 0x3D}
+# 64-bit arithmetic, loads and stores: the 32-bit register targets (the Indy and Indigo2 PROM's `-gp64`) cannot assemble the shifts
+# and adds, and expand `ld` and `sd` into two words, so all are `.word`
+DWORD_OPS = {"ld", "sd", "lld", "scd", "ldl", "ldr", "sdl", "sdr", "lwu", "dadd", "daddu", "daddi", "daddiu", "dsub", "dsubu", "dsll", "dsll32", "dsllv", "dsrl", "dsrl32", "dsrlv", "dsra", "dsra32",
+             "dsrav", "dmult", "dmultu", "ddiv", "ddivu", "dmfc0", "dmtc0"}
 
 
 def functions(path):
@@ -73,7 +77,7 @@ def render(rows, starts, rust_name, start, n64=False):
     for off, word, text in rows:
         parts = text.split(None, 1)
         mn, ops = parts[0], (parts[1] if len(parts) > 1 else "")
-        if word >> 26 in FP_OPS or mn.startswith(("bc1", "mfc1", "mtc1", "cfc1", "ctc1", "dmfc1", "dmtc1")):
+        if word >> 26 in FP_OPS or mn.startswith(("bc1", "mfc1", "mtc1", "cfc1", "ctc1", "dmfc1", "dmtc1")) or (not n64 and mn in DWORD_OPS):
             body.append((off, None, ".word 0x%08x # %s" % (word, text.replace("\t", " "))))
         elif mn in BRANCH:
             ops_l = ops.split(",")

@@ -1,6 +1,10 @@
 import importlib.machinery
 import importlib.util
 import pathlib
+import subprocess
+import sys
+import threading
+import time
 import tomllib
 import unittest
 
@@ -44,6 +48,39 @@ class Config(unittest.TestCase):
             run_iris.write_le_eerom(f"{d}/e")
             b = pathlib.Path(d, "e").read_bytes()
         self.assertEqual((len(b), b[:2], set(b[2:])), (256, b"\xfb\xff", {0xFF}))
+
+
+class Argv(unittest.TestCase):
+    def test_the_default_run_names_no_processor_and_pins_no_clock(self):
+        a = run_iris.iris_argv("/i/iris", "/w/c.toml", {}, 18001)
+        self.assertEqual(a, ["/i/iris", "--config", "/w/c.toml", "--machine", "indy_ip24", "--monitor-port", "18001"])
+
+    def test_a_named_processor_is_iris_cpu_option_and_keeps_its_own_clock(self):
+        a = run_iris.iris_argv("/i/iris", "/w/c.toml", {"DEVARC_CPU": "r5000", "DEVARC_IRIS_MACHINE": "indigo2_ip22"}, 18001)
+        self.assertEqual(a[a.index("--cpu") : a.index("--cpu") + 2], ["--cpu", "r5000"])
+        self.assertEqual(a[a.index("--machine") + 1], "indigo2_ip22")
+        self.assertNotIn("--clock-fixed-mhz", a)
+
+
+class PowerOff(unittest.TestCase):
+    def watch(self, code, secs=5):
+        p = subprocess.Popen([sys.executable, "-c", code], stdout=subprocess.PIPE, text=True)
+        seen = threading.Event()
+        t = threading.Thread(target=run_iris.watch_power_off, args=(p, seen, "/dev/null"), daemon=True)
+        t.start()
+        try:
+            return run_iris.wait_power_off(p, seen, t, time.time() + secs)
+        finally:
+            p.kill()
+            p.wait()
+
+    def test_iris_noting_the_guests_power_off_is_what_the_run_waits_for(self):
+        self.assertTrue(self.watch("print('Machine: soft power-off', flush=True)"))
+        self.assertTrue(self.watch("print('Machine: soft power-off', flush=True); import time; time.sleep(30)"))
+
+    def test_an_iris_that_ends_or_runs_on_without_the_note_fails(self):
+        self.assertFalse(self.watch("print('iris: something else')"))
+        self.assertFalse(self.watch("import time; time.sleep(30)", secs=1))
 
 
 if __name__ == "__main__":

@@ -29,9 +29,6 @@ re = 'scsi\(0\) target 1: '
 re = 'arcfw: executing scsi\(0\)disk\(1\)rdisk\(0\)partition\(1\)\\os\\winnt40\\osloader\.exe'
 
 [[marker]]
-re = 'Windo2 HAL \(IP32\): CRIME id 0x[0-9a-f]+, MACE rev 0x[0-9a-f]+, Count [0-9]+ Hz'
-
-[[marker]]
 re = 'Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381'
 
 [[marker]]
@@ -60,12 +57,12 @@ sha256 = "9dd29190eb2986ca434ebd28df85dc8e0c327ed38a2745f28c71b8a2c5619624"
 crop = [575, 303, 225, 112]
 sha256 = "01c86b8cf3e3c41ff3612f57f5ce94de13a7dd500a247f2d297c819948d32fe0"
 
-# first-logon Welcome box with its title bar active
-# the crop and hash o2-prom-desktop records; the R10000 run matched them at 1280 x 1024
+# first-logon Welcome box, its heading: the title bar is left out because the facts batch takes the focus from the box
+# measured at 1280 x 1024 on a Setup-made disk by o2-prom-desktop and o2-r10000-prom-desktop (the same hash on both)
 [[proof]]
 name = "welcome"
-crop = [397, 361, 486, 62]
-sha256 = "e4c8f4563bf2df26b0a473b92f2c7ba4cd17211eb37ab64464a24781b6dda317"
+crop = [412, 390, 316, 34]
+sha256 = "4364c074cd87d37b1234fb83ceaf4796f5d795fd327668a7c45b00c6abc4792a"
 
 # What System Properties and Windows NT Diagnostics showed, as the guest's own text (FACTS.TXT, tools/ntsetup/bench/facts.bat).
 # The machine's identifier
@@ -88,6 +85,11 @@ re = '^NUMBER_OF_PROCESSORS=1$'
 # the 1 processor under HARDWARE\DESCRIPTION
 [[fact]]
 keys = 'hkey_local_machine\\hardware\\description\\system\\centralprocessor\\[0-9]+'
+count = 1
+
+# the HAL's own registration: the key it creates for its name and resources
+[[fact]]
+keys = 'hkey_local_machine\\hardware\\resourcemap\\hardware abstraction layer\\windo2 hal \(ip32\)'
 count = 1
 
 # the build, the service pack and the kernel type

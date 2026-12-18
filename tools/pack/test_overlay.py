@@ -248,5 +248,20 @@ class Io6Profile(Fixture, unittest.TestCase):
         self.assertEqual(rc, 1)
 
 
+class Ip35BaseioProfile(Fixture, unittest.TestCase):
+    """The IP35 base I/O monitor loads at 0xc000000013000000 with file offsets from there; like io6's it has no tail and no sum."""
+    profile = ["--profile", "ip35baseio"]
+
+    def test_a_function_is_replaced_at_its_offset_from_the_load_address(self):
+        rc, out = self.run_overlay([(".text.fn_00010", 0xc000000013000010, b"\x11" * 8)])
+        self.assertEqual(rc, 0)
+        self.assertEqual(out[0x10:0x18], b"\x11" * 8)
+        self.assertEqual(out[0x18:0x20], bytes(8))
+
+    def test_a_function_at_the_other_monitors_load_address_is_not_in_this_image(self):
+        rc, _ = self.run_overlay([(".text.fn_00010", 0xc000000011c00010, b"\x11" * 8)])
+        self.assertEqual(rc, 1)
+
+
 if __name__ == "__main__":
     unittest.main()

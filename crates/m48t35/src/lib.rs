@@ -65,6 +65,15 @@ impl Years {
             Years::Base(b) => (year.wrapping_sub(b) % 100) as u8,
         }
     }
+
+    /// The IP27 IRIX leap-cycle marker (2 while the part's four-year leap rule runs a day ahead of the calendar, else 1) for a date
+    /// written with this cell count (chips `platforms/ip27/prom-environment.md`, "The leap-cycle cell at 0x3883").
+    pub fn leap_cycle(self, year: u16, month: u8) -> u8 {
+        match (self.cell(year) % 4, month) {
+            (2, 3..) | (3, _) | (0, ..3) => 2,
+            _ => 1,
+        }
+    }
 }
 
 /// Byte accesses land at the address XOR `xor` (3 in QEMU's model once the Bridge or XBridge is in little-endian
@@ -187,6 +196,14 @@ mod tests {
         assert_eq!(Years::Base(1968).cell(2026), 58);
         assert_eq!(Years::Base(1968).cell(2067), 99);
         assert_eq!(Years::Base(1968).cell(2068), 0);
+    }
+
+    #[test]
+    fn the_leap_cycle_is_2_from_march_of_cell_2_mod_4_to_february_of_cell_0_mod_4() {
+        let b = Years::Base(1970);
+        // cell 54 is 2024: March 2024 to February 2026 is the part's skewed stretch
+        let m = |y, mo| b.leap_cycle(y, mo);
+        assert_eq!([m(2024, 2), m(2024, 3), m(2025, 1), m(2025, 12), m(2026, 1), m(2026, 2), m(2026, 3), m(2027, 12), m(2028, 2), m(2028, 3)], [1, 2, 2, 2, 2, 2, 1, 1, 1, 2]);
     }
 
     #[test]

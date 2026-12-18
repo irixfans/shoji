@@ -53,14 +53,14 @@ is scanned and every controller's bus is bound.
 repeats after the delay the class driver set (default 250 ms) at its rate (default 30 per second), at most once per poll,
 timed by the controller's frame counter. The lock LEDs go to each keyboard as a HID SET_REPORT output report (Num Lock bit 0, Caps
 Lock bit 1, Scroll Lock bit 2, as Linux's `usbkbd.c`), sent by the work item because the transfer blocks, once per change and again
-for a keyboard that binds later. A keyboard that STALLs the report is not asked again. Software expectation: the HID specification is not in the Library.
+for a keyboard that binds later. A keyboard that STALLs the report is not asked again; one that does not answer or garbles it is asked up to three times. Software expectation: the HID specification is not in the Library.
 
-**Hot-plug.** The poll reads each root port's connection-change bit (no root hub interrupt is enabled) and, every 64 polls, asks
+**Hot-plug.** The poll reads each root port's connection-change bit (no root hub interrupt is enabled: the poll runs every 15 ms for the keyboards' reports anyway, so the check is a few register reads and an interrupt would save none of it) and, every second by the controller's frame counter (not by poll count, which interrupts raise), asks
 the hubs on the bus. Either marks the controller and queues one system work item, because a rescan blocks for descriptor
 reads and port resets. While a controller is marked the poll leaves it alone; the work item runs `Hid::rescan`, then clears
 the mark. A removed keyboard's held keys are released on the next poll. A bus holds 16 devices and a controller 4 HID interfaces.
 
-**Unload.** `DriverUnload` is set, which `ps2port` runs only when no class driver holds a port device open: it cancels the
+**Unload.** `DriverUnload` is set. The I/O manager calls it only once no file object is open on either port device, and `kbdclass.sys` and `mouclass.sys` hold one each while they run, so in practice it never runs under a logged-on NT (a software expectation from the DDK's unload pending flag; no check unloads a driver, so not run). If it runs it cancels the
 timer, removes the deferred routine and waits for one in flight, waits for the work item, stops each controller under the
 interrupt lock, disconnects the interrupt, frees the common buffers and unmaps BAR0, then deletes the device-map values, the
 shutdown notification and both port devices. The other keyboard drivers do not unload.

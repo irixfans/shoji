@@ -3,7 +3,13 @@ about = """Indy (iris indy_ip24, R4400SC) booting the disk its own Setup check (
 run = "tools/bootcheck/boot indy-desktop"   # no INSTALLED: the first run makes the disk through indy-setup (about 15 minutes), later runs reuse it
 
 [[marker]]
-re = 'Windy HAL \(IP24 Indy\): MC rev 3, IOC 1\.3, R4400SC, Count [0-9]+ Hz'
+re = 'board Indy \(IP24\), CPU R4400,'
+
+[[marker]]
+re = '\[ip22\] Count 7[45][0-9]{6} Hz, measured against 8254 counter 2'
+
+[[marker]]
+re = 'Windy HAL \(IP24 Indy\): MC rev 3, IOC 1\.3, R4400SC, Count 7[45][0-9]{6} Hz'
 
 [[marker]]
 re = 'Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381'
@@ -34,7 +40,7 @@ value = "SGI-IP22"
 [[fact]]
 key = 'HKEY_LOCAL_MACHINE\HARDWARE\DESCRIPTION\System\CentralProcessor\0'
 name = "Identifier"
-value_re = 'MIPS-R(4400|5000)'
+value = "MIPS-R4400"
 
 # NT counts 1 processor
 [[fact]]

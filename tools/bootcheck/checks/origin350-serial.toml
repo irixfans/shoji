@@ -1,5 +1,5 @@
 name = "origin350-serial"
-about = """Boots the disk origin350-up-setup made and kept, as Setup left it (no INSTALLED, no bigdisk.sh): NT's uniprocessor kernel, our HAL, ql12160.sys, ioc4kbd.sys, ioc4ser.sys and the Ethernet driver all come from that Setup. It installs ioc4ser.sys from the answer file. What follows is what the check did on a Jazz-made disk, where originfb.sys drew on the bench card; the display is now whatever the Setup disk installed. Origin 350 (QEMU origin350, uniprocessor kernel, 2 GiB, an earlier change's little-endian PIC mode), reached as origin350-prom-desktop is, with ioc4ser.sys in serial.sys's place and the IOC4's UART 1 (COM1) on a host socket. After logon a command window opens and NT's own mode and copy move a 4 KiB pattern file to the host at 9600 and at 115200 baud; the host sends it back at each rate, NT stores it and copies it to the host again, and fc compares each copy with the original. The model does not pace its transmitter, so a transfer takes a fraction of a second at either rate, and the QEMU trace can show only that the divisors were written, not that mode changed the rate. The UART clock is the model's 33.33 MHz, an approximation, so the divisors are 217 and 18."""
+about = """Boots the disk origin350-up-setup made and kept, as Setup left it (no INSTALLED, no bigdisk.sh): NT's uniprocessor kernel, our HAL, ql12160.sys, ioc4kbd.sys, ioc4ser.sys and the Ethernet driver all come from that Setup. It installs ioc4ser.sys from the answer file. What follows is what the check did on a Jazz-made disk, where originfb.sys drew on the bench card; the display is now whatever the Setup disk installed. Origin 350 (QEMU origin350, uniprocessor kernel, 2 GiB, an earlier change's little-endian PIC mode), reached as origin350-prom-desktop is, with ioc4ser.sys in serial.sys's place and the IOC4's UART 1 (COM1) on a host socket. After logon a command window opens and NT's own mode and copy move a 4 KiB pattern file to the host at 9600 and at 115200 baud; the host sends it back at each rate, NT stores it and copies it to the host again, and fc compares each copy with the original. The model does not pace its transmitter, so a transfer takes a fraction of a second at either rate, and the QEMU trace can show only that the divisors were written, not that mode changed the rate. The driver assumes a 66.67 MHz UART clock and the model's is 33.33 MHz, an approximation, so the divisors are 434 and 36 and QEMU's rates from them are 4800 and 57870."""
 run = "IP35PROM_PAYLOAD=.../ip35prom.payload.bin QEMU=.../qemu-system-mips64 tools/bootcheck/boot origin350-serial"
 
 [[marker]]
@@ -57,6 +57,25 @@ re = 'Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381'
 re = '1 System Processor \['
 
 [[marker]]
+re = 'ioc4ser: IOC4 at bus address'
+
+[[marker]]
+re = 'ioc4ser: loopback at 9600 bytes ok 00000100'
+
+[[marker]]
+re = 'ioc4ser: loopback at 115200 bytes ok 00000100'
+
+# a byte looped back once the interrupt is connected: the receive interrupt delivers it and the 100 ms timer finds nothing
+[[marker]]
+re = 'ioc4ser: received by interrupt 00000001'
+
+[[marker]]
+re = 'ioc4ser: received by poll 00000000'
+
+[[marker]]
+re = "ioc4ser: COM1 is the IOC4's UART 1"
+
+[[marker]]
 re = 'ioc4kbd: keyboard reset replies 00aafa02'
 
 [[marker]]
@@ -65,37 +84,28 @@ re = 'ioc4kbd: mouse reset replies 00aafa03'
 [[marker]]
 re = 'ioc4kbd: ready'
 
-[[marker]]
-re = 'ioc4ser: IOC4 at bus address'
-
-[[marker]]
-re = 'ioc4ser: UART clock Hz'
-
-[[marker]]
-re = 'ioc4ser: loopback at 9600 bytes ok 00000100'
-
-[[marker]]
-re = 'ioc4ser: loopback at 115200 bytes ok 00000100'
-
-[[marker]]
-re = "ioc4ser: COM1 is the IOC4's UART 1"
-
 # the Logon Information dialog, reached by Ctrl+Alt+Delete typed on the IOC3's PS/2 keyboard
 [[screen]]
 shot = "logon-dialog"
-crop = [208, 128, 384, 100]
-sha256 = "692e111f634c65d09756e8e62c01c075065c08d35816468c06e7484e1a9314db"
+crop = [128, 88, 384, 100]
+sha256 = "6335e6b32be23a3a4383a684867002d965cc3516e84744b2a92f2a778c016a58"
 
 # the taskbar's Start button, drawn once Enter has logged on
 [[screen]]
 shot = "desktop"
-crop = [0, 572, 58, 28]
-sha256 = "232697a25424cfe697671de9299fdcf3fed99a1cfc219acfec1abfbe691c36df"
+crop = [0, 452, 58, 28]
+sha256 = "1c52c4c0c3e44327f5daafacf1457892ed2164d3d9040bec8109c771360df930"
+
+# the Run box from Ctrl+Esc, R: the script waits for it before typing cmd
+[[proof]]
+name = "run"
+crop = [8, 269, 340, 60]
+sha256 = "89e38e34fb1f2416dd3887c95f0014b2c69a81622021f7cf0fd9f8def61836af"
 
 # the Begin Logon box, up before Ctrl+Alt+Delete: boot waits for it
 [begin_logon]
-crop = [236, 160, 326, 120]
-sha256 = "ade5cf00b09a91860c14dadae0c317e16b86ff715ce7bb2289f8392a8ec369d2"
+crop = [156, 120, 326, 110]
+sha256 = "589e0d7deb1e8fb658aa70a5e1e81855914f7241427411e33eefc7e9b9f46523"
 
 
 # what the guest wrote to COM1, as the host's socket saw it: the pattern copied at 9600 baud, then at 115200, the marker that tells
@@ -151,20 +161,20 @@ name = "com1"
 offset = 16404
 re = '(?i)4,096 rx115200\.bin'
 
-# the divisors the driver wrote to UART 1, from the 33.33 MHz clock the model reports: 33333333 / (16 * 9600) = 217 (0xd9) and
-# 33333333 / (16 * 115200) = 18 (0x12), and QEMU's rate from them (its clock is 33333333 / 16 over the divisor, so 115740 and not 115200)
+# the divisors the driver wrote to UART 1 from the 66.67 MHz clock it assumes: (66666667 + 8 * 9600) / (16 * 9600) = 434 (0x1b2, low byte
+# 0xb2) and the same at 115200 = 36 (0x24). The model's own clock is 33.33 MHz, so QEMU's rates from them are 4800 and 57870, not 9600 and 115200
 [[blob]]
 name = "trace"
-re = 'serial_write \[0x00\] <- 0xd9\n'
+re = 'serial_write \[0x00\] <- 0xb2\n'
 
 [[blob]]
 name = "trace"
-re = 'serial_write \[0x00\] <- 0x12\n'
+re = 'serial_write \[0x00\] <- 0x24\n'
 
 [[blob]]
 name = "trace"
-re = "serial_update_parameters baudrate=9600 parity='N' data=8 stop=1"
+re = "serial_update_parameters baudrate=4800 parity='N' data=8 stop=1"
 
 [[blob]]
 name = "trace"
-re = "serial_update_parameters baudrate=115740 parity='N' data=8 stop=1"
+re = "serial_update_parameters baudrate=57870 parity='N' data=8 stop=1"

@@ -1,0 +1,108 @@
+name = "fuel-vpro-gl-scene"
+about = """Never run: the Fuel's V12 OpenGL check on the disk fuel-vpro-setup makes. Its frame hash is gl-core's host value, and the screen crop and counter lines are octane-impact-gl-scene's, until a run on this machine confirms them. fuel-vpro-gdi-scene's machine (QEMU fuel, one processor, a V12 at widget 13 as the only display) with our OpenGL installable client driver, odsygl-bench.dll (the build with the statistics hook), beside glscene.exe on D:, where opengl32 finds it ahead of the installed odsygl.dll. The CPU does the geometry and raster; the V12 draws the span stream as solid quads and pixel pushes. The emulator starts the board with no microcode (ruling 6), so the board's own triangle path (glOrigamiHardware(2), which needs the microcode-ready word) is not run here and not asked for: its proof is the host tests in the odsy crate. The program makes no facts file, so the check has no facts."""
+run = "tools/bootcheck/boot fuel-vpro-gl-scene"
+
+[[marker]]
+re = 'board Fuel \(IP34\), CPU R14000, RAM 256 MiB'
+
+[[marker]]
+re = 'VPro: rev 10, 128 MB, lane [A-Za-z0-9]+; started without microcode or timing tables'
+
+[[marker]]
+re = 'VPro: interrupt levels \[10, 11, 12, 13, 14\] on the Bedrock, widget [0-9]+; the HAL maps level 11 \(vector 0x2b\)'
+
+[[marker]]
+re = 'Sindows HAL \(IP35\): Bedrock 0x2c11006c, XBridge 0x2d002049 at widget 14, nasid 0, cpu A, Count [0-9]+ Hz'
+
+[[marker]]
+re = 'Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381'
+
+[[marker]]
+re = '1 System Processor \['
+
+[[marker]]
+re = 'ioc3kbd: keyboard reset replies 00aafa02'
+
+[[marker]]
+re = 'ioc3kbd: mouse reset replies 00aafa03'
+
+[[marker]]
+re = 'ioc3kbd: ready'
+
+# the display driver offers a device format, and a context on it was made current
+[[marker]]
+re = 'gl formats count=\d+ device=[1-9]'
+
+[[marker]]
+re = 'gl context set_format=1 created=1 current=1'
+
+# opengl32 handed the calls to our ICD: its renderer string, not "GDI Generic"
+[[marker]]
+re = 'gl renderer=Origami VPro spans \(odsygl\)'
+
+# the float arguments and results crossed opengl32's table and the FPU intact (the bit patterns gl-core's host tests assert)
+[[marker]]
+re = 'gl abi p0=40000000 p5=402aaaab p10=bf9c71c7 p14=c08e38e4 m0=3f6ed9ec m5=3f6ed9ec m12=bf19999a m14=c0c00000'
+
+[[marker]]
+re = 'gl math sqrt2=3fb504f3 floor=0 sin30=3f000000 cos30=3f5db3d7 n0=3f3504f3 pow=40580000'
+
+# the frame as the ICD held it: the hash gl-core's host test gives for the same scene, and no GL error
+[[marker]]
+re = 'gl frame hash=0?c1d1247616676e7 error=0'
+
+# the span pass, whose flat rectangles the board fills as quads, stores fewer than the whole-frame pass the CPU path pushes from the mirror
+[[marker]]
+re = 'gl frames cpu_stores=\d+ hw_stores=\d+ fewer=1'
+
+[[marker]]
+re = 'gl time t0=\d+ t1=\d+ t2=\d+ t3=\d+ p0=\d+ p1=\d+ p2=\d+ p3=\d+ present_faster=[01] total_faster=[01]'
+
+# the ICD's counters over both passes: 16 triangles and 21,741 fragments each, one frame uploaded in 192 rows (the CPU pass)
+[[marker]]
+re = 'gl icd escapes=\d+ uploads=1 rows=192 flushes=\d+ triangles=32 lines=2 points=0 fragments=43482 clears=2 vertices=124'
+
+# the second pass went as a span stream: one frame drawn by it
+[[marker]]
+re = 'gl span streams=\d+ drawn=1 fills=\d+ runs=\d+ run_pixels=\d+'
+
+# the display driver took both frames: its surface is the window's size and each swap put one on the screen
+[[marker]]
+re = 'gl display bus_writes=\d+ commands=\d+ rows=192 presents=2 surface=49152 ops=\d+'
+
+[[marker]]
+re = 'gl geometry cx=1280 cy=1024'
+
+# the Logon Information dialog: title bar, prompt and user name; the password field is left out because its caret blinks
+[[screen]]
+shot = "logon-dialog"
+crop = [448, 268, 384, 100]
+sha256 = "bb2a62d51cde972a71fbc79cc7b9c908a56f31ba2b8169fbc3ad6938762d211a"
+
+# the taskbar's Start button, drawn once the desktop is up
+[[screen]]
+shot = "desktop"
+crop = [0, 996, 58, 28]
+sha256 = "395b7826dfa144fd467ef764dd1e36fbeb36130690a04df00bcfeb1937749cdf"
+
+# the Begin Logon box's prompt line, up before Ctrl+Alt+Delete: boot waits for it (the hand beside it is animated)
+[begin_logon]
+crop = [580, 356, 170, 18]
+sha256 = "e3cb32fb52096af79a7a3010c490bb63736c7de5afc36d156b130f5c5da21a1e"
+
+# the white bar glscene.exe draws when the scene is done: the host saves the scene when it shows
+[[screen]]
+shot = "scene-done"
+crop = [1156, 985, 100, 10]
+sha256 = "2d8227b1f2806ac177672a2c8bce6454b1b428810e61d94442cf66d25a29ff04"
+
+# the scene's window on the screen, drawn last by the span stream: gl-core's host frame as RGB, top row first
+[[screen]]
+shot = "scene"
+crop = [100, 100, 256, 192]
+sha256 = "85c942716964fa5eda29e4aed30d0958476c2598af8f96746329e2284e98437c"
+
+# D:\BENCHRUN.LOG, read off the kept disk: the bench INF's Run value started the batch file. Without it a missing scene says nothing about why
+[[blob]]
+name = "benchrun"
+re = 'started'

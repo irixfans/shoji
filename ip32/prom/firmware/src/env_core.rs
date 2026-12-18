@@ -102,7 +102,7 @@ pub(crate) static DEFAULTS: [Default; DEFAULT_COUNT] = [
 ];
 
 /// What a lookup of a name with no default returns: an empty string.
-static NO_DEFAULT: [u8; 1] = [0];
+pub(crate) static NO_DEFAULT: [u8; 1] = [0];
 
 /// A variable `env_set` handles itself: read-only, or kept in an integer.
 pub struct Mirror {

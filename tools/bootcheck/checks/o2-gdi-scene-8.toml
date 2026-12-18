@@ -9,9 +9,6 @@ re = 'devarc: bring-up and diagnostics firmware'
 re = 'board O2 \(IP32\)'
 
 [[marker]]
-re = 'Windo2 HAL \(IP32\): CRIME id 0x[0-9a-f]+, MACE rev 0x[0-9a-f]+, Count [0-9]+ Hz'
-
-[[marker]]
 re = 'Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381'
 
 [[marker]]

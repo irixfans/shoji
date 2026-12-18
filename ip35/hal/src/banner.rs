@@ -1,4 +1,4 @@
-//! The one line the HAL prints on the IOC3 UART when phase 0 ends (design 4.2 step 6).
+//! The one line the HAL prints on the UART (not the display) when phase 0 ends (design 4.2 step 6).
 use core::fmt::{self, Write};
 
 /// The HAL's name: the banner's first words, and the name winmsd shows.

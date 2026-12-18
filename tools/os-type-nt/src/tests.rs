@@ -1,6 +1,6 @@
 use crate::cmd::{may_restart, parse, Action, Value};
 
-fn set(value: Value, yes: bool, stage: bool) -> Action {
+fn set(value: Value, yes: bool, stage: bool) -> Action<'static> {
     Action::Set { value, yes, stage }
 }
 
@@ -72,4 +72,20 @@ fn a_read_back_that_differs_or_is_missing_does_not_restart() {
 #[test]
 fn a_refused_privilege_does_not_restart() {
     assert!(!may_restart(0xc000_0061u32 as i32, 0, Some(&wide("irix")), Value::Irix));
+}
+
+#[test]
+fn var_shows_or_sets_a_variable_and_restarts_only_when_told() {
+    let var = |name, value, restart| Action::Var { name, value, restart };
+    assert_eq!(parse(b"os_type var COUNTDOWN"), var(b"COUNTDOWN", None, false));
+    assert_eq!(parse(b"os_type var COUNTDOWN 7"), var(b"COUNTDOWN", Some(b"7"), false));
+    assert_eq!(parse(b"os_type VAR COUNTDOWN 7 /y"), var(b"COUNTDOWN", Some(b"7"), true));
+    assert_eq!(parse(b"os_type var /y COUNTDOWN 7"), var(b"COUNTDOWN", Some(b"7"), true));
+}
+
+#[test]
+fn var_refuses_what_it_cannot_carry_and_never_touches_os_type() {
+    for line in [&b"os_type var"[..], b"os_type var COUNTDOWN /y", b"os_type var A B C", b"os_type var os_type nt", b"os_type var NAMETHATISMUCHTOOLONG TOOLONG 1", b"os_type var A 0123456789abcdef", b"os_type var A 1 /x"] {
+        assert_eq!(parse(line), Action::Usage, "{}", String::from_utf8_lossy(line));
+    }
 }

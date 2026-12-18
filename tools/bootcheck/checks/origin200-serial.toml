@@ -11,6 +11,13 @@ re = 'ioc3ser: loopback at 9600 bytes ok 00000100'
 [[marker]]
 re = 'ioc3ser: loopback at 115200 bytes ok 00000100'
 
+# a byte looped back after the interrupt is connected: the receive interrupt delivers it, and the 100 ms timer finds nothing
+[[marker]]
+re = 'ioc3ser: received by interrupt 00000001'
+
+[[marker]]
+re = 'ioc3ser: received by poll 00000000'
+
 [[marker]]
 re = "ioc3ser: COM1 is the IOC3's port B"
 

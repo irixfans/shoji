@@ -12,3 +12,10 @@ expect = "newptgl"
 name = "sccser"
 start = 1
 type = 1
+
+# inf/poweroff.inf ran from cmdlines.txt
+[[value]]
+hive = "software"
+key = "\\Microsoft\\Windows NT\\CurrentVersion\\Winlogon"
+name = "PowerdownAfterShutdown"
+expect = "1"

@@ -564,12 +564,39 @@ pub fn gets_console(buf: *mut u8) -> *mut u8 {
     unsafe { line_editor(buf, 128, CONSOLE_IN) }
 }
 
-/// Puts a terminal console into the mode `mode` and has the driver resume at `resume` on an
-/// interrupt. The terminal path is not rebuilt: its resume code lives in the text-prompts module.
-pub fn console_mode_switch(_resume: u32, _mode: u32, _quiet: u32) {
-    if is_terminal(CONSOLE_OUT) {
-        crate::unreached("console_mode_switch")
+/// The console mode switch's calls on the real firmware.
+struct Display;
+
+impl crate::console_mode::ModeConsole for Display {
+    fn is_terminal(&mut self) -> bool {
+        is_terminal(CONSOLE_OUT)
     }
+
+    /// The registers go to `MODE_JUMP`, whose return address is then the stub that jumps to `RESUME_TARGET`.
+    fn save_context(&mut self) {
+        crate::libc_setjmp::setjmp(crate::console_mode::MODE_JUMP.as_ptr().cast());
+        crate::console_mode::MODE_JUMP.get()[0] = crate::text_prompts_target::text_prompts_resume as *const () as usize as u32;
+    }
+
+    fn set_caption(&mut self, text: Option<&[u8]>) {
+        let at = text.map_or(0, |t| address_of(t.as_ptr().cast_mut()));
+        crate::arcs_io::device_ioctl(CONSOLE_OUT, crate::gfx_crm_driver::IOCTL_SET_CAPTION, at);
+    }
+
+    fn set_jump_buffer(&mut self) {
+        let at = address_of(crate::console_mode::MODE_JUMP.as_ptr().cast());
+        crate::arcs_io::device_ioctl(CONSOLE_OUT, crate::gfx_crm_driver::IOCTL_SET_JUMP_BUFFER, at);
+    }
+
+    fn write(&mut self, text: &[u8]) {
+        arcs_write(CONSOLE_OUT, text.as_ptr(), text.len() as u32, &mut 0);
+    }
+}
+
+/// Puts a console that is the display into mode `mode` and has the console window's button return
+/// to `resume`; see `console_mode::switch`.
+pub fn console_mode_switch(resume: u32, mode: u32, quiet: u32) {
+    crate::console_mode::switch(&mut Display, resume, mode, quiet);
 }
 
 /// Returns to the context saved in `SAVED_CONTEXT`, as if its `setjmp` returned 1.

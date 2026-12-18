@@ -14,7 +14,7 @@ class ColdResetTests(unittest.TestCase):
         """The guest's CRIME store restarts the model; a bench that also reset it would hide a missing or refused store."""
         sent = []
         with tempfile.NamedTemporaryFile() as f:
-            f.write(b"Running power-on diagnostics...\nwindo2 HAL: cold reset\n")
+            f.write(b"Running power-on diagnostics...\n")
             f.flush()
             run_qemu.LOG = f.name
             run_qemu.cold_deadline = 0  # a stand-in's grace period, long spent

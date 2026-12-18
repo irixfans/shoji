@@ -480,3 +480,31 @@ fn nothing_on_a_full_speed_hub_off_a_root_port_gets_a_translator() {
     assert_eq!(bus.scan_root(&mut hc), 2);
     assert!(bus.devices().all(|d| d.tt.is_none()));
 }
+
+#[test]
+fn a_stopwatch_counts_frames_however_often_it_is_read() {
+    let mut s = Stopwatch::new();
+    assert_eq!(s.advance(500), 0, "the first reading only sets the start");
+    // two hundred reads within 200 ms are 200 ms, not two hundred of anything
+    let ms = (1..=200).map(|i| s.advance(500 + i)).last();
+    assert_eq!(ms, Some(200));
+    assert_eq!(s.advance(500 + 200), 200, "a read in the same frame adds nothing");
+    assert_eq!(s.advance(500 + 1000), 1000);
+}
+
+#[test]
+fn a_stopwatch_runs_through_the_wrap_of_the_frame_counter() {
+    let mut s = Stopwatch::new();
+    s.advance(0xfff0);
+    assert_eq!(s.advance(0x0010), 32);
+}
+
+#[test]
+fn a_restarted_stopwatch_does_not_count_the_time_before_its_next_reading() {
+    let mut s = Stopwatch::new();
+    s.advance(10);
+    s.advance(900);
+    s.restart();
+    assert_eq!(s.advance(5000), 0);
+    assert_eq!(s.advance(5100), 100);
+}

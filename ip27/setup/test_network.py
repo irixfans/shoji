@@ -23,8 +23,8 @@ def sections(text):
 
 
 class NetworkInstall(unittest.TestCase):
-    def test_there_are_fifteen_answer_sets(self):
-        self.assertEqual(len(SETS), 15, [p.name for p in SETS])
+    def test_there_are_sixteen_answer_sets(self):
+        self.assertEqual(len(SETS), 16, [p.name for p in SETS])
 
     def test_the_adapter_comes_from_the_oem_net_folder(self):
         for d in SETS:

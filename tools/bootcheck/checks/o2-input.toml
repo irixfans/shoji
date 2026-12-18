@@ -1,0 +1,80 @@
+name = "o2-input"
+about = """The O2's keyboard and mouse commands, run in a guest: o2-prom-desktop's boot (R5000 module, rebuilt PROM, the Setup disk kept as Setup left it) with QEMU's PS/2 trace on. After the pointer test and the Welcome box the check presses Caps Lock and Num Lock twice each and turns the pointer's wheel up and down, then moves the pointer once more. The trace (`ps2.trace`) must show what `macekbd.sys` sent: the lock LED commands NT's keyboard class asks for (the keyboard's 0xed command and mask), the keyboard's typematic setting, the wheel handshake on the mouse (sample rates 200, 100 and 80, then Get Device ID) and the wheel's packets reaching the model. The guest has no screen proof of these (NT 4.0 draws no lock LEDs and does nothing with a wheel), so the trace is the evidence and the pointer test and the move after the wheel show the four-byte packets stay in step. The keyboard stays in scan code set 2, which QEMU's keyboard starts in and the driver never changes; no set 3 is selected."""
+run = "PROM_UNPACK=... QEMU_O2=... tools/bootcheck/boot o2-input"
+
+# The Welcome box's Next Tip, as o2-prom-desktop (the same moves and crop).
+[click]
+after = "welcome"
+moves = [[-600, -600], [100, 0], [100, 0], [100, 0], [100, 0], [100, 0], [0, 100], [0, 100], [0, 50]]
+
+# The driver only reads the keyboard's replies in its 15 ms poll and sends the newest LED request, so each toggle gets time to go out before the next.
+# The last move shows a four-byte packet stream is still in step after the wheel's packets.
+[keys]
+steps = ["key caps_lock", "wait 10", "key caps_lock", "wait 10", "key num_lock", "wait 10", "key num_lock", "wait 10", "wheel 1", "wait 3", "wheel -1", "wait 3", "move 40 40 300"]
+
+[[differs]]
+a = "next-tip-before"
+b = "next-tip-after"
+crop = [419, 413, 328, 152]
+
+[[marker]]
+re = 'Starting up the system'
+
+[[marker]]
+re = 'scsi\(0\) target 1: '
+
+[[marker]]
+re = 'Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381'
+
+[[marker]]
+re = 'macekbd: mouse has a wheel'
+
+[[marker]]
+re = 'macekbd: ready'
+
+# The mouse's wheel handshake, as the model saw it (trace values are decimal): sample rate 200, 100, 80 (command 243 and its argument each), Get Device ID (242).
+[[blob]]
+name = "ps2"
+re = '(?s)ps2_write_mouse \S+ val 243\nps2_write_mouse \S+ val 200\nps2_write_mouse \S+ val 243\nps2_write_mouse \S+ val 100\nps2_write_mouse \S+ val 243\nps2_write_mouse \S+ val 80\nps2_write_mouse \S+ val 242\n'
+
+# The typematic command (243) with NT's default setting at logon: 30 repeats a second, 500 ms before the first (byte 0x20).
+[[blob]]
+name = "ps2"
+re = 'ps2_write_keyboard \S+ val 243\nps2_write_keyboard \S+ val 32\n'
+
+# Caps Lock on and off, then Num Lock on and off: the LED command (237) and its mask (caps 4, num 2), each acknowledged and taken by the model.
+[[blob]]
+name = "ps2"
+re = '''(?s)ps2_write_keyboard \S+ val 237\nps2_write_keyboard \S+ val 4\nps2_set_ledstate \S+ ledstate 4\n.*ps2_write_keyboard \S+ val 237\nps2_write_keyboard \S+ val 0\nps2_set_ledstate \S+ ledstate 0\n.*ps2_write_keyboard \S+ val 237\nps2_write_keyboard \S+ val 2\nps2_set_ledstate \S+ ledstate 2\n.*ps2_write_keyboard \S+ val 237\nps2_write_keyboard \S+ val 0\nps2_set_ledstate \S+ ledstate 0\n'''
+
+# One notch up, one down: the wheel byte of the model's four-byte packet (up is negative).
+[[blob]]
+name = "ps2"
+re = '(?s)ps2_mouse_send_packet \S+ x 0 y 0 z -1 .*ps2_mouse_send_packet \S+ x 0 y 0 z 1 '
+
+# The Logon Information dialog, the desktop and the Begin Logon box: as o2-prom-desktop (measured on this stack by o2-gdi-scene-8).
+[[screen]]
+shot = "logon-dialog"
+crop = [448, 270, 384, 100]
+sha256 = "a8a992a8463d0b01e2ee49e413ce8eb0c7d9e8d398adb5f2917f3b50e9ddabe0"
+
+[[screen]]
+shot = "desktop"
+crop = [0, 997, 58, 27]
+sha256 = "9dd29190eb2986ca434ebd28df85dc8e0c327ed38a2745f28c71b8a2c5619624"
+
+[begin_logon]
+crop = [575, 303, 225, 112]
+sha256 = "01c86b8cf3e3c41ff3612f57f5ce94de13a7dd500a247f2d297c819948d32fe0"
+
+# the Welcome box's heading, as o2-prom-desktop
+[[proof]]
+name = "welcome"
+crop = [412, 390, 316, 34]
+sha256 = "4364c074cd87d37b1234fb83ceaf4796f5d795fd327668a7c45b00c6abc4792a"
+
+# one guest fact: it makes the run a facts run, so the keys above go out after the Welcome box has closed and before the guest's FACTS.TXT is read
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\HARDWARE\DESCRIPTION\System'
+name = "Identifier"
+value = "SGI-IP32"

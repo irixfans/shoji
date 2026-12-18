@@ -208,6 +208,9 @@ dependencies = [
 [[package]]
 name = "nodeflash"
 version = "0.0.0"
+dependencies = [
+ "arcfw",
+]
 
 [[package]]
 name = "odsy"

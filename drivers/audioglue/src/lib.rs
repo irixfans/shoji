@@ -7,6 +7,7 @@
 use core::ffi::c_void;
 use core::ptr::{null, null_mut};
 
+pub use sgiaudio;
 use sgiaudio::wave::{finish, WaveHdr};
 use sgiaudio::{Cb, Client, Dir, Sys};
 
@@ -375,8 +376,8 @@ pub unsafe fn aux(dev: u32, msg: u32, user: usize, p1: usize, p2: usize) -> u32 
     traced(3, dev, msg, p2, |s| sgiaudio::aux::aux_message(s, dev, msg, user, p1, p2))
 }
 
-pub unsafe fn mxd(names: (&'static str, &'static str), dev: u32, msg: u32, inst: usize, p1: usize, p2: usize) -> u32 {
-    traced(4, dev, msg, p2, |s| sgiaudio::mixer::mxd_message_named(s, names, dev, msg, inst, p1, p2))
+pub unsafe fn mxd(names: (&'static str, &'static str), extras: sgiaudio::mixer::Extras, dev: u32, msg: u32, inst: usize, p1: usize, p2: usize) -> u32 {
+    traced(4, dev, msg, p2, |s| sgiaudio::mixer::mxd_message_with(s, names, extras, dev, msg, inst, p1, p2))
 }
 
 /// Appends `s` to `buf` at `n` as UTF-16 and returns the new length.
@@ -459,13 +460,17 @@ pub unsafe fn driver_proc(service: &[u8], msg: u32) -> isize {
 }
 
 /// The exports of a chip's audio DLL, for the kernel driver of the given service name (`b"maceaud"`) and, optionally, the
-/// mixer line's short and long names (`"Speaker", "Speaker/Line Out"`; the default is "Speakers" for both).
+/// mixer line's short and long names (`"Speaker", "Speaker/Line Out"`; the default is "Speakers" for both) and a [`sgiaudio::mixer::Extras`]
+/// (a second output and recording inputs; none by default).
 #[macro_export]
 macro_rules! dll {
     ($service:expr) => {
         $crate::dll!($service, "Speakers", "Speakers");
     };
     ($service:expr, $short:expr, $long:expr) => {
+        $crate::dll!($service, $short, $long, $crate::sgiaudio::mixer::NO_EXTRAS);
+    };
+    ($service:expr, $short:expr, $long:expr, $extras:expr) => {
         #[no_mangle]
         pub unsafe extern "system" fn wodMessage(dev: u32, msg: u32, user: usize, p1: usize, p2: usize) -> u32 {
             $crate::wod(dev, msg, user, p1, p2)
@@ -483,7 +488,7 @@ macro_rules! dll {
 
         #[no_mangle]
         pub unsafe extern "system" fn mxdMessage(dev: u32, msg: u32, inst: usize, p1: usize, p2: usize) -> u32 {
-            $crate::mxd(($short, $long), dev, msg, inst, p1, p2)
+            $crate::mxd(($short, $long), $extras, dev, msg, inst, p1, p2)
         }
 
         #[no_mangle]

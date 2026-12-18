@@ -42,6 +42,8 @@ o2prom_image() {
     python3 "$repo/tools/pack/dualpack.py" check "$out/prom.bin" --be-fw "$out/prom/firmware-be/firmware.bin" --le-fw "$out/prom/firmware/firmware.bin" \
       --arcfw "$out/devarc/flash-o2prom.bin" --le-sloader "$out/prom/sloader/sloader.bin" --le-post1 "$out/prom/post1/post1.bin" >"$out/image-check.log" 2>&1 \
       || { cat "$out/image-check.log"; exit 1; }
+    # and the image can go into a real part: size, segment sums, which install routes apply (docs/designs/o2-flash-install.md)
+    python3 "$repo/tools/pack/o2flash.py" check "$out/prom.bin" >"$out/flash-check.log" 2>&1 || { cat "$out/flash-check.log"; exit 1; }
   else
     python3 "$repo/tools/pack/pack.py" "$PROM_UNPACK/ip32prom.image.prom.json" "$out/prom.bin" \
       --replace sloader="$out/prom/sloader/sloader.bin" --replace post1="$out/prom/post1/post1.bin" --replace firmware="$out/prom/firmware/firmware.bin" \

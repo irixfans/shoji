@@ -4,7 +4,7 @@ use usb::sim::{Logical, Node, Topology};
 
 fn slot(kind: Kind) -> Slot {
     let ctl = Target { addr: 1, speed: usb::Speed::Low, endpoint: 0, max_packet: 8, tt: None };
-    Slot { addr: 1, itf: 0, ctl, pipe: PipeId(0), kind, mods: 0, keys: [0; 6], buttons: 0, repeat: None, leds: 0 }
+    Slot { addr: 1, itf: 0, ctl, pipe: PipeId(0), kind, mods: 0, keys: [0; 6], buttons: 0, repeat: None, leds: 0, led_failures: 0 }
 }
 
 fn keys(s: &mut Slot, r: [u8; 8]) -> Vec<(u8, bool, bool)> {
@@ -475,6 +475,39 @@ fn a_keyboard_that_stalls_the_report_is_not_asked_again() {
     let before = hc.controls;
     hid.sync_leds(&mut hc);
     assert_eq!(hc.controls, before);
+}
+
+#[test]
+fn a_report_that_did_not_get_through_is_sent_again() {
+    let (mut hc, _bus, mut hid) = keyboard_bound();
+    hid.set_leds(LED_CAPS_LOCK);
+    hc.control_timeouts = 1;
+    hid.sync_leds(&mut hc);
+    assert!(hid.leds_pending(), "the keyboard never showed Caps Lock, so it is still owed");
+    assert!(set_reports(&mut hc, 0).is_empty());
+    hid.sync_leds(&mut hc);
+    assert!(!hid.leds_pending());
+    assert_eq!(set_reports(&mut hc, 0), [[0b010]]);
+}
+
+#[test]
+fn a_keyboard_that_never_answers_is_given_up_on_after_three_tries() {
+    let (mut hc, _bus, mut hid) = keyboard_bound();
+    hid.set_leds(LED_CAPS_LOCK);
+    hc.control_timeouts = u32::MAX;
+    for _ in 0..3 {
+        assert!(hid.leds_pending());
+        hid.sync_leds(&mut hc);
+    }
+    assert!(!hid.leds_pending());
+    let before = hc.controls;
+    hid.sync_leds(&mut hc);
+    assert_eq!(hc.controls, before);
+    // the next change is tried afresh
+    hc.control_timeouts = 0;
+    hid.set_leds(0);
+    hid.sync_leds(&mut hc);
+    assert_eq!(set_reports(&mut hc, 0), [[0]]);
 }
 
 #[test]

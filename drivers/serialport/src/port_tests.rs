@@ -538,6 +538,9 @@ extern "C" fn KeSetTimerEx(_t: *mut c_void, _due: i64, period: i32, _dpc: *mut c
 #[no_mangle]
 extern "C" fn KeDelayExecutionThread(_mode: i8, _alertable: u8, _interval: *const i64) -> NtStatus {
     crate::tests::NAPS.set(crate::tests::NAPS.get() + 1);
+    if let Some(f) = crate::tests::ON_NAP.get() {
+        f();
+    }
     SUCCESS
 }
 #[no_mangle]

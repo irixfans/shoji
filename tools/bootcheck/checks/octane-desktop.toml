@@ -1,6 +1,20 @@
 name = "octane-desktop"
-about = """Octane (QEMU octane with the emulator-only bank wrap and a little-endian restart), uniprocessor kernel, the disk octane-setup made, read through the first onboard ISP1040 and booted by ql10wnt, bochsvga.sys (an emulated-device driver) on QEMU's VGA card in the onboard Bridge's slot 5 (a fixture), ioc3kbd.sys on the IOC3's keyboard port. Ctrl+Alt+Delete and Return reach the desktop. Not rechecked: its screen crops were taken on the Jazz-made disk's display driver, and the Setup disk draws with framebuf.dll over bochsvga.sys, so they may need re-recording at the first run on it."""
+about = """Octane (QEMU octane with the emulator-only bank wrap and a little-endian restart), uniprocessor kernel, the disk octane-setup made, read through the first onboard ISP1040 and booted by ql10wnt, bochsvga.sys (an emulated-device driver) on QEMU's VGA card in the onboard Bridge's slot 5 (a fixture), ioc3kbd.sys on the IOC3's keyboard port. Ctrl+Alt+Delete and Return reach the desktop. The PS/2 pointer then moves onto the Start button and clicks it, and after the facts the Run box sets the date and time, which NT writes to the DS1687 through the HAL (see [clock]). Not rechecked: its screen crops were taken on the Jazz-made disk's display driver, and the Setup disk draws with framebuf.dll over bochsvga.sys, so they may need re-recording at the first run on it."""
 run = "tools/bootcheck/boot octane-desktop"
+
+# The Caps Lock pair at the desktop reaches the keyboard as the LED command and then its mask: on (4), then off (0). QEMU's PS/2 keyboard
+# logs each state it is given, so ioc3kbd.sys got the class driver's request through the IOC3's transmit register and the keyboard took it.
+[keys]
+press = ["caps_lock", "caps_lock"]
+
+[[blob]]
+name = "ps2"
+re = 'ps2_set_ledstate \S+ ledstate 4\s[\s\S]*ps2_set_ledstate \S+ ledstate 0\s'
+
+# NT sets the typematic rate itself after the keyboard enable (0xf4): 0xf3 and 0x20, which is 30 a second and a 500 ms delay
+[[blob]]
+name = "ps2"
+re = 'ps2_write_keyboard \S+ val 244\s+ps2_write_keyboard \S+ val 243\s+ps2_write_keyboard \S+ val 32\s'
 
 [[marker]]
 re = 'board Octane \(IP30\), CPU R10000, RAM 128 MiB'
@@ -39,6 +53,29 @@ sha256 = "232697a25424cfe697671de9299fdcf3fed99a1cfc219acfec1abfbe691c36df"
 [begin_logon]
 crop = [236, 160, 326, 120]
 sha256 = "ade5cf00b09a91860c14dadae0c317e16b86ff715ce7bb2289f8392a8ec369d2"
+
+# The PS/2 mouse, as origin2000-desktop moves it: the first move parks the pointer in the top left corner, and NT doubles a packet over 6 counts.
+# The pointer ends at (20, 586), on the 800 x 600 desktop's Start button; the last move starts above the taskbar strip, which the screen test
+# leaves out for the clock. The Setup disk keeps the Welcome box off, so the click must open the Start menu.
+[click]
+after = "desktop"
+moves = [[-600, -600], [10, 0], [0, 100], [0, 100], [0, 50], [0, 43]]
+
+# the Start menu opens above the button
+[[differs]]
+a = "next-tip-before"
+b = "next-tip-after"
+crop = [0, 440, 160, 128]
+
+# The Run box types `date` and `time` after the facts. The disk's zone is GMT with no daylight saving in January, so the counter
+# the DS1687 model holds is the time typed plus what ran on before the run ended (QEMU saves the store when the VM stops).
+[clock]
+date = "01-15-2031"
+time = "12:00:00"
+
+[[blob]]
+name = "clock"
+re = 'counter 2031-01-15 12:0[0-4]:[0-9]{2} UTC'
 
 # What System Properties and Windows NT Diagnostics showed, as the guest's own text (FACTS.TXT, tools/ntsetup/bench/facts.bat).
 # The machine's identifier

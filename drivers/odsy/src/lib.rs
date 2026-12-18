@@ -36,11 +36,6 @@ use shadow_refresh::Geometry;
 
 mod ucode;
 
-#[cfg(feature = "test-hooks")]
-extern "C" {
-    fn HalDisplayString(s: *const u8);
-}
-
 /// The register window, 0x410000 bytes at the widget's base (OpenBSD maps this; IRIX 0x401000). Where the base is comes from the loader's
 /// display node: the Octane2's 0x1b000000 when there is none, a Fuel's 0x0d000000, a Tezro's 0x0c000000 (odsy `widget-placement.md`).
 const WINDOW_BYTES: u32 = 0x41_0000;
@@ -498,14 +493,7 @@ unsafe extern "C" fn start_io(e: vp::PVOID, rp: vp::PVIDEO_REQUEST_PACKET) -> vp
         vp::K_IOCTL_VIDEO_SET_COLOR_REGISTERS => ok,
         // the display driver's console line is a bench aid: a ship miniport does not take it
         #[cfg(feature = "test-hooks")]
-        IOCTL_SAY => {
-            // the display driver's line for the serial console; the HAL takes the screen to print it
-            let mut line = [0u8; 128];
-            let n = (r.InputBufferLength as usize).min(line.len() - 1);
-            ptr::copy_nonoverlapping(r.InputBuffer as *const u8, line.as_mut_ptr(), n);
-            HalDisplayString(line.as_ptr());
-            ok
-        }
+        IOCTL_SAY => port_core::nt::say(r),
         IOCTL_REGS => match out_buf::<RegsReply>(r) {
             Some(o) if d.mode_set != 0 => {
                 *o = RegsReply { base: d.base as u32, lane: d.lane };

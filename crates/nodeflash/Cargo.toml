@@ -4,6 +4,9 @@ version = "0.0.0"
 edition = "2021"
 description = "Erase and program the boot flash of an Origin node (IP27 and IP35), the mode word, and the dual-order boot block"
 
+[dependencies]
+arcfw = { path = "../arcfw", default-features = false }
+
 [features]
 # The host model of the part, for the crates and tools that test against it.
 model = []

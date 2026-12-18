@@ -29,17 +29,6 @@ mod table {
         config_tree_core as tree,
     };
 
-    /// The private entry that belongs to a later part of the firmware stops the machine
-    /// visibly if a program calls it.
-    macro_rules! not_rebuilt {
-        ($($name:ident),*) => {$(
-            extern "C" fn $name() -> ! {
-                crate::unreached(stringify!($name))
-            }
-        )*};
-    }
-    not_rebuilt!(private_vector_1);
-
     extern "C" fn flush_all_caches() {
         crate::cpu::flush_all();
     }
@@ -85,11 +74,11 @@ mod table {
         flush_all_caches as *const (),
     ]);
 
-    /// The private vector: device control, loader helpers, device-name registration, signal
+    /// The private vector: device control, the default variable table, loader helpers, device-name registration, signal
     /// handlers, the adapter count, the CPU number, console and CPU-clock queries.
     pub static PRIVATE: Vector<PRIVATE_VECTOR_ENTRIES> = Vector([
         io::device_ioctl as *const (),
-        private_vector_1 as *const (),
+        crate::env_commands::private_vector_1 as *const (),
         loader::arcs_loader_fn_014928 as *const (),
         loader::arcs_loader_fn_014c48 as *const (),
         loader::arcs_loader_fn_014db8 as *const (),

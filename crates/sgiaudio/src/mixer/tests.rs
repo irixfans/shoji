@@ -273,3 +273,200 @@ fn details_refuse_what_is_not_the_volume_value() {
     }
     assert!(w.sets.is_empty());
 }
+
+/// A chip with a second output and two recording inputs, as the O2's mixer is.
+struct Two {
+    vol: (u32, u32),
+    vol2: (u32, u32),
+    source: u32,
+}
+
+const SOURCES: [Source; 2] = [
+    Source { short: "Line In", long: "Line In", component: COMPONENT_SRC_LINE },
+    Source { short: "Microphone", long: "Microphone", component: COMPONENT_SRC_MICROPHONE },
+];
+
+impl Wave for Two {
+    fn present(&mut self) -> bool {
+        true
+    }
+    fn caps(&mut self, _: &mut [u8; WAVECAPS_LEN]) -> bool {
+        false
+    }
+    fn get_volume(&mut self) -> Option<(u32, u32)> {
+        Some(self.vol)
+    }
+    fn set_volume(&mut self, l: u32, r: u32) -> bool {
+        self.vol = (l, r);
+        true
+    }
+    fn extras(&self) -> Extras {
+        Extras { out2: Some(("Line Out 2", "Line Out 2")), sources: &SOURCES }
+    }
+    fn get_volume2(&mut self) -> Option<(u32, u32)> {
+        Some(self.vol2)
+    }
+    fn set_volume2(&mut self, l: u32, r: u32) -> bool {
+        self.vol2 = (l, r);
+        true
+    }
+    fn get_source(&mut self) -> Option<u32> {
+        Some(self.source)
+    }
+    fn set_source(&mut self, s: u32) -> bool {
+        self.source = s;
+        true
+    }
+}
+
+fn two() -> Two {
+    Two { vol: (u32::MAX, u32::MAX), vol2: (u32::MAX, u32::MAX), source: 0 }
+}
+
+fn info(w: &mut Two, q: u32, set: impl FnOnce(&mut LineW)) -> (u32, LineW) {
+    let mut l = line();
+    set(&mut l);
+    let r = unsafe { message(w, 0, MXDM_GETLINEINFO, 0, &mut l as *mut _ as usize, q as usize) };
+    (r, l)
+}
+
+#[test]
+fn a_chip_with_extras_has_three_destinations_and_two_source_lines() {
+    let mut w = two();
+    let mut c: CapsW = unsafe { core::mem::zeroed() };
+    unsafe { message(&mut w, 0, MXDM_GETDEVCAPS, 0, &mut c as *mut _ as usize, core::mem::size_of::<CapsW>()) };
+    assert_eq!(c.dests, 3);
+    let (r, l) = info(&mut w, 0, |l| l.dest = 1);
+    assert_eq!(r, 0);
+    assert_eq!((l.id, l.dest, l.component, l.controls, l.connections, l.flags), (1, 1, COMPONENT_DST_LINE, 1, 0, LINEF_ACTIVE));
+    assert_eq!((text(&l.short), l.target.ty), ("Line Out 2".into(), TARGET_UNDEFINED), "DAC2 is no wave device");
+    let (r, l) = info(&mut w, 0, |l| l.dest = 2);
+    assert_eq!(r, 0);
+    assert_eq!((l.id, l.component, l.controls, l.connections, l.target.ty), (2, COMPONENT_DST_WAVEIN, 1, 2, TARGET_WAVEIN));
+    assert_eq!(info(&mut w, 0, |l| l.dest = 3).0, MIXERR_INVALLINE);
+    // the sources of the recording destination: by position, by id and by component type
+    for (src, id, comp, name) in [(0u32, 3u32, COMPONENT_SRC_LINE, "Line In"), (1, 4, COMPONENT_SRC_MICROPHONE, "Microphone")] {
+        let (r, l) = info(&mut w, 1, |l| (l.dest, l.source) = (2, src));
+        assert_eq!(r, 0);
+        assert_eq!((l.id, l.dest, l.source, l.component, l.controls, l.flags), (id, 2, src, comp, 0, LINEF_ACTIVE | LINEF_SOURCE));
+        assert_eq!((text(&l.short), l.target.ty), (name.into(), TARGET_UNDEFINED));
+        assert_eq!(info(&mut w, 2, |l| l.id = id).1.source, src);
+        assert_eq!(info(&mut w, 3, |l| l.component = comp).1.id, id);
+    }
+    assert_eq!(info(&mut w, 1, |l| (l.dest, l.source) = (2, 2)).0, MIXERR_INVALLINE);
+    assert_eq!(info(&mut w, 1, |l| (l.dest, l.source) = (0, 0)).0, MIXERR_INVALLINE, "the speakers have no sources");
+    assert_eq!(info(&mut w, 2, |l| l.id = 5).0, MIXERR_INVALLINE);
+    assert_eq!(info(&mut w, 3, |l| l.component = COMPONENT_DST_WAVEIN).1.id, 2);
+    assert_eq!(info(&mut w, 4, |l| l.target.ty = TARGET_WAVEOUT).1.id, 0);
+    assert_eq!(info(&mut w, 4, |l| l.target.ty = TARGET_UNDEFINED).0, MIXERR_INVALLINE, "no line is found by an undefined target");
+}
+
+fn controls_of(w: &mut Two, line: u32, q: u32, key: u32) -> (u32, ControlW) {
+    let mut c: ControlW = unsafe { core::mem::zeroed() };
+    let mut lc = LineControls { size: LINECONTROLS_LEN as u32, line, id_or_type: key, count: 1, each: CONTROL_LEN as u32, controls: &mut c };
+    let r = unsafe { message(w, 0, MXDM_GETLINECONTROLS, 0, &mut lc as *mut _ as usize, q as usize) };
+    (r, c)
+}
+
+#[test]
+fn each_destination_has_its_control_and_the_sources_have_none() {
+    let mut w = two();
+    let (r, c) = controls_of(&mut w, 1, 0, 0);
+    assert_eq!((r, c.id, c.ty), (0, 1, CONTROL_VOLUME));
+    assert_eq!(controls_of(&mut w, 1, 2, CONTROL_VOLUME).1.id, 1);
+    let (r, c) = controls_of(&mut w, 2, 0, 0);
+    assert_eq!((r, c.id, c.ty, c.multiple), (0, 2, CONTROL_MUX, 2));
+    assert_eq!(c.flags, CONTROLF_UNIFORM | CONTROLF_MULTIPLE);
+    assert_eq!(text(&c.long), "Record source");
+    assert_eq!(controls_of(&mut w, 2, 2, CONTROL_MUX).1.id, 2);
+    assert_eq!(controls_of(&mut w, 2, 2, CONTROL_VOLUME).0, MIXERR_INVALCONTROL);
+    assert_eq!(controls_of(&mut w, 0, 2, CONTROL_MUX).0, MIXERR_INVALCONTROL);
+    // by id, the line is named in the answer
+    let mut c: ControlW = unsafe { core::mem::zeroed() };
+    let mut lc = LineControls { size: LINECONTROLS_LEN as u32, line: u32::MAX, id_or_type: 2, count: 1, each: CONTROL_LEN as u32, controls: &mut c };
+    unsafe { assert_eq!(message(&mut w, 0, MXDM_GETLINECONTROLS, 0, &mut lc as *mut _ as usize, 1), 0) };
+    assert_eq!(({ lc.line }, c.ty), (2, CONTROL_MUX));
+    assert_eq!(controls_of(&mut w, u32::MAX, 1, 3).0, MIXERR_INVALCONTROL);
+    // a source line owns no control, so a request for all of its controls wants none
+    let mut lc = LineControls { size: LINECONTROLS_LEN as u32, line: 3, id_or_type: 0, count: 1, each: CONTROL_LEN as u32, controls: &mut c };
+    unsafe { assert_eq!(message(&mut w, 0, MXDM_GETLINECONTROLS, 0, &mut lc as *mut _ as usize, 0), MMSYSERR_INVALPARAM) };
+}
+
+fn vol_details(id: u32, values: &mut [u32; 2]) -> Details {
+    Details { size: DETAILS_LEN as u32, id, channels: 2, items: 0, each: 4, values: values.as_mut_ptr() }
+}
+
+#[test]
+fn the_second_output_volume_is_its_own_and_the_first_is_untouched() {
+    let mut w = two();
+    let mut v = [0x4000u32, 0x2000];
+    let mut d = vol_details(1, &mut v);
+    unsafe {
+        assert_eq!(message(&mut w, 0, MXDM_SETCONTROLDETAILS, 0, &mut d as *mut _ as usize, 0), 0);
+    }
+    assert_eq!((w.vol, w.vol2), ((u32::MAX, u32::MAX), (0x4000_0000, 0x2000_0000)));
+    let mut v = [0u32; 2];
+    let mut d = vol_details(1, &mut v);
+    unsafe {
+        assert_eq!(message(&mut w, 0, MXDM_GETCONTROLDETAILS, 0, &mut d as *mut _ as usize, 0), 0);
+    }
+    assert_eq!(v, [0x4000, 0x2000]);
+    let mut v = [0u32; 2];
+    let mut d = vol_details(0, &mut v);
+    unsafe {
+        assert_eq!(message(&mut w, 0, MXDM_GETCONTROLDETAILS, 0, &mut d as *mut _ as usize, 0), 0);
+    }
+    assert_eq!(v, [0xffff, 0xffff]);
+}
+
+fn mux(w: &mut Two, msg: u32, flags: u32, size: u32, items: &mut [u32]) -> u32 {
+    let mut d = Details { size: DETAILS_LEN as u32, id: 2, channels: 1, items: 2, each: size, values: items.as_mut_ptr() };
+    unsafe { message(w, 0, msg, 0, &mut d as *mut _ as usize, flags as usize) }
+}
+
+#[test]
+fn the_record_source_reads_and_sets_one_item_true() {
+    let mut w = two();
+    let mut v = [9u32, 9];
+    assert_eq!(mux(&mut w, MXDM_GETCONTROLDETAILS, 0, 4, &mut v), 0);
+    assert_eq!(v, [1, 0], "the line input is the codec's source after init");
+    assert_eq!(mux(&mut w, MXDM_SETCONTROLDETAILS, 0, 4, &mut [0, 1]), 0);
+    assert_eq!(w.source, 1);
+    assert_eq!(mux(&mut w, MXDM_GETCONTROLDETAILS, 0, 4, &mut v), 0);
+    assert_eq!(v, [0, 1]);
+    // no item true selects nothing, and the source is left alone
+    assert_eq!(mux(&mut w, MXDM_SETCONTROLDETAILS, 0, 4, &mut [0, 0]), MMSYSERR_INVALPARAM);
+    assert_eq!(w.source, 1);
+    assert_eq!(mux(&mut w, MXDM_SETCONTROLDETAILS, 0, 4, &mut [1, 1]), 0, "the first true item wins");
+    assert_eq!(w.source, 0);
+}
+
+#[test]
+fn the_record_source_list_names_the_source_lines() {
+    let mut w = two();
+    let mut raw = [0u8; 2 * LISTTEXT_LEN];
+    let mut d = Details { size: DETAILS_LEN as u32, id: 2, channels: 1, items: 2, each: LISTTEXT_LEN as u32, values: raw.as_mut_ptr().cast() };
+    unsafe { assert_eq!(message(&mut w, 0, MXDM_GETCONTROLDETAILS, 0, &mut d as *mut _ as usize, 1), 0) };
+    for (i, (id, name)) in [(3u32, "Line In"), (4, "Microphone")].into_iter().enumerate() {
+        let at = i * LISTTEXT_LEN;
+        assert_eq!(u32::from_le_bytes(raw[at..at + 4].try_into().unwrap()), id);
+        let wide: Vec<u16> = raw[at + 8..at + LISTTEXT_LEN].chunks(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+        assert_eq!(text(&wide), name);
+    }
+    unsafe { assert_eq!(message(&mut w, 0, MXDM_SETCONTROLDETAILS, 0, &mut d as *mut _ as usize, 1), MMSYSERR_INVALPARAM) };
+}
+
+#[test]
+fn the_record_source_refuses_the_wrong_shape() {
+    let mut w = two();
+    let mut v = [0u32; 2];
+    assert_eq!(mux(&mut w, MXDM_GETCONTROLDETAILS, 0, 8, &mut v), MMSYSERR_INVALPARAM);
+    assert_eq!(mux(&mut w, MXDM_GETCONTROLDETAILS, 2, 4, &mut v), MMSYSERR_NOTSUPPORTED);
+    let mut d = Details { size: DETAILS_LEN as u32, id: 2, channels: 2, items: 2, each: 4, values: v.as_mut_ptr() };
+    unsafe { assert_eq!(message(&mut w, 0, MXDM_GETCONTROLDETAILS, 0, &mut d as *mut _ as usize, 0), MMSYSERR_INVALPARAM) };
+    d.channels = 1;
+    d.items = 3;
+    unsafe { assert_eq!(message(&mut w, 0, MXDM_GETCONTROLDETAILS, 0, &mut d as *mut _ as usize, 0), MMSYSERR_INVALPARAM) };
+    d.id = 3;
+    unsafe { assert_eq!(message(&mut w, 0, MXDM_GETCONTROLDETAILS, 0, &mut d as *mut _ as usize, 0), MIXERR_INVALCONTROL) };
+}

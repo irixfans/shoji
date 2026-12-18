@@ -32,6 +32,11 @@ fn table<B: Io>(b: &mut B, base: u64) -> Ip27Nvram<Nv<'_, B>> {
     Ip27Nvram { m: Nv { b: Lanes(b, ioc3::SUPERIO_BYTE_XOR), base } }
 }
 
+/// One byte of the NVRAM outside the PROM's variable rows, with the checksum moved to match.
+pub fn store_byte<B: Io>(b: &mut B, nvram: u64, off: u32, v: u8) {
+    table(b, nvram).store_byte(off, v)
+}
+
 /// Copy `name`'s value and a NUL into `out`; a value that does not fit is cut and gets `ENOMEM`.
 pub fn get<B: Io>(b: &mut B, nvram: u64, env: &mut Env, name: &[u8], out: &mut [u8]) -> u32 {
     if ostype::is_name(name) {

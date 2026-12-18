@@ -283,6 +283,28 @@ fn the_volume_keeps_reserved_bits_and_clears_the_mutes() {
 }
 
 #[test]
+fn the_second_volume_is_register_10s_gain_with_the_mutes_clear_and_the_first_is_left_alone() {
+    let (mut pl, _) = rig();
+    pl.audio.init().unwrap();
+    assert_eq!(pl.audio.volume2(), (u32::MAX, u32::MAX), "init leaves DAC2 at code 8");
+    let dac1 = pl.audio.bus().codec[9];
+    pl.audio.bus().codec[10] = 0xc0c0;
+    pl.audio.set_volume2(0x8000_0000, 0);
+    assert_eq!(pl.audio.bus().codec[10], 0x4040 | (8 + 27) << 8 | 63, "mutes cleared, reserved bits kept");
+    assert_eq!(pl.audio.volume2(), (0x8000_0000, 0));
+    assert_eq!((pl.audio.bus().codec[9], pl.audio.volume()), (dac1, (u32::MAX, u32::MAX)));
+}
+
+#[test]
+fn the_input_in_use_is_remembered() {
+    let (mut pl, _) = rig();
+    pl.audio.init().unwrap();
+    assert_eq!(pl.audio.input(), Input::Line);
+    pl.audio.set_input(Input::Mic);
+    assert_eq!(pl.audio.input(), Input::Mic);
+}
+
+#[test]
 fn rates_outside_the_generator_range_are_refused() {
     let (mut pl, _) = rig();
     pl.audio.init().unwrap();

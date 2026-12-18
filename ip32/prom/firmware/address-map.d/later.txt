@@ -1,5 +1,0 @@
-# firmware segment: stock functions of the modules marked later in firmware-modules.json, which the first slice
-# does not rebuild. START END ^ module name; `^` is described in tools/check_map.py. Generated from the module map.
-0x8100b0ec 0x8100b138 ^ env-commands private_vector_1
-0x8104100c 0x8104101c ^ libc-endian-cksum unlisted_return_stub_04100c
-0x81041028 0x81041050 ^ libc-endian-cksum unlisted_code_041028

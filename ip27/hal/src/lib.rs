@@ -45,4 +45,13 @@ mod tests {
             assert!(defined, "{n} is not defined in exports.rs");
         }
     }
+
+    #[test]
+    fn the_startup_banner_goes_to_the_uart_only() {
+        let src = include_str!("exports.rs");
+        let at = src.find("crate::banner::format").expect("the banner is printed in phase 0");
+        let arm = &src[at..src[at..].find("TRUE").map_or(src.len(), |n| at + n)];
+        assert!(!arm.contains("screen"), "the banner reaches the display:\n{arm}");
+        assert!(arm.contains("console::put_str"), "the banner no longer reaches the UART");
+    }
 }

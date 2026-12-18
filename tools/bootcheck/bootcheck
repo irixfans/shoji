@@ -12,6 +12,7 @@ usage:
   bootcheck gate CHECK.toml SHOT      (SHOT: a screen, or begin-logon)
   bootcheck proof CHECK.toml OUTDIR [ppm|png] [--disk IMAGE [--blind]]
   bootcheck facts IMAGE
+  bootcheck clock STORE
   bootcheck png SRC DST
   bootcheck tlb TRACE --wired N [--user-device FILE]
   bootcheck nvram IMAGE --os-type irix|nt
@@ -31,9 +32,10 @@ of the check match that file (see `facts_problems`). `facts` prints that file of
 entries against a QEMU `mips_tlb_write` trace of the low indices (see `tlb_problems`). `nvram` reads an Origin Timekeeper image a run left
 and checks the table's checksum and the `os_type` byte (see `nvram_problems`); `nvram-seed` writes a valid table with that byte into one. `audio-make` writes the test WAV the
 `[audio]` table of a check file describes and `audio` compares the WAV an emulator's audio backend captured with it (see
-`audio_problems`). `lint` fails a check file that gates on System Properties or winmsd pixels (`sysdm`, `winmsd-*`) and one that names `devrefresh`, the unrecorded developer shortcut, and a `boot` with more devrefresh calls than `LEGACY_BOOT_DEVREFRESH` (see `lint_problems`). A run on a Setup disk whose provenance (`--provenance`, or BOOTCHECK_PROVENANCE, which boot's `setup_disk` exports) says `recorded = false` ends `unrecorded` and exits 3, never `ok` (see `verdict`).
+`audio_problems`). `clock` prints the time the Octane's DS1685 counter held when QEMU saved its `nvram0-clock` store (see `clock_store_text`). `lint` fails a check file that gates on System Properties or winmsd pixels (`sysdm`, `winmsd-*`) and one that names `devrefresh`, the unrecorded developer shortcut, and a `boot` with more devrefresh calls than `LEGACY_BOOT_DEVREFRESH` (see `lint_problems`). A run on a Setup disk whose provenance (`--provenance`, or BOOTCHECK_PROVENANCE, which boot's `setup_disk` exports) says `recorded = false` ends `unrecorded` and exits 3, never `ok` (see `verdict`).
 """
 import argparse
+import datetime
 import hashlib
 import math
 import os
@@ -180,7 +182,7 @@ def pixel_problems(path: pathlib.Path, s: dict) -> list[str]:
 
 FACTS_FILE = "/FACTS.TXT"
 FACTS_END = "==== end"  # the last line the facts batch writes before it renames FACTS.NEW to FACTS.TXT
-FACTS_WINMSD_END = "==== winmsd-end"  # winmsd's report follows it; it is evidence, never a gate
+FACTS_WINMSD_END = "==== winmsd-end"  # winmsd's report follows it; evidence, except the O2 checks' [[fact]] on its Memory Report
 
 
 def nt_partition_offset(f) -> int:
@@ -276,15 +278,20 @@ class FatVolume:
         return None
 
 
-def read_facts(image):
-    """The text of FACTS.TXT in the NT partition of the raw disk IMAGE, or None when the file is not there or the disk cannot be read as it is.
-    The guest's batch writes it (tools/ntsetup/bench/facts.bat): NULs a Unicode writer would leave are dropped, and CRs."""
+def read_file(image, path):
+    """The text of PATH in the NT partition of the raw disk IMAGE, or None when the file is not there or the disk cannot be read as it is:
+    NULs a Unicode writer would leave are dropped, and CRs."""
     try:
         with open(image, "rb") as f:
-            data = FatVolume(f, nt_partition_offset(f)).read(FACTS_FILE)
+            data = FatVolume(f, nt_partition_offset(f)).read(path)
     except (OSError, ValueError, struct.error, IndexError):
         return None
     return None if data is None else data.decode("latin-1").replace("\0", "").replace("\r", "")
+
+
+def read_facts(image):
+    """The text of FACTS.TXT, which the guest's batch writes (tools/ntsetup/bench/facts.bat)."""
+    return read_file(image, FACTS_FILE)
 
 
 def facts_sections(text: str) -> dict[str, str]:
@@ -380,6 +387,17 @@ def wait_facts(image, until: float, sleep, clock, grace: float = 120) -> bool:
         sleep(5)
         text = read_facts(image) or text
     return True
+
+
+def wait_file(image, name, end, until: float, sleep, clock) -> bool:
+    """Polls IMAGE until the file NAME in the NT partition has a line equal to END (a program of ours writes it last), or `until` passes."""
+    while True:
+        text = read_file(image, "/" + name)
+        if text is not None and end in text.split("\n"):
+            return True
+        if clock() >= until:
+            return False
+        sleep(5)
 
 
 # KeWaitForSingleObject's load of its Object in NTKRNLMP.EXE build 1381 (export RVA 0xa965c, +0x70)
@@ -544,7 +562,8 @@ BLIND_FACTS_SECONDS = 300
 
 def facts_script(check: dict, out: str, ext: str, image: str, blind: bool = False, seconds: int = 1800) -> str:
     """The steps (see `run_script`) of a desktop check that reads the guest's own facts: wait for the desktop, do the `[click]` test if the check has
-    one (a pointer test, so pixels are what it measures), then wait for FACTS.TXT on IMAGE. IMAGE must be a disk the guest writes to directly.
+    one (a pointer test, so pixels are what it measures), close the first-logon Welcome box by key if the check says `close_welcome` (Explorer starts the Run values,
+    and so the facts batch, only after it has closed), then wait for FACTS.TXT on IMAGE. IMAGE must be a disk the guest writes to directly.
     BLIND is for an emulator that keeps the guest's writes in an overlay until the run ends: nothing can be polled, so the step sleeps a fixed time."""
     gates = {g.get("name", g.get("shot")): "+".join(str(n) for n in g["crop"]) + "+" + g["sha256"]
              for g in check.get("screen", []) + check.get("proof", [])}
@@ -555,8 +574,36 @@ def facts_script(check: dict, out: str, ext: str, image: str, blind: bool = Fals
         steps += [f"shot {out}/next-tip-before.{ext}", "click", "change 300", f"shot {out}/next-tip-after.{ext}"]
         # Explorer starts the Run values (the facts batch) only after the Welcome box closes; the second Esc covers a dropped first one
         steps += ["key esc", "wait 4", "key esc"]
+    if check.get("close_welcome"):
+        steps.append("key alt-f4")
+    # `[keys] press`: keys sent at the desktop, a check of what the guest's drivers do with them (a Caps Lock pair toggles the keyboard's LED on and off);
+    # `steps` are further script steps after them (`key`, `wait`, `wheel`, `move`) for a check that needs the time between keys or the wheel
+    keys = check.get("keys")
+    if keys:
+        steps += [f"key {k}" for k in keys.get("press", [])] + keys.get("steps", []) + ["wait 3"]
     steps.append(f"facts {image} {BLIND_FACTS_SECONDS if blind else seconds}" + (" blind" if blind else ""))
+    wf = check.get("wait_file")
+    if wf:
+        steps.append(f"wait {BLIND_FACTS_SECONDS}" if blind else f"file {image} {wf['name']} {seconds} {wf['end']}")
+    clock = check.get("clock")
+    if clock:
+        # last, so the new date reaches nothing the facts batch writes: NT's own date and time commands call HalSetRealTimeClock
+        steps += ["key ctrl-esc", "wait 3", "key r", "wait 5", f"type cmd /c date {clock['date']} & time {clock['time']}",
+                  f"shot {out}/clock-run.{ext}", "key ret", "wait 15"]
     return "|".join(steps)
+
+
+CLOCK_STORE_MAGIC = b"DS168RF1"
+
+
+def clock_store_text(data: bytes) -> str:
+    """What QEMU's DS1685 left in its `nvram0-clock` store (the magic, then little-endian seconds: the host clock and the running counter when it
+    was saved) as text for a `[[blob]]` match. A store the model never saved has no magic and is refused."""
+    if len(data) < 24 or data[:8] != CLOCK_STORE_MAGIC:
+        raise ValueError("no clock record: the model never saved the store")
+    host, counter = struct.unpack("<qq", data[8:24])
+    when = lambda t: datetime.datetime.fromtimestamp(t, datetime.timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+    return f"saved at host time {when(host)}\ncounter {when(counter)}\n"
 
 
 def crop_hash_of(w: int, rgb: bytes, crop: list[int]) -> str:
@@ -599,7 +646,7 @@ def run_script(script: str, drv, deadline: float, failed: str, sleep=time.sleep,
     format `screen` saves), `screen(path)`, `key(name)` and `type(text)`. The steps are `gate SPEC SECONDS [retry LABEL N
     [KEY,KEY]]`, which waits for that part of the screen and, when it never shows, sends the keys and starts again at
     `label LABEL` (N times in all) or else saves the screen to `failed` and ends the script; `label NAME`, `key NAME`,
-    `type TEXT`, `shot PATH` and `wait SECONDS`; `facts IMAGE SECONDS [blind]` waits until the guest's batch has finished FACTS.TXT on the raw disk IMAGE (see `wait_facts`; `blind` sleeps SECONDS where the disk cannot be read before the run ends); `move DX DY SECONDS` sends a relative pointer move and `change SECONDS` follows a click; both wait until the
+    `type TEXT`, `wheel NOTCHES` (the pointer's wheel, positive away from the user), `shot PATH` and `wait SECONDS`; `facts IMAGE SECONDS [blind]` waits until the guest's batch has finished FACTS.TXT on the raw disk IMAGE (see `wait_facts`; `blind` sleeps SECONDS where the disk cannot be read before the run ends); `file IMAGE NAME SECONDS END` waits until the file NAME on IMAGE has the line END (a check's `[wait_file]`: the last line a test program of ours writes); `move DX DY SECONDS` sends a relative pointer move and `change SECONDS` follows a click; both wait until the
     screen (taskbar clock left out) has changed and then stopped changing, so a loaded host is waited for, not guessed at; `click` presses and
     releases the left button.
     True if every step ran."""
@@ -642,6 +689,15 @@ def run_script(script: str, drv, deadline: float, failed: str, sleep=time.sleep,
                     print(f"bootcheck: no whole FACTS.TXT on {image} in {cap} seconds, script ends; the screen is in {failed}", file=sys.stderr)
                     drv.screen(failed)
                     return False
+            elif verb == "file":
+                image, name, cap, end = arg.split(" ", 3)
+                if not wait_file(image, name, end, min(deadline, clock() + float(cap)), sleep, clock):
+                    print(f"bootcheck: no {name} with the line {end!r} on {image} in {cap} seconds, script ends; the screen is in {failed}", file=sys.stderr)
+                    drv.screen(failed)
+                    return False
+            elif verb == "wheel":
+                drv.wheel(int(arg))
+                sleep(KEY_GAP)
             elif verb == "wait":
                 sleep(float(arg))
             elif verb == "move" or verb == "change":
@@ -796,7 +852,7 @@ def tlb_problems(writes: list[dict], wired: int) -> list[str]:
     return problems
 
 
-NV_REV, NV_SUM, NV_RESTART, NV_END, NV_OS_TYPE = 0x0e, 0x4bc, 0x46f, 0x7fd1, 0x7c00
+NV_REV, NV_SUM, NV_RESTART, NV_END, NV_OS_TYPE, NV_LEAP = 0x0e, 0x4bc, 0x46f, 0x7fd1, 0x7c00, 0x3883
 NV_MODES = {0: "irix", 1: "nt"}
 
 
@@ -811,8 +867,16 @@ def nvram_checksum(img: bytes) -> int:
     return c
 
 
-def nvram_problems(img: bytes, want: str) -> tuple[list[str], list[str]]:
-    """(problems, report) for a Timekeeper image: revision 4, the checksum the rule gives, and the `os_type` byte at 0x7c00 naming `want`."""
+def leap_cycle(year: int, month: int) -> int:
+    """The marker IRIX's wtodc stores at 0x3883 for a date written to the part (chips platforms/ip27/prom-environment.md): the year cell counts from 1970,
+    which is not a leap year, so the part's leap days run a day ahead of the calendar (2) from March of a cell 2 mod 4 until February of the next cell 0 mod 4."""
+    yy = (year - 1970) % 100
+    return 2 if (yy % 4 == 2 and month >= 3) or yy % 4 == 3 or (yy % 4 == 0 and month < 3) else 1
+
+
+def nvram_problems(img: bytes, want: str, clock_date: str | None = None) -> tuple[list[str], list[str]]:
+    """(problems, report) for a Timekeeper image: revision 4, the checksum the rule gives, and the `os_type` byte at 0x7c00 naming `want`.
+    With `clock_date` (YYYY-MM-DD, the date the guest set), the leap-cycle byte at 0x3883 holds the marker that date takes."""
     if len(img) < NV_END:
         return [f"image is {len(img)} bytes, the table needs {NV_END}"], []
     problems, report = [], []
@@ -823,6 +887,12 @@ def nvram_problems(img: bytes, want: str) -> tuple[list[str], list[str]]:
     report.append(f"table revision {img[NV_REV]}")
     if img[NV_REV] != 4:
         problems.append(f"table revision {img[NV_REV]}, a PROM reinitialises anything but 4")
+    if clock_date:
+        y, m, _ = (int(x) for x in clock_date.split("-"))
+        marker = leap_cycle(y, m)
+        report.append(f"leap-cycle byte at {NV_LEAP:#x} = {img[NV_LEAP]}, a clock set to {clock_date} takes {marker}")
+        if img[NV_LEAP] != marker:
+            problems.append(f"leap-cycle byte is {img[NV_LEAP]}, the date {clock_date} takes {marker}")
     got, rule = img[NV_SUM], nvram_checksum(img)
     report.append(f"checksum byte {NV_SUM:#x}: stored {got:#04x}, the table's rule gives {rule:#04x}")
     if got != rule:
@@ -1083,6 +1153,15 @@ def record_problems(r: dict, wav: bytes) -> tuple[list[str], list[str]]:
     return problems, report
 
 
+def mixer_problems(spec: dict, text: str) -> list[str]:
+    """What is missing from `D:\\audiotool.txt`: each line of the `[mixer]` table's `expect` list must be a whole line of the file, which is what the
+    guest's mixer calls answered."""
+    lines = {line.strip() for line in text.replace("\r", "").split("\n")}
+    if not text.strip():
+        return ["audiotool.txt is empty or missing: audiotool mix did not run"]
+    return [f"audiotool.txt has no line {want!r}" for want in spec["expect"] if want not in lines]
+
+
 def capture_problems(check: dict, capture: bytes) -> tuple[list[str], list[str]]:
     """`audio_problems` for the signal at full volume, then for each `[[volume]]` entry the next time the signal plays after it.
 
@@ -1202,8 +1281,12 @@ def main() -> int:
         nv = sub.add_parser(name, help=what)
         nv.add_argument("image", type=pathlib.Path)
         nv.add_argument("--os-type", required=True, choices=sorted(NV_MODES.values()))
+        if name == "nvram":
+            nv.add_argument("--clock-date", metavar="YYYY-MM-DD", help="the date the guest set: the leap-cycle byte at 0x3883 must be the marker that date takes")
         if name == "nvram-seed":
             nv.add_argument("--bare", action="store_true", help="set the byte only: the firmware that starts the table leaves it alone")
+    ck = sub.add_parser("clock", help="print the host and counter times of the DS1685 clock store a run left")
+    ck.add_argument("store", type=pathlib.Path)
     ac = sub.add_parser("autochk", help="check that a sha256sum of the disk's and the CD's autochk.exe shows the same hash twice")
     ac.add_argument("sums", type=pathlib.Path)
     b2 = sub.add_parser("bar2", help="count a guest's accesses to the RAD4's BAR2 per part of gdiscene.exe's scene from bar2rle's runs")
@@ -1227,6 +1310,9 @@ def main() -> int:
     rc.add_argument("check", type=pathlib.Path)
     rc.add_argument("recording", type=pathlib.Path)
     rc.add_argument("--table", default="record", choices=("record", "record_play"), help="the table whose bounds apply: `record_play` for a recording made while the guest plays")
+    mx = sub.add_parser("mixer", help="compare what the guest's audiotool logged with the [mixer] table's expected lines")
+    mx.add_argument("check", type=pathlib.Path)
+    mx.add_argument("log", type=pathlib.Path)
     au = sub.add_parser("audio", help="compare a WAV the emulator captured with the [audio] table's signal")
     au.add_argument("check", type=pathlib.Path)
     au.add_argument("capture", type=pathlib.Path)
@@ -1261,7 +1347,7 @@ def main() -> int:
         print(f"bootcheck: pcap: {'FAILED' if bad else 'ok'}")
         return 1 if bad else 0
     if a.cmd == "nvram":
-        problems, report = nvram_problems(a.image.read_bytes(), a.os_type)
+        problems, report = nvram_problems(a.image.read_bytes(), a.os_type, a.clock_date)
         for line in report + problems:
             print(f"bootcheck: nvram: {line}")
         print(f"bootcheck: nvram: {'FAILED' if problems else 'ok'}")
@@ -1272,6 +1358,13 @@ def main() -> int:
             print(f"bootcheck: autochk: {line}")
         print(f"bootcheck: autochk: {'FAILED' if problems else 'ok'}")
         return 1 if problems else 0
+    if a.cmd == "clock":
+        try:
+            sys.stdout.write(clock_store_text(a.store.read_bytes()))
+        except ValueError as e:
+            print(f"bootcheck: clock: {a.store}: {e}", file=sys.stderr)
+            return 1
+        return 0
     if a.cmd == "nvram-seed":
         a.image.write_bytes(nvram_seed(a.image.read_bytes(), a.os_type, not a.bare))
         return 0
@@ -1327,6 +1420,12 @@ def main() -> int:
         for line in report + problems:
             print(f"bootcheck: {check['name']}: {tag}: {line}")
         print(f"bootcheck: {check['name']}: {tag}: {'FAILED' if problems else 'ok'}")
+        return 1 if problems else 0
+    if a.cmd == "mixer":
+        problems = mixer_problems(check["mixer"], a.log.read_text(errors="replace") if a.log.exists() else "")
+        for line in problems:
+            print(f"bootcheck: {check['name']}: mixer: {line}")
+        print(f"bootcheck: {check['name']}: mixer: {'FAILED' if problems else 'ok'}")
         return 1 if problems else 0
     if a.cmd in ("audio", "audio-dump"):
         if a.cmd == "audio":

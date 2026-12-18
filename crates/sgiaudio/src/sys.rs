@@ -19,6 +19,13 @@ pub const SET_STATE: u32 = ctl(4, true);
 pub const GET_POSITION: u32 = ctl(6, true);
 pub const SET_VOLUME: u32 = ctl(7, false);
 pub const GET_VOLUME: u32 = ctl(8, false);
+/// The O2 driver's own codes, in the range `ntddsnd.h` leaves to drivers (function 0x800 and up): the second output's volume on the wave-out device
+/// (same 8 bytes as `SET_VOLUME`) and the recording input on the wave-in device (one `DWORD`, an index into the mixer's sources). Read access, as
+/// the volume codes: a question handle may use them.
+pub const SET_VOLUME2: u32 = ctl(0x800, false);
+pub const GET_VOLUME2: u32 = ctl(0x801, false);
+pub const SET_SOURCE: u32 = ctl(0x802, false);
+pub const GET_SOURCE: u32 = ctl(0x803, false);
 
 pub const WAVE_DD_STOP: u32 = 1;
 pub const WAVE_DD_PLAY: u32 = 2;

@@ -46,3 +46,5 @@ pub mod pk_j;
 pub mod pk_k;
 #[cfg(target_endian = "big")]
 pub mod pk_l;
+#[cfg(target_endian = "big")]
+pub mod pk_m;

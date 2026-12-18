@@ -1,5 +1,6 @@
 """A HAL's debug features (tick-log, trace, selftest, stop-test) are off in every ship build: no HAL makes one a default feature, and
-nothing that builds the HALs for a check or a Setup disk turns one on (python3 -I tools/toolchain/test_ship_features.py)."""
+nothing that builds the HALs for a check or a Setup disk turns one on. The same holds for the IP35 stage's own test features (trace,
+slow-start, park-delay): only a check's STAGE_FEATURES turns them on (python3 -I tools/toolchain/test_ship_features.py)."""
 import pathlib
 import re
 import tomllib
@@ -8,6 +9,7 @@ import unittest
 ROOT = pathlib.Path(__file__).resolve().parent.parent.parent
 DEBUG = ("tick-log", "trace", "selftest", "stop-test")
 PORTS = ("ip22", "ip27", "ip30", "ip32", "ip35")
+STAGE_DEBUG = ("trace", "slow-start", "park-delay")
 
 
 def features(port):
@@ -56,6 +58,44 @@ class ShipFeatures(unittest.TestCase):
         text = (ROOT / "tools/toolchain/build-hal.sh").read_text()
         self.assertIn('${FEATURES:+--features "$FEATURES"}', text)
         self.assertNotIn("FEATURES=", text.replace("[FEATURES=a,b]", ""))
+
+
+class ShipStage(unittest.TestCase):
+    def test_the_stage_makes_no_test_feature_a_default(self):
+        f = tomllib.loads((ROOT / "devarc/Cargo.toml").read_text())["features"]
+        on = set()
+        todo = list(f.get("default", []))
+        while todo:
+            n = todo.pop()
+            if n not in on:
+                on.add(n)
+                todo += f.get(n, [])
+        self.assertEqual(on & set(STAGE_DEBUG), set())
+
+    def test_every_stage_test_feature_is_one_the_checks_below_name(self):
+        # a new test feature outside the list would escape them
+        f = tomllib.loads((ROOT / "devarc/Cargo.toml").read_text())["features"]
+        extra = {k for k in f if re.search(r"(^|-)(log|test|trace|delay|start)$", k)} - set(STAGE_DEBUG)
+        self.assertEqual(extra, set())
+
+    def test_the_ship_stage_builds_name_no_test_feature(self):
+        # the ship build is devarc/build.sh's ip35chain feature list and the FEATURES that build-all.sh passes it
+        build = (ROOT / "devarc/build.sh").read_text()
+        feat = re.search(r"^\s*feat=ip35[^\n]*", build, re.M).group(0)
+        self.assertFalse([d for d in STAGE_DEBUG if d in feat], feat)
+        step = re.search(r"^in_devarc\(\) \{\n.*?^\}\n", (ROOT / "tools/toolchain/build-all.sh").read_text(), re.S | re.M).group(0)
+        for line in step.splitlines():
+            if "FEATURES" in line:
+                self.assertFalse([d for d in STAGE_DEBUG if d in line], line.strip())
+
+    def test_only_the_stage_features_variable_turns_one_on_for_a_check(self):
+        text = (ROOT / "tools/bootcheck/boot").read_text()
+        for n, line in enumerate(text.splitlines(), 1):
+            if re.search(r"\bn?features=", line) and not line.lstrip().startswith("#"):
+                self.assertFalse([d for d in STAGE_DEBUG if d in line], f"tools/bootcheck/boot:{n}: {line.strip()}")
+        self.assertIn('nfeatures="${STAGE_FEATURES:-}"', text)
+        for toml in (ROOT / "tools/bootcheck/checks").glob("*.toml"):
+            self.assertNotIn("STAGE_FEATURES", toml.read_text(), toml.name)
 
 
 if __name__ == "__main__":

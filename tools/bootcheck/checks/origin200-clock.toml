@@ -1,0 +1,23 @@
+name = "origin200-clock"
+about = """Origin 200 (QEMU origin200, `origin200-desktop`'s machine and Setup disk) and NT setting its calendar clock: after logon the bench INF's Run value starts `D:\\BENCH.BAT`, which sets the date to 15 March 2024 and the time with NT's own `date` and `time` commands (HalSetRealTimeClock) and writes what `date /t` then shows (NT prints `Fri 03/15/2024`) to `D:\\CLOCK.LOG`. The run's Timekeeper store is a file (seeded as `origin200-os-type`'s is). The HAL stores IRIX's leap-cycle marker at 0x3883 and moves the table's checksum before it writes the clock cells, so `bootcheck nvram --clock-date 2024-03-15` finds byte 0x3883 at 2 (year cell 54, month 3) and the checksum the table's rule gives. The marker is only written: reading it back to shift the date a day would put NT a day off against the model, which does not run the part's leap rule. The stage is the bring-up firmware, no PROM runs, so IRIX's reading of the date is not shown."""
+run = "IP27PROM_PAYLOAD=.../ip27prom.payload.bin QEMU=.../qemu-system-mips64 SETUP_DISKS=... tools/bootcheck/boot origin200-clock"
+
+[[marker]]
+re = 'board Origin 200 \(IP27\)'
+
+[[marker]]
+re = 'OrigiNT HAL \(IP27\): Hub 0x1c10106d, Bridge 0x4c00206d at widget 8, nasid 0, cpu A, Count [0-9]+ Hz'
+
+[[marker]]
+re = 'Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381'
+
+# what `date /t` showed after `date 03-15-2024`, from D:\CLOCK.LOG on the kept disk
+[[blob]]
+name = "clock"
+re = '03/15/2024'
+
+# the Logon Information dialog, as origin200-os-type's: the batch starts after it
+[[screen]]
+shot = "logon-dialog"
+crop = [448, 268, 384, 100]
+sha256 = "bb2a62d51cde972a71fbc79cc7b9c908a56f31ba2b8169fbc3ad6938762d211a"

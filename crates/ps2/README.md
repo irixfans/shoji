@@ -32,4 +32,6 @@ extended keys keeping their prefix, modifiers against their extended twins, Paus
 with no break, protocol bytes, recovery after a bad Pause sequence, and distinct set 1 codes; the command state machine's acknowledge, resend
 and timeout paths; and the mouse parser's sign extension, resynchronisation, wheel byte and the wheel handshake.
 
+`o2-input` runs the LED, typematic and wheel exchanges in a guest and reads them from QEMU's PS/2 trace (the model's, not a keyboard's).
+
 Design: [windo2 design](../../docs/designs/windo2-nt-platform.md) for the MACE keyboard.

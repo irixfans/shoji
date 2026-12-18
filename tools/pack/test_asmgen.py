@@ -44,6 +44,12 @@ class RenderTests(unittest.TestCase):
         self.assertIn('"mtc0 $v0, $12"', self.out)
         self.assertIn('".word 0x44041800 # mfc1 a0,$f3"', self.out)
 
+    def test_64_bit_arithmetic_is_a_word_on_the_32_bit_register_target_only(self):
+        rows = [(0x100, 0x00042238, "dsll\ta0,a0,0x8"), (0x104, 0xDC820000, "ld\tv0,0(a0)")]
+        self.assertIn('".word 0x00042238 # dsll a0,a0,0x8"', "\n".join(asmgen.render(rows, STARTS, "demo", 0x100)))
+        self.assertIn('".word 0xdc820000 # ld v0,0(a0)"', "\n".join(asmgen.render(rows, STARTS, "demo", 0x100)))
+        self.assertIn('"dsll $a0, $a0, 0x8"', "\n".join(asmgen.render(rows, STARTS, "demo", 0x100, n64=True)))
+
     def test_a_zero_word_is_a_nop(self):
         self.assertIn('"nop"', self.out)
 

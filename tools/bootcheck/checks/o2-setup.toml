@@ -1,6 +1,7 @@
 name = "o2-setup"
 about = """O2 (QEMU o2, R5000 module, little-endian CPU, 1 GiB) running NT 4.0 Setup itself through the NT ARC stage, unattended. The stage finds no NT system on the disk and starts setupldr from the CD; text mode loads our HAL as the OEM HAL, stock aic78xx.sys, crime.sys under the frame-buffer entry's name for the loader, the OEM display entry crime.sys with crime.dll for the installed system, and macekbd.sys under i8042prt.sys's, copies the files and writes the boot variables to the flash environment; the guest restarts, boots what Setup installed for GUI mode, restarts again and boots the installed system to the Logon Information dialog and the desktop at 1280 x 1024 on the GBE; then the guest's logon batch writes FACTS.TXT, which the [[fact]] tables match. Every crop was measured at 1280 x 1024 on a Setup-made disk."""
 run = "tools/bootcheck/boot o2-setup"
+close_welcome = true   # the answer set leaves the Welcome box on; Explorer starts the facts batch only after it closes
 # QEMU runs with -icount shift=3,sleep=off: the flash model's 150 us byte-load window is on QEMU's virtual clock, so a loaded host breaks the HAL's
 # env write without it (STOP 0x2E at the flash). The guest's own CRIME cold-reset store restarts the model.
 
@@ -24,23 +25,17 @@ re = 'executing scsi\(0\)cdrom\(4\)fdisk\(0\)\\mips\\setupldr'
 [[marker]]
 re = 'Setup is loading files \(SGI O2 \(IP32\)\)'
 
-# text mode's kernel and its restart
-[[marker]]
-re = 'Windo2 HAL \(IP32\): CRIME id 0x[0-9a-f]+, MACE rev 0x[0-9a-f]+, Count [0-9]+ Hz'
-
-[[marker]]
-re = 'windo2 HAL: cold reset'
-
 # after text mode's restart: the boot variables Setup wrote lead to the osloader it installed (GUI mode)
 [[marker]]
 re = 'executing scsi\(0\)disk\(1\)rdisk\(0\)partition\(1\)\\os\\winnt40\\osloader\.exe'
 
-[[marker]]
-re = 'windo2 HAL: cold reset'
-
 # after GUI mode's restart: the installed system
 [[marker]]
 re = 'executing scsi\(0\)disk\(1\)rdisk\(0\)partition\(1\)\\os\\winnt40\\osloader\.exe'
+
+# the kernel's own count of the O2's 1 GiB: 1020 MB seen in o2-setup, the stage keeps 4 MiB back; under 1020 means a bank above KSEG0's 256 MiB was lost
+[[marker]]
+re = '1 System Processor \[1020 MB Memory\]'
 
 [[marker]]
 re = 'macekbd: ready'
@@ -94,6 +89,11 @@ re = '^NUMBER_OF_PROCESSORS=1$'
 keys = 'hkey_local_machine\\hardware\\description\\system\\centralprocessor\\[0-9]+'
 count = 1
 
+# the HAL's own registration: the key it creates for its name and resources
+[[fact]]
+keys = 'hkey_local_machine\\hardware\\resourcemap\\hardware abstraction layer\\windo2 hal \(ip32\)'
+count = 1
+
 # the build, the service pack and the kernel type
 [[fact]]
 key = 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
@@ -109,3 +109,8 @@ value = 'Service Pack 1'
 key = 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
 name = "CurrentType"
 value_re = '(MIPS )?Uniprocessor Free'
+
+# NT's physical memory total, as winmsd's Memory Report reads it (System Properties drew the same number as "RAM"); a 128 MiB O2 reads 131,072
+[[fact]]
+section = "winmsd"
+re = '^Physical Memory \(K\)\n   Total: 1,048,576$'

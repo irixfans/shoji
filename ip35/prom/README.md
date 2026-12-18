@@ -17,7 +17,7 @@ window). `promkit unpack` of `ip35prom.img` (sha256 `d74b4b7e...`) gives it (sha
 | `0x6efa8`-`0x89a20` | data (`data_6efa8`, 109,176 bytes): the string pool and its tables |
 | `0x89a20`-`0x8ac88` | data (`data_89a20`, 4,712 bytes): vector and message records, pointer tables, a few strings |
 | `0x8ac88`-`0x8bbb0` | data (`data_8ac88`, 3,880 bytes): zero padding up to the gzip |
-| `0x8bbb0`-`0x12be47` | the base I/O PROM, a gzip of a 1,468,990-byte ELF (sha256 `f903b3ce...`) the CPU PROM loads and runs; not rebuilt here, its function map is [ip35/baseio](../baseio/README.md) |
+| `0x8bbb0`-`0x12be47` | the base I/O PROM, a gzip of a 1,468,990-byte ELF (sha256 `f903b3ce...`) the CPU PROM loads and runs; its rebuild is [ip35/baseio](../baseio/README.md) |
 | `0x12be48`-`0x1686a8` | the CPU PROM's data: strings, the global pointer table (gp = `0x1fd6f740`), jump tables |
 
 | Path | What |

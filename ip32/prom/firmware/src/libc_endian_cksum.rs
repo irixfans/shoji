@@ -48,6 +48,29 @@ pub fn libc_endian_cksum_fn_040fdc(halves: *mut u16, count: u32) {
     }
 }
 
+/// The address the caller returns to, handed back by a call that has no frame of its own.
+#[cfg(target_arch = "mips")]
+#[unsafe(naked)]
+pub extern "C" fn caller_return_address() -> u32 {
+    core::arch::naked_asm!(".set push", ".set noreorder", "jr $31", "move $2, $31", ".set pop");
+}
+
+/// The caller's stack pointer, handed back the same way.
+#[cfg(target_arch = "mips")]
+#[unsafe(naked)]
+pub extern "C" fn caller_stack_pointer() -> u32 {
+    core::arch::naked_asm!(".set push", ".set noreorder", "jr $31", "move $2, $29", ".set pop");
+}
+
+/// Raises a break exception with code 1 and the address of the text "quiet" in the first argument register.
+#[cfg(target_arch = "mips")]
+pub extern "C" fn break_quiet() {
+    unsafe { core::arch::asm!("break 0, 1", in("$4") QUIET.as_ptr(), options(nostack)) }
+}
+
+#[cfg(target_arch = "mips")]
+static QUIET: [u8; 6] = *b"quiet\0";
+
 #[cfg(test)]
 mod tests {
     use super::*;

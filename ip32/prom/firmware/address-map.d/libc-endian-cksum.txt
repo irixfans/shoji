@@ -7,3 +7,7 @@ support libc_endian_cksum::libc_endian_cksum_fn_040edc | libc_endian_cksum::libc
 0x81040f6c 0x81040f94 ~libc_endian_cksum::libc_endian_cksum_fn_040f6c  not run
 0x81040f94 0x81040fdc ~libc_endian_cksum::libc_endian_cksum_fn_040f94  not run
 0x81040fdc 0x8104100c ~libc_endian_cksum::libc_endian_cksum_fn_040fdc  not run
+0x8104100c 0x81041014 ~libc_endian_cksum::caller_return_address  not run
+0x81041014 0x8104101c ~libc_endian_cksum::caller_stack_pointer   not run
+0x81041028 0x8104103c ~libc_endian_cksum::break_quiet            not run
+0x8104103c 0x81041050 -  no caller; it calls memmove with no saved return address, so it returns to itself; not rebuilt

@@ -15,8 +15,9 @@ for that function, so code pointers the PROM stores and every `jal` into it stil
 |---|---|
 | `src/pk_*.rs` | one module per work package: a flash range each (below) |
 | `functions.txt` | flash offset, size and neutral name of every function; `data_<offset>` entries are inline text the compiler left between functions |
+| `functions-reve.txt` | the same for the IP22 5.3 Rev E image: 1,400 entries (1,394 functions and 6 inline-text runs), code to `0x52b70`, made with the same call as the IP24 list but `--code-end 0x52b70` |
 | `hand.txt` | starts and removals set by hand (none yet) |
-| `executed.d/s1.txt`, `s2.txt`, `slices.d/` | the blocks stock ran in slices 1 and 2 and what each slice is (slice 1: reset to the first console line, complete; slice 2: reset to the menu's `Option? `, 215 of its 258 more functions rebuilt) |
+| `executed.d/s1.txt`, `s2.txt`, `slices.d/` | the blocks stock ran in slices 1 and 2 and what each slice is (slice 1: reset to the first console line, complete; slice 2: reset to the menu's `Option? `, all 258 more functions rebuilt) |
 | `slice3prog/` | slice 3's test program, our own code: the stock PROM loads it from a volume header and it prints one line through ARCS Write (`build.sh OUT` writes `OUT/slice3prog.elf`; unproven: slice 3 is not captured, [definition](slices.d/s3.txt)) |
 | `divergences.d/` | what the comparison is allowed to differ in, one line each |
 | `targets/mips-r4000-none.json` | 32-bit big-endian MIPS III, o32 |
@@ -73,6 +74,7 @@ with `bus trace start FILE limit N ram blocks`, starts it, and cuts the trace af
 | `pk_u` | the 21 largest routines of slice 2, 628 to 1,820 bytes (all SGI's instructions in assembly; [spec u](../../docs/research/specs/spec-ip24prom-u.md)): device and host-adapter command sequences, the pool allocator, the device-tree and port builders, the memory tests and the service stages |
 | `pk_y` | 25 routines no slice runs (one Rust, 24 in assembly; [spec y](../../docs/research/specs/spec-ip24prom-y.md)): the exception vector handlers and register dump, stop loops, audio and DMA register sequences, a descriptor-chain writer, a 4-bit step decoder, a register test and six `nop` pads: `0x00e40`, `0x00f18`, `0x00f20`, `0x00f28`, `0x015e8`, `0x01ee0`, `0x02884`, `0x02a44`, `0x02c60`, `0x02d60`, `0x02e80`, `0x02f0c`, `0x02ff4`, `0x032cc`, `0x03554`, `0x03650`, `0x03c34`, `0x04348`, `0x0477c`, `0x0482c`, `0x04f28`, `0x04f30`, `0x06344`, `0x063b4`, `0x065a0` |
 | `pk_z` | 25 leaf routines no slice runs (four Rust, 21 in assembly; [spec z](../../docs/research/specs/spec-ip24prom-z.md)): five padding words, check and page-table routines, the `led` command, EEPROM pin and translation-entry writers, a bank search and a reset: `0x0665c`, `0x07268`, `0x08224`, `0x08414`, `0x08704`, `0x089f8`, `0x08a54`, `0x09994`, `0x09d28`, `0x0a098`, `0x0a0fc`, `0x0a134`, `0x0a144`, `0x0a450`, `0x0a494`, `0x0a5b8`, `0x0a5cc`, `0x0a83c`, `0x0a864`, `0x0a89c`, `0x0af44`, `0x0b594`, `0x0b5d0`, `0x0be38`, `0x0bf1c` |
+| `pk_q` | the last 43 routines of slice 2, 236 to 612 bytes (all SGI's instructions in assembly; [spec q](../../docs/research/specs/spec-ip24prom-q.md); `0x00624` and `0x02a50` never return): the start-up sequence after reset and the menu loop, the console, boot-name and autoload routines, memory-descriptor list edits, device-tree node builders for graphics, Ethernet, serial and keyboard, the host-adapter and disk command sequences, the console character steps and the menu runner |
 
 ## The little-endian build
 
@@ -104,7 +106,7 @@ and the flash-tail overflow functions (`build.rs` refuses them until the flash b
 | IP24 5.3 Rev B10 | 524,288 | `0x7f9ff` | 1,536 bytes (`0x7fa00`-`0x7ffff`, erased `0xff`) | LZMA fits (476,732 of 524,288), deflate does not |
 | IP22 5.3 Rev E | 524,288 | `0x7bd01` | 17,150 bytes (`0x7bd02`-`0x7ffff`, zero-filled) | both fit |
 
-The rebuilt functions are shorter than SGI's: the 484 rebuilt functions write 95,928 bytes over 96,480, and what a function leaves of its range is cleared to zero words and is free for overflow code. The image also
+The rebuilt functions are shorter than SGI's: the 527 rebuilt functions write 112,260 bytes over 112,812, and what a function leaves of its range is cleared to zero words and is free for overflow code. The image also
 has two zero runs inside its data (`0x7284c`, 1,943 bytes, and `0x73a82`, 1,061 bytes, in the IP24 image) that may be padding; nothing says so, so they are not counted.
 
 The boot badge ([prom-boot-art](../../docs/designs/prom-boot-art.md), variant 7) needs about 1.73 KB of art data and, going by the O2's estimate, about 0.5 KB of code: 2.2 KB against the IP24's 1.5 KB. It
@@ -117,7 +119,7 @@ Measured from the slice 1 capture ([dual-boot design, section 2.7](../../docs/de
 
 ## Not known yet
 
-- Whether the IP22 5.3 Rev E image shares routines with this one: both stock slices are captured, no IP22 function is rebuilt, and the two images' function lists differ (the same routine sits at other offsets).
+- Which of this image's rebuilt functions are the same routine in Rev E: 569 of this image's 1,277 functions have the same words in Rev E once `j` and `jal` targets are masked (314 byte for byte), 242 of them among the 527 rebuilt; the match is by words, not by what the routine does. Rev E has 117 more functions, and the same routine sits at other offsets.
 - The Indigo2's second serial channel, graphics and EEPROM paths: the IP22 capture runs without a graphics board (iris's headless Indigo2), as the Indy's does.
 - How far a rebuilt PROM's reads of its own data (the strings and the character table past `0x4a8a0`) change if the code grows past its range.
 - The part: whether the flash is a socketed programmable part (authentic-firmware, dual-boot section).

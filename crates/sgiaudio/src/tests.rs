@@ -13,6 +13,8 @@ struct Fake {
     /// formats the device takes: tag 1 only
     busy: bool,
     volume: [u32; 2],
+    volume2: [u32; 2],
+    source: u32,
     log: Vec<std::string::String>,
     controls: Vec<(u32, Vec<u8>)>,
     notes: Vec<(u32, u32, usize)>,
@@ -36,6 +38,8 @@ impl Fake {
             in_devices: 1,
             busy: false,
             volume: [0xffff_0000; 2],
+            volume2: [0xffff_0000; 2],
+            source: 0,
             log: vec![],
             controls: vec![],
             notes: vec![],
@@ -97,6 +101,23 @@ impl Sys for Fake {
             }
             SET_VOLUME => {
                 self.volume = [u32::from_le_bytes(input[..4].try_into().unwrap()), u32::from_le_bytes(input[4..8].try_into().unwrap())];
+                Ok(0)
+            }
+            GET_VOLUME2 if dir == Dir::Out => {
+                output[..4].copy_from_slice(&self.volume2[0].to_le_bytes());
+                output[4..8].copy_from_slice(&self.volume2[1].to_le_bytes());
+                Ok(8)
+            }
+            SET_VOLUME2 if dir == Dir::Out => {
+                self.volume2 = [u32::from_le_bytes(input[..4].try_into().unwrap()), u32::from_le_bytes(input[4..8].try_into().unwrap())];
+                Ok(0)
+            }
+            GET_SOURCE if dir == Dir::In => {
+                output[..4].copy_from_slice(&self.source.to_le_bytes());
+                Ok(4)
+            }
+            SET_SOURCE if dir == Dir::In => {
+                self.source = u32::from_le_bytes(input[..4].try_into().unwrap());
                 Ok(0)
             }
             _ => Err(ERROR_NOT_SUPPORTED),
@@ -809,4 +830,33 @@ fn aux_wave_and_mixer_volume_agree() {
         assert_eq!(aux_message(&mut f, 0, AUXDM_GETVOLUME, 0, &mut v as *mut u32 as usize, 0), 0);
         assert_eq!(v, 0x0001_c000);
     }
+}
+
+/// The second output's volume goes to the wave-out device and the recording source to the wave-in device, each by its own code.
+#[test]
+fn the_mixer_extras_reach_the_driver_by_their_own_codes() {
+    use crate::mixer::*;
+    const SRC: [Source; 2] = [
+        Source { short: "Line In", long: "Line In", component: COMPONENT_SRC_LINE },
+        Source { short: "Microphone", long: "Microphone", component: COMPONENT_SRC_MICROPHONE },
+    ];
+    let ex = Extras { out2: Some(("Line Out 2", "Line Out 2")), sources: &SRC };
+    let mut f = Fake::new();
+    let call = |f: &mut Fake, id: u32, p: &mut [u32], items: u32, msg: u32| {
+        let mut d = abi::Details { size: DETAILS_LEN as u32, id, channels: if items > 1 { 1 } else { 2 }, items, each: 4, values: p.as_mut_ptr() };
+        unsafe { mxd_message_with(f, ("Speaker", "Speaker"), ex, 0, msg, 1, &mut d as *mut _ as usize, 0) }
+    };
+    assert_eq!(call(&mut f, 1, &mut [0x4000, 0x2000], 0, MXDM_SETCONTROLDETAILS), 0);
+    assert_eq!((f.volume2, f.volume), ([0x4000_0000, 0x2000_0000], [0xffff_0000; 2]));
+    assert_eq!(call(&mut f, 2, &mut [0, 1], 2, MXDM_SETCONTROLDETAILS), 0);
+    assert_eq!(f.source, 1);
+    let mut v = [0u32; 2];
+    assert_eq!(call(&mut f, 2, &mut v, 2, MXDM_GETCONTROLDETAILS), 0);
+    assert_eq!(v, [0, 1]);
+    let asks: Vec<_> = f.log.iter().filter(|l| l.starts_with("ask")).cloned().collect();
+    assert_eq!(asks, [format!("ask Out 0 {SET_VOLUME2:#x}"), format!("ask In 0 {SET_SOURCE:#x}"), format!("ask In 0 {GET_SOURCE:#x}")]);
+    // a driver without the codes answers an error, not a stale value
+    let mut g = Fake::new();
+    g.in_devices = 0;
+    assert_eq!(call(&mut g, 2, &mut [0, 1], 2, MXDM_SETCONTROLDETAILS), MMSYSERR_BADDEVICEID);
 }

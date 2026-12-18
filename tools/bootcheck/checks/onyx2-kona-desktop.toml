@@ -3,11 +3,11 @@ about = """One-node Onyx2 (QEMU onyx2, rack topology, one node) with the Infinit
 run = "tools/bootcheck/boot onyx2-kona-desktop"
 
 # The PS/2 mouse, as o2-prom-desktop moves it: no move over 100 counts but the first (QEMU keeps what a long move leaves over), which parks the
-# pointer in the top left corner; NT doubles a packet over 6 counts. The pointer ends on the Welcome box's Close button, whose click must remove
-# the box (onyx2-setup's answer set keeps the box on, and Explorer starts the facts batch only after it closes). No Next Tip button on this box.
+# pointer in the top left corner; NT doubles a packet over 6 counts, so the pointer ends at (800, 606). That is the Close button of the second
+# Welcome tip, the one this disk shows on its first desktop check (Setup's own logon showed the first). The click must remove the box.
 [click]
 after = "welcome"
-moves = [[-600, -600], [100, 0], [100, 0], [100, 0], [100, 0], [0, 100], [0, 100], [0, 56]]
+moves = [[-600, -600], [100, 0], [100, 0], [100, 0], [100, 0], [0, 100], [0, 100], [0, 103]]
 
 # the box is gone after the click
 [[differs]]
@@ -28,7 +28,8 @@ re = 'OrigiNT HAL \(IP27\): Hub 0x1c10106d, Bridge 0x4c00206d at widget 8, nasid
 re = 'Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381'
 
 [[marker]]
-re = '1 System Processor \['
+# the stage keeps 8 MiB of the 128 for the text-mode frame the pipe draws, so the kernel counts 120; winmsd's physical total below is the machine's 128 MiB
+re = '1 System Processor \[120 MB Memory\]'
 
 [[marker]]
 re = 'ioc3kbd: keyboard reset replies 00aafa02'
@@ -59,8 +60,49 @@ sha256 = "395b7826dfa144fd467ef764dd1e36fbeb36130690a04df00bcfeb1937749cdf"
 crop = [480, 302, 320, 116]
 sha256 = "54e9ac4a3617d203b62ddc1d7cb05288e8b787cd382e1269156878be158c0890"
 
-# the first-logon Welcome box with its title bar active; identical on the Setup disk's own logon and on the desktop check's
+# the second tip's heading: the title bar's focus and the margin above the box change when the facts batch's console window opens
 [[proof]]
 name = "welcome"
-crop = [397, 326, 486, 62]
-sha256 = "4bfbfae44d0388453cfe629d02d7d68f8d5dbd703a2451bbc4fe9492c1d985b4"
+crop = [412, 390, 316, 40]
+sha256 = "8026a23d4e21942a5e5eb058e5f2db76ae69ae93cf81a163ad624b64ee467253"
+
+# What System Properties and Windows NT Diagnostics showed, as the guest's own text (FACTS.TXT, tools/ntsetup/bench/facts.bat). The facts stage is also
+# what runs the [click] above: boot leaves both out of a check with no [[fact]] table.
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\HARDWARE\DESCRIPTION\System'
+name = "Identifier"
+value = "SGI-IP27"
+
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\HARDWARE\DESCRIPTION\System\CentralProcessor\0'
+name = "Identifier"
+value_re = 'MIPS-R10000'
+
+# NT counts 1 processor, and the 1 processor is under HARDWARE\DESCRIPTION
+[[fact]]
+section = "set"
+re = '^NUMBER_OF_PROCESSORS=1$'
+
+[[fact]]
+keys = 'hkey_local_machine\\hardware\\description\\system\\centralprocessor\\[0-9]+'
+count = 1
+
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+name = "CurrentBuildNumber"
+value = "1381"
+
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+name = "CSDVersion"
+value = 'Service Pack 1'
+
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+name = "CurrentType"
+value_re = '(MIPS )?Uniprocessor Free'
+
+# the 128 MiB the machine has, as winmsd's Memory Report counts it (the kernel's own 4,588 K is a different Total)
+[[fact]]
+section = "winmsd"
+re = 'Physical Memory \(K\)\s+Total: 131,072\s*$'

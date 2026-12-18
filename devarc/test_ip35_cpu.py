@@ -17,6 +17,12 @@ class Ip35CpuTests(unittest.TestCase):
             self.assertEqual(run_qemu.ip35_cpu(machine), "R14000", machine)
 
 
+class AccelTests(unittest.TestCase):
+    def test_icount_takes_single_threaded_tcg_because_qemu_refuses_it_with_mttcg(self):
+        self.assertEqual(run_qemu.ip35prom_accel("-drive if=none,id=d0 -icount shift=3,sleep=off"), "tcg,thread=single")
+        self.assertEqual(run_qemu.ip35prom_accel("-drive if=none,id=d0"), "tcg,thread=multi")
+
+
 class MonitorWaitTests(unittest.TestCase):
     def test_a_qemu_that_quit_ends_the_wait_with_its_status_not_a_refused_connection(self):
         class Dead:

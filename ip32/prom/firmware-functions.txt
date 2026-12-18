@@ -14,3 +14,4 @@
 0x3acd4 0xfc string_table::strtab_delete
 0x3add0 0x12c string_table::strtab_add
 0x442dc 0x178 libc_stdio::console::printf_console
+0xb0ec 0x4c env_commands::private_vector_1

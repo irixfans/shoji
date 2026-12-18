@@ -22,7 +22,7 @@ from test_sifedit import SIF  # noqa: E402
 
 CD = mkoem.Cd(["MIPS/SETUPLDR", "MIPS/I8042PRT.SYS", "MIPS/JAZZG364.SYS", "MIPS/KBDUS.DLL", "MIPS/TXTSETUP.SIF"], SIF)
 VARIANTS = {"setup-16": 16, "setup-32": 32, "setup-server": 8}
-SHARED = ("cmdlines.txt", "manifest.toml", "txtsetup.oem", "inf/kbdport.inf", "inf/opengl.inf")
+SHARED = ("cmdlines.txt", "manifest.toml", "txtsetup.oem", "inf/kbdport.inf", "inf/opengl.inf", "inf/poweroff.inf")
 
 
 def sif(d):

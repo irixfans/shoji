@@ -499,7 +499,8 @@ pub mod ram {
             }
         }
 
-        /// A stack buffer addressed through the accessors above.
+        /// A stack buffer addressed through the accessors above, word-aligned for `lw` and `sw`.
+        #[repr(align(4))]
         pub struct Scratch<const N: usize>([u8; N]);
 
         impl<const N: usize> Scratch<N> {

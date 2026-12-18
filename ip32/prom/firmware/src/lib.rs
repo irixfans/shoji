@@ -95,6 +95,7 @@ pub mod console_input_ring;
 pub mod console_serial_regs;
 pub mod console_serial;
 pub mod console_open;
+pub mod console_mode;
 pub mod console_raw_output;
 pub mod power_on_message;
 pub mod signals;
@@ -141,9 +142,6 @@ pub mod boot_art;
 #[cfg(all(feature = "arcfw", target_arch = "mips"))]
 pub mod arcfw;
 
-// Modules of later stages that rebuilt code calls by name. Each is replaced by its own file as it is rebuilt.
-#[cfg(target_arch = "mips")]
-pub mod later;
 pub mod monitor_commands_regs;
 pub mod monitor_commands;
 

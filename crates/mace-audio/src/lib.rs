@@ -203,12 +203,14 @@ pub struct Audio<B: Bus> {
     /// Frames in blocks given to the chip since the player was created.
     committed: u64,
     volume: (u32, u32),
+    volume2: (u32, u32),
+    input: Input,
 }
 
 impl<B: Bus> Audio<B> {
     /// `bar` is where the audio block is in `io`'s address space (`BASE` for the physical address).
     pub fn new(io: B, bar: u64, blk: Block) -> Self {
-        Audio { io, bar, blk, wp: 0, rp: 0, staged: [0; 4], nstaged: 0, committed: 0, volume: (u32::MAX, u32::MAX) }
+        Audio { io, bar, blk, wp: 0, rp: 0, staged: [0; 4], nstaged: 0, committed: 0, volume: (u32::MAX, u32::MAX), volume2: (u32::MAX, u32::MAX), input: Input::CameraMic }
     }
 
     fn rd(&mut self, r: u64) -> u64 {
@@ -306,10 +308,20 @@ impl<B: Bus> Audio<B> {
     /// Output level, 32-bit per side as the wave driver interface gives it (0xffffffff is full scale): DAC1's analog
     /// gain code, mutes clear. Code 8 is 0 dB (0 is +12 dB, data sheet p. 34), and each step above it is 1.5 dB less up to 63.
     pub fn set_volume(&mut self, left: u32, right: u32) {
-        let code = |v: u32| (8 + ((u32::MAX - v) as u64 * 56 >> 32)) as u16;
-        let kept = self.codec_read(ad::DAC1_OUTPUT) & 0xc0c0;
-        self.codec_write(ad::DAC1_OUTPUT, kept & !ad::OUT_MUTES | code(left) << 8 | code(right));
+        self.set_dac_volume(ad::DAC1_OUTPUT, left, right);
         self.volume = (left, right);
+    }
+
+    /// [`Audio::set_volume`] for DAC2, the rear line out (register 10).
+    pub fn set_volume2(&mut self, left: u32, right: u32) {
+        self.set_dac_volume(ad::DAC2_OUTPUT, left, right);
+        self.volume2 = (left, right);
+    }
+
+    fn set_dac_volume(&mut self, reg: u8, left: u32, right: u32) {
+        let code = |v: u32| (8 + ((u32::MAX - v) as u64 * 56 >> 32)) as u16;
+        let kept = self.codec_read(reg) & 0xc0c0;
+        self.codec_write(reg, kept & !ad::OUT_MUTES | code(left) << 8 | code(right));
     }
 
     /// An output interface's gain codes (0 is +12 dB, 8 is 0 dB, 63 the lowest), keeping the mute bits as they are (IRIX keeps the shadow's
@@ -335,10 +347,19 @@ impl<B: Bus> Audio<B> {
     pub fn set_input(&mut self, input: Input) {
         let code = input.source();
         self.codec_update(ad::ADC_INPUT, ad::ADC_SOURCES, code << 13 | code << 5);
+        self.input = input;
+    }
+
+    pub fn input(&self) -> Input {
+        self.input
     }
 
     pub fn volume(&self) -> (u32, u32) {
         self.volume
+    }
+
+    pub fn volume2(&self) -> (u32, u32) {
+        self.volume2
     }
 
     // ---- capture ring ----

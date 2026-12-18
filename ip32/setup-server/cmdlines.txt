@@ -1,4 +1,5 @@
 [Commands]
 "rundll32 setupapi,InstallHinfSection DefaultInstall 128 .\KBDPORT.INF"
 "rundll32 setupapi,InstallHinfSection DefaultInstall 128 .\OPENGL.INF"
+"rundll32 setupapi,InstallHinfSection DefaultInstall 128 .\POWEROFF.INF"
 "rundll32 setupapi,InstallHinfSection DefaultInstall 128 .\MACESER\OEMSETUP.INF"

@@ -27,7 +27,7 @@ its port is released; `usbohci.sys` should find it again through its connection-
 The poll is `ps2port`'s 15 ms timer. Key repeat and the lock LEDs work as in `usbohci.sys`: repeat in `usbhid`, the LEDs as
 a SET_REPORT sent by the work item.
 
-**Hot-plug, unload.** As `usbohci.sys`: the poll reads each root port's connection-change bit and, every 64 polls, asks the
+**Hot-plug, unload.** As `usbohci.sys`: the poll reads each root port's connection-change bit and, every second by the controller's frame counter (not by poll count, which interrupts raise), asks the
 hubs on the bus; either queues one system work item that rescans. `DriverUnload` is set and runs only when no class driver
 holds a port device open.
 

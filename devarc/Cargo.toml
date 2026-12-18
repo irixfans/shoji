@@ -16,7 +16,7 @@ fuel = ["isp12160"]
 isp12160 = ["dep:qlogic-isp"]
 # With ip35: the Origin 350 (IP53 behind a PIC, the IO9's IOC4 console and ISP12160) instead of the Origin 300.
 pic = ["isp12160", "dep:pic", "dep:ioc4", "dep:kona"]
-# With pic: the keyboard and pointer are the USB card's (SGI-USB-KEYB and SGI-USBM for usbohci.sys), not the IOC4's PS/2 port. The Onyx 350's input is the USB card.
+# With pic or fuel: the keyboard and pointer are the USB controller's (SGI-USB-KEYB and SGI-USBM for usbohci.sys), not the board's PS/2 port. The Onyx 350's input is the USB card.
 usb-input = []
 # The Octane and Octane2 (IP30) on QEMU, little-endian from the reset vector.
 ip30 = ["dep:pciprom", "dep:heart", "dep:mmio"]

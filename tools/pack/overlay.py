@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Lay the rebuilt PROM functions over the user's stock IP27 PROM payload.
 
-    overlay.py [--profile ip27|ip30|ip35|ip24|io6] STOCK.bin ELF FUNCTIONS.txt OUT.bin
+    overlay.py [--profile ip27|ip30|ip35|ip24|io6|ip35baseio] STOCK.bin ELF FUNCTIONS.txt OUT.bin
 
 STOCK.bin is the payload promkit unpacks (`segments/ip27prom.bin`). ELF is the rebuild's output. Each of
 its `.text.fn_<offset>` and `.text.k1.fn_<offset>` sections replaces the stock function of that name: the
@@ -37,6 +37,8 @@ PROFILES = {
     # The base I/O PROM's ELF: one segment loaded at 0xc000000011c00000 with file offsets equal to offsets from there,
     # so functions are replaced in place; it has no free tail (the bytes after the file are its bss) and no sum.
     "io6": dict(tail_end=0, sum_words=None, base=0x11C00000),
+    # The IP35 base I/O monitor's ELF: the same shape as io6's, loaded at 0xc000000013000000.
+    "ip35baseio": dict(tail_end=0, sum_words=None, base=0x13000000),
 }
 TAIL_END = 0xE0000
 LEN_WORD, START_WORD = 0xDD700, 0xDD708

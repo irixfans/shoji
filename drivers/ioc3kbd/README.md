@@ -16,6 +16,18 @@ clock after three characters. Whoever sets the card up must give it BAR0 and a d
 stage does this for an IOC3 card in head E (`devarc/src/ip35.rs`), as a PROM would. It polls both receive paths from a 15 ms timer; no
 interrupt is enabled. At start it resets both devices and prints the replies.
 
+The keyboard's lock LEDs and typematic go through `ps2port`'s `HOST_COMMANDS`: the class driver's settings are sent as 0xed and 0xf3
+with their argument byte, and the keyboard's 0xfa, 0xfe or 0xff is taken off the receive stream. Each byte goes out as IRIX's
+`pckm_sendok` and `pckm_pollcmd` send one: the port's control bit (bit 0 keyboard, 1 mouse) is read up to 250 times 50 us apart until it is
+clear, then the transmit register is written. A bit still set after that sends nothing (IRIX writes anyway; what the chip does with a
+write then is unknown), and the command's own resends cover the lost byte. The mouse is not asked for its wheel (`MOUSE_WHEEL` false):
+with it asked, the model's pointer moved once and then stopped, and no source covers four-byte packets through the IOC3's receive
+slots.
+
+The checks read what QEMU's PS/2 keyboard was given (`ps2_set_ledstate` and `ps2_write_keyboard` traces). The `[keys]` table of
+`origin200-prom-desktop` and `octane-desktop` toggles Caps Lock twice at the desktop, and the keyboard must be given LED state 4 and then 0.
+NT sets the typematic rate itself at start-up (0xf3 and 0x20: 30 a second, 500 ms), so the same traces must show that pair after the enable.
+
 The Origin 300 puts its IOC3 on bus 1, but its IO-8 board has no PS/2 ports: alone, the driver finds that chip and nothing
 answers (reset replies `00000000`, not the Origin 200's `00aafa02`; the notebook's 2026-11-24 entry, observed on the model).
 With a Cad Duo in head E (PCI bus 0) the driver passes over the IO-8's chip and takes the card's, and the replies are
@@ -34,7 +46,7 @@ Sources: the IOC3 register layout in the chips reverse-engineering repository's 
 the Origin design's section 5.2; the commit is not pinned here); Linux's `ioc3` driver for the PS/2 block. The QEMU model
 is the test bench, not a source.
 
-Unsure: the PS/2 block on a real IOC3 has not been driven; the Origin 2000 keyboard path is the model's wiring of the IO6G,
+Unsure: the control bits 0 and 1 are a transmit-busy flag only by the name `pckm_sendok` (inferred); the PS/2 block on a real IOC3 has not been driven; the Origin 2000 keyboard path is the model's wiring of the IO6G,
 not a board that was seen; a Cad Duo in an Origin 300 riser slot is the model's wiring too (its interrupt is INTB by
 inference, and the driver polls); the probe's 100 ms wait is not tuned to real keyboard reset times.
 

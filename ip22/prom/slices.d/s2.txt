@@ -42,3 +42,6 @@ Hybrid 12 (313 functions: work package l, 34 more)
   s2-hyb12-a, s2-hyb12-b  1,008,903 records, 229,086,614 instructions, trace sha256 d07fe73cddc398b6... : byte for byte identical; against stock 45,320 requests, 51,075 RAM stores and 362 console bytes identical.
                     Rebuilt: 135 of slice 1 and 176 of the 258, so 82 of slice 2's 393 functions are still SGI's bytes (43,328 bytes; spec-ip24prom-l.md). The stock capture was made again on the same iris and is unchanged
                     (5081dbcb..., 1,008,202 records). The image is SGI's bytes with 313 functions replaced (50,632 of SGI's bytes cleared, 50,232 written), sha256 d20768a3832393521302779f.... Captured with --limit 30000000.
+
+Package q (527 functions: the last 43 of the 258, so every function slice 2 runs is rebuilt)
+                    Checked by the differential harness only (688 scenarios identical, spec-ip24prom-q.md); the 43 are SGI's instructions in assembly and the overlay writes their ranges byte for byte as stock (112,812 bytes cleared, 112,260 written over 527 functions). No iris capture of this hybrid was made.

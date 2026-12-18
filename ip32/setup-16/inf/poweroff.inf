@@ -1,0 +1,9 @@
+; Shut Down powers the machine off through the HAL instead of stopping at "safe to turn off". Run from cmdlines.txt.
+[Version]
+Signature = "$Windows NT$"
+
+[DefaultInstall]
+AddReg = Poweroff.AddReg
+
+[Poweroff.AddReg]
+HKLM,"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon","PowerdownAfterShutdown",0,"1"

@@ -1,0 +1,50 @@
+name = "origin300-var"
+about = """Origin 300 (QEMU origin300), reached through SGI's stock IP35 PROM 6.210 and the chain loader as in origin300-prom-desktop, on the disk origin300-usb-setup made and kept: a boot variable NT sets is still set after the node restarts. The first boot logs on, and a Run value starts `OSTYPE.BAT`, which runs `os_type.exe var COUNTDOWN 7 /y` (tools/os-type-nt, a Win32 console program): it sets COUNTDOWN through the kernel's system-environment call, reads it back and restarts NT. The HAL keeps the variable in the stage's page in RAM and, for the two names the stage keeps (COUNTDOWN and FWSEARCHPATH), has the stage's service write it to NT's log in the last two 64 KiB sectors of the boot flash's position 0 (arcfw flashlog, nodeflash log). The restart replays the flash word little-endian, the boot block's stub copies the stage back from the flash tail and the stage empties its page at every start, so the variable can come back only from the flash: the stage prints `flash log: COUNTDOWN=7` and the second logon's batch file reads it through the HAL (`os_type.exe var COUNTDOWN`). This is a node restart, not a power cycle: what the model cannot show is the flash holding the bytes with no power. The log's placement is inferred (the fitted part's sector map is unknown) and the lane a little-endian CPU writes through is QEMU's reading. The Origin 200 has no pair of sectors to give the log (FW-X05). No screens: the run's keys wait for the gates of origin300-prom-desktop."""
+run = "IP35PROM_PAYLOAD=.../ip35prom.payload.bin QEMU=.../qemu-system-mips64 tools/bootcheck/boot origin300-var"
+
+[[marker]]
+re = 'shim: sector 0 rewritten with the dual-order block and the stub; the mode word is still big-endian'
+
+[[marker]]
+re = 'shim: record and layer written to the flash tail'
+
+[[marker]]
+re = 'shim: mode word bit 15 cleared'
+
+[[marker]]
+re = 'entered from the boot block: record for IP35'
+
+[[marker]]
+re = 'board Origin 300 \(IP35\), CPU R14000, RAM 256 MiB'
+
+[[marker]]
+re = 'Sindows HAL \(IP35\): Bedrock 0x2c11006c, XBridge 0x2d002049 at widget 14, nasid 0, cpu A, Count [0-9]+ Hz'
+
+[[marker]]
+re = 'Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381'
+
+# NT's restart brings the stage up again, which reads the variable back from the flash log
+[[marker]]
+re = 'entered from the boot block: record for IP35'
+
+[[marker]]
+re = 'flash log: COUNTDOWN=7'
+
+[[marker]]
+re = 'Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381'
+
+# what os_type.exe printed, from D:\OSTYPE.LOG: the first logon sets COUNTDOWN, reads it back and restarts; the second logon reads it
+[[blob]]
+name = "ostype"
+re = 'var COUNTDOWN set 7, status 00000000\s+var COUNTDOWN reads back 7\s+restarting\s+var COUNTDOWN is 7\s*$'
+
+# the Setup disk's screen is 640 x 480 (stock vga.sys); origin300-prom-desktop's crops are for 800 x 600. The Begin Logon box starts here and
+# moves about the screen after a few idle seconds, so its crop only matches early.
+[begin_logon]
+crop = [156, 119, 326, 120]
+sha256 = "9e7993d8252ef341597f453c0ce42de6421745402bddebb84ce5b4916706c648"
+
+[[screen]]
+shot = "logon-dialog"
+crop = [130, 90, 380, 60]
+sha256 = "6e7baa411bfcb8deae1b2b4a5ecd11647b9260401bec3e88a8d2f2246f4c9985"

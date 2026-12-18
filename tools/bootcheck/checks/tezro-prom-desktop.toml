@@ -53,8 +53,9 @@ re = 'Sindows HAL \(IP35\): Bedrock 0x[0-9a-f]+, PIC 0x3d102049 at widget 15, na
 [[marker]]
 re = 'Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381'
 
+# NT's own count: the stage keeps one 256 MiB bank because its read of the PROM's larger size gets no answer (the model has 4 GiB)
 [[marker]]
-re = '1 System Processor \['
+re = '1 System Processor \[256 MB Memory\]'
 
 [[marker]]
 re = 'ioc4kbd: keyboard reset replies 00aafa02'

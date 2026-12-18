@@ -323,6 +323,38 @@ pub fn root_changed<H: HostController>(hc: &mut H) -> bool {
     (1..=hc.root_ports()).any(|p| hc.root_port_status(p).connect_change)
 }
 
+/// Milliseconds counted from a controller's frame counter (one frame per millisecond, wrapping at 65536),
+/// so a poll that also runs on interrupts still measures time, not how often it ran.
+#[derive(Clone, Copy, Debug)]
+pub struct Stopwatch {
+    last: Option<u16>,
+    ms: u32,
+}
+
+impl Stopwatch {
+    pub const fn new() -> Stopwatch {
+        Stopwatch { last: None, ms: 0 }
+    }
+
+    /// Adds the frames since the previous call and returns the milliseconds counted since the last restart.
+    pub fn advance(&mut self, frame: u16) -> u32 {
+        self.ms = self.ms.saturating_add(frame.wrapping_sub(self.last.unwrap_or(frame)) as u32);
+        self.last = Some(frame);
+        self.ms
+    }
+
+    /// Starts again from zero at the next call, so time spent in between (a blocking rescan) is not counted.
+    pub fn restart(&mut self) {
+        *self = Stopwatch::new();
+    }
+}
+
+impl Default for Stopwatch {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 /// A connection counts once it has held for 100 ms (USB 2.0 section 7.1.7.3).
 fn debounce<H: HostController>(hc: &mut H, port: u8) -> bool {
     let mut stable = 0;

@@ -36,6 +36,7 @@ mod irix {
     pub fn entry() -> u32 {
         0
     }
+    pub fn load_log(_: &mut arcfw::env::Env) {}
 }
 
 /// Whether NT has called the way back to IRIX (the panic handler halts silently then).
@@ -243,8 +244,10 @@ const IOC3_PIN: u32 = 0;
 /// Where the stage puts the IO-8's IOC3's BAR0 on head F.
 const IOC3_BAR0: u32 = 0x1000_0000;
 /// The controller, keyboard and pointer identifiers of the board's own PS/2 chip, mapped by the `[[driver]]` table of its `ip35/setup-*`
-/// directory: the Fuel's IOC3 and the PIC boards' IOC4. The Origin 300 has none on board.
-const ONBOARD_PS2: Option<(&str, &str, &str)> = if cfg!(feature = "pic") && !cfg!(feature = "usb-input") {
+/// directory: the Fuel's IOC3 and the PIC boards' IOC4, none with `usb-input`. The Origin 300 has none on board.
+const ONBOARD_PS2: Option<(&str, &str, &str)> = if cfg!(feature = "usb-input") {
+    None
+} else if cfg!(feature = "pic") {
     Some(("IOC4-PS2", "SGI-IOC4-KEYB", "SGI-IOC4M"))
 } else if cfg!(feature = "fuel") {
     Some(("IOC3-PS2", "SGI-IOC3-KEYB", "SGI-IOC3M"))
@@ -1431,6 +1434,7 @@ fn boot() -> ! {
     // the environment lives in RAM, and in the page NT's HAL reads: the IP35 PROM keeps its own in boot flash, in a layout nobody has read
     let (ci, co) = ("multi(0)key(0)keyboard(0)console(0)", "multi(0)video(0)monitor(0)console(0)");
     store().load(&mut st.env);
+    irix::load_log(&mut st.env);
     // the Origin 300's IO-8 one-wire part is unknown, so its address comes from the L1's board record only
     #[cfg(not(feature = "pic"))]
     publish_station_address(&mut st.env);

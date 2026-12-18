@@ -1,6 +1,143 @@
 name = "origin300-serial"
-about = """Refused by tools/bootcheck/boot until it has what it needs: a way to attach a host peer to the IOC3's port B: only the IOC4's UART 1 is known to be a chardev here (DEVARC_SERIAL_B), and whether QEMU's origin300 offers one for the IOC3 is unknown. It would check a pattern file over COM1 under ioc3ser.sys with a host peer, as origin350-serial does for the IOC4. No run exists, and the marker below is the board's own line from the stage, kept so the file has a shape."""
-run = "tools/bootcheck/boot origin300-serial"
+about = """Boots the disk origin300-usb-setup made and kept, as Setup left it, through SGI's stock IP35 PROM 6.210 and the chain loader, as origin300-prom-desktop: Origin 300 (QEMU origin300, two processors, 512 MiB), the IO-8's USB keyboard under usbohci.sys, QEMU's Cirrus card in head E (the stock vga.sys drives it at 640 by 480). Setup also installed ioc3ser.sys beside stock Serial, and its COM1 is the IOC3's port B, which QEMU's origin300 gives as the third -serial line (after the L1 and port A), here a host socket. The run puts the 4 KiB pattern file and SERIAL.BAT on D: and the bench INF's Run value starts the batch after logon: NT's own mode and copy move the pattern to the host at 9600 and at 115200 baud, the host sends it back at each rate, NT stores it, and fc says each copy is identical to the original. Port A stays the HAL's console. The model does not pace its transmitter, so the rate is shown by the divisor writes in the QEMU trace, not by the transfer time. The screens are the 640 by 480 ones the Setup disk's stock vga.sys draws: the Begin Logon box matches origin2000-serial's crop on this machine's own run. A first run reached the desktop and NT's copy ended, but the host log was empty because serialtest's peer had resolved the socket path past the 108-byte limit (fixed); the rerun stopped with STOP 0xA in NT's image-mapping race (D-0040) and is not retried until that is fixed. No verdict."""
+run = "IP35PROM_PAYLOAD=.../ip35prom.payload.bin QEMU=.../qemu-system-mips64 tools/bootcheck/boot origin300-serial"
+
+[[marker]]
+re = 'shim: sector 0 rewritten with the dual-order block and the stub; the mode word is still big-endian'
+
+[[marker]]
+re = 'shim: record and layer written to the flash tail'
+
+[[marker]]
+re = 'shim: mode word bit 15 cleared'
+
+[[marker]]
+re = 'entered from the boot block: record for IP35'
+
+[[marker]]
+re = 'RAM 256 MiB from the PROM.s memory configuration \(its top answers\)'
 
 [[marker]]
 re = 'board Origin 300 \(IP35\), CPU R14000, RAM 256 MiB'
+
+[[marker]]
+re = 'Sindows HAL \(IP35\): Bedrock 0x2c11006c, XBridge 0x2d002049 at widget 14, nasid 0, cpu A, Count [0-9]+ Hz'
+
+[[marker]]
+re = 'Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381'
+
+[[marker]]
+re = '2 System Processors \[[^]]*\] MultiProcessor Kernel'
+
+[[marker]]
+re = 'ioc3ser: IOC3 at bus address [0-9a-f]{8}'
+
+[[marker]]
+re = 'ioc3ser: loopback at 9600 bytes ok 00000100'
+
+[[marker]]
+re = 'ioc3ser: loopback at 115200 bytes ok 00000100'
+
+[[marker]]
+re = "ioc3ser: COM1 is the IOC3's port B"
+
+[[marker]]
+re = 'usbohci: controller at bus address 10100000'
+
+[[marker]]
+re = 'usbohci: root hub ports 00000002'
+
+[[marker]]
+re = 'usbohci: devices on the bus 00000003'
+
+[[marker]]
+re = 'usbohci: device vendor/product 06270001'
+
+[[marker]]
+re = 'usbohci: HID boot interfaces 00000002'
+
+[[marker]]
+re = 'usbohci: ready'
+
+# the Logon Information dialog, after Ctrl+Alt+Delete: title bar, prompt and user name (the password caret blinks)
+[[screen]]
+shot = "logon-dialog"
+crop = [128, 90, 385, 100]
+sha256 = "3c5d8361c289191c686795e315b61c2d53501e453d8e06947f1aaeb6be94da9c"
+
+# the taskbar's Start button, drawn once the blank Administrator password has been accepted and the shell is up
+[[screen]]
+shot = "desktop"
+crop = [0, 452, 58, 28]
+sha256 = "1c52c4c0c3e44327f5daafacf1457892ed2164d3d9040bec8109c771360df930"
+
+# the Begin Logon box, up before Ctrl+Alt+Delete: the run waits for it
+[begin_logon]
+crop = [160, 125, 320, 110]
+sha256 = "e3c5d1fc2b670a651b33f8b6cd7041f5a32e4f2f22df46966f1d7b4d4926e721"
+
+# what the guest wrote to COM1, as the host's socket saw it: the pattern copied at 9600 baud, then at 115200, the marker that tells
+# the host NT is reading, the pattern NT stored from the host's 9600 copy sent back, the next marker, the 115200 copy, and last
+# fc's verdicts and dir. Those print as NT words them, so they come last and are matched loosely: no offset depends on them.
+# Each 4096-byte hash is of the pattern alone, not of the 64 KiB padded file the host sends: copy stops at the Ctrl-Z.
+[[blob]]
+name = "com1"
+offset = 0
+length = 4096
+sha256 = "2b562d24a11cbf6f3cf5bd6b6cb7cfff13bb3a8f321c601b83c5301c63036582"
+
+[[blob]]
+name = "com1"
+offset = 4096
+length = 4096
+sha256 = "2b562d24a11cbf6f3cf5bd6b6cb7cfff13bb3a8f321c601b83c5301c63036582"
+
+[[blob]]
+name = "com1"
+offset = 8192
+re = '^rxreadya\r\n'
+
+[[blob]]
+name = "com1"
+offset = 8202
+length = 4096
+sha256 = "2b562d24a11cbf6f3cf5bd6b6cb7cfff13bb3a8f321c601b83c5301c63036582"
+
+[[blob]]
+name = "com1"
+offset = 12298
+re = '^rxreadyb\r\n'
+
+[[blob]]
+name = "com1"
+offset = 12308
+length = 4096
+sha256 = "2b562d24a11cbf6f3cf5bd6b6cb7cfff13bb3a8f321c601b83c5301c63036582"
+
+[[blob]]
+name = "com1"
+offset = 16404
+re = '(?is)no differences encountered.*no differences encountered'
+
+[[blob]]
+name = "com1"
+offset = 16404
+re = '(?i)4,096 rx9600\.bin'
+
+[[blob]]
+name = "com1"
+offset = 16404
+re = '(?i)4,096 rx115200\.bin'
+
+# the divisors the driver wrote to port B (the IOC3's UART clock 460800 / 9600 = 48 (0x30), 460800 / 115200 = 4) and the pre-divider 6
+[[blob]]
+name = "trace"
+re = 'serial B reg 0 <- 0x30'
+
+[[blob]]
+name = "trace"
+re = 'serial B reg 0 <- 0x04'
+
+[[blob]]
+name = "trace"
+re = 'serial B reg 7 <- 0x06'

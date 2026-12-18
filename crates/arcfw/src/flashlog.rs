@@ -8,6 +8,14 @@ pub const VERSION: u32 = 1;
 pub const FIRST: u32 = 0x100;
 pub const MAX_KEY: usize = 15;
 pub const MAX_VALUE: usize = 127;
+/// The variables NT sets that the Origin 300's stage keeps from one boot to the next. The stage derives the boot paths from the disk
+/// at every start and sets `LASTKNOWNGOOD` and `LOADIDENTIFIER` itself, so a kept copy of those would never be read.
+pub const LOGGED: [&[u8]; 2] = [b"COUNTDOWN", b"FWSEARCHPATH"];
+
+pub fn is_logged(name: &[u8]) -> bool {
+    LOGGED.iter().any(|n| n.eq_ignore_ascii_case(name))
+}
+
 const ERASED: u8 = 0xff;
 const VALID: u8 = 0x80;
 
@@ -19,7 +27,7 @@ pub trait LogFlash {
     fn erase(&mut self, off: u32) -> bool;
 }
 
-/// The two sectors' flash offsets and their size.
+/// The two sectors' flash offsets and their size. The log starts only in a pair that reads erased.
 #[derive(Clone, Copy, Debug)]
 pub struct Geometry {
     pub sectors: [u32; 2],
@@ -157,6 +165,12 @@ impl<F: LogFlash> FlashLog<F> {
         self.put(dst + to, name, value) && self.header(dst, seq.wrapping_add(1))
     }
 
+    /// Both sectors hold nothing: a pair with other bytes in it is not ours to erase.
+    fn blank(&mut self) -> bool {
+        let ([a, b], n) = (self.g.sectors, self.g.size);
+        self.erased(a, n) && self.erased(b, n)
+    }
+
     /// A blank log (neither header there) gets a first header in sector 0.
     fn format(&mut self) -> bool {
         let [a, b] = self.g.sectors;
@@ -171,7 +185,7 @@ impl<F: LogFlash> FlashLog<F> {
         }
         let i = match self.active() {
             Some(i) => i,
-            None if self.format() => 0,
+            None if self.blank() && self.format() => 0,
             None => return false,
         };
         let base = self.g.sectors[i];
@@ -331,6 +345,22 @@ mod tests {
         assert!(l.set(b"COUNTDOWN", b"10"));
         assert_eq!(&l.f.mem[(2 * SIZE) as usize + 0x10..][..4], b"NTVL");
         assert_eq!(all(&mut l), vec![pair("COUNTDOWN", "10")]);
+    }
+
+    #[test]
+    fn only_the_names_the_stage_keeps_are_logged_under_any_spelling() {
+        assert!(is_logged(b"countdown") && is_logged(b"FWSEARCHPATH"));
+        assert!(!is_logged(b"OSMODE") && !is_logged(b"LASTKNOWNGOOD") && !is_logged(b"OSLOADER"));
+    }
+
+    #[test]
+    fn a_pair_that_holds_other_bytes_is_never_erased() {
+        let mut sim = Sim::new();
+        sim.mem[(3 * SIZE) as usize + 0x200] = 0x42;
+        let mut l = log(sim);
+        assert!(!l.set(b"COUNTDOWN", b"10"));
+        assert_eq!(l.f.erases, 0);
+        assert_eq!(l.f.mem[(3 * SIZE) as usize + 0x200], 0x42);
     }
 
     #[test]

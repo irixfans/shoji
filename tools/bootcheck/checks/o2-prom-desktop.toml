@@ -29,13 +29,15 @@ re = 'scsi\(0\) target 1: '
 re = 'arcfw: executing scsi\(0\)disk\(1\)rdisk\(0\)partition\(1\)\\os\\winnt40\\osloader\.exe'
 
 [[marker]]
-re = 'Windo2 HAL \(IP32\): CRIME id 0x[0-9a-f]+, MACE rev 0x[0-9a-f]+, Count [0-9]+ Hz'
-
-[[marker]]
 re = 'Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381'
 
+# the kernel's own count of the O2's 1 GiB: 1015 MB seen, the PROM's layer keeps 9 MiB back (119 of 128 MiB before the banks above 256 MiB were handed over)
 [[marker]]
-re = '1 System Processor \['
+re = '1 System Processor \[1015 MB Memory\]'
+
+# the driver's own line when the mouse answered the wheel handshake (sample rates 200, 100, 80, then Get Device ID 3): the pointer test above then runs on four-byte packets
+[[marker]]
+re = 'macekbd: mouse has a wheel'
 
 [[marker]]
 re = 'macekbd: ready'
@@ -60,12 +62,12 @@ sha256 = "9dd29190eb2986ca434ebd28df85dc8e0c327ed38a2745f28c71b8a2c5619624"
 crop = [575, 303, 225, 112]
 sha256 = "01c86b8cf3e3c41ff3612f57f5ce94de13a7dd500a247f2d297c819948d32fe0"
 
-# first-logon Welcome box with its title bar active
-# measured at 1280 x 1024 on a Setup-made disk by this check (its gate matched)
+# first-logon Welcome box, its heading: the title bar is left out because the facts batch takes the focus from the box
+# measured at 1280 x 1024 on a Setup-made disk by o2-prom-desktop and o2-r10000-prom-desktop (the same hash on both)
 [[proof]]
 name = "welcome"
-crop = [397, 361, 486, 62]
-sha256 = "e4c8f4563bf2df26b0a473b92f2c7ba4cd17211eb37ab64464a24781b6dda317"
+crop = [412, 390, 316, 34]
+sha256 = "4364c074cd87d37b1234fb83ceaf4796f5d795fd327668a7c45b00c6abc4792a"
 
 # What System Properties and Windows NT Diagnostics showed, as the guest's own text (FACTS.TXT, tools/ntsetup/bench/facts.bat).
 # The machine's identifier
@@ -90,6 +92,11 @@ re = '^NUMBER_OF_PROCESSORS=1$'
 keys = 'hkey_local_machine\\hardware\\description\\system\\centralprocessor\\[0-9]+'
 count = 1
 
+# the HAL's own registration: the key it creates for its name and resources
+[[fact]]
+keys = 'hkey_local_machine\\hardware\\resourcemap\\hardware abstraction layer\\windo2 hal \(ip32\)'
+count = 1
+
 # the build, the service pack and the kernel type
 [[fact]]
 key = 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
@@ -105,3 +112,8 @@ value = 'Service Pack 1'
 key = 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
 name = "CurrentType"
 value_re = '(MIPS )?Uniprocessor Free'
+
+# NT's physical memory total, as winmsd's Memory Report reads it (System Properties drew the same number as "RAM"); a 128 MiB O2 reads 131,072
+[[fact]]
+section = "winmsd"
+re = '^Physical Memory \(K\)\n   Total: 1,048,576$'

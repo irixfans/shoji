@@ -1,0 +1,57 @@
+name = "fuel-audio-setup"
+about = """NT 4.0 Workstation installed by Setup itself on the Fuel as fuel-setup does it (ip35/setup-fuel-audio, QEMU fuel, one processor, the CD and the disk behind the board's own ISP12160 under ql12160.sys, a bench VGA card as the display), with a DM8 option board (QEMU's sgi-dm8, PCI 1412:1724) in head E device 1, through the devarc stage. The answer set is fuel-setup's plus ice1724.sys and ice1724.dll, which the first-boot command list installs under their own service and DLL names by drivers/ice1724/unattend.inf (the Multimedia applet's Add button would leave the same registry and files), as tezro-audio-up-setup installs them on the Tezro. The guest restarts twice and the installed system is logged on, by the autologon INF in the OEM tree, to the desktop; the installed system's boot shows ice1724.sys finding the card. fuel-audio boots the disk this check keeps. Separate from fuel-setup so that the other Fuel checks boot a disk with no audio driver. Not yet run: no guest has booted this answer file. The desktop crop is fuel-setup's, and there is no facts stage. A pass would show the stage, the HAL and the model agreeing, not what the hardware does."""
+run = "tools/bootcheck/boot fuel-audio-setup"
+
+# NoWaitAfterGuiMode and the autologon INF in the OEM tree take every key the install needs: the key log must show none
+[install]
+keys = 0
+
+[[marker]]
+re = 'board Fuel \(IP34\), CPU R14000, RAM 256 MiB'
+
+[[marker]]
+re = 'no NT system on disk: running Setup from the CD'
+
+[[marker]]
+re = 'executing scsi\(0\)cdrom\(4\)fdisk\(0\)\\mips\\setupldr'
+
+# the OEM HAL, named by the answer file's ComputerType
+[[marker]]
+re = 'Setup is loading files \(SGI Fuel \(IP34\)\)'
+
+# text mode's kernel
+[[marker]]
+re = 'Sindows HAL \(IP35\): Bedrock 0x2c11006c, XBridge 0x2d002049 at widget 14, nasid 0, cpu A, Count [0-9]+ Hz'
+
+# after text mode's restart: the boot variables Setup wrote lead to the osloader it installed (GUI mode)
+[[marker]]
+re = 'executing scsi\(0\)disk\(1\)rdisk\(0\)partition\(1\)\\os\\winnt40\\osloader\.exe'
+
+[[marker]]
+re = 'Sindows HAL \(IP35\)'
+
+# after GUI mode's restart: the installed system
+[[marker]]
+re = 'executing scsi\(0\)disk\(1\)rdisk\(0\)partition\(1\)\\os\\winnt40\\osloader\.exe'
+
+[[marker]]
+re = 'Sindows HAL \(IP35\)'
+
+[[marker]]
+re = '1 System Processor \['
+
+# ice1724.sys found the card in head E on the installed system's boot, before the keyboard driver
+[[marker]]
+re = 'ice1724: ICE1724 on PCI bus 00000000'
+
+[[marker]]
+re = 'ice1724: ready'
+
+[[marker]]
+re = 'ioc3kbd: ready'
+
+# the taskbar's Start button, drawn once the shell is up
+[[screen]]
+shot = "desktop"
+crop = [0, 452, 58, 28]
+sha256 = "1c52c4c0c3e44327f5daafacf1457892ed2164d3d9040bec8109c771360df930"

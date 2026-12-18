@@ -315,6 +315,16 @@ impl<M: ByteMem> Ip27Nvram<M> {
         self.m.wr(SUM, c);
     }
 
+    /// Stores one byte and moves the checksum by the change, as the PROM's own writers do. A store that was not valid stays so.
+    pub fn store_byte(&mut self, off: u32, v: u8) {
+        let old = self.m.rd(off);
+        self.m.wr(off, v);
+        if (REV..END).contains(&off) && off != SUM && off != RESTART {
+            let sum = self.m.rd(SUM) ^ rotl8(old ^ v, END - off);
+            self.m.wr(SUM, sum);
+        }
+    }
+
     fn native(name: &[u8]) -> Option<&'static Row> {
         ROWS.iter().find(|r| r.name.as_bytes().eq_ignore_ascii_case(name))
     }
@@ -628,6 +638,20 @@ mod tests {
         n.load(&mut back);
         assert_eq!(back.get(b"OSLOADER"), Some(&b"scsi(0)disk(1)rdisk(0)partition(1)\\os\\winnt40\\osloader.exe"[..]));
         assert_eq!(back.get(b"autoload"), Some(&b"Yes"[..]));
+    }
+
+    #[test]
+    fn a_stored_byte_moves_the_checksum_as_the_full_loop_does() {
+        let mut n = nv();
+        n.reinit();
+        for (off, v) in [(0x3883, 2), (0x0f, 0x5a), (0x7fd0, 1), (0x7fd1, 9), (SUM, 7), (RESTART, 3)] {
+            n.store_byte(off, v);
+            assert_eq!(n.m.0[off as usize], v);
+            if off == SUM {
+                n.m.0[SUM as usize] = n.checksum();
+            }
+            assert!(n.valid(), "after {off:#x}");
+        }
     }
 
     #[test]

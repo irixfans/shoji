@@ -18,7 +18,7 @@ DIRS = sorted(p.parent for p in HERE.glob("setup*/manifest.toml"))
 # the display each directory installs, by the identifier its tree node reports ("" for the VGA fixture, which stock vga.sys serves)
 DISPLAYS = {
     **{d: ("rad4", "SGI-RAD4", "rad4disp.dll") for d in ("setup-rad4", "setup-rad4-server", "setup-rad4km", "setup-rad4km-server", "setup-rad4km-mp", "setup-rad4km-mp-server")},
-    "setup-onyx2": ("kona", "SGI-KONA", "kona.dll"),
+    **{d: ("kona", "SGI-KONA", "kona.dll") for d in ("setup-onyx2", "setup-onyx2-server")},
     "setup-impact": ("mgras", "SGI-MGRAS", "mgras.dll"),
 }
 
@@ -157,6 +157,35 @@ class Variants(unittest.TestCase):
     def test_every_set_has_the_drivers_disk_label(self):
         for d in DIRS:
             self.assertIn('d1 = "SGI Windows NT Drivers", \\origint.tag', (d / "txtsetup.oem").read_text(), d.name)
+
+    def test_an_autologon_names_the_domain_the_answer_file_gives_the_computer(self):
+        # a stand-alone computer's accounts live in the domain of its own name, so another DefaultDomainName logs nothing on
+        for d in DIRS:
+            inf = d / "inf/autologn.inf"
+            if inf.exists():
+                name = re.search(r"^ComputerName = (\S+)", (d / "winnt.sif").read_text(), re.M).group(1)
+                self.assertIn(f'"DefaultDomainName",0,"{name}"', inf.read_text(), d.name)
+
+
+class Onyx2Server(unittest.TestCase):
+    def lines(self, name, file):
+        return {l for l in (HERE / name / file).read_text().splitlines() if l and not l.startswith(";")}
+
+    def test_it_installs_what_the_onyx2_workstation_set_installs(self):
+        for f in ("manifest.toml", "txtsetup.oem", "cmdlines.txt", "inf/kbdport.inf"):
+            self.assertEqual((HERE / "setup-onyx2-server" / f).read_text(), (HERE / "setup-onyx2" / f).read_text(), f)
+
+    def test_its_answer_file_adds_only_the_server_keys(self):
+        ws, srv = self.lines("setup-onyx2", "winnt.sif"), self.lines("setup-onyx2-server", "winnt.sif")
+        self.assertEqual(ws - srv, {"ComputerName = PROBE"})
+        self.assertEqual(srv - ws, {"ComputerName = PROBESRV", "[LicenseFilePrintData]", "AutoMode = PerServer", "AutoUsers = 10", "AdvServerType = SERVERNT"})
+
+    def test_it_checks_a_server_installation_besides_what_the_workstation_set_checks(self):
+        ws = tomllib.loads((HERE / "setup-onyx2/installed.toml").read_text())
+        srv = tomllib.loads((HERE / "setup-onyx2-server/installed.toml").read_text())
+        product = {"hive": "system", "key": "\\ControlSet001\\Control\\ProductOptions", "name": "ProductType", "expect": "ServerNT"}
+        self.assertEqual(srv.pop("value"), ws.pop("value") + [product])
+        self.assertEqual(srv, ws)
 
 
 if __name__ == "__main__":

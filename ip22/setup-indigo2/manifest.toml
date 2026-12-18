@@ -88,3 +88,8 @@ installed = ["D:/WINNT/system32/drivers/seeq8003.sys"]
 [[file]]
 dest = "$OEM$/WELCOME.INF"
 source = "inf/welcome.inf"
+
+# The HAL powers the machine off (IOC front-panel power bit); Winlogon calls it for Shut down only with PowerdownAfterShutdown set.
+[[file]]
+dest = "$OEM$/POWEROFF.INF"
+source = "inf/poweroff.inf"

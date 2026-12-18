@@ -3381,7 +3381,7 @@
      "entry": "0x8100b0ec",
      "end": "0x8100b138",
      "name": "private_vector_1",
-     "role": "Private vector 1 target (role not established).",
+     "role": "Private vector 1: copies up to 324 bytes of the default variable table to the caller and returns the bytes left out.",
      "executed": false
     },
     {
@@ -10603,16 +10603,30 @@
     },
     {
      "entry": "0x8104100c",
+     "end": "0x81041014",
+     "name": "caller_return_address",
+     "role": "Returns its own return address; no caller.",
+     "executed": false
+    },
+    {
+     "entry": "0x81041014",
      "end": "0x8104101c",
-     "name": "unlisted_return_stub_04100c",
-     "role": "Code block Ghidra did not list as a function: return stub of 16 bytes.",
+     "name": "caller_stack_pointer",
+     "role": "Returns the stack pointer; no caller.",
      "executed": false
     },
     {
      "entry": "0x81041028",
+     "end": "0x8104103c",
+     "name": "break_quiet",
+     "role": "Raises a break exception, code 1, with the address of the text quiet in a0; no caller.",
+     "executed": false
+    },
+    {
+     "entry": "0x8104103c",
      "end": "0x81041050",
-     "name": "unlisted_code_041028",
-     "role": "Code block Ghidra did not list as a function (starts lui a0,0x8106, 40 bytes); attached to this module by address.",
+     "name": "unlisted_code_04103c",
+     "role": "Swaps its first two arguments and calls memmove without saving the return address, so it returns to itself; no caller, not rebuilt.",
      "executed": false
     }
    ],

@@ -10,7 +10,7 @@ use core::panic::PanicInfo;
 use core::ptr::{addr_of_mut, null_mut};
 
 use crime::nt_io::Window;
-use mace_audio::{Audio, Block, Bus, Format, InitError, Player, Recorder, SHARED_ALIGN, SHARED_BYTES, WINDOW};
+use mace_audio::{Audio, Block, Bus, Format, InitError, Input, Player, Recorder, SHARED_ALIGN, SHARED_BYTES, WINDOW};
 use mmio::Io;
 use ntglue::*;
 
@@ -45,6 +45,12 @@ const GET_STATE: u32 = ctl(5, WRITE);
 const GET_POSITION: u32 = ctl(6, WRITE);
 const SET_VOLUME: u32 = ctl(7, READ);
 const GET_VOLUME: u32 = ctl(8, READ);
+/// This driver's own codes (function numbers from 0x800, which `ntddsnd.h` leaves to drivers; `sgiaudio` has the same four): DAC2's volume on the
+/// wave-out device, and the recording input on the wave-in device as 0 for the line input and 1 for the microphone.
+const SET_VOLUME2: u32 = ctl(0x800, READ);
+const GET_VOLUME2: u32 = ctl(0x801, READ);
+const SET_SOURCE: u32 = ctl(0x802, READ);
+const GET_SOURCE: u32 = ctl(0x803, READ);
 
 const WAVE_DD_STOP: u32 = 1;
 const WAVE_DD_PLAY: u32 = 2;
@@ -407,6 +413,21 @@ unsafe fn control_in(irp: *mut c_void) -> NtStatus {
             }
             _ => finish(irp, INVALID_DEVICE_REQUEST, 0, 0),
         },
+        SET_SOURCE => match word() {
+            Some(0) => {
+                locked(|pl| pl.audio.set_input(Input::Line));
+                finish(irp, SUCCESS, 0, 0)
+            }
+            Some(1) => {
+                locked(|pl| pl.audio.set_input(Input::Mic));
+                finish(irp, SUCCESS, 0, 0)
+            }
+            _ => finish(irp, INVALID_PARAMETER, 0, 0),
+        },
+        GET_SOURCE => {
+            let mic = locked(|pl| pl.audio.input() == Input::Mic);
+            put(irp, out_len, &(mic as u32).to_le_bytes())
+        }
         GET_POSITION => {
             let (bytes, align) = locked(|_| (recorder().bytes(), recorder().format().align()));
             let mut b = [0u8; 8];
@@ -486,6 +507,21 @@ unsafe extern "C" fn dispatch_control(dev: *mut c_void, irp: *mut c_void) -> NtS
         }
         GET_VOLUME => {
             let (l, r) = locked(|pl| pl.audio.volume());
+            let mut b = [0u8; 8];
+            b[..4].copy_from_slice(&l.to_le_bytes());
+            b[4..].copy_from_slice(&r.to_le_bytes());
+            put(irp, out_len, &b)
+        }
+        SET_VOLUME2 => {
+            if in_len < 8 {
+                return finish(irp, INVALID_PARAMETER, 0, 0);
+            }
+            let (l, r) = (*buf.cast::<u32>(), *buf.add(4).cast::<u32>());
+            locked(|pl| pl.audio.set_volume2(l, r));
+            finish(irp, SUCCESS, 0, 0)
+        }
+        GET_VOLUME2 => {
+            let (l, r) = locked(|pl| pl.audio.volume2());
             let mut b = [0u8; 8];
             b[..4].copy_from_slice(&l.to_le_bytes());
             b[4..].copy_from_slice(&r.to_le_bytes());

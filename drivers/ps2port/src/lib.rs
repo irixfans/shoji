@@ -367,6 +367,8 @@ pub trait Chip {
     /// True for a chip whose send path is known to work with a keyboard command in flight, so the port sends the class driver's LED and
     /// typematic settings to a PS/2 keyboard and reads the acknowledge from the receive path. False where that is unknown (IOC3, IOC4).
     const HOST_COMMANDS: bool = false;
+    /// True for a chip whose mouse is asked for its wheel at start-up (four-byte packets); follows [`Chip::HOST_COMMANDS`] unless a chip says otherwise.
+    const MOUSE_WHEEL: bool = Self::HOST_COMMANDS;
     unsafe fn map() -> NtStatus;
     unsafe fn send(_port: usize, _byte: u8) {}
     /// The bytes a port has received, oldest first, up to eight.
@@ -444,7 +446,7 @@ unsafe fn init_devices<C: Chip>() {
     say_hex(C::NAME, "keyboard enable replies ", Some(n as u32 | (r[0] as u32) << 8));
     let n = command::<C>(MOU_PORT, 0xff, 100, &mut r);
     say_hex(C::NAME, "mouse reset replies ", Some(n as u32 | (r[0] as u32) << 8 | (r[1] as u32) << 16 | (r[2] as u32) << 24));
-    if C::HOST_COMMANDS {
+    if C::MOUSE_WHEEL {
         let wheel = negotiate_wheel(|b, reply| command::<C>(MOU_PORT, b, 20, reply));
         g().mouse.parser.set_wheel(wheel);
         say(C::NAME, if wheel { "mouse has a wheel" } else { "mouse has no wheel" });

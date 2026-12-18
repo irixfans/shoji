@@ -9,7 +9,7 @@
 0x8103e600 0x8103e608 ~print_lock::empty_lock_release
 0x8103e608 0x8103e610 ~print_lock::lock_stub_d
 0x8103e610 0x8103e618 ~print_lock::lock_stub_e
-0x81043560 0x81043618 ~libc_stdio::console::console_mode_switch terminal path not rebuilt (calls unreached); the resume code it installs lives in text-prompts
+0x81043560 0x81043618 ~libc_stdio::console::console_mode_switch the display path arms the console window's button; the resume code it installs lives in text-prompts
 0x81043620 0x8104365c ~libc_stdio::console::progress_spinner_start
 0x8104365c 0x810436ec ~libc_stdio::console::progress_spinner_tick
 0x810436ec 0x81043720 ~libc_stdio::console::progress_spinner_clear

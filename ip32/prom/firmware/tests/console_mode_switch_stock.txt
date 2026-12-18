@@ -1,0 +1,58 @@
+== plain
+query_terminal
+== terminal mode 0 quiet 0
+query_terminal
+save_context
+set_caption Done
+set_jump_buffer
+write 1b5b333968
+resume_target 81000578
+== terminal mode 0 quiet 1
+query_terminal
+save_context
+set_caption Done
+set_jump_buffer
+write 1b5b343068
+resume_target 81000578
+== terminal mode 1 quiet 0
+query_terminal
+save_context
+set_caption Continue
+set_jump_buffer
+write 1b5b333968
+resume_target 81000578
+== terminal mode 1 quiet 1
+query_terminal
+save_context
+set_caption Continue
+set_jump_buffer
+write 1b5b343068
+resume_target 81000578
+== terminal mode 2 quiet 0
+query_terminal
+save_context
+set_caption Return
+set_jump_buffer
+write 1b5b333968
+resume_target 81000578
+== terminal mode 2 quiet 1
+query_terminal
+save_context
+set_caption Return
+set_jump_buffer
+write 1b5b343068
+resume_target 81000578
+== terminal mode 3 quiet 0
+query_terminal
+save_context
+set_caption none
+set_jump_buffer
+write 1b5b333968
+resume_target 81000578
+== terminal mode 3 quiet 1
+query_terminal
+save_context
+set_caption none
+set_jump_buffer
+write 1b5b343068
+resume_target 81000578

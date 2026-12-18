@@ -106,3 +106,13 @@ installed = ["D:/WINNT/system32/drivers/ioc3net.sys"]
 [[file]]
 dest = "$OEM$/WELCOME.INF"
 source = "inf/welcome.inf"
+
+# The OpenGL ICD. Setup copies $OEM$\$$ over the system root, and the INF registers the ICD by the display driver's name.
+[[file]]
+dest = "$OEM$/$$/SYSTEM32/ODSYGL.DLL"
+source = "build:odsygl.dll"
+installed = ["D:/WINNT/system32/odsygl.dll"]
+
+[[file]]
+dest = "$OEM$/OPENGL.INF"
+source = "inf/opengl.inf"

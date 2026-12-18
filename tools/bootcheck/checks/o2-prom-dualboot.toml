@@ -2,17 +2,16 @@ name = "o2-prom-dualboot"
 about = """Both halves of the O2's dual-order PROM, each chosen by os_type (PROM_DUAL=1, ship build). NT half: os_type=nt in the image's environment, the harness starts the R5000 module little-endian, and the boot is o2-prom-desktop's, to the logon dialog, the desktop and the facts file, with no os_type notice on the console. The other runs (checks/o2-prom-dualboot-irix-half.toml, -mismatch.toml and -mismatch-autoload.toml, each its own image): in the first two the harness starts the module big-endian, and the big-endian half reaches its menu. No IRIX disk is on the bench, so no IRIX kernel boots and the command monitor is driven instead. With os_type=irix there is no notice, printenv reads irix and setenv refuses text but irix and nt. With os_type=nt on the big-endian module the PROM prints the notice that the module must be set little-endian and carries on. With os_type=irix on the little-endian module and AutoLoad=Yes, the notice comes before the autoboot starts. The byte order is the harness's approximation: on the machine the CPU module's mode PROM sets it and firmware cannot, and the verdict says so."""
 run = "PROM_UNPACK=... tools/bootcheck/boot o2-prom-dualboot"   # no INSTALLED, see o2-desktop
 
-# Same pointer path as o2-prom-desktop.toml: corner first, then moves of at most 100 counts (NT doubles packets over 6),
-# which land on Next Tip.
+# Same pointer path and tip crop as o2-prom-desktop.toml, measured at 1280 x 1024 (the first move's leftover swallows the first 100 right).
 [click]
 after = "welcome"
-moves = [[-600, -600], [100, 0], [100, 0], [100, 0], [42, 0], [0, 100], [0, 84]]
+moves = [[-600, -600], [100, 0], [100, 0], [100, 0], [100, 0], [100, 0], [0, 100], [0, 100], [0, 50]]
 
 # the tip text of the Welcome box must change when Next Tip is clicked
 [[differs]]
 a = "next-tip-before"
 b = "next-tip-after"
-crop = [285, 300, 328, 152]
+crop = [419, 413, 328, 152]
 
 # os_type=nt and the little-endian module agree: no notice
 [[absent]]
@@ -29,9 +28,6 @@ re = 'scsi\(0\) target 1: '
 
 [[marker]]
 re = 'arcfw: executing scsi\(0\)disk\(1\)rdisk\(0\)partition\(1\)\\os\\winnt40\\osloader\.exe'
-
-[[marker]]
-re = 'Windo2 HAL \(IP32\): CRIME id 0x[0-9a-f]+, MACE rev 0x[0-9a-f]+, Count [0-9]+ Hz'
 
 [[marker]]
 re = 'Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381'
@@ -62,12 +58,12 @@ sha256 = "9dd29190eb2986ca434ebd28df85dc8e0c327ed38a2745f28c71b8a2c5619624"
 crop = [575, 303, 225, 112]
 sha256 = "01c86b8cf3e3c41ff3612f57f5ce94de13a7dd500a247f2d297c819948d32fe0"
 
-# first-logon Welcome box with its title bar active
-# unverified: moved from the 1024 x 768 measurement (centred windows by 128 and 128, the Run box down 256), not remeasured at 1280 x 1024
+# first-logon Welcome box, its heading: the title bar is left out because the facts batch takes the focus from the box
+# measured at 1280 x 1024 on a Setup-made disk by o2-prom-desktop and o2-r10000-prom-desktop (the same hash on both)
 [[proof]]
 name = "welcome"
-crop = [397, 361, 486, 62]
-sha256 = "e4c8f4563bf2df26b0a473b92f2c7ba4cd17211eb37ab64464a24781b6dda317"
+crop = [412, 390, 316, 34]
+sha256 = "4364c074cd87d37b1234fb83ceaf4796f5d795fd327668a7c45b00c6abc4792a"
 
 # What System Properties and Windows NT Diagnostics showed, as the guest's own text (FACTS.TXT, tools/ntsetup/bench/facts.bat).
 # The machine's identifier
@@ -90,6 +86,11 @@ re = '^NUMBER_OF_PROCESSORS=1$'
 # the 1 processor under HARDWARE\DESCRIPTION
 [[fact]]
 keys = 'hkey_local_machine\\hardware\\description\\system\\centralprocessor\\[0-9]+'
+count = 1
+
+# the HAL's own registration: the key it creates for its name and resources
+[[fact]]
+keys = 'hkey_local_machine\\hardware\\resourcemap\\hardware abstraction layer\\windo2 hal \(ip32\)'
 count = 1
 
 # the build, the service pack and the kernel type

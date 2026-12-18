@@ -1,0 +1,8 @@
+[package]
+name = "mptest-app"
+version = "0.0.0"
+edition = "2021"
+description = "mptest.exe: a Win32 test program that runs pinned work on each processor in turn and reports each processor's share of the time and its interrupts"
+
+[lib]
+crate-type = ["rlib"]

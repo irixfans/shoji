@@ -9,6 +9,10 @@ The year has two digits and no century byte. `read_time` takes 70 to 99 as 19xx 
 rule is unknown); `read_time_with` and `write_time_with` count cell years from a base instead (`Years::Base`: 1970 on the
 IP27 machines, 1968 on the IP35 ones, as the model's cell shows).
 
+`Years::leap_cycle` is IRIX's marker for a date written to an IP27 part (1 or 2, kept at NVRAM `0x3883` under the table's checksum): the 1970 base is not a
+leap year, so the part's four-year leap rule runs a day ahead of the calendar from March of a cell 2 mod 4 until February of the next cell 0 mod 4 (chips
+`platforms/ip27/prom-environment.md`, established from the IRIX 6.5.7 source; the model does not run that rule).
+
 QEMU's model puts each byte register at the address XOR 3 once the Bridge or XBridge is in little-endian system mode, as it does
 the IOC3's UARTs. `Lanes` wraps a bus so that the register functions can name registers by offset; the HALs and ARC stages that
 read the chip pass it the XOR (3 for the model). Whether the hardware does this is unknown.
@@ -26,7 +30,7 @@ the ST datasheet for this README.
 
 ## Build and test
 
-`tools/build host-tests`. The tests cover BCD, the year pivot and base, a read with the registers frozen, a read through `Lanes`, a dead
+`tools/build host-tests`. The tests cover BCD, the year pivot and base, the leap-cycle marker, a read with the registers frozen, a read through `Lanes`, a dead
 battery, and a write that round-trips.
 
 Design: [origint section 4.10](../../docs/designs/origint-nt-platform.md#4-10-restart-rtc-environment-and-console).

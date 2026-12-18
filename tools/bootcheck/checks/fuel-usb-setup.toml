@@ -1,0 +1,51 @@
+name = "fuel-usb-setup"
+about = """NT 4.0 Workstation installed by Setup itself on the Fuel as fuel-setup does it (ip35/setup-fuel-usb, QEMU fuel, one processor, the CD and the disk behind the board's own ISP12160 under ql12160.sys, a bench VGA card as the display), with the USB controller as the input: the stage is built with usb-input, so it describes the keyboard and pointer as SGI-USB-KEYB and SGI-USBM (the Lucent OpenHCI controller at head F device 5, which the stage gives its BAR and Interrupt Line) and lists no IOC3 PS/2 pair, and text mode maps them to our usbohci.sys under its own service. QEMU's usb-kbd and usb-mouse sit on the controller's bus. The answer set is fuel-setup's with usbohci.sys in place of ioc3kbd.sys. The guest restarts twice and the installed system is logged on, by the autologon INF in the OEM tree, to the desktop. fuel-usb boots the disk this check keeps. Separate from fuel-setup so that the other Fuel checks boot a disk with the PS/2 driver. Not yet run: no guest has booted this answer file. The desktop crop is fuel-setup's, and there is no facts stage. A pass would show the stage, the HAL and the model agreeing, not what the hardware does: the controller's subsystem IDs and the board's interrupt route are unknown or inferred (QEMU's lucent-ohci page)."""
+run = "tools/bootcheck/boot fuel-usb-setup"
+
+# NoWaitAfterGuiMode and the autologon INF in the OEM tree take every key the install needs: the key log must show none
+[install]
+keys = 0
+
+[[marker]]
+re = 'board Fuel \(IP34\), CPU R14000, RAM 256 MiB'
+
+[[marker]]
+re = 'no NT system on disk: running Setup from the CD'
+
+[[marker]]
+re = 'executing scsi\(0\)cdrom\(4\)fdisk\(0\)\\mips\\setupldr'
+
+# the OEM HAL, named by the answer file's ComputerType
+[[marker]]
+re = 'Setup is loading files \(SGI Fuel \(IP34\)\)'
+
+# text mode's kernel
+[[marker]]
+re = 'Sindows HAL \(IP35\): Bedrock 0x2c11006c, XBridge 0x2d002049 at widget 14, nasid 0, cpu A, Count [0-9]+ Hz'
+
+# after text mode's restart: the boot variables Setup wrote lead to the osloader it installed (GUI mode)
+[[marker]]
+re = 'executing scsi\(0\)disk\(1\)rdisk\(0\)partition\(1\)\\os\\winnt40\\osloader\.exe'
+
+[[marker]]
+re = 'Sindows HAL \(IP35\)'
+
+# after GUI mode's restart: the installed system
+[[marker]]
+re = 'executing scsi\(0\)disk\(1\)rdisk\(0\)partition\(1\)\\os\\winnt40\\osloader\.exe'
+
+[[marker]]
+re = 'Sindows HAL \(IP35\)'
+
+[[marker]]
+re = '1 System Processor \['
+
+# usbohci.sys took the controller in head F before the first logon
+[[marker]]
+re = 'usbohci: ready'
+
+# the taskbar's Start button, drawn once the shell is up
+[[screen]]
+shot = "desktop"
+crop = [0, 452, 58, 28]
+sha256 = "1c52c4c0c3e44327f5daafacf1457892ed2164d3d9040bec8109c771360df930"

@@ -1,7 +1,7 @@
 """Host test for the Octane's Setup answer sets: `python3 -m unittest test_setup` in this directory.
 
-Five sets share the HAL, `ioc3kbd` and the net, serial and audio drivers and differ in the display (the Octane's IMPACT board, the Octane2's VPro board,
-QEMU's VGA fixture, once under each product name) and in the kernel (the multiprocessor id). Checks the files agree with each other and with the names the stage's configuration tree
+Six sets share the HAL, `ioc3kbd` and the net, serial and audio drivers and differ in the display (the Octane's IMPACT board, the Octane2's VPro board,
+QEMU's VGA fixture, under each product name) and in the kernel (the multiprocessor id, under each product name). Checks the files agree with each other and with the names the stage's configuration tree
 reports (devarc/src/ip30.rs), which is what Setup reads. tools/ntsetup/mkoem lint and build check the rest."""
 import configparser
 import pathlib
@@ -13,7 +13,8 @@ HERE = pathlib.Path(__file__).resolve().parent
 IP30 = HERE.parent
 REPO = IP30.parent
 STAGE = (REPO / "devarc" / "src" / "ip30.rs").read_text()
-SETS = {"setup": "impact", "setup-octane2": "vpro", "setup-vga": None, "setup-vga-mp": None, "setup-vga-octane2": None}
+SETS = {"setup": "impact", "setup-octane2": "vpro", "setup-vga": None, "setup-vga-mp": None, "setup-vga-octane2": None, "setup-vga-mp-octane2": None}
+MP = ("setup-vga-mp", "setup-vga-mp-octane2")
 HEADS = {"impact": ("mgras", "crates/mgras/src/display.rs"), "vpro": ("odsy", "crates/odsy/src/display.rs")}
 
 
@@ -35,7 +36,7 @@ def each():
 
 
 class AnswerSet(unittest.TestCase):
-    def test_there_are_five_sets(self):
+    def test_there_are_six_sets(self):
         self.assertEqual(sorted(p.name for p in IP30.glob("setup*") if (p / "winnt.sif").is_file()), sorted(SETS))
 
     def test_the_answer_file_names_a_computer_the_oem_set_offers(self):
@@ -49,7 +50,7 @@ class AnswerSet(unittest.TestCase):
             t = ini(d, "txtsetup.oem")
             cid = t["Defaults"]["computer"]
             self.assertEqual(list(t["Computer"]), [cid], d)
-            self.assertEqual(cid.endswith("_MP"), d == "setup-vga-mp", d)
+            self.assertEqual(cid.endswith("_MP"), d in MP, d)
             self.assertEqual(t["Files.computer." + cid]["hal"], "d1, octant.dll", d)
 
     def test_the_product_names_follow_the_machine(self):
@@ -59,6 +60,7 @@ class AnswerSet(unittest.TestCase):
         self.assertEqual(names["setup-vga-octane2"], "SGI Octane2 (IP30)")
         self.assertEqual(names["setup-vga"], "SGI Octane (IP30)")
         self.assertEqual(names["setup-vga-mp"], "SGI Octane (IP30) Multiprocessor")
+        self.assertEqual(names["setup-vga-mp-octane2"], "SGI Octane2 (IP30) Multiprocessor")
 
     def test_the_oem_disk_has_the_one_label_and_the_families_one_tag_file(self):
         for d in SETS:
@@ -147,14 +149,15 @@ class AnswerSet(unittest.TestCase):
             self.assertEqual((f["source"], f["installed"]), ("build:bochsvga.sys", ["D:/WINNT/system32/drivers/bochsvga.sys"]), d)
             self.assertEqual(ini(d, "winnt.sif")["Display"]["XResolution"], "800", d)
 
-    def test_the_two_vga_sets_that_differ_only_in_product_name_agree_in_everything_else(self):
-        a, b = IP30 / "setup-vga", IP30 / "setup-vga-octane2"
-        self.assertEqual(sorted(p.relative_to(a) for p in a.rglob("*") if p.is_file()), sorted(p.relative_to(b) for p in b.rglob("*") if p.is_file()))
-        for f in (p for p in a.rglob("*") if p.is_file()):
-            x, y = f.read_text(), (b / f.relative_to(a)).read_text()
-            if f.name in ("winnt.sif", "txtsetup.oem"):
-                x, y = x.replace("Octane (IP30)", "Octane2 (IP30)").replace("the Octane with", "the Octane2 with"), y
-            self.assertEqual(x, y, f.name)
+    def test_the_vga_sets_that_differ_only_in_product_name_agree_in_everything_else(self):
+        for one, two in (("setup-vga", "setup-vga-octane2"), ("setup-vga-mp", "setup-vga-mp-octane2")):
+            a, b = IP30 / one, IP30 / two
+            self.assertEqual(sorted(p.relative_to(a) for p in a.rglob("*") if p.is_file()), sorted(p.relative_to(b) for p in b.rglob("*") if p.is_file()), two)
+            for f in (p for p in a.rglob("*") if p.is_file()):
+                x, y = f.read_text(), (b / f.relative_to(a)).read_text()
+                if f.name in ("winnt.sif", "txtsetup.oem"):
+                    x, y = x.replace("Octane (IP30)", "Octane2 (IP30)").replace("the Octane with", "the Octane2 with"), y
+                self.assertEqual(x, y, (two, f.name))
 
     def test_the_net_adapter_comes_from_oem_net_at_the_fixed_bench_address_and_no_station_address_is_written(self):
         for d in SETS:

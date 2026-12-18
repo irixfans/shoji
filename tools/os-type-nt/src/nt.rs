@@ -134,7 +134,7 @@ fn run() -> u32 {
     };
     let action = parse(line);
     if action == Action::Usage {
-        write(b"usage: os_type [nt|irix [/y] [/stage]]\r\n  no argument: show os_type\r\n  /y: restart without asking\r\n  /stage: also set OSMODE, the Origin 300 stage's page\r\n");
+        write(b"usage: os_type [nt|irix [/y] [/stage]]\r\n  no argument: show os_type\r\n  /y: restart without asking\r\n  /stage: also set OSMODE, the Origin 300 stage's page\r\n       os_type var NAME [VALUE [/y]]\r\n  show or set another firmware variable; /y restarts after a set\r\n");
         return 2;
     }
     let mut buf = [0u16; 64];
@@ -142,6 +142,9 @@ fn run() -> u32 {
     if privileged < 0 {
         Line::new().text(b"os_type: the firmware-variable privilege was refused, status ").hex(privileged as u32).print();
         return 1;
+    }
+    if let Action::Var { name, value, restart } = action {
+        return var(name, value, restart);
     }
     let Action::Set { value, yes, stage } = action else { return if report(b"is", &mut buf).is_some() { 0 } else { 1 } };
     if !yes && !confirmed(value) {
@@ -162,13 +165,42 @@ fn run() -> u32 {
             return 1;
         }
     }
+    restart(yes)
+}
+
+fn restart(force: bool) -> u32 {
     write(b"restarting\r\n");
     privilege(SE_SHUTDOWN_PRIVILEGE);
-    if unsafe { ExitWindowsEx(EWX_REBOOT | if yes { EWX_FORCE } else { 0 }, 0) } == 0 {
+    if unsafe { ExitWindowsEx(EWX_REBOOT | if force { EWX_FORCE } else { 0 }, 0) } == 0 {
         write(b"os_type: the restart was refused\r\n");
         return 1;
     }
     0
+}
+
+/// `var NAME [VALUE] [/y]`: shows a firmware variable, or sets it, reads it back and (with `/y`) restarts.
+fn var(name: &[u8], value: Option<&[u8]>, restart_after: bool) -> u32 {
+    if let Some(v) = value {
+        let st = set(name, v);
+        Line::new().text(b"var ").text(name).text(b" set ").text(v).text(b", status ").hex(st as u32).print();
+        if st < 0 {
+            return 1;
+        }
+    }
+    let mut buf = [0u16; 64];
+    let n = match query(name, &mut buf) {
+        Ok(n) => n,
+        Err(st) => {
+            Line::new().text(b"var ").text(name).text(b" not readable, status ").hex(st as u32).print();
+            return 1;
+        }
+    };
+    let got = buf.get(..n).unwrap_or(&[]);
+    Line::new().text(b"var ").text(name).text(if value.is_some() { b" reads back " } else { b" is " }).wide(got).print();
+    if value.is_some_and(|v| !got.iter().copied().eq(v.iter().map(|&c| u16::from(c)))) {
+        return 1;
+    }
+    if restart_after { restart(true) } else { 0 }
 }
 
 #[no_mangle]

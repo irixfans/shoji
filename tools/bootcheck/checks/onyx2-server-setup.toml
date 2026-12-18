@@ -1,0 +1,60 @@
+# The screen crops and hashes are onyx2-setup's: the same 1280 x 1024 x 32 desktop under kona.dll, and the Server CD's dialogs match the Workstation's. No run has recorded this check's own, so the first run checks them.
+name = "onyx2-server-setup"
+about = """One-node Onyx2 (QEMU onyx2, rack topology, one node; QEMU sgi-kona, product ir3, in XIO slot 3; no VGA card) running NT 4.0 Server Setup the way onyx2-setup does, unattended from the Server CD (NTSVR40C, MIPS) with ip27/setup-onyx2-server: the tree's SGI-KONA node maps to our kona.sys as the loader's display, text mode loads our HAL as the OEM HAL and kona.sys and kona.dll as the OEM display entry, and GUI mode runs at 1280 x 1024 x 32. The answer file adds AdvServerType = SERVERNT and the per-server licence, and the autologon INF names the computer's own domain (PROBESRV), so no key is sent before the desktop. After the run checkinstall reads the kept disk: the SYSTEM hive's ProductType must be ServerNT. The model draws from its power-up state: no firmware is loaded into the pipe, which proves nothing about a pipe. Needs BUILD/drivers/kona.sys and kona.dll. No facts stage: its screens are not recorded for this machine."""
+run = "tools/bootcheck/boot onyx2-server-setup"
+
+# NoWaitAfterGuiMode and the autologon INF in the OEM tree take the keys the install used to need: the key log must show none
+[install]
+keys = 0
+
+[[marker]]
+re = 'board Origin 2000 \(IP27\)'
+
+[[marker]]
+re = 'InfiniteReality at widget 15: revision [0-9]+, lane rule [A-Za-z0-9]+, SYS_END (true|false), [0-9]+ map RAM entries'
+
+[[marker]]
+re = 'text-mode frame at 0x[0-9a-f]+, [0-9]+ MiB kept'
+
+[[marker]]
+re = 'no NT system on disk: running Setup from the CD'
+
+[[marker]]
+re = 'executing scsi\(0\)cdrom\(4\)fdisk\(0\)\\mips\\setupldr'
+
+# the OEM HAL, named by the answer file's ComputerType
+[[marker]]
+re = 'Setup is loading files \(SGI Onyx2 \(IP27\)\)'
+
+# text mode's kernel
+[[marker]]
+re = 'OrigiNT HAL \(IP27\): Hub 0x1c10106d, Bridge 0x4c00206d at widget 8, nasid 0, cpu A, Count [0-9]+ Hz'
+
+# after text mode's restart: the boot variables Setup wrote lead to the osloader it installed (GUI mode)
+[[marker]]
+re = 'executing scsi\(0\)disk\(1\)rdisk\(0\)partition\(1\)\\os\\winnt40\\osloader\.exe'
+
+[[marker]]
+re = 'OrigiNT HAL \(IP27\)'
+
+# after GUI mode's restart: the installed system
+[[marker]]
+re = 'executing scsi\(0\)disk\(1\)rdisk\(0\)partition\(1\)\\os\\winnt40\\osloader\.exe'
+
+[[marker]]
+re = 'OrigiNT HAL \(IP27\)'
+
+[[marker]]
+re = '1 System Processor \['
+
+[[marker]]
+re = 'ioc3kbd: ready'
+
+[[marker]]
+re = 'kona\.sys: pipe at widget 15 attached, 1280x1024x32'
+
+# the taskbar's Start button, drawn once the autologon has logged Administrator on and the shell is up
+[[screen]]
+shot = "desktop"
+crop = [0, 996, 58, 28]
+sha256 = "395b7826dfa144fd467ef764dd1e36fbeb36130690a04df00bcfeb1937749cdf"

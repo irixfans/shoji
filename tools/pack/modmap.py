@@ -36,7 +36,7 @@ def executed(crate, name, fns):
     starts = [f[0] for f in fns]
     hit = set()
     for line in (crate / "executed.d" / (name + ".txt")).read_text().splitlines():
-        if line.strip():
+        if line.strip() and not line.startswith("#"):
             i = bisect.bisect_right(starts, int(line.split()[0], 16)) - 1
             if i >= 0:
                 hit.add(fns[i])

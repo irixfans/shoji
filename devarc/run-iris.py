@@ -22,6 +22,9 @@ attached at SCSI id 2 (copy-on-write), the boot device the layer's tree describe
 DEVARC_GRAPHICS names iris's graphics board (`xz` for the Express board, which needs the user's console files in the volume header: ip22/run-iris.sh's EXPRESS_FILES)
 and DEVARC_SERIAL_A a Unix socket path for SCC channel A (channel B is the console). DEVARC_AUDIO names a file for the frames iris's HAL2 plays (an iris with IRIS_AUDIO_DUMP). DEVARC_SHOT names a PNG: the run then has Newport (headless off, iris --ci) and the screen is
 saved there at the end. The layer needs the `newport` feature for the HAL to draw on it.
+DEVARC_CPU=r5000 runs iris's R5000 (180 MHz, Count at 90 MHz) in place of the machine's default R4400.
+DEVARC_POWER_OFF=1 ends the run at iris's note that the guest powered the machine off (its stdout goes to LOG.out), which
+needs the guest to ask for it, and fails when the note never comes; iris may have exited by then, so no final screenshot is taken.
 DEVARC_KEEP_DISK=1 merges the disk's overlay into DEVARC_DISK once the script ends (iris's `cow commit`), so a Setup run leaves the installed disk behind.
 DEVARC_SCRIPT="STEP|STEP|..." runs after DEVARC_MON: the steps `bootcheck proof` writes (see `run_script` in
 tools/bootcheck/bootcheck), which wait for screens, send keys and text, and save the screen. The PS/2 monitor needs the iris
@@ -96,6 +99,27 @@ def ci_call(path, req):
     c.connect(path)
     c.sendall(json.dumps(req).encode() + b"\n")
     return c.makefile().readline().strip()
+
+
+def watch_power_off(p, noted, out):
+    """Copy iris's stdout to OUT and set `noted` at its note that the guest cut the supply (the front-panel power bit)."""
+    with open(out, "w") as f:
+        for line in p.stdout:
+            f.write(line)
+            f.flush()
+            if "Machine: soft power-off" in line:
+                noted.set()
+
+
+def wait_power_off(p, noted, watcher, end):
+    """Whether iris noted the guest's power-off before `end`; an iris that ends without the note has not noted one."""
+    while time.time() < end:
+        if noted.wait(0.5):
+            return True
+        if p.poll() is not None:
+            watcher.join(5)
+            return noted.is_set()
+    return False
 
 
 def bootcheck():
@@ -175,6 +199,12 @@ def write_le_eerom(path):
         f.write(b"".join(w.to_bytes(2, "big") for w in words))
 
 
+def iris_argv(iris, cfg, env, mport):
+    """iris's command line. A processor named by DEVARC_CPU (r4400 or r5000) runs at its own clock, so the stage measures that Count rate."""
+    cpu = ["--cpu", env["DEVARC_CPU"]] if env.get("DEVARC_CPU") else []
+    return [iris, "--config", cfg, "--machine", env.get("DEVARC_IRIS_MACHINE", "indy_ip24"), *cpu, "--monitor-port", str(mport)]
+
+
 def main():
     iris, out, vh, log = (os.path.abspath(a) for a in sys.argv[1:5])
     secs = float(sys.argv[5]) if len(sys.argv) > 5 else 120
@@ -193,9 +223,9 @@ def main():
         if audio:
             env["IRIS_AUDIO_DUMP"] = os.path.abspath(audio)
         mport = 18000 + os.getpid() % 1000
-        p = subprocess.Popen([iris, "--config", cfg, "--machine", os.environ.get("DEVARC_IRIS_MACHINE", "indy_ip24"), "--clock-fixed-mhz", "75",
-                              "--monitor-port", str(mport)],
-                             cwd=d, env=env, stdin=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True,
+        power_off = bool(os.environ.get("DEVARC_POWER_OFF"))
+        p = subprocess.Popen(iris_argv(iris, cfg, os.environ, mport),
+                             cwd=d, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE if power_off else None, stderr=subprocess.PIPE, text=True,
                              errors="replace")
         # A guest spinning on an absent device makes iris report every access;
         # keep the start of its log.
@@ -205,6 +235,10 @@ def main():
                     if n < 3000:
                         f.write(line)
         threading.Thread(target=keep_head, daemon=True).start()
+        if power_off:
+            noted = threading.Event()
+            watcher = threading.Thread(target=watch_power_off, args=(p, noted, log + ".out"), daemon=True)
+            watcher.start()
         rec = None
         try:
             for _ in range(100):
@@ -275,7 +309,16 @@ def main():
                 # the log file is the record: the socket may have been dropped while nobody read it
                 while until and until not in open(log, "rb").read() and time.time() < end:
                     time.sleep(0.5)
-            if shot:
+            if power_off:
+                if not wait_power_off(p, noted, watcher, end):
+                    # what the guest was doing when the supply stayed on
+                    for req in ({"cmd": "status"}, {"cmd": "screenshot", "args": {"path": os.path.abspath(log + ".failed.png")}}):
+                        try:
+                            print(ci_call(f"{d}/ci", req))
+                        except OSError as e:
+                            print(f"run-iris: {req['cmd']}: {e}")
+                    sys.exit("run-iris: iris never noted a power-off from the guest")
+            elif shot:
                 print(ci_call(f"{d}/ci", {"cmd": "screenshot", "args": {"path": os.path.abspath(shot)}}))
         finally:
             if rec:

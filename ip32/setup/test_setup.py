@@ -116,7 +116,7 @@ class Icd(unittest.TestCase):
 
     def test_cmdlines_runs_both_infs_and_the_serial_drivers(self):
         text = (HERE / "cmdlines.txt").read_text()
-        self.assertEqual(re.findall(r"\.\\(\w+\.INF)", text), ["KBDPORT.INF", "OPENGL.INF"])
+        self.assertEqual(re.findall(r"\.\\(\w+\.INF)", text), ["KBDPORT.INF", "OPENGL.INF", "POWEROFF.INF"])
         self.assertIn("128 .\\MACESER\\OEMSETUP.INF", text)
         files = {f["dest"]: f for f in MANIFEST["file"]}
         self.assertEqual(files["$OEM$/MACESER/MACESER.SYS"]["installed"], ["D:/WINNT/system32/drivers/maceser.sys"])
@@ -125,6 +125,22 @@ class Icd(unittest.TestCase):
     def test_checkinstall_reads_the_registration_back(self):
         installed = tomllib.loads((HERE / "installed.toml").read_text())
         self.assertIn({"hive": "software", "key": "\\Microsoft\\Windows NT\\CurrentVersion\\OpenGLDrivers", "name": "crime", "expect": "crimegl"}, installed["value"])
+
+
+class Poweroff(unittest.TestCase):
+    """Winlogon turns Shut Down into a power-off when this value is "1" (inferred); the HAL's power-off path runs after that."""
+    KEY = "SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Winlogon"
+
+    def test_the_inf_asks_winlogon_to_power_down_after_shutdown(self):
+        inf = (HERE / "inf/poweroff.inf").read_text()
+        self.assertIn(f'HKLM,"{self.KEY}","PowerdownAfterShutdown",0,"1"', inf)
+        self.assertIn("128 .\\POWEROFF.INF", (HERE / "cmdlines.txt").read_text())
+        files = {f["dest"]: f for f in MANIFEST["file"]}
+        self.assertEqual(files["$OEM$/POWEROFF.INF"]["source"], "inf/poweroff.inf")
+
+    def test_checkinstall_reads_the_value_back(self):
+        installed = tomllib.loads((HERE / "installed.toml").read_text())
+        self.assertIn({"hive": "software", "key": "\\Microsoft\\Windows NT\\CurrentVersion\\Winlogon", "name": "PowerdownAfterShutdown", "expect": "1"}, installed["value"])
 
 
 if __name__ == "__main__":

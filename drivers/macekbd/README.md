@@ -20,14 +20,15 @@ NT_KITS=/path/to/mirror tools/toolchain/ctr $W sh /src/drivers/macekbd/build.sh
 ```
 
 Run: `QEMU_O2=... tools/bootcheck/boot o2-desktop`. The console prints `macekbd: ready`, and a
-Ctrl+Alt+Delete sent through the MACE keyboard reaches the Logon Information dialog.
+Ctrl+Alt+Delete sent through the MACE keyboard reaches the Logon Information dialog. `o2-input` traces QEMU's PS/2 model through the same boot and
+reads the lock LED commands, NT's typematic setting and the wheel handshake and packets from it.
 
 Sources: the MACE 2.0 specification (register offsets, the PS/2 block's Table 70, established in the O2 design); the
 sequence the shipped PROM uses to bring the ports up and the keyboard's replies, which the notebook records as the PROM's
 and Linux's expectation (software expectation). The QEMU model is the test bench, not a source.
 
-Unsure: scan code set 3, the LED, typematic and wheel exchanges are host-tested only (not run in a guest), and no real O2 has run
-this driver.
+Unsure: the LED, typematic and wheel exchanges have run in a guest only against QEMU's keyboard and mouse model (`o2-input`, 2026-12-18), and no real O2 has run this driver. The driver
+never selects a scan code set, so the keyboard stays in set 2, which the translator reads; no source in chips `devices/mace_ps2` says which set IRIX asks for.
 
 See [the O2 design, 4.2](../../docs/designs/windo2-nt-platform.md#4-2-keyboard-and-mouse-new-port-driver) and the
 [O2 notebook](../../docs/notebooks/windo2.md) (2026-11-24, the NT ARC stage run).

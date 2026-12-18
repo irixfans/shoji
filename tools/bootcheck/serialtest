@@ -121,14 +121,20 @@ def script(out, check, proofs):
     """The steps `bootcheck`'s run_script runs for origin350-serial: wait for the desktop, close the Welcome box, open a command
     window from the Run box, then move the pattern over COM1. Each command's wait is generous because a command typed while
     `copy` still reads loses characters. The host receive rounds need the peer: the echo tells it NT is about to read COM1."""
-    def gate(toml, table, name):
+    def gate(toml, table, name, required=True):
         t = tomllib.loads(pathlib.Path(toml).read_text())
-        g = next(g for g in t[table] if g.get("name", g.get("shot")) == name)
+        g = next((g for g in t[table] if g.get("name", g.get("shot")) == name), None)
+        if g is None and not required:
+            return None
         return "+".join(str(n) for n in g["crop"]) + "+" + g["sha256"]
 
-    steps = [f"gate {gate(check, 'screen', 'desktop')} 900", f"gate {gate(proofs, 'proof', 'welcome')} 600", "key esc", "wait 4", "key esc",
-             "label run", "key ctrl-esc", "key r", f"gate {gate(proofs, 'proof', 'run')} 180 retry run 2 esc,esc",
-             "type cmd", "key ret", "wait 20", f"shot {out}/cmd.ppm"]
+    # a Setup disk that keeps the Welcome box away has no such proof to wait for
+    welcome = gate(proofs, "proof", "welcome", required=False)
+    steps = [f"gate {gate(check, 'screen', 'desktop')} 900"]
+    if welcome:
+        steps += [f"gate {welcome} 600", "key esc", "wait 4", "key esc"]
+    steps += ["label run", "key ctrl-esc", "key r", f"gate {gate(proofs, 'proof', 'run')} 180 retry run 2 esc,esc",
+              "type cmd", "key ret", "wait 20", f"shot {out}/cmd.ppm"]
 
     def command(text, wait):
         steps.extend([f"type {text}", "key ret", f"wait {wait}"])
@@ -193,7 +199,7 @@ def peer(out, secs, delay=6.0, name="b"):
     """Logs what the guest writes on OUTDIR/b.sock to b.rx; `delay` s after each marker line sends the pattern and Ctrl-Z, then
     PAD_CHUNK padding bytes at a time while the guest keeps taking them, until it writes. Why: copy needs a full buffer before
     it sees the Ctrl-Z, and padding still queued when copy ends lands ahead of the next round's pattern."""
-    out = pathlib.Path(out).resolve()
+    out = pathlib.Path(os.path.abspath(out))  # not resolve(): a symlinked short path keeps the socket path under the 108-byte limit
     sock = out / f"{name}.sock"
     rounds = [{"mark": b"rxreadya\r\n"}, {"mark": b"rxreadyb\r\n"}]
     data = (out / "PATZ_64K.BIN").read_bytes()

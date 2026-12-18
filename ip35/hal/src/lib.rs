@@ -49,6 +49,15 @@ mod tests {
     }
 
     #[test]
+    fn the_banner_goes_to_the_uart_and_not_the_display() {
+        let src = include_str!("exports.rs");
+        let from = src.find("banner::format(&ph.banner)").unwrap();
+        let sent = &src[from..from + src[from..].find("KdComPortInUse").unwrap()];
+        assert!(sent.contains("console::put_str("));
+        assert!(!sent.contains("screen"), "the banner is written to the display console");
+    }
+
+    #[test]
     fn every_extra_export_has_a_definition() {
         let src = include_str!("exports.rs");
         for n in include_str!("../../hal-extra.def").lines().filter_map(|l| l.split_whitespace().next()) {

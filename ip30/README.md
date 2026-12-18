@@ -20,18 +20,19 @@ This HAL began as a copy of `ip27/hal`, the Origin 200's, with the Hub and the w
 
 ## Setup
 
-Five answer sets for unattended NT 4.0 Setup, in the shape of `ip35/setup-*`. Each installs the HAL as `OCTANT.DLL` under an OEM computer id
-(`SGI_IP30`, or `SGI_IP30_MP` in `setup-vga-mp`, whose `_mp` ending makes Setup install the multiprocessor kernel), `ioc3kbd` under its own name for the nodes the stage
+Six answer sets for unattended NT 4.0 Setup, in the shape of `ip35/setup-*`. Each installs the HAL as `OCTANT.DLL` under an OEM computer id
+(`SGI_IP30`, or `SGI_IP30_MP` in `setup-vga-mp` and `setup-vga-mp-octane2`, whose `_mp` ending makes Setup install the multiprocessor kernel), `ioc3kbd` under its own name for the nodes the stage
 names `SGI-IOC3-KEYB` and `SGI-IOC3M`, the IOC3 Ethernet from `$OEM$\NET` (no station address: the driver reads the IOC3's one-wire part), `ioc3ser` for port B
 and `rad1` through the drivers' own INFs run from `cmdlines.txt`. The OEM disk is "SGI Windows NT Drivers" with the one tag file `octant.tag`.
 
 | Directory | Machine and display | Checks |
 |---|---|---|
 | `setup` | the Octane under its IMPACT SI board (`mgras`, 1280 x 1024 x 32); the stage names the head `SGI-MGRAS` | `octane-setup` |
-| `setup-octane2` | the Octane2 ("SGI Octane2 (IP30)") under its V12 (`odsy`); `SGI-ODSY` | `octane2-setup` |
+| `setup-octane2` | the Octane2 ("SGI Octane2 (IP30)") under its V12 (`odsy`, with `odsygl.dll` as its OpenGL driver); `SGI-ODSY` | `octane2-setup` |
 | `setup-vga` | the Octane with QEMU's VGA card in Bridge slot 5 (a fixture no Octane has), which the stage names `S3` so text mode uses stock `vga.sys`; the installed system draws with the CD's `framebuf.dll` over `bochsvga.sys`, an emulated-device driver under its own name | `octane-vga-setup` |
 | `setup-vga-octane2` | `setup-vga` under the product name "SGI Octane2 (IP30)" and nothing else different | `octane2-vga-setup` |
 | `setup-vga-mp` | the Octane fixture on two processors, computer id `SGI_IP30_MP` | `octane-vga-mp-setup` |
+| `setup-vga-mp-octane2` | `setup-vga-mp` under the product name "SGI Octane2 (IP30) Multiprocessor" and nothing else different | `octane2-vga-mp-setup` |
 
 `octane-vga-setup` has run `setup-vga` to the desktop on QEMU `cf00f64c5de` (2026-12-11): text mode, GUI mode and the first boot of the installed system, with ioc3net bound at 192.0.2.1 and ioc3ser claiming port B. `octane2-vga-setup` ran `setup-vga-octane2` and `octane-vga-mp-setup` ran `setup-vga-mp` the same way. `setup` (IMPACT) and `setup-octane2` (V12) stop in text mode with `(0x5, 0xc0000002)` (the status page has the detail). The answer files give the guest an address with no zero octet because NT's TCP/IP setup rejects one ("The IPAddress key has an invalid IP address"). The Octane2 has the one HAL and its own product name in `setup-octane2` and `setup-vga-octane2`.
 `tools/bootcheck/boot` maps each desktop, network and serial check to the Setup check made under its display. The stage names the keyboard and pointer peripherals `SGI-IOC3-KEYB` and `SGI-IOC3M` (our identifiers, not retail names) and they stay as they are: the CD's own `TXTSETUP.SIF` maps its keyboard and pointer drivers by those names, so text mode needs them.
@@ -52,8 +53,7 @@ Count/Compare, interrupt dispatch from HEART's level 0 (a Bridge pin raises HEAR
 DMA through the Bridge's direct map, PCI configuration and resource assignment through the Bridge's device
 windows (a 2 to 16 MiB memory BAR, QEMU's VGA frame buffer, moves to PCI `0x30000000` and a wired TLB entry maps its page in the widget's 2 GiB window, `bigbar.rs`: the window map is QEMU's, a software expectation, and that HEART decodes it this way is inferred, not run), the IOC3's UART as console and its DS1687 as the calendar clock and as the store of the other PROM variables (`bootvars.rs`, layout revision 7 with the PROM's checksum). The PCI module and a one-slot PCI adapter as PCI buses 1 and 2: their own Bridge, windows and interrupt vectors (0 to 7, below the onboard Bridge's 8 to 15), a card's INTA and INTC at the Bridge input of its device and INTB and INTD at the input with bit 2 flipped (the IRIX kernel's rule, a software expectation). The stage judges an empty widget by a bus error or by HEART's widget error (CAUSE bit 16, WID_ERR_TYPE bit 3) and the HAL clears what a probe left. A VPro board's interrupt is a HEART level 0 vector the stage allocates (3 to 7 first from HEART revision 3, below the pins' vectors) and writes in a version 2 display node; the HAL serves it for an Internal interface and clears HEART's pending bit before the driver's routine (software expectation, no guest has run it). A second processor: the stage parks it
 on its restart block, `HalStartNextProcessor` releases it, and HEART's per-processor masks carry the IPIs (bit 46 + n). Each processor also arms its debugger-stop (42 + n, level 2) and bus-error (59 + n, level 4) bits as IRIX does (established); that both processors take them is a software expectation. A debugger stop is cleared and otherwise ignored, because NT stops a processor with an IPI. The stage's guarded probes can leave a bus error latched, so the HAL clears each processor's own bits before it arms them.
-No two-processor boot has reached the desktop yet: the first run stopped with STOP 0xA, the stop the Origin HALs
-show rarely and for which no HAL cause was found.
+Two processors: `octane-vga-mp-setup` and `octane-mp-desktop` reached the desktop on `NTKRNLMP` on 2026-12-11 (the check file was edited after that pass, so it is not re-run). An earlier run stopped with STOP 0xA, which the Origin HALs show rarely; no HAL cause was found. `octane2-vga-mp-setup` and `octane2-mp-desktop` did the same on two R12000s (`2 System Processors [255 MB Memory]`) on 2026-12-18. NT writes FrameMask only on an R10000, so the HAL writes it on each further processor (`init::secondary`); before that the second processor took a bus error on its first kernel-stack store.
 
 ## What it does not cover yet
 

@@ -48,6 +48,15 @@ mod tests {
     }
 
     #[test]
+    fn the_banner_goes_to_the_uart_and_not_the_screen() {
+        let src = include_str!("exports.rs");
+        let from = &src[src.find("crate::banner::format").unwrap()..];
+        let sink = &from[..from.find("\n    TRUE\n").unwrap()];
+        assert!(sink.contains("console::put_str"));
+        assert!(!sink.contains("screen"), "the banner reaches the display: {sink}");
+    }
+
+    #[test]
     fn the_hal_claims_both_at_disk_ports_for_the_setup_loaders_atdisk() {
         let src = include_str!("exports.rs");
         let report = &src[src.find("fn HalReportResourceUsage").unwrap()..];

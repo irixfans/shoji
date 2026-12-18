@@ -13,6 +13,7 @@ pub mod bus;
 pub mod cache;
 pub mod cacheerr;
 pub mod clock;
+pub mod cpuid;
 pub mod dma;
 pub mod express;
 pub mod fault;

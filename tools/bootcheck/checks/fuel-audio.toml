@@ -1,0 +1,111 @@
+name = "fuel-audio"
+about = """Boots the disk of fuel-audio-setup (ip35/setup-fuel-audio, Setup with the uniprocessor kernel and ice1724.sys installed from the first-boot command list by drivers/ice1724/unattend.inf) as fuel-prom-desktop boots fuel-setup's: Fuel (QEMU fuel, one processor, 512 MiB), through SGI's stock IP35 PROM 6.210 and the chain loader, the IOC3's PS/2 keyboard under ioc3kbd.sys, QEMU's VGA card in head E device 2, plus ice1724.sys on a DM8 option board: QEMU's `sgi-dm8` in its default `dm8` variant (PCI 1412:1724, revision 1, the Revolution 7.1's sub-device 3630 with a configuration EEPROM, AKM converters on the GPIO pins) in head E device 1, the first free slot, with QEMU's wav audiodev as its backend. NT's mplay32 plays a two-second 48 kHz 16-bit stereo WAV from D: through winmm, ice1724.dll and ice1724.sys: a click, then 1 kHz on the left and 2 kHz on the right; the host compares the captured samples with the source, then the guest sets the master volume through the mixer API and plays it again. The steps are tezro-audio's (tezro-audio.script). Not run. What a first run decides: whether the HAL assigns the card's two I/O windows on head E (the driver fails with a message if it does not), the byte order of the DMA words through the XBridge (the driver writes native order, and the capture shows whether the head swaps them), and whether the EEPROM path of the driver's start-up meets the model's image. Model facts it rests on, from QEMU's sgi-dm8 manual page: the card plays the frames it reads unchanged at the programmed rate and its INTA# reaches head E input 1 (the driver uses no interrupt). The DM8 is an option on the Fuel (the program plan's table and a user's report; the hardware guide 007-4480-001 p. 28 lists no onboard audio), and which head E slot it takes, the sub-device ID, the EEPROM image and the byte order of the DMA words are inferred or unknown on a real Fuel, so a pass shows agreement with the model and not what hardware does. The screen crops are those of origin200-mp-prom-desktop and fuel-setup, the stock vga.sys at 640 x 480 (fuel-prom-desktop's are the Cirrus card's 800 x 600), not yet seen on this card's disk."""
+run = "IP35PROM_PAYLOAD=.../ip35prom.payload.bin QEMU=.../qemu-system-mips64 tools/bootcheck/boot fuel-audio"
+
+[[marker]]
+re = 'shim: sector 0 rewritten with the dual-order block and the stub; the mode word is still big-endian'
+
+[[marker]]
+re = 'shim: record and layer written to the flash tail'
+
+[[marker]]
+re = 'shim: mode word bit 15 cleared'
+
+[[marker]]
+re = 'entered from the boot block: record for IP35'
+
+[[marker]]
+re = 'RAM 256 MiB from the PROM.s memory configuration \(its top answers\)'
+
+[[marker]]
+re = 'board Fuel \(IP34\), CPU R14000, RAM 256 MiB'
+
+[[marker]]
+re = 'Sindows HAL \(IP35\): Bedrock 0x2c11006c, XBridge 0x2d002049 at widget 14, nasid 0, cpu A, Count [0-9]+ Hz'
+
+[[marker]]
+re = 'Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381'
+
+[[marker]]
+re = '1 System Processor \['
+
+# ice1724.sys: the card in head E (NT bus 0), found by its PCI IDs; the sub-device word is the DM8 model's Revolution 7.1 pair 3630:1412 (vendor in the low half); the driver prints before ioc3kbd
+[[marker]]
+re = 'ice1724: ICE1724 on PCI bus 00000000'
+
+[[marker]]
+re = 'ice1724: ICE1724 in slot 00000001'
+
+[[marker]]
+re = 'ice1724: PCI revision 00000001'
+
+[[marker]]
+re = 'ice1724: PCI subsystem 36301412'
+
+[[marker]]
+re = 'ice1724: BAR0 at bus address [0-9a-f]{8}'
+
+[[marker]]
+re = 'ice1724: BAR1 at bus address [0-9a-f]{8}'
+
+[[marker]]
+re = 'ice1724: rings at bus address [0-9a-f]{8}'
+
+[[marker]]
+re = 'ice1724: configuration from the EEPROM'
+
+[[marker]]
+re = 'ice1724: converters on the GPIO pins'
+
+[[marker]]
+re = 'ice1724: ready'
+
+[[marker]]
+re = 'ioc3kbd: keyboard reset replies 00aafa02'
+
+[[marker]]
+re = 'ioc3kbd: mouse reset replies 00aafa03'
+
+[[marker]]
+re = 'ioc3kbd: ready'
+
+# the Logon Information dialog, reached by Ctrl+Alt+Delete typed on the IOC3's PS/2 keyboard
+[[screen]]
+shot = "logon-dialog"
+crop = [128, 90, 385, 100]
+sha256 = "3c5d8361c289191c686795e315b61c2d53501e453d8e06947f1aaeb6be94da9c"
+
+# the taskbar's Start button, drawn once Enter has logged on
+[[screen]]
+shot = "desktop"
+crop = [0, 452, 58, 28]
+sha256 = "1c52c4c0c3e44327f5daafacf1457892ed2164d3d9040bec8109c771360df930"
+
+# the Begin Logon box, up before Ctrl+Alt+Delete: boot waits for it
+[begin_logon]
+crop = [160, 125, 320, 110]
+sha256 = "e3c5d1fc2b670a651b33f8b6cd7041f5a32e4f2f22df46966f1d7b4d4926e721"
+
+# the signal and what the capture must show of it. QEMU's DM8 plays the frames it reads unchanged at the programmed rate (manual page
+# sgi-dm8), so the bounds are those of octane-audio; they have not been measured on this machine
+[audio]
+rate = 48000
+left_hz = 1000
+right_hz = 2000
+seconds = 2.0
+lead = 2400
+click = 8
+amplitude = 16384
+margin = 100
+gain = [0.999, 1.001]
+offset = [-0.01, 0.01]
+residual_max = 1e-4
+tone_share = 0.999
+length = [-0.5, 0.5]
+
+# the master volume the guest sets through the mixer API (audiotool mix): ice1724.sys scales each sample by (high word + 1) / 65536 in
+# software, so the second pass plays at 0.75 on the left and 0.375 on the right
+[[volume]]
+set = [49152, 24576]
+gain = [0.75, 0.375]
+tol = 0.01

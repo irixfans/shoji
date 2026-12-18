@@ -13,7 +13,7 @@ needs. All Rust, `no_std`, built with the toolchain in `tools/toolchain`.
 Setup: `ip32/setup` holds the answer file and `txtsetup.oem` for unattended NT Setup on the O2 (HAL as the OEM HAL, stock `aic78xx.sys`
 asked for by name; [tools/ntsetup](../tools/ntsetup/README.md) prepares the CD and disk, the `o2-setup` check in [tools/bootcheck](../tools/bootcheck/README.md)
 runs it). The HAL claims the AT disk ports in `HalReportResourceUsage` for the `atdisk.sys` that `setupldr` always loads, writes the PROM's flash
-`env` segment through `HalSetEnvironmentVariable` (the short last page padded and polled), and prints `windo2 HAL: cold reset` (a marker the boot checks look for) before it restarts the machine with a lone `0x800` doubleword store to CRIME's control register, which QEMU's model acts on.
+`env` segment through `HalSetEnvironmentVariable` (the short last page padded and polled), and restarts the machine with a lone `0x800` doubleword store to CRIME's control register, which QEMU's model acts on.
 
 ## Build and test
 
@@ -50,7 +50,7 @@ the ID chip read gave a valid address; the stand-alone stage puts none (it has n
 
 ## Guest tests
 
-Wide registers: the HAL and the MACE drivers read the CRIME ID at start-up and follow the byte order it shows (reversed on QEMU's O2 model). The HAL prints which on UART 1 after its banner.
+Wide registers: the HAL and the MACE drivers read the CRIME ID at start-up and follow the byte order it shows (reversed on QEMU's O2 model).
 
 The smoke driver (`ip32/smoke`) is a test driver: no answer set installs it and it is never in a ship build. On a Setup-made disk, install it in the guest with its own INF
 (`rundll32 setupapi,InstallHinfSection DefaultInstall 128 <path>\oemsetup.inf`, which copies `smoke.sys` as `w2smoke.sys` and adds the demand-start service `w2smoke`),

@@ -1,5 +1,5 @@
 name = "octane-serial"
-about = """Boots the disk octane-vga-setup made, as Setup left it: Octane (QEMU octane, 128 MiB, the emulator-only bank wrap and a little-endian restart), uniprocessor kernel, our HAL, ioc3kbd.sys and ioc3ser.sys installed by cmdlines.txt from $OEM$\\IOC3SER, QEMU's VGA card in the onboard Bridge's slot 5 as the display (a fixture). The IOC3's port B is COM1 and the second -serial backend, on a host socket (DEVARC_SERIAL_B); port A stays the HAL's console. After logon a command window opens and NT's own mode and copy move a 4 KiB pattern file (D:\\PAT.BIN) to the host at 9600 and at 115200 baud; the host sends it back at each rate, NT stores it, copies it to the host again, and fc says each copy is identical to the original. The model does not pace its transmitter, so the rate is shown by the divisor writes in the QEMU trace (sgi_ioc3_serial_write), not by the transfer time. The trace blobs are origin2000-serial's, taken on the Origin's IOC3; that the Octane's onboard IOC3 is the same model with the same 460.8 kbaud divisor base is inferred. The 2026-12-11 run's trace shows the divisors the check expects, which is what the model does, not what the board does. The screen crops are octane-desktop's and held on this disk, and typing the commands can lose keys on a loaded host."""
+about = """Boots the disk octane-vga-setup made, as Setup left it: Octane (QEMU octane, 128 MiB, the emulator-only bank wrap and a little-endian restart), uniprocessor kernel, our HAL, ioc3kbd.sys and ioc3ser.sys installed by cmdlines.txt from $OEM$\\IOC3SER, QEMU's VGA card in the onboard Bridge's slot 5 as the display (a fixture). The IOC3's port B is COM1 and the second -serial backend, on a host socket (DEVARC_SERIAL_B); port A stays the HAL's console. After logon the bench INF's Run value starts SERIAL.BAT on D:, and NT's own mode and copy move a 4 KiB pattern file (D:\\PAT.BIN) to the host at 9600 and at 115200 baud; the host sends it back at each rate, NT stores it, copies it to the host again, and fc says each copy is identical to the original. The model does not pace its transmitter, so the rate is shown by the divisor writes in the QEMU trace (sgi_ioc3_serial_write), not by the transfer time. The trace blobs are origin2000-serial's, taken on the Origin's IOC3; that the Octane's onboard IOC3 is the same model with the same 460.8 kbaud divisor base is inferred. The 2026-12-11 run's trace shows the divisors the check expects, which is what the model does, not what the board does. The screen crops are octane-desktop's and held on this disk."""
 run = "tools/bootcheck/boot octane-serial"
 
 [[marker]]
@@ -22,6 +22,13 @@ re = 'ioc3ser: loopback at 9600 bytes ok 00000100'
 
 [[marker]]
 re = 'ioc3ser: loopback at 115200 bytes ok 00000100'
+
+# a byte looped back after the interrupt is connected: the receive interrupt delivers it, and the 100 ms timer finds nothing
+[[marker]]
+re = 'ioc3ser: received by interrupt 00000001'
+
+[[marker]]
+re = 'ioc3ser: received by poll 00000000'
 
 [[marker]]
 re = "ioc3ser: COM1 is the IOC3's port B"

@@ -3,10 +3,13 @@ about = """Indigo2 (iris indigo2_ip22, R4400SC, Newport), the disk indigo2-setup
 run = "IRIS=.../iris-dir tools/bootcheck/boot indigo2-desktop"
 
 [[marker]]
-re = 'board Indigo2 \(IP22\), CPU R4400'
+re = 'board Indigo2 \(IP22\), CPU R4400,'
 
 [[marker]]
-re = 'Windigo2 HAL \(IP22 Indigo2\): MC rev [0-9]+, IOC [0-9.]+, R4400SC, Count [0-9]+ Hz'
+re = '\[ip22\] Count 7[45][0-9]{6} Hz, measured against 8254 counter 2'
+
+[[marker]]
+re = 'Windigo2 HAL \(IP22 Indigo2\): MC rev [0-9]+, IOC [0-9.]+, R4400SC, Count 7[45][0-9]{6} Hz'
 
 [[marker]]
 re = 'Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381'
@@ -37,7 +40,7 @@ value = "SGI-IP22"
 [[fact]]
 key = 'HKEY_LOCAL_MACHINE\HARDWARE\DESCRIPTION\System\CentralProcessor\0'
 name = "Identifier"
-value_re = 'MIPS-R(4400|5000)'
+value = "MIPS-R4400"
 
 # NT counts 1 processor
 [[fact]]

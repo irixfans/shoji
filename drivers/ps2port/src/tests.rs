@@ -298,6 +298,21 @@ fn only_the_chip_that_asks_for_host_commands_gets_them() {
     assert!(!<Fake as Chip>::HOST_COMMANDS);
 }
 
+#[test]
+fn a_chip_asks_its_mouse_for_the_wheel_only_when_it_sends_host_commands_or_says_so() {
+    struct Cmds;
+    impl Chip for Cmds {
+        const NAME: &'static str = "t";
+        const SERVICE: &'static str = "t";
+        const HOST_COMMANDS: bool = true;
+        unsafe fn map() -> NtStatus {
+            0
+        }
+    }
+    assert!(!<Fake as Chip>::MOUSE_WHEEL);
+    assert!(<Cmds as Chip>::MOUSE_WHEEL);
+}
+
 /// A mouse that answers the sample-rate commands and, once it has seen 200, 100, 80, Get Device ID with `id`.
 fn fake_mouse(id: u8, ack_everything: bool) -> impl FnMut(u8, &mut [u8; 8]) -> usize {
     let mut rates = std::vec::Vec::new();

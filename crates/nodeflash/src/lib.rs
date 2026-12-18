@@ -8,6 +8,7 @@ pub mod bootblock;
 pub mod driver;
 pub mod image;
 pub mod install;
+pub mod log;
 #[cfg(any(test, feature = "model"))]
 pub mod model;
 #[cfg(test)]

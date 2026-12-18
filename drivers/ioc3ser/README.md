@@ -14,11 +14,12 @@ driver, and the notebook is the record.
 
 Design: interrupt driven through the core in [serialport](../serialport), as [maceser](../maceser). The tree gives the port's
 interrupt as the Bridge pin plus one (the IOC3's SuperIO pin on the Origin 200 and Octane, the card's INTA at its device number on
-the Origin 2000's carrier). On open the driver takes the port out of DMA mode (SSCR bit 28 clear, then a 1 ms settle), sets the
+the Origin 2000's carrier). The driver asks the HAL for that level on the IOC3's PCI bus whatever adapter the tree files the node under: the Octane files its ports under
+the IOC3 adapter, which NT reads as the Internal bus, where the HAL takes the number as a HEART vector. On open the driver takes the port out of DMA mode (SSCR bit 28 clear, then a 1 ms settle), sets the
 port's pass-through bit in SIO_IES (bit 6 for port A, bit 15 for port B) and enables the 16550's received-data and line-status
 interrupts; pending is the 16550's IIR bit 0. The pass-through is a level, so the card has nothing to acknowledge. A port whose
 interrupt never announces input falls back to a 10 ms poll after three backstop ticks, and a tree without the descriptor stays
-polled. On load it loops the transmitter back and sends 256 bytes at 9600 and at 115200 baud, printing
+polled. On load, once the interrupt is connected, it loops one byte back and prints `ioc3ser: received by interrupt 00000001` and `ioc3ser: received by poll 00000000` when the interrupt delivered it, and the counts swapped when only the timer did. It then loops the transmitter back and sends 256 bytes at 9600 and at 115200 baud, printing
 `ioc3ser: loopback at 9600 bytes ok 00000100` and the same at 115200. The baud divisor comes from a 460.8 kbaud base, the
 rating the crate cites from SGI's manual. The model's UART clock is 22.1184 MHz; the real clock is unknown. On the
 little-endian Bridge the registers sit at address XOR 3 (measured on QEMU's branch; unknown on hardware).

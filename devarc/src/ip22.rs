@@ -58,8 +58,11 @@ static RAM_TOTAL: Global<u32> = Global::new(0);
 fn ram_bytes() -> u32 {
     *RAM_TOTAL.m()
 }
-/// CP0 Count at half of the 150 MHz R4400 model's clock.
-const COUNT_HZ: u32 = 75_000_000;
+/// Count ticks per second, measured against 8254 counter 2 at start ([`measure_count_hz`]); zero until then.
+static COUNT_HZ: Global<u32> = Global::new(0);
+fn count_hz() -> u32 {
+    *COUNT_HZ.m()
+}
 /// The layer's image, stacks and the pages below stay out of NT's free memory: a restart re-enters
 /// the layer, and the HAL reads them.
 /// With the Express node, the area where the stub stages the user's console microcode and timing files stays too.
@@ -77,6 +80,9 @@ const SHADOW_RESERVE: u32 = 0;
 #[allow(dead_code)]
 #[path = "../../ip22/hal/src/scache.rs"]
 mod scache;
+// The part's ARC names from PRId and the Count-rate arithmetic.
+#[path = "../../ip22/hal/src/cpuid.rs"]
+mod cpuid;
 static SC_SIZE: Global<u32> = Global::new(0);
 /// Config.SC set means no secondary cache.
 const SC: u32 = 1 << 17;
@@ -425,8 +431,8 @@ fn settings_block() -> [u8; nvram::LEN] {
     }
 }
 
-/// Count ticks per tick of 8254 counter 2 (1 MHz), over about 5 ms of Count.
-fn count_per_pit_tick() -> u32 {
+/// Count ticks per second against 8254 counter 2 (1 MHz) over 20 ms of it; `None` when the counter does not advance.
+fn measure_count_hz() -> Option<u32> {
     let ctl = 0xbfbd_98bc as *mut u8;
     let c2 = 0xbfbd_98b8 as *mut u8;
     let read = || unsafe {
@@ -440,10 +446,17 @@ fn count_per_pit_tick() -> u32 {
         write_volatile(c2, 0xff);
     }
     let (c0, p0) = (count(), read());
-    while count().wrapping_sub(c0) < COUNT_HZ / 200 {}
-    let (c1, p1) = (count(), read());
-    let ticks = u32::from(p0.wrapping_sub(p1));
-    if ticks == 0 { 0 } else { c1.wrapping_sub(c0) / ticks }
+    loop {
+        let (c1, p1) = (count(), read());
+        let ticks = p0.wrapping_sub(p1) & 0xffff;
+        if ticks >= 20_000 {
+            return cpuid::rate_hz(c1.wrapping_sub(c0), ticks);
+        }
+        // half a Count wrap with the counter still: it is not running
+        if c1.wrapping_sub(c0) >= 1 << 31 {
+            return None;
+        }
+    }
 }
 
 fn config() -> u32 {
@@ -481,7 +494,7 @@ impl Block for HpcWin {
     }
     fn stall_us(&mut self, us: u32) {
         let t0 = count();
-        while count().wrapping_sub(t0) < us * (COUNT_HZ / 1_000_000) {}
+        while u64::from(count().wrapping_sub(t0)) < cpuid::ticks_for_us(count_hz(), us) {}
     }
 }
 
@@ -513,8 +526,8 @@ fn scsi(target: u8, cdb: &[u8], dir: Dir, pa: u32, len: u32) -> bool {
         return false;
     }
     let t0 = count();
-    // about 4 s at 75 MHz
-    while count().wrapping_sub(t0) < 300_000_000 {
+    let limit = cpuid::ticks_for_us(count_hz(), 4_000_000);
+    while u64::from(count().wrapping_sub(t0)) < limit {
         if let Irq::Handled(Some(done)) = ctl().interrupt() {
             return done.result.is_ok() && done.scsi_status == 0 && done.transferred == len;
         }
@@ -605,7 +618,7 @@ impl Platform for Ip22 {
         let now = count();
         self.ticks += u64::from(now.wrapping_sub(self.last));
         self.last = now;
-        self.ticks / (u64::from(COUNT_HZ) / 1000)
+        cpuid::millis(self.ticks, count_hz())
     }
     fn ndisks(&self) -> usize {
         self.ndisks
@@ -647,14 +660,6 @@ impl Platform for Ip22 {
             }
         }
         loop {}
-    }
-}
-
-fn cpu_name() -> &'static str {
-    match prid() >> 8 & 0xff {
-        0x04 => "R4400",
-        0x23 => "R5000",
-        _ => "unknown",
     }
 }
 
@@ -708,14 +713,23 @@ fn boot() -> ! {
     plat.last = count();
     let cfg = config();
     arcfw::p!("\ndevarc: bring-up and diagnostics firmware\n");
-    arcfw::p!("board {}, CPU {}, RAM {} MiB\n", NAME, cpu_name(), ram_bytes() >> 20);
+    let Some(cpu) = cpuid::names(prid()) else {
+        arcfw::p!("PRId {:#x} is not a part this stage names: halted\n", prid());
+        loop {}
+    };
+    arcfw::p!("board {}, CPU {}, RAM {} MiB\n", NAME, cpu.part, ram_bytes() >> 20);
     arcfw::p!("[ip22] Config {:#x} (BE {}), MC CPUCTRL0 {:#x} (LITTLE {})\n", cfg, cfg >> 15 & 1, ctrl, ctrl >> 18 & 1);
     probe_ram();
     entry_state(cfg);
     park_compare();
     let w17 = u32::from(eeprom_word(17));
     arcfw::p!("[ip22] CPU-config EEPROM word 0 {:#06x}, word 17 {:#06x}\n", eeprom_word(0), w17);
-    arcfw::p!("[ip22] Count ticks per 8254 counter 2 tick: {} (Count {} Hz)\n", count_per_pit_tick(), COUNT_HZ);
+    let Some(hz) = measure_count_hz() else {
+        arcfw::p!("[ip22] 8254 counter 2 does not advance, so Count cannot be timed: halted\n");
+        loop {}
+    };
+    *COUNT_HZ.m() = hz;
+    arcfw::p!("[ip22] Count {} Hz, measured against 8254 counter 2\n", hz);
     let hid = unsafe { read_volatile(kseg1(RESTART_PHYS + 32) as *const u32) };
 
     // the SCSI bus: descriptors little-endian for this CPU, the controller reset, then every target
@@ -877,10 +891,11 @@ fn build_tree(st: &mut arcfw::stage::Stage, found: &[(u8, u8, [u8; 28], u32, u32
     let cfg = config();
     let l1 = cache_key(16 << 10, 16);
     let sys = t.add(None, SYSTEM, ARC_SYSTEM, 0, 0, "SGI-IP22", &cfgbytes).expect("tree");
-    let cpu = t.add(Some(sys), PROCESSOR, CPU, 0, 0, if prid() >> 8 & 0xff == 0x23 { "MIPS-R5000" } else { "MIPS-R4400" }, &[]).expect("tree");
+    let names = cpuid::names(prid()).expect("boot halts on a part with no name");
+    let cpu = t.add(Some(sys), PROCESSOR, CPU, 0, 0, names.cpu, &[]).expect("tree");
     t.add(Some(cpu), CACHE, PRIMARY_ICACHE, 0, l1, "", &[]).expect("tree");
     t.add(Some(cpu), CACHE, PRIMARY_DCACHE, 0, l1, "", &[]).expect("tree");
-    t.add(Some(cpu), PROCESSOR, FPU, 0, 0, "MIPS-R4400FPC", &[]).expect("tree");
+    t.add(Some(cpu), PROCESSOR, FPU, 0, 0, names.fpu, &[]).expect("tree");
     // The loader reads this into the PCR: Config has the line size but not the size.
     if cfg & SC == 0 {
         t.add(Some(cpu), CACHE, SECONDARY_CACHE, 0, cache_key(sc_bytes(), 16 << (cfg >> 22 & 3)), "", &[]).expect("tree");

@@ -18,8 +18,8 @@ pub fn calibrate<B: Backend>(b: &mut B) -> Calibration {
     Calibration { rate, stall_scale: stall_scale(rate), interval: interval_ticks(rate, TIME_INCREMENT) }
 }
 
-/// Profile intervals are in 100 ns units. The floor keeps the handler from taking the CPU (100 us is 10,000
-/// Count ticks at 100 MHz). A start before any set runs at 1 ms.
+/// Profile intervals are in 100 ns units. The 100 us floor is a chosen limit, unmeasured: no IP35 profile run has timed the
+/// handler against it (the Count rate it scales by is measured). A start before any set runs at 1 ms.
 pub const PROFILE_MIN: u32 = 1_000;
 pub const PROFILE_DEFAULT: u32 = 10_000;
 /// Compare must be this many Count ticks ahead of Count when it is written.

@@ -352,11 +352,13 @@ pub struct Logical {
     pub controls: u32,
     /// The target of each control transfer, in order.
     pub targets: Vec<Target>,
+    /// Control transfers still to fail with a timeout before one is carried out: a keyboard that does not answer.
+    pub control_timeouts: u32,
 }
 
 impl Logical {
     pub fn new(topo: Topology) -> Logical {
-        Logical { topo, pipes: Vec::new(), us: 0, controls: 0, targets: Vec::new() }
+        Logical { topo, pipes: Vec::new(), us: 0, controls: 0, targets: Vec::new(), control_timeouts: 0 }
     }
 }
 
@@ -405,6 +407,10 @@ impl HostController for Logical {
     fn control(&mut self, t: Target, s: &Setup, data: &mut [u8]) -> Result<usize, Error> {
         self.controls += 1;
         self.targets.push(t);
+        if self.control_timeouts > 0 {
+            self.control_timeouts -= 1;
+            return Err(Error::Timeout);
+        }
         let out: &[u8] = if s.is_in() { &[] } else { &data[..] };
         let reply = self.topo.control(t.addr, s, out).ok_or(Error::Stall)?;
         let n = reply.len().min(data.len());

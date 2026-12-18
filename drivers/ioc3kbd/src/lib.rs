@@ -99,7 +99,10 @@ impl Ioc3 {
 impl Chip for Ioc3 {
     const NAME: &'static str = NAME;
     const SERVICE: &'static str = NAME;
-    // HOST_COMMANDS stays false: unknown how the IOC3 PS/2 send path behaves with a keyboard command in flight
+    // IRIX's IOC3 routine waits for the port's send flag before each byte and reads the acknowledge from the receive path, as `send` does
+    const HOST_COMMANDS: bool = true;
+    // with the wheel asked for, the model's pointer stopped after its first move; no source covers four-byte packets on the IOC3 yet
+    const MOUSE_WHEEL: bool = false;
 
     /// The first IOC3 whose keyboard port answers, else the first one found.
     unsafe fn map() -> NtStatus {
@@ -119,7 +122,7 @@ impl Chip for Ioc3 {
     }
 
     unsafe fn send(port: usize, byte: u8) {
-        ioc3::ps2::send(&mut Mapped, 0, port, byte);
+        ioc3::ps2::send(&mut Mapped, 0, port, byte, |us| unsafe { ps2port::KeStallExecutionProcessor(us) });
     }
 
     unsafe fn recv(port: usize) -> ([u8; 8], usize) {
@@ -147,6 +150,12 @@ fn panic(_: &PanicInfo) -> ! {
 mod tests {
     extern crate std;
     use std::vec::Vec;
+
+    #[test]
+    fn the_keyboard_gets_the_class_drivers_leds_and_typematic() {
+        assert!(<super::Ioc3 as ps2port::Chip>::HOST_COMMANDS);
+        assert!(!<super::Ioc3 as ps2port::Chip>::MOUSE_WHEEL);
+    }
 
     #[test]
     fn the_device_map_names_the_service() {

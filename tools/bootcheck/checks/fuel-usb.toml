@@ -1,0 +1,69 @@
+name = "fuel-usb"
+about = """Boots the disk fuel-usb-setup made and kept, as Setup left it: NT's uniprocessor kernel, our HAL, ql12160.sys, usbohci.sys, ioc3ser.sys and the Ethernet driver all come from that Setup. The Fuel (QEMU fuel, one processor, 512 MiB) is reached through SGI's stock IP35 PROM 6.210 and the chain loader as fuel-prom-desktop is, with the stage built with usb-input: the keyboard and pointer are QEMU's usb-kbd and usb-mouse on the Lucent OpenHCI controller at head F device 5 (11c1:5802, two root-hub ports), taken by usbohci.sys, and the stage lists no IOC3 PS/2 pair. QEMU's VGA card is in head E device 2 and the stock vga.sys drives it at 640 x 480. Ctrl+Alt+Delete and Return are typed on the USB keyboard. The pointer is enumerated and bound but not clicked: the Setup disk shows no Welcome box to click. The controller's subsystem IDs and the board's interrupt route are unknown or inferred (QEMU's lucent-ohci page), so a pass shows the stage, HAL and drivers agree with the model, not what a Fuel does. Not yet run; the crops are fuel-audio-setup's disk's, the same display and dialogs."""
+run = "IP35PROM_PAYLOAD=.../ip35prom.payload.bin QEMU=.../qemu-system-mips64 tools/bootcheck/boot fuel-usb"
+
+[[marker]]
+re = 'shim: sector 0 rewritten with the dual-order block and the stub; the mode word is still big-endian'
+
+[[marker]]
+re = 'shim: record and layer written to the flash tail'
+
+[[marker]]
+re = 'shim: mode word bit 15 cleared'
+
+[[marker]]
+re = 'entered from the boot block: record for IP35'
+
+[[marker]]
+re = 'RAM 256 MiB from the PROM.s memory configuration \(its top answers\)'
+
+[[marker]]
+re = 'board Fuel \(IP34\), CPU R14000, RAM 256 MiB'
+
+[[marker]]
+re = 'Sindows HAL \(IP35\): Bedrock 0x2c11006c, XBridge 0x2d002049 at widget 14, nasid 0, cpu A, Count [0-9]+ Hz'
+
+[[marker]]
+re = 'Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381'
+
+[[marker]]
+re = '1 System Processor \['
+
+# usbohci.sys: the controller on head F (NT bus 1), its two root-hub ports and the keyboard and mouse QEMU puts on it
+[[marker]]
+re = 'usbohci: controller at slot 00000005'
+
+[[marker]]
+re = 'usbohci: bus address 10100000'
+
+[[marker]]
+re = 'usbohci: root hub ports 00000002'
+
+[[marker]]
+re = 'usbohci: devices on the bus 00000003'
+
+[[marker]]
+re = 'usbohci: device vendor/product 06270001'
+
+[[marker]]
+re = 'usbohci: HID boot interfaces 00000002'
+
+[[marker]]
+re = 'usbohci: ready'
+
+# the Logon Information dialog, reached by Ctrl+Alt+Delete typed on the USB keyboard
+[[screen]]
+shot = "logon-dialog"
+crop = [128, 90, 385, 100]
+sha256 = "3c5d8361c289191c686795e315b61c2d53501e453d8e06947f1aaeb6be94da9c"
+
+# the taskbar's Start button, drawn once Enter has logged on
+[[screen]]
+shot = "desktop"
+crop = [0, 452, 58, 28]
+sha256 = "1c52c4c0c3e44327f5daafacf1457892ed2164d3d9040bec8109c771360df930"
+
+# the Begin Logon box, up before Ctrl+Alt+Delete: boot waits for it
+[begin_logon]
+crop = [160, 125, 320, 110]
+sha256 = "e3c5d1fc2b670a651b33f8b6cd7041f5a32e4f2f22df46966f1d7b4d4926e721"

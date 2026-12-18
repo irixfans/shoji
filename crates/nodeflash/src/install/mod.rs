@@ -1,13 +1,16 @@
 //! The chain loader's flash steps: `stage` (program-only into the erased tail), `install` (the one
 //! erase, of sector 0, mode word still big-endian), `commit` (program-only, clears bit 15),
 //! `switch_to_irix` (the way back that keeps the block, from the stock copy in the tail) and
-//! `restore` (the way back from a copy on disk). Design: docs/designs/chain-load.md.
+//! `restore` (the way back from a copy on disk). `full` writes the whole code area. Design: docs/designs/chain-load.md.
 use alloc::vec;
 use alloc::vec::Vec;
 
 use crate::bootblock::{apply_template, encode_stub, template_present, Entries, Lane, TemplateError};
 use crate::driver::{self, Bus, Error as FlashError, Part};
 use crate::image;
+
+mod full;
+pub use full::{armed_image, commit_image, reflash, restore_all, Reflashed};
 
 /// Where things sit in one board's flash.
 #[derive(Clone, Copy, Debug)]
@@ -28,6 +31,8 @@ pub struct Layout {
     pub lane: Lane,
     /// How the stock PROM identifies the part.
     pub probe: Probe,
+    /// The two sectors of NT's boot-variable log (arcfw `flashlog`), outside the code area; `None` where no pair is known to be free.
+    pub log: Option<[u32; 2]>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -49,6 +54,8 @@ pub const IP27: Layout = Layout {
     stock_copy_at: None,
     lane: Lane::Either,
     probe: Probe::Ids(&[(0x01, 0xd5), (0x01, 0xad), (0x01, 0x22da)]),
+    // unknown: sectors 14 and 15 are SGI's own variable log, and sectors 0 to 13 hold the payload, so no pair is free to show
+    log: None,
 };
 
 /// IP35 6.210: the code area is the first 2 MiB of position 0; the payload is 1,476,264 bytes and 620,888 are free for
@@ -64,6 +71,9 @@ pub const IP35: Layout = Layout {
     stock_copy_at: Some(0x1b_0000),
     lane: Lane::Bytes,
     probe: Probe::Cfi,
+    // the last two 64 KiB sectors of position 0: past the code area (the stock flasher refuses more than 2 MiB) and not in
+    // position 1, where the PROM keeps its variables. Inferred; the fitted part's sector map is unknown.
+    log: Some([0x7e_0000, 0x7f_0000]),
 };
 
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -94,6 +104,8 @@ pub enum Error {
     BadStockCopy,
     /// The mode word is already big-endian: nothing to switch.
     AlreadyBigEndian,
+    /// A full-reflash image with no record in its first sector, a length off a unit, or a byte sum that is not zero.
+    BadImage,
 }
 
 impl From<FlashError> for Error {
@@ -114,7 +126,7 @@ fn read_sector<B: Bus>(b: &mut B, l: &Layout, sector: u32) -> Result<Vec<u8>> {
     Ok(v)
 }
 
-fn identify<B: Bus>(b: &mut B, l: &Layout) -> Result<()> {
+pub(crate) fn identify<B: Bus>(b: &mut B, l: &Layout) -> Result<()> {
     match l.probe {
         Probe::Ids(ids) => {
             let id = driver::autoselect(b, &l.part);
@@ -306,10 +318,16 @@ pub fn commit<B: Bus>(b: &mut B, l: &Layout, stub: &[u8]) -> Result<()> {
     if cur != stub {
         return Err(Error::StubMismatch);
     }
+    clear_bit15(b, l, &s0)
+}
+
+/// The program-only half of a commit, on an armed sector 0 whose other checks the caller has made: the payload sum
+/// reads zero before and after, and only the two units holding the changed bytes are programmed.
+fn clear_bit15<B: Bus>(b: &mut B, l: &Layout, s0: &[u8]) -> Result<()> {
     if payload_sum(b, l)? != 0 {
         return Err(Error::NotAStockImage);
     }
-    let mut new = s0.clone();
+    let mut new = s0.to_vec();
     image::commit_little_endian(&mut new);
     // only the units holding the two changed bytes are programmed, so the rest of the sector is never rewritten
     let n = l.part.unit.bytes() as usize;

@@ -1,0 +1,88 @@
+# What the OEM tree for this answer file holds (tools/ntsetup/mkoem). build:NAME is a binary given to mkoem with --build.
+
+[[file]]
+dest = "MIPS/WINNT.SIF"
+source = "winnt.sif"
+
+[[file]]
+dest = "$OEM$/TEXTMODE/TXTSETUP.OEM"
+source = "txtsetup.oem"
+
+[[file]]
+dest = "$OEM$/TEXTMODE/OCTANT.DLL"
+source = "build:hal"
+installed = ["C:/os/winnt40/hal.dll"]
+
+# QEMU's VGA card is an emulated device with no SGI part; bochsvga.sys is the OEM display entry of txtsetup.oem, under its own name
+[[file]]
+dest = "$OEM$/TEXTMODE/BOCHSVGA.SYS"
+source = "build:bochsvga.sys"
+installed = ["D:/WINNT/system32/drivers/bochsvga.sys"]
+
+[[file]]
+dest = "$OEM$/CMDLINES.TXT"
+source = "cmdlines.txt"
+
+[[file]]
+dest = "$OEM$/AUTOLOGN.INF"
+source = "inf/autologn.inf"
+
+# The IOC3's PS/2 keyboard and mouse. Text mode gives the service the pointer entry's group, and inf/kbdport.inf sets Keyboard Port.
+[[driver]]
+name = "ioc3kbd"
+class = "keyboard"
+sys = "build:ioc3kbd.sys"
+routes = ["text"]
+type = 1
+start = 1
+group = "Keyboard Port"
+identifier = "SGI-IOC3-KEYB"
+description = "SGI IOC3 keyboard"
+pointer_identifier = "SGI-IOC3M"
+pointer_key = "ioc3ptr"
+pointer_description = "SGI IOC3 pointer"
+
+[[file]]
+dest = "$OEM$/KBDPORT.INF"
+source = "inf/kbdport.inf"
+
+# The IOC3's port B as COM1 under its own service, ahead of stock Serial (group Base). cmdlines.txt runs the INF, which copies the file beside it to system32\drivers.
+# The driver claims port B over the HAL's own report of its range (serialport).
+[[file]]
+dest = "$OEM$/IOC3SER/OEMSETUP.INF"
+source = "drv:ioc3ser/oemsetup.inf"
+
+[[file]]
+dest = "$OEM$/IOC3SER/IOC3SER.SYS"
+source = "build:ioc3ser.sys"
+installed = ["D:/WINNT/system32/drivers/ioc3ser.sys"]
+
+# The RAD1 audio chip: unattend.inf copies the two files beside it and writes the service and the Drivers32 values the Multimedia applet's Add button would.
+[[file]]
+dest = "$OEM$/RAD1/UNATTEND.INF"
+source = "drv:rad1/unattend.inf"
+
+[[file]]
+dest = "$OEM$/RAD1/RAD1.SYS"
+source = "build:rad1.sys"
+installed = ["D:/WINNT/system32/drivers/rad1.sys"]
+
+[[file]]
+dest = "$OEM$/RAD1/RAD1.DLL"
+source = "build:rad1.dll"
+installed = ["D:/WINNT/system32/rad1.dll"]
+
+# The IOC3 Ethernet adapter, bound by [Network] in winnt.sif from $OEM$\NET.
+[[file]]
+dest = "$OEM$/NET/IOC3NET/OEMSETUP.INF"
+source = "drv:ioc3net/oemsetup.inf"
+
+[[file]]
+dest = "$OEM$/NET/IOC3NET/IOC3NET.SYS"
+source = "build:ioc3net.sys"
+installed = ["D:/WINNT/system32/drivers/ioc3net.sys"]
+
+# Keeps the first-logon Welcome box away: Explorer starts the Run values only after it closes.
+[[file]]
+dest = "$OEM$/WELCOME.INF"
+source = "inf/welcome.inf"

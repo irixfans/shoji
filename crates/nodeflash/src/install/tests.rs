@@ -9,7 +9,7 @@ const P: StubParams = StubParams { saved_phys: 0x6_0000, magic: 0x4e54_4152, ent
 
 /// A node flash as shipped: the stock sector 0 with the 6.156 first words, sixteen sectors, the
 /// payload's last 8,752 bytes of the code area erased, the byte sum of the payload zero.
-fn stock_flash() -> Vec<u8> {
+pub(super) fn stock_flash() -> Vec<u8> {
     let mut f = vec![0xffu8; 0x10_0000];
     let s0 = stock_sector();
     f[..0x1_0000].copy_from_slice(&s0);
@@ -176,7 +176,7 @@ fn restore_from_a_big_endian_flash_and_from_a_committed_one() {
 }
 
 /// Cut points: every cycle within 40 of a phase edge, and one in 509 elsewhere.
-fn cuts(base: usize, total: usize, first: usize, last: usize) -> Vec<usize> {
+pub(super) fn cuts(base: usize, total: usize, first: usize, last: usize) -> Vec<usize> {
     (base..total).filter(|c| [base, first, last, total].iter().any(|e| c.abs_diff(*e) < 40) || c % 509 == 0).collect()
 }
 
@@ -271,7 +271,7 @@ fn ip35_positions_program_sixteen_bits_at_a_time() {
 
 /// An IP35-sized flash: 8 MiB position, the 6.210 payload length, first word `j 0x400`, and the vector table's
 /// default entries (`j` and `nop`, repeated) where the stub goes.
-fn ip35_flash() -> Vec<u8> {
+pub(super) fn ip35_flash() -> Vec<u8> {
     let mut f = vec![0xffu8; IP35.part.size() as usize];
     let mut s0 = stock_sector();
     s0[..4].copy_from_slice(&0x0bf0_0100u32.to_be_bytes());

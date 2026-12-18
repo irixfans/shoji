@@ -1,6 +1,8 @@
 //! audiotool.exe: `audiotool mix LEFT RIGHT` sets the master volume through the mixer API (winmm, the `mixer` driver, then the wave device),
 //! reads it back through the mixer and `waveOutGetVolume`, and writes what each call answered to `D:\audiotool.txt` for the host to read from
-//! the disk image. LEFT and RIGHT are decimal, 0 to 65535.
+//! the disk image. LEFT and RIGHT are decimal, 0 to 65535. A mixer with more than the speakers (the O2's: a second output and a recording
+//! destination with a source selector) is walked as well: its destinations and sources, the second output's volume, and the recording source
+//! set to the microphone and back to the line input.
 //!
 //! `audiotool rec RATE` records about three seconds of 16-bit stereo from the first wave-in device through winmm and writes `D:\rec.wav`, with what each
 //! call answered in `D:\audiorec.txt`. `audiotool rec RATE play` is the same run for a recording made while the guest plays (the caller starts the
@@ -12,7 +14,7 @@ use core::ffi::c_void;
 use core::ptr::null_mut;
 
 use sgiaudio::mixer::abi::{CapsW, ControlW, Details, LineControls, LineW};
-use sgiaudio::mixer::{COMPONENT_DST_SPEAKERS, CONTROL_VOLUME, DETAILS_LEN, LINECONTROLS_LEN};
+use sgiaudio::mixer::{COMPONENT_DST_LINE, COMPONENT_DST_SPEAKERS, COMPONENT_DST_WAVEIN, CONTROL_MUX, CONTROL_VOLUME, DETAILS_LEN, LINECONTROLS_LEN};
 
 type Handle = *mut c_void;
 
@@ -75,6 +77,8 @@ const MEM_COMMIT_RESERVE: u32 = 0x3000;
 const PAGE_READWRITE: u32 = 4;
 
 const MIXER_OBJECTF_HMIXER: u32 = 0x8000_0000;
+const GETLINEINFOF_DESTINATION: u32 = 0;
+const GETLINEINFOF_SOURCE: u32 = 1;
 const GETLINEINFOF_COMPONENTTYPE: u32 = 3;
 const GETLINECONTROLSF_ONEBYTYPE: u32 = 2;
 const GENERIC_WRITE: u32 = 0x4000_0000;
@@ -199,10 +203,95 @@ unsafe fn mix(log: &mut Log, left: u32, right: u32) {
     let rc = mixerGetControlDetailsW(hmx, &mut d, MIXER_OBJECTF_HMIXER);
     log.s("get volume, one channel ").hex(rc).s(" value ").hex(rd(0)).s("\r\n");
     d.channels = 2;
+    if caps.dests > 1 {
+        mix_extras(log, hmx, caps.dests);
+    }
     let mut wv = 0u32;
     let rc = waveOutGetVolume(null_mut(), &mut wv);
     log.s("waveOutGetVolume ").hex(rc).s(" ").hex(wv).s("\r\n");
     mixerClose(hmx);
+}
+
+/// One line of the mixer by destination (and source when `source` is set), logged as `what`; `None` when the mixer refuses it.
+unsafe fn log_line(log: &mut Log, hmx: Handle, what: &str, dest: u32, source: Option<u32>) -> Option<LineW> {
+    let mut line: LineW = core::mem::zeroed();
+    line.size = 280;
+    line.dest = dest;
+    line.source = source.unwrap_or(0);
+    let flags = if source.is_some() { GETLINEINFOF_SOURCE } else { GETLINEINFOF_DESTINATION };
+    let rc = mixerGetLineInfoW(hmx, &mut line, MIXER_OBJECTF_HMIXER | flags);
+    log.s(what).s(" ").hex(dest).s(" ").hex(source.unwrap_or(0)).s(" rc ").hex(rc);
+    if rc != 0 {
+        log.s("\r\n");
+        return None;
+    }
+    log.s(" line ").hex(line.id).s(" component ").hex(line.component).s(" controls ").hex(line.controls).s(" connections ").hex(line.connections).s("\r\n");
+    Some(line)
+}
+
+/// The control of `ty` on `line`, if the mixer has one.
+unsafe fn control_of(hmx: Handle, line: u32, ty: u32) -> Option<ControlW> {
+    let mut ctl: ControlW = core::mem::zeroed();
+    let mut lc = LineControls { size: LINECONTROLS_LEN as u32, line, id_or_type: ty, count: 1, each: 228, controls: &mut ctl };
+    (mixerGetLineControlsW(hmx, &mut lc, MIXER_OBJECTF_HMIXER | GETLINECONTROLSF_ONEBYTYPE) == 0).then_some(ctl)
+}
+
+/// A mixer with a second output and a recording destination: every destination and source, the second output's volume read, set and read back
+/// (the speakers' volume is read after, to show it did not move), and the recording source set to the microphone, to the line input and read
+/// back each time.
+unsafe fn mix_extras(log: &mut Log, hmx: Handle, dests: u32) {
+    let mut found = [None::<u32>; 2];
+    for d in 1..dests {
+        let Some(l) = log_line(log, hmx, "destination", d, None) else { continue };
+        if l.component == COMPONENT_DST_LINE {
+            found[0] = Some(l.id);
+        }
+        if l.component == COMPONENT_DST_WAVEIN {
+            found[1] = Some(l.id);
+            for s in 0..l.connections {
+                log_line(log, hmx, "source", d, Some(s));
+            }
+        }
+    }
+    let mut v = [0u32; 2];
+    let vp = v.as_mut_ptr();
+    let rd = |i: usize| core::ptr::read_volatile(vp.add(i));
+    let wr = |l: u32, r: u32| {
+        core::ptr::write_volatile(vp, l);
+        core::ptr::write_volatile(vp.add(1), r);
+    };
+    if let Some(ctl) = found[0].and_then(|l| control_of(hmx, l, CONTROL_VOLUME)) {
+        let mut d = Details { size: DETAILS_LEN as u32, id: ctl.id, channels: 2, items: 0, each: 4, values: vp };
+        wr(0, 0);
+        let rc = mixerGetControlDetailsW(hmx, &mut d, MIXER_OBJECTF_HMIXER);
+        log.s("line out 2 get ").hex(rc).s(" left ").hex(rd(0)).s(" right ").hex(rd(1)).s("\r\n");
+        wr(0x6000, 0x2000);
+        let rc = mixerSetControlDetails(hmx, &mut d, MIXER_OBJECTF_HMIXER);
+        log.s("line out 2 set ").hex(rc).s("\r\n");
+        wr(0, 0);
+        let rc = mixerGetControlDetailsW(hmx, &mut d, MIXER_OBJECTF_HMIXER);
+        log.s("line out 2 get ").hex(rc).s(" left ").hex(rd(0)).s(" right ").hex(rd(1)).s("\r\n");
+        if let Some(sp) = control_of(hmx, 0, CONTROL_VOLUME) {
+            d.id = sp.id;
+            wr(0, 0);
+            let rc = mixerGetControlDetailsW(hmx, &mut d, MIXER_OBJECTF_HMIXER);
+            log.s("speaker get ").hex(rc).s(" left ").hex(rd(0)).s(" right ").hex(rd(1)).s("\r\n");
+        }
+    }
+    if let Some(ctl) = found[1].and_then(|l| control_of(hmx, l, CONTROL_MUX)) {
+        log.s("record source control ").hex(ctl.id).s(" type ").hex(ctl.ty).s(" items ").hex(ctl.multiple).s("\r\n");
+        let mut d = Details { size: DETAILS_LEN as u32, id: ctl.id, channels: 1, items: 2, each: 4, values: vp };
+        for (what, pick) in [("get", None), ("microphone", Some((0, 1))), ("line in", Some((1, 0)))] {
+            if let Some((l, r)) = pick {
+                wr(l, r);
+                let rc = mixerSetControlDetails(hmx, &mut d, MIXER_OBJECTF_HMIXER);
+                log.s("record source set ").s(what).s(" ").hex(rc).s("\r\n");
+            }
+            wr(0xdead, 0xbeef);
+            let rc = mixerGetControlDetailsW(hmx, &mut d, MIXER_OBJECTF_HMIXER);
+            log.s("record source get ").hex(rc).s(" ").hex(rd(0)).s(" ").hex(rd(1)).s("\r\n");
+        }
+    }
 }
 
 /// Opens the wave-out device at 48 kHz stereo 16-bit and queues a 1 kHz square wave, for a recording made while the guest plays.

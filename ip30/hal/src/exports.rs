@@ -310,10 +310,8 @@ pub unsafe extern "C" fn HalInitSystem(phase: u32, loader_block: *mut c_void) ->
                 screen: open_screen(loader_block as u32),
                 hal_owns_display: true,
             });
+            // UART only: the display shows what the kernel prints, and checks read this line from the UART.
             let line = crate::banner::format(&ph.banner);
-            if let Some(c) = st().screen.as_mut() {
-                c.write(line.bytes());
-            }
             if let Some(u) = ph.uart {
                 console::init(&mut b, u);
                 console::put_str(&mut b, u, line.bytes());
@@ -353,6 +351,7 @@ pub unsafe extern "C" fn HalInitializeProcessor(number: u32) {
     if number == 0 {
         return;
     }
+    init::secondary(&mut Mmio);
     let s = st();
     let mut k = Kern;
     k.install_irql_tables(irq::irql_mask(), irq::irql_table());

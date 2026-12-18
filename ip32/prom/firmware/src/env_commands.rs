@@ -2,7 +2,7 @@
 //! Each takes the monitor's argc and argv and works on the store in env_core.
 
 use crate::env_core::{
-    DEFAULTS, EADDR_TEXT, ENV_FLASH_SEG, env_find_equals, env_name_match, env_set, ext, setenv_force, setenv_normal,
+    DEFAULTS, EADDR_TEXT, NO_DEFAULT, ENV_FLASH_SEG, env_find_equals, env_name_match, env_set, ext, setenv_force, setenv_normal,
     table,
 };
 
@@ -225,6 +225,27 @@ pub fn resetenv_command(_argc: u32, _argv: *mut *mut u8, _env: u32, _table: u32)
     setenv_force(EADDR.as_ptr(), EADDR_TEXT.get().as_ptr());
     // The boot-variable check's result is the command's.
     outside::check_boot_variables()
+}
+
+/// Bytes of the default variable table private vector 1 offers: SGI's 26 variables and the empty row
+/// that ends them, three words a row (name, default, 0). The ship build's extra variable stays out of it.
+const DEFAULT_TABLE_BYTES: u32 = 27 * 12;
+
+/// Private vector 1: copies the first `size` bytes of the default variable table to `dst` (at most the
+/// whole table) and returns how many of its bytes were left out. A variable with no default points at an empty string.
+pub extern "C" fn private_vector_1(dst: u32, size: u32) -> u32 {
+    use crate::libc_string_mem::{memmove, ram};
+    let mut table = ram::Scratch::<{ DEFAULT_TABLE_BYTES as usize }>::new();
+    let at = table.addr();
+    for (row, d) in DEFAULTS.iter().take(26).enumerate() {
+        let word = |n: u32| at + 12 * row as u32 + 4 * n;
+        ram::sw(word(0), d.name.as_ptr() as usize as u32);
+        ram::sw(word(1), d.value.unwrap_or(&NO_DEFAULT).as_ptr() as usize as u32);
+        ram::sw(word(2), 0);
+    }
+    let count = size.min(DEFAULT_TABLE_BYTES);
+    memmove(at as usize as *const u8, dst as usize as *mut u8, count);
+    DEFAULT_TABLE_BYTES - count
 }
 
 /// The assertions at env.c lines 843 and 853 test the expression "0" (text at 0x8104ac1c and
@@ -557,5 +578,49 @@ mod tests {
         assert!(WORLD.with(|w| w.borrow().entries.iter().any(|e| e.eq_ignore_ascii_case(b"os_type=NT\0"))));
         run(&step("reset", Cmd::Reset, &["resetenv"]));
         assert!(WORLD.with(|w| w.borrow().entries.iter().any(|e| e.as_slice() == b"os_type=irix\0")));
+    }
+
+    /// SGI's private vector 1 on a buffer of 0xaa bytes, a pointer shown as the string it names (tests/record/private_vector_1.py).
+    const PRIVATE_VECTOR_1_STOCK: &str = include_str!("../tests/private_vector_1_stock.txt");
+
+    fn pointer_text(word: u32) -> String {
+        if word == 0 {
+            return "0".into();
+        }
+        DEFAULTS
+            .iter()
+            .take(26)
+            .flat_map(|d| [d.name, d.value.unwrap_or(&NO_DEFAULT)])
+            .find(|t| t.as_ptr() as usize as u32 == word)
+            .map(|t| format!("s:{}", String::from_utf8_lossy(&t[..t.len() - 1])))
+            .unwrap_or_else(|| format!("{word:08x}"))
+    }
+
+    #[test]
+    fn private_vector_1_matches_the_stock_routine() {
+        use crate::libc_string_mem::ram::imp::{peek, poke, reset};
+        const DST: u32 = 0x6000_0000;
+        let mut calls = 0;
+        for block in PRIVATE_VECTOR_1_STOCK.split("== size ").skip(1) {
+            let (size, expect) = block.split_once('\n').unwrap();
+            let size = u32::from_str_radix(size, 16).unwrap();
+            reset();
+            poke(DST, &[0xaa; 400]);
+            let ret = private_vector_1(DST, size);
+            let count = size.min(324) as usize;
+            let data = peek(DST, 400);
+            assert_eq!(data[count..], [0xaa; 400][count..], "size {size:x} wrote past the count");
+            let mut words: Vec<String> = data[..count - count % 4]
+                .chunks(4)
+                .map(|w| pointer_text(u32::from_be_bytes(w.try_into().unwrap())))
+                .collect();
+            if count % 4 != 0 {
+                words.push(format!("b:{}", data[count - count % 4..count].iter().map(|b| format!("{b:02x}")).collect::<String>()));
+            }
+            let words = if words.is_empty() { "-".to_string() } else { words.join(" ") };
+            assert_eq!(format!("ret {}\nwords {words}\n", ret as i32), expect, "size {size:x}");
+            calls += 1;
+        }
+        assert_eq!(calls, 11);
     }
 }

@@ -209,6 +209,10 @@ pub fn unpark<B: Backend>(b: &mut B, nasid: u8, mask: u8) {
     }
 }
 
+/// The service's first argument: the way back to IRIX, or one variable for the stage's flash log (`devarc/src/ip35_irix.rs`).
+pub const SERVICE_SWITCH: u32 = 0;
+pub const SERVICE_LOG: u32 = 1;
+
 /// The stage's service, if it built one: the block's entry word, which is zero when the stage has no way back. The flash
 /// layout is the family's one 6.210 image, so no board is excluded here; a part or stock copy the service does not
 /// recognise is refused by the service itself, before it erases anything.

@@ -6,7 +6,7 @@
 #            check of import names against the ddk40x libraries)
 #   images   HAL, driver and spike images with their image checks: needs the NT kits
 #   all      both (the default)
-# or single steps: tooling host-tests firmware devarc ip27prom io6prom ip30prom ip35prom ip24prom ip32prom hals-x86 loader-x86 drivers-x86 hals drivers spike. Three more commands build the
+# or single steps: tooling host-tests firmware devarc ip27prom io6prom ip30prom ip35prom ip35baseio ip24prom ip32prom hals-x86 loader-x86 drivers-x86 hals drivers spike. Three more commands build the
 # images: `image` (the toolchain), `kits-image` (layers the kits on it, mounting the mirror at
 # NT_KITS for that one build) and `ia64-image` (layers the IA-64 GCC, and rustc patched for ia64 with its GCC
 # backend, on it; about 1.5 hours and 10 GB in WORK_DIR). The IA-64 spike steps run in that image, built
@@ -27,7 +27,8 @@
 # for the ip35prom step, IP24PROM_PAYLOAD, the Indy's 512 KiB ip24prom-5.3revB10.bin, for the ip24prom step, IP30PROM_PAYLOAD
 # (promkit's image.bin of IP30prom.bin) for the ip30prom step, IP32PROM_PAYLOAD, promkit's unpack directory of the O2's 4.18 image,
 # for the ip32prom step and IO6PROM_PAYLOAD, the base I/O monitor's ELF that the ip27prom.bin payload
-# carries (`tools/pack/baseio.py extract PAYLOAD OUT.elf`), for the io6prom step.
+# carries (`tools/pack/baseio.py extract PAYLOAD OUT.elf`), for the io6prom step. The ip35baseio step needs no payload of its
+# own: it takes the IP35 monitor out of IP35PROM_PAYLOAD and checks that the rebuild laid over it gives back every byte.
 # On the host each of them that is not set defaults to its image on Launcher's test bench (TESTBENCH, default
 # /path/to/nvme/origami/testbench: ip27/ip27prom.payload.bin, ip27/io6prom.elf, ip30/ip30prom.payload.bin, ip35/ip35prom.payload.bin,
 # ip24/ip24prom-5.3revB10.bin, ip32/prom-unpack) when the file is there, so a landing runs every PROM's scenarios. A variable that is set wins, and set to
@@ -35,7 +36,7 @@
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../.." && pwd)
-CHECK="tooling host-tests firmware devarc ip27prom io6prom ip30prom ip35prom ip24prom ip32prom hals-x86 loader-x86 drivers-x86"
+CHECK="tooling host-tests firmware devarc ip27prom io6prom ip30prom ip35prom ip35baseio ip24prom ip32prom hals-x86 loader-x86 drivers-x86"
 IMAGES="hals drivers spike"
 REFERENCE="ip27prom-sgi"
 IA64="ia64-efi ia64-tables ia64-abi ia64-probe ia64-sintwo ia64-drv"
@@ -78,13 +79,14 @@ BC=/src/tools/buildcache/buildcache
 
 in_tooling() {
   export PYTHONDONTWRITEBYTECODE=1
-  (cd /src/tools/pack && python3 -m unittest test_pack test_overlay test_funcmap test_asmgen test_ip27pack test_layerslot test_dualpack test_baseio test_lzmatune test_datamap test_freelink test_startblock test_ip27dual)
+  (cd /src/tools/pack && python3 -m unittest test_pack test_overlay test_funcmap test_asmgen test_ip27pack test_layerslot test_dualpack test_o2flash test_baseio test_lzmatune test_datamap test_freelink test_startblock test_ip27dual test_modmap)
   (cd /src/tools/pack/elite && python3 -m unittest test_mipsplit)
   (cd /src/tools/pack/elite && python3 -m unittest test_cm)
   (cd /src/tools/pack/elite && python3 -m unittest test_elite)
   (cd /src/ip27/prom/tools && python3 -m unittest test_ovf_layout test_build_rs test_build_sh test_names)
   (cd /src/ip27/prom/tools && python3 -m unittest test_hw)
   (cd /src/ip35/prom/tools && python3 -m unittest test_hw)
+  (cd /src/ip35/baseio/tools && python3 -m unittest test_genpk)
   (cd /src/ip27/prom/tools && python3 -m unittest test_ostype)
   (cd /src/tools/compare && python3 -m unittest test_promtrace test_scenario)
   (cd /src/tools/vhdisk && python3 -m unittest test_vhdisk)
@@ -95,10 +97,10 @@ in_tooling() {
   (cd /src/ip27 && python3 -m unittest test_setup_dirs)
   (cd /src/ip27/setup-onyx2 && python3 -m unittest)
   (cd /src/ip27/setup && python3 -m unittest)
-  (cd /src/tools/bootcheck && python3 -m unittest test_bootcheck test_o2play test_videorec test_stage_build test_memwatch test_serialtest)
+  (cd /src/tools/bootcheck && python3 -m unittest test_bootcheck test_o2play test_videorec test_stage_build test_memwatch test_serialtest test_reflashimage)
   (cd /src/tools/bootcheck/envtest && CARGO_TARGET_DIR=/w/target-envtest cargo test --offline)
   (cd /src/tools/os-type-nt && CARGO_TARGET_DIR=/w/target-os-type cargo test --offline)
-  (cd /src/ip22/prom/tools && python3 -m unittest test_ostype test_handover test_mkflash test_mcinit test_newport)
+  (cd /src/ip22/prom/tools && python3 -m unittest test_ostype test_handover test_mkflash test_mcinit test_newport test_functions_reve)
   (cd /src/ip30/prom/tools && python3 -m unittest test_handover test_mkflash)
   python3 -I /src/chainload/ip22/test_mkchip.py
   (cd /src/ip30/setup && python3 -m unittest)
@@ -109,7 +111,7 @@ in_tooling() {
   (cd /src/drivers/crime && python3 -m unittest test_ship)
   (cd /src/drivers/mgras && python3 -m unittest test_display_inf)
   python3 -I /src/tools/bootcheck/bootcheck lint
-  (cd /src/devarc && python3 -m unittest test_ip22_serial_nodes test_ip35_park test_ip35_nodes test_ip35_cpu test_ip35_serial_nodes test_ip30_command test_ip30_park test_ip30_pciassign test_ip30_serial_nodes test_ip30_tree test_ip30_xio)
+  (cd /src/devarc && python3 -m unittest test_ip22_serial_nodes test_ip22_cpu test_ip35_park test_ip35_nodes test_ip35_cpu test_ip35_serial_nodes test_ip30_command test_ip30_park test_ip30_pciassign test_ip30_serial_nodes test_ip30_tree test_ip30_xio)
   (cd /src/ip30/setup && python3 -m unittest test_setup)
   (cd /src/tools/bootslot && python3 -m unittest test_bootslot)
   (cd /src/tools/prommerge && python3 -m unittest test_prommerge)
@@ -127,7 +129,7 @@ in_tooling() {
   (cd /src/tools/lint-mmio && python3 -m unittest test_lint_mmio)
   python3 -I /src/tools/lint-mmio/lint-mmio
   (cd $P/tools && python3 -m unittest test_post1_harness)
-  (cd $P/tools && python3 -m unittest test_alt_copy_qemu)
+  (cd $P/tools && python3 -m unittest test_alt_copy_qemu test_run_r5)
   (cd /src/tools/promdiff && python3 -m unittest test_harness test_discover test_o2)
   python3 $P/tools/check_modules.py $P/firmware-modules.json
 }
@@ -250,6 +252,23 @@ in_ip30prom() {
   # the little-endian image: the reset path and the hand-over to the ARC layer (it holds none of SGI's functions)
   sh /src/ip30/prom/build.sh --order le /w/out/ip30prom-le
   (cd /src/ip30/prom/tools && IP30PROM_LE_ELF=/w/out/ip30prom-le/ip30prom-le.elf python3 -m unittest test_le_smoke)
+}
+
+# the IP35 base I/O monitor rebuild (the nested monitor of the CPU PROM payload): builds, and the rebuilt functions laid over SGI's
+# monitor must give back SGI's image byte for byte
+in_ip35baseio() {
+  export PYTHONDONTWRITEBYTECODE=1
+  sh /src/ip35/baseio/build.sh /w/out/ip35baseio
+  if [ -n "${IP35PROM_PAYLOAD:-}" ]; then
+    python3 -I /src/tools/pack/baseio.py extract "$IP35PROM_PAYLOAD" /w/ip35monitor.elf
+    python3 -I /src/tools/pack/overlay.py --profile ip35baseio /w/ip35monitor.elf /w/out/ip35baseio/ip35baseio.elf /src/ip35/baseio/functions.txt /w/ip35hybrid.elf
+    cmp /w/ip35monitor.elf /w/ip35hybrid.elf
+    # and the CPU PROM payload takes the rebuilt monitor back unchanged
+    python3 -I /src/tools/pack/baseio.py embed "$IP35PROM_PAYLOAD" /w/ip35hybrid.elf /w/ip35payload.bin
+    cmp "$IP35PROM_PAYLOAD" /w/ip35payload.bin
+  else
+    echo "ip35baseio: IP35PROM_PAYLOAD not set, the byte comparison skips"
+  fi
 }
 
 # the IP35 CPU PROM rebuild: builds, and the differential scenarios run against SGI's payload when the user supplies it
@@ -659,7 +678,7 @@ reap_jobs() {
 }
 
 # what is not worth waiting for last: the longest steps start first
-HEAVY="ip35prom ip27prom devarc firmware host-tests tooling"
+HEAVY="ip35prom ip35baseio ip27prom devarc firmware host-tests tooling"
 ordered=()
 for h in $HEAVY; do for j in "${joblist[@]}"; do [ "$j" != "$h" ] || ordered+=("$j"); done; done
 for j in "${joblist[@]}"; do case " $HEAVY " in *" $j "*) ;; *) ordered+=("$j") ;; esac; done

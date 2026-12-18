@@ -1,0 +1,110 @@
+name = "o2-poweroff"
+about = """O2 (QEMU o2, R5000 module, little-endian CPU, 1 GiB) as o2-desktop, on o2-setup's disk, whose answer set has Winlogon power off after Shut Down (ip32/setup/inf/poweroff.inf). After the desktop and the facts file the run opens the Start menu with Ctrl+Esc, picks Shut Down and answers its default, "Shut down the computer?". NT shuts down and asks the HAL to power off (HalReturnToFirmware routine 1); the HAL's DS1685 sequence (ip32/hal/src/poweroff.rs) sets the clock's power-off bit, which the model takes as a guest power-off request, and QEMU quits by itself. The pass is that exit, with status 0, before the run's time is up: devarc/run-qemu.py writes it to a one-line report that the check reads as its blob. The HAL prints "Power supply did not shut down" when the sequence returns, which the log must not show."""
+run = "tools/bootcheck/boot o2-poweroff"   # no INSTALLED: the first run makes the disk through o2-setup, later runs reuse it
+
+[[marker]]
+re = 'devarc: bring-up and diagnostics firmware'
+
+[[marker]]
+re = 'board O2 \(IP32\)'
+
+# the stage sizes RAM from CRIME's bank controls and hands NT all of it (the O2 runs with 1 GiB)
+[[marker]]
+re = 'RAM 1024 MiB'
+
+[[marker]]
+re = 'scsi\(0\) target 1: '
+
+[[marker]]
+re = 'boot variables derived from the NT layout on disk'
+
+[[marker]]
+re = 'executing scsi\(0\)disk\(1\)rdisk\(0\)partition\(1\)\\os\\winnt40\\osloader\.exe'
+
+[[marker]]
+re = 'Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381'
+
+[[marker]]
+re = '1 System Processor \['
+
+[[marker]]
+re = 'macekbd: ready'
+
+# the Logon Information dialog: title bar, prompt and user name; the password field is left out because its caret blinks
+# measured at 1280 x 1024 on this stack by o2-gdi-scene-8 (the same crop and hash)
+[[screen]]
+shot = "logon-dialog"
+crop = [448, 270, 384, 100]
+sha256 = "a8a992a8463d0b01e2ee49e413ce8eb0c7d9e8d398adb5f2917f3b50e9ddabe0"
+
+# the taskbar's Start button, drawn once the desktop is up
+# measured at 1280 x 1024 on this stack by o2-gdi-scene-8 (the same crop and hash)
+[[screen]]
+shot = "desktop"
+crop = [0, 997, 58, 27]
+sha256 = "9dd29190eb2986ca434ebd28df85dc8e0c327ed38a2745f28c71b8a2c5619624"
+
+# the Begin Logon box, up before Ctrl+Alt+Delete: boot waits for it
+# measured at 1280 x 1024 on this stack by o2-gdi-scene-8 (the same crop and hash)
+[begin_logon]
+crop = [575, 303, 225, 112]
+sha256 = "01c86b8cf3e3c41ff3612f57f5ce94de13a7dd500a247f2d297c819948d32fe0"
+
+# What System Properties and Windows NT Diagnostics showed, as the guest's own text (FACTS.TXT, tools/ntsetup/bench/facts.bat).
+# The machine's identifier
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\HARDWARE\DESCRIPTION\System'
+name = "Identifier"
+value = "SGI-IP32"
+
+# Processor 0's name (the stage's configuration tree names it)
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\HARDWARE\DESCRIPTION\System\CentralProcessor\0'
+name = "Identifier"
+value_re = 'MIPS-R5000'
+
+# NT counts 1 processor
+[[fact]]
+section = "set"
+re = '^NUMBER_OF_PROCESSORS=1$'
+
+# the 1 processor under HARDWARE\DESCRIPTION
+[[fact]]
+keys = 'hkey_local_machine\\hardware\\description\\system\\centralprocessor\\[0-9]+'
+count = 1
+
+# the HAL's own registration: the key it creates for its name and resources
+[[fact]]
+keys = 'hkey_local_machine\\hardware\\resourcemap\\hardware abstraction layer\\windo2 hal \(ip32\)'
+count = 1
+
+# the build, the service pack and the kernel type
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+name = "CurrentBuildNumber"
+value = "1381"
+
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+name = "CSDVersion"
+value = 'Service Pack 1'
+
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+name = "CurrentType"
+value_re = '(MIPS )?Uniprocessor Free'
+
+# the value the answer set's poweroff.inf wrote, without which Shut Down stops at the "safe to turn off" box
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon'
+name = "PowerdownAfterShutdown"
+value = "1"
+
+# QEMU's own exit after the shutdown request: not killed by the run's time limit, and a status of 0
+[[blob]]
+name = "exit"
+re = '^qemu exited by itself with status 0 [0-9]+ s after the shutdown request\s*$'
+
+# the HAL's line when the clock's sequence returned and the supply stayed on
+[[absent]]
+re = 'Power supply did not shut down'

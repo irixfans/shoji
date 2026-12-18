@@ -12,6 +12,12 @@ Product: Origin 200 and 2000 node boards (IP27 software platform, R10000 family)
   little-endian, runs the stub from the flash and enters the layer.
 - `restore`: put `stock0` back over sector 0 and cold-reset: the way back to IRIX.
 
+- `reflash`, `flashcommit`, `flashrestore`: the same three steps for a whole code-area image, for the dual-order firmware that replaces SGI's payload
+  (up to 917,504 bytes, sectors 0 to 13). The volume header carries the image as `flash` (its exact length is the byte-sum range), and `prev0`
+  (`prev1`) as a file the size of the code area. `reflash` saves the current area there and reads it back, then writes the image, sector 0 last, and
+  resets with the mode word still big-endian; `flashcommit` clears bit 15; `flashrestore` writes `prev0` back. The node's own configuration record is
+  kept. No packer builds such an image yet, so no check runs these modes on this board.
+
 Each mode takes an optional node count, `2`, as in `boot -f dksc(0,2,8)shim install 2`. With it the shim does the same to the second node's flash, which it
 reaches through the named node's boot window (node 1, as the PROM numbered it), keeps that node's stock sector in `stock1`, and copies the record and the layer
 into that node's RAM, where its own stub looks for them. Without it only the node the PROM runs on is touched. Each node has its own flash and mode word, so a

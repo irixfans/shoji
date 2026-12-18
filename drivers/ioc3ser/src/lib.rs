@@ -2,7 +2,11 @@
 #![no_std]
 #![no_builtins]
 
+#[cfg(test)]
+extern crate std;
+
 use core::ffi::c_void;
+#[cfg(not(test))]
 use core::panic::PanicInfo;
 use ioc3::uart;
 use ntglue::{find_ioc3, map_ioc3, say, KeStallExecutionProcessor, NtStatus, NO_SUCH_DEVICE};
@@ -27,6 +31,10 @@ impl Chip for Ioc3 {
     const SCREEN: bool = true;
     const INTERRUPTS: bool = true;
 
+    // The tree's level is a Bridge pin plus one on the IOC3's PCI bus, but the Octane files its ports under the IOC3 adapter, which NT reads as Internal.
+    fn interrupt_route(node: &serialport::PortNode) -> (u32, u32) {
+        (serialport::PCI_BUS, node.bus)
+    }
     fn interrupt_pending(io: &mut Mapped) -> bool {
         let port = at(io);
         uart::interrupt_pending(io, 0, port)
@@ -95,7 +103,22 @@ pub unsafe extern "C" fn DriverEntry(driver: *mut c_void, _registry: *mut c_void
     serialport::driver_entry::<Ioc3>(driver)
 }
 
+#[cfg(not(test))]
 #[panic_handler]
 fn panic(_: &PanicInfo) -> ! {
     loop {}
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_interrupt_level_is_asked_about_on_the_pci_bus_whatever_adapter_the_tree_files_the_node_under() {
+        // the Octane's tree files its UARTs under the IOC3 adapter, which NT reads as the Internal bus
+        let node = serialport::PortNode { interface: serialport::INTERNAL, bus: 0, start: 0x1002_0170, len: 8, memory: true, irq: None };
+        assert_eq!(Ioc3::interrupt_route(&node), (serialport::PCI_BUS, 0));
+        let carrier = serialport::PortNode { interface: serialport::PCI_BUS, bus: 1, ..node };
+        assert_eq!(Ioc3::interrupt_route(&carrier), (serialport::PCI_BUS, 1));
+    }
 }

@@ -5,6 +5,7 @@ use crate::gui_toolkit::device::{Blit, Pen, Screen};
 use crate::gui_toolkit::mem::*;
 use crate::gui_toolkit::{code_address, widgets};
 use crate::libc_setjmp::{longjmp, setjmp, JMP_BUF_WORDS};
+use crate::console_mode::RESUME_TARGET;
 use crate::rt::Global;
 use crate::text_prompts::*;
 use crate::text_prompts_panes::*;
@@ -12,8 +13,6 @@ use crate::text_prompts_regs::*;
 
 /// Where `wait_interrupted` returns to: the registers `wait_for_key` saved.
 static WAIT_JUMP: Global<[u32; JMP_BUF_WORDS]> = Global::new([0; JMP_BUF_WORDS]);
-/// The address `text_prompts_resume` jumps to; the console mode switch sets it.
-pub static RESUME_TARGET: Global<u32> = Global::new(0);
 
 /// The ARCS clock and console descriptor 0.
 struct Arcs;

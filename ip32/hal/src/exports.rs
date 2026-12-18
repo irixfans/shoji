@@ -102,10 +102,9 @@ pub unsafe extern "C" fn HalInitSystem(phase: u32, loader_block: *mut c_void) ->
         bug_check(MISMATCHED_HAL, 1, *prcb.add(1) as u32, 0, 0);
     }
     let mut b = Mmio;
-    let rule = match crime::rule::init(&mut b) {
-        Ok(r) => r,
-        Err(id) => bug_check(CRIME_RULE_UNKNOWN, id as u32, (id >> 32) as u32, 0, 0),
-    };
+    if let Err(id) = crime::rule::init(&mut b) {
+        bug_check(CRIME_RULE_UNKNOWN, id as u32, (id >> 32) as u32, 0, 0);
+    }
     *KeNumberTbEntries = cpu::tb_entries(b.prid());
     *KeNumberProcessIds = 256;
     let p = pcr();
@@ -118,16 +117,7 @@ pub unsafe extern "C" fn HalInitSystem(phase: u32, loader_block: *mut c_void) ->
     let (count_ticks, timer_ticks) = clock::measure_count_rate(&mut b);
     let rate = clock::count_rate(count_ticks, timer_ticks);
     p.StallScaleFactor = clock::stall_scale(rate);
-    let crime = crime::id(&mut b);
-    let mace = mace::pci::revision(&mut b);
     SCREEN = open_screen(loader_block as u32);
-    let line = banner::banner(crime, mace, rate, count_ticks, timer_ticks);
-    if let Some(c) = (*(&raw mut SCREEN)).as_mut() {
-        c.write(line.as_bytes());
-    }
-    for &c in line.as_bytes().iter().chain(banner::rule_line(rule).as_bytes()) {
-        kd::put_byte(&mut b, c);
-    }
     COUNT_RATE = if rate == 0 { clock::NOMINAL_COUNT_HZ } else { rate };
     CLOCK_INTERVAL = clock::interval_ticks(COUNT_RATE, clock::TIME_INCREMENT);
     PROFILE_TICKS = clock::profile_ticks(COUNT_RATE, clock::PROFILE_DEFAULT);
@@ -686,13 +676,7 @@ const POWER_DOWN: u32 = 1;
 pub unsafe extern "C" fn HalReturnToFirmware(routine: u32) -> ! {
     let mut b = Mmio;
     match routine {
-        RESTART | REBOOT | INTERACTIVE => {
-            // the marker line the boot checks look for before each restart
-            for &c in b"\r\nwindo2 HAL: cold reset\r\n" {
-                kd::put_byte(&mut b, c);
-            }
-            reset::cold_reset(&mut b, &geometry())
-        }
+        RESTART | REBOOT | INTERACTIVE => reset::cold_reset(&mut b, &geometry()),
         _ => {
             if routine == POWER_DOWN {
                 b.set_status(0);

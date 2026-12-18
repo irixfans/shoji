@@ -3,6 +3,10 @@
 version = 4
 
 [[package]]
+name = "arcfw"
+version = "0.0.0"
+
+[[package]]
 name = "chainload"
 version = "0.0.0"
 
@@ -17,3 +21,6 @@ dependencies = [
 [[package]]
 name = "nodeflash"
 version = "0.0.0"
+dependencies = [
+ "arcfw",
+]

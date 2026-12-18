@@ -7,6 +7,8 @@ os_type                 show os_type
 os_type nt|irix         ask, set it, read it back, restart
 os_type irix /y         the same without asking (restart forced)
 os_type irix /y /stage  also set OSMODE, the Origin 300 stage's page that its way back to IRIX reads
+os_type var NAME        show another firmware variable (COUNTDOWN, say)
+os_type var NAME VALUE  set it and read it back; with /y, restart
 ```
 
 It enables the privilege that guards firmware variables, calls `NtSetSystemEnvironmentValue` and `NtQuerySystemEnvironmentValue` (imported from `ntdll.dll`, which reach `HalSetEnvironmentVariable` and `HalGetEnvironmentVariable`; `SetFirmwareEnvironmentVariable` does not exist before Windows Server 2003) and restarts with `ExitWindowsEx`. Imports: kernel32, user32 and ntdll only. It prints each step on its console, so a check starts it with the output appended to a file on `D:` and reads that file off the disk after the run.

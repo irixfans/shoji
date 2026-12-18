@@ -26,6 +26,8 @@ const BACKSTOP_MS: i32 = 100;
 /// Backstop ticks in a row that drained input no interrupt had announced: the port's interrupt is taken to be wired
 /// somewhere else, and the port is polled from then on.
 const MISSED_LIMIT: u32 = 3;
+/// Sleeps the receive proof waits for its byte: three backstop periods.
+const PROOF_NAPS: u32 = 3 * BACKSTOP_MS as u32 / POLL_MS as u32;
 const TX_SPIN_US: u32 = 100;
 /// How long a write may make no progress before it fails.
 const WRITE_STALL_US: u32 = 30_000_000;
@@ -95,6 +97,9 @@ struct PortExt {
     irq_dead: AtomicU32,
     /// Non-zero from the give-up until the next passive-level call writes it to the registry (a deferred routine cannot).
     mode_stale: AtomicU32,
+    /// Bytes the receiver's interrupt announced before they were drained, and bytes drained without one (the timer, a read).
+    by_irq: AtomicU32,
+    by_poll: AtomicU32,
     baud: u32,
     lcr: u8,
     mcr: u8,
@@ -219,6 +224,11 @@ pub trait Chip {
     fn interrupt_pending(_io: &mut Mapped) -> bool {
         false
     }
+    /// The interface and bus `HalGetInterruptVector` takes the node's interrupt level on. A node is filed under the adapter the
+    /// firmware names it by, which need not be the bus its level counts on.
+    fn interrupt_route(node: &PortNode) -> (u32, u32) {
+        (node.interface, node.bus)
+    }
     /// Silences the port's receive interrupt so its level drops until `enable_interrupt`. The interrupt routine calls it.
     fn mask_interrupt(_io: &mut Mapped) {}
     /// Turns the receive interrupt on, after the deferred routine has drained the receiver.
@@ -291,7 +301,8 @@ fn ring_len(e: &PortExt) -> u32 {
 /// Moves whatever the receiver holds into the ring, counting line errors and overruns. From a thread, at DISPATCH_LEVEL so the
 /// timer's `poll` cannot slip in between a register read and the push.
 unsafe fn drain<C: Chip>(e: &PortExt) {
-    locked(e, |_| drain_held::<C>(e));
+    let got = locked(e, |_| drain_held::<C>(e));
+    e.by_poll.fetch_add(got, Ordering::Relaxed);
 }
 
 /// Runs `f` with `rx_lock` held at DISPATCH_LEVEL. Every thread-side register access goes through here: the timer's DPC
@@ -378,6 +389,7 @@ unsafe extern "C" fn poll<C: Chip>(_dpc: *mut c_void, ctx: *mut c_void, _a: *mut
         let mut give_up = false;
         synchronized(e, || {
             let got = drain_held::<C>(e);
+            (if announced { &e.by_irq } else { &e.by_poll }).fetch_add(got, Ordering::Relaxed);
             if irq_live(e) {
                 give_up = !announced && got > 0 && e.missed.fetch_add(1, Ordering::Relaxed) + 1 >= MISSED_LIMIT;
                 if announced {
@@ -826,6 +838,37 @@ unsafe fn loopback_at<C: Chip>(e: &mut PortExt, baud: u32) -> Option<(u32, u32)>
     Some((ok, bad))
 }
 
+/// Loops one byte back and waits for the port's own receive path to take it, then says how many bytes the interrupt
+/// announced and how many the timer found. Leaves the port as `self_test` left it.
+unsafe fn prove_receive<C: Chip>(e: &mut PortExt) -> (u32, u32) {
+    locked(e, |io| {
+        C::reset(io, MCR_LOOP | MCR_OUT2);
+        if irq_live(e) {
+            C::enable_interrupt(io);
+        }
+    });
+    while ring_pop(e).is_some() {}
+    e.by_irq.store(0, Ordering::Relaxed);
+    e.by_poll.store(0, Ordering::Relaxed);
+    locked(e, |io| C::put(io, 0x5a));
+    for _ in 0..PROOF_NAPS {
+        if e.by_irq.load(Ordering::Relaxed) + e.by_poll.load(Ordering::Relaxed) != 0 {
+            break;
+        }
+        nap();
+    }
+    let seen = (e.by_irq.load(Ordering::Relaxed), e.by_poll.load(Ordering::Relaxed));
+    while ring_pop(e).is_some() {}
+    e.missed.store(0, Ordering::Relaxed);
+    locked(e, |io| {
+        C::reset(io, e.mcr);
+        if irq_live(e) {
+            C::enable_interrupt(io);
+        }
+    });
+    seen
+}
+
 fn report<C: Chip>(text: &str, v: Option<u32>) {
     if C::SCREEN {
         say_hex(C::NAME, text, v);
@@ -895,7 +938,8 @@ unsafe fn arm_port<C: Chip>(e: &mut PortExt, node: &PortNode) -> bool {
 /// Asks the HAL for the node's vector and connects the interrupt routine; any failure leaves the port polled.
 unsafe fn connect_interrupt<C: Chip>(e: &mut PortExt, node: &PortNode, irq: Irq) -> bool {
     let (mut irql, mut affinity) = (0u8, 0u32);
-    let vector = HalGetInterruptVector(node.interface, node.bus, irq.level, irq.vector, &mut irql, &mut affinity);
+    let (interface, bus) = C::interrupt_route(node);
+    let vector = HalGetInterruptVector(interface, bus, irq.level, irq.vector, &mut irql, &mut affinity);
     if vector == 0 {
         report::<C>("no interrupt vector, polling port ", Some(e.index as u32));
         return false;
@@ -920,6 +964,9 @@ unsafe fn start_port<C: Chip>(driver: *mut c_void, regs: *mut u8, index: usize, 
     open_port::<C>(e);
     self_test::<C>(e);
     arm_port::<C>(e, node);
+    let (by_irq, by_poll) = prove_receive::<C>(e);
+    report::<C>("received by interrupt ", Some(by_irq));
+    report::<C>("received by poll ", Some(by_poll));
     Ok(())
 }
 

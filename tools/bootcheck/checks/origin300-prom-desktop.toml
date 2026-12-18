@@ -26,8 +26,9 @@ re = 'Sindows HAL \(IP35\): Bedrock 0x2c11006c, XBridge 0x2d002049 at widget 14,
 [[marker]]
 re = 'Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381'
 
+# NT's own count: the PROM's second 256 MiB bank sits a gigabyte up, and the stage describes only RAM contiguous from 0
 [[marker]]
-re = '2 System Processors \[[^]]*\] MultiProcessor Kernel'
+re = '2 System Processors \[256 MB Memory\] MultiProcessor Kernel'
 
 [[marker]]
 re = 'usbohci: controller at bus address 10100000'

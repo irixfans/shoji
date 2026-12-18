@@ -10,7 +10,7 @@ extern crate std;
 
 mod keys;
 
-use usb::{mask_has, Bus, HostController, PipeId, Poll, Rescan, Setup, Target};
+use usb::{mask_has, Bus, Error, HostController, PipeId, Poll, Rescan, Setup, Target};
 
 pub use keys::usage_to_set1;
 
@@ -26,6 +26,9 @@ const PENDING_KEYS: usize = MAX_PIPES * 14;
 pub const LED_SCROLL_LOCK: u16 = 1;
 pub const LED_NUM_LOCK: u16 = 2;
 pub const LED_CAPS_LOCK: u16 = 4;
+
+/// Times an LED report that did not get through is sent again before the keyboard is left as it is.
+const LED_TRIES: u8 = 3;
 
 /// The typematic limits and defaults a port driver reports to the class driver: repeats per second
 /// and the delay before the first one, in milliseconds.
@@ -88,6 +91,8 @@ struct Slot {
     repeat: Option<Repeat>,
     /// The LED byte last sent; a keyboard starts with its LEDs off.
     leds: u8,
+    /// Failed sends of the LED byte now wanted, which end at [`LED_TRIES`].
+    led_failures: u8,
 }
 
 /// The bound boot interfaces and what is needed to read them.
@@ -157,7 +162,7 @@ impl Hid {
                 let _ = hc.control(t, &Setup::hid_set_idle(itf.number, 0), &mut []);
                 let interval = ep.interval.max(1);
                 if let Ok(pipe) = hc.open_interrupt(dev.target(ep.number(), ep.max_packet), interval) {
-                    self.slots[i] = Some(Slot { addr: dev.addr, itf: itf.number, ctl: t, pipe, kind, mods: 0, keys: [0; 6], buttons: 0, repeat: None, leds: 0 });
+                    self.slots[i] = Some(Slot { addr: dev.addr, itf: itf.number, ctl: t, pipe, kind, mods: 0, keys: [0; 6], buttons: 0, repeat: None, leds: 0, led_failures: 0 });
                 }
             }
         }
@@ -188,12 +193,23 @@ impl Hid {
     }
 
     /// Sends the recorded LEDs to each keyboard that lacks them, with a control transfer, so it
-    /// blocks like [`Hid::rescan`]. A keyboard may STALL the report or not answer; it is not asked again.
+    /// blocks like [`Hid::rescan`]. A keyboard that STALLs the report has no LEDs and is not asked again; one
+    /// that does not answer or garbles it is asked on the next call, up to [`LED_TRIES`] times.
     pub fn sync_leds<H: HostController>(&mut self, hc: &mut H) {
         let want = self.leds;
         for s in self.slots.iter_mut().flatten().filter(|s| s.kind == Kind::Keyboard && s.leds != want) {
-            let _ = hc.control(s.ctl, &Setup::hid_set_report(s.itf, 2, 0, 1), &mut [want]);
-            s.leds = want;
+            match hc.control(s.ctl, &Setup::hid_set_report(s.itf, 2, 0, 1), &mut [want]) {
+                Err(Error::Stall) | Ok(_) => s.leds = want,
+                Err(_) => {
+                    s.led_failures += 1;
+                    if s.led_failures >= LED_TRIES {
+                        s.leds = want;
+                    }
+                }
+            }
+            if s.leds == want {
+                s.led_failures = 0;
+            }
         }
     }
 

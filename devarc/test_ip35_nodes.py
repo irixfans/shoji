@@ -58,6 +58,13 @@ class UsbNodeTests(unittest.TestCase):
         self.assertIn('POINTER_CONTROLLER, INPUT, 0, "USB-OHCI"', block)
         self.assertIn('POINTER_PERIPHERAL, INPUT, 0, "SGI-USBM"', block)
 
+    def test_the_usb_input_build_leaves_out_the_boards_own_ps2_nodes_on_every_board(self):
+        # with usb-input the keyboard and pointer are the USB controller's alone: a Fuel built so lists no IOC3 PS/2 pair for text mode to pick instead
+        decl = re.search(r"const ONBOARD_PS2: .*?\n};\n", TREE, re.S).group(0)
+        self.assertIn('if cfg!(feature = "usb-input") {\n    None', decl)
+        self.assertIn('Some(("IOC3-PS2", "SGI-IOC3-KEYB", "SGI-IOC3M"))', decl)
+        self.assertIn('Some(("IOC4-PS2", "SGI-IOC4-KEYB", "SGI-IOC4M"))', decl)
+
     def test_the_controller_is_seen_by_its_pci_class_on_the_ioc3_head_only(self):
         probe = re.search(r"if s.present && s.class == CLASS_OHCI \{\n\s+plat.ohci = true;", TREE)
         self.assertIsNotNone(probe)

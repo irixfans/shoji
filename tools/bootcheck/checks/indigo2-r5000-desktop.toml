@@ -1,0 +1,69 @@
+name = "indigo2-r5000-desktop"
+about = """Not run to the desktop: iris's R5000 never reaches the stage through SGI's stock PROM (its byte-order flip does not carry the R5000's order, which iris infers; see IP22-16 in docs/status/gaps/ip22.md). indigo2-desktop on iris's R5000 (180 MHz, Count at 90 MHz) in place of the R4400SC (Indigo2 on iris indigo2_ip22, Newport), the disk indigo2-setup made (our WD33C93A miniport, newport.sys and newport.dll installed by Setup), through SGI's stock IP22 5.3 Rev E PROM, the 25-word hook as a modified chip carries it (`--prom-patch`), the big-endian stub and the NT ARC layer. Reaches the logon dialog and the desktop at 1280x1024x8, then the guest's own facts file (processors, HAL, build). iris crops from its 1282-pixel screen, so every crop stays left of column 1280. Needs an iris with the EEROM byte-order latch (branch indy/nt). Always the ntarc stage."""
+run = "IRIS=.../iris-dir tools/bootcheck/boot indigo2-r5000-desktop"
+
+[[marker]]
+re = 'board Indigo2 \(IP22\), CPU R5000,'
+
+[[marker]]
+re = '\[ip22\] Count (89|90)[0-9]{6} Hz, measured against 8254 counter 2'
+
+[[marker]]
+re = 'Windigo2 HAL \(IP22 Indigo2\): MC rev [0-9]+, IOC [0-9.]+, R5000, Count (89|90)[0-9]{6} Hz'
+
+[[marker]]
+re = 'Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381'
+
+[[marker]]
+re = '1 System Processor \['
+
+# the Logon Information dialog: title bar, prompt and user name; the password field is left out because its caret blinks
+[[screen]]
+shot = "logon-dialog"
+crop = [448, 270, 384, 100]
+sha256 = "a8a992a8463d0b01e2ee49e413ce8eb0c7d9e8d398adb5f2917f3b50e9ddabe0"
+
+# the taskbar's Start button
+[[screen]]
+shot = "desktop"
+crop = [0, 997, 58, 27]
+sha256 = "9dd29190eb2986ca434ebd28df85dc8e0c327ed38a2745f28c71b8a2c5619624"
+
+# What System Properties and Windows NT Diagnostics showed, as the guest's own text (FACTS.TXT, tools/ntsetup/bench/facts.bat).
+# The machine's identifier
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\HARDWARE\DESCRIPTION\System'
+name = "Identifier"
+value = "SGI-IP22"
+
+# Processor 0's name (the stage's configuration tree names it)
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\HARDWARE\DESCRIPTION\System\CentralProcessor\0'
+name = "Identifier"
+value = "MIPS-R5000"
+
+# NT counts 1 processor
+[[fact]]
+section = "set"
+re = '^NUMBER_OF_PROCESSORS=1$'
+
+# the 1 processor under HARDWARE\DESCRIPTION
+[[fact]]
+keys = 'hkey_local_machine\\hardware\\description\\system\\centralprocessor\\[0-9]+'
+count = 1
+
+# the build, the service pack and the kernel type
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+name = "CurrentBuildNumber"
+value = "1381"
+
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+name = "CSDVersion"
+value = 'Service Pack 1'
+
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+name = "CurrentType"
+value_re = '(MIPS )?Uniprocessor Free'

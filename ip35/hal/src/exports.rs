@@ -347,10 +347,8 @@ pub unsafe extern "C" fn HalInitSystem(phase: u32, loader_block: *mut c_void) ->
                 hal_owns_display: true,
                 stop_on_l1: false,
             });
+            // UART only: the screen belongs to NT's own boot text, and the checks read the banner from the UART log.
             let line = crate::banner::format(&ph.banner);
-            if let Some(c) = st().screen.as_mut() {
-                c.write(line.bytes());
-            }
             if let Some(u) = ph.uart {
                 console::init(&mut b, u);
                 console::put_str(&mut b, u, line.bytes());
@@ -1125,7 +1123,31 @@ pub unsafe extern "C" fn HalSetEnvironmentVariable(name: *const u8, value: *cons
         return at_high(|| bootvars::set_nvram(&mut Mmio, bar0, cstr(value)));
     }
     let Some(page) = boot_vars() else { return bootvars::EIO };
-    at_high(|| bootvars::set(page, &mut *(&raw mut BOOT_ENV), cstr(name), cstr(value)))
+    let r = at_high(|| bootvars::set(page, &mut *(&raw mut BOOT_ENV), cstr(name), cstr(value)));
+    if r != bootvars::ESUCCESS {
+        return r;
+    }
+    at_high(|| keep(name, value))
+}
+
+/// One processor at a time in the stage's flash-log service.
+static LOG_BUSY: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+
+/// A name the stage keeps in its flash log goes there too, so it is still set after a power cycle. A stage with no service keeps RAM only.
+unsafe fn keep(name: *const u8, value: *const u8) -> u32 {
+    use core::sync::atomic::Ordering::{Acquire, Release};
+    let Some(entry) = state_opt().filter(|_| arcfw::flashlog::is_logged(cstr(name))).and_then(|s| irix_entry(s)) else { return bootvars::ESUCCESS };
+    while LOG_BUSY.swap(true, Acquire) {
+        core::hint::spin_loop();
+    }
+    let service: extern "C" fn(u32, *const u8, *const u8) -> u32 = core::mem::transmute(entry as usize);
+    let status = service(irix::SERVICE_LOG, name, value);
+    LOG_BUSY.store(false, Release);
+    if status != 0 {
+        trace!("HAL: the flash log refused a variable, status {}\n", status);
+        return bootvars::EIO;
+    }
+    bootvars::ESUCCESS
 }
 
 // ---- restart, display, debugger port ----
@@ -1206,8 +1228,8 @@ unsafe fn rewrite_and_reset(s: &State, entry: u32) -> Option<&'static str> {
     }
     say(s, "HAL: return to IRIX: warning: sector 0 is erased next; a power loss before it is rewritten needs external reprogramming\n");
     say(s, "HAL: return to IRIX: rewriting sector 0 from the stock copy\n");
-    let service: extern "C" fn() -> u32 = core::mem::transmute(entry as usize);
-    let status = service();
+    let service: extern "C" fn(u32, *const u8, *const u8) -> u32 = core::mem::transmute(entry as usize);
+    let status = service(irix::SERVICE_SWITCH, core::ptr::null(), core::ptr::null());
     irix::unpark(&mut b, nasid, others);
     if status != 0 {
         return Some(irix::refusal(status));

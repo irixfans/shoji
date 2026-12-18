@@ -1,6 +1,7 @@
 //! The Origin 200 and 2000 shim, booted by the stock PROM as an ELF64. First argument is the mode:
 //! `status` (read only), `install` (boot block, still big-endian), `commit` (clear bit 15, reset)
-//! or `restore` (put `stock0` back). A second argument, the node count, reaches the flash of node 1 as well.
+//! or `restore` (put `stock0` back); `reflash`, `flashcommit` and `flashrestore` do the same for a whole code-area
+//! image. A second argument, the node count, reaches the flash of node 1 as well.
 //! README.md and docs/designs/chain-load.md say what each does.
 #![feature(asm_experimental_arch)]
 #![no_std]
@@ -96,6 +97,10 @@ impl Arcs64 {
         let f: extern "C" fn(u64, *const u8, u64, *mut u64) -> i64 = unsafe { core::mem::transmute(slot(27)) };
         let mut n = 0u64;
         (f(u64::from(file), s.as_ptr(), s.len() as u64, &mut n) == 0).then_some(n)
+    }
+    /// All of `s`, in `CHUNK`-byte writes: the PROM's SCSI path takes no more at once, and a longer write times out.
+    fn write_all(&mut self, file: u32, s: &[u8]) -> bool {
+        s.chunks(CHUNK as usize).all(|c| self.write_file(file, c) == Some(c.len() as u64))
     }
 }
 
@@ -262,6 +267,50 @@ fn keep_stock0(fw: &mut Arcs64, argv0: &[u8], node: u64, stock: &[u8]) -> bool {
     matches!(read_stock0(fw, argv0, node), Some(back) if back == stock)
 }
 
+// ---- the whole code area: the image and the saved stock area on the boot disk
+
+/// `flash` is the image, `prev0` and `prev1` the stock code areas the reflash saved (the volume header rewrites a file
+/// in place, so each is made at the area's size).
+fn prev_name(node: u64) -> &'static [u8] {
+    if node == 0 { b"prev0" } else { b"prev1" }
+}
+
+fn area_len() -> usize {
+    (layout().code_sectors * layout().part.sector_bytes) as usize
+}
+
+/// The image file, whole: `None` when it is missing, empty or longer than the code area.
+fn read_image(fw: &mut Arcs64, argv0: &[u8]) -> Option<Vec<u8>> {
+    let mut p = [0u8; 64];
+    let n = arcs::sibling_path(argv0, b"flash", &mut p);
+    let mut v = vec![0u8; area_len()];
+    let len = arcs::load_into(fw, &p[..n], &mut v, CHUNK)?;
+    v.truncate(len as usize);
+    (len > 0).then_some(v)
+}
+
+fn read_prev(fw: &mut Arcs64, argv0: &[u8], node: u64) -> Option<Vec<u8>> {
+    let mut p = [0u8; 64];
+    let n = arcs::sibling_path(argv0, prev_name(node), &mut p);
+    let mut v = vec![0u8; area_len()];
+    let len = arcs::load_into(fw, &p[..n], &mut v, CHUNK)?;
+    (len as usize == v.len()).then_some(v)
+}
+
+/// Writes the code area to `prevN` and reads it back, unless the file already holds it.
+fn keep_prev(fw: &mut Arcs64, argv0: &[u8], node: u64, area: &[u8]) -> bool {
+    if matches!(read_prev(fw, argv0, node), Some(old) if old == area) {
+        say(fw, b"shim: the saved code area already matches the flash; kept\r\n");
+        return true;
+    }
+    let mut p = [0u8; 64];
+    let n = arcs::sibling_path(argv0, prev_name(node), &mut p);
+    let Ok(id) = fw.open_rw(&p[..n]) else { return false };
+    let wrote = fw.write_all(id, area);
+    fw.close(id);
+    wrote && matches!(read_prev(fw, argv0, node), Some(back) if back == area)
+}
+
 // ---- staging in RAM
 
 /// Reads the layer into the staging area, builds the record and writes it. Returns the layer length.
@@ -357,7 +406,7 @@ extern "C" fn shim_main(argc: u64, argv: *const *const u8) -> ! {
         _ => 1,
     };
     let mode = &mode[..mode.len() - 1];
-    if matches!(mode, b"install" | b"commit" | b"restore") {
+    if matches!(mode, b"install" | b"commit" | b"restore" | b"reflash" | b"flashcommit" | b"flashrestore") {
         halt_other_processors(nodes);
     }
     match mode {
@@ -414,9 +463,57 @@ extern "C" fn shim_main(argc: u64, argv: *const *const u8) -> ! {
             (0..nodes).for_each(|n| status(fw, n));
             reset_node(fw)
         }
+        b"reflash" => {
+            let Some(image) = read_image(fw, argv0) else { fail(fw, b"no image in the flash file, or it is longer than the code area") };
+            for node in 0..nodes {
+                let mut keep = |area: &[u8]| keep_prev(fw, argv0, node, area);
+                match install::reflash(&mut NodeFlash(node), &l, &image, &mut keep) {
+                    Ok(r) => {
+                        say_hex(fw, b"shim: sectors rewritten ", r.programmed.len() as u32);
+                        say_hex(fw, b"shim: sectors erased ", r.erased.len() as u32);
+                        say(fw, b"shim: code area rewritten with the full image; the mode word is still big-endian\r\n");
+                    }
+                    Err(e) => {
+                        say_hex(fw, b"shim: reflash failed, error ", e_code(&e));
+                        fail(fw, b"the code area was not rewritten or the saved copy could not be made");
+                    }
+                }
+            }
+            (0..nodes).for_each(|n| status(fw, n));
+            reset_node(fw)
+        }
+        b"flashcommit" => {
+            let Some(image) = read_image(fw, argv0) else { fail(fw, b"no image in the flash file, or it is longer than the code area") };
+            // node 1 first, as `commit` does
+            for node in (0..nodes).rev() {
+                match install::commit_image(&mut NodeFlash(node), &l, &image) {
+                    Ok(()) => say(fw, b"shim: mode word bit 15 cleared\r\n"),
+                    Err(e) => {
+                        say_hex(fw, b"shim: commit failed, error ", e_code(&e));
+                        fail(fw, b"the mode word was not changed");
+                    }
+                }
+            }
+            (0..nodes).for_each(|n| status(fw, n));
+            reset_node(fw)
+        }
+        b"flashrestore" => {
+            for node in 0..nodes {
+                let Some(prev) = read_prev(fw, argv0, node) else { fail(fw, b"no saved code area to restore from") };
+                match install::restore_all(&mut NodeFlash(node), &l, &prev) {
+                    Ok(_) => say(fw, b"shim: stock code area restored\r\n"),
+                    Err(e) => {
+                        say_hex(fw, b"shim: restore failed, error ", e_code(&e));
+                        fail(fw, b"restore failed");
+                    }
+                }
+            }
+            (0..nodes).for_each(|n| status(fw, n));
+            reset_node(fw)
+        }
         _ => {
             (0..nodes).for_each(|n| status(fw, n));
-            say(fw, b"shim: modes are status, install, commit and restore, each with an optional node count\r\n");
+            say(fw, b"shim: modes are status, install, commit, restore, reflash, flashcommit and flashrestore, each with an optional node count\r\n");
             loop {}
         }
     }
@@ -440,6 +537,7 @@ fn e_code(e: &install::Error) -> u32 {
         NoStockCopy => 12,
         BadStockCopy => 13,
         AlreadyBigEndian => 14,
+        BadImage => 15,
     }
 }
 

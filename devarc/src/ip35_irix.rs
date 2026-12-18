@@ -13,6 +13,7 @@ use arcfw::stage::Platform;
 use nodeflash::bootblock::{ip35_stub_words, Ip35Stub};
 use nodeflash::driver::{Little, Window};
 use nodeflash::install;
+use nodeflash::log;
 
 use super::{count, ld64, pr, sd64, Ip35, HUB_PHYS, NODE_NAMED, PI1_OFFSET, SWITCH_BYTES, SWITCH_PHYS, VA_HUB};
 #[cfg(not(feature = "pic"))]
@@ -272,12 +273,52 @@ fn status(e: &install::Error) -> u32 {
     }
 }
 
-/// Rewrites sector 0 from the stock copy and returns 0, or the refusal's status. Everything it touches is code in the layer's
-/// permanent pages, the switch region and the flash window: the stage's data pages belong to NT by now.
-extern "C" fn switch_main() -> u32 {
+/// What the HAL asks of the service: the way back to IRIX, or one variable kept in NT's flash log.
+const CMD_SWITCH: u32 = 0;
+const CMD_LOG: u32 = 1;
+/// The status of a log set that was refused (the part, the pair or the value), apart from the switch's own.
+const LOG_REFUSED: u32 = 9;
+
+fn cstr<'a>(p: *const u8) -> &'a [u8] {
+    let mut n = 0;
+    while unsafe { *p.add(n) } != 0 {
+        n += 1;
+    }
+    unsafe { core::slice::from_raw_parts(p, n) }
+}
+
+/// Runs the HAL's request and returns 0, or the refusal's status. Everything it touches is code in the layer's
+/// permanent pages, the switch region, the caller's two strings and the flash window: the stage's data pages belong to NT by now.
+extern "C" fn switch_main(cmd: u32, name: *const u8, value: *const u8) -> u32 {
     *SERVING.m() = true;
+    if cmd == CMD_LOG {
+        let (name, value) = (cstr(name), cstr(value));
+        let mut bus = Little(Boot);
+        let kept = match log::open(&mut bus, &install::IP35) {
+            Ok(mut l) => arcfw::flashlog::is_logged(name) && l.set(name, value),
+            Err(_) => false,
+        };
+        return if kept { 0 } else { LOG_REFUSED };
+    }
     set_arena();
     install::switch_to_irix(&mut Little(Boot), &install::IP35, &stub()).err().map_or(0, |e| status(&e))
+}
+
+/// At start: NT's kept variables from the flash log into `env`. A part or pair the log cannot use leaves `env` as it was.
+pub fn load_log(env: &mut arcfw::env::Env) {
+    use arcfw::env::Store;
+    let mut bus = Little(Boot);
+    match log::open(&mut bus, &install::IP35) {
+        Ok(mut l) => {
+            l.load(env);
+            for n in arcfw::flashlog::LOGGED {
+                if let Some(v) = env.get(n) {
+                    arcfw::p!("flash log: {}={}\n", core::str::from_utf8(n).unwrap_or("?"), core::str::from_utf8(v).unwrap_or("?"));
+                }
+            }
+        }
+        Err(e) => arcfw::p!("flash log: not read ({:?})\n", e),
+    }
 }
 
 /// Set once NT is in the service, so a panic halts without printing: the console state is in pages NT has taken.

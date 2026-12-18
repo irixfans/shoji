@@ -1,5 +1,5 @@
 name = "octane-mp-desktop"
-about = """Boots the disk octane-vga-mp-setup made (ip30/setup-vga-mp: the computer id SGI_IP30_MP installs the multiprocessor kernel) and kept, as Setup left it. Octane (QEMU octane, -smp 2, with the emulator-only bank wrap and a little-endian restart), NT's multiprocessor kernel (NTKRNLMP as ntoskrnl.exe), the disk read through the first onboard ISP1040 and booted by ql10wnt, bochsvga.sys on QEMU's VGA card in the onboard Bridge's slot 5 (a fixture), ioc3kbd.sys on the IOC3's keyboard port. Both processors run the stage from the reset vector, the one whose HEART processor ID is not 0 parks on its restart block, and our HAL releases it through HalStartNextProcessor and reaches it with HEART IPI bits 46 and 47. NT Workstation starts two. Ctrl+Alt+Delete and Return reach the desktop, the facts file shows MIPS-R10000 and MIPS Multiprocessor Free with CPU 0 and CPU 1. The crops were recorded on this disk on 2026-12-11. Passes show the stage, the HAL and the model agreeing on two started processors, not what a dual-processor board does."""
+about = """Boots the disk octane-vga-mp-setup made (ip30/setup-vga-mp: the computer id SGI_IP30_MP installs the multiprocessor kernel) and kept, as Setup left it. Octane (QEMU octane, -smp 2, with the emulator-only bank wrap and a little-endian restart), NT's multiprocessor kernel (NTKRNLMP as ntoskrnl.exe), the disk read through the first onboard ISP1040 and booted by ql10wnt, bochsvga.sys on QEMU's VGA card in the onboard Bridge's slot 5 (a fixture), ioc3kbd.sys on the IOC3's keyboard port. Both processors run the stage from the reset vector, the one whose HEART processor ID is not 0 parks on its restart block, and our HAL releases it through HalStartNextProcessor and reaches it with HEART IPI bits 46 and 47. NT Workstation starts two. Ctrl+Alt+Delete and Return reach the desktop, the facts file shows MIPS-R10000 and MIPS Multiprocessor Free with CPU 0 and CPU 1. The crops were recorded on this disk on 2026-12-11. mptest.exe, started by the bench INF's Run value from D:\\BENCH.BAT ten seconds after logon, pins a thread to each processor in turn for three seconds, reads each processor's own user time and interrupt count from the kernel (NtQuerySystemInformation, SystemProcessorPerformanceInformation) around it and has an unpinned thread recompute the same blocks; the host waits for its last line in D:\\MPTEST.TXT. A pinned thread whose time shows on its own processor says that processor's clock tick reaches the kernel; a nonzero interrupt count on both processors in each window says both take interrupts, not that device interrupts spread (the HAL gives every device vector affinity 1, so they all go to processor 0). Passes show the stage, the HAL and the model agreeing on two started processors that run work, not what a dual-processor board does."""
 run = "tools/bootcheck/boot octane-mp-desktop"
 
 [[marker]]
@@ -45,6 +45,37 @@ sha256 = "232697a25424cfe697671de9299fdcf3fed99a1cfc219acfec1abfbe691c36df"
 [begin_logon]
 crop = [236, 160, 326, 120]
 sha256 = "ade5cf00b09a91860c14dadae0c317e16b86ff715ce7bb2289f8392a8ec369d2"
+
+# mptest.exe's lines in D:\MPTEST.TXT, read after the facts: the script waits for the last one
+[wait_file]
+name = "MPTEST.TXT"
+end = "MPTEST: done"
+
+[[blob]]
+name = "mptest"
+re = 'MPTEST: processors 2\r?\n'
+
+# the work pinned to each processor ran there: the affinity call took, and that processor charged at least half of the window as user time
+[[blob]]
+name = "mptest"
+re = 'MPTEST: cpu 0 affinity ok blocks [1-9][0-9]* sum [0-9a-f]{8} user_ms [0-9]+ span_ms [0-9]+ share ok irq [0-9]*[1-9][0-9]* [0-9]*[1-9][0-9]*\r?\n'
+
+[[blob]]
+name = "mptest"
+re = 'MPTEST: cpu 1 affinity ok blocks [1-9][0-9]* sum [0-9a-f]{8} user_ms [0-9]+ span_ms [0-9]+ share ok irq [0-9]*[1-9][0-9]* [0-9]*[1-9][0-9]*\r?\n'
+
+# an unpinned thread's sum for the same blocks equals the pinned one's
+[[blob]]
+name = "mptest"
+re = 'MPTEST: cpu 0 reference sum [0-9a-f]{8} same\r?\n'
+
+[[blob]]
+name = "mptest"
+re = 'MPTEST: cpu 1 reference sum [0-9a-f]{8} same\r?\n'
+
+[[blob]]
+name = "mptest"
+re = 'MPTEST: done'
 
 # What System Properties and Windows NT Diagnostics showed, as the guest's own text (FACTS.TXT, tools/ntsetup/bench/facts.bat).
 # The machine's identifier

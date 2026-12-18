@@ -1,0 +1,26 @@
+; OEM set for text-mode Setup on the Octane2 with two processors and QEMU's VGA card as the display (a fixture): the HAL and the display miniport for that card (an emulated device), the HAL under a computer id that ends in _mp, so Setup installs the multiprocessor kernel. Setup names each by winnt.sif.
+[Disks]
+d1 = "SGI Windows NT Drivers", \octant.tag, \
+
+[Defaults]
+computer = SGI_IP30_MP
+display = BOCHSVGA
+
+[Computer]
+SGI_IP30_MP = "SGI Octane2 (IP30) Multiprocessor", SGI_IP30_MP
+
+[Files.computer.SGI_IP30_MP]
+hal = d1, octant.dll
+
+[Display]
+BOCHSVGA = "QEMU Bochs VGA (emulated device)"
+
+[Files.display.BOCHSVGA]
+driver = d1, bochsvga.sys, bochsvga
+; text mode rejects a display entry with no dll type (observed). The card's real DLL is the CD's framebuf.dll, which no OEM disk may carry, so this copy of the miniport only satisfies the check
+dll = d1, bochsvga.sys
+
+; the miniport maps the card and the CD's own framebuf.dll draws into it. Text mode makes no Device0 key, and without it Win32 stops at DISPLAY_DRIVER.DLL
+[Config.BOCHSVGA]
+value = "Device0", InstalledDisplayDrivers, REG_MULTI_SZ, "framebuf"
+value = "Device0", VgaCompatible, REG_DWORD, 0

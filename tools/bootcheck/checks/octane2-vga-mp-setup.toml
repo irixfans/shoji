@@ -1,0 +1,95 @@
+# The desktop crop equals octane2-vga-setup's (QEMU cf00f64c5de, 800 x 600 VGA) and matched on the first run of this check, 2026-12-18.
+name = "octane2-vga-mp-setup"
+about = """Octane2 on two processors (QEMU octane2, -smp 2, with the emulator-only bank wrap and a little-endian restart: R12000s, 256 MiB of which HEART's registers leave 255 MiB; QEMU's VGA card in the onboard Bridge's slot 5 is the display, a fixture) running NT 4.0 Setup itself through devarc, unattended. Both processors run the stage; the one whose HEART processor ID is not 0 parks on its restart block. The stage finds no NT system on the disk and starts setupldr from the CD; text mode loads our HAL as the OEM HAL under SGI_IP30_MP (ip30/setup-vga-mp-octane2, which differs from the Octane's ip30/setup-vga-mp only in its ComputerType, "SGI Octane2 (IP30) Multiprocessor"), whose id ends in _mp so Setup installs the multiprocessor kernel (NTKRNLMP as ntoskrnl.exe), then copies the files and writes the boot variables; the guest restarts for GUI mode, restarts again and boots the installed system to the logon dialog with two processors. octane2-mp-desktop boots the disk this check makes."""
+run = "tools/bootcheck/boot octane2-vga-mp-setup"
+
+# NoWaitAfterGuiMode and the autologon INF in the OEM tree take the keys the install used to need: the key log must show none
+[install]
+keys = 0
+
+[[marker]]
+re = 'board Octane \(IP30\), CPU R12000, RAM 255 MiB'
+
+[[marker]]
+re = 'no NT system on disk: running Setup from the CD'
+
+[[marker]]
+re = 'executing scsi\(0\)cdrom\([0-9]+\)fdisk\(0\)\\mips\\setupldr'
+
+# the OEM HAL, named by the answer file's ComputerType
+[[marker]]
+re = 'Setup is loading files \(SGI Octane2 \(IP30\) Multiprocessor\)'
+
+# text mode's kernel
+[[marker]]
+re = 'Octant HAL \(IP30\): HEART 0x[0-9a-f]{8}, Bridge 0x[0-9a-f]{8} at widget 15, Count [0-9]+ Hz'
+
+# after text mode's restart: the boot variables Setup wrote lead to the osloader it installed (GUI mode)
+[[marker]]
+re = 'executing scsi\(0\)disk\([0-9]+\)rdisk\(0\)partition\(1\)\\os\\winnt40\\osloader\.exe'
+
+[[marker]]
+re = 'Octant HAL \(IP30\)'
+
+# after GUI mode's restart: the installed system
+[[marker]]
+re = 'executing scsi\(0\)disk\([0-9]+\)rdisk\(0\)partition\(1\)\\os\\winnt40\\osloader\.exe'
+
+[[marker]]
+re = 'Octant HAL \(IP30\)'
+
+[[marker]]
+re = 'Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381'
+
+[[marker]]
+re = '2 System Processors \[[^]]*\] MultiProcessor Kernel'
+
+[[marker]]
+re = 'ioc3kbd: keyboard reset replies 00aafa02'
+
+[[marker]]
+re = 'ioc3kbd: ready'
+
+[[screen]]
+shot = "desktop"
+crop = [0, 572, 58, 28]
+sha256 = "232697a25424cfe697671de9299fdcf3fed99a1cfc219acfec1abfbe691c36df"
+
+# What System Properties and Windows NT Diagnostics showed, as the guest's own text (FACTS.TXT, tools/ntsetup/bench/facts.bat).
+# The machine's identifier
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\HARDWARE\DESCRIPTION\System'
+name = "Identifier"
+value = "SGI-IP30"
+
+# Processor 0's name (the stage's configuration tree names it)
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\HARDWARE\DESCRIPTION\System\CentralProcessor\0'
+name = "Identifier"
+value_re = 'MIPS-R12000'
+
+# NT counts 2 processors
+[[fact]]
+section = "set"
+re = '^NUMBER_OF_PROCESSORS=2$'
+
+# the 2 processors under HARDWARE\DESCRIPTION
+[[fact]]
+keys = 'hkey_local_machine\\hardware\\description\\system\\centralprocessor\\[0-9]+'
+count = 2
+
+# the build, the service pack and the kernel type
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+name = "CurrentBuildNumber"
+value = "1381"
+
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+name = "CSDVersion"
+value = 'Service Pack 1'
+
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+name = "CurrentType"
+value_re = '(MIPS )?Multiprocessor Free'

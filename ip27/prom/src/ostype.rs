@@ -258,7 +258,7 @@ pub fn early_check<P: Platform>(p: &mut P, part: &Part) {
 #[cfg(not(test))]
 mod board {
     use super::*;
-    use crate::hw::{rd32, rd8, rd_hub, wr64, wr_hub};
+    use crate::hw::{rd32, rd64, rd8, rd_hub, wr64, wr_hub};
     use crate::names;
 
 
@@ -272,6 +272,12 @@ mod board {
     const PI_CPU_ENABLE_A: u64 = HUB + 0x50;
     const NI_PORT_RESET: u64 = HUB + 0x60_0008;
     const PORT_RESET_WHOLE_HUB: u64 = 0x81;
+
+    /// The part's identifiers sit in a code piece like the console lines: a `.rodata` table lands past the PROM's RAM copy.
+    #[unsafe(link_section = ".text.ovf.fn_514c4.osdata")]
+    static IDS: [(u16, u16); 3] = [(0x01, 0xd5), (0x01, 0xad), (0x01, 0x22da)];
+    #[unsafe(link_section = ".text.ovf.fn_514c4.osdata")]
+    static PART: Part = Part { probe: Probe::Ids(&IDS), ..IP27_PART };
 
     pub struct Ip27;
 
@@ -349,22 +355,28 @@ mod board {
     #[unsafe(export_name = "rb_os_type_check")]
     #[unsafe(link_section = ".text.ovf.fn_514c4.ostype")]
     pub extern "C" fn check_entry() {
-        early_check(&mut Ip27, &IP27_PART);
+        early_check(&mut Ip27, &PART);
     }
 
-    /// unknown: which 64 KiB of RAM the PROM leaves alone, so the way back is given no buffer and refuses
+    /// The node's RAM through its uncached window, as the PROM's other directory readers address it.
+    const NODE_RAM: u64 = 0x9600_0000_0000_0000;
+
+    /// The sector image goes in first free memory of the local node; the PROM's RAM copy and stacks are at 0x1a00000 and up.
     #[inline(never)]
     #[unsafe(export_name = "rb_os_type_back")]
     #[unsafe(link_section = ".text.ovf.fn_514c4.osback")]
     extern "C" fn back_to_irix() {
-        crate::ostype_le::back(&mut Ip27, &IP27_PART, None);
+        let node = NODE_RAM.wrapping_add(unsafe { names::node_number_5ac1c() } << 32);
+        let buf = crate::ostype_le::free_memory(|off| unsafe { rd64(node + off) })
+            .map(|at| unsafe { core::slice::from_raw_parts_mut((node + at) as *mut u8, crate::ostype_le::SECTOR) });
+        crate::ostype_le::back(&mut Ip27, &PART, buf);
     }
 
     #[inline(never)]
     #[unsafe(export_name = "rb_os_type_flip")]
     #[unsafe(link_section = ".text.ovf.fn_514c4.osflip")]
     extern "C" fn flip() {
-        switch(&mut Ip27, &IP27_PART);
+        switch(&mut Ip27, &PART);
     }
 }
 

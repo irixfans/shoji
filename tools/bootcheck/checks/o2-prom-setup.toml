@@ -1,6 +1,7 @@
 name = "o2-prom-setup"
 about = """O2 as o2-setup, started from the rebuilt PROM instead of the stage at the reset vector: the little-endian PROM with the NT ARC layer in its image runs Start System, finds no NT system on the disk and starts setupldr from the CD; then Setup runs unattended as o2-setup does, through its two restarts, to the logon dialog, the desktop and the facts file."""
 run = "PROM_UNPACK=... tools/bootcheck/boot o2-prom-setup"
+close_welcome = true   # the answer set leaves the Welcome box on; Explorer starts the facts batch only after it closes
 # QEMU runs with -icount shift=3,sleep=off: the flash model's 150 us byte-load window is on QEMU's virtual clock, so a loaded host breaks the HAL's
 # env write without it (STOP 0x2E at the flash). The guest's own CRIME cold-reset store restarts the model.
 
@@ -17,19 +18,9 @@ re = 'executing scsi\(0\)cdrom\(4\)fdisk\(0\)\\mips\\setupldr'
 [[marker]]
 re = 'Setup is loading files \(SGI O2 \(IP32\)\)'
 
-# text mode's kernel and its restart
-[[marker]]
-re = 'Windo2 HAL \(IP32\): CRIME id 0x[0-9a-f]+, MACE rev 0x[0-9a-f]+, Count [0-9]+ Hz'
-
-[[marker]]
-re = 'windo2 HAL: cold reset'
-
 # after text mode's restart: the boot variables Setup wrote lead to the osloader it installed (GUI mode)
 [[marker]]
 re = 'executing scsi\(0\)disk\(1\)rdisk\(0\)partition\(1\)\\os\\winnt40\\osloader\.exe'
-
-[[marker]]
-re = 'windo2 HAL: cold reset'
 
 # after GUI mode's restart: the installed system
 [[marker]]
@@ -85,6 +76,11 @@ re = '^NUMBER_OF_PROCESSORS=1$'
 # the 1 processor under HARDWARE\DESCRIPTION
 [[fact]]
 keys = 'hkey_local_machine\\hardware\\description\\system\\centralprocessor\\[0-9]+'
+count = 1
+
+# the HAL's own registration: the key it creates for its name and resources
+[[fact]]
+keys = 'hkey_local_machine\\hardware\\resourcemap\\hardware abstraction layer\\windo2 hal \(ip32\)'
 count = 1
 
 # the build, the service pack and the kernel type

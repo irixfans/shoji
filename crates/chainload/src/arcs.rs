@@ -58,6 +58,27 @@ pub unsafe fn load<A: Arcs>(a: &mut A, path: &[u8], dst: *mut u8, chunk: u32) ->
     ok.then_some(total)
 }
 
+/// Reads the file at `path` into `dst` in `chunk`-byte reads and returns its length; a file longer than `dst`, a failed
+/// open or a failed read is `None`, with nothing written past `dst`.
+pub fn load_into<A: Arcs>(a: &mut A, path: &[u8], dst: &mut [u8], chunk: u32) -> Option<u32> {
+    let id = a.open(path).ok()?;
+    let mut total = 0usize;
+    let ok = loop {
+        let room = dst.len() - total;
+        // at the end of `dst` one more byte is asked for, so a longer file is told from one that ends there
+        let mut probe = 0u8;
+        let (to, want) = if room == 0 { (&raw mut probe, 1) } else { (unsafe { dst.as_mut_ptr().add(total) }, room.min(chunk as usize) as u32) };
+        match a.read(id, to, want) {
+            Err(_) => break false,
+            Ok(0) => break true,
+            Ok(_) if room == 0 => break false,
+            Ok(n) => total += n as usize,
+        }
+    };
+    a.close(id);
+    ok.then_some(total as u32)
+}
+
 /// A decimal environment variable such as `scsihostid`; 0 when unset or not a number.
 pub fn env_number<A: Arcs>(a: &mut A, name: &[u8]) -> u32 {
     let Some(v) = a.getenv(name) else { return 0 };
@@ -120,6 +141,23 @@ mod tests {
         assert_eq!(n, Some(10_000));
         assert_eq!(dst, f.data);
         assert!(f.reads.iter().all(|r| *r == 4096) && f.closed);
+    }
+
+    #[test]
+    fn load_into_takes_a_file_that_fills_the_buffer_and_refuses_one_that_does_not_fit() {
+        let mut f = fake(10_000);
+        let mut dst = std::vec![0u8; 10_000];
+        assert_eq!(load_into(&mut f, b"x\0", &mut dst, 4096), Some(10_000));
+        assert_eq!(dst, f.data);
+        let mut f = fake(10_001);
+        let mut dst = std::vec![0u8; 10_000];
+        assert_eq!(load_into(&mut f, b"x\0", &mut dst, 4096), None);
+        assert!(f.closed);
+        // no read ever asks for more than the room left
+        assert!(f.reads.iter().all(|r| *r <= 4096));
+        let mut f = fake(300);
+        let mut dst = std::vec![0u8; 10_000];
+        assert_eq!(load_into(&mut f, b"x\0", &mut dst, 4096), Some(300));
     }
 
     #[test]

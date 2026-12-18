@@ -47,6 +47,10 @@ std::thread_local! {
     /// Whether the mock port is asking for service, and what the interrupt hooks were called for, in order.
     pub(crate) static ASKING: Cell<bool> = const { Cell::new(false) };
     pub(crate) static IRQ_LOG: RefCell<Vec<&'static str>> = const { RefCell::new(Vec::new()) };
+    /// The interface and bus the mock chip asks `HalGetInterruptVector` about instead of its node's own.
+    pub(crate) static ROUTE: Cell<Option<(u32, u32)>> = const { Cell::new(None) };
+    /// What a sleeping thread lets happen meanwhile: the interrupt, the timer.
+    pub(crate) static ON_NAP: Cell<Option<fn()>> = const { Cell::new(None) };
     /// Error bits the next LSR read returns, which clears them as the chip does.
     static LSR_ERRORS: Cell<u8> = const { Cell::new(0) };
 }
@@ -128,6 +132,9 @@ impl Chip for Mock {
     const SCREEN: bool = false;
     unsafe fn locate(port: usize) -> Result<PortNode, NtStatus> {
         Ok(PortNode { interface: 5, bus: 0, start: 0x1f39_8000 + 8 * port as u64, len: 8, memory: true, irq: None })
+    }
+    fn interrupt_route(node: &PortNode) -> (u32, u32) {
+        ROUTE.get().unwrap_or((node.interface, node.bus))
     }
     unsafe fn map() -> Result<*mut u8, NtStatus> {
         EVENTS.with_borrow_mut(|e| e.push("map"));

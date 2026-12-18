@@ -87,3 +87,25 @@ skip = 2205
 gain = [0.9, 1.1]
 residual_max = 0.1
 tone_share = 0.99
+
+# what audiotool logs of the mixer (`audiotool mix 61440 49152`, D:\audiotool.txt, whole lines, hex): the second output, the recording destination and
+# its two inputs; the second output's volume set apart from the speakers' (which keep the 61440 and 49152 above); the record source read, set to the
+# microphone and to the line input and read back (items in the order Line In, Microphone). The codec side of each is the host tests' (crates/mace-audio)
+[mixer]
+expect = [
+  "mixerGetDevCaps 00000000 destinations 00000003",
+  "destination 00000001 00000000 rc 00000000 line 00000001 component 00000002 controls 00000001 connections 00000000",
+  "destination 00000002 00000000 rc 00000000 line 00000002 component 00000007 controls 00000001 connections 00000002",
+  "source 00000002 00000000 rc 00000000 line 00000003 component 00001002 controls 00000000 connections 00000000",
+  "source 00000002 00000001 rc 00000000 line 00000004 component 00001003 controls 00000000 connections 00000000",
+  "line out 2 get 00000000 left 0000ffff right 0000ffff",
+  "line out 2 set 00000000",
+  "line out 2 get 00000000 left 00006000 right 00002000",
+  "speaker get 00000000 left 0000f000 right 0000c000",
+  "record source control 00000002 type 70010001 items 00000002",
+  "record source get 00000000 00000001 00000000",
+  "record source set microphone 00000000",
+  "record source get 00000000 00000000 00000001",
+  "record source set line in 00000000",
+  "record source get 00000000 00000001 00000000",
+]
