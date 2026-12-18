@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Move the Indy PROM's code to RAM, so the flash holds it compressed (one-image layout, docs/designs/dual-boot-image.md 2.7).
+"""Move the Indy or Indigo2 PROM's code to RAM, so the flash holds it compressed (one-image layout, docs/designs/dual-boot-image.md 2.7).
 
     ip22reloc.py census IMAGE FUNCTIONS EARLY       what the move touches, by class
     ip22reloc.py check  IMAGE FUNCTIONS EARLY       relocate, undo and compare, then look for a reference left behind
 
-IMAGE is the 512 KiB IP24 5.3 Rev B10 image (SGI's, or the rebuild laid over it by overlay.py), FUNCTIONS its function list and
-EARLY the offsets of the functions that stay in flash (`ip22/prom/early.txt`). The data past CODE_END stays in flash where it is, so
+IMAGE is the 512 KiB IP24 5.3 Rev B10 image (SGI's, or the rebuild laid over it by overlay.py) or, with the Rev E constants below, the IP22
+5.3 Rev E image, FUNCTIONS its function list and EARLY the offsets of the functions that stay in flash (`ip22/prom/early.txt`, `early-reve.txt`). The data past CODE_END stays in flash where it is, so
 every address the code builds for it keeps working; only code addresses change. Code runs at RAM_PHYS + its flash offset (a linear
 map), so every code address moves by one constant: a flash alias (0x9fc..., cached, or 0xbfc..., uncached) becomes the same alias of
 RAM (0x886a..., 0xa86a...), and the low 16 bits of a constant never change. What is rewritten:
@@ -45,6 +45,13 @@ RANGE_BOUND_LUIS = {0x0062C: "start of the PROM", 0x00630: "end of the PROM's co
 RETYPE = {0x2810: (0x3C040874, 0x3C040000 | RAM_PHYS >> 16), 0x2814: (0x240500C0, 0x24050000 | (0x08800000 - RAM_PHYS) >> 12)}
 
 
+# The IP22 5.3 Rev E image has the same code with other offsets: its code ends at 0x52B70, the range test is at 0x640 and 0x644 and the
+# retype is at 0x2AB4 (the same two words).
+CODE_END_REVE = 0x52B70
+RANGE_BOUND_LUIS_REVE = {0x00640: "start of the PROM", 0x00644: "end of the PROM's code"}
+RETYPE_REVE = {0x2AB4: RETYPE[0x2810], 0x2AB8: RETYPE[0x2814]}
+
+
 class RelocError(Exception):
     pass
 
@@ -78,8 +85,9 @@ def load_early(path):
 class Layout:
     """Which bytes of the code stay in flash (raw) and which move."""
 
-    def __init__(self, functions, early, code_end=CODE_END):
+    def __init__(self, functions, early, code_end=CODE_END, range_luis=RANGE_BOUND_LUIS):
         self.code_end = code_end
+        self.range_luis = range_luis
         self.funcs = [f for f in functions if f[0] < code_end]
         starts = {f[0] for f in self.funcs}
         missing = sorted(set(early) - starts)
@@ -326,7 +334,7 @@ class Plan:
                 if not (0x9FC0 <= hi <= 0x9FC8 or 0xBFC0 <= hi <= 0xBFC8):
                     continue
                 classes = {self.target_class(alias_offset(v)) for v in vals if alias_offset(v) is not None}
-                if lui_at in RANGE_BOUND_LUIS:
+                if lui_at in layout.range_luis:
                     self.luis[lui_at] = "range"
                 elif classes == {"moved"}:
                     self.luis[lui_at] = "shift"

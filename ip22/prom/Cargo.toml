@@ -12,8 +12,6 @@ description = "Rebuild of SGI's Indy and Indigo2 PROM (IP24 5.3 Rev B10), a func
 # The "SHOJI powered" boot badge (docs/designs/prom-boot-art.md). Off in the comparison build: the stock screen is the reference.
 # Nothing is drawn yet; the flash left for it is the last 1,536 bytes of the image (README.md).
 boot-art = []
-# The ship build's os_type check (docs/designs/os-type.md). Off, the image is the stock build. Not hooked into the reset routine yet (src/ostype.rs).
-os-type = []
 # The little-endian build (build.sh --order le): the reset path and the hand-over to the ARC layer, in place of SGI's big-endian start-up.
 nt-handover = []
 

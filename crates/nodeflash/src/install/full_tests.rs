@@ -93,6 +93,31 @@ fn a_reflash_writes_every_sector_of_the_code_area_and_a_commit_then_needs_no_era
 }
 
 #[test]
+fn a_reflash_and_commit_in_one_run_leaves_the_flash_as_the_two_steps_do_with_no_reset_between() {
+    let (stock, img) = (small_stock(), small_image(12 * 0x400 + 0x100));
+    let mut two = small_model();
+    reflash(&mut two, &SMALL, &img, &mut |_| true).unwrap();
+    commit_image(&mut two, &SMALL, &img).unwrap();
+    let mut one = small_model();
+    let mut saved = Vec::new();
+    let done = reflash_commit(&mut one, &SMALL, &img, &mut keep(&mut saved)).unwrap();
+    assert_eq!(one.mem, two.mem);
+    assert_eq!(saved, stock[..14 * 0x400]);
+    assert_eq!(done.programmed, (1..14).chain([0]).collect::<Vec<_>>());
+    assert!(!image::is_big_endian(&one.mem[..0x400]) && image::byte_sum(&one.mem[..img.len()]) == 0);
+}
+
+#[test]
+fn a_reflash_and_commit_that_refuses_changes_nothing_and_a_second_one_is_refused() {
+    let (stock, img) = (small_stock(), small_image(12 * 0x400 + 0x100));
+    let mut m = small_model();
+    assert_eq!(reflash_commit(&mut m, &SMALL, &img, &mut |_| false).unwrap_err(), Error::NotInstalled);
+    assert!(untouched(&m, &stock));
+    reflash_commit(&mut m, &SMALL, &img, &mut |_| true).unwrap();
+    assert_eq!(reflash_commit(&mut m, &SMALL, &img, &mut |_| true).unwrap_err(), Error::AlreadyLittleEndian);
+}
+
+#[test]
 fn a_sector_that_already_holds_its_bytes_is_left_alone() {
     let stock = small_stock();
     let mut img = small_image(12 * 0x400 + 0x100);

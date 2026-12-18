@@ -43,6 +43,15 @@ def sif(d):
 BASE = sif(HERE)
 
 
+def without_welcome(f, data):
+    """A variant's cmdlines.txt or manifest.toml minus the Welcome-box INF's lines."""
+    if f == "cmdlines.txt":
+        return b"".join(l for l in data.splitlines(True) if b"WELCOME.INF" not in l)
+    if f == "manifest.toml":
+        return re.sub(rb'\n(#[^\n]*\n)?\[\[file\]\]\ndest = "\$OEM\$/WELCOME.INF"\nsource = "inf/welcome.inf"\n', b"", data)
+    return data
+
+
 def diff(a, b):
     """(section, key): (a's value, b's value) wherever the two answer files disagree."""
     out = {}
@@ -64,7 +73,17 @@ class Variants(unittest.TestCase):
         for name in VARIANTS:
             for f in SHARED:
                 with self.subTest(name=name, file=f):
-                    self.assertEqual((IP32 / name / f).read_bytes(), (HERE / f).read_bytes())
+                    self.assertEqual(without_welcome(f, (IP32 / name / f).read_bytes()), (HERE / f).read_bytes())
+
+    def test_only_the_scene_depth_trees_turn_the_welcome_box_off(self):
+        # ip32/setup keeps the box for the pointer test (o2-prom-desktop clicks Next Tip in it) and o2-setup closes it by key;
+        # the 16 and 32 bit trees have no pointer test; the Server tree has no scene check
+        for name, off in (("setup-16", True), ("setup-32", True), ("setup-server", False)):
+            with self.subTest(name=name):
+                self.assertEqual((IP32 / name / "inf/welcome.inf").exists(), off)
+                self.assertEqual(b"WELCOME.INF" in (IP32 / name / "cmdlines.txt").read_bytes().upper(), off)
+        self.assertFalse((HERE / "inf/welcome.inf").exists())
+        self.assertNotIn(b"WELCOME", (HERE / "cmdlines.txt").read_bytes().upper())
 
     def test_depth_variants_change_only_the_depth(self):
         for name, bits in (("setup-16", 16), ("setup-32", 32)):

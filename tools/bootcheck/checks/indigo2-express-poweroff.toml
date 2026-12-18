@@ -1,0 +1,36 @@
+name = "indigo2-express-poweroff"
+about = """Passed 2026-12-18. The Indigo2 with iris's Express board (graphics.board = "xz") booting indigo2-express-setup's disk, as indigo2-express-desktop does, then Start > Shut Down > Shut down the computer as indigo2-poweroff does. NT asks the HAL to halt, the HAL prints "It is now safe to turn off your computer." on serial channel B and clears the IOC front-panel power bit, and iris notes the power-off (`Machine: soft power-off`); `devarc/run-iris.py` fails the run when it does not. The console must not show the HAL's restart note. The Express Setup tree sets Winlogon's PowerdownAfterShutdown (inf/poweroff.inf) as the Newport trees do; without it Shut down stops at Winlogon's own box. The screen hashes are indigo2-express-desktop's."""
+run = "IRIS=.../iris-dir EXPRESS_FILES=.../vh-dir tools/bootcheck/boot indigo2-express-poweroff"
+
+# the HAL's text head says on serial why it did not start (files, lane, probe, screen, timing, a stopped FIFO); none of those may show
+[[absent]]
+re = '\[ip22\] Express (board refused|text start failed|FIFO stopped|colour table write failed)'
+
+# a restart or a reboot would print this before the stage started again
+[[absent]]
+re = 'Windy HAL: restarting, routine'
+
+[[marker]]
+re = 'board Indigo2 \(IP22\), CPU R4400'
+
+[[marker]]
+re = '\[ip22\] Express files staged: console 3552\+9142 bytes, timing 2176\+2176 bytes'
+
+[[marker]]
+re = 'Windigo2 HAL \(IP22 Indigo2\): MC rev [0-9]+, IOC [0-9.]+, R4400SC, Count [0-9]+ Hz'
+
+[[marker]]
+re = 'Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381'
+
+[[marker]]
+re = 'It is now safe to turn off your computer\.'
+
+[[screen]]
+shot = "logon-dialog"
+crop = [448, 270, 384, 100]
+sha256 = "a8a992a8463d0b01e2ee49e413ce8eb0c7d9e8d398adb5f2917f3b50e9ddabe0"
+
+[[screen]]
+shot = "desktop"
+crop = [0, 997, 58, 27]
+sha256 = "9dd29190eb2986ca434ebd28df85dc8e0c327ed38a2745f28c71b8a2c5619624"

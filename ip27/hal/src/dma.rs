@@ -208,6 +208,15 @@ impl<T: Copy> Registers<T> {
     }
 }
 
+/// Entries a transfer starting at `first` may use: to the table's end, but under a crash dump only the run it reserved.
+pub fn entries_from(first: u32, dump: Option<(u32, u32)>) -> u32 {
+    match dump {
+        Some((f, n)) if f == first => n,
+        Some(_) => 0,
+        None => bridge::ATE_ENTRIES - first,
+    }
+}
+
 pub const ADAPTER_MAGIC: u32 = 0x4f52_4144; // "ORAD"
 
 #[cfg(test)]
@@ -396,12 +405,24 @@ mod tests {
         assert_eq!((first, n), (3, 2));
         // a dump's MDL: two pages on node 1, past the direct map
         let m = mdl(0, 0x2000, &[0x10_0004, 0x10_0005]);
-        let got = map_crash_dump(&m, 0x0040_0000, 0x2000, 0, first, bridge::ATE_ENTRIES - first).unwrap();
+        let got = map_crash_dump(&m, 0x0040_0000, 0x2000, 0, first, entries_from(first, Some((first, n)))).unwrap();
         assert_eq!(got, Mapped { pci: bridge::translated_pci(first, 0), len: 0x2000, entries: Some((first, 0)), pages: 2 });
         let mut rec = Recorder::new();
         write_entries(&mut rec, 8, 9, &m, &got);
         let w = rec.io_writes();
         assert_eq!((w.len(), w[0].0, w[1].0), (2, 0x0801_0000 + first as u64 * 8, 0x0801_0000 + (first as u64 + 1) * 8));
+    }
+
+    #[test]
+    fn a_dump_transfer_longer_than_its_reservation_stops_at_the_reservation() {
+        let (mut r, mut a): (Registers<u32>, _) = (Registers::new(), adapter(16));
+        assert_eq!(r.request(3, 0), Request::Granted(0));
+        let (first, n) = r.reserve_for_dump(&mut a, 2).unwrap();
+        let m = mdl(0, 0x4000, &[0x10_0004, 0x10_0005, 0x10_0006, 0x10_0007]);
+        let got = map_crash_dump(&m, 0x0040_0000, 0x4000, 0, first, entries_from(first, Some((first, n)))).unwrap();
+        assert_eq!((got.len, got.pages), (0x2000, 2));
+        // a run that starts beyond the reservation has no entries at all
+        assert_eq!(map_crash_dump(&m, 0x0040_2000, 0x2000, 0, first, entries_from(first, Some((first, n)))), None);
     }
 
     #[test]

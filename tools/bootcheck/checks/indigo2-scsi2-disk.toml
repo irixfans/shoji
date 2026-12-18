@@ -1,0 +1,55 @@
+name = "indigo2-scsi2-disk"
+about = """Indigo2 (iris indigo2_ip22, R4400SC, Newport) booting the disk indigo2-setup made, kept as Setup left it, with a second disk on the HPC3's second SCSI port: iris's [scsi.18] (controller 1, id 2), a 16 MiB MBR disk with one FAT16 volume, IP22SCSI2, holding SCSI2.TXT, 1 MiB of bytes from a hash chain (tools/bootcheck/ispdisk). The stage scans both ports, lists the disk under the second adapter node and reads its sector 0 through port 1's DMA channel before NT starts. NT's wd33c93.sys, which claims both ports (indigo2-setup), then finds the disk on its second bus: the bench batch lists every drive into D:\\SCSI2.LOG and copies SCSI2.TXT from whichever drive holds it to D:\\SCSI2.OUT, and the host reads both off the kept disk and compares the copy's SHA-256 with the original's. A copy that matches means 1 MiB went through the second port's chip and channel in NT. The stage's line for a disk's sector 0 is ours; it is not a quote of the PROM or of IRIX. Needs an iris with the HPC3's second SCSI controller (branch indy/nt, which is where `[scsi.18]` is read)."""
+run = "IRIS=.../iris-dir tools/bootcheck/boot indigo2-scsi2-disk"   # no INSTALLED: the first run makes the disk through indigo2-setup
+
+[[marker]]
+re = 'board Indigo2 \(IP22\), CPU R4400'
+
+# the first port has the boot disk (id 2) and the second the option disk, each under its own adapter; the stage's read of the second one's sector 0 went through port 1's channel
+[[marker]]
+re = 'scsi\(0\) target 2: .* MiB, 512-byte blocks'
+
+[[marker]]
+re = 'scsi\(1\) target 2: .* 16 MiB, 512-byte blocks'
+
+[[marker]]
+re = 'scsi\(1\) target 2: sector 0 read, MBR signature 55aa'
+
+[[marker]]
+re = 'Windigo2 HAL \(IP22 Indigo2\): MC rev [0-9]+, IOC [0-9.]+, R4400SC, Count [0-9]+ Hz'
+
+[[marker]]
+re = 'Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381'
+
+[[marker]]
+re = '1 System Processor \['
+
+# the Logon Information dialog: title bar, prompt and user name; the password field is left out because its caret blinks
+[[screen]]
+shot = "logon-dialog"
+crop = [448, 270, 384, 100]
+sha256 = "a8a992a8463d0b01e2ee49e413ce8eb0c7d9e8d398adb5f2917f3b50e9ddabe0"
+
+# the taskbar's Start button
+[[screen]]
+shot = "desktop"
+crop = [0, 997, 58, 27]
+sha256 = "9dd29190eb2986ca434ebd28df85dc8e0c327ed38a2745f28c71b8a2c5619624"
+
+# what the batch listed (D:\SCSI2.LOG): some drive is the second port's volume and holds the file; the letters are not assumed
+[[blob]]
+name = "listing"
+re = 'Volume in drive [A-Z] is IP22SCSI2'
+
+[[blob]]
+name = "listing"
+re = '1,048,576 SCSI2\.TXT'
+
+[[blob]]
+name = "listing"
+re = '1 file\(s\) copied'
+
+# the copy NT made (D:\SCSI2.OUT) against the file the host put on the disk: the same 64-digit hash twice
+[[blob]]
+name = "compare"
+re = '^SCSI2\.OUT sha256 ([0-9a-f]{64})\nSCSI2\.TXT sha256 \1\n$'

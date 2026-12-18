@@ -1,0 +1,142 @@
+name = "tezro-le-prom-desktop"
+about = """Tezro: `tezro-prom-desktop`'s machine, disk, screens and markers reached through our little-endian CPU PROM (ip35/prom, os-type and nt-handover, laid out by tools/pack/ip35le.py with the layer for this board in its slot) instead of the chain loader's boot block and stage. SGI's stock PROM 6.210 runs once, for the shim's `reflashcommit`, which writes the whole code area and clears the mode word's bit 15 in one run; the reset that ends it starts the processor little-endian on our PROM, which hands over to the layer itself, so no stage runs from the flash tail. Not run to the desktop: the rebuilt PROM is not byte-order clean (FW-IP35-05). `origin300-le-prom-start` shows the start (Config0 little-endian on the Origin 300 model) and that the PROM then runs on to bus errors on a Hub register of a node numbered 35; no run has reached the layer's hand-over. The markers and screens are `tezro-prom-desktop`'s with its three shim lines replaced by the one `reflashcommit` prints, and are unverified for this route."""
+run = "IP35PROM_PAYLOAD=.../ip35prom.payload.bin QEMU=.../qemu-system-mips64 tools/bootcheck/boot tezro-le-prom-desktop"
+
+[[marker]]
+re = 'shim: code area rewritten with the full image; mode word bit 15 cleared'
+
+[[marker]]
+re = 'entered from the boot block: record for IP35'
+
+[[marker]]
+re = 'board IP53 \(Tezro\), CPU R16000, RAM 256 MiB'
+
+[[marker]]
+re = 'PIC head 0: id 0x3d102049, PCI, bus speed code 0, little-endian'
+
+[[marker]]
+re = 'PIC head 1: id 0x3d112049, PCI, bus speed code 0, little-endian'
+
+[[marker]]
+re = 'PIC at widget 15, Bedrock at widget 0x[0-9a-f]+ \(read from its widget control register\), IOC4 console at 0xc3600380'
+
+[[marker]]
+re = 'PIC head 0 device 1: 10a9:100a class 0b4000'
+
+[[marker]]
+re = 'PIC head 0 device 3: 1077:1216 class 010000'
+
+[[marker]]
+re = 'PIC head 0 device 4: 14e4:1645 class 020000'
+
+[[marker]]
+re = 'scsi\(0\) target 2: .* 4 MiB, 512-byte blocks'
+
+[[marker]]
+re = "class 0 type 0 key 0 flags 0x0 cfg 76 id 'SGI-IP35'"
+
+[[marker]]
+re = "class 3 type 12 key 0 flags 0x0 cfg 0 id 'IOC4'"
+
+[[marker]]
+re = 'executing scsi\(0\)disk\(1\)rdisk\(0\)partition\(1\)\\os\\winnt40\\osloader\.exe'
+
+[[marker]]
+re = 'Sindows HAL \(IP35\): Bedrock 0x[0-9a-f]+, PIC 0x3d102049 at widget 15, nasid 0, cpu A, Count [0-9]+ Hz'
+
+[[marker]]
+re = 'Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381'
+
+# NT's own count: the stage keeps one 256 MiB bank because its read of the PROM's larger size gets no answer (the model has 4 GiB)
+[[marker]]
+re = '1 System Processor \[256 MB Memory\]'
+
+[[marker]]
+re = 'ioc4ser: IOC4 at bus address'
+
+[[marker]]
+re = 'ioc4ser: loopback at 9600 bytes ok 00000100'
+
+[[marker]]
+re = 'ioc4ser: loopback at 115200 bytes ok 00000100'
+
+[[marker]]
+re = "ioc4ser: COM1 is the IOC4's UART 1"
+
+[[marker]]
+re = 'ioc4kbd: keyboard reset replies 00aafa02'
+
+[[marker]]
+re = 'ioc4kbd: mouse reset replies 00aafa03'
+
+[[marker]]
+re = 'ioc4kbd: ready'
+
+# the Logon Information dialog, reached by Ctrl+Alt+Delete typed on the IOC3's PS/2 keyboard
+[[screen]]
+shot = "logon-dialog"
+crop = [128, 88, 384, 100]
+sha256 = "6335e6b32be23a3a4383a684867002d965cc3516e84744b2a92f2a778c016a58"
+
+# the taskbar's Start button, drawn once Enter has logged on
+[[screen]]
+shot = "desktop"
+crop = [0, 452, 58, 28]
+sha256 = "1c52c4c0c3e44327f5daafacf1457892ed2164d3d9040bec8109c771360df930"
+
+# the Begin Logon box, up before Ctrl+Alt+Delete: boot waits for it
+[begin_logon]
+crop = [156, 120, 326, 110]
+sha256 = "589e0d7deb1e8fb658aa70a5e1e81855914f7241427411e33eefc7e9b9f46523"
+
+# The PS/2 mouse, as origin200-prom-desktop moves it, on this 640 x 480 console: no move over 100 counts but the first, which parks the pointer in the top
+# left corner; NT doubles a packet over 6 counts, so 10 counts right and 233 down put it on the Start button. The Setup disk keeps the Welcome box off, so
+# the Start menu opening is the click's proof. The last move starts above the taskbar, whose strip the screen test leaves out for the clock.
+[click]
+after = "desktop"
+moves = [[-600, -600], [10, 0], [0, 100], [0, 100], [0, 33]]
+
+# the Start menu opens above the button
+[[differs]]
+a = "next-tip-before"
+b = "next-tip-after"
+crop = [0, 330, 150, 110]
+
+# What System Properties and Windows NT Diagnostics showed, as the guest's own text (FACTS.TXT, tools/ntsetup/bench/facts.bat).
+# The machine's identifier
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\HARDWARE\DESCRIPTION\System'
+name = "Identifier"
+value = "SGI-IP35"
+
+# Processor 0's name (the stage's configuration tree names it)
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\HARDWARE\DESCRIPTION\System\CentralProcessor\0'
+name = "Identifier"
+value_re = 'MIPS-R1[46]000'
+
+# NT counts 1 processor
+[[fact]]
+section = "set"
+re = '^NUMBER_OF_PROCESSORS=1$'
+
+# the 1 processor under HARDWARE\DESCRIPTION
+[[fact]]
+keys = 'hkey_local_machine\\hardware\\description\\system\\centralprocessor\\[0-9]+'
+count = 1
+
+# the build, the service pack and the kernel type
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+name = "CurrentBuildNumber"
+value = "1381"
+
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+name = "CSDVersion"
+value = 'Service Pack 1'
+
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+name = "CurrentType"
+value_re = '(MIPS )?Uniprocessor Free'

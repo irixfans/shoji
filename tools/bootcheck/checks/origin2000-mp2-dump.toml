@@ -1,0 +1,98 @@
+name = "origin2000-mp2-dump"
+about = """Two-node Origin 2000 on two processors, one per node (QEMU origin2000, `origin2000-mp2-desktop`'s machine: NT's multiprocessor kernel, 128 MiB on each node, a PsiTech RAD4-KM in the PCI carrier in XIO slot 2) on the disk `origin2000-rad4km-mp2-setup` makes with bench/dumpon.inf, which switches the crash dump and the automatic restart on; no hive is edited. stopdesk.exe (no `ack`) is started by the bench INF's Run value. A minute after logon the program raises a hard error and the kernel bug-checks (STOP c000021a) on a two-processor system; the kernel writes the dump to the pagefile through the disk dump driver, which takes map registers from the HAL's HalAllocateCrashDumpRegisters and maps them with IoMapTransfer. The HAL takes no lock on that path, because a stopped processor may hold one for good. NT restarts, and on the second boot the session manager copies the pagefile to MEMORY.DMP in the system root. The run keeps the disk: the host reads MEMORY.DMP's directory entry (the size of RAM plus the 4 KiB header) and the header's signature, machine type, processor count (2) and bug check code from it. Node 1's 128 MiB start at 4 GiB, past the 2 GiB direct map, so the dump's transfers from it go through the Bridge translation entries the HAL reserved for the dump (the host test `a_dump_transfer_on_node_1_goes_through_the_registers_reserved_for_the_dump` pins the mapping; this check is the guest run of it)."""
+run = "tools/bootcheck/boot origin2000-mp2-dump"
+
+[[marker]]
+re = 'board Origin 2000 \(IP27\)'
+
+[[marker]]
+re = 'Hub on the other node numbered 1'
+
+[[marker]]
+re = 'carrier \(widget 12\) slot 0: 12d1:0105'
+
+[[marker]]
+re = 'RAD4 in slot 0 of the Bridge at widget 12: 1280x1024'
+
+[[marker]]
+re = 'OrigiNT HAL \(IP27\): Hub 0x1c10106d, Bridge 0x4c00206d at widget 8, nasid 0, cpu A, Count [0-9]+ Hz'
+
+[[marker]]
+re = 'Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381'
+
+[[marker]]
+re = '2 System Processors \[[^]]*\] MultiProcessor Kernel'
+
+[[marker]]
+re = 'ioc3kbd: ready'
+
+# the hard error stopdesk.exe raises, then the dump
+[[marker]]
+re = 'STOP: c000021a \{Fatal System Error\}'
+
+[[marker]]
+re = 'Beginning dump of physical memory'
+
+[[marker]]
+re = 'Dumping physical memory to disk:\s+100'
+
+[[marker]]
+re = 'Physical memory dump complete\.'
+
+# NT restarted on its own and booted again
+[[marker]]
+re = 'board Origin 2000 \(IP27\)'
+
+[[marker]]
+re = 'Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381'
+
+[[marker]]
+re = '2 System Processors \[[^]]*\] MultiProcessor Kernel'
+
+# the Logon Information dialog of the first boot: title bar, prompt and user name; the password field is left out because its caret blinks
+[[screen]]
+shot = "logon-dialog"
+crop = [448, 268, 384, 100]
+sha256 = "bb2a62d51cde972a71fbc79cc7b9c908a56f31ba2b8169fbc3ad6938762d211a"
+
+# the Begin Logon box, up before Ctrl+Alt+Delete: boot waits for it
+[begin_logon]
+crop = [480, 302, 320, 116]
+sha256 = "54e9ac4a3617d203b62ddc1d7cb05288e8b787cd382e1269156878be158c0890"
+
+# MEMORY.DMP, read from the kept disk: the directory entry (256 MiB of RAM, 128 on each node, and the 4 KiB header), then the header's
+# signature "PAGEDUMP", its machine type (0x166, MIPS R4000), processor count (2) and bug check code (0xc000021a), all little-endian
+[[blob]]
+name = "dump-dir"
+re = 'MEMORY\s+DMP\s+268439552 '
+
+[[blob]]
+name = "dump-head"
+offset = 0
+length = 8
+sha256 = "7776865f82c857a4ecf938fd55e825f9ada5aeab948fbb13160e814064c2de33"
+
+[[blob]]
+name = "dump-head"
+offset = 32
+length = 4
+sha256 = "5ab92a0c9c3751276a4be7bf9ea30323fa7d0f084aa5cd2488b7d53cc8550728"
+
+[[blob]]
+name = "dump-head"
+offset = 36
+length = 4
+sha256 = "26b25d457597a7b0463f9620f666dd10aa2c4373a505967c7c8d70922a2d6ece"
+
+[[blob]]
+name = "dump-head"
+offset = 40
+length = 4
+sha256 = "914691dd31d162e64f59012ec48fad974f12dbb820f2a37ba61dcaf6f538f2d8"
+
+# the header's fourth memory run, little-endian: base page 0x100000 (node 1's RAM at 4 GiB) and 0x8000 pages (128 MiB), so the dump holds node 1
+[[blob]]
+name = "dump-head"
+offset = 132
+length = 8
+sha256 = "bd01f28ed95eb57547d938f63ca8ff7dd0bd4806d92f76a62703c720b92fa520"

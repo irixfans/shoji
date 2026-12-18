@@ -536,3 +536,72 @@ fn the_info_query_answers_one_word_of_the_state_and_other_sub_escapes_are_not_th
     assert_eq!(g.gl_escape(0x61, &[0; 4]), None);
     assert_eq!(g.gl_escape(0x60, &[0; 3]), None, "a short body is not a query");
 }
+
+/// The take-back of a board on the Octane's widget 11, whose Crossbow port answers alive after its reset.
+mod take_back_tests {
+    use super::*;
+    use crate::takeback::TakeBack;
+
+    const XBOW: u64 = 0x1000_0000;
+    const PLAN: TakeBack = TakeBack { xbow: XBOW, widget: 11 };
+    const RESET: u64 = XBOW + 0x100 + 0x40 * 3 + 0x34;
+
+    fn board(fifo_level: u64) -> Bus {
+        let alive = (1u64 << 31).swap_bytes() >> 32;
+        rec_with(&[(XBOW + 0x100 + 0x40 * 3 + 0x14, alive), (BASE + 0x11020, 0x1008_0000), (FIFO_STATUS, fifo_level)])
+    }
+
+    #[test]
+    fn a_driver_that_ran_gets_its_board_reset_and_started_before_the_head_draws() {
+        let mut h = TextHead::new(board(0), BASE, Lane::Through, 1280, 1024).with_takeback(PLAN);
+        h.driver_ran();
+        assert_eq!(writes(h.bus())[0], (RESET, 4, 0));
+        let before = writes(h.bus()).len();
+        h.reset(BLUE, WHITE).unwrap();
+        assert_eq!(writes(h.bus())[before..].iter().map(|w| w.2).collect::<Vec<_>>(), fills(&[(0, 0, 1280, 1024, 0x00aa_0000)]));
+    }
+
+    #[test]
+    fn a_head_that_stopped_draining_draws_again_after_the_take_back() {
+        let mut h = TextHead::new(board(FLOW_HIGH as u64), BASE, Lane::Through, 1280, 1024).with_takeback(PLAN);
+        assert_eq!(h.reset(BLUE, WHITE), Err(hal_display::Fault));
+        h.bus_mut().0.regs.insert(FIFO_STATUS, 0);
+        h.driver_ran();
+        assert_eq!(h.fill(0, 0, 8, 8), Ok(()));
+    }
+
+    #[test]
+    fn a_take_back_that_fails_leaves_the_head_dead() {
+        let mut b = board(0);
+        b.0.regs.insert(XBOW + 0x100 + 0x40 * 3 + 0x14, 0);
+        let mut h = TextHead::new(b, BASE, Lane::Through, 1280, 1024).with_takeback(PLAN);
+        h.driver_ran();
+        assert_eq!(h.reset(BLUE, WHITE), Err(hal_display::Fault));
+    }
+
+    #[test]
+    fn a_head_with_no_take_back_leaves_the_board_alone() {
+        let mut h = TextHead::new(board(0), BASE, Lane::Through, 1280, 1024);
+        h.driver_ran();
+        assert!(h.bus().0.ops.is_empty());
+    }
+
+    #[test]
+    fn a_cut_command_leaves_a_header_open_and_its_value_owed() {
+        let mut g = gdi();
+        assert!(g.cut_command());
+        // the header of a write to the block start register: the framing's high word with the register in bits 16:8
+        assert_eq!(g.bus_inner().0.io_writes(), [(BASE + 0x120400, 4, 0x0018_4604)]);
+        assert_eq!((g.accounting().is_open(), g.accounting().owed, g.accounting().first), (true, 1, 0x0018_4604));
+        assert!(!g.cut_command(), "a command is already open");
+        assert!(!g.fill(Rect::new(0, 0, 8, 8), 0), "the writer refuses a new command until the open one is finished");
+    }
+
+    #[test]
+    fn a_whole_command_is_not_a_cut_one() {
+        let mut acct = Accounting::new();
+        let mut b = bus();
+        assert_eq!(fifo().send_cut(&mut b, &mut acct, &[0x0018_4604, 0]), Err(StreamError::Board(Error::BadCommand(0))));
+        assert!(b.0.io_writes().is_empty());
+    }
+}

@@ -1,4 +1,4 @@
-//! The buffers a wave-in driver has queued, filled from the analog input ring as the engine stores frames into it.
+//! The buffers a wave-in driver has queued, filled from the input ring as the engine stores frames into it.
 use crate::player::{Done, Format};
 use crate::{Bus, Chip, IN_RING_FRAMES, SLOTS};
 
@@ -50,12 +50,9 @@ impl Recorder {
         self.fmt
     }
 
-    /// Takes a new format; false while buffers are queued or the engine runs, or when the clock generator cannot make the rate.
+    /// Takes a new format; false while buffers are queued or the engine runs, or when the board cannot record at the rate.
     pub fn set_format<B: Bus>(&mut self, chip: &mut Chip<B>, f: Format) -> bool {
-        if self.len != 0 || self.started || crate::rate_words(f.rate, 1).is_none() || f.align() == 0 {
-            return false;
-        }
-        if !chip.set_rate(f.rate) {
+        if self.len != 0 || self.started || f.align() == 0 || !chip.set_in_rate(f.rate) {
             return false;
         }
         self.fmt = f;

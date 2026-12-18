@@ -33,7 +33,8 @@ TABLES_IP22 = (0x7_1370, 0x7_2fc8)
 
 
 def segments(elf):
-    """(vaddr, bytes) of each PT_LOAD of a little-endian ELF32."""
+    """(vaddr, bytes) of each PT_LOAD of a little-endian ELF32 that holds flash content. The segment at file offset 0 is the ELF's own
+    headers, which the linker puts in a page of their own when the code is not 64 KiB aligned (the Indigo2's half of the one-image flash)."""
     if elf[:4] != b"\x7fELF" or elf[4] != 1 or elf[5] != 1:
         raise ValueError("not a little-endian ELF32")
     phoff, = struct.unpack_from("<I", elf, 0x1c)
@@ -41,7 +42,7 @@ def segments(elf):
     out = []
     for i in range(phnum):
         p_type, offset, vaddr, _, filesz, _, _, _ = struct.unpack_from("<8I", elf, phoff + i * phentsize)
-        if p_type == 1 and filesz:
+        if p_type == 1 and filesz and offset:
             out.append((vaddr, elf[offset:offset + filesz]))
     return out
 

@@ -1,6 +1,15 @@
 name = "origin2000-mp4-desktop"
-about = """Two-node Origin 2000, two processors per node (QEMU `-smp 4`), NT's multiprocessor kernel, with a PsiTech RAD4-KM in the PCI carrier in XIO slot 2 (widget 12), as origin2000-mp2-desktop. The stage chains four restart blocks and each parked processor takes the one for its place, node 0's slices A and B and then node 1's; the HAL starts them in that order and prints each one's node and slice. NT 4.0 Workstation is licensed for two processors (LicensedProcessors 2), so the kernel asks the HAL for one more and the banner reads 2: this check shows node 0's slice B started, not node 1's two. The four-processor run needs a Server install, which has not been made. Only two nodes, fitted alike, are numbered. The facts stage (System Properties and winmsd) is left out: origin2000-mp2-desktop's crops for it did not match on its first run, and this check would share them. The logon, desktop and Begin Logon hashes are origin2000-mp2-desktop's and matched on this check's run. Reads its disk through devarc. Boots the disk origin2000-rad4km-mp2-setup made (computer SGI_IP27_MP, the RAD4-KM as the display), kept and booted as Setup left it (the disk's key covers this HAL and ioc3kbd.sys; no INSTALLED, no refresh). Unknown: whether the RAD4-KM in the carrier shows NT's text on the screen, which the HAL draws through BAR2 as it does on the Origin 200's RAD4; the first run of the Setup check settles it."""
+about = """Two-node Origin 2000, two processors per node (QEMU `-smp 4`), NT's multiprocessor kernel, with a PsiTech RAD4-KM in the PCI carrier in XIO slot 2 (widget 12), as origin2000-mp2-desktop. The stage chains four restart blocks and each parked processor takes the one for its place, node 0's slices A and B and then node 1's; the HAL starts them in that order and prints each one's node and slice. NT 4.0 Workstation is licensed for two processors (LicensedProcessors 2), so the kernel asks the HAL for one more and the banner reads 2: this check shows node 0's slice B started, not node 1's two. The four-processor run needs a Server install, which has not been made. Only two nodes, fitted alike, are numbered. The facts stage reads the guest's own FACTS.TXT as origin2000-mp2-desktop does (processor keys not counted: the stage may list more processors than NT starts), which also carries the Caps Lock step. The logon, desktop and Begin Logon hashes are origin2000-mp2-desktop's and matched on this check's run. Reads its disk through devarc. Boots the disk origin2000-rad4km-mp2-setup made (computer SGI_IP27_MP, the RAD4-KM as the display), kept and booted as Setup left it (the disk's key covers this HAL and ioc3kbd.sys; no INSTALLED, no refresh). Unknown: whether the RAD4-KM in the carrier shows NT's text on the screen, which the HAL draws through BAR2 as it does on the Origin 200's RAD4; the first run of the Setup check settles it."""
 run = "tools/bootcheck/boot origin2000-mp4-desktop"
+
+# The Caps Lock pair at the desktop must reach the keyboard as the LED command and its mask, on (4) then off (0): QEMU's PS/2 keyboard logs each
+# state it is given, so ioc3kbd.sys carried the class driver's request through the IOC3's transmit register.
+[keys]
+press = ["caps_lock", "caps_lock"]
+
+[[blob]]
+name = "ps2"
+re = 'ps2_set_ledstate \S+ ledstate 4\s[\s\S]*ps2_set_ledstate \S+ ledstate 0\s'
 
 [[marker]]
 re = 'board Origin 2000 \(IP27\)'
@@ -52,3 +61,37 @@ sha256 = "395b7826dfa144fd467ef764dd1e36fbeb36130690a04df00bcfeb1937749cdf"
 [begin_logon]
 crop = [480, 302, 320, 116]
 sha256 = "54e9ac4a3617d203b62ddc1d7cb05288e8b787cd382e1269156878be158c0890"
+
+# What System Properties and Windows NT Diagnostics showed, as the guest's own text (FACTS.TXT, tools/ntsetup/bench/facts.bat).
+# The machine's identifier
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\HARDWARE\DESCRIPTION\System'
+name = "Identifier"
+value = "SGI-IP27"
+
+# Processor 0's name (the stage's configuration tree names it)
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\HARDWARE\DESCRIPTION\System\CentralProcessor\0'
+name = "Identifier"
+value_re = 'MIPS-R10000'
+
+# NT counts 2 processors
+[[fact]]
+section = "set"
+re = '^NUMBER_OF_PROCESSORS=2$'
+
+# the build, the service pack and the kernel type
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+name = "CurrentBuildNumber"
+value = "1381"
+
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+name = "CSDVersion"
+value = 'Service Pack 1'
+
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+name = "CurrentType"
+value_re = '(MIPS )?Multiprocessor Free'

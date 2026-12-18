@@ -23,12 +23,13 @@ pub mod mcinit;
 pub mod newport;
 #[cfg(all(feature = "nt-handover", target_endian = "little"))]
 pub mod le;
+// The one-image flash's little-endian half switches back to IRIX; its big-endian half is hooked by `hook/`, which includes this file.
+#[cfg(all(feature = "dual-image", target_endian = "little"))]
+pub mod ostype;
 
 // SGI's functions, rebuilt as the big-endian sequences they are: the little-endian image has none of them yet (README.md).
 #[cfg(target_endian = "big")]
 pub mod hw;
-#[cfg(all(feature = "os-type", target_endian = "big"))]
-pub mod ostype;
 // One module per work package, named for the flash range it covers (see README.md).
 #[cfg(all(target_endian = "big", not(feature = "rev-e")))]
 pub mod pk_a;

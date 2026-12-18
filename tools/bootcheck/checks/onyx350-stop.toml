@@ -1,5 +1,5 @@
 name = "onyx350-stop"
-about = """Boots the disk onyx350-up-setup made, as Setup left it, on onyx350-prom-desktop's machine (QEMU onyx350,topology=onyx350-ip53: four R16000 and 8 GiB, SGI's stock IP35 PROM 6.210 and the chain loader, NT's uniprocessor kernel, our HAL, ql12160.sys, ioc4kbd.sys, and the bench Cirrus card in head 1's device 2 under the stock vga.sys). stopdesk.exe (no `ack`) starts from the bench INF's Run value; a minute after logon it raises a hard error and the kernel bug-checks (STOP c000021a). HalDisplayString writes the STOP text to the board's console UART, the IOC4's UART 0, and that line must reach the log; the run ends on it. The HAL has no head for the VGA card (its screen is a VPro text head only), so nothing draws the STOP on the card, and the screen is not checked after the bug check. The screen crops are onyx350-prom-desktop's. FAILED its first run 2026-12-18 (fresh onyx350-up-setup disk, QEMU cf00f64c5de): Begin Logon is drawn at the top right of the screen, so the 800 x 600 Begin Logon crop never matched and no key was sent. The markers and that crop now follow the run; the logon-dialog and desktop crops are still the stale 800 x 600 ones, never captured on this disk, so the check cannot pass yet."""
+about = """Boots the disk onyx350-up-setup made, as Setup left it, on onyx350-prom-desktop's machine (QEMU onyx350,topology=onyx350-ip53: four R16000 and 8 GiB, SGI's stock IP35 PROM 6.210 and the chain loader, NT's uniprocessor kernel, our HAL, ql12160.sys, ioc4kbd.sys, and the bench Cirrus card in head 1's device 2 under the stock vga.sys). stopdesk.exe (no `ack`) starts from the bench INF's Run value; a minute after logon it raises a hard error and the kernel bug-checks (STOP c000021a). HalDisplayString writes the STOP text to the board's console UART, the IOC4's UART 0, and that line must reach the log; the run ends on it. The HAL also draws the STOP text on the VGA card in text mode (it programs the card itself: HalCallBios has no BIOS to run); the run saves the screen ten seconds after that line and the top nine text rows are checked. The screen crops are onyx350-prom-desktop's. Passed 2026-12-18 (one run on a fresh onyx350-up-setup disk, QEMU cf00f64c5de): the STOP line reached the IOC4 console and the screen crops matched. They are the Origin 350's: Begin Logon, the logon dialog and the Start button land in the same places on this machine's bench Cirrus card at 640 x 480."""
 run = "tools/bootcheck/boot onyx350-stop"
 
 [[marker]]
@@ -15,7 +15,7 @@ re = 'shim: mode word bit 15 cleared'
 re = 'entered from the boot block: record for IP35'
 
 [[marker]]
-re = 'board IP53 \(Origin 350, Tezro\), CPU R1[46]000, RAM 256 MiB'
+re = 'board IP53 \(Onyx 350\), CPU R16000, RAM 256 MiB'
 
 [[marker]]
 re = 'PIC head 0: id 0x3d102049, PCI, bus speed code 0, little-endian'
@@ -83,20 +83,26 @@ re = 'ioc4kbd: ready'
 # the Logon Information dialog, reached by Ctrl+Alt+Delete typed on the IOC3's PS/2 keyboard
 [[screen]]
 shot = "logon-dialog"
-crop = [208, 128, 384, 100]
-sha256 = "692e111f634c65d09756e8e62c01c075065c08d35816468c06e7484e1a9314db"
+crop = [128, 88, 384, 100]
+sha256 = "6335e6b32be23a3a4383a684867002d965cc3516e84744b2a92f2a778c016a58"
 
 # the taskbar's Start button, drawn once Enter has logged on
 [[screen]]
 shot = "desktop"
-crop = [0, 572, 58, 28]
-sha256 = "232697a25424cfe697671de9299fdcf3fed99a1cfc219acfec1abfbe691c36df"
+crop = [0, 452, 58, 28]
+sha256 = "1c52c4c0c3e44327f5daafacf1457892ed2164d3d9040bec8109c771360df930"
 
 # the Begin Logon box, up before Ctrl+Alt+Delete: boot waits for it
 [begin_logon]
-crop = [256, 30, 320, 114]
-sha256 = "68f0bd97e2af4e24baa7e6a6c230ff5fe59ecd75509c1f20df57c869e4cf607b"
+crop = [156, 120, 326, 110]
+sha256 = "589e0d7deb1e8fb658aa70a5e1e81855914f7241427411e33eefc7e9b9f46523"
 
 # the hard error stopdesk.exe raises: the HAL's console text for the bug check, after the desktop
 [[marker]]
 re = 'STOP: c000021a \{Fatal System Error\}'
+
+# the STOP text on the VGA card, drawn by the HAL in text mode (720 x 400): nine text rows, saved ten seconds after the console shows the STOP line
+[[screen]]
+shot = "stop"
+crop = [0, 0, 720, 144]
+sha256 = "41d89e272b21119b0b14764a18b4ceb6a89d40a9a3459e4daefe238f5591de47"

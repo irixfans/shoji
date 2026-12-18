@@ -28,7 +28,7 @@ scratch directory and `NT_KITS` the mirror:
 tools/toolchain/ctr $W sh /src/ip22/test.sh              # HAL host tests
 tools/toolchain/ctr $W sh /src/tools/toolchain/test-host.sh .   # ip22hw host tests
 tools/toolchain/ctr $W sh /src/ip22/build.sh hal         # $W/out/hal/hal.dll
-tools/toolchain/ctr $W python3 -I /src/tools/toolchain/check-hal.py /w/out/hal/hal.dll /w/nt4/MIPS
+tools/toolchain/ctr $W python3 -I /src/tools/toolchain/check-hal.py /w/out/hal/hal.dll /w/nt4/MIPS /src/ip22/hal-debug-strings.txt
 ```
 
 The image is `hal.dll`; install it as `halwindy.dll` and name it with `HAL=` in the loader options.

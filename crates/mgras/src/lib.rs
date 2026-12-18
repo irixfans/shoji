@@ -21,6 +21,7 @@ pub mod loader;
 mod packet;
 mod start;
 mod state;
+mod takeback;
 pub mod stream;
 pub mod token;
 pub mod ucode;
@@ -51,5 +52,6 @@ pub use packet::{
 };
 pub use start::{start_desktop, StartError, CONTEXT_WORDS, FIFO_THRESHOLDS, MAIN_MODE_RGB, RASTER_STATE, VC3_CURSOR_OFF, VC3_DISPLAY_ON, VC3_INDEX_DATA_OFFSET};
 pub use state::{check_state, check_state_on, BoardState};
+pub use takeback::{take_back, TakeBack};
 pub use stream::StreamError;
 pub use variant::{read_variant, Variant, VariantError};

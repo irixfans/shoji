@@ -26,7 +26,8 @@ struct Fake {
     restart_at_zero: bool,
     /// The digital-only board plays its AES3 output (control `0x54`, position `0x24`, descriptor entry 3) in place of the analog one.
     aes: bool,
-    /// The analog input: whether it runs and the frames it has stored (position `0x14`, control `0x4c`).
+    /// The input: whether it runs and the frames it has stored. Analog: position `0x14`, control `0x4c`; digital-only board: the
+    /// AES3 input's position `0x0c`, control `0x48`.
     in_running: bool,
     in_count: u64,
 }
@@ -86,7 +87,8 @@ impl Io for Fake {
         (match pa {
             0x24 if self.aes => ((self.count & 0x3fff) as u32) << 18,
             0x2c if !self.aes => ((self.count & 0x3fff) as u32) << 18,
-            0x14 => ((self.in_count & 0x3fff) as u32) << 18,
+            0x14 if !self.aes => ((self.in_count & 0x3fff) as u32) << 18,
+            0x0c if self.aes => ((self.in_count & 0x3fff) as u32) << 18,
             _ => self.reg(pa),
         }) as u64
     }
@@ -109,12 +111,14 @@ impl Io for Fake {
                     assert_eq!(self.reg(ctrl) >> 3 & 0xf, tag);
                 }
             }
-            0x4c => {
+            0x4c | 0x48 if (pa == 0x48) == self.aes => {
                 self.in_running = v & 1 != 0;
                 if v & 1 != 0 {
-                    // both sets, with the input's own tag (0) and the 4 KiB ring's length
-                    assert_eq!((self.reg(0x4d4), self.reg(0x408)), (0xffff_f000, 0xffff_f000));
-                    assert_eq!((self.reg(0x4d0), self.reg(0x400)), (BUS + RING_BYTES as u32, BUS + RING_BYTES as u32));
+                    // both sets, with the input's own tag (analog 0, AES3 2) and the 4 KiB ring's length
+                    let (lo, ctrl, entry, word) = if self.aes { (0x4c8, 0x4cc, 0x418, 0xffff_f010) } else { (0x4d0, 0x4d4, 0x400, 0xffff_f000) };
+                    assert_eq!((self.reg(ctrl), self.reg(entry + 8)), (word, word));
+                    assert_eq!((self.reg(lo), self.reg(entry)), (BUS + RING_BYTES as u32, BUS + RING_BYTES as u32));
+                    assert_eq!((self.reg(entry + 4), self.reg(if self.aes { 0x50c } else { 0x510 })), (0, 0));
                 }
             }
             0x5c if v == 0x4_0001 => {
@@ -620,8 +624,14 @@ fn a_dead_engine_does_not_hang_the_start() {
 }
 
 fn recorder() -> (Chip<Fake>, Recorder) {
+    recorder_board(Board::Octane)
+}
+
+fn recorder_board(board: Board) -> (Chip<Fake>, Recorder) {
     let mem = vec![0u8; DMA_BYTES].leak().as_mut_ptr();
-    let mut chip = Chip::new(Fake::new(mem), Board::Octane, Dma { va: mem, bus: BUS });
+    let mut fake = Fake::new(mem);
+    fake.aes = !board.has_analog();
+    let mut chip = Chip::new(fake, board, Dma { va: mem, bus: BUS });
     chip.init();
     (chip, Recorder::new(Format { channels: 2, bits: 16, rate: 44100 }))
 }
@@ -642,6 +652,37 @@ fn the_input_starts_with_its_ring_in_both_descriptor_sets_and_its_own_control_wo
     c = Chip::new(Fake::new(c.bus().mem), Board::MediaIo, Dma { va: c.bus().mem, bus: BUS });
     c.begin_in();
     assert_eq!(c.bus().reg(0x4c), 0x0500_0001, "board 7's");
+}
+
+#[test]
+fn the_pci_board_records_from_its_aes3_input_with_its_own_ring_tag_and_enable() {
+    let (mut c, mut r) = recorder_board(Board::Pci);
+    assert!(c.bus().aes);
+    let mut a = vec![0u8; 300 * 4];
+    assert!(unsafe { r.submit(1, a.as_mut_ptr(), a.len() as u32) });
+    r.start(&mut c);
+    assert!(c.bus().in_running);
+    assert_eq!(c.bus().reg(0x48), 0x11, "the AES3 input's start-up word with the enable set");
+    assert!(!c.bus().writes.iter().any(|&(r, v)| r == 0x4c && v & 1 != 0), "the analog input, which the board does not have, stays off");
+    c.bus().record(300, sig);
+    r.pump(&mut c);
+    assert_eq!(r.take_done(), Some(Done { tag: 1, bytes: 1200 }));
+    for i in 0..300 {
+        assert_eq!((i16::from_le_bytes([a[4 * i], a[4 * i + 1]]), i16::from_le_bytes([a[4 * i + 2], a[4 * i + 3]])), sig(i as u64), "frame {i}");
+    }
+    r.reset(&mut c);
+    assert!(!c.bus().in_running);
+    assert_eq!(c.bus().reg(0x48), 0x10);
+}
+
+#[test]
+fn the_pci_board_records_at_44_1_kilohertz_only_and_leaves_the_aes3_output_clock_alone() {
+    let (mut c, mut r) = recorder_board(Board::Pci);
+    let before = c.bus().writes.len();
+    assert!(!r.set_format(&mut c, Format { channels: 2, bits: 16, rate: 22050 }));
+    assert!(!r.set_format(&mut c, Format { channels: 2, bits: 16, rate: 48000 }));
+    assert!(r.set_format(&mut c, Format { channels: 1, bits: 8, rate: 44100 }));
+    assert_eq!(c.bus().writes.len(), before, "the input follows its source: no clock generator is loaded for it");
 }
 
 #[test]

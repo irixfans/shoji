@@ -1,0 +1,29 @@
+name = "origin300-le-prom-start"
+about = """Origin 300 (QEMU origin300), no NT disk: our little-endian CPU PROM (ip35/prom, os-type and nt-handover, free-linked over SGI's payload with the layer in its slot, tools/pack/ip35le.py) written over the code area by one run of the shim under SGI's stock PROM 6.210. `reflashcommit` is `reflash` and `flashcommit` with no reset between them, which an image that has no big-endian half needs: the reset `reflash` ends with would start the processor big-endian on little-endian code. The reset that ends the run reads the mode word the shim cleared (QEMU rewrites the board record in the boot flash when it creates the machine, not on a reset), and the processor must start little-endian: Config0 bit 15 clear (it was `6c9aa985` when QEMU rewrote the mode word at start, `6c9a2984` now). The check stops a minute after the reset and does not look further: the PROM runs on, through the crossbridge, IOC3 and ISP1040 set-up, and then reads a Hub register of a node numbered 35 and takes bus errors, because the rebuilt code is not byte-order clean (FW-IP35-05). The image's layout and sums are a host test (`tools/pack/test_ip35le.py`), the shim's sequence one of `crates/nodeflash`."""
+run = "IP35PROM_PAYLOAD=.../ip35prom.payload.bin QEMU=.../qemu-system-mips64 tools/bootcheck/boot origin300-le-prom-start"
+
+[[marker]]
+re = 'Option\?'
+
+[[marker]]
+re = 'shim: sectors rewritten 0000[0-9a-f]+'
+
+[[marker]]
+re = 'shim: code area rewritten with the full image; mode word bit 15 cleared'
+
+[[marker]]
+re = 'shim: mode word 549a2985'
+
+[[marker]]
+re = 'shim: little-endian'
+
+[[marker]]
+re = 'shim: payload byte sum 0'
+
+[[marker]]
+re = 'shim: cold reset of the node'
+
+# the processor after that reset: Config0 bit 15 (BE) clear, in the first processor's registers
+[[blob]]
+name = "regs"
+re = 'CPU#0[\s\S]*?Config0 0x[0-9a-f]{4}[0-7][0-9a-f]{3}\s'

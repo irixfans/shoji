@@ -334,7 +334,7 @@ unsafe fn open_screen(block: u32) -> Option<Screen> {
     let font = || font::Font::parse(core::slice::from_raw_parts(at as *const u8, size), &mut *(&raw mut GLYPHS));
     if let Some(n) = loader::display_node_named(&mem, block, mgras::display::IDENTIFIER.as_bytes(), &mut cfg) {
         let d = mgras::display::Config::parse_list(&cfg[..n])?;
-        let head = mgras::head::TextHead::new(Port, d.base as u64, d.lane, d.width, d.height);
+        let head = mgras::head::TextHead::new(Port, d.base as u64, d.lane, d.width, d.height).with_takeback(d.takeback());
         return Console::new(head, font()?, &mut *(&raw mut CELLS)).ok().map(Screen::Mgras);
     }
     let n = loader::display_node_named(&mem, block, odsy::display::IDENTIFIER.as_bytes(), &mut cfg)?;

@@ -80,7 +80,7 @@ BC=/src/tools/buildcache/buildcache
 
 in_tooling() {
   export PYTHONDONTWRITEBYTECODE=1
-  (cd /src/tools/pack && python3 -m unittest test_pack test_overlay test_funcmap test_asmgen test_ip27pack test_layerslot test_dualpack test_o2flash test_baseio test_lzmatune test_datamap test_freelink test_startblock test_ip27dual test_modmap test_ip22reloc test_ip22dual test_ip27le test_ip35le)
+  (cd /src/tools/pack && python3 -m unittest test_pack test_overlay test_funcmap test_asmgen test_ip27pack test_layerslot test_dualpack test_o2flash test_baseio test_lzmatune test_datamap test_freelink test_startblock test_ip27dual test_modmap test_ip22reloc test_ip22early test_ip22dual test_ip27le test_ip35le)
   (cd /src/tools/pack/elite && python3 -m unittest test_mipsplit)
   (cd /src/tools/pack/elite && python3 -m unittest test_cm)
   (cd /src/tools/pack/elite && python3 -m unittest test_elite)
@@ -112,7 +112,7 @@ in_tooling() {
   (cd /src/drivers/crime && python3 -m unittest test_ship)
   (cd /src/drivers/mgras && python3 -m unittest test_display_inf)
   python3 -I /src/tools/bootcheck/bootcheck lint
-  (cd /src/devarc && python3 -m unittest test_ip22_serial_nodes test_ip22_cpu test_ip35_park test_ip35_nodes test_ip35_cpu test_ip35_serial_nodes test_ip30_command test_ip30_park test_ip30_pciassign test_ip30_serial_nodes test_ip30_tree test_ip30_xio)
+  (cd /src/devarc && python3 -m unittest test_ip22_serial_nodes test_ip22_scsi_nodes test_ip22_impact_node test_ip22_cpu test_ip35_park test_ip35_nodes test_ip35_cpu test_ip35_serial_nodes test_ip30_command test_ip30_park test_ip30_pciassign test_ip30_serial_nodes test_ip30_tree test_ip30_vpro test_ip30_xio)
   (cd /src/ip30/setup && python3 -m unittest test_setup)
   (cd /src/tools/bootslot && python3 -m unittest test_bootslot)
   (cd /src/tools/prommerge && python3 -m unittest test_prommerge)
@@ -124,6 +124,7 @@ in_tooling() {
   python3 -I /src/tools/toolchain/test_shared_target.py
   python3 -I /src/tools/toolchain/test_cargo_units.py
   python3 -I /src/tools/toolchain/test_ship_features.py
+  python3 -I /src/tools/toolchain/test_hal_debug_strings.py
   python3 -I /src/tools/toolchain/test_linkpad.py
   python3 -I /src/tools/toolchain/test_engine.py
   (cd /src/tools/landing-steps && python3 -m unittest test_landing_steps)
@@ -266,6 +267,9 @@ in_ip30prom() {
   # the little-endian image: the reset path and the hand-over to the ARC layer (it holds none of SGI's functions)
   sh /src/ip30/prom/build.sh --order le /w/out/ip30prom-le
   (cd /src/ip30/prom/tools && IP30PROM_LE_ELF=/w/out/ip30prom-le/ip30prom-le.elf python3 -m unittest test_le_smoke)
+  # the Octane2's: the same image with the V12's console install
+  sh /src/ip30/prom/build.sh --order le --features vpro /w/out/ip30prom-le-vpro
+  (cd /src/ip30/prom/tools && IP30PROM_LE_ELF=/w/out/ip30prom-le/ip30prom-le.elf IP30PROM_LE_VPRO_ELF=/w/out/ip30prom-le-vpro/ip30prom-le.elf python3 -m unittest test_le_vpro)
 }
 
 # the IP35 base I/O monitor rebuild (the nested monitor of the CPU PROM payload): builds, and the rebuilt functions laid over SGI's
@@ -369,20 +373,33 @@ in_devarc() {
   FEATURES=,newport,indigo2 sh /src/devarc/build.sh ip22 /w/out/devarc-ip22-indigo2
   FEATURES=,newport sh /src/devarc/build.sh ip22chain /w/out/devarc-ip22chain
   FEATURES=,gr2,indigo2 sh /src/devarc/build.sh ip22chain /w/out/devarc-ip22chain-indigo2-gr2
+  FEATURES=,impact-gio,indigo2 sh /src/devarc/build.sh ip22chain /w/out/devarc-ip22chain-indigo2-impact
   # the layer reads the saved record the Indy's little-endian PROM writes
   sh /src/ip22/prom/build.sh --order le /w/out/ip24prom-le
   (cd /src/ip22/prom/tools && IP24PROM_LE_ELF=/w/out/ip24prom-le/ip24prom-le.elf IP24PROM_LAYER=/w/out/devarc-ip22chain/layer-ip22.bin python3 -m unittest test_le_smoke.WithTheLayer)
   # the Indy's one-image flash: SGI's code compressed, the little-endian PROM linked for its half and the layer behind both
   env $(python3 -I /src/tools/pack/ip22dual.py le-env) FEATURES=dual-image sh /src/ip22/prom/build.sh --order le /w/out/ip24prom-le-dual
   UNPACK_AT=$(python3 -I /src/tools/pack/ip22dual.py unpack-at) sh /src/ip22/prom/unpack/build.sh /w/out/ip24unpack
+  # the os_type hook SGI's half runs before its automatic boot
+  env $(python3 -I /src/tools/pack/ip22dual.py hook-env) sh /src/ip22/prom/hook/build.sh /w/out/ip24hook
   if [ -n "${IP24PROM_PAYLOAD:-}" ]; then
-    python3 -I /src/tools/pack/ip22dual.py image "$IP24PROM_PAYLOAD" /w/out/ip24prom-le-dual/ip24prom-le.elf /w/out/devarc-ip22chain/layer-ip22.bin /w/out/ip24unpack/ip24unpack.elf /w/out/ip24-dual.bin
-    python3 -I /src/tools/pack/ip22dual.py check /w/out/ip24-dual.bin "$IP24PROM_PAYLOAD" /w/out/ip24prom-le-dual/ip24prom-le.elf /w/out/devarc-ip22chain/layer-ip22.bin /w/out/ip24unpack/ip24unpack.elf
+    python3 -I /src/tools/pack/ip22dual.py image "$IP24PROM_PAYLOAD" /w/out/ip24prom-le-dual/ip24prom-le.elf /w/out/devarc-ip22chain/layer-ip22.bin /w/out/ip24unpack/ip24unpack.elf /w/out/ip24hook/ip24hook.elf /w/out/ip24-dual.bin
+    python3 -I /src/tools/pack/ip22dual.py check /w/out/ip24-dual.bin "$IP24PROM_PAYLOAD" /w/out/ip24prom-le-dual/ip24prom-le.elf /w/out/devarc-ip22chain/layer-ip22.bin /w/out/ip24unpack/ip24unpack.elf /w/out/ip24hook/ip24hook.elf
   else
     echo "devarc: IP24PROM_PAYLOAD not set, the Indy's one-image flash skips"
   fi
+  # the Indigo2's: the Rev E image's code compressed, the same build linked for its half (ip22dual.py --board indigo2) and no hook
+  env $(python3 -I /src/tools/pack/ip22dual.py le-env --board indigo2) FEATURES=dual-image sh /src/ip22/prom/build.sh --order le /w/out/ip22prom-le-dual
+  if [ -n "${IP22PROM_PAYLOAD:-}" ]; then
+    python3 -I /src/tools/pack/ip22dual.py image --board indigo2 "$IP22PROM_PAYLOAD" /w/out/ip22prom-le-dual/ip24prom-le.elf /w/out/devarc-ip22chain/layer-ip22.bin /w/out/ip24unpack/ip24unpack.elf /w/out/ip22-dual.bin
+    python3 -I /src/tools/pack/ip22dual.py check --board indigo2 /w/out/ip22-dual.bin "$IP22PROM_PAYLOAD" /w/out/ip22prom-le-dual/ip24prom-le.elf /w/out/devarc-ip22chain/layer-ip22.bin /w/out/ip24unpack/ip24unpack.elf
+    (cd /src/ip22/prom/tools && IP22_DUAL_FLASH=/w/out/ip22-dual.bin python3 -m unittest test_le_smoke.OneImageIndigo2)
+  else
+    echo "devarc: IP22PROM_PAYLOAD not set, the Indigo2's one-image flash skips"
+  fi
   (cd /src/tools/pack && IP24UNPACK_ELF=/w/out/ip24unpack/ip24unpack.elf python3 -m unittest test_ip22dual)
   FEATURES=,gr2,indigo2 sh /src/devarc/build.sh ip22 /w/out/devarc-ip22-indigo2-gr2
+  FEATURES=,impact-gio,indigo2 sh /src/devarc/build.sh ip22 /w/out/devarc-ip22-indigo2-impact
   FEATURES=,newport,ramdisk sh /src/devarc/build.sh ip22 /w/out/devarc-ip22-ram
   sh /src/devarc/build.sh o2 /w/out/devarc-o2
   FEATURES=,ramdisk sh /src/devarc/build.sh o2 /w/out/devarc-o2-ram
@@ -451,7 +468,7 @@ in_hals() {
     port=$(basename "$(dirname "$pre")")
     [ -z "${1:-}" ] || [ "$1" = "$port" ] || continue
     sh /src/$port/build.sh hal
-    python3 -I /src/tools/toolchain/check-hal.py /w/out/hal/hal.dll /w/nt4/MIPS $([ ! -f /src/$port/hal-extra.def ] || echo /src/$port/hal-extra.def)
+    python3 -I /src/tools/toolchain/check-hal.py /w/out/hal/hal.dll /w/nt4/MIPS /src/$port/hal-debug-strings.txt $([ ! -f /src/$port/hal-extra.def ] || echo /src/$port/hal-extra.def)
   done
   if [ -z "${1:-}" ] || [ "$1" = smoke ]; then sh /src/ip32/build.sh smoke; fi
 }

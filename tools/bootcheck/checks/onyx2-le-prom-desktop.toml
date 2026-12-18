@@ -1,0 +1,55 @@
+name = "onyx2-le-prom-desktop"
+about = """One-node Onyx2 (rack topology, the InfiniteReality pipe in XIO slot 3 and QEMU's VGA card in the BaseIO's slot 5), the disk origin2000-setup made: the little-endian PROM rebuild (`ip27/prom`, features nt-handover) is the node's own flash in place of SGI's stock PROM, with devarc's `ip27chain` layer in its slot (`tools/pack/ip27le.py`), so the PROM hands over to the layer itself and no chain loader runs. It is `onyx2-prom-desktop`'s disk and screens reached from a cold power-on. The image is stored for QEMU's doubleword reading of the node flash (QEMU an earlier change), which is inferred, not measured on hardware. Cannot pass until the little-endian PROM gets past the TLB test (FW-IP27-04): its jump into the mapped flash window reads reversed words."""
+run = "IP27PROM_PAYLOAD=.../ip27prom.payload.bin IO6_PROM=.../io6prom.img QEMU=.../qemu-system-mips64 tools/bootcheck/boot onyx2-le-prom-desktop"
+
+# no chain loader ran: the shim's lines are absent
+[[absent]]
+re = 'shim: '
+
+# the PROM's hinv before the install lists the pipe from its configuration list: a graphics controller, and a KONA board (part 0xc102, type 0x51) in XIO slot io3
+[[marker]]
+re = 'entered from the boot block: record for IP27'
+
+[[marker]]
+re = 'RAM 128 MiB from the PROM.s memory configuration \(the probe agrees\)'
+
+[[marker]]
+re = 'board Origin 2000 \(IP27\)'
+
+[[marker]]
+re = 'InfiniteReality at widget 15: revision [0-9]+, lane rule [A-Za-z0-9]+, SYS_END (true|false), [0-9]+ map RAM entries'
+
+[[marker]]
+re = 'OrigiNT HAL \(IP27\): Hub 0x1c10106d, Bridge 0x4c00206d at widget 8, nasid 0, cpu A, Count [0-9]+ Hz'
+
+[[marker]]
+re = 'Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381'
+
+[[marker]]
+re = '1 System Processor \[128 MB Memory\]'
+
+[[marker]]
+re = 'ioc3kbd: keyboard reset replies 00aafa02'
+
+[[marker]]
+re = 'ioc3kbd: mouse reset replies 00aafa03'
+
+[[marker]]
+re = 'ioc3kbd: ready'
+
+# the Logon Information dialog, after Ctrl+Alt+Delete: title bar, prompt and user name (the password caret blinks)
+[[screen]]
+shot = "logon-dialog"
+crop = [208, 128, 384, 100]
+sha256 = "692e111f634c65d09756e8e62c01c075065c08d35816468c06e7484e1a9314db"
+
+# the taskbar's Start button, drawn once the blank Administrator password has been accepted and the shell is up
+[[screen]]
+shot = "desktop"
+crop = [0, 572, 58, 28]
+sha256 = "232697a25424cfe697671de9299fdcf3fed99a1cfc219acfec1abfbe691c36df"
+
+# the Begin Logon box, up before Ctrl+Alt+Delete: the run waits for it
+[begin_logon]
+crop = [236, 160, 326, 120]
+sha256 = "ade5cf00b09a91860c14dadae0c317e16b86ff715ce7bb2289f8392a8ec369d2"

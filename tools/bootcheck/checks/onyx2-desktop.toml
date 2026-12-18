@@ -1,6 +1,15 @@
 name = "onyx2-desktop"
-about = """One-node Onyx2 (QEMU onyx2, rack topology, one node) with the InfiniteReality pipe the machine always fits in XIO slot 3 (widget 15) and QEMU's VGA card in the BaseIO's slot 5 as the display: the stand-in. The stage finds the pipe, attaches to it (lane rule, map RAM test) and leaves it unclaimed; the HAL leaves its widget out of the search for the Hub's port; NT boots the disk origin2000-setup made, as Setup left it (the key covers this HAL and ioc3kbd.sys), on one processor (the banner must say 128 MB Memory) to the logon screen and desktop under bochsvga.sys, 800 x 600 as that Setup left it. The pipe draws nothing. The screen hashes are origin2000-setup's, taken from the same VGA Setup. No INSTALLED: the first run makes the disk through origin2000-setup, later runs reuse it. Run with PROOF=0: the facts stage's screens are not recorded for this machine."""
+about = """One-node Onyx2 (QEMU onyx2, rack topology, one node) with the InfiniteReality pipe the machine always fits in XIO slot 3 (widget 15) and QEMU's VGA card in the BaseIO's slot 5 as the display: the stand-in. The stage finds the pipe, attaches to it (lane rule, map RAM test) and leaves it unclaimed; the HAL leaves its widget out of the search for the Hub's port; NT boots the disk origin2000-setup made, as Setup left it (the key covers this HAL and ioc3kbd.sys), on one processor (the banner must say 128 MB Memory) to the logon screen and desktop under bochsvga.sys, 800 x 600 as that Setup left it. The pipe draws nothing. The screen hashes are origin2000-setup's, taken from the same VGA Setup. No INSTALLED: the first run makes the disk through origin2000-setup, later runs reuse it."""
 run = "tools/bootcheck/boot onyx2-desktop"
+
+# The Caps Lock pair at the desktop must reach the keyboard as the LED command and its mask, on (4) then off (0): QEMU's PS/2 keyboard logs each
+# state it is given, so ioc3kbd.sys carried the class driver's request through the IOC3's transmit register.
+[keys]
+press = ["caps_lock", "caps_lock"]
+
+[[blob]]
+name = "ps2"
+re = 'ps2_set_ledstate \S+ ledstate 4\s[\s\S]*ps2_set_ledstate \S+ ledstate 0\s'
 
 [[marker]]
 re = 'board Origin 2000 \(IP27\)'
@@ -42,3 +51,42 @@ sha256 = "232697a25424cfe697671de9299fdcf3fed99a1cfc219acfec1abfbe691c36df"
 [begin_logon]
 crop = [236, 160, 326, 120]
 sha256 = "ade5cf00b09a91860c14dadae0c317e16b86ff715ce7bb2289f8392a8ec369d2"
+
+# What System Properties and Windows NT Diagnostics showed, as the guest's own text (FACTS.TXT, tools/ntsetup/bench/facts.bat).
+# The machine's identifier
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\HARDWARE\DESCRIPTION\System'
+name = "Identifier"
+value = "SGI-IP27"
+
+# Processor 0's name (the stage's configuration tree names it)
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\HARDWARE\DESCRIPTION\System\CentralProcessor\0'
+name = "Identifier"
+value_re = 'MIPS-R10000'
+
+# NT counts 1 processor
+[[fact]]
+section = "set"
+re = '^NUMBER_OF_PROCESSORS=1$'
+
+# the 1 processor under HARDWARE\DESCRIPTION
+[[fact]]
+keys = 'hkey_local_machine\\hardware\\description\\system\\centralprocessor\\[0-9]+'
+count = 1
+
+# the build, the service pack and the kernel type
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+name = "CurrentBuildNumber"
+value = "1381"
+
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+name = "CSDVersion"
+value = 'Service Pack 1'
+
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+name = "CurrentType"
+value_re = '(MIPS )?Uniprocessor Free'

@@ -1,0 +1,96 @@
+name = "indigo2-express-gl-scene"
+about = """Indigo2 (iris indigo2_ip22, R4400SC) with iris's Express board (graphics.board = "xz") booting the disk indigo2-express-setup made, as indigo2-express-gdi does, with our OpenGL installable client driver for the Express, gr2gl-bench.dll, beside glscene.exe on D: and gr2-bench.sys and gr2-bench.dll over the installed display pair (the counters and the ICD's test hooks are in the bench images only). glscene.exe makes a window at (100, 100) with the one device pixel format the CPU path offers, draws gl-core's lit, depth-tested, textured scene through opengl32, finishes, swaps and reads the frame back, twice over: once as whole pixels (the ICD's frame path, which DrvSwapBuffers converts into gr2.dll's mirror and pushes as FIFO runs) and once as a span stream gr2.dll draws as fills and pixel runs. The board draws none of it: gr2.dll reports no board OpenGL, so there are no engine triangles and no microcode runs. The renderer string, the read-back frame hash and the ICD's counters are the CPU rasteriser's and equal indigo2-gl-scene's (gl-core's host test gives the same hash). The window's screen hash equals indigo2-gl-scene's too: the 8-bit desktop palette and the nearest-colour conversion are the same on both boards. The register stores are this board's own, measured on the first run (2026-12-18, iris 2311cb13d; a second run gave the same counts and passed): the frame path stored 2,465 FIFO words and the span stream 4,355, so the stream pass is not the cheaper one here as it is on Newport, and `fewer` is not required; both counts are bounded instead. The stores of the stream pass were not broken down into fills and runs. The two passes' times are printed, not compared (one run, on a loaded host). The Express board's own pixel formats and board OpenGL are not built (GFX-EX-06). iris crops from its 1282-pixel screen."""
+run = "IRIS=.../iris-dir EXPRESS_FILES=.../vh-dir tools/bootcheck/boot indigo2-express-gl-scene"
+
+# the HAL's text head says on serial why it did not start (files, lane, probe, screen, timing, a stopped FIFO); none of those may show
+[[absent]]
+re = '\[ip22\] Express (board refused|text start failed|FIFO stopped|colour table write failed)'
+
+[[marker]]
+re = 'board Indigo2 \(IP22\), CPU R4400'
+
+[[marker]]
+re = '\[ip22\] Express files staged: console 3552\+9142 bytes, timing 2176\+2176 bytes'
+
+[[marker]]
+re = 'Windigo2 HAL \(IP22 Indigo2\): MC rev [0-9]+, IOC [0-9.]+, R4400SC, Count [0-9]+ Hz'
+
+[[marker]]
+re = 'Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381'
+
+[[marker]]
+re = '1 System Processor \['
+
+# the display driver offers a device format, and a context on it was made current
+[[marker]]
+re = 'gl formats count=\d+ device=[1-9]'
+
+[[marker]]
+re = 'gl context set_format=1 created=1 current=1'
+
+# opengl32 handed the calls to our ICD: its renderer string, not "GDI Generic"
+[[marker]]
+re = 'gl renderer=Origami Express CPU frames \(gr2gl\)'
+
+# the float arguments and results crossed opengl32's table and the FPU intact (the bit patterns gl-core's host tests assert)
+[[marker]]
+re = 'gl abi p0=40000000 p5=402aaaab p10=bf9c71c7 p14=c08e38e4 m0=3f6ed9ec m5=3f6ed9ec m12=bf19999a m14=c0c00000'
+
+[[marker]]
+re = 'gl math sqrt2=3fb504f3 floor=0 sin30=3f000000 cos30=3f5db3d7 n0=3f3504f3 pow=40580000'
+
+# the frame as the ICD held it: the hash gl-core's host test gives for the same scene, and no GL error
+[[marker]]
+re = 'gl frame hash=0?c1d1247616676e7 error=0'
+
+# the register stores of each pass, from a reset before it: the frame path measured 2,465 and the span stream 4,355, so `fewer` is 0 here; each count
+# is bounded (about 10 % over the measurement)
+[[marker]]
+re = 'gl frames cpu_stores=\d+ hw_stores=\d+ fewer=[01]'
+
+[[counter]]
+re = 'gl frames cpu_stores=(\d+) hw_stores=\d+'
+count = 1
+sum_max = 2700
+
+[[counter]]
+re = 'gl frames cpu_stores=\d+ hw_stores=(\d+)'
+count = 1
+sum_max = 4800
+
+# `gl time` is the Count register in microseconds, the pair run twice: printed, not compared
+[[marker]]
+re = 'gl time t0=\d+ t1=\d+ t2=\d+ t3=\d+ p0=\d+ p1=\d+ p2=\d+ p3=\d+ present_faster=[01] total_faster=[01]'
+
+# the ICD's counters over both passes: 16 triangles and 21,741 fragments each, one frame uploaded in 192 rows (the frame pass)
+[[marker]]
+re = 'gl icd escapes=\d+ uploads=1 rows=192 flushes=\d+ triangles=32 lines=2 points=0 fragments=43482 clears=2 vertices=124'
+
+# the second pass went as a span stream: three escapes, one frame drawn by it, and the fills and runs the rasteriser makes for this scene
+[[marker]]
+re = 'gl span streams=3 drawn=1 fills=507 runs=321 run_pixels=1824'
+
+# the display driver took both frames: its surface is the window's size and each swap put one on the screen
+[[marker]]
+re = 'gl display bus_writes=\d+ commands=\d+ rows=192 presents=2 surface=49152 ops=\d+'
+
+[[marker]]
+re = 'gl geometry cx=1280 cy=1024'
+
+# the Logon Information dialog: title bar, prompt and user name; the password field is left out because its caret blinks
+[[screen]]
+shot = "logon-dialog"
+crop = [448, 270, 384, 100]
+sha256 = "a8a992a8463d0b01e2ee49e413ce8eb0c7d9e8d398adb5f2917f3b50e9ddabe0"
+
+# the taskbar's Start button
+[[screen]]
+shot = "desktop"
+crop = [0, 997, 58, 27]
+sha256 = "9dd29190eb2986ca434ebd28df85dc8e0c327ed38a2745f28c71b8a2c5619624"
+
+# the scene's window on the screen: the frame converted to the screen's palette by the display driver at SwapBuffers; the hash measured here equals indigo2-gl-scene's
+[[screen]]
+shot = "scene"
+crop = [100, 100, 256, 192]
+sha256 = "2a7d27b77ddcd21a5fdd83b10ab2277c8225993eb550da5453496844facbfa26"

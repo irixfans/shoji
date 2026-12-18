@@ -1,0 +1,106 @@
+name = "origin300-le-prom-desktop"
+about = """Origin 300: `origin300-prom-desktop`'s machine, disk, screens and markers reached through our little-endian CPU PROM (ip35/prom, os-type and nt-handover, laid out by tools/pack/ip35le.py with the layer for this board in its slot) instead of the chain loader's boot block and stage. SGI's stock PROM 6.210 runs once, for the shim's `reflashcommit`, which writes the whole code area and clears the mode word's bit 15 in one run; the reset that ends it starts the processor little-endian on our PROM, which hands over to the layer itself, so no stage runs from the flash tail. Not run to the desktop: the rebuilt PROM is not byte-order clean (FW-IP35-05). `origin300-le-prom-start` shows the start (Config0 little-endian on the Origin 300 model) and that the PROM then runs on to bus errors on a Hub register of a node numbered 35; no run has reached the layer's hand-over. The markers and screens are `origin300-prom-desktop`'s with its three shim lines replaced by the one `reflashcommit` prints, and are unverified for this route."""
+run = "IP35PROM_PAYLOAD=.../ip35prom.payload.bin tools/bootcheck/boot origin300-le-prom-desktop"
+
+[[marker]]
+re = 'shim: code area rewritten with the full image; mode word bit 15 cleared'
+
+[[marker]]
+re = 'entered from the boot block: record for IP35'
+
+[[marker]]
+re = 'RAM 256 MiB from the PROM.s memory configuration \(its top answers\)'
+
+[[marker]]
+re = 'board Origin 300 \(IP35\), CPU R14000, RAM 256 MiB'
+
+[[marker]]
+re = 'Sindows HAL \(IP35\): Bedrock 0x2c11006c, XBridge 0x2d002049 at widget 14, nasid 0, cpu A, Count [0-9]+ Hz'
+
+[[marker]]
+re = 'Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381'
+
+# NT's own count: the PROM's second 256 MiB bank sits a gigabyte up, and the stage describes only RAM contiguous from 0
+[[marker]]
+re = '2 System Processors \[256 MB Memory\] MultiProcessor Kernel'
+
+[[marker]]
+re = 'usbohci: bus address 10100000'
+
+[[marker]]
+re = 'usbohci: root hub ports 00000002'
+
+[[marker]]
+re = 'usbohci: devices on the bus 00000003'
+
+[[marker]]
+re = 'usbohci: device vendor/product 06270001'
+
+[[marker]]
+re = 'usbohci: HID boot interfaces 00000002'
+
+[[marker]]
+re = 'usbohci: ready'
+
+# the Logon Information dialog, reached by Ctrl+Alt+Delete typed on the USB keyboard
+[[screen]]
+shot = "logon-dialog"
+crop = [128, 90, 385, 100]
+sha256 = "3c5d8361c289191c686795e315b61c2d53501e453d8e06947f1aaeb6be94da9c"
+
+# the taskbar's Start button, drawn once Enter has logged on
+[[screen]]
+shot = "desktop"
+crop = [0, 452, 58, 28]
+sha256 = "1c52c4c0c3e44327f5daafacf1457892ed2164d3d9040bec8109c771360df930"
+
+# the Begin Logon box, up before Ctrl+Alt+Delete: boot waits for it
+[begin_logon]
+crop = [160, 125, 320, 110]
+sha256 = "e3c5d1fc2b670a651b33f8b6cd7041f5a32e4f2f22df46966f1d7b4d4926e721"
+
+# the USB mouse's pointer: boot slams it into the bottom left corner and moves 285 counts right and 157 up (NT doubles them, so (570, 165) is its tip).
+# The Setup disk keeps the Welcome box off, so there is no Next Tip to click; the pointer in this crop is the proof the mouse reaches NT.
+[[screen]]
+shot = "next-tip"
+crop = [560, 155, 32, 40]
+sha256 = "04faf7a5ecbbdfd48130a71589468cde25dafe0abae1e5ed3350c1807a574caa"
+
+# What System Properties and Windows NT Diagnostics showed, as the guest's own text (FACTS.TXT, tools/ntsetup/bench/facts.bat).
+# The machine's identifier
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\HARDWARE\DESCRIPTION\System'
+name = "Identifier"
+value = "SGI-IP35"
+
+# Processor 0's name (the stage's configuration tree names it)
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\HARDWARE\DESCRIPTION\System\CentralProcessor\0'
+name = "Identifier"
+value_re = 'MIPS-R14000'
+
+# NT counts 2 processors
+[[fact]]
+section = "set"
+re = '^NUMBER_OF_PROCESSORS=2$'
+
+# the 2 processors under HARDWARE\DESCRIPTION
+[[fact]]
+keys = 'hkey_local_machine\\hardware\\description\\system\\centralprocessor\\[0-9]+'
+count = 2
+
+# the build, the service pack and the kernel type
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+name = "CurrentBuildNumber"
+value = "1381"
+
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+name = "CSDVersion"
+value = 'Service Pack 1'
+
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+name = "CurrentType"
+value_re = '(MIPS )?Multiprocessor Free'

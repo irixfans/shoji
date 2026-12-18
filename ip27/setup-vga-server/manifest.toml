@@ -60,3 +60,8 @@ pointer_description = "SGI IOC3 pointer"
 [[file]]
 dest = "$OEM$/KBDPORT.INF"
 source = "inf/kbdport.inf"
+
+# Keeps the first-logon Welcome box away: Explorer starts the Run values (bench, facts) only after it closes.
+[[file]]
+dest = "$OEM$/WELCOME.INF"
+source = "inf/welcome.inf"

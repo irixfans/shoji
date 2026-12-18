@@ -65,7 +65,7 @@ HARD = {"vector", "reset", "cachewalk", "adjacent"}
 # vector_end: functions that start below it are the vector area; reset: the reset code; walk: the IP35's cache-line walk
 # and the code it jumps into; words/window: the words that give the IP27's copy end, else the whole payload up to `window`.
 PORTS = {
-    "ip27": dict(vector_end=0x800, reset=0x800, walk=(), words=(0xDD700, 0xDD708), window=None, profile="ip27", sum_byte=None, le_reserve=(0xB7000, 0xCA000)),
+    "ip27": dict(vector_end=0x800, reset=0x800, walk=(), words=(0xDD700, 0xDD708), window=None, profile="ip27", sum_byte=None, le_reserve=(0xB2000, 0xCA000)),
     "ip35": dict(vector_end=0x420, reset=0x400, walk=(0x4980, 0x4E80, 0x4E8C), words=None, window=0x200000, profile="ip35", sum_byte=0xFF, le_reserve=None),
 }
 

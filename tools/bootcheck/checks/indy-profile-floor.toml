@@ -1,0 +1,48 @@
+name = "indy-profile-floor"
+about = """Indy (iris indy_ip24, R4400SC) on `indy-desktop`'s machine and disk, as `indy-profile`, with `floor` on `proftest.exe`'s command line: the program first sets the profile interval to 100 us (1000 in 100 ns units, NtSetIntervalProfile on ProfileTime), the lowest the IP22 HAL allows (`PROFILE_MIN`), then profiles its busy loop for two seconds. The 1 ms default cannot give more than about 2000 hits in that time, so the check wants at least 3000, which only a shorter interval reaches; `indy-profile` keeps its 1000-hit floor at the default. The program then spins a tenth of a second more, and the buckets must not have changed. The host reads the file from the kept disk."""
+run = "tools/bootcheck/boot indy-profile-floor"
+
+[[marker]]
+re = 'Windy HAL \(IP24 Indy\): MC rev 3, IOC 1\.3, R4400SC, Count [0-9]+ Hz'
+
+[[marker]]
+re = 'Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381'
+
+[[marker]]
+re = '1 System Processor \['
+
+# the Logon Information dialog, as indy-profile's: the program starts after it
+[[screen]]
+shot = "logon-dialog"
+crop = [448, 270, 384, 100]
+sha256 = "a8a992a8463d0b01e2ee49e413ce8eb0c7d9e8d398adb5f2917f3b50e9ddabe0"
+
+# proftest.txt on D:, read from the kept disk: the interval set and every call answered, then at least 3000 hits and none after the stop
+
+[[blob]]
+name = "proftest"
+re = 'PROFTEST: interval status 00000000'
+
+[[blob]]
+name = "proftest"
+re = 'PROFTEST: create status 00000000'
+
+[[blob]]
+name = "proftest"
+re = 'PROFTEST: start status 00000000'
+
+[[blob]]
+name = "proftest"
+re = 'PROFTEST: stop status 00000000'
+
+[[blob]]
+name = "proftest"
+re = 'PROFTEST: hits ([3-9][0-9]{3}|[1-9][0-9]{4,})\r'
+
+[[blob]]
+name = "proftest"
+re = 'PROFTEST: no hits after stop'
+
+[[blob]]
+name = "proftest"
+re = 'PROFTEST: done'

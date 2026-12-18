@@ -76,3 +76,5 @@ reverse-engineering repository at `077eb45`; the public driver and gr4's `2d-tra
 
 Test: `cargo test -p mgras` runs on the host, in the toolchain image under `tools/build check`.
 No_std: `cargo build --locked --release -p mgras --target ip32/targets/<mips|mipsel>-r5000-none.json -Zjson-target-spec -Zbuild-std=core,compiler_builtins`.
+
+`take_back` (the HAL head's `driver_ran`) resets the board's Crossbow link and starts it again for the STOP screen after a display driver ran, as IRIX's panic path does, instead of finishing a command the driver left open (gr4 `hq4-host-interface.md`, "Taking the board back"). It writes no video timing and runs no raster back-end steps; `Fifo::send_cut` leaves a command open for the checks that need one.

@@ -6,6 +6,8 @@ the configuration tree (the depth, the tile list, the entry view and the shadow;
 crime repository's `devices/gbe/gbe.md`), the tile geometry and window type at 8, 16 and 32 bits, and `program`, the PROM's register order with the pixel clock stopped first, over a `Regs` the caller supplies
 (register offsets are `crime_defs::gbe`'s, generated from the crime repository). The refresher that copied a linear shadow into the tiles is gone with `framebuf.dll`.
 
+`cursor` is the hardware cursor: `glyph` turns a GDI pointer's AND and XOR masks into the 64 two-bit-pixel words (black as colour 1, white as colour 2; an inverting pixel has no form), `position` packs the pointer less its hot spot as the IRIX kernel does, and `Cursor` loads, places and restores it over `Regs` (crime `devices/gbe/gbe.md`, "Cursor glyph and crosshair" and the `CRS_*` entries).
+
 `display` is the boot text head the windo2 HAL draws `HalDisplayString` with ([the boot display design](../../docs/designs/hal-boot-display.md)):
 a `hal_display::Head` over the tile list the stage's display node names, drawing 8-bit colour indices straight into the tiles
 (background index 0, foreground index 1, loaded by `reset`) and leaving the shadow and the refresher to the miniport. `parse_list`
@@ -21,7 +23,7 @@ records NT reaching the logon screen with the driver on the O2 QEMU branch (2026
 
 Chips reading repository: the commit the windo2 design pins (`815f5956`). The pages were not re-read for this README.
 
-**Build and test.** The crate's tests are in `lib.rs` (the parser), `mode.rs` (the register values of the PROM's mode, the order of the clock writes, the tile geometry of each depth) and `display.rs` (the head over a byte-addressed memory):
+**Build and test.** The crate's tests are in `lib.rs` (the parser), `cursor.rs` (glyph words, position word, the order of the register writes), `mode.rs` (the register values of the PROM's mode, the order of the clock writes, the tile geometry of each depth) and `display.rs` (the head over a byte-addressed memory):
 
 ```sh
 tools/toolchain/ctr WORK sh /src/tools/toolchain/test-host.sh . -p gbe

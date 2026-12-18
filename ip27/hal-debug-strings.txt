@@ -1,0 +1,24 @@
+# Text only a debug HAL carries: the lines of the `trace` and `tick-log` features, and ip22's `selftest`.
+# One JSON string per line; check-hal.py fails a ship image that contains any of them (test_hal_debug_strings.py keeps this in step with the source).
+# tick-log
+"tick "
+"pend0 "
+" bridge status "
+"irq "
+# trace
+"HAL: assign slot"
+"HAL: big BAR"
+"HAL: bus data"
+"HAL: channel registers"
+"HAL: common buffer"
+"HAL: enable vector"
+"HAL: free registers"
+"HAL: get adapter master"
+"HAL: get variable"
+"HAL: interrupt vector for level"
+"HAL: map transfer va"
+"HAL: processor"
+"HAL: set variable"
+"HAL: translate if"
+"HAL: wired window at"
+"HAL: trap frame"

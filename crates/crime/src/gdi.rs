@@ -3,7 +3,7 @@
 //! the CPU storing straight into the tiles (the push). Registers are `crime_defs::re`'s, generated from the crime repository;
 //! the byte order of every access is the rule the miniport read from the CRIME ID.
 pub use gdi_core::IOCTL_SAY;
-use gdi_core::{Chip, GlTexFunc, GlTexParams, GlTri, Mirror, Point, Rect};
+use gdi_core::{Chip, GlTexFunc, GlTexParams, GlTri, Mirror, Point, Pointer, Rect};
 use mmio::Io;
 
 use crate::rule::Rule;
@@ -25,6 +25,10 @@ pub const IOCTL_REGS: u32 = 0x0023_2000;
 /// Writes a byte range of the mirror back from the CPU's cache: two words in, the offset and the length. Not 0x232008,
 /// the shared `IOCTL_STOP_BLOCK`.
 pub const IOCTL_FLUSH: u32 = 0x0023_2010;
+/// Loads the hardware cursor's glyph and places it: a [`PointerShape`] in.
+pub const IOCTL_POINTER_SHAPE: u32 = 0x0023_2014;
+/// Moves or hides the hardware cursor: a [`PointerPlace`] in.
+pub const IOCTL_POINTER_PLACE: u32 = 0x0023_2018;
 /// Diagnostic: runs the byte-rule probe and returns its five words (`probe`); `ESC_STATS` asks, nothing at start-up does.
 pub const IOCTL_PROBE: u32 = 0x0023_200c;
 
@@ -49,6 +53,31 @@ pub struct RegsReply {
     pub tex_count: u32,
 }
 
+/// `IOCTL_POINTER_SHAPE`'s input: the glyph (`gbe::cursor::glyph`) and where it sits.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct PointerShape {
+    pub place: PointerPlace,
+    pub glyph: [u32; gbe::cursor::GLYPH_WORDS],
+}
+
+/// `IOCTL_POINTER_PLACE`'s input: `shown` is 1 when `pos` is a `CRS_POS` word (`gbe::cursor::position`), 0 to hide.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct PointerPlace {
+    pub shown: u32,
+    pub pos: u32,
+}
+
+impl PointerPlace {
+    pub fn new(pos: Option<u32>) -> Self {
+        PointerPlace { shown: pos.is_some() as u32, pos: pos.unwrap_or(0) }
+    }
+    pub fn pos(&self) -> Option<u32> {
+        (self.shown == 1).then_some(self.pos)
+    }
+}
+
 impl RegsReply {
     pub fn rule(&self) -> Rule {
         if self.rule == 1 {
@@ -70,6 +99,12 @@ pub trait TileMem {
     fn probe(&self) -> [u32; 5] {
         [0; 5]
     }
+    /// Gives the display's hardware cursor `glyph` at `pos`; false where nothing behind this memory has one.
+    fn pointer_shape(&mut self, _glyph: &[u32; gbe::cursor::GLYPH_WORDS], _pos: Option<u32>) -> bool {
+        false
+    }
+    /// Moves the hardware cursor to `pos`, or hides it.
+    fn pointer_place(&mut self, _pos: Option<u32>) {}
 }
 
 /// Pool tiles the miniport sets aside for textures, and the most textures a frame holds. An ICD that sends textures keeps a
@@ -97,11 +132,13 @@ pub struct Accel {
     pub push: bool,
     /// Fills and same-column copies by the memory transfer engine instead of the pixel pipeline.
     pub mte: bool,
+    /// The pointer by GBE's hardware cursor.
+    pub pointer: bool,
 }
 
 impl Accel {
-    pub const NONE: Accel = Accel { fill: false, copy: false, push: false, mte: false };
-    pub const ALL: Accel = Accel { fill: true, copy: true, push: true, mte: true };
+    pub const NONE: Accel = Accel { fill: false, copy: false, push: false, mte: false, pointer: false };
+    pub const ALL: Accel = Accel { fill: true, copy: true, push: true, mte: true, pointer: true };
 }
 
 /// `DrawMode` words shipped software writes: colour mask, logic operation and the four byte-mask bits, plus the transfer
@@ -177,13 +214,16 @@ pub struct Gdi<I: Io, M: TileMem> {
     /// `Blend.func` for the triangles now (None: blending off), and the word last stored.
     blend: Option<u32>,
     blend_stored: Option<u32>,
+    /// The display's hardware cursor holds the pointer, and the pointer's hot spot in its glyph.
+    hw_pointer: bool,
+    hot: Point,
 }
 
 impl<I: Io, M: TileMem> Gdi<I, M> {
     /// `io` reaches the engine window at [`RE_BASE`], `mem` the tile pool the engine's table and GBE's list name, `mode` is
     /// the one set. Loads the draw state the fill and copy sequences assume.
     pub fn new(io: I, mem: M, rule: Rule, mode: Mode, accel: Accel) -> Self {
-        let mut g = Gdi { io, mem, rule, mode, accel, mirror: None, draw: 0, busy: false, mte_mode: None, mte_set: false, mte_dirty: false, src_linear: false, writes: 0, reads: 0, tris: 0, gl_drawn: Rect::default(), depth_first: 0, depth_func: None, cpu_depth_clear: false, gl_origin: Point::default(), tiles_phys: 0, tex_first: 0, tex_count: 0, tex: [None; TEX_SLOTS], tex_used: 0, tex_bound: None, tex_env: 0, blend: None, blend_stored: None };
+        let mut g = Gdi { io, mem, rule, mode, accel, mirror: None, draw: 0, busy: false, mte_mode: None, mte_set: false, mte_dirty: false, src_linear: false, writes: 0, reads: 0, tris: 0, gl_drawn: Rect::default(), depth_first: 0, depth_func: None, cpu_depth_clear: false, gl_origin: Point::default(), tiles_phys: 0, tex_first: 0, tex_count: 0, tex: [None; TEX_SLOTS], tex_used: 0, tex_bound: None, tex_env: 0, blend: None, blend_stored: None, hw_pointer: false, hot: Point::default() };
         g.init();
         g
     }
@@ -818,6 +858,28 @@ impl<I: Io, M: TileMem> Chip for Gdi<I, M> {
         true
     }
 
+    fn set_pointer(&mut self, p: Option<&Pointer>, hot: Point, at: Option<Point>) -> bool {
+        let glyph = p.filter(|_| self.accel.pointer).and_then(|p| gbe::cursor::glyph(&p.and, &p.xor));
+        let Some(glyph) = glyph else {
+            // the engine draws this pointer, so the cursor must not show the last one
+            if self.hw_pointer {
+                self.hw_pointer = false;
+                self.mem.pointer_place(None);
+            }
+            return false;
+        };
+        self.hot = hot;
+        self.hw_pointer = self.mem.pointer_shape(&glyph, self.cursor_pos(at));
+        self.hw_pointer
+    }
+
+    fn move_pointer(&mut self, at: Option<Point>) {
+        if self.hw_pointer {
+            let pos = self.cursor_pos(at);
+            self.mem.pointer_place(pos);
+        }
+    }
+
     fn bus(&self) -> (u32, u32) {
         (self.writes, self.reads)
     }
@@ -826,6 +888,12 @@ impl<I: Io, M: TileMem> Chip for Gdi<I, M> {
         self.writes = 0;
         self.reads = 0;
         self.tris = 0;
+    }
+}
+
+impl<I: Io, M: TileMem> Gdi<I, M> {
+    fn cursor_pos(&self, at: Option<Point>) -> Option<u32> {
+        at.and_then(|a| gbe::cursor::position((a.x, a.y), (self.hot.x, self.hot.y)))
     }
 }
 
@@ -865,6 +933,8 @@ mod tests {
             ("IOCTL_STOP_BLOCK", gdi_core::stopblock::IOCTL_STOP_BLOCK),
             ("IOCTL_PROBE", IOCTL_PROBE),
             ("IOCTL_FLUSH", IOCTL_FLUSH),
+            ("IOCTL_POINTER_SHAPE", IOCTL_POINTER_SHAPE),
+            ("IOCTL_POINTER_PLACE", IOCTL_POINTER_PLACE),
         ];
         for (i, (a, x)) in codes.iter().enumerate() {
             for (b, y) in &codes[i + 1..] {
@@ -945,6 +1015,82 @@ mod tests {
         assert_eq!(g.mem.0.get(), 0);
         assert_eq!(g.probe(), [1, 2, 3, 4, 5]);
         assert_eq!(g.mem.0.get(), 1);
+    }
+
+    /// A tile memory with a hardware cursor behind it, recording what the head asks of it.
+    #[derive(Default)]
+    struct Cursor {
+        shapes: Vec<(u32, Option<u32>)>,
+        places: Vec<Option<u32>>,
+    }
+
+    impl TileMem for Cursor {
+        fn store(&mut self, _: usize, _: usize, _: u64) {}
+        fn load(&mut self, _: usize, _: usize) -> u64 {
+            0
+        }
+        fn pointer_shape(&mut self, glyph: &[u32; 64], pos: Option<u32>) -> bool {
+            self.shapes.push((glyph[0], pos));
+            true
+        }
+        fn pointer_place(&mut self, pos: Option<u32>) {
+            self.places.push(pos);
+        }
+    }
+
+    fn cursor_head(accel: Accel) -> Gdi<Fake, Cursor> {
+        let rule = Rule::Reversed;
+        Gdi::new(Fake { rule, log: Vec::new(), status: 1 << 28 }, Cursor::default(), rule, gbe::mode::mode(2 * 3 + 2), accel)
+    }
+
+    /// 3 by 2: black, white, clear on the first row.
+    fn arrow() -> Pointer {
+        let mut p = Pointer { w: 3, h: 2, and: [!0; 32], xor: [0; 32] };
+        p.and[0] = 0x3fff_ffff;
+        p.xor[0] = 0x4000_0000;
+        p
+    }
+
+    #[test]
+    fn a_pointer_goes_to_the_hardware_cursor_by_its_hot_spot_and_moves_there() {
+        let mut g = cursor_head(Accel::ALL);
+        assert!(g.set_pointer(Some(&arrow()), Point { x: 1, y: 2 }, Some(Point { x: 100, y: 50 })));
+        assert_eq!(g.mem.shapes, [(0b01 << 30 | 0b10 << 28, Some(99 | 48 << 16))]);
+        g.move_pointer(Some(Point { x: 110, y: 60 }));
+        g.move_pointer(None);
+        g.move_pointer(Some(Point { x: 0, y: 0 }));
+        assert_eq!(g.mem.places, [Some(109 | 58 << 16), None, None], "a corner above the screen's origin is hidden");
+    }
+
+    #[test]
+    fn an_image_the_cursor_cannot_show_is_declined_and_the_cursor_it_replaces_is_hidden() {
+        let mut g = cursor_head(Accel::ALL);
+        let mut inverting = arrow();
+        inverting.xor[1] = 0x8000_0000;
+        inverting.and[1] = 0x8000_0000;
+        assert!(!g.set_pointer(Some(&inverting), Point::default(), None));
+        assert!(!g.set_pointer(None, Point::default(), None));
+        assert!(g.mem.places.is_empty(), "nothing was shown, so nothing to hide");
+        assert!(g.set_pointer(Some(&arrow()), Point::default(), Some(Point { x: 5, y: 5 })));
+        assert!(!g.set_pointer(None, Point::default(), Some(Point { x: 5, y: 5 })));
+        assert_eq!(g.mem.places, [None]);
+        // the engine draws the pointer now: a move must not bring the cursor back
+        g.move_pointer(Some(Point { x: 6, y: 6 }));
+        assert_eq!(g.mem.places, [None]);
+    }
+
+    #[test]
+    fn a_head_without_the_pointer_accel_leaves_the_pointer_to_the_engine() {
+        let mut g = cursor_head(Accel { pointer: false, ..Accel::ALL });
+        assert!(!g.set_pointer(Some(&arrow()), Point::default(), Some(Point { x: 5, y: 5 })));
+        g.move_pointer(Some(Point { x: 6, y: 6 }));
+        assert!(g.mem.shapes.is_empty() && g.mem.places.is_empty());
+    }
+
+    #[test]
+    fn a_memory_with_no_cursor_declines_the_pointer() {
+        let mut g = head(Rule::Reversed, 2 * 3 + 2, Accel::ALL);
+        assert!(!g.set_pointer(Some(&arrow()), Point::default(), Some(Point { x: 5, y: 5 })));
     }
 
     fn written(g: &Gdi<Fake, Pool>, off: u64) -> Vec<u64> {

@@ -20,7 +20,7 @@ use core::slice;
 
 #[cfg(feature = "test-hooks")]
 use crime::probe;
-use crime::gdi::{load_tile_table, RegsReply, TileMem, IOCTL_FLUSH, IOCTL_REGS, RE_BASE, RE_WINDOW, TEX_POOL_TILES};
+use crime::gdi::{load_tile_table, PointerPlace, PointerShape, RegsReply, TileMem, IOCTL_FLUSH, IOCTL_POINTER_PLACE, IOCTL_POINTER_SHAPE, IOCTL_REGS, RE_BASE, RE_WINDOW, TEX_POOL_TILES};
 #[cfg(feature = "test-hooks")]
 use crime::gdi::{IOCTL_PROBE, IOCTL_SAY};
 use crime::tri::load_depth_table;
@@ -160,6 +160,8 @@ pub struct DevExt {
     copy: *mut u32,
     /// The refresher is armed: a client has mapped the shadow.
     running: bool,
+    /// The hardware pointer, kept to put back after a mode set (all zero is a cursor with nothing loaded).
+    pointer: gbe::cursor::Cursor,
 }
 
 unsafe fn ext<'a>(p: vp::PVOID) -> &'a mut DevExt {
@@ -627,7 +629,30 @@ unsafe extern "C" fn start_io(e: vp::PVOID, rp: vp::PVIDEO_REQUEST_PACKET) -> vp
             Some(_) => invalid,
             None => too_small,
         },
-        // no hardware pointer: the engine draws a software one into the mirror
+        // the display driver programs the cursor through the private requests above; stock videoprt pointer requests stay unanswered
+        IOCTL_POINTER_SHAPE => match in_buf::<PointerShape>(r) {
+            Some(s) if d.mode < MODE_COUNT as u32 => {
+                locked(d, |d| {
+                    let mut g = d.gbe();
+                    d.pointer.load(&mut g, &s.glyph, s.place.pos());
+                });
+                ok
+            }
+            Some(_) => invalid,
+            None => too_small,
+        },
+        IOCTL_POINTER_PLACE => match in_buf::<PointerPlace>(r) {
+            Some(p) if d.mode < MODE_COUNT as u32 => {
+                locked(d, |d| {
+                    let mut g = d.gbe();
+                    d.pointer.place(&mut g, p.pos());
+                });
+                ok
+            }
+            Some(_) => invalid,
+            None => too_small,
+        },
+        // none reported: the pointer is not the video port's
         vp::K_IOCTL_VIDEO_QUERY_POINTER_CAPABILITIES => match out_buf::<vp::VIDEO_POINTER_CAPABILITIES>(r) {
             Some(p) => {
                 *p = core::mem::zeroed();
@@ -662,6 +687,7 @@ unsafe fn set_mode(d: &mut DevExt, i: u32) -> vp::VP_STATUS {
     }
     let mut g = d.gbe();
     mode::program(&mut g, &m, d.pool_phys);
+    d.pointer.restore(&mut g);
     let mut re = Window { va: d.engine, pa_base: RE_BASE };
     load_tile_table(&mut re, rule, &m, |t| d.tile_phys(t));
     // group C holds the depth tiles after the colour pool's (software expectation: the shipped GL driver asks the kernel for slot 2; crime 2698e9eb)
@@ -755,6 +781,8 @@ const _: () = {
     assert!(size_of::<vp::VIDEO_CLUT>() == 8);
     assert!(offset_of!(vp::VIDEO_CLUT, LookupTable) == 4);
     assert!(size_of::<vp::VIDEO_POINTER_CAPABILITIES>() == 20);
+    assert!(size_of::<PointerShape>() == 8 + 4 * gbe::cursor::GLYPH_WORDS);
+    assert!(size_of::<PointerPlace>() == 8);
     assert!(size_of::<vp::VIDEO_MEMORY>() == 4);
     // the resource list layout `gbe::parse` reads
     assert!(size_of::<nk::CM_PARTIAL_RESOURCE_DESCRIPTOR>() == gbe::DESC);

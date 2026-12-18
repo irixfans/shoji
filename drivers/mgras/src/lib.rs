@@ -225,8 +225,8 @@ unsafe extern "C" fn refresh_dpc(_dpc: *mut nk::KDPC, e: vp::PVOID, _a: vp::PVOI
     f.tick_unlock();
 }
 
-/// The HAL's hand-over for a bug check. The board is not taken back (the HAL has no head for it), so it reports that; the refresher
-/// stops, with no lock taken.
+/// The HAL's hand-over for a bug check: the refresher stops, with no lock taken. The board is not reset here: the HAL's head does that
+/// (`mgras::take_back`), which also drops any command this driver left open.
 unsafe extern "C" fn reset_hw(e: vp::PVOID, _columns: u32, _rows: u32) -> vp::BOOLEAN {
     ext(e).frame.assume_init_mut().stop_now();
     0

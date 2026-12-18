@@ -88,6 +88,11 @@ impl Config {
         Config { host: Host::Gio, widget: board as u32, base: GIO_BOARDS[board as usize], size: GIO_WINDOW_BYTES, ..Config::new(0, lane) }
     }
 
+    /// Where the Crossbow is for [`crate::take_back`]: widget 0's window, which the board's address less its widget's offset gives.
+    pub const fn takeback(&self) -> crate::TakeBack {
+        crate::TakeBack { xbow: (self.base - (self.widget << 24)) as u64, widget: self.widget as u8 }
+    }
+
     /// Whether the window is the Octane's, which the OS maps (the Origin's is reached through the KX window).
     pub const fn is_octane(&self) -> bool {
         matches!(self.host, Host::Xio) && self.base >= OCTANE_SMALL_WINDOWS
@@ -178,6 +183,12 @@ mod tests {
     use super::*;
     use std::vec::Vec;
 
+    #[test]
+    fn the_crossbow_is_widget_0s_window_on_both_hosts() {
+        assert_eq!(Config::octane(11, Lane::Through).takeback(), crate::TakeBack { xbow: 0x1000_0000, widget: 11 });
+        assert_eq!(Config::new(11, Lane::Through).takeback(), crate::TakeBack { xbow: 0, widget: 11 });
+    }
+
     fn list(words: &[u32]) -> Vec<u8> {
         let mut b = Vec::new();
         for w in [0x0002_0001u32, 1, 5 | 1 << 8, 4 * words.len() as u32, 0, 0] {
@@ -267,6 +278,18 @@ mod tests {
             assert_eq!(Config::parse_list(&list(&w)), Some(c));
             // the same block read as version 2 loses only the frame
             assert_eq!(Config::parse_list(&list(&c.words_host())), Some(Config { shadow: Shadow::NONE, ..c }));
+        }
+    }
+
+    #[test]
+    fn an_indigo2_node_with_the_frame_the_stage_places_below_its_ram_is_read_back_and_holds_the_mode() {
+        let geo = shadow_refresh::Geometry { width: 1280, height: 1024, bytes_per_pixel: 4 };
+        for ram in [128u32 << 20, 256 << 20] {
+            let (shadow, _) = Shadow::below(ram, geo).unwrap();
+            let c = Config::indigo2(0, Lane::Through).with_shadow(shadow);
+            let read = Config::parse_list(&list(&c.words_shadow())).unwrap();
+            assert_eq!(read, c);
+            assert!(read.shadow.holds(geo) && read.shadow.base + read.shadow.size <= ram);
         }
     }
 

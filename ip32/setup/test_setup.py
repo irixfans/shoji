@@ -127,6 +127,25 @@ class Icd(unittest.TestCase):
         self.assertIn({"hive": "software", "key": "\\Microsoft\\Windows NT\\CurrentVersion\\OpenGLDrivers", "name": "crime", "expect": "crimegl"}, installed["value"])
 
 
+class WelcomeBox(unittest.TestCase):
+    """The first-logon Welcome box stays on this tree: the pointer test needs it and o2-setup closes it by key."""
+
+    CHECKS = REPO / "tools/bootcheck/checks"
+
+    def test_no_welcome_inf_while_a_check_on_this_disk_clicks_in_the_box(self):
+        # o2-prom-desktop waits for the box and clicks Next Tip; without it the run ends "never showed" and the click's screens are missing
+        clickers = [n for n in ("o2-prom-desktop", "o2-r10000-prom-desktop", "o2-prom-dualboot")
+                    if tomllib.loads((self.CHECKS / f"{n}.toml").read_text()).get("click", {}).get("after") == "welcome"]
+        self.assertEqual(len(clickers), 3)
+        self.assertFalse((HERE / "inf/welcome.inf").exists())
+        self.assertNotIn("WELCOME", (HERE / "cmdlines.txt").read_text().upper())
+        self.assertNotIn("$OEM$/WELCOME.INF", [f["dest"] for f in MANIFEST["file"]])
+
+    def test_the_setup_checks_close_the_box_by_key(self):
+        for n in ("o2-setup", "o2-prom-setup"):
+            self.assertTrue(tomllib.loads((self.CHECKS / f"{n}.toml").read_text()).get("close_welcome"), n)
+
+
 class Poweroff(unittest.TestCase):
     """Winlogon turns Shut Down into a power-off when this value is "1" (inferred); the HAL's power-off path runs after that."""
     KEY = "SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Winlogon"

@@ -1,7 +1,7 @@
 //! proftest.exe: profiles its own busy loop on `ProfileTime` and reports the hits the buckets took, then whether any came after
 //! the stop. The loop runs pinned to processor 0 and, when the system has a second processor, again pinned to processor 1, each time
 //! under a profile of that one processor. Started from the Run key after logon; the lines go to D:\proftest.txt, and a white bar
-//! above the taskbar says it is done.
+//! above the taskbar says it is done. With `floor` on the command line the interval is first set to 100 us, the HAL's floor.
 #![no_std]
 #![no_builtins]
 
@@ -13,6 +13,7 @@ type Handle = *mut c_void;
 
 extern "C" {
     fn Sleep(ms: u32);
+    fn GetCommandLineA() -> *const u8;
     fn SetThreadAffinityMask(thread: Handle, mask: u32) -> u32;
     fn ExitProcess(code: u32) -> !;
     fn CreateFileA(name: *const u8, access: u32, share: u32, security: *mut c_void, disposition: u32, flags: u32, template: Handle) -> Handle;
@@ -27,6 +28,7 @@ extern "C" {
     fn GdiFlush() -> i32;
     fn NtCreateProfile(handle: *mut isize, process: isize, base: *const u8, size: u32, bucket_shift: u32, buffer: *mut u32, buffer_size: u32,
         source: u32, affinity: u32) -> i32;
+    fn NtSetIntervalProfile(interval: u32, source: u32) -> i32;
     fn NtStartProfile(handle: isize) -> i32;
     fn NtStopProfile(handle: isize) -> i32;
     fn NtQuerySystemTime(time: *mut i64) -> i32;
@@ -39,6 +41,8 @@ const SHIFT: u32 = 4;
 const RANGE: u32 = 0x2000;
 /// 100 ns units.
 const SPAN: i64 = 20_000_000;
+/// 100 us in 100 ns units: what the IP22 HAL holds a profile interval to at least.
+const FLOOR_INTERVAL: u32 = 1_000;
 const SE_SYSTEM_PROFILE_PRIVILEGE: u32 = 11;
 /// `GetCurrentThread()`: the pseudo handle -2.
 const CURRENT_THREAD: Handle = -2isize as Handle;
@@ -100,6 +104,22 @@ fn spin(span: i64) -> u32 {
     x
 }
 
+/// Whether the command line has `word` in it.
+unsafe fn has(word: &[u8]) -> bool {
+    let mut p = GetCommandLineA();
+    while *p != 0 {
+        let mut i = 0;
+        while i < word.len() && *p.add(i) == word[i] {
+            i += 1;
+        }
+        if i == word.len() {
+            return true;
+        }
+        p = p.add(1);
+    }
+    false
+}
+
 fn hits(buf: &[u32; BUCKETS]) -> u32 {
     let mut sum = 0u32;
     for b in buf {
@@ -154,6 +174,11 @@ pub unsafe extern "C" fn start() -> ! {
     let mut r = Report { b: [0; 700], n: 0 };
     let mut was = 0u8;
     RtlAdjustPrivilege(SE_SYSTEM_PROFILE_PRIVILEGE, 1, 0, &mut was);
+    if has(b"floor") {
+        // ProfileTime (0); the HAL takes it from the next profile started
+        let st = NtSetIntervalProfile(FLOOR_INTERVAL, 0);
+        r.text(b"PROFTEST: interval status ").hex(st as u32).line();
+    }
     let base = (spin as *const () as usize & !0xfff) as *const u8;
     phase(&mut r, 0, base);
     phase(&mut r, 1, base);

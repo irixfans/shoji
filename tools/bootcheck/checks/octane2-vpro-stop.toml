@@ -3,13 +3,13 @@ about = """Boots the disk octane2-setup made (ip30/setup-octane2: the V12's OEM 
 run = "tools/bootcheck/boot octane2-vpro-stop"
 
 [[marker]]
+re = 'VPro: rev 10, 128 MB, lane [A-Za-z0-9]+; started without microcode or timing tables'
+
+[[marker]]
 re = 'entered from the PROM: layer [0-9]+ bytes, RAM 256 MiB from its bank descriptors'
 
 [[marker]]
 re = 'board Octane \(IP30\), CPU R12000, RAM 255 MiB'
-
-[[marker]]
-re = 'VPro: rev 10, 128 MB, lane [A-Za-z0-9]+; started without microcode or timing tables'
 
 [[marker]]
 re = 'Octant HAL \(IP30\): HEART 0x[0-9a-f]{8}, Bridge 0x[0-9a-f]{8} at widget 15, Count [0-9]+ Hz'

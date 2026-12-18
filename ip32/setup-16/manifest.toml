@@ -91,3 +91,8 @@ source = "drv:macenet/oemsetup.inf"
 dest = "$OEM$/NET/MACENET/MACENET.SYS"
 source = "build:macenet.sys"
 installed = ["D:/WINNT/system32/drivers/macenet.sys"]
+
+# Keeps the first-logon Welcome box away: Explorer starts the Run values only after it closes.
+[[file]]
+dest = "$OEM$/WELCOME.INF"
+source = "inf/welcome.inf"

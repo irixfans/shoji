@@ -3,13 +3,14 @@
 //! work with no microcode loaded. 32-bit mirrors only, the one mode the board is driven in.
 use cmd_core::{Accounting, Stall};
 use gdi_core::{Chip, Mirror, Rect};
+use mgras_defs::re4;
 use mmio::{Io, Lane};
 
 use crate::display::lane_from_code;
 use crate::fifo::Fifo;
 use crate::layout::Host;
 use crate::loader::{UcodeState, HEAD_INFO};
-use crate::packet::{fill, Block, Op};
+use crate::packet::{fill, packet, Block, Op};
 
 /// The miniport's private request for the display driver: the board window and the lane rule the stage found.
 pub const IOCTL_REGS: u32 = 0x0023_2000;
@@ -160,6 +161,13 @@ impl<B: Io + Stall> Chip for Gdi<B> {
         }
         let index = u32::from_le_bytes(body.get(..4)?.try_into().ok()?);
         Some(self.state.word(index).map_or(-1, |w| w as i32))
+    }
+
+    /// The header of a raster register write whose value never follows: a command the board holds open (gr4 `hq4-host-interface.md`,
+    /// "A command cut short"), unlike a whole 64-bit packet, which cannot be cut.
+    fn cut_command(&mut self) -> bool {
+        let header = (packet(re4::block_xy_start::OFFSET, 0, false) >> 32) as u32;
+        self.fifo.send_cut(&mut self.bus, &mut self.acct, &[header]).is_ok()
     }
 
     fn bus(&self) -> (u32, u32) {

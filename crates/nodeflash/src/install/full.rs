@@ -109,6 +109,14 @@ pub fn commit_image<B: Bus>(b: &mut B, l: &Layout, image: &[u8]) -> Result<()> {
     clear_bit15(b, &Layout { payload_len: image.len() as u32, ..*l }, &s0)
 }
 
+/// Steps 2 and 3 in one run, for an image with no big-endian half: a reset between them would start the processor
+/// big-endian on little-endian code. The caller resets afterwards. Refusals are `reflash`'s and `commit_image`'s.
+pub fn reflash_commit<B: Bus>(b: &mut B, l: &Layout, image: &[u8], before_erase: &mut dyn FnMut(&[u8]) -> bool) -> Result<Reflashed> {
+    let done = reflash(b, l, image, before_erase)?;
+    commit_image(b, l, image)?;
+    Ok(done)
+}
+
 /// The way back from a full image: writes the saved stock code area over the flash, whatever state an interrupted reflash
 /// left it in. The saved area must be a stock one for this layout, big-endian, with the payload sum zero.
 pub fn restore_all<B: Bus>(b: &mut B, l: &Layout, saved: &[u8]) -> Result<Reflashed> {

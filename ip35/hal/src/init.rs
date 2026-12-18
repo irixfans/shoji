@@ -147,6 +147,7 @@ fn bedrock_widget<B: Backend>(b: &mut B, p: &Platform) -> Result<u8, BugCheck> {
 
 /// What every further processor needs of the mask: FrameMask is per processor, and a processor
 /// the HAL does not write it on enters kernel-written entries with the PTE's software bits.
+/// Its TLB needs no invalidate: the kernel's start routine flushes up to `KeNumberTbEntries`, 64 since phase 0.
 pub fn secondary<B: Backend>(b: &mut B) {
     b.set_frame_mask(FRAME_MASK);
 }

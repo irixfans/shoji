@@ -15,7 +15,7 @@ use hpc3::dma::{self, Desc};
 use hpc3::{Layout as HpcLayout, Regs};
 use mmio::Block;
 use wd33c93::controller::{Config, Controller, Dir, Irq, Request};
-use arcfw::devsvc::{DevServices, RamMap};
+use arcfw::devsvc::{DevServices, RamMap, MAX_DISKS};
 use arcfw::disk::Disk;
 use arcfw::env::{Env, NvBlock, Store};
 use arcfw::fw::{self, Global};
@@ -76,6 +76,10 @@ const SHADOW_BYTES: u32 = 1280 * 1024;
 const SHADOW_RESERVE: u32 = 2 << 20;
 #[cfg(not(any(feature = "newport", feature = "gr2")))]
 const SHADOW_RESERVE: u32 = 0;
+#[cfg(all(feature = "impact-gio", not(feature = "indigo2")))]
+compile_error!("an IMPACT board is the Indigo2's: build impact-gio with indigo2");
+#[cfg(all(feature = "impact-gio", any(feature = "newport", feature = "gr2")))]
+compile_error!("one display board: impact-gio excludes newport and gr2");
 // The secondary-cache size the PROM's own probe finds ([`scache`]); the line comes from Config.SB.
 #[allow(dead_code)]
 #[path = "../../ip22/hal/src/scache.rs"]
@@ -472,7 +476,45 @@ fn guarded_read(addr: u32) -> Option<u32> {
     ((r >> 32) as u32 == 0).then_some(r as u32)
 }
 
-// ---- the SCSI bus: the HPC3's channel 0 and the WD33C93A behind it
+/// The graphics slot read word by word under the bus-error guard; an empty slot reads 0, which is no board's product word.
+#[cfg(feature = "impact-gio")]
+struct GioProbe;
+#[cfg(feature = "impact-gio")]
+impl mmio::Io for GioProbe {
+    fn io_read(&mut self, pa: u64, bytes: u8) -> u64 {
+        assert!(bytes == 4, "the probe reads product words");
+        u64::from(guarded_read(kseg1(pa as u32)).unwrap_or(0))
+    }
+    fn io_write(&mut self, _pa: u64, _bytes: u8, _v: u64) {
+        unreachable!("the stage only reads the board; the miniport sets it up")
+    }
+    fn sync(&mut self) {}
+}
+
+/// An IMPACT board in the Indigo2's graphics slot, by the GIO product word the kernel's probe tests, and the byte-lane rule that
+/// makes it read so. Reads only: its HQ3 set-up waits on gr4 `indigo2-host-startup.md`.
+#[cfg(feature = "impact-gio")]
+fn find_impact() -> Option<mgras::display::Config> {
+    let base = u64::from(mgras::display::Config::indigo2(0, mmio::Lane::Through).base);
+    match mgras::probe_lane_on(&mut GioProbe, mgras::Host::Gio, base) {
+        Ok((lane, id)) => {
+            arcfw::p!("[ip22] IMPACT in the graphics slot: GIO product word {:#010x}, lane rule {:?}\n", id.raw, lane);
+            Some(mgras::display::Config::indigo2(0, lane))
+        }
+        Err(e) => {
+            arcfw::p!("[ip22] no IMPACT board in the graphics slot ({:?})\n", e);
+            None
+        }
+    }
+}
+
+// ---- the SCSI buses: the HPC3's channels and the WD33C93A behind each
+
+/// The Indigo2's HPC3 drives two SCSI buses, the Indy's one.
+#[cfg(feature = "indigo2")]
+const PORTS: usize = 2;
+#[cfg(not(feature = "indigo2"))]
+const PORTS: usize = 1;
 
 /// The HPC3 block, first chip, physical 0x1fb80000.
 struct HpcWin;
@@ -502,18 +544,18 @@ impl Block for HpcWin {
 struct Chain([Desc; 40]);
 static CHAIN: Global<Chain> = Global::new(Chain([Desc { buf: 0, cnt: 0, next: 0, _pad: 0 }; 40]));
 static SCRATCH: Global<[u8; 64]> = Global::new([0; 64]);
-static CTL: Global<MaybeUninit<Controller<HpcWin>>> = Global::new(MaybeUninit::uninit());
+static CTL: Global<[MaybeUninit<Controller<HpcWin>>; PORTS]> = Global::new([const { MaybeUninit::uninit() }; PORTS]);
 
 fn phys(p: u32) -> u32 {
     p & 0x1fff_ffff
 }
 
-fn ctl() -> &'static mut Controller<HpcWin> {
-    unsafe { CTL.m().assume_init_mut() }
+fn ctl(port: usize) -> &'static mut Controller<HpcWin> {
+    unsafe { CTL.m()[port].assume_init_mut() }
 }
 
-/// One command with `len` bytes of data at `pa` (read into memory when `dir` is `In`), polled to its end.
-fn scsi(target: u8, cdb: &[u8], dir: Dir, pa: u32, len: u32) -> bool {
+/// One command on `port`'s bus with `len` bytes of data at `pa` (read into memory when `dir` is `In`), polled to its end.
+fn scsi(port: usize, target: u8, cdb: &[u8], dir: Dir, pa: u32, len: u32) -> bool {
     let mut c = [0u8; 12];
     c[..cdb.len()].copy_from_slice(cdb);
     let req = Request { target, lun: 0, cdb: c, cdb_len: cdb.len() as u8, dir, len };
@@ -522,20 +564,24 @@ fn scsi(target: u8, cdb: &[u8], dir: Dir, pa: u32, len: u32) -> bool {
     if dir != Dir::None && dma::build(&mut chain.0, base, core::iter::once((pa, len))).is_err() {
         return false;
     }
-    if ctl().start(&req, base).is_err() {
+    if ctl(port).start(&req, base).is_err() {
         return false;
     }
     let t0 = count();
     let limit = cpuid::ticks_for_us(count_hz(), 4_000_000);
     while u64::from(count().wrapping_sub(t0)) < limit {
-        if let Irq::Handled(Some(done)) = ctl().interrupt() {
+        if let Irq::Handled(Some(done)) = ctl(port).interrupt() {
             return done.result.is_ok() && done.scsi_status == 0 && done.transferred == len;
         }
     }
     false
 }
 
+/// A disk or CD-ROM found on a SCSI port: (port, target, SCSI type, INQUIRY text, last block, block size).
+type Found = (usize, u8, u8, [u8; 28], u32, u32);
+
 struct WdDisk {
+    port: usize,
     target: u8,
     ss: u32,
     sectors: u64,
@@ -565,7 +611,7 @@ impl Disk for WdDisk {
             let blocks = (n as u32 / self.ss) as u16;
             let cdb = [0x28, 0, (lba >> 24) as u8, (lba >> 16) as u8, (lba >> 8) as u8, lba as u8, 0, (blocks >> 8) as u8, blocks as u8, 0];
             let bounce = BOUNCE.m();
-            if !scsi(self.target, &cdb, Dir::In, phys(bounce as *const Bounce as u32), n as u32) {
+            if !scsi(self.port, self.target, &cdb, Dir::In, phys(bounce as *const Bounce as u32), n as u32) {
                 return Err(EIO);
             }
             buf[done..done + n].copy_from_slice(&bounce.0[..n]);
@@ -581,11 +627,11 @@ impl Disk for WdDisk {
 struct Ip22 {
     last: u32,
     ticks: u64,
-    disks: [Option<WdDisk>; 8],
+    disks: [Option<WdDisk>; MAX_DISKS],
     ndisks: usize,
 }
 
-static PLAT: Global<Ip22> = Global::new(Ip22 { last: 0, ticks: 0, disks: [const { None }; 8], ndisks: 0 });
+static PLAT: Global<Ip22> = Global::new(Ip22 { last: 0, ticks: 0, disks: [const { None }; MAX_DISKS], ndisks: 0 });
 static NV: Global<Option<NvBlock<'static>>> = Global::new(None);
 
 /// Device registers by KSEG1 word, the only width the DS1386's lanes are known to take (the PROM's `lw` and `sw`).
@@ -732,59 +778,68 @@ fn boot() -> ! {
     arcfw::p!("[ip22] Count {} Hz, measured against 8254 counter 2\n", hz);
     let hid = unsafe { read_volatile(kseg1(RESTART_PHYS + 32) as *const u32) };
 
-    // the SCSI bus: descriptors little-endian for this CPU, the controller reset, then every target
+    // the SCSI buses: descriptors little-endian for this CPU (GIO_MISC is the HPC3's one register), each controller reset, then every target
     let mut regs = Regs::new(HpcWin, HpcLayout::SCSI0);
     hpc3::set_descriptor_endian_little(&mut regs);
-    *CTL.m() = MaybeUninit::new(Controller::new(regs, Config::INDY));
-    if ctl().init().is_err() {
-        arcfw::p!("the WD33C93A did not reset\n");
-    }
-    let mut found: [(u8, u8, [u8; 28], u32, u32); 8] = [(0, 0, [0; 28], 0, 0); 8];
+    let mut found: [Found; MAX_DISKS] = [(0, 0, 0, [0; 28], 0, 0); MAX_DISKS];
     let mut n = 0;
     let buf = phys(SCRATCH.m().as_ptr() as u32);
-    let targets = if cfg!(feature = "ramdisk") { 0..0 } else { 0..7u8 };
-    for target in targets {
-        SCRATCH.m()[..36].fill(0xee);
-        if !scsi(target, &[0x12, 0, 0, 0, 36, 0], Dir::In, buf, 36) {
-            continue;
+    for port in 0..PORTS {
+        CTL.m()[port] = MaybeUninit::new(Controller::new(Regs::new(HpcWin, HpcLayout::SCSI[port]), Config::INDY));
+        if ctl(port).init().is_err() {
+            arcfw::p!("the WD33C93A of port {} did not reset\n", port);
         }
-        let typ = SCRATCH.m()[0] & 0x1f;
-        let mut id = [0u8; 28];
-        id.copy_from_slice(&SCRATCH.m()[8..36]);
-        if typ != 0 && typ != 5 {
-            continue;
-        }
-        // a CD answers its first commands with a unit attention
-        let mut cap = None;
-        for _ in 0..4 {
-            if scsi(target, &[0x25, 0, 0, 0, 0, 0, 0, 0, 0, 0], Dir::In, buf, 8) {
-                let s = &SCRATCH.m();
-                cap = Some((u32::from_be_bytes([s[0], s[1], s[2], s[3]]), u32::from_be_bytes([s[4], s[5], s[6], s[7]])));
-                break;
+        let targets = if cfg!(feature = "ramdisk") { 0..0 } else { 0..7u8 };
+        for target in targets {
+            SCRATCH.m()[..36].fill(0xee);
+            if !scsi(port, target, &[0x12, 0, 0, 0, 36, 0], Dir::In, buf, 36) {
+                continue;
             }
-            scsi(target, &[0, 0, 0, 0, 0, 0], Dir::None, 0, 0);
-        }
-        let (mut last, mut bs) = cap.unwrap_or((0, 512));
-        // The PROM leaves a CD-ROM on 512-byte blocks, SGI's setting for IRIX. The ISO reader and NT's loaders want 2048, so
-        // select it (SCSI-2 MODE SELECT, one block descriptor) and read the capacity again.
-        if typ == 5 && bs != 2048 {
-            SCRATCH.m()[..12].copy_from_slice(&[0, 0, 0, 8, 0, 0, 0, 0, 0, 0, 8, 0]);
-            if scsi(target, &[0x15, 0x10, 0, 0, 12, 0], Dir::Out, buf, 12) && scsi(target, &[0x25, 0, 0, 0, 0, 0, 0, 0, 0, 0], Dir::In, buf, 8) {
-                let s = &SCRATCH.m();
-                (last, bs) = (u32::from_be_bytes([s[0], s[1], s[2], s[3]]), u32::from_be_bytes([s[4], s[5], s[6], s[7]]));
+            let typ = SCRATCH.m()[0] & 0x1f;
+            let mut id = [0u8; 28];
+            id.copy_from_slice(&SCRATCH.m()[8..36]);
+            if typ != 0 && typ != 5 {
+                continue;
             }
+            // a CD answers its first commands with a unit attention
+            let mut cap = None;
+            for _ in 0..4 {
+                if scsi(port, target, &[0x25, 0, 0, 0, 0, 0, 0, 0, 0, 0], Dir::In, buf, 8) {
+                    let s = &SCRATCH.m();
+                    cap = Some((u32::from_be_bytes([s[0], s[1], s[2], s[3]]), u32::from_be_bytes([s[4], s[5], s[6], s[7]])));
+                    break;
+                }
+                scsi(port, target, &[0, 0, 0, 0, 0, 0], Dir::None, 0, 0);
+            }
+            let (mut last, mut bs) = cap.unwrap_or((0, 512));
+            // The PROM leaves a CD-ROM on 512-byte blocks, SGI's setting for IRIX. The ISO reader and NT's loaders want 2048, so
+            // select it (SCSI-2 MODE SELECT, one block descriptor) and read the capacity again.
+            if typ == 5 && bs != 2048 {
+                SCRATCH.m()[..12].copy_from_slice(&[0, 0, 0, 8, 0, 0, 0, 0, 0, 0, 8, 0]);
+                if scsi(port, target, &[0x15, 0x10, 0, 0, 12, 0], Dir::Out, buf, 12) && scsi(port, target, &[0x25, 0, 0, 0, 0, 0, 0, 0, 0, 0], Dir::In, buf, 8) {
+                    let s = &SCRATCH.m();
+                    (last, bs) = (u32::from_be_bytes([s[0], s[1], s[2], s[3]]), u32::from_be_bytes([s[4], s[5], s[6], s[7]]));
+                }
+            }
+            found[n] = (port, target, typ, id, last, bs);
+            plat.disks[n] = Some(WdDisk { port, target, ss: bs, sectors: u64::from(last) + 1 });
+            arcfw::p!("scsi({}) target {}: {} {} MiB, {}-byte blocks\n", port, target, trim(&id), (u64::from(last) + 1) * u64::from(bs) >> 20, bs);
+            // The first sector of a disk behind the second port, read through it, shows that port's DMA works before NT starts.
+            if port > 0 && typ == 0 && bs == 512 {
+                let mut sector = [0u8; 512];
+                let read = plat.disks[n].as_mut().expect("just probed").read(0, &mut sector);
+                let what = if read.is_err() { "read failed" } else if sector[510..] == [0x55, 0xaa] { "read, MBR signature 55aa" } else { "read, no MBR signature" };
+                arcfw::p!("scsi({}) target {}: sector 0 {}\n", port, target, what);
+            }
+            n += 1;
         }
-        found[n] = (target, typ, id, last, bs);
-        plat.disks[n] = Some(WdDisk { target, ss: bs, sectors: u64::from(last) + 1 });
-        arcfw::p!("scsi(0) target {}: {} {} MiB, {}-byte blocks\n", target, trim(&id), (u64::from(last) + 1) * u64::from(bs) >> 20, bs);
-        n += 1;
     }
     #[cfg(feature = "ramdisk")]
     match crate::ramdisk::init(RAMDISK_PHYS, ram_bytes()) {
         Some(d) => {
             arcfw::p!("RAM disk at {:#x}: {} KiB\n", RAMDISK_PHYS, d.len() / 1024);
             // the SCSI id of the bench disk NT's own miniport reads, so the ARC names match the stage's
-            found[0] = (2, 0, crate::ramdisk::ID, (d.len() / 512 - 1) as u32, 512);
+            found[0] = (0, 2, 0, crate::ramdisk::ID, (d.len() / 512 - 1) as u32, 512);
             n = 1;
         }
         None => arcfw::p!("no RAM disk at {:#x} (no MBR signature)\n", RAMDISK_PHYS),
@@ -815,12 +870,21 @@ fn boot() -> ! {
     if n != 0 {
         crate::ramdisk::reserve(&mut st.layout, RAMDISK_PHYS);
     }
+    #[cfg(feature = "impact-gio")]
+    let impact = find_impact().map(|c| c.with_shadow(crate::shadow::place(&mut st.layout, &mut shadow_refresh::Reserve::new(ram_bytes()))));
     let mac = nvram::station_address(&settings_block());
     match mac {
         Some(m) => arcfw::p!("[ip22] station address {:02x}:{:02x}:{:02x}:{:02x}:{:02x}:{:02x}\n", m[0], m[1], m[2], m[3], m[4], m[5]),
         None => arcfw::p!("[ip22] settings block invalid or no station address: network node without one\n"),
     }
-    build_tree(st, &found[..n], [1, 0, cfg, w17, hid, BOOT_VARS_PHYS, BOOT_VARS_SIZE, RESTART_PHYS], mac);
+    build_tree(
+        st,
+        &found[..n],
+        [1, 0, cfg, w17, hid, BOOT_VARS_PHYS, BOOT_VARS_SIZE, RESTART_PHYS],
+        mac,
+        #[cfg(feature = "impact-gio")]
+        impact,
+    );
 
     // the environment: the NT block that survives a restart, else the seed the stub staged
     let nv = nv_store();
@@ -882,7 +946,13 @@ const IO: u32 = INPUT | OUTPUT;
 /// The configuration tree, from what probing found. `words` are the HAL's platform words: version, board
 /// (0 Indy), Config, EEPROM word 17, scsihostid, boot-variable page and size, restart marker (physical). `mac` is the
 /// PROM's station address; the network node carries it only when the settings block was valid.
-fn build_tree(st: &mut arcfw::stage::Stage, found: &[(u8, u8, [u8; 28], u32, u32)], words: [u32; 8], mac: Option<[u8; 6]>) {
+fn build_tree(
+    st: &mut arcfw::stage::Stage,
+    found: &[Found],
+    words: [u32; 8],
+    mac: Option<[u8; 6]>,
+    #[cfg(feature = "impact-gio")] impact: Option<mgras::display::Config>,
+) {
     let t = &mut st.tree;
     let mut cfgbytes = [0u8; 32];
     for (i, w) in words.iter().enumerate() {
@@ -903,8 +973,18 @@ fn build_tree(st: &mut arcfw::stage::Stage, found: &[(u8, u8, [u8; 28], u32, u32
     let mut res = [0u8; 96];
     let n = nodes::scsi_resources(&mut res, 0);
     let scsi = t.add(Some(sys), ADAPTER, SCSI_ADAPTER, 0, 0, nodes::SCSI_NODE, &res[..n]).expect("tree");
+    // The Indigo2's HPC3 has a second SCSI port (iris's indigo2_ip22 models it), whose adapter node holds the disks found behind it.
+    #[cfg(feature = "indigo2")]
+    let scsi1 = {
+        let n = nodes::scsi_resources(&mut res, 1);
+        t.add(Some(sys), ADAPTER, SCSI_ADAPTER, 0, 1, nodes::SCSI_NODE, &res[..n]).expect("tree")
+    };
+    #[cfg(not(feature = "indigo2"))]
+    let scsi1 = scsi;
+    let adapters = [scsi, scsi1];
     for (i, f) in found.iter().enumerate() {
-        let (target, typ, id, _, _) = *f;
+        let (port, target, typ, id, _, _) = *f;
+        let scsi = adapters[port];
         let node = if typ == 5 {
             let c = t.add(Some(scsi), CONTROLLER, CDROM_CONTROLLER, READ_ONLY | REMOVABLE | INPUT, u32::from(target), "", &[]).expect("tree");
             t.add(Some(c), PERIPHERAL, FLOPPY_PERIPHERAL, READ_ONLY | REMOVABLE | INPUT, 0, trim(&id), &[]).expect("tree")
@@ -913,12 +993,6 @@ fn build_tree(st: &mut arcfw::stage::Stage, found: &[(u8, u8, [u8; 28], u32, u32
             t.add(Some(c), PERIPHERAL, DISK_PERIPHERAL, IO, 0, trim(&id), &[]).expect("tree")
         };
         t.set_disk(node, i);
-    }
-    // The Indigo2's HPC3 has a second SCSI port (iris's indigo2_ip22 models it); the stage does not scan it, so it lists no disks.
-    #[cfg(feature = "indigo2")]
-    {
-        let n = nodes::scsi_resources(&mut res, 1);
-        t.add(Some(sys), ADAPTER, SCSI_ADAPTER, 0, 1, nodes::SCSI_NODE, &res[..n]).expect("tree");
     }
     // The IOC's devices sit on a multifunction adapter, where i8042prt looks for them.
     let bus = t.add(Some(sys), ADAPTER, MULTI_ADAPTER, 0, 0, "IP22-Internal Bus", &[]).expect("tree");
@@ -971,5 +1045,12 @@ fn build_tree(st: &mut arcfw::stage::Stage, found: &[(u8, u8, [u8; 28], u32, u32
         let mut disp = [0u8; 96];
         let d = resource_list(&mut disp, &[], &cfg.words_with_shadow(&files, &shadow));
         t.add(Some(bus), CONTROLLER, DISPLAY_CONTROLLER, CONSOLE_OUT | OUTPUT, 0, gr2::display::IDENTIFIER, &disp[..d]).expect("tree");
+    }
+    // The IMPACT board for mgras.sys: its window, the mode and the frame the layout kept. The HAL has no head for it.
+    #[cfg(feature = "impact-gio")]
+    if let Some(c) = impact {
+        let mut disp = [0u8; 96];
+        let d = resource_list(&mut disp, &[], &c.words_shadow());
+        t.add(Some(bus), CONTROLLER, DISPLAY_CONTROLLER, CONSOLE_OUT | OUTPUT, 0, mgras::display::IDENTIFIER, &disp[..d]).expect("tree");
     }
 }

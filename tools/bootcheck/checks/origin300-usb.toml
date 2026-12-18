@@ -1,5 +1,5 @@
 name = "origin300-usb"
-about = """Boots the disk origin300-usb-setup made and kept, as Setup left it: its text mode maps the nodes SGI-USB-KEYB and SGI-USBM, which the stage describes for the IO-8's USB keyboard and pointer, to usbohci.sys. The description below is what the check did before, on a Jazz-made disk; the display and input drivers are now what that Setup installed. Not run. Origin 300 (QEMU origin300 with an earlier change), NT's multiprocessor kernel, a Jazz-made disk read through an ISP1040 and QEMU's Cirrus CL-GD5446 card, both in head E (PCI bus 0), the guest clock fixed to mid-day. The IO-8 has no PS/2 ports, so usbohci.sys stands in for the keyboard port driver: it finds the Lucent OpenHCI controller on head F (PCI bus 1), enumerates three devices (QEMU's usb-kbd and usb-mouse, one of them behind a hub the model adds) and carries their reports to kbdclass and mouclass. Ctrl+Alt+Delete and Enter log on, the mouse clicks the Welcome box's Next Tip, and the guest's logon batch writes FACTS.TXT, all over USB."""
+about = """Boots the disk origin300-usb-setup made and kept, as Setup left it: its text mode maps the nodes SGI-USB-KEYB and SGI-USBM, which the stage describes for the IO-8's USB keyboard and pointer, to usbohci.sys. The description below is what the check did before, on a Jazz-made disk; the display and input drivers are now what that Setup installed. Ran ok 2026-12-18 on the 640 x 480 console of the current Setup disk. Origin 300 (QEMU origin300 with an earlier change), NT's multiprocessor kernel, a Jazz-made disk read through an ISP1040 and QEMU's Cirrus CL-GD5446 card, both in head E (PCI bus 0), the guest clock fixed to mid-day. The IO-8 has no PS/2 ports, so usbohci.sys stands in for the keyboard port driver: it finds the Lucent OpenHCI controller on head F (PCI bus 1), enumerates three devices (QEMU's usb-kbd and usb-mouse, one of them behind a hub the model adds) and carries their reports to kbdclass and mouclass. Ctrl+Alt+Delete and Enter log on, the mouse's pointer is moved into the screen (the Setup disk keeps the Welcome box off), and the guest's logon batch writes FACTS.TXT, all over USB."""
 run = "tools/bootcheck/boot origin300-usb"
 
 [[marker]]
@@ -15,7 +15,7 @@ re = 'Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381'
 re = '2 System Processors \[[^]]*\] MultiProcessor Kernel'
 
 [[marker]]
-re = 'usbohci: controller at bus address 10100000'
+re = 'usbohci: bus address 10100000'
 
 [[marker]]
 re = 'usbohci: root hub ports 00000002'
@@ -35,25 +35,26 @@ re = 'usbohci: ready'
 # the Logon Information dialog, reached by Ctrl+Alt+Delete typed on the USB keyboard
 [[screen]]
 shot = "logon-dialog"
-crop = [208, 128, 384, 100]
-sha256 = "692e111f634c65d09756e8e62c01c075065c08d35816468c06e7484e1a9314db"
+crop = [128, 90, 385, 100]
+sha256 = "3c5d8361c289191c686795e315b61c2d53501e453d8e06947f1aaeb6be94da9c"
 
 # the taskbar's Start button, drawn once Enter has logged on
 [[screen]]
 shot = "desktop"
-crop = [0, 572, 58, 28]
-sha256 = "232697a25424cfe697671de9299fdcf3fed99a1cfc219acfec1abfbe691c36df"
+crop = [0, 452, 58, 28]
+sha256 = "1c52c4c0c3e44327f5daafacf1457892ed2164d3d9040bec8109c771360df930"
 
 # the Begin Logon box, up before Ctrl+Alt+Delete: boot waits for it
 [begin_logon]
-crop = [236, 160, 326, 120]
-sha256 = "ade5cf00b09a91860c14dadae0c317e16b86ff715ce7bb2289f8392a8ec369d2"
+crop = [160, 125, 320, 110]
+sha256 = "e3c5d1fc2b670a651b33f8b6cd7041f5a32e4f2f22df46966f1d7b4d4926e721"
 
-# the Welcome box after the USB mouse clicked Next Tip: the pointer was slammed into the corner and moved onto the button
+# the USB mouse's pointer: boot slams it into the bottom left corner and moves 285 counts right and 157 up (NT doubles them, so (570, 165) is its tip).
+# The Setup disk keeps the Welcome box off, so there is no Next Tip to click; the pointer in this crop is the proof the mouse reaches NT.
 [[screen]]
 shot = "next-tip"
-crop = [172, 215, 330, 150]
-sha256 = "3dad7478d79e3dd5b98ba70e5eeab47db82a7f9b734d68e37d8444eca47bd330"
+crop = [560, 155, 32, 40]
+sha256 = "04faf7a5ecbbdfd48130a71589468cde25dafe0abae1e5ed3350c1807a574caa"
 
 # What System Properties and Windows NT Diagnostics showed, as the guest's own text (FACTS.TXT, tools/ntsetup/bench/facts.bat).
 # The machine's identifier

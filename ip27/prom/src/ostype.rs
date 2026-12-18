@@ -258,7 +258,7 @@ pub fn early_check<P: Platform>(p: &mut P, part: &Part) {
 #[cfg(not(test))]
 mod board {
     use super::*;
-    use crate::hw::{rd32, rd64, rd8, rd_hub, wr64, wr_hub};
+    use crate::hw::{rd16, rd32, rd64, rd8, rd_hub, wr64, wr_hub};
     use crate::names;
 
 
@@ -266,6 +266,9 @@ mod board {
     const IO: u64 = 0x9200_0000_0000_0000;
     /// The node's boot flash through its local boot space, uncached; the PROM's own flash contexts use it.
     const FLASH: u64 = 0x9000_0000_1000_0000;
+    /// Another node's boot flash: the node number goes in above the 4 GiB node stride, as the chain loader reaches it.
+    const REMOTE_FLASH: u64 = 0x9000_0000_3000_0000;
+    const NODE_STRIDE: u64 = 1 << 32;
     const MAPPED: u64 = 0xc000_0000_1fc0_0000;
     const HUB: u64 = 0x0100_0000;
     const PI_CPU_NUM: u64 = HUB + 0x20;
@@ -279,18 +282,60 @@ mod board {
     #[unsafe(link_section = ".text.ovf.fn_514c4.osdata")]
     static PART: Part = Part { probe: Probe::Ids(&IDS), ..IP27_PART };
 
-    pub struct Ip27;
+    /// The PROM's topology table: 512-byte entries, the first holding the count at +8; an entry's kind is at +32 (1 is a Hub), its node
+    /// number at +34 and its flags at +36, bit 16 marking a Hub with no processor (chips `platforms/ip27/prom-node-numbering.md`).
+    const ENTRY: u64 = 512;
+    const KIND_HUB: u8 = 1;
+    const HEADLESS: u32 = 0x1_0000;
+
+    pub struct Ip27 {
+        /// The table of this node's PROM, or 0 when the caller has none.
+        table: u64,
+        /// The node number of the other node whose flash the cycles reach, or `None` for this node's.
+        aimed: Option<u64>,
+    }
+
+    impl Ip27 {
+        pub fn new(table: u64) -> Ip27 {
+            Ip27 { table, aimed: None }
+        }
+
+        /// The node number of the `n`th other node with a processor (so with a flash of its own), in table order.
+        fn other(&self, n: usize) -> Option<u64> {
+            let local = unsafe { names::node_number_5ac1c() };
+            let count = if self.table == 0 { 0 } else { unsafe { rd32(self.table + 8) as i32 } };
+            let mut seen = 0;
+            for i in 0..count.max(0) as u64 {
+                let at = self.table + i * ENTRY;
+                let nasid = u64::from(unsafe { rd16(at + 34) });
+                if unsafe { rd8(at + 32) } == KIND_HUB && unsafe { rd32(at + 36) } & HEADLESS == 0 && nasid != local {
+                    if seen == n {
+                        return Some(nasid);
+                    }
+                    seen += 1;
+                }
+            }
+            None
+        }
+
+        fn base(&self) -> u64 {
+            match self.aimed {
+                Some(node) => REMOTE_FLASH + node * NODE_STRIDE,
+                None => FLASH,
+            }
+        }
+    }
 
     impl Bus for Ip27 {
         /// A write is a doubleword at eight times the unit address, as the PROM's flash writer does.
         #[inline(always)]
         fn write(&mut self, unit: u32, value: u16) {
-            unsafe { wr64(FLASH + 8 * u64::from(unit), u64::from(value)) }
+            unsafe { wr64(self.base() + 8 * u64::from(unit), u64::from(value)) }
         }
         /// A read is the word at the aligned address, the byte taken as the PROM takes it.
         #[inline(always)]
         fn read(&mut self, unit: u32) -> u16 {
-            let w = unsafe { rd32(FLASH + u64::from(unit & !3)) };
+            let w = unsafe { rd32(self.base() + u64::from(unit & !3)) };
             ((w >> (24 - 8 * (unit & 3))) & 0xff) as u16
         }
         /// Count runs at half the CPU clock; 50 ticks a microsecond is under that for any clock over 100 MHz.
@@ -310,7 +355,7 @@ mod board {
                 return None;
             }
             let io = uart & !0xf_ffff;
-            let v = unsafe { rd8(io + 0x8_0000 + u64::from(off)) };
+            let v = unsafe { rd8(io + 0x8_0000 + u64::from(crate::ostype_le::bus_byte(off, crate::hw::LE))) };
             // the PROM's own NVRAM copy waits 200 units after each byte
             self.delay_us(200);
             Some(v)
@@ -321,7 +366,8 @@ mod board {
         }
         #[inline(always)]
         fn credit_at(&self) -> u32 {
-            (core::ptr::addr_of!(CREDIT) as u64 - MAPPED) as u32
+            // the credit static sits in the flash tail, past the sector the way back rewrites
+            if crate::hw::LE { crate::ostype_le::BACK_CREDIT_AT } else { (core::ptr::addr_of!(CREDIT) as u64 - MAPPED) as u32 }
         }
         #[inline(always)]
         fn say(&mut self, text: &'static [u8]) {
@@ -346,7 +392,39 @@ mod board {
         }
         #[inline(always)]
         fn back(&mut self, _part: &Part) {
-            back_to_irix();
+            back_to_irix(self.table);
+        }
+    }
+
+    impl crate::ostype_le::Nodes for Ip27 {
+        /// Counted all the way up, so a machine with more nodes than the way back handles is refused rather than half switched.
+        #[inline(always)]
+        fn others(&self) -> usize {
+            let mut n = 0;
+            while self.other(n).is_some() {
+                n += 1;
+            }
+            n
+        }
+        #[inline(always)]
+        fn aim(&mut self, node: Option<usize>) {
+            self.aimed = node.and_then(|n| self.other(n));
+        }
+        /// Both processors of the node: they idle in the flash, where a fetch during an erase or a program returns status, not code.
+        #[inline(always)]
+        fn halt_node(&mut self, node: usize) {
+            if let Some(nasid) = self.other(node) {
+                for slice in 0..2u64 {
+                    unsafe { wr_hub(IO + nasid * NODE_STRIDE + PI_CPU_ENABLE_A + 8 * slice, 0) };
+                }
+                self.delay_us(1000);
+            }
+        }
+        #[inline(always)]
+        fn reset_node(&mut self, node: usize) {
+            if let Some(nasid) = self.other(node) {
+                unsafe { wr_hub(IO + nasid * NODE_STRIDE + NI_PORT_RESET, PORT_RESET_WHOLE_HUB) };
+            }
         }
     }
 
@@ -354,8 +432,8 @@ mod board {
     #[inline(never)]
     #[unsafe(export_name = "rb_os_type_check")]
     #[unsafe(link_section = ".text.ovf.fn_514c4.ostype")]
-    pub extern "C" fn check_entry() {
-        early_check(&mut Ip27, &PART);
+    pub extern "C" fn check_entry(table: u64) {
+        early_check(&mut Ip27::new(table), &PART);
     }
 
     /// The node's RAM through its uncached window, as the PROM's other directory readers address it.
@@ -365,18 +443,18 @@ mod board {
     #[inline(never)]
     #[unsafe(export_name = "rb_os_type_back")]
     #[unsafe(link_section = ".text.ovf.fn_514c4.osback")]
-    extern "C" fn back_to_irix() {
+    extern "C" fn back_to_irix(table: u64) {
         let node = NODE_RAM.wrapping_add(unsafe { names::node_number_5ac1c() } << 32);
         let buf = crate::ostype_le::free_memory(|off| unsafe { rd64(node + off) })
             .map(|at| unsafe { core::slice::from_raw_parts_mut((node + at) as *mut u8, crate::ostype_le::SECTOR) });
-        crate::ostype_le::back(&mut Ip27, &PART, buf);
+        crate::ostype_le::back(&mut Ip27::new(table), &PART, buf);
     }
 
     #[inline(never)]
     #[unsafe(export_name = "rb_os_type_flip")]
     #[unsafe(link_section = ".text.ovf.fn_514c4.osflip")]
     extern "C" fn flip() {
-        switch(&mut Ip27, &PART);
+        switch(&mut Ip27::new(0), &PART);
     }
 }
 

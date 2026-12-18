@@ -21,6 +21,7 @@ except ImportError:  # pragma: no cover
     unicorn = None
 
 ELF = os.environ.get("IP24PROM_LE_ELF")
+DUAL = os.environ.get("IP22_DUAL_FLASH")
 LAYER = os.environ.get("IP24PROM_LAYER")
 RESET = mkflash.RESET_VECTOR
 LAYER_VA = 0xa041_1000
@@ -875,6 +876,23 @@ class WithTheLayer(unittest.TestCase):
         b.mu.hook_add(unicorn.UC_HOOK_MEM_WRITE, stop, begin=SCC_PHYS + 0x834, end=SCC_PHYS + 0x834)
         b.mu.emu_start(LAYER_VA, 0, count=60_000_000)
         self.assertIn(f"entered from the PROM: layer {len(layer)} bytes, RAM 256 MiB from its banks".encode(), b.text)
+
+
+@unittest.skipUnless(unicorn and DUAL, "needs unicorn and IP22_DUAL_FLASH, the Indigo2's one-image flash (tools/pack/ip22dual.py --board indigo2)")
+class OneImageIndigo2(unittest.TestCase):
+    """The whole one-image flash on an Indigo2 stand-in: the vector's Config.BE test, the little-endian half at its own offset, the layer
+    through the slot table, and the user's Newport tables, which stay as SGI stored them and are read lane-swapped."""
+
+    def test_a_cold_start_reaches_the_layer_and_programs_newport_from_the_tables_in_the_image(self):
+        with open(DUAL, "rb") as f:
+            flash = mkflash.flash_order(f.read())
+        n = Newport(cmap0=0x32, cmap1=0x02)
+        b = Board(flash, newport=n, indigo2=True)
+        b.run(LAYER_VA)
+        self.assertEqual(b.pc, LAYER_VA, b.text)
+        self.assertIn(b"1280 x 1024 at", b.text)
+        self.assertNotIn(b"no timing tables", b.text)
+        self.assertTrue(n.stores("rex"), "Newport was programmed")
 
 
 if __name__ == "__main__":

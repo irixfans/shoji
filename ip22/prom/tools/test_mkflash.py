@@ -41,6 +41,13 @@ def read_record(page):
 
 
 class MkFlash(unittest.TestCase):
+    def test_the_elf_headers_the_linker_puts_in_a_page_of_their_own_are_not_flash_content(self):
+        # lld does this for code that is not 64 KiB aligned, as the Indigo2's half of the one-image flash is (linked at 0x41000)
+        e = bytearray(elf((0xbfc40000, bytes(0xd4)), (0xbfc41000, b"\x01\x02\x03\x04")))
+        struct.pack_into("<I", e, 52 + 4, 0)        # the first segment is the file's own head
+        self.assertEqual(mkflash.segments(bytes(e))[0][0], 0xbfc41000)
+        self.assertEqual(len(mkflash.segments(bytes(e))), 1)
+
     def test_the_constants_are_the_chain_loaders(self):
         c = "crates/chainload/src/ip22.rs"
         self.assertEqual(mkflash.TABLE_FLASH, rust_const(c, "SLOT_TABLE"))

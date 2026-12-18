@@ -2,7 +2,9 @@
 test binaries and runs them, and checks that the part of ostype.rs above the board marker is one text in both ports. The NT hand-over
 (src/handover.rs) is tested here too: the same, and its record is read back by crates/chainload's own reader."""
 import os
+import re
 import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -40,6 +42,21 @@ class OsType(unittest.TestCase):
         hook = text.index("crate::ostype::check_entry();")
         self.assertIn('#[cfg(feature = "os-type")]\n', text[hook - 120:hook])
         self.assertNotIn("target_endian", text[hook - 120:hook])
+
+    def test_a_little_endian_start_reaches_the_early_check_on_the_ip27(self):
+        # the way back runs from the check, and the check ran only in a big-endian build, so no little-endian start could ever return
+        with open(os.path.join(HERE, "..", "src", "boot.rs")) as f:
+            text = f.read()
+        hook = text.index("crate::ostype::check_entry(")
+        self.assertIn('#[cfg(feature = "os-type")]\n', text[hook - 120:hook])
+        self.assertNotIn("target_endian", text[hook - 120:hook])
+
+    def test_the_ways_back_credit_is_the_byte_the_little_endian_flash_maker_balances(self):
+        sys.path.insert(0, os.path.join(HERE, "..", "..", "..", "tools", "pack"))
+        import ip27le
+        with open(SRC_LE["ip27"]) as f:
+            text = f.read()
+        self.assertEqual(int(re.search(r"pub const BACK_CREDIT_AT: u32 = (0x[0-9a-f]+);", text).group(1), 16), ip27le.BALANCE)
 
 
 CHAINLOAD = os.path.join(HERE, "..", "..", "..", "crates", "chainload", "src", "lib.rs")

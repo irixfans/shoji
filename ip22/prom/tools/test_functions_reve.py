@@ -29,6 +29,11 @@ class FunctionListTests(unittest.TestCase):
         for off, _, name in self.lines("functions-reve.txt"):
             self.assertIn(name, ("fn_%05x" % off, "data_%05x" % off))
 
+    def test_the_main_routine_the_reset_routine_jumps_to_is_a_function_of_its_own(self):
+        # fn_0212c's last word is padding, and the one-image flash keeps the error-path function before it raw while the main routine moves
+        starts = {off: size for off, size, _ in self.lines("functions-reve.txt")}
+        self.assertEqual((starts[0x212C], starts.get(0x21A0)), (0x74, 0x308))
+
     @unittest.skipUnless(os.environ.get("IP22PROM_PAYLOAD"), "IP22PROM_PAYLOAD (the user's Rev E image) is not set")
     def test_the_image_gives_the_list_back(self):
         sys.path.insert(0, PACK)
@@ -36,7 +41,8 @@ class FunctionListTests(unittest.TestCase):
         with open(os.environ["IP22PROM_PAYLOAD"], "rb") as f:
             data = f.read()
         self.assertEqual(len(data), 524288)
-        starts, text, calls = funcmap.plan(data, 0x52B70, [(0, 0x400)], text=True)
+        add, drop = funcmap.read_hand(os.path.join(PROM, "hand-reve.txt"))
+        starts, text, calls = funcmap.plan(data, 0x52B70, [(0, 0x400)], add, drop, text=True)
         want = funcmap.format_list(starts, 0x52B70, "IP22 5.3 Rev E", text)
         with open(os.path.join(PROM, "functions-reve.txt")) as f:
             got = [l for l in f if not l.startswith("#")]

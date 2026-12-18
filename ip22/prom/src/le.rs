@@ -541,7 +541,7 @@ pub fn bank_words() -> [u16; 4] {
 pub fn flash_byte(off: u32) -> u8 {
     // In the one-image flash the user's Newport tables stay as SGI stored them, for the big-endian half; a little-endian byte load of a
     // word sees the lanes the other way round.
-    let off = if cfg!(feature = "dual-image") && (crate::newport::TABLES_START..crate::newport::TABLES_END).contains(&off) { off ^ 3 } else { off };
+    let off = if cfg!(feature = "dual-image") && crate::newport::in_stock_tables(off) { off ^ 3 } else { off };
     unsafe { read_volatile((FLASH + off) as *const u8) }
 }
 
@@ -608,6 +608,16 @@ pub fn jump(entry: u32, arg: u32) -> ! {
     unsafe { asm!(".set noreorder", "jr $25", "nop", in("$4") arg, in("$25") entry, options(noreturn)) }
 }
 
+#[cfg(feature = "dual-image")]
+struct Console;
+
+#[cfg(feature = "dual-image")]
+impl crate::ostype::board::Console for Console {
+    fn say(&mut self, text: &'static [u8]) {
+        say(text)
+    }
+}
+
 /// The reset path ends here, with the banks placed and a stack in RAM.
 #[unsafe(no_mangle)]
 extern "C" fn nt_boot() -> ! {
@@ -623,6 +633,11 @@ extern "C" fn nt_boot() -> ! {
     let settings = environment();
     say(if sysid & 1 != 0 { b"\nshoji PROM: 93CS56 settings table \0" } else { b"\nshoji PROM: battery RAM settings table \0" });
     say(if settings.valid { b"valid\n\0" } else { b"invalid, defaults used\n\0" });
+    // os_type irix sends the CPU back to the big-endian half (the one-image flash has one); an Indigo2 keeps its table elsewhere.
+    #[cfg(feature = "dual-image")]
+    if sysid & 1 == 0 {
+        crate::ostype::early_check(&mut crate::ostype::board::Indy(Console));
+    }
     newport::init(&mut Cpu, settings.monitor);
     say(if sysid & 1 != 0 {
         b"\nshoji PROM (Indigo2, little-endian): handing over to the ARC layer\n\0"

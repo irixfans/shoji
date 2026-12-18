@@ -1,0 +1,60 @@
+name = "o2-profile"
+about = """O2 (QEMU o2, R5000 module, little-endian; `o2-prom-desktop`'s machine, PROM route and disk) and the profile interrupt: `proftest.exe`, a Win32 program of ours on D:, started by the bench INF's Run value at logon. It creates a profile on its own process over the two code pages around a busy loop (ProfileTime, 16-byte buckets), starts it, spins for two seconds, stops it and writes the sum of the buckets to proftest.txt on D:, then draws a white bar above the taskbar (1280 x 1024 here, so at 1156, 985). The O2 HAL runs the profile interrupt on the processor's Compare, which it shares with the clock, so the program must take about 2000 hits at the 1 ms default interval, and the check wants at least 1000. The program then spins a tenth of a second more, and the buckets must not have changed. The run ends once the bar shows, and the host reads the file from the kept disk."""
+run = "PROM_UNPACK=... tools/bootcheck/boot o2-profile"
+
+[[marker]]
+re = 'Starting up the system'
+
+[[marker]]
+re = 'arcfw: NT ARC layer in the PROM, CPU MIPS-R5000'
+
+[[marker]]
+re = 'arcfw: executing scsi\(0\)disk\(1\)rdisk\(0\)partition\(1\)\\os\\winnt40\\osloader\.exe'
+
+[[marker]]
+re = 'Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381'
+
+[[marker]]
+re = '1 System Processor \[1015 MB Memory\]'
+
+[[marker]]
+re = 'macekbd: ready'
+
+# the Logon Information dialog, as o2-prom-desktop's: the program starts after it
+# measured at 1280 x 1024 on this stack by o2-gdi-scene-8 (the same crop and hash)
+[[screen]]
+shot = "logon-dialog"
+crop = [448, 270, 384, 100]
+sha256 = "a8a992a8463d0b01e2ee49e413ce8eb0c7d9e8d398adb5f2917f3b50e9ddabe0"
+
+# the Begin Logon box, up before Ctrl+Alt+Delete: boot waits for it
+[begin_logon]
+crop = [575, 303, 225, 112]
+sha256 = "01c86b8cf3e3c41ff3612f57f5ce94de13a7dd500a247f2d297c819948d32fe0"
+
+# proftest.txt on D:, read from the kept disk: every call answered, at least 1000 hits (a 1 ms interval over two seconds gives about 2000, so
+# this also tests the interval's units) and none after the stop
+
+[[blob]]
+name = "proftest"
+re = 'PROFTEST: create status 00000000'
+
+[[blob]]
+name = "proftest"
+re = 'PROFTEST: start status 00000000'
+
+[[blob]]
+name = "proftest"
+re = 'PROFTEST: stop status 00000000'
+
+[[blob]]
+name = "proftest"
+re = 'PROFTEST: hits [1-9][0-9]{3,}'
+
+[[blob]]
+name = "proftest"
+re = 'PROFTEST: no hits after stop'
+
+[[blob]]
+name = "proftest"
+re = 'PROFTEST: done'

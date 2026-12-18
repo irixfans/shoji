@@ -10,7 +10,7 @@ use crate::driver::{self, Bus, Error as FlashError, Part};
 use crate::image;
 
 mod full;
-pub use full::{armed_image, commit_image, reflash, restore_all, Reflashed};
+pub use full::{armed_image, commit_image, reflash, reflash_commit, restore_all, Reflashed};
 
 /// Where things sit in one board's flash.
 #[derive(Clone, Copy, Debug)]

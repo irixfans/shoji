@@ -1,5 +1,5 @@
 name = "origin350-stop"
-about = """Boots the disk origin350-up-setup made, as Setup left it, on origin350-prom-desktop's machine (QEMU origin350, SGI's stock IP35 PROM 6.210 and the chain loader, NT's uniprocessor kernel, our HAL, ql12160.sys, ioc4kbd.sys, and the bench Cirrus card in head 0's device 2 under the stock vga.sys). stopdesk.exe (no `ack`) starts from the bench INF's Run value; a minute after logon it raises a hard error and the kernel bug-checks (STOP c000021a). HalDisplayString writes the STOP text to the board's console UART, the IOC4's UART 0, and that line must reach the log; the run ends on it. The HAL has no head for the VGA card (its screen is a VPro text head only), so nothing draws the STOP on the card, and the screen is not checked after the bug check. The screen crops are origin350-prom-desktop's. Passed 2026-12-18 (one run on a fresh origin350-up-setup disk, QEMU cf00f64c5de): the STOP line reached the IOC4 console and the desktop crops matched."""
+about = """Boots the disk origin350-up-setup made, as Setup left it, on origin350-prom-desktop's machine (QEMU origin350, SGI's stock IP35 PROM 6.210 and the chain loader, NT's uniprocessor kernel, our HAL, ql12160.sys, ioc4kbd.sys, and the bench Cirrus card in head 0's device 2 under the stock vga.sys). stopdesk.exe (no `ack`) starts from the bench INF's Run value; a minute after logon it raises a hard error and the kernel bug-checks (STOP c000021a). HalDisplayString writes the STOP text to the board's console UART, the IOC4's UART 0, and that line must reach the log; the run ends on it. The HAL also draws the STOP text on the VGA card in text mode (it programs the card itself: HalCallBios has no BIOS to run); the run saves the screen ten seconds after that line and the top nine text rows are checked. The screen crops are origin350-prom-desktop's. Passed 2026-12-18 (one run on a fresh origin350-up-setup disk, QEMU cf00f64c5de): the STOP line reached the IOC4 console and the desktop crops matched, and so did the STOP screen crop."""
 run = "tools/bootcheck/boot origin350-stop"
 
 [[marker]]
@@ -15,7 +15,7 @@ re = 'shim: mode word bit 15 cleared'
 re = 'entered from the boot block: record for IP35'
 
 [[marker]]
-re = 'board IP53 \(Origin 350, Tezro\), CPU R1[46]000, RAM 256 MiB'
+re = 'board IP53 \(Origin 350 or Onyx 350\), CPU R16000, RAM 256 MiB'
 
 [[marker]]
 re = 'PIC head 0: id 0x3d102049, PCI, bus speed code 0, little-endian'
@@ -98,3 +98,9 @@ sha256 = "589e0d7deb1e8fb658aa70a5e1e81855914f7241427411e33eefc7e9b9f46523"
 # the hard error stopdesk.exe raises: the HAL's console text for the bug check, after the desktop
 [[marker]]
 re = 'STOP: c000021a \{Fatal System Error\}'
+
+# the STOP text on the VGA card, drawn by the HAL in text mode (720 x 400): nine text rows, saved ten seconds after the console shows the STOP line
+[[screen]]
+shot = "stop"
+crop = [0, 0, 720, 144]
+sha256 = "41d89e272b21119b0b14764a18b4ceb6a89d40a9a3459e4daefe238f5591de47"

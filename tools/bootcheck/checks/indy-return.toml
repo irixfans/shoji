@@ -1,0 +1,48 @@
+name = "indy-return"
+about = """The Indy, from NT to IRIX through the one-image flash. The battery RAM holds a table that asks for os_type nt and the CPU-board EEROM's word 0 is 0xfbff, so the little-endian PROM boots NT as indy-le-prom-desktop does. After the first logon a Run value's batch file runs `os_type.exe irix /y` (tools/os-type-nt), which has the HAL write os_type irix into the table (offset 242, with the PROM's checksum) and restart the CPU with WR_ST. The little-endian PROM starts again, sees irix asked for while it runs little-endian, writes EEROM word 0 as 0x7fff and restarts with LITTLE clear; SGI's PROM comes up, its hook finds the mode it runs in is the one asked for, and the automatic boot starts IRIX 6.5.22 from the published image (IRIX_DISKS, SCSI id 1, a copy-on-write overlay of a read-only file) to its login prompt on the serial console (the table's console is d). OSTYPE.LOG is read from the kept NT disk. Not hardware evidence: iris models the EEROM and WR_ST, and what a real CPU board does at WR_ST is unknown (FW-IND-06). The other direction is indy-os-type."""
+run = "IRIS=.../iris-dir IP24PROM_PAYLOAD=.../ip24prom-5.3revB10.bin IRIX_DISKS=.../dir tools/bootcheck/boot indy-return"
+
+# the PROM rebuilt little-endian reaches the layer through its own hand-over, not the stock PROM's flip
+[[marker]]
+re = 'shoji PROM \(Indy, little-endian\): handing over to the ARC layer'
+
+# the layer starts little-endian with the MC's own bit set and the EEROM word the restart latched
+[[marker]]
+re = '\[ip22\] Config 0x[0-9a-f]+ \(BE 0\), MC CPUCTRL0 0x[0-9a-f]+ \(LITTLE 1\)'
+
+[[marker]]
+re = '\[ip22\] CPU-config EEPROM word 0 0xfbff'
+
+[[marker]]
+re = 'Windy HAL \(IP24 Indy\): MC rev 3, IOC 1\.3, R4400SC, Count [0-9]+ Hz'
+
+[[marker]]
+re = 'Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381'
+
+[[marker]]
+re = '1 System Processor \['
+
+# the first logon runs os_type.exe from the Run value's batch file: it sets the byte and restarts. Its lines are in D:\OSTYPE.LOG, read after the run
+[[blob]]
+name = "ostype"
+re = 'os_type was \w+\s+os_type set irix, status 00000000\s+os_type reads back irix\s+restarting\s*$'
+
+# the little-endian PROM sees irix asked for and sends the CPU back to SGI's half
+[[marker]]
+re = 'os_type is "irix" and this machine started in Windows NT mode'
+
+[[marker]]
+re = 'Switching to IRIX mode and restarting\.\.\.'
+
+# SGI's PROM runs its automatic boot and the published image reaches its login prompt
+[[marker]]
+re = 'IRIX Release 6\.5'
+
+[[marker]]
+re = 'login:'
+
+# the Logon Information dialog: title bar, prompt and user name; the password field is left out because its caret blinks
+[[screen]]
+shot = "logon-dialog"
+crop = [448, 270, 384, 100]
+sha256 = "a8a992a8463d0b01e2ee49e413ce8eb0c7d9e8d398adb5f2917f3b50e9ddabe0"

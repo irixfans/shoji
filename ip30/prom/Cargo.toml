@@ -12,6 +12,12 @@ description = "Rebuild of SGI's IP30 (Octane) PROM, a function at a time, placed
 # The little-endian build: SGI's big-endian PROM cannot run on a little-endian CPU, so the image is a reset path and the hand-over to
 # the ARC layer (src/le.rs, src/handover.rs). Needed for, and only for, the little-endian target.
 nt-handover = []
+# With nt-handover, an Octane2: the PROM starts the V12 at widget 11 (command FIFO and scan-out) before the hand-over, as the stock PROM's graphics console install does.
+vpro = ["nt-handover", "dep:odsy", "dep:mmio"]
+
+[dependencies]
+odsy = { path = "../../crates/odsy", optional = true }
+mmio = { path = "../../crates/mmio", default-features = false, optional = true }
 
 [lib]
 path = "src/lib.rs"

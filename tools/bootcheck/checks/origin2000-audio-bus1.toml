@@ -1,5 +1,5 @@
 name = "origin2000-audio-bus1"
-about = """Refused by tools/bootcheck/boot unless INSTALL_DISK is the disk origin2000-audio-install left (its provenance.toml beside it): rad1.sys is installed in the guest through the Multimedia applet's driver disk, and no answer set installs it. That disk is the one origin2000-rad4km-setup made. One-node Origin 2000 with the plain io6 BaseIO (QEMU's default: no MediaIO, so nothing answers at Bridge device 7 and no PS/2 port on the board) and, in the XIO PCI carrier at slot io2, the RAD4-KM display (carrier device 0), a PCI Digital Audio Board (QEMU `sgi-rad1-pci`, board 13, device 1) and an `sgi-ioc3` add-in (device 2, the Cad Duo identity, `subsystem-id=0xffff`, id `cad`), which gives the guest its keyboard. `rad1.sys` scans bus 0 first and finds no RAD1 there, so it must find the card on PCI bus 1, the carrier's Bridge, and play through the card's AES3 output with QEMU's wav audiodev on `aes-audiodev`. The signal and the capture comparison are origin2000-audio's. The RAD4-KM's PS/2 keyboard is registered before the add-in's, so the run makes the add-in's controller the active keyboard (`qom-set .../kbc activate-keyboard true`, origin2000-audio-bus1.script) before its first key. The screen hashes were recorded from this check's own run (2026-12-05) and equal origin2000-audio's, as the display and desktop are the same."""
+about = """Refused by tools/bootcheck/boot unless INSTALL_DISK is the disk origin2000-audio-install left (its provenance.toml beside it): rad1.sys is installed in the guest through the Multimedia applet's driver disk, and no answer set installs it. That disk is the one origin2000-rad4km-setup made. One-node Origin 2000 with the plain io6 BaseIO (QEMU's default: no MediaIO, so nothing answers at Bridge device 7 and no PS/2 port on the board) and, in the XIO PCI carrier at slot io2, the RAD4-KM display (carrier device 0), a PCI Digital Audio Board (QEMU `sgi-rad1-pci`, board 13, device 1) and an `sgi-ioc3` add-in (device 2, the Cad Duo identity, `subsystem-id=0xffff`, id `cad`), which gives the guest its keyboard. `rad1.sys` scans bus 0 first and finds no RAD1 there, so it must find the card on PCI bus 1, the carrier's Bridge, and play through the card's AES3 output with QEMU's wav audiodev on `aes-audiodev`. The signal and the capture comparison are origin2000-audio's, and so is the recording of the wave-in device, which on this board is the card's AES3 input (the card's `aes-input-rate` is set to 44100, so the looping 44.1 kHz WAV the emulator's audio input is fed is not resampled). The RAD4-KM's PS/2 keyboard is registered before the add-in's, so the run makes the add-in's controller the active keyboard (`qom-set .../kbc activate-keyboard true`, origin2000-audio-bus1.script) before its first key. The screen hashes were recorded from this check's own run (2026-12-05) and equal origin2000-audio's, as the display and desktop are the same."""
 run = "tools/bootcheck/boot origin2000-audio-bus1"
 
 [[marker]]
@@ -90,3 +90,21 @@ sha256 = "54e9ac4a3617d203b62ddc1d7cb05288e8b787cd382e1269156878be158c0890"
 set = [49152, 24576]
 gain = [0.75, 0.375]
 tol = 0.01
+
+# wave in: the emulator's audio input is fed a looping one-second 44.1 kHz WAV of this signal (QEMU's wav backend, `input-path`) and the guest's
+# `audiotool rec 44100` records 65,536 frames (1.5 s) of it through winmm, rad1.dll and the wave-in device to D:\rec.wav. The PCI Digital Audio Board has
+# no analog input, so the wave-in device runs the AES3 input, which QEMU runs at its `aes-input-rate` (set to 44100 on the command line; with none it is
+# 48 kHz) from the same audiodev. The input runs from the channel's start, so the recording starts anywhere in the loop: each channel is fitted with a
+# sine of its own frequency at a free phase. The bounds are origin2000-audio's.
+[record]
+rate = 44100
+seconds = 1.0
+left_hz = 1000
+right_hz = 2000
+amplitude = 16384
+record_rate = 44100
+min_frames = 60000
+skip = 4410
+gain = [0.9, 1.1]
+residual_max = 0.1
+tone_share = 0.99

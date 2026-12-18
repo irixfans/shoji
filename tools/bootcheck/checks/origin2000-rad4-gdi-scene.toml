@@ -51,7 +51,7 @@ sha256 = "54e9ac4a3617d203b62ddc1d7cb05288e8b787cd382e1269156878be158c0890"
 [[screen]]
 shot = "scene"
 crop = [0, 0, 1280, 984]
-sha256 = "644dc41dc393016a2500e13b9f2154f7777e4b105fc6ada6fd4329a2af70f0f8"
+sha256 = "8e53945ba0f414038b4b1f76c73ab6aaee59b25251068d2d7137d56473ede5df"
 
 # the white bar gdiscene.exe draws when the scene is done: the host saves the scene when it shows
 [[screen]]

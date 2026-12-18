@@ -61,9 +61,6 @@ const CAPS_LEN: usize = 82;
 const CAPS_NAME: &str = "SGI Octane Audio (RAD1)";
 const CAPS_NAME_MEDIAIO: &str = "SGI MediaIO Audio (RAD1)";
 const CAPS_NAME_PCI: &str = "SGI PCI Digital Audio (RAD1)";
-/// Every PCM format of the 11.025, 22.05 and 44.1 kHz groups the structure can name, for the wave-in device (boards 12 and 7
-/// only); the wave-out device asks `Board::caps_formats`. Other rates the board plays are reached by format queries.
-const CAPS_FORMATS: u32 = 0xfff;
 /// WAVECAPS_VOLUME | WAVECAPS_LRVOLUME
 const CAPS_SUPPORT: u32 = 0xc;
 
@@ -372,12 +369,13 @@ unsafe fn control_in(irp: *mut c_void) -> NtStatus {
             c[4..8].copy_from_slice(&0x0100u32.to_le_bytes());
             let name = match g().board {
                 Board::MediaIo => CAPS_NAME_MEDIAIO,
-                _ => CAPS_NAME,
+                Board::Pci => CAPS_NAME_PCI,
+                Board::Octane => CAPS_NAME,
             };
             for (i, b) in name.bytes().take(31).enumerate() {
                 c[8 + 2 * i] = b;
             }
-            c[72..76].copy_from_slice(&CAPS_FORMATS.to_le_bytes());
+            c[72..76].copy_from_slice(&g().board.caps_formats().to_le_bytes());
             c[76..78].copy_from_slice(&2u16.to_le_bytes());
             put(irp, out_len, &c)
         }
@@ -590,7 +588,6 @@ pub unsafe extern "system" fn DriverEntry(driver: *mut c_void, registry: *mut c_
         None => say(NAME, "no status word arrived; native byte order assumed"),
     }
     chip.set_rate(START_RATE);
-    let has_input = chip.has_input();
     (*addr_of_mut!(PLAYER)).write(Player::new(chip));
     (*addr_of_mut!(RECORDER)).write(Recorder::new(Format { channels: 2, bits: 16, rate: START_RATE }));
 
@@ -618,27 +615,25 @@ pub unsafe extern "system" fn DriverEntry(driver: *mut c_void, registry: *mut c_
     *p.add(DEV_FLAGS).cast::<u32>() |= DO_BUFFERED_IO;
     *p.add(DEV_FLAGS).cast::<u32>() &= !DO_DEVICE_INITIALIZING;
 
-    if has_input {
-        let mut u = UnicodeString { length: 0, max: 0, buffer: null_mut() };
-        RtlInitUnicodeString(&mut u, wstr!("\\Device\\WaveIn0"));
-        let mut idev: *mut c_void = null_mut();
-        let st = IoCreateDevice(driver, 0, &u, FILE_DEVICE_WAVE_IN, 0, 0, &mut idev);
-        if st != SUCCESS {
-            say_hex(NAME, "cannot create the wave-in device, status ", Some(st as u32));
-            return st;
-        }
-        let mut link = UnicodeString { length: 0, max: 0, buffer: null_mut() };
-        RtlInitUnicodeString(&mut link, wstr!("\\DosDevices\\WaveIn0"));
-        let st = IoCreateSymbolicLink(&link, &u);
-        if st != SUCCESS {
-            say_hex(NAME, "cannot create the wave-in symbolic link, status ", Some(st as u32));
-            return st;
-        }
-        let p = idev as *mut u8;
-        *p.add(DEV_FLAGS).cast::<u32>() |= DO_BUFFERED_IO;
-        *p.add(DEV_FLAGS).cast::<u32>() &= !DO_DEVICE_INITIALIZING;
-        g().in_dev = idev;
+    let mut u = UnicodeString { length: 0, max: 0, buffer: null_mut() };
+    RtlInitUnicodeString(&mut u, wstr!("\\Device\\WaveIn0"));
+    let mut idev: *mut c_void = null_mut();
+    let st = IoCreateDevice(driver, 0, &u, FILE_DEVICE_WAVE_IN, 0, 0, &mut idev);
+    if st != SUCCESS {
+        say_hex(NAME, "cannot create the wave-in device, status ", Some(st as u32));
+        return st;
     }
+    let mut link = UnicodeString { length: 0, max: 0, buffer: null_mut() };
+    RtlInitUnicodeString(&mut link, wstr!("\\DosDevices\\WaveIn0"));
+    let st = IoCreateSymbolicLink(&link, &u);
+    if st != SUCCESS {
+        say_hex(NAME, "cannot create the wave-in symbolic link, status ", Some(st as u32));
+        return st;
+    }
+    let p = idev as *mut u8;
+    *p.add(DEV_FLAGS).cast::<u32>() |= DO_BUFFERED_IO;
+    *p.add(DEV_FLAGS).cast::<u32>() &= !DO_DEVICE_INITIALIZING;
+    g().in_dev = idev;
 
     let mf = driver.cast::<u8>().add(DRV_MAJOR_FUNCTION).cast::<usize>();
     *mf.add(IRP_MJ_CREATE) = dispatch_create as *const () as usize;

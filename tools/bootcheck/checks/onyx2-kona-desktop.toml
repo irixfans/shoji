@@ -15,6 +15,15 @@ a = "next-tip-before"
 b = "next-tip-after"
 crop = [397, 326, 486, 343]
 
+# The Caps Lock pair at the desktop must reach the keyboard as the LED command and its mask, on (4) then off (0): QEMU's PS/2 keyboard logs each
+# state it is given, so ioc3kbd.sys carried the class driver's request through the IOC3's transmit register.
+[keys]
+press = ["caps_lock", "caps_lock"]
+
+[[blob]]
+name = "ps2"
+re = 'ps2_set_ledstate \S+ ledstate 4\s[\s\S]*ps2_set_ledstate \S+ ledstate 0\s'
+
 [[marker]]
 re = 'board Origin 2000 \(IP27\)'
 

@@ -1,5 +1,5 @@
-//! The os_type check of the Indy's ship build (feature `os-type`, docs/designs/os-type.md); the logic comes first, for host tests, the board after `---- the board`.
-//! Not hooked in: the little-endian build's reset path does not call it and the stock reset routine flips a little-endian start back. The Indigo2's EEPROM table is not covered.
+//! The Indy's os_type check, for both halves of the one-image flash (docs/designs/os-type.md): the logic comes first, for host tests, the board after `---- the board`.
+//! The big-endian half runs it from the hook in `ip22/prom/hook`, the little-endian half from `le.rs`. The Indigo2's EEPROM table is not covered.
 #![allow(dead_code)]
 
 /// The os_type byte in the 256-byte settings table: `0` is irix, `1` is nt, anything else reads as irix. The table lists
@@ -203,14 +203,23 @@ const CPUCTRL0_WR_ST: u32 = 1 << 16;
 const CPUCTRL0_LITTLE: u32 = 1 << 18;
 const CPUCTRL0_WRST: u32 = 1 << 19;
 
-/// CPUCTRL0 as a big-endian CPU stores it to restart little-endian, as `chainload/ip22` does. unknown: whether `WR_ST` re-reads the EEPROM and the `LITTLE` bit.
-pub const fn restart_value(cpuctrl0: u32) -> u32 {
-    cpuctrl0 & !(CPUCTRL0_SIN | CPUCTRL0_WRST) | CPUCTRL0_LITTLE | CPUCTRL0_WR_ST
+/// CPUCTRL0 as stored to restart in the byte order `little` says: the other bits kept, `LITTLE` as wanted (as `chainload/ip22` stores it
+/// for NT, and the stock flip's whole-register store leaves it clear for IRIX), and `WR_ST` set. unknown: whether `WR_ST` re-reads the EEPROM and `LITTLE`.
+pub const fn restart_value(cpuctrl0: u32, little: bool) -> u32 {
+    let v = cpuctrl0 & !(CPUCTRL0_SIN | CPUCTRL0_WRST | CPUCTRL0_LITTLE) | CPUCTRL0_WR_ST;
+    if little { v | CPUCTRL0_LITTLE } else { v }
+}
+
+/// Which way a switch goes: to NT (the CPU starts big-endian) or to IRIX (it starts little-endian).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Dir {
+    ToNt,
+    ToIrix,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Why {
-    /// The EEPROM already asks for little-endian, yet the CPU started big-endian: a restart did not latch it.
+    /// The EEPROM already asks for the wanted order, yet the CPU started in the other: a restart did not latch it.
     NotLatched,
     /// Word 0's two byte-order bits disagree, so which way they were meant is unknown.
     Mixed,
@@ -223,26 +232,56 @@ pub enum Action {
     Stop(Why),
 }
 
-/// A switch is written only while the EEPROM still says big-endian, so a restart that does not take effect is never answered by a second write.
-/// A little-endian start runs on: the stock reset routine flips it back itself, and nothing here can start little-endian yet.
+/// A switch is written only while the EEPROM still says the order the CPU started in, so a restart that does not take effect is never answered by
+/// a second write. A start in the wanted order runs on.
 pub const fn decide(want: OsType, running_big: bool, word0_order: Order) -> Action {
-    match (want, running_big, word0_order) {
-        (OsType::Irix, _, _) | (OsType::Nt, false, _) => Action::Run,
-        (OsType::Nt, true, Order::Big) => Action::Switch,
-        (OsType::Nt, true, Order::Little) => Action::Stop(Why::NotLatched),
-        (OsType::Nt, true, Order::Mixed) => Action::Stop(Why::Mixed),
+    let want_big = matches!(want, OsType::Irix);
+    if want_big == running_big {
+        return Action::Run;
+    }
+    match (word0_order, running_big) {
+        (Order::Big, true) | (Order::Little, false) => Action::Switch,
+        (Order::Mixed, _) => Action::Stop(Why::Mixed),
+        _ => Action::Stop(Why::NotLatched),
     }
 }
 
 /// Console lines, NUL-ended for the PROM's printf.
-pub const SWITCHING: &[u8] = b"os_type is \"nt\" and this machine started in IRIX mode.\nSwitching to Windows NT mode and restarting...\n\0";
-pub const NOT_LATCHED: &[u8] = b"os_type is \"nt\" but the last restart did not change the byte order: power off and on, or setenv os_type irix.\n\0";
-pub const MIXED: &[u8] = b"os_type is \"nt\" but the CPU board's byte-order bits disagree: staying in IRIX mode.\n\0";
-pub const WRITE_FAILED: &[u8] = b"os_type is \"nt\" but the CPU board's EEPROM write failed: staying in IRIX mode.\n\0";
+pub const SWITCHING_NT: &[u8] = b"os_type is \"nt\" and this machine started in IRIX mode.\nSwitching to Windows NT mode and restarting...\n\0";
+pub const SWITCHING_IRIX: &[u8] = b"os_type is \"irix\" and this machine started in Windows NT mode.\nSwitching to IRIX mode and restarting...\n\0";
+pub const NOT_LATCHED_NT: &[u8] = b"os_type is \"nt\" but the last restart did not change the byte order: power off and on, or setenv os_type irix.\n\0";
+pub const NOT_LATCHED_IRIX: &[u8] = b"os_type is \"irix\" but the last restart did not change the byte order: power off and on, or setenv os_type nt.\n\0";
+pub const MIXED_NT: &[u8] = b"os_type is \"nt\" but the CPU board's byte-order bits disagree: staying in IRIX mode.\n\0";
+pub const MIXED_IRIX: &[u8] = b"os_type is \"irix\" but the CPU board's byte-order bits disagree: staying in Windows NT mode.\n\0";
+pub const WRITE_FAILED_NT: &[u8] = b"os_type is \"nt\" but the CPU board's EEPROM write failed: staying in IRIX mode.\n\0";
+pub const WRITE_FAILED_IRIX: &[u8] = b"os_type is \"irix\" but the CPU board's EEPROM write failed: staying in Windows NT mode.\n\0";
 
-impl Why {
-    pub fn text(self) -> &'static [u8] {
-        if self == Why::NotLatched { NOT_LATCHED } else { MIXED }
+impl Dir {
+    pub const fn of(want: OsType) -> Dir {
+        match want {
+            OsType::Nt => Dir::ToNt,
+            OsType::Irix => Dir::ToIrix,
+        }
+    }
+    pub const fn switching(self) -> &'static [u8] {
+        match self {
+            Dir::ToNt => SWITCHING_NT,
+            Dir::ToIrix => SWITCHING_IRIX,
+        }
+    }
+    pub const fn write_failed(self) -> &'static [u8] {
+        match self {
+            Dir::ToNt => WRITE_FAILED_NT,
+            Dir::ToIrix => WRITE_FAILED_IRIX,
+        }
+    }
+    pub const fn stopped(self, why: Why) -> &'static [u8] {
+        match (self, why) {
+            (Dir::ToNt, Why::NotLatched) => NOT_LATCHED_NT,
+            (Dir::ToNt, Why::Mixed) => MIXED_NT,
+            (Dir::ToIrix, Why::NotLatched) => NOT_LATCHED_IRIX,
+            (Dir::ToIrix, Why::Mixed) => MIXED_IRIX,
+        }
     }
 }
 
@@ -257,95 +296,105 @@ pub trait Platform {
     fn delay_us(&mut self, us: u32);
     fn running_big(&self) -> bool;
     fn say(&mut self, text: &'static [u8]);
-    /// Stores `restart_value` to CPUCTRL0. A board does not come back from it.
-    fn restart_little(&mut self);
+    /// Stores `restart_value` to CPUCTRL0 for a start in the given order. A board does not come back from it.
+    fn restart(&mut self, little: bool);
 }
 
-/// What to do now; nothing is changed. A stored irix never touches the EEPROM.
+/// What to do now; nothing is changed. A table the stock PROM would reinitialise asks for nothing (a little-endian start there stays little-endian),
+/// and a start already in the stored order never touches the EEPROM.
 pub fn check<P: Platform>(p: &mut P) -> Action {
+    if !table_valid(p) {
+        return Action::Run;
+    }
     let want = stored(p);
-    if want == OsType::Irix || !p.running_big() {
+    let big = p.running_big();
+    if (want == OsType::Irix) == big {
         return Action::Run;
     }
     let w0 = eeprom_read(p, 0);
-    decide(want, true, order(w0))
+    decide(want, big, order(w0))
 }
 
-pub fn switch<P: Platform>(p: &mut P) {
-    p.say(SWITCHING);
-    match set_order(p, true) {
-        Ok(()) => p.restart_little(),
-        Err(_) => p.say(WRITE_FAILED),
+pub fn switch<P: Platform>(p: &mut P, dir: Dir) {
+    p.say(dir.switching());
+    match set_order(p, dir == Dir::ToNt) {
+        Ok(()) => p.restart(dir == Dir::ToNt),
+        Err(_) => p.say(dir.write_failed()),
     }
 }
 
 /// The check, once per start.
 pub fn early_check<P: Platform>(p: &mut P) {
+    let dir = Dir::of(stored(p));
     match check(p) {
         Action::Run => {}
-        Action::Stop(why) => p.say(why.text()),
-        Action::Switch => switch(p),
+        Action::Stop(why) => p.say(dir.stopped(why)),
+        Action::Switch => switch(p, dir),
     }
 }
 
 // ---- the board: Indy
 
+/// The Indy as the PROM's two halves reach it. The MC's registers are 64 bits wide: a big-endian CPU reaches the odd word of one, a
+/// little-endian CPU the even word. Not built for the host tests.
 #[cfg(not(test))]
-mod board {
+pub mod board {
     use super::*;
-    use crate::hw::{rd32, wr32};
+    use core::ptr::{read_volatile, write_volatile};
 
-    /// DS1386 battery RAM: one byte per 32-bit word (the stock reader `0x110b0`).
+    const MC: u32 = 0xbfa0_0000;
+    const VIEW: u32 = if cfg!(target_endian = "big") { 4 } else { 0 };
+    const CPUCTRL0: u32 = MC + VIEW;
+    const EEROM: u32 = MC + 0x30 + VIEW;
+    /// DS1386 battery RAM: one byte per 32-bit word, in the low byte (the stock reader `0x110b0`).
     const NVRAM: u32 = 0xbfbe_0100;
-    const EEROM: u32 = 0xbfa0_0034;
-    const CPUCTRL0: u32 = 0xbfa0_0004;
 
-    unsafe extern "C" {
-        /// The PROM's printf.
-        fn fn_3cac0(fmt: u32);
+    /// How a half writes to the console.
+    pub trait Console {
+        fn say(&mut self, text: &'static [u8]);
     }
 
-    pub struct Indy;
+    pub struct Indy<C: Console>(pub C);
 
-    impl Platform for Indy {
+    impl<C: Console> Platform for Indy<C> {
         fn nvram(&mut self, index: u32) -> u8 {
-            unsafe { rd32(NVRAM + 4 * index) as u8 }
+            unsafe { read_volatile((NVRAM + 4 * index) as *const u32) as u8 }
         }
         /// software expectation: a word store, as Linux's DS1286 driver writes the same part's registers.
         fn nvram_write(&mut self, index: u32, value: u8) {
-            unsafe { wr32(NVRAM + 4 * index, u32::from(value)) }
+            unsafe { write_volatile((NVRAM + 4 * index) as *mut u32, u32::from(value)) }
         }
         fn eerom(&mut self) -> u32 {
-            unsafe { rd32(EEROM) }
+            unsafe { read_volatile(EEROM as *const u32) }
         }
         fn set_eerom(&mut self, value: u32) {
-            unsafe { wr32(EEROM, value) }
+            unsafe { write_volatile(EEROM as *mut u32, value) }
         }
         /// Count runs at half the CPU clock; 150 ticks a microsecond waits at least that long on any CPU up to 300 MHz.
         fn delay_us(&mut self, us: u32) {
-            let t0 = crate::mfc0!("9");
-            while crate::mfc0!("9").wrapping_sub(t0) < us * 150 {}
+            let t0 = count();
+            while count().wrapping_sub(t0) < us * 150 {}
         }
         fn running_big(&self) -> bool {
-            crate::mfc0!("16") & 0x8000 != 0
+            let v: u32;
+            unsafe { core::arch::asm!(".set push", ".set noat", "mfc0 {v}, $16", ".set pop", v = out(reg) v, options(nomem, nostack)) };
+            v & 0x8000 != 0
         }
         fn say(&mut self, text: &'static [u8]) {
-            unsafe { fn_3cac0(text.as_ptr() as u32) }
+            self.0.say(text)
         }
-        fn restart_little(&mut self) {
-            unsafe { wr32(CPUCTRL0, restart_value(rd32(CPUCTRL0))) };
+        fn restart(&mut self, little: bool) {
+            unsafe { write_volatile(CPUCTRL0 as *mut u32, restart_value(read_volatile(CPUCTRL0 as *const u32), little)) };
             loop {}
         }
     }
 
-    /// For the stock reset routine to call once the console is up; not called yet.
-    pub fn check_entry() {
-        early_check(&mut Indy);
+    fn count() -> u32 {
+        let v: u32;
+        unsafe { core::arch::asm!(".set push", ".set noat", "mfc0 {v}, $9", ".set pop", v = out(reg) v, options(nomem, nostack)) };
+        v
     }
 }
-
-#[cfg(not(test))]
-pub use board::check_entry;
 
 #[cfg(test)]
 mod tests {
@@ -454,6 +503,8 @@ mod tests {
         eerom_ops: u32,
         big: bool,
         restarts: u32,
+        /// The byte order of the last restart asked for.
+        last_little: Option<bool>,
         said: Vec<&'static [u8]>,
         /// Table writes that do not stick.
         stuck: bool,
@@ -479,7 +530,7 @@ mod tests {
             table[1] = 8;
             table[OS_TYPE_AT as usize..250].fill(0);
             table[0] = sum_of(&table);
-            Board { table, log: Vec::new(), chip: Chip::new(), reg: 0, eerom_ops: 0, big: true, restarts: 0, said: Vec::new(), stuck: false }
+            Board { table, log: Vec::new(), chip: Chip::new(), reg: 0, eerom_ops: 0, big: true, restarts: 0, last_little: None, said: Vec::new(), stuck: false }
         }
         fn want(&mut self, os: u8) {
             self.table[OS_TYPE_AT as usize] = os;
@@ -515,8 +566,9 @@ mod tests {
         fn say(&mut self, text: &'static [u8]) {
             self.said.push(text);
         }
-        fn restart_little(&mut self) {
+        fn restart(&mut self, little: bool) {
             self.restarts += 1;
+            self.last_little = Some(little);
         }
     }
 
@@ -552,6 +604,21 @@ mod tests {
         b.table[1] = 8 | 0x40;
         b.table[0] = sum_of(&b.table);
         assert_eq!(stored(&mut b), OsType::Nt, "only the low six bits of the revision count");
+    }
+
+    // The HAL's tests (ip22/hal/src/ostype.rs) assert the same bytes for what its `write` leaves: revision 8, the station address, checksum 0xc4 at irix and 0x44 at nt.
+    #[test]
+    fn the_block_the_hal_writes_for_nt_is_one_the_prom_takes_for_nt() {
+        let mut b = Board::new();
+        b.table = [0; 256];
+        b.table[1] = 8;
+        b.table[250..].copy_from_slice(&[0x08, 0x00, 0x69, 0x12, 0x34, 0x56]);
+        b.table[0] = 0xc4;
+        assert_eq!(stored(&mut b), OsType::Irix);
+        assert!(table_valid(&mut b));
+        b.table[OS_TYPE_AT as usize] = 1;
+        b.table[0] = 0x44;
+        assert_eq!(stored(&mut b), OsType::Nt);
     }
 
     #[test]
@@ -609,9 +676,9 @@ mod tests {
         let waited = b.chip.time - t0;
         assert!((u64::from(WRITE_TIMEOUT_US)..u64::from(WRITE_TIMEOUT_US) + 1000).contains(&waited), "{waited}");
         assert!(!b.chip.we, "write is disabled again");
-        switch(&mut b);
+        switch(&mut b, Dir::ToNt);
         assert_eq!(b.restarts, 0);
-        assert_eq!(b.said.last(), Some(&WRITE_FAILED));
+        assert_eq!(b.said.last(), Some(&WRITE_FAILED_NT));
     }
 
     #[test]
@@ -619,16 +686,19 @@ mod tests {
         let mut b = Board::new();
         b.chip.dead = true;
         assert_eq!(set_order(&mut b, true), Err(Error::Verify));
-        switch(&mut b);
+        switch(&mut b, Dir::ToNt);
         assert_eq!((b.restarts, b.chip.words[0]), (0, 0x44a5));
-        assert_eq!(b.said.last(), Some(&WRITE_FAILED));
+        assert_eq!(b.said.last(), Some(&WRITE_FAILED_NT));
     }
 
     #[test]
-    fn restart_value_keeps_the_register_and_sets_little_and_wr_st() {
-        assert_eq!(restart_value(0x0000_0000), 1 << 18 | 1 << 16);
-        assert_eq!(restart_value(0xffff_ffff), 0xffff_ffff & !(1 << 9 | 1 << 19));
-        assert_eq!(restart_value(0x0000_2010), 0x0000_2010 | 1 << 18 | 1 << 16);
+    fn restart_value_keeps_the_register_and_sets_wr_st_with_little_as_asked() {
+        assert_eq!(restart_value(0x0000_0000, true), 1 << 18 | 1 << 16);
+        assert_eq!(restart_value(0xffff_ffff, true), 0xffff_ffff & !(1 << 9 | 1 << 19));
+        assert_eq!(restart_value(0x0000_2010, true), 0x0000_2010 | 1 << 18 | 1 << 16);
+        // back to big-endian: LITTLE cleared as the stock flip leaves it, the rest kept
+        assert_eq!(restart_value(0x0004_2010, false), 0x0000_2010 | 1 << 16);
+        assert_eq!(restart_value(0xffff_ffff, false), 0xffff_ffff & !(1 << 9 | 1 << 19 | 1 << 18));
     }
 
     #[test]
@@ -648,29 +718,42 @@ mod tests {
     fn decide_table() {
         use Action::*;
         for o in [Order::Big, Order::Little, Order::Mixed] {
-            for big in [false, true] {
-                assert_eq!(decide(OsType::Irix, big, o), Run);
-            }
+            // a start in the wanted order runs, whatever the EEPROM says
+            assert_eq!(decide(OsType::Irix, true, o), Run);
             assert_eq!(decide(OsType::Nt, false, o), Run);
         }
         assert_eq!(decide(OsType::Nt, true, Order::Big), Switch);
         assert_eq!(decide(OsType::Nt, true, Order::Little), Stop(Why::NotLatched));
         assert_eq!(decide(OsType::Nt, true, Order::Mixed), Stop(Why::Mixed));
+        assert_eq!(decide(OsType::Irix, false, Order::Little), Switch);
+        assert_eq!(decide(OsType::Irix, false, Order::Big), Stop(Why::NotLatched));
+        assert_eq!(decide(OsType::Irix, false, Order::Mixed), Stop(Why::Mixed));
     }
 
     #[test]
-    fn a_stored_irix_never_touches_the_eeprom() {
+    fn a_start_in_the_stored_order_never_touches_the_eeprom() {
         let mut b = Board::new();
         early_check(&mut b);
         assert_eq!((b.eerom_ops, b.restarts, b.said.len()), (0, 0, 0));
-        // nor does an nt start that is already little-endian, or a table that fails its checksum
+        // nor does an nt start that is already little-endian
         b.want(1);
         b.big = false;
         early_check(&mut b);
-        b.big = true;
-        b.table[0] ^= 1;
-        early_check(&mut b);
         assert_eq!((b.eerom_ops, b.restarts, b.said.len()), (0, 0, 0));
+    }
+
+    #[test]
+    fn a_table_that_fails_its_checksum_asks_for_nothing_in_either_order() {
+        // the stock PROM would reinitialise it: a little-endian start stays little-endian, as indy-le-prom-desktop's blank store needs
+        for (nt, big) in [(0, false), (1, false), (0, true), (1, true)] {
+            let mut b = Board::new();
+            b.want(nt);
+            b.table[0] ^= 1;
+            b.big = big;
+            b.chip.words[0] = if big { 0x7fff } else { 0xfbff };
+            early_check(&mut b);
+            assert_eq!((b.eerom_ops, b.restarts, b.said.len()), (0, 0, 0), "os_type {nt}, big {big}");
+        }
     }
 
     #[test]
@@ -678,13 +761,40 @@ mod tests {
         let mut b = Board::new();
         b.want(1);
         early_check(&mut b);
-        assert_eq!((b.restarts, b.chip.writes), (1, 1));
-        assert_eq!(b.said, [SWITCHING]);
+        assert_eq!((b.restarts, b.chip.writes, b.last_little), (1, 1, Some(true)));
+        assert_eq!(b.said, [SWITCHING_NT]);
         assert_eq!(order(b.chip.words[0]), Order::Little);
         // the board comes up big-endian again: no second write, a line saying why
         early_check(&mut b);
         assert_eq!((b.restarts, b.chip.writes), (1, 1));
-        assert_eq!(b.said, [SWITCHING, NOT_LATCHED]);
+        assert_eq!(b.said, [SWITCHING_NT, NOT_LATCHED_NT]);
+    }
+
+    #[test]
+    fn irix_on_a_little_endian_start_switches_once_and_a_restart_that_does_not_latch_stops() {
+        let mut b = Board::new();
+        // the stock flip's word 0 for a little-endian part, os_type irix in a valid table, the CPU started little-endian
+        b.chip.words[0] = 0xfbff;
+        b.big = false;
+        early_check(&mut b);
+        assert_eq!((b.restarts, b.chip.writes, b.last_little), (1, 1, Some(false)));
+        assert_eq!(b.said, [SWITCHING_IRIX]);
+        assert_eq!(b.chip.words[0], 0x7fff, "only the two byte-order bits moved");
+        assert_eq!((b.chip.ewds, b.chip.we), (1, false));
+        early_check(&mut b);
+        assert_eq!((b.restarts, b.chip.writes), (1, 1));
+        assert_eq!(b.said, [SWITCHING_IRIX, NOT_LATCHED_IRIX]);
+    }
+
+    #[test]
+    fn a_failed_write_going_to_irix_leaves_nt_running_and_says_so() {
+        let mut b = Board::new();
+        b.chip.words[0] = 0xfbff;
+        b.chip.dead = true;
+        b.big = false;
+        early_check(&mut b);
+        assert_eq!((b.restarts, b.chip.words[0]), (0, 0xfbff));
+        assert_eq!(b.said, [SWITCHING_IRIX, WRITE_FAILED_IRIX]);
     }
 
     #[test]
@@ -695,12 +805,18 @@ mod tests {
         let w0 = b.chip.words[0];
         early_check(&mut b);
         assert_eq!((b.restarts, b.chip.writes, b.chip.words[0]), (0, 0, w0));
-        assert_eq!(b.said, [MIXED]);
+        assert_eq!(b.said, [MIXED_NT]);
+        let mut b = Board::new();
+        b.big = false;
+        b.chip.words[0] |= 0x8400;
+        early_check(&mut b);
+        assert_eq!((b.restarts, b.chip.writes), (0, 0));
+        assert_eq!(b.said, [MIXED_IRIX]);
     }
 
     #[test]
     fn the_console_lines_are_nul_ended_text() {
-        for t in [SWITCHING, NOT_LATCHED, MIXED, WRITE_FAILED] {
+        for t in [SWITCHING_NT, SWITCHING_IRIX, NOT_LATCHED_NT, NOT_LATCHED_IRIX, MIXED_NT, MIXED_IRIX, WRITE_FAILED_NT, WRITE_FAILED_IRIX] {
             assert_eq!(t.last(), Some(&0));
             assert!(!t[..t.len() - 1].contains(&0) && !t.contains(&b'%'));
         }

@@ -281,5 +281,48 @@ class UsersImage(unittest.TestCase):
         self.assertLess(len(lzma.compress(self.result.ram, format=lzma.FORMAT_RAW, filters=f)), 116512)
 
 
+@unittest.skipUnless(os.environ.get("IP22PROM_PAYLOAD"), "IP22PROM_PAYLOAD names the user's IP22 5.3 Rev E image")
+class IndigoImage(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        root = Path(__file__).resolve().parents[2] / "ip22" / "prom"
+        cls.img = Path(os.environ["IP22PROM_PAYLOAD"]).read_bytes()
+        cls.lay = R.Layout(R.load_functions(root / "functions-reve.txt"), R.load_early(root / "early-reve.txt"), R.CODE_END_REVE, R.RANGE_BOUND_LUIS_REVE)
+        cls.plan = R.Plan(cls.img, cls.lay)
+        cls.result = R.relocate(cls.img, cls.lay, cls.plan, R.RETYPE_REVE)
+
+    def test_what_the_move_touches(self):
+        c = self.plan.census()
+        self.assertEqual(c[("jal/j in moved code", "to moved")], 4791)
+        self.assertEqual(c[("jal/j in moved code", "to raw")], 39)
+        self.assertEqual(c[("data words naming moved code", "")], 1129)
+        self.assertEqual(c[("lui constants that disagree", "")], 0)
+        self.assertEqual(c[("lui range bounds", "")], 2)
+        # the reset routine's jump to the main routine, to the monitor entry and the default vector handler
+        self.assertEqual({0x6CC, 0x7D8, 0x21A0}, self.plan.veneers)
+
+    def test_undoing_the_edits_gives_SGIs_image_back(self):
+        self.assertEqual(R.undo(self.result, self.lay), self.img)
+
+    def test_no_reference_is_left_to_the_cleared_flash(self):
+        self.assertEqual(R.dangling(self.result, self.lay), [])
+
+    def test_the_error_path_function_before_the_main_routine_stays_in_flash(self):
+        # fn_02070 calls it and runs before main RAM is usable; the function list once made it part of the main routine
+        self.assertIn((0x212C, 0x74), self.lay.raw_funcs)
+        self.assertTrue(self.lay.moved(0x21A0))
+
+    def test_the_memory_descriptor_call_covers_the_code_and_the_old_region(self):
+        words = [struct.unpack_from(">I", self.result.ram, a)[0] for a in (0x2AB4, 0x2AB8)]
+        self.assertEqual(words, [0x3C04086A, 0x24050160])
+
+    def test_the_range_test_names_the_ram_images_bounds(self):
+        words = [struct.unpack_from(">I", self.result.ram, a)[0] for a in (0x640, 0x644)]
+        self.assertEqual([w & 0xFFFF for w in words], [0x886A, 0x886F])
+
+    def test_the_relocated_code_ends_below_the_memory_the_prom_already_owned(self):
+        self.assertLess(R.RAM_PHYS + self.lay.code_end, 0x08740000)
+
+
 if __name__ == "__main__":
     unittest.main()

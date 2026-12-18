@@ -7,6 +7,13 @@ run = "tools/bootcheck/boot octane2-vga-setup"
 [install]
 keys = 0
 
+# the PROM reinitialises the blank NVRAM before it hands over (a bench stage had written an empty store)
+[[marker]]
+re = 'NVRAM checksum is incorrect: reinitializing\.'
+
+[[marker]]
+re = 'entered from the PROM: layer [0-9]+ bytes, RAM 256 MiB from its bank descriptors'
+
 [[marker]]
 re = 'board Octane \(IP30\), CPU R12000, RAM 255 MiB'
 

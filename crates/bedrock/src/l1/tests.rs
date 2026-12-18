@@ -297,3 +297,16 @@ fn text_with_no_stop_code_shows_its_first_24_printable_characters_and_a_silent_l
     let mut w = Wire::new(|_, _| None);
     assert_eq!(show_stop(&mut w, b"x"), Err(Error::Timeout));
 }
+
+#[test]
+fn the_brick_letter_names_the_ip53_machine() {
+    use std::format;
+    let name = |r| format!("{}", Ip53Board(r));
+    // the Origin 350 and the Onyx 350 both answer 7 on the model, so the name does not pick one
+    assert_eq!(name(Ok(b'7')), "IP53 (Origin 350 or Onyx 350)");
+    assert_eq!(name(Ok(b'8')), "IP53 (Onyx 350)");
+    assert_eq!(name(Ok(b'9')), "IP53 (Tezro)");
+    assert_eq!(name(Ok(b'Q')), "IP53 (Tezro rack)");
+    assert_eq!(name(Ok(b'4')), "IP53 (brick type 0x34 has no machine name here)");
+    assert_eq!(name(Err(Error::Timeout)), "IP53 (brick type unknown: the L1 did not answer)");
+}

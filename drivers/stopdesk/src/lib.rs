@@ -36,7 +36,7 @@ extern "C" {
 
 const PATCOPY: u32 = 0x00F0_0021;
 const VK_CONTROL: i32 = 0x11;
-/// The display driver's test escape (`gdi-core`'s `ESC_CUT`); only `odsy-cut.dll` answers it.
+/// The display driver's test escape (`gdi-core`'s `ESC_CUT`); only `odsy-cut.dll` and `mgras-cut.dll` answer it.
 const ESC_CUT: i32 = 0x1F04;
 const SE_SHUTDOWN_PRIVILEGE: u32 = 19;
 const OPTION_SHUTDOWN_SYSTEM: u32 = 6;

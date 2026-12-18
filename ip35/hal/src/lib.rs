@@ -24,6 +24,7 @@ pub mod init;
 pub mod smp;
 pub mod graphics;
 pub mod isa;
+pub mod vga;
 pub mod stage_nodes;
 
 #[cfg(target_os = "none")]

@@ -22,8 +22,11 @@ flash, two 8 MiB positions behind the Bedrock's boot space; the shim uses positi
 - `reflash`, `flashcommit`, `flashrestore`: the same three steps for a whole code-area image, up to the 2 MiB the flasher uses (32 sectors). The volume header
   carries the image as `flash` (its exact length is the byte-sum range) and `prev0`, a file of 2 MiB. `reflash` saves the current code area to `prev0` and
   reads it back, writes the image (sector 0 last, a sector erased only when it must be, the node's own configuration record kept) and resets with the mode
-  word still big-endian; `flashcommit` clears bit 15 and the credit, program-only; `flashrestore` writes `prev0` back from any state. A full image replaces the
+  word still big-endian; `flashcommit` clears bit 15 and the credit, program-only; `reflashcommit` does both in one run with one reset at the end (an image with
+  no big-endian half cannot be reset into between them; `origin300-le-prom-start`); `flashrestore` writes `prev0` back from any state. A full image replaces the
   stub, the record and layer in the tail and the stock copy there, so the dual-order image has to carry its own.
+
+Every mode that writes the flash first sends the other processors, which idle in the stock PROM's wait loop inside the sector it erases, to a spin loop in RAM through the PROM's launch routine (the call IRIX makes to start a processor, chips `platforms/ip35/prom-restart-blocks.md`), and waits until each has said it arrived.
 
 The reset is the stock PROM's own restart: reset enable 1, then a local and port reset (`6`) at the network interface (chips `platforms/ip35`).
 

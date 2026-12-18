@@ -53,6 +53,27 @@ class Ip30CommandTests(unittest.TestCase):
             self.command({"DEVARC_IP30_PFLASH": "1"}, size=run_qemu.IP30_PDS_START + 1)
         self.command({"DEVARC_IP30_PFLASH": "1"}, size=run_qemu.IP30_PDS_START)
 
+    def test_a_proms_flash_with_a_blank_pds_block_is_bound_whole(self):
+        # the PROM route's image (ip30/prom/tools/mkflash.py) is already 1 MiB, with the last 64 KiB erased
+        image = b"\x5a" * run_qemu.IP30_PDS_START + b"\xff" * (run_qemu.IP30_FLASH_BYTES - run_qemu.IP30_PDS_START)
+        with tempfile.TemporaryDirectory() as d, mock.patch.dict(os.environ, {"DEVARC_IP30_PFLASH": "1", "DEVARC_IP30_PDS": "SystemPartition=x"}, clear=True):
+            flash = pathlib.Path(d, "prom.bin")
+            flash.write_bytes(image)
+            run_qemu.ip30_command("qemu", str(flash), d)
+            raw = pathlib.Path(d, "flash.raw").read_bytes()
+        self.assertEqual(len(raw), run_qemu.IP30_FLASH_BYTES)
+        self.assertEqual(raw[: run_qemu.IP30_PDS_START], image[: run_qemu.IP30_PDS_START])
+        self.assertEqual(raw[run_qemu.IP30_PDS_START : run_qemu.IP30_PDS_START + 4], b"FPDS")
+
+    def test_a_flash_with_data_in_the_pds_block_is_refused(self):
+        image = bytearray(b"\xff" * run_qemu.IP30_FLASH_BYTES)
+        image[run_qemu.IP30_PDS_START + 5] = 0
+        with tempfile.TemporaryDirectory() as d, mock.patch.dict(os.environ, {"DEVARC_IP30_PFLASH": "1"}, clear=True):
+            flash = pathlib.Path(d, "prom.bin")
+            flash.write_bytes(bytes(image))
+            with self.assertRaises(SystemExit):
+                run_qemu.ip30_command("qemu", str(flash), d)
+
     def test_seeded_pds_variables_make_a_block_the_stage_and_hal_accept(self):
         var = "SystemPartition=scsi(0)disk(1)rdisk(0)partition(1)"
         _, raw, _ = self.command({"DEVARC_IP30_PFLASH": "1", "DEVARC_IP30_PDS": var + ";OSLoadOptions=x"})

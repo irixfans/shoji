@@ -32,6 +32,21 @@ class Config(unittest.TestCase):
         self.assertFalse(c["headless"])
         self.assertEqual(c["scsi"]["2"]["path"], "/d/big.img")
 
+    def test_an_impact_board_is_the_graphics_table_with_the_resolution_left_to_the_guest(self):
+        for board in ("solidimpact", "highimpact", "maximpact"):
+            c = config(DEVARC_GRAPHICS=board)
+            self.assertEqual(c["graphics"], {"board": board})
+            # iris refuses a resolution preset on any board but Newport
+            self.assertNotIn("resolution", c["graphics"])
+
+    def test_a_disk_on_the_second_scsi_port_is_controller_1_id_2_and_copy_on_write(self):
+        c = config(DEVARC_DISK="/d/big.img", DEVARC_DISK_PORT1="/d/port1.raw")
+        self.assertEqual(c["scsi"]["18"], {"path": "/d/port1.raw", "overlay": True})
+        self.assertEqual(c["scsi"]["2"]["path"], "/d/big.img")
+
+    def test_no_second_port_disk_means_no_second_port_table(self):
+        self.assertNotIn("18", config(DEVARC_DISK="/d/big.img")["scsi"])
+
     def test_channel_a_is_served_on_its_own_socket_beside_the_console(self):
         c = config(DEVARC_SERIAL_A="/w/a.sock")
         self.assertEqual((c["serial_socket_a"], c["serial_socket_b"]), ("/w/a.sock", "/w/ser"))
@@ -48,6 +63,18 @@ class Config(unittest.TestCase):
             run_iris.write_le_eerom(f"{d}/e")
             b = pathlib.Path(d, "e").read_bytes()
         self.assertEqual((len(b), b[:2], set(b[2:])), (256, b"\xfb\xff", {0xFF}))
+
+
+    def test_the_eerom_word_and_the_battery_ram_file_are_the_runs_to_choose(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            run_iris.write_le_eerom(f"{d}/e", 0x7FFF)
+            self.assertEqual(pathlib.Path(d, "e").read_bytes()[:4], b"\x7f\xff\xff\xff")
+
+    def test_an_irix_disk_is_the_copy_on_write_disk_at_scsi_id_1_beside_the_nt_disk_at_2(self):
+        c = config(DEVARC_LE_FLASH="/f/flash.bin", DEVARC_DISK="/d/big.img", DEVARC_IRIX_DISK="/i/indy.chd")
+        self.assertEqual(c["scsi"]["1"], {"path": "/i/indy.chd", "overlay": True})
+        self.assertEqual(c["scsi"]["2"]["path"], "/d/big.img")
 
 
 class Argv(unittest.TestCase):

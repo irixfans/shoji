@@ -3,5 +3,66 @@
 version = 4
 
 [[package]]
+name = "cmd-core"
+version = "0.0.0"
+dependencies = [
+ "mmio",
+]
+
+[[package]]
+name = "file-core"
+version = "0.0.0"
+
+[[package]]
+name = "gdi-core"
+version = "0.0.0"
+dependencies = [
+ "mmio",
+]
+
+[[package]]
+name = "hal-display"
+version = "0.0.0"
+
+[[package]]
 name = "ip30prom"
 version = "0.0.0"
+dependencies = [
+ "mmio",
+ "odsy",
+]
+
+[[package]]
+name = "mips-cpu"
+version = "0.0.0"
+
+[[package]]
+name = "mmio"
+version = "0.0.0"
+dependencies = [
+ "mips-cpu",
+]
+
+[[package]]
+name = "odsy"
+version = "0.0.0"
+dependencies = [
+ "cmd-core",
+ "file-core",
+ "gdi-core",
+ "hal-display",
+ "mmio",
+ "odsy-defs",
+ "shadow-refresh",
+]
+
+[[package]]
+name = "odsy-defs"
+version = "0.0.0"
+
+[[package]]
+name = "shadow-refresh"
+version = "0.0.0"
+dependencies = [
+ "gdi-core",
+]

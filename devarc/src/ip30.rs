@@ -881,8 +881,36 @@ fn count_hz() -> u32 {
 #[cfg(feature = "vpro")]
 const VPRO_WIDGET_PHYS: u64 = 0x1b00_0000;
 
+/// Chained, the PROM started the board (ip30/prom, feature `vpro`): the lane rule that reads its identity and the start-up probe word a
+/// start leaves are all this checks, and it writes nothing.
+#[cfg(all(feature = "vpro", feature = "chain"))]
+fn start_vpro() -> Option<odsy::display::Config> {
+    use odsy::{probe, Window};
+    let lane = match probe::probe_lane(&mut mmio::Mmio, VPRO_WIDGET_PHYS) {
+        Ok(l) => l,
+        Err(e) => {
+            arcfw::p!("VPro: no board at widget 11 ({:?})\n", e);
+            return None;
+        }
+    };
+    let win = Window { base: VPRO_WIDGET_PHYS, lane };
+    let b = match probe::probe(&mut mmio::Mmio, &win) {
+        Ok(b) => b,
+        Err(e) => {
+            arcfw::p!("VPro: no board at widget 11 ({:?})\n", e);
+            return None;
+        }
+    };
+    if !probe::microcode_ready(&mut mmio::Mmio, &win) {
+        pr("VPro: the PROM did not start the board; no console\n");
+        return None;
+    }
+    arcfw::p!("VPro: rev {}, {} MB, lane {:?}; started by the PROM\n", b.revision, b.memory_mb, lane);
+    Some(odsy::display::Config::new(11, lane))
+}
+
 /// The start-up a boot PROM gives a graphics console, so the driver inherits a board that has a command FIFO and a scan-out.
-#[cfg(feature = "vpro")]
+#[cfg(all(feature = "vpro", not(feature = "chain")))]
 fn start_vpro() -> Option<odsy::display::Config> {
     use mmio::Mmio;
     use odsy::{probe, startup, Window};

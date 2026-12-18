@@ -13,3 +13,10 @@ name = "sccser"
 start = 1
 type = 1
 group = "Base"
+
+# inf/poweroff.inf ran from cmdlines.txt
+[[value]]
+hive = "software"
+key = "\\Microsoft\\Windows NT\\CurrentVersion\\Winlogon"
+name = "PowerdownAfterShutdown"
+expect = "1"

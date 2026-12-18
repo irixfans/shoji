@@ -23,7 +23,7 @@ scratch directory and `NT_KITS` the mirror:
 ```sh
 tools/toolchain/ctr $W sh /src/ip27/test.sh          # host unit tests
 tools/toolchain/ctr $W sh /src/ip27/build.sh hal     # $W/out/hal/hal.dll
-tools/toolchain/ctr $W python3 -I /src/tools/toolchain/check-hal.py /w/out/hal/hal.dll /w/nt4/MIPS
+tools/toolchain/ctr $W python3 -I /src/tools/toolchain/check-hal.py /w/out/hal/hal.dll /w/nt4/MIPS /src/ip27/hal-debug-strings.txt
 ```
 
 ## What it covers

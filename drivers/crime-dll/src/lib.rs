@@ -8,7 +8,7 @@ use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr::null_mut;
 
-use crime::gdi::{Accel, Gdi, MirrorMem, RegsReply, TileMem, IOCTL_FLUSH, IOCTL_REGS, RE_BASE};
+use crime::gdi::{Accel, Gdi, MirrorMem, PointerPlace, PointerShape, RegsReply, TileMem, IOCTL_FLUSH, IOCTL_POINTER_PLACE, IOCTL_POINTER_SHAPE, IOCTL_REGS, RE_BASE};
 #[cfg(feature = "test-hooks")]
 use crime::gdi::IOCTL_PROBE;
 use crime::nt_io::{Pool, Window};
@@ -38,6 +38,18 @@ impl TileMem for Mem {
         let mut range = [off as u32, len as u32];
         let mut ret = 0u32;
         unsafe { d::EngDeviceIoControl(self.hdriver, IOCTL_FLUSH, range.as_mut_ptr().cast(), 8, null_mut(), 0, &mut ret) };
+    }
+
+    fn pointer_shape(&mut self, glyph: &[u32; gbe::cursor::GLYPH_WORDS], pos: Option<u32>) -> bool {
+        let mut req = PointerShape { place: PointerPlace::new(pos), glyph: *glyph };
+        let mut ret = 0u32;
+        unsafe { d::EngDeviceIoControl(self.hdriver, IOCTL_POINTER_SHAPE, (&mut req as *mut PointerShape).cast(), size_of::<PointerShape>() as u32, null_mut(), 0, &mut ret) == 0 }
+    }
+
+    fn pointer_place(&mut self, pos: Option<u32>) {
+        let mut req = PointerPlace::new(pos);
+        let mut ret = 0u32;
+        unsafe { d::EngDeviceIoControl(self.hdriver, IOCTL_POINTER_PLACE, (&mut req as *mut PointerPlace).cast(), size_of::<PointerPlace>() as u32, null_mut(), 0, &mut ret) };
     }
 
     #[cfg(feature = "test-hooks")]

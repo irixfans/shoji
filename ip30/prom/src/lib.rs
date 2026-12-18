@@ -19,6 +19,8 @@ pub mod handover;
 pub mod nvram;
 #[cfg(all(feature = "nt-handover", target_endian = "little"))]
 pub mod le;
+#[cfg(all(feature = "vpro", target_endian = "little"))]
+pub mod v12;
 
 // SGI's functions, rebuilt as the big-endian sequences they are: the little-endian image has none of them yet (README.md).
 #[cfg(target_endian = "big")]

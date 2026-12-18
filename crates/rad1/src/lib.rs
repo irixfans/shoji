@@ -1,7 +1,7 @@
 //! The RAD1 audio ASIC (PCI `10a9:0005`), from the chips register contract for `rad1` and the Linux and BSD facts it cites
 //! (see the README for what each settles). [`Chip`] is the part of the board a wave driver needs: start-up for board 12 (the
 //! Octane's), board 7 (the Origin 2000's MediaIO) and board 13 (the PCI Digital Audio Board, which has no analog part, so its AES3
-//! output is the one that plays), the output ring, a clock generator and the engine's position. [`Player`] is the queue of buffers a
+//! output plays and its AES3 input records), the output and input rings, a clock generator and the engine's position. [`Player`] is the queue of buffers a
 //! wave driver feeds the ring with. The chip raises no interrupt, so both are driven from a timer.
 #![no_std]
 
@@ -28,8 +28,8 @@ pub const BAR0_BYTES: u32 = 0x2000;
 /// length or more would leave no refill late enough to pass the write point and still be counted.
 pub const RING_FRAMES: u32 = 8192;
 pub const RING_BYTES: usize = RING_FRAMES as usize * 8;
-/// The analog input ring, after the output ring: 512 frames, the 4 KiB the engine is programmed with (the QEMU model refuses any other
-/// size for the Octane's input). It holds 11.6 ms at 44.1 kHz, which the 10 ms timer must keep up with.
+/// The input ring (the analog input, or the AES3 input on board 13), after the output ring: 512 frames, the 4 KiB the engine is
+/// programmed with (the QEMU model refuses any other size for the Octane's input). It holds 11.6 ms at 44.1 kHz, which the 10 ms timer must keep up with.
 pub const IN_RING_FRAMES: u32 = 512;
 pub const IN_RING_BYTES: usize = IN_RING_FRAMES as usize * 8;
 const IN_AT: usize = RING_BYTES;
@@ -45,6 +45,7 @@ pub const START_RATE: u32 = 44100;
 pub const RATE_MAX: u32 = 48000;
 
 mod reg {
+    pub const POS_AES_IN_A: u64 = 0x0c;
     pub const POS_ANALOG_IN_A: u64 = 0x14;
     pub const POS_AES_OUT_A: u64 = 0x24;
     pub const POS_ANALOG_OUT_A: u64 = 0x2c;
@@ -72,6 +73,11 @@ mod reg {
     pub const CONFIG_BC: u64 = 0xbc;
     /// Descriptor RAM entry 0, the analog input's link.
     pub const DESC_ENTRY_0: u64 = 0x400;
+    /// Descriptor RAM entry 2, the AES3 input's link.
+    pub const DESC_ENTRY_2: u64 = 0x418;
+    pub const WORK_AES_IN_LO: u64 = 0x4c8;
+    pub const WORK_AES_IN_CTRL: u64 = 0x4cc;
+    pub const WORK_AES_IN_HI: u64 = 0x50c;
     pub const WORK_ANALOG_IN_LO: u64 = 0x4d0;
     pub const WORK_ANALOG_IN_CTRL: u64 = 0x4d4;
     pub const WORK_ANALOG_IN_HI: u64 = 0x510;
@@ -126,6 +132,25 @@ const AES_OUT: Out = Out {
     work: (reg::WORK_AES_OUT_LO, reg::WORK_AES_OUT_CTRL, reg::WORK_AES_OUT_HI), entry: reg::DESC_ENTRY_3,
 };
 
+/// The input channel a board records through, as `Out` is for output: the analog input where there is one, else the AES3 input.
+struct In {
+    tag: u32,
+    ctrl: u64,
+    pos: u64,
+    work: (u64, u64, u64),
+    entry: u64,
+}
+
+const ANALOG_IN: In = In {
+    tag: 0, ctrl: reg::ANALOG_IN_CTRL, pos: reg::POS_ANALOG_IN_A,
+    work: (reg::WORK_ANALOG_IN_LO, reg::WORK_ANALOG_IN_CTRL, reg::WORK_ANALOG_IN_HI), entry: reg::DESC_ENTRY_0,
+};
+
+const AES_IN: In = In {
+    tag: 2, ctrl: reg::AES_IN_CTRL, pos: reg::POS_AES_IN_A,
+    work: (reg::WORK_AES_IN_LO, reg::WORK_AES_IN_CTRL, reg::WORK_AES_IN_HI), entry: reg::DESC_ENTRY_2,
+};
+
 /// What the chip code needs beyond register access.
 pub trait Bus: Io {
     fn stall_us(&mut self, us: u32);
@@ -165,7 +190,7 @@ impl Board {
         }
     }
 
-    /// The `WAVEOUTCAPS` format bits for the rates `rate_ok` accepts: 11.025, 22.05 and 44.1 kHz groups, or 44.1 kHz alone.
+    /// The `WAVEOUTCAPS` and `WAVEINCAPS` format bits for the rates `rate_ok` accepts: 11.025, 22.05 and 44.1 kHz groups, or 44.1 kHz alone.
     pub fn caps_formats(self) -> u32 {
         if self == Board::Pci { 0xf00 } else { 0xfff }
     }
@@ -192,10 +217,11 @@ pub struct Chip<B: Bus> {
     dma: Dma,
     lanes: Lanes,
     out: &'static Out,
+    inp: &'static In,
     /// The position counter at the last look, and the frames counted since `begin`.
     last: u32,
     total: u64,
-    /// The same for the analog input, since `begin_in`.
+    /// The same for the input, since `begin_in`.
     in_last: u32,
     in_total: u64,
 }
@@ -221,8 +247,8 @@ pub fn rate_words(hz: u32, gen: u32) -> Option<(u32, u32)> {
 
 impl<B: Bus> Chip<B> {
     pub fn new(io: B, board: Board, dma: Dma) -> Self {
-        let out = if board.has_analog() { &ANALOG_OUT } else { &AES_OUT };
-        Chip { io, board, dma, lanes: Lanes::Native, out, last: 0, total: 0, in_last: 0, in_total: 0 }
+        let (out, inp) = if board.has_analog() { (&ANALOG_OUT, &ANALOG_IN) } else { (&AES_OUT, &AES_IN) };
+        Chip { io, board, dma, lanes: Lanes::Native, out, inp, last: 0, total: 0, in_last: 0, in_total: 0 }
     }
 
     pub fn bus(&mut self) -> &mut B {
@@ -392,35 +418,39 @@ impl<B: Bus> Chip<B> {
         self.rd(self.out.ctrl);
     }
 
-    /// Whether the board has an analog input to record from (the PCI board has none).
-    pub fn has_input(&self) -> bool {
-        self.board.has_analog()
-    }
-
-    /// The analog input's control word with its enable clear: the start-up value, which carries bits the driver never changes.
+    /// The input's control word with its enable clear: the start-up value, which carries bits the driver never changes.
     fn in_idle(&self) -> u32 {
-        if self.board == Board::Octane { 0x0300_0000 } else { 0x0500_0000 }
+        match self.board {
+            Board::Octane => 0x0300_0000,
+            Board::MediaIo => 0x0500_0000,
+            Board::Pci => 0x10,
+        }
     }
 
     fn in_position(&mut self) -> u32 {
-        self.rd(reg::POS_ANALOG_IN_A) >> 18
+        self.rd(self.inp.pos) >> 18
     }
 
-    /// Points the analog input at its ring and starts it. The frame count starts at zero with the ring's first frame.
+    /// Makes the input record at `hz`. The analog input follows the output's clock generator; the AES3 input follows its source, which the
+    /// driver cannot read (the received-rate code is in the status ring, never started), so it takes the one rate the model's source runs at.
+    pub fn set_in_rate(&mut self, hz: u32) -> bool {
+        self.board.rate_ok(hz) && (!self.board.has_analog() || self.set_rate(hz))
+    }
+
+    /// Points the input at its ring and starts it. The frame count starts at zero with the ring's first frame.
     pub fn begin_in(&mut self) {
         self.in_last = self.in_position();
         self.in_total = 0;
-        let ctrl = desc_ctrl(0, IN_RING_BYTES as u32);
+        let ctrl = desc_ctrl(self.inp.tag, IN_RING_BYTES as u32);
         let bus = self.dma.bus + IN_AT as u32;
-        for (lo, hi, c) in [
-            (reg::WORK_ANALOG_IN_LO, reg::WORK_ANALOG_IN_HI, reg::WORK_ANALOG_IN_CTRL),
-            (reg::DESC_ENTRY_0, reg::DESC_ENTRY_0 + 4, reg::DESC_ENTRY_0 + 8),
-        ] {
+        let (lo, c, hi) = self.inp.work;
+        let entry = self.inp.entry;
+        for (lo, hi, c) in [(lo, hi, c), (entry, entry + 4, entry + 8)] {
             self.wr(lo, bus);
             self.wr(hi, 0);
             self.wr(c, ctrl);
         }
-        self.wr(reg::ANALOG_IN_CTRL, self.in_idle() | 1);
+        self.wr(self.inp.ctrl, self.in_idle() | 1);
         for _ in 0..50 {
             self.io.stall_us(10);
             if self.in_position() != self.in_last {
@@ -430,8 +460,8 @@ impl<B: Bus> Chip<B> {
     }
 
     pub fn end_in(&mut self) {
-        self.wr(reg::ANALOG_IN_CTRL, self.in_idle());
-        self.rd(reg::ANALOG_IN_CTRL);
+        self.wr(self.inp.ctrl, self.in_idle());
+        self.rd(self.inp.ctrl);
     }
 
     /// Frames the engine has stored since `begin_in`: the 14-bit counter unwrapped, so it must be read at least every 16384 frames.

@@ -42,7 +42,7 @@ re = 'ioc3ser: loopback at 115200 bytes ok 00000100'
 re = "ioc3ser: COM1 is the IOC3's port B"
 
 [[marker]]
-re = 'usbohci: controller at bus address 10100000'
+re = 'usbohci: bus address 10100000'
 
 [[marker]]
 re = 'usbohci: root hub ports 00000002'

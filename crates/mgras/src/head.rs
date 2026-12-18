@@ -6,11 +6,13 @@ use mmio::{Io, Lane};
 use crate::fifo::Fifo;
 use crate::layout::Host;
 use crate::packet::{fill, Block, Op};
+use crate::takeback::{take_back, TakeBack};
 
 pub struct TextHead<B: Io + Stall> {
     bus: B,
     fifo: Fifo,
     acct: Accounting,
+    takeback: Option<TakeBack>,
     size: (u32, u32),
     back: u32,
     fore: u32,
@@ -28,12 +30,23 @@ impl<B: Io + Stall> TextHead<B> {
     }
 
     pub fn for_host(bus: B, host: Host, base: u64, lane: Lane, width: u32, height: u32) -> Self {
-        TextHead { bus, fifo: Fifo::for_host(host, base, lane), acct: Accounting::new(), size: (width, height), back: 0, fore: 0 }
+        TextHead { bus, fifo: Fifo::for_host(host, base, lane), acct: Accounting::new(), takeback: None, size: (width, height), back: 0, fore: 0 }
+    }
+
+    /// Lets [`Head::driver_ran`] reset the board's link and start it again.
+    pub fn with_takeback(mut self, plan: TakeBack) -> Self {
+        self.takeback = Some(plan);
+        self
     }
 
     #[cfg(test)]
     pub(crate) fn bus(&self) -> &B {
         &self.bus
+    }
+
+    #[cfg(test)]
+    pub(crate) fn bus_mut(&mut self) -> &mut B {
+        &mut self.bus
     }
 
     fn block(&mut self, x: u32, y: u32, w: u32, h: u32, color: u32) -> Result<(), Fault> {
@@ -79,5 +92,13 @@ impl<B: Io + Stall> Head for TextHead<B> {
 
     fn copy_up(&mut self, _y: u32, _w: u32, _h: u32, _by: u32) -> Result<bool, Fault> {
         Ok(false)
+    }
+
+    /// A driver may have stopped inside a command, and what the board does with one is unknown, so reset its link and start it again
+    /// (as IRIX's panic path does) rather than pad.
+    fn driver_ran(&mut self) {
+        let Some(plan) = self.takeback else { return };
+        // a board that fails to come back is dead for every later draw, as one that stops draining is
+        let _ = take_back(&mut self.bus, &self.fifo, &plan, &mut self.acct);
     }
 }

@@ -1,32 +1,68 @@
 #!/usr/bin/env python3
-"""usage: ispdisk OUT.raw   Writes a 16 MiB MBR disk with one FAT16 partition (volume FUELISP) holding FUELINTX.TXT, for NT to list from a disk behind a
-PCI option card. Needs mtools (the toolchain image has it). The disk signature differs from the Setup disk's, so NT takes both disks."""
+"""usage: ispdisk OUT.raw [--label L] [--file NAME] [--bytes N] [--signature HEX] [--logical] [--copy PATH]   Writes a 16 MiB MBR disk with one FAT16 partition (default
+volume FUELISP) holding one file, for NT to list from a disk behind a second SCSI controller or a PCI option card. With --logical the volume is a logical drive
+in an extended partition: NT gives every disk's first primary partition its letter before any logical drive's, so the disk takes no letter ahead of the system
+volume's. The file is a line of text, or with --bytes
+N that many bytes from a fixed generator (--copy writes the same bytes to PATH, for the host to compare with what NT copied). Needs mtools (the toolchain image
+has it). The disk signature differs from the Setup disk's, so NT takes both disks."""
+import argparse
+import hashlib
 import pathlib
 import struct
 import subprocess
-import sys
 import tempfile
 
 SECTORS = 32768
 START = 32
 
 
-def build(out: pathlib.Path) -> None:
-    n = SECTORS - START
+def pattern(n: int) -> bytes:
+    """n bytes, every 32-byte block of them different (a SHA-256 chain), so a dropped, repeated or misplaced block shows."""
+    out, h = bytearray(), b"ip22 scsi port 1"
+    while len(out) < n:
+        h = hashlib.sha256(h).digest()
+        out += h
+    return bytes(out[:n])
+
+
+def build(out: pathlib.Path, label: str = "FUELISP", name: str = "FUELINTX.TXT", data: bytes = b"fuel head E option card\r\n", signature: int = 0x31534946, logical: bool = False) -> None:
+    # the extended partition's own table (EBR) takes its first sector, then a gap of START sectors before the volume
+    first = START + START if logical else START
+    n = SECTORS - first
     with tempfile.TemporaryDirectory() as tmp:
         part = pathlib.Path(tmp) / "p.img"
-        marker = pathlib.Path(tmp) / "m.txt"
+        marker = pathlib.Path(tmp) / "m.bin"
         part.write_bytes(bytes(n * 512))
-        marker.write_text("fuel head E option card\r\n")
+        marker.write_bytes(data)
         env = {"MTOOLS_SKIP_CHECK": "1", "PATH": "/usr/bin:/bin"}
-        subprocess.run(["mformat", "-i", str(part), "-T", str(n), "-h", "4", "-s", "32", "-c", "4", "-v", "FUELISP", "::"], check=True, env=env)
-        subprocess.run(["mcopy", "-i", str(part), str(marker), "::/FUELINTX.TXT"], check=True, env=env)
+        subprocess.run(["mformat", "-i", str(part), "-T", str(n), "-h", "4", "-s", "32", "-c", "4", "-v", label, "::"], check=True, env=env)
+        subprocess.run(["mcopy", "-i", str(part), str(marker), f"::/{name}"], check=True, env=env)
         mbr = bytearray(512)
-        mbr[0x1B8:0x1BC] = struct.pack("<I", 0x31534946)
-        mbr[446:462] = struct.pack("<B3sB3sII", 0, b"\xfe\xff\xff", 0x06, b"\xfe\xff\xff", START, n)
+        mbr[0x1B8:0x1BC] = struct.pack("<I", signature)
+        if logical:
+            mbr[446:462] = struct.pack("<B3sB3sII", 0, b"\xfe\xff\xff", 0x05, b"\xfe\xff\xff", START, SECTORS - START)
+            ebr = bytearray(512)
+            ebr[446:462] = struct.pack("<B3sB3sII", 0, b"\xfe\xff\xff", 0x06, b"\xfe\xff\xff", START, n)
+            ebr[510:512] = b"\x55\xaa"
+            body = bytes(ebr) + bytes((START - 1) * 512)
+        else:
+            mbr[446:462] = struct.pack("<B3sB3sII", 0, b"\xfe\xff\xff", 0x06, b"\xfe\xff\xff", START, n)
+            body = b""
         mbr[510:512] = b"\x55\xaa"
-        out.write_bytes(bytes(mbr) + bytes((START - 1) * 512) + part.read_bytes())
+        out.write_bytes(bytes(mbr) + bytes((START - 1) * 512) + body + part.read_bytes())
 
 
 if __name__ == "__main__":
-    build(pathlib.Path(sys.argv[1]))
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("out", type=pathlib.Path)
+    ap.add_argument("--label", default="FUELISP")
+    ap.add_argument("--file", default="FUELINTX.TXT")
+    ap.add_argument("--bytes", type=int, default=0)
+    ap.add_argument("--signature", type=lambda s: int(s, 16), default=0x31534946)
+    ap.add_argument("--logical", action="store_true")
+    ap.add_argument("--copy", type=pathlib.Path)
+    a = ap.parse_args()
+    data = pattern(a.bytes) if a.bytes else b"fuel head E option card\r\n"
+    build(a.out, a.label, a.file, data, a.signature, a.logical)
+    if a.copy:
+        a.copy.write_bytes(data)

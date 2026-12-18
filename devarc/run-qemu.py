@@ -27,7 +27,7 @@ bound as the node's writable pflash (programs persist across the guest's resets,
 L1's, carries the PROM's menu. The IOC3's port A, the second line, is where the little-endian stage talks; both go to SERIAL.LOG.
 With DEVARC_STAGE_INPUT=1 that second line is a socket too, so a prelude step `stage:TEXT` types TEXT and Enter to the stage.
 DEVARC_MACHINE names another IP35 machine (`fuel,topology=fuel,nodes=1`); DEVARC_NVRAM=DIR adds the nvram0 and nvram0-clock stores
-that `qemu-sgi-machine-init` made in DIR, which the IO9 machines need, and the flash is then bound as a block node.
+that `qemu-sgi-machine-init` made in DIR, which the IO9 machines need, and the flash is then bound as a block node; with DEVARC_NVRAM_KEEP=1 the run's copies go back to DIR when QEMU has stopped.
 
 On the o2 board, DEVARC_O2_BYTE_ORDER=big starts the CPU big-endian instead (the module's mode PROM would; see o2_byte_order), and
 DEVARC_PRELUDE drives the PROM's menu as above.
@@ -128,8 +128,9 @@ def ip30_command(qemu, flash, d, cpu=None):
         cmd += ["-smp", os.environ.get("DEVARC_SMP", "1")]
     if os.environ.get("DEVARC_IP30_PFLASH"):
         image = pathlib.Path(flash).read_bytes()
-        if len(image) > IP30_PDS_START:
-            raise SystemExit(f"run-qemu: the stage is {len(image)} bytes; the flash PDS block starts at {IP30_PDS_START}")
+        # a stage ends below the PDS block; the PROM route's image is the whole part, its block erased
+        if len(image) > IP30_FLASH_BYTES or image[IP30_PDS_START:].strip(b"\xff"):
+            raise SystemExit(f"run-qemu: the image is {len(image)} bytes and holds data in the flash PDS block, which starts at {IP30_PDS_START}")
         image = image.ljust(IP30_FLASH_BYTES, b"\xff")
         if os.environ.get("DEVARC_IP30_PDS"):
             block = ip30_pds_block(os.environ["DEVARC_IP30_PDS"].split(";"))
@@ -580,6 +581,10 @@ def main():
                     pass
             p.kill()
             p.wait()
+            if os.environ.get("DEVARC_NVRAM_KEEP") and os.environ.get("DEVARC_NVRAM"):
+                # the run's own copies of the Timekeeper stores go back, so the next run starts from what the PROM wrote
+                for name in ("nvram0", "nvram0-clock"):
+                    shutil.copyfile(f"{d}/{name}.raw", f"{os.environ['DEVARC_NVRAM']}/{name}.raw")
             if rec:
                 rec.encode()
 

@@ -8,7 +8,7 @@ use crate::nt::*;
 use bridge::pci::{self, IoPacker, MemPacker, SmallWindow, Windows};
 use crate::irq::MAX_CPUS;
 use crate::platform::Platform;
-use crate::{ate, bootvars, clock, console, dma, entry, graphics, irix, irq, isa, reset, rtc, smp};
+use crate::{ate, bootvars, clock, console, dma, entry, graphics, irix, irq, isa, reset, rtc, smp, vga};
 use arcfw::env::Env;
 use mips_cpu::wired;
 use core::ffi::c_void;
@@ -17,6 +17,7 @@ use hal_display::{font, loader, Console, Head};
 use mips_cpu::Cp0;
 use mmio::Mmio;
 use mmio::Io;
+use mmio::mapped::Mapped;
 
 const TRUE: u8 = 1;
 const FALSE: u8 = 0;
@@ -95,6 +96,9 @@ pub struct State {
     vpro: Option<odsy::display::Config>,
     /// The boot text on the VPro, when the loader gave a font.
     screen: Option<Console<'static, odsy::head::TextHead<Port>>>,
+    /// Without a VPro head: the loader's font, and the text screen on the PCI VGA card, found on first use.
+    vga_font: Option<font::Font<'static>>,
+    vga: Vga,
     /// False while a video driver has the display; the next text takes it back.
     hal_owns_display: bool,
     /// The first STOP text has been offered to the L1 display (once: a bug check prints several strings).
@@ -118,6 +122,44 @@ impl Io for Port {
 
 impl odsy::Stall for Port {
     fn stall_us(&mut self, _us: u32) {}
+}
+
+/// The legacy VGA ports and memory as `HalTranslateBusAddress` gives them for the console card: pointers into the head's wired window.
+struct Card {
+    ports: Mapped,
+    memory: Mapped,
+}
+
+impl Card {
+    fn new(ports: u32, memory: u32) -> Card {
+        Card { ports: Mapped(ports as *mut u8), memory: Mapped(memory as *mut u8) }
+    }
+}
+
+impl vga::Legacy for Card {
+    fn out(&mut self, port: u16, v: u8) {
+        self.ports.write8(u64::from(port) - u64::from(VGA_PORTS), v)
+    }
+    fn inp(&mut self, port: u16) -> u8 {
+        self.ports.read8(u64::from(port) - u64::from(VGA_PORTS))
+    }
+    fn poke(&mut self, off: u32, v: u8) {
+        self.memory.write8(u64::from(off), v)
+    }
+    fn peek(&mut self, off: u32) -> u8 {
+        self.memory.read8(u64::from(off))
+    }
+}
+
+/// The first legacy VGA port the HAL translates, and the first byte of the legacy VGA memory.
+const VGA_PORTS: u32 = 0x3c0;
+const VGA_MEMORY: u64 = 0xa_0000;
+
+/// The VGA text screen: not looked for until the HAL has its PCI windows, and not again once no card is there.
+enum Vga {
+    Unprobed,
+    Absent,
+    Ready(vga::Text<Card>),
 }
 
 /// The font's glyph rows: 4 KiB, which must not be built on the kernel stack.
@@ -307,6 +349,8 @@ pub unsafe extern "C" fn HalInitSystem(phase: u32, loader_block: *mut c_void) ->
     match init::phase0(&mut b, &mut Kern, &platform) {
         Err(e) => bug_check(e.code, e.a, e.b, 0, 0),
         Ok(ph) => {
+            let screen = open_screen(loader_block as u32, &ph.platform);
+            let vga_font = if screen.is_none() { oem_font(loader_block as u32) } else { None };
             *(&raw mut STATE) = Some(State {
                 platform: ph.platform,
                 windows: ph.windows,
@@ -343,7 +387,9 @@ pub unsafe extern "C" fn HalInitSystem(phase: u32, loader_block: *mut c_void) ->
                 reset_display: core::ptr::null_mut(),
                 stage_words: system_data(loader_block).and_then(bootvars::StageWords::from_resource_list),
                 vpro: display_config(loader_block as u32, &ph.platform),
-                screen: open_screen(loader_block as u32, &ph.platform),
+                screen,
+                vga_font,
+                vga: Vga::Unprobed,
                 hal_owns_display: true,
                 stop_on_l1: false,
             });
@@ -370,18 +416,23 @@ unsafe fn display_config(block: u32, platform: &Platform) -> Option<odsy::displa
     odsy::display::Config::parse_list(&cfg[..n]).and_then(|c| graphics::accept(platform, c))
 }
 
-/// The boot text head for that board, when the loader gave a font. The Bedrock's own widget is the VPro board's host
-/// when it restarts the board.
-unsafe fn open_screen(block: u32, platform: &Platform) -> Option<Console<'static, odsy::head::TextHead<Port>>> {
+/// The OEM font the loader left in memory, copied into the glyph rows.
+unsafe fn oem_font(block: u32) -> Option<font::Font<'static>> {
     let mem = |a: u32| *(a as *const u8);
     let at = loader::font_address(&mem, block);
     if at == 0 {
         return None;
     }
-    let d = display_config(block, platform)?;
     // the resource's own size field, capped
     let size = ((at + 2) as *const u32).read_unaligned().min(0x4000) as usize;
-    let font = font::Font::parse(core::slice::from_raw_parts(at as *const u8, size), &mut *(&raw mut GLYPHS))?;
+    font::Font::parse(core::slice::from_raw_parts(at as *const u8, size), &mut *(&raw mut GLYPHS))
+}
+
+/// The boot text head for that board, when the loader gave a font. The Bedrock's own widget is the VPro board's host
+/// when it restarts the board.
+unsafe fn open_screen(block: u32, platform: &Platform) -> Option<Console<'static, odsy::head::TextHead<Port>>> {
+    let d = display_config(block, platform)?;
+    let font = oem_font(block)?;
     let win = odsy::Window { base: u64::from(d.base), lane: d.lane };
     let head = odsy::head::TextHead::new(Port, odsy::fifo::Fifo::standard(win), d.width, d.height).with_takeback(win, u32::from(platform.bedrock_widget));
     Console::new(head, font, &mut *(&raw mut CELLS)).ok()
@@ -712,19 +763,28 @@ pub unsafe extern "C" fn HalReadDmaCounter(_adapter: *mut c_void) -> u32 {
 
 #[no_mangle]
 pub unsafe extern "C" fn HalTranslateBusAddress(interface: u32, bus_number: u32, addr: u64, space: *mut u32, out: *mut u64) -> u8 {
-    let s = st();
+    match translate_bus_address(st(), interface, bus_number, addr, &mut *space) {
+        Some(p) => {
+            *out = p;
+            TRUE
+        }
+        None => FALSE,
+    }
+}
+
+/// The pointer `HalTranslateBusAddress` gives for a bus address, and in `space` the address space it is in.
+unsafe fn translate_bus_address(s: &mut State, interface: u32, bus_number: u32, addr: u64, space: &mut u32) -> Option<u64> {
     let small = s.small;
     let (interface, bus_number) = match isa::route(interface, bus_number, addr, *space, || console_vga_bus(s)) {
         isa::Route::AsAsked => (interface, bus_number),
         isa::Route::Pci(bus) => (bridge::pci::PCI_BUS, bus),
-        isa::Route::Refuse => return FALSE,
+        isa::Route::Refuse => return None,
     };
     // the VPro's widget page is the HAL's second wired entry: a pointer into it, address space 1, as a PCI window gives
     if let (Some(v), Some(w), 0, 0) = (s.vpro.as_ref(), small, interface, bus_number) {
         if let Some(p) = wired::pointer(w.va + wired::PAIR, 0, u64::from(v.base), addr) {
             *space = 1;
-            *out = u64::from(p);
-            return TRUE;
+            return Some(u64::from(p));
         }
     }
     // the bus behind a bridge is reached through its head's windows: head 0's
@@ -733,8 +793,7 @@ pub unsafe extern "C" fn HalTranslateBusAddress(interface: u32, bus_number: u32,
     if let Some(g) = s.big.filter(|_| s.big_bus as u32 == bus_number && small.is_some()) {
         if let Some((p, sp)) = graphics::translate_big(&g, interface, addr, *space) {
             *space = sp;
-            *out = p;
-            return TRUE;
+            return Some(p);
         }
     }
     let r = at_high(|| match bus_number {
@@ -757,14 +816,9 @@ pub unsafe extern "C" fn HalTranslateBusAddress(interface: u32, bus_number: u32,
         _ => pci::translate(&mut Mmio, &mut s.windows, small, None, interface, bus_number, addr, *space),
     });
     trace!("HAL: translate if {} bus {} addr {:#x} space {} -> {:x?}\n", interface, bus_number, addr, *space, r);
-    match r {
-        Some((phys, sp)) => {
-            *space = sp;
-            *out = phys;
-            TRUE
-        }
-        None => FALSE,
-    }
+    let (phys, sp) = r?;
+    *space = sp;
+    Some(phys)
 }
 
 /// The first PCI bus holding a VGA controller: the head the console card is on.
@@ -1284,6 +1338,8 @@ pub unsafe extern "C" fn HalDisplayString(s: *const u8) {
                 let _ = c.reclaim();
             }
             c.write(cstr(s));
+        } else {
+            display_on_vga(state, cstr(s));
         }
         if let Some(u) = state.uart {
             console::put_str(&mut Mmio, u, cstr(s));
@@ -1296,12 +1352,53 @@ pub unsafe extern "C" fn HalDisplayString(s: *const u8) {
     }
 }
 
+/// The text on the PCI VGA card when no VPro head draws it: the card goes into text mode with the first string, and again at a bug check
+/// once a video driver has had it. A board with no VGA card, or no font from the loader, shows nothing.
+unsafe fn display_on_vga(state: &mut State, text: &[u8]) {
+    if state.vga_font.is_none() {
+        return;
+    }
+    if let Vga::Unprobed = state.vga {
+        // before the first translation the HAL has no windows to reach a card through
+        if state.small.is_none() {
+            return;
+        }
+        if console_vga_bus(state).is_none() {
+            state.vga = Vga::Absent;
+            return;
+        }
+        let (mut io, mut mem) = (1, 0);
+        let (Some(ports), Some(memory)) = (
+            translate_bus_address(state, bridge::pci::ISA, 0, u64::from(VGA_PORTS), &mut io),
+            translate_bus_address(state, bridge::pci::ISA, 0, VGA_MEMORY, &mut mem),
+        ) else {
+            return;
+        };
+        if let Some(font) = state.vga_font.as_ref() {
+            state.vga = Vga::Ready(vga::Text::new(Card::new(ports as u32, memory as u32), font));
+        }
+        state.hal_owns_display = true;
+    }
+    if let (Some(font), Vga::Ready(t)) = (state.vga_font.as_ref(), &mut state.vga) {
+        if !state.hal_owns_display {
+            // bench drivers print through HalDisplayString while Win32 starts; retaking the card then rewrites registers vga.sys is part way through
+            if !vga::is_stop_text(text) {
+                return;
+            }
+            state.hal_owns_display = true;
+            t.reclaim(font);
+        }
+        t.write(text);
+    }
+}
+
 #[no_mangle]
 pub unsafe extern "C" fn HalQueryDisplayParameters(w: *mut u32, h: *mut u32, col: *mut u32, row: *mut u32) {
     let _lock = DISPLAY_LOCK.enter(hal_display::lock::SPINS);
-    let (cols, rows, c, r) = match state_opt().and_then(|s| s.screen.as_ref()) {
-        Some(c) => (c.size().0, c.size().1, c.cursor().0, c.cursor().1),
-        None => (80, 25, 0, 0),
+    let (cols, rows, c, r) = match state_opt() {
+        Some(State { screen: Some(c), .. }) => (c.size().0, c.size().1, c.cursor().0, c.cursor().1),
+        Some(State { vga: Vga::Ready(t), .. }) => (t.size().0, t.size().1, t.cursor().0, t.cursor().1),
+        _ => (80, 25, 0, 0),
     };
     (*w, *h, *col, *row) = (cols, rows, c, r);
 }
@@ -1309,8 +1406,10 @@ pub unsafe extern "C" fn HalQueryDisplayParameters(w: *mut u32, h: *mut u32, col
 #[no_mangle]
 pub unsafe extern "C" fn HalSetDisplayParameters(column: u32, row: u32) {
     let _lock = DISPLAY_LOCK.enter(hal_display::lock::SPINS);
-    if let Some(c) = state_opt().and_then(|s| s.screen.as_mut()) {
-        c.set_cursor(column, row);
+    match state_opt() {
+        Some(State { screen: Some(c), .. }) => c.set_cursor(column, row),
+        Some(State { vga: Vga::Ready(t), .. }) => t.set_cursor(column, row),
+        _ => {}
     }
 }
 
@@ -1343,6 +1442,7 @@ pub unsafe extern "C" fn HalMakeBeep(_frequency: u32) -> u8 {
     FALSE
 }
 
+/// No x86 emulation: the VGA text screen programs the card's registers itself.
 #[no_mangle]
 pub unsafe extern "C" fn HalCallBios() -> u8 {
     FALSE

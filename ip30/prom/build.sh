@@ -29,13 +29,15 @@ if [ -z "${SHOJI_NATIVE:-}" ]; then
   CTR_MOUNTS="-v $out:$out" "$root/tools/toolchain/ctr" "$w" sh /src/ip30/prom/build.sh --order "$order" ${features:+--features "$features"} "$out"
   exit
 fi
-# The checkout is read-only in the image; cargo wants to write the lock file, so build a copy.
+# The checkout is read-only in the image; cargo wants to write the lock file, so build a copy. The V12's install (feature vpro) takes
+# the crates beside it, so the copy keeps the checkout's layout.
 tree=$out/tree
 rm -rf "$tree"
-mkdir -p "$tree"
-cp -r "$here"/. "$tree"/
-cp "$root/ip27/prom/targets/$target.json" "$tree/target.json"
-cd "$tree"
+mkdir -p "$tree/ip30"
+cp -r "$here" "$tree/ip30/prom"
+cp -r "$root/crates" "$tree/crates"
+cp "$root/ip27/prom/targets/$target.json" "$tree/ip30/prom/target.json"
+cd "$tree/ip30/prom"
 export CARGO_TARGET_DIR=$out/target
 cargo build --release --target target.json -Zbuild-std=core,compiler_builtins -Zjson-target-spec ${features:+--features "$features"}
 elf=$out/target/target/release/ip30prom

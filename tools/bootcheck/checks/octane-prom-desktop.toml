@@ -3,6 +3,9 @@ about = """Octane reached through the little-endian Octane PROM rebuild (ip30/pr
 run = "tools/bootcheck/boot octane-prom-desktop"
 
 [[marker]]
+re = 'NVRAM checksum is incorrect: reinitializing\.'
+
+[[marker]]
 re = 'entered from the PROM: layer [0-9]+ bytes, RAM 128 MiB from its bank descriptors'
 
 [[marker]]

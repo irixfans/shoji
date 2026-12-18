@@ -1,5 +1,5 @@
-# Steps for the origin2000-audio and onyx2-audio checks (see serialtest seq): origin2000-audio's, then a recording of the wave-in input from the Run box.
-# The PCI Digital Audio Board (origin200-audio, origin2000-audio-bus1) has no analog input and no wave-in device, so those checks stop at the plain steps.
+# Steps for the origin2000-audio, onyx2-audio, origin200-audio and origin2000-audio-bus1 checks (see serialtest seq): origin2000-audio's, then a recording of the
+# wave-in input from the Run box (the MediaIO's analog input, or the PCI Digital Audio Board's AES3 input).
 0 include origin2000-audio.script
 10 key ctrl-esc
 8 key r

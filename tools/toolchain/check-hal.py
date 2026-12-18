@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""usage: check-hal.py HAL.DLL NT_MIPS_DIR [HAL-EXTRA.DEF]   Image-shape checks for a shoji HAL.
+"""usage: check-hal.py HAL.DLL NT_MIPS_DIR HAL-DEBUG-STRINGS.TXT [HAL-EXTRA.DEF]   Image-shape checks for a shoji HAL.
 
 NT_MIPS_DIR is the MIPS directory of the NT 4.0 media (HAL*.DLL, NTOSKRNL.EXE, NTKRNLMP.EXE). HAL-EXTRA.DEF lists the exports of this
 port's own that no media HAL has (our drivers import them): the kernel binds by ordinal, so they must come after the media HALs' 69.
+HAL-DEBUG-STRINGS.TXT is the port's own list of text its trace and tick-log builds carry (they differ per port); none may be in the image.
 Exits non-zero if any check fails; every check prints one line.
 """
 import glob
@@ -11,6 +12,9 @@ import struct
 import sys
 
 import pefile
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import debugstrings  # noqa: E402
 
 failures = 0
 
@@ -30,7 +34,7 @@ def exports(pe):
     return {s.name.decode(): s.ordinal for s in pe.DIRECTORY_ENTRY_EXPORT.symbols if s.name}
 
 
-def main(hal_path, media, extra_def=None):
+def main(hal_path, media, debug_strings, extra_def=None):
     pe = load(hal_path)
     fh, oh = pe.FILE_HEADER, pe.OPTIONAL_HEADER
     ref = load(os.path.join(media, 'HALFXS.DLL'))
@@ -45,6 +49,11 @@ def main(hal_path, media, extra_def=None):
     check('section alignment is a page', oh.SectionAlignment == 0x1000)
     check('every section has a virtual size', all(s.Misc_VirtualSize for s in pe.sections))
     check('checksum is set', oh.CheckSum == pe.generate_checksum())
+    wanted = debugstrings.load(debug_strings)
+    with open(hal_path, 'rb') as f:
+        present = debugstrings.found_in(f.read(), wanted)
+    check('none of the port\'s %d trace and tick-log strings is in the image' % len(wanted), wanted and not present,
+          ', '.join(map(repr, present)))
 
     mine = exports(pe)
     extras = [l.split()[0] for l in open(extra_def) if l.strip()] if extra_def else []
@@ -117,4 +126,4 @@ def main(hal_path, media, extra_def=None):
 
 
 if __name__ == '__main__':
-    main(*sys.argv[1:4])
+    main(*sys.argv[1:5])

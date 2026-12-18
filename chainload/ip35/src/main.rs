@@ -1,7 +1,7 @@
 //! The Origin 300, Fuel and Tezro shim, booted by the stock PROM as an ELF64. First argument is the mode:
 //! `status` (read only), `install` (boot block, stub and stock copy, still big-endian), `commit` (layer into the flash
 //! tail, clear bit 15, reset), `roundtrip` (commit, then switch back to IRIX from the copy in the tail, reset) or
-//! `restore` (put `stock0` back); `reflash`, `flashcommit` and `flashrestore` do the same for a whole code-area image.
+//! `restore` (put `stock0` back); `reflash`, `flashcommit`, `reflashcommit` (both, one reset) and `flashrestore` do the same for a whole code-area image.
 //! Booted as `nt` with no mode it commits. README.md and docs/designs/chain-load.md say more.
 #![feature(asm_experimental_arch)]
 #![no_std]
@@ -18,6 +18,7 @@ use core::ptr::{read_volatile, write_volatile};
 
 use chainload::arcs::{self, Arcs};
 use chainload::ip35 as board;
+use chainload::ip35::{park_others, Park, PROM_LAUNCH};
 use chainload::saved;
 use nodeflash::bootblock::{ip35_stub_words, Ip35Stub};
 use nodeflash::driver::Bus;
@@ -182,6 +183,46 @@ fn reset_node(fw: &mut Arcs64) -> ! {
         write_volatile((IO + u64::from(board::NI_PORT_RESET)) as *mut u64, board::PORT_RESET_LOCAL);
     }
     loop {}
+}
+
+/// Where a parked processor says it has arrived: one doubleword each, in cached memory the processors share.
+struct Flags(UnsafeCell<[u64; 4]>);
+unsafe impl Sync for Flags {}
+static PARKED: Flags = Flags(UnsafeCell::new([0; 4]));
+
+// The entry the PROM's launch routine hands a waiting processor (`a0` is its flag); it never returns to the PROM's loop in the flash.
+global_asm!(
+    ".set noreorder",
+    ".globl park_spin",
+    "park_spin:",
+    "  daddiu $2, $0, 1",
+    "  sd $2, 0($4)",
+    "1: b 1b",
+    "  nop",
+);
+
+unsafe extern "C" {
+    fn park_spin();
+}
+
+struct Others;
+
+impl Park for Others {
+    fn hub(&mut self, pa: u32) -> u64 {
+        hub_read(pa)
+    }
+    fn launch(&mut self, nasid: u64, slice: u32) {
+        let flag = unsafe { (PARKED.0.get() as *mut u64).add(slice as usize) };
+        unsafe { write_volatile(flag, 0) };
+        let f: extern "C" fn(u64, u64, u64, u64, u64, u64) = unsafe { core::mem::transmute(PROM_LAUNCH) };
+        f(nasid, u64::from(slice), park_spin as usize as u64, flag as u64, 0, 0);
+    }
+    fn parked(&mut self, slice: u32) -> bool {
+        unsafe { read_volatile((PARKED.0.get() as *const u64).add(slice as usize)) != 0 }
+    }
+    fn delay_us(&mut self, us: u32) {
+        NodeFlash.delay_us(us);
+    }
 }
 
 fn say(fw: &mut Arcs64, s: &[u8]) {
@@ -401,7 +442,18 @@ extern "C" fn shim_main(argc: u64, argv: *const *const u8) -> ! {
     let mode = if &argv0[base..] == b"nt\0" { b"commit\0" } else { arg(1) };
     let l = layout();
     let mut f = NodeFlash;
-    match &mode[..mode.len() - 1] {
+    let mode = &mode[..mode.len() - 1];
+    // the other processors idle in the stock PROM's loop, in the flash that is about to be erased and programmed
+    if matches!(mode, b"install" | b"commit" | b"roundtrip" | b"restore" | b"reflash" | b"flashcommit" | b"reflashcommit" | b"flashrestore") {
+        match park_others(&mut Others) {
+            Ok(mask) => say_hex(fw, b"shim: processors parked in RAM, slice mask ", mask),
+            Err(slice) => {
+                say_hex(fw, b"shim: no arrival from processor ", slice);
+                fail(fw, b"another processor would not leave the PROM's loop");
+            }
+        }
+    }
+    match mode {
         b"install" => {
             let mut keep = |stock: &[u8]| keep_stock0(fw, argv0, stock);
             match install::install_with_stub(&mut f, &l, &stub(), &mut keep) {
@@ -477,6 +529,25 @@ extern "C" fn shim_main(argc: u64, argv: *const *const u8) -> ! {
             clear_spb();
             reset_node(fw)
         }
+        b"reflashcommit" => {
+            // an image with no big-endian half cannot be reset into between the two steps
+            let Some(image) = read_image(fw, argv0) else { fail(fw, b"no image in the flash file, or it is longer than the code area") };
+            let mut keep = |area: &[u8]| keep_prev(fw, argv0, area);
+            match install::reflash_commit(&mut f, &l, &image, &mut keep) {
+                Ok(r) => {
+                    say_hex(fw, b"shim: sectors rewritten ", r.programmed.len() as u32);
+                    say_hex(fw, b"shim: sectors erased ", r.erased.len() as u32);
+                    say(fw, b"shim: code area rewritten with the full image; mode word bit 15 cleared\r\n");
+                }
+                Err(e) => {
+                    say_hex(fw, b"shim: reflash and commit failed, error ", e_code(&e));
+                    fail(fw, b"the code area was not rewritten, or the mode word was not changed");
+                }
+            }
+            status(fw);
+            clear_spb();
+            reset_node(fw)
+        }
         b"flashrestore" => {
             let Some(prev) = read_prev(fw, argv0) else { fail(fw, b"no saved code area to restore from") };
             match install::restore_all(&mut f, &l, &prev) {
@@ -491,7 +562,7 @@ extern "C" fn shim_main(argc: u64, argv: *const *const u8) -> ! {
         }
         _ => {
             status(fw);
-            say(fw, b"shim: modes are status, install, commit, roundtrip, restore, reflash, flashcommit and flashrestore\r\n");
+            say(fw, b"shim: modes are status, install, commit, roundtrip, restore, reflash, flashcommit, reflashcommit and flashrestore\r\n");
             loop {}
         }
     }

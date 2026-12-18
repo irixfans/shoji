@@ -133,6 +133,15 @@ mod tests {
         assert_eq!(b.blk, before, "back to the block it was");
     }
 
+    // The same two bytes are asserted against the PROM's reader in ip22/prom/src/ostype.rs: what `write` leaves is what the PROM's `stored` takes for nt.
+    #[test]
+    fn a_block_with_the_station_address_gets_checksum_0x44_at_nt_and_0xc4_at_irix() {
+        let mut b = Batt::valid();
+        assert_eq!(b.blk[0], 0xc4);
+        assert_eq!(write(&mut b, Board::Indy, b"nt"), ESUCCESS);
+        assert_eq!((b.blk[0], b.blk[242]), (0x44, 1));
+    }
+
     #[test]
     fn the_mode_reads_back_in_any_case_and_a_byte_other_than_1_is_irix() {
         let mut b = Batt::valid();

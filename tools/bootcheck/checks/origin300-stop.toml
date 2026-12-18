@@ -1,5 +1,5 @@
 name = "origin300-stop"
-about = """Boots the disk origin300-setup made, as Setup left it, on origin300-desktop's machine (QEMU origin300, NT's multiprocessor kernel on two processors, our HAL, the ISP1040 in head E, the Cad Duo's ioc3kbd.sys, and the bench Cirrus card in head E's device 3 under the stock vga.sys). stopdesk.exe (no `ack`) starts from the bench INF's Run value; a minute after logon it raises a hard error and the kernel bug-checks (STOP c000021a). HalDisplayString writes the STOP text to the board's console UART, the IOC3's UART A, and that line must reach the log; the run ends on it. The HAL has no head for the VGA card (its screen is a VPro text head only), so nothing draws the STOP on the card, and the screen is not checked after the bug check. The screen crops are origin300-desktop's. Passed 2026-12-18 (one run on a fresh origin300-setup disk, QEMU cf00f64c5de): the STOP line reached the IOC3 console and the desktop crops matched."""
+about = """Boots the disk origin300-setup made, as Setup left it, on origin300-desktop's machine (QEMU origin300, NT's multiprocessor kernel on two processors, our HAL, the ISP1040 in head E, the Cad Duo's ioc3kbd.sys, and the bench Cirrus card in head E's device 3 under the stock vga.sys). stopdesk.exe (no `ack`) starts from the bench INF's Run value; a minute after logon it raises a hard error and the kernel bug-checks (STOP c000021a). HalDisplayString writes the STOP text to the board's console UART, the IOC3's UART A, and that line must reach the log; the run ends on it. The HAL also draws the STOP text on the VGA card in text mode (it programs the card itself: HalCallBios has no BIOS to run); the run saves the screen ten seconds after that line and the top nine text rows are checked. The screen crops are origin300-desktop's. Passed 2026-12-18 (one run on a fresh origin300-setup disk, QEMU cf00f64c5de): the STOP line reached the IOC3 console and the desktop crops matched, and so did the STOP screen crop."""
 run = "tools/bootcheck/boot origin300-stop"
 
 [[marker]]
@@ -46,3 +46,9 @@ sha256 = "e3c5d1fc2b670a651b33f8b6cd7041f5a32e4f2f22df46966f1d7b4d4926e721"
 # the hard error stopdesk.exe raises: the HAL's console text for the bug check, after the desktop
 [[marker]]
 re = 'STOP: c000021a \{Fatal System Error\}'
+
+# the STOP text on the VGA card, drawn by the HAL in text mode (720 x 400): nine text rows, saved ten seconds after the console shows the STOP line
+[[screen]]
+shot = "stop"
+crop = [0, 0, 720, 144]
+sha256 = "41d89e272b21119b0b14764a18b4ceb6a89d40a9a3459e4daefe238f5591de47"

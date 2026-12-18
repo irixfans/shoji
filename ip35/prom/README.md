@@ -168,9 +168,14 @@ user's payload and a stand-in layer.
 
 It does not run yet:
 
-- QEMU's start rewrites bytes `0x60` to `0xaf` of the boot flash (`sgi_ip35_flash_configure`, QEMU `1f21b82a56d`), mode word included,
-  so a flash that holds this image starts the processor big-endian (observed 2026-12-18, QEMU `cf00f64c5de`: Config0 `6c9aa985`, EPC
-  `0xbfc00008`, the processor at the exception vector `0xbfc00380`). `reflash` cannot be followed by SGI's PROM either, since the image has no big-endian half (FW-X03).
+- QEMU's machine creation rewrites bytes `0x60` to `0xaf` of the boot flash (`sgi_ip35_flash_configure`, QEMU `1f21b82a56d`), mode word included,
+  so a flash seeded with this image starts the processor big-endian (observed 2026-12-18, QEMU `cf00f64c5de`: Config0 `6c9aa985`, EPC
+  `0xbfc00008`, the processor at the exception vector `0xbfc00380`). A reset replays the mode word from the flash as it then is, so the image
+  is written by a running guest instead: the shim's `reflashcommit` (chainload/ip35) writes it under SGI's PROM and clears bit 15 in the same run,
+  because the reset `reflash` ends with would start the processor big-endian on code that has no big-endian half (FW-X03). `tools/bootcheck/boot
+  origin300-le-prom-start` does that and shows Config0 `6c9a2984` (little-endian) after the reset (2026-12-18, QEMU `cf00f64c5de`, one run, Config0 read in the monitor).
+  The PROM then runs on through the crossbridge, IOC3 and ISP1040 set-up and reads a Hub register of a node numbered 35 (garbage from the byte order) into bus errors; it
+  does not reach the hand-over, which is the byte-order work below.
 - The code is not byte-order clean. `promdiff` on the little-endian ELF of SGI's layout (`build.sh --order le`, `run.py --machine ip35`)
   passes 9,592 of 25,152 scenarios, 3,534 of them identical to SGI's bytes, and 15,560 diverge; the first are `naked_asm` routines that
   store doublewords in SGI's order. `run.py --free` refuses a little-endian ELF.

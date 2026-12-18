@@ -70,7 +70,7 @@ re = '2 System Processors \[[^]]*\] MultiProcessor Kernel'
 
 # the second boot: the drivers come up, and the batch file finds its marker file and leaves the machine alone, so the logon below is reached
 [[marker]]
-re = 'usbohci: controller at bus address 10100000'
+re = 'usbohci: bus address 10100000'
 
 [[marker]]
 re = 'usbohci: ready'
@@ -78,26 +78,25 @@ re = 'usbohci: ready'
 # the Logon Information dialog, reached by Ctrl+Alt+Delete typed on the USB keyboard
 [[screen]]
 shot = "logon-dialog"
-crop = [208, 128, 384, 100]
-sha256 = "692e111f634c65d09756e8e62c01c075065c08d35816468c06e7484e1a9314db"
+crop = [128, 90, 385, 100]
+sha256 = "3c5d8361c289191c686795e315b61c2d53501e453d8e06947f1aaeb6be94da9c"
 
 # the taskbar's Start button, drawn once Enter has logged on
 [[screen]]
 shot = "desktop"
-crop = [0, 572, 58, 28]
-sha256 = "232697a25424cfe697671de9299fdcf3fed99a1cfc219acfec1abfbe691c36df"
+crop = [0, 452, 58, 28]
+sha256 = "1c52c4c0c3e44327f5daafacf1457892ed2164d3d9040bec8109c771360df930"
 
 # the Begin Logon box, up before Ctrl+Alt+Delete: boot waits for it
 [begin_logon]
-crop = [236, 160, 326, 120]
-sha256 = "ade5cf00b09a91860c14dadae0c317e16b86ff715ce7bb2289f8392a8ec369d2"
+crop = [160, 125, 320, 110]
+sha256 = "e3c5d1fc2b670a651b33f8b6cd7041f5a32e4f2f22df46966f1d7b4d4926e721"
 
-# the Welcome box after the USB mouse clicked Next Tip. Not origin300-prom-desktop's hash: the first boot's logon already showed a tip,
-# so this one shows a later tip ("drag the program's icon...", not "The Shut Down command"). Inferred: the box advances its stored tip number.
+# the USB mouse's pointer, as origin300-prom-desktop has it (same disk, same moves, no Welcome box). Carried from origin300-usb's run, not run here.
 [[screen]]
 shot = "next-tip"
-crop = [172, 215, 330, 150]
-sha256 = "e273e65d818b44eb3b0ef723e854d29a8ebcb949171dad1e28da31f3edf33b30"
+crop = [560, 155, 32, 40]
+sha256 = "04faf7a5ecbbdfd48130a71589468cde25dafe0abae1e5ed3350c1807a574caa"
 
 # What System Properties and Windows NT Diagnostics showed, as the guest's own text (FACTS.TXT, tools/ntsetup/bench/facts.bat).
 # The machine's identifier

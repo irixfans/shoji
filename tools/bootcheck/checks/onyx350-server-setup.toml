@@ -3,7 +3,7 @@ about = """NT 4.0 Server (the Server RTM CD, MIPS) installed by Setup itself on 
 run = "tools/bootcheck/boot onyx350-server-setup"
 
 [[marker]]
-re = 'board IP53 \(Origin 350, Tezro\), CPU R1[46]000, RAM 256 MiB'
+re = 'board IP53 \(Onyx 350\), CPU R16000, RAM 256 MiB'
 
 [[marker]]
 re = 'PIC head 0: id 0x3d102049, PCI, bus speed code 0, little-endian'

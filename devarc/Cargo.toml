@@ -37,6 +37,8 @@ indigo2 = []
 newport = ["dep:newport"]
 # With ip22: a display controller node for an Express (GR2) board in the graphics slot, for NT's gr2.sys. Not with newport.
 gr2 = ["dep:gr2"]
+# With ip22 and indigo2: find an IMPACT board in the graphics slot and describe it in a display node, for NT's mgras.sys. Not with newport or gr2.
+impact-gio = ["dep:mgras", "dep:shadow-refresh"]
 # With ip27 or ip35: entered from the chain loader's boot block in flash, linked in RAM, with the saved record. Not at the reset vector.
 # With ip30: entered from the little-endian PROM's hand-over (ip30/prom), which did the reset, the bank wrap and the console.
 # With ip22: entered from the little-endian PROM's hand-over (ip22/prom), which placed the banks and staged the layer at 0x411000.

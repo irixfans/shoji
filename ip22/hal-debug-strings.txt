@@ -1,0 +1,8 @@
+# Text only a debug HAL carries: the lines of the `trace` and `tick-log` features, and ip22's `selftest`.
+# One JSON string per line; check-hal.py fails a ship image that contains any of them (test_hal_debug_strings.py keeps this in step with the source).
+# tick-log
+"tick "
+"irq vector "
+"irq 8254 spurious"
+"selftest: ready"
+# trace

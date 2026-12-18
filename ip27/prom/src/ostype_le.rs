@@ -1,5 +1,5 @@
-//! The way back to IRIX from a little-endian start (os_type irix), used by the IP27: sector 0 is read into RAM, mode-word bit 15 and the
-//! credit's top bit are set in the image, and the sector is erased and programmed back as `nodeflash::install::switch_to_irix` rebuilds it
+//! The way back to IRIX from a little-endian start (os_type irix), used by the IP27: sector 0 is read into RAM, mode-word bit 15 is set and the
+//! credit's top bit flipped in the image, and the sector is erased and programmed back as `nodeflash::install::switch_to_irix` rebuilds it
 //! (docs/decisions/D-0032). The IP35 half keeps its own way back (the stage). The IP27 board in `ostype.rs` hands it the RAM buffer.
 #![allow(dead_code)]
 #[cfg(test)]
@@ -13,6 +13,9 @@ pub const SECTOR: usize = 0x1_0000;
 /// The configuration record's `ip27conf` signature, at this offset of a stock sector 0.
 const SIGNATURE_AT: usize = 0x68;
 const SIGNATURE: [u8; 8] = *b"ip27conf";
+/// Where a little-endian start keeps the credit: the record's checksum adjust byte (the last byte of the word at 0x94), the byte
+/// `tools/pack/ip27le.py` sets so the image sums to zero. It is in sector 0, which the one erase rewrites.
+pub const BACK_CREDIT_AT: u32 = 0x97;
 const ERASE_TIMEOUT_US: u32 = 30_000_000;
 const TOP_BIT: u8 = 0x80;
 /// A failed erase or program is tried again from the erase while the image is still in RAM.
@@ -28,8 +31,10 @@ pub enum Refusal {
     NotStock,
     /// Bit 15 is already set: the last restart did not latch it.
     Latched,
-    /// The credit is outside sector 0, on the mode byte, on an odd offset of a wide part, or not clear.
+    /// The credit is outside sector 0, on the mode byte, or on an odd offset of a wide part.
     Credit,
+    /// More other nodes than `MAX_OTHERS`: the way back would leave some of them in the wrong byte order.
+    Nodes,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -45,7 +50,26 @@ crate::text!(BACK_SWITCHING, b"os_type is \"irix\" and this machine started in W
 crate::text!(BACK_NOT_LATCHED, b"os_type is \"irix\" but the last restart did not change the byte order: power off and on, or setenv os_type nt.\n\0");
 crate::text!(BACK_NO_BUFFER, b"os_type is \"irix\" but no RAM is known for the flash sector image: staying in Windows NT mode.\n\0");
 crate::text!(BACK_REFUSED, b"os_type is \"irix\" but this flash sector 0 is not one the way back can rewrite: staying in Windows NT mode.\n\0");
+crate::text!(BACK_NODE_REFUSED, b"os_type is \"irix\" but another node's flash sector 0 is not one the way back can rewrite: staying in Windows NT mode.\n\0");
+crate::text!(BACK_NODE_FAILED, b"os_type is \"irix\" but the flash write failed on another node: that node's boot flash needs reprogramming outside the machine.\n\0");
+crate::text!(BACK_TOO_MANY, b"os_type is \"irix\" but this machine has more nodes than the way back handles: staying in Windows NT mode.\n\0");
 crate::text!(BACK_FAILED, b"os_type is \"irix\" but the flash write failed: the boot flash needs reprogramming outside the machine.\n\0");
+
+/// The other nodes whose flash the way back rewrites with this node's.
+pub const MAX_OTHERS: usize = 7;
+
+/// What the way back needs of a machine with more than one node. Each node has its own flash and mode word, so every node's sector 0
+/// is rewritten, and the `Bus` cycles reach the flash `aim` last named.
+pub trait Nodes: Platform {
+    /// How many other nodes have a processor and a flash to rewrite.
+    fn others(&self) -> usize;
+    /// Points the flash cycles at another node's flash (of `0..others()`), or at this node's with `None`.
+    fn aim(&mut self, node: Option<usize>);
+    /// Stops another node's processors, which would fetch from its flash while it is programmed.
+    fn halt_node(&mut self, node: usize);
+    /// Cold-resets another node.
+    fn reset_node(&mut self, node: usize);
+}
 
 /// A node's memory directory: sixteen 64-byte entries at node offset 0x2000, each opening with this signature.
 const DIRECTORY_AT: u64 = 0x2000;
@@ -62,6 +86,12 @@ pub fn free_memory(mut read: impl FnMut(u64) -> u64) -> Option<u64> {
     // a node's RAM window is 4 GiB
     let fits = at.checked_add(SECTOR as u64).is_some_and(|end| end <= 1 << 32);
     (signature == DIRECTORY_SIGNATURE && at != 0 && at % 4096 == 0 && size >= SECTOR as u64 && fits).then_some(at)
+}
+
+/// A little-endian CPU reaches a byte of the base I/O's byte bus at the address XOR 3, as the stage and the HAL do
+/// (`devarc/src/ip27.rs`), so that a big-endian reader finds the same byte at the plain address (inferred).
+pub const fn bus_byte(off: u32, little: bool) -> u32 {
+    if little { off ^ 3 } else { off }
 }
 
 #[inline(always)]
@@ -105,8 +135,8 @@ pub fn plan<P: Platform>(p: &mut P, part: &Part, buf: &mut [u8]) -> Result<(), R
         return Err(Refusal::Part);
     }
     let (at, mode) = (p.credit_at() as usize, MODE_BYTE_AT as usize);
-    // the credit is a 4-byte word; a wide part holds its top bit as bit 15 of a unit only at an even offset
-    if at + 4 > SECTOR || (mode >= at && mode < at + 4) || (part.wide && at % 2 != 0) {
+    // a wide part holds the credit's top bit as bit 15 of a unit only at an even offset
+    if at >= SECTOR || at == mode || (part.wide && at % 2 != 0) {
         return Err(Refusal::Credit);
     }
     for (i, slot) in buf.iter_mut().enumerate() {
@@ -118,13 +148,10 @@ pub fn plan<P: Platform>(p: &mut P, part: &Part, buf: &mut [u8]) -> Result<(), R
     if buf[mode] & TOP_BIT != 0 {
         return Err(Refusal::Latched);
     }
-    // the switch to NT cleared the credit's top bit and left the rest of its word zero
-    if buf[at..at + 4].iter().any(|b| *b != 0) {
-        return Err(Refusal::Credit);
-    }
+    // bit 15 and the credit's top bit each move the byte sum by 0x80 modulo 256, so together they cancel whatever the credit holds
     let before = sum(buf);
     buf[mode] |= TOP_BIT;
-    buf[at] |= TOP_BIT;
+    buf[at] ^= TOP_BIT;
     if sum(buf) != before {
         return Err(Refusal::Credit);
     }
@@ -158,14 +185,35 @@ fn rewrite<B: Bus>(b: &mut B, part: &Part, image: &[u8]) -> Result<(), Error> {
     Ok(())
 }
 
-/// The way back, with `buf` the RAM that holds the sector image (`None` when none is known). A refusal changes
-/// nothing; a success cold-resets the node, which a board does not return from.
+/// Rewrites the aimed flash from `buf`, planned first, trying again from the erase while the image is in RAM.
 #[inline(always)]
-pub fn back<P: Platform>(p: &mut P, part: &Part, buf: Option<&mut [u8]>) -> Outcome {
+fn rewrite_aimed<P: Nodes>(p: &mut P, part: &Part, buf: &mut [u8]) -> bool {
+    if plan(p, part, buf).is_err() {
+        return false;
+    }
+    let mut tries = 0;
+    while rewrite(p, part, buf).is_err() {
+        tries += 1;
+        if tries == ATTEMPTS {
+            return false;
+        }
+    }
+    true
+}
+
+/// The way back, with `buf` the RAM that holds the sector image (`None` when none is known): every node is checked before the first
+/// erase, the other nodes are rewritten in order and this one last, then all restart. A board does not return from a success.
+#[inline(always)]
+pub fn back<P: Nodes>(p: &mut P, part: &Part, buf: Option<&mut [u8]>) -> Outcome {
     let Some(buf) = buf else {
         p.say(&BACK_NO_BUFFER);
         return Outcome::Refused(Refusal::NoBuffer);
     };
+    let others = p.others();
+    if others > MAX_OTHERS {
+        p.say(&BACK_TOO_MANY);
+        return Outcome::Refused(Refusal::Nodes);
+    }
     if let Err(why) = plan(p, part, buf) {
         p.say(match why {
             Refusal::NoBuffer => &BACK_NO_BUFFER[..],
@@ -174,15 +222,43 @@ pub fn back<P: Platform>(p: &mut P, part: &Part, buf: Option<&mut [u8]>) -> Outc
         });
         return Outcome::Refused(why);
     }
+    // a node whose bit 15 is already set was switched by an earlier try that lost power before this node's own turn
+    let mut todo = [false; MAX_OTHERS];
+    for n in 0..others {
+        p.aim(Some(n));
+        match plan(p, part, buf) {
+            Ok(()) => todo[n] = true,
+            Err(Refusal::Latched) => {}
+            Err(why) => {
+                p.aim(None);
+                p.say(&BACK_NODE_REFUSED);
+                return Outcome::Refused(why);
+            }
+        }
+    }
+    p.aim(None);
     p.say(&BACK_SWITCHING);
     p.halt_others();
-    let mut tries = 0;
-    while rewrite(p, part, buf).is_err() {
-        tries += 1;
-        if tries == ATTEMPTS {
-            p.say(&BACK_FAILED);
-            return Outcome::Failed;
+    for n in 0..others {
+        p.halt_node(n);
+    }
+    for n in 0..others {
+        if todo[n] {
+            p.aim(Some(n));
+            if !rewrite_aimed(p, part, buf) {
+                p.aim(None);
+                p.say(&BACK_NODE_FAILED);
+                return Outcome::Failed;
+            }
         }
+    }
+    p.aim(None);
+    if !rewrite_aimed(p, part, buf) {
+        p.say(&BACK_FAILED);
+        return Outcome::Failed;
+    }
+    for n in 0..others {
+        p.reset_node(n);
     }
     p.reset();
     Outcome::Done
@@ -341,8 +417,24 @@ mod tests {
         }
     }
 
+    /// What the board did, in order, so a test can say which node's flash was erased before which reset.
+    #[derive(Clone, Copy, PartialEq, Debug)]
+    enum Ev {
+        /// Another node's processors stopped, or `None` for the local node's other processors.
+        Halt(Option<usize>),
+        Erase(Option<usize>),
+        Reset(Option<usize>),
+    }
+
     struct Board {
         fl: Flash,
+        /// The other nodes' flashes, which are rewritten as the local one is.
+        remote: Vec<Flash>,
+        /// Which flash the cycles of `Bus` reach: another node's, or the local one's with `None`.
+        aimed: Option<usize>,
+        events: Vec<Ev>,
+        /// Every flash write cycle of every node, in order, for replaying a power loss.
+        cycles: Vec<(Option<usize>, u32, u16)>,
         part: &'static Part,
         buf: Option<Vec<u8>>,
         big: bool,
@@ -356,7 +448,27 @@ mod tests {
     impl Board {
         fn new(i: usize) -> Board {
             let part = &PARTS[i];
-            Board { fl: Flash::new(part.wide), part, buf: Some(vec![0; SECTOR]), big: false, nv_byte: 0, credit_at: CREDIT_AT as u32, says: Vec::new(), halts: 0, resets: 0 }
+            Board {
+                fl: Flash::new(part.wide),
+                remote: Vec::new(),
+                aimed: None,
+                events: Vec::new(),
+                cycles: Vec::new(),
+                part,
+                buf: Some(vec![0; SECTOR]),
+                big: false,
+                nv_byte: 0,
+                credit_at: CREDIT_AT as u32,
+                says: Vec::new(),
+                halts: 0,
+                resets: 0,
+            }
+        }
+        /// A machine with `others` more nodes, each flash as the switch to NT leaves it.
+        fn with_nodes(i: usize, others: usize) -> Board {
+            let mut b = Board::new(i);
+            b.remote = (0..others).map(|_| Flash::new(b.part.wide)).collect();
+            b
         }
         fn run(&mut self) -> Outcome {
             let mut buf = self.buf.take();
@@ -366,16 +478,42 @@ mod tests {
             r
         }
         fn untouched(&self) -> bool {
-            (self.fl.erases, self.fl.programs, self.halts, self.resets) == (0, 0, 0, 0) && self.fl.log.iter().all(|(_, v)| matches!(*v, 0xaa | 0x55 | 0x90 | 0x98 | 0xf0))
+            let quiet = |f: &Flash| (f.erases, f.programs) == (0, 0) && f.log.iter().all(|(_, v)| matches!(*v, 0xaa | 0x55 | 0x90 | 0x98 | 0xf0));
+            (self.halts, self.resets) == (0, 0) && quiet(&self.fl) && self.remote.iter().all(quiet) && self.events.is_empty()
+        }
+        fn flash(&mut self) -> &mut Flash {
+            match self.aimed {
+                Some(n) => &mut self.remote[n],
+                None => &mut self.fl,
+            }
+        }
+        /// Every node's flash after the first `k` write cycles of a run, as power left them.
+        fn after_all(&self, k: usize) -> (Vec<u8>, Vec<Vec<u8>>) {
+            let mut local = Flash::new(self.part.wide);
+            let mut others: Vec<Flash> = self.remote.iter().map(|_| Flash::new(self.part.wide)).collect();
+            for (node, unit, value) in &self.cycles[..k] {
+                match node {
+                    Some(n) => others[*n].write_cycle(*unit, *value),
+                    None => local.write_cycle(*unit, *value),
+                }
+            }
+            (local.mem, others.into_iter().map(|f| f.mem).collect())
         }
     }
 
     impl Bus for Board {
         fn write(&mut self, unit: u32, value: u16) {
-            self.fl.write_cycle(unit, value)
+            self.cycles.push((self.aimed, unit, value));
+            let aimed = self.aimed;
+            let fl = self.flash();
+            let erases = fl.erases;
+            fl.write_cycle(unit, value);
+            if fl.erases != erases {
+                self.events.push(Ev::Erase(aimed));
+            }
         }
         fn read(&mut self, unit: u32) -> u16 {
-            self.fl.read_cycle(unit)
+            self.flash().read_cycle(unit)
         }
         fn delay_us(&mut self, _us: u32) {}
     }
@@ -395,14 +533,31 @@ mod tests {
         }
         fn halt_others(&mut self) {
             self.halts += 1;
+            self.events.push(Ev::Halt(None));
         }
         fn reset(&mut self) {
             self.resets += 1;
+            self.events.push(Ev::Reset(None));
         }
         fn back(&mut self, part: &Part) {
             let mut buf = self.buf.take();
             back(self, part, buf.as_deref_mut());
             self.buf = buf;
+        }
+    }
+
+    impl Nodes for Board {
+        fn others(&self) -> usize {
+            self.remote.len()
+        }
+        fn aim(&mut self, node: Option<usize>) {
+            self.aimed = node;
+        }
+        fn halt_node(&mut self, node: usize) {
+            self.events.push(Ev::Halt(Some(node)));
+        }
+        fn reset_node(&mut self, node: usize) {
+            self.events.push(Ev::Reset(Some(node)));
         }
     }
 
@@ -421,6 +576,31 @@ mod tests {
             assert_eq!(sum(&new[..SECTOR]), sum0);
             assert_eq!(&new[SECTOR..], &old[SECTOR..]);
         }
+    }
+
+    #[test]
+    fn the_credit_byte_changes_its_top_bit_whatever_it_holds_and_the_sum_stays() {
+        // the record's adjust byte is whatever makes the image sum to zero, so it is not a fixed 0 or 0x80
+        for i in 0..2 {
+            for credit in [0x00u8, 0x80, 0x5a, 0xda, 0xff, 0x7f] {
+                let mut b = Board::new(i);
+                b.fl.mem[CREDIT_AT] = credit;
+                let (old, sum0) = (b.fl.mem.clone(), sum(&b.fl.mem[..SECTOR]));
+                assert_eq!(b.run(), Outcome::Done, "credit {credit:#x}");
+                let new = &b.fl.mem;
+                let changed: Vec<usize> = (0..SECTOR).filter(|k| old[*k] != new[*k]).collect();
+                assert_eq!(changed, [MODE_BYTE, CREDIT_AT], "credit {credit:#x}");
+                assert_eq!((new[MODE_BYTE], new[CREDIT_AT]), (old[MODE_BYTE] | 0x80, credit ^ 0x80), "credit {credit:#x}");
+                assert_eq!(sum(&new[..SECTOR]), sum0, "credit {credit:#x}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_credit_is_the_records_adjust_byte_in_sector_0() {
+        // the record's checksum adjust word is at 0x94: its last byte, where the little-endian image keeps its balance
+        assert_eq!(BACK_CREDIT_AT, 0x97);
+        assert!((BACK_CREDIT_AT as usize) < SECTOR - 4 && BACK_CREDIT_AT != MODE_BYTE_AT);
     }
 
     #[test]
@@ -526,18 +706,16 @@ mod tests {
 
     #[test]
     fn a_sector_the_way_back_cannot_rebuild_is_refused_before_the_erase() {
-        let cases: [(&str, Refusal, fn(&mut Board)); 8] = [
+        let cases: [(&str, Refusal, fn(&mut Board)); 6] = [
             ("unknown part", Refusal::Part, |b| {
                 b.fl.ids = (0x01, 0x22);
                 b.fl.cfi_ok = false;
             }),
             ("no record", Refusal::NotStock, |b| b.fl.mem[SIGNATURE_AT] = 0),
             ("bit 15 already set", Refusal::Latched, |b| b.fl.mem[MODE_BYTE] |= 0x80),
-            ("credit armed", Refusal::Credit, |b| b.fl.mem[CREDIT_AT] = 0x80),
-            ("credit word has other bytes", Refusal::Credit, |b| b.fl.mem[CREDIT_AT + 3] = 1),
             ("credit outside sector 0", Refusal::Credit, |b| b.credit_at = SECTOR as u32 + 8),
             ("credit on the mode byte", Refusal::Credit, |b| b.credit_at = MODE_BYTE as u32),
-            ("credit past the end of sector 0", Refusal::Credit, |b| b.credit_at = SECTOR as u32 - 2),
+            ("credit on the first byte past sector 0", Refusal::Credit, |b| b.credit_at = SECTOR as u32),
         ];
         for i in 0..2 {
             for (name, why, break_it) in cases {
@@ -555,6 +733,154 @@ mod tests {
         w.credit_at = CREDIT_AT as u32 + 1;
         assert_eq!(w.run(), Outcome::Refused(Refusal::Credit));
         assert!(w.untouched());
+    }
+
+    /// A node's flash as the way back leaves it.
+    fn switched(f: &mut Flash) {
+        f.mem[MODE_BYTE] |= 0x80;
+        f.mem[CREDIT_AT] ^= 0x80;
+    }
+
+    #[test]
+    fn every_node_is_rewritten_the_other_nodes_first_and_every_reset_comes_after_the_last_erase() {
+        for i in 0..2 {
+            for others in [1usize, 3] {
+                let mut b = Board::with_nodes(i, others);
+                let old = b.fl.mem.clone();
+                assert_eq!(b.run(), Outcome::Done);
+                assert_eq!(b.says, [&BACK_SWITCHING[..]], "{others} others");
+                for f in std::iter::once(&b.fl).chain(&b.remote) {
+                    let changed: Vec<usize> = (0..SECTOR).filter(|k| old[*k] != f.mem[*k]).collect();
+                    assert_eq!(changed, [MODE_BYTE, CREDIT_AT]);
+                    assert_eq!(f.erases, 1);
+                }
+                let first = b.events.iter().position(|e| matches!(e, Ev::Erase(_))).unwrap();
+                let last = b.events.iter().rposition(|e| matches!(e, Ev::Erase(_))).unwrap();
+                // every processor stops before any flash changes
+                let mut halts = vec![Ev::Halt(None)];
+                halts.extend((0..others).map(|n| Ev::Halt(Some(n))));
+                assert_eq!(b.events[..first], halts[..], "{others} others");
+                let mut erases = (0..others).map(|n| Ev::Erase(Some(n))).collect::<Vec<_>>();
+                erases.push(Ev::Erase(None));
+                assert_eq!(b.events[first..=last], erases[..], "{others} others");
+                // the other nodes restart, then this one, which does not return
+                let mut resets = (0..others).map(|n| Ev::Reset(Some(n))).collect::<Vec<_>>();
+                resets.push(Ev::Reset(None));
+                assert_eq!(b.events[last + 1..], resets[..], "{others} others");
+            }
+        }
+    }
+
+    #[test]
+    fn a_sector_any_node_cannot_rebuild_refuses_the_way_back_before_any_node_is_erased() {
+        for i in 0..2 {
+            let cases: [(&str, Refusal, fn(&mut Flash)); 2] = [
+                ("no record", Refusal::NotStock, |f| f.mem[SIGNATURE_AT] = 0),
+                ("unknown part", Refusal::Part, |f| {
+                    f.ids = (0x01, 0x22);
+                    f.cfi_ok = false;
+                }),
+            ];
+            for (name, why, break_it) in cases {
+                for bad in 0..3 {
+                    let mut b = Board::with_nodes(i, 3);
+                    break_it(&mut b.remote[bad]);
+                    assert_eq!(b.run(), Outcome::Refused(why), "{name} on node {bad}");
+                    assert_eq!(b.says, [&BACK_NODE_REFUSED[..]], "{name} on node {bad}");
+                    assert!(b.untouched(), "{name} on node {bad}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_node_that_is_already_switched_is_left_alone_and_the_rest_finish() {
+        for i in 0..2 {
+            let mut b = Board::with_nodes(i, 2);
+            switched(&mut b.remote[0]);
+            let kept = b.remote[0].mem.clone();
+            assert_eq!(b.run(), Outcome::Done);
+            assert_eq!(b.remote[0].mem, kept);
+            assert_eq!((b.remote[0].erases, b.remote[1].erases, b.fl.erases), (0, 1, 1));
+            let erases: Vec<_> = b.events.iter().filter(|e| matches!(e, Ev::Erase(_))).collect();
+            assert_eq!(erases, [&Ev::Erase(Some(1)), &Ev::Erase(None)]);
+            // it is still restarted, with the rest, so it comes up in the byte order its flash now holds
+            assert_eq!(b.events.iter().filter(|e| matches!(e, Ev::Reset(Some(0)))).count(), 1);
+        }
+    }
+
+    #[test]
+    fn another_node_that_does_not_finish_stops_the_way_back_with_this_node_untouched() {
+        for i in 0..2 {
+            for fault in [Fault::ProgramIgnored, Fault::EraseHangs, Fault::BadReadback] {
+                let mut b = Board::with_nodes(i, 2);
+                b.remote[1].fault = fault;
+                assert_eq!(b.run(), Outcome::Failed);
+                assert_eq!(b.says, [&BACK_SWITCHING[..], &BACK_NODE_FAILED[..]]);
+                assert_eq!((b.fl.erases, b.remote[0].erases, b.remote[1].erases as usize), (0, 1, ATTEMPTS as usize));
+                assert!(!b.events.iter().any(|e| matches!(e, Ev::Reset(_))), "no node restarts");
+            }
+        }
+    }
+
+    #[test]
+    fn this_node_failing_after_the_others_says_so_and_restarts_nobody() {
+        for i in 0..2 {
+            let mut b = Board::with_nodes(i, 1);
+            b.fl.fault = Fault::EraseHangs;
+            assert_eq!(b.run(), Outcome::Failed);
+            assert_eq!(b.says, [&BACK_SWITCHING[..], &BACK_FAILED[..]]);
+            assert_eq!(b.remote[0].erases, 1);
+            assert!(!b.events.iter().any(|e| matches!(e, Ev::Reset(_))));
+        }
+    }
+
+    #[test]
+    fn more_nodes_than_the_way_back_handles_are_refused_with_every_flash_untouched() {
+        for i in 0..2 {
+            let mut b = Board::with_nodes(i, MAX_OTHERS + 1);
+            assert_eq!(b.run(), Outcome::Refused(Refusal::Nodes));
+            assert_eq!(b.says, [&BACK_TOO_MANY[..]]);
+            assert!(b.untouched());
+            let mut ok = Board::with_nodes(i, MAX_OTHERS);
+            assert_eq!(ok.run(), Outcome::Done);
+        }
+    }
+
+    #[test]
+    fn a_start_after_a_power_loss_between_the_nodes_finishes_the_nodes_left() {
+        for i in 0..2 {
+            let mut run = Board::with_nodes(i, 2);
+            let old = (run.fl.mem.clone(), run.remote.iter().map(|f| f.mem.clone()).collect::<Vec<_>>());
+            run.run();
+            let new = (run.fl.mem.clone(), run.remote.iter().map(|f| f.mem.clone()).collect::<Vec<_>>());
+            let total = run.cycles.len();
+            let own_erase = run.cycles.iter().position(|(n, _, v)| n.is_none() && *v == 0x30).unwrap();
+            let mut rerun = 0;
+            let mut between = false;
+            let mut ks: Vec<usize> = (0..=own_erase + 2).step_by(20011).chain(own_erase - 8..=own_erase + 2).chain(total - 6..=total).collect();
+            ks.extend((own_erase..total).step_by(20011));
+            for k in ks {
+                let (local, others) = run.after_all(k);
+                let state = |mem: &Vec<u8>, was: &Vec<u8>, now: &Vec<u8>| if mem == was { Some(false) } else if mem == now { Some(true) } else { None };
+                let nodes: Vec<Option<bool>> = std::iter::once(state(&local, &old.0, &new.0)).chain(others.iter().enumerate().map(|(n, m)| state(m, &old.1[n], &new.1[n]))).collect();
+                // inside a node's erase and programs the sector is neither one (the documented window), and a node whose sector is new
+                // starts in the other byte order, where this check does not run
+                if nodes.contains(&None) || nodes[0] == Some(true) {
+                    continue;
+                }
+                let mut b = Board::with_nodes(i, 2);
+                b.fl.mem = local;
+                for (f, m) in b.remote.iter_mut().zip(others) {
+                    f.mem = m;
+                }
+                assert_eq!(b.run(), Outcome::Done, "k {k}");
+                assert_eq!((b.fl.mem.clone(), b.remote.iter().map(|f| f.mem.clone()).collect::<Vec<_>>()), new, "k {k}");
+                rerun += 1;
+                between |= nodes[1..].contains(&Some(true));
+            }
+            assert!(rerun > 4 && between, "rerun {rerun}, between {between}");
+        }
     }
 
     #[test]
@@ -601,6 +927,12 @@ mod tests {
             early_check(&mut d, part);
             assert!(d.untouched() && d.says.is_empty() && d.fl.log.is_empty());
         }
+    }
+
+    #[test]
+    fn a_little_endian_cpu_reaches_a_byte_of_the_base_io_bus_at_the_address_xor_3() {
+        assert_eq!((bus_byte(0x7c00, true), bus_byte(0x0e, true)), (0x7c03, 0x0d));
+        assert_eq!((bus_byte(0x7c00, false), bus_byte(0x0e, false)), (0x7c00, 0x0e));
     }
 
     /// The directory of a node that has run the PROM: entry 4 is first free memory at 0x19000, size -1.

@@ -8,6 +8,7 @@ extern crate std;
 use mmio::Backend;
 
 pub mod big;
+pub mod cpu;
 pub mod l1;
 pub mod rate;
 

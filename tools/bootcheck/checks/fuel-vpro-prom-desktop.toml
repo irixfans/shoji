@@ -1,6 +1,101 @@
 name = "fuel-vpro-prom-desktop"
-about = """Refused by tools/bootcheck/boot until it has what it needs: a way to drive SGI's stock PROM when a V12 is fitted. With any display fitted the PROM's menu and prompts move to the graphics console, and the harness's prelude (expect Option?, send 5, boot -f install) reads and writes the serial line, so whether the stock PROM keeps a serial console (its console variable) when it finds the V12 is unknown. It would check the Fuel with the V12 as its only display, reached through the stock PROM and the chain loader as fuel-prom-desktop is, and booting fuel-vpro-setup's disk. No run exists, and the marker below is the board's own line from the stage, kept so the file has a shape."""
-run = "tools/bootcheck/boot fuel-vpro-prom-desktop"
+about = """Fuel with a V12 (QEMU's sgi-odyssey at widget 13) as the only display, reached through SGI's stock IP35 PROM 6.210 and the chain loader, as `fuel-prom-desktop` is, on the disk fuel-vpro-setup made. With a display fitted the stock PROM's `console` variable defaults to `g` and its menu moves to the graphics console, which the harness cannot read; a first PROM run on a new store, with no V12, runs `setenv console d` (the row is at NVRAM offset 0x0f, chips platforms/ip35/prom-environment.md), and the V12 run binds that store so the menu stays on the serial line (prom-console-input.md). The PROM boots the shim from the volume header, which installs the boot block and a stub, writes the little-endian stage into the flash tail and clears the mode word's bit 15, and resets the node. The stage then starts the V12 itself, as in `fuel-vpro-desktop` (reset, command FIFO, scan-out size, no microcode or timing tables), on a board the PROM has already started. The disk, markers after the hand-over and screens are `fuel-vpro-desktop`'s. The NVRAM's console row is set by a first PROM run on a new store (the V12 not yet fitted), whose copy the V12 run binds. Not run to a pass: see docs/status/gaps/firmware.md, FW-FUEL-VPRO."""
+run = "IP35PROM_PAYLOAD=.../ip35prom.payload.bin tools/bootcheck/boot fuel-vpro-prom-desktop"
+
+[[marker]]
+re = 'shim: sector 0 rewritten with the dual-order block and the stub; the mode word is still big-endian'
+
+[[marker]]
+re = 'shim: record and layer written to the flash tail'
+
+[[marker]]
+re = 'shim: mode word bit 15 cleared'
+
+[[marker]]
+re = 'entered from the boot block: record for IP35'
+
+[[marker]]
+re = 'RAM 256 MiB from the PROM.s memory configuration \(its top answers\)'
 
 [[marker]]
 re = 'board Fuel \(IP34\), CPU R14000, RAM 256 MiB'
+
+[[marker]]
+re = 'VPro: rev 10, 128 MB, lane [A-Za-z0-9]+; started without microcode or timing tables'
+
+[[marker]]
+re = 'VPro: interrupt levels \[10, 11, 12, 13, 14\] on the Bedrock, widget [0-9]+; the HAL maps level 11 \(vector 0x2b\)'
+
+[[marker]]
+re = 'Sindows HAL \(IP35\): Bedrock 0x2c11006c, XBridge 0x2d002049 at widget 14, nasid 0, cpu A, Count [0-9]+ Hz'
+
+[[marker]]
+re = 'Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381'
+
+[[marker]]
+re = '1 System Processor \['
+
+[[marker]]
+re = 'ioc3kbd: keyboard reset replies 00aafa02'
+
+[[marker]]
+re = 'ioc3kbd: mouse reset replies 00aafa03'
+
+[[marker]]
+re = 'ioc3kbd: ready'
+
+# the Logon Information dialog: title bar, prompt and user name; the password field is left out because its caret blinks
+[[screen]]
+shot = "logon-dialog"
+crop = [448, 268, 384, 100]
+sha256 = "bb2a62d51cde972a71fbc79cc7b9c908a56f31ba2b8169fbc3ad6938762d211a"
+
+# the taskbar's Start button, drawn once the desktop is up
+[[screen]]
+shot = "desktop"
+crop = [0, 996, 58, 28]
+sha256 = "395b7826dfa144fd467ef764dd1e36fbeb36130690a04df00bcfeb1937749cdf"
+
+# the Begin Logon box's prompt line, up before Ctrl+Alt+Delete: boot waits for it (the hand beside it is animated)
+[begin_logon]
+crop = [580, 356, 170, 18]
+sha256 = "e3cb32fb52096af79a7a3010c490bb63736c7de5afc36d156b130f5c5da21a1e"
+
+# What System Properties and Windows NT Diagnostics showed, as the guest's own text (FACTS.TXT, tools/ntsetup/bench/facts.bat).
+# The machine's identifier
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\HARDWARE\DESCRIPTION\System'
+name = "Identifier"
+value = "SGI-IP35"
+
+# Processor 0's name (the stage's configuration tree names it)
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\HARDWARE\DESCRIPTION\System\CentralProcessor\0'
+name = "Identifier"
+value_re = 'MIPS-R14000'
+
+# NT counts 1 processor
+[[fact]]
+section = "set"
+re = '^NUMBER_OF_PROCESSORS=1$'
+
+# the 1 processor under HARDWARE\DESCRIPTION
+[[fact]]
+keys = 'hkey_local_machine\\hardware\\description\\system\\centralprocessor\\[0-9]+'
+count = 1
+
+# the build, the service pack and the kernel type
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+name = "CurrentBuildNumber"
+value = "1381"
+
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+name = "CSDVersion"
+value = 'Service Pack 1'
+
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+name = "CurrentType"
+value_re = '(MIPS )?Uniprocessor Free'

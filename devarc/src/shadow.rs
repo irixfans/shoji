@@ -3,7 +3,7 @@
 use arcfw::memdesc::FIRMWARE_PERMANENT;
 use arcfw::stage::Layout;
 use shadow_refresh::{Geometry, Reserve};
-#[cfg(feature = "ip27")]
+#[cfg(any(feature = "ip27", feature = "impact-gio"))]
 use shadow_refresh::Shadow;
 
 /// The mode these boards come up in; each miniport refuses a frame that does not hold its own mode.
@@ -14,7 +14,7 @@ fn say(lo: u32, hi: u32) {
 }
 
 /// The next frame, kept in `layout`; [`Shadow::NONE`] (the board gets no text-mode frame) when it does not fit or cannot be kept.
-#[cfg(feature = "ip27")]
+#[cfg(any(feature = "ip27", feature = "impact-gio"))]
 pub fn place(layout: &mut Layout, frames: &mut Reserve) -> Shadow {
     let before = frames.regions().len();
     let shadow = frames.take(GEOMETRY);

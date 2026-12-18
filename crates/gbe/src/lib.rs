@@ -1,7 +1,8 @@
 //! The O2's GBE display, apart from NT: the display data the firmware leaves in the configuration tree, the boot text
-//! head over its tiles (`display`) and the mode set (`mode`).
+//! head over its tiles (`display`), the mode set (`mode`) and the hardware cursor (`cursor`).
 #![no_std]
 
+pub mod cursor;
 pub mod display;
 pub mod mode;
 

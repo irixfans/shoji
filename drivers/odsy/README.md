@@ -21,7 +21,7 @@ started board gives. A board found down leaves the HAL's serial console.
 
 **Set-up.** `HwInitialize` sends the console driver's words once: sequencer registers, transform tables, raster blocks, the drawable (origin
 `0x2000`, 80 tiles of pitch), the 32 display-mode words, cursor control and the gamma ramp. The timing and the scan-out size
-are the firmware's; `devarc`'s `vpro` feature does its half on the bench (below). The stage starts the board without the microcode, so when the loader's
+are the firmware's; the Octane2's little-endian PROM (`ip30/prom`, feature `vpro`) does its half, and `devarc`'s `vpro` feature does it on the bench stage and the Fuel (below). Both start the board without the microcode, so when the loader's
 display node is there (only our stage writes one) the miniport first loads the user's array from `\SystemRoot\System32\ucode\buzz_ucode.bin`
 (`odsy::ucode::load`: a fixed path, because no shipped binary names a registry value; a file that is missing or fails the SHA-256 check is left unloaded). A board
 with no node was started by a boot PROM, which loaded its own program, and is not reloaded. A loaded array stays in non-paged memory and goes to the HAL through its private export `HalSetDisplayMicrocode` (checked there again), so the

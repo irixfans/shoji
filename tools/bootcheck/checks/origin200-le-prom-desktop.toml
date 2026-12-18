@@ -1,0 +1,118 @@
+name = "origin200-le-prom-desktop"
+about = """Origin 200, one processor, the RAD4 as the display, the disk rad4-setup made: the little-endian PROM rebuild (`ip27/prom`, features nt-handover) is the node's own flash in place of SGI's stock PROM, with devarc's `ip27chain` layer in its slot (`tools/pack/ip27le.py`), so the PROM hands over to the layer itself and no chain loader runs. It is `origin200-prom-desktop`'s disk and screens reached from a cold power-on. The image is stored for QEMU's doubleword reading of the node flash (QEMU an earlier change), which is inferred, not measured on hardware. Cannot pass until the little-endian PROM gets past the TLB test (FW-IP27-04): its jump into the mapped flash window reads reversed words."""
+run = "IP27PROM_PAYLOAD=.../ip27prom.payload.bin QEMU=.../qemu-system-mips64 tools/bootcheck/boot origin200-le-prom-desktop"
+
+# no chain loader ran: the shim's lines are absent
+[[absent]]
+re = 'shim: '
+
+# The PS/2 mouse, as o2-prom-desktop moves it: no move over 100 counts but the first (QEMU keeps what a long move leaves over), which parks the
+# pointer in the top left corner; NT doubles a packet over 6 counts. The pointer ends on the Start button, whose click must open the Start menu
+# (the Setup disk keeps the Welcome box off, so there is no Next Tip). A move inside the taskbar strip cannot be waited for (the screen test
+# leaves it out for the clock), so the last one starts above it. The shots keep the names the O2 checks give them.
+[click]
+after = "desktop"
+moves = [[-600, -600], [10, 0], [0, 100], [0, 100], [0, 100], [0, 100], [0, 52], [0, 52]]
+
+# the Start menu opens above the button
+[[differs]]
+a = "next-tip-before"
+b = "next-tip-after"
+crop = [0, 600, 260, 396]
+
+# The Caps Lock pair at the desktop reaches the keyboard as the LED command and then its mask: on (4), then off (0). QEMU's PS/2 keyboard
+# logs each state it is given, so ioc3kbd.sys got the class driver's request through the IOC3's transmit register and the keyboard took it.
+[keys]
+press = ["caps_lock", "caps_lock"]
+
+[[blob]]
+name = "ps2"
+re = 'ps2_set_ledstate \S+ ledstate 4\s[\s\S]*ps2_set_ledstate \S+ ledstate 0\s'
+
+# NT sets the typematic rate itself after the keyboard enable (0xf4): 0xf3 and 0x20, which is 30 a second and a 500 ms delay
+[[blob]]
+name = "ps2"
+re = 'ps2_write_keyboard \S+ val 244\s+ps2_write_keyboard \S+ val 243\s+ps2_write_keyboard \S+ val 32\s'
+
+[[marker]]
+re = 'entered from the boot block: record for IP27'
+
+[[marker]]
+re = 'RAM 128 MiB from the PROM.s memory configuration \(the probe agrees\)'
+
+[[marker]]
+re = 'board Origin 200 \(IP27\)'
+
+[[marker]]
+re = 'OrigiNT HAL \(IP27\): Hub 0x1c10106d, Bridge 0x4c00206d at widget 8, nasid 0, cpu A, Count [0-9]+ Hz'
+
+[[marker]]
+re = 'Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381'
+
+[[marker]]
+re = '1 System Processor \['
+
+[[marker]]
+re = 'ioc3kbd: keyboard reset replies 00aafa02'
+
+[[marker]]
+re = 'ioc3kbd: mouse reset replies 00aafa03'
+
+[[marker]]
+re = 'ioc3kbd: ready'
+
+# the Logon Information dialog: title bar, prompt and user name; the password field is left out because its caret blinks
+[[screen]]
+shot = "logon-dialog"
+crop = [448, 268, 384, 100]
+sha256 = "bb2a62d51cde972a71fbc79cc7b9c908a56f31ba2b8169fbc3ad6938762d211a"
+
+# the taskbar's Start button, drawn once the desktop is up
+[[screen]]
+shot = "desktop"
+crop = [0, 996, 58, 28]
+sha256 = "395b7826dfa144fd467ef764dd1e36fbeb36130690a04df00bcfeb1937749cdf"
+
+# the Begin Logon box, up before Ctrl+Alt+Delete: boot waits for it
+[begin_logon]
+crop = [480, 302, 320, 116]
+sha256 = "54e9ac4a3617d203b62ddc1d7cb05288e8b787cd382e1269156878be158c0890"
+
+# What System Properties and Windows NT Diagnostics showed, as the guest's own text (FACTS.TXT, tools/ntsetup/bench/facts.bat).
+# The machine's identifier
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\HARDWARE\DESCRIPTION\System'
+name = "Identifier"
+value = "SGI-IP27"
+
+# Processor 0's name (the stage's configuration tree names it)
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\HARDWARE\DESCRIPTION\System\CentralProcessor\0'
+name = "Identifier"
+value_re = 'MIPS-R10000'
+
+# NT counts 1 processor
+[[fact]]
+section = "set"
+re = '^NUMBER_OF_PROCESSORS=1$'
+
+# the 1 processor under HARDWARE\DESCRIPTION
+[[fact]]
+keys = 'hkey_local_machine\\hardware\\description\\system\\centralprocessor\\[0-9]+'
+count = 1
+
+# the build, the service pack and the kernel type
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+name = "CurrentBuildNumber"
+value = "1381"
+
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+name = "CSDVersion"
+value = 'Service Pack 1'
+
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+name = "CurrentType"
+value_re = '(MIPS )?Uniprocessor Free'

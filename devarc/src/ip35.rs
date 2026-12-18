@@ -54,8 +54,8 @@ mod ip53;
 #[path = "../../ip35/hal/src/stage_nodes.rs"]
 mod stage_nodes;
 
-const NAME: &str =
-    if cfg!(feature = "pic") { "IP53 (Origin 350, Tezro)" } else if cfg!(feature = "fuel") { "Fuel (IP34)" } else { "Origin 300 (IP35)" };
+#[cfg(not(feature = "pic"))]
+const NAME: &str = if cfg!(feature = "fuel") { "Fuel (IP34)" } else { "Origin 300 (IP35)" };
 /// The CPU's Count rate in Hz, measured against the Bedrock's real-time counter once the hub window is mapped (`calibrate_count`).
 static COUNT_RATE: Global<u32> = Global::new(0);
 
@@ -165,11 +165,8 @@ const VA_HEAD_F: u32 = VA_HEAD_E + 0x100_0000;
 const HUB_PHYS: u32 = 0x0100_0000;
 const VA_HUB: u32 = 0xc400_0000;
 /// Hub special space holds the L1's UART, a page of its own at physical 0x3000_0000 (`bedrock::l1`).
-#[cfg(not(feature = "pic"))]
 const L1_PHYS: u32 = 0x3000_0000;
-#[cfg(not(feature = "pic"))]
 const VA_L1: u32 = 0xcc00_0000;
-#[cfg(not(feature = "pic"))]
 const L1_TLB: u32 = 5;
 /// The VPro's crossbar widget: 13 on the Fuel, 12 on the Tezro and Onyx 350 (chips platforms/ip35/graphics-widget-attach.md; observed on the Onyx 350, inferred for the Tezro).
 /// Its small window is one 16 MiB page of its own, the even page of a pair whose odd page is left invalid.
@@ -624,7 +621,6 @@ unsafe fn map_io_pair(index: u32, va: u32, pa0: u32, pa1: u32) {
 }
 
 /// One 16 MiB page of Hub special space (uncached, not the I/O attribute) at `pa`; the odd page of the pair is left invalid.
-#[cfg(not(feature = "pic"))]
 unsafe fn map_special_page(index: u32, va: u32, pa: u32) {
     unsafe {
         asm!(
@@ -648,10 +644,8 @@ unsafe fn map_special_page(index: u32, va: u32, pa: u32) {
 
 /// The L1's UART in the node's remote register window of Hub special space, one doubleword per register with the byte in its
 /// low lane (a little-endian processor reads it reversed). A faulting read answers 0, which the client takes for a silent UART.
-#[cfg(not(feature = "pic"))]
 struct StageL1;
 
-#[cfg(not(feature = "pic"))]
 impl bedrock::l1::Uart for StageL1 {
     fn read(&mut self, reg: u8) -> u8 {
         guarded_read64(VA_L1 + bedrock::l1::UART_BASE_OFFSET + u32::from(reg) * 8).map_or(0, |v| v.swap_bytes() as u8)
@@ -1044,13 +1038,7 @@ fn pr(s: &str) {
 
 /// CPU name from the processor id.
 fn cpu_name() -> &'static str {
-    match prid() >> 8 & 0xff {
-        0x09 => "R10000",
-        0x0e => "R12000",
-        0x0f => "R14000",
-        0x10 => "R16000",
-        _ => "unknown",
-    }
+    bedrock::cpu::r10k_name(prid())
 }
 
 /// Primary cache keys. The R10000 family's primary caches are fixed by the architecture, 32 KiB
@@ -1406,7 +1394,15 @@ fn boot() -> ! {
         plat.ram_pages = (bytes >> 12) as u32;
         plat.ram_bytes = bytes.min(u64::from(KSEG_BYTES)) as u32;
     }
-    arcfw::p!("board {}, CPU {}, RAM {} MiB\n", NAME, cpu_name(), plat.ram_pages >> 8);
+    // an IP53 board is named by what its controller says it is in; the other boards have one name
+    #[cfg(feature = "pic")]
+    let board = {
+        unsafe { map_special_page(L1_TLB, VA_L1, L1_PHYS) };
+        bedrock::l1::Ip53Board(bedrock::l1::brick_type(&mut StageL1))
+    };
+    #[cfg(not(feature = "pic"))]
+    let board = NAME;
+    arcfw::p!("board {}, CPU {}, RAM {} MiB\n", board, cpu_name(), plat.ram_pages >> 8);
     require_bedrock_widget();
     calibrate_count();
     #[cfg(not(feature = "pic"))]
@@ -1474,17 +1470,11 @@ fn build_tree(st: &mut arcfw::stage::Stage, found: &[(usize, u32, u8, [u8; 28], 
     let (cfg, cfg_len) = platform_config(slot_mask, io_mask);
     let cfg = &cfg[..cfg_len];
     let (ic, dc) = cache_keys();
-    let name = match prid() >> 8 & 0xff {
-        0x0e => "MIPS-R12000",
-        0x0f => "MIPS-R14000",
-        0x10 => "MIPS-R16000",
-        _ => "MIPS-R10000",
-    };
-    let fpu = match prid() >> 8 & 0xff {
-        0x0e => "MIPS-R12000FPC",
-        0x0f => "MIPS-R14000FPC",
-        0x10 => "MIPS-R16000FPC",
-        _ => "MIPS-R10000FPC",
+    let (name, fpu) = match cpu_name() {
+        "R12000" => ("MIPS-R12000", "MIPS-R12000FPC"),
+        "R14000" => ("MIPS-R14000", "MIPS-R14000FPC"),
+        "R16000" => ("MIPS-R16000", "MIPS-R16000FPC"),
+        _ => ("MIPS-R10000", "MIPS-R10000FPC"),
     };
     let sys = t.add(None, SYSTEM, ARC_SYSTEM, 0, 0, "SGI-IP35", cfg).expect("tree");
     t.add_cpus(sys, cpu_count(), name, fpu, ic, dc).expect("tree");

@@ -318,6 +318,24 @@ pub fn brick_type<U: Uart>(u: &mut U) -> Result<u8, Error> {
     }
 }
 
+/// An IP53 board named from the brick-type letter its controller answers (the stock PROM's classifier takes `7`, `8`, `9`, `0` and
+/// `Q`: chips `platforms/ip35/ip35-prom-l1-brick-class.md`). The model answers `7` for both the Origin 350 and the Onyx 350, so `7` names
+/// both; no reply of a physical machine is captured.
+pub struct Ip53Board(pub Result<u8, Error>);
+
+impl core::fmt::Display for Ip53Board {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self.0 {
+            Ok(b'7') => f.write_str("IP53 (Origin 350 or Onyx 350)"),
+            Ok(b'8') => f.write_str("IP53 (Onyx 350)"),
+            Ok(TOWER_LETTER) => f.write_str("IP53 (Tezro)"),
+            Ok(b'Q') => f.write_str("IP53 (Tezro rack)"),
+            Ok(t) => write!(f, "IP53 (brick type {t:#04x} has no machine name here)"),
+            Err(e) => write!(f, "IP53 (brick type unknown: {})", e.reason()),
+        }
+    }
+}
+
 /// The Fuel's station address, which its controller serves as twelve hex digits for request 8 (L1 1.44.0 package 1, established).
 pub fn fuel_station_address<U: Uart>(u: &mut U) -> Result<[u8; 6], Error> {
     match request(u, 8, &[])?.field(0) {
@@ -359,7 +377,7 @@ pub fn read_io8_board_area<U: Uart>(u: &mut U, out: &mut [u8; AREA_MAX]) -> Resu
 /// Why a board information area names no station address.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Bia {
-    /// Versions above 1 tag their fields, and that layout is unknown.
+    /// Versions above 1 tag their fields; chips gives the tags but not the field order or lengths (unknown).
     Version(u8),
     Short,
     /// The three four-byte binary fields and the twelve-digit ASCII field after them are not there.
@@ -382,9 +400,9 @@ impl Bia {
     }
 }
 
-/// The IO8's station address: in a version 0 or 1 area (a sequence of type/length fields from offset 6, the manufacturer first) the
-/// first ASCII field of twelve characters that follows three four-byte binary fields. Inferred from the layout the Origin 300 guide
-/// prints and the L1's decoder; the part number is also twelve characters and is not preceded by binary fields, so it is skipped.
+/// The IO8's station address: in a version 0 or 1 area (type/length fields from offset 6; chips `platforms/ip35/ioc3-ethernet-address-source.md`,
+/// established) the first twelve-character ASCII field after three four-byte binary fields, which skips the part number. Unknown: how the
+/// nine bytes after the part number split into fields (chips and the model differ); this scan fits both.
 pub fn bia_station_address(area: &[u8]) -> Result<[u8; 6], Bia> {
     let (&version, _) = area.split_first().ok_or(Bia::Short)?;
     if version > 1 {

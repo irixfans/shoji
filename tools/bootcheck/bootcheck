@@ -17,6 +17,7 @@ usage:
   bootcheck tlb TRACE --wired N [--user-device FILE]
   bootcheck nvram IMAGE --os-type irix|nt
   bootcheck nvram-seed IMAGE --os-type irix|nt [--bare]
+  bootcheck indy-nvram-seed IMAGE --os-type irix|nt
   bootcheck pcap FILE --guest IP --host IP --count N
   bootcheck audio-make CHECK.toml OUT.wav
   bootcheck audio CHECK.toml CAPTURE.wav
@@ -939,6 +940,35 @@ def nvram_seed(img: bytes, mode: str, valid: bool = True) -> bytes:
     return bytes(out)
 
 
+IND_TABLE, IND_LEN, IND_OS_TYPE, IND_MAC = 0x40, 256, 242, bytes([0x08, 0x00, 0x69, 0x12, 0x34, 0x56])
+# Offset and text of each field the Indy PROM boots IRIX from (chips platforms/ip22/prom-environment.md): iris's first-boot defaults, and the four the PROM leaves empty
+IND_FIELDS = ((2, "d"), (4, "scsi(0)disk(1)rdisk(0)partition(8)"), (52, "sash"), (70, "/unix"), (116, "9600"), (121, "0"), (122, "PST8PDT"),
+              (130, "scsi(0)disk(1)rdisk(0)partition(0)"), (178, "Y"), (232, "80"), (236, "y"), (239, "y"))
+
+
+def indy_checksum(table: bytes) -> int:
+    """The Indy PROM's checksum over bytes 1..255: start at 0xa5, xor each in, rotate left after every odd index (ip22/prom ostype.rs, iris sgi_nvram.rs)."""
+    c = 0xa5
+    for i in range(1, IND_LEN):
+        c ^= table[i]
+        if i & 1:
+            c = ((c << 1) | (c >> 7)) & 0xff
+    return c
+
+
+def indy_nvram_seed(mode: str) -> bytes:
+    """An iris battery-RAM file (64 bytes of clock, then the 256-byte settings block) holding a table the PROM accepts, revision 8, with the
+    station address filled in so iris's blank-slot injection leaves the checksum alone, and `os_type` at `mode`."""
+    t = bytearray(IND_LEN)
+    t[1] = 8
+    for at, text in IND_FIELDS:
+        t[at:at + len(text)] = text.encode()
+    t[IND_OS_TYPE] = {v: k for k, v in NV_MODES.items()}[mode]
+    t[250:] = IND_MAC
+    t[0] = indy_checksum(t)
+    return bytes(IND_TABLE) + bytes(t)
+
+
 SHA_LINE = re.compile(r"[0-9a-f]{64}  ")
 
 
@@ -1308,6 +1338,9 @@ def main() -> int:
     t.add_argument("trace", type=pathlib.Path)
     t.add_argument("--wired", type=int, default=5, help="Wired the budget names (default 5)")
     t.add_argument("--user-device", type=pathlib.Path, help="trace of writes mapping a user address to a device page; any line fails")
+    iv = sub.add_parser("indy-nvram-seed", help="write an Indy battery-RAM file holding a valid settings table with the os_type byte")
+    iv.add_argument("image", type=pathlib.Path)
+    iv.add_argument("--os-type", required=True, choices=sorted(NV_MODES.values()))
     for name, what in (("nvram", "check an Origin Timekeeper image's checksum and os_type byte"),
                        ("nvram-seed", "write a valid table with the os_type byte into an Origin Timekeeper image")):
         nv = sub.add_parser(name, help=what)
@@ -1384,6 +1417,9 @@ def main() -> int:
             print(f"bootcheck: nvram: {line}")
         print(f"bootcheck: nvram: {'FAILED' if problems else 'ok'}")
         return 1 if problems else 0
+    if a.cmd == "indy-nvram-seed":
+        a.image.write_bytes(indy_nvram_seed(a.os_type))
+        return 0
     if a.cmd == "autochk":
         problems = autochk_problems(a.sums.read_text(errors="replace"))
         for line in problems:

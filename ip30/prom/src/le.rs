@@ -301,6 +301,8 @@ pub fn jump(entry: u32, arg: u32) -> ! {
 extern "C" fn nt_boot() -> ! {
     console_init();
     nvram_check();
+    #[cfg(feature = "vpro")]
+    crate::v12::install();
     say(b"\nshoji PROM (Octane, little-endian): handing over to the ARC layer\n\0");
     crate::handover::enter_layer();
     say(b"halted\n\0");
@@ -319,9 +321,22 @@ extern "C" fn nt_exception() -> ! {
     loop {}
 }
 
-fn hex(v: u64) {
+/// Sixteen hex digits.
+pub fn hex(v: u64) {
     for i in (0..16).rev() {
         let n = (v >> (4 * i) & 0xf) as u8;
         put(if n < 10 { b'0' + n } else { b'a' + n - 10 });
+    }
+}
+
+/// `v` in decimal.
+pub fn dec(v: u32) {
+    let mut d = 1_000_000_000;
+    while d > 1 && v / d == 0 {
+        d /= 10;
+    }
+    while d > 0 {
+        put(b'0' + (v / d % 10) as u8);
+        d /= 10;
     }
 }

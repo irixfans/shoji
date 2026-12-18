@@ -1,5 +1,5 @@
 name = "onyx350-prom-desktop"
-about = """Boots the disk onyx350-up-setup made and kept, as Setup left it (no INSTALLED, no bigdisk.sh): NT's uniprocessor kernel, our HAL, ql12160.sys, ioc4kbd.sys, ioc4ser.sys and the Ethernet driver all come from that Setup. What follows is what the check did on a Jazz-made disk, where originfb.sys drew on the bench card; the display is now whatever the Setup disk installed. Onyx 350 (QEMU onyx350,topology=onyx350-ip53: four R16000, 8 GiB), reached through SGI's stock IP35 PROM 6.210 and the chain loader as origin350-prom-boot is, with the Origin 350's stage, HAL and drivers unchanged: NT's uniprocessor kernel starts our HAL on the PIC, ql12160.sys reads a Jazz-made disk at id 1 of the IO9's ISP12160, originfb.sys draws on QEMU's VGA card in head 1's device 2 (a bench display, in place of the XIO graphics, which has no NT path; head 0's device 2 is QEMU's USB card), and the keyboard is the IOC4's PS/2 port under ioc4kbd.sys, as on the Origin 350; the Onyx 350 guide's keyboard path is a USB card, which is not exercised. Ctrl+Alt+Delete and Return log on, then the guest's logon batch writes FACTS.TXT, which the [[fact]] tables match. The model is a test bench: a pass shows the stage, HAL and drivers agree with it, not what an Onyx 350 does."""
+about = """Boots the disk onyx350-up-setup made and kept, as Setup left it (no INSTALLED, no bigdisk.sh): NT's uniprocessor kernel, our HAL, ql12160.sys, ioc4kbd.sys, ioc4ser.sys and the Ethernet driver all come from that Setup. What follows is what the check did on a Jazz-made disk, where originfb.sys drew on the bench card; the display is now whatever the Setup disk installed. Onyx 350 (QEMU onyx350,topology=onyx350-ip53: four R16000, 8 GiB), reached through SGI's stock IP35 PROM 6.210 and the chain loader as origin350-prom-boot is, with the Origin 350's stage, HAL and drivers unchanged: NT's uniprocessor kernel starts our HAL on the PIC, ql12160.sys reads a Jazz-made disk at id 1 of the IO9's ISP12160, originfb.sys draws on QEMU's VGA card in head 1's device 2 (a bench display, in place of the XIO graphics, which has no NT path; head 0's device 2 is QEMU's USB card), and the keyboard is the IOC4's PS/2 port under ioc4kbd.sys, as on the Origin 350; the Onyx 350 guide's keyboard path is a USB card, which is not exercised. Ctrl+Alt+Delete and Return log on, then the guest's logon batch writes FACTS.TXT, which the [[fact]] tables match. The model is a test bench: a pass shows the stage, HAL and drivers agree with it, not what an Onyx 350 does. Passed 2026-12-18 (one run on a fresh onyx350-up-setup disk, QEMU cf00f64c5de). Its screen crops are the Origin 350's, and the stage lists the model's four processors under HARDWARE\\DESCRIPTION as on the Origin 350."""
 run = "IP35PROM_PAYLOAD=.../ip35prom.payload.bin QEMU=.../qemu-system-mips64 tools/bootcheck/boot onyx350-prom-desktop"
 
 [[marker]]
@@ -15,7 +15,7 @@ re = 'shim: mode word bit 15 cleared'
 re = 'entered from the boot block: record for IP35'
 
 [[marker]]
-re = 'board IP53 \(Origin 350, Tezro\), CPU R1[46]000, RAM 256 MiB'
+re = 'board IP53 \(Onyx 350\), CPU R16000, RAM 256 MiB'
 
 [[marker]]
 re = 'PIC head 0: id 0x3d102049, PCI, bus speed code 0, little-endian'
@@ -83,19 +83,19 @@ re = 'ioc4kbd: ready'
 # the Logon Information dialog, reached by Ctrl+Alt+Delete typed on the IOC3's PS/2 keyboard
 [[screen]]
 shot = "logon-dialog"
-crop = [208, 128, 384, 100]
-sha256 = "692e111f634c65d09756e8e62c01c075065c08d35816468c06e7484e1a9314db"
+crop = [128, 88, 384, 100]
+sha256 = "6335e6b32be23a3a4383a684867002d965cc3516e84744b2a92f2a778c016a58"
 
 # the taskbar's Start button, drawn once Enter has logged on
 [[screen]]
 shot = "desktop"
-crop = [0, 572, 58, 28]
-sha256 = "232697a25424cfe697671de9299fdcf3fed99a1cfc219acfec1abfbe691c36df"
+crop = [0, 452, 58, 28]
+sha256 = "1c52c4c0c3e44327f5daafacf1457892ed2164d3d9040bec8109c771360df930"
 
 # the Begin Logon box, up before Ctrl+Alt+Delete: boot waits for it
 [begin_logon]
-crop = [256, 30, 320, 114]
-sha256 = "68f0bd97e2af4e24baa7e6a6c230ff5fe59ecd75509c1f20df57c869e4cf607b"
+crop = [156, 120, 326, 110]
+sha256 = "589e0d7deb1e8fb658aa70a5e1e81855914f7241427411e33eefc7e9b9f46523"
 
 # What System Properties and Windows NT Diagnostics showed, as the guest's own text (FACTS.TXT, tools/ntsetup/bench/facts.bat).
 # The machine's identifier
@@ -115,10 +115,10 @@ value_re = 'MIPS-R1[46]000'
 section = "set"
 re = '^NUMBER_OF_PROCESSORS=1$'
 
-# the 1 processor under HARDWARE\DESCRIPTION
+# the stage describes the model's four processors (the PROM finds 4); the uniprocessor kernel runs one
 [[fact]]
 keys = 'hkey_local_machine\\hardware\\description\\system\\centralprocessor\\[0-9]+'
-count = 1
+count = 4
 
 # the build, the service pack and the kernel type
 [[fact]]

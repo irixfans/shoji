@@ -23,6 +23,56 @@ pub const LAYER_ENTRY: u32 = 0xa000_0000 | LAYER_PHYS;
 /// The PROM's restart parameter block; a stale signature would send a second processor to a dead restart block.
 pub const SPB_PHYS: u32 = 0x1000;
 
+/// The node's own number (the stock PROM's waiter reads bits 38:32) and the processor-interface registers, by node alias:
+/// interface 0, and interface 1 `PI1_OFFSET` on; slot B is `+8`.
+pub const NODE_ID: u32 = HUB_PHYS + 0x60_0000;
+pub const PI_CPU_NUM: u32 = HUB_PHYS + 0x20;
+pub const NODE_PI: u32 = 0x0180_0000;
+pub const PI1_OFFSET: u32 = 0x20_0000;
+pub const CPU_PRESENT_A: u32 = 0x40;
+pub const CPU_ENABLE_A: u32 = 0x50;
+/// The stock PROM's launch routine (chips `platforms/ip35/prom-restart-blocks.md`): `(nasid, slice, entry, arg, sp, gp)`.
+pub const PROM_LAUNCH: u64 = 0xffff_ffff_bfc0_0038;
+
+/// What parking the other processors needs of the node: the Bedrock's registers and the PROM's launch routine.
+pub trait Park {
+    fn hub(&mut self, pa: u32) -> u64;
+    /// Hands `slice` a RAM spin loop through the PROM's launch routine; the loop sets the slice's flag on arrival.
+    fn launch(&mut self, nasid: u64, slice: u32);
+    fn parked(&mut self, slice: u32) -> bool;
+    fn delay_us(&mut self, us: u32);
+}
+
+/// How long a launched processor has to arrive: its wait loop looks for a launch every 20,000 interface reads.
+const PARK_WAIT_MS: u32 = 5000;
+
+/// Moves every other present, enabled processor out of the stock PROM's wait loop, which runs from the flash the shim
+/// erases, into a spin in RAM. Returns their slice mask once each has arrived; `Err` names the first that did not.
+pub fn park_others<P: Park>(p: &mut P) -> Result<u32, u32> {
+    let me = p.hub(PI_CPU_NUM) as u32 & 3;
+    let nasid = p.hub(NODE_ID) >> 32 & 0x7f;
+    let reg = |slice: u32, r: u32| NODE_PI + (slice >> 1) * PI1_OFFSET + r + 8 * (slice & 1);
+    let mut mask = 0;
+    for slice in (0..4).filter(|&s| s != me) {
+        if p.hub(reg(slice, CPU_PRESENT_A)) & 1 != 0 && p.hub(reg(slice, CPU_ENABLE_A)) & 1 != 0 {
+            p.launch(nasid, slice);
+            mask |= 1 << slice;
+        }
+    }
+    for slice in (0..4).filter(|&s| mask >> s & 1 != 0) {
+        for _ in 0..PARK_WAIT_MS {
+            if p.parked(slice) {
+                break;
+            }
+            p.delay_us(1000);
+        }
+        if !p.parked(slice) {
+            return Err(slice);
+        }
+    }
+    Ok(mask)
+}
+
 /// ARC memory type the saved ranges carry for usable RAM.
 pub const MEMORY_FREE_KIND: u8 = MEMORY_FREE;
 
@@ -89,5 +139,72 @@ mod tests {
     fn the_tail_holds_the_blob_and_the_stub_copies_whole_words() {
         assert!(BLOB_FLASH >= 0x16_86a8 && BLOB_FLASH + BLOB_BYTES <= 0x20_0000 && BLOB_BYTES % 4 == 0);
         assert_eq!(STAGING_PHYS, RECORD_PHYS);
+    }
+
+
+    /// Four processors: slices 0 (the caller), 1, 2 and 3; `arrive` is the slices that answer a launch.
+    struct Node {
+        launched: Vec<(u64, u32)>,
+        flags: u32,
+        arrive: u32,
+        present: u64,
+        enabled: u64,
+        waited_us: u32,
+    }
+
+    impl Node {
+        fn new(arrive: u32) -> Self {
+            Node { launched: Vec::new(), flags: 0, arrive, present: 0b1111, enabled: 0b1111, waited_us: 0 }
+        }
+    }
+
+    impl Park for Node {
+        fn hub(&mut self, pa: u32) -> u64 {
+            match pa {
+                PI_CPU_NUM => return 0,
+                NODE_ID => return 5 << 32,
+                _ => {}
+            }
+            let off = pa - NODE_PI;
+            let slice = off / PI1_OFFSET * 2 + (off & 8) / 8;
+            match off % PI1_OFFSET & !8 {
+                CPU_PRESENT_A => self.present >> slice & 1,
+                CPU_ENABLE_A => self.enabled >> slice & 1,
+                r => panic!("unexpected register {r:#x}"),
+            }
+        }
+        fn launch(&mut self, nasid: u64, slice: u32) {
+            self.launched.push((nasid, slice));
+            self.flags |= self.arrive & 1 << slice;
+        }
+        fn parked(&mut self, slice: u32) -> bool {
+            self.flags >> slice & 1 != 0
+        }
+        fn delay_us(&mut self, us: u32) {
+            self.waited_us += us;
+        }
+    }
+
+    #[test]
+    fn every_other_processor_is_launched_into_ram_and_waited_for() {
+        let mut n = Node::new(0b1110);
+        assert_eq!(park_others(&mut n), Ok(0b1110));
+        assert_eq!(n.launched, [(5, 1), (5, 2), (5, 3)]);
+    }
+
+    #[test]
+    fn a_missing_or_disabled_processor_is_left_alone() {
+        let mut n = Node::new(0b1110);
+        n.present = 0b0111;
+        n.enabled = 0b1101;
+        assert_eq!(park_others(&mut n), Ok(0b0100));
+        assert_eq!(n.launched, [(5, 2)]);
+    }
+
+    #[test]
+    fn a_processor_that_never_arrives_is_named_after_a_bounded_wait() {
+        let mut n = Node::new(0b0010);
+        assert_eq!(park_others(&mut n), Err(2));
+        assert_eq!(n.waited_us, PARK_WAIT_MS * 1000);
     }
 }

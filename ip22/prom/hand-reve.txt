@@ -1,0 +1,3 @@
+# Hand-set function starts for tools/pack/funcmap.py, offsets in the IP22 5.3 Rev E image (a flat 512 KiB at 0x1fc00000 through the 0xbfc and 0x9fc
+# windows). The main routine is reached only by the reset routine's `j`, so the call scan puts it inside the error-path function before it.
+0x21a0

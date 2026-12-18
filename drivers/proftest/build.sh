@@ -8,10 +8,10 @@ OUT=/w/out
 mkdir -p $OUT
 export CARGO_TARGET_DIR=/w/target-nt RUSTFLAGS="-Zcross-crate-inline-threshold=always" ROOT=start
 sh $S/tools/toolchain/driver-objs.sh drivers proftest-app $OUT/proftest-build
-K32=CloseHandle,CreateFileA,ExitProcess,FlushFileBuffers,SetThreadAffinityMask,Sleep,WriteFile
+K32=CloseHandle,CreateFileA,ExitProcess,FlushFileBuffers,GetCommandLineA,SetThreadAffinityMask,Sleep,WriteFile
 U32=GetDC
 G32=CreateSolidBrush,GdiFlush,GetDeviceCaps,PatBlt,SelectObject
-NT=NtCreateProfile,NtQuerySystemTime,NtStartProfile,NtStopProfile,RtlAdjustPrivilege
+NT=NtCreateProfile,NtQuerySystemTime,NtSetIntervalProfile,NtStartProfile,NtStopProfile,RtlAdjustPrivilege
 sh $S/tools/toolchain/winimp.sh $OUT/impprof kernel32:$K32 user32:$U32 gdi32:$G32 ntdll:$NT
 cd $OUT
 export WINEPATH=$(winepath -w $LINKDIR)

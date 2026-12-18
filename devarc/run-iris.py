@@ -18,13 +18,16 @@ on until the console shows DEVARC_UNTIL or the time is up. DEVARC_AFTER=N starts
 after the start instead, and two of them are the script's own: `wait N` sleeps N seconds and
 `shot FILE` saves the screen (with DEVARC_SHOT set), so a guest with no serial output can be
 driven by the clock. DEVARC_DISK names a raw disk
-attached at SCSI id 2 (copy-on-write), the boot device the layer's tree describes, and DEVARC_CDROM an ISO at id 4.
-DEVARC_GRAPHICS names iris's graphics board (`xz` for the Express board, which needs the user's console files in the volume header: ip22/run-iris.sh's EXPRESS_FILES)
+attached at SCSI id 2 (copy-on-write), the boot device the layer's tree describes, DEVARC_CDROM an ISO at id 4, and DEVARC_DISK_PORT1 a
+raw disk (copy-on-write) at id 2 of the Indigo2's second SCSI port.
+DEVARC_GRAPHICS names iris's graphics board (`xz` for the Express board, which needs the user's console files in the volume header: ip22/run-iris.sh's EXPRESS_FILES; `solidimpact`, `highimpact` or `maximpact` for an IMPACT board in the Indigo2's graphics slot, which needs the stage built with `impact-gio,indigo2`)
 and DEVARC_SERIAL_A a Unix socket path for SCC channel A (channel B is the console). DEVARC_AUDIO names a file for the frames iris's HAL2 plays (an iris with IRIS_AUDIO_DUMP). DEVARC_SHOT names a PNG: the run then has Newport (headless off, iris --ci) and the screen is
 saved there at the end. The layer needs the `newport` feature for the HAL to draw on it.
 DEVARC_CPU=r5000 runs iris's R5000 (180 MHz, Count at 90 MHz) in place of the machine's default R4400.
 DEVARC_POWER_OFF=1 ends the run at iris's note that the guest powered the machine off (its stdout goes to LOG.out), which
 needs the guest to ask for it, and fails when the note never comes; iris may have exited by then, so no final screenshot is taken.
+DEVARC_EEROM_WORD0=HEX sets the CPU-config EEROM's word 0 of a DEVARC_LE_FLASH run (default 0xfbff, little-endian; 0x7fff starts the one-image flash's big-endian half),
+DEVARC_NVRAM_SEED=FILE is the battery RAM's file the run starts with, and DEVARC_IRIX_DISK=FILE a disk (a CHD, copy-on-write) at SCSI id 1, where the PROM boots IRIX from.
 DEVARC_KEEP_DISK=1 merges the disk's overlay into DEVARC_DISK once the script ends (iris's `cow commit`), so a Setup run leaves the installed disk behind.
 DEVARC_SCRIPT="STEP|STEP|..." runs after DEVARC_MON: the steps `bootcheck proof` writes (see `run_script` in
 tools/bootcheck/bootcheck), which wait for screens, send keys and text, and save the screen. The PS/2 monitor needs the iris
@@ -36,6 +39,7 @@ import importlib.machinery
 import importlib.util
 import os
 import json
+import shutil
 import socket
 import subprocess
 import sys
@@ -78,6 +82,17 @@ ci_socket = "{sock}"
 """
 
 DISK = """[scsi.2]
+path = "{disk}"
+overlay = true
+"""
+
+# The Indigo2's second HPC3 SCSI port is iris's controller 1; `[scsi.N]` with N = 16 + id names controller 1 directly (iris branch indy/nt).
+DISK_PORT1 = """[scsi.18]
+path = "{disk}"
+overlay = true
+"""
+
+IRIX_DISK = """[scsi.1]
 path = "{disk}"
 overlay = true
 """
@@ -173,8 +188,12 @@ def config_text(env, out, vh, log, sock, ci_sock):
     """The iris configuration for a run, from the DEVARC_* settings in `env`."""
     disk = env.get("DEVARC_DISK")
     extra = DISK.format(disk=os.path.abspath(disk)) if disk else ""
+    if env.get("DEVARC_DISK_PORT1"):
+        extra += DISK_PORT1.format(disk=os.path.abspath(env["DEVARC_DISK_PORT1"]))
     if env.get("DEVARC_CDROM"):
         extra += CDROM.format(iso=os.path.abspath(env["DEVARC_CDROM"]))
+    if env.get("DEVARC_IRIX_DISK"):
+        extra += IRIX_DISK.format(disk=os.path.abspath(env["DEVARC_IRIX_DISK"]))
     # DEVARC_AUDIO=FILE: HAL2 runs, with no host sound, and iris records the frames its codec reads into FILE
     # (IRIS_AUDIO_DUMP: records of rate, count and s16 pairs, before any conversion)
     audio = env.get("DEVARC_AUDIO")
@@ -191,10 +210,10 @@ def config_text(env, out, vh, log, sock, ci_sock):
                          vh_disk="" if flash else STOCK_VH.format(vh=vh), ci=CI.format(sock=ci_sock) if screen else "", noaudio="" if audio else "no_audio = true\n")
 
 
-def write_le_eerom(path):
-    """The CPU-config EEROM file (128 big-endian words) of a part that starts little-endian."""
+def write_le_eerom(path, word0=LE_EEROM_WORD0):
+    """The CPU-config EEROM file (128 big-endian words) of a part whose word 0 is `word0`: little-endian unless asked otherwise."""
     words = [0xFFFF] * 128
-    words[0] = LE_EEROM_WORD0
+    words[0] = word0
     with open(path, "wb") as f:
         f.write(b"".join(w.to_bytes(2, "big") for w in words))
 
@@ -218,7 +237,9 @@ def main():
         audio = os.environ.get("DEVARC_AUDIO")
         open(cfg, "w").write(config_text(os.environ, out, vh, log, sock, f"{d}/ci"))
         if os.environ.get("DEVARC_LE_FLASH"):
-            write_le_eerom(f"{d}/nvram.bin.cpu-eerom")
+            write_le_eerom(f"{d}/nvram.bin.cpu-eerom", int(os.environ.get("DEVARC_EEROM_WORD0", "0xfbff"), 16))
+            if os.environ.get("DEVARC_NVRAM_SEED"):
+                shutil.copyfile(os.environ["DEVARC_NVRAM_SEED"], f"{d}/nvram.bin")
         env = dict(os.environ)
         if audio:
             env["IRIS_AUDIO_DUMP"] = os.path.abspath(audio)
@@ -299,16 +320,22 @@ def main():
                 if os.environ.get("DEVARC_SCRIPT"):
                     bc = bootcheck()
                     bc.run_script(os.environ["DEVARC_SCRIPT"], Console(m, d), end, log + ".failed.png")
+                until = os.environ.get("DEVARC_UNTIL", "").encode()
+                # the log file is the record: the socket may have been dropped while nobody read it
+                def wait_until():
+                    while until and until not in open(log, "rb").read() and time.time() < end:
+                        time.sleep(0.5)
+
+                if os.environ.get("DEVARC_IRIX_DISK"):
+                    wait_until()  # the NT disk is the one the guest wrote before it handed over
                 if os.environ.get("DEVARC_KEEP_DISK"):
-                    m.sendall(b"cow commit\n")
+                    # a bare commit would merge the IRIX disk's overlay into the published image too
+                    m.sendall(b"cow commit 2\n" if os.environ.get("DEVARC_IRIX_DISK") else b"cow commit\n")
                     m.settimeout(900)
                     while b"committed" not in text:
                         text += m.recv(1 << 16)
                 open(log + ".mon", "wb").write(text)
-                until = os.environ.get("DEVARC_UNTIL", "").encode()
-                # the log file is the record: the socket may have been dropped while nobody read it
-                while until and until not in open(log, "rb").read() and time.time() < end:
-                    time.sleep(0.5)
+                wait_until()
             if power_off:
                 if not wait_power_off(p, noted, watcher, end):
                     # what the guest was doing when the supply stayed on

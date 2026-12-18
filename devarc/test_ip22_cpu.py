@@ -30,7 +30,7 @@ class CountRateTests(unittest.TestCase):
 
     def test_the_rate_is_measured_against_counter_2_before_the_first_delay(self):
         boot = STAGE[STAGE.index("fn boot() -> !"):]
-        self.assertLess(boot.index("measure_count_hz()"), boot.index("ctl().init()"))
+        self.assertLess(boot.index("measure_count_hz()"), boot.index("ctl(port).init()"))
         self.assertLess(boot.index("measure_count_hz()"), boot.index("scsi("))
 
     def test_the_measurement_does_not_wait_on_a_count_derived_window(self):

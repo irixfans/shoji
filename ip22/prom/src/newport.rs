@@ -119,6 +119,11 @@ pub const INDY_TABLES: Tables = Tables { start: TABLES_START, lists: LISTS, end:
 /// IP24 Rev B10"); the span ends at the base list's first word.
 pub const INDIGO2_TABLES: Tables = Tables { start: 0x7_1370, lists: [0x7_2f80, 0x7_2f98, 0x7_2fb0], end: 0x7_2fc8 };
 
+/// Whether a flash offset is in the user's stock Newport tables, which the one-image flash keeps as SGI stored them (big-endian words).
+pub const fn in_stock_tables(off: u32) -> bool {
+    (off >= INDY_TABLES.start && off < INDY_TABLES.end) || (off >= INDIGO2_TABLES.start && off < INDIGO2_TABLES.end)
+}
+
 /// Why the board was left alone or half set up.
 #[derive(Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(test, derive(Debug))]
@@ -1039,6 +1044,14 @@ mod tests {
         assert_eq!(pick_indigo2(0, 0, 0x82), Err(Skip::Panel(0x82)));
         // An Indy's offsets read nothing of an Indigo2's flash.
         assert_eq!(read_timing(&mut f, &INDY_TABLES, 0, 2), Err(Skip::Tables));
+    }
+
+    #[test]
+    fn the_stock_tables_of_either_board_are_the_ones_the_one_image_flash_keeps_as_stored() {
+        for t in [INDY_TABLES, INDIGO2_TABLES] {
+            assert!(in_stock_tables(t.start) && in_stock_tables(t.end - 1));
+            assert!(!in_stock_tables(t.start - 1) && !in_stock_tables(t.end));
+        }
     }
 
     #[test]

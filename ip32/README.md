@@ -23,7 +23,7 @@ Unpack the kits once (`tools/toolchain/extract.sh`, see the top-level README), t
 ```sh
 tools/toolchain/ctr $W sh /src/ip32/test.sh              # host unit tests
 tools/toolchain/ctr $W sh /src/ip32/build.sh hal         # $W/out/hal/hal.dll
-tools/toolchain/ctr $W python3 -I /src/tools/toolchain/check-hal.py /w/out/hal/hal.dll /w/nt4/MIPS
+tools/toolchain/ctr $W python3 -I /src/tools/toolchain/check-hal.py /w/out/hal/hal.dll /w/nt4/MIPS /src/ip32/hal-debug-strings.txt
 ```
 
 `build.sh` has rustc write Microsoft MIPS COFF objects, pulls the needed members out of the

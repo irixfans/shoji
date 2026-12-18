@@ -49,4 +49,31 @@ impl Fifo {
         }
         Ok(())
     }
+
+    /// Stores the first words of one command and stops, leaving the rest owed: what a bug check finds in a stream, for a test that needs
+    /// the board left that way. Refused when `words` holds the whole command.
+    pub fn send_cut<B: Io + Stall>(&self, b: &mut B, acct: &mut Accounting, words: &[u32]) -> Result<(), StreamError> {
+        let Some(&first) = words.first() else { return Err(StreamError::Truncated(0)) };
+        if frame_len(first) <= words.len() {
+            return Err(StreamError::Board(Error::BadCommand(0)));
+        }
+        if acct.is_dead() {
+            return Err(StreamError::Board(Error::Dead));
+        }
+        if acct.is_open() {
+            return Err(StreamError::Board(Error::Open));
+        }
+        let port = self.base + self.layout().gl_port as u64;
+        self.poll(b, acct).map_err(StreamError::Board)?;
+        acct.first = first;
+        for (i, &w) in words.iter().enumerate() {
+            self.lane.write32(b, port, w);
+            acct.sent += 1;
+            acct.owed = (frame_len(first) - 1 - i) as u32;
+            acct.burst_open = 1;
+        }
+        b.sync();
+        acct.burst_open = 0;
+        Ok(())
+    }
 }

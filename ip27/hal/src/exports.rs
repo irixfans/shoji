@@ -8,7 +8,7 @@ use crate::nt::*;
 use bridge::pci::{self, IoPacker, MemPacker, SmallWindow, Windows};
 use crate::platform::Platform;
 use crate::{bootvars, clock, console, dma, entry, irq, onewire, reset, rtc};
-use hal_display::{font, loader, Console};
+use hal_display::{font, loader, Console, Head};
 use hal_display::linear::Linear;
 use mips_cpu::wired;
 use core::ffi::c_void;
@@ -150,6 +150,9 @@ impl Screen {
     }
     fn reclaim(&mut self) -> Result<(), hal_display::Fault> {
         screen!(self, c => c.reclaim())
+    }
+    fn driver_ran(&mut self) {
+        screen!(self, c => c.head().driver_ran())
     }
 }
 
@@ -417,7 +420,7 @@ unsafe fn open_screen(block: u32) -> Option<Screen> {
     let font = loader_font(&mem, block)?;
     if let Some(n) = loader::display_node_named(&mem, block, mgras::display::IDENTIFIER.as_bytes(), &mut cfg) {
         let d = mgras::display::Config::parse_list(&cfg[..n])?;
-        let head = mgras::head::TextHead::new(Port, d.base as u64, d.lane, d.width, d.height);
+        let head = mgras::head::TextHead::new(Port, d.base as u64, d.lane, d.width, d.height).with_takeback(d.takeback());
         return Console::new(head, font, &mut *(&raw mut CELLS)).ok().map(Screen::Mgras);
     }
     let n = loader::display_node_named(&mem, block, kona::display::IDENTIFIER.as_bytes(), &mut cfg)?;
@@ -777,13 +780,15 @@ pub unsafe extern "C" fn IoFlushAdapterBuffers(_adapter: *mut c_void, _mdl: *mut
 /// pages are in it, otherwise through the request's translation entries, which also join scattered
 /// pages into one run. A run nothing reaches stops the machine rather than hand out a bad address.
 #[no_mangle]
-pub unsafe extern "C" fn IoMapTransfer(_adapter: *mut c_void, mdl: *mut _MDL, base: *mut c_void, va: *mut c_void, length: *mut u32, _write: u8) -> _LARGE_INTEGER {
+pub unsafe extern "C" fn IoMapTransfer(adapter: *mut c_void, mdl: *mut _MDL, base: *mut c_void, va: *mut c_void, length: *mut u32, _write: u8) -> _LARGE_INTEGER {
     let m = &*mdl;
     let view = dma::Mdl { start_va: m.StartVa as u32, byte_offset: m.ByteOffset, byte_count: m.ByteCount, pages: mdl_pages(mdl) };
     let reg = st().direct_map;
     trace!("HAL: map transfer va {:#x} len {} base {:#x}\n", va as usize, *length, base as usize);
     let first = token_base(base).filter(|&f| f < bridge::ATE_ENTRIES);
-    let entries = first.map_or(0, |f| bridge::ATE_ENTRIES - f);
+    let a = adapter.cast::<dma::Adapter>();
+    let reserved = if CRASH_DUMP && !a.is_null() && (*a).magic == dma::ADAPTER_MAGIC { (*a).dump } else { (0, 0) };
+    let entries = first.map_or(0, |f| dma::entries_from(f, CRASH_DUMP.then_some(reserved)));
     let mut out: _LARGE_INTEGER = core::mem::zeroed();
     let map = if CRASH_DUMP { dma::map_crash_dump } else { dma::map };
     match map(&view, va as u32, *length, reg, first.unwrap_or(0), entries) {
@@ -1248,6 +1253,7 @@ pub unsafe extern "C" fn HalDisplayString(s: *const u8) {
                     let (cols, rows) = c.size();
                     reset(cols, rows);
                 }
+                c.driver_ran();
                 let _ = c.reclaim();
             }
             c.write(cstr(s));

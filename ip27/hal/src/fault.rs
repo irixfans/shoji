@@ -102,6 +102,8 @@ pub fn describe_bus_error_pc(pc: u32, image: Option<&Image>) -> Text {
 
 /// A word of the trap frame that points into another image: the faulting routine's callers leave
 /// their return addresses there (the frame's layout is not in the DDK, so the HAL scans it).
+/// Trace builds only: its text must stay out of ship images.
+#[cfg(any(test, feature = "trace"))]
 pub fn describe_frame_word(offset: usize, value: u32, image: &Image) -> Text {
     let mut t = Text::new();
     let _ = write!(t, "HAL: trap frame +{:#x} = {:#x}", offset, value);

@@ -50,6 +50,7 @@ pub struct MgrasDriver;
 impl Driver for MgrasDriver {
     type Chip = Board;
     const NAME: &'static str = "mgras";
+    const CUT_ESCAPE: bool = cfg!(feature = "cut-check");
     const GL: bool = true;
 
     /// The CPU path's one format: the board's own are not built (the design's requests I1, I2, I6 and I7).
