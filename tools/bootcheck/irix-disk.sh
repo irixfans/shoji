@@ -49,3 +49,32 @@ irix_drive() {
   img=$(irix_image "$1") || return 2
   echo "-drive if=none,id=$2,file=$img,format=chd,snapshot=on -device scsi-hd,bus=$3,scsi-id=$4,drive=$2"
 }
+
+# `irix_image_published FAMILY` prints the image's release and SHA-256 as launcher-dist lists them (irix-images/INDEX.json).
+irix_image_published() {
+  case $1 in
+  indy) echo 6.5.22 f83b5c1e794c9aedbc68fdb1855367eedd3793796fa81fc71cdd16cf81b74dfd ;;
+  indigo2) echo 6.5.22 9d85359907d26406641db3785f3e1f921fe8da10cd40a694ff02ce8866d56113 ;;
+  o2) echo 6.5.30 1ee192e6fb32801f88a153cac7d6915ae9c3197b7b32a4aee12ffefd79ada804 ;;
+  ip30) echo 6.5.30 961102a88165a1ed9c23d416605084cefebf799c75ad2a044bfff34484e07a8a ;;
+  ip27) echo 6.5.30 b5fa25dc2026d826001150cce0b506992ced0ae1da44674cf3431d5317dca0fc ;;
+  ip35) echo 6.5.30 48e7ad79241c226b8c629773863d4c7184947e9a60040cd9588aa746fec7ca28 ;;
+  *) echo "irix-disk: $1 is not an IRIX image family" >&2; return 2 ;;
+  esac
+}
+
+# `irix_fetch DIR FAMILY` puts the published image in DIR as NAME.chd, read-only, unless DIR already has one with the published hash.
+# A download whose hash differs is deleted, never kept under the image's name.
+irix_fetch() {
+  local dir=$1 name rel sha got
+  name=$(irix_image_name "$2") || return 2
+  read -r rel sha <<<"$(irix_image_published "$2")" || return 2
+  got=$(sha256sum "$dir/$name.chd" 2>/dev/null) || got=""
+  [ "${got%% *}" != "$sha" ] || return 0
+  mkdir -p "$dir"
+  curl -sS --fail -o "$dir/$name.chd.part" "${IRIX_DIST_URL:-https://launcher-dist.irix.fans/irix}/$rel/$name.chd" || { rm -f "$dir/$name.chd.part"; return 1; }
+  got=$(sha256sum "$dir/$name.chd.part"); got=${got%% *}
+  [ "$got" = "$sha" ] || { rm -f "$dir/$name.chd.part"; echo "irix-disk: $name.chd from launcher-dist has sha256 $got, expected $sha" >&2; return 1; }
+  chmod 444 "$dir/$name.chd.part"
+  mv -f "$dir/$name.chd.part" "$dir/$name.chd"
+}

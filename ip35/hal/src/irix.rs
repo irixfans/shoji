@@ -226,6 +226,7 @@ pub fn service_entry(words: Option<bootvars::StageWords>) -> Option<u32> {
 pub fn restore_heads<B: Backend>(b: &mut B, p: &Platform) {
     if p.board.is_pic() {
         // the sense of Control bit 9 is inferred (the PROM sets it, the SN2 PROM clears it), as `pic::Head::bring_up` assumes
+        // the second PIC too: the stock PROM attaches every crossbar port alike (inferred, chips 09a0bfb1; run by `tezro-return`)
         for head in (0..p.buses()).filter_map(|bus| p.pics().head(bus)) {
             let control = head.read(b, pic::CONTROL);
             head.write(b, pic::CONTROL, control | pic::CONTROL_SYS_END);

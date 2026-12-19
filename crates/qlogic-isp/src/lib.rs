@@ -22,6 +22,31 @@ pub trait Hw {
     fn stall_us(&mut self, us: u32);
 }
 
+pub const PCI_VENDOR: u16 = 0x1077;
+pub const PCI_DEVICE: u16 = 0x1216;
+
+/// What a PCI miniport tells ScsiPort so it finds the chip itself: the ids as ASCII hex, the form `HW_INITIALIZATION_DATA` takes.
+pub const VENDOR_ID: &[u8] = b"1077";
+pub const DEVICE_ID: &[u8] = b"1216";
+/// The chip's I/O BAR and memory BAR, which `HalAssignSlotResources` lists in that order.
+pub const ACCESS_RANGES: u32 = 2;
+/// The register file, as far as the driver maps it.
+pub const REGS_LEN: u32 = 0x100;
+
+/// One access range as ScsiPort hands it to `HwFindAdapter`: a bus address.
+#[derive(Clone, Copy)]
+pub struct Range {
+    pub start: u64,
+    pub len: u32,
+    pub memory: bool,
+}
+
+/// The register file's bus address, from the ranges ScsiPort took from the HAL. A crash dump keeps those ranges but cannot read
+/// configuration space (its `ScsiPortGetBusData` always returns 0), so nothing here may depend on the chip's PCI header.
+pub fn register_window(ranges: &[Range]) -> Option<u64> {
+    ranges.iter().find(|r| r.memory && r.len >= REGS_LEN).map(|r| r.start)
+}
+
 pub const BUSES: usize = 2;
 pub const TARGETS: usize = 16;
 pub const LUNS: usize = 8;

@@ -589,9 +589,7 @@ unsafe extern "C" fn start_io(e: vp::PVOID, rp: vp::PVIDEO_REQUEST_PACKET) -> vp
         #[cfg(feature = "test-hooks")]
         IOCTL_SAY => {
             // the display driver's line for the serial console; the HAL takes the screen to print it
-            let mut line = [0u8; 128];
-            let n = (r.InputBufferLength as usize).min(line.len() - 1);
-            ptr::copy_nonoverlapping(r.InputBuffer as *const u8, line.as_mut_ptr(), n);
+            let line = port_core::req::say_line(r.InputBuffer as *const u8, r.InputBufferLength);
             HalDisplayString(line.as_ptr());
             ok
         }

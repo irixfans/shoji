@@ -1,6 +1,7 @@
 import importlib.machinery
 import importlib.util
 import pathlib
+import socket
 import subprocess
 import sys
 import threading
@@ -25,6 +26,10 @@ class Config(unittest.TestCase):
         self.assertNotIn("serial_socket_a", c)
         self.assertNotIn("graphics", c)
         self.assertTrue(c["headless"])
+
+    def test_the_ram_is_two_128_mib_banks_unless_asked_for_more(self):
+        self.assertEqual(config()["banks"], [128, 128])
+        self.assertEqual(config(DEVARC_BANKS="128,128,128,64")["banks"], [128, 128, 128, 64])
 
     def test_an_express_board_is_the_graphics_table_and_a_screen_turns_headless_off(self):
         c = config(DEVARC_GRAPHICS="xz", DEVARC_SHOT="/w/s.png", DEVARC_DISK="/d/big.img")
@@ -108,6 +113,40 @@ class PowerOff(unittest.TestCase):
     def test_an_iris_that_ends_or_runs_on_without_the_note_fails(self):
         self.assertFalse(self.watch("print('iris: something else')"))
         self.assertFalse(self.watch("import time; time.sleep(30)", secs=1))
+
+
+class MonitorConnect(unittest.TestCase):
+    def closed_port(self):
+        with socket.socket() as s:
+            s.bind(("127.0.0.1", 0))
+            return s.getsockname()[1]
+
+    def test_an_iris_that_already_exited_is_reported_not_a_refused_connection(self):
+        p = subprocess.Popen([sys.executable, "-c", "print('Machine: soft power-off')"], stdout=subprocess.DEVNULL)
+        with self.assertRaises(SystemExit) as e:
+            run_iris.connect_monitor(p, self.closed_port(), wait=10)
+        self.assertIn("already exited", str(e.exception))
+        self.assertIn("status 0", str(e.exception))
+
+    def test_a_refusal_from_an_iris_still_running_stays_an_error(self):
+        p = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
+        try:
+            with self.assertRaises(ConnectionRefusedError):
+                run_iris.connect_monitor(p, self.closed_port(), wait=0.5)
+        finally:
+            p.kill()
+            p.wait()
+
+    def test_a_listening_monitor_is_connected(self):
+        with socket.socket() as srv:
+            srv.bind(("127.0.0.1", 0))
+            srv.listen(1)
+            p = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
+            try:
+                run_iris.connect_monitor(p, srv.getsockname()[1]).close()
+            finally:
+                p.kill()
+                p.wait()
 
 
 if __name__ == "__main__":

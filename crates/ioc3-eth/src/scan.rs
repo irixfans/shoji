@@ -13,6 +13,19 @@ pub struct Found {
     /// Memory BAR0 with its flag bits clear.
     pub bar0: u32,
     pub command: u16,
+    /// The Interrupt Line byte (0x3c).
+    pub interrupt_line: u8,
+}
+
+impl Found {
+    /// The bus level to register INTA at. The IP35 HAL reports its Bridge pin plus one in the Interrupt Line byte (1 to 8); without one, the
+    /// device number plus one, which is the pin on the IP27 boards.
+    pub fn interrupt_level(&self) -> u32 {
+        match self.interrupt_line {
+            l @ 1..=8 => l as u32,
+            _ => (self.slot & 31) + 1,
+        }
+    }
 }
 
 /// Finds the first IOC3. `get(bus, slot, cfg)` stands for `HalGetBusData`: it fills `cfg` (the first 0x40 bytes of the slot's
@@ -28,7 +41,7 @@ pub fn find_on_buses(vendor: u16, device: u16, mut get: impl FnMut(u32, u32, &mu
                 return None;
             }
             if n >= 0x40 && cfg[0] as u16 == vendor && (cfg[0] >> 16) as u16 == device {
-                return Some(Found { bus, slot, bar0: cfg[4] & !0xf, command: cfg[1] as u16 });
+                return Some(Found { bus, slot, bar0: cfg[4] & !0xf, command: cfg[1] as u16, interrupt_line: cfg[15] as u8 });
             }
         }
     }
@@ -63,7 +76,7 @@ mod tests {
     #[test]
     fn the_ioc3_on_bus_1_is_found_with_its_bar_and_command() {
         let f = find_on_buses(V, D, bus_data(2, Some((1, 4)))).unwrap();
-        assert_eq!(f, Found { bus: 1, slot: 4, bar0: 0x1000_0008 & !0xf, command: 6 });
+        assert_eq!(f, Found { bus: 1, slot: 4, bar0: 0x1000_0008 & !0xf, command: 6, interrupt_line: 0 });
     }
 
     #[test]
@@ -78,6 +91,24 @@ mod tests {
         let mut inner = bus_data(2, None);
         assert_eq!(find_on_buses(V, D, |b, s, c| { seen.push(b); inner(b, s, c) }), None);
         assert_eq!(seen.iter().max(), Some(&2));
+    }
+
+    #[test]
+    fn the_interrupt_line_byte_is_kept_and_is_the_level_when_it_names_a_bridge_pin() {
+        let with = |line: u32| {
+            let mut inner = bus_data(2, Some((1, 4)));
+            find_on_buses(V, D, |b, s, c| { let n = inner(b, s, c); c[15] = 0x0100 | line; n }).unwrap()
+        };
+        assert_eq!(with(1).interrupt_line, 1);
+        assert_eq!([1, 6, 8].map(|l| with(l).interrupt_level()), [1, 6, 8], "pin 0's level, not the device number plus one");
+    }
+
+    #[test]
+    fn with_no_level_in_the_line_byte_the_level_is_the_device_number_plus_one() {
+        let found = |slot, interrupt_line| Found { bus: 0, slot, bar0: 0, command: 0, interrupt_line };
+        // an unset line (0), the PCI "unknown" 0xff and anything past the Bridge's eight pins name no pin
+        assert_eq!([0, 0xff, 9].map(|l| found(3, l).interrupt_level()), [4, 4, 4]);
+        assert_eq!(found(2 | 1 << 5, 0).interrupt_level(), 3, "the function bits are not the device");
     }
 
     #[test]

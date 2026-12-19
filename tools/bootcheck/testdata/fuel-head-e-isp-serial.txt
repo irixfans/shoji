@@ -1,0 +1,13 @@
+1 System Processor [256 MB Memory] 
+ioc3ser: IOC3 at bus address 10000000
+ioc3ser: loopback at 9600 bytes ok 00000100
+ioc3ser: loopback at 115200 bytes ok 00000100
+ioc3ser: received by interrupt 00000001
+ioc3ser: received by poll 00000000
+ioc3ser: COM1 is the IOC3's port B
+ioc3kbd: IOC3 at bus address 10000000
+ioc3kbd: keyboard reset replies 00aafa02
+ioc3kbd: keyboard enable replies 0000fa01
+ioc3kbd: mouse reset replies 00aafa03
+ioc3kbd: mouse enable replies 0000fa01
+ioc3kbd: ready

@@ -3,6 +3,9 @@ about = """Refused by tools/bootcheck/boot unless INSTALL_DISK is the disk an au
 run = "tools/bootcheck/boot indy-audio"
 
 [[marker]]
+re = 'shoji PROM \(Indy, little-endian\): handing over to the ARC layer'
+
+[[marker]]
 re = 'Windy HAL \(IP24 Indy\): MC rev 3, IOC 1\.3, R4400SC, Count [0-9]+ Hz'
 
 [[marker]]

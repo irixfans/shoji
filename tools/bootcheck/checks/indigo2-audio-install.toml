@@ -3,6 +3,9 @@ about = """The Indigo2 (iris indigo2_ip22) as `indigo2-sound`, but no audio driv
 run = "IRIS=.../iris-dir tools/bootcheck/boot indigo2-audio-install"
 
 [[marker]]
+re = 'shoji PROM \(Indigo2, little-endian\): handing over to the ARC layer'
+
+[[marker]]
 re = 'board Indigo2 \(IP22\), CPU R4400'
 
 [[marker]]

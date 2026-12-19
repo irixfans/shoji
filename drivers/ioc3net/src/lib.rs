@@ -336,10 +336,11 @@ unsafe extern "C" fn mp_initialize(
     let ctx = addr_of_mut!(ADAPTER) as nd::NDIS_HANDLE;
     nd::NdisMSetAttributes(handle, ctx, 1, nd::_NDIS_INTERFACE_TYPE_NdisInterfacePci);
 
-    let Some(ioc3_eth::scan::Found { bus, slot, bar0: bar, command }) = find_ioc3() else {
+    let Some(found) = find_ioc3() else {
         dbg(NAME, "no IOC3");
         return status(nd::K_NDIS_STATUS_ADAPTER_NOT_FOUND);
     };
+    let ioc3_eth::scan::Found { bus, slot, bar0: bar, command, .. } = found;
     dbg_hex(NAME, "IOC3 at bus address ", Some(bar));
     // memory decoding and bus mastering on, which the PROM may not have done for a NIC
     let mut cmd = [command | COMMAND_MEMORY_MASTER];
@@ -400,8 +401,8 @@ unsafe extern "C" fn mp_initialize(
     });
     let a = adapter(ctx);
 
-    // INTA reaches the Bridge pin of the card's own device number (the HAL's level is the pin plus one)
-    let level = (slot & 31) + 1;
+    // the HAL's bus level for the IOC3's INTA, which is not the device number's on the Fuel (device 4, pin 0)
+    let level = found.interrupt_level();
     let st = nd::NdisMRegisterInterrupt(&mut a.interrupt, handle, level, level, 1, 0, nd::_KINTERRUPT_MODE_LevelSensitive);
     if st != OK {
         dbg_hex(NAME, "interrupt registration failed ", Some(st as u32));

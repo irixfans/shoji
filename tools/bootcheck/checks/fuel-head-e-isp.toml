@@ -1,5 +1,5 @@
 name = "fuel-head-e-isp"
-about = """The Fuel as fuel-prom-desktop (QEMU fuel, one processor, through SGI's stock IP35 PROM 6.210 and the chain loader) on the disk fuel-isp-setup made, with the ISP1040 option card in head E device 1 and its 16 MiB FAT disk (volume FUELISP, one file, FUELINTX.TXT) fitted as at that Setup. NT's stock ql10wnt.sys, a second boot-start miniport beside ql12160.sys, finds the card through HalAssignSlotResources and takes its interrupt from the HAL's Fuel head E map (device 1 reaches Hub level 17, NT vector 0x31). At logon a batch file from %SystemRoot% (the Run value of bench/sysbench.inf) lists drives C: to H: into %SystemRoot%\\ISP.TXT, which the host reads back from the disk image: the volume label and the file name are in it only if the card's commands completed, and they complete only through interrupts. The listing is by drive letter and the volumes' letters are not assumed. The map is a software expectation, not a measured wiring (QEMU's Fuel page, its head E interrupt map), so a pass shows agreement with the model. Not yet run: whether Setup installed ql10wnt.sys for the card is unknown. The screen crops are fuel-prom-desktop's, not recorded on this disk."""
+about = """The Fuel as fuel-prom-desktop (QEMU fuel, one processor, through SGI's stock IP35 PROM 6.210 and the chain loader) on the disk fuel-isp-setup made, with the ISP1040 option card in head E device 1 and its 16 MiB FAT disk (volume FUELISP, one file, FUELINTX.TXT) fitted as at that Setup. NT's stock ql10wnt.sys, a second boot-start miniport beside ql12160.sys, finds the card through HalAssignSlotResources and takes its interrupt from the HAL's Fuel head E map (device 1 reaches Hub level 17, NT vector 0x31). At logon a batch file from %SystemRoot% (the Run value of bench/sysbench.inf) lists drives C: to H: into %SystemRoot%\\ISP.TXT, which the host reads back from the disk image: the volume label and the file name are in it only if the card's commands completed, and they complete only through interrupts. The listing is by drive letter and the volumes' letters are not assumed. The map is a software expectation, not a measured wiring (QEMU's Fuel page, its head E interrupt map), so a pass shows agreement with the model. Not yet run: whether Setup installed ql10wnt.sys for the card is unknown. The screens are fuel-prom-desktop's (the same stock VGA at 640 x 480), not yet matched on this disk."""
 run = "IP35PROM_PAYLOAD=.../ip35prom.payload.bin tools/bootcheck/boot fuel-head-e-isp"
 
 [[marker]]
@@ -45,19 +45,19 @@ re = 'ioc3kbd: ready'
 # the Logon Information dialog, reached by Ctrl+Alt+Delete typed on the IOC3's PS/2 keyboard
 [[screen]]
 shot = "logon-dialog"
-crop = [208, 128, 384, 100]
-sha256 = "692e111f634c65d09756e8e62c01c075065c08d35816468c06e7484e1a9314db"
+crop = [128, 90, 385, 100]
+sha256 = "3c5d8361c289191c686795e315b61c2d53501e453d8e06947f1aaeb6be94da9c"
 
 # the taskbar's Start button, drawn once Enter has logged on
 [[screen]]
 shot = "desktop"
-crop = [0, 572, 58, 28]
-sha256 = "232697a25424cfe697671de9299fdcf3fed99a1cfc219acfec1abfbe691c36df"
+crop = [0, 452, 58, 28]
+sha256 = "1c52c4c0c3e44327f5daafacf1457892ed2164d3d9040bec8109c771360df930"
 
 # the Begin Logon box, up before Ctrl+Alt+Delete: boot waits for it
 [begin_logon]
-crop = [236, 160, 326, 120]
-sha256 = "ade5cf00b09a91860c14dadae0c317e16b86ff715ce7bb2289f8392a8ec369d2"
+crop = [160, 125, 320, 110]
+sha256 = "e3c5d1fc2b670a651b33f8b6cd7041f5a32e4f2f22df46966f1d7b4d4926e721"
 
 # what the batch file listed, read from %SystemRoot%\ISP.TXT on the disk image: the file is on the option card's volume, not the system's
 [[blob]]

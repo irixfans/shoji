@@ -47,3 +47,10 @@ type = 1
 name = "usbehci"
 start = 1
 type = 1
+
+# usbehci's INF puts both port drivers' keyboards on one class device (stock is 0, one KeyboardClass<n> per port driver; mouclass already says 1)
+[[value]]
+hive = "system"
+key = "\\ControlSet001\\Services\\Kbdclass\\Parameters"
+name = "ConnectMultiplePorts"
+expect = "dword:00000001"

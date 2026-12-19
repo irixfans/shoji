@@ -101,6 +101,7 @@ pub fn setup() {
         #[cfg(feature = "vpro")]
         map_io_pair(3, VA_VPRO, VPRO_PHYS, 0);
         map_io_pair(4, VA_IR4, IR4_PHYS, 0);
+        map_io_pair(6, VA_XBOW, 0, 0);
     }
     let (st, mut bus) = (STATE.m(), Bus);
     st.second = answers_as_pic(pic::SECOND_WIDGET);
@@ -162,20 +163,42 @@ pub fn report() {
     }
 }
 
-/// An Onyx 350's InfiniteReality4 pipe is port 10, free when the Bedrock is widget 11. Names it and publishes no display node.
-/// The attach is `kona::ip35::plan`, which is refused while the crossbar's identity word is unread; the stage does not read it, so it prints
-/// the refusal's reason.
-pub fn refuse_ir4() {
+/// An Onyx 350's InfiniteReality4 pipe is port 10, free when the Bedrock is widget 11. Attaches it as IRIX does (`kona::ip35::attach`: the
+/// crossbar's identity word from widget 0, the Hub's request-buffer entry, then the pipe's control word) and returns what the display node needs.
+/// A refusal or a failed attach leaves no node.
+pub fn attach_ir4() -> Option<kona::display::Config> {
     if bedrock_widget() != 11 {
-        return;
+        return None;
     }
-    let Some(raw) = guarded_read(VA_IR4 + 4) else { return };
+    let raw = guarded_read(VA_IR4 + 4)?;
     let is_xg = |id: u32| id >> 12 & 0xffff == XG_PART && id >> 1 & 0x7ff == XG_MANUFACTURER;
-    if is_xg(raw) || is_xg(raw.swap_bytes()) {
-        let why = kona::ip35::plan(0, IR4_WIDGET, bedrock_widget(), None).err().map_or("", |r| r.why());
-        arcfw::p!("InfiniteReality4 pipe at widget {} (id word {:#010x}): not attached, no display node; {}\n", IR4_WIDGET, raw, why);
-    } else {
+    if !(is_xg(raw) || is_xg(raw.swap_bytes())) {
         arcfw::p!("widget {} answers {:#010x}, which is not an InfiniteReality4 pipe\n", IR4_WIDGET, raw);
+        return None;
+    }
+    // widget 0 is the PIC's own crossbar face: an unreadable word is a refusal like the attach's own
+    if guarded_read(VA_XBOW + 4).is_none() {
+        arcfw::p!("InfiniteReality4 pipe at widget {} (id word {:#010x}): not attached, the crossbar's identity word does not read\n", IR4_WIDGET, raw);
+        return None;
+    }
+    let wait = kona::Wait { polls: 5000, stall_us: 1 };
+    // the Hub's registers read byte-reversed here, as the Bedrock widget read in `read_bedrock_widget`
+    match kona::ip35::attach(&mut Bus, 0, IR4_WIDGET, bedrock_widget(), mmio::Lane::Reversed, wait, 4096) {
+        Ok(a) => {
+            let kind = kona::board::probe(&mut Bus, &a.pipe);
+            let p = a.pipe;
+            arcfw::p!("InfiniteReality4 pipe at widget {}: crossbar word {:#010x}, {} credits, revision {}, lane rule {:?}, SYS_END {}, {} map RAM entries, board kind {}\n",
+                IR4_WIDGET, a.crossbar, a.plan.credits, p.revision, p.lanes.lane, p.lanes.sys_end, p.map_entries, kind.code());
+            Some(kona::display::Config::new(IR4_WIDGET as u8, p.lanes.lane, p.lanes.sys_end).with_kind(kind))
+        }
+        Err(kona::ip35::Failure::Refused(r)) => {
+            arcfw::p!("InfiniteReality4 pipe at widget {} (id word {:#010x}): not attached, no display node; {}\n", IR4_WIDGET, raw, r.why());
+            None
+        }
+        Err(e) => {
+            arcfw::p!("InfiniteReality4 pipe at widget {} (id word {:#010x}): attach failed: {:?}\n", IR4_WIDGET, raw, e);
+            None
+        }
     }
 }
 

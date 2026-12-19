@@ -1,4 +1,5 @@
 use crate::attach::{self, Error};
+use crate::ip35;
 use crate::lanes::Lanes;
 use crate::mapram;
 use crate::probe::{self, CANDIDATES, REPLY_OK};
@@ -920,4 +921,103 @@ mod text_head {
         assert_eq!(sent(&h)[before..], want[..]);
         assert_eq!(h.copy_up(0, 1280, 100, 16), Ok(false));
     }
+}
+
+/// An IP35 node as the attach sees it: widget 0's crossbar word, the Hub's request-buffer entry and a pipe at widget 10, each reached under one
+/// lane rule, with every access to the crossbar and the Hub logged.
+struct Node {
+    pipe: Dev,
+    lane: Lane,
+    xbar: u32,
+    prb: u64,
+    log: Vec<(&'static str, u64)>,
+}
+
+const PIPE_PA: u64 = 10 << 24;
+const PRB_PA: u64 = 0x0140_0198 + 8 * 3;
+const PRB_OLD: u64 = 0x0000_0000_0100_00ff;
+
+impl Node {
+    fn new(lane: Lane, xbar: u32) -> Self {
+        Node { pipe: Dev::new(lane), lane, xbar, prb: PRB_OLD, log: Vec::new() }
+    }
+}
+
+impl Io for Node {
+    fn io_read(&mut self, pa: u64, bytes: u8) -> u64 {
+        match pa {
+            4 | 0 => {
+                self.log.push(("xbar read", pa));
+                self.lane.wire32(self.xbar) as u64
+            }
+            PRB_PA => {
+                self.log.push(("prb read", pa));
+                self.lane.wire64(self.prb)
+            }
+            _ => self.pipe.io_read(BASE + (pa - PIPE_PA), bytes),
+        }
+    }
+    fn io_write(&mut self, pa: u64, bytes: u8, v: u64) {
+        if pa == PRB_PA {
+            self.log.push(("prb write", pa));
+            self.prb = self.lane.wire64(v);
+        } else {
+            self.log.push(("pipe write", pa));
+            self.pipe.io_write(BASE + (pa - PIPE_PA), bytes, v)
+        }
+    }
+    fn sync(&mut self) {}
+}
+
+impl Stall for Node {
+    fn stall_us(&mut self, us: u32) {
+        self.pipe.stall_us(us)
+    }
+}
+
+const XBAR_REV3: u32 = 3 << 28 | 0xd100 << 12 | 0x24 << 1 | 1;
+
+/// On the Onyx 350 the pipe takes the credits the crossbar's identity word gives, the Bedrock's widget as its interrupt target and its own widget
+/// number in the control word, and the Hub's entry for widget 10 is rewritten first (kona `ip35-attach.md`; chips `graphics-widget-attach.md`).
+#[test]
+fn the_ip35_attach_writes_the_hub_entry_then_the_planned_control_word() {
+    for lane in LANES {
+        let mut n = Node::new(lane, XBAR_REV3);
+        let a = ip35::attach(&mut n, 0, 10, 11, lane, WAIT, 64).unwrap_or_else(|e| panic!("{lane:?}: {e:?}"));
+        assert_eq!((a.pipe.base, a.crossbar, a.plan.credits), (PIPE_PA, XBAR_REV3, 4), "{lane:?}");
+        assert_eq!(n.prb, ip35::Plan::prb_value(PRB_OLD), "{lane:?}");
+        let order: Vec<_> = n.log.iter().map(|l| l.0).collect();
+        let first_pipe = order.iter().position(|l| *l == "pipe write").unwrap();
+        assert_eq!(&order[..first_pipe], ["xbar read", "prb read", "prb write"], "{lane:?}: the Hub entry goes before the pipe is programmed");
+        let want = (xg::XT_CTRL_RESET & !xg::SYS_END) | xg::SYS_END | xg::ctrl_fields(10, 11, 4);
+        assert_eq!(n.pipe.ctrl, want, "{lane:?}");
+    }
+}
+
+#[test]
+fn a_crossbar_word_with_no_part_and_an_old_revision_gives_three_credits() {
+    let mut n = Node::new(Lane::Through, 2 << 28 | 1);
+    let a = ip35::attach(&mut n, 0, 10, 11, Lane::Through, WAIT, 64).unwrap();
+    assert_eq!(a.plan.credits, 3);
+    assert_eq!(n.pipe.ctrl >> 12 & 0xf, 3);
+}
+
+/// An unread crossbar word (no valid bit, or an empty bus's all ones) is a refusal that leaves the Hub and the pipe as they were.
+#[test]
+fn the_ip35_attach_refuses_without_the_crossbar_word_and_touches_nothing() {
+    for xbar in [0, u32::MAX, 0x3d10_0020] {
+        let mut n = Node::new(Lane::Through, xbar);
+        assert_eq!(ip35::attach(&mut n, 0, 10, 11, Lane::Through, WAIT, 64), Err(ip35::Failure::Refused(ip35::Refusal::Missing)), "{xbar:#x}");
+        assert_eq!((n.prb, n.pipe.ctrl, n.pipe.cmd.len()), (PRB_OLD, 0, 0), "{xbar:#x}");
+        assert!(n.log.iter().all(|l| l.0 == "xbar read"), "{xbar:#x}: {:?}", n.log);
+    }
+}
+
+#[test]
+fn the_ip35_attach_leaves_a_widget_that_is_not_the_pipe_alone() {
+    let mut n = Node::new(Lane::Through, XBAR_REV3);
+    n.pipe.id = 0x0c10_3555;
+    assert_eq!(ip35::attach(&mut n, 0, 10, 11, Lane::Through, WAIT, 64), Err(ip35::Failure::NotPipe(0x0c10_3555)));
+    assert!(n.log.is_empty(), "{:?}", n.log);
+    assert_eq!(ip35::attach(&mut n, 0, 5, 11, Lane::Through, WAIT, 64), Err(ip35::Failure::Refused(ip35::Refusal::Place { nasid: 0, widget: 5 })));
 }

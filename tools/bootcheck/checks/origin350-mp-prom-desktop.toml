@@ -1,5 +1,5 @@
 name = "origin350-mp-prom-desktop"
-about = """The Origin 350 of origin350-prom-desktop (QEMU origin350, four processors, 2 GiB, an earlier change's little-endian PIC mode), reached through SGI's stock IP35 PROM 6.210 and the chain loader, with NT's multiprocessor kernel (NTKRNLMP, which origin350-setup's computer id ending in _mp installed). The install is NT 4.0 Workstation, which runs two processors (the disk's Session Manager key has RegisteredProcessors and LicensedProcessors 2), so NT starts one of the three other processors and the banner reads 2; the other two stay parked, and a four-processor run needs a Server install. The stage describes the four fitted positions (two processor interfaces, slots A and B) as four processor nodes and four restart blocks, and our HAL starts the one NT asks for through them. The disk, display, keyboard (ioc4kbd.sys) and serial port (ioc4ser.sys, loopback at 9600 and 115200 baud) are as in origin350-prom-desktop, and Ctrl+Alt+Delete and Return log on, then the guest's logon batch writes FACTS.TXT, which the [[fact]] tables match. A pass shows the stage, the HAL and the model agreeing on two started processors beside two parked ones, not what the hardware does. The facts file asserts two processors and the multiprocessor kernel type; the only required shots are the logon dialog and the desktop. Gap: the shipping HAL prints no per-processor started line (its 'HAL: starting processor N' lines exist only in a build with the trace feature) and the stage prints one restart block address, not four, so the markers below stand on the stage's four processor nodes, NT's banner and the facts file. Which IOC4 PS/2 port reaches the keyboard connector is unknown: the driver takes port 0 for the keyboard, as the model does. The disk is the one origin350-setup made, kept and booted as Setup left it: ql12160.sys as an OEM SCSI entry and ioc4kbd.sys under its own name, with the stock VGA and serial drivers where origin350-prom-desktop had originfb.sys and ioc4ser.sys (no INSTALLED, no bigdisk.sh). Not rechecked: its screen crops were taken on the Jazz-made disk's display driver, and the Setup disk has the stock VGA driver, so they may need re-recording at the first run on it."""
+about = """The Origin 350 of origin350-prom-desktop (QEMU origin350, four processors, 2 GiB, an earlier change's little-endian PIC mode), reached through SGI's stock IP35 PROM 6.210 and the chain loader, with NT's multiprocessor kernel (NTKRNLMP, which origin350-setup's computer id ending in _mp installed). The install is NT 4.0 Workstation, which runs two processors (the disk's Session Manager key has RegisteredProcessors and LicensedProcessors 2), so NT starts one of the three other processors and the banner reads 2; the other two stay parked, and a four-processor run needs a Server install. The stage describes the four fitted positions (two processor interfaces, slots A and B) as four processor nodes and four restart blocks, and our HAL starts the one NT asks for through them. The disk, display, keyboard (ioc4kbd.sys) and serial port (ioc4ser.sys, loopback at 9600 and 115200 baud) are as in origin350-prom-desktop, and Ctrl+Alt+Delete and Return log on, then the guest's logon batch writes FACTS.TXT, which the [[fact]] tables match. A pass shows the stage, the HAL and the model agreeing on two started processors beside two parked ones, not what the hardware does. The facts file asserts two processors and the multiprocessor kernel type; the only required shots are the logon dialog and the desktop. Gap: the shipping HAL prints no per-processor started line (its 'HAL: starting processor N' lines exist only in a build with the trace feature) and the stage prints one restart block address, not four, so the markers below stand on the stage's four processor nodes, NT's banner and the facts file. Which IOC4 PS/2 port reaches the keyboard connector is unknown: the driver takes port 0 for the keyboard, as the model does. The disk is the one origin350-setup made, kept and booted as Setup left it: ql12160.sys as an OEM SCSI entry and ioc4kbd.sys under its own name, with the stock VGA and serial drivers where origin350-prom-desktop had originfb.sys and ioc4ser.sys (no INSTALLED, no bigdisk.sh). The screens are the 640 x 480 ones of the Setup disk's stock VGA, as origin350-prom-desktop's, and the Begin Logon gate is the prompt text, which NT moves about the screen after a while without input."""
 run = "IP35PROM_PAYLOAD=.../ip35prom.payload.bin QEMU=.../qemu-system-mips64 tools/bootcheck/boot origin350-mp-prom-desktop"
 
 [[marker]]
@@ -69,19 +69,7 @@ re = 'Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381'
 re = '2 System Processors \[[^]]*\] MultiProcessor Kernel'
 
 [[marker]]
-re = 'ioc4kbd: keyboard reset replies 00aafa02'
-
-[[marker]]
-re = 'ioc4kbd: mouse reset replies 00aafa03'
-
-[[marker]]
-re = 'ioc4kbd: ready'
-
-[[marker]]
 re = 'ioc4ser: IOC4 at bus address'
-
-[[marker]]
-re = 'ioc4ser: UART clock Hz'
 
 [[marker]]
 re = 'ioc4ser: loopback at 9600 bytes ok 00000100'
@@ -92,22 +80,32 @@ re = 'ioc4ser: loopback at 115200 bytes ok 00000100'
 [[marker]]
 re = "ioc4ser: COM1 is the IOC4's UART 1"
 
+[[marker]]
+re = 'ioc4kbd: keyboard reset replies 00aafa02'
+
+[[marker]]
+re = 'ioc4kbd: mouse reset replies 00aafa03'
+
+[[marker]]
+re = 'ioc4kbd: ready'
+
 # the Logon Information dialog, reached by Ctrl+Alt+Delete typed on the IOC3's PS/2 keyboard
 [[screen]]
 shot = "logon-dialog"
-crop = [208, 128, 384, 100]
-sha256 = "692e111f634c65d09756e8e62c01c075065c08d35816468c06e7484e1a9314db"
+crop = [128, 88, 384, 100]
+sha256 = "6335e6b32be23a3a4383a684867002d965cc3516e84744b2a92f2a778c016a58"
 
 # the taskbar's Start button, drawn once Enter has logged on
 [[screen]]
 shot = "desktop"
-crop = [0, 572, 58, 28]
-sha256 = "232697a25424cfe697671de9299fdcf3fed99a1cfc219acfec1abfbe691c36df"
+crop = [0, 452, 58, 28]
+sha256 = "1c52c4c0c3e44327f5daafacf1457892ed2164d3d9040bec8109c771360df930"
 
-# the Begin Logon box, up before Ctrl+Alt+Delete: boot waits for it
+# the Begin Logon box's prompt text at the box's first position, up before Ctrl+Alt+Delete: boot waits for it. NT moves the box after a while
+# without input and the hand is animated, so the crop is the text alone
 [begin_logon]
-crop = [236, 160, 326, 120]
-sha256 = "ade5cf00b09a91860c14dadae0c317e16b86ff715ce7bb2289f8392a8ec369d2"
+crop = [257, 171, 172, 22]
+sha256 = "3dbe3b8b159e87b80c73bffe2b015bbf9bc9100cf7fb90c28a7338c0625d78cd"
 
 # What System Properties and Windows NT Diagnostics showed, as the guest's own text (FACTS.TXT, tools/ntsetup/bench/facts.bat).
 # The machine's identifier

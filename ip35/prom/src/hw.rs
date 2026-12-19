@@ -128,6 +128,213 @@ bus!(u64, rd_bus64, wr_bus64, rd64, wr64);
 /// (a host test checks): a little-endian CPU reads such a register byte-reversed in QEMU's model, and hardware
 /// probably preserves the doubleword (inferred), so this stays on until that is settled.
 pub const REG_SWAP: bool = true;
+#[cfg(target_endian = "little")]
+const _: () = assert!(REG_SWAP);
+
+/// `cell16`, `cell32` and `cell64` as macros: nothing at all on the big-endian build, so a function that uses them compiles to SGI's size.
+#[macro_export]
+macro_rules! c16 {
+    ($v:expr) => {{
+        #[cfg(target_endian = "big")]
+        let v = $v;
+        #[cfg(target_endian = "little")]
+        let v = $crate::hw::cell16($v);
+        v
+    }};
+}
+#[macro_export]
+macro_rules! c32 {
+    ($v:expr) => {{
+        #[cfg(target_endian = "big")]
+        let v = $v;
+        #[cfg(target_endian = "little")]
+        let v = $crate::hw::cell32($v);
+        v
+    }};
+}
+/// `c64` for a stack argument that SGI's callee takes as a 32-bit value, which it reads as a whole doubleword: unchanged on the big-endian build.
+#[macro_export]
+macro_rules! c64u32 {
+    ($v:expr) => {{
+        #[cfg(target_endian = "big")]
+        let v = $v as u32;
+        #[cfg(target_endian = "little")]
+        let v = $crate::hw::cell64($v as u64);
+        v
+    }};
+}
+#[macro_export]
+macro_rules! c64 {
+    ($v:expr) => {{
+        #[cfg(target_endian = "big")]
+        let v = $v;
+        #[cfg(target_endian = "little")]
+        let v = $crate::hw::cell64($v);
+        v
+    }};
+}
+
+/// A value type that a raw pointer reads and writes as SGI-layout memory: reversed on the little-endian build, as `rd*` and `wr*` are.
+pub trait SgiWord: Copy {
+    unsafe fn sgi_load(p: *const Self) -> Self;
+    unsafe fn sgi_store(p: *mut Self, v: Self);
+}
+macro_rules! sgi_word {
+    ($($t:ty => $u:ty, $rd:ident, $wr:ident);*) => {$(
+        impl SgiWord for $t {
+            #[inline(always)]
+            unsafe fn sgi_load(p: *const Self) -> Self {
+                if LE { unsafe { $rd(p as u64) as $t } } else { unsafe { core::ptr::read_volatile(p) } }
+            }
+            #[inline(always)]
+            unsafe fn sgi_store(p: *mut Self, v: Self) {
+                if LE { unsafe { $wr(p as u64, v as $u) } } else { unsafe { core::ptr::write_volatile(p, v) } }
+            }
+        }
+    )*};
+}
+sgi_word!(u16 => u16, rd16, wr16; i16 => u16, rd16, wr16; u32 => u32, rd32, wr32; i32 => u32, rd32, wr32; u64 => u64, rd64, wr64; i64 => u64, rd64, wr64);
+macro_rules! plain_word {
+    ($($t:ty),*) => {$(
+        impl SgiWord for $t {
+            #[inline(always)]
+            unsafe fn sgi_load(p: *const Self) -> Self { unsafe { core::ptr::read_volatile(p) } }
+            #[inline(always)]
+            unsafe fn sgi_store(p: *mut Self, v: Self) { unsafe { core::ptr::write_volatile(p, v) } }
+        }
+    )*};
+}
+plain_word!(u8, i8);
+/// `p.sgi_read()` is `p.read_volatile()` on SGI-layout memory.
+pub trait SgiPtr<T> {
+    unsafe fn sgi_read(self) -> T;
+}
+impl<T: SgiWord> SgiPtr<T> for *const T {
+    #[inline(always)]
+    unsafe fn sgi_read(self) -> T { unsafe { T::sgi_load(self) } }
+}
+impl<T: SgiWord> SgiPtr<T> for *mut T {
+    #[inline(always)]
+    unsafe fn sgi_read(self) -> T { unsafe { T::sgi_load(self) } }
+}
+/// `p.sgi_write(v)` is `p.write_volatile(v)` on SGI-layout memory.
+pub trait SgiPtrMut<T> {
+    unsafe fn sgi_write(self, v: T);
+}
+impl<T: SgiWord> SgiPtrMut<T> for *mut T {
+    #[inline(always)]
+    unsafe fn sgi_write(self, v: T) { unsafe { T::sgi_store(self, v) } }
+}
+/// `p.sgi_rd()` is `p.read()` and `p.sgi_wr(v)` is `p.write(v)` on SGI-layout memory: plain accesses on the big-endian build.
+pub trait SgiPlain<T> {
+    unsafe fn sgi_rd(self) -> T;
+}
+impl<T: SgiWord> SgiPlain<T> for *const T {
+    #[inline(always)]
+    unsafe fn sgi_rd(self) -> T { unsafe { sgi_get(self) } }
+}
+impl<T: SgiWord> SgiPlain<T> for *mut T {
+    #[inline(always)]
+    unsafe fn sgi_rd(self) -> T { unsafe { sgi_get(self) } }
+}
+pub trait SgiPlainMut<T> {
+    unsafe fn sgi_wr(self, v: T);
+}
+impl<T: SgiWord> SgiPlainMut<T> for *mut T {
+    #[inline(always)]
+    unsafe fn sgi_wr(self, v: T) { unsafe { sgi_put(self, v) } }
+}
+/// `core::ptr::read_volatile` of SGI-layout memory.
+#[inline(always)]
+pub unsafe fn sgi_read<T: SgiWord>(p: *const T) -> T { unsafe { T::sgi_load(p) } }
+/// `*p` of SGI-layout memory: a plain access on the big-endian build, so the compiler schedules it as before.
+#[inline(always)]
+pub unsafe fn sgi_get<T: SgiWord>(p: *const T) -> T {
+    if LE { unsafe { T::sgi_load(p) } } else { unsafe { *p } }
+}
+/// `*p = v` on SGI-layout memory.
+#[inline(always)]
+pub unsafe fn sgi_put<T: SgiWord>(p: *mut T, v: T) {
+    if LE { unsafe { T::sgi_store(p, v) } } else { unsafe { *p = v } }
+}
+/// `core::ptr::write_volatile` of SGI-layout memory.
+#[inline(always)]
+pub unsafe fn sgi_write<T: SgiWord>(p: *mut T, v: T) { unsafe { T::sgi_store(p, v) } }
+
+/// `$v` reversed by shifts and masks in three registers: a compiler's own reversal keeps its masks live in more, and a
+/// function that runs before `$sp` is set has no frame to spill them to.
+#[cfg(target_endian = "little")]
+macro_rules! rev64_asm {
+    ($v:expr, $($opt:ident),*) => {{
+        let r: u64;
+        core::arch::asm!(
+            "dsrl32 {d}, {s}, 24",
+            "andi {t}, {s}, 0xff", "dsll32 {t}, {t}, 24", "or {d}, {d}, {t}",
+            "dsrl {t}, {s}, 8", "andi {t}, {t}, 0xff", "dsll32 {t}, {t}, 16", "or {d}, {d}, {t}",
+            "dsrl {t}, {s}, 16", "andi {t}, {t}, 0xff", "dsll32 {t}, {t}, 8", "or {d}, {d}, {t}",
+            "dsrl {t}, {s}, 24", "andi {t}, {t}, 0xff", "dsll32 {t}, {t}, 0", "or {d}, {d}, {t}",
+            "dsrl32 {t}, {s}, 0", "andi {t}, {t}, 0xff", "dsll {t}, {t}, 24", "or {d}, {d}, {t}",
+            "dsrl32 {t}, {s}, 8", "andi {t}, {t}, 0xff", "dsll {t}, {t}, 16", "or {d}, {d}, {t}",
+            "dsrl32 {t}, {s}, 16", "andi {t}, {t}, 0xff", "dsll {t}, {t}, 8", "or {d}, {d}, {t}",
+            s = in(reg) $v, d = out(reg) r, t = out(reg) _, options(nostack, $($opt),*),
+        );
+        r
+    }};
+}
+
+/// `rd64` always inline, for a function that jumps away with its caller's return address still live (a call would clobber
+/// it) or that runs before `$sp` is set (a call would need a frame to save `$ra`).
+#[inline(always)]
+pub unsafe fn rd64_in(addr: u64) -> u64 {
+    #[cfg(target_endian = "little")]
+    unsafe {
+        rev64_asm!(load::<u64>(false, addr), pure, nomem)
+    }
+    #[cfg(target_endian = "big")]
+    unsafe {
+        load(false, addr)
+    }
+}
+/// `wr64` always inline, for the same functions. The reversal is not `pure`, so it stays after the previous store: scheduled
+/// together, a run of stores holds every reversed value at once and needs a frame.
+#[inline(always)]
+pub unsafe fn wr64_in(addr: u64, v: u64) {
+    #[cfg(target_endian = "little")]
+    unsafe {
+        store(false, addr, rev64_asm!(v,))
+    }
+    #[cfg(target_endian = "big")]
+    unsafe {
+        store(false, addr, v)
+    }
+}
+/// `rd32` always inline, for the same functions.
+#[inline(always)]
+pub unsafe fn rd32_in(addr: u64) -> u32 {
+    unsafe { load(LE, addr) }
+}
+
+/// A doubleword of the global-pointer table, which the little-endian image stores in the CPU's order (`g!` reads it plain).
+#[inline(always)]
+pub unsafe fn gp_slot(addr: u64) -> u64 {
+    unsafe { load(false, addr) }
+}
+/// What SGI's `lw` (`lwu`, `lh`) at `addr` loads: the inline-asm loads of the big-endian build, as one reversed read here.
+#[inline(always)]
+pub unsafe fn lw_at(addr: u64) -> u64 {
+    unsafe { rd32(addr) as i32 as i64 as u64 }
+}
+/// As `lw_at`, zero-extended.
+#[inline(always)]
+pub unsafe fn lwu_at(addr: u64) -> u64 {
+    unsafe { rd32(addr) as u64 }
+}
+/// As `lw_at`, for `lh`.
+#[inline(always)]
+pub unsafe fn lh_at(addr: u64) -> u64 {
+    unsafe { rd16(addr) as i16 as i64 as u64 }
+}
+
 /// Volatile load of a 64-bit Bedrock register, in the CPU's order.
 #[inline(always)]
 pub unsafe fn rd_bedrock(addr: u64) -> u64 {

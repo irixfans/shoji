@@ -1,6 +1,6 @@
 name = "onyx2-audio"
 about = """Refused by tools/bootcheck/boot unless INSTALL_DISK is the disk onyx2-audio-install left (its provenance.toml beside it): rad1.sys is installed in the guest through the Multimedia applet's driver disk, and no answer set installs it. That disk is the one origin2000-setup made. One-node Onyx2 (QEMU onyx2, rack topology, one node, the InfiniteReality pipe in XIO slot 3 left unclaimed, QEMU's VGA card in the BaseIO's slot 5 as the stand-in display, as onyx2-desktop), plus rad1.sys on the MediaIO daughtercard's RAD1 (BaseIO-G Bridge device 7, board 7) with QEMU's wav audiodev (`-audiodev wav,...` with `-global sgi-rad1-audio.audiodev=...`, since the machine sets none). NT's mplay32 plays a two-second 44.1 kHz 16-bit stereo WAV from D: through winmm, rad1.dll and rad1.sys: a click, then 900 Hz on the left and 1.8 kHz on the right. The host compares the captured samples with the source: the click's alignment, the frames after it, each channel's gain and tone. QEMU's MediaIO plays its analog output at a fixed 44.1 kHz whatever the clock generators say, so the signal is 44.1 kHz. After the volume pass the guest records the wave-in input (`audiotool rec 44100`) and the host compares the recording with the looping WAV the emulator's audio input was fed. It failed on 2026-12-18 in two runs: the tone has zero-frame gaps every 240 ms, cause not found (docs/status/gaps/ip27.md, IP27-34)."""
-run = "tools/bootcheck/boot onyx2-audio"
+run = "tools/bootcheck/audiochain onyx2-audio"
 
 [[marker]]
 re = 'board Origin 2000 \(IP27\)'

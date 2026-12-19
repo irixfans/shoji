@@ -1,0 +1,24 @@
+1 System Processor [256 MB Memory] 
+ioc4ser: IOC4 at bus address 10000000
+ioc4ser: loopback at 9600 bytes ok 00000100
+ioc4ser: loopback at 115200 bytes ok 00000100
+ioc4ser: received by interrupt 00000001
+ioc4ser: received by poll 00000000
+ioc4ser: COM1 is the IOC4's UART 1
+ice1724: ICE1724 on PCI bus 00000004
+ice1724: ICE1724 in slot 00000002
+ice1724: PCI revision 00000001
+ice1724: PCI subsystem 17241412
+ice1724: BAR0 at bus address 0a002000
+ice1724: BAR1 at bus address 0a002080
+ice1724: rings at bus address 80e3f000
+ice1724: no EEPROM image: default configuration
+ice1724: AC'97 codec, 48 kHz only
+ice1724: analog channels 00000002
+ice1724: ready
+ioc4kbd: IOC4 at bus address 10000000
+ioc4kbd: keyboard reset replies 00aafa02
+ioc4kbd: keyboard enable replies 0000fa01
+ioc4kbd: mouse reset replies 00aafa03
+ioc4kbd: mouse enable replies 0000fa01
+ioc4kbd: ready

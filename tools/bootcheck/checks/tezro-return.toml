@@ -1,0 +1,201 @@
+name = "tezro-return"
+about = """The two-PIC Tezro (QEMU tezro, topology tezro-ip53, started with four processors and 4 GiB; NT's uniprocessor kernel runs on one), reached through SGI's stock IP35 PROM 6.210 and the chain loader as in tezro-two-pic-desktop, and back: NT's way to IRIX as origin350-return has it, on the board that has a second PIC. The disk is the one tezro-up-setup made. The first boot logs on (Ctrl+Alt+Delete and Enter typed on the IOC4's PS/2 keyboard), and a Run value starts a batch file (`OSTYPE.BAT` on the system volume) that creates `\\SystemRoot\\ostype.done` and runs `os_type.exe irix /y /stage`; its lines are appended to `D:\\OSTYPE.LOG`, which the check reads off the disk after the run. The HAL sees OSMODE=irix at the restart, runs the stage's way back (flash sector 0 rewritten from the stock copy the shim's install kept), puts the PICs' heads back to big-endian system mode and resets the node: SGI's PROM must reach its menu again. What this check adds over origin350-return is the second PIC. `restore_heads` (`ip35/hal/src/irix.rs`) writes PIC Control bit 9 on all four heads, the two of widget 15 and the two of widget 11, because the stock PROM's crossbar-port attach stores the big-endian Control word for every port widget whatever its part number (chips 09a0bfb1, `devices/pic/facts-outside-census.md`, "IP35 PROM 6.210" row; established for the PROM code, inferred that a Tezro's PIC takes the path). The second boot asserts the other half: after SGI's PROM and IRIX the stage must find widget 11 answering as a PIC again and bring heads 2 and 3 up little-endian. What it cannot show: the sense of PIC Control bit 9 is inferred (FW-IP35-11) and the model's PIC lanes are rule R of the IP35 design, so a pass shows agreement with the model and not what hardware does; widget 11's heads hold no device, so no card behind the second PIC is read in IRIX. At the PROM's menu `boot -f dksc(0,3,0)/unix` boots the published IRIX 6.5.30 image `ip35-uber-48e7ad79` from SCSI id 3 of the onboard bus (the NT disk is id 1, the shim's boot disk id 2), attached behind a snapshot overlay so the image is never written (`tools/bootcheck/irix-disk.sh`; `IRIX_DISKS` names its directory), with the PROM's `root` set to `dks0d3s0` first as in fuel-return. The check waits for the login prompt, resets the machine and `boot -f dksc(0,2,8)shim commit` brings NT back: the stage runs again with a fresh environment (OSMODE absent), the logon keys are typed again and the batch file finds its marker file, so the machine is left alone and the desktop and the facts file are reached. No stock Microsoft file is replaced. The screen crops are tezro-two-pic-desktop's."""
+run = "IP35PROM_PAYLOAD=.../ip35prom.payload.bin QEMU=.../qemu-system-mips64 IRIX_DISKS=.../dir tools/bootcheck/boot tezro-return"
+
+[[marker]]
+re = 'shim: sector 0 rewritten with the dual-order block and the stub; the mode word is still big-endian'
+
+[[marker]]
+re = 'shim: record and layer written to the flash tail'
+
+[[marker]]
+re = 'shim: mode word bit 15 cleared'
+
+[[marker]]
+re = 'entered from the boot block: record for IP35'
+
+[[marker]]
+re = 'board IP53 \(Tezro\), CPU R16000, RAM 256 MiB'
+
+[[marker]]
+re = 'PIC head 0: id 0x3d102049, PCI, bus speed code 0, little-endian'
+
+[[marker]]
+re = 'PIC head 1: id 0x3d112049, PCI, bus speed code 0, little-endian'
+
+[[marker]]
+re = 'PIC head 2: id 0x3d102049, PCI(-X)?, bus speed code [0-9]+, little-endian'
+
+[[marker]]
+re = 'PIC head 3: id 0x3d112049, PCI(-X)?, bus speed code [0-9]+, little-endian'
+
+[[marker]]
+re = 'PIC at widget 15, Bedrock at widget 0x[0-9a-f]+ \(read from its widget control register\), IOC4 console at 0xc3600380'
+
+[[marker]]
+re = 'second PIC at widget 11: PCI buses 2 and 3'
+
+[[marker]]
+re = 'PIC head 0 device 1: 10a9:100a class 0b4000'
+
+[[marker]]
+re = 'PCI2050 at head 0 device 2, bus 16 device 2: 1412:1724'
+
+[[marker]]
+re = 'PIC head 0 device 3: 1077:1216 class 010000'
+
+[[marker]]
+re = 'PIC head 0 device 4: 14e4:1645 class 020000'
+
+[[marker]]
+re = 'scsi\(0\) target 2: .* 4 MiB, 512-byte blocks'
+
+[[marker]]
+re = "class 0 type 0 key 0 flags 0x0 cfg 100 id 'SGI-IP35'"
+
+[[marker]]
+re = "class 3 type 12 key 0 flags 0x0 cfg 0 id 'IOC4'"
+
+[[marker]]
+re = 'executing scsi\(0\)disk\(1\)rdisk\(0\)partition\(1\)\\os\\winnt40\\osloader\.exe'
+
+[[marker]]
+re = 'Sindows HAL \(IP35\): Bedrock 0x[0-9a-f]+, PIC 0x3d102049 at widget 15, nasid 0, cpu A, Count [0-9]+ Hz'
+
+[[marker]]
+re = 'Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381'
+
+[[marker]]
+re = '1 System Processor \['
+
+# the first boot logs on and the Run value's batch file finds no marker file: os_type.exe sets os_type and OSMODE (the stage's page) and restarts.
+# Its lines are in D:\OSTYPE.LOG, read after the run; the second boot's batch file leaves the machine alone, so the log ends at the restart
+[[blob]]
+name = "ostype"
+re = 'os_type was \w+\s+os_type set irix, status 00000000\s+os_type reads back irix\s+OSMODE set irix, status 00000000\s+restarting\s*$'
+
+# NT's restart reaches the HAL, which rewrites sector 0, puts both PIC heads back and resets the node
+[[marker]]
+re = 'HAL: OSMODE irix: restarting in IRIX'
+
+[[marker]]
+re = 'HAL: return to IRIX: rewriting sector 0 from the stock copy'
+
+[[marker]]
+re = 'HAL: return to IRIX: sector 0 rewritten, big-endian, block kept; resetting the node'
+
+# SGI's PROM comes up on the rewritten sector 0
+[[marker]]
+re = 'Option\?'
+
+# `boot -f dksc(0,3,0)/unix` lands in IRIX: the published ip35 image (IRIX_DISKS) on the onboard bus, behind a snapshot overlay, so the image is never written, to its login prompt. The machine is then reset and the shim's commit runs
+[[marker]]
+re = 'IRIX Release 6\.5'
+
+[[marker]]
+re = 'login:'
+
+[[marker]]
+re = 'shim: record and layer written to the flash tail'
+
+[[marker]]
+re = 'shim: mode word bit 15 cleared'
+
+[[marker]]
+re = 'entered from the boot block: record for IP35'
+
+[[marker]]
+re = 'PIC head 2: id 0x3d102049, PCI(-X)?, bus speed code [0-9]+, little-endian'
+
+[[marker]]
+re = 'PIC head 3: id 0x3d112049, PCI(-X)?, bus speed code [0-9]+, little-endian'
+
+[[marker]]
+re = 'second PIC at widget 11: PCI buses 2 and 3'
+
+[[marker]]
+re = 'Sindows HAL \(IP35\): Bedrock 0x[0-9a-f]+, PIC 0x3d102049 at widget 15, nasid 0, cpu A, Count [0-9]+ Hz'
+
+[[marker]]
+re = 'Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381'
+
+[[marker]]
+re = '1 System Processor \['
+
+# the second boot: the drivers come up, and the batch file finds its marker file and leaves the machine alone, so the logon below is reached
+[[marker]]
+re = 'ioc4ser: IOC4 at bus address'
+
+[[marker]]
+re = 'ioc4ser: loopback at 9600 bytes ok 00000100'
+
+[[marker]]
+re = 'ioc4ser: loopback at 115200 bytes ok 00000100'
+
+[[marker]]
+re = "ioc4ser: COM1 is the IOC4's UART 1"
+
+[[marker]]
+re = 'ioc4kbd: keyboard reset replies 00aafa02'
+
+[[marker]]
+re = 'ioc4kbd: mouse reset replies 00aafa03'
+
+[[marker]]
+re = 'ioc4kbd: ready'
+
+# the Logon Information dialog, reached by Ctrl+Alt+Delete typed on the IOC3's PS/2 keyboard
+[[screen]]
+shot = "logon-dialog"
+crop = [128, 88, 384, 100]
+sha256 = "6335e6b32be23a3a4383a684867002d965cc3516e84744b2a92f2a778c016a58"
+
+# the taskbar's Start button, drawn once Enter has logged on
+[[screen]]
+shot = "desktop"
+crop = [0, 452, 58, 28]
+sha256 = "1c52c4c0c3e44327f5daafacf1457892ed2164d3d9040bec8109c771360df930"
+
+# the Begin Logon box, up before Ctrl+Alt+Delete: boot waits for it
+[begin_logon]
+crop = [156, 120, 326, 110]
+sha256 = "589e0d7deb1e8fb658aa70a5e1e81855914f7241427411e33eefc7e9b9f46523"
+
+# What System Properties and Windows NT Diagnostics showed, as the guest's own text (FACTS.TXT, tools/ntsetup/bench/facts.bat).
+# The machine's identifier
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\HARDWARE\DESCRIPTION\System'
+name = "Identifier"
+value = "SGI-IP35"
+
+# Processor 0's name (the stage's configuration tree names it)
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\HARDWARE\DESCRIPTION\System\CentralProcessor\0'
+name = "Identifier"
+value_re = 'MIPS-R1[46]000'
+
+# NT counts 1 processor
+[[fact]]
+section = "set"
+re = '^NUMBER_OF_PROCESSORS=1$'
+
+# the stage describes the model's four processors (the PROM finds 4); the uniprocessor kernel runs one
+[[fact]]
+keys = 'hkey_local_machine\\hardware\\description\\system\\centralprocessor\\[0-9]+'
+count = 4
+
+# the build, the service pack and the kernel type
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+name = "CurrentBuildNumber"
+value = "1381"
+
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+name = "CSDVersion"
+value = 'Service Pack 1'
+
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+name = "CurrentType"
+value_re = '(MIPS )?Uniprocessor Free'

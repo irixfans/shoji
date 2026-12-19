@@ -54,4 +54,15 @@ mod tests {
         assert!(!arm.contains("screen"), "the banner reaches the display:\n{arm}");
         assert!(arm.contains("console::put_str"), "the banner no longer reaches the UART");
     }
+
+    #[test]
+    fn the_first_display_call_after_a_driver_raises_before_it_touches_the_board() {
+        let src = include_str!("exports.rs");
+        let f = &src[src.find("fn HalDisplayString").unwrap()..];
+        let f = &f[..f.find("\n}\n").unwrap()];
+        let raise = f.find("KeSwapIrql(IRQL_HIGH)").expect("HalDisplayString never raises the IRQL");
+        for step in ["reset(cols, rows)", "c.driver_ran()", "c.reclaim()"] {
+            assert!(raise < f.find(step).unwrap(), "{step} runs before the raise, where the driver's thread can still store to the board");
+        }
+    }
 }

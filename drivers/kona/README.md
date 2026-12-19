@@ -50,11 +50,9 @@ ran from `cmdlines.txt`, and the `Class = Display` line, the `[OpenGLDrivers]` s
 observed on NT 4.0. The boot checks do not use it: `onyx2-kona-desktop` has `refresh --display kona=...` put the files and the `kona` service on a Setup-made
 disk, and `onyx2-kona-gdi-scene` and `onyx2-kona-stop` install `kona.sys` as the `jazzg364` service of the Magnum miniport's disk.
 
-**Not working yet.** `konagl.dll` has no device pixel format from `kona.dll`, so `opengl32` has nothing to offer it and the registration does
-nothing until the display DLL answers `OPENGL_GETINFO` and the sub-escapes ([`kona-gl` README](../kona-gl/README.md)). The Onyx 3000 and
-Onyx 350 pipes (an IP35 Bedrock widget window, the Bedrock's credit rule) are not attached: the node parser and `bring_up` know only the
-Onyx2's widget window, and the N-brick pipe widget is unknown. No Windows NT boot of real hardware exists, so everything here ran against
-QEMU's `sgi-kona` model only, and no start-up packet sequence is sent (graphics-kona K1).
+**Not working yet.** The Onyx 3000's N-brick pipe is not attached: its widget is unknown. The Onyx 350's pipe attaches through `kona::ip35`.
+No Windows NT boot of real hardware exists, so everything here ran against QEMU's `sgi-kona` model only. The model has no firmware, so the
+firmware load and the start-up packets (graphics-kona K1) have run on host tests only.
 
 Build and check the image (kits unpacked in `$W/kits`, this checkout mounted at `/src`):
 

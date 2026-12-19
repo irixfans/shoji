@@ -78,7 +78,7 @@ mod tests {
     }
 
     #[test]
-    fn os_type_goes_to_the_battery_ram_and_not_to_the_ram_block() {
+    fn os_type_goes_to_the_settings_store_and_not_to_the_ram_block() {
         let src = include_str!("exports.rs");
         assert!(src.contains("if ostype::is_name(name) {\n        return at_high(|| ostype::read("));
         assert!(src.contains("if ostype::is_name(name) {\n        return at_high(|| ostype::write("));

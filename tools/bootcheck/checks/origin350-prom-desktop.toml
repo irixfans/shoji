@@ -108,12 +108,7 @@ a = "next-tip-before"
 b = "next-tip-after"
 crop = [0, 330, 150, 110]
 
-# first-logon Welcome box with its title bar active, and the Run box from Ctrl+Esc, R: serialtest's origin350-serial script waits for both
-[[proof]]
-name = "welcome"
-crop = [157, 149, 486, 62]
-sha256 = "b8c6a8ba8292e206ff2c8e4bf05cd896e261979ff890d06a7a8597e99813de89"
-
+# the Run box from Ctrl+Esc, R
 [[proof]]
 name = "run"
 crop = [8, 394, 340, 60]

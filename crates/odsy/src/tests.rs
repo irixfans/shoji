@@ -1,6 +1,6 @@
 use crate::fifo::{Fifo, Frame, BURST_WORDS, STATUS0_LOW_WATER};
 use crate::probe::{microcode_ready, probe, probe_lane, ProbeError};
-use crate::words::{pio_cell, quad_fill, rect_copy, triangle, Cell, Sink, COPY_WORDS, TRIANGLE_WORDS};
+use crate::words::{pio_cell, quad_fill, rect_copy, triangle, Cell, Sink, BURST_PIXELS, COPY_WORDS, TRIANGLE_WORDS};
 use crate::{Gdi, Window};
 use cmd_core::{Error, Framer, Stall, SyncPolicy, Wait};
 use gdi_core::{Chip, GlTri, Mirror, Point, Rect};
@@ -185,9 +185,24 @@ fn the_copy_words_equal_the_public_drivers_sequence() {
 }
 
 #[test]
-fn the_pio_cell_words_equal_the_public_drivers_sequence() {
+fn the_pio_cell_words_equal_the_public_drivers_sequence_but_for_the_row_header() {
     assert_eq!(cell_words(Cell { x: 32, y: 48, w: 3, h: 2 }, |r, i| 0x0010_0000 | r << 8 | i), data(CELL_3X2));
     assert_eq!(cell_words(Cell { x: 0, y: 0, w: 16, h: 1 }, |_, i| 0x0020_0000 | i), data(CELL_16X1));
+}
+
+/// The format operand after each row's `0x4570`, which the board reads as the length of the row's first burst.
+fn row_headers(w: &[u32]) -> Vec<u32> {
+    w.windows(3).filter(|t| t[0] == 0x4570 && t[2] == 0x71).map(|t| t[1]).skip(1).collect()
+}
+
+#[test]
+fn a_row_header_counts_the_pixels_of_the_rows_first_burst() {
+    for w in 1..=16u32 {
+        let words = cell_words(Cell { x: 0, y: 0, w, h: 2 }, |_, i| i);
+        let want = w.min(BURST_PIXELS);
+        assert_eq!(row_headers(&words).iter().map(|h| h >> 20 & 0xf).collect::<Vec<_>>(), [want, want], "width {w}");
+        assert!(row_headers(&words).iter().all(|h| h & !(0xf << 20) == 0x0f01_104c), "width {w}");
+    }
 }
 
 #[test]
@@ -371,14 +386,14 @@ fn pixels(w: i32, h: i32) -> Vec<u8> {
 }
 
 #[test]
-fn a_push_is_cells_of_twelve_with_the_mirrors_pixels() {
+fn a_push_is_cells_of_sixteen_with_the_mirrors_pixels() {
     let buf = pixels(20, 2);
     let m = mirror(&buf, 20, 2, 4);
     let mut g = gdi(Board::ready());
     g.push(&m, Rect::new(0, 0, 20, 2));
     let px = |x0: u32| move |r: u32, i: u32| (x0 + i) | r << 8 | 0x40 << 16;
-    let mut want = cell_words(Cell { x: 0, y: 0, w: 12, h: 2 }, px(0));
-    want.extend(cell_words(Cell { x: 12, y: 0, w: 8, h: 2 }, px(12)));
+    let mut want = cell_words(Cell { x: 0, y: 0, w: 16, h: 2 }, px(0));
+    want.extend(cell_words(Cell { x: 16, y: 0, w: 4, h: 2 }, px(16)));
     assert_eq!(g.bus.stored(), want);
     // both cells fit one stage, so one burst
     assert_eq!((g.bus.status_reads(), g.bus.syncs()), (1, 1));

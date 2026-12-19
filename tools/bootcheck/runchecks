@@ -1,0 +1,53 @@
+#!/usr/bin/env python3
+"""usage: runchecks CHECK...
+
+Starts each check the way its check file's `run` line says, one after another, and goes on after a failure. A `tools/bootcheck/boot X` line runs through
+tools/bootslot/bootslot; `tools/bootcheck/audiochain X` runs directly, since it queues its own boots. The line's NAME=... placeholders are not exported: set
+the real values in the environment. Prints `runchecks: CHECK: ok` or `failed (exit N)`; exit is the highest code, 2 for an unknown check or a run line it cannot start."""
+import re
+import shlex
+import subprocess
+import sys
+import tomllib
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+
+
+def command(check):
+    """The argv a check's run line starts, or None."""
+    path = HERE / "checks" / f"{check}.toml"
+    if not path.is_file():
+        return None
+    words = shlex.split(tomllib.loads(path.read_text())["run"], comments=True)
+    while words and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*=.*", words[0]):
+        words.pop(0)
+    if len(words) != 2:
+        return None
+    tool, arg = words
+    if tool == "tools/bootcheck/audiochain":
+        return [str(HERE / "audiochain"), arg]
+    if tool == "tools/bootcheck/boot":
+        return [str(HERE.parent / "bootslot/bootslot"), str(HERE / "boot"), arg]
+    return None
+
+
+def main(checks):
+    if not checks:
+        print(__doc__.split("\n\n")[0], file=sys.stderr)
+        return 2
+    argvs = {c: command(c) for c in checks}
+    bad = [c for c, argv in argvs.items() if argv is None]
+    if bad:
+        print(f"runchecks: no check file with a run line of audiochain or boot for: {' '.join(bad)}", file=sys.stderr)
+        return 2
+    rank = 0
+    for check, argv in argvs.items():
+        rc = subprocess.run(argv).returncode
+        print(f"runchecks: {check}: " + ("ok" if rc == 0 else f"failed (exit {rc})"), flush=True)
+        rank = max(rank, rc)
+    return rank
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

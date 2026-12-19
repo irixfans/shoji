@@ -3,6 +3,9 @@ about = """Indigo2 (iris indigo2_ip22, R4400SC, Newport) booting the disk indigo
 run = "IRIS=.../iris-dir tools/bootcheck/boot indigo2-serial"   # no INSTALLED: the first run makes the disk through indigo2-setup
 
 [[marker]]
+re = 'shoji PROM \(Indigo2, little-endian\): handing over to the ARC layer'
+
+[[marker]]
 re = 'board Indigo2 \(IP22\), CPU R4400'
 
 [[marker]]

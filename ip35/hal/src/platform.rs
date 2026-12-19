@@ -197,6 +197,16 @@ impl Platform {
         Some(bridge::pci::Slots { widget, head: None, present: self.present(bus), skip: None, ioc3_device, ioc3_pin })
     }
 
+    /// Sets the Interrupt Line byte of a configuration read of the IOC3 to the bus level of its Bridge pin, as assignment writes it for the cards it
+    /// serves. The IOC3 is set up by the stage and the HAL, so nothing else would, and a miniport has no other way to learn the pin.
+    pub fn ioc3_interrupt_line(&self, bus: u32, slot: u32, offset: u32, buf: &mut [u8]) {
+        let (device, function) = bridge::pci::split_slot(slot);
+        let at = 0x3c_u32.wrapping_sub(offset) as usize;
+        if !self.board.is_pic() && bus == 1 && device == self.ioc3_device as u32 && function == 0 && at < buf.len() {
+            buf[at] = bridge::pci::bus_level(self.ioc3_pin) as u8;
+        }
+    }
+
     /// The Bridge pin rule of PCI bus `bus`: the Fuel's option head has its own map, every other bus the default.
     pub fn pin_rule(&self, bus: u32) -> fn(&bridge::pci::Slots, u8, u8) -> Option<u8> {
         if self.board == Board::Fuel && bus == 0 { bridge::pci::fuel_head_e_pin } else { bridge::pci::interrupt_pin }
@@ -296,6 +306,23 @@ mod tests {
         // the Origin 300's riser and the Fuel's onboard head keep their rule
         assert_eq!(pins(&Platform::ORIGIN300, 0, 2), [Some(2), Some(6), None, None]);
         assert_eq!(pins(&fuel, 1, 1), [Some(1), Some(5), None, None]);
+    }
+
+    #[test]
+    fn the_iocs_interrupt_line_reads_as_the_bus_level_of_its_pin() {
+        let line = |p: &Platform, bus, slot, offset, len| {
+            let mut b = [0xeeu8; 8];
+            p.ioc3_interrupt_line(bus, slot, offset, &mut b[..len]);
+            b
+        };
+        let fuel = Platform::ORIGIN300;
+        assert_eq!(line(&fuel, 1, 4, 0x3c, 4)[..4], [1, 0xee, 0xee, 0xee], "pin 0 is level 1");
+        assert_eq!(line(&fuel, 1, 4, 0x38, 8)[4], 1, "inside a longer read");
+        assert_eq!(line(&Platform { ioc3_pin: 5, ..fuel }, 1, 4, 0x3c, 1)[0], 6, "from the pin, not the device number");
+        // anything else is left as the chip answered
+        for (bus, slot, offset, len) in [(0, 4, 0x3c, 4), (1, 3, 0x3c, 4), (1, 4 | 1 << 5, 0x3c, 4), (1, 4, 0x3d, 3), (1, 4, 0x30, 12), (1, 4, 0x3c, 0)] {
+            assert_eq!(line(&fuel, bus, slot, offset, len.min(8)), [0xee; 8], "{bus} {slot:#x} {offset:#x} {len}");
+        }
     }
 
     const PIC: [u32; PIC_WORDS] = [5, 6, 15, 0xa, 0, 1, 0, 1, 0x0c, 0x06];

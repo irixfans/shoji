@@ -43,7 +43,7 @@ NetRuleHardwareBindForm = " yes yes container"
 NetRuleHardwareClass    = {"macenetAdapter basic"}
 ProductOpSupport        = 134 ; 0x0086 ; Display,Removable,Properties,Not Updatable
 
-; The adapter is fixed on its bus, so the answer file's AutoNet values only restate these.
+; The adapter is fixed on its bus; an answer file on another bus names it with a BusNumber key.
 BusTypeDefault          = 0 ; NdisInterfaceInternal, the MACE's own bus
 BusNumberDefault        = 0
 
@@ -213,17 +213,10 @@ installadapter = +
         endif
     endif
 
-    ; fixed bus; an unattended answer file's AutoNet values take their place when present
+    ; fixed bus. Setup sets no !AutoNet variable for this script: an unattended answer section's BusType and BusNumber
+    ; keys replace these when AddDefaultNetCardParameters writes the section's keys below
     set BusInterfaceType = $(BusTypeDefault)
     set BusNumber = $(BusNumberDefault)
-    ifstr(i) $(!STF_GUI_UNATTENDED) == "YES"
-        ifstr(i) $(!AutoNetInterfaceType) != ""
-            set BusInterfaceType = $(!AutoNetInterfaceType)
-        endif
-        ifstr(i) $(!AutoNetBusNumber) != ""
-            set BusNumber = $(!AutoNetBusNumber)
-        endif
-    endif
 
     StartWait
 

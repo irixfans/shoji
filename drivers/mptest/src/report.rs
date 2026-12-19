@@ -54,6 +54,13 @@ pub fn phase(r: &mut Report, cpu: u32, affinity_ok: bool, blocks: u32, sum: u32,
     r.line();
 }
 
+/// The line for the disk phase: how many reads the thread made and both processors' interrupt counts over them.
+pub fn device(r: &mut Report, done: u32, ok: bool, irq: [u32; 2]) {
+    r.text(b"MPTEST: disk reads ").dec(done).text(if ok { b" device ok" } else { b" device low" });
+    r.text(b" irq ").dec(irq[0]).text(b" ").dec(irq[1]);
+    r.line();
+}
+
 /// The line for the sum an unpinned thread computes for the same block count: it must equal the pinned thread's.
 pub fn reference(r: &mut Report, cpu: u32, sum: u32, expected: u32) {
     r.text(b"MPTEST: cpu ").dec(cpu).text(b" reference sum ").hex(sum).text(if sum == expected { b" same" } else { b" differs" });

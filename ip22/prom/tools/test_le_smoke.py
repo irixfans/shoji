@@ -668,12 +668,38 @@ class Smoke(unittest.TestCase):
                 self.assertEqual(b.u32(0x6_0000, 9)[8], 0)
                 self.assertIn(b"93CS56 settings table invalid, defaults used", b.text)
 
-    def test_a_restart_clears_ram_as_the_stock_reset_does_and_the_pages_are_made_again(self):
-        b = self.boot()
+    def marked(self, **kw):
+        """A booted machine with the layer's pages filled in, as the layer leaves them before it restarts the CPU."""
+        b = self.boot(**kw)
         b.write(0x6_0000, struct.pack("<9I", 0x1e11_f00d, 0xa002_0000, 0, 0, 0, 0xa006_0000, 0x2000_0000, 0, 7))
         b.write(0x6_1000, b"NV-BLOCK")
         b.write(0x6_2000, b"A=1\n")
         b.dma.clear()
+        return b
+
+    def test_a_restart_keeps_ram_when_the_banks_and_the_layers_marker_survive(self):
+        b = self.marked()
+        banks = (b.regs[MEMCFG0], b.regs[MEMCFG1])
+        b.run(LAYER_VA)
+        self.assertEqual(b.dma, [], "no probe, no address test, no clear")
+        self.assertEqual((b.regs[MEMCFG0], b.regs[MEMCFG1]), banks)
+        self.assertEqual(b.u32(0x6_0000, 9)[8], 7, "the layer's own hand-off block stays")
+        self.assertEqual(b.read(0x6_1000, 8), b"NV-BLOCK")
+        self.assertEqual(b.read(0x6_2000, 4), b"A=1\n")
+        self.assertTrue(b.regs[CPUCTRL0] & LITTLE)
+        self.assertEqual(b.regs[CPUCTRL0] & 0xf, 2, "the refresh burst is set again as after a probe")
+        self.assertEqual(b.read(0x41_1000, len(self.layer)), self.layer, "the layer is staged again")
+
+    def test_a_restart_with_banks_but_no_marker_brings_the_memory_up_again(self):
+        b = self.marked()
+        b.write(0x6_0000, bytes(4))
+        b.run(LAYER_VA)
+        self.assertEqual(len(b.dma), 1)
+        self.assertEqual(b.read(0x6_1000, 8), bytes(8))
+
+    def test_a_start_with_empty_banks_clears_ram_even_with_the_marker_in_it(self):
+        b = self.marked()
+        b.regs[MEMCFG0] = b.regs[MEMCFG1] = 0
         b.run(LAYER_VA)
         self.assertEqual(len(b.dma), 1, "the whole memory bring-up runs again")
         self.assertEqual(b.u32(0x6_0000, 9)[8], 0, "the host id is read again: the table has none")
@@ -883,11 +909,28 @@ class OneImageIndigo2(unittest.TestCase):
     """The whole one-image flash on an Indigo2 stand-in: the vector's Config.BE test, the little-endian half at its own offset, the layer
     through the slot table, and the user's Newport tables, which stay as SGI stored them and are read lane-swapped."""
 
+    @staticmethod
+    def tick_count_reads(b, flash):
+        """Unicorn's CP0 Count never advances, so the 93CS56's delays (a wait on Count) would spin: give each `mfc0 rt, $9` in the
+        little-endian half a Count that rises 150 a read, set by a hook on the next instruction."""
+        count = [0]
+
+        def tick(uc, address, size, rt):
+            count[0] += 150
+            uc.reg_write(mc.UC_MIPS_REG_0 + rt, count[0])
+
+        for off in range(0x41000, 0x50000, 4):
+            word, = struct.unpack_from("<I", flash, off)
+            if word & 0xffe0ffff == 0x4000_4800:
+                b.mu.hook_add(unicorn.UC_HOOK_CODE, tick, begin=0xbfc0_0000 + off + 4, end=0xbfc0_0000 + off + 4, user_data=word >> 16 & 31)
+
     def test_a_cold_start_reaches_the_layer_and_programs_newport_from_the_tables_in_the_image(self):
         with open(DUAL, "rb") as f:
             flash = mkflash.flash_order(f.read())
         n = Newport(cmap0=0x32, cmap1=0x02)
-        b = Board(flash, newport=n, indigo2=True)
+        # os_type nt (byte 242): a blank table reads as irix, and the little-endian half would hand back to SGI's
+        b = Board(flash, newport=n, indigo2=True, eeprom=settings({242: 1}))
+        self.tick_count_reads(b, flash)
         b.run(LAYER_VA)
         self.assertEqual(b.pc, LAYER_VA, b.text)
         self.assertIn(b"1280 x 1024 at", b.text)

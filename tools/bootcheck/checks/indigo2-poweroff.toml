@@ -3,6 +3,9 @@ about = """Indigo2 (iris indigo2_ip22, R4400SC, Newport) as indy-poweroff, on th
 run = "IRIS=.../iris-dir tools/bootcheck/boot indigo2-poweroff"
 
 [[marker]]
+re = 'shoji PROM \(Indigo2, little-endian\): handing over to the ARC layer'
+
+[[marker]]
 re = 'Windigo2 HAL \(IP22 Indigo2\): MC rev [0-9]+, IOC [0-9.]+, R4400SC, Count [0-9]+ Hz'
 
 [[marker]]

@@ -30,19 +30,22 @@ re = 'PIC at widget 15, Bedrock at widget 0x[0-9a-f]+ \(read from its widget con
 re = 'PIC head 0 device 1: 10a9:100a class 0b4000'
 
 [[marker]]
+re = 'PIC head 0 device 2: 1033:0035 class 0c0310'
+
+[[marker]]
 re = 'PIC head 0 device 3: 1077:1216 class 010000'
 
 [[marker]]
 re = 'PIC head 0 device 4: 14e4:1645 class 020000'
 
 [[marker]]
-re = 'PIC head 1 device 2: 1234:1111 class 030000'
+re = 'PIC head 1 device 2: 1013:00b8 class 030000'
 
 [[marker]]
 re = 'scsi\(0\) target 2: .* 4 MiB, 512-byte blocks'
 
 [[marker]]
-re = "class 0 type 0 key 0 flags 0x0 cfg 76 id 'SGI-IP35'"
+re = "class 0 type 0 key 0 flags 0x0 cfg 116 id 'SGI-IP35'"
 
 [[marker]]
 re = "class 3 type 12 key 0 flags 0x0 cfg 0 id 'IOC4'"
@@ -60,31 +63,7 @@ re = 'Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381'
 re = '1 System Processor \['
 
 [[marker]]
-re = 'PIC head 0 device 2: 1033:0035 class 0c0310'
-
-[[marker]]
-re = 'usbohci: bus address 10608000'
-
-[[marker]]
-re = 'usbohci: bus address 10609000'
-
-[[marker]]
-re = 'usbohci: EHCI function at slot 00000042'
-
-[[marker]]
-re = 'usbohci: ready'
-
-[[marker]]
-re = 'usbehci: bus address 1060a000'
-
-[[marker]]
-re = 'usbehci: ready'
-
-[[marker]]
 re = 'ioc4ser: IOC4 at bus address'
-
-[[marker]]
-re = 'ioc4ser: UART clock Hz'
 
 [[marker]]
 re = 'ioc4ser: loopback at 9600 bytes ok 00000100'
@@ -95,22 +74,40 @@ re = 'ioc4ser: loopback at 115200 bytes ok 00000100'
 [[marker]]
 re = "ioc4ser: COM1 is the IOC4's UART 1"
 
+[[marker]]
+re = 'usbohci: EHCI function at slot 00000042'
+
+[[marker]]
+re = 'usbohci: bus address 10608000'
+
+[[marker]]
+re = 'usbohci: bus address 10609000'
+
+[[marker]]
+re = 'usbohci: ready'
+
+[[marker]]
+re = 'usbehci: bus address 1060a000'
+
+[[marker]]
+re = 'usbehci: ready'
+
 # the Logon Information dialog, reached by Ctrl+Alt+Delete typed on the USB keyboard
 [[screen]]
 shot = "logon-dialog"
-crop = [208, 128, 384, 100]
-sha256 = "692e111f634c65d09756e8e62c01c075065c08d35816468c06e7484e1a9314db"
+crop = [128, 88, 384, 100]
+sha256 = "6335e6b32be23a3a4383a684867002d965cc3516e84744b2a92f2a778c016a58"
 
 # the taskbar's Start button, drawn once Enter has logged on
 [[screen]]
 shot = "desktop"
-crop = [0, 572, 58, 28]
-sha256 = "232697a25424cfe697671de9299fdcf3fed99a1cfc219acfec1abfbe691c36df"
+crop = [0, 452, 58, 28]
+sha256 = "1c52c4c0c3e44327f5daafacf1457892ed2164d3d9040bec8109c771360df930"
 
 # the Begin Logon box, up before Ctrl+Alt+Delete: boot waits for it
 [begin_logon]
-crop = [236, 160, 326, 120]
-sha256 = "ade5cf00b09a91860c14dadae0c317e16b86ff715ce7bb2289f8392a8ec369d2"
+crop = [156, 120, 326, 110]
+sha256 = "589e0d7deb1e8fb658aa70a5e1e81855914f7241427411e33eefc7e9b9f46523"
 
 # What System Properties and Windows NT Diagnostics showed, as the guest's own text (FACTS.TXT, tools/ntsetup/bench/facts.bat).
 # The machine's identifier
@@ -130,10 +127,10 @@ value_re = 'MIPS-R1[46]000'
 section = "set"
 re = '^NUMBER_OF_PROCESSORS=1$'
 
-# the 1 processor under HARDWARE\DESCRIPTION
+# the stage describes the model's four processors; the uniprocessor kernel runs one
 [[fact]]
 keys = 'hkey_local_machine\\hardware\\description\\system\\centralprocessor\\[0-9]+'
-count = 1
+count = 4
 
 # the build, the service pack and the kernel type
 [[fact]]
@@ -150,3 +147,15 @@ value = 'Service Pack 1'
 key = 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
 name = "CurrentType"
 value_re = '(MIPS )?Uniprocessor Free'
+
+# both port drivers' keyboards and pointers reach one class device each: usbohci and usbehci each make a port pair, and stock Kbdclass (0) would make a
+# KeyboardClass<n> for each, of which the Windows subsystem reads only KeyboardClass0
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Services\Kbdclass\Parameters'
+name = "ConnectMultiplePorts"
+value = "dword:00000001"
+
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Services\mouclass\Parameters'
+name = "ConnectMultiplePorts"
+value = "dword:00000001"

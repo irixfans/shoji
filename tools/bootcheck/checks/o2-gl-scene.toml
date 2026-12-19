@@ -85,13 +85,6 @@ shot = "scene"
 crop = [100, 100, 256, 192]
 sha256 = "85c942716964fa5eda29e4aed30d0958476c2598af8f96746329e2284e98437c"
 
-# the first-logon Welcome box's heading, up before Explorer starts the Run values: the host closes the box by key once it shows
-# measured at 1280 x 1024 and 32 bits on a Setup-made disk that stopped at the box (the title bar is left out, as o2-prom-desktop's crop does)
-[[proof]]
-name = "welcome"
-crop = [412, 358, 316, 32]
-sha256 = "fa504bb76c7c4f1d3b5bd8a9d33a59bebf85ab7a2bb122eb03bc3bd9137f4785"
-
 # the Begin Logon box, up before Ctrl+Alt+Delete: boot waits for it
 [begin_logon]
 crop = [575, 303, 225, 112]

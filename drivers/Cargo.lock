@@ -149,6 +149,7 @@ dependencies = [
  "gbe",
  "nt-bindings",
  "nt-mem",
+ "port-core",
 ]
 
 [[package]]

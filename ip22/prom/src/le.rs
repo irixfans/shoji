@@ -23,6 +23,8 @@ const HANDOFF_MAGIC: u32 = 0x1e11_f00d;
 const SEED_PHYS: u32 = HANDOFF + 0x2000;
 const SEED_SIZE: u32 = 0x1c00;
 const EXPRESS_PHYS: u32 = 0x6_4000;
+/// A bank word's valid bit (13), in both halves of a configuration register.
+const BANK_VALID_BITS: u32 = 0x2000_2000;
 
 // `place`'s rule (`chainload::ip22::place`) in units of 4 MiB: banks packed from 0 in order, one that would cross the devices at 0x7c
 // moved to 0x80. It uses no RAM: the banks it moves are the RAM. The sizes and the other bits stay.
@@ -72,6 +74,15 @@ global_asm!(
     // The MC up from reset, one leaf phase per call (no stack yet; mcinit::bring_up is the same sequence). State lives in $16-$23
     // and $30; a failed DMA clear restarts the probe.
     "  jal mc_init",
+    "  nop",
+    // A restart that kept its banks and the layer's marker keeps its RAM too: only the CPU side (caches, TLB, refresh burst) is set again.
+    "  jal mc_warm",
+    "  nop",
+    "  beqz $2, mc_again",
+    "  andi $16, $2, 0xf",
+    "  jal mc_finish",
+    "  move $4, $16",
+    "  b mc_finished",
     "  nop",
     "mc_again:",
     "  jal mc_start",
@@ -182,6 +193,7 @@ global_asm!(
     "  nop",
     "  jal mc_finish",
     "  move $4, $16",
+    "mc_finished:",
     // The hand-over places and records banks in 4 MiB units; revision 5 and later count 16 MiB (never seen on an Indy).
     "  sltiu $2, $16, 5",
     "  beqz $2, refuse_units",
@@ -458,6 +470,20 @@ extern "C" fn mc_init() {
     mcinit::init(&mut Cpu)
 }
 
+/// Nonzero (the revision with bit 4 set) when the MC still holds a valid bank and the layer's marker is in RAM: a `WR_ST` restart that
+/// left both alone. Iris keeps both; that hardware does is unknown (the MC specification keeps "most of MC"), and if it does not this
+/// reads as a cold start and the RAM is cleared as before.
+#[unsafe(no_mangle)]
+extern "C" fn mc_warm() -> u32 {
+    let banks = mcinit::Hw::mc_read(&mut Cpu, mcinit::reg::MEMCFG0) | mcinit::Hw::mc_read(&mut Cpu, mcinit::reg::MEMCFG1);
+    // RAM is read only when a bank decodes it: with none, the access would leave the bus.
+    if banks & BANK_VALID_BITS != 0 && unsafe { read_volatile((KSEG1 + HANDOFF) as *const u32) } == HANDOFF_MAGIC {
+        mcinit::Hw::mc_read(&mut Cpu, mcinit::reg::SYSID) & 0xf | 0x10
+    } else {
+        0
+    }
+}
+
 #[unsafe(no_mangle)]
 extern "C" fn mc_start() -> u32 {
     mcinit::start(&mut Cpu)
@@ -633,11 +659,9 @@ extern "C" fn nt_boot() -> ! {
     let settings = environment();
     say(if sysid & 1 != 0 { b"\nshoji PROM: 93CS56 settings table \0" } else { b"\nshoji PROM: battery RAM settings table \0" });
     say(if settings.valid { b"valid\n\0" } else { b"invalid, defaults used\n\0" });
-    // os_type irix sends the CPU back to the big-endian half (the one-image flash has one); an Indigo2 keeps its table elsewhere.
+    // os_type irix sends the CPU back to the big-endian half (the one-image flash has one).
     #[cfg(feature = "dual-image")]
-    if sysid & 1 == 0 {
-        crate::ostype::early_check(&mut crate::ostype::board::Indy(Console));
-    }
+    crate::ostype::early_check(&mut crate::ostype::board::Ip22::new(Console, sysid & 1 != 0));
     newport::init(&mut Cpu, settings.monitor);
     say(if sysid & 1 != 0 {
         b"\nshoji PROM (Indigo2, little-endian): handing over to the ARC layer\n\0"

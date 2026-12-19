@@ -2,6 +2,9 @@ name = "indy-net"
 about = """Indy (iris indy_ip24, R4400SC, Newport) booting the disk its own Setup check (indy-setup) made, kept and booted as Setup left it, with seeq8003.sys on the HPC3's Seeq 8003, installed by the answer set's [Network] section from $OEM$\\NET\\SEEQ8003 and bound to TCP/IP at 192.168.0.2/24 with iris's built-in NAT gateway, 192.168.0.1, as the gateway. NT's ping sends ten echoes to the gateway from the Run box with its output redirected to D:\\PING.LOG, which the host reads from the kept disk afterwards. Run 2026-12-11 on iris 2311cb13d: all ten echoes were answered. iris's NAT gateway answers an echo to its own address itself (src/net/nat_icmp.rs) and `ps2 type` carries the redirect character (the key map in src/dev/ps2.rs), both read from iris's source at qemu/integration 7211b27db and not run. Unknown, so unchecked here: the TTL the gateway puts on a reply (so the pattern takes any) and the adapter description ipconfig prints for seeq8003 (so there is no adapter blob)."""
 run = "IRIS=.../iris-dir tools/bootcheck/boot indy-net"   # no INSTALLED: the first run makes the disk through indy-setup
 
+[[marker]]
+re = 'shoji PROM \(Indy, little-endian\): handing over to the ARC layer'
+
 # the stage's station address (printed before the HAL's banner), read from the settings block (a block that fails its checksum gives the other line and no address)
 [[marker]]
 re = '\[ip22\] station address [0-9a-f]{2}(:[0-9a-f]{2}){5}'

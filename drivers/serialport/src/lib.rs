@@ -10,7 +10,7 @@ use core::cell::UnsafeCell;
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr::{null_mut, read_volatile, write_volatile};
-use core::sync::atomic::{AtomicU32, Ordering};
+use core::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
 use mmio::Io;
 use ntglue::*;
 
@@ -115,6 +115,10 @@ struct PortExt {
     tail: AtomicU32,
     /// Held by whoever is between reading the receiver and pushing the byte.
     rx_lock: UnsafeCell<u32>,
+    /// The pending read's buffer (null when none), its size and how much of it is filled; all under `rx_lock`.
+    rd_buf: AtomicUsize,
+    rd_len: AtomicU32,
+    rd_got: AtomicU32,
     ring: UnsafeCell<[u8; RING]>,
 }
 
@@ -298,6 +302,18 @@ fn ring_len(e: &PortExt) -> u32 {
     e.head.load(Ordering::Relaxed).wrapping_sub(e.tail.load(Ordering::Relaxed))
 }
 
+/// Delivers a received byte: into the pending read's buffer when the ring is empty, so a burst is not capped by the ring, else
+/// into the ring. Under `rx_lock`.
+fn rx_push(e: &PortExt, b: u8) -> bool {
+    let (buf, got) = (e.rd_buf.load(Ordering::Relaxed), e.rd_got.load(Ordering::Relaxed));
+    if buf != 0 && got < e.rd_len.load(Ordering::Relaxed) && ring_len(e) == 0 {
+        unsafe { write_volatile((buf as *mut u8).add(got as usize), b) };
+        e.rd_got.store(got + 1, Ordering::Relaxed);
+        return true;
+    }
+    ring_push(e, b)
+}
+
 /// Moves whatever the receiver holds into the ring, counting line errors and overruns. From a thread, at DISPATCH_LEVEL so the
 /// timer's `poll` cannot slip in between a register read and the push.
 unsafe fn drain<C: Chip>(e: &PortExt) {
@@ -373,7 +389,7 @@ unsafe fn drain_held<C: Chip>(e: &PortExt) -> u32 {
         }
         let b = C::get(&mut io);
         got += 1;
-        if !ring_push(e, b) {
+        if !rx_push(e, b) {
             e.errors.fetch_or(8, Ordering::Relaxed);
         }
     }
@@ -552,9 +568,46 @@ unsafe extern "C" fn dispatch_write<C: Chip>(dev: *mut c_void, irp: *mut c_void)
 
 /// Reads under the port's timeouts: with none set it waits for the whole buffer, as NT's serial.sys does.
 unsafe extern "C" fn dispatch_read<C: Chip>(dev: *mut c_void, irp: *mut c_void) -> NtStatus {
-    let e = ext_of(dev);
     let len = *stack(irp).add(SL_LENGTH).cast::<u32>() as usize;
-    let buf = sysbuf(irp);
+    let got = read_into::<C>(ext_of(dev), sysbuf(irp), len);
+    complete(irp, SUCCESS, got as u32)
+}
+
+/// Registers `buf` as the port's pending read, unless another read holds the slot (serial.sys queues its reads the same way).
+fn claim_read(e: &PortExt, buf: *mut u8, len: usize) -> bool {
+    if e.rd_buf.load(Ordering::Relaxed) != 0 {
+        return false;
+    }
+    e.rd_len.store(len as u32, Ordering::Relaxed);
+    e.rd_got.store(0, Ordering::Relaxed);
+    e.rd_buf.store(buf as usize, Ordering::Relaxed);
+    true
+}
+
+/// Drains the receiver and tops the pending read's buffer up from the ring; says how much of it is filled.
+unsafe fn fill_read<C: Chip>(e: &PortExt) -> usize {
+    locked(e, |_| {
+        let n = drain_held::<C>(e);
+        e.by_poll.fetch_add(n, Ordering::Relaxed);
+        let (buf, len) = (e.rd_buf.load(Ordering::Relaxed) as *mut u8, e.rd_len.load(Ordering::Relaxed));
+        let mut got = e.rd_got.load(Ordering::Relaxed);
+        while got < len {
+            let Some(b) = ring_pop(e) else { break };
+            *buf.add(got as usize) = b;
+            got += 1;
+        }
+        e.rd_got.store(got, Ordering::Relaxed);
+        got as usize
+    })
+}
+
+unsafe fn read_into<C: Chip>(e: &PortExt, buf: *mut u8, len: usize) -> usize {
+    if len == 0 {
+        return 0;
+    }
+    while !locked(e, |_| claim_read(e, buf, len)) {
+        nap();
+    }
     let [interval, mult, constant, _, _] = e.timeouts;
     let immediate = interval == MAX && mult == 0 && constant == 0;
     let total_ms = if mult == 0 && constant == 0 || immediate { None } else { Some(mult as u64 * len as u64 + constant as u64) };
@@ -562,13 +615,8 @@ unsafe extern "C" fn dispatch_read<C: Chip>(dev: *mut c_void, irp: *mut c_void) 
     let mut elapsed = 0u64;
     let mut quiet = 0u64;
     loop {
-        drain::<C>(e);
         let before = got;
-        while got < len {
-            let Some(b) = ring_pop(e) else { break };
-            *buf.add(got) = b;
-            got += 1;
-        }
+        got = fill_read::<C>(e);
         if got > before {
             quiet = 0;
         }
@@ -585,7 +633,11 @@ unsafe extern "C" fn dispatch_read<C: Chip>(dev: *mut c_void, irp: *mut c_void) 
         elapsed += POLL_MS as u64;
         quiet += POLL_MS as u64;
     }
-    complete(irp, SUCCESS, got as u32)
+    // bytes the deferred routine delivered since the last pass are part of the answer
+    locked(e, |_| {
+        e.rd_buf.store(0, Ordering::Relaxed);
+        e.rd_got.load(Ordering::Relaxed) as usize
+    })
 }
 
 unsafe fn put<T>(irp: *mut c_void, out_len: u32, v: T) -> NtStatus {

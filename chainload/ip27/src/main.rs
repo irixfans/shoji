@@ -33,7 +33,7 @@ const FLASH: u64 = 0x9000_0000_1000_0000;
 const REMOTE_FLASH: u64 = 0x9000_0000_3000_0000;
 const NODE_STRIDE: u64 = 1 << 32;
 const IO: u64 = 0x9200_0000_0000_0000;
-const SPB: u64 = XCACHED + 0x1000;
+const SPB: u64 = XCACHED + board::SPB_PHYS as u64;
 const CHUNK: u32 = 0x1_0000;
 
 global_asm!(
@@ -189,6 +189,12 @@ fn reset_node(fw: &mut Arcs64) -> ! {
     flush_caches();
     unsafe { write_volatile((IO + u64::from(board::NI_PORT_RESET)) as *mut u64, board::PORT_RESET_WHOLE_HUB) };
     loop {}
+}
+
+/// The stock PROM's parameter block outlives the reset and its signature passes the stage's test, so a processor released
+/// before the stage builds its own would follow it. Written cached: `reset_node` flushes the line.
+fn clear_spb() {
+    unsafe { write_volatile(SPB as *mut u32, 0) };
 }
 
 /// Halts the other processors of the nodes whose flash changes: they idle in the stock PROM's loops in that flash,
@@ -447,6 +453,7 @@ extern "C" fn shim_main(argc: u64, argv: *const *const u8) -> ! {
                 }
             }
             (0..nodes).for_each(|n| status(fw, n));
+            clear_spb();
             reset_node(fw)
         }
         b"restore" => {
@@ -495,6 +502,7 @@ extern "C" fn shim_main(argc: u64, argv: *const *const u8) -> ! {
                 }
             }
             (0..nodes).for_each(|n| status(fw, n));
+            clear_spb();
             reset_node(fw)
         }
         b"flashrestore" => {

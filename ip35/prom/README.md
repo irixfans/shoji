@@ -174,8 +174,12 @@ It does not run yet:
   is written by a running guest instead: the shim's `reflashcommit` (chainload/ip35) writes it under SGI's PROM and clears bit 15 in the same run,
   because the reset `reflash` ends with would start the processor big-endian on code that has no big-endian half (FW-X03). `tools/bootcheck/boot
   origin300-le-prom-start` does that and shows Config0 `6c9a2984` (little-endian) after the reset (2026-12-18, QEMU `cf00f64c5de`, one run, Config0 read in the monitor).
-  The PROM then runs on through the crossbridge, IOC3 and ISP1040 set-up and reads a Hub register of a node numbered 35 (garbage from the byte order) into bus errors; it
-  does not reach the hand-over, which is the byte-order work below.
+  The PROM then runs on through the crossbridge, IOC3 and ISP1040 set-up and reads a Hub register of a node numbered 35 into bus errors; it
+  does not reach the hand-over, which is the byte-order work below. The 35 is `fn_6b5d0`'s: it loaded the local block's identity register (`+0x1600000`) raw, and a
+  little-endian load puts the register's byte 3 (`0x23` of the low word `0x23012000`) where SGI's code reads the node, bits 39:32. It now reads the register through `rd_bedrock`
+  (`c.local_byte` passes in promdiff's little-endian run, 2026-12-18), but the stop did not move: seven `naked_asm` sites (`fn_05010`, `fn_056f0`, `fn_0518c`, `fn_0525c`, `fn_01a24`)
+  loaded it raw as well, and read the node from bits 31:24 of the loaded word in a little-endian build (`sgi_or_le!`; the `le_node.*` scenarios, run by `build-all.sh`).
+  The PROM has not been run with them, so the next stop is not known.
 - The code is not byte-order clean. `promdiff` on the little-endian ELF of SGI's layout (`build.sh --order le`, `run.py --machine ip35`)
   passes 9,592 of 25,152 scenarios, 3,534 of them identical to SGI's bytes, and 15,560 diverge; the first are `naked_asm` routines that
   store doublewords in SGI's order. `run.py --free` refuses a little-endian ELF.

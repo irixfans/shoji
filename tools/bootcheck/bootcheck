@@ -18,6 +18,7 @@ usage:
   bootcheck nvram IMAGE --os-type irix|nt
   bootcheck nvram-seed IMAGE --os-type irix|nt [--bare]
   bootcheck indy-nvram-seed IMAGE --os-type irix|nt
+  bootcheck indigo2-eeprom-seed IMAGE --os-type irix|nt
   bootcheck pcap FILE --guest IP --host IP --count N
   bootcheck audio-make CHECK.toml OUT.wav
   bootcheck audio CHECK.toml CAPTURE.wav
@@ -435,8 +436,25 @@ KE_WAIT_NULL_STOP = re.compile(
     r"\*\*\* STOP: 0x0000000A \(0x0+,0x0*2,0x0+,(0x[0-9A-F]{8})\)\s+IRQL_NOT_LESS_OR_EQUAL\*\*\* [0-9A-F]+ has base at ([0-9A-F]{8}) - ntoskrnl\.exe")
 
 
+MP_SERVICE_STOP = re.compile(r"[2-9] System Processors \[\d+ MB Memory\][^\n]*\n(?:.*\n)*?\*\*\* STOP: 0x0000003B .*\nSYSTEM_SERVICE_EXCEPTION")
+# The bug check's own call in NTKRNLMP.EXE build 1381 (RVA of the PC, and of the return address after it)
+SERVICE_STOP_SITE_RVAS = {0x99568, 0x9956C}
+STOP_FRAME = re.compile(r"^ [0-9A-F]{8} ([0-9A-F]{8}) : ([0-9A-F]{8}) - \S+$", re.M)
+
+
+def stop_frames_stay_at_the_bug_check(text: str) -> bool:
+    """True when the stop's frame list has only the bug check's own call site: the stack walk ends there when the fault was outside
+    ntoskrnl (D-0029's win32k, seen in all three of its logs). A fault in ntoskrnl lists its callers and the faulting routine."""
+    tail = text[text.rindex("Callee-Sp Return-Ra"):] if "Callee-Sp Return-Ra" in text else ""
+    frames = [int(ra, 16) - int(base, 16) for ra, base in STOP_FRAME.findall(tail)]
+    return bool(frames) and set(frames) <= SERVICE_STOP_SITE_RVAS
+
+
 def known_nt_race(text: str) -> str | None:
-    """A note when the log's bug check is the NT 4.0 kernel's own race in MiMapImageHeaderInHyperSpace (D-0040), else None."""
+    """A note when the log's bug check is one with a known cause: the NT 4.0 kernel's own race in MiMapImageHeaderInHyperSpace (D-0040), or
+    the STOP 0x3B of a multiprocessor guest whose frame list shows a fault outside ntoskrnl (D-0029), else None."""
+    if MP_SERVICE_STOP.search(text) and stop_frames_stay_at_the_bug_check(text):
+        return "STOP 0x3B on a multiprocessor guest: D-0029's signature (win32k reads a null input-desktop global in winlogon's first desktop); the serial log shows no win32k frame, so only the RAM image confirms the routine, and the race behind it is inferred (docs/decisions/D-0029-multiprocessor-stop-3b.md); a known-cause failure, not retried"
     m = KE_WAIT_NULL_STOP.search(text)
     if m and int(m.group(1), 16) - int(m.group(2), 16) == KE_WAIT_NULL_OBJECT_RVA:
         return "STOP 0xA in KeWaitForSingleObject on a null object: NT 4.0's own image-header mapping race (docs/decisions/D-0040-stop-a-image-mapping-race.md), not a HAL or model fault; a known-cause failure, not retried"
@@ -969,6 +987,12 @@ def indy_nvram_seed(mode: str) -> bytes:
     return bytes(IND_TABLE) + bytes(t)
 
 
+def indigo2_eeprom_seed(mode: str) -> bytes:
+    """iris's file for the Indigo2's 93CS56 (`nveeprom.bin`): the same 256-byte table as the Indy's, which the part keeps as 128 words high byte first (its file is
+    those bytes as they are, no clock bytes ahead)."""
+    return indy_nvram_seed(mode)[IND_TABLE:]
+
+
 SHA_LINE = re.compile(r"[0-9a-f]{64}  ")
 
 
@@ -1276,11 +1300,70 @@ NETADDR_OVERRIDE_MARK = "# netaddr-override"
 RTC_PIN = re.compile(r"-rtc\s+base=")
 
 
-def lint_problems(check_files, boot_text):
-    """Problems for the check files (a name -> text map) and boot's text: a check that names devrefresh, a station address set by a check that is not an override test or by boot, a pinned guest clock, and more devrefresh calls in boot than the ceiling."""
+# The IP35 family's Setup disks boot the stock VGA at 640 x 480; the graphics-board checks (vpro, kona) draw larger screens
+SCREEN_640_CHECK = re.compile(r"^(origin300|origin350|onyx350|tezro|fuel)-(?!.*(?:vpro|kona))")
+# (crop, sha256) of every Begin Logon gate hashed on a 640 x 480 logon frame (the 2026-12-18 fuel-head-e-isp and origin350-prom-boot runs)
+LOGON_640 = {
+    ((160, 125, 320, 110), "e3c5d1fc2b670a651b33f8b6cd7041f5a32e4f2f22df46966f1d7b4d4926e721"),
+    ((156, 120, 326, 110), "589e0d7deb1e8fb658aa70a5e1e81855914f7241427411e33eefc7e9b9f46523"),
+    ((156, 119, 326, 120), "9e7993d8252ef341597f453c0ce42de6421745402bddebb84ce5b4916706c648"),
+    ((257, 171, 172, 22), "3dbe3b8b159e87b80c73bffe2b015bbf9bc9100cf7fb90c28a7338c0625d78cd"),
+    ((260, 171, 170, 26), "0357a4efd666d7f7cf195adefb6ee0c4e80c0555db61864aeae8c9bde9265113"),
+}
+SERIAL_LOG_SUFFIX = "-serial.txt"
+
+
+def serial_logs(check_paths):
+    """check stem -> text of its committed testdata/STEM-serial.txt, for the checks that have one."""
+    data = pathlib.Path(__file__).resolve().parent / "testdata"
+    return {p.stem: (data / (p.stem + SERIAL_LOG_SUFFIX)).read_text() for p in map(pathlib.Path, check_paths) if (data / (p.stem + SERIAL_LOG_SUFFIX)).exists()}
+
+
+def crops_in(table, where=""):
+    """(where, crop, frame size) for every `crop` key in a parsed check file; the HAL's STOP screen is VGA text mode, 720 x 400."""
+    if isinstance(table, dict):
+        found = [(where, table["crop"], (720, 400) if table.get("shot") == "stop" else (640, 480))] if "crop" in table else []
+        for k, v in table.items():
+            found += crops_in(v, f"{where}.{k}" if where else k)
+        return found
+    if isinstance(table, list):
+        return [c for i, v in enumerate(table) for c in crops_in(v, f"{where}[{i}]")]
+    return []
+
+
+def screen_640_problems(name, check, log):
+    """Problems of a 640 x 480 check: a crop outside the frame, a Begin Logon gate not recorded on such a frame, and markers (those whose
+    `tag:` the committed LOG prints) that are missing from it or out of its order."""
+    problems = []
+    for where, (x, y, w, h), (fw, fh) in crops_in(check):
+        if x < 0 or y < 0 or x + w > fw or y + h > fh:
+            problems.append(f"{name}: {where} crop {[x, y, w, h]} lies outside the {fw} x {fh} screen its Setup disk boots")
+    gate = check.get("begin_logon")
+    if gate and (tuple(gate["crop"]), gate["sha256"]) not in LOGON_640:
+        problems.append(f"{name}: begin_logon crop {gate['crop']} hash {gate['sha256'][:12]} was not recorded on a 640 x 480 logon screen (LOGON_640)")
+    if log is not None:
+        tags = set(re.findall(r"(?m)^([a-z0-9]+):", log))
+        pos = 0
+        for m in check.get("marker", []):
+            tag = re.match(r"([a-z0-9]+):", m["re"])
+            if not tag or tag.group(1) not in tags:
+                continue
+            found = re.compile(m["re"]).search(log, pos)
+            if found:
+                pos = found.end()
+            else:
+                problems.append(f"{name}: marker {m['re']!r} is not in the committed serial log after offset {pos}: stale, or out of the order the guest prints it")
+    return problems
+
+
+def lint_problems(check_files, boot_text, logs=None):
+    """Problems for the check files (a name -> text map) and boot's text: a check that names devrefresh, a station address set by a check that is not an override test or by boot, a pinned guest clock, more devrefresh calls in boot than the ceiling, and (LOGS maps a check's stem to its committed serial log) a 640 x 480 check's crops, logon gate and markers (see `screen_640_problems`)."""
     problems = []
     for name, text in sorted(check_files.items()):
-        override = pathlib.PurePath(name).stem.endswith(NETADDR_OVERRIDE_SUFFIX)
+        stem = pathlib.PurePath(name).stem
+        if SCREEN_640_CHECK.match(stem):
+            problems += screen_640_problems(name, tomllib.loads(text), (logs or {}).get(stem))
+        override = stem.endswith(NETADDR_OVERRIDE_SUFFIX)
         for n, line in enumerate(text.splitlines(), 1):
             if re.search(r"\bdevrefresh\b", line):
                 problems.append(f"{name}:{n}: names devrefresh, which leaves an unrecorded disk; a check runs on a disk Setup or a recorded update made")
@@ -1338,9 +1421,11 @@ def main() -> int:
     t.add_argument("trace", type=pathlib.Path)
     t.add_argument("--wired", type=int, default=5, help="Wired the budget names (default 5)")
     t.add_argument("--user-device", type=pathlib.Path, help="trace of writes mapping a user address to a device page; any line fails")
-    iv = sub.add_parser("indy-nvram-seed", help="write an Indy battery-RAM file holding a valid settings table with the os_type byte")
-    iv.add_argument("image", type=pathlib.Path)
-    iv.add_argument("--os-type", required=True, choices=sorted(NV_MODES.values()))
+    for name, what in (("indy-nvram-seed", "write an Indy battery-RAM file holding a valid settings table with the os_type byte"),
+                       ("indigo2-eeprom-seed", "write an Indigo2 93CS56 file (iris's nveeprom.bin) holding a valid settings table with the os_type byte")):
+        iv = sub.add_parser(name, help=what)
+        iv.add_argument("image", type=pathlib.Path)
+        iv.add_argument("--os-type", required=True, choices=sorted(NV_MODES.values()))
     for name, what in (("nvram", "check an Origin Timekeeper image's checksum and os_type byte"),
                        ("nvram-seed", "write a valid table with the os_type byte into an Origin Timekeeper image")):
         nv = sub.add_parser(name, help=what)
@@ -1390,7 +1475,7 @@ def main() -> int:
     a = ap.parse_args()
     if a.cmd == "lint":
         files = a.checks or sorted((pathlib.Path(__file__).resolve().parent / "checks").glob("*.toml"))
-        problems = lint_problems({str(f): f.read_text() for f in files}, a.boot.read_text())
+        problems = lint_problems({str(f): f.read_text() for f in files}, a.boot.read_text(), serial_logs(files))
         for line in problems:
             print(f"bootcheck: lint: {line}")
         print(f"bootcheck: lint: {'FAILED' if problems else 'ok'} ({len(files)} check files)")
@@ -1419,6 +1504,9 @@ def main() -> int:
         return 1 if problems else 0
     if a.cmd == "indy-nvram-seed":
         a.image.write_bytes(indy_nvram_seed(a.os_type))
+        return 0
+    if a.cmd == "indigo2-eeprom-seed":
+        a.image.write_bytes(indigo2_eeprom_seed(a.os_type))
         return 0
     if a.cmd == "autochk":
         problems = autochk_problems(a.sums.read_text(errors="replace"))

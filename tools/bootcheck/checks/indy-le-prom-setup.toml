@@ -1,0 +1,112 @@
+name = "indy-le-prom-setup"
+about = """indy-setup started from the little-endian PROM rebuild (`ip22/prom`, nt-handover) instead of the stage's own reset: the one-image flash (`tools/pack/ip22dual.py`) holds that PROM and devarc's `ip22chain` layer, and the CPU-config EEROM says little-endian, as after the stock PROM's byte-order flip. The disk is blank, so the layer finds no NT system and starts setupldr from the CD (iris's SCSI id 4); text mode loads our HAL as the OEM HAL and wd33c93.sys, copies the files and restarts, GUI mode installs and restarts, and the installed system logs on at 1280x1024x8 and its logon batch writes FACTS.TXT. Each restart (`WR_ST`) starts the PROM again; it keeps RAM when the banks and the layer's marker are still there, so the layer finds the boot variables Setup wrote. The installed system runs newport.sys and our display driver newport.dll from the OEM display entry (tools/ntsetup/checkdisplay reads the kept disk). Needs an iris with the unaligned-access BadVAddr fix and the EEROM byte-order latch (branch indy/nt) and the user's IP24 image (`IP24PROM_PAYLOAD`)."""
+run = "IRIS=.../iris-dir IP24PROM_PAYLOAD=.../ip24prom-5.3revB10.bin tools/bootcheck/boot indy-le-prom-setup"
+
+# the PROM brings the memory controller up and hands over to the layer, at the start and again after each restart
+[[marker]]
+re = 'shoji PROM \(Indy, little-endian\): handing over to the ARC layer'
+
+[[marker]]
+re = 'devarc: bring-up and diagnostics firmware'
+
+[[marker]]
+re = 'board Indy \(IP24\)'
+
+[[marker]]
+re = 'no NT system on disk: running Setup from the CD'
+
+[[marker]]
+re = 'executing scsi\(0\)cdrom\(4\)fdisk\(0\)\\mips\\setupldr'
+
+# the OEM HAL, named by the answer file's ComputerType
+[[marker]]
+re = 'Setup is loading files \(SGI Indy \(IP22\)\)'
+
+# text mode's kernel, then its restart through the PROM's hook
+[[marker]]
+re = 'Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381\)'
+
+[[marker]]
+re = 'Windy HAL: restarting, routine 3'
+
+[[marker]]
+re = 'shoji PROM \(Indy, little-endian\): handing over to the ARC layer'
+
+# after text mode's restart: the boot variables Setup wrote lead to the osloader it installed (GUI mode)
+[[marker]]
+re = 'executing scsi\(0\)disk\(2\)rdisk\(0\)partition\(1\)\\os\\winnt40\\osloader\.exe'
+
+[[marker]]
+re = 'Windy HAL: restarting, routine 3'
+
+[[marker]]
+re = 'shoji PROM \(Indy, little-endian\): handing over to the ARC layer'
+
+# after GUI mode's restart: the installed system
+[[marker]]
+re = 'executing scsi\(0\)disk\(2\)rdisk\(0\)partition\(1\)\\os\\winnt40\\osloader\.exe'
+
+[[marker]]
+re = 'Windy HAL \(IP24 Indy\): MC rev 3, IOC 1\.3, R4400SC, Count [0-9]+ Hz'
+
+# the end of GUI mode: its closing dialog, before the key that restarts the computer
+[[screen]]
+shot = "install-done"
+crop = [458, 414, 364, 70]
+sha256 = "8a657c9e4e98847946f9fa00be81d2455e2ad2cc5de25711f38455d7057b7624"
+
+# the Begin Logon box, up before Ctrl+Alt+Delete: title bar and prompt, left of the animated hand
+[begin_logon]
+crop = [560, 300, 244, 76]
+sha256 = "b21946ccc39523d3f9af375f04538ac6186aab90703a7c52690f3cb96fc8b2e1"
+
+# the Logon Information dialog: title bar, prompt and user name; the password field is left out because its caret blinks
+[[screen]]
+shot = "logon-dialog"
+crop = [448, 270, 384, 100]
+sha256 = "a8a992a8463d0b01e2ee49e413ce8eb0c7d9e8d398adb5f2917f3b50e9ddabe0"
+
+# the taskbar's Start button
+[[screen]]
+shot = "desktop"
+crop = [0, 997, 58, 27]
+sha256 = "9dd29190eb2986ca434ebd28df85dc8e0c327ed38a2745f28c71b8a2c5619624"
+
+# What System Properties and Windows NT Diagnostics showed, as the guest's own text (FACTS.TXT, tools/ntsetup/bench/facts.bat).
+# The machine's identifier
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\HARDWARE\DESCRIPTION\System'
+name = "Identifier"
+value = "SGI-IP22"
+
+# Processor 0's name (the stage's configuration tree names it)
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\HARDWARE\DESCRIPTION\System\CentralProcessor\0'
+name = "Identifier"
+value_re = 'MIPS-R(4400|5000)'
+
+# NT counts 1 processor
+[[fact]]
+section = "set"
+re = '^NUMBER_OF_PROCESSORS=1$'
+
+# the 1 processor under HARDWARE\DESCRIPTION
+[[fact]]
+keys = 'hkey_local_machine\\hardware\\description\\system\\centralprocessor\\[0-9]+'
+count = 1
+
+# the build, the service pack and the kernel type
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+name = "CurrentBuildNumber"
+value = "1381"
+
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+name = "CSDVersion"
+value = 'Service Pack 1'
+
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+name = "CurrentType"
+value_re = '(MIPS )?Uniprocessor Free'

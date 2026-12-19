@@ -1,6 +1,6 @@
 use crate::perf::{record, Cpu};
-use crate::report::{phase, reference, Report};
-use crate::work::{run, share_ok, MS};
+use crate::report::{device, phase, reference, Report};
+use crate::work::{device_ok, run, share_ok, MS};
 
 #[test]
 fn the_sum_after_three_blocks_is_the_chains_own() {
@@ -23,6 +23,18 @@ fn a_processor_that_charged_under_half_the_window_is_low() {
     assert!(!share_ok(1499 * MS, 3000 * MS));
     assert!(!share_ok(0, 3000 * MS), "no clock tick reached the processor");
     assert!(!share_ok(5, 0), "an empty window shows nothing");
+}
+
+#[test]
+fn device_interrupts_count_on_processor_1_when_it_leads_by_half_the_reads() {
+    // 400 reads on processor 1: its clock ticks (~30) are on both counts, the disk's 400 only on its own
+    assert!(device_ok(400, 400, [31, 436]));
+    assert!(device_ok(400, 400, [30, 230]), "exactly half the reads");
+    assert!(!device_ok(400, 400, [30, 229]));
+    assert!(!device_ok(400, 400, [436, 31]), "the disk interrupted processor 0");
+    assert!(!device_ok(400, 400, [320, 330]), "clock ticks only");
+    assert!(!device_ok(399, 400, [31, 436]), "a read failed");
+    assert!(!device_ok(0, 0, [0, 0]));
 }
 
 fn record_bytes(user: i64, irq: u32, stride: usize) -> Vec<u8> {
@@ -64,6 +76,17 @@ fn the_phase_and_reference_lines_carry_what_the_check_reads() {
         "MPTEST: cpu 1 affinity ok blocks 42 sum deadbeef user_ms 2950 span_ms 3010 share ok irq 5 301\r\n\
          MPTEST: cpu 1 reference sum 00000007 same\r\n\
          MPTEST: cpu 0 reference sum 00000007 differs\r\n"
+    );
+}
+
+#[test]
+fn the_disk_line_carries_what_the_check_reads() {
+    let mut r = Report::new();
+    device(&mut r, 400, true, [31, 436]);
+    device(&mut r, 12, false, [31, 40]);
+    assert_eq!(
+        core::str::from_utf8(r.bytes()).unwrap(),
+        "MPTEST: disk reads 400 device ok irq 31 436\r\nMPTEST: disk reads 12 device low irq 31 40\r\n"
     );
 }
 

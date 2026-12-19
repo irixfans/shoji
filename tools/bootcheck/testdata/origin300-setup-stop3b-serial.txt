@@ -1,0 +1,41 @@
+Microsoft (R) Windows NT (TM) Version 4.0 (Build 1381: Service Pack 1).
+2 System Processors [256 MB Memory] MultiProcessor Kernel
+ioc3kbd: IOC3 at bus address 11000000
+ioc3kbd: keyboard reset replies 00aafa02
+ioc3kbd: keyboard enable replies 0000fa01
+ioc3kbd: mouse reset replies 00aafa03
+ioc3kbd: mouse enable replies 0000fa01
+ioc3kbd: ready
+......
+*** STOP: 0x0000003B (0x00000000,0x00000000,0x00000000,0x00000000)
+SYSTEM_SERVICE_EXCEPTION
+Machine State at Call to Bug Check PC : 800F9568 PSR : A000FFA1
+
+AT :       0  V0 :77E002DC  V1 :ED061000  A0 :      3B
+A1 :       0  A2 :       0  A3 :       0  T0 :80E38020
+T1 :       1  T2 :80145818  T3 :       0  T4 :       0
+T5 :      1D  T6 :       1  T7 :ED05D000  T8 :ED061000
+T9 :       0  S0 :80145824  S1 :8016743C  S2 :       0
+S3 :ED060A5C  S4 :       0  S5 :77E002DC  S6 :ED0605A8
+S7 :  800000  S8 :ED060860  GP :80157A98  SP :ED060140
+RA :800F9568  LO :    CBFC  HI :       0  FSR:       0
+F0 :       0  F1 :       0  F2 :       2  F3 :       0
+F4 :286056C0  F5 : 1DD8F79  F6 :       6  F7 :       0
+F8 :       8  F9 :       0  F10:       A  F11:       0
+F12:       C  F13:       0  F14:       E  F15:       0
+F16:      10  F17:       0  F18:      12  F19:       0
+F20:      14  F21:       0  F22:      16  F23:       0
+F24:      18  F25:       0  F26:      1A  F27:       0
+F28:      1C  F29:       0  F30:      1E  F31:       0
+
+Callee-Sp Return-Ra  Dll Base - Name
+ ED060140 800F9568 : 80060000 - ntoskrnl.exe
+ ED060140 800F956C : 80060000 - ntoskrnl.exe
+ ED060140 800F956C : 80060000 - ntoskrnl.exe
+
+IRQL : 8, DPC Active : FALSE, SYSVER 0xf0000565
+Processor Id 15.36, Icache : 32768, Dcache : 32768
+
+Restart and set the recovery options in the system control panel
+or the /CRASHDEBUG system start option. If this message reappears,
+contact your system administrator or technical support group.

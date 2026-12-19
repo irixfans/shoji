@@ -93,7 +93,7 @@ name = "trace"
 re = "(?s)(baudrate=9600 parity='N' data=8 stop=1.*baudrate=115200 parity='N' data=8 stop=1.*){3}"
 
 # maceser's own report (it has no console: Serial loads after Win32), read from the Services export of the batch's last FACTS.TXT: the load-time loopback
-# at both rates, and how the port took its input.
+# at both rates, and how the port took its input (the interrupt, never the three-tick polling fallback).
 [[fact]]
 key = 'HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Services\maceser'
 name = "Loopback"
@@ -102,4 +102,4 @@ value = "9600 ok 256 bad 0, 115200 ok 256 bad 0"
 [[fact]]
 key = 'HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Services\maceser'
 name = "Delivery"
-value_re = 'interrupt|polling|polling after the interrupt gave up'
+value = "interrupt"

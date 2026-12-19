@@ -9,7 +9,7 @@ fn main() {
             u32::from_str_radix(v.trim_start_matches("0x"), 16).unwrap()
         };
         println!("cargo:rustc-link-arg-bins=--defsym=HOOK_AT={:#x}", 0xbfc0_0000u32 + num("HOOK_AT"));
-        println!("cargo:rustc-link-arg-bins=--defsym=fn_3cac0={:#x}", num("PRINTF_AT"));
+        println!("cargo:rustc-link-arg-bins=--defsym=prom_printf={:#x}", num("PRINTF_AT"));
         println!("cargo:rustc-link-arg-bins=-T{}/link.ld", std::env::var("CARGO_MANIFEST_DIR").unwrap());
     }
 }

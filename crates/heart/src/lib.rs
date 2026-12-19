@@ -95,8 +95,9 @@ pub const fn bit(v: u8) -> u64 {
     1 << v
 }
 
-/// HEART MODE bit that asks for a cold reset (software expectation: Linux `ip30-power.c`).
-pub const MODE_COLD_RESET: u64 = 1 << 23;
+/// HEART MODE bit 22, the software reset the stock PROM sets to restart the machine (software expectation: chips
+/// `platforms/ip30/dual-processor.md` G13). Bit 23 is Linux's cold reset; the HAL does not use it.
+pub const MODE_SW_RESET: u64 = 1 << 22;
 
 /// Interrupt vectors in five levels, one per Cause line IP2 to IP6 (software expectation: Linux
 /// `heart.h`, OpenBSD `xheartreg.h`): 0 to 15, 16 to 31, 32 to 49, the timer at 50, errors 51 to 63.
@@ -232,6 +233,11 @@ pub fn recorder_with_clock(count_hz: u64) -> mmio::rec::Recorder {
 mod tests {
     use super::*;
     use mmio::rec::Recorder;
+
+    #[test]
+    fn the_restart_bit_is_the_proms_software_reset_and_not_linuxs_cold_reset() {
+        assert_eq!(MODE_SW_RESET, 0x40_0000);
+    }
 
     #[test]
     fn vectors_fall_into_the_five_levels_by_cause_line() {

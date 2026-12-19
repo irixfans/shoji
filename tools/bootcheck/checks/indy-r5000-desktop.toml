@@ -3,6 +3,9 @@ about = """Not run to the desktop: iris's R5000 never reaches the stage through 
 run = "tools/bootcheck/boot indy-r5000-desktop"   # no INSTALLED: the first run makes the disk through indy-setup (about 15 minutes), later runs reuse it
 
 [[marker]]
+re = 'shoji PROM \(Indy, little-endian\): handing over to the ARC layer'
+
+[[marker]]
 re = 'board Indy \(IP24\), CPU R5000,'
 
 [[marker]]

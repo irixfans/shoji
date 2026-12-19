@@ -706,6 +706,8 @@ pub unsafe extern "C" fn HalDisplayString(s: *const u8) {
     if let Some(c) = (*(&raw mut SCREEN)).as_mut() {
         if !HAL_OWNS_DISPLAY {
             HAL_OWNS_DISPLAY = true;
+            // Stays raised: the caller may be a thread another can preempt, and the driver's pushes would land in our command stream.
+            KeSwapIrql(IRQL_HIGH);
             if !RESET_DISPLAY.is_null() {
                 let reset: unsafe extern "C" fn(u32, u32) -> u8 = core::mem::transmute(RESET_DISPLAY);
                 let (cols, rows) = c.size();

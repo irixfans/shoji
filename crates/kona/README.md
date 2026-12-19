@@ -54,11 +54,12 @@ Design: [graphics-kona](../../docs/designs/graphics-kona.md), steps B, D and the
 
 ## Gaps
 
-- The Onyx 350 attach is planned and refused: `ip35` has the window form (`0x9200000000000000 + (nasid << 33) + (widget << 24)`), the
-  crossbar's credit rule, the widget-control fields and the Hub's request-buffer entry (`hub::prb_value`: NACK counters cleared, overflow count 1,
-  credits in the low byte, bit 42 for mode 2), the Hub entry's address (the kernels' node alias `0x9200000001c00000 + (nasid << 33) + 0x198 + 8 * i`), and `ip35::plan` gives a plan only when the crossbar's
-  identity word is supplied. Nothing reads that word yet, so the stage prints the refusal and attaches nothing (chips `platforms/ip35/graphics-widget-attach.md`,
-  kona `platforms/ir/ip35-attach.md`, `reset-and-interrupts.md`). `display` still computes the window as `widget << 24`, the Onyx2's form. Which widget the
+- The Onyx 350 attach (`ip35::attach`) reads the crossbar's identity word from widget 0's window (offset 4, under the pipe's lane rule; that this is the
+  word the kernels read through their `0x92000000e0000000` alias is inferred), plans (`ip35::plan`: the window `0x9200000000000000 + (nasid << 33) + (widget << 24)`,
+  the crossbar's credit rule, the widget-control fields and the Hub's request-buffer entry, `hub::prb_value`: NACK counters cleared, overflow count 1, credits in the low
+  byte, bit 42 for mode 2, at the kernels' node alias `0x9200000001c00000 + (nasid << 33) + 0x198 + 8 * i`), writes the entry through the node's local alias, then `bring_up`s with the
+  planned control word. The interrupt target is the Bedrock's widget (11 on the Onyx 350: observed once). A crossbar word that does not read refuses and writes nothing (chips `platforms/ip35/graphics-widget-attach.md`,
+  kona `platforms/ir/ip35-attach.md`, `reset-and-interrupts.md`). The model's credits, link speed and interrupt route for the pipe are unknown. `display` still computes the window as `widget << 24`, the Onyx2's form. Which widget the
   Onyx 3000's N-brick pipe sits on is unknown, and nothing attaches it. Per kona `ir4-against-ir3.md` the Onyx 350's IR4 has the same
   registers and firmware as IR3; what this crate models of the difference is `board::Kind` (board set 6, texture code 6).
 - A pipe with no firmware (QEMU's model) has no pinned memory and no event page: `Port` stays power-up-only, one context runs and a second answers unsupported.
@@ -66,8 +67,8 @@ Design: [graphics-kona](../../docs/designs/graphics-kona.md), steps B, D and the
   first clip a new context draws with is unknown.
 - It has run against QEMU's `sgi-kona` model only (`onyx2-rack`, `product=ir3`; the rack refuses `ir2`): the stage attaches, the
   miniport attaches again and the DLL fills and pushes, in `onyx2-kona-desktop`. The probe passes on the model by construction and
-  proves nothing about silicon, and no start-up packet sequence is sent (K1): the model draws from power-up. The firmware load has run on host tests with
-  made-up files only.
+  proves nothing about silicon. The model has no firmware, so `kona.sys` loads none and sends no start-up packets (K1): the model draws from power-up.
+  The firmware load and the start-up packets have run on host tests with made-up files and a scripted pipe only.
 - The widget block follows the lane rule like the rest of the window. On the model a little-endian processor reads the identity
   word byte-reversed (lane `Reversed`), so `bring_up` reads it under each rule and every attach write goes through the rule.
   The design's "widget block is plain" was wrong for the model; what hardware does is K3.
@@ -82,15 +83,16 @@ Design: [graphics-kona](../../docs/designs/graphics-kona.md), steps B, D and the
 - A pixel write's pixel-word count is the caller's (`XFramer::pixels`); `tokens::pixel_words` holds the formula for the plain pixel sizes only.
 - The writer syncs per word: `cmd-core` has no per-command policy, and the design's flush after each command is a subset of it.
   Its cost is unmeasured.
-- No Windows NT boot of any Onyx2 topology exists, so the head is code-complete with host tests only: a model in the tests reads the
-  word stream back into pixels, which shows the push and a fill agree with each other and the push reproduces the mirror, not that
-  the pipe does.
+- NT has booted on QEMU's pipe model only (`onyx2-kona-desktop`, `-gdi-scene`, `-stop`), which draws without firmware. The firmware-loaded path has host
+  tests only: a model in the tests reads the word stream back into pixels, which shows the push and a fill agree with each other and the push
+  reproduces the mirror, not that the pipe does.
 - The mop-up packet is inferred to work from inside a half command (kona `command-cut-short.md` section 4), needs the pipe-setup
-  packet to have been sent (the miniport sends none, K1), and the interface may read it as payload. The pad of a half image
+  packet to have been sent (`kona.sys` sends it only when the firmware loaded, so never on the model), and the interface may read it as payload. The pad of a half image
   write paints black into its own box; the HAL's STOP text then covers it. The 13-word template for the HAL's text head does
   not fit beside the accounting in the block's 16-word tail; how the HAL learns it is open (graphics-shared S6).
-- K1: the start-up sequence that puts the pipe in the 24-bit or 8-bit pixel mode is unassembled, so `Mode` takes the recorded
-  words on trust and nothing here sets the mode up.
+- K1: the start-up packets are built (`startup::run` and `paint_desktop`, which `kona.sys` sends once the firmware loaded) and give the
+  desktop its 24-bit display ID, but no pipe has run them. The sequence for the 8-bit pixel mode is not built, so `Mode` takes the recorded words
+  on trust.
 - K3: the byte order is found by the probe, and `Lanes` only moves the stores. A 32-bit pixel is the word `0x00RRGGBB` from NT's
   little-endian mirror, which the model draws as that colour (a 16 x 8 image write read back exactly); 8-bit pixels still pack first
   pixel in the high byte, which is inferred and has not run.
@@ -108,4 +110,4 @@ Design: [graphics-kona](../../docs/designs/graphics-kona.md), steps B, D and the
   (each file word is stored as the number its big-endian bytes make, under the lane rule like any register); the directory's
   record order across tags is the load order, which the ARM's search by tag does not depend on. IRIX's `KONA_VERIFYUCODE` read-back
   is not done. The directory's `occmask` and flags words are IRIX's defaults (15, 0x82); the miniport does not read overrides.
-  After the load the textport is gone and nothing sends the start-up packets (K1), so a loaded pipe has no desktop yet.
+  After the load the textport is gone; `kona.sys` then sends the start-up packets (K1), which no pipe has run, so whether a loaded pipe shows a desktop is unknown.

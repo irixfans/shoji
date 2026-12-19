@@ -421,8 +421,8 @@ unsafe extern "C" fn reset_hw(e: vp::PVOID, _columns: u32, _rows: u32) -> vp::BO
     kona::stop::take_back(&mut kx, d.pipe.assume_init_ref(), &mut *d.stop, TAKE_BACK_BOUND_US).is_ok() as vp::BOOLEAN
 }
 
-/// Unless the caller keeps the screen it is cleared to black, and so is the shadow, which is drawn again. No start-up packet sequence
-/// is sent: the pipe is in the mode its fallback format gives it (K1).
+/// Unless the caller keeps the screen it is cleared to black, and so is the shadow, which is drawn again. The start-up packets went
+/// out at attach (`start_pipe`) when the firmware loaded; a pipe without it stays in its power-up mode (K1).
 unsafe fn set_mode(d: &mut DevExt, keep: bool) -> vp::VP_STATUS {
     d.frame.assume_init_mut().mode_set(geometry(), keep);
     if keep {

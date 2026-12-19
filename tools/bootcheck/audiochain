@@ -1,0 +1,53 @@
+#!/usr/bin/env python3
+"""usage: audiochain CHECK...   (origin200-audio, origin2000-audio, origin2000-audio-bus1, onyx2-audio; WORK set)
+
+Runs each audio check's install check first and boots the check on its disk/big.img as INSTALL_DISK (see tools/bootcheck/README.md).
+Exit 0 all passed, 1 a check failed or was blocked-by-install, 2 a driver error (boot refused the check) or bad usage."""
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+INSTALL = {
+    "origin200-audio": "origin200-audio-install",
+    "origin2000-audio": "origin2000-audio-install",
+    "origin2000-audio-bus1": "origin2000-audio-install",
+    "onyx2-audio": "onyx2-audio-install",
+}
+
+
+def boot(check, env):
+    return subprocess.run([str(HERE.parent / "bootslot/bootslot"), str(HERE / "boot"), check], env=env).returncode
+
+
+def main(checks):
+    work = os.environ.get("WORK")
+    if not work or any(c not in INSTALL for c in checks) or not checks:
+        print(__doc__.split("\n\n")[0] if work else "audiochain: WORK is not set", file=sys.stderr)
+        return 2
+    env = {k: v for k, v in os.environ.items() if k != "INSTALL_DISK"}
+    disks, rank = {}, 0
+    for install in dict.fromkeys(INSTALL[c] for c in checks):
+        rc = boot(install, env)
+        disk = Path(work) / "boot" / install / "disk"
+        if rc == 0 and (disk / "big.img").is_file() and (disk / "provenance.toml").is_file():
+            disks[install] = disk / "big.img"
+            print(f"audiochain: {install}: ok")
+        else:
+            print(f"audiochain: {install}: {'failed' if rc else 'left no disk'} (exit {rc})")
+    for check in checks:
+        install = INSTALL[check]
+        if install not in disks:
+            print(f"audiochain: {check}: blocked-by-install ({install})")
+            rank = max(rank, 1)
+            continue
+        rc = boot(check, dict(env, INSTALL_DISK=str(disks[install])))
+        verdict = "ok" if rc == 0 else "driver-error" if rc == 2 else "failed"
+        print(f"audiochain: {check}: {verdict}" + (f" (exit {rc})" if rc else ""))
+        rank = max(rank, {"ok": 0, "failed": 1, "driver-error": 2}[verdict])
+    return rank
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

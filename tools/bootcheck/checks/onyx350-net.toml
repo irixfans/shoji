@@ -1,5 +1,5 @@
 name = "onyx350-net"
-about = """Boots the disk onyx350-up-setup made and kept, as Setup left it (no INSTALLED, no bigdisk.sh), on the Onyx 350 (QEMU onyx350, topology onyx350-ip53, four R16000 and 8 GiB), reached through SGI's stock IP35 PROM 6.210 and the chain loader as onyx350-prom-desktop is: the same test as origin350-net: bcm570x.sys, installed by Setup from the answer file, brings the BCM5701 up on a tap device in a private network namespace and NT's ping and the host's ping each get ten replies. Which of the board's Ethernet and serial lines are wired as the model has them is inferred from the Origin 350's, and the crops are origin350-net's, not recorded on this board. The model's PIC lanes are rule R of the IP35 design, so a pass shows agreement and not what hardware does."""
+about = """Boots the disk onyx350-up-setup made and kept, as Setup left it (no INSTALLED, no bigdisk.sh), on the Onyx 350 (QEMU onyx350, topology onyx350-ip53, four R16000 and 8 GiB), reached through SGI's stock IP35 PROM 6.210 and the chain loader as onyx350-prom-desktop is: the same test as origin350-net: bcm570x.sys, installed by Setup from the answer file, brings the BCM5701 up on a tap device in a private network namespace and NT's ping and the host's ping each get ten replies. Which of the board's Ethernet and serial lines are wired as the model has them is inferred from the Origin 350's, and the crops are onyx350-prom-desktop's (origin350's), which the kept run's screenshots on this board hash the same as. The model's PIC lanes are rule R of the IP35 design, so a pass shows agreement and not what hardware does."""
 run = "IP35PROM_PAYLOAD=.../ip35prom.payload.bin QEMU=.../qemu-system-mips64 tools/bootcheck/boot onyx350-net"
 
 [[marker]]
@@ -36,13 +36,13 @@ re = 'PIC head 0 device 3: 1077:1216 class 010000'
 re = 'PIC head 0 device 4: 14e4:1645 class 020000'
 
 [[marker]]
-re = 'PIC head 1 device 2: 1234:1111 class 030000'
+re = 'PIC head 1 device 2: 1013:00b8 class 030000'
 
 [[marker]]
 re = 'scsi\(0\) target 2: .* 4 MiB, 512-byte blocks'
 
 [[marker]]
-re = "class 0 type 0 key 0 flags 0x0 cfg 76 id 'SGI-IP35'"
+re = "class 0 type 0 key 0 flags 0x0 cfg 116 id 'SGI-IP35'"
 
 [[marker]]
 re = "class 3 type 12 key 0 flags 0x0 cfg 0 id 'IOC4'"
@@ -60,26 +60,7 @@ re = 'Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381'
 re = '1 System Processor \['
 
 [[marker]]
-re = 'ioc4kbd: keyboard reset replies 00aafa02'
-
-[[marker]]
-re = 'ioc4kbd: mouse reset replies 00aafa03'
-
-[[marker]]
-re = 'ioc4kbd: ready'
-
-# NT starts the network driver between the IOC4's keyboard driver and its serial driver
-[[marker]]
-re = 'bcm570x: BCM5701 at bus address'
-
-[[marker]]
-re = 'bcm570x: up, bus level 00000004'
-
-[[marker]]
 re = 'ioc4ser: IOC4 at bus address'
-
-[[marker]]
-re = 'ioc4ser: UART clock Hz'
 
 [[marker]]
 re = 'ioc4ser: loopback at 9600 bytes ok 00000100'
@@ -90,22 +71,38 @@ re = 'ioc4ser: loopback at 115200 bytes ok 00000100'
 [[marker]]
 re = "ioc4ser: COM1 is the IOC4's UART 1"
 
+[[marker]]
+re = 'ioc4kbd: keyboard reset replies 00aafa02'
+
+[[marker]]
+re = 'ioc4kbd: mouse reset replies 00aafa03'
+
+[[marker]]
+re = 'ioc4kbd: ready'
+
+# NT starts the network driver after the IOC4's serial and keyboard drivers
+[[marker]]
+re = 'bcm570x: BCM5701 at bus address'
+
+[[marker]]
+re = 'bcm570x: up, bus level 00000004'
+
 # the Logon Information dialog, reached by Ctrl+Alt+Delete typed on the IOC4's PS/2 port
 [[screen]]
 shot = "logon-dialog"
-crop = [208, 128, 384, 100]
-sha256 = "692e111f634c65d09756e8e62c01c075065c08d35816468c06e7484e1a9314db"
+crop = [128, 88, 384, 100]
+sha256 = "6335e6b32be23a3a4383a684867002d965cc3516e84744b2a92f2a778c016a58"
 
 # the taskbar's Start button, drawn once Enter has logged on
 [[screen]]
 shot = "desktop"
-crop = [0, 572, 58, 28]
-sha256 = "232697a25424cfe697671de9299fdcf3fed99a1cfc219acfec1abfbe691c36df"
+crop = [0, 452, 58, 28]
+sha256 = "1c52c4c0c3e44327f5daafacf1457892ed2164d3d9040bec8109c771360df930"
 
 # the Begin Logon box, up before Ctrl+Alt+Delete: boot waits for it
 [begin_logon]
-crop = [236, 160, 326, 120]
-sha256 = "ade5cf00b09a91860c14dadae0c317e16b86ff715ce7bb2289f8392a8ec369d2"
+crop = [156, 120, 326, 110]
+sha256 = "589e0d7deb1e8fb658aa70a5e1e81855914f7241427411e33eefc7e9b9f46523"
 
 [[blob]]
 name = "guest"

@@ -27,10 +27,11 @@ pub fn return_to_prom<H: Hw>(h: &mut H, g: &Geometry) {
 }
 
 /// Prints the message on serial channel B and turns the supply off.
-pub fn halt<H: Hw>(h: &mut H) {
+pub fn halt<H: mmio::Io>(h: &mut H) {
     for &c in SAFE_TO_TURN_OFF {
         ioc::scc_put(h, c);
     }
+    ioc::scc_flush(h);
     ioc::power_off(h);
 }
 
@@ -67,11 +68,47 @@ mod tests {
     #[test]
     fn halt_prints_the_message_on_channel_b_and_clears_the_power_bit() {
         let mut r = Recorder::new();
-        r.set(8, IOC + 0x30, 4);
+        r.set(8, IOC + 0x30, 5);
         halt(&mut r);
         let w = r.writes8();
         let text: std::vec::Vec<u8> = w.iter().filter(|&&(a, _)| a == IOC + 0x34).map(|&(_, v)| v).collect();
         assert_eq!(text, SAFE_TO_TURN_OFF);
         assert_eq!(w.last(), Some(&(IOC + 0x50, 0)));
+    }
+
+    /// An SCC channel B that holds four characters and sends one per status read, like a paced transmitter.
+    #[derive(Default)]
+    struct SlowScc {
+        queued: u32,
+        ptr: u8,
+        queued_at_power_off: Option<u32>,
+    }
+
+    impl mmio::Io for SlowScc {
+        fn io_read(&mut self, pa: u64, _bytes: u8) -> u64 {
+            assert_eq!(pa, ioc::SCC_B_CMD as u64);
+            let v = if self.ptr == 1 { (self.queued == 0) as u8 } else { ((self.queued < 4) as u8) << 2 };
+            self.ptr = 0;
+            self.queued = self.queued.saturating_sub(1);
+            v as u64
+        }
+
+        fn io_write(&mut self, pa: u64, _bytes: u8, v: u64) {
+            match pa as u32 {
+                ioc::SCC_B_CMD => self.ptr = v as u8,
+                ioc::SCC_B_DATA => self.queued += 1,
+                ioc::PANEL => self.queued_at_power_off = Some(self.queued),
+                _ => panic!("unexpected write to {pa:#x}"),
+            }
+        }
+
+        fn sync(&mut self) {}
+    }
+
+    #[test]
+    fn halt_waits_until_every_character_is_sent_before_clearing_the_power_bit() {
+        let mut s = SlowScc::default();
+        halt(&mut s);
+        assert_eq!(s.queued_at_power_off, Some(0));
     }
 }

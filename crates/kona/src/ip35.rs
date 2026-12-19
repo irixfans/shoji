@@ -1,10 +1,13 @@
 //! The InfiniteReality4 attach on an IP35 node (Onyx 350), as far as the pages give it (kona `platforms/ir/ip35-attach.md`,
 //! `reset-and-interrupts.md` section 5; chips `platforms/ip35/graphics-widget-attach.md` sections 2 and 5): the window, the
 //! crossbar credit rule, the widget-control fields and the Hub's request-buffer entry. [`plan`] gives a plan only when every input it
-//! needs is known. The crossbar's identity word is read by the caller (the pages place it but leave the shift that finds it circular),
-//! so a plan without it is refused, and a caller that writes nothing on a refusal never touches the Hub.
+//! needs is known; [`attach`] reads the crossbar's identity word from widget 0's own window (the kernels reach the same register through a big
+//! window whose translation entry nobody has read, so that it is the same word is inferred) and refuses without it, writing nothing.
+use crate::attach::{self, Error, Pipe};
 use crate::hub;
 use crate::xg;
+use cmd_core::{Stall, Wait};
+use mmio::{Io, Lane};
 
 /// Bedrock nodes put the node number in address bits 39:33 (IP27's Hub: 32). 7 bits wide.
 pub const NODE_SHIFT: u32 = 33;
@@ -55,6 +58,8 @@ pub struct Plan {
     pub credits: u32,
     /// The entry's address; its new value is `hub::prb_value(old, PRB_CREDITS, PRB_MODE)`.
     pub prb: u64,
+    /// The same entry through the node's local alias, for the firmware stage writing its own node's Hub (inferred: the page gives both forms).
+    pub prb_local: u64,
 }
 
 impl Plan {
@@ -70,8 +75,58 @@ pub const fn plan(nasid: u64, widget: u32, hub_widget: u32, crossbar_word: Optio
     let Some(window) = window(nasid, widget) else { return Err(Refusal::Place { nasid, widget }) };
     let Some(xbar) = crossbar_word else { return Err(Refusal::Missing) };
     let Some(prb) = hub::prb_address(hub::II_NODE_ALIAS + (nasid << NODE_SHIFT), widget) else { return Err(Refusal::Place { nasid, widget }) };
+    let Some(prb_local) = hub::prb_address(hub::II_LOCAL_ALIAS, widget) else { return Err(Refusal::Place { nasid, widget }) };
     let credits = crossbar_credits(xbar);
-    Ok(Plan { window, ctrl_fields: xg::ctrl_fields(widget, hub_widget, credits), credits, prb })
+    Ok(Plan { window, ctrl_fields: xg::ctrl_fields(widget, hub_widget, credits), credits, prb, prb_local })
+}
+
+/// Why an attach did not happen. `Refused` and `NotPipe` leave the pipe, the crossbar and the Hub untouched; `Attach` is `bring_up`'s own failure
+/// after the Hub entry was written.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Failure {
+    Refused(Refusal),
+    /// The widget's identity word is not the pipe's under any lane rule.
+    NotPipe(u32),
+    Attach(Error),
+}
+
+/// A pipe attached on an IP35 node, with what the attach used.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Attached {
+    pub pipe: Pipe,
+    pub plan: Plan,
+    /// The crossbar's identity word the credits came from.
+    pub crossbar: u32,
+}
+
+/// The physical I/O address `Io` takes for an address in the uncached I/O window: the window's own bits removed.
+const fn io_pa(window_addr: u64) -> u64 {
+    window_addr - IO_WINDOW
+}
+
+/// Attaches the pipe at `widget` of node `nasid` as IRIX does: read the crossbar's identity word (widget 0, offset 4, under the lane rule the
+/// pipe's own identity reads under: inferred to be the one rule of this processor's view of XIO widgets), plan, write the Hub's request-buffer
+/// entry through `hub_lane`, then `bring_up` with the planned widget-control fields. Nothing is written until the pipe has answered as one and
+/// the crossbar word is read, so a refusal leaves every register as the PROM had it.
+pub fn attach<B: Io + Stall>(b: &mut B, nasid: u64, widget: u32, hub_widget: u32, hub_lane: Lane, wait: Wait, map_test: u32) -> Result<Attached, Failure> {
+    // a port with no Hub entry is no pipe port: refuse before reading anything
+    let (Some(window), Some(_)) = (window(nasid, widget), hub::prb_index(widget)) else { return Err(Failure::Refused(Refusal::Place { nasid, widget })) };
+    let base = io_pa(window);
+    let Some(lane) = attach::identity_lanes(b, base).next() else { return Err(Failure::NotPipe(b.read32(base + xg::WIDGET_ID))) };
+    let word = lane.read32(b, io_pa(window_zero(nasid)) + xg::WIDGET_ID);
+    let crossbar = (word & 1 != 0 && word != u32::MAX).then_some(word);
+    let plan = plan(nasid, widget, hub_widget, crossbar).map_err(Failure::Refused)?;
+    let entry = io_pa(plan.prb_local);
+    let old = hub_lane.read64(b, entry);
+    hub_lane.write64(b, entry, Plan::prb_value(old));
+    b.sync();
+    let pipe = attach::bring_up(b, base, wait, plan.ctrl_fields, map_test).map_err(Failure::Attach)?;
+    Ok(Attached { pipe, plan, crossbar: word })
+}
+
+/// Widget 0's window of node `nasid`: the crossbar's own registers.
+const fn window_zero(nasid: u64) -> u64 {
+    IO_WINDOW + (nasid << NODE_SHIFT)
 }
 
 impl Refusal {
@@ -126,6 +181,7 @@ mod tests {
         assert_eq!(p.credits, 4);
         assert_eq!(xg::XT_CTRL_RESET | p.ctrl_fields, 0x02e4_0200 | 4 << 12 | 10, "target 11, four credits, widget 10");
         assert_eq!(p.prb, 0x9200_0000_01c0_0198 + (2 << 33) + 8 * 3, "the node's alias plus the entry of widget 10");
+        assert_eq!(p.prb_local, 0x9200_0000_0140_0198 + 8 * 3, "the same entry through the node's own alias, whatever the node");
         assert_eq!(Plan::prb_value(0xffff_ffff_ffff_ffff) & 0xff, 3);
     }
 

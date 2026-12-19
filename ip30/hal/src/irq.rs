@@ -68,6 +68,25 @@ pub fn source_of_vector(p: &Platform, v: u32) -> Option<Source> {
     }
 }
 
+/// The processor a source's interrupts go to once both run: the IOC3's console, keyboard and serial lines and the widgets' own
+/// vectors stay on processor 0, the cards' pins go to processor 1. Each vector is in one mask only, as IRIX arms them (chips
+/// `platforms/ip30/dual-processor.md` G5).
+fn home_cpu(p: &Platform, s: Source) -> u8 {
+    match s {
+        Source::Pin(pin) if pin != p.ioc3_pin => 1,
+        Source::Expansion(..) => 1,
+        Source::Pin(_) | Source::Direct(_) => 0,
+    }
+}
+
+/// `HalGetInterruptVector`'s affinity for an NT vector: its home processor once the second runs, else processor 0.
+pub fn affinity(p: &Platform, vector: u32, second_runs: bool) -> u32 {
+    match source_of_vector(p, vector) {
+        Some(s) if second_runs => 1 << home_cpu(p, s),
+        _ => 1,
+    }
+}
+
 pub fn irql(s: Source) -> u8 {
     match s {
         Source::Pin(_) | Source::Expansion(..) | Source::Direct(_) => IRQL_DEVICE,
@@ -107,14 +126,14 @@ fn expansion_pin_device(pin: u8) -> u8 {
 /// The HAL's copy of what it enabled: neither the Bridge nor HEART's mask is read back.
 #[derive(Default, Clone, Copy)]
 pub struct Enables {
-    /// Interrupt Enable of each PCI bus's Bridge.
+    /// Interrupt Enable of each PCI bus's Bridge. The register is shared, so one copy serves both processors.
     pub bridge: [u32; crate::platform::MAX_BUSES],
     /// The enabled vectors of widgets that raise their own, whose HEART bit nothing clears but the HAL.
     pub direct: u64,
-    /// The device vectors in this processor's mask, as the HAL set them (the IRQL 3 demultiplexer serves only these).
-    pub heart: u64,
-    /// This processor's own vectors: its IPI, debugger stop and bus error.
-    pub own: u64,
+    /// The device vectors in each processor's mask, as the HAL set them (the IRQL 3 demultiplexer serves only these).
+    pub heart: [u64; MAX_CPUS as usize],
+    /// Each processor's own vectors: its IPI, debugger stop and bus error.
+    pub own: [u64; MAX_CPUS as usize],
 }
 
 /// Processors the HAL starts: the Octane has two at most.
@@ -225,9 +244,13 @@ fn program_expansion<B: Backend>(b: &mut B, p: &Platform, bus: u8, upper: u32, l
 }
 
 impl Enables {
-    /// Enables a source at its Bridge, then in HEART's mask. False, and nothing written, for a pin no card can raise.
-    pub fn enable<B: Backend>(&mut self, b: &mut B, p: &Platform, s: Source) -> bool {
+    /// Enables a source at its Bridge, then in processor `cpu`'s HEART mask. False, and nothing written, for a pin no card can
+    /// raise or a processor the HAL does not start.
+    pub fn enable<B: Backend>(&mut self, b: &mut B, p: &Platform, s: Source, cpu: u8) -> bool {
         let Some(v) = heart_vector(p, s) else { return false };
+        if cpu >= MAX_CPUS {
+            return false;
+        }
         if let Some((bus, pin)) = s.bus_pin() {
             let Some(widget) = p.widget_of(bus) else { return false };
             self.bridge[bus as usize] |= 1 << pin;
@@ -235,26 +258,33 @@ impl Enables {
         } else {
             self.direct |= 1 << v;
         }
-        self.heart |= 1 << v;
-        heart::set_heart64(b, heart_pi(imr(0)), self.heart | self.own);
+        let c = cpu as usize;
+        self.heart[c] |= 1 << v;
+        heart::set_heart64(b, heart_pi(imr(cpu)), self.heart[c] | self.own[c]);
         true
     }
 
     /// Arms processor `cpu`'s own vectors in its mask, beside the device bits the mask already holds.
     pub fn enable_own<B: Backend>(&mut self, b: &mut B, cpu: u8) {
-        self.own = own_bits(cpu);
-        heart::set_heart64(b, heart_pi(imr(cpu)), self.heart | self.own);
+        let c = cpu as usize;
+        self.own[c] = own_bits(cpu);
+        heart::set_heart64(b, heart_pi(imr(cpu)), self.heart[c] | self.own[c]);
     }
 
-    pub fn disable<B: Backend>(&mut self, b: &mut B, p: &Platform, s: Source) {
+    /// Takes a source out of processor `cpu`'s mask, and off the Bridge once no processor's mask holds it.
+    pub fn disable<B: Backend>(&mut self, b: &mut B, p: &Platform, s: Source, cpu: u8) {
         let Some(v) = heart_vector(p, s) else { return };
         let bridge_side = s.bus_pin().map(|(bus, pin)| (bus, pin, p.widget_of(bus)));
-        if let Some((_, _, None)) = bridge_side {
+        if cpu >= MAX_CPUS || matches!(bridge_side, Some((_, _, None))) {
             return;
         }
-        self.heart &= !(1 << v);
+        let c = cpu as usize;
+        self.heart[c] &= !(1 << v);
+        heart::set_heart64(b, heart_pi(imr(cpu)), self.heart[c] | self.own[c]);
+        if self.heart.iter().any(|h| h >> v & 1 != 0) {
+            return;
+        }
         self.direct &= !(1 << v);
-        heart::set_heart64(b, heart_pi(imr(0)), self.heart | self.own);
         if let Some((bus, pin, Some(widget))) = bridge_side {
             self.bridge[bus as usize] &= !(1 << pin);
             bridge::set_bridge32(b, widget, bridge::INT_ENABLE, self.bridge[bus as usize]);
@@ -382,17 +412,17 @@ mod tests {
     fn a_direct_source_enables_only_heart_and_a_pending_one_is_cleared_before_it_is_served() {
         let mut r = Recorder::new();
         let mut e = Enables::default();
-        assert!(e.enable(&mut r, &P, Source::Direct(4)));
+        assert!(e.enable(&mut r, &P, Source::Direct(4), 0));
         assert_eq!(r.io_writes(), [(0x0ff1_0000, 8, (1u64 << 4).swap_bytes())], "no Bridge register is written");
-        assert_eq!((e.heart, e.direct), (1 << 4, 1 << 4));
-        assert!(!e.enable(&mut r, &P, Source::Direct(9)), "a Bridge pin's vector");
+        assert_eq!((e.heart[0], e.direct), (1 << 4, 1 << 4));
+        assert!(!e.enable(&mut r, &P, Source::Direct(9), 0), "a Bridge pin's vector");
         r.queue(ISR, (1u64 << 4).swap_bytes());
         let mut seen = Vec::new();
-        let n = dispatch_level0(&mut r, || e.heart, || e.direct, |v| seen.push(v));
+        let n = dispatch_level0(&mut r, || e.heart[0], || e.direct, |v| seen.push(v));
         assert_eq!((n, seen), (1, std::vec![0x24]));
         assert!(r.io_writes().contains(&(0x0ff1_0028, 8, (1u64 << 4).swap_bytes())), "CLR_ISR before the routine");
-        e.disable(&mut r, &P, Source::Direct(4));
-        assert_eq!((e.heart, e.direct), (0, 0));
+        e.disable(&mut r, &P, Source::Direct(4), 0);
+        assert_eq!((e.heart[0], e.direct), (0, 0));
     }
 
     #[test]
@@ -467,31 +497,31 @@ mod tests {
     fn an_expansion_pin_enables_its_own_bridge_and_heart_vector() {
         let mut r = Recorder::new();
         let mut e = Enables::default();
-        assert!(e.enable(&mut r, &BOTH, Source::Expansion(1, 6)));
-        assert!(e.enable(&mut r, &BOTH, Source::Expansion(2, 1)));
-        assert!(e.enable(&mut r, &BOTH, Source::Pin(4)));
+        assert!(e.enable(&mut r, &BOTH, Source::Expansion(1, 6), 0));
+        assert!(e.enable(&mut r, &BOTH, Source::Expansion(2, 1), 0));
+        assert!(e.enable(&mut r, &BOTH, Source::Pin(4), 0));
         let w = r.io_writes();
         assert_eq!(w[0], (MB + 0x108, 4, 1 << 6));
         assert_eq!(w[1], (0x0ff1_0000, 8, (1u64 << 4).swap_bytes()));
         assert_eq!(w[2], (AB + 0x108, 4, 1 << 1));
         assert_eq!(w[3], (0x0ff1_0000, 8, ((1u64 << 4) | (1 << 6)).swap_bytes()));
         assert_eq!(w[4], (BR + 0x108, 4, 1 << 4), "the onboard Bridge's enable is its own");
-        e.disable(&mut r, &BOTH, Source::Expansion(1, 6));
+        e.disable(&mut r, &BOTH, Source::Expansion(1, 6), 0);
         let w = r.io_writes();
         assert_eq!(w[6], (0x0ff1_0000, 8, ((1u64 << 6) | (1 << 12)).swap_bytes()), "HEART's bit goes first");
         assert_eq!(w[7], (MB + 0x108, 4, 0));
-        assert_eq!(e.heart, (1 << 6) | (1 << 12));
+        assert_eq!(e.heart[0], (1 << 6) | (1 << 12));
     }
 
     #[test]
     fn a_pin_no_card_can_raise_is_not_enabled() {
         let mut r = Recorder::new();
         let mut e = Enables::default();
-        assert!(!e.enable(&mut r, &MODULE, Source::Expansion(1, 0)));
-        assert!(!e.enable(&mut r, &MODULE, Source::Expansion(2, 1)));
-        e.disable(&mut r, &MODULE, Source::Expansion(1, 0));
+        assert!(!e.enable(&mut r, &MODULE, Source::Expansion(1, 0), 0));
+        assert!(!e.enable(&mut r, &MODULE, Source::Expansion(2, 1), 0));
+        e.disable(&mut r, &MODULE, Source::Expansion(1, 0), 0);
         assert!(r.io_writes().is_empty());
-        assert_eq!(e.heart, 0);
+        assert_eq!(e.heart, [0, 0]);
     }
 
     #[test]
@@ -538,13 +568,13 @@ mod tests {
     fn enabling_a_pin_sets_the_bridge_and_heart_mask() {
         let mut r = Recorder::new();
         let mut e = Enables::default();
-        e.enable(&mut r, &P, Source::Pin(1));
-        e.enable(&mut r, &P, Source::Pin(4));
+        e.enable(&mut r, &P, Source::Pin(1), 0);
+        e.enable(&mut r, &P, Source::Pin(4), 0);
         let w = r.io_writes();
         assert_eq!(w[0], (BR + 0x108, 4, 0b10));
         assert_eq!(w[1], (0x0ff1_0000, 8, (1u64 << 9).swap_bytes()));
         assert_eq!(w[3], (0x0ff1_0000, 8, ((1u64 << 9) | (1 << 12)).swap_bytes()));
-        e.disable(&mut r, &P, Source::Pin(1));
+        e.disable(&mut r, &P, Source::Pin(1), 0);
         let w = r.io_writes();
         assert_eq!(w[4], (0x0ff1_0000, 8, (1u64 << 12).swap_bytes()), "HEART's bit goes first");
         assert_eq!(w[5], (BR + 0x108, 4, 0b10000));
@@ -564,12 +594,12 @@ mod tests {
     #[test]
     fn dispatch_services_only_what_the_hal_enabled_lowest_vector_first() {
         let mut r = Recorder::new();
-        let e = Enables { heart: (1 << 9) | (1 << 12), ..Default::default() };
+        let e = Enables { heart: [(1 << 9) | (1 << 12), 0], ..Default::default() };
         // vectors 5 (not ours), 9 and 12 pending, then nothing
         r.queue(ISR, ((1u64 << 5) | (1 << 9) | (1 << 12)).swap_bytes());
         r.queue(ISR, 0);
         let mut seen = Vec::new();
-        let n = dispatch_level0(&mut r, || e.heart, || e.direct, |v| seen.push(v));
+        let n = dispatch_level0(&mut r, || e.heart[0], || e.direct, |v| seen.push(v));
         assert_eq!(seen, [0x29, 0x2c]);
         assert_eq!(n, 2);
     }
@@ -577,22 +607,22 @@ mod tests {
     #[test]
     fn dispatch_rereads_until_nothing_is_pending() {
         let mut r = Recorder::new();
-        let e = Enables { heart: 1 << 10, ..Default::default() };
+        let e = Enables { heart: [1 << 10, 0], ..Default::default() };
         r.queue(ISR, (1u64 << 10).swap_bytes());
         r.queue(ISR, (1u64 << 10).swap_bytes());
         r.queue(ISR, 0);
         let mut n = 0;
-        dispatch_level0(&mut r, || e.heart, || e.direct, |_| n += 1);
+        dispatch_level0(&mut r, || e.heart[0], || e.direct, |_| n += 1);
         assert_eq!(n, 2);
     }
 
     #[test]
     fn an_interrupt_that_never_clears_cannot_hold_the_cpu() {
         let mut r = Recorder::new();
-        let e = Enables { heart: 1 << 8, ..Default::default() };
+        let e = Enables { heart: [1 << 8, 0], ..Default::default() };
         r.regs.insert(ISR, (1u64 << 8).swap_bytes()); // stuck
         let mut n = 0;
-        dispatch_level0(&mut r, || e.heart, || e.direct, |_| n += 1);
+        dispatch_level0(&mut r, || e.heart[0], || e.direct, |_| n += 1);
         assert_eq!(n, MAX_ROUNDS);
         assert!(r.io_writes().is_empty(), "nothing is written to HEART to acknowledge");
     }
@@ -631,18 +661,74 @@ mod tests {
     #[test]
     fn a_processors_own_vectors_are_armed_in_its_own_mask_beside_its_device_bits() {
         let mut r = Recorder::new();
-        let mut e0 = Enables::default();
-        e0.enable_own(&mut r, 0);
-        e0.enable(&mut r, &P, Source::Pin(4));
-        let mut e1 = Enables::default();
-        e1.enable_own(&mut r, 1);
+        let mut e = Enables::default();
+        e.enable_own(&mut r, 0);
+        e.enable(&mut r, &P, Source::Pin(4), 0);
+        e.enable_own(&mut r, 1);
         let w = r.io_writes();
         assert_eq!(w[0], (0x0ff1_0000, 8, OWN0.swap_bytes()));
         assert_eq!(w[2], (0x0ff1_0000, 8, (OWN0 | 1 << 12).swap_bytes()), "a device enable keeps the processor's vectors");
         assert_eq!(w[3], (IMR1, 8, OWN1.swap_bytes()));
-        assert_eq!(e0.heart, 1 << 12, "the demultiplexer's set holds device bits only");
-        e0.disable(&mut r, &P, Source::Pin(4));
+        assert_eq!(e.heart, [1 << 12, 0], "the demultiplexer's set holds device bits only");
+        e.disable(&mut r, &P, Source::Pin(4), 0);
         assert_eq!(r.io_writes()[4], (0x0ff1_0000, 8, OWN0.swap_bytes()), "disabling a device keeps them too");
+    }
+
+    #[test]
+    fn processor_1s_device_vectors_go_in_its_own_mask_and_not_processor_0s() {
+        let mut r = Recorder::new();
+        let mut e = Enables::default();
+        e.enable_own(&mut r, 0);
+        e.enable_own(&mut r, 1);
+        assert!(e.enable(&mut r, &P, Source::Pin(0), 1));
+        let w = r.io_writes();
+        assert_eq!(w[2], (BR + 0x108, 4, 1), "the Bridge enables the pin once");
+        assert_eq!(w[3], (IMR1, 8, (OWN1 | 1 << 8).swap_bytes()));
+        assert_eq!(w.len(), 4, "processor 0's mask is not written");
+        assert_eq!(e.heart, [0, 1 << 8]);
+        e.disable(&mut r, &P, Source::Pin(0), 1);
+        let w = r.io_writes();
+        assert_eq!(w[4], (IMR1, 8, OWN1.swap_bytes()));
+        assert_eq!(w[5], (BR + 0x108, 4, 0));
+        assert_eq!(e.heart, [0, 0]);
+    }
+
+    #[test]
+    fn a_pin_stays_enabled_at_the_bridge_while_either_processor_holds_it() {
+        let mut r = Recorder::new();
+        let mut e = Enables::default();
+        e.enable(&mut r, &P, Source::Pin(1), 0);
+        e.enable(&mut r, &P, Source::Pin(1), 1);
+        e.disable(&mut r, &P, Source::Pin(1), 1);
+        assert!(!r.io_writes().iter().any(|w| w.0 == BR + 0x108 && w.2 == 0), "processor 0 still takes it");
+        e.disable(&mut r, &P, Source::Pin(1), 0);
+        assert_eq!(*r.io_writes().last().unwrap(), (BR + 0x108, 4, 0));
+        let mut d = Enables::default();
+        d.enable(&mut r, &P, Source::Direct(4), 0);
+        d.enable(&mut r, &P, Source::Direct(4), 1);
+        d.disable(&mut r, &P, Source::Direct(4), 0);
+        assert_eq!(d.direct, 1 << 4, "the HAL still clears it for processor 1");
+    }
+
+    #[test]
+    fn a_processor_the_hal_does_not_start_has_no_mask() {
+        let mut r = Recorder::new();
+        let mut e = Enables::default();
+        assert!(!e.enable(&mut r, &P, Source::Pin(0), MAX_CPUS));
+        assert!(r.io_writes().is_empty());
+    }
+
+    #[test]
+    fn the_cards_pins_answer_processor_1_once_it_runs_and_the_ioc3_and_widget_sources_stay_on_0() {
+        let v = |s| vector(&P, s).unwrap();
+        for pin in [0, 1, 2, 3, 5, 6, 7] {
+            assert_eq!(affinity(&P, v(Source::Pin(pin)), true), 2, "pin {pin}");
+            assert_eq!(affinity(&P, v(Source::Pin(pin)), false), 1, "no second processor yet");
+        }
+        assert_eq!(affinity(&P, v(Source::Pin(4)), true), 1, "the IOC3's console, keyboard and serial lines");
+        assert_eq!(affinity(&P, v(Source::Direct(3)), true), 1, "a widget's own vector");
+        assert_eq!(affinity(&BOTH, vector(&BOTH, Source::Expansion(1, 6)).unwrap(), true), 2);
+        assert_eq!(affinity(&P, 0x1_0000, true), 1, "not a vector of ours");
     }
 
     #[test]

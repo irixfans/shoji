@@ -36,13 +36,12 @@ use mmio::Io;
 
 use crate::fifo::{Fifo, Stage, BURST_WORDS};
 use crate::probe::microcode_ready;
-use crate::words::{pio_cell, quad_fill, rect_copy, triangle, Cell};
+use crate::words::{pio_cell, quad_fill, rect_copy, triangle, Cell, CELL_WIDTH_MAX};
 use crate::Window;
 use cmd_core::{Accounting, Stall};
 
-/// A push cell's width. The public driver sends cells up to 16 wide, but QEMU's model reads a 14-pixel burst as 13 (a bench
-/// run drew each 14-burst short by its last pixel); 12 is one burst the public driver sends for its 12-pixel font.
-pub const PUSH_CELL_WIDTH: u32 = 12;
+/// A push cell's width: the widest cell the public driver sends.
+pub const PUSH_CELL_WIDTH: u32 = CELL_WIDTH_MAX;
 
 /// Pixel bits 31:24 are zero as the public driver sends them.
 const PIXEL_MASK: u32 = 0x00ff_ffff;

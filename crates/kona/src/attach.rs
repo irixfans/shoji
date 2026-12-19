@@ -106,7 +106,7 @@ pub fn paint_display_id<B: Io + Stall>(b: &mut B, pipe: &Pipe, width: u32, heigh
 }
 
 /// The lane rules under which the widget's identity register reads as the pipe's, the likeliest first.
-fn identity_lanes<B: Io>(b: &mut B, base: u64) -> impl Iterator<Item = Lane> + '_ {
+pub(crate) fn identity_lanes<B: Io>(b: &mut B, base: u64) -> impl Iterator<Item = Lane> + '_ {
     [Lane::Through, Lane::Reversed, Lane::Xor4].into_iter().filter(move |l| {
         let id = l.read32(b, base + xg::WIDGET_ID);
         (id >> 12) & 0xffff == xg::PART && (id >> 1) & 0x7ff == xg::MANUFACTURER && id & 1 != 0

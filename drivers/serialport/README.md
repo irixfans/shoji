@@ -6,7 +6,7 @@ Design, behaviour and sources are as [`ioc3ser`](../ioc3ser/README.md) states th
 
 A chip with a single transmit buffer sets `Chip::TX_DEPTH` to 1: a burst then puts one character, a writer waits for the buffer by stalling 100 microseconds at a time instead of sleeping a 10 ms poll period (the buffer frees within a character time), and the load-time loopback test sends one character at a time. A rate the chip's `divisor` refuses makes the test report `loopback skipped, rate not supported` for that rate.
 
-The receive ring has one producer, `drain`, which reads the UART and pushes under a spin lock: a reader thread takes it at DISPATCH_LEVEL, the timer DPC at DPC level. Host tests (`sh drivers/test.sh`, a mock 16550 with the DPC fired between the register reads and the push) cover that.
+The receive ring has one producer, `drain`, which reads the UART and pushes under a spin lock: a reader thread takes it at DISPATCH_LEVEL, the timer DPC at DPC level. While a read waits, the drain delivers straight into its buffer once the ring is empty, so a burst longer than the ring (4096 bytes) arrives whole; with no read pending the ring is the limit, and an overrun sets error bit 8 of `GET_COMMSTATUS`. Host tests (`sh drivers/test.sh`, a mock 16550 with the DPC fired between the register reads and the push) cover that.
 
 ## Interrupt mode
 

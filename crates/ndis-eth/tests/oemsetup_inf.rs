@@ -68,8 +68,10 @@ fn bus_type_matches_what_the_driver_declares_and_nothing_else_is_written() {
         let fc = section(&s, "FileConstants");
         assert_eq!(value(fc, "BusTypeDefault"), Some(a.bus_type.to_string().as_str()), "{}", a.name);
         assert_eq!(value(fc, "BusNumberDefault"), Some("0"), "{}", a.name);
-        // the unattended answer file's AutoNet values may only replace these
-        assert!(a.text.contains("$(!AutoNetInterfaceType)") && a.text.contains("$(!AutoNetBusNumber)"));
+        // Setup sets no !AutoNet variable for an adapter INF (the fuel-setup disk's ioc3net1 key kept BusNumber 0 beside a !AutoNetBusNumber of 1):
+        // an unattended bus comes from the answer section's own BusType and BusNumber keys, which AddDefaultNetCardParameters writes after these
+        assert!(!a.text.contains("$(!AutoNet"), "{} reads a variable Setup never sets", a.name);
+        assert!(a.text.contains("AddDefaultNetCardParameters,$(KeyParameters)"), "{}", a.name);
         let params = section(&s, "InstallOption").join("\n");
         assert!(params.contains("{BusType,$(NoTitle),$(!REG_VT_DWORD),$(BusInterfaceType)}"), "{}", a.name);
         assert!(params.contains("{BusNumber,$(NoTitle),$(!REG_VT_DWORD),$(BusNumber)}"), "{}", a.name);

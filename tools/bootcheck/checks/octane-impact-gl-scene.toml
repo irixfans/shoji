@@ -1,5 +1,5 @@
 name = "octane-impact-gl-scene"
-about = """octane-impact-gdi-scene's machine (an Octane, R10000, 128 MiB, with an IMPACT SI board at widget 11 on the octane-setup disk) with our OpenGL installable client driver, mgrasgl.dll, beside glscene.exe on D: (the bench build, with the statistics hook). The checks are origin2000-impact-gl-scene's: the CPU does the geometry and raster and the board draws solid fills; no GL token or microcode reaches the board. Not yet run on this machine; the frame hash is gl-core's host value and the screen crop and store counts are the Origin 2000 check's."""
+about = """octane-impact-gdi-scene's machine (an Octane, R10000, 128 MiB, with an IMPACT SI board at widget 11 on the octane-setup disk) with our OpenGL installable client driver, mgrasgl.dll, beside glscene.exe on D: (the bench build, with the statistics hook). The checks are origin2000-impact-gl-scene's: the CPU does the geometry and raster and the board draws solid fills; no GL token or microcode reaches the board. Passed on this machine on 2026-12-18 (one run); the frame hash is gl-core's host value and the screen crop and store counts are the Origin 2000 check's."""
 run = "tools/bootcheck/boot octane-impact-gl-scene"
 
 [[marker]]

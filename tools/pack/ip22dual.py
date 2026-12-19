@@ -6,9 +6,9 @@
     ip22dual.py unpack-at | le-env | hook-env           the numbers the builds are linked with
 
 BE_IMAGE is SGI's 512 KiB IP24 5.3 Rev B10 image (the one ip22/prom/functions.txt describes) or, for the Indigo2, the IP22 5.3 Rev E image
-(functions-reve.txt, early-reve.txt; it has no os_type hook yet, so no HOOK_ELF). LE_ELF the little-endian PROM built for the
+(functions-reve.txt, early-reve.txt; each board has its own HOOK_ELF). LE_ELF the little-endian PROM built for the
 flash offset LE_AT (`LE_AT=0x20000 LE_ROOM=0x8000 FEATURES=dual-image ip22/prom/build.sh --order le`), LAYER devarc's `ip22chain` layer and
-UNPACK_ELF `ip22/prom/unpack`'s build for UNPACK_AT, HOOK_ELF `ip22/prom/hook`'s build for HOOK_AT (`HOOK_AT=... PRINTF_AT=... build.sh`).
+UNPACK_ELF `ip22/prom/unpack`'s build for UNPACK_AT, HOOK_ELF `ip22/prom/hook`'s build for HOOK_AT (`ip22dual.py hook-env --board B` prints HOOK_AT and PRINTF_AT).
 
 The CPU's first fetch is the reset vector, and a word of the PROM is the same instruction to a CPU of either byte order (chips
 platforms/ip22/dual-boot.md), so the first words of the vector table test Config.BE, as SGI's reset routine does, and send the CPU to its
@@ -41,9 +41,9 @@ LE_ROOM = 0x8000
 UNPACK_AT = 0x49000             # the descriptor; the code is 0x40 on
 UNPACK_ROOM = 0x1840
 MAIN = 0x2000                   # SGI's main routine, where the reset routine's last jump lands
-HOOK_AT = 0x28000               # the os_type hook, behind the little-endian PROM's room; its first word is the entry
+HOOK_AT = 0x28000               # the Indy's os_type hook, behind the little-endian PROM's room; its first word is the entry
 HOOK_ROOM = 0x1800
-BOARD_INIT = (0x1FF4, 0x2230)   # SGI's board bring-up, whose call to the automatic boot is the hook's site
+BOARD_INIT = (0x1FF4, 0x2230)   # the Indy's board bring-up, whose call to the automatic boot is the hook's site
 AUTOLOAD = 0xFB10               # the automatic boot: reads AutoLoad, prints the press-Esc hint, boots
 PRINTF = 0x3CAC0                # SGI's printf, which the hook prints with
 PROBS_PHYS = R.RAM_PHYS + 0x50000      # the decoder's model, past the code in the 640 KiB the PROM now owns (the Indigo2's code is longer: its own)
@@ -62,17 +62,21 @@ class Board:
     """What differs between the Indy's image and the Indigo2's: the function lists, where the code ends, the sites the move patches and
     whether SGI's half carries the os_type hook."""
 
-    def __init__(self, name, image, functions, early, code_end, range_luis, retype, main, probs_phys, hook, le_at=LE_AT, stream_end=UNPACK_AT):
+    def __init__(self, name, image, functions, early, code_end, range_luis, retype, main, probs_phys, hook, le_at=LE_AT, stream_end=UNPACK_AT,
+                 hook_range=BOARD_INIT, autoload=AUTOLOAD, printf=PRINTF, hook_at=HOOK_AT):
         self.name, self.image, self.functions, self.early = name, image, functions, early
         self.code_end, self.range_luis, self.retype, self.main, self.probs_phys, self.hook = code_end, range_luis, retype, main, probs_phys, hook
         self.le_at, self.stream_end = le_at, stream_end
+        self.hook_range, self.autoload, self.printf, self.hook_at = hook_range, autoload, printf, hook_at
 
 
 INDY = Board("indy", "IP24 5.3 Rev B10", "functions.txt", "early.txt", R.CODE_END, R.RANGE_BOUND_LUIS, R.RETYPE, MAIN, PROBS_PHYS, True)
 # The Indigo2's compressed code is 125,892 bytes, which only the free run 0x1a650..0x40470 holds (an inline text block follows at 0x4047c),
-# so its stream ends there and the little-endian PROM sits above it.
+# so its stream ends there and the little-endian PROM sits above it. Its main routine (0x21a0 to 0x24a8) calls the automatic boot (0x10240) twice: after
+# a failed power-on test with diagmode=dc (0x2424), and at the end of the normal case (0x2490), which is the hook's site. Its printf is at 0x44d40, and the
+# hook sits in free flash at 0x5000 (the Indy's 0x28000 is inside the Indigo2's stream).
 INDIGO2 = Board("indigo2", "IP22 5.3 Rev E", "functions-reve.txt", "early-reve.txt", R.CODE_END_REVE, R.RANGE_BOUND_LUIS_REVE, R.RETYPE_REVE, 0x21A0,
-                R.RAM_PHYS + 0x54000, False, le_at=0x41000, stream_end=0x40470)
+                R.RAM_PHYS + 0x54000, True, le_at=0x41000, stream_end=0x40470, hook_range=(0x2468, 0x24A8), autoload=0x10240, printf=0x44D40, hook_at=0x5000)
 BOARDS = {b.name: b for b in (INDY, INDIGO2)}
 
 
@@ -106,20 +110,20 @@ def jal(target):
     return 0x0C000000 | target >> 2 & 0x3FFFFFF
 
 
-def hook_site(image):
+def hook_site(image, board=INDY):
     """The offset and word of the one `jal` to the automatic boot in the board bring-up."""
-    sites = [(o, be(image, o)) for o in range(*BOARD_INIT, 4) if be(image, o) == jal(FLASH_BASE + AUTOLOAD)]
+    sites = [(o, be(image, o)) for o in range(*board.hook_range, 4) if be(image, o) == jal(FLASH_BASE + board.autoload)]
     if len(sites) != 1:
         raise PackError("the board bring-up calls the automatic boot %d times, not once" % len(sites))
     return sites[0]
 
 
-def veneer_words(at):
+def veneer_words(at, board=INDY):
     """The veneer for the hook's site: calls the hook in flash from a frame of its own, restores `ra` (which the board bring-up's call
     set) and jumps, in the caller's own 256 MiB region, to the automatic boot. `at` is the veneer's RAM offset."""
-    entry = FLASH_BASE + HOOK_AT
+    entry = FLASH_BASE + board.hook_at
     return [0x27BDFFE8, 0xAFBF0010, R.lui(R.AT, entry >> 16), R.ori(R.AT, R.AT, entry), 0x0020F809, 0,
-            0x8FBF0010, 0x27BD0018, 0x08000000 | (R.RAM_PHYS + AUTOLOAD) >> 2 & 0x03FFFFFF, 0]
+            0x8FBF0010, 0x27BD0018, 0x08000000 | (R.RAM_PHYS + board.autoload) >> 2 & 0x03FFFFFF, 0]
 
 
 def relocated(be_image, layout, board=INDY):
@@ -128,15 +132,15 @@ def relocated(be_image, layout, board=INDY):
     if not board.hook:
         return R.relocate(be_image, layout, patches=board.retype), None
     probe = R.relocate(be_image, layout, patches=board.retype)
-    need = 4 * len(veneer_words(0))
+    need = 4 * len(veneer_words(0, board))
     hole = next((o for o in range(0x1000, layout.code_end - need, 16)
                  if probe.ram[o:o + need] == bytes(need) and not any(layout.moved(o + k) for k in range(0, need, 4))), None)
     if hole is None:
         raise PackError("no hole of %d bytes in the RAM image for the hook's veneer" % need)
-    site, old = hook_site(be_image)
+    site, old = hook_site(be_image, board)
     rel = R.relocate(be_image, layout, patches={**board.retype, site: (old, jal(R.RAM_PHYS + hole))})
     ram = bytearray(rel.ram)
-    for k, w in enumerate(veneer_words(hole)):
+    for k, w in enumerate(veneer_words(hole, board)):
         put(ram, hole + 4 * k, w)
     return R.Result(bytes(ram), rel.flash, rel.edits, rel.plan), hole
 
@@ -219,12 +223,12 @@ def decode(stream, size):
     return lzma.LZMADecompressor(format=lzma.FORMAT_RAW, filters=LZMA).decompress(stream, max_length=size)
 
 
-def hook_code(elf):
+def hook_code(elf, board=INDY):
     """The hook's code from a big-endian ELF32 linked at HOOK_AT, with its entry at the start."""
     at, code = unpacker(elf)
-    if at != HOOK_AT or len(code) > HOOK_ROOM or struct.unpack_from(">I", elf, 0x18)[0] != FLASH_BASE + HOOK_AT:
+    if at != board.hook_at or len(code) > HOOK_ROOM or struct.unpack_from(">I", elf, 0x18)[0] != FLASH_BASE + board.hook_at:
         raise PackError("the hook is at %#x with %d bytes and entry %#x; the packer has room for %#x.. and %d, entered at its start" % (
-            at, len(code), struct.unpack_from(">I", elf, 0x18)[0], HOOK_AT, HOOK_ROOM))
+            at, len(code), struct.unpack_from(">I", elf, 0x18)[0], board.hook_at, HOOK_ROOM))
     return code
 
 
@@ -236,7 +240,7 @@ def build(be_image, layout, le_elf, layer, unpack_elf, hook_elf, board=INDY):
     rel, hole = relocated(be_image, layout, board)
     f = Flash(rel, layout)
     if board.hook:
-        f.write(HOOK_AT, hook_code(hook_elf), "the os_type hook")
+        f.write(board.hook_at, hook_code(hook_elf, board), "the os_type hook")
 
     # SGI's jump into the main routine lands on a veneer; make it the unpacker's
     at, code = unpacker(unpack_elf)
@@ -327,8 +331,8 @@ def check(flash, be_image, layout, le_elf, layer, unpack_elf, hook_elf, board=IN
     hook = [R.lui(R.AT, (FLASH_BASE + UNPACK_AT + 0x40) >> 16), R.ori(R.AT, R.AT, FLASH_BASE + UNPACK_AT + 0x40), R.JR_AT, 0]
     res.append(("the main routine's veneer enters the unpacker", [be(flash, board.main + 4 * k) for k in range(4)] == hook, "at %#x" % board.main))
     if board.hook:
-        code = hook_code(hook_elf)
-        res.append(("the os_type hook", bytes(flash[HOOK_AT:HOOK_AT + len(code)]) == code, "%d bytes at %#x, called from a veneer at RAM offset %#x" % (len(code), HOOK_AT, hole)))
+        code = hook_code(hook_elf, board)
+        res.append(("the os_type hook", bytes(flash[board.hook_at:board.hook_at + len(code)]) == code, "%d bytes at %#x, called from a veneer at RAM offset %#x" % (len(code), board.hook_at, hole)))
     le = flash_order(flash)
     res.append(("the little-endian PROM", all(le[o:o + len(c)] == c for o, c in le_code(le_elf, board)), "at %#x" % board.le_at))
     res.append(("the layer through the slot table", layerslot.read(le, TABLE_AT) == layerslot.blob("ip22", layer), "%d bytes" % (len(layer) + layerslot.SLOT_PAGE)))
@@ -341,7 +345,8 @@ def main(argv):
     sub.add_parser("unpack-at")
     p = sub.add_parser("le-env")
     p.add_argument("--board", choices=sorted(BOARDS), default="indy")
-    sub.add_parser("hook-env")
+    p = sub.add_parser("hook-env")
+    p.add_argument("--board", choices=sorted(BOARDS), default="indy")
     for name in ("image", "check"):
         p = sub.add_parser(name)
         p.add_argument("--board", choices=sorted(BOARDS), default="indy")
@@ -356,7 +361,7 @@ def main(argv):
         print("LE_AT=%#x LE_ROOM=%#x" % (BOARDS[a.board].le_at, LE_ROOM))
         return 0
     if a.cmd == "hook-env":
-        print("HOOK_AT=%#x PRINTF_AT=%#x" % (HOOK_AT, 0xA0000000 | R.RAM_PHYS + PRINTF))
+        print("HOOK_AT=%#x PRINTF_AT=%#x" % (BOARDS[a.board].hook_at, 0xA0000000 | R.RAM_PHYS + BOARDS[a.board].printf))
         return 0
     board = BOARDS[a.board]
     names = (["flash"] if a.cmd == "check" else []) + ["be", "le", "layer", "unpack"] + (["hook"] if board.hook else []) + (["out"] if a.cmd == "image" else [])

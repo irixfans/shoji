@@ -1,0 +1,65 @@
+name = "onyx350-kona-up-setup"
+about = """NT 4.0 Workstation installed by Setup itself on the Onyx 350 (QEMU onyx350, topology onyx350-ip53, four processors), unattended, from the CD behind the board's own ISP12160 (CD id 4, disk id 1) with an InfiniteReality4 pipe (QEMU's sgi-kona, product ir4, at widget 10) as the only display and no bench card, through the devarc stage built with kona-display. The stage reads the crossbar's identity word at widget 0, writes the Hub's request-buffer entry for widget 10 and attaches the pipe (kona::ip35::attach), then describes it in a display controller node; setupldr loads our kona.sys as the loader's display (the tree's SGI-KONA node, mapped by the driver table of ip35/setup-onyx350-kona-up), text mode loads our HAL as the OEM HAL (a computer id without the _mp ending, so the uniprocessor kernel), our ql12160.sys as an OEM SCSI miniport and kona.sys and kona.dll as the OEM display entry, and GUI mode runs at 1280 x 1024 x 32. The installed system is logged on, by the autologon INF in the OEM tree, to the desktop, and the desktop checks of this board with the pipe boot the disk this check keeps. The model draws from its power-up state: no firmware is loaded into the pipe, which proves nothing about a pipe, and the pipe's interrupt target, credits and the crossbar word's reading at widget 0 are inferred (kona ip35-attach.md, chips graphics-widget-attach.md section 5). Passed on 2026-12-18 (25 of 25 install assertions); the desktop crop is onyx2-kona-desktop's, the same NT on the same pipe at 1280 x 1024 x 32, and there is no facts stage."""
+run = "tools/bootcheck/boot onyx350-kona-up-setup"
+
+# NoWaitAfterGuiMode and the autologon INF in the OEM tree take every key the install needs: the key log must show none
+[install]
+keys = 0
+
+[[marker]]
+re = 'board IP53 \(Onyx 350\), CPU R16000, RAM 256 MiB'
+
+[[marker]]
+re = 'PIC head 0: id 0x3d102049, PCI, bus speed code 0, little-endian'
+
+[[marker]]
+re = 'PIC head 0 device 3: 1077:1216 class 010000'
+
+[[marker]]
+re = 'InfiniteReality4 pipe at widget 10: crossbar word 0x[0-9a-f]{8}, [34] credits, revision [0-9]+, lane rule [A-Za-z0-9]+, SYS_END (true|false), [0-9]+ map RAM entries, board kind 6'
+
+[[marker]]
+re = 'text-mode frame at 0x[0-9a-f]+, [0-9]+ MiB kept'
+
+[[marker]]
+re = 'no NT system on disk: running Setup from the CD'
+
+[[marker]]
+re = 'executing scsi\(0\)cdrom\(4\)fdisk\(0\)\\mips\\setupldr'
+
+# the OEM HAL, named by the answer file's ComputerType
+[[marker]]
+re = 'Setup is loading files \(SGI Onyx 350 \(IP53\)\)'
+
+# text mode's kernel
+[[marker]]
+re = 'Sindows HAL \(IP35\): Bedrock 0x[0-9a-f]+, PIC 0x3d102049 at widget 15, nasid 0, cpu A, Count [0-9]+ Hz'
+
+# after text mode's restart: the boot variables Setup wrote lead to the osloader it installed (GUI mode)
+[[marker]]
+re = 'executing scsi\(0\)disk\(1\)rdisk\(0\)partition\(1\)\\os\\winnt40\\osloader\.exe'
+
+[[marker]]
+re = 'Sindows HAL \(IP35\)'
+
+# after GUI mode's restart: the installed system
+[[marker]]
+re = 'executing scsi\(0\)disk\(1\)rdisk\(0\)partition\(1\)\\os\\winnt40\\osloader\.exe'
+
+[[marker]]
+re = 'Sindows HAL \(IP35\)'
+
+[[marker]]
+re = '1 System Processor \['
+
+[[marker]]
+re = 'ioc4kbd: ready'
+
+[[marker]]
+re = 'kona\.sys: pipe at widget 10 attached, 1280x1024x32'
+
+# the taskbar's Start button, drawn once the shell is up
+[[screen]]
+shot = "desktop"
+crop = [0, 996, 58, 28]
+sha256 = "395b7826dfa144fd467ef764dd1e36fbeb36130690a04df00bcfeb1937749cdf"

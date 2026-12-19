@@ -22,9 +22,9 @@ const SEQ_ENTRY_DEFAULT: u32 = 0x2900_80d6;
 /// Block 0x170 and the bare word 0x71 that follow it: fixed words, sent verbatim.
 const PIXEL_FORMAT: u32 = 0x4000 | (1 << 10) | BLK_PIO_PIXELS;
 const PIXEL_START: u32 = 0x71;
-/// The format operand of the first group, and of each row (OpenBSD's values; the board's use of the count fields is unknown).
+/// The format operand of the first group, and of each row with its first burst's length in bits 23:20 (the IRIX form).
 const FIRST_GROUP: u32 = 0x0f00_104c;
-const ROW_GROUP: u32 = 0x0fd1_104c;
+const ROW_GROUP: u32 = 0x0f01_104c;
 /// A burst of pixels is led by `0x14011 | n << 10`; id 0x11 is the 8-bit-per-channel data port.
 const BURST_LEAD: u32 = 0x0001_4011;
 /// Pixels in one burst, as the public driver sends them.
@@ -155,7 +155,7 @@ pub fn pio_cell<S: Sink>(s: &mut S, c: Cell, mut row: impl FnMut(u32, &mut [u32]
     for r in 0..c.h {
         row(r, &mut px[..c.w as usize]);
         let mut b = Buf::<{ 3 + CELL_WIDTH_MAX as usize + 2 }>::new();
-        b.extend(&[PIXEL_FORMAT, ROW_GROUP, PIXEL_START]);
+        b.extend(&[PIXEL_FORMAT, ROW_GROUP | c.w.min(BURST_PIXELS) << 20, PIXEL_START]);
         for burst in px[..c.w as usize].chunks(BURST_PIXELS as usize) {
             b.push(BURST_LEAD | (burst.len() as u32) << 10);
             b.extend(burst);

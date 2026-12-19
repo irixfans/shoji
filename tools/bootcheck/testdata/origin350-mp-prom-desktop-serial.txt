@@ -1,0 +1,13 @@
+2 System Processors [256 MB Memory] MultiProcessor Kernel
+ioc4ser: IOC4 at bus address 10000000
+ioc4ser: loopback at 9600 bytes ok 00000100
+ioc4ser: loopback at 115200 bytes ok 00000100
+ioc4ser: received by interrupt 00000001
+ioc4ser: received by poll 00000000
+ioc4ser: COM1 is the IOC4's UART 1
+ioc4kbd: IOC4 at bus address 10000000
+ioc4kbd: keyboard reset replies 00aafa02
+ioc4kbd: keyboard enable replies 0000fa01
+ioc4kbd: mouse reset replies 00aafa03
+ioc4kbd: mouse enable replies 0000fa01
+ioc4kbd: ready

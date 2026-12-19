@@ -23,6 +23,9 @@ pub const PORT_RESET_WHOLE_HUB: u64 = 0x81;
 pub const PI_CPU_NUM: u32 = HUB_PHYS + 0x20;
 pub const PI_CPU_ENABLE_A: u32 = HUB_PHYS + 0x50;
 
+/// The stock PROM's restart parameter block; a stale signature would send a second processor to a dead restart block.
+pub const SPB_PHYS: u32 = 0x1000;
+
 /// The registers the shim reads back from the PROM-configured Hub and the layer writes again after
 /// the whole-Hub reset. Which registers a Hub reset clears is unknown (inferred: the memory
 /// configuration, which the PROM redoes on its second pass). The processor interface's cached-alias

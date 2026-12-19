@@ -176,13 +176,16 @@ const VPRO_WIDGET: u8 = if cfg!(feature = "pic") { 12 } else { 13 };
 const VPRO_PHYS: u32 = (VPRO_WIDGET as u32) << 24;
 #[cfg(feature = "vpro")]
 const VA_VPRO: u32 = 0xc800_0000;
-/// An Onyx 350's InfiniteReality4 pipe at widget 10, whose window the stage only reads to name it in a refusal.
+/// An Onyx 350's InfiniteReality4 pipe at widget 10, which the stage attaches (`ip53::attach_ir4`).
 #[cfg(feature = "pic")]
 const IR4_WIDGET: u32 = 10;
 #[cfg(feature = "pic")]
 const IR4_PHYS: u32 = IR4_WIDGET << 24;
 #[cfg(feature = "pic")]
 const VA_IR4: u32 = 0xca00_0000;
+/// Widget 0, the PIC's crossbar face, whose identity word sets the pipe's credits.
+#[cfg(feature = "pic")]
+const VA_XBOW: u32 = 0xce00_0000;
 /// A Tezro's second PIC at widget 11, mapped on its own so the widget need not pair with a neighbour.
 #[cfg(feature = "pic")]
 const SECOND_PHYS: u32 = (pic::SECOND_WIDGET as u32) << 24;
@@ -729,6 +732,12 @@ fn cpu_count() -> u32 {
 
 /// Where a device-space physical address is mapped: the two heads' small windows at `VA_HEAD_E`, a second PIC's at `VA_SECOND`.
 fn io_va(pa: u32) -> u32 {
+    #[cfg(feature = "pic")]
+    for (phys, va) in [(IR4_PHYS, VA_IR4), (HUB_PHYS, VA_HUB), (0, VA_XBOW)] {
+        if (phys..phys + (1 << 24)).contains(&pa) {
+            return pa - phys + va;
+        }
+    }
     #[cfg(feature = "vpro")]
     if (VPRO_PHYS..VPRO_PHYS + (1 << 24)).contains(&pa) {
         return pa - VPRO_PHYS + VA_VPRO;
@@ -770,12 +779,25 @@ impl Io for Bus {
     }
 }
 
-#[cfg(feature = "vpro")]
+/// The VPro's FIFO waits and the pipe's attach polls are bounded by their poll counts and stall on the Count register.
+#[cfg(any(feature = "vpro", feature = "pic"))]
+fn spin_us(us: u32) {
+    let ticks = us * (count_hz() / 1_000_000);
+    let t0 = count();
+    while count().wrapping_sub(t0) < ticks {}
+}
+
+#[cfg(all(feature = "vpro", not(feature = "pic")))]
 impl odsy::Stall for Bus {
     fn stall_us(&mut self, us: u32) {
-        let ticks = us * (count_hz() / 1_000_000);
-        let t0 = count();
-        while count().wrapping_sub(t0) < ticks {}
+        spin_us(us)
+    }
+}
+
+#[cfg(feature = "pic")]
+impl kona::Stall for Bus {
+    fn stall_us(&mut self, us: u32) {
+        spin_us(us)
     }
 }
 
@@ -826,10 +848,17 @@ fn vpro_allocation() -> Option<odsy::display::Irq> {
     Some(odsy::display::Irq { level, vector: 0x20 + level, route })
 }
 
-/// The device-specific words of a display node: version 1, or version 2 when the board has an allocation.
+/// Words a display node's device-specific block holds at most: version 3, the allocation and the frame.
+const DISPLAY_WORDS: usize = 17;
+
+/// The device-specific words of a display node: version 3 with a text-mode frame, else version 1, or version 2 when the board has an allocation.
 #[cfg(feature = "vpro")]
-fn display_words(c: &odsy::display::Config) -> ([u32; 15], usize) {
-    let mut w = [0u32; 15];
+fn display_words(c: &odsy::display::Config) -> ([u32; DISPLAY_WORDS], usize) {
+    let mut w = [0u32; DISPLAY_WORDS];
+    if c.shadow != odsy::display::Shadow::NONE {
+        w.copy_from_slice(&c.words_shadow());
+        return (w, DISPLAY_WORDS);
+    }
     w[..6].copy_from_slice(&c.words());
     let Some(irq) = &c.irq else { return (w, 6) };
     w[0] = odsy::display::VERSION_2;
@@ -1417,14 +1446,35 @@ fn boot() -> ! {
 
     // the display node the HAL draws its console from, when a started board is there
     #[cfg(feature = "vpro")]
-    let display = start_vpro().map(|c| (odsy::display::IDENTIFIER, display_words(&c)));
+    // the board's text-mode frame comes out of the top of the stage's RAM and is kept in the layout below
+    #[cfg(feature = "vpro")]
+    let mut frames = shadow_refresh::Reserve::new(plat.ram_bytes);
+    #[cfg(feature = "vpro")]
+    let display = start_vpro().map(|c| (odsy::display::IDENTIFIER, display_words(&c.with_shadow(frames.take(crate::shadow::GEOMETRY)))));
     #[cfg(not(feature = "vpro"))]
-    let display: Option<(&str, ([u32; 15], usize))> = None;
-    #[cfg(feature = "pic")]
-    ip53::refuse_ir4();
+    let display: Option<(&str, ([u32; DISPLAY_WORDS], usize))> = None;
+    // an InfiniteReality4 pipe is attached whenever fitted; it is the display only in a `kona-display` build
+    #[cfg(all(feature = "pic", feature = "kona-display"))]
+    let pipe = ip53::attach_ir4();
+    #[cfg(all(feature = "pic", not(feature = "kona-display")))]
+    ip53::attach_ir4();
 
     let st = fw::stage();
     st.layout = Layout { ram_pages: plat.ram_pages, ram_cap_pages: plat.ram_pages, fixed: FIXED.0, nfixed: FIXED.1, extra: (0, 0) };
+    // the pipe's text-mode frame comes out of the first 512 MiB, where the tree's 32-bit frame address reaches
+    #[cfg(all(feature = "pic", feature = "kona-display"))]
+    let display = display.or_else(|| {
+        let mut frames = shadow_refresh::Reserve::new(plat.ram_bytes);
+        let w = pipe?.with_shadow(crate::shadow::place(&mut st.layout, &mut frames)).words_shadow();
+        let mut words = [0u32; DISPLAY_WORDS];
+        words[..w.len()].copy_from_slice(&w);
+        Some((kona::display::IDENTIFIER, (words, w.len())))
+    });
+    #[cfg(feature = "vpro")]
+    if !crate::shadow::keep_all(&mut st.layout, &frames) {
+        pr("a text-mode frame does not fit the memory list\n");
+        loop {}
+    }
     build_tree(st, &found[..nfound], mask, io_mask, plat.cad_duo, plat.vga, plat.ohci, display);
 
     // the environment lives in RAM, and in the page NT's HAL reads: the IP35 PROM keeps its own in boot flash, in a layout nobody has read
@@ -1464,7 +1514,7 @@ fn boot() -> ! {
 
 /// The configuration tree, from what probing found. Without a `PCI` node NT's scsiport never asks a
 /// PCI miniport for its adapter.
-fn build_tree(st: &mut arcfw::stage::Stage, found: &[(usize, u32, u8, [u8; 28], u32, u32)], slot_mask: u32, io_mask: u32, cad_duo: bool, vga: Option<(u16, u16)>, ohci: bool, display: Option<(&str, ([u32; 15], usize))>) {
+fn build_tree(st: &mut arcfw::stage::Stage, found: &[(usize, u32, u8, [u8; 28], u32, u32)], slot_mask: u32, io_mask: u32, cad_duo: bool, vga: Option<(u16, u16)>, ohci: bool, display: Option<(&str, ([u32; DISPLAY_WORDS], usize))>) {
     let t = &mut st.tree;
     t.assert_empty();
     let (cfg, cfg_len) = platform_config(slot_mask, io_mask);

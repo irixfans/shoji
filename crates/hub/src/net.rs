@@ -106,7 +106,7 @@ fn target(node: usize) -> Target {
     if node == 0 { Target::Own } else { Target::Route(NODE_ROUTE[node]) }
 }
 
-/// Numbers every Hub that answers its Table 6-1 route and, where there are routers, programs the routes between them. A Hub on the
+/// Programs the routes between the Hubs that answer their Table 6-1 route, then numbers them. A Hub on the
 /// other end of the cable with no router between (an Origin 200, a two-node deskside's null router) is node 1 and needs no table.
 /// Nodes number in slot order, so a node past a missing one (a model never builds that) is left at 0.
 pub fn bring_up(net: &mut impl Net) -> Module {
@@ -126,11 +126,18 @@ pub fn bring_up(net: &mut impl Net) -> Module {
     if net.read(Target::Route(ROUTER_ROUTE[1]), NI_STATUS).is_some_and(|s| s & IDENTITY == ROUTER) {
         m.routers |= 2;
     }
+    let mut found = [0u64; NODES];
+    let mut present = 1u8;
     for node in 1..NODES {
         let Some(status) = net.read(Target::Route(NODE_ROUTE[node]), NI_STATUS).filter(|s| s & IDENTITY == HUB) else { break };
-        number(net, &mut m, Target::Route(NODE_ROUTE[node]), status, node);
+        found[node] = status;
+        present |= 1 << node;
     }
-    program(net, &mut m);
+    program(net, &mut m, present);
+    // A parked processor leaves its wait when its Hub is numbered and then reads node 0, so the numbers come after every table.
+    for node in (1..NODES).filter(|&n| present >> n & 1 != 0) {
+        number(net, &mut m, Target::Route(NODE_ROUTE[node]), found[node], node);
+    }
     m
 }
 
@@ -148,8 +155,8 @@ fn put(net: &mut impl Net, m: &mut Module, at: Target, reg: u64, value: u64) {
     }
 }
 
-fn program(net: &mut impl Net, m: &mut Module) {
-    let (nodes, routers) = (m.nodes, m.routers);
+fn program(net: &mut impl Net, m: &mut Module, nodes: u8) {
+    let routers = m.routers;
     let here = |n: usize| nodes >> n & 1 != 0;
     for router in (0..2).filter(|&r| routers >> r & 1 != 0) {
         let at = Target::Route(ROUTER_ROUTE[router]);
@@ -328,6 +335,27 @@ mod tests {
         }
         assert!(f.regs.get(&(3, NI_STATUS)).is_none(), "no fourth Hub was touched");
         assert!(f.writes.iter().all(|&(chip, ..)| chip != 3));
+    }
+
+    /// A parked processor leaves its wait once its Hub has a number and goes straight to node 0's memory, so by then every router
+    /// and every Hub's local table must be written: the node numbers are the last writes.
+    fn numbers_come_last(hubs: usize) {
+        let mut f = Fabric::new(hubs, [true, true]);
+        bring_up(&mut f);
+        let first = f.writes.iter().position(|&(chip, reg, _)| chip < NODES && reg == NI_STATUS).expect("a Hub was numbered");
+        let later: Vec<_> = f.writes[first..].iter().filter(|&&(_, reg, _)| reg != NI_STATUS).collect();
+        assert!(later.is_empty(), "{hubs} nodes: table writes after the first node number: {later:x?}");
+        assert!(first >= 2 * hubs, "{hubs} nodes: the tables were written before the numbers");
+    }
+
+    #[test]
+    fn three_nodes_are_numbered_only_after_every_table_exists() {
+        numbers_come_last(3);
+    }
+
+    #[test]
+    fn four_nodes_are_numbered_only_after_every_table_exists() {
+        numbers_come_last(4);
     }
 
     #[test]

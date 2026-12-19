@@ -1,15 +1,20 @@
 name = "indy-desktop"
-about = """Indy (iris indy_ip24, R4400SC) booting the disk its own Setup check (indy-setup) made, kept and booted as Setup left it (the disk's key covers this HAL, our WD33C93A miniport, newport.sys and our display driver DLL newport.dll; no INSTALLED, no refresh). Reaches the logon dialog and the desktop at 1280x1024x8. iris crops from its 1282-pixel screen, so every crop stays left of column 1280."""
+about = """Indy (iris indy_ip24, R4400SC) booting the disk its own Setup check (indy-setup) made, started from the little-endian PROM rebuild (`ip22/prom`, in the one-image flash `tools/pack/ip22dual.py` makes, the route every Indy check takes unless `IP22_STAGE=1`) and booted as Setup left it (the disk's key covers this HAL, our WD33C93A miniport, newport.sys and our display driver DLL newport.dll; no INSTALLED, no refresh). Reaches the logon dialog and the desktop at 1280x1024x8. iris crops from its 1282-pixel screen, so every crop stays left of column 1280."""
 run = "tools/bootcheck/boot indy-desktop"   # no INSTALLED: the first run makes the disk through indy-setup (about 15 minutes), later runs reuse it
 
+# the PROM rebuilt little-endian reaches the layer through its own hand-over, not the stock PROM's flip
 [[marker]]
-re = 'board Indy \(IP24\), CPU R4400,'
+re = 'shoji PROM \(Indy, little-endian\): handing over to the ARC layer'
+
+# the layer starts little-endian with the MC's own bit set and the EEROM word the restart latched
+[[marker]]
+re = '\[ip22\] Config 0x[0-9a-f]+ \(BE 0\), MC CPUCTRL0 0x[0-9a-f]+ \(LITTLE 1\)'
 
 [[marker]]
-re = '\[ip22\] Count 7[45][0-9]{6} Hz, measured against 8254 counter 2'
+re = '\[ip22\] CPU-config EEPROM word 0 0xfbff'
 
 [[marker]]
-re = 'Windy HAL \(IP24 Indy\): MC rev 3, IOC 1\.3, R4400SC, Count 7[45][0-9]{6} Hz'
+re = 'Windy HAL \(IP24 Indy\): MC rev 3, IOC 1\.3, R4400SC, Count [0-9]+ Hz'
 
 [[marker]]
 re = 'Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381'

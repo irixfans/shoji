@@ -56,8 +56,9 @@ pub struct State {
     pub clock: clock::Clock,
     /// The second processor's own Count/Compare clock and IPI mask.
     pub clock_b: clock::Clock,
-    enables_b: irq::Enables,
     b_ready: bool,
+    /// The kernel has started processor 1, so a driver may connect its interrupt there.
+    b_started: bool,
     stall_scale: u32,
     /// Count ticks per second as calibrated, and the profile interval in Count ticks that the next start uses.
     count_rate: u32,
@@ -297,8 +298,8 @@ pub unsafe extern "C" fn HalInitSystem(phase: u32, loader_block: *mut c_void) ->
                 enables: irq::Enables::default(),
                 clock: clock::Clock::new(ph.cal.interval),
                 clock_b: clock::Clock::new(ph.cal.interval),
-                enables_b: irq::Enables::default(),
                 b_ready: false,
+                b_started: false,
                 stall_scale: ph.cal.stall_scale,
                 count_rate: ph.cal.rate,
                 profile_ticks: clock::profile_ticks(ph.cal.rate, clock::PROFILE_DEFAULT),
@@ -370,7 +371,7 @@ unsafe fn secondary_ready() {
     // phase 1 may have reserved the range after this processor's own initialisation
     at_high(|| install_big(s, &mut b));
     at_high(|| {
-        s.enables_b.enable_own(&mut b, 1);
+        s.enables.enable_own(&mut b, 1);
         s.clock_b = clock::Clock::arm(&mut b, s.clock.interval);
         s.b_ready = true;
     });
@@ -713,7 +714,7 @@ pub unsafe extern "C" fn HalGetInterruptVector(interface: u32, bus: u32, level: 
     match found {
         Some((v, i)) => {
             *irql = i;
-            *affinity = 1;
+            *affinity = irq::affinity(p, v, st().b_started);
             v
         }
         None => 0,
@@ -724,8 +725,10 @@ pub unsafe extern "C" fn HalGetInterruptVector(interface: u32, bus: u32, level: 
 pub unsafe extern "C" fn HalEnableSystemInterrupt(vector: u32, _irql: u8, _mode: u32) -> u8 {
     trace!("HAL: enable vector {:#x}\n", vector);
     let s = st();
+    // the kernel calls this on each processor in the interrupt's affinity: the vector goes in that processor's mask
+    let cpu = pcr().Number as u8;
     match irq::source_of_vector(&s.platform, vector) {
-        Some(src) if at_high(|| s.enables.enable(&mut Mmio, &s.platform, src)) => TRUE,
+        Some(src) if at_high(|| s.enables.enable(&mut Mmio, &s.platform, src, cpu)) => TRUE,
         _ => FALSE,
     }
 }
@@ -734,7 +737,8 @@ pub unsafe extern "C" fn HalEnableSystemInterrupt(vector: u32, _irql: u8, _mode:
 pub unsafe extern "C" fn HalDisableSystemInterrupt(vector: u32, _irql: u8) {
     let s = st();
     if let Some(src) = irq::source_of_vector(&s.platform, vector) {
-        at_high(|| s.enables.disable(&mut Mmio, &s.platform, src));
+        let cpu = pcr().Number as u8;
+        at_high(|| s.enables.disable(&mut Mmio, &s.platform, src, cpu));
     }
 }
 
@@ -821,6 +825,7 @@ pub unsafe extern "C" fn HalStartNextProcessor(loader_block: *mut c_void, state:
     *prcb.add(16) = 1;
     *(prcb.add(24) as *mut u32) = rb.address();
     rb.start(status);
+    st().b_started = true;
     say(format_args!("{}: processor 1 started\n", crate::banner::NAME));
     TRUE
 }
@@ -946,6 +951,8 @@ pub unsafe extern "C" fn HalDisplayString(s: *const u8) {
         if let Some(c) = state.screen.as_mut() {
             if !state.hal_owns_display {
                 state.hal_owns_display = true;
+                // Stays raised: the caller may be a thread another can preempt, and the driver's pushes would land in our command stream.
+                KeSwapIrql(IRQL_HIGH);
                 if !state.reset_display.is_null() {
                     let reset: unsafe extern "C" fn(u32, u32) -> u8 = core::mem::transmute(state.reset_display);
                     let (cols, rows) = c.size();

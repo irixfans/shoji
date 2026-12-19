@@ -1,6 +1,9 @@
 name = "indy-restart"
-about = """Indy (iris indy_ip24, R4400SC) behind the stock PROM, its hook and the NT ARC stage, devarc absent. `envtest.exe`, a Win32 console program that the bench INF's Run value starts through `D:\\BENCH.BAT` at each logon, on the disk indy-setup made,, sets the boot variable NTENVTEST through the kernel's system-environment calls (the Indy HAL writes the stage's NT block) and appends what it did to `D:\\ENVTEST.LOG`, which the check reads off the kept disk. The run picks Start > Shut Down > Restart, and the second boot comes back through the PROM's hook to the logon dialog and the desktop, where the program's second logon reads the variable still set. The crops are indy-desktop's: the dialog's user name field reads Administrator in both boots. No stock Microsoft file is replaced."""
+about = """Indy (iris indy_ip24, R4400SC) started from the little-endian PROM rebuild. `envtest.exe`, a Win32 console program that the bench INF's Run value starts through `D:\\BENCH.BAT` at each logon, on the disk indy-setup made,, sets the boot variable NTENVTEST through the kernel's system-environment calls (the Indy HAL writes the layer's NT block) and appends what it did to `D:\\ENVTEST.LOG`, which the check reads off the kept disk. The run picks Start > Shut Down > Restart, and the restart (`WR_ST`) starts the PROM again, which keeps RAM when the memory controller's banks and the layer's marker are still there, and the second boot comes back to the logon dialog and the desktop, where the program's second logon reads the variable still set. The crops are indy-desktop's: the dialog's user name field reads Administrator in both boots. No stock Microsoft file is replaced."""
 run = "tools/bootcheck/boot indy-restart"
+
+[[marker]]
+re = 'shoji PROM \(Indy, little-endian\): handing over to the ARC layer'
 
 # first boot: the variable is not in the seed
 [[marker]]
@@ -15,6 +18,9 @@ re = 'Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381'
 # NT's restart: the HAL's note, then the stage starts again with the NT block and not the seed
 [[marker]]
 re = 'Windy HAL: restarting, routine [23]'
+
+[[marker]]
+re = 'shoji PROM \(Indy, little-endian\): handing over to the ARC layer'
 
 [[marker]]
 re = '\[ip22\] environment restored from the NT block'

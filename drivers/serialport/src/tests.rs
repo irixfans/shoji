@@ -451,3 +451,48 @@ fn mapped_takes_32_bit_accesses_at_their_offsets() {
     assert_eq!(io.io_read(8, 4), 0x8000_0040);
     assert_eq!(io.io_read(8, 2), 0, "other widths are not register accesses");
 }
+
+/// The peer's burst lands while the reader sleeps: the deferred routine drains the whole FIFO, as fast interrupts would.
+fn burst_during_nap() {
+    if NAPS.get() == 1 {
+        FIFO.with_borrow_mut(|f| f.extend((0..=RING).map(|i| i as u8)));
+        while FIFO.with_borrow(|f| !f.is_empty()) {
+            run_dpc();
+        }
+    }
+}
+
+/// A read of `len` bytes with a one second timeout on a fresh port, and what it returned.
+fn read_with_burst(len: usize) -> (Vec<u8>, Box<PortExt>) {
+    let mut e = new_ext();
+    e.timeouts = [0, 0, 1000, 0, 0];
+    NAPS.set(0);
+    ON_NAP.set(Some(burst_during_nap));
+    let mut buf = std::vec![0u8; len];
+    let got = unsafe { read_into::<Mock>(&e, buf.as_mut_ptr(), len) };
+    ON_NAP.set(None);
+    buf.truncate(got);
+    (buf, e)
+}
+
+#[test]
+fn a_burst_longer_than_the_ring_reaches_a_pending_read() {
+    let (got, e) = read_with_burst(RING + 1);
+    let want: Vec<u8> = (0..=RING).map(|i| i as u8).collect();
+    assert_eq!(got.len(), want.len(), "the last byte of the burst was dropped");
+    assert_eq!(got, want);
+    assert_eq!(e.errors.load(Ordering::Relaxed) & 8, 0, "no overrun while a read waits");
+}
+
+#[test]
+fn a_read_gets_the_ringed_bytes_before_the_ones_that_arrive_while_it_waits() {
+    let mut e = new_ext();
+    e.timeouts = [0, 0, 100, 0, 0];
+    ring_push(&e, 1);
+    ring_push(&e, 2);
+    FIFO.with_borrow_mut(|f| f.extend([3, 4]));
+    let mut buf = [0u8; 4];
+    assert_eq!(unsafe { read_into::<Mock>(&e, buf.as_mut_ptr(), 4) }, 4);
+    assert_eq!(buf, [1, 2, 3, 4]);
+    assert_eq!(e.rd_buf.load(Ordering::Relaxed), 0, "the slot is free for the next read");
+}

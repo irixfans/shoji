@@ -46,5 +46,5 @@ mod stoptests;
 mod tests;
 
 pub use attach::{attach, bring_up, Error, Pipe};
-pub use cmd_core::Stall;
+pub use cmd_core::{Stall, Wait};
 pub use lanes::{Lanes, Rule};

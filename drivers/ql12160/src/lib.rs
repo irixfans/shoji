@@ -1,7 +1,7 @@
 //! ScsiPort miniport for the QLogic ISP12160 on the onboard head (PCI bus 1 behind an XBridge, bus 0 behind a PIC): two buses of 16
 //! targets, interrupt-driven, up to `MAX_OUT` commands in flight. The chip logic is `qlogic-isp`.
-//! The adapter is found by its PCI identity on bus 1, then bus 0, and mapped through the HAL's window for that bus; a
-//! firmware stage must already have given its memory BAR an address and turned on memory decode and bus mastering.
+//! ScsiPort finds the chip by its PCI identity and takes its ranges from the HAL's resource assignment; the register file is the memory range. A crash
+//! dump reuses those ranges and cannot read configuration space (`ScsiPortGetBusData` returns 0 there), so `hw_find_adapter` reads none.
 #![no_std]
 #![no_builtins]
 
@@ -11,18 +11,11 @@ use core::panic::PanicInfo;
 use core::ptr;
 
 use nt_bindings::scsiport as sp;
-use qlogic_isp::{completion, Cmd, Done, Hw, Isp, Queues, SubmitError, BUSES, ENTRY, FIRMWARE, TARGETS};
+use qlogic_isp::{
+    completion, register_window, Cmd, Done, Hw, Isp, Queues, Range, SubmitError, ACCESS_RANGES, BUSES, DEVICE_ID, ENTRY, FIRMWARE, REGS_LEN, TARGETS, VENDOR_ID,
+};
 
 const PCI_BUS: i32 = 5;
-const PCI_CONFIGURATION: u32 = 4;
-/// The onboard head is PCI bus 1 on the XBridge boards, and the HAL routes its pins by that bus number. The IO9 behind a PIC is head 0, bus 0.
-const BUSES_TRIED: [u32; 2] = [1, 0];
-const VENDOR: u16 = 0x1077;
-const DEVICE: u16 = 0x1216;
-/// Memory BAR (the register file is also behind the I/O BAR at 0x10) and its size.
-const BAR_MEMORY: usize = 0x14;
-const REGS_LEN: u32 = 0x100;
-const COMMAND_MEMORY_AND_MASTER: u16 = 0x6;
 
 /// 64 entries each way: at most three entries per command and a marker, 16 commands in flight.
 const RING: u16 = 64;
@@ -73,15 +66,18 @@ fn phys(p: sp::SCSI_PHYSICAL_ADDRESS) -> Option<u32> {
 pub unsafe extern "C" fn DriverEntry(driver: *mut c_void, registry: *mut c_void) -> i32 {
     let mut hw: sp::HW_INITIALIZATION_DATA = core::mem::zeroed();
     hw.HwInitializationDataSize = size_of::<sp::HW_INITIALIZATION_DATA>() as u32;
-    // the adapter is not behind a PCI bus ScsiPort can scan: the HAL has no resource assignment for bus 1
-    hw.AdapterInterfaceType = sp::_INTERFACE_TYPE_Internal;
+    hw.AdapterInterfaceType = sp::_INTERFACE_TYPE_PCIBus;
+    hw.VendorId = VENDOR_ID.as_ptr() as *mut c_void;
+    hw.VendorIdLength = VENDOR_ID.len() as u16;
+    hw.DeviceId = DEVICE_ID.as_ptr() as *mut c_void;
+    hw.DeviceIdLength = DEVICE_ID.len() as u16;
     hw.HwInitialize = Some(hw_initialize);
     hw.HwStartIo = Some(hw_start_io);
     hw.HwInterrupt = Some(hw_interrupt);
     hw.HwFindAdapter = Some(hw_find_adapter);
     hw.HwResetBus = Some(hw_reset_bus);
     hw.DeviceExtensionSize = size_of::<DevExt>() as u32;
-    hw.NumberOfAccessRanges = 0;
+    hw.NumberOfAccessRanges = ACCESS_RANGES;
     hw.MapBuffers = 1;
     hw.NeedPhysicalAddresses = 1;
     hw.AutoRequestSense = 1;
@@ -102,35 +98,19 @@ unsafe extern "C" fn hw_find_adapter(
 ) -> u32 {
     *again = 0;
     let c = &mut *cfg;
-    let mut found = None;
-    'scan: for bus in BUSES_TRIED {
-        for slot in 0..8u32 {
-            let mut b = [0u8; 64];
-            let n = sp::ScsiPortGetBusData(e, PCI_CONFIGURATION, bus, slot, b.as_mut_ptr().cast(), 64);
-            if n >= 64 && u16::from_le_bytes([b[0], b[1]]) == VENDOR && u16::from_le_bytes([b[2], b[3]]) == DEVICE {
-                found = Some((bus, slot, b));
-                break 'scan;
-            }
-        }
+    let mut ranges = [Range { start: 0, len: 0, memory: false }; ACCESS_RANGES as usize];
+    for (i, r) in ranges.iter_mut().enumerate().take(c.NumberOfAccessRanges as usize) {
+        let a = &*(*c.AccessRanges).as_ptr().add(i);
+        *r = Range { start: a.RangeStart.QuadPart as u64, len: a.RangeLength, memory: a.RangeInMemory != 0 };
     }
-    let Some((bus, slot, b)) = found else { return sp::SP_RETURN_NOT_FOUND };
-    let command = u16::from_le_bytes([b[4], b[5]]);
-    let bar = u32::from_le_bytes([b[BAR_MEMORY], b[BAR_MEMORY + 1], b[BAR_MEMORY + 2], b[BAR_MEMORY + 3]]) & !0xf;
-    if bar == 0 || command & COMMAND_MEMORY_AND_MASTER != COMMAND_MEMORY_AND_MASTER {
-        return sp::SP_RETURN_NOT_FOUND;
-    }
+    let Some(bar) = register_window(&ranges) else { return sp::SP_RETURN_NOT_FOUND };
     let mut pa: sp::SCSI_PHYSICAL_ADDRESS = core::mem::zeroed();
-    pa.QuadPart = i64::from(bar);
-    let regs = sp::ScsiPortGetDeviceBase(e, PCI_BUS, bus, pa, REGS_LEN, 0);
+    pa.QuadPart = bar as i64;
+    let regs = sp::ScsiPortGetDeviceBase(e, PCI_BUS, c.SystemIoBusNumber, pa, REGS_LEN, 0);
     if regs.is_null() {
         return sp::SP_RETURN_ERROR;
     }
 
-    // the HAL reads the level as pin + 1: INTA is pin = device on an XBridge and device - 1 on a PIC
-    let level = if bus == 1 { slot + 1 } else { slot };
-    c.SystemIoBusNumber = bus;
-    c.BusInterruptLevel = level;
-    c.BusInterruptVector = level;
     c.InterruptMode = sp::_KINTERRUPT_MODE_LevelSensitive;
     c.MaximumTransferLength = MAX_TRANSFER;
     c.NumberOfPhysicalBreaks = MAX_BREAKS;

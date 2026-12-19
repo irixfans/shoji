@@ -39,5 +39,13 @@ class ShipCrime(unittest.TestCase):
         self.assertTrue(gated(DLL, r"^use .*IOCTL_PROBE"))
 
 
+class SayLine(unittest.TestCase):
+    def test_the_miniport_prints_a_bench_request_whole(self):
+        # gdiscene and glscene send every count line in one request; a private 128-byte copy cut it mid-line
+        body = "\n".join(SYS[next(i for i, l in enumerate(SYS) if re.search(r"^\s*IOCTL_SAY =>", l)):][:12])
+        self.assertIn("port_core::req::say_line(", body)
+        self.assertNotIn("[0u8; 128]", body)
+
+
 if __name__ == "__main__":
     unittest.main()

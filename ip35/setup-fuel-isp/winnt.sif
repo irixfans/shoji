@@ -38,7 +38,7 @@ VRefresh = 60
 AutoConfirm = 1
 
 ; IOC3 Ethernet from $OEM$\NET\IOC3NET; no NetworkAddress, the driver reads the machine's own (HalGetEnvironmentVariable "eaddr", which the stage reads from the L1 controller;
-; the adapter does not start when that gives none). The IOC3 is on the onboard XBridge head F, PCI bus 1; ioc3net's own default is bus 0, so the answer is explicit.
+; the adapter does not start when that gives none). The IOC3 is on the onboard XBridge head F, PCI bus 1; ioc3net's own default is bus 0, so the answer's BusNumber key names it (Setup does not hand the !AutoNet keys to the INF).
 [Network]
 InstallAdapters = IOC3Adapters
 InstallProtocols = ProtocolsSection
@@ -50,6 +50,7 @@ ioc3net = IOC3NetParams, \$OEM$\NET\IOC3NET
 [IOC3NetParams]
 !AutoNetInterfaceType = 5
 !AutoNetBusNumber = 1
+BusNumber = 1
 
 [ProtocolsSection]
 TC = TCParameters

@@ -780,15 +780,14 @@ pub unsafe extern "C" fn IoFlushAdapterBuffers(_adapter: *mut c_void, _mdl: *mut
 /// pages are in it, otherwise through the request's translation entries, which also join scattered
 /// pages into one run. A run nothing reaches stops the machine rather than hand out a bad address.
 #[no_mangle]
-pub unsafe extern "C" fn IoMapTransfer(adapter: *mut c_void, mdl: *mut _MDL, base: *mut c_void, va: *mut c_void, length: *mut u32, _write: u8) -> _LARGE_INTEGER {
+pub unsafe extern "C" fn IoMapTransfer(_adapter: *mut c_void, mdl: *mut _MDL, base: *mut c_void, va: *mut c_void, length: *mut u32, _write: u8) -> _LARGE_INTEGER {
     let m = &*mdl;
     let view = dma::Mdl { start_va: m.StartVa as u32, byte_offset: m.ByteOffset, byte_count: m.ByteCount, pages: mdl_pages(mdl) };
     let reg = st().direct_map;
     trace!("HAL: map transfer va {:#x} len {} base {:#x}\n", va as usize, *length, base as usize);
     let first = token_base(base).filter(|&f| f < bridge::ATE_ENTRIES);
-    let a = adapter.cast::<dma::Adapter>();
-    let reserved = if CRASH_DUMP && !a.is_null() && (*a).magic == dma::ADAPTER_MAGIC { (*a).dump } else { (0, 0) };
-    let entries = first.map_or(0, |f| dma::entries_from(f, CRASH_DUMP.then_some(reserved)));
+    // no lock under a dump (see HalAllocateCrashDumpRegisters), and the adapter may be NULL there
+    let entries = first.map_or(0, |f| dma::entries_from(f, CRASH_DUMP.then(|| (*(&raw const REGISTERS)).dump_run_at(f))));
     let mut out: _LARGE_INTEGER = core::mem::zeroed();
     let map = if CRASH_DUMP { dma::map_crash_dump } else { dma::map };
     match map(&view, va as u32, *length, reg, first.unwrap_or(0), entries) {
@@ -1248,6 +1247,8 @@ pub unsafe extern "C" fn HalDisplayString(s: *const u8) {
         if let Some(c) = state.screen.as_mut() {
             if !state.hal_owns_display {
                 state.hal_owns_display = true;
+                // Stays raised: the caller may be a thread another can preempt, and the driver's pushes would land in our command stream.
+                KeSwapIrql(IRQL_HIGH);
                 if !state.reset_display.is_null() {
                     let reset: unsafe extern "C" fn(u32, u32) -> u8 = core::mem::transmute(state.reset_display);
                     let (cols, rows) = c.size();

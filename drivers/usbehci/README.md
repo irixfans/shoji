@@ -26,6 +26,8 @@ the boot log of `onyx350-usb` showed this driver ready first and `usbohci` then 
 companions for the length of a root port scan, so a keyboard `usbohci.sys` already bound drops off and comes back when
 its port is released; `usbohci.sys` should find it again through its connection-change poll (not run).
 
+**Class wiring.** Each of `usbohci.sys` and `usbehci.sys` makes its own port pair (`KeyboardPort0` and `KeyboardPort1`, first free). Stock `kbdclass.sys` makes one class device per port while `ConnectMultiplePorts` is 0 (its stock value; `mouclass.sys` is stock 1), and the Windows subsystem reads `KeyboardClass0`, which is `usbohci`'s port once this driver owns the devices. `oemsetup.inf` sets `Kbdclass\Parameters\ConnectMultiplePorts` to 1, so one `KeyboardClass0` serves both ports (read from the stock driver, not yet run in a guest).
+
 **Polled.** Nothing is connected to the controller's interrupt (INTC, inferred from QEMU's `nec-usb-hcd` page) and USBINTR stays 0.
 The poll is `ps2port`'s 15 ms timer. Key repeat and the lock LEDs work as in `usbohci.sys`: repeat in `usbhid`, the LEDs as
 a SET_REPORT sent by the work item.

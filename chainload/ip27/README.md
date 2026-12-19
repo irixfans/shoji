@@ -9,7 +9,8 @@ Product: Origin 200 and 2000 node boards (IP27 software platform, R10000 family)
 - `install`: save the stock sector 0 into the volume-header file `stock0`, stage the little-endian stub in the flash tail, rewrite sector 0
   with the dual-order template and cold-reset. The mode word stays big-endian, so the node comes back on the stock path.
 - `commit`: read the layer into RAM and write the saved-data record, clear mode-word bit 15 and cold-reset. The CPU comes up
-  little-endian, runs the stub from the flash and enters the layer.
+  little-endian, runs the stub from the flash and enters the layer. `commit` and `flashcommit` first clear the signature of the stock PROM's
+  parameter block at physical `0x1000`, which the reset leaves in RAM.
 - `restore`: put `stock0` back over sector 0 and cold-reset: the way back to IRIX.
 
 - `reflash`, `flashcommit`, `flashrestore`: the same three steps for a whole code-area image, for the dual-order firmware that replaces SGI's payload

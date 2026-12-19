@@ -8,7 +8,7 @@ OUT=/w/out
 mkdir -p $OUT
 export CARGO_TARGET_DIR=/w/target-nt RUSTFLAGS="-Zcross-crate-inline-threshold=always" ROOT=start
 sh $S/tools/toolchain/driver-objs.sh drivers mptest-app $OUT/mptest-build
-K32=CloseHandle,CreateFileA,CreateThread,ExitProcess,FlushFileBuffers,GetCurrentThread,GetSystemInfo,SetThreadAffinityMask,SetThreadPriority,Sleep,WaitForSingleObject,WriteFile
+K32=CloseHandle,CreateFileA,CreateThread,ExitProcess,FlushFileBuffers,GetCurrentThread,GetSystemInfo,ReadFile,SetFilePointer,SetThreadAffinityMask,SetThreadPriority,Sleep,WaitForSingleObject,WriteFile
 NT=NtQuerySystemInformation,NtQuerySystemTime
 sh $S/tools/toolchain/winimp.sh $OUT/impmp kernel32:$K32 ntdll:$NT
 cd $OUT

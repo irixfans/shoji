@@ -31,3 +31,9 @@ pub const MS: i64 = 10_000;
 pub fn share_ok(user: i64, span: i64) -> bool {
     span > 0 && user.saturating_mul(2) >= span
 }
+
+/// Whether the disk's interrupts reached processor 1: every one of the `wanted` single-sector reads, made on a thread pinned
+/// there, ends in one, so its interrupt count must pass processor 0's (which has only its clock) by at least half the reads.
+pub fn device_ok(done: u32, wanted: u32, irq: [u32; 2]) -> bool {
+    wanted > 0 && done == wanted && i64::from(irq[1]) - i64::from(irq[0]) >= i64::from(wanted / 2)
+}

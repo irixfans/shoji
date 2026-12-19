@@ -918,6 +918,8 @@ fn trim(id: &[u8]) -> &str {
 }
 
 fn boot() -> ! {
+    // Before another node is numbered and its processor released: a stale SPB still passes the park loop's signature test.
+    fw::withdraw_spb();
     let plat = PLAT.m();
     #[cfg(feature = "chain")]
     install_vectors();

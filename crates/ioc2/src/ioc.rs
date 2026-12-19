@@ -83,11 +83,24 @@ pub fn power_off<H: Io>(h: &mut H) {
 /// Z85C30 read register 0 bits.
 const RR0_RX_AVAIL: u8 = 1 << 0;
 const RR0_TX_EMPTY: u8 = 1 << 2;
+/// Read register 1 bit 0: the buffer and the shift register are both empty.
+const RR1_ALL_SENT: u8 = 1 << 0;
 
 /// Polled transmit on channel B. The PROM left it configured, so nothing is programmed here.
 pub fn scc_put<H: Io>(h: &mut H, c: u8) {
     while h.read8(SCC_B_CMD) & RR0_TX_EMPTY == 0 {}
     h.write8(SCC_B_DATA, c);
+}
+
+/// Waits until channel B has sent everything, shift register included. TX-empty only means the buffer can take
+/// another character, so power-off straight after the last `scc_put` would cut the tail.
+pub fn scc_flush<H: Io>(h: &mut H) {
+    loop {
+        h.write8(SCC_B_CMD, 1);
+        if h.read8(SCC_B_CMD) & RR1_ALL_SENT != 0 {
+            return;
+        }
+    }
 }
 
 pub fn scc_poll<H: Io>(h: &mut H) -> Option<u8> {

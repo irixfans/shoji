@@ -1,5 +1,5 @@
 name = "tezro-audio"
-about = """Boots the disk of tezro-audio-up-setup (ip35/setup-tezro-audio-up, Setup with the uniprocessor kernel and ice1724.sys installed from the first-boot command list by drivers/ice1724/unattend.inf). Not yet run: the audio markers, bounds and screen crops are carried over from the earlier Jazz-made-disk description and have not been seen on this disk. Tezro with two PICs (QEMU tezro,topology=tezro-ip53: the four-processor board, started with its four CPUs and 4 GiB; NT's uniprocessor kernel runs on one), through SGI's stock IP35 PROM 6.210, the chain loader, the stage, the HAL and the drivers of tezro-two-pic-desktop, plus ice1724.sys on the tower's onboard audio: QEMU's `sgi-dm8` in its `ac97` variant (PCI 1412:1724, revision 1, no EEPROM) at device 2 of the secondary bus of a TI PCI2050 bridge at head 0 device 2. That topology builds the card with no audio backend of its own, so the run gives QEMU a default wav audiodev. NT's mplay32 plays a two-second 48 kHz 16-bit stereo WAV from D: through winmm, ice1724.dll and ice1724.sys: a click, then 1 kHz on the left and 2 kHz on the right; the host compares the captured samples with the source. The card is on the AC'97 path (its sub-device ID is not the Revolution 7.1's 3630), so the driver plays 48 kHz only and the WAV is at that rate; the wave-in path is not checked. What the run depends on: the stage numbers the bus behind the bridge and sets its windows and command bits, and the HAL reaches it (landed, not run), and boot's PIC chain branch records the audio (a wav audiodev, the WAV and audiotool.exe on D:, tezro-audio.script). Model facts it rests on, from QEMU's sgi-dm8 and ti-pci2050 manual pages: the card's registers answer through the bridge only once the bridge's I/O decode is on, its DMA goes upstream only while the bridge's bus master bit is set, and its INTA# reaches PIC input 1 (the driver uses no interrupt). The placement behind the bridge, the sub-device ID, the codec and the byte order of the DMA words are inferred or unknown on the real Tezro, so a pass shows agreement with the model and not what hardware does. The screen crops are those of tezro-two-pic-desktop, not yet taken with this card."""
+about = """Boots the disk of tezro-audio-up-setup (ip35/setup-tezro-audio-up, Setup with the uniprocessor kernel and ice1724.sys installed from the first-boot command list by drivers/ice1724/unattend.inf). Not yet run: the audio markers and bounds are carried over from the earlier Jazz-made-disk description and have not been seen on this disk. Tezro with two PICs (QEMU tezro,topology=tezro-ip53: the four-processor board, started with its four CPUs and 4 GiB; NT's uniprocessor kernel runs on one), through SGI's stock IP35 PROM 6.210, the chain loader, the stage, the HAL and the drivers of tezro-two-pic-desktop, plus ice1724.sys on the tower's onboard audio: QEMU's `sgi-dm8` in its `ac97` variant (PCI 1412:1724, revision 1, no EEPROM) at device 2 of the secondary bus of a TI PCI2050 bridge at head 0 device 2. That topology builds the card with no audio backend of its own, so the run names a wav audiodev on it with -global sgi-dm8.audiodev=snd0. NT's mplay32 plays a two-second 48 kHz 16-bit stereo WAV from D: through winmm, ice1724.dll and ice1724.sys: a click, then 1 kHz on the left and 2 kHz on the right; the host compares the captured samples with the source. The card is on the AC'97 path (its sub-device ID is not the Revolution 7.1's 3630), so the driver plays 48 kHz only and the WAV is at that rate; the wave-in path is not checked. What the run depends on: the stage numbers the bus behind the bridge and sets its windows and command bits, and the HAL reaches it (landed, not run), and boot's PIC chain branch records the audio (a wav audiodev, the WAV and audiotool.exe on D:, tezro-audio.script). Model facts it rests on, from QEMU's sgi-dm8 and ti-pci2050 manual pages: the card's registers answer through the bridge only once the bridge's I/O decode is on, its DMA goes upstream only while the bridge's bus master bit is set, and its INTA# reaches PIC input 1 (the driver uses no interrupt). The placement behind the bridge, the sub-device ID, the codec and the byte order of the DMA words are inferred or unknown on the real Tezro, so a pass shows agreement with the model and not what hardware does. The screen crops are those of tezro-two-pic-desktop (the same stock VGA at 640 x 480), not yet matched with this card."""
 run = "IP35PROM_PAYLOAD=.../ip35prom.payload.bin QEMU=.../qemu-system-mips64 tools/bootcheck/boot tezro-audio"
 
 [[marker]]
@@ -66,19 +66,20 @@ re = 'ioc4kbd: ready'
 # the Logon Information dialog, reached by Ctrl+Alt+Delete typed on the IOC3's PS/2 keyboard
 [[screen]]
 shot = "logon-dialog"
-crop = [208, 128, 384, 100]
-sha256 = "692e111f634c65d09756e8e62c01c075065c08d35816468c06e7484e1a9314db"
+crop = [128, 88, 384, 100]
+sha256 = "6335e6b32be23a3a4383a684867002d965cc3516e84744b2a92f2a778c016a58"
 
 # the taskbar's Start button, drawn once Enter has logged on
 [[screen]]
 shot = "desktop"
-crop = [0, 572, 58, 28]
-sha256 = "232697a25424cfe697671de9299fdcf3fed99a1cfc219acfec1abfbe691c36df"
+crop = [0, 452, 58, 28]
+sha256 = "1c52c4c0c3e44327f5daafacf1457892ed2164d3d9040bec8109c771360df930"
 
-# the Begin Logon box, up before Ctrl+Alt+Delete: boot waits for it
+# the Begin Logon box's prompt text at the box's first position, up before Ctrl+Alt+Delete: boot waits for it. NT moves the box after a while
+# without input and the hand is animated, so the crop is the text alone
 [begin_logon]
-crop = [236, 160, 326, 120]
-sha256 = "ade5cf00b09a91860c14dadae0c317e16b86ff715ce7bb2289f8392a8ec369d2"
+crop = [257, 171, 172, 22]
+sha256 = "3dbe3b8b159e87b80c73bffe2b015bbf9bc9100cf7fb90c28a7338c0625d78cd"
 
 # the signal and what the capture must show of it. QEMU's DM8 plays the frames it reads unchanged at the programmed rate (manual page
 # sgi-dm8), so the bounds are those of octane-audio; they have not been measured on this machine

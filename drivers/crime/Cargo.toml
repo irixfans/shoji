@@ -16,3 +16,4 @@ crime = { path = "../../crates/crime", features = ["nt"] }
 gbe = { path = "../../crates/gbe" }
 nt-bindings = { path = "../../crates/nt-bindings", features = ["videoport", "kernel"] }
 nt-mem = { path = "../../crates/nt-mem" }
+port-core = { path = "../../crates/port-core" }

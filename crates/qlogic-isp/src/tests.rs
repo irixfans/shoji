@@ -251,3 +251,28 @@ fn an_asynchronous_bus_reset_is_reported_and_the_next_command_gets_a_marker() {
     isp.submit(&cmd(&[0; 6], &[])).unwrap();
     assert_eq!(isp.hw().cmds[before][0], TYPE_MARKER);
 }
+
+const fn mem(start: u64, len: u32) -> Range {
+    Range { start, len, memory: true }
+}
+
+#[test]
+fn the_register_window_comes_from_the_ranges_alone() {
+    // what ScsiPort keeps for the crash dump: the I/O BAR, then the memory BAR
+    let ranges = [Range { start: 0x1000, len: 0x100, memory: false }, mem(0x0a00_0000, 0x1000)];
+    assert_eq!(register_window(&ranges), Some(0x0a00_0000));
+}
+
+#[test]
+fn a_range_that_is_not_the_register_file_is_not_taken_for_it() {
+    assert_eq!(register_window(&[]), None, "a dump with no saved ranges");
+    assert_eq!(register_window(&[Range { start: 0x1000, len: 0x100, memory: false }]), None, "port space is not the memory BAR");
+    assert_eq!(register_window(&[mem(0x0a00_0000, 0)]), None, "ScsiPort's empty range");
+    assert_eq!(register_window(&[mem(0x0a00_0000, REGS_LEN - 1)]), None, "too short to hold the registers");
+}
+
+#[test]
+fn the_ids_scsiport_matches_on_are_the_chips_pci_ids_in_hex() {
+    let hex = |s: &[u8]| u16::from_str_radix(core::str::from_utf8(s).unwrap(), 16).unwrap();
+    assert_eq!((hex(VENDOR_ID), hex(DEVICE_ID)), (PCI_VENDOR, PCI_DEVICE));
+}

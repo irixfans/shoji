@@ -1,0 +1,7 @@
+#!/bin/bash
+# Usage: tools/bootcheck/fetch-irix-disk DIR FAMILY...   (FAMILY: indy indigo2 o2 ip30 ip27 ip35)
+# Downloads the published IRIX images the return checks boot into DIR, the directory IRIX_DISKS names, and checks their SHA-256.
+[ $# -ge 2 ] || { echo "usage: fetch-irix-disk DIR FAMILY..." >&2; exit 2; }
+. "$(dirname "$0")/irix-disk.sh"
+dir=$1; shift
+for f in "$@"; do irix_fetch "$dir" "$f" || exit; done

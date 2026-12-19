@@ -52,11 +52,13 @@ pub const MAX_REQUEST: u32 = 64;
 /// Which translation entries are handed out.
 pub struct Pool {
     used: [bool; bridge::ATE_ENTRIES as usize],
+    /// Entries reserved for the crash dump, for good.
+    kept: [bool; bridge::ATE_ENTRIES as usize],
 }
 
 impl Pool {
     pub const fn new() -> Pool {
-        Pool { used: [false; bridge::ATE_ENTRIES as usize] }
+        Pool { used: [false; bridge::ATE_ENTRIES as usize], kept: [false; bridge::ATE_ENTRIES as usize] }
     }
 
     /// The first run of `n` free entries, marked used.
@@ -174,10 +176,12 @@ fn map_with(m: &Mdl, va: u32, want: u32, direct_reg: u32, first_entry: u32, entr
     in_mdl?;
     let from_start = va.wrapping_sub(m.start_va);
     let (k0, off) = ((from_start / PAGE) as usize, from_start % PAGE);
-    let room = entries.checked_sub(k0 as u32).filter(|&r| r > 0)?;
+    // The dump's few registers are a window: each call starts at the first, not at the MDL page's own number.
+    let slot = if dump { 0 } else { k0 as u32 };
+    let room = entries.checked_sub(slot).filter(|&r| r > 0)?;
     let len = want.min(m.byte_count - (from_start - m.byte_offset)).min(room * PAGE - off);
     let pages = (off + len).div_ceil(PAGE);
-    Some(Mapped { pci: bridge::translated_pci(first_entry + k0 as u32, off), len, entries: Some((first_entry + k0 as u32, k0)), pages })
+    Some(Mapped { pci: bridge::translated_pci(first_entry + slot, off), len, entries: Some((first_entry + slot, k0)), pages })
 }
 
 /// A bus-master adapter. Slave DMA does not exist on the Origin.
@@ -192,6 +196,12 @@ pub struct Adapter {
 }
 
 impl<T: Copy> Registers<T> {
+    /// The entries kept for the dump from `first` on, as (first, count): 0 if `first` is not kept. The dump driver
+    /// passes no adapter to `IoMapTransfer`, so what bounds a dump transfer is the table, not an adapter's record.
+    pub fn dump_run_at(&self, first: u32) -> (u32, u32) {
+        (first, self.pool.kept.get(first as usize..).map_or(0, |k| k.iter().take_while(|&&x| x).count() as u32))
+    }
+
     /// Reserves up to `wanted` entries for the crash dump path, for good, and returns them as (first, count); the same run
     /// again if the adapter already has one. `None` if there is no run left or the adapter allows none.
     pub fn reserve_for_dump(&mut self, adapter: &mut Adapter, wanted: u32) -> Option<(u32, u32)> {
@@ -203,6 +213,7 @@ impl<T: Copy> Registers<T> {
             return Some((adapter.dump.0, n.min(adapter.dump.1)));
         }
         let first = self.pool.alloc(n)?;
+        self.pool.kept[first as usize..(first + n) as usize].fill(true);
         adapter.dump = (first, n);
         Some((first, n))
     }
@@ -414,15 +425,70 @@ mod tests {
     }
 
     #[test]
-    fn a_dump_transfer_longer_than_its_reservation_stops_at_the_reservation() {
+    fn a_dump_transfer_with_no_adapter_goes_through_the_registers_the_dump_reserved() {
+        // NT 4.0's dump driver passes a NULL adapter to IoMapTransfer, so the bound cannot come from the adapter
         let (mut r, mut a): (Registers<u32>, _) = (Registers::new(), adapter(16));
         assert_eq!(r.request(3, 0), Request::Granted(0));
         let (first, n) = r.reserve_for_dump(&mut a, 2).unwrap();
-        let m = mdl(0, 0x4000, &[0x10_0004, 0x10_0005, 0x10_0006, 0x10_0007]);
-        let got = map_crash_dump(&m, 0x0040_0000, 0x4000, 0, first, entries_from(first, Some((first, n)))).unwrap();
-        assert_eq!((got.len, got.pages), (0x2000, 2));
-        // a run that starts beyond the reservation has no entries at all
-        assert_eq!(map_crash_dump(&m, 0x0040_2000, 0x2000, 0, first, entries_from(first, Some((first, n)))), None);
+        let m = mdl(0, 0x2000, &[0x10_0004, 0x10_0005]);
+        let got = map_crash_dump(&m, 0x0040_0000, 0x2000, 0, first, entries_from(first, Some(r.dump_run_at(first)))).unwrap();
+        assert_eq!(got, Mapped { pci: bridge::translated_pci(first, 0), len: 0x2000, entries: Some((first, 0)), pages: n });
+    }
+
+    /// diskdump's loop: map, write, then map again from where the last transfer ended, with no adapter.
+    fn dump_walk(r: &Registers<u32>, m: &Mdl, first: u32, mut each: impl FnMut(usize, Mapped)) {
+        let (mut done, mut call) = (0, 0);
+        while done < m.byte_count {
+            let e = entries_from(first, Some(r.dump_run_at(first)));
+            let got = map_crash_dump(m, 0x0040_0000 + m.byte_offset + done, m.byte_count - done, 0, first, e).expect("a dump call fails");
+            done += got.len;
+            each(call, got);
+            call += 1;
+        }
+    }
+
+    #[test]
+    fn a_dump_transfer_longer_than_its_reservation_restarts_at_the_reserved_base_for_each_call() {
+        let (mut r, mut a): (Registers<u32>, _) = (Registers::new(), adapter(16));
+        assert_eq!(r.request(3, 0), Request::Granted(0));
+        let (first, _) = r.reserve_for_dump(&mut a, 2).unwrap();
+        let m = mdl(0, 0x8000, &[0x10_0000, 0x10_0001, 0x10_0002, 0x10_0003, 0x10_0004, 0x10_0005, 0x10_0006, 0x10_0007]);
+        let (mut calls, mut bytes) = (0, 0);
+        dump_walk(&r, &m, first, |i, c| {
+            assert_eq!((c.len, c.pages), (0x2000, 2));
+            assert_eq!((c.pci, c.entries), (bridge::translated_pci(first, 0), Some((first, 2 * i))), "call {i}");
+            calls += 1;
+            bytes += c.len;
+        });
+        assert_eq!((calls, bytes), (4, 0x8000));
+    }
+
+    #[test]
+    fn a_dump_transfer_writes_the_entries_of_the_pages_it_covers_into_the_reserved_run() {
+        let (mut r, mut a): (Registers<u32>, _) = (Registers::new(), adapter(16));
+        assert_eq!(r.request(3, 0), Request::Granted(0));
+        let (first, _) = r.reserve_for_dump(&mut a, 2).unwrap();
+        let m = mdl(0, 0x4000, &[0x10_0000, 0x10_0001, 0x10_0002, 0x10_0003]);
+        dump_walk(&r, &m, first, |i, c| {
+            if i != 1 {
+                return;
+            }
+            let (mut got, mut want) = (Recorder::new(), Recorder::new());
+            write_entries(&mut got, 8, 9, &m, &c);
+            // the second call's pages are 2 and 3 of the MDL, in the first two entries of the run
+            bridge::set_ate(&mut want, 8, first, bridge::ate(0x10_0002 << 12, 9));
+            bridge::set_ate(&mut want, 8, first + 1, bridge::ate(0x10_0003 << 12, 9));
+            assert_eq!(got.io_writes(), want.io_writes());
+        });
+    }
+
+    #[test]
+    fn a_dump_transfer_in_the_direct_map_takes_no_entries() {
+        let (mut r, mut a): (Registers<u32>, _) = (Registers::new(), adapter(16));
+        let (first, _) = r.reserve_for_dump(&mut a, 2).unwrap();
+        let m = mdl(0, 0x8000, &[0x100, 0x101, 0x102, 0x103, 0x104, 0x105, 0x106, 0x107]);
+        let got = map_crash_dump(&m, 0x0040_0000, 0x8000, 0, first, entries_from(first, Some(r.dump_run_at(first)))).unwrap();
+        assert_eq!(got, Mapped { pci: 0x8010_0000, len: 0x8000, entries: None, pages: 0 });
     }
 
     #[test]

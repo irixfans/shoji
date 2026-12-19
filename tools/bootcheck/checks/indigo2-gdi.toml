@@ -1,6 +1,9 @@
 name = "indigo2-gdi"
-about = """Not run yet. Indigo2 (iris indigo2_ip22, R4400SC, Newport) as indigo2-desktop but with our display driver DLL, newport.dll, in framebuf.dll's place, as indy-gdi-scene does on the Indy. gdiscene.exe starts at logon and draws a fixed GDI scene; the driver prints its register-access counts after each part. The scene's screen hash must be the one framebuf.dll gives and the register stores must stay under the Indy's bound; then the pointer is moved to two places and the screen saved at each. The scene and cursor hashes are indy-gdi-scene's, since the Newport board, miniport and DLL are the Indigo2's too; none has been measured on an Indigo2 (the hardware cursor's X origin in iris's Indigo2 profile is unchecked). iris crops from its 1282-pixel screen, so every crop stays left of column 1280."""
+about = """Indigo2 (iris indigo2_ip22, R4400SC, Newport) as indigo2-desktop but with our display driver DLL, newport.dll, in framebuf.dll's place, as indy-gdi-scene does on the Indy. gdiscene.exe starts at logon and draws a fixed GDI scene; the driver prints its register-access counts after each part. The scene's screen hash must be the one framebuf.dll gives and the register stores must stay under the Indy's bound; then the pointer is moved to two places and the screen saved at each. The scene and cursor hashes are indy-gdi-scene's, since the Newport board, miniport and DLL are the Indigo2's too; the check passed on the Indigo2 on 2026-12-11 and 2026-12-18 with those values unchanged, which shows iris draws the same on both machines, not what a real Indigo2 would do (the hardware cursor's X origin in iris's Indigo2 profile is unchecked). iris crops from its 1282-pixel screen, so every crop stays left of column 1280."""
 run = "IRIS=.../iris-dir tools/bootcheck/boot indigo2-gdi"
+
+[[marker]]
+re = 'shoji PROM \(Indigo2, little-endian\): handing over to the ARC layer'
 
 [[marker]]
 re = 'board Indigo2 \(IP22\), CPU R4400'

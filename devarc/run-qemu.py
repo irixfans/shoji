@@ -55,6 +55,7 @@ DEVARC_SCRIPT="STEP|STEP|..." runs after the timed events: the steps `bootcheck 
 tools/bootcheck/bootcheck), which wait for screens, send keys, type text and save screendumps. If one never finishes the
 screen is saved in SERIAL.LOG.failed.ppm.
 """
+import glob
 import hashlib
 import importlib.machinery
 import importlib.util
@@ -381,6 +382,24 @@ def prelude(conn, log, steps, mon, stage_path=None, board="ip35prom"):
             raise SystemExit(f"run-qemu: unknown prelude step {step!r}")
 
 
+def keep_failed_run(log, d):
+    """Copies a failed run's console log, register dump, stores and host load to a name of its own: the next run reuses the log's name and `d` is deleted."""
+    keep = f"{log}.failed-{time.strftime('%Y%m%dT%H%M%SZ', time.gmtime())}"
+    os.makedirs(keep, exist_ok=True)
+    for src in (log, log + ".regs", *glob.glob(f"{d}/*.raw")):
+        if os.path.exists(src):
+            shutil.copy(src, keep)
+    lines = [f"host {os.uname().nodename}", f"loadavg {open('/proc/loadavg').read().strip()}"]
+    lines += [f"{k} {os.environ[k]}" for k in ("SLURM_JOB_ID", "SLURM_JOB_NODELIST") if k in os.environ]
+    if "SLURM_JOB_ID" in os.environ:
+        try:  # every job on this node, to see what else the host was running
+            lines.append(subprocess.run(["squeue", "-h", "-w", os.uname().nodename], capture_output=True, text=True, timeout=20).stdout)
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+    pathlib.Path(keep, "host.txt").write_text("\n".join(lines) + "\n")
+    print(f"run-qemu: the failed run is kept in {keep}", file=sys.stderr)
+
+
 def ip35_cpu(machine):
     """The processor a QEMU IP35 machine takes: the IP53 products accept only the R16000, the Origin 300 and the Fuel the R14000."""
     return "R16000" if machine.split(",")[0] in ("origin350", "onyx350", "tezro") else "R14000"
@@ -486,6 +505,7 @@ def main():
             STOP_WATCH.update(log=log, pos=0, dump=os.environ["DEVARC_STOP_DUMP"], size=ram_bytes(os.environ.get("DEVARC_MEM", "128M")))
         p = subprocess.Popen(cmd, stdin=subprocess.DEVNULL)
         hosts = []
+        failed = False
         rec = videorec().start("qmp", f"{d}/qmp", log) if os.environ.get("DEVARC_VIDEO") else None
         try:
             if board in ("ip27", "ip35", "ip30"):
@@ -566,6 +586,9 @@ def main():
                 open(log + ".regs", "w").write(regs)
         except GuestStopped as stop:
             print(f"run-qemu: ended at the bug check; RAM is in {stop}", file=sys.stderr)
+        except SystemExit:
+            failed = True
+            raise
         finally:
             if rec:
                 rec.stop()  # while QEMU still answers, so the video ends on the last screen
@@ -581,6 +604,8 @@ def main():
                     pass
             p.kill()
             p.wait()
+            if failed:
+                keep_failed_run(log, d)
             if os.environ.get("DEVARC_NVRAM_KEEP") and os.environ.get("DEVARC_NVRAM"):
                 # the run's own copies of the Timekeeper stores go back, so the next run starts from what the PROM wrote
                 for name in ("nvram0", "nvram0-clock"):

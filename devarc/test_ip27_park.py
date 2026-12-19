@@ -8,6 +8,7 @@ import re
 import unittest
 
 SRC = pathlib.Path(__file__).resolve().parent / "src" / "ip27.rs"
+FW_RS = pathlib.Path(__file__).resolve().parent.parent / "crates/arcfw/src/fw.rs"
 M64 = (1 << 64) - 1
 SPB, SIG = 0x1000, 0x53435241
 BLOCKS = 0x2000  # the restart blocks, 64 bytes each, contiguous
@@ -244,6 +245,28 @@ class Park(unittest.TestCase):
         cpu = Cpu(1, hub(1, 6, 1), mem, [(200, clear), (400, rebuild)] + [(n, hal) for n in range(1000, 4000, 7)])
         self.assertEqual(cpu.run(), "released", "the processor waits for a READY the clear erased")
         self.assertEqual(ready_block(mem, blocks), [3])
+
+
+class StaleSpb(unittest.TestCase):
+    """The stock PROM's SPB is still at 0x1000 when the stage starts; its signature passes the park loop's test."""
+
+    def test_the_boot_path_withdraws_the_stale_signature_before_it_numbers_another_node(self):
+        src = SRC.read_text()
+        body = src[src.index("fn boot() -> ! {") :]
+        self.assertIn("fw::withdraw_spb();", body)
+        self.assertLess(body.index("fw::withdraw_spb();"), body.index("hub::net::bring_up"))
+        fw = FW_RS.read_text()
+        withdraw = fw[fw.index("pub fn withdraw_spb()") :]
+        self.assertIn("wr32(SPB, 0)", withdraw[: withdraw.index("\n}\n")])
+
+    def test_the_stage_publishes_the_signature_after_every_other_spb_field(self):
+        fw = FW_RS.read_text()
+        body = fw[fw.index("fn install_spb") :]
+        body = body[: body.index("\n}\n")]
+        stores = re.findall(r"wr32\(SPB(?: \+ (0x[0-9a-f]+))?,|write_volatile\(\(SPB(?: \+ (0x[0-9a-f]+))?\)", body)
+        offsets = [int(a or b or "0", 16) for a, b in stores]
+        self.assertGreater(len(offsets), 5)
+        self.assertEqual(offsets[-1], 0, f"stores in order: {[hex(o) for o in offsets]}")
 
 
 if __name__ == "__main__":

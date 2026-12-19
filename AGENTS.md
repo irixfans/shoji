@@ -11,7 +11,8 @@ Project decisions live in [the replan](docs/plans/replan.md#10-1-owner-rulings-2
 - Land on `main` directly; there are no pull requests. Rebase onto `origin/main`, run
   `tools/bootslot/bootslot tools/build -w DIR $(tools/landing-steps/landing-steps origin/main)` (`check`'s steps, minus the PROM
   differentials your change cannot reach, plus `images` for HAL, driver or crate changes; the PROM steps that run
-  take their SGI images from the test bench with no environment set), and run the boot
+  take their SGI images from the test bench with no environment set, but a boot check needs the platform's bench
+  env sourced, and the return checks need `IRIX_DISKS` from it), and run the boot
   checks your change can affect. Push as a separate command, never chained after a rebase or a check.
 - Give every `tools/build` run `-w DIR` in your own scratch directory. Without it the work
   directory goes to `$TMPDIR` or `/tmp`, a small shared tmpfs that a few 2-4 GB builds fill.
@@ -69,4 +70,4 @@ A piece of work is finished only when:
 - Fan-outs run as workflows. An agent never starts its own helper.
 - Use the cheapest model that can do the job: Haiku for inventories, READMEs and log reading;
   Sonnet for HAL, driver, QEMU and design work; Opus only after a Sonnet attempt has stalled.
-- Run long commands in the foreground. Only kill processes you started.
+- Run long commands in the foreground. Only kill processes you started. A boot you started in the background dies when your turn ends: poll it in the same turn with `tools/bootslot/jobstate CHECK --wait 540`, and report a timeout only when it exits 4.

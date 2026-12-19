@@ -24,10 +24,11 @@ DEVARC_GRAPHICS names iris's graphics board (`xz` for the Express board, which n
 and DEVARC_SERIAL_A a Unix socket path for SCC channel A (channel B is the console). DEVARC_AUDIO names a file for the frames iris's HAL2 plays (an iris with IRIS_AUDIO_DUMP). DEVARC_SHOT names a PNG: the run then has Newport (headless off, iris --ci) and the screen is
 saved there at the end. The layer needs the `newport` feature for the HAL to draw on it.
 DEVARC_CPU=r5000 runs iris's R5000 (180 MHz, Count at 90 MHz) in place of the machine's default R4400.
+DEVARC_BANKS=LIST sets the RAM banks in MiB (default 128,128: the 256 MiB every check's Setup disk sized its page file for; 128,128,128,64 is the four-bank machine, which the PROM route sees as 382 MB).
 DEVARC_POWER_OFF=1 ends the run at iris's note that the guest powered the machine off (its stdout goes to LOG.out), which
 needs the guest to ask for it, and fails when the note never comes; iris may have exited by then, so no final screenshot is taken.
 DEVARC_EEROM_WORD0=HEX sets the CPU-config EEROM's word 0 of a DEVARC_LE_FLASH run (default 0xfbff, little-endian; 0x7fff starts the one-image flash's big-endian half),
-DEVARC_NVRAM_SEED=FILE is the battery RAM's file the run starts with, and DEVARC_IRIX_DISK=FILE a disk (a CHD, copy-on-write) at SCSI id 1, where the PROM boots IRIX from.
+DEVARC_NVRAM_SEED=FILE is the battery RAM's file the run starts with, DEVARC_NVEEPROM_SEED=FILE the Indigo2's 93CS56 file (iris's nveeprom.bin), and DEVARC_IRIX_DISK=FILE a disk (a CHD, copy-on-write) at SCSI id 1, where the PROM boots IRIX from.
 DEVARC_KEEP_DISK=1 merges the disk's overlay into DEVARC_DISK once the script ends (iris's `cow commit`), so a Setup run leaves the installed disk behind.
 DEVARC_SCRIPT="STEP|STEP|..." runs after DEVARC_MON: the steps `bootcheck proof` writes (see `run_script` in
 tools/bootcheck/bootcheck), which wait for screens, send keys and text, and save the screen. The PS/2 monitor needs the iris
@@ -48,7 +49,7 @@ import threading
 import time
 
 CONFIG = """{boot}headless = {headless}
-{ci}{noaudio}banks = [128, 128, 128, 64]
+{ci}{noaudio}banks = [{banks}]
 serial_socket_b = "{sock}"
 {serial_a}serial_log = "{log}"
 {vh_disk}{extra}"""
@@ -206,7 +207,7 @@ def config_text(env, out, vh, log, sock, ci_sock):
     screen = env.get("DEVARC_SHOT") or env.get("DEVARC_VIDEO")
     flash = env.get("DEVARC_LE_FLASH")
     boot = LE_BOOT.format(flash=os.path.abspath(flash), nvram=f"{os.path.dirname(sock)}/nvram.bin") if flash else STOCK_BOOT.format(patch=f"{out}/prom-patch.txt")
-    return CONFIG.format(sock=sock, log=log, extra=extra, serial_a=serial_a, boot=boot, headless="false" if screen else "true",
+    return CONFIG.format(banks=env.get("DEVARC_BANKS", "128, 128"), sock=sock, log=log, extra=extra, serial_a=serial_a, boot=boot, headless="false" if screen else "true",
                          vh_disk="" if flash else STOCK_VH.format(vh=vh), ci=CI.format(sock=ci_sock) if screen else "", noaudio="" if audio else "no_audio = true\n")
 
 
@@ -222,6 +223,18 @@ def iris_argv(iris, cfg, env, mport):
     """iris's command line. A processor named by DEVARC_CPU (r4400 or r5000) runs at its own clock, so the stage measures that Count rate."""
     cpu = ["--cpu", env["DEVARC_CPU"]] if env.get("DEVARC_CPU") else []
     return [iris, "--config", cfg, "--machine", env.get("DEVARC_IRIS_MACHINE", "indy_ip24"), *cpu, "--monitor-port", str(mport)]
+
+
+def connect_monitor(p, mport, wait=5):
+    """The monitor socket; a refusal from an iris that has already exited (a guest that powered off) is reported as that."""
+    try:
+        return socket.create_connection(("127.0.0.1", mport), timeout=5)
+    except ConnectionRefusedError:
+        try:
+            rc = p.wait(timeout=wait)
+        except subprocess.TimeoutExpired:
+            raise ConnectionRefusedError(f"iris is running but its monitor on port {mport} refuses connections") from None
+        sys.exit(f"run-iris: iris had already exited (status {rc}) when the monitor was wanted, so the guest powered off or iris stopped before the script ran")
 
 
 def main():
@@ -240,6 +253,8 @@ def main():
             write_le_eerom(f"{d}/nvram.bin.cpu-eerom", int(os.environ.get("DEVARC_EEROM_WORD0", "0xfbff"), 16))
             if os.environ.get("DEVARC_NVRAM_SEED"):
                 shutil.copyfile(os.environ["DEVARC_NVRAM_SEED"], f"{d}/nvram.bin")
+            if os.environ.get("DEVARC_NVEEPROM_SEED"):
+                shutil.copyfile(os.environ["DEVARC_NVEEPROM_SEED"], f"{d}/nveeprom.bin")
         env = dict(os.environ)
         if audio:
             env["IRIS_AUDIO_DUMP"] = os.path.abspath(audio)
@@ -296,7 +311,7 @@ def main():
                 elif os.environ.get("DEVARC_AT") and os.environ["DEVARC_AT"].encode() in seen:
                     break
             if os.environ.get("DEVARC_MON"):
-                m = socket.create_connection(("127.0.0.1", mport), timeout=5)
+                m = connect_monitor(p, mport)
                 text = b""
                 for cmd in os.environ["DEVARC_MON"].split(";"):
                     if cmd.startswith("wait "):

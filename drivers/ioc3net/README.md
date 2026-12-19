@@ -12,7 +12,7 @@ NT_KITS=/path/to/mirror tools/toolchain/ctr $W sh /src/drivers/ioc3net/build.sh
 
 Design: the IOC3 is found by scanning the Bridge's slots through `HalGetBusData`; memory decoding and bus mastering
 are turned on, BAR0 is mapped with `NdisMMapIoSpace` (the HAL returns a pointer, address space 1) and INTA is
-registered at the Bridge pin of the card's own device number plus one (the HAL's bus level). `NdisMAllocateMapRegisters`
+registered at the bus level the IOC3's Interrupt Line byte carries (the IP35 HAL writes its Bridge pin plus one there), or the device number plus one when it carries none (the IP27 boards). `NdisMAllocateMapRegisters`
 is called once for no reason but to make NDIS create the DMA adapter that `NdisMAllocateSharedMemory` needs; the
 rings and buffers are one 352 KiB common buffer aligned to 16 KiB. Send copies into a ring buffer and completes at
 once; receive indicates from the ring buffer with the whole frame as lookahead. The interrupt handler latches and
@@ -27,6 +27,6 @@ adapter does not start and says why on the debug port. Unknown: whether the HAL 
 probe stage it returned not-found) and whether the stage's node carries a block; the one-wire read has only run against
 a software part built from Linux's `sgi_w1` and `w1_ds250x` drivers.
 
-Install: [`oemsetup.inf`](oemsetup.inf) is the script-form adapter INF the Network applet reads (Adapters, Add, Have Disk) and an unattended `[Network] InstallAdapters` names. It copies `ioc3net.sys`, makes the driver's and the adapter's services and writes `BusType` and `BusNumber` for PCI, `BusType` 5; it never writes `NetworkAddress`. Checked on the host by `crates/ndis-eth/tests/oemsetup_inf.rs`; the script has not run under NT.
+Install: [`oemsetup.inf`](oemsetup.inf) is the script-form adapter INF the Network applet reads (Adapters, Add, Have Disk) and an unattended `[Network] InstallAdapters` names. It copies `ioc3net.sys`, makes the driver's and the adapter's services and writes `BusType` and `BusNumber` for PCI, `BusType` 5; it never writes `NetworkAddress`. Setup sets no `!AutoNet` variable for the script, so an unattended answer section that is not on bus 0 names it with a `BusNumber` key (`ip35/setup-fuel`): `AddDefaultNetCardParameters` writes every key of the section after the script's own values, and NDIS takes the bus for `NdisMMapIoSpace` and `NdisMRegisterInterrupt` from that value. Checked on the host by `crates/ndis-eth/tests/oemsetup_inf.rs`; the script has not run under NT.
 
 Run: `tools/bootcheck/boot origin200-net` (a Jazz-made install with TCP/IP, see the bootcheck README) pings both ways.

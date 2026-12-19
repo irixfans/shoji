@@ -5,8 +5,8 @@ use core::hint::black_box;
 use core::ptr::{null, null_mut, read_volatile, write_volatile};
 
 use crate::perf::{record, Cpu};
-use crate::report::{phase, reference, Report};
-use crate::work::{block, run, share_ok, MS};
+use crate::report::{device, phase, reference, Report};
+use crate::work::{block, device_ok, run, share_ok, MS};
 
 type Handle = *mut c_void;
 
@@ -16,6 +16,8 @@ extern "system" {
     fn CreateFileA(name: *const u8, access: u32, share: u32, security: *mut c_void, disposition: u32, flags: u32, template: Handle) -> Handle;
     fn WriteFile(h: Handle, data: *const u8, len: u32, written: *mut u32, overlapped: *mut c_void) -> i32;
     fn FlushFileBuffers(h: Handle) -> i32;
+    fn ReadFile(h: Handle, buf: *mut u8, len: u32, read: *mut u32, overlapped: *mut c_void) -> i32;
+    fn SetFilePointer(h: Handle, low: i32, high: *mut i32, method: u32) -> u32;
     fn CloseHandle(h: Handle) -> i32;
     fn GetSystemInfo(info: *mut [u32; 9]);
     fn GetCurrentThread() -> Handle;
@@ -27,8 +29,13 @@ extern "system" {
     fn NtQuerySystemInformation(class: u32, buf: *mut u8, len: u32, ret: *mut u32) -> i32;
 }
 
+const GENERIC_READ: u32 = 0x8000_0000;
 const GENERIC_WRITE: u32 = 0x4000_0000;
+const FILE_SHARE_READ_WRITE: u32 = 3;
+const OPEN_EXISTING: u32 = 3;
 const CREATE_ALWAYS: u32 = 2;
+const FILE_FLAG_NO_BUFFERING: u32 = 0x2000_0000;
+const INVALID_HANDLE: isize = -1;
 const THREAD_PRIORITY_HIGHEST: i32 = 2;
 const SYSTEM_PROCESSOR_PERFORMANCE_INFORMATION: u32 = 8;
 const INFINITE: u32 = u32::MAX;
@@ -36,6 +43,8 @@ const INFINITE: u32 = u32::MAX;
 const SPAN: i64 = 3000 * MS;
 /// Processors the Octane has.
 const CPUS: u32 = 2;
+/// Single-sector reads of the batch file the disk phase makes, each uncached so each ends in one SCSI interrupt.
+const READS: u32 = 400;
 
 /// What a pinned thread is asked and what it answers; on the main thread's stack, read after the thread is waited for.
 #[repr(C)]
@@ -91,6 +100,34 @@ unsafe fn on_thread(job: &mut Job) -> bool {
     true
 }
 
+/// Reads the first sector of D:\BENCH.BAT `READS` times, uncached, on a thread pinned to the last processor; stores the count that succeeded.
+extern "system" fn reader(p: *mut c_void) -> u32 {
+    unsafe {
+        let done = p as *mut u32;
+        SetThreadAffinityMask(GetCurrentThread(), 1 << (CPUS - 1));
+        SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
+        // an uncached read wants a sector-aligned buffer
+        let mut raw = [0u8; 1024];
+        let buf = ((raw.as_mut_ptr() as usize + 511) & !511) as *mut u8;
+        let f = CreateFileA(b"D:\\BENCH.BAT\0".as_ptr(), GENERIC_READ, FILE_SHARE_READ_WRITE, null_mut(), OPEN_EXISTING, FILE_FLAG_NO_BUFFERING, null_mut());
+        if f as isize == INVALID_HANDLE {
+            return 0;
+        }
+        let mut n = 0;
+        while n < READS {
+            let mut got = 0u32;
+            SetFilePointer(f, 0, null_mut(), 0);
+            if ReadFile(f, buf, 512, &mut got, null_mut()) == 0 || got == 0 {
+                break;
+            }
+            n += 1;
+        }
+        CloseHandle(f);
+        write_volatile(done, n);
+    }
+    0
+}
+
 unsafe fn counters(cpus: usize) -> [Cpu; 2] {
     let mut buf = [0u8; 256];
     let mut len = 0u32;
@@ -124,6 +161,19 @@ pub unsafe extern "C" fn start() -> ! {
         let ok = made && job.pinned != 0;
         phase(&mut r, cpu, ok, job.blocks, job.sum, (user / MS) as u32, ((t1 - t0) / MS) as u32, ok && share_ok(user, t1 - t0), irq);
         reference(&mut r, cpu, run(job.blocks), job.sum);
+    }
+    if cpus >= CPUS {
+        let before = counters(cpus as usize);
+        let mut done = 0u32;
+        let h = CreateThread(null(), 0, reader, &mut done as *mut u32 as *mut c_void, 0, null_mut());
+        if !h.is_null() {
+            WaitForSingleObject(h, INFINITE);
+            CloseHandle(h);
+        }
+        let after = counters(cpus as usize);
+        let irq = [after[0].interrupts.wrapping_sub(before[0].interrupts), after[1].interrupts.wrapping_sub(before[1].interrupts)];
+        let done = read_volatile(&done);
+        device(&mut r, done, device_ok(done, READS, irq), irq);
     }
     r.text(b"MPTEST: done").line();
     let f = CreateFileA(b"D:\\MPTEST.TXT\0".as_ptr(), GENERIC_WRITE, 0, null_mut(), CREATE_ALWAYS, 0, null_mut());

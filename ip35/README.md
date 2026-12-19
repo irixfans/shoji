@@ -59,5 +59,6 @@ Each `ip35/setup-*` directory is one machine's unattended Setup: `winnt.sif`, `t
 | `setup-fuel-usb` | `setup-fuel` with the USB controller as the input | `usbohci.sys` on the Fuel's OpenHCI controller (head F device 5) in place of `ioc3kbd.sys`; the stage is built with `usb-input` |
 | `setup-tezro-usb` | `setup-tezro-up` with a NEC USB card as the input | `usbohci.sys` on the card's OpenHCI functions in place of `ioc4kbd.sys` (no `usbehci.sys`, as `setup-origin350-usb`); the stage is built with `usb-input` |
 | `setup-fuel-vpro`, `setup-tezro-vpro-up`, `setup-onyx350-vpro-up` | the same boards with a V12 | `odsy.sys`, `odsy.dll` and `odsygl.dll` as an OEM display entry on a second OEM disk (`sgiodsy.tag`) |
+| `setup-onyx350-kona-up` | `setup-onyx350-up` for an Onyx 350 with an InfiniteReality4 pipe at widget 10 | `kona.sys` and `kona.dll` as the OEM display in place of the Cirrus card's `vga.sys`; the stage is built with `kona-display` |
 
 The headless Origin 300, Origin 350, Tezro and Onyx 350 have a Cirrus CL-GD5446 card as their console. The CD's own `cirrus.sys` keeps no mode for that chip, so the stage names every PCI display `S3`, the entry that loads the CD's `vga.sys` (`stage_nodes::DISPLAY_NAME`). `tools/bootcheck/boot` holds the checks that install and boot each set.

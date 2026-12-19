@@ -841,7 +841,10 @@ unsafe fn bus_data(ty: u32, bus: u32, slot: u32, buf: *mut c_void, offset: u32, 
         if write {
             pci::config_write(&mut Mmio, &p, slot, offset, core::slice::from_raw_parts(buf as *const u8, len as usize)) as u32
         } else {
-            pci::config_read(&mut Mmio, &p, slot, offset, core::slice::from_raw_parts_mut(buf as *mut u8, len as usize)) as u32
+            let out = core::slice::from_raw_parts_mut(buf as *mut u8, len as usize);
+            let n = pci::config_read(&mut Mmio, &p, slot, offset, out);
+            s.platform.ioc3_interrupt_line(bus, slot, offset, &mut out[..n]);
+            n as u32
         }
     });
     trace!("HAL: bus data {} slot {:#x} off {} len {} -> {}\n", if write { "set" } else { "get" }, slot, offset, len, n);
@@ -1329,6 +1332,8 @@ pub unsafe extern "C" fn HalDisplayString(s: *const u8) {
         if let Some(c) = state.screen.as_mut() {
             if !state.hal_owns_display {
                 state.hal_owns_display = true;
+                // Stays raised: the caller may be a thread another can preempt, and the driver's pushes would land in our command stream.
+                KeSwapIrql(IRQL_HIGH);
                 if !state.reset_display.is_null() {
                     let reset: unsafe extern "C" fn(u32, u32) -> u8 = core::mem::transmute(state.reset_display);
                     let (cols, rows) = c.size();

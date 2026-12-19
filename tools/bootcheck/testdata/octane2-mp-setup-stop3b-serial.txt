@@ -1,0 +1,60 @@
+Microsoft (R) Windows NT (TM) Version 4.0 (Build 1381: Service Pack 1).
+Octant HAL (IP30): processor 1 started
+2 System Processors [255 MB Memory] MultiProcessor Kernel
+ioc3ser: IOC3 at bus address 10000000
+ioc3ser: loopback at 9600 bytes ok 00000100
+ioc3ser: loopback at 115200 bytes ok 00000100
+ioc3ser: received by interrupt 00000001
+ioc3ser: received by poll 00000000
+ioc3ser: COM1 is the IOC3's port B
+rad1: RAD1 on PCI bus 00000000
+rad1: RAD1 in slot 00000003
+rad1: PCI revision 000000c0
+rad1: BAR0 at bus address 10600000
+rad1: ring at bus address 80e2c000
+rad1: DMA writes arrive in native byte order
+rad1: ready
+ioc3kbd: IOC3 at bus address 10000000
+ioc3kbd: keyboard reset replies 00aafa02
+ioc3kbd: keyboard enable replies 0000fa01
+ioc3kbd: mouse reset replies 00aafa03
+ioc3kbd: mouse enable replies 0000fa01
+ioc3kbd: ready
+......
+*** STOP: 0x0000003B (0x00000000,0x00000000,0x00000000,0x00000000)
+SYSTEM_SERVICE_EXCEPTION
+Machine State at Call to Bug Check PC : 804E9568 PSR : A000FEA1
+
+AT :       0  V0 :73EA3190  V1 :ED0DF000  A0 :      3B
+A1 :       0  A2 :       0  A3 :       0  T0 :80E0E020
+T1 :       1  T2 :80535818  T3 :       1  T4 :       0
+T5 :      1D  T6 :       1  T7 :ED0DC000  T8 :ED0DF000
+T9 :       0  S0 :80535824  S1 :8055743C  S2 :       0
+S3 :ED0DEBF4  S4 :       0  S5 :73EA3190  S6 :ED0DE740
+S7 :  800000  S8 :ED0DE9F8  GP :80547A98  SP :ED0DE2D8
+RA :804E9568  LO :    CBFC  HI :       0  FSR:       0
+F0 :       0  F1 :       0  F2 :       0  F3 :       0
+F4 :2A3CBD40  F5 : 1DD8F8C  F6 :       0  F7 :       0
+F8 :       0  F9 :       0  F10:       0  F11:       0
+F12:       0  F13:       0  F14:       0  F15:       0
+F16:       0  F17:       0  F18:       0  F19:       0
+F20:       0  F21:       0  F22:       0  F23:       0
+F24:       0  F25:       0  F26:       0  F27:       0
+F28:       0  F29:       0  F30:       0  F31:       0
+
+Callee-Sp Return-Ra  Dll Base - Name
+ ED0DE2D8 804E9568 : 80450000 - ntoskrnl.exe
+ ED0DE2F8 804FECEC : 80450000 - ntoskrnl.exe
+ ED0DE318 804E9474 : 80450000 - ntoskrnl.exe
+ ED0DE338 80530340 : 80450000 - ntoskrnl.exe
+ ED0DE698 8051EA34 : 80450000 - ntoskrnl.exe
+ ED0DE978 804FA9F4 : 80450000 - ntoskrnl.exe
+ ED0DE9F8 80528444 : 80450000 - ntoskrnl.exe
+ ED0DEC50 804748FC : 80450000 - ntoskrnl.exe
+
+IRQL : 8, DPC Active : FALSE, SYSVER 0xf0000565
+Processor Id 14.53, Icache : 32768, Dcache : 32768
+
+Restart and set the recovery options in the system control panel
+or the /CRASHDEBUG system start option. If this message reappears,
+contact your system administrator or technical support group.

@@ -315,11 +315,15 @@ fn install_vector() {
     unsafe { wr32(PRIVATE_VECTOR + 4 * CPU_MHZ_ENTRY, fp(cpu_mhz as *const ())) };
 }
 
+/// Withdraw an SPB left by the stock PROM or an earlier run, so a parked processor does not follow it until `install` publishes ours.
+pub fn withdraw_spb() {
+    unsafe { wr32(SPB, 0) };
+}
+
 /// The restart-block address of the first CPU, for the SPB.
 fn install_spb(ge_vector: u32, utlb_vector: u32) {
     let first = RESTART.m().addr(0);
     unsafe {
-        wr32(SPB, 0x5343_5241); // "ARCS" in little-endian memory
         wr32(SPB + 0x04, 0x48);
         core::ptr::write_volatile((SPB + 0x08) as *mut u16, 1); // Version
         core::ptr::write_volatile((SPB + 0x0a) as *mut u16, 10); // Revision: SGI's, which setupldr accepts
@@ -332,6 +336,8 @@ fn install_spb(ge_vector: u32, utlb_vector: u32) {
         wr32(SPB + 0x24, PRIVATE_ENTRIES * 4);
         wr32(SPB + 0x28, PRIVATE_VECTOR);
         wr32(SPB + 0x2c, 0); // AdapterCount
+        // last: a parked processor follows the SPB once it sees the signature
+        wr32(SPB, 0x5343_5241); // "ARCS" in little-endian memory
     }
 }
 

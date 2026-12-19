@@ -1,5 +1,6 @@
 //! The Indy's os_type check, for both halves of the one-image flash (docs/designs/os-type.md): the logic comes first, for host tests, the board after `---- the board`.
-//! The big-endian half runs it from the hook in `ip22/prom/hook`, the little-endian half from `le.rs`. The Indigo2's EEPROM table is not covered.
+//! The big-endian half runs it from the hook in `ip22/prom/hook`, the little-endian half from `le.rs`. The Indy keeps the table in battery RAM, the Indigo2
+//! in the HPC3's 93CS56 (`Settings`); the byte order is in the CPU board's EEROM on the MC on both.
 #![allow(dead_code)]
 
 /// The os_type byte in the 256-byte settings table: `0` is irix, `1` is nt, anything else reads as irix. The table lists
@@ -63,14 +64,14 @@ pub fn store<P: Platform>(p: &mut P, os: OsType) -> Result<(), Error> {
     if !table_valid(p) {
         return Err(Error::Table);
     }
-    p.nvram_write(OS_TYPE_AT, os.byte());
+    p.nvram_write(OS_TYPE_AT, os.byte())?;
     let sum = checksum(p);
-    p.nvram_write(0, sum);
+    p.nvram_write(0, sum)?;
     if p.nvram(OS_TYPE_AT) == os.byte() && table_valid(p) { Ok(()) } else { Err(Error::Verify) }
 }
 
-// The CPU-board EEPROM on the MC's EEROM register, in the view a big-endian CPU reaches (`0xbfa00034`).
-// Pins and opcodes: established (stock routines `0x0a83c`, `0x0a864`, `0x0a89c`; chips platforms/ip22/reset-byte-order.md section 2).
+// A 93CS56 on a register of the MC (the CPU board's EEROM, read through `0xbfa00034` by a big-endian CPU) or of the HPC3 (the Indigo2's settings, `0xbfbb0008`): the
+// two registers have one pin layout. Pins and opcodes: established (stock routines `0x0a83c`, `0x0a864`, `0x0a89c`; chips platforms/ip22/reset-byte-order.md section 2).
 const CS: u32 = 0x02;
 const SCK: u32 = 0x04;
 const SO: u32 = 0x08;
@@ -83,6 +84,28 @@ const EWDS: u16 = 0x8000;
 /// The stock write wait has none; the chips page puts the worst write at about 10 ms (established), so five times that.
 const WRITE_TIMEOUT_US: u32 = 50_000;
 const POLL_US: u32 = 10;
+
+/// The pins of one 93CS56 and a clock to pace them.
+pub trait Pins {
+    fn pins(&mut self) -> u32;
+    fn set_pins(&mut self, value: u32);
+    fn delay_us(&mut self, us: u32);
+}
+
+/// The CPU board's EEROM, through the platform's MC register.
+pub struct Cpu<'a, P>(pub &'a mut P);
+
+impl<P: Platform> Pins for Cpu<'_, P> {
+    fn pins(&mut self) -> u32 {
+        self.0.eerom()
+    }
+    fn set_pins(&mut self, value: u32) {
+        self.0.set_eerom(value)
+    }
+    fn delay_us(&mut self, us: u32) {
+        self.0.delay_us(us)
+    }
+}
 
 /// Word 0 holds the byte order: bit 15 is the MC's (1 = little) and bit 10 the R4000's EndBit (1 = big), and they must agree.
 const WORD0_LITTLE: u16 = 0x8000;
@@ -109,19 +132,19 @@ pub const fn with_order(word0: u16, little: bool) -> u16 {
     if little { (word0 | WORD0_LITTLE) & !WORD0_BIG } else { (word0 & !WORD0_LITTLE) | WORD0_BIG }
 }
 
-fn put<P: Platform>(p: &mut P, v: u32) {
-    p.set_eerom(v);
+fn put<R: Pins>(p: &mut R, v: u32) {
+    p.set_pins(v);
     p.delay_us(1);
 }
 
-fn select<P: Platform>(p: &mut P) {
+fn select<R: Pins>(p: &mut R) {
     put(p, 0);
     put(p, CS);
     put(p, CS | SCK);
 }
 
-fn deselect<P: Platform>(p: &mut P) {
-    let mut v = p.eerom();
+fn deselect<R: Pins>(p: &mut R) {
+    let mut v = p.pins();
     v &= !SCK;
     put(p, v);
     v &= !CS;
@@ -131,8 +154,8 @@ fn deselect<P: Platform>(p: &mut P) {
 }
 
 /// The top `bits` of `word`, most significant first, each on a rising clock edge.
-fn shift_out<P: Platform>(p: &mut P, bits: u32, word: u16) {
-    let mut v = p.eerom();
+fn shift_out<R: Pins>(p: &mut R, bits: u32, word: u16) {
+    let mut v = p.pins();
     for i in 0..bits {
         v = if word & (0x8000 >> i) != 0 { v | SO } else { v & !SO };
         put(p, v);
@@ -142,32 +165,32 @@ fn shift_out<P: Platform>(p: &mut P, bits: u32, word: u16) {
     put(p, v & !SO);
 }
 
-fn command<P: Platform>(p: &mut P, op: u16, word: u32) {
+fn command<R: Pins>(p: &mut R, op: u16, word: u32) {
     shift_out(p, COMMAND_BITS, op | (word << 5) as u16);
 }
 
-pub fn eeprom_read<P: Platform>(p: &mut P, word: u32) -> u16 {
+pub fn eeprom_read<R: Pins>(p: &mut R, word: u32) -> u16 {
     select(p);
     command(p, READ, word);
     let mut v = 0u16;
     for _ in 0..16 {
-        let reg = p.eerom();
+        let reg = p.pins();
         put(p, reg & !SCK);
         put(p, reg | SCK);
-        v = v << 1 | (p.eerom() & SI != 0) as u16;
+        v = v << 1 | (p.pins() & SI != 0) as u16;
     }
     deselect(p);
     v
 }
 
-fn bare<P: Platform>(p: &mut P, op: u16) {
+fn bare<R: Pins>(p: &mut R, op: u16) {
     select(p);
     command(p, op, 0);
     deselect(p);
 }
 
 /// Writes one word and waits, with a timeout, for the part to say it is done. Writing is enabled only for the write.
-pub fn eeprom_write<P: Platform>(p: &mut P, word: u32, value: u16) -> Result<(), Error> {
+pub fn eeprom_write<R: Pins>(p: &mut R, word: u32, value: u16) -> Result<(), Error> {
     bare(p, EWEN);
     select(p);
     command(p, WRITE, word);
@@ -176,7 +199,7 @@ pub fn eeprom_write<P: Platform>(p: &mut P, word: u32, value: u16) -> Result<(),
     select(p);
     let mut waited = 0;
     let done = loop {
-        if p.eerom() & SI != 0 {
+        if p.pins() & SI != 0 {
             break true;
         }
         if waited >= WRITE_TIMEOUT_US {
@@ -192,9 +215,43 @@ pub fn eeprom_write<P: Platform>(p: &mut P, word: u32, value: u16) -> Result<(),
 
 /// Sets both byte-order bits of word 0 and reads them back; the next restart that reloads the EEPROM starts in that order.
 pub fn set_order<P: Platform>(p: &mut P, little: bool) -> Result<(), Error> {
-    let want = with_order(eeprom_read(p, 0), little);
-    eeprom_write(p, 0, want)?;
-    if eeprom_read(p, 0) == want { Ok(()) } else { Err(Error::Verify) }
+    let want = with_order(eeprom_read(&mut Cpu(p), 0), little);
+    eeprom_write(&mut Cpu(p), 0, want)?;
+    if eeprom_read(&mut Cpu(p), 0) == want { Ok(()) } else { Err(Error::Verify) }
+}
+
+/// The Indigo2's settings table: the HPC3's 93CS56, 128 words with the high byte of each first (chips platforms/ip22/prom-environment.md, established). It is read and
+/// written a word at a time, and the word last read is kept so a pass over the table reads each word once.
+pub struct Settings {
+    word: Option<(u32, u16)>,
+}
+
+impl Settings {
+    pub const fn new() -> Settings {
+        Settings { word: None }
+    }
+
+    pub fn byte<R: Pins>(&mut self, r: &mut R, index: u32) -> u8 {
+        let n = index >> 1;
+        let w = match self.word {
+            Some((m, w)) if m == n => w,
+            _ => {
+                let w = eeprom_read(r, n);
+                self.word = Some((n, w));
+                w
+            }
+        };
+        (w >> (8 - 8 * (index & 1))) as u8
+    }
+
+    /// Replaces one byte of its word, which is written only when it changes.
+    pub fn write_byte<R: Pins>(&mut self, r: &mut R, index: u32, value: u8) -> Result<(), Error> {
+        let n = index >> 1;
+        self.word = None;
+        let old = eeprom_read(r, n);
+        let new = if index & 1 == 0 { old & 0x00ff | u16::from(value) << 8 } else { old & 0xff00 | u16::from(value) };
+        if new == old { Ok(()) } else { eeprom_write(r, n, new) }
+    }
 }
 
 // MC CPUCTRL0 (established, MC specification 5.1): SIN resets the machine, WR_ST restarts the R4000 as a new reset sequence, LITTLE is the MC's byte order.
@@ -289,7 +346,7 @@ impl Dir {
 pub trait Platform {
     /// A byte of the settings table (DS1386 battery RAM).
     fn nvram(&mut self, index: u32) -> u8;
-    fn nvram_write(&mut self, index: u32, value: u8);
+    fn nvram_write(&mut self, index: u32, value: u8) -> Result<(), Error>;
     /// The MC's EEROM register and a store to it.
     fn eerom(&mut self) -> u32;
     fn set_eerom(&mut self, value: u32);
@@ -311,7 +368,7 @@ pub fn check<P: Platform>(p: &mut P) -> Action {
     if (want == OsType::Irix) == big {
         return Action::Run;
     }
-    let w0 = eeprom_read(p, 0);
+    let w0 = eeprom_read(&mut Cpu(p), 0);
     decide(want, big, order(w0))
 }
 
@@ -333,10 +390,10 @@ pub fn early_check<P: Platform>(p: &mut P) {
     }
 }
 
-// ---- the board: Indy
+// ---- the board: Indy and Indigo2
 
-/// The Indy as the PROM's two halves reach it. The MC's registers are 64 bits wide: a big-endian CPU reaches the odd word of one, a
-/// little-endian CPU the even word. Not built for the host tests.
+/// The two boards as the PROM's halves reach them. The MC's registers are 64 bits wide: a big-endian CPU reaches the odd word of one, a
+/// little-endian CPU the even word. The HPC3's EEPROM register is one word, the same to both. Not built for the host tests.
 #[cfg(not(test))]
 pub mod board {
     use super::*;
@@ -348,21 +405,58 @@ pub mod board {
     const EEROM: u32 = MC + 0x30 + VIEW;
     /// DS1386 battery RAM: one byte per 32-bit word, in the low byte (the stock reader `0x110b0`).
     const NVRAM: u32 = 0xbfbe_0100;
+    /// The HPC3's EEPROM register, which the Indigo2's settings hang on (chips platforms/ip22/prom-environment.md).
+    const HPC3_EEPROM: u32 = 0xbfbb_0008;
+    /// The IOC's system ID byte, in the byte lane of the CPU's order; bit 0 is set on an Indigo2.
+    const SYSID: u32 = 0xbfbd_9858 + if cfg!(target_endian = "big") { 3 } else { 0 };
 
     /// How a half writes to the console.
     pub trait Console {
         fn say(&mut self, text: &'static [u8]);
     }
 
-    pub struct Indy<C: Console>(pub C);
+    pub fn indigo2() -> bool {
+        unsafe { read_volatile(SYSID as *const u8) & 1 != 0 }
+    }
 
-    impl<C: Console> Platform for Indy<C> {
+    pub struct Ip22<C: Console> {
+        console: C,
+        settings: Option<Settings>,
+    }
+
+    impl<C: Console> Ip22<C> {
+        pub fn new(console: C, indigo2: bool) -> Self {
+            Ip22 { console, settings: if indigo2 { Some(Settings::new()) } else { None } }
+        }
+    }
+
+    struct Hpc3;
+
+    impl Pins for Hpc3 {
+        fn pins(&mut self) -> u32 {
+            unsafe { read_volatile(HPC3_EEPROM as *const u32) }
+        }
+        fn set_pins(&mut self, value: u32) {
+            unsafe { write_volatile(HPC3_EEPROM as *mut u32, value) }
+        }
+        fn delay_us(&mut self, us: u32) {
+            delay_us(us)
+        }
+    }
+
+    impl<C: Console> Platform for Ip22<C> {
         fn nvram(&mut self, index: u32) -> u8 {
-            unsafe { read_volatile((NVRAM + 4 * index) as *const u32) as u8 }
+            match &mut self.settings {
+                Some(s) => s.byte(&mut Hpc3, index),
+                None => unsafe { read_volatile((NVRAM + 4 * index) as *const u32) as u8 },
+            }
         }
         /// software expectation: a word store, as Linux's DS1286 driver writes the same part's registers.
-        fn nvram_write(&mut self, index: u32, value: u8) {
-            unsafe { write_volatile((NVRAM + 4 * index) as *mut u32, u32::from(value)) }
+        fn nvram_write(&mut self, index: u32, value: u8) -> Result<(), Error> {
+            match &mut self.settings {
+                Some(s) => s.write_byte(&mut Hpc3, index, value),
+                None => Ok(unsafe { write_volatile((NVRAM + 4 * index) as *mut u32, u32::from(value)) }),
+            }
         }
         fn eerom(&mut self) -> u32 {
             unsafe { read_volatile(EEROM as *const u32) }
@@ -370,10 +464,8 @@ pub mod board {
         fn set_eerom(&mut self, value: u32) {
             unsafe { write_volatile(EEROM as *mut u32, value) }
         }
-        /// Count runs at half the CPU clock; 150 ticks a microsecond waits at least that long on any CPU up to 300 MHz.
         fn delay_us(&mut self, us: u32) {
-            let t0 = count();
-            while count().wrapping_sub(t0) < us * 150 {}
+            delay_us(us)
         }
         fn running_big(&self) -> bool {
             let v: u32;
@@ -381,12 +473,18 @@ pub mod board {
             v & 0x8000 != 0
         }
         fn say(&mut self, text: &'static [u8]) {
-            self.0.say(text)
+            self.console.say(text)
         }
         fn restart(&mut self, little: bool) {
             unsafe { write_volatile(CPUCTRL0 as *mut u32, restart_value(read_volatile(CPUCTRL0 as *const u32), little)) };
             loop {}
         }
+    }
+
+    /// Count runs at half the CPU clock; 150 ticks a microsecond waits at least that long on any CPU up to 300 MHz.
+    fn delay_us(us: u32) {
+        let t0 = count();
+        while count().wrapping_sub(t0) < us * 150 {}
     }
 
     fn count() -> u32 {
@@ -419,6 +517,9 @@ mod tests {
         dead: bool,
         writes: u32,
         ewds: u32,
+        /// The words written, in order, and how many reads ran to the end.
+        written: Vec<usize>,
+        reads: u32,
     }
 
     impl Chip {
@@ -429,7 +530,7 @@ mod tests {
             }
             // the big bit set, the little bit clear, the GIO width bit off and a few others on
             words[0] = 0x44a5;
-            Chip { words, we: false, cs: false, sck: false, count: 0, cmd: 0, data: 0, busy_until: None, time: 0, hung: false, dead: false, writes: 0, ewds: 0 }
+            Chip { words, we: false, cs: false, sck: false, count: 0, cmd: 0, data: 0, busy_until: None, time: 0, hung: false, dead: false, writes: 0, ewds: 0, written: Vec::new(), reads: 0 }
         }
         fn pins(&mut self, v: u32) {
             let (cs, sck, di) = (v & CS != 0, v & SCK != 0, v & SO != 0);
@@ -473,11 +574,14 @@ mod tests {
                     }
                     other => panic!("sub-command {other} was not expected"),
                 }
+            } else if self.count == COMMAND_BITS + 16 && op == 0b110 {
+                self.reads += 1;
             } else if self.count == COMMAND_BITS + 16 && op == 0b101 && self.we {
                 if !self.dead {
                     self.words[addr] = self.data;
                 }
                 self.writes += 1;
+                self.written.push(addr);
                 self.busy_until = Some(if self.hung { u64::MAX } else { self.time + 8_000 });
             }
         }
@@ -508,6 +612,30 @@ mod tests {
         said: Vec<&'static [u8]>,
         /// Table writes that do not stick.
         stuck: bool,
+        /// The Indigo2's settings: the table is the HPC3's part and `table` is not used.
+        hpc: Option<Hpc>,
+    }
+
+    /// The HPC3's EEPROM register and the part behind it, as the Indigo2's table is reached.
+    struct Hpc {
+        chip: Chip,
+        reg: u32,
+        settings: Settings,
+    }
+
+    struct HpcPins<'a>(&'a mut Chip, &'a mut u32);
+
+    impl Pins for HpcPins<'_> {
+        fn pins(&mut self) -> u32 {
+            *self.1 & !SI | if self.0.si() { SI } else { 0 }
+        }
+        fn set_pins(&mut self, value: u32) {
+            *self.1 = value;
+            self.0.pins(value);
+        }
+        fn delay_us(&mut self, us: u32) {
+            self.0.time += u64::from(us);
+        }
     }
 
     fn sum_of(table: &[u8; 256]) -> u8 {
@@ -530,7 +658,24 @@ mod tests {
             table[1] = 8;
             table[OS_TYPE_AT as usize..250].fill(0);
             table[0] = sum_of(&table);
-            Board { table, log: Vec::new(), chip: Chip::new(), reg: 0, eerom_ops: 0, big: true, restarts: 0, last_little: None, said: Vec::new(), stuck: false }
+            Board { table, log: Vec::new(), chip: Chip::new(), reg: 0, eerom_ops: 0, big: true, restarts: 0, last_little: None, said: Vec::new(), stuck: false, hpc: None }
+        }
+        /// The table moved into an Indigo2's 93CS56.
+        fn on_hpc(mut self) -> Board {
+            let mut chip = Chip::new();
+            for (w, pair) in chip.words.iter_mut().zip(self.table.chunks(2)) {
+                *w = u16::from(pair[0]) << 8 | u16::from(pair[1]);
+            }
+            self.hpc = Some(Hpc { chip, reg: 0, settings: Settings::new() });
+            self
+        }
+        /// The Indigo2's table as its words hold it.
+        fn settings_table(&self) -> [u8; 256] {
+            let mut t = [0u8; 256];
+            for (pair, w) in t.chunks_mut(2).zip(&self.hpc.as_ref().unwrap().chip.words) {
+                pair.copy_from_slice(&w.to_be_bytes());
+            }
+            t
         }
         fn want(&mut self, os: u8) {
             self.table[OS_TYPE_AT as usize] = os;
@@ -540,13 +685,20 @@ mod tests {
 
     impl Platform for Board {
         fn nvram(&mut self, i: u32) -> u8 {
+            if let Some(Hpc { chip, reg, settings }) = &mut self.hpc {
+                return settings.byte(&mut HpcPins(chip, reg), i);
+            }
             self.table[i as usize]
         }
-        fn nvram_write(&mut self, i: u32, v: u8) {
+        fn nvram_write(&mut self, i: u32, v: u8) -> Result<(), Error> {
+            if let Some(Hpc { chip, reg, settings }) = &mut self.hpc {
+                return settings.write_byte(&mut HpcPins(chip, reg), i, v);
+            }
             self.log.push((i, v));
             if !self.stuck {
                 self.table[i as usize] = v;
             }
+            Ok(())
         }
         fn eerom(&mut self) -> u32 {
             self.eerom_ops += 1;
@@ -650,7 +802,7 @@ mod tests {
         let mut b = Board::new();
         for n in 0..128 {
             let want = b.chip.words[n as usize];
-            assert_eq!(eeprom_read(&mut b, n), want, "word {n}");
+            assert_eq!(eeprom_read(&mut Cpu(&mut b), n), want, "word {n}");
         }
     }
 
@@ -812,6 +964,80 @@ mod tests {
         early_check(&mut b);
         assert_eq!((b.restarts, b.chip.writes), (0, 0));
         assert_eq!(b.said, [MIXED_IRIX]);
+    }
+
+    #[test]
+    fn the_indigo2s_table_reads_a_word_at_a_time_high_byte_first() {
+        let mut b = Board::new().on_hpc();
+        let t = b.table;
+        for i in 0..256u32 {
+            assert_eq!(b.nvram(i), t[i as usize], "byte {i}");
+        }
+        assert_eq!(b.hpc.as_ref().unwrap().chip.reads, 128, "each word once for a pass over the table");
+        assert!(table_valid(&mut b));
+        assert_eq!(stored(&mut b), OsType::Irix);
+    }
+
+    #[test]
+    fn the_indigo2s_store_writes_the_byte_then_the_checksum_and_changes_nothing_else() {
+        let mut b = Board::new().on_hpc();
+        let before = b.settings_table();
+        store(&mut b, OsType::Nt).unwrap();
+        let h = b.hpc.as_ref().unwrap();
+        assert_eq!(h.chip.written, [OS_TYPE_AT as usize / 2, 0], "the byte's word, then the checksum's");
+        assert_eq!((h.chip.ewds, h.chip.we), (2, false), "writing is disabled again after each word");
+        let after = b.settings_table();
+        let changed: Vec<usize> = (0..256).filter(|&i| after[i] != before[i]).collect();
+        assert_eq!(changed, [0, OS_TYPE_AT as usize]);
+        assert_eq!(stored(&mut b), OsType::Nt);
+        store(&mut b, OsType::Irix).unwrap();
+        assert_eq!(b.settings_table(), before);
+    }
+
+    #[test]
+    fn the_indigo2s_store_leaves_an_invalid_table_and_a_dead_part_alone() {
+        let mut b = Board::new();
+        b.table[0] ^= 0xff;
+        let mut b = b.on_hpc();
+        assert_eq!(store(&mut b, OsType::Nt), Err(Error::Table));
+        assert_eq!(b.hpc.as_ref().unwrap().chip.writes, 0);
+        let mut b = Board::new().on_hpc();
+        b.hpc.as_mut().unwrap().chip.dead = true;
+        assert_eq!(store(&mut b, OsType::Nt), Err(Error::Verify));
+        let mut b = Board::new().on_hpc();
+        b.hpc.as_mut().unwrap().chip.hung = true;
+        assert_eq!(store(&mut b, OsType::Nt), Err(Error::Timeout));
+        assert!(!b.hpc.as_ref().unwrap().chip.we);
+    }
+
+    #[test]
+    fn a_byte_already_in_the_table_is_not_written_again() {
+        let mut b = Board::new().on_hpc();
+        store(&mut b, OsType::Irix).unwrap();
+        assert_eq!(b.hpc.as_ref().unwrap().chip.writes, 0);
+    }
+
+    #[test]
+    fn nt_on_an_indigo2_started_big_endian_flips_the_cpu_boards_eerom_and_restarts() {
+        let mut b = Board::new();
+        b.want(1);
+        let mut b = b.on_hpc();
+        early_check(&mut b);
+        assert_eq!((b.restarts, b.chip.writes, b.last_little), (1, 1, Some(true)));
+        assert_eq!(b.said, [SWITCHING_NT]);
+        assert_eq!(order(b.chip.words[0]), Order::Little);
+        assert_eq!(b.hpc.as_ref().unwrap().chip.writes, 0, "the settings are only read");
+    }
+
+    #[test]
+    fn irix_on_an_indigo2_started_little_endian_flips_back() {
+        let mut b = Board::new().on_hpc();
+        b.chip.words[0] = 0xfbff;
+        b.big = false;
+        early_check(&mut b);
+        assert_eq!((b.restarts, b.last_little), (1, Some(false)));
+        assert_eq!(b.said, [SWITCHING_IRIX]);
+        assert_eq!(b.chip.words[0], 0x7fff);
     }
 
     #[test]

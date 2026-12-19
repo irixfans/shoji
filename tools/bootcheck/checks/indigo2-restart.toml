@@ -1,6 +1,9 @@
 name = "indigo2-restart"
-about = """Indigo2 (iris indigo2_ip22, R4400SC, Newport) as indy-restart, on the disk indigo2-setup made. `envtest.exe`, a Win32 console program that the bench INF's Run value starts through `D:\\BENCH.BAT` at each logon, sets the boot variable NTENVTEST through the kernel's system-environment calls (the HAL writes the stage's NT block) and appends what it did to `D:\\ENVTEST.LOG`, which the check reads off the kept disk. The run picks Start > Shut Down > Restart, and the second boot comes back through the PROM's hook to the logon dialog and the desktop, where the program's second logon reads the variable still set. `indigo2-setup`'s own two restarts already go through the same HAL and PROM hook on iris's Indigo2; what this adds is the variable surviving the restart. The check passed on 2026-12-12, with the crops of indigo2-desktop, which are the Indy's. No stock Microsoft file is replaced."""
+about = """Indigo2 (iris indigo2_ip22, R4400SC, Newport) as indy-restart, on the disk indigo2-setup made. `envtest.exe`, a Win32 console program that the bench INF's Run value starts through `D:\\BENCH.BAT` at each logon, sets the boot variable NTENVTEST through the kernel's system-environment calls (the HAL writes the layer's NT block) and appends what it did to `D:\\ENVTEST.LOG`, which the check reads off the kept disk. The run picks Start > Shut Down > Restart, and the restart (`WR_ST`) starts the little-endian PROM again, and the second boot comes back to the logon dialog and the desktop, where the program's second logon reads the variable still set. `indigo2-setup`'s own two restarts already go through the same HAL on iris's Indigo2; what this adds is the variable surviving the restart. The check passed on 2026-12-12, with the crops of indigo2-desktop, which are the Indy's. No stock Microsoft file is replaced."""
 run = "IRIS=.../iris-dir tools/bootcheck/boot indigo2-restart"
+
+[[marker]]
+re = 'shoji PROM \(Indigo2, little-endian\): handing over to the ARC layer'
 
 # first boot: the variable is not in the seed
 [[marker]]
@@ -15,6 +18,9 @@ re = 'Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381'
 # NT's restart: the HAL's note, then the stage starts again with the NT block and not the seed
 [[marker]]
 re = 'Windy HAL: restarting, routine [23]'
+
+[[marker]]
+re = 'shoji PROM \(Indigo2, little-endian\): handing over to the ARC layer'
 
 [[marker]]
 re = '\[ip22\] environment restored from the NT block'

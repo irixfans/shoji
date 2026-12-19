@@ -47,9 +47,9 @@ chain = ["dep:chainload"]
 irix = ["chain", "dep:nodeflash"]
 # The Origin 2000 (BaseIO board behind a Crossbow) instead of the Origin 200.
 origin2000 = []
-# With ip27 and origin2000: an InfiniteReality pipe on the Crossbow is the NT display, in a display controller node for kona.sys. Without it the pipe is found and
-# left unclaimed, and a VGA fixture is the display.
-kona-display = []
+# With ip27 and origin2000, or ip35 and pic (the Onyx 350's widget 10): an InfiniteReality pipe is the NT display, in a display controller node for kona.sys.
+# Without it the pipe is found and left unclaimed, and a VGA fixture is the display.
+kona-display = ["dep:shadow-refresh"]
 # With o2, ip27 or ip22: the disk is the MBR image the emulator put in RAM, not a controller the stage drives.
 ramdisk = []
 # With ip35: a parked processor waits 8 s of Count time (315 MHz) before it marks its restart block ready, to reproduce NT's call finding no processor parked.

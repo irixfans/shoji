@@ -46,15 +46,15 @@ re = 'Sindows HAL \(IP35\)'
 [[marker]]
 re = '1 System Processor \['
 
-[[marker]]
-re = 'ioc4kbd: ready'
-
-# ice1724.sys found the card behind the bridge on the installed system's boot
+# ice1724.sys found the card behind the bridge on the installed system's boot, before the keyboard driver
 [[marker]]
 re = 'ice1724: ICE1724 on PCI bus [0-9a-f]{8}'
 
 [[marker]]
 re = 'ice1724: ready'
+
+[[marker]]
+re = 'ioc4kbd: ready'
 
 # the taskbar's Start button, drawn once the shell is up
 [[screen]]

@@ -4,12 +4,17 @@ Signature = "$Windows NT$"
 
 [DefaultInstall]
 CopyFiles = Ehci.Files
+AddReg = Ehci.ClassPorts
 
 [DefaultInstall.Services]
 AddService = usbehci, 0x00000002, Ehci.Service
 
 [DestinationDirs]
 Ehci.Files = 12
+
+; Stock Kbdclass makes one class device per port driver, and the Windows subsystem reads only KeyboardClass0, which usbohci's port has once this driver owns the devices.
+[Ehci.ClassPorts]
+HKLM,"System\CurrentControlSet\Services\Kbdclass\Parameters",ConnectMultiplePorts,0x00010001,1
 
 [Ehci.Files]
 usbehci.sys

@@ -3,6 +3,9 @@ about = """Not run to the desktop: iris's R5000 never reaches the stage through 
 run = "IRIS=.../iris-dir tools/bootcheck/boot indigo2-r5000-desktop"
 
 [[marker]]
+re = 'shoji PROM \(Indigo2, little-endian\): handing over to the ARC layer'
+
+[[marker]]
 re = 'board Indigo2 \(IP22\), CPU R5000,'
 
 [[marker]]
