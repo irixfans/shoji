@@ -266,6 +266,17 @@ disk) and Windows NT stopped with `c0000143` for `DISPLAY_DRIVER.DLL`; the BCM57
 the disk and the ethernet in megabyte 0 below the aperture, which `vga.sys` already has a window for. Observed: with a window free
 the same disk boots past the display.
 
+That sharing needs a display card on head 0, whose aperture window the disk and the ethernet join. On the Onyx 350 and the
+two-PIC Tezro the display is on head 1, and head 0 ran out of windows anyway (HAL trace of `tezro-two-pic-desktop`): the
+disk's BAR moved from megabyte 0 to `0x0c000000` because the head's window table starts empty, so the stage's placement did
+not look served; `vga.sys` probed the ports `0x3b0` to `0x3df` on bus 0, where no card decodes them, and took a window; and
+with the IOC4's memory window and the `Serial` driver's I/O window none was left for the BCM5701 at `0x20000`, so `bcm570x.sys`
+logged "cannot map the BCM5701". The HAL now keeps a BAR the stage placed and refuses the legacy VGA probe on a PIC head with no
+VGA card, as the ip27 and ip30 HALs do. Head 0 then holds the IOC4's memory window, the `Serial` driver's I/O window and one
+shared megabyte-0 window, which is three; a Tezro's DM8 ports at `0x0a002000` or an Onyx 350's USB card make four. A host test
+walks that sequence for both boards. No guest has booted it yet, and which drivers an audio disk loads on head 0 is not
+confirmed by a trace.
+
 **What sits in the slots.** "pci id" is the configuration device number the PROM prints; OpenBSD's logical device is one lower.
 
 | Machine | Head | Device | Part | Basis |

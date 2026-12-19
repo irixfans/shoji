@@ -2,7 +2,7 @@
 
 - Date: 2026-11-25
 - Decided by: maintainer's call, on the Origin 200 notebook evidence
-- Status: in force; the cause is inferred
+- Status: in force; the cause is confirmed on the Octane2 by RAM images and a quantum sweep (update 2026-12-19, third)
 
 ## Context
 
@@ -42,6 +42,18 @@ A different 0x3B on the Octane2 (`octane2-vga-mp-setup`, lsass, a freed registry
 ## Update 2026-12-19: the same stop on the Octane2 under single-threaded TCG
 
 Four `octane2-vga-mp-setup` boots with `-accel tcg,thread=single` each stopped with 0x3B in the first boot of the installed system, in winlogon's thread, with the exception record of the Origin 300 sample (code `0xC0000005`, address `0xDE0167F8`, parameters 0 and 4) and the bug check's own frame only. 72 runs of the default multi-threaded TCG gave none (evidence `octane2-mp-setup-stop-3b-20261219`). The decision stands; the cause is still inferred.
+
+## Update 2026-12-19: the cause, from the Octane2 under single-threaded TCG
+
+RAM images and gdb traces of `octane2-mp-desktop` boots with `-accel tcg,thread=single` (evidence `d0029-single-thread-20261219`) confirm the decision's cause and show the order in the guest's own code:
+
+- Observed: the faulting routine in win32k (`0xDE0167AC`) loads the input desktop pointer from `0xDE1A1A5C` and reads offset 4 of it at `0xDE0167F8`. The pointer is 0 at the stop. Its only writer is the desktop switch routine (`0xDE0A924C`), which the raw input thread calls from its start routine after it takes win32k's resource.
+- Observed (stops t5 and t8): winlogon holds win32k's resource; the raw input thread, priority 19, is in Wait on its second acquire of that resource, after winlogon had signalled it and re-taken the resource. In a heavily traced run that passed, the raw input thread switched desktop first. So the stop is the ordering this decision names: the raw input thread must queue on the resource before winlogon re-takes it.
+- Observed: in the window between the raw input thread's "started" signal and its second acquire, `HalRequestIpi` was not called (a breakpoint on it hit 477 times elsewhere in the run, so it can fire). The kernel readied the thread on the idle processor without an interrupt; the HAL had nothing to deliver.
+- Observed, the cause test: round-robin quantum `rr-kick-period-ns` against the stop, 8 boots each: 100 ms (default) 5 stops, 10 ms 5, 1 ms 0, 100 us 0. Four default multi-threaded boots: 0.
+- Not checked: the resource's owner field was read with a layout inferred from the dump, and the Origin 300 sample (raw input thread Standby behind a running csrss thread, multi-threaded) is plausibly the same race but its interrupt state is not in a RAM image.
+
+So the single-threaded stop is a QEMU scheduling artefact exposing a start-up ordering that win32k leaves open; neither the HAL, a driver nor the harness is at fault, and QEMU's round-robin scheduler is working as designed. For a single-threaded run, `-accel tcg,thread=single,rr-kick-period-ns=1000000` removed it in 16 of 16 boots with 1 ms or shorter. The launcher and checks stay on multi-threaded TCG. The Origin 300 note above does not change: nothing here finds a lost interrupt, and nothing here explains D-0040.
 
 ## Links
 
