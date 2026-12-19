@@ -8,6 +8,12 @@ printf '%s\\n' "$@" >"$SRUN_LOG"
 while [ $# -gt 0 ]; do case $1 in --quiet|--qos=*|--mem=*) shift ;; -p|-w|-c|-t|-J) shift 2 ;; *) break ;; esac; done
 exec "$@"
 """
+# a stand-in for sbatch that records its arguments and the batch script it reads from stdin, and prints a job id
+FAKE_SBATCH = """#!/bin/bash
+printf '%s\\n' "$@" >"$SBATCH_LOG"
+cat >"$SBATCH_LOG.script"
+echo "${JOB_ID-4242}"
+"""
 OPTIONS = ["--quiet", "-p", "cpu", "-w", subprocess.check_output(["hostname", "-s"], text=True).strip(), "--qos=$QUEUE"]
 
 
@@ -76,9 +82,12 @@ class BootslotSlurmTest(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
         self.d = self.tmp.name
         write(os.path.join(self.d, "bin", "srun"), FAKE_SRUN)
+        write(os.path.join(self.d, "bin", "sbatch"), FAKE_SBATCH)
         self.log = os.path.join(self.d, "srun.log")
+        self.sblog = os.path.join(self.d, "sbatch.log")
+        self.job_log = os.path.join(self.d, "job.log")
         self.env = {k: v for k, v in os.environ.items() if not k.startswith(("BOOTSLOT", "SLURM"))}
-        self.env.update(PATH=os.path.join(self.d, "bin") + ":" + os.environ["PATH"], SRUN_LOG=self.log, BOOTSLOT_DIR=os.path.join(self.d, "slots"))
+        self.env.update(PATH=os.path.join(self.d, "bin") + ":" + os.environ["PATH"], SRUN_LOG=self.log, SBATCH_LOG=self.sblog, BOOTSLOT_DIR=os.path.join(self.d, "slots"))
         # tools/bootcheck/boot sized a check by its own --print-resources
         self.boot = os.path.join(self.d, "tools", "bootcheck", "boot")
         write(self.boot, '#!/bin/bash\n[ "$1" != --print-resources ] || { shift; echo "${SIZE-4 2048}"; exit "${SIZE_RC-0}"; }\necho "ran $*"\n')
@@ -133,6 +142,86 @@ class BootslotSlurmTest(unittest.TestCase):
         r = self.run_bootslot("sh", "-c", "echo $SLURM_JOB_ID", SLURM_JOB_ID="77")
         self.assertEqual((r.returncode, r.stdout), (0, "77\n"))
         self.assertFalse(os.path.exists(self.log))
+
+    def test_a_launcher_killed_while_the_job_runs_says_so_in_its_log(self):
+        # An agent's turn ending kills its background bootslot; the log stayed empty and was read as a timeout.
+        pidfile = os.path.join(self.d, "pid")
+        write(self.boot, '#!/bin/bash\n[ "$1" != --print-resources ] || { echo "4 2048"; exit 0; }\necho $$ >"$PIDFILE"; exec sleep 60\n')
+        p = subprocess.Popen([BOOTSLOT, self.boot, "origin350-setup"], env=dict(self.env, PIDFILE=pidfile), stderr=subprocess.PIPE, text=True)
+        for _ in range(100):
+            if os.path.exists(pidfile) and os.path.getsize(pidfile):
+                break
+            time.sleep(0.1)
+        p.terminate()
+        err = p.communicate(timeout=15)[1]
+        self.assertEqual(p.returncode, 143)
+        self.assertIn("boot-origin350-setup", err)
+        self.assertIn("SIGTERM", err)
+        self.assertIn("no verdict", err)
+        with self.assertRaises(ProcessLookupError):
+            with open(pidfile) as f:
+                os.kill(int(f.read()), 0)
+
+    def detach(self, *cmd, **env):
+        return self.run_bootslot(*cmd, **dict(dict(BOOTSLOT_DETACH="1", BOOTSLOT_LOG=self.job_log), **env))
+
+    def sbatch_argv(self):
+        with open(self.sblog) as f:
+            return f.read().split("\n")[:-1]
+
+    def test_detach_submits_a_batch_job_and_prints_only_its_id(self):
+        # srun is a child of the launcher and dies with it; a batch job belongs to slurmd and outlives the agent that submitted it.
+        r = self.detach("sh", "-c", "echo hi")
+        self.assertEqual((r.returncode, r.stdout, r.stderr), (0, "4242\n", ""))
+        self.assertFalse(os.path.exists(self.log))
+        self.assertEqual(self.sbatch_argv(), ["--parsable"] + OPTIONS[1:] + ["-c", "8", "--mem=16G", "-t", "04:00:00", "-J", "sh",
+                         "--chdir=" + os.getcwd(), "--export=ALL", "-o", self.job_log])
+
+    def test_detach_prints_the_job_id_without_the_cluster_name(self):
+        self.assertEqual(self.detach("true", JOB_ID="88;cluster").stdout, "88\n")
+
+    def test_detach_needs_a_log_path(self):
+        r = self.run_bootslot("true", BOOTSLOT_DETACH="1")
+        self.assertEqual((r.returncode, r.stdout), (2, ""))
+        self.assertIn("BOOTSLOT_LOG", r.stderr)
+        self.assertFalse(os.path.exists(self.sblog))
+        r = self.detach("true", BOOTSLOT_LOG=os.path.join(self.d, "nodir", "j.log"))
+        self.assertEqual((r.returncode, r.stdout), (2, ""))
+        self.assertFalse(os.path.exists(self.sblog))
+
+    def test_detach_keeps_every_argument_whole(self):
+        args = ["two words", "*.txt", "it's", 'say "hi"', "$HOME `id`", "a;b|c", "new\nline", "", "-n"]
+        r = self.detach("printf", "<%s>", *args)
+        self.assertEqual(r.returncode, 0)
+        with open(self.sblog + ".script") as f:
+            script = f.read()
+        self.assertTrue(script.startswith("#!/bin/bash\n"))
+        # run where a glob matches a file: it must stay a literal
+        work = os.path.join(self.d, "work")
+        os.makedirs(work)
+        open(os.path.join(work, "a.txt"), "w").close()
+        out = subprocess.run(["bash", "-c", script], cwd=work, env=dict(self.env, HOME="/h"), capture_output=True, text=True).stdout
+        self.assertEqual(out, "".join("<%s>" % a for a in args))
+
+    def test_detach_sizes_a_boot_and_a_build_like_the_foreground(self):
+        build = os.path.join(self.d, "tools", "build")
+        write(build, "#!/bin/sh\n")
+        for cmd in ([self.boot, "--video", "origin350-prom-desktop"], [build, "-w", "bw", "tooling"], ["sh", "-c", "true"]):
+            self.run_bootslot(*cmd)
+            fg = self.srun_argv()
+            self.detach(*cmd)
+            bg = self.sbatch_argv()
+            for opt in ("-c", "-t", "-J"):
+                self.assertEqual(bg[bg.index(opt) + 1], fg[fg.index(opt) + 1])
+            self.assertEqual([a for a in bg if a.startswith("--mem")], [a for a in fg if a.startswith("--mem")])
+        self.assertEqual(bg[bg.index("-c") + 1], "8")
+        self.run_bootslot(build)
+        self.detach(build)
+        self.assertEqual(self.sbatch_argv()[self.sbatch_argv().index("-c") + 1], "16")
+
+    def test_stdin_reaches_the_command(self):
+        r = subprocess.run([BOOTSLOT, "cat"], env=self.env, input="piped\n", capture_output=True, text=True)
+        self.assertEqual((r.returncode, r.stdout), (0, "piped\n"))
 
     def test_bootslot_local_keeps_the_flock_slots(self):
         r = self.run_bootslot("echo", "local", BOOTSLOT_LOCAL="1")

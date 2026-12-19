@@ -1,0 +1,109 @@
+#!/usr/bin/env python3
+"""What became of a boot job, from Slurm's own accounting.
+Usage: tools/bootslot/jobstate CHECK | --job ID  [--since TIME] [--wait SECONDS] [--interval SECONDS]
+       tools/bootslot/jobstate --round CHECK... [--since TIME]
+CHECK names the newest job called boot-CHECK. With --wait the poll repeats until the job ends or SECONDS pass. Exit status:
+  0 ended normally   1 the command exited nonzero (read its log)   2 no such job   3 not finished   4 Slurm's TIMEOUT
+  5 killed from outside (a harness fault, not a guest result)   6 out of memory (inconclusive)
+  7 ended while still pending (cancelled or lost before it started: the check did not run, there is no log and no result)
+A boot may be reported as timeout only on 4. A job still PENDING (queued, or waiting on the Setup disk lock) or RUNNING is 3.
+--round prints one line per check, `CHECK: VERDICT: words`, for a round's whole list. A check with no job, a job that ended before it started and a
+job killed from outside all read "not run": none gave a guest result, and none is a failure or a timeout. A final `no job: ...` line names the checks that
+were never submitted. Exit status: 7 if any check was not run, else 3 if any is unfinished, else 0 (every check has a result to read in its log)."""
+import argparse
+import subprocess
+import sys
+import time
+
+RUNNING = {"PENDING", "RUNNING", "CONFIGURING", "COMPLETING", "SUSPENDED", "REQUEUED", "RESIZING", "SIGNALING", "STAGE_OUT"}
+
+
+def classify(job):
+    """(status, words) for one sacct row."""
+    state = job["state"].split()[0].rstrip("+")
+    code, _, sig = job["exit"].partition(":")
+    where = f"job {job['id']} {job['name']}: Slurm state {state}, exit {job['exit']}, ran {job['elapsed']} of {job['limit']}"
+    if state in RUNNING:
+        return 3, f"{where}; not finished, so there is no result: keep waiting in this turn"
+    if job["start"] in ("None", "Unknown", ""):
+        # the full state names who cancelled it ("CANCELLED by 1004")
+        return 7, f"{where}; not run: the job was {job['state']} while pending and never started, so no guest ran and there is no log"
+    if state == "COMPLETED":
+        return 0, f"{where}; ended normally, the check's verdict is the 'bootcheck: CHECK:' line in its log"
+    if state == "TIMEOUT":
+        return 4, f"{where}; timeout: Slurm stopped the job at its limit"
+    if state == "OUT_OF_MEMORY":
+        return 6, f"{where}; inconclusive: the job was killed for memory, rerun with more headroom"
+    if state == "FAILED" and sig in ("", "0"):
+        return 1, f"{where}; the command exited {code}, read its log"
+    return 5, f"{where}; harness fault: the job was killed from outside, not a guest result, rerun it and wait in the foreground"
+
+
+def verdict(status):
+    """The word a round's list files a check under."""
+    return {0: "ended normally", 1: "ended nonzero", 3: "not finished", 4: "timeout", 6: "inconclusive"}.get(status, "not run")
+
+
+def newest(args):
+    ask = ["sacct", "-n", "-X", "-P", "-o", "JobID,JobName,State,Elapsed,Timelimit,ExitCode,Start"]
+    ask += [f"--jobs={args.job}"] if args.job else [f"--name=boot-{args.check}", "-S", args.since]
+    r = subprocess.run(ask, capture_output=True, text=True)
+    if r.returncode != 0:
+        sys.exit(f"jobstate: sacct failed: {r.stderr.strip()}")
+    jobs = []
+    for line in r.stdout.splitlines():
+        f = line.split("|")
+        if len(f) == 7:
+            jobs.append(dict(zip(("id", "name", "state", "elapsed", "limit", "exit", "start"), f)))
+    return max(jobs, key=lambda j: int("".join(c for c in j["id"].split("_")[0] if c.isdigit()) or 0)) if jobs else None
+
+
+def round_report(checks, since):
+    """Print each check's verdict line; the status is 7 if any was not run, else 3 if any is unfinished, else 0."""
+    states, missing = [], []
+    for check in checks:
+        job = newest(argparse.Namespace(job=None, check=check, since=since))
+        if job is None:
+            missing.append(check)
+            states.append(7)
+            print(f"{check}: not run: no job boot-{check} in Slurm's accounting since {since}: it was never submitted (its launch failed before bootslot, or the round skipped it)")
+            continue
+        status, words = classify(job)
+        states.append(status)
+        print(f"{check}: {verdict(status)}: {words}")
+    if missing:
+        print("no job: " + ", ".join(missing))
+    return 7 if any(s in (2, 5, 7) for s in states) else 3 if 3 in states else 0
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    p.add_argument("check", nargs="*")
+    p.add_argument("--job")
+    p.add_argument("--round", action="store_true")
+    p.add_argument("--since", default="now-2days")
+    p.add_argument("--wait", type=int, default=0)
+    p.add_argument("--interval", type=int, default=15)
+    args = p.parse_args()
+    if args.round:
+        if not args.check or args.job or args.wait:
+            p.error("--round takes one or more CHECKs, and no --job or --wait")
+        return round_report(args.check, args.since)
+    if len(args.check) > 1 or bool(args.check) == bool(args.job):
+        p.error("give one CHECK or --job ID (or --round CHECK...)")
+    args.check = args.check[0] if args.check else None
+    end = time.monotonic() + args.wait
+    while True:
+        job = newest(args)
+        if job is None:
+            print(f"jobstate: no job {'#' + args.job if args.job else 'boot-' + args.check} in Slurm's accounting since {args.since}")
+            return 2
+        status, words = classify(job)
+        if status != 3 or time.monotonic() >= end:
+            print(words)
+            return status
+        time.sleep(min(args.interval, max(end - time.monotonic(), 0)))
+
+
+if __name__ == "__main__":
+    sys.exit(main())

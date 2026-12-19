@@ -1,4 +1,5 @@
 import contextlib
+import fcntl
 import hashlib
 import importlib.machinery
 import importlib.util
@@ -239,6 +240,65 @@ class VerifyTest(CachedDisk):
         rc, out = run("verify", str(self.dir), "--key", "f" * 16)
         self.assertEqual(rc, 1)
         self.assertIn("setupcache: refused:", out)
+
+
+class PruneTest(unittest.TestCase):
+    H1, H2 = "a" * 64, "b" * 64
+
+    def setUp(self):
+        t = tempfile.TemporaryDirectory()
+        self.addCleanup(t.cleanup)
+        self.root = pathlib.Path(t.name)
+
+    def disk(self, name, inputs=None, hal=None):
+        d = self.root / name
+        d.mkdir()
+        if inputs is not None:
+            (d / "provenance.toml").write_text(f"inputs = {json.dumps(inputs)}\n" + (f"hal = {json.dumps(hal)}\n" if hal is not None else ""))
+        return d
+
+    def test_a_rebuild_is_the_same_variant_and_an_option_or_hal_is_not(self):
+        base = f"recipe 2\ncd {self.H1}\n{self.H1}  ip27/setup-rad4/a.inf\nbuild:hal {self.H1}\nprofile\nmachine=origin200\n"
+        rebuilt = f"recipe 3\ncd {self.H2}\n{self.H2}  ip27/setup-rad4/a.inf\n{self.H2}  ip27/setup-rad4/new.inf\nbuild:hal {self.H2}\nprofile\nmachine=origin200\n"
+        self.assertEqual(sc.variant_of(base), sc.variant_of(rebuilt))
+        self.assertNotEqual(sc.variant_of(base), sc.variant_of(base + f"crashdump {self.H1}  tools/ntsetup/bench/dumpon.inf\n"))
+        self.assertNotEqual(sc.variant_of(base), sc.variant_of(base + f"{self.H1}  ucode.bin\n"))
+        self.assertNotEqual(sc.variant_of(base), sc.variant_of(base.replace("origin200", "origin2000")))
+        self.assertEqual(sc.variant_of(base), sc.variant_of(base + "build:mgras.dll made from the CD\n"))
+        self.assertNotEqual(sc.variant_of(base + f"{self.H1}  gr2hq2\n"), sc.variant_of(base + f"{self.H2}  gr2hq2\n"))
+        self.assertNotEqual(sc.variant_of(base + f"{self.H1}  /p/segments/firmware.bin\n"), sc.variant_of(base + f"{self.H2}  /p/segments/firmware.bin\n"))
+        self.assertEqual(sc.variant_of(base + f"{self.H1}  /p/segments/firmware.bin\n"), sc.variant_of(base + f"{self.H1}  /q/segments/firmware.bin\n"))
+        self.assertNotEqual(sc.variant_of(base + f"user {self.H1}  MGRAS/hq3.u\n"), sc.variant_of(base + f"user {self.H2}  MGRAS/hq3.u\n"))
+        self.assertNotEqual(sc.variant_of(base, "/b/hals/ip27.dll"), sc.variant_of(base, "/b/hals/mine.dll"))
+        self.assertEqual(sc.variant_of(base, "/wt1/build/hals/ip27.dll"), sc.variant_of(base, "/wt2/build/hals/ip27.dll"))
+
+    def test_prune_removes_the_variants_other_keys_and_unrecorded_refused_disks_only(self):
+        inp, dump = "profile\nx\n", "profile\nx\ncrashdump  f\n"
+        keep = self.disk("rad4-setup-" + "1" * 16, inp, "")
+        older = self.disk("rad4-setup-" + "2" * 16, inp)  # recorded before the HAL was kept
+        refused = self.disk("rad4-setup-" + "3" * 16 + ".replaced-1-2")
+        stay = [self.disk("rad4-setup-" + "4" * 16, dump, ""), self.disk("rad4-setup-" + "5" * 16, inp, "/other.dll"),
+                self.disk("rad4-server-setup-" + "6" * 16, inp, ""), self.disk("rad4-setup-" + "7" * 16 + ".part", inp, ""),
+                self.disk("rad4-setup-" + "8" * 16)]
+        rc, out = run("prune", str(self.root), "rad4-setup", str(keep))
+        self.assertEqual(rc, 0)
+        self.assertFalse(older.exists() or refused.exists())
+        self.assertTrue(keep.exists() and all(d.exists() for d in stay))
+        self.assertEqual(out.count("removing superseded"), 2)
+
+    def test_prune_leaves_a_disk_whose_key_lock_is_held_for_a_copy(self):
+        inp = "profile\nx\n"
+        keep = self.disk("rad4-setup-" + "1" * 16, inp, "")
+        copied = self.disk("rad4-setup-" + "2" * 16, inp, "")
+        idle = self.disk("rad4-setup-" + "3" * 16, inp, "")
+        mine = self.disk("rad4-setup-" + "1" * 16 + ".replaced-1-2")
+        with open(self.root / (".lock-" + keep.name), "w") as mine_lock, open(self.root / (".lock-" + copied.name), "w") as f:
+            fcntl.flock(mine_lock, fcntl.LOCK_EX)  # setup_disk holds its own key's lock while it prunes
+            fcntl.flock(f, fcntl.LOCK_EX)
+            rc, out = run("prune", str(self.root), "rad4-setup", str(keep))
+        self.assertEqual(rc, 0)
+        self.assertTrue(copied.exists())
+        self.assertFalse(idle.exists() or mine.exists())
 
 
 if __name__ == "__main__":

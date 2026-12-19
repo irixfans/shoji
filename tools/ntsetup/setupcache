@@ -6,16 +6,21 @@
        setupcache record DIR --key K --check NAME --inputs FILE --inspected OUTDIR [--emulator PATH] [--args TEXT] [--wall SECONDS] [--toml FILE]
                                                   Writes DIR/provenance.toml for the disk DIR/disk.raw: the inputs the key hashes, the emulator and its arguments, the Setup
                                                   log's hash, the run's wall time and checkinstall's result. recorded is true only when checkinstall passed.
+       setupcache prune ROOT CHECK DIR             Removes ROOT's other CHECK-KEY directories of DIR's variant (variant_of) and the refused ones kept beside them, printing each.
        setupcache verify DIR --key K [--derived]  Exits 0 only for a recorded, passing disk whose provenance carries this key and whose inputs hash to it. A missing disk or
                                                   provenance, an unrecorded or failed disk and a key mismatch each print why and exit 1. A disk tools/ntsetup/update derived
                                                   is refused unless --derived: it never serves as a Setup disk, and with --derived it must name every step, the last one passing.
 A Setup-made disk is the cache's: a consumer calls verify before it copies the disk and never writes the cached one."""
 import argparse
+import fcntl
 import hashlib
 import importlib.machinery
 import importlib.util
 import json
+import os
 import pathlib
+import re
+import shutil
 import sys
 import tempfile
 import time
@@ -32,6 +37,58 @@ def sha256(data):
 def key_of(inputs_text):
     """The disk's key: the first 16 hex digits of SHA-256 over the inputs' text, exactly as boot's setup_stamp hashes it."""
     return sha256(inputs_text.encode())[:16]
+
+
+def variant_of(inputs_text, hal=""):
+    """Which disk of a check this is, apart from rebuilds: the inputs less the recipe, build: and repository-file lines and the other lines' hashes, plus the HAL's name.
+    The user's files (Express sets, a PROM segment, microcode tagged `user`) keep their hashes and names, so a different set is another variant; a rebuilt or added repository file is not."""
+    keep = []
+    for l in inputs_text.splitlines():
+        if re.fullmatch(r"recipe \d+|build:.*|[0-9a-f]{64}  [^/].*/.*", l):
+            continue
+        m = re.fullmatch(r"((?:user )?[0-9a-f]{64}  )(.*)", l)
+        keep.append(m.group(1) + pathlib.PurePath(m.group(2)).name if m else re.sub(r"\b[0-9a-f]{64}\b", "", l))
+    return sha256(("\n".join(keep) + f"\nhal {pathlib.PurePath(hal).name}").encode())[:16]
+
+
+def in_use(root, d, keep):
+    """Whether a setup_disk holds the lock of D's key, so a copy of it is being made or it is being rebuilt. KEEP's own key is the caller's."""
+    base = re.sub(r"\.replaced-.*", "", d.name)
+    if base == pathlib.Path(keep).name:
+        return False
+    try:
+        fd = os.open(pathlib.Path(root) / (".lock-" + base), os.O_RDONLY)
+    except OSError:
+        return False
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return False
+    except BlockingIOError:
+        return True
+    finally:
+        os.close(fd)
+
+
+def superseded(root, check, keep):
+    """ROOT's CHECK-KEY directories that KEEP's disk replaces: its variant under another key, and refused ones with no record of theirs.
+    A disk recorded before the HAL was kept matches any HAL. One whose key lock is held stays for the next prune."""
+    kp = tomllib.loads((pathlib.Path(keep) / "provenance.toml").read_text())
+    out = []
+    for d in sorted(pathlib.Path(root).iterdir()):
+        m = re.fullmatch(re.escape(check) + r"-[0-9a-f]{16}(\.replaced-\d+-\d+)?", d.name)
+        if not m or d.resolve() == pathlib.Path(keep).resolve() or not d.is_dir() or in_use(root, d, keep):
+            continue
+        try:
+            p = tomllib.loads((d / "provenance.toml").read_text())
+        except (OSError, tomllib.TOMLDecodeError):
+            p = {}
+        if "inputs" not in p:
+            if m.group(1):
+                out.append(d)
+            continue
+        if variant_of(p["inputs"], p.get("hal", kp.get("hal", ""))) == variant_of(kp["inputs"], kp.get("hal", "")):
+            out.append(d)
+    return out
 
 
 def tree_files(root, skip_tests=False):
@@ -151,7 +208,7 @@ def q(v):
     return json.dumps(v)
 
 
-def record(dirpath, key, check, inputs_file, inspected, emulator="", args="", wall=None, toml_file=None):
+def record(dirpath, key, check, inputs_file, inspected, emulator="", args="", wall=None, toml_file=None, hal=""):
     """Writes DIR/provenance.toml. The disk stays where it is; recorded is false, with the reason, unless checkinstall passed."""
     d = pathlib.Path(dirpath)
     inputs = pathlib.Path(inputs_file).read_text()
@@ -187,6 +244,7 @@ def record(dirpath, key, check, inputs_file, inspected, emulator="", args="", wa
         f"emulator = {q(emulator)}\n",
         f"emulator_sha256 = {q(emu_hash)}\n",
         f"args = {q(args)}\n",
+        f"hal = {q(hal)}\n",
         f"setup_log_sha256 = {q(sha256(log.read_bytes()) if log.is_file() else '')}\n",
         f"wall_seconds = {int(wall) if wall is not None else -1}\n",
         f"check_toml_sha256 = {q(sha256(pathlib.Path(toml_file).read_bytes()) if toml_file else '')}\n",
@@ -262,6 +320,11 @@ def main(argv):
     r.add_argument("--args", default="")
     r.add_argument("--wall", type=int)
     r.add_argument("--toml")
+    r.add_argument("--hal", default="", help="the HAL the run chose, which variant_of counts")
+    pr = sub.add_parser("prune")
+    pr.add_argument("root")
+    pr.add_argument("check")
+    pr.add_argument("dir")
     v = sub.add_parser("verify")
     v.add_argument("dir")
     v.add_argument("--key", required=True)
@@ -273,9 +336,14 @@ def main(argv):
     if a.cmd == "inspect":
         return inspect(a.disk, a.outdir, a.manifests)
     if a.cmd == "record":
-        ok = record(a.dir, a.key, a.check, a.inputs, a.inspected, a.emulator, a.args, a.wall, a.toml)
+        ok = record(a.dir, a.key, a.check, a.inputs, a.inspected, a.emulator, a.args, a.wall, a.toml, a.hal)
         print(f"setupcache: {a.dir}: " + ("recorded" if ok else "NOT recorded (checkinstall did not pass)"))
         return 0 if ok else 1
+    if a.cmd == "prune":
+        for d in superseded(a.root, a.check, a.dir):
+            print(f"setupcache: removing superseded {d}")
+            shutil.rmtree(d)
+        return 0
     why = refusal(a.dir, a.key, a.derived)
     if why:
         print(f"setupcache: refused: {why}")

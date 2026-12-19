@@ -381,6 +381,18 @@ class Onyx350Usb(unittest.TestCase):
         for name in ("usbohci", "usbehci"):
             self.assertIn({"name": name, "start": 1, "type": 1}, installed["service"])
 
+    def test_the_keyboard_class_connects_both_port_pairs_to_one_class_device(self):
+        # stock Kbdclass makes one class device per port (ConnectMultiplePorts 0) and the Windows subsystem reads only KeyboardClass0, usbohci's emptied port
+        inf = (REPO / "drivers/usbehci/oemsetup.inf").read_text()
+        self.assertRegex(inf, r"(?m)^AddReg\s*=\s*Ehci\.ClassPorts\b")
+        self.assertRegex(inf, r'(?mi)^HKLM,"System\\CurrentControlSet\\Services\\Kbdclass\\Parameters",ConnectMultiplePorts,0x00010001,1\s*$')
+        installed = tomllib.loads((REPO / ONYX_USB / "installed.toml").read_text())
+        self.assertIn(("\\ControlSet001\\Services\\Kbdclass\\Parameters", "ConnectMultiplePorts", "dword:00000001"),
+                      [(v["key"], v["name"], v["expect"]) for v in installed["value"]])
+        facts = [(f["key"], f["name"]) for f in tomllib.loads((CHECKS / "onyx350-usb.toml").read_text())["fact"] if "key" in f]
+        for service in ("Kbdclass", "mouclass"):
+            self.assertIn((f"HKEY_LOCAL_MACHINE\\SYSTEM\\CurrentControlSet\\Services\\{service}\\Parameters", "ConnectMultiplePorts"), facts)
+
     def test_the_setup_check_and_the_desktop_check_name_the_usb_driver_not_the_ps2_one(self):
         for name in ("onyx350-usb-setup", "onyx350-usb"):
             markers = [m["re"] for m in tomllib.loads((CHECKS / f"{name}.toml").read_text())["marker"]]
@@ -560,6 +572,37 @@ class Vpro(unittest.TestCase):
         self.assertIn("TAGFILE = sgiodsy", inf)
 
 
+KONA_SET = "ip35/setup-onyx350-kona-up"
+
+
+class Kona(unittest.TestCase):
+    """The Onyx 350's InfiniteReality4 pipe as an OEM display entry on the family's one OEM disk, over the uniprocessor set's other drivers."""
+
+    def test_the_set_lints_clean_against_the_cd(self):
+        self.assertEqual(mkoem.lint(REPO / KONA_SET), [])
+        self.assertEqual(mkoem.lint(REPO / KONA_SET, mkoem.Cd(CD_PATHS, SYNTH_SIF)), [])
+
+    def test_the_display_is_an_oem_entry_on_the_one_oem_disk_at_the_pipes_mode(self):
+        setup, sif = oem(KONA_SET), answers(KONA_SET)
+        self.assertEqual(list(setup["disks"]), ["d1"])
+        self.assertEqual((setup["defaults"]["display"], setup["defaults"]["computer"]), ("KONA", "SGI_IP35"))
+        self.assertEqual(setup["files.display.kona"], {"driver": "d1, kona.sys, kona", "dll": "d1, kona.dll"})
+        [(desc, how)] = sif["displaydrivers"].items()
+        self.assertEqual((mkoem.unquote(desc), how.strip().upper()), ("sgi infinitereality (onyx 350)", "OEM"))
+        self.assertEqual(mkoem.unquote(desc), mkoem.unquote(setup["display"]["kona"]).lower())
+        self.assertEqual((sif["display"]["bitsperpel"], sif["display"]["xresolution"], sif["display"]["yresolution"]), ("32", "1280", "1024"))
+
+    def test_the_stages_display_identifier_maps_to_the_driver_and_the_set_is_the_uniprocessor_onyx_350s_otherwise(self):
+        [drv] = [x for x in mkoem.load(REPO / KONA_SET)[1]["driver"] if x["class"] == "display"]
+        self.assertEqual((drv["name"], drv["identifier"], drv["group"], drv["sys"], drv["dll"]), ("kona", "SGI-KONA", "Video", "build:kona.sys", "build:kona.dll"))
+        text = sifedit.extended(SYNTH_SIF.encode("latin-1"), [drv]).decode("latin-1")
+        for line in ("kona = *SGI-KONA", "kona = kona.sys", "kona.dll,2"):
+            self.assertIn(line, text.splitlines())
+        base = oem("ip35/setup-onyx350-up")
+        self.assertEqual(oem(KONA_SET)["files.computer.sgi_ip35"], base["files.computer.sgi_ip35"])
+        self.assertEqual(oem(KONA_SET)["files.scsi.ql12160"], base["files.scsi.ql12160"])
+
+
 class IocNet(unittest.TestCase):
     def test_the_ioc3_sets_install_ioc3net_on_the_onboard_head_f_bus(self):
         # the IOC3 sits on head F, PCI bus 1; the INF's own default is bus 0
@@ -571,6 +614,16 @@ class IocNet(unittest.TestCase):
             self.assertNotIn("networkaddress", {k.lower() for sec in a.values() for k in sec}, d)
             files = {f["dest"]: f for f in mkoem.load(REPO / d)[1]["file"]}
             self.assertEqual(files["$OEM$/NET/IOC3NET/IOC3NET.SYS"]["installed"], ["D:/WINNT/system32/drivers/ioc3net.sys"], d)
+
+    def test_ioc3net_s_parameters_end_with_the_bus_the_answer_file_names(self):
+        # Setup sets no !AutoNet variable for an adapter INF, so the INF's own override never ran. What reaches the registry is the INF's defaults, then every
+        # key of the answer's section, which UTILITY.INF's AddDefaultNetCardParameters writes over them (guest FACTS.TXT: both !AutoNet keys appear as values).
+        inf = (REPO / "drivers/ioc3net/oemsetup.inf").read_text()
+        got = {k: int(re.search(rf"^{k}Default\s*=\s*(\d+)", inf, re.M)[1]) for k in ("BusType", "BusNumber")}
+        for d in ("ip35/setup-fuel", "ip35/setup-fuel-isp", "ip35/setup-fuel-audio", "ip35/setup-fuel-usb", "ip35/setup-origin300-usb", "ip35/setup-origin300-usb-up"):
+            params = {k.lower(): v for k, v in answers(d)["ioc3netparams"].items()}
+            self.assertEqual(int(params.get("busnumber", got["BusNumber"])), 1, d)
+            self.assertEqual(int(params.get("bustype", got["BusType"])), 5, d)
 
 
 class Built(Tree):

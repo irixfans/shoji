@@ -4,6 +4,9 @@
 #   BOOTSLOT_CPUS, BOOTSLOT_MEM (such as 12G), BOOTSLOT_TIME  override the job's size; the defaults come from the command:
 #     tools/bootcheck/boot CHECK  the guest's processors + 2 and its RAM + 4G (boot --print-resources), tools/build  16 and 16G,
 #     anything else  8 and 16G; the time limit is 04:00:00
+#   `jobstate CHECK` reports a boot job's final Slurm state; the job dies if this command is killed, so wait for it in the foreground.
+#   BOOTSLOT_DETACH=1 BOOTSLOT_LOG=PATH  submits it with sbatch, prints the job id and exits: slurmd owns the job, so it survives the
+#     launcher being killed when an agent's turn ends. Wait with `jobstate --job ID --wait SECONDS`; PATH holds the job's output.
 #   The job is pinned to this host: the scratch disk is local to it.
 #   Inside a job the command just runs. Without srun (CI), or with BOOTSLOT_LOCAL=1, the command waits for one of BOOTSLOTS
 #   (default 3) host-wide flock slots instead.
@@ -11,6 +14,10 @@
 if [ -z "${BOOTSLOT_LOCAL:-}" ]; then
   if [ -n "${SLURM_JOB_ID:-}" ]; then exec "$@"; fi
   if command -v srun >/dev/null 2>&1; then
+    if [ -n "${BOOTSLOT_DETACH:-}" ]; then
+      [ -n "${BOOTSLOT_LOG:-}" ] && [ -d "$(dirname -- "$BOOTSLOT_LOG")" ] || {
+        echo "bootslot: BOOTSLOT_DETACH needs BOOTSLOT_LOG=PATH, a file in an existing directory, for the job's output" >&2; exit 2; }
+    fi
     cmd=$1; base=${cmd##*/}; dir=${cmd%/*}; dir=${dir##*/}; args=("${@:2}")
     cpus=8 mem=16G name=$base
     case $dir/$base in
@@ -24,8 +31,23 @@ if [ -z "${BOOTSLOT_LOCAL:-}" ]; then
     */sh|*/bash|*/env|*/python3) for a in "${args[@]}"; do case $a in -c) break ;; -*|*=*) ;; *) name=${a##*/}; break ;; esac; done ;;
     esac
     name=${name//[^A-Za-z0-9._-]/_}
-    exec srun --quiet -p $PARTITION -w "$(hostname -s)" --qos=$QUEUE -c "${BOOTSLOT_CPUS:-$cpus}" --mem="${BOOTSLOT_MEM:-$mem}" \
-      -t "${BOOTSLOT_TIME:-04:00:00}" -J "${name:0:40}" "$@"
+    if [ -n "${BOOTSLOT_DETACH:-}" ]; then
+      id=$({ printf '#!/bin/bash\nexec'; printf ' %q' "$@"; echo; } | sbatch --parsable -p $PARTITION -w "$(hostname -s)" --qos=$QUEUE \
+        -c "${BOOTSLOT_CPUS:-$cpus}" --mem="${BOOTSLOT_MEM:-$mem}" -t "${BOOTSLOT_TIME:-04:00:00}" -J "${name:0:40}" \
+        --chdir="$PWD" --export=ALL -o "$BOOTSLOT_LOG") || exit $?
+      echo "${id%%;*}"; exit 0
+    fi
+    # srun runs as a child so a kill of this command (an agent's turn ending) leaves a line in the log, not an empty file.
+    srun --quiet -p $PARTITION -w "$(hostname -s)" --qos=$QUEUE -c "${BOOTSLOT_CPUS:-$cpus}" --mem="${BOOTSLOT_MEM:-$mem}" \
+      -t "${BOOTSLOT_TIME:-04:00:00}" -J "${name:0:40}" "$@" <&0 &
+    job=$!
+    gone() {
+      echo "bootslot: SIG$1 killed this launcher, so Slurm job ${name:0:40} was cancelled (queued or running): no verdict, not a timeout; see tools/bootslot/jobstate" >&2
+      kill -TERM "$job" 2>/dev/null; wait "$job" 2>/dev/null; exit $((128 + $(kill -l "$1")))
+    }
+    for sig in HUP INT TERM; do trap "gone $sig" "$sig"; done
+    wait "$job"; rc=$?
+    exit $rc
   fi
 fi
 d=${BOOTSLOT_DIR:-${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/shoji-bootslots}

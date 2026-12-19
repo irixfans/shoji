@@ -1215,7 +1215,8 @@ def check(scn, stock_img, ours_img, functions, sizes, rebuilt=None, ours_data=No
         return Outcome(scn, "diverge", diff, a, b)
     if expect:
         return Outcome(scn, "stale", ["documented divergence no longer occurs: " + expect], a, b)
-    if scn.same_count and a.insns != b.insns:
+    # a little-endian rebuild reverses values SGI's code does not, so it cannot retire SGI's count
+    if scn.same_count and not little and a.insns != b.insns:
         return Outcome(scn, "diverge", ["instructions retired: %d stock, %d rebuilt" % (a.insns, b.insns)], a, b)
     at = place.ours(off) if place else off
     same = (swap_words(stock_img[off:off + size]) if little else stock_img[off:off + size]) == ours_img[at:at + size]

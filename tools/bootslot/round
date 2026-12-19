@@ -1,0 +1,53 @@
+#!/usr/bin/env python3
+"""Run a round of boot checks as detached Slurm jobs and report each from Slurm's accounting.
+Usage: tools/bootslot/round --log-dir DIR [--interval SECONDS] CHECK...
+Each CHECK is submitted once with BOOTSLOT_DETACH=1 (output in DIR/CHECK.log), so slurmd owns the job and no signal to this
+command, or to the agent turn that started it, cancels one. Then this command polls `jobstate --job` until every job has ended,
+and prints `jobstate --round`'s line for each check: a job killed from outside, cancelled while pending or never submitted
+reads `not run`, never a failure or a timeout. Nothing is retried or bounded. WORK, BUILD and the rest of the environment
+reach the jobs as they would a foreground `bootslot tools/bootcheck/boot CHECK`. Exit status: jobstate --round's."""
+import argparse
+import os
+import subprocess
+import sys
+import time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(os.path.dirname(HERE))
+
+
+def submit(check, log_dir):
+    """The Slurm job id of CHECK's boot, or None when bootslot could not submit it."""
+    env = dict(os.environ, BOOTSLOT_DETACH="1", BOOTSLOT_LOG=os.path.join(log_dir, f"{check}.log"))
+    r = subprocess.run([os.path.join(HERE, "bootslot"), os.path.join(ROOT, "tools/bootcheck/boot"), check], env=env, stdout=subprocess.PIPE, text=True)
+    if r.returncode != 0 or not r.stdout.strip().isdigit():
+        print(f"round: {check}: not submitted (bootslot exit {r.returncode}); it did not run", file=sys.stderr)
+        return None
+    print(f"round: {check}: job {r.stdout.strip()}, log {env['BOOTSLOT_LOG']}", file=sys.stderr, flush=True)
+    return r.stdout.strip()
+
+
+def ended(job):
+    """True once `jobstate --job` says anything but 3 (not finished)."""
+    return subprocess.run([os.path.join(HERE, "jobstate"), "--job", job], stdout=subprocess.DEVNULL).returncode != 3
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    p.add_argument("check", nargs="+")
+    p.add_argument("--log-dir", required=True)
+    p.add_argument("--interval", type=float, default=60)
+    args = p.parse_args()
+    if not os.path.isdir(args.log_dir):
+        p.error(f"--log-dir {args.log_dir} is not a directory")
+    since = time.strftime("%Y-%m-%dT%H:%M:%S")
+    waiting = {c: j for c in args.check if (j := submit(c, args.log_dir))}
+    while waiting:
+        waiting = {c: j for c, j in waiting.items() if not ended(j)}
+        if waiting:
+            time.sleep(args.interval)
+    return subprocess.run([os.path.join(HERE, "jobstate"), "--round", *args.check, "--since", since]).returncode
+
+
+if __name__ == "__main__":
+    sys.exit(main())

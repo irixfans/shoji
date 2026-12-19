@@ -463,6 +463,14 @@ class LittleEndianEngine(unittest.TestCase):
         self.assertEqual((b.events, b.ret, b.error), ([("CALL", "callee", 7, 8)], 10, None))
         self.assertEqual(H.compare(a, b), [])
 
+    def test_a_little_endian_rebuild_is_not_held_to_sgis_instruction_count(self):
+        # reversing a register costs instructions SGI's code does not retire, so the count cannot match
+        words = [NOP, JR_RA, NOP]
+        stock = image((0x0, [NOP, NOP, JR_RA, NOP]))
+        scn = H.Scenario("t", 0, same_count=True)
+        out = H.check(scn, stock, image_le((0x0, words)), {0: "fn_0"}, {0: 0x10}, ours_data=image((0x0, words)))
+        self.assertEqual((out.status, out.detail), ("pass", []))
+
     def test_a_branch_likely_and_cp0_run_in_little_endian(self):
         w = hw_base(8) + [MFC0(9, 15), BNEL(4, 0, 1), SB(8, 9, 0), JR_RA, NOP]
         kw = dict(cp0={(15, 0): 0x0F0003A5})

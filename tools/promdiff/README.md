@@ -90,7 +90,7 @@ scenario, and the two compare by byte address, as `tools/compare`'s `promtrace.p
   `entry` inside such a function is refused. Overflow sections (`.text.ovf.fn_*`) and compiler-made helpers (`.text._R...`) stay
   where the link put them; other section addresses do not matter, so a freely linked ELF works. Its calls must still go to
   SGI's address for a function (the `fn_<offset>` symbol), or a scenario's stub for the callee is bypassed.
-- Only the `ip27` profile was run in little-endian mode. `ip35` and `ip30` take the same path untested; `io6` and `ip24` are refused.
+- Only the `ip27` profile runs every scenario in little-endian mode. The `ip35` profile runs the `le_node.` scenarios (`build-all.sh`, the node number's byte order); `ip30` takes the same path untested; `io6` and `ip24` are refused.
 
 The engine tests in `test_harness.py` carry the positive control on hand-encoded code: the same accessor with and without its
 byte reversal, which diverges without it. `IP27PROM_LE_ELF` and `IP27PROM_LE_FUNCTIONS` (hex offsets) let `LittleEndianPayloadTests`
