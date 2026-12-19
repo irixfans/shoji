@@ -240,7 +240,7 @@ one place the alias leaks into the HAL, and it is one function. Whether a bus ma
 unknown on hardware (the model allows it); the HAL never gives a device a buffer there. HEART's I/O coherence is unknown
 after the PROM; the HAL flushes around DMA, which is correct either way and free in QEMU, which models no caches.
 
-**Restart.** Flush caches, set HEART MODE `COLD_RST` (bit 23; software expectation, Linux `ip30-power.c`) and spin. The
+**Restart.** Flush caches, set HEART MODE `SW_RST` (bit 22, the bit the stock PROM sets; software expectation, chips `platforms/ip30/dual-processor.md` G13) and spin. The
 model comes back big-endian, the PROM netboots the stage again, and the harness repeats the handover. The alias and
 byte-order properties are machine state and survive.
 

@@ -521,6 +521,7 @@ showing the SGI system identifier (`tools/bootcheck` already has that proof stag
 | `fuel-audio-setup` | the Fuel with a DM8 option board in head E device 1, QEMU | passes 2026-12-18 | `fuel-setup`'s answer set plus `ice1724.sys` and `ice1724.dll` (service `ice1724`, boot start 1) installed by `drivers/ice1724/unattend.inf` from `cmdlines.txt`; `fuel-audio` boots its disk. Separate from `fuel-setup` so the other Fuel checks boot a disk with no audio driver |
 | `fuel-vpro-setup` | Fuel with a V12, QEMU | written, no run | the V12 as an OEM display entry (`odsy.sys`, `odsy.dll` on a `sgiodsy.tag` disk, `odsygl.dll` registered from an INF); the stage already describes the board as `SGI-ODSY`; the desktop and STOP checks boot its disk |
 | `tezro-vpro-up-setup`, `onyx350-vpro-up-setup` | the PIC boards with a V12 | answer sets written, refused by `boot` | no stage starts a V12 on a PIC board (widget 12 is inferred) and QEMU's slot name for it there is unknown |
+| `onyx350-kona-up-setup` | the Onyx 350 with an InfiniteReality4 pipe at widget 10, QEMU | passes 2026-12-18 | `onyx350-up-setup`'s answer set with `kona.sys` and `kona.dll` as an OEM display entry (service `kona`, group Video, boot start) and no bench card; the stage is built with `kona-display` and attaches the pipe |
 
 ### 6.2 A dual-boot check per machine with our PROM
 

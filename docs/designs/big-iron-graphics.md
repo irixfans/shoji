@@ -435,9 +435,9 @@ the PROM's per-character command order; and byte order on a little-endian host.
 ## 8. What stays unverified
 
 Everything in sections 4 to 6 is a reading of other people's reading. OpenBSD's constants were checked against the source fetched.
-No shipped binary was re-read, and NT has not run on any of these boards (no check fits one; graphics notebook, 2026-11-29). The
+No shipped binary was re-read, and NT had not run on any of these boards when it was written (graphics notebook, 2026-11-29). It has since booted on each in its emulator's model, which needs no microcode or firmware ([graphics](graphics.md)). The
 2026-11-25 answers were reviewed by the graphics-architecture session as pages. The STOP-over-desktop mechanism of section 3.4 is a
-design with no run behind it on these heads, and its InfiniteReality half rests on inferences about the pixel-write token's two
+design that has run on these heads only against emulator models, and its InfiniteReality half rests on inferences about the pixel-write token's two
 header words and on word blocks nobody has decoded. The topology claims for QEMU come from `docs/NOW.md` in the Launcher
 repository and the notebook's `-device help` inspection and are model facts, not hardware facts.
 

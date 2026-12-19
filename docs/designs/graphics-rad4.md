@@ -220,8 +220,8 @@ The metric is bus accesses per scene part, from the DLL's own counter. QEMU comp
 |---|---|---|
 | 0 | No driver code. Q1 (the model's counter) and F1. Run `gdiscene.exe` under `framebuf.dll` on the Origin 200 and record loads and stores per part | the baseline in the notebook. The owner decides whether to go on |
 | 1 | Hardware pointer in `rad4.sys`, if F1 says `framebuf.dll` uses it | `origin200-desktop` green. The pointer crop at two places, as the Indy check does. The model's `rad4_cursor_position` event shows the registers written |
-| 2 | `rad4.dll` on `gdi-core` with the CPU push, and `rad4-punt.dll`. The chip code (`crates/rad4`'s `gdi`) is written; the DLL crate is next | `origin200-gdi-scene`: hash equal to `framebuf.dll`'s, BAR2 loads 0, stores against step 0. `origin2000-gdi-scene` on the carrier |
-| 3 | STOP over the desktop | `origin200-gdi-stop`, idle |
+| 2 | `rad4.dll` on `gdi-core` with the CPU push, and `rad4-punt.dll`. `rad4disp.dll` (`drivers/rad4disp-dll`) is built over the chip code (`crates/rad4`'s `gdi`). `origin200-gdi-scene` passed on 2026-12-18 (scene hash `8e53945b`) and `origin2000-rad4-gdi-scene` the same day | `origin200-gdi-scene`: hash equal to `framebuf.dll`'s, BAR2 loads 0, stores against step 0. `origin2000-gdi-scene` on the carrier |
+| 3 | STOP over the desktop. `origin200-stop` passed on 2026-12-18; `origin2000-rad4-stop` is written and not run | `origin200-gdi-stop`, idle |
 | 4 | Platform for DMA (F5 to F7), then the DMA push | same hash, stores against step 2, the first-pixel byte test, `origin200-gdi-stop` mid-chain |
 | 5 | Dropped: no `rad4gl.dll`. OpenGL is NT's software OpenGL ([section 6.2](#62-no-icd-of-ours)). `origin200-gl-scene` can still run against it as a baseline | none |
 

@@ -292,6 +292,7 @@ Where the retail section forms differ from this table, the first probe's read of
 | Unattended: `[Network] InstallAdapters = Section` with `<option> = <parameter section>, <oem path>`, the OEM path `\$OEM$\NET\<dir>` appended to the source; protocols under `InstallProtocols`; parameter values in decimal (`!AutoNetInterfaceType = 1` is ISA) | documented: [KB Q155197](https://jeffpar.github.io/kbarchive/kb/155/Q155197/) |
 | `INTERFACE_TYPE` values: Internal 0, Isa 1, Eisa 2, MicroChannel 3, TurboChannel 4, PCIBus 5 | memory (NT 4.0 `ntddk.h`); our drivers' README for the internal bus asks for 0 |
 | `$OEM$\NET` is kept in the local source and nothing copies it unless the answer file or an INF names it | observed |
+| An adapter INF cannot read the answer section's `!AutoNetBusNumber` as `$(!AutoNetBusNumber)`: a Fuel Setup left `BusNumber` 0 beside a `!AutoNetBusNumber` value of 1. `AddDefaultNetCardParameters` writes every key of the section into `Parameters` after the script's own values, so a `BusNumber` key in the section sets the bus. No Setup binary on the MIPS CD holds the string `AutoNet`; Setup Manager writes it and the stock adapter INFs read it | observed (Fuel, 2026-12-19); the `AddDefaultNetCardParameters` reading is from the CD's UTILITY.INF |
 | Whether MIPS Setup binds an NDIS miniport with the answer file alone | unknown; never run |
 
 **What we build.**
