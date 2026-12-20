@@ -38,7 +38,7 @@ there when `chainload/ip22` is built with `ramdisk`), and the memory list keeps 
 | `ip35` with `chain` and `irix` (every `ip35chain` build, the Fuel's and the PIC machines' too) | the IP35 family on QEMU, behind SGI's stock PROM | the way back to IRIX is part of the layer: a firmware menu where the stage would otherwise stop (nothing to boot, AutoLoad off, a loader that returned) and `OSMODE=irix` at an ARC `Restart` or `Reboot`. See the Origin 300 entry below |
 | `ip27` with `chain` (build `ip27chain`) | Origin 200 on QEMU, behind SGI's stock PROM | the chain loader's shim stages this image in RAM and the node flash's dual-order boot block jumps to it after the little-endian restart; it takes the saved record, installs its exception vectors in RAM and restores the Hub's memory configuration. [chain-load](../docs/designs/chain-load.md) |
 | `ip22` with `chain` (build `ip22chain`) | Indy (IP24) and Indigo2 (IP22), behind the little-endian PROM rebuild (`ip22/prom`, feature `nt-handover`) | the PROM's reset path places the RAM banks at physical 0, writes the saved-data record from the banks and enters this layer at `0xa0411000`, linked in RAM (`link-ip27-chain.ld`). The layer takes its RAM size from the record, keeps the staged image out of NT's free memory and reads the pages the PROM prepared (host id, no environment seed, no Express files). It needs the memory controller already configured: see [the PROM's README](../ip22/prom/README.md#the-little-endian-build) |
-| `ip22` | Indy (IP24) on iris | SGI's stock PROM, patched at load by iris's `prom_patch` (the hook in `chainload/ip22`), loads a big-endian stub from the volume-header disk; the stub stages this image and the environment seed `ntenv` and has the PROM's own flip restart the CPU little-endian |
+| `ip22` | Indy (IP24) on iris | SGI's stock PROM as a modified chip's image (the user's PROM with the hook in `chainload/ip22` written in, made by `run-iris.py` through `mkchip.py`), loads a big-endian stub from the volume-header disk; the stub stages this image and the environment seed `ntenv` and has the PROM's own flip restart the CPU little-endian |
 
 ## What each front-end does
 
@@ -151,8 +151,8 @@ The Indy's SGI PROM stays in the chain, so its build is a RAM image, not a flash
 blake3 of the IP24 5.3 Rev B10 PROM it is for; no PROM bytes). `chainload/ip22/test_hook.py` runs the hook under Unicorn. The stub reads `layer`
 and `ntenv` (or `ramdisk`) through the PROM, turns them into little-endian images (memory is doubleword-invariant, so each doubleword's words trade places as well as their bytes) in a bank the PROM mapped above 0x10000000, writes MEMCFG so that bank sits at
 physical 0 and calls the PROM's flip routine; the restart finds the hook at the patched reset path, which enters the layer if the hand-off block is in
-RAM and otherwise runs the PROM's own flip. It needs the iris branch with the little-endian CPU mode, the lane mirror and the `prom_patch` option, which
-refuses a PROM whose hash is not the patch's. [The hand-off note](../docs/designs/indy-firmware-handoff.md) says what a product ARC stage must provide.
+RAM and otherwise runs the PROM's own flip. It needs an iris with the little-endian CPU mode and the lane mirror, and no PROM option: `run-iris.py` loads the chip image as the ordinary `prom`,
+and `mkchip.py` refuses a PROM whose hash is not the patch's. [The hand-off note](../docs/designs/indy-firmware-handoff.md) says what a product ARC stage must provide.
 An Express board (build with `gr2`) also needs the user's console microcode and timing files, which the HAL's text head reads before any driver
 exists. The stub stages up to four optional volume-header files into seven firmware-permanent pages at physical `0x64000`: `gr2hq2` and `gr2ge7` (the
 console pair, the PROM's or the kernel's, cut out as the gr2 repository's `console-microcode-ip22.md` describes) and `gr2t60` and `gr2t72` (the two 2,176-byte
