@@ -12,7 +12,7 @@ NT_KITS=/path/to/mirror tools/toolchain/ctr $W sh /src/drivers/ioc3net/build.sh
 
 Design: the IOC3 is found by scanning the Bridge's slots through `HalGetBusData`; memory decoding and bus mastering
 are turned on, BAR0 is mapped with `NdisMMapIoSpace` (the HAL returns a pointer, address space 1) and INTA is
-registered at the bus level the IOC3's Interrupt Line byte carries (the IP35 HAL writes its Bridge pin plus one there), or the device number plus one when it carries none (the IP27 boards). `NdisMAllocateMapRegisters`
+registered at the bus level the IOC3's Interrupt Line byte carries (the IP35 HAL writes the Bridge pin plus one of the Ethernet INTA there: input 4, level 5, on the IO-8 and the Fuel; the SuperIO line `ioc3ser` and `ioc3kbd` share is input 0, level 1), or the device number plus one when it carries none (the IP27 boards). `NdisMAllocateMapRegisters`
 is called once for no reason but to make NDIS create the DMA adapter that `NdisMAllocateSharedMemory` needs; the
 rings and buffers are one 352 KiB common buffer aligned to 16 KiB. Send copies into a ring buffer and completes at
 once; receive indicates from the ring buffer with the whole frame as lookahead. The interrupt handler latches and

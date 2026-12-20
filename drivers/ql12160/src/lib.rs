@@ -12,14 +12,12 @@ use core::ptr;
 
 use nt_bindings::scsiport as sp;
 use qlogic_isp::{
-    completion, register_window, Cmd, Done, Hw, Isp, Queues, Range, SubmitError, ACCESS_RANGES, BUSES, DEVICE_ID, ENTRY, FIRMWARE, REGS_LEN, TARGETS, VENDOR_ID,
+    completion, register_window, Cmd, Done, Hw, Isp, Queues, Range, SubmitError, ACCESS_RANGES, BUSES, DEVICE_ID, ENTRY, FIRMWARE, MAX_OUT, QUEUE_BYTES, REGS_LEN,
+    REQ_RING, RESP_RING, TARGETS, VENDOR_ID,
 };
 
 const PCI_BUS: i32 = 5;
 
-/// 64 entries each way: at most three entries per command and a marker, 16 commands in flight.
-const RING: u16 = 64;
-const MAX_OUT: usize = 16;
 /// 64 KiB takes at most 17 page breaks, so 18 runs: a command entry and two continuations.
 const MAX_TRANSFER: u32 = 64 * 1024;
 const MAX_BREAKS: u32 = 17;
@@ -127,8 +125,7 @@ unsafe extern "C" fn hw_find_adapter(
     c.AutoRequestSense = 1;
 
     // the rings, 64-byte aligned inside the port's common buffer, after its size is known from the fields above
-    let len = 2 * usize::from(RING) * ENTRY + ENTRY;
-    let mem = sp::ScsiPortGetUncachedExtension(e, cfg, len as u32);
+    let mem = sp::ScsiPortGetUncachedExtension(e, cfg, QUEUE_BYTES as u32);
     if mem.is_null() {
         return sp::SP_RETURN_ERROR;
     }
@@ -136,14 +133,14 @@ unsafe extern "C" fn hw_find_adapter(
     let Some(bus) = phys(sp::ScsiPortGetPhysicalAddress(e, ptr::null_mut(), mem, &mut n)) else { return sp::SP_RETURN_ERROR };
     let skew = (ENTRY - (mem as usize & (ENTRY - 1))) & (ENTRY - 1);
     let req = mem.cast::<u8>().add(skew);
-    let resp = req.add(usize::from(RING) * ENTRY);
+    let resp = req.add(usize::from(REQ_RING) * ENTRY);
     let q = Queues {
         req,
         resp,
         req_bus: bus + skew as u32,
-        resp_bus: bus + (skew + usize::from(RING) * ENTRY) as u32,
-        req_n: RING,
-        resp_n: RING,
+        resp_bus: bus + (skew + usize::from(REQ_RING) * ENTRY) as u32,
+        req_n: REQ_RING,
+        resp_n: RESP_RING,
     };
     let d = ext(e);
     d.isp = MaybeUninit::new(Isp::new(Window { base: regs.cast() }, q));

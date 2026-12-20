@@ -1,7 +1,7 @@
 //! The hub (node controller) subsystem (see subsystems.tsv): node register addresses and tables, the pending-bit drain, a random
 //! value from CP0 Random, the register block reads, a directory entry printer and the PLL report. Scenarios are in tools/promdiff/scenarios_ip35_hub_1.py.
 
-use core::arch::asm;
+use core::arch::{asm, naked_asm};
 
 use crate::hw::{rd32, rd64, rd8, wr64, wr8};
 
@@ -22,7 +22,6 @@ unsafe extern "C" {
     fn fn_03a20() -> u64;
     fn fn_040e0(microseconds: u64);
     fn fn_65108(node: u64, name: u64, flags: u64) -> u64;
-    fn fn_043f0(node: u64, index: u64) -> u64;
     fn fn_17268() -> i64;
     fn fn_58948(dst: u64, c: u64, n: u64);
     fn fn_64198(dst: u64, len: u64);
@@ -65,16 +64,30 @@ pub unsafe extern "C" fn hub_random() -> u64 {
 
 /// 0x4438: 0x43f0 for the node number in bits 38:32 of the doubleword at 0x9200000001600000 and the doubleword at
 /// 0x9200000001000020 as the index.
+/// SGI's registers (`$a0`, `$a1` and 0x43f0's): its callers are frameless assembly. A jump, not a call: 0x43f0 answers to our caller.
 #[unsafe(export_name = "rb_fn_04438")]
 #[unsafe(link_section = ".text.fn_04438")]
-#[inline(never)]
+#[unsafe(naked)]
 pub unsafe extern "C" fn local_block_addr() -> u64 {
-    unsafe {
-        let node = (rd64(0x9200_0000_0160_0000) >> 32) & 0x7F;
-        let index = rd64(0x9200_0000_0100_0020);
-        // A jump, not a call: 0x43f0 answers to our caller, as in SGI's.
-        asm!("j {f}", f = sym fn_043f0, in("$4") node, in("$5") index, options(noreturn))
-    }
+    naked_asm!(
+        ".set noreorder",
+        ".set noat",
+        "lui $a0, 0x9200",
+        "dsll $a0, $a0, 0x10",
+        "ori $a0, $a0, 0x160",
+        "dsll $a0, $a0, 0x10",
+        "ld $a0, 0($a0)",
+        "dsrl32 $a0, $a0, 0x0",
+        "andi $a0, $a0, 0x7f",
+        "lui $a1, 0x9200",
+        "dsll $a1, $a1, 0x10",
+        "ori $a1, $a1, 0x100",
+        "dsll $a1, $a1, 0x10",
+        "ori $a1, $a1, 0x20",
+        "ld $a1, 0($a1)",
+        "j fn_043f0",
+        "nop",
+    )
 }
 
 /// 0x1728c: Stores 0xffffffff as a doubleword at +504 of node `node`'s register window (0x9200000001c00000 plus the

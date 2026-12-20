@@ -230,7 +230,7 @@ class Ip30Profile(Fixture, unittest.TestCase):
 
 
 class Io6Profile(Fixture, unittest.TestCase):
-    """The base I/O PROM's image loads at 0xc000000011c00000 with file offsets from there; it has no tail and no sum."""
+    """The base I/O PROM's image loads at 0xc000000011c00000 with file offsets from there; it has no sum, and room for a function that does not fit only past its bss."""
     profile = ["--profile", "io6"]
 
     def test_a_function_is_replaced_at_its_offset_from_the_load_address(self):
@@ -243,8 +243,16 @@ class Io6Profile(Fixture, unittest.TestCase):
         rc, _ = self.run_overlay([(".text.fn_00010", 0xc00000001fc00010, b"\x11" * 8)])
         self.assertEqual(rc, 1)
 
-    def test_an_overflow_function_has_no_room(self):
-        rc, _ = self.run_overlay([(".text.ovf.fn_00010", 0xc000000011c00100, b"\x11" * 12)])
+    def test_an_overflow_function_sits_past_the_bss_behind_a_jump_and_the_gap_reads_as_the_bss_does(self):
+        rc, out = self.run_overlay([(".text.ovf.fn_00020", 0xc000000011f5d000, b"\x44" * 12)])
+        self.assertEqual(rc, 0)
+        self.assertEqual(out[0x20:0x24], struct.pack(">I", 2 << 26 | 0x1f5d000 >> 2))
+        self.assertEqual(out[0x24:0x28], bytes(4))
+        self.assertEqual(out[0x40:0x35d000], bytes(0x35d000 - 0x40))
+        self.assertEqual(out[0x35d000:0x35d00c], b"\x44" * 12)
+
+    def test_an_overflow_function_past_the_window_is_refused(self):
+        rc, _ = self.run_overlay([(".text.ovf.fn_00020", 0xc000000011ffffff, b"\x44" * 12)])
         self.assertEqual(rc, 1)
 
 

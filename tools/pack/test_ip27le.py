@@ -15,7 +15,7 @@ def le_image():
         img[i:i + 4] = struct.pack("<I", (i * 2654435761 + 1) & 0xFFFFFFFF)
     img[0x60:0x68] = struct.pack(">II", 0x1234, 0x1211A785)
     img[0x68:0x70] = b"ip27conf"
-    img[ip27le.WORDS_AT[0]:ip27le.WORDS_AT[1] + 8] = struct.pack(">QQ", 0x1A00000 + 0xDDE00, 0x1A00000)
+    img[ip27le.WORDS_AT[0]:ip27le.WORDS_AT[1] + 8] = struct.pack("<QQ", 0x1A00000 + 0xDDE00, 0x1A00000)
     img[ip27le.RESERVE[0]:ip27le.RESERVE[1]] = bytes(ip27le.RESERVE[1] - ip27le.RESERVE[0])
     return bytes(img)
 
@@ -43,6 +43,10 @@ class Ip27Le(unittest.TestCase):
         self.assertEqual(flash[0x68:0x70], b"ip27conf")
         self.assertEqual(layerslot.read(flash, ip27le.SLOT_TABLE), layerslot.blob("ip27", LAYER))
         self.assertEqual(flash[ip27le.LAYER_AT + 0x200:ip27le.LAYER_AT + 0x200 + len(LAYER)], LAYER)
+
+    def test_the_sum_covers_the_length_the_end_and_start_words_give_in_the_cpu_order(self):
+        # the words are in the gp table, which a little-endian image stores for the CPU's ld; the flash's sum is checked over that length
+        self.assertEqual(ip27le.sum_length(le_image()), 0xDDE00)
 
     def test_the_mode_word_is_little_endian_and_the_sum_is_zero(self):
         for lane in LANES:

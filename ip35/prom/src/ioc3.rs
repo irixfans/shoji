@@ -9,7 +9,7 @@ use core::arch::asm;
 use core::hint::assert_unchecked;
 use core::mem::MaybeUninit;
 
-use crate::hw::{rd16, rd32, rd64, rd8, wr32, wr8};
+use crate::hw::{rd16, rd32, rd64, rd8, wr32, wr8, SgiPtr as _, SgiPtrMut as _};
 
 /// The mapped flash window at the data after the string pool (flash `0x86fa8`).
 const POOL: u64 = 0xC000_0000_1FC8_6FA8;
@@ -274,20 +274,20 @@ pub unsafe extern "C" fn test_control_register(base: u64, verbose: u64) -> u64 {
         // Stored one by one as SGI does; as a constant array the compiler builds each pair of words in registers.
         let mut patterns = MaybeUninit::<[u32; 8]>::uninit();
         let pat = patterns.as_mut_ptr() as *mut u32;
-        pat.add(0).write_volatile(0x5A5A5A5A);
-        pat.add(1).write_volatile(0xA5A5A5A5);
-        pat.add(2).write_volatile(0xCCCCCCCC);
-        pat.add(3).write_volatile(0x33333333);
-        pat.add(4).write_volatile(0xF0F0F0F0);
-        pat.add(5).write_volatile(0x0F0F0F0F);
-        pat.add(6).write_volatile(0xFFFFFFFF);
-        pat.add(7).write_volatile(0x0);
+        pat.add(0).sgi_write(0x5A5A5A5A);
+        pat.add(1).sgi_write(0xA5A5A5A5);
+        pat.add(2).sgi_write(0xCCCCCCCC);
+        pat.add(3).sgi_write(0x33333333);
+        pat.add(4).sgi_write(0xF0F0F0F0);
+        pat.add(5).sgi_write(0x0F0F0F0F);
+        pat.add(6).sgi_write(0xFFFFFFFF);
+        pat.add(7).sgi_write(0x0);
         let verbose = verbose & 1;
         if verbose != 0 {
             fn_680cc(POOL + 2224);
         }
         for i in 0..8 {
-            let wrote = (pat.add(i).read_volatile() & 0xFC_3CC0) as u64;
+            let wrote = (pat.add(i).sgi_read() & 0xFC_3CC0) as u64;
             wr32(base + 156, wrote as u32);
             let read = (rd32(base + 156) & 0xFC_3CC0) as u64;
             if read != wrote {
@@ -336,7 +336,7 @@ pub unsafe extern "C" fn test_ps2_devices(verbose: u64, a1: u64, a2: u64, name: 
         let mut f = MaybeUninit::<Frame>::uninit();
         let f = f.as_mut_ptr();
         let saved = (&raw mut (*f).saved) as *mut u64;
-        saved.write_volatile(0);
+        saved.sgi_write(0);
         if verbose & 0xF == 2 {
             return 0;
         }
@@ -358,7 +358,7 @@ pub unsafe extern "C" fn test_ps2_devices(verbose: u64, a1: u64, a2: u64, name: 
             fn_46298();
             fn_46268(FIXED_TEXTS + 11888, FIXED_TEXTS + 11936);
             fn_6967c(POOL + 1656, 89, POOL + 1664);
-            fn_6b99c(saved.read_volatile());
+            fn_6b99c(saved.sgi_read());
             return 89;
         }
         let base = fn_45c2c(a1, a2);
@@ -367,9 +367,9 @@ pub unsafe extern "C" fn test_ps2_devices(verbose: u64, a1: u64, a2: u64, name: 
         if base == 0 {
             fn_680cc(NAME_TEXTS + 25992, POOL + 1656);
             code = 52;
-            mouse_n = (&raw const (*f).junk[0]).read_volatile();
-            old = (&raw const (*f).junk[1]).read_volatile() as i64;
-            kbd_n = if mouse_n != 0 { (&raw const (*f).junk[2]).read_volatile() } else { 0 };
+            mouse_n = (&raw const (*f).junk[0]).sgi_read();
+            old = (&raw const (*f).junk[1]).sgi_read() as i64;
+            kbd_n = if mouse_n != 0 { (&raw const (*f).junk[2]).sgi_read() } else { 0 };
         } else {
             if verbose & 0x13 != 0 {
                 fn_0c434(base);
@@ -378,8 +378,8 @@ pub unsafe extern "C" fn test_ps2_devices(verbose: u64, a1: u64, a2: u64, name: 
             wr32(base + 32, rd32(base + 32) | 0x40_0000);
             if fn_0c2ec(base, verbose) == 0 {
                 code = 253;
-                mouse_n = (&raw const (*f).junk[0]).read_volatile();
-                kbd_n = if mouse_n != 0 { (&raw const (*f).junk[2]).read_volatile() } else { 0 };
+                mouse_n = (&raw const (*f).junk[0]).sgi_read();
+                kbd_n = if mouse_n != 0 { (&raw const (*f).junk[2]).sgi_read() } else { 0 };
             } else {
                 wr32(base + 156, 0xC0_0880);
                 fn_6b79c(10);
@@ -450,7 +450,7 @@ pub unsafe extern "C" fn test_ps2_devices(verbose: u64, a1: u64, a2: u64, name: 
         wr32(base + 36, !old as u32);
         fn_0c2d0(base, 0, 244);
         fn_0c2d0(base, 1, 244);
-        fn_6b99c(saved.read_volatile());
+        fn_6b99c(saved.sgi_read());
         code
     }
 }

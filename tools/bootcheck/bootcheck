@@ -1588,6 +1588,10 @@ def main() -> int:
         return 1 if problems else 0
     if a.cmd in ("audio", "audio-dump"):
         if a.cmd == "audio":
+            if not a.capture.exists():
+                print(f"bootcheck: {check['name']}: audio: no capture: {a.capture.name} was never written")
+                print(f"bootcheck: {check['name']}: audio: FAILED")
+                return 1
             capture = a.capture.read_bytes()
         else:
             left, right, other = dump_frames(a.dump.read_bytes(), check["audio"]["rate"])

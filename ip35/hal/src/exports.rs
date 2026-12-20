@@ -780,6 +780,10 @@ unsafe fn translate_bus_address(s: &mut State, interface: u32, bus_number: u32, 
         isa::Route::Pci(bus) => (bridge::pci::PCI_BUS, bus),
         isa::Route::Refuse => return None,
     };
+    // a bus with no VGA card refuses the legacy VGA probe, which would take one of the head's four windows
+    if at_high(|| s.platform.refuses_vga_probe(&mut Mmio, bus_number, interface, addr, *space)) {
+        return None;
+    }
     // the VPro's widget page is the HAL's second wired entry: a pointer into it, address space 1, as a PCI window gives
     if let (Some(v), Some(w), 0, 0) = (s.vpro.as_ref(), small, interface, bus_number) {
         if let Some(p) = wired::pointer(w.va + wired::PAIR, 0, u64::from(v.base), addr) {

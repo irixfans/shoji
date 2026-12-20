@@ -8,10 +8,15 @@ description = "LZMA unpacker for the packed IP27 PROM: replaces the PROM's copy 
 # Its own workspace, built for the PROM target like ../Cargo.toml.
 [workspace]
 
+# The firmware build asks for `firmware`; a host `cargo test` leaves the bare-metal binary out and runs tests/ only.
+[features]
+firmware = []
+
 [[bin]]
 name = "ip27unpack"
 path = "src/main.rs"
 test = false
+required-features = ["firmware"]
 
 [profile.release]
 panic = "abort"

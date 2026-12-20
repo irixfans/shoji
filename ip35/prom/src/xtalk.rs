@@ -5,13 +5,11 @@
 use core::arch::asm;
 use core::mem::MaybeUninit;
 
-use crate::hw::{rd16, rd32, rd64, rd8};
+use crate::hw::{rd16, rd32, rd64, rd8, SgiPtr as _, SgiPtrMut as _};
 
 const POOL: u64 = 0xC000_0000_1FC7_6FA8;
 const TEXT_A: u64 = 0xC000_0000_1FC7_EFA8;
 const TEXT_B: u64 = 0xC000_0000_1FC8_6FA8;
-/// Where the PROM's own print routine sits, as the report routines hand it to the log drain.
-const PRINT_ADDR: u64 = 0xC000_0000_1FC6_80CC;
 /// The register space of widget 0 of node 0; a node's is 1 << 33 apart and a port's 1 << 24.
 const WIDGETS: u64 = 0x9200_0000_0000_0000;
 /// Words of the exception guard's context, and the one that holds the interrupted state.
@@ -131,46 +129,46 @@ pub unsafe extern "C" fn save_widget_registers(node: u64, rec: u64, port: u64, c
         let mut c = MaybeUninit::<[u64; CATCH_WORDS]>::uninit();
         let cp = c.as_mut_ptr().cast::<u64>();
         let slot = cp.add(CATCH_WORDS - 1);
-        slot.write_volatile(cfg);
+        slot.sgi_write(cfg);
         if fn_6b934(cp as u64, cp.add(CATCH_SAVED) as u64) != 0 {
             fn_680cc(TEXT_A + 11216, node, port);
             fn_680cc(TEXT_A + 11288);
         } else {
-            let wide = rd32(slot.read_volatile() + 12) & 1 != 0;
+            let wide = rd32(slot.sgi_read() + 12) & 1 != 0;
             let dst = rec + if wide { 144 } else { 8 };
             fn_58948(dst, 0, 136);
             let x = opaque((node << 33) + (port << 24) + WIDGETS);
             let w = dst as *mut u32;
             let d = dst as *mut u64;
-            w.write_volatile(rd32(x + 0x14));
-            w.add(1).write_volatile(rd32(x + 0x1c));
-            w.add(2).write_volatile(rd32(x + 0x44));
-            w.add(3).write_volatile(rd32(x + 0x5c));
-            w.add(4).write_volatile(rd32(x + 0x64));
-            w.add(5).write_volatile(rd32(x + 0x6c));
-            w.add(6).write_volatile(rd32(x + 0x94));
-            w.add(7).write_volatile(rd32(x + 0xd4));
-            w.add(8).write_volatile(rd32(x + 0xdc));
-            d.add(5).write_volatile(rd32(x + 0x104) as u64);
+            w.sgi_write(rd32(x + 0x14));
+            w.add(1).sgi_write(rd32(x + 0x1c));
+            w.add(2).sgi_write(rd32(x + 0x44));
+            w.add(3).sgi_write(rd32(x + 0x5c));
+            w.add(4).sgi_write(rd32(x + 0x64));
+            w.add(5).sgi_write(rd32(x + 0x6c));
+            w.add(6).sgi_write(rd32(x + 0x94));
+            w.add(7).sgi_write(rd32(x + 0xd4));
+            w.add(8).sgi_write(rd32(x + 0xdc));
+            d.add(5).sgi_write(rd32(x + 0x104) as u64);
             if is_bridge(x) {
-                w.add(12).write_volatile(is_bridge(x) as u32);
+                w.add(12).sgi_write(is_bridge(x) as u32);
                 // SGI keeps only the low word of this masked doubleword, which is always 0.
                 let bit = if is_bridge(x) { rd64(x + 8) & (1 << 33) } else { 0 };
-                w.add(13).write_volatile(bit as u32);
-                w.add(14).write_volatile(rd32(x + 0xa4));
-                d.add(8).write_volatile(rd64(x + 0x78));
-                d.add(9).write_volatile(rd64(x + 0xb0));
-                d.add(10).write_volatile(rd64(x + 0x630));
-                d.add(11).write_volatile(rd64(x + 0x628));
-                d.add(12).write_volatile(rd64(x + 0x618));
-                d.add(13).write_volatile(rd64(x + 0x620));
-                d.add(14).write_volatile(rd64(x + 0x600));
-                d.add(15).write_volatile(rd64(x + 0x608));
-                d.add(16).write_volatile(rd64(x + 0x610));
-                d.add(5).write_volatile(rd64(x + 0x100));
+                w.add(13).sgi_write(bit as u32);
+                w.add(14).sgi_write(rd32(x + 0xa4));
+                d.add(8).sgi_write(rd64(x + 0x78));
+                d.add(9).sgi_write(rd64(x + 0xb0));
+                d.add(10).sgi_write(rd64(x + 0x630));
+                d.add(11).sgi_write(rd64(x + 0x628));
+                d.add(12).sgi_write(rd64(x + 0x618));
+                d.add(13).sgi_write(rd64(x + 0x620));
+                d.add(14).sgi_write(rd64(x + 0x600));
+                d.add(15).sgi_write(rd64(x + 0x608));
+                d.add(16).sgi_write(rd64(x + 0x610));
+                d.add(5).sgi_write(rd64(x + 0x100));
             }
         }
-        fn_6b99c(cp.add(CATCH_SAVED).read_volatile());
+        fn_6b99c(cp.add(CATCH_SAVED).sgi_read());
     }
 }
 
@@ -183,7 +181,7 @@ pub unsafe extern "C" fn save_widget_registers(node: u64, rec: u64, port: u64, c
 pub unsafe extern "C" fn report_widget_errors(node: u64) {
     unsafe {
         fn_53208(node);
-        let cfg = Report { call: PRINT_ADDR, ctx: 0, wide: 1 };
+        let cfg = Report { call: fn_680cc as usize as u64, ctx: 0, wide: 1 };
         let mut c = MaybeUninit::<[u64; CATCH_WORDS]>::uninit();
         let cp = c.as_mut_ptr().cast::<u64>();
         let mut rec = MaybeUninit::<[u64; 36]>::uninit();
@@ -192,7 +190,7 @@ pub unsafe extern "C" fn report_widget_errors(node: u64) {
         if fn_6b934(cp as u64, cp.add(CATCH_SAVED) as u64) != 0 {
             fn_680cc(POOL + 11984, node);
             fn_680cc(POOL + 12048);
-            fn_6b99c(cp.add(CATCH_SAVED).read_volatile());
+            fn_6b99c(cp.add(CATCH_SAVED).sgi_read());
             return;
         }
         let x = opaque((node << 33) + WIDGETS);
@@ -215,7 +213,7 @@ pub unsafe extern "C" fn report_widget_errors(node: u64) {
             }
         }
         fn_17440(cfg.call, cfg.ctx as i64 as u64);
-        fn_6b99c(cp.add(CATCH_SAVED).read_volatile());
+        fn_6b99c(cp.add(CATCH_SAVED).sgi_read());
     }
 }
 

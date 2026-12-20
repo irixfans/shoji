@@ -5,6 +5,8 @@ use std::path::{Path, PathBuf};
 
 // Where the monitor is loaded; an offset in a section name is the distance from here.
 const BASE: u64 = 0xc000_0000_11c0_0000;
+// Past the image's bss (memory size 0x35cbe0): a rebuilt function that does not fit SGI's range keeps its body here, entered by a jump at SGI's address.
+const SPILL: u64 = BASE + 0x35d000;
 
 /// A rebuilt function that LLVM inlines into another stops being SGI's function: its size and frame change.
 fn check_inline(path: &Path, text: &str) {
@@ -28,10 +30,12 @@ fn sections(dir: &Path, out: &mut Vec<String>) {
         } else if p.extension().is_some_and(|x| x == "rs") {
             let text = std::fs::read_to_string(&p).unwrap();
             check_inline(&p, &text);
-            for part in text.split(".text.fn_").skip(1) {
-                let hex: String = part.chars().take_while(|c| c.is_ascii_hexdigit()).collect();
-                if !hex.is_empty() {
-                    out.push(format!(".text.fn_{hex}"));
+            for prefix in [".text.fn_", ".text.ovf.fn_"] {
+                for part in text.split(prefix).skip(1) {
+                    let hex: String = part.chars().take_while(|c| c.is_ascii_hexdigit()).collect();
+                    if !hex.is_empty() {
+                        out.push(format!("{prefix}{hex}"));
+                    }
                 }
             }
         }
@@ -47,9 +51,13 @@ fn main() {
     found.sort();
     found.dedup();
     let mut ld = String::from("ENTRY(0xc000000011c00140)\nSECTIONS {\n");
-    for s in &found {
+    for s in found.iter().filter(|s| !s.starts_with(".text.ovf.")) {
         let off = u64::from_str_radix(s.rsplit('_').next().unwrap(), 16).unwrap();
         writeln!(ld, "  {s} {:#x} : SUBALIGN(4) {{ KEEP(*({s})) }}", BASE + off).unwrap();
+    }
+    writeln!(ld, "  . = {SPILL:#x};").unwrap();
+    for s in found.iter().filter(|s| s.starts_with(".text.ovf.")) {
+        writeln!(ld, "  {s} : ALIGN(16) SUBALIGN(4) {{ KEEP(*({s})) }}").unwrap();
     }
     ld.push_str("  /DISCARD/ : { *(.MIPS.abiflags) *(.reginfo) *(.gnu.attributes) *(.comment) *(.pdr) *(.mdebug*) *(.got) *(.eh_frame*) }\n}\n");
     for line in std::fs::read_to_string(dir.join("functions.txt")).unwrap().lines() {

@@ -36,7 +36,7 @@ def image(seed=7):
     return bytes(img), 0x75E00 + len(stream)
 
 
-PINNED = [(0x5E000, 0x5E100), (0x60000, 0x60800), (0xCC000, 0xCC040)]
+PINNED = [(0x5E4D0, 0x5E558), (0x66000, 0x66800), (0xCC000, 0xCC040)]
 PAYLOAD_LEN = 0xDDDD0       # the stock payload's length: a free-linked hybrid is no longer, since no code goes in the tail
 
 
@@ -92,7 +92,10 @@ class PackTests(unittest.TestCase):
         packed, _, _ = ip27pack.pack(img, Path(ELF).read_bytes(), PINNED)
         packed = bytearray(packed)
         packed[0x5C800] ^= 0x10
-        ram, _ = run_unpacker(bytes(packed))
+        try:
+            ram, _ = run_unpacker(bytes(packed))
+        except Exception:   # the damaged stream may also send the decoder out of RAM
+            return
         self.assertNotEqual(ram[:ip27pack.COPY_LEN], img[:ip27pack.COPY_LEN])
 
     def test_an_image_shorter_than_the_rounded_copy_is_refused(self):
@@ -113,6 +116,86 @@ class PackTests(unittest.TestCase):
 def fake_unpacker():
     """An ELF with one .text where the unpacker's code goes, enough for the packer's layout; nothing runs it."""
     return make_elf([(".text", 0xFFFFFFFFBFC00000 + ip27pack.CODE, bytes(0x400))])
+
+
+def gz_image(seed=7, n=160_000):
+    """`image` with the stream `gzip -6` makes of code-like bytes where SGI's has it: the unpacker can rebuild this one."""
+    img, _ = image(seed)
+    r = random.Random(seed)
+    raw = bytearray()
+    while len(raw) < n:
+        if raw and r.randrange(3) == 0:
+            at = r.randrange(len(raw))
+            raw += raw[at:at + r.randrange(4, 400)]
+        else:
+            raw += struct.pack(">16I", *[0x27BDFF00 + r.randrange(40) * 8 for _ in range(16)])
+    stream = b"\x1f\x8b\x08\x00\x01\x02\x03\x04\x00\x03" + ip27pack.gzip6(bytes(raw))[ip27pack.GZIP_HEADER:]
+    img = bytearray(img)
+    img[0x75E00:0xDD000] = bytes([0xFF]) * (0xDD000 - 0x75E00)
+    img[0x75E00:0x75E00 + len(stream)] = stream
+    return bytes(img), bytes(raw), 0x75E00 + len(stream)
+
+
+def segments(packed):
+    n, = struct.unpack_from(">I", packed, ip27pack.DESC + 4)
+    return [struct.unpack_from(">5I", packed, ip27pack.DESC + 8 + 20 * k) for k in range(n)]
+
+
+class RebuiltGzip(unittest.TestCase):
+    """A gzip stream that `gzip -6` makes is stored as LZMA of what it inflates to, and the unpacker deflates it again."""
+
+    def test_gzip_6_makes_the_stream_the_unpacker_will_rebuild(self):
+        img, raw, end = gz_image()
+        self.assertEqual(ip27pack.regenerable(img[0x75E00:end]), raw)
+
+    def test_a_stream_gzip_6_does_not_make_is_stored_as_it_is(self):
+        img, _ = image()
+        packed, _, _ = ip27pack.pack(img, fake_unpacker(), PINNED)
+        self.assertEqual([k for k, *_ in segments(packed)], [ip27pack.KIND_LZMA] * 2 + [ip27pack.KIND_RAW] * 4)
+
+    def test_the_stream_is_left_out_and_its_flash_becomes_idle(self):
+        img, raw, end = gz_image()
+        packed, idle, _ = ip27pack.pack(img, fake_unpacker(), PINNED)
+        segs = segments(packed)
+        self.assertEqual(segs[0][:3], (ip27pack.KIND_GZIP, 0x75E00, len(raw)))
+        self.assertEqual(segs[0][4], end - 0x75E00)
+        self.assertEqual([k for k, *_ in segs[1:]], [ip27pack.KIND_LZMA] * 2 + [ip27pack.KIND_RAW] * 3)
+        self.assertEqual(packed[0x75E00:0x75E0A], img[0x75E00:0x75E0A])
+        # the stream's own bytes are not there: the LZMA of the monitor takes a fraction of its flash and the rest is idle
+        self.assertGreater(idle, 0.4 * (end - 0x75E00))
+        self.assertNotIn(img[0x75E40:0x75E80], packed)
+
+    def test_the_code_over_pinned_flash_is_refused(self):
+        img, _, _ = gz_image()
+        with self.assertRaises(SystemExit):
+            ip27pack.pack(img, make_elf([(".text", 0xFFFFFFFFBFC00000 + ip27pack.CODE, bytes(0x100)),
+                                         (".deflate", 0xFFFFFFFFBFC00000 + 0x5F700, bytes(0x1000))]), [(0x60000, 0x60800)])
+
+    def test_the_second_code_section_stays_out_of_the_streams_chunks(self):
+        img, _, _ = gz_image()
+        code = bytes([0xAA]) * 0x1000
+        elf = make_elf([(".text", 0xFFFFFFFFBFC00000 + ip27pack.CODE, bytes(0x400)), (".deflate", 0xFFFFFFFFBFC00000 + 0x5F700, code)])
+        packed, _, _ = ip27pack.pack(img, elf, PINNED)
+        self.assertEqual(packed[0x5F700:0x60700], code)
+        n, = struct.unpack_from(">I", packed, ip27pack.CHUNK_TABLE)
+        for a, k in (struct.unpack_from(">II", packed, ip27pack.CHUNK_TABLE + 4 + 8 * i) for i in range(n)):
+            self.assertTrue(a + k <= 0x5F700 or a >= 0x60700, hex(a))
+
+    @unittest.skipUnless(ELF, "IP27UNPACK_ELF not set")
+    def test_the_unpacker_rebuilds_the_stream_byte_for_byte(self):
+        img, _, _ = gz_image()
+        packed, _, _ = ip27pack.pack(img, Path(ELF).read_bytes(), PINNED)
+        ram, v0 = run_unpacker(packed, count=1_000_000_000)
+        self.assertEqual(v0, 0)
+        self.assertEqual(ram[:ip27pack.COPY_LEN], img[:ip27pack.COPY_LEN])
+
+    @unittest.skipUnless(ELF, "IP27UNPACK_ELF not set")
+    def test_a_stream_of_the_wrong_length_fails_the_unpack(self):
+        img, _, _ = gz_image()
+        packed = bytearray(ip27pack.pack(img, Path(ELF).read_bytes(), PINNED)[0])
+        struct.pack_into(">I", packed, ip27pack.DESC + 8 + 16, struct.unpack_from(">I", packed, ip27pack.DESC + 8 + 16)[0] + 1)
+        _, v0 = run_unpacker(bytes(packed), count=1_000_000_000)
+        self.assertEqual(v0, 0xFFFFFFFFFFFFFFFF)
 
 
 class LayerSlot(unittest.TestCase):
@@ -184,6 +267,22 @@ class LayerSlot(unittest.TestCase):
 PAYLOAD, FREE_ELF = os.environ.get("IP27PROM_PAYLOAD"), os.environ.get("IP27PROM_FREE_ELF")
 
 
+@unittest.skipUnless(ELF and PAYLOAD, "IP27UNPACK_ELF and IP27PROM_PAYLOAD not both set")
+class StockPayload(unittest.TestCase):
+    """SGI's own image: its monitor stream is the one `gzip -6` makes, so the unpacker rebuilds it."""
+
+    def test_the_unpacker_rebuilds_sgis_monitor_stream(self):
+        stock = Path(PAYLOAD).read_bytes()
+        pinned = ip27pack.read_pinned(Path(__file__).resolve().parents[2] / "ip27" / "prom" / "pinned.txt")
+        packed, idle, _ = ip27pack.pack(stock, Path(ELF).read_bytes(), pinned)
+        self.assertEqual(segments(packed)[0][0], ip27pack.KIND_GZIP)
+        # stored as it is, with this unpacker's code, 118,038 bytes stay idle; as LZMA of the monitor, 189,115
+        self.assertEqual((idle, ip27pack.pack(stock, Path(ELF).read_bytes(), pinned, regenerate=False)[1]), (189_115, 118_038))
+        ram, v0 = run_unpacker(packed, count=4_000_000_000)
+        self.assertEqual(v0, 0)
+        self.assertEqual(ram[:ip27pack.COPY_LEN], stock + b"\xff" * (ip27pack.COPY_LEN - len(stock)))
+
+
 @unittest.skipUnless(ELF and PAYLOAD and FREE_ELF, "IP27UNPACK_ELF, IP27PROM_PAYLOAD and IP27PROM_FREE_ELF not all set")
 class FreeLinkedHybrid(unittest.TestCase):
     """The packed image of the real free-linked hybrid unpacks to the hybrid's copy."""
@@ -194,7 +293,7 @@ class FreeLinkedHybrid(unittest.TestCase):
         hybrid, _ = freelink.build_image(freelink.World("ip27", root), Path(PAYLOAD).read_bytes(), Path(FREE_ELF).read_bytes())
         packed, idle, _ = ip27pack.pack(hybrid, Path(ELF).read_bytes(), ip27pack.read_pinned(root / "pinned.txt"))
         self.assertGreater(idle, 0)
-        ram, v0 = run_unpacker(packed, count=400_000_000)
+        ram, v0 = run_unpacker(packed, count=4_000_000_000)
         self.assertEqual(v0, 0)
         want = hybrid + b"\xff" * (ip27pack.COPY_LEN - len(hybrid))
         self.assertEqual(ram[:ip27pack.COPY_LEN], want)
@@ -207,7 +306,7 @@ class FreeLinkedHybrid(unittest.TestCase):
         packed, idle, ranges = ip27pack.pack(hybrid, Path(ELF).read_bytes(), ip27pack.read_pinned(root / "pinned.txt"), layer)
         self.assertGreater(idle, 0)
         self.assertEqual(layerslot.read(packed, ip27pack.SLOT_TABLE), layerslot.blob("ip27", layer))
-        ram, v0 = run_unpacker(packed, count=400_000_000)
+        ram, v0 = run_unpacker(packed, count=4_000_000_000)
         self.assertEqual(v0, 0)
         self.assertEqual(ram[:ip27pack.COPY_LEN], hybrid + b"\xff" * (ip27pack.COPY_LEN - len(hybrid)))
 

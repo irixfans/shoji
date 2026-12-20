@@ -67,7 +67,9 @@ text!(NOT_LATCHED, b"os_type is \"nt\" but the last restart did not change the b
 text!(NO_CREDIT, b"os_type is \"nt\" but this image has no program-only switch: staying in IRIX mode.\n\0");
 text!(FLASH_FAILED, b"os_type is \"nt\" but the flash write failed: staying in IRIX mode.\n\0");
 /// The credit: its top bit is in the image's byte sum (the overlay balances it) and goes with bit 15, so the sum stays zero.
-#[cfg_attr(not(test), unsafe(link_section = ".text.ovf.fn_514c4.osdata"))]
+/// Its own piece and symbol: the little-endian link pins it to an even offset in sector 0, where the flash maker clears it.
+#[cfg_attr(not(test), unsafe(link_section = ".text.ovf.fn_514c4.oscredit"))]
+#[cfg_attr(not(test), unsafe(export_name = "rb_os_type_credit"))]
 pub static CREDIT: [u8; 4] = [CREDIT_ARMED, 0, 0, 0];
 
 impl Why {

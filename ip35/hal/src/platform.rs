@@ -28,8 +28,12 @@ pub struct Platform {
     pub bedrock_widget: u8,
     pub nasid: u8,
     pub cpu_slices: u8,
-    /// The IOC3's (a PIC board's IOC4's) interrupt pin and device number.
+    /// The IOC3's (a PIC board's IOC4's) interrupt pin and device number. On an XBridge board the pin is the
+    /// SuperIO line that ioc3ser and ioc3kbd share.
     pub ioc3_pin: u8,
+    /// The pin of the IOC3's Ethernet INTA: head F input 4 on the Origin 300's IO-8 and the Fuel (QEMU `baseio`, rated an
+    /// approximation). Unused on a PIC board, which has no IOC3.
+    pub ioc3_eth_pin: u8,
     pub ioc3_device: u8,
     /// Bit n set: a card sits in device slot n of the PCI head (a PIC board: configuration device
     /// n, 1 to 4). The firmware stage probes; the HAL
@@ -47,6 +51,8 @@ pub struct Platform {
     pub functions: [u32; 4],
 }
 
+/// The IO-8's and the Fuel's IOC3 Ethernet INTA, head F input 4.
+const XBRIDGE_IOC3_ETH_PIN: u8 = 4;
 pub const VERSION: u32 = 4;
 pub const WORDS: usize = 11;
 /// The PIC boards' block: version, board kind, PIC widget, Bedrock widget, nasid, CPU slice count,
@@ -72,6 +78,7 @@ impl Platform {
         nasid: 0,
         cpu_slices: 1,
         ioc3_pin: 0,
+        ioc3_eth_pin: XBRIDGE_IOC3_ETH_PIN,
         ioc3_device: 4,
         pci_present: 0b0000_0000,
         io_present: 0b0001_0000,
@@ -98,6 +105,7 @@ impl Platform {
                 nasid: b.nasid,
                 cpu_slices: b.cpu_slices,
                 ioc3_pin: b.ioc4_pin,
+                ioc3_eth_pin: 0,
                 ioc3_device: b.ioc4_device,
                 pci_present: b.present[0],
                 io_present: b.present[1],
@@ -124,6 +132,7 @@ impl Platform {
             nasid: small(w[5], 127)?,
             cpu_slices: small(w[6], 2).filter(|&v| v != 0)?,
             ioc3_pin: small(w[7], bridge::PINS as u32 - 1)?,
+            ioc3_eth_pin: XBRIDGE_IOC3_ETH_PIN,
             ioc3_device: small(w[8], bridge::DEVICES as u32 - 1)?,
             pci_present: small(w[9], 0xff)?,
             io_present: small(w[10], 0xff)?,
@@ -197,13 +206,20 @@ impl Platform {
         Some(bridge::pci::Slots { widget, head: None, present: self.present(bus), skip: None, ioc3_device, ioc3_pin })
     }
 
-    /// Sets the Interrupt Line byte of a configuration read of the IOC3 to the bus level of its Bridge pin, as assignment writes it for the cards it
+    /// Whether `HalTranslateBusAddress` refuses `addr` on PCI bus `bus`: the legacy VGA decode on a PIC head with no VGA card. A head has
+    /// four device windows, and vga.sys probes bus 0 before bus 1, so answering it would spend one of them on nothing.
+    pub fn refuses_vga_probe<B: mmio::Io>(&self, b: &mut B, bus: u32, interface: u32, addr: u64, space: u32) -> bool {
+        self.board.is_pic()
+            && u8::try_from(bus).ok().and_then(|n| self.bus_slots(n)).is_some_and(|p| bridge::pci::vga_absent(b, &p, interface, addr, space))
+    }
+
+    /// Sets the Interrupt Line byte of a configuration read of the IOC3 to the bus level of its Ethernet INTA pin, as assignment writes it for the cards it
     /// serves. The IOC3 is set up by the stage and the HAL, so nothing else would, and a miniport has no other way to learn the pin.
     pub fn ioc3_interrupt_line(&self, bus: u32, slot: u32, offset: u32, buf: &mut [u8]) {
         let (device, function) = bridge::pci::split_slot(slot);
         let at = 0x3c_u32.wrapping_sub(offset) as usize;
         if !self.board.is_pic() && bus == 1 && device == self.ioc3_device as u32 && function == 0 && at < buf.len() {
-            buf[at] = bridge::pci::bus_level(self.ioc3_pin) as u8;
+            buf[at] = bridge::pci::bus_level(self.ioc3_eth_pin) as u8;
         }
     }
 
@@ -254,6 +270,7 @@ impl Platform {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bridge::pci::Space;
 
     const DEFAULT: [u32; WORDS] = [4, 3, 14, 15, 0xa, 0, 1, 0, 4, 0, 0x10];
 
@@ -309,16 +326,21 @@ mod tests {
     }
 
     #[test]
-    fn the_iocs_interrupt_line_reads_as_the_bus_level_of_its_pin() {
+    fn the_iocs_interrupt_line_reads_as_the_bus_level_of_its_ethernet_pin() {
         let line = |p: &Platform, bus, slot, offset, len| {
             let mut b = [0xeeu8; 8];
             p.ioc3_interrupt_line(bus, slot, offset, &mut b[..len]);
             b
         };
-        let fuel = Platform::ORIGIN300;
-        assert_eq!(line(&fuel, 1, 4, 0x3c, 4)[..4], [1, 0xee, 0xee, 0xee], "pin 0 is level 1");
-        assert_eq!(line(&fuel, 1, 4, 0x38, 8)[4], 1, "inside a longer read");
-        assert_eq!(line(&Platform { ioc3_pin: 5, ..fuel }, 1, 4, 0x3c, 1)[0], 6, "from the pin, not the device number");
+        // INTA is head F input 4 (level 5) on the Origin 300 and the Fuel; the SuperIO line (ioc3_pin) is input 0, level 1
+        let fuel = Platform::parse(&[4, 5, 14, 15, 0xa, 0, 1, 0, 4, 0, 0x10]).unwrap();
+        for p in [Platform::ORIGIN300, fuel] {
+            assert_eq!((p.ioc3_pin, bridge::pci::bus_level(p.ioc3_pin)), (0, 1), "the SuperIO line");
+            assert_eq!(line(&p, 1, 4, 0x3c, 4)[..4], [5, 0xee, 0xee, 0xee], "{:?}: INTA, not the SuperIO line", p.board);
+            assert_eq!(line(&p, 1, 4, 0x38, 8)[4], 5, "inside a longer read");
+        }
+        let published = Platform::parse(&[4, 3, 14, 15, 0xa, 0, 1, 1, 4, 0, 0x10]).unwrap();
+        assert_eq!(line(&published, 1, 4, 0x3c, 1)[0], 5, "whatever SuperIO pin the stage publishes");
         // anything else is left as the chip answered
         for (bus, slot, offset, len) in [(0, 4, 0x3c, 4), (1, 3, 0x3c, 4), (1, 4 | 1 << 5, 0x3c, 4), (1, 4, 0x3d, 3), (1, 4, 0x30, 12), (1, 4, 0x3c, 0)] {
             assert_eq!(line(&fuel, bus, slot, offset, len.min(8)), [0xee; 8], "{bus} {slot:#x} {offset:#x} {len}");
@@ -584,6 +606,53 @@ mod tests {
             }
         }
         assert_eq!((found, ended), (Some((2, 2)), Some(3)));
+    }
+
+    /// Head 0's four windows with the display on head 1, in the order a boot asks for them (HAL trace of `tezro-two-pic-desktop`): the
+    /// disk assigned and mapped, the IOC4's memory and UART ports, vga.sys's port probe, the ethernet. `extra` is the board's fifth
+    /// request on head 0, a Tezro's DM8 ports or an Onyx 350's USB card.
+    fn head_0_boot(present: u32, extra: (u32, Space)) -> std::vec::Vec<Option<u64>> {
+        use bridge::pci::{translate, IoPacker, MemPacker, SmallWindow, Windows, IO_BASE};
+        use mmio::rec::Recorder;
+        let p = Platform::parse(&[5, 6, 15, 0xa, 0, 1, 0, 1, present, 0x04]).unwrap();
+        let (h0, h1) = (pic::Head::new(15, 0).base(), pic::Head::new(15, 1).base());
+        let mut r = Recorder::new();
+        for (dev, id, class) in [(1, 0x100a_10a9, 0x0700), (2, 0x0035_1033, 0x0c03), (3, 0x1216_1077, 0x0100), (4, 0x1645_14e4, 0x0200)] {
+            r.regs.insert(h0 + pic::cfg::offset(dev, 0, 0), id);
+            r.regs.insert(h0 + pic::cfg::offset(dev, 0, 8), class << 16);
+        }
+        r.regs.insert(h1 + pic::cfg::offset(2, 0, 0), 0x00b8_1013);
+        r.regs.insert(h1 + pic::cfg::offset(2, 0, 8), 0x0300 << 16);
+        // the disk's I/O BAR and its memory BAR where the stage put it
+        let isp = h0 + pic::cfg::offset(3, 0, 0);
+        r.regs.insert(isp + 0x10, 1);
+        r.masked.insert(isp + 0x10, (0xffff_ff00, 1));
+        r.regs.insert(isp + 0x14, pic::cfg::ISP12160_BAR1.into());
+        r.masked.insert(isp + 0x14, (0xffff_f000, 0));
+        r.regs.insert(isp + 0x3c, 0x0100);
+        let mut w = Windows::pic(pic::Head::new(15, 0));
+        let (mut io, mut mem) = (IoPacker::new(IO_BASE), MemPacker::new());
+        let small = Some(SmallWindow { va: 0xc400_0000, small_window: 0x0f00_0000 });
+        let disk = bridge::pci::assign_slot_routed(&mut r, &p.bus_slots(0).unwrap(), &w, None, &mut io, &mut mem, 3, p.pin_rule(0)).unwrap().mems[0].0;
+        let space = |sp| if sp == Space::Io { bridge::pci::SPACE_IO } else { bridge::pci::SPACE_MEMORY };
+        let asks = [(disk, Space::Memory), (0x1000_0000, Space::Memory), (0x1000_0388, Space::Io), (0x3b0, Space::Io), (pic::cfg::BCM5701_BAR0, Space::Memory), extra];
+        let mut out = std::vec::Vec::new();
+        for (a, sp) in asks {
+            let (a, sp) = (u64::from(a), space(sp));
+            out.push(if p.refuses_vga_probe(&mut r, 0, bridge::pci::PCI_BUS, a, sp) { None } else { translate(&mut r, &mut w, small, None, bridge::pci::PCI_BUS, 0, a, sp).map(|t| t.0) });
+        }
+        // and the head has no window left for another megabyte
+        assert_eq!(translate(&mut r, &mut w, small, None, bridge::pci::PCI_BUS, 0, 0x2000_0000, space(Space::Memory)), None, "four windows used");
+        out
+    }
+
+    #[test]
+    fn the_ethernet_maps_on_head_0_when_the_display_is_on_head_1() {
+        // a Tezro's PCI2050 at device 2, its DM8 behind it with I/O BARs at 0x0a002000; an Onyx 350's NEC USB card at device 2
+        for (present, extra) in [(0x1a, (0x0a00_2000, Space::Io)), (0x1e, (0x1060_8000, Space::Memory))] {
+            let got = head_0_boot(present, extra);
+            assert_eq!(got.iter().map(Option::is_some).collect::<std::vec::Vec<_>>(), [true, true, true, false, true, true], "{present:#x}: {got:x?}");
+        }
     }
 
     #[test]

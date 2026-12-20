@@ -375,11 +375,33 @@ def prelude(conn, log, steps, mon, stage_path=None, board="ip35prom"):
             end = time.time() + float(os.environ.get("EXPECT_SECS", "600"))
             while open(log, "rb").read().count(text.encode()) < int(nth or 1):
                 if time.time() > end:
-                    open(log + ".regs", "w").write(monitor(mon, "info registers"))
+                    open(log + ".regs", "w").write(failure_state(mon))
                     raise SystemExit(f"run-qemu: the console never showed {text!r}")
                 time.sleep(0.5)
         else:
             raise SystemExit(f"run-qemu: unknown prelude step {step!r}")
+
+
+def failure_state(mon):
+    """What a stuck guest leaves: the run state, every CPU's registers, the node lock word, the boot stack page and the words above each CPU's own sp (its call chain), each under its command.
+    Memory is read through the CPU's own view: `xp` fails on this machine, and an uncached 0x9000... address is the Hub's special space, which reads zero."""
+    out = []
+
+    def ask(cmd):
+        out.append(f"== {cmd}\n{monitor(mon, cmd)}")
+        return out[-1]
+
+    ask("info status")
+    cpus = ask("info cpus")
+    regs = ask("info registers -a")
+    sp = dict(re.findall(r"CPU#(\d+)\n(?:(?!CPU#).)*?\bsp ([0-9a-f]{16})", regs, re.S))
+    for n in sorted({int(n) for n in re.findall(r"CPU #(\d+)", cpus)}):
+        ask(f"cpu {n}")
+        ask("x /gx 0x9200000001790010")
+        ask("x /1024gx 0xa800000000103000")
+        if str(n) in sp:
+            ask(f"x /256gx 0x{sp[str(n)]}")
+    return "\n".join(out)
 
 
 def keep_failed_run(log, d):

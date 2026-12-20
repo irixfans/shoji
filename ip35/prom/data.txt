@@ -11018,9 +11018,9 @@ table 0x89e34 1 dead
 table 0x89f04 1 dead
 table 0x89fd4 1 dead
 table 0x8a9e0 6 live
-table 0x8ab50 1 dead
-table 0x8ab68 1 dead
-table 0x8ab78 1 dead
+table 0x8ab50 1 live
+table 0x8ab68 1 live
+table 0x8ab78 1 live
 table 0x167cb8 1 live
 table 0x167cf0 1 live
 table 0x167d00 1 live

@@ -20,9 +20,9 @@ fn check_inline(path: &Path, text: &str) {
     }
 }
 
-/// The Rev E build places its generated module's functions only; the IP24 modules name other offsets.
+/// The Rev E build places its own modules' functions (the generated `pk_reve.rs`, the Rust `pk_reve_*.rs`); the IP24 modules name other offsets.
 fn in_build(p: &Path, rev_e: bool) -> bool {
-    p.file_name().is_some_and(|n| (n == "pk_reve.rs") == rev_e)
+    p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with("pk_reve") == rev_e)
 }
 
 fn sections(dir: &Path, rev_e: bool, out: &mut Vec<String>) {

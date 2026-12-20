@@ -6,6 +6,7 @@ use core::hint::assert_unchecked;
 use core::mem::MaybeUninit;
 
 use crate::hw::{rd16, rd32, rd64, rd8, wr16, wr32, wr64, wr8};
+use crate::c64;
 
 /// A word of the PROM's data: how many times a vector write polls for each wait.
 const WRITE_POLLS: u64 = 0xC000_0000_1FD5_1F14;
@@ -333,19 +334,19 @@ pub unsafe extern "C" fn vector_read_register(route: u64, node: u64, space: u64,
 #[inline(never)]
 pub unsafe extern "C" fn report_router_port_counters(route: u64) {
     unsafe {
-        let mut head = 0u64;
+        let mut head = c64!(0u64);
         let mut r = fn_5875c(route, 0, 0, &mut head as *mut u64 as u64);
         if r >= 0 {
-            if (head >> 12) & 0xFFFF != 0x3017 {
-                fn_680cc(0xC000_0000_1FC8_9330, head >> 32);
+            if (c64!(head) >> 12) & 0xFFFF != 0x3017 {
+                fn_680cc(0xC000_0000_1FC8_9330, c64!(head) >> 32);
                 return;
             }
-            fn_680cc(0xC000_0000_1FC8_9350, (head >> 32) & 0xF);
+            fn_680cc(0xC000_0000_1FC8_9350, (c64!(head) >> 32) & 0xF);
             fn_680cc(0xC000_0000_1FC8_9370);
             let mut port = 2u64;
             while port < 10 {
                 let blk = ((port & 1) << 11) | ((port & 0xE) << 15);
-                let (mut a, mut b, mut c) = (0u64, 0u64, 0u64);
+                let (mut a, mut b, mut c) = (c64!(0u64), c64!(0u64), c64!(0u64));
                 r = fn_5875c(route, 0, blk | 0x88, &mut a as *mut u64 as u64);
                 if r < 0 {
                     break;
@@ -361,19 +362,18 @@ pub unsafe extern "C" fn report_router_port_counters(route: u64) {
                 fn_680cc(
                     0xC000_0000_1FC8_93C0u64,
                     port - 1,
-                    (head >> (32 + 2 * port)) & 3,
-                    (a >> 33) & 1,
-                    (a >> 32) & 1,
-                    (a >> 28) & 0xF,
-                    (a >> 24) & 0xF,
-                    (a >> 16) & 0xFF,
-                    (a >> 8) & 0xFF,
-                    a & 0xFF,
-                    c >> 32,
-                    c & 0xFFFF_FFFF,
-                    b >> 32,
-                    b & 0xFFFF_FFFF,
-                );
+                    (c64!(head) >> (32 + 2 * port)) & 3,
+                    (c64!(a) >> 33) & 1,
+                    (c64!(a) >> 32) & 1,
+                    (c64!(a) >> 28) & 0xF,
+                    (c64!(a) >> 24) & 0xF,
+                    (c64!(a) >> 16) & 0xFF,
+                    c64!((c64!(a) >> 8) & 0xFF),
+                    c64!(c64!(a) & 0xFF),
+                    c64!(c64!(c) >> 32),
+                    c64!(c64!(c) & 0xFFFF_FFFF),
+                    c64!(c64!(b) >> 32),
+                    c64!(c64!(b) & 0xFFFF_FFFF));
                 r = fn_58714(route, 0, blk | 0x20, 0);
                 if r < 0 {
                     break;
@@ -464,11 +464,11 @@ pub unsafe extern "C" fn find_router_route(base: u64, node: i64, target: i64, de
                 }
             }
             let mut i = 0;
-            while i < count && *seen.add(i) as i64 != other {
+            while i < count && crate::hw::sgi_get(seen.add(i)) as i64 != other {
                 i += 1;
             }
             if i == count {
-                *seen.add(count) = other as i32;
+                crate::hw::sgi_put(seen.add(count), other as i32);
                 count += 1;
                 if depth > 1 && rd8(base.wrapping_add((other as u64) << 10) + 32) == 2 {
                     let there = fn_58268(port, route);
@@ -611,7 +611,7 @@ pub unsafe extern "C" fn compare_router_records(a: u64, b: u64) -> i64 {
             // The word is a bit number under 32; the unchecked shift is one `sllv`, where a masked one adds an `andi`.
             return 1u32.unchecked_shl(lw(g!(-31528) + 7244) as u32) as i32 as i64;
         }
-        opaque(*((a + 2) as *const i16) as u64) as i64 ^ (*((b + 2) as *const i16) as i64)
+        opaque(crate::hw::sgi_get(((a + 2)) as *mut i16) as u64) as i64 ^ (crate::hw::sgi_get(((b + 2)) as *mut i16) as i64)
     }
 }
 
@@ -662,9 +662,9 @@ unsafe fn print_table(route: u64, direct: bool, hub: bool, at: u64, reg: u64, ni
     unsafe {
         let mut j = 0u32;
         while j < count {
-            let mut v = 0u64;
+            let mut v = c64!(0u64);
             if direct {
-                v = rd64(TABLES + at + 8 * j as u64);
+                v = c64!(rd64(TABLES + at + 8 * j as u64));
             } else if hub {
                 let r = fn_5875c(route, 0, reg + 8 * j as u64, &mut v as *mut u64 as u64);
                 if r < 0 {
@@ -674,13 +674,13 @@ unsafe fn print_table(route: u64, direct: bool, hub: bool, at: u64, reg: u64, ni
                 let mut k = 2u64;
                 let mut m = 0;
                 while m < 8 {
-                    let mut t = 0u64;
+                    let mut t = c64!(0u64);
                     let blk = ((k & 1) << 11) | ((k & 0xE) << 15) | nibble_reg;
                     let r = fn_5875c(route, 0, 8 * j as u64 + blk, &mut t as *mut u64 as u64);
                     if r < 0 {
                         return Err(r);
                     }
-                    v = fn_20e6c(v, m, t & 0xF);
+                    v = c64!(fn_20e6c(c64!(v), m, c64!(t) & 0xF));
                     m += 1;
                     k += 1;
                 }
@@ -688,7 +688,7 @@ unsafe fn print_table(route: u64, direct: bool, hub: bool, at: u64, reg: u64, ni
             let col = j & 3;
             let prefix = if col == 0 { POOL + 12440 } else { EMPTY };
             let suffix = if col == 3 { NEWLINE } else { POOL + 12444 };
-            fn_680cc(POOL + 12424, prefix, j as u64, v & 0xFFFF_FFFF, suffix);
+            fn_680cc(POOL + 12424, prefix, j as u64, c64!(v) & 0xFFFF_FFFF, suffix);
             j += 1;
         }
         Ok(())
@@ -721,7 +721,7 @@ pub unsafe extern "C" fn print_route_tables(_unused: u64, vector: u64) {
                 fn_680cc(POOL + 4384, name);
                 return;
             }
-            let mut head = 0u64;
+            let mut head = c64!(0u64);
             let r = fn_5875c(route, 0, 0x60_0000, &mut head as *mut u64 as u64);
             if r < 0 {
                 let text = fn_27b70(r);
@@ -729,7 +729,7 @@ pub unsafe extern "C" fn print_route_tables(_unused: u64, vector: u64) {
                 return;
             }
             direct = false;
-            hub = (head >> 12) & 0xFFFF == 0x3012;
+            hub = (c64!(head) >> 12) & 0xFFFF == 0x3012;
         }
         let name = if hub { POOL + 12408 } else { POOL + 12416 };
         fn_680cc(POOL + 12384, name);
@@ -905,10 +905,10 @@ pub unsafe extern "C" fn set_route_entries(
                 let packed = fn_20e6c(rd32(e) as u64, slot, step as i64 as u64);
                 wr32(e, packed as u32);
                 if lw(g!(-31536)) != 0 {
-                    fn_67d4c(g!(-31560) + 17648, nbi, rd64(nb + 40), id2, t, x, how, inp as i64 as u64, step as i64);
+                    fn_67d4c(g!(-31560) + 17648, nbi, rd64(nb + 40), id2, t, x, how, inp as i64 as u64, (c64!(step as i64 as u64) as i64));
                 }
             } else if cur != step {
-                fn_680cc(g!(-31560) + 17712, nbi, rd64(nb + 40), id2, t, x, how, inp as i64 as u64, cur as i64, step as i64);
+                fn_680cc(g!(-31560) + 17712, nbi, rd64(nb + 40), id2, t, x, how, inp as i64 as u64, (c64!(cur as i64 as u64) as i64), (c64!(step as i64 as u64) as i64));
             }
             nbi = rd16(at) as i16 as i64 as u64;
             nb = base.wrapping_add(nbi << 10);
@@ -1281,22 +1281,22 @@ pub unsafe extern "C" fn compute_router_next_hops(base: u64, kind: u64, init: u6
                             let mut len = 0usize;
                             let mut at = m;
                             loop {
-                                *path.add(len) = at as i32;
+                                crate::hw::sgi_put(path.add(len), at as i32);
                                 at = lw(matrix(next, at, j));
                                 len += 1;
                                 if at == j {
                                     break;
                                 }
                             }
-                            let last = *path.add(len - 1) as i64;
-                            *path.add(len) = -100;
+                            let last = crate::hw::sgi_get(path.add(len - 1)) as i64;
+                            crate::hw::sgi_put(path.add(len), -100);
                             let mut cur = lw(matrix(next, i, last));
-                            if *path.add(0) as i64 != cur {
+                            if crate::hw::sgi_get(path.add(0)) as i64 != cur {
                                 continue;
                             }
                             let mut k = 0usize;
                             loop {
-                                let want = *path.add(k + 1) as i64;
+                                let want = crate::hw::sgi_get(path.add(k + 1)) as i64;
                                 k += 1;
                                 cur = lw(matrix(next, cur, last));
                                 if want != cur {
@@ -1310,10 +1310,10 @@ pub unsafe extern "C" fn compute_router_next_hops(base: u64, kind: u64, init: u6
                         let score = fn_21934(rec_i + 32, base + ((m as u64) << 10) + 32);
                         if best < score {
                             best = score;
-                            *cands = m as i32;
+                            crate::hw::sgi_put(cands, m as i32);
                             n = 1;
                         } else if score == best {
-                            *cands.add(n) = m as i32;
+                            crate::hw::sgi_put(cands.add(n), m as i32);
                             n += 1;
                         }
                     }
@@ -1324,13 +1324,13 @@ pub unsafe extern "C" fn compute_router_next_hops(base: u64, kind: u64, init: u6
                     // A checked Rust division brings in a panic path and its data, which the rebuild has no place for.
                     asm!("div $zero, {a}, {b}", "mflo {q}", a = in(reg) pick as i32, b = in(reg) per, q = out(reg) quotient, options(pure, nomem, nostack));
                     asm!("div $zero, {a}, {b}", "mfhi {r}", a = in(reg) quotient, b = in(reg) n as i32, r = out(reg) rem, options(pure, nomem, nostack));
-                    let chosen = *cands.offset(rem as isize);
+                    let chosen = crate::hw::sgi_get(cands.offset(rem as isize));
                     wr32(matrix(next, i, j), chosen as u32);
                     if lw(g!(-31536)) != 0 && n >= 2 {
                         fn_67d4c(g!(-31608) + 21768, i as u64, j as u64, chosen as i64);
                         let mut k = 0;
                         while k < n {
-                            fn_67d4c(g!(-31560) + 9408, *cands.add(k) as i64);
+                            fn_67d4c(g!(-31560) + 9408, crate::hw::sgi_get(cands.add(k)) as i64);
                             k += 1;
                         }
                         fn_67d4c(g!(-31560) + 1092);
@@ -1661,7 +1661,7 @@ unsafe fn print_next_hops(base: u64, next: u64, title: u64) {
 #[inline(never)]
 pub unsafe extern "C" fn assign_routes(base: u64, next: u64, pick: u64, divisors: u64, cursor: u64) -> u64 {
     unsafe {
-        let mut cursor = cursor;
+        let mut cursor = c64!(cursor);
         let hops = fn_2338c(0x40000, &mut cursor);
         let ids = fn_2338c(0x400, &mut cursor);
         fn_229bc(base, ids);
@@ -1672,7 +1672,7 @@ pub unsafe extern "C" fn assign_routes(base: u64, next: u64, pick: u64, divisors
         if lw(g!(-31536)) != 0 {
             print_next_hops(base, next, g!(-31608) + 21800);
         }
-        fn_21970(base, ids, next, pick, cursor);
+        fn_21970(base, ids, next, pick, c64!(cursor));
         if lw(g!(-31536)) != 0 {
             print_next_hops(base, next, g!(-31608) + 21880);
         }
@@ -2008,7 +2008,7 @@ pub unsafe extern "C" fn read_or_assign_router_key(route: u64, key_reg: u64) -> 
                 fn_680cc(g!(-31560) + 15520, route, fn_68724(fn_03ad4()) as u64, id as u64);
                 id = ((rd64(g!(-32488)) >> 43) & 0xFFFF) as i64;
             }
-            let r = fn_58714(route, 0, 0x108, (word.assume_init() & 0xFFFF_FFFF_FFFF_0000) | id as u64);
+            let r = fn_58714(route, 0, 0x108, (crate::hw::sgi_get(word.as_ptr()) & 0xFFFF_FFFF_FFFF_0000) | id as u64);
             if r < 0 {
                 break 'done (15616, r, true);
             }
@@ -2017,7 +2017,7 @@ pub unsafe extern "C" fn read_or_assign_router_key(route: u64, key_reg: u64) -> 
             if r < 0 {
                 break 'done (15680, r, true);
             }
-            let r = fn_58714(route, 0, 0x28, (cfg.assume_init() & !0xF00) | 0x700);
+            let r = fn_58714(route, 0, 0x28, (crate::hw::sgi_get(cfg.as_ptr()) & !0xF00) | 0x700);
             if r < 0 {
                 break 'done (15760, r, true);
             }
@@ -2025,7 +2025,7 @@ pub unsafe extern "C" fn read_or_assign_router_key(route: u64, key_reg: u64) -> 
             if fn_24ef0(fn_6b5d0(), route, assigned.as_mut_ptr() as u64) != 0 {
                 fn_680cc(g!(-31560) + 15840, route, fn_68724(fn_03ad4()) as u64);
             }
-            let key = assigned.assume_init() | (rd64(key_reg) & 0xFFFF_0000_0000_0000);
+            let key = crate::hw::sgi_get(assigned.as_ptr()) | (rd64(key_reg) & 0xFFFF_0000_0000_0000);
             wr64(key_reg, key);
             let r = fn_58714(route, 0, 0x100, key);
             if r < 0 {
@@ -2107,13 +2107,13 @@ pub unsafe extern "C" fn discover_queued_routers(base: u64, queue: u64, arg: u64
         let at = entry.as_mut_ptr() as u64;
         loop {
             fn_26dc4(queue, at);
-            let rec = pin(base + ((*(at as *const i32) as u64) << 10));
+            let rec = pin(base + ((crate::hw::sgi_get(at as *mut i32) as u64) << 10));
             if rd16(rec + 38) as u64 & 0xF0 == pin(0x10) {
                 let mut port = 1;
                 let mut link = rec;
                 loop {
                     if rd8(link + 0x43) & 1 != 0 {
-                        fn_26f34(base, *(at as *const i32) as i64, port, *((at + 8) as *const u64), queue, arg);
+                        fn_26f34(base, crate::hw::sgi_get(at as *mut i32) as i64, port, crate::hw::sgi_get(((at + 8)) as *mut u64), queue, arg);
                     }
                     port += 1;
                     link += 16;
@@ -2124,7 +2124,7 @@ pub unsafe extern "C" fn discover_queued_routers(base: u64, queue: u64, arg: u64
                 // `link` has stepped over all eight links of the record.
                 wr16(link - 90, (rd16(link - 90) & 0xFF0F) | 0x20);
             } else {
-                fn_680cc(gv!(-31512) + 17232, rd64(rec + 40), *((at + 8) as *const u64));
+                fn_680cc(gv!(-31512) + 17232, rd64(rec + 40), crate::hw::sgi_get(((at + 8)) as *mut u64));
             }
             if fn_26e04(queue) != 0 {
                 return 0;
@@ -2155,7 +2155,7 @@ pub unsafe extern "C" fn add_discovered_router(base: u64, from: u64, port: u64, 
         if fn_25784(route, word.as_mut_ptr() as u64) < 0 {
             return -1;
         }
-        let word = word.assume_init();
+        let word = crate::hw::sgi_get(word.as_ptr());
         let key = word & 0xFFFF_FFFF_FFFF;
         let mut index = fn_2572c(base, key);
         if index < 0 {
@@ -2173,12 +2173,12 @@ pub unsafe extern "C" fn add_discovered_router(base: u64, from: u64, port: u64, 
             if r < 0 {
                 break 'fail;
             }
-            wr16(rec + 38, rd16(rec + 38) | (!(v.assume_init() >> 20) & 3) as u16);
+            wr16(rec + 38, rd16(rec + 38) | (!(crate::hw::sgi_get(v.as_ptr()) >> 20) & 3) as u16);
             r = fn_5875c(route, 0, 0x108, v.as_mut_ptr() as u64);
             if r < 0 {
                 break 'fail;
             }
-            wr16(rec + 0xC2, v.assume_init() as u16);
+            wr16(rec + 0xC2, crate::hw::sgi_get(v.as_ptr()) as u16);
             let near = base + (from << 10);
             let kind = rd8(near + 0x20);
             let link = if kind == 1 {
@@ -2223,7 +2223,7 @@ pub unsafe extern "C" fn add_discovered_router(base: u64, from: u64, port: u64, 
             if fn_5875c(route, 0, 0x10, ports.as_mut_ptr() as u64) < 0 {
                 fn_680cc(g!(-31560) + 16376, route);
             } else {
-                seen = ports.assume_init();
+                seen = crate::hw::sgi_get(ports.as_ptr());
             }
             if word & (1 << 63) != 0 {
                 wr16(rec + 38, rd16(rec + 38) | 4);
@@ -2260,7 +2260,7 @@ pub unsafe extern "C" fn add_discovered_router(base: u64, from: u64, port: u64, 
 pub unsafe extern "C" fn identify_neighbour(base: u64, index: u64, port: u64, entry: u64, log: u64, arg: u64) -> i64 {
     unsafe {
         // The arguments wait in memory: the calls that follow want them in argument registers again.
-        let mut kept = [base, index, port, entry, log, arg];
+        let mut kept = [c64!(base), c64!(index), c64!(port), c64!(entry), c64!(log), c64!(arg)];
         let kp = kept.as_mut_ptr() as u64;
         let route = fn_58268(entry, port);
         // The id lands where the log entry (a word, then the route and the id) wants it.
@@ -2285,8 +2285,8 @@ pub unsafe extern "C" fn identify_neighbour(base: u64, index: u64, port: u64, en
             let rec = rd64(kp) + ((r as u64) << 10);
             if rd16(rec + 38) & 0xF0 == 0 {
                 // Only the index's low word is written; the entry's other word is whatever the stack held.
-                *(at as *mut i32) = r as i32;
-                *at.add(1) = route;
+                crate::hw::sgi_put(at as *mut i32, r as i32);
+                crate::hw::sgi_put(at.add(1), route);
                 fn_26454(rd64(kp + 32), at as u64);
                 wr16(rec + 38, (rd16(rec + 38) & 0xFF0F) | 0x10);
             }
@@ -2326,7 +2326,7 @@ pub unsafe extern "C" fn save_router_port_status(node: u64, route: u64, buf: u64
                 }
             }
         }
-        fn_6b99c(core::ptr::read_volatile(cp.add(SAVED)));
+        fn_6b99c(crate::hw::sgi_read(cp.add(SAVED)));
     }
 }
 
@@ -2343,7 +2343,7 @@ pub unsafe extern "C" fn vector_status_text(code: i64) -> u64 {
         if i < 11 {
             // A jump, not a call: the entry answers to our caller. The entry for -4 is the return below.
             asm!(".set push", ".set noreorder", "jr {t}", "daddiu $2, $2, 27944", ".set pop",
-                 t = in(reg) rd64(g!(-31504) + (i << 3)), inout("$2") g!(-31496) => _);
+                 t = in(reg) crate::hw::rd64_in(g!(-31504) + (i << 3)), inout("$2") g!(-31496) => _);
         }
         let text = opaque(g!(-31496) + 28120);
         // The table entry for -4 points at the return, 0x30 into SGI's routine; a free link finds it by this label.
@@ -2364,7 +2364,7 @@ pub unsafe extern "C" fn set_remote_node_id(route: u64, id: u64) -> i64 {
         if r < 0 {
             return r;
         }
-        let word = (word.assume_init() & g!(-32448)) | (id << 32);
+        let word = (crate::hw::sgi_get(word.as_ptr()) & g!(-32448)) | (id << 32);
         let r = fn_58714(route, 0, 0x60_0000, word);
         if r < 0 {
             return r;
@@ -2555,12 +2555,12 @@ pub unsafe extern "C" fn links_reach_different_records(table: u64, rec: u64, wan
         if fn_52abc(table, rec, want, mask.as_mut_ptr()) == 0 {
             return 0;
         }
-        let mask = mask.assume_init();
+        let mask = crate::hw::sgi_get(mask.as_ptr());
         let mut at = core::ptr::read_volatile(&kept);
         let mut first: i64 = -1;
         let mut j = 0u32;
         loop {
-            let far = *((at + 32) as *const i16) as i64;
+            let far = crate::hw::sgi_get(((at + 32)) as *mut i16) as i64;
             if mask & 1u32.unchecked_shl(j) as i32 as i64 as u64 != 0 {
                 if first == -1 {
                     first = far;
@@ -2584,7 +2584,7 @@ pub unsafe extern "C" fn links_reach_different_records(table: u64, rec: u64, wan
 #[inline(never)]
 pub unsafe extern "C" fn report_hub_with_partition(table: u64, want: u64) -> u64 {
     unsafe {
-        let count = *((table + 8) as *const i32) as i64;
+        let count = crate::hw::sgi_get(((table + 8)) as *mut i32) as i64;
         if count <= 0 {
             return 0;
         }
@@ -2665,7 +2665,7 @@ pub unsafe extern "C" fn find_node_by_record_flag(table: u64, key: u64, first: *
         while i < count {
             if rd8(e + 32) == 1 && (id == rd8(e + 40) as u64 || id == u64::MAX) && rd32(e + 36) & 0x8000_0000 == 0 {
                 if fn_51a98(rd16(e + 34) as i16 as i64, key, first as u64, second) == 0 {
-                    let rec = *first;
+                    let rec = crate::hw::sgi_get(first);
                     if rec != 0 && ((rd8(rec + 9) & 4 != 0) == (flag != 0)) {
                         return 0;
                     }
@@ -2694,8 +2694,8 @@ pub unsafe extern "C" fn wait_router_register_clear(route: u64, delay: u64, time
             if r < 0 {
                 return r;
             }
-            let bit = core::ptr::read_volatile(cell.as_ptr()) & 1;
-            core::ptr::write_volatile(cell.as_mut_ptr(), bit);
+            let bit = crate::hw::sgi_read(cell.as_ptr()) & 1;
+            crate::hw::sgi_write(cell.as_mut_ptr(), bit);
             if bit == 0 {
                 return 0;
             }
@@ -2717,7 +2717,7 @@ pub unsafe extern "C" fn match_links_to_id(table: u64, rec: u64, want: u64, port
     unsafe {
         let mut found = 0;
         let mut mask = 0u64;
-        *ports = 0;
+        crate::hw::sgi_put(ports, 0);
         let mut at = rec;
         let mut j = 0u32;
         loop {
@@ -2729,7 +2729,7 @@ pub unsafe extern "C" fn match_links_to_id(table: u64, rec: u64, want: u64, port
                 if (kind == 2 && want == rd8(far + 193) as u64) || (kind == 1 && want == rd8(far + 40) as u64) {
                     found = 1;
                     mask |= 1u32.unchecked_shl(j) as i32 as i64 as u64;
-                    *ports = mask;
+                    crate::hw::sgi_put(ports, mask);
                 }
             }
             j += 1;
@@ -2919,7 +2919,7 @@ pub unsafe extern "C" fn read_router_board_info(name: u64, out: u64) -> i64 {
 #[inline(never)]
 pub unsafe extern "C" fn connect_router_port_to_hub(table: u64, rec: u64, entry: u64, port: u64) -> i64 {
     unsafe {
-        let mut slot = 0u64;
+        let mut slot = c64!(0u64);
         let mut first = MaybeUninit::<u64>::uninit();
         let mut second = MaybeUninit::<u64>::uninit();
         if fn_51000(rd16(entry + 2) as i16 as i64, rd64(entry + 32), &mut slot as *mut u64 as u64, 0) != 0 {
@@ -2940,8 +2940,8 @@ pub unsafe extern "C" fn connect_router_port_to_hub(table: u64, rec: u64, entry:
                         fn_680cc(gv!(-28944) + 31712, rd16(node + 34) as i16 as u64);
                         return -1;
                     }
-                    let at = second.assume_init() + (port << 3);
-                    wr32(at + 76, slot as u32);
+                    let at = crate::hw::sgi_get(second.as_ptr()) + (port << 3);
+                    wr32(at + 76, c64!(slot) as u32);
                     wr16(at + 72, rd16(entry + 2));
                 }
             }
@@ -2960,7 +2960,7 @@ pub unsafe extern "C" fn connect_router_port_to_hub(table: u64, rec: u64, entry:
 #[inline(never)]
 pub unsafe extern "C" fn connect_hub_port(entry: u64, far: u64) -> i64 {
     unsafe {
-        let mut found = 0u64;
+        let mut found = c64!(0u64);
         let mut first = MaybeUninit::<u64>::uninit();
         let mut second = MaybeUninit::<u64>::uninit();
         if fn_51000(rd16(entry + 2) as i16 as i64, rd64(entry + 32), first.as_mut_ptr() as u64, second.as_mut_ptr() as u64) != 0 {
@@ -2981,17 +2981,17 @@ pub unsafe extern "C" fn connect_hub_port(entry: u64, far: u64) -> i64 {
             if rd32(far + 4) & 0x8000_0000 != 0 {
                 return 0;
             }
-            found = fn_50d54(rd16(far + 2) as i16 as i64, 17, rd64(far + 32));
+            found = c64!(fn_50d54(rd16(far + 2) as i16 as i64, 17, rd64(far + 32)));
         } else {
-            found = 0;
+            found = c64!(0);
         }
-        if found == 0 {
+        if c64!(found) == 0 {
             fn_680cc(gv!(-28944) + 31656, rd16(entry + 2) as i16 as u64, rd16(entry + 16) as i16 as u64);
             return -1;
         }
-        let second = second.assume_init();
-        wr16(second + 60, rd16(found + 32));
-        wr32(second + 64, found as u32);
+        let second = crate::hw::sgi_get(second.as_ptr());
+        wr16(second + 60, rd16(c64!(found) + 32));
+        wr32(second + 64, c64!(found) as u32);
         if rd8(entry + 19) & 2 != 0 {
             wr8(second + 62, rd8(second + 62) | 1);
         }
@@ -3126,9 +3126,9 @@ pub unsafe extern "C" fn change_router_mask_bits(route: u64, bits: u64, op: u64,
                 if r < 0 {
                     break 'work;
                 }
-                let v = *value.as_ptr();
-                *value.as_mut_ptr() = if op == 1 { v & !byte } else { byte | v };
-                r = fn_58714(route, 0, 0x10, *value.as_ptr());
+                let v = crate::hw::sgi_get(value.as_ptr());
+                crate::hw::sgi_put(value.as_mut_ptr(), if op == 1 { v & !byte } else { byte | v });
+                r = fn_58714(route, 0, 0x10, crate::hw::sgi_get(value.as_ptr()));
                 if r < 0 {
                     break 'work;
                 }
@@ -3143,9 +3143,9 @@ pub unsafe extern "C" fn change_router_mask_bits(route: u64, bits: u64, op: u64,
                         if r < 0 {
                             break 'work;
                         }
-                        let v = *value.as_ptr();
-                        *value.as_mut_ptr() = if opaque(op) == 1 { !byte & v } else { byte | v };
-                        r = fn_58714(route, 0, reg, *value.as_ptr());
+                        let v = crate::hw::sgi_get(value.as_ptr());
+                        crate::hw::sgi_put(value.as_mut_ptr(), if opaque(op) == 1 { !byte & v } else { byte | v });
+                        r = fn_58714(route, 0, reg, crate::hw::sgi_get(value.as_ptr()));
                         if r < 0 {
                             break 'work;
                         }
@@ -3200,9 +3200,9 @@ pub unsafe extern "C" fn claim_router_neighbours(table: u64, index: u64, list: *
                     claimed = true;
                     wr64(far + 784, rd64(far + 784) & 0xFFFF_FFFF_FFFC_3FFF | port << 14);
                     wr64(far + 776, fn_58268(route, j));
-                    let n = *list;
-                    *list = n + 1;
-                    *list.add(n as usize + 1) = idx as i16;
+                    let n = crate::hw::sgi_get(list);
+                    crate::hw::sgi_put(list, n + 1);
+                    crate::hw::sgi_put(list.add(n as usize + 1), idx as i16);
                 }
             } else if kind == 1 && rd32(far + 36) & 0x1000_0000 == 0 && rd32(far + 36) & 0x1_0000 == 0 {
                 hubs += 1;
@@ -3398,9 +3398,9 @@ pub unsafe extern "C" fn discover_hub(base: u64, from: u64, port: u64, link_arg:
         let pool = g!(-31512);
         let debug = g!(-31520);
         // Kept in memory, not in saved registers, across the wait loop's calls.
-        let mut kept = [link_arg, diag_arg, from];
+        let mut kept = [c64!(link_arg), c64!(diag_arg), c64!(from)];
         let kp = kept.as_mut_ptr() as u64;
-        let mut key = 0u64;
+        let mut key = c64!(0u64);
         let mut ident = MaybeUninit::<u64>::uninit();
         let mut flags = MaybeUninit::<u64>::uninit();
         let (ip, fp) = (ident.as_mut_ptr() as u64, flags.as_mut_ptr() as u64);
@@ -3516,7 +3516,7 @@ pub unsafe extern "C" fn pick_common_link_id(table: u64, index: u64) -> i64 {
         }
         let mut nodes = MaybeUninit::<[[u64; 3]; 8]>::uninit();
         let mut node = nodes.as_mut_ptr() as u64;
-        let mut head = 0u64;
+        let mut head = c64!(0u64);
         let hp = &mut head as *mut u64 as u64;
         let mut link = rec;
         let end = pin(rec + 128);
@@ -3555,8 +3555,8 @@ pub unsafe extern "C" fn pick_common_link_id(table: u64, index: u64) -> i64 {
         let mut prev = first;
         let mut cur = rd64(first + 16);
         while cur != 0 {
-            let id = pin(core::ptr::read_volatile((cur + 10) as *const i8) as i64 as u64) as i64;
-            if core::ptr::read_volatile((prev + 10) as *const i8) as i64 == id {
+            let id = pin(crate::hw::sgi_read((cur + 10) as *const i8) as i64 as u64) as i64;
+            if crate::hw::sgi_read((prev + 10) as *const i8) as i64 == id {
                 if found == -1 {
                     found = id;
                 } else if id != found {
@@ -3568,7 +3568,7 @@ pub unsafe extern "C" fn pick_common_link_id(table: u64, index: u64) -> i64 {
             cur = rd64(cur + 16);
         }
         if found == -1 {
-            found = core::ptr::read_volatile((first + 10) as *const i8) as i64;
+            found = crate::hw::sgi_read((first + 10) as *const i8) as i64;
         }
         found
     }
@@ -3868,7 +3868,7 @@ pub unsafe extern "C" fn reset_system_command(args: u64, argc: u64) {
                     }
                     if kind == fresh(2) {
                         fn_5875c(core::ptr::read_volatile(&route), 0, 0x10, &mut seen as *mut u64 as u64);
-                        fn_58714(core::ptr::read_volatile(&route), 0, 0x10, core::ptr::read_volatile(&seen) | 0xFF);
+                        fn_58714(core::ptr::read_volatile(&route), 0, 0x10, crate::hw::sgi_read(&seen) | 0xFF);
                         core::ptr::write_volatile(&mut port, fresh(2) as i64);
                         loop {
                             let p = core::ptr::read_volatile(&port);
@@ -3883,7 +3883,7 @@ pub unsafe extern "C" fn reset_system_command(args: u64, argc: u64) {
                     let ni = core::ptr::read_volatile(&idx) + 1;
                     core::ptr::write_volatile(&mut idx, ni);
                     rec += 1024;
-                    if ni >= core::ptr::read_volatile((core::ptr::read_volatile(&table) + 8) as *const i32) as i64 {
+                    if ni >= crate::hw::sgi_read((core::ptr::read_volatile(&table) + 8) as *const i32) as i64 {
                         break;
                     }
                 }
@@ -3953,20 +3953,20 @@ pub unsafe extern "C" fn write_route_port_offsets(route: u64, hub_slot: u64, rou
                 loop {
                     let at = i as i64;
                     fn_67d4c(gv!(-31512) + 22896, fn_27454(route, at as u64));
-                    let mut head = 0u64;
+                    let mut head = c64!(0u64);
                     let r = fn_5875c(fn_27454(route, at as u64), 0, 0, &mut head as *mut u64 as u64);
                     if r < 0 {
                         break 'work r;
                     }
-                    if (head >> 12) & 0xFFFF != 0x3017 {
+                    if (c64!(head) >> 12) & 0xFFFF != 0x3017 {
                         fn_680cc(gv!(-31512) + 22936, fn_27454(route, at as u64));
                         break 'work -8;
                     }
-                    if head & 1u64.wrapping_shl((fn_27444(route, at as u64) * 2 + 35) as u32) == 0 {
+                    if c64!(head) & 1u64.wrapping_shl((fn_27444(route, at as u64) * 2 + 35) as u32) == 0 {
                         fn_680cc(gv!(-31512) + 22968, fn_27454(route, at as u64), fn_27444(route, at as u64));
                         break 'work -8;
                     }
-                    let arrive = (head >> 52) & 0xF;
+                    let arrive = (c64!(head) >> 52) & 0xF;
                     fn_67d4c(gv!(-31512) + 23008, fn_27454(route, at as u64), arrive);
                     hops = fn_58268(arrive, hops);
                     if i == 0 {
@@ -4252,7 +4252,7 @@ unsafe fn note_far_hub(slot: u64, rec: u64, port: u64, hub: u64) {
 #[inline(never)]
 pub unsafe extern "C" fn connect_router_port_to_router(table: u64, rec: u64, far: u64, port: u64) -> i64 {
     unsafe {
-        let mut hub = 0u64;
+        let mut hub = c64!(0u64);
         let mut found = 1u64;
         let hub_p = &mut hub as *mut u64 as u64;
         let key = rd64(far + 8);
@@ -4306,8 +4306,8 @@ pub unsafe extern "C" fn connect_router_port_to_router(table: u64, rec: u64, far
         }
         let mut count = 0i32;
         let mut failed = false;
-        let mut first = 0u64;
-        let mut slot = 0u64;
+        let mut first = c64!(0u64);
+        let mut slot = c64!(0u64);
         let first_p = &mut first as *mut u64 as u64;
         let slot_p = &mut slot as *mut u64 as u64;
         let key = rd64(rec + 8);
@@ -4328,7 +4328,7 @@ pub unsafe extern "C" fn connect_router_port_to_router(table: u64, rec: u64, far
                         }
                         count += 1;
                         if fn_51a98(rd16(n + 34) as i16 as i64, key, first_p, slot_p) == 0 {
-                            note_far_hub(slot, rec, port, hub);
+                            note_far_hub(c64!(slot), rec, port, c64!(hub));
                         } else {
                             failed = true;
                         }
@@ -4342,7 +4342,7 @@ pub unsafe extern "C" fn connect_router_port_to_router(table: u64, rec: u64, far
                                 if rd8(m + 32) == 1 && rd32(m + 36) & 0x8000_0000 == 0 {
                                     count += 1;
                                     if fn_51a98(rd16(m + 34) as i16 as i64, key, first_p, slot_p) == 0 {
-                                        note_far_hub(slot, rec, port, hub);
+                                        note_far_hub(c64!(slot), rec, port, c64!(hub));
                                     }
                                 }
                             }
@@ -4353,18 +4353,18 @@ pub unsafe extern "C" fn connect_router_port_to_router(table: u64, rec: u64, far
                         }
                     }
                 } else if rd16(n + 38) & 1 != 0 {
-                    let mut a = 0u64;
-                    let mut b = 0u64;
-                    let mut c = 0u64;
+                    let mut a = c64!(0u64);
+                    let mut b = c64!(0u64);
+                    let mut c = c64!(0u64);
                     let (a_p, b_p, c_p) = (&mut a as *mut u64 as u64, &mut b as *mut u64 as u64, &mut c as *mut u64 as u64);
-                    if fn_50ec8(table, key, b_p, a_p, id, 0) == 0 && b != 0 {
+                    if fn_50ec8(table, key, b_p, a_p, id, 0) == 0 && c64!(b) != 0 {
                         fn_50ec8(table, rd64(n + 40), c_p, 0, id, 0);
-                        if c != 0 && a != 0 {
-                            wr32(a + off + 84, c as u32);
-                            wr16(a + off + 80, rd16(c + 32));
-                            if fn_50ec8(table, key, b_p, a_p, id, 1) == 0 && b != 0 && a != 0 {
-                                wr32(a + off + 84, c as u32);
-                                wr16(a + off + 80, rd16(c + 32));
+                        if c64!(c) != 0 && c64!(a) != 0 {
+                            wr32(c64!(a) + off + 84, c64!(c) as u32);
+                            wr16(c64!(a) + off + 80, rd16(c64!(c) + 32));
+                            if fn_50ec8(table, key, b_p, a_p, id, 1) == 0 && c64!(b) != 0 && c64!(a) != 0 {
+                                wr32(c64!(a) + off + 84, c64!(c) as u32);
+                                wr16(c64!(a) + off + 80, rd16(c64!(c) + 32));
                             }
                         }
                     }
@@ -4380,7 +4380,7 @@ pub unsafe extern "C" fn connect_router_port_to_router(table: u64, rec: u64, far
             if fn_50ec8(table, key, first_p, slot_p, id, 0) != 0 {
                 return -1;
             }
-            note_far_hub(slot, rec, port, hub);
+            note_far_hub(c64!(slot), rec, port, c64!(hub));
         }
         0
     }
@@ -4611,7 +4611,7 @@ pub unsafe extern "C" fn assign_router_ids(base: u64, index: u64, steps_a: u64, 
 pub unsafe extern "C" fn wait_for_link_state(table: u64, index: u64, want_up: u64, id: i64) -> i64 {
     unsafe {
         // The key flag, status, two texts and the poll count are stack slots, as in SGI's code.
-        let mut key = 0u64;
+        let mut key = c64!(0u64);
         let mut status = MaybeUninit::<u64>::uninit();
         let mut count = 0u64;
         let text = gv!(-29056);
@@ -4629,12 +4629,12 @@ pub unsafe extern "C" fn wait_for_link_state(table: u64, index: u64, want_up: u6
                 break true;
             }
             fn_50b14(0);
-            let up = core::ptr::read_volatile(status.as_ptr()) & 0x2000 != 0;
+            let up = crate::hw::sgi_read(status.as_ptr()) & 0x2000 != 0;
             if (if up { want_up != 0 } else { want_up == 0 }) || fn_5c3c4(&mut key as *mut u64 as u64) != 0 {
                 break false;
             }
             fn_50b14(0);
-            let s = core::ptr::read_volatile(status.as_ptr());
+            let s = crate::hw::sgi_read(status.as_ptr());
             let flag = if s & imm64!(0x100_0000_0000i64) != 0 && (pin(fn_03a20() << 7) as i64) >= 0 {
                 0x4001_0000
             } else if s & imm64!(0x8_0000_0000i64) != 0 {
@@ -4670,7 +4670,7 @@ pub unsafe extern "C" fn wait_for_link_state(table: u64, index: u64, want_up: u6
         if first == 0 {
             fn_680cc(text + 1092);
         }
-        let s = core::ptr::read_volatile(status.as_ptr());
+        let s = crate::hw::sgi_read(status.as_ptr());
         if id > 0 && id as u64 != (s >> 19) & 0xFFFF {
             let shown = gv!(-29048) + 5408;
             if lw(shown) < 10 {
@@ -4711,7 +4711,7 @@ pub unsafe extern "C" fn propagate_router_id(table: u64, id: u64) -> u64 {
         let mut near = MaybeUninit::<[[u64; 3]; 8]>::uninit();
         let mut used = 0u64;
         let mut i = 0u64;
-        while (i as i64) < core::ptr::read_volatile((table + 8) as *const i32) as i64 {
+        while (i as i64) < crate::hw::sgi_read((table + 8) as *const i32) as i64 {
             let rec = table + (i << 10);
             'rec: {
                 if rd8(rec + 32) as u64 != imm!(2) {
@@ -4731,17 +4731,17 @@ pub unsafe extern "C" fn propagate_router_id(table: u64, id: u64) -> u64 {
                     if fn_528dc(route, 0xFF, 1, 1, 0xFF) != 0 {
                         fn_680cc(text + 24144, rd64(rec + 40));
                     }
-                    let mask = if fn_528a0(*ports.as_ptr()) == 0 {
-                        *queued.add(n_queued) = i as i32;
+                    let mask = if fn_528a0(crate::hw::sgi_get(ports.as_ptr())) == 0 {
+                        crate::hw::sgi_put(queued.add(n_queued), i as i32);
                         n_queued += 1;
-                        !*ports.as_ptr()
+                        !crate::hw::sgi_get(ports.as_ptr())
                     } else {
                         0xFF
                     };
-                    if fn_528dc(route, mask, 1, 2, *ports.as_ptr()) != 0 {
+                    if fn_528dc(route, mask, 1, 2, crate::hw::sgi_get(ports.as_ptr())) != 0 {
                         fn_680cc(text + 24144, rd64(rec + 40));
                     }
-                    if fn_528dc(route, !mask, 2, 2, *ports.as_ptr()) != 0 {
+                    if fn_528dc(route, !mask, 2, 2, crate::hw::sgi_get(ports.as_ptr())) != 0 {
                         fn_680cc(text + 24144, rd64(rec + 40));
                     }
                     let mut j = 0u32;
@@ -4751,7 +4751,7 @@ pub unsafe extern "C" fn propagate_router_id(table: u64, id: u64) -> u64 {
                         j += 1;
                     }
                 }
-                *list.as_mut_ptr() = 0;
+                crate::hw::sgi_put(list.as_mut_ptr(), 0);
                 let mut cursor = 0usize;
                 let mut j = 0u64;
                 while j < 8 {
@@ -4770,7 +4770,7 @@ pub unsafe extern "C" fn propagate_router_id(table: u64, id: u64) -> u64 {
                             cursor += 1;
                         } else {
                             fn_5875c(fn_5306c(table, 0, far_i as u64, 0) as u64, 0, imm!(0x60_4200), value.as_mut_ptr() as u64);
-                            if *value.as_ptr() & 0x1_0000_0000 == 0 {
+                            if crate::hw::sgi_get(value.as_ptr()) & 0x1_0000_0000 == 0 {
                                 break 'rec;
                             }
                         }
@@ -4781,12 +4781,12 @@ pub unsafe extern "C" fn propagate_router_id(table: u64, id: u64) -> u64 {
                         cursor += 1;
                     } else {
                         fn_5875c(fn_5306c(table, 0, far_i as u64, 0) as u64, 0, 0x20, value.as_mut_ptr() as u64);
-                        if rd8(rec + 64 + 16 * (j - 1) + 2) as i32 - 1 == (*value.as_ptr() >> 1 & 0xF) as i32 {
+                        if rd8(rec + 64 + 16 * (j - 1) + 2) as i32 - 1 == (crate::hw::sgi_get(value.as_ptr()) >> 1 & 0xF) as i32 {
                             break 'rec;
                         }
                     }
                 }
-                let head = *list.as_ptr();
+                let head = crate::hw::sgi_get(list.as_ptr());
                 if head == 0 {
                     break 'rec;
                 }
@@ -4836,7 +4836,7 @@ pub unsafe extern "C" fn propagate_router_id(table: u64, id: u64) -> u64 {
         }
         let mut k = 0;
         while k < n_queued {
-            wr8(table + ((*queued.add(k) as i64 as u64) << 10) + 193, id as u8);
+            wr8(table + ((crate::hw::sgi_get(queued.add(k)) as i64 as u64) << 10) + 193, id as u8);
             k += 1;
         }
         0

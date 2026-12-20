@@ -4,7 +4,8 @@
 use core::arch::asm;
 use core::mem::MaybeUninit;
 
-use crate::hw::{rd32, rd64, rd8, wr32, wr8};
+use crate::hw::{rd32, rd64, rd8, wr32, wr8, SgiPtr as _, SgiPtrMut as _, SgiPlain as _, SgiPlainMut as _};
+use crate::c64;
 
 /// The two text pools the PROM forms addresses in: flash `0x76fa8` and `0x6efa8` in the mapped window.
 const POOL: u64 = 0xC000_0000_1FC7_6FA8;
@@ -57,12 +58,12 @@ pub unsafe extern "C" fn format_address(addr: u64, out: u64) -> u64 {
         if (0xFFFF_FFFF_BFC0_0000..0xFFFF_FFFF_BFD0_0000).contains(&addr) {
             a = (addr & 0x1FFF_FFFF) | 0xC000_0000_0000_0000;
         }
-        let mut offset = 0u64;
+        let mut offset = c64!(0u64);
         let name = fn_18ac0(a, &mut offset);
         if name == 0 {
             fn_675f4(out, POOL_NAMES + 17840, a)
-        } else if offset != 0 {
-            fn_675f4(out, POOL_NAMES + 17816, name, offset)
+        } else if c64!(offset) != 0 {
+            fn_675f4(out, POOL_NAMES + 17816, name, c64!(offset))
         } else {
             fn_675f4(out, POOL_NAMES + 17832, name)
         }
@@ -119,18 +120,18 @@ pub unsafe extern "C" fn symbol_for_address(addr: u64, offset: *mut u64) -> u64 
         let mut keep = MaybeUninit::<[u64; 2]>::uninit();
         let r = rec.as_mut_ptr() as *mut u64;
         let k = keep.as_mut_ptr() as *mut u64;
-        k.write_volatile(addr);
-        k.add(1).write_volatile(offset as u64);
-        r.add(1).write(addr);
+        k.sgi_write(addr);
+        k.add(1).sgi_write(offset as u64);
+        r.add(1).sgi_wr(addr);
         if fn_1a684(r) == -1 {
             return 0;
         }
-        let off = k.read_volatile().wrapping_sub(*r.add(1));
-        *(k.add(1).read_volatile() as *mut u64) = off;
+        let off = k.sgi_read().wrapping_sub(crate::hw::sgi_get(r.add(1)));
+        crate::hw::sgi_put(k.add(1).sgi_read() as *mut u64, off);
         if off >= 8193 {
             return 0;
         }
-        *r
+        crate::hw::sgi_get(r)
     }
 }
 
@@ -371,10 +372,10 @@ pub unsafe extern "C" fn format_symbol_address(addr: u64, buf: u64, omit_zero: u
         let name = fn_18ac0(addr, offset.as_mut_ptr());
         if name == 0 {
             fn_675f4(buf, POOL_NAMES + 17840, addr);
-        } else if offset.assume_init() == 0 && omit_zero != 0 {
+        } else if crate::hw::sgi_get(offset.as_ptr()) == 0 && omit_zero != 0 {
             fn_675f4(buf, POOL_NAMES + 17832, name);
         } else {
-            fn_675f4(buf, POOL_NAMES + 17848, name, offset.assume_init());
+            fn_675f4(buf, POOL_NAMES + 17848, name, crate::hw::sgi_get(offset.as_ptr()));
         }
         buf
     }

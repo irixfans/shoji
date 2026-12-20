@@ -4,7 +4,7 @@
 use core::arch::asm;
 use core::mem::MaybeUninit;
 
-use crate::hw::{rd8, rd16, rd32, rd64, wr8, wr32, wr64};
+use crate::hw::{rd8, rd16, rd32, rd64, wr8, wr32, wr64, SgiPtr as _, SgiPtrMut as _};
 
 /// The decompressor's state block, as the PROM forms the address: the mapped flash window plus the end of the payload.
 const G: u64 = 0xC000_0000_1FD6_86A8;
@@ -40,6 +40,8 @@ const WINDOW_SIZE: u32 = 0x8000;
 
 unsafe extern "C" {
     fn fn_2f974(get_byte: u64, sink: u64, window: u64, size: u64) -> u64;
+    fn fn_3c954() -> u64;
+    fn fn_3c93c(byte: u64);
     fn fn_2f864(code: u64) -> u64;
     fn fn_2f744(buf: u64, len: u64) -> u64;
     fn fn_64be8(dst: u64, src: u64, len: u64);
@@ -119,7 +121,7 @@ unsafe fn walk(g: u64, mut t: u64, b: &mut u32, k: &mut u32) -> Option<u64> {
 #[inline(always)]
 unsafe fn fill(l: *mut u32, from: usize, to: usize, v: u32) {
     for i in from..to {
-        unsafe { core::ptr::write_volatile(l.add(i), v) };
+        unsafe { crate::hw::sgi_write(l.add(i), v) };
     }
 }
 
@@ -209,8 +211,8 @@ pub unsafe extern "C" fn inflate_fixed_block() -> i64 {
     unsafe {
         let mut lens = core::mem::MaybeUninit::<[u32; 288]>::uninit();
         let l = lens.as_mut_ptr() as *mut u32;
-        let mut bl: u32 = 7;
-        let mut bd: u32 = 5;
+        let mut bl: u32 = crate::c32!(7);
+        let mut bd: u32 = crate::c32!(5);
         let mut tl = core::mem::MaybeUninit::<u64>::uninit();
         let mut td = core::mem::MaybeUninit::<u64>::uninit();
         fill(l, 0, 144, 8);
@@ -226,7 +228,7 @@ pub unsafe extern "C" fn inflate_fixed_block() -> i64 {
         if r < 0 {
             return r;
         }
-        decode_codes(tl.as_ptr().read_volatile(), td.as_ptr().read_volatile(), core::ptr::read_volatile(&bl), core::ptr::read_volatile(&bd))
+        decode_codes(tl.as_ptr().sgi_read(), td.as_ptr().sgi_read(), crate::hw::sgi_read(&bl), crate::hw::sgi_read(&bd))
     }
 }
 
@@ -285,8 +287,8 @@ pub unsafe extern "C" fn inflate_dynamic_block() -> i64 {
         let g = base();
         let mut lens = MaybeUninit::<[u32; 316]>::uninit();
         let l = lens.as_mut_ptr() as *mut u32;
-        let mut bl: u32 = 7;
-        let mut bd: u32 = 6;
+        let mut bl: u32 = crate::c32!(7);
+        let mut bd: u32 = crate::c32!(6);
         let mut tl = MaybeUninit::<u64>::uninit();
         let mut td = MaybeUninit::<u64>::uninit();
         let mut k = rd32(g + BIT_COUNT);
@@ -323,13 +325,13 @@ pub unsafe extern "C" fn inflate_dynamic_block() -> i64 {
             return if r < 0 { r } else { -2 };
         }
         let n = nl + nd;
-        let m = mask(core::ptr::read_volatile(&bl));
+        let m = mask(crate::hw::sgi_read(&bl));
         let mut i = 0u32;
         let mut prev = 0u32;
         while i < n {
-            need(g, &mut b, &mut k, core::ptr::read_volatile(&bl));
-            let t = tl.as_ptr().read_volatile() + (((b & m) as u64) << 4);
-            td.as_mut_ptr().write_volatile(t);
+            need(g, &mut b, &mut k, crate::hw::sgi_read(&bl));
+            let t = tl.as_ptr().sgi_read() + (((b & m) as u64) << 4);
+            td.as_mut_ptr().sgi_write(t);
             let used = rd8(t + 1) as u32;
             b = b.wrapping_shr(used);
             k -= used;
@@ -362,7 +364,7 @@ pub unsafe extern "C" fn inflate_dynamic_block() -> i64 {
         }
         wr32(g + BIT_COUNT, k);
         wr32(g + BIT_BUF, b);
-        core::ptr::write_volatile(&mut bl, 9);
+        crate::hw::sgi_write(&mut bl, 9);
         let r = fn_2e3b4(l as u64, nl as u64, 257, LEN_BASE, LEN_EXTRA, tl.as_mut_ptr() as u64, &mut bl as *mut u32 as u64);
         if r != 0 {
             return if r < 0 { r } else { -2 };
@@ -371,7 +373,7 @@ pub unsafe extern "C" fn inflate_dynamic_block() -> i64 {
         if r != 0 {
             return if r < 0 { r } else { -2 };
         }
-        decode_codes(tl.as_ptr().read_volatile(), td.as_ptr().read_volatile(), core::ptr::read_volatile(&bl), core::ptr::read_volatile(&bd))
+        decode_codes(tl.as_ptr().sgi_read(), td.as_ptr().sgi_read(), crate::hw::sgi_read(&bl), crate::hw::sgi_read(&bd))
     }
 }
 
@@ -393,7 +395,7 @@ pub unsafe extern "C" fn inflate_blocks() -> i64 {
             if r != 0 {
                 return r;
             }
-            if core::ptr::read_volatile(last.as_ptr()) != 0 {
+            if crate::hw::sgi_read(last.as_ptr()) != 0 {
                 break;
             }
         }
@@ -588,21 +590,22 @@ pub unsafe extern "C" fn build_table(lens: *const i32, n: i32, s: u32, base: *co
         let end_lens = lens.offset(n as isize);
         let mut lp = lens;
         while lp != end_lens {
-            *c.offset(*lp as isize) += 1;
+            let ci = c.offset(crate::hw::sgi_get(lp) as isize);
+            crate::hw::sgi_put(ci, crate::hw::sgi_get(ci) + 1);
             lp = lp.add(1);
         }
-        if *c == n {
+        if crate::hw::sgi_get(c) == n {
             wr32(bits, 0);
             wr64(table, 0);
             return 0;
         }
         let mut l = rd32(bits) as i32;
         let mut kmin: i32 = 1;
-        while kmin < 17 && *c.offset(kmin as isize) == 0 {
+        while kmin < 17 && crate::hw::sgi_get(c.offset(kmin as isize)) == 0 {
             kmin += 1;
         }
         let mut kmax: i32 = 16;
-        while kmax != 0 && *c.offset(kmax as isize) == 0 {
+        while kmax != 0 && crate::hw::sgi_get(c.offset(kmax as isize)) == 0 {
             kmax -= 1;
         }
         if (l as u32) < kmin as u32 {
@@ -615,34 +618,35 @@ pub unsafe extern "C" fn build_table(lens: *const i32, n: i32, s: u32, base: *co
         let mut y = 1i32.wrapping_shl(kmin as u32);
         let mut j = kmin;
         while j < kmax {
-            y -= *c.offset(j as isize);
+            y -= crate::hw::sgi_get(c.offset(j as isize));
             if y < 0 {
                 return -2;
             }
             j += 1;
             y <<= 1;
         }
-        y -= *c.offset(kmax as isize);
+        y -= crate::hw::sgi_get(c.offset(kmax as isize));
         if y < 0 {
             return -2;
         }
-        *c.offset(kmax as isize) += y;
-        *x = 0;
-        *x.add(1) = 0;
+        crate::hw::sgi_put(c.offset(kmax as isize), crate::hw::sgi_get(c.offset(kmax as isize)) + y);
+        crate::hw::sgi_put(x, 0);
+        crate::hw::sgi_put(x.add(1), 0);
         let mut acc = 0;
         let mut k = 1;
         while k < kmax {
-            acc += *c.offset(k as isize);
+            acc += crate::hw::sgi_get(c.offset(k as isize));
             k += 1;
-            *x.offset(k as isize) = acc;
+            crate::hw::sgi_put(x.offset(k as isize), acc);
         }
         let mut i = 0;
         lp = lens;
         while lp != end_lens {
-            let len = *lp as isize;
+            let len = crate::hw::sgi_get(lp) as isize;
             if len != 0 {
-                *v.offset(*x.offset(len) as isize) = i;
-                *x.offset(len) += 1;
+                let xl = crate::hw::sgi_get(x.offset(len));
+                crate::hw::sgi_put(v.offset(xl as isize), i);
+                crate::hw::sgi_put(x.offset(len), xl + 1);
             }
             lp = lp.add(1);
             i += 1;
@@ -655,7 +659,7 @@ pub unsafe extern "C" fn build_table(lens: *const i32, n: i32, s: u32, base: *co
         let mut rv = 0u64;
         k = kmin;
         while k <= kmax {
-            let mut a = *c.offset(k as isize);
+            let mut a = crate::hw::sgi_get(c.offset(k as isize));
             while a != 0 {
                 a -= 1;
                 let mut grew = false;
@@ -678,10 +682,10 @@ pub unsafe extern "C" fn build_table(lens: *const i32, n: i32, s: u32, base: *co
                             }
                             f <<= 1;
                             xp += 1;
-                            if f <= *c.offset(xp) {
+                            if f <= crate::hw::sgi_get(c.offset(xp)) {
                                 break;
                             }
-                            f -= *c.offset(xp);
+                            f -= crate::hw::sgi_get(c.offset(xp));
                         }
                     }
                     z = 1u32.wrapping_shl(j as u32);
@@ -695,13 +699,13 @@ pub unsafe extern "C" fn build_table(lens: *const i32, n: i32, s: u32, base: *co
                     grew = true;
                     q = hdr + 16;
                     wr64(t, q);
-                    *u.offset(h as isize) = q;
+                    crate::hw::sgi_put(u.offset(h as isize), q);
                     wr64(hdr + 8, 0);
                     t = hdr + 8;
                     if h != 0 {
-                        *x.offset(h as isize) = i as i32;
+                        crate::hw::sgi_put(x.offset(h as isize), i as i32);
                         rv = q;
-                        let at = *u.offset(h as isize - 1) + (i.wrapping_shr((w - l) as u32) as u64) * 16;
+                        let at = crate::hw::sgi_get(u.offset(h as isize - 1)) + (i.wrapping_shr((w - l) as u32) as u64) * 16;
                         put_entry(at, 16 + j as u32, l as u32, rv);
                     }
                 }
@@ -711,15 +715,15 @@ pub unsafe extern "C" fn build_table(lens: *const i32, n: i32, s: u32, base: *co
                 let e;
                 if p >= v.offset(n as isize) {
                     e = 99;
-                } else if (*p as u32) < s {
+                } else if (crate::hw::sgi_get(p) as u32) < s {
                     // A 16-bit value keeps the low 48 bits of the last pointer written, as SGI's entry copy does.
-                    e = if *p < 256 { 16 } else { 15 };
-                    rv = rv & 0xFFFF_FFFF_FFFF | (*p as u16 as u64) << 48;
+                    e = if crate::hw::sgi_get(p) < 256 { 16 } else { 15 };
+                    rv = rv & 0xFFFF_FFFF_FFFF | (crate::hw::sgi_get(p) as u16 as u64) << 48;
                     p = p.add(1);
                 } else {
-                    let idx = (*p as u32 - s) as i32 as isize;
-                    e = *extra.offset(idx) as u32 & 0xFF;
-                    rv = rv & 0xFFFF_FFFF_FFFF | (*base.offset(idx) as u64) << 48;
+                    let idx = (crate::hw::sgi_get(p) as u32 - s) as i32 as isize;
+                    e = crate::hw::sgi_get(extra.offset(idx)) as u32 & 0xFF;
+                    rv = rv & 0xFFFF_FFFF_FFFF | (crate::hw::sgi_get(base.offset(idx)) as u64) << 48;
                     p = p.add(1);
                 }
                 let bw = (k - w) as u32;
@@ -735,7 +739,7 @@ pub unsafe extern "C" fn build_table(lens: *const i32, n: i32, s: u32, base: *co
                     bit >>= 1;
                 }
                 i ^= bit;
-                while i & 1u32.wrapping_shl(w as u32).wrapping_sub(1) != *x.offset(h as isize) as u32 {
+                while i & 1u32.wrapping_shl(w as u32).wrapping_sub(1) != crate::hw::sgi_get(x.offset(h as isize)) as u32 {
                     h -= 1;
                     w -= l;
                 }
@@ -768,7 +772,7 @@ pub unsafe extern "C" fn copy_in_and_verify(base: u64, idx: u64, src: u64, dst: 
                 wr64(G + 23336, dst);
                 wr32(G + 23328, 0);
                 wr64(G + 23312, src);
-                let got = fn_2f974(FLASH + 0x3c954, FLASH + 0x3c93c, a5, a6 as i32 as i64 as u64);
+                let got = fn_2f974(fn_3c954 as usize as u64, fn_3c93c as usize as u64, a5, a6 as i32 as i64 as u64);
                 if (got as i64) < 0 {
                     fn_680cc(POOL + 24320, fn_2f864(got));
                     return u64::MAX;
@@ -799,21 +803,21 @@ pub unsafe extern "C" fn copy_in_and_verify(base: u64, idx: u64, src: u64, dst: 
 pub unsafe extern "C" fn flush_output() {
     unsafe {
         let g = base();
-        let held = &mut *((g + HELD) as *mut i32);
-        let out_len = &mut *((g + OUT_LEN) as *mut i32);
+        let held = (g + HELD) as *const i32;
+        let out_len = (g + OUT_LEN) as *const i32;
         let window = (g + WINDOW) as *const u64;
-        if *held == 0 {
+        if crate::hw::sgi_get(held) == 0 {
             return;
         }
-        fn_2f6ac(*window, *held as u64);
+        fn_2f6ac(crate::hw::sgi_get(window), crate::hw::sgi_get(held) as u64);
         let mut i = 0i64;
-        while (i as u64) < *held as u64 {
+        while (i as u64) < crate::hw::sgi_get(held) as u64 {
             let sink: unsafe extern "C" fn(u64) = core::mem::transmute(rd64(g + SINK));
-            sink(*((*window).wrapping_add(i as u64) as *const u8) as u64);
+            sink(*((crate::hw::sgi_get(window)).wrapping_add(i as u64) as *const u8) as u64);
             i += 1;
         }
-        let n = *held;
-        let total = (*out_len).wrapping_add(n);
+        let n = crate::hw::sgi_get(held);
+        let total = (crate::hw::sgi_get(out_len)).wrapping_add(n);
         wr32(g + HELD, 0);
         wr32(g + OUT_LEN, total as u32);
     }

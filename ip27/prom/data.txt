@@ -3198,8 +3198,8 @@ table 0x5d038 7 dead
 table 0x5d0a8 105 dead
 table 0x5d3f0 344 dead
 table 0x5deb0 25 live
-table 0x74d48 1 dead
-table 0x74de0 1 dead
+table 0x74d48 1 live
+table 0x74de0 1 live
 table 0xdd2a8 1 dead
 table 0xdd2f8 1 dead
 table 0xdd308 1 dead

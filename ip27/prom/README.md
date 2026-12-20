@@ -183,7 +183,7 @@ through the address map (`tools/compare` `--link-map`; `tools/trial.sh` builds a
 the free link adds: the four routines that store code addresses other than through sp (the jump buffer, a start hook, a callback, a table copy).
 The same image with the one pointer at `0xdd738` left at SGI's value diverges at request 249,298 of slice 2 and the run stalls.
 
-The little-endian free link (`--order le --layout free`) lays out the same way: `freelink.py image` writes the RAM image, with our code little-endian, SGI's data as SGI stores it and the monitor's gzip range (bytes `0xb2000` to `0xca000` kept for the layer) free for code, and
+The little-endian free link (`--order le --layout free`) lays out the same way: `freelink.py image` writes the RAM image, with our code little-endian, SGI's data as SGI stores it and the monitor's gzip range (bytes `0xb2000` to `0xca000` kept for the layer) free for code (the exception is SGI's global-pointer table, which the image stores in the CPU's order, `gp_cpu_order` in `freelink.py`: our code loads it with plain `ld`s), and
 `freelink.py elf PORT ELF` checks its placement alone (no overlap, no section over data, pinned functions in place). `tools/pack/ip27le.py` turns that image and the ARC layer into the flash a node can boot (mode word, byte sum, layer slot, and QEMU's doubleword reading of the flash); `devarc/run-qemu.py ip27le` runs it with the image as the node's own flash. On QEMU the processor starts little-endian and reaches the TLB test; its mapped flash window must carry the uncached attribute 3, as the little-endian `map_boot_flash` sets it, because QEMU's little-endian flash lane is only in that window (gap list, FW-IP27-04).
 The
 compiler-made functions (the bus accessors, `_R...` names) share one section, `.text.helpers`, that the layout places. build-all.sh builds and checks it last in the `ip27prom` step. `tools/build ip27prom-sgi` builds and checks the layout at SGI's addresses; it is in no default group.
@@ -192,9 +192,11 @@ compiler-made functions (the bus accessors, `_R...` names) share one section, `.
 
 `../../tools/pack/ip27pack.py HYBRID.bin unpack/ip27unpack.elf pinned.txt PACKED.bin --map PACKED.map` turns the hybrid (`freelink.py image`'s, which ends with the payload and is padded here with the erased flash the PROM's copy reads past it) into an
 image whose PROM unpacks itself: SGI's routine at `0x5668`, which copies flash to RAM at `Copying PROM code to memory`, becomes a
-jump to `unpack/` (an LZMA decoder, `no_std` Rust, 5.2 KB, built by `unpack/build.sh OUT`). The unpacker rebuilds the same
-`0xdde00` bytes in RAM from raw pieces (`0` to `0x5b000`, which runs before the copy, the base I/O PROM's gzip stream, `0xdd000` on)
-and two LZMA streams for the rest. The streams are stored in the flash between `0x5b000` and `0xdd000` that the copy leaves idle,
+jump to `unpack/` (an LZMA decoder and a gzip -6 deflater, `no_std` Rust, 6.2 KB at `0x5b200` and 11.6 KB at `0x5f700`, built by `unpack/build.sh OUT`). The unpacker rebuilds the same
+`0xdde00` bytes in RAM from raw pieces (`0` to `0x5b000`, which runs before the copy, `0xdd000` on), two LZMA streams for the rest and, when
+`gzip -6` makes the base I/O PROM's gzip stream (SGI's it does), that stream: it is stored as LZMA of the monitor's ELF (a 128 KiB dictionary, so the
+decoder's ring and the deflater's tables fit the RAM below the gzip stream, which the image fills last) and deflated again, which leaves 189,115 bytes of the code sectors idle
+where storing it raw leaves 118,038. `unpack/tests/deflate.rs` checks the deflater against `gzip -6` (`tools/toolchain/test-host.sh ip27/prom/unpack --release`). The streams are stored in the flash between `0x5b000` and `0xdd000` that the copy leaves idle,
 around `pinned.txt`: the ranges the PROM reads as data or runs from there before the copy. Design and numbers:
 [ip27-compressed-prom](../../docs/designs/ip27-compressed-prom.md). `tools/pack/test_ip27pack.py` runs the unpacker in Unicorn
 (`IP27UNPACK_ELF`), and with `IP27PROM_PAYLOAD` and `IP27PROM_FREE_ELF` on the real free-linked hybrid; the `ip27prom` step does both. Compare a packed run with the stock captures as above, with `--ours-image PACKED.bin` and `packed.d/` added to

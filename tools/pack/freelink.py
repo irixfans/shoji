@@ -29,7 +29,8 @@ which depends on its own position. The vector area, the reset code and the walk 
 rebuilt code fits SGI's span (a function that outgrew it cannot stay and run into its neighbour). `pinned` writes the list
 from those sources; `check` fails when the file lacks one. `check` also fails when a pinned section moved without cause, a code pointer or `j` word is not its target's address in the map, a
 code entry has no section, sections overlap or run over data, or code that runs after the copy lies outside the copied
-range (code only pre_copy.txt runs may sit anywhere in the flash).
+range (code only pre_copy.txt runs may sit anywhere in the flash). Where a port sets `stale_check`, `check` also fails when our code builds
+an address of SGI's for a function that moved: the address must come from the function's symbol, or a label inside it.
 
 adjacent.txt (optional, `LO HI [reason]` per line, offsets in hex) names code that depends on its neighbours' positions: a
 function or a label inside one that falls through into the next function, a computed jump into a run of equal-sized
@@ -63,10 +64,13 @@ CLASSES = ("vector", "reset", "k1", "k1alias", "precopy", "cachewalk", "adjacent
 HARD = {"vector", "reset", "cachewalk", "adjacent"}
 
 # vector_end: functions that start below it are the vector area; reset: the reset code; walk: the IP35's cache-line walk
-# and the code it jumps into; words/window: the words that give the IP27's copy end, else the whole payload up to `window`.
+# and the code it jumps into; words/window: the words that give the IP27's copy end, else the whole payload up to `window`;
+# windows: {overflow piece name: (lo, hi)}, the flash a piece must lie in (the IP35's way back rewrites sector 0 and reads its credit there);
+# gp_cpu_order: a little-endian image stores the gp table in the CPU's order, because the port's code loads it with a plain `ld`;
+# stale_check: `check` fails on an address of SGI's that our code builds for a function that moved (the IP27 rebuild has 8 left: fn_05840 and fn_05884 +0x28, fn_32728, fn_57844).
 PORTS = {
-    "ip27": dict(vector_end=0x800, reset=0x800, walk=(), words=(0xDD700, 0xDD708), window=None, profile="ip27", sum_byte=None, le_reserve=(0xB2000, 0xCA000)),
-    "ip35": dict(vector_end=0x420, reset=0x400, walk=(0x4980, 0x4E80, 0x4E8C), words=None, window=0x200000, profile="ip35", sum_byte=0xFF, le_reserve=None),
+    "ip27": dict(vector_end=0x800, reset=0x800, walk=(), words=(0xDD700, 0xDD708), window=None, profile="ip27", sum_byte=None, le_reserve=(0xB2000, 0xCA000), windows={}, gp_cpu_order=True, stale_check=False),
+    "ip35": dict(vector_end=0x420, reset=0x400, walk=(0x4980, 0x4E80, 0x4E8C), words=None, window=0x200000, profile="ip35", sum_byte=0xFF, le_reserve=None, windows={"oscredit": (0, 0x10000)}, gp_cpu_order=True, stale_check=True),
 }
 
 
@@ -181,6 +185,12 @@ class World:
                 out.append((lo, hi))
         return out
 
+    def cpu_order_window(self, order):
+        """(lo, hi) of the gp table a `<` image stores in the CPU's order, which `ld $x, N($gp)` reaches (N is 16 bits), else None."""
+        if order != "<" or not self.prof["gp_cpu_order"] or self.gp is None:
+            return None
+        return max(0, self.gp - 0x8000), min(self.length, self.gp + 0x8000)
+
     def dead_offsets(self):
         """Offsets of the pointers in `dead` tables: nothing reads them, so they stay as SGI's bytes."""
         dead = set()
@@ -189,10 +199,11 @@ class World:
                 dead |= {r[0] for r in run}
         return dead
 
-    def copy_end(self, image):
-        """The first flash offset the PROM's copy to RAM leaves out."""
+    def copy_end(self, image, order=">"):
+        """The first flash offset the PROM's copy to RAM leaves out. Its end and start words sit in the gp table, so a `<` image holds them in the CPU's order."""
         if self.prof["words"]:
-            end, start = (struct.unpack_from(">Q", image, o)[0] for o in self.prof["words"])
+            fmt = "<Q" if self.cpu_order_window(order) else ">Q"
+            end, start = (struct.unpack_from(fmt, image, o)[0] for o in self.prof["words"])
             return end - start
         return min(len(image), self.prof["window"])
 
@@ -258,6 +269,12 @@ def gaps(code_spans, occupied):
     return out
 
 
+def outside_window(world, secs):
+    """The names of the sections that carry a window (PORTS) and lie outside it."""
+    windows = world.prof.get("windows", {})
+    return [s.name for s in text_sections(secs) if s.piece in windows and not (windows[s.piece][0] <= s.off and s.end <= windows[s.piece][1])]
+
+
 def stays(world, s):
     """Whether the pinned section `s` is at SGI's offset: always for a hard class, while it fits SGI's span for the rest."""
     classes = world.fixed.get(s.fn)
@@ -298,19 +315,22 @@ def layout(world, secs, order=">"):
         if not any(lo <= a and b <= hi for lo, hi in spans):
             raise SystemExit("freelink: the pinned section at %#x runs outside the code spans" % a)
     free = sorted(free)
-    for s in sorted(movable, key=lambda s: (-len(s.data), s.name)):
+    windows = world.prof.get("windows", {})
+    # A piece with a window goes first: the large ones would otherwise take the gaps inside it.
+    for s in sorted(movable, key=lambda s: (s.piece not in windows, -len(s.data), s.name)):
         need = max(len(s.data), STUB)
+        wlo, whi = windows.get(s.piece, (0, 1 << 62))
         best = None
         for i, (lo, hi) in enumerate(free):
-            at = -(-lo // ALIGN) * ALIGN
-            if at + need <= hi and (best is None or hi - lo < free[best][1] - free[best][0]):
+            at = -(-max(lo, wlo) // ALIGN) * ALIGN
+            if at + need <= min(hi, whi) and (best is None or hi - lo < free[best][1] - free[best][0]):
                 best = i
         if best is None:
             left = sum(len(x.data) for x in movable if x.name not in offs)
             raise SystemExit("freelink: no gap holds %s (%d bytes); %d bytes of code are still unplaced, %d bytes of gaps are left"
                              % (s.name, need, left, sum(hi - lo for lo, hi in free)))
         lo, hi = free.pop(best)
-        at = -(-lo // ALIGN) * ALIGN
+        at = -(-max(lo, wlo) // ALIGN) * ALIGN
         offs[s.name] = at
         free += [r for r in ((lo, at), (at + need, hi)) if r[1] > r[0]]
         free.sort()
@@ -326,7 +346,7 @@ def map_text(secs, syms, sizes):
         if LABEL.fullmatch(name):
             labels[name] = addr
     for s in sorted(text_sections(secs), key=lambda s: s.off):
-        inside = sorted((a - s.addr, n) for n, a in labels.items() if 0 <= a - s.addr < len(s.data) and int(LABEL.fullmatch(n).group(1), 16) == s.fn)
+        inside = sorted((a - s.addr, n) for n, a in labels.items() if 0 <= a - s.addr <= len(s.data) and int(LABEL.fullmatch(n).group(1), 16) == s.fn)
         mark = " piece" if s.piece is not None else " span=0x%x" % sizes[s.fn] if s.fn in sizes else ""
         lines.append("fn_%05x 0x%x 0x%x%s%s" % (s.fn, s.off, len(s.data), mark, "".join(" %s=0x%x" % (n, o) for o, n in inside)))
     return "\n".join(lines) + "\n"
@@ -380,7 +400,8 @@ def build_image(world, payload, elf):
     mt = map_text(secs, syms, world.sizes)
     relocs = [r for r in world.relocs if r[0] not in world.dead]
     le = order == "<"
-    image = datamap.build(payload, world.spans, relocs, resolver(read_map(mt)), drop=("gzip",) if le else (), jumps=world.jumps, jump_order=order)
+    image = datamap.build(payload, world.spans, relocs, resolver(read_map(mt)), drop=("gzip",) if le else (), jumps=world.jumps, jump_order=order,
+                          cpu_order=world.cpu_order_window(order))
     spans = world.spans_for(order)
     written = []
     for s in secs:
@@ -396,6 +417,77 @@ def build_image(world, payload, elf):
     overlay.set_profile(world.prof["profile"])
     overlay.keep_checksum(image, payload, spans, written)
     return bytes(image), mt
+
+
+FLASH = 0x1FC0_0000
+CALLER_SAVED = (*range(2, 16), 24, 25, 31)
+M64 = (1 << 64) - 1
+
+
+def s32(v):
+    return ((v & 0xFFFFFFFF) ^ 0x80000000) - 0x80000000
+
+
+def flash_constants(text, order, rom):
+    """{address: offset in `text`} of the flash addresses (0x1fc..., 0x9fc..., 0xbfc..., alone or in SGI's mapped alias) that code builds in
+    a register with lui, ori, addiu, daddiu, dsll, dsll32 and adds. Constants are followed along the instructions: a register is forgotten when
+    anything else writes it, and the caller-saved ones after a call. A bare lui and a value with the low 16 bits clear are not code addresses."""
+    regs, out, call = {0: 0}, {}, False
+    adds = {0x20: lambda a, b: s32(a + b), 0x21: lambda a, b: s32(a + b), 0x2C: lambda a, b: a + b, 0x2D: lambda a, b: a + b, 0x25: lambda a, b: a | b}
+    for i in range(0, len(text) - 3, 4):
+        x = struct.unpack_from(order + "I", text, i)[0]
+        op, rs, rt, rd, sa, fn, imm = x >> 26, x >> 21 & 31, x >> 16 & 31, x >> 11 & 31, x >> 6 & 31, x & 63, x & 0xFFFF
+        simm = imm - 0x10000 if imm & 0x8000 else imm
+        dest, val = None, None
+        if op == 0x0F:
+            dest, val = rt, s32(imm << 16)
+        elif op == 0x0D and rs in regs:
+            dest, val = rt, regs[rs] | imm
+        elif op in (0x09, 0x19) and rs in regs:
+            dest, val = rt, s32(regs[rs] + simm) if op == 0x09 else regs[rs] + simm
+        elif op == 0 and fn in adds and rs in regs and rt in regs:
+            dest, val = rd, adds[fn](regs[rs], regs[rt])
+        elif op == 0 and fn in (0x38, 0x3C) and rt in regs:
+            dest, val = rd, regs[rt] << (sa + 32 * (fn == 0x3C))
+        elif op == 0:
+            dest = rd
+        elif 8 <= op <= 0x13 or op in (0x18, 0x19, 0x1C, 0x30, 0x34, 0x37) or 0x20 <= op <= 0x27:
+            dest = rt
+        if dest is not None:
+            if val is None:
+                regs.pop(dest, None)
+            else:
+                regs[dest] = val & M64
+                lo, hi = val & 0xFFFFFFFF, val >> 32 & 0xFFFFFFFF
+                if (op != 0x0F and lo & 0xFFFF and lo >> 29 in (0, 4, 5) and hi in (0, 0xC0000000, 0xFFFFFFFF)
+                        and FLASH <= lo & 0x1FFFFFFF < FLASH + rom):
+                    out.setdefault(lo, i)
+        regs[0] = 0
+        if call:
+            for r in CALLER_SAVED:
+                regs.pop(r, None)
+        call = op == 3 or op == 0 and fn == 9       # the delay slot still sees the registers
+    return out
+
+
+def stale_addresses(world, secs, entries, order, payload):
+    """What is wrong with the flash addresses our code builds. One that SGI's own function builds too is SGI's address, which names the same
+    code only while that function stayed at its offset; a free link moves most, so it lands in whatever the layout put there. Our own
+    placement of a function reaches the code through its symbol, so its address is not one of SGI's constants (unless the layout puts the
+    function exactly where it was)."""
+    moved = {e.sgi: e.ours for e in entries if not e.piece and e.ours != e.sgi}
+    code = {o: n for o, n, _ in world.funcs if o in world.code_fns}
+    starts = sorted(code)
+    sgi_builds, errs = {}, []
+    for s in text_sections(secs):
+        if s.fn not in sgi_builds:
+            sgi_builds[s.fn] = flash_constants(payload[s.fn:s.fn + world.sizes.get(s.fn, 0)], ">", len(payload))
+        for v, at in flash_constants(s.data, order, len(payload)).items():
+            t = (v & 0x1FFFFFFF) - FLASH
+            fn = max((o for o in starts if o <= t), default=None)
+            if v in sgi_builds[s.fn] and fn in moved and t < fn + code[fn]:
+                errs.append("%s +%#x builds SGI's flash address %#x (fn_%05x +%#x), but fn_%05x moved to %#x" % (s.name, at, v, fn, t - fn, fn, moved[fn]))
+    return errs
 
 
 def check(world, payload, image, mt, elf, src=None):
@@ -439,6 +531,7 @@ def check(world, payload, image, mt, elf, src=None):
     for a, b, name in placed:
         if not any(lo <= a and b <= hi for lo, hi in world.spans_for(order)):
             errs.append("%s at %#x..%#x runs over data" % (name, a, b))
+    errs += ["%s is outside its window of flash" % n for n in outside_window(world, secs)]
     # pinned set: stays put, and is everything the classes name
     need = required_pins(world, secs, src)
     for fn, cls in need.items():
@@ -455,7 +548,7 @@ def check(world, payload, image, mt, elf, src=None):
     # code pointers and j words
     resolve = resolver(entries)
     expect = datamap.build(payload, world.spans, [r for r in world.relocs if r[0] not in world.dead], resolve, drop=("gzip",) if order == "<" else (),
-                           jumps=world.jumps, jump_order=order)
+                           jumps=world.jumps, jump_order=order, cpu_order=world.cpu_order_window(order))
     for off, width, fn, addend in world.relocs:
         if off in world.dead:
             continue
@@ -468,8 +561,10 @@ def check(world, payload, image, mt, elf, src=None):
         if kind != "code" and not (kind == "gzip" and order == "<") and not any(off < s.end and s.off < off + size for s in secs if s.at is not None) and image[off:off + size] != expect[off:off + size]:
             bad = next(i for i in range(off, off + size) if image[i] != expect[i])
             errs.append("byte %#x of the %s span at %#x is neither SGI's nor a rewritten pointer" % (bad, kind, off))
+    if world.prof.get("stale_check"):
+        errs += stale_addresses(world, secs, entries, order, payload)
     # the copy
-    end = world.copy_end(image)
+    end = world.copy_end(image, order)
     for s in text_sections(secs):
         if s.end > end and s.fn not in world.pre_copy:
             errs.append("%s ends at %#x, past the copied range (%#x), and the stock run executes fn_%05x after the copy" % (s.name, s.end, end, s.fn))
@@ -500,6 +595,7 @@ def elf_check(world, secs, order):
     for fn, classes in world.fixed.items():
         if fn in main and main[fn].off != fn and (len(main[fn].data) <= world.sizes[fn] or HARD & set(classes)):
             errs.append("pinned fn_%05x (%s) moved to %#x" % (fn, ",".join(classes), main[fn].off))
+    errs += ["%s is outside its window of flash" % n for n in outside_window(world, secs)]
     errs += ["%s is a section the link cannot place" % n for n in unplaceable(secs) if n != HELPERS]
     return errs
 

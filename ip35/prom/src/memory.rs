@@ -4,7 +4,8 @@
 use core::arch::asm;
 use core::mem::MaybeUninit;
 
-use crate::hw::{rd16, rd32, rd64, rd8, wr32, wr64, wr8};
+use crate::hw::{rd16, rd32, rd64, rd8, wr32, wr64, wr8, SgiPtr as _, SgiPtrMut as _};
+use crate::c64;
 
 /// The address of a word of the string pool, as the PROM forms it: the mapped flash window plus a pool offset.
 const POOL: u64 = 0xC000_0000_1FC7_6FA8;
@@ -162,7 +163,12 @@ pub unsafe extern "C" fn fill_halfwords(mut start: u64, end: u64, value: u64) {
     unsafe {
         while start < end {
             // One asm block: four volatile stores make the compiler copy `value` first, a word over SGI's 52 bytes.
+            #[cfg(target_endian = "big")]
             asm!("sh {v}, 0({p})", "sh {v}, 2({p})", "sh {v}, 4({p})", "sh {v}, 6({p})", p = in(reg) start, v = in(reg) value, options(nostack));
+            #[cfg(target_endian = "little")]
+            for k in 0..4 {
+                crate::hw::wr16(start + 2 * k, value as u16);
+            }
             start += 8;
         }
     }
@@ -272,12 +278,12 @@ pub unsafe extern "C" fn verify_series(start: u64, end: u64, pat: u64, step: u64
         let mut c = MaybeUninit::<Catch>::uninit();
         let cp = c.as_mut_ptr().cast::<u64>();
         let result = if fn_6b934(cp as u64, cp.add(SAVED) as u64) != 0 {
-            report_fault(rec, core::ptr::read_volatile(cp.add(FAULT)));
+            report_fault(rec, crate::hw::sgi_read(cp.add(FAULT)));
             -1
         } else {
             verify_series_body(cp.add(FAULT), start, end, pat, step, mask, rec, max)
         };
-        fn_6b99c(core::ptr::read_volatile(cp.add(SAVED)));
+        fn_6b99c(crate::hw::sgi_read(cp.add(SAVED)));
         result
     }
 }
@@ -286,7 +292,7 @@ pub unsafe extern "C" fn verify_series(start: u64, end: u64, pat: u64, step: u64
 unsafe fn verify_series_body(fault: *mut u64, start: u64, end: u64, mut pat: u64, step: u64, mask: u64, rec: u64, max: i64) -> i64 {
     unsafe {
         let mut count = 0i32;
-        let mut deadline = 0u64;
+        let mut deadline = c64!(0u64);
         let mut failed = false;
         let mut cur = start;
         while cur < end {
@@ -295,7 +301,7 @@ unsafe fn verify_series_body(fault: *mut u64, start: u64, end: u64, mut pat: u64
             let mut p = cur;
             loop {
                 for _ in 0..2 {
-                    core::ptr::write_volatile(fault, p);
+                    crate::hw::sgi_write(fault, p);
                     let w = rd64(p);
                     if (pat ^ w) & mask != 0 {
                         report_word(rec, p, mask, pat, w);
@@ -335,12 +341,12 @@ pub unsafe extern "C" fn fill_series(start: u64, end: u64, pat: u64, step: u64, 
         let mut c = MaybeUninit::<Catch>::uninit();
         let cp = c.as_mut_ptr().cast::<u64>();
         let result = if fn_6b934(cp as u64, cp.add(SAVED) as u64) != 0 {
-            report_fault(rec, core::ptr::read_volatile(cp.add(FAULT)));
+            report_fault(rec, crate::hw::sgi_read(cp.add(FAULT)));
             -1
         } else {
             fill_series_body(cp.add(FAULT), start, end, pat, step, bits)
         };
-        fn_6b99c(core::ptr::read_volatile(cp.add(SAVED)));
+        fn_6b99c(crate::hw::sgi_read(cp.add(SAVED)));
         result
     }
 }
@@ -348,17 +354,17 @@ pub unsafe extern "C" fn fill_series(start: u64, end: u64, pat: u64, step: u64, 
 #[inline(always)]
 unsafe fn fill_series_body(fault: *mut u64, start: u64, end: u64, mut pat: u64, step: u64, bits: u64) -> i64 {
     unsafe {
-        let mut deadline = 0u64;
+        let mut deadline = c64!(0u64);
         let mut cur = start;
         while cur < end {
             let limit = block_end(cur, end);
             let len = limit - cur;
             let mut p = cur;
             loop {
-                core::ptr::write_volatile(fault, p);
+                crate::hw::sgi_write(fault, p);
                 wr64(p, pat | bits);
                 pat = pat.wrapping_add(step);
-                core::ptr::write_volatile(fault, p + 8);
+                crate::hw::sgi_write(fault, p + 8);
                 wr64(p + 8, pat | bits);
                 pat = pat.wrapping_add(step);
                 p += 16;
@@ -385,12 +391,12 @@ pub unsafe extern "C" fn verify_alternating(start: u64, end: u64, even: u64, odd
         let mut c = MaybeUninit::<Catch>::uninit();
         let cp = c.as_mut_ptr().cast::<u64>();
         let result = if fn_6b934(cp as u64, cp.add(SAVED) as u64) != 0 {
-            report_fault(rec, core::ptr::read_volatile(cp.add(FAULT)));
+            report_fault(rec, crate::hw::sgi_read(cp.add(FAULT)));
             -1
         } else {
             verify_alternating_body(cp.add(FAULT), start, end, even, odd, mask, rec, max)
         };
-        fn_6b99c(core::ptr::read_volatile(cp.add(SAVED)));
+        fn_6b99c(crate::hw::sgi_read(cp.add(SAVED)));
         result
     }
 }
@@ -399,7 +405,7 @@ pub unsafe extern "C" fn verify_alternating(start: u64, end: u64, even: u64, odd
 unsafe fn verify_alternating_body(fault: *mut u64, start: u64, end: u64, even: u64, odd: u64, mask: u64, rec: u64, max: i64) -> i64 {
     unsafe {
         let mut count = 0i32;
-        let mut deadline = 0u64;
+        let mut deadline = c64!(0u64);
         let mut failed = false;
         let mut cur = start;
         while cur < end {
@@ -410,7 +416,7 @@ unsafe fn verify_alternating_body(fault: *mut u64, start: u64, end: u64, even: u
                 loop {
                     for k in 0..4u64 {
                         let want = if k & 1 == 0 { even } else { odd };
-                        core::ptr::write_volatile(fault, p + 8 * k);
+                        crate::hw::sgi_write(fault, p + 8 * k);
                         let w = rd64(p + 8 * k);
                         if (want ^ w) & mask != 0 {
                             report_word(rec, p + 8 * k, mask, want, w);
@@ -450,12 +456,12 @@ pub unsafe extern "C" fn fill_alternating(start: u64, end: u64, even: u64, odd: 
         let mut c = MaybeUninit::<Catch>::uninit();
         let cp = c.as_mut_ptr().cast::<u64>();
         let result = if fn_6b934(cp as u64, cp.add(SAVED) as u64) != 0 {
-            report_fault(rec, core::ptr::read_volatile(cp.add(FAULT)));
+            report_fault(rec, crate::hw::sgi_read(cp.add(FAULT)));
             -1
         } else {
             fill_alternating_body(cp.add(FAULT), start, end, even | bits, odd | bits)
         };
-        fn_6b99c(core::ptr::read_volatile(cp.add(SAVED)));
+        fn_6b99c(crate::hw::sgi_read(cp.add(SAVED)));
         result
     }
 }
@@ -463,20 +469,20 @@ pub unsafe extern "C" fn fill_alternating(start: u64, end: u64, even: u64, odd: 
 #[inline(always)]
 unsafe fn fill_alternating_body(fault: *mut u64, start: u64, end: u64, even: u64, odd: u64) -> i64 {
     unsafe {
-        let mut deadline = 0u64;
+        let mut deadline = c64!(0u64);
         let mut cur = start;
         while cur < end {
             let limit = block_end(cur, end);
             let len = limit - cur;
             let mut p = cur;
             loop {
-                core::ptr::write_volatile(fault, p);
+                crate::hw::sgi_write(fault, p);
                 wr64(p, even);
-                core::ptr::write_volatile(fault, p + 8);
+                crate::hw::sgi_write(fault, p + 8);
                 wr64(p + 8, odd);
-                core::ptr::write_volatile(fault, p + 16);
+                crate::hw::sgi_write(fault, p + 16);
                 wr64(p + 16, even);
-                core::ptr::write_volatile(fault, p + 24);
+                crate::hw::sgi_write(fault, p + 24);
                 wr64(p + 24, odd);
                 p += 32;
                 if p >= limit {
@@ -502,12 +508,12 @@ pub unsafe extern "C" fn ram_pattern_test(start: u64, end: u64, p1: u64, p2: u64
         let mut c = MaybeUninit::<Catch>::uninit();
         let cp = c.as_mut_ptr().cast::<u64>();
         let result = if fn_6b934(cp as u64, cp.add(SAVED) as u64) != 0 {
-            report_fault(rec, core::ptr::read_volatile(cp.add(FAULT)));
+            report_fault(rec, crate::hw::sgi_read(cp.add(FAULT)));
             -1
         } else {
             ram_pattern_test_body(cp.add(FAULT), start, end, p1, p2, mask, rec, max)
         };
-        fn_6b99c(core::ptr::read_volatile(cp.add(SAVED)));
+        fn_6b99c(crate::hw::sgi_read(cp.add(SAVED)));
         result
     }
 }
@@ -516,7 +522,7 @@ pub unsafe extern "C" fn ram_pattern_test(start: u64, end: u64, p1: u64, p2: u64
 unsafe fn ram_pattern_test_body(fault: *mut u64, start: u64, end: u64, p1: u64, p2: u64, mask: u64, rec: u64, max: i64) -> i64 {
     unsafe {
         let mut count = 0i32;
-        let mut deadline = 0u64;
+        let mut deadline = c64!(0u64);
         let mut failed = false;
         let mut cur = start;
         while cur < end {
@@ -526,7 +532,7 @@ unsafe fn ram_pattern_test_body(fault: *mut u64, start: u64, end: u64, p1: u64, 
             if p < limit {
                 loop {
                     for pat in [p1, p2] {
-                        core::ptr::write_volatile(fault, p);
+                        crate::hw::sgi_write(fault, p);
                         wr64(p, pat);
                         let w = rd64(p);
                         if (pat ^ w) & mask != 0 {
@@ -895,13 +901,13 @@ pub unsafe extern "C" fn bank_base_and_size(nasid: u64, bank: i32, base: *mut u6
         let node = nasid << 33;
         let config = rd64(0x9200_0000_01F8_0008u64.wrapping_add(node));
         if !base.is_null() {
-            *base = node | ((bank as i64 as u64 ^ ((config >> 32) & 3)) << 30);
+            crate::hw::sgi_put(base, node | ((bank as i64 as u64 ^ ((config >> 32) & 3)) << 30));
         }
         if !size.is_null() {
             let byte = (((bank >> 1) & 3) << 3) as u32;
             let present = (config >> ((byte + (bank as u32 & 1)) & 63)) & 1;
             let code = (config >> ((byte + 4) & 63)) & 0xF;
-            *size = if present == 0 || code == 0 { 0 } else { 0x200_0000u64 << code };
+            crate::hw::sgi_put(size, if present == 0 || code == 0 { 0 } else { 0x200_0000u64 << code });
         }
     }
 }
@@ -916,8 +922,8 @@ pub unsafe extern "C" fn address_in_bank(addr: u64) -> u64 {
         let mut range = MaybeUninit::<[u64; 2]>::uninit();
         let r = range.as_mut_ptr() as *mut u64;
         fn_076c4((addr >> 33) & 0x7F, ((addr >> 30) & 7) as i32, r, r.add(1));
-        let base = *r;
-        (base < addr && addr < base.wrapping_add(*r.add(1))) as u64
+        let base = crate::hw::sgi_get(r);
+        (base < addr && addr < base.wrapping_add(crate::hw::sgi_get(r.add(1)))) as u64
     }
 }
 
@@ -951,7 +957,7 @@ pub unsafe extern "C" fn monitor_test_memory_range(dev: u64) -> i64 {
         core::ptr::write_volatile(&mut keep[1], saved);
         fn_03a14(saved | 0x10000);
         let start = core::ptr::read_volatile(&keep[0]);
-        let n = core::ptr::read_volatile((rd64(dev + 8) + 16) as *const i32);
+        let n = crate::hw::sgi_read((rd64(dev + 8) + 16) as *const i32);
         fn_3288c(start, start + len, 1, buf.as_mut_ptr() as u64, n);
         // 0x3a14 leaves v0 alone, so the result above comes back through it.
         fn_03a14(core::ptr::read_volatile(&keep[1]))
@@ -1031,7 +1037,7 @@ unsafe fn set_word(base: u64, index: i64, v: i32) {
 #[inline(never)]
 pub unsafe extern "C" fn spread_routes_by_group(rec: u64, groups: u64, routes: u64, seed: u64, cursor: u64) {
     unsafe {
-        let mut cursor = cursor;
+        let mut cursor = c64!(cursor);
         let cp = &mut cursor as *mut u64;
         let queue = fn_2338c(1064, cp);
         let claimed = fn_2338c(1024, cp);
@@ -1056,8 +1062,8 @@ pub unsafe extern "C" fn spread_routes_by_group(rec: u64, groups: u64, routes: u
                 set_word(claimed, k, 0);
                 set_word(root, k, -1);
             }
-            head.write_volatile(0);
-            tail.write_volatile(0);
+            head.sgi_write(0);
+            tail.sgi_write(0);
             for j in 0..n {
                 if word(groups, j) != g {
                     continue;
@@ -1076,12 +1082,12 @@ pub unsafe extern "C" fn spread_routes_by_group(rec: u64, groups: u64, routes: u
                     if rd8(ne + 32) != 2 || f != 0 || rd16(ne + 38) & 1 == 0 || word(claimed, nb) != 0 {
                         continue;
                     }
-                    *lp.add(count) = nb as i32;
+                    crate::hw::sgi_put(lp.add(count), nb as i32);
                     count += 1;
                 }
                 if count != 0 {
-                    let c = *lp.offset((seed as i32).checked_rem(count as i32).unwrap_unchecked() as isize) as i64;
-                    set_word(queue, tail.read_volatile() as i64, c as i32);
+                    let c = crate::hw::sgi_get(lp.offset((seed as i32).checked_rem(count as i32).unwrap_unchecked() as isize)) as i64;
+                    set_word(queue, tail.sgi_read() as i64, c as i32);
                     set_word(claimed, c, 1);
                     fn_21914(tail);
                     for k in 0..n {
@@ -1099,17 +1105,17 @@ pub unsafe extern "C" fn spread_routes_by_group(rec: u64, groups: u64, routes: u
                     for k in 0..n {
                         set_word(root, k, -1);
                     }
-                    head.write_volatile(0);
-                    tail.write_volatile(0);
+                    head.sgi_write(0);
+                    tail.sgi_write(0);
                     for k in 0..n {
                         if word(claimed, k) != 0 {
-                            set_word(queue, tail.read_volatile() as i64, k as i32);
+                            set_word(queue, tail.sgi_read() as i64, k as i32);
                             fn_21914(tail);
                         }
                     }
                 }
-                while head.read_volatile() != tail.read_volatile() {
-                    let cur = word(queue, head.read_volatile() as i64) as i64;
+                while head.sgi_read() != tail.sgi_read() {
+                    let cur = word(queue, head.sgi_read() as i64) as i64;
                     let r = word(root, cur) as i64;
                     fn_21914(head);
                     for rr in 0..8u64 {
@@ -1135,7 +1141,7 @@ pub unsafe extern "C" fn spread_routes_by_group(rec: u64, groups: u64, routes: u
                             continue;
                         }
                         set_word(claimed, nb, 1);
-                        set_word(queue, tail.read_volatile() as i64, nb as i32);
+                        set_word(queue, tail.sgi_read() as i64, nb as i32);
                         fn_21914(tail);
                         if phase == 0 {
                             for k in 0..n {
@@ -1331,7 +1337,7 @@ pub unsafe extern "C" fn describe_io_address(addr: u64) {
             return;
         }
         let index = widget & 0xFF;
-        let entry = (*p.add(1)).wrapping_add(index << 3);
+        let entry = (crate::hw::sgi_get(p.add(1))).wrapping_add(index << 3);
         let flags = rd8(entry - 6);
         if flags & 4 == 0 {
             fn_680cc(g!(-31400) + 3080);
@@ -1583,18 +1589,18 @@ pub unsafe extern "C" fn print_directory_memory_error(out: u64, rec: u64) -> i64
         let halves = rec as *const i32;
         let mut text = MaybeUninit::<[u8; 24]>::uninit();
         let tp = text.as_mut_ptr() as *mut u8;
-        let mask = *words.add(1) & *words.add(2);
-        let diff = *words.add(3) ^ mask;
+        let mask = crate::hw::sgi_get(words.add(1)) & crate::hw::sgi_get(words.add(2));
+        let diff = crate::hw::sgi_get(words.add(3)) ^ mask;
         fn_675f4(tp as u64, g!(-28944) + 20768, diff);
         let mut p = tp;
         while *p != 0 {
             *p = if *p == b'0' { b'.' } else { *p };
             p = p.add(1);
         }
-        let node = *((rec + 56) as *const i16) as i64 as u64;
+        let node = crate::hw::sgi_get(((rec + 56)) as *mut i16) as i64 as u64;
         let reg = (rd64(g!(-32016) + (node << 33) - 0x7FF8) >> 43) as u16 as i16 as i64 as u64;
-        let kind = if *halves.add(11) == 0 { g!(-28944) + 20944 } else { g!(-28944) + 20928 };
-        let pair = (*halves.add(12)).wrapping_add(*halves.add(12));
+        let kind = if crate::hw::sgi_get(halves.add(11)) == 0 { g!(-28944) + 20944 } else { g!(-28944) + 20928 };
+        let pair = (crate::hw::sgi_get(halves.add(12))).wrapping_add(crate::hw::sgi_get(halves.add(12)));
         let r = fn_55940(
             out,
             g!(-28944) + 20776,
@@ -1602,14 +1608,13 @@ pub unsafe extern "C" fn print_directory_memory_error(out: u64, rec: u64) -> i64
             reg,
             pair as i64 as u64,
             pair.wrapping_add(1) as i64 as u64,
-            *words,
-            *words.add(4),
-            mask,
-            *words.add(3),
-            tp as u64,
-        );
+            crate::hw::sgi_get(words),
+            crate::hw::sgi_get(words.add(4)),
+            c64!(mask),
+            c64!(crate::hw::sgi_get(words.add(3))),
+            c64!(tp as u64));
         if r >= 0 {
-            fn_5573c(*((rec + 56) as *const i16) as i64 as u64, pair as i64 as u64, *halves.add(13) as i64 as u64, diff, *halves.add(11) as i64 as u64);
+            fn_5573c(crate::hw::sgi_get(((rec + 56)) as *mut i16) as i64 as u64, pair as i64 as u64, crate::hw::sgi_get(halves.add(13)) as i64 as u64, diff, crate::hw::sgi_get(halves.add(11)) as i64 as u64);
         }
         r
     }
@@ -1686,17 +1691,17 @@ pub unsafe extern "C" fn print_dimm_location(node: u64, bank: i32, premium: u64,
         fn_680cc(g!(-28944) + 18424);
         let swapped = rd64((node << 33).wrapping_add(g!(-32104)) + 8) & 1u64.wrapping_shl((bank / 2 * 8 + 3) as u32) != 0;
         let mut e = if swapped { tall.as_mut_ptr() as *const u64 } else { small.as_mut_ptr() as *const u64 };
-        let kind = |e: *const u64| *(e.add(1) as *const i32);
+        let kind = |e: *const u64| crate::hw::sgi_get(e.add(1) as *mut i32);
         let mut printed = 0i32;
         let mut mask = mask;
         if kind(e) < 4 {
             loop {
-                if *e & mask != 0 {
+                if crate::hw::sgi_get(e) & mask != 0 {
                     if printed != 0 && printed % 2 == 0 {
                         fn_680cc(g!(-28944) + 18448);
                     }
                     let name = if premium != 0 { g!(-28944) + 18490 } else { g!(-28944) + 18488 };
-                    fn_680cc(g!(-28944) + 18640, (kind(e) + bank) as i64, *e.add(2), name);
+                    fn_680cc(g!(-28944) + 18640, (kind(e) + bank) as i64, crate::hw::sgi_get(e.add(2)), name);
                     printed += 1;
                 }
                 mask = match kind(e) {
@@ -1732,24 +1737,24 @@ pub unsafe extern "C" fn print_dimm_location_short(node: u64, bank: i32, kind: i
         fn_680cc(g!(-28952) + 1092);
         fn_680cc(g!(-28944) + 18424);
         let mut printed = 0i32;
-        if *(e.add(1) as *const i32) < 4 {
+        if crate::hw::sgi_get(e.add(1) as *mut i32) < 4 {
             loop {
-                if *e & mask != 0 {
+                if crate::hw::sgi_get(e) & mask != 0 {
                     if printed != 0 && printed % 2 == 0 {
                         fn_680cc(g!(-28944) + 18448);
                     }
                     let (module, name) = if premium != 0 && kind != 1 {
-                        ((*(e.add(1) as *const i32) + bank) as i64, g!(-28944) + 18488)
+                        ((crate::hw::sgi_get(e.add(1) as *mut i32) + bank) as i64, g!(-28944) + 18488)
                     } else if premium != 0 {
-                        ((*(e.add(1) as *const i32) + bank) as i64, g!(-28944) + 18490)
+                        ((crate::hw::sgi_get(e.add(1) as *mut i32) + bank) as i64, g!(-28944) + 18490)
                     } else {
                         ((bank + kind as i32) as i64, g!(-28944) + 18490)
                     };
-                    fn_680cc(g!(-28944) + 18472, module, *e.add(2), name);
+                    fn_680cc(g!(-28944) + 18472, module, crate::hw::sgi_get(e.add(2)), name);
                     printed += 1;
                 }
                 let next = e.add(3);
-                if *(next.add(1) as *const i32) >= 4 {
+                if crate::hw::sgi_get(next.add(1) as *mut i32) >= 4 {
                     break;
                 }
                 e = next;

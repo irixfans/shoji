@@ -74,3 +74,38 @@ pub mod pk_z;
 // The Rev E build: every function of the IP22 image as assembly, generated into the build tree by tools/genrebuild.py.
 #[cfg(all(feature = "rev-e", target_endian = "big"))]
 pub mod pk_reve;
+// The Rev E functions rebuilt in Rust, one module per IP24 work package they came from (reve-map.txt); pk_reve.rs leaves them out.
+#[cfg(all(feature = "rev-e", target_endian = "big"))]
+pub mod pk_reve_a;
+#[cfg(all(feature = "rev-e", target_endian = "big"))]
+pub mod pk_reve_b;
+#[cfg(all(feature = "rev-e", target_endian = "big"))]
+pub mod pk_reve_c;
+#[cfg(all(feature = "rev-e", target_endian = "big"))]
+pub mod pk_reve_d;
+#[cfg(all(feature = "rev-e", target_endian = "big"))]
+pub mod pk_reve_e;
+#[cfg(all(feature = "rev-e", target_endian = "big"))]
+pub mod pk_reve_f;
+#[cfg(all(feature = "rev-e", target_endian = "big"))]
+pub mod pk_reve_g;
+#[cfg(all(feature = "rev-e", target_endian = "big"))]
+pub mod pk_reve_i;
+#[cfg(all(feature = "rev-e", target_endian = "big"))]
+pub mod pk_reve_j;
+#[cfg(all(feature = "rev-e", target_endian = "big"))]
+pub mod pk_reve_k;
+#[cfg(all(feature = "rev-e", target_endian = "big"))]
+pub mod pk_reve_l;
+#[cfg(all(feature = "rev-e", target_endian = "big"))]
+pub mod pk_reve_m;
+#[cfg(all(feature = "rev-e", target_endian = "big"))]
+pub mod pk_reve_n;
+#[cfg(all(feature = "rev-e", target_endian = "big"))]
+pub mod pk_reve_o;
+#[cfg(all(feature = "rev-e", target_endian = "big"))]
+pub mod pk_reve_p;
+#[cfg(all(feature = "rev-e", target_endian = "big"))]
+pub mod pk_reve_y;
+#[cfg(all(feature = "rev-e", target_endian = "big"))]
+pub mod pk_reve_z;

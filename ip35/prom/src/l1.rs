@@ -4,7 +4,9 @@
 use core::arch::asm;
 use core::mem::MaybeUninit;
 
-use crate::hw::{rd16, rd32, rd64, rd8, wr16, wr32, wr64, wr8};
+use crate::hw::{rd16, rd32, rd64, rd8, wr16, wr32, wr64, wr8, SgiPtr as _, SgiPtrMut as _, SgiPlain as _, SgiPlainMut as _};
+use crate::c64;
+use crate::c32;
 
 /// The address of a word of the string pool, as the PROM forms it: the mapped flash window plus a pool offset.
 const POOL: u64 = 0xC000_0000_1FC7_6FA8;
@@ -21,10 +23,18 @@ macro_rules! g {
 /// The address `off` bytes above the stack pointer, formed fresh at each use. Valid for a frame the compiler puts at the stack
 /// pointer: check the listing.
 macro_rules! sp_at {
-    ($off:expr) => {{
-        let v: u64;
-        asm!("daddiu {v}, $sp, {o}", v = out(reg) v, o = const $off, options(nomem, nostack));
-        v
+    ($frame:expr, $off:expr) => {{
+        #[cfg(target_endian = "big")]
+        {
+            let v: u64;
+            asm!("daddiu {v}, $sp, {o}", v = out(reg) v, o = const $off, options(nomem, nostack));
+            v
+        }
+        // The little-endian build's frame need not sit at the stack pointer.
+        #[cfg(target_endian = "little")]
+        {
+            ($frame as u64) + $off
+        }
     }};
 }
 
@@ -180,12 +190,12 @@ pub unsafe extern "C" fn init_uart_checked(rec: u64, baud: u64) -> i64 {
         let deadline = fn_6b73c() + 1_000_000;
         let handle = rd64(rec + 8);
         let id = rd16(rec) as i16 as i64 as u64;
-        let mut status: u64 = 0;
+        let mut status = c64!(0u64);
         loop {
             if fn_1663c(handle, id, 0, 616, &mut status as *mut u64 as u64) != 0 {
                 return -4;
             }
-            if status & 0x40 != 0 || deadline < fn_6b73c() {
+            if c64!(status) & 0x40 != 0 || deadline < fn_6b73c() {
                 break;
             }
             fn_0eefc(10);
@@ -281,8 +291,8 @@ pub unsafe extern "C" fn run_nic_transfer_for_node(rec: u64, node: u64, flags: u
     unsafe {
         let mut keep = MaybeUninit::<[u64; 2]>::uninit();
         let k = keep.as_mut_ptr() as *mut u64;
-        k.write_volatile(rec);
-        k.add(1).write_volatile(fn_68ba0(node));
+        k.sgi_write(rec);
+        k.add(1).sgi_write(fn_68ba0(node));
         let local = fn_6b5d0();
         if flags & 0x800 == 0 {
             return 6;
@@ -302,12 +312,12 @@ pub unsafe extern "C" fn run_nic_transfer_for_node(rec: u64, node: u64, flags: u
         }
         let mode = if rd64(PLATFORM_ID) & 0xF000 == 0x4000 {
             3
-        } else if k.add(1).read_volatile() == 0 {
+        } else if k.add(1).sgi_read() == 0 {
             stale
         } else {
             2
         };
-        let r = fn_500a8(tbl, e as u64, mode, rd64(k.read_volatile() + 8));
+        let r = fn_500a8(tbl, e as u64, mode, rd64(k.sgi_read() + 8));
         fn_63e18(tbl, e as u64);
         r
     }
@@ -321,7 +331,7 @@ pub unsafe extern "C" fn run_nic_transfer_for_node(rec: u64, node: u64, flags: u
 pub unsafe extern "C" fn read_any_name_hash(node: u64, arg: u64, out: u64) -> u64 {
     unsafe {
         let mut keep = MaybeUninit::<u64>::uninit();
-        keep.as_mut_ptr().write_volatile(out);
+        keep.as_mut_ptr().sgi_write(out);
         let mut tbl = MaybeUninit::<[u64; 183]>::uninit();
         let t = tbl.as_mut_ptr() as u64;
         fn_503bc(t, node, arg);
@@ -334,7 +344,7 @@ pub unsafe extern "C" fn read_any_name_hash(node: u64, arg: u64, out: u64) -> u6
         }
         let n = fn_63e78(t, e as u64, b, 128, 6, 4, 0);
         let mut len = 0u32;
-        (&mut len as *mut u32).write_volatile(n as u32);
+        (&mut len as *mut u32).sgi_write(n as u32);
         if n < 0 {
             fn_63e18(t, e as u64);
             return 1;
@@ -351,7 +361,7 @@ pub unsafe extern "C" fn read_any_name_hash(node: u64, arg: u64, out: u64) -> u6
             return 1;
         }
         let hash = fn_42e30(s, fn_675a0(s) as i32);
-        (keep.as_mut_ptr().read_volatile() as *mut u64).write(hash);
+        (keep.as_mut_ptr().sgi_read() as *mut u64).sgi_wr(hash);
         0
     }
 }
@@ -503,8 +513,8 @@ pub unsafe extern "C" fn send_name_command(tbl: u64, name: u64, n: u64) -> i64 {
     unsafe {
         let mut keep = MaybeUninit::<[u64; 2]>::uninit();
         let k = keep.as_mut_ptr() as *mut u64;
-        k.write_volatile(name);
-        k.add(1).write_volatile(n);
+        k.sgi_write(name);
+        k.add(1).sgi_write(n);
         if fn_675a0(name) >= 13 {
             return -103;
         }
@@ -515,9 +525,9 @@ pub unsafe extern "C" fn send_name_command(tbl: u64, name: u64, n: u64) -> i64 {
         if e < 0 {
             return -100;
         }
-        let code = k.add(1).read_volatile().wrapping_add(0x1004) as i16 as i64 as u64;
-        let r = fn_63e78(tbl, e as u64, b, 128, 6, code, 2, 1u64, k.read_volatile());
-        let mut len = r as u32;
+        let code = k.add(1).sgi_read().wrapping_add(0x1004) as i16 as i64 as u64;
+        let r = fn_63e78(tbl, e as u64, b, 128, 6, code, 2, 1u64, c64!(k.sgi_read()));
+        let mut len = c32!(r as u32);
         if r < 0 {
             fn_63e18(tbl, e as u64);
             return -103;
@@ -586,9 +596,9 @@ pub unsafe extern "C" fn read_four_id_triples(tbl: u64, number: *mut i32, field:
         // SGI keeps the three output pointers on the stack across the calls; volatile slots do too.
         let mut keep = MaybeUninit::<[u64; 3]>::uninit();
         let k = keep.as_mut_ptr() as *mut u64;
-        k.write_volatile(number as u64);
-        k.add(1).write_volatile(field as u64);
-        k.add(2).write_volatile(value as u64);
+        k.sgi_write(number as u64);
+        k.add(1).sgi_write(field as u64);
+        k.add(2).sgi_write(value as u64);
         let id = rd16(tbl) as i16 as i64 as u64;
         let reg = 0x9000_0000_3400_0000u64.wrapping_add(id << 33);
         let mut address = ANY_CONTROLLER;
@@ -605,7 +615,7 @@ pub unsafe extern "C" fn read_four_id_triples(tbl: u64, number: *mut i32, field:
         let n = fn_63e78(tbl, e as u64, b, 128, 6, 12, 0);
         let mut len = 0u32;
         // Stored before the test, as SGI's is, so the branch's delay slot can take the store.
-        (&mut len as *mut u32).write_volatile(n as u32);
+        (&mut len as *mut u32).sgi_write(n as u32);
         if n < 0 {
             fn_63e18(tbl, e as u64);
             return -103;
@@ -618,19 +628,18 @@ pub unsafe extern "C" fn read_four_id_triples(tbl: u64, number: *mut i32, field:
         fn_63e18(tbl, e as u64);
         let mut w = MaybeUninit::<[u32; 4]>::uninit();
         let p = w.as_mut_ptr() as *mut u32;
-        let (np, fp, vp) = (k.read_volatile() as *mut i32, k.add(1).read_volatile() as *mut i32, k.add(2).read_volatile() as *mut i32);
+        let (np, fp, vp) = (k.sgi_read() as *mut i32, k.add(1).sgi_read() as *mut i32, k.add(2).sgi_read() as *mut i32);
         let q = p as u64;
         let r = fn_63b24(
-            b, 16, 0u64, q, 0u64, vp as u64, 0u64, q + 4, 0u64, vp.add(1) as u64, 0u64, q + 8, 0u64, vp.add(2) as u64, 0u64,
-            q + 12, 0u64, vp.add(3) as u64,
-        );
+            b, 16, 0u64, q, 0u64, vp as u64, 0u64, q + 4, c64!(0u64), c64!(vp.add(1) as u64), c64!(0u64), c64!(q + 8), c64!(0u64), c64!(vp.add(2) as u64), c64!(0u64),
+            c64!(q + 12), c64!(0u64), c64!(vp.add(3) as u64));
         if r < 0 {
             return -112;
         }
         for i in 0..4 {
-            let x = *p.add(i);
-            *fp.add(i) = (x & 0x3F) as i32;
-            *np.add(i) = ((x >> 6) & 0x3FF) as i32;
+            let x = crate::hw::sgi_get(p.add(i));
+            crate::hw::sgi_put(fp.add(i), (x & 0x3F) as i32);
+            crate::hw::sgi_put(np.add(i), ((x >> 6) & 0x3FF) as i32);
         }
         0
     }
@@ -647,9 +656,9 @@ pub unsafe extern "C" fn read_id_checked(tbl: u64, number: u64, field: u64, out:
         // SGI keeps the arguments on the stack across the calls; volatile slots do too and save registers.
         let mut keep = MaybeUninit::<[u64; 3]>::uninit();
         let k = keep.as_mut_ptr() as *mut u64;
-        k.write_volatile(number);
-        k.add(1).write_volatile(field);
-        k.add(2).write_volatile(out);
+        k.sgi_write(number);
+        k.add(1).sgi_write(field);
+        k.add(2).sgi_write(out);
         let mut buf = MaybeUninit::<[u8; 128]>::uninit();
         let b = buf.as_mut_ptr() as u64;
         fn_64198(b, 128);
@@ -662,7 +671,7 @@ pub unsafe extern "C" fn read_id_checked(tbl: u64, number: u64, field: u64, out:
             fn_63e18(tbl, e as u64);
             return -103;
         }
-        let mut len = n as u32;
+        let mut len = c32!(n as u32);
         if fn_63d38(tbl, e as u64, b, b, &mut len) != 0 {
             // Keeps the compiler from merging the two releases, which costs a saved register.
             asm!("", options(nomem, nostack, preserves_flags));
@@ -671,11 +680,11 @@ pub unsafe extern "C" fn read_id_checked(tbl: u64, number: u64, field: u64, out:
         }
         fn_63e18(tbl, e as u64);
         let mut first = MaybeUninit::<i32>::uninit();
-        if fn_63b24(b, 4, 0u64, first.as_mut_ptr() as u64, 0u64, k.add(2).read_volatile()) < 0 {
+        if fn_63b24(b, 4, 0u64, first.as_mut_ptr() as u64, 0u64, k.add(2).sgi_read()) < 0 {
             return -112;
         }
-        let first = first.assume_init() as i64 as u64;
-        if k.read_volatile() != (first >> 6) & 0x3FF || k.add(1).read_volatile() != first & 0x3F {
+        let first = crate::hw::sgi_get(first.as_ptr()) as i64 as u64;
+        if k.sgi_read() != (first >> 6) & 0x3FF || k.add(1).sgi_read() != first & 0x3F {
             fn_680cc(POOL + 27792);
         }
         0
@@ -710,12 +719,12 @@ pub unsafe extern "C" fn set_partition_id(tbl: u64, id: u64) -> i64 {
         if e < 0 {
             return -100;
         }
-        let n = fn_63e78(tbl, e as u64, b, 128, 6, 0x1006, 2, 0u64, id);
+        let n = fn_63e78(tbl, e as u64, b, 128, 6, 0x1006, 2, 0u64, c64!(id));
         if n < 0 {
             fn_63e18(tbl, e as u64);
             return -103;
         }
-        let mut len = n as u32;
+        let mut len = c32!(n as u32);
         if fn_63d38(tbl, e as u64, b, b, &mut len) != 0 {
             fn_63e18(tbl, e as u64);
             return -100;
@@ -752,14 +761,14 @@ pub unsafe extern "C" fn read_packed_revision(tbl: u64, number: u64, field: u64)
         // SGI keeps `number` and `field` on the stack across the call; volatile slots do too and avoid saved registers.
         let mut keep = MaybeUninit::<[u64; 2]>::uninit();
         let k = keep.as_mut_ptr() as *mut u64;
-        k.write_volatile(number);
-        k.add(1).write_volatile(field);
+        k.sgi_write(number);
+        k.add(1).sgi_write(field);
         let mut w = MaybeUninit::<i32>::uninit();
         let r = fn_4e6cc(tbl, number, field, w.as_mut_ptr() as u64);
         if r < 0 {
             return r;
         }
-        fn_4e2c8(k.read_volatile() as i32, k.add(1).read_volatile() as i32, w.assume_init())
+        fn_4e2c8(k.sgi_read() as i32, k.add(1).sgi_read() as i32, crate::hw::sgi_get(w.as_ptr()))
     }
 }
 
@@ -778,8 +787,8 @@ pub unsafe extern "C" fn set_controller_partition_id(tbl: u64, number: u64, fiel
         if e < 0 {
             return -100;
         }
-        let n = fn_63e78(tbl, e as u64, b, 128, 6, 0x1006, 2, 0u64, id);
-        len.write_volatile(n as u32);
+        let n = fn_63e78(tbl, e as u64, b, 128, 6, 0x1006, 2, 0u64, c64!(id));
+        len.sgi_write(n as u32);
         if n < 0 {
             fn_63e18(tbl, e as u64);
             return -103;
@@ -814,7 +823,7 @@ pub unsafe extern "C" fn read_table_9_word(tbl: u64, number: u64, field: u64) ->
             return -100;
         }
         let n = fn_63e78(tbl, e as u64, b, 128, 6, 9, 0);
-        (&mut len as *mut u32).write_volatile(n as u32);
+        (&mut len as *mut u32).sgi_write(n as u32);
         if n < 0 {
             fn_63e18(tbl, e as u64);
             return -103;
@@ -829,7 +838,7 @@ pub unsafe extern "C" fn read_table_9_word(tbl: u64, number: u64, field: u64) ->
         if r < 0 {
             return -112;
         }
-        word.assume_init() as i64
+        crate::hw::sgi_get(word.as_ptr()) as i64
     }
 }
 
@@ -841,7 +850,7 @@ pub unsafe extern "C" fn read_table_9_word(tbl: u64, number: u64, field: u64) ->
 pub unsafe extern "C" fn read_name_hash(number: u64, field: u64, out: u64) -> u64 {
     unsafe {
         let mut keep = MaybeUninit::<u64>::uninit();
-        keep.as_mut_ptr().write_volatile(out);
+        keep.as_mut_ptr().sgi_write(out);
         let tbl = fn_03ad4();
         let mut buf = MaybeUninit::<[u8; 128]>::uninit();
         let b = buf.as_mut_ptr() as u64;
@@ -855,7 +864,7 @@ pub unsafe extern "C" fn read_name_hash(number: u64, field: u64, out: u64) -> u6
             return 1;
         }
         let n = fn_63e78(tbl, e as u64, b, 128, 6, 4, 0);
-        len.write_volatile(n as u32);
+        len.sgi_write(n as u32);
         if n < 0 {
             fn_63e18(tbl, e as u64);
             return 1;
@@ -869,7 +878,7 @@ pub unsafe extern "C" fn read_name_hash(number: u64, field: u64, out: u64) -> u6
             return 1;
         }
         let l = fn_675a0(name);
-        wr64(keep.as_mut_ptr().read_volatile(), fn_42e30(name, l as i32));
+        wr64(keep.as_mut_ptr().sgi_read(), fn_42e30(name, l as i32));
         0
     }
 }
@@ -969,8 +978,8 @@ pub unsafe extern "C" fn query_l1_code_1009(tbl: u64, req: u64) -> i64 {
             return -100;
         }
         let entry = entry as u64;
-        let built = fn_63e78(tbl, entry, b, 128, 6, 0x1009, 4, 0u64, (req >> 8) & 0xf, 0u64, req & 0xff);
-        let mut len = built as u32;
+        let built = fn_63e78(tbl, entry, b, 128, 6, 0x1009, 4, 0u64, c64!((req >> 8) & 0xf), c64!(0u64), c64!(req & 0xff));
+        let mut len = c32!(built as u32);
         if built < 0 {
             fn_63e18(tbl, entry);
             return -103;
@@ -1000,7 +1009,7 @@ pub unsafe extern "C" fn format_controller_version(node: u64, buf: *mut u8) -> i
         if r < 0 {
             *buf = 0;
         } else {
-            fn_675f4(buf as u64, g!(-31496) + 27648, *p as i64, *p.add(1) as i64, *p.add(2) as i64);
+            fn_675f4(buf as u64, g!(-31496) + 27648, crate::hw::sgi_get(p) as i64, crate::hw::sgi_get(p.add(1)) as i64, crate::hw::sgi_get(p.add(2)) as i64);
             r = 0;
         }
         r
@@ -1016,7 +1025,7 @@ pub unsafe extern "C" fn read_any_controller_id(node: u64, out: u64) -> i64 {
     unsafe {
         // `out` waits in a stack slot across the calls, as in SGI's; a register would cost a save and restore.
         let mut keep = MaybeUninit::<u64>::uninit();
-        keep.as_mut_ptr().write_volatile(out);
+        keep.as_mut_ptr().sgi_write(out);
         let mut tbl = MaybeUninit::<[u8; 1464]>::uninit();
         let t = tbl.as_mut_ptr() as u64;
         let mut buf = MaybeUninit::<[u8; 128]>::uninit();
@@ -1029,7 +1038,7 @@ pub unsafe extern "C" fn read_any_controller_id(node: u64, out: u64) -> i64 {
             return -100;
         }
         let n = fn_63e78(t, e as u64, b, 128, 6, 3, 0);
-        len.as_mut_ptr().write_volatile(n as u32);
+        len.as_mut_ptr().sgi_write(n as u32);
         if n < 0 {
             fn_63e18(t, e as u64);
             return -103;
@@ -1042,7 +1051,7 @@ pub unsafe extern "C" fn read_any_controller_id(node: u64, out: u64) -> i64 {
         asm!("", options(nomem, nostack, preserves_flags));
         fn_63e18(t, e as u64);
         let mut word = MaybeUninit::<u32>::uninit();
-        let r = fn_63b24(b, 4, 0u64, word.as_mut_ptr() as u64, 0u64, keep.as_ptr().read_volatile());
+        let r = fn_63b24(b, 4, 0u64, word.as_mut_ptr() as u64, 0u64, keep.as_ptr().sgi_read());
         asm!("", options(nomem, nostack, preserves_flags));
         if r < 0 { -112 } else { 0 }
     }
@@ -1058,10 +1067,10 @@ pub unsafe extern "C" fn read_four_revisions(tbl: u64, a: *mut u16, b: *mut u16,
         // The four output pointers wait in stack slots across the calls, as in SGI's.
         let mut keep = MaybeUninit::<[u64; 4]>::uninit();
         let k = keep.as_mut_ptr() as *mut u64;
-        k.write_volatile(a as u64);
-        k.add(1).write_volatile(b as u64);
-        k.add(2).write_volatile(c as u64);
-        k.add(3).write_volatile(d as u64);
+        k.sgi_write(a as u64);
+        k.add(1).sgi_write(b as u64);
+        k.add(2).sgi_write(c as u64);
+        k.add(3).sgi_write(d as u64);
         let mut number = MaybeUninit::<[i32; 4]>::uninit();
         let mut field = MaybeUninit::<[i32; 4]>::uninit();
         let mut value = MaybeUninit::<[i32; 4]>::uninit();
@@ -1071,15 +1080,16 @@ pub unsafe extern "C" fn read_four_revisions(tbl: u64, a: *mut u16, b: *mut u16,
             return r;
         }
         for i in 0..4 {
-            let x = *v.add(i);
+            let x = crate::hw::sgi_get(v.add(i));
             if x == 38 {
-                *v.add(i) = 78;
+                crate::hw::sgi_put(v.add(i), 78);
             } else if x == 54 {
-                *v.add(i) = 67;
+                crate::hw::sgi_put(v.add(i), 67);
             }
         }
         for i in 0..4 {
-            *(k.add(i).read_volatile() as *mut u16) = fn_4e2c8(*n.add(i), *f.add(i), *v.add(i)) as u16;
+            let text = fn_4e2c8(crate::hw::sgi_get(n.add(i)), crate::hw::sgi_get(f.add(i)), crate::hw::sgi_get(v.add(i))) as u16;
+            crate::hw::sgi_put(k.add(i).sgi_read() as *mut u16, text);
         }
         0
     }
@@ -1102,7 +1112,7 @@ pub unsafe extern "C" fn read_rate_code(tbl: u64, number: u64, field: u64) -> i6
             return -100;
         }
         let n = fn_63e78(tbl, e as u64, b, 128, 6, 10, 0);
-        len.as_mut_ptr().write(n as u32);
+        len.as_mut_ptr().sgi_wr(n as u32);
         if n < 0 {
             fn_63e18(tbl, e as u64);
             return -103;
@@ -1116,7 +1126,7 @@ pub unsafe extern "C" fn read_rate_code(tbl: u64, number: u64, field: u64) -> i6
         if fn_63b24(b, 4, 0u64, w as u64, 0u64, w.add(1) as u64) < 0 {
             return -112;
         }
-        if *w == 0 { 400 } else { 600 }
+        if crate::hw::sgi_get(w) == 0 { 400 } else { 600 }
     }
 }
 
@@ -1136,24 +1146,24 @@ pub unsafe extern "C" fn receive_reply_chain(_state: u64, _unused: u64, io: u64,
         let mut frame = MaybeUninit::<[u64; 20]>::uninit();
         let f = frame.as_mut_ptr() as *mut u64;
         let pkt = f as *mut u8;
-        f.add(17).write(rd64(cursor));
-        pkt.cast::<u32>().write(0);
+        f.add(17).sgi_wr(rd64(cursor));
+        pkt.cast::<u32>().sgi_wr(0);
         let mut dst = 0u64;
         let mut left = 0i32;
         let mut done = 0i32;
         let mut want = 0i32;
         loop {
-            let r = fn_533e4(rd64(io), rd32(io + 8) as i32 as i64 as u64, sp_at!(8), f as u64, 4_000_000);
+            let r = fn_533e4(rd64(io), rd32(io + 8) as i32 as i64 as u64, sp_at!(f, 8), f as u64, 4_000_000);
             if r != 0 {
                 fn_680cc(g!(-28920i32) + 22904, r);
                 return -1;
             }
-            let kind = (pkt.add(12).read() as u32) << 8 | pkt.add(13).read() as u32;
-            let n = pkt.cast::<u32>().read() as i32 - 9;
-            pkt.cast::<u32>().write(n as u32);
+            let kind = (pkt.add(12).sgi_rd() as u32) << 8 | pkt.add(13).sgi_rd() as u32;
+            let n = pkt.cast::<u32>().sgi_rd() as i32 - 9;
+            pkt.cast::<u32>().sgi_wr(n as u32);
             if kind == 0x3001 {
-                want = pkt.add(14).read() as i32;
-                dst = f.add(17).read() + 32;
+                want = pkt.add(14).sgi_rd() as i32;
+                dst = f.add(17).sgi_rd() + 32;
             } else if kind != 0x3002 && kind != 0x3003 {
                 fn_680cc(g!(-28920i32) + 23032);
                 return -1;
@@ -1163,13 +1173,13 @@ pub unsafe extern "C" fn receive_reply_chain(_state: u64, _unused: u64, io: u64,
                     fn_680cc(g!(-28920i32) + 22952);
                     return -1;
                 }
-                left = (pkt.add(15).read() as i32) << 8 | pkt.add(16).read() as i32;
+                left = (pkt.add(15).sgi_rd() as i32) << 8 | pkt.add(16).sgi_rd() as i32;
             }
             if left < n {
                 fn_680cc(g!(-28920i32) + 22984, n as i64, left as i64);
                 return -1;
             }
-            fn_64be8(dst, sp_at!(17), n as u64);
+            fn_64be8(dst, sp_at!(f, 17), n as u64);
             left -= n;
             dst += n as i64 as u64;
             if left == 0 {
@@ -1178,12 +1188,12 @@ pub unsafe extern "C" fn receive_reply_chain(_state: u64, _unused: u64, io: u64,
                     dst = (dst + 8) & !7;
                 }
                 let next = dst + 16;
-                wr64(f.add(17).read(), next);
-                f.add(17).write(next);
+                wr64(f.add(17).sgi_rd(), next);
+                f.add(17).sgi_wr(next);
                 dst += 48;
             }
             if done >= want {
-                wr64(f.add(17).read(), 0);
+                wr64(f.add(17).sgi_rd(), 0);
                 return 0;
             }
         }
@@ -1217,7 +1227,7 @@ pub unsafe extern "C" fn build_request_chain(state: u64, word: u64, tag: u64, by
         // The node being filled waits in a stack slot across the calls, as in SGI's.
         let mut keep = MaybeUninit::<u64>::uninit();
         let k = keep.as_mut_ptr();
-        k.write_volatile(head);
+        k.sgi_write(head);
         wr16(head + 10, 1);
         let id = rd16(state + 6);
         wr8(head + 36, id as u8);
@@ -1246,15 +1256,15 @@ pub unsafe extern "C" fn build_request_chain(state: u64, word: u64, tag: u64, by
                         wr32(h + 56, 0);
                     } else {
                         wr8(h + 53, chain as u8);
-                        wr32(h + 56, (p as i32).wrapping_sub(k.read_volatile() as i32).wrapping_sub(16) as u32);
+                        wr32(h + 56, (p as i32).wrapping_sub(k.sgi_read() as i32).wrapping_sub(16) as u32);
                         rem = rd16(it + 2) as i32;
                         wr16(h + 54, rem as u16);
                     }
                     while rem != 0 {
                         if room == 0 {
-                            wr16(k.read_volatile() + 32, (used - 4) as u16);
-                            let next = fn_5354c(head, k.read_volatile());
-                            k.write_volatile(next);
+                            wr16(k.sgi_read() + 32, (used - 4) as u16);
+                            let next = fn_5354c(head, k.sgi_read());
+                            k.sgi_write(next);
                             p = next + 52;
                             used = 24;
                             room = 1000;
@@ -1276,7 +1286,7 @@ pub unsafe extern "C" fn build_request_chain(state: u64, word: u64, tag: u64, by
                 }
             }
         }
-        wr16(k.read_volatile() + 32, (used - 4) as u16);
+        wr16(k.sgi_read() + 32, (used - 4) as u16);
         let mut n = head;
         loop {
             if n != 0 {
@@ -1308,34 +1318,34 @@ pub unsafe extern "C" fn assign_controller_partition_id(tbl: u64, number: u64, f
         // the stack pointer; `sp_at!` forms each address where used, as SGI does, so no register holds one.
         let mut frame = MaybeUninit::<[u64; 31]>::uninit();
         let f = frame.as_mut_ptr() as *mut u8;
-        f.add(240).cast::<u64>().write(fn_53df0(tbl, number, field) as u64);
+        f.add(240).cast::<u64>().sgi_wr(fn_53df0(tbl, number, field) as u64);
         let e = fn_640f4(tbl, controller_address_keep(number, field));
         if e >= 0 {
             let n = fn_63e78(tbl, e as u64, f as u64, 128, 6, 11, 0);
-            f.add(128).cast::<u32>().write(n as u32);
+            f.add(128).cast::<u32>().sgi_wr(n as u32);
             if n >= 0
-                && fn_63d38(tbl, e as u64, sp_at!(0), sp_at!(0), sp_at!(128) as *mut u32) == 0
-                && fn_63b24(sp_at!(0), 2, 0u64, sp_at!(132)) >= 0
-                && f.add(132).cast::<u32>().read() != 0
+                && fn_63d38(tbl, e as u64, sp_at!(f, 0), sp_at!(f, 0), sp_at!(f, 128) as *mut u32) == 0
+                && fn_63b24(sp_at!(f, 0), 2, 0u64, sp_at!(f, 132)) >= 0
+                && f.add(132).cast::<u32>().sgi_rd() != 0
             {
-                f.add(144).cast::<u32>().write(e as u32);
-                f.add(136).cast::<u64>().write(tbl);
-                fn_53ddc(sp_at!(152), 10, 0);
-                f.add(162).cast::<u16>().write(0);
-                f.add(161).write(0);
-                f.add(160).write(0);
-                f.add(168).cast::<u64>().write(f.add(240).cast::<u64>().read());
-                f.add(224).cast::<u32>().write(0x1fff_f00a);
-                let chain = fn_53ae0(sp_at!(152), sp_at!(224), 1, 0, 1, sp_at!(160));
-                f.add(232).cast::<u64>().write(chain);
+                f.add(144).cast::<u32>().sgi_wr(e as u32);
+                f.add(136).cast::<u64>().sgi_wr(tbl);
+                fn_53ddc(sp_at!(f, 152), 10, 0);
+                f.add(162).cast::<u16>().sgi_wr(0);
+                f.add(161).sgi_wr(0);
+                f.add(160).sgi_wr(0);
+                f.add(168).cast::<u64>().sgi_wr(f.add(240).cast::<u64>().sgi_rd());
+                f.add(224).cast::<u32>().sgi_wr(0x1fff_f00a);
+                let chain = fn_53ae0(sp_at!(f, 152), sp_at!(f, 224), 1, 0, 1, sp_at!(f, 160));
+                f.add(232).cast::<u64>().sgi_wr(chain);
                 if chain != 0
-                    && fn_53968(sp_at!(152), 0, sp_at!(136), chain) == 0
-                    && fn_53798(sp_at!(152), 0, sp_at!(136), sp_at!(232)) == 0
-                    && rd8(f.add(232).cast::<u64>().read() + 35) == 0
-                    && rd32(f.add(232).cast::<u64>().read() + 64) as i32 != -1
+                    && fn_53968(sp_at!(f, 152), 0, sp_at!(f, 136), chain) == 0
+                    && fn_53798(sp_at!(f, 152), 0, sp_at!(f, 136), sp_at!(f, 232)) == 0
+                    && rd8(f.add(232).cast::<u64>().sgi_rd() + 35) == 0
+                    && rd32(f.add(232).cast::<u64>().sgi_rd() + 64) as i32 != -1
                 {
                     fn_63e18(tbl, e as u64);
-                    fn_53688(tbl, number, field, rd32(f.add(232).cast::<u64>().read() + 64) as i32 as i64 as u64);
+                    fn_53688(tbl, number, field, rd32(f.add(232).cast::<u64>().sgi_rd() + 64) as i32 as i64 as u64);
                     return;
                 }
             }

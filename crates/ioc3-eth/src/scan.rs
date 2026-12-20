@@ -100,7 +100,7 @@ mod tests {
             find_on_buses(V, D, |b, s, c| { let n = inner(b, s, c); c[15] = 0x0100 | line; n }).unwrap()
         };
         assert_eq!(with(1).interrupt_line, 1);
-        assert_eq!([1, 6, 8].map(|l| with(l).interrupt_level()), [1, 6, 8], "pin 0's level, not the device number plus one");
+        assert_eq!([1, 6, 8].map(|l| with(l).interrupt_level()), [1, 6, 8], "the level the HAL named, not the device number plus one");
     }
 
     #[test]

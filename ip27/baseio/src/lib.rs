@@ -21,3 +21,5 @@ pub mod pk_n;
 pub mod pk_o;
 pub mod pk_p;
 pub mod pk_q;
+pub mod pk_r;
+pub mod pk_s;

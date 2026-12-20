@@ -51,6 +51,17 @@ class OsType(unittest.TestCase):
         self.assertIn('#[cfg(feature = "os-type")]\n', text[hook - 120:hook])
         self.assertNotIn("target_endian", text[hook - 120:hook])
 
+    def test_the_credit_is_a_piece_of_its_own_that_the_ip35_link_pins_in_the_sector_the_way_back_rewrites(self):
+        sys.path.insert(0, os.path.join(HERE, "..", "..", "..", "tools", "pack"))
+        import freelink
+        for port in ("ip27", "ip35"):
+            with open(SRC[port]) as f:
+                text = f.read()
+            self.assertRegex(text, r'link_section = "\.text\.ovf\.fn_[0-9a-f]+\.oscredit"\)\)\]\n#\[cfg_attr\(not\(test\), unsafe\(export_name = "rb_os_type_credit"\)\)\]\npub static CREDIT', port)
+        with open(SRC_LE["ip35"]) as f:
+            sector = int(re.search(r"pub const SECTOR: usize = (0x[0-9a-f_]+);", f.read()).group(1), 16)
+        self.assertEqual(freelink.PORTS["ip35"]["windows"], {"oscredit": (0, sector)})
+
     def test_the_ways_back_credit_is_the_byte_the_little_endian_flash_maker_balances(self):
         sys.path.insert(0, os.path.join(HERE, "..", "..", "..", "tools", "pack"))
         import ip27le

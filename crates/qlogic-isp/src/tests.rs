@@ -276,3 +276,37 @@ fn the_ids_scsiport_matches_on_are_the_chips_pci_ids_in_hex() {
     let hex = |s: &[u8]| u16::from_str_radix(core::str::from_utf8(s).unwrap(), 16).unwrap();
     assert_eq!((hex(VENDOR_ID), hex(DEVICE_ID)), (PCI_VENDOR, PCI_DEVICE));
 }
+
+#[test]
+fn the_rings_fit_what_the_crash_dump_leaves_for_the_uncached_extension() {
+    // ql12160 asks for no SRB extension
+    assert_eq!(dump_uncached_room(0), 8168);
+    assert!(QUEUE_BYTES <= dump_uncached_room(0), "{QUEUE_BYTES} bytes asked, {} left", dump_uncached_room(0));
+}
+
+#[test]
+fn the_response_ring_holds_a_status_for_every_command_in_flight_and_a_marker_per_bus() {
+    assert!(usize::from(RESP_RING) > MAX_OUT + BUSES);
+}
+
+#[test]
+fn more_commands_than_the_response_ring_holds_complete_one_after_another() {
+    #[repr(C, align(64))]
+    struct Rings([u8; QUEUE_BYTES]);
+    let mut rings = Rings([0; QUEUE_BYTES]);
+    let p = rings.0.as_mut_ptr();
+    let q = Queues {
+        req: p,
+        resp: unsafe { p.add(usize::from(REQ_RING) * ENTRY) },
+        req_bus: 0x8000_1000,
+        resp_bus: 0x8000_2000,
+        req_n: REQ_RING,
+        resp_n: RESP_RING,
+    };
+    let mut isp = Isp::new(Sim::new(&q), q);
+    isp.start(FIRMWARE).unwrap();
+    for h in 1..=u32::from(RESP_RING) * 2 + 3 {
+        let d = isp.run(&Cmd { handle: h, ..cmd(&[0; 6], &[]) }, 1000).expect("completes");
+        assert_eq!(d.handle, h);
+    }
+}

@@ -5,7 +5,8 @@
 
 use core::mem::MaybeUninit;
 
-use crate::hw::{rd16, rd32, rd64, rd8, wr32, wr64, wr8};
+use crate::hw::{rd16, rd32, rd64, rd8, wr32, wr64, wr8, SgiPtr as _, SgiPtrMut as _, SgiPlain as _, SgiPlainMut as _};
+use crate::c64;
 
 /// The address of a text in the string pool, as the PROM forms it: the mapped flash window plus a pool offset.
 const TEXTS: u64 = 0xC000_0000_1FC7_EFA8;
@@ -333,7 +334,7 @@ pub unsafe extern "C" fn report_crb_entry(w: u64, _unused: u64) {
         let a3 = text(if v & 0x80 != 0 { 11936 } else { 11944 });
         let a5 = text(if (w << 51) as i64 >= 0 { 11956 } else { 11952 });
         let name = rd64(CRB_COMMAND_NAMES + (v & 0xFF) * 8);
-        fn_0ac34(5, text(11872), v & 0xFF, a3, name, a5, buf, (w >> 9) & 7, (w >> 6) & 7, (w >> 3) & 7);
+        fn_0ac34(5, text(11872), v & 0xFF, a3, name, a5, buf, (w >> 9) & 7, c64!((w >> 6) & 7), c64!((w >> 3) & 7));
         let extra = mid & 0x200 != 0;
         if extra {
             fn_675f4(buf, text(11960), mid & 3);
@@ -615,26 +616,26 @@ pub unsafe extern "C" fn save_xbow_registers(node: u64, out: u64, cfg: u64) {
         let mut c = MaybeUninit::<[u64; CATCH_WORDS]>::uninit();
         let cp = c.as_mut_ptr().cast::<u64>();
         let slot = cp.add(14);
-        core::ptr::write_volatile(slot, cfg);
+        crate::hw::sgi_write(slot, cfg);
         if fn_6b934(cp as u64, cp.add(CATCH_SAVED) as u64) != 0 {
             fn_680cc(text(11352), node);
             fn_680cc(text(11408));
         } else {
-            let regs = out + if lw(core::ptr::read_volatile(slot) + 12) & 1 != 0 { 88 } else { 8 };
+            let regs = out + if lw(crate::hw::sgi_read(slot) + 12) & 1 != 0 { 88 } else { 8 };
             fn_58948(regs, 0, 80);
             let x = 0x9200_0000_0000_0000 + (node << 33);
             let w = regs as *mut u32;
-            w.write_volatile(rd32(x + 12));
-            w.add(1).write_volatile(rd32(x + 20));
-            w.add(2).write_volatile(rd32(x + 28));
-            w.add(3).write_volatile(rd32(x + 68));
+            w.sgi_write(rd32(x + 12));
+            w.add(1).sgi_write(rd32(x + 20));
+            w.add(2).sgi_write(rd32(x + 28));
+            w.add(3).sgi_write(rd32(x + 68));
             for k in 0..8 {
                 let p = x + 64 * k;
-                w.add(4 + k as usize).write_volatile(rd32(p + 276));
-                w.add(12 + k as usize).write_volatile(rd32(p + 316));
+                w.add(4 + k as usize).sgi_write(rd32(p + 276));
+                w.add(12 + k as usize).sgi_write(rd32(p + 316));
             }
         }
-        fn_6b99c(core::ptr::read_volatile(cp.add(CATCH_SAVED)));
+        fn_6b99c(crate::hw::sgi_read(cp.add(CATCH_SAVED)));
     }
 }
 
@@ -718,7 +719,7 @@ pub unsafe extern "C" fn report_router_errors(rec: u64) {
                         fn_0ac34(20, text(20712), k + 1, t);
                     } else if w != 0 {
                         fn_0ac34(4, text(20752), k + 1, w);
-                        fn_06ee0(w, k + 1, 5, 0xC000_0000_1FC0_AC34, 1);
+                        fn_06ee0(w, k + 1, 5, fn_0ac34 as usize as u64, 1);
                     }
                 }
                 n = rd8(rec + 23) as u64;
@@ -877,7 +878,7 @@ pub unsafe extern "C" fn refresh_samples(t: u64) {
 /// A signed 32-bit load: one `lw`, which already extends the word to 64 bits.
 #[inline(always)]
 unsafe fn word(a: u64) -> u64 {
-    unsafe { core::ptr::read_volatile(a as *const i32) as i64 as u64 }
+    unsafe { crate::hw::sgi_read(a as *const i32) as i64 as u64 }
 }
 
 /// An offset a board record lists, as an address in the uncached window of the record's own node.
@@ -1144,8 +1145,10 @@ pub unsafe extern "C" fn report_pod_caller(ctx: u64) {
     }
 }
 
-/// The print routine's address in the mapped flash window, as the walkers take it in their output records.
-const PRINT_ROUTINE: u64 = 0xC000_0000_1FC6_80CC;
+/// The print routine's address, as the walkers take it in their output records.
+fn print_routine() -> u64 {
+    fn_680cc as usize as u64
+}
 /// The two tables of eight CRB flag letters, and the word that makes the spool report skip entries that are not access errors.
 const CRB_LETTERS: u64 = 0xC000_0000_1FD5_3828;
 const CRB_LETTERS_ALT: u64 = 0xC000_0000_1FD5_3838;
@@ -1276,7 +1279,7 @@ pub unsafe extern "C" fn drain_log(call: Print, ctx: u64) -> u64 {
             let first = fn_6b5d0();
             let second = fn_6b5d0();
             // A plain load: a volatile one adds a sign-extension that no longer fits SGI's size.
-            let end = (*(block(first) as *const i32) as i64 as u64).wrapping_add(block(second)).wrapping_add(4);
+            let end = (crate::hw::sgi_get(block(first) as *mut i32) as i64 as u64).wrapping_add(block(second)).wrapping_add(4);
             if line >= end {
                 break;
             }
@@ -1366,7 +1369,7 @@ pub unsafe extern "C" fn force_error_dump(cmd: u64) {
             if rd32(rd64(cmd + 8)) == 0 {
                 reset_memory_cache_mode(210);
             }
-            fn_43d1c(PRINT_ROUTINE);
+            fn_43d1c(print_routine());
         } else if mode == 1 {
             let node = fn_6b5d0() as i16 as i64 as u64;
             let window = (node << 33).wrapping_add(LOCAL_BASE);
@@ -1377,9 +1380,9 @@ pub unsafe extern "C" fn force_error_dump(cmd: u64) {
             }
             let mut rec = MaybeUninit::<[u64; 2]>::uninit();
             let r = rec.as_mut_ptr() as *mut u64;
-            r.write(PRINT_ROUTINE);
-            (r.add(1) as *mut u32).write(0);
-            (r.add(1) as *mut u32).add(1).write(5);
+            r.sgi_wr(print_routine());
+            (r.add(1) as *mut u32).sgi_wr(0);
+            (r.add(1) as *mut u32).add(1).sgi_wr(5);
             fn_18250();
             fn_680cc(FIXED_TEXTS + 11888);
             fn_1207c(node, r as u64);
@@ -1388,7 +1391,7 @@ pub unsafe extern "C" fn force_error_dump(cmd: u64) {
             if rd32(rd64(cmd + 8)) == 0 {
                 reset_memory_cache_mode(209);
             }
-            fn_43d44(node, PRINT_ROUTINE);
+            fn_43d44(node, print_routine());
         } else {
             fn_680cc(FIXED_TEXTS + 13296);
         }
@@ -1675,7 +1678,7 @@ unsafe extern "C" {
 /// `word` for a record in ordinary memory: read without `volatile`, the compiler folds the sign extension into the load.
 #[inline(always)]
 unsafe fn record_word(a: u64) -> u64 {
-    unsafe { *(a as *const i32) as i64 as u64 }
+    unsafe { crate::hw::sgi_get(a as *mut i32) as i64 as u64 }
 }
 
 /// 0x30df8: Reports the errors of the node whose address is `addr` (bits 33 to 39): when the node has any error flag set it
@@ -1711,11 +1714,11 @@ pub unsafe extern "C" fn report_main_memory_error(printer: u64, rec: u64) -> i64
         let diff_a = rd64(rec + 40) ^ rd64(rec + 64);
         let diff_b = rd64(rec + 48) ^ rd64(rec + 72);
         let diff_c = (rd16(rec + 56) ^ rd16(rec + 80)) as u64 & 0xFFFF;
-        keep.write_volatile(diff_a);
-        keep.add(1).write_volatile(diff_c);
-        keep.add(3).write_volatile(diff_b);
+        keep.sgi_write(diff_a);
+        keep.add(1).sgi_write(diff_c);
+        keep.add(3).sgi_write(diff_b);
         fn_675f4(b as u64, g!(-28944i32) + 20576, diff_a, diff_b, diff_c);
-        let mut p = frame_buf();
+        let mut p = frame_buf(b);
         let mut c = *p;
         while c != 0 {
             if c == b'0' {
@@ -1726,15 +1729,14 @@ pub unsafe extern "C" fn report_main_memory_error(printer: u64, rec: u64) -> i64
         }
         let node = rd16(rec) as i16 as i64 as u64;
         let bank = (record_word(rec + 4) as u32).wrapping_mul(2) as i32 as i64 as u64;
-        keep.add(2).write_volatile(bank);
+        keep.add(2).sgi_write(bank);
         let at = rd64(g!(-32016i32).wrapping_add(node << 33).wrapping_sub(0x7ff8)) >> 43;
         let r = fn_55940(
             printer, g!(-28944i32) + 20600, rd64(rec + 32), at as i16 as i64 as u64, bank, bank.wrapping_add(1) as i32 as i64 as u64,
-            record_word(rec + 8), rd64(rec + 24), rd64(rec + 16), rd64(rec + 40), rd64(rec + 48), rd16(rec + 56) as u64, rd64(rec + 64),
-            rd64(rec + 72), rd16(rec + 80) as u64, frame_buf() as u64,
-        );
+            record_word(rec + 8), rd64(rec + 24), c64!(rd64(rec + 16)), c64!(rd64(rec + 40)), c64!(rd64(rec + 48)), c64!(rd16(rec + 56) as u64), c64!(rd64(rec + 64)),
+            c64!(rd64(rec + 72)), c64!(rd16(rec + 80) as u64), c64!(frame_buf(b) as u64));
         if r >= 0 {
-            fn_55180(rd16(rec) as i16 as i64 as u64, keep.add(2).read_volatile(), record_word(rec + 8), keep.read_volatile(), keep.add(3).read_volatile(), keep.add(1).read_volatile());
+            fn_55180(rd16(rec) as i16 as i64 as u64, keep.add(2).sgi_read(), record_word(rec + 8), keep.sgi_read(), keep.add(3).sgi_read(), keep.add(1).sgi_read());
         }
         r
     }
@@ -1743,10 +1745,16 @@ pub unsafe extern "C" fn report_main_memory_error(printer: u64, rec: u64) -> i64
 /// The address of the report's string buffer after its first use, formed from `sp` so it does not take a saved register. The
 /// offset is `Frame::buf`'s above the outgoing arguments, which the disassembly checks.
 #[inline(always)]
-fn frame_buf() -> *mut u8 {
-    let p: *mut u8;
-    unsafe { core::arch::asm!("daddiu {0}, $sp, 64", out(reg) p, options(nomem, nostack, preserves_flags)) };
-    p
+fn frame_buf(_buf: *mut u8) -> *mut u8 {
+    // The little-endian build's frame need not put the buffer at `$sp + 64`.
+    #[cfg(target_endian = "little")]
+    return _buf;
+    #[cfg(target_endian = "big")]
+    {
+        let p: *mut u8;
+        unsafe { core::arch::asm!("daddiu {0}, $sp, 64", out(reg) p, options(nomem, nostack, preserves_flags)) };
+        p
+    }
 }
 
 /// The report's string buffer and the four words it keeps across its calls, in SGI's stack order.
@@ -1966,17 +1974,14 @@ pub unsafe extern "C" fn dump_crb_table(node: u64, say: Print) {
             put(b + 22, part_name, 28688, part, 0, 0);
             say(
                 text(28696), i, (w0 >> 57) & 1, (w0 >> 56) & 1, (w0 >> 55) & 1, (w0 >> 52) & 7, (w0 >> 51) & 1, (w0 >> 50) & 1,
-                (w0 >> 49) & 1, (w0 >> 45) & 0xF, (w0 >> 40) & 0x1F, ((w0 >> 2) & (u64::MAX >> 26)) << 3, (w0 >> 1) & 1, w0 & 1,
-            );
+                c64!((w0 >> 49) & 1), c64!((w0 >> 45) & 0xF), c64!((w0 >> 40) & 0x1F), c64!(((w0 >> 2) & (u64::MAX >> 26)) << 3), c64!((w0 >> 1) & 1), c64!(w0 & 1));
             say(
                 text(28752), (w1 >> 58) & 1, (w1 >> 57) & 1, sources[((w1 >> 55) & 3) as usize], (w1 >> 44) & 0x7FF, (w1 >> 43) & 1,
-                b, b + 8, b + 22, b + 16,
-            );
-            say(text(28784), (w1 >> 7) & 0x7FF, (w1 >> 6) & 1, (w1 >> 5) & 1, (w1 >> 4) & 1, (w1 >> 3) & 1, (w1 >> 2) & 1, (w1 >> 1) & 1, w1 & 1);
+                b, b + 8, c64!(b + 22), c64!(b + 16));
+            say(text(28784), (w1 >> 7) & 0x7FF, (w1 >> 6) & 1, (w1 >> 5) & 1, (w1 >> 4) & 1, (w1 >> 3) & 1, (w1 >> 2) & 1, (w1 >> 1) & 1, c64!(w1 & 1));
             say(
                 text(28816), (w2 >> 53) & 0xF, (w2 >> 49) & 0xF, (w2 >> 48) & 1, (w2 >> 14) & (u64::MAX >> 30), (w2 >> 3) & 0x7FF,
-                (w2 >> 2) & 1, (w2 >> 1) & 1, w2 & 1, (w3 >> 24) & 1, (w3 >> 25) & 1, (w3 >> 8) & 0x7FFF, w3 & 0xFF,
-            );
+                (w2 >> 2) & 1, (w2 >> 1) & 1, c64!(w2 & 1), c64!((w3 >> 24) & 1), c64!((w3 >> 25) & 1), c64!((w3 >> 8) & 0x7FFF), c64!(w3 & 0xFF));
         }
     }
 }
@@ -2160,7 +2165,7 @@ pub unsafe extern "C" fn disassemble_instruction(addr: u64, regs: u64, quiet: u6
         let mut names = MaybeUninit::<[u64; 3]>::uninit();
         let mut sym_buf = MaybeUninit::<[u64; 10]>::uninit();
         let mut saved = MaybeUninit::<[u64; 13]>::uninit();
-        count.as_mut_ptr().write_volatile(0);
+        count.as_mut_ptr().sgi_write(0);
         let (count, names, sym_buf) = (count.as_mut_ptr() as u64, names.as_mut_ptr() as u64, sym_buf.as_mut_ptr() as u64);
         let flag = (regs != 0) as u64;
 
@@ -2567,7 +2572,7 @@ pub unsafe extern "C" fn disassemble_instruction(addr: u64, regs: u64, quiet: u6
                     6 => pool(0x1FC7_46C0),
                     7 => pool(0x1FC7_46D0),
                     // Selector 3 names nothing: SGI's code prints a stack word it never wrote.
-                    _ => core::ptr::read_volatile(MaybeUninit::<u64>::uninit().as_ptr()),
+                    _ => crate::hw::sgi_read(MaybeUninit::<u64>::uninit().as_ptr()),
                 };
                 fn_680cc(pool(0x1FC7_46E8), opname, name, rd64(CACHE_NAMES + 8 * which));
                 memory_operand(rs, uimm, flag, count, names)

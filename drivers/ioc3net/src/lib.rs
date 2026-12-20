@@ -401,7 +401,7 @@ unsafe extern "C" fn mp_initialize(
     });
     let a = adapter(ctx);
 
-    // the HAL's bus level for the IOC3's INTA, which is not the device number's on the Fuel (device 4, pin 0)
+    // the HAL's bus level for the IOC3's Ethernet INTA (not the SuperIO line's level 1 that ioc3ser fires at)
     let level = found.interrupt_level();
     let st = nd::NdisMRegisterInterrupt(&mut a.interrupt, handle, level, level, 1, 0, nd::_KINTERRUPT_MODE_LevelSensitive);
     if st != OK {

@@ -28,7 +28,7 @@ def functions(crate):
 def rebuilt(crate):
     found = set()
     for p in (crate / "src").glob("*.rs"):
-        found |= {int(m, 16) for m in re.findall(r"\.text\.(?:k1\.)?fn_([0-9a-f]+)", p.read_text())}
+        found |= {int(m, 16) for m in re.findall(r"\.text\.(?:k1\.|ovf\.)?fn_([0-9a-f]+)", p.read_text())}
     return found
 
 

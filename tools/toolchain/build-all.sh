@@ -25,7 +25,7 @@
 # IP27PROM_MUTATION=skip or a comma list of offsets scopes its mutation test for a package build
 # (tools/promdiff) against the ELF it builds. IP35PROM_PAYLOAD, promkit's ip35prom.bin, does the same
 # for the ip35prom step, IP24PROM_PAYLOAD, the Indy's 512 KiB ip24prom-5.3revB10.bin, for the ip24prom step (IP22PROM_PAYLOAD, the Indigo2's
-# ip22prom-5.3revE.bin, makes the same step build the Rev E rebuild and check that it gives the image back), IP30PROM_PAYLOAD
+# ip22prom-5.3revE.bin, makes the same step build the Rev E rebuild, check that it gives the image back outside its Rust functions and run the Rev E scenarios), IP30PROM_PAYLOAD
 # (promkit's image.bin of IP30prom.bin) for the ip30prom step, IP32PROM_PAYLOAD, promkit's unpack directory of the O2's 4.18 image,
 # for the ip32prom step and IO6PROM_PAYLOAD, the base I/O monitor's ELF that the ip27prom.bin payload
 # carries (`tools/pack/baseio.py extract PAYLOAD OUT.elf`), for the io6prom step. The ip35baseio step needs no payload of its
@@ -80,7 +80,7 @@ BC=/src/tools/buildcache/buildcache
 
 in_tooling() {
   export PYTHONDONTWRITEBYTECODE=1
-  (cd /src/tools/pack && python3 -m unittest test_pack test_overlay test_funcmap test_asmgen test_ip27pack test_layerslot test_dualpack test_o2flash test_baseio test_lzmatune test_datamap test_freelink test_startblock test_ip27dual test_modmap test_ip22reloc test_ip22early test_ip22dual test_ip27le test_ip35le)
+  (cd /src/tools/pack && python3 -m unittest test_pack test_overlay test_funcmap test_asmgen test_ip27pack test_layerslot test_dualpack test_o2flash test_baseio test_lzmatune test_datamap test_freelink test_startblock test_ip27dual test_modmap test_ip22reloc test_ip22early test_ip22dual test_ip27le test_ip35le test_leasm)
   (cd /src/tools/pack/elite && python3 -m unittest test_mipsplit)
   (cd /src/tools/pack/elite && python3 -m unittest test_cm)
   (cd /src/tools/pack/elite && python3 -m unittest test_elite)
@@ -101,7 +101,7 @@ in_tooling() {
   (cd /src/tools/bootcheck && python3 -m unittest test_bootcheck test_o2play test_videorec test_stage_build test_memwatch test_serialtest test_reflashimage test_audiochain test_runchecks)
   (cd /src/tools/bootcheck/envtest && CARGO_TARGET_DIR=/w/target-envtest cargo test --offline)
   (cd /src/tools/os-type-nt && CARGO_TARGET_DIR=/w/target-os-type cargo test --offline)
-  (cd /src/ip22/prom/tools && python3 -m unittest test_ostype test_handover test_mkflash test_mcinit test_newport test_env test_functions_reve test_genrebuild test_lecensus)
+  (cd /src/ip22/prom/tools && python3 -m unittest test_ostype test_handover test_mkflash test_mcinit test_newport test_env test_functions_reve test_genrebuild test_lecensus test_revemap test_reveport test_checkreve)
   (cd /src/ip30/prom/tools && python3 -m unittest test_handover test_mkflash test_nvram)
   python3 -I /src/chainload/ip22/test_mkchip.py
   python3 -I /src/chainload/ip27/test_clear_spb.py
@@ -133,7 +133,7 @@ in_tooling() {
   python3 -I /src/tools/lint-mmio/lint-mmio
   (cd $P/tools && python3 -m unittest test_post1_harness)
   (cd $P/tools && python3 -m unittest test_alt_copy_qemu test_run_r5)
-  (cd /src/tools/promdiff && python3 -m unittest test_harness test_discover test_o2)
+  (cd /src/tools/promdiff && python3 -m unittest test_harness test_discover test_o2 test_ip22)
   python3 $P/tools/check_modules.py $P/firmware-modules.json
 }
 
@@ -205,6 +205,8 @@ le_free_link() {
   [ -z "${5:-}" ] || {
     python3 -I /src/tools/pack/freelink.py image "$1" "$5" "$2/$3" "$2/$1.le.img" "$2/$1.le.map"
     python3 -I /src/tools/pack/freelink.py check "$1" "$5" "$2/$1.le.img" "$2/$1.le.map" "$2/$3"
+    pu=$(echo "$1" | tr a-z A-Z)
+    (cd /src/tools/pack && env "${pu}PROM_PAYLOAD=$5" "${pu}PROM_LE_FREE_ELF=$2/$3" python3 -m unittest -v test_freelink.Committed)
   }
 }
 
@@ -213,8 +215,8 @@ le_free_link() {
 le_flash_check() {
   d=$1
   head -c 20000 /dev/zero | tr '\0' 'x' >"$d/layer.bin"
-  python3 -I /src/tools/pack/ip35le.py image "$d/ip35.le.img" "$d/layer.bin" "$d/flash.bin"
-  python3 -I /src/tools/pack/ip35le.py check "$d/flash.bin" "$d/ip35.le.img" "$d/layer.bin"
+  python3 -I /src/tools/pack/ip35le.py image "$d/ip35.le.img" "$d/layer.bin" "$d/ip35prom-le-free.elf" "$d/flash.bin"
+  python3 -I /src/tools/pack/ip35le.py check "$d/flash.bin" "$d/ip35.le.img" "$d/layer.bin" "$d/ip35prom-le-free.elf"
 }
 
 # the IP27 CPU PROM rebuild, in the free layout (build.sh's default): builds, and the packed image's unpacker builds and rebuilds
@@ -225,6 +227,10 @@ in_ip27prom() {
   sh /src/ip27/prom/build.sh /w/out/ip27prom
   sh /src/ip27/prom/unpack/build.sh /w/out/ip27unpack
   (cd /src/tools/pack && IP27PROM_FREE_ELF=$elf IP27UNPACK_ELF=/w/out/ip27unpack/ip27unpack.elf python3 -m unittest -v test_ip27pack test_ip27dual)
+  # the unpacker's deflate against gzip -6, and against SGI's own monitor stream when the payload is there
+  io6=
+  [ -z "${IP27PROM_PAYLOAD:-}" ] || { python3 -I /src/tools/pack/baseio.py extract "$IP27PROM_PAYLOAD" /w/out/io6prom.elf && io6=/w/out/io6prom.elf; }
+  IO6PROM_ELF=$io6 sh /src/tools/toolchain/test-host.sh ip27/prom/unpack --release
   (cd /src/tools/promdiff && IP27PROM_ELF=$elf python3 -m unittest -v test_harness.PayloadTests)
   [ -z "${IP27PROM_PAYLOAD:-}" ] || python3 -I /src/tools/pack/datamap.py check "$IP27PROM_PAYLOAD" /src/ip27/prom/data.txt $elf
   # the scenarios on this ELF's free image already ran in PayloadTests above, under the same rule
@@ -232,8 +238,8 @@ in_ip27prom() {
   # the ship build (os-type, nt-handover) runs the same checks: its hand-over code must not move what the scenarios pin
   sh /src/ip27/prom/build.sh --features os-type,nt-handover /w/out/ip27prom-nt
   [ -z "${IP27PROM_PAYLOAD:-}" ] || free_link_check ip27 "$IP27PROM_PAYLOAD" /w/out/ip27prom-nt/ip27prom.elf ""
-  le_free_link ip27 /w/out/ip27prom-le-nt ip27prom-le.elf os-type,nt-handover
-  le_free_link ip27 /w/out/ip27prom-le ip27prom-le.elf
+  le_free_link ip27 /w/out/ip27prom-le-nt ip27prom-le.elf os-type,nt-handover "${IP27PROM_PAYLOAD:-}"
+  le_free_link ip27 /w/out/ip27prom-le ip27prom-le.elf "" "${IP27PROM_PAYLOAD:-}"
 }
 
 # the IP27 CPU PROM at SGI's addresses, kept for reference (build.sh --layout sgi): the build, its data map and the scenarios on the
@@ -294,6 +300,7 @@ in_ip35baseio() {
 in_ip35prom() {
   export PYTHONDONTWRITEBYTECODE=1
   sh /src/ip35/prom/build.sh /w/out/ip35prom
+  export IP35PROM_ELF=/w/out/ip35prom/ip35prom.elf     # the little-endian checks compare against SGI's layout
   if [ -n "${IP35PROM_PAYLOAD:-}" ]; then
     python3 -I /src/tools/pack/datamap.py check "$IP35PROM_PAYLOAD" /src/ip35/prom/data.txt /w/out/ip35prom/ip35prom.elf
     python3 -W ignore /src/tools/promdiff/run.py --machine ip35 "$IP35PROM_PAYLOAD" /w/out/ip35prom/ip35prom.elf
@@ -310,12 +317,14 @@ in_ip35prom() {
     python3 -W ignore /src/tools/promdiff/run.py --machine ip35 "$IP35PROM_PAYLOAD" /w/out/ip35prom-nt/ip35prom.elf
     free_link_check ip35 "$IP35PROM_PAYLOAD" /w/out/ip35prom-free-nt/ip35prom-free.elf ""
   fi
-  # the little-endian build at SGI's addresses on a little-endian CPU, for the scenarios that pin the node number's byte order
-  sh /src/ip35/prom/build.sh --order le /w/out/ip35prom-le
-  [ -z "${IP35PROM_PAYLOAD:-}" ] || python3 -W ignore /src/tools/promdiff/run.py --machine ip35 "$IP35PROM_PAYLOAD" /w/out/ip35prom-le/ip35prom-le.elf --only ^le_node.
+  le_free_link ip35 /w/out/ip35prom-le-free ip35prom-le-free.elf "" "${IP35PROM_PAYLOAD:-}"
+  # the little-endian free build on a little-endian CPU: every scenario, with the ones that still diverge listed (known-le.txt) and the
+  # global pointer table, which that build reads in the CPU's order
+  [ -z "${IP35PROM_PAYLOAD:-}" ] || python3 -W ignore /src/tools/promdiff/run.py --machine ip35 --free --known /src/tools/promdiff/known-ip35-le.txt "$IP35PROM_PAYLOAD" /w/out/ip35prom-le-free/ip35prom-le-free.elf | tail -3
+  [ "${PIPESTATUS[0]}" = 0 ] || return 1
+  [ -z "${IP35PROM_PAYLOAD:-}" ] || (cd /src/tools/promdiff && IP35PROM_LE_ELF=/w/out/ip35prom-le-free/ip35prom-le-free.elf python3 -m unittest -v test_harness.Ip35GpTableLittleEndian)
   le_free_link ip35 /w/out/ip35prom-le-free-nt ip35prom-le-free.elf os-type,nt-handover "${IP35PROM_PAYLOAD:-}"
   [ -z "${IP35PROM_PAYLOAD:-}" ] || le_flash_check /w/out/ip35prom-le-free-nt
-  le_free_link ip35 /w/out/ip35prom-le-free ip35prom-le-free.elf "" "${IP35PROM_PAYLOAD:-}"
 }
 
 # the Indy and Indigo2 PROM rebuild: builds, and the differential scenarios run against SGI's image when the user supplies it
@@ -330,8 +339,9 @@ in_ip24prom() {
   if [ -n "${IP22PROM_PAYLOAD:-}" ]; then
     sh /src/ip22/prom/build.sh --image reve /w/out/ip22prom-reve
     python3 -I /src/tools/pack/overlay.py --profile ip24 "$IP22PROM_PAYLOAD" /w/out/ip22prom-reve/ip24prom-reve.elf /src/ip22/prom/functions-reve.txt /w/out/ip22prom-reve/hybrid.bin
-    cmp "$IP22PROM_PAYLOAD" /w/out/ip22prom-reve/hybrid.bin || die "ip24prom: the Rev E rebuild laid over SGI's image does not give it back"
-    (cd /src/ip22/prom/tools && python3 -m unittest test_functions_reve test_genrebuild test_mkflash)
+    python3 -I /src/ip22/prom/tools/checkreve.py "$IP22PROM_PAYLOAD" /w/out/ip22prom-reve/hybrid.bin /src/ip22/prom/functions-reve.txt /src/ip22/prom/src || die "ip24prom: the Rev E rebuild laid over SGI's image does not give it back outside its Rust functions"
+    python3 -W ignore /src/tools/promdiff/run.py --machine ip22 "$IP22PROM_PAYLOAD" /w/out/ip22prom-reve/ip24prom-reve.elf
+    (cd /src/ip22/prom/tools && python3 -m unittest test_functions_reve test_genrebuild test_mkflash test_revemap test_reveport test_checkreve)
   else
     echo "ip24prom: IP22PROM_PAYLOAD not set, the Rev E rebuild skips"
   fi

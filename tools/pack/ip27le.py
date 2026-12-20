@@ -56,7 +56,7 @@ def encode(image, lane):
 
 
 def sum_length(image):
-    end, start = (struct.unpack_from(">Q", image, o)[0] for o in WORDS_AT)
+    end, start = (struct.unpack_from("<Q", image, o)[0] for o in WORDS_AT)       # in the gp table, which a little-endian image stores in the CPU's order
     return end - start
 
 

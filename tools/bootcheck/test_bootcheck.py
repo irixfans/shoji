@@ -783,6 +783,15 @@ class AudioTest(unittest.TestCase):
         problems, _ = bc.audio_problems(self.exact(), cap)
         self.assertTrue(any(p.startswith("exact:") for p in problems), problems)
 
+    def test_a_missing_capture_fails_the_check_without_a_traceback(self):
+        with tempfile.TemporaryDirectory() as d:
+            r = subprocess.run([sys.executable, str(HERE / "bootcheck"), "audio", str(HERE / "checks" / "onyx350-audio.toml"), str(pathlib.Path(d) / "audio.wav")],
+                               capture_output=True, text=True)
+        self.assertEqual(r.returncode, 1, r.stderr)
+        self.assertNotIn("Traceback", r.stderr)
+        self.assertEqual(r.stdout.splitlines()[-1], "bootcheck: onyx350-audio: audio: FAILED")
+        self.assertIn("audio.wav", r.stdout.splitlines()[0])
+
 
 class BootPreflightTest(unittest.TestCase):
     def test_a_qemu_without_the_flash_doubleword_reading_stops_the_chain_check_before_it_builds(self):
@@ -2807,13 +2816,24 @@ class Ip35CrashChecksTest(unittest.TestCase):
                 self.assertTrue(self.problems(name, self.dump_log(machine, complete=False)))
                 self.assertTrue(self.problems(name, self.dump_log(machine, second_boot=False)), "no second boot")
 
+    def firmware_pages(self):
+        """Pages the origin350 stage (chain loader and IRIX switch-back) marks firmware-permanent in RAM; NT leaves them out of the dump."""
+        const = lambda path, name: int(re.search(rf"const {name}: u32 = ([0-9a-fx_]+);", (HERE.parent.parent / path).read_text()).group(1).replace("_", ""), 0)
+        ip27, ip35 = "crates/chainload/src/ip27.rs", "devarc/src/ip35.rs"
+        staging = (const(ip27, "RECORD_MAX") + const(ip27, "LAYER_MAX")) // 4096
+        return staging + const(ip35, "SWITCH_BYTES") // 4096
+
+    def test_the_origin350_dump_leaves_out_the_pages_its_stage_keeps_permanent(self):
+        self.assertEqual(self.firmware_pages(), 208, "64 staged pages and 144 of switch-back region")
+
     def test_the_dump_checks_read_the_same_header_and_the_ram_size_off_the_kept_disk(self):
         ref = bc.tomllib.loads((HERE / "checks" / "origin200-dump.toml").read_text())["blob"]
         for name in ("origin300-dump", "origin350-dump"):
             blobs = bc.tomllib.loads((HERE / "checks" / f"{name}.toml").read_text())["blob"]
             self.assertEqual([b for b in blobs if "sha256" in b], [b for b in ref if "sha256" in b], name)
             (size,) = [b["re"] for b in blobs if b["name"] == "dump-dir"]
-            self.assertIn(str(256 * 1024 * 1024 + 4096), size, "NT sees 256 MB; the header is one 4 KiB page")
+            want = 256 * 1024 * 1024 + 4096 - (self.firmware_pages() * 4096 if name == "origin350-dump" else 0)
+            self.assertIn(f"{want} ", size, "NT's memory less the stage's pages it leaves out, and the 4 KiB header")
 
     def test_the_profile_checks_ask_what_the_two_processor_origin200_check_asks(self):
         ref = bc.tomllib.loads((HERE / "checks" / "origin200-mp-profile.toml").read_text())["blob"]
@@ -2858,7 +2878,7 @@ class Ip35CrashChecksTest(unittest.TestCase):
                      "origin300-desktop) [ -z \"$stop_check$dump_check$profile_check\" ] || { bench=stopdesk.exe",
                      "[ -z \"$dump_check$profile_check\" ] || crash_bench_put"):
             self.assertIn(line, text)
-        self.assertIn('[ -n "$dump_check$profile_check" ] || shots="$shots,154@$(gate desktop)', text, "the Origin 350's gate on a desktop screen these checks do not have")
+        self.assertIn('[ -n "$dump_check$profile_check" ] || shots="$shots,8@$(gate desktop)', text, "the Origin 350's gate on a desktop screen these checks do not have")
         # 640 x 480, the Setup disk's stock vga.sys: the bar is 124 right and 39 up from the corner; the dump's disk is no snapshot
         self.assertEqual(text.count("crash_run_env 640 480"), 2)
         self.assertIn('[ -z "$ostype_log$facts$clock_check$dump_check$profile_check" ] || nt_snapshot=', text)
@@ -3885,24 +3905,28 @@ class Ip35NetCheckFilesTest(unittest.TestCase):
         "==== registry\nREGEDIT4\n\n[HKEY_LOCAL_MACHINE\\SYSTEM\\CurrentControlSet\\Services\\ioc3net1\\Parameters]\n"
         '"BusType"=dword:00000005\n"BusNumber"=dword:0000000%d\n==== end\n')
 
-    def test_fuel_net_wants_ioc3net_installed_on_bus_1(self):
-        # the IOC3 is on head F, which NT sees as bus 1; NDIS maps its registers and takes its interrupt from the registry's BusNumber
-        check = self.toml("fuel-net")
-        winmsd = self.WINMSD % (1, 1)
-        self.assertEqual(bc.facts_problems(check, self.EXPORT % 1 + winmsd), [])
-        [bad] = bc.facts_problems(check, self.EXPORT % 0 + winmsd)
-        self.assertIn("BusNumber", bad)
-
     WINMSD = ("==== winmsd\nIRQ and Port Report\n" + "-" * 70 + "\nDevices                       Vector Level  Affinity\n" + "-" * 70 +
               "\nioc3net                         %3d   %3d 0x00000000\nql12160                            2     2 0x00000000\n" + "-" * 70 + "\n==== winmsd-end\n")
 
-    def test_fuel_net_wants_the_interrupt_at_the_iocs_pin_level_1(self):
-        # head F's IOC3 has INTA on Bridge pin 0, level 1 (ioc3ser's works there); the device number plus one, 5, is the USB slot's pin
-        check = self.toml("fuel-net")
-        text = self.EXPORT % 1
-        self.assertEqual(bc.facts_problems(check, text + self.WINMSD % (1, 1)), [])
-        [bad] = bc.facts_problems(check, text + self.WINMSD % (5, 5))
-        self.assertIn("ioc3net", bad)
+    def test_the_ioc3_net_checks_want_ioc3net_installed_on_bus_1(self):
+        # the IOC3 is on head F, which NT sees as bus 1; NDIS maps its registers and takes its interrupt from the registry's BusNumber
+        for name in ("fuel-net", "origin300-net"):
+            check = self.toml(name)
+            winmsd = self.WINMSD % (5, 5)
+            with self.subTest(name):
+                self.assertEqual(bc.facts_problems(check, self.EXPORT % 1 + winmsd), [])
+                [bad] = bc.facts_problems(check, self.EXPORT % 0 + winmsd)
+                self.assertIn("BusNumber", bad)
+
+    def test_the_ioc3_net_checks_want_the_interrupt_at_the_ethernet_inta_level_5(self):
+        # head F's IOC3 has Ethernet INTA on input 4, level 5; ioc3ser's SuperIO line is input 0, level 1, which no frame raises
+        for name in ("fuel-net", "origin300-net"):
+            check = self.toml(name)
+            text = self.EXPORT % 1
+            with self.subTest(name):
+                self.assertEqual(bc.facts_problems(check, text + self.WINMSD % (5, 5)), [])
+                [bad] = bc.facts_problems(check, text + self.WINMSD % (1, 1))
+                self.assertIn("ioc3net", bad)
 
     def test_the_net_run_reads_the_facts_after_the_pings_and_does_not_wait_for_them(self):
         boot = (HERE / "boot").read_text()
@@ -7552,6 +7576,18 @@ class Ip35LittleEndianPromChecksTest(unittest.TestCase):
                 (d / "regs").write_text(f"CPU#0\npc=0x1\nCP0 Status  0x24407c80\n    Config0 0x{config0} Config1 0x7e000001\n")
                 problems = bc.verify(c, d / "log", {}, {"regs": d / "regs"})
                 self.assertEqual(problems == [], ok, problems)
+
+
+class Ip35LogonGateStartTest(unittest.TestCase):
+    """NT moves the Begin Logon box after a few idle seconds and the gate's crop is its first position, so the gate has to poll from the start of the run."""
+
+    def test_the_prom_desktop_checks_poll_for_begin_logon_from_the_start_of_the_run(self):
+        text = (HERE / "boot").read_text()
+        prom = text[text.index("case $check in origin350-prom-stage|"):]
+        chain = text[text.index("elif [ $port = ip35 ] && {"):text.index("elif [ $port = ip35 ]; then")]
+        starts = [float(t) for part in (prom[:prom.index("\nesac")], chain) for t in re.findall(r"(\d+(?:\.\d+)?)@\$\([^)]*[ -]logon\)", part)]
+        self.assertGreaterEqual(len(starts), 4, "the gates were not found")
+        self.assertEqual([t for t in starts if t > 10], [], "a gate that starts polling late misses the box at its first position")
 
 
 class Ip27LittleEndianPromChecksTest(unittest.TestCase):

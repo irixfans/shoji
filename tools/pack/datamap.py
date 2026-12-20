@@ -32,7 +32,8 @@ with a `+0xN` addend when it points inside the function (a switch label: our reb
 A code pointer inside a function is a switch label or a callback entry our rebuilt code may not have. The pointers at
 consecutive doublewords into one function (or, when the run comes back to a function of the table after a short
 excursion, several) form a `table`. `generate --elf` reads our ELF and marks each table `live` when our code, a gp slot
-it loads or our data can address any byte of it, else `dead`: a dead table is never read, so a free link leaves it as
+it loads or our data can address any byte of it or the first pointer of the run of consecutive code pointers holding it (an
+operations vector, such as a console's), else `dead`: a dead table is never read, so a free link leaves it as
 SGI's bytes. A live table needs a symbol `rb_fn_<offset>_at_<addend in hex>` in our code for each inner pointer
 (`rb_fn_3ab78_at_c` for `fn_3ab78+0xc`), which the link relocates the pointer to. `--gp` is the flash offset the PROM's
 global pointer holds, so a load through it resolves to the slot's value. `--indexed[=BASE,...]` (a `scan indexed [BASE ...]` line in the map)
@@ -317,13 +318,29 @@ def code_refs(image, payload, gp_offset, indexed=False):
     return refs
 
 
-def table_states(tabs, refs):
-    """[(offset, count, 'live' or 'dead')]: a table is live when a reference lands on any of its bytes."""
-    out = []
-    for t in tabs:
-        lo, hi = t[0][0], t[-1][0] + t[-1][1]
-        out.append((lo, len(t), "live" if any(lo <= x < hi for x in refs) else "dead"))
+def vector_bases(relocs):
+    """{offset: the first offset of the run of consecutive 8-byte code pointers holding it}."""
+    out, start, prev = {}, None, None
+    for off, width, _, _ in sorted(relocs):
+        if width != 8:
+            prev = None
+            continue
+        start = start if prev is not None and off == prev + 8 else off
+        out[off], prev = start, off
     return out
+
+
+def table_reads(t, refs, bases):
+    """Whether our code can read table `t`: a reference lands on it, or on the base of the pointer vector holding it (an
+    operations vector, which code indexes from a base it keeps elsewhere, such as in a register)."""
+    lo, hi = t[0][0], t[-1][0] + t[-1][1]
+    return any(lo <= x < hi for x in refs) or bases.get(lo, lo) != lo and bases[lo] in refs
+
+
+def table_states(tabs, refs, relocs=()):
+    """[(offset, count, 'live' or 'dead')]: a table is live when our code can read it (table_reads)."""
+    bases = vector_bases(relocs)
+    return [(t[0][0], len(t), "live" if table_reads(t, refs, bases) else "dead") for t in tabs]
 
 
 def dumps(payload, spans, relocs, name, gp=None, states=(), jumps=(), indexed=False):
@@ -427,9 +444,9 @@ def check_tables(relocs, text, image, payload):
     if gp is None or [(t[0][0], len(t)) for t in tabs] != [(o, n) for o, n, _ in states]:
         raise SystemExit("datamap: the table lines are not the tables of the pointers (regenerate the map)")
     refs = code_refs(image, payload, gp, load_indexed(text))
-    syms = image[3]
+    syms, bases = image[3], vector_bases(relocs)
     for (lo, n, state), t in zip(states, tabs):
-        read = any(lo <= x < t[-1][0] + t[-1][1] for x in refs)
+        read = table_reads(t, refs, bases)
         if state == "dead" and read:
             raise SystemExit("datamap: the table at %#x is marked dead but our code can read it" % lo)
         if state == "live" and not read:
@@ -446,10 +463,17 @@ def sgi_address(function, addend):
     return int(function.split("_")[1], 16) + addend
 
 
-def build(payload, spans, relocs, resolve=sgi_address, drop=(), jumps=(), jump_order=">"):
+def reverse64(buf, lo, hi):
+    """Each doubleword of `buf[lo:hi]` byte-reversed in place: SGI's big-endian word as a little-endian `ld` reads it."""
+    for o in range(lo, hi - 7, 8):
+        buf[o:o + 8] = buf[o:o + 8][::-1]
+
+
+def build(payload, spans, relocs, resolve=sgi_address, drop=(), jumps=(), jump_order=">", cpu_order=None):
     """The payload's length of bytes: each non-code span copied from `payload` (except the kinds in `drop`), and every
     relocation and `j` word written afresh as `resolve(function, addend)`, a flash offset, so a wrong map shows in the result.
-    A `j` word is an instruction, so it takes the order of the code (`jump_order`); a pointer is data and stays big-endian."""
+    A `j` word is an instruction, so it takes the order of the code (`jump_order`); a pointer is data and stays big-endian,
+    except in the `cpu_order` window (lo, hi), whose doublewords are stored as a little-endian CPU's `ld` wants them."""
     out = bytearray(len(payload))
     for off, ln, kind in spans:
         if kind != "code" and kind not in drop:
@@ -461,6 +485,8 @@ def build(payload, spans, relocs, resolve=sgi_address, drop=(), jumps=(), jump_o
         out[off:off + width] = struct.pack(">Q", PTR_HI << 32 | at) if width == 8 else struct.pack(">I", at)
     for off, function, addend in jumps:
         out[off:off + 4] = struct.pack(jump_order + "I", jump_word(resolve(function, addend)))
+    if cpu_order:
+        reverse64(out, *cpu_order)
     return out
 
 
@@ -528,7 +554,7 @@ def main(argv):
         gp, states = None, ()
         if "--elf" in opts:
             gp = int(opts["--gp"], 16)
-            states = table_states(tables(relocs), code_refs(elf_image(Path(opts["--elf"]).read_bytes()), payload, gp, indexed))
+            states = table_states(tables(relocs), code_refs(elf_image(Path(opts["--elf"]).read_bytes()), payload, gp, indexed), relocs)
         sys.stdout.write(dumps(payload, spans, relocs, name, gp, states, jumps, indexed))
         return 0
     if len(argv) in (3, 4) and argv[0] == "check":

@@ -141,9 +141,12 @@ a second pass links them there with `PROM_LAYOUT=free` (`build.rs`: `fn_<offset>
 runs the differential scenarios on that image. `fixed.txt` (`freelink.py pinned ELF` writes it): the vector area, the reset
 code, and the cache-line walk at `0x4980` with the code it jumps into, every function linked at or called through the reset-vector alias, and everything `pre_copy.txt` lists. A function
 outside the first group stays at SGI's offset while its code fits SGI's span and moves once it outgrew it. The default
-layout is unchanged. What the free link does not yet take: Rust or assembly that names an SGI address (data kept inside a
-function's range, a string in a function) instead of a symbol; those scenarios fail on the free image until they do
-(the access ratchet counts them).
+layout is unchanged. `freelink.py check` fails on an address of SGI's that our code builds for a function that moved (a `lui` and
+`daddiu` or `ori` pair, or a Rust constant): take it from the function's symbol (`dla`, `%hi` and `%lo`, `fn_<offset> as usize`) or
+from a label inside it (`rb_fn_<offset>_at_<offset>`; one at a function's end gives "the end of my code"). It sees an address only when
+SGI's function builds the same one, so a constant that only our rebuild makes is not caught. What the free link does not yet take: Rust
+or assembly that names an SGI data address (data kept inside a function's range, a string in a function) instead of a symbol; those
+scenarios fail on the free image until they do (the access ratchet counts them).
 
 The free image is compared with the stock captures as the hybrid is: give `promtrace.py` its `--link-map` (the map `freelink.py image` wrote) and the image
 as `--ours-image`, and `scenario.py` the same map for `meta.json`. That comparison has not been run: it needs the private Launcher changes above (`dev foldcache`,
@@ -156,9 +159,11 @@ The little-endian free link (`--order le --layout free`) is in [Little-endian im
 ## Little-endian image
 
 `freelink.py elf PORT ELF` checks a little-endian free ELF's placement (no overlap, no section over data, pinned functions in
-place). `freelink.py image` lays it over the payload: SGI's data as SGI stores it (big-endian), our code little-endian, the
+place). `freelink.py image` lays it over the payload: SGI's data as SGI stores it (big-endian) except the global pointer table
+(`gp - 0x8000` to the end of the payload), whose doublewords are stored in the CPU's order because every load from it is a plain `ld`
+(`gp_cpu_order`, as on the IP27), our code little-endian, the
 base I/O monitor's gzip range (`0x8bbb0` to `0x12be48`, which the little-endian PROM never loads) free for code, 761 code pointers
-rewritten (`check` passes: 319 pinned functions). `ip35le.py image IMAGE LAYER OUT` then writes what the shim's `reflash` takes (its
+rewritten (`check` passes: 319 pinned functions). `ip35le.py image IMAGE LAYER ELF OUT` then writes what the shim's `reflash` takes (its
 file `flash`) and `tools/bootcheck/ip35flash` seeds the model's boot flash from: that image, the slot table at `0x1686c0` and the
 record page and layer at `0x169000` (`layerslot.py`), mode-word bit 15 clear, the PROM's byte sum over the payload zero (the fix-up
 byte `0xff`) and the whole file's sum zero (a byte of idle flash after the table), because `reflash` and `flashcommit` check the
@@ -174,17 +179,49 @@ It does not run yet:
   is written by a running guest instead: the shim's `reflashcommit` (chainload/ip35) writes it under SGI's PROM and clears bit 15 in the same run,
   because the reset `reflash` ends with would start the processor big-endian on code that has no big-endian half (FW-X03). `tools/bootcheck/boot
   origin300-le-prom-start` does that and shows Config0 `6c9a2984` (little-endian) after the reset (2026-12-18, QEMU `cf00f64c5de`, one run, Config0 read in the monitor).
-  The PROM then runs on through the crossbridge, IOC3 and ISP1040 set-up and reads a Hub register of a node numbered 35 into bus errors; it
-  does not reach the hand-over, which is the byte-order work below. The 35 is `fn_6b5d0`'s: it loaded the local block's identity register (`+0x1600000`) raw, and a
-  little-endian load puts the register's byte 3 (`0x23` of the low word `0x23012000`) where SGI's code reads the node, bits 39:32. It now reads the register through `rd_bedrock`
-  (`c.local_byte` passes in promdiff's little-endian run, 2026-12-18), but the stop did not move: seven `naked_asm` sites (`fn_05010`, `fn_056f0`, `fn_0518c`, `fn_0525c`, `fn_01a24`)
-  loaded it raw as well, and read the node from bits 31:24 of the loaded word in a little-endian build (`sgi_or_le!`; the `le_node.*` scenarios, run by `build-all.sh`).
-  The PROM has not been run with them, so the next stop is not known.
-- The code is not byte-order clean. `promdiff` on the little-endian ELF of SGI's layout (`build.sh --order le`, `run.py --machine ip35`)
-  passes 9,592 of 25,152 scenarios, 3,534 of them identical to SGI's bytes, and 15,560 diverge; the first are `naked_asm` routines that
-  store doublewords in SGI's order. `run.py --free` refuses a little-endian ELF.
-- `ostype.rs`'s `CREDIT` word lands at flash `0x47c63` in the little-endian free layout: odd, and outside sector 0, which the way
-  back rewrites, so it refuses (safely). Its home is the shared text of both ports' `ostype.rs`.
+  The PROM then ran on through the crossbridge, IOC3 and ISP1040 set-up and read a Hub register of a node numbered 35 into bus errors; it
+  did not reach the hand-over. The 35 was `fn_6b5d0`'s: it loaded the local block's identity register (`+0x1600000`) raw, and a
+  little-endian load puts the register's byte 3 (`0x23` of the low word `0x23012000`) where SGI's code reads the node, bits 39:32. The generic
+  reversal below now reads it as SGI's code does, in `fn_6b5d0` and in the `naked_asm` sites that loaded it raw (`le_node.*`). The processor number register (`+0x1000020`), loaded raw by about 75 sites, and `crc16_step`'s big-endian table (`lhu`) are read the same way (`le_slot.*`, `le_flash.*`): the second processor indexed the progress table and its stack 2^56 times too far.
+- The code is byte-order clean in the sense `promdiff` can check, not completely. The little-endian free ELF
+  (`build.sh --order le --layout free`, `run.py --machine ip35 --free`, run 2026-12-19) passes 23,342 of 25,262 scenarios and 1,719 more are
+  identical to SGI's bytes; 77 diverge and 124 skip because they enter a function the little-endian build moved. The 77 are listed in
+  `tools/promdiff/known-ip35-le.txt` (`--known`), which `build-all.sh` holds the build to. Of those, some are known causes (a rebuilt frame
+  that is not SGI's, `dump_parked_regs` storing floating-point registers, argument registers left past a format's last argument) and the
+  rest are not root-caused. The five little-endian proving checks still do not reach the hand-over (docs/status/gaps/firmware.md, FW-IP35-05).
+
+### Byte order in the little-endian build
+
+Memory keeps SGI's layout in both builds. A little-endian CPU reads and writes the same bytes at the same addresses and reverses each 16-,
+32- and 64-bit value it moves: `rd16`/`rd32`/`rd64`, `wr*`, `rd_bedrock` and the `cell*` helpers in `hw.rs` for the Rust code, and
+`tools/pack/leasm.py` for the `naked_asm` and `asm!` blocks, which `build.sh --order le` runs on a copy of the sources, so the
+big-endian ELF is byte-identical to what it was before the rewriter (`cmp` of the two ELFs). The rules the Rust side follows:
+
+- A raw pointer to SGI's memory is read and written with `sgi_read`/`sgi_write` (volatile) or `sgi_get`/`sgi_put` and `sgi_rd`/`sgi_wr`
+  (plain, so the big-endian code generation does not move). A bare `*p` of a multi-byte value is wrong in the little-endian build.
+- A local whose address goes to an assembly callee holds SGI's layout: declare it with `c16!`, `c32!` or `c64!` and read it the same
+  way. The macros do nothing in the big-endian build, which keeps its code generation.
+- Stack arguments past the eighth from Rust to an assembly callee are wrapped in `c64!`, because the callee reads them reversed.
+- A table Rust fills and reads back itself may keep either form, if the writes and reads match (`router.rs`'s `kept`).
+- A function that jumps away with its caller's return address live, or that runs before `$sp` is set (everything the reset vector
+  reaches before `0x5010` or `0x518c`: `wait_scratch1_idle`, `node_table_entry`, `local_block_addr`, the slave-processor routines,
+  `clear_scratch3`, `set_remote_cpu_slot`), uses `rd64_in` and `wr64_in`: always inline, with the reversal in assembly that needs
+  three registers. A call would clobber `$ra` or need a frame to save it, and a compiler's own reversal holds more registers than
+  these functions have, so it spills. `test_freelink`'s `test_ip35_le_keeps_no_frame_where_the_reset_path_runs_with_sp_zero` finds
+  these functions from SGI's calls and fails on any that gained a frame.
+- `sp_at!` forms the address from the frame pointer in the little-endian build; the frame need not sit at `$sp`.
+- An address of SGI's code that a function builds for another (a handler, the end of its own code for the cache walk) names a symbol or an
+  `rb_fn_<function>_at_<offset>` label, never SGI's literal: the rewritten function is longer and moves, and `freelink.py check` fails on the literal.
+
+The os_type credit word (`CREDIT` in `ostype.rs`) is a piece of its own, `.text.ovf.fn_05594.oscredit`, with the symbol `rb_os_type_credit`. As one
+static among the console lines it landed at flash `0x47c63`, the lines' lengths setting its parity: odd, and outside sector 0, which the
+way back rewrites, so the way back refused. `freelink.py` now places it first, inside sector 0 (`PORTS`, `windows`), and `freelink.py elf`
+and `check` fail when it lies elsewhere. `ip35le.py` finds it by the symbol and clears its top bit with the mode word's, the state the
+way back expects (`image IMAGE LAYER ELF OUT`).
+
+The little-endian build at SGI's addresses (`--order le --layout sgi`) cannot link with `--features os-type,nt-handover`: `ovf_layout.py`
+fails (the 2,044-byte hand-over piece, the largest hole 1,988 bytes), because little-endian functions outgrow SGI's spans and use up the
+holes. That layout is the reference build; the free link is the little-endian PROM, and it links with both features on every build.
 
 ## Rules a rebuilt function lives by
 

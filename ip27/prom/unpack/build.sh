@@ -21,7 +21,7 @@ cp -r "$here"/. "$tree"/
 cp "$here"/../targets/mips64-r10000-none.json "$tree/targets"/
 cd "$tree"
 export CARGO_TARGET_DIR=$out/target
-cargo build --release --target targets/mips64-r10000-none.json -Zbuild-std=core,compiler_builtins -Zjson-target-spec
+cargo build --release --features firmware --target targets/mips64-r10000-none.json -Zbuild-std=core,compiler_builtins -Zjson-target-spec
 elf=$out/target/mips64-r10000-none/release/ip27unpack
 cp "$elf" "$out/ip27unpack.elf"
 ls -l "$out/ip27unpack.elf"

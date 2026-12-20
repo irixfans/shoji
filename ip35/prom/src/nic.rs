@@ -6,6 +6,7 @@ use core::arch::asm;
 use core::mem::MaybeUninit;
 
 use crate::hw::{rd8, rd16, rd32, rd64, wr8, wr16, wr32, wr64};
+use crate::c64;
 
 /// The bus operation a port record holds at +0 (its context is at +8): `(context, low time, wait, recovery)` in
 /// microseconds, giving the sampled bit or a negative status.
@@ -422,7 +423,7 @@ pub unsafe extern "C" fn print_module_nic() {
             let text = fn_1b4d8(r);
             fn_680cc(POOL + 11472, text);
         } else {
-            fn_680cc(POOL + 11504, nic.assume_init());
+            fn_680cc(POOL + 11504, crate::hw::sgi_get(nic.as_ptr()));
         }
     }
 }
@@ -477,7 +478,7 @@ pub unsafe extern "C" fn print_serial_number(dev: u64, pop: u64) {
         let mut serial = MaybeUninit::<u64>::uninit();
         let node = if pop != 0 { fn_3d28c(dev) } else { fn_6b5d0() };
         if fn_65f14(node as i16 as i64 as u64, serial.as_mut_ptr() as u64) == 0 {
-            fn_680cc(POOL + 992, serial.assume_init());
+            fn_680cc(POOL + 992, crate::hw::sgi_get(serial.as_ptr()));
         } else {
             fn_680cc(POOL + 10176);
         }
@@ -509,22 +510,22 @@ pub unsafe extern "C" fn read_meta_router_nic(tbl: u64, id: u64) {
         let name = text.as_mut_ptr() as u64;
         wr8(name, 0);
         let mut i = 0i64;
-        while i < core::ptr::read_volatile((tbl + 8) as *const i32) as i64 {
+        while i < crate::hw::sgi_read((tbl + 8) as *const i32) as i64 {
             let e = tbl + (i as u64) * 1024;
             if rd8(e + 32) == 2 && rd8(e + 193) as u64 == id && fn_52188(tbl, e + 32, 1) != 0 {
                 fn_509b8(i as u64, name);
                 fn_67d4c(g!(-28872i32).wrapping_add(3408), name);
-                let mut first = 0u64;
-                let mut second = 0u64;
+                let mut first = c64!(0u64);
+                let mut second = c64!(0u64);
                 if fn_50ec8(tbl, rd64(e + 40), &mut first, &mut second, id, 0) == 0 {
-                    if first != 0 {
-                        wr16(second + 34, rd16(first + 32));
+                    if c64!(first) != 0 {
+                        wr16(c64!(second) + 34, rd16(c64!(first) + 32));
                         let len = fn_675a0(name) as i32 as i64 as u64;
-                        let node = rd16(first + 32) as i16 as i64 as u64;
+                        let node = rd16(c64!(first) + 32) as i16 as i64 as u64;
                         let at = fn_50934(node, len);
-                        wr32(second + 144, at as u32);
+                        wr32(c64!(second) + 144, at as u32);
                         if at != 0 {
-                            let dst = at.wrapping_add(rd16(first + 32) as i16 as i64 as u64 * 2u64.pow(33));
+                            let dst = at.wrapping_add(rd16(c64!(first) + 32) as i16 as i64 as u64 * 2u64.pow(33));
                             fn_675c8(window_address(dst), name);
                         }
                     }

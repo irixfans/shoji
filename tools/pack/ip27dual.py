@@ -15,7 +15,8 @@ start-up block jumps to (encoded for the flash lane, `startblock.neutral`).
 
 The record at flash `0x5b080` tells a little-endian unpacker where the tails are: `UNL1`, the two tails' lengths, the monitor's
 length, `g0`, `g1` and the start code's flash offset (big-endian words). Tail A opens with the swapped spans: a count and `LO HI` words.
-`check` unpacks both halves from the flash with a reference decoder and compares them with the inputs.
+`check` unpacks both halves from the flash with a reference decoder and compares them with the inputs. It also checks the sector 0 record
+(`0x60`..`0xb0`, with the big-endian mode bit) against the hybrid's and both halves' byte sums, which the PROM tests at start.
 """
 import argparse
 import hashlib
@@ -57,7 +58,7 @@ def tails(le, spans, monitor, g0, g1):
     return table + sw[:g0], sw[g1:ip27pack.COPY_LEN] + monitor
 
 
-def pack_dual(hybrid, elf, pinned, le_image, spans, monitor, le_start, layer=None):
+def pack_dual(hybrid, elf, pinned, le_image, spans, monitor, le_start, layer=None, regenerate=True):
     """(flash image, bytes idle in the copy's flash after the streams and the layer, bytes free after the start code)."""
     if len(le_image) != ip27pack.COPY_LEN:
         raise SystemExit("ip27dual: the little-endian image is %d bytes, the copy is %d" % (len(le_image), ip27pack.COPY_LEN))
@@ -65,7 +66,7 @@ def pack_dual(hybrid, elf, pinned, le_image, spans, monitor, le_start, layer=Non
     g0, g1 = ip27pack.gzip_range(be)
     flash, le_entry = startblock.apply("ip27", be, le_start)
     ta, tb = tails(le_image, spans, monitor, g0, g1)
-    packed, idle, _ = ip27pack.pack(flash[:ip27pack.COPY_LEN], elf, pinned, layer, (ta, tb))
+    packed, idle, _ = ip27pack.pack(flash[:ip27pack.COPY_LEN], elf, pinned, layer, (ta, tb), regenerate)
     if any(b != ip27pack.FILL for b in packed[REC:REC + REC_LEN]):
         raise SystemExit("ip27dual: the flash for the little-endian record is in use")
     out = bytearray(packed) + flash[ip27pack.COPY_LEN:]
@@ -85,8 +86,8 @@ def chunk_string(flash):
     return b"".join(flash[a:b] for a, b in chunk_ranges(flash))
 
 
-def decode(stream, n):
-    f = [{"id": lzma.FILTER_LZMA1, "lc": 3, "lp": 0, "pb": 2, "dict_size": 1 << 20}]
+def decode(stream, n, dict_size=1 << 20):
+    f = [{"id": lzma.FILTER_LZMA1, "lc": 3, "lp": 0, "pb": 2, "dict_size": dict_size}]
     try:
         out = lzma.LZMADecompressor(format=lzma.FORMAT_RAW, filters=f).decompress(stream, max_length=n)
     except lzma.LZMAError as e:
@@ -107,9 +108,14 @@ def unpack_halves(flash):
     be = bytearray(ip27pack.COPY_LEN)
     chunks = chunk_string(flash)
     tail = {}
-    for kind, doff, olen, ioff, _ in segs:
+    for kind, doff, olen, ioff, plen in segs:
         if kind == ip27pack.KIND_RAW:
             be[doff:doff + olen] = flash[ioff:ioff + olen]
+        elif kind == ip27pack.KIND_GZIP:     # what the unpacker rebuilds: the header from the flash, then gzip -6's deflate data and trailer
+            stream = flash[doff:doff + ip27pack.GZIP_HEADER] + ip27pack.gzip6(decode(chunks[ioff:], olen, 1 << 17))[ip27pack.GZIP_HEADER:]
+            if len(stream) != plen:
+                raise SystemExit("ip27dual: the rebuilt gzip stream is %d bytes, the descriptor says %d" % (len(stream), plen))
+            be[doff:doff + plen] = stream
     lzs = [s for s in segs if s[0] == ip27pack.KIND_LZMA]
     for (kind, doff, olen, ioff, _), extra in zip(lzs, (la, lb + lm)):
         raw = decode(chunks[ioff:], olen + extra)
@@ -124,17 +130,29 @@ def unpack_halves(flash):
     return bytes(be), swap_spans(bytes(le), spans), tb[lb:], entry, (g0, g1)
 
 
+RECORD = (0x60, 0xB0)       # sector 0's configuration record: the mode word at 0x64 and the balance byte at 0x97 are in it
+MODE_WORD = 0x64
+MODE_BIG_ENDIAN = 1 << 15
+
+
 def check(flash, hybrid, le_image, spans, monitor, le_start):
     """[(what, ok, detail)] for a finished image against the halves it was made from."""
     be, le, mon, entry, (g0, g1) = unpack_halves(flash)
     want = startblock.apply("ip27", hybrid + bytes([ip27pack.FILL]) * (ip27pack.COPY_LEN - len(hybrid)), le_start)[0][:ip27pack.COPY_LEN]
     ok_be = be == want
     ok_le = le[:g0] == le_image[:g0] and le[g1:] == le_image[g1:]
+    n = startblock.PORTS["ip27"]["payload_len"]
+    mode, = struct.unpack_from(">I", flash, MODE_WORD)
     return [("size", len(flash) <= startblock.PORTS["ip27"]["flash_end"], "%d bytes of %d" % (len(flash), startblock.PORTS["ip27"]["flash_end"])),
             ("big-endian half", ok_be, "streams decode to the hybrid"),
             ("little-endian half", ok_le, "tails decode to the little-endian image"),
             ("little-endian monitor", mon == monitor, "%d bytes" % len(mon)),
-            ("little-endian start code", flash[entry:entry + len(le_start)] == le_start, "at %#x" % entry)]
+            ("little-endian start code", flash[entry:entry + len(le_start)] == le_start, "at %#x" % entry),
+            # sector 0 is what a big-endian start reads before anything unpacks: the record as the hybrid has it, big-endian mode
+            ("sector 0 record", flash[RECORD[0]:RECORD[1]] == want[RECORD[0]:RECORD[1]] and bool(mode & MODE_BIG_ENDIAN), "mode word %#x" % mode),
+            # the PROM sums the image its unpacker rebuilds in RAM, so each half's own image must come to zero
+            ("big-endian byte sum", sum(be[:n]) & 0xFF == 0, "%#x over the first %#x bytes" % (sum(be[:n]) & 0xFF, n)),
+            ("little-endian byte sum", sum(le_image[:n]) & 0xFF == 0, "%#x over the first %#x bytes" % (sum(le_image[:n]) & 0xFF, n))]
 
 
 def main(argv):

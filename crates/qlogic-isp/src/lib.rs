@@ -53,6 +53,24 @@ pub const LUNS: usize = 8;
 pub const ENTRY: usize = 64;
 pub const SEGS_PER_CMD: usize = 4;
 pub const SEGS_PER_CONT: usize = 7;
+/// Commands the host keeps in flight; each posts one status entry.
+pub const MAX_OUT: usize = 16;
+/// Entries of the request and the response ring. The response ring is bounded by the commands in flight, so it is the smaller:
+/// both together must fit what a crash dump's ScsiPort has to give.
+pub const REQ_RING: u16 = 64;
+pub const RESP_RING: u16 = 32;
+/// The one uncached allocation: both rings and the slack to start the first on an entry boundary.
+pub const QUEUE_BYTES: usize = (REQ_RING as usize + RESP_RING as usize) * ENTRY + ENTRY;
+
+const fn align8(n: usize) -> usize {
+    (n + 7) & !7
+}
+
+/// Bytes the crash dump's ScsiPort (`diskdump.sys`) leaves for `ScsiPortGetUncachedExtension`: its fixed 8 KiB buffer
+/// less the aligned SRB extension and 0x12 bytes of its own, rounded to 8. It returns NULL for a larger ask.
+pub const fn dump_uncached_room(srb_extension: usize) -> usize {
+    0x2000 - align8(align8(srb_extension) + 0x12)
+}
 
 pub mod reg {
     pub const CFG1: u32 = 0x06;

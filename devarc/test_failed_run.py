@@ -66,8 +66,46 @@ class FailedRunTests(unittest.TestCase):
         kept = glob.glob(f"{self.log}.failed-*/")
         self.assertEqual(len(kept), 1, kept)
         self.assertEqual((pathlib.Path(kept[0]) / "serial.log").read_text(), "shim: installing\n")
-        self.assertEqual((pathlib.Path(kept[0]) / "serial.log.regs").read_text(), "regs of the run\n")
+        self.assertIn("regs of the run\n", (pathlib.Path(kept[0]) / "serial.log.regs").read_text())
         self.assertEqual(self.log.read_text(), "Option?\n")
+
+    def test_a_failed_prelude_dumps_every_cpu_the_lock_word_and_the_boot_stacks(self):
+        sent = []
+        answers = {"info cpus": "* CPU #0: pc=0x1\n  CPU #1: pc=0x2\n"}
+        run_qemu.monitor = lambda mon, cmd: sent.append(cmd) or answers.get(cmd, "")
+        with self.assertRaises(SystemExit):
+            self.run_main("expect:cold reset", "shim: installing\n")
+        for want in ("info status", "info cpus", "info registers -a"):
+            self.assertIn(want, sent)
+        for n in (0, 1):
+            at = sent.index(f"cpu {n}")
+            self.assertEqual(sent[at + 1:at + 3], ["x /gx 0x9200000001790010", "x /1024gx 0xa800000000103000"])
+
+    def test_a_failed_prelude_reads_each_cpus_stack_from_its_own_sp_and_gets_nonzero_words(self):
+        regs = "".join(f"CPU#{n}\npc=0x1\nGPR28: gp c00000001fd6f740 sp {sp} s8 0 ra 0\n" for n, sp in ((0, "a800000000103f40"), (1, "a800000000103db0")))
+        # the guest's stack is RAM at physical 0x103000; the Hub's special space (0x9000...) and `xp` show zeros or nothing
+        ram = {0xa800000000103f40: 0x1fc26bec, 0xa800000000103db0: 0x1fc49e64}
+
+        def fake(mon, cmd):
+            sent.append(cmd)
+            if cmd == "info cpus":
+                return "* CPU #0: pc=0x1\n  CPU #1: pc=0x2\n"
+            if cmd == "info registers -a":
+                return regs
+            if cmd.startswith("x /") and "gx " in cmd:
+                at = int(cmd.rpartition(" ")[2], 16)
+                return "".join(f"{at + 16 * i:016x}: 0x{ram.get(at + 16 * i, 0):016x} 0x0000000000000000\n" for i in range(2))
+            return ""
+
+        sent = []
+        run_qemu.monitor = fake
+        with self.assertRaises(SystemExit):
+            self.run_main("expect:cold reset", "shim: installing\n")
+        dump = (self.log.parent / "serial.log.regs").read_text()
+        self.assertIn("== x /256gx 0xa800000000103f40", dump)
+        self.assertIn("== x /256gx 0xa800000000103db0", dump)
+        self.assertIn("0x000000001fc26bec", dump)
+        self.assertIn("0x000000001fc49e64", dump)
 
     def test_a_failed_prelude_keeps_the_flash_the_guest_changed_and_the_host_load(self):
         with self.assertRaises(SystemExit):

@@ -1205,8 +1205,8 @@ le_ip35_image() {
     || { tail -20 "$out/prom-build.log"; exit 1; }
   python3 -I "$repo/tools/pack/freelink.py" image ip35 "$IP35PROM_PAYLOAD" "$out/prom/ip35prom-le-free.elf" "$out/prom/ip35.le.img" "$out/prom/ip35.le.map" || exit 1
   python3 -I "$repo/tools/pack/freelink.py" check ip35 "$IP35PROM_PAYLOAD" "$out/prom/ip35.le.img" "$out/prom/ip35.le.map" "$out/prom/ip35prom-le-free.elf" || exit 1
-  python3 -I "$repo/tools/pack/ip35le.py" image "$out/prom/ip35.le.img" "$out/devarc/layer-ip35.bin" "$out/flash.bin" || exit 1
-  python3 -I "$repo/tools/pack/ip35le.py" check "$out/flash.bin" "$out/prom/ip35.le.img" "$out/devarc/layer-ip35.bin" || exit 1
+  python3 -I "$repo/tools/pack/ip35le.py" image "$out/prom/ip35.le.img" "$out/devarc/layer-ip35.bin" "$out/prom/ip35prom-le-free.elf" "$out/flash.bin" || exit 1
+  python3 -I "$repo/tools/pack/ip35le.py" check "$out/flash.bin" "$out/prom/ip35.le.img" "$out/devarc/layer-ip35.bin" "$out/prom/ip35prom-le-free.elf" || exit 1
   head -c 2097152 /dev/zero >"$out/prev0.bin"
 }
 
@@ -1501,21 +1501,21 @@ case $check in origin350-prom-stage|origin350-prom-boot|origin350-prom-desktop|o
     # QEMU's Cirrus CL-GD5446 is the headless console, a bench display in device 2 of $vgabus's head, where the IO9's second connector is (inferred)
     nt_disk="-drive if=none,id=d0,file=$out/disk/big.img,format=raw$nt_snapshot -device scsi-hd,bus=scsi.0,scsi-id=1,drive=d0 -device cirrus-vga,bus=$vgabus,addr=2,romfile= $usb_card"
     stop=2
-    [ $check != origin350-prom-boot ] || { shots="150@$("$here/bootcheck" gate "$here/checks/$toml.toml" logon):$out/logon.ppm"; shotargs="--shot logon=$out/logon.ppm"; }
+    [ $check != origin350-prom-boot ] || { shots="5@$("$here/bootcheck" gate "$here/checks/$toml.toml" logon):$out/logon.ppm"; shotargs="--shot logon=$out/logon.ppm"; }
   fi
   if [ $check = origin350-prom-desktop ] || [ $check = onyx350-prom-desktop ] || [ $check = onyx350-usb ] || [ $check = origin350-usb ] || [ $check = tezro-usb ] || [ $check = origin350-mp-prom-desktop ] || [ $check = origin350-mp-prom-desktop-server ] || [ $check = tezro-prom-desktop ] || [ "$check" = tezro-two-pic-desktop ] || [ $check = tezro-mp-prom-desktop ] || [ -n "$net_check" ] || [ -n "$serial_check" ]; then
     gate() { "$here/bootcheck" gate "$here/checks/$toml.toml" "$1"; }
     # the dump and profile checks have no desktop screen to gate on
-    shots="151@$(gate logon-dialog):$out/logon-dialog.ppm"
-    [ -n "$dump_check$profile_check" ] || shots="$shots,154@$(gate desktop):$out/desktop.ppm"
-    keys="150@$(gate begin-logon):sendkey ctrl-alt-delete|152@$(gate logon-dialog):sendkey ret"
+    shots="6@$(gate logon-dialog):$out/logon-dialog.ppm"
+    [ -n "$dump_check$profile_check" ] || shots="$shots,8@$(gate desktop):$out/desktop.ppm"
+    keys="5@$(gate begin-logon):sendkey ctrl-alt-delete|7@$(gate logon-dialog):sendkey ret"
     shotargs="--shot logon-dialog=$out/logon-dialog.ppm --shot desktop=$out/desktop.ppm"
     [ -n "$net_check" ] || proof_stage
   fi
   if [ -n "$dump_check$profile_check" ]; then
     # as origin300-dump and origin300-profile; the dump's second boot goes back through the PROM
     secs=${SECS:-3000}
-    shots="151@$(gate logon-dialog):$out/logon-dialog.ppm"
+    shots="6@$(gate logon-dialog):$out/logon-dialog.ppm"
     shotargs="--shot logon-dialog=$out/logon-dialog.ppm"
     crash_run_env 640 480
     stop=$crash_stop_after
@@ -2227,12 +2227,12 @@ elif [ $port = ip35 ] && { [ -n "${usb:-}" ] || [ $stage = chain ] || [ ${check#
   # bottom left corner and moved onto the Welcome box's Next Tip button, which it clicks; the facts stage takes over. The guest clock
   # is fixed to mid-day: in the host's midnight hour NT opened an Invalid System Time box here (see the ip35 notebook).
   gate() { "$here/bootcheck" gate "$here/checks/${gate_toml:-$toml}.toml" "$1"; }
-  shots="120:$out/logon.ppm,151@$(gate logon-dialog):$out/logon-dialog.ppm"
-  keys="150@$(gate begin-logon):sendkey ctrl-alt-delete|152@$(gate logon-dialog):sendkey ret"
+  shots="120:$out/logon.ppm,6@$(gate logon-dialog):$out/logon-dialog.ppm"
+  keys="5@$(gate begin-logon):sendkey ctrl-alt-delete|7@$(gate logon-dialog):sendkey ret"
   seq="" shotargs="--shot logon-dialog=$out/logon-dialog.ppm"
   # origin300-var has no desktop crop for its 640 x 480 disk and does not click Next Tip
   if [ -z "$var_check" ]; then
-    shots="$shots,154@$(gate desktop):$out/desktop.ppm"
+    shots="$shots,8@$(gate desktop):$out/desktop.ppm"
     # measured on QEMU's usb-mouse: 285 counts right and 157 up from the corner put the pointer on Next Tip (NT's acceleration, inferred)
     seq="5@$(gate desktop):mouse_move -3000 3000|3:mouse_move 285 0|2:mouse_move 0 -157|2:mouse_button 1|1:mouse_button 0|3:screendump $out/next-tip.ppm"
     shotargs="$shotargs --shot desktop=$out/desktop.ppm --shot next-tip=$out/next-tip.ppm"
@@ -2302,7 +2302,7 @@ elif [ $port = ip35 ] && { [ -n "${usb:-}" ] || [ $stage = chain ] || [ ${check#
     # the restart brings the logon again, so the keys are sent for both boots and the run ends a minute after the second one (the batch has read the
     # variable and NT has written its log). The restart comes back little-endian from the flash word with no PROM menu.
     scene_stop=60
-    keys="$keys|154@$(gate begin-logon):sendkey ctrl-alt-delete|156@$(gate logon-dialog):sendkey ret"
+    keys="$keys|9@$(gate begin-logon):sendkey ctrl-alt-delete|10@$(gate logon-dialog):sendkey ret"
     secs=${SECS:-2400}
   fi
   if [ -n "$vpro_prom" ]; then

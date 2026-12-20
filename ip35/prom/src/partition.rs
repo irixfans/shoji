@@ -51,7 +51,7 @@ pub unsafe extern "C" fn report_disabled_memory(tbl: u64) {
         let size_text = size_buf.as_mut_ptr() as u64;
         let mut i = 0i64;
         let mut e = tbl;
-        while i < *((tbl + 8) as *const i32) as i64 {
+        while i < crate::hw::sgi_get(((tbl + 8)) as *mut i32) as i64 {
             let flags = rd32(e + 36) as i32;
             if rd8(e + 32) == 1 && flags & 0x1000_0000 == 0 && flags >= 0 {
                 let node = (rd16(e + 34) as i16 as i64 as u64) << 33;
@@ -130,14 +130,14 @@ pub unsafe extern "C" fn report_disabled_memory(tbl: u64) {
 pub unsafe extern "C" fn erect_fences(tbl: u64) {
     unsafe {
         let b = |a: u64| *(a as *const i8);
-        let part = b(tbl + *((tbl + 28) as *const i32) as i64 as u64 * 0x400 + 0x28) as i64;
+        let part = b(tbl + crate::hw::sgi_get(((tbl + 28)) as *mut i32) as i64 as u64 * 0x400 + 0x28) as i64;
         fn_67d4c(g!(-28888) + 23784);
         let mut i = 0i32;
         let mut e = tbl;
-        while i < *((tbl + 8) as *const i32) {
+        while i < crate::hw::sgi_get(((tbl + 8)) as *mut i32) {
             if b(e + 32) == 1 {
-                if *((e + 36) as *const i32) & 0x1000_0000 == 0 && b(e + 40) as u8 as i64 == part {
-                    let reg = g!(-31992).wrapping_add((*((e + 34) as *const i16) as i64 as u64) << 33);
+                if crate::hw::sgi_get(((e + 36)) as *mut i32) & 0x1000_0000 == 0 && b(e + 40) as u8 as i64 == part {
+                    let reg = g!(-31992).wrapping_add((crate::hw::sgi_get(((e + 34)) as *mut i16) as i64 as u64) << 33);
                     wr64(reg + 16, (((b(e + 51) & 2) ^ 2) >> 1) as u64);
                 }
             } else if b(e + 193) as i64 == part {
@@ -152,9 +152,9 @@ pub unsafe extern "C" fn erect_fences(tbl: u64) {
                 }
                 let r = fn_5306c(tbl, 0, i, 0);
                 if r == -1 {
-                    fn_680cc(g!(-28888) + 23856, *((e + 40) as *const u64));
+                    fn_680cc(g!(-28888) + 23856, crate::hw::sgi_get(((e + 40)) as *mut u64));
                 } else {
-                    fn_67d4c(g!(-28888) + 23936, *((e + 40) as *const u64), r as u64, ports as u64);
+                    fn_67d4c(g!(-28888) + 23936, crate::hw::sgi_get(((e + 40)) as *mut u64), r as u64, ports as u64);
                     if fn_528dc(r as u64, ports as u64, 1, 3, 255) != 0 {
                         fn_680cc(g!(-28888) + 24000, ports as u64, r as u64);
                     }

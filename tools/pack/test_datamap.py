@@ -157,6 +157,12 @@ class Build(unittest.TestCase):
         self.assertEqual(out[0x80:0x8C], bytes(12))
         self.assertEqual(out[0x90:0xB0], self.p[0x90:0xB0])
 
+    def test_a_cpu_order_window_holds_each_doubleword_as_a_little_endian_load_reads_it(self):
+        out = datamap.build(self.p, self.spans, self.relocs, lambda f, a: datamap.sgi_address(f, a) + 0x1000, cpu_order=(0x90, 0xB0))
+        self.assertEqual([struct.unpack_from("<Q", out, o)[0] for o in (0x90, 0x98, 0xA0, 0xA8)],
+                         [0xC0000000 << 32 | datamap.WINDOW + 0x1000, 0xC0000000 << 32 | datamap.WINDOW + 0x1050, 0, 0xC0000000 << 32 | datamap.WINDOW + 0x80])
+        self.assertEqual(out[0xB0:0xB4], struct.pack(">I", datamap.WINDOW + 0x1044))      # past the window: still SGI's order
+
     def test_the_reloc_is_what_writes_the_pointer_not_the_copied_bytes(self):
         bad = [(0x90, 8, "fn_00040", 0)] + self.relocs[1:]
         out = datamap.build(self.p, self.spans, bad)
@@ -365,6 +371,12 @@ class TableStates(unittest.TestCase):
         self.assertEqual(datamap.table_states(self.tabs, {0x108}), [(0x100, 3, "live")])
         self.assertEqual(datamap.table_states(self.tabs, {0x118}), [(0x100, 3, "dead")])
         self.check("dead", [mips(0x0F, 0, 9, 0x1234)])
+
+    def test_an_inner_pointer_in_a_vector_whose_base_our_code_holds_is_live(self):
+        r = [(0x200, 8, "fn_a", 0), (0x208, 8, "fn_b", 0), (0x210, 8, "fn_c", 0x24)]
+        tabs = datamap.tables(r)
+        self.assertEqual(datamap.table_states(tabs, {0x200}, r), [(0x210, 1, "live")])
+        self.assertEqual(datamap.table_states(tabs, {0x208}, r), [(0x210, 1, "dead")])
 
     def test_a_dead_table_that_our_code_reads_fails(self):
         with self.assertRaisesRegex(SystemExit, "marked dead"):

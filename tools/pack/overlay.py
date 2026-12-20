@@ -35,12 +35,14 @@ PROFILES = {
     # the last 1,536 bytes of the Indy PROM's 512 KiB are all the free flash it has: the boot badge's (docs/designs/prom-boot-art.md)
     "ip24": dict(tail_end=0x7FA00, sum_words=None),
     # The base I/O PROM's ELF: one segment loaded at 0xc000000011c00000 with file offsets equal to offsets from there,
-    # so functions are replaced in place; it has no free tail (the bytes after the file are its bss) and no sum.
-    "io6": dict(tail_end=0, sum_words=None, base=0x11C00000),
+    # so functions are replaced in place; it has no sum. The bytes after the file are its bss, so the only room for a function
+    # that does not fit is past the memory size (0x35cbe0): `.text.ovf.fn_*` sections there, padded with zeros as the bss reads.
+    "io6": dict(tail_end=0x400000, sum_words=None, base=0x11C00000, pad=0),
     # The IP35 base I/O monitor's ELF: the same shape as io6's, loaded at 0xc000000013000000.
     "ip35baseio": dict(tail_end=0, sum_words=None, base=0x13000000),
 }
 TAIL_END = 0xE0000
+PAD = 0xFF
 LEN_WORD, START_WORD = 0xDD700, 0xDD708
 SUM_WHOLE = None
 
@@ -54,8 +56,9 @@ def flash_offset(addr):
 
 
 def set_profile(name):
-    global TAIL_END, LEN_WORD, START_WORD, BASE, SUM_WHOLE
+    global TAIL_END, LEN_WORD, START_WORD, BASE, SUM_WHOLE, PAD
     prof = PROFILES[name]
+    PAD = prof.get("pad", 0xFF)
     SUM_WHOLE = prof.get("sum_whole")
     BASE = prof.get("base", 0x1FC00000)
     TAIL_END = prof["tail_end"]
@@ -94,7 +97,7 @@ def sections(elf, any_order=False):
 def grow(stock, end):
     """Extend the payload with erased flash up to `end`: the tail past SGI's payload is free space."""
     if len(stock) < end:
-        stock.extend(b"\xff" * (end - len(stock)))
+        stock.extend(bytes([PAD]) * (end - len(stock)))
 
 
 def keep_checksum(stock, orig, cleared, written):

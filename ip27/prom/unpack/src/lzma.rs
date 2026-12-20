@@ -129,7 +129,15 @@ impl<I: Input> Rc<I> {
 /// Decodes `limit` bytes of the stream at `input` to `out`, whose earlier bytes are the dictionary; `probs` is the model.
 /// Returns false on a distance that reaches before the start or an end marker short of `limit`.
 #[inline(always)]
+#[allow(dead_code)] // the IP27 unpacker calls `decode_ring` only
 pub unsafe fn decode<I: Input, const LC: u32, const LP: u32, const PB: u32>(input: I, out: *mut u8, limit: usize, probs: *mut u16) -> bool {
+    unsafe { decode_ring::<I, LC, LP, PB>(input, out, limit, probs, usize::MAX) }
+}
+
+/// `decode` into a ring of `mask + 1` bytes at `out` (a power of two), for a stream whose dictionary is no larger: the
+/// output is read from the ring as it is made (`Input::tick` sees how far), and `limit` may be far beyond its size.
+#[inline(always)]
+pub unsafe fn decode_ring<I: Input, const LC: u32, const LP: u32, const PB: u32>(input: I, out: *mut u8, limit: usize, probs: *mut u16, mask: usize) -> bool {
     unsafe {
         let mut i = 0;
         while i < nprobs::<LC, LP>() {
@@ -148,11 +156,11 @@ pub unsafe fn decode<I: Input, const LC: u32, const LP: u32, const PB: u32>(inpu
             rc.inp.tick(pos);
             let pos_state = pos & ((1 << PB) - 1);
             if rc.bit(probs.add(IS_MATCH + (state << 4) + pos_state)) == 0 {
-                let prev = if pos > 0 { *out.add(pos - 1) as usize } else { 0 };
+                let prev = if pos > 0 { *out.add((pos - 1) & mask) as usize } else { 0 };
                 let lit = probs.add(LITERAL + 0x300 * (((pos & ((1 << LP) - 1)) << LC) + (prev >> (8 - LC))));
                 let mut sym = 1usize;
                 if state >= 7 {
-                    let mut mb = *out.add(pos - rep0 - 1) as usize;
+                    let mut mb = *out.add((pos - rep0 - 1) & mask) as usize;
                     let mut offs = 0x100usize;
                     while sym < 0x100 {
                         mb <<= 1;
@@ -166,7 +174,7 @@ pub unsafe fn decode<I: Input, const LC: u32, const LP: u32, const PB: u32>(inpu
                         sym = (sym << 1) | rc.bit(lit.add(sym));
                     }
                 }
-                *out.add(pos) = sym as u8;
+                *out.add(pos & mask) = sym as u8;
                 pos += 1;
                 state = if state < 4 {
                     0
@@ -204,10 +212,10 @@ pub unsafe fn decode<I: Input, const LC: u32, const LP: u32, const PB: u32>(inpu
                 if rc.bit(probs.add(IS_REP_G0 + state)) == 0 {
                     if rc.bit(probs.add(IS_REP0_LONG + (state << 4) + pos_state)) == 0 {
                         state = if state < 7 { 9 } else { 11 };
-                        if rep0 >= pos {
+                        if rep0 >= pos || rep0 > mask {
                             return false;
                         }
-                        *out.add(pos) = *out.add(pos - rep0 - 1);
+                        *out.add(pos & mask) = *out.add((pos - rep0 - 1) & mask);
                         pos += 1;
                         continue;
                     }
@@ -230,7 +238,7 @@ pub unsafe fn decode<I: Input, const LC: u32, const LP: u32, const PB: u32>(inpu
                 len = rc.len(probs.add(REP_LEN), pos_state);
                 state = if state < 7 { 8 } else { 11 };
             }
-            if rep0 >= pos {
+            if rep0 >= pos || rep0 > mask {
                 return false;
             }
             let mut n = len + 2;
@@ -238,7 +246,7 @@ pub unsafe fn decode<I: Input, const LC: u32, const LP: u32, const PB: u32>(inpu
                 n = limit - pos;
             }
             while n > 0 {
-                *out.add(pos) = *out.add(pos - rep0 - 1);
+                *out.add(pos & mask) = *out.add((pos - rep0 - 1) & mask);
                 pos += 1;
                 n -= 1;
             }

@@ -1,0 +1,2 @@
+# IP24 offsets of functions that stay out of the Rev E modules (tools/reveport.py), each with the reason.
+0x3e2c8 `break 1`: no scenario runs it in either image

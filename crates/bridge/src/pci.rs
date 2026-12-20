@@ -624,7 +624,9 @@ pub fn assign_slot_routed<B: Io>(
             let size = (!(probe & !0xf)).wrapping_add(1);
             let old = orig & !0xf;
             let in_big = big.is_some_and(|g| g.slot == slot && g.pci == old && g.size == size);
-            let kept = in_big || old != 0 && w.find(old, Space::Memory).is_some() && old & (size - 1) == 0 && w.find(old + size - 1, Space::Memory).is_some();
+            // a PIC head's window table starts empty, so a BAR its stage placed is served by a window on first use, not before
+            let staged = s.head.is_some() && pic::cfg::onboard_bar(id).is_some_and(|o| o.reg == reg && o.addr == old);
+            let kept = in_big || old != 0 && old & (size - 1) == 0 && (staged || w.find(old, Space::Memory).is_some() && w.find(old + size - 1, Space::Memory).is_some());
             let at = if kept { old } else { mem.place(size).ok_or(AssignError::DoesNotFit(i))? };
             s.set_cfg32_fn(b, dev, func, reg, at | (orig & 0xf));
             if wide {
@@ -1280,6 +1282,19 @@ mod tests {
         assert_eq!(r.regs[&(c + 0x3c)] & 0xff, 3, "the bus level is pin 2 plus one");
         assert_eq!(r.regs[&(c + 4)] & 7, 7);
         assert!(r.io_writes().iter().all(|&(pa, bytes, _)| pa >= c && pa < c + 0x1000 && bytes == 4));
+    }
+
+    #[test]
+    fn a_bar_the_stage_placed_on_a_pic_head_stays_and_one_it_did_not_is_moved() {
+        let c = HEAD_BASE + 0x2_0000 + 3 * 0x1000;
+        for (bar, at) in [(pic::cfg::ISP12160_BAR1, pic::cfg::ISP12160_BAR1), (0x7000_0000, MEM_BASE)] {
+            let mut r = Recorder::new();
+            pic_card(&mut r);
+            r.regs.insert(c + 0x14, bar.into());
+            let (mut io, mut mem) = (IoPacker::new(IO_BASE), MemPacker::new());
+            let a = assign_slot(&mut r, &PIC_P, &Windows::pic(HEAD), None, &mut io, &mut mem, 3).unwrap();
+            assert_eq!(a.mems[0], (at, 0x1000), "BAR1 was {bar:#x}");
+        }
     }
 
     #[test]

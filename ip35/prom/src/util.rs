@@ -21,7 +21,12 @@ macro_rules! g {
 unsafe fn rd16s<const OFF: i32>(a: u64) -> i32 {
     unsafe {
         let v: i32;
+        #[cfg(target_endian = "big")]
         asm!("lh {v}, {o}({a})", v = out(reg) v, a = in(reg) a, o = const OFF, options(readonly, nostack, preserves_flags));
+        #[cfg(target_endian = "little")]
+        {
+            v = crate::hw::lh_at(a.wrapping_add(OFF as i64 as u64)) as i32;
+        }
         v
     }
 }
@@ -31,7 +36,12 @@ unsafe fn rd16s<const OFF: i32>(a: u64) -> i32 {
 unsafe fn rd32s<const OFF: i32>(a: u64) -> i64 {
     unsafe {
         let v: i64;
+        #[cfg(target_endian = "big")]
         asm!("lw {v}, {o}({a})", v = out(reg) v, a = in(reg) a, o = const OFF, options(readonly, nostack, preserves_flags));
+        #[cfg(target_endian = "little")]
+        {
+            v = crate::hw::lw_at(a.wrapping_add(OFF as i64 as u64)) as i64;
+        }
         v
     }
 }
