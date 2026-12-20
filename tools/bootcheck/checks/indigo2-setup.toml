@@ -1,6 +1,6 @@
 name = "indigo2-setup"
 about = """Indigo2 (iris indigo2_ip22, R4400SC, Newport) running NT 4.0 Setup itself through the NT ARC stage, unattended, as indy-setup does on the Indy, with ip22/setup-indigo2's answer set. The stage finds no NT system on the disk and starts setupldr from the CD; text mode loads our HAL as the OEM HAL for the computer SGI Indigo2 (IP22) and wd33c93.sys, maps the keyboard to Microsoft's i8042prt through our identifiers, copies the files and restarts, GUI mode installs and restarts, and the installed system logs on at 1280x1024x8 and its logon batch writes FACTS.TXT. The screen hashes are indy-setup's: the Indigo2 shares the Newport display, the answer file's computer name and the memory size, and the HAL's name row is left out because the installed HAL's description on this disk is unmeasured. iris crops from its 1282-pixel screen, so every crop stays left of column 1280. Needs an iris with the EEROM byte-order latch (branch indy/nt)."""
-run = "IRIS=.../iris-dir tools/bootcheck/boot indigo2-setup"
+run = "IRIS=.../iris-dir IP22PROM_PAYLOAD=.../ip22prom-5.3revE.bin tools/bootcheck/boot indigo2-setup"
 
 [[marker]]
 re = 'devarc: bring-up and diagnostics firmware'

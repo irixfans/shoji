@@ -323,6 +323,7 @@
 #   PROM_UNPACK  (o2-prom-desktop) the promkit unpack of SGI's O2 PROM 4.18 (ip32prom.image.prom.json and segments/), whose bitmaps
 #                the rebuilt PROM's graphical console copies at build time
 #   IP35PROM_PAYLOAD  (origin300-prom-desktop, fuel-prom-desktop) SGI's IP35 CPU PROM 6.210 payload (promkit's ip35prom.payload.bin), seeded into the node's flash
+#   IP24PROM_PAYLOAD, IP22PROM_PAYLOAD  (also the stage route: Setup, the Express checks, IP22_STAGE=1) the user's stock PROM image, which run-iris.py writes the 25-word hook into and boots as an ordinary `prom`
 #   IP27PROM_PAYLOAD  (STAGE=chain) SGI's CPU PROM 6.156 payload, `-bios` of the Origin 200 (promkit's ip27prom.payload.bin)
 #   IO6_PROM  (origin2000-prom-desktop, onyx2-prom-desktop, origin2000-mp2-prom-desktop) SGI's base I/O PROM, the machine's io-prom (promkit's io6prom.img)
 #   NT_KITS    the software mirror, for the NT CD at /mirror/ftp.zx.net.nz/Media/Microsoft/NTWKS40A.iso
