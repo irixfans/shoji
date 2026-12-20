@@ -1,0 +1,182 @@
+# What a release holds. Each [[machine]] is one OEM driver set asset; each [[variant]] is one answer set of ip*/setup*
+# (the directory `tools/ntsetup/mkoem build` reads) with the HAL it takes from `tools/bootcheck/stage-build`.
+# A variant is listed only when its Setup check passed on main (docs/release/features.md names it).
+
+[[machine]]
+id = "indy"
+title = "SGI Indy (IP24)"
+[[machine.variant]]
+name = "default"
+src = "ip22/setup"
+hal = "ip22"
+check = "indy-setup"
+
+[[machine]]
+id = "o2"
+title = "SGI O2 (IP32)"
+[[machine.variant]]
+name = "default"
+src = "ip32/setup"
+hal = "ip32"
+check = "o2-setup"
+[[machine.variant]]
+name = "sixteen-bit"
+src = "ip32/setup-16"
+hal = "ip32"
+check = "o2-16-setup"
+[[machine.variant]]
+name = "thirty-two-bit"
+src = "ip32/setup-32"
+hal = "ip32"
+check = "o2-32-setup"
+
+[[machine]]
+id = "origin200"
+title = "SGI Origin 200 (IP27)"
+[[machine.variant]]
+name = "one-cpu-vga"
+src = "ip27/setup"
+hal = "ip27"
+check = "origin200-setup"
+[[machine.variant]]
+name = "two-cpu-vga"
+src = "ip27/setup-vga-mp"
+hal = "ip27"
+check = "origin200-mp-setup"
+[[machine.variant]]
+name = "rad4"
+src = "ip27/setup-rad4"
+hal = "ip27"
+check = "rad4-setup"
+
+[[machine]]
+id = "origin2000"
+title = "SGI Origin 2000 (IP27)"
+[[machine.variant]]
+name = "one-node-vga"
+src = "ip27/setup-vga"
+hal = "ip27"
+check = "origin2000-setup"
+[[machine.variant]]
+name = "two-node-vga"
+src = "ip27/setup-mp"
+hal = "ip27"
+check = "origin2000-mp2-setup"
+[[machine.variant]]
+name = "one-node-rad4km"
+src = "ip27/setup-rad4km"
+hal = "ip27"
+check = "origin2000-rad4km-setup"
+[[machine.variant]]
+name = "two-node-rad4km"
+src = "ip27/setup-rad4km-mp"
+hal = "ip27"
+check = "origin2000-rad4km-mp2-setup"
+
+[[machine]]
+id = "origin300"
+title = "SGI Origin 300 (IP35)"
+[[machine.variant]]
+name = "two-cpu"
+src = "ip35/setup"
+hal = "ip35"
+check = "origin300-setup"
+[[machine.variant]]
+name = "two-cpu-usb"
+src = "ip35/setup-origin300-usb"
+hal = "ip35"
+check = "origin300-usb-setup"
+
+[[machine]]
+id = "origin350"
+title = "SGI Origin 350 (IP35)"
+[[machine.variant]]
+name = "multiprocessor"
+src = "ip35/setup-origin350"
+hal = "ip35"
+check = "origin350-setup"
+[[machine.variant]]
+name = "one-cpu"
+src = "ip35/setup-origin350-up"
+hal = "ip35"
+check = "origin350-up-setup"
+
+[[machine]]
+id = "tezro"
+title = "SGI Tezro (IP35)"
+[[machine.variant]]
+name = "one-cpu"
+src = "ip35/setup-tezro-up"
+hal = "ip35"
+check = "tezro-up-setup"
+
+[[machine]]
+id = "fuel"
+title = "SGI Fuel (IP35)"
+[[machine.variant]]
+name = "default"
+src = "ip35/setup-fuel"
+hal = "ip35"
+check = "fuel-setup"
+
+[[machine]]
+id = "onyx350"
+title = "SGI Onyx 350 (IP35)"
+[[machine.variant]]
+name = "one-cpu"
+src = "ip35/setup-onyx350-up"
+hal = "ip35"
+check = "onyx350-up-setup"
+
+# Chain loader boot disks: SGI's PROM boots `shim` from a volume header. Each disk is made by tools/vhdisk from the built shim,
+# the machine's layer and an empty file for the stock sector 0 (and sector 1 for a second node). The layer's Cargo features are what
+# tools/bootcheck/boot builds for the machine's prom-desktop check.
+[[chain]]
+id = "origin200"
+port = "ip27"
+features = ""
+files = ["shim", "layer", "stock0"]
+[[chain]]
+id = "origin2000"
+port = "ip27"
+features = ",origin2000"
+files = ["shim", "layer", "stock0", "stock1"]
+[[chain]]
+id = "origin300"
+port = "ip35"
+features = ""
+files = ["shim", "nt", "layer", "stock0"]
+[[chain]]
+id = "fuel"
+port = "ip35"
+features = ",fuel"
+files = ["shim", "nt", "layer", "stock0"]
+[[chain]]
+id = "origin350-tezro-onyx350"
+port = "ip35"
+features = ",pic"
+files = ["shim", "nt", "layer", "stock0"]
+
+# The Indy's little-endian firmware: our parts only. The one-image flash holds SGI's PROM too, so the user makes it with ip22dual.py
+# from their own image. `tools` are copied from the repository to the same relative paths.
+[indy-firmware]
+parts = ["ip24prom-le.elf", "layer-ip22.bin", "ip24unpack.elf", "ip24hook.elf"]
+tools = ["tools/pack/ip22dual.py", "tools/pack/ip22reloc.py", "tools/pack/layerslot.py", "ip22/prom/tools/mkflash.py",
+         "ip22/prom/functions.txt", "ip22/prom/early.txt", "ip22/prom/functions-reve.txt", "ip22/prom/early-reve.txt"]
+
+# Third-party licence texts that travel with every asset: the binaries link code under these.
+[[notice]]
+name = "qlogic-isp12160-firmware.txt"
+copy = "crates/qlogic-isp/firmware/LICENSE"
+[[notice]]
+name = "bcm570x-openbsd-bge.txt"
+header = "crates/bcm570x/src/lib.rs"
+prefix = "//"
+[[notice]]
+name = "aic7880-sequencer.txt"
+header = "devarc/src/aic7880_seq.rs"
+prefix = "//!"
+
+[source]
+# Paths left out of the source archive. Nothing: see docs/release/publication-checklist.md for the files that need an owner's decision.
+exclude = []

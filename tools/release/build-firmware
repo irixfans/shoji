@@ -1,0 +1,43 @@
+#!/bin/bash
+# usage: build-firmware WORK OUT   Builds the firmware parts a release holds, in the toolchain image, into OUT:
+#   chain/ip27/shim.elf, chain/ip27/layer-{origin200,origin2000}.bin
+#   chain/ip35/shim.elf, chain/ip35/layer-{origin300,fuel,origin350-tezro-onyx350}.bin
+#   indy/{ip24prom-le.elf,layer-ip22.bin,ip24unpack.elf,ip24hook.elf}
+# The builds are the ones tools/bootcheck/boot runs for the prom-desktop and le-prom checks, with the same Cargo features. None reads an
+# SGI image. Run it under tools/bootslot/bootslot; it ends with "build-firmware: all steps ok".
+set -eu
+here=$(cd "$(dirname "$0")" && pwd)
+repo=$(cd "$here/../.." && pwd)
+work=$1 out=$2
+mkdir -p "$work" "$out"
+work=$(cd "$work" && pwd) out=$(cd "$out" && pwd)
+export CTR_MOUNTS="-v $work:/o"
+ctr() { env -u TMPDIR "$repo/tools/toolchain/ctr" "$work/ctr" "$@"; }
+mkdir -p "$work/ctr" "$out/chain/ip27" "$out/chain/ip35" "$out/indy"
+step() { local log=$1; shift; "$@" >"$work/$log.log" 2>&1 || { tail -20 "$work/$log.log"; echo "build-firmware: $log failed" >&2; exit 1; }; }
+
+for port in ip27 ip35; do
+  step "chain-$port" ctr env SHOJI_NATIVE=1 sh /src/chainload/$port/build.sh /o/chain-$port
+  cp "$work/chain-$port/shim.elf" "$out/chain/$port/shim.elf"
+done
+layer() { # PORT ID FEATURES
+  step "layer-$2" ctr env SHOJI_NATIVE=1 FEATURES="$3" sh /src/devarc/build.sh "$1chain" /o/layer-$2
+  cp "$work/layer-$2/layer-$1.bin" "$out/chain/$1/layer-$2.bin"
+}
+layer ip27 origin200 ""
+layer ip27 origin2000 ",origin2000"
+layer ip35 origin300 ""
+layer ip35 fuel ",fuel"
+layer ip35 origin350-tezro-onyx350 ",pic"
+
+pack="$repo/tools/pack/ip22dual.py"
+step indy-layer ctr env SHOJI_NATIVE=1 sh /src/devarc/build.sh ip22chain /o/indy-layer
+cp "$work/indy-layer/layer-ip22.bin" "$out/indy/layer-ip22.bin"
+step indy-prom ctr env SHOJI_NATIVE=1 $(python3 "$pack" le-env) FEATURES=dual-image sh /src/ip22/prom/build.sh --order le /o/indy-prom
+cp "$work/indy-prom/ip24prom-le.elf" "$out/indy/ip24prom-le.elf"
+step indy-unpack ctr env SHOJI_NATIVE=1 UNPACK_AT="$(python3 "$pack" unpack-at)" sh /src/ip22/prom/unpack/build.sh /o/indy-unpack
+cp "$work/indy-unpack/ip24unpack.elf" "$out/indy/ip24unpack.elf"
+step indy-hook ctr env SHOJI_NATIVE=1 $(python3 "$pack" hook-env) sh /src/ip22/prom/hook/build.sh /o/indy-hook
+cp "$work/indy-hook/ip24hook.elf" "$out/indy/ip24hook.elf"
+sha256sum "$out"/chain/*/* "$out"/indy/*
+echo "build-firmware: all steps ok"

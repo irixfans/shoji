@@ -1,0 +1,47 @@
+# What a release never holds. tools/release/release scans every tree and archive against this and refuses the whole asset on a hit.
+# A floor, not a ceiling: a file that is Microsoft's or SGI's and is on none of these lists is caught only by what its bytes say about
+# their maker, so the user's own copies stay out of the tree.
+
+# Exact file names (lower case, compared without regard to case).
+[names]
+microsoft = [
+  "ntoskrnl.exe", "ntkrnlmp.exe", "ntkrnlpa.exe", "hal.dll", "osloader.exe", "setupldr", "setupldr.exe", "arcinst.exe", "txtsetup.sif",
+  "setupdd.sys", "setupp.ini", "dosnet.inf", "layout.inf", "winnt32.exe", "autochk.exe", "ntdll.dll", "kernel32.dll", "user32.dll",
+  "gdi32.dll", "win32k.sys", "winsrv.dll", "csrss.exe", "winlogon.exe", "smss.exe", "services.exe", "lsass.exe", "explorer.exe",
+  "i8042prt.sys", "kbdclass.sys", "mouclass.sys", "kbdus.dll", "atdisk.sys", "scsiport.sys", "disk.sys", "cdrom.sys", "class2.sys",
+  "diskdump.sys", "vga.sys", "vga.dll", "framebuf.dll", "jazzg364.sys", "jazzg300.sys", "ql10wnt.sys", "aic78xx.sys", "ncrc710.sys",
+  "ncr53c9x.sys", "fastfat.sys", "ntfs.sys", "ndis.sys", "tcpip.sys", "afd.sys", "serial.sys", "parallel.sys", "sermouse.sys",
+  "scsiprnt.sys", "cirrus.sys", "cirrus.dll", "s3.sys", "s3.dll", "opengl32.dll", "glu32.dll", "msvcrt.dll", "mmdrv.dll", "sndsys32.dll",
+]
+sgi = [
+  "sash", "sash64", "ide", "fx", "symmon", "unix", "sgilabel", "arm1.u", "geif.u", "ged1b.u", "gevers.bin", "gltable.bin",
+  "buzz_ucode.bin", "buzz_xform.bin", "gr2hq2", "gr2ge7", "gr2t60", "gr2t72",
+]
+
+# Shell patterns on the lower-case file name.
+[patterns]
+microsoft = ["*.sy_", "*.dl_", "*.ex_", "*.in_", "ntwks40*", "ntsvr40*", "cdrom_w.40"]
+sgi = ["ip[0-9][0-9]prom*.bin", "ip[0-9][0-9]prom*.image", "*prom.image", "*.tardist", "*.idb", "*.sw", "*.sw64", "*.sw32",
+       "ge11*.bin", "hq3*.bin", "hq3*.u", "*.vfo"]
+# disc and disk images carry whole products; the chain loader's volume-header disks are made by the release script itself and are
+# scanned inside it, not by name
+disk = ["*.iso", "*.cue", "*.mdf", "*.nrg"]
+
+# SHA-256 of images this project's records name. The user's own copies; any name.
+[hashes]
+"333a0b2e39bb828a28a758b6f633ae7290030129dc747297a1be68dc317b86ae" = "SGI IP24 PROM 5.3 Rev B10"
+"7b3eb33889bcc40c3dadc7093c06d3e221b6e2a5073acc556f62932b08b6cd8a" = "SGI IP22 PROM 5.3 Rev E"
+"11230c353cb14fcc50ede286df228e169e32fc9e5a2206276ae29c259fafb23c" = "SGI O2 PROM 4.18"
+"024d2f28b526933e8f00d964fefdfcd9b0e873d504a43d9307099579e2b59ae9" = "SGI base I/O PROM 6.156 (io6prom.img)"
+"554924380189a03a512156af2faa38344902f251b49fd5c80c253c23ecaff27b" = "SGI IP35 PROM 6.210 payload"
+"93e41c72f77dcb7271e60c124d793e70800b6536cd8e1adf6d41372ed60e0e30" = "Microsoft Jazz firmware, mipsel_bios.bin"
+"eeb09e05dc10e1e5aecf55946bcf0059ff8830972d2f0b6fba0e5b2e64731150" = "Microsoft ARCLDR.EXE, Windows 2000 CD"
+"db3d882a8abb04115c64c608a1edfadd5bd6adde21ffb744a1927a8d75f02c88" = "Microsoft ARCSETUP.EXE, Windows 2000 CD"
+"5fde60cec5a07b286ed8cca53f2f06de8d8c00b96242af3c7d7b6f2a09315f61" = "Microsoft osloader.exe, Windows XP SP3 CD"
+
+# What a binary file says about its maker (ASCII and UTF-16LE). Text files are not scanned: our documents name both companies.
+[signatures]
+microsoft = ["Microsoft Corporation", "Microsoft Corp.", "Microsoft(R)", "Microsoft (R)", "(c) Microsoft", "(C) Microsoft", "Copyright (c) 1991,1992 Microsoft"]
+sgi = ["Silicon Graphics, Inc", "Silicon Graphics Inc", "Silicon Graphics Computer Systems", "Copyright Silicon Graphics", "Copyright (c) Silicon Graphics"]
+# extensions that are scanned as binary even without a NUL in their first 8 KiB
+binary_extensions = [".dll", ".sys", ".exe", ".elf", ".bin", ".img", ".drv", ".ocx", ".cpl"]
