@@ -56,9 +56,9 @@ Indy desktop run is capped at 420 seconds (the restart check at 720).
 ## Indy (IP24) on iris
 
 The checks are `indy-desktop`, `indy-restart`, `indy-gdi-scene`, `indy-gl-scene`, `indy-stop` (a bug check after the desktop, [notebook](notebooks/graphics.md#2026-11-28-the-stop-screen-over-the-indy-desktop-and-the-recorders-cost)), `indy-prom-desktop` and `indy-setup`. Iris is the emulator. Every Indy check needs iris `indy/nt` (little-endian CPU, doubleword-invariant memory, the EEROM byte-order latch): the stub stores for that memory and cannot start on `spike/indy-ps2-tab`. `indy-prom-desktop` is the check for the real route. `IRIS` names the directory holding `iris` and
-`mkvh`, built from iris `indy/nt`, which has the `prom_patch` option.
+`mkvh`, built from iris `indy/nt`.
 
-The firmware is SGI's stock PROM, patched at load by iris's `prom_patch` (devarc's hook; the image of a modified PROM chip), which loads the big-endian stub
+The stage route's firmware is SGI's stock PROM with devarc's hook written in (the image of a modified PROM chip, made from the user's PROM by `devarc/run-iris.py` and loaded as the ordinary `prom`), which loads the big-endian stub
 from the volume-header disk. The stub hands over to devarc (the `ip22` front-end in [devarc](../devarc/README.md)), which reads the disk itself. The notebook's ten runs are of that build, then called the ARC stage.
 
 The disk is the Jazz-made install on the WD33C93A (`wd33c93.sys`, which the boot script names `wdhpc3`). The display is
