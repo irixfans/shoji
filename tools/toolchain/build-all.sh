@@ -94,6 +94,7 @@ in_tooling() {
   (cd /src/tools/release && python3 -m unittest test_release)
   (cd /src/tools/ntsetup && python3 -m unittest test_devrefresh test_oemtree test_clonename test_probecheck test_checkinstall test_sifedit test_mktxtsetup test_mkoem test_setupcache test_update test_irixfw test_ip35_family test_audio_unattend test_ip22_family)
   (cd /src/tools/ntsetup/probes && python3 -m unittest test_oemprobe)
+  (cd /src/tools/ntiso && CARGO_TARGET_DIR=/w/target-ntiso cargo test --locked)
   (cd /src/drivers/bochsvga && python3 -m unittest test_oemsetup)
   (cd /src/ip27/setup-vga && python3 -m unittest test_setup)
   (cd /src/ip27 && python3 -m unittest test_setup_dirs)
