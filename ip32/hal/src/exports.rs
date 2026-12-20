@@ -6,6 +6,7 @@ use arcfw::o2cpu;
 use crate::{banner, bus, clock, cpu, dma, ds2502, env, irq, kd, pci, poweroff, reset, rtc, serial};
 use core::ffi::c_void;
 use core::panic::PanicInfo;
+use hal_display::takeback::Raised;
 use hal_display::{font, loader, Console};
 use mips_cpu::Cp0;
 use mmio::Io;
@@ -704,10 +705,11 @@ pub unsafe extern "C" fn HalReturnToFirmware(routine: u32) -> ! {
 pub unsafe extern "C" fn HalDisplayString(s: *const u8) {
     let _lock = DISPLAY_LOCK.enter(hal_display::lock::SPINS);
     if let Some(c) = (*(&raw mut SCREEN)).as_mut() {
-        if !HAL_OWNS_DISPLAY {
+        let taking_back = !HAL_OWNS_DISPLAY;
+        // Raised against the driver's thread; only a bug check's text keeps it, as the next access to user memory would fault at HIGH_LEVEL.
+        let _raised = Raised::new(|level| KeSwapIrql(level), IRQL_HIGH, taking_back, cstr(s));
+        if taking_back {
             HAL_OWNS_DISPLAY = true;
-            // Stays raised: the caller may be a thread another can preempt, and the driver's pushes would land in our command stream.
-            KeSwapIrql(IRQL_HIGH);
             if !RESET_DISPLAY.is_null() {
                 let reset: unsafe extern "C" fn(u32, u32) -> u8 = core::mem::transmute(RESET_DISPLAY);
                 let (cols, rows) = c.size();

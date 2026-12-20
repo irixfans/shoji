@@ -67,9 +67,9 @@ HARD = {"vector", "reset", "cachewalk", "adjacent"}
 # and the code it jumps into; words/window: the words that give the IP27's copy end, else the whole payload up to `window`;
 # windows: {overflow piece name: (lo, hi)}, the flash a piece must lie in (the IP35's way back rewrites sector 0 and reads its credit there);
 # gp_cpu_order: a little-endian image stores the gp table in the CPU's order, because the port's code loads it with a plain `ld`;
-# stale_check: `check` fails on an address of SGI's that our code builds for a function that moved (the IP27 rebuild has 8 left: fn_05840 and fn_05884 +0x28, fn_32728, fn_57844).
+# stale_check: `check` fails on an address of SGI's that our code builds for a function that moved.
 PORTS = {
-    "ip27": dict(vector_end=0x800, reset=0x800, walk=(), words=(0xDD700, 0xDD708), window=None, profile="ip27", sum_byte=None, le_reserve=(0xB2000, 0xCA000), windows={}, gp_cpu_order=True, stale_check=False),
+    "ip27": dict(vector_end=0x800, reset=0x800, walk=(), words=(0xDD700, 0xDD708), window=None, profile="ip27", sum_byte=None, le_reserve=(0xB2000, 0xCA000), windows={}, gp_cpu_order=True, stale_check=True),
     "ip35": dict(vector_end=0x420, reset=0x400, walk=(0x4980, 0x4E80, 0x4E8C), words=None, window=0x200000, profile="ip35", sum_byte=0xFF, le_reserve=None, windows={"oscredit": (0, 0x10000)}, gp_cpu_order=True, stale_check=True),
 }
 

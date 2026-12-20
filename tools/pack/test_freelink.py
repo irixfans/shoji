@@ -504,6 +504,9 @@ class FreeLink(unittest.TestCase):
         words = [lui(8, 0x1FC0), daddiu(8, 8, 0xC0)]
         self.assertEqual(self.stale(words, words), [])
 
+    def test_every_port_asks_for_the_check(self):
+        self.assertEqual({p: v["stale_check"] for p, v in F.PORTS.items()}, {"ip27": True, "ip35": True})
+
     def test_pinned_lists_each_class_from_its_source(self):
         secs = F.elf_sections(elf())[0]
         need = F.required_pins(self.w, secs, self.src)

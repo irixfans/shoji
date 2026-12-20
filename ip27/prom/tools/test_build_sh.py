@@ -20,6 +20,7 @@ mkdir -p "$CARGO_TARGET_DIR/$target/release"
 PYTHON = r"""#!/bin/sh
 case "$*" in
 *freelink.py*) echo "freelink $*" >> "$STUB_LOG"; [ "$3" != layout ] || : > "$6" ;;
+*leasm.py*) echo "leasm $*" >> "$STUB_LOG" ;;
 *check_frameless.py*) echo "frameless $*" >> "$STUB_LOG" ;;
 *ovf_layout.py*) echo "ovf_layout $*" >> "$STUB_LOG" ;;
 *) exit 1 ;;
@@ -82,12 +83,29 @@ class BuildSh(unittest.TestCase):
     def test_little_endian_builds_follow_the_same_default(self):
         rc, err, log, elfs = self.build("--order", "le")
         self.assertEqual((rc, elfs), (0, ["ip27prom-le.elf"]), err)
+        log = [l for l in log if not l.startswith("leasm")]
         self.assertIn("cargo PROM_LAYOUT=free ", log[0])
         self.assertIn("mips64el-r10000-none", log[0])
         self.assertEqual(log[-1].split()[0], "frameless")
         rc, err, log, elfs = self.build("--order", "le", "--layout", "sgi")
         self.assertEqual((rc, elfs), (0, ["ip27prom-sgi-le.elf"]), err)
-        self.assertIn("--noinhibit-exec", log[0])
+        self.assertIn("--noinhibit-exec", [l for l in log if not l.startswith("leasm")][0])
+
+    def test_the_little_endian_sources_are_rewritten_with_the_builds_cfg_before_cargo_runs(self):
+        rc, err, log, _ = self.build("--order", "le", "--features", "os-type,nt-handover")
+        self.assertEqual(rc, 0, err)
+        self.assertEqual(log[0].split()[0], "leasm")
+        self.assertIn("--cfg free_link --cfg feature=os-type --cfg feature=nt-handover", log[0])
+        self.assertRegex(log[0], r"/tree/src$")
+        rc, err, log, _ = self.build("--order", "le", "--layout", "sgi")
+        self.assertEqual(rc, 0, err)
+        self.assertNotIn("free_link", log[0])
+
+    def test_the_big_endian_build_never_runs_the_rewriter(self):
+        for args in ((), ("--layout", "sgi")):
+            rc, err, log, _ = self.build(*args)
+            self.assertEqual(rc, 0, err)
+            self.assertNotIn("leasm", [l.split()[0] for l in log])
 
     def test_an_unknown_layout_or_order_is_refused_before_building(self):
         for args in (("--layout", "hybrid"), ("--order", "mixed")):

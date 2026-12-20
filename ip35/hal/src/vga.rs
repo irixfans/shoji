@@ -63,10 +63,8 @@ const PALETTE: [(u8, [u8; 3]); 16] = [
     (0x3f, [0x3f, 0x3f, 0x3f]),
 ];
 
-/// Whether `text` is the head of a bug check's screen ("STOP: ..."), the one print that may take the card from a video driver.
-pub fn is_stop_text(text: &[u8]) -> bool {
-    text.windows(5).any(|w| w == b"STOP:")
-}
+/// The one print that may take the card from a video driver: a bug check's screen.
+pub use hal_display::takeback::is_stop_text;
 
 pub struct Text<L: Legacy> {
     l: L,

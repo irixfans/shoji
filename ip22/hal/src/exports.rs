@@ -8,6 +8,7 @@ use crate::nt::*;
 use crate::isr::{self, Stats};
 use crate::{banner, bootvars, bus, cacheerr, clock, dma, express, irq, nodes, ostype, reset};
 use ioc2::ioc::Board;
+use hal_display::takeback::Raised;
 use hal_display::{font, loader, Console};
 use core::arch::global_asm;
 use core::ffi::c_void;
@@ -975,11 +976,11 @@ pub unsafe extern "C" fn HalDisplayString(s: *const u8) {
     let mut h = Mmio;
     if let Some(state) = (*(&raw mut STATE)).as_mut() {
         if let Some(c) = state.console.as_mut() {
-            if !state.hal_owns_display {
+            let taking_back = !state.hal_owns_display;
+            // Raised against the driver's thread; only a bug check's text keeps it, as the next access to user memory would fault at HIGH_LEVEL.
+            let _raised = Raised::new(|level| KeSwapIrql(level), IRQL_HIGH, taking_back, cstr(s));
+            if taking_back {
                 state.hal_owns_display = true;
-                // Stays raised: the caller may be a thread that another can preempt, and its
-                // stores to REX3 would land on the console (the bug check ends the machine).
-                KeSwapIrql(IRQL_HIGH);
                 if !state.reset_display.is_null() {
                     let reset: unsafe extern "C" fn(u32, u32) -> u8 = core::mem::transmute(state.reset_display);
                     let (cols, rows) = c.size();

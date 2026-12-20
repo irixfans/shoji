@@ -67,6 +67,21 @@ class Ip27Le(unittest.TestCase):
         self.assertTrue(any("big-endian" in e for e in ip27le.check(bytes(flash), img, LAYER)))
         self.assertTrue(any("slot table" in e for e in ip27le.check(ip27le.flash_image(img, LAYER[:-1], "pairs"), img, LAYER)))
 
+    def test_the_origin_200_record_carries_its_machine_type_and_flash_cycles(self):
+        img = le_image()
+        for lane in LANES:
+            flash = ip27le.flash_image(img, LAYER, lane, origin200=True)
+            self.assertEqual([struct.unpack_from(">I", flash, o)[0] for o in (0x8C, 0x90, 0x9C)], [15, 1, 4])
+            self.assertEqual(sum(flash[:0xDDE00]) & 0xFF, 0)
+            self.assertEqual(ip27le.check(flash, img, LAYER, lane, origin200=True), [])
+            self.assertTrue(any("machine type" in e for e in ip27le.check(ip27le.flash_image(img, LAYER, lane), img, LAYER, lane, origin200=True)))
+
+    def test_without_the_option_the_record_keeps_the_images_words(self):
+        img = bytearray(le_image())
+        img[0x8C:0x90] = struct.pack(">I", 8)
+        flash = ip27le.flash_image(bytes(img), LAYER)
+        self.assertEqual([struct.unpack_from(">I", flash, o)[0] for o in (0x8C, 0x90, 0x9C)], [8, struct.unpack_from(">I", img, 0x90)[0], struct.unpack_from(">I", img, 0x9C)[0]])
+
     def test_code_in_the_layers_range_is_refused(self):
         img = bytearray(le_image())
         img[ip27le.LAYER_AT + 8] = 0x24

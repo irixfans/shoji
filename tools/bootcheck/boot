@@ -1901,8 +1901,10 @@ elif [ $stage = le ]; then
     || { tail -20 "$out/prom-build.log"; exit 1; }
   python3 -I "$repo/tools/pack/freelink.py" image ip27 "$IP27PROM_PAYLOAD" "$out/prom/ip27prom-le.elf" "$out/prom/ip27.le.img" "$out/prom/ip27.le.map" || exit 1
   python3 -I "$repo/tools/pack/freelink.py" check ip27 "$IP27PROM_PAYLOAD" "$out/prom/ip27.le.img" "$out/prom/ip27.le.map" "$out/prom/ip27prom-le.elf" || exit 1
-  python3 -I "$repo/tools/pack/ip27le.py" image "$out/prom/ip27.le.img" "$out/devarc/layer-ip27.bin" "$out/devarc/flash-ip27le.bin" || exit 1
-  python3 -I "$repo/tools/pack/ip27le.py" check "$out/devarc/flash-ip27le.bin" "$out/prom/ip27.le.img" "$out/devarc/layer-ip27.bin" || exit 1
+  # QEMU patches the Origin 200's machine type into an unbound flash only, so the node's own flash carries it
+  o200_record=""; case $check in origin200*) o200_record=--origin200 ;; esac
+  python3 -I "$repo/tools/pack/ip27le.py" image "$out/prom/ip27.le.img" "$out/devarc/layer-ip27.bin" "$out/devarc/flash-ip27le.bin" $o200_record || exit 1
+  python3 -I "$repo/tools/pack/ip27le.py" check "$out/devarc/flash-ip27le.bin" "$out/prom/ip27.le.img" "$out/devarc/layer-ip27.bin" $o200_record || exit 1
 else
   nfeatures=""; case $check in onyx350-kona-desktop) nfeatures=",pic,kona-display" ;; fuel-vpro-desktop|fuel-vpro-gdi-scene|fuel-vpro-gl-scene|fuel-vpro-stop|fuel-vpro-stop-cut) nfeatures=",fuel,vpro" ;; origin2000*|onyx2-desktop|onyx2-mp-desktop|onyx2-net|onyx2-serial|onyx2-audio*) nfeatures=",origin2000" ;; onyx2-kona-*|onyx2-server-desktop) nfeatures=",origin2000,kona-display" ;; indy*) nfeatures=",newport" ;; indigo2-express*) nfeatures=",gr2,indigo2" ;; indigo2*) nfeatures=",newport,indigo2" ;; octane2-vpro-desktop|octane2-vpro-gdi-scene|octane2-vpro-gl-scene|octane2-vpro-stop|octane2-vpro-stop-cut) nfeatures=",vpro" ;; octane-impact-*) nfeatures=",impact" ;; esac
   nfeatures="$nfeatures${STAGE_FEATURES:-}"

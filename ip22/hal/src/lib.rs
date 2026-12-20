@@ -91,4 +91,16 @@ mod tests {
         assert!(src.contains("if board_now() != Board::Indigo2 || bus != 0 {\n        return None;"));
         assert!(src.contains("Mmio.read32(ioc2::eisa::EIU_PROBE)"));
     }
+
+    #[test]
+    fn a_print_after_a_driver_returns_at_the_callers_irql_unless_it_is_a_bug_check() {
+        let src = include_str!("exports.rs");
+        let f = &src[src.find("fn HalDisplayString").unwrap()..];
+        let f = &f[..f.find("\n}\n").unwrap()];
+        assert!(!f.contains("KeSwapIrql(IRQL_HIGH)"), "HalDisplayString raises for good, whatever it prints");
+        let raise = f.find("let _raised = Raised::new(").expect("HalDisplayString never raises, or drops the raise at once");
+        for step in ["reset(cols, rows)", "c.reclaim()"] {
+            assert!(raise < f.find(step).unwrap(), "{step} runs before the raise, where the driver's thread can still store to the board");
+        }
+    }
 }

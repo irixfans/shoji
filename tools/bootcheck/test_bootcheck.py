@@ -7640,6 +7640,12 @@ class Ip27LittleEndianPromChecksTest(unittest.TestCase):
                      'run-qemu.py" ip27le "$QEMU" "$out/devarc/flash-ip27le.bin"'):
             self.assertIn(want, self.BOOT)
 
+    def test_the_origin_200_checks_set_the_origin_200_record_and_no_other_does(self):
+        # QEMU patches the Origin 200's machine type into an unbound flash only; the node's own flash needs it set when the image is made
+        self.assertRegex(self.BOOT, r'ip27le.py" image [^\n]*\$o200_record')
+        self.assertRegex(self.BOOT, r'ip27le.py" check [^\n]*\$o200_record')
+        self.assertRegex(self.BOOT, r"(?m)^  o200_record=\"\"; case \$check in origin200\*\) o200_record=--origin200 ;; esac$")
+
     def test_the_two_node_check_gives_node_1_a_flash_of_its_own(self):
         self.assertIn("node1-flash=flash1", self.BOOT)
         self.assertIn("node-name=flash1", self.BOOT)

@@ -19,8 +19,10 @@ register the branch reads, or the branch is a likely one, both paths carry a cop
 build (promdiff does not hold it to SGI's instruction count), so the added instructions cost code space and run time, not a failed check.
 
 The rewritten routine is longer than SGI's, so a jump to `fn_01a24 + 1344` (an offset in SGI's layout) becomes a jump to a label the tool puts
-before the instruction at that offset. An `asm!` block whose memory operand is a `{name}` placeholder is left to its `cfg` pair in the source.
+before the instruction at that offset. An `asm!` block whose memory operand is a `{name}` placeholder is left to its `cfg` pair in the source, unless it asks for `# leasm: swap` (below).
 
+A block with the line `# leasm: swap` is rewritten although its memory operands are `{name}` placeholders, and `# leasm: cpu {f}` names
+the placeholders whose memory holds the CPU's order (a cell only the block and its Rust caller touch), which it leaves alone.
 A block with the line `# leasm: raw` is left as it is: it reads memory as the cache or the bus holds it (pk_m.rs, the cache walk).
 A block it cannot rewrite is reported and left as it is: one with an unaligned or floating-point access, with no two registers to spare,
 that builds its text from a macro it does not know, or hoists a slot that reads the link register.
@@ -33,7 +35,7 @@ import sys
 from pathlib import Path
 
 NAMES = ("zero at v0 v1 a0 a1 a2 a3 a4 a5 a6 a7 t0 t1 t2 t3 s0 s1 s2 s3 s4 s5 s6 s7 t8 t9 k0 k1 gp sp fp ra").split()
-ALIAS = {"s8": "fp"}
+ALIAS = {"s8": "fp", "t4": "t0", "t5": "t1", "t6": "t2", "t7": "t3"}   # $t4 to $t7 are $12 to $15 in the o32 names SGI's text uses
 CALLEE_SAVED = {"ra", "s0", "s1", "s2", "s3", "s4", "s5", "s6", "s7", "fp", "gp"}
 
 LOADS = {"lb", "lbu", "lh", "lhu", "lw", "lwu", "ld", "ll", "lld", "lwl", "lwr", "ldl", "ldr", "lwc1", "ldc1"}
@@ -43,8 +45,9 @@ LIKELY = {"beql": "bne", "bnel": "beq", "beqzl": "bnez", "bnezl": "beqz", "bgezl
 LINK_BRANCH = {"bal", "bgezal", "bltzal", "bgezall", "bltzall"}
 COND = {"beq", "bne", "beqz", "bnez", "bgez", "bgtz", "blez", "bltz", "bgezal", "bltzal", "bc1t", "bc1f"}
 BRANCHES = COND | set(LIKELY) | LINK_BRANCH | {"b", "j", "jal", "jr", "jalr", "bgezall", "bltzall", "bc1tl", "bc1fl"}
-MEM_RE = re.compile(r"^(.*)\((\$\w+)\)$")
-REG_RE = re.compile(r"\$(\w+)")
+MEM_RE = re.compile(r"^(.*)\((\$\w+|\{\w+\})\)$")
+REG_RE = re.compile(r"\$(\w+)|(\{\w+\})")
+PLACEHOLDER = re.compile(r"\{\w+\}")
 
 
 class Unsupported(Exception):
@@ -53,6 +56,8 @@ class Unsupported(Exception):
 
 def reg(text):
     """The canonical name of `$a0`, `$4`, `$s8`, or None when `text` is not an integer register."""
+    if PLACEHOLDER.fullmatch(text.strip()):      # an `asm!` operand: some register of the compiler's choice
+        return text.strip()
     m = re.fullmatch(r"\$(\w+)", text.strip())
     if not m:
         return None
@@ -66,7 +71,7 @@ def reg(text):
 def regs_in(text):
     out = set()
     for m in REG_RE.finditer(text):
-        r = reg("$" + m.group(1))
+        r = reg("$" + m.group(1)) if m.group(1) else m.group(2)
         if r:
             out.add(r)
     return out
@@ -130,9 +135,20 @@ def _defs_uses(ins):
     return named, named
 
 
+def tag(r):
+    """The register as an operand: a name gets its `$`, an `asm!` placeholder stays as it is."""
+    return r if r.startswith("{") else "$" + r
+
+
+# `asm!` placeholders (`{f}`) whose memory the block says holds the CPU's order, from its `# leasm: cpu {f}` lines
+CPU_BASES = set()
+
+
 def neutral(ins):
     """True when the access needs no reversal."""
     rt, _, base = ins.mem()
+    if base in CPU_BASES:
+        return True
     if ins.mn in ("lb", "lbu", "sb"):
         return True
     if base == "gp" and ins.mn in LOADS:
@@ -210,8 +226,8 @@ def expand(ins, k0=K0, k1=K1):
     if not needs_reversal(ins):
         return [ins.text]
     rt, _, base = ins.mem()
-    r = "$" + rt
-    if {"$" + rt, "$" + base if mn_is_store(ins) else "$" + rt} & {k0, k1}:
+    r = tag(rt)
+    if {tag(rt), tag(base) if mn_is_store(ins) else tag(rt)} & {k0, k1}:
         raise Unsupported("a temporary is an operand: " + ins.text)
     mn = ins.mn
     if mn in ("ld", "lld"):
@@ -370,7 +386,7 @@ class Rewriter:
         store, when `rt` is dead after the store."""
         rt, _, base = ins.mem()
         prev = self.out[-1].strip() if self.out else ""
-        m = re.fullmatch(r"(?:ori|addiu|daddiu) \$%s, \$zero, (0x[0-9a-fA-F]+|\d+)" % rt, prev)
+        m = re.fullmatch(r"(?:ori|addiu|daddiu) \$%s\s*,\s*\$zero\s*,\s*(0x[0-9a-fA-F]+|\d+)" % rt, prev)
         if ins.mn not in ("sd", "sw") or not m or rt in self.live[i]:
             raise Unsupported("no two dead registers for: " + ins.text)
         n = int(m.group(1), 0)
@@ -572,29 +588,78 @@ def split_args(body):
 
 def literal(s):
     """The text of a string literal."""
-    return bytes(s[1:-1], "utf-8").decode("unicode_escape")
+    body = re.sub(r"\\\n\s*", "", s[1:-1])       # a backslash at a line's end joins it to the next, dropping that line's indent
+    return bytes(body, "utf-8").decode("unicode_escape")
 
 
 STR = r'"(?:[^"\\]|\\.)*"'
-MACROS = {}      # name -> (parameter names, body) of the one-rule `macro_rules!` of the file being rewritten
+MACROS = {}      # name -> [(parameters, body)] of the `macro_rules!` of the file being rewritten: a parameter is (name, kind) or a literal token
+
+
+def macro_end(src, i):
+    """The index just past the brace group that opens at src[i - 1]."""
+    depth = 1
+    while depth:
+        if src.startswith("//", i):
+            i = src.index("\n", i)
+            continue
+        if src[i] == '"':
+            i += 1
+            while src[i] != '"':
+                i += 2 if src[i] == "\\" else 1
+        else:
+            depth += {"{": 1, "}": -1}.get(src[i], 0)
+        i += 1
+    return i
 
 
 def collect_macros(src):
-    """The one-rule macros of `src` whose parameters are all literals, as `MACROS` keeps them."""
+    """The `macro_rules!` of `src` whose rules take literal, ident or exact-token arguments, as `MACROS` keeps them."""
     MACROS.clear()
-    for m in re.finditer(r"macro_rules!\s+(\w+)\s*\{\s*\(([^)]*)\)\s*=>\s*\{", src):
-        i, depth = m.end(), 1
-        while depth:
-            depth += {"{": 1, "}": -1}.get(src[i], 0)
-            i += 1
-        params = re.findall(r"\$(\w+):literal", m.group(2))
-        if len(params) == m.group(2).count("$"):
-            MACROS[m.group(1)] = (params, src[m.end():i - 1].strip())
+    for m in re.finditer(r"macro_rules!\s+(\w+)\s*\{", src):
+        end = macro_end(src, m.end())
+        text, rules, i = src[m.end():end - 1], [], 0
+        while True:
+            r = re.compile(r"\s*\(([^)]*)\)\s*=>\s*\{").match(text, i)
+            if not r:
+                break
+            j = macro_end(text, r.end())
+            params = []
+            for p in (x.strip() for x in r.group(1).split(",") if x.strip()):
+                k = re.fullmatch(r"\$(\w+):(literal|ident|expr|tt)", p)
+                params.append((k.group(1), k.group(2)) if k else p)
+            rules.append((params, text[r.end():j - 1].strip()))
+            i = j
+            while i < len(text) and (text[i] in "; \n\t" or text.startswith("//", i)):
+                i = text.index("\n", i) if text.startswith("//", i) else i + 1
+        if rules and i >= len(text.rstrip()):
+            MACROS[m.group(1)] = rules
+
+
+def macro_body(name, parts):
+    """The body of the first rule of macro `name` that takes `parts`, with the arguments put in, or None."""
+    for params, body in MACROS.get(name, ()):
+        if len(params) != len(parts):
+            continue
+        ok = True
+        for p, a in zip(params, parts):
+            if isinstance(p, str):
+                ok &= a == p
+            elif p[1] == "literal":
+                ok &= bool(re.fullmatch(STR + r"|-?(?:0x[0-9a-fA-F]+|\d+)", a))
+            elif p[1] == "ident":
+                ok &= bool(re.fullmatch(r"\w+", a))
+        if ok:
+            for p, a in zip(params, parts):
+                if not isinstance(p, str):
+                    body = re.sub(r"\$%s\b" % p[0], lambda _: a, body)
+            return body
+    return None
 
 
 def expand_macro(arg):
-    """The text a template argument stands for: a string literal, `concat!`, `lines!` or a file macro of literals."""
-    if re.fullmatch(STR, arg):
+    """The text a template argument stands for: a string literal, `concat!`, `lines!` or a macro of the file."""
+    if re.fullmatch(STR, arg, re.S):
         return literal(arg)
     if re.fullmatch(r"-?(?:0x[0-9a-fA-F]+|\d+)", arg):
         return arg      # an integer literal, which `concat!` writes as it is
@@ -605,17 +670,19 @@ def expand_macro(arg):
             return "".join(expand_macro(p) for p in parts)
         if m.group(1) == "lines":
             return "".join(expand_macro(p) + "\n" for p in parts)
-        if m.group(1) in MACROS and len(MACROS[m.group(1)][0]) == len(parts):
-            params, body = MACROS[m.group(1)]
-            for name, val in zip(params, parts):
-                body = re.sub(r"\$%s\b" % name, lambda _: val, body)
+        body = macro_body(m.group(1), parts)
+        if body is not None:
             return expand_macro(body)
     raise Unsupported("a template line built by a macro: " + arg[:60])
 
 
 def template_lines(arg):
-    """The asm lines a template argument holds."""
-    return expand_macro(arg).split("\n")
+    """The asm lines a template argument holds, a label before an instruction on a line of its own."""
+    out = []
+    for l in expand_macro(arg).split("\n"):
+        m = re.match(r"\s*([\w.$]+:)\s*(\S.*)$", l)
+        out += [m.group(1), m.group(2)] if m else [l]
+    return out
 
 
 MEMOP = re.compile(r'\b(?:l[bhwd]u?|lwu|ll|lld|s[bhwd]|sc|scd|[ls]w[lr]|[ls]d[lr]|[ls][wd]c1)\s+\$\w+,\s*[^"]*\(\$\w+\)')
@@ -648,14 +715,24 @@ INVERSE = {"beq": "bne", "bne": "beq", "beqz": "bnez", "bnez": "beqz", "bgez": "
 LOCAL = re.compile(r"\d+[fb]$")
 
 
-def far_branches(lines, serial):
-    """`lines` with each branch to a symbol turned into a jump: an outlined body is a long way from the code it branches back to,
-    and a branch reaches 128 KiB. A conditional branch becomes the opposite one over a `j`; its slot runs first."""
+FUNCTION = re.compile(r"(?:k1_)?fn_[0-9a-f]+")
+
+
+def far_branches(lines, serial, only=None):
+    """`lines` with each branch to a symbol (with `only`, a pattern: to a symbol it matches) turned into a jump: an outlined body is a
+    long way from the code it branches back to, a function the free link moves can land far from its callers, and a branch reaches 128 KiB.
+    A conditional branch becomes the opposite one over a `j`; its slot runs first."""
     out, i = [], 0
     while i < len(lines):
         ins = Ins(lines[i]) if classify(lines[i]) == "ins" else None
         if ins is not None and ins.mn == "beq" and ins.ops[:2] == ["$zero", "$zero"]:
             ins = Ins("b " + ins.ops[2])        # always taken
+        if ins is not None and only is not None and not only.fullmatch(ins.ops[-1] if ins.ops else ""):
+            ins = None
+        if ins is not None and ins.mn == "bal" and not LOCAL.match(ins.ops[0]):
+            out.append("jal " + ins.ops[0])     # the slot stays where it is
+            i += 1
+            continue
         if ins is None or ins.mn not in COND or LOCAL.match(ins.ops[-1]) or ins.mn in LINK_BRANCH:
             if ins is not None and ins.mn == "b" and not LOCAL.match(ins.ops[0]):
                 out.append("j " + ins.ops[0])
@@ -739,7 +816,7 @@ def rewrite_block(body, serial, fn=None, inline=False):
     args = [a for a in map(apply_cfg, split_args(body)) if a is not None]
     templates, tail = [], []
     for k, a in enumerate(args):
-        if re.match(r'("|concat!|crate::|[a-z_]+!)', a) and not tail:
+        if re.match(r'("|concat!|crate::|[a-z_0-9]+!)', a) and not tail:
             templates.append(a)
         else:
             tail = args[k:]
@@ -756,16 +833,21 @@ def rewrite_block(body, serial, fn=None, inline=False):
         return None, serial, None
     if "# leasm: raw" in lines:
         return None, serial, None
-    if inline and any("{" in l and classify(l) == "ins" and Ins(l).mn in LOADS | STORES for l in lines):
-        return None, serial, None       # an operand names the register: the source has a `cfg` pair for it
+    if inline and "# leasm: swap" not in lines and any("{" in l and classify(l) == "ins" and Ins(l).mn in LOADS | STORES for l in lines):
+        return None, serial, None       # an operand names the register: the source has a `cfg` pair, or the block says `# leasm: swap`
     outline = "# leasm: outline" in lines
+    CPU_BASES.clear()
+    for l in lines:
+        if l.startswith("# leasm: cpu "):
+            CPU_BASES.update(l.split()[3:])
     lines = [l for l in lines if not l.startswith("# leasm:")]
     placed = set()
     if fn:
         lines, placed = with_labels(fn, lines)
     rw = Rewriter(lines, serial)
     out = rw.run()
-    if not rw.changed:
+    out, rw.serial = far_branches(out, rw.serial, FUNCTION)
+    if not rw.changed and out == lines:
         return None, rw.serial, None
     PLACED.update((fn, off) for off in placed)
     if outline:

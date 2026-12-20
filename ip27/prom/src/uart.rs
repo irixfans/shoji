@@ -43,7 +43,7 @@ const UART_WAIT: u64 = 10_000;
 #[inline(always)]
 unsafe fn lw(addr: u64) -> i64 {
     let v: i64;
-    unsafe { core::arch::asm!("lw {v}, 0({a})", v = out(reg) v, a = in(reg) addr, options(readonly, nostack)) };
+    unsafe { core::arch::asm!("# leasm: swap", "lw {v}, 0({a})", v = out(reg) v, a = in(reg) addr, options(readonly, nostack)) };
     v
 }
 

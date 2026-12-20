@@ -2,8 +2,8 @@
 """The flash image of a little-endian IP27 PROM that boots on its own: the image `freelink.py image` writes from a little-endian ELF, the
 ARC layer in its slot, the mode word set little-endian, stored for the way a little-endian CPU reads the node's flash.
 
-    ip27le.py image LE_IMAGE.bin LAYER.bin OUT [--lane pairs|words|bytes]
-    ip27le.py check FLASH LE_IMAGE.bin LAYER.bin [--lane pairs|words|bytes]
+    ip27le.py image LE_IMAGE.bin LAYER.bin OUT [--lane pairs|words|bytes] [--origin200]
+    ip27le.py check FLASH LE_IMAGE.bin LAYER.bin [--lane pairs|words|bytes] [--origin200]
 
 What a little-endian CPU reads from a flash word is not known for the real part (chips platforms/ip27/dual-boot.md does not exist yet;
 `crates/nodeflash` names the readings). `--lane` says which reading the image is stored for, `pairs` being QEMU's IP27 model (an earlier change):
@@ -31,6 +31,10 @@ RECORD = (0x60, 0xB0)       # the configuration record: 80 bytes
 MODE_WORD = 0x64
 MODE_BIG_ENDIAN = 1 << 15   # mode-word bit 15 (MemEnd): set is big-endian
 BALANCE = 0x97              # the record byte the flash tools set so the PROM's byte sum stays zero
+# The Origin 200's record words (offset, value): flash read cycles, machine type, flash write cycles. The stock payload carries the
+# Origin 2000's (8, 0, 1); QEMU patches these three into an unbound `-bios` flash only, so a bound flash needs them. The cycle counts have
+# no public source (QEMU prom-image.rst), the machine type is OpenBSD's.
+ORIGIN200_RECORD = ((0x8C, 15), (0x90, 1), (0x9C, 4))
 SLOT_TABLE = layerslot.TABLE["ip27"]
 RESERVE = freelink.PORTS["ip27"]["le_reserve"]
 LAYER_AT = RESERVE[0]
@@ -60,7 +64,7 @@ def sum_length(image):
     return end - start
 
 
-def flash_image(le_image, layer, lane="pairs"):
+def flash_image(le_image, layer, lane="pairs", origin200=False):
     if len(le_image) > FLASH_END:
         raise SystemExit("ip27le: the image is %d bytes, the code area %d" % (len(le_image), FLASH_END))
     img = bytearray(le_image) + b"\xff" * (FLASH_END - len(le_image))
@@ -76,12 +80,14 @@ def flash_image(le_image, layer, lane="pairs"):
     img[SLOT_TABLE:SLOT_TABLE + len(t)] = t
     mode, = struct.unpack_from(">I", img, MODE_WORD)
     struct.pack_into(">I", img, MODE_WORD, mode & ~MODE_BIG_ENDIAN)
+    for at, word in ORIGIN200_RECORD if origin200 else ():
+        struct.pack_into(">I", img, at, word)
     n = sum_length(img)
     img[BALANCE] = (img[BALANCE] - sum(img[:n])) & 0xFF
     return encode(bytes(img), lane)
 
 
-def check(flash, le_image, layer, lane="pairs"):
+def check(flash, le_image, layer, lane="pairs", origin200=False):
     """What is wrong with `flash`; empty when it holds the image, the layer in its slot, a little-endian mode word and a zero sum."""
     errs = []
     if len(flash) != FLASH_END:
@@ -95,6 +101,9 @@ def check(flash, le_image, layer, lane="pairs"):
     mode, = struct.unpack_from(">I", img, MODE_WORD)
     if mode & MODE_BIG_ENDIAN:
         errs.append("the mode word %#x is big-endian" % mode)
+    for at, word in ORIGIN200_RECORD if origin200 else ():
+        if struct.unpack_from(">I", img, at)[0] != word:
+            errs.append("the record word at %#x is %#x, not the Origin 200's %d (%s)" % (at, struct.unpack_from(">I", img, at)[0], word, "machine type" if at == 0x90 else "flash cycles"))
     got = layerslot.read(img, SLOT_TABLE)
     if got != layerslot.blob("ip27", layer):
         errs.append("the slot table does not give the record page and the layer")
@@ -108,15 +117,16 @@ def main(argv):
     ap.add_argument("cmd", choices=("image", "check"))
     ap.add_argument("files", nargs="+")
     ap.add_argument("--lane", choices=sorted(BLOCK), default="pairs")
+    ap.add_argument("--origin200", action="store_true", help="set the Origin 200's machine type and flash cycles in the record")
     a = ap.parse_args(argv)
     if a.cmd == "image" and len(a.files) == 3:
         le, layer, out = (Path(f) for f in a.files)
-        Path(out).write_bytes(flash_image(le.read_bytes(), layer.read_bytes(), a.lane))
+        Path(out).write_bytes(flash_image(le.read_bytes(), layer.read_bytes(), a.lane, a.origin200))
         print("ip27le: %d byte flash, layer at %#x, slot table at %#x, lane %s" % (FLASH_END, LAYER_AT, SLOT_TABLE, a.lane))
         return 0
     if a.cmd == "check" and len(a.files) == 3:
         flash, le, layer = (Path(f).read_bytes() for f in a.files)
-        errs = check(flash, le, layer, a.lane)
+        errs = check(flash, le, layer, a.lane, a.origin200)
         for e in errs:
             print("ip27le: " + e, file=sys.stderr)
         if not errs:

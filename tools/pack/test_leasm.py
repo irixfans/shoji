@@ -261,6 +261,76 @@ class Text(unittest.TestCase):
         new, n, left = leasm.rewrite_source('naked_asm!(".set noreorder", "lw $v0, 0($a0)", options(raw), "sw $v0, 0($a0)")')
         self.assertEqual((n, len(left)), (0, 1))
 
+    def test_the_o32_temporaries_t4_to_t7_name_registers_12_to_15(self):
+        new, n, left = leasm.rewrite_source('naked_asm!(".set noreorder", "sd $t4, 96($a0)", "jr $ra", "nop")')
+        self.assertEqual((n, left), (1, []))
+        self.assertIn("$t0", new)     # $12 is $t0 in the n64 names the tool keeps
+
+    def test_a_string_continued_over_lines_is_one_template(self):
+        src = 'naked_asm!(".set noreorder\\n ld $v0, 8($a0)\\n \\\n            jr $ra\\n nop")'
+        new, n, left = leasm.rewrite_source(src)
+        self.assertEqual((n, left), (1, []))
+        self.assertIn('"jr $ra"', new)
+
+    def test_macros_with_ident_arguments_and_one_rule_per_name_are_expanded(self):
+        src = (
+            'macro_rules! win { (PI) => { "0x100" }; (NI) => { "0x160" }; // a comment\n }\n'
+            'macro_rules! off { (CPU) => { "0x20" }; }\n'
+            'macro_rules! hub { ($r:literal, $w:ident, $o:ident) => { concat!("lui ", $r, ",0x9200\\n ori ", $r, ",", $r, ",", win!($w), "\\n ori ", $r, ",", $r, ",", off!($o), "\\n") }; }\n'
+            'naked_asm!(".set noreorder", hub!("$1", NI, CPU), "jr $ra", "ld $2,0($1)")'
+        )
+        new, n, left = leasm.rewrite_source(src)
+        self.assertEqual((n, left), (1, []))
+        self.assertIn('"ori $1,$1,0x160"', new)
+        self.assertIn('"ori $1,$1,0x20"', new)
+        self.assertIn("$k0", new.split('"ld $2,0($1)"')[1])      # the slot's load was reversed
+
+    def test_a_label_in_front_of_an_instruction_on_the_same_line_is_a_label(self):
+        src = 'naked_asm!(".set noreorder", "bnez $a2, 8f\\n nop\\n ld $v0, 0($a0)", "8: ld $v1, 0($a1)", "jr $ra", "nop")'
+        new, n, left = leasm.rewrite_source(src)
+        self.assertEqual((n, left), (1, []))
+        self.assertIn('"8:"', new)
+
+    def test_a_constant_store_with_no_spaces_after_the_commas_is_reversed_at_build_time(self):
+        out = leasm.Rewriter(["ori $k1,$zero,0x81", "sd $k1,0($k0)", "jr $ra", "nop"], 0)
+        out.live = {i: frozenset(leasm.RETURN_LIVE | {"v0", "v1", "t0", "t1", "t2", "t3", "t8", "t9", "a4", "a5", "a6", "a7"}) for i in range(4)}
+        out.names_k = True
+        out.uses_hilo = True
+        text = out.run()
+        self.assertIn("dli $k1, 0x8100000000000000", text)
+
+    def test_a_branch_to_another_function_becomes_a_jump_so_the_free_link_may_move_it_far_away(self):
+        src = 'naked_asm!(".set noreorder", "bnez $4, fn_5ae70", "nop", "bal k1_fn_01cd8", "nop", "beqz $5, 1f", "nop", "1: jr $ra", "nop")'
+        new, n, left = leasm.rewrite_source(src)
+        self.assertEqual((n, left), (1, []))
+        self.assertIn('"beqz $4, 70001f"', new)
+        self.assertIn('"j fn_5ae70"', new)
+        self.assertIn('"jal k1_fn_01cd8"', new)
+        self.assertIn('"beqz $5, 1f"', new)         # a branch inside the block stays
+
+    ASM = ('asm!(".set noreorder", %s"ld {w}, 0({p})", "sd {q}, 0({f})", "sd {w}, 8({p})", "bnez {c}, 1b", "sd {q}, -8({p})", ".set reorder", '
+           'p = inout(reg) p, w = out(reg) _, q = in(reg) q, f = in(reg) f, c = out(reg) _)')
+
+    def test_an_asm_block_with_placeholder_memory_operands_is_left_unless_it_asks_to_be_swapped(self):
+        src = self.ASM % ""
+        self.assertEqual(leasm.rewrite_source(src)[1:], (0, []))
+
+    def test_an_asm_block_that_asks_to_be_swapped_reverses_through_its_placeholders(self):
+        new, n, left = leasm.rewrite_source(self.ASM % '"# leasm: swap", "# leasm: cpu {f}", ')
+        self.assertEqual((n, left), (1, []))
+        self.assertIn('"dsrl32 $k0, {w}, 24"', new)                  # the load into {w} is reversed in place
+        self.assertIn('"move {w}, $k0"', new)
+        self.assertIn('"sd $k0, 8({p})"', new)                      # the store of {w} goes through $k0
+        self.assertIn('"sd {q}, 0({f})"', new)                      # {f} is the CPU's order: left alone
+        self.assertIn('"sd $k0, -8({p})"', new)                     # the delay slot's store moves before the branch
+        self.assertNotIn("# leasm", new)
+
+    def test_a_placeholder_that_the_branch_reads_makes_the_slot_run_on_both_paths(self):
+        src = ('asm!("# leasm: swap", "bnez {c}, 1b", "ld {c}, 0({p})", p = in(reg) p, c = inout(reg) c)')
+        new, n, left = leasm.rewrite_source(src)
+        self.assertEqual((n, left), (1, []))
+        self.assertIn('"bnez {c}, 70001f"', new)
+
 
 if __name__ == "__main__":
     unittest.main()
