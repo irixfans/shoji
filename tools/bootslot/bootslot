@@ -42,7 +42,7 @@ if [ -z "${BOOTSLOT_LOCAL:-}" ]; then
       -t "${BOOTSLOT_TIME:-04:00:00}" -J "${name:0:40}" "$@" <&0 &
     job=$!
     gone() {
-      echo "bootslot: SIG$1 killed this launcher, so Slurm job ${name:0:40} was cancelled (queued or running): no verdict, not a timeout; see tools/bootslot/jobstate" >&2
+      echo "bootslot: SIG$1 killed this launcher, so Slurm job ${name:0:40} was cancelled (queued or running): no verdict, harness fault, not a timeout; see tools/bootslot/jobstate" >&2
       kill -TERM "$job" 2>/dev/null; wait "$job" 2>/dev/null; exit $((128 + $(kill -l "$1")))
     }
     for sig in HUP INT TERM; do trap "gone $sig" "$sig"; done

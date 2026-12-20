@@ -71,6 +71,24 @@ def hw_base(rt, tmp=1):
 
 
 @unittest.skipIf(H is None, "needs unicorn")
+class KnownDivergences(unittest.TestCase):
+    def test_a_listed_scenario_that_diverges_is_known_and_does_not_fail(self):
+        self.assertEqual(H.known_outcome("diverge", "a.b", {"a.b"}), ("known", False))
+
+    def test_a_listed_scenario_that_now_passes_fails_so_the_list_shrinks(self):
+        self.assertEqual(H.known_outcome("pass", "a.b", {"a.b"}), ("FIXED", True))
+
+    def test_an_unlisted_divergence_fails(self):
+        self.assertEqual(H.known_outcome("diverge", "c.d", {"a.b"}), ("DIVERGE", True))
+        self.assertEqual(H.known_outcome("pass", "c.d", {"a.b"}), ("pass", False))
+
+    def test_the_list_file_drops_comments_and_blank_lines(self):
+        with tempfile.NamedTemporaryFile("w", suffix=".txt") as f:
+            f.write("# why\na.b  # note\n\nc.d\n")
+            f.flush()
+            self.assertEqual(H.read_known(f.name), {"a.b", "c.d"})
+
+
 class WorkerTests(unittest.TestCase):
     """Scenarios and mutations run over worker processes and come out as they do one after the other."""
 
@@ -345,6 +363,9 @@ class FreeLinkEngine(unittest.TestCase):
         self.assertEqual((p.ours(0x104), p.ours(0x200), p.ours(0x300)), (0x404, 0x200, 0x300))      # an address no function holds stays
         self.assertEqual((p.sgi_value(base + 0x304), p.sgi_value(base + 0x330), p.sgi_value(base + 0x340)), (base + 4, base + 0x330, base + 0x340))
         self.assertEqual((p.sgi_value(7), p.sgi_value("x"), p.sgi_value(base + 0x2FC)), (7, "x", base + 0x2FC))
+        self.assertEqual(p.sgi_value(H.FLASH_PA + 0x304), H.FLASH_PA + 4)       # the 32-bit half a lui and daddiu leave in a scratch register
+        p.labels = {0x320: 0x40}                                                # a label at the end of a function: no section range holds it
+        self.assertEqual(p.sgi_value(base + 0x320), base + 0x40)
         self.assertTrue(p.covered(0x300, 0x308) and p.covered(0x3FC, 0x404) and not p.covered(0x340, 0x400))
 
     def test_a_moved_code_address_compares_as_sgis_and_a_value_that_agrees_is_left_alone(self):
@@ -525,9 +546,54 @@ class LittleEndianEngine(unittest.TestCase):
         t = H.run_one(H.swap_words(img), H.Scenario("t", 0), {0: "fn_0"}, True, bytes(img))
         self.assertEqual((t.events, t.ret, t.error), ([], 0x04030201, None))
 
+    def test_a_patch_over_one_of_sgis_words_reaches_the_word_the_cpu_fetches(self):
+        # x01.pad_000b0 zeroes the checksum byte that ends the padding; unpatched, 0xf4 runs as `sdc1 $f0,0($zero)`
+        w = [NOP, 0x000000F4, JR_RA, NOP]
+        t = self.run_le(w, patch=[(0x7, b"\0")])
+        self.assertEqual((t.events, t.error), ([], None))
+        # in a free link the byte ends our own section, whose words the flash holds as the CPU fetches them
+        own = image_le((0x0, [NOP, 0xF4000000, JR_RA, NOP]))
+        t = H.run_one(own, H.Scenario("t", 0, patch=[(0x7, b"\0")]), self.fns, True, own)
+        self.assertEqual((t.events, t.error), ([], None))
+
+    def test_the_doublewords_loaded_through_gp_are_recorded(self):
+        t = self.run_be([LD(28, 8, 0x40), LD(4, 9, 0), JR_RA, NOP], regs={"gp": self.BASE}, args=(self.BASE + 0x80,), **self.RAM)
+        self.assertEqual(t.gp_slots, {self.BASE + 0x40})
+
+    def test_a_gp_table_scenario_puts_in_ram_is_read_in_the_cpus_order_on_the_ip35_little_endian_run(self):
+        w = [LD(28, 2, 0x40), JR_RA, NOP]
+        kw = dict(regs={"gp": self.BASE}, init=[(self.BASE + 0x40, bytes(range(1, 9)))], ret_bits=64, **self.RAM)
+        H.use_profile("ip35")
+        self.addCleanup(H.use_profile, "ip27")
+        img = (image_le((0x0, w), (0x100, [JR_RA, NOP])), image((0x0, w)))
+        plain = H.run_one(img[0], H.Scenario("t", 0, **kw), self.fns, True, img[1])
+        listed = H.run_one(img[0], H.Scenario("t", 0, **kw), self.fns, True, img[1], gp_slots=frozenset({self.BASE + 0x40}))
+        self.assertEqual((plain.ret, listed.ret), (0x0807060504030201, 0x0102030405060708))
+
+    def test_a_gp_slot_in_filled_ram_is_read_in_the_cpus_order_too(self):
+        w = [LD(28, 2, 0x40), JR_RA, NOP]
+        H.use_profile("ip35")
+        self.addCleanup(H.use_profile, "ip27")
+        code, data = image_le((0x0, w), (0x100, [JR_RA, NOP])), image((0x0, w))
+        for fill in range(1, 40):
+            kw = dict(regs={"gp": self.BASE}, fill=fill, ret_bits=64, **self.RAM)
+            stock = H.run_one(image((0x0, w), (0x100, [JR_RA, NOP])), H.Scenario("t", 0, **kw), self.fns)
+            if stock.ret not in (0, 1):
+                break
+        ours = H.run_one(code, H.Scenario("t", 0, **kw), self.fns, True, data, gp_slots=stock.gp_slots)
+        self.assertEqual((ours.ret, ours.error), (stock.ret, None))
+        plain = H.run_one(code, H.Scenario("t", 0, **kw), self.fns, True, data)
+        self.assertNotEqual(plain.ret, stock.ret)     # without the list the slot reads reversed
+
     def test_byte_stores_land_at_their_addresses(self):
         t = self.run_le([lui(8, 0x8010), SB(8, 4, 3), SB(8, 5, 4), JR_RA, NOP], args=(0xAA, 0xBB), **self.RAM, out=[(self.BASE, 8)])
         self.assertEqual(t.out, [bytes([0, 0, 0, 0xAA, 0xBB, 0, 0, 0])])
+
+
+def no_gp_table(case):
+    """The synthetic ELFs have no gp table, so the ip27 profile's CPU-order window (which needs its data.txt beside functions.txt) is switched off."""
+    ports = H._pack("freelink").PORTS
+    case.enterContext(unittest.mock.patch.dict(ports["ip27"], gp_cpu_order=False))
 
 
 @unittest.skipIf(H is None, "needs unicorn")
@@ -537,6 +603,7 @@ class LittleEndianSession(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.TemporaryDirectory(prefix="le-harness-")
         self.addCleanup(self.dir.cleanup)
+        no_gp_table(self)
 
     def session(self, payload, sections, functions="00000000 20 fn_0\n00000100 20 other\n00000200 20 data_tab\n"):
         def path(name, content):
@@ -588,6 +655,14 @@ class LittleEndianSession(unittest.TestCase):
         self.assertEqual([n for n, _, _ in secs], [n for n, _, _ in sec])
         with self.assertRaises(H.HarnessError):
             H.hybrid_le(payload, elf_le(sec, little=False), {0: 0x20})
+
+    def test_the_cpu_order_window_of_the_data_view_is_reversed_by_doubleword_and_the_instruction_view_is_not(self):
+        words = [ADDU(2, 4, 5), JR_RA, NOP]
+        payload = bytearray(image((0, words)))
+        payload[0x800:0x818] = bytes(range(24))
+        code, data, _ = H.hybrid_le(bytes(payload), elf_le([(".text.fn_00000", H.KSEG1, struct.pack("<3I", *words))]), {0: 0x20}, (0x800, 0x810))
+        self.assertEqual(data[0x800:0x818], bytes(range(7, -1, -1)) + bytes(range(15, 7, -1)) + bytes(range(16, 24)))
+        self.assertEqual(code[0x800:0x818], H.swap_words(bytes(payload))[0x800:0x818])
 
     def test_a_section_the_little_endian_overlay_does_not_place_is_refused(self):
         with self.assertRaises(H.HarnessError):
@@ -719,6 +794,7 @@ class StockCacheTests(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.TemporaryDirectory(prefix="stock-cache-")
         self.addCleanup(self.dir.cleanup)
+        no_gp_table(self)
         self.cache = os.path.join(self.dir.name, "cache")
         os.makedirs(self.cache)
         env = unittest.mock.patch.dict(os.environ, {"SHOJI_CACHE": self.cache, "IP27PROM_JOBS": "1"})
@@ -957,6 +1033,33 @@ class LittleEndianPayloadTests(unittest.TestCase):
             if o.status not in ("pass", "identical"):
                 bad.append("%s: %s %s" % (s.name, o.status, "; ".join(o.detail)))
         self.assertEqual(bad, [])
+
+
+@unittest.skipIf(H is None, "needs unicorn")
+class Ip35GpTableLittleEndian(unittest.TestCase):
+    """The little-endian IP35 PROM in the free layout, on SGI's payload: it needs IP35PROM_PAYLOAD and IP35PROM_LE_ELF (build.sh --order le --layout free)."""
+    LOCK = 0x9200000001790010      # where the pointer in gp slot -31736 leads: the console and L1 lock word
+
+    @classmethod
+    def setUpClass(cls):
+        payload, elf = os.environ.get("IP35PROM_PAYLOAD"), os.environ.get("IP35PROM_LE_ELF")
+        if not (payload and elf and os.path.exists(payload) and os.path.exists(elf)):
+            raise unittest.SkipTest("needs IP35PROM_PAYLOAD and IP35PROM_LE_ELF (a little-endian ip35prom.elf)")
+        H.use_profile("ip35")
+        cls.addClassCleanup(H.use_profile, "ip27")
+        cls.work = tempfile.TemporaryDirectory(prefix="promdiff-")
+        cls.addClassCleanup(cls.work.cleanup)
+        cls.session = H.Session(payload, elf, os.path.join(HERE, "..", "..", "ip35", "prom", "functions.txt"), os.path.join(cls.work.name, "hybrid.bin"), True)
+
+    def test_clear_flag_bit_finds_the_lock_through_the_gp_table_and_clears_only_its_bit(self):
+        self.assertTrue(self.session.little)
+        scn = H.Scenario("t", 0x5FD98, args=(16,), ret_bits=0, regs={"gp": 0xC00000001FD6F740}, dev={self.LOCK: 0xFFFFFFFFFFFFFFFF}, budget=1000)
+        t = H.run_one(self.session.ours, scn, self.session.functions, True, self.session.ours_data, self.session.place)
+        self.assertIsNone(t.error)
+        locks = [e for e in t.events if e[0] in ("DR", "DW")]
+        self.assertEqual([e[:3] for e in locks], [("DR", self.LOCK, 8), ("DW", self.LOCK, 8)])
+        # events hold the big-endian value of the bytes at the address: memory keeps SGI's layout, so SGI's bit 16 is the one cleared
+        self.assertEqual(locks[1][3], 0xFFFFFFFFFFFEFFFF)
 
 
 if __name__ == "__main__":

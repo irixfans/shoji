@@ -117,6 +117,11 @@ for i, (n, text, answers) in enumerate([(0, b"hello\0", [0]), (3, b"a\nb\nc\0", 
                  init=[(TABLE, word(n)), (TEXT, text)], out=[(TABLE, 4)],
                  stubs={0x30434: Stub(ret=answers, args=0), 0x303F4: Stub(ret=0x77, args=2, view=lambda m, a: (a[0], bytes(m.model.read(a[1], 48))))},
                  note="newlines counted into the line count; a count of 0x7fffffff or more asks 0x30434, whose answer 0x7fffffff ends it with -1"))
+# the arguments past the eighth stay on the caller's stack, after the six it spills (the memory error report passes 16)
+add(Scenario(name="boot_r6.print_paged.stack_args", function=0x55940, args=(TABLE, TEXT, 11, 12, 13, 14, 15, 16), ram=RAM,
+             sp_args=(0x2121212121212121, 0x2222222222222222), init=[(TABLE, word(0)), (TEXT, b"a\0")], out=[(TABLE, 4)],
+             stubs={0x30434: Stub(ret=0, args=0), 0x303F4: Stub(ret=0, args=2, view=lambda m, a: (a[0], bytes(m.model.read(a[1], 64))))},
+             note="0x303f4 is handed the text's arguments as one list, the caller's stack arguments included"))
 
 
 # ---- 0x69438: the failure LEDs

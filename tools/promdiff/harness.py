@@ -73,14 +73,14 @@ class HarnessError(Exception):
 
 def use_profile(name):
     """Pick the PROM the harness runs: ip27 or ip30 (a 1 MiB flash), ip35 (the 4 MiB boot window, which holds
-    the 1.4 MB IP35 payload), ip24 (the Indy and Indigo2's 512 KiB, 32-bit code), ip32 (the O2's 512 KiB, 32-bit code, laid out
+    the 1.4 MB IP35 payload), ip24 (the Indy's 512 KiB, 32-bit code), ip22 (the same for the Indigo2's Rev E image), ip32 (the O2's 512 KiB, 32-bit code, laid out
     by o2image.py rather than overlay.py) or io6 (the base I/O monitor, a program in RAM). tools/pack/overlay.py takes the
     same name for the others."""
     global PROFILE, FLASH, SENTINEL, KSEG1, FLASH_PA, FLASH_ALIASES, IMAGE_RAM, SAVED_PATTERN, HOME, SCRATCH, SCRATCH_PHYS
     PROFILE = name
     HOME = 16 if name.startswith("ip32") else 0
     SAVED_PATTERN = 0x5A5A0000 if name.startswith("ip32") else 0x5A5A000000000000     # the O2's 32-bit code saves and reloads 32 bits
-    FLASH = {"ip27": 0x100000, "ip30": 0x100000, "ip35": 0x400000, "ip24": 0x80000, "ip32": 0x80000, "ip32fw": 0x60000, "io6": 0x400000}[name]
+    FLASH = {"ip27": 0x100000, "ip30": 0x100000, "ip35": 0x400000, "ip24": 0x80000, "ip22": 0x80000, "ip32": 0x80000, "ip32fw": 0x60000, "io6": 0x400000}[name]
     FLASH_PA, KSEG1, IMAGE_RAM = 0x1FC00000, 0xFFFFFFFFBFC00000, False
     FLASH_ALIASES = (KSEG1, 0xFFFFFFFF9FC00000, 0xC00000001FC00000, 0x900000001FC00000, 0x980000001FC00000)
     if name == "io6":
@@ -170,8 +170,9 @@ class Scenario:
     halt: tuple = ()
     xorpatch: tuple = ()                # (flash offset, mask): the byte there has these bits flipped in both images (a sum that is bad by one bit)
     # Pointers each image keeps at its own addresses (a table of string addresses a routine copies out): `opaque` windows log their stores
-    # without the value, and `out_view(model, buffers)` returns the `out` buffers as a text both images share (each pointer as the string it names).
+    # (RAM or device) without the value, and `out_view(model, buffers)` returns the `out` buffers as a text both images share (each pointer as the string it names).
     opaque: tuple = ()                  # (lo, hi) address windows whose stored values are not compared as events
+    gp_reverse: frozenset = frozenset() # doublewords of a little-endian run the CPU loads through $gp: stored in its order, not SGI's (see run_one)
     out_view: Optional[Callable] = None
 
 
@@ -204,7 +205,7 @@ class Model:
             x ^= x >> 29
             k = x & 7
             v = 0 if k < 4 else 1 if k == 4 else (x >> 8) & 0xFF if k == 5 else (x >> 16) & 0xFFFFFFFF if k == 6 else x
-            out += v.to_bytes(8, "big")
+            out += v.to_bytes(8, "little" if a in self.scn.gp_reverse else "big")
         return out
 
     def is_ram(self, ea):
@@ -266,6 +267,7 @@ class Machine:
         self.events = []
         self.insns = 0
         self.pcs = set()                    # flash offsets of the instructions run, for the coverage report
+        self.gp_slots = set()
         self.pend = []
         self.error = None
         self.done = False
@@ -454,6 +456,8 @@ class Machine:
                 ea = self.board.NOWHERE
         ram = self.model.is_ram(ea) or flash_offset(ea) is not None and kind in ("l", "u", "f", "c")
         if kind in ("l", "c", "f", "u"):
+            if rs == 28 and n == 8:
+                self.gp_slots.add(ea)
             if not ram:
                 # a device read: the scripted value goes into the scratch window for the load to find
                 if kind == "u":
@@ -497,8 +501,9 @@ class Machine:
             if self.board:
                 self.board.after_store(self, ea, raw)
         else:
-            self.log("DW", ea, n, v)
+            self.log("DW", ea, n, 0 if any(lo <= ea < hi for lo, hi in self.scn.opaque) else v)
             if self.scn.on_dev_write:
+                self.store_reg = self.r(rt) if kind in ("d", "s") else None     # a device that takes its lane from the whole register
                 self.scn.on_dev_write(self, ea, n, v)
         # run the store against scratch, harmlessly
         self.mu.mem_write(SCRATCH_PHYS, bytes(16))
@@ -610,6 +615,7 @@ class Trace:
     error: Optional[str]
     returned: bool = True       # false when a stub ended the run: the callee-saved registers say nothing then
     pcs: frozenset = frozenset()    # flash offsets of the instructions the run executed
+    gp_slots: frozenset = frozenset()   # addresses the run loaded a doubleword from through $gp
     folded: int = 0             # stores into the stack-frame class, left out of `events`
     result: tuple = ()          # what a board's run ended with (the way it ended, the registers the next stage reads), compared as it is
     rule: object = None         # a board's comparison rule (see stream_compare); None compares the events one for one
@@ -638,12 +644,13 @@ class Placement:
     """Where a free link put our code: `start` maps SGI's function offsets to our section starts and `reserved` is the
     footprint (at least a stub's 8 bytes) of each section, as sorted (lo, hi)."""
 
-    def __init__(self, start, reserved, sizes, lengths=None, strict=False, data=None, ram_extra=()):
+    def __init__(self, start, reserved, sizes, lengths=None, strict=False, data=None, ram_extra=(), labels=None):
         """`strict`: the rebuild is laid out as its own (the O2's), so an SGI function it has no counterpart of is not stubbed
         where the rebuild has code at that address. `data` maps the rebuild's data symbols to (address, size), `ram_extra` the
-        windows its statics sit in."""
+        windows its statics sit in. `labels` maps the offset of each label our code exports (`rb_fn_<function>_at_<offset>`) to SGI's offset
+        for it, so a label at a function's end, which no section range holds, still compares as SGI's."""
         self.start, self.reserved, self.fns, self.size, self.strict = start, sorted(reserved), sorted(sizes), sizes, strict
-        self.data, self.ram_extra = data or {}, tuple(ram_extra)
+        self.data, self.ram_extra, self.labels = data or {}, tuple(ram_extra), labels or {}
         self.inverse = sorted((o, o + (lengths or {}).get(f, 0), f) for f, o in start.items())
 
     def ours(self, off):
@@ -654,9 +661,12 @@ class Placement:
 
     def sgi_value(self, v):
         """`v` with a flash address of our code taken back to SGI's address for it, so a pointer our code passes or stores
-        (a string it keeps in its own section, a callback) compares with SGI's run through the map; anything else is as it was."""
-        for base in FLASH_ALIASES:
+        (a string it keeps in its own section, a callback) compares with SGI's run through the map; anything else is as it was.
+        The 32-bit physical form counts too: a lui and daddiu leave it in a scratch register."""
+        for base in (*FLASH_ALIASES, FLASH_PA):
             if isinstance(v, int) and 0 <= v - base < FLASH:
+                if v - base in self.labels:
+                    return base + self.labels[v - base]
                 i = bisect.bisect_right(self.inverse, (v - base, FLASH, 0)) - 1
                 if i >= 0 and v - base < self.inverse[i][1]:
                     return base + self.inverse[i][2] + (v - base - self.inverse[i][0])
@@ -790,22 +800,49 @@ class Placement:
         return any(b > lo and a < hi for a, b in self.reserved[max(0, i - 1):i + 1])
 
 
-def run_one(image, scn, functions, little=False, data=None, place=None):
+# Ports whose little-endian image keeps the global pointer table in the CPU's order (freelink.PORTS); a scenario that puts a table in RAM
+# writes SGI's bytes. The little-endian run needs the doublewords SGI's run loaded through $gp reversed, as freelink.py stores the flash's.
+GP_CPU_ORDER = {"ip35": True}
+
+
+# A little-endian rebuild reverses every wider access in software (a call and a dozen instructions each), so a scenario's instruction budget,
+# a guard against a runaway, is this many times larger for it.
+LE_BUDGET = 16
+
+
+def run_one(image, scn, functions, little=False, data=None, place=None, gp_slots=frozenset()):
     """Run `scn` on `image`. With `little`, the CPU is little-endian and `image` holds its instruction words;
     `data` is then the flash as bytes in address order (what loads read). With `place`, `image` is a free link: every
     stub and the code under test are at our addresses, and each stub is also at SGI's, which a scenario may pass as a pointer."""
     if place:
         scn = place.ours_scenario(scn)
+    if little:
+        scn = dataclasses.replace(scn, budget=scn.budget * LE_BUDGET)
+    if little and GP_CPU_ORDER.get(PROFILE) and gp_slots:
+        scn = dataclasses.replace(scn, gp_reverse=frozenset(gp_slots),
+                                  init=[(a, b[::-1] if len(b) == 8 and a in gp_slots else b) for a, b in scn.init])
     if scn.wordpatch:
         image = patch_words(image, scn.wordpatch)
         data = None if data is None else patch_words(data, scn.wordpatch)
+    if little and GP_CPU_ORDER.get(PROFILE) and gp_slots and scn.patch:
+        # a doubleword patched over a slot the code loads through $gp is stored as the CPU reads it
+        scn = dataclasses.replace(scn, patch=[(o, b[::-1] if len(b) == 8 and 0xC00000001FC00000 + o in gp_slots else b) for o, b in scn.patch])
     if scn.patch or scn.xorpatch:
-        data = bytearray(image if data is None else data)       # a patch is data: a flag word, not an instruction
+        was, hit = image if data is None else data, set()
+        data = bytearray(was)       # a patch is data: a flag word, not an instruction
         for off, b in ((place.ours(o), b) for o, b in scn.patch) if place else scn.patch:
             data.extend(b"\xff" * (off + len(b) - len(data)))   # a patch past the image's end lands there, not at its tail
             data[off:off + len(b)] = b
+            hit.update(range(off & ~3, off + len(b), 4))
         for off, mask in scn.xorpatch:
             data[off] ^= mask
+            hit.add(off & ~3)
+        if little:
+            # the fetched copy of a patched word, ours as stored or SGI's reversed, is patched too: x01.pad_000b0's checksum byte runs as code
+            image = bytearray(image)
+            for at in sorted(a for a in hit if a + 4 <= min(len(image), len(was))):
+                if image[at:at + 4] in (was[at:at + 4], was[at:at + 4][::-1]):
+                    image[at:at + 4] = data[at:at + 4] if image[at:at + 4] == was[at:at + 4] else data[at:at + 4][::-1]
         if not little:
             image, data = data, None
     stubs, nowrite, canon, entry = stub_table(scn, functions), None, None, scn.function
@@ -835,7 +872,7 @@ def run_one(image, scn, functions, little=False, data=None, place=None):
     saved = {n: v for n, v in saved.items() if v != m.start_saved[n] or n == 29}
     mask = (1 << scn.ret_bits) - 1
     saved = {n: v for n, v in saved.items() if n != 29}
-    t = Trace(m.events, m.r(2) & mask, saved if not m.stopped else {}, out, m.insns, m.error, pcs=frozenset(m.pcs), folded=m.folded,
+    t = Trace(m.events, m.r(2) & mask, saved if not m.stopped else {}, out, m.insns, m.error, pcs=frozenset(m.pcs), gp_slots=frozenset(m.gp_slots), folded=m.folded,
               result=m.board.result(m) if m.board else (), rule=m.board.rule if m.board else None)
     m.mu._Uc__finalizer()        # Unicorn's callbacks keep the emulator in a cycle until the next collection; close it now (16 workers held gigabytes)
     m.model = m.code = None
@@ -1008,7 +1045,7 @@ def hybrid(payload_path, elf_path, functions_path, out_path):
     ov = _overlay()
     with contextlib.redirect_stdout(io.StringIO()), warnings.catch_warnings():
         warnings.simplefilter("ignore", ResourceWarning)       # overlay.py leaves its files to the garbage collector
-        rc = ov.main(["overlay", "--profile", PROFILE, payload_path, elf_path, functions_path, out_path])
+        rc = ov.main(["overlay", "--profile", "ip24" if PROFILE == "ip22" else PROFILE, payload_path, elf_path, functions_path, out_path])
     if rc:
         raise HarnessError("overlay refused the ELF")
     with open(out_path, "rb") as f:
@@ -1039,6 +1076,20 @@ def elf_sections(elf):
     return out, e == "<"
 
 
+def read_known(path):
+    """The scenario names in `path`: one per line, blank lines and # comments left out."""
+    with open(path) as f:
+        return {l.split("#")[0].strip() for l in f if l.split("#")[0].strip()}
+
+
+def known_outcome(status, name, known):
+    """(label to print, whether it fails the run) for a scenario's `status`, given the names that are known to diverge."""
+    broken = status in ("diverge", "stale", "unreached")
+    if name in known:
+        return ("known", False) if broken else ("FIXED", True)    # a fixed one must leave the list
+    return (status.upper() if broken else status), broken
+
+
 def swap_words(b):
     """Each 4-byte word of `b` byte-reversed: the same instructions, stored for the other byte order."""
     b = bytearray(b)
@@ -1047,14 +1098,15 @@ def swap_words(b):
     return bytes(b)
 
 
-def hybrid_le(stock, elf, sizes):
+def hybrid_le(stock, elf, sizes, cpu_order=None):
     """The little-endian rebuild laid over SGI's payload, as (code, data, overflow): `code` is what the CPU fetches
     (SGI's instruction words reversed, our functions as the ELF has them), `data` the flash in address order (SGI's
-    payload and the ELF's `.rodata*`; a data read of a function sees SGI's bytes, as on the stock side), and
+    payload with the `cpu_order` window's doublewords reversed, as freelink.py stores them, and the ELF's `.rodata*`;
+    a data read of a function sees SGI's bytes, as on the stock side), and
     `overflow` maps a function's offset to the (lo, hi) of its code in the free flash. A function larger than SGI's
     goes to the free flash after the payload with a jump at SGI's address, as a byte-order build must. A
     stub or callee is entered at SGI's address, so only the code moves."""
-    if PROFILE in ("io6", "ip24"):
+    if PROFILE in ("io6", "ip24", "ip22"):
         raise HarnessError("little-endian mode serves the Origin PROMs, not %s" % PROFILE)
     secs, little = elf_sections(elf)
     if not little:
@@ -1062,6 +1114,8 @@ def hybrid_le(stock, elf, sizes):
     ov = _overlay()
     ov.set_profile(PROFILE)
     data = bytearray(stock)
+    if cpu_order:
+        _pack("datamap").reverse64(data, *cpu_order)
     code = bytearray(swap_words(stock))
     code.extend(bytes(CODE_LIMIT - len(code)))
     overflow = {}
@@ -1118,11 +1172,14 @@ def hybrid_le(stock, elf, sizes):
     return bytes(code[:(top + 0xFFF) & ~0xFFF]), bytes(data), overflow
 
 
-def _overlay():
+def _pack(name):
     here = os.path.dirname(os.path.abspath(__file__))
     sys.path.insert(0, os.path.join(here, "..", "pack"))
-    import overlay
-    return overlay
+    return __import__(name)
+
+
+def _overlay():
+    return _pack("overlay")
 
 
 def rebuilt_offsets(elf_path):
@@ -1185,7 +1242,7 @@ def without_inserts(ours, stock, insert):
         del ev[i:i + n]
 
 
-def check(scn, stock_img, ours_img, functions, sizes, rebuilt=None, ours_data=None, place=None, stock=None, insert=None):
+def check(scn, stock_img, ours_img, functions, sizes, rebuilt=None, ours_data=None, place=None, stock=None, insert=None, gp_imms=None):
     """Compare SGI's run of `scn` with the rebuild's. With `ours_data`, the rebuild is little-endian: `ours_img`
     is its code and `ours_data` the flash by address; SGI's side stays big-endian. With `place`, `ours_img` is a free link.
     `stock` is SGI's trace of `scn` when it is already known. `insert` is a ship build's declared insertion (SHIP_INSERTS), set aside."""
@@ -1197,7 +1254,10 @@ def check(scn, stock_img, ours_img, functions, sizes, rebuilt=None, ours_data=No
         if miss:
             return Outcome(scn, "unreached", ["stock run never produced %s" % (miss,)], a)
         return Outcome(scn, "skip", ["fn_%05x is SGI's bytes in this ELF (not rebuilt); the scenario's path runs on them" % off], a)
-    b = run_one(ours_img, scn, functions, little, ours_data, place)
+    gp = scn.regs.get("gp")
+    # the slots the function's own code loads through $gp, which SGI's code may not (it builds the address); the free image stores them in the CPU's order
+    slots = a.gp_slots | {gp + i for i in (gp_imms or {}).get(scn.function, ())} if gp else a.gp_slots
+    b = run_one(ours_img, scn, functions, little, ours_data, place, slots)
     if place:
         b = place.align(a, b, scn)
     miss = reached(scn, a) if not a.error else []
@@ -1393,6 +1453,7 @@ class Session:
         self.ran = {}                       # name -> the scenario that this process ran it for: a trace is only reused for that object
         self.stock_key = None
         self.uid_of = {}                    # id of a scenario -> its name in the cache
+        self.gp_imms = None                 # function offset -> the offsets from $gp of the doublewords its code loads (a little-endian free link)
         if PROFILE in ("ip32", "ip32fw"):
             self.o2(payload_path, elf_path, functions_path)
             return
@@ -1411,8 +1472,12 @@ class Session:
             self.free_link(elf_path, functions_path)
             return
         if self.little:
+            freelink = _pack("freelink")
+            window = None
+            if freelink.PORTS.get(PROFILE, {}).get("gp_cpu_order"):
+                window = freelink.World(PROFILE, os.path.dirname(os.path.abspath(functions_path))).cpu_order_window("<")
             with open(elf_path, "rb") as f:
-                self.ours, self.ours_data, self.ovf = hybrid_le(self.stock, f.read(), self.sizes)
+                self.ours, self.ours_data, self.ovf = hybrid_le(self.stock, f.read(), self.sizes, window)
             return
         self.ours = hybrid(payload_path, elf_path, functions_path, hybrid_path)
         with open(hybrid_path + ".ovf") as f:
@@ -1441,19 +1506,33 @@ class Session:
         self.place = Placement(start, reserved, self.sizes, lengths, strict=True, data=data, ram_extra=ram_extra)
 
     def free_link(self, elf_path, functions_path):
-        if self.little:
-            raise HarnessError("a free link is run big-endian: the little-endian image waits for the flash reading")
         sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "pack"))
         import freelink
         with open(elf_path, "rb") as f:
             elf = f.read()
         world = freelink.World(PROFILE, os.path.dirname(os.path.abspath(functions_path)))
-        self.ours, _ = freelink.build_image(world, self.stock, elf)
+        image, mt = freelink.build_image(world, self.stock, elf)
+        labels = {e.ours + o: e.sgi + int(n.rsplit("_at_", 1)[1], 16) for e in freelink.read_map(mt) for n, o in e.labels.items()}
         secs, _, _ = freelink.elf_sections(elf)
         mains = freelink.main_sections(secs)
+        if self.little:
+            # the flash by address is the image (SGI's data as SGI stores it, the global pointer table and our code as the CPU does); the CPU
+            # fetches our code as it is and SGI's instruction words reversed, as in hybrid_le
+            code = bytearray(swap_words(image))
+            for s in secs:
+                if s.kind or s.name == freelink.HELPERS:
+                    code[s.off:s.end] = image[s.off:s.end]
+            self.ours, self.ours_data = bytes(code), image
+            if GP_CPU_ORDER.get(PROFILE):
+                self.gp_imms = {}
+                for s in freelink.text_sections(secs):
+                    words = struct.unpack("<%dI" % (len(s.data) // 4), s.data[:len(s.data) // 4 * 4])
+                    self.gp_imms.setdefault(s.fn, set()).update(sext(w, 16) for w in words if w >> 26 == 0x37 and w >> 21 & 31 == 28)
+        else:
+            self.ours = image
         self.ovf = {fn: (s.off, s.end) for fn, s in mains.items()}
         self.place = Placement({fn: s.off for fn, s in mains.items()}, [(s.off, max(s.end, s.off + 8)) for s in freelink.text_sections(secs)], self.sizes,
-                              {fn: len(s.data) for fn, s in mains.items()})
+                              {fn: len(s.data) for fn, s in mains.items()}, labels=labels)
 
     def uids(self, scenarios):
         """A name for each scenario that no other in the list has: a repeated name takes the count of its occurrences."""
@@ -1495,9 +1574,14 @@ class Session:
         return t
 
     def check(self, scn):
-        if self.little and scn.entry and scn.function in self.ovf:
-            raise HarnessError("%s starts inside fn_%05x, which the little-endian build moved" % (scn.name, scn.function))
-        return check(scn, self.stock, self.ours, self.functions, self.sizes, self.rebuilt, self.ours_data, self.place, self.stock_trace(scn), self.insert)
+        if self.little and scn.entry and scn.function in self.ovf and (self.place is None or self.ovf[scn.function][1] - self.ovf[scn.function][0] != self.sizes[scn.function]):
+            # the entry offset is SGI's; the little-endian function is longer, so the same instruction is elsewhere
+            a = self.stock_trace(scn)
+            miss = reached(scn, a) if not a.error else ["stock run failed: " + a.error]
+            if miss:
+                return Outcome(scn, "unreached", ["stock run never produced %s" % (miss,)], a)
+            return Outcome(scn, "skip", ["fn_%05x moved in the little-endian build; entry %#x is SGI's offset" % (scn.function, scn.entry)], a)
+        return check(scn, self.stock, self.ours, self.functions, self.sizes, self.rebuilt, self.ours_data, self.place, self.stock_trace(scn), self.insert, self.gp_imms)
 
     def mutation_sites(self, scn):
         """The flash offsets of the immediates of `scn`'s function that a mutation changes (stack-pointer adjustments are left alone)."""
@@ -1520,7 +1604,7 @@ class Session:
         w = struct.unpack(e + "I", self.ours[at:at + 4])[0]
         m = bytearray(self.ours)
         m[at:at + 4] = struct.pack(e + "I", (w & ~0xFFFF) | ((w + 1) & 0xFFFF))
-        o = check(scn, self.stock, bytes(m), self.functions, self.sizes, self.rebuilt, self.ours_data, self.place, self.stock_trace(scn), self.insert)
+        o = check(scn, self.stock, bytes(m), self.functions, self.sizes, self.rebuilt, self.ours_data, self.place, self.stock_trace(scn), self.insert, self.gp_imms)
         o.detail = ["imm at %#x" % at] + o.detail
         o.at = at
         return o

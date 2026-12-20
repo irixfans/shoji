@@ -261,6 +261,20 @@ for i, (flag, a0, tbl) in enumerate([(0, BUF + 0x400, 0xFFFFFFFF80200000), (1, B
     add(Scenario(name="d.write_line.%d" % i, function=0x556D4, args=(a0, BUF + 0x800, flag), ret_bits=0, ram=RAM + [(slot & ~0xFFF, (slot & ~0xFFF) + 0x1000)],
                  regs={"gp": GP}, init=[(T_OFF, dword(tbl)), (BUF + 0x800, dword(0x0123456789ABCDEF) + dword(0xFEDCBA9876543210) + b"\x5A\xA5")],
                  out=[(a0, 16), (slot, 2)], note="a line stored, inverted for flag 1, with its 16-bit check word"))
+
+
+def ecc_lane(m, a, w, v):
+    """The Bedrock's ECC back door takes a halfword store's data from the lane of the whole register its offset names
+    (QEMU's sgi_bedrock_md_ecc_store_value); a little-endian CPU's store then reaches the big-endian device byte-swapped."""
+    h = m.store_reg >> ((((a & 7) ^ 6) * 8) & 0x30) & 0xFFFF
+    m.log("CK", a, (h >> 8 | h << 8) & 0xFFFF if m.little else h)
+
+
+for i, (flag, off) in enumerate([(0, 0x400), (0, 0x410), (1, 0x420), (0, 0x430)]):
+    a0 = BUF + off
+    add(Scenario(name="d.write_line.lane.%d" % i, function=0x556D4, args=(a0, BUF + 0x800, flag), ret_bits=0, ram=RAM, regs={"gp": GP},
+                 init=[(T_OFF, dword(0x9000000140000000)), (BUF + 0x800, dword(0x0123456789ABCDEF) + dword(0xFEDCBA9876543210) + b"\x5A\xA5")],
+                 on_dev_write=ecc_lane, out=[(a0, 16)], note="the check word lands in the lane of the register the back door reads for each of the four offsets"))
 for i, (n, v) in enumerate([(0, 0), (0, 0xFFFFFFFF), (0, 0x0F0F0F0F), (0, 0x35241302), (0, 0x1234567812345678), (1, 0xFFFF0000FFFF), (0, 0x8C8C8C8C8C8C8C8C)]):
     tbl = BUF + 0x2000
     ptr = tbl - 8 + (n << 33)

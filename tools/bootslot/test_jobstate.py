@@ -127,6 +127,16 @@ class JobstateTest(JobstateCase):
         self.assertEqual(rc, 3)
         self.assertIn("not finished", out)
 
+    def test_label_names_a_kill_from_outside_a_harness_fault_and_only_slurms_timeout_a_timeout(self):
+        # a batch job (onyx350-usb) was cancelled 38 minutes into a 4 hour limit; the round's header called it a timeout
+        for rows, want, code in ((row(320134, "FAILED", "00:38:43", "0:9"), "harness fault", 5),
+                                 (row(8, "TIMEOUT", "04:00:00", "0:15"), "timeout", 4),
+                                 (row(9, "FAILED", "00:07:51", "1:0"), "check failed", 1),
+                                 (row(10, "COMPLETED", "00:17:50", "0:0"), "ended normally", 0),
+                                 (row(11, "RUNNING", "00:10:00", "0:0"), "not finished", 3)):
+            rc, out = self.run_jobstate(rows, "--job", "1", "--label")
+            self.assertEqual((rc, out), (code, want + "\n"))
+
 
 class RoundTest(JobstateCase):
     """--round CHECK...: one line per check of a round's list, so a check that produced no guest result is never filed as a failure or a timeout."""

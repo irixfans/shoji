@@ -37,6 +37,7 @@ committed; `SHA256SUMS` and a README in each bench directory say where each came
 | `ip30` | `IP30PROM_PAYLOAD` | `ip30/ip30prom.payload.bin` | promkit's `segments/image.bin` of the 4.17 `IP30prom.bin` (the image itself, one flat segment) |
 | `ip35` | `IP35PROM_PAYLOAD` | `ip35/ip35prom.payload.bin` | promkit's `segments/ip35prom.bin` of the 6.210 image |
 | `ip24` | `IP24PROM_PAYLOAD` | `ip24/ip24prom-5.3revB10.bin` | the Indy's 512 KiB 5.3 revision B10 chip image |
+| `ip22` | `IP22PROM_PAYLOAD` | `ip22/ip22prom-5.3revE.bin` | the Indigo2's 512 KiB 5.3 Rev E chip image; `scenarios_ip22.py` moves the IP24 scenarios of the functions `ip22/prom/src/pk_reve_*.rs` rebuild to their Rev E offsets (`ip22/prom/reve-map.txt`) |
 | `ip32` | `IP32PROM_PAYLOAD` | `ip32/prom-unpack` | promkit's unpack of the O2's 4.18 `ip32prom.image`: the directory with `ip32prom.image.prom.json` and `segments/` |
 
 The base I/O card's `io6prom.img` (773,406-byte monitor from `baseio.py extract io6prom.img`) is a different build of the monitor: the
@@ -90,7 +91,7 @@ scenario, and the two compare by byte address, as `tools/compare`'s `promtrace.p
   `entry` inside such a function is refused. Overflow sections (`.text.ovf.fn_*`) and compiler-made helpers (`.text._R...`) stay
   where the link put them; other section addresses do not matter, so a freely linked ELF works. Its calls must still go to
   SGI's address for a function (the `fn_<offset>` symbol), or a scenario's stub for the callee is bypassed.
-- Only the `ip27` profile runs every scenario in little-endian mode. The `ip35` profile runs the `le_node.` scenarios (`build-all.sh`, the node number's byte order); `ip30` takes the same path untested; `io6` and `ip24` are refused.
+- Only the `ip27` profile runs every scenario in little-endian mode. The `ip35` profile runs the `le_node.` scenarios (`build-all.sh`, the node number's byte order) and `test_harness.Ip35GpTableLittleEndian`; its data view holds the global pointer table in the CPU's order, as `freelink.py` stores it; `ip30` takes the same path untested; `io6` and `ip24` are refused.
 
 The engine tests in `test_harness.py` carry the positive control on hand-encoded code: the same accessor with and without its
 byte reversal, which diverges without it. `IP27PROM_LE_ELF` and `IP27PROM_LE_FUNCTIONS` (hex offsets) let `LittleEndianPayloadTests`

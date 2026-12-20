@@ -157,7 +157,7 @@ class BootslotSlurmTest(unittest.TestCase):
         self.assertEqual(p.returncode, 143)
         self.assertIn("boot-origin350-setup", err)
         self.assertIn("SIGTERM", err)
-        self.assertIn("no verdict", err)
+        self.assertIn("no verdict, harness fault", err)
         with self.assertRaises(ProcessLookupError):
             with open(pidfile) as f:
                 os.kill(int(f.read()), 0)

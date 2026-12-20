@@ -57,13 +57,13 @@ for i, (us, start, step) in enumerate(((0, 100, 1), (1, 100, 1), (8, 100, 1), (1
                  note="the deadline of 10 * us / 8 ticks over a counter that steps, including a wrapped multiply and a counter near the top"))
 
 
-def seeded(name, function, count, args=None, stubs=(), stops=(), regs=None, budget=300000, ram=(), init=None, entry=0, ret_bits=64, out=None, seeds=None, fixed=None):
+def seeded(name, function, count, args=None, stubs=(), stops=(), regs=None, budget=300000, ram=(), init=None, entry=0, ret_bits=64, out=None, seeds=None, fixed=None, arity=None):
     """One scenario per seed: arguments, callee results, device reads and unwritten RAM all come from the seed, so the scenario
     reproduces from its name. `stubs` are callees whose results are drawn; `stops` end the run (a jump that never comes back)."""
     for s in (range(count) if seeds is None else seeds):
         rng = random.Random(function * 7919 + s)
         a = args(rng) if args else tuple(rng.choice(ARGPOOL) for _ in range(4))
-        st = {off: Stub([rng.choice((0, 1, M64, 2, 3, 5, rng.randrange(64), rng.getrandbits(32))) for _ in range(6)], 4) for off in stubs}
+        st = {off: Stub([rng.choice((0, 1, M64, 2, 3, 5, rng.randrange(64), rng.getrandbits(32))) for _ in range(6)], (arity or {}).get(off, 4)) for off in stubs}
         st.update({off: Stub(0, 4, stop=True) for off in stops})
         st.update(fixed or {})
 
@@ -530,7 +530,7 @@ H_INIT = {
     0x27040: lambda r: [P(HSLOTS + 16 * k, r.choice((0, 1, 2)), 4) for k in range(5)],
     0x46AFC: lambda r: [(FZ + 0x100, bytes(r.getrandbits(8) for _ in range(24)))],
 }
-H_STUBS = {0x27040: {0x49FB8: Stub([0, FZ + 0x200, FZ + 0x240], 4)}, 0x11DC: {0x6F9F8: Stub([65, 66, 13, 10], 4)},
+H_STUBS = {0x555FC: {0x16C50: Stub([0, 1, 5, 0x80], 1)}, 0x27040: {0x49FB8: Stub([0, FZ + 0x200, FZ + 0x240], 4)}, 0x11DC: {0x6F9F8: Stub([65, 66, 13, 10], 4)},
            0x46BA0: {0x27040: Stub([0, FZ + 0x2B00], 4)}, 0x4BB3C: {0x48C44: Stub([0, FZ + 0x3000], 4), 0x7E960: Stub([0, 1], 4), 0x26F70: Stub(0, 4)},
            0x48C44: {0x30434: Stub([FZ + 0x3000, 0, FZ + 0x3800], 4)}}
 H_SKIP = {0x18F00: (1, 14)}        # seeds whose callee answers make the time loop run past the budget on SGI's code too
@@ -590,6 +590,147 @@ for fn, name, off in ((0x66C34, "word_68", 68), (0x66C60, "word_64", 64)):
         add(Scenario(name="h.%s.%d" % (name, i), function=fn, ret_bits=64, ram=WIN,
                      init=[P(G7 + 24024, HREC), P(HREC + 64, v if off == 64 else 0x55555555, 4), P(HREC + 68, v if off == 68 else 0x66666666, 4)],
                      note="word %d of the record the global pointer names, sign-extended" % off))
+
+# ---- group r (pk_r): leaf routines that were SGI's instructions, now Rust. The ones with a scenario in groups b and h are not repeated.
+add(Scenario(name="r.nothing", function=0x7EC30, ret_bits=0, note="a routine that returns at once"))
+for i, (t, idx) in enumerate(((0, 5), (FZ + 0x100, 0), (FZ + 0x100, 7), (FZ + 0x100, 0x1_0000_0003), (FZ + 0x100, 0xFFFFFFFF_00000002))):
+    add(Scenario(name="r.table_byte.%d" % i, function=0x6160C, args=(t, idx), ram=WIN, init=[(FZ + 0x100, bytes(range(0x80, 0x90)))], ret_bits=64,
+                 note="a byte of a table at an index taken as 32 bits, 0 for no table"))
+for i, (byte, mask) in enumerate(((0, 0), (0, 0x12345678), (1, 0), (21, 0x1), (22, 0xFFFFFFFF), (31, 0x80000000), (0xFF, M64), (20, 0xFFFFFFFF00000000))):
+    add(Scenario(name="r.set_slot_bit.%d" % i, function=0x72E50, args=(FZ + 0x100, FZ + 0x200, 0, mask), ram=WIN, init=[(FZ + 0x100 + 24, bytes([byte])), (FZ + 0x200, word(M64, 8))],
+                 out=[(FZ + 0x1F8, 0x10)], ret_bits=0, note="bit (byte + 10) set in a 32-bit mask, the shift count taken modulo 32, stored as a word"))
+for i, v in enumerate((0, 0xFFFFFFFF, 0xFFFFFFFF_FFFFFFFF, 0x1234_5678_9ABC_DEF0, 0xE000_0000, 0x1_0000_0000)):
+    add(Scenario(name="r.swap_status.%d" % i, function=0x7D940, args=(v,), cp0={(12, 0): 0x34000FE1 ^ i}, ret_bits=64, note="Status read, then written with the argument"))
+for i, v in enumerate((0, 0x0001_0000, 0x0002_0000, 0x0007_0000, 0x1234_5678, 0xFFFF_FFFF_FFFF_FFFF, 0xFFFF_FFFF_8000_0000, 0xE000_0000, 0x1C00_0000)):
+    for fn, nm in ((0x7DFD0, "scache"), (0x7DFF0, "icache"), (0x7E014, "dcache")):
+        add(Scenario(name="r.%s.%d" % (nm, i), function=fn, cp0={(16, 0): v}, ret_bits=64, note="a cache size from a field of Config"))
+for i, v in enumerate((0, 1, 0x8000_0000_0000_0000, 0x1234_5678_9ABC_DEF0, M64)):
+    add(Scenario(name="r.lladdr_read.%d" % i, function=0x7E924, cp0={(17, 0): v}, ret_bits=64, note="LLAddr read as a doubleword"))
+    add(Scenario(name="r.lladdr_write.%d" % i, function=0x7E930, args=(v,), cp0={(17, 0): 5}, ret_bits=0, note="LLAddr written as a doubleword"))
+
+REC = FZ + 0x100
+GB = gl(0x11CA, -12984)
+for i, v in enumerate((0, 1, 0x7FFF, 0x8000, 0xFFFF, 0x12345678, 0xFFFFFFFF)):
+    add(Scenario(name="r.window_words.%d" % i, function=0x3EBD4, args=(REC,), ram=WIN, init=[P(REC + 104, v, 4)], ret_bits=0, note="four words derived from the word at +104, stored in SGI's order"))
+seeded_pair("r.str_diff", 0x73960, 14, case=lambda r: two_strings(r))
+for i, (idx, flag, other) in enumerate(((0, 0, 9), (0, 1, 9), (5, 1, 0xFE), (5, 3, 0), (7, 2, 4), (0x100, 1, 0x80), (0x1000, 0xFF, 0xAB))):
+    add(Scenario(name="r.mapped_index.%d" % i, function=0xB494, args=(idx,), init=[(GB + idx + 18081, bytes([flag])), (GB + idx + 18338, bytes([other]))], ret_bits=64,
+                 note="the flag's bit 0 picks the table's second byte, else the index comes back"))
+LISTHEAD = 0xA800000000001018
+for i, (head, keys, key) in enumerate(((0, (), 5), (1, (5,), 5), (1, (5,), 6), (1, (4, 5, 6), 6), (1, (4, 5, 6), 9), (1, (4, 5, 6, 7), 4), (1, (0,), 0))):
+    nodes = [FZ + 0x100 + 0x100 * k for k in range(len(keys))]
+    init = [P(LISTHEAD, nodes[0] if head else 0)]
+    for k, (n, kv) in enumerate(zip(nodes, keys)):
+        init += [P(n + 48, kv), P(n + 24, nodes[k + 1] if k + 1 < len(nodes) else 0)]
+    add(Scenario(name="r.find_by_key.%d" % i, function=0xEADC, args=(key,), ram=WIN + PTRWIN, init=init, ret_bits=64, note="the first list entry whose key equals the argument"))
+TABLE20 = gl(0x11CB, 20592) + 0x20BDC8
+for i, idx in enumerate((0, 1, 7, 19, 20, 21, 1000, M64)):
+    add(Scenario(name="r.table_entry_20.%d" % i, function=0x46CF8, args=(idx,), init=[P(TABLE20 + 8 * k, 0x1111000000000000 + k) for k in range(20)], ret_bits=64,
+                 note="entry idx of a 20-entry table, 0 for an index past it"))
+for i, v in enumerate((0, 1, 9, 10, 0x1234567, 0x1FFFFFFFFFFFFFFF, 0x2000000000000000, 0x7FFFFFFFFFFFFFFF, M64)):
+    add(Scenario(name="r.counter_scaled.%d" % i, function=0x7EB6C, dev={COUNTER: v}, ret_bits=64, note="the counter shifted left 3 (bits lost) and divided by 10"))
+for i, v in enumerate((0, 1, 2, 3, 0x7FFFFFFF, 0x80000000, 0xFFFFFFFF, 0x1_0000_0000, 0x1_0000_0001, 0x40000000, 0x3FFFFFFF, M64, 0x8000000000000000, 0x12345678)):
+    add(Scenario(name="r.bit_index.%d" % i, function=0x47D80, args=(v,), ret_bits=64, note="31 minus the shifts that bring the top set bit into bit 31"))
+for i, (x, v, off, val) in enumerate(((0, 0x100, 0x20, 0x1234), (1, 0x2000, 0x40, M64), (5, 0x8, 0xFFFFFFF0, 0xABC), (2, 0xFF_FFFF_FF00, 8, 7), (0x1F, 0x1_0000_0100, 0x10, 0), (0xFF, 0x80_0000_0000, 0x8, 5), (0x100, 0x1_00FF_FFFF_FF00, 0x20, 6))):
+    hi = (x << 32) & M64
+    base = (hi + ((-53 << 57) & M64)) & M64
+    q = base | (v & 0xFF_FFFF_FFFF)
+    dev = {(base | 0x2000) + 72: v, q + 16: off, (q + (off - (1 << 32) if off & 0x80000000 else off)) & M64: val}
+    add(Scenario(name="r.node_table_word.%d" % i, function=0x513A0, args=(x,), dev=dev, ret_bits=64, note="two reads through node x's register block, the result tagged with x"))
+for i, (rec, kind) in enumerate(((0, 0), (1, 3), (1, 2), (1, 0xFF), (1, 0))):
+    add(Scenario(name="r.record_kind.%d" % i, function=0x6F6CC, ram=WIN, init=[P(G7 + 24024, REC if rec else 0), (REC + 112, bytes([kind]))], ret_bits=64,
+                 note="1 when the record exists and its kind byte is 3"))
+
+TAG = (-53 << 57) & M64                                       # the node register block's tag in bits 63 to 57 (a uncached window the node number selects)
+MASK40 = 0xFF_FFFF_FFFF
+for i, v in enumerate((0, 1, 2, 0x80, 0x8000_0000, 0xFFFF_FFFF, 0x1_0000_0000, 0x4000_0000_0000_0000, M64, 0x1_0000_0001, 0x100, 0x7FFF_FFFF)):
+    add(Scenario(name="r.lowest_bit.%d" % i, function=0xD04, args=(v,), ret_bits=64, note="the lowest set bit's position, the scan through a sign-extended mask"))
+T24 = gl(0x11CA, 19784) + 9960
+for i, (flags, keys, key) in enumerate((((0,), (5,), 5), ((1, 0), (5, 6), 5), ((1, 0), (5, 6), 6), ((1, 1, 1, 0), (1, 2, 3, 4), 3), ((1, 1, 1, 0), (1, 2, 3, 4), 4),
+                                         ((1, 1, 0), (0, 0, 0), 0), ((1, 1, 1, 1, 1, 0), (9, 8, 7, 6, 5, 4), 5))):
+    init = []
+    for k, (f, kv) in enumerate(zip(flags, keys)):
+        init += [P(T24 + 24 * k, f, 4), P(T24 + 24 * k + 16, kv)]
+    add(Scenario(name="r.table_has_key.%d" % i, function=0x2EDB0, args=(key,), init=init + [P(T24 + 24 * len(flags), 0, 4)], ret_bits=64, note="a table of 24-byte entries searched while the next entry's first word is set"))
+G7B = gl(0x11CB, 20592)
+for i, (n, hs) in enumerate(((0, ()), (1, (5,)), (3, (0, 31, 32)), (4, (1, 0xFFFF, 16, 8)), (-1, (3,)), (2, (0x8000, 31)), (5, (2, 4, 6, 8, 10)))):
+    add(Scenario(name="r.entry_bit_mask.%d" % i, function=0x620A0, args=(FZ + 0x100,), ram=WIN, init=[P(G7B + 1328, n, 4)] + [P(G7B + 1368 + 32 * k, h, 2) for k, h in enumerate(hs)],
+                 ret_bits=0, note="a mask of the entries' bit numbers, one bit each, stored at +16"))
+CSIZE = gl(0x11F5, -13376)
+for i, v in enumerate((0, 2, 256, 0x400, 0x1000, 0x2001)):
+    add(Scenario(name="r.invalidate_cache.%d" % i, function=0x7E18C, init=[P(CSIZE, v, 4)], ret_bits=0, budget=400000,
+                 note="a cache index invalidate per half line pair over half the size word, at least one pass"))
+T7 = 0x9600000000001000
+for i, (nodes, key) in enumerate((((0, 0), 0x41), ((0x41, 0), 0x41), ((0x40, 0x2000, 0x41, 0), 0x41), ((0x40, 0x2000, 0x40, 0), 0x41), ((0x40, 0x2000, 0x40, -0x2000 & 0xFFFFFFFF, ), 0x42),
+                                  ((0x40, 0x2000, 0x40, 0x3000, 0x41, 0), 0x41))):
+    dev, p, nxt = {}, T7, 0
+    seq = list(nodes)
+    # nodes lists (kind byte, link) pairs; the chain runs through uncached addresses the links make
+    while seq:
+        kind, link = seq[0], seq[1] if len(seq) > 1 else 0
+        seq = seq[2:]
+        dev[p + 5], dev[p] = kind, link
+        p = TAG | (MASK40 & (link + (((p >> 32) & 0xFF) << 32)))
+    add(Scenario(name="r.find_in_chain.%d" % i, function=0x7B520, args=(T7, key), dev=dev, ret_bits=64, note="a chain of records linked through the node-tagged form of a word, searched for a byte at +5"))
+add(Scenario(name="r.find_in_chain.null", function=0x7B520, args=(0, 5), ret_bits=64, note="no start record"))
+add(Scenario(name="r.find_in_chain.ram", function=0x7B520, args=(FZ + 0x100, 0x41), ram=WIN, init=[(FZ + 0x105, b"\x41")], ret_bits=64, note="the first record in memory matches"))
+add(Scenario(name="r.find_in_chain.ram_link", function=0x7B520, args=(FZ + 0x100, 0x41), ram=WIN, init=[(FZ + 0x105, b"\x40"), P(FZ + 0x100, 0x10, 4)],
+             dev={0x96_00FF_0000_0010 + 5: 0x41, 0x96_00FF_0000_0010: 0}, ret_bits=64, note="the link of an in-memory record leads to an uncached one"))
+SL = FZ + 0x100
+for i, (idx, cur, free) in enumerate(((0, 3, ()), (0, 3, (5,)), (1, 7, (1,)), (2, 6, (7, 1)), (0, 1, (2, 3)), (3, 0, (1, 2, 3, 4, 5, 6, 7)), (0, -1, (0,)), (1, 0xFFFFFFFE, (-1, 0)), (0, 5, (6, 7, 1, 2, 3, 4, 5)))):
+    full = {s for s in range(-2, 9)} - set(free)
+    init = [P(SL + 4 * idx + 128, cur & 0xFFFFFFFF, 4)] + [P(SL + (((s + 8 * idx) & M64) << 3) + 192, 0x1234 + s) for s in sorted(full)]
+    add(Scenario(name="r.next_free_slot.%d" % i, function=0x1C830, args=(SL, idx), ram=WIN, init=init, ret_bits=64, note="the next free slot after the current one, wrapping from 7 to 1; none free comes back to 0"))
+for i, (n, words) in enumerate(((0, b""), (4, b"\x11\x22\x33\x44"), (7, b"\x01\x02\x03\x04\x05\x06\x07\x08"), (16, bytes(range(1, 17))), (-4, b"\xAA" * 4), (-1, b"\xBB" * 4), (3, b"\xCC" * 4), (5, b"\x91\x92\x93\x94\x95\x96\x97\x98"), (11, bytes(range(0x30, 0x40))), (-8, b"\xDD" * 4))):
+    add(Scenario(name="r.swap_words.%d" % i, function=0x1F6EC, args=(FZ + 0x100, n & M64), ram=WIN, init=[(FZ + 0x100, words + b"\xEE" * 4)], out=[(FZ + 0x100, 24)], ret_bits=0,
+                 note="n / 4 words reversed in place (n as 32 bits, none for a count below 1)"))
+G5 = gl(0x11EC, -12176)
+for i, cur in enumerate((0, 1, M64)):
+    add(Scenario(name="r.init_pointers.%d" % i, function=0x6F17C, init=[P(G5 + 20592, cur), P(gl(0x11CA, 19784) + 1216, 0x1122334455667788)], ret_bits=0,
+                 note="one global copied to another, a third set only while it is 0"))
+add(Scenario(name="r.clear_slot_pairs", function=0x738E8, fill=7, ret_bits=0, note="a word and 32 slots' pairs of doublewords cleared in SGI's order"))
+for i, (x, v, a, w, val) in enumerate(((0, 0x100, 0x20, 0x13, 0x77), (1, 0x2000, 0x40, 0x20, 0x1234), (5, 0x8, 0x10, 0x0, M64 & 0xFFFFFFFF), (2, 0xFF_FFFF_FF00, 0x8, 0x21, 5), (3, 0, 0x30, -8 & 0xFFFFFFFF, 9),
+                                         (0x1F, 0x1_0000_0100, 0x10, 0x7FFFFFF0, 0xABCD), (0xFF, 0x80_0000_0000, 0x4, 0x1, 0x11), (0x100, 0x1_00FF_FFFF_FF00, 0x8, 0x7, 0x22),
+                                         (4, 0x10, 0xFFFFFFF8, 0x9, 0x33), (6, 0x40, 0x8, 0x8, 0x44), (7, 0x40, 0x8, 0xF, 0x55))):
+    hi = (x << 32) & M64
+    base = (TAG + hi) & M64
+    q = base | (v & MASK40)
+    a_signed = a - (1 << 32) if a & 0x80000000 else a
+    rec = (q + a_signed) & M64
+    w_signed = w - (1 << 32) if w & 0x80000000 else w
+    size = (((w_signed + 7 + (1 << 31)) & 0xFFFFFFFF) - (1 << 31)) & ~7 & M64
+    pt = TAG | (MASK40 & (hi + size + 16))
+    add(Scenario(name="r.copy_section_word.%d" % i, function=0x763DC, args=(x,), dev={(base | 0x2000) + 72: v, q + 12: a, rec + 16: w, pt: val}, ret_bits=64,
+                 note="a size read through a node's block rounds up to 8 and picks a word that is copied 8 bytes up"))
+SLOT0 = G7B + 0x210000 - 12160
+SLOT_CASES = ((((0, 0),) * 5, 7), (((1, 7),) + ((0, 0),) * 4, 7), (((1, 6), (1, 7)) + ((0, 0),) * 3, 7), (((0, 7), (0xFFFFFFFF, 7), (1, 7), (2, 8), (1, 9)), 7),
+              (((1, 1), (1, 2), (1, 3), (1, 4), (1, 5)), 5), (((1, 1), (1, 2), (1, 3), (1, 4), (1, 5)), 6), (((1, 7),) * 5, 0x10007))
+for i, (slots, tag) in enumerate(SLOT_CASES):
+    init = []
+    for k, (f, tg) in enumerate(slots):
+        init += [P(SLOT0 + 16 * k, f, 4), P(SLOT0 + 16 * k + 4, tg, 2)]
+    add(Scenario(name="r.find_slot_by_tag.%d" % i, function=0x49FB8, args=(tag,), init=init, ret_bits=64, note="the first of five slots in use with the halfword tag"))
+for i, (t, idx) in enumerate(((0, 5), (FZ + 0x100, 3), (FZ + 0x100, 0x1_0000_0002))):
+    add(Scenario(name="r.global_table_byte.%d" % i, function=0x749B4, args=(idx,), ram=WIN, init=[P(G7B + 120, t), (FZ + 0x100, bytes(range(1, 9)))], ret_bits=64, note="a byte of the table the globals point to"))
+
+# ---- group s (pk_s): small callers rebuilt in Rust; the one callee is stubbed, so its four arguments and the result handed back are compared
+WRAPS = {0x22E50: 0x1148, 0x2A130: 0x70450, 0x35FDC: 0x6C784, 0x6C144: 0x6C784, 0x6EFF4: 0x6D650, 0x13670: 0xEC4C, 0xEEBC: 0x55500, 0xEA7C: 0x771AC, 0x3F2D8: 0x3EC0C,
+         0x792BC: 0x78224, 0xFB8: 0xF34, 0xB928: 0xB144, 0x2DCAC: 0x2DBCC, 0x7459C: 0x488C4, 0x73944: 0x488C4, 0x65444: 0x38568, 0x1C4E8: 0x749B4, 0x7BE04: 0x749B4}
+for off, callee in WRAPS.items():
+    seeded("s.fn_%05x" % off, off, 4, stubs=(callee,), ret_bits=64)
+GROUP_S2 = (  # (function, callees, argument count, callee argument counts)
+    (0x75B0C, (0x75780,), 4, {}), (0x30210, (0x1F7EC,), 4, {}), (0x4ECC0, (0x4DC5C,), 4, {}), (0x680BC, (0x7749C, 0x70E54), 4, {0x70E54: 1}),
+    (0x62C80, (0x73654, 0x76500), 4, {0x73654: 1, 0x76500: 3}), (0x697C8, (0x6968C,), 5, {}), (0x52208, (0x7569C,), 1, {0x7569C: 3}),
+    (0x48C1C, (0x73CB8,), 0, {0x73CB8: 3}), (0x634D8, (0x7749C, 0x63494), 4, {0x63494: 2}), (0x763AC, (0x7749C, 0x73204), 4, {0x73204: 2}))
+for off, callees, nargs, arity in GROUP_S2:
+    seeded("s.fn_%05x" % off, off, 8, args=lambda r, n=nargs, off=off: ((FZ + 0x100,) + tuple(r.choice(ARGPOOL) for _ in range(n - 1)) if off in (0x30210, 0x4ECC0) else tuple(r.choice(ARGPOOL) for _ in range(n))),
+           stubs=callees, arity=arity, ram=WIN, ret_bits=64, out=[(FZ + 0x100, 0x80)] if off in (0x30210, 0x4ECC0) else None)
+for off, rets in ((0x2C9CC, (0, 1, M64, 0x1234)), (0x4DC5C, (0, 1, M64, 0x1234))):
+    for i, v in enumerate(rets):
+        add(Scenario(name="s.fn_%05x.%d" % (off, i), function=off, args=(FZ + 0x100,), ram=WIN, init=[P(FZ + 0x100, FNPTR), P(FZ + 0x108, 0x5566 + i)], stubs={0x172A0: Stub(v, 4)}, ret_bits=64,
+                     note="the hook the record names is called with the record's second word and fixed arguments, its answer returned"))
+seeded("s.fn_448e0", 0x448E0, 5, args=lambda r: (FZ + 0x100, r.choice(ARGPOOL), r.choice(ARGPOOL), r.choice(ARGPOOL)), stubs=(0x4F814,), ret_bits=64, ram=WIN,
+       init=lambda r: [P(FZ + 0x100 + 34, r.choice((0, 1, 0x7FFF, 0x8000, 0xFFFF, 0xFFFE)), 2)])
 
 # The Rust routines are the ones whose bytes differ from SGI's; these are the ones that must keep the event order.
 MUTATION_FUNCTIONS = (0x2B0, 0x7E8CC, 0x7EBA8)

@@ -1,6 +1,6 @@
 """The local node number the reset path reads from the identity register at `0x9200000001600000` (ip35/prom).
 
-Every scenario here runs in both byte orders (`run.py --only ^le_node.`; a little-endian ELF is checked in `build-all.sh`). The register
+Every scenario here runs in both byte orders (`run.py --only ^le_node.`; the little-endian free ELF is checked in `build-all.sh`). The register
 holds the node in bits 39:32 and, in the model, 0x2301206c in the low word, so a little-endian load that skips the reversal reads 0x23, node 35.
 The processor number is 0 throughout: the routines load that register raw too, which is not what these scenarios pin.
 """
@@ -22,8 +22,7 @@ def add(scn):
 
 
 for i, reg in enumerate(REGS):
-    # The progress codes it stores are doublewords in SGI's order, a separate byte-order defect: the table is opaque here.
-    add(Scenario(name="le_node.set_up_cached_stack.%d" % i, function=0x5010, ret_bits=0, ram=RAM + PROGRESS, opaque=tuple(PROGRESS),
+    add(Scenario(name="le_node.set_up_cached_stack.%d" % i, function=0x5010, ret_bits=0, ram=RAM + PROGRESS,
                  dev={CPUNUM: 0, IDENT: reg}, regs={"f0": 0, "f5": 0, "f6": 0}, fout=(0, 6),
                  stubs={MAP: Stub(args=0), ICLR: Stub(args=0), DCLR: Stub(args=0), TAGS: logs_sp(3), SETF5: logs_sp(1), SETUP: logs_sp(2)},
                  reach=(("CALL",),), note="the node field of the identity register is the second argument of 0x68f48"))

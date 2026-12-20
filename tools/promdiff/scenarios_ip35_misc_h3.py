@@ -77,7 +77,7 @@ for i, (flag, text, refuse) in enumerate(((0, b"s", 0), (1, b"s", 0), (1, b"i", 
 def printer(counts):
     """A print routine whose argument count follows its text: `counts` maps the text's offset in the pool to the arguments it takes."""
     def view(m, a):
-        base = int.from_bytes(bytes(m.model.read(GP - 28944, 8)), "big")
+        base = WINDOW + 0x76FA8          # the pool slot's value (the little-endian run stores the slot in the CPU's order, so it is not read back)
         return tuple(a[:counts.get(a[0] - base, 1)])
     return Stub(ret=0, args=4, view=view)
 
@@ -144,7 +144,7 @@ def fences(name, entries, master, lookups, checks, count=None):
 
 
 def next_count(m, a):
-    base = int.from_bytes(bytes(m.model.read(GP - 28888, 8)), "big")
+    base = WINDOW + 0x76FA8          # the pool slot's value, which the little-endian run stores in the CPU's order
     return FMT.get(a[0] - base, 1)
 
 

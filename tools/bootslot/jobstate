@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 """What became of a boot job, from Slurm's own accounting.
-Usage: tools/bootslot/jobstate CHECK | --job ID  [--since TIME] [--wait SECONDS] [--interval SECONDS]
+Usage: tools/bootslot/jobstate CHECK | --job ID  [--since TIME] [--wait SECONDS] [--interval SECONDS] [--label]
        tools/bootslot/jobstate --round CHECK... [--since TIME]
 CHECK names the newest job called boot-CHECK. With --wait the poll repeats until the job ends or SECONDS pass. Exit status:
   0 ended normally   1 the command exited nonzero (read its log)   2 no such job   3 not finished   4 Slurm's TIMEOUT
   5 killed from outside (a harness fault, not a guest result)   6 out of memory (inconclusive)
   7 ended while still pending (cancelled or lost before it started: the check did not run, there is no log and no result)
 A boot may be reported as timeout only on 4. A job still PENDING (queued, or waiting on the Setup disk lock) or RUNNING is 3.
+--label prints only the status's name (`harness fault` on 5, `timeout` on 4), for a report header; the exit status is the same.
 --round prints one line per check, `CHECK: VERDICT: words`, for a round's whole list. A check with no job, a job that ended before it started and a
 job killed from outside all read "not run": none gave a guest result, and none is a failure or a timeout. A final `no job: ...` line names the checks that
 were never submitted. Exit status: 7 if any check was not run, else 3 if any is unfinished, else 0 (every check has a result to read in its log)."""
@@ -42,6 +43,11 @@ def classify(job):
 def verdict(status):
     """The word a round's list files a check under."""
     return {0: "ended normally", 1: "ended nonzero", 3: "not finished", 4: "timeout", 6: "inconclusive"}.get(status, "not run")
+
+
+def label(status):
+    """The name a report header uses for a status: `timeout` is Slurm's TIMEOUT alone, a kill from outside is a `harness fault`."""
+    return {0: "ended normally", 1: "check failed", 3: "not finished", 4: "timeout", 5: "harness fault", 6: "out of memory"}.get(status, "not run")
 
 
 def newest(args):
@@ -82,6 +88,7 @@ def main():
     p.add_argument("--job")
     p.add_argument("--round", action="store_true")
     p.add_argument("--since", default="now-2days")
+    p.add_argument("--label", action="store_true")
     p.add_argument("--wait", type=int, default=0)
     p.add_argument("--interval", type=int, default=15)
     args = p.parse_args()
@@ -100,7 +107,7 @@ def main():
             return 2
         status, words = classify(job)
         if status != 3 or time.monotonic() >= end:
-            print(words)
+            print(label(status) if args.label else words)
             return status
         time.sleep(min(args.interval, max(end - time.monotonic(), 0)))
 
