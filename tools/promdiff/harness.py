@@ -802,7 +802,7 @@ class Placement:
 
 # Ports whose little-endian image keeps the global pointer table in the CPU's order (freelink.PORTS); a scenario that puts a table in RAM
 # writes SGI's bytes. The little-endian run needs the doublewords SGI's run loaded through $gp reversed, as freelink.py stores the flash's.
-GP_CPU_ORDER = {"ip35": True}
+GP_CPU_ORDER = {"ip27": True, "ip35": True}
 
 
 # A little-endian rebuild reverses every wider access in software (a call and a dozen instructions each), so a scenario's instruction budget,
