@@ -7,7 +7,7 @@ export MTOOLS_SKIP_CHECK=1
 d=$disk@@$((12320 * 512))
 src="$tree"'/$$/System32/ucode'
 [ -d "$src" ] || { echo "checkucode: $src is not a directory" >&2; exit 1; }
-w=$(mktemp -d "${TMPDIR:-/tmp}/checkucode.XXXXXX")
+w=$(mktemp -d -t checkucode.XXXXXX)
 trap 'rm -rf "$w"' EXIT
 n=0
 for f in $(cd "$src" && find . -type f | sed 's|^\./||' | sort); do

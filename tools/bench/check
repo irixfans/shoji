@@ -1,0 +1,159 @@
+#!/usr/bin/env python3
+"""Check a test bench env file: source it, then verify that every path it exports exists and every binary runs.
+
+usage: tools/bench/check FAMILY-or-ENV...
+  FAMILY  ip22, ip27, ip30, ip32 or ip35: the file $TESTBENCH/FAMILY/FAMILY.env (TESTBENCH defaults to the
+          testbench directory under the durable root in ~/.config/launcher/durable-root)
+  ENV     the path of an env file
+Exit 0 when every variable the env sets is usable, 1 when something is missing, 2 on a bad argument.
+tools/bench/README.md says what each variable is.
+"""
+import os
+import pathlib
+import subprocess
+import sys
+
+# name -> (kind, optional). A variable an env leaves unset is not checked, except the ones every family needs.
+# Optional ones only matter to the Origami-based PROM captures, so their absence is reported and not failed.
+VARS = {
+    "TESTBENCH": ("dir", False),
+    "NT_KITS": ("kits", False),
+    "SETUP_DISKS": ("dir", False),
+    "QEMU": ("qemu", False),
+    "QEMU_O2": ("qemu", False),
+    "IRIS": ("iris", False),
+    "INSTALLED": ("file", False),
+    "IRIX_DISKS": ("chd", False),
+    "EXPRESS_FILES": ("express", False),
+    "PROM_UNPACK": ("dir", False),
+    "SHOJI_PROM_FIRMWARE": ("file", False),
+    "IP22PROM_PAYLOAD": ("file", False),
+    "IP24PROM_PAYLOAD": ("file", False),
+    "IP27PROM_PAYLOAD": ("file", False),
+    "IP30PROM_PAYLOAD": ("file", False),
+    "IP35PROM_PAYLOAD": ("file", False),
+    "IO6_PROM": ("file", False),
+    "LAUNCHER": ("origami", True),
+    "LAUNCHER_RUNS": ("dir", True),
+    "QEMU_SRC": ("qemu-src", True),
+}
+REQUIRED = ["TESTBENCH", "NT_KITS", "SETUP_DISKS"]
+NT_CD = "ftp.zx.net.nz/Media/Microsoft/NTWKS40A.iso"
+EXPRESS = ("gr2hq2", "gr2ge7", "gr2t60", "gr2t72")
+
+
+def durable_testbench():
+    cfg = pathlib.Path(os.environ.get("XDG_CONFIG_HOME") or pathlib.Path.home() / ".config") / "origami" / "durable-root"
+    try:
+        return pathlib.Path(cfg.read_text().strip()) / "testbench"
+    except OSError:
+        return None
+
+
+def env_file(arg):
+    p = pathlib.Path(arg)
+    if p.is_file():
+        return p
+    bench = os.environ.get("TESTBENCH")
+    bench = pathlib.Path(bench) if bench else durable_testbench()
+    if bench is None:
+        sys.exit("bench check: %s is no file, and TESTBENCH is unset with no durable root to look in" % arg)
+    return bench / arg / (arg + ".env")
+
+
+def source(path):
+    """The environment the env file exports. The variables it is meant to set are cleared first, so a value left over from another family shows up as missing."""
+    base = {k: v for k, v in os.environ.items() if k not in VARS or k in ("TESTBENCH", "LAUNCHER_RUNS")}
+    r = subprocess.run(["bash", "-c", 'set -e; . "$1" >/dev/null; env -0', "bash", str(path)], env=base, capture_output=True)
+    if r.returncode:
+        raise SystemExit("bench check: sourcing %s failed:\n%s" % (path, r.stderr.decode(errors="replace").strip()))
+    env = dict(e.split("=", 1) for e in r.stdout.decode(errors="replace").split("\0") if "=" in e)
+    return {k: env[k] for k in VARS if env.get(k)}
+
+
+def runs(argv, timeout=30):
+    try:
+        r = subprocess.run(argv, capture_output=True, text=True, timeout=timeout, stdin=subprocess.DEVNULL)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return None, str(e)
+    out = (r.stdout + r.stderr).strip().splitlines()
+    return r.returncode == 0, out[0] if out else ""
+
+
+def binary(path, args):
+    p = pathlib.Path(path)
+    if not p.is_file():
+        return False, "no such file"
+    if not os.access(p, os.X_OK):
+        return False, "not executable"
+    ok, line = runs([str(p), *args])
+    return (True, line) if ok else (False, "does not run: " + line)
+
+
+def check(kind, value):
+    """(ok, detail) for one variable's value."""
+    p = pathlib.Path(value)
+    if kind == "qemu":
+        return binary(p, ["--version"])
+    if kind == "iris":
+        ok, why = binary(p / "iris", ["--machine", "help"])
+        if ok and not os.access(p / "mkvh", os.X_OK):
+            return False, "no executable mkvh beside iris"
+        return ok, why
+    if kind == "qemu-src":
+        return binary(p / "build-fast" / "qemu-system-mips64", ["--version"])
+    if kind == "origami":
+        return (True, "") if os.access(p / "tools" / "origami", os.X_OK) else (False, "no tools/launcher in it")
+    if kind == "kits":
+        if not p.is_dir():
+            return False, "no such directory"
+        return (True, "") if (p / NT_CD).is_file() else (False, "no %s under it" % NT_CD)
+    if kind == "express":
+        if not p.is_dir():
+            return False, "no such directory"
+        gone = [n for n in EXPRESS if not (p / n).is_file()]
+        return (False, "missing " + " ".join(gone)) if gone else (True, "")
+    if kind == "chd":
+        if not p.is_dir():
+            return False, "no such directory (a link to a directory the throwaway root expired? tools/bootcheck/fetch-irix-disk)"
+        return (True, "") if any(p.glob("*.chd")) else (False, "no .chd image in it (tools/bootcheck/fetch-irix-disk)")
+    if kind == "dir":
+        return (True, "") if p.is_dir() else (False, "no such directory")
+    return (True, "") if p.is_file() and p.stat().st_size else (False, "no such file" if not p.is_file() else "empty file")
+
+
+def report(arg):
+    path = env_file(arg)
+    print("bench check: %s (%s)" % (arg, path))
+    if not path.is_file():
+        print("  MISSING  the env file")
+        return 1
+    env = source(path)
+    bad = 0
+    for name in REQUIRED + ["QEMU|IRIS"]:
+        if "|" in name:
+            if not any(v in env for v in name.split("|")):
+                print("  MISSING  %-20s the env sets neither" % name.replace("|", " nor "))
+                bad += 1
+        elif name not in env:
+            print("  MISSING  %-20s the env does not set it" % name)
+            bad += 1
+    for name, value in env.items():
+        kind, optional = VARS[name]
+        ok, detail = check(kind, value)
+        tag = "ok" if ok else ("absent" if optional else "MISSING")
+        print("  %-8s %-20s %s%s" % (tag, name, value, "  (%s)" % detail if detail else ""))
+        bad += not ok and not optional
+    print("bench check: %s: %s" % (arg, "ok" if not bad else "%d missing" % bad))
+    return 1 if bad else 0
+
+
+def main(argv):
+    if not argv or argv[0] in ("-h", "--help"):
+        print(__doc__.strip())
+        return 2
+    return max(report(a) for a in argv)
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

@@ -5,7 +5,7 @@ set -eu
 disk=$1 name=$2
 export MTOOLS_SKIP_CHECK=1
 d=$disk@@$((12320 * 512))
-w=$(mktemp -d "${TMPDIR:-/tmp}/setclonename.XXXXXX")
+w=$(mktemp -d -t setclonename.XXXXXX)
 trap 'rm -rf "$w"' EXIT
 mcopy -n -i "$d" '::WINNT/system32/$winnt$.inf' "$w/winnt.inf"
 grep -q '^ComputerName = ' "$w/winnt.inf" || { echo "setclonename: no ComputerName line" >&2; exit 1; }

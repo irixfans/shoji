@@ -5,7 +5,7 @@ set -eu
 disk=$1 name=$2 dll=${3:-$2}
 export MTOOLS_SKIP_CHECK=1
 d=$disk@@$((12320 * 512))
-w=$(mktemp -d "${TMPDIR:-/tmp}/checkdisplay.XXXXXX")
+w=$(mktemp -d -t checkdisplay.XXXXXX)
 trap 'rm -rf "$w"' EXIT
 fail() { echo "checkdisplay: $*" >&2; exit 1; }
 for f in system32/$dll.dll system32/drivers/$name.sys; do

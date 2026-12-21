@@ -27,7 +27,7 @@ image, `IP27PROM_PAYLOAD=/path/ip27prom.bin tools/build check` runs the scenario
 ## Payloads
 
 `tools/build` hands each machine's scenarios the user's image through an environment variable and, when the variable is not set,
-the file of that name in Launcher's test bench (`TESTBENCH`, default `/path/to/nvme/origami/testbench`). The images are SGI's and never
+the file of that name in Launcher's test bench (the directory `TESTBENCH` names; with it unset nothing is defaulted and the scenarios skip). The images are SGI's and never
 committed; `SHA256SUMS` and a README in each bench directory say where each came from.
 
 | Machine | Variable | Bench file | What it is |
@@ -107,6 +107,17 @@ Limits. A callee stub that takes pointers into the caller's frame must log throu
 frame layout differs. A stub is the scenario author's claim about the callee's effects; `quiet` stubs are
 not logged at all. Unaligned device accesses, `tlbr`, `tlbp`, `syscall` and `break` are not modelled and raise
 a harness error; `eret` ends the run with all 32 registers logged. Timing is not compared: instruction counts differ, and the PROM's counter-timed waits are scripted.
+
+## Generated scenarios (ip32fw)
+
+`run.py --machine ip32fw PAYLOAD BUILD --generated [DIR] [--held-out]` runs the scenarios [tools/scengen](../scengen/README.md)
+wrote for every routine of the firmware segment, in place of the hand-written ones: the development set, or with `--held-out` the
+held-out set, which is for the final accept only. `generated.py` turns each into a `Scenario` (arguments, the arena and firmware
+bytes the routine read, device words in read order, each callee's returns) and promdiff then runs SGI's routine and the rebuild
+itself. A routine the rebuild keeps as SGI's bytes compares equal to itself, so only rebuilt routines say anything. `test_generated.py`
+holds promdiff's stock run to what scengen recorded. A recursive routine's scenarios are left out. Against the landing build's rebuilt firmware, the development set gave 209 passes, 882
+divergences and 3,255 runs of routines the rebuild keeps as SGI's bytes (reported as skip). The divergences are not triaged: some are
+the rebuild's, and some are routines whose globals sit elsewhere in the rebuild, which the scenario cannot place on both sides.
 
 ## The O2 (ip32)
 

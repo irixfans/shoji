@@ -11,7 +11,7 @@ target/release/ntiso origin300 --nt-iso NTWKS40A.iso --drivers BUILT -o origin30
 `BUILT` is the directory of our built files in the layout `tools/bootcheck/stage-build` leaves: `hals/ip35.dll` (the machine's port) and
 `drivers/NAME` for each driver the answer set lists. `ntiso --list` names the machines and their answer sets: `indy`, `o2`, `origin200`, `origin2000`,
 `origin300`, `fuel`, `origin350`, `tezro` and `onyx350`. It is one Rust program that reads and writes the ISO 9660 image and the FAT disk itself: no Python, `xorriso` or `mtools`, and no path of ours in it.
-The answer sets and the INF files they name are compiled in. Only the Linux (glibc) build has been run so far; the crates are portable, and macOS, Windows and musl builds are untried.
+The answer sets and the INF files they name are compiled in. The tool builds as one static Linux binary: `cargo build --release --locked --target x86_64-unknown-linux-musl` (with `rustup target add x86_64-unknown-linux-musl`) gives a statically linked `ntiso`, and the tests pass on that target. macOS and Windows builds are untried.
 
 ## What it checks
 
@@ -39,6 +39,24 @@ repository for the machine, with `--bench` adding the boot checks' extras.
 
 The image is plain ISO 9660 with the CD's identifiers as they are. The writer lays the directories and path tables out afresh and keeps data the CD stores once for several names stored once; the x86 El Torito boot record is not carried over, since no MIPS machine reads it.
 
+## Two kinds of CD
+
+With `--disk` the CD is for the prepared disk below: an answer file that runs text mode unattended and an OEM tree that names the HAL and drivers.
+Without it the CD is for a blank disk and a user at the keyboard. `WINNT.SIF` then loses its `[data]`, `[Unattended]`, `[MassStorageDrivers]` and
+`[DisplayDrivers]` sections (any `[Unattended]` makes text mode unattended, and that needs the local source), and `TXTSETUP.SIF` names what the answer file named:
+each `[[hal]]` table of the answer set becomes a `[Computer]`, `[Map.Computer]`, `[Hal]` and `[Hal.Load]` entry matched on the firmware's system identifier, each
+`[[scsimap]]` table a `[Map.SCSI]` line for a stock storage driver, and the `[[driver]]` tables keep their display, keyboard and pointer entries. The HAL file goes to `\MIPS`
+with the drivers. So far only the O2's answer set (`ip32/setup`) has `[[hal]]` and `[[scsimap]]` tables. On the O2 text-mode Setup then lists "SGI O2 (IP32)", "SGI CRIME display adapter", "SGI MACE keyboard" and "SGI MACE pointer" as the hardware it found, and recognises the stock AIC-78XX controller, with no key spent on any of them.
+
+The stage's firmware runs `ARCINST` from the CD when the disk has no partition at all (the real route: Configure Partitions, Create System Partition, which formats it),
+then `setupldr`. Text mode makes D: from the rest of the disk and formats it.
+
+What the blank-disk route does not do yet: reach the desktop. Text mode cannot create the service key or `InstalledDisplayDrivers` of a display driver that Microsoft's registry
+template lacks: they come from the `Config` lines of an OEM `txtsetup.oem`, which text mode reads only when `OemPreinstall` is set (so unattended) or from a floppy the user picks
+under "Other". `TXTSETUP.SIF`'s own `[KeysToAdd]` did not write them on a fresh install either (tried, and removed), nor did the display entry's third field. The first
+GUI-mode boot therefore stops with 0xC0000143, DISPLAY_DRIVER.DLL missing. `setupldr` also ignores `SetupSourceDevice` for the local source an unattended run needs (tried on the O2: it
+still wants `autochk.exe` and the files on the disk). So the install that reaches the desktop is today the `--disk` one.
+
 ## The target disk
 
 Unattended text mode needs a local source on the disk it installs to: without `$WIN_NT$.~LS` on a partition, `SpPtDoPartitionSelection` has no target
@@ -61,4 +79,5 @@ Each file present is copied to `\SHOJI` under an 8.3 name; a missing one is a wa
 ## Proofs
 
 `tools/bootcheck/boot indy-iso-setup`, `o2-iso-setup`, `origin200-iso-setup` and `origin300-iso-setup` build their media with this tool, then run Setup to
-the desktop as `*-setup` does. Host tests: `cargo test` in this directory (a synthetic CD built by the tests, no Microsoft file); `tools/toolchain/build-all.sh` runs them.
+the desktop as `*-setup` does. `o2-blank-iso-setup` builds the CD without `--disk`, boots it with an empty disk and answers `arcinst` and every text-mode screen by key,
+to the restart and the first GUI-mode boot (see above for why it stops there). Host tests: `cargo test` in this directory (a synthetic CD built by the tests, no Microsoft file); `tools/toolchain/build-all.sh` runs them.

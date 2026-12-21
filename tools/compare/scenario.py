@@ -11,7 +11,8 @@
     scenario.py --iris BIN --machine indy|indigo2 --firmware PROM.bin --out DIR --stop-text TEXT
                 [--limit N] [--ram] [--tb] [--cpu r4400|r5000] [--iris-src DIR] [--disk FILE]
 
-Runs the flash image FILE with the pc-trace plugin's dev mode, waits for the
+The QEMU machines need Launcher's `run prom` and its pc-trace plugin (tools/plugins/pc-trace.c in the Launcher checkout), which nothing
+here replaces, so no landing step runs them. Runs the flash image FILE with the plugin's dev mode, waits for the
 plugin's end record, quits QEMU over QMP, and writes into --out: the raw
 trace (trace.jsonl), the four state files, and meta.json with the Launcher and
 QEMU revisions, the command and the hashes. The raw trace is disposable and
@@ -145,6 +146,19 @@ def steady_start(origami: str, run: str, run_dir: pathlib.Path) -> str:
     return ""
 
 
+def env_path(name: str) -> pathlib.Path | None:
+    """The directory an environment variable names, or None when it is unset or empty."""
+    return pathlib.Path(os.environ[name]) if os.environ.get(name) else None
+
+
+def runs_root() -> pathlib.Path:
+    """Where Launcher keeps its runs; `run prom` prints only the run's name."""
+    root = os.environ.get("LAUNCHER_RUNS")
+    if not root:
+        sys.exit("scenario: ORIGAMI_RUNS is not set: name the directory Launcher keeps its runs in")
+    return pathlib.Path(root)
+
+
 def free_port() -> int:
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
@@ -163,7 +177,7 @@ def write_disk(dest: pathlib.Path, src: pathlib.Path | None) -> None:
 def run_iris(a, mc) -> int:
     """One scenario on iris's Indy: see the module doc. The run's files live in a short directory under the
     per-user runtime storage (a UNIX socket path is limited to about 100 characters) and are copied out."""
-    run = pathlib.Path(tempfile.mkdtemp(prefix="indy-", dir=os.environ.get("XDG_RUNTIME_DIR") or "/tmp"))
+    run = pathlib.Path(tempfile.mkdtemp(prefix="indy-", dir=os.environ.get("XDG_RUNTIME_DIR")))
     try:
         write_disk(run / "disk.raw", a.disk)
         shutil.copyfile(a.firmware, run / "prom.bin")
@@ -247,9 +261,10 @@ def run_iris(a, mc) -> int:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    ap.add_argument("--origami", type=pathlib.Path,
-                    help="an Launcher checkout with tools/launcher and the dev plugin (QEMU machines)")
-    ap.add_argument("--qemu", type=pathlib.Path, help="a built QEMU tree (QEMU machines)")
+    ap.add_argument("--origami", type=pathlib.Path, default=env_path("LAUNCHER"),
+                    help="an Launcher checkout with tools/launcher and the dev plugin (QEMU machines; default $LAUNCHER)")
+    ap.add_argument("--qemu", type=pathlib.Path, default=env_path("QEMU_SRC"),
+                    help="a built QEMU tree (QEMU machines; default $QEMU_SRC)")
     ap.add_argument("--iris", type=pathlib.Path, help="the iris binary, a ci_clock build with the bus trace (indy)")
     ap.add_argument("--iris-src", type=pathlib.Path, help="the iris checkout it was built from, for the revision in meta.json")
     ap.add_argument("--machine", default="o2", choices=sorted(MACHINES))
@@ -277,7 +292,7 @@ def main() -> int:
     ap.add_argument("--le", action="store_true",
                     help="o2: run the CPU little-endian (big-endian=off) and decode the trace as one")
     ap.add_argument("--assets", type=pathlib.Path,
-                    default=pathlib.Path(os.environ["LAUNCHER_ASSETS"]) if os.environ.get("LAUNCHER_ASSETS") else None,
+                    default=env_path("LAUNCHER_ASSETS"),
                     help="origin300: the user's assets directory (default $LAUNCHER_ASSETS)")
     ap.add_argument("--set", action="append", default=[], metavar="NAME=VALUE",
                     help="a further launcher setting, such as password-clear-input=0")
@@ -295,7 +310,8 @@ def main() -> int:
             ap.error("%s runs on iris: give --iris and --stop-text" % a.machine)
         return run_iris(a, mc)
     if not a.origami or not a.qemu:
-        ap.error("%s runs on QEMU: give --origami and --qemu" % a.machine)
+        ap.error("%s runs on QEMU: give --origami and --qemu (or set ORIGAMI and QEMU_SRC)" % a.machine)
+    runs = runs_root()
 
     spec = ["dev", f"dev limit {a.limit}"]
     if a.ram:
@@ -350,7 +366,7 @@ def main() -> int:
         print(proc.stdout, proc.stderr, file=sys.stderr)
         return 1
     run = m.group(1)
-    run_dir = pathlib.Path(os.environ.get("LAUNCHER_RUNS", "/path/to/origami/runs")) / run
+    run_dir = runs / run
     trace = run_dir / "pc-trace.txt.dev.jsonl"
     print("run", run, flush=True)
     origami = str(a.origami / "tools" / "origami")

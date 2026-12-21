@@ -40,6 +40,8 @@ pub struct Out {
 pub struct Tree {
     pub files: Vec<Out>,
     pub drivers: Vec<Table>,
+    /// The tables TXTSETUP.SIF is extended from: the drivers, then the HALs and stock SCSI maps as classes computer and scsi.
+    pub sif: Vec<Table>,
     pub manifest: String,
 }
 
@@ -367,6 +369,8 @@ pub struct Options<'a> {
     pub drivers_dir: &'a Path,
     pub port: &'a str,
     pub bench: bool,
+    /// A CD for a blank disk: TXTSETUP.SIF names the HAL and the stock storage driver, since text mode is not unattended there.
+    pub interactive: bool,
 }
 
 pub fn manifest(set: &Set) -> Result<Table, String> {
@@ -391,10 +395,24 @@ pub fn build(o: &Options, cd: &Cd) -> Result<Tree, String> {
         return Err(bad.join("\n"));
     }
     let drivers = tables(&manifest, "driver");
-    let all: Vec<Entry> = files.iter().cloned().chain(drivers.iter().flat_map(expand)).collect();
+    let hals = if o.interactive { tables(&manifest, "hal") } else { vec![] };
+    let mut sif_tables = drivers.clone();
+    for (key, class) in [("hal", "computer"), ("scsimap", "scsi")].into_iter().filter(|_| o.interactive) {
+        for mut t in tables(&manifest, key) {
+            t.insert("class".into(), Value::String(class.into()));
+            t.insert("routes".into(), Value::Array(vec![Value::String("text".into())]));
+            sif_tables.push(t);
+        }
+    }
+    let hal_files = hals.iter().filter_map(|h| Some(Entry { dest: format!("MIPS/{}", s(h, "file")?.to_uppercase()), source: s(h, "source")?.to_string(), installed: vec![] }));
+    let all: Vec<Entry> = files.iter().cloned().chain(drivers.iter().flat_map(expand)).chain(hal_files).collect();
     let mut lines = vec!["# written by ntiso: the files this tree holds, from the answer set and the build, with their SHA-256\n".to_string()];
     for d in &drivers {
         lines.push(format!("\n[[driver]]\n{}", d.iter().map(|(k, v)| format!("{k} = {v}\n")).collect::<String>()));
+    }
+    for t in sif_tables.iter().skip(drivers.len()) {
+        let key = if s(t, "class") == Some("computer") { "hal" } else { "scsimap" };
+        lines.push(format!("\n[[{key}]]\n{}", t.iter().filter(|(k, _)| *k != "class" && *k != "routes").map(|(k, v)| format!("{k} = {v}\n")).collect::<String>()));
     }
     for d in drivers.iter().filter(|d| s(d, "stock").is_none()) {
         lines.push(format!("\n[[service]]\nname = {}\nstart = {}\ntype = {}\ngroup = {}\n", d["name"], d["start"], d["type"], d["group"]));
@@ -421,7 +439,7 @@ pub fn build(o: &Options, cd: &Cd) -> Result<Tree, String> {
         lines.push(format!("\n[[file]]\ndest = \"{}\"\nsource = \"{}\"\nsha256 = \"{sha}\"\n{inst}", e.dest, e.source));
         out.push(Out { entry: e, data, sha256: sha });
     }
-    Ok(Tree { files: out, drivers, manifest: lines.concat() })
+    Ok(Tree { files: out, drivers, sif: sif_tables, manifest: lines.concat() })
 }
 
 /// Problems with OVERLAY (path -> sha256 of every file) as the user's CD plus the manifest's files. Every Microsoft file is as on the CD, except TXTSETUP.SIF,
@@ -453,7 +471,7 @@ pub fn verify(tree: &Tree, before: &BTreeMap<String, String>, after: &BTreeMap<S
     if !sif::added_only(old_sif, new_sif) {
         bad.push(format!("{SIF_DEST} differs from the CD's by more than inserted lines"));
     } else {
-        match sif::extended(old_sif, &tree.drivers) {
+        match sif::extended(old_sif, &tree.sif) {
             Ok(want) if want != new_sif => bad.push(format!("{SIF_DEST} is not the CD's file plus exactly the manifest's driver lines")),
             Err(e) => bad.push(format!("{SIF_DEST}: {e}")),
             _ => {}

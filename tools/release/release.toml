@@ -178,5 +178,5 @@ header = "devarc/src/aic7880_seq.rs"
 prefix = "//!"
 
 [source]
-# Paths left out of the source archive. Nothing: see docs/release/publication-checklist.md for the files that need an owner's decision.
+# Paths left out of the source archive. Nothing is left out.
 exclude = []

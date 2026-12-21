@@ -17,6 +17,7 @@ import argparse
 import os
 import sys
 import tempfile
+import types
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -44,6 +45,9 @@ def main(argv):
     ap.add_argument("--report", action="store_true", help="also print, per rebuilt function, how many of its changed immediates some scenario noticed")
     ap.add_argument("--free", action="store_true", help="ELF is a free link (build.sh --layout free): run the scenarios on freelink.py's image of it, with our code where the link put it")
     ap.add_argument("--known", help="FILE of scenario names (one per line, # comments) that still diverge: they report as known and do not fail the run, and one that no longer diverges fails it, so the list only shrinks")
+    ap.add_argument("--generated", nargs="?", const="", metavar="DIR", help="ip32fw: run tools/scengen's generated scenarios (its committed data, or DIR) in place of the hand-written ones, "
+                    "for every routine of the firmware; SGI's side only is meaningful for a routine the rebuild keeps as SGI's bytes")
+    ap.add_argument("--held-out", action="store_true", help="with --generated: the held-out set, which is for the final accept only, instead of the development set")
     ap.add_argument("--cover", action="store_true", help="also list the instructions of each function that no scenario's stock run reaches")
     a = ap.parse_args(argv)
     wanted = (lambda n: n.startswith(a.only[1:])) if a.only.startswith("^") else (lambda n: a.only in n)
@@ -51,7 +55,15 @@ def main(argv):
     # The scenario modules register themselves on import, so the machine's own are imported after the profile is set.
     scenarios = __import__({"ip27": "scenarios", "ip30": "scenarios_ip30", "ip35": "scenarios_ip35", "ip24": "scenarios_ip24", "ip22": "scenarios_ip22", "ip32": "scenarios_ip32", "ip32fw": "scenarios_ip32fw", "io6": "scenarios_io6"}[a.machine])
     with tempfile.TemporaryDirectory(prefix="promdiff-") as d:
-        s = H.Session(a.payload, a.elf, FUNCTIONS[a.machine], os.path.join(d, "hybrid.bin"), a.free)
+        functions = FUNCTIONS[a.machine]
+        if a.generated is not None:
+            if a.machine != "ip32fw":
+                ap.error("--generated is for --machine ip32fw")
+            import generated
+            functions = os.path.join(d, "functions.txt")
+            generated.write_functions(functions)
+            scenarios = types.SimpleNamespace(ALL=generated.scenarios(a.generated or generated.DATA, ("held",) if a.held_out else ("dev",)))
+        s = H.Session(a.payload, a.elf, functions, os.path.join(d, "hybrid.bin"), a.free)
         if s.little:
             print("little-endian ELF: the rebuild runs on a little-endian CPU, compared with SGI's big-endian run by byte address")
         bad = 0

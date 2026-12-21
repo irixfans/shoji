@@ -124,6 +124,12 @@ def dll_file(d):
     return d["dll"].partition(":")[2].lower() if d.get("dll") else None
 
 
+def text_tables(manifest):
+    """The tables a built manifest extends TXTSETUP.SIF from: its [[driver]]s, then its [[hal]]s and [[scsimap]]s as the classes computer and scsi."""
+    extra = [{**t, "class": c, "routes": ["text"]} for k, c in (("hal", "computer"), ("scsimap", "scsi")) for t in manifest.get(k, [])]
+    return list(manifest.get("driver", [])) + extra
+
+
 def driver_lines(drivers, sif_text=None):
     """{section: [lines]} that the text-mode [[driver]] tables add: the maps for their identifiers, the entries, the file lists and the loader's list.
     The keyboard class is both keyboard and pointer (one service, as i8042prt is) and goes in [Extenders.Load] so the loader starts it.
@@ -137,6 +143,16 @@ def driver_lines(drivers, sif_text=None):
         if "text" not in d.get("routes", []):
             continue
         n, cls = d["name"], d["class"]
+        if cls == "computer":
+            put("Computer", f'{n} = "{d["description"]}",files.none')
+            put("Map.Computer", f"{n} = {quote(d['identifier'])}")
+            put("Hal", f"{n} = {d['file']}, ,hal.dll")
+            put("Hal.Load", f"{n} = {d['file']}")
+            put("SourceDisksFiles.mips", f"{d['file']} = 1,,,,,,_x,1,3")
+            continue
+        if cls == "scsi":
+            put("Map.SCSI", f"{n} = *{d['identifier']}")
+            continue
         if d.get("stock"):
             put("Map.Keyboard", f"{n} = {quote(d['identifier'])}")
             put("Map.Mouse", f"{d['pointer_key']} = {quote(d['pointer_identifier'], True)}")

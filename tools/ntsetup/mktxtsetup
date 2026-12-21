@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""usage: mktxtsetup USER_TXTSETUP.SIF BUILT_MANIFEST OUT   Writes OUT: the user's TXTSETUP.SIF with the lines of the built manifest's text-mode [[driver]] tables
+"""usage: mktxtsetup USER_TXTSETUP.SIF BUILT_MANIFEST OUT   Writes OUT: the user's TXTSETUP.SIF with the lines of the built manifest's text-mode [[driver]], [[hal]] and [[scsimap]] tables
 inserted after the last entry of each section they belong to, every original line kept in its order and with the file's own line endings, and no
 section header repeated. Fails when a name or identifier of ours collides with a retail line, or when the result is not the original plus added lines.
 Reads and writes bytes; tools/ntsetup/sifedit.py has the section forms."""
@@ -15,7 +15,7 @@ _spec.loader.exec_module(sifedit)
 
 def make(sif, manifest_text):
     """The extended file's bytes for the drivers in a built manifest's text."""
-    return sifedit.extended(sif, tomllib.loads(manifest_text).get("driver", []))
+    return sifedit.extended(sif, sifedit.text_tables(tomllib.loads(manifest_text)))
 
 
 def main(argv):

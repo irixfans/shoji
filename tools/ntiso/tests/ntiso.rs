@@ -84,7 +84,18 @@ fn args(list: &[&str]) -> ntiso::Args {
     ntiso::parse(&list.iter().map(|s| s.to_string()).collect::<Vec<_>>()).unwrap()
 }
 
+/// A CD for the prepared disk (unattended text mode), which is what a `--disk` build makes.
 fn build(dir: &Path, machine: &str, cd: &Path, extra: &[&str]) -> Result<PathBuf, String> {
+    let disk = dir.join(format!("{machine}.disk"));
+    let mut v = extra.to_vec();
+    if !v.contains(&"--disk") {
+        v.extend(["--disk", disk.to_str().unwrap()]);
+    }
+    build_blank(dir, machine, cd, &v)
+}
+
+/// A CD for a blank disk: no `--disk`, so Setup is answered at the keyboard.
+fn build_blank(dir: &Path, machine: &str, cd: &Path, extra: &[&str]) -> Result<PathBuf, String> {
     let drivers = fake_drivers(dir, machine);
     let out = dir.join(format!("{machine}.iso"));
     let mut v = vec![machine, "--nt-iso", cd.to_str().unwrap(), "--drivers", drivers.to_str().unwrap(), "-o", out.to_str().unwrap(), "--force"];
@@ -374,7 +385,7 @@ fn verification_catches_a_changed_microsoft_file_a_stray_file_and_a_missing_mani
     let old = SIF.as_bytes().to_vec();
     let sif_cd = Iso::open(&cd).unwrap();
     let cdinfo = oem::Cd::new(sif_cd.root.files().into_iter().map(|f| f.0), SIF.to_string());
-    let tree = oem::build(&oem::Options { set: &set, drivers_dir: &drivers, port: "ip32", bench: false }, &cdinfo).unwrap();
+    let tree = oem::build(&oem::Options { set: &set, drivers_dir: &drivers, port: "ip32", bench: false, interactive: false }, &cdinfo).unwrap();
     let after = ntiso::hash_all(&mut Iso::open(&out).unwrap()).unwrap();
     let new = read(&out, "MIPS/TXTSETUP.SIF");
     assert!(oem::verify(&tree, &before, &after, &old, &new, &[]).is_empty());
@@ -432,10 +443,31 @@ fn our_text_mode_lines_agree_with_the_python_tool_for_every_answer_set() {
     let dir = work("python");
     let cd = Cd::nt().write(&dir);
     for (name, ..) in ntiso::MACHINES {
-        let out = build(&dir, name, &cd, &["--manifest", dir.join("m.toml").to_str().unwrap()]).unwrap();
+        for blank in [false, true] {
+        let out = if blank { build_blank } else { build }(&dir, name, &cd, &["--manifest", dir.join("m.toml").to_str().unwrap()]).unwrap();
         std::fs::write(dir.join("in.sif"), SIF).unwrap();
         let r = std::process::Command::new("python3").arg("-I").arg(&tool).arg(dir.join("in.sif")).arg(dir.join("m.toml")).arg(dir.join("py.sif")).output().unwrap();
         assert!(r.status.success(), "{name}: {}", String::from_utf8_lossy(&r.stderr));
-        assert_eq!(std::fs::read(dir.join("py.sif")).unwrap(), read(&out, "MIPS/TXTSETUP.SIF"), "{name}");
+        assert_eq!(std::fs::read(dir.join("py.sif")).unwrap(), read(&out, "MIPS/TXTSETUP.SIF"), "{name} blank={blank}");
+        }
     }
+}
+
+#[test]
+fn a_cd_for_a_blank_disk_names_its_hal_in_txtsetup_sif_and_is_not_unattended() {
+    let dir = work("blank");
+    let cd = Cd::nt().write(&dir);
+    let blank = build_blank(&dir, "o2", &cd, &[]).unwrap();
+    let sif = String::from_utf8(read(&blank, "MIPS/TXTSETUP.SIF")).unwrap();
+    for want in ["sgi_ip32 = SGI-IP32\r\n", "sgi_ip32 = windo2.dll, ,hal.dll\r\n", "sgi_ip32 = windo2.dll\r\n", "windo2.dll = 1,,,,,,_x,1,3\r\n", "aic78xx = *AIC78XX\r\n"] {
+        assert!(sif.contains(want), "{want:?} is not in\n{sif}");
+    }
+    assert_eq!(read(&blank, "MIPS/WINDO2.DLL"), b"fake hal");
+    let answers = String::from_utf8(read(&blank, "MIPS/WINNT.SIF")).unwrap();
+    for gone in ["[Unattended]", "MsDosInitiated", "[MassStorageDrivers]", "[DisplayDrivers]"] {
+        assert!(!answers.contains(gone), "{gone} is in\n{answers}");
+    }
+    assert!(answers.contains("[GuiUnattended]") && answers.contains("[UserData]"), "{answers}");
+    let prepared = String::from_utf8(read(&build(&dir, "o2", &cd, &[]).unwrap(), "MIPS/TXTSETUP.SIF")).unwrap();
+    assert!(!prepared.contains("sgi_ip32"), "the prepared-disk CD takes its HAL from txtsetup.oem: {prepared}");
 }

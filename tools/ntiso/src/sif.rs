@@ -42,6 +42,23 @@ pub fn split_sections(text: &str) -> Vec<(Option<String>, Vec<String>)> {
     out
 }
 
+/// WINNT.SIF without the sections that make text mode unattended. A blank disk cannot run text mode unattended (it needs the local source `winnt` stages),
+/// so the HAL, display and storage drivers come from TXTSETUP.SIF and the rest of the answers stay for GUI mode.
+pub fn interactive_answers(winnt: &[u8]) -> Vec<u8> {
+    let text = latin1(winnt);
+    let mut keep = true;
+    let mut out = vec![];
+    for line in text.split_inclusive('\n') {
+        if let Some(n) = section(line.trim_end()) {
+            keep = !["data", "unattended", "massstoragedrivers", "displaydrivers"].contains(&n.to_lowercase().as_str());
+        }
+        if keep {
+            out.push(line);
+        }
+    }
+    unlatin1(&out.concat())
+}
+
 /// TEXT with ADD's lines inserted after the last entry of each section, in the file's own line ending. Errors unless the result is the original plus added lines.
 pub fn extend(text: &str, add: &Add) -> Result<String, String> {
     let eol = if text.contains("\r\n") { "\r\n" } else { "\n" };
@@ -192,6 +209,19 @@ pub fn driver_lines(drivers: &[Table], sif: &str) -> Result<Add, String> {
         }
         let n = req(d, "name")?;
         let cls = req(d, "class")?;
+        if cls == "computer" {
+            let file = req(d, "file")?;
+            put(&mut add, "Computer", format!("{n} = \"{}\",files.none", req(d, "description")?));
+            put(&mut add, "Map.Computer", format!("{n} = {}", quote(req(d, "identifier")?, false)));
+            put(&mut add, "Hal", format!("{n} = {file}, ,hal.dll"));
+            put(&mut add, "Hal.Load", format!("{n} = {file}"));
+            put(&mut add, "SourceDisksFiles.mips", format!("{file} = 1,,,,,,_x,1,3"));
+            continue;
+        }
+        if cls == "scsi" {
+            put(&mut add, "Map.SCSI", format!("{n} = *{}", req(d, "identifier")?));
+            continue;
+        }
         if let Some(stock) = s(d, "stock") {
             put(&mut add, "Map.Keyboard", format!("{n} = {}", quote(req(d, "identifier")?, false)));
             put(&mut add, "Map.Mouse", format!("{} = {}", req(d, "pointer_key")?, quote(req(d, "pointer_identifier")?, true)));

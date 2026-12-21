@@ -1,0 +1,135 @@
+#!/usr/bin/env -S uv run --script
+# /// script
+# requires-python = ">=3.11"
+# dependencies = ["unicorn", "pyelftools", "rabbitizer"]
+# ///
+"""Per-routine scenario generation for the PROM differential checks. See README.md.
+
+  scengen routines [--from-spike]      write the routine list (the ones the spike lifter takes) to routines-ip32fw.txt
+  scengen gen [--only ADDR..] [--angr SECONDS] [-j N]   generate scenario files into data/
+  scengen report                       replay every committed file on SGI's bytes: coverage and what needs manual work
+  scengen check ELF_BE ELF_LE          run a lifted build (see lifted.py) against the committed scenarios, both byte orders
+  scengen control WORK                 build the spike lifter's output for the routines, unchanged and with one deliberate change each, and run both
+
+Inputs are not in the repository: TESTBENCH names the test bench (the unpacked stock O2 4.18 image) and CHIPS_DIR a
+checkout of `chips` (the routine map).
+"""
+import argparse
+import os
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+
+import gen  # noqa: E402
+import report  # noqa: E402
+
+DATA = os.path.join(HERE, "data")
+ROUTINES = os.path.join(HERE, "routines-ip32fw.txt")
+
+
+def read_routines(path=ROUTINES):
+    out = []
+    for line in open(path):
+        if line.strip() and not line.startswith("#"):
+            out.append(int(line.split()[0], 16))
+    return out
+
+
+def cmd_routines(a):
+    import image
+    img = image.load_o2fw(a.bench, a.chips)
+    if a.from_spike:
+        spike = os.path.join(HERE, "..", "spikes", "sgi-free")
+        sys.path.insert(0, spike)
+        import restructure
+        sizes = img.sizes()
+        keep = []
+        for fn, size in sorted(sizes.items()):
+            try:
+                restructure.restructure(img.fetch, fn, size, sizes)
+                keep.append(fn)
+            except Exception:
+                pass
+    else:
+        keep = sorted(img.sizes())
+    names = img.names()
+    with open(a.out, "w") as f:
+        f.write("# routines of the O2 4.18 firmware that the spike lifter takes whole (address size name), from `scengen routines --from-spike`\n"
+                if a.from_spike else "# every routine of the O2 4.18 firmware\n")
+        for fn in keep:
+            f.write("%08x %d %s\n" % (fn, img.sizes()[fn], names.get(fn) or "-"))
+    print("%d routines -> %s" % (len(keep), a.out))
+
+
+def cmd_functions(a):
+    import image
+    funcs = image.chips_functions(a.chips)
+    image.write_functions(funcs, image.git_head(a.chips))
+    print("%d routines -> %s" % (len(funcs), image.FUNCTIONS_FILE))
+
+
+def cmd_gen(a):
+    routines = [int(x, 16) for x in a.only] if a.only else read_routines(a.routines)
+    kw = dict(seed=a.seed, max_execs=a.execs, patience=a.patience, symbolic=a.angr)
+    return 1 if gen.generate(routines, a.out, a.bench, a.chips, a.jobs, **kw) else 0
+
+
+def cmd_report(a):
+    return report.main(a)
+
+
+def cmd_check(a):
+    import lifted
+    return lifted.check_main(a)
+
+
+def cmd_control(a):
+    import lifted
+    return lifted.control(a)
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap.add_argument("--bench", default=os.environ.get("TESTBENCH"))
+    ap.add_argument("--chips", default=os.environ.get("CHIPS_DIR"))
+    ap.add_argument("-j", "--jobs", type=int, default=min(8, os.cpu_count() or 1))
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    p = sub.add_parser("routines")
+    p.add_argument("--from-spike", action="store_true")
+    p.add_argument("--out", default=ROUTINES)
+    p.set_defaults(fn=cmd_routines)
+    p = sub.add_parser("functions", help="rewrite the committed routine map from a chips checkout (--chips)")
+    p.set_defaults(fn=cmd_functions)
+    p = sub.add_parser("gen")
+    p.add_argument("--only", nargs="*")
+    p.add_argument("--routines", default=ROUTINES)
+    p.add_argument("--out", default=DATA)
+    p.add_argument("--seed", type=int, default=1)
+    p.add_argument("--execs", type=int, default=500)
+    p.add_argument("--patience", type=int, default=250)
+    p.add_argument("--angr", type=float, default=0.0, help="seconds of symbolic path search per routine (needs angr: uv run --with angr)")
+    p.set_defaults(fn=cmd_gen)
+    p = sub.add_parser("report")
+    p.add_argument("--data", default=DATA)
+    p.add_argument("--json", help="also write the per-routine numbers here")
+    p.set_defaults(fn=cmd_report)
+    p = sub.add_parser("check")
+    p.add_argument("elf", nargs=2, metavar=("ELF_BE", "ELF_LE"))
+    p.add_argument("--data", default=DATA)
+    p.add_argument("--set", choices=("dev", "held", "both"), default="dev")
+    p.add_argument("--only", nargs="*")
+    p.add_argument("--ignore-v0", action="store_true", help="do not compare the return register (a routine the lifter treats as void)")
+    p.set_defaults(fn=cmd_check)
+    p = sub.add_parser("control", help="build the lifter's output unchanged and with one deliberate change per routine, and run both")
+    p.add_argument("work", help="scratch directory for the generated crates and the builds")
+    p.add_argument("--data", default=DATA)
+    p.add_argument("--only", nargs="*")
+    p.add_argument("--ignore-v0", action="store_true")
+    p.set_defaults(fn=cmd_control)
+    a = ap.parse_args()
+    return a.fn(a) or 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

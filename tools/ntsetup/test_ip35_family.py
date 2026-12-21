@@ -270,7 +270,7 @@ class PicNetworkAndSerial(unittest.TestCase):
             self.assertEqual(adapters, {"bcm570x": "BCMNetParams, \\$OEM$\\NET\\BCM570X"}, d)
             self.assertEqual(s["bcmnetparams"], {"!autonetinterfacetype": "5", "!autonetbusnumber": "0"}, d)
             self.assertEqual(s[s["network"]["installprotocols"].lower()], {"tc": "TCParameters"}, d)
-            self.assertEqual(s["tcparameters"], {"dhcp": "no", "ipaddress": "192.0.2.1", "subnet": "255.255.255.0", "gateway": "192.0.2.1"}, d)
+            self.assertEqual(s["tcparameters"], {"dhcp": "no", "ipaddress": "198.51.100.2", "subnet": "255.255.255.0", "gateway": "198.51.100.1"}, d)
 
     def test_no_station_address_is_written(self):
         for d in PIC:

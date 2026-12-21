@@ -1,8 +1,10 @@
 import argparse
+import os
 import pathlib
 import stat
 import tempfile
 import unittest
+from unittest import mock
 
 import scenario
 
@@ -61,6 +63,32 @@ class IndyDisk(unittest.TestCase):
             big.write_bytes(bytes((64 << 20) + 1))
             with self.assertRaises(SystemExit):
                 scenario.write_disk(dest, big)
+
+
+class RunsRoot(unittest.TestCase):
+    def test_an_unset_runs_directory_is_refused_by_name(self):
+        with mock.patch.dict(os.environ):
+            os.environ.pop("LAUNCHER_RUNS", None)
+            with self.assertRaises(SystemExit) as e:
+                scenario.runs_root()
+        self.assertIn("LAUNCHER_RUNS", str(e.exception))
+
+    def test_the_named_directory_is_used_as_given(self):
+        with mock.patch.dict(os.environ, {"LAUNCHER_RUNS": "runs/here"}):
+            self.assertEqual(scenario.runs_root(), pathlib.Path("runs/here"))
+
+
+class EnvPaths(unittest.TestCase):
+    def test_the_bench_variables_fill_the_origami_and_qemu_options(self):
+        with mock.patch.dict(os.environ, {"LAUNCHER": "o/checkout", "QEMU_SRC": "q/src"}):
+            self.assertEqual(scenario.env_path("LAUNCHER"), pathlib.Path("o/checkout"))
+            self.assertEqual(scenario.env_path("QEMU_SRC"), pathlib.Path("q/src"))
+
+    def test_an_unset_or_empty_variable_is_no_default(self):
+        with mock.patch.dict(os.environ, {"LAUNCHER": ""}):
+            os.environ.pop("QEMU_SRC", None)
+            self.assertIsNone(scenario.env_path("LAUNCHER"))
+            self.assertIsNone(scenario.env_path("QEMU_SRC"))
 
 
 if __name__ == "__main__":

@@ -315,6 +315,12 @@ pub fn run(a: &Args) -> Result<(), String> {
         return Err(format!("{} is not an answer set (no manifest.toml)", a.answer_set.as_deref().map(|p| p.display().to_string()).unwrap_or(set_dir.into())));
     }
     apply_sets(&mut set, &a.sets)?;
+    let interactive = a.disk.is_none();
+    if interactive {
+        if let Some(w) = set.get_mut("winnt.sif") {
+            *w = sif::interactive_answers(w);
+        }
+    }
     // every build the set asks for must be in DRIVERS before anything is written
     let manifest = oem::manifest(&set)?;
     let missing: Vec<String> = oem::needed_builds(&manifest, &oem::entries_of(&manifest)).into_iter().filter_map(|n| oem::resolve_build(drivers, port, &n).err()).collect();
@@ -326,10 +332,10 @@ pub fn run(a: &Args) -> Result<(), String> {
         _ => return Err("the CD has no MIPS/TXTSETUP.SIF".into()),
     };
     let cd = Cd::new(src.root.files().into_iter().map(|f| f.0), sif::latin1(&old_sif));
-    let tree = oem::build(&oem::Options { set: &set, drivers_dir: drivers, port, bench: a.bench }, &cd)?;
+    let tree = oem::build(&oem::Options { set: &set, drivers_dir: drivers, port, bench: a.bench, interactive }, &cd)?;
 
     let mut root = src.root.clone();
-    let new_sif = sif::extended(&old_sif, &tree.drivers)?;
+    let new_sif = sif::extended(&old_sif, &tree.sif)?;
     root.replace(oem::SIF_DEST, new_sif.clone())?;
     for f in &tree.files {
         root.insert(&f.entry.dest, f.data.clone())?;

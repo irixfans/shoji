@@ -365,8 +365,7 @@ def run_build(a):
     package(cfg, REPO, trees, source, commit, mtime, out, denied)
     print(f"release: {len(trees)} assets and SHA256SUMS in {out}, from {commit[:12]}")
     if asm:
-        print(f"release: warning: {len(asm)} files of the source archive carry SGI instruction sequences as assembly (naked_asm!); "
-              "see docs/release/publication-checklist.md", file=sys.stderr)
+        print(f"release: warning: {len(asm)} files of the source archive carry SGI instruction sequences as assembly (naked_asm!)", file=sys.stderr)
     return 0
 
 

@@ -3,6 +3,7 @@
 #   - the rebuilt frame is not SGI's, so a stack address passed to a callee differs (misc_h5.update_remote_proms_command, router_h6.*);
 #   - dump_parked_regs stores floating-point registers with sdc1, which leasm does not reverse yet (cpu_r8.dump_parked_regs);
 #   - an argument register past a format's last argument is left differently (klconfig.read_gsn_nic, l1.receive_reply_chain).
+#   - by design, the little-endian cache-line walk returns at once and locks nothing (m.4980.lock.*).
 # The rest (j.*, pkn.*, reset1.*, error_report.*, monitor_h*, ...) are not root-caused.
 cpu_r8.dump_parked_regs.0
 cpu_r8.dump_parked_regs.1
@@ -31,8 +32,10 @@ l1.receive_reply_chain.kind0
 l1.receive_reply_chain.restart
 l1.receive_reply_chain.restart2
 m.4980.lock.0
+m.4980.lock.1
 m.4980.lock.3
 m.4980.lock.4
+m.4980.lock.5
 misc_h3.diag_code_rejoin.0
 misc_h3.diag_code_rejoin.1
 misc_h3.diag_code_rejoin.2
