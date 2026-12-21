@@ -246,24 +246,21 @@ fn rr0() -> u8 {
 }
 
 /// The CPU restarted with BEV set; exceptions go to RAM from here, the way NT's
-/// loaders expect them, since the PROM's vectors run big-endian code.
+/// loaders expect them, since the PROM's vectors run big-endian code. Behind the
+/// little-endian PROM they are only for the guarded probes: `restore_vectors` gives its own back.
 fn install_vectors() {
     unsafe extern "C" {
         fn fw_exc();
     }
     let target = fw_exc as *const () as usize as u32;
     // lui k0, hi; ori k0, k0, lo; jr k0; lui sp, 0xa005 (the exception stack)
-    let code = [
-        0x3c1a_0000 | target >> 16,
-        0x375a_0000 | target & 0xffff,
-        0x0340_0008,
-        0x3c1d_a005,
-    ];
-    for vec in [0xa000_0000u32, 0xa000_0080, 0xa000_0100, 0xa000_0180] {
-        for (i, w) in code.iter().enumerate() {
-            unsafe { write_volatile((vec + 4 * i as u32) as *mut u32, *w) };
-        }
-    }
+    fw::borrow_vectors([0x3c1a_0000 | target >> 16, 0x375a_0000 | target & 0xffff, 0x0340_0008, 0x3c1d_a005]);
+}
+
+/// Behind the little-endian PROM its vectors go back before NT's loader runs, as they are when IRIX's kernel starts.
+#[cfg(feature = "chain")]
+fn restore_vectors() {
+    arcfw::p!("{}", if fw::return_vectors() { "vectors: the PROM's words back, BEV on\n" } else { "vectors: the PROM's did not come back\n" });
 }
 
 /// The MC may decode the 512 KiB alias of the bank at 0x08000000 over a bank
@@ -666,15 +663,43 @@ impl mmio::Io for Words {
     }
 }
 
+fn scc_put(b: u8) {
+    unsafe {
+        while rr0() & RR0_TX_EMPTY == 0 {}
+        write_volatile((SCC_B + 4) as *mut u8, b);
+    }
+}
+
+fn scc_get() -> Option<u8> {
+    (rr0() & RR0_RX_READY != 0).then(|| unsafe { read_volatile((SCC_B + 4) as *const u8) })
+}
+
+/// CPUCTRL0 WR_ST restarts the CPU and re-reads the CPU-config EEPROM; RAM stays, so the PROM's hook finds the hand-off block and
+/// re-enters this image. A little-endian CPU reaches the register at the even word.
+fn warm_restart() -> ! {
+    unsafe {
+        let r = 0xbfa0_0000 as *mut u32;
+        write_volatile(r, read_volatile(r) | 1 << 16);
+    }
+    loop {}
+}
+
+/// The Reboot and Restart entries the HAL calls once the stage's state is gone: they touch only the hardware.
+extern "C" fn arc_reboot() -> ! {
+    warm_restart()
+}
+
+extern "C" fn arc_restart() -> ! {
+    arcfw::stage::restart_dialog(scc_put, scc_get);
+    warm_restart()
+}
+
 impl Platform for Ip22 {
     fn put(&mut self, b: u8) {
-        unsafe {
-            while rr0() & RR0_TX_EMPTY == 0 {}
-            write_volatile((SCC_B + 4) as *mut u8, b);
-        }
+        scc_put(b)
     }
     fn get(&mut self) -> Option<u8> {
-        (rr0() & RR0_RX_READY != 0).then(|| unsafe { read_volatile((SCC_B + 4) as *const u8) })
+        scc_get()
     }
     fn millis(&mut self) -> u64 {
         let now = count();
@@ -712,14 +737,10 @@ impl Platform for Ip22 {
     }
     fn exit(&mut self, why: Exit) -> ! {
         arcfw::p!("[arc] {:?}\n", why);
-        if matches!(why, Exit::Restart | Exit::Reboot) {
-            // CPUCTRL0 WR_ST restarts the CPU and re-reads the CPU-config EEPROM; RAM stays, so the
-            // PROM's hook finds the hand-off block and re-enters this image. A little-endian CPU
-            // reaches the register at the even word.
-            unsafe {
-                let r = 0xbfa0_0000 as *mut u32;
-                write_volatile(r, read_volatile(r) | 1 << 16);
-            }
+        match why {
+            Exit::Restart => arc_restart(),
+            Exit::Reboot => arc_reboot(),
+            _ => {}
         }
         loop {}
     }
@@ -913,10 +934,15 @@ fn boot() -> ! {
         arcfw::p!("[ip22] environment restored from the NT block\n");
     }
     fw::install(1, 0x8000_0180, 0x8000_0000);
+    fw::set_exit_entries(arc_restart, arc_reboot);
     if st.derive_boot(fw::plat(), nv) {
         arcfw::p!("boot variables derived from the NT layout on disk\n");
     } else if fw::start_setup(nv, "multi(0)key(0)keyboard(0)console(0)", "multi(0)video(0)monitor(0)console(0)") {
         arcfw::p!("no NT system on disk: running Setup from the CD\n");
+    }
+    // NT's AUTOLOAD is the PROM's own flag while its table is valid; the HAL writes it there.
+    if let Some(v) = nvram::autoload(&settings_block()) {
+        st.env.set(b"AutoLoad", v);
     }
     st.runtime_defaults("multi(0)key(0)keyboard(0)console(0)", "multi(0)video(0)monitor(0)console(0)");
     nv.save(&st.env, b"", b"");
@@ -939,6 +965,8 @@ fn boot() -> ! {
         loop {}
     }
     arcfw::p!("executing {}\n", core::str::from_utf8(path).unwrap_or("?"));
+    #[cfg(feature = "chain")]
+    restore_vectors();
     let r = fw::boot(path);
     arcfw::p!("[arc] Execute returned {}; halted\n", r);
     loop {}

@@ -12,6 +12,7 @@ crate-type = ["rlib"]
 test-hooks = []
 
 [dependencies]
+hal-display = { path = "../../crates/hal-display" }
 newport = { path = "../../crates/newport" }
 mmio = { path = "../../crates/mmio", default-features = false }
 nt-bindings = { path = "../../crates/nt-bindings", features = ["videoport", "kernel"] }

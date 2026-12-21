@@ -1,0 +1,66 @@
+[data]
+MsDosInitiated = "1"
+
+[Unattended]
+OemPreinstall = yes
+ConfirmHardware = no
+NtUpgrade = no
+Win31Upgrade = no
+TargetPath = WINNT
+OverwriteOemFilesOnUpgrade = no
+OemSkipEula = yes
+NoWaitAfterTextMode = 1
+ComputerType = "SGI O2 (IP32)", OEM
+
+; the media's [Map.SCSI] has no aic78xx entry, so the stock driver is asked for by name
+[MassStorageDrivers]
+"Adaptec AHA-294X/AHA-394X/AIC-78XX SCSI Controller" = RETAIL
+
+; the loader runs crime.sys from the driver table's TXTSETUP.SIF entry; this OEM entry is what the installed system runs
+[DisplayDrivers]
+"SGI O2 CRIME (GBE)" = OEM
+
+[UserData]
+FullName = "Probe"
+OrgName = "Probe"
+ComputerName = PROBE
+ProductId = "111-1111111"
+
+[GuiUnattended]
+TimeZone = "(GMT) Greenwich Mean Time; Dublin, Edinburgh, London"
+OemSkipWelcome = 1
+OEMBlankAdminPassword = 1
+
+; Setup's own screens run at 640 x 480; the installed system runs crime.sys at 1280 x 1024, 8 bits, as o2-desktop does
+[Display]
+ConfigureAtLogon = 0
+BitsPerPel = 8
+XResolution = 1280
+YResolution = 1024
+VRefresh = 60
+AutoConfirm = 1
+
+; The MACE Ethernet from $OEM$\NET\MACENET; no NetworkAddress, the driver reads the machine's own (the PROM's eaddr, or the node's resource block).
+; Key names follow KB Q155197. This section bound macenet to TCP/IP on the o2-setup disk (o2-net, 2026-12-11).
+[Network]
+InstallAdapters = MaceAdapters
+InstallProtocols = ProtocolsSection
+JoinWorkgroup = WORKGROUP
+
+[MaceAdapters]
+macenet = MaceNetParams, \$OEM$\NET\MACENET
+
+; the MACE's own bus is NdisInterfaceInternal, bus 0; the INF writes the same BusType and BusNumber
+[MaceNetParams]
+!AutoNetInterfaceType = 0
+!AutoNetBusNumber = 0
+
+[ProtocolsSection]
+TC = TCParameters
+
+; the bench's fixed address: bootcheck's tap device is 198.51.100.1/24
+[TCParameters]
+DHCP = no
+IPAddress = 198.51.100.2
+Subnet = 255.255.255.0
+Gateway = 198.51.100.1

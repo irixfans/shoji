@@ -21,10 +21,29 @@ fn withdraw_starts<B: Backend>(b: &mut B) {
     }
 }
 
-/// Flushes the caches and resets the whole Hub. The caller spins afterwards.
-pub fn whole_hub_reset<B: Backend>(b: &mut B, g: &Geometry) {
+/// Which request the PROM is left: Restart for a restart or halt (the base I/O PROM stops at its menu), Reboot for a reboot
+/// (it boots at once). IRIX's `he_arcs_restart` and `he_arcs_reboot`.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    Restart,
+    Reboot,
+}
+
+/// IRIX's restart routine: the request word, skipping diagnostics, in every node's `PI_ERR_STACK_ADDR_A`, a second for the console
+/// to drain, then the whole-Hub reset. No ARCS vector is called. The caller spins afterwards.
+pub fn restart<B: Backend>(b: &mut B, g: &Geometry, nodes: &[u8], kind: Kind) {
     withdraw_starts(b);
     cache::sweep_dcache(b, g);
+    let word = match kind {
+        Kind::Restart => hub::RESTART_WORD_RESTART,
+        Kind::Reboot => hub::RESTART_WORD_REBOOT,
+    } | hub::RESTART_WORD_SKIP_DIAGS;
+    for &nasid in nodes {
+        hub::set_hub64(b, hub::restart_word(nasid), word);
+    }
+    b.sync();
+    let from = crate::clock::rt_count(b);
+    while crate::clock::rt_count(b).wrapping_sub(from) < hub::pi::RT_HZ {}
     hub::set_hub64(b, hub::HUB_NI_PORT_RESET, hub::PORT_RESET_WHOLE_HUB);
     b.sync();
 }
@@ -39,13 +58,26 @@ mod tests {
 
     #[test]
     fn restart_writes_back_the_caches_then_resets_the_hub() {
-        let mut r = Recorder::new();
-        whole_hub_reset(&mut r, &Geometry::r10000(0));
+        let mut r = hub::recorder_with_clock(100_000_000);
+        restart(&mut r, &Geometry::r10000(0), &[0], Kind::Restart);
         let last_cache = r.ops.iter().rposition(|o| matches!(o, Op::Cache { .. })).unwrap();
         let reset = r.ops.iter().position(|o| matches!(o, Op::IoWrite { .. })).unwrap();
         assert!(last_cache < reset);
-        assert_eq!(r.io_writes(), [(0x0160_0008, 8, 0x81u64.swap_bytes())]);
+        assert_eq!(r.io_writes(), [(0x0180_0418, 8, 0x0ead_0130u64.swap_bytes()), (0x0160_0008, 8, 0x81u64.swap_bytes())]);
         assert_eq!(r.ops.last(), Some(&Op::Sync));
+    }
+
+    /// IRIX's restart: the request word in every node's PI_ERR_STACK_ADDR_A, a second's wait, then the Hub reset.
+    #[test]
+    fn restart_leaves_the_word_on_every_node_and_waits_a_second_before_the_reset() {
+        let mut r = hub::recorder_with_clock(100_000_000);
+        restart(&mut r, &Geometry::r10000(0), &[0, 1], Kind::Reboot);
+        let w = r.io_writes();
+        assert_eq!(w[..2], [(0x0180_0418, 8, 0x0ead_0140u64.swap_bytes()), ((1 << 32) | 0x0180_0418, 8, 0x0ead_0140u64.swap_bytes())]);
+        assert_eq!(w[2], (0x0160_0008, 8, 0x81u64.swap_bytes()));
+        let last_word = r.ops.iter().rposition(|o| matches!(o, Op::IoWrite { pa, .. } if *pa == (1 << 32) | 0x0180_0418)).unwrap();
+        let reads = r.ops[last_word..].iter().filter(|o| matches!(o, Op::IoRead { pa: 0x0103_0100, .. })).count();
+        assert!(reads > 1, "the real-time counter is read while the console drains");
     }
 
     const BLOCKS: u32 = 0xa000_2000;
@@ -64,9 +96,9 @@ mod tests {
 
     #[test]
     fn a_restart_takes_start_off_every_parked_block_before_the_reset() {
-        let mut r = Recorder::new();
+        let mut r = hub::recorder_with_clock(100_000_000);
         chained(&mut r);
-        whole_hub_reset(&mut r, &Geometry::r10000(0));
+        restart(&mut r, &Geometry::r10000(0), &[0], Kind::Restart);
         let status = |i: u32| r.ram[&(BLOCKS + 64 * i + 28)];
         assert_eq!((status(0), status(1), status(2)), (0x3, READY | 0x2, READY | 0x2), "only START goes");
         assert_eq!((r.ram[&(BLOCKS + 64 + 24)], r.ram[&(BLOCKS + 128 + 24)]), (1, 2), "the processor ids stay");
@@ -77,8 +109,8 @@ mod tests {
 
     #[test]
     fn a_restart_with_no_blocks_chained_touches_no_memory() {
-        let mut r = Recorder::new();
-        whole_hub_reset(&mut r, &Geometry::r10000(0));
+        let mut r = hub::recorder_with_clock(100_000_000);
+        restart(&mut r, &Geometry::r10000(0), &[0], Kind::Restart);
         assert!(r.ops.iter().all(|o| !matches!(o, Op::RamStore64 { .. })));
     }
 }

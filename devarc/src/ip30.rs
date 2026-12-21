@@ -747,6 +747,12 @@ fn reg(n: u32) -> u32 {
     UART + (n ^ 3)
 }
 
+/// HEART's software reset, for the Restart and Reboot entries: the HAL calls them once the stage's state is gone, so they touch only the hardware.
+extern "C" fn arc_reset() -> ! {
+    heart::software_reset(&mut StageHeart);
+    loop {}
+}
+
 impl Platform for Ip30 {
     fn put(&mut self, b: u8) {
         unsafe {
@@ -780,6 +786,9 @@ impl Platform for Ip30 {
         None
     }
     fn exit(&mut self, why: Exit) -> ! {
+        if matches!(why, Exit::Restart | Exit::Reboot) {
+            arc_reset();
+        }
         arcfw::p!("[arc] {:?}: halted\n", why);
         loop {}
     }
@@ -1189,6 +1198,7 @@ fn boot() -> ! {
     let env = STORE.m().read(&mut st.env);
     arcfw::p!("environment: NVRAM {} ({} variables), flash PDS {} entries\n", if env.nvram_valid { "valid" } else { "not a revision 7 store" }, env.nvram, env.pds);
     fw::install(cpu_count() as usize, 0xbfc0_0380, 0xbfc0_0200);
+    fw::set_exit_entries(arc_reset, arc_reset);
     if st.derive_boot(fw::plat(), STORE.m()) {
         pr("boot variables derived from the NT layout on disk\n");
     } else if fw::start_setup(STORE.m(), ci, co) {
@@ -1223,7 +1233,7 @@ fn build_tree(
     let (cfg, cfg_len) = platform_config(slot_mask, cpus, expansions);
     let (ic, dc) = cache_keys();
     let (name, fpu) = cpu_ids(prid() >> 8 & 0xff);
-    let sys = t.add(None, SYSTEM, ARC_SYSTEM, 0, 0, ID_ROOT, &cfg[..cfg_len]).expect("tree");
+    let sys = t.add_system(ID_ROOT, cpus, &cfg[..cfg_len]).expect("tree");
     t.add_cpus(sys, cpus, name, fpu, ic, dc).expect("tree");
     let ioc3 = t.add(Some(sys), ADAPTER, MULTI_ADAPTER, 0, 0, ID_IOC3, &[]).expect("tree");
     // Port A is the console and debugger port (the HAL's), B the one a serial driver takes. Both share the SuperIO interrupt, at the bus level NT sees for its Bridge pin (the pin plus one).

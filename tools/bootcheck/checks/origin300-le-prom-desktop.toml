@@ -14,15 +14,19 @@ re = 'RAM 256 MiB from the PROM.s memory configuration \(its top answers\)'
 [[marker]]
 re = 'board Origin 300 \(IP35\), CPU R14000, RAM 256 MiB'
 
+# the layer gives the little-endian PROM its exception vectors back, with BEV on, before NT's loader starts
+[[marker]]
+re = 'vectors: the PROM.s words back, BEV on'
+
 [[marker]]
 re = 'Sindows HAL \(IP35\): Bedrock 0x2c1100[0-9a-f]{2}, XBridge 0x2d002049 at widget 14, nasid 0, cpu A, Count [0-9]+ Hz'
 
 [[marker]]
 re = 'Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381'
 
-# NT's own count: the PROM's second 256 MiB bank sits a gigabyte up, and the stage describes only RAM contiguous from 0
+# NT's own count: the PROM's second 256 MiB bank sits a gigabyte up, and the stage describes only RAM contiguous from 0, less the 248 KiB the PROM keeps
 [[marker]]
-re = '2 System Processors \[256 MB Memory\] MultiProcessor Kernel'
+re = '2 System Processors \[255 MB Memory\] MultiProcessor Kernel'
 
 [[marker]]
 re = 'usbohci: bus address 10100000'

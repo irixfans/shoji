@@ -250,6 +250,7 @@ dependencies = [
  "cmd-core",
  "gr2",
  "gr2-defs",
+ "hal-display",
  "mmio",
  "nt-bindings",
  "nt-mem",
@@ -438,6 +439,7 @@ version = "0.0.0"
 dependencies = [
  "cmd-core",
  "gdi-core",
+ "hal-display",
  "kona",
  "mmio",
  "nt-bindings",
@@ -602,6 +604,7 @@ name = "mgras-drv"
 version = "0.0.0"
 dependencies = [
  "cmd-core",
+ "hal-display",
  "mgras",
  "mmio",
  "nt-bindings",
@@ -669,6 +672,7 @@ dependencies = [
 name = "newport-drv"
 version = "0.0.0"
 dependencies = [
+ "hal-display",
  "mmio",
  "newport",
  "nt-bindings",

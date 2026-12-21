@@ -1,5 +1,5 @@
 name = "indy-iso-setup"
-about = """indy-setup with the media a user builds: the CD is tools/ntiso's remastering of the NT 4.0 Workstation CD for this machine (the machine's answer file and OEM tree, TXTSETUP.SIF with our lines inserted, the stage's firmware under \\SHOJI) and the disk is the one it stages with the local source, as winnt.exe would on a real machine. Everything after the media is as in indy-setup: Setup starts from the little-endian PROM in the one-image flash, the layer starts setupldr from the CD (iris's SCSI id 4) and the installed system logs on at 1280 x 1024 x 8 under newport.dll."""
+about = """indy-setup with the media a user builds: the CD is tools/sgimkiso's remastering of the NT 4.0 Workstation CD for this machine (the machine's answer file and OEM tree, TXTSETUP.SIF with our lines inserted, the stage's firmware under \\SHOJI) and the disk is the one it stages with the local source, as winnt.exe would on a real machine. Everything after the media is as in indy-setup: Setup starts from the little-endian PROM in the one-image flash, the layer starts setupldr from the CD (iris's SCSI id 4) and the installed system logs on at 1280 x 1024 x 8 under newport.dll."""
 run = "IRIS=.../iris-dir IP24PROM_PAYLOAD=.../ip24prom-5.3revB10.bin tools/bootcheck/boot indy-iso-setup"
 
 # the PROM brings the memory controller up and hands over to the layer, at the start and again after each restart
@@ -20,7 +20,7 @@ re = 'executing scsi\(0\)cdrom\(4\)fdisk\(0\)\\mips\\setupldr'
 
 # the OEM HAL, named by the answer file's ComputerType
 [[marker]]
-re = 'Setup is loading files \(SGI Indy \(IP22\)\)'
+re = 'Setup is loading files \(SGI Indy and Indigo2 \(IP22\)\)'
 
 # text mode's kernel, then its restart through the PROM's hook
 [[marker]]
@@ -110,3 +110,13 @@ value = 'Service Pack 1'
 key = 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
 name = "CurrentType"
 value_re = '(MIPS )?Uniprocessor Free'
+
+# the display: the family CD registers every display miniport the family can have, and this machine's board is the one that started as \Device\Video0
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\HARDWARE\DEVICEMAP\VIDEO'
+name = '\Device\Video0'
+value_re = '(?i).*\\Services\\newport\\Device0'
+
+[[fact]]
+re = '^"\\\\Device\\\\Video1"'
+absent = true

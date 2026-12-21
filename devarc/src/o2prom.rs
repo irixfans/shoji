@@ -6,7 +6,7 @@ use core::ptr::{read_volatile, write_volatile};
 use arcfw::crimeram;
 use arcfw::devsvc::{DevServices, RamMap};
 use arcfw::disk::Disk;
-use arcfw::env::{Env, Store};
+use arcfw::env::{Env, Paced, Store, Wait};
 use arcfw::fw::{self, Global};
 use arcfw::memdesc::*;
 use arcfw::o2cpu;
@@ -234,7 +234,18 @@ impl Store for PromEnv {
         (svc().setenv)(n.as_ptr(), v.as_ptr()) == 0
     }
 }
-static STORE: Global<PromEnv> = Global::new(PromEnv);
+
+/// The PROM's writer does not wait for the part's program cycle, and a second write inside it reads a busy header and is dropped.
+struct Stall;
+impl Wait for Stall {
+    fn wait_us(&mut self, us: u32) {
+        let ticks = (u64::from(PLAT.m().count_hz) * u64::from(us) / 1_000_000) as u32;
+        let start = count();
+        while count().wrapping_sub(start) < ticks {}
+    }
+}
+
+static STORE: Global<Paced<PromEnv, Stall>> = Global::new(Paced { inner: PromEnv, wait: Stall });
 
 // ---- entry
 
@@ -310,7 +321,7 @@ fn boot(s: &'static Services) -> u32 {
     fw::install(1, s.general_vector, s.utlb_vector);
 
     let derived = st.derive_boot(fw::plat(), STORE.m());
-    // the PROM's seeded NT loader is on no disk yet: start Setup from the CD, as the reset-vector stage does
+    // no NT loader on a disk yet: start Setup from the CD, as the reset-vector stage does
     let (ci, co) = ("multi(0)key(0)keyboard(0)console(0)", "multi(0)video(0)monitor(0)console(0)");
     let setup = !derived && fw::start_setup(STORE.m(), ci, co);
     st.runtime_defaults(ci, co);
@@ -326,6 +337,8 @@ fn boot(s: &'static Services) -> u32 {
         arcfw::p!("boot variables derived from the NT layout on disk\n");
     } else if setup {
         arcfw::p!("no NT system on disk: running Setup from the CD\n");
+    } else {
+        arcfw::p!("boot variables read from the PROM's environment\n");
     }
     arcfw::p!("arcfw: executing {}\n", core::str::from_utf8(path).unwrap_or("?"));
     let r = fw::boot(path);

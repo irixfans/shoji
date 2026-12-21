@@ -63,6 +63,26 @@ macro_rules! kx_head_special {
     };
 }
 
+// The same with uncached node memory, 0x9600_0000_0000_0000.
+macro_rules! kx_head_memory {
+    () => {
+        concat!(
+            "  mfc0 $8, $12\n",
+            "  lui $9, 0x2000\n",
+            "  ori $9, $9, 0x80\n",
+            "  mtc0 $9, $12\n",
+            "  nop\n  nop\n  nop\n  nop\n",
+            "  dsll32 $10, $5, 0\n",
+            "  dsll32 $11, $4, 0\n",
+            "  dsrl32 $11, $11, 0\n",
+            "  or $10, $10, $11\n",
+            "  lui $11, 0x9600\n",
+            "  dsll32 $11, $11, 0\n",
+            "  or $10, $10, $11\n",
+        )
+    };
+}
+
 macro_rules! kx_head {
     () => {
         concat!(
@@ -133,6 +153,65 @@ global_asm!(
     "  dsll32 $12, $7, 0\n  dsll32 $13, $6, 0\n  dsrl32 $13, $13, 0\n  or $12, $12, $13\n",
     "  sd $12, 0($10)\n",
     kx_tail!(),
+    ".set pop",
+);
+
+global_asm!(
+    ".set push", ".set noreorder", ".set mips3", ".text",
+    // u64 mmio_mem_rd64(lo, hi): one `ld` in uncached node memory.
+    ".globl mmio_mem_rd64",
+    "mmio_mem_rd64:",
+    kx_head_memory!(),
+    "  ld $2, 0($10)\n  nop\n  dsra32 $3, $2, 0\n  sll $2, $2, 0\n",
+    kx_tail!(),
+    // u64 mmio_prom_call(args, slot): the PROM entry at 0xbfc00000 + slot with the six doublewords at `args` in a0 to a5, as IRIX
+    // and OpenBSD call the launch entry. The callee-saved registers are kept whole, since the PROM's code is 64-bit.
+    ".globl mmio_prom_call",
+    "mmio_prom_call:",
+    "  addiu $29, $29, -96",
+    "  sd $16, 0($29)", "  sd $17, 8($29)", "  sd $18, 16($29)", "  sd $19, 24($29)",
+    "  sd $20, 32($29)", "  sd $21, 40($29)", "  sd $22, 48($29)", "  sd $23, 56($29)",
+    "  sd $28, 64($29)", "  sd $30, 72($29)", "  sd $31, 80($29)",
+    "  mfc0 $16, $12",
+    "  lui $9, 0x2000",
+    "  ori $9, $9, 0x80",
+    "  mtc0 $9, $12",
+    "  nop", "  nop", "  nop", "  nop",
+    "  lui $25, 0xbfc0",
+    "  addu $25, $25, $5",
+    "  move $2, $4",
+    "  ld $4, 0($2)", "  ld $5, 8($2)", "  ld $6, 16($2)", "  ld $7, 24($2)", "  ld $8, 32($2)", "  ld $9, 40($2)",
+    "  jalr $25",
+    "  nop",
+    "  mtc0 $16, $12",
+    "  nop", "  nop",
+    "  dsra32 $3, $2, 0",
+    "  sll $2, $2, 0",
+    "  ld $16, 0($29)", "  ld $17, 8($29)", "  ld $18, 16($29)", "  ld $19, 24($29)",
+    "  ld $20, 32($29)", "  ld $21, 40($29)", "  ld $22, 48($29)", "  ld $23, 56($29)",
+    "  ld $28, 64($29)", "  ld $30, 72($29)", "  ld $31, 80($29)",
+    "  jr $31",
+    "  addiu $29, $29, 96",
+    // The PROM's loop runs these for `launch`: they start at the restart block's a0 and entry, as the layer's park code does. The
+    // IP27's first turns off the cached alias the PROM leaves on, which would show another node's processor its own page 0.
+    ".globl mmio_launched_calias_off",
+    "mmio_launched_calias_off:",
+    "  lui $8, 0x9200",
+    "  dsll32 $8, $8, 0",
+    "  lui $9, 0x0100",
+    "  ori $9, $9, 0x28",
+    "  or $8, $8, $9",
+    "  sd $0, 0($8)",
+    ".globl mmio_launched",
+    "mmio_launched:",
+    "  lw $9, 44($4)",
+    "  lw $4, 40($4)",
+    "  mtc0 $0, $13",
+    "  lui $8, 0x2000",
+    "  mtc0 $8, $12",
+    "  nop", "  nop", "  nop", "  nop",
+    "  jr $9",
+    "  nop",
     ".set pop",
 );
 

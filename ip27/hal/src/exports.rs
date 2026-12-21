@@ -16,6 +16,7 @@ use core::ffi::c_void;
 use core::panic::PanicInfo;
 use mips_cpu::Cp0;
 use mmio::Mmio;
+use mmio::launch;
 use mmio::Io;
 
 const TRUE: u8 = 1;
@@ -1072,22 +1073,26 @@ pub unsafe extern "C" fn HalStartNextProcessor(loader_block: *mut c_void, state:
     let mut rb = core::ptr::read_volatile(SPB_RESTART_BLOCK as *const u32) as *mut u32;
     let mut number = 0u8;
     while !rb.is_null() {
+        let place = st().cpus.place(number);
         // block 0 is the boot processor's; one read site keeps the volatile count at lint-mmio's baseline
         let mut polls = 0;
+        let mut prom;
         let status = loop {
             let status = core::ptr::read_volatile(rb.add(7));
-            if number == 0 || status & (START | READY) != 0 || polls == READY_POLLS {
+            // a processor the stage did not park waits in the PROM's loop when the boot node's directory says the PROM runs
+            prom = number != 0 && polls == 0 && status & (START | READY) == 0 && place.is_some() && launch::prom_route(&mut Mmio, 0);
+            if number == 0 || prom || status & (START | READY) != 0 || polls == READY_POLLS {
                 break status;
             }
             polls += 1;
         };
         if number != 0 && status & START == 0 {
-            if status & READY == 0 {
+            if !prom && status & READY == 0 {
                 say(format_args!("OrigiNT HAL (IP27): processor {} not started: its restart block is not ready (status {:#x})\n", number, status));
                 return FALSE;
             }
             // a block the stage's table does not place is not started: its node and slice are unknown
-            let Some(place) = st().cpus.place(number) else {
+            let Some(place) = place else {
                 say(format_args!("OrigiNT HAL (IP27): processor {} not started: the stage's table does not place it\n", number));
                 return FALSE;
             };
@@ -1098,9 +1103,16 @@ pub unsafe extern "C" fn HalStartNextProcessor(loader_block: *mut c_void, state:
             *prcb.add(16) = number;
             *(prcb.add(24) as *mut u32) = rb as u32;
             core::ptr::write_volatile(rb.add(7), status | START);
+            let pause = |b: &mut Mmio| clock::stall(b, pcr().StallScaleFactor, 1000);
+            let node = u64::from(place.nasid) << 32;
+            let launched = if prom { launch::launch(&mut Mmio, node, place.nasid, place.slice, launch::started(true), rb as u32, pause) } else { launch::Launched::Taken };
+            if launched != launch::Launched::Taken {
+                say(format_args!("OrigiNT HAL (IP27): processor {} not started through the PROM: {:?}\n", number, launched));
+                return FALSE;
+            }
             say(format_args!(
-                "OrigiNT HAL (IP27): processor {} started on node {}, cpu {}\n",
-                number, place.nasid, (b'A' + place.slice) as char
+                "OrigiNT HAL (IP27): processor {} started on node {}, cpu {}{}\n",
+                number, place.nasid, (b'A' + place.slice) as char, if prom { " through the PROM" } else { "" }
             ));
             return TRUE;
         }
@@ -1226,8 +1238,21 @@ const INTERACTIVE: u32 = 4;
 pub unsafe extern "C" fn HalReturnToFirmware(routine: u32) -> ! {
     let mut b = Mmio;
     match routine {
-        RESTART | REBOOT | INTERACTIVE => reset::whole_hub_reset(&mut b, &geometry()),
-        HALT | POWER_OFF | _ => {
+        RESTART | HALT | INTERACTIVE | REBOOT => {
+            let (nodes, n) = (*(&raw mut STATE)).as_ref().map_or(crate::cpus::Cpus::boot(), |s| s.cpus).nodes();
+            let kind = if routine == REBOOT { reset::Kind::Reboot } else { reset::Kind::Restart };
+            reset::restart(&mut b, &geometry(), &nodes[..n], kind)
+        }
+        POWER_OFF => {
+            if let Some(u) = (*(&raw mut STATE)).as_ref().and_then(|s| s.uart) {
+                console::put_str(&mut b, u, reset::SAFE_TO_TURN_OFF);
+            }
+            // one module, so one controller: through its first node
+            let (nodes, _) = (*(&raw mut STATE)).as_ref().map_or(crate::cpus::Cpus::boot(), |s| s.cpus).nodes();
+            let _ = hub::elsc::power_off(&mut b, nodes[0], &mut |b| crate::clock::rt_count(b));
+            b.set_status(0);
+        }
+        _ => {
             if let Some(u) = (*(&raw mut STATE)).as_ref().and_then(|s| s.uart) {
                 console::put_str(&mut b, u, reset::SAFE_TO_TURN_OFF);
             }

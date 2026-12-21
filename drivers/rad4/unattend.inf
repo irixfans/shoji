@@ -1,0 +1,39 @@
+; Registers the PsiTech RAD4 display adapter for a family CD, run from cmdlines.txt (rundll32 setupapi,InstallHinfSection DefaultInstall 128 .\RAD4\UNATTEND.INF).
+; It copies rad4.sys and rad4disp.dll from beside it, so the board is on the disk whichever display text mode chose; where the board is absent the miniport's start fails quietly (ErrorControl 0).
+[Version]
+Signature = "$Windows NT$"
+
+[DefaultInstall]
+CopyFiles = Rad4.Drv, Rad4.Dll
+AddReg = Rad4.Service, Rad4.Device
+
+[DestinationDirs]
+Rad4.Drv = 12
+Rad4.Dll = 11
+
+[Rad4.Drv]
+rad4.sys
+
+[Rad4.Dll]
+rad4disp.dll
+
+[SourceDisksNames]
+1 = "SGI Windows NT Drivers",,0
+
+[SourceDisksFiles]
+rad4.sys = 1
+rad4disp.dll = 1
+
+; Type 1 kernel driver, Start 1 system, ErrorControl 0 ignore, group Video, as the display INF's service is.
+[Rad4.Service]
+HKLM,"SYSTEM\CurrentControlSet\Services\rad4","Type",0x00010001,1
+HKLM,"SYSTEM\CurrentControlSet\Services\rad4","Start",0x00010001,1
+HKLM,"SYSTEM\CurrentControlSet\Services\rad4","ErrorControl",0x00010001,0
+HKLM,"SYSTEM\CurrentControlSet\Services\rad4","Group",0,"Video"
+HKLM,"SYSTEM\CurrentControlSet\Services\rad4","DisplayName",0,"PsiTech RAD4 display adapter"
+HKLM,"SYSTEM\CurrentControlSet\Services\rad4","ImagePath",0x00020000,"System32\drivers\rad4.sys"
+
+; the display driver Win32 loads for the service's first device (0x10000 is REG_MULTI_SZ, 0x10001 REG_DWORD)
+[Rad4.Device]
+HKLM,"SYSTEM\CurrentControlSet\Services\rad4\Device0","InstalledDisplayDrivers",0x00010000,"rad4disp"
+HKLM,"SYSTEM\CurrentControlSet\Services\rad4\Device0","VgaCompatible",0x00010001,0

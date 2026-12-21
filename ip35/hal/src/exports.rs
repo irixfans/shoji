@@ -17,6 +17,7 @@ use hal_display::takeback::Raised;
 use hal_display::{font, loader, Console, Head};
 use mips_cpu::Cp0;
 use mmio::Mmio;
+use mmio::launch;
 use mmio::Io;
 use mmio::mapped::Mapped;
 
@@ -1040,6 +1041,30 @@ pub unsafe extern "C" fn HalStartNextProcessor(loader_block: *mut c_void, state:
     const LOADER_PRCB: usize = 28;
     let s = st();
     let first = || word(arcfw::restart::SPB_KSEG0 as *mut u32, SPB_FIRST_BLOCK) as *mut u32;
+    let nth = |number: usize| (0..number).fold(first(), |rb, _| word(rb, NEXT) as *mut u32);
+    let hand = |rb: *mut u32, number: usize| {
+        let ctx = state as *const u8;
+        set_word(rb, 10, *(ctx.add(CONTEXT_A0) as *const u32));
+        set_word(rb, 11, *(ctx.add(CONTEXT_FIR) as *const u32));
+        let prcb = *((loader_block as usize + LOADER_PRCB) as *const *mut u8);
+        *prcb.add(16) = number as u8;
+        *(prcb.add(24) as *mut u32) = rb as u32;
+    };
+    // A processor the stage did not park waits in the PROM's loop, on the little-endian PROM route, and is launched there.
+    let (status, n) = block_status();
+    let nasid = s.platform.nasid;
+    let waiting = (1..n).find(|&i| status[i] & smp::START == 0).filter(|&i| status[i] & smp::READY == 0);
+    if let Some(number) = waiting.filter(|_| launch::prom_route(&mut Mmio, u64::from(nasid) << 33)) {
+        if let Some(pos) = irq::assign_position(&mut Mmio, nasid, &mut s.at, number) {
+            let rb = nth(number);
+            hand(rb, number);
+            set_word(rb, BOOT_STATUS, smp::START);
+            let pause = |b: &mut Mmio| clock::stall(b, pcr().StallScaleFactor, 1000);
+            let launched = launch::launch(&mut Mmio, u64::from(nasid) << 33, nasid, pos.0, launch::started(false), rb as u32, pause);
+            trace!("HAL: processor {} at {:#x} launched through the PROM: {:?}\n", number, pos.0, launched);
+            return if launched == launch::Launched::Taken { TRUE } else { FALSE };
+        }
+    }
     // a processor the stage chained a block for may still be coming up; NT would otherwise run without it
     let pause = || clock::stall(&mut Mmio, pcr().StallScaleFactor, 1000);
     let waited_from = trace_rt();
@@ -1047,10 +1072,7 @@ pub unsafe extern "C" fn HalStartNextProcessor(loader_block: *mut c_void, state:
         trace!("HAL: no processor to start, {} RT ticks waited\n", trace_rt().wrapping_sub(waited_from));
         return FALSE;
     };
-    let mut rb = first();
-    for _ in 0..number {
-        rb = word(rb, NEXT) as *mut u32;
-    }
+    let rb = nth(number);
     let status = word(rb, BOOT_STATUS);
     // The firmware does not say which processor parked on which block: each takes the lowest
     // fitted position the earlier ones do not hold (the Origin 300 fits interface 0 slot A
@@ -1058,14 +1080,9 @@ pub unsafe extern "C" fn HalStartNextProcessor(loader_block: *mut c_void, state:
     if let Some(_pos) = irq::assign_position(&mut Mmio, s.platform.nasid, &mut s.at, number) {
         trace!("HAL: processor {} at {:#x}\n", number, _pos.0);
     }
-    let ctx = state as *const u8;
-    set_word(rb, 10, *(ctx.add(CONTEXT_A0) as *const u32));
-    set_word(rb, 11, *(ctx.add(CONTEXT_FIR) as *const u32));
-    let prcb = *((loader_block as usize + LOADER_PRCB) as *const *mut u8);
-    *prcb.add(16) = number as u8;
-    *(prcb.add(24) as *mut u32) = rb as u32;
+    hand(rb, number);
     set_word(rb, BOOT_STATUS, status | smp::START);
-    trace!("HAL: starting processor {} at {:#x}, {} RT ticks waited\n", number, *(ctx.add(CONTEXT_FIR) as *const u32), trace_rt().wrapping_sub(waited_from));
+    trace!("HAL: starting processor {} at {:#x}, {} RT ticks waited\n", number, *((state as *const u8).add(CONTEXT_FIR) as *const u32), trace_rt().wrapping_sub(waited_from));
     TRUE
 }
 
@@ -1308,14 +1325,24 @@ unsafe fn rewrite_and_reset(s: &State, entry: u32) -> Option<&'static str> {
 pub unsafe extern "C" fn HalReturnToFirmware(routine: u32) -> ! {
     let mut b = Mmio;
     trace!("HAL: return to firmware {} on processor {}, restart blocks {:x?}\n", routine, pcr().Number, block_status());
+    // IRIX's restart path stores the request word and resets the node; its halt and restart leave the PROM the same word.
+    let nodes = [state_opt().map_or(0, |s| s.platform.nasid)];
     match routine {
-        RESTART | REBOOT | INTERACTIVE => {
-            if routine != INTERACTIVE {
-                return_to_irix_if_asked();
-            }
-            reset::local_reset(&mut b, &geometry())
+        RESTART | REBOOT => {
+            return_to_irix_if_asked();
+            let kind = if routine == REBOOT { reset::Kind::Reboot } else { reset::Kind::Restart };
+            reset::restart(&mut b, &geometry(), &nodes, kind)
         }
-        HALT | POWER_OFF | _ => {
+        HALT | INTERACTIVE => reset::restart(&mut b, &geometry(), &nodes, reset::Kind::Restart),
+        POWER_OFF => {
+            if let Some(u) = (*(&raw mut STATE)).as_ref().and_then(|s| s.uart) {
+                console::put_str(&mut b, u, reset::SAFE_TO_TURN_OFF);
+            }
+            let nasid = nodes[0];
+            let _ = bedrock::l1::power_off(&mut bedrock::l1::IoUart { io: &mut Mmio, nasid });
+            b.set_status(0);
+        }
+        _ => {
             if let Some(u) = (*(&raw mut STATE)).as_ref().and_then(|s| s.uart) {
                 console::put_str(&mut b, u, reset::SAFE_TO_TURN_OFF);
             }

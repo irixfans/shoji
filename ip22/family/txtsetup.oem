@@ -1,0 +1,53 @@
+; OEM set for text-mode Setup on the IP22 family: the HAL, the WD33C93A SCSI miniport and every display board the family can have. Setup installs the one it detects.
+; The SCSI service key keeps its six-character name: a seven-character one stops the Indy with STOP 0x1E.
+[Disks]
+d1 = "SGI Windows NT Drivers", \windy.tag, \
+
+[Defaults]
+scsi = WDHPC3
+computer = SGI_IP22
+
+[scsi]
+WDHPC3 = "SGI WD33C93A SCSI Controller", wdhpc3
+
+[Files.scsi.WDHPC3]
+driver = d1, wd33c93.sys, wdhpc3
+
+[Config.WDHPC3]
+value = "", Tag, REG_DWORD, 1
+
+[Computer]
+SGI_IP22 = "SGI Indy and Indigo2 (IP22)", SGI_IP22
+
+[Files.computer.SGI_IP22]
+hal = d1, windy.dll
+
+[Display]
+NEWPORT = "SGI Newport"
+GR2 = "SGI Express display"
+MGRAS = "SGI IMPACT display"
+
+[Files.display.NEWPORT]
+driver = d1, newport.sys, newport
+dll = d1, newport.dll
+
+[Files.display.GR2]
+driver = d1, gr2.sys, gr2
+dll = d1, gr2.dll
+
+[Files.display.MGRAS]
+driver = d1, mgras.sys, mgras
+dll = d1, mgras.dll
+
+; text mode makes no Device0 key, and without it Win32 stops at DISPLAY_DRIVER.DLL
+[Config.NEWPORT]
+value = "Device0", InstalledDisplayDrivers, REG_MULTI_SZ, "newport"
+value = "Device0", VgaCompatible, REG_DWORD, 0
+
+[Config.GR2]
+value = "Device0", InstalledDisplayDrivers, REG_MULTI_SZ, "gr2"
+value = "Device0", VgaCompatible, REG_DWORD, 0
+
+[Config.MGRAS]
+value = "Device0", InstalledDisplayDrivers, REG_MULTI_SZ, "mgras"
+value = "Device0", VgaCompatible, REG_DWORD, 0

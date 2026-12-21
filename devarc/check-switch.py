@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """usage: check-switch.py ELF MAP [MAX_STACK]   Checks that ip35_irix_entry, which NT calls after freeing the stage's temporary pages,
-reaches only the staged image, the permanent pages 2 and 3 and a stack of at most MAX_STACK bytes. Calls and code or constant
+reaches only the staged image, the permanent pages 0x82 and 0x83 and a stack of at most MAX_STACK bytes. Calls and code or constant
 pointers come from the relocations (--emit-relocs), sized by the link map. The panic handler is the one boundary: it halts while serving."""
 import bisect, re, struct, sys
 
 IMG = (0xA0411000, 0xA0450000)
-PERM = (0xA0002000, 0xA0004000)
+PERM = (0xA0082000, 0xA0084000)
 ROOT = "ip35_irix_entry"
 BOUNDARY = "rust_begin_unwind"
 HI16, LO16, MIPS32, MIPS26 = 5, 6, 2, 4

@@ -5,6 +5,7 @@
 #[cfg(any(test, feature = "rec"))]
 extern crate std;
 
+pub mod elsc;
 pub mod net;
 
 use mmio::Backend;
@@ -72,6 +73,15 @@ pub const HUB_II_WIDGET_ID: u64 = HUB_II;
 /// Network interface port reset: bit 0 resets the whole Hub (written with the bits the PROM uses).
 pub const HUB_NI_PORT_RESET: u64 = HUB_NI + 0x08;
 pub const PORT_RESET_WHOLE_HUB: u64 = 0x81;
+
+/// The register IRIX's restart uses to leave the PROM a request word across the reset, by node alias (`+0x1800418`; established,
+/// chips `platforms/ip27/restart-halt-and-power-off.md`). The PROM reads bit 8 as "skip diagnostics" and the base I/O PROM the whole value.
+pub const fn restart_word(nasid: u8) -> u64 {
+    ((nasid as u64) << 32) | HUB_NAMED + 0x418
+}
+pub const RESTART_WORD_RESTART: u64 = 0x0ead_0030;
+pub const RESTART_WORD_REBOOT: u64 = 0x0ead_0040;
+pub const RESTART_WORD_SKIP_DIAGS: u64 = 0x100;
 
 /// The Hub's I/O big windows (software expectation: Linux `asm/sn/io.h`, QEMU `hub.rst`): a table of seven
 /// `IIO_ITTE` entries, each aiming a 512 MiB window of the node's I/O space at a widget. A memory-space

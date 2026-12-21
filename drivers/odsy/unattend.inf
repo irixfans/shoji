@@ -1,0 +1,40 @@
+; Registers the SGI VPro display adapter for a family CD, run from cmdlines.txt (rundll32 setupapi,InstallHinfSection DefaultInstall 128 .\ODSY\UNATTEND.INF).
+; It copies odsy.sys and odsy.dll from beside it, so the board is on the disk whichever display text mode chose; where the board is absent the miniport's start fails quietly (ErrorControl 0).
+[Version]
+Signature = "$Windows NT$"
+
+[DefaultInstall]
+CopyFiles = Odsy.Drv, Odsy.Dll
+AddReg = Odsy.Service, Odsy.Device
+
+[DestinationDirs]
+Odsy.Drv = 12
+Odsy.Dll = 11
+
+[Odsy.Drv]
+odsy.sys
+
+[Odsy.Dll]
+odsy.dll
+
+[SourceDisksNames]
+1 = "SGI Windows NT Drivers",,0
+
+[SourceDisksFiles]
+odsy.sys = 1
+odsy.dll = 1
+
+; Type 1 kernel driver, Start 1 system, ErrorControl 0 ignore, group Video, as the display INF's service is.
+[Odsy.Service]
+HKLM,"SYSTEM\CurrentControlSet\Services\odsy","Type",0x00010001,1
+HKLM,"SYSTEM\CurrentControlSet\Services\odsy","Start",0x00010001,1
+HKLM,"SYSTEM\CurrentControlSet\Services\odsy","ErrorControl",0x00010001,0
+HKLM,"SYSTEM\CurrentControlSet\Services\odsy","Group",0,"Video"
+HKLM,"SYSTEM\CurrentControlSet\Services\odsy","DisplayName",0,"SGI VPro display adapter"
+HKLM,"SYSTEM\CurrentControlSet\Services\odsy","ImagePath",0x00020000,"System32\drivers\odsy.sys"
+
+; the display driver Win32 loads for the service's first device (0x10000 is REG_MULTI_SZ, 0x10001 REG_DWORD)
+[Odsy.Device]
+HKLM,"SYSTEM\CurrentControlSet\Services\odsy\Device0","InstalledDisplayDrivers",0x00010000,"odsy"
+HKLM,"SYSTEM\CurrentControlSet\Services\odsy\Device0","VgaCompatible",0x00010001,0
+HKLM,"SYSTEM\CurrentControlSet\Services\odsy\Device0","NodeRequired",0x00010001,1

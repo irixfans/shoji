@@ -176,6 +176,20 @@ impl Tree {
         Some(i)
     }
 
+    /// The system node, named `board`, or `board_mp` when the machine has more than one processor: Setup's `[Map.Computer]` then
+    /// picks the multiprocessor kernel and HAL by itself. Returns its index.
+    pub fn add_system(&mut self, board: &str, cpus: u32, cfg: &[u8]) -> Option<usize> {
+        let mut id = [0u8; 24];
+        let suffix = if cpus > 1 { "_mp" } else { "" };
+        let n = board.len() + suffix.len();
+        if n > id.len() {
+            return None;
+        }
+        id[..board.len()].copy_from_slice(board.as_bytes());
+        id[board.len()..n].copy_from_slice(suffix.as_bytes());
+        self.add(None, SYSTEM, ARC_SYSTEM, 0, 0, core::str::from_utf8(&id[..n]).ok()?, cfg)
+    }
+
     /// Add `n` processors under `sys`, each with its primary caches and FPU as ARC firmware lists them; the key is
     /// the processor number, which NT names its CentralProcessor and FloatingPointProcessor registry keys by.
     pub fn add_cpus(&mut self, sys: usize, n: u32, name: &str, fpu: &str, icache: u32, dcache: u32) -> Option<()> {
@@ -524,6 +538,16 @@ mod tests {
         assert_eq!(&t.ids[off..off + c.id_len as usize], b"SGI-IP27\0");
         assert_eq!(t.component(2).id_len, 0, "a node with no identifier names none");
         assert_eq!(t.identifier(0), "SGI-IP27");
+    }
+
+    #[test]
+    fn the_system_node_says_multiprocessor_only_for_more_than_one_processor() {
+        for (cpus, id) in [(1, "SGI-IP35"), (2, "SGI-IP35_mp"), (4, "SGI-IP35_mp")] {
+            let mut t = Tree::new();
+            let sys = t.add_system("SGI-IP35", cpus, &[1, 2]).unwrap();
+            t.add_cpus(sys, cpus, "MIPS-R14000", "MIPS-R14000FPC", 7, 8).unwrap();
+            assert_eq!((t.identifier(sys), t.config(sys)), (id, &[1u8, 2][..]), "{cpus} processors");
+        }
     }
 
     #[test]

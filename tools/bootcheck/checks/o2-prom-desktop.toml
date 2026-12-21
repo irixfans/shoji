@@ -120,3 +120,10 @@ value_re = '(MIPS )?Uniprocessor Free'
 [[fact]]
 section = "winmsd"
 re = '^Physical Memory \(K\)\n   Total: 1,048,576$'
+
+# the PROM's own flash writer must take every variable: a write that starts inside the part's last program cycle prints these
+[[absent]]
+re = 'NO VALID FLASH SEGMENT'
+
+[[absent]]
+re = 'Error updating environment variables in FLASH'

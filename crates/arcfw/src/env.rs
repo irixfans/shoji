@@ -128,6 +128,32 @@ pub trait Store {
     fn save(&mut self, env: &Env, name: &[u8], value: &[u8]) -> bool;
 }
 
+/// A busy wait, a trait rather than a fn pointer so a firmware layer's statics stay free of initialised RAM data.
+pub trait Wait {
+    fn wait_us(&mut self, us: u32);
+}
+
+/// A store whose saves each start a flash program cycle that a second save must not interrupt (the O2's AT29C040A takes
+/// 10 ms from the last byte): `wait` runs after every save for `FLASH_CYCLE_US`.
+pub struct Paced<S, W> {
+    pub inner: S,
+    pub wait: W,
+}
+
+/// The AT29C040A's 10 ms write cycle plus a millisecond of margin.
+pub const FLASH_CYCLE_US: u32 = 11_000;
+
+impl<S: Store, W: Wait> Store for Paced<S, W> {
+    fn load(&mut self, env: &mut Env) {
+        self.inner.load(env);
+    }
+    fn save(&mut self, env: &Env, name: &[u8], value: &[u8]) -> bool {
+        let saved = self.inner.save(env, name, value);
+        self.wait.wait_us(FLASH_CYCLE_US);
+        saved
+    }
+}
+
 /// A store that keeps nothing, for a machine whose variables live in RAM only.
 pub struct Volatile;
 impl Store for Volatile {
@@ -568,6 +594,46 @@ mod tests {
 
     fn nv() -> Ip27Nvram<Mem> {
         Ip27Nvram { m: Mem(std::vec![0; 0x8000]) }
+    }
+
+    /// The part's side of a save: refused while a program cycle runs (stock prints NO VALID FLASH SEGMENT), else stored.
+    struct Part<'a> {
+        now: &'a std::cell::Cell<u64>,
+        busy_until: u64,
+        stored: std::vec::Vec<std::vec::Vec<u8>>,
+        refused: u32,
+    }
+    impl Store for Part<'_> {
+        fn load(&mut self, _: &mut Env) {}
+        fn save(&mut self, _: &Env, name: &[u8], _: &[u8]) -> bool {
+            if self.now.get() < self.busy_until {
+                self.refused += 1;
+                return false;
+            }
+            self.busy_until = self.now.get() + 10_000;
+            self.stored.push(name.to_vec());
+            true
+        }
+    }
+
+    struct Clock<'a>(&'a std::cell::Cell<u64>);
+    impl Wait for Clock<'_> {
+        fn wait_us(&mut self, us: u32) {
+            self.0.set(self.0.get() + u64::from(us));
+        }
+    }
+
+    #[test]
+    fn back_to_back_saves_each_find_the_flash_idle() {
+        let now = std::cell::Cell::new(0);
+        let mut store = Paced { inner: Part { now: &now, busy_until: 0, stored: std::vec![], refused: 0 }, wait: Clock(&now) };
+        let env = Env::new();
+        let names: [&[u8]; 6] = [b"SYSTEMPARTITION", b"OSLOADER", b"OSLOADPARTITION", b"OSLOADFILENAME", b"OSLOADOPTIONS", b"AUTOLOAD"];
+        for n in names {
+            assert!(store.save(&env, n, b"v"), "{} found the part busy", core::str::from_utf8(n).unwrap());
+        }
+        assert_eq!(store.inner.stored.len(), names.len());
+        assert_eq!(store.inner.refused, 0);
     }
 
     #[test]

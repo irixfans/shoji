@@ -924,6 +924,9 @@ pub unsafe extern "C" fn HalGetEnvironmentVariable(name: *const u8, length: u16,
     if ostype::is_name(name) {
         return at_high(|| ostype::read(&mut Mmio, board_now(), out));
     }
+    if ostype::is_autoload(name) {
+        return at_high(|| ostype::read_autoload(&mut Mmio, board_now(), out));
+    }
     let Some(page) = boot_vars() else { return bootvars::ENOENT };
     at_high(|| bootvars::get(page, &mut *(&raw mut BOOT_ENV), name, out))
 }
@@ -933,6 +936,9 @@ pub unsafe extern "C" fn HalSetEnvironmentVariable(name: *const u8, value: *cons
     let (name, value) = (cstr(name), cstr(value));
     if ostype::is_name(name) {
         return at_high(|| ostype::write(&mut Mmio, board_now(), value));
+    }
+    if ostype::is_autoload(name) {
+        return at_high(|| ostype::write_autoload(&mut Mmio, board_now(), value));
     }
     let Some(page) = boot_vars() else { return bootvars::EIO };
     at_high(|| bootvars::set(page, &mut *(&raw mut BOOT_ENV), name, value))
@@ -954,14 +960,31 @@ const RESTART: u32 = 2;
 const REBOOT: u32 = 3;
 const INTERACTIVE: u32 = 4;
 
+/// Calls an ARC vector entry of the little-endian firmware layer.
+fn enter_firmware(entry: u32) {
+    unsafe { core::mem::transmute::<usize, unsafe extern "C" fn()>(entry as usize)() }
+}
+
 #[no_mangle]
 pub unsafe extern "C" fn HalReturnToFirmware(routine: u32) -> ! {
     let mut h = Mmio;
     let g = geometry();
     match routine {
-        RESTART | REBOOT => reset::restart(&mut h, &g, routine),
+        RESTART | REBOOT => reset::restart(&mut h, &g, routine, enter_firmware),
         INTERACTIVE => reset::return_to_prom(&mut h, &g),
-        HALT | POWER_OFF | _ => reset::halt(&mut h),
+        HALT => {
+            if !reset::halt_through_arcs(&mut h, &g, enter_firmware) {
+                reset::halt(&mut h);
+            }
+        }
+        POWER_OFF => {
+            let scale = pcr().StallScaleFactor;
+            reset::power_off(&mut h, scale);
+            loop {
+                reset::power_off_pass(&mut h, scale);
+            }
+        }
+        _ => reset::halt(&mut h),
     }
     loop {}
 }

@@ -4,16 +4,13 @@ use crate::cache::Geometry;
 use crate::platform::Platform;
 use crate::{bootvars, clock, reset};
 use arcfw::env::Env;
-use bedrock::pi;
+use bedrock::{pi, NI_RESET_ENABLE, RESET_ENABLE};
 use core::sync::atomic::{AtomicU32, Ordering};
 use mmio::Backend;
 
 /// A processor interface's CPU enable for slot A (slot B eight bytes on); clearing it halts that processor (software
 /// expectation, the stock PROM does it to a failed partner; QEMU leaves the line unconnected).
 const CPU_ENABLE_A: u64 = 0x50;
-/// The Network Interface's reset enable, which the stock PROM's and IRIX's restart store before the port reset.
-const NI_RESET_ENABLE: u64 = bedrock::NI + 0x10;
-const RESET_ENABLE: u64 = 1;
 
 /// The stage's service runs only on NT processor 0 (the Bedrock's PI_CPU_NUM 0). `plan` says what the caller of
 /// `HalReturnToFirmware` does about the other processors.

@@ -6,3 +6,6 @@ description = "The Dallas DS1386 and DS1286 real-time clock: BCD time read and w
 
 [dependencies]
 mmio = { path = "../mmio", default-features = false }
+
+[dev-dependencies]
+mmio = { path = "../mmio", features = ["rec"] }

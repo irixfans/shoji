@@ -621,3 +621,15 @@ fn only_firmware_nodes_of_the_proms_list_are_kept() {
     let list = [(0, 0, 1), (1, 1, 1), (2, 2, 4), (3, 6, 4), (4, 10, 4), (5, 14, 4)];
     assert_eq!(runs(&list, (0x1400, 0x1700)), [(0x1400, 0x1700)]);
 }
+
+#[test]
+fn the_restart_dialog_prints_its_line_and_waits_for_a_key() {
+    let mut out = Vec::new();
+    let mut polls = 0;
+    crate::stage::restart_dialog(|b| out.push(b), || {
+        polls += 1;
+        (polls == 4).then_some(b' ')
+    });
+    assert_eq!(out, crate::stage::OKAY_TO_POWER_OFF);
+    assert_eq!(polls, 4);
+}

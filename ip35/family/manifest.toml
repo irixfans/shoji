@@ -1,0 +1,137 @@
+# What the CD for the IP35 family (Origin 300, Fuel, Origin 350, Tezro, Onyx 350) holds. build:NAME is a binary from sgimkiso's --drivers directory.
+# Setup finds the HAL and the kernel from the firmware's identifier (the [[hal]] tables below), so there is no OEM computer type.
+detect_hal = true
+
+[[file]]
+dest = "MIPS/WINNT.SIF"
+source = "winnt.sif"
+
+[[file]]
+dest = "$OEM$/TEXTMODE/TXTSETUP.OEM"
+source = "txtsetup.oem"
+
+[[file]]
+dest = "$OEM$/CMDLINES.TXT"
+source = "cmdlines.txt"
+
+[[file]]
+dest = "$OEM$/AUTOLOGN.INF"
+source = "inf/autologn.inf"
+
+# Keeps the first-logon Welcome box away: Explorer starts the Run values only after it closes.
+[[file]]
+dest = "$OEM$/WELCOME.INF"
+source = "inf/welcome.inf"
+
+# The PS/2 keyboard and mouse of the IOC3 (Origin 300, Fuel) and the IOC4 (PIC machines): each tree names its own. Text mode gives the service the
+# pointer entry's group, and the kbdport INFs set Keyboard Port.
+[[driver]]
+name = "ioc3kbd"
+class = "keyboard"
+sys = "build:ioc3kbd.sys"
+routes = ["text"]
+type = 1
+start = 1
+group = "Keyboard Port"
+identifier = "SGI-IOC3-KEYB"
+description = "SGI IOC3 keyboard"
+pointer_identifier = "SGI-IOC3M"
+pointer_key = "ioc3ptr"
+pointer_description = "SGI IOC3 pointer"
+
+[[file]]
+dest = "$OEM$/KBDPORT.INF"
+source = "inf/kbdport.inf"
+
+[[driver]]
+name = "ioc4kbd"
+class = "keyboard"
+sys = "build:ioc4kbd.sys"
+routes = ["text"]
+type = 1
+start = 1
+group = "Keyboard Port"
+identifier = "SGI-IOC4-KEYB"
+description = "SGI IOC4 keyboard"
+pointer_identifier = "SGI-IOC4M"
+pointer_key = "ioc4ptr"
+pointer_description = "SGI IOC4 pointer"
+
+[[file]]
+dest = "$OEM$/KBDPORT4.INF"
+source = "inf/kbdport4.inf"
+
+# Every graphics board the family can have: VPro and InfiniteReality. All are registered; each miniport's own search finds its board, or none and the CD's vga.sys
+# (a tree naming a PCI card `S3` is served by it). Text mode's txtsetup.oem entries copy them, cmdlines.txt's INFs make the services.
+
+[[file]]
+dest = "$OEM$/TEXTMODE/ODSY.SYS"
+source = "build:odsy.sys"
+
+[[file]]
+dest = "$OEM$/TEXTMODE/ODSY.DLL"
+source = "build:odsy.dll"
+
+[[file]]
+dest = "$OEM$/TEXTMODE/KONA.SYS"
+source = "build:kona.sys"
+
+[[file]]
+dest = "$OEM$/TEXTMODE/KONA.DLL"
+source = "build:kona.dll"
+
+[[driver]]
+name = "odsy"
+class = "display"
+sys = "build:odsy.sys"
+dll = "build:odsy.dll"
+routes = ["text"]
+files = ["drv:odsy/unattend.inf", "build:odsy.sys", "build:odsy.dll"]
+type = 1
+start = 1
+group = "Video"
+identifier = "SGI-ODSY"
+description = "SGI VPro display adapter"
+
+[[driver]]
+name = "kona"
+class = "display"
+sys = "build:kona.sys"
+dll = "build:kona.dll"
+routes = ["text"]
+files = ["drv:kona/unattend.inf", "build:kona.sys", "build:kona.dll"]
+type = 1
+start = 1
+group = "Video"
+identifier = "SGI-KONA"
+description = "SGI InfiniteReality display adapter"
+
+# The onboard ISP12160 (Fuel, Origin 350, Tezro, Onyx 350), an OEM [scsi] entry for the unattended route. The Origin 300's option card is an ISP1040, which the CD's own ql10wnt serves.
+[[file]]
+dest = "$OEM$/TEXTMODE/QL12160.SYS"
+source = "build:ql12160.sys"
+installed = ["D:/WINNT/system32/drivers/ql12160.sys"]
+
+# Setup matches the firmware's system identifier against [Map.Computer] and installs the kernel the computer id's suffix names: the stage reports SGI-IP35 for one
+# processor and SGI-IP35_mp for more, so the uniprocessor and multiprocessor kernels follow the machine. The storage miniport is mapped by the identifier the tree gives it.
+[[hal]]
+name = "sgi_ip35_up"
+file = "sindows.dll"
+source = "build:hal"
+identifier = "SGI-IP35"
+description = "SGI Origin 300 family (IP35)"
+installed = ["C:/os/winnt40/hal.dll"]
+
+[[hal]]
+name = "sgi_ip35_mp"
+file = "sindows.dll"
+source = "build:hal"
+identifier = "SGI-IP35_mp"
+description = "SGI Origin 300 family (IP35), multiprocessor"
+installed = ["C:/os/winnt40/hal.dll"]
+
+[[scsimap]]
+name = "ql12160"
+sys = "build:ql12160.sys"
+identifier = "QL12160"
+description = "SGI ISP12160 SCSI Controller"

@@ -1,16 +1,12 @@
 name = "o2-desktop"
-about = """O2 (QEMU o2, R5000 module, little-endian CPU, 1 GiB), under the NT ARC stage with no RAM disk: it reads the disk its own Setup check (o2-setup) made, kept and booted as Setup left it (the disk's key covers this HAL, crime.sys, crime.dll and macekbd.sys; no INSTALLED, no refresh), on the first AIC-7880 itself, keeps NT's boot variables in the PROM's env segment of the boot flash and brings the GBE up at 1024x768 as the PROM does. Stock aic78xx.sys. Reaches the logon dialog and the desktop."""
+about = """O2 (QEMU o2, R5000 module, little-endian CPU, 1 GiB), from the rebuilt little-endian PROM with the NT ARC layer in its image: it reads the disk its own Setup check (o2-setup) made, kept and booted as Setup left it (the disk's key covers this HAL, crime.sys, crime.dll and macekbd.sys; no INSTALLED, no refresh), through the PROM's SCSI layer, derives NT's boot variables from the disk into the PROM's env segment of the boot flash and brings the GBE up at 1024x768 as the PROM does. Stock aic78xx.sys. Reaches the logon dialog and the desktop."""
 run = "tools/bootcheck/boot o2-desktop"   # no INSTALLED: the first run makes the disk through o2-setup, later runs reuse it
 
 [[marker]]
-re = 'devarc: bring-up and diagnostics firmware'
+re = 'Starting up the system'
 
 [[marker]]
-re = 'board O2 \(IP32\)'
-
-# the stage sizes RAM from CRIME's bank controls and hands NT all of it (the O2 runs with 1 GiB)
-[[marker]]
-re = 'RAM 1024 MiB'
+re = 'arcfw: NT ARC layer in the PROM, CPU MIPS-R5000'
 
 [[marker]]
 re = 'scsi\(0\) target 1: '
@@ -93,3 +89,10 @@ value = 'Service Pack 1'
 key = 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
 name = "CurrentType"
 value_re = '(MIPS )?Uniprocessor Free'
+
+# the PROM's own flash writer must take every variable: a write that starts inside the part's last program cycle prints these
+[[absent]]
+re = 'NO VALID FLASH SEGMENT'
+
+[[absent]]
+re = 'Error updating environment variables in FLASH'

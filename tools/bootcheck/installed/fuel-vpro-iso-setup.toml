@@ -1,0 +1,2 @@
+# the family CD's drivers that the Fuel does not need: its input is the IOC3's PS/2 ports
+not_installed = ["ioc4kbd"]

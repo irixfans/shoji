@@ -127,6 +127,11 @@ pub mod inline {
     }
     #[cfg(all(target_endian = "little", not(test)))]
     #[inline(always)]
+    fn rev16(x: u16) -> u16 {
+        (swap32!(x) >> 16) as u16
+    }
+    #[cfg(all(target_endian = "little", not(test)))]
+    #[inline(always)]
     fn rev64(x: u64) -> u64 {
         let hi: u64;
         unsafe { asm!("dsrl32 {h}, {x}, 0", h = out(reg) hi, x = in(reg) x, options(nomem, nostack)) };
@@ -139,6 +144,11 @@ pub mod inline {
     // The host tests run the portable reversal: the sequence above is MIPS assembly.
     #[cfg(test)]
     #[inline(always)]
+    fn rev16(x: u16) -> u16 {
+        if cfg!(target_endian = "little") { x.swap_bytes() } else { x }
+    }
+    #[cfg(test)]
+    #[inline(always)]
     fn rev32(x: u32) -> u32 {
         if cfg!(target_endian = "little") { x.swap_bytes() } else { x }
     }
@@ -146,6 +156,11 @@ pub mod inline {
     #[inline(always)]
     fn rev64(x: u64) -> u64 {
         if cfg!(target_endian = "little") { x.swap_bytes() } else { x }
+    }
+    #[cfg(all(target_endian = "big", not(test)))]
+    #[inline(always)]
+    fn rev16(x: u16) -> u16 {
+        x
     }
     #[cfg(all(target_endian = "big", not(test)))]
     #[inline(always)]
@@ -158,6 +173,10 @@ pub mod inline {
         x
     }
 
+    #[inline(always)]
+    pub unsafe fn rd16(addr: u64) -> u16 {
+        rev16(unsafe { core::ptr::read_volatile(addr as *const u16) })
+    }
     #[inline(always)]
     pub unsafe fn rd32(addr: u64) -> u32 {
         rev32(unsafe { core::ptr::read_volatile(addr as *const u32) })
@@ -190,9 +209,9 @@ pub mod inline {
 pub mod frame {
     pub use super::inline::{wr32c, wr64c};
     #[cfg(target_endian = "big")]
-    pub use super::{rd32, rd64, wr32, wr64};
+    pub use super::{rd16, rd32, rd64, wr32, wr64};
     #[cfg(target_endian = "little")]
-    pub use super::inline::{rd32, rd64, wr32, wr64};
+    pub use super::inline::{rd16, rd32, rd64, wr32, wr64};
 }
 
 macro_rules! bus {
@@ -480,6 +499,7 @@ mod tests {
     fn the_inline_twins_move_the_same_bytes_as_the_accessors() {
         unsafe {
             let m = A(IMG);
+            assert_eq!(inline::rd16(at(&m)), rd16(at(&m)));
             assert_eq!(inline::rd32(at(&m)), rd32(at(&m)));
             assert_eq!(inline::rd64(at(&m)), rd64(at(&m)));
             let (a, b) = (A([0u8; 8]), A([0u8; 8]));

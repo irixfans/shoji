@@ -29,6 +29,7 @@ DEVARC_POWER_OFF=1 ends the run at iris's note that the guest powered the machin
 needs the guest to ask for it, and fails when the note never comes; iris may have exited by then, so no final screenshot is taken.
 DEVARC_EEROM_WORD0=HEX sets the CPU-config EEROM's word 0 of a DEVARC_LE_FLASH run (default 0xfbff, little-endian; 0x7fff starts the one-image flash's big-endian half),
 DEVARC_NVRAM_SEED=FILE is the battery RAM's file the run starts with, DEVARC_NVEEPROM_SEED=FILE the Indigo2's 93CS56 file (iris's nveeprom.bin), and DEVARC_IRIX_DISK=FILE a disk (a CHD, copy-on-write) at SCSI id 1, where the PROM boots IRIX from.
+DEVARC_STATE_OUT=DIR has iris save the battery RAM and the 93CS56 at the end and copies their files into DIR, for a later run's seeds (a power cycle).
 DEVARC_KEEP_DISK=1 merges the disk's overlay into DEVARC_DISK once the script ends (iris's `cow commit`), so a Setup run leaves the installed disk behind.
 DEVARC_SCRIPT="STEP|STEP|..." runs after DEVARC_MON: the steps `bootcheck proof` writes (see `run_script` in
 tools/bootcheck/bootcheck), which wait for screens, send keys and text, and save the screen. The PS/2 monitor needs the iris
@@ -214,6 +215,14 @@ def write_le_eerom(path, word0=LE_EEROM_WORD0):
         f.write(b"".join(w.to_bytes(2, "big") for w in words))
 
 
+def keep_state(run_dir, out):
+    """Copy the machine's settings files (battery RAM, the Indigo2's 93CS56) out of the run's directory, as a later run's seeds."""
+    os.makedirs(out, exist_ok=True)
+    for name in ("nvram.bin", "nveeprom.bin"):
+        if os.path.exists(f"{run_dir}/{name}"):
+            shutil.copyfile(f"{run_dir}/{name}", f"{out}/{name}")
+
+
 def iris_argv(iris, cfg, env, mport):
     """iris's command line. A processor named by DEVARC_CPU (r4400 or r5000) runs at its own clock, so the stage measures that Count rate."""
     cpu = ["--cpu", env["DEVARC_CPU"]] if env.get("DEVARC_CPU") else []
@@ -349,6 +358,15 @@ def main():
         finally:
             if rec:
                 rec.stop()  # while iris still answers, so the video ends on the last screen
+            if os.environ.get("DEVARC_STATE_OUT"):
+                # iris writes the battery RAM and the 93CS56 to their files only on request or when it stops, and we kill it
+                for ask in (lambda: ci_call(f"{d}/ci", {"cmd": "rtc-save"}), lambda: connect_monitor(p, mport).sendall(b"nveeprom save\n")):
+                    try:
+                        ask()
+                    except (OSError, SystemExit):
+                        pass
+                time.sleep(1)
+                keep_state(d, os.environ["DEVARC_STATE_OUT"])
             p.kill()
             p.wait()
             if rec:

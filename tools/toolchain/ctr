@@ -11,10 +11,15 @@ engine=${CONTAINER_ENGINE:-$here/engine}
 mkdir -p "$work/prefix"
 mirror=()
 cachearg=()
+gitarg=()
+# a worktree's .git file points outside the checkout, so git inside the container needs the repository it names
+if [ -f "$here/../../.git" ]; then
+  gitdir=$(git -C "$here/../.." rev-parse --path-format=absolute --git-common-dir 2>/dev/null) && gitarg=(-v "$gitdir:$gitdir:ro")
+fi
 [ -z "${NT_KITS:-}" ] || mirror=(-v "$NT_KITS":/mirror:ro -e NT_ISO=/mirror/ftp.zx.net.nz/Media/Microsoft/NTWKS40A.iso)
 cache=$(python3 -I "$here/../buildcache/buildcache" path 2>/dev/null) || cache=
 [ -z "$cache" ] || cachearg=(-v "$cache":/cache -e SHOJI_CACHE=/cache)
 exec "$engine" run --rm --memory 8g --userns=keep-id \
   -e WINEPREFIX=/w/prefix -e HOME=/w/home -e XDG_RUNTIME_DIR=/tmp/xdg -e CARGO_HOME=/w/cargo-home \
-  -v "$work":/w -v "$here/../..":/src:ro "${mirror[@]}" "${cachearg[@]}" ${CTR_MOUNTS:-} \
+  -v "$work":/w -v "$here/../..":/src:ro "${mirror[@]}" "${cachearg[@]}" "${gitarg[@]}" ${CTR_MOUNTS:-} \
   "${TOOLCHAIN_IMAGE:-localhost/shoji-toolchain}" sh -c 'PATH=/src/tools/toolchain/shim:$PATH; exec "$@"' ctr "$@"

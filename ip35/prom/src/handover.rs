@@ -1,6 +1,6 @@
 //! The NT hand-over of the little-endian build (feature `nt-handover`): in place of loading the base I/O monitor, which is
-//! big-endian code, the PROM puts the ARC layer in RAM, writes the saved-data record `crates/chainload` defines, starts the
-//! node's other processors in the layer as IRIX starts them, and enters it. The text above the board marker is the same in both ports.
+//! big-endian code, the PROM puts the ARC layer in RAM, writes the saved-data record `crates/chainload` defines, and enters it,
+//! leaving the other processors in the PROM's loop for NT's HAL to launch. The text above the board marker is the same in both ports.
 #![allow(dead_code)]
 
 /// Where the record and then the layer sit in RAM, the layer's entry and its stack: the chain loader's staging area
@@ -16,10 +16,10 @@ pub const ENTRY: u32 = 0xa000_0000 | LAYER_PHYS;
 pub const STACK: u32 = 0xa006_0000;
 /// ARC 1.2 `MemoryFree`.
 pub const MEMORY_FREE: u8 = 7;
+/// ARC `MemoryFirmwarePermanent`: the PROM's own low memory, which stays the PROM's after the hand-over.
+pub const FIRMWARE_PERMANENT: u8 = 6;
 /// The staging area and the layer's data and stack below it must lie in RAM the node reports.
 pub const NEEDED_BYTES: u64 = (LAYER_PHYS + LAYER_MAX) as u64;
-/// Other processors one node can have.
-pub const MAX_OTHERS: usize = 7;
 pub const MAX_RANGES: usize = 8;
 pub const MAX_REGS: usize = 4;
 
@@ -205,6 +205,8 @@ pub enum Outcome {
 pub trait Board {
     /// The board number the record carries (`chainload::saved::Board`).
     const BOARD: u8;
+    /// The PROM's low memory as (first page, end page): what it keeps using once the layer runs, the processors' loop included.
+    const PROM_PAGES: (u32, u32);
     fn say(&mut self, text: &'static [u8]);
     /// The record page the installer left with the layer, copied into `rec` (`READ_MAX` bytes). False when the image has none.
     fn load_record_page(&mut self, rec: &mut [u8]) -> bool;
@@ -216,10 +218,6 @@ pub trait Board {
     fn regs(&mut self, out: &mut dyn FnMut(u64, u64));
     /// The RAM the memory configuration describes, as (first page, pages).
     fn ranges(&mut self, out: &mut dyn FnMut(u32, u32));
-    /// The node's other processors that are fitted: (node number, position).
-    fn others(&mut self, out: &mut dyn FnMut(u64, u64));
-    /// Posts a launch (entry, argument) to a processor waiting in the PROM's loop.
-    fn launch(&mut self, node: u64, position: u64, entry: u64, arg: u64);
     /// Leaves the PROM for the layer. A board never comes back from it.
     fn enter(&mut self, entry: u32, arg: u32);
 }
@@ -346,8 +344,8 @@ pub fn slot_layer(flash: &mut dyn FnMut(u32) -> u8, table: u32, dst: &mut [u8]) 
     s.read(flash, table) && s.total() >= SLOT_PAGE.saturating_add(dst.len() as u32) && s.copy(flash, SLOT_PAGE, dst)
 }
 
-/// The layer's bytes, its record and the processors it starts, in that order: a processor is never launched at a layer that is
-/// not in RAM, and nothing is written to the node before every check has passed.
+/// The layer's bytes and then its record: nothing is written to the node before every check has passed. The other processors stay
+/// in the PROM's loop, where NT's HAL launches them as IRIX's kernel does.
 pub fn hand_over<B: Board>(b: &mut B, no_layer: &'static [u8], bad_layer: &'static [u8], no_ram: &'static [u8], full: &'static [u8]) -> Outcome {
     // Zeroed by volatile stores: the PROM build has no `memset`, which `[0u8; N]` would call.
     let mut slot = core::mem::MaybeUninit::<[u8; READ_MAX]>::uninit();
@@ -394,7 +392,11 @@ pub fn hand_over<B: Board>(b: &mut B, no_layer: &'static [u8], bad_layer: &'stat
     let mut written = false;
     if !kept.overflowed() {
         if let Some(mut w) = Writer::new(b.record_ram(), B::BOARD, header) {
-            written = regs.iter().all(|(pa, v)| w.reg(*pa, *v)) && ranges.iter().all(|(first, pages)| w.range(MEMORY_FREE, *first, *pages));
+            // the PROM's own range tells the layer it still runs, so its directory and the processors' loop stay out of NT's memory
+            let (lo, hi) = B::PROM_PAGES;
+            written = regs.iter().all(|(pa, v)| w.reg(*pa, *v))
+                && ranges.iter().all(|(first, pages)| w.range(MEMORY_FREE, *first, *pages))
+                && (lo == hi || w.range(FIRMWARE_PERMANENT, lo, hi - lo));
             if written {
                 w.finish();
             }
@@ -404,13 +406,7 @@ pub fn hand_over<B: Board>(b: &mut B, no_layer: &'static [u8], bad_layer: &'stat
         b.say(full);
         return Outcome::Refused(Why::Full);
     }
-    let mut fitted = Fixed::<(u64, u64), MAX_OTHERS>::new();
-    b.others(&mut |node, position| fitted.push((node, position)));
     let arg = 0xa000_0000 | RECORD_PHYS;
-    for (node, position) in fitted.as_slice() {
-        // sign-extended, as the stub's `lui` forms the same KSEG1 address
-        b.launch(*node, *position, ENTRY as i32 as i64 as u64, arg as i32 as i64 as u64);
-    }
     b.enter(ENTRY, arg);
     Outcome::Entered
 }
@@ -458,9 +454,7 @@ mod common_tests {
         ram: Vec<u8>,
         config: u64,
         banks: Vec<(u32, u32)>,
-        others: Vec<(u64, u64)>,
         log: Vec<String>,
-        layer_in_ram: bool,
     }
 
     fn layer_bytes(n: usize) -> Vec<u8> {
@@ -480,7 +474,7 @@ mod common_tests {
 
     impl Mock {
         fn new(layer: &[u8]) -> Mock {
-            Mock { page: Some(page_for(layer)), layer: layer.to_vec(), ram: std::vec![0; RECORD_MAX], config: 0x31, banks: std::vec![(0, 0x1_0000)], others: std::vec![(0, 1)], log: Vec::new(), layer_in_ram: false }
+            Mock { page: Some(page_for(layer)), layer: layer.to_vec(), ram: std::vec![0; RECORD_MAX], config: 0x31, banks: std::vec![(0, 0x1_0000)], log: Vec::new() }
         }
         fn said(&self, text: &'static [u8]) -> bool {
             self.log.iter().any(|l| l.as_bytes() == &text[..text.len() - 1])
@@ -489,6 +483,7 @@ mod common_tests {
 
     impl Board for Mock {
         const BOARD: u8 = 27;
+        const PROM_PAGES: (u32, u32) = (2, 0x19);
         fn say(&mut self, text: &'static [u8]) {
             assert_eq!(text[text.len() - 1], 0, "the PROM's printf wants a NUL");
             self.log.push(String::from_utf8(text[..text.len() - 1].to_vec()).unwrap());
@@ -504,7 +499,6 @@ mod common_tests {
         }
         fn load_layer(&mut self, len: u32) -> &[u8] {
             self.log.push("load layer".into());
-            self.layer_in_ram = true;
             &self.layer[..(len as usize).min(self.layer.len())]
         }
         fn record_ram(&mut self) -> &mut [u8] {
@@ -518,18 +512,6 @@ mod common_tests {
             for (first, pages) in &self.banks {
                 out(*first, *pages);
             }
-        }
-        fn others(&mut self, out: &mut dyn FnMut(u64, u64)) {
-            for (n, p) in &self.others {
-                out(*n, *p);
-            }
-        }
-        fn launch(&mut self, node: u64, position: u64, entry: u64, arg: u64) {
-            assert!(self.layer_in_ram, "launched before the layer was in RAM");
-            assert!(self.log.iter().any(|l| l == "record"), "launched before the record was written");
-            // sign-extended KSEG1 addresses, as the stub's `lui` forms them
-            assert_eq!((entry, arg), (0xffff_ffff_a041_1000, 0xffff_ffff_a041_0000));
-            self.log.push(std::format!("launch {node} {position}"));
         }
         fn enter(&mut self, entry: u32, arg: u32) {
             self.log.push(std::format!("enter {entry:#x} {arg:#x}"));
@@ -550,7 +532,7 @@ mod common_tests {
         assert_eq!((r.header.entry, r.header.stack, r.header.layer_at, r.header.layer_len), (ENTRY, STACK, LAYER_PHYS, 5000));
         assert_eq!(r.header.layer_sum, chainload::saved::sum32(&layer));
         assert_eq!(r.regs().collect::<Vec<_>>(), [(0x0178_0008, 0x31)]);
-        assert_eq!(r.ranges().map(|x| (x.kind, x.first_page, x.pages)).collect::<Vec<_>>(), [(7, 0, 0x1_0000)]);
+        assert_eq!(r.ranges().map(|x| (x.kind, x.first_page, x.pages)).collect::<Vec<_>>(), [(7, 0, 0x1_0000), (6, 2, 0x17)]);
         assert_eq!(r.env().count(), 0);
         assert_eq!(r.ram_from_zero(|k| k == 7), 256 << 20);
     }
@@ -563,7 +545,7 @@ mod common_tests {
         assert_eq!(go(&mut m), Outcome::Entered);
         let r = chainload::saved::Record::parse(&m.ram).unwrap();
         assert_eq!(r.regs().collect::<Vec<_>>(), [(0x0178_0008, 0x33)]);
-        assert_eq!(r.ranges().count(), 2);
+        assert_eq!(r.ranges().filter(|x| x.kind == MEMORY_FREE).count(), 2);
     }
 
     #[test]
@@ -572,6 +554,7 @@ mod common_tests {
         assert_eq!(RECORD_MAX as u32, chainload::ip27::RECORD_MAX);
         assert_eq!(ENTRY, chainload::ip35::LAYER_ENTRY);
         assert_eq!(MEMORY_FREE, chainload::ip27::MEMORY_FREE);
+        assert_eq!(FIRMWARE_PERMANENT, chainload::ip27::FIRMWARE_PERMANENT);
         assert_eq!(chainload::saved::MAX, RECORD_MAX);
     }
 
@@ -589,12 +572,11 @@ mod common_tests {
     }
 
     #[test]
-    fn the_layer_is_in_ram_before_a_processor_is_launched_and_the_boot_processor_enters_last() {
+    fn the_other_processors_stay_in_the_proms_loop_for_the_kernel_to_launch() {
         let mut m = Mock::new(&layer_bytes(64));
-        m.others = std::vec![(0, 1), (0, 2), (0, 3)];
         assert_eq!(go(&mut m), Outcome::Entered);
         let order: Vec<&str> = m.log.iter().map(|s| s.as_str()).collect();
-        assert_eq!(order, ["load layer", "record", "launch 0 1", "launch 0 2", "launch 0 3", "enter 0xa0411000 0xa0410000"]);
+        assert_eq!(order, ["load layer", "record", "enter 0xa0411000 0xa0410000"]);
     }
 
     #[test]
@@ -628,7 +610,7 @@ mod common_tests {
         m.layer[10] ^= 1;
         assert_eq!(go(&mut m), Outcome::Refused(Why::BadLayer));
         assert!(m.said(&BAD_LAYER));
-        assert!(!m.log.iter().any(|l| l == "record" || l.starts_with("launch") || l.starts_with("enter")), "{:?}", m.log);
+        assert!(!m.log.iter().any(|l| l == "record" || l.starts_with("enter")), "{:?}", m.log);
     }
 
     #[test]
@@ -669,11 +651,11 @@ mod common_tests {
         let mut m = Mock::new(&layer_bytes(64));
         m.banks = (0..8).map(|i| (i * 0x2_0000, 0x1_0000)).collect();
         assert_eq!(go(&mut m), Outcome::Entered);
-        assert_eq!(chainload::saved::Record::parse(&m.ram).unwrap().ranges().count(), 8);
+        assert_eq!(chainload::saved::Record::parse(&m.ram).unwrap().ranges().filter(|x| x.kind == MEMORY_FREE).count(), 8);
         let mut m = Mock::new(&layer_bytes(64));
         m.banks = (0..9).map(|i| (i * 0x2_0000, 0x1_0000)).collect();
         assert_eq!(go(&mut m), Outcome::Refused(Why::Full));
-        assert!(!m.log.iter().any(|l| l == "load layer" || l.starts_with("launch") || l.starts_with("enter")));
+        assert!(!m.log.iter().any(|l| l == "load layer" || l.starts_with("enter")));
     }
 
     #[test]
@@ -681,20 +663,19 @@ mod common_tests {
         struct Tiny(Mock, Vec<u8>);
         impl Board for Tiny {
             const BOARD: u8 = 27;
+            const PROM_PAGES: (u32, u32) = (2, 0x19);
             fn say(&mut self, t: &'static [u8]) { self.0.say(t) }
             fn load_record_page(&mut self, r: &mut [u8]) -> bool { self.0.load_record_page(r) }
             fn load_layer(&mut self, l: u32) -> &[u8] { self.0.load_layer(l) }
             fn record_ram(&mut self) -> &mut [u8] { &mut self.1 }
             fn regs(&mut self, o: &mut dyn FnMut(u64, u64)) { self.0.regs(o) }
             fn ranges(&mut self, o: &mut dyn FnMut(u32, u32)) { self.0.ranges(o) }
-            fn others(&mut self, o: &mut dyn FnMut(u64, u64)) { self.0.others(o) }
-            fn launch(&mut self, n: u64, p: u64, e: u64, a: u64) { self.0.launch(n, p, e, a) }
             fn enter(&mut self, e: u32, a: u32) { self.0.enter(e, a) }
         }
         let mut b = Tiny(Mock::new(&layer_bytes(64)), std::vec![0u8; 40]);
         assert_eq!(hand_over(&mut b, &NO_LAYER, &BAD_LAYER, &NO_RAM, &FULL), Outcome::Refused(Why::Full));
         assert!(b.0.said(&FULL));
-        assert!(!b.0.log.iter().any(|l| l.starts_with("launch") || l.starts_with("enter")));
+        assert!(!b.0.log.iter().any(|l| l.starts_with("enter")));
     }
 
     /// The table the packer writes for `pieces`: `tools/pack/layerslot.py`'s `table`.
@@ -795,11 +776,11 @@ mod common_tests {
     struct Slotted(Mock, Vec<u8>, Vec<u8>);
     impl Board for Slotted {
         const BOARD: u8 = 27;
+        const PROM_PAGES: (u32, u32) = (2, 0x19);
         fn say(&mut self, t: &'static [u8]) { self.0.say(t) }
         fn load_record_page(&mut self, r: &mut [u8]) -> bool { slot_page(&mut reader(&self.1), 0x300, r) }
         fn load_layer(&mut self, l: u32) -> &[u8] {
             self.0.log.push("load layer".into());
-            self.0.layer_in_ram = true;
             self.2 = std::vec![0u8; l as usize];
             if !slot_layer(&mut reader(&self.1), 0x300, &mut self.2) {
                 self.2.clear();
@@ -809,8 +790,6 @@ mod common_tests {
         fn record_ram(&mut self) -> &mut [u8] { self.0.record_ram() }
         fn regs(&mut self, o: &mut dyn FnMut(u64, u64)) { self.0.regs(o) }
         fn ranges(&mut self, o: &mut dyn FnMut(u32, u32)) { self.0.ranges(o) }
-        fn others(&mut self, o: &mut dyn FnMut(u64, u64)) { self.0.others(o) }
-        fn launch(&mut self, n: u64, p: u64, e: u64, a: u64) { self.0.launch(n, p, e, a) }
         fn enter(&mut self, e: u32, a: u32) { self.0.enter(e, a) }
     }
 
@@ -822,7 +801,7 @@ mod common_tests {
         let mut b = Slotted(Mock::new(&layer), flash_with(&layer, 0x300, &[100, 3000]), Vec::new());
         b.1[0x1_8000 + SLOT_PAGE as usize + 7 - 100] ^= 1;
         assert_eq!(hand_over(&mut b, &NO_LAYER, &BAD_LAYER, &NO_RAM, &FULL), Outcome::Refused(Why::BadLayer));
-        assert!(!b.0.log.iter().any(|l| l == "record" || l.starts_with("launch") || l.starts_with("enter")), "{:?}", b.0.log);
+        assert!(!b.0.log.iter().any(|l| l == "record" || l.starts_with("enter")), "{:?}", b.0.log);
         let mut b = Slotted(Mock::new(&layer), std::vec![0xffu8; 0x4_0000], Vec::new());
         assert_eq!(hand_over(&mut b, &NO_LAYER, &BAD_LAYER, &NO_RAM, &FULL), Outcome::Refused(Why::NoLayer));
     }
@@ -877,21 +856,10 @@ mod board {
     unsafe extern "C" {
         #[link_name = "fn_680cc"]
         fn printf(fmt: u64, ...) -> u64;
-        #[link_name = "fn_6b5d0"]
-        fn node_number() -> u64;
         /// 0x3084: index writeback-invalidate of the secondary cache.
         #[link_name = "fn_03084"]
         fn flush_scache();
-        /// 0x4854, declared here: its Rust body leaves by a jump the compiler takes for no return, and a direct call ended the hand-over.
-        #[link_name = "fn_04854"]
-        fn launch_slave_task(node: u64, cpu: u64, entry: u64, arg: u64, sp: u64, gp: u64) -> u64;
-        /// 0x491c: 1 while the processor has not taken its request.
-        #[link_name = "fn_0491c"]
-        fn slave_task_state(node: u64, cpu: u64) -> u64;
     }
-
-    /// At least a second of Count, which runs at half the CPU clock: 50 ticks a microsecond is under that for any clock over 100 MHz.
-    const TAKE_TICKS: u32 = 50_000_000;
 
     /// The node's own registers through the uncached I/O window, as the PROM's reset code reaches them.
     const LOCAL: u64 = 0x9200_0000_0100_0000;
@@ -900,9 +868,6 @@ mod board {
     /// The boot flash through the node-local boot space.
     const FLASH: u64 = 0x9000_0000_1800_0000;
     const MD_MEMORY_CONFIG: u64 = LOCAL + 0x78_0008;
-    const PI1_OFFSET: u64 = 0x20_0000;
-    const CPU_NUM: u64 = 0x20;
-    const CPU_PRESENT_A: u64 = 0x40;
     /// Where `tools/pack/layerslot.py` writes the slot table (`SLOT_TABLE` there): in the gap between the payload's end, `0x1686a8`,
     /// and the chain loader's tail slot at `0x168800`.
     const SLOT_TABLE: u32 = 0x16_86c0;
@@ -921,6 +886,8 @@ mod board {
 
     impl Board for Ip35 {
         const BOARD: u8 = BOARD_IP35;
+        /// Up to first free memory at 0x40000 (chips `platforms/ip35/address-map.md`).
+        const PROM_PAGES: (u32, u32) = (2, 0x40);
         fn say(&mut self, text: &'static [u8]) {
             unsafe { printf(text.as_ptr() as u64) };
         }
@@ -942,26 +909,6 @@ mod board {
         }
         fn ranges(&mut self, out: &mut dyn FnMut(u32, u32)) {
             banks(unsafe { rd_bedrock(MD_MEMORY_CONFIG) }, |first, pages| out(first, pages));
-        }
-        /// The fitted positions but this processor's own, which PI_CPU_NUM names (software expectation: the stage reads it so).
-        fn others(&mut self, out: &mut dyn FnMut(u64, u64)) {
-            let node = unsafe { node_number() };
-            let me = unsafe { rd_bedrock(LOCAL + CPU_NUM) } & 3;
-            for position in 0..4u64 {
-                if position == me {
-                    continue;
-                }
-                let reg = LOCAL + (position >> 1) * PI1_OFFSET + CPU_PRESENT_A + 8 * (position & 1);
-                if unsafe { rd_bedrock(reg) } & 1 != 0 {
-                    out(node, position);
-                }
-            }
-        }
-        fn launch(&mut self, node: u64, position: u64, entry: u64, arg: u64) {
-            unsafe { launch_slave_task(node, position, entry, arg, 0, 0) };
-            // the layer lays its firmware pages over the launch blocks at once, so the processor must have taken its request first
-            let t0 = crate::mfc0!("9") as u32;
-            while unsafe { slave_task_state(node, position) } == 1 && (crate::mfc0!("9") as u32).wrapping_sub(t0) < TAKE_TICKS {}
         }
         fn enter(&mut self, entry: u32, arg: u32) {
             // no cache clean-up flags: the layer runs uncached, and the secondary cache was written back before the stores

@@ -12,6 +12,7 @@ crate-type = ["rlib"]
 test-hooks = []
 
 [dependencies]
+hal-display = { path = "../../crates/hal-display" }
 cmd-core = { path = "../../crates/cmd-core" }
 gdi-core = { path = "../../crates/gdi-core" }
 kona = { path = "../../crates/kona", features = ["kx"] }

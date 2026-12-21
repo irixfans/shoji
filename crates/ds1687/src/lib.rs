@@ -106,6 +106,29 @@ fn plausible(t: &Time) -> bool {
     (1..=12).contains(&t.month) && (1..=31).contains(&t.day) && t.hour < 24 && t.minute < 60 && t.second < 60 && t.weekday < 7
 }
 
+/// Bank 1 extended registers: control A holds the power-active bit (PAB), control B the kick-start and battery enables.
+const X_CONTROL_A: u8 = 0x4a;
+const X_CONTROL_B: u8 = 0x4b;
+const STATUS_E: u8 = 0x0e;
+const PAB: u8 = 0x08;
+
+/// IRIX's `cpu_soft_powerdown` on the Octane: select bank 1 with the oscillator on, keep the two bits of extended control B it keeps
+/// and enable kick-start and the auxiliary battery, then set PAB, which switches the supply off. The caller repeats `power_off_pass`.
+pub fn power_off<B: Io>(b: &mut B, bar0: u64) {
+    let mut bus = Bus { b, bar0 };
+    bus.write(CONTROL_A, 0x30);
+    let old = bus.read(X_CONTROL_B);
+    bus.write(X_CONTROL_B, (old & 0x2a) | 0x81);
+    power_off_pass(bus.b, bar0);
+}
+
+/// One pass of IRIX's loop: PAB again and a read of status register E. IRIX waits 10 seconds between passes.
+pub fn power_off_pass<B: Io>(b: &mut B, bar0: u64) {
+    let mut bus = Bus { b, bar0 };
+    bus.write(X_CONTROL_A, PAB);
+    bus.read(STATUS_E);
+}
+
 /// Reads the time, `None` if the battery flag is clear or the registers hold no valid date. The read
 /// waits out an update cycle so the fields are one instant.
 pub fn read_time<B: Io>(b: &mut B, bar0: u64) -> Option<Time> {
@@ -242,6 +265,22 @@ mod tests {
             c.set(r, if r == WEEKDAY { v } else { f(v) });
         }
         c.regs.insert((true, CENTURY), f(century));
+    }
+
+    #[test]
+    fn powering_off_selects_bank_1_keeps_two_battery_bits_and_then_sets_pab() {
+        let mut c = Chip::new(BAR0);
+        c.regs.insert((true, 0x4b), 0xff);
+        power_off(&mut c, BAR0);
+        assert_eq!(c.log, [(0x0a, false, 0x30), (0x4b, true, 0xab), (0x4a, true, 0x08)]);
+    }
+
+    #[test]
+    fn a_power_off_pass_sets_pab_again_and_reads_the_status_register() {
+        let mut c = Chip::new(BAR0);
+        c.set(CONTROL_A, 0x30);
+        power_off_pass(&mut c, BAR0);
+        assert_eq!(c.log, [(0x4a, true, 0x08)]);
     }
 
     #[test]

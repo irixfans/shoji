@@ -1,0 +1,140 @@
+# What the CD for the IP27 family (Origin 200, Origin 2000, Onyx2) holds. build:NAME is a binary from sgimkiso's --drivers directory.
+# Setup finds the HAL and the kernel from the firmware's identifier (the [[hal]] tables below), so there is no OEM computer type.
+detect_hal = true
+
+[[file]]
+dest = "MIPS/WINNT.SIF"
+source = "winnt.sif"
+
+[[file]]
+dest = "$OEM$/TEXTMODE/TXTSETUP.OEM"
+source = "txtsetup.oem"
+
+[[file]]
+dest = "$OEM$/NET/IOC3NET/OEMSETUP.INF"
+source = "drv:ioc3net/oemsetup.inf"
+
+[[file]]
+dest = "$OEM$/NET/IOC3NET/IOC3NET.SYS"
+source = "build:ioc3net.sys"
+installed = ["D:/WINNT/system32/drivers/ioc3net.sys"]
+
+[[file]]
+dest = "$OEM$/CMDLINES.TXT"
+source = "cmdlines.txt"
+
+# The IOC3's port B as COM1 under its own service, beside stock Serial. cmdlines.txt runs the INF, which copies the file beside it to system32\drivers.
+[[file]]
+dest = "$OEM$/IOC3SER/OEMSETUP.INF"
+source = "drv:ioc3ser/oemsetup.inf"
+
+[[file]]
+dest = "$OEM$/IOC3SER/IOC3SER.SYS"
+source = "build:ioc3ser.sys"
+installed = ["D:/WINNT/system32/drivers/ioc3ser.sys"]
+
+# The IOC3's PS/2 keyboard and mouse. Text mode gives the service the pointer entry's group, and inf/kbdport.inf sets Keyboard Port.
+[[driver]]
+name = "ioc3kbd"
+class = "keyboard"
+sys = "build:ioc3kbd.sys"
+routes = ["text"]
+type = 1
+start = 1
+group = "Keyboard Port"
+identifier = "SGI-IOC3-KEYB"
+description = "SGI IOC3 keyboard"
+pointer_identifier = "SGI-IOC3M"
+pointer_key = "ioc3ptr"
+pointer_description = "SGI IOC3 pointer"
+
+[[file]]
+dest = "$OEM$/KBDPORT.INF"
+source = "inf/kbdport.inf"
+
+# Keeps the first-logon Welcome box away: Explorer starts the Run values (bench, facts) only after it closes.
+[[file]]
+dest = "$OEM$/WELCOME.INF"
+source = "inf/welcome.inf"
+
+# Every graphics board the family can have: RAD4, IMPACT, InfiniteReality. All are registered; each miniport's own search finds its board, or none and the CD's vga.sys
+# (a tree naming QEMU's VGA card `S3` is served by it). Text mode's txtsetup.oem entries copy them, cmdlines.txt's INFs make the services.
+
+[[file]]
+dest = "$OEM$/TEXTMODE/MGRAS.SYS"
+source = "build:mgras.sys"
+
+[[file]]
+dest = "$OEM$/TEXTMODE/MGRAS.DLL"
+source = "build:mgras.dll"
+
+[[file]]
+dest = "$OEM$/TEXTMODE/RAD4.SYS"
+source = "build:rad4.sys"
+
+[[file]]
+dest = "$OEM$/TEXTMODE/RAD4DISP.DLL"
+source = "build:rad4disp.dll"
+
+[[file]]
+dest = "$OEM$/TEXTMODE/KONA.SYS"
+source = "build:kona.sys"
+
+[[file]]
+dest = "$OEM$/TEXTMODE/KONA.DLL"
+source = "build:kona.dll"
+
+[[driver]]
+name = "rad4"
+class = "display"
+sys = "build:rad4.sys"
+dll = "build:rad4disp.dll"
+routes = ["text"]
+files = ["drv:rad4/unattend.inf", "build:rad4.sys", "build:rad4disp.dll"]
+type = 1
+start = 1
+group = "Video"
+identifier = "SGI-RAD4"
+description = "PsiTech RAD4 display adapter"
+
+[[driver]]
+name = "mgras"
+class = "display"
+sys = "build:mgras.sys"
+dll = "build:mgras.dll"
+routes = ["text"]
+files = ["drv:mgras/unattend.inf", "build:mgras.sys", "build:mgras.dll"]
+type = 1
+start = 1
+group = "Video"
+identifier = "SGI-MGRAS"
+description = "SGI IMPACT display adapter"
+
+[[driver]]
+name = "kona"
+class = "display"
+sys = "build:kona.sys"
+dll = "build:kona.dll"
+routes = ["text"]
+files = ["drv:kona/unattend.inf", "build:kona.sys", "build:kona.dll"]
+type = 1
+start = 1
+group = "Video"
+identifier = "SGI-KONA"
+description = "SGI InfiniteReality display adapter"
+
+# Setup matches the firmware's system identifier against [Map.Computer] and installs the kernel the computer id's suffix names: the stage reports SGI-IP27 for one
+# processor and SGI-IP27_mp for more, so the uniprocessor and multiprocessor kernels follow the machine. The storage is the CD's own ql10wnt, which the tree's QL10WNT adapter selects.
+[[hal]]
+name = "sgi_ip27_up"
+file = "origint.dll"
+source = "build:hal"
+identifier = "SGI-IP27"
+description = "SGI Origin 200 and Origin 2000 (IP27)"
+
+[[hal]]
+name = "sgi_ip27_mp"
+file = "origint.dll"
+source = "build:hal"
+identifier = "SGI-IP27_mp"
+description = "SGI Origin 200 and Origin 2000 (IP27), multiprocessor"

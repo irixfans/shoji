@@ -1,5 +1,5 @@
 name = "origin200-iso-setup"
-about = """origin200-setup with the media a user builds: the CD is tools/ntiso's remastering of the NT 4.0 Workstation CD for this machine (the machine's answer file and OEM tree, TXTSETUP.SIF with our lines inserted, the stage's firmware under \\SHOJI) and the disk is the one it stages with the local source, as winnt.exe would on a real machine. Everything after the media is as in origin200-setup. Origin 200 (QEMU origin200) running NT 4.0 Setup itself through the NT ARC stage, unattended. The stage finds no NT system on the disk and starts setupldr from the CD; text mode loads our HAL as the OEM HAL and stock atdisk.sys, vga.sys and our ioc3kbd.sys, which the tree's SGI-IOC3-KEYB and SGI-IOC3M map to (Microsoft's i8042prt.sys stays untouched), copies the files and writes the boot variables to the NVRAM; the guest restarts, boots what Setup installed for GUI mode, restarts again and boots the installed system to the Logon Information dialog and, with the blank Administrator password, the desktop at 640 x 480 on QEMU's VGA card; then the guest's logon batch writes FACTS.TXT, which the [[fact]] tables match."""
+about = """QEMU origin200 (one processor) running NT 4.0 Setup itself from the ip27 family CD that tools/sgimkiso makes (one answer file and OEM tree for every machine of the family, TXTSETUP.SIF with our lines inserted, the stage's firmware under \\SHOJI), on the disk it stages with the local source, with QEMU's VGA card as the display. The stage reports SGI-IP27, which TXTSETUP.SIF's computer table maps to our HAL and the uniprocessor kernel, and no answer-file option names a display: the CD registers every display miniport the family can have (RAD4, IMPACT and InfiniteReality), each one looks for its own board, and the FACTS stage shows which one is \\Device\\Video0."""
 run = "tools/bootcheck/boot origin200-iso-setup"
 
 [[marker]]
@@ -11,9 +11,9 @@ re = 'no NT system on disk: running Setup from the CD'
 [[marker]]
 re = 'executing scsi\(0\)cdrom\(4\)fdisk\(0\)\\mips\\setupldr'
 
-# the OEM HAL, named by the answer file's ComputerType
+# the HAL: no answer-file option names it, so setupldr loads the one the firmware's identifier maps to
 [[marker]]
-re = 'Setup is loading files \(SGI Origin 200 \(IP27\)\)'
+re = 'Setup is loading files \(Hardware Abstraction Layer\)'
 
 # text mode's kernel
 [[marker]]
@@ -32,6 +32,9 @@ re = 'executing scsi\(0\)disk\(1\)rdisk\(0\)partition\(1\)\\os\\winnt40\\osloade
 
 [[marker]]
 re = 'OrigiNT HAL \(IP27\)'
+
+[[marker]]
+re = '1 System Processor \['
 
 [[marker]]
 re = 'ioc3kbd: ready'
@@ -60,7 +63,7 @@ crop = [160, 125, 320, 110]
 sha256 = "e3c5d1fc2b670a651b33f8b6cd7041f5a32e4f2f22df46966f1d7b4d4926e721"
 
 # What System Properties and Windows NT Diagnostics showed, as the guest's own text (FACTS.TXT, tools/ntsetup/bench/facts.bat).
-# The machine's identifier
+# The machine's identifier: the firmware reports _mp only for more than one processor, which Setup answers with the multiprocessor kernel
 [[fact]]
 key = 'HKEY_LOCAL_MACHINE\HARDWARE\DESCRIPTION\System'
 name = "Identifier"
@@ -82,7 +85,7 @@ re = '^NUMBER_OF_PROCESSORS=1$'
 keys = 'hkey_local_machine\\hardware\\description\\system\\centralprocessor\\[0-9]+'
 count = 1
 
-# the build, the service pack and the kernel type
+# the build, the service pack and the kernel type: the uniprocessor kernel on one processor, the multiprocessor kernel on more
 [[fact]]
 key = 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
 name = "CurrentBuildNumber"
@@ -97,3 +100,13 @@ value = 'Service Pack 1'
 key = 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
 name = "CurrentType"
 value_re = '(MIPS )?Uniprocessor Free'
+
+# the display: the miniport that found its board (or, with none, the stock VGA one) is \Device\Video0 and no second video device started
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\HARDWARE\DEVICEMAP\VIDEO'
+name = '\Device\Video0'
+value_re = '(?i).*\\Services\\VgaSave\\Device0'
+
+[[fact]]
+re = '^"\\\\Device\\\\Video1"'
+absent = true

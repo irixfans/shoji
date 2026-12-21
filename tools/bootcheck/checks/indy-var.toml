@@ -1,0 +1,43 @@
+name = "indy-var"
+about = """The Indy through the one-image flash: a boot variable NT sets in SGI's own environment store is still set after a power cycle, and the variables IRIX reads are unchanged. The battery RAM holds a settings table that asks for os_type nt (OSLoader nt) and the CPU-board EEROM's word 0 is 0xfbff, so the little-endian PROM boots NT. After the first logon a Run value's batch file runs `os_type.exe var OSLOADFILENAME nt-wrong` and `os_type.exe var AutoLoad No /y` (tools/os-type-nt). OSLOADFILENAME fits SGI's table by size but is the field SGI's PROM boots IRIX from, so the HAL keeps NT's value in the stage's own block in RAM; AutoLoad is SGI's own flag (offset 178), which the HAL writes into the table with the PROM's checksum. The restart brings the layer up with the RAM block still there ("restored from the NT block"), and it reads AutoLoad from the table and halts. The run then starts a new iris, a power cycle with RAM empty ("seeded from the volume-header disk") on the table the first left: the layer halts on AutoLoad again, which only the table can have kept, and `bootcheck ip22-table` finds that table equal to the seed except for byte 178 (Y to N) and a valid checksum, so OSLoader, OSLoadFilename, SystemPartition and every other field IRIX reads are as they were. Not hardware evidence: iris keeps the battery RAM between runs by its own file."""
+run = "IRIS=.../iris-dir IP24PROM_PAYLOAD=.../ip24prom-5.3revB10.bin tools/bootcheck/boot indy-var"
+
+[[marker]]
+re = 'shoji PROM \(Indy, little-endian\): handing over to the ARC layer'
+
+[[marker]]
+re = 'Windy HAL \(IP24 Indy\): MC rev 3, IOC 1\.3, R4400SC, Count [0-9]+ Hz'
+
+[[marker]]
+re = 'Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381'
+
+# the restart brings the layer up with NT's block in RAM, and AutoLoad now comes from SGI's table
+[[marker]]
+re = '\[ip22\] environment restored from the NT block'
+
+[[marker]]
+re = 'AutoLoad is off: halted'
+
+# the power cycle: RAM is empty, so only the table holds AutoLoad
+[[marker]]
+re = '== power cycle =='
+
+[[marker]]
+re = 'shoji PROM \(Indy, little-endian\): handing over to the ARC layer'
+
+[[marker]]
+re = '\[ip22\] environment seeded from the volume-header disk'
+
+[[marker]]
+re = 'AutoLoad is off: halted'
+
+# what os_type.exe printed, from D:\OSTYPE.LOG
+[[blob]]
+name = "ostype"
+re = 'var OSLOADFILENAME set nt-wrong, status 00000000\s+var OSLOADFILENAME reads back nt-wrong\s+var AutoLoad set No, status 00000000\s+var AutoLoad reads back No\s+restarting\s*$'
+
+# the Logon Information dialog: title bar, prompt and user name; the password field is left out because its caret blinks
+[[screen]]
+shot = "logon-dialog"
+crop = [448, 270, 384, 100]
+sha256 = "a8a992a8463d0b01e2ee49e413ce8eb0c7d9e8d398adb5f2917f3b50e9ddabe0"

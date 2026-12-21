@@ -1,0 +1,64 @@
+[data]
+MsDosInitiated = "1"
+
+[Unattended]
+OemPreinstall = yes
+ConfirmHardware = no
+NtUpgrade = no
+Win31Upgrade = no
+TargetPath = WINNT
+OverwriteOemFilesOnUpgrade = no
+OemSkipEula = yes
+NoWaitAfterTextMode = 1
+ComputerType = "SGI Indy and Indigo2 (IP22)", OEM
+
+[MassStorageDrivers]
+"SGI WD33C93A SCSI Controller" = OEM
+
+[DisplayDrivers]
+"SGI Newport" = OEM
+"SGI Express display" = OEM
+"SGI IMPACT display" = OEM
+
+[UserData]
+FullName = "Probe"
+OrgName = "Probe"
+ComputerName = PROBE
+ProductId = "111-1111111"
+
+[GuiUnattended]
+TimeZone = "(GMT) Greenwich Mean Time; Dublin, Edinburgh, London"
+OemSkipWelcome = 1
+OEMBlankAdminPassword = 1
+
+; Newport at 1280 x 1024, 8 bits
+[Display]
+ConfigureAtLogon = 0
+BitsPerPel = 8
+XResolution = 1280
+YResolution = 1024
+VRefresh = 60
+AutoConfirm = 1
+
+; The HPC3's Seeq Ethernet from $OEM$\NET\SEEQ8003; no NetworkAddress, the driver reads the machine's own (the stage's network node).
+; Key names follow KB Q155197; no MIPS Setup run has bound an NDIS miniport from this yet.
+[Network]
+InstallAdapters = SeeqAdapters
+InstallProtocols = ProtocolsSection
+JoinWorkgroup = WORKGROUP
+
+[SeeqAdapters]
+seeq8003 = SeeqParams, \$OEM$\NET\SEEQ8003
+
+; the HPC3 is NdisInterfaceInternal, bus 0; the INF writes the same BusType and BusNumber
+[SeeqParams]
+!AutoNetInterfaceType = 0
+!AutoNetBusNumber = 0
+
+[ProtocolsSection]
+TC = TCParameters
+
+; iris's NAT gateway leases 192.168.0.2/24 with itself, 192.168.0.1, as gateway. A static IPAddress with a zero octet
+; stops unattended Setup (stock TCPCFG.DLL wants every octet 1..255), so the address comes from DHCP.
+[TCParameters]
+DHCP = yes

@@ -1,0 +1,25 @@
+; OEM disk for text-mode Setup on the IP30 family: every display board the family can have. The HAL comes from the CD's TXTSETUP.SIF, which Setup matches on the firmware's identifier.
+[Disks]
+d1 = "SGI Windows NT Drivers", \octant.tag, \
+
+[Display]
+MGRAS = "SGI IMPACT display adapter"
+ODSY = "SGI VPro display adapter"
+
+[Files.display.MGRAS]
+driver = d1, mgras.sys, mgras
+dll = d1, mgras.dll
+
+[Files.display.ODSY]
+driver = d1, odsy.sys, odsy
+dll = d1, odsy.dll
+
+; text mode makes no Device0 key, and without it Win32 stops at DISPLAY_DRIVER.DLL
+[Config.MGRAS]
+value = "Device0", InstalledDisplayDrivers, REG_MULTI_SZ, "mgras"
+value = "Device0", VgaCompatible, REG_DWORD, 0
+
+[Config.ODSY]
+value = "Device0", InstalledDisplayDrivers, REG_MULTI_SZ, "odsy"
+value = "Device0", VgaCompatible, REG_DWORD, 0
+value = "Device0", NodeRequired, REG_DWORD, 1

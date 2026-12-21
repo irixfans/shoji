@@ -1,0 +1,8 @@
+[Commands]
+"rundll32 setupapi,InstallHinfSection DefaultInstall 128 .\NEWPTGL.INF"
+"rundll32 setupapi,InstallHinfSection DefaultInstall 128 .\SCCSER\OEMSETUP.INF"
+"rundll32 setupapi,InstallHinfSection DefaultInstall 128 .\WELCOME.INF"
+"rundll32 setupapi,InstallHinfSection DefaultInstall 128 .\POWEROFF.INF"
+"rundll32 setupapi,InstallHinfSection DefaultInstall 128 .\NEWPORT\UNATTEND.INF"
+"rundll32 setupapi,InstallHinfSection DefaultInstall 128 .\GR2\UNATTEND.INF"
+"rundll32 setupapi,InstallHinfSection DefaultInstall 128 .\MGRAS\UNATTEND.INF"

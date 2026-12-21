@@ -15,6 +15,10 @@ re = 'RAM 128 MiB from the PROM.s memory configuration \(the probe agrees\)'
 [[marker]]
 re = 'board Origin 200 \(IP27\)'
 
+# the layer gives the little-endian PROM its exception vectors back, with BEV on, before NT's loader starts
+[[marker]]
+re = 'vectors: the PROM.s words back, BEV on'
+
 [[marker]]
 re = 'OrigiNT HAL \(IP27\): Hub 0x1c10106d, Bridge 0x4c00206d at widget 8, nasid 0, cpu A, Count [0-9]+ Hz'
 

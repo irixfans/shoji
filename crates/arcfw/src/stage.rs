@@ -151,6 +151,15 @@ pub enum Exit {
     Interactive,
 }
 
+/// What the Indigo2 and Indy PROM's Restart shows before it restarts (chips platforms/ip22/restart-halt-and-power-off.md).
+pub const OKAY_TO_POWER_OFF: &[u8] = b"\r\nOkay to power off the system now. Press any key to restart.\r\n";
+
+/// The PROM's Restart dialog: the line, then a wait for a key. That it waits is inferred, not read.
+pub fn restart_dialog(mut put: impl FnMut(u8), mut get: impl FnMut() -> Option<u8>) {
+    OKAY_TO_POWER_OFF.iter().for_each(|&b| put(b));
+    while get().is_none() {}
+}
+
 /// Where the stage's firmware regions are, for the memory list.
 pub struct Layout {
     pub ram_pages: u32,

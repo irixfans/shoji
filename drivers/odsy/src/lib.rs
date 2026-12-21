@@ -19,7 +19,7 @@ use mmio::Io;
 use nt_bindings::kernel as nk;
 use nt_bindings::videoport as vp;
 use nt_mem as _;
-use odsy::display::{Found, Shadow};
+use odsy::display::{Node, Found, Shadow};
 use odsy::fifo::Fifo;
 use odsy::gdi::{lane_code, Gdi, RegsReply, IOCTL_REGS};
 #[cfg(feature = "test-hooks")]
@@ -48,6 +48,9 @@ const MODES_VALUE: [u16; 10] = [b'O' as u16, b'd' as u16, b's' as u16, b'y' as u
 
 /// The DWORD under the service's `Device0` key that picks the sync source of a registry mode: 1 locks to the genlock input (`setmon`'s
 /// external input-sync source), anything else or absent runs free.
+const NODE_REQUIRED_VALUE: [u16; 13] = [
+    b'N' as u16, b'o' as u16, b'd' as u16, b'e' as u16, b'R' as u16, b'e' as u16, b'q' as u16, b'u' as u16, b'i' as u16, b'r' as u16, b'e' as u16, b'd' as u16, 0,
+];
 const GENLOCK_VALUE: [u16; 14] = [
     b'G' as u16, b'e' as u16, b'n' as u16, b'l' as u16, b'o' as u16, b'c' as u16, b'k' as u16, b'S' as u16, b'o' as u16, b'u' as u16, b'r' as u16, b'c' as u16, b'e' as u16, 0,
 ];
@@ -118,33 +121,26 @@ impl Stall for Bus {
     }
 }
 
-/// What the video port's walk of the display node found: whether a node was there, and its parsed form.
-struct Node {
-    seen: bool,
-    config: Option<odsy::display::Config>,
-}
-
 /// Called by the video port with the display controller node's configuration data (the full resource descriptor).
 unsafe extern "C" fn query_display(
     _e: vp::PVOID,
     ctx: vp::PVOID,
     ty: vp::VIDEO_DEVICE_DATA_TYPE,
-    _id: vp::PVOID,
-    _id_len: u32,
+    id: vp::PVOID,
+    id_len: u32,
     data: vp::PVOID,
     len: u32,
     _component: vp::PVOID,
     _component_len: u32,
 ) -> vp::VP_STATUS {
-    if ty != vp::_VIDEO_DEVICE_DATA_TYPE_VpControllerData || data.is_null() {
+    if ty != vp::_VIDEO_DEVICE_DATA_TYPE_VpControllerData {
         return vp::ERROR_INVALID_PARAMETER as i32;
     }
-    let found = &mut *(ctx as *mut Node);
-    found.seen = true;
-    if found.config.is_none() {
-        found.config = odsy::display::Config::parse(core::slice::from_raw_parts(data as *const u8, len as usize));
-    }
-    if found.config.is_some() { vp::NO_ERROR as i32 } else { vp::ERROR_INVALID_PARAMETER as i32 }
+    // a node with no data (a VGA card's) is still a display node
+    let ident = (!id.is_null()).then(|| core::slice::from_raw_parts(id as *const u8, id_len as usize));
+    let data = if data.is_null() { &[][..] } else { core::slice::from_raw_parts(data as *const u8, len as usize) };
+    let ok = (*(ctx as *mut Node)).offer(ident, data);
+    if ok { vp::NO_ERROR as i32 } else { vp::ERROR_INVALID_PARAMETER as i32 }
 }
 
 unsafe extern "C" fn find_adapter(e: vp::PVOID, _context: vp::PVOID, _args: vp::PWSTR, cfg: vp::PVIDEO_PORT_CONFIG_INFO, again: vp::PUCHAR) -> vp::VP_STATUS {
@@ -153,18 +149,15 @@ unsafe extern "C" fn find_adapter(e: vp::PVOID, _context: vp::PVOID, _args: vp::
     if (c.Length as usize) < size_of::<vp::VIDEO_PORT_CONFIG_INFO>() {
         return vp::ERROR_INVALID_PARAMETER as i32;
     }
-    let mut node = Node { seen: false, config: None };
+    let mut node = Node::default();
     vp::VideoPortGetDeviceData(e, vp::_VIDEO_DEVICE_DATA_TYPE_VpControllerData, Some(query_display), (&mut node as *mut Node).cast());
-    let irq = node.config.as_ref().and_then(|c| c.irq);
-    let shadow = node.config.as_ref().map_or(Shadow::NONE, |c| c.shadow);
-    let staged = node.config.is_some() as u32;
-    let found = match (node.config, node.seen) {
-        (Some(c), _) => Found::Node(c),
-        (None, true) => Found::Rejected,
-        (None, false) => Found::Nothing,
+    let found = node.found();
+    let (irq, shadow, staged) = match &found {
+        Found::Node(c) => (c.irq, c.shadow, 1),
+        _ => (None, Shadow::NONE, 0),
     };
     // a node at a widget no host places the board at is not answered with a look at the Octane2's
-    let Some(at) = found.base() else { return vp::ERROR_DEV_NOT_EXIST as i32 };
+    let Some(at) = found.base_with(registry_dword(e, &NODE_REQUIRED_VALUE) == Some(1)) else { return vp::ERROR_DEV_NOT_EXIST as i32 };
     let mut ranges: [vp::VIDEO_ACCESS_RANGE; 2] = core::mem::zeroed();
     ranges[0].RangeStart = phys(at);
     ranges[0].RangeLength = WINDOW_BYTES;

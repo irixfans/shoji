@@ -20,6 +20,7 @@ pub enum Op {
     TlbWrite { index: u32, hi: u32, mask: u32, lo0: u64, lo1: u64 },
     SetCount(u32),
     SetCompare(u32),
+    PromCall { slot: u32, args: [u64; 6] },
 }
 
 /// A free-running counter register the recorder answers from its virtual clock: its address, its
@@ -59,6 +60,8 @@ pub struct Recorder {
     pub rt_clock: Option<RtClock>,
     /// RAM words by address: what `ram_load32` returns, and what `ram_store64` writes.
     pub ram: BTreeMap<u32, u32>,
+    /// What each `prom_call` returns, in order; 0 once they run out.
+    pub prom_answers: VecDeque<u64>,
 }
 
 impl Default for Recorder {
@@ -88,6 +91,7 @@ impl Recorder {
             count_fixed: 0,
             rt_clock: None,
             ram: BTreeMap::new(),
+            prom_answers: VecDeque::new(),
         }
     }
 
@@ -110,6 +114,10 @@ impl Recorder {
 
     pub fn cache_ops(&self) -> Vec<(u8, u32)> {
         self.ops.iter().filter_map(|o| if let Op::Cache { op, addr } = *o { Some((op, addr)) } else { None }).collect()
+    }
+
+    pub fn prom_calls(&self) -> Vec<(u32, [u64; 6])> {
+        self.ops.iter().filter_map(|o| if let Op::PromCall { slot, args } = *o { Some((slot, args)) } else { None }).collect()
     }
 
     pub fn tlb_writes(&self) -> Vec<(u32, u32, u64, u64)> {
@@ -177,6 +185,11 @@ impl Backend for Recorder {
 
     fn cause(&mut self) -> u32 {
         self.cause
+    }
+
+    fn prom_call(&mut self, slot: u32, args: [u64; 6]) -> u64 {
+        self.ops.push(Op::PromCall { slot, args });
+        self.prom_answers.pop_front().unwrap_or(0)
     }
 
     fn set_count(&mut self, v: u32) {

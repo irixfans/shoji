@@ -14,7 +14,7 @@ chip crate over `odsy-defs` (pinned to the odsy reverse-engineering repository),
 The widget numbers are the crossbar port numbers of the published `hinv` captures (odsy `devices/board/widget-placement.md`; chips
 `platforms/ip35/graphics-widget-attach.md`): 11 on the Octane2 (9 on two Octane captures), 13 on the Fuel, 12 on the Tezro, Onyx 350 and Origin 350. A VPro is a
 crossbar widget with no PCI bridge, so on an IP35 node its window is `widget << 24` (nasid 0). `odsy::display::Config` accepts those widgets in their host's window form
-and refuses every other widget or window, and a node it refuses is not answered by a look at the Octane2's address: the miniport fails to start. The Onyx 3000's
+and refuses every other widget or window, and a node it refuses is not answered by a look at the Octane2's address: the miniport fails to start. A node that names another board (a family CD registers every display miniport, and each is offered every display node) or has no data, as a VGA card's has, counts the same way (`odsy::display::Node::offer`); only a tree with no display node at all sends it to widget 11, which on a machine that has no such widget is a bus error. A family CD sets the service's `NodeRequired` value (its stage always writes a node), so there the miniport fails to start instead; the SGI-PROM routes leave it unset. The Onyx 3000's
 N-brick pipe widget is unknown (no capture, no shipped text gives it), so it is refused too. The miniport tries each byte-lane rule on the identity word
 (`odsy::probe::probe_lane`) and refuses to start when none or several read it, or when the microcode-ready word (`+0x201594`) is not what a
 started board gives. A board found down leaves the HAL's serial console.

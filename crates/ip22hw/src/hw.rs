@@ -18,6 +18,8 @@ pub trait Hw: mmio::Io + mips_cpu::Cp0 + mips_cpu::Cache + mips_cpu::RamStore32 
     fn board_cache(&mut self, op: BoardCache);
 
     fn config(&mut self) -> u32;
+    /// A plain cached 32-bit load from RAM through KSEG0 or KSEG1, not a device register.
+    fn ram_load32(&mut self, addr: u32) -> u32;
     /// Writes one TLB entry (4 KiB pages, PageMask 0).
     fn tlb_write_indexed(&mut self, index: u32, hi: u32, lo0: u32, lo1: u32);
 }

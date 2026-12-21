@@ -26,23 +26,42 @@ fn withdraw_starts<B: Backend>(b: &mut B) {
 /// InteractiveMode 4. The Octane has no monitor to enter, so interactive mode restarts; any other value halts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Action {
+    /// IRIX's restart: ARCS Reboot.
+    Reboot,
+    /// IRIX's halt: ARCS Restart.
     Restart,
+    PowerOff,
+    /// An unknown routine: print and stop.
     Halt,
 }
 
 pub fn action(routine: u32) -> Action {
     match routine {
-        2..=4 => Action::Restart,
+        3 => Action::Reboot,
+        0 | 2 | 4 => Action::Restart,
+        1 => Action::PowerOff,
         _ => Action::Halt,
     }
+}
+
+/// Calls the little-endian firmware's ARCS Reboot or Restart entry after the same cache and parked-processor preparation as the
+/// hardware reset; false when there is no entry of ours (SGI's big-endian firmware is never called from here).
+pub fn through_arcs<B: Backend>(b: &mut B, g: &Geometry, action: Action, call: impl FnOnce(u32)) -> bool {
+    let slot = match action {
+        Action::Reboot => arcfw::restart::FW_REBOOT,
+        _ => arcfw::restart::FW_RESTART,
+    };
+    withdraw_starts(b);
+    cache::sweep_dcache(b, g);
+    let entry = arcfw::restart::firmware_entry(|a| b.ram_load32(a), slot);
+    entry.map(call).is_some()
 }
 
 /// Flushes the caches and asks HEART for a software reset, as the stock PROM does. The caller spins afterwards.
 pub fn cold_reset<B: Backend>(b: &mut B, g: &Geometry) {
     withdraw_starts(b);
     cache::sweep_dcache(b, g);
-    let mode = heart::heart64(b, heart::PI + heart::pi::MODE);
-    heart::set_heart64(b, heart::PI + heart::pi::MODE, mode | heart::MODE_SW_RESET);
+    heart::software_reset(b);
     b.sync();
 }
 
@@ -57,13 +76,41 @@ mod tests {
     const BLOCKS: u32 = 0xa000_2000;
 
     #[test]
-    fn restart_reboot_and_interactive_mode_restart_and_the_rest_halt() {
-        for routine in [2, 3, 4] {
+    fn reboot_goes_to_arcs_reboot_and_halt_restart_and_interactive_mode_to_arcs_restart() {
+        assert_eq!(action(3), Action::Reboot);
+        for routine in [0, 2, 4] {
             assert_eq!(action(routine), Action::Restart, "{routine}");
         }
-        for routine in [0, 1, 5, u32::MAX] {
+        assert_eq!(action(1), Action::PowerOff);
+        for routine in [5, u32::MAX] {
             assert_eq!(action(routine), Action::Halt, "{routine}");
         }
+    }
+
+    fn layer(r: &mut Recorder) {
+        r.ram.insert(SPB_KSEG0, arcfw::restart::SPB_SIGNATURE);
+        r.ram.insert(SPB_KSEG0 + 0x1c, 0x8c);
+        r.ram.insert(SPB_KSEG0 + 0x20, 0xa000_1800);
+        r.ram.insert(0xa000_1814, 0x8002_0100);
+        r.ram.insert(0xa000_1818, 0x8002_0200);
+    }
+
+    #[test]
+    fn the_arcs_entries_are_the_layers_restart_and_reboot_slots() {
+        let mut r = Recorder::new();
+        layer(&mut r);
+        let mut called = std::vec::Vec::new();
+        assert!(through_arcs(&mut r, &Geometry::r10000(0), Action::Restart, |e| called.push(e)));
+        assert!(through_arcs(&mut r, &Geometry::r10000(0), Action::Reboot, |e| called.push(e)));
+        assert_eq!(called, [0x8002_0100, 0x8002_0200]);
+        assert!(r.io_writes().is_empty(), "the firmware resets, not the HAL");
+    }
+
+    #[test]
+    fn without_our_vector_nothing_is_called() {
+        let mut r = Recorder::new();
+        r.ram.insert(SPB_KSEG0, 0x4152_4353);
+        assert!(!through_arcs(&mut r, &Geometry::r10000(0), Action::Restart, |_| panic!("called")));
     }
 
     #[test]

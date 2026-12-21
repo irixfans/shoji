@@ -142,7 +142,7 @@ class WelcomeBox(unittest.TestCase):
         self.assertNotIn("$OEM$/WELCOME.INF", [f["dest"] for f in MANIFEST["file"]])
 
     def test_the_setup_checks_close_the_box_by_key(self):
-        for n in ("o2-setup", "o2-prom-setup"):
+        for n in ("o2-setup", "o2-iso-setup"):
             self.assertTrue(tomllib.loads((self.CHECKS / f"{n}.toml").read_text()).get("close_welcome"), n)
 
 

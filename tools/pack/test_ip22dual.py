@@ -95,14 +95,12 @@ class Fake:
     """Stand-in ELFs and a layer for the packer."""
     le = elf(True, [(D.FLASH_BASE + D.LE_AT, 5, bytes(range(256)) * 4), (D.FLASH_BASE + D.LE_AT + 0x500, 5, b"\x11\x22\x33\x44" * 3)])
     unpack = elf(False, [(D.FLASH_BASE + D.UNPACK_AT, 4, b"\0" * 8), (D.FLASH_BASE + D.UNPACK_AT + 0x40, 5, struct.pack(">4I", 1, 2, 3, 4) * 20)])
-    hook = elf(False, [(D.FLASH_BASE + D.HOOK_AT, 5, struct.pack(">4I", 5, 6, 7, 8) * 100)], entry=D.FLASH_BASE + D.HOOK_AT)
-    hook_igo = elf(False, [(D.FLASH_BASE + D.INDIGO2.hook_at, 5, struct.pack(">4I", 5, 6, 7, 8) * 100)], entry=D.FLASH_BASE + D.INDIGO2.hook_at)
     layer = random.Random(7).randbytes(70000)
 
 
 @unittest.skipUnless(PAYLOAD_IGO, "IP22PROM_PAYLOAD names the user's IP22 5.3 Rev E image")
 class IndigoPacked(unittest.TestCase):
-    """The Indigo2's flash: Rev E's code compressed behind the little-endian PROM, which sits above the stream, and the os_type hook."""
+    """The Indigo2's flash: Rev E's code compressed behind the little-endian PROM, which sits above the stream."""
     B = D.INDIGO2
     le = elf(True, [(D.FLASH_BASE + B.le_at, 5, bytes(range(256)) * 4), (D.FLASH_BASE + B.le_at + 0x500, 5, b"\x11\x22\x33\x44" * 3)])
 
@@ -110,24 +108,27 @@ class IndigoPacked(unittest.TestCase):
     def setUpClass(cls):
         cls.stock = Path(PAYLOAD_IGO).read_bytes()
         cls.lay = D.load(board=cls.B)
-        cls.flash, cls.rep = D.build(cls.stock, cls.lay, cls.le, Fake.layer, Fake.unpack, Fake.hook_igo, board=cls.B)
+        cls.flash, cls.rep = D.build(cls.stock, cls.lay, cls.le, Fake.layer, Fake.unpack, board=cls.B)
 
     def checks(self, flash):
-        return D.check(flash, self.stock, self.lay, self.le, Fake.layer, Fake.unpack, Fake.hook_igo, board=self.B)
+        return D.check(flash, self.stock, self.lay, self.le, Fake.layer, Fake.unpack, board=self.B)
 
     def test_every_check_passes(self):
         res = self.checks(self.flash)
         self.assertEqual([r for r in res if not r[1]], [])
-        self.assertIn("the os_type hook", [r[0] for r in res])
 
     def test_the_image_is_the_flash_size_and_the_same_inputs_give_the_same_image(self):
         self.assertEqual(len(self.flash), R.FLASH_BYTES)
-        self.assertEqual(D.build(self.stock, self.lay, self.le, Fake.layer, Fake.unpack, Fake.hook_igo, board=self.B)[0], self.flash)
+        self.assertEqual(D.build(self.stock, self.lay, self.le, Fake.layer, Fake.unpack, board=self.B)[0], self.flash)
 
     def test_a_flipped_bit_in_the_stream_fails_the_check(self):
         bad = bytearray(self.flash)
         bad[self.rep["stream_at"] + 100] ^= 4
         self.assertTrue([r for r in self.checks(bytes(bad)) if not r[1]])
+
+    def test_sgis_call_to_the_automatic_boot_is_left_as_sgi_wrote_it(self):
+        plain = R.relocate(self.stock, self.lay, patches=self.B.retype)
+        self.assertEqual(self.rep["relocated"].ram, plain.ram, "SGI's code in RAM is the plain relocation: nothing of ours is called before the automatic boot")
 
     def test_the_vectors_reach_sgis_targets_and_ours(self):
         for v in D.VECTORS:
@@ -142,8 +143,7 @@ class IndigoPacked(unittest.TestCase):
 
     def test_the_parts_and_the_layer_pieces_do_not_overlap_and_read_back(self):
         taken = [(self.B.le_at, self.B.le_at + D.LE_ROOM), (self.rep["stream_at"], self.rep["stream_at"] + self.rep["stream"]),
-                 (D.UNPACK_AT, D.UNPACK_AT + D.UNPACK_ROOM), (D.TABLE_AT, D.TABLE_AT + layerslot.TABLE_BYTES),
-                 (self.B.hook_at, self.B.hook_at + len(D.hook_code(Fake.hook_igo, self.B)))]
+                 (D.UNPACK_AT, D.UNPACK_AT + D.UNPACK_ROOM), (D.TABLE_AT, D.TABLE_AT + layerslot.TABLE_BYTES)]
         for i, (a, b) in enumerate(taken):
             for c, d in taken[i + 1:]:
                 self.assertFalse(a < d and c < b, (hex(a), hex(c)))
@@ -165,45 +165,15 @@ class IndigoPacked(unittest.TestCase):
             if at not in changed:
                 self.assertEqual(self.flash[at:at + 4], self.stock[at:at + 4], hex(at))
 
-    def test_each_board_needs_a_hook_linked_for_it(self):
-        with self.assertRaises(D.PackError):
-            D.build(self.stock, self.lay, self.le, Fake.layer, Fake.unpack, None, board=self.B)
-        with self.assertRaises(D.PackError):
-            D.build(self.stock, self.lay, self.le, Fake.layer, Fake.unpack, Fake.hook, board=self.B)
-        with self.assertRaises(D.PackError):
-            D.build(bytes(R.FLASH_BYTES), D.load(), Fake.le, Fake.layer, Fake.unpack, None)
-
-    def test_the_call_after_a_failed_power_on_test_is_left_alone_and_the_normal_call_goes_to_the_veneer(self):
-        site, old = D.hook_site(self.stock, self.B)
-        self.assertEqual((site, old), (0x2490, 0x0FF04090), "jal to the automatic boot at 0x10240")
-        self.assertEqual(be(self.stock, 0x2424), old, "the diagmode=dc path calls it too")
-        rel, hole = D.relocated(self.stock, self.lay, self.B)
-        self.assertEqual(be(rel.ram, site), D.jal(R.RAM_PHYS + hole))
-        self.assertEqual(be(rel.ram, 0x2424), D.jal(R.RAM_PHYS + 0x10240), "still the automatic boot, in the RAM image")
-        self.assertEqual([be(rel.ram, hole + 4 * k) for k in range(10)], D.veneer_words(hole, self.B))
-        self.assertEqual(be(rel.ram, hole + 32), 0x08000000 | (R.RAM_PHYS + 0x10240) >> 2 & 0x03FFFFFF)
-        self.assertEqual(R.undo(rel, self.lay), self.stock)
-
-    def test_the_hook_is_called_with_the_boards_own_printf(self):
-        self.assertEqual(self.B.printf, 0x44D40)
-        self.assertEqual(be(self.stock, 0x44D40), 0x27BDFF50, "addiu sp,sp,-176: the printf's prologue, as the Indy's at 0x3cac0")
-        import contextlib
-        import io
-        for board, printf in (("indy", 0x3CAC0), ("indigo2", 0x44D40)):
-            out = io.StringIO()
-            with contextlib.redirect_stdout(out):
-                D.main(["x", "hook-env", "--board", board])
-            self.assertEqual(out.getvalue().split()[1], "PRINTF_AT=%#x" % (0xA0000000 | R.RAM_PHYS + printf))
-
     def test_a_little_endian_prom_linked_for_the_indy_is_refused(self):
         with self.assertRaises(D.PackError):
-            D.build(self.stock, self.lay, Fake.le, Fake.layer, Fake.unpack, None, board=self.B)
+            D.build(self.stock, self.lay, Fake.le, Fake.layer, Fake.unpack, board=self.B)
 
     def test_the_indys_image_is_refused(self):
         if not PAYLOAD:
             self.skipTest("IP24PROM_PAYLOAD names the user's IP24 5.3 Rev B10 image")
         with self.assertRaises(R.RelocError):
-            D.build(Path(PAYLOAD).read_bytes(), self.lay, self.le, Fake.layer, Fake.unpack, Fake.hook_igo, board=self.B)
+            D.build(Path(PAYLOAD).read_bytes(), self.lay, self.le, Fake.layer, Fake.unpack, board=self.B)
 
     def test_the_command_line_builds_and_checks_it_and_names_the_paths_it_wants(self):
         import contextlib
@@ -211,15 +181,15 @@ class IndigoPacked(unittest.TestCase):
         import tempfile
         with tempfile.TemporaryDirectory() as t:
             t = Path(t)
-            for name, data in (("be", self.stock), ("le", self.le), ("layer", Fake.layer), ("unpack", Fake.unpack), ("hook", Fake.hook_igo)):
+            for name, data in (("be", self.stock), ("le", self.le), ("layer", Fake.layer), ("unpack", Fake.unpack)):
                 (t / name).write_bytes(data)
-            args = ["--board", "indigo2", *(str(t / n) for n in ("be", "le", "layer", "unpack", "hook"))]
+            args = ["--board", "indigo2", *(str(t / n) for n in ("be", "le", "layer", "unpack"))]
             with contextlib.redirect_stdout(io.StringIO()):
                 self.assertEqual(D.main(["x", "image", *args, str(t / "out")]), 0)
                 self.assertEqual((t / "out").read_bytes(), self.flash)
                 self.assertEqual(D.main(["x", "check", "--board", "indigo2", str(t / "out"), *args[2:]]), 0)
             with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
-                D.main(["x", "image", *args, str(t / "hook"), str(t / "out")])
+                D.main(["x", "image", *args, str(t / "unpack"), str(t / "out")])
 
     def test_le_env_names_the_boards_own_address(self):
         import contextlib
@@ -237,25 +207,29 @@ class Packed(unittest.TestCase):
     def setUpClass(cls):
         cls.stock = Path(PAYLOAD).read_bytes()
         cls.lay = D.load()
-        cls.flash, cls.rep = D.build(cls.stock, cls.lay, Fake.le, Fake.layer, Fake.unpack, Fake.hook)
+        cls.flash, cls.rep = D.build(cls.stock, cls.lay, Fake.le, Fake.layer, Fake.unpack)
 
     def test_every_check_passes(self):
-        res = D.check(self.flash, self.stock, self.lay, Fake.le, Fake.layer, Fake.unpack, Fake.hook)
+        res = D.check(self.flash, self.stock, self.lay, Fake.le, Fake.layer, Fake.unpack)
         self.assertEqual([r for r in res if not r[1]], [])
 
     def test_the_image_is_the_flash_size_and_the_same_inputs_give_the_same_image(self):
         self.assertEqual(len(self.flash), R.FLASH_BYTES)
-        self.assertEqual(D.build(self.stock, self.lay, Fake.le, Fake.layer, Fake.unpack, Fake.hook)[0], self.flash)
+        self.assertEqual(D.build(self.stock, self.lay, Fake.le, Fake.layer, Fake.unpack)[0], self.flash)
 
     def test_a_flipped_bit_in_the_stream_fails_the_check(self):
         bad = bytearray(self.flash)
         bad[self.rep["stream_at"] + 100] ^= 4
-        self.assertTrue([r for r in D.check(bytes(bad), self.stock, self.lay, Fake.le, Fake.layer, Fake.unpack, Fake.hook) if not r[1]])
+        self.assertTrue([r for r in D.check(bytes(bad), self.stock, self.lay, Fake.le, Fake.layer, Fake.unpack) if not r[1]])
 
     def test_a_flipped_bit_in_the_layer_fails_the_check(self):
         bad = bytearray(self.flash)
         bad[self.rep["pieces"][1][0] + 8] ^= 1
-        self.assertIn("the layer through the slot table", [r[0] for r in D.check(bytes(bad), self.stock, self.lay, Fake.le, Fake.layer, Fake.unpack, Fake.hook) if not r[1]])
+        self.assertIn("the layer through the slot table", [r[0] for r in D.check(bytes(bad), self.stock, self.lay, Fake.le, Fake.layer, Fake.unpack) if not r[1]])
+
+    def test_sgis_call_to_the_automatic_boot_is_left_as_sgi_wrote_it(self):
+        plain = R.relocate(self.stock, self.lay, patches=R.RETYPE)
+        self.assertEqual(self.rep["relocated"].ram, plain.ram, "SGI's code in RAM is the plain relocation: nothing of ours is called before the automatic boot")
 
     def test_the_vectors_reach_sgis_targets_and_ours(self):
         for v in D.VECTORS:
@@ -265,8 +239,7 @@ class Packed(unittest.TestCase):
             self.assertEqual(run(self.flash, v, False), D.LE_AT + v, hex(v))
 
     def test_the_layer_pieces_avoid_everything_else_and_read_back(self):
-        taken = [(D.LE_AT, D.LE_AT + D.LE_ROOM), (self.rep["stream_at"], D.UNPACK_AT + D.UNPACK_ROOM), (D.TABLE_AT, D.TABLE_AT + layerslot.TABLE_BYTES),
-                 (D.HOOK_AT, D.HOOK_AT + len(D.hook_code(Fake.hook)))]
+        taken = [(D.LE_AT, D.LE_AT + D.LE_ROOM), (self.rep["stream_at"], D.UNPACK_AT + D.UNPACK_ROOM), (D.TABLE_AT, D.TABLE_AT + layerslot.TABLE_BYTES)]
         for a, n in self.rep["pieces"]:
             for lo, hi in taken:
                 self.assertFalse(a < hi and lo < a + n, (hex(a), hex(lo)))
@@ -283,7 +256,6 @@ class Packed(unittest.TestCase):
     def test_erased_flash_stays_erased(self):
         used = [(D.LE_AT, D.LE_AT + D.LE_ROOM), (D.TABLE_AT, D.TABLE_AT + 0x100)] + [(a, a + n) for a, n in self.rep["pieces"]]
         used += [(self.rep["stream_at"], D.UNPACK_AT + D.UNPACK_ROOM)]
-        used += [(D.HOOK_AT, D.HOOK_AT + len(D.hook_code(Fake.hook)))]
         veneers = {v + k for v in self.rep["relocated"].plan.veneers for k in range(16)}
         for off, size in self.lay.moved_funcs:
             for at in range(off, off + size):
@@ -292,55 +264,23 @@ class Packed(unittest.TestCase):
 
     def test_a_layer_that_does_not_fit_is_refused(self):
         with self.assertRaises(D.PackError):
-            D.build(self.stock, self.lay, Fake.le, bytes(200000), Fake.unpack, Fake.hook)
+            D.build(self.stock, self.lay, Fake.le, bytes(200000), Fake.unpack)
 
     def test_a_little_endian_prom_outside_its_room_is_refused(self):
         for at, size in ((D.LE_AT + 4, 64), (D.LE_AT, D.LE_ROOM + 4), (D.LE_AT + 2, 64)):
             le = elf(True, [(D.FLASH_BASE + at, 5, bytes(size))])
             with self.assertRaises(D.PackError):
-                D.build(self.stock, self.lay, le, Fake.layer, Fake.unpack, Fake.hook)
+                D.build(self.stock, self.lay, le, Fake.layer, Fake.unpack)
 
     def test_an_unpacker_linked_elsewhere_or_too_big_is_refused(self):
         for at, size in ((D.UNPACK_AT + 0x80, 64), (D.UNPACK_AT + 0x40, D.UNPACK_ROOM)):
             u = elf(False, [(D.FLASH_BASE + at, 5, bytes(size))])
             with self.assertRaises(D.PackError):
-                D.build(self.stock, self.lay, Fake.le, Fake.layer, u, Fake.hook)
-
-    def test_a_hook_linked_elsewhere_too_big_or_entered_elsewhere_is_refused(self):
-        entry = D.FLASH_BASE + D.HOOK_AT
-        for at, size, e in ((D.HOOK_AT + 0x40, 64, entry + 0x40), (D.HOOK_AT, D.HOOK_ROOM + 4, entry), (D.HOOK_AT, 64, entry + 4)):
-            h = elf(False, [(D.FLASH_BASE + at, 5, bytes(size))], entry=e)
-            with self.assertRaises(D.PackError):
-                D.build(self.stock, self.lay, Fake.le, Fake.layer, Fake.unpack, h)
-
-    def test_the_boards_call_to_the_automatic_boot_goes_to_a_veneer_that_calls_the_hook_and_goes_on(self):
-        rel, hole = D.relocated(self.stock, self.lay)
-        site, old = D.hook_site(self.stock)
-        self.assertEqual(old, 0x0FF03EC4, "jal to the automatic boot at 0xfb10")
-        self.assertEqual(be(rel.ram, site), D.jal(R.RAM_PHYS + hole))
-        self.assertEqual([be(rel.ram, hole + 4 * k) for k in range(10)], D.veneer_words(hole))
-        # in a hole: no moved function, no trampoline, only zeros in the plain relocation
-        plain = R.relocate(self.stock, self.lay, patches=R.RETYPE)
-        self.assertEqual(plain.ram[hole:hole + 40], bytes(40))
-        self.assertFalse(any(self.lay.moved(hole + k) for k in range(0, 40, 4)))
-        # and SGI's image comes back from the relocated pair, the veneer and the patched call undone
-        self.assertEqual(R.undo(rel, self.lay), self.stock)
-
-    def test_the_hook_site_is_found_once_and_refused_when_it_is_not(self):
-        with self.assertRaises(D.PackError):
-            D.hook_site(bytes(R.FLASH_BYTES))
-        twice = bytearray(self.stock)
-        site, old = D.hook_site(self.stock)
-        for o in range(D.BOARD_INIT[0], D.BOARD_INIT[1], 4):
-            if o != site and be(twice, o) == 0:
-                struct.pack_into(">I", twice, o, old)
-                break
-        with self.assertRaises(D.PackError):
-            D.hook_site(bytes(twice))
+                D.build(self.stock, self.lay, Fake.le, Fake.layer, u)
 
     def test_an_image_that_is_not_SGIs_is_refused(self):
         with self.assertRaises(R.RelocError):
-            D.build(bytes(R.FLASH_BYTES), self.lay, Fake.le, Fake.layer, Fake.unpack, Fake.hook)
+            D.build(bytes(R.FLASH_BYTES), self.lay, Fake.le, Fake.layer, Fake.unpack)
 
 
 UNPACK_ELF = os.environ.get("IP24UNPACK_ELF")
@@ -419,39 +359,6 @@ class Unpacker(unittest.TestCase):
         mu, mc = self.run_flash(flash, regs, goal)
         self.assertEqual(bytes(mu.mem_read(R.RAM_PHYS, len(rel.ram))), rel.ram)
         self.check_registers(mu, mc, regs, goal)
-
-
-@unittest.skipUnless(unicorn, "Unicorn is installed")
-class Veneer(unittest.TestCase):
-    """The veneer the board bring-up's call goes to, run on a big-endian MIPS under Unicorn with stand-ins for the hook and the automatic boot."""
-
-    def test_it_calls_the_hook_then_the_automatic_boot_which_returns_to_the_board_bring_up_with_sp_and_the_return_address_kept(self):
-        for board in (D.INDY, D.INDIGO2):
-            with self.subTest(board=board.name):
-                self.call_hook(board)
-
-    def call_hook(self, board):
-        from unicorn import Uc, UC_ARCH_MIPS, UC_MODE_MIPS32, UC_MODE_BIG_ENDIAN
-        from unicorn import mips_const as mc
-        hole, caller, marks = 0x1000, 0x100, 0x08700000
-        mu = Uc(UC_ARCH_MIPS, UC_MODE_MIPS32 | UC_MODE_BIG_ENDIAN)
-        mu.mem_map(0x1FC00000, R.FLASH_BYTES)
-        mu.mem_map(0x08600000, 0x200000)
-        ram = lambda off: R.RAM_PHYS + off
-        words = lambda at, ws: mu.mem_write(at, b"".join(struct.pack(">I", w) for w in ws))
-        # the hook: marks 1 at `marks` and returns; the automatic boot: marks 2 at `marks + 4` and returns to its caller
-        store = lambda v, off: [R.lui(8, marks >> 16), 0x24090000 | v, 0xAD090000 | off, 0]
-        words(0x1FC00000 + board.hook_at, store(1, 0)[:3] + [0x03E00008, 0])
-        words(ram(board.autoload), store(2, 4)[:3] + [0x03E00008, 0])
-        words(ram(hole), D.veneer_words(hole, board))
-        # the board bring-up's site: jal to the veneer, a nop in the delay slot, then the landing word the run stops on
-        words(ram(caller), [D.jal(ram(hole)), 0, 0])
-        mu.reg_write(mc.UC_MIPS_REG_29, 0xA86F8000)
-        mu.reg_write(mc.UC_MIPS_REG_31, 0x12345678)
-        mu.emu_start(0xA0000000 | ram(caller), 0xA0000000 | ram(caller + 8), count=100)
-        self.assertEqual(struct.unpack(">2I", bytes(mu.mem_read(marks, 8))), (1, 2))
-        self.assertEqual(mu.reg_read(mc.UC_MIPS_REG_29), 0xA86F8000)
-        self.assertEqual(mu.reg_read(mc.UC_MIPS_REG_31), 0xA0000000 | ram(caller + 8), "the automatic boot returned to the call's next word")
 
 
 if __name__ == "__main__":

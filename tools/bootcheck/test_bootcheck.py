@@ -1181,16 +1181,23 @@ class O2IrixCheckTest(unittest.TestCase):
     def test_boot_boots_the_kernel_from_the_published_image(self):
         boot = (HERE / "boot").read_text()
         self.assertIn("irix_args=$(irix_drive o2 irix0 aic0.0 1) || exit 2", boot)
-        self.assertIn("PROM_OS_TYPE=irix PROM_AUTOLOAD=No PROM_BOOT_ENV=irix", boot)
-        self.assertIn("send:ls dksc(0,1,8);expect:> #2;send:boot;expect:sash: ;send:boot -f dksc(0,1,0)/unix'", boot)
+        self.assertIn("PROM_OS_TYPE=irix PROM_AUTOLOAD=No", boot)
+        self.assertIn("send:ls dksc(0,1,8);expect:> #6;send:boot;expect:sash: ;send:boot -f dksc(0,1,0)/unix'", boot)
 
-    def test_the_image_seeds_the_irix_boot_variables_not_nt_s(self):
-        # the PROM's filesystems read only a volume header: sash is loaded from dksc(0,1,8) and then loads /unix from partition 0
+    def test_the_monitors_flash_writes_run_at_the_icount_that_spaces_the_pages(self):
+        # without -icount the PROM's second page follows the first inside the flash model's load window and the monitor's setenv takes a bus error
+        boot = (HERE / "boot").read_text()
+        self.assertIn('DEVARC_QEMU_ARGS="$irix_args ${BOOT_QEMU_EXTRA--icount shift=4,sleep=off}"', boot)
+
+    def test_the_irix_variables_are_set_at_the_monitor_not_seeded(self):
+        # sash is loaded from the volume header at dksc(0,1,8) and then loads /unix from partition 0; no image seeds a boot variable
+        boot = (HERE / "boot").read_text()
+        for want in ("setenv SystemPartition dksc(0,1,8)", "setenv OSLoader sash", "setenv OSLoadPartition dksc(0,1,0)", "setenv OSLoadFilename /unix"):
+            self.assertIn(want, boot)
         sh = (HERE / "o2prom-image.sh").read_text()
-        irix = re.search(r"(?m)^    irix\) nt_env\+=\((.*)\) ;;$", sh).group(1)
-        for want in ("SystemPartition=dksc(0,1,8)", "OSLoader=sash", "OSLoadPartition=dksc(0,1,0)", "OSLoadFilename=/unix"):
-            self.assertIn(want, irix)
-        self.assertNotIn("scsi(0)", irix)
+        for name in ("SystemPartition", "OSLoader", "OSLoadPartition", "OSLoadFilename", "OSLoadOptions"):
+            self.assertNotIn(f"--env '{name}=", sh)
+            self.assertNotIn(f"--env {name}=", sh)
 
 
 class InstallCheckTest(unittest.TestCase):
@@ -1977,24 +1984,24 @@ class NvramTest(unittest.TestCase):
 
 
 class IndyNvramTest(unittest.TestCase):
-    def golden(self, os_type):
-        # the block ip22/hal and ip22/prom assert in their own tests: revision 8, a station address, checksum 0xc4 at irix and 0x44 at nt
+    def golden(self, loader):
+        # the block ip22/hal and ip22/prom assert in their own tests: revision 8, a station address, OSLoader sash (checksum 0x23) or nt (0x42)
         t = bytearray(256)
         t[1] = 8
         t[250:] = bytes([8, 0, 0x69, 0x12, 0x34, 0x56])
-        t[242] = os_type
+        t[52:52 + len(loader)] = loader
         return bytes(t)
 
     def test_the_checksum_is_the_one_the_hal_and_the_prom_agree_on(self):
-        self.assertEqual(bc.indy_checksum(self.golden(0)), 0xc4)
-        self.assertEqual(bc.indy_checksum(self.golden(1)), 0x44)
+        self.assertEqual(bc.indy_checksum(self.golden(b"sash")), 0x23)
+        self.assertEqual(bc.indy_checksum(self.golden(b"nt")), 0x42)
 
     def test_a_seed_is_a_valid_table_at_the_given_mode_after_64_bytes_of_clock(self):
-        for mode, byte in (("irix", 0), ("nt", 1)):
+        for mode, loader in (("irix", b"sash"), ("nt", b"nt")):
             seed = bc.indy_nvram_seed(mode)
             t = seed[64:]
             self.assertEqual((len(seed), seed[:64]), (64 + 256, bytes(64)))
-            self.assertEqual((t[1], t[242], t[0]), (8, byte, bc.indy_checksum(t)))
+            self.assertEqual((t[1], bytes(t[52:70]).rstrip(b"\0"), t[242], t[0]), (8, loader, 0, bc.indy_checksum(t)))
 
     def test_a_seed_carries_a_station_address_so_iris_leaves_the_checksum_alone(self):
         self.assertEqual(bc.indy_nvram_seed("nt")[64 + 250:], bytes([8, 0, 0x69, 0x12, 0x34, 0x56]))
@@ -2003,12 +2010,45 @@ class IndyNvramTest(unittest.TestCase):
         for mode in ("irix", "nt"):
             self.assertEqual(bc.indigo2_eeprom_seed(mode), bc.indy_nvram_seed(mode)[64:])
         t = bc.indigo2_eeprom_seed("nt")
-        self.assertEqual((len(t), t[1], t[242], t[0]), (256, 8, 1, bc.indy_checksum(t)))
+        self.assertEqual((len(t), t[1], bytes(t[52:54]), t[0]), (256, 8, b"nt", bc.indy_checksum(t)))
 
     def test_a_seed_names_the_partitions_the_stock_prom_loads_irix_from(self):
         t = bc.indy_nvram_seed("irix")[64:]
         self.assertEqual(bytes(t[4:40]).rstrip(b"\0"), b"scsi(0)disk(1)rdisk(0)partition(8)")
         self.assertEqual(bytes(t[130:166]).rstrip(b"\0"), b"scsi(0)disk(1)rdisk(0)partition(0)")
+
+
+class Ip22TableTest(unittest.TestCase):
+    """What a power-cycled run's settings file may differ from its seed by: only the bytes NT's variables map to, and a valid checksum."""
+    def after(self, seed, board, sets):
+        t = bytearray(seed[64:] if board == "indy" else seed)
+        for at, v in sets.items():
+            t[at] = v
+        t[0] = bc.indy_checksum(t)
+        return bytes(bytes(64) + t if board == "indy" else t)
+
+    def test_a_table_changed_only_at_the_named_byte_with_its_checksum_fixed_is_clean(self):
+        for board, seed in (("indy", bc.indy_nvram_seed("nt")), ("indigo2", bc.indigo2_eeprom_seed("nt"))):
+            final = self.after(seed, board, {178: ord("N")})
+            problems, report = bc.ip22_table_problems(seed, final, board, {178: ord("N")})
+            self.assertEqual(problems, [], board)
+            self.assertIn("table byte 178: Y -> N", report)
+
+    def test_a_byte_the_run_did_not_have_to_change_is_named(self):
+        seed = bc.indy_nvram_seed("nt")
+        final = self.after(seed, "indy", {178: ord("N"), 70: ord("x")})
+        problems, _ = bc.ip22_table_problems(seed, final, "indy", {178: ord("N")})
+        self.assertEqual(len(problems), 1)
+        self.assertIn("byte 70", problems[0])
+
+    def test_a_named_byte_that_did_not_change_and_a_stale_checksum_both_fail(self):
+        seed = bc.indy_nvram_seed("nt")
+        problems, _ = bc.ip22_table_problems(seed, seed, "indy", {178: ord("N")})
+        self.assertTrue(any("byte 178" in p for p in problems))
+        final = bytearray(self.after(seed, "indy", {178: ord("N")}))
+        final[64] ^= 1
+        problems, _ = bc.ip22_table_problems(seed, bytes(final), "indy", {178: ord("N")})
+        self.assertTrue(any("checksum" in p for p in problems))
 
 
 class SceneBenchRunTest(unittest.TestCase):
@@ -2179,6 +2219,15 @@ class O2PromRouteTest(unittest.TestCase):
     def markers(self, name):
         return {m["re"] for m in bc.tomllib.loads((HERE / "checks" / f"{name}.toml").read_text())["marker"]}
 
+    def test_only_the_blank_disk_check_still_builds_the_stage(self):
+        # arcinst writes the disk, which the PROM route's layer cannot do yet (ARC status 21), so that one check runs the stage; the others build the PROM image
+        i = self.BOOT.index('if [ -n "$blank" ]; then\n    # arcinst writes the disk')
+        block = self.BOOT[i:self.BOOT.index("if [[ $check = *-iso-setup ]]", i)]
+        self.assertIn("build.sh o2 /o/devarc", block)
+        self.assertIn("flash=$out/devarc/flash-o2.bin", block)
+        self.assertIn("o2prom_image", block.split("else", 1)[1])
+        self.assertEqual(self.BOOT.count("build.sh o2 /o/devarc"), 1)
+
     def test_the_checks_expect_the_proms_start_up_and_none_of_the_stages(self):
         for name in self.DESKTOP + self.SETUP:
             with self.subTest(name):
@@ -2194,8 +2243,20 @@ class O2PromRouteTest(unittest.TestCase):
     def test_o2_gdi_scene_8_is_the_prom_route_scene_check_and_has_no_twin(self):
         self.assertFalse((HERE / "checks" / "o2-prom-gdi-scene.toml").exists())
 
+    def test_the_boot_variables_come_through_the_proms_flash_writer(self):
+        # no variable is seeded in the image: a write dropped while the part is busy prints these, and a restart then derives the variables again
+        for name in ("o2-setup", "o2-iso-setup", "o2-desktop", "o2-prom-desktop"):
+            c = bc.tomllib.loads((HERE / "checks" / f"{name}.toml").read_text())
+            self.assertEqual({a["re"] for a in c["absent"]}, {"NO VALID FLASH SEGMENT", "Error updating environment variables in FLASH"}, name)
+            if name.endswith("-setup"):
+                res = [m["re"] for m in c["marker"]]
+                self.assertEqual(res.count("boot variables read from the PROM.s environment"), 2, name)
+                for i, r in enumerate(res):
+                    if r.endswith(r"osloader\.exe"):
+                        self.assertEqual(res[i - 1], "boot variables read from the PROM.s environment", name)
+
     def test_boot_starts_each_of_them_from_the_prom_image(self):
-        self.assertIn("o2-prom-desktop|o2-gdi-scene-*|o2-gl-scene|o2-gl-tri|o2-stop) stage=prom ;; esac", self.BOOT)
+        self.assertIn("case $check in o2-*) stage=prom ;; esac", self.BOOT)
         self.assertNotIn("prom_scene", self.BOOT)
 
     # the 16 and 32 bit Setup trees carry the Welcome INF (the box is off); only o2-setup's disk, which the pointer test clicks in, keeps it
@@ -2234,11 +2295,11 @@ class O2PromRouteTest(unittest.TestCase):
 
     def test_the_setup_checks_run_the_proms_start_system_and_their_disks_are_keyed_on_it(self):
         fn = "".join(re.search(rf"^{n}\(\) \{{\n.*?^\}}\n", self.BOOT, re.S | re.M).group(0) for n in ("setup_profile",))
-        for name in ("o2-prom-setup",) + self.SETUP:
+        for name in ("o2-setup", "o2-iso-setup") + self.SETUP:
             with self.subTest(name):
                 out = subprocess.run(["bash", "-c", fn + f'eval "$(setup_profile {name})"; echo $stage'], capture_output=True, text=True, check=True).stdout
                 self.assertEqual(out.strip(), "o2prom")
-        self.assertIn("o2-prom-setup|o2-16-setup|o2-32-setup|o2-server-setup) trees=(--tree ip32/prom --tree ip32/toolchain)", self.BOOT)
+        self.assertIn("case ${1/-iso-setup/-setup} in o2-setup|o2-16-setup|o2-32-setup|o2-server-setup) trees=(--tree ip32/prom --tree ip32/toolchain)", self.BOOT)
 
 
 class OsTypeCheckTest(unittest.TestCase):
@@ -3722,8 +3783,8 @@ class O2SerialTest(unittest.TestCase):
 
     def test_the_runs_that_boot_macenet_use_icount(self):
         # the HAL reads eaddr by one-wire bit-banging, which QEMU's part judges in virtual time: without -icount macenet fails to start
-        for tail in ("net.pcap ${BOOT_QEMU_EXTRA--icount shift=3,sleep=off}\"", "serial_update_parameters ${BOOT_QEMU_EXTRA--icount shift=3,sleep=off}\"",
-                     "drive=d0 ${BOOT_QEMU_EXTRA--icount shift=3,sleep=off}\" \\\n    python3 \"$repo/devarc/run-qemu.py\" o2"):
+        for tail in ("net.pcap ${BOOT_QEMU_EXTRA--icount shift=4,sleep=off}\"", "serial_update_parameters ${BOOT_QEMU_EXTRA--icount shift=4,sleep=off}\"",
+                     "drive=d0 ${BOOT_QEMU_EXTRA--icount shift=4,sleep=off}\" \\\n    python3 \"$repo/devarc/run-qemu.py\" o2"):
             self.assertIn(tail, self.BOOT)
 
     def test_the_trace_pattern_needs_the_load_loopback_and_both_modes_twice(self):
@@ -3737,7 +3798,7 @@ class O2SerialTest(unittest.TestCase):
     def test_maceser_replaces_serial_sys_and_the_serial_service_stays_on(self):
         self.assertIn("o2-serial) port=ip32 serial=peer ;;", self.BOOT)
         self.assertNotIn("maceser.sys", "".join(l for l in self.BOOT.splitlines(True) if not l.lstrip().startswith("#")))
-        self.assertRegex(self.BOOT, r"\{ \[ \$check = o2-audio \] \|\| \[ \$check = o2-audio-install \] \|\| \[ \$check = o2-serial \] \|\| \[ \$check = o2-net \]; \} && \[ -n \"\$\{PROM_UNPACK:-\}\" \] && stage=prom")
+        self.assertIn("case $check in o2-*) stage=prom ;; esac", self.BOOT)
 
     def test_the_serial_and_net_checks_boot_the_o2_setup_disk_and_are_not_refused(self):
         start = self.BOOT.index("ip22_ip32_setup_for() {")
@@ -4004,7 +4065,16 @@ class SetupInputsOnTheRepoTest(unittest.TestCase):
               "onyx350-server-setup", "fuel-setup", "fuel-vpro-setup", "tezro-vpro-up-setup", "onyx350-vpro-up-setup", "onyx350-kona-up-setup",
               "rad4-server-setup", "origin2000-rad4km-setup", "origin2000-rad4km-server-setup", "origin2000-rad4km-mp2-setup", "origin2000-rad4km-mp2-server-setup", "origin2000-impact-setup"]
     CHECKS += ["octane-setup", "octane2-setup", "octane-vga-setup", "octane2-vga-setup", "octane-vga-mp-setup", "octane2-vga-mp-setup", "indigo2-express-setup"]
-    ISO = {"indy-iso-setup": "indy-setup", "o2-iso-setup": "o2-setup", "origin200-iso-setup": "origin200-setup", "origin300-iso-setup": "origin300-setup"}
+    ISO = {"indy-iso-setup": "indy-setup", "indigo2-iso-setup": "indigo2-setup", "o2-iso-setup": "o2-setup", "origin200-iso-setup": "origin200-setup", "origin2000-iso-setup": "origin2000-setup",
+           "origin300-iso-setup": "origin300-setup", "fuel-iso-setup": "fuel-setup", "origin350-iso-setup": "origin350-setup", "tezro-iso-setup": "tezro-setup", "onyx350-iso-setup": "onyx350-setup",
+           "origin200-mp-iso-setup": "origin200-mp-setup", "rad4-iso-setup": "rad4-setup", "origin2000-mp2-iso-setup": "origin2000-mp2-setup", "origin2000-impact-iso-setup": "origin2000-impact-setup",
+           "onyx2-iso-setup": "onyx2-setup", "fuel-vpro-iso-setup": "fuel-vpro-setup", "tezro-vpro-iso-setup": "tezro-vpro-up-setup", "onyx350-vpro-iso-setup": "onyx350-vpro-up-setup",
+           "onyx350-kona-iso-setup": "onyx350-kona-up-setup"}
+    FAMILY = {"indy-iso-setup": "ip22", "indigo2-iso-setup": "ip22", "o2-iso-setup": "ip32", "origin200-iso-setup": "ip27", "origin2000-iso-setup": "ip27",
+              "origin300-iso-setup": "ip35", "fuel-iso-setup": "ip35", "origin350-iso-setup": "ip35", "tezro-iso-setup": "ip35", "onyx350-iso-setup": "ip35",
+              "origin200-mp-iso-setup": "ip27", "rad4-iso-setup": "ip27", "origin2000-mp2-iso-setup": "ip27", "origin2000-impact-iso-setup": "ip27", "onyx2-iso-setup": "ip27",
+              "fuel-vpro-iso-setup": "ip35", "tezro-vpro-iso-setup": "ip35", "onyx350-vpro-iso-setup": "ip35", "onyx350-kona-iso-setup": "ip35"}
+    # a board beside the bench VGA card has no plain Setup check of its own
     CHECKS += list(ISO)
 
     def setUp(self):
@@ -4025,7 +4095,7 @@ class SetupInputsOnTheRepoTest(unittest.TestCase):
             p = self.root / f"kits/ftp.zx.net.nz/Media/Microsoft/{name}.iso"
             p.parent.mkdir(parents=True, exist_ok=True)
             p.write_text(name)
-        names = ("setup_src", "setup_cd", "cd_hash", "setup_profile", "setup_default_hal", "setup_build_file", "express_files", "express_board", "impact_ucode_files", "impact_ucode", "impact_ucode_tree", "setup_inputs")
+        names = ("iso_family", "setup_src", "setup_cd", "cd_hash", "setup_profile", "setup_default_hal", "setup_build_file", "express_files", "express_board", "impact_ucode_files", "impact_ucode", "impact_ucode_tree", "setup_inputs")
         self.funcs = "".join(re.search(rf"^{n}\(\) \{{\n.*?^\}}\n", self.BOOT, re.S | re.M).group(0) for n in names)
 
     def inputs(self, check, hal="", **env_extra):
@@ -4041,21 +4111,48 @@ class SetupInputsOnTheRepoTest(unittest.TestCase):
                 self.assertEqual(lines[:1], ["recipe 2"])
                 self.assertTrue(lines[1].startswith("cd "))
                 port = ("ip35" if re.match(r"(origin300|origin350|tezro|onyx350|fuel)-", check) else "ip30" if check.startswith("octane") else "ip32" if check.startswith("o2-")
-                        else "ip22" if check in ("indy-setup", "indy-iso-setup", "indigo2-setup", "indigo2-express-setup") else "ip27")
+                        else "ip22" if check in ("indy-setup", "indy-iso-setup", "indigo2-setup", "indigo2-iso-setup", "indigo2-express-setup") else "ip27")
                 hal = hashlib.sha256((self.root / "build/hals" / port).with_suffix(".dll").read_bytes()).hexdigest()
                 self.assertIn(f"build:hal {hal}", lines)
                 self.assertTrue(any(l.startswith("stage ") for l in lines))
 
-    def test_an_iso_check_keys_on_the_ntiso_tool_and_otherwise_on_its_plain_checks_answer_set(self):
+    def test_an_iso_check_keys_on_the_sgimkiso_tool_and_its_familys_answer_set_not_its_machines(self):
         for iso, plain in self.ISO.items():
             with self.subTest(iso):
                 a, b = self.inputs(iso).stdout.splitlines(), self.inputs(plain).stdout.splitlines()
-                self.assertTrue([l for l in a if l.endswith("tools/ntiso/src/lib.rs")])
-                self.assertFalse([l for l in b if l.endswith("tools/ntiso/src/lib.rs")])
-                self.assertEqual([l for l in a if "/setup" in l and "ntiso" not in l], [l for l in b if "/setup" in l])
+                family = self.FAMILY[iso]
+                self.assertTrue([l for l in a if l.endswith("tools/sgimkiso/src/lib.rs")])
+                self.assertFalse([l for l in b if l.endswith("tools/sgimkiso/src/lib.rs")])
+                self.assertTrue([l for l in a if f"{family}/family/manifest.toml" in l])
+                self.assertFalse([l for l in a if re.search(rf"{family}/setup[^ ]*/manifest.toml", l)])
+                self.assertFalse([l for l in b if f"{family}/family/" in l])
+
+    def test_the_iso_checks_of_one_family_share_its_answer_set_and_differ_by_machine(self):
+        keys = {iso: self.inputs(iso).stdout for iso in self.ISO}
+        for iso, family in self.FAMILY.items():
+            for other, fam2 in self.FAMILY.items():
+                if iso < other and family == fam2:
+                    with self.subTest((iso, other)):
+                        self.assertNotEqual(keys[iso], keys[other])
+                        pick = lambda k: [l for l in k.splitlines() if f"{family}/family/" in l]
+                        self.assertEqual(pick(keys[iso]), pick(keys[other]))
 
     def test_an_iso_check_expects_what_its_plain_check_expects(self):
-        keep = lambda name: {k: v for k, v in tomllib.loads((CHECKS / f"{name}.toml").read_text()).items() if k not in ("name", "about", "run")}
+        # the family's HAL has a name of its own, which the loader's line shows
+        def keep(name):
+            t = {k: v for k, v in tomllib.loads((CHECKS / f"{name}.toml").read_text()).items() if k not in ("name", "about", "run")}
+            # the family CD's computer name and kernel come from the firmware's identifier, and its facts add the display and the identifier it reports
+            t["marker"] = [m for m in t.get("marker", []) if "Setup is loading files" not in m["re"] and "System Processor" not in m["re"]]
+            t.pop("fact", None)
+            # the plain Origin 2000 and two-processor checks draw on the bench's OEM bochsvga at 800 x 600; the family CD has none, so its screens' crops and hashes are the Origin 200's.
+            # The family's answer file asks the RAD4 for 800 x 600 where the plain RAD4 check's asks 1280 x 1024
+            if name in ("origin2000-iso-setup", "origin2000-setup", "origin2000-mp2-iso-setup", "origin2000-mp2-setup", "origin200-mp-iso-setup", "origin200-mp-setup", "rad4-iso-setup", "rad4-setup"):
+                strip = lambda e: {x: y for x, y in e.items() if x not in ("crop", "sha256")}
+                t = {k: [strip(e) for e in v] if isinstance(v, list) and v and isinstance(v[0], dict) else strip(v) if isinstance(v, dict) else v for k, v in t.items()}
+            # the Onyx2's plain answer file logs on by itself; the family's has Setup's keys pressed
+            if name in ("onyx2-iso-setup", "onyx2-setup"):
+                t = {k: v for k, v in t.items() if k not in ("install", "screen", "begin_logon")}
+            return t
         for iso, plain in self.ISO.items():
             self.assertEqual(keep(iso), keep(plain), iso)
 
@@ -4234,11 +4331,10 @@ class SetupProfileTest(unittest.TestCase):
 
     def test_the_o2_and_indy_lines_name_the_machines_the_branches_start(self):
         o2 = self.profile("o2-setup")
-        self.assertEqual((o2["machine"], o2["stage"], o2["extra"]), ("o2", "o2", "-icount shift=3,sleep=off"))
+        self.assertEqual((o2["machine"], o2["stage"], o2["extra"]), ("o2", "o2prom", "-icount shift=4,sleep=off"))
         for part in (o2["isp"], o2["scsi"]):
             self.assertIn(part.replace("-drive if=none,id=d0,format=raw ", "").replace("-device scsi-cd,", "").replace("-device scsi-hd,", ""), self.BOOT)
         self.assertEqual(self.profile("o2-setup", BOOT_QEMU_EXTRA="")["extra"], "")
-        self.assertEqual(self.profile("o2-prom-setup")["stage"], "o2prom")
         indy = self.profile("indy-setup")
         self.assertEqual((indy["machine"], indy["stage"]), ("indy_ip24", "ip22,chain,newport"))
         indigo2 = self.profile("indigo2-setup")
@@ -4275,7 +4371,7 @@ class IndyIrisRunWiringTest(unittest.TestCase):
     def test_the_indigo2_le_prom_desktop_boots_indigo2_setups_disk_from_the_one_image_flash_of_the_rev_e_image(self):
         self.assertRegex(self.BOOT, r'indigo2-le-prom-desktop\) port=ip22 features=",newport,indigo2" iris_machine=indigo2_ip22 ;;')
         for needle in ('"${IP22PROM_PAYLOAD:?', "ip22dual.py\" le-env --board indigo2) FEATURES=dual-image sh /src/ip22/prom/build.sh --order le /o/prom",
-                       '"$repo/tools/pack/ip22dual.py" image --board indigo2 "$IP22PROM_PAYLOAD" "$out/prom/ip24prom-le.elf" "$out/devarc-chain/layer-ip22.bin" "$out/unpack/ip24unpack.elf" "$out/hook/ip24hook.elf" "$out/devarc/flash-ip22.bin"',
+                       '"$repo/tools/pack/ip22dual.py" image --board indigo2 "$IP22PROM_PAYLOAD" "$out/prom/ip24prom-le.elf" "$out/devarc-chain/layer-ip22.bin" "$out/unpack/ip24unpack.elf" "$out/devarc/flash-ip22.bin"',
                        '"$repo/tools/pack/ip22dual.py" check --board indigo2 "$out/devarc/flash-ip22.bin" "$IP22PROM_PAYLOAD"'):
             self.assertIn(needle, self.BOOT)
         self.assertNotIn("ip22/prom/tools/mkflash.py", self.BOOT)
@@ -4285,12 +4381,15 @@ class IndyIrisRunWiringTest(unittest.TestCase):
         self.assertTrue(any("Indigo2, little-endian" in m["re"] for m in le["marker"]))
         self.assertTrue(any("93CS56 settings table valid" in m["re"] for m in le["marker"]))
 
-    def test_the_indigo2_switch_checks_are_the_le_prom_checks_machine_with_a_seeded_93cs56_the_hook_and_the_irix_image(self):
+    def test_the_indigo2_switch_checks_are_the_le_prom_checks_machine_with_a_seeded_93cs56_the_nt_boot_program_and_the_irix_image(self):
         for needle in ("indigo2-os-type) check=indigo2-le-prom-desktop; ip22_switch=os-type ;;", "indigo2-return) check=indigo2-le-prom-desktop; ip22_switch=return; ostype_log=1 ;;",
                        '"$here/bootcheck" indigo2-eeprom-seed "$out/nveeprom-seed.bin" --os-type nt', "export DEVARC_NVEEPROM_SEED=$out/nveeprom-seed.bin",
-                       'ip22dual.py" hook-env --board indigo2) sh /src/ip22/prom/hook/build.sh /o/hook', 'irix_image "${check%%-*}"',
-                       "export DEVARC_EEROM_WORD0=0x7fff"):
+                       'ip22_nt_disk indigo2', "export DEVARC_IRIX_DISK=$out/nt.img DEVARC_EEROM_WORD0=0x7fff", 'irix_image "${check%%-*}"'):
             self.assertIn(needle, self.BOOT)
+        self.assertNotIn("hook", re.sub(r"test[- ]hooks", "", self.BOOT))
+        nt_disk = re.search(r"^ip22_nt_disk\(\) \{\n.*?^\}\n", self.BOOT, re.S | re.M).group(0)
+        self.assertIn('FEATURES="$1" sh /src/chainload/ip22/build.sh /o/nt', nt_disk)
+        self.assertIn('vhdisk" build "$out/nt.img"', nt_disk)
         os_type = tomllib.loads((HERE / "checks" / "indigo2-os-type.toml").read_text())
         ret = tomllib.loads((HERE / "checks" / "indigo2-return.toml").read_text())
         res = [m["re"] for m in os_type["marker"]]
@@ -4301,6 +4400,19 @@ class IndyIrisRunWiringTest(unittest.TestCase):
         self.assertTrue(any('os_type is "irix" and this machine started in Windows NT mode' in r for r in res))
         self.assertTrue(any("login:" in r for r in res))
         self.assertTrue(any(b["name"] == "ostype" for b in ret["blob"]))
+
+    def test_the_var_checks_set_a_variable_that_fits_sgis_table_and_one_that_does_not_then_power_cycle_on_the_table_the_run_left(self):
+        for needle in ("indy-var) check=indy-le-prom-desktop; ip22_switch=var; ostype_log=1 ;;", "indigo2-var) check=indigo2-le-prom-desktop; ip22_switch=var; ostype_log=1 ;;",
+                       "var OSLOADFILENAME nt-wrong >>D:\\OSTYPE.LOG & D:\\os_type.exe var AutoLoad No /y", "DEVARC_STATE_OUT=$out/state",
+                       "seed_env=DEVARC_NVEEPROM_SEED", 'env "$seed_env=$out/state/', 'echo "== power cycle ==" >>"$out/serial.log"',
+                       '"$here/bootcheck" ip22-table "$seed" "$final" --board $board --set 178=N', "--failed table"):
+            self.assertIn(needle, self.BOOT)
+        for board in ("indy", "indigo2"):
+            check = tomllib.loads((HERE / "checks" / f"{board}-var.toml").read_text())
+            res = [m["re"] for m in check["marker"]]
+            self.assertEqual([r for r in res if "halted" in r], ["AutoLoad is off: halted"] * 2)
+            self.assertLess(res.index("== power cycle =="), len(res) - 1 - res[::-1].index("AutoLoad is off: halted"), "the second halt follows the power cycle")
+            self.assertTrue(any("restored from the NT block" in r for r in res) and any("seeded from the volume-header disk" in r for r in res))
 
     def test_the_ip22_return_checks_run_os_type_without_the_stage_page_the_origin_300_uses(self):
         self.assertIn('elif [ -n "$ip22_switch" ]; then ostype_batch "$out/BENCH.BAT" \'irix /y\'', self.BOOT)
@@ -5186,7 +5298,7 @@ class Ip22Ip32DispatchTest(unittest.TestCase):
     BOOT = (HERE / "boot").read_text()
     FUNCS = boot_funcs("setup_src", "express_files", "ip22_ip32_setup_for")
     MAPPED = {
-        "indy-desktop": "indy-setup", "indy-prom-desktop": "indy-setup", "indy-le-prom-desktop": "indy-setup", "indy-os-type": "indy-setup", "indy-return": "indy-setup", "indy-serial": "indy-setup", "indy-restart": "indy-setup", "indy-gdi-scene": "indy-setup",
+        "indy-desktop": "indy-setup", "indy-prom-desktop": "indy-setup", "indy-le-prom-desktop": "indy-setup", "indy-os-type": "indy-setup", "indy-return": "indy-setup", "indy-var": "indy-setup", "indigo2-var": "indigo2-setup", "indy-serial": "indy-setup", "indy-restart": "indy-setup", "indy-gdi-scene": "indy-setup",
         "indy-gl-scene": "indy-setup", "indy-stop": "indy-setup", "indy-audio-install": "indy-setup",
         "indigo2-desktop": "indigo2-setup", "indigo2-prom-desktop": "indigo2-setup", "indigo2-le-prom-desktop": "indigo2-setup", "indigo2-os-type": "indigo2-setup", "indigo2-return": "indigo2-setup", "indigo2-express-desktop": "indigo2-express-setup",
         "indigo2-express-gdi": "indigo2-express-setup", "indigo2-express-gl-scene": "indigo2-express-setup", "indigo2-express-stop": "indigo2-express-setup", "indigo2-express-poweroff": "indigo2-express-setup",
@@ -5527,7 +5639,9 @@ class PromSetupChecksTest(unittest.TestCase):
                 self.assertTrue(any(r.startswith("entered from the boot block: record for IP") for r in res))
                 self.assertLess(next(i for i, r in enumerate(res) if r.startswith("entered from")), res.index(r"no NT system on disk: running Setup from the CD"))
                 self.assertEqual([m["re"] for m in w["marker"] if m["re"] in res], [m["re"] for m in w["marker"]])
-                self.assertEqual(t.get("fact"), w.get("fact"))
+                # SGI's PROM tree names the system without the _mp devarc's stage adds
+                plain = w.get("fact") and [dict(f, value=f["value"].removesuffix("_mp")) if f.get("name") == "Identifier" and "value" in f else f for f in w["fact"]]
+                self.assertEqual(t.get("fact"), plain)
                 self.assertEqual(t.get("screen"), w.get("screen"))
 
     def test_a_setup_desktop_check_boots_the_disk_the_prom_setup_check_made_and_the_plain_one_does_not(self):
@@ -6476,6 +6590,20 @@ class O2HalMarkersTest(unittest.TestCase):
         bat = (self.ROOT / "tools/ntsetup/bench/facts.bat").read_text()
         self.assertIn('regedit /e %SystemRoot%\\FACTS5.REG "HKEY_LOCAL_MACHINE\\HARDWARE\\RESOURCEMAP\\Hardware Abstraction Layer"', bat)
 
+    def test_the_facts_batch_exports_the_video_devices_that_started(self):
+        bat = (self.ROOT / "tools/ntsetup/bench/facts.bat").read_text()
+        self.assertIn('regedit /e %SystemRoot%\\FACTS6.REG "HKEY_LOCAL_MACHINE\\HARDWARE\\DEVICEMAP\\VIDEO"', bat)
+
+    def test_a_video_device_fact_names_the_miniport_that_is_video0_and_fails_for_another_or_a_second_device(self):
+        key = "HKEY_LOCAL_MACHINE\\HARDWARE\\DEVICEMAP\\VIDEO"
+        export = (f"==== registry\nREGEDIT4\n\n[{key}]\n"
+                  '"MaxObjectNumber"=dword:00000000\n"\\\\Device\\\\Video0"="\\\\Registry\\\\Machine\\\\System\\\\ControlSet001\\\\Services\\\\rad4\\\\Device0"\n\n==== end\n')
+        fact = dict(key=key, name="\\Device\\Video0", value_re=r"(?i)\\Registry\\Machine\\System\\(CurrentControlSet|ControlSet001)\\Services\\rad4\\Device0")
+        none = dict(re=r'^"\\\\Device\\\\Video1"', absent=True)
+        self.assertEqual(bc.facts_problems({"fact": [fact, none]}, export), [])
+        self.assertEqual(len(bc.facts_problems({"fact": [fact]}, export.replace("rad4", "vga"))), 1)
+        self.assertEqual(len(bc.facts_problems({"fact": [none]}, export.replace("Video0", "Video1"))), 1)
+
     def test_the_hal_key_fact_matches_an_export_with_the_key_and_fails_without_it(self):
         export = ("==== registry\nREGEDIT4\n\n[HKEY_LOCAL_MACHINE\\HARDWARE\\RESOURCEMAP\\Hardware Abstraction Layer\\Windo2 HAL (IP32)]\n"
                   '".Raw"=hex(8):01,00\n\n==== end\n')
@@ -6487,7 +6615,7 @@ class O2HalMarkersTest(unittest.TestCase):
 class O2MemoryMarkerTest(unittest.TestCase):
     """The O2 runs with 1 GiB; a kernel that is handed only the first bank, or only what KSEG0 reaches, must fail the check."""
     CHECKS = ("o2-prom-desktop", "o2-setup")
-    BANNER_MB = {"o2-prom-desktop": 1015, "o2-setup": 1020}  # what each route's kernel counted: the layer in the PROM keeps 9 MiB back, the stage 4
+    BANNER_MB = {"o2-prom-desktop": 1015, "o2-setup": 1015}  # what the kernel counts: the layer in the PROM keeps 9 MiB back
 
     def banner_markers(self, name):
         c = tomllib.loads((CHECKS / (name + ".toml")).read_text())
@@ -6798,15 +6926,10 @@ class O2BenchDisplayTest(unittest.TestCase):
                 self.assertIn(m["re"].split(" ")[0] + " " + m["re"].split(" ")[1].split("=")[0], printed, m["re"])
         self.assertEqual(check["run"], "tools/bootcheck/boot onyx2-kona-gl-scene")
 
-    def test_the_node_check_is_the_net_check_on_the_bench_driver_and_wants_the_prom_route(self):
+    def test_the_node_check_is_the_net_check_on_the_bench_driver(self):
         self.assertIn("o2-net-node)", self.BOOT)
         self.assertIn('check=o2-net node_only=1', self.BOOT)
         self.assertIn('cp "$BUILD/drivers/macenet-bench.sys" "$out/bench-display/macenet.sys"', self.BOOT)
-        with tempfile.TemporaryDirectory() as d:
-            env = dict(PATH="/usr/bin:/bin", WORK=str(pathlib.Path(d) / "w"), BUILD=d, NT_KITS=d)
-            r = subprocess.run(["bash", str(HERE / "boot"), "o2-net-node"], env=env, capture_output=True, text=True)
-        self.assertEqual(r.returncode, 2)
-        self.assertIn("needs the PROM route", r.stderr)
         body = (CHECKS / "o2-net-node.toml").read_text()
         self.assertEqual(tomllib.loads(body)["name"], "o2-net-node")
         self.assertEqual(body.split("\n[[marker]]", 1)[1], (CHECKS / "o2-net.toml").read_text().split("\n[[marker]]", 1)[1])
@@ -7163,7 +7286,7 @@ class FactsScriptTest(unittest.TestCase):
         self.assertNotIn("key alt-f4", steps)
 
     def test_the_o2_setup_checks_close_the_welcome_box_and_the_desktop_checks_leave_it_for_the_pointer_test(self):
-        for n in ("o2-setup", "o2-prom-setup"):
+        for n in ("o2-setup",):
             self.assertIn("welcome", [p["name"] for p in tomllib.loads((CHECKS / f"{n}.toml").read_text())["proof"]], n)
         # no O2 answer set turns the box off (Tips\\Show): an autologon Setup run never starts the facts batch while it is open, and a
         # desktop run's batch runs with it open, so a key there would close the batch's own window
@@ -7723,7 +7846,11 @@ class Ip35LittleEndianPromChecksTest(unittest.TestCase):
                 self.assertEqual(res[:3], ["shim: sector 0 rewritten with the dual-order block and the stub; the mode word is still big-endian", "shim: record and layer written to the flash tail", "shim: mode word bit 15 cleared"])
                 # the shim's disk carries the whole image and the saved code area, 8 MiB to the twin's 4
                 disk = [r.replace(" 4 MiB,", " 8 MiB,") if r.startswith("scsi\\(0\\) target 2:") else r for r in res[3:]]
-                self.assertEqual([m["re"] for m in c["marker"]], ["shim: code area rewritten with the full image; mode word bit 15 cleared"] + disk)
+                # the running PROM keeps its 248 KiB of low memory from NT
+                disk = [r.replace("\\[256 MB Memory\\]", "\\[255 MB Memory\\]") for r in disk]
+                # the layer's own line: it gives the PROM its exception vectors back before NT's loader
+                self.assertIn('vectors: the PROM.s words back, BEV on', [m["re"] for m in c["marker"]])
+                self.assertEqual([m["re"] for m in c["marker"] if m["re"] != 'vectors: the PROM.s words back, BEV on'], ["shim: code area rewritten with the full image; mode word bit 15 cleared"] + disk)
                 self.assertIn(f"boot {mine}", c["run"])
 
     def test_the_route_writes_the_image_and_commits_it_in_one_shim_run_with_no_install_between(self):
@@ -7781,7 +7908,9 @@ class Ip27LittleEndianPromChecksTest(unittest.TestCase):
                 self.assertEqual(pick(c), pick(base))
                 stock = [m["re"] for m in base["marker"] if "shim:" in m["re"] or "Graphics" in m["re"] or "KONA" in m["re"]]
                 self.assertTrue(stock)
-                self.assertEqual([m["re"] for m in c["marker"]], [m["re"] for m in base["marker"] if m["re"] not in stock])
+                # the layer's own line: it gives the PROM its exception vectors back before NT's loader
+                self.assertIn('vectors: the PROM.s words back, BEV on', [m["re"] for m in c["marker"]])
+                self.assertEqual([m["re"] for m in c["marker"] if m["re"] != 'vectors: the PROM.s words back, BEV on'], [m["re"] for m in base["marker"] if m["re"] not in stock])
                 self.assertIn("shim: ", [a["re"] for a in c["absent"]])
                 self.assertIn("entered from the boot block: record for IP27", [m["re"] for m in c["marker"]])
 

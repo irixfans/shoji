@@ -41,15 +41,19 @@ re = "class 3 type 12 key 0 flags 0x0 cfg 0 id 'IOC4'"
 [[marker]]
 re = 'executing scsi\(0\)disk\(1\)rdisk\(0\)partition\(1\)\\os\\winnt40\\osloader\.exe'
 
+# the layer gives the little-endian PROM its exception vectors back, with BEV on, before NT's loader starts
+[[marker]]
+re = 'vectors: the PROM.s words back, BEV on'
+
 [[marker]]
 re = 'Sindows HAL \(IP35\): Bedrock 0x[0-9a-f]+, PIC 0x3d102049 at widget 15, nasid 0, cpu A, Count [0-9]+ Hz'
 
 [[marker]]
 re = 'Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381'
 
-# NT's own count: the stage keeps one 256 MiB bank because its read of the PROM's larger size gets no answer (the model has 4 GiB)
+# NT's own count: the stage keeps one 256 MiB bank because its read of the PROM's larger size gets no answer (the model has 4 GiB), less the 248 KiB the PROM keeps
 [[marker]]
-re = '1 System Processor \[256 MB Memory\]'
+re = '1 System Processor \[255 MB Memory\]'
 
 [[marker]]
 re = 'ioc4ser: IOC4 at bus address'

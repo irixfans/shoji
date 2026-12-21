@@ -43,6 +43,14 @@ pub fn block_from_words(words: &[u16; LEN / 2]) -> [u8; LEN] {
     b
 }
 
+/// Offset of `AutoLoad`, a one-byte `Y` or `N` flag in the block (chips platforms/ip22/prom-environment.md, established).
+pub const AUTOLOAD_OFFSET: usize = 178;
+
+/// `AutoLoad` as the ARC value `Yes` or `No` from a valid block, `None` from any other.
+pub fn autoload(b: &[u8; LEN]) -> Option<&'static [u8]> {
+    is_valid(b).then(|| if b[AUTOLOAD_OFFSET].eq_ignore_ascii_case(&b'y') { &b"Yes"[..] } else { b"No" })
+}
+
 /// The station address of a valid block. `None` for an invalid block, and for an address that cannot
 /// be one (all zero or with the group bit set, which an erased cell reads as).
 pub fn station_address(b: &[u8; LEN]) -> Option<[u8; 6]> {
@@ -154,6 +162,20 @@ mod tests {
             assert!(is_valid(&b));
             assert_eq!(station_address(&b), None, "{fill:02x?}");
         }
+    }
+
+    #[test]
+    fn autoload_is_the_flag_at_178_of_a_valid_block_and_nothing_otherwise() {
+        let mut b = block();
+        assert_eq!(autoload(&b), Some(&b"No"[..]), "an empty flag is not Y");
+        b[AUTOLOAD_OFFSET] = b'Y';
+        b[0] = checksum(&b);
+        assert_eq!(autoload(&b), Some(&b"Yes"[..]));
+        b[AUTOLOAD_OFFSET] = b'n';
+        b[0] = checksum(&b);
+        assert_eq!(autoload(&b), Some(&b"No"[..]));
+        b[AUTOLOAD_OFFSET] = b'Y';
+        assert_eq!(autoload(&b), None, "a block the PROM would reinitialise says nothing");
     }
 
     #[test]

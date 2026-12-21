@@ -1,0 +1,118 @@
+name = "origin2000-impact-iso-setup"
+about = """QEMU origin2000 (one processor) running NT 4.0 Setup itself from the ip27 family CD that tools/sgimkiso makes (one answer file and OEM tree for every machine of the family, TXTSETUP.SIF with our lines inserted, the stage's firmware under \\SHOJI), on the disk it stages with the local source, with an IMPACT SI board in XIO slot 3 (no VGA card) as the display. The stage reports SGI-IP27, which TXTSETUP.SIF's computer table maps to our HAL and the uniprocessor kernel, and no answer-file option names a display: the CD registers every display miniport the family can have (RAD4, IMPACT and InfiniteReality), each one looks for its own board, and the FACTS stage shows which one is \\Device\\Video0."""
+run = "tools/bootcheck/boot origin2000-impact-iso-setup"
+
+[[marker]]
+re = 'board Origin 2000 \(IP27\)'
+
+[[marker]]
+re = 'IMPACT at widget [0-9]+: identity 0x[0-9a-f]{8}, HQ revision [0-9]+, lane rule '
+
+[[marker]]
+re = 'text-mode frame at 0x[0-9a-f]+, [0-9]+ MiB kept'
+
+[[marker]]
+re = 'no NT system on disk: running Setup from the CD'
+
+[[marker]]
+re = 'executing scsi\(0\)cdrom\(4\)fdisk\(0\)\\mips\\setupldr'
+
+# the HAL: no answer-file option names it, so setupldr loads the one the firmware's identifier maps to
+[[marker]]
+re = 'Setup is loading files \(Hardware Abstraction Layer\)'
+
+# text mode's kernel
+[[marker]]
+re = 'OrigiNT HAL \(IP27\): Hub 0x1c10106d, Bridge 0x4c00206d at widget 8, nasid 0, cpu A, Count [0-9]+ Hz'
+
+# after text mode's restart: the boot variables Setup wrote lead to the osloader it installed (GUI mode)
+[[marker]]
+re = 'executing scsi\(0\)disk\(1\)rdisk\(0\)partition\(1\)\\os\\winnt40\\osloader\.exe'
+
+[[marker]]
+re = 'OrigiNT HAL \(IP27\)'
+
+# after GUI mode's restart: the installed system
+[[marker]]
+re = 'executing scsi\(0\)disk\(1\)rdisk\(0\)partition\(1\)\\os\\winnt40\\osloader\.exe'
+
+[[marker]]
+re = 'OrigiNT HAL \(IP27\)'
+
+[[marker]]
+re = '1 System Processor \['
+
+[[marker]]
+re = 'ioc3kbd: ready'
+
+# the end of GUI mode: its closing dialog, before the key that restarts the computer
+[[screen]]
+shot = "install-done"
+crop = [470, 448, 260, 16]
+sha256 = "c33a44894c11cc08cbdc0e0b228e85b395b93dd24b230d108a115eaa6509aedf"
+
+# the Logon Information dialog, after Ctrl+Alt+Delete: title bar, prompt and user name (the password caret blinks)
+[[screen]]
+shot = "logon-dialog"
+crop = [448, 268, 384, 100]
+sha256 = "bb2a62d51cde972a71fbc79cc7b9c908a56f31ba2b8169fbc3ad6938762d211a"
+
+# the taskbar's Start button, drawn once the blank Administrator password has been accepted and the shell is up
+[[screen]]
+shot = "desktop"
+crop = [0, 996, 58, 28]
+sha256 = "395b7826dfa144fd467ef764dd1e36fbeb36130690a04df00bcfeb1937749cdf"
+
+# the Begin Logon box, up before Ctrl+Alt+Delete: the run waits for it
+[begin_logon]
+crop = [480, 302, 320, 116]
+sha256 = "54e9ac4a3617d203b62ddc1d7cb05288e8b787cd382e1269156878be158c0890"
+
+# What System Properties and Windows NT Diagnostics showed, as the guest's own text (FACTS.TXT, tools/ntsetup/bench/facts.bat).
+# The machine's identifier: the firmware reports _mp only for more than one processor, which Setup answers with the multiprocessor kernel
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\HARDWARE\DESCRIPTION\System'
+name = "Identifier"
+value = "SGI-IP27"
+
+# Processor 0's name (the stage's configuration tree names it)
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\HARDWARE\DESCRIPTION\System\CentralProcessor\0'
+name = "Identifier"
+value_re = 'MIPS-R10000'
+
+# NT counts 1 processor
+[[fact]]
+section = "set"
+re = '^NUMBER_OF_PROCESSORS=1$'
+
+# the 1 processor under HARDWARE\DESCRIPTION
+[[fact]]
+keys = 'hkey_local_machine\\hardware\\description\\system\\centralprocessor\\[0-9]+'
+count = 1
+
+# the build, the service pack and the kernel type: the uniprocessor kernel on one processor, the multiprocessor kernel on more
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+name = "CurrentBuildNumber"
+value = "1381"
+
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+name = "CSDVersion"
+value = 'Service Pack 1'
+
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+name = "CurrentType"
+value_re = '(MIPS )?Uniprocessor Free'
+
+# the display: the miniport that found its board (or, with none, the stock VGA one) is \Device\Video0 and no second video device started
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\HARDWARE\DEVICEMAP\VIDEO'
+name = '\Device\Video0'
+value_re = '(?i).*\\Services\\mgras\\Device0'
+
+[[fact]]
+re = '^"\\\\Device\\\\Video1"'
+absent = true

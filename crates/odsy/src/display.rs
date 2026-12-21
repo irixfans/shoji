@@ -63,10 +63,47 @@ pub const OCTANE2_WINDOW: u32 = SMALL_WINDOWS + (11 << 24);
 impl Found {
     /// Where to look for the board; `None` when a node named somewhere this driver does not know.
     pub const fn base(&self) -> Option<u32> {
+        self.base_with(false)
+    }
+
+    /// As `base`, but with `node_required` (the service's `NodeRequired` value, which a family CD sets because its stage always writes a node)
+    /// a tree with no display node is not answered with a look at the Octane2's window, which on any other machine is a bus error.
+    pub const fn base_with(&self, node_required: bool) -> Option<u32> {
         match self {
+            Found::Nothing if node_required => None,
             Found::Nothing => Some(OCTANE2_WINDOW),
             Found::Rejected => None,
             Found::Node(c) => Some(c.base),
+        }
+    }
+}
+
+/// What the video port's walk of the display nodes found: whether a node was there at all, and the parsed form of one that is a VPro's.
+#[derive(Default)]
+pub struct Node {
+    seen: bool,
+    config: Option<Config>,
+}
+
+impl Node {
+    /// One display node the video port offers: `id` is its identifier string and `data` its full resource descriptor. A node that is another
+    /// board's is still a node, so the miniport does not go and look for the Octane2's board; true when this one is ours.
+    pub fn offer(&mut self, id: Option<&[u8]>, data: &[u8]) -> bool {
+        self.seen = true;
+        if id.is_some_and(|id| hal_display::node::names_another_board(id, IDENTIFIER)) {
+            return false;
+        }
+        if self.config.is_none() {
+            self.config = Config::parse(data);
+        }
+        self.config.is_some()
+    }
+
+    pub fn found(self) -> Found {
+        match (self.config, self.seen) {
+            (Some(c), _) => Found::Node(c),
+            (None, true) => Found::Rejected,
+            (None, false) => Found::Nothing,
         }
     }
 }
@@ -286,6 +323,36 @@ mod tests {
         assert_eq!(Found::Nothing.base(), Some(0x1b00_0000));
         assert_eq!(Found::Rejected.base(), None);
         assert_eq!(Found::Node(Config::for_host(Host::Tezro, Lane::Reversed)).base(), Some(0x0c00_0000));
+    }
+
+    #[test]
+    fn a_display_node_that_is_another_boards_still_stops_the_miniport_looking_where_the_octane2_has_its_own() {
+        let wide = |s: &str| s.bytes().chain([0]).flat_map(|c| [c, 0]).collect::<Vec<u8>>();
+        let mut ours = std::vec![0u8; FULL_PREFIX];
+        ours.extend(list(&Config::on_node(13, Lane::Reversed).words()));
+        // a VGA card's node on a Fuel, with no data at all or with data that is not a VPro's: a node was there, so no board is looked for
+        let mut n = Node::default();
+        assert!(!n.offer(None, &[]));
+        assert_eq!(n.found().base(), None);
+        let mut n = Node::default();
+        assert!(!n.offer(Some(&wide("S3")), &[0u8; 4]));
+        assert_eq!(n.found().base(), None);
+        // the same data under another board's name is not parsed as ours
+        let mut n = Node::default();
+        assert!(!n.offer(Some(&wide("SGI-KONA")), &ours));
+        assert_eq!(n.found().base(), None);
+        // no node at all is the one case that looks at the Octane2's window
+        assert_eq!(Node::default().found().base(), Some(0x1b00_0000));
+        let mut n = Node::default();
+        assert!(n.offer(Some(&wide("SGI-ODSY")), &ours));
+        assert_eq!(n.found().base(), Some(Config::on_node(13, Lane::Reversed).base));
+    }
+
+    #[test]
+    fn a_tree_with_no_display_node_is_not_looked_at_for_an_octane2_when_a_node_is_required() {
+        assert_eq!(Found::Nothing.base_with(true), None);
+        assert_eq!(Found::Nothing.base_with(false), Some(OCTANE2_WINDOW));
+        assert_eq!(Found::Node(Config::on_node(13, Lane::Reversed)).base_with(true), Some(0x0d00_0000));
     }
 
     #[test]

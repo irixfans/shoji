@@ -95,8 +95,16 @@ const KSEG_BYTES: u32 = 512 << 20;
 #[cfg(feature = "chain")]
 const NODE_RAM_BYTES: u64 = 8 << 30;
 /// Firmware pages: exception block, SPB, the restart blocks (kept for the HAL), then code, data and stack.
-const FIRMWARE_END_PAGE: u32 = 0x60;
-const PERMANENT_PAGES: (u32, u32) = (2, 4);
+const FIRMWARE_END_PAGE: u32 = RAM_PAGE + 0x60;
+const PERMANENT_PAGES: (u32, u32) = (RAM_PAGE + 2, RAM_PAGE + 4);
+/// Where the stage's RAM starts. Chained, it sits above the PROM's low memory and the debuggers' stacks there (link-origin-chain.ld).
+#[cfg(feature = "chain")]
+const RAM_PAGE: u32 = 0x80;
+#[cfg(not(feature = "chain"))]
+const RAM_PAGE: u32 = 0;
+/// The tops of the stack and of the exception stack, as `lui` immediates.
+const STACK_HI: u32 = 0xa000 | FIRMWARE_END_PAGE >> 4;
+const EXC_STACK_HI: u32 = STACK_HI - 1;
 /// The way back to IRIX's own firmware-permanent memory, a stack and then the arena `nodeflash` takes its sector images from (a
 /// peak near 400 KB on the host model), so NT's HAL can run the service after NT has taken every other page.
 #[cfg(feature = "irix")]
@@ -328,7 +336,7 @@ global_asm!(
     "  bnez $24, 7b",
     "  nop",
     ".endif",
-    "  lui $29, 0xa006",
+    "  lui $29, {stack}",
     "  lui $9, %hi(__bss_start)",
     "  addiu $9, $9, %lo(__bss_start)",
     "  lui $10, %hi(__bss_end)",
@@ -447,13 +455,13 @@ global_asm!(
     ".else",
     ".section .text.exc200,\"ax\"",
     "  j fw_exception",
-    "  lui $29, 0xa005",
+    "  lui $29, {exc_stack}",
     ".section .text.exc280,\"ax\"",
     "  j fw_exception",
-    "  lui $29, 0xa005",
+    "  lui $29, {exc_stack}",
     ".section .text.exc300,\"ax\"",
     "  j fw_exception",
-    "  lui $29, 0xa005",
+    "  lui $29, {exc_stack}",
     ".section .text.exc380,\"ax\"",
     ".endif",
     "  mfc0 $26, $14",
@@ -480,7 +488,7 @@ global_asm!(
     "  eret",
     "  nop",
     "6: j fw_exception",
-    "  lui $29, 0xa005",
+    "  lui $29, {exc_stack}",
     ".text",
     ".globl probe_read",
     "probe_read:",
@@ -530,6 +538,8 @@ global_asm!(
     "  jr $31",
     "  li $3, 1",
     status = const STATUS_HI,
+    stack = const STACK_HI,
+    exc_stack = const EXC_STACK_HI,
     chain = const CHAIN,
     park_delay = const PARK_DELAY,
     slow_start = const SLOW_START,
@@ -1150,6 +1160,7 @@ fn trim(id: &[u8]) -> &str {
 // ---- entered from the chain loader's boot block
 
 /// The flash vectors are the stock PROM's big-endian code, so BEV is clear and each RAM vector jumps to `fw_exc`.
+/// Behind the little-endian PROM they are only for the guarded probes: `restore_vectors` gives its own back.
 #[cfg(feature = "chain")]
 fn install_vectors() {
     unsafe extern "C" {
@@ -1157,11 +1168,15 @@ fn install_vectors() {
     }
     let target = fw_exc as *const () as usize as u32;
     // lui k0, hi; ori k0, k0, lo; jr k0; nop
-    let code = [0x3c1a_0000 | target >> 16, 0x375a_0000 | target & 0xffff, 0x0340_0008, 0];
-    for vec in [0xa000_0000u32, 0xa000_0080, 0xa000_0100, 0xa000_0180] {
-        for (i, w) in code.iter().enumerate() {
-            unsafe { write_volatile((vec + 4 * i as u32) as *mut u32, *w) };
-        }
+    fw::borrow_vectors([0x3c1a_0000 | target >> 16, 0x375a_0000 | target & 0xffff, 0x0340_0008, 0]);
+}
+
+/// Behind the little-endian PROM its vectors go back before NT's loader runs, as they are when IRIX's kernel starts.
+/// After the chain loader's reset nothing of the PROM runs, so the layer's stay.
+#[cfg(feature = "chain")]
+fn restore_vectors(prom_runs: bool) {
+    if prom_runs {
+        pr(if fw::return_vectors() { "vectors: the PROM's words back, BEV on\n" } else { "vectors: the PROM's did not come back\n" });
     }
 }
 
@@ -1413,9 +1428,13 @@ fn boot() -> ! {
     fw::set_hooks(DevServices::for_platform(PLAT.m()), store());
     pr("\ndevarc: bring-up and diagnostics firmware\n");
 
+    // the PROM's low memory, (first page, end page), when the hand-over says the PROM still runs
+    #[cfg(feature = "chain")]
+    let mut prom_pages = None;
     #[cfg(feature = "chain")]
     if let Some(r) = saved_record() {
         arcfw::p!("entered from the boot block: record for IP{}, layer {} bytes\n", r.board, r.header.layer_len);
+        prom_pages = chainload::ip27::prom_pages(&r);
         // the PROM's memory configuration gives the size, up to the node's 8 GiB; one guarded read at its top checks it
         let saved = r.ram_from_zero(|k| k == chainload::ip35::MEMORY_FREE_KIND);
         let answered = core::cell::Cell::new(false);
@@ -1430,6 +1449,11 @@ fn boot() -> ! {
         }
         plat.ram_pages = (bytes >> 12) as u32;
         plat.ram_bytes = bytes.min(u64::from(KSEG_BYTES)) as u32;
+    }
+    // after the chain loader's reset nothing of the PROM runs, so its old directory must not send the HAL to its launch loop
+    #[cfg(feature = "chain")]
+    if prom_pages.is_none() {
+        unsafe { write_volatile(0xa000_2000 as *mut u32, 0) };
     }
     // an IP53 board is named by what its controller says it is in; the other boards have one name
     #[cfg(feature = "pic")]
@@ -1469,6 +1493,10 @@ fn boot() -> ! {
 
     let st = fw::stage();
     st.layout = Layout { ram_pages: plat.ram_pages, ram_cap_pages: plat.ram_pages, fixed: FIXED.0, nfixed: FIXED.1, extra: (0, 0) };
+    #[cfg(feature = "chain")]
+    if let Some((lo, hi)) = prom_pages.filter(|&(lo, hi)| !st.layout.keep((lo, hi, FIRMWARE_PERMANENT))) {
+        arcfw::p!("the PROM's low memory, pages {:#x} to {:#x}, overlaps the layer's; NT may reuse it\n", lo, hi);
+    }
     // the pipe's text-mode frame comes out of the first 512 MiB, where the tree's 32-bit frame address reaches
     #[cfg(all(feature = "pic", feature = "kona-display"))]
     let display = display.or_else(|| {
@@ -1515,6 +1543,8 @@ fn boot() -> ! {
         irix::menu()
     }
     arcfw::p!("executing {}\n", core::str::from_utf8(path).unwrap_or("?"));
+    #[cfg(feature = "chain")]
+    restore_vectors(prom_pages.is_some());
     let r = fw::boot(path);
     arcfw::p!("[arc] Execute returned {}; halted\n", r);
     irix::menu()
@@ -1534,8 +1564,9 @@ fn build_tree(st: &mut arcfw::stage::Stage, found: &[(usize, u32, u8, [u8; 28], 
         "R16000" => ("MIPS-R16000", "MIPS-R16000FPC"),
         _ => ("MIPS-R10000", "MIPS-R10000FPC"),
     };
-    let sys = t.add(None, SYSTEM, ARC_SYSTEM, 0, 0, "SGI-IP35", cfg).expect("tree");
-    t.add_cpus(sys, cpu_count(), name, fpu, ic, dc).expect("tree");
+    let cpus = cpu_count();
+    let sys = t.add_system("SGI-IP35", cpus, cfg).expect("tree");
+    t.add_cpus(sys, cpus, name, fpu, ic, dc).expect("tree");
     // No node carries the stage's own virtual console address: stock serial.sys maps it as a physical one and takes a data bus error
     // (STOP 0x2E). The UART nodes below are at bus addresses the HAL translates.
     let chip = if cfg!(feature = "pic") { "IOC4" } else { "IOC3" };

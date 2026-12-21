@@ -223,6 +223,12 @@ pub mod bank {
     }
 }
 
+/// The PROM's restart: ORs MODE's software-reset bit (inferred to reset the machine; the PROM's stores to it are established).
+pub fn software_reset<B: Io>(b: &mut B) {
+    let mode = heart64(b, PI + pi::MODE);
+    set_heart64(b, PI + pi::MODE, mode | MODE_SW_RESET);
+}
+
 /// A recorder whose HEART counter and CP0 Count follow one clock, Count at `count_hz`.
 #[cfg(any(test, feature = "rec"))]
 pub fn recorder_with_clock(count_hz: u64) -> mmio::rec::Recorder {
@@ -233,6 +239,14 @@ pub fn recorder_with_clock(count_hz: u64) -> mmio::rec::Recorder {
 mod tests {
     use super::*;
     use mmio::rec::Recorder;
+
+    #[test]
+    fn a_software_reset_ors_bit_22_into_mode_and_keeps_the_rest() {
+        let mut r = Recorder::new();
+        r.regs.insert(PI + pi::MODE, 0x0920_0000_0000_0000u64.swap_bytes());
+        software_reset(&mut r);
+        assert_eq!(r.io_writes(), [(PI + pi::MODE, 8, (0x0920_0000_0000_0000u64 | MODE_SW_RESET).swap_bytes())]);
+    }
 
     #[test]
     fn the_restart_bit_is_the_proms_software_reset_and_not_linuxs_cold_reset() {

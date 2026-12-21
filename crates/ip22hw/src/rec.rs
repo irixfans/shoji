@@ -241,6 +241,9 @@ impl Hw for Recorder {
     fn config(&mut self) -> u32 {
         self.config
     }
+    fn ram_load32(&mut self, addr: u32) -> u32 {
+        self.load(32, addr)
+    }
     fn tlb_write_indexed(&mut self, index: u32, hi: u32, lo0: u32, lo1: u32) {
         self.ops.push(Op::Tlb { index, hi, lo0, lo1 });
     }

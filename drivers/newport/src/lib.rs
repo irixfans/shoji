@@ -105,14 +105,18 @@ unsafe extern "C" fn query_display(
     _e: vp::PVOID,
     ctx: vp::PVOID,
     ty: vp::VIDEO_DEVICE_DATA_TYPE,
-    _id: vp::PVOID,
-    _id_len: u32,
+    id: vp::PVOID,
+    id_len: u32,
     data: vp::PVOID,
     len: u32,
     _component: vp::PVOID,
     _component_len: u32,
 ) -> vp::VP_STATUS {
     if ty != vp::_VIDEO_DEVICE_DATA_TYPE_VpControllerData || data.is_null() {
+        return vp::ERROR_INVALID_PARAMETER as i32;
+    }
+    // every display miniport of a family is offered every display node: leave another board's to its own
+    if !id.is_null() && hal_display::node::names_another_board(slice::from_raw_parts(id as *const u8, id_len as usize), newport::display::IDENTIFIER) {
         return vp::ERROR_INVALID_PARAMETER as i32;
     }
     let found = &mut *(ctx as *mut Found);

@@ -1,0 +1,153 @@
+# What the CD for the IP22 family (Indy, Indigo2) holds. build:NAME is a binary from sgimkiso's --drivers directory.
+
+[[file]]
+dest = "MIPS/WINNT.SIF"
+source = "winnt.sif"
+
+[[file]]
+dest = "$OEM$/TEXTMODE/TXTSETUP.OEM"
+source = "txtsetup.oem"
+
+[[file]]
+dest = "$OEM$/TEXTMODE/WINDY.DLL"
+source = "build:hal"
+
+[[file]]
+dest = "$OEM$/TEXTMODE/WD33C93.SYS"
+source = "build:wd33c93.sys"
+
+# Every graphics board the family can have: Newport, the Express (GR2) and IMPACT. All are registered; each miniport's own search finds its board and the others
+# stay off (text mode's txtsetup.oem entries copy and register them, cmdlines.txt's INFs make the services).
+
+[[file]]
+dest = "$OEM$/TEXTMODE/NEWPORT.SYS"
+source = "build:newport.sys"
+
+[[file]]
+dest = "$OEM$/TEXTMODE/NEWPORT.DLL"
+source = "build:newport.dll"
+
+[[file]]
+dest = "$OEM$/TEXTMODE/GR2.SYS"
+source = "build:gr2.sys"
+
+[[file]]
+dest = "$OEM$/TEXTMODE/GR2.DLL"
+source = "build:gr2.dll"
+
+[[file]]
+dest = "$OEM$/TEXTMODE/MGRAS.SYS"
+source = "build:mgras.sys"
+
+[[file]]
+dest = "$OEM$/TEXTMODE/MGRAS.DLL"
+source = "build:mgras.dll"
+
+[[driver]]
+name = "newport"
+class = "display"
+sys = "build:newport.sys"
+dll = "build:newport.dll"
+routes = ["text"]
+files = ["drv:newport/unattend.inf", "build:newport.sys", "build:newport.dll"]
+type = 1
+start = 1
+group = "Video"
+identifier = "SGI-NEWPORT"
+description = "SGI Newport display"
+
+[[driver]]
+name = "gr2"
+class = "display"
+sys = "build:gr2.sys"
+dll = "build:gr2.dll"
+routes = ["text"]
+files = ["drv:gr2/unattend.inf", "build:gr2.sys", "build:gr2.dll"]
+type = 1
+start = 1
+group = "Video"
+identifier = "SGI-GR2"
+description = "SGI Express display"
+
+[[driver]]
+name = "mgras"
+class = "display"
+sys = "build:mgras.sys"
+dll = "build:mgras.dll"
+routes = ["text"]
+files = ["drv:mgras/unattend.inf", "build:mgras.sys", "build:mgras.dll"]
+type = 1
+start = 1
+group = "Video"
+identifier = "SGI-MGRAS"
+description = "SGI IMPACT display"
+
+# The OpenGL driver is not a service: the display driver's name is looked up in OpenGLDrivers (inf/newptgl.inf).
+[[file]]
+dest = "$OEM$/$$/SYSTEM32/NEWPTGL.DLL"
+source = "build:newptgl.dll"
+installed = ["D:/WINNT/system32/newptgl.dll"]
+
+[[file]]
+dest = "$OEM$/CMDLINES.TXT"
+source = "cmdlines.txt"
+
+[[file]]
+dest = "$OEM$/NEWPTGL.INF"
+source = "inf/newptgl.inf"
+
+# The IOC's keyboard port is an 8042 interface that Microsoft's i8042prt serves, so the loader maps our identifiers onto its own
+# entries and nothing of ours is installed (tools/ntsetup/mkoem: `stock`).
+[[driver]]
+name = "ioc2kbd"
+class = "keyboard"
+routes = ["text"]
+stock = "i8042prt"
+identifier = "SGI-IOC2-KEYB"
+pointer_identifier = "SGI-IOC2-PS2"
+pointer_key = "ioc2ptr"
+
+# The Zilog SCC's two channels under its own service, beside stock Serial. cmdlines.txt runs the INF, which copies the file beside it to system32\drivers.
+[[file]]
+dest = "$OEM$/SCCSER/OEMSETUP.INF"
+source = "drv:sccser/oemsetup.inf"
+
+[[file]]
+dest = "$OEM$/SCCSER/SCCSER.SYS"
+source = "build:sccser.sys"
+installed = ["D:/WINNT/system32/drivers/sccser.sys"]
+
+# The Seeq 8003 on the HPC3, bound by [Network] in winnt.sif from $OEM$\NET.
+[[file]]
+dest = "$OEM$/NET/SEEQ8003/OEMSETUP.INF"
+source = "drv:seeq8003/oemsetup.inf"
+
+[[file]]
+dest = "$OEM$/NET/SEEQ8003/SEEQ8003.SYS"
+source = "build:seeq8003.sys"
+installed = ["D:/WINNT/system32/drivers/seeq8003.sys"]
+
+# Keeps the first-logon Welcome box away: Explorer starts the Run values (bench, facts) only after it closes.
+[[file]]
+dest = "$OEM$/WELCOME.INF"
+source = "inf/welcome.inf"
+
+# The HAL powers the machine off (IOC front-panel power bit); Winlogon calls it for Shut down only with PowerdownAfterShutdown set.
+[[file]]
+dest = "$OEM$/POWEROFF.INF"
+source = "inf/poweroff.inf"
+
+# A CD for a blank disk has no [Unattended] winnt.sif, so TXTSETUP.SIF names the HAL and the WD33C93A miniport, each matched on the firmware's identifier. The Indy's and
+# the Indigo2's trees are the same. The miniport's service keeps its six-character name: a seven-character one stops the machine with STOP 0x1E.
+[[hal]]
+name = "sgi_ip22"
+file = "windy.dll"
+source = "build:hal"
+identifier = "SGI-IP22"
+description = "SGI Indy and Indigo2 (IP22)"
+
+[[scsimap]]
+name = "wdhpc3"
+sys = "build:wd33c93.sys"
+identifier = "WD33C93"
+description = "SGI WD33C93A SCSI Controller"

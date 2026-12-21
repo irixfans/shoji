@@ -1,0 +1,2 @@
+# the family CD's drivers that the Origin 350 does not need: a PIC machine's input is the IOC4's PS/2 ports
+not_installed = ["ioc3kbd"]

@@ -132,3 +132,61 @@ pub fn write_time<H: Io>(h: &mut H, t: &Time) -> bool {
     put(h, COMMAND, cmd);
     true
 }
+
+const HOUR_ALARM: u32 = 5;
+const WATCHDOG_HUNDREDTHS: u32 = 12;
+const WATCHDOG_SECONDS: u32 = 13;
+/// Command bit 3 masks the watchdog alarm, bit 2 the time-of-day alarm, and bit 0 flags the time-of-day alarm.
+const CMD_WATCHDOG_MASK: u8 = 0x08;
+const CMD_ALARM_MASK: u8 = 0x04;
+const CMD_ALARM_FLAG: u8 = 0x01;
+
+/// What IRIX's `cpu_powerdown` does to the clock first: mask the watchdog alarm and zero the watchdog, so the stop reads as deliberate.
+pub fn power_off_setup<H: Io>(h: &mut H) {
+    let cmd = get(h, COMMAND);
+    put(h, COMMAND, cmd | CMD_WATCHDOG_MASK);
+    put(h, WATCHDOG_HUNDREDTHS, 0);
+    put(h, WATCHDOG_SECONDS, 0);
+}
+
+/// One pass of IRIX's power-off loop on the clock: an alarm that fires while power goes out is masked and cleared by reading the hour alarm.
+pub fn power_off_poll<H: Io>(h: &mut H) {
+    let cmd = get(h, COMMAND);
+    if cmd & CMD_ALARM_FLAG != 0 {
+        put(h, COMMAND, cmd | CMD_ALARM_MASK);
+        get(h, HOUR_ALARM);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use mmio::rec::Recorder;
+
+    const CMD: u64 = RTC as u64 + 0x2c;
+
+    #[test]
+    fn powering_off_masks_the_watchdog_alarm_and_zeroes_its_registers() {
+        let mut r = Recorder::new();
+        r.regs.insert(CMD, 0x10);
+        power_off_setup(&mut r);
+        assert_eq!(r.io_writes(), [(CMD, 4, 0x18), (RTC as u64 + 0x30, 4, 0), (RTC as u64 + 0x34, 4, 0)]);
+    }
+
+    #[test]
+    fn a_pending_alarm_is_masked_and_cleared_by_reading_the_hour_alarm() {
+        let mut r = Recorder::new();
+        r.regs.insert(CMD, 0x01);
+        power_off_poll(&mut r);
+        assert_eq!(r.io_writes(), [(CMD, 4, 0x05)]);
+        assert!(r.io_reads().contains(&(RTC as u64 + 0x14, 4)));
+    }
+
+    #[test]
+    fn no_alarm_pending_leaves_the_clock_alone() {
+        let mut r = Recorder::new();
+        r.regs.insert(CMD, 0x10);
+        power_off_poll(&mut r);
+        assert_eq!(r.io_writes(), []);
+    }
+}

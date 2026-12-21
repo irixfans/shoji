@@ -18,6 +18,7 @@ mod hw;
 pub use hw::Mmio;
 mod lane;
 pub use lane::Lane;
+pub mod launch;
 pub mod mapped;
 #[cfg(any(test, feature = "rec"))]
 pub mod rec;
@@ -25,6 +26,10 @@ pub mod rec;
 /// Set in a physical address, it selects Hub special space (plain uncached memory space, `0x9000...`) in place of the
 /// I/O window (`0x9200...`). Only the Bedrock's L1 UART lives there; the access must be 64 bits wide.
 pub const SPECIAL_SPACE: u64 = 1 << 63;
+
+/// Set in a physical address, it selects uncached node memory (`0x9600...`), where an Origin PROM keeps its directory and launch
+/// blocks. The access must be 64 bits wide and is a read.
+pub const UNCACHED_MEMORY: u64 = 1 << 62;
 
 /// Status inside the KX window: CU1 and KX; IE, the interrupt mask, EXL and ERL clear.
 pub const STATUS_KX_WINDOW: u32 = 0x2000_0080;
@@ -97,6 +102,9 @@ pub trait Backend: Io + mips_cpu::Cp0 + mips_cpu::Cache + mips_cpu::Tlb64 {
     fn nops(&mut self, n: u32);
 
     fn cause(&mut self) -> u32;
+    /// Calls the Origin PROM's reset-vector table entry at `0xbfc0_0000 + slot` with six 64-bit arguments, in the KX window's Status,
+    /// and gives its result.
+    fn prom_call(&mut self, slot: u32, args: [u64; 6]) -> u64;
     /// Writes FrameMask (CP0 register 21), which only the R10000 family has.
     fn set_frame_mask(&mut self, v: u32);
     fn set_count(&mut self, v: u32);

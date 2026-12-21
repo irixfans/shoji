@@ -1,0 +1,39 @@
+; Registers the SGI Express (GR2) display adapter for a family CD, run from cmdlines.txt (rundll32 setupapi,InstallHinfSection DefaultInstall 128 .\GR2\UNATTEND.INF).
+; It copies gr2.sys and gr2.dll from beside it, so the board is on the disk whichever display text mode chose; where the board is absent the miniport's start fails quietly (ErrorControl 0).
+[Version]
+Signature = "$Windows NT$"
+
+[DefaultInstall]
+CopyFiles = Gr2.Drv, Gr2.Dll
+AddReg = Gr2.Service, Gr2.Device
+
+[DestinationDirs]
+Gr2.Drv = 12
+Gr2.Dll = 11
+
+[Gr2.Drv]
+gr2.sys
+
+[Gr2.Dll]
+gr2.dll
+
+[SourceDisksNames]
+1 = "SGI Windows NT Drivers",,0
+
+[SourceDisksFiles]
+gr2.sys = 1
+gr2.dll = 1
+
+; Type 1 kernel driver, Start 1 system, ErrorControl 0 ignore, group Video, as the display INF's service is.
+[Gr2.Service]
+HKLM,"SYSTEM\CurrentControlSet\Services\gr2","Type",0x00010001,1
+HKLM,"SYSTEM\CurrentControlSet\Services\gr2","Start",0x00010001,1
+HKLM,"SYSTEM\CurrentControlSet\Services\gr2","ErrorControl",0x00010001,0
+HKLM,"SYSTEM\CurrentControlSet\Services\gr2","Group",0,"Video"
+HKLM,"SYSTEM\CurrentControlSet\Services\gr2","DisplayName",0,"SGI Express (GR2) display adapter"
+HKLM,"SYSTEM\CurrentControlSet\Services\gr2","ImagePath",0x00020000,"System32\drivers\gr2.sys"
+
+; the display driver Win32 loads for the service's first device (0x10000 is REG_MULTI_SZ, 0x10001 REG_DWORD)
+[Gr2.Device]
+HKLM,"SYSTEM\CurrentControlSet\Services\gr2\Device0","InstalledDisplayDrivers",0x00010000,"gr2"
+HKLM,"SYSTEM\CurrentControlSet\Services\gr2\Device0","VgaCompatible",0x00010001,0

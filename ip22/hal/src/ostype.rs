@@ -1,5 +1,6 @@
-//! `os_type`, the byte-order mode the next start should run (design `docs/designs/os-type.md`): one byte of the PROM's settings block, 0 for irix and 1 for nt,
-//! kept under the block's checksum so the stock PROM does not reinitialise it. The Indy keeps the block in battery RAM, the Indigo2 in the HPC3's 93CS56.
+//! `os_type`, the mode the next start should run (design `docs/designs/os-type.md`), kept as the PROM's own `OSLoader` field of the settings block: `nt` names our
+//! boot program, which flips the CPU, and anything else is irix, which SGI's PROM boots as it boots IRIX. Writes keep the block's checksum so the stock PROM does
+//! not reinitialise it. The Indy keeps the block in battery RAM, the Indigo2 in the HPC3's 93CS56.
 use crate::nvram::{self, BATTERY_RAM, LEN};
 use arcfw::status::{EINVAL, EIO, ENOMEM, ESUCCESS};
 use eeprom::HALF_CLOCK;
@@ -8,9 +9,9 @@ use mips_cpu::Cp0;
 use mmio::Io;
 
 pub const NAME: &[u8] = b"os_type";
-/// Offset in the block, the first of eight bytes (242 to 249) the IP22 kernel header marks free, inside the checksummed area. A
-/// raw use of them by a shipped binary is unchecked (chips platforms/ip22/prom-environment.md).
-pub const OFFSET: usize = 242;
+/// The `OSLoader` field: offset 52, 18 bytes (chips platforms/ip22/prom-environment.md, established). `sash` is what SGI's PROM boots for IRIX.
+const OSLOADER: usize = 52;
+const OSLOADER_LEN: usize = 18;
 
 pub fn is_name(name: &[u8]) -> bool {
     name.eq_ignore_ascii_case(NAME)
@@ -142,7 +143,7 @@ fn put_byte<B: Io + Cp0>(b: &mut B, board: Board, n: usize, v: u8) -> bool {
     }
 }
 
-fn read_block<B: Io + Cp0>(b: &mut B, board: Board) -> [u8; LEN] {
+pub(crate) fn read_block<B: Io + Cp0>(b: &mut B, board: Board) -> [u8; LEN] {
     let mut blk = [0u8; LEN];
     match board {
         Board::Indy => {
@@ -159,13 +160,23 @@ fn read_block<B: Io + Cp0>(b: &mut B, board: Board) -> [u8; LEN] {
     blk
 }
 
+fn loader(name: &[u8]) -> [u8; OSLOADER_LEN] {
+    let mut f = [0u8; OSLOADER_LEN];
+    f[..name.len()].copy_from_slice(name);
+    f
+}
+
+fn is_nt(blk: &[u8; LEN]) -> bool {
+    blk[OSLOADER..OSLOADER + OSLOADER_LEN] == loader(b"nt")
+}
+
 /// Copy the mode and a NUL into `out`. `EIO` when the block is not one the PROM accepts, which is never reinitialised from here.
 pub fn read<B: Io + Cp0>(b: &mut B, board: Board, out: &mut [u8]) -> u32 {
     let blk = read_block(b, board);
     if !nvram::is_valid(&blk) {
         return EIO;
     }
-    let v: &[u8] = if blk[OFFSET] == 1 { b"nt" } else { b"irix" };
+    let v: &[u8] = if is_nt(&blk) { b"nt" } else { b"irix" };
     let Some(room) = out.len().checked_sub(1) else { return ENOMEM };
     let n = v.len().min(room);
     out[..n].copy_from_slice(&v[..n]);
@@ -173,27 +184,75 @@ pub fn read<B: Io + Cp0>(b: &mut B, board: Board, out: &mut [u8]) -> u32 {
     if n < v.len() { ENOMEM } else { ESUCCESS }
 }
 
-/// Store `irix` or `nt` (any case) and the new checksum, the byte first so a loss of power between the two leaves a block the stock PROM reinitialises. `EINVAL` for
+/// Store `irix` or `nt` (any case): `nt` writes our program's name into `OSLoader`, `irix` puts `sash` back over it and leaves any other name alone. `EINVAL` for
 /// other text, and `EIO` for an invalid block or a store that does not keep the write; the first two leave the block as it was.
 pub fn write<B: Io + Cp0>(b: &mut B, board: Board, value: &[u8]) -> u32 {
-    let mode = if value.eq_ignore_ascii_case(b"irix") {
-        0
+    let want_nt = if value.eq_ignore_ascii_case(b"irix") {
+        false
     } else if value.eq_ignore_ascii_case(b"nt") {
-        1
+        true
     } else {
         return EINVAL;
     };
-    let mut blk = read_block(b, board);
+    let blk = read_block(b, board);
     if !nvram::is_valid(&blk) {
         return EIO;
     }
-    blk[OFFSET] = mode;
-    blk[0] = nvram::checksum(&blk);
-    if !put_byte(b, board, OFFSET, mode) || !put_byte(b, board, 0, blk[0]) {
+    if want_nt == is_nt(&blk) {
+        return ESUCCESS;
+    }
+    put_field(b, board, OSLOADER, &loader(if want_nt { b"nt" } else { b"sash" }))
+}
+
+/// Store `new` over the bytes at `at` of a valid block: the changed bytes first and the checksum last, so a loss of power between them leaves a block the stock
+/// PROM reinitialises. `EIO` for an invalid block or a store that does not keep the write.
+pub(crate) fn put_field<B: Io + Cp0>(b: &mut B, board: Board, at: usize, new: &[u8]) -> u32 {
+    let old = read_block(b, board);
+    if !nvram::is_valid(&old) {
         return EIO;
     }
+    let mut blk = old;
+    blk[at..at + new.len()].copy_from_slice(new);
+    blk[0] = nvram::checksum(&blk);
+    let changed = |i: &usize| blk[*i] != old[*i];
+    let order = (at..at + new.len()).chain(core::iter::once(0)).filter(changed);
+    for i in order.clone() {
+        if !put_byte(b, board, i, blk[i]) {
+            return EIO;
+        }
+    }
     b.sync();
-    if get(b, board, OFFSET) == mode && get(b, board, 0) == blk[0] { ESUCCESS } else { EIO }
+    if order.into_iter().all(|i| get(b, board, i) == blk[i]) { ESUCCESS } else { EIO }
+}
+
+/// `AutoLoad` is the one NT boot variable the PROM keeps a field for with the same meaning: offset 178, one byte, `Y` or `N` (chips
+/// platforms/ip22/prom-environment.md, established). The others that share a name with a field name where IRIX boots from, and stay in the NT block.
+const AUTOLOAD: usize = nvram::AUTOLOAD_OFFSET;
+
+pub fn is_autoload(name: &[u8]) -> bool {
+    name.eq_ignore_ascii_case(b"AutoLoad")
+}
+
+/// `Yes` or `No` and a NUL into `out`; `EIO` when the block is not one the PROM accepts.
+pub fn read_autoload<B: Io + Cp0>(b: &mut B, board: Board, out: &mut [u8]) -> u32 {
+    let Some(v) = nvram::autoload(&read_block(b, board)) else { return EIO };
+    let Some(room) = out.len().checked_sub(1) else { return ENOMEM };
+    let n = v.len().min(room);
+    out[..n].copy_from_slice(&v[..n]);
+    out[n] = 0;
+    if n < v.len() { ENOMEM } else { ESUCCESS }
+}
+
+/// Store `yes`, `y`, `no` or `n` (any case) as the PROM's flag. `EINVAL` for other text, `EIO` as `write` has it.
+pub fn write_autoload<B: Io + Cp0>(b: &mut B, board: Board, value: &[u8]) -> u32 {
+    let flag = if value.eq_ignore_ascii_case(b"yes") || value.eq_ignore_ascii_case(b"y") {
+        b'Y'
+    } else if value.eq_ignore_ascii_case(b"no") || value.eq_ignore_ascii_case(b"n") {
+        b'N'
+    } else {
+        return EINVAL;
+    };
+    put_field(b, board, AUTOLOAD, &[flag])
 }
 
 #[cfg(test)]
@@ -373,42 +432,62 @@ mod tests {
     }
 
     #[test]
-    fn the_byte_is_at_offset_242_of_the_block_and_the_checksum_follows_it() {
+    fn nt_is_the_loader_field_and_the_checksum_follows_it() {
         let mut b = Batt::valid();
         let before = b.blk;
         assert_eq!(write(&mut b, Board::Indy, b"nt"), ESUCCESS);
-        assert_eq!(b.blk[242], 1);
+        assert_eq!(&b.blk[52..70], b"nt\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0");
         assert!(nvram::is_valid(&b.blk), "the PROM's checksum loop disagrees");
         let changed: Vec<usize> = (0..LEN).filter(|&i| b.blk[i] != before[i]).collect();
-        assert_eq!(changed, [0, 242]);
+        assert_eq!(changed, [0, 52, 53]);
         assert_eq!(nvram::station_address(&b.blk), Some([0x08, 0x00, 0x69, 0x12, 0x34, 0x56]));
-        assert_eq!(write(&mut b, Board::Indy, b"IRIX"), ESUCCESS);
-        assert_eq!(b.blk, before, "back to the block it was");
+        assert_eq!(b.blk[242], 0, "byte 242 is not the setting any more");
     }
 
-    // The same two bytes are asserted against the PROM's reader in ip22/prom/src/ostype.rs: what `write` leaves is what the PROM's `stored` takes for nt.
     #[test]
-    fn a_block_with_the_station_address_gets_checksum_0x44_at_nt_and_0xc4_at_irix() {
+    fn irix_puts_sash_back_over_our_name_and_leaves_any_other_loader_alone() {
+        let mut b = Batt::valid();
+        assert_eq!(write(&mut b, Board::Indy, b"nt"), ESUCCESS);
+        assert_eq!(write(&mut b, Board::Indy, b"IRIX"), ESUCCESS);
+        assert_eq!(&b.blk[52..58], b"sash\0\0");
+        assert!(nvram::is_valid(&b.blk));
+        b.blk[52..58].copy_from_slice(b"isash\0");
+        b.blk[0] = nvram::checksum(&b.blk);
+        let before = b.blk;
+        b.writes.clear();
+        assert_eq!(write(&mut b, Board::Indy, b"irix"), ESUCCESS);
+        assert!(b.writes.is_empty() && b.blk == before, "a loader that is not ours is already irix");
+    }
+
+    // The same two checksums are asserted against the PROM's reader in ip22/prom/src/ostype.rs: what `write` leaves is what the PROM's `stored` takes for nt.
+    #[test]
+    fn a_block_with_the_station_address_gets_checksum_0x42_at_nt_and_0x23_after_irix() {
         let mut b = Batt::valid();
         assert_eq!(b.blk[0], 0xc4);
         assert_eq!(write(&mut b, Board::Indy, b"nt"), ESUCCESS);
-        assert_eq!((b.blk[0], b.blk[242]), (0x44, 1));
+        assert_eq!(b.blk[0], 0x42);
+        assert_eq!(write(&mut b, Board::Indy, b"irix"), ESUCCESS);
+        assert_eq!(b.blk[0], 0x23);
         let mut b = Batt::valid().on_igo();
         assert_eq!(write(&mut b, Board::Indigo2, b"nt"), ESUCCESS);
-        assert_eq!((b.igo_block()[0], b.igo_block()[242]), (0x44, 1), "the Indigo2's block is the same bytes");
+        assert_eq!((b.igo_block()[0], &b.igo_block()[52..54]), (0x42, &b"nt"[..]), "the Indigo2's block is the same bytes");
     }
 
     #[test]
-    fn the_mode_reads_back_in_any_case_and_a_byte_other_than_1_is_irix() {
+    fn the_mode_reads_back_in_any_case_and_only_a_loader_of_nt_is_nt() {
         let mut b = Batt::valid();
         assert_eq!(mode(&mut b, Board::Indy), (ESUCCESS, b"irix".to_vec()), "the default");
         assert_eq!(write(&mut b, Board::Indy, b"Nt"), ESUCCESS);
         assert_eq!(mode(&mut b, Board::Indy), (ESUCCESS, b"nt".to_vec()));
-        for x in [0u8, 2, 0xff] {
-            b.blk[OFFSET] = x;
+        for name in [&b"ntx"[..], b"sash", b"n", b""] {
+            b.blk[52..70].fill(0);
+            b.blk[52..52 + name.len()].copy_from_slice(name);
             b.blk[0] = nvram::checksum(&b.blk);
-            assert_eq!(mode(&mut b, Board::Indy), (ESUCCESS, b"irix".to_vec()), "{x:#x}");
+            assert_eq!(mode(&mut b, Board::Indy), (ESUCCESS, b"irix".to_vec()), "{name:?}");
         }
+        b.blk[242] = 1;
+        b.blk[0] = nvram::checksum(&b.blk);
+        assert_eq!(mode(&mut b, Board::Indy), (ESUCCESS, b"irix".to_vec()), "the old byte");
     }
 
     #[test]
@@ -454,7 +533,7 @@ mod tests {
     }
 
     #[test]
-    fn the_indigo2_keeps_the_byte_in_its_93cs56_and_reads_it_back() {
+    fn the_indigo2_keeps_the_loader_in_its_93cs56_and_reads_it_back() {
         let mut b = Batt::valid().on_igo();
         let before = b.igo_block();
         assert_eq!(mode(&mut b, Board::Indigo2), (ESUCCESS, b"irix".to_vec()));
@@ -462,17 +541,17 @@ mod tests {
         assert_eq!(mode(&mut b, Board::Indigo2), (ESUCCESS, b"nt".to_vec()));
         let after = b.igo_block();
         let changed: Vec<usize> = (0..LEN).filter(|&i| after[i] != before[i]).collect();
-        assert_eq!(changed, [0, 242]);
+        assert_eq!(changed, [0, 52, 53]);
         assert!(nvram::is_valid(&after));
-        assert_eq!(b.igo.written, [121, 0], "the byte's word, then the checksum's");
-        assert_eq!((b.igo.ewds, b.igo.we), (2, false), "writing is disabled again after each word");
+        assert_eq!(b.igo.written, [26, 26, 0], "the name's word a byte at a time, then the checksum's");
+        assert_eq!((b.igo.ewds, b.igo.we), (3, false), "writing is disabled again after each word");
         assert!(b.writes.is_empty(), "the battery RAM is not touched");
         assert_eq!(write(&mut b, Board::Indigo2, b"irix"), ESUCCESS);
-        assert_eq!(b.igo_block(), before);
+        assert_eq!(&b.igo_block()[52..56], b"sash");
     }
 
     #[test]
-    fn a_word_that_already_holds_the_byte_is_not_written_again() {
+    fn irix_over_a_loader_that_is_not_ours_writes_nothing() {
         let mut b = Batt::valid().on_igo();
         assert_eq!(write(&mut b, Board::Indigo2, b"irix"), ESUCCESS);
         assert!(b.igo.written.is_empty());
@@ -505,6 +584,46 @@ mod tests {
         assert_eq!(read(&mut b, Board::Indy, &mut small), ENOMEM);
         assert_eq!(small, *b"ir\0");
         assert_eq!(read(&mut b, Board::Indy, &mut []), ENOMEM);
+    }
+
+    fn autoload(b: &mut Batt, board: Board) -> (u32, Vec<u8>) {
+        let mut out = [0xaau8; 8];
+        let st = read_autoload(b, board, &mut out);
+        (st, out.iter().copied().take_while(|&c| c != 0 && c != 0xaa).collect())
+    }
+
+    #[test]
+    fn autoload_is_the_proms_one_byte_flag_and_reads_as_yes_or_no() {
+        for board in [Board::Indy, Board::Indigo2] {
+            let mut b = Batt::valid().on_igo();
+            b.blk[178] = b'Y';
+            b.blk[0] = nvram::checksum(&b.blk);
+            let mut b = b.on_igo();
+            let before = (b.blk, b.igo_block());
+            assert_eq!(autoload(&mut b, board), (ESUCCESS, b"Yes".to_vec()));
+            assert_eq!(write_autoload(&mut b, board, b"NO"), ESUCCESS);
+            assert_eq!(autoload(&mut b, board), (ESUCCESS, b"No".to_vec()));
+            let now = if board == Board::Indy { b.blk } else { b.igo_block() };
+            let was = if board == Board::Indy { before.0 } else { before.1 };
+            let changed: Vec<usize> = (0..LEN).filter(|&i| now[i] != was[i]).collect();
+            assert_eq!(changed, [0, 178], "the flag and the checksum, nothing IRIX reads");
+            assert_eq!((now[178], nvram::is_valid(&now)), (b'N', true));
+            assert_eq!(write_autoload(&mut b, board, b"yes"), ESUCCESS);
+            assert_eq!(autoload(&mut b, board), (ESUCCESS, b"Yes".to_vec()));
+        }
+    }
+
+    #[test]
+    fn autoload_refuses_other_text_and_an_invalid_block() {
+        let mut b = Batt::valid();
+        for v in [&b"maybe"[..], b"", b"1", b"noo"] {
+            assert_eq!(write_autoload(&mut b, Board::Indy, v), EINVAL, "{v:?}");
+        }
+        assert!(b.writes.is_empty());
+        b.blk[100] ^= 1;
+        assert_eq!(write_autoload(&mut b, Board::Indy, b"no"), EIO);
+        assert_eq!(autoload(&mut b, Board::Indy).0, EIO);
+        assert!(is_autoload(b"AUTOLOAD") && is_autoload(b"autoload") && !is_autoload(b"OSLOADER"));
     }
 
     #[test]

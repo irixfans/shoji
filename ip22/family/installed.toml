@@ -1,0 +1,21 @@
+# What the disk Setup makes from this directory must hold besides the built manifest's files, for tools/ntsetup/checkinstall.
+
+# inf/newptgl.inf ran from cmdlines.txt
+[[value]]
+hive = "software"
+key = "\\Microsoft\\Windows NT\\CurrentVersion\\OpenGLDrivers"
+name = "newport"
+expect = "newptgl"
+
+# the serial driver is a boot-time system driver (group Base) of its own; stock Serial keeps the start Setup gave it
+[[service]]
+name = "sccser"
+start = 1
+type = 1
+
+# inf/poweroff.inf ran from cmdlines.txt
+[[value]]
+hive = "software"
+key = "\\Microsoft\\Windows NT\\CurrentVersion\\Winlogon"
+name = "PowerdownAfterShutdown"
+expect = "1"

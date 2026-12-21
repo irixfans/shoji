@@ -20,6 +20,31 @@ pub fn block_address(p: u32) -> bool {
 }
 pub const STARTED_AND_FINISHED: u32 = 0x3;
 
+/// The SPB's signature word, "ARCS" in little-endian memory. A big-endian firmware's SPB reads differently and is not ours to call.
+pub const SPB_SIGNATURE: u32 = 0x5343_5241;
+/// Firmware-vector slots (4 bytes each, ARC's order) for Restart and Reboot.
+pub const FW_RESTART: u32 = 5;
+pub const FW_REBOOT: u32 = 6;
+
+/// The code address in a firmware-vector slot of the little-endian SPB, or `None` when the SPB is not ours, the vector is too
+/// short or the slot is not a KSEG0 or KSEG1 address.
+pub fn firmware_entry(mut load: impl FnMut(u32) -> u32, slot: u32) -> Option<u32> {
+    if load(SPB_KSEG0) != SPB_SIGNATURE {
+        return None;
+    }
+    let (len, vector) = (load(SPB_KSEG0 + 0x1c), load(SPB_KSEG0 + 0x20));
+    if !block_address(vector) || len < 4 * (slot + 1) {
+        return None;
+    }
+    let entry = load(vector + 4 * slot);
+    ((0x8000_0000..0xc000_0000).contains(&entry) && entry % 4 == 0).then_some(entry)
+}
+
+/// The vector words that hold the Restart and Reboot entries, as (address, value) for a vector at `vector`.
+pub fn exit_slots(vector: u32, restart: u32, reboot: u32) -> [(u32, u32); 2] {
+    [(vector + 4 * FW_RESTART, restart), (vector + 4 * FW_REBOOT, reboot)]
+}
+
 /// Processor positions a node has: two interfaces, slots A and B.
 pub const POSITIONS: usize = 4;
 
@@ -180,6 +205,46 @@ mod tests {
     fn more_processors_than_a_node_has_positions_are_not_invented() {
         assert_eq!(fitted([IN; POSITIONS]), POSITIONS as u32);
         assert!(MAX_CPUS >= POSITIONS);
+    }
+
+    fn spb(sig: u32, len: u32, vec: u32, entries: &[(u32, u32)]) -> impl FnMut(u32) -> u32 + '_ {
+        move |a| match a {
+            SPB_KSEG0 => sig,
+            x if x == SPB_KSEG0 + 0x1c => len,
+            x if x == SPB_KSEG0 + 0x20 => vec,
+            x => entries.iter().find(|e| e.0 == x).map_or(0, |e| e.1),
+        }
+    }
+
+    #[test]
+    fn restart_and_reboot_entries_come_from_their_vector_slots() {
+        let v = [(0xa000_1800 + 4 * 5, 0x8002_0100), (0xa000_1800 + 4 * 6, 0x8002_0200)];
+        assert_eq!(firmware_entry(spb(SPB_SIGNATURE, 0x8c, 0xa000_1800, &v), FW_RESTART), Some(0x8002_0100));
+        assert_eq!(firmware_entry(spb(SPB_SIGNATURE, 0x8c, 0xa000_1800, &v), FW_REBOOT), Some(0x8002_0200));
+    }
+
+    #[test]
+    fn exit_entries_are_written_where_the_hal_looks_for_them() {
+        let slots = exit_slots(0xa000_1800, 0x8041_1000, 0x8041_1010);
+        let load = |a: u32| match a {
+            SPB_KSEG0 => SPB_SIGNATURE,
+            x if x == SPB_KSEG0 + 0x1c => 0x8c,
+            x if x == SPB_KSEG0 + 0x20 => 0xa000_1800,
+            x => slots.iter().find(|s| s.0 == x).map_or(0, |s| s.1),
+        };
+        assert_eq!(firmware_entry(load, FW_RESTART), Some(0x8041_1000));
+        assert_eq!(firmware_entry(load, FW_REBOOT), Some(0x8041_1010));
+    }
+
+    #[test]
+    fn a_vector_that_is_not_ours_is_not_called() {
+        let v = [(0xa000_1800 + 4 * 5, 0x8002_0100)];
+        // SGI's big-endian SPB reads as this word to a little-endian processor
+        assert_eq!(firmware_entry(spb(0x4152_4353, 0x8c, 0xa000_1800, &v), FW_RESTART), None);
+        assert_eq!(firmware_entry(spb(SPB_SIGNATURE, 0x14, 0xa000_1800, &v), FW_RESTART), None, "slot past the vector");
+        assert_eq!(firmware_entry(spb(SPB_SIGNATURE, 0x8c, 0, &v), FW_RESTART), None);
+        assert_eq!(firmware_entry(spb(SPB_SIGNATURE, 0x8c, 0xa000_1800, &[]), FW_RESTART), None, "empty slot");
+        assert_eq!(firmware_entry(spb(SPB_SIGNATURE, 0x8c, 0xa000_1800, &[(0xa000_1814, 0x1000)]), FW_RESTART), None, "not a KSEG0/1 code address");
     }
 
     #[test]

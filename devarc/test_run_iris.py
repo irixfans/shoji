@@ -94,6 +94,18 @@ class Config(unittest.TestCase):
 
 
 class Argv(unittest.TestCase):
+    def test_the_machines_settings_files_are_kept_for_the_next_run_to_start_from(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            run, out = pathlib.Path(d, "run"), pathlib.Path(d, "out")
+            run.mkdir()
+            (run / "nvram.bin").write_bytes(b"ram")
+            run_iris.keep_state(str(run), str(out))
+            self.assertEqual(sorted(p.name for p in out.iterdir()), ["nvram.bin"])
+            (run / "nveeprom.bin").write_bytes(b"eep")
+            run_iris.keep_state(str(run), str(out))
+            self.assertEqual((out / "nveeprom.bin").read_bytes(), b"eep")
+
     def test_the_default_run_names_no_processor_and_pins_no_clock(self):
         a = run_iris.iris_argv("/i/iris", "/w/c.toml", {}, 18001)
         self.assertEqual(a, ["/i/iris", "--config", "/w/c.toml", "--machine", "indy_ip24", "--monitor-port", "18001"])

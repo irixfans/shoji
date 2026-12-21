@@ -24,6 +24,7 @@ pub mod ramdisk;
 pub mod restart;
 pub mod stage;
 pub mod tree;
+pub mod vectors;
 
 #[cfg(all(target_arch = "mips", feature = "fw"))]
 pub mod fw;

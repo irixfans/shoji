@@ -82,6 +82,19 @@ impl Cpus {
         (0..self.n).find(|&c| self.at[c as usize] == Place { nasid, slice })
     }
 
+    /// The nodes that have a processor, each once, and how many.
+    pub fn nodes(&self) -> ([u8; MAX_CPUS as usize], usize) {
+        let mut out = [0u8; MAX_CPUS as usize];
+        let mut n = 0;
+        for place in &self.at[..self.n as usize] {
+            if !out[..n].contains(&place.nasid) {
+                out[n] = place.nasid;
+                n += 1;
+            }
+        }
+        (out, n)
+    }
+
     /// The processors of node `nasid`: consecutive numbers, the slice number being the offset in the range.
     pub fn node(&self, nasid: u8) -> Range<usize> {
         let mut on = (0..self.n).filter(|&c| self.at[c as usize].nasid == nasid);
@@ -125,6 +138,14 @@ mod tests {
         let t = Cpus::from_ids(&[0, 1, 2, 3, 4], 2);
         assert_eq!((t.cpu_at(0, 1), t.cpu_at(1, 0), t.cpu_at(2, 0), t.cpu_at(2, 1)), (Some(1), Some(2), Some(4), None));
         assert_eq!((t.node(0), t.node(1), t.node(2), t.node(3)), (0..2, 2..4, 4..5, 0..0));
+    }
+
+    #[test]
+    fn a_node_is_listed_once_however_many_processors_it_has() {
+        let (nodes, n) = Cpus::from_ids(&[0, 1, 2, 3, 4], 2).nodes();
+        assert_eq!(&nodes[..n], [0, 1, 2]);
+        let (nodes, n) = Cpus::boot().nodes();
+        assert_eq!(&nodes[..n], [0]);
     }
 
     #[test]

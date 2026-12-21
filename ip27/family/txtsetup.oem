@@ -1,0 +1,33 @@
+; OEM disk for text-mode Setup on the IP27 family: every display board the family can have. The HAL comes from the CD's TXTSETUP.SIF, which Setup matches on the firmware's identifier.
+[Disks]
+d1 = "SGI Windows NT Drivers", \origint.tag, \
+
+[Display]
+MGRAS = "SGI IMPACT display adapter"
+RAD4 = "PsiTech RAD4 display adapter"
+KONA = "SGI InfiniteReality display adapter"
+
+[Files.display.MGRAS]
+driver = d1, mgras.sys, mgras
+dll = d1, mgras.dll
+
+[Files.display.RAD4]
+driver = d1, rad4.sys, rad4
+dll = d1, rad4disp.dll
+
+[Files.display.KONA]
+driver = d1, kona.sys, kona
+dll = d1, kona.dll
+
+; text mode makes no Device0 key, and without it Win32 stops at DISPLAY_DRIVER.DLL
+[Config.MGRAS]
+value = "Device0", InstalledDisplayDrivers, REG_MULTI_SZ, "mgras"
+value = "Device0", VgaCompatible, REG_DWORD, 0
+
+[Config.RAD4]
+value = "Device0", InstalledDisplayDrivers, REG_MULTI_SZ, "rad4disp"
+value = "Device0", VgaCompatible, REG_DWORD, 0
+
+[Config.KONA]
+value = "Device0", InstalledDisplayDrivers, REG_MULTI_SZ, "kona"
+value = "Device0", VgaCompatible, REG_DWORD, 0

@@ -34,6 +34,14 @@ pub const RESTORE: [u32; 1] = [MD_MEMORY_CONFIG];
 
 /// ARC memory type the saved ranges carry for usable RAM (ARC 1.2 `MemoryFree`).
 pub const MEMORY_FREE: u8 = 7;
+/// The type of the range the little-endian PROM's hand-over records for its own low memory, which it keeps using (ARC
+/// `MemoryFirmwarePermanent`). The chain loader records none: after its reset nothing of the PROM runs.
+pub const FIRMWARE_PERMANENT: u8 = 6;
+
+/// The PROM's low memory as (first page, end page), when the record says the PROM still runs.
+pub fn prom_pages(r: &crate::saved::Record) -> Option<(u32, u32)> {
+    r.ranges().find(|x| x.kind == FIRMWARE_PERMANENT).map(|x| (x.first_page, x.first_page + x.pages))
+}
 
 /// Bank size in bytes for a 3-bit code: 4 MiB shifted left by the code; code 0 is empty.
 pub const fn bank_bytes(code: u64) -> u64 {
@@ -71,9 +79,26 @@ mod tests {
     }
 
     #[test]
+    fn only_a_record_with_the_proms_range_keeps_the_proms_pages() {
+        use crate::saved::{Board, Header, Range, Record, Writer};
+        let record = |kept: bool| {
+            let mut buf = [0u8; crate::saved::MAX];
+            let mut w = Writer::new(&mut buf, Board::Ip27, Header::default());
+            w.range(Range { kind: MEMORY_FREE, first_page: 0, pages: 0x8000 }).unwrap();
+            if kept {
+                w.range(Range { kind: FIRMWARE_PERMANENT, first_page: 2, pages: 0x17 }).unwrap();
+            }
+            w.finish();
+            prom_pages(&Record::parse(&buf).unwrap())
+        };
+        assert_eq!(record(true), Some((2, 0x19)));
+        assert_eq!(record(false), None, "the chain loader's record: nothing of the PROM runs");
+    }
+
+    #[test]
     fn the_staging_area_clears_the_layers_data_and_stack() {
-        // devarc's data runs from 0x2000 to 0x50000 and its stack to 0x60000
-        assert!(STAGING_PHYS > 0x60000);
+        // devarc's Origin data runs from 0x82000 to 0xd0000 and its stack to 0xe0000 (link-origin-chain.ld)
+        assert!(STAGING_PHYS > 0xe0000);
         assert_eq!(STAGING_PAGES, (0x410, 0x450));
         assert!(LAYER_PHYS & 0xfff == 0);
     }

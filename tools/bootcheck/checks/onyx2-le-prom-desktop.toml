@@ -19,6 +19,10 @@ re = 'board Origin 2000 \(IP27\)'
 [[marker]]
 re = 'InfiniteReality at widget 15: revision [0-9]+, lane rule [A-Za-z0-9]+, SYS_END (true|false), [0-9]+ map RAM entries'
 
+# the layer gives the little-endian PROM its exception vectors back, with BEV on, before NT's loader starts
+[[marker]]
+re = 'vectors: the PROM.s words back, BEV on'
+
 [[marker]]
 re = 'OrigiNT HAL \(IP27\): Hub 0x1c10106d, Bridge 0x4c00206d at widget 8, nasid 0, cpu A, Count [0-9]+ Hz'
 

@@ -1,11 +1,14 @@
-//! The Indy's os_type check, for both halves of the one-image flash (docs/designs/os-type.md): the logic comes first, for host tests, the board after `---- the board`.
-//! The big-endian half runs it from the hook in `ip22/prom/hook`, the little-endian half from `le.rs`. The Indy keeps the table in battery RAM, the Indigo2
-//! in the HPC3's 93CS56 (`Settings`); the byte order is in the CPU board's EEROM on the MC on both.
+//! The Indy's os_type check (docs/designs/os-type.md): the logic comes first, for host tests, the board after `---- the board`. SGI's half runs no check: it boots
+//! the program `OSLoader` names, and `nt` there is our program that flips the CPU. The little-endian half runs this from `le.rs` and flips back when `OSLoader`
+//! names anything else. The Indy keeps the table in battery RAM, the Indigo2 in the HPC3's 93CS56 (`Settings`); the byte order is in the CPU board's EEROM on the MC on both.
 #![allow(dead_code)]
 
-/// The os_type byte in the 256-byte settings table: `0` is irix, `1` is nt, anything else reads as irix. The table lists
-/// bytes 242 to 249 as free (chips platforms/ip22/prom-environment.md, observed); whether IRIX uses them is unknown.
-pub const OS_TYPE_AT: u32 = 242;
+/// The `OSLoader` field of the 256-byte settings table (offset 52, 18 bytes, chips platforms/ip22/prom-environment.md, established): SGI's PROM boots
+/// the program it names from the volume header, `sash` for IRIX. `nt` is our boot program, any other name reads as irix.
+pub const OSLOADER_AT: u32 = 52;
+pub const OSLOADER_LEN: u32 = 18;
+pub const NT_LOADER: &[u8] = b"nt";
+pub const IRIX_LOADER: &[u8] = b"sash";
 const TABLE_LEN: u32 = 256;
 /// Byte 0 is the checksum and byte 1 the layout revision, of which the stock validity check (`0x116e8`) compares the low six bits with 8.
 const REV_AT: u32 = 1;
@@ -20,10 +23,10 @@ pub enum OsType {
 }
 
 impl OsType {
-    pub const fn byte(self) -> u8 {
+    pub const fn loader(self) -> &'static [u8] {
         match self {
-            OsType::Irix => 0,
-            OsType::Nt => 1,
+            OsType::Irix => IRIX_LOADER,
+            OsType::Nt => NT_LOADER,
         }
     }
 }
@@ -44,9 +47,14 @@ pub fn table_valid<P: Platform>(p: &mut P) -> bool {
     p.nvram(REV_AT) & REV_MASK == REV && p.nvram(0) == checksum(p)
 }
 
+/// Whether `OSLoader` holds exactly `name`, NUL-filled as the PROM writes a field.
+fn loader_is<P: Platform>(p: &mut P, name: &[u8]) -> bool {
+    (0..OSLOADER_LEN).all(|i| p.nvram(OSLOADER_AT + i) == name.get(i as usize).copied().unwrap_or(0))
+}
+
 /// What the table asks for; a table the stock PROM would reinitialise reads as irix.
 pub fn stored<P: Platform>(p: &mut P) -> OsType {
-    if table_valid(p) && p.nvram(OS_TYPE_AT) == OsType::Nt.byte() { OsType::Nt } else { OsType::Irix }
+    if table_valid(p) && loader_is(p, NT_LOADER) { OsType::Nt } else { OsType::Irix }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -59,15 +67,23 @@ pub enum Error {
     Timeout,
 }
 
-/// Stores the choice: the byte, then the checksum, so a loss of power between them leaves a table the stock PROM reinitialises to irix.
+/// Stores the choice in `OSLoader`: nt writes our program's name, irix puts `sash` back only over our name. The changed bytes go first and the checksum last, so
+/// a loss of power between them leaves a table the stock PROM reinitialises to irix.
 pub fn store<P: Platform>(p: &mut P, os: OsType) -> Result<(), Error> {
     if !table_valid(p) {
         return Err(Error::Table);
     }
-    p.nvram_write(OS_TYPE_AT, os.byte())?;
-    let sum = checksum(p);
-    p.nvram_write(0, sum)?;
-    if p.nvram(OS_TYPE_AT) == os.byte() && table_valid(p) { Ok(()) } else { Err(Error::Verify) }
+    if stored(p) != os {
+        for i in 0..OSLOADER_LEN {
+            let want = os.loader().get(i as usize).copied().unwrap_or(0);
+            if p.nvram(OSLOADER_AT + i) != want {
+                p.nvram_write(OSLOADER_AT + i, want)?;
+            }
+        }
+        let sum = checksum(p);
+        p.nvram_write(0, sum)?;
+    }
+    if stored(p) == os && table_valid(p) { Ok(()) } else { Err(Error::Verify) }
 }
 
 // A 93CS56 on a register of the MC (the CPU board's EEROM, read through `0xbfa00034` by a big-endian CPU) or of the HPC3 (the Indigo2's settings, `0xbfbb0008`): the
@@ -656,7 +672,7 @@ mod tests {
                 *b = (i as u8).wrapping_mul(31) ^ 0x3c;
             }
             table[1] = 8;
-            table[OS_TYPE_AT as usize..250].fill(0);
+            table[52..70].fill(0);
             table[0] = sum_of(&table);
             Board { table, log: Vec::new(), chip: Chip::new(), reg: 0, eerom_ops: 0, big: true, restarts: 0, last_little: None, said: Vec::new(), stuck: false, hpc: None }
         }
@@ -677,8 +693,11 @@ mod tests {
             }
             t
         }
+        /// The table's `OSLoader`: 0 `sash`, 1 `nt`, 2 a name that only starts with `nt`.
         fn want(&mut self, os: u8) {
-            self.table[OS_TYPE_AT as usize] = os;
+            let name: &[u8] = [&b"sash"[..], b"nt", b"ntx"][os as usize];
+            self.table[52..70].fill(0);
+            self.table[52..52 + name.len()].copy_from_slice(name);
             self.table[0] = sum_of(&self.table);
         }
     }
@@ -758,32 +777,46 @@ mod tests {
         assert_eq!(stored(&mut b), OsType::Nt, "only the low six bits of the revision count");
     }
 
-    // The HAL's tests (ip22/hal/src/ostype.rs) assert the same bytes for what its `write` leaves: revision 8, the station address, checksum 0xc4 at irix and 0x44 at nt.
+    // The HAL's tests (ip22/hal/src/ostype.rs) assert the same bytes for what its `write` leaves: revision 8, the station address, checksum 0x23 with `OSLoader` sash and 0x42 with nt.
     #[test]
     fn the_block_the_hal_writes_for_nt_is_one_the_prom_takes_for_nt() {
         let mut b = Board::new();
         b.table = [0; 256];
         b.table[1] = 8;
         b.table[250..].copy_from_slice(&[0x08, 0x00, 0x69, 0x12, 0x34, 0x56]);
-        b.table[0] = 0xc4;
+        b.table[52..56].copy_from_slice(b"sash");
+        b.table[0] = 0x23;
         assert_eq!(stored(&mut b), OsType::Irix);
         assert!(table_valid(&mut b));
-        b.table[OS_TYPE_AT as usize] = 1;
-        b.table[0] = 0x44;
+        b.table[52..56].copy_from_slice(b"nt\0\0");
+        b.table[0] = 0x42;
         assert_eq!(stored(&mut b), OsType::Nt);
     }
 
     #[test]
-    fn store_writes_the_byte_then_the_checksum_and_nothing_else() {
+    fn only_osloader_nt_by_itself_is_nt_and_the_old_byte_is_ignored() {
+        let mut b = Board::new();
+        b.want(2);
+        assert_eq!(stored(&mut b), OsType::Irix, "a name that only starts with nt");
+        b.want(0);
+        b.table[242] = 1;
+        b.table[0] = sum_of(&b.table);
+        assert_eq!(stored(&mut b), OsType::Irix, "byte 242 is not the setting any more");
+    }
+
+    #[test]
+    fn store_writes_the_loader_name_then_the_checksum_and_nothing_else() {
         let mut b = Board::new();
         let before = b.table;
         store(&mut b, OsType::Nt).unwrap();
-        assert_eq!(b.log.iter().map(|w| w.0).collect::<Vec<_>>(), [OS_TYPE_AT, 0], "checksum last");
+        assert_eq!(b.log.iter().map(|w| w.0).collect::<Vec<_>>(), [52, 53, 0], "checksum last");
         assert_eq!(stored(&mut b), OsType::Nt);
         let changed: Vec<usize> = (0..256).filter(|&i| b.table[i] != before[i]).collect();
-        assert_eq!(changed, [0, OS_TYPE_AT as usize]);
+        assert_eq!(changed, [0, 52, 53]);
         store(&mut b, OsType::Irix).unwrap();
-        assert_eq!(b.table, before);
+        assert_eq!(&b.table[52..70], b"sash\0\0\0\0\0\0\0\0\0\0\0\0\0\0");
+        assert_eq!(stored(&mut b), OsType::Irix);
+        assert!(table_valid(&mut b));
     }
 
     #[test]
@@ -979,19 +1012,19 @@ mod tests {
     }
 
     #[test]
-    fn the_indigo2s_store_writes_the_byte_then_the_checksum_and_changes_nothing_else() {
+    fn the_indigo2s_store_writes_the_loader_word_then_the_checksum_and_changes_nothing_else() {
         let mut b = Board::new().on_hpc();
         let before = b.settings_table();
         store(&mut b, OsType::Nt).unwrap();
         let h = b.hpc.as_ref().unwrap();
-        assert_eq!(h.chip.written, [OS_TYPE_AT as usize / 2, 0], "the byte's word, then the checksum's");
-        assert_eq!((h.chip.ewds, h.chip.we), (2, false), "writing is disabled again after each word");
+        assert_eq!(h.chip.written, [26, 26, 0], "the name's word once a byte, then the checksum's");
+        assert_eq!((h.chip.ewds, h.chip.we), (3, false), "writing is disabled again after each word");
         let after = b.settings_table();
         let changed: Vec<usize> = (0..256).filter(|&i| after[i] != before[i]).collect();
-        assert_eq!(changed, [0, OS_TYPE_AT as usize]);
+        assert_eq!(changed, [0, 52, 53]);
         assert_eq!(stored(&mut b), OsType::Nt);
         store(&mut b, OsType::Irix).unwrap();
-        assert_eq!(b.settings_table(), before);
+        assert_eq!(&b.settings_table()[52..56], b"sash");
     }
 
     #[test]

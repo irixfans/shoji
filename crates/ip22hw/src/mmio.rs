@@ -123,6 +123,9 @@ impl Hw for Mmio {
     fn config(&mut self) -> u32 {
         unsafe { ip22hw_mfc0_config() }
     }
+    fn ram_load32(&mut self, addr: u32) -> u32 {
+        unsafe { read_volatile(addr as *const u32) }
+    }
     fn tlb_write_indexed(&mut self, index: u32, hi: u32, lo0: u32, lo1: u32) {
         unsafe { ip22hw_tlbwi(index, hi, lo0, lo1) }
     }

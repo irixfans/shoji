@@ -658,29 +658,6 @@ class Committed(unittest.TestCase):
         words = struct.unpack_from(order + "%dI" % ((nxt - a) // 4), text, a - base)
         self.assertEqual([hex(w) for w in words if w >> 26 == 0x2F], [])
 
-    def test_ip35_le_handover_carries_on_after_starting_a_processor(self):
-        """0x4854 returns through the address its caller passed, so a Rust body the compiler sees ends in a no-return jump; the hand-over's
-        call to it was then its last instruction, and the master ran on into the next function once the first processor started."""
-        le_path = os.environ.get("IP35PROM_LE_FREE_ELF")
-        if not le_path:
-            self.skipTest("IP35PROM_LE_FREE_ELF not set")
-        order, code, _, syms = datamap.elf_image(Path(le_path).read_bytes())
-        if "rb_nt_handover" not in syms:
-            self.skipTest("built without nt-handover")
-        target = syms["rb_fn_04854"]
-        # the call sits in the hand-over or in a function it was split into (Board::launch once it grew a wait loop)
-        starts = sorted(set(syms.values()))
-        calls = []
-        for base, text in code:
-            for i, w in enumerate(struct.unpack_from(order + "%dI" % (len(text) // 4), text)):
-                pc = base + 4 * i
-                if w >> 26 == 3 and (pc & ~0xFFFFFFF | (w & 0x3FFFFFF) << 2) == target:
-                    start = max(x for x in starts if x <= pc)
-                    if any("handover" in n for n, v in syms.items() if v == start):
-                        calls.append((pc, min(x for x in starts if x > pc)))
-        self.assertTrue(calls)
-        self.assertEqual([hex(pc) for pc, end in calls if pc + 8 >= end], [])
-
     def test_ip35_le_keeps_no_frame_where_the_reset_path_runs_with_sp_zero(self):
         """A reset-vector processor has `$sp` zero until 0x5010 or 0x518c sets it. Every function it reaches before that is frameless in SGI's
         build; out-of-line byte-order helpers gave six of them a frame, and the first `sd $ra,-8($sp)` of wait_scratch1_idle faulted."""

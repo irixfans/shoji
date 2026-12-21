@@ -19,7 +19,7 @@ for v in $variants; do
     . "$repo/tools/bootcheck/o2prom-image.sh"
     case $v in
       dual-ship) PROM_DUAL=1 PROM_VARIANT=ship o2prom_image ;;
-      dual-irix) PROM_DUAL=1 PROM_VARIANT=ship PROM_OS_TYPE=irix PROM_AUTOLOAD=No PROM_BOOT_ENV=irix o2prom_image ;;
+      dual-irix) PROM_DUAL=1 PROM_VARIANT=ship PROM_OS_TYPE=irix PROM_AUTOLOAD=No o2prom_image ;;
       dual-proof) PROM_DUAL=1 PROM_VARIANT=proof o2prom_image ;;
       le-ship) PROM_VARIANT=ship o2prom_image ;;
       *) echo "image-variants: unknown variant $v" >&2; exit 2 ;;

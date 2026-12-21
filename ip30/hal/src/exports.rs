@@ -926,16 +926,38 @@ unsafe fn cstr<'a>(p: *const u8) -> &'a [u8] {
     core::slice::from_raw_parts(p, n)
 }
 
+/// Calls an ARC vector entry of the little-endian firmware layer.
+fn enter_firmware(entry: u32) {
+    unsafe { core::mem::transmute::<usize, unsafe extern "C" fn()>(entry as usize)() }
+}
+
 #[no_mangle]
 pub unsafe extern "C" fn HalReturnToFirmware(routine: u32) -> ! {
     let mut b = Mmio;
-    match reset::action(routine) {
-        reset::Action::Restart => reset::cold_reset(&mut b, &geometry()),
-        reset::Action::Halt => {
-            if let Some(u) = (*(&raw mut STATE)).as_ref().and_then(|s| s.uart) {
+    let action = reset::action(routine);
+    match action {
+        reset::Action::Reboot | reset::Action::Restart => {
+            if !reset::through_arcs(&mut b, &geometry(), action, enter_firmware) {
+                reset::cold_reset(&mut b, &geometry());
+            }
+        }
+        reset::Action::PowerOff | reset::Action::Halt => {
+            let uart = (*(&raw mut STATE)).as_ref().and_then(|s| s.uart);
+            if let Some(u) = uart {
                 console::put_str(&mut b, u, reset::SAFE_TO_TURN_OFF);
             }
             b.set_status(0);
+            if let (reset::Action::PowerOff, Some(u)) = (action, uart) {
+                let bar0 = u - ioc3::UART_A;
+                ds1687::power_off(&mut b, bar0);
+                // IRIX waits 10 seconds between passes
+                loop {
+                    for _ in 0..1000 {
+                        clock::stall(&mut b, pcr().StallScaleFactor, 10_000);
+                    }
+                    ds1687::power_off_pass(&mut b, bar0);
+                }
+            }
         }
     }
     loop {}

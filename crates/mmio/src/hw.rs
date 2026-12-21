@@ -13,6 +13,8 @@ extern "C" {
     fn mmio_io_wr64(lo: u32, hi: u32, vlo: u32, vhi: u32);
     fn mmio_sp_rd64(lo: u32, hi: u32) -> u64;
     fn mmio_sp_wr64(lo: u32, hi: u32, vlo: u32, vhi: u32);
+    fn mmio_mem_rd64(lo: u32, hi: u32) -> u64;
+    fn mmio_prom_call(args: *const u64, slot: u32) -> u64;
     fn mmio_ram_sd(addr: u32, lo: u32, hi: u32);
     fn mmio_ram_lw(addr: u32) -> u32;
     fn mmio_sync();
@@ -47,6 +49,10 @@ impl Io for Mmio {
         if pa & crate::SPECIAL_SPACE != 0 {
             assert!(bytes == 8, "Hub special space takes 64-bit accesses");
             return unsafe { mmio_sp_rd64(lo, hi & 0x7fff_ffff) };
+        }
+        if pa & crate::UNCACHED_MEMORY != 0 {
+            assert!(bytes == 8, "uncached node memory takes 64-bit reads");
+            return unsafe { mmio_mem_rd64(lo, hi & 0x3fff_ffff) };
         }
         unsafe {
             match bytes {
@@ -91,6 +97,9 @@ impl Backend for Mmio {
     }
     fn cause(&mut self) -> u32 {
         unsafe { mmio_mfc0_cause() }
+    }
+    fn prom_call(&mut self, slot: u32, args: [u64; 6]) -> u64 {
+        unsafe { mmio_prom_call(args.as_ptr(), slot) }
     }
     fn set_count(&mut self, v: u32) {
         unsafe { mmio_mtc0_count(v) }

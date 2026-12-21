@@ -1,0 +1,34 @@
+; OEM set for text-mode Setup on the IP35 family: the ISP12160 miniport and every display board the family can have. The HAL comes from the CD's TXTSETUP.SIF, which Setup matches on the firmware's identifier.
+[Disks]
+d1 = "SGI Windows NT Drivers", \sindows.tag, \
+
+[Defaults]
+scsi = QL12160
+
+[scsi]
+QL12160 = "SGI ISP12160 SCSI Controller", ql12160
+
+[Files.scsi.QL12160]
+driver = d1, ql12160.sys, ql12160
+
+[Display]
+ODSY = "SGI VPro display adapter"
+KONA = "SGI InfiniteReality display adapter"
+
+[Files.display.ODSY]
+driver = d1, odsy.sys, odsy
+dll = d1, odsy.dll
+
+[Files.display.KONA]
+driver = d1, kona.sys, kona
+dll = d1, kona.dll
+
+; text mode makes no Device0 key, and without it Win32 stops at DISPLAY_DRIVER.DLL
+[Config.ODSY]
+value = "Device0", InstalledDisplayDrivers, REG_MULTI_SZ, "odsy"
+value = "Device0", VgaCompatible, REG_DWORD, 0
+value = "Device0", NodeRequired, REG_DWORD, 1
+
+[Config.KONA]
+value = "Device0", InstalledDisplayDrivers, REG_MULTI_SZ, "kona"
+value = "Device0", VgaCompatible, REG_DWORD, 0

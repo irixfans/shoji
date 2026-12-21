@@ -100,6 +100,20 @@ pub const II_WIDGET_ID: u64 = II;
 /// Network interface port reset: bit 2 is a local reset of the node (hubni_next.h).
 pub const NI_PORT_RESET: u64 = NI + 0x08;
 pub const PORT_RESET_LOCAL: u64 = 0x4;
+/// Warm reset (bit 1) plus local reset (bit 2): the value IRIX's restart routine and the PROM's `reset` command store (established).
+pub const PORT_RESET_WARM_LOCAL: u64 = 0x6;
+/// The reset enable the same two paths store first (established).
+pub const NI_RESET_ENABLE: u64 = NI + 0x10;
+pub const RESET_ENABLE: u64 = 1;
+
+/// The word IRIX's restart leaves in a node's local block for the PROM to read after the reset (offset `+0x8010`, by node alias;
+/// established, chips `platforms/ip35/restart-halt-and-power-off.md`). The PROM reads bit 8 as "skip diagnostics" only.
+pub const fn restart_word(nasid: u8) -> u64 {
+    ((nasid as u64) << NASID_SHIFT) | NODE_NAMED + (LB - NODE) + 0x8010
+}
+pub const RESTART_WORD_RESTART: u64 = 0x0ead_0030;
+pub const RESTART_WORD_REBOOT: u64 = 0x0ead_0040;
+pub const RESTART_WORD_SKIP_DIAGS: u64 = 0x100;
 
 /// Small window of widget `w`: 16 MiB at `w << 24`.
 pub const fn widget_base(w: u8) -> u64 {

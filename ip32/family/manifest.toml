@@ -1,0 +1,106 @@
+# What the OEM tree for this answer file holds (tools/ntsetup/mkoem). build:NAME is a binary given to mkoem with --build.
+
+[[file]]
+dest = "MIPS/WINNT.SIF"
+source = "winnt.sif"
+
+[[file]]
+dest = "$OEM$/TEXTMODE/TXTSETUP.OEM"
+source = "txtsetup.oem"
+
+[[file]]
+dest = "$OEM$/TEXTMODE/WINDO2.DLL"
+source = "build:hal"
+
+[[file]]
+dest = "$OEM$/TEXTMODE/CRIME.SYS"
+source = "build:crime.sys"
+
+[[file]]
+dest = "$OEM$/TEXTMODE/CRIME.DLL"
+source = "build:crime.dll"
+
+# A CD for a blank disk has no [Unattended] winnt.sif, so TXTSETUP.SIF names the HAL (the firmware's system identifier picks it) and the stock storage
+# driver (the firmware's controller identifier picks it). The unattended route's txtsetup.oem entries above are unused there.
+[[hal]]
+name = "sgi_ip32"
+file = "windo2.dll"
+source = "build:hal"
+identifier = "SGI-IP32"
+description = "SGI O2 (IP32)"
+
+[[scsimap]]
+name = "aic78xx"
+identifier = "AIC78XX"
+
+# The GBE under its own identifier, which the stage's display node reports. The loader runs crime.sys from here, and the
+# OEM display entry in txtsetup.oem still writes Device0 for the installed system: whether a TXTSETUP.SIF entry can is untried.
+[[driver]]
+name = "crime"
+class = "display"
+sys = "build:crime.sys"
+dll = "build:crime.dll"
+routes = ["text"]
+type = 1
+start = 1
+group = "Video"
+identifier = "SGI-CRIME"
+description = "SGI CRIME display adapter"
+
+# The PS/2 keyboard and mouse on MACE. Text mode gives the service the pointer entry's group, and inf/kbdport.inf sets Keyboard Port.
+[[driver]]
+name = "macekbd"
+class = "keyboard"
+sys = "build:macekbd.sys"
+routes = ["text"]
+type = 1
+start = 1
+group = "Keyboard Port"
+identifier = "SGI-MACE-KEYB"
+description = "SGI MACE keyboard"
+pointer_identifier = "SGI-MACEM"
+pointer_key = "maceptr"
+pointer_description = "SGI MACE pointer"
+
+[[file]]
+dest = "$OEM$/CMDLINES.TXT"
+source = "cmdlines.txt"
+
+[[file]]
+dest = "$OEM$/KBDPORT.INF"
+source = "inf/kbdport.inf"
+
+# The OpenGL ICD for crime. Setup copies $OEM$\$$ over the system root, and the INF registers the ICD by the display driver's name.
+[[file]]
+dest = "$OEM$/$$/SYSTEM32/CRIMEGL.DLL"
+source = "build:crimegl.dll"
+installed = ["D:/WINNT/system32/crimegl.dll"]
+
+[[file]]
+dest = "$OEM$/OPENGL.INF"
+source = "inf/opengl.inf"
+
+# Winlogon's PowerdownAfterShutdown: NT 4.0 powers off after Shut Down only with it (inferred; o2-poweroff ran with it set).
+[[file]]
+dest = "$OEM$/POWEROFF.INF"
+source = "inf/poweroff.inf"
+
+# The O2's second MACE UART as COM1 under its own service, beside stock Serial. cmdlines.txt runs the INF, which copies the file beside it to system32\drivers.
+[[file]]
+dest = "$OEM$/MACESER/OEMSETUP.INF"
+source = "drv:maceser/oemsetup.inf"
+
+[[file]]
+dest = "$OEM$/MACESER/MACESER.SYS"
+source = "build:maceser.sys"
+installed = ["D:/WINNT/system32/drivers/maceser.sys"]
+
+# The MACE Ethernet adapter, bound by [Network] in winnt.sif from $OEM$\NET.
+[[file]]
+dest = "$OEM$/NET/MACENET/OEMSETUP.INF"
+source = "drv:macenet/oemsetup.inf"
+
+[[file]]
+dest = "$OEM$/NET/MACENET/MACENET.SYS"
+source = "build:macenet.sys"
+installed = ["D:/WINNT/system32/drivers/macenet.sys"]

@@ -24,6 +24,10 @@ re = '\[ip22\] Config 0x[0-9a-f]+ \(BE 0\), MC CPUCTRL0 0x[0-9a-f]+ \(LITTLE 1\)
 [[marker]]
 re = '\[ip22\] CPU-config EEPROM word 0 0xfbff'
 
+# the layer gives the little-endian PROM its exception vectors back, with BEV on, before NT's loader starts
+[[marker]]
+re = 'vectors: the PROM.s words back, BEV on'
+
 [[marker]]
 re = 'Windigo2 HAL \(IP22 Indigo2\): MC rev [0-9]+, IOC [0-9.]+, R4400SC, Count [0-9]+ Hz'
 

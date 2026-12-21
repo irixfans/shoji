@@ -16,6 +16,7 @@ disks and RAM. It also has:
   `Ip27Nvram` (the Origin's PROM variables under a checksum) and `O2Env` (the O2's flash segment) keep
   them.
 - `flashlog`: NT's own variable log over two flash sectors, power-cut tested; `nodeflash::log` places it on the Origin 300 family's boot flash and `devarc` writes `COUNTDOWN` and `FWSEARCHPATH` to it (the Origin 200 has no free sector pair).
+- `vectors`: the RAM exception vectors a front-end borrows from the PROM it runs behind, for its guarded probes, and gives back (`fw::borrow_vectors`, `fw::return_vectors`).
 - `ostype`: the one-byte `os_type` the Origin HALs keep at `0x7c00` of the Timekeeper window, under `Ip27Nvram`'s checksum (HAL side only; no PROM reads it yet).
 
 The default `fw` feature adds the firmware's C entry points over one global stage. The Indy HAL builds

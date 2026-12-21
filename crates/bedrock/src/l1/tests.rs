@@ -13,12 +13,13 @@ struct Wire {
     /// Send an event and a frame with a bad check before each reply.
     noise: bool,
     texts: Vec<(u16, String)>,
+    tasks: Vec<u8>,
     reply: fn(u16, &[u32]) -> Option<Vec<u8>>,
 }
 
 impl Wire {
     fn new(reply: fn(u16, &[u32]) -> Option<Vec<u8>>) -> Wire {
-        Wire { tx: Vec::new(), rx: VecDeque::new(), now: 0, seen: Vec::new(), noise: false, texts: Vec::new(), reply }
+        Wire { tx: Vec::new(), rx: VecDeque::new(), now: 0, seen: Vec::new(), noise: false, texts: Vec::new(), tasks: Vec::new(), reply }
     }
 
     fn push_frame(&mut self, header: u8, body: &[u8]) {
@@ -44,7 +45,8 @@ impl Wire {
         assert_eq!(raw.iter().fold(0xffffu16, |c, &b| crc16(c, b)), 0xf0b8, "the check bytes make the residue");
         assert_eq!(raw[0], 0x10, "a request on the first command subchannel");
         let body = &raw[1..raw.len() - 2];
-        assert_eq!(body[..4], [0x0f, 0xff, 0xf0, 0x06], "the local brick's general-request task");
+        assert_eq!(body[..3], [0x0f, 0xff, 0xf0], "the local brick");
+        self.tasks.push(body[3]);
         let code = u16::from_be_bytes([body[4], body[5]]);
         let mut args: Vec<u32> = Vec::new();
         if body.len() > 6 {
@@ -309,4 +311,13 @@ fn the_brick_letter_names_the_ip53_machine() {
     assert_eq!(name(Ok(b'Q')), "IP53 (Tezro rack)");
     assert_eq!(name(Ok(b'4')), "IP53 (brick type 0x34 has no machine name here)");
     assert_eq!(name(Err(Error::Timeout)), "IP53 (brick type unknown: the L1 did not answer)");
+}
+
+/// IRIX's power-off sends the text command `* pwr d` through the command interpreter (request 0, task 3), not a numbered request.
+#[test]
+fn power_off_sends_pwr_d_to_the_local_l1_as_a_text_command() {
+    let mut w = Wire::new(|_, _| text_reply("ok"));
+    power_off(&mut w).unwrap();
+    assert_eq!(w.tasks, [3]);
+    assert_eq!(w.texts, [(0, "* pwr d".to_string())]);
 }

@@ -25,8 +25,20 @@ const NAME: &str = if cfg!(feature = "origin2000") { "Origin 2000 (IP27)" } else
 /// counter: 90.0 MHz).
 const COUNT_HZ: u32 = 90_000_000;
 /// Firmware pages: exception block, SPB, the restart blocks (kept for the HAL), then code, data and stack.
-const FIRMWARE_END_PAGE: u32 = 0x60;
-const PERMANENT_PAGES: (u32, u32) = (2, 4);
+const FIRMWARE_END_PAGE: u32 = RAM_PAGE + 0x60;
+const PERMANENT_PAGES: (u32, u32) = (RAM_PAGE + 2, RAM_PAGE + 4);
+/// Where the stage's RAM starts. Chained, it sits above the PROM's low memory and the debuggers' stacks there (link-origin-chain.ld).
+#[cfg(feature = "chain")]
+const RAM_PAGE: u32 = 0x80;
+#[cfg(not(feature = "chain"))]
+const RAM_PAGE: u32 = 0;
+/// The tops of the stack and of the exception stack, as `lui` immediates.
+const STACK_HI: u32 = 0xa000 | FIRMWARE_END_PAGE >> 4;
+const EXC_STACK_HI: u32 = STACK_HI - 1;
+/// The PROM's low memory, (first page, end page), on each node when the hand-over says the PROM still runs; empty after the chain
+/// loader's reset.
+#[cfg(feature = "chain")]
+static PROM_PAGES: Global<(u32, u32)> = Global::new((0, 0));
 
 /// Where the emulator's loader device puts the RAM disk (`run-qemu.py`'s DISK_AT).
 #[cfg(feature = "ramdisk")]
@@ -123,7 +135,7 @@ global_asm!(
     "  nop", "  nop", "  nop", "  nop",
     "  bnez $12, secondary",
     "  nop",
-    "  lui $29, 0xa006",
+    "  lui $29, {stack}",
     "  lui $9, %hi(__bss_start)",
     "  addiu $9, $9, %lo(__bss_start)",
     "  lui $10, %hi(__bss_end)",
@@ -243,23 +255,23 @@ global_asm!(
     "  eret",
     "  nop",
     "6: j fw_exception",
-    "  lui $29, 0xa005",
+    "  lui $29, {exc_stack}",
     ".else",
     ".section .text.exc200,\"ax\"",
     "  lui $26, %hi(fw_exception)",
     "  addiu $26, $26, %lo(fw_exception)",
     "  jr $26",
-    "  lui $29, 0xa005",
+    "  lui $29, {exc_stack}",
     ".section .text.exc280,\"ax\"",
     "  lui $26, %hi(fw_exception)",
     "  addiu $26, $26, %lo(fw_exception)",
     "  jr $26",
-    "  lui $29, 0xa005",
+    "  lui $29, {exc_stack}",
     ".section .text.exc300,\"ax\"",
     "  lui $26, %hi(fw_exception)",
     "  addiu $26, $26, %lo(fw_exception)",
     "  jr $26",
-    "  lui $29, 0xa005",
+    "  lui $29, {exc_stack}",
     // The general exception vector recovers from one guarded load: a bus error at `probe_lw` resumes
     // at `probe_fail`, as the PROM and the kernels treat a fault on an empty slot as "absent".
     ".section .text.exc380,\"ax\"",
@@ -277,7 +289,7 @@ global_asm!(
     "6: lui $26, %hi(fw_exception)",
     "  addiu $26, $26, %lo(fw_exception)",
     "  jr $26",
-    "  lui $29, 0xa005",
+    "  lui $29, {exc_stack}",
     ".endif",
     ".text",
     ".globl probe_read",
@@ -291,6 +303,8 @@ global_asm!(
     "  jr $31",
     "  li $3, 1",
     status = const STATUS_HI,
+    stack = const STACK_HI,
+    exc_stack = const EXC_STACK_HI,
     o2k = const O2K,
     chain = const CHAIN,
     copy = const COPY,
@@ -745,7 +759,7 @@ impl Platform for Ip27 {
     }
     fn ram_map(&mut self) -> RamMap {
         #[cfg(feature = "origin2000")]
-        return RamMap { ram_pages: self.ram_bytes >> 12, extra_first: (node_base(1) >> 12) as u32, extra_pages: NODE_BYTES.m()[1] >> 12 };
+        return { let (extra_first, extra_pages) = node_pages(1); RamMap { ram_pages: self.ram_bytes >> 12, extra_first, extra_pages } };
         #[cfg(not(feature = "origin2000"))]
         RamMap { ram_pages: self.ram_bytes >> 12, extra_first: 0, extra_pages: 0 }
     }
@@ -773,6 +787,7 @@ fn pr(s: &str) {
 /// vectors, so BEV is clear and each vector jumps to `fw_exc`. The caches are in no known state
 /// after a cold reset and the stage never initialises them, as at the reset vector (the divergence
 /// list says so); the vectors run from the uncached KSEG1 copy only if KSEG0 is not relied on.
+/// Behind the little-endian PROM they are only for the guarded probes: `restore_vectors` gives its own back.
 #[cfg(feature = "chain")]
 fn install_vectors() {
     unsafe extern "C" {
@@ -781,11 +796,15 @@ fn install_vectors() {
     let target = fw_exc as *const () as usize as u32;
     // lui k0, hi; ori k0, k0, lo; jr k0; nop. The handler moves to the exception stack only when the fault is fatal: a
     // recovered probe returns to its caller, which needs its own stack.
-    let code = [0x3c1a_0000 | target >> 16, 0x375a_0000 | target & 0xffff, 0x0340_0008, 0];
-    for vec in [0xa000_0000u32, 0xa000_0080, 0xa000_0100, 0xa000_0180] {
-        for (i, w) in code.iter().enumerate() {
-            unsafe { write_volatile((vec + 4 * i as u32) as *mut u32, *w) };
-        }
+    fw::borrow_vectors([0x3c1a_0000 | target >> 16, 0x375a_0000 | target & 0xffff, 0x0340_0008, 0]);
+}
+
+/// Behind the little-endian PROM its vectors go back before NT's loader runs, as they are when IRIX's kernel starts.
+/// After the chain loader's reset nothing of the PROM runs, so the layer's stay.
+#[cfg(feature = "chain")]
+fn restore_vectors() {
+    if PROM_PAGES.m().1 != 0 {
+        pr(if fw::return_vectors() { "vectors: the PROM's words back, BEV on\n" } else { "vectors: the PROM's did not come back\n" });
     }
 }
 
@@ -839,6 +858,17 @@ const fn node_base(k: u32) -> u64 {
 }
 #[cfg(feature = "origin2000")]
 const VA_PROBE: u32 = 0xc600_0000;
+
+/// Node `k`'s RAM as (first page, pages), less the PROM's low memory there while the PROM still runs.
+#[cfg(feature = "origin2000")]
+fn node_pages(k: usize) -> (u32, u32) {
+    let pages = NODE_BYTES.m()[k] >> 12;
+    #[cfg(feature = "chain")]
+    let skip = PROM_PAGES.m().1.min(pages);
+    #[cfg(not(feature = "chain"))]
+    let skip = 0;
+    ((node_base(k as u32) >> 12) as u32 + skip, pages - skip)
+}
 
 /// The top of node `k`'s RAM at 1 MiB granularity below 256 MiB, found like `size_ram`: the first
 /// address that takes a bus error. Beyond that the model maps mirrors of the Hub's own memory
@@ -956,7 +986,13 @@ fn boot() -> ! {
     #[cfg(feature = "chain")]
     if let Some(r) = &rec {
         arcfw::p!("entered from the boot block: record for IP{}, layer {} bytes\n", r.board, r.header.layer_len);
+        *PROM_PAGES.m() = chainload::ip27::prom_pages(r).unwrap_or((0, 0));
         restore_hub(r);
+    }
+    // after the chain loader's reset nothing of the PROM runs, so its old directory must not send the HAL to its launch loop
+    #[cfg(feature = "chain")]
+    if PROM_PAGES.m().1 == 0 {
+        unsafe { write_volatile(0xa000_2000 as *mut u32, 0) };
     }
     plat.ram_bytes = size_ram();
     // the PROM's memory configuration gives the size; the probe only has to agree with it
@@ -1129,9 +1165,16 @@ fn boot() -> ! {
         nfixed: if cfg!(feature = "chain") { 5 } else { 4 },
         extra: (ram.extra_first, ram.extra_pages),
     };
+    #[cfg(feature = "chain")]
+    {
+        let (lo, hi) = *PROM_PAGES.m();
+        if hi != 0 && !st.layout.keep((lo, hi, FIRMWARE_PERMANENT)) {
+            arcfw::p!("the PROM's low memory, pages {:#x} to {:#x}, overlaps the layer's; NT may reuse it\n", lo, hi);
+        }
+    }
     #[cfg(feature = "origin2000")]
     for k in 2..4 {
-        st.more_ram[k - 2] = ((node_base(k as u32) >> 12) as u32, NODE_BYTES.m()[k] >> 12);
+        st.more_ram[k - 2] = node_pages(k);
     }
     #[cfg(feature = "ramdisk")]
     if nfound != 0 {
@@ -1167,6 +1210,8 @@ fn boot() -> ! {
         loop {}
     }
     arcfw::p!("executing {}\n", core::str::from_utf8(path).unwrap_or("?"));
+    #[cfg(feature = "chain")]
+    restore_vectors();
     let r = fw::boot(path);
     arcfw::p!("[arc] Execute returned {}; halted\n", r);
     loop {}
@@ -1238,8 +1283,9 @@ fn build_tree(st: &mut arcfw::stage::Stage, found: &[(usize, u32, u8, [u8; 28], 
         0x10 => "MIPS-R16000FPC",
         _ => "MIPS-R10000FPC",
     };
-    let sys = t.add(None, SYSTEM, ARC_SYSTEM, 0, 0, "SGI-IP27", &cfg).expect("tree");
-    t.add_cpus(sys, cpu_count(), name, fpu, ic, dc).expect("tree");
+    let cpus = cpu_count();
+    let sys = t.add_system("SGI-IP27", cpus, &cfg).expect("tree");
+    t.add_cpus(sys, cpus, name, fpu, ic, dc).expect("tree");
     let ioc3 = t.add(Some(sys), ADAPTER, MULTI_ADAPTER, 0, 0, "IOC3", &[]).expect("tree");
     // The keyboard and mouse on the IOC3's PS/2 ports, under our identifiers: the ioc3kbd table of ip27/setup* maps them, and Setup
     // stops at a NULL string copying files for a keyboard or pointer it has no entry for.

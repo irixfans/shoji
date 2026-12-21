@@ -63,7 +63,7 @@ sha256 = "54e9ac4a3617d203b62ddc1d7cb05288e8b787cd382e1269156878be158c0890"
 [[fact]]
 key = 'HKEY_LOCAL_MACHINE\HARDWARE\DESCRIPTION\System'
 name = "Identifier"
-value = "SGI-IP27"
+value = "SGI-IP27_mp"
 
 # Processor 0's name (the stage's configuration tree names it)
 [[fact]]

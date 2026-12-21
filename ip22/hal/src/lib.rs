@@ -82,6 +82,8 @@ mod tests {
         let src = include_str!("exports.rs");
         assert!(src.contains("if ostype::is_name(name) {\n        return at_high(|| ostype::read("));
         assert!(src.contains("if ostype::is_name(name) {\n        return at_high(|| ostype::write("));
+        assert!(src.contains("if ostype::is_autoload(name) {\n        return at_high(|| ostype::read_autoload("));
+        assert!(src.contains("if ostype::is_autoload(name) {\n        return at_high(|| ostype::write_autoload("));
     }
 
     #[test]

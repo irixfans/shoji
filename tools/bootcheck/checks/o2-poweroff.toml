@@ -3,14 +3,10 @@ about = """O2 (QEMU o2, R5000 module, little-endian CPU, 1 GiB) as o2-desktop, o
 run = "tools/bootcheck/boot o2-poweroff"   # no INSTALLED: the first run makes the disk through o2-setup, later runs reuse it
 
 [[marker]]
-re = 'devarc: bring-up and diagnostics firmware'
+re = 'Starting up the system'
 
 [[marker]]
-re = 'board O2 \(IP32\)'
-
-# the stage sizes RAM from CRIME's bank controls and hands NT all of it (the O2 runs with 1 GiB)
-[[marker]]
-re = 'RAM 1024 MiB'
+re = 'arcfw: NT ARC layer in the PROM, CPU MIPS-R5000'
 
 [[marker]]
 re = 'scsi\(0\) target 1: '

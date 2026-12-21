@@ -1,0 +1,144 @@
+name = "indigo2-iso-setup"
+about = """indigo2-setup with the media a user builds: the CD is tools/sgimkiso's remastering of the NT 4.0 Workstation CD for the ip22 family (one answer file and OEM tree for every machine of it, TXTSETUP.SIF with our lines inserted, the stage's firmware under \\SHOJI), which picks this machine's HAL, SCSI, display and input drivers from the identifiers the firmware reports, and the disk is the one it stages with the local source, as winnt.exe would on a real machine. Everything after the media is as in indigo2-setup. Indigo2 (iris indigo2_ip22, R4400SC, Newport) running NT 4.0 Setup itself, unattended, started from the little-endian PROM rebuild (`ip22/prom`) in the one-image flash (`tools/pack/ip22dual.py --board indigo2`, the user's Rev E image behind it), as indy-setup does on the Indy, with ip22/setup-indigo2's answer set. The layer finds no NT system on the disk and starts setupldr from the CD; text mode loads our HAL as the OEM HAL for the computer SGI Indigo2 (IP22) and wd33c93.sys, maps the keyboard to Microsoft's i8042prt through our identifiers, copies the files and restarts, GUI mode installs and restarts, and the installed system logs on at 1280x1024x8 and its logon batch writes FACTS.TXT. The screen hashes are indy-setup's: the Indigo2 shares the Newport display, the answer file's computer name and the memory size, and the HAL's name row is left out because the installed HAL's description on this disk is unmeasured. iris crops from its 1282-pixel screen, so every crop stays left of column 1280. Needs an iris with the EEROM byte-order latch (branch indy/nt)."""
+run = "IRIS=.../iris-dir IP22PROM_PAYLOAD=.../ip22prom-5.3revE.bin tools/bootcheck/boot indigo2-iso-setup"
+
+# the PROM brings the memory controller up and hands over to the layer, at the start and again after each restart
+[[marker]]
+re = 'shoji PROM \(Indigo2, little-endian\): handing over to the ARC layer'
+
+[[marker]]
+re = 'devarc: bring-up and diagnostics firmware'
+
+[[marker]]
+re = 'board Indigo2 \(IP22\), CPU R4400'
+
+[[marker]]
+re = 'no NT system on disk: running Setup from the CD'
+
+[[marker]]
+re = 'executing scsi\(0\)cdrom\(\d\)fdisk\(0\)\\mips\\setupldr'
+
+# the OEM HAL, named by the answer file's ComputerType
+[[marker]]
+re = 'Setup is loading files \(SGI Indy and Indigo2 \(IP22\)\)'
+
+# text mode's kernel, then its restart through the PROM's hook
+[[marker]]
+re = 'Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381\)'
+
+[[marker]]
+re = 'Windy HAL: restarting, routine 3'
+
+[[marker]]
+re = 'shoji PROM \(Indigo2, little-endian\): handing over to the ARC layer'
+
+# after text mode's restart: the boot variables Setup wrote lead to the osloader it installed (GUI mode)
+[[marker]]
+re = 'executing scsi\(0\)disk\(\d\)rdisk\(0\)partition\(1\)\\os\\winnt40\\osloader\.exe'
+
+[[marker]]
+re = 'Windy HAL: restarting, routine 3'
+
+[[marker]]
+re = 'shoji PROM \(Indigo2, little-endian\): handing over to the ARC layer'
+
+# after GUI mode's restart: the installed system
+[[marker]]
+re = 'executing scsi\(0\)disk\(\d\)rdisk\(0\)partition\(1\)\\os\\winnt40\\osloader\.exe'
+
+[[marker]]
+re = 'Windigo2 HAL \(IP22 Indigo2\): MC rev [0-9]+, IOC [0-9.]+, R4400SC, Count [0-9]+ Hz'
+
+# the end of GUI mode: its closing dialog, before the key that restarts the computer
+[[screen]]
+shot = "install-done"
+crop = [458, 414, 364, 70]
+sha256 = "8a657c9e4e98847946f9fa00be81d2455e2ad2cc5de25711f38455d7057b7624"
+
+# the Begin Logon box, up before Ctrl+Alt+Delete: title bar and prompt, left of the animated hand
+[begin_logon]
+crop = [560, 300, 244, 76]
+sha256 = "b21946ccc39523d3f9af375f04538ac6186aab90703a7c52690f3cb96fc8b2e1"
+
+# the Logon Information dialog: title bar, prompt and user name; the password field is left out because its caret blinks
+[[screen]]
+shot = "logon-dialog"
+crop = [448, 270, 384, 100]
+sha256 = "a8a992a8463d0b01e2ee49e413ce8eb0c7d9e8d398adb5f2917f3b50e9ddabe0"
+
+# the taskbar's Start button
+[[screen]]
+shot = "desktop"
+crop = [0, 997, 58, 27]
+sha256 = "9dd29190eb2986ca434ebd28df85dc8e0c327ed38a2745f28c71b8a2c5619624"
+
+# the HAL's name row is not checked: what the installed Indigo2 shows there is unmeasured
+
+# What System Properties and Windows NT Diagnostics showed, as the guest's own text (FACTS.TXT, tools/ntsetup/bench/facts.bat).
+# The machine's identifier
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\HARDWARE\DESCRIPTION\System'
+name = "Identifier"
+value = "SGI-IP22"
+
+# Processor 0's name (the stage's configuration tree names it)
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\HARDWARE\DESCRIPTION\System\CentralProcessor\0'
+name = "Identifier"
+value_re = 'MIPS-R(4400|5000)'
+
+# the HPC3's second SCSI port: the stage's second adapter node reaches NT's hardware tree beside the first
+[[fact]]
+keys = 'hkey_local_machine\\hardware\\description\\system\\scsiadapter\\[0-9]+'
+count = 2
+
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\HARDWARE\DESCRIPTION\System\ScsiAdapter\1'
+name = "Identifier"
+value = "WD33C93"
+
+# the miniport claimed both ports: winmsd's IRQ and Port report lists the second chip's interrupt (INT3 local 0 bit 2) and its
+# register window as well as the first's
+[[fact]]
+section = "winmsd"
+re = '^Wd33c93\s+2\s+0\s+0x00000000\s*$'
+
+[[fact]]
+section = "winmsd"
+re = '^Wd33c93\s+0x1fbc8000\s+0x00000400\s*$'
+
+# NT counts 1 processor
+[[fact]]
+section = "set"
+re = '^NUMBER_OF_PROCESSORS=1$'
+
+# the 1 processor under HARDWARE\DESCRIPTION
+[[fact]]
+keys = 'hkey_local_machine\\hardware\\description\\system\\centralprocessor\\[0-9]+'
+count = 1
+
+# the build, the service pack and the kernel type
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+name = "CurrentBuildNumber"
+value = "1381"
+
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+name = "CSDVersion"
+value = 'Service Pack 1'
+
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+name = "CurrentType"
+value_re = '(MIPS )?Uniprocessor Free'
+
+# the display: the family CD registers every display miniport the family can have, and this machine's board is the one that started as \Device\Video0
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\HARDWARE\DEVICEMAP\VIDEO'
+name = '\Device\Video0'
+value_re = '(?i).*\\Services\\newport\\Device0'
+
+[[fact]]
+re = '^"\\\\Device\\\\Video1"'
+absent = true

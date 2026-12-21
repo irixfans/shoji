@@ -91,6 +91,30 @@ const FW_VECTOR_ENTRIES: u32 = 35;
 const PRIVATE_ENTRIES: u32 = 13;
 const CPU_MHZ_ENTRY: u32 = 12;
 
+// ---- the PROM's exception vectors
+
+static PROM_VECTORS: Global<crate::vectors::Borrowed> = Global::new(crate::vectors::Borrowed::new());
+
+/// Puts `stub` in the RAM vectors for the front-end's guarded probes, keeping the PROM's words under it.
+pub fn borrow_vectors(stub: [u32; crate::vectors::STUB_WORDS]) {
+    PROM_VECTORS.m().borrow(stub, |at| unsafe { rd32(0xa000_0000 + at) }, |at, w| unsafe { wr32(0xa000_0000 + at, w) });
+}
+
+/// Gives the PROM its vectors back: its RAM words, and Status.BEV on because it runs from its flash vectors. True if both took.
+pub fn return_vectors() -> bool {
+    let words = PROM_VECTORS.m().give_back(|at| unsafe { rd32(0xa000_0000 + at) }, |at, w| unsafe { wr32(0xa000_0000 + at, w) });
+    let status: u32;
+    unsafe {
+        core::arch::asm!(
+            ".set push", ".set noreorder", ".set noat",
+            "mfc0 {s}, $12", "lui {b}, 0x40", "or {s}, {s}, {b}", "mtc0 {s}, $12", "nop", "nop", "nop", "nop", "mfc0 {s}, $12",
+            ".set pop",
+            s = out(reg) status, b = out(reg) _, options(nostack),
+        );
+    }
+    words && status & 0x40_0000 != 0
+}
+
 // ---- the vector
 
 extern "C" fn load(path: u32, top: u32, entry: u32, low: u32) -> u32 {
@@ -338,6 +362,14 @@ fn install_spb(ge_vector: u32, utlb_vector: u32) {
         wr32(SPB + 0x2c, 0); // AdapterCount
         // last: a parked processor follows the SPB once it sees the signature
         wr32(SPB, 0x5343_5241); // "ARCS" in little-endian memory
+    }
+}
+
+/// Points the Restart and Reboot entries at code that keeps no state. The stage's own state sits in memory the kernel reclaims, so
+/// the HAL can call only entries that need none of it.
+pub fn set_exit_entries(restart: extern "C" fn() -> !, reboot: extern "C" fn() -> !) {
+    for (at, v) in crate::restart::exit_slots(FW_VECTOR, fp(restart as *const ()), fp(reboot as *const ())) {
+        unsafe { wr32(at, v) };
     }
 }
 

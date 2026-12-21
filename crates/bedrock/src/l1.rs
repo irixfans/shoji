@@ -62,8 +62,9 @@ const ESC: u8 = 0x7d;
 const SUBCH: u8 = 16;
 const TYPE_REQUEST: u8 = 0x00;
 const TYPE_RESPONSE: u8 = 0x20;
-/// The local brick's L1, general-request task (`L1_ADDR_LOCAL | 6`).
+/// The local brick's L1, general-request task (`L1_ADDR_LOCAL | 6`), and its command interpreter (task 3).
 const TARGET: u32 = 0x0fff_f000 | 6;
+const TARGET_INTERP: u32 = 0x0fff_f000 | 3;
 
 /// The longest frame body the link carries.
 pub const MAX_BODY: usize = 127;
@@ -118,13 +119,17 @@ pub enum Arg<'a> {
 
 /// A request body: target word, request code, and for arguments a count byte and each argument tagged.
 pub fn request_body(code: u16, args: &[Arg], out: &mut [u8; MAX_BODY]) -> Result<usize, Error> {
+    request_body_to(TARGET, code, args, out)
+}
+
+fn request_body_to(target: u32, code: u16, args: &[Arg], out: &mut [u8; MAX_BODY]) -> Result<usize, Error> {
     let mut n = 0;
     let mut put = |bytes: &[u8], n: &mut usize| -> Result<(), Error> {
         out.get_mut(*n..*n + bytes.len()).ok_or(Error::TooLong)?.copy_from_slice(bytes);
         *n += bytes.len();
         Ok(())
     };
-    put(&TARGET.to_be_bytes(), &mut n)?;
+    put(&target.to_be_bytes(), &mut n)?;
     put(&code.to_be_bytes(), &mut n)?;
     if !args.is_empty() {
         put(&[args.len() as u8], &mut n)?;
@@ -287,8 +292,12 @@ fn receive<U: Uart>(u: &mut U) -> Result<Reply, Error> {
 
 /// Sends request `code` with its arguments and returns the L1's reply, or its negative status as an error.
 pub fn request<U: Uart>(u: &mut U, code: u16, args: &[Arg]) -> Result<Reply, Error> {
+    request_to(u, TARGET, code, args)
+}
+
+fn request_to<U: Uart>(u: &mut U, target: u32, code: u16, args: &[Arg]) -> Result<Reply, Error> {
     let mut body = [0u8; MAX_BODY];
-    let n = request_body(code, args, &mut body)?;
+    let n = request_body_to(target, code, args, &mut body)?;
     let mut wire = [0u8; 2 * MAX_BODY + 8];
     let w = frame(TYPE_REQUEST | SUBCH, &body[..n], &mut wire);
     // bytes of an earlier exchange or an event would otherwise be read as this reply
@@ -308,6 +317,12 @@ pub fn request<U: Uart>(u: &mut U, code: u16, args: &[Arg]) -> Result<Reply, Err
         return Err(Error::Malformed);
     }
     Ok(reply)
+}
+
+/// Power-off as IRIX's `sc_power_down` asks for it: the text command `* pwr d` to the local L1's command interpreter (request 0,
+/// task 3; established for the string and the call, that the L1 reads it as power-down is inferred).
+pub fn power_off<U: Uart>(u: &mut U) -> Result<(), Error> {
+    request_to(u, TARGET_INTERP, 0, &[Arg::Text(b"* pwr d")]).map(|_| ())
 }
 
 /// The kinds of brick the board's controller names with a letter (request 3's second integer).

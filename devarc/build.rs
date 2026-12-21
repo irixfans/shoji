@@ -1,6 +1,9 @@
 fn main() {
     let dir = std::env::var("CARGO_MANIFEST_DIR").unwrap();
-    let ld = if std::env::var_os("CARGO_FEATURE_CHAIN").is_some() {
+    let origin = std::env::var_os("CARGO_FEATURE_IP27").is_some() || std::env::var_os("CARGO_FEATURE_IP35").is_some();
+    let ld = if std::env::var_os("CARGO_FEATURE_CHAIN").is_some() && origin {
+        "link-origin-chain.ld"
+    } else if std::env::var_os("CARGO_FEATURE_CHAIN").is_some() {
         "link-ip27-chain.ld"
     } else if std::env::var_os("CARGO_FEATURE_IP27").is_some() {
         "link-ip27-ram.ld"
@@ -23,6 +26,7 @@ fn main() {
     println!("cargo:rerun-if-changed=link-ip27.ld");
     println!("cargo:rerun-if-changed=link-ip27-ram.ld");
     println!("cargo:rerun-if-changed=link-ip27-chain.ld");
+    println!("cargo:rerun-if-changed=link-origin-chain.ld");
     println!("cargo:rerun-if-changed=link-ip22.ld");
     println!("cargo:rerun-if-changed=link-o2.ld");
     println!("cargo:rerun-if-changed=link-o2prom.ld");

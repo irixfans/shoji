@@ -1,0 +1,2 @@
+# the family CD's drivers that the Origin 300 does not need: an ISP1040 option card holds its disk and the IOC3's PS/2 ports are its input
+not_installed = ["ql12160", "ioc4kbd"]

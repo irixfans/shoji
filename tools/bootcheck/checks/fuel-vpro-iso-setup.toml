@@ -1,0 +1,90 @@
+name = "fuel-vpro-iso-setup"
+about = """QEMU fuel (one processor) running NT 4.0 Setup itself from the ip35 family CD that tools/sgimkiso makes (one answer file and OEM tree for every machine of the family, TXTSETUP.SIF with our lines inserted, the stage's firmware under \\SHOJI), on the disk it stages with the local source, with a V12 (VPro) at the graphics connector (no VGA card) as the display. The stage reports SGI-IP35, which TXTSETUP.SIF's computer table maps to our HAL and the uniprocessor kernel, and no answer-file option names a display: the CD registers every display miniport the family can have (VPro and InfiniteReality), each one looks for its own board, and the FACTS stage shows which one is \\Device\\Video0."""
+run = "tools/bootcheck/boot fuel-vpro-iso-setup"
+
+# NoWaitAfterGuiMode and the autologon INF in the OEM tree take every key the install needs: the key log must show none
+[install]
+keys = 0
+
+[[marker]]
+re = 'board Fuel \(IP34\), CPU R14000, RAM 256 MiB'
+
+[[marker]]
+re = 'VPro: rev 10, 128 MB, lane [A-Za-z0-9]+; started without microcode or timing tables'
+
+[[marker]]
+re = 'VPro: interrupt levels \[10, 11, 12, 13, 14\] on the Bedrock, widget [0-9]+; the HAL maps level 11 \(vector 0x2b\)'
+
+[[marker]]
+re = 'no NT system on disk: running Setup from the CD'
+
+[[marker]]
+re = 'executing scsi\(0\)cdrom\(4\)fdisk\(0\)\\mips\\setupldr'
+
+# the HAL: no answer-file option names it, so setupldr loads the one the firmware's identifier maps to
+[[marker]]
+re = 'Setup is loading files \(Hardware Abstraction Layer\)'
+
+# text mode's kernel
+[[marker]]
+re = 'Sindows HAL \(IP35\): Bedrock 0x2c1100[0-9a-f]{2}, XBridge 0x2d002049 at widget 14, nasid 0, cpu A, Count [0-9]+ Hz'
+
+# after text mode's restart: the boot variables Setup wrote lead to the osloader it installed (GUI mode)
+[[marker]]
+re = 'executing scsi\(0\)disk\(1\)rdisk\(0\)partition\(1\)\\os\\winnt40\\osloader\.exe'
+
+[[marker]]
+re = 'Sindows HAL \(IP35\)'
+
+# after GUI mode's restart: the installed system
+[[marker]]
+re = 'executing scsi\(0\)disk\(1\)rdisk\(0\)partition\(1\)\\os\\winnt40\\osloader\.exe'
+
+[[marker]]
+re = 'Sindows HAL \(IP35\)'
+
+# NT's own count of the RAM it was given: the stand-alone stage writes one 256 MiB bank, not the model's 512 MiB
+[[marker]]
+re = '1 System Processor \[[^]]*\]'
+
+[[marker]]
+re = 'ioc3kbd: ready'
+
+# the taskbar's Start button, drawn once the shell is up
+[[screen]]
+shot = "desktop"
+crop = [0, 996, 58, 28]
+sha256 = "395b7826dfa144fd467ef764dd1e36fbeb36130690a04df00bcfeb1937749cdf"
+
+# What System Properties and Windows NT Diagnostics showed, as the guest's own text (FACTS.TXT, tools/ntsetup/bench/facts.bat).
+# The machine's identifier: the firmware reports _mp only for more than one processor, which Setup answers with the multiprocessor kernel
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\HARDWARE\DESCRIPTION\System'
+name = "Identifier"
+value = "SGI-IP35"
+
+# the build, the service pack and the kernel type: the uniprocessor kernel on one processor, the multiprocessor kernel on more
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+name = "CurrentBuildNumber"
+value = "1381"
+
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+name = "CSDVersion"
+value = 'Service Pack 1'
+
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+name = "CurrentType"
+value_re = '(MIPS )?Uniprocessor Free'
+
+# the display: the miniport that found its board (or, with none, the stock VGA one) is \Device\Video0 and no second video device started
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\HARDWARE\DEVICEMAP\VIDEO'
+name = '\Device\Video0'
+value_re = '(?i).*\\Services\\odsy\\Device0'
+
+[[fact]]
+re = '^"\\\\Device\\\\Video1"'
+absent = true
