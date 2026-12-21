@@ -23,7 +23,7 @@ What blocks what: the text head is written and hands over through the stub (sect
 
 ## 2. Rules, sources, and what was not opened
 
-Ratings are the six of QEMU's SGI manual pages: **established**, **observed**, **software expectation**, **inferred**, **approximation**, **unknown**. The gr2 repository grades what a shipped binary does as established; here that is a software expectation unless a published document says it. Nothing below is a hardware measurement, so every claim rests on a document, a shipped binary read by graphics-arch, or an emulator run (a model result).
+Ratings are the six of QEMU's SGI manual pages: **established**, **observed**, **software expectation**, **inferred**, **approximation**, **unknown**. The gr2 repository grades what a shipped binary does as established; here that is a software expectation unless a published document says it. Nothing below is a hardware measurement, so every claim rests on a document, a shipped binary read by the graphics reverse-engineering notes, or an emulator run (a model result).
 
 | Tag | Source | Read |
 |---|---|---|
@@ -296,7 +296,7 @@ Names are the owner's. None is built except the format list in 7.
 
 G3 of [graphics section 10](graphics.md#10-unknowns-and-requests) (console microcode across a restart) stays open as written; GR2-6 extends G7 for this board.
 
-| # | Fact needed | Status | Request to graphics-arch |
+| # | Fact needed | Status | Request to the graphics reverse-engineering notes |
 |---|---|---|---|
 | GR2-1 | Where the console microcode pair comes from for an Indy or Indigo2: offsets and SHA-256 in the IP22 PROMs, and the extraction recipe for the kernel's `gr2_tpucode.o` pair (member name, section, offsets, header magic), plus whether that pair carries `RECTCOPY` | unknown for IP22 PROMs; kernel pair identical across archives | the recipe and hashes, for IRIX 6.5 `IP20boot` and `IP22boot` |
 | GR2-2 | The Indy and Indigo2 start-up: read `IP22boot/gr2.a` (`gr2_init.o`, `gr2.o`, `gr2_retrace.o`, `gr2_tport.o`, `gr2_corona_i2c.o`) for the probe record, the clock tables per monitor code, the `INIT` class, the `+0x6c1c0` I2C window, HQ2.1 differences, GIO64 effects on DMA, which slot base, and INT2's address on each host | unread | the same page set the Indigo has, for IP22 |

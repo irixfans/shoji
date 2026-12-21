@@ -288,7 +288,7 @@ The HAL's backend learns a driver ran by the one new default method of [hal-boot
 
 ## 9. Required facts and requests
 
-Statuses for K1 to K4 and K11 to K16 are at kona `c52b63b0`, re-read on 2026-12-05. K5 to K10 are as read at `8dd126a2` and have not been rechecked: kona added pages after that revision that bear on them (`ir4-against-ir3.md`, `display-id-painting.md`, `x-tokens-and-gl-contexts.md`, `framebuffer-depth-and-visuals.md`, `gl-token-catalogue.md`), so read those before relying on the K5 to K10 rows. The cut-command page `command-cut-short.md` has not changed since `4e621590`, which is before `8dd126a2`, so the wire lengths and the pad rule this page uses are still the ones it states. "Partial" means the repository has pieces of the answer and not the sequence a driver needs, and "open" means it has no page. Requests are for the graphics-arch session and continue [graphics section 10](graphics.md#10-unknowns-and-requests) with a `K` prefix. K7 is the KONA part of G7, and K14 the KONA part of G6.
+Statuses for K1 to K4 and K11 to K16 are at kona `c52b63b0`, re-read on 2026-12-05. K5 to K10 are as read at `8dd126a2` and have not been rechecked: kona added pages after that revision that bear on them (`ir4-against-ir3.md`, `display-id-painting.md`, `x-tokens-and-gl-contexts.md`, `framebuffer-depth-and-visuals.md`, `gl-token-catalogue.md`), so read those before relying on the K5 to K10 rows. The cut-command page `command-cut-short.md` has not changed since `4e621590`, which is before `8dd126a2`, so the wire lengths and the pad rule this page uses are still the ones it states. "Partial" means the repository has pieces of the answer and not the sequence a driver needs, and "open" means it has no page. Requests are for the graphics reverse-engineering notes and continue [graphics section 10](graphics.md#10-unknowns-and-requests) with a `K` prefix. K7 is the KONA part of G7, and K14 the KONA part of G6.
 
 | # | Fact | Needed by | Status | Source and request |
 |---|---|---|---|---|
@@ -354,7 +354,7 @@ These are the steps of graphics step 13 for this family. Letters are steps and `
 
 | Step | Work | Proof | Needs |
 |---|---|---|---|
-| A | The HAL asks of section 3.3 items 1 and 2 (identify the pipe, one more wired page); the textport head in `hal-display` | `onyx2-stop7b` | origint's `onyx2-rack` boot; nothing from graphics-arch |
+| A | The HAL asks of section 3.3 items 1 and 2 (identify the pipe, one more wired page); the textport head in `hal-display` | `onyx2-stop7b` | origint's `onyx2-rack` boot; nothing from the graphics reverse-engineering notes |
 | B | `crates/kona`, the `kona-defs` pin, the writer, the lane probe, the XG attach, the map RAM test; no firmware | host tests; the model's trace of the attach writes in order; the probe passes on the model | A; K14 for the XG definitions (hand-written until then, flagged) |
 | C | Firmware load from the user's media, configuration read, `PIPE_SETUP` | `onyx2-desktop` stage 1: the trace shows the load order and the pipe answers a probe command | B; K2; open question 3 |
 | D | The desktop: pixel mode, templates, image-write push by FIFO, then by DMA, at the stored mode | `onyx2-desktop`, then `onyx2-gdi-scene` with every call punting | C; K1; open question 2 |

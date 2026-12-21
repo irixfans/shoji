@@ -1,15 +1,17 @@
 # Documentation
 
+- [NOW.md](NOW.md): where things stand: release status per family, the PROM pipeline and iris, the work in flight, what is deferred, and what to do first in a new session.
 - [status/](status/README.md): the state of every machine in one table, with a page per machine: what works, how it boots, the firmware, the drivers, what is not done, and links to the boot logs and screenshots. Plain Markdown that reads on the forge.
 - [architecture.md](architecture.md): how the system fits together: the layers, how each machine boots from power-on to the NT desktop, byte order, display, input, disk and network per machine, and the source rules. Start here.
 - [plans/program.md](plans/program.md): the program plan: goals, workstreams with status and owners, the dependency graph and long poles, acceptance checks, the decisions log and the open inconsistencies between documents.
 - [decisions/](decisions/README.md): one short record per significant decision, with its date, who decided and the alternatives rejected.
 - Names: platform directories are IP numbers (`ip22`, `ip27`, `ip30`, `ip32`, `ip35`) and the codenames (windy, windigo2, origint, octant, windo2, sindows) are display names; [D-0001](decisions/D-0001-shoji-repository-and-port-names.md) has the full set, including `osmode`, `arcfw` and `sherpa`. Notebooks and decision records keep the old directory names as history.
-- [release/](release/README.md): the first preview release: what it contains and what you supply, how to install each machine, what works per machine, known issues and the publication checklist.
+- [release/](release/README.md): the first preview release: what it contains and what you supply, how to install each machine, what works per machine, known issues and the publication checklist. [release/plan.md](release/plan.md): the release plan: families, boot routes, what ships and what does not, and how the repository is published.
 - [running.md](running.md): how to build and boot each machine that reaches the NT desktop, with `tools/build` and `tools/bootcheck`.
 - [plan.md](plan.md): the first plan (2026-11-22), kept as history.
 - [plans/replan.md](plans/replan.md): the earlier plan, superseded by the program plan, kept as the record of the spike-era analysis and the owner's rulings; [plans/prom-rebuilds.md](plans/prom-rebuilds.md): every PROM rebuild, its state and the design gaps. [plans/origin-little-endian.md](plans/origin-little-endian.md): the plan for building the IP27 and IP35 PROMs little-endian with the ARC library, then the dual image.
 - Designs, in [designs/](designs/):
+  - [prom-from-scratch.md](designs/prom-from-scratch.md): the goal that shoji's own build produces every PROM image from our source, the one-for-one Rust method, the seven-stage pipeline and the open questions
   - [authentic-firmware.md](designs/authentic-firmware.md): the route by which each machine reaches NT without faux firmware, and the two-firmware (Alpha-style) end state
   - [chain-load.md](designs/chain-load.md): the shim as the installer of the two-firmware flash, the boot block, the flash module and the erase safety rules
   - [ip27-compressed-prom.md](designs/ip27-compressed-prom.md): the rebuilt, compressed IP27 PROM that makes room for both builds on the Origin 200 and 2000
@@ -35,8 +37,8 @@
   - [graphics-gr2.md](designs/graphics-gr2.md): the Express (GR2) drivers for the Indigo, Indigo2 and Indy XZ: bring-up and microcode, the miniport, display DLL, OpenGL ICD, hand-back, requests and order of work
   - [big-iron-graphics.md](designs/big-iron-graphics.md): register facts and RE requests for IMPACT, VPro and InfiniteReality, for the boot display and the drivers
   - [graphics-mgras.md](designs/graphics-mgras.md): the IMPACT (MGRAS) drivers in detail: miniport, display DLL, OpenGL driver and its kernel half, microcode, the STOP-screen take-back, RE requests I1 to I10
-  - [graphics-odsy.md](designs/graphics-odsy.md): VPro (Odyssey) driver design: miniport, display DLL, OpenGL ICD, the STOP-screen hand-back, requests to graphics-arch
-  - [graphics-kona.md](designs/graphics-kona.md): the InfiniteReality (Onyx2, Onyx 350, Onyx 3000) miniport, display DLL, OpenGL ICD and STOP-screen hand-back, with the facts it needs and the requests for graphics-arch
+  - [graphics-odsy.md](designs/graphics-odsy.md): VPro (Odyssey) driver design: miniport, display DLL, OpenGL ICD, the STOP-screen hand-back, requests to the reverse-engineering effort
+  - [graphics-kona.md](designs/graphics-kona.md): the InfiniteReality (Onyx2, Onyx 350, Onyx 3000) miniport, display DLL, OpenGL ICD and STOP-screen hand-back, with the facts it needs and the requests for the reverse-engineering effort
   - [graphics-shared.md](designs/graphics-shared.md): what every SGI head shares and what stays per head: `gdi-core`, the `gl-core` front end and back ends, the command layer, the ICD kernel half, firmware and format files, the STOP contract, tests, and the order for building all families at once
   - [o2-little-endian.md](designs/o2-little-endian.md): a little-endian CPU for QEMU's O2 model
   - [prom-rust-pipeline.md](designs/prom-rust-pipeline.md): from SGI PROM images to Rust firmware

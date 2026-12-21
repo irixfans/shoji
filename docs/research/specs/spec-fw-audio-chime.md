@@ -12,9 +12,8 @@ established by the emulator runs, not by a boot on a model that has the block; t
 inferred from how the routines use it.
 
 Rebuilt in `ip32/prom/firmware/src/{audio_chime,audio_chime_regs}.rs`. The tests are `audio_chime_tests.rs` over
-`tests/audio_chime_stock.txt`, recorded by `tests/record/audio_chime.py`. The tunes' voice records are not in the repository:
-`assets.d/audio.txt` names the byte range that `build.rs` copies out of the user's unpacked stock segment, and the tune cases
-of the tests skip without it.
+`tests/audio_chime_stock.txt`, recorded by `tests/record/audio_chime.py`. The tunes' voice records are committed data:
+`assets.d/audio.txt` names the byte range and `build.rs` places `ip32/prom/data/audio_tunes.bin` there.
 
 ## What is in the module (established)
 

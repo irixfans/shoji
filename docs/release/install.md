@@ -41,7 +41,7 @@ Shut Down, Restart returns to the desktop, and Shut Down passes only some of the
 | | |
 |---|---|
 | Emulator | QEMU `-M o2`, an R5000 module (or R10000) that is little-endian from power-on (`-cpu R5000,...,big-endian=off`), 1 GiB of RAM, single-threaded TCG; Setup runs add `-icount shift=3,sleep=off` |
-| Firmware | our rebuild of SGI's PROM 4.18 with the NT layer inside. It is built from source with your own PROM image: unpack it with `promkit unpack ip32prom.image --out DIR`, set `PROM_UNPACK=DIR`, and `tools/bootcheck/o2prom-image.sh` builds the image |
+| Firmware | our rebuild of SGI's PROM 4.18 with the NT layer inside. It is built from this repository, with no SGI image: `tools/bootcheck/o2prom-image.sh` builds the image from our source and the data files under `ip32/prom/data` |
 | Disks | the NT disk at SCSI id 1 on the first AIC-7880, the CD at id 4 |
 | Install | `o2-16-setup` or `o2-32-setup` (16 or 32 bits per pixel), started from the rebuilt PROM. The default driver set (`o2-setup`, 8 bits) was run through the bring-up stage |
 | Boot | `o2-prom-desktop` (R5000) or `o2-r10000-prom-desktop` |

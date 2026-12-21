@@ -26,7 +26,7 @@ display driver copes with that, and the order of work, are in [graphics](graphic
 ## 2. Rules and sources
 
 [D-0016](../decisions/D-0016-driver-sources-ruling-24.md) sets what a driver may be written from: our reverse-engineering
-repositories first, PROM behaviour last. QEMU, iris and the graphics-arch emulator engines are test benches. Nothing below takes a
+repositories first, PROM behaviour last. QEMU, iris and the graphics emulator engines are test benches. Nothing below takes a
 register fact from them, and where this document names a QEMU device it is to say what can test the driver.
 
 Ratings are the six of QEMU's SGI manual pages, as in the other designs: **established** (a published specification states
@@ -436,7 +436,7 @@ the PROM's per-character command order; and byte order on a little-endian host.
 
 Everything in sections 4 to 6 is a reading of other people's reading. OpenBSD's constants were checked against the source fetched.
 No shipped binary was re-read, and NT had not run on any of these boards when it was written (graphics notebook, 2026-11-29). It has since booted on each in its emulator's model, which needs no microcode or firmware ([graphics](graphics.md)). The
-2026-11-25 answers were reviewed by the graphics-architecture session as pages. The STOP-over-desktop mechanism of section 3.4 is a
+2026-11-25 answers were reviewed by the graphics reverse-engineering notes as pages. The STOP-over-desktop mechanism of section 3.4 is a
 design that has run on these heads only against emulator models, and its InfiniteReality half rests on inferences about the pixel-write token's two
 header words and on word blocks nobody has decoded. The topology claims for QEMU come from `docs/NOW.md` in the Launcher
 repository and the notebook's `-device help` inspection and are model facts, not hardware facts.
@@ -449,7 +449,7 @@ STOP-over-desktop check, with the desktop driver now our own display DLL.
 
 ## 10. RE requests
 
-For the graphics-arch session. Requests 1 to 16 were answered on 2026-11-25 and reviewed, each folded into the section it
+For the graphics reverse-engineering notes. Requests 1 to 16 were answered on 2026-11-25 and reviewed, each folded into the section it
 corrected. The line under each names the commit, the page and what is still open. gr4 is the `origami-re` branch, so `5914884` is
 its tip at review. Requests 17 and 18 came later, from the STOP-over-desktop requirement (section 3.4).
 

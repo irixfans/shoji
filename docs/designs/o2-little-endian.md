@@ -46,7 +46,7 @@ model's choice, with a stated limit) and **unknown**.
    changes.** The production change is one CRIME property with a status bit and a
    migration guard, and two small hunks in `o2.c`, plus one catalogue setting
    (section 3.6).
-5. **Handoff.** The O2 model session owns `o2.c` and `crime.c` on its integration
+5. **Handoff.** The O2 model work owns `o2.c` and `crime.c` on its integration
    branch and implements this there; nothing is built as a separate series on
    top (section 7).
 6. **Hardware.** No read-only check on the owner's big-endian R5000 O2 can show
@@ -495,7 +495,7 @@ property or a CPU-driven row.
 
 ### 7.1 Handoff
 
-Implementation is handed to the O2 model session, which owns `hw/mips/sgi/o2.c`
+Implementation is handed to the O2 model work, which owns `hw/mips/sgi/o2.c`
 and `crime.c` on its integration branch. This note is its specification; no
 separate series is built on top, and nobody else patches those files meanwhile.
 Dependencies, as they stand when this was written:
@@ -511,7 +511,7 @@ Dependencies, as they stand when this was written:
   admission by offering (`o2_selected_processor`) and the reset word taken from
   the catalogue in one place (`processor->mode_bits`).
 
-Order inside another run:
+Order of work:
 
 | Step | Single purpose | Checks before it lands |
 |---|---|---|

@@ -1,4 +1,4 @@
-# Review: docs/designs/prom-rust-pipeline.md (a6ef74c003f), graphics-arch / promkit boundary
+# Review: docs/designs/prom-rust-pipeline.md (a6ef74c003f), the reverse-engineering effort / promkit boundary
 
 Reviewer: Sonnet. Scope: promkit boundary, the two-file split, the Ghidra and m2c export, chips spec pages,
 clean room. Compared against promkit on sgi-retools `prom/promkit-core` at aa7c4ff (design and `tools/prom/`),

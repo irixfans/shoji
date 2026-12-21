@@ -261,7 +261,7 @@ reviewed twice) is its specification:
 - SGI's logo, fonts, icons and sounds are extracted at build time from a
   PROM image the user supplies. They are never committed.
 - PROM extraction and decompilation tooling is one shared Python toolkit,
-  promkit, in sgi-retools `tools/prom/` (graphics-arch's design, branch
+  promkit, in sgi-retools `tools/prom/` (the reverse-engineering effort's design, branch
   `design/prom-toolkit`, `5b2348b7`). Its outputs follow the
   `prom-manifest/1`, `prom-facts/1` and `prom-assets/1` schemas. It replaces four separate decoders of the same container
   format and five PROM image lists. shoji consumes its output files through
@@ -303,7 +303,7 @@ reviewed twice) is its specification:
 ## Later scope
 
 The Indigo R4000 (IP20) is in scope for a later plan, not a current
-target. graphics-arch is reverse engineering the Indigo, Crimson, Challenge
+target. the reverse-engineering effort is reverse engineering the Indigo, Crimson, Challenge
 and Onyx families (IP12, IP17, IP19, IP20, IP21, IP25) so that work is
 ready when it starts. It begins with the IP20 PROM's NT path.
 
@@ -339,7 +339,7 @@ Done, with notes in [the research directory](research/):
   mips64el target and a non-SGI run command.
 - SGI ARCS compared with what NT uses, independently reviewed and corrected
 - clean PROM readings for the O2, Indy, Indigo, Crimson and Challenge/Onyx
-  (graphics-arch, in chips), and the O2 asset formats, reviewed and
+  (the reverse-engineering effort, in chips), and the O2 asset formats, reviewed and
   reproduced pixel-exact
 - the toolchain: Rust and C drivers built on x86 load on NT 4.0 MIPS
 - Rust firmware booting on a little-endian R5000 O2 in QEMU
@@ -367,10 +367,10 @@ Status on 2026-11-23:
 | Work | Owner | Blocks |
 |---|---|---|
 | shoji's GitHub mirror, an earlier issue | owner | the mirror only |
-| Windy (Indy/Indigo2): desktop reached; Seeq Ethernet remains | sgint agents | the third port |
+| Windy (Indy/Indigo2): desktop reached; Seeq Ethernet remains | the Indy and Indigo2 agents | the third port |
 | R5000 in QEMU's `o2` machine, on the O2 completion branch (QEMU an earlier change, Launcher an earlier change) | O2 model session | the primary verification target |
 | deterministic runs, access trace and frame hash in iris | onyx2-iris | the second target and Indy work |
-| renewed review of the rewritten pipeline design | graphics-arch and an independent reviewer | milestone 1 starting |
+| renewed review of the rewritten pipeline design | the reverse-engineering effort and an independent reviewer | milestone 1 starting |
 
 ## Not yet owned
 

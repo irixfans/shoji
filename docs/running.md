@@ -99,11 +99,11 @@ The primary check is `o2-prom-desktop`. It boots the little-endian rebuild of SG
 its image, on QEMU's R5000 module, and ends logged on with System Properties and winmsd open: the PROM starts, waits five seconds for
 Esc, offers the boot to the layer, which reads the Jazz-made disk through the PROM's own SCSI layer and runs `osloader`. There is no
 separate ARC stage. `QEMU_O2` names the `qemu-system-mips64` binary, `sgi-origami` `0e2174a57e9` (the same as `QEMU`);
-`PROM_UNPACK` is promkit's unpack of SGI's PROM 4.18 (`promkit unpack ip32prom.image --out DIR`, sha256 `11230c35...`), whose bitmaps the
-rebuilt PROM's graphical console copies at build time.
+The PROM image builds from this repository alone: `ip32/prom/layout.json` and the data under `ip32/prom/data` replace SGI's image
+([what the data is](../ip32/prom/README.md#data-from-sgis-image)).
 
 ```sh
-QEMU_O2=/path/to/qemu-system-mips64 PROM_UNPACK=... WORK=... BUILD=... INSTALLED=... NT_KITS=... tools/bootcheck/boot o2-prom-desktop
+QEMU_O2=/path/to/qemu-system-mips64 WORK=... BUILD=... INSTALLED=... NT_KITS=... tools/bootcheck/boot o2-prom-desktop
 ```
 
 **Byte order is a module variant, not a flip.** The shipped O2 is big-endian and SGI's PROMs are big-endian code, so the target is a

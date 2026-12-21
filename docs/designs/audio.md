@@ -475,7 +475,7 @@ more ready and its evidence is worse. iris offered a capture path, and HAL2 was 
 
 Requests this page implies:
 
-- To graphics-arch: a second reading of RAD1's board 12 and board 7 start-up writes by a reader who did not write the QEMU model. Ruling 24 routes it there. (The HAL2 page
+- To the graphics reverse-engineering notes: a second reading of RAD1's board 12 and board 7 start-up writes by a reader who did not write the QEMU model. Ruling 24 routes it there. (The HAL2 page
   this list first asked for is in chips.)
 - To the iris owner, for HAL2, none is needed for the capture. Two would make the proof stronger: play a PBUS channel set up as an 8-bit device by assembling halfwords
   from bytes in the order HAL2's `dma_end` gives (the layout Linux and NetBSD use), raise the PBUS channels' descriptor interrupt on INT3 local 1 bit 4 so an interrupt driver can run.

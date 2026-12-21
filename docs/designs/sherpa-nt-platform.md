@@ -238,7 +238,7 @@ Item 1's seeded tables are an **approximation**, because the real CPU PROM build
 
 The program's proof is a logged-in desktop with System Properties or winmsd. A headless Challenge or Onyx without graphics is accepted instead on a serial console plus a network logon (owner, 2026-11-27).
 
-### 8.2 Requests to graphics-arch
+### 8.2 Requests to the graphics reverse-engineering notes
 
 Requests S-1 to S-11 were answered on 2026-11-28, reviewed, on chips `8017530c`. "Left" names what is still unknown and "Settled by" the route that would settle it.
 

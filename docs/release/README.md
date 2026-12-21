@@ -1,14 +1,15 @@
 # Windows NT 4.0 on SGI MIPS: first preview release
 
 shoji is firmware, hardware abstraction layers (HALs) and drivers that let Microsoft's Windows NT 4.0 for MIPS run on SGI
-machines. This preview covers four families of machines, in emulation only:
+machines. This preview covers four families of machines, in emulation only. Later releases add to it. [The release plan](plan.md)
+says what ships and what is still open. This is a tech preview, and its bar is lower than the bar for later releases.
 
 | Family | Machines | Emulator |
 |---|---|---|
-| Indy | Indy (IP24) | iris, branch `indy/nt` |
-| O2 | O2 (IP32), R5000 and R10000 modules | QEMU, `sgi-origami` branch |
-| Origin 200 and 2000 | Origin 200, Origin 2000 on one and two nodes | QEMU, `sgi-origami` branch |
-| Origin 300 family | Origin 300, Fuel, Origin 350, Tezro, Onyx 350 | QEMU, `sgi-origami` branch |
+| Indy | Indy (IP24) | iris, with changes that are under review (not shipped here) |
+| O2 | O2 (IP32), R5000 and R10000 modules | QEMU, from a `sgi-origami` release |
+| Origin 200 and 2000 | Origin 200, Origin 2000 on one and two nodes | QEMU, from a `sgi-origami` release |
+| Origin 300 family | Origin 300, Fuel, Origin 350, Tezro, Onyx 350 | QEMU, from a `sgi-origami` release |
 
 **Everything here has run only in an emulator. Nothing has ever been run on real SGI hardware**, and no result in this
 release says how a real machine behaves. Read [the feature table](features.md) and [the known issues](known-issues.md)
@@ -17,13 +18,13 @@ before you start: several machines reach the desktop but have gaps that you will
 ## What the release contains, and what it does not
 
 The release assets are our own work: HALs, drivers, answer files, the chain loader and the parts of the Indy's firmware that
-we wrote. **They contain no Microsoft and no SGI files.** You supply those:
+we wrote. **They contain no Microsoft and no SGI files**, and no Microsoft file is in the repository either. You supply those:
 
 | You supply | For |
 |---|---|
 | A Windows NT 4.0 for MIPS CD (Workstation, or Server for the Server variants), as an ISO image | every machine |
 | SGI's PROM image for your machine, from a machine you own or your own archive (list below) | the machines that start from SGI's PROM |
-| An emulator: iris built from branch `indy/nt` (Indy), or QEMU built from the `sgi-origami` branch (the others) | every machine |
+| An emulator: QEMU from a `sgi-origami` release (O2, Origin families), or an iris build that carries the changes under review (Indy) | every machine |
 
 The PROM images the release expects:
 
@@ -38,11 +39,32 @@ The PROM images the release expects:
 The release script refuses to package a Microsoft or SGI file, and the checks that watch for them are described in
 [tools/release](../../tools/release/README.md). The assets are checked, not guaranteed: if you find one in an archive, tell us.
 
+## Boot routes
+
+A machine can start NT by more than one route, and each route that works is shipped and labelled:
+
+1. our bring-up firmware, a small firmware of ours that does what the PROM would do;
+2. SGI's PROM plus our chain loader;
+3. our own little-endian PROM, a tech preview, shipped on each machine once its checks pass. Today that is the Origin 200, the Origin 300 family and the Indy.
+
+The bring-up firmware and SGI's PROM plus our loader ship as rungs of this ladder. The Indigo2 is not part of this release, and its Express graphics checks are off until our PROM loads that board's console files.
+
+[The release plan](plan.md#a-ladder-of-boot-routes) has the table. [The feature table](features.md) says which route each check ran on.
+
+## Emulators
+
+QEMU binaries come from a QEMU `sgi-origami` release. They are not built or shipped from this repository.
+
+iris builds are not shipped from here either. The Indy depends on iris changes that are under review
+([which, and why](../status/iris-dependencies.md)). The Indy ships once a usable iris build carries them, upstream or as a
+tagged build, and [the cross-check against other emulators](../research/indy-emulator-crosscheck.md) contradicts none of them.
+Until then, the Indy runs only on an iris build that carries the changes.
+
 ## The assets
 
 | File | What it is |
 |---|---|
-| `shoji-VERSION-oem-MACHINE.tar.gz` | One per machine: the driver disk (`txtsetup.oem`, the HAL and the drivers) and the answer files that make Setup run unattended, in one directory for each variant of the machine |
+| `shoji-VERSION-oem-FAMILY.tar.gz` | One per IP family: the driver disk (`txtsetup.oem`, the HAL and the drivers) and the answer files that make Setup run unattended, in one directory for each variant of a machine in the family |
 | `shoji-VERSION-chainload.tar.gz` | The chain loader for the Origin and Origin 300 families: the program SGI's PROM starts, our firmware layers and ready-made boot disks, with the `vhdisk` tool |
 | `shoji-VERSION-indy-firmware.tar.gz` | The parts of our Indy firmware and the packer that joins them with your own PROM image into one flash image |
 | `shoji-VERSION-source.tar.gz` | The source of this repository at the release commit |
@@ -53,18 +75,27 @@ SGI's modules into it.
 
 ## Make the install CD
 
-NT Setup reads a CD. You make the CD from your NT 4.0 MIPS CD and one of the driver sets, with `tools/ntiso`. The tool is
-being written and its interface may change, so this is a placeholder. See [tools/ntiso](../../tools/ntiso/README.md) for the
-current one.
+NT Setup reads a CD. You make the CD from your NT 4.0 MIPS CD and our built drivers, with [tools/ntiso](../../tools/ntiso/README.md), a Rust program that reads and
+writes the ISO itself. Its README is the reference for the command line:
 
 ```sh
-# placeholder: check tools/ntiso/README.md for the real command line
-tools/ntiso/ntiso --cd NT40-MIPS.iso --oem shoji-VERSION-oem-origin200.tar.gz --variant one-cpu-vga --out origin200-install.iso
+target/release/ntiso origin300 --nt-iso NTWKS40A.iso --drivers BUILT -o origin300.iso --disk origin300.raw
 ```
 
-What the tool does, in words: it lays the driver set's `cd/` directory over a copy of your NT CD's root, extends `TXTSETUP.SIF`
-so text-mode Setup installs our HAL and drivers, and writes an ISO. Your NT CD is never modified and nothing of Microsoft's
+`ntiso --list` names the machines it knows. `BUILT` is a directory of our built files, laid out as the README describes.
+
+With `--disk` the CD pairs with a prepared disk and Setup runs unattended to the desktop. Without it the CD is for a blank disk: the firmware's disk tool
+(`arcinst`, which the stage starts from the CD when the disk has no partition) makes the system partition, and you answer Setup's screens; text mode finds our HAL, display,
+keyboard and pointer by itself. On the O2 that completes text mode and starts GUI mode, which stops at the display driver for the reason the [tool's README](../../tools/ntiso/README.md) gives, so for a
+working install today use `--disk`.
+
+What the tool does, in words: it adds our HAL, drivers and answer file to a copy of your NT CD's contents, extends `TXTSETUP.SIF`
+so text-mode Setup installs them, and writes an ISO. Your NT CD is never modified and nothing of Microsoft's
 is copied into the release.
+
+The supported CD is the final NT 4.0 MIPS build: Workstation, kernel 4.0.1381.1, with Service Pack 1, the only service pack
+Microsoft shipped for MIPS. Another build or product gets a warning and the tool carries on. It stops only when the CD is not
+an NT MIPS CD at all or one of our files is missing.
 
 ## Install and boot
 
@@ -73,15 +104,12 @@ and how to boot the installed disk afterwards.
 
 ## Licence and notices
 
-Our code is under the BSD 3-Clause licence ([LICENSE](../../LICENSE)). Some drivers carry code from other projects, and
-binary releases must carry their notices. Every asset includes a `NOTICES` directory. In particular:
+One licence file covers the repository: the BSD 3-Clause licence ([LICENSE](../../LICENSE)). Third-party files keep their own
+notices. Some drivers carry code from other projects, and binary releases must carry their notices. Every asset includes a `NOTICES` directory. In particular:
 
 - This product includes software developed by Bill Paul. (The Broadcom BCM570x Ethernet driver adapts OpenBSD's `bge` driver.)
-- The QLogic ISP12160 firmware inside `ql12160.sys` is QLogic's, redistributed under the licence in `NOTICES`.
+- The QLogic ISP12160 firmware inside `ql12160.sys` is QLogic's. It ships, under the licence in `NOTICES`.
 - The Adaptec AIC-7880 sequencer code is Adaptec's and Justin Gibbs's, under the licence in its source header.
-
-[publication-checklist.md](publication-checklist.md) lists the files in the source tree that are not ours or cannot be
-published as they stand.
 
 ## Reporting what you find
 

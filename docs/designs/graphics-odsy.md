@@ -423,7 +423,7 @@ specifies. With no padding, its use is diagnosis: the STOP check logs whether a 
 timeout of the takeback itself, the HAL falls back to the serial console it never stopped.
 
 
-## 8. Required facts, status and requests to graphics-arch
+## 8. Required facts, status and requests to the graphics reverse-engineering notes
 
 Status of each fact the drivers need, then the gaps as numbered requests (V1 to V12; G1 to G7 are the parent page's).
 
@@ -455,7 +455,7 @@ State table for the first ICD (what block each GL state needs and how known it i
 | drawable, clip, buffer select, swap | `0x017`, `0x04b`, `0x040`, `0x041`, `0x024`, registers `0x608` to `0x60f` | words observed; fields unknown |
 | stencil function and ops | one block with function, reference, mask and three ops | software expectation |
 
-**Requests.** Each is for the graphics-arch session, in order of what it unblocks.
+**Requests.** Each is for the graphics reverse-engineering notes, in order of what it unblocks.
 
 - **V1, byte lanes from a little-endian CPU.** Which half of a doubleword a 32-bit store to the command FIFO lands on, the byte order of 64-bit
   stores to the display FIFO, and of the DMA entry, page list, tag halfword and save record, for IP30 (HEART) and IP35 (Bedrock and

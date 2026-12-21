@@ -72,7 +72,7 @@ colour is nearer white (see the driver spec), else white, stored at `+0x40` and 
 
 Four entries at `0x810717d8` (the rebuild keeps its own table): bitmaps and entry tables at `0x8105b970/0x8105ca0c` (17 pixels,
 descent 4), `0x8105cffc/0x8105d054` (20, 4), `0x8105d08c/0x8105dfec` (23, 5), `0x8105e2e4/0x8105ea08` (14, 3), pointed to from
-`+0x08`. The data is the user's image's (`assets.d/gfx.txt`).
+`+0x08`. The data is SGI's, committed under `ip32/prom/data` (`assets.d/gfx.txt` places it).
 
 ## Writing bytes (`write`, 0x810329b8; established)
 

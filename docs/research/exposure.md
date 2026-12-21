@@ -7,7 +7,7 @@ no longer restrict anyone. The table is kept as the record of what was read.
 
 Readers in this research who saw material derived from restricted IRIX
 source, by device. None of these readers is assigned to implement or
-clean-review the devices listed. graphics-arch classified the documents
+clean-review the devices listed. the reverse-engineering effort classified the documents
 on 2026-11-22.
 
 | Reader (note it wrote) | What it saw | Exposed for |

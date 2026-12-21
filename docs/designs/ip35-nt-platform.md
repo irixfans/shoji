@@ -837,7 +837,7 @@ model's source and qtests.
 
 The 2026-11-25 fold read, in `chips` at `3381d666` (each topic
 at the reviewed commit named where used) `devices/{pic,ioc4,isp12160,bcm5701,lucent_ohci}` and `platforms/ip35/{reset-mode-bits,
-pic-option-connector-map,tezro-widgets,pic-alias-big-window,prom-memory-bringup,usb-ohci}.md` with `software/firmware/byte-order.md`. The reviews are the graphics-architecture session's; the pages' sources were not re-checked here.
+pic-option-connector-map,tezro-widgets,pic-alias-big-window,prom-memory-bringup,usb-ohci}.md` with `software/firmware/byte-order.md`. The reviews are the graphics reverse-engineering notes'; the pages' sources were not re-checked here.
 
 ## 12. Reverse-engineering requests
 

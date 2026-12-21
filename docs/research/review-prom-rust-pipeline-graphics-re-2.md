@@ -1,4 +1,4 @@
-# Re-review: docs/designs/prom-rust-pipeline.md, graphics-arch / promkit boundary
+# Re-review: docs/designs/prom-rust-pipeline.md, the reverse-engineering effort / promkit boundary
 
 Reviewer: Sonnet. Document: the Launcher branch that first held these documents, `docs/designs/prom-rust-pipeline.md` (387 lines, fetched
 2026-11-22). Compared against sgi-retools `origin/main` at 022bbbc (`tools/prom/`, `sgi-prom.schema.json`, `schema.py`,

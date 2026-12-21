@@ -299,9 +299,9 @@ says what the board then does. Decoding the host-interface microcode would settl
 **Built (2026-12-18).** The HAL's head does steps 2 and 3 in `driver_ran` (`crates/mgras/src/takeback.rs`), as the VPro head does, and `HwResetHw` only stops the refresher: the Crossbow link reset (the kernel's save, write 0, wait for the port up, restore), the widget control word, the display-bus control words, the bounded bus-status wait, the three reset stores, then the desktop start-up. No timing is written and the raster back end's DAC and synchronisation steps are not run.
 
 **Unknown, and how to settle it.** Whether the board needs the whole re-initialisation (DAC, RDRAM synchronisation, timing, the full-screen clear) or only the reset and the text-port set-up; IRIX always does all of it and its time was not measured. A model run can compare the orders but cannot say what a board needs.
-There is no board to read (section 1), so the answer is a decoder of the host-interface microcode and the Octane diagnostic's behaviour, graphics-arch's call. Until then the full path is the conservative, established one.
+There is no board to read (section 1), so the answer is a decoder of the host-interface microcode and the Octane diagnostic's behaviour, the graphics reverse-engineering notes' call. Until then the full path is the conservative, established one.
 
-## 9. RE facts: status and requests to graphics-arch
+## 9. RE facts: status and requests to the graphics reverse-engineering notes
 
 Facts the design leans on, each with where it stands. "Written" means a gr4 page states it with a rating; "none" means no page.
 

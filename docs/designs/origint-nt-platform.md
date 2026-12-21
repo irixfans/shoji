@@ -431,7 +431,7 @@ polled access and are the HAL's.
 
 ### 5.4 Network
 
-**`ioc3net.sys`, ours, over the IOC3's Ethernet MAC: observed.** On QEMU's `origin200` with the Jazz-made install's TCP/IP (192.0.2.1/24)
+**`ioc3net.sys`, ours, over the IOC3's Ethernet MAC: observed.** On QEMU's `origin200` with the Jazz-made install's TCP/IP (198.51.100.2/24)
 bound to it, NT's `ping -n 10` to a host on a tap device got ten replies and the host's `ping -c 10` got ten from NT. The driver is
 an NDIS 3.0 miniport (the chip logic is [`ioc3-eth`](../../crates/ioc3-eth), written from OpenBSD's `iec(4)` and Linux's `ioc3-eth`; the
 OID answers are [`ndis-eth`](../../crates/ndis-eth)). Constraints the driver meets: `ndis.sys`'s `NdisMMapIoSpace` fails before it reaches the HAL when the adapter's key lacks `BusType`

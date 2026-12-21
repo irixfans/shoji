@@ -1,6 +1,6 @@
 # Putting a built image into a real O2's flash
 
-Nothing here has run on a real O2. The steps follow the stock PROM's code and the part's marking, graded as in [chips `platforms/ip32`](https://forge.example/owner/chips) (`prom-sloader.md`, `prom-rom.md`, `prom-software.md`). The image is the 524,288-byte `prom.bin` that `tools/bootcheck/o2prom-image.sh` builds (dual image with `PROM_DUAL=1`). Its host check is [`tools/pack/o2flash.py`](../../tools/pack/o2flash.py), which runs after every dual pack.
+Nothing here has run on a real O2. The steps follow the stock PROM's code and the part's marking, graded as in the chips repository's `platforms/ip32` pages (`prom-sloader.md`, `prom-rom.md`, `prom-software.md`). The image is the 524,288-byte `prom.bin` that `tools/bootcheck/o2prom-image.sh` builds (dual image with `PROM_DUAL=1`). Its host check is [`tools/pack/o2flash.py`](../../tools/pack/o2flash.py), which runs after every dual pack.
 
 ## What the check says
 

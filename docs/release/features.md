@@ -16,7 +16,9 @@ of the newest recorded run (all in December 2026).
 | missing | No check passes. The row says whether it is not built, not run, or failing |
 
 The **route** is how the machine starts. On the Indy and O2 it is our little-endian PROM built from your own PROM image. On
-the Origin and Origin 300 families it is SGI's own PROM plus our chain loader, which switches the processors to little-endian.
+the Origin 200, Origin 2000 and Origin 300 families the release route is SGI's own PROM plus our chain loader, which switches
+the processors to little-endian. Our own little-endian PROM also starts some of those machines, and the tables say which
+checks passed on it.
 The checks that **install** NT, and most of the checks of serial, network, sound, crash dump and profile on those two
 families, start the machine from our bring-up stage instead (a small firmware of ours that does what the PROM would do).
 The same HAL and drivers run in both, so a bring-up pass is real evidence for the driver, but it is not a pass on the route
@@ -28,12 +30,13 @@ where it happened. Hosts in these runs were heavily loaded, so no run time says 
 ## Indy (IP24)
 
 Emulator: iris, branch `indy/nt` (not yet in iris's main branch). Route: our little-endian PROM, built from your IP24 5.3
-image, for every check below except the plain Setup check, which uses the bring-up stage.
+image, for every check below, Setup included since 2026-12-20. The Indigo2 (IP22 Rev E) is not a release family. Its results
+appear in the Setup and switch rows below.
 
 | Feature | State | Check, date and notes |
 |---|---|---|
 | Start from our PROM to the desktop | works | `indy-le-prom-desktop` 2026-12-19, `indy-desktop` 2026-12-19. One R4400SC processor |
-| Install (unattended Setup) | works | `indy-le-prom-setup` 2026-12-18, from our PROM. `indy-setup` 2026-12-18 on the bring-up stage. Setup leaves the desktop at 1280 x 1024, 8 bits |
+| Install (unattended Setup) | works | `indy-setup` 2026-12-20, from our PROM image (`indy-le-prom-setup` is the same check). Setup leaves the desktop at 1280 x 1024, 8 bits. Indigo2: `indigo2-setup` passed 2026-12-18 through SGI's PROM with our hook, and 2026-12-20 from our little-endian PROM image on an iris with neither the PROM patch nor the low-memory alias but with the batch byte-order fix (shoji `609836ec`, `ce52e4b4`) |
 | Restart | works | `indy-restart` 2026-12-19: Start, Shut Down, Restart returns to the desktop |
 | Shut down | partial | `indy-poweroff` passed 2026-12-19 but failed on 2026-12-18 in two of three runs: the console ends one word short of "computer." A fix is in and has one passing run |
 | Disk and CD | works | WD33C93A SCSI, our miniport. Every check boots from it; Setup reads the CD at SCSI id 4 |
@@ -45,7 +48,7 @@ image, for every check below except the plain Setup check, which uses the bring-
 | Crash dump | works | `indy-dump` 2026-12-19: STOP, dump, restart, `MEMORY.DMP` written |
 | Profile interrupt | works | `indy-profile` and `indy-profile-floor` 2026-12-19 |
 | STOP screen | works | `indy-stop` 2026-12-19 |
-| Switch to IRIX and back | missing | `indy-os-type` and `indy-return` fail: the little-endian PROM sets the switch, then the warm restart into SGI's half crashes on iris. Cause not found |
+| Switch to IRIX and back | partial | `indy-os-type` passed 2026-12-20 (one run): the switch from IRIX to NT. The passing run used an iris build not yet in `indy/nt`. The way back, `indy-return`, failed 2026-12-18 (one run): the warm restart into SGI's half crashed on iris, so no IRIX login. No pass since. Indigo2: `indigo2-os-type` passed 2026-12-20 (one run) and `indigo2-return` failed 2026-12-18 (one run) |
 | R5000 processor | missing | `indy-r5000-desktop` fails: no console output at all. A limit of the emulator and of what is known about the R5000 board |
 | USB, NT Server | missing | The Indy has no USB. No Server check exists |
 
@@ -76,13 +79,13 @@ an assumption about a module nobody has measured.
 ## Origin 200 (IP27)
 
 Emulator: QEMU `sgi-origami`, `-M origin200`, one or two processors. Route: SGI's CPU PROM 6.156 plus our chain loader.
-Only the `*-prom-desktop` checks run on it. Everything else passed on the bring-up stage.
+Only the `*-prom-desktop` and `*-prom-setup` checks run on it. Everything else passed on the bring-up stage.
 
 | Feature | State | Check, date and notes |
 |---|---|---|
 | Start through SGI's PROM to the desktop, one processor | works | `origin200-prom-desktop` 2026-12-19. 128 MiB of RAM; keyboard and mouse |
 | Start with two processors | partial | `origin200-mp-prom-desktop` passed in the last run of 2026-12-19 but failed in the two before it, with no cause found |
-| Install (unattended Setup) | partial (bring-up stage) | `origin200-setup`, `origin200-mp-setup`, `rad4-setup` 2026-12-19. Setup through SGI's PROM has not been run by any check |
+| Install (unattended Setup) | partial (bring-up stage) | `origin200-setup`, `origin200-mp-setup`, `rad4-setup` 2026-12-19 (bring-up stage). Setup through SGI's PROM and the chain loader, one processor: `origin200-prom-setup` and `origin200-prom-setup-desktop` passed 2026-12-20, one run each. The desktop check runs on the RAD4 disk that `origin200-rad4-prom-setup` made. That Setup check passed once and failed once: its serial log read `dissk(1)` for `disk(1)` in one OS Loader line, a doubled character on the console path, cause not found. Two processors through the PROM: not run |
 | NT Server | partial (bring-up stage) | `origin200-server-setup` 2026-12-18, `origin200-server-desktop` 2026-12-19 |
 | Disk and CD | works | QLogic ISP1040 under the stock `ql10wnt.sys`: every PROM check boots from it. The CD is read by Setup (bring-up stage) |
 | Network | partial (bring-up stage) | `origin200-net` 2026-12-19: `ioc3net.sys`, ten pings each way |
@@ -123,7 +126,7 @@ our chain loader. Only the `*-prom-desktop` checks run on it.
 ## Origin 300 family (IP35)
 
 Emulator: QEMU `sgi-origami`: `origin300`, `fuel`, `origin350`, `tezro`, `onyx350`. Route: SGI's IP35 CPU PROM 6.210 plus
-our chain loader. As on the other PROM machines, only the `*-prom-desktop` and `*-return` checks run on that route.
+our chain loader. As on the other PROM machines, only the `*-prom-desktop`, `*-prom-setup` and `*-return` checks run on that route.
 
 **None of these machines has a display of its own in the emulator.** The checks use a VGA card as a stand-in, so the
 graphics rows say "VGA stand-in" and prove nothing about SGI's VPro, InfiniteReality or other boards. Drivers for the Fuel's
@@ -134,7 +137,7 @@ The cells hold the check and the state.
 | Feature | Origin 300 | Fuel | Origin 350 | Tezro | Onyx 350 |
 |---|---|---|---|---|---|
 | Start through SGI's PROM to the desktop | works: `origin300-prom-desktop` 2026-12-19 (two processors) | works: `fuel-prom-desktop` 2026-12-19 | works: `origin350-prom-desktop`, `origin350-mp-prom-desktop` 2026-12-19 | works: `tezro-prom-desktop` 2026-12-19, `tezro-mp-prom-desktop` 2026-12-18; `tezro-two-pic-desktop` failed in the last run | partial: `onyx350-prom-desktop` passed in one run of 2026-12-19 and failed in the next, cause not found |
-| Install (unattended Setup) | partial (bring-up stage): `origin300-setup`, `origin300-usb-setup` 2026-12-19 | partial (bring-up stage): `fuel-setup`, `fuel-isp-setup` 2026-12-19 | partial (bring-up stage): `origin350-setup`, `origin350-up-setup` 2026-12-19 | partial (bring-up stage): `tezro-up-setup` 2026-12-19. `tezro-setup` fails: GUI-mode Setup hangs | partial (bring-up stage): `onyx350-up-setup` 2026-12-19. `onyx350-setup` fails with STOP 0x3B |
+| Install (unattended Setup) | partial (bring-up stage): `origin300-setup`, `origin300-usb-setup` 2026-12-19. Through SGI's PROM and the chain loader: `origin300-prom-setup` passed 2026-12-20 and `origin300-prom-setup-desktop` passed on its disk | partial (bring-up stage): `fuel-setup`, `fuel-isp-setup` 2026-12-19 | partial (bring-up stage): `origin350-setup`, `origin350-up-setup` 2026-12-19 | partial (bring-up stage): `tezro-up-setup` 2026-12-19. `tezro-setup` fails: GUI-mode Setup hangs | partial (bring-up stage): `onyx350-up-setup` 2026-12-19. `onyx350-setup` fails with STOP 0x3B |
 | Disk and CD | works: ISP1040 under `ql10wnt.sys` | works: ISP12160 under our `ql12160.sys` | works: ISP12160 | works: ISP12160 | works (as the Origin 350) |
 | Multiprocessor | works: two processors | one processor | works: `2 System Processors` (the Workstation licence's limit) | works: `tezro-mp-prom-desktop` | one processor in the checks that pass; four not run |
 | Network | partial (bring-up stage): `origin300-net` passed in one run of 2026-12-19, failed in the next | partial (bring-up stage): `fuel-net` passed, then failed once on a fault since fixed | partial (bring-up stage): `origin350-net` 2026-12-19 | partial (bring-up stage): `tezro-net` 2026-12-19 | partial (bring-up stage): `onyx350-net` passed in one run, failed in the next |
@@ -148,7 +151,7 @@ The cells hold the check and the state.
 | Graphics | VGA stand-in only | VGA stand-in only | VGA stand-in only | VGA stand-in only | VGA stand-in only |
 | NT Server | missing: `origin300-server-setup` last passed 2026-12-03 and needs a rerun | missing: no check | missing: `origin350-server-setup` fails (a prelude timeout) | partial (bring-up stage): `tezro-server-setup` 2026-12-18 | missing: never run |
 | Switch to IRIX and back | partial: `origin300-os-type` 2026-12-19 and `origin300-switch` 2026-12-17 pass; `origin300-return` passed in one run and failed in the next | works: `fuel-return` 2026-12-19 | works: `origin350-return` 2026-12-18 | works: `tezro-return` 2026-12-18 | works: `onyx350-return` 2026-12-18 |
-| Our own PROM replacing SGI's | missing: `origin300-le-prom-desktop` fails (cause not confirmed) | missing: fails | missing: fails | missing: fails | missing: fails |
+| Our own PROM replacing SGI's | partial: `origin300-le-prom-desktop` reaches the NT desktop with two processors (2026-12-20) | partial: `fuel-le-prom-desktop` reaches the NT desktop (2026-12-20) | partial: `origin350-le-prom-desktop` reaches the NT desktop (2026-12-20) | partial: `tezro-le-prom-desktop` reaches the NT desktop (2026-12-20) | partial: `onyx350-le-prom-desktop` reaches the NT desktop (2026-12-20) |
 
 "Switch to IRIX and back" needs an IRIX disk of your own. NT writes the byte-order setting, SGI's PROM boots IRIX from the
 second disk to its login prompt, and the chain loader brings NT back. The checks test that loop in the emulator only.

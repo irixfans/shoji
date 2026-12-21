@@ -522,7 +522,7 @@ an ICD (section 5.1). Still open:
 - whether Express console microcode survives the little-endian restart, and GIO32 byte order (step 10);
 - the VPro and IMPACT halves of the cut-command question (big-iron request 17) and the rest of big-iron's open gaps (steps 11 and 12).
 
-Requests for the graphics-arch session:
+Requests for the graphics reverse-engineering notes:
 
 - **G1, newport: a REX3 page.** The registers the DLL and ICD use (block draw, copy, stipple, span and line draw, HOSTRW packed modes,
   DCB access), graded from the REX3 specification, NetBSD and the shipped IP22 PROM, with the byte lanes a word store sets.

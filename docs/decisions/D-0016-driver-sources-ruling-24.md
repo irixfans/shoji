@@ -6,7 +6,7 @@
 
 ## Context
 
-A driver written from our own emulator model would only model the model. The graphics-arch effort keeps reviewed reverse-engineering repositories (chips, kona, odsy, crime, gr2, gr4 and others).
+A driver written from our own emulator model would only model the model. The the reverse-engineering effort effort keeps reviewed reverse-engineering repositories (chips, kona, odsy, crime, gr2, gr4 and others).
 
 ## Decision
 

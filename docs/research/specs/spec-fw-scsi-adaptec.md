@@ -225,10 +225,10 @@ the routine makes to other firmware (console text, the cache and delay routines,
 queue, blocks and queue-out array afterwards. The chip answers its status registers from a seed and holds what was written
 elsewhere; two thirds of the seeds use a bus that mostly passes through the negotiation phases and one in five a target that
 rejects. A build with `--features fixture` keeps every routine a symbol and links in the ones nothing calls, so the fixture can
-enter each. The stock segment is the user's (`promkit unpack`); the build needs it for the sequencer program:
+enter each. The sequencer program is committed data (`ip32/prom/data/scsi_adaptec_sequencer.bin`); the comparison still needs the user's stock segment (`promkit unpack`):
 
 ```sh
-SHOJI_PROM_FIRMWARE=UNPACK/segments/firmware.bin sh ip32/toolchain/build.sh firmware mips-r5000-none OUT fixture
+sh ip32/toolchain/build.sh firmware mips-r5000-none OUT fixture
 mkdir -p DIR/rec && cp UNPACK/segments/firmware.bin OUT/firmware.elf DIR/ && cp ip32/prom/firmware/tests/record/adaptec_compare.py DIR/rec/
 # in the toolchain image, with DIR mounted at /work:
 mips-linux-gnu-nm -C -n /work/firmware.elf > /work/firmware.nm

@@ -38,8 +38,9 @@ Everything below was seen in an emulator. None of it has been checked on real ha
   check.
 - **Switching to IRIX** works on the Origin 300 family only, with your own IRIX disk. On the Indy it fails, and on the Origin 200
   and 2000 and O2 the release has no image that can switch back.
-- **Our own PROM instead of SGI's** reached the desktop once on the Origin 200 (2026-12-20). It does not start on the Origin 2000 or the
-  Origin 300 family yet, and the release does not use it on any of them.
+- **Our own PROM instead of SGI's** reached the NT desktop on the Origin 200, the Origin 300 with two processors, Fuel, Origin 350,
+  Onyx 350 and Tezro (2026-12-20, one run each). It does not start on the Origin 2000 yet, and the release does not use it on any
+  of them.
 - **USB** has no driver for the O2, Origin 200 or Origin 2000, and the Indy has no USB hardware. The Origin 300 family has a USB stack.
 - **Serial on the Indy** fails its check on the iris this release names, for want of a loopback in iris.
 - **NT Server** is installed only where the table says so. Server Setup needs your NT 4.0 Server CD.

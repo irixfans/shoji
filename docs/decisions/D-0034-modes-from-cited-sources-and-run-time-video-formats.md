@@ -10,7 +10,7 @@ The PROM leaves each head in one mode. Offering other resolutions needs timing t
 
 ## Decision
 
-A head offers only modes it can set from cited sources. SGI's video format files are read from the user's own IRIX media at run time, like microcode, and are never shipped or committed: ruling 21 covers them. The graphics-arch effort does the reverse engineering of the formats. Every head keeps the PROM's mode as the boot mode the HAL's text uses.
+A head offers only modes it can set from cited sources. SGI's video format files are read from the user's own IRIX media at run time, like microcode, and are never shipped or committed: ruling 21 covers them. The the reverse-engineering effort effort does the reverse engineering of the formats. Every head keeps the PROM's mode as the boot mode the HAL's text uses.
 
 ## Alternatives rejected
 

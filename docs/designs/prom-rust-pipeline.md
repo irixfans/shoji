@@ -1,5 +1,7 @@
 # From SGI PROM images to Rust firmware: the pipeline
 
+The owner's later decisions on the goal, method and pipeline are in [prom-from-scratch.md](prom-from-scratch.md). Where this document has the build take bitmaps, fonts or sound from a user-supplied SGI image, or keeps SGI instruction sequences as interim assembly, that document governs.
+
 Status: design, for decision; nothing is built except where a commit is named. New names are marked
 *(proposed name)*; the appendix dispositions every review finding.
 
@@ -50,8 +52,8 @@ drawn from the PROM's code is a software expectation; a claim resting only on de
 6. **m2c is trialled beside Ghidra** (stage 2).
 7. **Big-endian faithful first**; NT changes are declared divergences. The faithful build stays in CI.
 8. **Verification targets.** QEMU's `o2` is primary. The R10000 cold-boot match is the first acceptance; the
-   R5000 match is the second, once the O2 model session's integration branch lands R5000 support (QEMU PR
-   #2416, Launcher an earlier change). iris is the second target, after the determinism work another run is doing
+   R5000 match is the second, once the O2 model work's integration branch lands R5000 support (QEMU PR
+   #2416, Launcher an earlier change). iris is the second target, after the determinism work now under way elsewhere
    (deterministic O2 clocks, a structured access trace, frame hashes); milestone 1 uses it only for the
    hello test. iris's O2 devices are partly ported from QEMU, so the two agreeing is weaker evidence than
    agreeing with hardware: iris guards against QEMU-specific accidents only.
@@ -88,7 +90,7 @@ below) that the export, `promkit validate`, the m2c extractor and the comparer c
 One headless run, `re-run --ghidra-export IMAGE --sgi-prom PROM.json` (option proposed): `SgiPromImport.java`
 as pre-script, Ghidra's analysis, then the post-script `SgiPromCodeExport.java` (approved name), which reads
 `prom.json` for the region map and writes `code.json`. The scripts and the RE container belong to
-graphics-arch's toolchain design (sgi-retools branch `design/re-toolchain-hardening`, c32591a4, settled, names
+the graphics reverse-engineering notes' toolchain design (sgi-retools branch `design/re-toolchain-hardening`, c32591a4, settled, names
 approved by the owner) owns the scripts, the m2c fork (commit 9dc1bd4b) and the container. The Java
 post-script writes the records, and a Python finish step resolves addresses, joins register names from the
 per-family device map (`devices/address-map.toml` in each RE repo), merges hand edits, validates and writes `code.json`. Neutral names
@@ -280,7 +282,7 @@ Cause, PageMask, WatchLo and WatchHi cleared, the K0 read-modify-write at `0xbfc
 cache and TLB initialiser at `0xbfc019b0`, register zeroing); the PRId-keyed cache-resident stack and its
 fill; the segment finder and checksum; the call into `post1`; the fallback and two blink loops; the warm
 `XFER` path; the battery-RAM writes; the reason-code entry at `0xbfc00100`; and the five flash routines.
-Acceptance runs on QEMU's `o2`: the R10000 offering now, the R5000 offering when the O2 model session's
+Acceptance runs on QEMU's `o2`: the R10000 offering now, the R5000 offering when the O2 model work's
 branch lands (rule 8); until then the R5000-only work (48-entry TLB loop, Config-sized cache loops, K0
 write) has unit tests and iris reaching `Option?` and is unverified at request level.
 
@@ -327,7 +329,7 @@ Acceptance tests, in order:
 7. **Build checks.** ISA scan, canary under 4 KiB in the test 6 run, size, raw-address, denylist.
 8. **Records.** The `sloader` pages are independently reviewed; every Rust item is in the address map and every
    `sloader` function the stock run executes has a Rust item.
-9. **Cold boot matches, R5000.** Once the model session's branch lands, tests 3 and 6 pass on the R5000
+9. **Cold boot matches, R5000.** Once the model work's branch lands, tests 3 and 6 pass on the R5000
    offering (PRIds `0x23` and `0x28`, its own TLB and cache work).
 
 Unverified on the model, as no run reaches them: the five routines past `0xbfc00100`, the warm `XFER` path
@@ -353,7 +355,7 @@ are model-relative: real little-endian CRIME, MACE and GBE behaviour is unknown.
 
 | Risk or unknown | What would settle it |
 |---|---|
-| R5000 not yet on QEMU's `o2`; the second acceptance waits for it | The O2 model session's branch; meanwhile the R10000 offering, iris and unit tests |
+| R5000 not yet on QEMU's `o2`; the second acceptance waits for it | The O2 model work's branch; meanwhile the R10000 offering, iris and unit tests |
 | Determinism shown on one scenario, one QEMU build, R10000 only | Test 3 on both CPUs; every accepted scenario run twice |
 | Ghidra decompiled 909 of 1,549 firmware functions and merged some boundaries | `decompiled` per function; hand-set boundaries graded inferred; the m2c trial |
 | Reference runs may miss paths hardware takes (the disk-less spike run listed no audio, network or SCSI node) | Scenarios with disks, network and input; coverage report |
@@ -368,9 +370,9 @@ are model-relative: real little-endian CRIME, MACE and GBE behaviour is unknown.
 ## Appendix: review findings
 
 "Indep." and "promkit" are the first-round [independent](../research/review-prom-rust-pipeline.md)
-and [promkit-owner](../research/review-prom-rust-pipeline-graphics-arch.md) reviews; "Indep. 2"
+and [promkit-owner](../research/review-prom-rust-pipeline-graphics-re.md) reviews; "Indep. 2"
 and "promkit 2" the renewed [independent](../research/review-prom-rust-pipeline-2.md) and
-[promkit-owner](../research/review-prom-rust-pipeline-graphics-arch-2.md) ones.
+[promkit-owner](../research/review-prom-rust-pipeline-graphics-re-2.md) ones.
 
 Round 1 findings were fixed in the rewrite the renewed reviews examined, which confirmed all but Indep. B2,
 S1, S6, S7, promkit 4 and 8 (finished below). Rejected in round 1, found sound by Indep. 2: trace events as

@@ -72,7 +72,7 @@ The Crimson PROM 4.0.3 can run on a model without further reading of other machi
 
 ## 8. Requests and hardware
 
-Request to graphics-arch, numbered here (it was S-2 in the Everest design). Answered in part on 2026-11-28 (chips `8017530c`, `platforms/ip17/prom-software.md`).
+Request to the graphics reverse-engineering notes, numbered here (it was S-2 in the Everest design). Answered in part on 2026-11-28 (chips `8017530c`, `platforms/ip17/prom-software.md`).
 
 | # | Ask | Answer | Left, and what would settle it |
 |---|---|---|---|

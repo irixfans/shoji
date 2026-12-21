@@ -6,7 +6,7 @@ first review. I did not read the other renewed review in this directory.
 
 Ratings: **blocker** (cannot be accepted as a contract until fixed), **should-fix**, **nit**.
 
-Checked against: the first review and graphics-arch's review; the reference-capture spike; shoji
+Checked against: the first review and the reverse-engineering effort's review; the reference-capture spike; shoji
 `spike/prom-trace` `e0297ea53f3` (cloned; patch applies cleanly to this tree with `git apply --check`, the
 comparer's 4 tests pass); sgi-retools `origin/main` `022bbbc` (the promkit asset step is on main now);
 chips `815f5956` (`prom-software.md`, `prom-r5000.md`, `prom-assets.md`); QEMU `origin/sgi-origami`

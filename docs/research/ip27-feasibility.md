@@ -12,7 +12,7 @@ expectation** (a public driver or manual page assumes it), **inferred**
 (follows from cited facts, nobody states it), **unknown**.
 
 Revisions: Launcher `fc14e9c57f6`; QEMU `origin/sgi-origami` `31bd5b20a13`.
-The reverse-engineering roots under the graphics-arch scratch directory were
+The reverse-engineering roots under the the reverse-engineering effort scratch directory were
 not git checkouts and held no IP27 readings, so no repository commit is cited
 from them.
 

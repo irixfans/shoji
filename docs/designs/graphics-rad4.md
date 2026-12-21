@@ -185,9 +185,9 @@ A CPU store is one command, and a DMA chain is the only command that can be in f
 | F7 | Direct map and DMA for bus 1 | not set up (origint 4.8) | DMA on the Origin 2000 | HAL work |
 | F8 | Timing bank depths, option-field effects, the board's real frame rate | unknown, hardware only | nothing planned | psitech open questions 3, 4, 9 |
 | F9 | Pixel and window-ID wiring | unknown, hardware only | any depth but 32, GL layer planes | psitech open questions 5, 6 |
-| F10 | Whether the board carries any drawing chip | unknown | reopening the engine question | graphics-arch, G-R2 below |
+| F10 | Whether the board carries any drawing chip | unknown | reopening the engine question | the graphics reverse-engineering notes, G-R2 below |
 
-Requests to the graphics-arch session (numbered apart from the shared G1 to G7 of [graphics section 10](graphics.md#10-unknowns-and-requests)):
+Requests to the graphics reverse-engineering notes (numbered apart from the shared G1 to G7 of [graphics section 10](graphics.md#10-unknowns-and-requests)):
 
 - **G-R1, psitech: read the rectangle DMA fill and copy routines in full.** `kernel-driver.md` says they were read only as far as they share code with the move routine. Settle whether a copy is board to host to board or another sequence, how a fill's source row is addressed, and what the copy does with the plane mask. Answers section 3's inferred copy path.
 - **G-R2, psitech: search again for any chip name.** Owner's guide scans, PsiTech's retained product pages and period reviews, for a controller or accelerator part. Record the bounded negative if none turns up.

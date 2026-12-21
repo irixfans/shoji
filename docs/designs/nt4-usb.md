@@ -104,7 +104,7 @@ mass storage; several OpenHCI controllers' sharing of one hub walk. EHCI and hot
 
 ## 9. What reverse engineering answered, and what is still open
 
-The graphics-arch effort folded its USB answers into [the IP35 design](ip35-nt-platform.md#5-2-keyboard-and-mouse) after this design's first draft
+The graphics reverse-engineering notes' effort folded its USB answers into [the IP35 design](ip35-nt-platform.md#5-2-keyboard-and-mouse) after this design's first draft
 (read after the code was written; the stack agrees with it):
 
 - **Hub on root port 1, keyboard on its port 1 and mouse on its port 2** (the Onyx 300 guide's hardware paths; the Origin 300 is **inferred** to match). The

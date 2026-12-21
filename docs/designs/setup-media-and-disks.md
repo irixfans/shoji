@@ -278,13 +278,13 @@ Two placements fit: a RAW partition (chosen now) and a volume-directory file (ex
 | Size ceiling | the free space outside IRIX's partitions; 16 slots | the volume header partition, which the published `fx` examples show at 2,835 to 4,096 blocks (about 1.4 to 2 MiB), so the window means a much larger header partition; the entry's count is a signed 32-bit integer; 15 entries shared with `sgilabel`, `sash`, `symmon`, `ide` and the `xlvlab` label files |
 | Made after IRIX is installed | yes, in space IRIX left free | no: root starts where the header ends, so the header cannot grow in place. The window comes first |
 | Public dvhtool, adding or removing any header file | untouched: it edits sector 0's fields and keeps the rest (observed) | reads every entry into memory, then writes all of them back to back from block 4 of partition 8 in slot order (observed). The window's size is the tool's memory need, and it moves whenever an earlier entry changes size |
-| SGI's dvhtool | its `-v` operations act on the directory; the page leaves partitions to `fx` | the published page says that when free space in the header is fragmented the tool copies all files to `/tmp` and back, so it needs the window's size free in `/tmp` and may move it (established as published text; the allocation order is unknown) |
+| SGI's dvhtool | its `-v` operations act on the directory; the page leaves partitions to `fx` | the published page says that when free space in the header is fragmented the tool copies all files to the temporary directory and back, so it needs the window's size free there and may move it (established as published text; the allocation order is unknown) |
 | `fx` | its standard layouts write a new partition table and warn that all data is lost, which drops a RAW partition outside the standard set (inferred from the examples); the expert mode keeps custom layouts | `label/create/directory` clears the directory, so the entry goes (established as published text); a standard layout resets the header to its default size (inferred from the examples) |
 | Other writers of the header: `xlv_make` labels, the installer's copy of `sash` | none | unknown whether they pack or move other entries |
 | Position stable under routine use | yes | no: a routine `dvhtool` add can relocate it. NT's per-disk records are keyed by a partition's absolute offset (inferred, a recollection of NT 4), so a move may change drive letters |
 | Found how | scan the RAW partitions for an MBR and a table inside the partition (no name, no private type) | by name, the way the PROM and `sash` find every header file |
 | What the stock PROM and `sash` show | an unmounted data partition | a file that lists beside `sash`, which `boot` would refuse to run (not checked) |
-| IRIX-side save and restore | `dd` on the partition device | `dvhtool` `get` and `creat` copy the whole disk image to and from a file, within the memory and `/tmp` limits above |
+| IRIX-side save and restore | `dd` on the partition device | `dvhtool` `get` and `creat` copy the whole disk image to and from a file, within the memory and temporary-directory limits above |
 
 **Choice now: P1, the RAW partition.** Routine IRIX tools never move it and never read it into memory, it can be made after IRIX is installed, and its size is only the free space. P2's
 merits are real: it is found by name, it lives in the region IRIX already reserves for the header, and `dvhtool` gives IRIX users a file-level backup. Its costs are all in routine use:
@@ -403,7 +403,7 @@ What each tool is known to do, so the design rests on stated behaviour:
 | Same, removing a file | the same read-all and write-all pass without the removed entry | observed |
 | Same, replacing | the old entry is zeroed and the file lands in the first free slot, which may be earlier, so the order can change | observed |
 | Same, capacity test | compares the sum of lengths with the header partition's size without rounding to blocks or counting the four leading blocks | observed |
-| `dvhtool(1M)`, IRIX 6.2 reference page | `creat` overwrites an entry of the same name and `add` does not; several megabytes of `/tmp` may be needed and the tool runs slower when free space in the header is fragmented, because all files are copied to `/tmp` and back | established as published |
+| `dvhtool(1M)`, IRIX 6.2 reference page | `creat` overwrites an entry of the same name and `add` does not; several megabytes of temporary space may be needed and the tool runs slower when free space in the header is fragmented, because all files are copied to the temporary directory and back | established as published |
 | Disks and Filesystems guide (007-2825-013) and the `fx(1M)` page | the header holds `sgilabel` (created by `fx`, not to be deleted), `sash`, `symmon`, `ide`, `fx` and `xlvlab*` files that XLV creates automatically; `fx` adds no files and clears the directory on `label/create/directory`; the listings show first files at blocks 2 and 3 and an 11 KB `xlvlab` followed by a gap; header partitions of 2,835 to 4,096 blocks | established as published |
 | SGI's `dvhtool`, `fx`, the XLV label writer, the installer's `sash` copy, `sash` and the PROM's header reader on an entry that is large or last | not read; shipped binaries could be run for behaviour only | unknown |
 
@@ -433,7 +433,7 @@ window start added, exactly as 4.5.4 has it for a RAW window. If it does not, it
 
 | Check | Run | Passes if |
 |---|---|---|
-| M1 | SGI's `dvhtool` `add`, `creat` and `delete` of a small file on a header that holds a large last entry, with a small `/tmp` | the large entry is unchanged or moved whole, and the tool fails without damage when `/tmp` is too small |
+| M1 | SGI's `dvhtool` `add`, `creat` and `delete` of a small file on a header that holds a large last entry, with a small temporary directory | the large entry is unchanged or moved whole, and the tool fails without damage when the temporary directory is too small |
 | M2 | `fx` writing `sgilabel`, and the other `label` commands used in an installation | the directory and the window's bytes are unchanged, apart from `create/directory`, which the repair covers |
 | M3 | creating and deleting an XLV volume on a disk whose header holds the window | the window's entry and bytes are unchanged |
 | M4 | the installer's `sash` copy onto the prepared disk, with and without a repartition | the entry and bytes survive an install that keeps the layout |

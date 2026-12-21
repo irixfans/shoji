@@ -1,5 +1,7 @@
 # Authentic firmware: the route by which each machine reaches NT
 
+Goal and method: [prom-from-scratch.md](prom-from-scratch.md). shoji's own build is to produce every PROM image from our source and resources, with no SGI image as an input, as a one-for-one Rust translation that builds both byte orders. This document records what each machine does today and where each flash layout stands. Where it describes a route that packs or patches the user's SGI image, that route is interim until the machine's from-scratch PROM exists. The ladder in section 1 agrees with the new design through step 3. Its step 4 is not addressed by it.
+
 Status: design, with parts built. Built: the Indy's route (section 3.1); the O2's little-endian PROM rebuild with the ARC library inside, and its dual image (sections 3.2 and 11.2.2, [O2 status](../status/ip32-o2.md)); and the chain loader on the Origin 200, 2000, 300 and the Fuel, which runs on QEMU (section 1.2, [chain-load](chain-load.md), [status pages](../status/README.md)). Built since, not yet run: the rebuilt IP35 and IP27 PROMs' own hand-over to the layer (section 1.3, feature `nt-handover`), which builds little-endian and passes its host tests, with the layer placed in the PROM image itself by the packer on both machines. Not built: the Origin, IP35 and Octane PROM rebuilds as complete little-endian firmware. The final route on every machine is our rebuilt SGI PROM built little-endian with the ARC library linked in, beside the same PROM built big-endian (SGI's stock PROM until the rebuild is complete): section 11 and [D-0031](../decisions/D-0031-two-firmwares-alpha-style.md) as amended on 2026-11-27. Until a machine's rebuild is complete its working route is chain-loading from the stock PROM (section 1.2). Not independently reviewed. QEMU and iris were read, not run. Every "observed" below is a reading of a shipped binary or a result in the notebooks, and each emulator result is a result of that model, not of hardware. Property and option names are placeholders until the owner names them.
 
 Ratings are the six of QEMU's SGI manual pages: established, observed, software expectation, inferred, approximation, unknown.
@@ -172,7 +174,7 @@ What is known about the latch:
 | No shipped O2 PROM tests Config bit 15 or writes a mode word | established for the start-up, inferred for the rest of the image |
 | CRIME 1.5 has no pin that writes the R10000's mode ROM, and the PROM never writes a byte-order control | established for CRIME 1.5 and the PROM (chips `d053c6b0`, `platforms/ip32/reset-byte-order`). In-circuit rewrite is inferred from the missing pin. Unknown for CRIME 1.1 to 1.4, the `BigEndian` strap and the part fitted |
 | What a little-endian CPU sees from CRIME, MACE and the GBE: the same bytes at the same addresses in its own order, CRIME bit 8 following | approximation (QEMU `ip32` page; no hardware source) |
-| The model's byte order is a CPU flag where the hardware has ROM contents | model limit: step 4 replaces it, and belongs to the O2 model session |
+| The model's byte order is a CPU flag where the hardware has ROM contents | model limit: step 4 replaces it, and belongs to the O2 model work |
 
 There is no authentic software route on the O2. The only way to a little-endian O2 is a module whose mode ROM says so, which
 is a hardware change. Step 4 here is a declared module population, modelled as a hardware input rather than a CPU flag. The hardware-modification rule as
@@ -194,7 +196,7 @@ Steps and tests:
 | 3 | devarc's O2 logic runs on top of the PROM behind the option (the plan and what was built are below). Its CRIME bank, MACE ISA, PCI, AIC-7880 and GBE set-up code is not in the layer, because the PROM did them | Option off equals step 2. On: `o2-prom-desktop` (R5000 module) |
 | 4 | Replace `big-endian=off` with the mode ROM's contents as a property of the CPU module, latched at cold reset (power-on and CRIME bit 11), kept across soft reset, reported by CRIME bit 8 | qtest: cold reset re-latches, soft reset keeps, bit 8 follows. Retires the setting [o2-little-endian](o2-little-endian.md) section 2 designs |
 
-The QEMU work (`o2.c`, `crime.c`) belongs to the O2 model session. This design asks for it and does not edit those files.
+The QEMU work (`o2.c`, `crime.c`) belongs to the O2 model work. This design asks for it and does not edit those files.
 
 #### Step 3 plan: the ARC layer inside the little-endian PROM
 
@@ -413,7 +415,7 @@ The bring-up tool keeps `x-cpu-byte-order`, `x-restart-entry` and `big-endian=of
 | Origin 300/350, Fuel, Tezro | As the Origin, plus XBridge and PIC little-endian behaviour (rule R of the IP35 design) |
 | Octane, Octane2 | The latch and the low-RAM alias |
 
-## 7. Requests to graphics-arch
+## 7. Requests to the graphics reverse-engineering notes
 
 Answers go in chips with its grades, from permitted sources only. Needed-by names the step each blocks.
 
@@ -437,7 +439,7 @@ Chips commits `d053c6b0` (IP22, IP32, IP30), `348a7751` (IP27, IP35) and, in the
 |---|---|---|
 | RE-1 | Both images read Status once, to OR in CU1, and test no bit, so the restart after a flip is not told from a power-on (`64ac73e6`). The flip runs only when Config.BE is clear, so its CPUCTRL0 store at `0xbfa00000` is the correct view on a little-endian CPU and the wrong one on a big-endian CPU (`7be0c885`) | What the PROM does far from the reset routine on a flip-induced restart |
 | RE-2 | Indy EEROM word 0 holds the MC endian bit (15) and the R4000 EndBit (10), and firmware can rewrite it through the MC (`d053c6b0`). The BE-to-LE flip relies on `WR_ST` reloading the MC mode bit: unknown, leaning reload (`7be0c885`). Memory is doubleword-invariant (established at specification level only, not observed on hardware; `cfd642ee`). HPC3 sub-word registers sit at A^3 and A^2 (`3abfacfc`) | Whether bit 18 reloads from the EEPROM on `WR_ST`: the PROM source shows the intent, no hardware confirms it. What a wrong-view MC access returns. The three leading MC bits, word 17, and the R4600 and R5000 variants |
-| RE-5 | CRIME 1.5 has no mode-ROM write pin (`d053c6b0`; page `platforms/ip32/reset-byte-order.md`, created in `e84aae76`, corrected in `6905425c` and `294160e8`). The R5000 stream is established for the VR5000 and RM5271 and inferred for the IDT R5000 (`3abfacfc`, `8969537e`). "Remove Support for Little Endian" is a design-review action item, not shown done, so CRIME 1.5 behaviour for a little-endian CPU is unknown (`8969537e`). No firmware path sets the next reset's byte order: the R5000 family's `EndBit` is re-read only on a cold `VccOk` reset, and CRIME 1.1 has no mode-stream pin, so that stream does not pass through CRIME. A little-endian R5000-family CPU takes the word at address 0 from SysAD[31:0], so instruction-word pairs are exchanged unless CRIME compensates, which corrects the earlier claim that instruction fetch is unaffected (`c083ed27`) | The module wiring of `ModeIn` and `BigEndian`, and the part fitted. Whether CRIME compensates. Whether CRIME 1.1 wires `Big_Endian`, which revision removed little-endian support, and whether the part is rewritable in circuit. Now graphics-arch's top priority |
+| RE-5 | CRIME 1.5 has no mode-ROM write pin (`d053c6b0`; page `platforms/ip32/reset-byte-order.md`, created in `e84aae76`, corrected in `6905425c` and `294160e8`). The R5000 stream is established for the VR5000 and RM5271 and inferred for the IDT R5000 (`3abfacfc`, `8969537e`). "Remove Support for Little Endian" is a design-review action item, not shown done, so CRIME 1.5 behaviour for a little-endian CPU is unknown (`8969537e`). No firmware path sets the next reset's byte order: the R5000 family's `EndBit` is re-read only on a cold `VccOk` reset, and CRIME 1.1 has no mode-stream pin, so that stream does not pass through CRIME. A little-endian R5000-family CPU takes the word at address 0 from SysAD[31:0], so instruction-word pairs are exchanged unless CRIME compensates, which corrects the earlier claim that instruction fetch is unaffected (`c083ed27`) | The module wiring of `ModeIn` and `BigEndian`, and the part fitted. Whether CRIME compensates. Whether CRIME 1.1 wires `Big_Endian`, which revision removed little-endian support, and whether the part is rewritable in circuit. Now the graphics reverse-engineering notes' top priority |
 | RE-6 | The R10000 latches SysAD[24:0] at cold reset and a soft reset keeps them (established). Replay is inferred and a board strap is the unknown alternative, disfavoured and not excluded (`348a7751`, `103b4b78`). IRIX `flash` keeps a cleared bit 15 on its default path (`348a7751`). The flash store is at `+0x64` in the record at `0x60` to `0xaf`. The time constant at flash `0x60` has no software reader anywhere in the IRIX tree, which points to a hardware reader of the record (`103b4b78`). A whole-Hub reset restarts the processor that wrote it through the cold path, software expectation, and reloads the mode word, inferred (`618eb695`) | Strap against replay, and the IP27 editor's store. The IP27 `get_endian` routine, which the 4.9 to 5.19 images name and which was not located. The reset-kind table for each source. The IP27 grade is the same reasoning as IP35's, not separately read |
 | RE-7 | `setmodebits` soft-resets the node after flashing, and a soft reset does not reload the mode bits, so the change applies only at a cold reset (`348a7751`, IP35). No byte-order control is named in the Bedrock. The L1 firmware sets no mode bits (strings only, `348a7751`) | Whether a Bedrock cold reset applies the flashed word (replay, inferred). Whether the L1 per-node reset handles mode or EEPROM records (controller not read in full). What `CpuCfg0Reg` feeds. The BaseIO image. The board EEPROM text record layout |
 | RE-9 | The mode word's source is unknown, HEART is inferred to send it over SysAD and no HEART field controls it. No shipped PROM or tree writes HEART STATUS bit 8 and the PROM never tests it (inferred, mask scan, `d053c6b0`). `SW_RST` re-sends only what HEART holds and nothing sets `COLD_RST`. The boot flash is behind the Bridge, so the PROM cannot supply the first word. The PROM is one big-endian build (`51587d93`) | The source of the bit, and whether HEART's copy is writable. Whether `SW_RST` or `COLD_RST` reloads the mode word. The width or wrap of the bank base field |
@@ -452,7 +454,7 @@ hangs). The owner should decide whether it becomes RE-10. The O2 control channel
 - In progress: the PROM rebuilds. The IP27 rebuild has every function the stock run executes to the PROM's last console line; the IP35, Octane and the Indy's second stage are partly done (section 2).
 - Blocked on RE: the Indy rebuild's later stages (RE-1, RE-4), any step 4 model of Origin, IP35 and Octane (RE-6, RE-7, RE-9), the Indy's
   step 4 as hardware-faithful iris (RE-2, RE-3).
-- Blocked on others: the Indy's bus trace is on an iris branch, not main. The O2 latch belongs to the O2 model session.
+- Blocked on others: the Indy's bus trace is on an iris branch, not main. The O2 latch belongs to the O2 model work.
 
 ## 9. Decisions for the owner
 
@@ -479,7 +481,7 @@ The owner's goal: one machine that starts IRIX (big-endian) or Windows NT (littl
 
 ### 11.1 The shape
 
-**The rule (graphics-arch's guidance for the O2 and Octane).** Byte order is latched at reset by the module and is never written by firmware. A launch-time module or ROM variant is authentic. A flip by an emulator property (`x-cpu-byte-order`) is the bring-up path and is labelled as one. A flip by a modelled hardware mechanism (the flash word, the EEROM) is not an approximation, though where the mechanism is only inferred, the page says inferred.
+**The rule (the graphics reverse-engineering notes' guidance for the O2 and Octane).** Byte order is latched at reset by the module and is never written by firmware. A launch-time module or ROM variant is authentic. A flip by an emulator property (`x-cpu-byte-order`) is the bring-up path and is labelled as one. A flip by a modelled hardware mechanism (the flash word, the EEROM) is not an approximation, though where the mechanism is only inferred, the page says inferred.
 
 **Reflashable machines: the Origin 200, 2000, 300, 350, Fuel and Tezro.**
 
@@ -733,7 +735,7 @@ power-up. It stands in for the extended emulator module, a part a stock O2 does 
 - Firmware, on a board (a hardware check the owner has to approve): the stream the extended firmware sends for slot 0 equals the stock firmware's for the same profile, bit for bit, and
   a select between two power-ups changes only which stream follows.
 
-#### Requests to graphics-arch (O2 channel): answered
+#### Requests to the graphics reverse-engineering notes (O2 channel): answered
 
 Answered at chips `d87503c6` (the cpu-module-connector and rear-serial-ports pages), from permitted sources, documents only. They extend RE-5 and the open items in section 7.
 The five requests asked about the mode-PROM pad wiring (RE-O2-1), whether `DCOK` pulses on control bit 11 (RE-O2-2), a signal list for the module connector (RE-O2-3), the mode PROM part (RE-O2-4) and the rear serial pins (RE-O2-5). The question table is in `git show 5e1f9a93:docs/designs/authentic-firmware.md`; the answers follow, and say which part stays open.
