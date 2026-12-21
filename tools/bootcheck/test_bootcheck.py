@@ -234,6 +234,17 @@ class InstallKeysTest(unittest.TestCase):
         self.assertEqual(self.problems(None), ["the check counts the keys sent during the install and there is no key log"])
 
 
+class AnswersScriptTest(unittest.TestCase):
+    def test_each_answer_waits_for_its_screen_saves_it_and_presses_its_keys(self):
+        check = {"answer": [{"name": "licence", "crop": [0, 40, 640, 160], "sha256": "ab" * 32, "keys": ["pgdn*3", "f8"], "within": 300},
+                            {"name": "restart", "crop": [1, 2, 3, 4], "sha256": "cd" * 32, "keys": ["ret"], "wait": 20}]}
+        self.assertEqual(bc.answers_script(check, "/o", "ppm"),
+                         f"gate 0+40+640+160+{'ab' * 32} 300|shot /o/licence.ppm|key pgdn|key pgdn|key pgdn|key f8|gate 1+2+3+4+{'cd' * 32} 900|shot /o/restart.ppm|key ret|wait 20")
+
+    def test_a_check_without_answers_has_no_steps(self):
+        self.assertEqual(bc.answers_script({}, "/o", "ppm"), "")
+
+
 class CounterTest(unittest.TestCase):
     LOG = b"newport: phase=1 bus_writes=100\nnoise\nnewport: phase=2 bus_writes=250\n"
 
@@ -504,7 +515,7 @@ def pcap(frames):
 
 
 class PcapTest(unittest.TestCase):
-    G, H = (10, 77, 0, 2), (10, 77, 0, 1)
+    G, H = (192, 0, 2, 2), (192, 0, 2, 1)
 
     def counts(self, frames, a, b):
         return bc.echo_counts(bc.icmp_echoes(pcap(frames)), ".".join(map(str, a)), ".".join(map(str, b)))
@@ -527,7 +538,7 @@ class PcapTest(unittest.TestCase):
 
 
 class PcapSourceTest(unittest.TestCase):
-    G, H = (10, 77, 0, 2), (10, 77, 0, 1)
+    G, H = (192, 0, 2, 2), (192, 0, 2, 1)
 
     def frame(self, src, mac):
         f = bytearray(echo_frame(src, self.H, 8, 1, 0))
@@ -536,14 +547,14 @@ class PcapSourceTest(unittest.TestCase):
 
     def test_the_guests_source_addresses_are_what_its_frames_carry(self):
         frames = [self.frame(self.G, "080069123456"), self.frame(self.G, "080069123456"), self.frame(self.H, "0a0000000001")]
-        self.assertEqual(bc.ip_source_macs(pcap(frames), "192.0.2.1"), {"08:00:69:12:34:56"})
+        self.assertEqual(bc.ip_source_macs(pcap(frames), "192.0.2.2"), {"08:00:69:12:34:56"})
 
     def test_a_second_source_address_shows_up(self):
         frames = [self.frame(self.G, "080069123456"), self.frame(self.G, "080069abcdef")]
-        self.assertEqual(bc.ip_source_macs(pcap(frames), "192.0.2.1"), {"08:00:69:12:34:56", "08:00:69:ab:cd:ef"})
+        self.assertEqual(bc.ip_source_macs(pcap(frames), "192.0.2.2"), {"08:00:69:12:34:56", "08:00:69:ab:cd:ef"})
 
     def test_a_guest_that_sent_nothing_has_no_address(self):
-        self.assertEqual(bc.ip_source_macs(pcap([self.frame(self.H, "0a0000000001")]), "192.0.2.1"), set())
+        self.assertEqual(bc.ip_source_macs(pcap([self.frame(self.H, "0a0000000001")]), "192.0.2.2"), set())
 
 
 class Bar2Test(unittest.TestCase):
@@ -1004,16 +1015,37 @@ class Ip22PromRouteTest(unittest.TestCase):
         self.assertEqual(text.count('[ -n "${prom:-}" ] && [ "${iris_machine:-}" = indigo2_ip22 ]'), 2)
         self.assertNotIn('"$check" = indigo2-le-prom-desktop', text)
 
-    def test_the_stage_is_opt_in_and_builds_no_prom(self):
-        for check in ("indy-desktop", "indigo2-desktop", "indy-prom-desktop"):
-            log = self.builds(check, IP22_STAGE="1") if "prom" not in check else self.builds(check)
-            self.assertTrue(any(re.search(r"devarc/build.sh ip22 ", l) for l in log), (check, log))
-            self.assertFalse(any("ip22chain" in l or "ip22/prom" in l for l in log), (check, log))
+    def refusal(self, check, **env):
+        """What boot says and does when it is asked for a check: the status and what it sent the engine."""
+        with tempfile.TemporaryDirectory() as d:
+            d = pathlib.Path(d)
+            (d / "engine").write_text(f'#!/bin/sh\necho "$@" >>{d}/log\n')
+            (d / "engine").chmod(0o755)
+            for f in ("gr2hq2", "gr2ge7", "gr2t60", "gr2t72"):
+                (d / f).write_bytes(b"")
+            e = dict(PATH="/usr/bin:/bin", WORK=str(d / "w"), BUILD=str(d), NT_KITS=str(d), IRIS=str(d), CONTAINER_ENGINE=str(d / "engine"),
+                     IP24PROM_PAYLOAD=str(d / "none"), IP22PROM_PAYLOAD=str(d / "none"), EXPRESS_FILES=str(d), **env)
+            r = subprocess.run(["bash", str(HERE / "boot"), check], env=e, capture_output=True, text=True)
+            return r.returncode, r.stderr, (d / "log").exists()
 
-    def test_the_express_checks_keep_the_stage(self):
-        log = self.builds("indigo2-express-desktop")
-        self.assertTrue(any(re.search(r"build.sh ip22 ", l) for l in log), log)
-        self.assertFalse(any("ip22chain" in l for l in log), log)
+    def test_the_stock_prom_route_is_refused_before_anything_is_built(self):
+        for check, env in (("indy-desktop", {"IP22_STAGE": "1"}), ("indigo2-desktop", {"IP22_STAGE": "1"}), ("indy-prom-desktop", {}), ("indigo2-prom-desktop", {})):
+            rc, err, built = self.refusal(check, **env)
+            self.assertEqual((rc, built), (2, False), (check, err))
+            self.assertIn("SGI's PROM cannot hand the CPU to NT little-endian without a patched chip", err)
+
+    def test_the_express_checks_are_refused_until_the_proms_route_stages_the_boards_files(self):
+        for check in ("indigo2-express-desktop", "indigo2-express-setup"):
+            rc, err, built = self.refusal(check, SETUP_INNER="1")
+            self.assertEqual((rc, built), (2, False), (check, err))
+            self.assertIn("Express board's files", err)
+
+    def test_setup_starts_from_the_proms_flash_and_builds_no_stage(self):
+        for check in ("indy-setup", "indy-le-prom-setup", "indigo2-setup"):
+            log = self.builds(check, SETUP_INNER="1")
+            self.assertTrue(any("devarc/build.sh ip22chain" in l for l in log), (check, log))
+            self.assertTrue(any("ip22/prom/build.sh --order le" in l for l in log), (check, log))
+            self.assertFalse(any(re.search(r"devarc/build.sh ip22 ", l) for l in log), (check, log))
 
     def test_each_check_expects_the_proms_hand_over_before_its_first_layer_line(self):
         for name in self.INDY + self.INDIGO2:
@@ -3011,6 +3043,26 @@ class PicBedrockLineTest(unittest.TestCase):
         self.assertEqual(found, 32)
 
 
+class Ip35BannerRevisionTest(unittest.TestCase):
+    """The banner prints the Bedrock widget ID the model reports, and QEMU changed its low byte (0x6c, then 0x49 from the PROM table), so a check
+    pins the part number and not the revision."""
+
+    def test_every_hal_banner_marker_matches_both_revisions(self):
+        found = 0
+        for path in sorted((HERE / "checks").glob("*.toml")):
+            for m in bc.tomllib.loads(path.read_text()).get("marker", []):
+                if not m["re"].startswith(r"Sindows HAL \(IP35\): Bedrock"):
+                    continue
+                found += 1
+                for rev in ("0x2c11006c", "0x2c110049"):
+                    for bridge in ("XBridge 0x2d002049 at widget 14", "PIC 0x3d102049 at widget 15"):
+                        line = f"Sindows HAL (IP35): Bedrock {rev}, {bridge}, nasid 0, cpu A, Count 250016372 Hz"
+                        if "XBridge" in m["re"] and "XBridge" not in bridge or "PIC" in m["re"] and "PIC" not in bridge:
+                            continue
+                        self.assertTrue(bc.re.search(m["re"], line), f"{path.name}: {rev} {bridge}")
+        self.assertGreater(found, 40)
+
+
 class Ip35MemoryCountTest(unittest.TestCase):
     # NT's kernel banner count on each route: not the model's RAM (512 MiB to 8 GiB), which the stage does not describe whole
     NT_MB = {
@@ -3952,6 +4004,8 @@ class SetupInputsOnTheRepoTest(unittest.TestCase):
               "onyx350-server-setup", "fuel-setup", "fuel-vpro-setup", "tezro-vpro-up-setup", "onyx350-vpro-up-setup", "onyx350-kona-up-setup",
               "rad4-server-setup", "origin2000-rad4km-setup", "origin2000-rad4km-server-setup", "origin2000-rad4km-mp2-setup", "origin2000-rad4km-mp2-server-setup", "origin2000-impact-setup"]
     CHECKS += ["octane-setup", "octane2-setup", "octane-vga-setup", "octane2-vga-setup", "octane-vga-mp-setup", "octane2-vga-mp-setup", "indigo2-express-setup"]
+    ISO = {"indy-iso-setup": "indy-setup", "o2-iso-setup": "o2-setup", "origin200-iso-setup": "origin200-setup", "origin300-iso-setup": "origin300-setup"}
+    CHECKS += list(ISO)
 
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -3987,10 +4041,23 @@ class SetupInputsOnTheRepoTest(unittest.TestCase):
                 self.assertEqual(lines[:1], ["recipe 2"])
                 self.assertTrue(lines[1].startswith("cd "))
                 port = ("ip35" if re.match(r"(origin300|origin350|tezro|onyx350|fuel)-", check) else "ip30" if check.startswith("octane") else "ip32" if check.startswith("o2-")
-                        else "ip22" if check in ("indy-setup", "indigo2-setup", "indigo2-express-setup") else "ip27")
+                        else "ip22" if check in ("indy-setup", "indy-iso-setup", "indigo2-setup", "indigo2-express-setup") else "ip27")
                 hal = hashlib.sha256((self.root / "build/hals" / port).with_suffix(".dll").read_bytes()).hexdigest()
                 self.assertIn(f"build:hal {hal}", lines)
                 self.assertTrue(any(l.startswith("stage ") for l in lines))
+
+    def test_an_iso_check_keys_on_the_ntiso_tool_and_otherwise_on_its_plain_checks_answer_set(self):
+        for iso, plain in self.ISO.items():
+            with self.subTest(iso):
+                a, b = self.inputs(iso).stdout.splitlines(), self.inputs(plain).stdout.splitlines()
+                self.assertTrue([l for l in a if l.endswith("tools/ntiso/src/lib.rs")])
+                self.assertFalse([l for l in b if l.endswith("tools/ntiso/src/lib.rs")])
+                self.assertEqual([l for l in a if "/setup" in l and "ntiso" not in l], [l for l in b if "/setup" in l])
+
+    def test_an_iso_check_expects_what_its_plain_check_expects(self):
+        keep = lambda name: {k: v for k, v in tomllib.loads((CHECKS / f"{name}.toml").read_text()).items() if k not in ("name", "about", "run")}
+        for iso, plain in self.ISO.items():
+            self.assertEqual(keep(iso), keep(plain), iso)
 
     def test_the_indigo2_key_is_its_own_and_hashes_its_own_answer_set(self):
         indy, indigo2 = self.inputs("indy-setup").stdout, self.inputs("indigo2-setup").stdout
@@ -4173,12 +4240,12 @@ class SetupProfileTest(unittest.TestCase):
         self.assertEqual(self.profile("o2-setup", BOOT_QEMU_EXTRA="")["extra"], "")
         self.assertEqual(self.profile("o2-prom-setup")["stage"], "o2prom")
         indy = self.profile("indy-setup")
-        self.assertEqual((indy["machine"], indy["stage"]), ("indy_ip24", "ip22,newport"))
+        self.assertEqual((indy["machine"], indy["stage"]), ("indy_ip24", "ip22,chain,newport"))
         indigo2 = self.profile("indigo2-setup")
-        self.assertEqual((indigo2["machine"], indigo2["nfeatures"], indigo2["stage"]), ("indigo2_ip22", ",newport,indigo2", "ip22,newport,indigo2"))
+        self.assertEqual((indigo2["machine"], indigo2["nfeatures"], indigo2["stage"]), ("indigo2_ip22", ",newport,indigo2", "ip22,chain,newport,indigo2"))
         express = self.profile("indigo2-express-setup")
         self.assertEqual((express["machine"], express["nfeatures"], express["stage"]), ("indigo2_ip22", ",gr2,indigo2", "ip22,gr2,indigo2"))
-        self.assertIn('FEATURES="$nfeatures" sh /src/devarc/build.sh ip22', self.BOOT)
+        self.assertIn('FEATURES="$nfeatures" sh /src/devarc/build.sh ip22chain', self.BOOT)
         self.assertIn("DEVARC_IRIS_MACHINE=$machine", self.BOOT)
 
     def test_the_origin_branch_takes_its_machine_from_the_profile(self):
@@ -4275,6 +4342,13 @@ class IndyIrisRunWiringTest(unittest.TestCase):
             self.assertIn("gr2t72 is missing", r.stderr)
             pathlib.Path(d, "gr2t72").write_bytes(b"x")
             self.assertEqual(self.express_files(EXPRESS_FILES=d).returncode, 0)
+
+    def test_without_a_proof_bench_unset_express_files_are_refused_not_looked_up_in_a_fixed_directory(self):
+        r = subprocess.run(["bash", "-c", re.search(r"^express_files\(\) \{\n.*?^\}\n", self.BOOT, re.S | re.M).group(0) + "express_files indigo2-express-desktop"],
+                           env={k: v for k, v in os.environ.items() if k not in ("EXPRESS_FILES", "TESTBENCH")}, capture_output=True, text=True)
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("EXPRESS_FILES names the directory", r.stderr)
+        self.assertNotIn("nvme", self.BOOT)
 
     def test_unset_express_files_default_to_the_proof_benchs_copy_and_an_empty_one_is_refused(self):
         with tempfile.TemporaryDirectory() as bench:
@@ -4478,7 +4552,7 @@ class Ip27DispatchTest(unittest.TestCase):
         "origin2000-mp2-le-prom-desktop": "origin2000-rad4km-mp2-setup", "onyx2-le-prom-desktop": "origin2000-setup",
     }
     REWRITTEN = ("origin200-os-type", "origin200-clock", "origin200-dump", "origin200-mp-dump", "origin200-profile", "origin200-mp-profile", "origin200-reflash",
-                 "origin2000-dump", "origin2000-mp2-dump", "origin2000-profile")
+                 "origin2000-dump", "origin2000-mp2-dump", "origin2000-profile", "origin200-prom-setup-desktop")
 
     def names(self):
         out = set()
@@ -5128,7 +5202,7 @@ class Ip22Ip32DispatchTest(unittest.TestCase):
     # boot rewrites these to o2-prom-desktop before it dispatches; the dualboot halves are verified by the dualboot run and never booted on their own
     REWRITTEN = ("indy-r5000-desktop", "indigo2-r5000-desktop", "o2-r10000-prom-desktop", "o2-net-node", "o2-input", "o2-prom-dualboot", "o2-prom-dualboot-irix-half", "o2-prom-dualboot-mismatch", "o2-prom-dualboot-mismatch-autoload", "o2-prom-irix", "indy-dump", "indy-profile", "indy-profile-floor", "indigo2-dump", "indigo2-profile", "o2-dump", "o2-profile")
     # the Setup checks that exist on the repository: indigo2-setup has no check file yet
-    HAVE = {"indy-setup", "indy-le-prom-setup", "o2-setup", "o2-16-setup", "o2-32-setup"}
+    HAVE = {"indy-setup", "o2-setup", "o2-16-setup", "o2-32-setup"}
 
     def names(self):
         return {f.stem for f in CHECKS.glob("*.toml") if re.match(r"(o2|indy|indigo2)-", f.stem) and not f.stem.endswith("-setup") and f.stem not in self.REWRITTEN}
@@ -5383,6 +5457,97 @@ class Onyx2SetupWiringTest(unittest.TestCase):
             r = subprocess.run(["bash", str(HERE / "boot"), "onyx2-setup"], env=env, capture_output=True, text=True)
             self.assertNotEqual(r.returncode, 0)
             self.assertNotIn("INSTALLED", r.stderr)
+
+
+class PromSetupChecksTest(unittest.TestCase):
+    """origin200-prom-setup and origin300-prom-setup are their devarc Setup twins reached through SGI's stock PROM and the chain loader."""
+    BOOT = (HERE / "boot").read_text()
+    TWINS = {"origin200-prom-setup": "origin200-setup", "origin200-rad4-prom-setup": "rad4-setup", "origin300-prom-setup": "origin300-usb-setup"}
+    # the desktop check that boots the disk each Setup check made, as its own check file
+    DESKTOPS = {"origin200-prom-setup-desktop": ("origin200-prom-desktop", "origin200-rad4-prom-setup"), "origin300-prom-setup-desktop": ("origin300-prom-desktop", "origin300-prom-setup")}
+
+    def shell(self, names, script, **env):
+        fn = "".join(re.search(rf"^{n}\(\) \{{\n.*?^\}}\n", self.BOOT, re.S | re.M).group(0) for n in names)
+        return subprocess.run(["bash", "-c", f"repo=/r NT_KITS=/k BUILD=/b\n{fn}{script}"], env={**os.environ, **env}, capture_output=True, text=True, check=True).stdout.strip()
+
+    def profile(self, check):
+        out = self.shell(("setup_profile",), f'eval "$(setup_profile {check})"\n'
+                         'for v in port board machine nfeatures ssmp smem isp scsi card stage; do printf "%s=%s\\n" $v "${!v}"; done')
+        return dict(l.split("=", 1) for l in out.splitlines())
+
+    def test_each_runs_its_twins_machine_and_answer_set_with_the_chain_stage(self):
+        for check, twin in self.TWINS.items():
+            with self.subTest(check):
+                p, t = self.profile(check), self.profile(twin)
+                stage = p.pop("stage")
+                t.pop("stage")
+                self.assertEqual(p, t)
+                self.assertEqual(stage, "ip35,chain" if "origin300" in check else "ip27,chain")
+                self.assertEqual(self.shell(("setup_src",), f"setup_src {check}"), self.shell(("setup_src",), f"setup_src {twin}"))
+                self.assertEqual(self.shell(("setup_dir",), f"setup_dir {check}"), self.shell(("setup_dir",), f"setup_dir {twin}"))
+
+    def test_the_setup_branch_runs_both_and_builds_the_shim_before_it_starts_the_run(self):
+        branch = re.search(r"^case \$check in origin200-setup\|.*?^esac\n", self.BOOT, re.S | re.M).group(0)
+        head = branch.split(")\n", 1)[0].split("|")
+        for check in self.TWINS:
+            self.assertIn(check, head)
+        self.assertIn("chain_setup_image", branch)
+        self.assertIn("chain_setup_run", branch)
+        self.assertRegex(self.BOOT, r"case \$check in origin200-\*setup\|origin2000-\*setup\|onyx2-\*setup\|rad4-\*setup\|origin300-prom-setup\)")
+
+    def test_the_run_is_started_through_the_PROM_menu_the_prom_desktop_checks_use(self):
+        o200 = self.shell(("chain_setup_run",), 'board=ip27 IP27PROM_PAYLOAD=/p out=/o secs=1; chain_setup_run; echo "$runboard|$flash|$prelude|$shim_disk"')
+        self.assertEqual(o200.split("|")[:2], ["ip27prom", "/p"])
+        self.assertIn("send:boot -f dksc(0,2,8)shim install;expect:cold reset;expect:Option?#2;send:5;sleep:3;send:boot -f dksc(0,2,8)shim commit", o200)
+        self.assertIn("scsi-id=2", o200)
+        o300 = self.shell(("chain_setup_run",), 'board=ip35 out=/o secs=1; chain_setup_run; echo "$runboard|$flash|$prelude"')
+        self.assertEqual(o300.split("|")[:2], ["ip35prom", "/o/node-flash.raw"])
+        self.assertTrue(o300.endswith("send:boot -f dksc(0,2,8)nt"))
+
+    def test_the_disk_key_covers_the_shim_it_was_made_with(self):
+        self.assertRegex(self.BOOT, r"origin200-prom-setup\|origin200-rad4-prom-setup\) trees=\(--tree chainload/ip27\)")
+        self.assertRegex(self.BOOT, r"origin300-prom-setup\) trees=\(--tree chainload/ip35\)")
+
+    def test_the_jobs_are_sized_like_their_twins(self):
+        for check, twin in self.TWINS.items():
+            sizes = []
+            for c in (check, twin):
+                with tempfile.TemporaryDirectory() as d:
+                    r = subprocess.run(["bash", str(HERE / "boot"), "--print-resources", c], env=dict(PATH="/usr/bin:/bin", WORK=str(pathlib.Path(d) / "w")), capture_output=True, text=True)
+                sizes.append((r.returncode, r.stdout))
+            self.assertEqual(sizes[0], sizes[1], check)
+            self.assertEqual(sizes[0][0], 0)
+
+    def test_the_check_files_expect_the_shim_then_the_twins_setup_and_facts(self):
+        for check, twin in self.TWINS.items():
+            with self.subTest(check):
+                t, w = (tomllib.loads((CHECKS / f"{n}.toml").read_text()) for n in (check, twin))
+                res = [m["re"] for m in t["marker"]]
+                self.assertTrue(res[0].startswith("shim: "), res[0])
+                self.assertTrue(any(r.startswith("entered from the boot block: record for IP") for r in res))
+                self.assertLess(next(i for i, r in enumerate(res) if r.startswith("entered from")), res.index(r"no NT system on disk: running Setup from the CD"))
+                self.assertEqual([m["re"] for m in w["marker"] if m["re"] in res], [m["re"] for m in w["marker"]])
+                self.assertEqual(t.get("fact"), w.get("fact"))
+                self.assertEqual(t.get("screen"), w.get("screen"))
+
+    def test_a_setup_desktop_check_boots_the_disk_the_prom_setup_check_made_and_the_plain_one_does_not(self):
+        for desktop, (twin, made) in self.DESKTOPS.items():
+            with self.subTest(desktop):
+                fn = "ip27_setup_for" if "origin200" in desktop else "ip35_ip30_setup_for"
+                got = []
+                for flag in ("", "prom_setup_disk=1; "):
+                    script = (f'repo=$(mktemp -d); here=$repo; mkdir -p $here/checks $repo/devarc/src; echo \'"SGI-USB-KEYB"\' >$repo/devarc/src/ip35.rs\n'
+                              f'for c in rad4-setup origin300-usb-setup {made}; do d=$repo/$(setup_src $c); mkdir -p $d; : >$d/manifest.toml; : >$here/checks/$c.toml; done\n'
+                              f'{flag}{fn} {twin} >/dev/null && echo "$setup_check"')
+                    got.append(self.shell(("setup_src", fn), script))
+                self.assertEqual(got, ["rad4-setup" if "origin200" in desktop else "origin300-usb-setup", made])
+                self.assertIn(f"{desktop}) check={twin}; prom_setup_disk=1", self.BOOT)
+                self.assertTrue((CHECKS / f"{desktop}.toml").is_file())
+
+    def test_the_readme_has_a_row_for_each(self):
+        readme = (HERE / "README.md").read_text()
+        for check in list(self.TWINS) + list(self.DESKTOPS):
+            self.assertIn(f"| `{check}` |", readme)
 
 
 class OriginSetupAnswerSetsTest(unittest.TestCase):
@@ -5676,7 +5841,7 @@ class Ip35Ip30DispatchTest(unittest.TestCase):
     # origin300-desktop and origin350-mp-prom-desktop with a crash or a profile); origin300-switch and origin300-le-prom-start have no NT disk and are handled before; the *-le-prom-desktop checks are aliased to their twins
     OUTSIDE = ("origin300-os-type", "origin300-return", "fuel-return", "origin350-return", "onyx350-return", "tezro-return", "origin300-switch", "origin300-le-prom-start", "origin300-var", "origin300-le-prom-desktop", "fuel-le-prom-desktop", "fuel-vpro-prom-desktop",
                "origin350-le-prom-desktop", "tezro-le-prom-desktop", "onyx350-le-prom-desktop", "octane-dump", "octane-profile", "octane-restart",
-               "origin300-stop", "origin350-stop", "tezro-stop", "onyx350-stop", "origin300-dump", "origin300-profile", "origin350-dump", "origin350-profile")
+               "origin300-prom-setup-desktop", "origin300-stop", "origin350-stop", "tezro-stop", "onyx350-stop", "origin300-dump", "origin300-profile", "origin350-dump", "origin350-profile")
 
     def names(self):
         return {f.stem for f in CHECKS.glob("*.toml") if re.match(r"(origin300|origin350|onyx350|tezro|fuel|octane2?)-", f.stem)
@@ -6145,7 +6310,8 @@ class Ip35Ip30SetupWiringTest(unittest.TestCase):
         for check in list(self.PIC) + ["fuel-setup", "octane-setup", "octane2-setup", "octane-vga-setup", "octane2-vga-setup", "octane-vga-mp-setup", "octane2-vga-mp-setup"]:
             self.assertIn(check, head)
         branch = re.search(r"^case \$check in origin200-setup\|.*?^esac\n", self.BOOT, re.S | re.M).group(0)
-        self.assertIn('python3 "$repo/devarc/run-qemu.py" $board "$QEMU" "$out/devarc/flash-$board.bin"', branch)
+        self.assertIn('python3 "$repo/devarc/run-qemu.py" $runboard "$QEMU" "$flash"', branch)
+        self.assertIn('runboard=$board flash=$out/devarc/flash-$board.bin', branch)
         self.assertIn("DEVARC_MACHINE=$machine DEVARC_MEM=$smem DEVARC_SMP=$ssmp", branch)
 
     def test_the_octane_mp_desktops_ask_for_two_processors_and_the_run_passes_them_on(self):
@@ -6189,7 +6355,7 @@ class Ip35Ip30SetupWiringTest(unittest.TestCase):
     def test_an_octane_setup_run_seeds_the_system_partition_in_the_flash_pds_and_takes_extra_qemu_arguments(self):
         # the stage cannot write the PDS, and Setup stops at "No valid system partitions" without SystemPartition there
         self.assertIn("DEVARC_IP30_PDS=$([ $board != ip30 ] || echo 'SystemPartition=scsi(0)disk(1)rdisk(0)partition(1)')", self.BOOT)
-        self.assertIn("-device scsi-cd,$scsi,scsi-id=4,drive=c0 $card ${BOOT_QEMU_EXTRA:-}", self.BOOT)
+        self.assertIn("-device scsi-cd,$scsi,scsi-id=4,drive=c0 $card $shim_disk ${BOOT_QEMU_EXTRA:-}", self.BOOT)
 
     def test_the_octane_stop_check_boots_octane_desktops_machine_and_ends_on_the_hals_stop_line(self):
         port, machine, mem, serial, extra = self.octane_profile("octane-stop")
@@ -6210,10 +6376,10 @@ class Ip35Ip30SetupWiringTest(unittest.TestCase):
         self.assertIn("filter-dump,id=fd,netdev=n0,file=/o/net.pcap", extra)
         self.assertIn("-device VGA,bus=pci,addr=5,romfile=", extra)
         self.assertIn('"$here/netns" python3 "$repo/devarc/run-qemu.py" ip30', self.BOOT)
-        # the answer sets use 10.77.1.x, which NT's TCP/IP setup accepts
-        self.assertIn('\n  net=1\n', self.BOOT)
-        self.assertIn('"$here/bootcheck" pcap "$out/net.pcap" --guest 10.77.$net.2 --host 10.77.$net.1 --count 10', self.BOOT)
-        self.assertIn('Reply from 10\\\\.77\\\\.$net\\\\.1: bytes=32', self.BOOT)
+        # the answer sets use 198.51.100.x, which NT's TCP/IP setup accepts
+        self.assertIn('\n  net=198.51.100; ', self.BOOT)
+        self.assertIn('"$here/bootcheck" pcap "$out/net.pcap" --guest $net.2 --host $net.1 --count 10', self.BOOT)
+        self.assertIn('Reply from $net_re\\\\.1: bytes=32', self.BOOT)
 
     def test_the_octane_serial_check_puts_port_b_on_a_host_socket_and_sends_the_pattern_to_d(self):
         port, machine, mem, serial, extra = self.octane_profile("octane-serial")
@@ -7555,7 +7721,9 @@ class Ip35LittleEndianPromChecksTest(unittest.TestCase):
                 self.assertEqual(pick(c), pick(base))
                 res = [m["re"] for m in base["marker"]]
                 self.assertEqual(res[:3], ["shim: sector 0 rewritten with the dual-order block and the stub; the mode word is still big-endian", "shim: record and layer written to the flash tail", "shim: mode word bit 15 cleared"])
-                self.assertEqual([m["re"] for m in c["marker"]], ["shim: code area rewritten with the full image; mode word bit 15 cleared"] + res[3:])
+                # the shim's disk carries the whole image and the saved code area, 8 MiB to the twin's 4
+                disk = [r.replace(" 4 MiB,", " 8 MiB,") if r.startswith("scsi\\(0\\) target 2:") else r for r in res[3:]]
+                self.assertEqual([m["re"] for m in c["marker"]], ["shim: code area rewritten with the full image; mode word bit 15 cleared"] + disk)
                 self.assertIn(f"boot {mine}", c["run"])
 
     def test_the_route_writes_the_image_and_commits_it_in_one_shim_run_with_no_install_between(self):

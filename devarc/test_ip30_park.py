@@ -138,9 +138,9 @@ class SerialNodes(unittest.TestCase):
 class SetupFromTheCd(unittest.TestCase):
     """A disk with no NT system boots Setup from the CD, as the other stages do: without it the Octane's Setup checks stop at "nothing to boot"."""
 
-    def test_the_stage_falls_back_to_derive_setup_after_derive_boot(self):
+    def test_the_stage_falls_back_to_setup_after_derive_boot(self):
         text = SRC.read_text()
-        self.assertRegex(text, r"if st\.derive_boot\(fw::plat\(\), STORE\.m\(\)\) \{[^}]*\} else if st\.derive_setup\(fw::plat\(\), STORE\.m\(\)\) \{")
+        self.assertRegex(text, r"if st\.derive_boot\(fw::plat\(\), STORE\.m\(\)\) \{[^}]*\} else if fw::start_setup\(STORE\.m\(\), ci, co\) \{")
 
 
 class NvramFormat(unittest.TestCase):

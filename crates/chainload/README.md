@@ -9,7 +9,7 @@ little-endian ARC stage needs, and restarts the CPU little-endian. The design an
 
 - `arcs`: the `Arcs` trait (console, open, read, close, environment) a board implements over the PROM's call convention, and the
   staging logic over it: `load` reads a whole file in chunks, `sibling_path` names a file beside the program on the same device.
-- `ip22`: where the Indy's stub stages the layer, the nine-word hand-off block the modified PROM's hook reads, and the MC values that
+- `ip22`: where the Indy's stub stages the layer, the nine-word hand-off block the retired hook read, and the MC values that
   move a RAM bank to physical 0.
 - `ip27`: where the Origin shim stages the layer and its saved-data record in RAM, the Hub registers it saves, and the Hub's reset store.
 - `ip35`: where the Origin 300 family's record and layer sit in the flash tail and are copied to RAM, the Bedrock's memory configuration register and how its bank codes decode, and the network interface's reset stores.

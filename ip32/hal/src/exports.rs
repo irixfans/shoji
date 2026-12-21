@@ -657,7 +657,7 @@ pub unsafe extern "C" fn HalSetEnvironmentVariable(name: *const u8, value: *cons
         };
         match env::set(&mut seg, len, n, v) {
             Err(_) => ENOSPC,
-            Ok(()) => match env::program(&mut b, &seg, len) {
+            Ok(()) => match env::program(&mut b, &seg, len, pcr().StallScaleFactor) {
                 Ok(()) => ESUCCESS,
                 Err(_) => EIO,
             },

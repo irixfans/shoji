@@ -5,6 +5,7 @@
 use core::ptr::{read_volatile, write_volatile};
 
 use arcfw::disk::Disk;
+use arcfw::fw::Global;
 use arcfw::o2scsi;
 use arcfw::status::*;
 
@@ -464,6 +465,11 @@ pub struct AicDisk {
 
 const CHUNK: u32 = 128 << 10;
 
+/// Where a write's data waits for the part: the stage's data is in KSEG1, so no dirty cache line holds it back.
+#[repr(C, align(4096))]
+struct Bounce([u8; 64 << 10]);
+static BOUNCE: Global<Bounce> = Global::new(Bounce([0; 64 << 10]));
+
 impl Disk for AicDisk {
     fn sector_size(&self) -> u32 {
         self.ss
@@ -481,6 +487,25 @@ impl Disk for AicDisk {
             let cdb = [0x28, 0, (lba >> 24) as u8, (lba >> 16) as u8, (lba >> 8) as u8, lba as u8, 0, (blocks >> 8) as u8, blocks as u8, 0];
             let pa = phys(buf[done..].as_ptr() as u32);
             match aic.command(self.target, &cdb, pa, n as u32) {
+                Ok(0) => {}
+                _ => return Err(EIO),
+            }
+            lba += u32::from(blocks);
+            done += n;
+        }
+        Ok(())
+    }
+    fn write(&mut self, lba: u64, buf: &[u8]) -> Result<(), u32> {
+        let aic = unsafe { &mut *self.aic };
+        let bounce = BOUNCE.m();
+        let mut lba = lba as u32;
+        let mut done = 0usize;
+        while done < buf.len() {
+            let n = (buf.len() - done).min(bounce.0.len());
+            bounce.0[..n].copy_from_slice(&buf[done..done + n]);
+            let blocks = (n as u32 / self.ss) as u16;
+            let cdb = [0x2a, 0, (lba >> 24) as u8, (lba >> 16) as u8, (lba >> 8) as u8, lba as u8, 0, (blocks >> 8) as u8, blocks as u8, 0];
+            match aic.command(self.target, &cdb, phys(bounce.0.as_ptr() as u32), n as u32) {
                 Ok(0) => {}
                 _ => return Err(EIO),
             }

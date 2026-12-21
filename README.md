@@ -11,8 +11,8 @@ NT's loaders use.
 
 Work starts on emulated machines: QEMU's SGI models and the iris emulator.
 
-The plan, designs, research and engineering notebook are in [docs/](docs/README.md). To build and boot a machine
-that reaches the NT desktop, see [docs/running.md](docs/running.md).
+The plan, designs, research and engineering notebook are in [docs/](docs/README.md). [docs/NOW.md](docs/NOW.md) is the
+current state and what to do next. To build and boot a machine that reaches the NT desktop, see [docs/running.md](docs/running.md).
 
 ## Layout
 
@@ -68,10 +68,10 @@ build or differential reads, plus `images` when it touches a crate, a driver
 or a port's HAL. Every step runs when the diff cannot be computed or the build
 scripts changed. A PROM step that runs also runs its differential scenarios against
 SGI's image: each `*PROM_PAYLOAD` variable that is not set defaults to the image in
-Launcher's test bench (`/path/to/nvme/origami/testbench/<machine>/`, `TESTBENCH`
-moves it; [the harness README](tools/promdiff/README.md#payloads) lists the files),
-so no extra environment is needed. A variable that is set wins; set to nothing it skips
-that PROM's scenarios.
+Launcher's test bench, the directory `TESTBENCH` names (every `testbench/<machine>/*.env`
+sets it; [the harness README](tools/promdiff/README.md#payloads) lists the files; [the bench README](tools/bench/README.md) documents every variable, and `tools/bench/check` verifies an env).
+With `TESTBENCH` unset nothing is defaulted and those scenarios skip. A variable that
+is set wins; set to nothing it skips that PROM's scenarios.
 
 The kits are not in this repository. `images` unpacks them from the `NT_KITS`
 mirror, or runs in a private kits image (`NT_KITS=... tools/build kits-image`)

@@ -34,9 +34,16 @@ pub const CPU_ENABLE_A: u32 = 0x50;
 /// The stock PROM's launch routine (chips `platforms/ip35/prom-restart-blocks.md`): `(nasid, slice, entry, arg, sp, gp)`.
 pub const PROM_LAUNCH: u64 = 0xffff_ffff_bfc0_0038;
 
+/// The node directory's launch entry (offset of the blocks at `+8`, stride at `+40`), and the magic a processor in the PROM's
+/// wait loop keeps at the start of its block (chips `platforms/ip35/prom-restart-blocks.md`).
+pub const LAUNCH_DIR: u32 = 0x2000;
+pub const LAUNCH_MAGIC: u64 = 0xaddb_ead2_addb_ead3;
+
 /// What parking the other processors needs of the node: the Bedrock's registers and the PROM's launch routine.
 pub trait Park {
     fn hub(&mut self, pa: u32) -> u64;
+    /// The doubleword at node-local `offset` of `nasid`'s memory, read uncached.
+    fn node_word(&mut self, nasid: u64, offset: u32) -> u64;
     /// Hands `slice` a RAM spin loop through the PROM's launch routine; the loop sets the slice's flag on arrival.
     fn launch(&mut self, nasid: u64, slice: u32);
     fn parked(&mut self, slice: u32) -> bool;
@@ -45,16 +52,44 @@ pub trait Park {
 
 /// How long a launched processor has to arrive: its wait loop looks for a launch every 20,000 interface reads.
 const PARK_WAIT_MS: u32 = 5000;
+/// How long a processor still in the PROM's boot has to reach the wait loop; only a stuck one runs this out.
+const ENTER_WAIT_MS: u32 = 30_000;
+
+/// Why a processor could not be parked.
+#[derive(Debug, PartialEq, Eq, Clone, Copy)]
+pub enum Stuck {
+    /// Never reached the PROM's wait loop: its boot is not finished (or hung), so a launch to it would be wiped.
+    NotWaiting(u32),
+    /// Was launched while in the wait loop and did not take the launch.
+    NoArrival(u32),
+}
+
+/// Whether `slice` is in the PROM's wait loop: the loop keeps its magic at the start of the slice's launch block.
+fn in_wait_loop<P: Park>(p: &mut P, nasid: u64, slice: u32) -> bool {
+    let first = p.node_word(nasid, LAUNCH_DIR + 8);
+    let stride = p.node_word(nasid, LAUNCH_DIR + 40);
+    p.node_word(nasid, (first + stride * u64::from(slice)) as u32) == LAUNCH_MAGIC
+}
 
 /// Moves every other present, enabled processor out of the stock PROM's wait loop, which runs from the flash the shim
-/// erases, into a spin in RAM. Returns their slice mask once each has arrived; `Err` names the first that did not.
-pub fn park_others<P: Park>(p: &mut P) -> Result<u32, u32> {
+/// erases, into a spin in RAM. Each is launched only once it is in that loop, and returns their slice mask once each has
+/// arrived; `Err` names the first that did not and how far it got.
+pub fn park_others<P: Park>(p: &mut P) -> Result<u32, Stuck> {
     let me = p.hub(PI_CPU_NUM) as u32 & 3;
     let nasid = p.hub(NODE_ID) >> 32 & 0x7f;
     let reg = |slice: u32, r: u32| NODE_PI + (slice >> 1) * PI1_OFFSET + r + 8 * (slice & 1);
     let mut mask = 0;
     for slice in (0..4).filter(|&s| s != me) {
         if p.hub(reg(slice, CPU_PRESENT_A)) & 1 != 0 && p.hub(reg(slice, CPU_ENABLE_A)) & 1 != 0 {
+            for _ in 0..ENTER_WAIT_MS {
+                if in_wait_loop(p, nasid, slice) {
+                    break;
+                }
+                p.delay_us(1000);
+            }
+            if !in_wait_loop(p, nasid, slice) {
+                return Err(Stuck::NotWaiting(slice));
+            }
             p.launch(nasid, slice);
             mask |= 1 << slice;
         }
@@ -67,7 +102,7 @@ pub fn park_others<P: Park>(p: &mut P) -> Result<u32, u32> {
             p.delay_us(1000);
         }
         if !p.parked(slice) {
-            return Err(slice);
+            return Err(Stuck::NoArrival(slice));
         }
     }
     Ok(mask)
@@ -150,11 +185,16 @@ mod tests {
         present: u64,
         enabled: u64,
         waited_us: u32,
+        /// When each slice reaches the PROM's wait loop, in microseconds from the start of the wait.
+        enters_at_us: [u32; 4],
     }
 
     impl Node {
         fn new(arrive: u32) -> Self {
-            Node { launched: Vec::new(), flags: 0, arrive, present: 0b1111, enabled: 0b1111, waited_us: 0 }
+            Node { launched: Vec::new(), flags: 0, arrive, present: 0b1111, enabled: 0b1111, waited_us: 0, enters_at_us: [0; 4] }
+        }
+        fn waiting(&self, slice: u32) -> bool {
+            self.waited_us >= self.enters_at_us[slice as usize]
         }
     }
 
@@ -173,9 +213,24 @@ mod tests {
                 r => panic!("unexpected register {r:#x}"),
             }
         }
+        fn node_word(&mut self, _nasid: u64, offset: u32) -> u64 {
+            let block = |slice: u32| 0x2400 + 0x100 * slice;
+            match offset {
+                o if o == LAUNCH_DIR + 8 => 0x2400,
+                o if o == LAUNCH_DIR + 40 => 0x100,
+                o => match (0..4).find(|&slice| o == block(slice)) {
+                    Some(slice) if self.waiting(slice) => LAUNCH_MAGIC,
+                    Some(_) => 0,
+                    None => panic!("unexpected node word {o:#x}"),
+                },
+            }
+        }
         fn launch(&mut self, nasid: u64, slice: u32) {
             self.launched.push((nasid, slice));
-            self.flags |= self.arrive & 1 << slice;
+            // a launch posted before the loop starts is wiped when it does: the processor never arrives
+            if self.waiting(slice) {
+                self.flags |= self.arrive & 1 << slice;
+            }
         }
         fn parked(&mut self, slice: u32) -> bool {
             self.flags >> slice & 1 != 0
@@ -202,9 +257,26 @@ mod tests {
     }
 
     #[test]
+    fn a_processor_still_in_the_proms_boot_is_launched_once_it_waits() {
+        let mut n = Node::new(0b1110);
+        n.enters_at_us[2] = 20_000_000;
+        assert_eq!(park_others(&mut n), Ok(0b1110));
+        assert_eq!(n.launched, [(5, 1), (5, 2), (5, 3)]);
+    }
+
+    #[test]
     fn a_processor_that_never_arrives_is_named_after_a_bounded_wait() {
         let mut n = Node::new(0b0010);
-        assert_eq!(park_others(&mut n), Err(2));
+        assert_eq!(park_others(&mut n), Err(Stuck::NoArrival(2)));
         assert_eq!(n.waited_us, PARK_WAIT_MS * 1000);
+    }
+
+    #[test]
+    fn a_processor_that_never_reaches_the_wait_loop_is_named_and_not_launched() {
+        let mut n = Node::new(0b1110);
+        n.enters_at_us[2] = u32::MAX;
+        assert_eq!(park_others(&mut n), Err(Stuck::NotWaiting(2)));
+        assert_eq!(n.waited_us, ENTER_WAIT_MS * 1000);
+        assert_eq!(n.launched, [(5, 1)]);
     }
 }

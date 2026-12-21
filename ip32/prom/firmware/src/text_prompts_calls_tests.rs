@@ -317,7 +317,7 @@ impl Panes for Screen {
 fn a_pane_behaves_as_the_stock_routines_do() {
     let mut screen = Screen::new();
     let mut was = screen.heap();
-    let (mut n, mut skipped) = (0, 0);
+    let mut n = 0;
     for line in lines("pane ") {
         let (head, ret, events, diff) = fields(line);
         let h = |i: usize| u32::from_str_radix(head[i], 16).unwrap();
@@ -325,19 +325,6 @@ fn a_pane_behaves_as_the_stock_routines_do() {
         if head[1] == "new" {
             screen = Screen::new();
             was = screen.heap();
-        }
-        let draws = events.iter().any(|e| e.starts_with("b 0x"));
-        if draws && !crate::assets::PRESENT {
-            // The tab bitmaps come from the user's segment: take the stock bytes and go on.
-            for run in diff.split(',').filter(|r| *r != "-") {
-                let (at, bytes) = run.strip_prefix("heap+").unwrap().split_once('=').unwrap();
-                for (k, b) in unhex(bytes).into_iter().enumerate() {
-                    screen.w8(HEAP + u32::from_str_radix(at, 16).unwrap() + k as u32, b);
-                }
-            }
-            was = screen.heap();
-            skipped += 1;
-            continue;
         }
         screen.log.clear();
         let answer = match head[1] {
@@ -384,6 +371,5 @@ fn a_pane_behaves_as_the_stock_routines_do() {
         was = now;
         n += 1;
     }
-    assert_eq!(n + skipped, 41);
-    assert_eq!(skipped == 0, crate::assets::PRESENT);
+    assert_eq!(n, 41);
 }

@@ -9,9 +9,11 @@
                           [--env NAME=VALUE]... [--keep-env]
                           [--append NAME=FILE]...
 
-PROM.json is a promkit `sgi-prom` file (promkit unpack); its segments are
-read from the files it names, in its order. --replace swaps a segment's
-bytes for FILE. A replaced segment has its two sums recomputed (the linker
+PROM.json is either the committed layout (ip32/prom/layout.json), which names each
+segment's data file or the module that builds it, or a promkit `sgi-prom` file
+(promkit unpack), whose segments are read from the files it names, in its order.
+--replace swaps a segment's bytes for FILE, and a layout's built segments must be
+replaced. A replaced segment has its two sums recomputed (the linker
 leaves them zero); every other segment must already carry good sums, and the
 packer refuses the image otherwise. --fix NAME recomputes the sums of an
 unreplaced segment too.
@@ -146,13 +148,28 @@ def load_env_record(path: pathlib.Path) -> tuple[bytes, list[str]]:
     return bytes.fromhex(rec["header"]), rec["defaults"]
 
 
-def load_segments(prom_json: pathlib.Path) -> list[tuple[str, bytes]]:
-    """(name, bytes) for each segment, in flash order, from a promkit file."""
+LAYOUT_SCHEMA = "shoji-o2-layout"
+
+
+def load_segments(prom_json: pathlib.Path) -> list[tuple[str, bytes | None]]:
+    """(name, bytes) for each segment, in flash order, from a layout or a promkit file. A layout's built
+    segment has no bytes yet (None): the caller supplies it."""
     prom = json.loads(prom_json.read_text())
+    if prom.get("schema") == LAYOUT_SCHEMA and prom.get("version") == 1:
+        return [(s["name"], (prom_json.parent / s["file"]).read_bytes() if "file" in s else None)
+                for s in prom["segments"]]
     if prom.get("schema") != "sgi-prom" or prom.get("version") != 1:
-        raise PackError(f"{prom_json}: not an sgi-prom version 1 file")
+        raise PackError(f"{prom_json}: not a {LAYOUT_SCHEMA} or sgi-prom version 1 file")
     return [(s["name"], (prom_json.parent / s["file"]).read_bytes())
             for s in prom["segments"]]
+
+
+def load_offsets(prom_json: pathlib.Path) -> dict[str, int]:
+    """The flash offsets a layout pins (the code is linked for them); a promkit file pins none."""
+    prom = json.loads(prom_json.read_text())
+    if prom.get("schema") != LAYOUT_SCHEMA:
+        return {}
+    return {s["name"]: int(s["offset"], 16) for s in prom["segments"] if "offset" in s}
 
 
 def appended_segment(name: str, body: bytes) -> bytes:
@@ -180,6 +197,8 @@ def pack(prom_json: pathlib.Path, replace: dict[str, pathlib.Path],
     for name, data in segs:
         if name in replace:
             data = fix_sums(replace[name].read_bytes())
+        elif data is None:
+            raise PackError(f"segment {name!r} is built, not data: pass --replace {name}=FILE")
         elif name in fix:
             data = fix_sums(data)
         if name == "env" and env_seeds:
@@ -194,6 +213,10 @@ def pack(prom_json: pathlib.Path, replace: dict[str, pathlib.Path],
         seg = appended_segment(name, path.read_bytes())
         check_segment(name, seg)
         final.append(seg)
+    for (name, _), at in zip(segs, layout(final)):
+        pinned = load_offsets(prom_json).get(name)
+        if pinned is not None and pinned != at:
+            raise PackError(f"{name} would sit at {at:#x}, the layout pins {pinned:#x}: the segment before it outgrew its slot")
     return build_flash(final)
 
 

@@ -641,6 +641,21 @@ def facts_script(check: dict, out: str, ext: str, image: str, blind: bool = Fals
     return "|".join(steps)
 
 
+def answers_script(check: dict, out: str, ext: str) -> str:
+    """The steps (see `run_script`) that answer an installer by keyboard, one per [[answer]] table in order: wait for its screen (`crop` and `sha256`,
+    `within` seconds, 900 by default), save it as OUT/NAME.EXT, press its `keys` (`pgdn*25` presses a key 25 times) and wait `wait` seconds."""
+    steps = []
+    for a in check.get("answer", []):
+        steps.append(f"gate {'+'.join(str(n) for n in a['crop'])}+{a['sha256']} {a.get('within', 900)}")
+        steps.append(f"shot {out}/{a['name']}.{ext}")
+        for k in a.get("keys", []):
+            key, _, n = k.partition("*")
+            steps += [f"key {key}"] * int(n or 1)
+        if a.get("wait"):
+            steps.append(f"wait {a['wait']}")
+    return "|".join(steps)
+
+
 CLOCK_STORE_MAGIC = b"DS168RF1"
 
 
@@ -1409,6 +1424,10 @@ def main() -> int:
     pr.add_argument("ext", nargs="?", default="ppm", choices=["ppm", "png"])
     pr.add_argument("--disk", required=False, help="the raw disk the guest writes FACTS.TXT to")
     pr.add_argument("--blind", action="store_true", help="with --disk: the emulator keeps the guest's writes in an overlay, so the wait is a fixed time")
+    an = sub.add_parser("answers", help="print the DEVARC_SCRIPT that answers an installer's screens by key, from the check's [[answer]] tables")
+    an.add_argument("check", type=pathlib.Path)
+    an.add_argument("out")
+    an.add_argument("ext", nargs="?", default="ppm", choices=["ppm", "png"])
     fa = sub.add_parser("facts", help="print the FACTS.TXT the guest wrote to a raw disk image")
     fa.add_argument("image", type=pathlib.Path)
     ul = sub.add_parser("unlink", help="delete root files from the NT partition of a raw disk image without following their FAT chains")
@@ -1558,6 +1577,9 @@ def main() -> int:
         sys.stdout.write(text)
         return 0
     check = tomllib.loads(a.check.read_text())
+    if a.cmd == "answers":
+        print(answers_script(check, a.out, a.ext))
+        return 0
     if a.cmd == "proof":
         if not check.get("fact"):
             ap.error("the check has no [[fact]] tables")

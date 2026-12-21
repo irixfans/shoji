@@ -1,5 +1,5 @@
 name = "origin200-net"
-about = """The Origin 200 (QEMU origin200), uniprocessor kernel, booting the disk origin200-setup made (ip27/setup), kept and booted as Setup left it. QEMU's VGA card is in the BaseIO's slot 5. The answer set's [Network] section bound ioc3net.sys to TCP/IP at 192.0.2.1/24 (gateway 192.0.2.1; the adapter takes the machine's own address) and cmdlines.txt installed ioc3ser.sys as COM1 on the IOC3's port B. The machine's Ethernet is on a tap device in a private network namespace whose side is 192.0.2.1. NT's ping sends ten echoes to the host with its output redirected to COM1 (NT 4.0's ping prints a line per reply and no summary, so the check wants ten reply lines); the host pings the guest ten times. Not run: no Setup disk of this machine has booted since the answer set gained the network and serial drivers, and the keys are timed from the run's start."""
+about = """The Origin 200 (QEMU origin200), uniprocessor kernel, booting the disk origin200-setup made (ip27/setup), kept and booted as Setup left it. QEMU's VGA card is in the BaseIO's slot 5. The answer set's [Network] section bound ioc3net.sys to TCP/IP at 198.51.100.2/24 (gateway 198.51.100.1; the adapter takes the machine's own address) and cmdlines.txt installed ioc3ser.sys as COM1 on the IOC3's port B. The machine's Ethernet is on a tap device in a private network namespace whose side is 198.51.100.1. NT's ping sends ten echoes to the host with its output redirected to COM1 (NT 4.0's ping prints a line per reply and no summary, so the check wants ten reply lines); the host pings the guest ten times. Not run: no Setup disk of this machine has booted since the answer set gained the network and serial drivers, and the keys are timed from the run's start."""
 run = "tools/bootcheck/boot origin200-net"   # no INSTALLED: the first run makes the disk through origin200-setup
 
 [[marker]]
@@ -13,7 +13,7 @@ re = "ioc3ser: COM1 is the IOC3's port B"
 
 [[blob]]
 name = "com1"
-re = '(Reply from 10\.77\.1\.1: bytes=32 time[<=]\d+ms TTL=64\s+){10}'
+re = '(Reply from 198\.51\.100\.1: bytes=32 time[<=]\d+ms TTL=64\s+){10}'
 
 [[blob]]
 name = "host"

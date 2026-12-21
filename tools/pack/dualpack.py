@@ -2,7 +2,7 @@
 """Pack the O2's two firmware builds, big-endian and little-endian, into one flash image.
 
     dualpack.py measure BE_FW LE_FW              the stream's size with each technique on and off
-    dualpack.py image PROM.json OUT --be-fw F --le-fw F --be-sloader F --be-post1 F --le-sloader F --le-post1 F
+    dualpack.py image LAYOUT OUT --be-fw F --le-fw F --be-sloader F --be-post1 F --le-sloader F --le-post1 F
                       --be-unpack F --le-unpack F [--append NAME=FILE]... [--env NAME=VALUE]...
     dualpack.py check IMAGE --be-fw F --le-fw F [--arcfw F] [--le-sloader F --le-post1 F]
                                                  the image fits the part and both halves unpack to their builds

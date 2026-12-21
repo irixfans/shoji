@@ -1,6 +1,6 @@
 //! The tune player, the codec power-up and the `play` command against the stock routines run under
 //! Unicorn with a scripted audio block (tests/record/audio_chime.py): the same events in the same order,
-//! the same sound RAM and ring afterwards. The tune cases need the stock segment (SHOJI_PROM_FIRMWARE).
+//! the same sound RAM and ring afterwards.
 
 use super::*;
 use std::collections::HashMap;
@@ -232,10 +232,6 @@ fn player_and_codec_match_the_stock_routines() {
     let mut wrong = Vec::new();
     let mut ran = 0;
     for c in cases() {
-        let plays_a_tune = c.get("events").parse::<u32>().unwrap() > 100;
-        if plays_a_tune && !assets::PRESENT {
-            continue;
-        }
         ran += 1;
         let want = format!(
             "ret={} events={} ehash={:016x} mem={:016x} bump={}",
@@ -249,9 +245,6 @@ fn player_and_codec_match_the_stock_routines() {
         if got != want {
             wrong.push(format!("{}: got {got}, stock {want}", c.name));
         }
-    }
-    if !assets::PRESENT {
-        eprintln!("audio_chime: tune cases skipped (no stock segment)");
     }
     assert!(ran >= 12, "only {ran} cases ran");
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));

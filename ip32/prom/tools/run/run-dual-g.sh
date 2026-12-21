@@ -1,5 +1,5 @@
 #!/bin/bash
-# Needs WORK (scratch), PROM_UNPACK (promkit's unpack of PROM 4.18), M5_ORIGAMI (an Launcher checkout) and M5_QEMU (a QEMU O2 build tree).
+# Needs WORK (scratch), LAUNCHER (an Launcher checkout) and M5_QEMU (a QEMU O2 build tree).
 # usage: run-dual-g.sh SHOJI_DIR menu               the dual-order ship image, console=g, AutoLoad=No: each CPU order to the idle menu, a screendump of each
 #        run-dual-g.sh SHOJI_DIR startup SECOND...  AutoLoad=Yes: each order, a screendump at each virtual second of the start-up wait
 # Writes $WORK/dual-g/MODE/shot-{be,le}[-SECOND].{ppm,png} and hashes.txt (the image and firmware that made them); test them with `render.py --check`.
@@ -12,7 +12,7 @@ repo=$(cd "$1" && pwd)
 here=$(cd "$(dirname "$0")" && pwd)
 mode=$2
 shift 2
-: "${WORK:?}" "${PROM_UNPACK:?}" "${M5_ORIGAMI:?an Launcher checkout}" "${M5_QEMU:?a QEMU build tree}"
+: "${WORK:?}" "${LAUNCHER:?an Launcher checkout}" "${M5_QEMU:?a QEMU build tree}"
 case $mode in
   menu) PROM_AUTOLOAD=No stops=${MENU_IC:-2000000000} ;;
   startup) [ $# -gt 0 ] || { echo "run-dual-g.sh: startup needs one or more virtual seconds" >&2; exit 2; }
@@ -36,7 +36,7 @@ for ic in $stops; do
     rm -rf "$out/cap-$cpu$suffix"
     # scenario.py polls the trace every 5 s and the VM runs on; the stop keeps the screen of the instruction count asked for
     [ $mode = menu ] || { python3 "$here/stop_at_end.py" "$out/cap-$cpu$suffix/" & watcher=$!; }
-    python3 "$repo/tools/compare/scenario.py" --origami "$M5_ORIGAMI" --qemu "$M5_QEMU" --firmware "$out/prom.bin" --out "$out/cap-$cpu$suffix" \
+    python3 "$repo/tools/compare/scenario.py" --origami "$LAUNCHER" --qemu "$M5_QEMU" --firmware "$out/prom.bin" --out "$out/cap-$cpu$suffix" \
       --stop-ic "$ic" --limit "${LIMIT:-4000000}" --screendump "shot-$cpu$suffix.ppm" $le 2>&1 | tail -2
     [ $mode = menu ] || wait $watcher
     cp "$out/cap-$cpu$suffix/shot-$cpu$suffix.ppm" "$out/shot-$cpu$suffix.ppm"

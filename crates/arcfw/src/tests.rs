@@ -132,7 +132,10 @@ fn iso_finds_files_by_their_version_suffixed_names() {
 /// The real NT CD, when the mirror is mounted: `\mips\setupldr` is the loader the Jazz trace used.
 #[test]
 fn the_nt_cd_has_setupldr_where_the_loaders_look() {
-    let p = std::env::var("NT_ISO").unwrap_or_else(|_| "/mirror/ftp.zx.net.nz/Media/Microsoft/NTWKS40A.iso".into());
+    let Ok(p) = std::env::var("NT_ISO") else {
+        std::eprintln!("skipped: NT_ISO does not name the NT CD");
+        return;
+    };
     let Ok(data) = std::fs::read(&p) else {
         std::eprintln!("skipped: no NT CD at {p}");
         return;
@@ -416,6 +419,32 @@ fn setup_does_not_start_over_an_installed_system_or_without_its_loader() {
     st.env.set(b"OSLOADER", b"sash");
     assert!(!st.derive_setup(&mut p, &mut Volatile), "a CD without \\mips\\setupldr");
     assert_eq!(st.env.get(b"OSLOADER"), Some(&b"sash"[..]));
+}
+
+#[test]
+fn a_disk_with_no_partition_runs_arcinst_from_the_cd_before_setup() {
+    let cd = mkiso(&[("\\mips\\setupldr", &program()), ("\\mips\\arcinst.exe", &program())]);
+    let (mut st, mut p) = machine_on(std::vec![0u8; 64 * 512], cd.clone());
+    let mut path = crate::stage::Buf::<160>::new();
+    assert!(st.arcinst_for_blank_disk(&mut p, &mut path));
+    assert_eq!(path.as_bytes(), b"scsi(0)cdrom(4)fdisk(0)\\mips\\arcinst.exe");
+    st.open(&mut p, path.as_bytes(), 0).unwrap();
+    // a disk with a partition is left to Setup, whatever is in it; so is a CD without ARCINST
+    let part = mkfat(12, 200, 1, false, &[]);
+    let (mut st, mut p) = machine_on(mkdisk(&[&part]), cd);
+    assert!(!st.arcinst_for_blank_disk(&mut p, &mut path));
+    let (mut st, mut p) = machine_on(std::vec![0u8; 64 * 512], mkiso(&[("\\mips\\setupldr", &program())]));
+    assert!(!st.arcinst_for_blank_disk(&mut p, &mut path));
+}
+
+#[test]
+fn a_volume_arcinst_laid_out_is_mounted_afresh() {
+    let blank = mkfat(12, 200, 1, false, &[]);
+    let (mut st, mut p) = machine_on(mkdisk(&[&blank]), mkiso(&[("\\mips\\setupldr", &program())]));
+    st.open(&mut p, b"scsi(0)disk(1)rdisk(0)partition(1)\\x", 0).unwrap_err();
+    assert!(st.fat_mounted());
+    st.forget_volumes();
+    assert!(!st.fat_mounted());
 }
 
 #[test]

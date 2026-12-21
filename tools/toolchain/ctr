@@ -11,7 +11,7 @@ engine=${CONTAINER_ENGINE:-$here/engine}
 mkdir -p "$work/prefix"
 mirror=()
 cachearg=()
-[ -z "${NT_KITS:-}" ] || mirror=(-v "$NT_KITS":/mirror:ro)
+[ -z "${NT_KITS:-}" ] || mirror=(-v "$NT_KITS":/mirror:ro -e NT_ISO=/mirror/ftp.zx.net.nz/Media/Microsoft/NTWKS40A.iso)
 cache=$(python3 -I "$here/../buildcache/buildcache" path 2>/dev/null) || cache=
 [ -z "$cache" ] || cachearg=(-v "$cache":/cache -e SHOJI_CACHE=/cache)
 exec "$engine" run --rm --memory 8g --userns=keep-id \

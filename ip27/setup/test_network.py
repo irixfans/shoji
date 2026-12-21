@@ -37,7 +37,7 @@ class NetworkInstall(unittest.TestCase):
         for d in SETS:
             s = sections((d / "winnt.sif").read_text())
             self.assertEqual(s[s["network"]["installprotocols"].lower()], {"tc": "TCParameters"}, d.name)
-            self.assertEqual(s["tcparameters"], {"dhcp": "no", "ipaddress": "192.0.2.1", "subnet": "255.255.255.0", "gateway": "192.0.2.1"}, d.name)
+            self.assertEqual(s["tcparameters"], {"dhcp": "no", "ipaddress": "198.51.100.2", "subnet": "255.255.255.0", "gateway": "198.51.100.1"}, d.name)
 
     def test_the_addresses_pass_tcpcfg_dll_unattended_check(self):
         # tcpcfg.dll rejects an IPAddress or Gateway with a zero octet ("The IPAddress key has an invalid IP address", seen on the Origin 2000 run

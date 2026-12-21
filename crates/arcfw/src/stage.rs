@@ -185,6 +185,7 @@ impl Layout {
 }
 
 const SETUPLDR: &[u8] = b"\\mips\\setupldr";
+const ARCINST: &[u8] = b"\\mips\\arcinst.exe";
 const ARG_BYTES: usize = 1024;
 const ARGS: usize = 16;
 const ENVP: usize = 48;
@@ -641,9 +642,7 @@ impl Stage {
             }
         }
         let mut path = Buf::<160>::new();
-        let cd = (0..p.ndisks()).find(|&d| {
-            p.disk(d).sector_size() == 2048 && iso::Iso::mount(p.disk(d), &mut self.scratch).is_ok_and(|i| i.lookup(p.disk(d), &mut self.scratch, SETUPLDR).is_ok())
-        });
+        let cd = self.cd_holding(p, SETUPLDR);
         if !cd.is_some_and(|d| self.tree.disk_path(d, &mut path)) {
             return false;
         }
@@ -660,6 +659,42 @@ impl Stage {
             }
         }
         true
+    }
+
+    /// The first 2048-byte-sector disk whose ISO 9660 volume holds `file`.
+    fn cd_holding(&mut self, p: &mut dyn Platform, file: &[u8]) -> Option<usize> {
+        (0..p.ndisks()).find(|&d| p.disk(d).sector_size() == 2048 && iso::Iso::mount(p.disk(d), &mut self.scratch).is_ok_and(|i| i.lookup(p.disk(d), &mut self.scratch, file).is_ok()))
+    }
+
+    /// The ARC path of the Setup CD's ARCINST when every hard disk has no partition: Setup finds no system partition there and tells
+    /// the user to run ARCINST from the firmware's "run a program" menu, which this stage does in its place.
+    pub fn arcinst_for_blank_disk(&mut self, p: &mut dyn Platform, path: &mut Buf<160>) -> bool {
+        let (mut blank, mut used) = (false, false);
+        for d in 0..p.ndisks() {
+            if p.disk(d).sector_size() != 512 {
+                continue;
+            }
+            match disk::mbr_partitions(p.disk(d), &mut self.scratch) {
+                Ok(parts) if parts.iter().any(Option::is_some) => used = true,
+                _ => blank = true,
+            }
+        }
+        if !blank || used || self.cd_holding(p, SETUPLDR).is_none() {
+            return false;
+        }
+        let Some(cd) = self.cd_holding(p, ARCINST) else { return false };
+        self.tree.disk_path(cd, path) && path.write_str(core::str::from_utf8(ARCINST).unwrap_or("")).is_ok()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn fat_mounted(&self) -> bool {
+        self.fats.iter().any(|s| s.used)
+    }
+
+    /// Forget the mounted FAT volumes, after a program such as ARCINST has laid new ones out.
+    pub fn forget_volumes(&mut self) {
+        self.fats = [const { NO_FAT }; MAX_VOLS];
+        self.next_fat = 0;
     }
 
     /// The first (disk, partition) holding `path`, trying `prefer`'s disk first.
@@ -688,7 +723,7 @@ impl Stage {
         self.env.set(b"CONSOLEOUT", console_out.as_bytes());
         self.env.set(b"LASTKNOWNGOOD", b"False");
         self.env.set(b"LOADIDENTIFIER", b"Windows NT Workstation Version 4.00");
-        if self.env.get(b"FWSEARCHPATH").is_none() {
+        if self.env.get(b"FWSEARCHPATH").is_none_or(<[u8]>::is_empty) {
             let mut sys = Buf::<160>::new();
             let _ = sys.write_str(core::str::from_utf8(self.env.first(b"SYSTEMPARTITION").unwrap_or(b"")).unwrap_or(""));
             self.env.set(b"FWSEARCHPATH", sys.as_bytes());

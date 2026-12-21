@@ -1,5 +1,5 @@
 #!/bin/bash
-# Needs M5_RUN (unpack/, a scratch directory), M5_BUILD (the tools/build -w directory), M5_ORIGAMI, M5_QEMU.
+# Needs M5_RUN (unpack/, a scratch directory), M5_BUILD (the tools/build -w directory), QEMU_O2 (the bench QEMU).
 # usage: boot-dialogues.sh SHOJI_DIR FWBIN [TAG_PREFIX [SCENARIO...]]
 # Plays the serial dialogues of Start System, boot, single, go and ls against FWBIN and the stock PROM and prints
 # one verdict per scenario: boot-opts, boot-load, single, go, cand and auto (auto-esc is the Esc variant of auto).

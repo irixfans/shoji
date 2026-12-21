@@ -1,0 +1,94 @@
+# The install-done, logon and desktop crops were copied from origin2000-mp2-setup and matched on the first run.
+name = "origin300-iso-setup"
+about = """origin300-setup with the media a user builds: the CD is tools/ntiso's remastering of the NT 4.0 Workstation CD for this machine (the machine's answer file and OEM tree, TXTSETUP.SIF with our lines inserted, the stage's firmware under \\SHOJI) and the disk is the one it stages with the local source, as winnt.exe would on a real machine. Everything after the media is as in origin300-setup. Origin 300 (QEMU origin300 with an earlier change and, stacked on it, an earlier change for the IOC3 card's INTB wiring) running NT 4.0 Setup itself through devarc, unattended, on two processors. The ISP1040 in head E's first slot holds the disk (id 1) and the CD (id 4), a Cad Duo is in the second slot and QEMU's Cirrus CL-GD5446 card (a bench display) in the third. The stage finds no NT system on the disk and starts setupldr from the CD; text mode loads our HAL as the OEM HAL (a computer id ending in _mp, so the multiprocessor kernel is installed), the CD's own vga.sys on the bench display (the CD's cirrus.sys keeps no mode for the CL-GD5446) and our ioc3kbd.sys, which the CD's TXTSETUP.SIF maps to the keyboard and pointer nodes and lists in [Extenders.Load] (Microsoft's I8042PRT.SYS is untouched), copies the files and writes the boot variables to the NVRAM; the guest restarts, boots what Setup installed for GUI mode, restarts again and boots the installed system to the Logon Information dialog and, with the blank Administrator password, the desktop on QEMU's Cirrus CL-GD5446 card; then the guest's logon batch writes FACTS.TXT, which the [[fact]] tables match."""
+run = "tools/bootcheck/boot origin300-iso-setup"
+
+# NoWaitAfterGuiMode and the autologon INF in the OEM tree take the three keys the install used to need: the key log must show none
+[install]
+keys = 0
+
+[[marker]]
+re = 'board Origin 300 \(IP35\), CPU R14000, RAM 256 MiB'
+
+[[marker]]
+re = 'IOC3 card in slot 2 at PCI 0x11000000'
+
+[[marker]]
+re = 'no NT system on disk: running Setup from the CD'
+
+[[marker]]
+re = 'executing scsi\(0\)cdrom\(4\)fdisk\(0\)\\mips\\setupldr'
+
+# the OEM HAL, named by the answer file's ComputerType
+[[marker]]
+re = 'Setup is loading files \(SGI Origin 300 \(IP35\) Multiprocessor\)'
+
+# text mode's kernel
+[[marker]]
+re = 'Sindows HAL \(IP35\): Bedrock 0x2c1100[0-9a-f]{2}, XBridge 0x2d002049 at widget 14, nasid 0, cpu A, Count [0-9]+ Hz'
+
+# after text mode's restart: the boot variables Setup wrote lead to the osloader it installed (GUI mode)
+[[marker]]
+re = 'executing scsi\(0\)disk\(1\)rdisk\(0\)partition\(1\)\\os\\winnt40\\osloader\.exe'
+
+[[marker]]
+re = 'Sindows HAL \(IP35\)'
+
+# after GUI mode's restart: the installed system
+[[marker]]
+re = 'executing scsi\(0\)disk\(1\)rdisk\(0\)partition\(1\)\\os\\winnt40\\osloader\.exe'
+
+[[marker]]
+re = 'Sindows HAL \(IP35\)'
+
+# NT's own count of the RAM it was given: the stand-alone stage writes one 256 MiB bank, not the model's 512 MiB
+[[marker]]
+re = '2 System Processors \[256 MB Memory\] MultiProcessor Kernel'
+
+[[marker]]
+re = 'ioc3kbd: ready'
+
+# the taskbar's Start button, drawn once the autologon has logged Administrator on and the shell is up
+[[screen]]
+shot = "desktop"
+crop = [0, 452, 58, 28]
+sha256 = "1c52c4c0c3e44327f5daafacf1457892ed2164d3d9040bec8109c771360df930"
+
+# What System Properties and Windows NT Diagnostics showed, as the guest's own text (FACTS.TXT, tools/ntsetup/bench/facts.bat).
+# The machine's identifier
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\HARDWARE\DESCRIPTION\System'
+name = "Identifier"
+value = "SGI-IP35"
+
+# Processor 0's name (the stage's configuration tree names it)
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\HARDWARE\DESCRIPTION\System\CentralProcessor\0'
+name = "Identifier"
+value_re = 'MIPS-R14000'
+
+# NT counts 2 processors
+[[fact]]
+section = "set"
+re = '^NUMBER_OF_PROCESSORS=2$'
+
+# the 2 processors under HARDWARE\DESCRIPTION
+[[fact]]
+keys = 'hkey_local_machine\\hardware\\description\\system\\centralprocessor\\[0-9]+'
+count = 2
+
+# the build, the service pack and the kernel type
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+name = "CurrentBuildNumber"
+value = "1381"
+
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+name = "CSDVersion"
+value = 'Service Pack 1'
+
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+name = "CurrentType"
+value_re = '(MIPS )?Multiprocessor Free'

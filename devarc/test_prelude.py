@@ -48,6 +48,22 @@ class PreludeTests(unittest.TestCase):
         self.assertIn("screen", str(e.exception))
         self.assertEqual(self.sent, [])
 
+    def test_a_raw_step_sends_its_escapes_as_bytes_and_adds_no_enter(self):
+        class Conn:
+            sent = b""
+
+            def sendall(self, b):
+                Conn.sent += b
+
+        run_qemu.prelude(Conn(), self.log.name, "raw:6\\r;raw:\\x1b[B", "mon", board="ip35prom")
+        self.assertEqual(Conn.sent, b"6\r\x1b[B")
+
+    def test_an_expect_step_takes_an_escape_in_its_text(self):
+        self.log.write(b"\x1b[7mConfigure\n")
+        self.log.flush()
+        self.run_prelude("expect:\\x1b[7mConfigure;key:ret")
+        self.assertEqual(self.sent, ["sendkey ret"])
+
 
 if __name__ == "__main__":
     unittest.main()

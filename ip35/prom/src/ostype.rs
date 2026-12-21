@@ -259,14 +259,11 @@ pub fn early_check<P: Platform>(p: &mut P, part: &Part) {
 
 /// The Timekeeper's offset in the base I/O chip's register window (chips `devices/ioc4/bytebus-clock.md`).
 const TIMEKEEPER_AT: u64 = 0x8_0000;
-/// A little-endian CPU reaches the byte at natural offset `a` of that window at `a ^ 3` (inferred in the same page).
-const LE_BYTE_XOR: u64 = 3;
-
-/// The address of Timekeeper byte `off` on the chip whose registers start at `ioc`.
+/// The address of Timekeeper byte `off` on the chip whose registers start at `ioc`, on either start: SGI's own byte reads of this
+/// window, which the little-endian build leaves alone, use the same offsets.
 #[inline(always)]
-pub const fn nvram_address(ioc: u64, off: u32, little_endian: bool) -> u64 {
-    let off = off as u64;
-    ioc + TIMEKEEPER_AT + if little_endian { off ^ LE_BYTE_XOR } else { off }
+pub const fn nvram_address(ioc: u64, off: u32) -> u64 {
+    ioc + TIMEKEEPER_AT + off as u64
 }
 
 /// The registers of the base I/O chip: the IOC3's lookup first, then the IOC4's, the order the base I/O monitor tries them in
@@ -347,7 +344,7 @@ mod board {
         fn nvram(&mut self, off: u32) -> Option<u8> {
             // The console may be the L1, so the base I/O chip is found as the base I/O monitor does, in this node's board records.
             let ioc = base_io(|| unsafe { base_io_slot(6) }, || unsafe { base_io_slot(41) })?;
-            let v = unsafe { rd8(nvram_address(ioc, off, crate::hw::LE)) };
+            let v = unsafe { rd8(nvram_address(ioc, off)) };
             self.delay_us(200);
             Some(v)
         }
@@ -681,16 +678,10 @@ mod tests {
     }
 
     #[test]
-    fn a_timekeeper_byte_is_at_its_natural_offset_on_a_big_endian_start_and_at_xor_3_on_a_little_endian_one() {
+    fn a_timekeeper_byte_is_at_its_natural_offset_on_either_start() {
         let ioc = 0x9200_0000_0f80_0000;
-        assert_eq!(nvram_address(ioc, NVRAM_AT, false), ioc + 0x8_0000 + 0x7c00);
-        assert_eq!(nvram_address(ioc, TABLE_REV_AT, false), ioc + 0x8_0000 + 0x0e);
-        assert_eq!(nvram_address(ioc, NVRAM_AT, true), ioc + 0x8_0000 + 0x7c03);
-        assert_eq!(nvram_address(ioc, TABLE_REV_AT, true), ioc + 0x8_0000 + 0x0d);
-        // the four bytes of one word swap among themselves
-        let mut seen: Vec<u64> = (0..4).map(|n| nvram_address(0, 0x7c00 + n, true)).collect();
-        seen.sort();
-        assert_eq!(seen, [0x8_7c00, 0x8_7c01, 0x8_7c02, 0x8_7c03]);
+        assert_eq!(nvram_address(ioc, NVRAM_AT), ioc + 0x8_0000 + 0x7c00);
+        assert_eq!(nvram_address(ioc, TABLE_REV_AT), ioc + 0x8_0000 + 0x0e);
     }
 
     #[test]

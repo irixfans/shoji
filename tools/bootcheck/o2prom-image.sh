@@ -1,7 +1,8 @@
 # shellcheck shell=bash
 # Sourced by tools/bootcheck/boot, ip32/prom/tools/run/run-dual-g.sh and run-dual-d.sh.
 # o2prom_image: builds the O2 PROM with the NT ARC layer into $out/prom.bin.
-# Needs repo, out, PROM_UNPACK and a `ctr` function (devarc's loader is built in the toolchain image).
+# Needs repo, out and a `ctr` function (devarc's loader is built in the toolchain image). No SGI image is an input: the layout
+# and the data under ip32/prom supply what is not built (ip32/prom/README.md, "Data from SGI's image").
 #   PROM_DUAL=1  the dual-order image: both orders' loaders and firmware in one flash (tools/pack/dualpack.py)
 #   PROM_VARIANT (default ship, with the boot art) or proof (no art, what the stock comparisons run) for every firmware build in the image
 #   PROM_CONSOLE (default d), PROM_AUTOLOAD (default Yes) and PROM_MONITOR (default l, 1024 x 768) are the boot variables seeded into the image
@@ -9,10 +10,10 @@
 #   PROM_BOOT_ENV (default nt) irix seeds the boot variables of an IRIX disk on the onboard bus (the volume header's sash, /unix on partition 0)
 #   PROM_FEATURES extra devarc Cargo features for the layer, with a leading comma (,trace logs every ARC call on the console)
 o2prom_image() {
-  : "${PROM_UNPACK:?}"
   case ${PROM_VARIANT:-ship} in ship | proof) ;; *) echo "o2prom_image: PROM_VARIANT must be ship or proof" >&2; exit 2 ;; esac
   mkdir -p "$out/prom"
-  fwbuild() { env -u TMPDIR SHOJI_VARIANT=${PROM_VARIANT:-ship} SHOJI_PROM_FIRMWARE=$PROM_UNPACK/segments/firmware.bin "$@"; }
+  fwbuild() { env -u TMPDIR SHOJI_VARIANT=${PROM_VARIANT:-ship} "$@"; }
+  layout=$repo/ip32/prom/layout.json
   shift_le=""; [ -z "${PROM_DUAL:-}" ] || shift_le=$(python3 "$repo/tools/pack/dualpack.py" shift)
   for crate in sloader post1 firmware; do
     SHOJI_FLASH_SHIFT=$shift_le fwbuild sh "$repo/ip32/toolchain/build.sh" $crate mipsel-r5000-none "$out/prom/$crate" \
@@ -38,7 +39,7 @@ o2prom_image() {
     for t in mips mipsel; do
       fwbuild sh "$repo/ip32/toolchain/build.sh" unpack $t-r5000-none "$out/prom/unpack-$t" >"$out/prom-build-unpack-$t.log" 2>&1 || { tail -20 "$out/prom-build-unpack-$t.log"; exit 1; }
     done
-    python3 "$repo/tools/pack/dualpack.py" image "$PROM_UNPACK/ip32prom.image.prom.json" "$out/prom.bin" \
+    python3 "$repo/tools/pack/dualpack.py" image "$layout" "$out/prom.bin" \
       --be-fw "$out/prom/firmware-be/firmware.bin" --le-fw "$out/prom/firmware/firmware.bin" \
       --be-sloader "$out/prom/sloader-be/sloader.bin" --be-post1 "$out/prom/post1-be/post1.bin" \
       --le-sloader "$out/prom/sloader/sloader.bin" --le-post1 "$out/prom/post1/post1.bin" \
@@ -51,7 +52,7 @@ o2prom_image() {
     # and the image can go into a real part: size, segment sums, which install routes apply (docs/designs/o2-flash-install.md)
     python3 "$repo/tools/pack/o2flash.py" check "$out/prom.bin" >"$out/flash-check.log" 2>&1 || { cat "$out/flash-check.log"; exit 1; }
   else
-    python3 "$repo/tools/pack/pack.py" "$PROM_UNPACK/ip32prom.image.prom.json" "$out/prom.bin" \
+    python3 "$repo/tools/pack/pack.py" "$layout" "$out/prom.bin" \
       --replace sloader="$out/prom/sloader/sloader.bin" --replace post1="$out/prom/post1/post1.bin" --replace firmware="$out/prom/firmware/firmware.bin" \
       --append arcfw="$out/devarc/flash-o2prom.bin" "${nt_env[@]}" >"$out/pack.log" 2>&1 || { tail -5 "$out/pack.log"; exit 1; }
   fi

@@ -1,6 +1,5 @@
-//! The Indy (IP24) and Indigo2 (IP22) board part: where the stub stages the layer, the hand-off block the PROM's
-//! patched reset path reads, and the MC values that move a RAM bank to physical 0.
-//! The hook (`chainload/ip22/src/hook.rs`) and the stub share these.
+//! The Indy (IP24) and Indigo2 (IP22) board part: where the stub stages the layer, the hand-off block a patched
+//! reset path used to read, and the MC values that move a RAM bank to physical 0.
 
 /// MC MEMCFG0 and MEMCFG1 for banks of 128, 128, 128 and 64 MiB: bank 1 at physical 0, bank 0
 /// where the PROM left it, banks 2 and 3 above them. Bank 3 is 64 MiB so no bank reaches the

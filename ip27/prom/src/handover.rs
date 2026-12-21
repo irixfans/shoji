@@ -868,6 +868,20 @@ pub fn banks(config: u64, mut out: impl FnMut(u32, u32)) {
     }
 }
 
+/// Polls `state` until it stops reading 1 (the processor has not taken its request) or `limit` ticks of `now` pass; true when taken.
+fn wait_taken(mut state: impl FnMut() -> u64, mut now: impl FnMut() -> u32, limit: u32) -> bool {
+    let t0 = now();
+    while state() == 1 {
+        if now().wrapping_sub(t0) >= limit {
+            return false;
+        }
+    }
+    true
+}
+
+/// At least a second of Count, which runs at half the pipeline clock: 200 ticks a microsecond covers any R10000 or R12000 part.
+const TAKE_TICKS: u32 = 200_000_000;
+
 #[cfg(not(test))]
 mod board {
     use super::*;
@@ -889,6 +903,8 @@ mod board {
     /// The PROM's launch interface, slot 0x38 of its reset-vector jump table: `(node, slice, entry, arg, sp, gp)`, which IRIX calls to
     /// start its other processors (chips `platforms/ip27/prom-node-numbering.md`, "The slave loop and the launch handshake").
     const LAUNCH_SLOT: u64 = 0xffff_ffff_bfc0_0038;
+    /// Slot 0x48: `(node, slice)` gives 1 while the processor has not taken its request, 2 while it runs it, else 0.
+    const STATE_SLOT: u64 = 0xffff_ffff_bfc0_0048;
 
     pub struct Ip27;
 
@@ -945,6 +961,9 @@ mod board {
         fn launch(&mut self, node: u64, position: u64, entry: u64, arg: u64) {
             let launch: unsafe extern "C" fn(u64, u64, u64, u64, u64, u64) = unsafe { core::mem::transmute(LAUNCH_SLOT) };
             unsafe { launch(node, position, entry, arg, 0, 0) };
+            // the layer lays its firmware pages over the launch blocks at once, so the processor must have taken its request first
+            let state: unsafe extern "C" fn(u64, u64) -> u64 = unsafe { core::mem::transmute(STATE_SLOT) };
+            wait_taken(|| unsafe { state(node, position) }, || crate::mfc0!("9") as u32, TAKE_TICKS);
         }
         fn enter(&mut self, entry: u32, arg: u32) {
             // no cache clean-up flags: the layer runs uncached
@@ -988,6 +1007,44 @@ mod tests {
     fn a_128_mib_bank_zero_is_one_range_from_page_zero_and_bank_one_starts_at_512_mib() {
         assert_eq!(decode(5), [(0, 0x8000)]);
         assert_eq!(decode(5 | 6 << 3), [(0, 0x8000), (0x2_0000, 0x1_0000)]);
+    }
+
+    /// A clock that advances `step` ticks a read, and a state that reads 1 for the first `polls` reads and `after` from then on.
+    fn run(polls: u32, after: u64, step: u32, start: u32, limit: u32) -> (bool, u32) {
+        let (mut reads, mut t) = (0u32, start);
+        let taken = wait_taken(
+            || {
+                reads += 1;
+                if reads <= polls { 1 } else { after }
+            },
+            || {
+                t = t.wrapping_add(step);
+                t
+            },
+            limit,
+        );
+        (taken, reads)
+    }
+
+    #[test]
+    fn the_wait_ends_when_the_processor_has_taken_its_request() {
+        assert_eq!(run(5, 2, 1, 0, 1000), (true, 6));
+        assert_eq!(run(5, 0, 1, 0, 1000), (true, 6));
+        assert_eq!(run(0, 2, 1, 0, 1000), (true, 1));
+    }
+
+    #[test]
+    fn a_processor_that_never_answers_ends_the_wait_at_the_limit() {
+        let (taken, reads) = run(u32::MAX, 0, 10, 0, 1000);
+        assert!(!taken);
+        assert!((100..=102).contains(&reads), "{reads}");
+    }
+
+    #[test]
+    fn the_limit_holds_across_the_counters_wrap() {
+        let (taken, reads) = run(u32::MAX, 0, 10, u32::MAX - 500, 1000);
+        assert!(!taken);
+        assert!((100..=102).contains(&reads), "{reads}");
     }
 
     #[test]

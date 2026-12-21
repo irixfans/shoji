@@ -1,0 +1,71 @@
+name = "origin200-rad4-prom-setup"
+about = """rad4-setup reached through SGI's stock PROM 6.156 and the chain loader instead of devarc's reset-vector stage: the PROM boots the shim from a volume header (`install`, then `commit`), the node comes up little-endian and the stage runs from RAM, finds no NT system on the blank disk and starts setupldr from the CD. The RAD4 in slot 5 is the display Setup installs (`rad4.sys`, `rad4disp.dll`) and the installed system logs on at 1280 x 1024 x 32. Setup's two restarts come back little-endian from the node flash's mode word with no PROM menu. This is the disk `origin200-prom-setup-desktop` boots. Needs `IP27PROM_PAYLOAD` and a QEMU with an earlier change's mode-word replay and an earlier change's doubleword reading of the node flash."""
+run = "IP27PROM_PAYLOAD=.../ip27prom.payload.bin tools/bootcheck/boot origin200-rad4-prom-setup"
+
+# SGI's PROM runs the shim twice: the install, then the commit that clears the mode word's bit 15
+[[marker]]
+re = 'shim: stub staged in the flash tail'
+
+[[marker]]
+re = 'shim: mode word bit 15 cleared'
+
+[[marker]]
+re = 'entered from the boot block: record for IP27'
+
+
+[[marker]]
+re = 'board Origin 200 \(IP27\)'
+
+[[marker]]
+re = 'no NT system on disk: running Setup from the CD'
+
+[[marker]]
+re = 'executing scsi\(0\)cdrom\(4\)fdisk\(0\)\\mips\\setupldr'
+
+# the OEM HAL, named by the answer file's ComputerType
+[[marker]]
+re = 'Setup is loading files \(SGI Origin 200 \(IP27\)\)'
+
+# text mode's kernel
+[[marker]]
+re = 'OrigiNT HAL \(IP27\): Hub 0x1c10106d, Bridge 0x4c00206d at widget 8, nasid 0, cpu A, Count [0-9]+ Hz'
+
+# after text mode's restart: the boot variables Setup wrote lead to the osloader it installed (GUI mode)
+[[marker]]
+re = 'executing scsi\(0\)disk\(1\)rdisk\(0\)partition\(1\)\\os\\winnt40\\osloader\.exe'
+
+[[marker]]
+re = 'OrigiNT HAL \(IP27\)'
+
+# after GUI mode's restart: the installed system
+[[marker]]
+re = 'executing scsi\(0\)disk\(1\)rdisk\(0\)partition\(1\)\\os\\winnt40\\osloader\.exe'
+
+[[marker]]
+re = 'OrigiNT HAL \(IP27\)'
+
+[[marker]]
+re = 'ioc3kbd: ready'
+
+# the end of GUI mode: the first line of its closing dialog, before the key that restarts the computer
+[[screen]]
+shot = "install-done"
+crop = [470, 448, 260, 16]
+sha256 = "c33a44894c11cc08cbdc0e0b228e85b395b93dd24b230d108a115eaa6509aedf"
+
+# the Logon Information dialog, after Ctrl+Alt+Delete: title bar, prompt and user name; the password field is left out because its caret blinks
+[[screen]]
+shot = "logon-dialog"
+crop = [448, 268, 384, 100]
+sha256 = "bb2a62d51cde972a71fbc79cc7b9c908a56f31ba2b8169fbc3ad6938762d211a"
+
+# the taskbar's Start button, drawn once the blank Administrator password has been accepted and the shell is up
+[[screen]]
+shot = "desktop"
+crop = [0, 996, 58, 28]
+sha256 = "395b7826dfa144fd467ef764dd1e36fbeb36130690a04df00bcfeb1937749cdf"
+
+# the Begin Logon box, up before Ctrl+Alt+Delete: the run waits for it
+[begin_logon]
+crop = [480, 302, 320, 116]
+sha256 = "54e9ac4a3617d203b62ddc1d7cb05288e8b787cd382e1269156878be158c0890"

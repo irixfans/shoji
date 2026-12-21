@@ -36,15 +36,15 @@ sha256 = "9dd29190eb2986ca434ebd28df85dc8e0c327ed38a2745f28c71b8a2c5619624"
 
 [[blob]]
 name = "guest"
-re = '(Reply from 10\.77\.1\.1: bytes=32 time[<=]\d+ms TTL=64\s+){10}'
+re = '(Reply from 198\.51\.100\.1: bytes=32 time[<=]\d+ms TTL=64\s+){10}'
 
 [[blob]]
 name = "guest1400"
-re = '(Reply from 10\.77\.1\.1: bytes=1400 time[<=]\d+ms TTL=64\s+){10}'
+re = '(Reply from 198\.51\.100\.1: bytes=1400 time[<=]\d+ms TTL=64\s+){10}'
 
 [[blob]]
 name = "adapter"
-re = 'Description[ .]*: SGI MACE Ethernet\s+IP Address[ .]*: 10\.77\.1\.2'
+re = 'Description[ .]*: SGI MACE Ethernet\s+IP Address[ .]*: 198\.51\.100\.2'
 
 [[blob]]
 name = "host"

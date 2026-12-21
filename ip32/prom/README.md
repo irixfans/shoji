@@ -4,9 +4,10 @@ SGI's O2 PROM 4.18 (and 4.8), rebuilt in Rust a stage at a time and checked agai
 by what it does to the machine. Today that is the first-stage loader (`sloader`, both releases): the
 reset sequence, the cache-resident stack, the segment finder, the hand-off to `post1` and the serial
 recovery loader; `post1` (4.18): memory sizing, the first-page test, the power-on diagnostic and
-the firmware copy; and, a module at a time, the 4.18 `firmware` segment (see below). The `env` and `version`
-segments are SGI's, unchanged. No SGI code or data is in this
-repository; images come from the user.
+the firmware copy; and, a module at a time, the 4.18 `firmware` segment (see below). The image builds from this
+repository alone: our three segments plus SGI data files (art, sounds, the version and environment segments, the SCSI
+sequencer program) that `layout.json` places ([Data from SGI's image](#data-from-sgis-image)). No SGI code is a build
+input and no SGI image is.
 
 | Path | What |
 |---|---|
@@ -16,6 +17,8 @@ repository; images come from the user.
 | `firmware-functions.txt` | the stock firmware routines promdiff enters, for `--machine ip32fw` |
 | `post1/` | the crate; `address-map.txt` names each stock range and its Rust item; `tests/` has the host unit tests |
 | `firmware/` | the crate for the `firmware` segment; `address-map.d/` has one map file per module |
+| `layout.json` | the image's segments in flash order: which module builds each, or which data file it is, and the offsets the code is linked for |
+| `data/` | SGI's art, sound, version, environment and SCSI sequencer data as files, with `MANIFEST.json` (sha256, source image and offset of each) |
 | `firmware-modules.json` | the module map of the 4.18 firmware segment: which functions make up each module, what it depends on and which stage rebuilds it |
 | `tools/` | the recorders, the build checks and the map check |
 | `../../tools/pack` | puts segments back into a flash image |
@@ -37,7 +40,7 @@ unit test picks the 4.18 or 4.8 recorded fixtures from the build under test. The
 is sha256 `820585be...`; its loader differs from 4.18's in the warm start, the CPU test and where
 the code from the stack routine on sits.
 
-Everything that needs the user's image takes its path or an unpack of it and skips without:
+The image itself needs no SGI image. What compares it with SGI's takes the user's image or an unpack of it and skips without:
 
 ```sh
 promkit unpack ip32prom.image --out UNPACK            # sgi-retools; 4.18 is sha256 11230c35...
@@ -104,9 +107,8 @@ python3 ip32/prom/tools/check_map.py --window 0x81000000 0x81060000 MAP.txt OUT/
 
 Slice 2 is the graphics console: GBE bring-up and its drawing operations, the DMA tile pool, the i2c bus and the video
 chips, the PS/2 keyboard and mouse, the CRM display driver, the graphics terminal and the GUI toolkit with the graphical
-menu (53 of the 91 modules are rebuilt). Its fonts, icons and logo are not in the repository: `build.rs` copies the byte
-ranges `assets.d/*.txt` names out of the user's unpacked stock segment (`SHOJI_PROM_FIRMWARE=UNPACK/segments/firmware.bin`
-for `ip32/toolchain/build.sh`; without it they read as zeros). The console=g run to the idle menu is compared with
+menu (53 of the 91 modules are rebuilt). Its fonts, icons and logo are the committed files in `data/`: `build.rs` places the byte
+ranges `assets.d/*.txt` names from them. The console=g run to the idle menu is compared with
 `--until-idle`, which drops the input polls the idle menu ends in, and the screendump `scenario.py --screendump
 shot.ppm` takes at the end is compared byte for byte with stock's:
 
@@ -155,7 +157,8 @@ and the Install screen with Esc still matches now that the Ethernet installer is
 `tools/run/` holds the scripts that pack, capture and compare (`run-d.sh`, `run-g.sh`, `run-r5.sh`, `dlg.sh` for a
 console dialogue, `mon-dialogues.sh` for the command monitor, `mem-dialogues.sh` for its memory commands and
 `boot-dialogues.sh` for Start System, boot, single and go); they read the scratch, build and QEMU paths from `M5_RUN`,
-`M5_BUILD`, `M5_ORIGAMI` and `M5_QEMU`.
+`M5_BUILD` and `M5_QEMU`. The dialogue scripts boot the bench's `QEMU_O2` directly (`tools/run/o2dialog.py`, with an optional gdbstub);
+the capture scripts (`run-*.sh`) take Launcher's trace plugin, so they also need `LAUNCHER` ([the bench](../../tools/bench/README.md#what-still-needs-origami)).
 
 `run-r5.sh` runs the catalogue's R5000 module (`--cpu r5000-200mhz-1mb`; its EC and EP are module data, which the launcher takes no setting for), so `M5_QEMU` must be a build that has the module. The stock side is `cap-r5k-stock-d`, captured the same way from SGI's image. It has not run since the module landed.
 
@@ -170,7 +173,7 @@ Unicorn: build with `--features fixture`, then run `firmware/tests/record/adapte
 spec has the commands):
 
 ```sh
-SHOJI_PROM_FIRMWARE=UNPACK/segments/firmware.bin sh ip32/toolchain/build.sh firmware mips-r5000-none OUT fixture
+sh ip32/toolchain/build.sh firmware mips-r5000-none OUT fixture
 python3 -I ip32/prom/firmware/tests/record/flat.py UNPACK/segments/firmware.bin UNPACK/ip32prom.image.prom.json > W/fw418.flat
 # W also holds OUT/firmware.elf, its `mips-linux-gnu-nm -C -n` as firmware.nm, firmware-modules.json and rec/ (the recorders);
 # in the toolchain container, with W at /work: python3 -I rec/ip32_alt_copy_compare.py --seeds 400   (about two minutes)
@@ -203,23 +206,56 @@ lists. Known limit: Launcher main's pc-trace plugin has no `dev le` line (it rej
 and the patch above no longer applies to its context, so neither little-endian comparison can run until the plugin is
 updated there. That change belongs to Launcher, not to this repository.
 
+## Data from SGI's image
+
+SGI data may be committed and built in where the image must match SGI's exactly: the graphical console's art, the
+start-up tunes, the version segment, the environment segment's header and defaults, and the SCSI controller's sequencer program (code
+for the controller's own processor, treated like firmware). Everything else in the image is built from our source.
+
+| Path | What | Bytes |
+|---|---|---|
+| `data/audio_tunes.bin`, `cursor_glyph.bin`, `gfx-fonts.bin`, `gfx-logo.bin`, `gui_icons.bin`, `gui_dialog_marks.bin`, `gui_tagline.bin`, `tab_bitmaps.bin` | the firmware's art and sound, at the run-time addresses `firmware/assets.d` names; `build.rs` puts each in the asset blob | 30,075 |
+| `data/scsi_adaptec_sequencer.bin` | the AIC-7880 sequencer program the driver downloads and reads back | 1,696 |
+| `data/version.bin` | the `version` segment, whole | 904 |
+| `data/env-factory.bin` | the `env` segment as the installer ships it (a header and zeros), for an image with no seeded variables; seeded ones use `tools/pack/env-record.json` | 1,024 |
+| `layout.json` | `sloader`, `env`, `post1`, `firmware`, `version` in flash order; `pack.py` and `dualpack.py image` take it where they took the unpack's `.prom.json`, refuse a built segment nobody supplied and refuse a segment that moved a pinned one | |
+
+`MANIFEST.json` records each file's sha256 and where in SGI's 4.18 image (sha256 `11230c35...`) it came from: the segment, the offset in it, the offset in
+the installer file and, for the firmware's ranges, the run-time address. `tools/pack/o2data.py extract IMAGE` writes the files and the manifest
+once from the user's image (the installer file or a `promkit unpack` of it); `o2data.py check [--image IMAGE]` checks the files against the manifest
+and, with the image, against its bytes. The tests run `check` with no image.
+
+The image is the same bytes as the one built from SGI's image: `ip32/prom/tools/run/image-variants.sh` builds four images (dual-order ship, dual-order IRIX
+seed, dual-order proof, little-endian ship) and their parts, and the sums match a tree that read the unpack. `sloader` and `post1` were never SGI's bytes:
+both are our crates, built for each byte order and padded with zeros to SGI's 16,384 and 19,780 bytes because they are linked at SGI's addresses.
+
 ## Assembly that stays
 
 The rebuild is Rust. Assembly is allowed only for what Rust cannot express: CP0 moves, `cache` operations, `eret`, exception vectors, the
 start before a stack exists. A routine that merely issues those in a loop is Rust around one-instruction `asm!` blocks, as the cache routines
 in `cpu.rs`, `cache_op_stubs.rs`, `cache_r4x00.rs`, `cache_r5000.rs` and `cache_rm7000.rs` are. One use of `asm!` reads the caller's `$9`
-(`icache_fill_tags` ANDs its argument with it, as SGI's does). Files that still hold `global_asm!`, and why:
+(`icache_fill_tags` ANDs its argument with it, as SGI's does). Fourteen items still hold `naked_asm!` or `global_asm!`, about 1,300 lines of assembly (the survey's 19 instructions counted only what a text scan could split
+out of the raw strings). The last column compares the built big-endian words with SGI's image: for the firmware, the best matching window of SGI's
+firmware; for the loaders, the words that sit in a run of four or more equal words anywhere in SGI's segment. Relocated addresses and jump targets count as
+different. It measures how close the instructions are, not who wrote them:
 
-- `firmware/src/exception_vectors.rs`: the four exception entries and the context save and restore; they run with no usable stack and every register live, ending in `eret`.
-- `firmware/src/traps.rs`: the four vector stubs, byte-for-byte code copied to the bottom of RAM at fixed offsets, each saving one register and jumping through the parameter block.
-- `firmware/src/start.rs`: the segment header and `fw_entry`, which zeroes the RAM that includes the stack before setting `$sp`.
-- `firmware/src/text_prompts_target.rs`: `text_prompts_resume`, a jump-buffer resume point that tail-jumps through a pointer with `ra` and `sp` untouched; stable Rust has no guaranteed tail call.
-- `firmware/src/memory_commands/device.rs`: `call_on_stack` flushes the caches, then moves `$sp` to another stack and calls on it; Rust cannot write `$sp`.
-- `post1/src/boot.rs`: the segment header, the entry branch and `copy_stub_start`, a 7-instruction copy loop whose bytes are copied to RAM and run there, so its length and position independence are part of the contract.
-- `post1/src/cache.rs`: cache and TLB initialisation. It invalidates the whole cache the stack lives in and issues each CP0 and `cache` request in SGI's order, so no compiler-made frame can exist (the same routine as `sloader`'s).
-- `sloader/src/reset.rs` (first block): the reset vector, boot-exception vectors, warm start, cache and TLB initialisation and the stack builder: nothing here may touch RAM or the stack, and `.org` pins the addresses other code depends on.
-- `sloader/src/reset.rs` (second block): five ARCS slot thunks at fixed offsets (`.org` 0x00, 0x2c, 0x58, 0x84, 0xb0) that call `reenter` with a reason. Each is a plain call with a constant argument, so they could be Rust; they stay assembly only for the offset pinning, which Rust cannot give a function. Not converted.
-- `unpack/src/main.rs`: `_start`, which sets `$sp` and jumps to Rust.
+| Item | Why it is assembly | Words equal to SGI's |
+|---|---|---|
+| `firmware/src/exception_vectors.rs` | the four exception entries and the context save and restore; no usable stack, every register live, ends in `eret` | 191 of 254 in the largest entry |
+| `firmware/src/traps.rs` | four vector stubs copied to the bottom of RAM; their bytes are RAM contents the comparison checks | 37 of 40 |
+| `firmware/src/start.rs` | the segment header and `fw_entry`, which zeroes the RAM that includes the stack before setting `$sp` | not measured |
+| `firmware/src/libc_setjmp.rs` | `setjmp` returns twice and keeps the machine's registers; the buffer layout fixes the stores | 33 of 33 |
+| `firmware/src/text_prompts_target.rs` | `text_prompts_resume` tail-jumps through a pointer with `ra` and `sp` untouched; stable Rust has no guaranteed tail call | 2 of 4 |
+| `firmware/src/memory_commands/device.rs` | `call_on_stack` moves `$sp` to another stack and calls on it; Rust cannot write `$sp`. No test runs it | 25 of 26 |
+| `firmware/src/cpu.rs`, `libc_endian_cksum.rs` (three `naked_asm!`) | reads the caller's `$9`, `ra` and `sp` before any compiled code touches them | trivial: two instructions each |
+| `post1/src/boot.rs` | the segment header, the entry branch and `copy_stub_start`, a copy loop that runs from RAM | 6 of 9 (the header and branch) |
+| `post1/src/cache.rs` | cache and TLB initialisation with no stack, each CP0 and `cache` request in the comparison's order | 176 of 231 |
+| `sloader/src/reset.rs`, first block | reset vector, vectors, warm start, cache and TLB initialisation and the stack builder: nothing may touch RAM or the stack, `.org` pins addresses | 394 of 514 |
+| `sloader/src/reset.rs`, second block | five ARCS slot thunks at fixed offsets `.org` pins; each is a call with a constant. Could be Rust once the comparer's stack-frame class lands | 50 of 50 |
+| `unpack/src/main.rs` | `_start` sets `$sp` and jumps to Rust; ours, not in SGI's image | none |
+
+The identical-output comparison pins what these do (stores in the same order, the same RAM contents), which is why they match SGI's words. A rewrite
+in other words is a separate change, and it needs a run from reset against SGI's captures to prove it; nothing was rewritten here.
 
 ## Boot art (build option)
 
@@ -263,7 +299,7 @@ little-endian rebuild with the NT ARC layer on a little-endian one. The design i
   (`--ram --tb`) and runs `promtrace.py diff --ram --whole-run` against `$M5_RUN/cap-stock-d` with `divergences.txt` and `divergences-dual.txt`.
   `run-dual-d.sh SHOJI_DIR g` runs `console=g` to instruction 2,000,000,000 (`STOP_IC`), diffs with `--until-idle` against `cap-stock-g`
   (`divergences-g.txt` and `divergences-dual.txt`) and `cmp`s its screendump with stock's `shot.ppm`. It needs `WORK`, `M5_RUN`
-  (`unpack/` and the stock captures; `PROM_UNPACK` overrides the unpack), `M5_ORIGAMI` and `M5_QEMU`; `LIMIT` caps the records and `MONITOR` is as in `run-dual-g.sh`.
+  (`unpack/` and the stock captures; `PROM_UNPACK` overrides the unpack), `LAUNCHER` and `M5_QEMU`; `LIMIT` caps the records and `MONITOR` is as in `run-dual-g.sh`.
   Output goes to `$WORK/dual-proof/MODE/` (`diff.txt`, `hashes.txt`); the exit status is the comparison's.
 
 ```sh

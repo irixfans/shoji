@@ -1,5 +1,5 @@
 #!/bin/bash
-# Needs M5_RUN (unpack/, stock-d.bin), M5_BUILD (the tools/build -w directory), M5_ORIGAMI, M5_QEMU, and dlg.sh
+# Needs M5_RUN (unpack/, stock-d.bin), M5_BUILD (the tools/build -w directory), QEMU_O2 (the bench QEMU), and dlg.sh
 # beside this file (it comes with the command monitor module).
 # usage: mem-dialogues.sh SHOJI_DIR FWBIN [TAG_PREFIX]
 # Plays the two blocks of tests/console_memory_commands.txt against FWBIN and the stock PROM through dlg.sh and

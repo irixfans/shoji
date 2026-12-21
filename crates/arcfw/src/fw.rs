@@ -384,6 +384,20 @@ pub fn boot(path: &[u8]) -> u32 {
     execute(buf.as_ptr() as u32, argc, argv, envp)
 }
 
+/// Starts Setup from the CD as the firmware's "run a program" would. On a disk with no partition it runs ARCINST first, the way Setup's own
+/// message tells a user to, and then Setup; false when there is no Setup CD or an installed system to boot instead.
+pub fn start_setup(store: &mut dyn crate::env::Store, console_in: &str, console_out: &str) -> bool {
+    let mut arcinst = crate::stage::Buf::<160>::new();
+    if stage().arcinst_for_blank_disk(plat(), &mut arcinst) {
+        p!("no partition on the disk: running ARCINST from the CD\n");
+        stage().runtime_defaults(console_in, console_out);
+        let r = boot(arcinst.as_bytes());
+        p!("[arc] ARCINST returned {}\n", r);
+        stage().forget_volumes();
+    }
+    stage().derive_setup(plat(), store)
+}
+
 #[allow(dead_code)]
 const _: fn() = || {
     let _ = tree::MAX_NODES;

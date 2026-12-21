@@ -20,6 +20,19 @@ source = "build:crime.sys"
 dest = "$OEM$/TEXTMODE/CRIME.DLL"
 source = "build:crime.dll"
 
+# A CD for a blank disk has no [Unattended] winnt.sif, so TXTSETUP.SIF names the HAL (the firmware's system identifier picks it) and the stock storage
+# driver (the firmware's controller identifier picks it). The unattended route's txtsetup.oem entries above are unused there.
+[[hal]]
+name = "sgi_ip32"
+file = "windo2.dll"
+source = "build:hal"
+identifier = "SGI-IP32"
+description = "SGI O2 (IP32)"
+
+[[scsimap]]
+name = "aic78xx"
+identifier = "AIC78XX"
+
 # The GBE under its own identifier, which the stage's display node reports. The loader runs crime.sys from here, and the
 # OEM display entry in txtsetup.oem still writes Device0 for the installed system: whether a TXTSETUP.SIF entry can is untried.
 [[driver]]

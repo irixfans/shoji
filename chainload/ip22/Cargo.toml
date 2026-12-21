@@ -4,15 +4,11 @@ version = "0.0.0"
 edition = "2024"
 publish = false
 
-# stub: the big-endian program the stock PROM loads. hook: the little-endian entry that the
-# modified PROM chip's reset path jumps to. The Indy's board part of the chain loader.
+# stub: the big-endian program the stock PROM loads from a volume header. No check starts it: SGI's PROM flips a
+# little-endian start back, and the hook that would stop that was a patch of SGI's PROM. The Indy's board part of the chain loader.
 [[bin]]
 name = "stub"
 path = "src/stub.rs"
-
-[[bin]]
-name = "hook"
-path = "src/hook.rs"
 
 [features]
 # devarc's RAM-disk mode: stage the `ramdisk` image. Without it the stub stages the environment seed `ntenv` and the stage reads its disk.

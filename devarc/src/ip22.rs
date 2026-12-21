@@ -620,6 +620,22 @@ impl Disk for WdDisk {
         }
         Ok(())
     }
+    fn write(&mut self, lba: u64, buf: &[u8]) -> Result<(), u32> {
+        let (mut lba, mut done) = (lba as u32, 0usize);
+        while done < buf.len() {
+            let n = (buf.len() - done).min(CHUNK);
+            let blocks = (n as u32 / self.ss) as u16;
+            let cdb = [0x2a, 0, (lba >> 24) as u8, (lba >> 16) as u8, (lba >> 8) as u8, lba as u8, 0, (blocks >> 8) as u8, blocks as u8, 0];
+            let bounce = BOUNCE.m();
+            bounce.0[..n].copy_from_slice(&buf[done..done + n]);
+            if !scsi(self.port, self.target, &cdb, Dir::Out, phys(bounce as *const Bounce as u32), n as u32) {
+                return Err(EIO);
+            }
+            lba += u32::from(blocks);
+            done += n;
+        }
+        Ok(())
+    }
 }
 
 // ---- the platform
@@ -899,7 +915,7 @@ fn boot() -> ! {
     fw::install(1, 0x8000_0180, 0x8000_0000);
     if st.derive_boot(fw::plat(), nv) {
         arcfw::p!("boot variables derived from the NT layout on disk\n");
-    } else if st.derive_setup(fw::plat(), nv) {
+    } else if fw::start_setup(nv, "multi(0)key(0)keyboard(0)console(0)", "multi(0)video(0)monitor(0)console(0)") {
         arcfw::p!("no NT system on disk: running Setup from the CD\n");
     }
     st.runtime_defaults("multi(0)key(0)keyboard(0)console(0)", "multi(0)video(0)monitor(0)console(0)");

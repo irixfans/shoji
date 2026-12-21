@@ -1150,7 +1150,7 @@ fn boot() -> ! {
     fw::install(cpu_count() as usize, 0xbfc0_0380, 0xbfc0_0200);
     if st.derive_boot(fw::plat(), NVSTORE.m()) {
         pr("boot variables derived from the NT layout on disk\n");
-    } else if st.derive_setup(fw::plat(), NVSTORE.m()) {
+    } else if fw::start_setup(NVSTORE.m(), ci, co) {
         pr("no NT system on disk: running Setup from the CD\n");
     }
     st.runtime_defaults(ci, co);

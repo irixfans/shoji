@@ -645,6 +645,42 @@ class Committed(unittest.TestCase):
             else:
                 self.assertEqual(got, struct.unpack_from(">Q", payload_, at)[0], hex(at))
 
+    def test_ip35_le_runs_the_code_it_would_lock_from_memory(self):
+        """How a little-endian R10000 lays out Index Store Data is not established, so the LE build runs the code 0x4980 would lock
+        into the secondary cache from memory: no cache instruction in it."""
+        le_path = os.environ.get("IP35PROM_LE_FREE_ELF")
+        if not le_path:
+            self.skipTest("IP35PROM_LE_FREE_ELF not set")
+        order, code, _, syms = datamap.elf_image(Path(le_path).read_bytes())
+        a = syms["rb_fn_04980"]
+        nxt = min(v for v in syms.values() if v > a)
+        base, text = next((b, t) for b, t in code if b <= a < b + len(t))
+        words = struct.unpack_from(order + "%dI" % ((nxt - a) // 4), text, a - base)
+        self.assertEqual([hex(w) for w in words if w >> 26 == 0x2F], [])
+
+    def test_ip35_le_handover_carries_on_after_starting_a_processor(self):
+        """0x4854 returns through the address its caller passed, so a Rust body the compiler sees ends in a no-return jump; the hand-over's
+        call to it was then its last instruction, and the master ran on into the next function once the first processor started."""
+        le_path = os.environ.get("IP35PROM_LE_FREE_ELF")
+        if not le_path:
+            self.skipTest("IP35PROM_LE_FREE_ELF not set")
+        order, code, _, syms = datamap.elf_image(Path(le_path).read_bytes())
+        if "rb_nt_handover" not in syms:
+            self.skipTest("built without nt-handover")
+        target = syms["rb_fn_04854"]
+        # the call sits in the hand-over or in a function it was split into (Board::launch once it grew a wait loop)
+        starts = sorted(set(syms.values()))
+        calls = []
+        for base, text in code:
+            for i, w in enumerate(struct.unpack_from(order + "%dI" % (len(text) // 4), text)):
+                pc = base + 4 * i
+                if w >> 26 == 3 and (pc & ~0xFFFFFFF | (w & 0x3FFFFFF) << 2) == target:
+                    start = max(x for x in starts if x <= pc)
+                    if any("handover" in n for n, v in syms.items() if v == start):
+                        calls.append((pc, min(x for x in starts if x > pc)))
+        self.assertTrue(calls)
+        self.assertEqual([hex(pc) for pc, end in calls if pc + 8 >= end], [])
+
     def test_ip35_le_keeps_no_frame_where_the_reset_path_runs_with_sp_zero(self):
         """A reset-vector processor has `$sp` zero until 0x5010 or 0x518c sets it. Every function it reaches before that is frameless in SGI's
         build; out-of-line byte-order helpers gave six of them a frame, and the first `sd $ra,-8($sp)` of wait_scratch1_idle faulted."""

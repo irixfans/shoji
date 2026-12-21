@@ -1,5 +1,5 @@
 #!/bin/bash
-# Needs M5_RUN (unpack/, stock-d.bin, stock-g.bin and the cap-stock-* captures), M5_BUILD (the tools/build -w directory), M5_ORIGAMI, M5_QEMU[_R5K].
+# Needs M5_RUN (unpack/, stock-d.bin, stock-g.bin and the cap-stock-* captures), M5_BUILD (the tools/build -w directory), QEMU_O2 (the bench QEMU; QSRC for another tree).
 # usage: dlg.sh SHOJI_DIR FWBIN TAG [--cpu NAME] -- STEP...
 #   STEP: expect:TEXT | send:TEXT | sendcr:TEXT   (ordered; sendcr adds a carriage return)
 # Packs FWBIN (the firmware segment) with the stock first stages into a console=d, AutoLoad=No image, boots it on
@@ -28,7 +28,7 @@ else
     --replace post1=$O/post1/post1.bin --replace firmware=$fw --env console=d --env AutoLoad=No "${seed[@]}" >/dev/null || exit 2
   img=$out/ours.bin
 fi
-key=$(printf "%s|%s|%s|%s|%s|%s" "${cpu[*]:-}" "${QSRC:-}" "${OARGS:-}" "${SEED:-}" "${CLEAR_INPUT:-0}" "$*" | sha256sum | cut -c1-16)
+key=$(printf "%s|%s|%s|%s|%s|%s|%s" "${cpu[*]:-}" "${QSRC:-}" "${QEMU_O2:-${QEMU:-}}" "${QEMU_ARGS:-}" "${SEED:-}" "${CLEAR_INPUT:-0}" "$*" | sha256sum | cut -c1-16)
 sd=$S/dlg-stock/$key
 if [ ! -f $sd/mace-a.log ]; then
   mkdir -p $sd

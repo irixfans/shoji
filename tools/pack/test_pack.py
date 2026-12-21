@@ -8,10 +8,12 @@ import hashlib
 import json
 import os
 import pathlib
+import shutil
 import struct
 import tempfile
 import unittest
 
+import o2data
 import pack
 
 NEED = "11230c353cb14fcc50ede286df228e169e32fc9e5a2206276ae29c259fafb23c"
@@ -90,6 +92,112 @@ class Env(unittest.TestCase):
             pack.env_segment(self.HEADER, [], {"k": "v" * 0x400})
 
 
+LAYOUT = pathlib.Path(__file__).resolve().parents[2] / "ip32/prom/layout.json"
+
+
+def built_segments(d, sizes=(0x4000, 0x4d44, 0x1000)):
+    """Linker-style sloader, post1 and firmware files (zero sums) in directory d."""
+    out = {}
+    for name, size in zip(("sloader", "post1", "firmware"), sizes):
+        seg = bytearray(0x40) + bytes([len(name)]) * (size - 0x44) + bytes(4)
+        seg[8:12], seg[12:16], seg[0x10], seg[0x14:0x14 + len(name)] = b"SHDR", struct.pack(">I", size), len(name), name.encode()
+        out[name] = pathlib.Path(d) / name
+        out[name].write_bytes(bytes(seg))
+    return out
+
+
+class OwnLayout(unittest.TestCase):
+    """The committed layout and data put an image together with no SGI image."""
+
+    def pack(self, replace, env=None):
+        return pack.pack(LAYOUT, replace, set(), env or {}, pathlib.Path(__file__).with_name("env-record.json"))
+
+    def test_the_five_segments_come_in_flash_order(self):
+        self.assertEqual([n for n, _ in pack.load_segments(LAYOUT)], ["sloader", "env", "post1", "firmware", "version"])
+
+    def test_a_built_segment_nobody_supplied_is_refused(self):
+        with tempfile.TemporaryDirectory() as d:
+            built = built_segments(d)
+            del built["firmware"]
+            with self.assertRaisesRegex(pack.PackError, "firmware.*--replace"):
+                self.pack(built)
+
+    def test_version_and_environment_are_the_committed_data(self):
+        data = LAYOUT.parent / "data"
+        with tempfile.TemporaryDirectory() as d:
+            flash = self.pack(built_segments(d))
+        self.assertEqual(flash[0x4000:0x4400], (data / "env-factory.bin").read_bytes())
+        v = (data / "version.bin").read_bytes()
+        at = flash.find(v)
+        self.assertEqual(at % pack.SEGMENT_ALIGN, 0)
+        self.assertGreater(at, 0x9000)
+
+    def test_seeded_environment_is_the_prom_layout_with_the_erased_tail(self):
+        with tempfile.TemporaryDirectory() as d:
+            flash = self.pack(built_segments(d), {"console": "d"})
+        header, defaults = pack.load_env_record(pathlib.Path(__file__).with_name("env-record.json"))
+        want = pack.env_segment(header, defaults, {"console": "d"})
+        self.assertEqual(flash[0x4000:0x4000 + len(want)], want)
+        self.assertEqual(set(flash[0x4000 + len(want):0x4400]), {pack.FILL})
+
+    def test_a_segment_that_outgrows_its_slot_moves_the_next_and_is_refused(self):
+        with tempfile.TemporaryDirectory() as d:
+            with self.assertRaisesRegex(pack.PackError, "env.*0x4000"):
+                self.pack(built_segments(d, (0x4200, 0x4d44, 0x1000)))
+
+    def test_every_segment_of_the_image_has_good_sums(self):
+        with tempfile.TemporaryDirectory() as d:
+            flash = self.pack(built_segments(d), {"console": "d"})
+        at = 0
+        for name in ("sloader", "env", "post1", "firmware", "version"):
+            n = pack.seg_length(flash[at:at + 0x40])
+            pack.check_segment(name, flash[at:at + n])
+            at = pack.align_up(at + n, pack.SEGMENT_ALIGN)
+
+
+class O2Data(unittest.TestCase):
+    def test_the_committed_data_is_what_the_manifest_says(self):
+        self.assertEqual(o2data.check(), [])
+
+    def test_a_changed_byte_is_reported(self):
+        with tempfile.TemporaryDirectory() as d:
+            copy = pathlib.Path(d) / "data"
+            shutil.copytree(o2data.DATA, copy)
+            f = copy / "gfx-logo.bin"
+            f.write_bytes(bytes([f.read_bytes()[0] ^ 1]) + f.read_bytes()[1:])
+            self.assertEqual(o2data.check(copy), ["gfx-logo.bin: not the manifest's bytes"])
+
+    def test_an_asset_range_without_a_file_is_reported(self):
+        with tempfile.TemporaryDirectory() as d:
+            ranges = pathlib.Path(d) / "x.txt"
+            ranges.write_text("# a range the data lacks\nnew_art 0x81000000 0x81000010\n")
+            self.assertIn("new_art: assets.d wants 16 bytes", o2data.check(assets_d=pathlib.Path(d)))
+
+    def image(self):
+        """A raw image of the 4.18 shape: container header, then the five segments on 0x200 boundaries."""
+        segs = [segment(n.encode(), bytes(0x20)) for n in ("sloader", "env", "post1", "firmware")] + [segment(b"version", b"v" * 0x20)]
+        return b"PROM" + bytes(0x100 - 4) + pack.build_flash(segs)[:0x1000], segs
+
+    def test_a_raw_image_is_split_into_its_segments(self):
+        raw, segs = self.image()
+        with tempfile.TemporaryDirectory() as d:
+            p = pathlib.Path(d) / "img"
+            p.write_bytes(raw)
+            ident, got = o2data.segments_of(p)
+        self.assertEqual([n for n, _, _ in got], ["sloader", "env", "post1", "firmware", "version"])
+        self.assertEqual([data for _, _, data in got], segs)
+        self.assertEqual(got[1][1], 0x100 + 0x200)
+        self.assertEqual(ident["sha256"], hashlib.sha256(raw).hexdigest())
+
+    def test_a_different_image_is_refused(self):
+        raw, _ = self.image()
+        with tempfile.TemporaryDirectory() as d:
+            p = pathlib.Path(d) / "img"
+            p.write_bytes(raw)
+            with self.assertRaisesRegex(SystemExit, "needs the 4.18 image"):
+                o2data.extract(p, pathlib.Path(d))
+
+
 class RoundTrip(unittest.TestCase):
     def setUp(self):
         path = os.environ.get("SHOJI_PROM_JSON")
@@ -122,6 +230,20 @@ class RoundTrip(unittest.TestCase):
             flash = self.pack(replace={"sloader": new})
         self.assertEqual(flash[:0x4000], segs["sloader"])
         self.assertEqual(flash[0x4400:0x4400 + len(segs["post1"])], segs["post1"])
+
+    def test_the_layout_and_data_with_stock_loaders_and_firmware_give_the_same_images(self):
+        segs = dict(pack.load_segments(self.prom))
+        with tempfile.TemporaryDirectory() as d:
+            replace = {}
+            for n in ("sloader", "post1", "firmware"):
+                replace[n] = pathlib.Path(d) / n
+                replace[n].write_bytes(segs[n])
+            for env, want in (({}, SEED), ({"console": "d", "AutoLoad": "No"}, SEEDED)):
+                flash = pack.pack(LAYOUT, replace, set(), env, pathlib.Path(__file__).with_name("env-record.json"))
+                self.assertEqual(hashlib.sha256(flash).hexdigest(), want)
+
+    def test_the_committed_data_is_the_images_bytes(self):
+        self.assertEqual(o2data.check(image=self.prom), [])
 
 
 if __name__ == "__main__":

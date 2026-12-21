@@ -11,11 +11,13 @@ pub struct Mem {
     req: [u8; 16 * 64],
     resp: [u8; 16 * 64],
     scratch: [u8; 64],
+    /// A write's data, copied here so the chip reads it from firmware RAM and not from the caller's buffer.
+    out: [u8; 16 << 10],
 }
 
 impl Mem {
     pub const fn new() -> Mem {
-        Mem { req: [0; 16 * 64], resp: [0; 16 * 64], scratch: [0; 64] }
+        Mem { req: [0; 16 * 64], resp: [0; 16 * 64], scratch: [0; 64], out: [0; 16 << 10] }
     }
 }
 
@@ -50,6 +52,7 @@ const WAIT_US: u32 = 2_000_000;
 pub struct Chip {
     isp: Isp<Win>,
     scratch: *mut u8,
+    out: *mut u8,
 }
 
 impl Chip {
@@ -59,18 +62,22 @@ impl Chip {
         let q = Queues { req, resp, req_bus: dma(req as u32), resp_bus: dma(resp as u32), req_n: 16, resp_n: 16 };
         let mut isp = Isp::new(win, q);
         isp.start(FIRMWARE).ok()?;
-        Some(Chip { isp, scratch: mem.scratch.as_mut_ptr() })
+        Some(Chip { isp, scratch: mem.scratch.as_mut_ptr(), out: mem.out.as_mut_ptr() })
     }
 
     fn command(&mut self, bus: u8, target: u8, cdb: &[u8], len: u32, pa: u32) -> Option<(u16, u8)> {
+        self.command_dir(bus, target, cdb, len, pa, false)
+    }
+
+    fn command_dir(&mut self, bus: u8, target: u8, cdb: &[u8], len: u32, pa: u32, out: bool) -> Option<(u16, u8)> {
         let segs = [(dma(pa), len)];
         let c = Cmd {
             bus,
             target,
             lun: 0,
             cdb,
-            read: len != 0,
-            write: false,
+            read: len != 0 && !out,
+            write: len != 0 && out,
             timeout_s: 10,
             handle: 1,
             segs: if len != 0 { &segs } else { &[] },
@@ -143,6 +150,24 @@ impl Disk for QDisk {
             let blocks = (n as u32 / self.ss) as u16;
             let cdb = [0x28, 0, (lba >> 24) as u8, (lba >> 16) as u8, (lba >> 8) as u8, lba as u8, 0, (blocks >> 8) as u8, blocks as u8, 0];
             match chip.command(self.bus, self.target, &cdb, n as u32, buf[done..].as_ptr() as u32) {
+                Some((0, 0)) => {}
+                _ => return Err(EIO),
+            }
+            lba += u32::from(blocks);
+            done += n;
+        }
+        Ok(())
+    }
+    fn write(&mut self, lba: u64, buf: &[u8]) -> Result<(), u32> {
+        let chip = unsafe { &mut *self.chip };
+        let mut lba = lba as u32;
+        let mut done = 0usize;
+        while done < buf.len() {
+            let n = (buf.len() - done).min(16 << 10);
+            unsafe { core::slice::from_raw_parts_mut(chip.out, n) }.copy_from_slice(&buf[done..done + n]);
+            let blocks = (n as u32 / self.ss) as u16;
+            let cdb = [0x2a, 0, (lba >> 24) as u8, (lba >> 16) as u8, (lba >> 8) as u8, lba as u8, 0, (blocks >> 8) as u8, blocks as u8, 0];
+            match chip.command_dir(self.bus, self.target, &cdb, n as u32, chip.out as u32, true) {
                 Some((0, 0)) => {}
                 _ => return Err(EIO),
             }

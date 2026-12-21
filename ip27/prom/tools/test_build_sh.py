@@ -97,6 +97,8 @@ class BuildSh(unittest.TestCase):
         self.assertEqual(log[0].split()[0], "leasm")
         self.assertIn("--cfg free_link --cfg feature=os-type --cfg feature=nt-handover", log[0])
         self.assertRegex(log[0], r"/tree/src$")
+        # the vector table's `j` words must land on labels in the longer little-endian routines
+        self.assertRegex(log[0], r"--jumps \S+/tree/data\.txt ")
         rc, err, log, _ = self.build("--order", "le", "--layout", "sgi")
         self.assertEqual(rc, 0, err)
         self.assertNotIn("free_link", log[0])

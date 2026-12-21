@@ -103,15 +103,15 @@ sha256 = "589e0d7deb1e8fb658aa70a5e1e81855914f7241427411e33eefc7e9b9f46523"
 
 [[blob]]
 name = "guest"
-re = '(Reply from 10\.77\.1\.1: bytes=32 time[<=]\d+ms TTL=64\s+){10}'
+re = '(Reply from 198\.51\.100\.1: bytes=32 time[<=]\d+ms TTL=64\s+){10}'
 
 [[blob]]
 name = "guest1400"
-re = '(Reply from 10\.77\.1\.1: bytes=1400 time[<=]\d+ms TTL=64\s+){10}'
+re = '(Reply from 198\.51\.100\.1: bytes=1400 time[<=]\d+ms TTL=64\s+){10}'
 
 [[blob]]
 name = "adapter"
-re = 'Description[ .]*: Broadcom BCM5701 Gigabit Ethernet\s+IP Address[ .]*: 10\.77\.1\.2'
+re = 'Description[ .]*: Broadcom BCM5701 Gigabit Ethernet\s+IP Address[ .]*: 198\.51\.100\.2'
 
 [[blob]]
 name = "host"

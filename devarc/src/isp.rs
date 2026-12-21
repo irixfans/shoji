@@ -22,11 +22,13 @@ pub struct Rings {
     req: [[u8; ENTRY]; RING],
     resp: [[u8; ENTRY]; RING],
     scratch: [u8; 256],
+    /// A write's data, copied here so the card reads it from firmware RAM and not from the caller's buffer.
+    out: [u8; 16 << 10],
 }
 
 impl Rings {
     pub const fn new() -> Rings {
-        Rings { req: [[0; ENTRY]; RING], resp: [[0; ENTRY]; RING], scratch: [0; 256] }
+        Rings { req: [[0; ENTRY]; RING], resp: [[0; ENTRY]; RING], scratch: [0; 256], out: [0; 16 << 10] }
     }
 }
 
@@ -103,6 +105,11 @@ impl Isp {
     /// when `len` is not zero). Returns `(completion, target status)`; a completion of zero with a
     /// status of zero is success.
     fn command(&mut self, target: u32, cdb: &[u8], pa: u32, len: u32) -> Option<(u32, u32)> {
+        self.command_dir(target, cdb, pa, len, false)
+    }
+
+    /// `command` with the data going to the target when `out`.
+    fn command_dir(&mut self, target: u32, cdb: &[u8], pa: u32, len: u32, out: bool) -> Option<(u32, u32)> {
         let slot = self.req_in;
         let e = &mut self.rings.req[slot];
         *e = [0; ENTRY];
@@ -111,7 +118,8 @@ impl Isp {
         e[4..8].copy_from_slice(&self.handle.to_le_bytes());
         e[8..10].copy_from_slice(&((target << 8) as u16).to_le_bytes()); // LUN 0, channel 0
         e[10..12].copy_from_slice(&(cdb.len() as u16).to_le_bytes());
-        e[12..14].copy_from_slice(&(if len != 0 { 0x0002u16 } else { 0 }).to_le_bytes()); // data in
+        let flags = if len == 0 { 0 } else if out { 0x0040u16 } else { 0x0002 };
+        e[12..14].copy_from_slice(&flags.to_le_bytes()); // data in or out
         e[16..18].copy_from_slice(&10u16.to_le_bytes()); // timeout, seconds
         e[18..20].copy_from_slice(&(u16::from(len != 0)).to_le_bytes());
         e[20..20 + cdb.len()].copy_from_slice(cdb);
@@ -199,6 +207,25 @@ impl Disk for IspDisk {
             let cdb = [0x28, 0, (lba >> 24) as u8, (lba >> 16) as u8, (lba >> 8) as u8, lba as u8, 0, (blocks >> 8) as u8, blocks as u8, 0];
             let pa = phys(buf[done..].as_ptr() as u32);
             match isp.command(self.target, &cdb, pa, n as u32) {
+                Some((0, 0)) => {}
+                _ => return Err(EIO),
+            }
+            lba += u32::from(blocks);
+            done += n;
+        }
+        Ok(())
+    }
+    fn write(&mut self, lba: u64, buf: &[u8]) -> Result<(), u32> {
+        let isp = unsafe { &mut *self.isp };
+        let mut lba = lba as u32;
+        let mut done = 0usize;
+        while done < buf.len() {
+            let n = (buf.len() - done).min(isp.rings.out.len());
+            isp.rings.out[..n].copy_from_slice(&buf[done..done + n]);
+            let blocks = (n as u32 / self.ss) as u16;
+            let cdb = [0x2a, 0, (lba >> 24) as u8, (lba >> 16) as u8, (lba >> 8) as u8, lba as u8, 0, (blocks >> 8) as u8, blocks as u8, 0];
+            let pa = phys(isp.rings.out.as_ptr() as u32);
+            match isp.command_dir(self.target, &cdb, pa, n as u32, true) {
                 Some((0, 0)) => {}
                 _ => return Err(EIO),
             }

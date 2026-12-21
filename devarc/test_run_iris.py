@@ -15,8 +15,13 @@ run_iris = importlib.util.module_from_spec(importlib.util.spec_from_loader("run_
 loader.exec_module(run_iris)
 
 
+def config_text(env):
+    return run_iris.config_text(env, "/o", "/w/vh.img", "/w/serial.log", "/w/ser", "/w/ci")
+
+
 def config(**env):
-    return tomllib.loads(run_iris.config_text(env, "/o", "/w/vh.img", "/w/serial.log", "/w/ser", "/w/ci"))
+    env.setdefault("DEVARC_LE_FLASH", "/f/flash.bin")
+    return tomllib.loads(config_text(env))
 
 
 class Config(unittest.TestCase):
@@ -62,29 +67,11 @@ class Config(unittest.TestCase):
         self.assertNotIn("prom_patch", c)
         self.assertEqual(list(c["scsi"]), ["2"])
 
-    def test_the_stock_route_boots_a_chip_image_and_asks_iris_for_no_patch(self):
-        c = config()
-        self.assertEqual(c["prom"], "/w/prom-chip.bin")
-        self.assertNotIn("prom_patch", c)
-        self.assertEqual(c["scsi"]["1"]["path"], "/w/vh.img")
-
-    def test_the_stock_chip_is_the_users_image_with_the_hook_words_written_in(self):
-        import hashlib
-        import tempfile
-        mkchip = run_iris.load_mkchip()
-        pin = next(iter(mkchip.PROMS))
-        img = bytes((i * 7 + (i >> 8)) & 0xFF for i in range(mkchip.IMAGE_BYTES))
-        name = mkchip.PROMS[pin][0]
-        mkchip.PROMS[pin] = (name, hashlib.sha256(img).hexdigest())
-        with tempfile.TemporaryDirectory() as d:
-            pathlib.Path(d, "prom-patch.txt").write_text(f"prom-blake3 {pin}\n3f4 08000000\n")
-            pathlib.Path(d, "stock.bin").write_bytes(img)
-            run_iris.stock_chip({"IP24PROM_PAYLOAD": f"{d}/stock.bin"}, d, f"{d}/chip.bin")
-            chip = pathlib.Path(d, "chip.bin").read_bytes()
-            with self.assertRaises(SystemExit):
-                run_iris.stock_chip({}, d, f"{d}/none.bin")
-        self.assertEqual(chip[0x3F4:0x3F8], bytes([8, 0, 0, 0]))
-        self.assertEqual(chip[:0x3F4] + chip[0x3F8:], img[:0x3F4] + img[0x3F8:])
+    def test_a_run_without_the_little_endian_flash_is_refused_not_given_a_patched_prom(self):
+        with self.assertRaises(SystemExit) as e:
+            config_text({})
+        self.assertIn("one-image flash", str(e.exception))
+        self.assertFalse(hasattr(run_iris, "stock_chip"))
 
     def test_the_cpu_config_eerom_file_starts_little_endian_and_is_256_bytes(self):
         import tempfile

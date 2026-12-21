@@ -14,7 +14,7 @@ memory configuration, so a loader device would write into nothing. Pass "-" and 
 
 ip27prom is the Origin 200 as the chain loader boots it: FLASH.BIN is SGI's stock PROM payload, the machine runs from the
 reset vector with no byte-order property, and DEVARC_PRELUDE="STEP;STEP;..." drives the PROM's menu first. A STEP is
-`expect:TEXT` or `expect:TEXT#N` (wait for the console to show TEXT, N times), `send:TEXT` (type it and Enter), `sleep:SECONDS`,
+`expect:TEXT` or `expect:TEXT#N` (wait for the console to show TEXT, N times; `\\x1b` in TEXT is the escape byte), `send:TEXT` (type it and Enter), `raw:TEXT` (type it as written, with \\r and \\x1b escapes, no Enter added), `sleep:SECONDS`,
 `gate:X+Y+W+H+SHA` (wait for that crop of the screen, as DEVARC_INPUT's gates do) or `key:NAME` (a monitor `sendkey`, to log on to NT between menus).
 The disks (the boot disk with the shim, the NT disk) are DEVARC_QEMU_ARGS. A little-endian restart comes from the node's
 flash, as the chain loader makes it, so the restart hack of the other Origin boards is off.
@@ -355,6 +355,9 @@ def prelude(conn, log, steps, mon, stage_path=None, board="ip35prom"):
             time.sleep(float(arg))
         elif kind == "send":
             conn.sendall(arg.encode() + b"\r")
+        elif kind == "raw":
+            # bytes as typed, with \\r and \\x1b escapes and no Enter added: arrow keys for a menu
+            conn.sendall(arg.encode().decode("unicode_escape").encode("latin-1"))
         elif kind == "stage":
             if stage is None:
                 import socket
@@ -372,6 +375,8 @@ def prelude(conn, log, steps, mon, stage_path=None, board="ip35prom"):
             monitor(mon, "system_reset")
         elif kind == "expect":
             text, _, nth = arg.partition("#")  # TEXT#N waits for the Nth occurrence
+            if "\\x1b" in text:  # a console menu's highlight is an escape sequence
+                text = text.encode().decode("unicode_escape")
             end = time.time() + float(os.environ.get("EXPECT_SECS", "600"))
             while open(log, "rb").read().count(text.encode()) < int(nth or 1):
                 if time.time() > end:
@@ -430,6 +435,36 @@ def ip35_cpu(machine):
 def ip35prom_accel(extra):
     """QEMU refuses MTTCG with -icount, so a run that asks for -icount (the audio checks, which need the codec to follow the guest's clock) gets single-threaded TCG."""
     return "tcg,thread=single" if "-icount" in extra.split() else "tcg,thread=multi"
+
+
+def console_args(board, d, log, send=None):
+    """The -chardev and -serial options that put the guest's console in LOG, and on a socket D/ser where a script types to the guest.
+    The Origin boards on SGI's PROM log from the IOC3's transmit record (the machine's -serial line 4) in a file chardev: QEMU's
+    `logfile=` on a socket writes a byte again when the peer is too far behind to take it and the UART retries."""
+    args = []
+    if board == "ip27prom":
+        args += ["-chardev", f"socket,id=u,path={d}/ser,server=on,wait=off", "-chardev", f"file,id=rec,path={log}"]
+    elif board == "ip35prom":
+        args += ["-chardev", f"socket,id=l1,path={d}/ser,server=on,wait=off,logfile={log},logappend=on", "-serial", "chardev:l1"]
+        if os.environ.get("DEVARC_STAGE_INPUT"):
+            args += ["-chardev", f"socket,id=u,path={d}/ser2,server=on,wait=off,logfile={log},logappend=on"]
+        else:
+            args += ["-chardev", f"file,id=u,path={log},append=on"]
+    elif send or (board == "o2" and os.environ.get("DEVARC_PRELUDE")):
+        args += ["-chardev", f"socket,id=u,path={d}/ser,server=on,wait=off,logfile={log}"]
+    else:
+        args += ["-chardev", f"file,id=u,path={log}"]
+    if board == "ip35":
+        args += ["-serial", "null"]  # the L1 is the first serial line; the IOC3's port A follows
+    args += ["-serial", "chardev:u"]
+    # DEVARC_SERIAL_B: a chardev spec for the second serial port (the IOC3's port B, NT's COM1 under ioc3ser)
+    serial_b = os.environ.get("DEVARC_SERIAL_B")
+    if board == "ip27prom":
+        # lines 1 to 3 are port B, the L1 and the junk UART, then the port A record
+        args += ["-serial", serial_b or "null", "-serial", "null", "-serial", "null", "-serial", "chardev:rec"]
+    elif serial_b:
+        args += ["-serial", serial_b]
+    return args
 
 
 def main():
@@ -506,22 +541,7 @@ def main():
             cmd += ["-qmp", f"unix:{d}/qmp,server=on,wait=off"]
         cmd += loader + ["-nodefaults", "-display", "none"]
         send = os.environ.get("DEVARC_SEND")  # "SECONDS:TEXT" typed on the console
-        if board == "ip35prom":
-            cmd += ["-chardev", f"socket,id=l1,path={d}/ser,server=on,wait=off,logfile={log},logappend=on", "-serial", "chardev:l1"]
-            if os.environ.get("DEVARC_STAGE_INPUT"):
-                cmd += ["-chardev", f"socket,id=u,path={d}/ser2,server=on,wait=off,logfile={log},logappend=on"]
-            else:
-                cmd += ["-chardev", f"file,id=u,path={log},append=on"]
-        elif send or board == "ip27prom" or (board == "o2" and os.environ.get("DEVARC_PRELUDE")):
-            cmd += ["-chardev", f"socket,id=u,path={d}/ser,server=on,wait=off,logfile={log}"]
-        else:
-            cmd += ["-chardev", f"file,id=u,path={log}"]
-        if board == "ip35":
-            cmd += ["-serial", "null"]  # the L1 is the first serial line; the IOC3's port A follows
-        cmd += ["-serial", "chardev:u"]
-        # DEVARC_SERIAL_B: a chardev spec for the second serial port (the IOC3's port B, NT's COM1 under ioc3ser)
-        if os.environ.get("DEVARC_SERIAL_B"):
-            cmd += ["-serial", os.environ["DEVARC_SERIAL_B"]]
+        cmd += console_args(board, d, log, send)
         STOP_WATCH.clear()
         if os.environ.get("DEVARC_STOP_DUMP"):
             STOP_WATCH.update(log=log, pos=0, dump=os.environ["DEVARC_STOP_DUMP"], size=ram_bytes(os.environ.get("DEVARC_MEM", "128M")))

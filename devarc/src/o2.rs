@@ -694,7 +694,7 @@ fn boot() -> ! {
     fw::install(1, 0xbfc0_0380, 0xbfc0_0200);
     if st.derive_boot(fw::plat(), STORE.m()) {
         arcfw::p!("boot variables derived from the NT layout on disk\n");
-    } else if st.derive_setup(fw::plat(), STORE.m()) {
+    } else if fw::start_setup(STORE.m(), ci, co) {
         arcfw::p!("no NT system on disk: running Setup from the CD\n");
     }
     st.runtime_defaults(ci, co);

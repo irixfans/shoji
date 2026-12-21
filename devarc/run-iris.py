@@ -7,11 +7,11 @@
 
     run-iris.py IRIS OUTDIR VH.IMG SERIAL.LOG [SECONDS]
 
-OUTDIR is the build output (prom-patch.txt); VH.IMG is the volume-header disk
-mkvh made from stub.elf, layer-ip22.bin and ramdisk.img. The script types the
-PROM's menu choices and `boot -f dksc(0,1,8)stub`, then watches the console.
-IRIS must be an iris with the little-endian CPU mode. The stock route (no DEVARC_LE_FLASH) boots a chip image made from the user's stock PROM (IP24PROM_PAYLOAD, or IP22PROM_PAYLOAD for an Indigo2) and OUTDIR's prom-patch.txt. DEVARC_IRIS_MACHINE
-names iris's machine profile: indy_ip24 (the default) or indigo2_ip22, whose PROM the patch file must be pinned to. DEVARC_MON is a
+OUTDIR is the build output; VH.IMG is unused (the chip's flash holds the layer). DEVARC_LE_FLASH names the one-image flash
+(`tools/pack/ip22dual.py`), which every run needs: SGI's stock PROM cannot hand the CPU over little-endian, because its reset
+path flips a little-endian start back (docs/status/iris-dependencies.md), so no run feeds it to iris unmodified.
+IRIS must be an iris with the little-endian CPU mode. DEVARC_IRIS_MACHINE
+names iris's machine profile: indy_ip24 (the default) or indigo2_ip22. DEVARC_MON is a
 list of monitor commands (";" separated), their output in SERIAL.LOG.mon; they
 run at the end, or as soon as the console shows DEVARC_AT, after which the run goes
 on until the console shows DEVARC_UNTIL or the time is up. DEVARC_AFTER=N starts them N seconds
@@ -36,7 +36,6 @@ branch spike/indy-ps2-tab for Tab. If a step never finishes the screen is saved 
 DEVARC_VIDEO=PREFIX records the screen (through the CI socket, so it turns Newport on as DEVARC_SHOT does) and the serial console for the
 whole run (`tools/bootcheck/videorec`): DEVARC_VIDEO_FPS screenshots a second, and PREFIX.mp4 is encoded once iris has exited.
 """
-import functools
 import importlib.machinery
 import importlib.util
 import os
@@ -53,17 +52,8 @@ CONFIG = """{boot}headless = {headless}
 {ci}{noaudio}banks = [{banks}]
 serial_socket_b = "{sock}"
 {serial_a}serial_log = "{log}"
-{vh_disk}{extra}"""
+{extra}"""
 
-# The stock PROM with our hook written in (the image of a modified chip, `stock_chip`) boots the stub from a volume-header disk at SCSI id 1.
-STOCK_BOOT = """prom = "{chip}"
-"""
-# The user's stock image for each PROM the patch file can be pinned to (chainload/ip22/mkchip.py's names).
-STOCK_PAYLOADS = {"IP24 5.3 Rev B10": "IP24PROM_PAYLOAD", "IP22 5.3 Rev E": "IP22PROM_PAYLOAD"}
-STOCK_VH = """[scsi.1]
-path = "{vh}"
-cdrom = false
-"""
 # The little-endian PROM rebuild is the chip's whole image; its CPU-config EEROM is a file the run writes first.
 LE_BOOT = """prom = "{flash}"
 nvram = "{nvram}"
@@ -188,32 +178,6 @@ class Console:
         self.cmd(f"ps2 type {text}")
 
 
-@functools.cache
-def load_mkchip():
-    """chainload/ip22/mkchip.py as a module."""
-    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "chainload", "ip22", "mkchip.py")
-    loader = importlib.machinery.SourceFileLoader("mkchip", path)
-    mod = importlib.util.module_from_spec(importlib.util.spec_from_loader("mkchip", loader))
-    loader.exec_module(mod)
-    return mod
-
-
-def stock_chip(env, out, dest):
-    """Writes the chip image the stock route boots: the user's stock PROM (named by IP24PROM_PAYLOAD or IP22PROM_PAYLOAD, whichever
-    the patch file is pinned to) with the patch words in it, so iris needs no patch option of its own."""
-    mkchip = load_mkchip()
-    patch = open(f"{out}/prom-patch.txt").read()
-    var = STOCK_PAYLOADS[mkchip.PROMS[mkchip.parse(patch)[0]][0]]
-    if not env.get(var):
-        sys.exit(f"run-iris: the stock route needs {var}, the user's stock PROM image")
-    try:
-        image = mkchip.apply(patch, open(env[var], "rb").read())
-    except mkchip.Refused as e:
-        sys.exit(f"run-iris: {e}")
-    with open(dest, "wb") as f:
-        f.write(image)
-
-
 def config_text(env, out, vh, log, sock, ci_sock):
     """The iris configuration for a run, from the DEVARC_* settings in `env`."""
     disk = env.get("DEVARC_DISK")
@@ -235,9 +199,11 @@ def config_text(env, out, vh, log, sock, ci_sock):
     serial_a = f'serial_socket_a = "{os.path.abspath(env["DEVARC_SERIAL_A"])}"\n' if env.get("DEVARC_SERIAL_A") else ""
     screen = env.get("DEVARC_SHOT") or env.get("DEVARC_VIDEO")
     flash = env.get("DEVARC_LE_FLASH")
-    boot = LE_BOOT.format(flash=os.path.abspath(flash), nvram=f"{os.path.dirname(sock)}/nvram.bin") if flash else STOCK_BOOT.format(chip=f"{os.path.dirname(sock)}/prom-chip.bin")
+    if not flash:
+        sys.exit("run-iris: DEVARC_LE_FLASH, the one-image flash, is needed: SGI's stock PROM flips a little-endian start back, so no run boots it to NT")
+    boot = LE_BOOT.format(flash=os.path.abspath(flash), nvram=f"{os.path.dirname(sock)}/nvram.bin")
     return CONFIG.format(banks=env.get("DEVARC_BANKS", "128, 128"), sock=sock, log=log, extra=extra, serial_a=serial_a, boot=boot, headless="false" if screen else "true",
-                         vh_disk="" if flash else STOCK_VH.format(vh=vh), ci=CI.format(sock=ci_sock) if screen else "", noaudio="" if audio else "no_audio = true\n")
+                         ci=CI.format(sock=ci_sock) if screen else "", noaudio="" if audio else "no_audio = true\n")
 
 
 def write_le_eerom(path, word0=LE_EEROM_WORD0):
@@ -278,14 +244,11 @@ def main():
         video = os.environ.get("DEVARC_VIDEO")
         audio = os.environ.get("DEVARC_AUDIO")
         open(cfg, "w").write(config_text(os.environ, out, vh, log, sock, f"{d}/ci"))
-        if not os.environ.get("DEVARC_LE_FLASH"):
-            stock_chip(os.environ, out, f"{d}/prom-chip.bin")
-        if os.environ.get("DEVARC_LE_FLASH"):
-            write_le_eerom(f"{d}/nvram.bin.cpu-eerom", int(os.environ.get("DEVARC_EEROM_WORD0", "0xfbff"), 16))
-            if os.environ.get("DEVARC_NVRAM_SEED"):
-                shutil.copyfile(os.environ["DEVARC_NVRAM_SEED"], f"{d}/nvram.bin")
-            if os.environ.get("DEVARC_NVEEPROM_SEED"):
-                shutil.copyfile(os.environ["DEVARC_NVEEPROM_SEED"], f"{d}/nveeprom.bin")
+        write_le_eerom(f"{d}/nvram.bin.cpu-eerom", int(os.environ.get("DEVARC_EEROM_WORD0", "0xfbff"), 16))
+        if os.environ.get("DEVARC_NVRAM_SEED"):
+            shutil.copyfile(os.environ["DEVARC_NVRAM_SEED"], f"{d}/nvram.bin")
+        if os.environ.get("DEVARC_NVEEPROM_SEED"):
+            shutil.copyfile(os.environ["DEVARC_NVEEPROM_SEED"], f"{d}/nveeprom.bin")
         env = dict(os.environ)
         if audio:
             env["IRIS_AUDIO_DUMP"] = os.path.abspath(audio)
@@ -319,11 +282,8 @@ def main():
             c.connect(sock)
             c.settimeout(0.5)
             seen = b""
-            typed = 0
             start = time.time()
             end = start + secs
-            if os.environ.get("DEVARC_LE_FLASH"):
-                typed = 2  # no menu: the PROM is the chip's own
             after = float(os.environ.get("DEVARC_AFTER", 0))
             while time.time() < end:
                 if after and time.time() > start + after:
@@ -332,14 +292,7 @@ def main():
                     seen += c.recv(65536)
                 except OSError:
                     pass
-                if typed == 0 and b"Option?" in seen:
-                    c.sendall(b"5\r")
-                    typed = 1
-                elif typed == 1 and b">>" in seen.split(b"Option?")[-1]:
-                    time.sleep(0.5)
-                    c.sendall(b"boot -f dksc(0,1,8)stub\r")
-                    typed = 2
-                elif os.environ.get("DEVARC_AT") and os.environ["DEVARC_AT"].encode() in seen:
+                if os.environ.get("DEVARC_AT") and os.environ["DEVARC_AT"].encode() in seen:
                     break
             if os.environ.get("DEVARC_MON"):
                 m = connect_monitor(p, mport)

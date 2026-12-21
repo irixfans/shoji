@@ -1,6 +1,5 @@
-//! Fonts, icons and the other bitmaps of SGI's graphical console, copied at build time from the
-//! user's own stock firmware segment (`assets.d/*.txt` names the byte ranges). Nothing here is
-//! committed; without the segment the data reads as zeros and `PRESENT` is false.
+//! Fonts, icons and the other bitmaps of SGI's graphical console, the start-up tunes and the SCSI sequencer
+//! program: the committed files in `../data` that `assets.d/*.txt` places at the stock run-time addresses.
 
 include!(concat!(env!("OUT_DIR"), "/assets_table.rs"));
 

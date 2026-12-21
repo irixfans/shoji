@@ -14,10 +14,10 @@
 500 key esc
 506 shot cmd
 # NT to host: ten echoes, then the adapter's view of the network
-510 type ping -n 10 192.0.2.1 > com1
+510 type ping -n 10 198.51.100.1 > com1
 540 key ret
 # host to NT, once the guest's own run is over
-670 host-run ping-in.txt ping -c 10 -i 1 -W 3 192.0.2.1
+670 host-run ping-in.txt ping -c 10 -i 1 -W 3 198.51.100.2
 710 type ipconfig /all > com1
 740 key ret
 850 shot done

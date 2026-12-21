@@ -20,7 +20,7 @@ class RunR5(unittest.TestCase):
             py.write_text(FAKE_PYTHON)
             py.chmod(0o755)
             env = {"PATH": "%s:%s" % (d / "bin", os.environ["PATH"]), "CALLS": str(d / "calls"),
-                   "M5_RUN": str(d / "run"), "M5_BUILD": str(d / "build"), "M5_ORIGAMI": "origami",
+                   "M5_RUN": str(d / "run"), "M5_BUILD": str(d / "build"), "LAUNCHER": "origami",
                    "M5_QEMU": "qemu", **extra}
             (d / "run").mkdir()
             subprocess.run(["sh", str(SCRIPT), str(d), "fw.bin", "t"], env=env, check=True)

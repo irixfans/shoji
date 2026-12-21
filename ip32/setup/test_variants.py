@@ -159,7 +159,7 @@ class Network(unittest.TestCase):
                 self.assertEqual(a["Network"]["InstallAdapters"], "MaceAdapters")
                 self.assertEqual(a["MaceAdapters"]["macenet"], r"MaceNetParams, \$OEM$\NET\MACENET")
                 self.assertEqual((a["MaceNetParams"]["!AutoNetInterfaceType"], a["MaceNetParams"]["!AutoNetBusNumber"]), ("0", "0"))
-                self.assertEqual((a["TCParameters"]["IPAddress"], a["TCParameters"]["Gateway"], a["TCParameters"]["DHCP"]), ("192.0.2.1", "192.0.2.1", "no"))
+                self.assertEqual((a["TCParameters"]["IPAddress"], a["TCParameters"]["Gateway"], a["TCParameters"]["DHCP"]), ("198.51.100.2", "198.51.100.1", "no"))
                 self.assertNotIn("NetworkAddress", a["MaceNetParams"])
                 # tcpcfg.dll's unattended reader rejects an octet of 0 in IPAddress and Gateway (observed: "The IPAddress key has an invalid IP address")
                 for key in ("IPAddress", "Gateway"):

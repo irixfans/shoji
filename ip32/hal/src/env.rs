@@ -1,5 +1,6 @@
 //! The boot flash "env" segment: a header and a body that each sum to zero, big-endian
 //! (chips `platforms/ip32/prom-environment.md`). Edited in RAM, programmed in 256-byte pages.
+use crate::clock::stall;
 use crate::Backend;
 use mace::flash::ENV as FLASH_ENV;
 use mace::isa::{self, MISC_FLASH_WRITE};
@@ -9,6 +10,8 @@ const MAGIC: u32 = 0x5348_4452; // "SHDR"
 const PAGE: usize = 256;
 /// Polls of a page's last byte before the write is called failed.
 const POLLS: u32 = 2_000_000;
+/// The part reads the array until 150 us pass with no new byte, and only then starts its program cycle; wait a little longer.
+const LOAD_WINDOW_US: u32 = 200;
 /// Times a page is written before one that reads back wrong is called failed.
 const ATTEMPTS: u32 = 3;
 
@@ -161,9 +164,10 @@ pub fn load<B: Backend>(b: &mut B, seg: &mut [u8]) -> Result<usize, EnvError> {
     validate(&seg[..len])
 }
 
-/// Programs the segment a page at a time: poll the last byte, read the page back, and write it again (ATTEMPTS tries) if a late byte
-/// ended the load early. A short last page is filled with what the flash holds, as its programming cycle starts when loads stop.
-pub fn program<B: Backend>(b: &mut B, seg: &[u8], len: usize) -> Result<(), EnvError> {
+/// Programs the segment a page at a time: wait out the load window, poll the last byte, read the page back, and write it again
+/// (ATTEMPTS tries) if a late byte ended the load early. A short last page is filled with what the flash holds, as its programming
+/// cycle starts when loads stop. `scale` is Count ticks per microsecond.
+pub fn program<B: Backend>(b: &mut B, seg: &[u8], len: usize, scale: u32) -> Result<(), EnvError> {
     let end = len.next_multiple_of(PAGE);
     let mut tail = [0u8; PAGE];
     for i in len..end {
@@ -179,6 +183,7 @@ pub fn program<B: Backend>(b: &mut B, seg: &[u8], len: usize) -> Result<(), EnvE
             for i in base..base + PAGE {
                 b.write8(FLASH_ENV + i as u64, want(i));
             }
+            stall(b, scale, LOAD_WINDOW_US);
             let mut polls = 0;
             while b.read8(last) != want(base + PAGE - 1) {
                 polls += 1;
@@ -328,7 +333,7 @@ mod tests {
             let v = if page * PAGE + PAGE - 1 < LEN { s[page * PAGE + PAGE - 1] } else { 0 };
             r.queue(a, !v as u64);
         }
-        program(&mut r, &s, LEN).unwrap();
+        program(&mut r, &s, LEN, 0).unwrap();
         let w = writes(&r, 1);
         assert_eq!(w.len(), LEN.next_multiple_of(PAGE));
         assert_eq!(w[0], (FLASH_ENV, s[0] as u64));
@@ -351,7 +356,7 @@ mod tests {
             let last = FLASH_ENV + (page * PAGE + PAGE - 1) as u64;
             set8(&mut r, last, if page * PAGE + PAGE - 1 < LEN { s[page * PAGE + PAGE - 1] } else { 0 });
         }
-        program(&mut r, &s, LEN).unwrap();
+        program(&mut r, &s, LEN, 0).unwrap();
         let mut polls: Vec<u64> = r.io_reads().iter().filter(|r| r.1 == 1 && (r.0 - FLASH_ENV) % PAGE as u64 == PAGE as u64 - 1).map(|r| r.0).collect();
         // the read back after a poll reads the last byte again
         polls.dedup();
@@ -361,12 +366,23 @@ mod tests {
     }
 
     #[test]
+    fn each_page_waits_out_the_150_us_load_window_before_its_last_byte_is_polled() {
+        // the part ends a load only when 150 us pass with no new byte and reads the array byte until then
+        let s = blank();
+        let mut r = Recorder::new();
+        r.count_hz = 100_000_000;
+        r.step_ns = 1;
+        program(&mut r, &s, LEN, 100).unwrap();
+        assert!(r.now_ns >= LEN.div_ceil(PAGE) as u64 * 150_000, "{} ns for {} pages", r.now_ns, LEN.div_ceil(PAGE));
+    }
+
+    #[test]
     fn a_page_that_never_completes_fails_the_write_and_restores_the_enable() {
         let s = blank();
         let mut r = Recorder::new();
         // a byte that reads back as something other than what was written
         r.masked.insert(FLASH_ENV + 255, (0, !s[255] as u64));
-        assert_eq!(program(&mut r, &s, LEN), Err(EnvError::Flash));
+        assert_eq!(program(&mut r, &s, LEN, 0), Err(EnvError::Flash));
         assert_eq!(writes(&r, 8).last().unwrap().1, 0);
     }
 
@@ -378,7 +394,7 @@ mod tests {
         // the first page's last byte shows busy once, and one of its bytes reads back wrong once
         r.queue(last, !(s[PAGE - 1] as u64));
         r.queue(FLASH_ENV + 7, !(s[7] as u64));
-        program(&mut r, &s, LEN).unwrap();
+        program(&mut r, &s, LEN, 0).unwrap();
         assert_eq!(writes(&r, 1).len(), LEN.next_multiple_of(PAGE) + PAGE);
     }
 }

@@ -12,6 +12,8 @@
 #          origin300-mp-logon (the same on two processors, with ioc3kbd.sys and ioc3ser.sys finding the IOC3 on PCI bus 1; the IO-8 has no PS/2 ports)
 #          origin300-usb (the Origin 300's own input: usbohci.sys finds the IO-8's OpenHCI controller on PCI bus 1, and QEMU's usb-kbd and
 #          usb-mouse log on and click Next Tip, then System Properties and winmsd open; needs QEMU an earlier change)
+#          indy-iso-setup, o2-iso-setup, origin200-iso-setup, origin300-iso-setup (the *-setup check of the machine with its CD and disk made by tools/ntiso, as a user makes them, the stage's firmware carried on the CD; Setup then runs to the desktop as the *-setup check does),
+#          o2-blank-iso-setup (the same CD on a blank disk: arcinst and Setup's screens answered by key, ending at Setup's restart screen)
 #          octane-stop (octane-desktop's machine with stopdesk.exe from the bench INF's Run value: a minute after logon the hard error bug-checks and the HAL's STOP text must reach the console)
 #          octane-logon (the Octane booting from its onboard ISP1040 through HEART's interrupts to the logon screen on QEMU's VGA card)
 #          octane-desktop (the same with ioc3kbd.sys: Ctrl+Alt+Delete and Return reach the desktop)
@@ -70,7 +72,7 @@
 #          tezro-return (tezro-two-pic-desktop, and back as origin350-return: both PICs' heads are put back before SGI's PROM runs, the published IRIX image (IRIX_DISKS, SCSI id 3) boots to its login prompt, and the shim's commit returns to the desktop with the second PIC found again; needs QEMU, IP35PROM_PAYLOAD and IRIX_DISKS)
 #          origin300-return (origin300-prom-desktop, and back: after logon a Run value's batch file runs os_type.exe, which sets OSMODE=irix and restarts NT, the HAL rewrites the flash and SGI's PROM reaches its menu, `nt` returns to the desktop; needs QEMU and IP35PROM_PAYLOAD as origin300-switch does; the PROM's menu then boots IRIX from the published image (IRIX_DISKS) to its login prompt before `nt`)
 #          origin300-var (origin300-prom-desktop's disk and route; after logon a Run value's batch file runs os_type.exe var COUNTDOWN 7 /y, which sets the variable and restarts NT, and the stage's flash log must give it back to the second boot; needs QEMU and IP35PROM_PAYLOAD as origin300-prom-desktop does)
-#          o2-prom-irix (the dual-order PROM with os_type=irix on a harness-set big-endian module boots IRIX from the published O2 image (IRIX_DISKS) to its login prompt; needs QEMU_O2 and PROM_UNPACK)
+#          o2-prom-irix (the dual-order PROM with os_type=irix on a harness-set big-endian module boots IRIX from the published O2 image (IRIX_DISKS) to its login prompt; needs QEMU_O2)
 #          origin200-os-type, origin300-os-type (NT's switch tool, os_type.exe, sets os_type=irix through the HAL, started after logon from a Run value (origin200-desktop's Setup disk: the bench INF's, BENCH.BAT;
 #          origin300-desktop's: the hive's); its log on D: is read after the run); the run starts with the Timekeeper store's byte at nt, in a file the run keeps, and ends a minute after the second logon; the byte at 0x7c00
 #          and the table's checksum are then read from the file. Need QEMU, the family's PROM payload (qemu-sgi-machine-init makes the store) and, as the desktop and logon checks, their disks)
@@ -174,29 +176,27 @@
 #          origin200-le-prom-desktop, origin200-mp-le-prom-desktop, origin2000-le-prom-desktop, origin2000-mp2-le-prom-desktop, onyx2-le-prom-desktop (each its *-prom-desktop twin's disk and screens from the
 #          little-endian IP27 PROM rebuild (ip27/prom, nt-handover) as the node's own flash: tools/pack/ip27le.py makes the flash and run-qemu.py ip27le binds it, so no shim runs;
 #          needs IP27PROM_PAYLOAD, QEMU with an earlier change and IO6_PROM for the Origin 2000 and Onyx2; stops at the TLB test until FW-IP27-04 is done)
-#          indy-prom-desktop (the Indy through SGI's stock PROM and the stage: the hook as a modified chip carries it, the EEROM flip and WR_ST; the bench route, which
-#          IP22_STAGE=1 gives any Indy or Indigo2 check; needs an iris with the EEROM byte-order latch, branch indy/nt)
-#          indy-le-prom-desktop (indy-prom-desktop reached through the little-endian Indy PROM rebuild (ip22/prom, nt-handover) and devarc's ip22chain layer:
+#          indy-le-prom-desktop (the Indy's desktop reached through the little-endian Indy PROM rebuild (ip22/prom, nt-handover) and devarc's ip22chain layer:
 #          tools/pack/ip22dual.py makes the one-image flash, SGI's PROM (IP24PROM_PAYLOAD) compressed behind the little-endian PROM, whose Config.BE test at the
 #          reset vector takes the CPU to the little-endian half; iris leaves the MC's banks empty at reset and the PROM brings the controller up, and then
 #          Newport's video, from that cold start)
-#          indy-le-prom-setup (indy-setup started from the little-endian PROM and the ip22chain layer; its own disk)
+#          origin200-prom-setup, origin200-rad4-prom-setup, origin300-prom-setup (origin200-setup, rad4-setup and origin300-usb-setup run through SGI's stock PROM and the chain loader, each making its own disk: the prelude boots the shim's install and then its commit
+#          (nt on the Origin 300) from a volume-header disk at SCSI id 2, and Setup's restarts come back little-endian from the flash mode word)
+#          origin200-prom-setup-desktop, origin300-prom-setup-desktop (origin200-prom-desktop and origin300-prom-desktop on the disk those Setup checks made, in place of the devarc-route Setup disk)
 #          indy-os-type (indy-le-prom-desktop started big-endian: battery RAM seeded with os_type nt and EEROM word 0 at 0x7fff, so SGI's half runs its os_type hook, which flips the CPU to the little-endian PROM)
 #          indy-return (indy-le-prom-desktop and back: os_type.exe irix /y from the Run value, the little-endian PROM flips word 0 back, SGI's half boots the published IRIX image (IRIX_DISKS, SCSI id 1) to login: on the serial console)
 #          indy-r5000-desktop, indigo2-r5000-desktop (indy-desktop and indigo2-desktop on iris's R5000 (180 MHz) in place of the R4400SC: the stage and the HAL name
 #          the part from PRId and measure Count at 90 MHz; the machine and Setup disk are the desktop checks'; needs an iris whose --cpu takes r5000)
 #          indigo2-desktop (the Indigo2 (IP22) on iris, on the disk indigo2-setup made; every Indy and Indigo2 check but Setup and the Express ones starts from the little-endian PROM
-#          rebuild in the one-image flash (IP24PROM_PAYLOAD, IP22PROM_PAYLOAD); IP22_STAGE=1 starts the stage behind SGI's patched PROM instead, which the markers refuse)
-#          indigo2-prom-desktop (indigo2-desktop through the stock IP22 5.3 Rev E PROM, the same hook, stub and EEROM flip: the stage route, as indy-prom-desktop; needs an iris with
-#          the EEROM byte-order latch, branch indy/nt)
-#          indigo2-le-prom-desktop (indigo2-prom-desktop reached through the little-endian PROM rebuild (ip22/prom, nt-handover) and devarc's ip22chain layer:
+#          rebuild in the one-image flash (IP24PROM_PAYLOAD, IP22PROM_PAYLOAD))
+#          indigo2-le-prom-desktop (the Indigo2's desktop reached through the little-endian PROM rebuild (ip22/prom, nt-handover) and devarc's ip22chain layer:
 #          tools/pack/ip22dual.py --board indigo2 makes the one-image flash, SGI's PROM (IP22PROM_PAYLOAD, the user's IP22 5.3 Rev E image, whose Newport timing records
 #          stay where the little-endian PROM reads them) compressed behind the little-endian PROM, whose Config.BE test at the reset vector takes the CPU to the
 #          little-endian half; iris leaves the MC's banks empty at reset, the PROM brings the controller up, reads its settings from the 93CS56 and sets up Newport's video from that cold start)
 #          indigo2-os-type (indigo2-le-prom-desktop started big-endian: the 93CS56 seeded with os_type nt and EEROM word 0 at 0x7fff, so SGI's Rev E half runs its os_type hook, which flips the CPU to the little-endian PROM)
 #          indigo2-return (indigo2-le-prom-desktop and back: os_type.exe irix /y from the Run value, the little-endian PROM flips word 0 back, SGI's half boots the published IRIX image (IRIX_DISKS, SCSI id 1) to login: on the serial console)
 #          (origin200-desktop has a PsiTech RAD4 in slot 5 under rad4.sys at 1280 x 1024 x 32, the Origin 2000 desktops a RAD4-KM in the carrier or an IMPACT board; the other Origin checks use QEMU's VGA)
-#          origin200-net (the Origin 200 on the disk origin200-setup made, whose answer set binds ioc3net.sys to TCP/IP at 192.0.2.1/24 and installs ioc3ser.sys as COM1, on a tap device in a
+#          origin200-net (the Origin 200 on the disk origin200-setup made, whose answer set binds ioc3net.sys to TCP/IP at 198.51.100.2/24 and installs ioc3ser.sys as COM1, on a tap device in a
 #          private network namespace: ping both ways, 10 echoes each, the guest's output on COM1; not run)
 #          origin2000-net (origin200-net's test on the one-node Origin 2000 and the disk origin2000-setup made: the BaseIO-G's IOC3 under ioc3net.sys and ioc3ser.sys, QEMU's VGA card in the BaseIO's slot 5; not run)
 #          origin2000-mp2-net (origin2000-net on two nodes and the disk origin2000-mp2-setup made, NT's multiprocessor kernel: the BaseIO's interrupts reach the Hub of node 0 while the second node's processor runs; net-mp2.script is net.script 150 s later; not run)
@@ -245,7 +245,7 @@
 #          o2-setup (NT Setup on the O2 the same way: stock aic78xx.sys, crime.sys and crime.dll as an OEM display entry (the loader's stand-in is crime.sys as jazzg364.sys), macekbd.sys, the installed desktop at
 #          1280 x 1024 and 8 bits; needs QEMU_O2), o2-16-setup and o2-32-setup (the same with ip32/setup-16's and setup-32's answer sets, 16 and 32 bits: the disks o2-gdi-scene-16, and o2-gdi-scene-32,
 #          o2-gl-scene and o2-gl-tri boot) and o2-server-setup (the Server CD with ip32/setup-server's answer set); the last three start from the rebuilt PROM as o2-prom-setup does and need PROM_UNPACK
-#          indigo2-setup (indy-setup on iris's indigo2_ip22, with ip22/setup-indigo2's answer set; indigo2-desktop and indigo2-prom-desktop boot its disk)
+#          indigo2-setup (indy-setup on iris's indigo2_ip22, with ip22/setup-indigo2's answer set; indigo2-desktop boots its disk, through the little-endian PROM as indy-setup does)
 #          indigo2-express-setup (indigo2-setup with iris's Express board, graphics.board = "xz", and ip22/setup-indigo2-express's answer set: gr2.sys and gr2.dll are the display; EXPRESS_FILES names the directory
 #                irixfw cut from the user's IRIX media (gr2hq2, gr2ge7, gr2t60, gr2t72), which the volume header carries for the HAL's text head; indigo2-express-desktop boots its disk, and
 #                indigo2-express-gdi and indigo2-express-stop boot it with gdiscene.exe and stopdesk.exe over gr2's bench display driver, and indigo2-express-gl-scene with glscene.exe and gr2gl-bench.dll beside it on D:; not run)
@@ -284,7 +284,7 @@
 #   QEMU_O2    for the O2 checks: the same sgi-origami build as QEMU (0e2174a57e9 or later; the O2 is on trunk)
 #   IRIS       directory holding iris and mkvh, for indy-desktop (the iris branch indy/nt)
 #   EXPRESS_FILES  directory holding gr2hq2, gr2ge7, gr2t60 and gr2t72 as tools/ntsetup/irixfw MEDIA OUT VH cuts them, for indigo2-express-setup and indigo2-express-desktop;
-#              unset, the test bench's ip22/express-files (TESTBENCH moves the bench)
+#              unset, the test bench's ip22/express-files (the bench is the directory TESTBENCH names)
 #   IMPACT_UCODE  optional, for octane-setup and origin2000-impact-setup: the OUT directory `tools/ntsetup/irixfw MEDIA OUT` wrote. Its IMPACT microcode (System32/ucode: the six
 #              images, the three listings, gevers.bin and gltable.bin when present) is laid over the installed system, where mgras.sys reads it, and the Setup disk's key covers it.
 #              Unset, the board runs with no microcode as before. Set but incomplete, the run is refused.
@@ -303,7 +303,6 @@
 #          cold-resets, and the little-endian stage starts from the flash. Needs IP27PROM_PAYLOAD, the stock 6.156 payload, and for the
 #          Origin 2000 IO6_PROM, the base I/O PROM image (QEMU's io-prom option). The two-node check gives the shim the node count 2, so node 1's flash is written too.
 #   OCTANE_STAGE  =1: the Octane and Octane2 checks start from devarc's reset-vector stage instead of the PROM rebuild, a bench path for telling a PROM fault from a stage one; the checks' PROM markers fail on it. The Setup checks take it too; they seed SystemPartition in the flash PDS (DEVARC_IP30_PDS), standing for an earlier arcinst
-#   IP22_STAGE  =1: the Indy and Indigo2 checks start from the stage behind SGI's patched stock PROM instead of the little-endian PROM rebuild, a bench path for telling a PROM fault from a stage one; the checks' PROM markers fail on it. indy-prom-desktop and indigo2-prom-desktop always take it, as do the Setup checks and the Express checks
 #   RAMDISK  (retired) devarc's RAM-disk mode took an image bigdisk.sh made; 1 is refused, and the default is 0.
 #   BOOT_SCREEN  space-separated seconds: also take a screendump of the boot text at each (boot-SECONDS.ppm, .png on the Indy);
 #                the Origin 200, the Indy and the O2 (o2-desktop) draw it
@@ -320,10 +319,10 @@
 #               o2-uber-1ee192e6 for the O2, ip35-uber-48e7ad79 for the Origin 300 and the Fuel
 #   PROM_OS_TYPE  (the O2 PROM checks) the os_type seeded into the ship image, nt by default; o2-prom-dualboot sets it for each half
 #   PROM_DUAL  (o2-prom-desktop, o2-r10000-prom-desktop) 1: the dual-order image, the big-endian and little-endian rebuilds in one flash (the little-endian CPU boots its half)
-#   PROM_UNPACK  (o2-prom-desktop) the promkit unpack of SGI's O2 PROM 4.18 (ip32prom.image.prom.json and segments/), whose bitmaps
-#                the rebuilt PROM's graphical console copies at build time
+#   PROM_UNPACK  (o2-audio, o2-audio-install, o2-serial, o2-net, o2-net-node) set to any value, picks the rebuilt PROM route in place of devarc's stage; the image build
+#                takes no SGI image (ip32/prom/layout.json and data/ supply the rest), so the path is not read
 #   IP35PROM_PAYLOAD  (origin300-prom-desktop, fuel-prom-desktop) SGI's IP35 CPU PROM 6.210 payload (promkit's ip35prom.payload.bin), seeded into the node's flash
-#   IP24PROM_PAYLOAD, IP22PROM_PAYLOAD  (also the stage route: Setup, the Express checks, IP22_STAGE=1) the user's stock PROM image, which run-iris.py writes the 25-word hook into and boots as an ordinary `prom`
+#   IP24PROM_PAYLOAD, IP22PROM_PAYLOAD  (every Indy and Indigo2 check) the user's stock PROM image, which the one-image flash carries compressed behind the little-endian PROM
 #   IP27PROM_PAYLOAD  (STAGE=chain) SGI's CPU PROM 6.156 payload, `-bios` of the Origin 200 (promkit's ip27prom.payload.bin)
 #   IO6_PROM  (origin2000-prom-desktop, onyx2-prom-desktop, origin2000-mp2-prom-desktop) SGI's base I/O PROM, the machine's io-prom (promkit's io6prom.img)
 #   NT_KITS    the software mirror, for the NT CD at /mirror/ftp.zx.net.nz/Media/Microsoft/NTWKS40A.iso
@@ -347,14 +346,14 @@ fi
 # the answer file and OEM set each Setup check installs from
 setup_dir() {
   case $1 in
-  rad4-setup) echo "$repo/ip27/setup-rad4" ;;
+  rad4-setup|origin200-rad4-prom-setup) echo "$repo/ip27/setup-rad4" ;;
   onyx2-setup) echo "$repo/ip27/setup-onyx2" ;;
   onyx2-server-setup) echo "$repo/ip27/setup-onyx2-server" ;;
   origin2000-setup) echo "$repo/ip27/setup-vga" ;;
   origin200-mp-setup) echo "$repo/ip27/setup-vga-mp" ;;
   origin2000-mp2-setup) echo "$repo/ip27/setup-mp" ;;
-  origin300-setup) echo "$repo/ip35/setup" ;;
-  origin300-usb-setup) echo "$repo/ip35/setup-origin300-usb" ;;
+  origin300-setup|origin300-iso-setup) echo "$repo/ip35/setup" ;;
+  origin300-usb-setup|origin300-prom-setup) echo "$repo/ip35/setup-origin300-usb" ;;
   origin300-usb-up-setup) echo "$repo/ip35/setup-origin300-usb-up" ;;
   origin300-server-setup) echo "$repo/ip35/setup-server" ;;
   fuel-isp-setup) echo "$repo/ip35/setup-fuel-isp" ;;
@@ -487,6 +486,9 @@ install_check() {
 }
 # the R10000 module's check is o2-prom-desktop with another module: its own check file, everything else the same
 toml=$check
+# a *-blank-iso-setup check is its *-iso-setup check's machine and media on an empty disk, with Setup answered by keys
+blank=""
+case $check in *-blank-iso-setup) blank=1 check=${check/-blank-iso/-iso}; mkdir -p "$WORK/ctr-$check/home" ;; esac
 case $check in o2-r10000-prom-desktop) check=o2-prom-desktop; export DEVARC_O2_MODULE=r10000 ;; esac
 # the R5000 variants are the desktop checks on iris's R5000 (Count at 90 MHz): their own check files (the part's names and rate), the same machine and Setup disk
 case $check in indy-r5000-desktop|indigo2-r5000-desktop) check=${check/-r5000/}; export DEVARC_CPU=r5000 ;; esac
@@ -537,11 +539,15 @@ ostype_log="" bench_run=""
 # return: os_type.exe sets irix from NT, the little-endian PROM flips the EEROM back, and the published IRIX image (IRIX_DISKS, SCSI id 1) boots to its login prompt.
 ip22_switch=""
 case $check in
+indy-le-prom-setup) check=indy-setup ;;
 indy-os-type) check=indy-le-prom-desktop; ip22_switch=os-type ;;
 indy-return) check=indy-le-prom-desktop; ip22_switch=return; ostype_log=1 ;;
 indigo2-os-type) check=indigo2-le-prom-desktop; ip22_switch=os-type ;;
 indigo2-return) check=indigo2-le-prom-desktop; ip22_switch=return; ostype_log=1 ;;
 esac
+# the *-prom-setup-desktop checks are the prom-desktop checks on the disk the PROM route's own Setup check made, so Setup and the desktop both go through SGI's PROM and the chain loader
+prom_setup_disk=""
+case $check in origin200-prom-setup-desktop) check=origin200-prom-desktop; prom_setup_disk=1 ;; origin300-prom-setup-desktop) check=origin300-prom-desktop; prom_setup_disk=1 ;; esac
 # origin300-var is origin300-prom-desktop with a variable set in the first boot, which then restarts: the second boot must find it (its own check file)
 var_check="" gate_toml=""
 case $check in origin300-return) check=origin300-prom-desktop; return_check=1; ostype_log=1 ;; fuel-return) check=fuel-prom-desktop; return_check=1; ostype_log=1 ;; origin350-return) check=origin350-prom-desktop; return_check=1; ostype_log=1 ;; onyx350-return) check=onyx350-prom-desktop; return_check=1; ostype_log=1 ;; tezro-return) check=tezro-two-pic-desktop; return_check=1; ostype_log=1 ;; origin300-var) check=origin300-prom-desktop; var_check=1; ostype_log=1; gate_toml=origin300-var ;; esac
@@ -708,15 +714,15 @@ proof_stage() {
 
 setup_src() {
   case $1 in
-  origin200-setup) echo ip27/setup ;;
-  rad4-setup) echo ip27/setup-rad4 ;;
+  origin200-setup|origin200-iso-setup|origin200-prom-setup) echo ip27/setup ;;
+  rad4-setup|origin200-rad4-prom-setup) echo ip27/setup-rad4 ;;
   onyx2-setup) echo ip27/setup-onyx2 ;;
   onyx2-server-setup) echo ip27/setup-onyx2-server ;;
   origin2000-setup) echo ip27/setup-vga ;;
   origin200-mp-setup) echo ip27/setup-vga-mp ;;
   origin2000-mp2-setup) echo ip27/setup-mp ;;
-  origin300-setup) echo ip35/setup ;;
-  origin300-usb-setup) echo ip35/setup-origin300-usb ;;
+  origin300-setup|origin300-iso-setup) echo ip35/setup ;;
+  origin300-usb-setup|origin300-prom-setup) echo ip35/setup-origin300-usb ;;
   origin300-usb-up-setup) echo ip35/setup-origin300-usb-up ;;
   origin300-server-setup) echo ip35/setup-server ;;
   fuel-isp-setup) echo ip35/setup-fuel-isp ;;
@@ -737,11 +743,11 @@ setup_src() {
   origin2000-rad4km-mp2-setup) echo ip27/setup-rad4km-mp ;;
   origin2000-rad4km-mp2-server-setup) echo ip27/setup-rad4km-mp-server ;;
   origin2000-impact-setup) echo ip27/setup-impact ;;
-  o2-setup|o2-prom-setup) echo ip32/setup ;;
+  o2-setup|o2-iso-setup|o2-prom-setup) echo ip32/setup ;;
   o2-16-setup) echo ip32/setup-16 ;;
   o2-32-setup) echo ip32/setup-32 ;;
   o2-server-setup) echo ip32/setup-server ;;
-  indy-setup|indy-le-prom-setup) echo ip22/setup ;;
+  indy-setup|indy-iso-setup|indy-le-prom-setup) echo ip22/setup ;;
   indigo2-setup) echo ip22/setup-indigo2 ;;
   indigo2-express-setup) echo ip22/setup-indigo2-express ;;
   *) echo "boot: $1 is not a Setup check" >&2; return 1 ;;
@@ -783,6 +789,7 @@ setup_profile() {
   origin200-mp-setup) ssmp=2 ;;
   # not in any required list: text mode stops with STOP 0x2E (shared notebook, 2026-11-29)
   rad4-setup) card="-device psitech-rad4,addr=5" ;;
+  origin200-rad4-prom-setup) card="-device psitech-rad4,addr=5" ;;
   # the Onyx2 rack's InfiniteReality pipe in XIO slot 3 is the only display, as onyx2-kona-desktop has it
   onyx2-setup|onyx2-server-setup) machine=onyx2,topology=onyx2-rack,nodes=1 nfeatures=",origin2000,kona-display" card="-device sgi-kona,slot=io3,product=ir3" ;;
   origin2000-setup|origin2000-server-setup) machine=origin2000,topology=origin2000-deskside,nodes=1,baseio-preset=io6g nfeatures=",origin2000" ;;
@@ -795,11 +802,11 @@ setup_profile() {
   origin2000-impact-setup) machine=origin2000,topology=origin2000-deskside,nodes=1,baseio-preset=io6g nfeatures=",origin2000" card="-device sgi-mgras,slot=io3,product=si" ;;
   # the Origin 300: the ISP1040 option card in head E's first slot holds the disk (id 1) and the CD (id 4), the Cad Duo is in the second and the bench Cirrus CL-GD5446 card in the third
   # no Cad Duo: the USB card's keyboard and mouse are the input, and the bench Cirrus card takes the second slot
-  origin300-usb-setup|origin300-usb-up-setup)
+  origin300-usb-setup|origin300-usb-up-setup|origin300-prom-setup)
     port=ip35 board=ip35 machine=origin300 nfeatures="${STAGE_FEATURES:-}" ssmp=2 smem=512M
     isp="-device qlogic-isp1040,bus=head-e.0,addr=1,id=isp0" scsi="bus=isp0.0"
     card="-device cirrus-vga,bus=head-e.0,addr=2,romfile= -device usb-kbd -device usb-mouse" ;;
-  origin300-setup|origin300-server-setup)
+  origin300-setup|origin300-iso-setup|origin300-server-setup)
     port=ip35 board=ip35 machine=origin300 nfeatures="${STAGE_FEATURES:-}" ssmp=2 smem=512M
     isp="-device qlogic-isp1040,bus=head-e.0,addr=1,id=isp0" scsi="bus=isp0.0"
     card="-device sgi-ioc3,bus=head-e.0,addr=2,id=cad -device cirrus-vga,bus=head-e.0,addr=3,romfile=" ;;
@@ -868,16 +875,17 @@ setup_profile() {
   octane2-vga-setup) port=ip30 board=ip30 machine=octane2 ssmp=1 smem=256M card="-vga none -device VGA,bus=pci,addr=5,romfile=" ;;
   octane-vga-mp-setup) port=ip30 board=ip30 machine=octane ssmp=2 smem=128M card="-vga none -device VGA,bus=pci,addr=5,romfile=" ;;
   octane2-vga-mp-setup) port=ip30 board=ip30 machine=octane2 ssmp=2 smem=256M card="-vga none -device VGA,bus=pci,addr=5,romfile=" ;;
-  o2-setup|o2-prom-setup|o2-16-setup|o2-32-setup|o2-server-setup)
+  o2-setup|o2-iso-setup|o2-prom-setup|o2-16-setup|o2-32-setup|o2-server-setup)
     port=ip32 board=o2 machine=o2 ssmp=1 smem="" isp="-drive if=none,id=d0,format=raw -device scsi-hd,bus=aic0.0,scsi-id=1,drive=d0" scsi="-device scsi-cd,bus=aic0.0,scsi-id=4,drive=c0"
     card="" extra="${BOOT_QEMU_EXTRA--icount shift=3,sleep=off}" ;;
-  indy-setup|indy-le-prom-setup) port=ip22 board=ip22 machine=indy_ip24 nfeatures=",newport" ssmp=1 smem="" scsi="cdrom scsi id 4" ;;
+  indy-setup|indy-iso-setup|indy-le-prom-setup) port=ip22 board=ip22 machine=indy_ip24 nfeatures=",newport" ssmp=1 smem="" scsi="cdrom scsi id 4" ;;
   indigo2-setup) port=ip22 board=ip22 machine=indigo2_ip22 nfeatures=",newport,indigo2" ssmp=1 smem="" scsi="cdrom scsi id 4" ;;
   # the Express board (iris's [graphics] board = "xz", run-iris.py's DEVARC_GRAPHICS) in the Indigo2's graphics slot, the stage's SGI-GR2 display node
   indigo2-express-setup) port=ip22 board=ip22 machine=indigo2_ip22 nfeatures=",gr2,indigo2" ssmp=1 smem="" scsi="cdrom scsi id 4" ;;
   esac
   stage=$board$nfeatures
-  case $1 in o2-prom-setup|o2-16-setup|o2-32-setup|o2-server-setup) stage=o2prom ;; indy-le-prom-setup) stage=ip22,chain$nfeatures ;; esac
+  case $1 in origin200-prom-setup|origin200-rad4-prom-setup) stage=ip27,chain ;; origin300-prom-setup) stage=ip35,chain$nfeatures ;; esac
+  case $1 in o2-prom-setup|o2-16-setup|o2-32-setup|o2-server-setup) stage=o2prom ;; indy-setup|indy-iso-setup|indy-le-prom-setup|indigo2-setup) stage=ip22,chain$nfeatures ;; esac
   printf '%s=%q\n' port "$port" board "$board" machine "$machine" nfeatures "$nfeatures" ssmp "$ssmp" smem "$smem" isp "$isp" scsi "$scsi" card "$card" extra "$extra" stage "$stage"
 }
 # the machine's own HAL when the caller names none
@@ -901,6 +909,17 @@ setup_build_file() {
   [ -f "$f" ] || return 1
   echo "$f"
 }
+# `iso_media CHECK` leaves what `prepare` leaves in $out/media (setup.iso, disk.raw, oem/manifest.toml) for a *-iso-setup check, made as a user makes it: by the tools/ntiso
+# binary (built here, in the toolchain image) from the CD and BUILD, with the stage's firmware in $out/devarc carried on the CD. It takes BUILD's own HAL, so no HAL argument.
+iso_media() {
+  ctr sh -c 'cd /src/tools/ntiso && CARGO_TARGET_DIR=/w/ntiso-target cargo build --release --locked' >"$out/ntiso-build.log" 2>&1 || { tail -20 "$out/ntiso-build.log"; return 1; }
+  mkdir -p "$out/media/oem"
+  local extra=(--disk "$out/media/disk.raw" --bench)
+  # a user's CD has no bench extras and no staged disk: Setup partitions and formats the blank one itself
+  [ -z "$blank" ] || { extra=(); rm -f "$out/media/disk.raw"; truncate -s 2G "$out/media/disk.raw"; }
+  "$WORK/ctr-$check/ntiso-target/release/ntiso" "${1%-iso-setup}" --nt-iso "$(setup_cd $1)" --drivers "$BUILD" -o "$out/media/setup.iso" "${extra[@]}" \
+    --manifest "$out/media/oem/manifest.toml" --force --boot-files "$out/devarc"
+}
 # The lines the disk's key hashes (docs/designs/oem-driver-install.md, section 6.2); bump the recipe line when those rules change.
 setup_inputs() {
   local dir iso_hash files built name f h profile stage trees=() extra=""
@@ -911,6 +930,7 @@ setup_inputs() {
   # the answer-file directory with its subfolders and the drivers/ files its manifest names (drv:), and the tools that build the CD and judge the disk
   files=$(cd "$repo" && { find "$dir" -type f | sort; grep -o '"drv:[^"]*"' "$repo/$dir/manifest.toml" | sed 's|^"drv:|drivers/|; s|"$||' | sort -u
     printf '%s\n' tools/ntsetup/{prepare,mkoem,mktxtsetup,sifedit.py,mkdisk.sh,mkiso.sh,mklocalsrc.sh,checkdisplay,checkinstall,probecheck,bench/bench.inf,bench/facts.bat}; } | xargs sha256sum) || return 1
+  case $1 in *-iso-setup) files="$files"$'\n'"$(cd "$repo" && sha256sum tools/ntiso/Cargo.lock tools/ntiso/build.rs tools/ntiso/src/*.rs)" ;; esac
   # the crash-dump check's Setup disk is made with the INF that turns the dump on, so it is a disk of its own
   [ -z "${SETUP_CRASHDUMP:-}" ] || files="$files"$'\n'"crashdump $(cd "$repo" && sha256sum tools/ntsetup/bench/dumpon.inf)"
   # the option-card check's Setup disk runs the INF for %SystemRoot%\SYSBENCH.BAT too
@@ -932,10 +952,10 @@ setup_inputs() {
       extra=$(cd "$IMPACT_UCODE/"'$$'"/System32/ucode" && for f in $(impact_ucode_files) gltable.bin; do [ ! -f "$f" ] || echo "user $(sha256sum "$f")"; done) || return 1
     fi ;;
   esac
-  case $1 in indy-le-prom-setup) trees=(--tree ip22/prom); extra=$(cd "$repo" && sha256sum tools/pack/ip22dual.py tools/pack/layerslot.py) || return 1 ;; esac
-  case $1 in o2-prom-setup|o2-16-setup|o2-32-setup|o2-server-setup) trees=(--tree ip32/prom --tree ip32/toolchain); extra=$(cd "$repo" && sha256sum tools/bootcheck/o2prom-image.sh) || return 1
-    # SGI's firmware segment the image copies from is an input too
-    [ -z "${PROM_UNPACK:-}" ] || extra="$extra"$'\n'"$(sha256sum "$PROM_UNPACK/segments/firmware.bin")" || return 1 ;;
+  # the shim SGI's PROM boots and the disk tool that lays it out are inputs too: a different shim is a different run
+  case $1 in origin200-prom-setup|origin200-rad4-prom-setup) trees=(--tree chainload/ip27); extra=$(cd "$repo" && sha256sum tools/vhdisk/vhdisk) || return 1 ;; origin300-prom-setup) trees=(--tree chainload/ip35); extra=$(cd "$repo" && sha256sum tools/vhdisk/vhdisk tools/bootcheck/ip35flash) || return 1 ;; esac
+  case $1 in indy-setup|indy-iso-setup|indy-le-prom-setup|indigo2-setup) trees=(--tree ip22/prom); extra=$(cd "$repo" && sha256sum tools/pack/ip22dual.py tools/pack/layerslot.py) || return 1 ;; esac
+  case $1 in o2-prom-setup|o2-16-setup|o2-32-setup|o2-server-setup) trees=(--tree ip32/prom --tree ip32/toolchain); extra=$(cd "$repo" && sha256sum tools/bootcheck/o2prom-image.sh) || return 1 ;;
   esac
   h=$(python3 -I "$repo/tools/ntsetup/setupcache" stage "$repo" "$stage" "${trees[@]}") || return 1
   printf '%s\n' "recipe 2" "cd $iso_hash" "$files" "${built%$'\n'}" "profile" "$profile" "stage $stage $h"
@@ -1047,6 +1067,8 @@ ip27_setup_for() {
     [ -n "${INSTALL_DISK:-}" ] || why="the audio driver installed through the Multimedia applet's driver disk: run ${1%-audio*}-audio-install, then INSTALL_DISK=its disk/big.img" ;;
   *) echo "boot: $1 is not an Origin 200, Origin 2000 or Onyx2 check" >&2; return 2 ;;
   esac
+  # origin200-prom-setup-desktop boots the disk the chain-route Setup made
+  [ -z "${prom_setup_disk:-}" ] || [ "$want" != rad4-setup ] || want=origin200-rad4-prom-setup
   if [ -n "$want" ]; then
     [ -n "$why" ] || [ -f "$repo/$(setup_src "$want")/manifest.toml" ] || why="the Setup answer set $(setup_src "$want") (it has no manifest.toml)"
     [ -n "$why" ] || [ -f "$here/checks/$want.toml" ] || why="the check file $want.toml"
@@ -1061,9 +1083,9 @@ ip27_setup_for() {
 }
 # The Express board's console microcode and timing files are the user's, cut from their IRIX media by `tools/ntsetup/irixfw MEDIA OUT VH`: EXPRESS_FILES is that VH
 # directory, and run-iris.sh puts what it holds in the volume header. Fails (and says so) when one of the four is missing, since the text head would stay dark.
-# Unset, EXPRESS_FILES is the test bench's ip22/express-files (as tools/build defaults the PROM payloads); set to nothing it is refused.
+# Unset, EXPRESS_FILES is the test bench's ip22/express-files when TESTBENCH names one (as tools/build defaults the PROM payloads); set to nothing it is refused.
 express_files() {
-  local f bench=${TESTBENCH:-/path/to/nvme/origami/testbench}/ip22/express-files
+  local f bench=${TESTBENCH:+$TESTBENCH/ip22/express-files}
   [ -n "${EXPRESS_FILES+x}" ] || { [ ! -d "$bench" ] || EXPRESS_FILES=$bench; }
   export EXPRESS_FILES
   [ -n "${EXPRESS_FILES:-}" ] || { echo "boot: $1 starts the Express board from the user's console files: EXPRESS_FILES names the directory that tools/ntsetup/irixfw MEDIA OUT VH wrote (the test bench's ip22/express-files when it is unset)" >&2; return 2; }
@@ -1163,7 +1185,7 @@ ip35_ip30_setup_for() {
   origin350-prom-stage) ;;
   # the Origin 300's own input is the IO-8's OpenHCI controller, which the stage must describe as SGI-USB-KEYB and SGI-USBM for text mode to load usbohci.sys
   origin300-prom-desktop|origin300-usb|origin300-return|origin300-mp-logon|origin300-net|origin300-serial)
-    want=origin300-usb-setup
+    want=origin300-usb-setup; [ -z "${prom_setup_disk:-}" ] || want=origin300-prom-setup
     grep -qs '"SGI-USB-KEYB"' "$repo/devarc/src/ip35.rs" || why="the stage (devarc/src/ip35.rs) to describe the USB keyboard and pointer as SGI-USB-KEYB and SGI-USBM, which the origin300-usb-setup set maps to usbohci.sys" ;;
   # the Fuel's ping and serial checks are fuel-prom-desktop with a tap device or a host peer, its audio check one with the DM8 and its USB check one with the OpenHCI keyboard (boot aliases them); the Origin 300's are listed above
   fuel-net|fuel-serial) want=fuel-setup ;;
@@ -1242,13 +1264,77 @@ indy_le_flash() {
   export DEVARC_LE_FLASH=$out/devarc/flash-ip24.bin
 }
 
-case $check in origin200-setup|origin200-mp-setup|rad4-setup|onyx2-setup|origin2000-setup|origin2000-mp2-setup|origin300-setup|origin300-usb-setup|origin300-usb-up-setup|origin300-server-setup|origin350-setup|origin350-up-setup|origin350-audio-up-setup|origin350-server-setup|tezro-setup|tezro-up-setup|tezro-audio-up-setup|tezro-usb-setup|tezro-server-setup|onyx350-setup|onyx350-up-setup|onyx350-audio-up-setup|onyx350-usb-setup|origin350-usb-setup|onyx350-server-setup|fuel-setup|fuel-isp-setup|fuel-audio-setup|fuel-usb-setup|fuel-vpro-setup|tezro-vpro-up-setup|onyx350-vpro-up-setup|onyx350-kona-up-setup|octane-setup|octane2-setup|octane-vga-setup|octane2-vga-setup|octane-vga-mp-setup|octane2-vga-mp-setup|origin200-server-setup|origin2000-server-setup|origin2000-mp2-server-setup|onyx2-server-setup|rad4-server-setup|origin2000-rad4km-setup|origin2000-rad4km-server-setup|origin2000-rad4km-mp2-setup|origin2000-rad4km-mp2-server-setup|origin2000-impact-setup)
+# `chain_setup_image` builds what SGI's stock PROM boots for a prom-setup check: the chain loader's shim, the stage as the layer it hands over to, and the
+# volume-header disk that holds them (the boot disk, SCSI id 2). The Origin 300's node flash is seeded from SGI's payload as the prom-desktop checks seed it.
+chain_setup_image() {
+  : "${QEMU:?}"
+  head -c 65536 /dev/zero >"$out/stock0.bin"
+  mkdir -p "$out/devarc"
+  if [ $board = ip35 ]; then
+    : "${IP35PROM_PAYLOAD:?}"
+    ctr env SHOJI_NATIVE=1 FEATURES="$nfeatures" sh /src/devarc/build.sh ip35chain /o/devarc >"$out/devarc-build.log" 2>&1 \
+      || { tail -20 "$out/devarc-build.log"; exit 1; }
+    ctr env SHOJI_NATIVE=1 sh /src/chainload/ip35/build.sh /o/chain >"$out/chain-build.log" 2>&1 \
+      || { tail -20 "$out/chain-build.log"; exit 1; }
+    python3 "$here/../vhdisk/vhdisk" build "$out/boot.img" --size 4194304 shim="$out/chain/shim.elf" nt="$out/chain/shim.elf" layer="$out/devarc/layer-ip35.bin" stock0="$out/stock0.bin"
+    python3 "$here/ip35flash" "$IP35PROM_PAYLOAD" $ssmp "$out/node-flash.raw"
+  else
+    : "${IP27PROM_PAYLOAD:?}"
+    # the boot block needs QEMU an earlier change's doubleword reading of the node flash; that build's per-CPU flash view region name is the probe
+    grep -qa 'cpu%u\.flash\.le%u' "$QEMU" || { echo "boot: $QEMU lacks QEMU an earlier change (a little-endian CPU's doubleword reading of the node flash), which $check needs" >&2; exit 2; }
+    ctr env SHOJI_NATIVE=1 FEATURES="$nfeatures" sh /src/devarc/build.sh ip27chain /o/devarc >"$out/devarc-build.log" 2>&1 \
+      || { tail -20 "$out/devarc-build.log"; exit 1; }
+    ctr env SHOJI_NATIVE=1 sh /src/chainload/ip27/build.sh /o/chain >"$out/chain-build.log" 2>&1 \
+      || { tail -20 "$out/chain-build.log"; exit 1; }
+    python3 "$here/../vhdisk/vhdisk" build "$out/boot.img" --size 4194304 shim="$out/chain/shim.elf" layer="$out/devarc/layer-ip27.bin" stock0="$out/stock0.bin"
+  fi
+}
+# `chain_setup_run` sets what the Setup run starts from for a prom-setup check (runboard, flash, prelude, shim_disk): SGI's PROM first, its menu on the console,
+# the shim's install (boot block into the flash, still big-endian, reset) and commit (layer, mode word bit 15 cleared, reset); Setup's own restarts then come
+# back little-endian from the flash word with no PROM menu.
+chain_setup_run() {
+  local boot="dksc(0,2,8)shim" commit
+  commit="$boot commit"
+  if [ $board = ip35 ]; then
+    # the Origin 300 switches with the `nt` form, a second name of the shim in the volume header
+    runboard=ip35prom flash=$out/node-flash.raw commit="dksc(0,2,8)nt"
+  else
+    runboard=ip27prom flash=$IP27PROM_PAYLOAD
+  fi
+  prelude="expect:Option?;send:5;sleep:3;send:boot -f $boot install;expect:cold reset;expect:Option?#2;send:5;sleep:3;send:boot -f $commit"
+  shim_disk="-drive if=none,id=b0,file=$out/boot.img,format=raw,snapshot=on -device scsi-hd,bus=scsi.0,scsi-id=2,drive=b0"
+  secs=${SECS:-2400}
+  rm -f "$out/serial.log"
+}
+
+# `indigo2_le_flash` builds the Indigo2's one-image flash as `indy_le_flash` does the Indy's (the layer in $out/devarc-chain, ip22dual.py --board indigo2), and sets
+# DEVARC_LE_FLASH to $out/devarc/flash-ip22.bin.
+indigo2_le_flash() {
+  # the Indigo2's one-image flash (ip22dual.py --board indigo2): the user's Rev E image compressed, the little-endian PROM linked for its half and the layer
+  : "${IP22PROM_PAYLOAD:?the one-image flash holds the user IP22 5.3 Rev E PROM image: its Newport timing tables and its code}"
+  mkdir -p "$out/devarc"
+  ctr env SHOJI_NATIVE=1 $(python3 "$repo/tools/pack/ip22dual.py" le-env --board indigo2) FEATURES=dual-image sh /src/ip22/prom/build.sh --order le /o/prom >"$out/prom-build.log" 2>&1 \
+    || { tail -20 "$out/prom-build.log"; exit 1; }
+  ctr env SHOJI_NATIVE=1 UNPACK_AT="$(python3 "$repo/tools/pack/ip22dual.py" unpack-at)" sh /src/ip22/prom/unpack/build.sh /o/unpack >"$out/unpack-build.log" 2>&1 \
+    || { tail -20 "$out/unpack-build.log"; exit 1; }
+  # the os_type hook SGI's half runs before its automatic boot, linked for the Rev E image's printf and the flash it sits in
+  ctr env SHOJI_NATIVE=1 $(python3 "$repo/tools/pack/ip22dual.py" hook-env --board indigo2) sh /src/ip22/prom/hook/build.sh /o/hook >"$out/hook-build.log" 2>&1 \
+    || { tail -20 "$out/hook-build.log"; exit 1; }
+  python3 "$repo/tools/pack/ip22dual.py" image --board indigo2 "$IP22PROM_PAYLOAD" "$out/prom/ip24prom-le.elf" "$out/devarc-chain/layer-ip22.bin" "$out/unpack/ip24unpack.elf" "$out/hook/ip24hook.elf" "$out/devarc/flash-ip22.bin" \
+    || exit 1
+  python3 "$repo/tools/pack/ip22dual.py" check --board indigo2 "$out/devarc/flash-ip22.bin" "$IP22PROM_PAYLOAD" "$out/prom/ip24prom-le.elf" "$out/devarc-chain/layer-ip22.bin" "$out/unpack/ip24unpack.elf" "$out/hook/ip24hook.elf" \
+    || exit 1
+  export DEVARC_LE_FLASH=$out/devarc/flash-ip22.bin
+}
+
+
+case $check in origin200-setup|origin200-mp-setup|rad4-setup|onyx2-setup|origin2000-setup|origin2000-mp2-setup|origin300-setup|origin300-usb-setup|origin300-usb-up-setup|origin300-server-setup|origin350-setup|origin350-up-setup|origin350-audio-up-setup|origin350-server-setup|tezro-setup|tezro-up-setup|tezro-audio-up-setup|tezro-usb-setup|tezro-server-setup|onyx350-setup|onyx350-up-setup|onyx350-audio-up-setup|onyx350-usb-setup|origin350-usb-setup|onyx350-server-setup|fuel-setup|fuel-isp-setup|fuel-audio-setup|fuel-usb-setup|fuel-vpro-setup|tezro-vpro-up-setup|onyx350-vpro-up-setup|onyx350-kona-up-setup|octane-setup|octane2-setup|octane-vga-setup|octane2-vga-setup|octane-vga-mp-setup|octane2-vga-mp-setup|origin200-server-setup|origin2000-server-setup|origin2000-mp2-server-setup|onyx2-server-setup|rad4-server-setup|origin2000-rad4km-setup|origin2000-rad4km-server-setup|origin2000-rad4km-mp2-setup|origin2000-rad4km-mp2-server-setup|origin2000-impact-setup|origin200-iso-setup|origin300-iso-setup|origin200-prom-setup|origin200-rad4-prom-setup|origin300-prom-setup)
   # Setup on the Origin 200, the one-node Origin 2000 and the two-node one: the stage starts setupldr from the CD, the answer file runs text mode and
   # GUI mode, the guest restarts twice (run-qemu.py puts the processors back little-endian each time) and the last boot is the
   # installed system, logged on, then the facts stage
   [ -z "$print_res" ] || { eval "$(setup_profile $check)"; print_resources "$ssmp" "$smem"; }
   # run on its own, these go through setup_disk as the Indy's does, so a check that boots their disk, started beside them, waits for it
-  case $check in origin200-*setup|origin2000-*setup|onyx2-*setup|rad4-*setup)
+  case $check in origin200-*setup|origin2000-*setup|onyx2-*setup|rad4-*setup|origin300-prom-setup)
     [ -n "${SETUP_INNER:-}" ] || { exec {check_lock}>&-; setup_disk --rebuild "$check" "${2:-}" >/dev/null; exit; } ;;
   esac
   : "${QEMU:?}"
@@ -1263,7 +1349,10 @@ case $check in origin200-setup|origin200-mp-setup|rad4-setup|onyx2-setup|origin2
   oemset=$(setup_dir $check) hal=${2:-$(setup_default_hal $check)}
   # the display miniports and DLLs and the keyboard driver are the manifest's build: names, found in BUILD/drivers
   # the Octane's Setup starts from the little-endian PROM, as its other checks do; OCTANE_STAGE=1 starts the reset-vector stage instead
-  if [ $board = ip30 ] && [ -z "${OCTANE_STAGE:-}" ]; then
+  chain_setup=""; case $check in origin200-prom-setup|origin200-rad4-prom-setup|origin300-prom-setup) chain_setup=1 ;; esac
+  if [ -n "$chain_setup" ]; then
+    chain_setup_image
+  elif [ $board = ip30 ] && [ -z "${OCTANE_STAGE:-}" ]; then
     octane_prom_flash
   else
     ctr env SHOJI_NATIVE=1 FEATURES="$nfeatures" sh /src/devarc/build.sh $board /o/devarc >"$out/devarc-build.log" 2>&1 \
@@ -1278,8 +1367,11 @@ case $check in origin200-setup|origin200-mp-setup|rad4-setup|onyx2-setup|origin2
     nvram=$out/stores ;;
   esac
   ucode_tree=$(impact_ucode_tree $check "$out") || exit 2
+  if [[ $check = *-iso-setup ]]; then iso_media $check >"$out/prepare.log" 2>&1 || { tail -20 "$out/prepare.log"; exit 1; }
+  else
   CRASHDUMP=${SETUP_CRASHDUMP:-} SYSBENCH=$([ $check != fuel-isp-setup ] || echo 1) BENCH=1 NT_CD=$(setup_cd $check) HAL=$hal SETUP=$oemset OEM_TREE_LS=$ucode_tree "$repo/tools/ntsetup/prepare" "$out/media" >"$out/prepare.log" 2>&1 \
     || { tail -20 "$out/prepare.log"; exit 1; }
+  fi
   export TMPDIR=$WORK/tmp; mkdir -p "$TMPDIR"
   gate() { "$here/bootcheck" gate "$here/checks/$toml.toml" "$1"; }
   secs=${SECS:-1800}
@@ -1296,30 +1388,32 @@ case $check in origin200-setup|origin200-mp-setup|rad4-setup|onyx2-setup|origin2
   proof_stage
   # Setup writes the boot variables, which the Octane's HAL stores in the flash PDS: the Octane runs get a writable boot flash,
   # and the first partition as SystemPartition, which Setup reads there (the stage cannot write the store, as arcinst would)
-  DEVARC_NVRAM=$nvram DEVARC_MACHINE=$machine DEVARC_MEM=$smem DEVARC_SMP=$ssmp DEVARC_IP30_PFLASH=$([ $board != ip30 ] || echo 1) DEVARC_IP30_PDS=$([ $board != ip30 ] || echo 'SystemPartition=scsi(0)disk(1)rdisk(0)partition(1)') DEVARC_SHOTS=$shots DEVARC_INPUT=$keys DEVARC_STOP_AFTER=5 \
-    DEVARC_QEMU_ARGS="$isp -drive if=none,id=d0,file=$out/media/disk.raw,format=raw -device scsi-hd,$scsi,scsi-id=1,drive=d0 -drive if=none,id=c0,file=$out/media/setup.iso,media=cdrom,readonly=on -device scsi-cd,$scsi,scsi-id=4,drive=c0 $card ${BOOT_QEMU_EXTRA:-}" \
-    python3 "$repo/devarc/run-qemu.py" $board "$QEMU" "$out/devarc/flash-$board.bin" - "$out/serial.log" $secs
+  runboard=$board flash=$out/devarc/flash-$board.bin prelude="" shim_disk=""
+  [ -z "$chain_setup" ] || chain_setup_run
+  DEVARC_NVRAM=$nvram DEVARC_PRELUDE=$prelude DEVARC_MACHINE=$machine DEVARC_MEM=$smem DEVARC_SMP=$ssmp DEVARC_IP30_PFLASH=$([ $board != ip30 ] || echo 1) DEVARC_IP30_PDS=$([ $board != ip30 ] || echo 'SystemPartition=scsi(0)disk(1)rdisk(0)partition(1)') DEVARC_SHOTS=$shots DEVARC_INPUT=$keys DEVARC_STOP_AFTER=5 \
+    DEVARC_QEMU_ARGS="$isp -drive if=none,id=d0,file=$out/media/disk.raw,format=raw -device scsi-hd,$scsi,scsi-id=1,drive=d0 -drive if=none,id=c0,file=$out/media/setup.iso,media=cdrom,readonly=on -device scsi-cd,$scsi,scsi-id=4,drive=c0 $card $shim_disk ${BOOT_QEMU_EXTRA:-}" \
+    python3 "$repo/devarc/run-qemu.py" $runboard "$QEMU" "$flash" - "$out/serial.log" $secs
   # shellcheck disable=SC2086
   "$here/bootcheck" verify "$here/checks/$toml.toml" --log "$out/serial.log" --keys "$out/keys.log" $shotargs
   # what Setup installed: the files mkoem hashed and the answer directory's own assertions, read from the kept disk
   [ ! -f "$oemset/installed.toml" ] || ctr python3 /src/tools/ntsetup/checkinstall /o/media/disk.raw "/src/${oemset#"$repo"/}/installed.toml" /o/media/oem/manifest.toml \
     || exit 1
   # the installed system runs the OEM display entry's driver and DLL
-  case $check in rad4-setup|rad4-server-setup|origin2000-rad4km-*setup) ctr sh /src/tools/ntsetup/checkdisplay /o/media/disk.raw rad4 rad4disp ;; esac
+  case $check in rad4-setup|rad4-server-setup|origin200-rad4-prom-setup|origin2000-rad4km-*setup) ctr sh /src/tools/ntsetup/checkdisplay /o/media/disk.raw rad4 rad4disp ;; esac
   [ $check != origin2000-impact-setup ] || ctr sh /src/tools/ntsetup/checkdisplay /o/media/disk.raw mgras
   [ -z "$ucode_tree" ] || ctr sh /src/tools/ntsetup/checkucode /o/media/disk.raw /o/ucode-tree || exit 1
   case $check in onyx2-setup|onyx2-server-setup) ctr sh /src/tools/ntsetup/checkdisplay /o/media/disk.raw kona ;; esac
   exit ;;
 esac
 
-case $check in o2-setup|o2-prom-setup|o2-16-setup|o2-32-setup|o2-server-setup)
+case $check in o2-setup|o2-iso-setup|o2-prom-setup|o2-16-setup|o2-32-setup|o2-server-setup)
   [ -z "$print_res" ] || { eval "$(setup_profile $check)"; print_resources "$ssmp" "$smem"; }
   # Setup on the O2: the stage starts setupldr from the CD, text mode and GUI mode run unattended, and the guest restarts twice.
   # The HAL's lone 0x800 store to CRIME's control register restarts the model; the bench does not reset it.
   : "${QEMU_O2:?}"
   [ "${STAGE:-devarc}" = devarc ] && [ "${RAMDISK:-0}" = 0 ] || { echo "boot: o2-setup reads its disk through devarc (no RAMDISK)" >&2; exit 2; }
   flash=$out/devarc/flash-o2.bin
-  if [ $check != o2-setup ]; then
+  if [ $check != o2-setup ] && [ $check != o2-iso-setup ]; then
     # the rebuilt PROM's Start System runs the layer, whose CD fallback lets the PROM Setup checks pass (evidence wave5-land-20261205)
     . "$here/o2prom-image.sh"
     o2prom_image
@@ -1328,26 +1422,37 @@ case $check in o2-setup|o2-prom-setup|o2-16-setup|o2-32-setup|o2-server-setup)
   ctr env SHOJI_NATIVE=1 FEATURES="" sh /src/devarc/build.sh o2 /o/devarc >"$out/devarc-build.log" 2>&1 \
     || { tail -20 "$out/devarc-build.log"; exit 1; }
   fi
+  if [[ $check = *-iso-setup ]]; then iso_media $check >"$out/prepare.log" 2>&1 || { tail -20 "$out/prepare.log"; exit 1; }
+  else
   CRASHDUMP=${SETUP_CRASHDUMP:-} BENCH=1 NT_CD=$(setup_cd $check) HAL=${2:-$BUILD/hals/ip32.dll} \
     OEM_FILES="$BUILD/drivers/crime.sys $BUILD/drivers/crime.dll" SETUP=$repo/$(setup_src $check) "$repo/tools/ntsetup/prepare" "$out/media" >"$out/prepare.log" 2>&1 \
     || { tail -20 "$out/prepare.log"; exit 1; }
+  fi
   export TMPDIR=$WORK/tmp; mkdir -p "$TMPDIR"
   gate() { "$here/bootcheck" gate "$here/checks/$toml.toml" "$1"; }
   secs=${SECS:-3000}
-  shots="100@$(gate install-done):$out/install-done.ppm,561@$(gate logon-dialog):$out/logon-dialog.ppm,563@$(gate desktop):$out/desktop.ppm"
-  keys="100@$(gate install-done):sendkey ret|560@$(gate begin-logon):sendkey ctrl-alt-delete|562@$(gate logon-dialog):sendkey ret"
-  shotargs="--shot install-done=$out/install-done.ppm --shot logon-dialog=$out/logon-dialog.ppm --shot desktop=$out/desktop.ppm"
+  if [ -n "$blank" ]; then
+    # arcinst makes the system partition by key on the serial console (the stage runs it from the CD), then each Setup screen is answered by key on the display
+    prelude='expect:Configure Partitions;sleep:3;raw:\r;expect:Create System Partition;sleep:3;raw:\r;expect:Enter size in MB;sleep:2;raw:6\r;expect:Partition successfully created;sleep:2;raw:\r;expect:Partition formatted successfully;sleep:2;raw:\r;sleep:5;raw:\x1b;sleep:8;raw:\x1b'
+    shots="" keys="" shotargs="--shot hardware=$out/hardware.ppm --shot partitions=$out/partitions.ppm --shot restart=$out/restart.ppm"
+    proof_script=$("$here/bootcheck" answers "$here/checks/$toml.toml" "$out" ppm)
+  else
+    shots="100@$(gate install-done):$out/install-done.ppm,561@$(gate logon-dialog):$out/logon-dialog.ppm,563@$(gate desktop):$out/desktop.ppm"
+    keys="100@$(gate install-done):sendkey ret|560@$(gate begin-logon):sendkey ctrl-alt-delete|562@$(gate logon-dialog):sendkey ret"
+    shotargs="--shot install-done=$out/install-done.ppm --shot logon-dialog=$out/logon-dialog.ppm --shot desktop=$out/desktop.ppm"
+  fi
   port=ip32
   proof_stage
+  [ -z "$blank" ] || export DEVARC_SCRIPT=$proof_script
   # -icount: the AT29C040A model ends a page load whose bytes arrive more than 150 us of QEMU's virtual clock apart, which a loaded host
   # causes without it (the HAL's env write then ends in STOP 0x2E at the flash). The part's data sheet has that window; the guest is not at fault.
-  DEVARC_SHOTS=$shots DEVARC_INPUT=$keys DEVARC_STOP_AFTER=5 \
+  DEVARC_PRELUDE=${blank:+$prelude} DEVARC_SHOTS=$shots DEVARC_INPUT=$keys DEVARC_STOP_AFTER=5 \
     DEVARC_QEMU_ARGS="-drive if=none,id=d0,file=$out/media/disk.raw,format=raw -device scsi-hd,bus=aic0.0,scsi-id=1,drive=d0 -drive if=none,id=c0,file=$out/media/setup.iso,media=cdrom,readonly=on -device scsi-cd,bus=aic0.0,scsi-id=4,drive=c0 ${BOOT_QEMU_EXTRA--icount shift=3,sleep=off}" \
     python3 "$repo/devarc/run-qemu.py" o2 "$QEMU_O2" "$flash" - "$out/serial.log" $secs
   # shellcheck disable=SC2086
   "$here/bootcheck" verify "$here/checks/$toml.toml" --log "$out/serial.log" $shotargs
   # the installed system runs the OEM display entry, not the CD's framebuf.dll
-  ctr sh /src/tools/ntsetup/checkdisplay /o/media/disk.raw crime
+  [ -n "$blank" ] || ctr sh /src/tools/ntsetup/checkdisplay /o/media/disk.raw crime
   exit ;;
 esac
 
@@ -1355,7 +1460,7 @@ case $check in o2-prom-irix)
   [ -z "$print_res" ] || print_resources 1 1G
   # The dual-order PROM with os_type=irix and AutoLoad=No, a big-endian module the harness sets (an approximation), and the published O2 IRIX image
   # (IRIX_DISKS) on the onboard bus, behind a snapshot overlay so the image is never written. The monitor lists the volume header, then `boot` starts sash from it, which loads /unix. No NT disk.
-  : "${QEMU_O2:?}" "${PROM_UNPACK:?}"
+  : "${QEMU_O2:?}"
   irix_args=$(irix_drive o2 irix0 aic0.0 1) || exit 2
   export PROM_DUAL=1 PROM_OS_TYPE=irix PROM_AUTOLOAD=No PROM_BOOT_ENV=irix
   . "$here/o2prom-image.sh"
@@ -1474,6 +1579,8 @@ case $check in origin350-prom-stage|origin350-prom-boot|origin350-prom-desktop|o
   rm -rf "$out/stores"
   "$init" --machine $machine --boot-prom "$IP35PROM_PAYLOAD" "$out/stores" >"$out/init.log" 2>&1 \
     || { tail -5 "$out/init.log"; exit 1; }
+  # as the Origin 300's and the Fuel's: os_type nt in a valid table, or our little-endian PROM takes the way back to IRIX
+  [ -z "$le_ip35" ] || "$here/bootcheck" nvram-seed "$out/stores/nvram0.raw" --os-type nt
   ctr env SHOJI_NATIVE=1 FEATURES=",pic$([ $check != onyx350-usb ] && [ $check != origin350-usb ] && [ $check != tezro-usb ] || echo ,usb-input)" sh /src/devarc/build.sh ip35chain /o/devarc >"$out/devarc-build.log" 2>&1 \
     || { tail -20 "$out/devarc-build.log"; exit 1; }
   ctr env SHOJI_NATIVE=1 sh /src/chainload/ip35/build.sh /o/chain >"$out/chain-build.log" 2>&1 \
@@ -1524,7 +1631,7 @@ case $check in origin350-prom-stage|origin350-prom-boot|origin350-prom-desktop|o
   netns=() seq=""
   if [ -n "$net_check" ]; then
     # the keys and the host's pings follow the screens through the script's gates; the disk is not a snapshot, so that the guest's
-    # output on D: reaches the image, and the machine's Ethernet is a tap device in a private network namespace (the host is 192.0.2.1)
+    # output on D: reaches the image, and the machine's Ethernet is a tap device in a private network namespace (the host is 198.51.100.1)
     shots="" keys="" secs=${SECS:-2400}
     shotargs="--shot logon-dialog=$out/logon-dialog.ppm --shot desktop=$out/desktop.ppm --blob guest=$out/guest-ping.txt --blob adapter=$out/guest-ipconfig.txt --blob guest1400=$out/guest-ping1400.txt --blob host=$out/ping-in.txt --blob host1400=$out/ping-in-1400.txt"
     nt_disk="${nt_disk/format=raw,snapshot=on/format=raw} -nic tap,id=n0,ifname=tap0,script=,downscript= -object filter-dump,id=fd,netdev=n0,file=$out/net.pcap"
@@ -1572,10 +1679,10 @@ case $check in origin350-prom-stage|origin350-prom-boot|origin350-prom-desktop|o
     "${netns[@]}" python3 "$repo/devarc/run-qemu.py" ip35prom "$QEMU" "$out/stores/node0-flash.raw" - "$out/serial.log" ${SECS:-$secs} R16000
   [ -z "$peer" ] || { kill "$peer" 2>/dev/null || :; wait "$peer" 2>/dev/null || :; shotargs="$shotargs --blob com1=$out/b.rx --blob trace=$out/trace.txt"; }
   if [ -n "$net_check" ]; then
-    LC_ALL=C grep -a -o 'Reply from 10\.77\.1\.1: bytes=32 time[<=][0-9]*ms TTL=[0-9]*' "$out/disk/big.img" >"$out/guest-ping.txt" || :
-    LC_ALL=C grep -a -o 'Reply from 10\.77\.1\.1: bytes=1400 time[<=][0-9]*ms TTL=[0-9]*' "$out/disk/big.img" >"$out/guest-ping1400.txt" || :
-    LC_ALL=C grep -a -o -e 'Description[ .]*: Broadcom BCM5701 Gigabit Ethernet' -e 'IP Address[ .]*: 10\.77\.1\.2' "$out/disk/big.img" >"$out/guest-ipconfig.txt" || :
-    "$here/bootcheck" pcap "$out/net.pcap" --guest 192.0.2.1 --host 192.0.2.1 --count 10 | tee "$out/pcap.txt"
+    LC_ALL=C grep -a -o 'Reply from 198\.51\.100\.1: bytes=32 time[<=][0-9]*ms TTL=[0-9]*' "$out/disk/big.img" >"$out/guest-ping.txt" || :
+    LC_ALL=C grep -a -o 'Reply from 198\.51\.100\.1: bytes=1400 time[<=][0-9]*ms TTL=[0-9]*' "$out/disk/big.img" >"$out/guest-ping1400.txt" || :
+    LC_ALL=C grep -a -o -e 'Description[ .]*: Broadcom BCM5701 Gigabit Ethernet' -e 'IP Address[ .]*: 198\.51\.100\.2' "$out/disk/big.img" >"$out/guest-ipconfig.txt" || :
+    "$here/bootcheck" pcap "$out/net.pcap" --guest 198.51.100.2 --host 198.51.100.1 --count 10 | tee "$out/pcap.txt"
   fi
   audio_rc=0
   if [ -n "$audio_check" ]; then
@@ -1591,17 +1698,15 @@ case $check in origin350-prom-stage|origin350-prom-boot|origin350-prom-desktop|o
   exit $audio_rc ;;
 esac
 
-if [ $check = indy-setup ] || [ $check = indy-le-prom-setup ] || [ $check = indigo2-setup ] || [ $check = indigo2-express-setup ]; then
+if [ $check = indy-setup ] || [ $check = indy-iso-setup ] || [ $check = indy-le-prom-setup ] || [ $check = indigo2-setup ] || [ $check = indigo2-express-setup ]; then
   [ -z "$print_res" ] || { eval "$(setup_profile $check)"; print_resources "$ssmp" "$smem"; }
   # run on its own, the check keeps its disk for the checks that boot it: setup_disk runs it again, with SETUP_INNER set
   [ -n "${SETUP_INNER:-}" ] || { exec {check_lock}>&-; setup_disk --rebuild "$check" "${2:-}" >/dev/null; exit; }
-  # Setup on the Indy (or the Indigo2, an iris machine of its own): the stage starts setupldr from the CD (iris's SCSI id 4), text mode and GUI mode run unattended,
-  # the guest restarts twice through the PROM's hook and the last boot is the installed system. Setup's text mode maps newport.sys's shadow frame buffer.
-  # indigo2-express-setup puts iris's Express board in the graphics slot instead: the HAL's text head starts it from the user's files in the volume header
-  # (EXPRESS_FILES) and gr2.sys and gr2.dll are the installed display.
-  # indy-le-prom-setup is indy-setup started from the little-endian PROM instead of the stage: the PROM hands over to the layer, and each of Setup's two
-  # restarts goes through the PROM's reset path again.
+  # Setup on the Indy (or the Indigo2, an iris machine of its own): the little-endian PROM hands over to the layer, which starts setupldr from the CD (iris's SCSI id 4);
+  # text mode and GUI mode run unattended, each of the two restarts goes through the PROM's reset path again and the last boot is the installed system.
+  # Setup's text mode maps newport.sys's shadow frame buffer.
   : "${IRIS:?}"
+  [ $check != indigo2-express-setup ] || { echo "boot: $check needs the Express board's files staged from a volume header, which only the retired stock-PROM route did; the little-endian PROM stages none yet" >&2; exit 2; }
   oem_files="$BUILD/drivers/wd33c93.sys $BUILD/drivers/newport.sys $BUILD/drivers/newport.dll" display=newport gr2_trace=
   if [ $check = indigo2-express-setup ]; then
     express_files $check || exit 2
@@ -1613,20 +1718,24 @@ if [ $check = indy-setup ] || [ $check = indy-le-prom-setup ] || [ $check = indi
   fi
   [ "${STAGE:-devarc}" = devarc ] && [ "${RAMDISK:-0}" = 0 ] || { echo "boot: $check reads its disk through devarc (no RAMDISK)" >&2; exit 2; }
   eval "$(setup_profile $check)"
-  if [ $check = indy-le-prom-setup ]; then
-    ctr env SHOJI_NATIVE=1 FEATURES="$nfeatures" sh /src/devarc/build.sh ip22chain /o/devarc-chain >"$out/devarc-chain-build.log" 2>&1 \
-      || { tail -20 "$out/devarc-chain-build.log"; exit 1; }
+  ctr env SHOJI_NATIVE=1 FEATURES="$nfeatures" sh /src/devarc/build.sh ip22chain /o/devarc-chain >"$out/devarc-chain-build.log" 2>&1 \
+    || { tail -20 "$out/devarc-chain-build.log"; exit 1; }
+  # a settings table with os_type nt, which the PROM accepts (a blank one would make iris write irix defaults and send the machine to IRIX)
+  if [ $check = indigo2-setup ]; then
+    indigo2_le_flash
+    "$here/bootcheck" indigo2-eeprom-seed "$out/nveeprom-seed.bin" --os-type nt
+    export DEVARC_NVEEPROM_SEED=$out/nveeprom-seed.bin
+  else
     indy_le_flash
-    # a settings table with os_type nt, which the PROM accepts (a blank one would make iris write irix defaults and send the machine to IRIX)
     "$here/bootcheck" indy-nvram-seed "$out/nvram-seed.bin" --os-type nt
     export DEVARC_NVRAM_SEED=$out/nvram-seed.bin
-  else
-    ctr env SHOJI_NATIVE=1 FEATURES="$nfeatures" sh /src/devarc/build.sh ip22 /o/devarc >"$out/devarc-build.log" 2>&1 \
-      || { tail -20 "$out/devarc-build.log"; exit 1; }
   fi
+  if [[ $check = *-iso-setup ]]; then iso_media $check >"$out/prepare.log" 2>&1 || { tail -20 "$out/prepare.log"; exit 1; }
+  else
   CRASHDUMP=${SETUP_CRASHDUMP:-} BENCH=1 NT_CD=$NT_KITS/ftp.zx.net.nz/Media/Microsoft/NTWKS40A.iso HAL=${2:-$BUILD/hals/ip22.dll} OEM_FILES="$oem_files" \
     SETUP=$repo/$(setup_src $check) "$repo/tools/ntsetup/prepare" "$out/media" >"$out/prepare.log" 2>&1 \
     || { tail -20 "$out/prepare.log"; exit 1; }
+  fi
   export TMPDIR=$WORK/tmp; mkdir -p "$TMPDIR" "$out/disk"
   ln -sf "$out/media/disk.raw" "$out/disk/big.img"
   gate() { "$here/bootcheck" gate "$here/checks/$toml.toml" "$1"; }
@@ -1804,10 +1913,12 @@ o2-gdi-scene-8|o2-gdi-scene-16|o2-gdi-scene-32|o2-gl-scene|o2-gl-tri|o2-stop) po
 *) echo "boot: unknown check $check" >&2; exit 2 ;;
 esac
 [ -z "$print_res" ] || print_resources "$smp" "$mem"
-# the Indy's and Indigo2's checks start from the little-endian PROM rebuild, in the one-image flash; IP22_STAGE=1 starts the stage behind SGI's patched PROM instead, as
-# indy-prom-desktop and indigo2-prom-desktop do. The Express checks take the stage: the PROM starts no Express board.
+# the Indy's and Indigo2's checks start from the little-endian PROM rebuild, in the one-image flash: SGI's stock PROM flips a little-endian start back, so no route
+# runs behind it unmodified (docs/status/iris-dependencies.md). The Express checks stage the board's files from a volume header, which only that route did.
 case $check in indy-prom-desktop|indigo2-prom-desktop) IP22_STAGE=1 ;; esac
-[ $port != ip22 ] || [ -n "${express:-}" ] || [ -n "${IP22_STAGE:-}" ] || prom=1
+[ -z "${IP22_STAGE:-}" ] || { echo "boot: the stock-PROM route ($check, IP22_STAGE) is retired: SGI's PROM cannot hand the CPU to NT little-endian without a patched chip (docs/status/iris-dependencies.md)" >&2; exit 2; }
+[ -z "${express:-}" ] || { echo "boot: $check needs the Express board's files staged from a volume header, which only the retired stock-PROM route did; the little-endian PROM stages none yet" >&2; exit 2; }
+[ $port != ip22 ] || prom=1
 # the Octane's checks start from the little-endian PROM rebuild; OCTANE_STAGE=1 starts the reset-vector stage instead, a bench path
 [ $port != ip30 ] || [ -n "${OCTANE_STAGE:-}" ] || prom=1
 # an audio-install check has no driver on its disk: D: holds the OEM driver disk and the script installs it through the Multimedia applet
@@ -1920,21 +2031,7 @@ else
       || { tail -20 "$out/devarc-chain-build.log"; exit 1; }
   fi
   if [ -n "${prom:-}" ] && [ "${iris_machine:-}" = indigo2_ip22 ]; then
-    # the Indigo2's one-image flash (ip22dual.py --board indigo2): the user's Rev E image compressed, the little-endian PROM linked for its half and the layer
-    : "${IP22PROM_PAYLOAD:?the one-image flash holds the user IP22 5.3 Rev E PROM image: its Newport timing tables and its code}"
-    mkdir -p "$out/devarc"
-    ctr env SHOJI_NATIVE=1 $(python3 "$repo/tools/pack/ip22dual.py" le-env --board indigo2) FEATURES=dual-image sh /src/ip22/prom/build.sh --order le /o/prom >"$out/prom-build.log" 2>&1 \
-      || { tail -20 "$out/prom-build.log"; exit 1; }
-    ctr env SHOJI_NATIVE=1 UNPACK_AT="$(python3 "$repo/tools/pack/ip22dual.py" unpack-at)" sh /src/ip22/prom/unpack/build.sh /o/unpack >"$out/unpack-build.log" 2>&1 \
-      || { tail -20 "$out/unpack-build.log"; exit 1; }
-    # the os_type hook SGI's half runs before its automatic boot, linked for the Rev E image's printf and the flash it sits in
-    ctr env SHOJI_NATIVE=1 $(python3 "$repo/tools/pack/ip22dual.py" hook-env --board indigo2) sh /src/ip22/prom/hook/build.sh /o/hook >"$out/hook-build.log" 2>&1 \
-      || { tail -20 "$out/hook-build.log"; exit 1; }
-    python3 "$repo/tools/pack/ip22dual.py" image --board indigo2 "$IP22PROM_PAYLOAD" "$out/prom/ip24prom-le.elf" "$out/devarc-chain/layer-ip22.bin" "$out/unpack/ip24unpack.elf" "$out/hook/ip24hook.elf" "$out/devarc/flash-ip22.bin" \
-      || exit 1
-    python3 "$repo/tools/pack/ip22dual.py" check --board indigo2 "$out/devarc/flash-ip22.bin" "$IP22PROM_PAYLOAD" "$out/prom/ip24prom-le.elf" "$out/devarc-chain/layer-ip22.bin" "$out/unpack/ip24unpack.elf" "$out/hook/ip24hook.elf" \
-      || exit 1
-    export DEVARC_LE_FLASH=$out/devarc/flash-ip22.bin
+    indigo2_le_flash
   elif [ -n "${prom:-}" ] && [ $port = ip22 ]; then
     indy_le_flash
   elif [ -n "${prom:-}" ]; then
@@ -2105,10 +2202,10 @@ if [ $port = ip32 ]; then
     DEVARC_STOP_AFTER=300 DEVARC_SEQ=$("$here/serialtest" seq "$here/o2-net.script" "$out" "$here/checks/$toml.toml") \
     DEVARC_QEMU_ARGS="-drive if=none,id=d0,file=$out/disk/big.img,format=raw -device scsi-hd,bus=aic0.0,scsi-id=1,drive=d0 -nic tap,id=n0,ifname=tap0,script=,downscript= -object filter-dump,id=fd,netdev=n0,file=$out/net.pcap ${BOOT_QEMU_EXTRA--icount shift=3,sleep=off}" \
       "$here/netns" python3 "$repo/devarc/run-qemu.py" o2 "$QEMU_O2" "$flash" - "$out/serial.log" $secs
-    LC_ALL=C grep -a -o 'Reply from 10\.77\.1\.1: bytes=32 time[<=][0-9]*ms TTL=[0-9]*' "$out/disk/big.img" >"$out/guest-ping.txt" || :
-    LC_ALL=C grep -a -o 'Reply from 10\.77\.1\.1: bytes=1400 time[<=][0-9]*ms TTL=[0-9]*' "$out/disk/big.img" >"$out/guest-ping1400.txt" || :
-    LC_ALL=C grep -a -o -e 'Description[ .]*: SGI MACE Ethernet' -e 'IP Address[ .]*: 10\.77\.1\.2' "$out/disk/big.img" >"$out/guest-ipconfig.txt" || :
-    "$here/bootcheck" pcap "$out/net.pcap" --guest 192.0.2.1 --host 192.0.2.1 --count 10 | tee "$out/pcap.txt"
+    LC_ALL=C grep -a -o 'Reply from 198\.51\.100\.1: bytes=32 time[<=][0-9]*ms TTL=[0-9]*' "$out/disk/big.img" >"$out/guest-ping.txt" || :
+    LC_ALL=C grep -a -o 'Reply from 198\.51\.100\.1: bytes=1400 time[<=][0-9]*ms TTL=[0-9]*' "$out/disk/big.img" >"$out/guest-ping1400.txt" || :
+    LC_ALL=C grep -a -o -e 'Description[ .]*: SGI MACE Ethernet' -e 'IP Address[ .]*: 198\.51\.100\.2' "$out/disk/big.img" >"$out/guest-ipconfig.txt" || :
+    "$here/bootcheck" pcap "$out/net.pcap" --guest 198.51.100.2 --host 198.51.100.1 --count 10 | tee "$out/pcap.txt"
     shotargs="--shot logon-dialog=$out/logon-dialog.ppm --shot desktop=$out/desktop.ppm --blob guest=$out/guest-ping.txt --blob adapter=$out/guest-ipconfig.txt --blob guest1400=$out/guest-ping1400.txt --blob host=$out/ping-in.txt --blob host1400=$out/ping-in-1400.txt"
   elif [ $check = o2-serial ]; then
     # COM1 is the MACE's second UART, the second -serial backend: a host socket. The peer logs what NT writes and sends the pattern back
@@ -2249,7 +2346,7 @@ elif [ $port = ip35 ] && { [ -n "${usb:-}" ] || [ $stage = chain ] || [ ${check#
   netns=()
   if [ -n "$net_ip35" ]; then
     # as origin350-net: the steps follow the screens through the check's gates, the disk is not a snapshot so that NT's output on D: reaches the image,
-    # and the IOC3's Ethernet is a tap device in a private network namespace (the host is 192.0.2.1). The facts stage and the mouse steps do not run.
+    # and the IOC3's Ethernet is a tap device in a private network namespace (the host is 198.51.100.1). The facts stage and the mouse steps do not run.
     shots="" keys="" secs=${SECS:-2400}
     seq=$("$here/serialtest" seq "$here/origin350-net.script" "$out" "$here/checks/$toml.toml")
     shotargs="--shot logon-dialog=$out/logon-dialog.ppm --shot desktop=$out/desktop.ppm --blob guest=$out/guest-ping.txt --blob adapter=$out/guest-ipconfig.txt --blob guest1400=$out/guest-ping1400.txt --blob host=$out/ping-in.txt --blob host1400=$out/ping-in-1400.txt"
@@ -2354,11 +2451,14 @@ elif [ $port = ip35 ] && { [ -n "${usb:-}" ] || [ $stage = chain ] || [ ${check#
   [ -z "$serial_ip35" ] || nt_disk="$nt_disk -chardev socket,id=sb,path=$out/b.sock,server=on,wait=off -trace sgi_ioc3_serial_write,file=$out/trace.txt"
   # the IO9 board starts only with its Timekeeper stores
   nvram=""
-  if [ $check = onyx350-kona-desktop ]; then
+  if [ $check = onyx350-kona-desktop ] || [ -n "$le_ip35" ]; then
     rm -rf "$out/stores"
-    "${QEMU_SGI_MACHINE_INIT:-$(dirname "$QEMU")/tools/sgi/qemu-sgi-machine-init}" --machine "$machine" --boot-prom "${IP35PROM_PAYLOAD:?}" "$out/stores" >"$out/init.log" 2>&1 \
+    init_machine=$machine; [ $machine != origin300 ] || init_machine=origin300,topology=origin300,nodes=1
+    "${QEMU_SGI_MACHINE_INIT:-$(dirname "$QEMU")/tools/sgi/qemu-sgi-machine-init}" --machine "$init_machine" --boot-prom "${IP35PROM_PAYLOAD:?}" "$out/stores" >"$out/init.log" 2>&1 \
       || { tail -5 "$out/init.log"; exit 1; }
     nvram=$out/stores
+    # our little-endian PROM takes the way back to IRIX unless os_type is nt; the table must be valid, or SGI's PROM, which runs first, clears the byte with it
+    [ -z "$le_ip35" ] || "$here/bootcheck" nvram-seed "$out/stores/nvram0.raw" --os-type nt
   fi
   DEVARC_NVRAM=${vpro_prom:+$out/stores}$nvram DEVARC_PRELUDE=$prelude DEVARC_MACHINE=$machine DEVARC_MEM=$mem DEVARC_SMP=$smp DEVARC_SHOTS=$shots DEVARC_INPUT=$keys DEVARC_SEQ=$seq DEVARC_STOP_AFTER=${scene_stop:-2} \
     DEVARC_QEMU_ARGS="$nt_disk $shim_disk ${qemu_extra:-}" \
@@ -2435,7 +2535,7 @@ elif [ $port = ip30 ] && [ -n "${audio:-}" ]; then
   fi
 elif [ $port = ip30 ] && [ -n "${serial:-}" ]; then
   # as origin350-net and origin350-serial: each step waits for its screen. The IOC3's Ethernet is a tap device in a private network namespace (the host is
-  # 192.0.2.1) and the disk is not a snapshot, so that NT's output on D: reaches the image; port B (COM1) is a host socket whose peer sends the pattern back.
+  # 198.51.100.1) and the disk is not a snapshot, so that NT's output on D: reaches the image; port B (COM1) is a host socket whose peer sends the pattern back.
   gate() { "$here/bootcheck" gate "$here/checks/$toml.toml" "$1"; }
   octane_disk="-vga none -drive if=none,id=d0,file=$out/disk/big.img,format=raw -device scsi-hd,bus=scsi.0,scsi-id=1,drive=d0"
   if [ "$serial" = net ]; then
@@ -2852,13 +2952,13 @@ failed=
 [ "${audio_rc:-0}" = 0 ] || failed="--failed audio"
 if { [ $port = ip30 ] && [ "$serial" = net ]; } || [ -n "$net_ip35" ]; then
   # what NT's ping and ipconfig left on D:, and the capture's count of echoes answered each way (the Origin 350's way; the Origin 300 and the Fuel too).
-  # The answer sets use 10.77.1.x: NT's TCP/IP setup refuses a zero octet.
-  net=1
-  LC_ALL=C grep -a -o "Reply from 10\\.77\\.$net\\.1: bytes=32 time[<=][0-9]*ms TTL=[0-9]*" "$out/disk/big.img" >"$out/guest-ping.txt" || :
-  LC_ALL=C grep -a -o "Reply from 10\\.77\\.$net\\.1: bytes=1400 time[<=][0-9]*ms TTL=[0-9]*" "$out/disk/big.img" >"$out/guest-ping1400.txt" || :
-  LC_ALL=C grep -a -o -e 'Description[ .]*: SGI IOC3 Ethernet' -e "IP Address[ .]*: 10\\.77\\.$net\\.2" "$out/disk/big.img" >"$out/guest-ipconfig.txt" || :
+  # The answer sets use 198.51.100.x (NT's TCP/IP setup refuses a zero octet).
+  net=198.51.100; net_re=${net//./\\.}
+  LC_ALL=C grep -a -o "Reply from $net_re\\.1: bytes=32 time[<=][0-9]*ms TTL=[0-9]*" "$out/disk/big.img" >"$out/guest-ping.txt" || :
+  LC_ALL=C grep -a -o "Reply from $net_re\\.1: bytes=1400 time[<=][0-9]*ms TTL=[0-9]*" "$out/disk/big.img" >"$out/guest-ping1400.txt" || :
+  LC_ALL=C grep -a -o -e 'Description[ .]*: SGI IOC3 Ethernet' -e "IP Address[ .]*: $net_re\\.2" "$out/disk/big.img" >"$out/guest-ipconfig.txt" || :
   # the Octane's machine was given its station address, which the guest's frames must carry (ioc3net takes it from the PROM's eaddr)
-  "$here/bootcheck" pcap "$out/net.pcap" --guest 10.77.$net.2 --host 10.77.$net.1 --count 10 ${octane_station:+--guest-mac $octane_station} | tee "$out/pcap.txt"
+  "$here/bootcheck" pcap "$out/net.pcap" --guest $net.2 --host $net.1 --count 10 ${octane_station:+--guest-mac $octane_station} | tee "$out/pcap.txt"
   [ "${PIPESTATUS[0]}" = 0 ] || failed="$failed --failed pcap"
 fi
 ostype_blobs

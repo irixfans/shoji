@@ -18,7 +18,7 @@ use core::ptr::{read_volatile, write_volatile};
 
 use chainload::arcs::{self, Arcs};
 use chainload::ip35 as board;
-use chainload::ip35::{park_others, Park, PROM_LAUNCH};
+use chainload::ip35::{park_others, Park, Stuck, PROM_LAUNCH};
 use chainload::saved;
 use nodeflash::bootblock::{ip35_stub_words, Ip35Stub};
 use nodeflash::driver::Bus;
@@ -31,6 +31,8 @@ const XUNCACHED: u64 = 0x9000_0000_0000_0000;
 /// The node's boot flash through the Bedrock's node-local boot space, uncached, and a Bedrock register block.
 const FLASH: u64 = 0x9000_0000_1800_0000;
 const IO: u64 = 0x9200_0000_0000_0000;
+/// A node's memory, uncached, by node number: the window the PROM's launch blocks are read through.
+const NODE_MEMORY: u64 = 0x9600_0000_0000_0000;
 const SPB: u64 = XCACHED + 0x1000;
 const CHUNK: u32 = 0x1_0000;
 
@@ -211,6 +213,9 @@ impl Park for Others {
     fn hub(&mut self, pa: u32) -> u64 {
         hub_read(pa)
     }
+    fn node_word(&mut self, nasid: u64, offset: u32) -> u64 {
+        unsafe { read_volatile((NODE_MEMORY | nasid << 33 | u64::from(offset)) as *const u64) }
+    }
     fn launch(&mut self, nasid: u64, slice: u32) {
         let flag = unsafe { (PARKED.0.get() as *mut u64).add(slice as usize) };
         unsafe { write_volatile(flag, 0) };
@@ -220,8 +225,11 @@ impl Park for Others {
     fn parked(&mut self, slice: u32) -> bool {
         unsafe { read_volatile((PARKED.0.get() as *const u64).add(slice as usize)) != 0 }
     }
+    /// Count runs at half the CPU clock, 300 ticks a microsecond at the fastest R14000 or R16000: a wait is at least `us`, and
+    /// 250 MHz under QEMU's 500 MHz Origin 300 makes it about a fifth longer.
     fn delay_us(&mut self, us: u32) {
-        NodeFlash.delay_us(us);
+        let t0 = count();
+        while count().wrapping_sub(t0) < us * 300 {}
     }
 }
 
@@ -447,7 +455,11 @@ extern "C" fn shim_main(argc: u64, argv: *const *const u8) -> ! {
     if matches!(mode, b"install" | b"commit" | b"roundtrip" | b"restore" | b"reflash" | b"flashcommit" | b"reflashcommit" | b"flashrestore") {
         match park_others(&mut Others) {
             Ok(mask) => say_hex(fw, b"shim: processors parked in RAM, slice mask ", mask),
-            Err(slice) => {
+            Err(Stuck::NotWaiting(slice)) => {
+                say_hex(fw, b"shim: processor never reached the PROM's wait loop: ", slice);
+                fail(fw, b"another processor is still in the PROM's boot");
+            }
+            Err(Stuck::NoArrival(slice)) => {
                 say_hex(fw, b"shim: no arrival from processor ", slice);
                 fail(fw, b"another processor would not leave the PROM's loop");
             }

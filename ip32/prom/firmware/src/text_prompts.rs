@@ -367,9 +367,6 @@ mod tests {
 
     #[test]
     fn a_tab_draws_what_the_stock_routine_draws() {
-        if !crate::assets::PRESENT {
-            return;
-        }
         let shift = (crate::assets::at(TAB_BODY) as usize).wrapping_sub(TAB_BODY as usize);
         let mut n = 0;
         for (h, t) in lines("tab ") {

@@ -1,0 +1,102 @@
+name = "origin300-prom-setup"
+about = """origin300-usb-setup reached through SGI's stock IP35 PROM 6.210 and the chain loader instead of devarc's reset-vector stage: the PROM boots the shim from a volume header on the onboard SCSI bus (`install`, then `nt`, the shim's second name, which writes the layer and clears the mode word's bit 15), the two processors come up little-endian and the stub starts the stage from RAM. The ISP1040 in head E's first slot holds the blank disk (id 1) and the CD (id 4), QEMU's Cirrus CL-GD5446 card is the bench display and the keyboard and mouse are the IO-8's OpenHCI controller's (a Cad Duo in head E makes the PROM fail its Ethernet diagnostic and skip the SCSI walk, so the Cad Duo's keyboard route is not available here). The stage finds no NT system and starts setupldr from the CD; text mode loads our HAL as the OEM HAL (the multiprocessor kernel), the CD's own vga.sys and usbohci.sys, copies the files and writes the boot variables; each restart comes back little-endian from the flash word with no PROM menu, GUI mode installs, and the installed system logs on and shows the desktop; then the guest's logon batch writes FACTS.TXT, which the [[fact]] tables match. Needs `IP35PROM_PAYLOAD` and a QEMU with an earlier change and an earlier change's mode-word replay."""
+run = "IP35PROM_PAYLOAD=.../ip35prom.payload.bin tools/bootcheck/boot origin300-prom-setup"
+
+# NoWaitAfterGuiMode and the autologon INF in the OEM tree take the three keys the install used to need: the key log must show none
+[install]
+keys = 0
+
+# SGI's PROM runs the shim twice: the install (boot block and stub into the flash), then `nt` (record and layer into the flash tail, mode word bit 15 cleared)
+[[marker]]
+re = 'shim: sector 0 rewritten with the dual-order block and the stub; the mode word is still big-endian'
+
+[[marker]]
+re = 'shim: record and layer written to the flash tail'
+
+[[marker]]
+re = 'shim: mode word bit 15 cleared'
+
+[[marker]]
+re = 'entered from the boot block: record for IP35'
+
+[[marker]]
+re = 'board Origin 300 \(IP35\), CPU R14000, RAM 256 MiB'
+
+[[marker]]
+re = 'no NT system on disk: running Setup from the CD'
+
+[[marker]]
+re = 'executing scsi\(0\)cdrom\(4\)fdisk\(0\)\\mips\\setupldr'
+
+# the OEM HAL, named by the answer file's ComputerType
+[[marker]]
+re = 'Setup is loading files \(SGI Origin 300 \(IP35\) Multiprocessor\)'
+
+# text mode's kernel
+[[marker]]
+re = 'Sindows HAL \(IP35\): Bedrock 0x2c1100[0-9a-f]{2}, XBridge 0x2d002049 at widget 14, nasid 0, cpu A, Count [0-9]+ Hz'
+
+# after text mode's restart: the boot variables Setup wrote lead to the osloader it installed (GUI mode)
+[[marker]]
+re = 'executing scsi\(0\)disk\(1\)rdisk\(0\)partition\(1\)\\os\\winnt40\\osloader\.exe'
+
+[[marker]]
+re = 'Sindows HAL \(IP35\)'
+
+# after GUI mode's restart: the installed system
+[[marker]]
+re = 'executing scsi\(0\)disk\(1\)rdisk\(0\)partition\(1\)\\os\\winnt40\\osloader\.exe'
+
+[[marker]]
+re = 'Sindows HAL \(IP35\)'
+
+[[marker]]
+re = '2 System Processors \[[^]]*\] MultiProcessor Kernel'
+
+[[marker]]
+re = 'usbohci: ready'
+
+# the taskbar's Start button, drawn once the autologon has logged Administrator on and the shell is up
+[[screen]]
+shot = "desktop"
+crop = [0, 452, 58, 28]
+sha256 = "1c52c4c0c3e44327f5daafacf1457892ed2164d3d9040bec8109c771360df930"
+
+# What System Properties and Windows NT Diagnostics showed, as the guest's own text (FACTS.TXT, tools/ntsetup/bench/facts.bat).
+# The machine's identifier
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\HARDWARE\DESCRIPTION\System'
+name = "Identifier"
+value = "SGI-IP35"
+
+# Processor 0's name (the stage's configuration tree names it)
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\HARDWARE\DESCRIPTION\System\CentralProcessor\0'
+name = "Identifier"
+value_re = 'MIPS-R14000'
+
+# NT counts 2 processors
+[[fact]]
+section = "set"
+re = '^NUMBER_OF_PROCESSORS=2$'
+
+# the 2 processors under HARDWARE\DESCRIPTION
+[[fact]]
+keys = 'hkey_local_machine\\hardware\\description\\system\\centralprocessor\\[0-9]+'
+count = 2
+
+# the build, the service pack and the kernel type
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+name = "CurrentBuildNumber"
+value = "1381"
+
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+name = "CSDVersion"
+value = 'Service Pack 1'
+
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+name = "CurrentType"
+value_re = '(MIPS )?Multiprocessor Free'

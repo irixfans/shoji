@@ -429,11 +429,11 @@ class GrabberTest(unittest.TestCase):
 class DumpPathTest(unittest.TestCase):
     def test_the_dump_goes_to_ram_not_the_scratch_disk(self):
         with tempfile.TemporaryDirectory() as d, mock.patch.dict(os.environ, {"XDG_RUNTIME_DIR": d}):
-            self.assertEqual(vr.dump_path("ppm", "/path/to/x"), os.path.join(d, f"videorec-{os.getpid()}.ppm"))
+            self.assertEqual(vr.dump_path("ppm", "/path/x"), os.path.join(d, f"videorec-{os.getpid()}.ppm"))
 
     def test_without_a_ram_directory_the_fallback_is_used(self):
         with mock.patch.dict(os.environ, {"XDG_RUNTIME_DIR": "/nonexistent"}), mock.patch("os.path.isdir", return_value=False):
-            self.assertEqual(vr.dump_path("png", "/path/to/x"), "/path/to/x")
+            self.assertEqual(vr.dump_path("png", "/path/x"), "/path/x")
 
 
 class StartTest(unittest.TestCase):

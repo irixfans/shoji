@@ -882,7 +882,16 @@ mod board {
         /// 0x3084: index writeback-invalidate of the secondary cache.
         #[link_name = "fn_03084"]
         fn flush_scache();
+        /// 0x4854, declared here: its Rust body leaves by a jump the compiler takes for no return, and a direct call ended the hand-over.
+        #[link_name = "fn_04854"]
+        fn launch_slave_task(node: u64, cpu: u64, entry: u64, arg: u64, sp: u64, gp: u64) -> u64;
+        /// 0x491c: 1 while the processor has not taken its request.
+        #[link_name = "fn_0491c"]
+        fn slave_task_state(node: u64, cpu: u64) -> u64;
     }
+
+    /// At least a second of Count, which runs at half the CPU clock: 50 ticks a microsecond is under that for any clock over 100 MHz.
+    const TAKE_TICKS: u32 = 50_000_000;
 
     /// The node's own registers through the uncached I/O window, as the PROM's reset code reaches them.
     const LOCAL: u64 = 0x9200_0000_0100_0000;
@@ -949,7 +958,10 @@ mod board {
             }
         }
         fn launch(&mut self, node: u64, position: u64, entry: u64, arg: u64) {
-            unsafe { crate::reset::launch_slave_task(node, position, entry, arg, 0, 0) };
+            unsafe { launch_slave_task(node, position, entry, arg, 0, 0) };
+            // the layer lays its firmware pages over the launch blocks at once, so the processor must have taken its request first
+            let t0 = crate::mfc0!("9") as u32;
+            while unsafe { slave_task_state(node, position) } == 1 && (crate::mfc0!("9") as u32).wrapping_sub(t0) < TAKE_TICKS {}
         }
         fn enter(&mut self, entry: u32, arg: u32) {
             // no cache clean-up flags: the layer runs uncached, and the secondary cache was written back before the stores

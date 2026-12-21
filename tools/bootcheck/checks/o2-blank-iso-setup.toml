@@ -1,0 +1,112 @@
+name = "o2-blank-iso-setup"
+about = """What a user does with the CD tools/ntiso makes when the disk is blank: no staged disk, no answer file that runs text mode unattended. The machine is o2-iso-setup's (QEMU o2, R5000 module, 1 GiB) with an empty 2 GiB disk. The stage finds no partition and runs ARCINST from the CD; the check types its menus on the serial console (Configure Partitions, Create System Partition, 6 MB, which arcinst formats). The stage then starts setupldr, and every text-mode screen is answered by key on the display, as listed in the [[answer]] tables: the hardware list Setup builds itself from TXTSETUP.SIF and the firmware's identifiers (our HAL, display, keyboard and pointer, the stock AIC-78XX driver), D: made from the unpartitioned space and formatted FAT, \\WINNT, the files copied, restart. The restarted machine boots NT's kernel with our HAL for GUI mode. The check ends there: that boot stops with 0xC0000143 (DISPLAY_DRIVER.DLL missing) because text mode cannot register a display driver that is not in Microsoft's registry template without the OEM entries an unattended answer file carries (docs/research/setup-unattended-probe.md and tools/ntiso/README.md), so the desktop is not reached on this route."""
+run = "tools/bootcheck/boot o2-blank-iso-setup"
+
+[[marker]]
+re = 'board O2 \(IP32\)'
+
+[[marker]]
+re = 'no partition on the disk: running ARCINST from the CD'
+
+[[marker]]
+re = 'Partition formatted successfully'
+
+[[marker]]
+re = '\[arc\] ARCINST returned 0'
+
+[[marker]]
+re = 'no NT system on disk: running Setup from the CD'
+
+[[marker]]
+re = 'executing scsi\(0\)cdrom\(4\)fdisk\(0\)\\mips\\setupldr'
+
+# the restart text mode ends with: the boot variables it wrote lead to the osloader it installed
+[[marker]]
+re = 'executing scsi\(0\)disk\(1\)rdisk\(0\)partition\(1\)\\os\\winnt40\\osloader\.exe'
+
+# GUI mode's boot: the kernel counts the O2's 1 GiB (the stage keeps 4 MiB back) and our keyboard driver starts
+[[marker]]
+re = '1 System Processor \[1020 MB Memory\]'
+
+[[marker]]
+re = 'macekbd: ready'
+
+# Setup's Welcome screen: Enter sets up NT
+[[answer]]
+name = "welcome"
+crop = [0, 0, 640, 200]
+sha256 = "71db766ee887516db536d04c678ffee456a3aafd87cb1e048267729c9e8129d2"
+keys = ["ret"]
+
+# the mass storage list: the AIC-78XX the stage reports was recognised without a driver disk
+[[answer]]
+name = "scsi"
+crop = [0, 0, 640, 200]
+sha256 = "5d4be5a0135f68b2d4f385d7c3f462fbd03ba788be3fe6d2c7e543fcb704fae5"
+keys = ["ret"]
+
+# the licence agreement: Page Down to its end, F8 agrees
+[[answer]]
+name = "licence"
+crop = [0, 0, 640, 200]
+sha256 = "39951f77287db27f5c6d658e085b74a68ed5e8b5f6530e8fdc018a0e7c6fc403"
+keys = ["pgdn*25", "f8"]
+
+# the hardware list Setup made from what the firmware reports (computer, display, keyboard, pointer): "The above list matches" is the default
+[[answer]]
+name = "hardware"
+crop = [0, 0, 640, 200]
+sha256 = "f65c9c84e577485cbdc9008ea3d96b45ddf0bd01cf4f5da5849c838b3b3b0686"
+keys = ["ret"]
+
+# the partition list: arcinst's 6 MB C: and the unpartitioned rest; Down and Enter make D: from it
+[[answer]]
+name = "partitions"
+crop = [0, 0, 640, 200]
+sha256 = "46a1ee7dc1d9e91cd298445d62b556a625fc77f8ee25fc50bd247dd606bcf1b9"
+keys = ["down", "ret"]
+
+# the file system choice for the new partition (FAT is the default)
+[[answer]]
+name = "format"
+crop = [0, 0, 640, 200]
+sha256 = "b6115363b3661e9ceddc00e2f9d90b85d867ba78a01092b822c93338f8a9b855"
+keys = ["ret"]
+
+# the install directory, \WINNT
+[[answer]]
+name = "directory"
+crop = [0, 0, 640, 200]
+sha256 = "da48e27ed1b9335e7d50f0bccfb651edd3373c907d0ef94a5e3ff6593f5cc36e"
+keys = ["ret"]
+
+# the exhaustive disk examination: Esc skips it
+[[answer]]
+name = "exam"
+crop = [0, 0, 640, 200]
+sha256 = "7d9b41fe9d2c1ef6ccfc46865059d7d38fb509d62eb743140cb7057bda5e7737"
+keys = ["esc"]
+
+# the end of text mode, after the files are copied: Enter restarts
+[[answer]]
+name = "restart"
+crop = [0, 0, 640, 200]
+sha256 = "9d9b38c069d35062e945998495fb3e094713ac663f2f3c380aeb61260cd430ef"
+keys = ["ret"]
+wait = 200
+
+# the last screen of text mode, and the two the check's claims rest on: the hardware list (Setup chose our HAL, display, keyboard and pointer by the firmware's identifiers) and the partition list
+[[screen]]
+shot = "hardware"
+crop = [0, 0, 640, 200]
+sha256 = "f65c9c84e577485cbdc9008ea3d96b45ddf0bd01cf4f5da5849c838b3b3b0686"
+
+[[screen]]
+shot = "partitions"
+crop = [0, 0, 640, 200]
+sha256 = "46a1ee7dc1d9e91cd298445d62b556a625fc77f8ee25fc50bd247dd606bcf1b9"
+
+[[screen]]
+shot = "restart"
+crop = [0, 0, 640, 200]
+sha256 = "9d9b38c069d35062e945998495fb3e094713ac663f2f3c380aeb61260cd430ef"

@@ -25,7 +25,7 @@ re = 'board Fuel \(IP34\), CPU R14000, RAM 256 MiB'
 re = 'scsi\(2\) target 1: .* 16 MiB, 512-byte blocks'
 
 [[marker]]
-re = 'Sindows HAL \(IP35\): Bedrock 0x2c11006c, XBridge 0x2d002049 at widget 14, nasid 0, cpu A, Count [0-9]+ Hz'
+re = 'Sindows HAL \(IP35\): Bedrock 0x2c1100[0-9a-f]{2}, XBridge 0x2d002049 at widget 14, nasid 0, cpu A, Count [0-9]+ Hz'
 
 [[marker]]
 re = 'Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381'

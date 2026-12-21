@@ -13,10 +13,10 @@
 8 key esc
 10 key ctrl-esc
 8 key r
-10 type cmd /c ping -n 10 192.0.2.1 > d:\ping.txt
+10 type cmd /c ping -n 10 198.51.100.1 > d:\ping.txt
 5 key ret
 # the host pings the guest while the guest's own ping is still running or just over
-60 host-run ping-in.txt ping -c 10 -i 1 -W 3 192.0.2.1
+60 host-run ping-in.txt ping -c 10 -i 1 -W 3 198.51.100.2
 30 key ctrl-esc
 8 key r
 10 type cmd /c ipconfig /all > d:\ipconfig.txt
@@ -24,7 +24,7 @@
 # long frames: 1442 bytes each way, which the transmit side sends through a concatenation pointer
 30 key ctrl-esc
 8 key r
-10 type cmd /c ping -n 10 -l 1400 192.0.2.1 > d:\ping1400.txt
+10 type cmd /c ping -n 10 -l 1400 198.51.100.1 > d:\ping1400.txt
 5 key ret
-60 host-run ping-in-1400.txt ping -c 10 -i 1 -W 3 -s 1400 192.0.2.1
+60 host-run ping-in-1400.txt ping -c 10 -i 1 -W 3 -s 1400 198.51.100.2
 30 shot done

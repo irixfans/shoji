@@ -1,15 +1,13 @@
 #!/bin/bash
-# Needs WORK (scratch), M5_RUN (unpack/ and the cap-stock-{d,g} captures), M5_ORIGAMI (an Launcher checkout) and M5_QEMU (a QEMU O2 build tree).
+# Needs WORK (scratch), M5_RUN (unpack/ and the cap-stock-{d,g} captures), LAUNCHER (an Launcher checkout) and M5_QEMU (a QEMU O2 build tree).
 # usage: run-dual-d.sh SHOJI_DIR [d]   dual proof image (no art), console=d AutoLoad=No: capture the big-endian half to `Option? `, diff vs stock
 #        run-dual-d.sh SHOJI_DIR g     console=g: capture to instruction 2000000000, diff vs stock to the idle menu, cmp the screendumps
-# The image is run-dual-g.sh's with PROM_VARIANT=proof, so the stock comparison has no boot art. PROM_UNPACK defaults to $M5_RUN/unpack.
+# The image is run-dual-g.sh's with PROM_VARIANT=proof, so the stock comparison has no boot art.
 # Both modes add divergences-dual.txt (the unpack step) to the list run-d.sh and run-g.sh use. LIMIT is the record cap, MONITOR as in run-dual-g.sh.
 set -eu
 repo=$(cd "$1" && pwd)
 mode=${2:-d}
-: "${WORK:?}" "${M5_RUN:?}" "${M5_ORIGAMI:?an Launcher checkout}" "${M5_QEMU:?a QEMU build tree}"
-PROM_UNPACK=${PROM_UNPACK:-$M5_RUN/unpack}
-export PROM_UNPACK
+: "${WORK:?}" "${M5_RUN:?}" "${LAUNCHER:?an Launcher checkout}" "${M5_QEMU:?a QEMU build tree}"
 case $mode in
   d) cons=d stock=$M5_RUN/cap-stock-d ;;
   g) cons=g stock=$M5_RUN/cap-stock-g ;;
@@ -27,10 +25,10 @@ cat "$out/hashes.txt"
 cap=$out/cap
 rm -rf "$cap"
 if [ "$mode" = d ]; then
-  python3 "$repo/tools/compare/scenario.py" --origami "$M5_ORIGAMI" --qemu "$M5_QEMU" --firmware "$out/prom.bin" --out "$cap" \
+  python3 "$repo/tools/compare/scenario.py" --origami "$LAUNCHER" --qemu "$M5_QEMU" --firmware "$out/prom.bin" --out "$cap" \
     --ram --tb --stop-text 'Option? ' --limit "${LIMIT:-40000000}" 2>&1 | tail -2
 else
-  python3 "$repo/tools/compare/scenario.py" --origami "$M5_ORIGAMI" --qemu "$M5_QEMU" --firmware "$out/prom.bin" --out "$cap" \
+  python3 "$repo/tools/compare/scenario.py" --origami "$LAUNCHER" --qemu "$M5_QEMU" --firmware "$out/prom.bin" --out "$cap" \
     --tb --stop-ic "${STOP_IC:-2000000000}" --limit "${LIMIT:-4000000}" --screendump shot.ppm 2>&1 | tail -2
 fi
 status=0

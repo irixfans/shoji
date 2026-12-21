@@ -24,10 +24,7 @@ out=$(cd "$out" && pwd)
 if [ -z "${SHOJI_NATIVE:-}" ]; then
   w=$(mktemp -d)
   trap 'rm -rf "$w"' EXIT
-  # SHOJI_PROM_FIRMWARE: the user's unpacked stock firmware segment (promkit unpack), for the bitmaps the
-  # graphical console copies at build time. Without it the crate builds with those bytes zero.
   mounts="-v $out:$out"
-  [ -z "${SHOJI_PROM_FIRMWARE:-}" ] || mounts="$mounts -v $SHOJI_PROM_FIRMWARE:$SHOJI_PROM_FIRMWARE:ro -e SHOJI_PROM_FIRMWARE=$SHOJI_PROM_FIRMWARE"
   # SHOJI_FW_OPT: the firmware's opt-level (s or z) in place of the byte order's default, for measuring both halves alike.
   [ -z "${SHOJI_FW_OPT:-}" ] || mounts="$mounts -e SHOJI_FW_OPT=$SHOJI_FW_OPT"
   # SHOJI_FLASH_SHIFT: the flash offset (hex) of the little-endian loaders in the dual-order image.

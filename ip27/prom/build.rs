@@ -134,6 +134,26 @@ fn code_entries(dir: &Path) -> Vec<(u64, String)> {
     out
 }
 
+/// The `(function offset, addend)` of each `k1_rb_fn_<offset>_at_<addend>` the sources under `dir` name.
+fn k1_labels(dir: &Path, out: &mut std::collections::BTreeSet<(String, String)>) {
+    for e in std::fs::read_dir(dir).unwrap() {
+        let p = e.unwrap().path();
+        if p.is_dir() {
+            k1_labels(&p, out);
+        } else if p.extension().is_some_and(|x| x == "rs") {
+            let text = std::fs::read_to_string(&p).unwrap();
+            for tail in text.split("k1_rb_fn_").skip(1) {
+                if let Some((fn_hex, rest)) = tail.split_once("_at_") {
+                    let at: String = rest.chars().take_while(char::is_ascii_hexdigit).collect();
+                    if !fn_hex.is_empty() && fn_hex.chars().all(|c| c.is_ascii_hexdigit()) && !at.is_empty() {
+                        out.insert((fn_hex.to_string(), at));
+                    }
+                }
+            }
+        }
+    }
+}
+
 fn main() {
     let dir = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap());
     println!("cargo:rerun-if-changed=functions.txt");
@@ -263,6 +283,18 @@ fn main() {
             }
         }
         writeln!(ld, "PROVIDE({name} = {:#x});\nPROVIDE(k1_{name} = {:#x});", MAPPED + off, KSEG1 + off).unwrap();
+    }
+    // `k1_rb_fn_<offset>_at_<addend>`: the reset-vector alias of a label the little-endian rewrite puts at an offset inside a function
+    // (tools/pack/leasm.py), for the reset code's `j k1_fn_<offset> + N`.
+    let mut aliased = std::collections::BTreeSet::new();
+    k1_labels(&dir.join("src"), &mut aliased);
+    for (fn_hex, at) in &aliased {
+        let off = u64::from_str_radix(fn_hex, 16).unwrap();
+        let delta = match found.iter().find(|(o, _)| o.starts_with(".text.") && is_main(o) && section_offset(o) == off) {
+            Some((o, _)) if o.starts_with(".text.k1.") => 0,
+            _ => KSEG1 - MAPPED,
+        };
+        writeln!(ld, "PROVIDE(k1_rb_fn_{fn_hex}_at_{at} = rb_fn_{fn_hex}_at_{at} + {delta:#x});").unwrap();
     }
     ld.push_str("ASSERT(SIZEOF(.data) == 0 && SIZEOF(.bss) == 0, \"the PROM rebuild has no RAM data\")\n");
     let out = PathBuf::from(std::env::var("OUT_DIR").unwrap()).join("link.ld");

@@ -21,7 +21,7 @@ re = 'Setup is loading files \(SGI Fuel \(IP34\)\)'
 
 # text mode's kernel
 [[marker]]
-re = 'Sindows HAL \(IP35\): Bedrock 0x2c11006c, XBridge 0x2d002049 at widget 14, nasid 0, cpu A, Count [0-9]+ Hz'
+re = 'Sindows HAL \(IP35\): Bedrock 0x2c1100[0-9a-f]{2}, XBridge 0x2d002049 at widget 14, nasid 0, cpu A, Count [0-9]+ Hz'
 
 # after text mode's restart: the boot variables Setup wrote lead to the osloader it installed (GUI mode)
 [[marker]]

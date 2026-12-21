@@ -164,7 +164,7 @@ class AnswerSet(unittest.TestCase):
             text = (IP30 / d / "winnt.sif").read_text()
             w = ini(d, "winnt.sif")
             self.assertEqual(dict(w["IOC3Adapters"]), {"ioc3net": "IOC3NetParams, \\$OEM$\\NET\\IOC3NET"}, d)
-            self.assertEqual(dict(w["TCParameters"]), {"DHCP": "no", "IPAddress": "192.0.2.1", "Subnet": "255.255.255.0", "Gateway": "192.0.2.1"}, d)
+            self.assertEqual(dict(w["TCParameters"]), {"DHCP": "no", "IPAddress": "198.51.100.2", "Subnet": "255.255.255.0", "Gateway": "198.51.100.1"}, d)
             self.assertNotRegex("\n".join(l for l in text.splitlines() if not l.lstrip().startswith(";")), r"(?i)NetworkAddress|NET_MAC", d)
             files = {f["dest"]: f for f in manifest(d)["file"]}
             self.assertEqual(files["$OEM$/NET/IOC3NET/OEMSETUP.INF"]["source"], "drv:ioc3net/oemsetup.inf", d)

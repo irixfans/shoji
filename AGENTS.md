@@ -1,21 +1,33 @@
 # shoji: rules for agents
 
 shoji holds the firmware, HALs and drivers that run Windows on SGI machines.
-Start with [README.md](README.md), then [docs/README.md](docs/README.md): [the architecture](docs/architecture.md) and [the program plan](docs/plans/program.md) first.
+Start with [docs/NOW.md](docs/NOW.md), the current state and next steps, then [README.md](README.md) and [docs/README.md](docs/README.md): [the architecture](docs/architecture.md) and [the program plan](docs/plans/program.md) first.
 Project decisions live in [the replan](docs/plans/replan.md#10-1-owner-rulings-2026-11-23); they outrank this file.
+
+## Start of a session
+
+1. Read [docs/NOW.md](docs/NOW.md).
+2. Source the test bench env of the family you will touch, then check it: `. "$TESTBENCH/ip32/ip32.env"` and `tools/bench/check ip32`
+   (set `TESTBENCH` first if your shell does not have it; a missing path or a QEMU that does not run is named).
+   [tools/bench/README.md](tools/bench/README.md) says what each variable is and has an example env to copy.
+3. Set `LAUNCHER` to your Launcher checkout. Launcher's worktree and scratch tools are reused and nothing here replaces them; only the
+   PROM trace captures also need its run tools ([what still needs Launcher](tools/bench/README.md#what-still-needs-origami)).
+   Boot checks, the PROM dialogue scripts and landing builds do not.
+4. Make a worktree, build in it and land it as below.
 
 ## Landing
 
-- Work in a worktree made by Launcher's `tools/launcher worktree new NAME --repo shoji`,
-  and release it with `tools/launcher release` when done.
+- Work in a worktree made by `$LAUNCHER/tools/launcher worktree new NAME --repo shoji`,
+  and release it with `$LAUNCHER/tools/launcher release` when done.
 - Land on `main` directly; there are no pull requests. Rebase onto `origin/main`, run
   `tools/bootslot/bootslot tools/build -w DIR $(tools/landing-steps/landing-steps origin/main)` (`check`'s steps, minus the PROM
   differentials your change cannot reach, plus `images` for HAL, driver or crate changes; the PROM steps that run
-  take their SGI images from the test bench with no environment set, but a boot check needs the platform's bench
-  env sourced, and the return checks need `IRIX_DISKS` from it), and run the boot
+  take their SGI images from the test bench when `TESTBENCH` names it, and without it skip their differentials, so
+  source a bench env file, which sets `TESTBENCH`; a boot check needs the platform's bench env sourced anyway, and
+  the return checks need `IRIX_DISKS` from it), and run the boot
   checks your change can affect. Push as a separate command, never chained after a rebase or a check.
 - Give every `tools/build` run `-w DIR` in your own scratch directory. Without it the work
-  directory goes to `$TMPDIR` or `/tmp`, a small shared tmpfs that a few 2-4 GB builds fill.
+  directory goes to the system temporary directory, a small shared tmpfs on this host that a few 2-4 GB builds fill.
   The builds' shared cache (cargo home, kits, Wine prefix, shared cargo targets) needs no setup where Launcher names a
   throwaway root; `SHOJI_CACHE=off` disables it.
 - Run every boot check, guest run, trace capture and landing build through `tools/bootslot/bootslot`. It submits the command
@@ -29,7 +41,20 @@ Project decisions live in [the replan](docs/plans/replan.md#10-1-owner-rulings-2
 - Keep every desktop boot check in `tools/bootcheck` green. A change that breaks one is reverted.
 - Commit messages: lowercase component-prefixed imperative subjects, bodies that say why,
   committer date equal to author date, no AI trailers.
-- Never commit homelab host names, paths or addresses; the `denylist` check fails on them.
+
+## What may be committed
+
+This repository is published, so its files carry nothing that only means something in one lab.
+
+- No machine-specific absolute paths, host names, forge URLs, account or session names, or private network
+  addresses. Use a relative path or an environment variable that a tool requires and names when it is unset, and
+  never another absolute default. Examples in docs use the documentation address ranges (192.0.2.0/24,
+  198.51.100.0/24, 203.0.113.0/24) and `/path/to/...`. The `denylist` check fails on lab names.
+- One `LICENSE` file covers the repository, so source files need no per-file SPDX header. A third-party file keeps
+  its own notice and is listed in `docs/provenance.md`.
+- No Microsoft files and no SGI binaries: no PROM image, kit, installer or driver binary, and no disc image. The one exception is
+  the O2 PROM's data files (`ip32/prom/data`): art, sounds, the version and environment segments and the SCSI sequencer program, cut
+  out of SGI's image so the PROM we build matches it byte for byte. They are data; no SGI code is committed or built in.
 
 ## Size and comments
 
@@ -59,10 +84,11 @@ A piece of work is finished only when:
   cannot express the operation (CP0 and cache instructions, exception and reset entry, TLB
   writes), written by us from our spec. SGI's instruction sequences that `tools/pack/asmgen.py`
   and `genpk.py` generate as `naked_asm` must not be committed; the ones in the tree are interim
-  and are to be converted to Rust. The comparer treats stack-frame and return-address stores as
-  a declared divergence class (in progress on branch `branch`).
-- Never open IRIX source, leaked Windows source or the Windows Research Kernel. The one exception
-  is the quarantined XP contract-note writer (ruling 26); nobody else opens `docs/research/wrk-drafts/`.
+  and are to be converted to Rust. Every `naked_asm` copy of SGI code must be gone before the repository is
+  published. The comparer treats stack-frame and return-address stores as a declared divergence class (in progress on branch `branch`).
+- shoji implementers never open the IRIX source. Source-derived facts come from the chips repository, written by the
+  graphics reverse-engineering side, which never writes shoji code. Never open leaked Windows source or the Windows
+  Research Kernel either. The one exception is the quarantined XP contract-note writer (ruling 26); nobody else opens `docs/research/wrk-drafts/`.
 - The Visual Workstation port translates SGI's HAL and drivers by the spec route (ruling 25).
 
 ## Agents and models

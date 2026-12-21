@@ -41,7 +41,8 @@ cp -r "$here"/. "$tree"/
 # SGI's instruction sequences move big-endian values; the little-endian build reverses them (the source stays SGI's).
 if [ "$order" = le ]; then
   set --
-  [ "$layout" = free ] && set -- --cfg free_link
+  set -- --jumps "$tree/data.txt"
+  [ "$layout" = free ] && set -- "$@" --cfg free_link
   for f in $(echo "$features" | tr , ' '); do set -- "$@" --cfg "feature=$f"; done
   python3 -I "$root/tools/pack/leasm.py" "$@" "$tree/src"
 fi

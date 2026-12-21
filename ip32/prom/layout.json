@@ -1,0 +1,11 @@
+{
+  "schema": "shoji-o2-layout",
+  "version": 1,
+  "segments": [
+    {"name": "sloader", "build": "sloader", "offset": "0x0"},
+    {"name": "env", "file": "data/env-factory.bin", "offset": "0x4000"},
+    {"name": "post1", "build": "post1", "offset": "0x4400"},
+    {"name": "firmware", "build": "firmware"},
+    {"name": "version", "file": "data/version.bin"}
+  ]
+}

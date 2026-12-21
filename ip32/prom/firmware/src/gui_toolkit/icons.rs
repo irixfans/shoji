@@ -61,9 +61,6 @@ mod tests {
 
     #[test]
     fn an_icon_paints_its_layers_in_order() {
-        if !assets::PRESENT {
-            return;
-        }
         let mut r = Recorder::default();
         draw_icon(&mut r, 0x8105_7498, 150, 129);
         assert_eq!(r.0.len() % 3, 0);

@@ -1,0 +1,110 @@
+{
+ "image": {
+  "name": "ip32prom.image",
+  "sha256": "11230c353cb14fcc50ede286df228e169e32fc9e5a2206276ae29c259fafb23c",
+  "size": 431872,
+  "release": "PROM 4.18"
+ },
+ "files": [
+  {
+   "file": "audio_tunes.bin",
+   "bytes": 2048,
+   "sha256": "8aaaf9b6b6b5d9fd4067e4d4d588366523cd320387c1841172b1de85da099660",
+   "segment": "firmware",
+   "segment_offset": "0x543a4",
+   "image_offset": "0x5d6a4",
+   "address": "0x81054394"
+  },
+  {
+   "file": "cursor_glyph.bin",
+   "bytes": 128,
+   "sha256": "8d5d2d5acd8908cd197af56301f892132582561506c2870dee921e05ecacd61e",
+   "segment": "firmware",
+   "segment_offset": "0x587c0",
+   "image_offset": "0x61ac0",
+   "address": "0x810587b0"
+  },
+  {
+   "file": "gfx-fonts.bin",
+   "bytes": 13200,
+   "sha256": "7e531be6c3a0b2f1abf1c64c9ee7488762a110ed2f1b547f65ee855cfb185fab",
+   "segment": "firmware",
+   "segment_offset": "0x5b980",
+   "image_offset": "0x64c80",
+   "address": "0x8105b970"
+  },
+  {
+   "file": "gfx-logo.bin",
+   "bytes": 1084,
+   "sha256": "818c67b9dcefd697b87cda5a4a81f8a652c7dffab6e921442d16677cd7fe512b",
+   "segment": "firmware",
+   "segment_offset": "0x5ed20",
+   "image_offset": "0x68020",
+   "address": "0x8105ed10"
+  },
+  {
+   "file": "gui_icons.bin",
+   "bytes": 11636,
+   "sha256": "4af05b7bd7fc94785b9504da1b649d38a792f4fbab35493f75c9f4ac22a7ee50",
+   "segment": "firmware",
+   "segment_offset": "0x558e0",
+   "image_offset": "0x5ebe0",
+   "address": "0x810558d0"
+  },
+  {
+   "file": "gui_dialog_marks.bin",
+   "bytes": 344,
+   "sha256": "5f2dc8c0c17b51c7a3543109db41e07bd9f1dcf22124e583ad6fbc9ddf0f1d6c",
+   "segment": "firmware",
+   "segment_offset": "0x5f48c",
+   "image_offset": "0x6878c",
+   "address": "0x8105f47c"
+  },
+  {
+   "file": "gui_tagline.bin",
+   "bytes": 847,
+   "sha256": "7ab88a549d50087afa142650e5e9de0a820db71d447635a11d98deafa34523be",
+   "segment": "firmware",
+   "segment_offset": "0x5fca0",
+   "image_offset": "0x68fa0",
+   "address": "0x8105fc90"
+  },
+  {
+   "file": "scsi_adaptec_sequencer.bin",
+   "bytes": 1696,
+   "sha256": "41a35ffa9d41e9651705312d7257816fe872eaa27e81c503f5fdcbc36f2181ac",
+   "segment": "firmware",
+   "segment_offset": "0x596d0",
+   "image_offset": "0x629d0",
+   "address": "0x810596c0",
+   "note": "code for the controller's own sequencer, which the driver downloads and reads back"
+  },
+  {
+   "file": "tab_bitmaps.bin",
+   "bytes": 788,
+   "sha256": "f9c592cb02a351f162d6f86de36fd3e2c3c53d3e3309a79cc55b6f60ca044cc2",
+   "segment": "firmware",
+   "segment_offset": "0x5f700",
+   "image_offset": "0x68a00",
+   "address": "0x8105f6f0"
+  },
+  {
+   "file": "version.bin",
+   "bytes": 904,
+   "sha256": "e58892639af75e8a22f2c414d07e99c8026cc9b383dd920e2ddf8943605ba0b9",
+   "segment": "version",
+   "segment_offset": "0x0",
+   "image_offset": "0x69300",
+   "note": "the version segment, whole"
+  },
+  {
+   "file": "env-factory.bin",
+   "bytes": 1024,
+   "sha256": "84973b1ac23d9b17037ddb7f9ac98f66cf249b6d99ae8012dbdbb1eea5f72f6a",
+   "segment": "env",
+   "segment_offset": "0x0",
+   "image_offset": "0x4100",
+   "note": "the environment segment as the installer ships it, before the PROM first rewrites it"
+  }
+ ]
+}

@@ -30,10 +30,10 @@
 # for the ip32prom step and IO6PROM_PAYLOAD, the base I/O monitor's ELF that the ip27prom.bin payload
 # carries (`tools/pack/baseio.py extract PAYLOAD OUT.elf`), for the io6prom step. The ip35baseio step needs no payload of its
 # own: it takes the IP35 monitor out of IP35PROM_PAYLOAD and checks that the rebuild laid over it gives back every byte.
-# On the host each of them that is not set defaults to its image on Launcher's test bench (TESTBENCH, default
-# /path/to/nvme/origami/testbench: ip27/ip27prom.payload.bin, ip27/io6prom.elf, ip30/ip30prom.payload.bin, ip35/ip35prom.payload.bin,
+# On the host each of them that is not set defaults to its image on Launcher's test bench (the directory TESTBENCH names, which every
+# bench env file sets: ip27/ip27prom.payload.bin, ip27/io6prom.elf, ip30/ip30prom.payload.bin, ip35/ip35prom.payload.bin,
 # ip24/ip24prom-5.3revB10.bin, ip22/ip22prom-5.3revE.bin, ip32/prom-unpack) when the file is there, so a landing runs every PROM's scenarios. A variable that is set wins, and set to
-# nothing it skips that PROM's scenarios, which print that they skipped.
+# nothing it skips that PROM's scenarios, which print that they skipped. With TESTBENCH unset nothing is defaulted and they skip.
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../.." && pwd)
@@ -105,12 +105,11 @@ in_tooling() {
   (cd /src/tools/os-type-nt && CARGO_TARGET_DIR=/w/target-os-type cargo test --offline)
   (cd /src/ip22/prom/tools && python3 -m unittest test_ostype test_handover test_mkflash test_mcinit test_newport test_env test_functions_reve test_genrebuild test_lecensus test_revemap test_reveport test_checkreve)
   (cd /src/ip30/prom/tools && python3 -m unittest test_handover test_mkflash test_nvram)
-  python3 -I /src/chainload/ip22/test_mkchip.py
   python3 -I /src/chainload/ip27/test_clear_spb.py
   (cd /src/ip30/setup && python3 -m unittest)
   (cd /src/ip32/setup && python3 -m unittest)
   (cd /src/ip32/smoke && python3 -m unittest)
-  (cd /src/devarc && python3 -m unittest test_o2_cache_keys test_o2_serial_nodes test_o2_net_node test_o2prom_clock test_o2_byte_order test_o2_cold_reset test_o2_scsi test_flash_lane test_ip27_park test_ip30_park test_ip35_park test_prelude test_stop_dump test_run_iris)
+  (cd /src/devarc && python3 -m unittest test_o2_cache_keys test_o2_serial_nodes test_o2_net_node test_o2prom_clock test_o2_byte_order test_o2_cold_reset test_o2_scsi test_flash_lane test_ip27_park test_ip30_park test_ip35_park test_prelude test_console_log test_stop_dump test_run_iris)
   for d in crime kona odsy; do (cd /src/drivers/$d && python3 -m unittest test_oemsetup); done
   (cd /src/drivers/crime && python3 -m unittest test_ship)
   (cd /src/drivers/mgras && python3 -m unittest test_display_inf)
@@ -118,6 +117,7 @@ in_tooling() {
   (cd /src/devarc && python3 -m unittest test_ip22_serial_nodes test_ip22_scsi_nodes test_ip22_impact_node test_ip22_cpu test_ip35_park test_ip35_nodes test_ip35_cpu test_ip35_serial_nodes test_ip35_vpro test_ip30_command test_ip30_park test_ip30_pciassign test_ip30_serial_nodes test_ip30_tree test_ip30_vpro test_ip30_xio)
   (cd /src/ip30/setup && python3 -m unittest test_setup)
   (cd /src/tools/bootslot && python3 -m unittest test_bootslot test_jobstate test_round)
+  (cd /src/tools/lift && python3 -m unittest test_lift test_correctness)
   (cd /src/tools/prommerge && python3 -m unittest test_prommerge)
   (cd /src/tools/promfast && python3 -m unittest test_promfast)
   (cd /src/tools/defs-pin && python3 -m unittest test_defs_pin)
@@ -129,13 +129,18 @@ in_tooling() {
   python3 -I /src/tools/toolchain/test_ship_features.py
   python3 -I /src/tools/toolchain/test_hal_debug_strings.py
   python3 -I /src/tools/toolchain/test_linkpad.py
+  python3 -I /src/tools/toolchain/test_bench_payloads.py
+  python3 -I /src/ip32/prom/tools/run/test_run_env.py
+  python3 -I /src/ip32/prom/tools/run/test_o2dialog.py
+  python3 -I /src/tools/bench/test_check.py
   python3 -I /src/tools/toolchain/test_engine.py
   (cd /src/tools/landing-steps && python3 -m unittest test_landing_steps)
   (cd /src/tools/lint-mmio && python3 -m unittest test_lint_mmio)
   python3 -I /src/tools/lint-mmio/lint-mmio
   (cd $P/tools && python3 -m unittest test_post1_harness)
   (cd $P/tools && python3 -m unittest test_alt_copy_qemu test_run_r5)
-  (cd /src/tools/promdiff && python3 -m unittest test_harness test_discover test_o2 test_ip22)
+  (cd /src/tools/promdiff && python3 -m unittest test_harness test_discover test_o2 test_ip22 test_generated)
+  (cd /src/tools/scengen && python3 -m unittest test_scengen)
   python3 $P/tools/check_modules.py $P/firmware-modules.json
 }
 
@@ -386,7 +391,6 @@ in_devarc() {
   FEATURES=,impact sh /src/devarc/build.sh ip30chain /w/out/devarc-ip30chain-impact
   sh /src/chainload/ip35/build.sh /w/out/chainload-ip35
   FEATURES=,newport sh /src/devarc/build.sh ip22 /w/out/devarc-ip22
-  python3 -I /src/chainload/ip22/test_hook.py /w/out/devarc-ip22/prom-patch.txt /w/out/devarc-ip22/prom-patch-indigo2.txt
   FEATURES=,newport,indigo2 sh /src/devarc/build.sh ip22 /w/out/devarc-ip22-indigo2
   FEATURES=,newport sh /src/devarc/build.sh ip22chain /w/out/devarc-ip22chain
   FEATURES=,gr2,indigo2 sh /src/devarc/build.sh ip22chain /w/out/devarc-ip22chain-indigo2-gr2
@@ -605,10 +609,11 @@ build_ia64() {
 }
 die() { echo "build-all: $*" >&2; exit 1; }
 
-# The user's PROM images on the test bench: a variable that is set, even to nothing, wins over the image of its name.
-bench=${TESTBENCH:-/path/to/nvme/origami/testbench}
+# The user's PROM images on the test bench, when TESTBENCH names one: a variable that is set, even to nothing, wins over the image of its name.
+bench=${TESTBENCH:-}
 default_payload() { [ -n "${!1+x}" ] || [ ! -e "$2" ] || { export "$1=$2"; echo "$1 defaults to $2"; }; }
 default_payloads() {
+  [ -n "$bench" ] || { echo "TESTBENCH is unset, so no PROM payload is defaulted and those scenarios skip"; return 0; }
   default_payload IP27PROM_PAYLOAD "$bench/ip27/ip27prom.payload.bin"
   default_payload IO6PROM_PAYLOAD "$bench/ip27/io6prom.elf"
   default_payload IP30PROM_PAYLOAD "$bench/ip30/ip30prom.payload.bin"
@@ -622,7 +627,7 @@ default_payloads() {
 if [ -z "$work" ]; then
   root=$(cat "${XDG_CONFIG_HOME:-$HOME/.config}/origami/throwaway-root" 2>/dev/null || true)
   if [ -n "$root" ] && [ -d "$root/tmp" ]; then work=$(mktemp -d "$root/tmp/shoji-build.XXXXXX")
-  else work=$(mktemp -d "${TMPDIR:-/tmp}/shoji-build.XXXXXX"); fi
+  else work=$(mktemp -d -t shoji-build.XXXXXX); fi
 fi
 mkdir -p "$work"
 work=$(cd "$work" && pwd)

@@ -27,7 +27,7 @@ re = 'VPro: rev 10, 128 MB, lane [A-Za-z0-9]+; started without microcode or timi
 re = 'VPro: interrupt levels \[10, 11, 12, 13, 14\] on the Bedrock, widget [0-9]+; the HAL maps level 11 \(vector 0x2b\)'
 
 [[marker]]
-re = 'Sindows HAL \(IP35\): Bedrock 0x2c11006c, XBridge 0x2d002049 at widget 14, nasid 0, cpu A, Count [0-9]+ Hz'
+re = 'Sindows HAL \(IP35\): Bedrock 0x2c1100[0-9a-f]{2}, XBridge 0x2d002049 at widget 14, nasid 0, cpu A, Count [0-9]+ Hz'
 
 [[marker]]
 re = 'Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381'

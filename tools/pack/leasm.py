@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Rewrite the `naked_asm!` and `asm!` blocks of a Rust source tree so they run on a little-endian CPU.
 
-usage: leasm.py [--check] [--stats] [--cfg NAME | --cfg feature=NAME]... FILE-or-DIR...
+usage: leasm.py [--check] [--stats] [--cfg NAME | --cfg feature=NAME]... [--jumps DATA.TXT]... FILE-or-DIR...
 
 SGI's instruction sequences load and store data in big-endian order, and the PROM's memory keeps SGI's layout in either
 build (ip35/prom/src/hw.rs). On a little-endian CPU every `lw`, `ld`, `lh`, `lhu`, `lwu`, `sw`, `sd` and `sh` therefore
@@ -19,7 +19,8 @@ register the branch reads, or the branch is a likely one, both paths carry a cop
 build (promdiff does not hold it to SGI's instruction count), so the added instructions cost code space and run time, not a failed check.
 
 The rewritten routine is longer than SGI's, so a jump to `fn_01a24 + 1344` (an offset in SGI's layout) becomes a jump to a label the tool puts
-before the instruction at that offset. An `asm!` block whose memory operand is a `{name}` placeholder is left to its `cfg` pair in the source, unless it asks for `# leasm: swap` (below).
+before the instruction at that offset (`k1_fn_01a24 + 0x540` becomes `k1_rb_fn_01a24_at_540`, which the linker script aliases), and so does each `jump` target of a data map
+(`--jumps`: the vector table's `j` words). An `asm!` block whose memory operand is a `{name}` placeholder is left to its `cfg` pair in the source, unless it asks for `# leasm: swap` (below).
 
 A block with the line `# leasm: swap` is rewritten although its memory operands are `{name}` placeholders, and `# leasm: cpu {f}` names
 the placeholders whose memory holds the CPU's order (a cell only the block and its Rust caller touch), which it leaves alone.
@@ -493,7 +494,7 @@ def classify(line):
 # ---- jumps to an offset in another function ----
 # SGI's code reaches into the middle of a routine as `fn_01a24 + 1344`; the rewritten routine is longer, so the offset must name a label.
 
-REF = re.compile(r"\bfn_([0-9a-f]{4,6})\s*\+\s*(\d+)\b")
+REF = re.compile(r"(?<!\w)(k1_)?fn_([0-9a-f]{4,6})\s*\+\s*(0x[0-9a-f]+|\d+)\b")
 SIZES = {".word": 4, ".long": 4, ".dword": 8, ".quad": 8, ".half": 2, ".short": 2, ".byte": 1}
 PSEUDO = {"li", "dli", "la", "dla", "ulw", "usw", "uld", "usd", "ulh", "ush"}
 NEEDED = {}      # function (hex digits) -> the offsets other code jumps to
@@ -518,7 +519,10 @@ def with_labels(fn, lines):
                 out += [".global " + label_name(fn, at), label_name(fn, at) + ":"]
         kind = classify(l)
         if kind == "ins":
-            if Ins(l).mn in PSEUDO:
+            ins = Ins(l)
+            if ins.mn == "li" and len(ins.ops) == 2 and re.fullmatch(r"-?(0x[0-9a-f]+|\d+)", ins.ops[1]) and -0x8000 <= int(ins.ops[1], 0) <= 0xffff:
+                pass    # one instruction
+            elif ins.mn in PSEUDO:
                 raise Unsupported("a pseudo-instruction in a block that others jump into by offset: " + l)
             at += 4
         elif kind == "dir":
@@ -539,14 +543,23 @@ def collect_refs(src):
         if line.lstrip().startswith("//"):
             continue
         for m in REF.finditer(line):
-            NEEDED.setdefault(m.group(1), set()).add(int(m.group(2)))
+            NEEDED.setdefault(m.group(2), set()).add(int(m.group(3), 0))
+
+
+def collect_jumps(text):
+    """Add the targets of a data map's `jump OFFSET fn_X+0xN` lines (the vector table's `j` words) to NEEDED: they must name a label too."""
+    for line in text.split("\n"):
+        f = line.split()
+        m = re.fullmatch(r"fn_([0-9a-f]+)\+0x([0-9a-f]+)", f[2]) if len(f) == 3 and f[0] == "jump" else None
+        if m:
+            NEEDED.setdefault(m.group(1), set()).add(int(m.group(2), 16))
 
 
 def replace_refs(src):
     """`src` with each `fn_X + N` whose label a rewritten block carries turned into the label."""
     def one(m):
-        fn, off = m.group(1), int(m.group(2))
-        return label_name(fn, off) if (fn, off) in PLACED else m.group(0)
+        fn, off = m.group(2), int(m.group(3), 0)
+        return (m.group(1) or "") + label_name(fn, off) if (fn, off) in PLACED else m.group(0)
     return "\n".join(l if l.lstrip().startswith("//") else REF.sub(one, l) for l in src.split("\n"))
 
 
@@ -858,7 +871,7 @@ def rewrite_block(body, serial, fn=None, inline=False):
     return render(out, tail), rw.serial, None
 
 
-SECTION = re.compile(r'link_section = "\.text\.fn_([0-9a-f]+)"')
+SECTION = re.compile(r'link_section = "\.text\.(?:k1\.)?fn_([0-9a-f]+)"')
 
 
 def rewrite_source(src):
@@ -906,7 +919,8 @@ def main(argv):
         if a == "--cfg":
             name = argv[i + 1]
             CFG.add(tuple(name.split("=", 1)) if "=" in name else name)
-    paths = [a for i, a in enumerate(argv) if not a.startswith("--") and not (i and argv[i - 1] == "--cfg")]
+    jumps = [Path(argv[i + 1]) for i, a in enumerate(argv) if a == "--jumps"]
+    paths = [a for i, a in enumerate(argv) if not a.startswith("--") and not (i and argv[i - 1] in ("--cfg", "--jumps"))]
     files = []
     for p in paths:
         p = Path(p)
@@ -916,6 +930,8 @@ def main(argv):
     PLACED.clear()
     for src in sources.values():
         collect_refs(src)
+    for j in jumps:
+        collect_jumps(j.read_text())
     total, bad, results = 0, 0, {}
     for f, src in sources.items():
         if "asm!" not in src:

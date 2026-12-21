@@ -452,6 +452,14 @@ def sh(argv, **kw):
     return subprocess.run(argv, capture_output=True, text=True, **kw)
 
 
+def runs_root():
+    """Where Launcher keeps its runs; `run prom` prints only the run's name."""
+    root = os.environ.get("LAUNCHER_RUNS")
+    if not root:
+        sys.exit("ip32_alt_copy_qemu: ORIGAMI_RUNS is not set: name the directory Launcher keeps its runs in")
+    return pathlib.Path(root)
+
+
 def boot_and_run(a, build, image, scenarios, alt_blob, tag, emu_id):
     work = a.work / tag
     shutil.rmtree(work, ignore_errors=True)
@@ -470,7 +478,7 @@ def boot_and_run(a, build, image, scenarios, alt_blob, tag, emu_id):
     if p.returncode or not m:
         raise SystemExit("run failed: " + p.stdout[-300:] + p.stderr[-300:])
     run = m.group(1)
-    run_dir = pathlib.Path(os.environ.get("LAUNCHER_RUNS", "/path/to/origami/runs")) / run
+    run_dir = runs_root() / run
     print("%s: run %s" % (tag, run), flush=True)
     console = run_dir / "console" / "mace-a.log"
     deadline = time.time() + 900
@@ -590,6 +598,7 @@ def main():
     ap.add_argument("--batch", type=int, default=50)
     ap.add_argument("--flip", help="OFFSET: flip the low bit of that byte of the fixture's routines (a deliberate fault)")
     a = ap.parse_args()
+    runs_root()
     a.work.mkdir(parents=True, exist_ok=True)
     elf_path = a.fixture_elf
     if a.flip:

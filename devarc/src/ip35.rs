@@ -974,6 +974,14 @@ impl Disk for Dev {
             Dev::Q(d) => d.read(lba, buf),
         }
     }
+    fn write(&mut self, lba: u64, buf: &[u8]) -> Result<(), u32> {
+        match self {
+            Dev::Absent => Err(EIO),
+            Dev::Isp(d) => d.write(lba, buf),
+            #[cfg(feature = "isp12160")]
+            Dev::Q(d) => d.write(lba, buf),
+        }
+    }
 }
 
 static PLAT: Global<Ip35> = Global::new(Ip35 { last: 0, ticks: 0, ram_bytes: 0, ram_pages: 0, disks: [const { Dev::Absent }; 8], ndisks: 0, cad_duo: false, vga: None, ohci: false });
@@ -1487,7 +1495,7 @@ fn boot() -> ! {
     fw::install(cpu_count() as usize, 0xbfc0_0380, 0xbfc0_0200);
     if st.derive_boot(fw::plat(), store()) {
         pr("boot variables derived from the NT layout on disk\n");
-    } else if st.derive_setup(fw::plat(), store()) {
+    } else if fw::start_setup(store(), ci, co) {
         pr("no NT system on disk: running Setup from the CD\n");
     }
     st.runtime_defaults(ci, co);

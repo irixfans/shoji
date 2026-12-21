@@ -311,8 +311,8 @@ fn boot(s: &'static Services) -> u32 {
 
     let derived = st.derive_boot(fw::plat(), STORE.m());
     // the PROM's seeded NT loader is on no disk yet: start Setup from the CD, as the reset-vector stage does
-    let setup = !derived && st.derive_setup(fw::plat(), STORE.m());
     let (ci, co) = ("multi(0)key(0)keyboard(0)console(0)", "multi(0)video(0)monitor(0)console(0)");
+    let setup = !derived && fw::start_setup(STORE.m(), ci, co);
     st.runtime_defaults(ci, co);
 
     // say nothing when there is no NT system, so the PROM's own boot goes on as it would have

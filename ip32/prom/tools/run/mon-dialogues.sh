@@ -1,5 +1,5 @@
 #!/bin/bash
-# Needs M5_RUN (unpack/, stock-d.bin), M5_BUILD (the tools/build -w directory), M5_ORIGAMI, M5_QEMU.
+# Needs M5_RUN (unpack/, stock-d.bin), M5_BUILD (the tools/build -w directory), QEMU_O2 (the bench QEMU).
 # usage: mon-dialogues.sh SHOJI_DIR FWBIN [TAG_PREFIX [LETTERS]]   LETTERS picks dialogues, default abcdefgh
 # Plays the command monitor's serial dialogues, mon-a to mon-h, and mon-i with a letter of its own, against FWBIN and the stock PROM through
 # dlg.sh and prints one verdict per dialogue. Each starts at the menu, enters the monitor with 5, and

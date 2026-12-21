@@ -207,6 +207,41 @@ class Text(unittest.TestCase):
         leasm.PLACED.clear()
         self.assertIn("j fn_00010 + 8", leasm.replace_refs(caller))
 
+    def test_a_reset_alias_jump_with_a_hex_offset_names_the_reset_alias_of_the_label(self):
+        # the IP27's restart entries jump into the launch routine as `j k1_fn_04884 + 0x34c`
+        target = (
+            '#[unsafe(link_section = ".text.fn_04884")]\n'
+            'fn t() { naked_asm!(".set noreorder", "nop", "lw $v0, 0($a0)", "nop", "jr $ra", "nop") }\n'
+        )
+        caller = 'fn c() { naked_asm!(".set noreorder", "j k1_fn_04884 + 0x8", "nop") }\n'
+        leasm.NEEDED.clear()
+        leasm.PLACED.clear()
+        leasm.collect_refs(caller)
+        new, n, left = leasm.rewrite_source(target)
+        self.assertEqual((n, left), (1, []))
+        self.assertIn("rb_fn_04884_at_8:", new)
+        self.assertIn("j k1_rb_fn_04884_at_8", leasm.replace_refs(caller))
+        leasm.NEEDED.clear()
+        leasm.PLACED.clear()
+
+    def test_a_data_jump_target_in_a_reset_section_function_gets_a_label_past_a_small_li(self):
+        # the vector table's `j` words land at SGI's offsets in functions the rewrite makes longer; `li` is one word
+        target = (
+            '#[unsafe(link_section = ".text.k1.fn_01a58")]\n'
+            'fn t() { naked_asm!(".set noreorder", "li $a0, 253", "lw $v0, 0($a1)", "nop", "jr $ra", "nop") }\n'
+        )
+        leasm.NEEDED.clear()
+        leasm.PLACED.clear()
+        leasm.collect_jumps("jump 0x00038 fn_01a58+0xc\njump 0x00040 fn_01a58\nreloc 0x10 8 fn_01a58+0x4\n")
+        self.assertEqual(leasm.NEEDED, {"01a58": {0xc}})
+        new, n, left = leasm.rewrite_source(target)
+        self.assertEqual((n, left), (1, []))
+        # offset 0xc is the nop after the load, which the reversal pushed later
+        self.assertLess(new.index('"or $v0, $v0, $k0"'), new.index("rb_fn_01a58_at_c:"))
+        self.assertLess(new.index("rb_fn_01a58_at_c:"), new.index('"jr $ra"'))
+        leasm.NEEDED.clear()
+        leasm.PLACED.clear()
+
     def test_a_block_with_no_memory_access_is_untouched(self):
         src = 'naked_asm!(".set noreorder", "jr $ra", "nop")'
         self.assertEqual(leasm.rewrite_source(src), (src, 0, []))
