@@ -1,0 +1,3 @@
+# What an attended install from the SGI CD leaves. The drivers the Origin 300 does not need stay out: an ISP1040 option card holds its disk,
+# and the IOC3's PS/2 ports are its input.
+not_installed = ["ql12160", "ioc4kbd"]

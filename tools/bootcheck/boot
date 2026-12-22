@@ -13,7 +13,7 @@
 #          origin300-usb (the Origin 300's own input: usbohci.sys finds the IO-8's OpenHCI controller on PCI bus 1, and QEMU's usb-kbd and
 #          usb-mouse log on and click Next Tip, then System Properties and winmsd open; needs QEMU an earlier change)
 #          indy-iso-setup, indigo2-iso-setup, o2-iso-setup, origin200-iso-setup, origin2000-iso-setup, origin300-iso-setup, fuel-iso-setup, origin350-iso-setup, tezro-iso-setup, onyx350-iso-setup, origin200-mp-iso-setup, rad4-iso-setup, origin2000-mp2-iso-setup, origin2000-impact-iso-setup, onyx2-iso-setup, fuel-vpro-iso-setup, tezro-vpro-iso-setup, onyx350-vpro-iso-setup, onyx350-kona-iso-setup (the *-setup check of the machine with the CD and disk tools/sgimkiso makes for its IP family, as a user makes them, the O2's PROM image or the stage's firmware carried on the CD; Setup then runs to the desktop as the *-setup check does; tools/bootcheck/installed/CHECK.toml names the family's drivers the machine does not need; every display miniport of the family is installed and checkdisplay confirms it, and the check's facts name the one that is \Device\Video0),
-#          o2-blank-iso-setup (the same CD on a blank disk: arcinst and Setup's screens answered by key, ending at Setup's restart screen)
+#          o2-blank-iso-setup, origin200-blank-iso-setup, origin300-blank-iso-setup (the same CD on a blank disk: arcinst and Setup's screens answered by key, ending at the desktop)
 #          octane-stop (octane-desktop's machine with stopdesk.exe from the bench INF's Run value: a minute after logon the hard error bug-checks and the HAL's STOP text must reach the console)
 #          octane-logon (the Octane booting from its onboard ISP1040 through HEART's interrupts to the logon screen on QEMU's VGA card)
 #          octane-desktop (the same with ioc3kbd.sys: Ctrl+Alt+Delete and Return reach the desktop)
@@ -487,6 +487,8 @@ install_check() {
 toml=$check
 # a *-blank-iso-setup check is its *-iso-setup check's machine and media on an empty disk, with Setup answered by keys
 blank=""
+# arcinst's menus on the stage's serial console: Configure Partitions, Create System Partition, 6 MB, which arcinst formats
+arcinst_prelude='expect:Configure Partitions;sleep:3;raw:\r;expect:Create System Partition;sleep:3;raw:\r;expect:Enter size in MB;sleep:2;raw:6\r;expect:Partition successfully created;sleep:2;raw:\r;expect:Partition formatted successfully;sleep:2;raw:\r;sleep:5;raw:\x1b;sleep:8;raw:\x1b'
 case $check in *-blank-iso-setup) blank=1 check=${check/-blank-iso/-iso}; mkdir -p "$WORK/ctr-$check/home" ;; esac
 case $check in o2-r10000-prom-desktop) check=o2-prom-desktop; export DEVARC_O2_MODULE=r10000 ;; esac
 # the R5000 variants are the desktop checks on iris's R5000 (Count at 90 MHz): their own check files (the part's names and rate), the same machine and Setup disk
@@ -1365,7 +1367,7 @@ case $check in origin200-setup|origin200-mp-setup|rad4-setup|onyx2-setup|origin2
   [ -z "$print_res" ] || { eval "$(setup_profile $check)"; print_resources "$ssmp" "$smem"; }
   # run on its own, these go through setup_disk as the Indy's does, so a check that boots their disk, started beside them, waits for it
   case $check in origin200-*setup|origin2000-*setup|onyx2-*setup|rad4-*setup|origin300-prom-setup)
-    [ -n "${SETUP_INNER:-}" ] || { exec {check_lock}>&-; setup_disk --rebuild "$check" "${2:-}" >/dev/null; exit; } ;;
+    [ -n "${SETUP_INNER:-}" ] || [ -n "$blank" ] || { exec {check_lock}>&-; setup_disk --rebuild "$check" "${2:-}" >/dev/null; exit; } ;;
   esac
   : "${QEMU:?}"
   [ "${STAGE:-devarc}" = devarc ] && [ "${RAMDISK:-0}" = 0 ] || { echo "boot: $check reads its disk through devarc (no RAMDISK)" >&2; exit 2; }
@@ -1406,8 +1408,13 @@ case $check in origin200-setup|origin200-mp-setup|rad4-setup|onyx2-setup|origin2
   gate() { "$here/bootcheck" gate "$here/checks/$toml.toml" "$1"; }
   secs=${SECS:-1800}
   # each step waits for the screen it needs (a gate, see devarc/run-qemu.py), so a slow host stretches the run
+  # a blank-disk check answers Setup's every screen by key (the [[answer]] tables) after arcinst's menus
+  if [ -n "$blank" ]; then
+    secs=${SECS:-4000} shots="" keys="" shotargs=""
+    for shot in $(sed -n 's/^shot = "\(.*\)"$/\1/p' "$here/checks/$toml.toml"); do shotargs="$shotargs --shot $shot=$out/$shot.ppm"; done
+    proof_script=$("$here/bootcheck" answers "$here/checks/$toml.toml" "$out" ppm)
   # a check with an [install] table sends no key until its desktop (the answer file and the OEM tree's autologon INF do what the keys did)
-  if grep -q '^\[install\]' "$here/checks/$toml.toml"; then
+  elif grep -q '^\[install\]' "$here/checks/$toml.toml"; then
     shots="563@$(gate desktop):$out/desktop.ppm" keys="" shotargs="--shot desktop=$out/desktop.ppm"
   else
     shots="100@$(gate install-done):$out/install-done.ppm,561@$(gate logon-dialog):$out/logon-dialog.ppm,563@$(gate desktop):$out/desktop.ppm"
@@ -1420,14 +1427,20 @@ case $check in origin200-setup|origin200-mp-setup|rad4-setup|onyx2-setup|origin2
   # and the first partition as SystemPartition, which Setup reads there (the stage cannot write the store, as arcinst would)
   runboard=$board flash=$out/devarc/flash-$board.bin prelude="" shim_disk=""
   [ -z "$chain_setup" ] || chain_setup_run
+  [ -z "$blank" ] || { prelude=$arcinst_prelude; export DEVARC_SCRIPT=$proof_script DEVARC_QUIT=1; }
   DEVARC_NVRAM=$nvram DEVARC_PRELUDE=$prelude DEVARC_MACHINE=$machine DEVARC_MEM=$smem DEVARC_SMP=$ssmp DEVARC_IP30_PFLASH=$([ $board != ip30 ] || echo 1) DEVARC_IP30_PDS=$([ $board != ip30 ] || echo 'SystemPartition=scsi(0)disk(1)rdisk(0)partition(1)') DEVARC_SHOTS=$shots DEVARC_INPUT=$keys DEVARC_STOP_AFTER=5 \
     DEVARC_QEMU_ARGS="$isp -drive if=none,id=d0,file=$out/media/disk.raw,format=raw -device scsi-hd,$scsi,scsi-id=1,drive=d0 -drive if=none,id=c0,file=$out/media/setup.iso,media=cdrom,readonly=on -device scsi-cd,$scsi,scsi-id=4,drive=c0 $card $shim_disk ${BOOT_QEMU_EXTRA:-}" \
     python3 "$repo/devarc/run-qemu.py" $runboard "$QEMU" "$flash" - "$out/serial.log" $secs
   # shellcheck disable=SC2086
   "$here/bootcheck" verify "$here/checks/$toml.toml" --log "$out/serial.log" --keys "$out/keys.log" $shotargs
   # what Setup installed: the files mkoem hashed and the answer directory's own assertions, read from the kept disk
+  # an attended install leaves no $OEM$ extras, so the blank run's manifest stands in for the family's own
+  if [ -n "$blank" ]; then
+    ctr python3 /src/tools/ntsetup/checkinstall /o/media/disk.raw "/src/tools/bootcheck/installed/${check/-iso-/-blank-iso-}.toml" /o/media/oem/manifest.toml || exit 1
+  else
   [ ! -f "$oemset/installed.toml" ] || ctr python3 /src/tools/ntsetup/checkinstall /o/media/disk.raw "/src/${oemset#"$repo"/}/installed.toml" /o/media/oem/manifest.toml \
     $([ ! -f "$here/installed/$check.toml" ] || echo "/src/tools/bootcheck/installed/$check.toml") || exit 1
+  fi
   # the installed system runs the OEM display entry's driver and DLL
   case $check in rad4-setup|rad4-server-setup|origin200-rad4-prom-setup|origin2000-rad4km-*setup) ctr sh /src/tools/ntsetup/checkdisplay /o/media/disk.raw rad4 rad4disp ;; esac
   [ $check != origin2000-impact-setup ] || ctr sh /src/tools/ntsetup/checkdisplay /o/media/disk.raw mgras
@@ -1467,7 +1480,7 @@ case $check in o2-setup|o2-iso-setup|o2-16-setup|o2-32-setup|o2-server-setup)
   secs=${SECS:-3000}
   if [ -n "$blank" ]; then
     # arcinst makes the system partition by key on the serial console (the stage runs it from the CD), then each Setup screen is answered by key on the display
-    prelude='expect:Configure Partitions;sleep:3;raw:\r;expect:Create System Partition;sleep:3;raw:\r;expect:Enter size in MB;sleep:2;raw:6\r;expect:Partition successfully created;sleep:2;raw:\r;expect:Partition formatted successfully;sleep:2;raw:\r;sleep:5;raw:\x1b;sleep:8;raw:\x1b'
+    prelude=$arcinst_prelude
     shots="" keys="" shotargs="--shot hardware=$out/hardware.ppm --shot partitions=$out/partitions.ppm --shot restart=$out/restart.ppm --shot detected-display=$out/detected-display.ppm --shot desktop=$out/desktop.ppm"
     proof_script=$("$here/bootcheck" answers "$here/checks/$toml.toml" "$out" ppm)
   else
