@@ -924,6 +924,7 @@ iso_family() {
 iso_displays() {
   case $(iso_family "$1") in
   ip22) echo newport gr2 mgras ;;
+  ip32) echo crime ;;
   ip27) echo rad4:rad4disp mgras kona ;;
   ip30) echo mgras odsy ;;
   ip35) echo odsy kona ;;
@@ -941,6 +942,10 @@ iso_media() {
   [ $1 != o2-iso-setup ] || { mkdir -p "$out/bootfiles" && command cp "$flash" "$out/bootfiles/prom.bin" && boot=$out/bootfiles || return 1; }
   "$WORK/ctr-$check/sgimkiso-target/release/sgimkiso" --machine "$(iso_family "$1")" --nt-iso "$(setup_cd $1)" --drivers "$BUILD" -o "$out/media/setup.iso" "${extra[@]}" \
     --manifest "$out/media/oem/manifest.toml" --force --boot-files "$boot"
+  # the CD's edits, read back with other people's code (isoinfo, cabextract, libhivex)
+  local nt=$(setup_cd $1) d svc=()
+  for d in $(iso_displays "$1"); do svc+=("${d%%:*}"); done
+  ctr python3 -I /src/tools/ntsetup/checkcd "/mirror/${nt#"$NT_KITS"/}" /o/media/setup.iso "${svc[@]}"
 }
 # The lines the disk's key hashes (docs/designs/oem-driver-install.md, section 6.2); bump the recipe line when those rules change.
 setup_inputs() {
@@ -1463,7 +1468,7 @@ case $check in o2-setup|o2-iso-setup|o2-16-setup|o2-32-setup|o2-server-setup)
   if [ -n "$blank" ]; then
     # arcinst makes the system partition by key on the serial console (the stage runs it from the CD), then each Setup screen is answered by key on the display
     prelude='expect:Configure Partitions;sleep:3;raw:\r;expect:Create System Partition;sleep:3;raw:\r;expect:Enter size in MB;sleep:2;raw:6\r;expect:Partition successfully created;sleep:2;raw:\r;expect:Partition formatted successfully;sleep:2;raw:\r;sleep:5;raw:\x1b;sleep:8;raw:\x1b'
-    shots="" keys="" shotargs="--shot hardware=$out/hardware.ppm --shot partitions=$out/partitions.ppm --shot restart=$out/restart.ppm"
+    shots="" keys="" shotargs="--shot hardware=$out/hardware.ppm --shot partitions=$out/partitions.ppm --shot restart=$out/restart.ppm --shot detected-display=$out/detected-display.ppm --shot desktop=$out/desktop.ppm"
     proof_script=$("$here/bootcheck" answers "$here/checks/$toml.toml" "$out" ppm)
   else
     # the steps follow install-done at once: a fixed 560 s wait let the Logon screen saver blank the Begin Logon box (-icount shift=4 reaches it in about 300 s)
@@ -1476,13 +1481,15 @@ case $check in o2-setup|o2-iso-setup|o2-16-setup|o2-32-setup|o2-server-setup)
   [ -z "$blank" ] || export DEVARC_SCRIPT=$proof_script
   # -icount shift=4: the AT29C040A model's 150 us load window runs on QEMU's virtual clock, so a loaded host breaks the HAL's env write without icount, and
   # at shift=3 the PROM's writer starts a page 100 us after the last and loses an unchanged-tail one (the PROM's own write of Setup's variables).
-  DEVARC_PRELUDE=${blank:+$prelude} DEVARC_SHOTS=$shots DEVARC_INPUT=$keys DEVARC_STOP_AFTER=5 \
+  # a blank-disk run ends at the desktop; QEMU is asked to quit so the disk the checks read below holds what the guest wrote
+  DEVARC_QUIT=${blank:+1} DEVARC_PRELUDE=${blank:+$prelude} DEVARC_SHOTS=$shots DEVARC_INPUT=$keys DEVARC_STOP_AFTER=5 \
     DEVARC_QEMU_ARGS="-drive if=none,id=d0,file=$out/media/disk.raw,format=raw -device scsi-hd,bus=aic0.0,scsi-id=1,drive=d0 -drive if=none,id=c0,file=$out/media/setup.iso,media=cdrom,readonly=on -device scsi-cd,bus=aic0.0,scsi-id=4,drive=c0 ${BOOT_QEMU_EXTRA--icount shift=4,sleep=off}" \
     python3 "$repo/devarc/run-qemu.py" o2 "$QEMU_O2" "$flash" - "$out/serial.log" $secs
   # shellcheck disable=SC2086
   "$here/bootcheck" verify "$here/checks/$toml.toml" --log "$out/serial.log" $shotargs
   # the installed system runs the OEM display entry, not the CD's framebuf.dll
-  [ -n "$blank" ] || ctr sh /src/tools/ntsetup/checkdisplay /o/media/disk.raw crime
+  ctr sh /src/tools/ntsetup/checkdisplay /o/media/disk.raw crime || exit 1
+  [ -z "$blank" ] || ctr python3 /src/tools/ntsetup/checkinstall /o/media/disk.raw "/src/tools/bootcheck/installed/${check/-iso-/-blank-iso-}.toml" /o/media/oem/manifest.toml || exit 1
   exit ;;
 esac
 

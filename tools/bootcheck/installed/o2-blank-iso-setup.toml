@@ -1,0 +1,3 @@
+# What an attended install from the SGI CD leaves, beside the files the built manifest hashes. Setup processes $OEM$ only for an unattended install,
+# so the OpenGL driver and the Ethernet adapter the bench CD carries for o2-iso-setup are not on this disk.
+not_installed = ["crimegl", "macenet"]

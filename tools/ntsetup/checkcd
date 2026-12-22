@@ -1,0 +1,117 @@
+#!/usr/bin/env python3
+"""usage: checkcd NT.iso SGI.iso SERVICE...   Reads the SGI CD that tools/sgimkiso made from the Microsoft CD with other people's code (isoinfo, cabextract, libhivex) and fails unless:
+the SYSTEM hive template has every key and value of the Microsoft CD's, plus a service key and a Device0 for each SERVICE and nothing else, in lf or ri subkey lists only (NT 4.0 does not read lh);
+DISPLAY.INF holds the Microsoft CD's display.inf (the cabinet DISPLAY.IN_ expanded) plus a section for each SERVICE and DISPLAY.IN_ is gone; LAYOUT.INF and DOSNET.INF hold the Microsoft CD's lines plus a line for each SERVICE's driver."""
+import os
+import subprocess
+import sys
+import tempfile
+
+import hivex
+
+
+def extract(iso, path, out):
+    data = subprocess.run(["isoinfo", "-i", iso, "-x", path], check=True, capture_output=True).stdout
+    with open(out, "wb") as f:
+        f.write(data)
+    return data
+
+
+def walk(path):
+    h = hivex.Hivex(path)
+    out = {}
+
+    def rec(node, p):
+        out[p] = {h.value_key(v).lower(): (h.value_type(v)[0], h.value_value(v)[1]) for v in h.node_values(node)}
+        for c in h.node_children(node):
+            rec(c, p + "\\" + h.node_name(c).lower())
+
+    rec(h.root(), "")
+    return out
+
+
+def list_signatures(path):
+    """The signatures of the allocated cells that start with a two-letter list tag, read straight from the bins."""
+    d = open(path, "rb").read()
+    sigs = {}
+    at = 0x1000
+    while at < len(d):
+        size = int.from_bytes(d[at + 8:at + 12], "little")
+        c = at + 0x20
+        while c < at + size:
+            cs = int.from_bytes(d[c:c + 4], "little", signed=True)
+            if cs == 0:
+                break
+            if cs < 0:
+                sigs[d[c + 4:c + 6]] = sigs.get(d[c + 4:c + 6], 0) + 1
+            c += abs(cs)
+        at += size
+    return sigs
+
+
+def lines(data):
+    return data.decode("latin-1").replace("\r", "").split("\n")
+
+
+def subsequence(old, new):
+    i = 0
+    for l in new:
+        if i < len(old) and l == old[i]:
+            i += 1
+    return i == len(old)
+
+
+def main(argv):
+    if len(argv) < 4:
+        print(__doc__.split("\n\n")[0], file=sys.stderr)
+        return 2
+    nt, sgi, services = argv[1], argv[2], argv[3:]
+    bad = []
+    with tempfile.TemporaryDirectory() as w:
+        p = lambda n: os.path.join(w, n)
+        extract(nt, "/MIPS/SYSTEM", p("SYSTEM.old"))
+        extract(sgi, "/MIPS/SYSTEM", p("SYSTEM.new"))
+        old, new = walk(p("SYSTEM.old")), walk(p("SYSTEM.new"))
+        for k, vals in old.items():
+            if k not in new:
+                bad.append(f"the Microsoft hive's key {k} is gone")
+            else:
+                bad += [f"the Microsoft hive's value {v} of {k} changed" for v, x in vals.items() if new[k].get(v) != x]
+        want = {f"\\controlset001\\services\\{s}{d}" for s in services for d in ("", "\\device0")}
+        added = {k for k in new if k not in old}
+        if added != want:
+            bad.append(f"the hive gained {sorted(added)}, not {sorted(want)}")
+        for s in services:
+            svc, dev = new.get(f"\\controlset001\\services\\{s}", {}), new.get(f"\\controlset001\\services\\{s}\\device0", {})
+            if svc.get("start", (0, b""))[1] != b"\x01\x00\x00\x00" or svc.get("type", (0, b""))[1] != b"\x01\x00\x00\x00":
+                bad.append(f"service {s} is not a system-start kernel driver")
+            if not dev.get("installeddisplaydrivers", (0, b""))[1].strip(b"\0") or dev.get("vgacompatible") != (4, b"\0\0\0\0"):
+                bad.append(f"service {s} has no Device0 InstalledDisplayDrivers and VgaCompatible = 0")
+        sigs = list_signatures(p("SYSTEM.new"))
+        if sigs.get(b"lh"):
+            bad.append("the hive has lh subkey lists, which NT 4.0 does not read")
+        # DISPLAY.INF against the cabinet's display.inf
+        extract(nt, "/MIPS/DISPLAY.IN_", p("DISPLAY.IN_"))
+        subprocess.run(["cabextract", "-q", "-d", w, p("DISPLAY.IN_")], check=True)
+        disp = extract(sgi, "/MIPS/DISPLAY.INF", p("DISPLAY.INF.new"))
+        if not subsequence(lines(open(p("display.inf"), "rb").read()), lines(disp)):
+            bad.append("DISPLAY.INF does not hold the Microsoft CD's display.inf")
+        text = disp.decode("latin-1").lower()
+        bad += [f"DISPLAY.INF has no [{s}] or [{s}.services]" for s in services if f"[{s}]" not in text or f"[{s}.services]" not in text]
+        if subprocess.run(["isoinfo", "-i", sgi, "-x", "/MIPS/DISPLAY.IN_"], capture_output=True).stdout:
+            bad.append("DISPLAY.IN_ is still on the SGI CD")
+        for f in ("LAYOUT.INF", "DOSNET.INF"):
+            o, n = extract(nt, f"/MIPS/{f}", p(f + ".old")), extract(sgi, f"/MIPS/{f}", p(f + ".new"))
+            if not subsequence(lines(o), lines(n)):
+                bad.append(f"{f} does not hold the Microsoft CD's lines")
+            bad += [f"{f} has no line for {s}.sys" for s in services if f"{s}.sys".lower() not in n.decode("latin-1").lower()]
+    for b in bad:
+        print(f"checkcd: {b}", file=sys.stderr)
+    if bad:
+        return 1
+    print(f"checkcd: ok: the SGI CD is the Microsoft CD plus {', '.join(services)} (hive, DISPLAY.INF, LAYOUT.INF, DOSNET.INF), read by isoinfo, cabextract and libhivex")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))
