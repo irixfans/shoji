@@ -15,7 +15,7 @@ ipconfig /all>>%SystemDrive%\FACTS.NEW 2>&1
 echo ==== net-start>>%SystemDrive%\FACTS.NEW
 net start>>%SystemDrive%\FACTS.NEW 2>&1
 rem the registry parts, as regedit /e writes them: the hardware tree (the identifier, every processor), the build and kernel type, and every
-rem service and driver with its Start, Type and Group, and the names HALs register their resources under. regedit is a Windows program, so start /wait.
+rem service and driver with its Start, Type and Group, the names HALs register their resources under, and the video devices that started (DEVICEMAP\VIDEO: which miniport is Video0). regedit is a Windows program, so start /wait.
 echo ==== registry>>%SystemDrive%\FACTS.NEW
 start "facts" /wait regedit /e %SystemRoot%\FACTS1.REG "HKEY_LOCAL_MACHINE\HARDWARE\DESCRIPTION\System"
 if exist %SystemRoot%\FACTS1.REG type %SystemRoot%\FACTS1.REG>>%SystemDrive%\FACTS.NEW
@@ -27,6 +27,8 @@ start "facts" /wait regedit /e %SystemRoot%\FACTS4.REG "HKEY_LOCAL_MACHINE\SYSTE
 if exist %SystemRoot%\FACTS4.REG type %SystemRoot%\FACTS4.REG>>%SystemDrive%\FACTS.NEW
 start "facts" /wait regedit /e %SystemRoot%\FACTS5.REG "HKEY_LOCAL_MACHINE\HARDWARE\RESOURCEMAP\Hardware Abstraction Layer"
 if exist %SystemRoot%\FACTS5.REG type %SystemRoot%\FACTS5.REG>>%SystemDrive%\FACTS.NEW
+start "facts" /wait regedit /e %SystemRoot%\FACTS6.REG "HKEY_LOCAL_MACHINE\HARDWARE\DEVICEMAP\VIDEO"
+if exist %SystemRoot%\FACTS6.REG type %SystemRoot%\FACTS6.REG>>%SystemDrive%\FACTS.NEW
 del %SystemRoot%\FACTS?.REG
 echo ==== end>>%SystemDrive%\FACTS.NEW
 ren %SystemDrive%\FACTS.NEW FACTS.TXT

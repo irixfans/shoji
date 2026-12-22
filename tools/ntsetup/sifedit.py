@@ -137,7 +137,9 @@ def driver_lines(drivers, sif_text=None):
     add = {}
 
     def put(sec, line):
-        add.setdefault(sec, []).append(line)
+        # two computers of a family that share one HAL file name it once
+        if line not in add.setdefault(sec, []):
+            add[sec].append(line)
 
     for d in drivers:
         if "text" not in d.get("routes", []):
@@ -152,6 +154,10 @@ def driver_lines(drivers, sif_text=None):
             continue
         if cls == "scsi":
             put("Map.SCSI", f"{n} = *{d['identifier']}")
+            if d.get("sys"):
+                put("SCSI.Load", f"{n} = {n}.sys,4")
+                put("SCSI", f'{n} = "{d["description"]}"')
+                put("SourceDisksFiles.mips", f"{n}.sys = 1,,,,,,_x,4,1")
             continue
         if d.get("stock"):
             put("Map.Keyboard", f"{n} = {quote(d['identifier'])}")

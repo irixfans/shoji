@@ -1,81 +1,114 @@
 #!/usr/bin/env -S uv run --script
 # /// script
 # requires-python = ">=3.11"
-# dependencies = ["unicorn", "pyelftools", "rabbitizer"]
+# dependencies = ["unicorn==2.1.4", "pyelftools", "rabbitizer"]
 # ///
 """Per-routine scenario generation for the PROM differential checks. See README.md.
 
-  scengen routines [--from-spike]      write the routine list (the ones the spike lifter takes) to routines-ip32fw.txt
-  scengen gen [--only ADDR..] [--angr SECONDS] [-j N]   generate scenario files into data/
-  scengen report                       replay every committed file on SGI's bytes: coverage and what needs manual work
-  scengen check ELF_BE ELF_LE          run a lifted build (see lifted.py) against the committed scenarios, both byte orders
-  scengen control WORK                 build the spike lifter's output for the routines, unchanged and with one deliberate change each, and run both
+  scengen describe IMAGE..                  write images/IMAGE.json from chips' generated files and the image
+  scengen routines IMAGE MANIFEST           write routines-IMAGE.txt: the routines tools/recomp lifted (its manifest.json)
+  scengen gen IMAGE [--only ADDR..] [--index]   generate scenario files into out/IMAGE; --index also rewrites the committed index
+  scengen verify IMAGE                      regenerate every scenario and compare with the committed index
+  scengen expand IMAGE                      make out/IMAGE from the committed seeds, checking it against the index
+  scengen report IMAGE                      replay the files on SGI's bytes: coverage and classification
+  scengen check IMAGE ELF_BE ELF_LE         run a lifted build (tools/recomp --no-dispatch --compile) against the scenarios, both byte orders
+  scengen control IMAGE RECOMP_OUT WORK       build recomp's output unchanged and with one change per routine, and run both
 
-Inputs are not in the repository: TESTBENCH names the test bench (the unpacked stock O2 4.18 image) and CHIPS_DIR a
-checkout of `chips` (the routine map).
+IMAGE is o2, indy, ip27 or ip35. Inputs are not in the repository: TESTBENCH names the test bench (the user's own images) and
+CHIPS_DIR a checkout of `chips` (for `describe`).
 """
 import argparse
+import json
 import os
+import shutil
 import sys
+import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
 import gen  # noqa: E402
-import report  # noqa: E402
-
-DATA = os.path.join(HERE, "data")
-ROUTINES = os.path.join(HERE, "routines-ip32fw.txt")
+import image as imagemod  # noqa: E402
+import store  # noqa: E402
 
 
-def read_routines(path=ROUTINES):
-    out = []
-    for line in open(path):
-        if line.strip() and not line.startswith("#"):
-            out.append(int(line.split()[0], 16))
-    return out
+def routines_path(name):
+    return os.path.join(HERE, "routines-%s.txt" % name)
+
+
+def read_routines(name):
+    return [int(l.split()[0], 16) for l in open(routines_path(name)) if l.strip() and not l.startswith("#")]
+
+
+def out_dir(a):
+    """The directory the scenario files go under: they are written to <it>/IMAGE/."""
+    return a.out or store.OUT
+
+
+def cmd_describe(a):
+    for name in a.images:
+        d = imagemod.describe(name, a.bench, a.chips)
+        imagemod.write_description(d)
+        print("%s: %d routines at %x, %s, gp %s, %d RAM windows" % (name, len(d["functions"]), d["base"], d["abi"], d["gp"] and hex(d["gp"]), len(d["ram_windows"])))
 
 
 def cmd_routines(a):
-    import image
-    img = image.load_o2fw(a.bench, a.chips)
-    if a.from_spike:
-        spike = os.path.join(HERE, "..", "spikes", "sgi-free")
-        sys.path.insert(0, spike)
-        import restructure
-        sizes = img.sizes()
-        keep = []
-        for fn, size in sorted(sizes.items()):
-            try:
-                restructure.restructure(img.fetch, fn, size, sizes)
-                keep.append(fn)
-            except Exception:
-                pass
-    else:
-        keep = sorted(img.sizes())
-    names = img.names()
-    with open(a.out, "w") as f:
-        f.write("# routines of the O2 4.18 firmware that the spike lifter takes whole (address size name), from `scengen routines --from-spike`\n"
-                if a.from_spike else "# every routine of the O2 4.18 firmware\n")
-        for fn in keep:
-            f.write("%08x %d %s\n" % (fn, img.sizes()[fn], names.get(fn) or "-"))
-    print("%d routines -> %s" % (len(keep), a.out))
-
-
-def cmd_functions(a):
-    import image
-    funcs = image.chips_functions(a.chips)
-    image.write_functions(funcs, image.git_head(a.chips))
-    print("%d routines -> %s" % (len(funcs), image.FUNCTIONS_FILE))
+    m = json.load(open(a.manifest))
+    rows = sorted((int(r["address"], 16), r["size"], r.get("chips_name") or "-") for r in m["routines"] if r["status"] == "lifted")
+    wd = 16 if m["image"]["abi"] == "n64" else 8
+    with open(routines_path(a.image), "w") as f:
+        f.write("# routines of the %s image that tools/recomp lifts (address size name), from `scengen routines`\n" % a.image)
+        for fn, size, name in rows:
+            f.write("%0*x %d %s\n" % (wd, fn, size, name))
+    print("%d routines -> %s" % (len(rows), routines_path(a.image)))
 
 
 def cmd_gen(a):
-    routines = [int(x, 16) for x in a.only] if a.only else read_routines(a.routines)
-    kw = dict(seed=a.seed, max_execs=a.execs, patience=a.patience, symbolic=a.angr)
-    return 1 if gen.generate(routines, a.out, a.bench, a.chips, a.jobs, **kw) else 0
+    routines = [int(x, 16) for x in a.only] if a.only else read_routines(a.image)
+    p = gen.params(a.seed, a.execs, a.patience)
+    records, bad = gen.generate(routines, out_dir(a), a.image, a.bench, a.jobs, seed=a.seed, max_execs=a.execs, patience=a.patience, symbolic=a.angr)
+    if a.index:
+        img = imagemod.load(a.image, a.bench)
+        header = {"version": store.VERSION, "image": a.image, "image_sha256": img.source["sha256"], "chips": img.source["chips"], "params": p}
+        if a.only:      # only those routines' entries change; the rest of the committed index stays
+            old = store.read_index(store.index_path(a.image))
+            header, records = {k: old[k] for k in header}, store.merged(old, records)
+        store.write_index(store.index_path(a.image), header, records)
+        print("index -> %s" % store.index_path(a.image))
+    return 1 if bad else 0
+
+
+def regenerate(a, outdir):
+    index = store.read_index(store.index_path(a.image))
+    img = imagemod.load(a.image, a.bench)
+    if img.source["sha256"] != index["image_sha256"]:
+        print("warning: the image is %s, the index was made from %s" % (img.source["sha256"], index["image_sha256"]))
+    p = index["params"]
+    routines = sorted(int(x, 16) for x in index["routines"])
+    records, bad = gen.generate(routines, outdir, a.image, a.bench, a.jobs, seed=p["seed"], max_execs=p["execs"], patience=p["patience"])
+    diff = store.differences(index, records)
+    print("%d routines, %d differ from the committed index%s" % (len(routines), len(diff), "" if not diff else ":"))
+    for fn, why in diff[:20]:
+        print("  %s %s" % (fn, why))
+    return 1 if diff or bad else 0
+
+
+def cmd_verify(a):
+    if a.out:
+        return regenerate(a, a.out)
+    tmp = tempfile.mkdtemp(prefix="verify-%s-" % a.image, dir=os.makedirs(store.OUT, exist_ok=True) or store.OUT)
+    try:
+        return regenerate(a, tmp)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def cmd_expand(a):
+    return regenerate(a, out_dir(a))
 
 
 def cmd_report(a):
+    import report
     return report.main(a)
 
 
@@ -95,39 +128,56 @@ def main():
     ap.add_argument("--chips", default=os.environ.get("CHIPS_DIR"))
     ap.add_argument("-j", "--jobs", type=int, default=min(8, os.cpu_count() or 1))
     sub = ap.add_subparsers(dest="cmd", required=True)
+    p = sub.add_parser("describe")
+    p.add_argument("images", nargs="+", choices=imagemod.NAMES)
+    p.set_defaults(fn=cmd_describe)
     p = sub.add_parser("routines")
-    p.add_argument("--from-spike", action="store_true")
-    p.add_argument("--out", default=ROUTINES)
+    p.add_argument("image", choices=imagemod.NAMES)
+    p.add_argument("manifest")
     p.set_defaults(fn=cmd_routines)
-    p = sub.add_parser("functions", help="rewrite the committed routine map from a chips checkout (--chips)")
-    p.set_defaults(fn=cmd_functions)
     p = sub.add_parser("gen")
+    p.add_argument("image", choices=imagemod.NAMES)
     p.add_argument("--only", nargs="*")
-    p.add_argument("--routines", default=ROUTINES)
-    p.add_argument("--out", default=DATA)
+    p.add_argument("--out")
+    p.add_argument("--index", action="store_true", help="write the committed index (with --only, update just those routines' entries)")
     p.add_argument("--seed", type=int, default=1)
     p.add_argument("--execs", type=int, default=500)
     p.add_argument("--patience", type=int, default=250)
     p.add_argument("--angr", type=float, default=0.0, help="seconds of symbolic path search per routine (needs angr: uv run --with angr)")
     p.set_defaults(fn=cmd_gen)
+    for name, fn in (("verify", cmd_verify), ("expand", cmd_expand)):
+        p = sub.add_parser(name)
+        p.add_argument("image", choices=imagemod.NAMES)
+        p.add_argument("--out")
+        p.set_defaults(fn=fn)
     p = sub.add_parser("report")
-    p.add_argument("--data", default=DATA)
+    p.add_argument("image", choices=imagemod.NAMES)
+    p.add_argument("--data")
     p.add_argument("--json", help="also write the per-routine numbers here")
     p.set_defaults(fn=cmd_report)
     p = sub.add_parser("check")
+    p.add_argument("image", choices=imagemod.NAMES)
     p.add_argument("elf", nargs=2, metavar=("ELF_BE", "ELF_LE"))
-    p.add_argument("--data", default=DATA)
-    p.add_argument("--set", choices=("dev", "held", "both"), default="dev")
+    p.add_argument("--data")
+    p.add_argument("--set", choices=("dev", "held", "both"), default="both")
     p.add_argument("--only", nargs="*")
-    p.add_argument("--ignore-v0", action="store_true", help="do not compare the return register (a routine the lifter treats as void)")
+    p.add_argument("--ignore-v0", action="store_true", help="do not compare the return register (a routine recomp treats as void)")
+    p.add_argument("--extra", type=int, default=40, metavar="N", help="further inputs per routine, run on SGI's routine and the rebuild")
+    p.add_argument("--no-state", action="store_true", help="compare only what the scenarios record")
     p.set_defaults(fn=cmd_check)
-    p = sub.add_parser("control", help="build the lifter's output unchanged and with one deliberate change per routine, and run both")
+    p = sub.add_parser("control", help="build recomp's output unchanged and with one deliberate change per routine, and run both")
+    p.add_argument("image", choices=imagemod.NAMES)
+    p.add_argument("recomp_out", help="the directory tools/recomp wrote (recomp.py IMAGE OUT --no-dispatch)")
     p.add_argument("work", help="scratch directory for the generated crates and the builds")
-    p.add_argument("--data", default=DATA)
+    p.add_argument("--data")
     p.add_argument("--only", nargs="*")
     p.add_argument("--ignore-v0", action="store_true")
+    p.add_argument("--extra", type=int, default=40, metavar="N", help="further inputs per routine, run on SGI's routine and the rebuild")
+    p.add_argument("--triage", type=int, default=0, metavar="N", help="sort the survivors with N further inputs each")
     p.set_defaults(fn=cmd_control)
     a = ap.parse_args()
+    if getattr(a, "data", "x") is None:
+        a.data = os.path.join(out_dir(a) if hasattr(a, "out") else store.OUT, a.image)
     return a.fn(a) or 0
 
 

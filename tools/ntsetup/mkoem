@@ -154,7 +154,7 @@ def expand(d):
                 put(f"{base}/{file}", d[key], final if i == 0 else None)
     if "unattended" in routes:
         for f in d.get("files", []):
-            put(f"{OEM}{up}/{f.rpartition('/')[2].upper()}", f)
+            put(f"{OEM}{up}/{re.split('[/:]', f)[-1].upper()}", f)
     return out
 
 
@@ -204,6 +204,8 @@ def lint_driver(d, drivers_dir):
     if "unattended" in routes and not d.get("files"):
         bad.append(f"driver {n}: the unattended route makes the service with an INF, so files lists it")
     for f in d.get("files", []):
+        if f.startswith("build:"):
+            continue  # a build output: build() finds it, so lint cannot
         path = drivers_dir / f[4:] if f.startswith("drv:") else None
         if path is None or not path.is_file():
             bad.append(f"driver {n}: {f} is not a file under drivers/")

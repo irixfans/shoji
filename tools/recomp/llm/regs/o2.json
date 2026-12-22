@@ -1,0 +1,22 @@
+{
+ "comment": "O2 device blocks at the bases shoji's own crime and mace crates use; names are ours.",
+ "ranges": [
+  {"start": "0x14000000", "size": "0x4000", "name": "CRIME"},
+  {"start": "0x14000000", "size": "8", "name": "CRIME_ID"},
+  {"start": "0x14000008", "size": "8", "name": "CRIME_CONTROL"},
+  {"start": "0x14000010", "size": "8", "name": "CRIME_INT_STATUS"},
+  {"start": "0x14000018", "size": "8", "name": "CRIME_INT_MASK"},
+  {"start": "0x14000038", "size": "8", "name": "CRIME_TIMER"},
+  {"start": "0x1f080000", "size": "0x10000", "name": "MACE_PCI"},
+  {"start": "0x1f280000", "size": "0x10000", "name": "MACE_ETHERNET"},
+  {"start": "0x1f300000", "size": "0x10000", "name": "MACE_AUDIO"},
+  {"start": "0x1f310000", "size": "0x10000", "name": "MACE_ISA_CONTROL"},
+  {"start": "0x1f310008", "size": "8", "name": "MACE_ISA_MISC"},
+  {"start": "0x1f310010", "size": "8", "name": "MACE_ISA_INT_STATUS"},
+  {"start": "0x1f310018", "size": "8", "name": "MACE_ISA_INT_MASK"},
+  {"start": "0x1f320000", "size": "0x10000", "name": "MACE_PS2"},
+  {"start": "0x1f390000", "size": "0x8000", "name": "MACE_UART1"},
+  {"start": "0x1f398000", "size": "0x8000", "name": "MACE_UART2"},
+  {"start": "0x1f3a0000", "size": "0x10000", "name": "MACE_RTC"}
+ ]
+}

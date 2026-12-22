@@ -399,6 +399,11 @@ class Drivers(Tree):
         self.assertIn("driver ioc3kbd: drv:ioc3kbd/gone.inf is not a file under drivers/", bad)
         self.assertIn("driver ioc3kbd is listed twice", bad)
 
+    def test_lint_takes_a_built_file_in_the_files_list_as_it_is_not_there_yet(self):
+        d = self.src(self.DRIVER.replace('["text"]', '["text", "unattended"]\nfiles = ["drv:ioc3kbd/oemsetup.inf", "build:ioc3kbd.sys"]'))
+        (self.drv / "ioc3kbd" / "oemsetup.inf").write_text("[Svc]\nAddService = ioc3kbd\nioc3kbd.sys\n")
+        self.assertEqual(self.lint(d), [])
+
     def test_build_dir_finds_a_name_and_an_explicit_path_wins(self):
         bd = self.t / "bd"
         for sub in ("drivers", "hals", "tests"):

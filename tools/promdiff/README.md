@@ -111,7 +111,7 @@ a harness error; `eret` ends the run with all 32 registers logged. Timing is not
 ## Generated scenarios (ip32fw)
 
 `run.py --machine ip32fw PAYLOAD BUILD --generated [DIR] [--held-out]` runs the scenarios [tools/scengen](../scengen/README.md)
-wrote for every routine of the firmware segment, in place of the hand-written ones: the development set, or with `--held-out` the
+wrote for every routine (`tools/scengen/scengen expand o2` regenerates them from the committed seeds first; DIR names another set) of the firmware segment, in place of the hand-written ones: the development set, or with `--held-out` the
 held-out set, which is for the final accept only. `generated.py` turns each into a `Scenario` (arguments, the arena and firmware
 bytes the routine read, device words in read order, each callee's returns) and promdiff then runs SGI's routine and the rebuild
 itself. A routine the rebuild keeps as SGI's bytes compares equal to itself, so only rebuilt routines say anything. `test_generated.py`

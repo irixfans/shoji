@@ -1,0 +1,112 @@
+diff --git a/qemu/target/mips/cp0_timer.c b/qemu/target/mips/cp0_timer.c
+index 223e070..7680b70 100644
+--- a/qemu/target/mips/cp0_timer.c
++++ b/qemu/target/mips/cp0_timer.c
+@@ -32,8 +32,8 @@
+ /* XXX: do not use a global */
+ uint32_t cpu_mips_get_random(CPUMIPSState *env)
+ {
+-    static uint32_t seed = 1;
+-    static uint32_t prev_idx = 0;
++    uint32_t seed = env->rnd_seed;
++    uint32_t prev_idx = env->rnd_prev;
+     uint32_t idx;
+     uint32_t nb_rand_tlb = env->tlb->nb_tlb - env->CP0_Wired;
+ 
+@@ -50,7 +50,8 @@ uint32_t cpu_mips_get_random(CPUMIPSState *env)
+         seed = 1103515245 * seed + 12345;
+         idx = (seed >> 16) % nb_rand_tlb + env->CP0_Wired;
+     } while (idx == prev_idx);
+-    prev_idx = idx;
++    env->rnd_seed = seed;
++    env->rnd_prev = idx;
+     return idx;
+ }
+ 
+diff --git a/qemu/target/mips/cpu.h b/qemu/target/mips/cpu.h
+index 95f6bf5..d22150e 100644
+--- a/qemu/target/mips/cpu.h
++++ b/qemu/target/mips/cpu.h
+@@ -530,7 +530,7 @@ struct CPUMIPSState {
+     uint32_t SEGBITS;
+     uint32_t PABITS;
+ #if defined(TARGET_MIPS64)
+-# define PABITS_BASE 36
++# define PABITS_BASE 59
+ #else
+ # define PABITS_BASE 32
+ #endif
+@@ -828,6 +828,8 @@ struct CPUMIPSState {
+ /*
+  * CP0 Register 16
+  */
++    uint64_t CP0_ext[32][8];
++    uint32_t rnd_seed, rnd_prev;      /* the Random register's generator, per core and not per process */
+     int32_t CP0_Config0;
+ #define CP0C0_M    31
+ #define CP0C0_K23  28    /* 30..28 */
+diff --git a/qemu/target/mips/translate.c b/qemu/target/mips/translate.c
+index 3fab57b..8c0d2ed 100644
+--- a/qemu/target/mips/translate.c
++++ b/qemu/target/mips/translate.c
+@@ -6969,11 +6969,23 @@ static inline void gen_mfc0_unimplemented(DisasContext *ctx, TCGv arg)
+     }
+ }
+ 
++/* Coprocessor 0 registers the R10000 family has and these cores lack: a latch that reads back what was written. */
++static inline bool cp0_ext(int reg, int sel)
++{
++    return reg == 7 || (reg == 4 && sel == 2) || (reg == 12 && sel == 1) || (reg == 25 && sel != 0) || (reg == 31 && sel == 7);
++}
++
+ static void gen_mfc0(DisasContext *ctx, TCGv arg, int reg, int sel)
+ {
+     TCGContext *tcg_ctx = ctx->uc->tcg_ctx;
+     //const char *register_name = "invalid";
+ 
++    if (cp0_ext(reg, sel)) {
++        tcg_gen_ld_tl(tcg_ctx, arg, tcg_ctx->cpu_env, offsetof(CPUMIPSState, CP0_ext[reg][sel]));
++        tcg_gen_ext32s_tl(tcg_ctx, arg, arg);
++        return;
++    }
++
+     if (sel != 0) {
+         check_insn(ctx, ISA_MIPS32);
+     }
+@@ -7742,6 +7754,11 @@ static void gen_mtc0(DisasContext *ctx, TCGv arg, int reg, int sel)
+     TCGContext *tcg_ctx = ctx->uc->tcg_ctx;
+     //const char *register_name = "invalid";
+ 
++    if (cp0_ext(reg, sel)) {
++        tcg_gen_st_tl(tcg_ctx, arg, tcg_ctx->cpu_env, offsetof(CPUMIPSState, CP0_ext[reg][sel]));
++        return;
++    }
++
+     if (sel != 0) {
+         check_insn(ctx, ISA_MIPS32);
+     }
+@@ -8507,6 +8524,12 @@ static void gen_dmfc0(DisasContext *ctx, TCGv arg, int reg, int sel)
+     TCGContext *tcg_ctx = ctx->uc->tcg_ctx;
+     //const char *register_name = "invalid";
+ 
++    if (cp0_ext(reg, sel)) {
++        tcg_gen_ld_tl(tcg_ctx, arg, tcg_ctx->cpu_env, offsetof(CPUMIPSState, CP0_ext[reg][sel]));
++        
++        return;
++    }
++
+     if (sel != 0) {
+         check_insn(ctx, ISA_MIPS64);
+     }
+@@ -9233,6 +9256,11 @@ static void gen_dmtc0(DisasContext *ctx, TCGv arg, int reg, int sel)
+     TCGContext *tcg_ctx = ctx->uc->tcg_ctx;
+     //const char *register_name = "invalid";
+ 
++    if (cp0_ext(reg, sel)) {
++        tcg_gen_st_tl(tcg_ctx, arg, tcg_ctx->cpu_env, offsetof(CPUMIPSState, CP0_ext[reg][sel]));
++        return;
++    }
++
+     if (sel != 0) {
+         check_insn(ctx, ISA_MIPS64);
+     }

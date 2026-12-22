@@ -2,7 +2,7 @@
 """usage: checkinstall DISK.raw MANIFEST.toml...   Reads a disk NT Setup made (host side, a stopped guest) and fails unless it holds what the manifest
 says Setup installed: each file by SHA-256, each service's Start, Type and Group, CSDVersion, named registry values, and that the listed leftovers
 (the local source) are gone. Needs mtools and hivexsh. The manifest is TOML: `csdversion`, and arrays of tables `file` (drive, path, sha256),
-`service` (name, start, type, group), `value` (hive, key, name, expect) and `absent` (drive, path). Several manifests are merged: tools/ntsetup/mkoem's
+`service` (name, start, type, group), `value` (hive, key, name, expect) and `absent` (drive, path), and `not_installed`, driver names (no extension) that the machine's hardware does not need: their files must be absent and their services unconfigured (Setup leaves a bare key with a Group for a keyboard class driver). Several manifests are merged: tools/ntsetup/mkoem's
 built manifest adds each file's hash and, for a `file` with `installed` paths, one assertion for each. A disk tools/ntsetup/devrefresh edited (UNRECORDED in its name, or
 `recorded = false` in the provenance.toml beside it) is refused, because what it holds is no Setup result."""
 import hashlib
@@ -49,15 +49,21 @@ def merge(manifests):
 def check(manifest, read, exists, hive):
     """[(ok, text)] for every assertion in MANIFEST. read(drive, path) gives bytes or None, exists(drive, path) a bool, hive(name, key) a {value: text} dict."""
     out = []
+    skipped = {n.lower() for n in manifest.get("not_installed", [])}
     for f in manifest.get("file", []):
         data = read(f["drive"], f["path"])
-        if data is None:
+        if f["path"].rsplit("/", 1)[-1].rsplit(".", 1)[0].lower() in skipped:
+            out.append((data is None, f"{f['drive']}:{f['path']} " + ("is not installed here" if data is None else "is installed, and this machine does not need it")))
+        elif data is None:
             out.append((False, f"{f['drive']}:{f['path']} is absent"))
         else:
             got = hashlib.sha256(data).hexdigest()
             out.append((got == f["sha256"], f"{f['drive']}:{f['path']} sha256 {got[:12]}" + ("" if got == f["sha256"] else f", the manifest has {f['sha256'][:12]}")))
     for s in manifest.get("service", []):
         v = hive("system", f"\\ControlSet001\\Services\\{s['name']}")
+        if s["name"].lower() in skipped:
+            out.append(("Start" not in v, f"service {s['name']} " + ("is not configured here" if "Start" not in v else "is configured, and this machine does not need it")))
+            continue
         for field, want in (("Start", s.get("start")), ("Type", s.get("type"))):
             if want is not None:
                 out.append((dword(v.get(field)) == want, f"service {s['name']} {field} = {v.get(field)}, wanted {want}"))

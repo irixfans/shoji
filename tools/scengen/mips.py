@@ -1,6 +1,7 @@
 """A small MIPS III/IV decoder: what the generator needs to know about an instruction without running it.
 
-Only the O32 integer subset the firmware uses is named; anything else decodes as `other`.
+Only the integer subset the firmware uses is named; anything else decodes as `bad`. Addresses are 32 bits on an o32 image and 64 on an
+n64 one: a branch or jump target keeps the width of the address it is taken from.
 """
 import dataclasses
 
@@ -24,6 +25,7 @@ LOADS = {"lb": 1, "lbu": 1, "lh": 2, "lhu": 2, "lw": 4, "lwu": 4, "ld": 8, "ll":
 STORES = {"sb": 1, "sh": 2, "sw": 4, "sd": 8, "swl": 4, "swr": 4, "sdl": 8, "sdr": 8, "sc": 4, "scd": 8, "swc1": 4, "sdc1": 8}
 DELAYED = CONDITIONAL | {"j", "jal", "jr", "jalr"}
 M32 = 0xFFFFFFFF
+M64 = 0xFFFFFFFFFFFFFFFF
 
 
 def sx(v, bits):
@@ -82,11 +84,11 @@ class Insn:
 
     @property
     def btarget(self):
-        return (self.addr + 4 + (self.imm << 2)) & M32
+        return (self.addr + 4 + (self.imm << 2)) & (M32 if self.addr <= M32 else M64)
 
     @property
     def jtarget(self):
-        return (self.addr & 0xF0000000) | ((self.w & 0x3FFFFFF) << 2)
+        return (self.addr & ~0x0FFFFFFF & (M32 if self.addr <= M32 else M64)) | ((self.w & 0x3FFFFFF) << 2)
 
     def reads_writes(self):
         """(registers read, registers written) by encoding class; enough for argument liveness and v0 tracking."""
@@ -117,6 +119,8 @@ class Insn:
             r, w = ({rs, rt} if n in ("lwl", "lwr", "ldl", "ldr") else {rs}), {rt}
         elif n in STORES or n in ("lwc1", "ldc1", "cache", "pref"):
             r, w = ({rs, rt} if n not in ("lwc1", "ldc1", "cache", "pref", "swc1", "sdc1") else {rs}), ({rt} if n in ("sc", "scd") else set())
+        elif n == "cop1":     # the rs field is the sub-operation: only the move-to/from forms touch a general register (rt)
+            r, w = ({rt}, set()) if rs in (4, 5, 6) else (set(), {rt}) if rs in (0, 1, 2) else (set(), set())
         elif n in ("mfc0", "dmfc0"):
             r, w = set(), {rt}
         elif n in ("mtc0", "dmtc0"):
@@ -197,12 +201,12 @@ def build_cfg(fetch, start, size):
     return Cfg(start, size, ins, sorted(x for x in leaders if start <= x < end), sorted(branches), calls, sorted(indirect))
 
 
-def arity(fetch, start, size):
-    """Argument registers a0..a3 the routine reads before it writes them (as a count from a0): the callee's own view of its arguments."""
+def arity(fetch, start, size, nargs=4):
+    """Argument registers (a0..a3, or a0..a7 on n64) the routine reads before it writes them, as a count from a0: the callee's own view of its arguments."""
     end = start + size
     ins = decode_range(fetch, start, size)
     use, kill, nxt = {}, {}, {}
-    clobber = {2, 3, 4, 5, 6, 7} | set(range(8, 16)) | {24, 25}
+    clobber = set(range(2, 16)) | {24, 25}
     for a, i in ins.items():
         u, d = i.reads_writes()
         if i.name in ("jal", "jalr"):
@@ -238,66 +242,69 @@ def arity(fetch, start, size):
             if new != live[a]:
                 live[a] = new
                 changed = True
-    used = live[start] & {4, 5, 6, 7}
+    used = live[start] & set(range(4, 4 + nargs))
     return max((r - 3 for r in used), default=0), used
 
 
-def constants(cfg):
-    """Immediates the routine compares and masks with, and the 32-bit constants it builds with lui: the values worth trying for its arguments."""
+def constants(cfg, wide=False):
+    """Immediates the routine compares and masks with, and the constants it builds with lui: the values worth trying for its arguments.
+    On an n64 image they are sign-extended to 64 bits, as the registers hold them."""
     out = set()
     ins = cfg.insns
+    m = M64 if wide else M32
     for a, i in ins.items():
         n = i.name
-        if n in ("slti", "sltiu", "addiu", "addi", "daddiu"):
-            out.update({i.imm & M32, (-i.imm) & M32, (i.imm + 1) & M32, (i.imm - 1) & M32})
+        if n in ("slti", "sltiu", "addiu", "addi") or (wide and n in ("daddiu", "daddi")):
+            out.update({i.imm & m, (-i.imm) & m, (i.imm + 1) & m, (i.imm - 1) & m})
         elif n in ("andi", "ori", "xori"):
             out.add(i.uimm)
             if n == "andi":
-                out.update({i.uimm & -i.uimm, (i.uimm + 1) & M32})
+                out.update({i.uimm & -i.uimm, (i.uimm + 1) & m})
         elif n == "lui":
-            hi = i.uimm << 16
+            hi = sx(i.uimm << 16, 32) & m
             out.add(hi)
             nxt = ins.get(a + 4)
-            if nxt is not None and nxt.name in ("ori", "addiu") and nxt.rs == i.rt:
-                v = (hi | nxt.uimm) if nxt.name == "ori" else (hi + nxt.imm) & M32
-                out.update({v, (v + 1) & M32, (v - 1) & M32})
+            if nxt is not None and (nxt.name in ("ori", "addiu") or (wide and nxt.name == "daddiu")) and nxt.rs == i.rt:
+                v = (hi | nxt.uimm) if nxt.name == "ori" else (hi + nxt.imm) & m
+                out.update({v, (v + 1) & m, (v - 1) & m})
         elif n in ("sll", "srl", "sra"):
             out.add(1 << (i.w >> 6 & 31) if n == "sll" else 1 << (31 - (i.w >> 6 & 31)))
-    return sorted(x & M32 for x in out)
+    return sorted(x & m for x in out)
 
 
-def global_refs(cfg, ok):
+def global_refs(cfg, ok, wide=False):
     """[(address, bytes, is_store)] of the fixed addresses the routine loads or stores through a constant it builds (lui, then addiu or ori) for which
-    `ok(address)` holds: its globals and the low-memory words it reads."""
+    `ok(address)` holds: its globals and the low-memory words it reads. On an n64 image the constant is the sign-extended 32-bit value."""
     out = set()
     ins = cfg.insns
+    m = M64 if wide else M32
     for a, i in ins.items():
         if i.name != "lui":
             continue
-        r, val = i.rt, (i.uimm << 16) & M32
+        r, val = i.rt, sx(i.uimm << 16, 32) & m
         for k in range(1, 9):
             j = ins.get(a + 4 * k)
             if j is None:
                 break
             acc = j.mem_access()
             if acc and j.rs == r:
-                ea = (val + j.imm) & M32
+                ea = (val + j.imm) & m
                 if ok(ea):
                     out.add((ea, acc[0], acc[1]))
-            if j.rs == r and j.rt == r and j.name in ("addiu", "ori", "addi"):
-                val = (val + j.imm) & M32 if j.name != "ori" else val | j.uimm
+            if j.rs == r and j.rt == r and (j.name in ("addiu", "ori", "addi") or (wide and j.name == "daddiu")):
+                val = (val + j.imm) & m if j.name != "ori" else val | j.uimm
                 continue
             if r in j.reads_writes()[1] or j.delayed:
                 break
     return sorted(out)
 
 
-def pointer_args(cfg):
-    """Argument positions (0 to 3) the routine uses as the base of a load or store before it overwrites that register, in address order."""
+def pointer_args(cfg, nargs=4):
+    """Argument positions (0 to 3, or 0 to 7 on n64) the routine uses as the base of a load or store before it overwrites that register."""
     written, out = set(), set()
     for a in sorted(cfg.insns):
         i = cfg.insns[a]
-        if i.mem_access() and 4 <= i.rs <= 7 and i.rs not in written:
+        if i.mem_access() and 4 <= i.rs < 4 + nargs and i.rs not in written:
             out.add(i.rs - 4)
-        written |= {r for r in i.reads_writes()[1] if 4 <= r <= 7}
+        written |= {r for r in i.reads_writes()[1] if 4 <= r < 4 + nargs}
     return out

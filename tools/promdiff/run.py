@@ -45,7 +45,7 @@ def main(argv):
     ap.add_argument("--report", action="store_true", help="also print, per rebuilt function, how many of its changed immediates some scenario noticed")
     ap.add_argument("--free", action="store_true", help="ELF is a free link (build.sh --layout free): run the scenarios on freelink.py's image of it, with our code where the link put it")
     ap.add_argument("--known", help="FILE of scenario names (one per line, # comments) that still diverge: they report as known and do not fail the run, and one that no longer diverges fails it, so the list only shrinks")
-    ap.add_argument("--generated", nargs="?", const="", metavar="DIR", help="ip32fw: run tools/scengen's generated scenarios (its committed data, or DIR) in place of the hand-written ones, "
+    ap.add_argument("--generated", nargs="?", const="", metavar="DIR", help="ip32fw: run tools/scengen's generated scenarios (`scengen expand o2` writes them, or DIR of scenario files) in place of the hand-written ones, "
                     "for every routine of the firmware; SGI's side only is meaningful for a routine the rebuild keeps as SGI's bytes")
     ap.add_argument("--held-out", action="store_true", help="with --generated: the held-out set, which is for the final accept only, instead of the development set")
     ap.add_argument("--cover", action="store_true", help="also list the instructions of each function that no scenario's stock run reaches")

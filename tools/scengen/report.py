@@ -1,4 +1,4 @@
-"""Replay the committed scenario files on SGI's bytes and report what they cover and what still needs a person."""
+"""Replay the scenario files on SGI's bytes and report what they cover and what still needs a person."""
 import collections
 import glob
 import json
@@ -34,11 +34,11 @@ def classify(r):
 
 
 def main(a):
-    paths = sorted(glob.glob(os.path.join(a.data, "*", "*.json")))
+    paths = sorted(glob.glob(os.path.join(a.data, "*.json")))
     if not paths:
         print("no scenario files under", a.data)
         return 1
-    rows = gen.replay(paths, a.bench, a.chips, a.jobs)
+    rows = gen.replay(paths, a.image, a.bench, a.jobs)
     print("%d routines, %d development and %d held-out scenarios" % (len(rows), sum(r["dev"]["n"] for r in rows), sum(r["held"]["n"] for r in rows)))
     bad = [(r["fn"], s, r[s]["bad"]) for r in rows for s in ("dev", "held") if r[s]["bad"]]
     print("replay on SGI's bytes: %d scenarios differ from their recorded outcome%s" % (sum(len(b) for *_, b in bad), "" if not bad else " (not deterministic)"))

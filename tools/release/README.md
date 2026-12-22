@@ -1,7 +1,7 @@
 # Release assets
 
 `tools/release/release build` makes the files of a preview release from one shoji commit:
-one OEM driver set per machine, the chain loader, the Indy firmware parts, a source tarball
+one OEM driver set per IP family, the chain loader, the Indy firmware parts, a source tarball
 and `SHA256SUMS`. It never reads a Microsoft or SGI file. A user adds their own NT 4.0 CD
 and their own SGI PROM image afterwards (see [the release guide](../../docs/release/README.md)).
 
@@ -21,7 +21,7 @@ directories on a later run.
 
 | File | Holds |
 |---|---|
-| `shoji-V-oem-MACHINE.tar.gz` | for each variant of the machine: `cd/` (laid over the root of the user's CD), `oem-disk/` (the driver disk with `txtsetup.oem`, the tag file, the HAL and the drivers) and `manifest.toml` with SHA-256 sums. Built by `tools/ntsetup/mkoem` from the answer set named in `release.toml` |
+| `shoji-V-oem-FAMILY.tar.gz` | `FAMILY` is `ip22`, `ip27`, `ip32` or `ip35`; for each variant of the family (one: `default`, the family's answer set `ipNN/family`): `cd/` (laid over the root of the user's CD), `oem-disk/` (the driver disk with `txtsetup.oem`, the tag file, the HAL and the drivers) and `manifest.toml` with SHA-256 sums. Built by `tools/ntsetup/mkoem` from the answer set named in `release.toml` |
 | `shoji-V-chainload.tar.gz` | the Origin 200/2000 and IP35 shims and layers, volume-header boot disks made with `tools/vhdisk`, and `vhdisk` itself |
 | `shoji-V-indy-firmware.tar.gz` | the Indy's little-endian PROM parts and `ip22dual.py`, which joins them with the user's own PROM image |
 | `shoji-V-source.tar.gz` | `git archive` of the commit |
@@ -46,10 +46,10 @@ tree.
 `build` also counts source files that embed SGI instruction sequences and prints a warning.
 It does not refuse them. `[source].exclude` in `release.toml` drops paths from the source tarball.
 
-## Adding a machine or variant
+## Adding a family
 
-Add a `[[machine]]` entry (with its answer-set directory, HAL and the check that makes the
-disk) or a variant in `release.toml`. `test_release.py` lints every answer set with `mkoem` and
+Add a `[[family]]` entry (with its answer-set directory, HAL and the Setup checks of its machines)
+in `release.toml`. `test_release.py` lints every answer set with `mkoem` and
 checks that `stage-build` makes the HAL and every driver the set names.
 
 ```

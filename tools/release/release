@@ -5,7 +5,7 @@
 
 Builds the preview release's assets from a shoji commit into DIR and writes SHA256SUMS beside them:
 
-  shoji-V-oem-MACHINE.tar.gz   one OEM driver set per machine: for each variant, `cd/` (laid over the user's NT CD root), `oem-disk/` (the
+  shoji-V-oem-FAMILY.tar.gz    one OEM driver set per IP family: for each variant, `cd/` (laid over the user's NT CD root), `oem-disk/` (the
                                driver disk: txtsetup.oem, tag file, HAL and drivers) and `manifest.toml`, made by tools/ntsetup/mkoem
   shoji-V-chainload.tar.gz     the Origin and IP35 shims, layers and ready volume-header boot disks, with tools/vhdisk
   shoji-V-indy-firmware.tar.gz the Indy's little-endian PROM parts and the packer that joins them with the user's own PROM image
@@ -171,10 +171,10 @@ def notices(cfg, repo, out):
     put(out, "NOTICES/ACKNOWLEDGEMENTS.txt", b"This product includes software developed by Bill Paul.\n")
 
 
-def oem_set(repo, machine, build_dir, out, mkoem):
-    """OUT/VARIANT/{cd,oem-disk,manifest.toml} for each variant of MACHINE."""
-    readme = [f"{machine['title']}: OEM driver set for Windows NT 4.0 for MIPS", ""]
-    for v in machine["variant"]:
+def oem_set(repo, family, build_dir, out, mkoem):
+    """OUT/VARIANT/{cd,oem-disk,manifest.toml} for each variant of the family."""
+    readme = [f"{family['title']}: OEM driver set for Windows NT 4.0 for MIPS", ""]
+    for v in family["variant"]:
         hal = pathlib.Path(build_dir) / "hals" / f"{v['hal']}.dll"
         if not hal.is_file():
             raise SystemExit(f"release: {hal} is missing; tools/bootcheck/stage-build makes it")
@@ -187,8 +187,8 @@ def oem_set(repo, machine, build_dir, out, mkoem):
         listed = {f["dest"].upper() for f in tomllib.loads((dest / "manifest.toml").read_text()).get("file", [])}
         held = {str(p.relative_to(dest / "cd")).upper() for p in (dest / "cd").rglob("*") if p.is_file()}
         if held - listed:
-            raise Refused([f"{machine['id']}/{v['name']}: {sorted(held - listed)} are in cd/ and not in its manifest"])
-        readme.append(f"{v['name']}: answer set {v['src']}, Setup check {v['check']}")
+            raise Refused([f"{family['id']}/{v['name']}: {sorted(held - listed)} are in cd/ and not in its manifest"])
+        readme.append(f"{v['name']}: answer set {v['src']}, Setup checks {', '.join(family['checks'])}")
     readme += ["", "Each variant: cd/ goes over the root of your own NT 4.0 MIPS CD, oem-disk/ is the driver disk (txtsetup.oem and the files it",
                "names), manifest.toml lists every file with its SHA-256. Microsoft's files are never replaced; TXTSETUP.SIF is extended",
                "from the manifest's [[driver]] tables.", ""]
@@ -244,9 +244,10 @@ def indy_firmware(cfg, repo, fw, out):
     put(out, "README.txt", (
         "The Indy's little-endian PROM, as parts. The one-image flash holds SGI's PROM as well, so it is made from your own 512 KiB\n"
         "IP24 5.3 Rev B10 image, which this archive does not hold:\n\n"
-        "  python3 -I tools/pack/ip22dual.py image YOUR_IMAGE parts/ip24prom-le.elf parts/layer-ip22.bin parts/ip24unpack.elf parts/ip24hook.elf flash.bin\n"
-        "  python3 -I tools/pack/ip22dual.py check flash.bin YOUR_IMAGE parts/ip24prom-le.elf parts/layer-ip22.bin parts/ip24unpack.elf parts/ip24hook.elf\n\n"
-        "Load flash.bin as the Indy's PROM in iris. Nothing here has run on a real Indy.\n").encode())
+        "  python3 -I tools/pack/ip22dual.py image YOUR_IMAGE parts/ip24prom-le.elf parts/layer-ip22.bin parts/ip24unpack.elf flash.bin\n"
+        "  python3 -I tools/pack/ip22dual.py check flash.bin YOUR_IMAGE parts/ip24prom-le.elf parts/layer-ip22.bin parts/ip24unpack.elf\n\n"
+        "Load flash.bin as the Indy's PROM in iris. parts/ip24nt.elf is the boot program the environment names when os_type is nt (OSLoader nt):\n"
+        "put it in the volume header of the disk SystemPartition names, as nt. Nothing here has run on a real Indy.\n").encode())
 
 
 def sgi_asm_files(root):
@@ -299,7 +300,7 @@ def write_sums(out, names):
 
 
 def asset_names(cfg, version):
-    oem = {f"shoji-{version}-oem-{m['id']}.tar.gz": m for m in cfg["machine"]}
+    oem = {f"shoji-{version}-oem-{m['id']}.tar.gz": m for m in cfg["family"]}
     return oem, [f"shoji-{version}-{k}.tar.gz" for k in ("chainload", "indy-firmware", "source")]
 
 

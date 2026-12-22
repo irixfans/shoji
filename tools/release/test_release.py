@@ -102,13 +102,13 @@ class Refusal(unittest.TestCase):
         """Every destination of every shipped OEM set, and every firmware file, is allowed."""
         cfg = release.load_config()
         names = set()
-        for m in cfg["machine"]:
+        for m in cfg["family"]:
             for v in m["variant"]:
                 manifest = tomllib.loads((REPO / v["src"] / "manifest.toml").read_text())
                 names |= {f["dest"].rsplit("/", 1)[-1] for f in manifest.get("file", [])}
                 for d in manifest.get("driver", []):
                     names |= {f"{d['name']}.sys", f"{d['name']}.dll"}
-        names |= {"shim.elf", "layer-ip22.bin", "ip24prom-le.elf", "ip24unpack.elf", "ip24hook.elf", "ip22dual.py", "vhdisk", "functions.txt", "early.txt"}
+        names |= {"shim.elf", "layer-ip22.bin", "ip24prom-le.elf", "ip24unpack.elf", "ip24nt.elf", "ip22dual.py", "vhdisk", "functions.txt", "early.txt"}
         for n in sorted(names):
             if n.startswith(("build:", "drv:")):
                 continue
@@ -127,12 +127,12 @@ def build_names(src):
 
 def fake_build(root, cfg):
     names = set()
-    for m in cfg["machine"]:
+    for m in cfg["family"]:
         for v in m["variant"]:
             names |= build_names(v["src"])
     for n in names:
         put(root, f"drivers/{n}", b"MZ\0\0" + n.encode())
-    for h in {v["hal"] for m in cfg["machine"] for v in m["variant"]}:
+    for h in {v["hal"] for m in cfg["family"] for v in m["variant"]}:
         put(root, f"hals/{h}.dll", b"MZ\0\0 hal " + h.encode())
     return root
 
@@ -167,7 +167,7 @@ class Packaging(unittest.TestCase):
         stage_build = (REPO / "tools/bootcheck/stage-build").read_text()
         made = set(re.findall(r"\$work/out/(?:[a-z0-9]+/)?([A-Za-z0-9_.-]+\.(?:sys|dll))", stage_build))
         hals = set(re.findall(r"for port in ([a-z0-9 ]+); do", stage_build)[0].split())
-        for m in self.cfg["machine"]:
+        for m in self.cfg["family"]:
             for v in m["variant"]:
                 with self.subTest(set=v["src"]):
                     self.assertEqual(self.mkoem.lint(REPO / v["src"]), [])
@@ -179,8 +179,13 @@ class Packaging(unittest.TestCase):
             with self.subTest(name=name):
                 self.assertEqual(release.scan_tree(d, self.denied), [])
 
+    def test_there_is_one_oem_asset_per_ip_family_made_from_its_family_answer_set(self):
+        got = {f["id"]: [v["src"] for v in f["variant"]] for f in self.cfg["family"]}
+        self.assertEqual(got, {p: [f"{p}/family"] for p in ("ip22", "ip27", "ip32", "ip35")})
+        self.assertEqual({n for n in self.trees if "-oem-" in n}, {f"shoji-t1-oem-{p}.tar.gz" for p in got})
+
     def test_an_oem_set_has_the_driver_disk_and_the_overlay_and_nothing_unlisted(self):
-        d = self.trees["shoji-t1-oem-indy.tar.gz"] / "default"
+        d = self.trees["shoji-t1-oem-ip22.tar.gz"] / "default"
         self.assertTrue((d / "oem-disk/TXTSETUP.OEM").is_file())
         self.assertTrue((d / "cd/MIPS/WINNT.SIF").is_file())
         self.assertTrue((d / "oem-disk/WINDY.DLL").read_bytes().startswith(b"MZ"))
@@ -210,15 +215,15 @@ class Packaging(unittest.TestCase):
         self.assertEqual(set(sums), {p.name for p in a.iterdir()} - {"SHA256SUMS"})
         for n, h in sums.items():
             self.assertEqual(hashlib.sha256((a / n).read_bytes()).hexdigest(), h)
-        with tarfile.open(a / "shoji-t1-oem-indy.tar.gz") as tf:
+        with tarfile.open(a / "shoji-t1-oem-ip22.tar.gz") as tf:
             names = tf.getnames()
         for want in ("LICENSE", "NOTICES/qlogic-isp12160-firmware.txt", "NOTICES/bcm570x-openbsd-bge.txt", "SOURCE-COMMIT", "default/oem-disk/TXTSETUP.OEM"):
-            self.assertIn("shoji-t1-oem-indy/" + want, names)
+            self.assertIn("shoji-t1-oem-ip22/" + want, names)
 
     def test_a_microsoft_file_in_any_asset_stops_packaging_and_writes_nothing(self):
         out = self.t / "out-refused"
         out.mkdir()
-        bad = put(self.trees["shoji-t1-oem-indy.tar.gz"], "default/cd/MIPS/KBDUS.DLL", b"\0")
+        bad = put(self.trees["shoji-t1-oem-ip22.tar.gz"], "default/cd/MIPS/KBDUS.DLL", b"\0")
         try:
             with self.assertRaises(release.Refused) as cm:
                 release.package(self.cfg, REPO, self.trees, self.source, self.commit, 0, out, self.denied)

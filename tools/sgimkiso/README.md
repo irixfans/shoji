@@ -1,0 +1,103 @@
+# sgimkiso
+
+Remasters the user's own Windows NT 4.0 for MIPS CD into an install CD for one SGI IP family, for QEMU (sgi-origami) or iris. One command, the user's CD and a family in, a CD out. Microsoft's files are never in this repository or a release: they exist only in the output.
+
+```sh
+cargo build --release --locked        # in this directory; one static-linking-friendly binary, no runtime dependency
+target/release/sgimkiso --machine ip35 --nt-iso NTWKS40A.iso --drivers BUILT -o ip35.iso
+```
+
+`BUILT` is the directory of our built files in the layout `tools/bootcheck/stage-build` leaves: `hals/ipNN.dll` (the family's port) and
+`drivers/NAME` for each driver the family's answer set lists. `--machine` takes the machine's IP family, not a machine name. `sgimkiso --list` names them: `ip22` (Indy, Indigo2), `ip27` (Origin 200, Origin 2000),
+`ip30` (Octane, Octane2), `ip32` (O2) and `ip35` (Origin 300, Fuel, Origin 350, Tezro, Onyx 350). There is one CD per family and nothing to choose per machine:
+no machine name, no display or driver option. Setup finds the machine's HAL, display, SCSI, keyboard and pointer from what the firmware reports. It is one Rust program that reads and writes the ISO 9660 image and the FAT disk itself: no Python, `xorriso` or `mtools`, and no path of ours in it.
+The family answer sets (`ipNN/family`) and the INF files they name are compiled in. The tool builds as one static Linux binary: `cargo build --release --locked --target x86_64-unknown-linux-musl` (with `rustup target add x86_64-unknown-linux-musl`) gives a statically linked `sgimkiso`, and the tests pass on that target. macOS and Windows builds are untried.
+
+## What it checks
+
+- The input is an ISO 9660 image with `MIPS/SETUPLDR`, `MIPS/TXTSETUP.SIF` and the tag file `CDROM_W.40`, or the build stops.
+- It reads the MIPS kernel's version and the product. Anything but Workstation with kernel 4.0.1381.1 (build 1381 with Service Pack 1, the only service pack
+  Microsoft shipped for MIPS, and the final release) is a warning, not a refusal; so is a `SETUPLDR` that is not the loader the answer sets ran with.
+- The drivers directory has every file the answer set names, or the build lists the missing ones and stops. Names are checked as `mkoem lint` does (upper case, 8.3, no
+  Microsoft file or service name reused, no text-mode map the CD's file already matches); the answer-file keys are linted in CI by `tools/ntsetup/mkoem`.
+- The output is read back and checked against the input as `mkoem verify` does, and a CD that fails is deleted: every Microsoft file byte-identical, `TXTSETUP.SIF` the CD's
+  lines plus ours and nothing else, nothing added that the build did not list.
+
+## What it changes on the CD
+
+| Where | What |
+|---|---|
+| `\MIPS\TXTSETUP.SIF` | the CD's file with the lines for our display, keyboard and pointer inserted (the logic of `tools/ntsetup/mktxtsetup`, which a test compares byte for byte for every family) |
+| `\MIPS\WINNT.SIF` | the machine's answer file: our HAL as the OEM computer type, our drivers as OEM entries, unattended text mode and GUI mode |
+| `\MIPS\*.SYS`, `*.DLL` | our display and keyboard drivers under their own names; no Microsoft name is replaced |
+| `\$OEM$\TEXTMODE` | `TXTSETUP.OEM`, our HAL and the SCSI miniport, with the family's tag file (`windy.tag`, `windo2.tag`, `origint.tag`, `sindows.tag`) and the disk label `SGI Windows NT Drivers` |
+| `\$OEM$` | `CMDLINES.TXT`, INF files and `oemsetup.inf` trees for the drivers installed in GUI mode (serial, network, OpenGL, the Welcome box), each under its own service name |
+| `\SHOJI` | with `--boot-files`, the built firmware the machine's route needs (below) |
+
+`--set UserData.ComputerName=NT1` changes a key of the answer file (the names, the product id). `--bench` adds the boot checks' extras.
+
+The image is plain ISO 9660 with the CD's identifiers as they are. The writer lays the directories and path tables out afresh and keeps data the CD stores once for several names stored once; the x86 El Torito boot record is not carried over, since no MIPS machine reads it.
+
+## Two kinds of CD
+
+With `--disk` the CD is for the prepared disk below: an answer file that runs text mode unattended and an OEM tree that names the HAL and drivers.
+Without it the CD is for a blank disk and a user at the keyboard. `WINNT.SIF` then loses its `[data]`, `[Unattended]`, `[MassStorageDrivers]` and
+`[DisplayDrivers]` sections (any `[Unattended]` makes text mode unattended, and that needs the local source), and `TXTSETUP.SIF` names what the answer file named:
+each `[[hal]]` table of the answer set becomes a `[Computer]`, `[Map.Computer]`, `[Hal]` and `[Hal.Load]` entry matched on the firmware's system identifier, each
+`[[scsimap]]` table a `[Map.SCSI]` line (and, for a miniport of ours, its `[SCSI.Load]`, `[SCSI]` and `[SourceDisksFiles.mips]` lines), and the `[[driver]]` tables keep their display, keyboard and pointer entries.
+The HAL file goes to `\MIPS` with the drivers. Every family's answer set (`ipNN/family`) has its `[[hal]]` and `[[scsimap]]` tables, keyed on the identifiers the stage trees report
+(`SGI-IP22`, `WD33C93`, `SGI-NEWPORT` on the Indy and Indigo2; `SGI-IP27`, `QL10WNT`, `S3`, `SGI-RAD4`, `SGI-MGRAS`, `SGI-KONA` on the Origin 200 and 2000; `SGI-IP35`, `QL12160`, `QL10WNT`, `S3`,
+`SGI-IOC3-KEYB`, `SGI-IOC4-KEYB` on the IP35 machines; a test checks each appears in the tree that reports it). The unattended answer file names no OEM storage driver that some machine of the family
+lacks: it would load on every machine, and the Origin 300's ISP12160 miniport then took SCSI port 0 ahead of the controller the disk is on. On the O2 text-mode Setup then lists "SGI O2 (IP32)", "SGI CRIME display adapter", "SGI MACE keyboard" and "SGI MACE pointer" as the hardware it found, and recognises the stock AIC-78XX controller, with no key spent on any of them.
+
+The stage's firmware runs `ARCINST` from the CD when the disk has no partition at all (the real route: Configure Partitions, Create System Partition, which formats it),
+then `setupldr`. Text mode makes D: from the rest of the disk and formats it.
+
+What the blank-disk route does not do: reach the desktop on a machine whose display driver is ours. Text mode cannot create the service key or `InstalledDisplayDrivers` of a display driver that Microsoft's registry
+template lacks: they come from the `Config` lines of an OEM `txtsetup.oem`, which text mode reads only when `OemPreinstall` is set (so unattended) or from a floppy the user picks
+under "Other". `TXTSETUP.SIF`'s own `[KeysToAdd]` did not write them on a fresh install either (tried, and removed), nor did the display entry's third field. The first
+GUI-mode boot therefore stops with 0xC0000143, DISPLAY_DRIVER.DLL missing. Making Setup unattended after arcinst does not work either: with a freshly partitioned disk unattended text mode
+stops ("unable to locate the hard drive partition prepared by the MS-DOS portion of Setup", or with `[data]` removed STOP 0x3B), because its target is only a partition that holds
+`\$WIN_NT$.~LS`, which `arcinst` cannot stage ([the probe, section 9](../../docs/research/setup-unattended-probe.md)). So the install that reaches the desktop is the `--disk` one.
+
+## The target disk
+
+Unattended text mode needs a local source on the disk it installs to: without `$WIN_NT$.~LS` on a partition, `SpPtDoPartitionSelection` has no target
+and Setup stops with 0x3B (the [probe](../../docs/research/setup-unattended-probe.md), section 5, read from `setupdd.sys`). A real MIPS machine gets it from
+`winnt32 /b` inside a running NT, so a blank disk cannot start unattended. `--disk` writes the disk the way `arcinst` and `winnt` would have left
+it: a 6 MB system partition and a 2 GiB D:, with the CD's `\MIPS` and our OEM tree staged as the local source from the remastered CD. Boot the CD with that disk. The FAT writer is ours and writes plain 8.3 entries: a FAT library that adds long-name entries (even to `.` and `..`) gave NT's file system a directory it refused, and Setup stopped at "unable to copy windo2.dll"; a test runs `fsck.fat` over both partitions.
+
+## Boot files
+
+Setup starts from the CD because the machine's firmware finds no NT system on the disk and starts `\mips\setupldr` from it. What carries that firmware depends on the machine:
+
+| Machine | `--boot-files` holds | How it runs |
+|---|---|---|
+| O2 | `prom.bin` (the rebuilt little-endian PROM with the NT layer in its image, `tools/bootcheck/o2prom-image.sh`) | QEMU runs it as the machine's flash |
+| Origin 200, Origin 2000 and the IP35 machines | `flash-ip27.bin`, `flash-ip35.bin` (`devarc/build.sh`) | QEMU runs it as the firmware (`-bios`) |
+| Origin 200, Origin 2000, the IP35 machines on SGI's stock PROM | `shim.elf`, `layer-ip27.bin` or `layer-ip35.bin` (the chain loader) | `--boot-disk BOOT.img` puts them in a volume-header disk; `boot -f dksc(0,ID,8)shim install` then `commit` |
+| Indy, Indigo2 | `stub.elf`, `layer-ip22.bin` (iris's stage) or `flash-ip24.bin` (the little-endian PROM image, made from the user's own IP24 image by `tools/pack/ip22dual.py`) | iris |
+
+Each file present is copied to `\SHOJI` under an 8.3 name; a missing one is a warning. The SGI PROM image is the user's and never ours.
+
+## Displays and kernels by detection
+
+Every family CD registers every display miniport its machines can have, and nothing picks one. `txtsetup.oem` has a `[Display]` entry (with its `Device0` values) for each board and `WINNT.SIF`'s
+`[DisplayDrivers]` names them all, so text mode installs the one its loader detected from the stage's display node. The board's `unattend.inf` (`drivers/NAME/unattend.inf`, run from `cmdlines.txt`)
+copies its miniport and display DLL to system32 and writes its video service (Group `Video`, Start 1, ErrorControl 0) and `Device0`, so every other board of the family is on the disk and registered too.
+Each miniport's `HwFindAdapter` looks for its own hardware and returns `ERROR_DEV_NOT_EXIST` when it is absent, so only the board that is fitted becomes `\Device\Video0`; without one, stock VGA is.
+A node whose identifier names another board's miniport is refused (`hal-display`'s `node::names_another_board`), because the family's miniports are all offered every display node. The VPro miniport also gets `NodeRequired` (text mode's `[Config]` and its INF), because its search without any node is a look at the Octane2's widget, a bus error on any other machine.
+
+The firmware names the multiprocessor form of a system only when the machine has more than one processor (`SGI-IP27_mp`, `SGI-IP35_mp`; `Tree::add_system`). Each family's `[[hal]]` tables carry both forms, so
+Setup picks the uniprocessor or multiprocessor kernel and HAL by itself (`detect_hal = true` puts them in `TXTSETUP.SIF` on the prepared-disk CD too; the Indy and Indigo2 keep their one OEM HAL).
+
+## Proofs
+
+Each machine that has a bench installs from its family's CD with `tools/bootcheck/boot MACHINE-iso-setup`, which builds the media with this tool and runs Setup to the desktop as `MACHINE-setup` does:
+`indy`, `indigo2` (`ip22`), `origin200`, `origin200-mp`, `rad4`, `origin2000`, `origin2000-mp2`, `origin2000-impact`, `onyx2` (`ip27`), `o2` (`ip32`), `origin300`, `fuel`, `fuel-vpro`, `origin350`, `tezro`, `tezro-vpro`,
+`onyx350`, `onyx350-vpro` and `onyx350-kona` (`ip35`). `tools/bootcheck/installed/MACHINE-iso-setup.toml` names the family's drivers that machine does not need (`ioc4kbd` on the Origin 300 and Fuel, `ioc3kbd`
+on the PIC machines, `ql12160` on the Origin 300), and checkinstall then requires them absent: a driver not named must be installed. Every display miniport of the family is installed on every machine, so
+`tools/ntsetup/checkdisplay` confirms each one's files and service, and the check's facts (`HKLM\HARDWARE\DEVICEMAP\VIDEO`, exported by `tools/ntsetup/bench/facts.bat`) name the miniport that is `\Device\Video0` and show no second video device: the
+board's service on a machine with a board, `VgaSave` on a VGA-card bench. The identifier and kernel facts show the uniprocessor kernel on one processor and the multiprocessor kernel on two or more.
+Not proven in a guest: a board and a VGA card that both start (the RAD4 and the V12 each failed beside QEMU's VGA card, see the notebook), so the board winning `\Device\Video0` rests on `ServiceGroupOrder` (Video before Video Save) in the hive; a headless machine was not run. There is no Octane check: `ip30` has an answer set and no Setup run, so it is not in the release. `o2-blank-iso-setup` builds the CD without `--disk`, boots it with an empty disk and answers `arcinst` and every text-mode screen by key,
+to the restart and the first GUI-mode boot (see above for why it stops there). Host tests: `cargo test` in this directory (a synthetic CD built by the tests, no Microsoft file); `tools/toolchain/build-all.sh` runs them.

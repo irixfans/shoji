@@ -75,7 +75,7 @@ class Convert(unittest.TestCase):
 DATA = generated.DATA if H else ""
 
 
-@unittest.skipIf(H is None or not os.environ.get("TESTBENCH") or not glob.glob(os.path.join(DATA, "*", "*.json")), "needs unicorn, TESTBENCH and the committed data")
+@unittest.skipIf(H is None or not os.environ.get("TESTBENCH") or not glob.glob(os.path.join(DATA, "o2", "*.json")), "needs unicorn, TESTBENCH and `scengen expand o2`")
 class AgainstTheStockRoutine(unittest.TestCase):
     def test_promdiffs_run_of_sgis_routine_matches_the_recording(self):
         import image
@@ -86,7 +86,7 @@ class AgainstTheStockRoutine(unittest.TestCase):
             generated.write_functions(fp)
             functions = H.load_functions(fp)
             total = same = 0
-            for path in sorted(glob.glob(os.path.join(DATA, "*", "*.json")))[::25]:
+            for path in sorted(glob.glob(os.path.join(DATA, "o2", "*.json")))[::25]:
                 with open(path) as fh:
                     f = json.load(fh)
                 for s in f["scenarios"][:3]:

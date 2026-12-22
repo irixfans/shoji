@@ -82,6 +82,25 @@ class Check(unittest.TestCase):
         self.assertIn("$WIN_NT$.~LS", self.failures(files, hives)[0])
 
 
+class NotInstalled(unittest.TestCase):
+    """A family CD carries the drivers of every machine of the family; the machine's check names those its hardware does not need."""
+    built = {"file": [{"dest": "X", "sha256": "ab", "installed": ["D:/WINNT/system32/drivers/ioc4kbd.sys"]}],
+             "service": [{"name": "ioc4kbd", "start": 1, "type": 1}], "not_installed": ["IOC4KBD"]}
+
+    def test_a_driver_the_machine_does_not_need_must_be_absent_and_its_service_unconfigured(self):
+        manifest = checkinstall.merge([self.built])
+        self.assertEqual([t for ok, t in run({}, {}, manifest) if not ok], [])
+        bare = {("system", "\\ControlSet001\\Services\\ioc4kbd"): {"Group": "Keyboard Port"}}
+        self.assertEqual([t for ok, t in run({}, bare, manifest) if not ok], [])
+        files = {("D", "/WINNT/system32/drivers/ioc4kbd.sys"): b"x"}
+        hives = {("system", "\\ControlSet001\\Services\\ioc4kbd"): {"Start": "dword:00000001"}}
+        self.assertEqual(len([t for ok, t in run(files, hives, manifest) if not ok]), 2)
+
+    def test_a_driver_not_named_must_still_be_installed(self):
+        manifest = checkinstall.merge([{**self.built, "not_installed": []}])
+        self.assertEqual(len([t for ok, t in run({}, {}, manifest) if not ok]), 3)
+
+
 class Merge(unittest.TestCase):
     def test_built_files_become_one_assertion_per_installed_path(self):
         built = {"file": [{"dest": "$OEM$/TEXTMODE/HAL.DLL", "sha256": "ab", "installed": ["D:/WINNT/system32/hal.dll", "C:/os/winnt40/hal.dll"]},

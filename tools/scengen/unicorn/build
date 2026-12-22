@@ -1,0 +1,25 @@
+#!/bin/bash
+# Build the pinned Unicorn with the R10000-family patch (README.md here) in the toolchain container.
+# usage: tools/bootslot/bootslot tools/scengen/unicorn/build WORKDIR   -> WORKDIR/lib/libunicorn.so.2; run scengen with LIBUNICORN_PATH=WORKDIR/lib
+set -eu
+here=$(cd "$(dirname "$0")" && pwd)
+work=${1:?usage: build WORKDIR}
+mkdir -p "$work"
+exec "$here/../../toolchain/ctr" "$(cd "$work" && pwd)" sh -ec '
+  cd /w
+  [ -d unicorn ] || git clone -q https://github.com/unicorn-engine/unicorn.git unicorn
+  cd unicorn
+  git -c safe.directory="*" checkout -q -f 8028ec436f2d9376525352dd38ed9ed6b9f6be10        # tag 2.1.4
+  git -c safe.directory="*" apply /src/tools/scengen/unicorn/mips64-r10k.patch
+  [ -x /w/pylib/cmake/data/bin/cmake ] || pip install --break-system-packages -q --target /w/pylib cmake==3.31.6
+  # the image has no pkg-config; Unicorn only needs configure to find the program, not any library
+  mkdir -p /w/shbin
+  printf "#!/bin/sh\ncase \"\$1\" in --version) echo 0.29;; *) exit 1;; esac\n" > /w/shbin/pkg-config
+  chmod +x /w/shbin/pkg-config
+  export PATH=/w/shbin:/w/pylib/cmake/data/bin:$PATH
+  mkdir -p build && cd build
+  cmake .. -DCMAKE_BUILD_TYPE=Release -DUNICORN_ARCH=mips -DUNICORN_BUILD_TESTS=OFF -DUNICORN_INSTALL=OFF > cmake.log
+  make -j"$(nproc)" > make.log 2>&1 || { tail -30 make.log; exit 1; }
+  mkdir -p /w/lib && cp -L libunicorn.so* /w/lib/
+  ls -l /w/lib
+'
