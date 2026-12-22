@@ -345,7 +345,8 @@ magnum trace).
 
 | `HalReturnToFirmware` | Action |
 |---|---|
-| Restart, Reboot, interactive mode | flush the data cache, store the doubleword `0x800` alone to CRIME CPU interface control (`0xB4000008`), the cold reset (CRIME 1.5 Table 5-9: established; Linux and NetBSD restart the O2 this way: software expectation), and spin. The register is not read first: QEMU's model resets on exactly bit 11 and refuses bit 11 with any other bit, and whether a read-modify-write also resets on hardware is unknown. The store leaves the watchdog enable (bit 9) and the other writable control bits at 0, which a restart does not need |
+| Restart, Reboot, interactive mode | flush the data cache, store the doubleword `0x800` alone to CRIME CPU interface control (`0xB4000008`), the cold reset (CRIME 1.5 Table 5-9: established; Linux and NetBSD restart the O2 this way: software expectation), and spin. The register is not read first: QEMU's model resets on exactly bit 11 and refuses bit 11 with any other bit, and whether a read-modify-write also resets on hardware is unknown. The store leaves the watchdog enable (bit 9) and the other writable control bits at 0, which a restart does not need | |
+| What IRIX does instead | Writes the flash environment, clears the CRIME ECC enable (`0x14000200`), stops GBE and jumps to the PROM re-entry `0xbfc00100` with a0 = 5 (restart, halt) or 6 (reboot), with no CRIME reset (established, chips `platforms/ip32/restart-halt-and-power-off.md`). A HAL that jumped there did not come back on the rebuilt PROM: Setup's first restart never started the second boot, so the HAL keeps the CRIME reset. Whether the rebuilt PROM keeps that entry, and in what processor state, is unknown |
 | Halt, power down | print the "safe to turn off" text and spin with interrupts off. The calendar clock has a power-off control that Linux's `ip32-reset.c` and its DS1685 driver use; the sequence is read from them when needed |
 
 

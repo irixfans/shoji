@@ -12,6 +12,8 @@ Setup picks the HAL by matching the ARC root identifier against `[Map.Computer]`
 
 One identifier per board: `SGI-IP27` is shared by the Origin 200 and Origin 2000, `SGI-IP22` by the Indy and Indigo2, `SGI-IP32`, `SGI-IP30`, `SGI-IP35`.
 
+Amended 2026-12-21: the firmware names a machine with more than one processor `SGI-IP27_mp`, `SGI-IP30_mp` or `SGI-IP35_mp` (`Tree::add_system`), and each family's `[[hal]]` tables carry both forms, so Setup picks the uniprocessor or multiprocessor kernel and HAL itself instead of every machine of a family getting the multiprocessor kernel. The board identifier is still one per board.
+
 ## Alternatives rejected
 
 One identifier per product (separate Origin 200 and 2000 entries).

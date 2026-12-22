@@ -258,3 +258,22 @@ The same answer file shape and OEM mechanism on the other three machines
   kernel `setupldr` always loads compares BadVAddr with the address of the faulting instruction and returns without handling the fault when they differ; the installed
   system's uniprocessor kernel has no such check. With the check bypassed in a private copy of the kernel, Setup ran to the installed system's desktop on iris, after the
   Indy tree dropped its serial controller node (stock `serial.sys` stopped the first boot). Evidence: notebook, Setup fixes, 2026-11-26.
+
+## 9. A blank disk cannot start unattended Setup, even after arcinst (2026-12-21)
+
+The O2 on a 2 GiB empty disk with the CD `sgimkiso` makes with `--disk` (its answer file runs text mode unattended and carries `OemPreinstall`, so
+the display driver would be registered). The stage finds no partition and runs `ARCINST` from the CD; the run typed Configure Partitions, Create System
+Partition, 6 MB. arcinst reported "Partition successfully created" and "Partition formatted successfully" and returned 0, then the stage started `setupldr`. Rated O
+(observed in one run each); the readings of `setupdd.sys` are the reading in section 5, repeated on the user's kernel 4.0.1381.1 image.
+
+| Answer file | Screen of text mode | Picture |
+|---|---|---|
+| as shipped (`[data] MsDosInitiated = 1`) | "Setup is unable to locate the hard drive partition prepared by the MS-DOS portion of Setup", F3 to exit | [no partition prepared](../notebooks/shared/setup-probe/o2-blank-disk-arcinst-then-unattended-no-partition-prepared.png) |
+| `[data]` removed | `*** STOP: 0x0000003B`, with `setupdd.sys` loaded | [stop 3B](../notebooks/shared/setup-probe/o2-blank-disk-arcinst-then-unattended-stop-3b.png) |
+
+Why: text mode takes `OemPreinstall` only when `[Unattended]` exists, so OEM preinstall means unattended text mode. Unattended text mode chooses its target
+region only when `[data] MsDosInitiated` is set and a partition holds `\$WIN_NT$.~LS` (`SpPtDetermineRegionSpace`); with none, the region it later
+dereferences is NULL (STOP 0x3B). `$WIN_NT$.~LS` is also the install source, so it must hold the whole tree. `arcinst.exe` offers only "Configure
+Partitions" and "Exit" (its strings), so it cannot stage that source either. A freshly partitioned disk therefore never meets what unattended Setup
+needs, and attended text mode registers only the drivers in Microsoft's registry template, which our display driver is not in. Nothing here was worked
+around: no registry edit, no pre-installed display service and no floppy.

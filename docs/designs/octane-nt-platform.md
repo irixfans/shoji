@@ -240,9 +240,9 @@ one place the alias leaks into the HAL, and it is one function. Whether a bus ma
 unknown on hardware (the model allows it); the HAL never gives a device a buffer there. HEART's I/O coherence is unknown
 after the PROM; the HAL flushes around DMA, which is correct either way and free in QEMU, which models no caches.
 
-**Restart.** Flush caches, set HEART MODE `SW_RST` (bit 22, the bit the stock PROM sets; software expectation, chips `platforms/ip30/dual-processor.md` G13) and spin. The
+**Restart.** IRIX calls ARCS Reboot, and halts through ARCS Restart on every processor (established, chips `platforms/ip30/restart-halt-and-power-off.md`); the HAL calls the little-endian layer's entry when the SPB is ours, and the layer's exit does this: flush caches, set HEART MODE `SW_RST` (bit 22, the bit the stock PROM sets; software expectation, chips `platforms/ip30/dual-processor.md` G13) and spin. The
 model comes back big-endian, the PROM netboots the stage again, and the harness repeats the handover. The alias and
-byte-order properties are machine state and survive.
+byte-order properties are machine state and survive. Power down runs IRIX's DS1687 sequence (`crates/ds1687`).
 
 **Calendar clock and boot variables.** The Octane has a DS1687 behind IOC3's byte bus, not the Origin 200's M48T35
 (software expectation; Launcher `ioc3.md`). New code: BCD clock registers and the NVRAM the PROM's environment uses. Until the

@@ -48,7 +48,7 @@ appear in the Setup and switch rows below.
 | Crash dump | works | `indy-dump` 2026-12-19: STOP, dump, restart, `MEMORY.DMP` written |
 | Profile interrupt | works | `indy-profile` and `indy-profile-floor` 2026-12-19 |
 | STOP screen | works | `indy-stop` 2026-12-19 |
-| Switch to IRIX and back | partial | `indy-os-type` passed 2026-12-20 (one run): the switch from IRIX to NT. The passing run used an iris build not yet in `indy/nt`. The way back, `indy-return`, failed 2026-12-18 (one run): the warm restart into SGI's half crashed on iris, so no IRIX login. No pass since. Indigo2: `indigo2-os-type` passed 2026-12-20 (one run) and `indigo2-return` failed 2026-12-18 (one run) |
+| Switch to IRIX and back | partial | `indy-os-type` and `indigo2-os-type` passed 2026-12-21 (one run each): SGI's PROM autoboots a small `nt` program from the volume header, which switches the CPU to NT. They need an iris build with a byte-order fix that is not yet in `indy/nt`. The way back, `indy-return`, failed 2026-12-21 (one run): SGI's half printed its diagnostics banner and then noise on iris, so no IRIX login. `indigo2-return` was not run |
 | R5000 processor | missing | `indy-r5000-desktop` fails: no console output at all. A limit of the emulator and of what is known about the R5000 board |
 | USB, NT Server | missing | The Indy has no USB. No Server check exists |
 

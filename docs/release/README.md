@@ -75,18 +75,18 @@ SGI's modules into it.
 
 ## Make the install CD
 
-NT Setup reads a CD. You make the CD from your NT 4.0 MIPS CD and our built drivers, with [tools/ntiso](../../tools/ntiso/README.md), a Rust program that reads and
+NT Setup reads a CD. You make the CD from your NT 4.0 MIPS CD and our built drivers, with [tools/sgimkiso](../../tools/sgimkiso/README.md), a Rust program that reads and
 writes the ISO itself. Its README is the reference for the command line:
 
 ```sh
-target/release/ntiso origin300 --nt-iso NTWKS40A.iso --drivers BUILT -o origin300.iso --disk origin300.raw
+target/release/sgimkiso --machine ip35 --nt-iso NTWKS40A.iso --drivers BUILT -o ip35.iso --disk ip35.raw
 ```
 
-`ntiso --list` names the machines it knows. `BUILT` is a directory of our built files, laid out as the README describes.
+`--machine` takes the IP family of your machine (`ip22` Indy and Indigo2, `ip27` Origin 200 and 2000, `ip30` Octane and Octane2, `ip32` O2, `ip35` Origin 300, Fuel, Origin 350, Tezro and Onyx 350), and `sgimkiso --list` names them. There is one CD per family: Setup picks the kernel and HAL and the SCSI, display, keyboard and pointer drivers of the machine it runs on from the identifiers the firmware reports (`_mp` after the board identifier means more than one processor), and every display driver of the family is installed with each looking for its own board, so there is no machine name, no display choice and no driver option. `BUILT` is a directory of our built files, laid out as the README describes.
 
 With `--disk` the CD pairs with a prepared disk and Setup runs unattended to the desktop. Without it the CD is for a blank disk: the firmware's disk tool
 (`arcinst`, which the stage starts from the CD when the disk has no partition) makes the system partition, and you answer Setup's screens; text mode finds our HAL, display,
-keyboard and pointer by itself. On the O2 that completes text mode and starts GUI mode, which stops at the display driver for the reason the [tool's README](../../tools/ntiso/README.md) gives, so for a
+keyboard and pointer by itself. On the O2 that completes text mode and starts GUI mode, which stops at the display driver for the reason the [tool's README](../../tools/sgimkiso/README.md) gives, so for a
 working install today use `--disk`.
 
 What the tool does, in words: it adds our HAL, drivers and answer file to a copy of your NT CD's contents, extends `TXTSETUP.SIF`

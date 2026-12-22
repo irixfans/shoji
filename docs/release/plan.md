@@ -43,7 +43,9 @@ No Microsoft file is in the repository or in a release. The user brings an NT 4.
 
 A Rust ISO builder, `sgimkiso` (renamed from `ntiso`), takes that CD and our OEM drivers and produces an install CD. The user's CD is never modified.
 
-The builder works per IP family (`--family ip35`). It has no machine aliases and no extra driver options. Setup itself picks the right drivers on every machine of a family.
+The builder works per IP family (`--machine ip35`; the value is the family, not a machine name). It has no machine aliases and no extra driver options. Setup itself picks the right kernel, HAL and drivers on every machine of a family from the firmware's identifiers (the display drivers of a family are all installed, and each starts only where its own board is), and `tools/release` makes one OEM driver set archive per family (`ip22`, `ip27`, `ip32`, `ip35`; the Octane family is not in the first preview).
+
+A blank disk is not a route to the desktop: unattended Setup, which our display drivers need to be registered, will not start on a disk that only `arcinst` has partitioned ([the probe](../research/setup-unattended-probe.md#9-a-blank-disk-cannot-start-unattended-setup-even-after-arcinst-2026-12-21)). Install with the `--disk` CD.
 
 The final NT 4.0 MIPS build and its service pack are the supported ones: Workstation, kernel 4.0.1381.1, Service Pack 1. Any other build gets a warning and is never blocked.
 
