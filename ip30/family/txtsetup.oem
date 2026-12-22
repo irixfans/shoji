@@ -22,4 +22,3 @@ value = "Device0", VgaCompatible, REG_DWORD, 0
 [Config.ODSY]
 value = "Device0", InstalledDisplayDrivers, REG_MULTI_SZ, "odsy"
 value = "Device0", VgaCompatible, REG_DWORD, 0
-value = "Device0", NodeRequired, REG_DWORD, 1

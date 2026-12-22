@@ -1,9 +1,13 @@
+import contextlib
 import importlib.machinery
 import importlib.util
+import io
+import os
 import pathlib
 import socket
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import tomllib
@@ -170,6 +174,23 @@ class MonitorConnect(unittest.TestCase):
             finally:
                 p.kill()
                 p.wait()
+
+
+class CiCall(unittest.TestCase):
+    def test_an_iris_that_takes_the_request_and_never_answers_is_reported_with_what_its_threads_wait_in(self):
+        with tempfile.TemporaryDirectory() as d, socket.socket(socket.AF_UNIX) as srv:
+            path = f"{d}/ci"
+            srv.bind(path)
+            srv.listen(1)
+            run_iris.CI_TIMEOUT, run_iris.iris_pid = 0.3, os.getpid()
+            try:
+                with contextlib.redirect_stderr(io.StringIO()) as err, self.assertRaises(TimeoutError):
+                    run_iris.ci_call(path, {"cmd": "screenshot"})
+            finally:
+                run_iris.CI_TIMEOUT, run_iris.iris_pid = 30, None
+        self.assertIn("no answer to screenshot", err.getvalue())
+        self.assertRegex(err.getvalue(), r"(?m)^  \S+ [RSDZT] ")
+        self.assertIn("  load ", err.getvalue())
 
 
 if __name__ == "__main__":

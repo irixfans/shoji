@@ -513,13 +513,18 @@ impl MemPacker {
 
 /// Finds the first memory BAR of a present card that no device window can hold (2 to 16 MiB), writes it at
 /// `BIG_BASE` and aims Hub big window `FIRST` at the slice of the Bridge's large range that holds it. The BAR's
-/// decode is off while it moves; `assign_slot` turns it on.
+/// decode is off while it moves; `assign_slot` turns it on. A VGA-class card is passed over while any other card
+/// has such a BAR: the single window is the other card's only way in, the VGA works through legacy ranges.
 pub fn plan_big<B: Io>(b: &mut B, s: &Slots) -> Option<Big> {
     if s.head.is_some() {
         return None;
     }
+    [false, true].into_iter().find_map(|vga_too| plan_big_pass(b, s, vga_too))
+}
+
+fn plan_big_pass<B: Io>(b: &mut B, s: &Slots, vga_too: bool) -> Option<Big> {
     for device in 0..crate::DEVICES as u32 {
-        if !present(b, s, device, 0) {
+        if !present(b, s, device, 0) || (!vga_too && matches!(s.cfg32(b, device as u8, 8) >> 16, 0x0300 | 0x0001)) {
             continue;
         }
         let (dev, widget) = (device as u8, s.widget);
@@ -1080,6 +1085,36 @@ mod tests {
         // decoding was off while it moved and is back as it was
         let cmd: Vec<u64> = r.io_writes().iter().filter(|w| w.0 == CFG + 5 * 0x1000 + 4).map(|w| w.2).collect();
         assert_eq!(cmd, [0, 0]);
+    }
+
+    /// QEMU's VGA card in slot 4: class 0x030000, a 16 MiB frame buffer in BAR0.
+    fn vga_4(r: &mut Recorder) {
+        let c = CFG + 4 * 0x1000;
+        r.regs.insert(c, 0x1111_1234);
+        r.regs.insert(c + 8, 0x0300_0000);
+        r.regs.insert(c + 4, 0);
+        r.regs.insert(c + 0x10, 0);
+        r.masked.insert(c + 0x10, (0xff00_0000, 0));
+        r.regs.insert(c + 0x3c, 0x0000_0100);
+    }
+
+    const WITH_4_5: Slots = Slots { present: 1 << 4 | 1 << 5, ..P };
+
+    #[test]
+    fn a_vga_card_in_a_lower_slot_does_not_take_the_big_window_from_a_board() {
+        let mut r = with_rad4();
+        vga_4(&mut r);
+        let g = plan_big(&mut r, &WITH_4_5).unwrap();
+        assert_eq!((g.slot, g.size), (5, 16 << 20), "the RAD4's BAR2");
+        assert_eq!(r.regs[&(CFG + 4 * 0x1000 + 0x10)], 0, "the VGA's frame buffer stays where it was");
+    }
+
+    #[test]
+    fn a_vga_card_alone_still_gets_the_big_window() {
+        let mut r = prom();
+        vga_4(&mut r);
+        let g = plan_big(&mut r, &Slots { present: 1 << 4, ..P }).unwrap();
+        assert_eq!((g.slot, g.size), (4, 16 << 20));
     }
 
     #[test]

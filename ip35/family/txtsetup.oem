@@ -27,7 +27,6 @@ dll = d1, kona.dll
 [Config.ODSY]
 value = "Device0", InstalledDisplayDrivers, REG_MULTI_SZ, "odsy"
 value = "Device0", VgaCompatible, REG_DWORD, 0
-value = "Device0", NodeRequired, REG_DWORD, 1
 
 [Config.KONA]
 value = "Device0", InstalledDisplayDrivers, REG_MULTI_SZ, "kona"

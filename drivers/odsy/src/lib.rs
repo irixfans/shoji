@@ -19,7 +19,7 @@ use mmio::Io;
 use nt_bindings::kernel as nk;
 use nt_bindings::videoport as vp;
 use nt_mem as _;
-use odsy::display::{Node, Found, Shadow};
+use odsy::display::Node;
 use odsy::fifo::Fifo;
 use odsy::gdi::{lane_code, Gdi, RegsReply, IOCTL_REGS};
 #[cfg(feature = "test-hooks")]
@@ -37,7 +37,7 @@ use shadow_refresh::Geometry;
 mod ucode;
 
 /// The register window, 0x410000 bytes at the widget's base (OpenBSD maps this; IRIX 0x401000). Where the base is comes from the loader's
-/// display node: the Octane2's 0x1b000000 when there is none, a Fuel's 0x0d000000, a Tezro's 0x0c000000 (odsy `widget-placement.md`).
+/// display node: the Octane2's 0x1b000000, a Fuel's 0x0d000000, a Tezro's 0x0c000000 (odsy `widget-placement.md`).
 const WINDOW_BYTES: u32 = 0x41_0000;
 const WIDTH: u32 = 1280;
 const HEIGHT: u32 = 1024;
@@ -48,9 +48,6 @@ const MODES_VALUE: [u16; 10] = [b'O' as u16, b'd' as u16, b's' as u16, b'y' as u
 
 /// The DWORD under the service's `Device0` key that picks the sync source of a registry mode: 1 locks to the genlock input (`setmon`'s
 /// external input-sync source), anything else or absent runs free.
-const NODE_REQUIRED_VALUE: [u16; 13] = [
-    b'N' as u16, b'o' as u16, b'd' as u16, b'e' as u16, b'R' as u16, b'e' as u16, b'q' as u16, b'u' as u16, b'i' as u16, b'r' as u16, b'e' as u16, b'd' as u16, 0,
-];
 const GENLOCK_VALUE: [u16; 14] = [
     b'G' as u16, b'e' as u16, b'n' as u16, b'l' as u16, b'o' as u16, b'c' as u16, b'k' as u16, b'S' as u16, b'o' as u16, b'u' as u16, b'r' as u16, b'c' as u16, b'e' as u16, 0,
 ];
@@ -63,8 +60,6 @@ pub struct DevExt {
     mode_set: u32,
     /// Whether the node gave an interrupt allocation and the board's sources were routed to it.
     irq_routed: u32,
-    /// Whether our own stage started the board (its display node is there), which leaves the microcode unloaded.
-    staged: u32,
     /// The mode set: its index (0 is the firmware's, then the registry's settable modes in order), size and rate.
     cur_index: u32,
     cur_width: u32,
@@ -151,13 +146,9 @@ unsafe extern "C" fn find_adapter(e: vp::PVOID, _context: vp::PVOID, _args: vp::
     }
     let mut node = Node::default();
     vp::VideoPortGetDeviceData(e, vp::_VIDEO_DEVICE_DATA_TYPE_VpControllerData, Some(query_display), (&mut node as *mut Node).cast());
-    let found = node.found();
-    let (irq, shadow, staged) = match &found {
-        Found::Node(c) => (c.irq, c.shadow, 1),
-        _ => (None, Shadow::NONE, 0),
-    };
-    // a node at a widget no host places the board at is not answered with a look at the Octane2's
-    let Some(at) = found.base_with(registry_dword(e, &NODE_REQUIRED_VALUE) == Some(1)) else { return vp::ERROR_DEV_NOT_EXIST as i32 };
+    // no node of ours: no board was started, and a window guessed from the Octane2's is a bus error on a machine without that widget
+    let Some(found) = node.found() else { return vp::ERROR_DEV_NOT_EXIST as i32 };
+    let (irq, shadow, at) = (found.irq, found.shadow, found.base);
     let mut ranges: [vp::VIDEO_ACCESS_RANGE; 2] = core::mem::zeroed();
     ranges[0].RangeStart = phys(at);
     ranges[0].RangeLength = WINDOW_BYTES;
@@ -193,7 +184,6 @@ unsafe extern "C" fn find_adapter(e: vp::PVOID, _context: vp::PVOID, _args: vp::
     d.lane = lane_code(lane);
     d.mode_set = 0;
     d.irq_routed = 0;
-    d.staged = staged;
     if let Some(irq) = irq {
         // the stage's allocation: route the five sources to it and take the video port's interrupt. No source is enabled yet
         // (nothing here services DMA, retrace or software sync), so the handler only answers for the flags source.
@@ -358,9 +348,7 @@ unsafe extern "C" fn initialize(e: vp::PVOID) -> vp::BOOLEAN {
     let Some(lane) = odsy::gdi::lane_from_code(d.lane) else { return 0 };
     let mut bus = Bus(Mapped(d.base));
     let win = Window { base: 0, lane };
-    if d.staged != 0 {
-        ucode::load_array(&mut bus, &win);
-    }
+    ucode::load_array(&mut bus, &win);
     let mut fifo = Fifo::standard(win);
     setup::run(&mut bus, &win, &mut fifo).is_ok() as vp::BOOLEAN
 }

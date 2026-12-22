@@ -28,6 +28,8 @@ impl Chip for Scc {
     const TX_DEPTH: usize = 1;
     const BANNER: &'static str = "SCC channels are COM ports";
     const INTERRUPTS: bool = true;
+    // IRIX's serial driver and the PROMs never set the SCC's local loopback (WR14 bit 4)
+    const SELF_TEST: bool = false;
     // The service is Start 1 in group Base, which loads before Win32 takes the display.
     const SCREEN: bool = true;
 

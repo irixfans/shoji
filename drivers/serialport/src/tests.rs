@@ -29,7 +29,7 @@ std::thread_local! {
     static PENDING: Cell<bool> = const { Cell::new(false) };
     static HELD: Cell<bool> = const { Cell::new(false) };
     static DLAB: Cell<bool> = const { Cell::new(false) };
-    static SENT: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
+    pub(crate) static SENT: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
     /// Loops every byte put back into the first port's receiver, as a UART in loopback does.
     pub(crate) static ECHO: Cell<bool> = const { Cell::new(false) };
     /// The most bytes put between two LSR reads, and the run in progress.

@@ -105,10 +105,30 @@ def ci_call(path, req):
             break
         time.sleep(0.1)
     c = socket.socket(socket.AF_UNIX)
-    c.settimeout(30)
-    c.connect(path)
-    c.sendall(json.dumps(req).encode() + b"\n")
-    return c.makefile().readline().strip()
+    c.settimeout(CI_TIMEOUT)
+    try:
+        c.connect(path)
+        c.sendall(json.dumps(req).encode() + b"\n")
+        return c.makefile().readline().strip()
+    except OSError:
+        print(f"run-iris: no answer to {req['cmd']} from iris:\n{thread_states(iris_pid)}", file=sys.stderr)
+        raise
+
+
+CI_TIMEOUT = 30
+iris_pid = None
+
+
+def thread_states(pid):
+    """Each thread of process PID as `name state wait-channel`, and the host load: what iris was stuck in when it stopped answering."""
+    rows = []
+    try:
+        for t in sorted(os.listdir(f"/proc/{pid}/task")):
+            base = f"/proc/{pid}/task/{t}"
+            rows.append(f"  {open(base + '/comm').read().strip()} {open(base + '/stat').read().rsplit(')', 1)[1].split()[0]} {open(base + '/wchan').read() or '-'}")
+        return "\n".join(rows + ["  load " + open("/proc/loadavg").read().strip()])
+    except OSError as e:
+        return f"  no thread states: {e}"
 
 
 def watch_power_off(p, noted, out):
@@ -279,6 +299,8 @@ def main():
             watcher = threading.Thread(target=watch_power_off, args=(p, noted, log + ".out"), daemon=True)
             watcher.start()
         rec = None
+        global iris_pid
+        iris_pid = p.pid
         try:
             for _ in range(100):
                 if os.path.exists(sock):

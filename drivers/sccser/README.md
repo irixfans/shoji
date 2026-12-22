@@ -16,8 +16,11 @@ debug port, when the HAL sets it), claims the rest in one `IoReportResourceUsage
 for the baud generator, which they leave on its RTxC source (WR11 `0x50`, WR14 `1`: bit 1 clear; inferred from the bit's name).
 The IOC2's clock select (DMA_SEL, bits 5:4) moves PCLK, not that input, so the driver neither reads it nor refuses an external setting. A
 rate the generator cannot make within 3% is refused with an invalid-parameter status, so 115200 does not work (and 57600 is
-0.4% off at a time constant of 0) while 9600, 19200 and 38400 do. The load-time loopback test reports `loopback skipped, rate
-not supported` for 115200 rather than passing at a rate it never set.
+0.4% off at a time constant of 0) while 9600, 19200 and 38400 do.
+
+**No load-time loopback.** The serial core's self-test (`Chip::SELF_TEST`) is off: it loops bytes back through the SCC's local loopback
+(WR14 bit 4), which neither IRIX's serial driver nor the Indy and Indigo2 PROMs set (chips `devices/z85c30`, "Who uses it"). The driver
+prints `interrupt connected, port <n>` or `polled, port <n>` for each port instead.
 
 **Interrupts.** The tree's SerialController nodes list the SCC's interrupt (the IOC2's mappable interrupt 0 bit 5 behind local interrupt
 0 bit 7, which the HAL's `HalGetInterruptVector` turns into one vector). Both channels connect that vector, shared, and each asks

@@ -5874,10 +5874,9 @@ class O2DualBootVerdictTest(unittest.TestCase):
 
 
 class SccSerialReceivePathTest(unittest.TestCase):
-    """The SCC serial checks pass only when the driver says its looped-back byte came by the receive interrupt, not the poll."""
-    LOG = ("Microsoft (R) Windows NT (TM) Version 4.0 (Build 1381\n1 System Processor [\n"
-           "sccser: loopback at 9600 bytes ok 00000100\nsccser: loopback skipped, rate not supported 0001c200\n")
-    OK = "sccser: received by interrupt 00000001\nsccser: received by poll 00000000\n"
+    """The SCC serial checks pass only when the driver says channel A's interrupt is connected, not polled."""
+    LOG = "Microsoft (R) Windows NT (TM) Version 4.0 (Build 1381\n1 System Processor [\n"
+    OK = "sccser: interrupt connected, port 00000001\n"
 
     def problems(self, name, text):
         check = bc.tomllib.loads((CHECKS / f"{name}.toml").read_text())
@@ -5891,9 +5890,9 @@ class SccSerialReceivePathTest(unittest.TestCase):
         for name in ("indy-serial", "indigo2-serial"):
             self.assertEqual(self.problems(name, self.LOG + self.OK), [], name)
 
-    def test_a_byte_the_poll_found_fails(self):
+    def test_a_polled_port_fails(self):
         for name in ("indy-serial", "indigo2-serial"):
-            self.assertTrue(self.problems(name, self.LOG + "sccser: received by interrupt 00000000\nsccser: received by poll 00000001\n"), name)
+            self.assertTrue(self.problems(name, self.LOG + "sccser: polled, port 00000001\n"), name)
 
     def test_no_report_of_the_path_fails(self):
         for name in ("indy-serial", "indigo2-serial"):

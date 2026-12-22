@@ -37,4 +37,3 @@ HKLM,"SYSTEM\CurrentControlSet\Services\odsy","ImagePath",0x00020000,"System32\d
 [Odsy.Device]
 HKLM,"SYSTEM\CurrentControlSet\Services\odsy\Device0","InstalledDisplayDrivers",0x00010000,"odsy"
 HKLM,"SYSTEM\CurrentControlSet\Services\odsy\Device0","VgaCompatible",0x00010001,0
-HKLM,"SYSTEM\CurrentControlSet\Services\odsy\Device0","NodeRequired",0x00010001,1

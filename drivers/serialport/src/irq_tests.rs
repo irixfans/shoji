@@ -3,7 +3,7 @@
 extern crate std;
 
 use super::ports::*;
-use super::tests::{Mock, ASKING, CONNECTED, IRQ_LOG, SYNC};
+use super::tests::{Mock, ASKING, CONNECTED, ECHO, IRQ_LOG, SENT, SYNC};
 use super::*;
 use std::boxed::Box;
 use std::cell::{Cell, RefCell};
@@ -386,4 +386,75 @@ fn a_thread_side_drain_counts_as_the_poll() {
     super::tests::FIFO.with_borrow_mut(|f| f.extend([1, 2, 3]));
     unsafe { drain::<Mock>(&e) };
     assert_eq!((e.by_irq.load(Ordering::Relaxed), e.by_poll.load(Ordering::Relaxed)), (0, 3));
+}
+
+/// The mock chip with its self-test turned off.
+struct Quiet;
+
+impl Chip for Quiet {
+    const NAME: &'static str = "quiet";
+    const DEVICE_BASE: &'static str = "Serial";
+    const INTERRUPTS: bool = true;
+    const SELF_TEST: bool = false;
+    const BANNER: &'static str = "";
+    const SCREEN: bool = false;
+    unsafe fn locate(port: usize) -> Result<PortNode, NtStatus> {
+        Mock::locate(port)
+    }
+    unsafe fn map() -> Result<*mut u8, NtStatus> {
+        Mock::map()
+    }
+    fn divisor(baud: u32) -> Option<u16> {
+        Mock::divisor(baud)
+    }
+    fn line_control(s: u8, p: u8, w: u8) -> Option<u8> {
+        Mock::line_control(s, p, w)
+    }
+    fn set_baud(io: &mut Mapped, d: u16, l: u8) {
+        Mock::set_baud(io, d, l)
+    }
+    fn reset(io: &mut Mapped, m: u8) {
+        Mock::reset(io, m)
+    }
+    fn set_modem_control(io: &mut Mapped, m: u8) {
+        Mock::set_modem_control(io, m)
+    }
+    fn modem_status(io: &mut Mapped) -> u8 {
+        Mock::modem_status(io)
+    }
+    fn line_status(io: &mut Mapped) -> u8 {
+        Mock::line_status(io)
+    }
+    fn put(io: &mut Mapped, c: u8) {
+        Mock::put(io, c)
+    }
+    fn get(io: &mut Mapped) -> u8 {
+        Mock::get(io)
+    }
+    fn interrupt_pending(io: &mut Mapped) -> bool {
+        Mock::interrupt_pending(io)
+    }
+    fn mask_interrupt(io: &mut Mapped) {
+        Mock::mask_interrupt(io)
+    }
+    fn enable_interrupt(io: &mut Mapped) {
+        Mock::enable_interrupt(io)
+    }
+}
+
+/// Bytes the chip was sent while a port of it was brought up with an interrupt.
+fn sent_at_bring_up<C: Chip>() -> Vec<u8> {
+    reset_world(Hal { vector: 0x61, connect: SUCCESS });
+    let mut e = new_ext();
+    ECHO.set(true);
+    SENT.take();
+    unsafe { bring_up::<C>(&mut e, &node_with(Some(LEVEL))) };
+    ECHO.set(false);
+    SENT.take()
+}
+
+#[test]
+fn a_chip_without_the_self_test_is_sent_nothing_when_its_port_comes_up() {
+    assert_ne!(sent_at_bring_up::<Mock>(), [], "the self-test sends");
+    assert_eq!(sent_at_bring_up::<Quiet>(), []);
 }

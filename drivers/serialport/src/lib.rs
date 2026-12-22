@@ -205,6 +205,9 @@ pub trait Chip {
     /// A chip with one port leaves its loopback result and delivery mode under `Services\<NAME>` (see [`record`]), for the
     /// facts file: a driver that loads after Win32 has no console to say them on.
     const RECORD: bool = false;
+    /// Loops bytes back through the chip at load, to test it and to prove its receive path. A chip whose own system
+    /// software runs no such test turns it off.
+    const SELF_TEST: bool = true;
     /// The last line `driver_entry` prints.
     const BANNER: &'static str;
     /// Print on the HAL's text console (true) or through `DbgPrint` (false). A driver that loads after Win32 must not use
@@ -1011,15 +1014,25 @@ unsafe fn connect_interrupt<C: Chip>(e: &mut PortExt, node: &PortNode, irq: Irq)
 /// Brings one port up and starts its timer, and its interrupt where it has one.
 unsafe fn start_port<C: Chip>(driver: *mut c_void, regs: *mut u8, index: usize, node: &PortNode) -> Result<(), NtStatus> {
     let dev = make_port::<C>(driver, regs, index)?;
-    let e = ext_of(dev);
+    bring_up::<C>(ext_of(dev), node);
+    Ok(())
+}
+
+/// Sets the line, opens and arms a made port, and runs the chip's self-test around arming it when it has one.
+unsafe fn bring_up<C: Chip>(e: &mut PortExt, node: &PortNode) {
     apply_line::<C>(e);
     open_port::<C>(e);
-    self_test::<C>(e);
-    arm_port::<C>(e, node);
-    let (by_irq, by_poll) = prove_receive::<C>(e);
-    report::<C>("received by interrupt ", Some(by_irq));
-    report::<C>("received by poll ", Some(by_poll));
-    Ok(())
+    if C::SELF_TEST {
+        self_test::<C>(e);
+    }
+    let connected = arm_port::<C>(e, node);
+    if C::SELF_TEST {
+        let (by_irq, by_poll) = prove_receive::<C>(e);
+        report::<C>("received by interrupt ", Some(by_irq));
+        report::<C>("received by poll ", Some(by_poll));
+    } else {
+        report::<C>(if connected { "interrupt connected, port " } else { "polled, port " }, Some(e.index as u32));
+    }
 }
 
 /// The chip crate's `DriverEntry` calls this.
