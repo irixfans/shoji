@@ -152,6 +152,8 @@ def evaluate(fetch, win, reg, before, lo, depth=0):
         if a[0] == "c":
             return ("c", (s32(a[1] << s) if n == "sll" else a[1] << s) & W)
         return ("shl", s, x, i.rt)
+    if n == "bgezal" and reg == 31 and i.rs == 0:
+        return ("c", (x + 8) & W)     # `bal` reads the program counter
     if n == "cop1" and i.rs in (0, 1):
         return ("hook",)        # a value another routine left in a floating-point register
     if n in ("lw", "lwu", "ld"):
@@ -187,6 +189,27 @@ def table_shape(node):
     return sum(c[1] for c in consts) & wmask(), other[0], node[1]
 
 
+def code_table(fetch, node):
+    """(base, scaled index, entries) of a jump to `const + index * 8` into a run of `jr ra` entries with a plain instruction in the
+    delay slot (a register-number accessor), or None."""
+    ts = terms(node, [])
+    other = [t for t in ts if t[0] != "c"]
+    if len(other) != 1 or other[0][0] != "shl" or other[0][1] != 3 or len(ts) < 2:
+        return None
+    base = sum(t[1] for t in ts if t[0] == "c") & wmask()
+    out = []
+    while len(out) < 512:
+        t = CTX["canon"](base + 8 * len(out))
+        try:
+            e, d = mips.Insn(t, fetch(t)), mips.Insn(t + 4, fetch(t + 4))
+        except KeyError:
+            break
+        if e.name != "jr" or e.rs != 31 or d.kind not in ("alu", "load", "store", "cp0", "fp"):
+            break
+        out.append(t)
+    return (other[0], out) if out else None
+
+
 def resolve(fetch, a, start):
     """What the `jr` at a (not through ra) is: ("const", canonical target), ("table", index register, targets, address of the
     shift that scales the index), ("indirect", None) for a jump to a code pointer from outside the routine, or None."""
@@ -197,6 +220,9 @@ def resolve(fetch, a, start):
     if node[0] == "c":
         return ("const", CTX["canon"](node[1]))
     shape = table_shape(node)
+    if not shape and (code := code_table(fetch, node)):
+        (_, _, sx, idx), out = code
+        return ("table", idx, out, sx)
     if not shape:
         if node[0] in ("in", "hook") or node[0] == "ld" and not any(t[0] == "shl" for t in terms(node[2], [])):
             return ("indirect", None)     # a code pointer from outside the routine: its caller, a hook register or a variable
@@ -300,10 +326,23 @@ def returns_through_copy(fetch, ins, start, edges, sizes, memo):
     IN = {start: frozenset({31})}
     work = [start]
 
+    def alias_of(i, s):
+        """`and` with a mask of the low 29 bits and `or` with a segment base only change which alias of an address a register holds."""
+        if i.name not in ("and", "or") or not i.rd:
+            return None
+        src, other = (i.rs, i.rt) if i.rs in s else (i.rt, i.rs) if i.rt in s else (None, None)
+        if src is None:
+            return None
+        v = evaluate(fetch, ins, other, i.addr, start)
+        keep = 0x1FFFFFFF
+        return v[0] == "c" and (v[1] & keep == keep if i.name == "and" else v[1] & keep == 0)
+
     def step(i, s):
         c = copy_of(i)
         if c:
             return (s | {c[0]}) if c[1] in s else (s - {c[0]})
+        if alias_of(i, s):
+            return s | {i.rd}
         return s - writes(i)
 
     def call_out(i, s):

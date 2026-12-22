@@ -38,8 +38,13 @@ def reason_of(e):
 
 
 def not_code(img, r):
-    """A routine the map lists but whose words are not instructions (a table, sample data): a quarter undecodable, or a tenth in 4 KiB or more."""
+    """A routine the map lists but whose words are not instructions (a table, sample data, a message): a quarter undecodable, a tenth in
+    4 KiB or more, or text (three quarters of the bytes printable, in 16 bytes or more)."""
     n = r.size // 4
+    if r.size >= 16 and r.size < 1 << 20:
+        text = b"".join(img.word(a).to_bytes(4, "big") for a in range(r.addr, r.addr + r.size, 4))
+        if sum(32 <= c < 127 or c in (9, 10, 13) for c in text) * 4 >= len(text) * 3:
+            return True
     bad = sum(mips.Insn(a, img.word(a)).name == "bad" for a in range(r.addr, r.addr + r.size, 4))
     return bad > 0 and (bad * 4 >= n or (r.size >= 4096 and bad * 10 >= n))
 
@@ -60,6 +65,10 @@ def called_targets(img, routines):
     return out | {t for r in routines for t in restructure.bal_targets(img.word, r.addr, r.size, {x.addr for x in routines})}
 
 
+CODE_CALLED = set()      # the jal targets in real code only: a routine only data calls is data too
+RUNS_OUT = ("runs off the image", "falls off the routine", "control flow leaves the routine")
+
+
 def lift_routine(img, r, fname, sizes, timeout=30):
     """(status, fields). status is "lifted" with the Rust text, "declined" with a reason, or "not code"."""
     if not_code(img, r):
@@ -70,6 +79,11 @@ def lift_routine(img, r, fname, sizes, timeout=30):
         text, st = restructure.restructure(img.word, r.addr, r.size, sizes, fname, img.abi)
         return "lifted", {"text": text, "stats": dict(st)}
     except restructure.Unsup as e:
+        if r.addr not in CODE_CALLED:
+            if str(e).startswith("returns through a return address"):
+                return "not code", {"reason": "a shared epilogue, not a routine"}      # the map lists the tail its neighbours branch to
+            if str(e) in RUNS_OUT or str(e) == "bad":
+                return "not code", {"reason": "data: its flow leaves the image or reaches an undecodable word, and nothing calls it"}
         return "declined", {"reason": reason_of(e), "detail": str(e)}
     except Slow:
         return "declined", {"reason": "timeout (%d s)" % timeout}
@@ -94,6 +108,8 @@ def lift_image(img, chips, only=None, tier0_fallback=False, timeout=30):
     restructure.STACKARGS.clear()
     restructure.CALLED.clear()
     restructure.CALLED.update(called_targets(img, every))
+    CODE_CALLED.clear()
+    CODE_CALLED.update(called_targets(img, [r for r in every if not not_code(img, r)]))      # a data word that looks like a jal calls nothing
     out = []
     for r in routines:
         status, f = lift_routine(img, r, nm[r.addr], sizes, timeout)

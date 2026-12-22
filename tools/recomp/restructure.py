@@ -119,6 +119,8 @@ def decode_stmts(i, frame, slots_used):
         "mthi": lambda: [("set", "hi", a)], "mtlo": lambda: [("set", "lo", a)],
         "movz": lambda: dst(rd, ("sel", ("cmp", "eq", b, C(0)), a, V(REG(rd)))), "movn": lambda: dst(rd, ("sel", ("cmp", "ne", b, C(0)), a, V(REG(rd)))),
         "pref": lambda: [],
+        "ll": lambda: dst(rt, ("ac", "ll32", [padd(a, imm)], 32)), "lld": lambda: dst(rt, ("ac", "ll64", [padd(a, imm)], 64)),
+        "sc": lambda: dst(rt, ("ac", "sc32", [padd(a, imm), b], 32)), "scd": lambda: dst(rt, ("ac", "sc64", [padd(a, imm), b], 64)),
         "tge": lambda: trap(i, a, b), "tgeu": lambda: trap(i, a, b), "tlt": lambda: trap(i, a, b), "tltu": lambda: trap(i, a, b),
         "teq": lambda: trap(i, a, b), "tne": lambda: trap(i, a, b),
     }
@@ -292,6 +294,32 @@ def discover(fetch, start, size_, starts):
     return ins, tails, borrowed, tables, consts
 
 
+def is_move(i, dst=None, src=None):
+    return (i.name in ("addu", "daddu", "or") and i.rt == 0 and (dst is None or i.rd == dst) and (src is None or i.rs == src)
+            and i.rd != 0)
+
+
+def pc_capture(ins, i):
+    """True for `bal .+8` that only reads the program counter: ra was copied to a register before it and is put back from that
+    register before the next branch, so the link value is not a return address."""
+    if i.name != "bgezal" or i.rs != 0 or i.btarget() != i.addr + 8:
+        return False
+    keep = next((j.rd for j in (ins.get(i.addr - 4 * k) for k in range(1, 6)) if j and is_move(j, None, 31)), None)
+    if keep is None:
+        return False
+    a = i.addr + 4
+    for _ in range(12):
+        j = ins.get(a)
+        if j is None or j.kind in ("branch", "jump") and not is_move(j):
+            return False
+        if is_move(j, 31, keep):
+            return True
+        if j.kind != "alu" or keep in insn_rw(j)[1]:
+            return False
+        a += 4
+    return False
+
+
 def build_cfg(fetch, start, size_, void=False, sizes=None):
     starts = set(sizes or ())
     ins, tails, _, tables, consts = discover(fetch, start, size_, starts)
@@ -304,9 +332,9 @@ def build_cfg(fetch, start, size_, void=False, sizes=None):
             raise Unsup("computed jump")
         if i.name == "jalr" and i.rd != 31:
             raise Unsup("jalr with a link register other than ra")
-        if i.kind == "bad" or i.name in ("ll", "lld", "sc", "scd"):
+        if i.kind == "bad":
             raise Unsup(i.name)
-        if i.name in LINKB:
+        if i.name in LINKB and not pc_capture(ins, i):
             raise Unsup("branch and link")
         if i.name == "cop1" and i.rs == 2 and i.rd == 31 and any(
                 (j := ins.get(i.addr + 4 * k)) and j.name == "andi" and j.rs == i.rt and j.imm & 0x3F07C for k in range(1, 8)):
@@ -328,7 +356,8 @@ def build_cfg(fetch, start, size_, void=False, sizes=None):
         if not EXPLICITSP[0] and ins[a].name in ("addiu", "daddiu") and ins[a].rt == 29 and ins[a].rs == 29 and ins[a].imm < 0:
             frame = -ins[a].imm
             break
-    if EXPLICITSP[0] and any(i.name in ("lw", "ld") and i.rt == 31 and i.rs == 29 for i in ins.values()):
+    ra_saved = {i.imm for i in ins.values() if i.name in ("sw", "sd") and i.rt == 31 and i.rs == 29}
+    if EXPLICITSP[0] and any(i.name in ("lw", "ld") and i.rt == 31 and i.rs == 29 and i.imm not in ra_saved for i in ins.values()):
         raise Unsup("returns through a return address read from a frame it did not set up")
     slots_used = {}
     blocks = {}
@@ -487,8 +516,10 @@ def build_cfg(fetch, start, size_, void=False, sizes=None):
             base = {"beql": "beq", "bnel": "bne", "blezl": "blez", "bgtzl": "bgtz", "bltzl": "bltz", "bgezl": "bgez", "bc1fl": "bc1f", "bc1tl": "bc1t"}.get(n, n)
             cond = {"beq": ("cmp", "eq", V(REG(i.rs)), V(REG(i.rt))), "bne": ("cmp", "ne", V(REG(i.rs)), V(REG(i.rt))),
                     "blez": ("cmp", "les", V(REG(i.rs)), C(0)), "bgtz": ("cmp", "gts", V(REG(i.rs)), C(0)),
-                    "bltz": ("cmp", "lts", V(REG(i.rs)), C(0)), "bgez": ("cmp", "ges", V(REG(i.rs)), C(0)),
+                    "bltz": ("cmp", "lts", V(REG(i.rs)), C(0)), "bgez": ("cmp", "ges", V(REG(i.rs)), C(0)), "bgezal": ("cmp", "ges", V(REG(i.rs)), C(0)),
                     "bc1f": ("cmp", "eq", ("ac", "fcc", [], 32), C(0)), "bc1t": ("cmp", "ne", ("ac", "fcc", [], 32), C(0))}[base]
+            if n == "bgezal":
+                b.stmts.append(("set", REG(31), C(a + 8)))    # a `bal .+8` that pc_capture accepted
             ds = delay()
             c0 = simp(cond)
             known = ("eq" if c0 == ("cmp", "eq", C(0), C(0)) else "ne" if c0 == ("cmp", "ne", C(0), C(0)) else None) if c0[2][0] == "c" and c0[3][0] == "c" else None
@@ -1011,7 +1042,41 @@ def dominators(blocks, entry, rpo):
     return idom, preds, idx
 
 
+DISPATCH = [False]     # the routine under way runs as a loop over a block number
+
+
+def dispatch_loop(blocks, rpo):
+    """Control flow no nest of blocks and loops can express (a loop with two entries): every block is one arm of a `loop` over a block
+    number, and each jump sets the number and goes round again."""
+    num = {x: k for k, x in enumerate(rpo)}
+    DISPATCH[0] = True
+
+    def go(t):
+        return [("set", "pc", C(num[t])), ("continue", "lpc")]
+    arms = []
+    for x in rpo:
+        b, t = blocks[x], blocks[x].term
+        out = list(b.stmts)
+        if t[0] == "ret":
+            out.append(("return", t[1]))
+        elif t[0] == "halt":
+            out.append(("halt", t[1]))
+        elif t[0] == "goto":
+            out += go(t[1])
+        else:
+            out.append(("if", t[1], go(t[2]), go(t[3])))
+        arms.append(out)
+    def tree(lo, hi):
+        if hi - lo == 1:
+            return arms[lo]
+        mid = (lo + hi) // 2
+        return [("if", ("cmp", "ltu", V("pc"), C(mid)), tree(lo, mid), tree(mid, hi))]
+    body = tree(0, len(arms))
+    return [("set", "pc", C(0)), ("loop", "lpc", body)]
+
+
 def structure(blocks, entry, stats):
+    DISPATCH[0] = False
     rpo = rpo_order(blocks, entry)
     idom, preds, idx = dominators(blocks, entry, rpo)
     kids = collections.defaultdict(list)
@@ -1027,7 +1092,8 @@ def structure(blocks, entry, stats):
                 while y != s and y != entry:
                     y = idom[y]
                 if y != s:
-                    raise Unsup("irreducible")
+                    stats["dispatch_loop"] += 1
+                    return dispatch_loop(blocks, rpo)
             else:
                 fwd_in[s] += 1
     merge = {x for x in rpo if fwd_in[x] >= 2}
@@ -1547,7 +1613,7 @@ def render(body, params, start, stats, void=False, name=None, inputs=()):
     for v in inputs:
         out.append("    let mut %s: u%d = g.r[%d] as u%d;" % (v, VW.get(v, w), int(v[2:]) if v.startswith("sv") else abi.cur().regs.index(v), VW.get(v, w)))
     for v in sorted(names):
-        out.append("    let mut %s: u%d;" % (v, VW.get(v, 32)))
+        out.append("    let mut %s: u%d%s;" % (v, VW.get(v, 32), " = 0" if DISPATCH[0] else ""))      # rustc cannot follow a loop over a block number
     SELF[:] = [start, hname(start)]
     try:
         r_body(body, 1, out)

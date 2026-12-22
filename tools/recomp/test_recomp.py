@@ -403,6 +403,18 @@ class BranchAndLink(unittest.TestCase):
         text = self.lift(["addu v0, a0, a0", "jr ra", "nop"])
         self.assertIn("callg(g, 0x81000100, &[a0.wrapping_add(1)])", text)
 
+    ACCESSOR = ["sll t0, a0, 3", "addu k1, ra, zero", "bal next", "nop", "next:", "addu k0, ra, zero", "addu ra, k1, zero",
+                "addu k0, k0, t0", "addiu k0, k0, 24", "jr k0", "nop", "jr ra", "mfc0 v0, 0", "jr ra", "mfc0 v0, 1", "jr ra", "mfc0 v0, 2"]
+
+    def test_a_bal_that_only_reads_the_program_counter_is_a_register_numbered_switch(self):
+        t = lift(self.ACCESSOR, size=44)[0]
+        for want in ("cp0_read::<0, 0>()", "cp0_read::<1, 0>()", "cp0_read::<2, 0>()"):
+            self.assertIn(want, t)
+
+    def test_a_bal_whose_link_is_not_put_back_is_still_declined(self):
+        with self.assertRaisesRegex(restructure.Unsup, "branch and link"):
+            lift([x for x in self.ACCESSOR if x != "addu ra, k1, zero"], size=40)
+
     def test_a_bal_into_the_middle_of_a_routine_is_still_declined(self):
         with self.assertRaisesRegex(restructure.Unsup, "branch and link"):
             lift(["bal next", "nop", "next:", "jr ra", "nop"])
@@ -430,6 +442,26 @@ class ExplicitStackPointer(unittest.TestCase):
         with self.assertRaises(restructure.Unsup) as e:
             lift(["addiu sp, sp, -16", "sw ra, 12(sp)", "addiu sp, sp, -4", "lw ra, 16(sp)", "jr ra", "addiu sp, sp, 20"])
         self.assertIn("return address", str(e.exception))
+
+
+    def test_a_return_address_reloaded_from_the_slot_it_was_saved_in_after_a_stack_switch_is_a_return(self):
+        text = lift(["addiu sp, sp, -24", "sw ra, 20(sp)", "addu v1, sp, zero", "addiu v1, v1, -16", "addu sp, v1, zero", "addiu sp, sp, 16",
+                     "lw v0, 0(sp)", "addu sp, v1, zero", "addiu sp, sp, 16", "lw ra, 20(sp)", "jr ra", "addiu sp, sp, 24"])[0]
+        self.assertIn("return", text)
+
+
+class LoadLinked(unittest.TestCase):
+    def test_a_load_linked_and_store_conditional_pair_is_lifted(self):
+        text = lift(["again:", "ll t0, 0(a0)", "addiu t1, t0, 1", "sc t1, 0(a0)", "beq t1, zero, again", "nop", "jr ra", "addu v0, t0, zero"])[0]
+        self.assertIn("ll32(a0)", text)
+        self.assertIn("sc32(a0,", text)
+
+
+class Irreducible(unittest.TestCase):
+    def test_a_loop_entered_at_two_places_runs_as_a_loop_over_a_block_number(self):
+        text = lift(["beq a0, zero, B", "nop", "A:", "addiu v0, v0, 1", "B:", "addiu v0, v0, 2", "bne v0, a1, A", "nop", "jr ra", "nop"])[0]
+        self.assertIn("loop {", text)
+        self.assertIn("pc = ", text)
 
 
 class FloatingPoint(unittest.TestCase):
@@ -488,6 +520,11 @@ class ReturnCopy(unittest.TestCase):
         self.assertNotIn("callg(g, ra", text)
         self.assertIn("rfset::<17>(g, a0)", text)
 
+
+    def test_a_return_through_another_alias_of_ra_is_a_return(self):
+        code = ["addu t4, ra, zero", "lui at, 0x1fff", "ori at, at, 0xffff", "and t4, t4, at", "lui at, 0x8000", "or t4, t4, at", "jr t4", "nop"]
+        text = lift(code)[0]
+        self.assertNotIn("callg(g,", text)
 
     def test_a_callee_that_hops_to_its_own_code_through_a_register_keeps_the_copy(self):
         code = ["addu t4, ra, zero", "jal 0x81000100", "nop", "jr t4", "addu v0, a0, zero"]
@@ -856,6 +893,18 @@ class Manifest(unittest.TestCase):
                   open(os.path.join(chips, "map.json"), "w"))
         self.chips = chips
 
+    def test_a_jal_look_alike_in_data_is_not_a_call(self):
+        epilogue = mipsasm.assemble(["lw ra, 20(sp)", "addiu sp, sp, 24", "jr ra", "nop"], BASE)
+        text = b"Usable m" + (0x0c000000 | (BASE >> 2) & 0x3FFFFFF).to_bytes(4, "big") + b"emory found. Mak"
+        data = b"".join(w.to_bytes(4, "big") for w in epilogue) + text
+        img = images.Image("test", data, ((BASE, BASE + len(data), 0),), "o32", "map.json", "seg", "test.bin")
+        chips = os.path.join(self.tmp.name, "chips2")
+        os.makedirs(chips)
+        fn = lambda a, s: {"address": {"address": hex(a), "segment": "seg"}, "size": hex(s), "kind": "function", "grade": "x"}
+        json.dump({"functions": [fn(BASE, 16), fn(BASE + 16, len(text))]}, open(os.path.join(chips, "map.json"), "w"))
+        by = {r["address"]: r for r in emit.lift_image(img, chips)["routines"]}
+        self.assertEqual((by[BASE]["status"], by[BASE + 16]["status"]), ("not code", "not code"))
+
     def test_manifest_lists_lifted_declined_and_not_code(self):
         res = emit.lift_image(self.img, self.chips)
         out = os.path.join(self.tmp.name, "out")
@@ -900,6 +949,31 @@ class DeclineReports(unittest.TestCase):
 
 
 class NotCode(unittest.TestCase):
+    def test_words_whose_flow_leaves_the_image_and_nothing_calls_are_data(self):
+        data = (0x27bdffe8).to_bytes(4, "big") + (0x0bffffff).to_bytes(4, "big") + bytes(4)        # addiu sp, sp, -24; j far away; nop
+        img = images.Image("t", data, ((BASE, BASE + len(data), 0),), "o32", "", "")
+        emit.CODE_CALLED.clear()
+        self.assertEqual(emit.lift_routine(img, images.Routine(BASE, 12), "r", {BASE: 12})[0], "not code")
+        emit.CODE_CALLED.add(BASE)
+        self.assertEqual(emit.lift_routine(img, images.Routine(BASE, 12), "r", {BASE: 12})[0], "declined")
+        emit.CODE_CALLED.clear()
+
+
+    def test_an_epilogue_nothing_calls_is_not_a_routine_but_a_called_one_is_declined(self):
+        words = mipsasm.assemble(["lw ra, 20(sp)", "addiu sp, sp, 24", "jr ra", "nop"], BASE)
+        img = images.Image("t", b"".join(w.to_bytes(4, "big") for w in words), ((BASE, BASE + 16, 0),), "o32", "", "")
+        emit.CODE_CALLED.clear()
+        self.assertEqual(emit.lift_routine(img, images.Routine(BASE, 16), "r", {BASE: 16})[0], "not code")
+        emit.CODE_CALLED.add(BASE)
+        self.assertEqual(emit.lift_routine(img, images.Routine(BASE, 16), "r", {BASE: 16})[0], "declined")
+        emit.CODE_CALLED.clear()
+
+    def test_a_message_the_map_lists_as_a_routine_is_data(self):
+        data = b"\r\nUsable memory found. Make sure you have a full bank\r\n\0\0"
+        data += bytes(-len(data) % 4)
+        img = images.Image("t", data, ((BASE, BASE + len(data), 0),), "o32", "", "")
+        self.assertTrue(emit.not_code(img, images.Routine(BASE, len(data))))
+
     def test_big_run_with_a_tenth_undecodable_words_is_data(self):
         words = [0x70000000 if k % 8 == 0 else 0x24020001 for k in range(2048)]        # 12.5 percent op 28, the rest addiu
         data = b"".join(w.to_bytes(4, "big") for w in words)

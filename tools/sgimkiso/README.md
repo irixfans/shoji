@@ -1,6 +1,6 @@
 # sgimkiso
 
-Remasters the user's own Windows NT 4.0 for MIPS CD into an install CD for one SGI IP family, for QEMU (sgi-origami) or iris. One command, the user's CD and a family in, a CD out. Microsoft's files are never in this repository or a release: they exist only in the output.
+Builds the SGI CD for one SGI IP family from the Microsoft Windows NT 4.0 for MIPS ISO, for QEMU (sgi-origami) or iris, the way SGI built its own NT 4.0 CD for the Visual Workstation ([the research note](../../docs/research/sgi-oem-cd.md)). One command, the Microsoft ISO and a family in, an ISO out. Microsoft's files are never in this repository or a release: they exist only in the output.
 
 ```sh
 cargo build --release --locked        # in this directory; one static-linking-friendly binary, no runtime dependency
@@ -20,18 +20,22 @@ The family answer sets (`ipNN/family`) and the INF files they name are compiled 
   Microsoft shipped for MIPS, and the final release) is a warning, not a refusal; so is a `SETUPLDR` that is not the loader the answer sets ran with.
 - The drivers directory has every file the answer set names, or the build lists the missing ones and stops. Names are checked as `mkoem lint` does (upper case, 8.3, no
   Microsoft file or service name reused, no text-mode map the CD's file already matches); the answer-file keys are linted in CI by `tools/ntsetup/mkoem`.
-- The output is read back and checked against the input as `mkoem verify` does, and a CD that fails is deleted: every Microsoft file byte-identical, `TXTSETUP.SIF` the CD's
-  lines plus ours and nothing else, nothing added that the build did not list.
+- The output is read back and checked against the input as `mkoem verify` does, and a CD that fails is deleted: every Microsoft file byte-identical except the edited ones below,
+  each edited file the CD's own text or hive plus ours and nothing else (every key and value of the SYSTEM hive still there, `DISPLAY.INF` a superset of the cabinet's `display.inf`), nothing added that the build did not list.
+  `tools/ntsetup/checkcd NT.iso SGI.iso SERVICE...` repeats the check with other readers (`isoinfo`, `cabextract`, libhivex), and `tools/bootcheck/boot` runs it on every `*-iso-setup` CD it builds.
 
 ## What it changes on the CD
 
 | Where | What |
 |---|---|
-| `\MIPS\TXTSETUP.SIF` | the CD's file with the lines for our display, keyboard and pointer inserted (the logic of `tools/ntsetup/mktxtsetup`, which a test compares byte for byte for every family) |
-| `\MIPS\WINNT.SIF` | the machine's answer file: our HAL as the OEM computer type, our drivers as OEM entries, unattended text mode and GUI mode |
+| `\MIPS\TXTSETUP.SIF` | the CD's file with the lines for our display, keyboard and pointer inserted (the logic of `tools/ntsetup/mktxtsetup`, which a test compares byte for byte for every family), each run of added lines marked `; sgimkiso` |
+| `\MIPS\LAYOUT.INF`, `\MIPS\DOSNET.INF` | the CD's files with a line for each of our files (Setup's file lists); the sizes of Microsoft's lines are left as they were, as SGI's CD left them |
+| `\MIPS\SYSTEM` | the SYSTEM hive template Setup copies to the new system, with a service key for each of our display drivers and its `Device0` (`InstalledDisplayDrivers`, `VgaCompatible` and the `Config` values of `txtsetup.oem`), added to the hive in place (`src/hive.rs`: new keys in a new bin, subkey lists as `lf` or `ri`, which NT 4.0 reads; it refuses `lh`) |
+| `\MIPS\DISPLAY.INF` | replaces `DISPLAY.IN_`: the cabinet's `display.inf` (`src/cab.rs` reads the cabinet) with a section for each of our display drivers added |
+| `\MIPS\WINNT.SIF` | with `--disk` only: the machine's answer file, our HAL as the OEM computer type, our drivers as OEM entries, unattended text mode and GUI mode |
 | `\MIPS\*.SYS`, `*.DLL` | our display and keyboard drivers under their own names; no Microsoft name is replaced |
 | `\$OEM$\TEXTMODE` | `TXTSETUP.OEM`, our HAL and the SCSI miniport, with the family's tag file (`windy.tag`, `windo2.tag`, `origint.tag`, `sindows.tag`) and the disk label `SGI Windows NT Drivers` |
-| `\$OEM$` | `CMDLINES.TXT`, INF files and `oemsetup.inf` trees for the drivers installed in GUI mode (serial, network, OpenGL, the Welcome box), each under its own service name |
+| `\$OEM$` | `CMDLINES.TXT`, INF files and `oemsetup.inf` trees for the drivers installed in GUI mode (serial, network, OpenGL, the Welcome box), each under its own service name; the attended CD leaves out `AUTOLOGN.INF`, the unattended install's logon |
 | `\SHOJI` | with `--boot-files`, the built firmware the machine's route needs (below) |
 
 `--set UserData.ComputerName=NT1` changes a key of the answer file (the names, the product id). `--bench` adds the boot checks' extras.
@@ -41,8 +45,9 @@ The image is plain ISO 9660 with the CD's identifiers as they are. The writer la
 ## Two kinds of CD
 
 With `--disk` the CD is for the prepared disk below: an answer file that runs text mode unattended and an OEM tree that names the HAL and drivers.
-Without it the CD is for a blank disk and a user at the keyboard. `WINNT.SIF` then loses its `[data]`, `[Unattended]`, `[MassStorageDrivers]` and
-`[DisplayDrivers]` sections (any `[Unattended]` makes text mode unattended, and that needs the local source), and `TXTSETUP.SIF` names what the answer file named:
+Without it the CD is for a blank disk and a user at the keyboard, and it carries no `WINNT.SIF`: any answer file makes GUI mode unattended, and unattended GUI mode stops at once
+("Internal Setup data structures are corrupted (phase 0)") because text mode, given an answer file with no `[data]`, writes a `$winnt$.inf` without `MsDosInitiated`, a key GUI mode requires (read from `syssetup.dll`); with no answer file it writes `msdosinitiated = "0"` and GUI mode goes on (both seen on the O2).
+`TXTSETUP.SIF` names what the answer file would have named:
 each `[[hal]]` table of the answer set becomes a `[Computer]`, `[Map.Computer]`, `[Hal]` and `[Hal.Load]` entry matched on the firmware's system identifier, each
 `[[scsimap]]` table a `[Map.SCSI]` line (and, for a miniport of ours, its `[SCSI.Load]`, `[SCSI]` and `[SourceDisksFiles.mips]` lines), and the `[[driver]]` tables keep their display, keyboard and pointer entries.
 The HAL file goes to `\MIPS` with the drivers. Every family's answer set (`ipNN/family`) has its `[[hal]]` and `[[scsimap]]` tables, keyed on the identifiers the stage trees report
@@ -53,12 +58,9 @@ lacks: it would load on every machine, and the Origin 300's ISP12160 miniport th
 The stage's firmware runs `ARCINST` from the CD when the disk has no partition at all (the real route: Configure Partitions, Create System Partition, which formats it),
 then `setupldr`. Text mode makes D: from the rest of the disk and formats it.
 
-What the blank-disk route does not do: reach the desktop on a machine whose display driver is ours. Text mode cannot create the service key or `InstalledDisplayDrivers` of a display driver that Microsoft's registry
-template lacks: they come from the `Config` lines of an OEM `txtsetup.oem`, which text mode reads only when `OemPreinstall` is set (so unattended) or from a floppy the user picks
-under "Other". `TXTSETUP.SIF`'s own `[KeysToAdd]` did not write them on a fresh install either (tried, and removed), nor did the display entry's third field. The first
-GUI-mode boot therefore stops with 0xC0000143, DISPLAY_DRIVER.DLL missing. Making Setup unattended after arcinst does not work either: with a freshly partitioned disk unattended text mode
-stops ("unable to locate the hard drive partition prepared by the MS-DOS portion of Setup", or with `[data]` removed STOP 0x3B), because its target is only a partition that holds
-`\$WIN_NT$.~LS`, which `arcinst` cannot stage ([the probe, section 9](../../docs/research/setup-unattended-probe.md)). So the install that reaches the desktop is the `--disk` one.
+The display's service key and `Device0` are in the CD's SYSTEM hive template (above), so GUI mode finds our display driver on its first boot: no STOP 0xC0000143, and Setup's own "Detected Display" box names it.
+The user answers GUI mode's wizard pages (name, CD key, computer name, administrator password, repair disk, components, network), and the desktop follows; `o2-blank-iso-setup` does exactly that by key.
+An unattended install on a blank disk is not possible: text mode with an answer file needs a `\$WIN_NT$.~LS` that `arcinst` cannot stage ([the probe, section 9](../../docs/research/setup-unattended-probe.md)), so the unattended install is the `--disk` one.
 
 ## The target disk
 
@@ -86,7 +88,7 @@ Every family CD registers every display miniport its machines can have, and noth
 `[DisplayDrivers]` names them all, so text mode installs the one its loader detected from the stage's display node. The board's `unattend.inf` (`drivers/NAME/unattend.inf`, run from `cmdlines.txt`)
 copies its miniport and display DLL to system32 and writes its video service (Group `Video`, Start 1, ErrorControl 0) and `Device0`, so every other board of the family is on the disk and registered too.
 Each miniport's `HwFindAdapter` looks for its own hardware and returns `ERROR_DEV_NOT_EXIST` when it is absent, so only the board that is fitted becomes `\Device\Video0`; without one, stock VGA is.
-A node whose identifier names another board's miniport is refused (`hal-display`'s `node::names_another_board`), because the family's miniports are all offered every display node. The VPro miniport also gets `NodeRequired` (text mode's `[Config]` and its INF), because its search without any node is a look at the Octane2's widget, a bus error on any other machine.
+A node whose identifier names another board's miniport is refused (`hal-display`'s `node::names_another_board`), because the family's miniports are all offered every display node.
 
 The firmware names the multiprocessor form of a system only when the machine has more than one processor (`SGI-IP27_mp`, `SGI-IP35_mp`; `Tree::add_system`). Each family's `[[hal]]` tables carry both forms, so
 Setup picks the uniprocessor or multiprocessor kernel and HAL by itself (`detect_hal = true` puts them in `TXTSETUP.SIF` on the prepared-disk CD too; the Indy and Indigo2 keep their one OEM HAL).

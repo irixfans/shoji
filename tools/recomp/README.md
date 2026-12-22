@@ -19,8 +19,8 @@ reverse a word on a little-endian build.
 
 Boundaries come from the map. A name with confidence 65 or more becomes the Rust function name (two routines claiming one
 name each get their address appended). A lower-confidence name stays out of the code: the routine is `fn_<address>` and the
-candidate is recorded in `names.sidecar.json`, keyed by that name. A map entry whose words mostly do not decode is reported as
-`not code` and left out of the coverage counts.
+candidate is recorded in `names.sidecar.json`, keyed by that name. A map entry whose words mostly do not decode, or are text, is reported as `not code`, and so is one that nothing but data calls and
+that is a shared epilogue (a neighbour's branch target) or whose flow leaves the image: all are left out of the coverage counts.
 
 ## Run
 
@@ -48,27 +48,32 @@ which is what a harness that stubs the callees needs (below). A routine that tak
 | frame objects | a frame whose address is taken, or that is read as bytes, lives in guest memory below `g.r[29]`; callees get it as their `sp`; a callee that reads stack arguments finds them there |
 | computed jumps | a `jr` whose target is a constant, a copy of `ra`, or a table is resolved (`jumps.py`); one through a code pointer from outside the routine (an input, a floating-point-register hook, a loaded pointer) is a tail call through it |
 | what a call reads and writes | after a call only the registers the callee and its callees write are lost (an epilogue's reload of a saved register is not a write); a register a callee reads that is not an argument is stored into the register file before the call (`rfset`), and the callee-saved ones put back after it |
+| `ll`, `sc`, `lld`, `scd` | helpers in `rt.rs` that keep the link address and value and compare-and-swap on the store |
+| irreducible control flow | a loop over a block number (`pc`) with a tree of comparisons at its top; the locals are initialised for rustc |
+| `bal .+8` | a program-counter read: ra was copied away before it and is put back after it, so the register-numbered accessors (`jr` into a run of `jr ra; mfc0 v0, N` pairs) become a switch on the register number |
 | traps | `teq` and the other conditional traps test in Rust and execute the real instruction to trap; `add`, `addi`, `sub`, `dadd`, `daddi` and `dsub` wrap, and on signed overflow execute the real instruction, so they trap as SGI's code does |
 | `sp` outside a prologue and epilogue | the routine is lifted again with no frame: `sp` is a value in the register file; declined when it also returns through a return address it read from a frame it did not set up |
 
-Not done, each declined with its reason in the manifest: `bal` and its relatives, irreducible control flow, `ll`/`sc`, a routine
-that runs into a neighbour or off the image, `jalr` with a link register other than `ra`, a `jr` that is a table nothing bounds,
+Not done, each declined with its reason in the manifest: a `bal` that is not a plain call or a program-counter read, a routine
+that returns to a code pointer it was given (`jalr` with a link register other than `ra`, `jr` through a register the routine
+never set up), a `jr` that is a table nothing bounds or goes to a register set in another routine (the reset vectors),
 square root and `cfc1` from register 0, a routine that tests the floating-point status flags (`cfc1` then `andi` with a flag or
-cause bit), and a read of a register no path wrote that is not a register the routine's callers could set (`hi`, `lo`, `sp`).
+cause bit), a 64-bit address (`xkphys`) in a 32-bit build, which the build's 32-bit pointers cannot reach, a read after a call of a register the call clobbers, and a read of a register no path
+wrote that is not one the routine's callers could set (`hi`, `lo`, `sp`).
 Floating-point conversions to a float round to nearest, and conversions to an integer neither set the inexact or invalid flags
 nor trap; the lifted build is compiled with one register per double, so a host that runs it needs `Status.FR` set while SGI's
 o32 code runs with it clear.
 
 ## Coverage
 
-Routines lifted, by image (`recomp.py IMAGE OUT --no-dispatch`; not-code entries are left out of the counts):
+Routines lifted, by image (`recomp.py IMAGE OUT --no-dispatch`; not-code entries are left out of the counts: O2 3, Indy 7, IP27 16, IP35 37, each text, a table or an epilogue the map lists that no real code calls):
 
 | Image | Lifted | Declined, with the reasons |
 |---|---|---|
-| O2 | 1,259 of 1,275 (98.7%) | 16: return address read from a frame it did not set up 4, computed jump 3, `bal` 2 (reads the program counter), reads never written 2, read after a call clobbered it 2, irreducible 2, tests the status flags 1 |
-| Indy | 1,175 of 1,196 (98.2%) | 21: computed jump 5, runs off the image 4, return address from a frame 3, reads never written 3, `jalr` with another link register 2, irreducible 1, bad 1, `cop1` format 1, tests the status flags 1 |
-| IP27 | 1,492 of 1,520 (98.2%) | 28: computed jump 11, runs off the image 7, `bal` 4, reads never written 2, irreducible 2, implementation register 1, read after a call clobbered it 1 |
-| IP35 | 1,504 of 1,544 (97.4%) | 40: computed jump 11, runs off the image 10, `bal` 4, reads never written 3, irreducible 3, read after a call clobbered it 2, falls off the routine 2, and one each of implementation register, `jalr`, `ll`, bad and control flow leaving the routine |
+| O2 | 1,264 of 1,272 (99.4%) | 8: computed jump 3, `bal` into the middle of a neighbouring routine 2, read after a call clobbered it 2, tests the status flags 1 |
+| Indy | 1,178 of 1,190 (99.0%) | 12: computed jump 3, reads never written 2, `jalr` with another link register 2, a 64-bit (`xkphys`) address in a 32-bit build 2, read after a call clobbered it 1, `cop1` format 1, tests the status flags 1 |
+| IP27 | 1,504 of 1,513 (99.4%) | 9: computed jump 5, reads never written 2, implementation register 1, read after a call clobbered it 1 |
+| IP35 | 1,517 of 1,532 (99.0%) | 15: computed jump 7, reads never written 2, read after a call clobbered it 2, runs off the image 2, implementation register 1, `jalr` 1 |
 
 ## No SGI code in a build
 

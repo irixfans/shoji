@@ -201,6 +201,20 @@ impl Node {
         Ok(())
     }
 
+    /// Removes the file at PATH.
+    pub fn remove(&mut self, path: &str) -> Result<(), String> {
+        let (dir, name) = path.rsplit_once('/').unwrap_or(("", path));
+        let mut cur = self;
+        for p in dir.split('/').filter(|p| !p.is_empty()) {
+            let Kind::Dir(kids) = &mut cur.kind else { return Err(format!("{path}: not found")) };
+            cur = kids.iter_mut().find(|n| key(&n.name) == p.to_uppercase()).ok_or(format!("{path}: not found"))?;
+        }
+        let Kind::Dir(kids) = &mut cur.kind else { return Err(format!("{path}: not found")) };
+        let at = kids.iter().position(|n| key(&n.name) == name.to_uppercase() && !n.is_dir()).ok_or(format!("{path}: not found"))?;
+        kids.remove(at);
+        Ok(())
+    }
+
     /// Replaces the data of the file at PATH.
     pub fn replace(&mut self, path: &str, data: Vec<u8>) -> Result<(), String> {
         let mut cur = self;

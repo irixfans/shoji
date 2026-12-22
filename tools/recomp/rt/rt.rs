@@ -368,6 +368,35 @@ pub unsafe fn st64(a: Addr, v: u64) {
          "sd {t}, 0({a})", ".set pop", a = in(reg) a, h = in(reg) (v >> 32) as u32, l = in(reg) v as u32, t = out(reg) _, u = out(reg) _,
          options(nostack));
 }
+static mut LL_ADDR: Addr = 0;
+static mut LL_VAL: u64 = 0;
+/// ll and sc: the store takes effect only while the word still holds what the load saw, as one atomic compare-and-swap.
+pub unsafe fn ll32(a: Addr) -> u32 {
+    let v = ld32(a);
+    LL_ADDR = a;
+    LL_VAL = v as u64;
+    v
+}
+pub unsafe fn sc32(a: Addr, v: u32) -> u32 {
+    use core::sync::atomic::{AtomicU32, Ordering::SeqCst};
+    let ok = LL_ADDR == a && (*(a as usize as *const AtomicU32)).compare_exchange((LL_VAL as u32).to_be(), v.to_be(), SeqCst, SeqCst).is_ok();
+    LL_ADDR = 0;
+    ok as u32
+}
+#[cfg(target_pointer_width = "64")]
+pub unsafe fn ll64(a: Addr) -> u64 {
+    let v = ld64(a);
+    LL_ADDR = a;
+    LL_VAL = v;
+    v
+}
+#[cfg(target_pointer_width = "64")]
+pub unsafe fn sc64(a: Addr, v: u64) -> u64 {
+    use core::sync::atomic::{AtomicU64, Ordering::SeqCst};
+    let ok = LL_ADDR == a && (*(a as usize as *const AtomicU64)).compare_exchange(LL_VAL.to_be(), v.to_be(), SeqCst, SeqCst).is_ok();
+    LL_ADDR = 0;
+    ok as u64
+}
 /// lwl/lwr/swl/swr and their doubleword forms: the bytes of an unaligned word, in guest (big-endian) order, one byte access each.
 pub unsafe fn lwl(a: Addr, cur: u32) -> u32 {
     let mut v = cur;

@@ -1,5 +1,6 @@
 //! The OEM tree of one machine, a port of tools/ntsetup/mkoem's `build` and `verify`: the files our answer set puts on the CD, from its manifest.toml.
 //! `lint` here holds the checks that keep Microsoft's files untouched; the full answer-file lint stays in mkoem and runs in CI.
+use crate::cdedit::Edits;
 use crate::sif;
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
@@ -382,6 +383,12 @@ pub fn manifest(set: &Set) -> Result<Table, String> {
     toml::from_str(text).map_err(|e| format!("manifest.toml: {e}"))
 }
 
+/// DATA without the lines that name WORD, in any case.
+fn without_line(data: &[u8], word: &str) -> Vec<u8> {
+    let word = word.to_uppercase();
+    data.split_inclusive(|&b| b == b'\n').filter(|l| !String::from_utf8_lossy(l).to_uppercase().contains(&word)).flatten().copied().collect()
+}
+
 /// Assembles the tree: lints, then reads every source and hashes it.
 pub fn build(o: &Options, cd: &Cd) -> Result<Tree, String> {
     let manifest = manifest(o.set)?;
@@ -443,6 +450,10 @@ pub fn build(o: &Options, cd: &Cd) -> Result<Tree, String> {
     }
     let mut out = vec![];
     for e in all {
+        // an attended install logs nobody on: the autologon is for the unattended one
+        if o.interactive && e.dest == format!("{OEM}AUTOLOGN.INF") {
+            continue;
+        }
         let src = e.source.as_str();
         let data: Vec<u8> = if let Some(n) = src.strip_prefix("build:") {
             let p = resolve_build(o.drivers_dir, o.port, n).map_err(|m| format!("{} needs {m} under {}", e.dest, o.drivers_dir.display()))?;
@@ -458,6 +469,7 @@ pub fn build(o: &Options, cd: &Cd) -> Result<Tree, String> {
         } else {
             o.set.get(src).ok_or(format!("{src} is missing"))?.clone()
         };
+        let data = if o.interactive && e.dest == format!("{OEM}CMDLINES.TXT") { without_line(&data, "AUTOLOGN.INF") } else { data };
         let sha = sha256(&data);
         let inst = if e.installed.is_empty() { String::new() } else { format!("installed = {}\n", Value::Array(e.installed.iter().map(|x| Value::String(x.clone())).collect())) };
         lines.push(format!("\n[[file]]\ndest = \"{}\"\nsource = \"{}\"\nsha256 = \"{sha}\"\n{inst}", e.dest, e.source));
@@ -467,18 +479,18 @@ pub fn build(o: &Options, cd: &Cd) -> Result<Tree, String> {
 }
 
 /// Problems with OVERLAY (path -> sha256 of every file) as the user's CD plus the manifest's files. Every Microsoft file is as on the CD, except TXTSETUP.SIF,
-/// which is the CD's lines plus the manifest's drivers' lines; nothing is added that the manifest, or EXTRA, does not list.
-pub fn verify(tree: &Tree, before: &BTreeMap<String, String>, after: &BTreeMap<String, String>, old_sif: &[u8], new_sif: &[u8], extra: &[String]) -> Vec<String> {
+/// which is the CD's lines plus the manifest's drivers' lines, and the files EDITS names (checked by `cdedit::verify`); nothing is added that the manifest, EXTRA or EDITS does not list.
+pub fn verify(tree: &Tree, before: &BTreeMap<String, String>, after: &BTreeMap<String, String>, old_sif: &[u8], new_sif: &[u8], extra: &[String], edits: &Edits) -> Vec<String> {
     let ours: BTreeMap<&str, &Out> = tree.files.iter().map(|f| (f.entry.dest.as_str(), f)).collect();
     let mut bad = vec![];
-    for p in before.keys().filter(|p| !after.contains_key(*p)) {
+    for p in before.keys().filter(|p| !after.contains_key(*p) && !edits.remove.contains(p)) {
         bad.push(format!("{p} is on the CD and not in the output"));
     }
-    for p in after.keys().filter(|p| !before.contains_key(*p) && !ours.contains_key(p.as_str()) && !extra.iter().any(|e| e == *p)) {
+    for p in after.keys().filter(|p| !before.contains_key(*p) && !ours.contains_key(p.as_str()) && !extra.iter().any(|e| e == *p) && !edits.add.iter().any(|a| a.0 == **p)) {
         bad.push(format!("{p} was added and is not in the manifest"));
     }
     for (p, h) in before {
-        if after.get(p).is_some_and(|a| a != h) && !ours.contains_key(p.as_str()) && p != SIF_DEST {
+        if after.get(p).is_some_and(|a| a != h) && !ours.contains_key(p.as_str()) && p != SIF_DEST && !edits.replace.iter().any(|r| r.0 == *p) {
             bad.push(format!("{p} is a Microsoft file and differs from the CD's"));
         }
     }
@@ -496,7 +508,7 @@ pub fn verify(tree: &Tree, before: &BTreeMap<String, String>, after: &BTreeMap<S
         bad.push(format!("{SIF_DEST} differs from the CD's by more than inserted lines"));
     } else {
         match sif::extended(old_sif, &tree.sif) {
-            Ok(want) if want != new_sif => bad.push(format!("{SIF_DEST} is not the CD's file plus exactly the manifest's driver lines")),
+            Ok(want) if sif::unlatin1(&crate::cdedit::mark(&sif::latin1(old_sif), &sif::latin1(&want))) != new_sif => bad.push(format!("{SIF_DEST} is not the CD's file plus exactly the manifest's driver lines")),
             Err(e) => bad.push(format!("{SIF_DEST}: {e}")),
             _ => {}
         }

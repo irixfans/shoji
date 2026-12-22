@@ -1,8 +1,13 @@
 //! Host tests on a synthetic CD: a few made-up files with the shapes of the NT CD's (a MIPS directory, a TXTSETUP.SIF, a kernel with a version resource).
 //! Nothing of Microsoft's is here.
+mod common;
 use sgimkiso::iso::{self, Data, Iso, Kind, Node};
-use sgimkiso::{oem, sif, vh};
+use sgimkiso::{cdedit, oem, sif, vh};
 use std::path::{Path, PathBuf};
+
+const LAYOUT: &str = "[Version]\r\nsignature=\"$Windows NT$\"\r\n\r\n[SourceDisksFiles]\r\nsystem = 1,,188416,,,,,,0\r\n\r\n[SourceDisksFiles.alpha]\r\nhalx.dll = 1,,1000,,,,_x,1,3\r\n\r\n[SourceDisksFiles.mips]\r\nold.sys = 1,,1234,,,,_x,4,1\r\ni8042prt.sys = 1,,1,,,,_x,4,1\r\n\r\n[Strings]\r\nwkscd = \"CD\"\r\n";
+const DOSNET: &str = "[Directories]\r\nd1 = MIPS\r\n\r\n[Files]\r\nd1,usetup.exe,system32\\smss.exe\r\n[SpaceRequirements]\r\nBootDrive = 1\r\n\r\n[Files]\r\nd1,old.sys\r\nd1,i8042prt.sys\r\n";
+const DISPLAY: &str = "\r\n; Display.inf\r\n[DestinationDirs]\r\njazzg364.Miniport = 12\r\njazzg364.Display = 11\r\n\r\n[Manufacturer]\r\n%Mips% = Mips.Mfg\r\n\r\n[Mips.Mfg]\r\n %Mips% Frame Buffer 364 = jazzg364, JAZZG364_COMPAT\r\n\r\n[jazzg364]\r\nCopyFiles=jazzg364.Miniport, jazzg364.Display\r\n\r\n[Strings]\r\nMips = \"Mips\"\r\nREG_DWORD = 0x00010001\r\n";
 
 const SIF: &str = "[SourceDisksFiles.mips]\r\nold.sys = 1,,,,,,_x,4,1\r\ni8042prt.sys = 1,,,,,,_x,4,1\r\n\r\n[Map.Keyboard]\r\nSTANDARD = PCAT_ENHANCED\r\n\r\n[Map.Mouse]\r\nps2      = \"PS2 MOUSE\"\r\n\r\n[Map.Display]\r\ng364     = *G364\r\ns3       = *S3\r\n\r\n[Display.Load]\r\ng364     = jazzg364.sys\r\n\r\n[Extenders.Load]\r\n;\r\npcmcia = pcmcia.sys,4\r\n\r\n[Display]\r\ng364     = \"Frame Buffer 364\",files.video\r\n\r\n[Mouse]\r\nps2 = \"Mouse Port Mouse\",files.i8042,i8042prt\r\n\r\n[Keyboard]\r\nSTANDARD = \"XT, AT, or Enhanced Keyboard\",files.i8042,i8042prt\r\n\r\n[files.video]\r\njazzg364.sys,4\r\n\x1a";
 
@@ -34,6 +39,10 @@ impl Cd {
                 ("MIPS/TXTSETUP.SIF", SIF.as_bytes().to_vec()),
                 ("MIPS/NTOSKRNL.EXE", kernel((4, 0, 1381, 1))),
                 ("MIPS/PRODSPEC.INI", b"[Product]\r\nProduct=Windows NT Workstation\r\n".to_vec()),
+                ("MIPS/LAYOUT.INF", LAYOUT.as_bytes().to_vec()),
+                ("MIPS/DOSNET.INF", DOSNET.as_bytes().to_vec()),
+                ("MIPS/SYSTEM", common::template_hive()),
+                ("MIPS/DISPLAY.IN_", common::stored_cabinet("display.inf", DISPLAY.as_bytes())),
                 ("MIPS/KBDUS.DLL", b"kbd".to_vec()),
                 ("MIPS/I8042PRT.SY_", b"compressed".to_vec()),
                 ("MIPS/DRIVERS/SUB.TXT", b"nested".to_vec()),
@@ -120,7 +129,7 @@ fn an_image_reads_back_as_written_with_nested_directories_and_shared_data() {
     assert_eq!(&i.pvd[40..48], b"NTWKS40A");
     let mut names: Vec<String> = i.root.files().into_iter().map(|f| f.0).collect();
     names.sort();
-    assert_eq!(names, ["CDROM_W.40", "I386/OTHER.TXT", "MIPS/DRIVERS/SUB.TXT", "MIPS/I8042PRT.SY_", "MIPS/KBDUS.DLL", "MIPS/NTOSKRNL.EXE", "MIPS/PRODSPEC.INI", "MIPS/SETUPLDR", "MIPS/TXTSETUP.SIF"]);
+    assert_eq!(names, ["CDROM_W.40", "I386/OTHER.TXT", "MIPS/DISPLAY.IN_", "MIPS/DOSNET.INF", "MIPS/DRIVERS/SUB.TXT", "MIPS/I8042PRT.SY_", "MIPS/KBDUS.DLL", "MIPS/LAYOUT.INF", "MIPS/NTOSKRNL.EXE", "MIPS/PRODSPEC.INI", "MIPS/SETUPLDR", "MIPS/SYSTEM", "MIPS/TXTSETUP.SIF"]);
     assert_eq!(read(&cd, "mips/drivers/sub.txt"), b"nested");
     // a copy of the image keeps data two names share stored once
     let out = dir.join("copy.iso");
@@ -219,7 +228,8 @@ fn every_machine_builds_a_cd_that_is_the_users_plus_the_manifest() {
         let out = build(&dir, name, &cd, &["--manifest", dir.join(format!("{name}.toml")).to_str().unwrap()]).unwrap_or_else(|e| panic!("{name}: {e}"));
         let after = sgimkiso::hash_all(&mut Iso::open(&out).unwrap()).unwrap();
         for (p, h) in &before {
-            if p != "MIPS/TXTSETUP.SIF" {
+            // the files the CD edits: text files get lines, DISPLAY.IN_ becomes the plain DISPLAY.INF
+            if !["MIPS/TXTSETUP.SIF", "MIPS/LAYOUT.INF", "MIPS/DOSNET.INF", "MIPS/SYSTEM", "MIPS/DISPLAY.IN_"].contains(&p.as_str()) {
                 assert_eq!(after.get(p), Some(h), "{name}: {p} changed");
             }
         }
@@ -404,6 +414,18 @@ fn the_disks_file_systems_pass_fsck_when_it_is_installed() {
     }
 }
 
+/// The CD edits for a tree, read from the synthetic CD as the tool reads them.
+fn cd_edits(cd: &Path, tree: &oem::Tree, set: &oem::Set) -> cdedit::Edits {
+    let mut i = Iso::open(cd).unwrap();
+    let mut read = |p: &str| -> Result<Vec<u8>, String> {
+        match i.root.find(p).map(|n| n.kind.clone()) {
+            Some(Kind::File(Data::Iso { lba, size })) => i.read_file(lba, size).map_err(|e| e.to_string()),
+            _ => Err(format!("no {p}")),
+        }
+    };
+    cdedit::build(&mut read, tree, set, SIF).unwrap()
+}
+
 #[test]
 fn verification_catches_a_changed_microsoft_file_a_stray_file_and_a_missing_manifest_file() {
     let dir = work("verify");
@@ -419,18 +441,19 @@ fn verification_catches_a_changed_microsoft_file_a_stray_file_and_a_missing_mani
     let tree = oem::build(&oem::Options { set: &set, drivers_dir: &drivers, port: "ip32", bench: false, interactive: false }, &cdinfo).unwrap();
     let after = sgimkiso::hash_all(&mut Iso::open(&out).unwrap()).unwrap();
     let new = read(&out, "MIPS/TXTSETUP.SIF");
-    assert!(oem::verify(&tree, &before, &after, &old, &new, &[]).is_empty());
+    let edits = cd_edits(&cd, &tree, &set);
+    assert!(oem::verify(&tree, &before, &after, &old, &new, &[], &edits).is_empty());
     let mut bad = after.clone();
     bad.insert("MIPS/SETUPLDR".into(), "0".repeat(64));
     bad.insert("STRAY.TXT".into(), "1".repeat(64));
     bad.remove("MIPS/WINNT.SIF");
-    let p = oem::verify(&tree, &before, &bad, &old, &new, &[]);
+    let p = oem::verify(&tree, &before, &bad, &old, &new, &[], &edits);
     assert!(p.iter().any(|m| m.contains("SETUPLDR") && m.contains("differs")), "{p:?}");
     assert!(p.iter().any(|m| m.contains("STRAY.TXT")), "{p:?}");
     assert!(p.iter().any(|m| m.contains("WINNT.SIF") && m.contains("missing")), "{p:?}");
     let mut changed = SIF.replace("g364     = *G364", "g364     = *G365").into_bytes();
     changed.extend(b"");
-    let p = oem::verify(&tree, &before, &after, &old, &changed, &[]);
+    let p = oem::verify(&tree, &before, &after, &old, &changed, &[], &edits);
     assert!(p.iter().any(|m| m.contains("more than inserted lines")), "{p:?}");
 }
 
@@ -479,7 +502,9 @@ fn our_text_mode_lines_agree_with_the_python_tool_for_every_answer_set() {
         std::fs::write(dir.join("in.sif"), SIF).unwrap();
         let r = std::process::Command::new("python3").arg("-I").arg(&tool).arg(dir.join("in.sif")).arg(dir.join("m.toml")).arg(dir.join("py.sif")).output().unwrap();
         assert!(r.status.success(), "{name}: {}", String::from_utf8_lossy(&r.stderr));
-        assert_eq!(std::fs::read(dir.join("py.sif")).unwrap(), read(&out, "MIPS/TXTSETUP.SIF"), "{name} blank={blank}");
+        // the marks (`; sgimkiso` comment lines) are the Rust tool's own
+        let unmarked: Vec<u8> = read(&out, "MIPS/TXTSETUP.SIF").split_inclusive(|&c| c == b'\n').filter(|l| !l.starts_with(b"; sgimkiso")).flatten().copied().collect();
+        assert_eq!(std::fs::read(dir.join("py.sif")).unwrap(), unmarked, "{name} blank={blank}");
         }
     }
 }
@@ -494,13 +519,25 @@ fn a_cd_for_a_blank_disk_names_its_hal_in_txtsetup_sif_and_is_not_unattended() {
         assert!(sif.contains(want), "{want:?} is not in\n{sif}");
     }
     assert_eq!(read(&blank, "MIPS/WINDO2.DLL"), b"fake hal");
-    let answers = String::from_utf8(read(&blank, "MIPS/WINNT.SIF")).unwrap();
-    for gone in ["[Unattended]", "MsDosInitiated", "[MassStorageDrivers]", "[DisplayDrivers]"] {
-        assert!(!answers.contains(gone), "{gone} is in\n{answers}");
-    }
-    assert!(answers.contains("[GuiUnattended]") && answers.contains("[UserData]"), "{answers}");
+    // an answer file would make GUI mode unattended, and it then stops (Setup finds no `MsDosInitiated`)
+    let names: Vec<String> = Iso::open(&blank).unwrap().root.files().into_iter().map(|f| f.0).collect();
+    assert!(!names.iter().any(|n| n.ends_with("WINNT.SIF")), "{names:?}");
     let prepared = String::from_utf8(read(&build(&dir, "ip32", &cd, &[]).unwrap(), "MIPS/TXTSETUP.SIF")).unwrap();
     assert!(!prepared.contains("sgi_ip32"), "the prepared-disk CD takes its HAL from txtsetup.oem: {prepared}");
+}
+
+#[test]
+fn a_cd_for_a_blank_disk_does_not_log_on_for_the_user() {
+    let dir = work("blank-logon");
+    let cd = Cd::nt().write(&dir);
+    let blank = build_blank(&dir, "ip35", &cd, &[]).unwrap();
+    let names: Vec<String> = Iso::open(&blank).unwrap().root.files().into_iter().map(|f| f.0).collect();
+    assert!(!names.iter().any(|n| n.ends_with("AUTOLOGN.INF")), "{names:?}");
+    let cmds = String::from_utf8(read(&blank, "$OEM$/CMDLINES.TXT")).unwrap();
+    assert!(!cmds.to_uppercase().contains("AUTOLOGN") && cmds.contains("KBDPORT.INF"), "{cmds}");
+    // the prepared-disk CD still carries it: the unattended install has nobody to log on
+    let cmds = String::from_utf8(read(&build(&dir, "ip35", &cd, &[]).unwrap(), "$OEM$/CMDLINES.TXT")).unwrap();
+    assert!(cmds.contains("AUTOLOGN.INF"), "{cmds}");
 }
 
 #[test]
@@ -605,8 +642,10 @@ fn setup_picks_the_uniprocessor_or_multiprocessor_computer_from_the_firmwares_id
             // both computers share one HAL file, listed once
             assert_eq!(sif.matches(&format!("{file} = 1,,,,,,_x,1,3\r\n")).count(), 1, "{family} blank={blank}");
             assert_eq!(read(&out, &format!("MIPS/{}", file.to_uppercase())), b"fake hal", "{family}");
-            let answers = String::from_utf8(read(&out, "MIPS/WINNT.SIF")).unwrap();
-            assert!(!answers.contains("ComputerType"), "{family} blank={blank}: the answer file names a computer\n{answers}");
+            if !blank {
+                let answers = String::from_utf8(read(&out, "MIPS/WINNT.SIF")).unwrap();
+                assert!(!answers.contains("ComputerType"), "{family}: the answer file names a computer\n{answers}");
+            }
         }
     }
 }
@@ -648,13 +687,59 @@ fn every_display_a_family_can_have_is_installed_and_registered_and_the_answer_fi
             assert_eq!(read(&out, &format!("$OEM$/{n}/{n}.SYS")), format!("fake {name}.sys").as_bytes(), "{family} {name}");
             assert_eq!(read(&out, &format!("$OEM$/{n}/{d}.DLL")), format!("fake {dll}.dll").as_bytes(), "{family} {name}");
             assert!(inf.contains("CopyFiles") && inf.contains(&format!("{name}.sys")) && inf.contains(&format!("{dll}.dll")), "{family} {name}: its INF does not copy the files\n{inf}");
-            if *name == "odsy" {
-                // a family's stage always writes the display node, so no node means no VPro, not an Octane2 to look for
-                assert!(inf.contains("NodeRequired") && oem.contains("NodeRequired"), "{family}: odsy is not told its node is required");
-            }
             for line in [reg("", "\"Group\",0,\"Video\""), reg("", "\"Start\",0x00010001,1"), reg("", "\"ErrorControl\",0x00010001,0"), reg("\\Device0", &format!("\"InstalledDisplayDrivers\",0x00010000,\"{dll}\""))] {
                 assert!(inf.contains(&line), "{family} {name}: {line} is not in its INF\n{inf}");
             }
         }
     }
+}
+
+#[test]
+fn the_sgi_cd_edits_the_way_sgis_own_cd_did_and_keeps_everything_of_the_users() {
+    let dir = work("sgicd");
+    let cd = Cd::nt().write(&dir);
+    let out = build_blank(&dir, "ip32", &cd, &[]).unwrap();
+    let text = |p: &str| String::from_utf8(read(&out, p)).unwrap();
+    // our files are listed in LAYOUT.INF with their size, in DOSNET.INF, and in TXTSETUP.SIF, each run marked as ours
+    let layout = text("MIPS/LAYOUT.INF");
+    assert!(layout.contains("windo2.dll = 1,,8,,,,_x,1,3\r\n") && layout.contains("crime.sys = 1,,"), "{layout}");
+    assert!(layout.contains("; sgimkiso") && layout.contains("system = 1,,188416,"), "the CD's own lines stay, sizes included");
+    let dosnet = text("MIPS/DOSNET.INF");
+    assert_eq!(dosnet, "[Directories]\r\nd1 = MIPS\r\n\r\n[Files]\r\nd1,usetup.exe,system32\\smss.exe\r\n[SpaceRequirements]\r\nBootDrive = 1\r\n\r\n[Files]\r\nd1,old.sys\r\nd1,i8042prt.sys\r\n; sgimkiso: added for the SGI CD\r\nd1,crime.sys\r\nd1,crime.dll\r\nd1,macekbd.sys\r\nd1,windo2.dll\r\n");
+    assert!(text("MIPS/TXTSETUP.SIF").contains("; sgimkiso"));
+    // DISPLAY.INF is the CD's text with our adapter, the cabinet is gone
+    let display = text("MIPS/DISPLAY.INF");
+    assert!(display.contains("jazzg364.Miniport = 12\r\n") && display.contains("[Mips.Mfg]"), "the CD's own text stays");
+    for want in ["crime.Miniport = 12\r\n", " %SGI% SGI CRIME display adapter = crime\r\n", "%SGI% = SGI.Mfg\r\n", "SGI = \"Silicon Graphics\"\r\n", "HKR,, InstalledDisplayDrivers, %REG_MULTI_SZ%, crime\r\n", "AddService = crime, 0x00000002, crime_Generic_Service_Inst, crime_EventLog_Inst\r\n", "LoadOrderGroup = Video\r\n", "ServiceBinary  = %12%\\crime.sys\r\n"] {
+        assert!(display.contains(want), "DISPLAY.INF lacks {want:?}");
+    }
+    assert!(Iso::open(&out).unwrap().root.find("MIPS/DISPLAY.IN_").is_none());
+    // the hive template has the service and its Device0 beside every key it had
+    let hive = sgimkiso::hive::Hive::open(read(&out, "MIPS/SYSTEM")).unwrap();
+    assert!(hive.check().is_empty(), "{:?}", hive.check());
+    let d = hive.dump().unwrap();
+    assert_eq!(d["\\controlset001\\services\\crime\\device0"]["installeddisplaydrivers"].2, b"c\0r\0i\0m\0e\0\0\0\0\0");
+    assert_eq!(d["\\controlset001\\services\\crime\\device0"]["vgacompatible"].2, [0, 0, 0, 0]);
+    assert_eq!(d["\\controlset001\\services\\crime"]["group"].2, b"V\0i\0d\0e\0o\0\0\0");
+    assert!(d.contains_key("\\controlset001\\services\\jazzg364"));
+}
+
+#[test]
+fn a_cd_without_the_files_the_edits_start_from_is_refused() {
+    let dir = work("noinputs");
+    for gone in ["MIPS/LAYOUT.INF", "MIPS/DOSNET.INF", "MIPS/SYSTEM", "MIPS/DISPLAY.IN_"] {
+        let cd = Cd::nt().without(gone).write(&dir);
+        let e = build_blank(&dir, "ip32", &cd, &[]).unwrap_err();
+        assert!(e.contains(gone), "{gone}: {e}");
+    }
+}
+
+#[test]
+fn a_hive_the_tool_cannot_extend_stops_the_build_and_leaves_no_cd() {
+    let dir = work("badhive");
+    let mut hive = common::template_hive();
+    hive[0x1fc] ^= 1;
+    let cd = Cd::nt().with("MIPS/SYSTEM", hive).write(&dir);
+    let e = build_blank(&dir, "ip32", &cd, &[]).unwrap_err();
+    assert!(e.contains("SYSTEM") && e.contains("checksum"), "{e}");
 }

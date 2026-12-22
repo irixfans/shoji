@@ -1,6 +1,9 @@
 //! Remasters the user's own Windows NT 4.0 for MIPS CD into an install CD for one SGI IP family. Microsoft's files are only ever in the output.
+pub mod cab;
+pub mod cdedit;
 pub mod disk;
 pub mod embedded;
+pub mod hive;
 pub mod iso;
 pub mod oem;
 pub mod sif;
@@ -34,7 +37,7 @@ pub const BOOT_DIR: &str = "SHOJI";
 /// The final NT 4.0 MIPS release: build 1381 with Service Pack 1, the only service pack Microsoft shipped for MIPS.
 pub const FINAL: (u16, u16, u16, u16) = (4, 0, 1381, 1);
 pub const SETUPLDR_SHA: &str = "2b0b64ea87d69090186ebc311c3f754141a01ebc3bbbf69be05c4655374f60f2";
-const REQUIRED: [&str; 3] = ["MIPS/SETUPLDR", "MIPS/TXTSETUP.SIF", "CDROM_W.40"];
+const REQUIRED: [&str; 7] = ["MIPS/SETUPLDR", "MIPS/TXTSETUP.SIF", "CDROM_W.40", "MIPS/LAYOUT.INF", "MIPS/DOSNET.INF", "MIPS/SYSTEM", "MIPS/DISPLAY.IN_"];
 
 #[derive(Default, Debug)]
 pub struct Args {
@@ -252,6 +255,15 @@ fn stage_boot_files(dir: &Path, port: &str, root: &mut Node) -> Result<Vec<(Stri
     Ok(got)
 }
 
+/// A file's bytes by path from an image, as `cdedit` asks for them.
+fn reader(iso: &mut Iso) -> impl FnMut(&str) -> Result<Vec<u8>, String> + '_ {
+    move |p| match iso.root.find(p).map(|n| n.kind.clone()) {
+        Some(Kind::File(Data::Iso { lba, size })) => iso.read_file(lba, size).map_err(|e| format!("{p}: {e}")),
+        Some(Kind::File(Data::Mem(v))) => Ok(v),
+        _ => Err(format!("no {p}")),
+    }
+}
+
 fn exists_check(p: &Path, force: bool) -> Result<(), String> {
     if p.exists() && !force {
         return Err(format!("{} exists (--force replaces it)", p.display()));
@@ -289,11 +301,6 @@ pub fn run(a: &Args) -> Result<(), String> {
     }
     apply_sets(&mut set, &a.sets)?;
     let interactive = a.disk.is_none();
-    if interactive {
-        if let Some(w) = set.get_mut("winnt.sif") {
-            *w = sif::interactive_answers(w);
-        }
-    }
     // every build the set asks for must be in DRIVERS before anything is written
     let manifest = oem::manifest(&set)?;
     let missing: Vec<String> = oem::needed_builds(&manifest, &oem::entries_of(&manifest)).into_iter().filter_map(|n| oem::resolve_build(drivers, port, &n).err()).collect();
@@ -305,11 +312,25 @@ pub fn run(a: &Args) -> Result<(), String> {
         _ => return Err("the CD has no MIPS/TXTSETUP.SIF".into()),
     };
     let cd = Cd::new(src.root.files().into_iter().map(|f| f.0), sif::latin1(&old_sif));
-    let tree = oem::build(&oem::Options { set: &set, drivers_dir: drivers, port, bench: a.bench, interactive }, &cd)?;
+    let mut tree = oem::build(&oem::Options { set: &set, drivers_dir: drivers, port, bench: a.bench, interactive }, &cd)?;
+    // attended Setup asks its own questions; an answer file on the CD makes GUI mode unattended
+    if interactive {
+        tree.files.retain(|f| f.entry.dest != "MIPS/WINNT.SIF");
+    }
 
     let mut root = src.root.clone();
-    let new_sif = sif::extended(&old_sif, &tree.sif)?;
+    let new_sif = sif::unlatin1(&cdedit::mark(&sif::latin1(&old_sif), &sif::latin1(&sif::extended(&old_sif, &tree.sif)?)));
     root.replace(oem::SIF_DEST, new_sif.clone())?;
+    let edits = cdedit::build(&mut reader(&mut src), &tree, &set, &sif::latin1(&old_sif))?;
+    for (p, d) in &edits.replace {
+        root.replace(p, d.clone())?;
+    }
+    for p in &edits.remove {
+        root.remove(p)?;
+    }
+    for (p, d) in &edits.add {
+        root.insert(p, d.clone())?;
+    }
     for f in &tree.files {
         root.insert(&f.entry.dest, f.data.clone())?;
     }
@@ -328,7 +349,8 @@ pub fn run(a: &Args) -> Result<(), String> {
         let before = hash_all(&mut src)?;
         let after = hash_all(&mut out)?;
         let extra: Vec<String> = boot.iter().map(|b| format!("{BOOT_DIR}/{}", b.1)).collect();
-        let bad = oem::verify(&tree, &before, &after, &old_sif, &new_sif, &extra);
+        let mut bad = oem::verify(&tree, &before, &after, &old_sif, &new_sif, &extra, &edits);
+        bad.extend(cdedit::verify(&mut reader(&mut src), &mut reader(&mut out), &edits));
         if !bad.is_empty() {
             return Err(format!("the output fails its own check:\n{}", bad.join("\n")));
         }
@@ -336,7 +358,17 @@ pub fn run(a: &Args) -> Result<(), String> {
             let files = disk_files(&out, &tree);
             disk::write(d, &files, &mut out).map_err(|e| format!("writing the disk: {e}"))?;
         }
-        let mut lines = vec![format!("{} files of the CD are as on the CD, byte for byte (checked)", before.len() - 1), format!("{} has {} added lines and every original line unchanged (checked)", oem::SIF_DEST, new_sif.iter().filter(|&&c| c == b'\n').count() as i64 - old_sif.iter().filter(|&&c| c == b'\n').count() as i64)];
+        let edited = edits.replace.len() + edits.remove.len();
+        let mut lines = vec![format!("{} files of the CD are as on the CD, byte for byte (checked)", before.len() - 1 - edited), format!("{} has {} added lines and every original line unchanged (checked)", oem::SIF_DEST, new_sif.iter().filter(|&&c| c == b'\n').count() as i64 - old_sif.iter().filter(|&&c| c == b'\n').count() as i64)];
+        for (p, d) in &edits.replace {
+            lines.push(format!("edited {p}: the CD's {} plus ours ({} bytes, checked)", if p == cdedit::SYSTEM { "keys and values" } else { "lines" }, d.len()));
+        }
+        for (p, d) in &edits.add {
+            lines.push(format!("added {p}, the CD's {} expanded with ours added ({} bytes, checked)", cdedit::DISPLAY_CAB, d.len()));
+        }
+        for p in &edits.remove {
+            lines.push(format!("removed {p}, which {} replaces", edits.add.first().map(|a| a.0.as_str()).unwrap_or("?")));
+        }
         let mut ours: Vec<&oem::Out> = tree.files.iter().collect();
         ours.sort_by(|a, b| a.entry.dest.cmp(&b.entry.dest));
         for f in ours {

@@ -42,23 +42,6 @@ pub fn split_sections(text: &str) -> Vec<(Option<String>, Vec<String>)> {
     out
 }
 
-/// WINNT.SIF without the sections that make text mode unattended. A blank disk cannot run text mode unattended (it needs the local source `winnt` stages),
-/// so the HAL, display and storage drivers come from TXTSETUP.SIF and the rest of the answers stay for GUI mode.
-pub fn interactive_answers(winnt: &[u8]) -> Vec<u8> {
-    let text = latin1(winnt);
-    let mut keep = true;
-    let mut out = vec![];
-    for line in text.split_inclusive('\n') {
-        if let Some(n) = section(line.trim_end()) {
-            keep = !["data", "unattended", "massstoragedrivers", "displaydrivers"].contains(&n.to_lowercase().as_str());
-        }
-        if keep {
-            out.push(line);
-        }
-    }
-    unlatin1(&out.concat())
-}
-
 /// TEXT with ADD's lines inserted after the last entry of each section, in the file's own line ending. Errors unless the result is the original plus added lines.
 pub fn extend(text: &str, add: &Add) -> Result<String, String> {
     let eol = if text.contains("\r\n") { "\r\n" } else { "\n" };

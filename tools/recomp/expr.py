@@ -305,6 +305,8 @@ def acw(name):
     """The widths of an asm call's arguments: addresses are a register wide, the data of an unaligned access as wide as its name says."""
     if name.startswith("fpr_"):
         return (32, 64)
+    if name[:2] in ("ll", "sc") and name[2:] in ("32", "64"):
+        return abi.cur().word, int(name[2:])
     if name[:3] in ("lwl", "lwr", "swl", "swr", "ldl", "ldr", "sdl", "sdr"):
         return abi.cur().word, 64 if name[1] == "d" else 32
     return (abi.cur().word,) * 4 if name.startswith(("cache", "trap")) else (64,) * 4 if name.startswith(("dcp0_write", "dadd_ov", "dsub_ov")) else (32,) * 4
