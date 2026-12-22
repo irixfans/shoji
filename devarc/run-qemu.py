@@ -437,6 +437,10 @@ def ip35prom_accel(extra):
     return "tcg,thread=single" if "-icount" in extra.split() else "tcg,thread=multi"
 
 
+# the stage firmware boards whose console takes a prelude (arcinst's menus on a blank disk)
+STAGE_PRELUDE_BOARDS = ("o2", "ip27", "ip35")
+
+
 def console_args(board, d, log, send=None):
     """The -chardev and -serial options that put the guest's console in LOG, and on a socket D/ser where a script types to the guest.
     The Origin boards on SGI's PROM log from the IOC3's transmit record (the machine's -serial line 4) in a file chardev: QEMU's
@@ -450,7 +454,7 @@ def console_args(board, d, log, send=None):
             args += ["-chardev", f"socket,id=u,path={d}/ser2,server=on,wait=off,logfile={log},logappend=on"]
         else:
             args += ["-chardev", f"file,id=u,path={log},append=on"]
-    elif send or (board == "o2" and os.environ.get("DEVARC_PRELUDE")):
+    elif send or (board in STAGE_PRELUDE_BOARDS and os.environ.get("DEVARC_PRELUDE")):
         args += ["-chardev", f"socket,id=u,path={d}/ser,server=on,wait=off,logfile={log}"]
     else:
         args += ["-chardev", f"file,id=u,path={log}"]
@@ -552,7 +556,7 @@ def main():
         try:
             if board in ("ip27", "ip35", "ip30"):
                 switch_little(mon, p)
-            if board in ("ip27prom", "ip35prom") or (board == "o2" and os.environ.get("DEVARC_PRELUDE")):
+            if board in ("ip27prom", "ip35prom") or (board in STAGE_PRELUDE_BOARDS and os.environ.get("DEVARC_PRELUDE")):
                 import socket
                 for _ in range(100):
                     if os.path.exists(f"{d}/ser"):
