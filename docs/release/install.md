@@ -6,6 +6,8 @@ check whose set-up it describes. Read the check's entry in [the bootcheck README
 profile in `tools/bootcheck/boot` (`setup_profile`) for every emulator argument. The tables here give only what decides
 whether it works.
 
+[Install paths](../install-paths.md) lists the other ways to install (the SGI CD on a blank disk, answered at the keyboard, among them) with their pros and cons.
+
 Every machine installs the same way at the top level:
 
 1. Make the install CD from your NT 4.0 MIPS CD and the machine's driver set (see [the guide](README.md#make-the-install-cd)).
