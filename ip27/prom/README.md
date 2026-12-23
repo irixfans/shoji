@@ -38,7 +38,7 @@ promkit unpack ip27prom.img --out UNPACK          # sgi-retools; 6.156 is sha256
 ip27/prom/build.sh OUT                          # OUT/ip27prom.elf, the free layout
 python3 tools/pack/freelink.py image ip27 UNPACK/segments/ip27prom.bin OUT/ip27prom.elf hybrid.bin hybrid.map
 python3 tools/pack/freelink.py check ip27 UNPACK/segments/ip27prom.bin hybrid.bin hybrid.map OUT/ip27prom.elf
-python3 tools/compare/scenario.py --origami LAUNCHER --qemu QEMU --machine origin200 --firmware hybrid.bin \
+python3 tools/compare/scenario.py --run-tool RUN_TOOL --qemu QEMU --machine origin200 --firmware hybrid.bin \
     --link-map hybrid.map --out CAPTURE --limit 4000000 --tb --ram --stop-text 'Nov 18, 2003'
 python3 tools/compare/promtrace.py --machine origin200 --link-map hybrid.map diff STOCK_TRACE CAPTURE/trace.jsonl --ram --whole-run \
     --allow ip27/prom/divergences.d/ramcode.txt   # with the other divergences.d files

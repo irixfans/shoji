@@ -28,9 +28,8 @@ pub const BAR0_BYTES: u32 = 0x2000;
 /// length or more would leave no refill late enough to pass the write point and still be counted.
 pub const RING_FRAMES: u32 = 8192;
 pub const RING_BYTES: usize = RING_FRAMES as usize * 8;
-/// The input ring (the analog input, or the AES3 input on board 13), after the output ring: 512 frames, the 4 KiB the engine is
-/// programmed with (the QEMU model refuses any other size for the Octane's input). It holds 11.6 ms at 44.1 kHz, which the 10 ms timer must keep up with.
-pub const IN_RING_FRAMES: u32 = 512;
+/// The longest input ring (analog, or AES3 on board 13), after the output ring: 16 KiB, 46 ms at 44.1 kHz.
+pub const IN_RING_FRAMES: u32 = 2048;
 pub const IN_RING_BYTES: usize = IN_RING_FRAMES as usize * 8;
 const IN_AT: usize = RING_BYTES;
 /// A status slot for the start-up probe sits after the rings in the same allocation.
@@ -175,6 +174,11 @@ impl Board {
             13 => Some(Board::Pci),
             _ => None,
         }
+    }
+
+    /// A late 10 ms timer must not lap the input ring. The QEMU model takes only 4 KiB for the Octane's.
+    pub fn in_ring_frames(self) -> u32 {
+        if self == Board::Octane { 512 } else { IN_RING_FRAMES }
     }
 
     pub fn has_analog(self) -> bool {
@@ -441,7 +445,7 @@ impl<B: Bus> Chip<B> {
     pub fn begin_in(&mut self) {
         self.in_last = self.in_position();
         self.in_total = 0;
-        let ctrl = desc_ctrl(self.inp.tag, IN_RING_BYTES as u32);
+        let ctrl = desc_ctrl(self.inp.tag, self.board.in_ring_frames() * 8);
         let bus = self.dma.bus + IN_AT as u32;
         let (lo, c, hi) = self.inp.work;
         let entry = self.inp.entry;
@@ -474,7 +478,7 @@ impl<B: Bus> Chip<B> {
 
     /// The frame the engine stored at stream index `i`: a 24-bit sample in each word, left first, of which the top 16 bits are kept.
     pub fn get_frame(&mut self, i: u64) -> (i16, i16) {
-        let at = (i % IN_RING_FRAMES as u64) as usize * 2;
+        let at = (i % self.board.in_ring_frames() as u64) as usize * 2;
         let ring = unsafe { self.dma.va.add(IN_AT).cast::<u32>() };
         let sample = |w: u32| {
             let w = if self.lanes == Lanes::Reversed { w.swap_bytes() } else { w };

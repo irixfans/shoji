@@ -17,7 +17,6 @@ source = "drv:ioc3net/oemsetup.inf"
 [[file]]
 dest = "$OEM$/NET/IOC3NET/IOC3NET.SYS"
 source = "build:ioc3net.sys"
-installed = ["D:/WINNT/system32/drivers/ioc3net.sys"]
 
 [[file]]
 dest = "$OEM$/CMDLINES.TXT"
@@ -110,6 +109,12 @@ group = "Video"
 identifier = "SGI-MGRAS"
 description = "SGI IMPACT display adapter"
 
+# mgras's OpenGL driver: mgras's unattend.inf copies it from beside itself to system32 and names it under OpenGLDrivers.
+[[file]]
+dest = "$OEM$/MGRAS/MGRASGL.DLL"
+source = "build:mgrasgl.dll"
+installed = ["D:/WINNT/system32/mgrasgl.dll"]
+
 [[driver]]
 name = "kona"
 class = "display"
@@ -122,6 +127,12 @@ start = 1
 group = "Video"
 identifier = "SGI-KONA"
 description = "SGI InfiniteReality display adapter"
+
+# kona's OpenGL driver: kona's unattend.inf copies it from beside itself to system32 and names it under OpenGLDrivers.
+[[file]]
+dest = "$OEM$/KONA/KONAGL.DLL"
+source = "build:konagl.dll"
+installed = ["D:/WINNT/system32/konagl.dll"]
 
 # Setup matches the firmware's system identifier against [Map.Computer] and installs the kernel the computer id's suffix names: the stage reports SGI-IP27 for one
 # processor and SGI-IP27_mp for more, so the uniprocessor and multiprocessor kernels follow the machine. The storage is the CD's own ql10wnt, which the tree's QL10WNT adapter selects.
@@ -138,3 +149,31 @@ file = "origint.dll"
 source = "build:hal"
 identifier = "SGI-IP27_mp"
 description = "SGI Origin 200 and Origin 2000 (IP27), multiprocessor"
+
+# The IOC3 Ethernet adapter. An unattended CD binds it by [Network] in winnt.sif from $OEM$\NET; the "net" driver puts it on the CD as Microsoft's own adapters are
+# (\MIPS\OEMNADI3 and the miniport, listed in TXTSETUP.SIF), so GUI-mode Setup's network page finds it.
+[[driver]]
+name = "ioc3net"
+class = "net"
+sys = "build:ioc3net.sys"
+inf = "oemnadi3.inf"
+cdinf = "drv:ioc3net/oemsetup.inf"
+routes = ["text"]
+type = 1
+start = 2
+group = "NDIS"
+
+# RAD1 audio (MediaIO, the PCI Digital Audio Board): on a machine with neither the driver just unloads.
+[[file]]
+dest = "$OEM$/RAD1/UNATTEND.INF"
+source = "drv:rad1/unattend.inf"
+
+[[file]]
+dest = "$OEM$/RAD1/RAD1.SYS"
+source = "build:rad1.sys"
+installed = ["D:/WINNT/system32/drivers/rad1.sys"]
+
+[[file]]
+dest = "$OEM$/RAD1/RAD1.DLL"
+source = "build:rad1.dll"
+installed = ["D:/WINNT/system32/rad1.dll"]

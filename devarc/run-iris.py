@@ -34,12 +34,15 @@ DEVARC_KEEP_DISK=1 merges the disk's overlay into DEVARC_DISK once the script en
 DEVARC_SCRIPT="STEP|STEP|..." runs after DEVARC_MON: the steps `bootcheck proof` writes (see `run_script` in
 tools/bootcheck/bootcheck), which wait for screens, send keys and text, and save the screen. The PS/2 monitor needs the iris
 branch spike/indy-ps2-tab for Tab. If a step never finishes the screen is saved in SERIAL.LOG.failed.png.
+DEVARC_PRELUDE="STEP;STEP;..." types at the console before the script, as run-qemu.py's does (`expect:TEXT[#N]`, `raw:TEXT` with \\r and \\x1b escapes, `send:TEXT`, `sleep:SECONDS`):
+the menus arcinst shows on a blank disk. EXPECT_SECS (default 600) is how long an `expect` waits.
 DEVARC_VIDEO=PREFIX records the screen (through the CI socket, so it turns Newport on as DEVARC_SHOT does) and the serial console for the
 whole run (`tools/bootcheck/videorec`): DEVARC_VIDEO_FPS screenshots a second, and PREFIX.mp4 is encoded once iris has exited.
 """
 import importlib.machinery
 import importlib.util
 import os
+import pathlib
 import json
 import shutil
 import socket
@@ -192,11 +195,41 @@ class Console:
         ci_call(f"{self.d}/ci", {"cmd": "screenshot", "args": {"path": os.path.abspath(path)}})
 
     def key(self, name):
-        for c in self.KEYS.get(name) or [f"ps2 type {name}"]:
+        # a character is typed; any other name (pgdn, f8, down, shift-p) is a chord for iris's `key` command
+        for c in self.KEYS.get(name) or ([f"ps2 type {name}"] if len(name) == 1 else [f"key {name.replace('-', '+')}"]):
             self.cmd(c)
 
     def type(self, text):
         self.cmd(f"ps2 type {text}")
+
+    def mouse(self, dx, dy):
+        self.cmd(f"ps2 mouse {dx} {dy}")
+
+    def button(self, mask):
+        self.cmd(f"ps2 mouse 0 0 {mask}")
+
+
+def prelude(conn, log, steps, pump, wait=600):
+    """The console dialogue run-qemu.py's prelude has, for the steps a menu needs: `pump()` reads the console while a step waits, so the guest never stalls on a full socket."""
+    for step in steps.split(";"):
+        kind, _, arg = step.partition(":")
+        if kind == "sleep":
+            end = time.time() + float(arg)
+            while time.time() < end:
+                pump()
+        elif kind == "send":
+            conn.sendall(arg.encode() + b"\r")
+        elif kind == "raw":
+            conn.sendall(arg.encode().decode("unicode_escape").encode("latin-1"))
+        elif kind == "expect":
+            text, _, nth = arg.partition("#")
+            end = time.time() + wait
+            while pathlib.Path(log).read_bytes().count(text.encode()) < int(nth or 1):
+                if time.time() > end:
+                    sys.exit(f"run-iris: the console never showed {text!r}")
+                pump()
+        else:
+            sys.exit(f"run-iris: unknown prelude step {step!r}")
 
 
 def config_text(env, out, vh, log, sock, ci_sock):
@@ -316,6 +349,14 @@ def main():
             start = time.time()
             end = start + secs
             after = float(os.environ.get("DEVARC_AFTER", 0))
+            if os.environ.get("DEVARC_PRELUDE"):
+                def pump():
+                    nonlocal seen
+                    try:
+                        seen += c.recv(65536)
+                    except OSError:
+                        pass
+                prelude(c, log, os.environ["DEVARC_PRELUDE"], pump, float(os.environ.get("EXPECT_SECS", "600")))
             while time.time() < end:
                 if after and time.time() > start + after:
                     break

@@ -147,10 +147,6 @@ unsafe extern "C" fn find_adapter(
     if dc.width != mode.width || dc.height != mode.height || dc.bits_per_pixel != mode.bits_per_pixel {
         return vp::ERROR_DEV_NOT_EXIST as i32;
     }
-    // unknown: the HQ3 set-up an Indigo2 board needs, so the board is found and left alone
-    if dc.host == Host::Gio {
-        return vp::ERROR_DEV_NOT_EXIST as i32;
-    }
     // the stage probed the board; look again before anything is written, and refuse a window that is not an IMPACT's
     let mut ranges: [vp::VIDEO_ACCESS_RANGE; 2] = core::mem::zeroed();
     let mut count = 0;

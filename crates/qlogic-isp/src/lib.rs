@@ -561,19 +561,17 @@ impl<H: Hw> Isp<H> {
         }
     }
 
-    /// Submits `c` and polls until it completes or `wait_us` passes, for callers with no interrupts.
-    pub fn run(&mut self, c: &Cmd, wait_us: u32) -> Option<Done> {
+    /// Submits `c` and polls until the chip completes it, for callers with no interrupts; `None` if it was not queued.
+    /// No deadline of the host's own: the command's timeout is the chip's to enforce, and a slow disk is not an error.
+    pub fn run(&mut self, c: &Cmd) -> Option<Done> {
         self.submit(c).ok()?;
         let mut got = None;
-        for _ in 0..wait_us / 10 {
+        while got.is_none() {
             self.interrupt(&mut |d| {
                 if d.handle == c.handle {
                     got = Some(*d);
                 }
             });
-            if got.is_some() {
-                break;
-            }
             self.hw.stall_us(10);
         }
         got

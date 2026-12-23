@@ -97,8 +97,8 @@ fn an_octane_stream_goes_to_the_command_window_one_32_bit_store_a_word() {
 
 #[test]
 fn an_indigo2_stream_goes_to_its_user_port_and_reads_a_seven_bit_level() {
-    // bit 7 is not part of the level: 0xbf reads 0x3f, one free below 0x40, so each word needs its own poll
-    let mut b = bus(GIO + 0x70004, 0xbf);
+    // bit 7 is not part of the level: 0x9a reads 26, one two-word entry below the mark of 28, so each word needs its own poll
+    let mut b = bus(GIO + 0x70004, 0x9a);
     let mut acct = Accounting::new();
     Fifo::for_host(Host::Gio, GIO, Lane::Through).send_stream(&mut b, &mut acct, &[0x3600, 0x3700]).unwrap();
     assert_eq!(stores(&b), [(GIO + 0x70080, 4, 0x3600), (GIO + 0x70080, 4, 0x3700)]);

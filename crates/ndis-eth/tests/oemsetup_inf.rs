@@ -14,8 +14,8 @@ struct Adapter {
 
 const ADAPTERS: [Adapter; 4] = [
     Adapter { name: "ioc3net", text: include_str!("../../../drivers/ioc3net/oemsetup.inf"), platform: "PCI", bus_type: 5 },
-    Adapter { name: "macenet", text: include_str!("../../../drivers/macenet/oemsetup.inf"), platform: "\"Jazz-Internal Bus\"", bus_type: 0 },
-    Adapter { name: "seeq8003", text: include_str!("../../../drivers/seeq8003/oemsetup.inf"), platform: "\"Jazz-Internal Bus\"", bus_type: 0 },
+    Adapter { name: "macenet", text: include_str!("../../../drivers/macenet/oemsetup.inf"), platform: "\"IP32-Internal Bus\"", bus_type: 0 },
+    Adapter { name: "seeq8003", text: include_str!("../../../drivers/seeq8003/oemsetup.inf"), platform: "\"IP22-Internal Bus\"", bus_type: 0 },
     Adapter { name: "bcm570x", text: include_str!("../../../drivers/bcm570x/oemsetup.inf"), platform: "PCI", bus_type: 5 },
 ];
 

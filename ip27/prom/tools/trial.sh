@@ -4,7 +4,7 @@
 # image's address map (--link-map).
 #   PAYLOAD        promkit's unpacked payload (segments/ip27prom.bin)         required
 #   STOCK_TRACE    the stock capture's trace.jsonl                            required
-#   LAUNCHER, QEMU  an Launcher checkout with the dev plugin, a built QEMU tree  required
+#   SHOJI_RUN_TOOL, QEMU  the run tool (with the dev plugin) and a built QEMU tree  required
 #   STOP_TEXT, LIMIT  where the run ends and its record cap (default: the banner line, 4 million); the stock
 #                  trace must have been captured to the same point
 #   TIMEOUT, IDLE  the run's wall-clock limit and the seconds its trace may stop growing (default 900, 180)
@@ -22,7 +22,7 @@ mkdir -p "$w"
 w=$(cd "$w" && pwd)
 ram=1
 [ "${RAM:-1}" = 0 ] && ram=
-: "${PAYLOAD:?}" "${STOCK_TRACE:?}" "${LAUNCHER:?}" "${QEMU:?}"
+: "${PAYLOAD:?}" "${STOCK_TRACE:?}" "${SHOJI_RUN_TOOL:?}" "${QEMU:?}"
 need=$(( ${LIMIT:-4000000} * 320 ))
 avail=$(df -P -B1 "$w" | awk 'NR == 2 { print $4 }')
 [ "$avail" -ge "$need" ] || { echo "trial: $avail bytes free under $w, need $need (twice LIMIT*160)" >&2; exit 1; }
@@ -30,7 +30,7 @@ sh "$here/../build.sh" "$w/build" > "$w/build.log" 2>&1 || { tail -40 "$w/build.
 python3 -I "$root/tools/pack/freelink.py" image ip27 "$PAYLOAD" "$w/build/ip27prom.elf" "$w/hybrid.bin" "$w/hybrid.map"
 python3 -I "$root/tools/pack/freelink.py" check ip27 "$PAYLOAD" "$w/hybrid.bin" "$w/hybrid.map" "$w/build/ip27prom.elf"
 rm -rf "$w/cap"
-python3 -I "$root/tools/compare/scenario.py" --origami "$LAUNCHER" --qemu "$QEMU" --machine origin200 \
+python3 -I "$root/tools/compare/scenario.py" --run-tool "$SHOJI_RUN_TOOL" --qemu "$QEMU" --machine origin200 \
   --firmware "$w/hybrid.bin" --link-map "$w/hybrid.map" --out "$w/cap" --limit "${LIMIT:-4000000}" --tb ${ram:+--ram} --stop-text "${STOP_TEXT:-Nov 18, 2003}" \
   --timeout "${TIMEOUT:-900}" --idle-timeout "${IDLE:-180}" | tail -2
 cat "$here"/../divergences.d/*.txt > "$w/allow.txt" 2>/dev/null || : > "$w/allow.txt"

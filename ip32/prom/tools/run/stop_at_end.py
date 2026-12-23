@@ -15,12 +15,12 @@ import time
 
 ap = argparse.ArgumentParser()
 ap.add_argument("match")
-ap.add_argument("--runs", type=pathlib.Path, default=pathlib.Path(os.environ["LAUNCHER_RUNS"]) if os.environ.get("LAUNCHER_RUNS") else None,
-                help="the directory Launcher keeps its runs in (default $LAUNCHER_RUNS)")
+ap.add_argument("--runs", type=pathlib.Path, default=pathlib.Path(os.environ["SHOJI_RUNS_DIR"]) if os.environ.get("SHOJI_RUNS_DIR") else None,
+                help="the directory the run tool keeps its runs in (default $SHOJI_RUNS_DIR)")
 ap.add_argument("--timeout", type=float, default=1800)
 a = ap.parse_args()
 if a.runs is None:
-    ap.error("give --runs or set ORIGAMI_RUNS to the directory Launcher keeps its runs in")
+    ap.error("give --runs or set SHOJI_RUNS_DIR to the directory the run tool keeps its runs in")
 t0 = time.time()
 
 

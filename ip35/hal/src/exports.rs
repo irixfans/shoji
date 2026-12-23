@@ -1192,7 +1192,10 @@ pub unsafe extern "C" fn HalGetEnvironmentVariable(name: *const u8, length: u16,
         return at_high(|| bootvars::get_nvram(&mut Mmio, bar0, out));
     }
     let Some(page) = boot_vars() else { return bootvars::ENOENT };
-    at_high(|| bootvars::get(page, &mut *(&raw mut BOOT_ENV), cstr(name), out))
+    match state_opt().and_then(|s| s.clock_bar) {
+        Some(bar0) => at_high(|| bootvars::get_var(&mut Mmio, bar0, page, &mut *(&raw mut BOOT_ENV), cstr(name), out)),
+        None => at_high(|| bootvars::get(page, &mut *(&raw mut BOOT_ENV), cstr(name), out)),
+    }
 }
 
 #[no_mangle]
@@ -1202,7 +1205,10 @@ pub unsafe extern "C" fn HalSetEnvironmentVariable(name: *const u8, value: *cons
         return at_high(|| bootvars::set_nvram(&mut Mmio, bar0, cstr(value)));
     }
     let Some(page) = boot_vars() else { return bootvars::EIO };
-    let r = at_high(|| bootvars::set(page, &mut *(&raw mut BOOT_ENV), cstr(name), cstr(value)));
+    let r = match state_opt().and_then(|s| s.clock_bar) {
+        Some(bar0) => at_high(|| bootvars::set_var(&mut Mmio, bar0, page, &mut *(&raw mut BOOT_ENV), cstr(name), cstr(value))),
+        None => at_high(|| bootvars::set(page, &mut *(&raw mut BOOT_ENV), cstr(name), cstr(value))),
+    };
     if r != bootvars::ESUCCESS {
         return r;
     }

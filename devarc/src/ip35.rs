@@ -12,7 +12,7 @@ use mmio::Io;
 use arcfw::devsvc::{DevServices, RamMap};
 use arcfw::disk::Disk;
 use arcfw::status::EIO;
-use arcfw::env::{NvBlock, Store};
+use arcfw::env::{ByteMem, Ip27Nvram, NvAndPage, NvBlock, Store};
 use arcfw::fw::{self, Global};
 use arcfw::memdesc::*;
 use arcfw::restart;
@@ -995,10 +995,32 @@ impl Disk for Dev {
 }
 
 static PLAT: Global<Ip35> = Global::new(Ip35 { last: 0, ticks: 0, ram_bytes: 0, ram_pages: 0, disks: [const { Dev::Absent }; 8], ndisks: 0, cad_duo: false, vga: None, ohci: false });
-static STORE: Global<Option<NvBlock<'static>>> = Global::new(None);
+static STORE: Global<Option<NvAndPage<'static, Nvram>>> = Global::new(None);
 
-fn store() -> &'static mut NvBlock<'static> {
+fn store() -> &'static mut NvAndPage<'static, Nvram> {
     STORE.m().as_mut().expect("set in boot")
+}
+
+/// The base I/O's Timekeeper NVRAM, where the PROM keeps its environment; each byte sits at its offset XOR 3, as the UART's do.
+struct Nvram;
+
+impl Nvram {
+    fn at(off: u32) -> u32 {
+        #[cfg(not(feature = "pic"))]
+        let base = VA_HEAD_F + IOC3_WIN + 0x8_0000;
+        #[cfg(feature = "pic")]
+        let base = ip53::uart() - ioc4::UART_0 as u32 + 0x8_0000;
+        base + (off ^ 3)
+    }
+}
+
+impl ByteMem for Nvram {
+    fn rd(&mut self, off: u32) -> u8 {
+        unsafe { read_volatile(Self::at(off) as *const u8) }
+    }
+    fn wr(&mut self, off: u32, v: u8) {
+        unsafe { write_volatile(Self::at(off) as *mut u8, v) }
+    }
 }
 
 /// The environment NT's HAL reads and writes. In the section the linker script places in the permanent pages, so NT keeps it
@@ -1424,7 +1446,7 @@ fn boot() -> ! {
     // a node reset keeps RAM: what a run before this one left in the page is not this boot's environment
     let page = unsafe { core::slice::from_raw_parts_mut(ENV_PAGE.m() as *mut EnvPage as *mut u8, ENV_BYTES as usize) };
     page.fill(0);
-    *STORE.m() = Some(NvBlock { page });
+    *STORE.m() = Some(NvAndPage { nv: Ip27Nvram { m: Nvram }, page: NvBlock { page } });
     fw::set_hooks(DevServices::for_platform(PLAT.m()), store());
     pr("\ndevarc: bring-up and diagnostics firmware\n");
 
@@ -1513,9 +1535,13 @@ fn boot() -> ! {
     }
     build_tree(st, &found[..nfound], mask, io_mask, plat.cad_duo, plat.vga, plat.ohci, display);
 
-    // the environment lives in RAM, and in the page NT's HAL reads: the IP35 PROM keeps its own in boot flash, in a layout nobody has read
+    // the PROM's rows come from the base I/O NVRAM; the page holds the rest, and is where NT's HAL reads them back
     let (ci, co) = ("multi(0)key(0)keyboard(0)console(0)", "multi(0)video(0)monitor(0)console(0)");
     store().load(&mut st.env);
+    // the page is empty at every start, so TimeZone here came from the PROM's table
+    if st.env.get(b"TimeZone").is_some() {
+        pr("boot variables read from the PROM's environment\n");
+    }
     irix::load_log(&mut st.env);
     // the Origin 300's IO-8 one-wire part is unknown, so its address comes from the L1's board record only
     #[cfg(not(feature = "pic"))]

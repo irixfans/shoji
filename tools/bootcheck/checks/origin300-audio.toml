@@ -1,0 +1,96 @@
+name = "origin300-audio"
+about = """Boots the disk origin300-iso-setup made from the ip35 family CD, which installed ice1724.sys on a machine with no audio board, with a DM8 (QEMU's `sgi-dm8`, the default `dm8` variant) now fitted in head E device 4. Origin 300 (QEMU origin300, two processors) on the bring-up stage as origin300-desktop: the ISP1040 disk in head E device 1, the Cad Duo's PS/2 ports in device 2, QEMU's Cirrus card in device 3. mplay32 plays a WAV from D:, the host compares the capture with it, then the guest sets the master volume and plays it again (tezro-audio.script). SGI documents no audio option for the Origin 300 and its riser has two slots, so this is a test of the driver on this machine and not a product configuration; device 4 is free only in the emulator. It is on the stage because SGI's PROM fails its Ethernet diagnostic with a Cad Duo in head E, and the family CD installs no USB driver for the IO-8's own ports."""
+run = "tools/bootcheck/boot origin300-audio"
+
+[[marker]]
+re = 'board Origin 300 \(IP35\), CPU R14000, RAM 256 MiB'
+
+[[marker]]
+re = 'Sindows HAL \(IP35\): Bedrock 0x2c1100[0-9a-f]{2}, XBridge 0x2d002049 at widget 14, nasid 0, cpu A, Count [0-9]+ Hz'
+
+[[marker]]
+re = 'Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381'
+
+[[marker]]
+re = '2 System Processors \['
+
+# ice1724.sys: the card in head E (NT bus 0), found by its PCI IDs; the driver prints before ioc3kbd
+[[marker]]
+re = 'ice1724: ICE1724 on PCI bus 00000000'
+
+[[marker]]
+re = 'ice1724: ICE1724 in slot 00000004'
+
+[[marker]]
+re = 'ice1724: PCI revision 00000001'
+
+[[marker]]
+re = 'ice1724: PCI subsystem 36301412'
+
+[[marker]]
+re = 'ice1724: BAR0 at bus address [0-9a-f]{8}'
+
+[[marker]]
+re = 'ice1724: BAR1 at bus address [0-9a-f]{8}'
+
+[[marker]]
+re = 'ice1724: rings at bus address [0-9a-f]{8}'
+
+[[marker]]
+re = 'ice1724: configuration from the EEPROM'
+
+[[marker]]
+re = 'ice1724: converters on the GPIO pins'
+
+[[marker]]
+re = 'ice1724: ready'
+
+[[marker]]
+re = 'ioc3kbd: keyboard reset replies 00aafa02'
+
+[[marker]]
+re = 'ioc3kbd: mouse reset replies 00aafa03'
+
+[[marker]]
+re = 'ioc3kbd: ready'
+
+# the Logon Information dialog, reached by Ctrl+Alt+Delete typed on the IOC3's PS/2 keyboard
+[[screen]]
+shot = "logon-dialog"
+crop = [128, 90, 385, 100]
+sha256 = "3c5d8361c289191c686795e315b61c2d53501e453d8e06947f1aaeb6be94da9c"
+
+# the taskbar's Start button, drawn once Enter has logged on
+[[screen]]
+shot = "desktop"
+crop = [0, 452, 58, 28]
+sha256 = "1c52c4c0c3e44327f5daafacf1457892ed2164d3d9040bec8109c771360df930"
+
+# the Begin Logon box, up before Ctrl+Alt+Delete: boot waits for it
+[begin_logon]
+crop = [160, 125, 320, 110]
+sha256 = "e3c5d1fc2b670a651b33f8b6cd7041f5a32e4f2f22df46966f1d7b4d4926e721"
+
+# the signal and what the capture must show of it. QEMU's DM8 plays the frames it reads unchanged at the programmed rate (manual page
+# sgi-dm8), so the bounds are those of octane-audio; they have not been measured on this machine
+[audio]
+rate = 48000
+left_hz = 1000
+right_hz = 2000
+seconds = 2.0
+lead = 2400
+click = 8
+amplitude = 16384
+margin = 100
+gain = [0.999, 1.001]
+offset = [-0.01, 0.01]
+residual_max = 1e-4
+tone_share = 0.999
+length = [-0.5, 0.5]
+
+# the master volume the guest sets through the mixer API (audiotool mix): ice1724.sys scales each sample by (high word + 1) / 65536 in
+# software, so the second pass plays at 0.75 on the left and 0.375 on the right
+[[volume]]
+set = [49152, 24576]
+gain = [0.75, 0.375]
+tol = 0.01

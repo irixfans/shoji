@@ -88,8 +88,9 @@ its ordinal as parameter 1: adapters and map registers, environment variables, I
 has no cache routines for, or an R4000SC or R4400SC whose loader gave no secondary cache size (the
 size is not in Config), stops phase 0 the same way, with the cause in parameter 1.
 
-Not built yet: the cache error routine's logging and EISA. `HalDisplayString` draws on Newport through
-the shared boot console ([design](../docs/designs/hal-boot-display.md)).
+Not built yet: the cache error routine's logging and EISA. `HalDisplayString` draws on Newport, Express or
+IMPACT through the shared boot console ([design](../docs/designs/hal-boot-display.md)). The IMPACT head is proven
+only on iris, which ignores the board's endian bits ([its limits](../crates/mgras/README.md#host-layouts)).
 
 ## Checking the clock and interrupts on iris
 

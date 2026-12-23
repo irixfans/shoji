@@ -318,6 +318,7 @@ const DMA_RANGE_BUGCHECK: u32 = 0x5749_4e44;
 pub unsafe extern "C" fn IoMapTransfer(_adapter: *mut c_void, mdl: *mut _MDL, _base: *mut c_void, current_va: u32, length: *mut u32, write_to_device: u8) -> LargeInt {
     let m = &*mdl;
     let view = dma::Mdl { start_va: m.StartVa as u32, byte_offset: m.ByteOffset, byte_count: m.ByteCount, pages: mdl_pages(mdl) };
+    let current_va = dma::buffer_va(&view, current_va, CRASH_DUMP);
     let Some(r) = dma::map(&view, current_va, *length, CRASH_DUMP) else {
         bug_check(DMA_RANGE_BUGCHECK, current_va, *length, m.StartVa as u32, m.ByteCount)
     };
@@ -336,7 +337,10 @@ pub unsafe extern "C" fn IoMapTransfer(_adapter: *mut c_void, mdl: *mut _MDL, _b
 
 #[no_mangle]
 pub unsafe extern "C" fn IoFlushAdapterBuffers(_adapter: *mut c_void, mdl: *mut _MDL, _base: *mut c_void, current_va: u32, length: u32, write_to_device: u8) -> u8 {
-    flush_range(mdl, current_va, length, write_to_device == 0, true);
+    // diskdump.sys flushes address 0, length 0 after a command that mapped nothing
+    if length != 0 {
+        flush_range(mdl, current_va, length, write_to_device == 0, true);
+    }
     TRUE
 }
 

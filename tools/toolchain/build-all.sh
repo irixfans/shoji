@@ -6,7 +6,7 @@
 #            check of import names against the ddk40x libraries)
 #   images   HAL, driver and spike images with their image checks: needs the NT kits
 #   all      both (the default)
-# or single steps: tooling host-tests firmware devarc ip27prom io6prom ip30prom ip35prom ip35baseio ip24prom ip32prom hals-x86 loader-x86 drivers-x86 hals drivers spike. Three more commands build the
+# or single steps: tooling host-tests firmware recomp devarc ip27prom io6prom ip30prom ip35prom ip35baseio ip24prom ip32prom hals-x86 loader-x86 drivers-x86 hals drivers spike. Three more commands build the
 # images: `image` (the toolchain), `kits-image` (layers the kits on it, mounting the mirror at
 # NT_KITS for that one build) and `ia64-image` (layers the IA-64 GCC, and rustc patched for ia64 with its GCC
 # backend, on it; about 1.5 hours and 10 GB in WORK_DIR). The IA-64 spike steps run in that image, built
@@ -30,14 +30,14 @@
 # for the ip32prom step and IO6PROM_PAYLOAD, the base I/O monitor's ELF that the ip27prom.bin payload
 # carries (`tools/pack/baseio.py extract PAYLOAD OUT.elf`), for the io6prom step. The ip35baseio step needs no payload of its
 # own: it takes the IP35 monitor out of IP35PROM_PAYLOAD and checks that the rebuild laid over it gives back every byte.
-# On the host each of them that is not set defaults to its image on Launcher's test bench (the directory TESTBENCH names, which every
+# On the host each of them that is not set defaults to its image on Launcher's test bench (the directory SHOJI_BENCH names, which every
 # bench env file sets: ip27/ip27prom.payload.bin, ip27/io6prom.elf, ip30/ip30prom.payload.bin, ip35/ip35prom.payload.bin,
 # ip24/ip24prom-5.3revB10.bin, ip22/ip22prom-5.3revE.bin, ip32/prom-unpack) when the file is there, so a landing runs every PROM's scenarios. A variable that is set wins, and set to
-# nothing it skips that PROM's scenarios, which print that they skipped. With TESTBENCH unset nothing is defaulted and they skip.
+# nothing it skips that PROM's scenarios, which print that they skipped. With SHOJI_BENCH unset nothing is defaulted and they skip.
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../.." && pwd)
-CHECK="tooling host-tests firmware devarc ip27prom io6prom ip30prom ip35prom ip35baseio ip24prom ip32prom hals-x86 loader-x86 drivers-x86"
+CHECK="tooling host-tests firmware recomp devarc ip27prom io6prom ip30prom ip35prom ip35baseio ip24prom ip32prom hals-x86 loader-x86 drivers-x86"
 IMAGES="hals drivers spike"
 REFERENCE="ip27prom-sgi"
 IA64="ia64-efi ia64-tables ia64-abi ia64-probe ia64-sintwo ia64-drv"
@@ -91,7 +91,7 @@ in_tooling() {
   (cd /src/ip27/prom/tools && python3 -m unittest test_ostype)
   (cd /src/tools/compare && python3 -m unittest test_promtrace test_scenario)
   (cd /src/tools/vhdisk && python3 -m unittest test_vhdisk)
-  (cd /src/tools/release && python3 -m unittest test_release)
+  (cd /src/tools/release && python3 -m unittest test_release test_build_iris)
   (cd /src/tools/ntsetup && python3 -m unittest test_devrefresh test_oemtree test_clonename test_probecheck test_checkinstall test_sifedit test_mktxtsetup test_mkoem test_setupcache test_update test_irixfw test_ip35_family test_audio_unattend test_ip22_family)
   (cd /src/tools/ntsetup/probes && python3 -m unittest test_oemprobe)
   (cd /src/tools/sgimkiso && CARGO_TARGET_DIR=/w/target-sgimkiso cargo test --locked)
@@ -109,11 +109,15 @@ in_tooling() {
   (cd /src/ip30/setup && python3 -m unittest)
   (cd /src/ip32/setup && python3 -m unittest)
   (cd /src/ip32/smoke && python3 -m unittest)
-  (cd /src/devarc && python3 -m unittest test_o2_cache_keys test_o2_serial_nodes test_o2_net_node test_o2prom_clock test_o2_byte_order test_o2_cold_reset test_o2_scsi test_flash_lane test_ip27_park test_ip30_park test_ip35_park test_prelude test_console_log test_stop_dump test_run_iris)
+  (cd /src/devarc && python3 -m unittest test_o2_cache_keys test_o2_serial_nodes test_o2_net_node test_o2prom_clock test_o2_byte_order test_o2_cold_reset test_o2_scsi test_flash_lane test_isp_wait test_ip27_park test_ip30_park test_ip35_park test_prelude test_console_log test_stop_dump test_run_iris)
   for d in crime kona odsy; do (cd /src/drivers/$d && python3 -m unittest test_oemsetup); done
   (cd /src/drivers/crime && python3 -m unittest test_ship)
   (cd /src/drivers/mgras && python3 -m unittest test_display_inf)
   python3 -I /src/tools/bootcheck/bootcheck lint
+  (cd /src/tools/leakcheck && python3 -m unittest test_leakcheck)
+  (cd /src && python3 -I tools/leakcheck/leakcheck)
+  # the commits a landing adds, when the checkout knows origin/main (a CI push is checked by the workflow, with its own range)
+  (cd /src && if git rev-parse -q --verify origin/main >/dev/null 2>&1; then python3 -I tools/leakcheck/leakcheck --range origin/main..HEAD; fi)
   (cd /src/devarc && python3 -m unittest test_ip22_serial_nodes test_ip22_scsi_nodes test_ip22_impact_node test_ip22_cpu test_ip35_park test_ip35_nodes test_ip35_cpu test_ip35_serial_nodes test_ip35_vpro test_ip30_command test_ip30_park test_ip30_pciassign test_ip30_serial_nodes test_ip30_tree test_ip30_vpro test_ip30_xio test_system_id)
   (cd /src/ip30/setup && python3 -m unittest test_setup)
   (cd /src/tools/bootslot && python3 -m unittest test_bootslot test_jobstate test_round)
@@ -370,6 +374,14 @@ in_ip32prom() {
   fi
 }
 
+# the PROM pipeline's runtime on every PROM target, its lint, and the lint over everything under recomp/
+in_recomp() {
+  export PYTHONDONTWRITEBYTECODE=1
+  (cd /src/tools/recomp-lint && CARGO_TARGET_DIR=/w/target-recomp-lint cargo test --locked && CARGO_TARGET_DIR=/w/target-recomp-lint cargo clippy --locked --all-targets -- -D warnings && CARGO_TARGET_DIR=/w/target-recomp-lint cargo run --locked -- /src/recomp)
+  (cd /src/tools/recomp-crate && CARGO_TARGET_DIR=/w/target-recomp-crate cargo test --locked && CARGO_TARGET_DIR=/w/target-recomp-crate cargo clippy --locked --all-targets -- -D warnings)
+  sh /src/recomp/build.sh /w/target-recomp
+}
+
 in_devarc() {
   sh /src/devarc/build.sh ip27 /w/out/devarc-ip27
   FEATURES=,origin2000 sh /src/devarc/build.sh ip27 /w/out/devarc-ip27-o2k
@@ -609,11 +621,11 @@ build_ia64() {
 }
 die() { echo "build-all: $*" >&2; exit 1; }
 
-# The user's PROM images on the test bench, when TESTBENCH names one: a variable that is set, even to nothing, wins over the image of its name.
-bench=${TESTBENCH:-}
+# The user's PROM images on the test bench, when SHOJI_BENCH names one: a variable that is set, even to nothing, wins over the image of its name.
+bench=${SHOJI_BENCH:-}
 default_payload() { [ -n "${!1+x}" ] || [ ! -e "$2" ] || { export "$1=$2"; echo "$1 defaults to $2"; }; }
 default_payloads() {
-  [ -n "$bench" ] || { echo "TESTBENCH is unset, so no PROM payload is defaulted and those scenarios skip"; return 0; }
+  [ -n "$bench" ] || { echo "SHOJI_BENCH is unset, so no PROM payload is defaulted and those scenarios skip"; return 0; }
   default_payload IP27PROM_PAYLOAD "$bench/ip27/ip27prom.payload.bin"
   default_payload IO6PROM_PAYLOAD "$bench/ip27/io6prom.elf"
   default_payload IP30PROM_PAYLOAD "$bench/ip30/ip30prom.payload.bin"
@@ -623,9 +635,9 @@ default_payloads() {
   default_payload IP32PROM_PAYLOAD "$bench/ip32/prom-unpack"
 }
 
-# Without -w, use Launcher's throwaway root, not the small shared /tmp tmpfs that unflagged builds filled.
+# Without -w, use SHOJI_SCRATCH's tmp directory when there is one, not a small shared /tmp tmpfs that unflagged builds filled.
 if [ -z "$work" ]; then
-  root=$(cat "${XDG_CONFIG_HOME:-$HOME/.config}/origami/throwaway-root" 2>/dev/null || true)
+  root=${SHOJI_SCRATCH:-}
   if [ -n "$root" ] && [ -d "$root/tmp" ]; then work=$(mktemp -d "$root/tmp/shoji-build.XXXXXX")
   else work=$(mktemp -d -t shoji-build.XXXXXX); fi
 fi

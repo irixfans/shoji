@@ -1,3 +1,45 @@
 # What an attended install from the SGI CD leaves. The drivers the Origin 300 does not need stay out: an ISP1040 option card holds its disk,
-# and the IOC3's PS/2 ports are its input.
-not_installed = ["ql12160", "ioc4kbd"]
+# and the IOC3's PS/2 ports are its input. The OpenGL drivers of the family's boards, the IOC3 Ethernet adapter bound by Setup's network page and the audio driver are installed.
+not_installed = ["ql12160", "ioc4kbd", "bcm570x"]
+
+[[value]]
+hive = "software"
+key = "\\Microsoft\\Windows NT\\CurrentVersion\\OpenGLDrivers"
+name = "odsy"
+expect = "odsygl"
+
+[[value]]
+hive = "software"
+key = "\\Microsoft\\Windows NT\\CurrentVersion\\OpenGLDrivers"
+name = "kona"
+expect = "konagl"
+
+[[service]]
+name = "ioc3net"
+start = 2
+type = 1
+group = "NDIS"
+
+[[service]]
+name = "ioc3net1"
+start = 3
+type = 4
+
+[[value]]
+hive = "software"
+key = "\\Microsoft\\Windows NT\\CurrentVersion\\NetworkCards\\1"
+name = "ProductName"
+expect = "ioc3net"
+
+# the family's audio driver, installed whether or not the board is fitted
+[[service]]
+name = "ice1724"
+start = 1
+type = 1
+group = "Base"
+
+[[value]]
+hive = "software"
+key = "\\Microsoft\\Windows NT\\CurrentVersion\\Drivers32"
+name = "wave"
+expect = "ice1724.dll"

@@ -17,11 +17,8 @@ class CountRateTests(unittest.TestCase):
         self.assertNotIn("CRIME_TIMER", PROM)
 
     def test_the_rate_is_read_from_the_proms_vector_before_the_first_millis_call(self):
-        self.assertIn("o2cpu::prom_count_hz_now()", PROM)
+        self.assertIn("o2cpu::firmware_count_hz_now()", PROM)
         self.assertLess(PROM.index("plat.count_hz = hz;"), PROM.index("fw::set_hooks"))
-
-    def test_the_layer_reads_the_proms_block_in_the_proms_byte_order(self):
-        self.assertNotIn("firmware_count_hz_now", PROM)
 
     def test_the_layer_publishes_the_rate_before_its_vector_replaces_the_proms(self):
         self.assertLess(PROM.index("fw::set_count_hz(hz)"), PROM.index("fw::install(1,"))

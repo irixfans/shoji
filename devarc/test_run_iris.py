@@ -12,6 +12,7 @@ import threading
 import time
 import tomllib
 import unittest
+import unittest.mock
 
 HERE = pathlib.Path(__file__).resolve().parent
 loader = importlib.machinery.SourceFileLoader("run_iris", str(HERE / "run-iris.py"))
@@ -174,6 +175,85 @@ class MonitorConnect(unittest.TestCase):
             finally:
                 p.kill()
                 p.wait()
+
+
+class Prelude(unittest.TestCase):
+    """The menu keys a blank-disk run types at the console, each after the text that asks for them."""
+
+    class Conn:
+        def __init__(self):
+            self.sent = b""
+
+        def sendall(self, b):
+            self.sent += b
+
+    def run_steps(self, steps, shown=b"Configure Partitions\n", wait=600):
+        conn = self.Conn()
+        with tempfile.NamedTemporaryFile() as log:
+            log.write(shown)
+            log.flush()
+            run_iris.prelude(conn, log.name, steps, lambda: time.sleep(0.01), wait)
+        return conn.sent
+
+    def test_raw_steps_send_their_escapes_as_bytes_and_add_no_enter(self):
+        self.assertEqual(self.run_steps("expect:Configure Partitions;raw:\\r;raw:6\\r;sleep:0.05;raw:\\x1b"), b"\r6\r\x1b")
+
+    def test_a_send_step_types_its_text_and_enter(self):
+        self.assertEqual(self.run_steps("send:5"), b"5\r")
+
+    def test_the_second_occurrence_of_the_text_is_waited_for_with_a_count(self):
+        with self.assertRaises(SystemExit):
+            self.run_steps("expect:Configure Partitions#2;raw:x", wait=0.2)
+        self.assertEqual(self.run_steps("expect:Configure Partitions#2;raw:x", shown=b"Configure Partitions Configure Partitions"), b"x")
+
+    def test_text_that_never_shows_stops_the_run_before_any_later_key_is_typed(self):
+        conn = self.Conn()
+        with tempfile.NamedTemporaryFile() as log, self.assertRaises(SystemExit) as e:
+            run_iris.prelude(conn, log.name, "expect:Create System Partition;raw:\\r", lambda: time.sleep(0.01), 0.2)
+        self.assertIn("Create System Partition", str(e.exception))
+        self.assertEqual(conn.sent, b"")
+
+    def test_an_unknown_step_is_refused(self):
+        with self.assertRaises(SystemExit):
+            self.run_steps("gate:1+2+3+4+ab")
+
+
+class ConsoleKeys(unittest.TestCase):
+    """The script runner's key names, as monitor commands: the Setup screens need Page Down, F8, the arrows, Tab and capitals."""
+
+    class Monitor:
+        def __init__(self):
+            self.sent = []
+
+        def sendall(self, b):
+            self.sent.append(b.decode().strip())
+
+        def recv(self, n):
+            return b""
+
+    def keys(self, *names):
+        m = self.Monitor()
+        console = run_iris.Console(m, "/d")
+        with unittest.mock.patch.object(run_iris.time, "sleep"):
+            for n in names:
+                console.key(n)
+        return m.sent
+
+    def test_the_names_setup_needs_are_chords_of_the_monitors_key_command(self):
+        self.assertEqual(self.keys("pgdn", "f8", "down", "up", "tab", "shift-p"), ["key pgdn", "key f8", "key down", "key up", "key tab", "key shift+p"])
+
+    def test_the_keys_it_always_sent_are_unchanged(self):
+        self.assertEqual(self.keys("ret", "esc", "r", "1"), ["ps2 enter", "ps2 esc", "ps2 type r", "ps2 type 1"])
+        self.assertEqual(self.keys("ctrl-alt-delete")[0], "ps2 key ctrl down")
+
+    def test_a_click_moves_and_presses_the_monitors_ps2_mouse(self):
+        m = self.Monitor()
+        console = run_iris.Console(m, "/d")
+        with unittest.mock.patch.object(run_iris.time, "sleep"):
+            console.mouse(-5, 2)
+            console.button(1)
+            console.button(0)
+        self.assertEqual(m.sent, ["ps2 mouse -5 2", "ps2 mouse 0 0 1", "ps2 mouse 0 0 0"])
 
 
 class CiCall(unittest.TestCase):

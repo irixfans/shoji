@@ -380,3 +380,100 @@ fn the_wheel_flag_is_not_one_of_the_button_flags() {
         }
     }
 }
+
+// `poll` rearms through this; no test here connects an interrupt
+#[no_mangle]
+extern "C" fn KeSynchronizeExecution(_: *mut c_void, _: unsafe extern "C" fn(*mut c_void) -> u8, _: *mut c_void) -> u8 {
+    0
+}
+
+std::thread_local! {
+    static TYPED: Cell<&'static [u8]> = const { Cell::new(&[]) };
+}
+
+/// A chip that reports each code in `TYPED` once, as a key and as a pointer move.
+struct Typing;
+
+impl Chip for Typing {
+    const NAME: &'static str = "typing";
+    const SERVICE: &'static str = "typing";
+    const PS2: bool = false;
+    unsafe fn map() -> NtStatus {
+        SUCCESS
+    }
+    unsafe fn events(key: &mut dyn FnMut(Key), mouse: &mut dyn FnMut(Pointer)) {
+        for &code in TYPED.with(|t| t.replace(&[])) {
+            key(Key { code, extended: false, released: false });
+            mouse(Pointer { buttons: 0, dx: code.into(), dy: 0, wheel: 0 });
+        }
+    }
+}
+
+/// A class driver with `room` free entries in its buffer.
+struct Class {
+    room: usize,
+    got: Vec<i32>,
+}
+
+unsafe fn take<T>(class: *mut c_void, start: *mut T, end: *mut T, consumed: *mut u32, value: fn(&T) -> i32) {
+    let class = &mut *class.cast::<Class>();
+    let n = (end.offset_from(start) as usize).min(class.room);
+    class.got.extend(core::slice::from_raw_parts(start, n).iter().map(value));
+    class.room -= n;
+    *consumed = n as u32;
+}
+
+unsafe extern "C" fn key_class(c: *mut c_void, start: *mut KeyData, end: *mut KeyData, consumed: *mut u32) {
+    take(c, start, end, consumed, |k| k.make.into())
+}
+
+unsafe extern "C" fn mouse_class(c: *mut c_void, start: *mut MouseData, end: *mut MouseData, consumed: *mut u32) {
+    take(c, start, end, consumed, |m| m.x)
+}
+
+#[test]
+fn events_the_class_driver_did_not_take_are_offered_again_in_order() {
+    let mut keys = Class { room: 1, got: Vec::new() };
+    let mut moves = Class { room: 1, got: Vec::new() };
+    let port = |mouse, class: &mut Class, service: usize| PortExt {
+        mouse,
+        enabled: true,
+        connect: ConnectData { class_device: (class as *mut Class).cast(), class_service: service },
+    };
+    let mut kbd_ext = port(false, &mut keys, key_class as *const () as usize);
+    let mut mou_ext = port(true, &mut moves, mouse_class as *const () as usize);
+    // all `poll` reads of a device object is the extension pointer
+    let mut kbd_dev = [0usize; 8];
+    let mut mou_dev = [0usize; 8];
+    kbd_dev[DEV_EXTENSION / size_of::<usize>()] = &mut kbd_ext as *mut PortExt as usize;
+    mou_dev[DEV_EXTENSION / size_of::<usize>()] = &mut mou_ext as *mut PortExt as usize;
+    g().kbd_dev = kbd_dev.as_mut_ptr().cast();
+    g().mou_dev = mou_dev.as_mut_ptr().cast();
+    let pass = || unsafe { poll::<Typing>(null_mut(), null_mut(), null_mut(), null_mut()) };
+
+    TYPED.with(|t| t.set(&[1, 2, 3]));
+    pass();
+    assert_eq!((&keys.got[..], &moves.got[..]), (&[1][..], &[1][..]));
+
+    (keys.room, moves.room) = (8, 8);
+    TYPED.with(|t| t.set(&[4]));
+    pass();
+    assert_eq!(keys.got, [1, 2, 3, 4]);
+    assert_eq!(moves.got, [1, 2, 3, 4]);
+}
+
+#[test]
+fn a_full_queue_drops_the_newest_event() {
+    let mut q = Queue { len: 0, data: [0u8; 2] };
+    for e in [1, 2, 3] {
+        q.push(e);
+    }
+    let mut got = Vec::new();
+    unsafe {
+        q.offer(|start, end| {
+            got.extend_from_slice(core::slice::from_raw_parts(start, end.offset_from(start) as usize));
+            2
+        });
+    }
+    assert_eq!(got, [1, 2]);
+}

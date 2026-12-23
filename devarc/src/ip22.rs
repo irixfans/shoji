@@ -489,7 +489,7 @@ impl mmio::Io for GioProbe {
 }
 
 /// An IMPACT board in the Indigo2's graphics slot, by the GIO product word the kernel's probe tests, and the byte-lane rule that
-/// makes it read so. Reads only: its HQ3 set-up waits on gr4 `indigo2-host-startup.md`.
+/// makes it read so. Reads only: the HAL's text head starts the board.
 #[cfg(feature = "impact-gio")]
 fn find_impact() -> Option<mgras::display::Config> {
     let base = u64::from(mgras::display::Config::indigo2(0, mmio::Lane::Through).base);
@@ -503,6 +503,24 @@ fn find_impact() -> Option<mgras::display::Config> {
             None
         }
     }
+}
+
+/// The board's video timing tables from the user's PROM in flash, which the one-image flash keeps as SGI stored them
+/// (big-endian words, so a little-endian byte load takes the other lane).
+#[cfg(feature = "impact-gio")]
+fn impact_timing() -> Option<[u8; mgras::gio::TIMING_BYTES]> {
+    let mut t = [0u8; mgras::gio::TIMING_BYTES];
+    for (i, b) in t.iter_mut().enumerate() {
+        let at = 0x1fc0_0000 + ((mgras::gio::REVE_TIMING_AT + i as u32) ^ 3);
+        *b = unsafe { read_volatile(kseg1(at) as *const u8) };
+    }
+    let found = mgras::gio::digest(&t);
+    if found != mgras::gio::REVE_TIMING_DIGEST {
+        arcfw::p!("[ip22] IMPACT timing tables not in the flash (digest {:#010x}): no text console\n", found);
+        return None;
+    }
+    arcfw::p!("[ip22] IMPACT timing tables staged: {} bytes from flash {:#x}\n", t.len(), mgras::gio::REVE_TIMING_AT);
+    Some(t)
 }
 
 // ---- the SCSI buses: the HPC3's channels and the WD33C93A behind each
@@ -787,6 +805,7 @@ fn boot() -> ! {
         read_volatile(r)
     };
     scc_cmd(5, 0x68); // 8 bits, transmitter on
+    scc_cmd(3, 0xc1); // 8 bits, receiver on: arcinst's menus read the console
     fw::set_hooks(DevServices::for_platform(PLAT.m()), nv_store());
     #[cfg(feature = "chain")]
     match chained_ram() {
@@ -1090,11 +1109,15 @@ fn build_tree(
         let d = resource_list(&mut disp, &[], &cfg.words_with_shadow(&files, &shadow));
         t.add(Some(bus), CONTROLLER, DISPLAY_CONTROLLER, CONSOLE_OUT | OUTPUT, 0, gr2::display::IDENTIFIER, &disp[..d]).expect("tree");
     }
-    // The IMPACT board for mgras.sys: its window, the mode and the frame the layout kept. The HAL has no head for it.
+    // The IMPACT board for the HAL's text head and mgras.sys: its window, the mode, the frame the layout kept and, for the
+    // HAL, the timing tables it starts the board with.
     #[cfg(feature = "impact-gio")]
     if let Some(c) = impact {
-        let mut disp = [0u8; 96];
-        let d = resource_list(&mut disp, &[], &c.words_shadow());
+        let mut disp = [0u8; 1024];
+        let d = match impact_timing() {
+            Some(t) => resource_list(&mut disp, &[], &c.words_timing(&t)),
+            None => resource_list(&mut disp, &[], &c.words_shadow()),
+        };
         t.add(Some(bus), CONTROLLER, DISPLAY_CONTROLLER, CONSOLE_OUT | OUTPUT, 0, mgras::display::IDENTIFIER, &disp[..d]).expect("tree");
     }
 }

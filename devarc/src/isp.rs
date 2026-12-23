@@ -104,12 +104,12 @@ impl Isp {
     /// One SCSI command: `cdb` out, `len` bytes of data at physical address `pa` (read into memory
     /// when `len` is not zero). Returns `(completion, target status)`; a completion of zero with a
     /// status of zero is success.
-    fn command(&mut self, target: u32, cdb: &[u8], pa: u32, len: u32) -> Option<(u32, u32)> {
+    fn command(&mut self, target: u32, cdb: &[u8], pa: u32, len: u32) -> (u32, u32) {
         self.command_dir(target, cdb, pa, len, false)
     }
 
     /// `command` with the data going to the target when `out`.
-    fn command_dir(&mut self, target: u32, cdb: &[u8], pa: u32, len: u32, out: bool) -> Option<(u32, u32)> {
+    fn command_dir(&mut self, target: u32, cdb: &[u8], pa: u32, len: u32, out: bool) -> (u32, u32) {
         let slot = self.req_in;
         let e = &mut self.rings.req[slot];
         *e = [0; ENTRY];
@@ -132,14 +132,15 @@ impl Isp {
         let produced = self.req_in as u32;
         self.w(REQUEST_IN, produced);
         let want = self.resp_out;
-        self.wait(|s| s.r(RESPONSE_IN) as usize % RING != want)?;
+        // no deadline of our own: the chip owns the command's timeout, and QEMU's answers when the host's read does
+        while self.r(RESPONSE_IN) as usize % RING == want {}
         let r = &self.rings.resp[want];
         let out = (le16(&r[10..]), le16(&r[8..]) & 0xff);
         self.resp_out = (want + 1) % RING;
         let consumed = self.resp_out as u32;
         self.w(RESPONSE_IN, consumed);
         self.w(HOST_CMD, 0x7000);
-        Some(out)
+        out
     }
 
     /// INQUIRY: the peripheral type and the vendor and product text, or `None` for no device.
@@ -147,7 +148,7 @@ impl Isp {
         let buf = phys(self.rings.scratch.as_ptr() as u32);
         self.rings.scratch[..36].fill(0xee);
         for _ in 0..3 {
-            let (c, st) = self.command(target, &[0x12, 0, 0, 0, 36, 0], buf, 36)?;
+            let (c, st) = self.command(target, &[0x12, 0, 0, 0, 36, 0], buf, 36);
             if c == 0 && st == 0 {
                 let s = &self.rings.scratch;
                 let mut id = [0u8; 28];
@@ -165,7 +166,7 @@ impl Isp {
     pub fn capacity(&mut self, target: u32) -> Option<(u32, u32)> {
         let buf = phys(self.rings.scratch.as_ptr() as u32);
         for _ in 0..4 {
-            let (c, st) = self.command(target, &[0x25, 0, 0, 0, 0, 0, 0, 0, 0, 0], buf, 8)?;
+            let (c, st) = self.command(target, &[0x25, 0, 0, 0, 0, 0, 0, 0, 0, 0], buf, 8);
             if c == 0 && st == 0 {
                 let s = &self.rings.scratch;
                 return Some((u32::from_be_bytes([s[0], s[1], s[2], s[3]]), u32::from_be_bytes([s[4], s[5], s[6], s[7]])));
@@ -207,7 +208,7 @@ impl Disk for IspDisk {
             let cdb = [0x28, 0, (lba >> 24) as u8, (lba >> 16) as u8, (lba >> 8) as u8, lba as u8, 0, (blocks >> 8) as u8, blocks as u8, 0];
             let pa = phys(buf[done..].as_ptr() as u32);
             match isp.command(self.target, &cdb, pa, n as u32) {
-                Some((0, 0)) => {}
+                (0, 0) => {}
                 _ => return Err(EIO),
             }
             lba += u32::from(blocks);
@@ -226,7 +227,7 @@ impl Disk for IspDisk {
             let cdb = [0x2a, 0, (lba >> 24) as u8, (lba >> 16) as u8, (lba >> 8) as u8, lba as u8, 0, (blocks >> 8) as u8, blocks as u8, 0];
             let pa = phys(isp.rings.out.as_ptr() as u32);
             match isp.command_dir(self.target, &cdb, pa, n as u32, true) {
-                Some((0, 0)) => {}
+                (0, 0) => {}
                 _ => return Err(EIO),
             }
             lba += u32::from(blocks);

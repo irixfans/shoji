@@ -28,11 +28,25 @@ word at `0x020200` was not checked.
 
 `Host` picks the register layout: an XIO widget (Octane, Origin; HQ4) or an Indigo2 GIO64 slot (HQ3). The display node's version 2 block
 carries it (`Config::words_host`; a version 1 block is an XIO board); `Config::indigo2` names a board at `0x1f000000` or `0x1f400000`.
-On a GIO board the crate takes packets at the user command port `0x70080`, reads the FIFO level as the low seven bits of `0x70004`,
-idles on `0x70000` and `0x70104`, and recognises the board by the GIO product word the IRIX kernel's probe tests. The pairing is gr4's
-`interrupts-and-hq3-group.md`, mostly inferred. Refused, because not known: the HQ3 set-up (`start_desktop` returns `Unsupported`
-and the miniport leaves such a board alone) and the GIO microcode load. Assumed: the FIFO limit `0x40` (the IP28 transport code's bound; the value
-the kernel programs is unknown) and that the numeric packet form is the HQ3 one (those routines return packet constants of that framing).
+On a GIO board the crate sends each packet as two 32-bit stores (header at `0x70080`, payload at `0x70084`, as the PROM does), reads the
+FIFO level as the low seven bits of `0x70004`, idles on `0x70000` and `0x70104`, and recognises the board by the GIO product word at `+0`.
+
+`gio::bring_up` starts a GIO board from cold for a 1280 x 1024 60 Hz frame with the writes SGI's PROM makes (gr4
+`indigo2-host-startup.md`, `default-video-bringup.md`), and `gio::GioHead` is the text console over it. The video timing tables are not
+in the tree: the firmware copies them from the user's IP22 5.3 Rev E PROM image in flash into a version 4 display node
+(`Config::words_timing`), after checking their digest.
+
+Tested only on iris's model. Not done or not known, any of which may leave a real board dark or wrong:
+
+- The raster back end's cold start is not written: `MgrasSyncREPPs`, `MgrasSyncPPRDRAMs`, the RDRAM current calibration (`MgrasInitCCR`)
+  and `MgrasInitRSS` (gr4 `indigo2-raster-cold-start.md`).
+- Whether the board follows the GIO bus's little-endian bit or keeps a big-endian host's lanes (gr4 `devices/hq3/byte-order.md`).
+  The crate assumes the first; under the second every word access needs the other half of the doubleword. iris ignores the board's
+  endian bits, so a passing boot check says nothing about this.
+- The PROM's endian bits in the GIO configuration word are left set; their effect is unknown.
+- The GIO microcode load is refused.
+
+A GIO board's FIFO and display-bus waits have no deadline, as SGI's have none: a board that stops draining hangs the caller there.
 
 ## Board variants
 

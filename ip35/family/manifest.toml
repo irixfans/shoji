@@ -93,6 +93,12 @@ group = "Video"
 identifier = "SGI-ODSY"
 description = "SGI VPro display adapter"
 
+# odsy's OpenGL driver: odsy's unattend.inf copies it from beside itself to system32 and names it under OpenGLDrivers.
+[[file]]
+dest = "$OEM$/ODSY/ODSYGL.DLL"
+source = "build:odsygl.dll"
+installed = ["D:/WINNT/system32/odsygl.dll"]
+
 [[driver]]
 name = "kona"
 class = "display"
@@ -105,6 +111,12 @@ start = 1
 group = "Video"
 identifier = "SGI-KONA"
 description = "SGI InfiniteReality display adapter"
+
+# kona's OpenGL driver: kona's unattend.inf copies it from beside itself to system32 and names it under OpenGLDrivers.
+[[file]]
+dest = "$OEM$/KONA/KONAGL.DLL"
+source = "build:konagl.dll"
+installed = ["D:/WINNT/system32/konagl.dll"]
 
 # The onboard ISP12160 (Fuel, Origin 350, Tezro, Onyx 350), an OEM [scsi] entry for the unattended route. The Origin 300's option card is an ISP1040, which the CD's own ql10wnt serves.
 [[file]]
@@ -135,3 +147,46 @@ name = "ql12160"
 sys = "build:ql12160.sys"
 identifier = "QL12160"
 description = "SGI ISP12160 SCSI Controller"
+
+# The IOC3 Ethernet adapter of the Origin 300 and the Fuel. An unattended CD binds it by [Network] in winnt.sif from $OEM$\NET; the "net" driver puts it on the CD as Microsoft's own adapters are
+# (\MIPS\OEMNADI3 and the miniport, listed in TXTSETUP.SIF), so GUI-mode Setup's network page finds it.
+[[driver]]
+name = "ioc3net"
+class = "net"
+sys = "build:ioc3net.sys"
+inf = "oemnadi3.inf"
+cdinf = "drv:ioc3net/oemsetup.inf"
+# the IO-8's and the Fuel's IOC3 is on PCI bus 1; the CD's adapter script writes this as BusNumber
+bus = 1
+routes = ["text"]
+type = 1
+start = 2
+group = "NDIS"
+
+# The Broadcom BCM570x Ethernet adapter of the Origin 350, the Onyx 350 and the Tezro. An unattended CD binds it by [Network] in winnt.sif from $OEM$\NET; the "net" driver puts it on the CD as Microsoft's own adapters are
+# (\MIPS\OEMNADBC and the miniport, listed in TXTSETUP.SIF), so GUI-mode Setup's network page finds it.
+[[driver]]
+name = "bcm570x"
+class = "net"
+sys = "build:bcm570x.sys"
+inf = "oemnadbc.inf"
+cdinf = "drv:bcm570x/oemsetup.inf"
+routes = ["text"]
+type = 1
+start = 2
+group = "NDIS"
+
+# The DM8 audio option (ICE1724): on a machine without one the driver just unloads.
+[[file]]
+dest = "$OEM$/ICE1724/UNATTEND.INF"
+source = "drv:ice1724/unattend.inf"
+
+[[file]]
+dest = "$OEM$/ICE1724/ICE1724.SYS"
+source = "build:ice1724.sys"
+installed = ["D:/WINNT/system32/drivers/ice1724.sys"]
+
+[[file]]
+dest = "$OEM$/ICE1724/ICE1724.DLL"
+source = "build:ice1724.dll"
+installed = ["D:/WINNT/system32/ice1724.dll"]

@@ -78,7 +78,7 @@ sha256 = "04faf7a5ecbbdfd48130a71589468cde25dafe0abae1e5ed3350c1807a574caa"
 [[fact]]
 key = 'HKEY_LOCAL_MACHINE\HARDWARE\DESCRIPTION\System'
 name = "Identifier"
-value = "SGI-IP35"
+value = "SGI-IP35_mp"
 
 # Processor 0's name (the stage's configuration tree names it)
 [[fact]]

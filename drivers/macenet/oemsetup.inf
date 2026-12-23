@@ -8,7 +8,7 @@
     OptionType = NetAdapter
 
 [PlatformsSupported]
-    "Jazz-Internal Bus"
+    "IP32-Internal Bus"
 
 [Options]
     macenet

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Needs M5_RUN (unpack/, stock-d.bin, stock-g.bin and the cap-stock-* captures), M5_BUILD (the tools/build -w directory), LAUNCHER, M5_QEMU[_R5K].
+# Needs M5_RUN (unpack/, stock-d.bin, stock-g.bin and the cap-stock-* captures), M5_BUILD (the tools/build -w directory), SHOJI_RUN_TOOL, M5_QEMU[_R5K].
 # usage: mkallow.sh SHOJI_DIR OUTDIR MODULE_ID...
 # Writes OUTDIR/allow-d.txt and allow-g.txt: the repo's divergence lists with the skip windows regenerated as if
 # the named modules were rebuilt (slice set to 3 in a private copy of the module map). Use with

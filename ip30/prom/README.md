@@ -37,7 +37,7 @@ alias (`0xffffffff9fc00000`). It holds two stages that each begin with a table o
 promkit unpack IP30prom.bin --out UNPACK           # sgi-retools; 4.17 is sha256 ee4722ca...
 ip30/prom/build.sh OUT                             # OUT/ip30prom.elf
 python3 tools/pack/overlay.py --profile ip30 UNPACK/segments/image.bin OUT/ip30prom.elf ip30/prom/functions.txt hybrid.bin
-python3 tools/compare/scenario.py --origami LAUNCHER --qemu QEMU --machine octane --firmware hybrid.bin \
+python3 tools/compare/scenario.py --run-tool RUN_TOOL --qemu QEMU --machine octane --firmware hybrid.bin \
     --out CAPTURE --limit 40000000 --ram --tb --stop-text 'reinitializing.'
 python3 tools/compare/promtrace.py --machine octane --functions ip30/prom/functions.txt diff STOCK_TRACE CAPTURE/trace.jsonl \
     --ram --whole-run --allow ip30/prom/divergences.d/s1.txt

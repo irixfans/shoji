@@ -41,6 +41,8 @@ pub struct Layout {
     pub fifo_level_mask: u32,
     /// Packets are sent while the level is below this.
     pub fifo_high: u32,
+    /// Level units one packet takes: two where it goes as two 32-bit stores.
+    pub packet_words: u32,
     /// The host status word and its pipeline-idle bit.
     pub status: u32,
     pub status_idle: u32,
@@ -60,20 +62,22 @@ impl Host {
                 fifo_status: HQ_FIFO_STATUS_OFFSET,
                 fifo_level_mask: 0xff,
                 fifo_high: FLOW_HIGH,
+                packet_words: 1,
                 status: HQ_GL_STATUS_OFFSET,
                 status_idle: HQ_GL_STATUS_PIPE_IDLE,
                 dma_status: HQ_GL_DMA_STATUS_OFFSET,
                 dma_wait_mask: HQ_GL_DMA_STATUS_WAIT_MASK,
                 dcb_shift: 0,
             },
-            // level mask 0x7f: the IP28 kernel's polls of the FIFO word. Limit 0x40: the IP28 transport code's bound before a store
-            // (inferred; the HQ3 high-water value the kernel programs is unknown)
+            // level mask 0x7f: the IP28 kernel's polls of the FIFO word. The limit is the mark the PROM programs (30) less the two
+            // the kernel leaves free before each store
             Host::Gio => Layout {
                 fifo_port: gio(hq3::cfifo_user::OFFSET),
                 gl_port: gio(hq3::cfifo_user::OFFSET),
                 fifo_status: gio(hq3::fifo_status::OFFSET),
                 fifo_level_mask: 0x7f,
-                fifo_high: 0x40,
+                fifo_high: 28,
+                packet_words: 2,
                 status: gio(hq3::status::OFFSET),
                 status_idle: HQ_GL_STATUS_PIPE_IDLE,
                 dma_status: gio(hq3::dma_busy::OFFSET),

@@ -1,9 +1,11 @@
 //! The display node the firmware stage writes for a board it found, as the video port hands it to the miniport:
 //! the widget, where its window is reached, the byte-lane rule the stage's probe picked and the mode the board
 //! is driven in. A version 2 block adds the host the board sits in (XIO widget or Indigo2 GIO slot), which picks its register layout.
+//! Later versions append the shadow frame, then a GIO board's video timing.
 use mmio::Lane;
 pub use shadow_refresh::Shadow;
 
+use crate::gio::TIMING_BYTES;
 use crate::layout::Host;
 
 /// The display node's identifier.
@@ -20,6 +22,9 @@ const WORDS_HOST: usize = 9;
 /// Version 3 is version 2 followed by the shadow frame the stage reserved: its address and its size.
 pub const VERSION_SHADOW: u32 = 3;
 const WORDS_SHADOW: usize = WORDS_HOST + 2;
+/// Version 4 is version 3 followed by the GIO board's video timing tables, for the HAL's text head to start the board with.
+pub const VERSION_TIMING: u32 = 4;
+pub const WORDS_TIMING: usize = WORDS_SHADOW + TIMING_BYTES / 4;
 /// Physical address of an Indigo2's GIO graphics slot (board 0) and of its second slot (board 1) (established, IP22 and IP28 board tables).
 const GIO_BOARDS: [u32; 2] = [0x1f00_0000, 0x1f40_0000];
 /// What the kernel maps of a GIO board's window; whether it decodes more is unknown (gr4 `indigo2-second-board.md`).
@@ -120,6 +125,22 @@ impl Config {
         [VERSION_SHADOW, w[1], w[2], w[3], w[4], w[5], w[6], w[7], w[8], s[0], s[1]]
     }
 
+    pub fn words_timing(&self, timing: &[u8; TIMING_BYTES]) -> [u32; WORDS_TIMING] {
+        let mut out = [0; WORDS_TIMING];
+        out[..WORDS_SHADOW].copy_from_slice(&self.words_shadow());
+        out[0] = VERSION_TIMING;
+        for (w, b) in out[WORDS_SHADOW..].iter_mut().zip(timing.chunks_exact(4)) {
+            *w = u32::from_le_bytes(b.try_into().unwrap());
+        }
+        out
+    }
+
+    /// The timing tables of the first version 4 block in a resource list.
+    pub fn timing_in_list(list: &[u8]) -> Option<&[u8]> {
+        let data = device_blocks(list).find(|d| d.len() >= WORDS_TIMING * 4 && d[..4] == VERSION_TIMING.to_le_bytes())?;
+        Some(&data[WORDS_SHADOW * 4..WORDS_TIMING * 4])
+    }
+
     pub const fn with_shadow(self, shadow: Shadow) -> Config {
         Config { shadow, ..self }
     }
@@ -136,38 +157,30 @@ impl Config {
     /// 32-bit mode over a window the board decodes.
     pub fn parse_list(list: &[u8]) -> Option<Config> {
         let word = |b: &[u8], i: usize| u32::from_le_bytes(b[i * 4..i * 4 + 4].try_into().unwrap());
-        let count = u32::from_le_bytes(list.get(4..8)?.try_into().ok()?) as usize;
-        let mut at = HEADER;
-        for _ in 0..count {
-            let d = list.get(at..at + DESC)?;
-            let mut extra = 0usize;
-            if d[0] == TYPE_DEVICE_SPECIFIC {
-                extra = u32::from_le_bytes(d[4..8].try_into().ok()?) as usize;
-                let data = list.get(at + DESC..at + DESC + extra)?;
-                let version = if data.len() >= 4 { word(data, 0) } else { 0 };
-                let host = match version {
-                    VERSION if data.len() >= WORDS * 4 => Some(Host::Xio),
-                    VERSION_HOST if data.len() >= WORDS_HOST * 4 => Host::from_code(word(data, 8)),
-                    VERSION_SHADOW if data.len() >= WORDS_SHADOW * 4 => Host::from_code(word(data, 8)),
-                    _ => None,
+        for data in device_blocks(list) {
+            let version = if data.len() >= 4 { word(data, 0) } else { 0 };
+            let host = match version {
+                VERSION if data.len() >= WORDS * 4 => Some(Host::Xio),
+                VERSION_HOST if data.len() >= WORDS_HOST * 4 => Host::from_code(word(data, 8)),
+                VERSION_SHADOW if data.len() >= WORDS_SHADOW * 4 => Host::from_code(word(data, 8)),
+                VERSION_TIMING if data.len() >= WORDS_TIMING * 4 => Host::from_code(word(data, 8)),
+                _ => None,
+            };
+            // an unreadable block, or a host this driver does not know, is skipped like another version
+            if let Some(host) = host {
+                let c = Config {
+                    host,
+                    widget: word(data, 1),
+                    base: word(data, 2),
+                    size: word(data, 3),
+                    lane: lane_from_code(word(data, 4))?,
+                    width: word(data, 5),
+                    height: word(data, 6),
+                    bits_per_pixel: word(data, 7),
+                    shadow: if version >= VERSION_SHADOW { Shadow { base: word(data, 9), size: word(data, 10) } } else { Shadow::NONE },
                 };
-                // an unreadable block, or a host this driver does not know, is skipped like another version
-                if let Some(host) = host {
-                    let c = Config {
-                        host,
-                        widget: word(data, 1),
-                        base: word(data, 2),
-                        size: word(data, 3),
-                        lane: lane_from_code(word(data, 4))?,
-                        width: word(data, 5),
-                        height: word(data, 6),
-                        bits_per_pixel: word(data, 7),
-                        shadow: if version == VERSION_SHADOW { Shadow { base: word(data, 9), size: word(data, 10) } } else { Shadow::NONE },
-                    };
-                    return (c.window_ok() && c.bits_per_pixel == 32 && c.width != 0 && c.height != 0).then_some(c);
-                }
+                return (c.window_ok() && c.bits_per_pixel == 32 && c.width != 0 && c.height != 0).then_some(c);
             }
-            at += DESC + extra;
         }
         None
     }
@@ -176,6 +189,21 @@ impl Config {
     pub fn parse(full: &[u8]) -> Option<Config> {
         Config::parse_list(full.get(FULL_PREFIX..)?)
     }
+}
+
+/// The device-specific blocks of a bare NT resource list, up to the first descriptor that runs past it.
+fn device_blocks(list: &[u8]) -> impl Iterator<Item = &[u8]> {
+    let count = list.get(4..8).map_or(0, |b| u32::from_le_bytes(b.try_into().unwrap()));
+    let mut at = HEADER;
+    (0..count)
+        .map_while(move |_| {
+            let d = list.get(at..at + DESC)?;
+            let extra = if d[0] == TYPE_DEVICE_SPECIFIC { u32::from_le_bytes(d[4..8].try_into().ok()?) as usize } else { 0 };
+            let data = list.get(at + DESC..at + DESC + extra)?;
+            at += DESC + extra;
+            Some((d[0], data))
+        })
+        .filter_map(|(kind, data)| (kind == TYPE_DEVICE_SPECIFIC).then_some(data))
 }
 
 #[cfg(test)]
@@ -291,6 +319,16 @@ mod tests {
             assert_eq!(read, c);
             assert!(read.shadow.holds(geo) && read.shadow.base + read.shadow.size <= ram);
         }
+    }
+
+    #[test]
+    fn a_version_4_block_carries_the_timing_tables_byte_for_byte() {
+        let c = Config::indigo2(0, Lane::Through).with_shadow(Shadow { base: 0x0fa0_0000, size: 5 << 20 });
+        let timing: [u8; TIMING_BYTES] = core::array::from_fn(|i| (i % 251) as u8);
+        let l = list(&c.words_timing(&timing));
+        assert_eq!(Config::parse_list(&l), Some(c));
+        assert_eq!(Config::timing_in_list(&l), Some(&timing[..]));
+        assert_eq!(Config::timing_in_list(&list(&c.words_shadow())), None);
     }
 
     #[test]

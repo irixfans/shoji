@@ -1,7 +1,7 @@
 # shellcheck shell=bash
 # Sourced by tools/bootcheck/boot. The IRIX disks the return and switch checks land in. They are the images the IRIX image pipeline already
-# published (irix-images/INDEX.md in the Launcher repository); none is built here. IRIX_DISKS is a directory holding them under their
-# published names, NAME.chd, which QEMU reads directly. Used as published: `tools/launcher disk prepare` edits ioconfig.conf in place without
+# published (the image pipeline keeps an index); none is built here. IRIX_DISKS is a directory holding them under their
+# published names, NAME.chd, which QEMU reads directly. Used as published: the pipeline's disk prepare step edits ioconfig.conf in place without
 # replaying the XFS log first, and the IP35 image then panics at mount ("Fatal error on root filesystem").
 #   family  image                           machines
 #   indy    indy-uber-f83b5c1e              Indy
@@ -50,7 +50,7 @@ irix_drive() {
   echo "-drive if=none,id=$2,file=$img,format=chd,snapshot=on -device scsi-hd,bus=$3,scsi-id=$4,drive=$2"
 }
 
-# `irix_image_published FAMILY` prints the image's release and SHA-256 as launcher-dist lists them (irix-images/INDEX.json).
+# `irix_image_published FAMILY` prints the image's release and SHA-256 as the distribution site lists them.
 irix_image_published() {
   case $1 in
   indy) echo 6.5.22 f83b5c1e794c9aedbc68fdb1855367eedd3793796fa81fc71cdd16cf81b74dfd ;;
@@ -72,9 +72,9 @@ irix_fetch() {
   got=$(sha256sum "$dir/$name.chd" 2>/dev/null) || got=""
   [ "${got%% *}" != "$sha" ] || return 0
   mkdir -p "$dir"
-  curl -sS --fail -o "$dir/$name.chd.part" "${IRIX_DIST_URL:-https://launcher-dist.irix.fans/irix}/$rel/$name.chd" || { rm -f "$dir/$name.chd.part"; return 1; }
+  curl -sS --fail -o "$dir/$name.chd.part" "${IRIX_DIST_URL:?set IRIX_DIST_URL to the base URL of the published images}/$rel/$name.chd" || { rm -f "$dir/$name.chd.part"; return 1; }
   got=$(sha256sum "$dir/$name.chd.part"); got=${got%% *}
-  [ "$got" = "$sha" ] || { rm -f "$dir/$name.chd.part"; echo "irix-disk: $name.chd from launcher-dist has sha256 $got, expected $sha" >&2; return 1; }
+  [ "$got" = "$sha" ] || { rm -f "$dir/$name.chd.part"; echo "irix-disk: $name.chd from the distribution site has sha256 $got, expected $sha" >&2; return 1; }
   chmod 444 "$dir/$name.chd.part"
   mv -f "$dir/$name.chd.part" "$dir/$name.chd"
 }

@@ -46,9 +46,6 @@ const fn dma(pa: u32) -> u32 {
     0x8000_0000 | (pa & 0x1fff_ffff)
 }
 
-/// Longer than the chip's 250 ms selection timeout.
-const WAIT_US: u32 = 2_000_000;
-
 pub struct Chip {
     isp: Isp<Win>,
     scratch: *mut u8,
@@ -82,7 +79,7 @@ impl Chip {
             handle: 1,
             segs: if len != 0 { &segs } else { &[] },
         };
-        let d = self.isp.run(&c, WAIT_US)?;
+        let d = self.isp.run(&c)?;
         Some((d.completion, d.status()))
     }
 

@@ -3,3 +3,4 @@
 "rundll32 setupapi,InstallHinfSection DefaultInstall 128 .\OPENGL.INF"
 "rundll32 setupapi,InstallHinfSection DefaultInstall 128 .\POWEROFF.INF"
 "rundll32 setupapi,InstallHinfSection DefaultInstall 128 .\MACESER\OEMSETUP.INF"
+"rundll32 setupapi,InstallHinfSection DefaultInstall 128 .\MACEAUD\UNATTEND.INF"

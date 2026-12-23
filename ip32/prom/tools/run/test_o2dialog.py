@@ -98,7 +98,7 @@ class Run(unittest.TestCase):
             img.write_bytes(b"\x01" * 1024)
             out = d / "out"
             env = {**os.environ, "FAKE_ARGS": str(d / "args"), "XDG_RUNTIME_DIR": str(d)}
-            env.pop("LAUNCHER", None)
+            env.pop("SHOJI_RUN_TOOL", None)
             r = subprocess.run([sys.executable, "-I", str(SCRIPT), "--qemu", str(fake), "--settle", "0", str(img), str(out), "--",
                                 "expect:Option? ", "sendcr:5", "expect:> "], env=env, capture_output=True, text=True, timeout=60)
             self.assertEqual(r.returncode, 0, r.stdout + r.stderr)

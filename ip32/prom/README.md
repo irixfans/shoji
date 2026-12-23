@@ -49,7 +49,7 @@ python3 tools/pack/pack.py UNPACK/ip32prom.image.prom.json mixed.bin \
 python3 tools/pack/check_image.py PROMKIT mixed.bin UNPACK/ip32prom.image.prom.json \
     --replaced sloader --env console=d --env AutoLoad=No
 python3 ip32/prom/tools/check_build.py OUT/sloader.elf OUT/sloader.bin ip32/prom/sloader/src OBJDUMP NM
-python3 tools/compare/scenario.py --origami LAUNCHER --qemu QEMU --firmware mixed.bin \
+python3 tools/compare/scenario.py --run-tool RUN_TOOL --qemu QEMU --firmware mixed.bin \
     --out CAPTURE --stop-text 'Option? '            # then tools/compare/promtrace.py diff
 ```
 
@@ -115,7 +115,7 @@ shot.ppm` takes at the end is compared byte for byte with stock's:
 ```sh
 python3 tools/pack/pack.py UNPACK/ip32prom.image.prom.json mixed-g.bin --replace sloader=SL.bin --replace post1=P1.bin \
     --replace firmware=OUT/firmware.bin --env console=g --env AutoLoad=No
-python3 tools/compare/scenario.py --origami LAUNCHER --qemu QEMU --firmware mixed-g.bin --out CAPTURE --stop-ic 2000000000 \
+python3 tools/compare/scenario.py --run-tool RUN_TOOL --qemu QEMU --firmware mixed-g.bin --out CAPTURE --stop-ic 2000000000 \
     --tb --limit 40000000 --screendump shot.ppm
 python3 tools/compare/promtrace.py diff STOCK_TRACE CAPTURE/trace.jsonl --until-idle --allow ip32/prom/divergences-g.txt
 cmp CAPTURE/shot.ppm STOCK_SHOT.ppm
@@ -158,7 +158,7 @@ and the Install screen with Esc still matches now that the Ethernet installer is
 console dialogue, `mon-dialogues.sh` for the command monitor, `mem-dialogues.sh` for its memory commands and
 `boot-dialogues.sh` for Start System, boot, single and go); they read the scratch, build and QEMU paths from `M5_RUN`,
 `M5_BUILD` and `M5_QEMU`. The dialogue scripts boot the bench's `QEMU_O2` directly (`tools/run/o2dialog.py`, with an optional gdbstub);
-the capture scripts (`run-*.sh`) take Launcher's trace plugin, so they also need `LAUNCHER` ([the bench](../../tools/bench/README.md#what-still-needs-origami)).
+the capture scripts (`run-*.sh`) take the run tool's trace plugin, so they also need `SHOJI_RUN_TOOL` ([the bench](../../tools/bench/README.md#what-still-needs-the-run-tool)).
 
 `run-r5.sh` runs the catalogue's R5000 module (`--cpu r5000-200mhz-1mb`; its EC and EP are module data, which the launcher takes no setting for), so `M5_QEMU` must be a build that has the module. The stock side is `cap-r5k-stock-d`, captured the same way from SGI's image. It has not run since the module landed.
 
@@ -191,6 +191,9 @@ bus (CRIME, MACE, GBE, flash headers) and the tables SGI defines (the system par
 the env segment) stay big-endian, so the accessors in `hw.rs`, `be.rs` and the loaders' `hw.rs` reverse each word; they
 are the identity on a big-endian build. Memory that only Rust touches stays in the CPU's order, and a few records are
 copied across the boundary (the driver request in `console_serial.rs`, tree components in `config_tree_core`).
+
+A little-endian PROM that presents the parameter block and firmware vector in native order is planned and not built. The NT ARC
+layer already reads either: the byte order of the block's "ARCS" signature says whether to swap (`crates/arcfw/src/o2cpu.rs`).
 
 ```sh
 LE=1 ip32/prom/tools/run/run-d.sh SHOJI_DIR OUT/firmware.bin TAG     # with the little-endian sloader and post1 in $O
@@ -299,7 +302,7 @@ little-endian rebuild with the NT ARC layer on a little-endian one. The design i
   (`--ram --tb`) and runs `promtrace.py diff --ram --whole-run` against `$M5_RUN/cap-stock-d` with `divergences.txt` and `divergences-dual.txt`.
   `run-dual-d.sh SHOJI_DIR g` runs `console=g` to instruction 2,000,000,000 (`STOP_IC`), diffs with `--until-idle` against `cap-stock-g`
   (`divergences-g.txt` and `divergences-dual.txt`) and `cmp`s its screendump with stock's `shot.ppm`. It needs `WORK`, `M5_RUN`
-  (`unpack/` and the stock captures; `PROM_UNPACK` overrides the unpack), `LAUNCHER` and `M5_QEMU`; `LIMIT` caps the records and `MONITOR` is as in `run-dual-g.sh`.
+  (`unpack/` and the stock captures; `PROM_UNPACK` overrides the unpack), `SHOJI_RUN_TOOL` and `M5_QEMU`; `LIMIT` caps the records and `MONITOR` is as in `run-dual-g.sh`.
   Output goes to `$WORK/dual-proof/MODE/` (`diff.txt`, `hashes.txt`); the exit status is the comparison's.
 
 ```sh

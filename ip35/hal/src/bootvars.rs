@@ -1,6 +1,6 @@
 //! `HalGetEnvironmentVariable` and `HalSetEnvironmentVariable` over the page the ARC stage keeps in firmware-permanent RAM
 //! (the stage's own data pages are firmware-temporary, which NT frees), and the stage's entry for the way back to IRIX.
-use arcfw::env::{ByteMem, Env, Ip27Nvram, NvBlock};
+use arcfw::env::{ByteMem, Env, Ip27Nvram, NvAndPage, NvBlock, Store};
 use arcfw::ostype;
 use m48t35::Lanes;
 use mmio::Io;
@@ -107,6 +107,35 @@ pub fn get_nvram<B: Io>(b: &mut B, bar0: u64, out: &mut [u8]) -> u32 {
 /// `HalSetEnvironmentVariable` for an NVRAM name.
 pub fn set_nvram<B: Io>(b: &mut B, bar0: u64, value: &[u8]) -> u32 {
     ostype::write(&mut nvram(b, bar0), value)
+}
+
+/// The PROM's table and the stage's page as one store: a name the PROM has a row for (`TimeZone`, `AutoLoad`) is kept in the table, so a
+/// power cycle does not lose it, and the rest, with the rows IRIX boots from, in the page.
+fn store<'a, B: Io>(b: &'a mut B, bar0: u64, page: &'a mut [u8]) -> NvAndPage<'a, Nv<'a, B>> {
+    NvAndPage { nv: nvram(b, bar0), page: NvBlock { page } }
+}
+
+/// [`get`] with the PROM's table consulted first; a table that is not valid is not read.
+pub fn get_var<B: Io>(b: &mut B, bar0: u64, page: &mut [u8], env: &mut Env, name: &[u8], out: &mut [u8]) -> u32 {
+    env.clear();
+    store(b, bar0, page).load(env);
+    let Some(v) = env.get(name) else { return ENOENT };
+    let Some(room) = out.len().checked_sub(1) else { return ENOMEM };
+    let n = v.len().min(room);
+    out[..n].copy_from_slice(&v[..n]);
+    out[n] = 0;
+    if n < v.len() { ENOMEM } else { ESUCCESS }
+}
+
+/// [`set`] with the PROM's table written too, under its checksum, when `name` has a row there and the value fits it.
+pub fn set_var<B: Io>(b: &mut B, bar0: u64, page: &mut [u8], env: &mut Env, name: &[u8], value: &[u8]) -> u32 {
+    env.clear();
+    let mut s = store(b, bar0, page);
+    s.load(env);
+    if name.is_empty() || name.contains(&b'=') || !env.set(name, value) {
+        return ENOMEM;
+    }
+    if s.save(env, name, value) { ESUCCESS } else { ENOMEM }
 }
 
 /// Whether `OSMODE` in the page asks for IRIX at the next restart; the stage's own rule (`Stage::wants_irix`).
@@ -325,6 +354,76 @@ mod tests {
         let before = w.mem.clone();
         assert_eq!(set_nvram(&mut w, BAR0, b"openbsd"), EINVAL);
         assert_eq!(w.mem, before);
+    }
+
+    const PATH: &[u8] = b"scsi(0)disk(1)rdisk(0)partition(1)\\os\\winnt40\\osloader.exe";
+
+    /// A table the PROM made, as a power cycle leaves it: the page is zeroed, the table is as it was.
+    fn proms_table() -> Window {
+        let mut w = window();
+        Ip27Nvram { m: Prom(&mut w.mem) }.reinit();
+        w
+    }
+
+    fn get_v(w: &mut Window, page: &mut [u8], name: &[u8]) -> (u32, Vec<u8>) {
+        let mut out = [0xaau8; 140];
+        let s = get_var(w, BAR0, page, &mut Env::new(), name, &mut out);
+        (s, out.iter().take_while(|&&c| c != 0xaa && c != 0).copied().collect())
+    }
+
+    #[test]
+    fn a_boot_variable_nt_sets_is_still_there_after_a_power_cycle() {
+        let mut w = proms_table();
+        let mut page = vec![0u8; 0x1000];
+        assert_eq!(set_var(&mut w, BAR0, &mut page, &mut Env::new(), b"TimeZone", b"EST5EDT"), ESUCCESS);
+        assert_eq!(set_var(&mut w, BAR0, &mut page, &mut Env::new(), b"AutoLoad", b"Yes"), ESUCCESS);
+        let mut cold = vec![0u8; 0x1000];
+        assert_eq!(get_v(&mut w, &mut cold, b"timezone"), (ESUCCESS, b"EST5EDT".to_vec()));
+        assert_eq!(get_v(&mut w, &mut cold, b"AUTOLOAD"), (ESUCCESS, b"Yes".to_vec()));
+        let mut prom = Ip27Nvram { m: Prom(&mut w.mem) };
+        assert!(prom.valid(), "the checksum as the PROM reads the table");
+        assert_eq!((prom.m.rd(0x31d), prom.m.rd(0x3a5)), (b'E', b'Y'), "the PROM's own rows, TimeZone and AutoLoad");
+    }
+
+    #[test]
+    fn the_loader_nt_sets_stays_in_the_page_and_the_proms_rows_for_irix_are_untouched() {
+        let mut w = proms_table();
+        let before = w.mem.clone();
+        let mut page = vec![0u8; 0x1000];
+        assert_eq!(set_var(&mut w, BAR0, &mut page, &mut Env::new(), b"OSLOADER", PATH), ESUCCESS);
+        assert_eq!(get_v(&mut w, &mut page, b"OSLOADER"), (ESUCCESS, PATH.to_vec()));
+        assert_eq!(w.mem, before);
+    }
+
+    #[test]
+    fn a_name_the_prom_has_no_row_for_is_gone_after_a_power_cycle_and_changes_no_table_byte() {
+        let mut w = proms_table();
+        let before = w.mem.clone();
+        let mut page = vec![0u8; 0x1000];
+        assert_eq!(set_var(&mut w, BAR0, &mut page, &mut Env::new(), b"COUNTDOWN", b"7"), ESUCCESS);
+        assert_eq!(get_v(&mut w, &mut page, b"COUNTDOWN"), (ESUCCESS, b"7".to_vec()));
+        assert_eq!(w.mem, before);
+        assert_eq!(get_v(&mut w, &mut vec![0u8; 0x1000], b"COUNTDOWN").0, ENOENT);
+    }
+
+    #[test]
+    fn a_table_the_prom_has_not_made_valid_is_left_alone_and_the_page_serves() {
+        let mut w = window();
+        let mut page = vec![0u8; 0x1000];
+        assert_eq!(set_var(&mut w, BAR0, &mut page, &mut Env::new(), b"TimeZone", b"EST5EDT"), ESUCCESS);
+        assert!(w.mem.iter().all(|&b| b == 0));
+        assert_eq!(get_v(&mut w, &mut page, b"TimeZone"), (ESUCCESS, b"EST5EDT".to_vec()));
+    }
+
+    #[test]
+    fn a_value_too_long_for_its_row_is_refused_and_changes_nothing() {
+        let mut w = proms_table();
+        let before = w.mem.clone();
+        let mut page = vec![0u8; 0x1000];
+        assert_eq!(set_var(&mut w, BAR0, &mut page, &mut Env::new(), b"TimeZone", &[b'x'; 40]), ENOMEM);
+        assert_eq!(w.mem, before);
+        assert_eq!(page, vec![0u8; 0x1000]);
+        assert_eq!(get_v(&mut w, &mut page, b"TimeZone"), (ESUCCESS, b"PST8PDT".to_vec()));
     }
 
     #[test]

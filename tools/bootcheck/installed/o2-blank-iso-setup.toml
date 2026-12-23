@@ -1,3 +1,35 @@
-# What an attended install from the SGI CD leaves, beside the files the built manifest hashes. The OpenGL driver and the Ethernet adapter that the
-# unattended o2-iso-setup installs from $OEM$ are not on this disk.
-not_installed = ["crimegl", "macenet"]
+# What an attended install from the SGI CD leaves: every driver the O2 has. The OpenGL driver, the MACE Ethernet adapter bound by Setup's network page and the audio driver, beside the files the built manifest hashes.
+[[value]]
+hive = "software"
+key = "\\Microsoft\\Windows NT\\CurrentVersion\\OpenGLDrivers"
+name = "crime"
+expect = "crimegl"
+
+[[service]]
+name = "macenet"
+start = 2
+type = 1
+group = "NDIS"
+
+[[service]]
+name = "macenet1"
+start = 3
+type = 4
+
+[[value]]
+hive = "software"
+key = "\\Microsoft\\Windows NT\\CurrentVersion\\NetworkCards\\1"
+name = "ProductName"
+expect = "macenet"
+
+[[service]]
+name = "maceaud"
+start = 1
+type = 1
+group = "Base"
+
+[[value]]
+hive = "software"
+key = "\\Microsoft\\Windows NT\\CurrentVersion\\Drivers32"
+name = "wave"
+expect = "maceaud.dll"

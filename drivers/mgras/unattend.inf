@@ -1,15 +1,16 @@
 ; Registers the SGI IMPACT display adapter for a family CD, run from cmdlines.txt (rundll32 setupapi,InstallHinfSection DefaultInstall 128 .\MGRAS\UNATTEND.INF).
-; It copies mgras.sys and mgras.dll from beside it, so the board is on the disk whichever display text mode chose; where the board is absent the miniport's start fails quietly (ErrorControl 0).
+; It copies mgras.sys and mgras.dll and its OpenGL driver from beside it, so the board is on the disk whichever display text mode chose; where the board is absent the miniport's start fails quietly (ErrorControl 0).
 [Version]
 Signature = "$Windows NT$"
 
 [DefaultInstall]
-CopyFiles = Mgras.Drv, Mgras.Dll
-AddReg = Mgras.Service, Mgras.Device
+CopyFiles = Mgras.Drv, Mgras.Dll, Mgras.Icd
+AddReg = Mgras.Service, Mgras.Device, Mgras.OpenGL
 
 [DestinationDirs]
 Mgras.Drv = 12
 Mgras.Dll = 11
+Mgras.Icd = 11
 
 [Mgras.Drv]
 mgras.sys
@@ -17,12 +18,16 @@ mgras.sys
 [Mgras.Dll]
 mgras.dll
 
+[Mgras.Icd]
+mgrasgl.dll
+
 [SourceDisksNames]
 1 = "SGI Windows NT Drivers",,0
 
 [SourceDisksFiles]
 mgras.sys = 1
 mgras.dll = 1
+mgrasgl.dll = 1
 
 ; Type 1 kernel driver, Start 1 system, ErrorControl 0 ignore, group Video, as the display INF's service is.
 [Mgras.Service]
@@ -37,3 +42,7 @@ HKLM,"SYSTEM\CurrentControlSet\Services\mgras","ImagePath",0x00020000,"System32\
 [Mgras.Device]
 HKLM,"SYSTEM\CurrentControlSet\Services\mgras\Device0","InstalledDisplayDrivers",0x00010000,"mgras"
 HKLM,"SYSTEM\CurrentControlSet\Services\mgras\Device0","VgaCompatible",0x00010001,0
+
+; opengl32 loads the ICD named for the display driver: mgras = mgrasgl
+[Mgras.OpenGL]
+HKLM,"SOFTWARE\Microsoft\Windows NT\CurrentVersion\OpenGLDrivers","mgras",0,"mgrasgl"

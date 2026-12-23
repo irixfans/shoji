@@ -56,6 +56,16 @@ pub fn map(m: &Mdl, va: u32, want: u32, dump: bool) -> Option<Run> {
     (dump && want != 0 && end - KSEG0 as u64 <= DMA_LIMIT).then_some(Run { phys, len: want, in_mdl: false })
 }
 
+/// The buffer address an `IoMapTransfer` means. diskdump.sys passes the MDL's `StartVa` for its sense buffer, which
+/// starts inside that page.
+pub fn buffer_va(m: &Mdl, va: u32, dump: bool) -> u32 {
+    if dump && va == m.start_va {
+        m.start_va + m.byte_offset
+    } else {
+        va
+    }
+}
+
 /// Map registers granted to the dump path: what it asked for held to what the adapter reported, none
 /// for a pointer that is not one of ours.
 pub fn dump_registers(adapter: Option<&Adapter>, wanted: u32) -> u32 {
@@ -118,6 +128,16 @@ mod tests {
         let m = mdl(0x8, 0x12, &[0x100]);
         assert_eq!(map(&m, 0x80a3_b000, 0x12, true), Some(Run { phys: 0xa3_b000, len: 0x12, in_mdl: false }));
         assert_eq!(map(&m, 0x80a3_b000, 0x3000, true), Some(Run { phys: 0xa3_b000, len: 0x3000, in_mdl: false }));
+    }
+
+    #[test]
+    fn a_dump_naming_a_buffer_by_its_page_maps_the_buffer() {
+        // diskdump.sys's sense buffer, 0xe8 bytes into its page
+        let m = Mdl { start_va: 0xa370_f000, byte_offset: 0xe8, byte_count: 0x12, pages: &[0x370f] };
+        let va = buffer_va(&m, 0xa370_f000, true);
+        assert_eq!(map(&m, va, 0x12, true), Some(Run { phys: 0x0370_f0e8, len: 0x12, in_mdl: true }));
+        assert_eq!(buffer_va(&m, 0xa370_f000, false), 0xa370_f000, "outside a dump that is an overrun");
+        assert_eq!(buffer_va(&m, 0xa370_f010, true), 0xa370_f010, "only the page's own address");
     }
 
     #[test]

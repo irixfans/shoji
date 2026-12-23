@@ -1,15 +1,16 @@
 ; Registers the SGI InfiniteReality display adapter for a family CD, run from cmdlines.txt (rundll32 setupapi,InstallHinfSection DefaultInstall 128 .\KONA\UNATTEND.INF).
-; It copies kona.sys and kona.dll from beside it, so the board is on the disk whichever display text mode chose; where the board is absent the miniport's start fails quietly (ErrorControl 0).
+; It copies kona.sys and kona.dll and its OpenGL driver from beside it, so the board is on the disk whichever display text mode chose; where the board is absent the miniport's start fails quietly (ErrorControl 0).
 [Version]
 Signature = "$Windows NT$"
 
 [DefaultInstall]
-CopyFiles = Kona.Drv, Kona.Dll
-AddReg = Kona.Service, Kona.Device
+CopyFiles = Kona.Drv, Kona.Dll, Kona.Icd
+AddReg = Kona.Service, Kona.Device, Kona.OpenGL
 
 [DestinationDirs]
 Kona.Drv = 12
 Kona.Dll = 11
+Kona.Icd = 11
 
 [Kona.Drv]
 kona.sys
@@ -17,12 +18,16 @@ kona.sys
 [Kona.Dll]
 kona.dll
 
+[Kona.Icd]
+konagl.dll
+
 [SourceDisksNames]
 1 = "SGI Windows NT Drivers",,0
 
 [SourceDisksFiles]
 kona.sys = 1
 kona.dll = 1
+konagl.dll = 1
 
 ; Type 1 kernel driver, Start 1 system, ErrorControl 0 ignore, group Video, as the display INF's service is.
 [Kona.Service]
@@ -37,3 +42,7 @@ HKLM,"SYSTEM\CurrentControlSet\Services\kona","ImagePath",0x00020000,"System32\d
 [Kona.Device]
 HKLM,"SYSTEM\CurrentControlSet\Services\kona\Device0","InstalledDisplayDrivers",0x00010000,"kona"
 HKLM,"SYSTEM\CurrentControlSet\Services\kona\Device0","VgaCompatible",0x00010001,0
+
+; opengl32 loads the ICD named for the display driver: kona = konagl
+[Kona.OpenGL]
+HKLM,"SOFTWARE\Microsoft\Windows NT\CurrentVersion\OpenGLDrivers","kona",0,"konagl"

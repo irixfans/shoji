@@ -35,3 +35,16 @@ expect = "1"
 name = "maceser"
 start = 1
 type = 1
+
+# maceaud's unattend.inf ran from cmdlines.txt: the service under its own name and the Drivers32 values Add would write
+[[service]]
+name = "maceaud"
+start = 1
+type = 1
+group = "Base"
+
+[[value]]
+hive = "software"
+key = "\\Microsoft\\Windows NT\\CurrentVersion\\Drivers32"
+name = "wave"
+expect = "maceaud.dll"

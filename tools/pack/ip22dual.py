@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """The Indy's or Indigo2's one-image flash: SGI's PROM (big-endian, for IRIX) and the little-endian PROM with the NT layer (for NT) in 512 KiB.
 
-    ip22dual.py image [--board indigo2] BE_IMAGE LE_ELF LAYER UNPACK_ELF OUT [--functions F] [--early F]
-    ip22dual.py check [--board indigo2] FLASH BE_IMAGE LE_ELF LAYER UNPACK_ELF [--functions F] [--early F]
+    ip22dual.py image [--board indigo2] BE_IMAGE LE_ELF LAYER UNPACK_ELF OUT [--functions F] [--early F] [--express DIR]
+    ip22dual.py check [--board indigo2] FLASH BE_IMAGE LE_ELF LAYER UNPACK_ELF [--functions F] [--early F] [--express DIR]
     ip22dual.py unpack-at | le-env                      the numbers the builds are linked with
 
 BE_IMAGE is SGI's 512 KiB IP24 5.3 Rev B10 image (the one ip22/prom/functions.txt describes) or, for the Indigo2, the IP22 5.3 Rev E image
@@ -47,6 +47,11 @@ MAGIC = b"IP22"
 VECTORS = (0x000, 0x200, 0x280, 0x300, 0x380)
 DISPATCH = 9 * 4
 ROOT = HERE.parents[1] / "ip22" / "prom"
+# The Express board's four files (console HQ2 and GE7 images, 60 and 72 Hz timing) are a second slot, its table right after the layer's:
+# a head of four big-endian lengths, then the files in that order. The PROM copies them to where the HAL reads them (ip22/prom, le.rs).
+EXPRESS_FILES = ("gr2hq2", "gr2ge7", "gr2t60", "gr2t72")
+EXPRESS_TABLE_AT = TABLE_AT + layerslot.TABLE_BYTES
+EXPRESS_SIZES = (0x1000, 0x3000, 0x1000, 0x1000)
 
 
 class PackError(Exception):
@@ -174,8 +179,41 @@ def decode(stream, size):
     return lzma.LZMADecompressor(format=lzma.FORMAT_RAW, filters=LZMA).decompress(stream, max_length=size)
 
 
-def build(be_image, layout, le_elf, layer, unpack_elf, board=INDY):
-    """(flash image, report) for SGI's image, the little-endian PROM, the layer and the unpacker."""
+def express_blob(files):
+    """The Express slot's contents for the four files, in EXPRESS_FILES order."""
+    if len(files) != 4 or any(not 0 < len(f) <= room for f, room in zip(files, EXPRESS_SIZES)):
+        raise PackError("the Express files are not four files of 1 to %s bytes" % "/".join(str(r) for r in EXPRESS_SIZES))
+    return struct.pack(">4I", *(len(f) for f in files)) + b"".join(files)
+
+
+def read_express(directory):
+    """The user's four Express files from `directory`, in EXPRESS_FILES order."""
+    try:
+        return [(Path(directory) / n).read_bytes() for n in EXPRESS_FILES]
+    except OSError as e:
+        raise PackError("the Express files: %s" % e)
+
+
+def place(f, data, start, what):
+    """Writes `data` into the free flash from `start` on, in order, and returns the pieces."""
+    pieces, left = [], len(data)
+    for a, b in f.runs(start):
+        n = min(b - a, left)
+        pieces.append((a, n))
+        left -= n
+        if not left:
+            break
+    if left:
+        raise PackError("%s does not fit: %d bytes of it have no flash" % (what, left))
+    taken = 0
+    for a, n in pieces:
+        f.write(a, data[taken:taken + n], what, little=True)
+        taken += n
+    return pieces
+
+
+def build(be_image, layout, le_elf, layer, unpack_elf, board=INDY, express=None):
+    """(flash image, report) for SGI's image, the little-endian PROM, the layer and the unpacker. `express` is the user's four files, if any."""
     rel = R.relocate(be_image, layout, patches=board.retype)
     f = Flash(rel, layout)
 
@@ -202,24 +240,21 @@ def build(be_image, layout, le_elf, layer, unpack_elf, board=INDY):
         f.buf[off:off + len(data)] = data
     f.little.append((board.le_at, max(o + len(d) for o, d in segs) + 3 & ~3))
 
-    # the layer goes behind the slot table, in whatever flash is free, in order
+    # the layer goes behind the slot table, in whatever flash is free, in order; the Express files, when there are any, have a table of their own after it
     data = layerslot.blob("ip22", layer)
     f.claim(TABLE_AT, TABLE_AT + layerslot.TABLE_BYTES, "the slot table", little=True)
-    pieces, left = [], len(data)
-    for a, b in f.runs(TABLE_AT + layerslot.TABLE_BYTES):
-        n = min(b - a, left)
-        pieces.append((a, n))
-        left -= n
-        if not left:
-            break
-    if left:
-        raise PackError("the layer does not fit: %d bytes of it have no flash" % left)
-    taken = 0
-    for a, n in pieces:
-        f.write(a, data[taken:taken + n], "the layer", little=True)
-        taken += n
+    start = TABLE_AT + layerslot.TABLE_BYTES
+    if express:
+        f.claim(EXPRESS_TABLE_AT, EXPRESS_TABLE_AT + layerslot.TABLE_BYTES, "the Express slot table", little=True)
+        start = EXPRESS_TABLE_AT + layerslot.TABLE_BYTES
+    pieces = place(f, data, start, "the layer")
     table = layerslot.table(pieces)
     f.buf[TABLE_AT:TABLE_AT + len(table)] = table
+    if express:
+        xdata = express_blob(express)
+        xpieces = place(f, xdata, start, "the Express files")
+        xtable = layerslot.table(xpieces)
+        f.buf[EXPRESS_TABLE_AT:EXPRESS_TABLE_AT + len(xtable)] = xtable
 
     for v in VECTORS:
         first = be(be_image, v)
@@ -235,7 +270,7 @@ def build(be_image, layout, le_elf, layer, unpack_elf, board=INDY):
     return bytes(out), {"stream": len(stream), "stream_at": stream_at, "pieces": pieces, "free": free, "relocated": rel, "little": f.little}
 
 
-def check(flash, be_image, layout, le_elf, layer, unpack_elf, board=INDY):
+def check(flash, be_image, layout, le_elf, layer, unpack_elf, board=INDY, express=None):
     """[(what, ok, detail)] for `flash` against the parts it is made from."""
     res = []
     rel = R.relocate(be_image, layout, patches=board.retype)
@@ -270,6 +305,8 @@ def check(flash, be_image, layout, le_elf, layer, unpack_elf, board=INDY):
     le = flash_order(flash)
     res.append(("the little-endian PROM", all(le[o:o + len(c)] == c for o, c in le_code(le_elf, board)), "at %#x" % board.le_at))
     res.append(("the layer through the slot table", layerslot.read(le, TABLE_AT) == layerslot.blob("ip22", layer), "%d bytes" % (len(layer) + layerslot.SLOT_PAGE)))
+    if express:
+        res.append(("the Express files through their slot table", layerslot.read(le, EXPRESS_TABLE_AT) == express_blob(express), "%d bytes" % (16 + sum(len(x) for x in express))))
     return res
 
 
@@ -285,6 +322,7 @@ def main(argv):
         p.add_argument("paths", type=Path, nargs="+")
         p.add_argument("--functions", type=Path)
         p.add_argument("--early", type=Path)
+        p.add_argument("--express", type=Path, help="the directory of the user's gr2hq2, gr2ge7, gr2t60 and gr2t72 (an Express board's files)")
     a = ap.parse_args(argv[1:])
     if a.cmd == "unpack-at":
         print("%#x" % UNPACK_AT)
@@ -300,13 +338,14 @@ def main(argv):
     layout = load(functions=a.functions, early=a.early, board=board)
     parts = [given[n].read_bytes() for n in ("be", "le", "layer", "unpack")]
     try:
+        express = read_express(a.express) if a.express else None
         if a.cmd == "image":
-            img, rep = build(parts[0], layout, *parts[1:], board=board)
+            img, rep = build(parts[0], layout, *parts[1:], board=board, express=express)
             given["out"].write_bytes(img)
             print("%s  %s  (code %d bytes compressed to %d, layer in %d pieces, %d bytes free)" % (
                 hashlib.sha256(img).hexdigest(), given["out"], layout.code_end, rep["stream"], len(rep["pieces"]), rep["free"]))
             return 0
-        res = check(given["flash"].read_bytes(), parts[0], layout, *parts[1:], board=board)
+        res = check(given["flash"].read_bytes(), parts[0], layout, *parts[1:], board=board, express=express)
     except (PackError, R.RelocError) as e:
         print("ip22dual: %s" % e, file=sys.stderr)
         return 1

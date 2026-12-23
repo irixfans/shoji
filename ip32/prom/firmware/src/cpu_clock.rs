@@ -47,15 +47,16 @@ pub static CLOCK: Global<ClockState> = Global::new(ClockState {
     rate: 0,
 });
 
-/// Four runs of: zero Count and the timer, wait until the timer passes
+/// Four runs of: zero the timer and Count, wait until the timer passes
 /// 23496 ticks, read Count. Stores the average timer reading in `ticks` and
 /// returns the average Count.
 pub fn measure_count_rate(ticks: *mut u32) -> u32 {
     let (mut timer_sum, mut count_sum) = (0u32, 0u32);
     ext::set_count(0);
     for _ in 0..RUNS {
-        ext::set_count(0);
+        // Timer first, unlike SGI: a slow first write then costs QEMU no Count (it translates the code after it).
         ext::w64(CRIME_TIMER, 0);
+        ext::set_count(0);
         let (timer, count) = loop {
             let timer = ext::r64(CRIME_TIMER) as u32;
             let count = ext::read_count();
@@ -183,6 +184,8 @@ mod ext {
         pub counts: Vec<u32>,
         pub text: String,
         pub count_writes: u32,
+        /// Count ticks spent before the next timer write takes effect.
+        pub write_stall: u32,
     }
 
     thread_local!(pub static CLK: RefCell<Clock> = RefCell::new(Clock::default()));
@@ -196,7 +199,11 @@ mod ext {
         })
     }
     pub fn w64(_a: u32, _v: u64) {
-        CLK.with(|c| c.borrow_mut().timer = 0);
+        CLK.with(|c| {
+            let mut c = c.borrow_mut();
+            c.count = c.count.wrapping_add(std::mem::take(&mut c.write_stall));
+            c.timer = 0;
+        });
     }
     pub fn set_count(_v: u32) {
         CLK.with(|c| {
@@ -258,6 +265,15 @@ mod tests {
         CLK.with(|c| assert_eq!(c.borrow().count_writes, 5));
         let text = cpufreq_string();
         assert_eq!(unsafe { core::ffi::CStr::from_ptr(text.cast()) }.to_str(), Ok("180"));
+    }
+
+    #[test]
+    fn a_slow_first_timer_write_is_not_counted_as_cpu_clock() {
+        let _g = LOCK.lock().unwrap();
+        // 97.5 MHz Count, and 2000 ticks before the first run's timer write lands.
+        clock(41, 60);
+        CLK.with(|c| c.borrow_mut().write_stall = 2000);
+        assert_eq!(cpu_hz_rounded(), 97_500_000);
     }
 
     #[test]

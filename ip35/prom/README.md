@@ -41,7 +41,7 @@ promkit unpack ip35prom.img --out UNPACK          # sgi-retools; 6.210 is sha256
 ip35/prom/build.sh OUT                             # OUT/ip35prom.elf
 ip35/prom/build.sh --order le OUT                  # OUT/ip35prom-le.elf, SGI's layout: overlaps, not for the overlay
 python3 tools/pack/overlay.py --profile ip35 UNPACK/segments/ip35prom.bin OUT/ip35prom.elf ip35/prom/functions.txt hybrid.bin
-python3 tools/compare/scenario.py --steady --origami LAUNCHER --qemu QEMU --machine origin300 --firmware hybrid.bin \
+python3 tools/compare/scenario.py --steady --run-tool RUN_TOOL --qemu QEMU --machine origin300 --firmware hybrid.bin \
     --out CAPTURE --limit 20000000 --tb --stop-text 'Aug 26, 2004'
 python3 tools/compare/promtrace.py --machine origin300 --functions ip35/prom/functions.txt diff STOCK_TRACE CAPTURE/trace.jsonl \
     --stock-image UNPACK/segments/ip35prom.bin --ours-image hybrid.bin --allow ip35/prom/divergences.d/*.txt

@@ -374,13 +374,9 @@ impl Aic {
     }
 
     fn complete(&mut self, t: usize) -> Result<u8, Fault> {
-        let end = self.deadline(10_000);
         let mut status = 0u8;
+        // no deadline: the part has no command timer, and QEMU's answers when the host's read does
         loop {
-            if self.expired(end) {
-                arcfw::p!("aic: command timed out, INTSTAT {:#x}\n", self.r(INTSTAT));
-                return Err(Fault::Failed);
-            }
             let st = self.r(INTSTAT);
             if st & CMDCMPLT != 0 {
                 self.w(CLRINT, CLRCMDINT);

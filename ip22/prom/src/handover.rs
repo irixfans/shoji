@@ -900,6 +900,19 @@ pub const fn chainload_board() -> u8 {
 /// Where `tools/pack/layerslot.py` writes the slot table, right after the reset path, as `chainload::ip22` has it.
 pub const SLOT_TABLE: u32 = 0x1_0000;
 
+/// The Express board's files (`tools/pack/ip22dual.py --express`) are a second slot, its table right after the layer's: four big-endian
+/// lengths, then the console HQ2 and GE7 images and the 60 and 72 Hz timing files. Each goes where the HAL reads it, `chainload::ip22`'s
+/// `EXPRESS_FILES`: (physical address, room).
+pub const EXPRESS_TABLE: u32 = SLOT_TABLE + (8 + 8 * SLOT_PIECES) as u32;
+pub const EXPRESS_SLOTS: [(u32, u32); 4] = [(0x6_5000, 0x1000), (0x6_6000, 0x3000), (0x6_9000, 0x1000), (0x6_a000, 0x1000)];
+
+/// Where Express file `k` goes, given the length the slot's head states for it: none unless that is 1 to the place's room. (Scalars, not
+/// arrays: the PROM build has no `memcpy` or `memset`.)
+pub fn express_place(k: usize, len: u32) -> Option<u32> {
+    let (phys, room) = *EXPRESS_SLOTS.get(k)?;
+    (len != 0 && len <= room).then_some(phys)
+}
+
 #[cfg(test)]
 mod tests {
     extern crate chainload;
@@ -929,6 +942,24 @@ mod tests {
     fn it_has_the_chain_loaders_constants() {
         assert_eq!(chainload_board(), chainload::saved::Board::Ip22 as u8);
         assert_eq!(ENTRY, chainload::ip22::LAYER_ENTRY_STAGED);
+    }
+
+    #[test]
+    fn the_express_slots_are_the_chain_loaders_and_the_packers_second_table_follows_the_layers() {
+        for (mine, theirs) in EXPRESS_SLOTS.iter().zip(chainload::ip22::EXPRESS_FILES.iter()) {
+            assert_eq!(*mine, (theirs.1, theirs.2));
+        }
+        assert_eq!(EXPRESS_TABLE, SLOT_TABLE + 72);
+        assert!(EXPRESS_TABLE + 72 <= chainload::ip22::BLOB_FLASH);
+    }
+
+    #[test]
+    fn an_express_file_goes_to_its_place_unless_empty_or_longer_than_the_room() {
+        assert_eq!(express_place(0, 3552), Some(0x6_5000));
+        assert_eq!(express_place(1, 9142), Some(0x6_6000));
+        assert_eq!(express_place(2, 2176), Some(0x6_9000));
+        assert_eq!(express_place(3, 2176), Some(0x6_a000));
+        assert_eq!((express_place(0, 0x1001), express_place(1, 0x3001), express_place(2, 0), express_place(3, 0x1001), express_place(4, 1)), (None, None, None, None, None));
     }
 
     #[test]

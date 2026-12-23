@@ -1,4 +1,4 @@
-"""build-all.sh defaults the PROM payloads from the test bench only when TESTBENCH names one (python3 -I tools/toolchain/test_bench_payloads.py)."""
+"""build-all.sh defaults the PROM payloads from the test bench only when SHOJI_BENCH names one (python3 -I tools/toolchain/test_bench_payloads.py)."""
 import os
 import pathlib
 import re
@@ -14,7 +14,7 @@ def defaults(**env):
     bench = re.search(r"^bench=.*$", SCRIPT, re.M).group(0)
     fns = re.search(r"^default_payload\(\).*?^\}\n", SCRIPT, re.S | re.M).group(0)
     names = re.findall(r"default_payload (\w+) ", fns)
-    base = {k: v for k, v in os.environ.items() if k != "TESTBENCH" and not k.endswith("PROM_PAYLOAD")}
+    base = {k: v for k, v in os.environ.items() if k != "SHOJI_BENCH" and not k.endswith("PROM_PAYLOAD")}
     r = subprocess.run(["bash", "-c", f'{bench}\n{fns}\ndefault_payloads\nfor n in {" ".join(names)}; do echo "$n=${{!n-}}"; done'],
                        env={**base, **env}, capture_output=True, text=True, check=True)
     return r.stdout
@@ -30,7 +30,7 @@ class BenchPayloads(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             (pathlib.Path(d) / "ip30").mkdir()
             (pathlib.Path(d) / "ip30" / "ip30prom.payload.bin").write_bytes(b"x")
-            out = defaults(TESTBENCH=d)
+            out = defaults(SHOJI_BENCH=d)
         self.assertIn(f"IP30PROM_PAYLOAD={d}/ip30/ip30prom.payload.bin", out)
         self.assertIn("IP27PROM_PAYLOAD=\n", out)
 

@@ -17,6 +17,7 @@ pub mod cpuid;
 pub mod dma;
 pub mod express;
 pub mod fault;
+pub mod impact;
 pub mod init;
 pub mod irq;
 pub mod isr;

@@ -1,0 +1,347 @@
+name = "indigo2-impact-blank-iso-setup"
+about = """indigo2-newport-blank-iso-setup with an IMPACT board (iris graphics.board = "solidimpact", the SGI-MGRAS display node) in the graphics slot instead of Newport. Nothing of the user's beyond the PROM image is needed: the stage copies the board's 1280 x 1024 timing tables out of the PROM (tools/pack/ip22dual.py) for the HAL's text head, which starts the board, so text-mode Setup draws on IMPACT. The CD's hardware list reads "SGI IMPACT display" and the installed system starts on mgras.sys and mgras.dll; the check ends at its desktop, after which tools/ntsetup/checkdisplay and checkinstall read the kept disk. The hashes are Newport's but for the hardware list, the Detected Display box and the adapter list, whose icon the 32-bit desktop colours differently. Known limits: iris ignores the board's endian bits and needs none of its raster and RDRAM cold start, so a pass proves neither on a real board (crates/mgras/README.md)."""
+run = "IRIS=.../iris-dir IP22PROM_PAYLOAD=.../ip22prom-5.3revE.bin tools/bootcheck/boot indigo2-impact-blank-iso-setup"
+
+[[marker]]
+re = 'shoji PROM \(Indigo2, little-endian\): handing over to the ARC layer'
+
+[[marker]]
+re = 'devarc: bring-up and diagnostics firmware'
+
+[[marker]]
+re = 'board Indigo2 \(IP22\), CPU R4400'
+
+# the stage found the board and the PROM's timing tables, and the HAL's head started it (it says why on serial when it does not)
+[[marker]]
+re = '\[ip22\] IMPACT in the graphics slot: GIO product word 0x00050190'
+
+[[marker]]
+re = '\[ip22\] IMPACT timing tables staged'
+
+[[absent]]
+re = '\[ip22\] IMPACT (board refused|text start failed|FIFO stopped)'
+
+[[marker]]
+re = 'no partition on the disk: running ARCINST from the CD'
+
+[[marker]]
+re = 'Partition formatted successfully'
+
+[[marker]]
+re = '\[arc\] ARCINST returned 0'
+
+[[marker]]
+re = 'no NT system on disk: running Setup from the CD'
+
+[[marker]]
+re = 'executing scsi\(0\)cdrom\(\d\)fdisk\(0\)\\mips\\setupldr'
+
+# text mode's kernel, then its restart through the PROM's hook
+[[marker]]
+re = 'Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381\)'
+
+[[marker]]
+re = 'Windy HAL: restarting, routine 3'
+
+[[marker]]
+re = 'shoji PROM \(Indigo2, little-endian\): handing over to the ARC layer'
+
+# after text mode's restart: the boot variables it wrote lead to the osloader it installed (GUI mode)
+[[marker]]
+re = 'executing scsi\(0\)disk\(\d\)rdisk\(0\)partition\(1\)\\os\\winnt40\\osloader\.exe'
+
+[[marker]]
+re = 'Windy HAL: restarting, routine 3'
+
+[[marker]]
+re = 'shoji PROM \(Indigo2, little-endian\): handing over to the ARC layer'
+
+# after GUI mode's restart: the installed system
+[[marker]]
+re = 'executing scsi\(0\)disk\(\d\)rdisk\(0\)partition\(1\)\\os\\winnt40\\osloader\.exe'
+
+[[marker]]
+re = 'Windigo2 HAL \(IP22 Indigo2\): MC rev [0-9]+, IOC [0-9.]+, R4400SC, Count [0-9]+ Hz'
+
+# Setup's Welcome screen: Enter until the mass storage list shows (text-mode Setup drops a key sent before it waits for one)
+[[answer]]
+name = "welcome"
+crop = [0, 0, 1280, 1010]
+sha256 = "0fe5cc858485e4eb220dce3da52a853b80321b96a71686516fc22b9a2749bc89"
+until = { key = "ret", crop = [0, 0, 1280, 150], sha256 = "6356d149b61165a4c3f44209321ba3570376b36dbc4f4886fe34c60015a29020", max = 10 }
+keys = []
+
+# the mass storage list: the WD33C93 the stage reports was recognised without a driver disk
+[[answer]]
+name = "scsi"
+crop = [0, 0, 1280, 150]
+sha256 = "6356d149b61165a4c3f44209321ba3570376b36dbc4f4886fe34c60015a29020"
+until = { key = "ret", crop = [0, 0, 1280, 150], sha256 = "2f7860380193bd04b30faa00ae7a1931b12313d28c8ed5d1ce618d788af8bd45", max = 10 }
+keys = []
+
+# the licence agreement: Page Down until the footer offers F8, F8 agrees
+[[answer]]
+name = "licence"
+crop = [0, 0, 1280, 150]
+sha256 = "2f7860380193bd04b30faa00ae7a1931b12313d28c8ed5d1ce618d788af8bd45"
+until = { key = "pgdn", crop = [0, 984, 1280, 40], sha256 = "8ac353827e8c88886c62e722a29dd3cbc61d70d577c5975a19a7ce649c0aa694", max = 40 }
+keys = ["f8"]
+
+# the hardware list Setup made from what the firmware reports (computer, display, keyboard, pointer): "The above list matches" is the default
+[[answer]]
+name = "hardware"
+crop = [0, 0, 1280, 150]
+sha256 = "e8ed36efdf35a3ad543838bda8eb0052f0b79c0cc9b82652369a4492cb616fd8"
+until = { key = "ret", crop = [0, 0, 1280, 150], sha256 = "18f68b0eff53c6898b5a81b3fd464f0771cafc640da752b0e39d3ba395a308b3", max = 10 }
+keys = []
+
+# the partition list: arcinst's 6 MB C: and the unpartitioned rest; Down until the footer offers C, then Enter makes D: from the rest
+[[answer]]
+name = "partitions"
+crop = [0, 0, 1280, 150]
+sha256 = "18f68b0eff53c6898b5a81b3fd464f0771cafc640da752b0e39d3ba395a308b3"
+until = { key = "down", crop = [0, 984, 1280, 40], sha256 = "272195898061860850b5ce39b88420fa8a2c0b08f8dc6e8d2015888feb2564fe", max = 10 }
+keys = ["ret"]
+
+# the file system choice for the new partition (FAT is the default): Enter until the formatting page shows. The directory page that
+# follows it takes a key sent meanwhile
+[[answer]]
+name = "format"
+crop = [0, 0, 1280, 150]
+sha256 = "62996403cdaeac2e412f1e2000321545d45ae5eb918fca000023359852301767"
+until = { key = "ret", crop = [0, 130, 1280, 160], sha256 = "51fcc8ffe8d4756f2a513f336b4c98c3b4de861b6cb992188dfe564ca7b04320", max = 10 }
+keys = []
+
+# the install directory, \\WINNT (its edit box blinks a caret, so the crop stops above it)
+[[answer]]
+name = "directory"
+crop = [0, 0, 1280, 150]
+sha256 = "970a46234c84cbd38b6f523ed6ced5d188827cb130252875a7f11c130b0a81bc"
+until = { key = "ret", crop = [0, 0, 1280, 150], sha256 = "9926e50cc7e6b30373f0eeebe90f567bb288f047b462f78710fc05f7bae3f54f", max = 10 }
+keys = []
+
+# the exhaustive disk examination: Esc skips it, until the file copy shows
+[[answer]]
+name = "exam"
+crop = [0, 0, 1280, 150]
+sha256 = "9926e50cc7e6b30373f0eeebe90f567bb288f047b462f78710fc05f7bae3f54f"
+until = { key = "esc", crop = [0, 130, 1280, 100], sha256 = "781e31b1084b1b87c28e615ee9ae7af5217aef71eb50a8aecf1932c212f1a7b4", max = 20 }
+keys = []
+
+# the end of text mode, after the files are copied: Enter until the page blanks for the restart
+[[answer]]
+name = "restart"
+crop = [0, 300, 1280, 120]
+sha256 = "e7475f1e7508a3d5af2f9f048fa7df708edcc7cd7212f37712be9697382255e9"
+until = { key = "ret", crop = [0, 100, 1280, 800], sha256 = "adab0b751a35e10efbb4b0c81df6b3ba972d6864890ff3d73cf7c60859681941", max = 10 }
+keys = []
+wait = 60
+
+# GUI mode, answered as a user would. The crops are the wizard page's heading and first lines at 1280 x 1024 (the pointer rests below them).
+[[answer]]
+name = "gui-welcome"
+crop = [545, 365, 320, 120]
+sha256 = "3276ea312399e0913712e3ad6540a3c2d7f25cd3145d092fb257ed2ffa3777ca"
+keys = ["ret"]
+
+[[answer]]
+name = "setup-options"
+crop = [545, 365, 320, 120]
+sha256 = "977366c65fb595574b8195aaef4df00be6b27244a152809e234008abd54d4877"
+keys = ["ret"]
+
+[[answer]]
+name = "name-org"
+crop = [545, 365, 320, 120]
+sha256 = "089e1347d4a0dfe4468839f0186ce9d9848280c01e848a1c4e9e92c62884f6b3"
+keys = ["shift-p", "r", "o", "b", "e", "tab", "shift-p", "r", "o", "b", "e", "ret"]
+
+# a CD key Setup accepts: 3 digits, then 7 digits summing to a multiple of 7. The first box does not pass focus on after its third digit, so Tab does.
+[[answer]]
+name = "cd-key"
+crop = [545, 365, 320, 120]
+sha256 = "2c716efeb8a457c78facf4ad67a748fc1defedd8e4f70fe50bc8f0930e6cf586"
+keys = ["1*3", "tab", "1*7", "ret"]
+
+[[answer]]
+name = "computer-name"
+crop = [545, 365, 320, 120]
+sha256 = "b1fb9e3ceaee1927b10248824cdcf18c7f5eefe2ce642fd90ac7f11652ebafa3"
+keys = ["shift-p", "shift-r", "shift-o", "shift-b", "shift-e", "ret"]
+
+# a blank Administrator password
+[[answer]]
+name = "admin-password"
+crop = [545, 365, 320, 120]
+sha256 = "faecd956fc4285d6c177903b0921616f21c5617a475ba8b9c4cebf8854c28610"
+keys = ["ret"]
+
+# "No, do not create an emergency repair disk": Down picks it
+[[answer]]
+name = "repair-disk"
+crop = [545, 365, 320, 120]
+sha256 = "94e0b96cbb1fb64a80b7a3f31cd2257098a60fb9e838c166732c535d555ff410"
+keys = ["down", "ret"]
+
+[[answer]]
+name = "components"
+crop = [545, 365, 320, 120]
+sha256 = "04a7a552da657196ebf5df7bbb74fe48984c0e5999d23a362d02aa9309c59ae8"
+keys = ["ret"]
+
+[[answer]]
+name = "network-ready"
+crop = [545, 365, 320, 120]
+sha256 = "e44cd98af2d3868174798f69abb6ce12f5e583499ce79d0600eace325dfcc30e"
+keys = ["ret"]
+
+# The default, "This computer will participate on a network" with "Wired to the network" checked, stays; Enter goes on to the adapter pages
+[[answer]]
+name = "network-choice"
+crop = [545, 365, 320, 120]
+sha256 = "486f0fa5ddfe83e8560ace699941e2e171256fc2bbbf5d5d14b4a6445347efd5"
+# a click on "Do not connect" and Down back give the page the keyboard when Setup has left another window active
+click = [-84, -75]
+keys = ["down", "ret"]
+
+# Setup's detection finds no adapter on a machine whose Ethernet is on the system board (Start Search is the first button after Back)
+[[answer]]
+name = "network-adapter-search"
+crop = [545, 380, 320, 70]
+sha256 = "898a66ce89a82c301398f33680921d43f07616f2f3d7dd1230cf49270f4b1c58"
+keys = ["tab", "ret"]
+
+# focus is on Back: two Tabs reach Select from list
+[[answer]]
+name = "network-adapter-not-found"
+crop = [545, 380, 320, 40]
+sha256 = "19dcc1ece2f392ee014814d21ed020458ee2187cb2e6609e87ebb5c5d452c680"
+keys = ["tab", "tab", "ret"]
+
+# the CD's OEMNAD script is the only adapter listed for this machine's bus, and it is selected
+[[answer]]
+name = "network-adapter-list"
+crop = [455, 460, 375, 40]
+sha256 = "6b6e6697c60371bb9655a662cc6e44b404c72a8e5dd1d6643119b530ad32b6b4"
+keys = ["ret"]
+
+[[answer]]
+name = "network-adapter-chosen"
+crop = [545, 478, 320, 20]
+sha256 = "11896a90669063f3aebbb714acf069b6ce4eb4121747e4877872e3269bb0e972"
+keys = ["ret"]
+
+# TCP/IP stays checked
+[[answer]]
+name = "network-protocols"
+crop = [545, 380, 320, 30]
+sha256 = "502c547f09260565568583dd0f34b96c04b7351a5824533a75a68ff58491a7db"
+keys = ["ret"]
+
+[[answer]]
+name = "network-ready-to-install"
+crop = [545, 380, 320, 70]
+sha256 = "595ce3f961ed94cad6fdd3a1f9334aa2f786a7582b937fa162ad20901dfbbdf5"
+keys = ["ret"]
+
+# iris's NAT gateway leases the address; the crop stops short of the pointer, which rests on the right of the text on some boards
+[[answer]]
+name = "network-dhcp"
+crop = [325, 510, 300, 30]
+sha256 = "cdc3363a3b397a69e624303286ff7e789e4a64aaade72dcb480c742de343c4e2"
+keys = ["y"]
+
+[[answer]]
+name = "network-start"
+crop = [545, 380, 320, 30]
+sha256 = "ca122efba757b0a68ad8d598e0985ccaa371fc1759878a47cf3081d227ff9a15"
+keys = ["ret"]
+
+# the workgroup WORKGROUP stays
+[[answer]]
+name = "network-workgroup"
+crop = [545, 380, 320, 60]
+sha256 = "779721970da298cb5a7244af6bb0cd0e5a04cf74845e94d6abe96468065e0d30"
+keys = ["ret"]
+
+[[answer]]
+name = "finish"
+crop = [545, 365, 320, 120]
+sha256 = "a81b52094d05a934c0ad9edfbf5dde312f074216cd6da079ca42c89a63bc5014"
+keys = ["ret"]
+
+# the time zone defaults to Greenwich; Enter closes the box
+[[answer]]
+name = "time-zone"
+crop = [0, 0, 400, 60]
+sha256 = "9b7558c1455c1a694bbb7a2934b19964aa4abbcb56fa05e83c20cf3c76180709"
+keys = ["ret"]
+
+# Setup's own detection of the display adapter: it names newport.sys's service entry, so our display driver is the one in use
+[[answer]]
+name = "detected-display"
+crop = [90, 150, 300, 70]
+sha256 = "477b11531d3d0a0e5db497ed9738772bd8f0fdc26ddaa03bfb3f86fc3f67b4b8"
+keys = ["ret"]
+
+[[answer]]
+name = "display-properties"
+crop = [25, 25, 400, 40]
+sha256 = "3f3af7a38fc6677ff29dd56af056f4b72e773e6741409aa2647942e2b5ccc106"
+keys = ["ret"]
+
+# the end of GUI mode, after the file copy from the CD: Enter restarts
+[[answer]]
+name = "install-done"
+crop = [458, 414, 364, 70]
+sha256 = "8a657c9e4e98847946f9fa00be81d2455e2ad2cc5de25711f38455d7057b7624"
+keys = ["ret"]
+within = 2400
+
+[[answer]]
+name = "begin-logon"
+crop = [560, 300, 244, 76]
+sha256 = "b21946ccc39523d3f9af375f04538ac6186aab90703a7c52690f3cb96fc8b2e1"
+keys = ["ctrl-alt-delete"]
+within = 1500
+
+# the Administrator's blank password: Enter logs on
+[[answer]]
+name = "logon-dialog"
+crop = [448, 270, 384, 100]
+sha256 = "a8a992a8463d0b01e2ee49e413ce8eb0c7d9e8d398adb5f2917f3b50e9ddabe0"
+keys = ["ret"]
+
+# the desktop: the taskbar's Start button
+[[answer]]
+name = "desktop"
+crop = [0, 997, 58, 27]
+sha256 = "9dd29190eb2986ca434ebd28df85dc8e0c327ed38a2745f28c71b8a2c5619624"
+within = 600
+wait = 20
+
+# the claims: the hardware list (Setup chose our HAL, display, keyboard and pointer by the firmware's identifiers), the partition list, the display GUI mode detected (ours), and the desktop
+[[screen]]
+shot = "hardware"
+crop = [0, 190, 1280, 125]
+sha256 = "161b28450f7d03bd2601e7ba1b735de2064d31e26b8f8e70b4e4c2b9e69c6368"
+
+[[screen]]
+shot = "partitions"
+crop = [0, 430, 1280, 110]
+sha256 = "89bf1b169a41d5af5f5f125f74ec51b5f8f171c3784092a0b2f892c7e86cc178"
+
+[[screen]]
+shot = "restart"
+crop = [0, 300, 1280, 120]
+sha256 = "e7475f1e7508a3d5af2f9f048fa7df708edcc7cd7212f37712be9697382255e9"
+
+[[screen]]
+shot = "detected-display"
+crop = [90, 150, 300, 70]
+sha256 = "477b11531d3d0a0e5db497ed9738772bd8f0fdc26ddaa03bfb3f86fc3f67b4b8"
+
+[[screen]]
+shot = "desktop"
+crop = [0, 997, 58, 27]
+sha256 = "9dd29190eb2986ca434ebd28df85dc8e0c327ed38a2745f28c71b8a2c5619624"

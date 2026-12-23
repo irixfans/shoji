@@ -137,6 +137,35 @@ struct ConnectData {
     class_service: usize,
 }
 
+/// Events each port holds for a class driver whose buffer is full, and the queue length it reports.
+const QUEUE_LEN: usize = 100;
+
+/// Events the class driver has not taken yet, oldest first. One that arrives when full is dropped.
+struct Queue<T, const N: usize> {
+    len: usize,
+    data: [T; N],
+}
+
+impl<T: Copy, const N: usize> Queue<T, N> {
+    fn push(&mut self, event: T) {
+        if let Some(slot) = self.data.get_mut(self.len) {
+            *slot = event;
+            self.len += 1;
+        }
+    }
+
+    /// `offer` gets the start and end of the events and returns how many it took; the rest stay.
+    unsafe fn offer(&mut self, offer: impl FnOnce(*mut T, *mut T) -> u32) {
+        if self.len == 0 {
+            return;
+        }
+        let start = self.data.as_mut_ptr();
+        let taken = (offer(start, start.add(self.len)) as usize).min(self.len);
+        self.data.copy_within(taken..self.len, 0);
+        self.len -= taken;
+    }
+}
+
 /// The device extension of both port devices.
 #[repr(C)]
 struct PortExt {
@@ -162,6 +191,8 @@ struct Globals {
     mou_dev: *mut c_void,
     translator: Option<ps2::Translator>,
     mouse: MouseState,
+    keys: Queue<KeyData, QUEUE_LEN>,
+    moves: Queue<MouseData, QUEUE_LEN>,
     /// What the class driver last set: lock LEDs (`KEYBOARD_*_LOCK_ON`), repeats per second and
     /// the delay before the first one in milliseconds. A chip that drives them reads these.
     indicators: u16,
@@ -187,6 +218,8 @@ static mut G: Globals = Globals {
     mou_dev: null_mut(),
     translator: None,
     mouse: MouseState { parser: ps2::mouse::Parser::new(), buttons: 0 },
+    keys: Queue { len: 0, data: [KeyData { unit: 0, make: 0, flags: 0, reserved: 0, extra: 0 }; QUEUE_LEN] },
+    moves: Queue { len: 0, data: [MouseData { unit: 0, flags: 0, button_flags: 0, button_data: 0, raw_buttons: 0, x: 0, y: 0, extra: 0 }; QUEUE_LEN] },
     indicators: 0,
     rate: TYPEMATIC_RATE_MAX,
     delay: TYPEMATIC_DELAY_MIN,
@@ -486,6 +519,19 @@ fn wheel_data(notches: i32) -> (u16, u16) {
     (MOUSE_WHEEL, notches.saturating_mul(WHEEL_DELTA).clamp(i16::MIN as i32, i16::MAX as i32) as i16 as u16)
 }
 
+fn key_data(make: u16, flags: u16) -> KeyData {
+    KeyData { unit: 0, make, flags, reserved: 0, extra: 0 }
+}
+
+/// Queues a pointer event, with the transitions from the buttons last seen.
+fn queue_move(buttons: u8, x: i32, y: i32, wheel: i32) {
+    let ms = &mut g().mouse;
+    let (wf, button_data) = wheel_data(wheel);
+    let button_flags = button_flags(buttons ^ ms.buttons, buttons) | wf;
+    ms.buttons = buttons;
+    g().moves.push(MouseData { unit: 0, flags: 0, button_flags, button_data, raw_buttons: buttons as u32, x, y, extra: 0 });
+}
+
 /// The class driver's button transition flags for the buttons in `changed`, given those now down.
 fn button_flags(changed: u8, now: u8) -> u16 {
     let mut bf = 0u16;
@@ -497,8 +543,8 @@ fn button_flags(changed: u8, now: u8) -> u16 {
     bf
 }
 
-type KeyService = unsafe extern "C" fn(*mut c_void, *mut KeyData, *mut KeyData, *mut u32);
-type MouseService = unsafe extern "C" fn(*mut c_void, *mut MouseData, *mut MouseData, *mut u32);
+/// A class driver's service callback: its device, the first event, one past the last, and how many it took.
+type Service<T> = unsafe extern "C" fn(*mut c_void, *mut T, *mut T, *mut u32);
 
 unsafe fn ext_of(dev: *mut c_void) -> &'static mut PortExt {
     &mut *(*(dev as *mut u8).add(DEV_EXTENSION).cast::<*mut PortExt>())
@@ -593,38 +639,37 @@ unsafe fn connect_chip_irq<C: Chip>() {
     }
 }
 
+/// Offers a port's queued events to its class driver. A port that is not connected and enabled drops them.
+unsafe fn deliver<T: Copy>(dev: *mut c_void, queue: &mut Queue<T, QUEUE_LEN>) {
+    if dev.is_null() {
+        return;
+    }
+    let e = ext_of(dev);
+    if !e.enabled || e.connect.class_service == 0 {
+        queue.len = 0;
+        return;
+    }
+    let svc: Service<T> = core::mem::transmute(e.connect.class_service);
+    queue.offer(|start, end| {
+        let mut consumed = 0u32;
+        svc(e.connect.class_device, start, end, &mut consumed);
+        consumed
+    });
+}
+
 unsafe extern "C" fn poll<C: Chip>(_dpc: *mut c_void, _ctx: *mut c_void, _a: *mut c_void, _b: *mut c_void) {
     if read_volatile(&g().unloading) {
         return;
     }
     // keyboard: set 2 bytes to set 1 key events
     let (c, k) = C::recv(KBD_PORT);
-    let mut keys = [KeyData { unit: 0, make: 0, flags: 0, reserved: 0, extra: 0 }; 24];
-    let mut nk = 0;
-    let mut moves = [MouseData { unit: 0, flags: 0, button_flags: 0, button_data: 0, raw_buttons: 0, x: 0, y: 0, extra: 0 }; 8];
-    let mut nm = 0;
     if !C::PS2 {
         C::events(
             &mut |e| {
-                if nk < keys.len() {
-                    keys[nk].make = e.code as u16;
-                    keys[nk].flags = if e.released { KEY_BREAK } else { 0 } | if e.extended { KEY_E0 } else { 0 };
-                    nk += 1;
-                }
+                let flags = if e.released { KEY_BREAK } else { 0 } | if e.extended { KEY_E0 } else { 0 };
+                g().keys.push(key_data(e.code as u16, flags));
             },
-            &mut |e| {
-                if nm < moves.len() {
-                    let ms = &mut g().mouse;
-                    let (wf, wd) = wheel_data(e.wheel);
-                    moves[nm].button_flags = button_flags(e.buttons ^ ms.buttons, e.buttons) | wf;
-                    moves[nm].button_data = wd;
-                    moves[nm].raw_buttons = e.buttons as u32;
-                    moves[nm].x = e.dx;
-                    moves[nm].y = e.dy;
-                    ms.buttons = e.buttons;
-                    nm += 1;
-                }
-            },
+            &mut |e| queue_move(e.buttons, e.dx, e.dy, e.wheel),
         );
     }
     let t = g().translator.get_or_insert_with(ps2::Translator::new);
@@ -644,22 +689,12 @@ unsafe extern "C" fn poll<C: Chip>(_dpc: *mut c_void, _ctx: *mut c_void, _a: *mu
                 e0 = true;
                 continue;
             }
-            if nk < keys.len() {
-                keys[nk].make = (x & 0x7f) as u16;
-                keys[nk].flags = if x & 0x80 != 0 { KEY_BREAK } else { 0 } | if e0 { KEY_E0 } else { 0 };
-                nk += 1;
-            }
+            let flags = if x & 0x80 != 0 { KEY_BREAK } else { 0 } | if e0 { KEY_E0 } else { 0 };
+            g().keys.push(key_data((x & 0x7f) as u16, flags));
             e0 = false;
         }
     }
-    if nk > 0 && !g().kbd_dev.is_null() {
-        let e = ext_of(g().kbd_dev);
-        if e.enabled && e.connect.class_service != 0 {
-            let svc: KeyService = core::mem::transmute(e.connect.class_service);
-            let mut consumed = 0u32;
-            svc(e.connect.class_device, keys.as_mut_ptr(), keys.as_mut_ptr().add(nk), &mut consumed);
-        }
-    }
+    deliver(g().kbd_dev, &mut g().keys);
     if C::PS2 && C::HOST_COMMANDS {
         let (rate, delay) = typematic();
         let want = (indicators(), rate, delay);
@@ -669,29 +704,11 @@ unsafe extern "C" fn poll<C: Chip>(_dpc: *mut c_void, _ctx: *mut c_void, _a: *mu
     }
     // mouse: three-byte packets, four with the wheel
     let (c, k) = C::recv(MOU_PORT);
-    let ms = &mut g().mouse;
     for &b in unsafe { c.get_unchecked(..k) } {
-        let Some(p) = ms.parser.feed(b) else { continue };
-        let (wf, wd) = wheel_data(p.wheel);
-        let bf = button_flags(p.buttons ^ ms.buttons, p.buttons) | wf;
-        ms.buttons = p.buttons;
-        if nm < moves.len() {
-            moves[nm].button_flags = bf;
-            moves[nm].button_data = wd;
-            moves[nm].raw_buttons = p.buttons as u32;
-            moves[nm].x = p.dx;
-            moves[nm].y = p.dy;
-            nm += 1;
-        }
+        let Some(p) = g().mouse.parser.feed(b) else { continue };
+        queue_move(p.buttons, p.dx, p.dy, p.wheel);
     }
-    if nm > 0 && !g().mou_dev.is_null() {
-        let e = ext_of(g().mou_dev);
-        if e.enabled && e.connect.class_service != 0 {
-            let svc: MouseService = core::mem::transmute(e.connect.class_service);
-            let mut consumed = 0u32;
-            svc(e.connect.class_device, moves.as_mut_ptr(), moves.as_mut_ptr().add(nm), &mut consumed);
-        }
-    }
+    deliver(g().mou_dev, &mut g().moves);
     if g().irq_masked && !g().interrupt.is_null() {
         KeSynchronizeExecution(g().interrupt, rearm_locked::<C>, null_mut());
     }
@@ -759,7 +776,7 @@ unsafe extern "C" fn dispatch_control(dev: *mut c_void, irp: *mut c_void) -> NtS
                 function_keys: 12,
                 indicators: 3,
                 keys_total: 101,
-                queue_len: 100 * size_of::<KeyData>() as u32,
+                queue_len: (QUEUE_LEN * size_of::<KeyData>()) as u32,
                 min_unit: 0,
                 min_rate: TYPEMATIC_RATE_MIN,
                 min_delay: TYPEMATIC_DELAY_MIN,
@@ -804,7 +821,7 @@ unsafe extern "C" fn dispatch_control(dev: *mut c_void, irp: *mut c_void) -> NtS
                 }
             }
         }
-        M_QUERY_ATTRIBUTES => out_struct(irp, out_len, MouseAttributes { id: 2, buttons: 2, sample_rate: 60, queue_len: 100 * size_of::<MouseData>() as u32 }),
+        M_QUERY_ATTRIBUTES => out_struct(irp, out_len, MouseAttributes { id: 2, buttons: 2, sample_rate: 60, queue_len: (QUEUE_LEN * size_of::<MouseData>()) as u32 }),
         _ => complete(irp, INVALID_DEVICE_REQUEST, 0),
     }
 }

@@ -70,9 +70,9 @@ source = "cmdlines.txt"
 dest = "$OEM$/KBDPORT.INF"
 source = "inf/kbdport.inf"
 
-# The OpenGL ICD for crime. Setup copies $OEM$\$$ over the system root, and the INF registers the ICD by the display driver's name.
+# The OpenGL ICD for crime: opengl.inf copies it from beside itself to system32 and registers it by the display driver's name.
 [[file]]
-dest = "$OEM$/$$/SYSTEM32/CRIMEGL.DLL"
+dest = "$OEM$/CRIMEGL.DLL"
 source = "build:crimegl.dll"
 installed = ["D:/WINNT/system32/crimegl.dll"]
 
@@ -103,4 +103,31 @@ source = "drv:macenet/oemsetup.inf"
 [[file]]
 dest = "$OEM$/NET/MACENET/MACENET.SYS"
 source = "build:macenet.sys"
-installed = ["D:/WINNT/system32/drivers/macenet.sys"]
+
+# The MACE audio interface every O2 has: unattend.inf copies the two files beside it and writes the service and the Drivers32 values the Multimedia applet's Add button would.
+[[file]]
+dest = "$OEM$/MACEAUD/UNATTEND.INF"
+source = "drv:maceaud/unattend.inf"
+
+[[file]]
+dest = "$OEM$/MACEAUD/MACEAUD.SYS"
+source = "build:maceaud.sys"
+installed = ["D:/WINNT/system32/drivers/maceaud.sys"]
+
+[[file]]
+dest = "$OEM$/MACEAUD/MACEAUD.DLL"
+source = "build:maceaud.dll"
+installed = ["D:/WINNT/system32/maceaud.dll"]
+
+# The MACE Ethernet adapter. An unattended CD binds it by [Network] in winnt.sif from $OEM$\NET; the "net" driver puts it on the CD as Microsoft's own adapters are
+# (\MIPS\OEMNADMC and the miniport, listed in TXTSETUP.SIF), so GUI-mode Setup's network page finds it.
+[[driver]]
+name = "macenet"
+class = "net"
+sys = "build:macenet.sys"
+inf = "oemnadmc.inf"
+cdinf = "drv:macenet/oemsetup.inf"
+routes = ["text"]
+type = 1
+start = 2
+group = "NDIS"

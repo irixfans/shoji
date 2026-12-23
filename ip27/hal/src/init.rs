@@ -69,8 +69,9 @@ pub struct Phase0 {
 }
 
 /// Checks that a Bridge is in its default system mode with 4 KiB translation pages, and clears the swap bits of its devices
-/// (the IOC3's device keeps the DMA ones). Returns its identification register.
-fn prepare_bridge<B: Backend>(b: &mut B, widget: u8, ioc3_device: Option<u8>) -> Result<u32, BugCheck> {
+/// (an IOC3 keeps the DMA ones). Returns its identification register.
+fn prepare_bridge<B: Backend>(b: &mut B, slots: bridge::pci::Slots) -> Result<u32, BugCheck> {
+    let widget = slots.widget;
     let id = bridge::bridge32(b, widget, bridge::ID);
     if bridge::bridge32(b, widget, bridge::CONTROL) & bridge::CONTROL_SYS_END != 0 {
         return Err(BugCheck { code: HAL_BUGCHECK, a: WHY_BRIDGE_BIG_ENDIAN, b: id });
@@ -82,7 +83,7 @@ fn prepare_bridge<B: Backend>(b: &mut B, widget: u8, ioc3_device: Option<u8>) ->
     }
     for slot in 0..bridge::DEVICES {
         let old = bridge::bridge32(b, widget, bridge::device(slot));
-        let want = old & !DEV_SWAPS | if Some(slot) == ioc3_device { DEV_DMA_SWAPS } else { 0 };
+        let want = old & !DEV_SWAPS | if slots.is_ioc3(b, slot) { DEV_DMA_SWAPS } else { 0 };
         if want != old {
             bridge::set_bridge32(b, widget, bridge::device(slot), want);
         }
@@ -102,9 +103,9 @@ pub fn phase0<B: Backend, K: Kernel>(b: &mut B, k: &mut K, p: &Platform) -> Resu
     k.install_interrupt_entries();
 
     // The Bridge must be in its default system mode, and no device may swap bytes.
-    let bridge_id = prepare_bridge(b, p.bridge_widget, Some(p.ioc3_device))?;
-    if let Some(c) = p.carrier {
-        prepare_bridge(b, c.widget, None)?;
+    let bridge_id = prepare_bridge(b, p.slots())?;
+    if let Some(c) = p.carrier_slots() {
+        prepare_bridge(b, c)?;
     }
     let found;
     let p = if p.hub_widget == HUB_WIDGET_AUTO as u8 {
@@ -344,6 +345,21 @@ mod tests {
         phase0(&mut r, &mut k, &Platform::ORIGIN200).ok().unwrap();
         assert_eq!(r.regs[&(BR + 0x200 + 8 * 2)], (0x1800_1084 | DEV_DMA_SWAPS) as u64, "device 2 is the IOC3");
         assert_eq!(r.regs[&(BR + 0x200 + 8 * 5)], 0x1800_1084, "a card does not");
+    }
+
+    #[test]
+    fn an_ioc3_card_gets_the_dma_swaps_too_on_either_bridge() {
+        const CARRIER: u64 = 0x0c00_0000;
+        let mut r = machine();
+        r.regs.insert(CARRIER + 0x20, 0x7f00_31ff);
+        for bridge in [BR, CARRIER] {
+            r.regs.insert(bridge + 0x2_0000 + 0x1000, 0x0003_10a9);
+            r.regs.insert(bridge + 0x208, 0x1800_1084);
+        }
+        let p = Platform { carrier: Some(crate::platform::Carrier { widget: 12, present: 0b10 }), ..Platform::ORIGIN200 };
+        phase0(&mut r, &mut Kern { major: 1, ..Default::default() }, &p).ok().unwrap();
+        assert_eq!(r.regs[&(BR + 0x208)], (0x1800_1084 | DEV_DMA_SWAPS) as u64);
+        assert_eq!(r.regs[&(CARRIER + 0x208)], (0x1800_1084 | DEV_DMA_SWAPS) as u64);
     }
 
     #[test]

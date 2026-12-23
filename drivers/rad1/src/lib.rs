@@ -255,7 +255,13 @@ unsafe extern "system" fn dispatch_cleanup(dev: *mut c_void, irp: *mut c_void) -
     let fo = *stack(irp).add(SL_FILE_OBJECT).cast::<*mut c_void>();
     if dev == g().in_dev {
         if fo == g().in_owner {
-            locked_rec(|rec, chip| rec.reset(chip));
+            let overruns = locked_rec(|rec, chip| {
+                rec.reset(chip);
+                rec.overruns()
+            });
+            if overruns != 0 {
+                dbg_hex(NAME, "reads late enough to lose input frames: ", Some(overruns));
+            }
             complete_recorded();
             g().in_owner = null_mut();
         }

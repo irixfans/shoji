@@ -14,6 +14,7 @@ pub mod display;
 pub mod download;
 mod fifo;
 pub mod gdi;
+pub mod gio;
 pub mod head;
 mod ident;
 mod layout;

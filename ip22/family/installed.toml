@@ -1,11 +1,23 @@
 # What the disk Setup makes from this directory must hold besides the built manifest's files, for tools/ntsetup/checkinstall.
 
-# inf/newptgl.inf ran from cmdlines.txt
+# the display INFs' OpenGL sections ran from cmdlines.txt
 [[value]]
 hive = "software"
 key = "\\Microsoft\\Windows NT\\CurrentVersion\\OpenGLDrivers"
 name = "newport"
 expect = "newptgl"
+
+[[value]]
+hive = "software"
+key = "\\Microsoft\\Windows NT\\CurrentVersion\\OpenGLDrivers"
+name = "gr2"
+expect = "gr2gl"
+
+[[value]]
+hive = "software"
+key = "\\Microsoft\\Windows NT\\CurrentVersion\\OpenGLDrivers"
+name = "mgras"
+expect = "mgrasgl"
 
 # the serial driver is a boot-time system driver (group Base) of its own; stock Serial keeps the start Setup gave it
 [[service]]
@@ -19,3 +31,16 @@ hive = "software"
 key = "\\Microsoft\\Windows NT\\CurrentVersion\\Winlogon"
 name = "PowerdownAfterShutdown"
 expect = "1"
+
+# hal2's unattend.inf ran from cmdlines.txt: the service under its own name and the Drivers32 values Add would write
+[[service]]
+name = "hal2"
+start = 1
+type = 1
+group = "Base"
+
+[[value]]
+hive = "software"
+key = "\\Microsoft\\Windows NT\\CurrentVersion\\Drivers32"
+name = "wave"
+expect = "hal2.dll"

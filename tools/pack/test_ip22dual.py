@@ -154,6 +154,26 @@ class IndigoPacked(unittest.TestCase):
                 self.assertTrue(self.lay.moved(off) and off not in self.rep["relocated"].plan.veneers)
         self.assertEqual(sum(n for _, n in self.rep["pieces"]), len(Fake.layer) + layerslot.SLOT_PAGE)
 
+    def test_the_express_files_get_their_own_slot_and_leave_the_layer_and_the_rest_alone(self):
+        files = [random.Random(k).randbytes(n) for k, n in enumerate((3552, 9142, 2176, 2176))]
+        flash, rep = D.build(self.stock, self.lay, self.le, Fake.layer, Fake.unpack, board=self.B, express=files)
+        res = D.check(flash, self.stock, self.lay, self.le, Fake.layer, Fake.unpack, board=self.B, express=files)
+        self.assertEqual([r for r in res if not r[1]], [])
+        self.assertIn("the Express files through their slot table", [r[0] for r in res])
+        le = D.flash_order(flash)
+        blob = layerslot.read(le, D.EXPRESS_TABLE_AT)
+        self.assertEqual(struct.unpack_from(">4I", blob), (3552, 9142, 2176, 2176))
+        self.assertEqual(blob[16:], b"".join(files))
+        self.assertEqual(layerslot.read(le, D.TABLE_AT), layerslot.blob("ip22", Fake.layer))
+        bad = bytearray(flash)
+        bad[D.EXPRESS_TABLE_AT + 8] ^= 1
+        self.assertIn("the Express files through their slot table", [r[0] for r in D.check(bytes(bad), self.stock, self.lay, self.le, Fake.layer, Fake.unpack, board=self.B, express=files) if not r[1]])
+
+    def test_an_express_file_longer_than_its_place_in_ram_or_missing_is_refused(self):
+        for files in ([b"x" * 4097, b"x", b"x", b"x"], [b"x", b"x" * 12289, b"x", b"x"], [b"x", b"x", b"", b"x"], [b"x"] * 3):
+            with self.assertRaises(D.PackError):
+                D.build(self.stock, self.lay, self.le, Fake.layer, Fake.unpack, board=self.B, express=files)
+
     def test_the_newport_tables_are_SGIs_bytes_as_the_little_endian_half_reads_them(self):
         # the stock Rev E tables stay big-endian words in the flash; newport::in_stock_tables makes the little-endian PROM read them lane-swapped
         lo, hi = 0x71370, 0x72FC8

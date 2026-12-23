@@ -7,7 +7,7 @@
 
     pack.py PROM.json OUT [--replace NAME=FILE]... [--fix NAME]...
                           [--env NAME=VALUE]... [--keep-env]
-                          [--append NAME=FILE]...
+                          [--append NAME=FILE]... [--size]
 
 PROM.json is either the committed layout (ip32/prom/layout.json), which names each
 segment's data file or the module that builds it, or a promkit `sgi-prom` file
@@ -19,7 +19,8 @@ packer refuses the image otherwise. --fix NAME recomputes the sums of an
 unreplaced segment too.
 
 --append NAME=FILE adds a segment after the last one, with FILE as its body. The O2's NT ARC layer
-is such a segment: the PROM finds it by name and copies the body to RAM.
+is such a segment: the PROM finds it by name and copies the body to RAM. --size writes nothing and says
+how much of the flash the image needs.
 
 --env NAME=VALUE seeds a variable in the env segment, written in the layout
 the PROM itself writes on first boot (the stock segment's layout is
@@ -114,11 +115,16 @@ def layout(segments: list[bytes]) -> list[int]:
     return offsets
 
 
+def flash_used(segments: list[bytes]) -> int:
+    """Bytes of the part the segments take, which may be more than it has."""
+    return align_up(layout(segments)[-1] + len(segments[-1]), SEGMENT_ALIGN)
+
+
 def build_flash(segments: list[bytes]) -> bytes:
     """Gaps, and the tail after the last segment up to its 0x200 boundary, are
     zero; the rest of the part is 0xff."""
     offsets = layout(segments)
-    end = align_up(offsets[-1] + len(segments[-1]), SEGMENT_ALIGN)
+    end = flash_used(segments)
     if end > FLASH_SIZE:
         raise PackError(f"segments need {end:#x} bytes, flash is {FLASH_SIZE:#x}")
     flash = bytearray(bytes([FILL]) * FLASH_SIZE)
@@ -187,7 +193,8 @@ def appended_segment(name: str, body: bytes) -> bytes:
 def pack(prom_json: pathlib.Path, replace: dict[str, pathlib.Path],
          fix: set[str], env_seeds: dict[str, str],
          env_record: pathlib.Path | None,
-         append: list[tuple[str, pathlib.Path]] = ()) -> bytes:
+         append: list[tuple[str, pathlib.Path]] = (),
+         size_only: bool = False) -> bytes | int:
     segs = load_segments(prom_json)
     names = [n for n, _ in segs]
     for n in list(replace) + list(fix):
@@ -217,7 +224,7 @@ def pack(prom_json: pathlib.Path, replace: dict[str, pathlib.Path],
         pinned = load_offsets(prom_json).get(name)
         if pinned is not None and pinned != at:
             raise PackError(f"{name} would sit at {at:#x}, the layout pins {pinned:#x}: the segment before it outgrew its slot")
-    return build_flash(final)
+    return flash_used(final) if size_only else build_flash(final)
 
 
 def main() -> int:
@@ -228,6 +235,7 @@ def main() -> int:
     ap.add_argument("--fix", action="append", default=[], metavar="NAME")
     ap.add_argument("--env", action="append", default=[], metavar="NAME=VALUE")
     ap.add_argument("--append", action="append", default=[], metavar="NAME=FILE")
+    ap.add_argument("--size", action="store_true", help="say what the image needs of the flash and write nothing")
     ap.add_argument("--env-record", type=pathlib.Path,
                     default=pathlib.Path(__file__).with_name("env-record.json"))
     a = ap.parse_args()
@@ -238,10 +246,15 @@ def main() -> int:
             set(a.fix),
             {k: v for k, _, v in (e.partition("=") for e in a.env)},
             a.env_record,
-            [(n, pathlib.Path(f)) for n, _, f in (r.partition("=") for r in a.append)])
+            [(n, pathlib.Path(f)) for n, _, f in (r.partition("=") for r in a.append)],
+            a.size)
     except PackError as e:
         print(f"pack: {e}", file=sys.stderr)
         return 1
+    if a.size:
+        over = "over by" if flash > FLASH_SIZE else "to spare"
+        print(f"flash: {flash:#x} of {FLASH_SIZE:#x} bytes, {abs(FLASH_SIZE - flash):#x} {over}")
+        return 0
     a.out.write_bytes(flash)
     print(f"{hashlib.sha256(flash).hexdigest()}  {a.out}")
     return 0

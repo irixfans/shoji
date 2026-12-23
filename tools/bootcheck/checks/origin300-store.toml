@@ -1,0 +1,31 @@
+name = "origin300-store"
+about = """Origin 300 (QEMU origin300, `origin300-desktop`'s machine and disk), and a boot variable NT sets in the PROM's own environment: still set after a power cycle. The Timekeeper store is a file the run keeps (`qemu-sgi-machine-init`'s, seeded by `bootcheck nvram-seed` with a valid table, the state SGI's PROM leaves). A Run value starts `OSTYPE.BAT`, which on the first logon runs `os_type.exe var TimeZone EST5EDT /y` (tools/os-type-nt) and on every later logon `os_type.exe var TimeZone`. TimeZone is a row of the PROM's table (offset 0x31d, 8 bytes, chips `software/firmware/ip35/prom-environment.md`) that nothing in the boot reads. The HAL stores it in that row under the table's checksum; the first run sets it, reads it back, restarts, and reads it again at the second logon. The run then ends, and a new QEMU starts on the same Timekeeper file and disk with RAM empty: the stage reads the table ("boot variables read from the PROM's environment", printed when TimeZone is set at start, which only the table can do, since its own page is zeroed) and the logon's batch reads TimeZone back through the HAL again, which only the table can have kept. `bootcheck nvram` then reads the file as a big-endian PROM would: valid checksum, os_type still nt, TimeZone `EST5EDT`. The disk is origin300-setup's and the Run value that starts BENCH.BAT is the bench INF's. The stage here is the bring-up firmware, no PROM runs, so a stock PROM's acceptance of the table is not shown. The screens are origin300-desktop's gates only: no crops are taken."""
+run = "IP35PROM_PAYLOAD=.../ip35prom.payload.bin QEMU=.../qemu-system-mips64 tools/bootcheck/boot origin300-store"
+
+[[marker]]
+re = 'board Origin 300 \(IP35\), CPU R14000, RAM 256 MiB'
+
+[[marker]]
+re = 'Sindows HAL \(IP35\): Bedrock 0x2c1100[0-9a-f]{2}, XBridge 0x2d002049 at widget 14, nasid 0, cpu A, Count [0-9]+ Hz'
+
+[[marker]]
+re = 'Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381'
+
+# the restart brings NT up a second time
+[[marker]]
+re = 'Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381'
+
+# the power cycle: RAM is empty, so the stage's page holds nothing and the boot variables can only come from the PROM's table
+[[marker]]
+re = '== power cycle =='
+
+[[marker]]
+re = 'boot variables read from the PROM.s environment'
+
+[[marker]]
+re = 'Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381'
+
+# what os_type.exe printed, from D:\OSTYPE.LOG: the first logon sets TimeZone, reads it back and restarts; the second logon and the one after the power cycle read it
+[[blob]]
+name = "ostype"
+re = 'var TimeZone set EST5EDT, status 00000000\s+var TimeZone reads back EST5EDT\s+restarting\s+var TimeZone is EST5EDT\s+var TimeZone is EST5EDT\s*$'

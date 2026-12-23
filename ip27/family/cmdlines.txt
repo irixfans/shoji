@@ -5,3 +5,4 @@
 "rundll32 setupapi,InstallHinfSection DefaultInstall 128 .\RAD4\UNATTEND.INF"
 "rundll32 setupapi,InstallHinfSection DefaultInstall 128 .\MGRAS\UNATTEND.INF"
 "rundll32 setupapi,InstallHinfSection DefaultInstall 128 .\KONA\UNATTEND.INF"
+"rundll32 setupapi,InstallHinfSection DefaultInstall 128 .\RAD1\UNATTEND.INF"

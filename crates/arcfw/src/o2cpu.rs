@@ -42,42 +42,33 @@ pub fn count_hz_from_cpu_mhz(mhz: i32) -> Option<u32> {
 
 /// The Count rate the firmware reports through its private vector 12, or `None` when there is no ARC system parameter
 /// block, its private vector is too short or the vector reports no clock. `read` loads the word at an address and
-/// `call` calls the function there.
+/// `call` calls the function there. The block may be in either byte order, which its signature shows.
 pub fn firmware_count_hz(read: impl Fn(u32) -> u32, call: impl Fn(u32) -> i32) -> Option<u32> {
-    if read(SPB) != SPB_SIGNATURE || read(SPB_PRIVATE_LENGTH) < 4 * (CPU_MHZ_ENTRY + 1) {
+    // SGI's PROM and ip32/prom keep the block and its vectors big-endian
+    let swapped = match read(SPB) {
+        SPB_SIGNATURE => false,
+        s if s == SPB_SIGNATURE.swap_bytes() => true,
+        _ => return None,
+    };
+    let word = |a| if swapped { read(a).swap_bytes() } else { read(a) };
+    if word(SPB_PRIVATE_LENGTH) < 4 * (CPU_MHZ_ENTRY + 1) {
         return None;
     }
-    let entry = read(read(SPB_PRIVATE_VECTOR) + 4 * CPU_MHZ_ENTRY);
+    let entry = word(word(SPB_PRIVATE_VECTOR) + 4 * CPU_MHZ_ENTRY);
     if entry == 0 {
         return None;
     }
     count_hz_from_cpu_mhz(call(entry))
 }
 
-/// `firmware_count_hz` over the live SPB the layer or the HAL itself publishes (native word order).
+/// `firmware_count_hz` over the live SPB, the PROM's or the one the layer publishes.
 ///
 /// # Safety
 /// The ARC system parameter block is mapped at its fixed KSEG1 address and, if it has the vector, the function it names
 /// may be called: true from the loader's hand-over until the kernel reuses the firmware's pages.
 pub unsafe fn firmware_count_hz_now() -> Option<u32> {
-    unsafe { live_count_hz(false) }
-}
-
-/// The same over the stock PROM's own block, which it keeps in SGI's big-endian word order (the rebuilt PROM writes
-/// every word of the block and its vectors swapped).
-///
-/// # Safety
-/// As `firmware_count_hz_now`, for the PROM's block.
-pub unsafe fn prom_count_hz_now() -> Option<u32> {
-    unsafe { live_count_hz(true) }
-}
-
-unsafe fn live_count_hz(swapped: bool) -> Option<u32> {
     firmware_count_hz(
-        |a| {
-            let v = unsafe { core::ptr::read_volatile(a as *const u32) };
-            if swapped { v.swap_bytes() } else { v }
-        },
+        |a| unsafe { core::ptr::read_volatile(a as *const u32) },
         |f| unsafe { core::mem::transmute::<usize, extern "C" fn() -> i32>(f as usize)() },
     )
 }
@@ -309,6 +300,14 @@ mod tests {
     fn the_rate_comes_from_private_vector_12_through_the_spb() {
         let read = spb(SPB_SIGNATURE, 0x34, 0x8101_7e1c);
         assert_eq!(firmware_count_hz(&read, |f| if f == 0x8101_7e1c { 195 } else { 0 }), Some(97_500_000));
+    }
+
+    #[test]
+    fn a_big_endian_block_is_read_swapped() {
+        let native = spb(SPB_SIGNATURE, 0x34, 0x8101_7e1c);
+        let read = |a| native(a).swap_bytes();
+        // the vector pointer must be swapped back before the entry is read through it
+        assert_eq!(firmware_count_hz(read, |f| if f == 0x8101_7e1c { 195 } else { 0 }), Some(97_500_000));
     }
 
     #[test]

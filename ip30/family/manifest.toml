@@ -110,6 +110,12 @@ group = "Video"
 identifier = "SGI-MGRAS"
 description = "SGI IMPACT display adapter"
 
+# mgras's OpenGL driver: mgras's unattend.inf copies it from beside itself to system32 and names it under OpenGLDrivers.
+[[file]]
+dest = "$OEM$/MGRAS/MGRASGL.DLL"
+source = "build:mgrasgl.dll"
+installed = ["D:/WINNT/system32/mgrasgl.dll"]
+
 [[driver]]
 name = "odsy"
 class = "display"
@@ -122,6 +128,12 @@ start = 1
 group = "Video"
 identifier = "SGI-ODSY"
 description = "SGI VPro display adapter"
+
+# odsy's OpenGL driver: odsy's unattend.inf copies it from beside itself to system32 and names it under OpenGLDrivers.
+[[file]]
+dest = "$OEM$/ODSY/ODSYGL.DLL"
+source = "build:odsygl.dll"
+installed = ["D:/WINNT/system32/odsygl.dll"]
 
 # Setup matches the firmware's system identifier against [Map.Computer] and installs the kernel the computer id's suffix names: the stage reports SGI-IP30 for one
 # processor and SGI-IP30_mp for more, so the uniprocessor and multiprocessor kernels follow the machine. The storage is the CD's own ql10wnt, which the tree's QL10WNT adapter selects.

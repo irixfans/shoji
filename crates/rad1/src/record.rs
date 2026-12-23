@@ -1,6 +1,6 @@
 //! The buffers a wave-in driver has queued, filled from the input ring as the engine stores frames into it.
 use crate::player::{Done, Format};
-use crate::{Bus, Chip, IN_RING_FRAMES, SLOTS};
+use crate::{Bus, Chip, SLOTS};
 
 /// Frames the read point stays behind a full lap before it counts an overrun and skips ahead.
 const MARGIN: u64 = 32;
@@ -97,7 +97,7 @@ impl Recorder {
             return;
         }
         let hw = chip.frames_recorded();
-        let keep = IN_RING_FRAMES as u64 - MARGIN;
+        let keep = chip.board().in_ring_frames() as u64 - MARGIN;
         if hw - self.consumed > keep {
             // the engine lapped the read point: what it overwrote is gone
             self.overruns += 1;

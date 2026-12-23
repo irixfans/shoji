@@ -1,2 +1,3 @@
 # the family CD's drivers that the Origin 300 does not need: an ISP1040 option card holds its disk and the IOC3's PS/2 ports are its input
-not_installed = ["ql12160", "ioc4kbd"]
+# winnt.sif binds no adapter on this family (its machines carry an IOC3 or a BCM570x), so neither miniport is copied; only Setup's network page offers them
+not_installed = ["ql12160", "ioc4kbd", "ioc3net", "bcm570x"]

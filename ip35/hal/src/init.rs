@@ -29,7 +29,7 @@ const DEV_SWAPS: u32 = (1 << 20) | (1 << 19) | (1 << 13);
 /// writes the head's number there (observed on QEMU's fuel, evidence note 2026-12-10).
 const CONTROL_WIDGET_ID: u32 = 0xf;
 
-/// The DMA swap bits alone, which the IOC3's device keeps: its DMA words are big-endian and only a
+/// The DMA swap bits alone, which every IOC3 keeps: its DMA words are big-endian and only a
 /// word reversal at a little-endian bridge turns them into a byte stream (as ip27/hal does).
 const DEV_DMA_SWAPS: u32 = (1 << 20) | (1 << 19);
 
@@ -86,16 +86,17 @@ pub struct Phase0 {
 }
 
 /// One XBridge head must be in its default system mode (the firmware stage clears `SYS_END`), no
-/// device may swap bytes but the IOC3's, which keeps the DMA swaps, and the direct map must name the Bedrock's crossbar widget. Returns the
+/// device may swap bytes but an IOC3, which keeps the DMA swaps, and the direct map must name the Bedrock's crossbar widget. Returns the
 /// head's identification word.
-fn check_head<B: Backend>(b: &mut B, p: &Platform, widget: u8, ioc3_device: Option<u8>) -> Result<u32, BugCheck> {
+fn check_head<B: Backend>(b: &mut B, p: &Platform, slots: bridge::pci::Slots) -> Result<u32, BugCheck> {
+    let widget = slots.widget;
     let id = bridge::bridge32(b, widget, bridge::ID);
     if bridge::bridge32(b, widget, bridge::CONTROL) & bridge::CONTROL_SYS_END != 0 {
         return Err(BugCheck { code: HAL_BUGCHECK, a: WHY_BRIDGE_BIG_ENDIAN, b: id });
     }
     for slot in 0..bridge::DEVICES {
         let old = bridge::bridge32(b, widget, bridge::device(slot));
-        let want = old & !DEV_SWAPS | if Some(slot) == ioc3_device { DEV_DMA_SWAPS } else { 0 };
+        let want = old & !DEV_SWAPS | if slots.is_ioc3(b, slot) { DEV_DMA_SWAPS } else { 0 };
         if want != old {
             bridge::set_bridge32(b, widget, bridge::device(slot), want);
         }
@@ -186,8 +187,8 @@ pub fn phase0<B: Backend, K: Kernel>(b: &mut B, k: &mut K, p: &Platform) -> Resu
         // head 0 of the first PIC is NT's bus 0
         (id, windows, io_windows, uart, uart.map(|_| console::Pci { bus: 0, bar0 }))
     } else {
-        let id = check_head(b, p, p.bridge_widget, None)?;
-        check_head(b, p, p.io_widget, Some(p.ioc3_device))?;
+        let id = check_head(b, p, p.slots())?;
+        check_head(b, p, p.io_slots())?;
         let windows = Windows::from_bridge(b, p.bridge_widget);
         let mut io_windows = Windows::from_bridge(b, p.io_widget);
         let bar0 = bridge::cfg32(b, p.io_widget, p.ioc3_device, 0x10) & !0xf;
@@ -501,6 +502,20 @@ mod tests {
         assert_eq!(r.regs[&ioc3], (0x1800_1007 | DEV_DMA_SWAPS) as u64);
         assert_eq!(r.regs[&(F + 0x200 + 8 * 3)], 0x1800_1006, "another device on the IOC3 head loses its swaps");
         assert_eq!(r.regs[&(E + 0x200 + 8 * 4)], 0x1800_1008, "head E has no IOC3");
+    }
+
+    #[test]
+    fn an_ioc3_card_gets_the_dma_swaps_too() {
+        let mut r = machine();
+        // head E: an IOC3 card in device 2, another card in device 3
+        r.regs.insert(E + 0x2_0000 + 2 * 0x1000, 0x0003_10a9);
+        r.regs.insert(E + 0x2_0000 + 3 * 0x1000, 0x1216_1077);
+        r.regs.insert(E + 0x200 + 8 * 2, 0x1800_1005);
+        r.regs.insert(E + 0x200 + 8 * 3, (0x1800_1006 | DEV_SWAPS) as u64);
+        let p = Platform { pci_present: 0b1100, ..Platform::ORIGIN300 };
+        phase0(&mut r, &mut Kern { major: 1, ..Default::default() }, &p).ok().unwrap();
+        assert_eq!(r.regs[&(E + 0x200 + 8 * 2)], (0x1800_1005 | DEV_DMA_SWAPS) as u64);
+        assert_eq!(r.regs[&(E + 0x200 + 8 * 3)], 0x1800_1006);
     }
 
     #[test]

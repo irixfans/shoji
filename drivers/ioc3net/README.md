@@ -10,7 +10,7 @@ Build and check the image (kits unpacked in `$W/kits` by `tools/toolchain/extrac
 NT_KITS=/path/to/mirror tools/toolchain/ctr $W sh /src/drivers/ioc3net/build.sh
 ```
 
-Design: the IOC3 is found by scanning the Bridge's slots through `HalGetBusData`; memory decoding and bus mastering
+Design: the IOC3 is the first one `HalGetBusData` shows on the bus the adapter's `BusNumber` names (the bus NDIS maps the registers and connects the interrupt on; absent is 0), so a card's IOC3 on another bus, such as a Cad Duo in the Origin 300's head E, is left alone. The Origin 200, Origin 2000 and Octane have it on bus 0; the Origin 300 and the Fuel on bus 1, which the IP35 CD's adapter script and the IP35 answer sets write; memory decoding and bus mastering
 are turned on, BAR0 is mapped with `NdisMMapIoSpace` (the HAL returns a pointer, address space 1) and INTA is
 registered at the bus level the IOC3's Interrupt Line byte carries (the IP35 HAL writes the Bridge pin plus one of the Ethernet INTA there: input 4, level 5, on the IO-8 and the Fuel; the SuperIO line `ioc3ser` and `ioc3kbd` share is input 0, level 1), or the device number plus one when it carries none (the IP27 boards). `NdisMAllocateMapRegisters`
 is called once for no reason but to make NDIS create the DMA adapter that `NdisMAllocateSharedMemory` needs; the
@@ -18,7 +18,7 @@ rings and buffers are one 352 KiB common buffer aligned to 16 KiB. Send copies i
 once; receive indicates from the ring buffer with the whole frame as lookahead. The interrupt handler latches and
 acknowledges the cause; the work is in `MiniportHandleInterrupt`. The hang check polls the PHY for the duplex.
 
-Needs: the HAL sets the IOC3 slot's DMA swap bits (see `ip27/hal/src/init.rs`), the adapter's registry key has
+Needs: the HAL sets the DMA swap bits of the IOC3's slot, onboard or card, found by its PCI ID (`crates/bridge` `is_ioc3`), the adapter's registry key has
 `BusType` 5 (`NdisMMapIoSpace` failed without a bus type in the key; the Jazz adapter's 0 was not tried) and a
 `NetworkAddress` value is optional. The station address is the first that applies of: the `NetworkAddress` value (the
 user's override, refused if malformed rather than replaced), the PROM's `eaddr` through `HalGetEnvironmentVariable`, the

@@ -15,6 +15,10 @@ net for a lost interrupt. No chip names a source yet, so every driver is still p
 through the translator in [`crates/ps2`](../../crates/ps2), E0 and E1 prefixes included, because the 8042 that did this in
 hardware is absent. Mouse input is three-byte packets, or four with a wheel. At start it resets both devices and prints the replies.
 
+Events the class driver's service callback does not take, because its buffer is full, stay queued in order and are offered
+again, ahead of new ones, on the next pass. Each port holds 100, the queue length it reports; an event that arrives while
+its queue is full is dropped. A port that is disabled or not connected drops what it has. Mouse ports share the path.
+
 `IOCTL_KEYBOARD_SET_INDICATORS` and `SET_TYPEMATIC` store what the class driver set (typematic outside the 2 to 30 repeats per
 second and 250 to 1000 ms the port reports is refused), the queries return it, and a chip that drives them reads
 `ps2port::indicators()` and `ps2port::typematic()` from its events pass; `usbohci` does. A PS/2 chip with `HOST_COMMANDS` set
@@ -38,7 +42,7 @@ the timer and deferred routine stop first, then `wait_idle` (work the chip queue
 the interrupt is disconnected, `release` frees what `map` took, and the device-map values, shutdown notification and port
 devices go. Only `usbohci` sets it.
 
-Test: `tools/build -w WORK host-tests` runs the name allocation and device-map tests here and each driver crate's service-name test.
+Test: `tools/build -w WORK host-tests` runs the name allocation, device-map and event queue tests here and each driver crate's service-name test.
 
 Sources: the NT 4.0 keyboard and mouse port IOCTLs, which the stock `i8042prt.sys` also implements (the offsets were probed
 from the DDK headers); the set 2 to set 1 table in the `ps2` crate, which replaces the 8042's translation.

@@ -79,6 +79,14 @@ class Append(unittest.TestCase):
         self.assertEqual(len(seg), 0x40 + 8 + 4)
 
 
+class Size(unittest.TestCase):
+    def test_an_image_too_big_for_the_part_still_has_a_size(self):
+        segs = [segment(b"a", bytes(0x100)), segment(b"b", bytes(0x80000))]
+        self.assertEqual(pack.flash_used(segs), 0x80200 + 0x200)
+        with self.assertRaisesRegex(pack.PackError, "flash is"):
+            pack.build_flash(segs)
+
+
 class Env(unittest.TestCase):
     HEADER = struct.pack(">8x4sIBBBx4x", b"SHDR", 0x3F0, 3, 4, 0) + b"env".ljust(0x20, b"\0") + b"v1.0".ljust(8, b"\0") + bytes(4)
 

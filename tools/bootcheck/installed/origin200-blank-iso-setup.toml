@@ -1,3 +1,42 @@
-# What an attended install from the SGI CD leaves. The wizard was told not to connect to a network, so no Ethernet adapter is installed: its
-# driver (ioc3net) belongs to the unattended install's $OEM$ tree.
-not_installed = ["ioc3net"]
+# What an attended install from the SGI CD leaves: every driver the Origin 200 family has. The OpenGL drivers of its boards, the IOC3 Ethernet adapter bound by Setup's network page and the audio driver, beside the files the built manifest hashes.
+[[value]]
+hive = "software"
+key = "\\Microsoft\\Windows NT\\CurrentVersion\\OpenGLDrivers"
+name = "mgras"
+expect = "mgrasgl"
+
+[[value]]
+hive = "software"
+key = "\\Microsoft\\Windows NT\\CurrentVersion\\OpenGLDrivers"
+name = "kona"
+expect = "konagl"
+
+[[service]]
+name = "ioc3net"
+start = 2
+type = 1
+group = "NDIS"
+
+[[service]]
+name = "ioc3net1"
+start = 3
+type = 4
+
+[[value]]
+hive = "software"
+key = "\\Microsoft\\Windows NT\\CurrentVersion\\NetworkCards\\1"
+name = "ProductName"
+expect = "ioc3net"
+
+# the family's audio driver, installed whether or not the board is fitted
+[[service]]
+name = "rad1"
+start = 1
+type = 1
+group = "Base"
+
+[[value]]
+hive = "software"
+key = "\\Microsoft\\Windows NT\\CurrentVersion\\Drivers32"
+name = "wave"
+expect = "rad1.dll"

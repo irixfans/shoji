@@ -39,8 +39,8 @@ tools/build -w DIR ia64-sintwo                # DIR/out/ia64-sintwo/sintwo.efi a
 NT_KITS=<mirror> tools/build -w DIR ia64-drv  # DIR/out/ia64-drv/hello.sys (kit wdk71ia64)
 ```
 
-To run an EFI image, boot its disk (a copy: the run writes to it) at SGI's EFI shell from an
-Launcher checkout: `tools/launcher run linux --machine altix350 --cpus 1 --disk hello.img
+To run an EFI image, boot its disk (a copy: the run writes to it) at SGI's EFI shell with the
+run tool: `$SHOJI_RUN_TOOL run linux --machine altix350 --cpus 1 --disk hello.img
 --boot-command 'fs0:' --boot-command 'hello.efi'`; `tables.img` and `abi.img` run the same way with `tables.efi` and `abi.efi`.
 
 [`rsp.py`](rsp.py) reads a running guest's registers and memory through QEMU's gdb stub (the run's

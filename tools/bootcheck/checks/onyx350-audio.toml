@@ -45,7 +45,7 @@ re = 'PIC head 1 device 2: 1013:00b8 class 030000'
 re = 'scsi\(0\) target 2: .* 4 MiB, 512-byte blocks'
 
 [[marker]]
-re = "class 0 type 0 key 0 flags 0x0 cfg 116 id 'SGI-IP35'"
+re = "class 0 type 0 key 0 flags 0x0 cfg 116 id 'SGI-IP35_mp'"
 
 [[marker]]
 re = "class 3 type 12 key 0 flags 0x0 cfg 0 id 'IOC4'"

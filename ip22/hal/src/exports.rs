@@ -6,10 +6,10 @@ use crate::fault::{self, Outcome, Probe};
 use crate::init::{self, Kernel, HAL_BUGCHECK};
 use crate::nt::*;
 use crate::isr::{self, Stats};
-use crate::{banner, bootvars, bus, cacheerr, clock, dma, express, irq, nodes, ostype, reset};
+use crate::{banner, bootvars, bus, cacheerr, clock, dma, express, impact, irq, nodes, ostype, reset};
 use ioc2::ioc::Board;
 use hal_display::takeback::Raised;
-use hal_display::{font, loader, Console};
+use hal_display::{font, loader, Console, Head};
 use core::arch::global_asm;
 use core::ffi::c_void;
 use core::panic::PanicInfo;
@@ -364,11 +364,13 @@ unsafe fn boot_vars_page(block: u32) -> Option<(u32, u32)> {
 
 type NewportHead = newport::display::Display<ip22hw::window::Rex3Window<Mmio>>;
 type ExpressHead = gr2::text::TextHead<'static, express::ExpressBus<Mmio>>;
+type ImpactHead = mgras::gio::GioHead<impact::ImpactBus<Mmio>>;
 
 /// The text console on whichever display board the loader's tree describes.
 enum Screen {
     Newport(Console<'static, NewportHead>),
     Express(Console<'static, ExpressHead>),
+    Impact(Console<'static, ImpactHead>),
 }
 
 impl Screen {
@@ -376,6 +378,7 @@ impl Screen {
         match self {
             Screen::Newport(c) => c.write(s),
             Screen::Express(c) => c.write(s),
+            Screen::Impact(c) => c.write(s),
         }
     }
 
@@ -383,6 +386,7 @@ impl Screen {
         match self {
             Screen::Newport(c) => c.size(),
             Screen::Express(c) => c.size(),
+            Screen::Impact(c) => c.size(),
         }
     }
 
@@ -390,6 +394,7 @@ impl Screen {
         match self {
             Screen::Newport(c) => c.cursor(),
             Screen::Express(c) => c.cursor(),
+            Screen::Impact(c) => c.cursor(),
         }
     }
 
@@ -397,6 +402,7 @@ impl Screen {
         match self {
             Screen::Newport(c) => c.set_cursor(col, row),
             Screen::Express(c) => c.set_cursor(col, row),
+            Screen::Impact(c) => c.set_cursor(col, row),
         }
     }
 
@@ -404,11 +410,16 @@ impl Screen {
         match self {
             Screen::Newport(c) => c.reclaim(),
             Screen::Express(c) => c.reclaim(),
+            // the driver may have stopped inside a command, so the board starts again first
+            Screen::Impact(c) => {
+                c.head().driver_ran();
+                c.reclaim()
+            }
         }
     }
 }
 
-/// Text on Newport or Express, whichever display controller node the loader's tree has, with the loader's font.
+/// Text on Newport, Express or IMPACT, whichever display controller node the loader's tree has, with the loader's font.
 unsafe fn open_console(block: u32, board: Board, count_hz: u32) -> Option<Screen> {
     let mem = |a: u32| *(a as *const u8);
     let mut cfg = [0u8; 128];
@@ -425,6 +436,11 @@ unsafe fn open_console(block: u32, board: Board, count_hz: u32) -> Option<Screen
         let head = newport::display::Display::new(ip22hw::window::Rex3Window(Mmio), d.width, d.height);
         return Console::new(head, font, &mut *(&raw mut CELLS)).ok().map(Screen::Newport);
     }
+    if let Some(n) = loader::display_node_named(&mem, block, mgras::display::IDENTIFIER.as_bytes(), &mut *(&raw mut IMPACT_NODE)) {
+        let font = font::Font::parse(bytes, &mut *(&raw mut GLYPHS))?;
+        let node: &'static [u8; 1024] = &*(&raw const IMPACT_NODE);
+        return open_impact(&node[..n], font, board, count_hz).map(Screen::Impact);
+    }
     let n = loader::display_node_named(&mem, block, gr2::display::IDENTIFIER.as_bytes(), &mut cfg)?;
     let Some((screen, files)) = gr2::display::Config::parse_files_list(&cfg[..n]) else {
         express::say(&mut Mmio, format_args!("Express display node has no block with the files"));
@@ -435,6 +451,33 @@ unsafe fn open_console(block: u32, board: Board, count_hz: u32) -> Option<Screen
         return None;
     };
     open_express(screen, files, font, board, count_hz).map(Screen::Express)
+}
+
+/// The IMPACT display node's data, which holds the board's timing tables.
+static mut IMPACT_NODE: [u8; 1024] = [0; 1024];
+
+/// The IMPACT text head: the board started from the timing tables the stage put in the node. Any refusal leaves the screen dark
+/// and serial channel B as the only output.
+unsafe fn open_impact(node: &'static [u8], font: font::Font<'static>, board: Board, count_hz: u32) -> Option<Console<'static, ImpactHead>> {
+    let screen = mgras::display::Config::parse_list(node).filter(|c| board == Board::Indigo2 && u64::from(c.base) == express::GRAPHICS_SLOT);
+    let timing = mgras::display::Config::timing_in_list(node).and_then(mgras::gio::Timing::new);
+    let (Some(screen), Some(timing)) = (screen, timing) else {
+        express::say(&mut Mmio, format_args!("IMPACT board refused: the display node has no usable board and timing tables"));
+        return None;
+    };
+    let bus = impact::ImpactBus::new(Mmio, count_hz);
+    (*(&raw mut PROBE)).begin();
+    let head = mgras::gio::GioHead::new(bus, u64::from(screen.base), screen.lane, timing, screen.width, screen.height);
+    if (*(&raw mut PROBE)).end() {
+        express::say(&mut Mmio, format_args!("IMPACT board refused: bus error"));
+        return None;
+    }
+    let head = head.map_err(|e| express::say(&mut Mmio, format_args!("IMPACT board refused: {e:?}"))).ok()?;
+    let console = Console::new(head, font, &mut *(&raw mut CELLS)).ok();
+    if console.is_none() {
+        express::say(&mut Mmio, format_args!("IMPACT text start failed: FIFO stopped"));
+    }
+    console
 }
 
 /// The staged file at `f` through KSEG1, or none when the stage staged nothing or described memory that is not RAM.

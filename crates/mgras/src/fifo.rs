@@ -13,6 +13,8 @@ pub const FLOW_HIGH: u32 = 0x47;
 pub const BURST: u32 = 16;
 /// Reads before a wait gives up, and the stall between them; not measured. About 10 ms.
 pub const WAIT: Wait = Wait { polls: 1000, stall_us: 10 };
+/// A GIO board's waits have no deadline, as the PROM's have none (gr4 `indigo2-raster-cold-start.md`).
+const NO_DEADLINE: Wait = Wait { polls: u32::MAX, stall_us: 10 };
 
 /// Free FIFO entries from the level in the low byte of the FIFO status word.
 pub struct LevelFlow {
@@ -23,7 +25,7 @@ pub struct LevelFlow {
 
 impl Flow for LevelFlow {
     fn free<B: Io>(&mut self, b: &mut B) -> u32 {
-        self.layout.fifo_high.saturating_sub(self.lane.read32(b, self.status) & self.layout.fifo_level_mask)
+        self.layout.fifo_high.saturating_sub(self.lane.read32(b, self.status) & self.layout.fifo_level_mask) / self.layout.packet_words
     }
 }
 
@@ -56,7 +58,8 @@ impl Fifo {
     }
 
     pub const fn for_host(host: Host, base: u64, lane: Lane) -> Fifo {
-        Fifo { base, lane, wait: WAIT, burst: BURST, sync: SyncPolicy::PerBurst, host }
+        let wait = if matches!(host, Host::Gio) { NO_DEADLINE } else { WAIT };
+        Fifo { base, lane, wait, burst: BURST, sync: SyncPolicy::PerBurst, host }
     }
 
     pub const fn layout(&self) -> Layout {
@@ -77,7 +80,7 @@ impl Fifo {
         while at < cmd.len() {
             let room = (self.poll(b, acct)? as usize).min(self.burst.max(1) as usize).min(cmd.len() - at);
             for &p in &cmd[at..at + room] {
-                self.lane.write64(b, port, p);
+                self.store(b, port, p);
                 // counted after the store, so a cut before it leaves the accounting exact
                 acct.sent += 1;
                 if at == 0 {
@@ -96,6 +99,18 @@ impl Fifo {
             acct.burst_open = 0;
         }
         Ok(())
+    }
+
+    /// One packet: a doubleword to an XIO board; to a GIO one the header and the payload as two words, as its PROM sends them, so
+    /// neither the half the board decodes nor the memory controller's treatment of a doubleword matters.
+    fn store<B: Io>(&self, b: &mut B, port: u64, p: u64) {
+        match self.host {
+            Host::Xio => self.lane.write64(b, port, p),
+            Host::Gio => {
+                self.lane.write32(b, port, (p >> 32) as u32);
+                self.lane.write32(b, port + 4, p as u32);
+            }
+        }
     }
 
     pub(crate) fn poll<B: Io + Stall>(&self, b: &mut B, acct: &mut Accounting) -> Result<u32, Error> {

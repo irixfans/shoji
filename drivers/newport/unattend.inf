@@ -1,15 +1,16 @@
 ; Registers the SGI Newport display adapter for a family CD, run from cmdlines.txt (rundll32 setupapi,InstallHinfSection DefaultInstall 128 .\NEWPORT\UNATTEND.INF).
-; It copies newport.sys and newport.dll from beside it, so the board is on the disk whichever display text mode chose; where the board is absent the miniport's start fails quietly (ErrorControl 0).
+; It copies newport.sys and newport.dll and its OpenGL driver from beside it, so the board is on the disk whichever display text mode chose; where the board is absent the miniport's start fails quietly (ErrorControl 0).
 [Version]
 Signature = "$Windows NT$"
 
 [DefaultInstall]
-CopyFiles = Newport.Drv, Newport.Dll
-AddReg = Newport.Service, Newport.Device
+CopyFiles = Newport.Drv, Newport.Dll, Newport.Icd
+AddReg = Newport.Service, Newport.Device, Newport.OpenGL
 
 [DestinationDirs]
 Newport.Drv = 12
 Newport.Dll = 11
+Newport.Icd = 11
 
 [Newport.Drv]
 newport.sys
@@ -17,12 +18,16 @@ newport.sys
 [Newport.Dll]
 newport.dll
 
+[Newport.Icd]
+newptgl.dll
+
 [SourceDisksNames]
 1 = "SGI Windows NT Drivers",,0
 
 [SourceDisksFiles]
 newport.sys = 1
 newport.dll = 1
+newptgl.dll = 1
 
 ; Type 1 kernel driver, Start 1 system, ErrorControl 0 ignore, group Video, as the display INF's service is.
 [Newport.Service]
@@ -37,3 +42,7 @@ HKLM,"SYSTEM\CurrentControlSet\Services\newport","ImagePath",0x00020000,"System3
 [Newport.Device]
 HKLM,"SYSTEM\CurrentControlSet\Services\newport\Device0","InstalledDisplayDrivers",0x00010000,"newport"
 HKLM,"SYSTEM\CurrentControlSet\Services\newport\Device0","VgaCompatible",0x00010001,0
+
+; opengl32 loads the ICD named for the display driver: newport = newptgl
+[Newport.OpenGL]
+HKLM,"SOFTWARE\Microsoft\Windows NT\CurrentVersion\OpenGLDrivers","newport",0,"newptgl"

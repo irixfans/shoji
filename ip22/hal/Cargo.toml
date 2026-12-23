@@ -22,6 +22,7 @@ ioc2 = { path = "../../crates/ioc2" }
 z85c30 = { path = "../../crates/z85c30" }
 mc = { path = "../../crates/mc" }
 gr2 = { path = "../../crates/gr2" }
+mgras = { path = "../../crates/mgras" }
 cmd-core = { path = "../../crates/cmd-core" }
 mips-cpu = { path = "../../crates/mips-cpu" }
 mmio = { path = "../../crates/mmio", default-features = false }

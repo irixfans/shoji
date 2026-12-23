@@ -35,6 +35,9 @@ pub const VC3_CURSOR_OFF: u32 = (VC3_REG_CURS_CONTROL << 24) | (0x0001 << 8);
 /// reading of what the X server writes (inferred); the PROM leaves it set on a board it started.
 pub const VC3_DISPLAY_ON: u32 = (VC3_REG_DISPLAY_CONTROL << 24) | (0x0004 << 8);
 
+/// The PROM's display control word for the 1280 x 1024 record, which a GIO board keeps.
+const VC3_DISPLAY_ON_GIO: u32 = (VC3_REG_DISPLAY_CONTROL << 24) | (0x001e << 8);
+
 /// The HQ4 context-selection transaction (established as what the IRIX kernel does, gr4 `hq4-host-interface`): the model does
 /// not draw until a context is selected, and a real board's need for one at power-on is unknown. A new image is all zero with
 /// word 0 set to -1 (no geometry-engine slot) and the two flag bits `0xc0000000` in word 1; the 63 words are the whole image.
@@ -76,9 +79,7 @@ pub const MAIN_MODE_RGB: u32 = 0x0000_07a4;
 /// Why the set-up did not run.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StartError {
-    /// Nothing was written: the board is on a GIO slot, or its raster engine count is none the set-up handles (one or two). The GIO
-    /// start-up is refused because its HQ3 endian bits, packet framing and board revision source are unknown (gr4), though the values
-    /// the kernel writes are not: hq_config 0x7e8c with the engine count, gio_config 0x765b900f.
+    /// Nothing was written: the board's raster engine count is none the set-up handles (one or two).
     Unsupported,
     /// The FIFO writer or a wait gave up; the board is marked dead where the accounting says so.
     Board(Error),
@@ -95,29 +96,39 @@ impl From<Error> for StartError {
 /// and the pixel processors are told the count. `re_count` is the board's, from [`crate::Variant`]. The packets go through the bounded FIFO
 /// writer, so a board that stops draining ends the call with its error and the board marked dead.
 pub fn start_desktop<B: Io + Stall>(b: &mut B, fifo: &Fifo, acct: &mut Accounting, re_count: u32) -> Result<(), StartError> {
-    if fifo.host != Host::Xio || !matches!(re_count, 1 | 2) {
+    if !matches!(re_count, 1 | 2) {
         return Err(StartError::Unsupported);
     }
-    let (base, lane) = (fifo.base, fifo.lane);
-    for (off, v) in FIFO_THRESHOLDS {
-        lane.write32(b, base + off as u64, v);
+    let (base, lane, l) = (fifo.base, fifo.lane, fifo.layout());
+    // A GIO board was started by the HAL's head ([`crate::gio::bring_up`]), which left the FIFO marks, and its PROM never selects a context.
+    let xio = fifo.host == Host::Xio;
+    if xio {
+        for (off, v) in FIFO_THRESHOLDS {
+            lane.write32(b, base + off as u64, v);
+        }
     }
-    lane.write32(b, base + VC3_INDEX_DATA_OFFSET as u64, VC3_CURSOR_OFF);
+    let vc3 = base + l.dcb(VC3_INDEX_DATA_OFFSET) as u64;
+    lane.write32(b, vc3, VC3_CURSOR_OFF);
     b.sync();
-    select_default_context(b, fifo)?;
+    if xio {
+        select_default_context(b, fifo)?;
+    }
     if re_count == 2 {
         lane.write32(b, base + RSS_RE_SELECT_PIO_ADDR as u64, SELECT_BOTH_ENGINES);
         b.sync();
     }
     let packets: [u64; 8] = core::array::from_fn(|i| packet(RASTER_STATE[i].0, RASTER_STATE[i].1, false));
     fifo.send(b, acct, &packets)?;
-    byte(b, lane, base + PP1_SELECT_ADDR as u64, 0x01);
-    byte(b, lane, base + XMAP_INDEX_ADDR as u64, 0x00);
-    if re_count == 2 {
-        lane.write32(b, base + XMAP_CONFIG_ADDR as u64, pp1_config::re_count_less_one::set(XMAP_CONFIG, re_count - 1));
+    // a byte of a GIO board sits at the other end of its word from a little-endian processor
+    let narrow = if xio { 0 } else { 3 };
+    byte(b, lane, (base + l.dcb(PP1_SELECT_ADDR) as u64) ^ narrow, 0x01);
+    byte(b, lane, (base + l.dcb(XMAP_INDEX_ADDR) as u64) ^ narrow, 0x00);
+    // the GIO bring-up wrote its own configuration word with the count in it
+    if re_count == 2 && xio {
+        lane.write32(b, base + l.dcb(XMAP_CONFIG_ADDR) as u64, pp1_config::re_count_less_one::set(XMAP_CONFIG, re_count - 1));
     }
-    lane.write32(b, base + WINDOW_MODE_MAIN_ADDR as u64, MAIN_MODE_RGB);
-    lane.write32(b, base + VC3_INDEX_DATA_OFFSET as u64, VC3_DISPLAY_ON);
+    lane.write32(b, base + l.dcb(WINDOW_MODE_MAIN_ADDR) as u64, MAIN_MODE_RGB);
+    lane.write32(b, vc3, if xio { VC3_DISPLAY_ON } else { VC3_DISPLAY_ON_GIO });
     b.sync();
     Ok(())
 }

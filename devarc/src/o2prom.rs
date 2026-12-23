@@ -124,7 +124,7 @@ fn crime_reg(addr: u32) -> u64 {
 
 /// The Count rate the PROM measured, from its private vector 12; read before `fw::install` replaces the vector.
 fn prom_count_hz() -> Option<u32> {
-    unsafe { o2cpu::prom_count_hz_now() }
+    unsafe { o2cpu::firmware_count_hz_now() }
 }
 
 impl Platform for O2Prom {

@@ -72,7 +72,10 @@ pub fn probe_lane<B: Io>(b: &mut B, base: u64) -> Result<(Lane, Identity), Probe
 
 pub fn probe_lane_on<B: Io>(b: &mut B, host: Host, base: u64) -> Result<(Lane, Identity), ProbeError> {
     let mut found = None;
-    for lane in CANDIDATES {
+    // a GIO board's ID is one word at +0 and no shipped code reads +4, so there is nothing to tell rules apart with: a little-endian
+    // memory controller keeps a word at its own address
+    let candidates: &[Lane] = if host == Host::Gio { &[Lane::Through] } else { &CANDIDATES };
+    for &lane in candidates {
         let id = read_identity_on(b, host, lane, base);
         if id.is_impact() {
             if found.is_some() {

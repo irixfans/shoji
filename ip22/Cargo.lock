@@ -144,6 +144,7 @@ dependencies = [
  "ioc2",
  "ip22hw",
  "mc",
+ "mgras",
  "mips-cpu",
  "mmio",
  "newport",
@@ -231,6 +232,23 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cf8baf1c55e62ffcace7a9f06f4bd9cd3f0c4beb022d3b367256b91b87513d98"
 
 [[package]]
+name = "mgras"
+version = "0.0.0"
+dependencies = [
+ "cmd-core",
+ "file-core",
+ "gdi-core",
+ "hal-display",
+ "mgras-defs",
+ "mmio",
+ "shadow-refresh",
+]
+
+[[package]]
+name = "mgras-defs"
+version = "0.0.0"
+
+[[package]]
 name = "minimal-lexical"
 version = "0.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -246,6 +264,10 @@ version = "0.0.0"
 dependencies = [
  "mips-cpu",
 ]
+
+[[package]]
+name = "ndis-eth"
+version = "0.0.0"
 
 [[package]]
 name = "newport"
@@ -335,6 +357,22 @@ name = "rustc-hash"
 version = "2.1.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6b1e7f9a428571be2dc5bc0505c13fb6bf936822b894ec87abf8a08a4e51742d"
+
+[[package]]
+name = "seeq8003"
+version = "0.0.0"
+dependencies = [
+ "hpc3",
+ "mmio",
+ "ndis-eth",
+]
+
+[[package]]
+name = "shadow-refresh"
+version = "0.0.0"
+dependencies = [
+ "gdi-core",
+]
 
 [[package]]
 name = "shlex"

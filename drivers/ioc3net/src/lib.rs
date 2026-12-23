@@ -298,9 +298,29 @@ unsafe fn station_address(cfg: nd::NDIS_HANDLE, regs: *mut u8) -> Result<(Mac, S
     r
 }
 
-/// The IOC3 on any PCI bus: its bus, slot, BAR0 and command register.
-unsafe fn find_ioc3() -> Option<ioc3_eth::scan::Found> {
-    ioc3_eth::scan::find_on_buses(ioc3::ps2::VENDOR, ioc3::ps2::DEVICE_ID, |bus, slot, cfg| {
+/// The registry's `BusNumber`, which NDIS maps registers and connects the interrupt on; absent is bus 0, as NDIS takes it.
+unsafe fn bus_number(cfg: nd::NDIS_HANDLE) -> u32 {
+    let mut st: nd::NDIS_STATUS = OK;
+    let mut h: nd::NDIS_HANDLE = ptr::null_mut();
+    nd::NdisOpenConfiguration(&mut st, &mut h, cfg);
+    if st != OK {
+        return 0;
+    }
+    static mut NAME16: [u16; 9] = [66, 117, 115, 78, 117, 109, 98, 101, 114]; // "BusNumber"
+    let mut key: nd::NDIS_STRING = core::mem::zeroed();
+    key.Length = 18;
+    key.MaximumLength = 18;
+    key.Buffer = addr_of_mut!(NAME16).cast();
+    let mut value: *mut nd::NDIS_CONFIGURATION_PARAMETER = ptr::null_mut();
+    nd::NdisReadConfiguration(&mut st, &mut value, h, &mut key, nd::_NDIS_PARAMETER_TYPE_NdisParameterInteger);
+    let bus = if st == OK { (*value).ParameterData.IntegerData } else { 0 };
+    nd::NdisCloseConfiguration(h);
+    bus
+}
+
+/// The IOC3 on the adapter's PCI bus: its slot, BAR0 and command register.
+unsafe fn find_ioc3(bus: u32) -> Option<ioc3_eth::scan::Found> {
+    ioc3_eth::scan::find_on_bus(bus, ioc3::ps2::VENDOR, ioc3::ps2::DEVICE_ID, |bus, slot, cfg| {
         HalGetBusData(PCI_CONFIGURATION, bus, slot, cfg.as_mut_ptr().cast(), 0x40) as usize
     })
 }
@@ -336,7 +356,7 @@ unsafe extern "C" fn mp_initialize(
     let ctx = addr_of_mut!(ADAPTER) as nd::NDIS_HANDLE;
     nd::NdisMSetAttributes(handle, ctx, 1, nd::_NDIS_INTERFACE_TYPE_NdisInterfacePci);
 
-    let Some(found) = find_ioc3() else {
+    let Some(found) = find_ioc3(bus_number(cfg)) else {
         dbg(NAME, "no IOC3");
         return status(nd::K_NDIS_STATUS_ADAPTER_NOT_FOUND);
     };

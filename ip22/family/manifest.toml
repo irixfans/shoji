@@ -56,6 +56,12 @@ group = "Video"
 identifier = "SGI-NEWPORT"
 description = "SGI Newport display"
 
+# newport's OpenGL driver: newport's unattend.inf copies it from beside itself to system32 and names it under OpenGLDrivers.
+[[file]]
+dest = "$OEM$/NEWPORT/NEWPTGL.DLL"
+source = "build:newptgl.dll"
+installed = ["D:/WINNT/system32/newptgl.dll"]
+
 [[driver]]
 name = "gr2"
 class = "display"
@@ -68,6 +74,12 @@ start = 1
 group = "Video"
 identifier = "SGI-GR2"
 description = "SGI Express display"
+
+# gr2's OpenGL driver: gr2's unattend.inf copies it from beside itself to system32 and names it under OpenGLDrivers.
+[[file]]
+dest = "$OEM$/GR2/GR2GL.DLL"
+source = "build:gr2gl.dll"
+installed = ["D:/WINNT/system32/gr2gl.dll"]
 
 [[driver]]
 name = "mgras"
@@ -82,19 +94,15 @@ group = "Video"
 identifier = "SGI-MGRAS"
 description = "SGI IMPACT display"
 
-# The OpenGL driver is not a service: the display driver's name is looked up in OpenGLDrivers (inf/newptgl.inf).
+# mgras's OpenGL driver: mgras's unattend.inf copies it from beside itself to system32 and names it under OpenGLDrivers.
 [[file]]
-dest = "$OEM$/$$/SYSTEM32/NEWPTGL.DLL"
-source = "build:newptgl.dll"
-installed = ["D:/WINNT/system32/newptgl.dll"]
+dest = "$OEM$/MGRAS/MGRASGL.DLL"
+source = "build:mgrasgl.dll"
+installed = ["D:/WINNT/system32/mgrasgl.dll"]
 
 [[file]]
 dest = "$OEM$/CMDLINES.TXT"
 source = "cmdlines.txt"
-
-[[file]]
-dest = "$OEM$/NEWPTGL.INF"
-source = "inf/newptgl.inf"
 
 # The IOC's keyboard port is an 8042 interface that Microsoft's i8042prt serves, so the loader maps our identifiers onto its own
 # entries and nothing of ours is installed (tools/ntsetup/mkoem: `stock`).
@@ -117,7 +125,19 @@ dest = "$OEM$/SCCSER/SCCSER.SYS"
 source = "build:sccser.sys"
 installed = ["D:/WINNT/system32/drivers/sccser.sys"]
 
-# The Seeq 8003 on the HPC3, bound by [Network] in winnt.sif from $OEM$\NET.
+# The Seeq 8003 on the HPC3. An unattended CD binds it by [Network] in winnt.sif from $OEM$\NET; the class "net" driver below puts it on the CD the way Microsoft's own adapters
+# are (\MIPS\OEMNADSQ.INF and the miniport, listed in TXTSETUP.SIF), so GUI-mode Setup's network page finds it.
+[[driver]]
+name = "seeq8003"
+class = "net"
+sys = "build:seeq8003.sys"
+inf = "oemnadsq.inf"
+cdinf = "drv:seeq8003/oemsetup.inf"
+routes = ["text"]
+type = 1
+start = 2
+group = "NDIS"
+
 [[file]]
 dest = "$OEM$/NET/SEEQ8003/OEMSETUP.INF"
 source = "drv:seeq8003/oemsetup.inf"
@@ -125,7 +145,6 @@ source = "drv:seeq8003/oemsetup.inf"
 [[file]]
 dest = "$OEM$/NET/SEEQ8003/SEEQ8003.SYS"
 source = "build:seeq8003.sys"
-installed = ["D:/WINNT/system32/drivers/seeq8003.sys"]
 
 # Keeps the first-logon Welcome box away: Explorer starts the Run values (bench, facts) only after it closes.
 [[file]]
@@ -151,3 +170,18 @@ name = "wdhpc3"
 sys = "build:wd33c93.sys"
 identifier = "WD33C93"
 description = "SGI WD33C93A SCSI Controller"
+
+# The HAL2 audio chip every Indy and Indigo2 has: unattend.inf copies the two files beside it and writes the service and the Drivers32 values the Multimedia applet's Add button would.
+[[file]]
+dest = "$OEM$/HAL2/UNATTEND.INF"
+source = "drv:hal2/unattend.inf"
+
+[[file]]
+dest = "$OEM$/HAL2/HAL2.SYS"
+source = "build:hal2.sys"
+installed = ["D:/WINNT/system32/drivers/hal2.sys"]
+
+[[file]]
+dest = "$OEM$/HAL2/HAL2.DLL"
+source = "build:hal2.dll"
+installed = ["D:/WINNT/system32/hal2.dll"]

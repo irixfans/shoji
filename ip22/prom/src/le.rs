@@ -23,6 +23,7 @@ const HANDOFF_MAGIC: u32 = 0x1e11_f00d;
 const SEED_PHYS: u32 = HANDOFF + 0x2000;
 const SEED_SIZE: u32 = 0x1c00;
 const EXPRESS_PHYS: u32 = 0x6_4000;
+const EXPRESS_MAGIC: u32 = 0x4752_3246;
 /// A bank word's valid bit (13), in both halves of a configuration register.
 const BANK_VALID_BITS: u32 = 0x2000_2000;
 
@@ -627,6 +628,46 @@ pub fn prepare_pages() {
             write_volatile(word(EXPRESS_PHYS).add(i), 0);
         }
     }
+    stage_express();
+}
+
+/// Express file `k`'s length from the slot's head of big-endian lengths, 0 when the head is short.
+fn express_len(slot: &crate::handover::Slot, k: u32) -> u32 {
+    let mut b = [0u8; 4];
+    if slot.copy(&mut flash_byte, 4 * k, &mut b) { u32::from_be_bytes(b) } else { 0 }
+}
+
+/// An Express board's files, when the packer put them in the flash: each to its place for the HAL's text head, then the descriptor the layer
+/// reads (the lengths, then a magic). Nothing is staged, and the head stays dark, unless the slot is whole.
+fn stage_express() {
+    use crate::handover::{express_place, Slot, EXPRESS_TABLE};
+    let mut slot = Slot::new();
+    if !slot.read(&mut flash_byte, EXPRESS_TABLE) {
+        return;
+    }
+    let mut total = 16u32;
+    for k in 0..4 {
+        let len = express_len(&slot, k as u32);
+        if express_place(k, len).is_none() {
+            return;
+        }
+        total = total.saturating_add(len);
+    }
+    if slot.total() < total {
+        return;
+    }
+    let mut from = 16u32;
+    for k in 0..4 {
+        let len = express_len(&slot, k as u32);
+        let Some(phys) = express_place(k, len) else { return };
+        let dst = unsafe { core::slice::from_raw_parts_mut((KSEG1 + phys) as *mut u8, len as usize) };
+        if !slot.copy(&mut flash_byte, from, dst) {
+            return;
+        }
+        unsafe { write_volatile(((KSEG1 + EXPRESS_PHYS) as *mut u32).add(1 + k), len) };
+        from += len;
+    }
+    unsafe { write_volatile((KSEG1 + EXPRESS_PHYS) as *mut u32, EXPRESS_MAGIC) };
 }
 
 /// Leaves the PROM for `entry`. The layer sets its own Status and stack.

@@ -15,7 +15,7 @@ usage:
   bootcheck clock STORE
   bootcheck png SRC DST
   bootcheck tlb TRACE --wired N [--user-device FILE]
-  bootcheck nvram IMAGE --os-type irix|nt
+  bootcheck nvram IMAGE --os-type irix|nt [--row NAME=TEXT]...
   bootcheck nvram-seed IMAGE --os-type irix|nt [--bare]
   bootcheck indy-nvram-seed IMAGE --os-type irix|nt
   bootcheck indigo2-eeprom-seed IMAGE --os-type irix|nt
@@ -644,11 +644,26 @@ def facts_script(check: dict, out: str, ext: str, image: str, blind: bool = Fals
 
 def answers_script(check: dict, out: str, ext: str) -> str:
     """The steps (see `run_script`) that answer an installer by keyboard, one per [[answer]] table in order: wait for its screen (`crop` and `sha256`,
-    `within` seconds, 900 by default), save it as OUT/NAME.EXT, press its `keys` (`pgdn*25` presses a key 25 times) and wait `wait` seconds."""
+    `within` seconds, 900 by default), save it as OUT/NAME.EXT, click if the table has a `click` ([dx, dy] from the pointer's rest: a user's way to give an
+    inactive window the keyboard; the pointer then returns, so later crops match), press `until` ({key, crop, sha256, max}: the key again after each 5 s the
+    screen does not show the crop, as a user reads the page first), press its `keys` (`pgdn*25` presses a key 25 times) and wait `wait` seconds."""
     steps = []
+    def move(dx, dy):
+        while dx or dy:  # the guest does not accelerate steps of up to 5
+            sx, sy = max(-5, min(5, dx)), max(-5, min(5, dy))
+            steps.append(f"move {sx} {sy} 300")
+            dx, dy = dx - sx, dy - sy
     for a in check.get("answer", []):
         steps.append(f"gate {'+'.join(str(n) for n in a['crop'])}+{a['sha256']} {a.get('within', 900)}")
         steps.append(f"shot {out}/{a['name']}.{ext}")
+        if a.get("click"):
+            dx, dy = a["click"]
+            move(dx, dy)
+            steps += [f"shot {out}/{a['name']}-pointer.{ext}", "click", "change 300"]
+            move(-dx, -dy)
+        if a.get("until"):
+            u = a["until"]
+            steps += [f"label {a['name']}-more", f"key {u['key']}", f"gate {'+'.join(str(n) for n in u['crop'])}+{u['sha256']} 5 retry {a['name']}-more {u['max']}"]
         for k in a.get("keys", []):
             key, _, n = k.partition("*")
             steps += [f"key {key}"] * int(n or 1)
@@ -678,7 +693,9 @@ def crop_hash_of(w: int, rgb: bytes, crop: list[int]) -> str:
     return m.hexdigest()
 
 
-KEY_GAP = 1.0  # seconds between keys: a loaded guest drops keys it has not read yet
+# seconds between keys. Text-mode Setup keeps one pending key and clears it when it starts waiting for the next, so a key sent while
+# it repaints is lost however fast the guest reads it (docs/notebooks/shared.md, 2026-12-22).
+KEY_GAP = 1.0
 
 
 def screen_shows(drv, spec: str, until: float, tmp: str, sleep, clock) -> bool:
@@ -918,6 +935,9 @@ def tlb_problems(writes: list[dict], wired: int) -> list[str]:
 
 NV_REV, NV_SUM, NV_RESTART, NV_END, NV_OS_TYPE, NV_LEAP = 0x0e, 0x4bc, 0x46f, 0x7fd1, 0x7c00, 0x3883
 NV_MODES = {0: "irix", 1: "nt"}
+# Offset and length of the PROM's rows a check reads back (chips software/firmware/ip35/prom-environment.md); each holds its text and a NUL
+NV_ROWS = {"OSLoader": (0x111, 128), "SystemPartition": (0x91, 128), "OSLoadPartition": (0x325, 128), "OSLoadFilename": (0x191, 128), "OSLoadOptions": (0x211, 128),
+           "TimeZone": (0x31d, 8), "AutoLoad": (0x3a5, 1)}
 
 
 def nvram_checksum(img: bytes) -> int:
@@ -938,12 +958,19 @@ def leap_cycle(year: int, month: int) -> int:
     return 2 if (yy % 4 == 2 and month >= 3) or yy % 4 == 3 or (yy % 4 == 0 and month < 3) else 1
 
 
-def nvram_problems(img: bytes, want: str, clock_date: str | None = None) -> tuple[list[str], list[str]]:
+def nvram_problems(img: bytes, want: str, clock_date: str | None = None, rows: dict[str, str] | None = None) -> tuple[list[str], list[str]]:
     """(problems, report) for a Timekeeper image: revision 4, the checksum the rule gives, and the `os_type` byte at 0x7c00 naming `want`.
-    With `clock_date` (YYYY-MM-DD, the date the guest set), the leap-cycle byte at 0x3883 holds the marker that date takes."""
+    With `clock_date` (YYYY-MM-DD, the date the guest set), the leap-cycle byte at 0x3883 holds the marker that date takes. With `rows`, each named row of the
+    PROM's table (`NV_ROWS`) holds that text, NUL-padded."""
     if len(img) < NV_END:
         return [f"image is {len(img)} bytes, the table needs {NV_END}"], []
     problems, report = [], []
+    for name, text in (rows or {}).items():
+        at, size = NV_ROWS[name]
+        got = img[at:at + size].split(b"\0", 1)[0].decode("latin-1")
+        report.append(f"row {name} at {at:#x} = {got!r}")
+        if got != text:
+            problems.append(f"row {name} holds {got!r}, wanted {text!r}")
     mode = NV_MODES.get(img[NV_OS_TYPE], f"neither mode ({img[NV_OS_TYPE]:#04x})")
     report.append(f"os_type byte at {NV_OS_TYPE:#x} = {img[NV_OS_TYPE]} ({mode})")
     if mode != want:
@@ -1339,6 +1366,8 @@ RTC_PIN = re.compile(r"-rtc\s+base=")
 
 # The IP35 family's Setup disks boot the stock VGA at 640 x 480; the graphics-board checks (vpro, kona) draw larger screens
 SCREEN_640_CHECK = re.compile(r"^(origin300|origin350|onyx350|tezro|fuel)-(?!.*(?:vpro|kona))")
+# The Indy and the Indigo2 on Newport run at 1280 x 1024; the Express and IMPACT boards of the Indigo2 do not
+SCREEN_1280_CHECK = re.compile(r"^(indy|indigo2(?!-(?:express|impact)))-")
 # (crop, sha256) of every Begin Logon gate hashed on a 640 x 480 logon frame (the 2026-12-18 fuel-head-e-isp and origin350-prom-boot runs)
 LOGON_640 = {
     ((160, 125, 320, 110), "e3c5d1fc2b670a651b33f8b6cd7041f5a32e4f2f22df46966f1d7b4d4926e721"),
@@ -1347,6 +1376,9 @@ LOGON_640 = {
     ((257, 171, 172, 22), "3dbe3b8b159e87b80c73bffe2b015bbf9bc9100cf7fb90c28a7338c0625d78cd"),
     ((260, 171, 170, 26), "0357a4efd666d7f7cf195adefb6ee0c4e80c0555db61864aeae8c9bde9265113"),
 }
+# (check name pattern, the screen its disk boots, the screen of the HAL's STOP text, the Begin Logon gates recorded on a frame of that size or None where none are listed)
+# The IP35 HAL's STOP screen is VGA text mode; Newport's is the same frame as the desktop.
+SCREENS = ((SCREEN_640_CHECK, (640, 480), (720, 400), LOGON_640), (SCREEN_1280_CHECK, (1280, 1024), (1280, 1024), None))
 SERIAL_LOG_SUFFIX = "-serial.txt"
 
 
@@ -1356,28 +1388,28 @@ def serial_logs(check_paths):
     return {p.stem: (data / (p.stem + SERIAL_LOG_SUFFIX)).read_text() for p in map(pathlib.Path, check_paths) if (data / (p.stem + SERIAL_LOG_SUFFIX)).exists()}
 
 
-def crops_in(table, where=""):
-    """(where, crop, frame size) for every `crop` key in a parsed check file; the HAL's STOP screen is VGA text mode, 720 x 400."""
+def crops_in(table, size, stop, where=""):
+    """(where, crop, frame size) for every `crop` key in a parsed check file: SIZE, or STOP for the HAL's STOP screen."""
     if isinstance(table, dict):
-        found = [(where, table["crop"], (720, 400) if table.get("shot") == "stop" else (640, 480))] if "crop" in table else []
+        found = [(where, table["crop"], stop if table.get("shot") == "stop" else size)] if "crop" in table else []
         for k, v in table.items():
-            found += crops_in(v, f"{where}.{k}" if where else k)
+            found += crops_in(v, size, stop, f"{where}.{k}" if where else k)
         return found
     if isinstance(table, list):
-        return [c for i, v in enumerate(table) for c in crops_in(v, f"{where}[{i}]")]
+        return [c for i, v in enumerate(table) for c in crops_in(v, size, stop, f"{where}[{i}]")]
     return []
 
 
-def screen_640_problems(name, check, log):
-    """Problems of a 640 x 480 check: a crop outside the frame, a Begin Logon gate not recorded on such a frame, and markers (those whose
-    `tag:` the committed LOG prints) that are missing from it or out of its order."""
+def screen_problems(name, check, log, size, stop, logon_gates):
+    """Problems of a check on a screen of SIZE: a crop outside the frame, a Begin Logon gate not among LOGON_GATES (when there is a list), and markers
+    (those whose `tag:` the committed LOG prints) that are missing from it or out of its order."""
     problems = []
-    for where, (x, y, w, h), (fw, fh) in crops_in(check):
+    for where, (x, y, w, h), (fw, fh) in crops_in(check, size, stop):
         if x < 0 or y < 0 or x + w > fw or y + h > fh:
             problems.append(f"{name}: {where} crop {[x, y, w, h]} lies outside the {fw} x {fh} screen its Setup disk boots")
     gate = check.get("begin_logon")
-    if gate and (tuple(gate["crop"]), gate["sha256"]) not in LOGON_640:
-        problems.append(f"{name}: begin_logon crop {gate['crop']} hash {gate['sha256'][:12]} was not recorded on a 640 x 480 logon screen (LOGON_640)")
+    if gate and logon_gates is not None and (tuple(gate["crop"]), gate["sha256"]) not in logon_gates:
+        problems.append(f"{name}: begin_logon crop {gate['crop']} hash {gate['sha256'][:12]} was not recorded on a {size[0]} x {size[1]} logon screen (LOGON_640)")
     if log is not None:
         tags = set(re.findall(r"(?m)^([a-z0-9]+):", log))
         pos = 0
@@ -1394,12 +1426,13 @@ def screen_640_problems(name, check, log):
 
 
 def lint_problems(check_files, boot_text, logs=None):
-    """Problems for the check files (a name -> text map) and boot's text: a check that names devrefresh, a station address set by a check that is not an override test or by boot, a pinned guest clock, more devrefresh calls in boot than the ceiling, and (LOGS maps a check's stem to its committed serial log) a 640 x 480 check's crops, logon gate and markers (see `screen_640_problems`)."""
+    """Problems for the check files (a name -> text map) and boot's text: a check that names devrefresh, a station address set by a check that is not an override test or by boot, a pinned guest clock, more devrefresh calls in boot than the ceiling, and (LOGS maps a check's stem to its committed serial log) the crops, logon gate and markers of a check on a known screen size (see `screen_problems`)."""
     problems = []
     for name, text in sorted(check_files.items()):
         stem = pathlib.PurePath(name).stem
-        if SCREEN_640_CHECK.match(stem):
-            problems += screen_640_problems(name, tomllib.loads(text), (logs or {}).get(stem))
+        for pattern, size, stop, gates in SCREENS:
+            if pattern.match(stem):
+                problems += screen_problems(name, tomllib.loads(text), (logs or {}).get(stem), size, stop, gates)
         override = stem.endswith(NETADDR_OVERRIDE_SUFFIX)
         for n, line in enumerate(text.splitlines(), 1):
             if re.search(r"\bdevrefresh\b", line):
@@ -1478,6 +1511,7 @@ def main() -> int:
         nv.add_argument("image", type=pathlib.Path)
         nv.add_argument("--os-type", required=True, choices=sorted(NV_MODES.values()))
         if name == "nvram":
+            nv.add_argument("--row", action="append", default=[], metavar="NAME=TEXT", help="a row of the PROM's table that must hold TEXT: " + ", ".join(NV_ROWS))
             nv.add_argument("--clock-date", metavar="YYYY-MM-DD", help="the date the guest set: the leap-cycle byte at 0x3883 must be the marker that date takes")
         if name == "nvram-seed":
             nv.add_argument("--bare", action="store_true", help="set the byte only: the firmware that starts the table leaves it alone")
@@ -1543,7 +1577,7 @@ def main() -> int:
         print(f"bootcheck: pcap: {'FAILED' if bad else 'ok'}")
         return 1 if bad else 0
     if a.cmd == "nvram":
-        problems, report = nvram_problems(a.image.read_bytes(), a.os_type, a.clock_date)
+        problems, report = nvram_problems(a.image.read_bytes(), a.os_type, a.clock_date, dict(r.split("=", 1) for r in a.row))
         for line in report + problems:
             print(f"bootcheck: nvram: {line}")
         print(f"bootcheck: nvram: {'FAILED' if problems else 'ok'}")

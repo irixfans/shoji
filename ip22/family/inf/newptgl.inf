@@ -1,9 +1,0 @@
-; Names our OpenGL driver for the display driver newport: opengl32 reads OpenGLDrivers\<display driver> and loads that DLL. Run from cmdlines.txt.
-[Version]
-Signature = "$Windows NT$"
-
-[DefaultInstall]
-AddReg = Newptgl.AddReg
-
-[Newptgl.AddReg]
-HKLM,"SOFTWARE\Microsoft\Windows NT\CurrentVersion\OpenGLDrivers","newport",0,"newptgl"

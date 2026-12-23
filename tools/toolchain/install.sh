@@ -1,7 +1,7 @@
 #!/bin/sh
 # usage: install.sh STAGE...   Installs the build tools on a Debian host as root: the
 # Containerfile runs it, and so does CI on a stock runner image, so both build alike.
-#   base  git and node (CI actions run in the image), compilers, GNU MIPS binutils, xorriso (the CD tests), unicorn (from PyPI), Rust nightly with rust-src and llvm-tools
+#   base  git and node (CI actions run in the image), compilers, GNU MIPS binutils, xorriso (the CD tests), unicorn (from PyPI), Rust nightly with rust-src, llvm-tools and clippy
 #   kits  Wine, 7z and hivex for the NT kits, and bindgen
 set -eu
 RUST_NIGHTLY=${RUST_NIGHTLY:-nightly-2026-10-27}
@@ -26,7 +26,7 @@ for stage in "$@"; do
     echo "5be191e8c70a5007074254cb74d78dbfdd25cd5a61c27de7b8e5410122ec24f4  /tmp/rustup-init" | sha256sum -c -
     chmod +x /tmp/rustup-init
     /tmp/rustup-init -y --no-modify-path --profile minimal --default-toolchain "$RUST_NIGHTLY" \
-      -c rust-src -c llvm-tools
+      -c rust-src -c llvm-tools -c clippy
     rm /tmp/rustup-init
     # rustc's own LLD: bookworm's lld-14 rejects /release and the -exclude-symbols that compiler_builtins carries
     sysroot=$(RUSTUP_TOOLCHAIN=$RUST_NIGHTLY rustc --print sysroot)

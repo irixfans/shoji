@@ -1,5 +1,5 @@
 name = "o2-blank-iso-setup"
-about = """What a user does with the SGI CD (tools/sgimkiso's remaster of the Microsoft NT 4.0 Workstation CD for this machine) on a blank disk, answering Setup at the keyboard: no answer file, no staged disk. The machine is o2-iso-setup's (QEMU o2, R5000 module, 1 GiB) with an empty 2 GiB disk. The stage finds no partition and runs ARCINST from the CD; the check types its menus on the serial console (Configure Partitions, Create System Partition, 6 MB, which arcinst formats). The stage then starts setupldr, and every Setup screen is answered by key on the display, as listed in the [[answer]] tables. Text mode: the hardware list Setup builds itself from the CD's TXTSETUP.SIF and the firmware's identifiers (our HAL, display, keyboard and pointer, the stock AIC-78XX driver), D: made from the unpartitioned space and formatted FAT, \\WINNT, the files copied, restart. GUI mode: the wizard's pages (name, CD key, computer name, no repair disk, no network), the display it detects (our crime.sys, from the service key the CD's SYSTEM hive template carries), the file copy from the CD, and the closing dialog. The installed system starts on crime.sys at 640 x 480 and the check ends at its desktop, after which tools/ntsetup/checkdisplay and checkinstall read the kept disk."""
+about = """What a user does with the SGI CD (tools/sgimkiso's remaster of the Microsoft NT 4.0 Workstation CD for this machine) on a blank disk, answering Setup at the keyboard: no answer file, no staged disk. The machine is o2-iso-setup's (QEMU o2, R5000 module, 1 GiB) with an empty 2 GiB disk. The stage finds no partition and runs ARCINST from the CD; the check types its menus on the serial console (Configure Partitions, Create System Partition, 6 MB, which arcinst formats). The stage then starts setupldr, and every Setup screen is answered by key on the display, as listed in the [[answer]] tables. Text mode: the hardware list Setup builds itself from the CD's TXTSETUP.SIF and the firmware's identifiers (our HAL, display, keyboard and pointer, the stock AIC-78XX driver), D: made from the unpartitioned space and formatted FAT, \\WINNT, the files copied, restart. GUI mode: the wizard's pages (name, CD key, computer name, no repair disk, the network page's adapter picked from its list), the display it detects (our crime.sys, from the service key the CD's SYSTEM hive template carries), the file copy from the CD, and the closing dialog. The installed system starts on crime.sys at 640 x 480 and the check ends at its desktop, after which tools/ntsetup/checkdisplay and checkinstall read the kept disk."""
 run = "tools/bootcheck/boot o2-blank-iso-setup"
 
 [[marker]]
@@ -163,12 +163,71 @@ crop = [225, 95, 300, 95]
 sha256 = "bc83b84cd1b6d589099163329c06f494db360fa4962a43c422a79937fcda9262"
 keys = ["ret"]
 
-# "Do not connect this computer to a network at this time": Up picks it
+# The default, "This computer will participate on a network" with "Wired to the network" checked, stays; Enter goes on to the adapter pages
 [[answer]]
 name = "network-choice"
 crop = [225, 95, 300, 95]
 sha256 = "bae003f68aa2ff3b7bc6fcc6ad99d2006fbfd58408e7ef727d9c6fb737a1b70d"
-keys = ["up", "ret"]
+keys = ["ret"]
+
+# Setup's detection finds no adapter for the MACE (Start Search is the first button after Back)
+[[answer]]
+name = "network-adapter-search"
+crop = [225, 105, 310, 70]
+sha256 = "98be5f9251d7115a0300f16db4254af1862f7f72b5cb6032ed8273dc2a31858c"
+keys = ["tab", "ret"]
+
+# focus is on Back: two Tabs reach Select from list
+[[answer]]
+name = "network-adapter-not-found"
+crop = [225, 105, 310, 40]
+sha256 = "30c2ef5f6df1fc738a942a935a4ac9d434f7480a63391f6304202bbca717b2ce"
+keys = ["tab", "tab", "ret"]
+
+# the list holds Microsoft's PCI and ISA adapters as well as the CD's: S finds the first name that starts with S, the CD's SGI O2 MACE adapter
+[[answer]]
+name = "network-adapter-list"
+crop = [130, 195, 380, 50]
+sha256 = "6534f1283b8610f9e340b47e828edc7f2a36211d32e5cfe43cc6dd3aa734a877"
+keys = ["s", "ret"]
+
+[[answer]]
+name = "network-adapter-chosen"
+crop = [225, 205, 310, 20]
+sha256 = "203ab7b17c4efc245ad615d59ad3fbe8f267ac3d3520a2ca549cec5457ebbbf7"
+keys = ["ret"]
+
+# TCP/IP stays checked
+[[answer]]
+name = "network-protocols"
+crop = [225, 105, 310, 30]
+sha256 = "16de69d37af2f951bd3e4ade5c01c7006fa29643951e73f41f3fd870c076deb5"
+keys = ["ret"]
+
+[[answer]]
+name = "network-ready-to-install"
+crop = [225, 105, 310, 70]
+sha256 = "65f114dc70b5e7155c99aec22b9c05aa020081179c803b4fc820e788500de0b9"
+keys = ["ret"]
+
+# the bench network has no DHCP server, as a bare lab network would not
+[[answer]]
+name = "network-dhcp"
+crop = [125, 200, 400, 20]
+sha256 = "cf13e827ed637e1673256a2d03e8d13fd0f168c0a9dcc611c427f856687a1d3c"
+keys = ["y"]
+
+[[answer]]
+name = "network-start"
+crop = [225, 105, 310, 30]
+sha256 = "32d5abd625844e8215f5fcd571f58e488fb3d20271371856aa8d2300b9ffaa7f"
+keys = ["ret"]
+
+[[answer]]
+name = "network-workgroup"
+crop = [225, 105, 310, 60]
+sha256 = "4933ce166de0b3b2e3935673704bcce90e7ffc452f640495cf12d2bc3fefb4ff"
+keys = ["ret"]
 
 [[answer]]
 name = "finish"

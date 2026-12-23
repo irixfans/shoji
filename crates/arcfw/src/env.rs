@@ -354,14 +354,15 @@ impl<M: ByteMem> Ip27Nvram<M> {
     fn native(name: &[u8]) -> Option<&'static Row> {
         ROWS.iter().find(|r| r.name.as_bytes().eq_ignore_ascii_case(name))
     }
-}
 
-impl<M: ByteMem> Store for Ip27Nvram<M> {
-    fn load(&mut self, env: &mut Env) {
-        if !self.valid() {
-            self.reinit();
-        }
-        for r in ROWS {
+    /// Whether the PROM's table has a row for `name`.
+    pub fn has_row(name: &[u8]) -> bool {
+        Self::native(name).is_some()
+    }
+
+    /// Every row not named in `skip` that holds text into `env`. The caller has checked `valid`.
+    pub fn load_rows(&mut self, env: &mut Env, skip: &[&str]) {
+        for r in ROWS.iter().filter(|r| !skip.iter().any(|s| s.eq_ignore_ascii_case(r.name))) {
             let mut v = [0u8; 128];
             let mut n = 0;
             while n < r.len as usize {
@@ -381,6 +382,15 @@ impl<M: ByteMem> Store for Ip27Nvram<M> {
                 env.set(r.name.as_bytes(), &v[..n]);
             }
         }
+    }
+}
+
+impl<M: ByteMem> Store for Ip27Nvram<M> {
+    fn load(&mut self, env: &mut Env) {
+        if !self.valid() {
+            self.reinit();
+        }
+        self.load_rows(env, &[]);
     }
 
     fn save(&mut self, _env: &Env, name: &[u8], value: &[u8]) -> bool {
@@ -405,6 +415,38 @@ impl<M: ByteMem> Store for Ip27Nvram<M> {
         }
         self.m.wr(SUM, sum);
         true
+    }
+}
+
+/// The rows IRIX and SGI's PROM boot from. NT's values would send their autoboot to NT's paths, and `derive_boot` rebuilds NT's from the disk.
+pub const IRIX_BOOT_ROWS: &[&str] = &["OSLoader", "SystemPartition", "OSLoadPartition", "OSLoadFilename", "OSLoadOptions"];
+
+fn irix_boots_from(name: &[u8]) -> bool {
+    IRIX_BOOT_ROWS.iter().any(|r| r.as_bytes().eq_ignore_ascii_case(name))
+}
+
+/// The Origin 300 family's environment: the PROM's rows in the base I/O NVRAM (chips `software/firmware/ip35/prom-environment.md`) except
+/// [`IRIX_BOOT_ROWS`], and a RAM page for the rest. A table the PROM has not made valid is left alone, as the PROM reinitialises it.
+pub struct NvAndPage<'a, M: ByteMem> {
+    pub nv: Ip27Nvram<M>,
+    pub page: NvBlock<'a>,
+}
+
+impl<M: ByteMem> Store for NvAndPage<'_, M> {
+    fn load(&mut self, env: &mut Env) {
+        self.page.restore(env);
+        if self.nv.valid() {
+            self.nv.load_rows(env, IRIX_BOOT_ROWS);
+        }
+    }
+
+    /// The page keeps the whole environment; a name with a row also goes to the table. False, and nothing stored, when the table is valid and
+    /// the row cannot hold the value (a read would otherwise answer with the row's old text).
+    fn save(&mut self, env: &Env, name: &[u8], value: &[u8]) -> bool {
+        if Ip27Nvram::<M>::has_row(name) && !irix_boots_from(name) && self.nv.valid() && !self.nv.save(env, name, value) {
+            return false;
+        }
+        self.page.write(env)
     }
 }
 
@@ -736,6 +778,85 @@ mod tests {
         n.reinit();
         n.m.0[0x046f] = 0x55;
         assert!(n.valid());
+    }
+
+    const PATH: &[u8] = b"scsi(0)disk(1)rdisk(0)partition(1)\\os\\winnt40\\osloader.exe";
+
+    #[test]
+    fn a_name_with_a_row_survives_a_power_cycle_and_one_without_stays_in_the_page() {
+        let mut n = nv();
+        n.reinit();
+        let mut page = std::vec![0u8; 2048];
+        let mut s = NvAndPage { nv: n, page: NvBlock { page: &mut page } };
+        let mut env = Env::new();
+        s.load(&mut env);
+        assert!(env.set(b"TimeZone", b"EST5EDT") && env.set(b"COUNTDOWN", b"7"));
+        assert!(s.save(&env, b"TimeZone", b"EST5EDT"));
+        assert!(s.save(&env, b"COUNTDOWN", b"7"));
+        // a power cycle keeps the table and brings the page back zeroed
+        let NvAndPage { nv, .. } = s;
+        let mut cold = std::vec![0u8; 2048];
+        let mut s = NvAndPage { nv, page: NvBlock { page: &mut cold } };
+        let mut back = Env::new();
+        s.load(&mut back);
+        assert_eq!(back.get(b"timezone"), Some(&b"EST5EDT"[..]));
+        assert_eq!(back.get(b"COUNTDOWN"), None);
+        assert!(s.nv.valid(), "the PROM's checksum still holds");
+    }
+
+    #[test]
+    fn the_rows_irix_boots_from_are_left_as_the_prom_has_them() {
+        let mut n = nv();
+        n.reinit();
+        let mut page = std::vec![0u8; 2048];
+        let mut s = NvAndPage { nv: n, page: NvBlock { page: &mut page } };
+        let mut env = Env::new();
+        for name in IRIX_BOOT_ROWS {
+            env.set(name.as_bytes(), PATH);
+            assert!(s.save(&env, name.as_bytes(), PATH), "{name}");
+        }
+        let mut rows = Env::new();
+        s.nv.load_rows(&mut rows, &[]);
+        assert_eq!(rows.get(b"OSLoader"), Some(&b"sash"[..]));
+        assert_eq!(rows.get(b"SystemPartition"), Some(&b"dksc(0,1,8)"[..]));
+        let mut cold = std::vec![0u8; 2048];
+        let NvAndPage { nv, .. } = s;
+        let mut s = NvAndPage { nv, page: NvBlock { page: &mut cold } };
+        let mut back = Env::new();
+        back.set(b"OSLOADER", PATH);
+        s.load(&mut back);
+        assert_eq!(back.get(b"OSLOADER"), Some(PATH), "the PROM's sash does not replace the loader NT derived");
+    }
+
+    #[test]
+    fn a_table_the_prom_has_not_made_valid_is_never_written() {
+        let mut page = std::vec![0u8; 2048];
+        let mut s = NvAndPage { nv: nv(), page: NvBlock { page: &mut page } };
+        let mut env = Env::new();
+        env.set(b"TimeZone", b"EST5EDT");
+        s.load(&mut env);
+        assert!(s.save(&env, b"TimeZone", b"EST5EDT"));
+        assert!(s.nv.m.0.iter().all(|&b| b == 0), "no reinitialise and no row");
+        let mut back = Env::new();
+        s.load(&mut back);
+        assert_eq!(back.get(b"TimeZone"), Some(&b"EST5EDT"[..]), "the page still has it");
+    }
+
+    #[test]
+    fn a_value_longer_than_its_row_is_refused_and_nothing_is_stored() {
+        let mut n = nv();
+        n.reinit();
+        let mut page = std::vec![0u8; 2048];
+        let mut s = NvAndPage { nv: n, page: NvBlock { page: &mut page } };
+        let long = [b'x'; 40];
+        let mut env = Env::new();
+        env.set(b"TimeZone", &long);
+        assert!(!s.save(&env, b"TimeZone", &long));
+        assert!(s.page.data().is_none(), "the page was not written either");
+        let mut cold = Env::new();
+        s.nv.load_rows(&mut cold, &[]);
+        assert_eq!(cold.get(b"TimeZone"), Some(&b"PST8PDT"[..]), "the row keeps what the PROM put there");
+        assert!(s.nv.valid());
     }
 
     struct Flash512(std::vec::Vec<u8>, std::vec::Vec<u32>);

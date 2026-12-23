@@ -1,9 +1,23 @@
-; Registers the CRIME OpenGL ICD for opengl32, which finds it by the display driver's name. Run from cmdlines.txt.
+; Installs the CRIME OpenGL ICD the way the display INF's [OpenGLDrivers] and Files-DisplayOpenGLDrivers do: copies crimegl.dll from beside this file to system32
+; and names it under opengl32's OpenGLDrivers by the display driver's name. Run from cmdlines.txt.
 [Version]
 Signature = "$Windows NT$"
 
 [DefaultInstall]
+CopyFiles = Icd.Files
 AddReg = Icd.AddReg
+
+[DestinationDirs]
+Icd.Files = 11
+
+[Icd.Files]
+crimegl.dll
+
+[SourceDisksNames]
+1 = "SGI Windows NT Drivers",,0
+
+[SourceDisksFiles]
+crimegl.dll = 1
 
 [Icd.AddReg]
 HKLM,"SOFTWARE\Microsoft\Windows NT\CurrentVersion\OpenGLDrivers","crime",0,"crimegl"

@@ -4,7 +4,7 @@
 # the run with the stock one.
 #   PAYLOAD        promkit's unpacked CPU PROM (segments/ip27prom.bin)          required
 #   STOCK_TRACE    the stock capture's trace.jsonl, cut at the slice's end      required
-#   LAUNCHER, QEMU  an Launcher checkout with the dev plugin's `from` lines, a built QEMU tree  required
+#   SHOJI_RUN_TOOL, QEMU  the run tool (with the dev plugin's `from` lines) and a built QEMU tree  required
 #   SLICE          the slice's env file under slices.d/ (default b1.env)
 #   CODEC          the gzip stream's codec for the hybrid (baseio.py embed --codec); slice 5 needs gzip7, see its env file
 #   KEEP_TRACE=1   keep cap/trace.jsonl after the comparison
@@ -20,7 +20,7 @@ root=$(cd "$here/../../.." && pwd)
 w=$1
 mkdir -p "$w"
 w=$(cd "$w" && pwd)
-: "${PAYLOAD:?}" "${STOCK_TRACE:-}" "${LAUNCHER:?}" "${QEMU:?}"
+: "${PAYLOAD:?}" "${STOCK_TRACE:-}" "${SHOJI_RUN_TOOL:?}" "${QEMU:?}"
 . "$here/../slices.d/${SLICE:-b1.env}"
 # CMDS become the plugin's scripted console input (`dev type`): the text is typed at the guest's waits by counts the
 # guest makes, so a capture does not depend on when a host typed.
@@ -49,7 +49,7 @@ fi
 # A container start now and then fails in crun before the run begins (nothing recorded): try again, up to three times.
 for try in 1 2 3; do
   rm -rf "$w/cap"
-  python3 -I "$root/tools/compare/scenario.py" --origami "$LAUNCHER" --qemu "$QEMU" --machine origin200 \
+  python3 -I "$root/tools/compare/scenario.py" --run-tool "$SHOJI_RUN_TOOL" --qemu "$QEMU" --machine origin200 \
     --firmware "$w/hybrid.bin" --out "$w/cap" --limit "$LIMIT" --tb --ram --dev "$FROM" --stop-text "$STOP_TEXT" \
     "$@" --timeout "${TIMEOUT:-1800}" --idle-timeout "${IDLE:-900}" | tail -2
   [ -e "$w/cap/trace.jsonl" ] && break

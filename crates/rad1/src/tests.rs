@@ -66,7 +66,10 @@ impl Fake {
         assert!(self.in_running, "the engine records only while enabled");
         let ring = unsafe { self.mem.add(RING_BYTES).cast::<u32>() };
         for _ in 0..n {
-            let at = (self.in_count % IN_RING_FRAMES as u64) as usize * 2;
+            // the ring is as long as its programmed control word says
+            let ctrl = self.reg(if self.aes { 0x4cc } else { 0x4d4 });
+            let frames = (0u32.wrapping_sub(ctrl >> 7) & 0x01ff_ffff) as u64 * 16;
+            let at = (self.in_count % frames) as usize * 2;
             let (l, r) = src(self.in_count);
             let word = |s: i16| {
                 let w = ((s as i32) << 8) as u32;
@@ -114,9 +117,10 @@ impl Io for Fake {
             0x4c | 0x48 if (pa == 0x48) == self.aes => {
                 self.in_running = v & 1 != 0;
                 if v & 1 != 0 {
-                    // both sets, with the input's own tag (analog 0, AES3 2) and the 4 KiB ring's length
-                    let (lo, ctrl, entry, word) = if self.aes { (0x4c8, 0x4cc, 0x418, 0xffff_f010) } else { (0x4d0, 0x4d4, 0x400, 0xffff_f000) };
-                    assert_eq!((self.reg(ctrl), self.reg(entry + 8)), (word, word));
+                    // both sets, with the input's own tag (analog 0, AES3 2); the length is per board
+                    let (lo, ctrl, entry, tag) = if self.aes { (0x4c8, 0x4cc, 0x418, 2) } else { (0x4d0, 0x4d4, 0x400, 0) };
+                    assert_eq!(self.reg(ctrl), self.reg(entry + 8));
+                    assert_eq!(self.reg(ctrl) >> 3 & 0xf, tag);
                     assert_eq!((self.reg(lo), self.reg(entry)), (BUS + RING_BYTES as u32, BUS + RING_BYTES as u32));
                     assert_eq!((self.reg(entry + 4), self.reg(if self.aes { 0x50c } else { 0x510 })), (0, 0));
                 }
@@ -646,12 +650,14 @@ fn the_input_starts_with_its_ring_in_both_descriptor_sets_and_its_own_control_wo
     r.start(&mut c);
     assert!(c.bus().in_running);
     assert_eq!(c.bus().reg(0x4c), 0x0300_0001, "board 12's start-up word with the enable set");
+    assert_eq!(c.bus().reg(0x4d4), 0xffff_f000, "board 12's 4 KiB ring");
     r.reset(&mut c);
     assert_eq!(c.bus().reg(0x4c), 0x0300_0000);
     let (mut c, _) = recorder();
     c = Chip::new(Fake::new(c.bus().mem), Board::MediaIo, Dma { va: c.bus().mem, bus: BUS });
     c.begin_in();
     assert_eq!(c.bus().reg(0x4c), 0x0500_0001, "board 7's");
+    assert_eq!(c.bus().reg(0x4d4), 0xffff_c000, "16 KiB");
 }
 
 #[test]
@@ -663,6 +669,7 @@ fn the_pci_board_records_from_its_aes3_input_with_its_own_ring_tag_and_enable() 
     r.start(&mut c);
     assert!(c.bus().in_running);
     assert_eq!(c.bus().reg(0x48), 0x11, "the AES3 input's start-up word with the enable set");
+    assert_eq!(c.bus().reg(0x4cc), 0xffff_c010, "a 16 KiB ring");
     assert!(!c.bus().writes.iter().any(|&(r, v)| r == 0x4c && v & 1 != 0), "the analog input, which the board does not have, stays off");
     c.bus().record(300, sig);
     r.pump(&mut c);
@@ -767,7 +774,22 @@ fn a_reader_that_falls_a_ring_behind_counts_an_overrun_and_skips_to_the_newest_f
     r.pump(&mut c);
     assert_eq!(r.overruns(), 1);
     assert_eq!(r.take_done(), Some(Done { tag: 1, bytes: 40 }));
-    assert_eq!(i16::from_le_bytes([a[0], a[1]]), sig(600 - (IN_RING_FRAMES as u64 - 32)).0);
+    assert_eq!(i16::from_le_bytes([a[0], a[1]]), sig(600 - (512 - 32)).0);
+}
+
+#[test]
+fn boards_7_and_13_keep_every_frame_across_a_30_millisecond_late_pump() {
+    for board in [Board::MediaIo, Board::Pci] {
+        let (mut c, mut r) = recorder_board(board);
+        let mut a = vec![0u8; 1323 * 4];
+        unsafe { r.submit(1, a.as_mut_ptr(), a.len() as u32) };
+        r.start(&mut c);
+        c.bus().record(1323, sig);
+        r.pump(&mut c);
+        assert_eq!(r.overruns(), 0, "{board:?}");
+        assert_eq!(r.take_done(), Some(Done { tag: 1, bytes: 5292 }));
+        assert_eq!(i16::from_le_bytes([a[0], a[1]]), sig(0).0);
+    }
 }
 
 #[test]

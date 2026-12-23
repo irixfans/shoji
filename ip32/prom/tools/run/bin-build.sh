@@ -1,5 +1,5 @@
 #!/bin/sh
-# Needs M5_RUN (unpack/, stock-d.bin, stock-g.bin and the cap-stock-* captures), M5_BUILD (the tools/build -w directory), LAUNCHER, M5_QEMU[_R5K].
+# Needs M5_RUN (unpack/, stock-d.bin, stock-g.bin and the cap-stock-* captures), M5_BUILD (the tools/build -w directory), SHOJI_RUN_TOOL, M5_QEMU[_R5K].
 # usage: bin-build.sh SHOJI_DIR OUTDIR   builds the proof firmware (no boot art)
 set -eu
 S=${M5_RUN:?directory holding unpack/ and the stock captures}

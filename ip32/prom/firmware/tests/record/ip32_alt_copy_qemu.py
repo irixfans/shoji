@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """Run SGI's second copy of the platform file (IP32.c) and the rebuilt routines on QEMU's o2 and compare them.
 
-    ip32_alt_copy_qemu.py --origami DIR --qemu DIR --work DIR --unpack DIR --fixture-elf FILE --fixture-bin FILE
+    ip32_alt_copy_qemu.py --run-tool PATH --qemu DIR --work DIR --unpack DIR --fixture-elf FILE --fixture-bin FILE
                           [--seeds N] [--only NAME]... [--flip OFFSET] [--builds stock,fixture]
 
 Both builds boot to the first `Option? ` (console=d) with the pc-trace plugin recording the device requests. Then the
-host stops the guest through its gdbstub (`tools/launcher gdb`) and calls each routine by hand: argument registers,
+host stops the guest through its gdbstub (the run tool's `gdb`) and calls each routine by hand: argument registers,
 statics and scratch memory are set, the return address is a marker, and the run goes to the return (or to the first call
 of a routine that never returns: an assertion, a panic, a power-off or reset request). A `sync` before each call marks
 its place in the request trace. A scenario passes when the two builds agree on how it ended, the return value, the
@@ -453,10 +453,10 @@ def sh(argv, **kw):
 
 
 def runs_root():
-    """Where Launcher keeps its runs; `run prom` prints only the run's name."""
-    root = os.environ.get("LAUNCHER_RUNS")
+    """Where the run tool keeps its runs; `run prom` prints only the run's name."""
+    root = os.environ.get("SHOJI_RUNS_DIR")
     if not root:
-        sys.exit("ip32_alt_copy_qemu: ORIGAMI_RUNS is not set: name the directory Launcher keeps its runs in")
+        sys.exit("ip32_alt_copy_qemu: SHOJI_RUNS_DIR is not set: name the directory the run tool keeps its runs in")
     return pathlib.Path(root)
 
 
@@ -467,7 +467,7 @@ def boot_and_run(a, build, image, scenarios, alt_blob, tag, emu_id):
     shutil.copyfile(image, work / "assets-root" / "assets" / "firmware" / "image.bin")
     spec = work / "spec.txt"
     spec.write_text("dev\ndev limit %d\n" % SPEC_LIMIT)
-    origami = str(a.origami / "tools" / "origami")
+    origami = str(a.run_tool)
     cmd = [origami, "run", "prom", "--machine", "o2", "--src", str(a.qemu), "--no-build", "--assets-root",
            str(work / "assets-root"), "--firmware", "assets/firmware/image.bin", "--emu-id", str(emu_id), "--icount", "3",
            "--rtc", "vm,base=2026-01-01T00:00:00", "--pc-trace", str(spec), "--background",
@@ -586,7 +586,7 @@ def compare(scenarios, so, sr, fo, fr):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    ap.add_argument("--origami", type=pathlib.Path, required=True, help="an Launcher checkout (tools/launcher)")
+    ap.add_argument("--run-tool", type=pathlib.Path, required=True, help="the run tool's executable")
     ap.add_argument("--qemu", type=pathlib.Path, required=True, help="a built QEMU tree")
     ap.add_argument("--work", type=pathlib.Path, required=True, help="scratch directory")
     ap.add_argument("--unpack", type=pathlib.Path, required=True, help="promkit's unpack of the 4.18 image")

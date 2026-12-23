@@ -19,6 +19,9 @@ struct Sim {
     cmds: Vec<[u8; ENTRY]>,
     /// Completion code and residual the next status entry carries.
     next: (u16, u32),
+    /// Microseconds of stalls before a command's status entry is posted, as when the host's disk is slow.
+    late_us: u64,
+    held: Option<[u8; ENTRY]>,
 }
 
 impl Sim {
@@ -35,6 +38,8 @@ impl Sim {
             resp_n: q.resp_n.into(),
             cmds: Vec::new(),
             next: (0, 0),
+            late_us: 0,
+            held: None,
         }
     }
 
@@ -86,10 +91,20 @@ impl Sim {
             s[18..20].copy_from_slice(&18u16.to_le_bytes());
             s[20..24].copy_from_slice(&self.next.1.to_le_bytes());
             s[32..36].copy_from_slice(&[0x70, 0, 5, 0]);
-            unsafe { copy_nonoverlapping(s.as_ptr(), self.resp.add(self.resp_in * ENTRY), ENTRY) };
-            self.resp_in = (self.resp_in + 1) % self.resp_n;
+            if self.late_us != 0 {
+                self.held = Some(s);
+            } else {
+                self.post(s);
+            }
         }
         self.regs[(reg::REQ / 2) as usize] = self.req_out as u16;
+        self.regs[(reg::RESP / 2) as usize] = self.resp_in as u16;
+        self.regs[(reg::STATUS / 2) as usize] |= 6;
+    }
+
+    fn post(&mut self, s: [u8; ENTRY]) {
+        unsafe { copy_nonoverlapping(s.as_ptr(), self.resp.add(self.resp_in * ENTRY), ENTRY) };
+        self.resp_in = (self.resp_in + 1) % self.resp_n;
         self.regs[(reg::RESP / 2) as usize] = self.resp_in as u16;
         self.regs[(reg::STATUS / 2) as usize] |= 6;
     }
@@ -115,7 +130,14 @@ impl Hw for Sim {
         }
     }
 
-    fn stall_us(&mut self, _: u32) {}
+    fn stall_us(&mut self, us: u32) {
+        self.late_us = self.late_us.saturating_sub(us.into());
+        if self.late_us == 0 {
+            if let Some(s) = self.held.take() {
+                self.post(s);
+            }
+        }
+    }
 }
 
 fn chip(mem: &mut Mem, req_n: u16) -> Isp<Sim> {
@@ -227,11 +249,21 @@ fn the_interrupt_returns_each_completion_and_moves_the_response_out_pointer() {
     let mut isp = chip(&mut mem, 16);
     isp.start(FIRMWARE).unwrap();
     isp.hw().next = (completion::UNDERRUN, 100);
-    let d = isp.run(&cmd(&[0x28; 10], &[(0x8000_3000, 512)]), 1000).expect("completes");
+    let d = isp.run(&cmd(&[0x28; 10], &[(0x8000_3000, 512)])).expect("completes");
     assert_eq!((d.handle, d.status(), d.completion, d.resid), (7, 2, completion::UNDERRUN, 100));
     assert!(d.sense_valid() && d.sense_len == 18 && d.state_flags & completion::STATE_GOT_TARGET != 0);
     assert_eq!(&d.sense[..4], &[0x70, 0, 5, 0]);
     assert_eq!(isp.interrupt(&mut |_| panic!("nothing left")), Irq::default());
+}
+
+#[test]
+fn a_command_the_chip_answers_late_still_completes() {
+    let mut mem = Mem([0; 64 * 32]);
+    let mut isp = chip(&mut mem, 16);
+    isp.start(FIRMWARE).unwrap();
+    isp.hw().late_us = 30_000_000;
+    let d = isp.run(&cmd(&[0x28; 10], &[(0x8000_3000, 512)])).expect("completes");
+    assert_eq!(d.handle, 7);
 }
 
 #[test]
@@ -306,7 +338,7 @@ fn more_commands_than_the_response_ring_holds_complete_one_after_another() {
     let mut isp = Isp::new(Sim::new(&q), q);
     isp.start(FIRMWARE).unwrap();
     for h in 1..=u32::from(RESP_RING) * 2 + 3 {
-        let d = isp.run(&Cmd { handle: h, ..cmd(&[0; 6], &[]) }, 1000).expect("completes");
+        let d = isp.run(&Cmd { handle: h, ..cmd(&[0; 6], &[]) }).expect("completes");
         assert_eq!(d.handle, h);
     }
 }

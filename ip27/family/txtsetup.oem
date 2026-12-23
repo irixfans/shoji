@@ -24,9 +24,15 @@ dll = d1, kona.dll
 value = "Device0", InstalledDisplayDrivers, REG_MULTI_SZ, "mgras"
 value = "Device0", VgaCompatible, REG_DWORD, 0
 
+; 12 modes listed and no DefaultSettings: the applet picks 640 x 480 at 72 Hz, not the driver's mode 0, and refuses OK untested
 [Config.RAD4]
 value = "Device0", InstalledDisplayDrivers, REG_MULTI_SZ, "rad4disp"
 value = "Device0", VgaCompatible, REG_DWORD, 0
+value = "Device0", DefaultSettings.BitsPerPel, REG_DWORD, 20
+value = "Device0", DefaultSettings.XResolution, REG_DWORD, 500
+value = "Device0", DefaultSettings.YResolution, REG_DWORD, 400
+value = "Device0", DefaultSettings.VRefresh, REG_DWORD, 3c
+value = "Device0", DefaultSettings.Interlaced, REG_DWORD, 0
 
 [Config.KONA]
 value = "Device0", InstalledDisplayDrivers, REG_MULTI_SZ, "kona"

@@ -1,0 +1,18 @@
+name = "o2-sgi-prom-irix"
+about = """SGI's own O2 PROM 4.18 boots IRIX: the boot that the PROM rebuild's routine calls are recorded from. The image is packed from PROM_UNPACK with every segment as SGI shipped it except the environment, which is set to the serial console and AutoLoad=No so that the menu and command monitor run. A big-endian module the harness sets (an approximation) and the published O2 IRIX image (IRIX_DISKS) behind a snapshot overlay."""
+run = "PROM_UNPACK=... IRIX_DISKS=... tools/bootcheck/boot o2-sgi-prom-irix"
+
+[[marker]]
+re = 'Running power-on diagnostics'
+
+[[marker]]
+re = 'System Maintenance Menu'
+
+[[marker]]
+re = 'Command Monitor\.'
+
+[[marker]]
+re = 'IRIX Release 6\.5'
+
+[[marker]]
+re = 'login:'

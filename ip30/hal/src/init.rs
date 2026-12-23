@@ -94,7 +94,7 @@ pub fn phase0<B: Backend, K: Kernel>(b: &mut B, k: &mut K, p: &Platform) -> Resu
     }
     for slot in 0..bridge::DEVICES {
         let old = bridge::bridge32(b, p.bridge_widget, bridge::device(slot));
-        let want = old & !DEV_SWAPS | if slot == p.ioc3_device { DEV_DMA_SWAPS } else { 0 };
+        let want = old & !DEV_SWAPS | if p.slots().is_ioc3(b, slot) { DEV_DMA_SWAPS } else { 0 };
         if want != old {
             bridge::set_bridge32(b, p.bridge_widget, bridge::device(slot), want);
         }
@@ -108,7 +108,9 @@ pub fn phase0<B: Backend, K: Kernel>(b: &mut B, k: &mut K, p: &Platform) -> Resu
     let mut windows = Windows::from_bridge(b, p.bridge_widget);
     let mut expansion_windows = [None, None];
     for (slot, e) in p.expansions.iter().flatten().enumerate() {
-        expansion_windows[slot] = Some(adopt_expansion(b, p, e.widget)?);
+        // PCI bus 0 is the onboard Bridge
+        let slots = p.bus_slots(slot as u8 + 1).unwrap();
+        expansion_windows[slot] = Some(adopt_expansion(b, p, e.widget, slots)?);
     }
     let bar0 = bridge::cfg32(b, p.bridge_widget, p.ioc3_device, 0x10) & !0xf;
     let uart = console::uart_a(b, &mut windows, bar0);
@@ -131,16 +133,17 @@ pub fn phase0<B: Backend, K: Kernel>(b: &mut B, k: &mut K, p: &Platform) -> Resu
     Ok(Phase0 { platform: *p, cal, windows, expansion_windows, uart, ioc3_bar: bar0, banner })
 }
 
-/// An expansion's Bridge gets what the onboard one does: it must be in default system mode, no device swaps bytes (no
-/// IOC3 sits there) and the direct map reaches HEART's widget, whose offset the stage set. Returns its device windows.
-fn adopt_expansion<B: Backend>(b: &mut B, p: &Platform, widget: u8) -> Result<Windows, BugCheck> {
+/// An expansion's Bridge gets what the onboard one does: it must be in default system mode, only an IOC3 card swaps
+/// DMA words and the direct map reaches HEART's widget, whose offset the stage set. Returns its device windows.
+fn adopt_expansion<B: Backend>(b: &mut B, p: &Platform, widget: u8, slots: bridge::pci::Slots) -> Result<Windows, BugCheck> {
     if bridge::bridge32(b, widget, bridge::CONTROL) & bridge::CONTROL_SYS_END != 0 {
         return Err(BugCheck { code: HAL_BUGCHECK, a: WHY_EXPANSION_BIG_ENDIAN, b: widget as u32 });
     }
     for slot in 0..bridge::DEVICES {
         let old = bridge::bridge32(b, widget, bridge::device(slot));
-        if old & DEV_SWAPS != 0 {
-            bridge::set_bridge32(b, widget, bridge::device(slot), old & !DEV_SWAPS);
+        let want = old & !DEV_SWAPS | if slots.is_ioc3(b, slot) { DEV_DMA_SWAPS } else { 0 };
+        if want != old {
+            bridge::set_bridge32(b, widget, bridge::device(slot), want);
         }
     }
     let dm = bridge::bridge32(b, widget, bridge::DIRECT_MAP);
@@ -357,8 +360,12 @@ mod tests {
         let (mut r, p) = with_module();
         r.regs.insert(MB + 0x200 + 8 * 2, (0x1800_1084 | DEV_SWAPS) as u64);
         r.regs.insert(MB + 0x80, 0x0010_0008);
+        // an IOC3 card in device 3
+        r.regs.insert(MB + 0x2_0000 + 3 * 0x1000, 0x0003_10a9);
+        r.regs.insert(MB + 0x200 + 8 * 3, 0x1800_1005);
         phase0(&mut r, &mut Kern { major: 1, ..Default::default() }, &p).ok().unwrap();
-        assert_eq!(r.regs[&(MB + 0x200 + 8 * 2)], 0x1800_1084, "no device on the module swaps, an IOC3 there included");
+        assert_eq!(r.regs[&(MB + 0x200 + 8 * 2)], 0x1800_1084, "a device that is no IOC3 loses its swaps");
+        assert_eq!(r.regs[&(MB + 0x200 + 8 * 3)], (0x1800_1005 | DEV_DMA_SWAPS) as u64);
         assert_eq!(r.regs[&(MB + 0x80)], 0x0080_0008);
         assert_eq!(r.regs[&(MB + 0x200)], 0x1800_1082, "an untouched register is not rewritten");
     }

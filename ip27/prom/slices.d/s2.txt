@@ -3,7 +3,7 @@ Slice 2: from the end of the banner line to the DONE after "Copying PROM code to
 Inputs
   PROM payload    segments/ip27prom.bin of the 6.156 image (sha256 c2c69bf3...), run as the flash image unchanged
   QEMU            sgi-origami d48d8dabc8b, build-fast
-  Launcher         the pc-trace dev mode from an earlier change and 4622 (tools/launcher run prom)
+  Launcher         the pc-trace dev mode from an earlier change and 4622 (the run tool's `run prom`)
   Stop text       'Copying PROM code to memory ...............\t\tDONE' (s2.env); the tabs are the console's bytes
   Cap             12,000,000 records; the stop fires at record 4,830,142, so the cap never binds
 

@@ -1,5 +1,5 @@
 name = "origin200-blank-iso-setup"
-about = """What a user does with the SGI CD (tools/sgimkiso's remaster of the Microsoft NT 4.0 Workstation CD for the Origin 200 and Origin 2000 family) on a blank disk, answering Setup at the keyboard: no answer file, no staged disk. The machine is origin200-iso-setup's (QEMU origin200, one processor, the bench VGA card as the display) with an empty 2 GiB disk. The stage finds no partition and runs ARCINST from the CD (the check types its menus on the serial console), then starts setupldr, and every Setup screen is answered by key on the display. Text mode must choose, by itself, the computer type "SGI Origin 200 and Origin 2000 (IP27)" and our HAL and keyboard and pointer drivers, from TXTSETUP.SIF's lines and the firmware's identifier. GUI mode runs the wizard (name, CD key, computer name, no repair disk, no network) and the file copy from the CD, and the installed system boots to its desktop. tools/ntsetup/checkdisplay then reads the kept disk for the family's display miniports (registered through the CD's SYSTEM hive template and DISPLAY.INF) and checkinstall for the files and services Setup installed."""
+about = """What a user does with the SGI CD (tools/sgimkiso's remaster of the Microsoft NT 4.0 Workstation CD for the Origin 200 and Origin 2000 family) on a blank disk, answering Setup at the keyboard: no answer file, no staged disk. The machine is origin200-iso-setup's (QEMU origin200, one processor, the bench VGA card as the display) with an empty 2 GiB disk. The stage finds no partition and runs ARCINST from the CD (the check types its menus on the serial console), then starts setupldr, and every Setup screen is answered by key on the display. Text mode must choose, by itself, the computer type "SGI Origin 200 and Origin 2000 (IP27)" and our HAL and keyboard and pointer drivers, from TXTSETUP.SIF's lines and the firmware's identifier. GUI mode runs the wizard (name, CD key, computer name, no repair disk, the network page's adapter picked from its list) and the file copy from the CD, and the installed system boots to its desktop. tools/ntsetup/checkdisplay then reads the kept disk for the family's display miniports (registered through the CD's SYSTEM hive template and DISPLAY.INF) and checkinstall for the files and services Setup installed."""
 run = "tools/bootcheck/boot origin200-blank-iso-setup"
 
 [[marker]]
@@ -68,12 +68,13 @@ crop = [0, 0, 640, 200]
 sha256 = "72a8b0fc55a1b76d2458fea3bc9be47422448fed0849e9866736b9fcb6d6903a"
 keys = ["ret"]
 
-# the licence agreement: Page Down to its end, F8 agrees
+# the licence agreement: Page Down until the footer offers F8 (keys that arrive during a repaint are dropped, so a press repeats until the page shows), F8 agrees
 [[answer]]
 name = "licence"
 crop = [0, 0, 640, 200]
 sha256 = "9e46915cf692517e5270a70a120e3513ba803c138bdbfe151ea7771816c29b15"
-keys = ["pgdn*25", "f8"]
+until = { key = "pgdn", crop = [0, 380, 640, 16], sha256 = "95690191c09c6b5ed9dbbd27ea5db59850116c81af7e342d1d57f1d8258f80e5", max = 40 }
+keys = ["f8"]
 
 # the hardware list Setup made from what the firmware reports (computer, display, keyboard, pointer): "The above list matches" is the default
 [[answer]]
@@ -176,12 +177,68 @@ crop = [225, 95, 300, 95]
 sha256 = "05163fb9fe07f116faef71667485954689bd46aac9b92c6ed69daf6444cfe3c8"
 keys = ["ret"]
 
-# "Do not connect this computer to a network at this time": Up picks it
+# the page's radio buttons: a click on "Do not connect" (84 left and 75 up from the screen centre, where the pointer rests) and Down back to "participate"
+# give the page the keyboard when Setup's "preparing" box has left another window active, as a user's click does
 [[answer]]
 name = "network-choice"
 crop = [225, 95, 300, 95]
 sha256 = "5fdd55acc8d3599ad793777671ceb0762bcd431a54a73ad98b896e0a79fd793f"
-keys = ["up", "ret"]
+click = [-84, -75]
+keys = ["down", "ret"]
+
+[[answer]]
+name = "network-adapter-search"
+crop = [225, 105, 310, 70]
+sha256 = "5ce0eec860aa43e623dd3b79185de938e573453f2fda148396e8069925638113"
+keys = ["tab", "ret"]
+
+[[answer]]
+name = "network-adapter-not-found"
+crop = [225, 105, 310, 40]
+sha256 = "851c59b64742c2f941082fe194cc2c38af812b7b29e5f8a6ea937d61fe616448"
+keys = ["tab", "tab", "ret"]
+
+[[answer]]
+name = "network-adapter-list"
+crop = [130, 195, 380, 50]
+sha256 = "29ea2e5bb7680aff8839dc4447cbfc0f6bac2ce6b20a4fc90e3f8278a0e00062"
+keys = ["s", "ret"]
+
+[[answer]]
+name = "network-adapter-chosen"
+crop = [225, 205, 310, 20]
+sha256 = "36362a049965e0db6206663dabd6cad0f43731f079bf05747162cca73c927775"
+keys = ["ret"]
+
+[[answer]]
+name = "network-protocols"
+crop = [225, 105, 310, 30]
+sha256 = "331ce4bfaaf3a8baa5c30356bc34ef238f00c62dfcc22352065725419d841a8a"
+keys = ["ret"]
+
+[[answer]]
+name = "network-ready-to-install"
+crop = [225, 105, 310, 70]
+sha256 = "d5ecbb86ed7a1d950b1475c282a4cc3e96f6b56638aef83244cbc6de6a8b9cd4"
+keys = ["ret"]
+
+[[answer]]
+name = "network-dhcp"
+crop = [125, 200, 400, 20]
+sha256 = "c3a3587f295629d50c63ea25564bbe3123bf7bd33398abc168f41ae051781cb8"
+keys = ["y"]
+
+[[answer]]
+name = "network-start"
+crop = [225, 105, 310, 30]
+sha256 = "108fabc49e5d0d871a536c7ed3ad5d316502a8cb2d4d680c6e09b08712656991"
+keys = ["ret"]
+
+[[answer]]
+name = "network-workgroup"
+crop = [225, 105, 310, 60]
+sha256 = "48551a98957316903dc80cd5e9b643b40a1dd3a1f1d558e7357c37d6488c1ea0"
+keys = ["ret"]
 
 [[answer]]
 name = "finish"

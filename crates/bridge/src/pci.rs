@@ -166,6 +166,12 @@ impl Slots {
         Some(Slots { widget: h.widget, head: bus, present: 0, skip: None, ioc3_device: NO_DEVICE, ioc3_pin: 0 })
     }
 
+    /// Whether `device` of an XBridge holds an IOC3: the onboard one, or a card, known by its ID word. Only slots said
+    /// to hold a card are read.
+    pub fn is_ioc3<B: Io>(&self, b: &mut B, device: u8) -> bool {
+        device == self.ioc3_device || self.present >> device & 1 != 0 && self.skip != Some(device) && self.cfg32(b, device, 0) == IOC3_ID
+    }
+
     /// A configuration dword of `device`, function 0.
     pub fn cfg32<B: Io>(&self, b: &mut B, device: u8, reg: u16) -> u32 {
         self.cfg32_fn(b, device, 0, reg)
@@ -193,6 +199,8 @@ impl Slots {
     }
 }
 
+/// Vendor 0x10a9, device 0x0003.
+const IOC3_ID: u32 = 0x0003_10a9;
 /// A device number no slot has.
 const NO_DEVICE: u8 = 0xff;
 const PAGE: u32 = 4096;

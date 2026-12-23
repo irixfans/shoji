@@ -1,0 +1,50 @@
+# What an attended install from the SGI CD leaves: every driver the family has. The OpenGL driver of each board, the Seeq Ethernet adapter bound by Setup's
+# network page, and the HAL2 audio driver, beside the files the built manifest hashes.
+[[value]]
+hive = "software"
+key = "\\Microsoft\\Windows NT\\CurrentVersion\\OpenGLDrivers"
+name = "newport"
+expect = "newptgl"
+
+[[value]]
+hive = "software"
+key = "\\Microsoft\\Windows NT\\CurrentVersion\\OpenGLDrivers"
+name = "gr2"
+expect = "gr2gl"
+
+[[value]]
+hive = "software"
+key = "\\Microsoft\\Windows NT\\CurrentVersion\\OpenGLDrivers"
+name = "mgras"
+expect = "mgrasgl"
+
+# the adapter script's driver service (an NDIS miniport, group NDIS, started automatically) and the adapter's own service it made
+[[service]]
+name = "seeq8003"
+start = 2
+type = 1
+group = "NDIS"
+
+[[service]]
+name = "seeq80031"
+start = 3
+type = 4
+
+[[value]]
+hive = "software"
+key = "\\Microsoft\\Windows NT\\CurrentVersion\\NetworkCards\\1"
+name = "ProductName"
+expect = "seeq8003"
+
+# audio: the Multimedia applet's Add leaves the service and these Drivers32 values
+[[service]]
+name = "hal2"
+start = 1
+type = 1
+group = "Base"
+
+[[value]]
+hive = "software"
+key = "\\Microsoft\\Windows NT\\CurrentVersion\\Drivers32"
+name = "wave"
+expect = "hal2.dll"

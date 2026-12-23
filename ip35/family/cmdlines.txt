@@ -5,3 +5,4 @@
 "rundll32 setupapi,InstallHinfSection DefaultInstall 128 .\KBDPORT4.INF"
 "rundll32 setupapi,InstallHinfSection DefaultInstall 128 .\ODSY\UNATTEND.INF"
 "rundll32 setupapi,InstallHinfSection DefaultInstall 128 .\KONA\UNATTEND.INF"
+"rundll32 setupapi,InstallHinfSection DefaultInstall 128 .\ICE1724\UNATTEND.INF"

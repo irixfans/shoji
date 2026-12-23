@@ -1,10 +1,8 @@
-//! Where a miniport looks for its IOC3: every PCI bus from 0 upward, every device on each. The IP27 boards have it on bus 0; the
+//! Where a miniport looks for its IOC3: every device on the adapter's PCI bus. The IP27 boards have it on bus 0; the
 //! IP35 HAL numbers the IO-8's and the Fuel's IOC3 head as bus 1.
 
 /// Device numbers on a bus.
 pub const SLOTS_PER_BUS: u32 = 8;
-/// A bus the HAL reports is below this; PCI bus numbers are eight bits wide.
-pub const MAX_BUSES: u32 = 256;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Found {
@@ -28,21 +26,18 @@ impl Found {
     }
 }
 
-/// Finds the first IOC3. `get(bus, slot, cfg)` stands for `HalGetBusData`: it fills `cfg` (the first 0x40 bytes of the slot's
-/// configuration space) and returns the byte count. Zero for slot 0 means the bus does not exist, which ends the scan; a short count
-/// on any other slot is an empty slot.
-pub fn find_on_buses(vendor: u16, device: u16, mut get: impl FnMut(u32, u32, &mut [u32; 16]) -> usize) -> Option<Found> {
+/// The first IOC3 on `bus`, the one NDIS maps the adapter on. `get` stands for `HalGetBusData` over the first 0x40 bytes of a slot:
+/// zero for slot 0 means the bus does not exist, a short count on any other slot an empty slot.
+pub fn find_on_bus(bus: u32, vendor: u16, device: u16, mut get: impl FnMut(u32, u32, &mut [u32; 16]) -> usize) -> Option<Found> {
     let mut cfg = [0u32; 16];
-    for bus in 0..MAX_BUSES {
-        for slot in 0..SLOTS_PER_BUS {
-            cfg.fill(0);
-            let n = get(bus, slot, &mut cfg);
-            if n == 0 && slot == 0 {
-                return None;
-            }
-            if n >= 0x40 && cfg[0] as u16 == vendor && (cfg[0] >> 16) as u16 == device {
-                return Some(Found { bus, slot, bar0: cfg[4] & !0xf, command: cfg[1] as u16, interrupt_line: cfg[15] as u8 });
-            }
+    for slot in 0..SLOTS_PER_BUS {
+        cfg.fill(0);
+        let n = get(bus, slot, &mut cfg);
+        if n == 0 && slot == 0 {
+            return None;
+        }
+        if n >= 0x40 && cfg[0] as u16 == vendor && (cfg[0] >> 16) as u16 == device {
+            return Some(Found { bus, slot, bar0: cfg[4] & !0xf, command: cfg[1] as u16, interrupt_line: cfg[15] as u8 });
         }
     }
     None
@@ -74,30 +69,31 @@ mod tests {
     }
 
     #[test]
+    fn a_cards_ioc3_on_another_bus_is_not_taken_for_the_adapters() {
+        let mut card = bus_data(2, Some((0, 2)));
+        let mut board = bus_data(2, Some((1, 4)));
+        let f = find_on_bus(1, V, D, |b, s, c| if b == 0 { card(b, s, c) } else { board(b, s, c) }).unwrap();
+        assert_eq!((f.bus, f.slot), (1, 4));
+    }
+
+    #[test]
     fn the_ioc3_on_bus_1_is_found_with_its_bar_and_command() {
-        let f = find_on_buses(V, D, bus_data(2, Some((1, 4)))).unwrap();
+        let f = find_on_bus(1, V, D, bus_data(2, Some((1, 4)))).unwrap();
         assert_eq!(f, Found { bus: 1, slot: 4, bar0: 0x1000_0008 & !0xf, command: 6, interrupt_line: 0 });
     }
 
     #[test]
-    fn bus_0_is_still_scanned_first_and_empty_slots_do_not_end_a_bus() {
-        let f = find_on_buses(V, D, bus_data(2, Some((0, 7)))).unwrap();
+    fn empty_slots_do_not_end_a_bus_and_a_missing_bus_has_none() {
+        let f = find_on_bus(0, V, D, bus_data(2, Some((0, 7)))).unwrap();
         assert_eq!((f.bus, f.slot), (0, 7));
-    }
-
-    #[test]
-    fn the_scan_stops_at_the_first_bus_that_does_not_exist() {
-        let mut seen = std::vec::Vec::new();
-        let mut inner = bus_data(2, None);
-        assert_eq!(find_on_buses(V, D, |b, s, c| { seen.push(b); inner(b, s, c) }), None);
-        assert_eq!(seen.iter().max(), Some(&2));
+        assert_eq!(find_on_bus(2, V, D, bus_data(2, None)), None);
     }
 
     #[test]
     fn the_interrupt_line_byte_is_kept_and_is_the_level_when_it_names_a_bridge_pin() {
         let with = |line: u32| {
             let mut inner = bus_data(2, Some((1, 4)));
-            find_on_buses(V, D, |b, s, c| { let n = inner(b, s, c); c[15] = 0x0100 | line; n }).unwrap()
+            find_on_bus(1, V, D, |b, s, c| { let n = inner(b, s, c); c[15] = 0x0100 | line; n }).unwrap()
         };
         assert_eq!(with(1).interrupt_line, 1);
         assert_eq!([1, 6, 8].map(|l| with(l).interrupt_level()), [1, 6, 8], "the level the HAL named, not the device number plus one");
@@ -113,6 +109,6 @@ mod tests {
 
     #[test]
     fn another_vendors_card_is_not_taken() {
-        assert_eq!(find_on_buses(V, D + 1, bus_data(2, Some((1, 4)))), None);
+        assert_eq!(find_on_bus(1, V, D + 1, bus_data(2, Some((1, 4)))), None);
     }
 }
