@@ -19,8 +19,10 @@ per-routine check into one PROM's crate (`--image o2`, the default, `ip27`, `io6
 imported, so rustc checks the caller against its definition; `report.tsv` lists the rest and any disagreeing signatures or
 types. `--registers FILE` takes the `registers.rs` that `sgi-rulesgen` writes beside its `rules.toml`, as
 `crate::registers`; units the rewrite rules changed need it. In the toolchain image,
-`tools/recomp-crate/count.sh [--image NAME] [--registers FILE] UNITS RESULTS.json WORKDIR` builds the crate in both byte orders,
-leaving out what does not compile.
+`tools/recomp-crate/count.sh [--image NAME] [--registers FILE] [--strict] UNITS RESULTS.json WORKDIR` builds the crate in both byte orders,
+leaving out what does not compile, then runs `recomp-lint` and clippy over what is left. Each crate's `report.tsv` gets a
+`check` line per rule (`asm`, `raw address`, `register name`, `state machine`, `clippy`, which includes rustc's warnings) and
+`findings.tsv` lists every finding; `--strict` fails on any.
 
 `recomp-link` (built beside `recomp-crate`; runs in the toolchain image) links such a crate and SGI's data into the O2
 `firmware` segment and packs it with [`pack.py`](../tools/pack/pack.py) into `OUT/prom.bin`:

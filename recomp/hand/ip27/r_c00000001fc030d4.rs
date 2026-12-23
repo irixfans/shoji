@@ -1,3 +1,5 @@
+/// # Safety
+/// IP27 start-up only, with the primary caches unused: it overwrites the instruction cache.
 #[no_mangle]
 pub unsafe extern "C" fn test_icache_arrays() -> i64 {
     extern "C" {

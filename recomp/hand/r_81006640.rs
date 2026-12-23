@@ -1,3 +1,5 @@
+/// # Safety
+/// `address` must be a mapped instruction line, with the cache sizes set up.
 #[no_mangle]
 pub unsafe extern "C" fn icache_fill_block(address: core::ffi::c_int) {
     #[inline(never)]

@@ -1,3 +1,5 @@
+/// # Safety
+/// Start-up on an O2 only, interrupts off: it replaces the exception vectors.
 #[no_mangle]
 pub unsafe extern "C" fn init_trap_vectors() {
     use core::ptr::write_volatile;

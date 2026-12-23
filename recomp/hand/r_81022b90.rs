@@ -1,3 +1,5 @@
+/// # Safety
+/// `value` replaces CP0 Status, so it can turn interrupts or coprocessors on and off.
 #[no_mangle]
 pub unsafe extern "C" fn swap_cp0_status(value: i32) -> i32 {
     let old = recomp_rt::mfc0::<12>();

@@ -1,3 +1,5 @@
+/// # Safety
+/// Interrupts must be off, and the cache sizes set up: it invalidates without writing back.
 #[no_mangle]
 pub unsafe extern "C" fn cache_flush_all() {
     #[inline(never)]

@@ -1,3 +1,5 @@
+/// # Safety
+/// R10000 only, interrupts off and the cache sizes set up: it invalidates without writing back.
 #[no_mangle]
 pub unsafe extern "C" fn cache_flush_by_index() {
     #[inline(never)]

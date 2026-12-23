@@ -1,3 +1,5 @@
+/// # Safety
+/// IP27 start-up only, with the primary caches unused: it overwrites the data cache.
 #[no_mangle]
 pub unsafe extern "C" fn test_dcache_arrays() -> i64 {
     extern "C" {

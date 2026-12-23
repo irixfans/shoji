@@ -1,3 +1,5 @@
+/// # Safety
+/// Interrupts must be off: it invalidates the primary caches without writing dirty lines back.
 #[no_mangle]
 pub unsafe extern "C" fn cache_flush_l1() {
     #[inline(never)]

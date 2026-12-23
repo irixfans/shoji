@@ -1,3 +1,5 @@
+/// # Safety
+/// `index` must be a cached address whose data cache lines may be overwritten.
 #[no_mangle]
 pub unsafe extern "C" fn claim_dcache_lines(index: u64, physical: u64, bytes: u32) {
     // 32-byte lines: those that fit go to way 0, the rest to way 1

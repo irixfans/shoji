@@ -1,3 +1,5 @@
+/// # Safety
+/// IP27 start-up only, secondary cache unused; `report` must be writable for eleven doublewords.
 #[no_mangle]
 pub unsafe extern "C" fn test_scache_arrays(report: i64) -> i64 {
     extern "C" {

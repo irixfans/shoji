@@ -6,6 +6,8 @@ extern "C" {
     fn cache_tag_match_sc();
 }
 
+/// # Safety
+/// Start-up code on an O2 only: it sets up the caches underneath its caller.
 #[no_mangle]
 pub unsafe extern "C" fn cache_init_with_sc() {
     use core::ptr::write_volatile;

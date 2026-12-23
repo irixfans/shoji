@@ -6,6 +6,8 @@ extern "C" {
     fn cache_op_noop();
 }
 
+/// # Safety
+/// Start-up code on an O2 only: it sets up the caches underneath its caller.
 #[no_mangle]
 pub unsafe extern "C" fn cache_init_maybe_sc() {
     use core::ptr::{read_volatile, write_volatile};

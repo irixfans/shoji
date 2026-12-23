@@ -1,3 +1,5 @@
+/// # Safety
+/// IP27 start-up only: it overwrites the whole secondary cache, losing dirty lines.
 #[no_mangle]
 pub unsafe extern "C" fn clear_scache() -> i64 {
     // 128-byte lines per way

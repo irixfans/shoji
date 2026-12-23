@@ -1,3 +1,5 @@
+/// # Safety
+/// IP27 start-up only: it overwrites the whole primary instruction cache.
 #[no_mangle]
 pub unsafe extern "C" fn clear_icache() {
     // 64-byte lines per way

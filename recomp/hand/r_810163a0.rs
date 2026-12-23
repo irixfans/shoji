@@ -2,6 +2,8 @@ extern "C" {
     fn FlushAllCaches();
 }
 
+/// # Safety
+/// `function` must be code taking three words, and `stack_top` the top of an unused stack.
 #[no_mangle]
 pub unsafe extern "C" fn call_on_fresh_stack(
     first: core::ffi::c_int,

@@ -1,3 +1,5 @@
+/// # Safety
+/// IP27 start-up only: it invalidates the secondary cache without writing anything back.
 #[no_mangle]
 pub unsafe extern "C" fn invalidate_scache() -> i64 {
     // 128-byte lines per way

@@ -3,6 +3,9 @@ extern "C" {
 }
 
 /// Called by the runtime's exception entry: keeps SGI's record and register frame around the handler.
+///
+/// # Safety
+/// Only the runtime's exception entry may call it, with the frame it saved.
 #[no_mangle]
 pub unsafe extern "C" fn recomp_exception(saved: &mut recomp_rt::Frame) {
     use core::ptr::{read_volatile, write_volatile};

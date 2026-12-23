@@ -1,3 +1,5 @@
+/// # Safety
+/// IP27 start-up only: it overwrites the whole primary data cache, losing dirty lines.
 #[no_mangle]
 pub unsafe extern "C" fn clear_dcache() {
     // 32-byte lines per way

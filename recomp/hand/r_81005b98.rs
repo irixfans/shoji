@@ -1,3 +1,5 @@
+/// # Safety
+/// Start-up code on an R5000 or R10000 O2 only: the secondary cache must not be in use yet.
 #[no_mangle]
 pub unsafe extern "C" fn secondary_cache_init(config: i32) {
     #[inline(never)]

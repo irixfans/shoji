@@ -6,6 +6,8 @@ extern "C" {
     fn early_init(reason: core::ffi::c_int, counter: core::ffi::c_int);
 }
 
+/// # Safety
+/// Only the previous boot stage may enter it, once: it zeroes RAM and leaves the caller's stack.
 #[no_mangle]
 pub unsafe extern "C" fn firmware_start(reason: core::ffi::c_int, counter: core::ffi::c_int) -> ! {
     // no calls before the new stack: the stage that entered us leaves no stack to rely on
