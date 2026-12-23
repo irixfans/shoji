@@ -1,6 +1,7 @@
 //! The reviewed hand-written routines, linked over stand-ins for their callees and run by hand.py under Unicorn.
 //! Runs in the toolchain image.
 
+mod clippy;
 mod common;
 
 use std::collections::BTreeSet;
@@ -119,6 +120,8 @@ fn the_hand_written_routines_link_and_behave_in_both_byte_orders() {
         let hand = root.join("recomp/hand");
         recomp_crate::generate(&d.join("units"), &results, &d.join("crate"), &root.join("recomp/rt"), Some(&hand), None, &BTreeSet::new())
             .unwrap();
+        let spec = root.join(format!("ip32/targets/{order}-r5000-none.json"));
+        assert_eq!(clippy::hand_findings(&d.join("crate"), &spec, &d.join("clippy")), []);
         fs::write(d.join("first.bin"), [&[0; 8][..], b"SHDR", &0x200u32.to_be_bytes(), &[0; 0x1f0]].concat()).unwrap();
         fs::write(
             d.join("prom.json"),

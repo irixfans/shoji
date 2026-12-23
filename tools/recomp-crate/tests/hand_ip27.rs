@@ -1,6 +1,8 @@
 //! The IP27 hand-written routines, linked into a stand-alone image and run by hand_ip27.py under Unicorn. Runs in the
 //! toolchain image. An Origin crate has no image writer, so the test links its own.
 
+mod clippy;
+
 use std::collections::BTreeSet;
 use std::fs;
 use std::path::PathBuf;
@@ -44,6 +46,8 @@ fn the_ip27_hand_written_routines_behave_in_both_byte_orders() {
         let image = &recomp_crate::images::IP27;
         recomp_crate::generate_for(image, &d.join("units"), "{}", &d.join("crate"), &root.join("recomp/rt"), Some(&hand), None, &BTreeSet::new())
             .unwrap();
+        let spec = root.join(format!("ip27/prom/targets/{order}-r10000-none.json"));
+        assert_eq!(clippy::hand_findings(&d.join("crate"), &spec, &d.join("clippy")), []);
         fs::write(
             d.join("image/Cargo.toml"),
             "[package]\nname = \"image\"\nversion = \"0.0.0\"\nedition = \"2021\"\n\n\

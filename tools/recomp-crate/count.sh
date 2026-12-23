@@ -1,8 +1,9 @@
 #!/bin/sh
-# usage: count.sh [--image o2|ip27|io6|ip35] [--registers FILE] UNITS RESULTS.json WORKDIR   In the toolchain image, for each byte order,
-# builds the generated crate, leaves out the routines rustc rejects and repeats until the rest build.
+# usage: count.sh [--image o2|ip27|io6|ip35] [--registers FILE] [--strict] UNITS RESULTS.json WORKDIR   In the toolchain image, for each
+# byte order, builds the generated crate, leaves out the routines rustc rejects and repeats until the rest build, then counts what
+# recomp-lint and clippy find in it. With --strict it fails when there is any finding.
 set -eu
-registers= image=o2
+registers= image=o2 strict= failed=
 if [ "${1:-}" = --image ]; then
   image=$2
   shift 2
@@ -10,6 +11,10 @@ fi
 if [ "${1:-}" = --registers ]; then
   registers=$2
   shift 2
+fi
+if [ "${1:-}" = --strict ]; then
+  strict=$1
+  shift
 fi
 case $image in
 o2) specs="ip32/targets/mips-r5000-none ip32/targets/mipsel-r5000-none" ;;
@@ -40,8 +45,15 @@ for spec in $specs; do
     echo "$new" >>"$dir/skip"
     grep '^src/g_.*: error' "$dir/log" >>"$dir/errors"
   done
+  # capping lints keeps a denied one from ending the run before the rest are counted
+  if ! (cd "$dir/crate" && CARGO_TARGET_DIR=$work/target cargo clippy --release --target "$root/$spec.json" \
+    -Zbuild-std=core,compiler_builtins -Zjson-target-spec --message-format=json -- --cap-lints warn) >"$dir/clippy.json" 2>"$dir/clippy.log"; then
+    tail -40 "$dir/clippy.log"; echo "count.sh: $target: clippy failed" >&2; exit 1
+  fi
   echo "== $target: left out $(wc -l <"$dir/skip") routines that do not compile"
   grep '^included' "$dir/crate/report.tsv"
+  "$tool" check $strict "$dir/crate" "$dir/clippy.json" || failed=1
   # each routine's first error, with names blanked so like errors group
   awk -F: '!seen[$1]++' "$dir/errors" | sed 's/^[^ ]* //; s/`[^`]*`/`_`/g' | sort | uniq -c | sort -rn
 done
+[ -z "$failed" ] || { echo "count.sh: the checks failed" >&2; exit 1; }

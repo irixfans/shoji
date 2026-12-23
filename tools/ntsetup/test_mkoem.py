@@ -106,6 +106,10 @@ class Lint(Tree):
         self.edit(d, "txtsetup.oem", "SGI Windows NT Drivers", "SGI Origin 300 support disk")
         self.assertIn("txtsetup.oem: the disk is labelled 'SGI Origin 300 support disk', not 'SGI Windows NT Drivers'", mkoem.lint(d))
 
+    def test_two_adapters_of_one_kind_name_both_parameter_sections(self):
+        a = mkoem.parse_ini("[Network]\nInstallAdapters = A\n[A]\nioc3net = one, \\d\nioc3net = two, \\d\n")
+        self.assertLessEqual({"one", "two"}, mkoem.network_sections(a))
+
     def test_a_tag_file_of_another_family_is_refused(self):
         setup = mkoem.parse_ini('[Disks]\nd1 = "SGI Windows NT Drivers", \\windy.tag, \\\n')
         self.assertEqual(mkoem.lint_disks(setup, "ip35"), ["txtsetup.oem: the tag file is 'windy.tag', not the ip35 family's 'sindows.tag'"])

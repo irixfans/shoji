@@ -1,5 +1,6 @@
 //! Translated units (`r_<addr>.rs`, one routine each) into one crate, so rustc checks callers against callees.
 
+pub mod checks;
 pub mod facts;
 pub mod images;
 pub mod link;
@@ -17,6 +18,9 @@ use syn::visit_mut::{self, VisitMut};
 
 /// Symbols the link step's script defines, so no routine has to.
 const PROVIDED: &[&str] = &["recomp_image_end", "recomp_high_start", "recomp_high_end"];
+
+// stable in the pinned toolchain, where asking for them is a warning
+const STABLE: &[&str] = &["c_variadic", "label_break_value", "raw_ref_op"];
 
 /// A declaration that does not match the definition it now resolves to.
 #[derive(Debug)]
@@ -421,10 +425,13 @@ pub fn generate_for(
     }
     // without no_builtins the compiler turns SGI's printf into puts and putchar
     let mut lib = String::from("#![no_std]\n#![no_builtins]\n");
+    // c2rust still asks for features that have since become stable
+    wanted.retain(|f| !STABLE.contains(&f.as_str()));
     if !wanted.is_empty() {
         lib += &format!("#![feature({})]\n", Vec::from_iter(wanted).join(", "));
     }
-    lib += "#![allow(dead_code, non_camel_case_types, non_snake_case, non_upper_case_globals, unused)]\n\n\
+    // names keep the case the facts and C gave them; everything else is for the checks to count
+    lib += "#![allow(non_camel_case_types, non_snake_case, non_upper_case_globals)]\n\n\
             pub mod routines;\npub mod types;\n";
     let mut routines = String::new();
     for (group, members) in groups {

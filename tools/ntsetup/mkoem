@@ -85,7 +85,14 @@ def parse_ini(text):
             sec = out.setdefault(line.strip("[]").lower(), {})
         elif line and sec is not None:
             k, _, v = line.partition("=")
-            sec[k.strip().strip('"').lower()] = v.strip()
+            k = k.strip().strip('"').lower()
+            # a repeated key's last line wins; the others stay, since a second adapter of one kind repeats its key
+            if k in sec:
+                old = k + " "
+                while old in sec:
+                    old += " "
+                sec[old] = sec[k]
+            sec[k] = v.strip()
     return out
 
 
