@@ -1,14 +1,14 @@
 #!/bin/sh
 # Start a magnum guest detached in the project build container.
 # usage: run-magnum.sh NAME DISK.qcow2 [extra qemu args...]
-# env: LAUNCHER (worktree), SRC (qemu worktree), WORK (scratch dir),
+# env: RUN_TOOL_TREE (worktree), SRC (qemu worktree), WORK (scratch dir),
 #      PROM (default stock NTPROM.RAW), CDROM (iso path, optional)
 set -eu
 name=$1; disk=$2; shift 2
-: "${LAUNCHER:?}" "${SRC:?}" "${WORK:?}"
+: "${RUN_TOOL_TREE:?}" "${SRC:?}" "${WORK:?}"
 prom=${PROM:-$WORK/NTPROM.RAW}
-cd "$LAUNCHER"
-img=${IMG:-$(tools/launcher build qemu --src "$SRC" --image-only)}
+cd "$RUN_TOOL_TREE"
+img=${IMG:-$(<run-tool> build qemu --src "$SRC" --image-only)}
 cd_args=
 [ -n "${CDROM:-}" ] && cd_args="-cdrom /cd.iso"
 rm -f "$WORK/$name.qmp" "$WORK/$name.gdb"

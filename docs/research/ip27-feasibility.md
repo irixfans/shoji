@@ -2,7 +2,7 @@
 
 Status: research note, unreviewed. Nothing was built, booted or tested for it.
 It reads manuals, datasheets, QEMU manual pages, public Linux sources and the
-shipped IP27 PROM 6.156 (static reading through `tools/launcher disasm`). What
+shipped IP27 PROM 6.156 (static reading through `<run-tool> disasm`). What
 the NT kernel itself needs (R10000 support, TLB and cache code, fixed
 entries) is the sibling kernel study's subject and is only flagged here.
 
@@ -354,7 +354,7 @@ check is re-derived from the PROM 6.156 payload. A reader who treats that as
 exposure should say so before anyone implements the reset path from this note.
 `refs/irix-source/`, the restricted software store, the NT research kernel and
 leaked NT source were not touched. The only firmware read was the shipped
-IP27 PROM payload through `tools/launcher disasm`, plus file sizes in the
+IP27 PROM payload through `<run-tool> disasm`, plus file sizes in the
 firmware directory.
 
 Main sources: R10000 User's Manual v2.0 (printed pp. 104, 153, 164-165, 239-240,

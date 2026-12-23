@@ -22,7 +22,7 @@ IP27 slice 6 compares identical to its last console line with eight leaf routine
 
 ## Amendment, 2026-11-29: the test is behavioural, not bytes
 
-Every rebuilt PROM is Rust. A Rust rebuild is identical when it matches the stock run in requests, RAM stores and console, not in SGI's bytes. Stack-frame and return-address stores are a declared divergence class, in progress on branch `branch`.
+Every rebuilt PROM is Rust. A Rust rebuild is identical when it matches the stock run in requests, RAM stores and console, not in SGI's bytes. Stack-frame and return-address stores are a declared divergence class, in progress on branch `f1-frame-stores`.
 
 ## Links
 

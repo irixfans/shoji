@@ -1,54 +1,63 @@
 # Known issues
 
-Everything below was seen in an emulator. None of it has been checked on real hardware, and the real machines may differ.
+Everything below was seen in an emulator. None of it has been checked on real hardware, and the real machines may differ. The test names
+are the automated boot checks in `tools/bootcheck/checks` of the source archive.
 
-## Things you must supply or build
+## What you must supply or build
 
-- **There is no O2 firmware in the release.** Building it needs your own PROM image, because the build packs SGI's modules into
-  it. The Indy's firmware is shipped as parts, and you join them with your own PROM image.
-- **There is no standalone launcher.** The emulator command lines live in `tools/bootcheck/boot`. The tool that makes the install
-  CD is still being written (see [the guide](README.md#make-the-install-cd)).
-- **The Origin and Origin 300 installs run through a bring-up stage that you build from source** (`devarc/build.sh`). Setup
-  through SGI's PROM and the chain loader has not been run.
-- **The Indy needs iris branch `indy/nt`**, which is not in iris's main branch. Setup needs its fix for unaligned accesses.
-  The Origin and Origin 300 families need a QEMU `sgi-origami` that reads the node flash a doubleword at a time and has
-  the little-endian PIC. The O2 needs a QEMU that models the little-endian CPU module.
+- **Your own Microsoft CD.** Only the final NT 4.0 Workstation build for MIPS (4.0.1381 with Service Pack 1) is supported. `sgimkiso` warns on any other
+  build and goes on. NT Server is not part of this preview. Some Server installs passed in the emulator, but the release does not document or support them.
+- **Your own SGI PROM image** for every route that starts from or rebuilds SGI's PROM. The release holds no SGI file. The Indy needs its IP24 PROM, the
+  Origin 200 and 2000 their 6.156 PROMs (and the Origin 2000 its base I/O PROM), and the Origin 300 family its 6.210 PROM. The O2's PROM needs
+  none.
+- **There is no one-command launcher.** The emulator command lines in the install guides are the test harness's with its scripting removed. They have
+  not been typed in by hand. The harness itself, `tools/bootcheck/boot`, is in the source archive and is the reference.
+- **The emulators.** The Indy needs the iris build in the release: upstream iris lacks the little-endian Indy and the NT fixes. The O2 needs a QEMU with the
+  O2 flash model, which is still in review: until it lands the O2's checks run with `-icount`, and one of them (`o2-r10000-prom-desktop`) needs it for a separate reason. The Origin 200 and 2000 need a QEMU that reads a little-endian CPU's node flash a doubleword at a time and, on
+  the Origin 300 family, one with the little-endian PIC.
 
 ## Reliability
 
-- Several checks passed in one run and failed in the next without a cause: two-processor starts on the Origin 200 and 2000,
-  the Onyx 350's desktop, and the network, serial, USB and sound checks of the Origin 300 family. The tables say which. Expect an
-  occasional bad boot.
-- Two-processor NT boots on the Origin family stopped with STOP 0x3B in 29 of 32 runs when the emulator ran single-threaded.
-  The cause is not confirmed. The checks use the multi-threaded mode.
-- The `origin2000-rad4km-mp2-setup` run once stopped with STOP 0xA while NT mapped an image: a race in NT's mapping, known,
-  not retried.
-- The Tezro and Onyx 350 uniprocessor sets are the ones that pass Setup. `tezro-setup` hangs in GUI mode and `onyx350-setup` stops
-  with STOP 0x3B in the installed system's first boot.
-- The Origin 350's Server Setup (`origin350-server-setup`) fails on a timeout in the check's start-up script. The cause is not found.
+- Several checks passed in one run and failed in the next, and nobody has found why: two-processor starts on the Origin 200 and 2000, the Onyx 350's desktop,
+  and the network, serial, USB and sound checks of the Origin 300 family. Expect an occasional bad boot.
+- Under heavy host load, a blank-disk install can stall because Setup's window loses focus. On the Origin 300 it stopped at the network page in 8 of 12
+  runs with about 20 jobs running at once and in none of 13 at 5 to 8 jobs. The cause is a Setup window left inactive, so the check now clicks the page first; do the same by hand. Text mode can also lose keys: if it stays on
+  the licence page, press Page Down again until F8 is offered.
+- Two-processor NT boots on the Origin family stopped with STOP 0x3B in 29 of 32 runs when the emulator ran single-threaded. The cause is not confirmed.
+  The checks use the multi-threaded mode.
+- The Origin 2000 with two RAD4-KM nodes once stopped with STOP 0xA while NT mapped an image. It is a race in NT's own code and is not retried.
+- The Tezro's and Onyx 350's four-processor installs fail (`tezro-setup` hangs in GUI mode, `onyx350-setup` stops with STOP 0x3B on the first boot). The
+  one-processor installs, which the family CD's checks use, pass.
+- Setup through SGI's PROM and the chain loader has run on the Origin 200 with one processor and on the Origin 300. The other machines install on the bring-up firmware.
 
-## Features that are missing or limited
+## Missing or limited, by machine
 
-- **Graphics is a stand-in on the Origin 300 family.** NT shows a VGA card, not SGI's board. The Origin 200 and 2000 use a plain
-  RAD4 framebuffer. The Indy and O2 have accelerated drivers but OpenGL is software with a few test scenes.
-- **The Indy's Newport runs at 1280 x 1024 with 8 bits only.**
-- **Sound:** the Indy has playback and volume but no recording. The O2's playback check is out of date, so only the driver
-  install counts. Details are in [the feature table](features.md).
-- **Crash dumps:** the O2 dump hangs after the STOP. No Origin 300 family machine other than the Origin 300 and 350 has a dump
-  check.
-- **Switching to IRIX** works on the Origin 300 family only, with your own IRIX disk. On the Indy it fails, and on the Origin 200
-  and 2000 and O2 the release has no image that can switch back.
-- **Our own PROM instead of SGI's** reached the NT desktop on the Origin 200, the Origin 300 with two processors, Fuel, Origin 350,
-  Onyx 350 and Tezro (2026-12-20, one run each). It does not start on the Origin 2000 yet, and the release does not use it on any
-  of them.
-- **USB** has no driver for the O2, Origin 200 or Origin 2000, and the Indy has no USB hardware. The Origin 300 family has a USB stack.
-- **Serial on the Indy** fails its check on the iris this release names, for want of a loopback in iris.
-- **NT Server** is installed only where the table says so. Server Setup needs your NT 4.0 Server CD.
-- **Real hardware:** nothing is known. In particular, whether a real PROM replays the mode word at reset, how real flash behaves
-  when the chain loader rewrites it, and the byte order of a real O2 module are inferred or unknown, and are stated as such in
-  the documents under `docs/status`.
+- **Indy.** The Newport display runs at 1280 x 1024 with 8 bits per pixel only. Shut Down passed in some runs and stopped one word short of
+  "computer." in others. Serial fails its check on the iris in the release, for want of a loopback in iris's serial chip. The R5000 board does not start.
+  Sound plays and has a volume control and no recording. There is no USB, because the Indy has none. Dual boot back to IRIX fails.
+- **O2.** There is no crash dump: after a STOP, the dump hangs at "Beginning dump of physical memory", and the emulator fix is not in. OpenGL is software,
+  tested on a few scenes. The playback check for sound is out of date, so only the driver install counts. There is no USB driver. The blank-disk install runs
+  only on the bring-up firmware, because the PROM's layer cannot write the disk.
+- **Origin 200 and 2000.** Most checks draw on a plain framebuffer (the RAD4) or a VGA card, with NT's own software OpenGL. The blank-disk installs reach the desktop with a RAD4 board alone, with IMPACT and on the Onyx2's InfiniteReality pipe. The RAD4's Display Settings box used to open at 640 x 480 and refuse Enter until Test was pressed; the family CD now gives the board its default settings. Setup does not run unattended on a
+  blank disk on any machine, because `arcinst` cannot stage the files unattended text mode needs. The way back to IRIX is not shown. There is no
+  USB driver. Sound plays on a RAD1 and recording is unreliable. The Origin 2000's own PROM does not start yet.
+- **Origin 300 family.** The Fuel's VPro has installed from a blank disk and is the only display (`fuel-vpro-blank-iso-setup`); the Tezro's and Onyx 350's VPro and the Onyx 350's InfiniteReality pipe install from a prepared disk. The other checks use a VGA card, and no drawing, OpenGL or STOP check of a board has a recorded pass in this release.
+  Crash dump and profile have checks on some machines and none on others. The audio driver installs on every machine of the family and works only with a DM8 option board.
+- **Every machine.** Setup's network page does not detect the Ethernet adapter on an attended install: the user picks the machine's SGI entry from Select from list. The Origin 300 and Fuel list the IOC3 and the BCM570x; take the IOC3.
+
+## Our own PROMs
+
+The rebuilt PROMs are a tech preview. An instruction-level translator makes them, and it is being replaced. Most of the code in an Indy, Origin or Origin 300
+PROM is still SGI's, joined with ours over your own image. The O2's is built from our source. Each Origin 300 family machine reached the desktop from its own PROM in one run, and the
+Origin 200 in one run.
 
 ## Security
 
-The answer files give the Administrator account an empty password and log on automatically for the checks. Do not expose
-a guest installed from this release to a network you do not control.
+The unattended install gives the Administrator account an empty password and logs on by itself. Do not expose a guest installed that way to a network you do not
+control.
+
+## Real hardware
+
+Nothing is known. In particular, whether a real PROM replays the mode word at reset, how real flash behaves when the chain loader rewrites it, and the byte order of a real
+O2 CPU module are inferred or unknown. If you try any of this on a real machine, the most useful report says which machine, which release and which PROM version, and
+attaches the serial log.

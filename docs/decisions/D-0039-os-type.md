@@ -6,7 +6,7 @@
 
 ## Context
 
-D-0022 made the OS choice a "live view" of the byte-order latch, set through a `setenv` hook, and D-0031 gave the reflashable machines a `boot ... nt` switch and a Return to IRIX item instead. A UX pass (the boot UX draft (`docs/designs/boot-ux-draft.md` on branch `branch`)) found that an unmodified `setenv` cannot persist a name the PROM's table does not know: on the Origin 300 model `setenv -p` of an unknown name was lost at reset, and IRIX's `nvram` cannot define new names. DEC's Alpha solved the same choice with one SRM variable, `os_type`, that either console can set.
+D-0022 made the OS choice a "live view" of the byte-order latch, set through a `setenv` hook, and D-0031 gave the reflashable machines a `boot ... nt` switch and a Return to IRIX item instead. A UX pass (the boot UX draft (`docs/designs/boot-ux-draft.md` on branch `boot-ux`)) found that an unmodified `setenv` cannot persist a name the PROM's table does not know: on the Origin 300 model `setenv -p` of an unknown name was lost at reset, and IRIX's `nvram` cannot define new names. DEC's Alpha solved the same choice with one SRM variable, `os_type`, that either console can set.
 
 ## Decision
 
@@ -42,5 +42,5 @@ On the model: whether a node-board serial change, `resetenv` or the PROM's NVRAM
 ## Links
 
 - [os-type](../designs/os-type.md)
-- the boot UX draft (`docs/designs/boot-ux-draft.md` on branch `branch`) and its walkthrough on `branch`
+- the boot UX draft (`docs/designs/boot-ux-draft.md` on branch `boot-ux`) and its walkthrough on `boot-ux-walk`
 - [D-0022](D-0022-os-choice-is-the-latch.md), [D-0031](D-0031-two-firmwares-alpha-style.md), [D-0001](D-0001-shoji-repository-and-port-names.md), [D-0032](D-0032-flash-erase-safety.md)

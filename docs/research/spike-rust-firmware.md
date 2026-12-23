@@ -123,9 +123,9 @@ host.
 Build the QEMU tree (done once, 3 min 55 s, produced `build-fast`):
 
 ```
-tools/launcher worktree new rust-fw-hello
+<run-tool> worktree new rust-fw-hello
 git -C <qemu worktree> reset --hard ce31f398f2a      # sgi-origami-o2-le-spike head
-tools/launcher build qemu --src <qemu worktree>
+<run-tool> build qemu --src <qemu worktree>
 ```
 
 Build the firmware (builds the image if needed, runs cargo in it, writes
@@ -169,9 +169,9 @@ serial: b'shoji hello CRIME=00000000000000b1\r\n'
 
 `ram[0x3008]` is the CRIME ID the firmware stored back with `sd`, so the
 doubleword store is exercised as well as the load. I ran the built binary
-directly on the host, not through `tools/launcher run`: the register-test
+directly on the host, not through `<run-tool> run`: the register-test
 profile refuses to start without qtest (`register-test-profile requires
-QTest`). I did not try `tools/launcher run prom`; it is driven by the machine
+QTest`). I did not try `<run-tool> run prom`; it is driven by the machine
 catalogue and I did not check whether it can pass these options.
 
 ## Image

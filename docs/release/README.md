@@ -6,7 +6,7 @@ says what ships and what is still open. This is a tech preview, and its bar is l
 
 | Family | Machines | Emulator |
 |---|---|---|
-| Indy | Indy (IP24) | iris, with changes that are under review (not shipped here) |
+| Indy | Indy (IP24) | iris, built from our fork (in the release) |
 | O2 | O2 (IP32), R5000 and R10000 modules | QEMU, from a `sgi-origami` release |
 | Origin 200 and 2000 | Origin 200, Origin 2000 on one and two nodes | QEMU, from a `sgi-origami` release |
 | Origin 300 family | Origin 300, Fuel, Origin 350, Tezro, Onyx 350 | QEMU, from a `sgi-origami` release |
@@ -24,7 +24,7 @@ we wrote. **They contain no Microsoft and no SGI files**, and no Microsoft file 
 |---|---|
 | A Windows NT 4.0 for MIPS CD (Workstation, or Server for the Server variants), as an ISO image | every machine |
 | SGI's PROM image for your machine, from a machine you own or your own archive (list below) | the machines that start from SGI's PROM |
-| An emulator: QEMU from a `sgi-origami` release (O2, Origin families), or an iris build that carries the changes under review (Indy) | every machine |
+| An emulator: QEMU from a `sgi-origami` release (O2, Origin families), or the iris build in the release (Indy) | every machine |
 
 The PROM images the release expects:
 
@@ -45,33 +45,32 @@ A machine can start NT by more than one route, and each route that works is ship
 
 1. our bring-up firmware, a small firmware of ours that does what the PROM would do;
 2. SGI's PROM plus our chain loader;
-3. our own little-endian PROM, a tech preview, shipped on each machine once its checks pass. Today that is the Origin 200, the Origin 300 family and the Indy.
+3. our own little-endian PROM, a tech preview, shipped on each machine once its checks pass. It is the only route for the Indy and the O2's unattended install, and it also starts the Origin 200 and the Origin 300 family.
 
-The bring-up firmware and SGI's PROM plus our loader ship as rungs of this ladder. The Indigo2 is not part of this release, and its Express graphics checks are off until our PROM loads that board's console files.
+The bring-up firmware and SGI's PROM plus our loader ship as rungs of this ladder. The Indigo2 is not part of this release. Its Newport and Express boards install from the Indy's family CD on a blank disk (the Express board's console files travel in the PROM image you build), and its IMPACT board does not run.
 
 [The release plan](plan.md#a-ladder-of-boot-routes) has the table. [The feature table](features.md) says which route each check ran on.
 
 ## Emulators
 
-QEMU binaries come from a QEMU `sgi-origami` release. They are not built or shipped from this repository.
+QEMU binaries come from a QEMU `sgi-origami` release. They are not built or shipped from this repository. The release notes name the one the results used. That name does not exist yet: the O2 needs a QEMU release with the flash model that is now in
+review (without it the O2's checks need `-icount`), and the tag is filled in when it exists. The O2 IRIX reboot fix and the display timing fix the O2's installs hit are already merged.
 
-iris builds are not shipped from here either. The Indy depends on iris changes that are under review
-([which, and why](../status/iris-dependencies.md)). The Indy ships once a usable iris build carries them, upstream or as a
-tagged build, and [the cross-check against other emulators](../research/indy-emulator-crosscheck.md) contradicts none of them.
-Until then, the Indy runs only on an iris build that carries the changes.
+The Indy runs on iris, and upstream iris lacks the little-endian Indy and the Windows NT fixes ([which, and why](../status/iris-dependencies.md)).
+The release therefore ships an iris build of its own, made by `tools/release/build-iris` from two branches of a fork. Once upstream takes those
+changes, the build is no longer needed.
 
 ## The assets
 
 | File | What it is |
 |---|---|
-| `shoji-VERSION-oem-FAMILY.tar.gz` | One per IP family: the driver disk (`txtsetup.oem`, the HAL and the drivers) and the answer files that make Setup run unattended, in one directory for each variant of a machine in the family |
-| `shoji-VERSION-chainload.tar.gz` | The chain loader for the Origin and Origin 300 families: the program SGI's PROM starts, our firmware layers and ready-made boot disks, with the `vhdisk` tool |
-| `shoji-VERSION-indy-firmware.tar.gz` | The parts of our Indy firmware and the packer that joins them with your own PROM image into one flash image |
+| `shoji-VERSION-FAMILY.tar.gz` | One per IP family (`ip22`, `ip27`, `ip32`, `ip35`): `sgimkiso`, our HAL and drivers, the firmware of each install route, the scripts that join our firmware with your SGI PROM image, an install guide for the family, `known-issues.md`, `LICENSE` and `NOTICES` |
+| `shoji-VERSION-iris-linux-x86_64.tar.gz` | The iris emulator for the Indy, built from the commits named in `IRIS-SOURCE` |
 | `shoji-VERSION-source.tar.gz` | The source of this repository at the release commit |
 | `SHA256SUMS` | Checksums of every file above. Check them before you use anything |
 
-There is no ready-made O2 firmware. The O2 image is built from the source with your own PROM image, because the build packs
-SGI's modules into it.
+[tools/release](../../tools/release/README.md) says how a release is built. The O2's rebuilt PROM is built from our source and needs no SGI image.
+For the Indy, the Origin families and their rebuilt PROMs, you join our parts with your own PROM image: the family's guide has the commands.
 
 ## Make the install CD
 
@@ -79,15 +78,16 @@ NT Setup reads a CD. You make the CD from your NT 4.0 MIPS CD and our built driv
 writes the ISO itself. Its README is the reference for the command line:
 
 ```sh
-target/release/sgimkiso --machine ip35 --nt-iso NTWKS40A.iso --drivers BUILT -o ip35.iso --disk ip35.raw
+bin/sgimkiso --machine ip35 --nt-iso NTWKS40A.iso --drivers BUILT -o ip35.iso --disk ip35.raw
 ```
 
 `--machine` takes the IP family of your machine (`ip22` Indy and Indigo2, `ip27` Origin 200 and 2000, `ip30` Octane and Octane2, `ip32` O2, `ip35` Origin 300, Fuel, Origin 350, Tezro and Onyx 350), and `sgimkiso --list` names them. There is one CD per family: Setup picks the kernel and HAL and the SCSI, display, keyboard and pointer drivers of the machine it runs on from the identifiers the firmware reports (`_mp` after the board identifier means more than one processor), and every display driver of the family is installed with each looking for its own board, so there is no machine name, no display choice and no driver option. `BUILT` is a directory of our built files, laid out as the README describes.
 
 With `--disk` the CD pairs with a prepared disk and Setup runs unattended to the desktop. Without it the CD is for a blank disk: the firmware's disk tool
 (`arcinst`, which the stage starts from the CD when the disk has no partition) makes the system partition, and you answer Setup's screens; text mode finds our HAL, display,
-keyboard and pointer by itself. On the O2 that completes text mode and starts GUI mode, which stops at the display driver for the reason the [tool's README](../../tools/sgimkiso/README.md) gives, so for a
-working install today use `--disk`.
+keyboard and pointer by itself. This has reached the desktop on the Indy, the O2, the Origin 200 (with a VGA card, and with a RAD4 board alone), the Origin 2000 with IMPACT, the Onyx2,
+the Origin 300 and the Fuel with VPro ([the feature table](features.md) has the checks). On the O2 it needs the bring-up firmware, not the rebuilt PROM. Text-mode Setup can lose a key that arrives while it repaints a page: if it stays
+on the licence page, press Page Down again until F8 is offered.
 
 What the tool does, in words: it adds our HAL, drivers and answer file to a copy of your NT CD's contents, extends `TXTSETUP.SIF`
 so text-mode Setup installs them, and writes an ISO. Your NT CD is never modified and nothing of Microsoft's
@@ -99,8 +99,9 @@ an NT MIPS CD at all or one of our files is missing.
 
 ## Install and boot
 
-[install.md](install.md) has the steps for each machine: the emulator settings, which firmware starts the machine, how Setup runs
-and how to boot the installed disk afterwards.
+Each family archive has its own install guide as `README.md`: the emulator settings, the routes and their pros and cons, how Setup runs
+and how to boot the installed disk afterwards. The sources are `install-ip22.md`, `install-ip27.md`, `install-ip32.md` and `install-ip35.md`
+in this directory, and the top-level [README](../../README.md) says what works on each machine.
 
 ## Licence and notices
 

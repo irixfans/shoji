@@ -1,0 +1,446 @@
+# What works, per machine.
+#
+# Each claim names the automated check behind it and the document on main that records the run. `tools/release/release docs`
+# renders these rows into the README and the install guides; the release tests fail when a check or record named here is missing.
+# Every result is from an emulator. No check has run on real hardware.
+
+[[claim]]
+family = "ip22"
+machine = "Indy"
+what = "Installs NT from the SGI CD onto a blank disk, answered by hand, and reaches the desktop at 1280 x 1024"
+route = "rebuilt PROM"
+check = "indy-blank-iso-setup"
+result = "passed twice on 2026-12-22; 18 of 18 install assertions"
+record = "docs/notebooks/shared.md"
+
+[[claim]]
+family = "ip22"
+machine = "Indigo2 with Newport (not in this release)"
+what = "Installs NT from the SGI CD onto a blank disk, answered by hand, and reaches the desktop at 1280 x 1024"
+route = "rebuilt PROM"
+check = "indigo2-newport-blank-iso-setup"
+result = "passed twice on 2026-12-22; 18 of 18 install assertions"
+record = "docs/notebooks/shared.md"
+
+[[claim]]
+family = "ip22"
+machine = "Indigo2 with Express (not in this release)"
+what = "Installs NT from the SGI CD onto a blank disk, answered by hand, and reaches the desktop at 1280 x 1024; our PROM stages the board's console files from the flash"
+route = "rebuilt PROM"
+check = "indigo2-express-blank-iso-setup"
+result = "passed twice on 2026-12-22; 18 of 18 install assertions"
+record = "docs/notebooks/shared.md"
+
+[[claim]]
+family = "ip22"
+machine = "Indigo2 with IMPACT (not in this release)"
+what = "Installs NT from the SGI CD onto a blank disk, answered by hand, and reaches the desktop at 1280 x 1024; emulator only, a real board may stay dark"
+route = "rebuilt PROM"
+check = "indigo2-impact-blank-iso-setup"
+result = "passed on 2026-12-22; 39 of 39 install assertions"
+record = "docs/notebooks/shared.md"
+
+[[claim]]
+family = "ip22"
+machine = "Indy"
+what = "Installs unattended from the SGI CD and a prepared disk"
+route = "rebuilt PROM"
+check = "indy-iso-setup"
+result = "passed 2026-12-21; 19 of 19 install assertions; the run's launcher timed out afterwards and the recorded run was verified offline"
+record = "docs/notebooks/shared/2026-12-21-family-display-autodetect.txt"
+
+[[claim]]
+family = "ip22"
+machine = "Indy"
+what = "Starts the installed system to the desktop from cold power-on"
+route = "rebuilt PROM"
+check = "indy-le-prom-desktop"
+result = "passed 2026-12-19"
+record = "docs/release/features.md"
+
+[[claim]]
+family = "ip22"
+machine = "Indy"
+what = "Restarts from Start, Shut Down, Restart"
+route = "rebuilt PROM"
+check = "indy-restart"
+result = "passed 2026-12-19"
+record = "docs/release/features.md"
+
+[[claim]]
+family = "ip22"
+machine = "Indy"
+what = "Answers ping through the Seeq Ethernet driver"
+route = "rebuilt PROM"
+check = "indy-net"
+result = "passed 2026-12-19; ten of ten replies"
+record = "docs/release/features.md"
+
+[[claim]]
+family = "ip22"
+machine = "Indy"
+what = "Writes a crash dump after a STOP and restarts"
+route = "rebuilt PROM"
+check = "indy-dump"
+result = "passed 2026-12-19"
+record = "docs/release/features.md"
+
+[[claim]]
+family = "ip32"
+machine = "O2"
+what = "Installs NT from the SGI CD onto a blank disk, answered by hand, and reaches the desktop"
+route = "bring-up firmware"
+check = "o2-blank-iso-setup"
+result = "passed 2026-12-21 and again 2026-12-22; 12 of 12 install assertions"
+record = "docs/notebooks/shared.md"
+
+[[claim]]
+family = "ip32"
+machine = "O2"
+what = "Installs unattended from the SGI CD and a prepared disk"
+route = "rebuilt PROM"
+check = "o2-iso-setup"
+result = "passed 2026-12-21"
+record = "docs/notebooks/shared/2026-12-21-family-display-autodetect.txt"
+
+[[claim]]
+family = "ip32"
+machine = "O2"
+what = "Starts the installed system to the desktop on the R5000 module"
+route = "rebuilt PROM"
+check = "o2-prom-desktop"
+result = "passed 2026-12-19"
+record = "docs/release/features.md"
+
+[[claim]]
+family = "ip32"
+machine = "O2"
+what = "Starts the installed system to the desktop on the R10000 module"
+route = "rebuilt PROM"
+check = "o2-r10000-prom-desktop"
+result = "passed 2026-12-19"
+record = "docs/release/features.md"
+
+[[claim]]
+family = "ip32"
+machine = "O2"
+what = "Answers ping through the MACE Ethernet driver"
+route = "rebuilt PROM"
+check = "o2-net-node"
+result = "passed 2026-12-19"
+record = "docs/release/features.md"
+
+[[claim]]
+family = "ip32"
+machine = "O2"
+what = "Shuts down and powers off"
+route = "rebuilt PROM"
+check = "o2-poweroff"
+result = "passed 2026-12-19"
+record = "docs/release/features.md"
+
+[[claim]]
+family = "ip27"
+machine = "Origin 200"
+what = "Installs NT from the SGI CD onto a blank disk, answered by hand, and reaches the desktop"
+route = "bring-up firmware"
+check = "origin200-blank-iso-setup"
+result = "passed 2026-12-21; 21 of 21 install assertions; the display is a VGA card in the emulator"
+record = "docs/notebooks/shared.md"
+
+[[claim]]
+family = "ip27"
+machine = "Origin 200"
+what = "Installs unattended from the SGI CD and a prepared disk, with one processor"
+route = "bring-up firmware"
+check = "origin200-iso-setup"
+result = "passed 2026-12-21"
+record = "docs/notebooks/shared/2026-12-21-family-display-autodetect.txt"
+
+[[claim]]
+family = "ip27"
+machine = "Origin 200"
+what = "Installs unattended with two processors"
+route = "bring-up firmware"
+check = "origin200-mp-iso-setup"
+result = "passed 2026-12-21"
+record = "docs/notebooks/shared/2026-12-21-family-display-autodetect.txt"
+
+[[claim]]
+family = "ip27"
+machine = "Origin 2000"
+what = "Installs unattended with one node"
+route = "bring-up firmware"
+check = "origin2000-iso-setup"
+result = "passed 2026-12-21"
+record = "docs/notebooks/shared/2026-12-21-family-display-autodetect.txt"
+
+[[claim]]
+family = "ip27"
+machine = "Origin 2000"
+what = "Installs unattended with two nodes"
+route = "bring-up firmware"
+check = "origin2000-mp2-iso-setup"
+result = "passed 2026-12-21"
+record = "docs/notebooks/shared/2026-12-21-family-display-autodetect.txt"
+
+[[claim]]
+family = "ip27"
+machine = "Origin 200"
+what = "Starts the installed system to the desktop, one processor"
+route = "stock PROM and chain loader"
+check = "origin200-prom-desktop"
+result = "passed 2026-12-19"
+record = "docs/release/features.md"
+
+[[claim]]
+family = "ip27"
+machine = "Origin 2000"
+what = "Starts the installed system to the desktop, one node"
+route = "stock PROM and chain loader"
+check = "origin2000-prom-desktop"
+result = "passed 2026-12-19"
+record = "docs/release/features.md"
+
+[[claim]]
+family = "ip27"
+machine = "Origin 200"
+what = "Starts the installed system to the desktop from our PROM alone"
+route = "rebuilt PROM"
+check = "origin200-le-prom-desktop"
+result = "passed in one run on 2026-12-20"
+record = "docs/release/features.md"
+
+[[claim]]
+family = "ip35"
+machine = "Origin 300"
+what = "Installs NT from the SGI CD onto a blank disk, answered by hand, and reaches the desktop"
+route = "bring-up firmware"
+check = "origin300-blank-iso-setup"
+result = "passed 2026-12-21 on a rerun; 18 of 18 install assertions; an earlier run hung when Setup lost focus under host load"
+record = "docs/notebooks/shared.md"
+
+[[claim]]
+family = "ip35"
+machine = "Origin 300"
+what = "Installs unattended from the SGI CD and a prepared disk"
+route = "bring-up firmware"
+check = "origin300-iso-setup"
+result = "passed 2026-12-21"
+record = "docs/notebooks/shared/2026-12-21-family-display-autodetect.txt"
+
+[[claim]]
+family = "ip35"
+machine = "Fuel"
+what = "Installs unattended"
+route = "bring-up firmware"
+check = "fuel-iso-setup"
+result = "passed 2026-12-21"
+record = "docs/notebooks/shared/2026-12-21-family-display-autodetect.txt"
+
+[[claim]]
+family = "ip35"
+machine = "Origin 350"
+what = "Installs unattended"
+route = "bring-up firmware"
+check = "origin350-iso-setup"
+result = "passed 2026-12-21"
+record = "docs/notebooks/shared/2026-12-21-family-display-autodetect.txt"
+
+[[claim]]
+family = "ip35"
+machine = "Tezro"
+what = "Installs unattended"
+route = "bring-up firmware"
+check = "tezro-iso-setup"
+result = "passed 2026-12-21"
+record = "docs/notebooks/shared/2026-12-21-family-display-autodetect.txt"
+
+[[claim]]
+family = "ip35"
+machine = "Onyx 350"
+what = "Installs unattended"
+route = "bring-up firmware"
+check = "onyx350-iso-setup"
+result = "passed 2026-12-21"
+record = "docs/notebooks/shared/2026-12-21-family-display-autodetect.txt"
+
+[[claim]]
+family = "ip35"
+machine = "Origin 300"
+what = "Installs through SGI's PROM and the chain loader"
+route = "stock PROM and chain loader"
+check = "origin300-prom-setup"
+result = "passed 2026-12-20"
+record = "docs/release/features.md"
+
+[[claim]]
+family = "ip35"
+machine = "Origin 300"
+what = "Starts the installed system to the desktop, two processors"
+route = "stock PROM and chain loader"
+check = "origin300-prom-desktop"
+result = "passed 2026-12-19"
+record = "docs/release/features.md"
+
+[[claim]]
+family = "ip35"
+machine = "Fuel"
+what = "Starts the installed system to the desktop"
+route = "stock PROM and chain loader"
+check = "fuel-prom-desktop"
+result = "passed 2026-12-19"
+record = "docs/release/features.md"
+
+[[claim]]
+family = "ip35"
+machine = "Origin 350"
+what = "Starts the installed system to the desktop"
+route = "stock PROM and chain loader"
+check = "origin350-prom-desktop"
+result = "passed 2026-12-19"
+record = "docs/release/features.md"
+
+[[claim]]
+family = "ip35"
+machine = "Tezro"
+what = "Starts the installed system to the desktop"
+route = "stock PROM and chain loader"
+check = "tezro-prom-desktop"
+result = "passed 2026-12-19"
+record = "docs/release/features.md"
+
+[[claim]]
+family = "ip35"
+machine = "Origin 300"
+what = "Starts the installed system to the desktop from our PROM alone"
+route = "rebuilt PROM"
+check = "origin300-le-prom-desktop"
+result = "passed in one run on 2026-12-20"
+record = "docs/release/features.md"
+
+[[claim]]
+family = "ip35"
+machine = "Fuel"
+what = "Starts the installed system to the desktop from our PROM alone"
+route = "rebuilt PROM"
+check = "fuel-le-prom-desktop"
+result = "passed in one run on 2026-12-20"
+record = "docs/release/features.md"
+
+[[claim]]
+family = "ip35"
+machine = "Origin 350"
+what = "Starts the installed system to the desktop from our PROM alone"
+route = "rebuilt PROM"
+check = "origin350-le-prom-desktop"
+result = "passed in one run on 2026-12-20"
+record = "docs/release/features.md"
+
+[[claim]]
+family = "ip35"
+machine = "Tezro"
+what = "Starts the installed system to the desktop from our PROM alone"
+route = "rebuilt PROM"
+check = "tezro-le-prom-desktop"
+result = "passed in one run on 2026-12-20"
+record = "docs/release/features.md"
+
+[[claim]]
+family = "ip35"
+machine = "Onyx 350"
+what = "Starts the installed system to the desktop from our PROM alone"
+route = "rebuilt PROM"
+check = "onyx350-le-prom-desktop"
+result = "passed in one run on 2026-12-20"
+record = "docs/release/features.md"
+
+[[claim]]
+family = "ip27"
+machine = "Origin 2000 with IMPACT"
+what = "Installs NT from the SGI CD onto a blank disk with no VGA card, so our display driver is the only display, and reaches the desktop"
+route = "bring-up firmware"
+check = "origin2000-impact-blank-iso-setup"
+result = "passed twice on 2026-12-22; 21 of 21 install assertions"
+record = "docs/notebooks/shared.md"
+
+[[claim]]
+family = "ip27"
+machine = "Onyx2 (Origin 2000 with graphics boards)"
+what = "Installs NT from the SGI CD onto a blank disk with no VGA card, so our display driver is the only display, and reaches the desktop"
+route = "bring-up firmware"
+check = "onyx2-blank-iso-setup"
+result = "passed twice on 2026-12-22; 21 of 21 install assertions"
+record = "docs/notebooks/shared.md"
+
+[[claim]]
+family = "ip27"
+machine = "Origin 200 with RAD4"
+what = "Installs NT from the SGI CD onto a blank disk with no VGA card, so our RAD4 driver is the only display, and reaches the desktop at 1280 x 1024"
+route = "bring-up firmware"
+check = "rad4-blank-iso-setup"
+result = "passed twice on 2026-12-22 once the family CD gave the board its default display settings; 21 of 21 install assertions"
+record = "docs/notebooks/shared.md"
+
+[[claim]]
+family = "ip35"
+machine = "Fuel with VPro"
+what = "Installs NT from the SGI CD onto a blank disk with no VGA card, so our display driver is the only display, and reaches the desktop"
+route = "bring-up firmware"
+check = "fuel-vpro-blank-iso-setup"
+result = "passed twice on 2026-12-22; 18 of 18 install assertions"
+record = "docs/notebooks/shared.md"
+
+[[claim]]
+family = "ip35"
+machine = "Origin 300"
+what = "Keeps a boot variable that NT sets (TimeZone) through a power cycle, in the PROM's own NVRAM rows"
+route = "stock PROM and chain loader"
+check = "origin300-store"
+result = "passed 2026-12-22; it failed on the code before the change"
+record = "docs/notebooks/ip35.md"
+
+[[claim]]
+family = "ip27"
+machine = "Origin 200 with the PCI Digital Audio Board"
+what = "Plays sound, with volume control, through the driver the family CD installed"
+route = "stock PROM and chain loader"
+check = "origin200-audio"
+result = "playback and volume passed 2026-12-22; recording failed"
+record = "docs/notebooks/shared.md"
+
+[[claim]]
+family = "ip27"
+machine = "Origin 2000"
+what = "Plays sound, with volume control, through the driver the family CD installed"
+route = "stock PROM and chain loader"
+check = "origin2000-audio"
+result = "playback and volume passed 2026-12-22; recording failed"
+record = "docs/notebooks/shared.md"
+
+[[claim]]
+family = "ip35"
+machine = "Fuel with a DM8"
+what = "Plays sound, with volume control, through the driver the family CD installed"
+route = "stock PROM and chain loader"
+check = "fuel-audio"
+result = "passed 2026-12-22"
+record = "docs/notebooks/shared.md"
+
+[[claim]]
+family = "ip35"
+machine = "Tezro"
+what = "Plays sound, with volume control, on the uniprocessor kernel"
+route = "stock PROM and chain loader"
+check = "tezro-audio"
+result = "passed 2026-12-22 on its second run; the first stalled before NT"
+record = "docs/notebooks/shared.md"
+
+[[claim]]
+family = "ip35"
+machine = "Origin 300 with a DM8 (not a configuration SGI lists)"
+what = "Plays sound, with volume control, through the driver the family CD installed"
+route = "bring-up firmware"
+check = "origin300-audio"
+result = "passed 2026-12-22 on its second run; the first lost typed keys"
+record = "docs/notebooks/shared.md"

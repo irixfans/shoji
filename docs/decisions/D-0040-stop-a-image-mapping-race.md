@@ -41,7 +41,7 @@ One cause of the high rate is a guess, **unverified** and not measured: the wait
 
 Each row is one stop with this signature. A count is stops over runs of the same kind in one session, and a run is a Slurm job, which may hold several NT boots; a count taken from overwritten logs is a lower bound on the stops.
 
-| Date | Check (machine) | Stop address | Count in another run | RAM saved |
+| Date | Check (machine) | Stop address | Count in that sitting | RAM saved |
 |---|---|---|---|---|
 | 2026-12-11 | `origin200-mp-setup` (Origin 200), first boot of the installed system | not recorded | one stop; every other two-processor boot of the pass reached the logon dialog | no |
 | 2026-12-11 | `origin2000-mp2-prom-desktop` (two-node Origin 2000) | `0x804F96CC` | one of two runs | no |

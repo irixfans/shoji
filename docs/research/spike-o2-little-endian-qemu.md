@@ -56,7 +56,7 @@ RAM. The test reads RAM with `qtest_memread` and decodes by hand.
 Build and test, from the Launcher worktree:
 
 ```
-tools/launcher worktree new o2-le-spike
+<run-tool> worktree new o2-le-spike
 tools/qtest --src <qemu worktree> o2-little-endian-test
   ... qemu:qtest-mips64/o2-little-endian-test OK   25.29s   2 subtests passed
 ```

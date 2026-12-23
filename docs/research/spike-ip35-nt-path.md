@@ -76,7 +76,7 @@ Run (Launcher worktree; on the committed revision the qtest printed
 `3 subtests passed` in 3.44 s):
 
 ```
-tools/launcher worktree new ip35-nt-path
+<run-tool> worktree new ip35-nt-path
 tools/qtest --src <qemu worktree> sn1-little-endian-test
   ... qemu:qtest-mips64/sn1-little-endian-test OK   3.44s   3 subtests passed
 ```
@@ -465,4 +465,4 @@ XBridge ASIC specification rev 0.5 (Library page images and OCR); the shipped
 NT 4.0 MIPS driver `ql10wnt.sys` read as strings only; QEMU source for the
 models' behaviour. No restricted source, leaked source or research kernel was
 opened. Scratch lived under the throwaway root and is released with
-`tools/launcher release`.
+`<run-tool> release`.

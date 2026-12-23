@@ -17,11 +17,11 @@ Everything here runs in emulation (QEMU's `sgi-origami` branch, and iris for the
 | `SYSTEM` (the registry hive Setup copies to the new system) | adds a service key for each of our display drivers, with its `Device0` settings |
 | `DISPLAY.IN_` | replaced by a plain `DISPLAY.INF` with a section for each of our display drivers |
 
-Boot the machine from the CD with an empty disk. The firmware starts `arcinst` (Microsoft's partitioner), then text mode, which picks our computer type and HAL by itself from what the firmware reports, then GUI mode, which asks its usual questions and finds our display driver registered. There is no floppy, no answer file, no `OemPreinstall` and no firmware that copies Setup files.
+Boot the machine from the CD with an empty disk. The firmware starts `arcinst` (Microsoft's partitioner), then text mode, which picks our computer type and HAL by itself from what the firmware reports, then GUI mode, which asks its usual questions and finds our display driver registered. The first boot's `cmdlines.txt` installs the display's OpenGL driver and the family's audio driver. There is no floppy, no answer file, no `OemPreinstall` and no firmware that copies Setup files.
 
 - **Pros.** It is what a user at the keyboard does, and what a vendor CD of the period was. No second disk, no host-side disk preparation. One CD per IP family, and Setup finds the machine, its display and its processor count by itself. Every Microsoft file on it is byte for byte Microsoft's, apart from the five above.
-- **Cons.** The user answers about a dozen wizard pages and the partitioner's menus. It cannot be unattended on a blank disk: text mode with an answer file needs a local source on the disk that `arcinst` cannot stage ([the probe](research/setup-unattended-probe.md)), and an answer file with no `[data]` section stops GUI mode at once. It leaves out the extras the unattended install adds (the OpenGL driver and the network adapter).
-- **Status.** Runs to the desktop on the O2 (`o2-blank-iso-setup`), the Origin 200 (`origin200-blank-iso-setup`) and the Origin 300 (`origin300-blank-iso-setup`). The Indy has not run it. See the table below.
+- **Cons.** The user answers about a dozen wizard pages and the partitioner's menus. It cannot be unattended on a blank disk: text mode with an answer file needs a local source on the disk that `arcinst` cannot stage ([the probe](research/setup-unattended-probe.md)), and an answer file with no `[data]` section stops GUI mode at once. The network page lists the Ethernet adapter instead of detecting it (the adapter's `OEMNADxx.INF` is on the CD, as Microsoft's own adapter scripts are), so the user picks it from that list.
+- **Status.** Runs to the desktop on the O2 (`o2-blank-iso-setup`), the Indy (`indy-blank-iso-setup`), the Origin 200 (`origin200-blank-iso-setup`) and the Origin 300 (`origin300-blank-iso-setup`), on the Indigo2 with a Newport and with an Express board (`indigo2-newport-blank-iso-setup`, `indigo2-express-blank-iso-setup`), and on four machines with a display board and no VGA card (`origin2000-impact-blank-iso-setup`, `onyx2-blank-iso-setup`, `rad4-blank-iso-setup`, `fuel-vpro-blank-iso-setup`). The Indigo2 with an IMPACT board runs too (`indigo2-impact-blank-iso-setup`), on the emulator only. See the table below.
 
 ### 2. The SGI CD with a prepared disk, unattended
 
@@ -37,7 +37,7 @@ The earlier route, still used by the plain `*-setup` checks: `tools/ntsetup/prep
 
 - **Pros.** It is the most exercised route: every machine in the bench has a check for it.
 - **Cons.** It is unattended only, needs the prepared disk, and is nothing a real user could do.
-- **Status.** Passes for the machines in [the release table](release/install.md); [the design](designs/setup-media-and-disks.md) has the details.
+- **Status.** Passes for the machines in [the release table](release/features.md); [the design](designs/setup-media-and-disks.md) has the details.
 
 ## The firmware routes
 
@@ -47,7 +47,7 @@ Setup starts from the CD because the firmware finds no NT system on the disk and
 |---|---|---|---|---|
 | Bring-up firmware | `devarc`, a firmware stage built from this repository that does what SGI's PROM does (initialises the board, builds the ARC tree) and starts Microsoft's loader. It runs the stage as the machine's firmware. | Origin 200 and 2000, Origin 300 family (installs); O2 (blank-disk SGI CD only) | Needs no SGI image, writes disks (it runs `arcinst`), quick to change | Not the firmware a real machine has |
 | SGI's PROM plus our chain loader | SGI's own PROM stays; a small program we install through its command monitor switches the processors to little-endian and starts our layer, which starts NT's loader | Origin 200 and 2000, Origin 300 family (boot of the installed disk; Setup on the Origin 300) | The real firmware does the work; reversible | Needs SGI's PROM image from you; the flash is rewritten (`install`, `commit`) |
-| Our rebuilt PROM | SGI's PROM rebuilt little-endian from our source with the NT layer inside | O2 (the unattended checks), Indy and Indigo2 (with your IP24 image) | The machine's own firmware path from power-on; no separate loader | On the O2 the layer reads disks through the PROM and has no write path yet, so the blank-disk SGI CD still runs on the bring-up firmware |
+| Our rebuilt PROM | SGI's PROM rebuilt little-endian from our source with the NT layer inside | O2 (the unattended checks), Indy and Indigo2 (with your IP24 image) | The machine's own firmware path from power-on; no separate loader | On the O2 the layer reads disks through the PROM and has no write path yet, so the blank-disk SGI CD still runs on the bring-up firmware. On the Indy the layer after the PROM reads and writes the disk itself, so the blank-disk SGI CD runs on this route and `arcinst` partitions the disk |
 
 [The firmware audit](status/firmware-divergences.md) and [the chain loader design](designs/chain-load.md) say where each route differs from what SGI's PROM does.
 
@@ -58,9 +58,31 @@ Setup starts from the CD because the firmware finds no NT system on the disk and
 | Family | SGI CD, attended (blank disk) | SGI CD with a prepared disk | Prepared-disk route |
 |---|---|---|---|
 | O2 (IP32) | Proven: `o2-blank-iso-setup`, our display in use | `o2-iso-setup` | `o2-setup` (also 16 and 32 bit) |
-| Indy (IP24) | not yet run: iris needs the `arcinst` menus typed on its console | `indy-iso-setup` | `indy-setup` |
-| Origin 200 and 2000 (IP27) | Origin 200 proven: `origin200-blank-iso-setup`, on the bench VGA card with the family's miniports registered; the Origin 2000 variants not run | `origin200-iso-setup` and the Origin 2000 variants | `origin200-setup` and variants |
-| Origin 300 family (IP35) | Origin 300 proven: `origin300-blank-iso-setup`, same display note; the other machines of the family not run | `origin300-iso-setup` and the family's | `origin300-setup` and the family's |
+| Indy (IP24) | Proven: `indy-blank-iso-setup`, our display in use (Setup's Detected Display box names `newport`) | `indy-iso-setup` | `indy-setup` |
+| Indigo2 (IP22) | Proven for three boards: `indigo2-newport-blank-iso-setup` (Detected Display names `newport`), `indigo2-express-blank-iso-setup` (`gr2`) and `indigo2-impact-blank-iso-setup` (`mgras`), all at 1280 x 1024 | `indigo2-iso-setup` | `indigo2-setup`, `indigo2-express-setup` |
+| Origin 200 and 2000 (IP27) | Proven: `origin200-blank-iso-setup` (bench VGA card, the family's miniports registered); with our display in use on `origin2000-impact-blank-iso-setup`, `onyx2-blank-iso-setup` and `rad4-blank-iso-setup` | `origin200-iso-setup` and the Origin 2000 variants | `origin200-setup` and variants |
+| Origin 300 family (IP35) | Proven: `origin300-blank-iso-setup` (bench VGA card, same note); with our display in use on `fuel-vpro-blank-iso-setup` | `origin300-iso-setup` and the family's | `origin300-setup` and the family's |
+
+On the board machines there is no VGA card, so only our miniport can draw: Text mode's hardware list names the board's display, GUI mode's Detected Display box names our adapter (`mgras` for IMPACT, `kona` for the Onyx2, `odsy` for the Fuel's VPro, `rad4` for the RAD4), and the desktop is the board at 1280x1024.
+
+### Runs and evidence
+
+Slurm job ids of the passing blank-disk runs; the screens and serial logs are kept in the evidence store under the topic named.
+
+| Check | Passing jobs | Evidence topic |
+|---|---|---|
+| `o2-blank-iso-setup` | 366104, 368141 | `sgi-cd-blank-disk-20261221` |
+| `origin200-blank-iso-setup` | 366105, 368131, 368136 | `sgi-cd-blank-disk-20261221` |
+| `origin300-blank-iso-setup` | 366186, 368132, 368137 | `sgi-cd-blank-disk-20261221` (the earlier hang at the network page, a batch job, and its processor samples are there too) |
+| `indy-blank-iso-setup` | 367625, 367626 | `sgi-cd-blank-disk-20261221` |
+| `origin2000-impact-blank-iso-setup` | 368133, 368138 | `sgi-cd-blank-disk-20261221` |
+| `onyx2-blank-iso-setup` | 368135, 368140 | `sgi-cd-blank-disk-20261221` |
+| `fuel-vpro-blank-iso-setup` | 368134, 368139 | `sgi-cd-blank-disk-20261221` |
+| `rad4-blank-iso-setup` | 369528, 369616 (369444 stopped at Display Settings before the fix) | `rad4-blank-disk-20261222` |
+| `indigo2-newport-blank-iso-setup` | 368371, 368728 | `indigo2-blank-disk` |
+| `indigo2-express-blank-iso-setup` | 369090, 369143 (368615 failed on screen hashes still Newport's) | `indigo2-blank-disk` |
+
+The three IMPACT, Onyx2 and Fuel job pairs, and the Origin 200, Origin 300 and O2 ones of 2026-12-22, are from Slurm's accounting: the evidence's final logs match them by check name and count and carry no id. The Indigo2 IMPACT attempt (diagnostic a batch job) is in `indigo2-blank-disk` as `impact-serial.log`. The lost-key analysis of text-mode Setup is in `text-mode-lost-keys-20261222`.
 
 ## Other routes we looked at
 

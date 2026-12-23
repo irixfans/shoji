@@ -1,6 +1,6 @@
 # Review: the Origin little-endian plan
 
-Reviewed: `docs/plans/origin-little-endian.md` at `origin/branch` `ae1b5a7c`, against shoji `main` `48ae838c`.
+Reviewed: `docs/plans/origin-little-endian.md` at `origin/le-plan` `ae1b5a7c`, against shoji `main` `48ae838c`.
 The reviewer did not write the plan. No IRIX source, leaked Windows source or Windows Research Kernel was opened, and nothing
 from SGI's payloads is quoted here. Severity: blocker (a package cannot meet its acceptance as written), should-fix
 (wrong fact, weak check, missing work), note.

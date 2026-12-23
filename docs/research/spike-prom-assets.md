@@ -34,7 +34,7 @@ firmware segment unless marked "file offset".
 
 - QEMU: QEMU worktree `iris-v12-qemu`, detached at `a0549acefe0`
   (`sgi-origami-11.1.90-2-451-ga0549acefe0`), `build-fast`, run with `--no-build`. I did not build QEMU.
-- Machine `o2` (R10000 195 MHz, 1024 MiB shown by `hinv`), launched by `tools/launcher run prom --machine o2
+- Machine `o2` (R10000 195 MHz, 1024 MiB shown by `hinv`), launched by `<run-tool> run prom --machine o2
   --firmware <image> --set password-clear-input=0 --set rom-at29c040a-protection=disabled
   --set rom-at29c040a-lower-lock=unlocked --set rom-at29c040a-upper-lock=unlocked --background`. The
   launcher refuses an O2 PROM run without the `password-clear-input` setting; the other three settings
@@ -42,9 +42,9 @@ firmware segment unless marked "file offset".
 - PROM: IRIX 6.5.30 media image `firmware/6.5.30/ip32prom.image`, 4.18 (22 Oct 2002),
   sha256 `11230c353cb14fcc50ede286df228e169e32fc9e5a2206276ae29c259fafb23c`, run as the header-less
   `ip32prom.o2-seed.bin` (identical to the image bytes behind its 0x100-byte `PROM` header; checked with
-  `cmp`). The firmware assets are not in this worktree; I passed `LAUNCHER_ASSETS` of the main checkout.
-- Screenshots: `tools/launcher screendump RUN NAME.png` (QMP screendump of the GBE console, 1280x1024).
-  Keyboard and mouse: `tools/launcher qmp RUN send-key` and `input-send-event`.
+  `cmp`). The firmware assets are not in this worktree; I passed `SHOJI_RUN_ASSETS` of the main checkout.
+- Screenshots: `<run-tool> screendump RUN NAME.png` (QMP screendump of the GBE console, 1280x1024).
+  Keyboard and mouse: `<run-tool> qmp RUN send-key` and `input-send-event`.
 - Runs: `prom-20261123T004858-918211` (menu, command monitor, hinv), `prom-20261123T005539-25abfe`
   (install, recovery, diagnostics), `prom-20261123T010255-7c353f` (failed serial attempt, below),
   `prom-20261123T020216-094350` (serial capture). All stopped; released at the end.
@@ -260,7 +260,7 @@ monitor window, the text window frame, the `Esc` keycap and the mouse pointer.
 
 ## 5. Tooling notes (what each existing tool did and where it fell short)
 
-- `tools/launcher run prom`, `screendump`, `qmp`, `console`, `logs`: worked as documented. The run needs
+- `<run-tool> run prom`, `screendump`, `qmp`, `console`, `logs`: worked as documented. The run needs
   `password-clear-input`, and `--firmware` must lie under the mounted assets root (an out-of-tree path
   is refused; I used `--assets-root` with a scratch directory holding `assets/firmware/`).
 - `tools/prom-banner`: reads the banner (offset 0x69384) of `ip32prom.image`; no segment or asset
@@ -272,7 +272,7 @@ monitor window, the text window frame, the `Esc` keycap and the mouse pointer.
   installer header (`PROM`), version-six containers and nested promgen segments, and has no `SHDR` or
   chunk-map knowledge (`grep` finds neither). `iris-prom extract --segment firmware` on an O2 image
   therefore cannot succeed as written (inferred from source, not run).
-- `tools/launcher disasm build --object firmware.seg --base 0xffffffff81000000`: worked (93 971
+- `<run-tool> disasm build --object firmware.seg --base 0xffffffff81000000`: worked (93 971
   instructions, 1 549 functions, about 40 s). Two problems. It wrote `docs/analysis/firmware.seg-work/`
   into the Launcher worktree (I deleted that; it was untracked), and it treats the file as one flat blob, so
   rodata and data addresses are off by 8 and 0x10 (3.1). Text addresses are right.

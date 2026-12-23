@@ -4,7 +4,7 @@ One short record per significant decision: the context, the decision, its date, 
 
 Project decisions of 2026-11-23 were first written in the [replan](../plans/replan.md) (section 10.1, numbered 1 to 27). That text stays as the original record; each ruling has a record here. The [program plan](../plans/program.md#decisions-log) lists every record with its date.
 
-"maintainer's call" means a decision the coordinating session made inside the owner's direction and left open to the owner's change. Names, wherever they appear, are the owner's.
+"Maintainer's call" means a decision the maintainer made inside the owner's direction and left open to the owner's change. Names, wherever they appear, are the owner's.
 
 | Record | Date | Decided by | Status |
 |---|---|---|---|

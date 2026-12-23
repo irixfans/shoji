@@ -7,7 +7,7 @@ files; it does not change any finding below.
 Checked against: promkit design `5b2348b7` (`docs/designs/prom-toolkit.md`), and, because it turned out to
 matter, the newer promkit branch `prom/promkit-core` `5d9f982` (fetched; its design page commit `ba0bfdc`
 records the owner's one-schema decision and `tools/prom/sgi-prom.schema.json` implements it). Also the
-research notes in this directory, `tools/launcher --help`, `docs/tool-index.md`,
+research notes in this directory, `<run-tool> --help`, `docs/tool-index.md`,
 `docs/origami-maintainer-guide.md`, `tools/plugins/pc-trace.c`, QEMU `31bd5b20a13`
 (`hw/mips/sgi/sgi-machines.json`, `include/plugins/qemu-plugin.h`), sgi-retools `origin/main`
 (`b0d982b`), iris and the project `CLAUDE.md`.
@@ -25,8 +25,8 @@ this host. I did not read the other review file in this directory, to keep this 
 
 ## What I checked and found correct
 
-- `tools/launcher run prom` has `--icount`, `--rtc`, `--state`, `--trace`, `--pc-trace`, `--emu-id`,
-  `--mac`, `--serial` (ran `--help`). `tools/launcher plugin-build` exists. `analyze mgras-trace` and
+- `<run-tool> run prom` has `--icount`, `--rtc`, `--state`, `--trace`, `--pc-trace`, `--emu-id`,
+  `--mac`, `--serial` (ran `--help`). `<run-tool> plugin-build` exists. `analyze mgras-trace` and
   `tests/qtest/sgi-replay-test.c` exist.
 - The Launcher analysis envelope fields (`functions`, `annotations`, `name_source`, `callers`, `callees`,
   `ranges`) are as described (`docs/analysis/README.md` lines 148-214), and "65 of 412 indirect sites" is
@@ -160,13 +160,13 @@ Section: Stage 2 (L172-221), "What already exists" (L90-116).
 Evidence. The design lists `hostfacts.py` for MMIO resolution and the analysis envelope for field names,
 but not the tools that already produce the content:
 
-- `tools/launcher disasm registers --object PATH` ("every device-register access an object makes, by offset
+- `<run-tool> disasm registers --object PATH` ("every device-register access an object makes, by offset
   from its base", ran `--help`); `FindWindowStores.java` (folded-base stores to a register window, with a
   `window` mode for constant addresses, `ghidra/scripts/README.md`); this is the `mmio` field.
 - `DumpCallEdges.java` ("caller and callee per function and the indirect calls it could not resolve");
   `tools/object-indirect-targets` + `tools/object_indirect.py` (angr-driven resolution of `jalr`/`jr` for
   MIPS big-endian blobs); this is `callers`, `callees`, `indirect`.
-- `tools/launcher disasm build/show/resolve` and `docs/analysis/<image>/` (function boundaries, notes).
+- `<run-tool> disasm build/show/resolve` and `docs/analysis/<image>/` (function boundaries, notes).
 
 The one real gap, documented in `spike-prom-assets.md` section 5, is that these tools treat the O2
 firmware as one flat blob, so data addresses are off by 8 and `0x10`. The fix is to feed them promkit's
@@ -202,7 +202,7 @@ Evidence.
 
 - `tools/plugins/pc-trace.c` instruments only listed addresses (L19-20: "only the listed instructions are
   instrumented"), timestamps with `CLOCK_MONOTONIC` host nanoseconds (L23-24, `monotonic_ns()`), and is
-  wired by `pc_trace_argv` in `tools/origami_lib/launch.py:574-600` to one `spec=` watch list and one
+  wired by `pc_trace_argv` in `run-tool/lib/launch.py:574-600` to one `spec=` watch list and one
   output file, `pc-trace.txt`. A whole-boot MMIO and CP0 capture has no watch list, needs a per-memory-access
   callback, a MIPS decoder for `mtc0`/`dmtc0`/`cache`/TLB instructions, and a virtual-time source. That is a
   new plugin sharing a buffering idea, plus a new launcher option, not an extension.
@@ -224,7 +224,7 @@ Section: Trace format (L361), Nondeterminism (L547-556), First milestone (L730-7
 
 Evidence. The trace header example uses `"icount":"shift=0"`. In `hw/mips/sgi/sgi-machines.json` the `o2.1`
 offering has `"clock": {"default-icount-shift": 3, "icount-shifts": [3], "default-rtc": "vm", ...}`, so
-`--icount 0` is refused by `select_clock` (`tools/origami_lib/launch.py:1112-1121`); the default is
+`--icount 0` is refused by `select_clock` (`run-tool/lib/launch.py:1112-1121`); the default is
 already counting at shift 3 with `--rtc vm`. The same offering lists four settings as `required: true`:
 `password-clear-input`, `rom-at29c040a-protection`, `-lower-lock`, `-upper-lock` (the spike note says the
 launcher refuses an O2 PROM run without them). The design names none. The flash lock settings change what
@@ -269,7 +269,7 @@ entry points with their callers' segments, and make the link-script check part o
 Section: Keeping the model's limits out (L600-603), Milestone acceptance 1 and 3 (L752-754, L756), table
 L109, worked cases.
 
-Evidence. `tools/launcher run prom` launches QEMU only (`tools/launcher.d/run/prom.py` takes `--src` QEMU
+Evidence. `<run-tool> run prom` launches QEMU only (`<run-tool>.d/run/prom.py` takes `--src` QEMU
 tree; no `--emulator` option). iris has `devlog.rs` modules and a gdb stub but no MMIO-request trace in a
 fixed format, no TCG plugin equivalent and no instruction-count clock (grep of `src/` finds `icount` only
 in the benchmark and JIT). Acceptance 1 and 3 require "every request the two models both log" and a
@@ -379,7 +379,7 @@ format defined in shoji but emitted by Launcher's plugin also inverts the depend
 
 Fix. Define the boundary as a raw event log written by the Launcher capture (documented in the maintainer
 guide, no shoji types) and a normaliser plus the `prom-trace` format in shoji that reads it. State how
-shoji invokes `tools/launcher run prom` (and which Launcher revision it pins).
+shoji invokes `<run-tool> run prom` (and which Launcher revision it pins).
 
 ### S14. Audio is designed as extraction; the evidence says it is a synthesiser
 
@@ -411,7 +411,7 @@ Section: various. The owner just cut eight formats to two. In order of payoff:
    from the first modules", local-only because CI lacks the export. The owner accepted close following;
    the denylist of decompiler identifiers (`FUN_`, `uVar`, ...) already in shoji's check is the useful part.
 5. **Prior-art table** (L118-137): nine rows, five of them "does not fit"; the design admits the other
-   tools' details were "known before another run; versions were not checked" and links to third-party
+   tools' details were "known before this run; versions were not checked" and links to third-party
    blog pages. Keep one sentence on m2c and one on splat. Delete the rest.
 6. **Worked cases and reuse tables** (L677-711): eight board families, five with no emulator, none with a
    consumer. The NT plan names the O2 and then Indy/Indigo2. Keep O2 and Indy; say the rest follow.

@@ -55,10 +55,10 @@ for MIPS. NT 3.51 is the fallback if NT 4.0 hits a hard limit.
   names: **windigo** for the Indigo family, **windy** for the Indy and
   **windo2** for the O2. Collision checks are in
   [the naming note](research/naming-collisions.md).
-  The repository exists (private, on our forge,
+  The repository exists (private, on a private forge,
   mirrored to a private GitHub repository) and holds the BSD-3 licence, the
   build toolchain and a denylist check. Plans and research stay in Launcher.
-  Shared tooling such as an NT install-image builder extends `tools/launcher`.
+  Shared tooling such as an NT install-image builder extends `<run-tool>`.
 
 ## What NT needs from a machine
 

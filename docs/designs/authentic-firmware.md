@@ -605,7 +605,7 @@ Owner decisions of 2026-11-26:
 6. **Two firmwares, Alpha-style, on every reflashable machine** ([D-0031](../decisions/D-0031-two-firmwares-alpha-style.md)): the start-up block, the big-endian PROM and the little-endian PROM, installed once from disk, one reset per switch.
 7. **Flash-erase safety** ([D-0032](../decisions/D-0032-flash-erase-safety.md)): the shortest erase window, a verified stock copy in flash where it fits, and a warning before install.
 
-maintainer call, open to the owner's change:
+Maintainer call, open to the owner's change:
 
 8. **The Origin latch in QEMU:** modelled now, since the chain loader needs it (QEMU an earlier change, landed), with a `strap` setting beside it so both outcomes are tested. The model is of a hardware mechanism, not a flip by property. Replay is inferred and a strap is disfavoured, not excluded; `time_const` at `0x60` has no software reader, which favours a hardware reader.
 

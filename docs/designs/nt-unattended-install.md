@@ -219,7 +219,7 @@ Goal: a finished install per family, made once and handed to another pipeline, w
 
 - A recipe, `irix-images/images/NAME.toml`, is built from ordered fragments (`layers/`, `machines/`, `releases/`) with `include`, `base` and `[[steps]]`. A layer builds on `base`, the newest verified build of another image. Media comes from a cache filled by URL and sha256, or from a local software directory; recipes carry hashes, never bytes.
 - It runs QEMU or iris (the recipe's `launcher`), resumes after a stop, and ends every build with a media scrub, a log replay, a sysprep step and a verify boot whose script must print named lines.
-- It produces a qcow2, a CHD and a build record, published to the private forge registry as package `irix-<disk>`, versioned by the recipe's hash; publication to launcher-dist is opt-in. Disks are found only through its index.
+- It produces a qcow2, a CHD and a build record, published to the private registry as package `irix-<disk>`, versioned by the recipe's hash; publication to the public distribution site is opt-in. Disks are found only through its index.
 - NT needs a new step type, not a second pipeline: an `nt-setup` step that runs this design's Route A, an NT verify script and an NT scrub that do not assume an IRIX shell, and `machines/` fragments for the NT targets. The owner approved adding it through a normal reviewed pull request (2026-12-04). The Discreet work is adding post-install recipe steps to the same runner on its own branch, so the two must not collide.
 
 What this design offers it: the finished `disk.raw` with its manifest (above), the recorder's output for the run that made it, and `checkinstall`'s result. Package 11 holds the adapter and stays unstarted until this section is filled.

@@ -10,7 +10,7 @@ Checked against: the first review and the reverse-engineering effort's review; t
 `spike/prom-trace` `e0297ea53f3` (cloned; patch applies cleanly to this tree with `git apply --check`, the
 comparer's 4 tests pass); sgi-retools `origin/main` `022bbbc` (the promkit asset step is on main now);
 chips `815f5956` (`prom-software.md`, `prom-r5000.md`, `prom-assets.md`); QEMU `origin/sgi-origami`
-`ef0dfe233d2`; `tools/launcher --help`, `run prom --help`, `disasm registers`; the real 4.18 image and its
+`ef0dfe233d2`; `<run-tool> --help`, `run prom --help`, `disasm registers`; the real 4.18 image and its
 `o2-seed` file; and the toolchain image `re-toolchain:ffe013d4df50` (spimdisasm 1.42.4) with a public m2c clone
 (`c632946`). Everything marked observed below I ran; nothing was run on SGI hardware.
 
@@ -224,9 +224,9 @@ Fix: define the excluded stack as a per-phase address range table, not "the firm
 the whole-run RAM store channel for the firmware milestone, where Rust code replaces the stores. Define the
 folding rule (same value, ascending addresses, constant stride = one record) if the channel stays.
 
-### S9. Should-fix. `tools/launcher disasm registers` cannot do the stated cross-check on a PROM
+### S9. Should-fix. `<run-tool> disasm registers` cannot do the stated cross-check on a PROM
 
-Evidence (observed): `tools/launcher disasm registers --object ip32prom.o2-seed.bin --base 0xbfc00000` prints
+Evidence (observed): `<run-tool> disasm registers --object ip32prom.o2-seed.bin --base 0xbfc00000` prints
 "no register names: no address map describes the board", reads the whole file as text, and lists
 base-register-relative offsets (1,348 at or above its `0x1000` floor; with `--floor 0` the rows are offsets
 `0x000000`.. with hundreds of sites each). The PROM's device accesses are `lui` constants with a small offset

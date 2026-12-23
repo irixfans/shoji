@@ -81,7 +81,7 @@ Details worth knowing:
    built a flash image (section 2). A `--set env.NAME=VALUE` or a seeded `--state` directory
    would replace that.
 4. A stop point that does not depend on the host: the spike waits for the console text with
-   `tools/launcher wait`, then `qmp quit`, and the comparer cuts at the text. A plugin-side
+   `<run-tool> wait`, then `qmp quit`, and the comparer cuts at the text. A plugin-side
    "stop the VM after this UART text" would make raw files equal-length.
 5. Smaller launcher findings: `--assets-root` must contain `assets/`, and `--firmware` is given
    as `assets/firmware/NAME`; `screendump NAME` takes a plain filename and writes it into the
@@ -94,7 +94,7 @@ The patch is `tools/prom-trace/origami-pc-trace-dev.patch` on shoji branch `spik
 Machine and inputs (observed from `run.json`):
 
 - QEMU `31bd5b20a136c5c7ae13ee85a7e6ce6ef7eafd7d` (`sgi-origami-11.1.90-2-188-g31bd5b20a13`),
-  `build-fast`, built here with `tools/launcher build qemu --src <worktree>` (29 min 34 s on the
+  `build-fast`, built here with `<run-tool> build qemu --src <worktree>` (29 min 34 s on the
   loaded host, from scratch).
 - Machine `o2`, R10000, 1024 MiB, `-accel tcg,thread=single -icount shift=3,align=off,sleep=off
   -rtc clock=vm,base=2026-01-01T00:00:00`, `--emu-id 42`, `password-clear-input=0` and the three
@@ -121,21 +121,21 @@ reproduces the PROM's own flash byte for byte. The PROM's first-boot rewrite tou
 `0x400e` to `0x43ff` of the image (observed).
 
 Commands (from an Launcher checkout; `S` is a scratch directory made with
-`tools/launcher scratch new o2-ref-capture`, holding `assets/firmware/o2-console-d-noautoload.bin`;
+`<run-tool> scratch new o2-ref-capture`, holding `assets/firmware/o2-console-d-noautoload.bin`;
 `TOOLS` the Launcher worktree carrying the patch; `SPEC` a file containing the line
 `dev limit 20000000`):
 
 ```sh
-tools/launcher build qemu --src QEMU_WORKTREE
+<run-tool> build qemu --src QEMU_WORKTREE
 export LAUNCHER_RTC_BASE=2026-01-01T00:00:00      # the spike's stand-in for --rtc-base
-RUN=$(tools/launcher run prom --machine o2 --src QEMU_WORKTREE --no-build \
+RUN=$(<run-tool> run prom --machine o2 --src QEMU_WORKTREE --no-build \
   --assets-root $S --firmware assets/firmware/o2-console-d-noautoload.bin \
   --set password-clear-input=0 --set rom-at29c040a-protection=disabled \
   --set rom-at29c040a-lower-lock=unlocked --set rom-at29c040a-upper-lock=unlocked \
   --emu-id 42 --pc-trace $SPEC --background | grep '^prom-')
-tools/launcher wait $RUN mace-a --pattern 'Option?' --timeout 3000
-tools/launcher screendump $RUN frame.ppm        # then sha256sum frame.ppm in the run directory
-tools/launcher qmp $RUN quit                    # flushes the plugin file
+<run-tool> wait $RUN mace-a --pattern 'Option?' --timeout 3000
+<run-tool> screendump $RUN frame.ppm        # then sha256sum frame.ppm in the run directory
+<run-tool> qmp $RUN quit                    # flushes the plugin file
 python3 -I tools/prom-trace/promtrace.py diff TRACE_A TRACE_B --until-text 'Option? '
 ```
 

@@ -61,7 +61,7 @@ Container: `localhost/nt-mips-spike` from
 wine32, p7zip, pefile, clang/llvm 19, binutils-multiarch). Built with
 `tools/container-engine build --memory 8g`. Every run uses `--memory 8g`.
 Reproduce end to end with
-`toolchain-spike/run-all.sh "$(tools/launcher scratch new nt-mips-toolchain-spike)"`
+`toolchain-spike/run-all.sh "$(<run-tool> scratch new nt-mips-toolchain-spike)"`
 (**O**: a second run in a fresh scratch dir, extraction included, gave the same
 results; image checksums differ because the linker stamps a time).
 
@@ -173,7 +173,7 @@ newer-format `hal.lib` (**I**).
   `MSDEV` tree, run `BUILD` or `NMAKE` with the DDK `MAKEFILE.DEF`, and copy the
   result out through a disk image (**I**). `BUILD.EXE` is in the MIPS `FREE`
   directory (**O**, listed, not run).
-- A QEMU mips64el build (`tools/launcher build qemu`) was not needed or run.
+- A QEMU mips64el build (`<run-tool> build qemu`) was not needed or run.
 
 ## Modern toolchains (observed)
 

@@ -166,7 +166,7 @@ the hardware latches it at reset and a CRIME cold reset re-reads the same strap.
    offering changes. This replaces the first draft's `byte-order` offering field,
    compile-time check and specimen offering.
    One catch to settle in the implementation: the launcher's `cpu` target form
-   prefixes the part name (`tools/origami_lib/settings.py` writes
+   prefixes the part name (`run-tool/lib/settings.py` writes
    `r10000-<property>`), and `big-endian` is a base-class property with no
    prefixed twin. The smallest fit is the existing `global` target form with the
    CPU base type as the device (`-global mips64-cpu.big-endian=off`), as
@@ -585,7 +585,7 @@ specification, if one exists, would outrank every inference in this note.
   `sgi-origami-o2-le-spike` at `ce31f398f2a`; the integration branch's published
   tip `89263097412`; the unpublished offering rework at `df1bab5d7ab` (read from
   the local worktree's git objects, and `o2.c`, `crime.c`, `settings.py`,
-  `tools/origami_lib/settings.py`, `sgi-cpu.c` against it); the pending
+  `run-tool/lib/settings.py`, `sgi-cpu.c` against it); the pending
   control-register branch at `34fc4d8b557`. QEMU manual pages `ip32.rst`,
   `hardware/crime.rst`, `mace.rst`, `gbe.rst`.
 - chips `origin/main` `bdbf144b`: README files for CRIME, MACE and GBE were searched

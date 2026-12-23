@@ -188,4 +188,4 @@ fixture's run.
   with `date` typed at the menu. The monitor that reaches the date command is not rebuilt, so the dialogue cannot
   reach the Rust yet.
 - **Not re-run**: the recorder against the 4.18 image. The image is not on the build host, so the fixture is the
-  earlier recording, and the Rust's replay of it is the only check of another run.
+  earlier recording, and the Rust's replay of it is the only check of this run.

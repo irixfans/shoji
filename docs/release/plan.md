@@ -13,7 +13,7 @@ The first public preview covers four families:
 
 It ships as initial, roughly working versions, followed by incremental releases. The tech preview has a lower bar than later releases. What works on each machine is in [the feature table](features.md), and every result in it comes from an emulator.
 
-The Indigo2 is not a release family. Its Express graphics checks are off until our PROM loads that board's console files.
+The Indigo2 is not a release family. Our PROM stages the Express board's console files from the flash, so its Newport and Express boards install on a blank disk like the Indy's. Its IMPACT board is blocked ([the notebook entry](../notebooks/shared.md)), and its Express graphics checks other than the blank-disk install are still off.
 
 Release archives are per IP family, not per machine.
 
@@ -45,7 +45,7 @@ A Rust ISO builder, `sgimkiso` (renamed from `ntiso`), takes that CD and our OEM
 
 The builder works per IP family (`--machine ip35`; the value is the family, not a machine name). It has no machine aliases and no extra driver options. Setup itself picks the right kernel, HAL and drivers on every machine of a family from the firmware's identifiers (the display drivers of a family are all installed, and each starts only where its own board is), and `tools/release` makes one OEM driver set archive per family (`ip22`, `ip27`, `ip32`, `ip35`; the Octane family is not in the first preview).
 
-A blank disk is not a route to the desktop: unattended Setup, which our display drivers need to be registered, will not start on a disk that only `arcinst` has partitioned ([the probe](../research/setup-unattended-probe.md#9-a-blank-disk-cannot-start-unattended-setup-even-after-arcinst-2026-12-21)). Install with the `--disk` CD.
+Unattended Setup will not start on a disk that only `arcinst` has partitioned ([the probe](../research/setup-unattended-probe.md#9-a-blank-disk-cannot-start-unattended-setup-even-after-arcinst-2026-12-21)). A blank disk instead takes the attended route: the SGI CD built without `--disk` edits Setup's own files so Setup finds our HAL and displays with no answer file, and the user answers the screens by key. That reaches the desktop on the Indy, the O2 (bring-up firmware only), the Origin 200, the Origin 2000 with IMPACT, the Onyx2, the Origin 300 and the Fuel with VPro ([features](features.md), [every install route](../install-paths.md)). The unattended install, with the OpenGL driver and the Ethernet adapter, still needs the `--disk` CD.
 
 The final NT 4.0 MIPS build and its service pack are the supported ones: Workstation, kernel 4.0.1381.1, Service Pack 1. Any other build gets a warning and is never blocked.
 

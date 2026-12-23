@@ -231,11 +231,11 @@ in this worktree, so I did not run QEMU. They are **not re-observed**.
 |---|---|---|
 | Stock 4.18 to menu, serial and graphics | yes, on R10000/R12000 (`docs/NOW.md`, "Experimental O2 components") | yes, on R5000, R10000, R12000 (observed above for R5000) |
 | R5000 | only on a spike branch (`sgi-origami-o2-le-spike`, held): the CPU model exists, admitting it is small, but CRIME revision, EC/EP inputs, secondary-cache ops and failed-store behaviour are open ([spike](spike-o2-little-endian-qemu.md), "R5000"). The owner is adding it | default CPU |
-| Request trace with PC, width, direction, value | design claims `tools/launcher run prom --trace` plus an extended `tools/plugins/pc-trace.c`; whether the plugin API returns I/O values is **unknown** (design, "Capture sources") | text logs, no fixed format, no cache or full CP0 (section 3.1) |
-| Deterministic clock | `--icount`, `--rtc vm`, `--state` on `tools/launcher run prom` (`review-prom-rust-pipeline.md`, "What I checked": ran `--help`); not shown to give identical traces on the O2 | `ci_clock` exists but misses the O2's clocks; observed divergence at access 5,507 |
+| Request trace with PC, width, direction, value | design claims `<run-tool> run prom --trace` plus an extended `tools/plugins/pc-trace.c`; whether the plugin API returns I/O values is **unknown** (design, "Capture sources") | text logs, no fixed format, no cache or full CP0 (section 3.1) |
+| Deterministic clock | `--icount`, `--rtc vm`, `--state` on `<run-tool> run prom` (`review-prom-rust-pipeline.md`, "What I checked": ran `--help`); not shown to give identical traces on the O2 | `ci_clock` exists but misses the O2's clocks; observed divergence at access 5,507 |
 | Screenshot, hash | QMP screendump | `o2 shot`; hash missing |
 | Flash, RTC seed | `--state DIR` | `nvram` file and `.rtc` |
-| Launcher | `tools/launcher run prom` | none: `grep -i iris tools/launcher.d/run/prom.py` finds nothing; direct `iris` invocation only (observed). `tools/launcher install irix --emulator iris` exists for Indy installs |
+| Launcher | `<run-tool> run prom` | none: `grep -i iris <run-tool>.d/run/prom.py` finds nothing; direct `iris` invocation only (observed). `<run-tool> install irix --emulator iris` exists for Indy installs |
 | Reviewed hardware pages and qtests behind the device models | yes (manual pages, qtests, independent review) | no: derived "from observing the PROM's own behaviour" (`src/ip32.rs` header), some files ported from QEMU (`mace_id.rs`) |
 
 ### Recommendation

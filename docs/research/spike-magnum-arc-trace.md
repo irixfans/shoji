@@ -44,11 +44,11 @@ nothing committed). Scratch `S=<trace scratch>`.
 ### 2.1 Build, and a launcher gap
 
 ```sh
-tools/launcher worktree new magnum-trace
-tools/launcher build qemu --src <qemu worktree>            # build-fast, mips64-softmmu
-tools/launcher build qemu --src <qemu worktree> \
+<run-tool> worktree new magnum-trace
+<run-tool> build qemu --src <qemu worktree>            # build-fast, mips64-softmmu
+<run-tool> build qemu --src <qemu worktree> \
         --build build-el --targets mips64el-softmmu                                   # the one that works
-tools/launcher build qemu --src <qemu worktree> --image-only   # prints the build image id
+<run-tool> build qemu --src <qemu worktree> --image-only   # prints the build image id
 ```
 
 * **Launcher gap 1.** The default `launcher build qemu` target is `mips64-softmmu`, a
@@ -56,7 +56,7 @@ tools/launcher build qemu --src <qemu worktree> --image-only   # prints the buil
   little-endian PROM takes an instruction bus error at the reset vector and the
   screendump says "Guest has not initialized the display (yet)". O. The little-endian
   target needs `--targets mips64el-softmmu` into a separate build directory.
-* **Launcher gap 2.** `tools/launcher run` has fixed subcommands (`irix`, `linux`, `mdk`,
+* **Launcher gap 2.** `<run-tool> run` has fixed subcommands (`irix`, `linux`, `mdk`,
   `online-diag`, `openbsd`, `prom`, `sash`, `smdk`); none can start `magnum` or a
   non-SGI PROM. The built binary was run in the project build image through
   `tools/container-engine run`, by
@@ -510,4 +510,4 @@ install guides (command lines and ARC steps only); the BetaWiki page returned 40
   `10b` osloader entry registers, `05b` shutdown, `04b` setup restart), `shots/`.
 * Build image used for QEMU and gdb:
   `sha256:b97771a4d3cdd54731bde0bb93e833efae38ee586640952cb218045713ae7a20`
-  (may be pruned; `tools/launcher build qemu --image-only` rebuilds it).
+  (may be pruned; `<run-tool> build qemu --image-only` rebuilds it).

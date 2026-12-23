@@ -37,6 +37,7 @@ appear in the Setup and switch rows below.
 |---|---|---|
 | Start from our PROM to the desktop | works | `indy-le-prom-desktop` 2026-12-19, `indy-desktop` 2026-12-19. One R4400SC processor |
 | Install (unattended Setup) | works | `indy-setup` 2026-12-20, from our PROM image (`indy-le-prom-setup` is the same check). Setup leaves the desktop at 1280 x 1024, 8 bits. Indigo2: `indigo2-setup` passed 2026-12-18 through SGI's PROM with our hook, and 2026-12-20 from our little-endian PROM image on an iris with neither the PROM patch nor the low-memory alias but with the batch byte-order fix (shoji `609836ec`, `ce52e4b4`) |
+| Install from the SGI CD on a blank disk | works | `indy-blank-iso-setup` passed twice on 2026-12-22 (a batch job, 367626; 18 of 18 install assertions): `arcinst` partitions the disk, text mode and GUI mode are answered by key with no answer file, the desktop is at 1280 x 1024 on `newport`. Indigo2 (not a release machine): `indigo2-newport-blank-iso-setup` (368371, 368728) and `indigo2-express-blank-iso-setup` (369090, 369143) passed the same way, 18 of 18. The Indigo2 with an IMPACT board, `indigo2-impact-blank-iso-setup`, installs the same way on the emulator. An attended install installs the OpenGL driver and the audio driver, and the Ethernet adapter once the user picks it from Setup's network page (`indy-blank-iso-setup` requires all three) |
 | Restart | works | `indy-restart` 2026-12-19: Start, Shut Down, Restart returns to the desktop |
 | Shut down | partial | `indy-poweroff` passed 2026-12-19 but failed on 2026-12-18 in two of three runs: the console ends one word short of "computer." A fix is in and has one passing run |
 | Disk and CD | works | WD33C93A SCSI, our miniport. Every check boots from it; Setup reads the CD at SCSI id 4 |
@@ -62,6 +63,7 @@ an assumption about a module nobody has measured.
 |---|---|---|
 | Start from our PROM to the desktop | works | `o2-prom-desktop` 2026-12-19 on the R5000, `o2-r10000-prom-desktop` 2026-12-19 on the R10000. One processor, 1 GiB of RAM in the emulator |
 | Install (unattended Setup) | works | `o2-16-setup` and `o2-32-setup` 2026-12-19, from our PROM. The 8-bit default set's `o2-setup` also passed 2026-12-19 (20 of 20 install assertions) on the bring-up stage |
+| Install from the SGI CD on a blank disk | partial (bring-up stage) | `o2-blank-iso-setup` passed 2026-12-21 (366104) and again 2026-12-22 (368141); 12 of 12 install assertions. It needs the bring-up firmware, because the PROM's layer has no disk write path for `arcinst` yet |
 | NT Server install | works | `o2-server-setup` 2026-12-18, from our PROM. No Server desktop check |
 | Disk and CD | works | AIC-7880 under Microsoft's own `aic78xx.sys`. Every check boots from it |
 | Network | works | `o2-net-node` 2026-12-19 on our PROM; `o2-net` 2026-12-19 (ping both ways, packets counted; the record does not say which route it used). Throughput is not measured |
@@ -72,7 +74,7 @@ an assumption about a module nobody has measured.
 | Shut down | works | `o2-poweroff` 2026-12-19 |
 | Profile interrupt | works | `o2-profile` 2026-12-19 |
 | STOP screen | works | `o2-stop` 2026-12-19 |
-| Crash dump | missing | `o2-dump` has no passing run: after the STOP the dump hangs at "Beginning dump of physical memory". An emulator fix is not in |
+| Crash dump | works | `o2-dump` 2026-12-22, with 1 GiB: STOP, dump, restart, `MEMORY.DMP` written |
 | Switch to IRIX and back | partial | `o2-prom-dualboot` and `o2-prom-irix` 2026-12-18 boot IRIX 6.5.30 to a login prompt, but only with the harness setting the module's byte order, and only with the dual-order firmware image, which is not part of this release |
 | USB | missing | None |
 
@@ -85,14 +87,15 @@ Only the `*-prom-desktop` and `*-prom-setup` checks run on it. Everything else p
 |---|---|---|
 | Start through SGI's PROM to the desktop, one processor | works | `origin200-prom-desktop` 2026-12-19. 128 MiB of RAM; keyboard and mouse |
 | Start with two processors | partial | `origin200-mp-prom-desktop` passed in the last run of 2026-12-19 but failed in the two before it, with no cause found |
-| Install (unattended Setup) | partial (bring-up stage) | `origin200-setup`, `origin200-mp-setup`, `rad4-setup` 2026-12-19 (bring-up stage). Setup through SGI's PROM and the chain loader, one processor: `origin200-prom-setup` and `origin200-prom-setup-desktop` passed 2026-12-20, one run each. The desktop check runs on the RAD4 disk that `origin200-rad4-prom-setup` made. That Setup check passed once and failed once: its serial log read `dissk(1)` for `disk(1)` in one OS Loader line, a doubled character on the console path, cause not found. Two processors through the PROM: not run |
+| Install (unattended Setup) | partial (bring-up stage) | `origin200-setup`, `origin200-mp-setup`, `rad4-setup` 2026-12-19 (bring-up stage). Setup through SGI's PROM and the chain loader, one processor: `origin200-prom-setup` and `origin200-prom-setup-desktop` passed 2026-12-20, one run each. The desktop check runs on the RAD4 disk that `origin200-rad4-prom-setup` made. That Setup check passed once and failed once: its serial log read `dissk(1)` for `disk(1)` in one OS Loader line, a doubled character from QEMU's `logfile=` on the console socket; the run harness is fixed, not rerun through Setup. Two processors through the PROM: not run |
+| Install from the SGI CD on a blank disk | partial (bring-up stage) | `origin200-blank-iso-setup` passed 2026-12-21 and twice on 2026-12-22 (368131, 368136; 21 of 21 assertions), on a VGA card. With a RAD4 board and no VGA card: `rad4-blank-iso-setup` passed twice on 2026-12-22 (369528, 369616; 21 of 21), `rad4` the only display at 1280 x 1024. It stopped at Display Settings until the family CD gave the RAD4 default settings |
 | NT Server | partial (bring-up stage) | `origin200-server-setup` 2026-12-18, `origin200-server-desktop` 2026-12-19 |
 | Disk and CD | works | QLogic ISP1040 under the stock `ql10wnt.sys`: every PROM check boots from it. The CD is read by Setup (bring-up stage) |
 | Network | partial (bring-up stage) | `origin200-net` 2026-12-19: `ioc3net.sys`, ten pings each way |
 | Keyboard and mouse | works | `ioc3kbd.sys`: keys and a click on Start in `origin200-prom-desktop`. The lock LEDs and typematic rate are not driven |
 | Serial | partial (bring-up stage) | `origin200-serial` 2026-12-19: `ioc3ser.sys`, a 4 KiB file both ways at 9600 and 115200 baud |
-| Graphics | partial | PsiTech RAD4 as a plain framebuffer at 1280 x 1024, 32 bits (`rad4.sys` under Microsoft's `framebuf.dll`), no acceleration and no OpenGL driver of ours: NT's software OpenGL. `origin200-gdi-scene` 2026-12-18 |
-| Sound | partial (bring-up stage) | `origin200-audio-install` and `origin200-audio` 2026-12-19: playback, volume and recording. The audio checks failed in two earlier runs of that day |
+| Graphics | partial | PsiTech RAD4 as a plain framebuffer at 1280 x 1024, 32 bits (`rad4.sys` under Microsoft's `framebuf.dll`), no acceleration and no OpenGL driver of ours: NT's software OpenGL. `origin200-gdi-scene` 2026-12-18. `rad4-blank-iso-setup` (2026-12-22) installs on the RAD4 alone, with no VGA card |
+| Sound | partial | PCI Digital Audio Board; the family CD installs `rad1`. `origin200-audio` 2026-12-22 through SGI's PROM on the CD's disk: playback and volume pass, recording fails |
 | Crash dump | partial (bring-up stage) | `origin200-dump` and `origin200-mp-dump` 2026-12-19 |
 | Profile interrupt | partial (bring-up stage) | `origin200-profile` and `origin200-mp-profile` 2026-12-19. Only the timer source, not CPU event counters |
 | STOP screen, clock | partial (bring-up stage) | `origin200-stop` 2026-12-18, `origin200-clock` 2026-12-19 |
@@ -111,13 +114,14 @@ our chain loader. Only the `*-prom-desktop` checks run on it.
 | Start with two nodes | partial | `origin2000-mp2-prom-desktop` passed three times in the last run of 2026-12-19 and failed in the two before, with no cause recorded. A restart block left by the stock PROM is the suspect and is not confirmed |
 | Three and four nodes | partial | `origin2000-3node-server-desktop` and `origin2000-4node-server-desktop` passed once on 2026-12-19, failed once, and are not repeated. Four processors on two nodes: `origin2000-mp4-desktop` 2026-12-19 on the bring-up stage |
 | Install (unattended Setup) | partial (bring-up stage) | `origin2000-setup`, `origin2000-mp2-setup`, `origin2000-rad4km-setup` 2026-12-19. `origin2000-rad4km-mp2-setup` passed once and stopped with a STOP 0xA in a later run: a known race in NT's image mapping |
+| Install from the SGI CD on a blank disk | partial (bring-up stage) | With the IMPACT board and no VGA card: `origin2000-impact-blank-iso-setup` passed twice on 2026-12-22 (368133, 368138; 21 of 21 assertions), `mgras` the only display. With InfiniteReality: `onyx2-blank-iso-setup` (368135, 368140; 21 of 21), `kona`. Not run on a blank disk: the plain Origin 2000, two nodes, and the RAD4-KM |
 | NT Server | partial (bring-up stage) | `origin2000-server-setup`, `origin2000-mp2-server-setup` 2026-12-18, `origin2000-server-desktop` 2026-12-19 |
 | Disk and CD | works | `ql10wnt.sys`; every PROM check boots from it |
 | Network | partial (bring-up stage) | `origin2000-net` and `origin2000-mp2-net` 2026-12-19: `ioc3net.sys` on the base I/O's IOC3, ping |
 | Keyboard and mouse | works | `ioc3kbd.sys`: keys and a click on Start. Lock LEDs and typematic rate are not driven |
 | Serial | partial (bring-up stage) | `origin2000-serial` 2026-12-19 |
-| Graphics | partial | PsiTech RAD4-KM in the XIO PCI carrier, a plain framebuffer at 1280 x 1024, 32 bits; software OpenGL. `origin2000-rad4-gdi-scene` 2026-12-18. The IMPACT SI board has a driver in the source tree and is not in this release's driver sets |
-| Sound | partial (bring-up stage) | `origin2000-audio-install`, `origin2000-audio`, `origin2000-audio-bus1` 2026-12-19 (playback, volume, recording) after failing in two earlier runs that day |
+| Graphics | partial | PsiTech RAD4-KM in the XIO PCI carrier, a plain framebuffer at 1280 x 1024, 32 bits; software OpenGL. `origin2000-rad4-gdi-scene` 2026-12-18. The IMPACT SI board (`mgras`) and the Onyx2's InfiniteReality pipe (`kona`) are in the family's driver set and are each the only display in the blank-disk installs above; no drawing, OpenGL or STOP check of either has a recorded pass here |
+| Sound | partial | MediaIO RAD1; the family CD installs `rad1`. `origin2000-audio` 2026-12-22 through SGI's PROM on the CD's disk: playback and volume pass, recording fails |
 | STOP screen | missing | `origin2000-rad4-stop` is written and never run on the RAD4-KM |
 | Switch to IRIX and back | missing | `origin2000-return` is refused: no dual-order image |
 | Our own PROM replacing SGI's | missing | `origin2000-le-prom-desktop` and `origin2000-mp2-le-prom-desktop` failed in the PROM's start-up on 2026-12-18 and 2026-12-19; the fixes that let the Origin 200's pass are in, and these have not been rerun |
@@ -128,9 +132,7 @@ our chain loader. Only the `*-prom-desktop` checks run on it.
 Emulator: QEMU `sgi-origami`: `origin300`, `fuel`, `origin350`, `tezro`, `onyx350`. Route: SGI's IP35 CPU PROM 6.210 plus
 our chain loader. As on the other PROM machines, only the `*-prom-desktop`, `*-prom-setup` and `*-return` checks run on that route.
 
-**None of these machines has a display of its own in the emulator.** The checks use a VGA card as a stand-in, so the
-graphics rows say "VGA stand-in" and prove nothing about SGI's VPro, InfiniteReality or other boards. Drivers for the Fuel's
-and Tezro's VPro exist in the source tree. They are not in this release's driver sets.
+**Most checks here use a VGA card as a stand-in** (the graphics rows say "VGA stand-in" and prove nothing about SGI's boards). The Fuel, Tezro and Onyx 350 do have board models: our VPro driver (`odsy`) and, on the Onyx 350, the InfiniteReality driver (`kona`) are in the family's driver set. `fuel-vpro-iso-setup` (359045), `tezro-vpro-iso-setup` (359093), `onyx350-vpro-iso-setup` (359145) and `onyx350-kona-iso-setup` (359097) installed from the family CD on a prepared disk on 2026-12-21 with the board's service as `\Device\Video0`, and `fuel-vpro-blank-iso-setup` did it on a blank disk with no VGA card on 2026-12-22 (368134, 368139). This release records no drawing, OpenGL or STOP pass on those boards.
 
 The cells hold the check and the state.
 
@@ -138,17 +140,18 @@ The cells hold the check and the state.
 |---|---|---|---|---|---|
 | Start through SGI's PROM to the desktop | works: `origin300-prom-desktop` 2026-12-19 (two processors) | works: `fuel-prom-desktop` 2026-12-19 | works: `origin350-prom-desktop`, `origin350-mp-prom-desktop` 2026-12-19 | works: `tezro-prom-desktop` 2026-12-19, `tezro-mp-prom-desktop` 2026-12-18; `tezro-two-pic-desktop` failed in the last run | partial: `onyx350-prom-desktop` passed in one run of 2026-12-19 and failed in the next, cause not found |
 | Install (unattended Setup) | partial (bring-up stage): `origin300-setup`, `origin300-usb-setup` 2026-12-19. Through SGI's PROM and the chain loader: `origin300-prom-setup` passed 2026-12-20 and `origin300-prom-setup-desktop` passed on its disk | partial (bring-up stage): `fuel-setup`, `fuel-isp-setup` 2026-12-19 | partial (bring-up stage): `origin350-setup`, `origin350-up-setup` 2026-12-19 | partial (bring-up stage): `tezro-up-setup` 2026-12-19. `tezro-setup` fails: GUI-mode Setup hangs | partial (bring-up stage): `onyx350-up-setup` 2026-12-19. `onyx350-setup` fails with STOP 0x3B |
+| Install from the SGI CD on a blank disk | partial (bring-up stage): `origin300-blank-iso-setup` passed 2026-12-21 (366186) and twice on 2026-12-22 (368132, 368137; 18 of 18 assertions), on a VGA card. It stopped at the network page in 8 of 12 runs under about 20 parallel jobs, because a Setup window was left inactive; the check now clicks the page | partial (bring-up stage): `fuel-vpro-blank-iso-setup` twice on 2026-12-22 (368134, 368139; 18 of 18), VPro the only display | not run | not run | not run |
 | Disk and CD | works: ISP1040 under `ql10wnt.sys` | works: ISP12160 under our `ql12160.sys` | works: ISP12160 | works: ISP12160 | works (as the Origin 350) |
 | Multiprocessor | works: two processors | one processor | works: `2 System Processors` (the Workstation licence's limit) | works: `tezro-mp-prom-desktop` | one processor in the checks that pass; four not run |
 | Network | partial (bring-up stage): `origin300-net` passed in one run of 2026-12-19, failed in the next | partial (bring-up stage): `fuel-net` passed, then failed once on a fault since fixed | partial (bring-up stage): `origin350-net` 2026-12-19 | partial (bring-up stage): `tezro-net` 2026-12-19 | partial (bring-up stage): `onyx350-net` passed in one run, failed in the next |
 | Serial | partial (bring-up stage): `origin300-serial` 2026-12-19 | partial (bring-up stage): `fuel-serial` 2026-12-19 | partial (bring-up stage): `origin350-serial` 2026-12-19 | partial (bring-up stage): `tezro-serial` 2026-12-19 | partial (bring-up stage): `onyx350-serial` passed once, failed once |
 | Keyboard and mouse | works: PS/2 on an added card, or USB | works: PS/2 and USB | works: PS/2 and USB | works | partial: logs on in the runs that pass |
 | USB | partial (bring-up stage): `origin300-usb` 2026-12-19 | partial (bring-up stage): `fuel-usb` 2026-12-18 | partial (bring-up stage): `origin350-usb` 2026-12-18 | partial (bring-up stage): `tezro-usb` 2026-12-18 | partial (bring-up stage): `onyx350-usb` passed once, failed once |
-| Sound | missing: no sound check | partial (bring-up stage): `fuel-audio` 2026-12-18 (DM8 option board) | partial (bring-up stage): `origin350-audio` 2026-12-19 | partial (bring-up stage): `tezro-audio` passed once, failed once | partial (bring-up stage): `onyx350-audio` passed once, failed once |
+| Sound | partial (bring-up stage): `origin300-audio` 2026-12-22, with a DM8 SGI does not list for this machine | works (playback and volume): `fuel-audio` 2026-12-22 through SGI's PROM, DM8 option board | partial: `origin350-audio` 2026-12-19, not rerun since it dropped `-icount` | partial: `tezro-audio` 2026-12-22 through SGI's PROM on the uniprocessor kernel | partial: `onyx350-audio` passed once, failed once |
 | Crash dump | partial (bring-up stage): `origin300-dump` 2026-12-19 | missing: no check | partial (bring-up stage): `origin350-dump` passed once, failed once before a fix | missing: no check | missing: no check |
 | Profile interrupt | partial (bring-up stage): `origin300-profile` 2026-12-19 | missing: no check | partial (bring-up stage): `origin350-profile` 2026-12-19 | missing: no check | missing: no check |
 | STOP screen | VGA stand-in: `origin300-stop` 2026-12-19 | missing: VPro only | VGA stand-in: `origin350-stop` 2026-12-19 | VGA stand-in: `tezro-stop` 2026-12-19 | partial: `onyx350-stop` passed once, failed once |
-| Graphics | VGA stand-in only | VGA stand-in only | VGA stand-in only | VGA stand-in only | VGA stand-in only |
+| Graphics | VGA stand-in only | partial: VPro as the only display in the installs above | VGA stand-in only | partial: `tezro-vpro-iso-setup` (VPro as `\Device\Video0`); the other checks use the VGA stand-in | partial: `onyx350-vpro-iso-setup` and `onyx350-kona-iso-setup` (VPro and an InfiniteReality pipe); the other checks use the VGA stand-in |
 | NT Server | missing: `origin300-server-setup` last passed 2026-12-03 and needs a rerun | missing: no check | missing: `origin350-server-setup` fails (a prelude timeout) | partial (bring-up stage): `tezro-server-setup` 2026-12-18 | missing: never run |
 | Switch to IRIX and back | partial: `origin300-os-type` 2026-12-19 and `origin300-switch` 2026-12-17 pass; `origin300-return` passed in one run and failed in the next | works: `fuel-return` 2026-12-19 | works: `origin350-return` 2026-12-18 | works: `tezro-return` 2026-12-18 | works: `onyx350-return` 2026-12-18 |
 | Our own PROM replacing SGI's | partial: `origin300-le-prom-desktop` reaches the NT desktop with two processors (2026-12-20) | partial: `fuel-le-prom-desktop` reaches the NT desktop (2026-12-20) | partial: `origin350-le-prom-desktop` reaches the NT desktop (2026-12-20) | partial: `tezro-le-prom-desktop` reaches the NT desktop (2026-12-20) | partial: `onyx350-le-prom-desktop` reaches the NT desktop (2026-12-20) |

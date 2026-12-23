@@ -478,7 +478,7 @@ OS loader from the FAT partition; GUI setup (name, key, computer name, no networ
 
 ### 5.4 Builder
 
-**Superseded: `nt` subcommands (`build`, `cd-patch`, `disk`, `run`, `install-test`) added to `tools/launcher`.** The shoji repository has no `tools/launcher`; `tools/bootcheck/boot CHECK` starts the emulator and drives the guest, and `tools/ntsetup` and `tools/ntdisk` make the CD and disk ([bootcheck README](../../tools/bootcheck/README.md)). Old text: `git show 9299e33b:docs/designs/windo2-nt-platform.md`.
+**Superseded: `nt` subcommands (`build`, `cd-patch`, `disk`, `run`, `install-test`) added to `<run-tool>`.** The shoji repository has no `<run-tool>`; `tools/bootcheck/boot CHECK` starts the emulator and drives the guest, and `tools/ntsetup` and `tools/ntdisk` make the CD and disk ([bootcheck README](../../tools/bootcheck/README.md)). Old text: `git show 9299e33b:docs/designs/windo2-nt-platform.md`.
 
 ### 5.5 Driving and checking the guest
 

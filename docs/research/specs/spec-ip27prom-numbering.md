@@ -24,7 +24,7 @@ instruction count. The patch (the refusal deleted, a vCPU-index check at the top
 `tools/plugins/pc-trace.c`) is not committed anywhere: the plugin belongs to the unmerged pull requests.
 
 ```sh
-python3 -I tools/compare/scenario.py --origami LAUNCHER --qemu QEMU --machine origin200-dual --icount off \
+python3 -I tools/compare/scenario.py --run-tool RUN_TOOL --qemu QEMU --machine origin200-dual --icount off \
     --firmware UNPACK/segments/ip27prom.bin --out OUT --limit 30000000 --tb \
     --stop-text 'Testing/Initializing all memory'          # pass 1, to the end of the numbering
 python3 -I tools/compare/scenario.py ... --limit 60000000 --stop-text 'NVRAM checksum is'   # pass 2

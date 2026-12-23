@@ -3,7 +3,7 @@
 Reviewer: Sonnet. Document: the Launcher branch that first held these documents, `docs/designs/prom-rust-pipeline.md` (387 lines, fetched
 2026-11-22). Compared against sgi-retools `origin/main` at 022bbbc (`tools/prom/`, `sgi-prom.schema.json`, `schema.py`,
 `cli.py`, goldens, `docs/designs/prom-toolkit.md`), `ghidra/scripts/{ReDecompileExport,DumpCallEdges,FindWindowStores}.java`,
-`ghidra/scripts/README.md`, `tools/Containerfile`, `.forge/workflows/ghidra-check.yml`, `tools/crime/extract_*.py`.
+`ghidra/scripts/README.md`, `tools/Containerfile`, its CI workflow file, `tools/crime/extract_*.py`.
 Nothing was built or run; every claim below is from reading files at those revisions.
 
 ## Verdict
@@ -59,7 +59,7 @@ Remaining:
   program. There is no read-modify-write class and no register name. The design's `device_accesses` wants both, and takes the
   name "from `tools/defs`", a Python tool in a different language from the Java post-script. Nothing says who joins them.
   CRIME and MACE accesses through a base register loaded from a table are tagged `field` or `chain`, not `window`, so the
-  "window mode" misses them; the cross-check against `tools/launcher disasm registers` will report this on day one. Plan for
+  "window mode" misses them; the cross-check against `<run-tool> disasm registers` will report this on day one. Plan for
   it rather than treat it as a surprise.
 - Moving each into "a helper class both scripts call" edits two scripts that the README says every IRIX workspace shares,
   and neither has a test under `ghidra/scripts/tests`. Say how the refactor is checked (a before/after diff of both scripts'
@@ -109,7 +109,7 @@ the sentence.
   are analysis semantics; keep them in the export's `check.py`, so promkit does not need to know what the analysis intends. Also
   `promkit validate FILE...` today takes independent files; say how a code file finds its `prom.json` (sibling name
   from `image.file`, or an explicit `--prom`).
-- Cross-checks named (`tools/launcher disasm registers`, `tools/object-indirect-targets`) both exist in Launcher. They are manual
+- Cross-checks named (`<run-tool> disasm registers`, `tools/object-indirect-targets`) both exist in Launcher. They are manual
   and cross-repo, which is acceptable for a first-run check but must not become a CI dependency of sgi-retools.
 
 ## Claim 3: join key is image sha256, segment name, address. Mostly OK

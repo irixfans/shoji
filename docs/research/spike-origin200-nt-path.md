@@ -53,8 +53,8 @@ reset word, inferred from code, not run). Only R10000 (PRId 0x926) was run.
 Run (from the Launcher worktree):
 
 ```
-tools/launcher worktree new o200-nt-path
-tools/launcher build qemu --src <scratch> --build build
+<run-tool> worktree new o200-nt-path
+<run-tool> build qemu --src <scratch> --build build
 tools/qtest --src <scratch> sn0-little-endian-test
   ... qemu:qtest-mips64/sn0-little-endian-test OK   1.66s   2 subtests passed
 ```
@@ -233,7 +233,7 @@ chip is documented to do. This is the one place the little-endian O2 design's
 
 ### Where the stock IP27 PROM leaves the machine (observed)
 
-The stock 6.156 payload was run on this build (`tools/launcher run prom --src ...
+The stock 6.156 payload was run on this build (`<run-tool> run prom --src ...
 --machine origin200 --debug-build`, firmware `ip27prom.payload.bin`, run
 stopped afterwards) to its System Maintenance Menu, then read with HMP:
 

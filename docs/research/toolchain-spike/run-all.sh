@@ -1,5 +1,5 @@
 #!/bin/bash
-# usage: run-all.sh SCRATCH_DIR   (from tools/launcher scratch new; never /tmp)
+# usage: run-all.sh SCRATCH_DIR   (from <run-tool> scratch new; never /tmp)
 # Builds the image if missing, then extract -> inventory -> build -> verify -> modern-tool probes.
 set -eu
 S=$1

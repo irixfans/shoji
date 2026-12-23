@@ -247,7 +247,7 @@ turn on.
 
 Image: PROM Monitor SGI Version 6.5 Rev 4.17 IP30, Jan 20, 2004, 879,312
 bytes, SHA-256 `ee4722ca6f9b821ffadf156346c4d69bf5be71fc4b911cee75e36a1f51a49972`
-(`assets/prom-catalog.toml`). Static disassembly (`tools/launcher disasm`
+(`assets/prom-catalog.toml`). Static disassembly (`<run-tool> disasm`
 listing): 206,038 decoded instructions, 3,190 functions, 13,790 words that
 are data. No Ghidra project was built; the listing and an `strings` pass are
 the basis, and nothing here quotes decompiled output.

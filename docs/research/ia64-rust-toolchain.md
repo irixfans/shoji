@@ -102,7 +102,7 @@ Built in the IA-64 image (`tools/build ia64-image`, [Containerfile.ia64](../../t
   subsystem 10, entry RVA at the gnu-efi `_start_plabel` descriptor) and `hello.img`, a
   64 MiB disk with one FAT16 partition. SGI's EFI mapped the partition but did not mount a
   FAT32 volume of 32 MiB (`fs0:` gave "No mapping"); FAT16 mounts.
-- **O** Booted with `tools/launcher run linux --machine altix350 --cpus 1 --disk hello.img
+- **O** Booted with `<run-tool> run linux --machine altix350 --cpus 1 --disk hello.img
   --boot-command 'fs0:' --boot-command 'hello.efi'` on QEMU `sgi-origami` `3681df864e5`.
   The shell mapped `fs0 : Acpi(PNP0A03,1)/Pci(3|0)/Scsi(Pun1,Lun0)/HD(Part1,Sig00000000)`,
   ran the image and printed the line.

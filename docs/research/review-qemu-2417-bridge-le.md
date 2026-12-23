@@ -46,7 +46,7 @@ unchanged for a little-endian one). This is independent of the host.
 
 ## 1. Build and qtests
 
-- Build: `tools/launcher build qemu --src <wt> --build build` exit 0, head
+- Build: `<run-tool> build qemu --src <wt> --build build` exit 0, head
   `1b9acc48e7a`. Base built the same way for comparison.
 - New test: `sgi-bridge-little-endian-test` OK, 15 subtests. `sgi-bridge-bus-test`
   OK, 5.
@@ -74,7 +74,7 @@ unchanged for a little-endian one). This is independent of the host.
 ## 2. Big-endian guest regression runs
 
 Same assets, same command, PR head vs base `31bd5b20a13`, both `build-fast`
-(the `build` output relinked into the path `tools/launcher run` expects; the
+(the `build` output relinked into the path `<run-tool> run` expects; the
 link was removed afterwards).
 
 | Run | PR head | Base | Compare |
@@ -88,7 +88,7 @@ its console to the graphics head, so the serial console shows nothing past the
 PDS line on either tree; the project's own Octane boots use a `console=d` NVRAM
 image made by `install irix` (docs/irix-installation.md). No Octane IRIX disk is
 local: `irix-images/find --machine octane --release 6.5.30` gives only
-`ip30-6.5.30-registry-5b93f7df`, a forge registry package behind a token I did
+`ip30-6.5.30-registry-5b93f7df`, a private registry package behind a token I did
 not use (the Origin 200 disk was a local copy). The Octane evidence is therefore
 indirect: the unchanged-by-construction argument above plus the Octane qtests
 (`octane-test` 167 subtests, `octane-pci-boards-test`, `galileo-test`,
@@ -266,7 +266,7 @@ rate the cross-slot reach *inferred* from the Device register's
 ## Release
 
 Nothing was committed, pushed, or relabelled. The scratch directory and both
-review worktrees were released with `tools/launcher release`.
+review worktrees were released with `<run-tool> release`.
 
 ## Appendix: qtest binaries run on the head
 

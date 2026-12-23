@@ -55,15 +55,16 @@ is rated software expectation here, not observed. The cobalt notes describe SGI'
 | Octane MXI | same | SSI plus 2 TE1, 8 MB texture RAM (4 MB each) | established |
 | E-series (SE, SSE, MXE) | same | same counts, later parts; report as ESI, ESSI, EMXI | established for the names (007-3852-001); inferred for the parts |
 | SI Viz Console | Origin 2000, SGI 2100 (IP27), XIO slots 3 to 12, one a system | inferred to be a Solid IMPACT set | established that it shipped; inferred which board (gr4 `origin-xio-slot`) |
-| Solid, High, Maximum IMPACT | Indigo2 (IP22 or IP28), GIO64, HQ3 | one, two or three boards; texture option board | established (007-2849-004). **Not a target**: see below |
+| Solid, High, Maximum IMPACT | Indigo2 (IP22 or IP28), GIO64, HQ3 | one, two or three boards; texture option board | established (007-2849-004). One board in the graphics slot, 2D only: see below |
 
 Every board is one XIO widget with part `0xc003` (software expectation, the diagnostic's probe) and manufacturer `0x2aa`, a 2 MiB window, no host-addressable pixels (inferred from a negative:
 no aperture in any map, OpenBSD's `mmap` entry fails). Counts of engines are read from the board: GE count from the word at `0x072488`, RE count and product from `0x072408`, texture fields per raster path,
 HQ revision from the word at `0x000000` (inferred, gr4 `board-identity`). A plain SI's product value is unknown (no capture decoded); the miniport reads counts, never infers them from a name.
 
-**Indigo2 IMPACT is outside this design.** Its host interface is the HQ3 offset group (`0x070000`; software expectation, OpenBSD `has_hq4`) that no page lists, its host is a GIO machine with the windy HAL, and the
-Indigo2 IMPACT R10000 (IP28) is not plausible for NT at all ([ip22-ip28-feasibility](../research/ip22-ip28-feasibility.md)). Everything here says HQ4. The seam is one place: the register-offset set
-the chip crate selects by revision. If an Indigo2 host ever runs NT, request I9 reopens it.
+**Indigo2 IMPACT is a second host, added after this design.** Its host interface is the HQ3 offset group on the GIO64 slot, and its HAL is
+the windy HAL. Sections below say HQ4 unless they say otherwise; what differs on the Indigo2, and what is unverified there, is in
+[the crate README](../../crates/mgras/README.md#host-layouts). The R10000 Indigo2 (IP28) stays out
+([ip22-ip28-feasibility](../research/ip22-ip28-feasibility.md)).
 
 **Benches.** QEMU's Origin 2000 with `-device sgi-mgras,slot=io3,product=si` (NT already boots there with a serial console; the IP27 HAL hands out the widget window), then QEMU's Octane
 (NT there is emulator-only). The Octane is the authentic host of these boards and the Origin 2000 the only host where NT runs today, so the bench order is the Origin 2000 first.
@@ -332,7 +333,7 @@ G7 (GL command streams) is answered for the stream by `gl-commands.md` but not f
 - **I6, GL under one context and texture load without DMA.** Whether the board takes state tokens under one resident image after a replay; whether a programmed-I/O texture load exists; whether pixel read-back by PIO exists without microcode (the diagnostic reads back by PIO).
 - **I7, VC3 and the window mapper.** Cursor image and control, display-ID table programming for a second window format, the window-ID assignment and clip-ID plane, as a register page and generated definitions (G6).
 - **I8, little-endian host.** What the `host_big_endian` and `display_bus_big_endian` bits do, what a little-endian 32-bit store and a 64-bit `sd` look like on the wire for each host, and the formatter's behaviour for host pixel data.
-- **I9, interrupts, status and Indigo2.** Whether status bits 10, 19 and 28 read without their enables; the interrupt destination words for an IP27 host (the page records the Octane's, HEART widget 8, offset `0x80`); if an Indigo2 host is ever wanted, the HQ3 offset group.
+- **I9, interrupts, status and Indigo2.** Whether status bits 10, 19 and 28 read without their enables; the interrupt destination words for an IP27 host (the page records the Octane's, HEART widget 8, offset `0x80`).
 - **I10, clip.** What bounds a window with five or more visible rectangles; how mode 2 behaves.
 
 The model-versus-driver rule applies: a bench disagreement is filed against QEMU's model with the driver's sequence, never "fixed" in the driver ([D-0016](../decisions/D-0016-driver-sources-ruling-24.md)).

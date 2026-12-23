@@ -303,8 +303,9 @@ does (`bridge::ATE_STORE_REVERSED`).
 **The IOC3 swaps DMA words.** The HAL clears every Device register's swap bits at phase 0, so DMA is a byte stream, which suits the
 little-endian ISP1040. The IOC3's Ethernet engine reads and writes descriptors big-endian, and QEMU's IOC3 model reverses each
 aligned 32-bit word of its DMA view (the Bridge's clear swap bit undoes that in a big-endian system, which is why IRIX and Linux leave
-the bits clear for it). Behind the little-endian Bridge the model read `cmd 0x0002103c` as `0x3c100200`; the HAL now sets the IOC3
-slot's two DMA swap bits and the driver stores big-endian descriptors and byte frames. **Approximation**: the chip's own lane
+the bits clear for it). Behind the little-endian Bridge the model read `cmd 0x0002103c` as `0x3c100200`; the HAL now sets the two DMA swap
+bits of every IOC3's slot, the onboard one or a PCI card known by its ID, and the driver stores big-endian descriptors and byte
+frames. **Approximation**: the chip's own lane
 placement is unknown, and the choice rests on the model's composition and on OpenBSD's and Linux's use of the bits.
 
 ### 4.8 PCI and bus address translation

@@ -100,7 +100,7 @@ jump-table cases. Both are checked when a package's translator reads the code.
 
 - Is this image in scope for the rebuild? The package rebuild does not start until it is.
 - A separate crate (decision 1).
-- The plugin patch belongs to Launcher an earlier change; it needs offering there, since the captures depend on it. (Asked on
+- The plugin patch belongs to run-tool an earlier change; it needs offering there, since the captures depend on it. (Asked on
   2026-11-24; not re-checked.)
 - A rebuild of this image needs its own clean-room specifications, in the `spec-io6prom-*.md` series
   ([docs/research/specs](../research/specs/)), written in our own words for each package, before any Rust. On 2026-11-24

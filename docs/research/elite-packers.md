@@ -1,14 +1,14 @@
 # Elite packers: field split, context mixing and bytecode against LZMA
 
-Question: can a packer better than LZMA shrink the dual-boot image's PROM code enough to matter, without breaking the no-visible-decode-delay budget in [section 7](../designs/dual-boot-image.md#7-no-visible-decode-delay) of the dual-boot design? Three prototypes answer it. Each lives on its own branch, and all three are merged on `branch`. Nothing is wired into an image, and no independent review is recorded.
+Question: can a packer better than LZMA shrink the dual-boot image's PROM code enough to matter, without breaking the no-visible-decode-delay budget in [section 7](../designs/dual-boot-image.md#7-no-visible-decode-delay) of the dual-boot design? Three prototypes answer it. Each lives on its own branch, and all three are merged on `packer`. Nothing is wired into an image, and no independent review is recorded.
 
 ## Answer
 
 Build none of them now. Plain LZMA (lc 1, lp 2, pb 2) stays the codec.
 
-- The MIPS field split (`branch`) is bigger than LZMA on every full input, by 6.2 to 17.4 percent. The best single cut saves under 0.6 percent on code-only ranges.
-- Context mixing (`branch`) saves the most, 1.5 to 11.4 percent of the stream. Its decoder runs 74 to 186 times the cold-path allowance in section 7, so it fails the budget.
-- Bytecode for the cold monitor code (`branch`) saves 15,814 bytes of IP27 monitor only when both byte orders store it, at r = 0.59. It needs a 7,193-byte interpreter and runs cold code about 170 times slower than native. It stays a reserve.
+- The MIPS field split (`packer-1`) is bigger than LZMA on every full input, by 6.2 to 17.4 percent. The best single cut saves under 0.6 percent on code-only ranges.
+- Context mixing (`packer-2`) saves the most, 1.5 to 11.4 percent of the stream. Its decoder runs 74 to 186 times the cold-path allowance in section 7, so it fails the budget.
+- Bytecode for the cold monitor code (`packer-3`) saves 15,814 bytes of IP27 monitor only when both byte orders store it, at r = 0.59. It needs a 7,193-byte interpreter and runs cold code about 170 times slower than native. It stays a reserve.
 
 ## Techniques and machines
 
@@ -42,7 +42,7 @@ The IP27 decision turns on one number the prototypes cannot give: r, the little-
 
 ## What the prototypes measured
 
-### MIPS field split (branch)
+### MIPS field split (packer-1)
 
 The transform cuts each instruction word into opcode, register, immediate and target streams, then LZMAs each stream. Full splits are 6.2 to 17.4 percent bigger than plain LZMA. Detected code runs bring the loss to 5.4 to 8.4 percent on the mixed ranges, which still do not beat LZMA.
 
@@ -50,13 +50,13 @@ Moving branch offsets out saves 324 to 576 bytes on code-only ranges. That savin
 
 The full inverse is 344 bytes of code and the branch-offset inverse is 104. Only the big-endian inverse was built and run, under Unicorn.
 
-### Context mixing (branch)
+### Context mixing (packer-2)
 
 The coder is bitwise. Each context hashes the bytes so far, the position in the word, and the bits of the current byte. Two match models follow repeats. The lean preset has 6 contexts and one mixer, and the full preset has 9 contexts, three mixers and two refinement stages. Savings by image, lean and full, are: O2 big-endian firmware -7.1 and -11.4 percent, IP27 CPU PROM and monitor -1.5 and -6.9, IP35 CPU PROM -6.4 and -10.6, IP35 CPU PROM and monitor +0.6 and -5.1.
 
 For the O2 pair (both byte orders in one stream), LZMA takes 193,487 bytes, lean 180,310 and full 171,473. The little-endian half adds 62,801 bytes on top of the big-endian stream under full, against 70,789 under LZMA. The report's net figure for the full -Os pair is about 17,400 bytes. The report's own table gives 19,568 (22,014 saved, less 2,446 more decoder bytes than the 3,620-byte LZMA decoder). The difference is not explained in the report.
 
-### Bytecode for the cold monitor code (branch)
+### Bytecode for the cold monitor code (packer-3)
 
 No report was supplied for this branch. This section uses the branch's commit message (8069dfdb) and its design section 6.5, which were committed with the prototype.
 
@@ -75,7 +75,7 @@ Section 7 sets a proposal for the owner, not a settled rule. It allows no silent
 ## Caveats and gaps
 
 - The baselines differ between reports. Field split uses code ranges, and context mixing uses the whole O2 firmware segment (393,184 bytes) and whole PROM-plus-monitor streams. Compare percentages within a row, not bytes across rows.
-- The two reports give different LZMA decode costs for the same decoder: 87 to 118 instructions per byte (branch) and 73 to 89 (branch). Both were measured, and the reports do not explain the gap.
+- The two reports give different LZMA decode costs for the same decoder: 87 to 118 instructions per byte (packer-1) and 73 to 89 (packer-2). Both were measured, and the reports do not explain the gap.
 - The context-mixing decoders are C built at -Os and -O2. The split decoder is Rust at opt-level z. The two are not like for like.
 - Context mixing was measured as a pair on the O2 only. On IP27 and IP35 it was measured per image, with decode cost from 262,144-byte prefixes.
 - Not measured: the IP35 monitor for the split and context mixing, data sections, call targets as indices into the function table, `lui` and `addiu` address pairs, the little-endian split inverse, and a code-run table for context mixing.
@@ -83,11 +83,11 @@ Section 7 sets a proposal for the owner, not a settled rule. It allows no silent
 
 ## Tests on the merged branch
 
-The tooling step passed in the toolchain image (`tools/build tooling`). test_cm ran all 5 tests with none skipped. test_mipsplit ran 10 tests with its decoder test skipped, and test_elite ran 13 with 7 skipped. The skipped tests need `ELITEDEC_ELF` (the split decoder) or `ELITE_RUN` (the Unicorn comparison) set, and the tooling step did not set them. The branch report says its decoder test passed with `ELITEDEC_ELF` set. That run is not repeated here, and the packer-3 Unicorn comparison was not run at all.
+The tooling step passed in the toolchain image (`tools/build tooling`). test_cm ran all 5 tests with none skipped. test_mipsplit ran 10 tests with its decoder test skipped, and test_elite ran 13 with 7 skipped. The skipped tests need `ELITEDEC_ELF` (the split decoder) or `ELITE_RUN` (the Unicorn comparison) set, and the tooling step did not set them. The packer-1 report says its decoder test passed with `ELITEDEC_ELF` set. That run is not repeated here, and the packer-3 Unicorn comparison was not run at all.
 
 ## Sources
 
-Branches on shoji: `branch` (7cbf5af6), `branch` (2367cb1c), `branch` (8069dfdb), merged on `branch` (f67b164b). The design sections are [section 1](../designs/dual-boot-image.md#1-the-answer-per-machine), [section 6.3](../designs/dual-boot-image.md#63-what-it-saves), [section 6.5](../designs/dual-boot-image.md#65-measured-on-the-monitors), [section 7](../designs/dual-boot-image.md#7-no-visible-decode-delay), [section 12.3](../designs/dual-boot-image.md#123-decode-time-measured-as-instructions-wall-time-estimated) and [section 13](../designs/dual-boot-image.md#13-a-mips-aware-transform-before-lzma-measured-2026-11-28-no-gain). The prototypes are in [tools/pack/elite](../../tools/pack/elite/README.md).
+Branches on shoji: `packer-1` (7cbf5af6), `packer-2` (2367cb1c), `packer-3` (8069dfdb), merged on `packer` (f67b164b). The design sections are [section 1](../designs/dual-boot-image.md#1-the-answer-per-machine), [section 6.3](../designs/dual-boot-image.md#63-what-it-saves), [section 6.5](../designs/dual-boot-image.md#65-measured-on-the-monitors), [section 7](../designs/dual-boot-image.md#7-no-visible-decode-delay), [section 12.3](../designs/dual-boot-image.md#123-decode-time-measured-as-instructions-wall-time-estimated) and [section 13](../designs/dual-boot-image.md#13-a-mips-aware-transform-before-lzma-measured-2026-11-28-no-gain). The prototypes are in [tools/pack/elite](../../tools/pack/elite/README.md).
 
 ## Addendum, 2026-11-29: LZMA tuning on the O2 ship builds
 

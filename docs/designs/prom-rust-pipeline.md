@@ -136,7 +136,7 @@ boundaries, which the finish step preserves and grades inferred.
   diffs two exports of a synthetic O2-shaped image (and real images when present); a failing diff blocks the
   change until its cause is understood.
 - **Manual cross-check on the first O2 run.** An independent constant-address scan (`lui` plus small-offset
-  folding, in sgi-retools' Python) must find no device access the export lacks; `tools/launcher disasm
+  folding, in sgi-retools' Python) must find no device access the export lacks; `<run-tool> disasm
   registers` does not decode a raw PROM. Register names reach the Java export from the `tools/defs` JSON.
 
 **m2c trial.** m2c runs per function through spimdisasm's Python API, using function starts from
@@ -201,7 +201,7 @@ address range, build option and reason. For the faithful build it is empty.
 
 ### 6. Capture (Launcher, on QEMU)
 
-Runs go through `tools/launcher run prom`; no new launcher. The reference-capture spike made two stock 4.18
+Runs go through `<run-tool> run prom`; no new launcher. The reference-capture spike made two stock 4.18
 runs to the serial menu byte-identical (observed, R10000 offering: 1,390,757 normalised requests, the same
 serial transcript and frame hash). Controls:
 

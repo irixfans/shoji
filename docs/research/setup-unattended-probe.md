@@ -34,10 +34,10 @@ Ratings: **O** observed in a run here, **I** inferred, **U** not tested or unkno
 
 ## 2. Setup
 
-* Launcher: `main` at `b3649ec215c` with the open branch `magnum-run` (Launcher an earlier change, head
-  `84e76b84f2f`) merged into a scratch worktree, because `tools/launcher run magnum` is not on
+* Launcher: `main` at `b3649ec215c` with the open branch `magnum-run` (run-tool an earlier change, head
+  `84e76b84f2f`) merged into a scratch worktree, because `<run-tool> run magnum` is not on
   `main` yet. QEMU: `sgi-origami` at `af6cbf95158`, built as `build-fast-mips64el`
-  (`tools/launcher build qemu --build build-fast-mips64el --targets mips64el-softmmu`). The
+  (`<run-tool> build qemu --build build-fast-mips64el --targets mips64el-softmmu`). The
   stop-3b crash was also run on the Debian 11.1.2 `qemu-system-mips64el` (O).
 * PROM: Library `NTPROM.RAW`, sha256 `93e41c72f77dcb72...`, as in the
   [magnum trace](spike-magnum-arc-trace.md). The PROM NVRAM was copied from that trace's installed
@@ -49,8 +49,8 @@ Ratings: **O** observed in a run here, **I** inferred, **U** not tested or unkno
 * Disk: 2 GiB qcow2 under the launcher's per-run overlay. Blank, or with a 6 MB system partition
   made by `cd:\mips\arcinst` (Create System Partition), or that plus a 2042 MB FAT `D:` made and
   formatted by interactive Setup.
-* Run: ARC menu, "Run a program", `cd:\mips\setupldr`; screens by `tools/launcher screendump`,
-  keys by `tools/launcher hmp 'sendkey ...'`. Beyond menu navigation and typing the ARC path, the only key sent was a shift press to
+* Run: ARC menu, "Run a program", `cd:\mips\setupldr`; screens by `<run-tool> screendump`,
+  keys by `<run-tool> hmp 'sendkey ...'`. Beyond menu navigation and typing the ARC path, the only key sent was a shift press to
   wake QEMU's stale display. The host load average was 300 to 430 throughout, so every wait was
   long; no result depended on timing.
 * Answer file [`winnt.sif`](setup-unattended-probe/winnt.sif) and
@@ -74,7 +74,7 @@ Ratings: **O** observed in a run here, **I** inferred, **U** not tested or unkno
 
 ## 4. Which OEM items are honoured
 
-TimeDateStamps are searched in KSEG0 6 to 9 MiB with `tools/launcher gdb` while Setup waits at the
+TimeDateStamps are searched in KSEG0 6 to 9 MiB with `<run-tool> gdb` while Setup waits at the
 "No valid system partitions" screen ([`stamps.sh`](setup-unattended-probe/stamps.sh)). A hit is a
 mapped image header; each stamp was found once, so it is the loaded image and not a second copy of
 the file read from the CD.
@@ -147,7 +147,7 @@ What must be on D: before Setup starts, each found by a failure ([shots](../note
   `mkiso.sh` from a stage directory holding `MIPS/WINNT.SIF` and `$OEM$/TEXTMODE/`, then `jazz/start.sh NAME DISK.raw CD.iso` with
   `WORK`, `PROM` (the Jazz PROM) and `NVRAM` (a PROM environment with `SYSTEMPARTITION` set, as `arcinst` leaves it) in the environment.
   `jazz/gdbtrace.py` attaches to the QEMU gdb socket `start.sh` makes. The harness runs the host's `qemu-system-mips64el`, not the
-  launcher: `tools/launcher run` has no `magnum` subcommand on `main` (the trace's launcher gap 2).
+  launcher: `<run-tool> run` has no `magnum` subcommand on `main` (the trace's launcher gap 2).
 * **Proof run.** `jazz/start.sh` on `mkdisk.sh` + `mklocalsrc.sh` with the OEM set below and
   [`winnt-unattended.sif`](setup-unattended-probe/winnt-unattended.sif) (`ComputerType` and `MassStorageDrivers` as
   OEM, the stamped marker HAL and marker driver of section 2). After the line `cd:\mips\setupldr` and Enter no key was
