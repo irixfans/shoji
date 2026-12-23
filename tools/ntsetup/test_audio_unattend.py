@@ -5,6 +5,7 @@ import csv
 import io
 import os
 import re
+import tomllib
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -81,6 +82,18 @@ class Unattend(unittest.TestCase):
                 raw = f.read()
             raw.decode("ascii")
             self.assertNotIn(b"\t", raw, n)
+
+    def test_every_family_cd_installs_its_audio_driver(self):
+        for family, n in (("ip22", "hal2"), ("ip27", "rad1"), ("ip32", "maceaud"), ("ip35", "ice1724")):
+            d = os.path.join(os.path.dirname(DRIVERS), family, "family")
+            with open(os.path.join(d, "manifest.toml"), "rb") as f:
+                files = {x["dest"]: x["source"] for x in tomllib.load(f)["file"]}
+            up = n.upper()
+            for dest, source in ((f"$OEM$/{up}/UNATTEND.INF", f"drv:{n}/unattend.inf"), (f"$OEM$/{up}/{up}.SYS", f"build:{n}.sys"),
+                                 (f"$OEM$/{up}/{up}.DLL", f"build:{n}.dll")):
+                self.assertEqual(files.get(dest), source, f"{family} {dest}")
+            with open(os.path.join(d, "cmdlines.txt"), encoding="ascii") as f:
+                self.assertIn(f".\\{up}\\UNATTEND.INF", f.read(), family)
 
 
 if __name__ == "__main__":

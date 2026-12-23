@@ -11,7 +11,7 @@ usage: buildcache path                 the cache directory ("" when there is non
        buildcache tag DIR              mark DIR as reclaimable with a CACHEDIR.TAG
        buildcache trim                 drop entries unused for IDLE_DAYS, then the least recently used beyond CAP_BYTES
        buildcache cargo-trim           keep the shared CARGO_HOME within CARGO_HOME_CAP, unless a build is using it
-The cache is SHOJI_CACHE ("off" disables it), else <throwaway-root>/cache/shoji when Launcher names a throwaway root.
+The cache is SHOJI_CACHE ("off" disables it), else $SHOJI_SCRATCH/cache/shoji when SHOJI_SCRATCH names a directory with a cache pool.
 Entries are CACHE/KIND/KEY/payload, published by rename. Clones are reflinks and never fall back to a full copy.
 New prefix and kit entries trim the store as they are published, and handing out the cargo home trims it.
 Shared cargo targets are CACHE/cargo-targets/KEY/target, one per toolchain, lock file, profile, triple and flags; builds
@@ -57,12 +57,8 @@ def cache_dir(environ=os.environ):
     value = environ.get("SHOJI_CACHE")
     if value is not None:
         return usable(pathlib.Path(value).absolute()) if value not in ("", "off") else None
-    config = pathlib.Path(environ.get("XDG_CONFIG_HOME") or pathlib.Path.home() / ".config")
-    try:
-        root = (config / "origami" / "throwaway-root").read_text().strip()
-    except OSError:
-        return None
-    # Launcher makes the pools; a missing cache pool means the root is not set up for this.
+    root = environ.get("SHOJI_SCRATCH")
+    # The pools are made outside: a missing cache pool means the root is not set up for this.
     return usable(pathlib.Path(root) / "cache" / "shoji") if root and (pathlib.Path(root) / "cache").is_dir() else None
 
 

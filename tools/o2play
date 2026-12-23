@@ -4,15 +4,15 @@
 # Runs the rebuilt O2 PROM on QEMU's `o2` for a person at the keyboard: the window (or VNC), the serial console on this
 # terminal, and the kept NT disk behind a snapshot, so nothing played here reaches it. Nothing is scripted.
 # The machine is the one `tools/bootcheck/boot o2-prom-desktop` runs (devarc/run-qemu.py, o2 board). The image is built
-# the same way (o2prom-image.sh) and kept under the throwaway root, keyed on its inputs, so a second run starts at once.
+# the same way (o2prom-image.sh) and kept under SHOJI_SCRATCH, keyed on its inputs, so a second run starts at once.
 #   --variant   ship (default, with the boot art) or proof (no art)
 #   --module    r5000 (default) or r10000
 #   --dual      the dual-order image (both byte orders' loaders and firmware in one flash) in place of the little-endian one
 #   --disk      the disk to attach (default: the newest o2-setup-*/disk.raw under $SETUP_DISKS); --no-disk attaches none
 #   --vnc :N    VNC display N instead of the window; --display TYPE picks another QEMU display (default gtk)
 #   --dry-run   say what would run and stop, before any build
-# Needs QEMU_O2 (the O2 QEMU build), PROM_UNPACK (promkit's unpack of PROM 4.18) and SETUP_DISKS: `. .../testbench/ip32/ip32.env`.
-# O2PLAY_CACHE overrides the image cache (default: o2play under the root in ~/.config/launcher/throwaway-root).
+# Needs QEMU_O2 (the O2 QEMU build), PROM_UNPACK (promkit's unpack of PROM 4.18) and SETUP_DISKS: `. .../bench/ip32/ip32.env`.
+# O2PLAY_CACHE names the image cache (default: o2play under SHOJI_SCRATCH).
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/.." && pwd)
@@ -43,7 +43,7 @@ r10000) processor=r10000-195mhz-1mb cpu="R10000,big-endian=off" ;;
 esac
 [ -z "$disk" ] || [ -z "$nodisk" ] || die "--disk and --no-disk exclude each other"
 case $vnc in "" | :[0-9]*) ;; *) die "--vnc takes a display such as :1, not $vnc" ;; esac
-: "${QEMU_O2:?set QEMU_O2 (. testbench/ip32/ip32.env)}" "${PROM_UNPACK:?set PROM_UNPACK (. testbench/ip32/ip32.env)}"
+: "${QEMU_O2:?set QEMU_O2 (. bench/ip32/ip32.env)}" "${PROM_UNPACK:?set PROM_UNPACK (. bench/ip32/ip32.env)}"
 [ -x "$QEMU_O2" ] || die "QEMU_O2 $QEMU_O2 is not executable"
 [ -s "$PROM_UNPACK/ip32prom.image.prom.json" ] || die "$PROM_UNPACK has no ip32prom.image.prom.json"
 
@@ -60,8 +60,7 @@ order=single; [ -z "$dual" ] || order=dual
 if [ -n "${O2PLAY_CACHE:-}" ]; then
   cache=$O2PLAY_CACHE
 else
-  root=$(cat ~/.config/launcher/throwaway-root 2>/dev/null) || die "no throwaway root: set O2PLAY_CACHE"
-  cache=$root/o2play
+  cache=${SHOJI_SCRATCH:?set O2PLAY_CACHE or SHOJI_SCRATCH}/o2play
 fi
 shown_disk=${disk:-none}
 shown_display=${vnc:+vnc $vnc}; shown_display=${shown_display:-$display}

@@ -1,0 +1,16 @@
+#!/bin/bash
+# usage: build-sgimkiso WORK OUT   Builds sgimkiso as one static Linux x86-64 binary (musl) in the toolchain image and copies it to OUT/sgimkiso.
+# It needs the network once, for `rustup target add`. Run it under tools/bootslot/bootslot; it ends with "build-sgimkiso: all steps ok".
+set -eu
+here=$(cd "$(dirname "$0")" && pwd)
+repo=$(cd "$here/../.." && pwd)
+work=$1 out=$2
+mkdir -p "$work" "$out"
+work=$(cd "$work" && pwd) out=$(cd "$out" && pwd)
+env -u TMPDIR "$repo/tools/toolchain/ctr" "$work" env SHOJI_NATIVE=1 sh -c '
+  rustup target add x86_64-unknown-linux-musl
+  cd /src/tools/sgimkiso && CARGO_TARGET_DIR=/w/target cargo build --release --locked --target x86_64-unknown-linux-musl' >"$work/sgimkiso.log" 2>&1 \
+  || { tail -20 "$work/sgimkiso.log"; echo "build-sgimkiso: the build failed" >&2; exit 1; }
+cp "$work/target/x86_64-unknown-linux-musl/release/sgimkiso" "$out/sgimkiso"
+sha256sum "$out/sgimkiso"
+echo "build-sgimkiso: all steps ok"

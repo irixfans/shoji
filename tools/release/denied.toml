@@ -45,3 +45,10 @@ microsoft = ["Microsoft Corporation", "Microsoft Corp.", "Microsoft(R)", "Micros
 sgi = ["Silicon Graphics, Inc", "Silicon Graphics Inc", "Silicon Graphics Computer Systems", "Copyright Silicon Graphics", "Copyright (c) Silicon Graphics"]
 # extensions that are scanned as binary even without a NUL in their first 8 KiB
 binary_extensions = [".dll", ".sys", ".exe", ".elf", ".bin", ".img", ".drv", ".ocx", ".cpl"]
+
+# A signature a named binary is allowed to carry. iris embeds Mozilla's public CA list (the webpki-roots crate), which holds Microsoft's two root
+# certificates by name. The match is on the file's own name and on that one signature.
+[[allow]]
+name = "iris"
+signature = "Microsoft Corporation"
+why = "root certificates in the CA list iris embeds"

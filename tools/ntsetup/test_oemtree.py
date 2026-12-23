@@ -10,6 +10,21 @@ ENV = {**os.environ, "MTOOLS_SKIP_CHECK": "1"}
 TOOLS = shutil.which("xorriso") and shutil.which("mcopy")
 
 
+@unittest.skipUnless(shutil.which("minfo"), "needs mtools")
+class DiskSize(unittest.TestCase):
+    """SETUP_DISK_GIB grows D:, so the O2's 1 GiB crash dump fits beside its pagefile."""
+
+    def test_a_3_gib_disk_has_a_fat16_d_drive_that_holds_them(self):
+        with tempfile.TemporaryDirectory(dir=os.environ.get("TMPDIR")) as d:
+            disk = pathlib.Path(d) / "disk.raw"
+            subprocess.run(["sh", HERE / "mkdisk.sh", disk], env={**ENV, "SETUP_DISK_GIB": "3"}, check=True)
+            self.assertEqual(disk.stat().st_size, 3 << 30)
+            out = subprocess.run(["minfo", "-i", f"{disk}@@{12320 * 512}", "::"], env=ENV, check=True, capture_output=True, text=True).stdout
+            self.assertIn('disk type="FAT16', out)
+            free = subprocess.run(["mdir", "-i", f"{disk}@@{12320 * 512}", "::"], env=ENV, check=True, capture_output=True, text=True).stdout
+            self.assertGreater(int(free.rsplit("\n", 3)[-3].split("bytes")[0].replace(" ", "")), 3_000_000_000)
+
+
 @unittest.skipUnless(TOOLS, "needs xorriso and mtools")
 class LocalSource(unittest.TestCase):
     """mklocalsrc.sh stages the whole $OEM$ tree, not only TEXTMODE, into the local source Setup reads."""

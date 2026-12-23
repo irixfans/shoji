@@ -1,11 +1,11 @@
 """The differential check against SGI's bytes, with its positive control: a deliberately wrong build must be reported.
 
-Needs TESTBENCH, CHIPS_DIR, RECOMP_WORK (a scratch directory), unicorn, pyelftools and the toolchain container; skipped without them.
+Needs SHOJI_BENCH, CHIPS_DIR, RECOMP_WORK (a scratch directory), unicorn, pyelftools and the toolchain container; skipped without them.
 Run: RECOMP_WORK=DIR uv run --with unicorn --with pyelftools python3 -m unittest test_correctness"""
 import os
 import unittest
 
-HAVE = all(os.environ.get(k) for k in ("TESTBENCH", "CHIPS_DIR", "RECOMP_WORK"))
+HAVE = all(os.environ.get(k) for k in ("SHOJI_BENCH", "CHIPS_DIR", "RECOMP_WORK"))
 if HAVE:
     import autocheck
     import build
@@ -15,7 +15,7 @@ if HAVE:
     import images
 
 
-@unittest.skipUnless(HAVE, "needs TESTBENCH, CHIPS_DIR and RECOMP_WORK")
+@unittest.skipUnless(HAVE, "needs SHOJI_BENCH, CHIPS_DIR and RECOMP_WORK")
 class PositiveControl(unittest.TestCase):
     def test_a_changed_constant_is_reported_and_the_good_build_is_not(self):
         work = os.path.abspath(os.environ["RECOMP_WORK"])
@@ -39,7 +39,7 @@ class PositiveControl(unittest.TestCase):
         self.assertTrue(rows["pc-bad"], "the harness did not notice a changed multiplier")
 
 
-@unittest.skipUnless(HAVE, "needs TESTBENCH, CHIPS_DIR and RECOMP_WORK")
+@unittest.skipUnless(HAVE, "needs SHOJI_BENCH, CHIPS_DIR and RECOMP_WORK")
 class AutoCheckPositiveControl(unittest.TestCase):
     def test_autocheck_reports_a_changed_multiplier_and_passes_the_good_build(self):
         import autocheck
@@ -76,7 +76,7 @@ SYNTH = [            # (name, lines, words the routine map gives it): instructio
 ]
 
 
-@unittest.skipUnless(HAVE, "needs TESTBENCH, CHIPS_DIR and RECOMP_WORK")
+@unittest.skipUnless(HAVE, "needs SHOJI_BENCH, CHIPS_DIR and RECOMP_WORK")
 class AssembledRoutines(unittest.TestCase):
     """The instructions the unit tests only render, run against SGI's semantics (Unicorn's MIPS core) in both byte orders."""
 

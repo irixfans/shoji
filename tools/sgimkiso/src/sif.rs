@@ -219,6 +219,11 @@ pub fn driver_lines(drivers: &[Table], sif: &str) -> Result<Add, String> {
             put(&mut add, "Mouse", format!("{} = {}", req(d, "pointer_key")?, stock_entry(sif, "Mouse", stock, s(d, "stock_pointer_key"))?.1));
             continue;
         }
+        if cls == "net" {
+            put(&mut add, "SourceDisksFiles.mips", format!("{n}.sys = 1,,,,,,,4,1"));
+            put(&mut add, "SourceDisksFiles.mips", format!("{} = 1,,,,,,,2,0,0", req(d, "inf")?));
+            continue;
+        }
         let files = format!("files.{n}");
         put(&mut add, "SourceDisksFiles.mips", format!("{n}.sys = 1,,,,,,_x,4,1"));
         let dll = dll_file(d);

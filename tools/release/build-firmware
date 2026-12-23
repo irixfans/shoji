@@ -3,6 +3,9 @@
 #   chain/ip27/shim.elf, chain/ip27/layer-{origin200,origin2000}.bin
 #   chain/ip35/shim.elf, chain/ip35/layer-{origin300,fuel,origin350-tezro-onyx350}.bin
 #   indy/{ip24prom-le.elf,layer-ip22.bin,ip24unpack.elf,ip24nt.elf}
+#   devarc/flash-{ip27,ip27-origin2000,ip35,ip35-fuel,ip35-pic,o2}.bin   the bring-up firmware, run as the machine's firmware
+#   prom/ip27/ip27prom-le.elf, prom/ip35/ip35prom-le-free.elf             our little-endian PROMs, to be joined with the user's own SGI image
+#   o2/prom.bin                                                           the O2's rebuilt PROM image, whole
 # The builds are the ones tools/bootcheck/boot runs for the prom-desktop and le-prom checks, with the same Cargo features. None reads an
 # SGI image. Run it under tools/bootslot/bootslot; it ends with "build-firmware: all steps ok".
 set -eu
@@ -13,7 +16,7 @@ mkdir -p "$work" "$out"
 work=$(cd "$work" && pwd) out=$(cd "$out" && pwd)
 export CTR_MOUNTS="-v $work:/o"
 ctr() { env -u TMPDIR "$repo/tools/toolchain/ctr" "$work/ctr" "$@"; }
-mkdir -p "$work/ctr" "$out/chain/ip27" "$out/chain/ip35" "$out/indy"
+mkdir -p "$work/ctr" "$out/chain/ip27" "$out/chain/ip35" "$out/indy" "$out/devarc" "$out/prom/ip27" "$out/prom/ip35" "$out/o2"
 step() { local log=$1; shift; "$@" >"$work/$log.log" 2>&1 || { tail -20 "$work/$log.log"; echo "build-firmware: $log failed" >&2; exit 1; }; }
 
 for port in ip27 ip35; do
@@ -39,5 +42,34 @@ step indy-unpack ctr env SHOJI_NATIVE=1 UNPACK_AT="$(python3 "$pack" unpack-at)"
 cp "$work/indy-unpack/ip24unpack.elf" "$out/indy/ip24unpack.elf"
 step indy-nt ctr env SHOJI_NATIVE=1 sh /src/chainload/ip22/build.sh /o/indy-nt
 cp "$work/indy-nt/nt.elf" "$out/indy/ip24nt.elf"
-sha256sum "$out"/chain/*/* "$out"/indy/*
+
+dev() { # BOARD FEATURES NAME
+  step "devarc-$3" ctr env SHOJI_NATIVE=1 FEATURES="$2" sh /src/devarc/build.sh "$1" /o/devarc-$3
+  cp "$work/devarc-$3/flash-$1.bin" "$out/devarc/flash-$3.bin"
+}
+dev ip27 "" ip27
+dev ip27 ",origin2000" ip27-origin2000
+dev ip35 "" ip35
+dev ip35 ",fuel" ip35-fuel
+dev ip35 ",pic" ip35-pic
+dev o2 "" o2
+
+step prom-ip27 ctr env SHOJI_NATIVE=1 sh /src/ip27/prom/build.sh --order le --features nt-handover /o/prom-ip27
+cp "$work/prom-ip27/ip27prom-le.elf" "$out/prom/ip27/ip27prom-le.elf"
+step prom-ip35 ctr env SHOJI_NATIVE=1 sh /src/ip35/prom/build.sh --order le --layout free --features os-type,nt-handover /o/prom-ip35
+cp "$work/prom-ip35/ip35prom-le-free.elf" "$out/prom/ip35/ip35prom-le-free.elf"
+
+# the O2's PROM image comes from our source and the data under ip32/prom/data; no SGI image is read
+o2prom() {
+  (
+    repo=$repo out=$work/o2
+    ctr() { env -u TMPDIR CTR_MOUNTS="-v $out:/o" "$repo/tools/toolchain/ctr" "$work/ctr-o2" "$@"; }
+    mkdir -p "$work/ctr-o2"
+    . "$repo/tools/bootcheck/o2prom-image.sh"
+    o2prom_image
+  )
+}
+step o2prom o2prom
+cp "$work/o2/prom.bin" "$out/o2/prom.bin"
+sha256sum "$out"/chain/*/* "$out"/indy/* "$out"/devarc/* "$out"/prom/*/* "$out"/o2/*
 echo "build-firmware: all steps ok"

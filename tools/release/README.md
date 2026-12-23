@@ -1,57 +1,78 @@
 # Release assets
 
-`tools/release/release build` makes the files of a preview release from one shoji commit:
-one OEM driver set per IP family, the chain loader, the Indy firmware parts, a source tarball
-and `SHA256SUMS`. It never reads a Microsoft or SGI file. A user adds their own NT 4.0 CD
-and their own SGI PROM image afterwards (see [the release guide](../../docs/release/README.md)).
+`tools/release/release build` makes the files of a preview release from one shoji commit: an archive for each IP family, an archive of
+the iris emulator the Indy needs, a source archive and `SHA256SUMS`. It never reads a Microsoft or SGI file. A user adds their own NT 4.0 CD
+and, for some routes, their own SGI PROM image afterwards (see [the release guide](../../docs/release/README.md)).
+
+## Build a release
+
+Three inputs come from three small scripts. Each takes minutes to hours, so run them under `tools/bootslot/bootslot` and keep the output.
 
 ```
-tools/release/release plan --version 0.1.0          # list the assets
-tools/release/release build --version 0.1.0 --out OUT --work WORK
-tools/release/release scan PATH...                  # check a directory or archive on its own
+tools/release/build-sgimkiso WORK OUT            # OUT/sgimkiso, a static Linux x86-64 binary (needs the network once, for the musl target)
+tools/release/build-iris build --out IRIS_OUT    # IRIS_OUT/iris, mkvh, IRIS-SOURCE and licence files
+tools/release/build-firmware WORK FW_OUT         # the firmware parts every family archive draws on
+tools/bootcheck/stage-build WORK BUILD_OUT       # the HALs and drivers (BUILD_OUT/hals, BUILD_OUT/drivers)
+tools/release/release build --version 0.1.0 --out OUT --sgimkiso SGIMKISO_OUT/sgimkiso --iris-dir IRIS_OUT \
+    [--build-dir BUILD_OUT] [--firmware-dir FW_OUT] [--work WORK]
 ```
 
-`build` refuses a checkout with uncommitted changes to tracked files. Without `--build-dir`
-and `--firmware-dir` it makes the HALs and drivers with `tools/bootcheck/stage-build` and the
-firmware parts with `tools/release/build-firmware`, both in the toolchain container. Both take
-minutes to hours, so run them through `tools/bootslot/bootslot` and pass their output
-directories on a later run.
+`build` makes the HALs and drivers and the firmware itself when `--build-dir` and `--firmware-dir` are not given. It refuses a checkout with
+uncommitted changes to tracked files, and it needs `--iris-dir` or, on purpose, `--no-iris`. Nothing in the scripts names a host or a
+directory: inputs are arguments, `CONTAINER_ENGINE` (default `podman`), `IRIS_REPO` (a different iris repository or a local path) and
+`RELEASE_TMP` (where scratch directories are made).
+
+```
+tools/release/release plan --version 0.1.0      # list the assets
+tools/release/release scan PATH...              # check a directory or archive against denied.toml on its own
+tools/release/release docs [--check]            # render the what-works tables of the README and the install guides
+```
 
 ## Assets
 
 | File | Holds |
 |---|---|
-| `shoji-V-oem-FAMILY.tar.gz` | `FAMILY` is `ip22`, `ip27`, `ip32` or `ip35`; for each variant of the family (one: `default`, the family's answer set `ipNN/family`): `cd/` (laid over the root of the user's CD), `oem-disk/` (the driver disk with `txtsetup.oem`, the tag file, the HAL and the drivers) and `manifest.toml` with SHA-256 sums. Built by `tools/ntsetup/mkoem` from the answer set named in `release.toml` |
-| `shoji-V-chainload.tar.gz` | the Origin 200/2000 and IP35 shims and layers, volume-header boot disks made with `tools/vhdisk`, and `vhdisk` itself |
-| `shoji-V-indy-firmware.tar.gz` | the Indy's little-endian PROM parts and `ip22dual.py`, which joins them with the user's own PROM image |
+| `shoji-V-FAMILY.tar.gz` | `FAMILY` is `ip22`, `ip27`, `ip32` or `ip35`. `bin/sgimkiso`; `built/` (our HAL and drivers, in the layout `sgimkiso --drivers` reads); `firmware/` (one directory for each install route: `devarc`, `chain-loader`, `rebuilt-prom`); `join/` (the scripts that join our firmware parts with the user's own SGI PROM image, in the repository's own layout); `README.md` (the family's install guide with its what-works table), `what-works.md`, `known-issues.md`, `LICENSE`, `NOTICES/`, `SOURCE-COMMIT` and `SHA256SUMS` |
+| `shoji-V-iris-linux-x86_64.tar.gz` | `iris` and `mkvh`, built by `build-iris`, with `IRIS-SOURCE` (repository, both branch commits, merged commit and tree, toolchain, features) and licence files |
 | `shoji-V-source.tar.gz` | `git archive` of the commit |
 | `SHA256SUMS` | sums of every file above |
 
-Archives are deterministic: the same commit and inputs give the same bytes. Every archive also
-carries `LICENSE` and a `NOTICES` directory with the notices that binary redistribution of
-third-party code requires.
+`release.toml` lists the families, the firmware parts and the tools of each. Its `[contents]` table describes every top-level entry of a
+family archive, and the builder refuses an archive with an entry that has no line there.
 
-There is no O2 firmware asset. The O2 flash image packs the SGI PROM's own modules at build
-time, so the user builds it from source with their own PROM.
+Archives are deterministic: the same commit and inputs give the same bytes.
+
+## What works, and the checks behind it
+
+`docs/release/claims.toml` has one row for each claim the README and the guides make: the machine, what works, the route, the check
+(`tools/bootcheck/checks/NAME.toml`), the result and the document that records the run. `release docs` writes those rows into the marked
+blocks (`<!-- claims:ip22 -->` ... `<!-- /claims -->`) of `README.md` and the four guides, and `release docs --check` fails when they are
+out of date. The tests check that every claim names a check that exists and a record that mentions it.
 
 ## What it refuses
 
-`denied.toml` lists the names, hashes and name patterns of Microsoft and SGI files (NT system
-files, compressed `_` names, SGI PROM images and tools) and the strings by which a binary
-names its maker. Every staged tree and every finished archive is scanned. One hit raises an
-error that names the file, and no asset is written. The list is a net, not a proof: the
-inputs are what keep the release clean, so a new input never comes from a Microsoft or SGI
-tree.
+`denied.toml` lists the names, hashes and name patterns of Microsoft and SGI files (NT system files, compressed `_` names, SGI PROM
+images and tools) and the strings by which a binary names its maker. Every staged tree and every finished archive is scanned. One hit
+raises an error that names the file, and no asset is written. The `[[allow]]` entry covers one case: iris embeds the public CA list, which
+names Microsoft's root certificates. The list is a net, not a proof: the inputs are what keep the release clean, so a new input never
+comes from a Microsoft or SGI tree.
 
-`build` also counts source files that embed SGI instruction sequences and prints a warning.
-It does not refuse them. `[source].exclude` in `release.toml` drops paths from the source tarball.
+`build` also counts source files that embed SGI instruction sequences and prints a warning. It does not refuse them.
 
-## Adding a family
+## The iris recipe
 
-Add a `[[family]]` entry (with its answer-set directory, HAL and the Setup checks of its machines)
-in `release.toml`. `test_release.py` lints every answer set with `mkoem` and
-checks that `stage-build` makes the HAL and every driver the set names.
+`iris.toml` pins two branches of the iris fork (the little-endian Indy and the Windows NT fixes, open upstream as pull requests) at full
+commits. `build-iris` clones the fork, merges the branches with a fixed author and date so the merged commit and tree are the same on
+every run, keeps both sides of the three additive conflicts the branches have, and builds in a container with a pinned toolchain and
+`cargo build --locked`. It stops if a pinned commit is no longer on its branch, or if a conflict has no listed resolution. To take newer
+branch tips, move the pins in `iris.toml`.
+
+## Tests
 
 ```
-cd tools/release && python3 -m unittest test_release
+cd tools/release && python3 -m unittest test_release test_build_iris
 ```
+
+They run on fixture inputs (a fake build directory, fake firmware, a fake `sgimkiso` and iris) and check the archive contents, the
+links in each README, the sums, byte-for-byte repeatability, the refusals and the iris merge on a local fixture repository. CI runs them
+with the other tool tests in `tools/toolchain/build-all.sh`.

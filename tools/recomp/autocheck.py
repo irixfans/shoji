@@ -8,7 +8,7 @@
 usage: autocheck.py WORKDIR [--image o2] [--mnemonics mult,div] [--limit N] [--seeds K] [--addr ADDR,...]
 Each selected routine that the tool lifts runs K scenarios; one where SGI's run traps is compared up to the trap. Arguments come from a pool of small values, bit patterns and pointers
 into a buffer of seeded bytes; every routine it calls is stubbed with a seeded return value; devices answer a counter pattern.
-It finds routines whose lifted form differs from SGI's, it does not prove the others equal. Needs TESTBENCH and CHIPS_DIR."""
+It finds routines whose lifted form differs from SGI's, it does not prove the others equal. Needs SHOJI_BENCH and CHIPS_DIR."""
 import argparse
 import os
 import random

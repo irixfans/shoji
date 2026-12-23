@@ -377,7 +377,7 @@ class Drivers(Tree):
         for old, new, want in (
             ('class = "keyboard"', 'class = "toaster"', "driver ioc3kbd: class 'toaster' is not one of audio, display, keyboard, net, scsi, serial"),
             ('["text"]', '["applet"]', "driver ioc3kbd: route 'applet' is not built yet"),
-            ('class = "keyboard"', 'class = "serial"', "driver ioc3kbd: class serial has no text-mode entry here (only display, keyboard)"),
+            ('class = "keyboard"', 'class = "serial"', "driver ioc3kbd: class serial has no text-mode entry here (only display, keyboard, net)"),
             ('pointer_key = "ioc3ptr"\n', "", "driver ioc3kbd: a text-mode keyboard driver needs pointer_key"),
             ('group = "Pointer Port"\n', "", "driver ioc3kbd: group is missing"),
             ('name = "ioc3kbd"', 'name = "ioc3kbd_long"', "driver ioc3kbd_long: the name is the service and file name, so 1 to 8 lower-case letters, digits or _"),

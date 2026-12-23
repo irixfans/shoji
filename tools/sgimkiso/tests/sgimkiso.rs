@@ -263,6 +263,17 @@ fn a_family_with_one_computer_names_its_hal_as_an_oem_file_and_one_with_a_choice
 }
 
 #[test]
+fn the_ip35_adapter_script_puts_ioc3net_on_the_io_boards_bus() {
+    let dir = work("iocbus");
+    let cd = Cd::nt().write(&dir);
+    for (machine, bus) in [("ip35", 1), ("ip27", 0)] {
+        let out = build(&dir, machine, &cd, &[]).unwrap();
+        let inf = String::from_utf8(read(&out, "MIPS/OEMNADI3.INF")).unwrap();
+        assert!(inf.lines().any(|l| l.split_whitespace().collect::<Vec<_>>() == ["BusNumberDefault", "=", &bus.to_string()]), "{machine}: {inf}");
+    }
+}
+
+#[test]
 fn the_added_text_mode_lines_are_the_originals_plus_ours_in_the_files_own_line_endings() {
     let dir = work("sif");
     let cd = Cd::nt().write(&dir);
@@ -541,6 +552,20 @@ fn a_cd_for_a_blank_disk_does_not_log_on_for_the_user() {
 }
 
 #[test]
+fn only_the_blank_disk_cd_gives_a_display_default_settings() {
+    let dir = work("display-defaults");
+    let cd = Cd::nt().write(&dir);
+    // NT keeps a service's DefaultSettings over the answer file's [Display], so the unattended CD must not carry any
+    for (cd_of, want) in [(build as fn(&Path, &str, &Path, &[&str]) -> Result<PathBuf, String>, false), (build_blank, true)] {
+        let out = cd_of(&dir, "ip27", &cd, &[]).unwrap();
+        let oem = String::from_utf8(read(&out, "$OEM$/TEXTMODE/TXTSETUP.OEM")).unwrap();
+        assert_eq!(oem.contains("DefaultSettings.XResolution"), want, "{oem}");
+        let hive = sgimkiso::hive::Hive::open(read(&out, "MIPS/SYSTEM")).unwrap().dump().unwrap();
+        assert_eq!(hive["\\controlset001\\services\\rad4\\device0"].contains_key("defaultsettings.xresolution"), want);
+    }
+}
+
+#[test]
 fn a_machine_name_is_not_a_choice_and_an_ip_family_is_required() {
     let a = |l: &[&str]| sgimkiso::parse(&l.iter().map(|s| s.to_string()).collect::<Vec<_>>());
     let base = ["--nt-iso", "a.iso", "--drivers", "d", "-o", "o.iso"];
@@ -705,8 +730,15 @@ fn the_sgi_cd_edits_the_way_sgis_own_cd_did_and_keeps_everything_of_the_users() 
     assert!(layout.contains("windo2.dll = 1,,8,,,,_x,1,3\r\n") && layout.contains("crime.sys = 1,,"), "{layout}");
     assert!(layout.contains("; sgimkiso") && layout.contains("system = 1,,188416,"), "the CD's own lines stay, sizes included");
     let dosnet = text("MIPS/DOSNET.INF");
-    assert_eq!(dosnet, "[Directories]\r\nd1 = MIPS\r\n\r\n[Files]\r\nd1,usetup.exe,system32\\smss.exe\r\n[SpaceRequirements]\r\nBootDrive = 1\r\n\r\n[Files]\r\nd1,old.sys\r\nd1,i8042prt.sys\r\n; sgimkiso: added for the SGI CD\r\nd1,crime.sys\r\nd1,crime.dll\r\nd1,macekbd.sys\r\nd1,windo2.dll\r\n");
+    assert_eq!(dosnet, "[Directories]\r\nd1 = MIPS\r\n\r\n[Files]\r\nd1,usetup.exe,system32\\smss.exe\r\n[SpaceRequirements]\r\nBootDrive = 1\r\n\r\n[Files]\r\nd1,old.sys\r\nd1,i8042prt.sys\r\n; sgimkiso: added for the SGI CD\r\nd1,crime.sys\r\nd1,crime.dll\r\nd1,macekbd.sys\r\nd1,macenet.sys\r\nd1,oemnadmc.inf\r\nd1,windo2.dll\r\n");
     assert!(text("MIPS/TXTSETUP.SIF").contains("; sgimkiso"));
+    // an adapter is on the CD as Microsoft's own are: the OEMNAD script left in the source directory for the network pages, the miniport copied to system32\\drivers
+    let sif = text("MIPS/TXTSETUP.SIF");
+    assert!(sif.contains("oemnadmc.inf = 1,,,,,,,2,0,0\r\n") && sif.contains("macenet.sys = 1,,,,,,,4,1\r\n"), "{sif}");
+    assert!(layout.contains("oemnadmc.inf = 1,,") && !layout.contains("oemnadmc.inf = 1,,,"), "LAYOUT.INF carries the script's size");
+    let script = text("MIPS/OEMNADMC.INF");
+    assert!(script.starts_with("; "), "the script is the adapter's oemsetup.inf");
+    assert!(script.contains("1 = \"Windows NT Workstation CD-ROM\" , TAGFILE = cdrom_w.40") && !script.contains("driver disk"), "its source disk is the CD, so Setup does not ask for a driver disk");
     // DISPLAY.INF is the CD's text with our adapter, the cabinet is gone
     let display = text("MIPS/DISPLAY.INF");
     assert!(display.contains("jazzg364.Miniport = 12\r\n") && display.contains("[Mips.Mfg]"), "the CD's own text stays");

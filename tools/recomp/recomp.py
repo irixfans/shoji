@@ -2,7 +2,7 @@
 """Lift a SGI PROM image's routines to Rust and write the modules, the manifest and the names sidecar. See README.md.
 
 usage: recomp IMAGE OUTDIR [--chips DIR] [--bench DIR] [--tier0] [--only ADDR,...] [--no-dispatch] [--compile WORKDIR] [--timeout S]
-IMAGE is o2, indy, ip27 or ip35. Inputs: TESTBENCH (the SGI images) and CHIPS_DIR (a checkout of chips)."""
+IMAGE is o2, indy, ip27 or ip35. Inputs: SHOJI_BENCH (the SGI images) and CHIPS_DIR (a checkout of chips)."""
 import argparse
 import json
 import os

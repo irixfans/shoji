@@ -1,0 +1,305 @@
+#!/usr/bin/env python3
+"""Fail on internal identifiers in what the repository publishes.
+
+usage: leakcheck [--range A..B] [--publish] [--history]
+
+  (no option)     every tracked text file and path, and the HEAD commit message
+  --range A..B    the lines and messages the commits A..B add (what a landing checks)
+  --publish       also ignore the file-level exemptions in allow.txt (the gate before going public)
+  --history       count every commit's added lines, messages and identities per kind, for a history rewrite
+
+Exit status: 0 clean, 1 hit (file:line, the kind and the matched text), 2 tool error.
+
+terms.txt holds LABEL<TAB>REGEX rows that name no host: private address ranges, absolute host
+paths, forge links, the internal tools and process words. The names of the hosts and domains
+themselves are not stored here; they are read, one regular expression per line, from the
+first of SHOJI_LEAK_TERMS (a path), .leak-terms (ignored by git) and ~/.config/shoji-leak-terms,
+and from the gitleaks denylist text in DENYLIST or the file SHOJI_LEAK_DENYLIST. Without any
+of them only terms.txt applies, and that is said on stderr.
+
+allow.txt holds STRING<TAB>REASON rows (the string is removed from a line before matching, so
+the rest of the line is still checked) and @PATH<TAB>REASON rows, a file or a directory ending
+in / that is internal by nature and not scanned until it is moved or dropped; @PATH#LABEL
+exempts only the hits of that kind. A row without a reason is an error. This tool, its tests and both lists are never scanned.
+"""
+import collections
+import os
+import re
+import subprocess
+import sys
+import tomllib
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+TERMS = os.path.join(HERE, "terms.txt")
+ALLOW = os.path.join(HERE, "allow.txt")
+NEVER = ("tools/leakcheck/",)
+
+
+class ToolError(Exception):
+    pass
+
+
+def git(*args, cwd=None):
+    p = subprocess.run(("git",) + args, capture_output=True, cwd=cwd)
+    if p.returncode != 0:
+        raise ToolError("git %s: %s" % (" ".join(args), p.stderr.decode("utf-8", "replace").strip()))
+    return p.stdout
+
+
+def rx(pattern, where):
+    """Go-style (?i) may sit anywhere; Python wants it first."""
+    flags = 0
+    if "(?i)" in pattern:
+        pattern, flags = pattern.replace("(?i)", ""), re.I
+    try:
+        return re.compile(pattern, flags | re.M)
+    except re.error as e:
+        raise ToolError("%s: bad pattern %r: %s" % (where, pattern, e))
+
+
+def rows(path):
+    with open(path, encoding="utf-8") as f:
+        for n, ln in enumerate(f, 1):
+            ln = ln.rstrip("\n")
+            if ln.strip() and not ln.startswith("#"):
+                yield n, ln
+
+
+def load_terms():
+    out = []
+    for n, ln in rows(TERMS):
+        label, tab, pat = ln.partition("\t")
+        if not tab or not pat:
+            raise ToolError("%s:%d: want LABEL<TAB>REGEX" % (TERMS, n))
+        out.append((label, rx(pat, "%s:%d" % (TERMS, n))))
+    return out
+
+
+def denylist(text, where):
+    try:
+        cfg = tomllib.loads(text)
+    except tomllib.TOMLDecodeError as e:
+        raise ToolError("%s: not valid TOML: %s" % (where, e))
+    return [("private name", rx(r["regex"], where)) for r in cfg.get("rules", []) if r.get("regex")]
+
+
+def load_private(top):
+    out, found = [], False
+    text = os.environ.get("DENYLIST", "")
+    if text.strip():
+        out += denylist(text, "DENYLIST")
+        found = True
+    path = os.environ.get("SHOJI_LEAK_DENYLIST")
+    if path:
+        with open(path, encoding="utf-8") as f:
+            out += denylist(f.read(), path)
+        found = True
+    home = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "shoji-leak-terms")
+    cands = [os.environ["SHOJI_LEAK_TERMS"]] if os.environ.get("SHOJI_LEAK_TERMS") else [os.path.join(top, ".leak-terms"), home]
+    for c in cands:
+        if os.path.isfile(c):
+            out += [("private name", rx("(?i)" + ln.strip(), "%s:%d" % (c, n))) for n, ln in rows(c)]
+            found = True
+    if not found:
+        print("leakcheck: no private term list (SHOJI_LEAK_TERMS, .leak-terms, DENYLIST); "
+              "checking terms.txt only", file=sys.stderr)
+    return out
+
+
+def load_allow():
+    strings, files = [], []
+    if not os.path.isfile(ALLOW):
+        return strings, files
+    for n, ln in rows(ALLOW):
+        what, _, reason = ln.partition("\t")
+        if not what or not reason.strip():
+            raise ToolError("%s:%d: needs a reason: STRING<TAB>REASON" % (ALLOW, n))
+        if what.startswith("@"):
+            path, _, label = what[1:].partition("#")
+            files.append((path, label or None))
+        else:
+            strings.append(what)
+    return strings, files
+
+
+def exempt(rel, files, label=None):
+    """Whether a file, or only the hits of one label in it, is exempt."""
+    return any((rel == f or (f.endswith("/") and rel.startswith(f))) and only in (None, label) for f, only in files)
+
+
+def shown(label, match):
+    """A private name shows only its length, so a CI log does not publish it."""
+    if label == "private name":
+        return "<%d characters>" % len(match)
+    return match if len(match) <= 80 else match[:77] + "..."
+
+
+def scan_text(rules, allow, text):
+    """(line number, label, match) for each hit in text; an allowed string is blanked first."""
+    for a in allow:
+        text = text.replace(a, "\0" * len(a))
+    out = []
+    for label, r in rules:
+        for m in r.finditer(text):
+            out.append((text.count("\n", 0, m.start()) + 1, label, shown(label, m.group(0))))
+    return sorted(out)
+
+
+def tracked(top):
+    raw = git("ls-files", "-z", cwd=top).decode("utf-8", "surrogateescape")
+    return [p for p in raw.split("\0") if p]
+
+
+def check_tree(top, rules, allow, files):
+    hits = []
+    for rel in tracked(top):
+        if rel.startswith(NEVER) or exempt(rel, files):
+            continue
+        for _, label, m in scan_text(rules, allow, rel):
+            if not exempt(rel, files, label):
+                hits.append("%s: path: %s: %s" % (rel, label, m))
+        path = os.path.join(top, rel)
+        if os.path.islink(path) or not os.path.isfile(path):
+            continue
+        with open(path, "rb") as f:
+            data = f.read()
+        if b"\0" in data[:8192]:
+            continue
+        for n, label, m in scan_text(rules, allow, data.decode("utf-8", "replace")):
+            if not exempt(rel, files, label):
+                hits.append("%s:%d: %s: %s" % (rel, n, label, m))
+    return hits
+
+
+def messages(top, revs):
+    """(sha, text) of each commit's message, and (sha, identities) of its author and committer."""
+    raw = git("log", "--format=%H%x00%an <%ae>%n%cn <%ce>%x00%B%x01", *revs, cwd=top).decode("utf-8", "replace")
+    for rec in raw.split("\x01"):
+        rec = rec.strip("\n")
+        if rec:
+            sha, ident, body = rec.split("\0", 2)
+            yield sha, ident, body
+
+
+def scan_commit(rules, allow, ident, body):
+    """(where, label, match). An identity is checked for hosts and names but not as an email: every commit has one."""
+    plain = [r for r in rules if r[0] != "email address"]
+    return ([("identity", label, m) for _, label, m in scan_text(plain, allow, ident)]
+            + [("message:%d" % n, label, m) for n, label, m in scan_text(rules, allow, body)])
+
+
+def check_messages(top, rules, allow, revs):
+    return ["commit %s %s: %s: %s" % (sha[:12], where, label, m)
+            for sha, ident, body in messages(top, revs) for where, label, m in scan_commit(rules, allow, ident, body)]
+
+
+def added_lines(top, rng):
+    """(sha, path, text) with the lines each commit of rng adds to one file."""
+    p = subprocess.Popen(["git", "log", "-p", "-U0", "--no-color", "--no-renames", "--format=commit %H", rng],
+                         stdout=subprocess.PIPE, cwd=top)
+    sha = path = None
+    buf = []
+
+    def flush():
+        if sha and path and buf:
+            yield sha, path, "\n".join(buf)
+
+    for raw in p.stdout:
+        line = raw.decode("utf-8", "replace").rstrip("\n")
+        if line.startswith("commit ") and re.fullmatch(r"commit [0-9a-f]{40}", line):
+            yield from flush()
+            sha, path, buf = line[7:], None, []
+        elif line.startswith("+++ "):
+            yield from flush()
+            path, buf = (line[6:] if line.startswith("+++ b/") else None), []
+        elif line.startswith("+") and path:
+            buf.append(line[1:])
+    yield from flush()
+    if p.wait() != 0:
+        raise ToolError("git log -p %s failed" % rng)
+
+
+def head(top):
+    """The revisions to read the last message from: none in a repository without commits."""
+    p = subprocess.run(["git", "rev-parse", "--verify", "-q", "HEAD"], capture_output=True, cwd=top)
+    return ["-1", "HEAD"] if p.returncode == 0 else ["--no-walk", "--all"]
+
+
+def check_range(top, rules, allow, files, rng):
+    hits = []
+    for sha, path, text in added_lines(top, rng):
+        if path.startswith(NEVER) or exempt(path, files):
+            continue
+        for n, label, m in scan_text(rules, allow, text):
+            if not exempt(path, files, label):
+                hits.append("%s %s: %s: %s" % (sha[:12], path, label, m))
+    return hits + check_messages(top, rules, allow, [rng])
+
+
+def history(top, rules, allow):
+    """Per kind: the commits whose message, identity or added lines match, and the worst commits."""
+    per_kind = collections.defaultdict(set)
+    per_commit = collections.Counter()
+    examples = {}
+    for sha, ident, body in messages(top, ["HEAD"]):
+        for where, label, m in scan_commit(rules, allow, ident, body):
+            if where == "identity":
+                label = "identity: " + label
+            else:
+                per_commit[sha] += 1
+            per_kind[label].add(sha)
+            examples.setdefault(label, "commit %s %s: %s" % (sha[:12], where, m))
+    for sha, path, text in added_lines(top, "HEAD"):
+        if path.startswith(NEVER):
+            continue
+        for _, label, m in scan_text(rules, allow, text):
+            per_kind[label].add(sha)
+            per_commit[sha] += 1
+            examples.setdefault(label, "%s %s: %s" % (sha[:12], path, m))
+    print("commits scanned: %d" % len(git("rev-list", "HEAD", cwd=top).split()))
+    for label, shas in sorted(per_kind.items(), key=lambda kv: -len(kv[1])):
+        print("%6d  %s   e.g. %s" % (len(shas), label, examples[label]))
+    print("commits with any hit: %d" % len(per_commit))
+    for sha, n in per_commit.most_common(10):
+        print("  %s %d hits" % (sha[:12], n))
+    return 0
+
+
+def main(argv):
+    args = list(argv)
+    publish = "--publish" in args
+    if publish:
+        args.remove("--publish")
+    mode, rng = "tree", None
+    if args[:1] == ["--history"] and len(args) == 1:
+        mode = "history"
+    elif args[:1] == ["--range"] and len(args) == 2:
+        mode, rng = "range", args[1]
+    elif args:
+        print(__doc__, file=sys.stderr)
+        return 2
+    try:
+        top = git("rev-parse", "--show-toplevel").decode().strip()
+        rules = load_terms() + load_private(top)
+        allow, files = load_allow()
+        if publish:
+            files = []
+        if mode == "history":
+            return history(top, rules, allow)
+        hits = (check_range(top, rules, allow, files, rng) if rng
+                else check_tree(top, rules, allow, files) + check_messages(top, rules, allow, head(top)))
+    except (ToolError, OSError) as e:
+        print("leakcheck: %s" % e, file=sys.stderr)
+        return 2
+    for h in hits:
+        print(h)
+    if hits:
+        print("leakcheck: %d hit(s). Say it in plain words, or add the exact string with a reason to "
+              "tools/leakcheck/allow.txt." % len(hits), file=sys.stderr)
+        return 1
+    print("leakcheck: clean")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

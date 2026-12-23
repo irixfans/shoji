@@ -7,7 +7,7 @@
 
 usage: check WORKDIR [--only SUBSTR] [--no-build]    lifts the ten O2 routines of scenarios_o2.py, builds them for both orders in
 the toolchain container, and compares each scenario's effects (return value, callee-saved registers, device accesses, stores,
-calls, output buffers). Needs TESTBENCH and CHIPS_DIR. Exit status 1 when any scenario differs."""
+calls, output buffers). Needs SHOJI_BENCH and CHIPS_DIR. Exit status 1 when any scenario differs."""
 import argparse
 import os
 import sys

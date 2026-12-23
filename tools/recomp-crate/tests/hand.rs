@@ -1,0 +1,148 @@
+//! The reviewed hand-written routines, linked over stand-ins for their callees and run by hand.py under Unicorn.
+//! Runs in the toolchain image.
+
+mod common;
+
+use std::collections::BTreeSet;
+use std::fs;
+use std::path::PathBuf;
+use std::process::Command;
+
+// 0x80200000 up is scratch that hand.py reads
+const STANDINS: &[(u32, &str)] = &[
+    // more than fits under SGI's data, so that some of the image is above its zero-filled data
+    (0x8100_7000, r#"static T: [u8; 0x46000] = [1; 0x46000];
+#[inline(never)]
+#[no_mangle]
+pub unsafe extern "C" fn table_low() -> u32 {
+    core::ptr::read_volatile(&T[0]) as u32
+}
+"#),
+    (0x8100_8000, r#"static T: [u8; 0x6000] = [1; 0x6000];
+#[inline(never)]
+#[no_mangle]
+pub unsafe extern "C" fn table_high() -> u32 {
+    core::ptr::read_volatile(&T[0]) as u32
+}
+"#),
+    (0x8100_1000, r#"#[no_mangle]
+pub unsafe extern "C" fn early_init(a0: i32, a1: i32) {
+    core::ptr::write_volatile(0x8020_0000 as *mut i32, a0);
+    core::ptr::write_volatile(0x8020_0004 as *mut i32, a1);
+}
+"#),
+    (0x8100_2000, r#"#[no_mangle]
+pub unsafe extern "C" fn FlushAllCaches() {
+    core::ptr::write_volatile(0x8020_0008 as *mut u32, 1);
+}
+"#),
+    // changes v0 and the resume address in the register frame, and notes the status it ran with
+    (0x8100_3000, r#"extern "C" {
+    fn jumps() -> i32;
+    fn table_low() -> u32;
+    fn table_high() -> u32;
+    fn flush_caller();
+}
+#[no_mangle]
+pub unsafe extern "C" fn dispatch_interrupts() {
+    // never true when run: it only keeps what hand.py calls, and the tables in the image
+    if core::ptr::read_volatile(0x8020_0010 as *const u32) == 0x1234 {
+        jumps();
+        core::ptr::write_volatile(0x8020_0014 as *mut u32, table_low() + table_high());
+        flush_caller();
+    }
+    core::ptr::write_volatile(0x8020_000c as *mut u32, recomp_rt::mfc0::<12>());
+    core::ptr::write_volatile(0x8106_1a40 as *mut u32, 0x1111);
+    core::ptr::write_volatile(0x8106_1b38 as *mut u32, 0x8030_0008);
+}
+"#),
+    // jump buffers as translated callers declare them
+    (0x8100_4000, r#"extern "C" {
+    fn fn_810464c0(a0: *mut u32) -> u64;
+    fn fn_810464fc(a0: i32, a1: i32);
+}
+#[inline(never)]
+#[no_mangle]
+pub unsafe extern "C" fn jumps() -> i32 {
+    let got = fn_810464c0(0x8020_0100 as *mut u32) as i32;
+    if got == 0 {
+        fn_810464fc(0x8020_0100u32 as i32, 7);
+    }
+    got
+}
+"#),
+    // a translated routine a hand-written one replaces under another name, and a caller that knows the old one
+    (0x8100_4dac, r#"#[no_mangle]
+pub unsafe extern "C" fn translated_flush() {}
+"#),
+    (0x8100_5000, r#"extern "C" {
+    fn translated_flush();
+}
+#[inline(never)]
+#[no_mangle]
+pub unsafe extern "C" fn flush_caller() {
+    translated_flush();
+}
+"#),
+    // the cache set-up's callees log their calls at 0x80200200; the decoder leaves the L1 sizes
+    (0x8100_5100, r#"#[no_mangle]
+pub unsafe extern "C" fn cache_decode_config(config: i32) {
+    core::ptr::write_volatile(0x8020_0200 as *mut i32, config);
+    core::ptr::write_volatile(0x8106_0030 as *mut u32, 0x8000);
+    core::ptr::write_volatile(0x8106_0034 as *mut u32, 0x4000);
+}
+"#),
+    (0x8100_5300, r#"#[no_mangle]
+pub unsafe extern "C" fn copy_cache_ops(count: i32) {
+    core::ptr::write_volatile(0x8020_0208 as *mut i32, count);
+}
+"#),
+    (0x8100_5500, "#[no_mangle]\npub unsafe extern \"C\" fn dcache_tag_match() {}\n"),
+    (0x8100_5700, "#[no_mangle]\npub unsafe extern \"C\" fn cache_tag_match_sc() {}\n"),
+    (0x8100_5800, "#[no_mangle]\npub unsafe extern \"C\" fn cache_op_noop() {}\n"),
+];
+
+#[test]
+fn the_hand_written_routines_link_and_behave_in_both_byte_orders() {
+    let tests = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests");
+    let root = tests.join("../../..");
+    for order in ["mips", "mipsel"] {
+        let d = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("hand-{order}"));
+        let _ = fs::remove_dir_all(d.join("units"));
+        fs::create_dir_all(d.join("units")).unwrap();
+        let mut results = Vec::new();
+        for (addr, text) in STANDINS {
+            fs::write(d.join(format!("units/r_{addr:08x}.rs")), text).unwrap();
+            results.push(format!("\"0x{addr:08x}\": {{\"status\": \"pass\"}}"));
+        }
+        let results = format!("{{{}}}", results.join(","));
+        let hand = root.join("recomp/hand");
+        recomp_crate::generate(&d.join("units"), &results, &d.join("crate"), &root.join("recomp/rt"), Some(&hand), None, &BTreeSet::new())
+            .unwrap();
+        fs::write(d.join("first.bin"), [&[0; 8][..], b"SHDR", &0x200u32.to_be_bytes(), &[0; 0x1f0]].concat()).unwrap();
+        fs::write(
+            d.join("prom.json"),
+            r#"{"schema": "shoji-o2-layout", "version": 1,
+                "segments": [{"name": "sloader", "file": "first.bin"}, {"name": "firmware", "build": "firmware"}]}"#,
+        )
+        .unwrap();
+        let o = Command::new(env!("CARGO_BIN_EXE_recomp-link"))
+            .arg(d.join("crate"))
+            .arg(root.join(format!("ip32/targets/{order}-r5000-none.json")))
+            .arg(d.join("out"))
+            .arg(d.join("prom.json"))
+            .args(common::Facts::default().write(&d))
+            .args(["--fix", "sloader"])
+            .output()
+            .unwrap();
+        assert!(o.status.success(), "{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr));
+        let o = Command::new("python3")
+            .arg(tests.join("hand.py"))
+            .env("ELF", d.join("out/firmware.elf"))
+            .env("ORDER", order)
+            .env("PYTHONDONTWRITEBYTECODE", "1")
+            .output()
+            .unwrap();
+        assert!(o.status.success(), "{order}: {}", String::from_utf8_lossy(&o.stderr));
+    }
+}

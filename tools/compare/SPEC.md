@@ -5,7 +5,7 @@ the same requests in the same order, with the same values, behave the same for a
 answering identically, so the comparison does not depend on how accurate the emulator is. It does
 not show that the model answers as hardware does.
 
-`scenario.py` captures a trace on QEMU's `o2`, `origin200` or `origin300` through Launcher's `run prom` and the pc-trace
+`scenario.py` captures a trace on QEMU's `o2`, `origin200` or `origin300` through the run tool's `run prom` and the pc-trace
 plugin's `dev` mode, or on iris's `indy` and `indigo2` through its bus trace; `promtrace.py` compares two.
 
 ## Raw trace (what the plugin writes)
@@ -132,7 +132,7 @@ processors and a BaseIO card whose flash is written from `--io-prom` (`io6prom.i
 is a buffer of byte stores in the node's shared data page, so `scenario.py` stops on a text written anywhere in physical `0x103000` to `0x105000`.
 Capture with `scenario.py --steady`. QEMU's round-robin loop is kicked by its RCU thread a host-time after each memory remap, which cuts a
 vCPU's slice at an arbitrary instruction; the two processors then reach the PROM's races in a different order. `--steady` skips those kicks
-(`steady.gdb`, through `origami qemu-gdb`, so it needs a QEMU build with symbols and gdb in the build image), after which two captures of
+(`steady.gdb`, through the run tool's `qemu-gdb`, so it needs a QEMU build with symbols and gdb in the build image), after which two captures of
 one image are byte-identical and `diff` is a pass-or-fail check between two runs of one image. Without it two captures differ from
 the first cache sweep on. The 17-function hybrid is request-identical to stock in slice 1 (475,356 requests, 16 console bytes) since the rebuilt
 functions retire SGI's instruction counts: QEMU cuts a processor's slice by the count, so a rebuilt function two instructions shorter moved the first cache run (prom notebook, 2026-11-26).

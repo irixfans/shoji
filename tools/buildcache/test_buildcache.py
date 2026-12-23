@@ -104,14 +104,12 @@ class NeverFailsABuildTests(Base):
 
 class CacheTests(Base):
     def test_the_cache_is_off_unless_named_or_configured(self):
-        self.assertIsNone(bc.cache_dir({"SHOJI_CACHE": "off", "XDG_CONFIG_HOME": str(self.tmp)}))
+        self.assertIsNone(bc.cache_dir({"SHOJI_CACHE": "off", "SHOJI_SCRATCH": str(self.tmp)}))
         self.assertEqual(bc.cache_dir({"SHOJI_CACHE": "/x"}), pathlib.Path("/x"))
-        config = self.tmp / "origami"
-        config.mkdir()
-        (config / "throwaway-root").write_text(f"{self.tmp}\n")
-        self.assertIsNone(bc.cache_dir({"XDG_CONFIG_HOME": str(self.tmp)}))  # no cache pool yet
+        self.assertIsNone(bc.cache_dir({}))
+        self.assertIsNone(bc.cache_dir({"SHOJI_SCRATCH": str(self.tmp)}))  # no cache pool yet
         (self.tmp / "cache").mkdir()
-        self.assertEqual(bc.cache_dir({"XDG_CONFIG_HOME": str(self.tmp)}), self.tmp / "cache" / "shoji")
+        self.assertEqual(bc.cache_dir({"SHOJI_SCRATCH": str(self.tmp)}), self.tmp / "cache" / "shoji")
 
     def test_tasks_share_one_cargo_home(self):
         self.assertEqual(bc.cargo_home(self.cache), bc.cargo_home(self.cache))

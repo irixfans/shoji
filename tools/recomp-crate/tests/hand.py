@@ -1,0 +1,441 @@
+"""Run by hand.rs on the linked image (ELF, ORDER): what each hand-written routine establishes."""
+import os
+import struct
+import subprocess
+import unittest
+
+import unicorn
+from unicorn import mips_const as mc
+
+ELF = os.environ["ELF"]
+LE = os.environ["ORDER"] == "mipsel"
+E = "<" if LE else ">"
+
+
+def symbols():
+    out = subprocess.run(["mips-linux-gnu-nm", ELF], check=True, capture_output=True, text=True).stdout
+    return {f[2]: int(f[0], 16) & 0xFFFFFFFF for f in (l.split() for l in out.splitlines()) if len(f) == 3}
+
+
+SYM = symbols()
+
+
+def machine():
+    uc = unicorn.Uc(unicorn.UC_ARCH_MIPS, unicorn.UC_MODE_MIPS64 | (unicorn.UC_MODE_LITTLE_ENDIAN if LE else unicorn.UC_MODE_BIG_ENDIAN))
+    uc.ctl_set_cpu_model(mc.UC_CPU_MIPS64_VR5432)
+    uc.mem_map(0, 0x2000000)
+    with open(ELF, "rb") as f:
+        data = f.read()
+    phoff, phentsize, phnum = struct.unpack_from(E + "I", data, 28)[0], *struct.unpack_from(E + "HH", data, 42)
+    for k in range(phnum):
+        kind, off, v, _, size, _ = struct.unpack_from(E + "IIIIII", data, phoff + k * phentsize)
+        if kind == 1:
+            uc.mem_write(v & 0x1FFFFFFF, data[off:off + size])
+    return uc
+
+
+def ext(v):
+    return v | 0xFFFFFFFF00000000 if v >> 31 == 1 else v
+
+
+def get(uc, r):
+    return uc.reg_read(mc.UC_MIPS_REG_0 + r) & 0xFFFFFFFF
+
+
+def put(uc, r, v):
+    uc.reg_write(mc.UC_MIPS_REG_0 + r, ext(v))
+
+
+def words(uc, at, n=1):
+    got = struct.unpack(E + str(n) + "I", bytes(uc.mem_read(at & 0x1FFFFFFF, 4 * n)))
+    return got[0] if n == 1 else list(got)
+
+
+def poke(uc, at, *values):
+    uc.mem_write(at & 0x1FFFFFFF, struct.pack(E + str(len(values)) + "I", *values))
+
+
+def call(uc, name, *args, count=2000):
+    for n, v in enumerate(args):
+        put(uc, 4 + n, v)
+    put(uc, 29, 0x80400000)
+    put(uc, 31, 0x80500000)
+    uc.emu_start(ext(SYM[name]), ext(0x80500000), count=count)
+    assert uc.reg_read(mc.UC_MIPS_REG_PC) & 0xFFFFFFFF == 0x80500000, name + " did not return"
+    return get(uc, 2)
+
+
+class Entry(unittest.TestCase):
+    def test_clears_ram_marks_a_first_start_and_calls_for_ever_on_its_own_stack(self):
+        uc = machine()
+        # SGI's data ends here, and what of ours is loaded above its zero-filled data
+        end = SYM["recomp_image_end"] & 0x1FFFFFFF
+        high, top = (SYM[n] & 0x1FFFFFFF for n in ("recomp_high_start", "recomp_high_end"))
+        self.assertEqual(end, 0x105FFE0)
+        self.assertGreater(top - high, 0x6000)
+        uc.mem_write(end, b"\xaa" * (high - end))
+        uc.mem_write(top, b"\xaa" * (0x1400000 - top))
+        kept = bytes(uc.mem_read(high, top - high))
+        self.assertEqual(SYM["firmware_start"], 0x81000050)
+        put(uc, 4, 7)
+        put(uc, 5, 9)
+        # no stack on entry: a store through it would fault
+        put(uc, 29, 0x00000010)
+        early = ext(SYM["early_init"])
+        uc.emu_start(ext(0x81000000), early, count=20_000_000)
+        self.assertEqual((get(uc, 4), get(uc, 5), get(uc, 29)), (7, 9, 0xA13FC000))
+        # first start, top of RAM, not restarting; everything else up to 64 bytes short of 4 MB is zero
+        self.assertEqual(words(uc, 0x81054260), 1)
+        self.assertEqual(words(uc, 0x81054264), 0)
+        want = bytearray(0x13FFFC0 - end)
+        want[high - end:top - end] = kept
+        want[0x1061830 - end:0x1061834 - end] = struct.pack(E + "I", 0xA1400000)
+        self.assertTrue(bytes(uc.mem_read(end, len(want))) == want, "RAM above SGI's data")
+        self.assertEqual(bytes(uc.mem_read(0x13FFFC0, 64)), b"\xaa" * 64)
+        for _ in range(2):
+            uc.emu_start(early, 0, count=1)
+            uc.emu_start(uc.reg_read(mc.UC_MIPS_REG_PC), early, count=200)
+            self.assertEqual((get(uc, 4), get(uc, 5), get(uc, 29)), (7, 9, 0xA13FC000))
+
+
+class CacheFill(unittest.TestCase):
+    def test_builds_the_line_and_its_tag_from_the_uncached_alias(self):
+        uc = machine()
+        address, line, index = 0x80345674, 32, 0x80345660
+        data = [0x1000 + n for n in range(line // 4)]
+        poke(uc, 0x81060044, line)
+        poke(uc, index, *data)
+        seen = []
+
+        def step(uc, pc, size, _):
+            w = words(uc, pc)
+            if w >> 26 == 0x2F:
+                seen.append(("cache", w >> 16 & 31, (get(uc, w >> 21 & 31) + (w & 0xFFFF)) & 0xFFFFFFFF, pc >> 29 & 7))
+            elif w >> 21 == 0x204 and w >> 11 & 31 in (28, 29):
+                seen.append(("tag", w >> 11 & 31, get(uc, w >> 16 & 31), pc >> 29 & 7))
+
+        uc.hook_add(unicorn.UC_HOOK_CODE, step)
+        call(uc, "icache_fill_block", address)
+        uncached = 5
+        want = [("tag", 29, 0), ("cache", 0x00, index)]
+        for n, w in enumerate(data):
+            want += [("tag", 28, w), ("cache", 0x1C, index + 4 * n)]
+        want += [("tag", 28, ((address << 3 & 0xFFFFFFFF) >> 15 << 8) | 0x48), ("cache", 0x08, index)]
+        self.assertEqual(seen, [(*s, uncached) for s in want])
+
+
+class CallOnStack(unittest.TestCase):
+    def test_flushes_then_calls_on_the_stack_given(self):
+        uc = machine()
+        # the callee returns 0x77 if the flush came first: lui v0,0x8020; lw v0,8(v0); jr ra; addiu v0,v0,0x76
+        poke(uc, 0x80600000, 0x3C028020, 0x8C420008, 0x03E00008, 0x24420076)
+        put(uc, 29, 0x80400000)
+        poke(uc, 0x80400010, 0x80700000)
+        self.assertEqual(call(uc, "call_on_fresh_stack", 1, 2, 3, 0x80600000), 0x77)
+
+
+class Exception_(unittest.TestCase):
+    RECORD, FRAME, SAVED = 0x81061838, 0x81061A38, 0x80600000
+
+    def enter(self, cause=0, status=2, active=0, setup=None):
+        uc = machine()
+        self.regs = [0x01010101 * n for n in range(32)]
+        # regs, hi, lo, epc, status, cause, bad_vaddr, resume
+        poke(uc, self.SAVED, *self.regs, 0x1234, 0x5678, 0x80300000, status, cause, 0xBAD0, 0)
+        poke(uc, self.RECORD + 0x24, active)
+        poke(uc, self.RECORD + 0x48, self.FRAME)
+        uc.reg_write(mc.UC_MIPS_REG_CP0_STATUS, status | 1)
+        if setup:
+            setup(uc)
+        call(uc, "recomp_exception", self.SAVED)
+        return uc
+
+    def test_fills_sgi_s_frame_and_takes_back_what_the_handler_changed(self):
+        uc = self.enter()
+        frame = words(uc, self.FRAME, 32)
+        want = list(self.regs)
+        want[0], want[2], want[26], want[27] = 0, 0x1111, 0xBAD00BAD, 0xBAD11BAD
+        self.assertEqual(frame, want)
+        self.assertEqual(words(uc, self.FRAME + 0x100, 5), [0x80300008, 0x1234, 0x5678, 2, 0])
+        self.assertEqual(words(uc, self.FRAME + 0x11C), 0xBAD0)
+        self.assertEqual(words(uc, self.FRAME + 0x12C), 1)
+        self.assertEqual([words(uc, self.RECORD + at) for at in (0x04, 0x20, 0x24, 0x48)], [0x80300000, 1, 0, self.FRAME])
+        # the handler ran out of exception level with interrupts off
+        self.assertEqual(words(uc, 0x8020000C) & 3, 0)
+        saved = words(uc, self.SAVED, 35)
+        self.assertEqual(saved[2], 0x1111)
+        self.assertEqual(saved[34], 0x80300008)
+        self.assertEqual([saved[n] for n in (1, 4, 29, 31)], [self.regs[n] for n in (1, 4, 29, 31)])
+
+    def test_a_nested_exception_keeps_the_first_frame(self):
+        uc = self.enter(active=1, setup=lambda uc: poke(uc, self.FRAME + 16, 0x4444))
+        self.assertEqual(words(uc, self.FRAME + 16), 0x4444)
+        self.assertEqual(words(uc, self.SAVED + 16), 0x4444)
+
+    def test_break_1_goes_to_the_debugger_s_hook(self):
+        def setup(uc):
+            poke(uc, 0x80300000, 0x0001000D)
+            poke(uc, 0x80001010, 0x80001100)
+            poke(uc, 0x80001104, 0x80700000)
+
+        uc = self.enter(cause=9 << 2, setup=setup)
+        self.assertEqual(words(uc, self.SAVED + 4 * 38), 0x80700000)
+        self.assertEqual(words(uc, 0x8020000C), 0)
+
+
+class BusFlush(unittest.TestCase):
+    def test_reads_three_doublewords_in_order_and_writes_nothing(self):
+        for name in ("drain_write_buffers", "flush_caller"):
+            uc = machine()
+            for page in (0x14000000, 0x1F310000):
+                uc.mem_map(page, 0x1000)
+            seen = []
+            uc.hook_add(
+                unicorn.UC_HOOK_MEM_READ | unicorn.UC_HOOK_MEM_WRITE,
+                lambda uc, kind, at, size, value, _: seen.append((kind == unicorn.UC_MEM_WRITE, at, size)),
+                begin=0x14000000,
+                end=0x1FFFFFFF,
+            )
+            call(uc, name)
+            self.assertEqual(seen, [(False, at, 8) for at in (0x14000008, 0x14000200, 0x1F310008)], name)
+
+
+def secondary(uc, size):
+    """Emulates the tags of a secondary cache of `size` bytes, which Unicorn lacks."""
+    tags, lo = {}, [0, 0]
+
+    def step(uc, pc, _size, _):
+        w = words(uc, pc)
+        if w >> 26 == 0x2F:
+            at = (get(uc, w >> 21 & 31) + (w & 0xFFFF)) % size
+            if w >> 16 & 31 == 0x0B:
+                tags[at] = lo[0]
+            elif w >> 16 & 31 == 0x07:
+                lo[0] = tags.get(at, 0)
+        elif w >> 21 == 0x204 and w >> 11 & 31 == 28:
+            lo[0] = get(uc, w >> 16 & 31)
+        elif w >> 21 == 0x200 and w >> 11 & 31 == 28:
+            put(uc, w >> 16 & 31, lo[0])
+            uc.reg_write(mc.UC_MIPS_REG_PC, ext(pc + 4))
+
+    uc.hook_add(unicorn.UC_HOOK_CODE, step)
+
+
+def trace(uc):
+    """Every CACHE, SYNC and tag register write, with the segment it ran from."""
+    seen = []
+
+    def step(uc, pc, _size, _):
+        w, seg = words(uc, pc), pc >> 29 & 7
+        if w >> 26 == 0x2F:
+            offset = (w & 0xFFFF) - ((w & 0x8000) << 1)
+            seen.append(("cache", w >> 16 & 31, (get(uc, w >> 21 & 31) + offset) & 0xFFFFFFFF, seg))
+        elif w == 0x0F:
+            seen.append(("sync", seg))
+        elif w >> 21 == 0x204 and w >> 11 & 31 in (28, 29):
+            seen.append(("tag", w >> 11 & 31, get(uc, w >> 16 & 31), seg))
+
+    uc.hook_add(unicorn.UC_HOOK_CODE, step)
+    return seen
+
+
+def indexes(size, line):
+    """The index addresses of one way, from the last line down."""
+    return range(0x80000000 + size - line, 0x80000000 - 1, -line)
+
+
+class CacheFlush(unittest.TestCase):
+    # way size and line size of the instruction, data and secondary caches
+    SIZES = {0x81060030: 0x80, 0x81060044: 0x20, 0x81060034: 0x40, 0x81060048: 0x10, 0x81060038: 0x100,
+             0x8106004C: 0x40, 0x81060064: 0x80, 0x81060060: 0x40, 0x81060068: 0x100}
+
+    def flush(self, name, sizes=SIZES):
+        uc = machine()
+        for at, value in sizes.items():
+            poke(uc, at, value)
+        seen = trace(uc)
+        call(uc, name)
+        # all of it ran from the uncached alias
+        self.assertEqual({s[-1] for s in seen[1 if name == "cache_flush_by_index" else 0:]}, {5})
+        return [s[:-1] for s in seen]
+
+    def test_r5000_invalidates_both_primary_caches_by_index(self):
+        want = [("cache", 0x00, a) for a in indexes(0x80, 0x20)] + [("cache", 0x01, a) for a in indexes(0x40, 0x10)]
+        self.assertEqual(self.flush("cache_flush_l1"), want)
+
+    def test_r4000_also_invalidates_the_secondary_cache_when_there_is_one(self):
+        primary = [("cache", 0x00, a) for a in indexes(0x80, 0x20)] + [("cache", 0x01, a) for a in indexes(0x40, 0x10)]
+        want = primary + [("cache", 0x03, a) for a in indexes(0x100, 0x40)]
+        self.assertEqual(self.flush("cache_flush_all"), want)
+        self.assertEqual(self.flush("cache_flush_all", {**self.SIZES, 0x81060038: 0}), primary)
+
+    def test_syncs_before_each_line(self):
+        want = []
+        for op, size, line in ((0x00, 0x80, 0x20), (0x01, 0x40, 0x10)):
+            for a in indexes(size, line):
+                want += [("sync",), ("cache", op, a)]
+        self.assertEqual(self.flush("flush_all_caches"), want)
+
+    def test_r10000_invalidates_both_ways_with_a_barrier_after_each_index(self):
+        def ways(op, size, line):
+            return [("cache", o, a + way) for a in indexes(size, line) for o, way in ((op, 0), (op, 1), (0x14, 0))]
+
+        primary = ways(0x00, 0x80, 0x20) + ways(0x01, 0x40, 0x10)
+        for sizes, rest in ((self.SIZES, ways(0x03, 0x100, 0x40)), ({**self.SIZES, 0x81060068: 0}, [])):
+            got = self.flush("cache_flush_by_index", sizes)
+            # first, a barrier on the uncached code itself
+            self.assertEqual((got[0][:2], got[0][2] >> 29), (("cache", 0x14), 5))
+            self.assertEqual(got[1:], primary + rest)
+
+
+class SecondaryInit(unittest.TestCase):
+    GLOBALS = (0x8106004C, 0x8106005C, 0x81072130, 0x81060038)
+
+    def init(self, config, size):
+        uc = machine()
+        secondary(uc, size)
+        seen = trace(uc)
+        stores = []
+
+        def store(uc, kind, at, n, value, _):
+            if uc.reg_read(mc.UC_MIPS_REG_PC) >> 29 & 7 == 5:
+                stores.append(at & 0x1FFFFFFF)
+
+        uc.hook_add(unicorn.UC_HOOK_MEM_WRITE, store)
+        call(uc, "secondary_cache_init", config, count=20000)
+        return uc, seen, stores
+
+    def test_finds_the_size_where_the_tag_at_index_0_is_overwritten(self):
+        for config, line, size in ((0x000000, 4, 0x80000), (0xC00000, 32, 0x100000), (0x400000, 8, 0x400000)):
+            uc, seen, stores = self.init(config, size)
+            self.assertEqual([words(uc, at) for at in self.GLOBALS], [line, line - 1, line - 1, size])
+            # the uncached code writes nothing else, so nothing of its own lands in the cache being set up
+            self.assertEqual(sorted(stores), sorted(at & 0x1FFFFFFF for at in self.GLOBALS))
+            self.assertEqual({s[-1] for s in seen}, {5})
+            got = [s[:-1] for s in seen]
+            want = [("tag", 29, 0), ("cache", 0x00, 0x80000000), ("cache", 0x01, 0x80000000), ("cache", 0x03, 0x80000000),
+                    ("tag", 28, 0x08000000), ("cache", 0x0B, 0x80000000)]
+            for at in range(0x80000000 + 0x80000, 0x80000000 + size + 1, 0x80000):
+                want += [("cache", 0x01, at), ("cache", 0x03, at), ("tag", 28, at >> 17 << 13), ("cache", 0x0B, at),
+                         ("cache", 0x07, 0x80000000)]
+            self.assertEqual(got, want)
+
+    def test_keeps_the_tag_register_clear_of_the_cache_operations_using_it(self):
+        uc = machine()
+        secondary(uc, 0x80000)
+        ran = []
+        uc.hook_add(unicorn.UC_HOOK_CODE, lambda uc, pc, n, _: ran.append(words(uc, pc)))
+        call(uc, "secondary_cache_init", 0, count=20000)
+        stores = [n for n, w in enumerate(ran) if w >> 26 == 0x2F and w >> 16 & 31 == 0x0B]
+        loads = [n for n, w in enumerate(ran) if w >> 26 == 0x2F and w >> 16 & 31 == 0x07]
+        self.assertTrue(stores and loads)
+        for n in stores:
+            self.assertNotEqual(ran[n - 1] >> 21, 0x204)
+        for n in loads:
+            self.assertFalse([w for w in ran[n + 1 : n + 3] if w >> 21 == 0x200])
+
+    def test_does_nothing_when_config_reports_no_secondary_cache(self):
+        uc, seen, stores = self.init(0x020000, 0x80000)
+        self.assertEqual((seen, stores), ([], []))
+
+
+class CacheSetup(unittest.TestCase):
+    FLUSH, MATCH, COHERENT = 0x810600F0, 0x810600F4, 0x81060070
+    # secondary size, the two line sizes, the mask's copy
+    SC = (0x81060038, 0x8106003C, 0x8106004C, 0x8106005C, 0x81072130)
+
+    def run_with(self, name, config):
+        uc = machine()
+        secondary(uc, 0x100000)
+
+        def step(uc, pc, size, _):
+            w = words(uc, pc)
+            if w >> 21 == 0x200 and w >> 11 & 31 == 16:
+                put(uc, w >> 16 & 31, config)
+                uc.reg_write(mc.UC_MIPS_REG_PC, ext(pc + 4))
+
+        uc.hook_add(unicorn.UC_HOOK_CODE, step)
+        call(uc, name, count=20000)
+        return uc
+
+    def test_r4000_initialises_the_secondary_cache_with_config_and_installs_its_routines(self):
+        uc = self.run_with("cache_init_with_sc", 0x00C00020)
+        self.assertEqual([words(uc, at) for at in (0x80200200, 0x80200208)], [0x00C00020, 30])
+        self.assertEqual([words(uc, at) for at in (0x8106004C, 0x81060038)], [32, 0x100000])
+        self.assertEqual(
+            [words(uc, at) for at in (self.FLUSH, self.MATCH, self.COHERENT)],
+            [SYM["cache_flush_all"], SYM["cache_tag_match_sc"], 1],
+        )
+
+    def test_r5000_sizes_the_secondary_cache_config_reports(self):
+        for config, size in ((0x000000, 0x80000), (0x200000, 0x200000)):
+            uc = self.run_with("cache_init_maybe_sc", config)
+            self.assertEqual(words(uc, 0x80200200), config)
+            self.assertEqual(words(uc, 0x80200208), 20)
+            self.assertEqual(words(uc, 0x81060060, 2), [0x2000, 0x4000])
+            self.assertEqual([words(uc, at) for at in self.SC], [size, size, 32, 31, 31])
+            self.assertEqual(words(uc, 0x810600C8, 10), [SYM["cache_op_noop"]] * 10)
+            self.assertEqual(words(uc, 0x810600C4), 0)
+            self.assertEqual(
+                [words(uc, at) for at in (self.FLUSH, self.MATCH, self.COHERENT)],
+                [SYM["cache_flush_l1"], SYM["dcache_tag_match"], 0],
+            )
+
+    def test_r5000_leaves_the_secondary_cache_alone_when_there_is_none_or_it_is_too_big(self):
+        for config in (0x020000, 0x300000):
+            uc = self.run_with("cache_init_maybe_sc", config)
+            self.assertEqual([words(uc, at) for at in self.SC], [0] * 5)
+
+
+class Vectors(unittest.TestCase):
+    def test_the_four_vectors_jump_to_the_runtime_s_entry_and_the_caches_are_brought_up_to_date(self):
+        uc = machine()
+        for offset in (0x34, 0x38, 0x4C):
+            poke(uc, 0x81061838 + offset, 0xAAAAAAAA)
+        seen = trace(uc)
+        call(uc, "init_trap_vectors")
+        self.assertEqual([words(uc, 0x81061838 + at) for at in (0x34, 0x38, 0x4C)], [0, 0, 0])
+        entry = SYM["exception_entry"]
+        # the cache error vector runs with the caches in doubt, so it goes uncached
+        for vector, target in ((0x000, entry), (0x080, entry), (0x100, entry | 0x20000000), (0x180, entry)):
+            run = machine()
+            run.mem_write(0, bytes(uc.mem_read(0, 0x200)))
+            run.emu_start(ext(0x80000000 + vector), ext(target), count=8)
+            self.assertEqual(run.reg_read(mc.UC_MIPS_REG_PC) & 0xFFFFFFFF, target, hex(vector))
+        lines = [a for a in range(0x80000000, 0x80000200, 32)]
+        self.assertEqual([s[:3] for s in seen], [("cache", op, a) for a in lines for op in (0x15, 0x10)])
+
+
+class Cp0Swap(unittest.TestCase):
+    def test_writes_the_register_and_returns_what_it_held(self):
+        for name, register in (("swap_cp0_status", 12), ("swap_cp0_cause", 13)):
+            uc = machine()
+            seen = []
+
+            def step(uc, pc, size, _):
+                w = words(uc, pc)
+                if w >> 21 == 0x200 and w >> 11 & 31 == register:
+                    put(uc, w >> 16 & 31, 0x1234)
+                    uc.reg_write(mc.UC_MIPS_REG_PC, ext(pc + 4))
+                elif w >> 21 == 0x204 and w >> 11 & 31 == register:
+                    seen.append(get(uc, w >> 16 & 31))
+                    uc.reg_write(mc.UC_MIPS_REG_PC, ext(pc + 4))
+
+            uc.hook_add(unicorn.UC_HOOK_CODE, step)
+            self.assertEqual(call(uc, name, 0x5678), 0x1234, name)
+            self.assertEqual(seen, [0x5678], name)
+
+
+class Kept(unittest.TestCase):
+    def test_what_is_reached_only_by_address_is_in_the_image(self):
+        for name in ("exception_entry", "recomp_exception", "icache_fill_block", "call_on_fresh_stack", "recomp_setjmp", "recomp_longjmp"):
+            self.assertIn(name, SYM)
+
+
+class Jumps(unittest.TestCase):
+    def test_translated_callers_reach_setjmp_and_longjmp_by_address_name(self):
+        self.assertEqual(call(machine(), "jumps"), 7)
+
+
+if __name__ == "__main__":
+    unittest.main()

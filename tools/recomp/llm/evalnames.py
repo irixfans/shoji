@@ -620,7 +620,7 @@ def main(argv=None, client_factory=None):
         if not models:
             raise ln.UsageError("--models names at least one model")
         if not a.dry_run and client_factory is None:
-            client_factory = cl.secret-storeClient
+            client_factory = cl.GatewayClient
         rep = compare(image, client_factory, models, cap=a.cap, ledger=a.ledger, price_in=a.price_in, price_out=a.price_out,
                       sample=a.sample, size=a.cluster_size, window=a.window, min_held=a.min_held, threshold=a.threshold,
                       jobs=min(max(a.jobs, 1), 8), cache_dir=cache_dir, judge_models=[j for j in a.judges.split(",") if j],

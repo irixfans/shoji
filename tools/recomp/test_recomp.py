@@ -1,5 +1,5 @@
 """Tests of recomp that need no SGI image: hand-assembled routines, the decoder, names and the manifest.
-The checks against the test bench's images skip without TESTBENCH and CHIPS_DIR."""
+The checks against the test bench's images skip without SHOJI_BENCH and CHIPS_DIR."""
 import json
 import os
 import tempfile
@@ -15,7 +15,7 @@ import restructure
 import sgifree
 
 BASE = 0x81000000
-HAVE_BENCH = bool(os.environ.get("TESTBENCH") and os.environ.get("CHIPS_DIR"))
+HAVE_BENCH = bool(os.environ.get("SHOJI_BENCH") and os.environ.get("CHIPS_DIR"))
 
 
 def lift(lines, size=None, sizes=None, name=None, abi="o32"):
@@ -101,6 +101,13 @@ class MulDiv(unittest.TestCase):
     def test_a_call_leaves_lo_undefined(self):
         with self.assertRaises(restructure.Unsup):
             lift(["mult a0, a1", "jal 0x81000100", "nop", "mflo v0", "jr ra", "nop"])
+
+
+class Arity(unittest.TestCase):
+    def test_an_argument_read_only_in_a_calls_delay_slot_counts(self):
+        jumps.reset()
+        w = mipsasm.assemble(["addiu sp, sp, -24", "jal 0x81000100", "sw a3, 16(sp)", "jr ra", "addiu sp, sp, 24"], BASE)
+        self.assertEqual(restructure.raw_arity(mipsasm.fetcher(w, BASE), BASE, 4 * len(w)), 4)
 
 
 class Privileged(unittest.TestCase):
@@ -982,7 +989,7 @@ class NotCode(unittest.TestCase):
         self.assertFalse(emit.not_code(img, images.Routine(BASE + 4, 28)))     # small, and no undecodable word in it
 
 
-@unittest.skipUnless(HAVE_BENCH, "needs TESTBENCH and CHIPS_DIR")
+@unittest.skipUnless(HAVE_BENCH, "needs SHOJI_BENCH and CHIPS_DIR")
 class WholeImages(unittest.TestCase):
     def test_o2_coverage_does_not_fall(self):
         res = emit.lift_image(images.load("o2"), os.environ["CHIPS_DIR"])

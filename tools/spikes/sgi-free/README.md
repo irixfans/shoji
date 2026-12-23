@@ -14,7 +14,7 @@ Nothing here is built into an image, and nothing in `ip*/` or `tools/pack/` impo
 | `inventory.py` | What each family's build takes from SGI's image, counted from the source |
 | `test_spike.py` | Tests, including the positive control (a deliberately wrong build must be reported) |
 
-Inputs are not in the repository: set `TESTBENCH` to the directory with the unpacked stock O2 4.18 image
+Inputs are not in the repository: set `SHOJI_BENCH` to the directory with the unpacked stock O2 4.18 image
 (`ip32/prom-unpack/segments/`) and the Indy 5.3 Rev B10 dump (`ip24/ip24prom-5.3revB10.bin`), and `CHIPS_DIR` to a checkout
 of the `chips` repository. Builds run in the toolchain container (`tools/toolchain/ctr`) in a scratch directory you pass
 as `WORKDIR`. Tools are `uv run --script` files.

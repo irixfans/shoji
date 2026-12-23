@@ -1,4 +1,6 @@
 """The Indy's and Indigo2's answer sets: one OEM disk label, the computer type naming product and board, sccser installed from cmdlines.txt, and the Express set's own display entries."""
+import pathlib
+import tempfile
 import unittest
 
 from test_mkoem import CD_PATHS, REPO, SYNTH_SIF, mkoem
@@ -58,6 +60,44 @@ class Sets(unittest.TestCase):
         self.assertFalse([n for n in files if "NEWP" in n.upper()], d)
         oem = mkoem.parse_ini((REPO / d / "txtsetup.oem").read_text())
         self.assertEqual(oem["files.display.gr2"]["driver"], "d1, gr2.sys, gr2")
+
+
+class Family(unittest.TestCase):
+    """The blank-disk CD's tree (ip22/family): every board's OpenGL driver, the Seeq adapter and the HAL2 audio chip arrive on an attended install."""
+
+    def setUp(self):
+        self.m = mkoem.load(REPO / "ip22/family")[1]
+        self.files = {f["dest"]: f for f in self.m["file"]}
+
+    def test_each_display_driver_copies_its_own_opengl_driver_from_beside_its_inf_and_names_it(self):
+        for board, icd in (("newport", "newptgl"), ("gr2", "gr2gl"), ("mgras", "mgrasgl")):
+            f = self.files[f"$OEM$/{board.upper()}/{icd.upper()}.DLL"]
+            self.assertEqual((f["source"], f["installed"]), (f"build:{icd}.dll", [f"D:/WINNT/system32/{icd}.dll"]))
+            inf = (REPO / "drivers" / board / "unattend.inf").read_text()
+            self.assertIn(f"{icd}.dll", inf)
+            self.assertIn(f'OpenGLDrivers","{board}",0,"{icd}"', inf)
+
+    def test_the_seeq_is_an_oemnad_adapter_on_the_cd_as_microsofts_are(self):
+        [d] = [x for x in self.m["driver"] if x["name"] == "seeq8003"]
+        self.assertEqual((d["class"], d["inf"], d["cdinf"], d["routes"]), ("net", "oemnadsq.inf", "drv:seeq8003/oemsetup.inf", ["text"]))
+        dests = {x["dest"]: x for x in mkoem.expand(d)}
+        self.assertEqual(dests["MIPS/OEMNADSQ.INF"]["installed"], ["D:/WINNT/system32/oemnadsq.inf"])
+        self.assertEqual(dests["MIPS/SEEQ8003.SYS"]["installed"], ["D:/WINNT/system32/drivers/seeq8003.sys"])
+        self.assertEqual(mkoem.sifedit.driver_lines([d]), {"SourceDisksFiles.mips": ["seeq8003.sys = 1,,,,,,,4,1", "oemnadsq.inf = 1,,,,,,,2,0,0"]})
+
+    def test_the_script_on_the_cd_names_the_cd_as_its_source_disk(self):
+        with tempfile.TemporaryDirectory() as d:
+            text = mkoem.cd_media(REPO / "drivers/seeq8003/oemsetup.inf", pathlib.Path(d) / "x").read_text()
+        self.assertIn('1 = "Windows NT Workstation CD-ROM" , TAGFILE = cdrom_w.40', text)
+        self.assertNotIn("driver disk", text)
+
+    def test_hal2_is_installed_from_cmdlines_beside_its_inf(self):
+        for n in ("UNATTEND.INF", "HAL2.SYS", "HAL2.DLL"):
+            self.assertIn(f"$OEM$/HAL2/{n}", self.files)
+        self.assertIn(".\\HAL2\\UNATTEND.INF", (REPO / "ip22/family/cmdlines.txt").read_text().upper())
+
+    def test_the_family_lints_clean(self):
+        self.assertEqual(mkoem.lint(REPO / "ip22/family"), [])
 
 
 if __name__ == "__main__":

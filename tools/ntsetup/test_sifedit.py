@@ -22,6 +22,7 @@ SIF = "\r\n".join([
 
 KBD = {"name": "ioc3kbd", "class": "keyboard", "routes": ["text"], "identifier": "SGI-IOC3-KEYB", "pointer_identifier": "SGI-IOC3M",
        "pointer_key": "ioc3ptr", "description": "SGI IOC3 keyboard", "pointer_description": "SGI IOC3 pointer"}
+NET = {"name": "seeq8003", "class": "net", "routes": ["text"], "inf": "oemnadsq.inf", "cdinf": "drv:seeq8003/oemsetup.inf", "sys": "build:seeq8003.sys"}
 DISP = {"name": "newport", "class": "display", "routes": ["text"], "identifier": "SGI-NEWPORT", "description": "SGI Newport", "dll": "build:newport.dll"}
 
 
@@ -70,6 +71,11 @@ class Lines(unittest.TestCase):
     def test_an_exact_display_map_is_quoted(self):
         add = sifedit.driver_lines([{**DISP, "match": "exact"}])
         self.assertEqual(add["Map.Display"], ['newport = "SGI-NEWPORT"'])
+
+    def test_an_adapter_is_listed_as_microsofts_own_are_the_script_in_the_source_directory_and_the_miniport_in_drivers(self):
+        # retail: oemnadde.inf = 1,,,,,,,2,0,0 and lance.sys = 1,,,,,,,4,1; no Map or loader line, the network pages find the adapter
+        add = sifedit.driver_lines([NET])
+        self.assertEqual(add, {"SourceDisksFiles.mips": ["seeq8003.sys = 1,,,,,,,4,1", "oemnadsq.inf = 1,,,,,,,2,0,0"]})
 
     def test_a_driver_with_no_text_route_adds_nothing(self):
         self.assertEqual(sifedit.driver_lines([{**KBD, "routes": ["unattended"]}]), {})

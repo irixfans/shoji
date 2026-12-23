@@ -7,6 +7,7 @@
 #   `jobstate CHECK` reports a boot job's final Slurm state; the job dies if this command is killed, so wait for it in the foreground.
 #   BOOTSLOT_DETACH=1 BOOTSLOT_LOG=PATH  submits it with sbatch, prints the job id and exits: slurmd owns the job, so it survives the
 #     launcher being killed when an agent's turn ends. Wait with `jobstate --job ID --wait SECONDS`; PATH holds the job's output.
+#   BOOTSLOT_PARTITION, BOOTSLOT_QOS  name the Slurm partition and QOS to submit to; unset, the cluster's defaults apply.
 #   The job is pinned to this host: the scratch disk is local to it.
 #   Inside a job the command just runs. Without srun (CI), or with BOOTSLOT_LOCAL=1, the command waits for one of BOOTSLOTS
 #   (default 3) host-wide flock slots instead.
@@ -20,6 +21,7 @@ if [ -z "${BOOTSLOT_LOCAL:-}" ]; then
     fi
     cmd=$1; base=${cmd##*/}; dir=${cmd%/*}; dir=${dir##*/}; args=("${@:2}")
     cpus=8 mem=16G name=$base
+    queue=(); [ -z "${BOOTSLOT_PARTITION:-}" ] || queue+=(-p "$BOOTSLOT_PARTITION"); [ -z "${BOOTSLOT_QOS:-}" ] || queue+=("--qos=$BOOTSLOT_QOS")
     case $dir/$base in
     bootcheck/boot)
       check=""; for a in "${args[@]}"; do case $a in --*) ;; *) check=$a; break ;; esac; done
@@ -32,13 +34,13 @@ if [ -z "${BOOTSLOT_LOCAL:-}" ]; then
     esac
     name=${name//[^A-Za-z0-9._-]/_}
     if [ -n "${BOOTSLOT_DETACH:-}" ]; then
-      id=$({ printf '#!/bin/bash\nexec'; printf ' %q' "$@"; echo; } | sbatch --parsable -p $PARTITION -w "$(hostname -s)" --qos=$QUEUE \
+      id=$({ printf '#!/bin/bash\nexec'; printf ' %q' "$@"; echo; } | sbatch --parsable "${queue[@]}" -w "$(hostname -s)" \
         -c "${BOOTSLOT_CPUS:-$cpus}" --mem="${BOOTSLOT_MEM:-$mem}" -t "${BOOTSLOT_TIME:-04:00:00}" -J "${name:0:40}" \
         --chdir="$PWD" --export=ALL -o "$BOOTSLOT_LOG") || exit $?
       echo "${id%%;*}"; exit 0
     fi
     # srun runs as a child so a kill of this command (an agent's turn ending) leaves a line in the log, not an empty file.
-    srun --quiet -p $PARTITION -w "$(hostname -s)" --qos=$QUEUE -c "${BOOTSLOT_CPUS:-$cpus}" --mem="${BOOTSLOT_MEM:-$mem}" \
+    srun --quiet "${queue[@]}" -w "$(hostname -s)" -c "${BOOTSLOT_CPUS:-$cpus}" --mem="${BOOTSLOT_MEM:-$mem}" \
       -t "${BOOTSLOT_TIME:-04:00:00}" -J "${name:0:40}" "$@" <&0 &
     job=$!
     gone() {
@@ -50,7 +52,7 @@ if [ -z "${BOOTSLOT_LOCAL:-}" ]; then
     exit $rc
   fi
 fi
-d=${BOOTSLOT_DIR:-${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/shoji-bootslots}
+d=${BOOTSLOT_DIR:-${XDG_RUNTIME_DIR:?set BOOTSLOT_DIR, or XDG_RUNTIME_DIR for its default}/shoji-bootslots}
 n=${BOOTSLOTS:-3}
 mkdir -p "$d/queue"
 read -r up _ </proc/uptime

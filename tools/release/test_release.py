@@ -85,6 +85,15 @@ class Refusal(unittest.TestCase):
                 put(self.root, "chain/layer.bin", b"\0\0\0\0" + "Silicon Graphics, Inc.".encode(enc) + b"\0")
                 self.assertTrue(self.problems())
 
+    def test_a_listed_binary_may_carry_its_one_listed_signature_and_nothing_else(self):
+        put(self.root, "iris", b"\x7fELF" + b"\0Microsoft Corporation\0")
+        self.assertEqual(self.problems(), [])
+        put(self.root, "iris", b"\x7fELF" + b"\0Silicon Graphics, Inc.\0")
+        self.assertTrue(self.problems())
+        put(self.root, "other", b"\x7fELF" + b"\0Microsoft Corporation\0")
+        (self.root / "iris").unlink()
+        self.assertTrue(self.problems())
+
     def test_a_signature_split_across_the_read_buffer_is_found(self):
         pad = b"\0" * (release.CHUNK - 5)
         put(self.root, "x/big.bin", pad + b"Microsoft Corporation" + b"\0")
@@ -99,16 +108,17 @@ class Refusal(unittest.TestCase):
         self.assertTrue(release.scan_tar(t, self.denied))
 
     def test_the_denylist_does_not_name_a_file_we_ship(self):
-        """Every destination of every shipped OEM set, and every firmware file, is allowed."""
+        """Every destination of every family answer set and every firmware part is allowed."""
         cfg = release.load_config()
         names = set()
-        for m in cfg["family"]:
-            for v in m["variant"]:
-                manifest = tomllib.loads((REPO / v["src"] / "manifest.toml").read_text())
-                names |= {f["dest"].rsplit("/", 1)[-1] for f in manifest.get("file", [])}
-                for d in manifest.get("driver", []):
-                    names |= {f"{d['name']}.sys", f"{d['name']}.dll"}
-        names |= {"shim.elf", "layer-ip22.bin", "ip24prom-le.elf", "ip24unpack.elf", "ip24nt.elf", "ip22dual.py", "vhdisk", "functions.txt", "early.txt"}
+        for f in cfg["family"]:
+            manifest = tomllib.loads((REPO / f["answers"] / "manifest.toml").read_text())
+            names |= {x["dest"].rsplit("/", 1)[-1] for x in manifest.get("file", [])}
+            for d in manifest.get("driver", []):
+                names |= {f"{d['name']}.sys", f"{d['name']}.dll"}
+            names |= {part["to"].rsplit("/", 1)[-1] for part in f.get("part", [])}
+            names |= {t.rsplit("/", 1)[-1] for t in f["tools"]["repo"]}
+        names |= {"shim.elf", "vhdisk", "sgimkiso", "iris", "mkvh", "IRIS-SOURCE", "README.md", "known-issues.md", "what-works.md"}
         for n in sorted(names):
             if n.startswith(("build:", "drv:")):
                 continue
@@ -116,33 +126,28 @@ class Refusal(unittest.TestCase):
                 self.assertEqual(release.deny_name(n, self.denied), None)
 
 
-def build_names(src):
-    """The build:NAME files an answer set's manifest asks for."""
-    m = tomllib.loads((REPO / src / "manifest.toml").read_text())
-    names = {f["source"][6:] for f in m.get("file", []) if f["source"].startswith("build:")}
-    for d in m.get("driver", []):
-        names |= {d[k][6:] for k in ("sys", "dll") if d.get(k)}
-    return names - {"hal"}
-
-
 def fake_build(root, cfg):
-    names = set()
-    for m in cfg["family"]:
-        for v in m["variant"]:
-            names |= build_names(v["src"])
-    for n in names:
-        put(root, f"drivers/{n}", b"MZ\0\0" + n.encode())
-    for h in {v["hal"] for m in cfg["family"] for v in m["variant"]}:
-        put(root, f"hals/{h}.dll", b"MZ\0\0 hal " + h.encode())
+    for f in cfg["family"]:
+        for n in release.build_names(REPO, f):
+            put(root, f"hals/{f['hal']}.dll" if n == "hal" else f"drivers/{n}", b"MZ\0\0 ours " + n.encode())
     return root
 
 
 def fake_firmware(root, cfg):
+    for f in cfg["family"]:
+        for part in f.get("part", []):
+            put(root, part["from"], b"part " + part["from"].encode())
     for c in cfg["chain"]:
         put(root, f"chain/{c['port']}/shim.elf", b"\x7fELF shim " + c["port"].encode())
         put(root, f"chain/{c['port']}/layer-{c['id']}.bin", b"layer " + c["id"].encode())
-    for p in cfg["indy-firmware"]["parts"]:
-        put(root, f"indy/{p}", b"part " + p.encode())
+    return root
+
+
+def fake_iris(root):
+    for n in ("iris", "mkvh"):
+        os.chmod(put(root, n, b"\x7fELF " + n.encode()), 0o755)
+    put(root, "IRIS-SOURCE", "repository: example\nmerged-commit: 0123\n")
+    put(root, "LICENSE", "licence text\n")
     return root
 
 
@@ -151,58 +156,110 @@ class Packaging(unittest.TestCase):
     def setUpClass(cls):
         cls.tmp = tempfile.TemporaryDirectory()
         t = pathlib.Path(cls.tmp.name)
-        cls.cfg, cls.denied, cls.mkoem = release.load_config(), release.load_denied(), release.load_mkoem()
+        cls.cfg, cls.denied = release.load_config(), release.load_denied()
         cls.build = fake_build(t / "build", cls.cfg)
         cls.fw = fake_firmware(t / "fw", cls.cfg)
+        cls.iris = fake_iris(t / "iris")
+        cls.mkiso = put(t, "sgimkiso", b"\x7fELF fake sgimkiso")
         cls.commit = release.git("rev-parse", "HEAD")
-        cls.trees = release.stage_assets(cls.cfg, REPO, cls.commit, "t1", cls.build, cls.fw, t / "stage", cls.mkoem)
-        cls.source = release.asset_names(cls.cfg, "t1")[1][2]
+        cls.trees = release.stage_assets(cls.cfg, REPO, cls.commit, "t1", cls.build, cls.fw, cls.mkiso, cls.iris, t / "stage")
+        cls.source = release.asset_names(cls.cfg, "t1")[1][-1]
         cls.t = t
 
     @classmethod
     def tearDownClass(cls):
         cls.tmp.cleanup()
 
-    def test_every_variant_is_a_clean_answer_set_whose_binaries_stage_build_makes(self):
-        stage_build = (REPO / "tools/bootcheck/stage-build").read_text()
-        made = set(re.findall(r"\$work/out/(?:[a-z0-9]+/)?([A-Za-z0-9_.-]+\.(?:sys|dll))", stage_build))
-        hals = set(re.findall(r"for port in ([a-z0-9 ]+); do", stage_build)[0].split())
-        for m in self.cfg["family"]:
-            for v in m["variant"]:
-                with self.subTest(set=v["src"]):
-                    self.assertEqual(self.mkoem.lint(REPO / v["src"]), [])
-                    self.assertIn(v["hal"], hals)
-                    self.assertEqual(build_names(v["src"]) - made, set())
+    def family(self, fid):
+        return self.trees[f"shoji-t1-{fid}.tar.gz"]
+
+    def test_there_is_one_archive_per_family_plus_iris_and_source(self):
+        self.assertEqual(set(self.trees), {f"shoji-t1-{p}.tar.gz" for p in ("ip22", "ip27", "ip32", "ip35")}
+                         | {"shoji-t1-iris-linux-x86_64.tar.gz", "shoji-t1-source.tar.gz"})
 
     def test_the_staged_trees_hold_no_denied_file(self):
         for name, d in self.trees.items():
             with self.subTest(name=name):
                 self.assertEqual(release.scan_tree(d, self.denied), [])
 
-    def test_there_is_one_oem_asset_per_ip_family_made_from_its_family_answer_set(self):
-        got = {f["id"]: [v["src"] for v in f["variant"]] for f in self.cfg["family"]}
-        self.assertEqual(got, {p: [f"{p}/family"] for p in ("ip22", "ip27", "ip32", "ip35")})
-        self.assertEqual({n for n in self.trees if "-oem-" in n}, {f"shoji-t1-oem-{p}.tar.gz" for p in got})
+    def test_a_family_archive_holds_the_cd_builder_the_built_files_and_the_notices(self):
+        for f in self.cfg["family"]:
+            d = self.family(f["id"])
+            with self.subTest(family=f["id"]):
+                self.assertTrue(os.access(d / "bin/sgimkiso", os.X_OK))
+                self.assertTrue((d / "built/hals" / f"{f['hal']}.dll").is_file())
+                for n in release.build_names(REPO, f):
+                    if n != "hal":
+                        self.assertTrue((d / "built/drivers" / n).is_file(), n)
+                for part in f.get("part", []):
+                    self.assertTrue((d / part["to"]).is_file(), part["to"])
+                for want in ("LICENSE", "SOURCE-COMMIT", "known-issues.md", "what-works.md", "NOTICES/qlogic-isp12160-firmware.txt"):
+                    self.assertTrue((d / want).exists(), want)
 
-    def test_an_oem_set_has_the_driver_disk_and_the_overlay_and_nothing_unlisted(self):
-        d = self.trees["shoji-t1-oem-ip22.tar.gz"] / "default"
-        self.assertTrue((d / "oem-disk/TXTSETUP.OEM").is_file())
-        self.assertTrue((d / "cd/MIPS/WINNT.SIF").is_file())
-        self.assertTrue((d / "oem-disk/WINDY.DLL").read_bytes().startswith(b"MZ"))
+    def test_every_top_level_entry_is_described_in_the_readme_list(self):
+        for f in self.cfg["family"]:
+            d = self.family(f["id"])
+            readme = (d / "README.md").read_text()
+            self.assertIn("- `SHA256SUMS`:", readme)
+            for p in d.iterdir():
+                if p.name not in ("README.md", "SHA256SUMS"):
+                    self.assertIn(f"- `{p.name}`:", readme, (f["id"], p.name))
+
+    def test_an_entry_with_no_description_is_refused(self):
+        d = self.t / "undescribed"
+        put(d, "surprise.bin", b"x")
+        with self.assertRaises(release.Refused):
+            release.archive_readme(self.cfg, REPO, self.cfg["family"][0], "t1", d)
+
+    def test_the_readme_shows_only_its_own_familys_claims(self):
+        mine = {c["check"] for c in release.claims_for(REPO, "ip32")}
+        theirs = {c["check"] for c in release.claims_for(REPO) if c["family"] != "ip32"}
+        text = (self.family("ip32") / "README.md").read_text()
+        self.assertTrue(all(f"`{c}`" in text for c in mine))
+        self.assertFalse(any(f"`{c}`" in text for c in theirs - mine))
+
+    def test_the_readme_links_resolve_inside_the_archive(self):
+        for f in self.cfg["family"]:
+            release.check_links(self.family(f["id"]), f)
+
+    def test_a_link_out_of_the_archive_is_refused(self):
+        d = self.t / "badlink"
+        put(d, "README.md", "see [x](../docs/nowhere.md)\n")
+        with self.assertRaises(release.Refused):
+            release.check_links(d, {"id": "ip22"})
+
+    def test_the_inner_sums_match_the_files(self):
+        d = self.family("ip22")
+        lines = (d / "SHA256SUMS").read_text().splitlines()
+        self.assertTrue(lines)
+        for line in lines:
+            h, n = line.split("  ", 1)
+            self.assertEqual(hashlib.sha256((d / n).read_bytes()).hexdigest(), h, n)
+        self.assertNotIn("SHA256SUMS", "".join(lines))
 
     def test_chain_boot_disks_hold_what_the_check_boots(self):
-        out = self.trees["shoji-t1-chainload.tar.gz"]
         for c in self.cfg["chain"]:
-            dump = subprocess.run([sys.executable, "-I", str(REPO / "tools/vhdisk/vhdisk"), "dump", str(out / f"boot-{c['id']}.img")],
+            d = self.family(c["family"])
+            dump = subprocess.run([sys.executable, "-I", str(d / "join/tools/vhdisk/vhdisk"), "dump", str(d / f"firmware/chain-loader/boot-{c['id']}.img")],
                                   capture_output=True, text=True, check=True).stdout
             for n in c["files"]:
                 self.assertIn(n, dump, (c["id"], n))
 
-    def test_the_indy_firmware_asset_runs_the_packer_from_where_it_unpacks(self):
-        d = self.trees["shoji-t1-indy-firmware.tar.gz"]
-        r = subprocess.run([sys.executable, "-I", str(d / "tools/pack/ip22dual.py"), "unpack-at"], capture_output=True, text=True, cwd=d)
+    def test_the_join_tools_run_from_where_the_archive_unpacks(self):
+        d = self.family("ip22")
+        r = subprocess.run([sys.executable, "-I", str(d / "join/tools/pack/ip22dual.py"), "unpack-at"], capture_output=True, text=True, cwd=d)
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertTrue(r.stdout.strip())
+
+    def test_iris_archive_has_the_binary_and_its_source_record(self):
+        d = self.trees["shoji-t1-iris-linux-x86_64.tar.gz"]
+        self.assertTrue(os.access(d / "iris", os.X_OK))
+        self.assertIn("merged-commit", (d / "IRIS-SOURCE").read_text())
+
+    def test_the_source_archive_is_the_commit_and_holds_no_scratch(self):
+        d = self.trees[self.source]
+        self.assertTrue((d / "README.md").is_file())
+        self.assertTrue((d / "tools/release/release").is_file())
 
     def test_packaging_writes_archives_that_repeat_byte_for_byte_and_sums_that_match(self):
         a, b = self.t / "out-a", self.t / "out-b"
@@ -215,15 +272,15 @@ class Packaging(unittest.TestCase):
         self.assertEqual(set(sums), {p.name for p in a.iterdir()} - {"SHA256SUMS"})
         for n, h in sums.items():
             self.assertEqual(hashlib.sha256((a / n).read_bytes()).hexdigest(), h)
-        with tarfile.open(a / "shoji-t1-oem-ip22.tar.gz") as tf:
+        with tarfile.open(a / "shoji-t1-ip35.tar.gz") as tf:
             names = tf.getnames()
-        for want in ("LICENSE", "NOTICES/qlogic-isp12160-firmware.txt", "NOTICES/bcm570x-openbsd-bge.txt", "SOURCE-COMMIT", "default/oem-disk/TXTSETUP.OEM"):
-            self.assertIn("shoji-t1-oem-ip22/" + want, names)
+        for want in ("README.md", "bin/sgimkiso", "firmware/chain-loader/boot-fuel.img", "built/hals/ip35.dll"):
+            self.assertIn("shoji-t1-ip35/" + want, names)
 
     def test_a_microsoft_file_in_any_asset_stops_packaging_and_writes_nothing(self):
         out = self.t / "out-refused"
         out.mkdir()
-        bad = put(self.trees["shoji-t1-oem-ip22.tar.gz"], "default/cd/MIPS/KBDUS.DLL", b"\0")
+        bad = put(self.family("ip22"), "built/drivers/KBDUS.DLL", b"\0")
         try:
             with self.assertRaises(release.Refused) as cm:
                 release.package(self.cfg, REPO, self.trees, self.source, self.commit, 0, out, self.denied)
@@ -238,6 +295,33 @@ class Packaging(unittest.TestCase):
         r = subprocess.run([sys.executable, "-I", str(HERE / "release"), "scan", str(d)], capture_output=True, text=True)
         self.assertEqual(r.returncode, 1)
         self.assertIn("refused", r.stderr)
+
+    def test_a_build_without_the_iris_decision_is_refused(self):
+        r = subprocess.run([sys.executable, "-I", str(HERE / "release"), "build", "--version", "x", "--out", str(self.t / "o"), "--sgimkiso", str(self.mkiso)],
+                           capture_output=True, text=True)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("--iris-dir", r.stderr)
+
+
+class Claims(unittest.TestCase):
+    """The what-works tables come from claims.toml, and each row names a check that exists and a record that mentions it."""
+
+    def test_every_claim_names_a_check_that_exists_and_a_record_that_mentions_it(self):
+        for c in release.claims_for(REPO):
+            with self.subTest(check=c["check"], family=c["family"]):
+                self.assertTrue((REPO / "tools/bootcheck/checks" / f"{c['check']}.toml").is_file())
+                self.assertIn(c["check"], (REPO / c["record"]).read_text())
+
+    def test_every_family_has_claims_and_a_marked_block_in_its_guide(self):
+        cfg = release.load_config()
+        for f in cfg["family"]:
+            with self.subTest(family=f["id"]):
+                self.assertTrue(release.claims_for(REPO, f["id"]))
+                self.assertIn(f"<!-- claims:{f['id']} -->", (REPO / f["guide"]).read_text())
+
+    def test_the_rendered_docs_are_up_to_date(self):
+        r = subprocess.run([sys.executable, "-I", str(HERE / "release"), "docs", "--check"], capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
 
 
 if __name__ == "__main__":

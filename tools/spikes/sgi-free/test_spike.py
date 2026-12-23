@@ -5,7 +5,7 @@
 # ///
 """Checks of the spike's own tools, including the positive control: a deliberately wrong build must be reported as different.
 
-Needs TESTBENCH (the unpacked stock O2 image) and CHIPS_DIR; the build tests also need SPIKE_WORK (a scratch directory) and the
+Needs SHOJI_BENCH (the unpacked stock O2 image) and CHIPS_DIR; the build tests also need SPIKE_WORK (a scratch directory) and the
 toolchain container, and are skipped without them. usage: test_spike.py"""
 import collections
 import os
@@ -15,7 +15,7 @@ import lift
 import o2fw
 import restructure
 
-HAVE_IMAGE = "TESTBENCH" in os.environ and "CHIPS_DIR" in os.environ
+HAVE_IMAGE = "SHOJI_BENCH" in os.environ and "CHIPS_DIR" in os.environ
 
 
 def fetch_and_sizes():
@@ -37,7 +37,7 @@ class Decode(unittest.TestCase):
         self.assertNotEqual(lift.Insn(0, swapped).name, "jr")
 
 
-@unittest.skipUnless(HAVE_IMAGE, "needs TESTBENCH and CHIPS_DIR")
+@unittest.skipUnless(HAVE_IMAGE, "needs SHOJI_BENCH and CHIPS_DIR")
 class Restructure(unittest.TestCase):
     def test_leaf_becomes_one_expression(self):
         fetch, sizes = fetch_and_sizes()

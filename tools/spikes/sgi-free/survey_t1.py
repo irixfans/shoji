@@ -60,7 +60,7 @@ def run(label, fetch, funcs, sizes, write=None):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--chips", default=os.environ.get("CHIPS_DIR", ""))
-    ap.add_argument("--bench", default=os.environ.get("TESTBENCH", ""))
+    ap.add_argument("--bench", default=os.environ.get("SHOJI_BENCH", ""))
     ap.add_argument("--write", default="")
     a = ap.parse_args()
     seg = o2fw.load(os.path.join(a.bench, "ip32", "prom-unpack", "segments", "firmware.bin"))

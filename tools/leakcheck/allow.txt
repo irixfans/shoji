@@ -1,0 +1,32 @@
+# STRING<TAB>REASON: the exact string is removed from a line before it is matched; the rest of the line is still checked.
+# @PATH<TAB>REASON: a file, or a directory ending in /, that is internal by nature and not scanned until it moves or goes.
+# leakcheck --publish ignores the @PATH rows, so the gate before going public lists what still has to go.
+
+192.168.0.1	iris's NAT gateway address, an emulator default the Indy and Indigo2 network checks use
+192.168.0.2	the guest address iris's NAT gateway leases, an emulator default
+192.168.1.1	address used as test data by the O2 PROM's network-stack recordings
+192.168.1.2	address used as test data by the O2 PROM's network-stack recordings
+192.168.1.5	address used as test data by the O2 PROM's network-stack recordings
+192.168.1.9	address used as test data by the O2 PROM's network-stack recordings
+192.168.1.66	address used as test data by the O2 PROM's network-stack recordings
+192.168.1.254	address used as test data by the O2 PROM's network-stack recordings
+192.168.1.255	address used as test data by the O2 PROM's network-stack recordings
+10.1.2.3	test value for the Octane PROM's netaddr variable
+10.20.30.40	input of the O2 PROM's dotted-quad parser tests
+10.0.0.1	input of the Origin PROM's ping scenarios
+10.1.1.1	section number of the MACE specification, not an address
+sgi-bedrock-flash.local	name of a QEMU memory region in the warning that QEMU prints
+CLAUDE.md	the standard name of the file that points a coding assistant at AGENTS.md
+wpaul@windriver.com	copyright notice of the BSD-licensed Broadcom driver this crate adapts
+k0hsn04@zuni.esd.sgi.com	address of a 1993 Usenet post, cited from the public archive
+36E8A103.1353FD23@sgi.com	Usenet message ID cited from the public archive
+357E4E12.9EF3DCE@digital.com	Usenet message ID cited from the public archive
+48914C74.6090309@gentoo.org	mailing-list message ID cited from the public archive
+41DAC393.7EEF6EBA@fotoni.at	Usenet message ID cited from the public archive
+87oebo4wc7.fsf@tjahns.news.arcor.de	Usenet message ID cited from the public archive
+nicoya-7C6575.11180923122004@shawnews.wp.shawcable.net	Usenet message ID cited from the public archive
+1@nntpd.lkg.dec.com	tail of a Usenet message ID cited from the public archive
+1@geraldo.cc.utexas.edu	tail of a Usenet message ID cited from the public archive
+@.forgejo/	CI workflows of the private forge; drop them or move them to the CI of the public host before publishing
+@docs/#planning vocabulary	the plans and decision records are written in the project's own terms (workstreams, owner rulings); reword them or keep them out of the public tree
+@devarc/README.md#planning vocabulary	names a workstream of the replan

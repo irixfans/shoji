@@ -1,8 +1,8 @@
-"""One JSON-schema-bound model call through the secret-store gateway, standard library only.
+"""One JSON-schema-bound model call through the LLM gateway, standard library only.
 
 claude-* models use the Anthropic Messages API, everything else the OpenAI Responses API (which the gateway takes only
-streamed and unstored). The gateway address comes from secret-store_BASE_URL and the token from secret-store_TOKEN, both in
-the environment, or secret-store_OP_REF (an op:// reference) read through the secret-store CLI when secret-store_TOKEN is unset;
+streamed and unstored). The gateway address comes from LLM_GATEWAY_BASE_URL and the token from LLM_GATEWAY_TOKEN, both in
+the environment, or LLM_GATEWAY_TOKEN_REF (an op:// reference) read through the secret-store CLI when LLM_GATEWAY_TOKEN is unset;
 the token is never written anywhere and is cut out of every error text.
 """
 import json
@@ -40,18 +40,18 @@ def op_token(ref, run=subprocess.run):
     return token
 
 
-class secret-storeClient:
+class GatewayClient:
     def __init__(self, model, base=None, token=None, sleep=time.sleep, op_run=subprocess.run):
         self.model = model
-        self.base = (base or os.environ.get("secret-store_BASE_URL", "")).rstrip("/")
+        self.base = (base or os.environ.get("LLM_GATEWAY_BASE_URL", "")).rstrip("/")
         self.sleep = sleep
         if not self.base:
-            raise ApiError("secret-store_BASE_URL is not set: the secret-store gateway's address")
-        self.token = token or os.environ.get("secret-store_TOKEN", "")
+            raise ApiError("LLM_GATEWAY_BASE_URL is not set: the LLM gateway's address")
+        self.token = token or os.environ.get("LLM_GATEWAY_TOKEN", "")
         if not self.token:
-            ref = os.environ.get("secret-store_OP_REF")
+            ref = os.environ.get("LLM_GATEWAY_TOKEN_REF")
             if not ref:
-                raise ApiError("secret-store_TOKEN is not set, and neither is secret-store_OP_REF (an op:// reference to the key)")
+                raise ApiError("LLM_GATEWAY_TOKEN is not set, and neither is LLM_GATEWAY_TOKEN_REF (an op:// reference to the key)")
             self.token = op_token(ref, op_run)
 
     def scrub(self, text):

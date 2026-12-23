@@ -2,7 +2,7 @@
 
 An image is a flat file plus a load map. Addresses are the ones the code runs at (and the ones chips records), so a
 function's bytes are found through the map, not by an offset into the file. Inputs come from the test bench
-(TESTBENCH) and a checkout of the chips repository (CHIPS_DIR or --chips); neither is part of this repository."""
+(SHOJI_BENCH) and a checkout of the chips repository (CHIPS_DIR or --chips); neither is part of this repository."""
 import dataclasses
 import json
 import os
@@ -98,9 +98,9 @@ def slurp(path):
 
 
 def bench():
-    p = os.environ.get("TESTBENCH")
+    p = os.environ.get("SHOJI_BENCH")
     if not p:
-        raise SystemExit("TESTBENCH names the test bench (source a bench env file); it holds the SGI images")
+        raise SystemExit("SHOJI_BENCH names the test bench (source a bench env file); it holds the SGI images")
     return p
 
 

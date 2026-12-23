@@ -1,0 +1,172 @@
+use recomp_crate::images::IP27;
+use recomp_crate::{generate, generate_for, Report};
+use std::collections::BTreeSet;
+use std::fs;
+use std::path::PathBuf;
+use std::process::Command;
+
+fn dir(name: &str) -> PathBuf {
+    let d = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name);
+    let _ = fs::remove_dir_all(&d);
+    fs::create_dir_all(d.join("units")).unwrap();
+    fs::create_dir_all(d.join("rt/src")).unwrap();
+    // the real runtime is MIPS assembly; an empty one lets the host check the generated crate
+    fs::write(d.join("rt/Cargo.toml"), "[package]\nname = \"recomp-rt\"\nversion = \"0.0.0\"\n").unwrap();
+    fs::write(d.join("rt/src/lib.rs"), "#![no_std]\n").unwrap();
+    d
+}
+
+fn run(name: &str, units: &[(u32, &str, &str)], skip: &[u64]) -> (PathBuf, Report) {
+    let d = dir(name);
+    let mut results = Vec::new();
+    for (addr, status, text) in units {
+        fs::write(d.join(format!("units/r_{addr:08x}.rs")), text).unwrap();
+        results.push(format!("\"0x{addr:08x}\": {{\"status\": \"{status}\"}}"));
+    }
+    let results = format!("{{{}}}", results.join(","));
+    let skip = BTreeSet::from_iter(skip.iter().copied());
+    let report = generate(&d.join("units"), &results, &d.join("out"), &d.join("rt"), None, None, &skip).unwrap();
+    (d.join("out"), report)
+}
+
+fn check(out: &PathBuf) -> (bool, String) {
+    let o = Command::new(env!("CARGO"))
+        .args(["check", "--offline", "--message-format=short"])
+        .current_dir(out)
+        .env("CARGO_TARGET_DIR", out.join("target"))
+        .output()
+        .unwrap();
+    (o.status.success(), String::from_utf8_lossy(&o.stderr).into_owned())
+}
+
+const LEAF: &str = r#"#![allow(unused_mut)]
+#![feature(raw_ref_op)]
+pub type word = ::core::ffi::c_uint;
+#[no_mangle]
+pub unsafe extern "C" fn leaf(mut a0: word) -> word {
+    a0
+}
+"#;
+
+const CALLER: &str = r#"#![allow(unused_mut)]
+extern "C" {
+    fn leaf(a0: ::core::ffi::c_uint) -> ::core::ffi::c_uint;
+    fn outside(a0: ::core::ffi::c_int);
+}
+pub type word = ::core::ffi::c_uint;
+#[no_mangle]
+pub unsafe extern "C" fn caller(mut a0: word) -> word {
+    outside(1);
+    leaf(a0)
+}
+"#;
+
+#[test]
+fn callees_in_the_set_are_imported_and_the_rest_listed() {
+    let (out, r) = run("link", &[(0x8100_0000, "pass", LEAF), (0x8101_0000, "passrecorded", CALLER)], &[]);
+    assert_eq!(r.included, 2);
+    assert_eq!(r.missing, [("outside".to_string(), 1, "no unit".to_string())]);
+    assert!(r.signatures.is_empty() && r.types.is_empty());
+    let caller = fs::read_to_string(out.join("src/g_8101/r_81010000.rs")).unwrap();
+    assert!(caller.contains("use crate::routines::leaf;") && !caller.contains("fn leaf("));
+    assert!(caller.contains("fn outside(") && !caller.contains("pub type"));
+    assert_eq!(fs::read_to_string(out.join("src/types.rs")).unwrap().matches("pub type word").count(), 1);
+    let (ok, err) = check(&out);
+    assert!(ok, "{err}");
+}
+
+#[test]
+fn a_routine_that_fails_or_is_skipped_stays_declared() {
+    let (out, r) = run("skip", &[(0x8100_0000, "differs", LEAF), (0x8101_0000, "pass", CALLER)], &[]);
+    assert_eq!(r.included, 1);
+    assert_eq!(r.missing[0], ("leaf".to_string(), 1, "differs".to_string()));
+    assert!(check(&out).0);
+    let (_, r) = run("skip2", &[(0x8100_0000, "pass", LEAF), (0x8101_0000, "pass", CALLER)], &[0x8100_0000]);
+    assert_eq!(r.missing[0], ("leaf".to_string(), 1, "does not compile".to_string()));
+}
+
+#[test]
+fn disagreements_are_reported_and_rustc_sees_them() {
+    let other = CALLER
+        .replace("fn leaf(a0: ::core::ffi::c_uint)", "fn leaf(a0: *mut u8)")
+        .replace("type word = ::core::ffi::c_uint", "type word = ::core::ffi::c_int")
+        .replace("leaf(a0)", "leaf(a0 as *mut u8) as word");
+    let (out, r) = run("clash", &[(0x8100_0000, "pass", LEAF), (0x8101_0000, "pass", &other)], &[]);
+    assert_eq!(r.signatures.len(), 1);
+    assert_eq!((r.signatures[0].caller, r.signatures[0].callee.as_str()), (0x8101_0000, "leaf"));
+    assert_eq!(r.types.len(), 1);
+    assert_eq!(r.types[0].0, "word");
+    let (ok, err) = check(&out);
+    assert!(!ok && err.contains("src/g_8101/r_81010000.rs"), "{err}");
+}
+
+#[test]
+fn two_routines_with_one_name_are_both_left_out() {
+    let (out, r) = run("dup", &[(0x8100_0000, "pass", LEAF), (0xbfc0_0000, "pass", LEAF), (0x8101_0000, "pass", CALLER)], &[]);
+    assert_eq!(r.included, 1);
+    assert_eq!(r.skipped.len(), 2);
+    assert!(check(&out).0);
+}
+
+#[test]
+fn output_inside_a_git_checkout_is_refused() {
+    let d = dir("git");
+    fs::create_dir_all(d.join("repo/.git")).unwrap();
+    let e = generate(&d.join("units"), "{}", &d.join("repo/out"), &d.join("rt"), None, None, &BTreeSet::new()).unwrap_err();
+    assert!(e.to_string().contains("git"), "{e}");
+}
+
+#[test]
+fn a_listed_hand_written_routine_replaces_the_translated_one() {
+    let d = dir("hand");
+    fs::create_dir_all(d.join("hand")).unwrap();
+    fs::write(d.join("hand/routines.tsv"), "# comment\n0x81000000\tleaf\twhy\n0x81000100\tjump\twhy\n").unwrap();
+    fs::write(d.join("hand/r_81000000.rs"), LEAF.replace("    a0\n", "    a0 + 1\n")).unwrap();
+    fs::write(d.join("hand/r_81000100.rs"), "pub use recomp_rt::jump;\n").unwrap();
+    fs::write(d.join("rt/src/lib.rs"), "#![no_std]\npub unsafe fn jump() {}\n").unwrap();
+    // the caller knows the second routine by its address only
+    let caller = CALLER.replace("fn outside(a0: ::core::ffi::c_int);", "fn fn_81000100();").replace("outside(1)", "fn_81000100()");
+    fs::write(d.join("units/r_81000000.rs"), LEAF).unwrap();
+    fs::write(d.join("units/r_81010000.rs"), caller).unwrap();
+    let results = r#"{"0x81000000": {"status": "pass"}, "0x81010000": {"status": "pass"}}"#;
+    let out = d.join("out");
+    let r = generate(&d.join("units"), results, &out, &d.join("rt"), Some(&d.join("hand")), None, &BTreeSet::new()).unwrap();
+    assert_eq!((r.included, r.missing.len()), (3, 0));
+    assert!(fs::read_to_string(out.join("src/hand/r_81000000.rs")).unwrap().contains("a0 + 1"));
+    assert!(!out.join("src/g_8100").exists());
+    let (ok, err) = check(&out);
+    assert!(ok, "{err}");
+
+    fs::write(d.join("hand/routines.tsv"), "0x81000000\tother\twhy\n").unwrap();
+    let e = generate(&d.join("units"), results, &out, &d.join("rt"), Some(&d.join("hand")), None, &BTreeSet::new()).unwrap_err();
+    assert!(e.to_string().contains("the list says other"), "{e}");
+}
+
+#[test]
+fn units_reach_the_rules_register_file_as_crate_registers() {
+    let d = dir("registers");
+    fs::write(d.join("registers.rs"), "#![allow(dead_code)]\npub const CONTROL: u32 = 0xb400_0008;\n").unwrap();
+    let unit = LEAF.replace("    a0\n", "    a0 + crate::registers::CONTROL\n");
+    fs::write(d.join("units/r_81000000.rs"), unit).unwrap();
+    let results = r#"{"0x81000000": {"status": "pass"}}"#;
+    let out = d.join("out");
+    generate(&d.join("units"), results, &out, &d.join("rt"), None, Some(&d.join("registers.rs")), &BTreeSet::new()).unwrap();
+    let (ok, err) = check(&out);
+    assert!(ok, "{err}");
+}
+
+#[test]
+fn an_origin_crate_names_its_routines_by_64_bit_address() {
+    let d = dir("origin");
+    let caller = CALLER.replace("fn outside(a0: ::core::ffi::c_int);", "fn fn_c00000001fc00040();").replace("outside(1)", "fn_c00000001fc00040()");
+    fs::write(d.join("units/r_c00000001fc00000.rs"), LEAF).unwrap();
+    fs::write(d.join("units/r_c00000001fc00080.rs"), caller).unwrap();
+    let results = r#"{"0xc00000001fc00000": {"status": "pass"}, "0xc00000001fc00080": {"status": "pass"}}"#;
+    let out = d.join("out");
+    let r = generate_for(&IP27, &d.join("units"), results, &out, &d.join("rt"), None, None, &BTreeSet::new()).unwrap();
+    assert_eq!((r.included, r.missing.len()), (2, 1));
+    assert!(fs::read_to_string(out.join("Cargo.toml")).unwrap().contains("name = \"recomp-ip27\""));
+    assert!(fs::read_to_string(out.join("src/routines.rs")).unwrap().contains("r_c00000001fc00080::caller;"));
+    let (ok, err) = check(&out);
+    assert!(ok, "{err}");
+}

@@ -75,7 +75,7 @@ class Convert(unittest.TestCase):
 DATA = generated.DATA if H else ""
 
 
-@unittest.skipIf(H is None or not os.environ.get("TESTBENCH") or not glob.glob(os.path.join(DATA, "o2", "*.json")), "needs unicorn, TESTBENCH and `scengen expand o2`")
+@unittest.skipIf(H is None or not os.environ.get("SHOJI_BENCH") or not glob.glob(os.path.join(DATA, "o2", "*.json")), "needs unicorn, SHOJI_BENCH and `scengen expand o2`")
 class AgainstTheStockRoutine(unittest.TestCase):
     def test_promdiffs_run_of_sgis_routine_matches_the_recording(self):
         import image

@@ -224,10 +224,10 @@ def scan_statics(img, min_refs=8):
 # -- loading
 
 def load(name, bench=None, chips=None, description=None):
-    """The image `name`: its description (committed, or given) and the bytes from the test bench (`TESTBENCH`)."""
-    bench = bench or os.environ.get("TESTBENCH")
+    """The image `name`: its description (committed, or given) and the bytes from the test bench (`SHOJI_BENCH`)."""
+    bench = bench or os.environ.get("SHOJI_BENCH")
     if not bench:
-        raise SystemExit("set TESTBENCH (the test bench) or pass --bench")
+        raise SystemExit("set SHOJI_BENCH (the test bench) or pass --bench")
     d = description or read_description(name)
     with open(os.path.join(bench, d["file"]), "rb") as f:
         seg = f.read()

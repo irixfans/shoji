@@ -795,6 +795,7 @@ def raw_live(fetch, start, size_, inputs_of=None):
             u = {29}
         elif i.name == "jr" and i.rs == 31:
             u = set()      # a return reads ra, but the routine's caller has it
+        first = d      # the delay slot runs after the jump reads and writes its own registers, but before a callee does
         if i.name in ("jal", "jalr"):
             d = d | {2, 3, 4, 5, 6, 7} | set(range(8, 16)) | {24, 25, 31}
             if inputs_of and i.name == "jal":
@@ -805,7 +806,7 @@ def raw_live(fetch, start, size_, inputs_of=None):
         s = []
         if i.kind in ("branch", "jump"):
             u2, d2 = insn_rw(ins[a + 4]) if a + 4 in ins else (set(), set())
-            use[a] = u | (u2 - d)
+            use[a] = u | (u2 - (first | ({31} if i.name == "jal" else set())))
             kill[a] = d | d2
             if i.name in ("j",):
                 s = [i.target()]

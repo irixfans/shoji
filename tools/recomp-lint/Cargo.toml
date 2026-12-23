@@ -1,0 +1,12 @@
+[package]
+name = "recomp-lint"
+version = "0.0.0"
+edition = "2021"
+publish = false
+description = "Fails on inline assembly outside the runtime and on unreadable generated PROM code"
+
+[dependencies]
+proc-macro2 = { version = "1", features = ["span-locations"] }
+syn = { version = "2", features = ["full", "visit"] }
+
+[workspace]

@@ -1,0 +1,131 @@
+//! SGI's data in a little-endian CPU's order: the items the facts type are reversed; the rest is left and listed.
+
+use crate::facts::Facts;
+use std::error::Error;
+use std::fmt::Write;
+
+const UNSURE: &str = "a pointer the facts are unsure of";
+const ARRAY: &str = "declared an array of bytes";
+const DISAGREE: &str = "rows disagree";
+
+#[derive(Clone, Copy, PartialEq)]
+enum Claim {
+    Unnamed,
+    String,
+    Byte,
+    /// An item of this many bytes starting at this address.
+    Item(u64, u64),
+    Ambiguous(&'static str),
+}
+
+/// What a row of C type `ty` says of its bytes; a number is the width of each of its items.
+fn row(ty: &str, at: u64, size: u64) -> Result<u64, Claim> {
+    let (base, array) = ty.split_once('[').map_or((ty, false), |(base, _)| (base, true));
+    let width = match base {
+        "char" if array => return Err(Claim::String),
+        "unsigned char" | "signed char" if array => return Err(Claim::Ambiguous(ARRAY)),
+        "char" | "unsigned char" | "signed char" => return Err(Claim::Byte),
+        "short" | "unsigned short" => 2,
+        "int" | "unsigned int" | "long" | "unsigned long" => 4,
+        "long long" | "unsigned long long" => 8,
+        _ => return Err(Claim::Ambiguous("a type this tool does not know")),
+    };
+    if !at.is_multiple_of(width) || !size.is_multiple_of(width) {
+        return Err(Claim::Ambiguous("does not fit its type"));
+    }
+    Ok(width)
+}
+
+pub struct Report {
+    pub swapped: usize,
+    pub bytes: usize,
+    pub string: usize,
+    pub ambiguous: usize,
+    pub unnamed: usize,
+    /// `address length class why` of every run left in SGI's order for want of a fact.
+    pub unswapped: String,
+}
+
+/// Reverses every typed item and sure pointer of `facts.data` in place.
+pub fn swap(facts: &mut Facts) -> Result<Report, Box<dyn Error>> {
+    let low = facts.data.first().ok_or("no data")?.0;
+    let high = facts.data.iter().map(|(a, b)| a + b.len() as u64).max().unwrap_or(low);
+    let mut claims = vec![Claim::Unnamed; (high - low) as usize];
+    let span = |at: u64, len: u64| (at.max(low) - low) as usize..(at.saturating_add(len).clamp(low, high) - low) as usize;
+    let claim = |claims: &mut [Claim], at, len, new| {
+        for c in &mut claims[span(at, len)] {
+            *c = if *c == Claim::Unnamed || *c == new { new } else { Claim::Ambiguous(DISAGREE) };
+        }
+    };
+    for r in &facts.rows {
+        match row(&r.ty, r.at, r.size) {
+            Ok(width) => {
+                for at in (r.at..r.at + r.size).step_by(width as usize) {
+                    claim(&mut claims, at, width, Claim::Item(at, width));
+                }
+            }
+            Err(c) => claim(&mut claims, r.at, r.size, c),
+        }
+    }
+    for &(at, sure) in &facts.words {
+        let word = &mut claims[span(at, facts.width)];
+        if sure {
+            // a row of bytes says nothing against a pointer
+            let new = Claim::Item(at, facts.width);
+            if word.iter().any(|c| ![Claim::Unnamed, Claim::Ambiguous(ARRAY), new].contains(c)) {
+                return Err(format!("facts: the pointer at {at:#010x} is inside another kind of row").into());
+            }
+            word.fill(new);
+        } else {
+            word.iter_mut().filter(|c| **c == Claim::Unnamed).for_each(|c| *c = Claim::Ambiguous(UNSURE));
+        }
+    }
+
+    let mut report = Report { swapped: 0, bytes: 0, string: 0, ambiguous: 0, unnamed: 0, unswapped: String::new() };
+    for (start, data) in &mut facts.data {
+        let claims = &mut claims[span(*start, data.len() as u64)];
+        let mut i = 0;
+        while i < claims.len() {
+            let at = *start + i as u64;
+            if let Claim::Item(from, width) = claims[i] {
+                let whole = from == at && claims.get(i..i + width as usize).is_some_and(|c| c.iter().all(|&c| c == claims[i]));
+                if whole {
+                    data[i..i + width as usize].reverse();
+                    report.swapped += width as usize;
+                    i += width as usize;
+                    continue;
+                }
+                claims[i] = Claim::Ambiguous(DISAGREE);
+            }
+            i += 1;
+        }
+        let mut i = 0;
+        while i < claims.len() {
+            let len = claims[i..].iter().take_while(|&&c| c == claims[i]).count();
+            let left = match claims[i] {
+                Claim::Unnamed => {
+                    report.unnamed += len;
+                    Some(("unnamed", "no data row"))
+                }
+                Claim::Ambiguous(why) => {
+                    report.ambiguous += len;
+                    Some(("ambiguous", why))
+                }
+                Claim::String => {
+                    report.string += len;
+                    None
+                }
+                Claim::Byte => {
+                    report.bytes += len;
+                    None
+                }
+                Claim::Item(..) => None,
+            };
+            if let Some((class, why)) = left {
+                writeln!(report.unswapped, "{:#010x}\t{len:#x}\t{class}\t{why}", *start + i as u64)?;
+            }
+            i += len;
+        }
+    }
+    Ok(report)
+}

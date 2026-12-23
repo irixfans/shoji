@@ -11,7 +11,7 @@ neighbours it is shown. Names are ours and need not match SGI's; behaviour is th
 ## Run
 
 ```
-export secret-store_BASE_URL=...  secret-store_TOKEN=...      # the secret-store gateway, API mode (the key: see below)
+export LLM_GATEWAY_BASE_URL=...  LLM_GATEWAY_TOKEN=...      # the LLM gateway, API mode (the key: see below)
 tools/recomp/llm/llmnames.py LIFTED [-o names.llm.json] [--model luna|terra|sol|haiku|sonnet|opus|NAME] [--cap 20] [--jobs 4]
                              [--mode cluster|routine] [--sample N | --only ADDR,...] [--threshold 65] [--applied NAMES] [--dry-run]
 tools/recomp/llm/llmnames.py models          # every model id the gateway lists, with the alias and list price known here
@@ -28,11 +28,11 @@ API, both through the gateway's `/v1` paths. The token is never written or print
 
 ## The key
 
-`secret-store_TOKEN` wins when it is set. Otherwise, if `secret-store_OP_REF` is an `op://VAULT/ITEM/FIELD` reference, the client
+`LLM_GATEWAY_TOKEN` wins when it is set. Otherwise, if `LLM_GATEWAY_TOKEN_REF` is an `op://VAULT/ITEM/FIELD` reference, the client
 runs `op read --no-newline` on it once per run and keeps the value in memory. `op` must already be signed in the way you normally
 sign it in (the desktop app integration, or `labhost` in the environment); the tool reads no credential file.
 A service-account token avoids a biometric prompt on every call. If `op` fails, its own message is shown, never the value.
-`secret-store_BASE_URL` is still needed.
+`LLM_GATEWAY_BASE_URL` is still needed.
 
 ## What the model sees
 

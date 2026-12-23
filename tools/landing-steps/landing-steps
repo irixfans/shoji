@@ -3,7 +3,7 @@
 tools/build -w DIR $(tools/landing-steps/landing-steps [-C DIR] origin/main). The steps are build-all.sh's `check` set; a PROM
 step stays only when a changed file is one it reads (trace-opens lists them), `images` joins when a HAL, driver or crate
 changed, and every step runs when the diff cannot be computed or the build itself changed. A PROM step that stays runs its
-differential scenarios too: tools/build defaults each *PROM_PAYLOAD to the test bench's image when TESTBENCH names the bench, so source a bench env file first."""
+differential scenarios too: tools/build defaults each *PROM_PAYLOAD to the test bench's image when SHOJI_BENCH names the bench, so source a bench env file first."""
 import re
 import subprocess
 import sys

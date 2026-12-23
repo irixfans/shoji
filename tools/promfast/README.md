@@ -6,7 +6,7 @@ linker does not print, and a payload path the harness can see.
 
 Setup, once per session: export `IP27PROM_PAYLOAD` or `IP35PROM_PAYLOAD` (the user's unpacked payload, as the
 harness reads it; see [running a proof](../bootcheck/README.md#running-a-proof)) and `PROMFAST_WORK` (a scratch
-directory from `tools/launcher scratch new promfast`). `--port ip27|ip35` picks the PROM; offsets are hex, with
+directory of your own). `--port ip27|ip35` picks the PROM; offsets are hex, with
 or without `0x`, and must be function starts in the port's `functions.txt` (`--size` overrides for a listing
 from the middle of one).
 

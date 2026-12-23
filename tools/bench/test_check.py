@@ -27,13 +27,13 @@ class Bench(unittest.TestCase):
         self.qemu = script(self.d / "qemu", 'echo "QEMU emulator version 99"\n')
 
     def env(self, **kw):
-        lines = {"TESTBENCH": self.d, "NT_KITS": self.d / "kits", "SETUP_DISKS": self.d / "setup", "QEMU": self.qemu, **kw}
+        lines = {"SHOJI_BENCH": self.d, "NT_KITS": self.d / "kits", "SETUP_DISKS": self.d / "setup", "QEMU": self.qemu, **kw}
         f = self.d / "t.env"
         f.write_text("".join('export %s="%s"\n' % (k, v) for k, v in lines.items() if v is not None))
         return f
 
     def run_check(self, *args, **extra):
-        env = {k: v for k, v in os.environ.items() if k not in ("TESTBENCH", "QEMU", "IRIS", "INSTALLED")}
+        env = {k: v for k, v in os.environ.items() if k not in ("SHOJI_BENCH", "QEMU", "IRIS", "INSTALLED")}
         r = subprocess.run([sys.executable, "-I", str(CHECK), *args], env={**env, **extra}, capture_output=True, text=True)
         return r.returncode, r.stdout + r.stderr
 
@@ -68,17 +68,17 @@ class Bench(unittest.TestCase):
         rc, out = self.run_check(str(self.env(QEMU=None)), QEMU=str(self.qemu))
         self.assertEqual(rc, 1, out)
 
-    def test_origami_variables_are_reported_but_not_required(self):
-        rc, out = self.run_check(str(self.env(LAUNCHER_RUNS=self.d / "runs", LAUNCHER=self.d / "o")))
+    def test_run_tool_variables_are_reported_but_not_required(self):
+        rc, out = self.run_check(str(self.env(SHOJI_RUNS_DIR=self.d / "runs", SHOJI_RUN_TOOL=self.d / "o")))
         self.assertEqual(rc, 0, out)
-        self.assertRegex(out, r"absent\s+LAUNCHER_RUNS")
-        self.assertRegex(out, r"absent\s+LAUNCHER\s")
+        self.assertRegex(out, r"absent\s+SHOJI_RUNS_DIR")
+        self.assertRegex(out, r"absent\s+SHOJI_RUN_TOOL\s")
 
     def test_a_family_name_is_found_under_the_bench(self):
         fam = self.d / "ip99"
         fam.mkdir()
         (fam / "ip99.env").write_text(self.env().read_text())
-        rc, out = self.run_check("ip99", TESTBENCH=str(self.d))
+        rc, out = self.run_check("ip99", SHOJI_BENCH=str(self.d))
         self.assertEqual(rc, 0, out)
         self.assertIn("ip99.env", out)
 

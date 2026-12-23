@@ -14,7 +14,7 @@
   scengen check IMAGE ELF_BE ELF_LE         run a lifted build (tools/recomp --no-dispatch --compile) against the scenarios, both byte orders
   scengen control IMAGE RECOMP_OUT WORK       build recomp's output unchanged and with one change per routine, and run both
 
-IMAGE is o2, indy, ip27 or ip35. Inputs are not in the repository: TESTBENCH names the test bench (the user's own images) and
+IMAGE is o2, indy, ip27 or ip35. Inputs are not in the repository: SHOJI_BENCH names the test bench (the user's own images) and
 CHIPS_DIR a checkout of `chips` (for `describe`).
 """
 import argparse
@@ -124,7 +124,7 @@ def cmd_control(a):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    ap.add_argument("--bench", default=os.environ.get("TESTBENCH"))
+    ap.add_argument("--bench", default=os.environ.get("SHOJI_BENCH"))
     ap.add_argument("--chips", default=os.environ.get("CHIPS_DIR"))
     ap.add_argument("-j", "--jobs", type=int, default=min(8, os.cpu_count() or 1))
     sub = ap.add_subparsers(dest="cmd", required=True)

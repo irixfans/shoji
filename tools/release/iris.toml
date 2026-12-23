@@ -1,0 +1,33 @@
+# The iris emulator build the Indy and Indigo2 need. Upstream iris lacks the little-endian Indy and the NT fixes, which sit on
+# two branches of one fork: indy-nt-fixes and indy-little-endian (open upstream as an earlier change and 981). build-iris merges
+# them at the pinned commits and builds the result in a container. Move a pin to take a newer branch tip.
+repo = "https://github.com/jamesbraid/iris"
+
+[[branch]]
+name = "indy-nt-fixes"
+sha = "7407a75d7387114364cb7e9fef440947a560bda6"
+[[branch]]
+name = "indy-little-endian"
+sha = "d882046ebc0218cd9224c266e5938bd8d632f844"
+
+# Both branches add text at the same places in three files. Each conflict is kept both ways, the first branch's text first, and
+# `join` goes between them (the test in ps2.rs shares its closing brace, so the first one needs it spelled out).
+[[resolve]]
+path = "CHANGELOG.md"
+join = ""
+[[resolve]]
+path = "iris-cpu/src/mips_exec_test.rs"
+join = ""
+[[resolve]]
+path = "src/dev/ps2.rs"
+join = "    }\n\n"
+
+[build]
+image = "docker.io/library/rust:1-trixie"
+toolchain = "nightly-2026-12-01"
+packages = ["pkg-config", "clang", "libclang-dev", "libasound2-dev", "libssl-dev", "libv4l-dev", "libxcb-render0-dev", "libxcb-shape0-dev",
+            "libxcb-xfixes0-dev", "libxkbcommon-dev", "libwayland-dev", "libgl-dev"]
+features = "lightning,jitv2,idle-pause"
+bins = ["iris", "mkvh"]
+# licence files of the merged tree that travel with the binaries
+notices = ["LICENSE", "LICENSE-libchdman-rs.txt", "LICENSE-rusty-backup-crates.txt"]

@@ -2,8 +2,7 @@
 """Check a test bench env file: source it, then verify that every path it exports exists and every binary runs.
 
 usage: tools/bench/check FAMILY-or-ENV...
-  FAMILY  ip22, ip27, ip30, ip32 or ip35: the file $TESTBENCH/FAMILY/FAMILY.env (TESTBENCH defaults to the
-          testbench directory under the durable root in ~/.config/launcher/durable-root)
+  FAMILY  ip22, ip27, ip30, ip32 or ip35: the file $SHOJI_BENCH/FAMILY/FAMILY.env (SHOJI_BENCH names the bench directory)
   ENV     the path of an env file
 Exit 0 when every variable the env sets is usable, 1 when something is missing, 2 on a bad argument.
 tools/bench/README.md says what each variable is.
@@ -14,9 +13,9 @@ import subprocess
 import sys
 
 # name -> (kind, optional). A variable an env leaves unset is not checked, except the ones every family needs.
-# Optional ones only matter to the Origami-based PROM captures, so their absence is reported and not failed.
+# Optional ones only matter to the PROM captures that need the run tool, so their absence is reported and not failed.
 VARS = {
-    "TESTBENCH": ("dir", False),
+    "SHOJI_BENCH": ("dir", False),
     "NT_KITS": ("kits", False),
     "SETUP_DISKS": ("dir", False),
     "QEMU": ("qemu", False),
@@ -33,37 +32,29 @@ VARS = {
     "IP30PROM_PAYLOAD": ("file", False),
     "IP35PROM_PAYLOAD": ("file", False),
     "IO6_PROM": ("file", False),
-    "LAUNCHER": ("origami", True),
-    "LAUNCHER_RUNS": ("dir", True),
+    "SHOJI_SCRATCH": ("dir", True),
+    "SHOJI_RUN_TOOL": ("run-tool", True),
+    "SHOJI_RUNS_DIR": ("dir", True),
     "QEMU_SRC": ("qemu-src", True),
 }
-REQUIRED = ["TESTBENCH", "NT_KITS", "SETUP_DISKS"]
+REQUIRED = ["SHOJI_BENCH", "NT_KITS", "SETUP_DISKS"]
 NT_CD = "ftp.zx.net.nz/Media/Microsoft/NTWKS40A.iso"
 EXPRESS = ("gr2hq2", "gr2ge7", "gr2t60", "gr2t72")
-
-
-def durable_testbench():
-    cfg = pathlib.Path(os.environ.get("XDG_CONFIG_HOME") or pathlib.Path.home() / ".config") / "origami" / "durable-root"
-    try:
-        return pathlib.Path(cfg.read_text().strip()) / "testbench"
-    except OSError:
-        return None
 
 
 def env_file(arg):
     p = pathlib.Path(arg)
     if p.is_file():
         return p
-    bench = os.environ.get("TESTBENCH")
-    bench = pathlib.Path(bench) if bench else durable_testbench()
-    if bench is None:
-        sys.exit("bench check: %s is no file, and TESTBENCH is unset with no durable root to look in" % arg)
-    return bench / arg / (arg + ".env")
+    bench = os.environ.get("SHOJI_BENCH")
+    if not bench:
+        sys.exit("bench check: %s is no file, and SHOJI_BENCH is unset" % arg)
+    return pathlib.Path(bench) / arg / (arg + ".env")
 
 
 def source(path):
     """The environment the env file exports. The variables it is meant to set are cleared first, so a value left over from another family shows up as missing."""
-    base = {k: v for k, v in os.environ.items() if k not in VARS or k in ("TESTBENCH", "LAUNCHER_RUNS")}
+    base = {k: v for k, v in os.environ.items() if k not in VARS or k in ("SHOJI_BENCH", "SHOJI_RUNS_DIR")}
     r = subprocess.run(["bash", "-c", 'set -e; . "$1" >/dev/null; env -0', "bash", str(path)], env=base, capture_output=True)
     if r.returncode:
         raise SystemExit("bench check: sourcing %s failed:\n%s" % (path, r.stderr.decode(errors="replace").strip()))
@@ -102,8 +93,8 @@ def check(kind, value):
         return ok, why
     if kind == "qemu-src":
         return binary(p / "build-fast" / "qemu-system-mips64", ["--version"])
-    if kind == "origami":
-        return (True, "") if os.access(p / "tools" / "origami", os.X_OK) else (False, "no tools/launcher in it")
+    if kind == "run-tool":
+        return (True, "") if p.is_file() and os.access(p, os.X_OK) else (False, "not an executable file")
     if kind == "kits":
         if not p.is_dir():
             return False, "no such directory"
@@ -115,7 +106,7 @@ def check(kind, value):
         return (False, "missing " + " ".join(gone)) if gone else (True, "")
     if kind == "chd":
         if not p.is_dir():
-            return False, "no such directory (a link to a directory the throwaway root expired? tools/bootcheck/fetch-irix-disk)"
+            return False, "no such directory (a link to a directory that has expired? tools/bootcheck/fetch-irix-disk)"
         return (True, "") if any(p.glob("*.chd")) else (False, "no .chd image in it (tools/bootcheck/fetch-irix-disk)")
     if kind == "dir":
         return (True, "") if p.is_dir() else (False, "no such directory")

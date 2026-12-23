@@ -1,5 +1,11 @@
 # recomp: SGI PROM routines to Rust
 
+The PROM rebuild is moving to a decompile-to-Rust pipeline built on general tools: Ghidra, the IRIX m2c fork, c2rust, a
+syn-based rewrite engine and a per-routine checker on Unicorn. The design is sgi-retools docs/designs/prom-recomp-pipeline.md.
+tools/recomp's instruction-level translator isn't used for new work or extended. It's kept only because the tech-preview
+little-endian PROMs come from it, and it's retired once the pipeline builds a passing image. shoji keeps the pipeline's
+PROM-specific parts: the rewrite rules, the runtime primitives, the generated crates and the image packer. Those live in [recomp/](../../recomp/README.md).
+
 `recomp.py` reads an SGI PROM image and the `chips` routine map for it, and writes each routine as Rust that builds for a
 big-endian and a little-endian CPU. It is a repeatable tool for whole images, not a per-routine process. Output goes to a
 generated directory; nothing here writes into the hand-written PROM crates, and no SGI bytes are committed.
@@ -14,7 +20,7 @@ reverse a word on a little-endian build.
 
 | Input | How |
 |---|---|
-| SGI images | `TESTBENCH`, the test bench directory (source a bench env file). `o2` is the unpacked 4.18 firmware segment, `indy` the 5.3 Rev B10 chip image, `ip27` and `ip35` the CPU PROM payloads |
+| SGI images | `SHOJI_BENCH`, the test bench directory (source a bench env file). `o2` is the unpacked 4.18 firmware segment, `indy` the 5.3 Rev B10 chip image, `ip27` and `ip35` the CPU PROM payloads |
 | Routine map | `CHIPS_DIR`, a checkout of `chips`: `software/firmware/<family>/generated/<image>.code.json` gives routine boundaries, names and confidences |
 
 Boundaries come from the map. A name with confidence 65 or more becomes the Rust function name (two routines claiming one
@@ -128,7 +134,7 @@ the caller never set, which SGI's run leaves as the stubs found them and the bui
 the instructions the O2 image rarely uses and runs them through the same harness, with a positive control for each check.
 
 ```
-python3 -m unittest test_recomp                              # no inputs needed; image tests skip without TESTBENCH and CHIPS_DIR
+python3 -m unittest test_recomp                              # no inputs needed; image tests skip without SHOJI_BENCH and CHIPS_DIR
 RECOMP_WORK=DIR uv run --with unicorn --with pyelftools python3 -m unittest test_correctness
 ```
 

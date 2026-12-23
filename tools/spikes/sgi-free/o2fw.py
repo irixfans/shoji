@@ -9,7 +9,7 @@ CHUNKS = ((0x81000000, 0x81048E70, 0), (0x81048E70, 0x81054100, 8), (0x81054100,
 
 
 def default_segment():
-    bench = os.environ["TESTBENCH"]  # the directory holding ip32/prom-unpack/segments (the unpacked stock 4.18 image)
+    bench = os.environ["SHOJI_BENCH"]  # the directory holding ip32/prom-unpack/segments (the unpacked stock 4.18 image)
     return os.path.join(bench, "ip32", "prom-unpack", "segments", "firmware.bin")
 
 

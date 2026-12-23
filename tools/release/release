@@ -1,33 +1,35 @@
 #!/usr/bin/env python3
-"""usage: release build --version V --out DIR [--work DIR] [--build-dir DIR] [--firmware-dir DIR] [--commit REV]
+"""usage: release build --version V --out DIR --sgimkiso FILE (--iris-dir DIR | --no-iris) [--work DIR] [--build-dir DIR] [--firmware-dir DIR] [--commit REV]
+       release docs [--check]    render the "what works" tables of the README and install guides from docs/release/claims.toml
        release scan PATH...      refuse a directory or archive that holds a Microsoft or SGI file
        release plan              list the assets a build makes
 
-Builds the preview release's assets from a shoji commit into DIR and writes SHA256SUMS beside them:
+Builds the preview release from a shoji commit into DIR and writes SHA256SUMS beside it:
 
-  shoji-V-oem-FAMILY.tar.gz    one OEM driver set per IP family: for each variant, `cd/` (laid over the user's NT CD root), `oem-disk/` (the
-                               driver disk: txtsetup.oem, tag file, HAL and drivers) and `manifest.toml`, made by tools/ntsetup/mkoem
-  shoji-V-chainload.tar.gz     the Origin and IP35 shims, layers and ready volume-header boot disks, with tools/vhdisk
-  shoji-V-indy-firmware.tar.gz the Indy's little-endian PROM parts and the packer that joins them with the user's own PROM image
-  shoji-V-source.tar.gz        git archive of the commit
+  shoji-V-FAMILY.tar.gz               one archive for each IP family (ip22, ip27, ip32, ip35): sgimkiso, the family's built HAL and drivers,
+                                      the firmware of each install route, the tools that join them with the user's own SGI images, a README
+                                      (the family's install guide), known-issues.md, what-works.md, LICENSE, NOTICES and its own SHA256SUMS
+  shoji-V-iris-linux-x86_64.tar.gz    the iris emulator the Indy needs, made by tools/release/build-iris (left out with --no-iris)
+  shoji-V-source.tar.gz               git archive of the commit
   SHA256SUMS
 
-HALs and drivers come from `tools/bootcheck/stage-build` (BUILD/hals, BUILD/drivers), firmware parts from tools/release/build-firmware;
---build-dir and --firmware-dir name the output of an earlier run. Every tree and archive is scanned first (denied.toml): one Microsoft or
-SGI file, by name, hash or what a binary says about its maker, and no asset is written. Nothing of Microsoft's or SGI's is ever an input.
+Inputs come from arguments: HALs and drivers from `tools/bootcheck/stage-build` (--build-dir: BUILD/hals, BUILD/drivers), firmware parts from
+tools/release/build-firmware (--firmware-dir), the Linux sgimkiso binary from tools/release/build-sgimkiso (--sgimkiso) and iris from
+tools/release/build-iris (--iris-dir). Without --build-dir and --firmware-dir the first two are made here, in the toolchain container.
+Every tree and archive is scanned first (denied.toml): one Microsoft or SGI file, by name, hash or what a binary says about its maker, and no
+asset is written. Nothing of Microsoft's or SGI's is ever an input.
 """
 import argparse
 import fnmatch
 import gzip
 import hashlib
-import importlib.machinery
-import importlib.util
 import io
 import os
 import pathlib
 import shutil
 import subprocess
 import sys
+import re
 import tarfile
 import tempfile
 import tomllib
@@ -55,14 +57,6 @@ def load_denied():
     d = tomllib.loads((HERE / "denied.toml").read_text())
     d["hashes"] = {h.lower(): why for h, why in d.get("hashes", {}).items()}
     return d
-
-
-def load_mkoem():
-    loader = importlib.machinery.SourceFileLoader("mkoem", str(REPO / "tools/ntsetup/mkoem"))
-    spec = importlib.util.spec_from_loader("mkoem", loader)
-    mod = importlib.util.module_from_spec(spec)
-    loader.exec_module(mod)
-    return mod
 
 
 # ---- the refusal
@@ -115,6 +109,9 @@ def scan_stream(fh, name, denied):
         h.update(buf)
     if h.hexdigest() in denied["hashes"]:
         bad.append(f"{name}: sha256 {h.hexdigest()[:12]} is {denied['hashes'][h.hexdigest()]}")
+    base = name.rsplit("/", 1)[-1]
+    ok = {f"{maker}: {a['signature']!r}" for a in denied.get("allow", []) if a["name"] == base for maker in denied["signatures"]}
+    found = {l for l in found if l.removesuffix(" (UTF-16)") not in ok}
     return bad + [f"{name}: a binary file that names its maker, {label}" for label in sorted(found)]
 
 
@@ -171,83 +168,83 @@ def notices(cfg, repo, out):
     put(out, "NOTICES/ACKNOWLEDGEMENTS.txt", b"This product includes software developed by Bill Paul.\n")
 
 
-def oem_set(repo, family, build_dir, out, mkoem):
-    """OUT/VARIANT/{cd,oem-disk,manifest.toml} for each variant of the family."""
-    readme = [f"{family['title']}: OEM driver set for Windows NT 4.0 for MIPS", ""]
-    for v in family["variant"]:
-        hal = pathlib.Path(build_dir) / "hals" / f"{v['hal']}.dll"
-        if not hal.is_file():
-            raise SystemExit(f"release: {hal} is missing; tools/bootcheck/stage-build makes it")
-        dest = pathlib.Path(out) / v["name"]
-        with tempfile.TemporaryDirectory() as t:
-            mkoem.build(repo / v["src"], t, {"hal": str(hal)}, cd=None, build_dir=build_dir)
-            shutil.copytree(pathlib.Path(t) / "cd", dest / "cd")
-            shutil.copytree(pathlib.Path(t) / "textmode", dest / "oem-disk")
-            shutil.copyfile(pathlib.Path(t) / "manifest.toml", dest / "manifest.toml")
-        listed = {f["dest"].upper() for f in tomllib.loads((dest / "manifest.toml").read_text()).get("file", [])}
-        held = {str(p.relative_to(dest / "cd")).upper() for p in (dest / "cd").rglob("*") if p.is_file()}
-        if held - listed:
-            raise Refused([f"{family['id']}/{v['name']}: {sorted(held - listed)} are in cd/ and not in its manifest"])
-        readme.append(f"{v['name']}: answer set {v['src']}, Setup checks {', '.join(family['checks'])}")
-    readme += ["", "Each variant: cd/ goes over the root of your own NT 4.0 MIPS CD, oem-disk/ is the driver disk (txtsetup.oem and the files it",
-               "names), manifest.toml lists every file with its SHA-256. Microsoft's files are never replaced; TXTSETUP.SIF is extended",
-               "from the manifest's [[driver]] tables.", ""]
-    put(out, "README.txt", "\n".join(readme).encode())
+def tracked(repo, pattern):
+    """The tracked files of REPO that PATTERN names: a file, a directory (everything below it) or a glob."""
+    out = git("ls-files", "-z", "--", pattern, cwd=repo).split("\0") if "*" not in pattern else \
+        [f for f in git("ls-files", "-z", cwd=repo).split("\0") if fnmatch.fnmatchcase(f, pattern)]
+    out = [f for f in out if f and not f.rsplit("/", 1)[-1].startswith("test_")]
+    if not out:
+        raise SystemExit(f"release: nothing tracked matches {pattern}")
+    return out
+
+
+def build_names(repo, family):
+    """The files sgimkiso asks for in --drivers for this family: every `build:NAME` of its answer set, `hal` as hals/ID.dll."""
+    text = (repo / family["answers"] / "manifest.toml").read_text()
+    return sorted(set(re.findall(r'"build:([^"]+)"', text)))
+
+
+def built_tree(repo, family, build_dir, out):
+    """OUT/built/{hals,drivers}: the files of BUILD_DIR that sgimkiso reads for the family, in the layout it expects."""
+    build_dir = pathlib.Path(build_dir)
+    for n in build_names(repo, family):
+        if n == "hal":
+            found, dest = build_dir / "hals" / f"{family['hal']}.dll", f"built/hals/{family['hal']}.dll"
+        else:
+            hits = [(sub, build_dir / sub / n) for sub in ("drivers", "hals", "tests") if (build_dir / sub / n).is_file()]
+            if not hits:
+                raise SystemExit(f"release: {build_dir}/drivers/{n} is missing; tools/bootcheck/stage-build makes it")
+            found, dest = hits[0][1], f"built/{hits[0][0]}/{n}"
+        if not found.is_file():
+            raise SystemExit(f"release: {found} is missing; tools/bootcheck/stage-build makes it")
+        put(out, dest, found.read_bytes())
+
+
+def firmware_parts(family, fw, out):
+    for part in family.get("part", []):
+        f = pathlib.Path(fw) / part["from"]
+        if not f.is_file():
+            raise SystemExit(f"release: {f} is missing; tools/release/build-firmware makes it")
+        put(out, part["to"], f.read_bytes())
+
+
+def family_tools(family, repo, out):
+    for pattern in family["tools"]["repo"]:
+        for rel in tracked(repo, pattern):
+            p = put(out, f"join/{rel}", (repo / rel).read_bytes())
+            if rel.endswith(".py"):
+                os.chmod(p, 0o755)
 
 
 def boot_disk(repo, fw, chain, out):
-    """OUT/boot-ID.img by tools/vhdisk from the shim, the layer and empty stock sectors; the shim and layer are copied beside it."""
+    """OUT/firmware/chain-loader/boot-ID.img by tools/vhdisk from the shim, the layer and empty stock sectors; the shim and layer sit beside it."""
     port, cid = chain["port"], chain["id"]
     src = pathlib.Path(fw) / "chain" / port
     shim, layer = src / "shim.elf", src / f"layer-{cid}.bin"
     for f in (shim, layer):
         if not f.is_file():
             raise SystemExit(f"release: {f} is missing; tools/release/build-firmware makes it")
-    out = pathlib.Path(out)
-    (out / port).mkdir(parents=True, exist_ok=True)
-    shutil.copyfile(shim, out / port / "shim.elf")
-    shutil.copyfile(layer, out / port / f"layer-{cid}.bin")
+    d = pathlib.Path(out) / "firmware/chain-loader"
+    d.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(shim, d / "shim.elf")
+    shutil.copyfile(layer, d / f"layer-{cid}.bin")
     with tempfile.TemporaryDirectory() as t:
         files = {"shim": shim, "nt": shim, "layer": layer}
         for n in chain["files"]:
             if n.startswith("stock"):
                 files[n] = put(t, n, bytes(STOCK_BYTES))
         args = [f"{n}={files[n]}" for n in chain["files"]]
-        subprocess.run([sys.executable, "-I", str(repo / "tools/vhdisk/vhdisk"), "build", str(out / f"boot-{cid}.img"), "--size", str(BOOT_DISK_BYTES), *args],
+        subprocess.run([sys.executable, "-I", str(repo / "tools/vhdisk/vhdisk"), "build", str(d / f"boot-{cid}.img"), "--size", str(BOOT_DISK_BYTES), *args],
                        check=True, capture_output=True)
 
 
-def chainload(cfg, repo, fw, out):
-    for c in cfg["chain"]:
+def chain_loader(cfg, family, repo, fw, out):
+    chains = [c for c in cfg.get("chain", []) if c["family"] == family["id"]]
+    for c in chains:
         boot_disk(repo, fw, c, out)
-    shutil.copyfile(repo / "tools/vhdisk/vhdisk", pathlib.Path(out) / "vhdisk")
-    os.chmod(pathlib.Path(out) / "vhdisk", 0o755)
-    put(out, "README.txt", (
-        "Chain loader for the PROM machines (Origin 200, Origin 2000, Origin 300, Origin 350, Tezro, Fuel, Onyx 350).\n\n"
-        "boot-ID.img is an SGI volume-header disk holding the shim, the layer and empty stock sectors. Attach it as the SCSI disk at id 2\n"
-        "and, at SGI's PROM menu (Enter Command Monitor), run: boot -f dksc(0,2,8)shim install, and after the reset boot -f dksc(0,2,8)shim commit\n"
-        "(`boot -f dksc(0,2,8)nt` does the same on the Origin 300). On a two-node Origin 2000 add 2 to both commands. `vhdisk` (Python 3)\n"
-        "builds or inspects such a disk from the .elf and .bin files here. The guide says more.\n").encode())
-
-
-def indy_firmware(cfg, repo, fw, out):
-    spec = cfg["indy-firmware"]
-    for p in spec["parts"]:
-        f = pathlib.Path(fw) / "indy" / p
-        if not f.is_file():
-            raise SystemExit(f"release: {f} is missing; tools/release/build-firmware makes it")
-        put(out, f"parts/{p}", f.read_bytes())
-    for t in spec["tools"]:
-        p = put(out, t, (repo / t).read_bytes())
-        if t.endswith(".py"):
-            os.chmod(p, 0o755)
-    put(out, "README.txt", (
-        "The Indy's little-endian PROM, as parts. The one-image flash holds SGI's PROM as well, so it is made from your own 512 KiB\n"
-        "IP24 5.3 Rev B10 image, which this archive does not hold:\n\n"
-        "  python3 -I tools/pack/ip22dual.py image YOUR_IMAGE parts/ip24prom-le.elf parts/layer-ip22.bin parts/ip24unpack.elf flash.bin\n"
-        "  python3 -I tools/pack/ip22dual.py check flash.bin YOUR_IMAGE parts/ip24prom-le.elf parts/layer-ip22.bin parts/ip24unpack.elf\n\n"
-        "Load flash.bin as the Indy's PROM in iris. parts/ip24nt.elf is the boot program the environment names when os_type is nt (OSLoader nt):\n"
-        "put it in the volume header of the disk SystemPartition names, as nt. Nothing here has run on a real Indy.\n").encode())
+    if chains:
+        p = put(out, "join/tools/vhdisk/vhdisk", (repo / "tools/vhdisk/vhdisk").read_bytes())
+        os.chmod(p, 0o755)
 
 
 def sgi_asm_files(root):
@@ -299,23 +296,142 @@ def write_sums(out, names):
     (pathlib.Path(out) / "SHA256SUMS").write_text("".join(lines))
 
 
-def asset_names(cfg, version):
-    oem = {f"shoji-{version}-oem-{m['id']}.tar.gz": m for m in cfg["family"]}
-    return oem, [f"shoji-{version}-{k}.tar.gz" for k in ("chainload", "indy-firmware", "source")]
+def claims_for(repo, family_id=None):
+    rows = tomllib.loads((repo / "docs/release/claims.toml").read_text())["claim"]
+    return [c for c in rows if family_id in (None, c["family"])]
 
 
-def stage_assets(cfg, repo, commit, version, build_dir, fw, stage, mkoem):
-    """{asset name: staged tree} for every asset of VERSION, built into STAGE from the build and firmware directories and the commit."""
-    oem, (chain, indy, source) = asset_names(cfg, version)
+def claims_table(claims):
+    """The markdown table of CLAIMS: one row each, with the check and where its run is recorded."""
+    lines = ["| Machine | What works | Route | Check | Result |", "|---|---|---|---|---|"]
+    for c in claims:
+        lines.append(f"| {c['machine']} | {c['what']} | {c['route']} | `{c['check']}` | {c['result']} |")
+    return "\n".join(lines)
+
+
+def what_works(cfg, repo, family):
+    """The what-works.md of an archive: the family's claims and where each check's run is written down."""
+    claims = claims_for(repo, family["id"])
+    text = [f"# What works: {family['machines']}", "",
+            "Every row is a claim the shoji project makes. The check is an automated boot test in the shoji source (`tools/bootcheck/checks/NAME.toml`);",
+            "the record is the document in the source archive that holds the run. All of it ran in an emulator. Nothing ran on real hardware.", "",
+            claims_table(claims), "", "Records:", ""]
+    text += [f"- `{c['check']}`: `{c['record']}`" for c in claims]
+    return "\n".join(text) + "\n"
+
+
+MARK = re.compile(r"(<!-- claims:(\w+) -->\n).*?(<!-- /claims -->)", re.S)
+
+
+def render_marked(text, repo):
+    """TEXT with each `claims:FAMILY` block replaced by that family's table (`claims:all` takes every family)."""
+    return MARK.sub(lambda m: m[1] + claims_table(claims_for(repo, None if m[2] == "all" else m[2])) + "\n" + m[3], text)
+
+
+def doc_files(cfg):
+    return ["README.md", *[f["guide"] for f in cfg["family"]]]
+
+
+def run_docs(a):
+    cfg, bad = load_config(), []
+    for rel in doc_files(cfg):
+        path = REPO / rel
+        old = path.read_text()
+        new = render_marked(old, REPO)
+        if new != old:
+            if a.check:
+                bad.append(rel)
+            else:
+                path.write_text(new)
+    if bad:
+        print(f"release: docs: {', '.join(bad)} are out of date; run tools/release/release docs", file=sys.stderr)
+        return 1
+    return 0
+
+
+def archive_readme(cfg, repo, family, version, tree):
+    """The README of a family archive: its install guide with the claims rendered and a list of what the archive holds."""
+    guide = render_marked((repo / family["guide"]).read_text(), repo)
+    lines = [f"# shoji {version}: {family['machines']}", "", "## What is in this archive", ""]
+    for n in sorted({p.name for p in pathlib.Path(tree).iterdir()} | {"SHA256SUMS"}):
+        if n == "README.md":
+            continue
+        if n not in cfg["contents"]:
+            raise Refused([f"{family['id']}: {n} is in the archive and has no line in release.toml [contents]"])
+        lines.append(f"- `{n}`: {cfg['contents'][n]}")
+    return "\n".join(lines) + "\n\n" + guide
+
+
+def family_tree(cfg, repo, family, commit, version, build_dir, fw, sgimkiso, out):
+    out = pathlib.Path(out)
+    built_tree(repo, family, build_dir, out)
+    firmware_parts(family, fw, out)
+    chain_loader(cfg, family, repo, fw, out)
+    family_tools(family, repo, out)
+    p = put(out, "bin/sgimkiso", pathlib.Path(sgimkiso).read_bytes())
+    os.chmod(p, 0o755)
+    put(out, "known-issues.md", (repo / "docs/release/known-issues.md").read_bytes())
+    put(out, "what-works.md", what_works(cfg, repo, family).encode())
+    notices(cfg, repo, out)
+    put(out, "SOURCE-COMMIT", (commit + "\n").encode())
+    put(out, "README.md", archive_readme(cfg, repo, family, version, out).encode())
+    check_links(out, family)
+    inner_sums(out)
+
+
+def check_links(root, family):
+    """Every relative link of the archive's markdown names a file the archive holds."""
+    bad = []
+    for md in pathlib.Path(root).glob("*.md"):
+        for target in re.findall(r"\]\(([^)#\s]+)(?:#[^)]*)?\)", md.read_text()):
+            if "://" not in target and not (pathlib.Path(root) / target).exists():
+                bad.append(f"{family['id']}: {md.name} links to {target}, which the archive does not hold")
+    if bad:
+        raise Refused(bad)
+
+
+def inner_sums(root):
+    root = pathlib.Path(root)
+    lines = []
+    for p in sorted(root.rglob("*")):
+        if p.is_file() and p.name != "SHA256SUMS":
+            lines.append(f"{hashlib.sha256(p.read_bytes()).hexdigest()}  {p.relative_to(root)}\n")
+    (root / "SHA256SUMS").write_text("".join(lines))
+
+
+def asset_names(cfg, version, iris=True):
+    fam = {f"shoji-{version}-{f['id']}.tar.gz": f for f in cfg["family"]}
+    rest = ([f"shoji-{version}-iris-linux-x86_64.tar.gz"] if iris else []) + [f"shoji-{version}-source.tar.gz"]
+    return fam, rest
+
+
+def iris_tree(iris_dir, out):
+    """OUT: the iris binaries and licence files of IRIS_DIR, which build-iris wrote."""
+    iris_dir = pathlib.Path(iris_dir)
+    if not (iris_dir / "IRIS-SOURCE").is_file():
+        raise SystemExit(f"release: {iris_dir}/IRIS-SOURCE is missing; tools/release/build-iris makes it")
+    for f in sorted(iris_dir.iterdir()):
+        if f.is_file():
+            p = put(out, f.name, f.read_bytes())
+            os.chmod(p, 0o755 if os.access(f, os.X_OK) else 0o644)
+    put(out, "README.txt", (
+        "The iris emulator the Indy needs: upstream iris plus the little-endian Indy and the Windows NT fixes, built from the commit\n"
+        "named in IRIS-SOURCE (the merge of two branches, with the repository, both branch commits and the build settings listed). Linux, x86-64.\n"
+        "`mkvh` makes the volume-header disks iris's PROM boots from. The Indy install guide says how to start the machine.\n").encode())
+
+
+def stage_assets(cfg, repo, commit, version, build_dir, fw, sgimkiso, iris_dir, stage):
+    """{asset name: staged tree} for every asset of VERSION, built into STAGE from the inputs and the commit."""
+    fam, rest = asset_names(cfg, version, iris=bool(iris_dir))
     trees = {}
-    for name in (*oem, chain, indy, source):
+    for name in (*fam, *rest):
         trees[name] = pathlib.Path(stage) / name
         trees[name].mkdir(parents=True)
-    for name, m in oem.items():
-        oem_set(repo, m, build_dir, trees[name], mkoem)
-    chainload(cfg, repo, fw, trees[chain])
-    indy_firmware(cfg, repo, fw, trees[indy])
-    source_tree(cfg, repo, commit, trees[source])
+    for name, f in fam.items():
+        family_tree(cfg, repo, f, commit, version, build_dir, fw, sgimkiso, trees[name])
+    if iris_dir:
+        iris_tree(iris_dir, trees[rest[0]])
+    source_tree(cfg, repo, commit, trees[rest[-1]])
     return trees
 
 
@@ -323,9 +439,6 @@ def package(cfg, repo, trees, source, commit, mtime, out, denied):
     """Scans every staged tree, then writes the archives and SHA256SUMS into OUT. A hit writes nothing."""
     problems = []
     for name, d in trees.items():
-        if name != source:
-            notices(cfg, repo, d)
-            put(d, "SOURCE-COMMIT", (commit + "\n").encode())
         problems += [f"{name}: {p}" for p in scan_tree(d, denied)]
     if problems:
         raise Refused(problems)
@@ -341,7 +454,9 @@ def package(cfg, repo, trees, source, commit, mtime, out, denied):
 
 
 def run_build(a):
-    cfg, denied, mkoem = load_config(), load_denied(), load_mkoem()
+    cfg, denied = load_config(), load_denied()
+    if bool(a.iris_dir) == a.no_iris:
+        raise SystemExit("release: name the iris build with --iris-dir DIR, or leave it out on purpose with --no-iris")
     if git("status", "--porcelain", "--untracked-files=no"):
         raise SystemExit("release: the work tree has uncommitted changes; a release is built from a commit")
     commit = git("rev-parse", a.commit or "HEAD")
@@ -360,8 +475,8 @@ def run_build(a):
         subprocess.run([str(HERE / "build-firmware"), str(work / "fwwork"), str(fw)], check=True)
     stage = work / "assets"
     shutil.rmtree(stage, ignore_errors=True)
-    trees = stage_assets(cfg, REPO, commit, a.version, build_dir, fw, stage, mkoem)
-    source = asset_names(cfg, a.version)[1][2]
+    trees = stage_assets(cfg, REPO, commit, a.version, build_dir, fw, a.sgimkiso, a.iris_dir, stage)
+    source = asset_names(cfg, a.version, iris=bool(a.iris_dir))[1][-1]
     asm = sgi_asm_files(trees[source])
     package(cfg, REPO, trees, source, commit, mtime, out, denied)
     print(f"release: {len(trees)} assets and SHA256SUMS in {out}, from {commit[:12]}")
@@ -376,10 +491,15 @@ def main(argv):
     b = sub.add_parser("build")
     b.add_argument("--version", required=True)
     b.add_argument("--out", required=True)
+    b.add_argument("--sgimkiso", required=True)
+    b.add_argument("--iris-dir")
+    b.add_argument("--no-iris", action="store_true")
     b.add_argument("--work")
     b.add_argument("--build-dir")
     b.add_argument("--firmware-dir")
     b.add_argument("--commit")
+    d = sub.add_parser("docs")
+    d.add_argument("--check", action="store_true")
     s = sub.add_parser("scan")
     s.add_argument("paths", nargs="+")
     p = sub.add_parser("plan")
@@ -388,9 +508,11 @@ def main(argv):
     try:
         if a.cmd == "build":
             return run_build(a)
+        if a.cmd == "docs":
+            return run_docs(a)
         if a.cmd == "plan":
-            oem, rest = asset_names(load_config(), a.version)
-            print("\n".join([*oem, *rest]))
+            fam, rest = asset_names(load_config(), a.version)
+            print("\n".join([*fam, *rest]))
             return 0
         denied, bad = load_denied(), []
         for x in map(pathlib.Path, a.paths):

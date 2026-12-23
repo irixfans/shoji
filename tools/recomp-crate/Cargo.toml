@@ -1,0 +1,16 @@
+[package]
+name = "recomp-crate"
+version = "0.0.0"
+edition = "2021"
+publish = false
+description = "Assembles translated PROM routines that pass their check into one no_std crate"
+
+[dependencies]
+object = { version = "0.37", default-features = false, features = ["read", "std"] }
+proc-macro2 = { version = "1", features = ["span-locations"] }
+quote = "1"
+serde_json = "1"
+sha2 = "0.10"
+syn = { version = "2", features = ["full", "visit", "visit-mut"] }
+
+[workspace]

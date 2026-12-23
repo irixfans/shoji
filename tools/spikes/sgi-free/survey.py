@@ -55,7 +55,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--chips", default=os.environ.get("CHIPS_DIR", ""))
     ap.add_argument("--indy-image", default="")
-    ap.add_argument("--bench", default=os.environ.get("TESTBENCH", ""))
+    ap.add_argument("--bench", default=os.environ.get("SHOJI_BENCH", ""))
     ap.add_argument("--json", default="")
     a = ap.parse_args()
     res = []

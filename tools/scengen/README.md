@@ -87,7 +87,7 @@ the middle of a neighbouring routine, which the run treats as leaving the routin
 
 ## Commands
 
-Run through uv; the script declares its dependencies (unicorn, pyelftools, rabbitizer). `TESTBENCH` names the test bench (the
+Run through uv; the script declares its dependencies (unicorn, pyelftools, rabbitizer). `SHOJI_BENCH` names the test bench (the
 images are read from it; the files are the user's own and never committed).
 
 ```
@@ -160,7 +160,7 @@ percent of the time (promdiff keeps its code apart from RAM).
 `python3 -m unittest test_scengen` (in the toolchain image, with unicorn): the decoder, the engine on hand-encoded routines (o32
 and n64: calls, indirect calls, device reads by order and by state, faults, the delay-slot state a stopped run leaves, the budget,
 what a callee is shown behind a pointer), a stand-in lifted build on the n64 core, coverage, selection, held-out separation,
-the index and its checks, the worker pool's handling of a dead worker, and comparison rules. With `TESTBENCH` set it also
+the index and its checks, the worker pool's handling of a dead worker, and comparison rules. With `SHOJI_BENCH` set it also
 regenerates a sample of each committed index. With `SCENGEN_WORK` and `SCENGEN_LIFT` (a lift output made with `--no-dispatch`)
 it builds one lifted routine and checks that a changed copy fails.
 

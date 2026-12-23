@@ -1,80 +1,151 @@
-# What a release holds. Each [[family]] is one IP family's OEM driver set asset, made from the family's one answer set (ipNN/family, the directory
-# `tools/ntsetup/mkoem build` reads) with the HAL it takes from `tools/bootcheck/stage-build`. A family is listed only when a Setup check of every
-# machine of it that has a bench passed on main (docs/release/features.md names it); the Octane family (ip30) has no such check yet.
+# What a release holds: one archive for each IP family. A family's archive carries sgimkiso, the family's built HAL and drivers (every
+# `build:NAME` its answer set asks for), the firmware of each install route and the tools that join our parts with the user's own SGI
+# images. Paths in `from` are relative to the firmware directory build-firmware fills; `to` is the path in the archive.
+
+# Directories of the archive, for the list in its README. The builder refuses an archive with an entry that has no line here.
+[contents]
+"README.md" = "this file"
+"known-issues.md" = "what is missing, limited or unreliable"
+"what-works.md" = "every claim in the README, with the automated check behind it"
+"LICENSE" = "the licence of everything we wrote"
+"NOTICES" = "licence texts of third-party code the binaries contain"
+"SOURCE-COMMIT" = "the commit of the shoji repository this archive was built from"
+"SHA256SUMS" = "SHA-256 of every file in this archive"
+"bin" = "sgimkiso, which turns your Microsoft NT 4.0 MIPS CD into this family's install CD (Linux, x86-64)"
+"built" = "our HAL and drivers, the directory `sgimkiso --drivers` reads"
+"firmware" = "firmware for each install route, one directory per route"
+"join" = "scripts, in the repository's own layout, that join our firmware parts with your own SGI PROM image and make boot disks"
 
 [[family]]
 id = "ip22"
-title = "SGI Indy and Indigo2 (IP22)"
-checks = ["indy-iso-setup", "indigo2-iso-setup"]
-[[family.variant]]
-name = "default"
-src = "ip22/family"
+title = "Indy"
+machines = "SGI Indy (IP24)"
 hal = "ip22"
+answers = "ip22/family"
+guide = "docs/release/install-ip22.md"
+[[family.part]]
+route = "rebuilt-prom"
+from = "indy/ip24prom-le.elf"
+to = "firmware/rebuilt-prom/ip24prom-le.elf"
+[[family.part]]
+route = "rebuilt-prom"
+from = "indy/layer-ip22.bin"
+to = "firmware/rebuilt-prom/layer-ip22.bin"
+[[family.part]]
+route = "rebuilt-prom"
+from = "indy/ip24unpack.elf"
+to = "firmware/rebuilt-prom/ip24unpack.elf"
+[[family.part]]
+route = "rebuilt-prom"
+from = "indy/ip24nt.elf"
+to = "firmware/rebuilt-prom/ip24nt.elf"
+[family.tools]
+repo = ["tools/pack/ip22dual.py", "tools/pack/ip22reloc.py", "tools/pack/layerslot.py", "tools/bootcheck/bootcheck", "ip22/prom/tools/mkflash.py",
+        "ip22/prom/functions.txt", "ip22/prom/early.txt", "ip22/prom/functions-reve.txt", "ip22/prom/early-reve.txt"]
 
 [[family]]
 id = "ip27"
-title = "SGI Origin 200 and Origin 2000 (IP27)"
-checks = ["origin200-iso-setup", "origin2000-iso-setup"]
-[[family.variant]]
-name = "default"
-src = "ip27/family"
+title = "Origin 200 and Origin 2000"
+machines = "SGI Origin 200 and Origin 2000 (IP27)"
 hal = "ip27"
+answers = "ip27/family"
+guide = "docs/release/install-ip27.md"
+[[family.part]]
+route = "devarc"
+from = "devarc/flash-ip27.bin"
+to = "firmware/devarc/flash-origin200.bin"
+[[family.part]]
+route = "devarc"
+from = "devarc/flash-ip27-origin2000.bin"
+to = "firmware/devarc/flash-origin2000.bin"
+[[family.part]]
+route = "rebuilt-prom"
+from = "prom/ip27/ip27prom-le.elf"
+to = "firmware/rebuilt-prom/ip27prom-le.elf"
+[family.tools]
+repo = ["tools/pack/freelink.py", "tools/pack/datamap.py", "tools/pack/overlay.py", "tools/pack/baseio.py", "tools/pack/layerslot.py",
+        "tools/pack/ip27le.py", "ip27/prom/*.txt", "ip27/prom/subsystems.tsv", "ip27/prom/src"]
 
 [[family]]
 id = "ip32"
-title = "SGI O2 (IP32)"
-checks = ["o2-iso-setup"]
-[[family.variant]]
-name = "default"
-src = "ip32/family"
+title = "O2"
+machines = "SGI O2 (IP32)"
 hal = "ip32"
+answers = "ip32/family"
+guide = "docs/release/install-ip32.md"
+[[family.part]]
+route = "devarc"
+from = "devarc/flash-o2.bin"
+to = "firmware/devarc/flash-o2.bin"
+[[family.part]]
+route = "rebuilt-prom"
+from = "o2/prom.bin"
+to = "firmware/rebuilt-prom/prom.bin"
+[family.tools]
+repo = []
 
 [[family]]
 id = "ip35"
-title = "SGI Origin 300, Fuel, Origin 350, Tezro and Onyx 350 (IP35)"
-checks = ["origin300-iso-setup", "fuel-iso-setup", "origin350-iso-setup", "tezro-iso-setup", "onyx350-iso-setup"]
-[[family.variant]]
-name = "default"
-src = "ip35/family"
+title = "Origin 300 family"
+machines = "SGI Origin 300, Fuel, Origin 350, Tezro and Onyx 350 (IP35)"
 hal = "ip35"
+answers = "ip35/family"
+guide = "docs/release/install-ip35.md"
+[[family.part]]
+route = "devarc"
+from = "devarc/flash-ip35.bin"
+to = "firmware/devarc/flash-origin300.bin"
+[[family.part]]
+route = "devarc"
+from = "devarc/flash-ip35-fuel.bin"
+to = "firmware/devarc/flash-fuel.bin"
+[[family.part]]
+route = "devarc"
+from = "devarc/flash-ip35-pic.bin"
+to = "firmware/devarc/flash-origin350-tezro-onyx350.bin"
+[[family.part]]
+route = "rebuilt-prom"
+from = "prom/ip35/ip35prom-le-free.elf"
+to = "firmware/rebuilt-prom/ip35prom-le-free.elf"
+[family.tools]
+repo = ["tools/pack/freelink.py", "tools/pack/datamap.py", "tools/pack/overlay.py", "tools/pack/baseio.py", "tools/pack/layerslot.py",
+        "tools/pack/ip35le.py", "tools/bootcheck/ip35flash", "ip35/prom/*.txt", "ip35/prom/subsystems.tsv", "ip35/prom/src"]
 
 # Chain loader boot disks: SGI's PROM boots `shim` from a volume header. Each disk is made by tools/vhdisk from the built shim,
 # the machine's layer and an empty file for the stock sector 0 (and sector 1 for a second node). The layer's Cargo features are what
 # tools/bootcheck/boot builds for the machine's prom-desktop check.
 [[chain]]
 id = "origin200"
+family = "ip27"
 port = "ip27"
 features = ""
 files = ["shim", "layer", "stock0"]
 [[chain]]
 id = "origin2000"
+family = "ip27"
 port = "ip27"
 features = ",origin2000"
 files = ["shim", "layer", "stock0", "stock1"]
 [[chain]]
 id = "origin300"
+family = "ip35"
 port = "ip35"
 features = ""
 files = ["shim", "nt", "layer", "stock0"]
 [[chain]]
 id = "fuel"
+family = "ip35"
 port = "ip35"
 features = ",fuel"
 files = ["shim", "nt", "layer", "stock0"]
 [[chain]]
 id = "origin350-tezro-onyx350"
+family = "ip35"
 port = "ip35"
 features = ",pic"
 files = ["shim", "nt", "layer", "stock0"]
 
-# The Indy's little-endian firmware: our parts only. The one-image flash holds SGI's PROM too, so the user makes it with ip22dual.py
-# from their own image. `tools` are copied from the repository to the same relative paths.
-[indy-firmware]
-parts = ["ip24prom-le.elf", "layer-ip22.bin", "ip24unpack.elf", "ip24nt.elf"]
-tools = ["tools/pack/ip22dual.py", "tools/pack/ip22reloc.py", "tools/pack/layerslot.py", "ip22/prom/tools/mkflash.py",
-         "ip22/prom/functions.txt", "ip22/prom/early.txt", "ip22/prom/functions-reve.txt", "ip22/prom/early-reve.txt"]
-
-# Third-party licence texts that travel with every asset: the binaries link code under these.
+# Third-party licence texts that travel with every archive: the binaries link code under these.
 [[notice]]
 name = "qlogic-isp12160-firmware.txt"
 copy = "crates/qlogic-isp/firmware/LICENSE"

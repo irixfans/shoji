@@ -1,0 +1,30 @@
+# LABEL<TAB>REGEX, one per row. Case-sensitive unless the regex starts with (?i).
+# No row names a host or a domain: those come from the private term list (see leakcheck).
+
+# addresses and hosts
+private IPv4 address	(?<![\w.])(?:10(?:\.\d{1,3}){3}|172\.(?:1[6-9]|2\d|3[01])(?:\.\d{1,3}){2}|192\.168(?:\.\d{1,3}){2})(?![\w.]*\d)
+internal host name	(?i)\b[a-z0-9][a-z0-9-]*\.(?:local|lan|internal|home\.arpa|corp|intranet)\b
+forge link	https?://(?!github\.com/|gitlab\.com/)[^/\s)>"'`]+/jamesb/
+forge name	(?i)\bforgejo\b
+repository of the author's account	(?<![\w./-])jamesb/[A-Za-z0-9_.-]+
+email address	(?i)\b[a-z0-9._+-]+@[a-z][a-z0-9-]*(?:\.[a-z][a-z0-9-]*)*\.[a-z]{2,}\b
+
+# absolute paths on a lab host
+host path	(?<![\w.~-])/(?:scratch|storage|nfs|srv|Users)/
+home directory	(?<![\w.~-])/home/[a-z_][\w-]*
+runtime directory	(?<![\w.~-])/run/user\b
+agent scratch path	(?<![\w.~-])/tmp/claude
+
+# private tools, services and queues
+private run tool	tools/origami\b|\$\{?ORIGAMI\b|\bORIGAMI(?:_[A-Z]+)?=|origami-dist|origami-tests|\bOrigami (?:#|PR |pull request )\d
+private run tool variable	\bORIGAMI(?:_[A-Z]+)?\b(?![ -]?[a-z])
+proof bench	(?i)proof[ -]?bench
+secret store reference or gateway	(?i)subrouter|\bop://(?!Vault/item/field\b)\S+
+batch queue	(?i)(?:--qos[= ]|--partition[= ])(?![$*"'])\w+|\b(?:srun|sbatch)\b[^\n]*? -p (?![$"'])\w+|\bQOS `\w+`|\bSlurm\b[^\n]{0,30}\bpartition `\w+`
+forge branch prefix	(?<![\w/-])fj/[\w./-]+
+
+# internal process words
+agent or model name	(?i)\bsub-?agents?\b|\bchatgpt\b
+session reference	(?i)\b(?:another|other|earlier|previous|prior|that|this) (?:agent |claude )?session(?:'s)?\b(?! (?:manager|key|layer|id|cookie))
+internal role or branch	(?i)\bcoordinator\b|\blane/[\w./-]+
+planning vocabulary	(?i)\bowner rulings?\b|\bworkstream [A-Z0-9]\b

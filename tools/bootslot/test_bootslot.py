@@ -14,7 +14,9 @@ printf '%s\\n' "$@" >"$SBATCH_LOG"
 cat >"$SBATCH_LOG.script"
 echo "${JOB_ID-4242}"
 """
-OPTIONS = ["--quiet", "-p", "cpu", "-w", subprocess.check_output(["hostname", "-s"], text=True).strip(), "--qos=$QUEUE"]
+QOS = "example-fair"
+HOST = subprocess.check_output(["hostname", "-s"], text=True).strip()
+OPTIONS = ["--quiet", "-w", HOST]
 
 
 def write(path, text):
@@ -112,15 +114,15 @@ class BootslotSlurmTest(unittest.TestCase):
 
     def test_guest_ram_rounds_up_to_whole_gigabytes(self):
         self.run_bootslot(self.boot, "origin200-desktop", SIZE="1 128")
-        self.assertEqual(self.srun_argv()[6:10], ["-c", "3", "--mem=5G", "-t"])
+        self.assertEqual(self.srun_argv()[3:7], ["-c", "3", "--mem=5G", "-t"])
         self.run_bootslot(self.boot, "origin200-desktop", SIZE="2 1025")
-        self.assertEqual(self.srun_argv()[6:10], ["-c", "4", "--mem=6G", "-t"])
+        self.assertEqual(self.srun_argv()[3:7], ["-c", "4", "--mem=6G", "-t"])
 
     def test_a_boot_that_cannot_be_sized_still_runs_with_the_default_size(self):
         for size, rc in (("", "2"), ("not a size", "0")):
             r = self.run_bootslot(self.boot, "origin200-audio", SIZE=size, SIZE_RC=rc)
             self.assertEqual((r.returncode, r.stdout), (0, "ran origin200-audio\n"))
-            self.assertEqual(self.srun_argv()[6:10], ["-c", "8", "--mem=16G", "-t"])
+            self.assertEqual(self.srun_argv()[3:7], ["-c", "8", "--mem=16G", "-t"])
 
     def test_a_landing_build_gets_a_big_job(self):
         build = os.path.join(self.d, "tools", "build")
@@ -132,11 +134,21 @@ class BootslotSlurmTest(unittest.TestCase):
     def test_script_runners_are_named_after_the_script(self):
         write(os.path.join(self.d, "devarc", "build.sh"), "#!/bin/sh\n")
         self.run_bootslot("sh", os.path.join(self.d, "devarc", "build.sh"), "o2prom")
-        self.assertEqual(self.srun_argv()[12], "build.sh")
+        self.assertEqual(self.srun_argv()[9], "build.sh")
 
     def test_the_size_and_time_can_be_set(self):
         self.run_bootslot(self.boot, "x", BOOTSLOT_CPUS="12", BOOTSLOT_MEM="30G", BOOTSLOT_TIME="01:30:00")
-        self.assertEqual(self.srun_argv()[6:12], ["-c", "12", "--mem=30G", "-t", "01:30:00", "-J"])
+        self.assertEqual(self.srun_argv()[3:9], ["-c", "12", "--mem=30G", "-t", "01:30:00", "-J"])
+
+    def test_the_partition_and_qos_are_passed_only_when_named(self):
+        self.run_bootslot("true", BOOTSLOT_PARTITION="example-batch1", BOOTSLOT_QOS=QOS)
+        self.assertEqual(self.srun_argv()[:6], ["--quiet", "-p", "batch1", "--qos=" + QOS, "-w", HOST])
+        self.detach("true", BOOTSLOT_PARTITION="example-batch1", BOOTSLOT_QOS=QOS)
+        self.assertEqual(self.sbatch_argv()[:5], ["--parsable", "-p", "batch1", "--qos=" + QOS, "-w"])
+        self.run_bootslot("true", BOOTSLOT_PARTITION="example-batch1")
+        self.assertEqual(self.srun_argv()[:4], ["--quiet", "-p", "batch1", "-w"])
+        self.run_bootslot("true")
+        self.assertEqual(self.srun_argv()[:2], ["--quiet", "-w"])
 
     def test_inside_a_job_the_command_runs_directly(self):
         r = self.run_bootslot("sh", "-c", "echo $SLURM_JOB_ID", SLURM_JOB_ID="77")
@@ -228,6 +240,12 @@ class BootslotSlurmTest(unittest.TestCase):
         self.assertEqual((r.returncode, r.stdout), (0, "local\n"))
         self.assertFalse(os.path.exists(self.log))
         self.assertTrue(os.path.isdir(os.path.join(self.d, "slots", "queue")))
+
+    def test_the_slot_directory_must_be_named_when_there_is_no_runtime_directory(self):
+        env = {k: v for k, v in self.env.items() if k not in ("BOOTSLOT_DIR", "XDG_RUNTIME_DIR")}
+        r = subprocess.run([BOOTSLOT, "echo", "x"], env=dict(env, BOOTSLOT_LOCAL="1"), capture_output=True, text=True)
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("set BOOTSLOT_DIR", r.stderr)
 
     def test_without_srun_the_flock_slots_admit_the_command(self):
         farm = os.path.join(self.d, "farm")

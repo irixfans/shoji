@@ -38,7 +38,7 @@ SIF_DEST = "MIPS/TXTSETUP.SIF"
 CLASSES = {"keyboard", "serial", "net", "display", "scsi", "audio"}
 ROUTES = {"text", "unattended"}
 # the fields a text-mode class needs on top of the common ones
-TEXT_FIELDS = {"keyboard": ("identifier", "pointer_identifier", "pointer_key", "description", "pointer_description"), "display": ("identifier", "description")}
+TEXT_FIELDS = {"keyboard": ("identifier", "pointer_identifier", "pointer_key", "description", "pointer_description"), "display": ("identifier", "description"), "net": ("inf", "cdinf")}
 # a `stock` driver maps our identifiers onto a Microsoft driver's own entries, so it carries none of these
 STOCK_FORBIDDEN = ("sys", "dll", "files", "type", "start", "group", "description", "pointer_description", "match")
 _spec = importlib.util.spec_from_file_location("sifedit", pathlib.Path(__file__).resolve().parent / "sifedit.py")
@@ -152,6 +152,8 @@ def expand(d):
             dests = (["MIPS"] if "text" in routes else []) + ([f"{OEM}$$/{where}"] if "unattended" in routes else [])
             for i, base in enumerate(dests):
                 put(f"{base}/{file}", d[key], final if i == 0 else None)
+    if "text" in routes and d.get("cdinf"):
+        put(f"MIPS/{d['inf'].upper()}", d["cdinf"], f"D:/WINNT/system32/{d['inf']}")
     if "unattended" in routes:
         for f in d.get("files", []):
             put(f"{OEM}{up}/{re.split('[/:]', f)[-1].upper()}", f)
@@ -191,6 +193,12 @@ def lint_driver(d, drivers_dir):
     for k in TEXT_FIELDS.get(d.get("class"), ()) if "text" in routes else ():
         if not d.get(k):
             bad.append(f"driver {n}: a text-mode {d['class']} driver needs {k}")
+    if d.get("cdinf"):
+        if not re.fullmatch(r"oemnad[a-z0-9]{2}\.inf", d.get("inf", "")):
+            bad.append(f"driver {n}: inf is the adapter script's name on the CD, oemnadXX.inf")
+        path = drivers_dir / d["cdinf"][4:] if d["cdinf"].startswith("drv:") else None
+        if path is None or not path.is_file():
+            bad.append(f"driver {n}: {d['cdinf']} is not a file under drivers/")
     if d.get("match", "substring") not in ("substring", "exact"):
         bad.append(f"driver {n}: match is substring or exact")
     for k in ("sys", "dll"):
@@ -483,6 +491,8 @@ def build(src, out, builds, cd=None, build_dir=None, drivers_dir=DRIVERS, bench=
             origin = (drivers_dir / s[4:]) if s.startswith("drv:") else src / s
         if not origin.is_file():
             raise SystemExit(f"mkoem: {origin} is missing")
+        if f["dest"].startswith("MIPS/OEMNAD") and f["dest"].endswith(".INF"):
+            origin = cd_media(origin, out / "oemnad.tmp")
         places = [out / "cd" / f["dest"]]
         if f["dest"].startswith(TEXTMODE):
             places.append(out / "textmode" / f["dest"][len(TEXTMODE):])
@@ -495,7 +505,23 @@ def build(src, out, builds, cd=None, build_dir=None, drivers_dir=DRIVERS, bench=
                      + (f"installed = {json.dumps(f['installed'])}\n" if f.get("installed") else ""))
     (out / "cmdlines.bench.txt").unlink(missing_ok=True)
     (out / "oem.tag").unlink(missing_ok=True)
+    (out / "oemnad.tmp").unlink(missing_ok=True)
     (out / "manifest.toml").write_text("".join(lines))
+
+
+def cd_media(src, tmp):
+    """An adapter script as the CD carries it: its one source disk is the Windows NT CD itself (`cdrom_w.40`, as Microsoft's own OEMNAD scripts have it), not the driver disk its Have Disk form names."""
+    lines, inside, done = [], False, False
+    for l in src.read_bytes().splitlines(keepends=True):
+        t = l.decode("latin-1").strip()
+        if t.startswith("["):
+            inside = t.lower() == "[source media descriptions]"
+        elif inside and not done and t and not t.startswith(";"):
+            l = b'    1 = "Windows NT Workstation CD-ROM" , TAGFILE = cdrom_w.40' + (b"\r\n" if l.endswith(b"\r\n") else b"\n")
+            done = True
+        lines.append(l)
+    tmp.write_bytes(b"".join(lines))
+    return tmp
 
 
 def iso_index(iso):

@@ -3,18 +3,18 @@
 # requires-python = ">=3.11"
 # dependencies = []
 # ///
-"""Capture one PROM scenario on QEMU's o2, octane, origin200 or origin300 through Launcher's `run prom`, or on iris's Indy.
+"""Capture one PROM scenario on QEMU's o2, octane, origin200 or origin300 through the run tool's `run prom`, or on iris's Indy.
 
-    scenario.py --origami DIR --qemu DIR --firmware FILE --out DIR
+    scenario.py --run-tool PATH --qemu DIR --firmware FILE --out DIR
                 [--machine o2|octane|origin200|origin300] [--limit N] [--assets DIR]
                 [--stop-text TEXT | --stop-ic N] [--ram] [--tb] [--screendump NAME]
     scenario.py --iris BIN --machine indy|indigo2 --firmware PROM.bin --out DIR --stop-text TEXT
                 [--limit N] [--ram] [--tb] [--cpu r4400|r5000] [--iris-src DIR] [--disk FILE]
 
-The QEMU machines need Launcher's `run prom` and its pc-trace plugin (tools/plugins/pc-trace.c in the Launcher checkout), which nothing
+The QEMU machines need the run tool's `run prom` and its pc-trace plugin, which nothing
 here replaces, so no landing step runs them. Runs the flash image FILE with the plugin's dev mode, waits for the
 plugin's end record, quits QEMU over QMP, and writes into --out: the raw
-trace (trace.jsonl), the four state files, and meta.json with the Launcher and
+trace (trace.jsonl), the four state files, and meta.json with the run tool's and
 QEMU revisions, the command and the hashes. The raw trace is disposable and
 belongs in local scratch, never on shared storage.
 
@@ -84,7 +84,7 @@ MACHINES = {
                        spec=["dev stop ic 90000000000"]),
 }
 # The Origin 300 launch takes only its catalogue PROM path, whose hash it checks. A run of another image names
-# it in LAUNCHER_PROM_HYBRID, which a private Launcher change reads after that check (see the prom notebook).
+# it in LAUNCHER_PROM_HYBRID, which a private change to the run tool reads after that check (see the prom notebook).
 POLL_SECONDS = 5
 
 
@@ -136,10 +136,10 @@ def cut_after_text(raw: pathlib.Path, out: pathlib.Path, pa: int, text: bytes):
     return None
 
 
-def steady_start(origami: str, run: str, run_dir: pathlib.Path) -> str:
+def steady_start(tool: str, run: str, run_dir: pathlib.Path) -> str:
     """Attach steady.gdb to a run started --paused, then let it go. Returns an error text, or "" when it ran."""
     shutil.copyfile(pathlib.Path(__file__).with_name("steady.gdb"), run_dir / "steady.gdb")
-    for argv in ([origami, "qemu-gdb", run, "-ex", "source /run-output/steady.gdb"], [origami, "qmp", run, "cont"]):
+    for argv in ([tool, "qemu-gdb", run, "-ex", "source /run-output/steady.gdb"], [tool, "qmp", run, "cont"]):
         r = subprocess.run(argv, capture_output=True, text=True)
         if r.returncode:
             return f"{argv[1]} failed: {r.stdout}{r.stderr}"
@@ -152,10 +152,10 @@ def env_path(name: str) -> pathlib.Path | None:
 
 
 def runs_root() -> pathlib.Path:
-    """Where Launcher keeps its runs; `run prom` prints only the run's name."""
-    root = os.environ.get("LAUNCHER_RUNS")
+    """Where the run tool keeps its runs; `run prom` prints only the run's name."""
+    root = os.environ.get("SHOJI_RUNS_DIR")
     if not root:
-        sys.exit("scenario: ORIGAMI_RUNS is not set: name the directory Launcher keeps its runs in")
+        sys.exit("scenario: SHOJI_RUNS_DIR is not set: name the directory the run tool keeps its runs in")
     return pathlib.Path(root)
 
 
@@ -261,8 +261,8 @@ def run_iris(a, mc) -> int:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    ap.add_argument("--origami", type=pathlib.Path, default=env_path("LAUNCHER"),
-                    help="an Launcher checkout with tools/launcher and the dev plugin (QEMU machines; default $LAUNCHER)")
+    ap.add_argument("--run-tool", type=pathlib.Path, default=env_path("SHOJI_RUN_TOOL"),
+                    help="the run tool's executable, with the dev plugin (QEMU machines; default $SHOJI_RUN_TOOL)")
     ap.add_argument("--qemu", type=pathlib.Path, default=env_path("QEMU_SRC"),
                     help="a built QEMU tree (QEMU machines; default $QEMU_SRC)")
     ap.add_argument("--iris", type=pathlib.Path, help="the iris binary, a ci_clock build with the bus trace (indy)")
@@ -292,12 +292,12 @@ def main() -> int:
     ap.add_argument("--le", action="store_true",
                     help="o2: run the CPU little-endian (big-endian=off) and decode the trace as one")
     ap.add_argument("--assets", type=pathlib.Path,
-                    default=env_path("LAUNCHER_ASSETS"),
-                    help="origin300: the user's assets directory (default $LAUNCHER_ASSETS)")
+                    default=env_path("SHOJI_RUN_ASSETS"),
+                    help="origin300: the user's assets directory (default $SHOJI_RUN_ASSETS)")
     ap.add_argument("--set", action="append", default=[], metavar="NAME=VALUE",
                     help="a further launcher setting, such as password-clear-input=0")
     ap.add_argument("--build-image-id", metavar="sha256:ID",
-                    help="run in this existing Launcher build image, so the launch does not wait behind image builds")
+                    help="run in this existing build image of the run tool, so the launch does not wait behind image builds")
     a = ap.parse_args()
     if bool(a.stop_text) == bool(a.stop_ic):
         ap.error("give one of --stop-text and --stop-ic")
@@ -309,8 +309,8 @@ def main() -> int:
         if not a.iris or not a.stop_text:
             ap.error("%s runs on iris: give --iris and --stop-text" % a.machine)
         return run_iris(a, mc)
-    if not a.origami or not a.qemu:
-        ap.error("%s runs on QEMU: give --origami and --qemu (or set ORIGAMI and QEMU_SRC)" % a.machine)
+    if not a.run_tool or not a.qemu:
+        ap.error("%s runs on QEMU: give --run-tool and --qemu (or set SHOJI_RUN_TOOL and QEMU_SRC)" % a.machine)
     runs = runs_root()
 
     spec = ["dev", f"dev limit {a.limit}"]
@@ -329,11 +329,11 @@ def main() -> int:
     spec_path = a.out / "spec.txt"
     spec_path.write_text("\n".join(spec) + "\n")
 
-    # Launcher wants the firmware under <assets-root>/assets/firmware.
+    # The run tool wants the firmware under <assets-root>/assets/firmware.
     root = a.out / "assets-root"
     if "payload" in mc:
         if not a.assets:
-            ap.error("%s needs --assets (or LAUNCHER_ASSETS)" % a.machine)
+            ap.error("%s needs --assets (or SHOJI_RUN_ASSETS)" % a.machine)
         root = a.assets.parent
         os.environ["LAUNCHER_PROM_HYBRID"] = str(a.firmware.resolve())
         fw_args = []
@@ -346,7 +346,7 @@ def main() -> int:
                 ap.error("%s needs --io-prom" % a.machine)
             shutil.copyfile(a.io_prom, root / "assets" / "firmware" / "io6prom.img")
 
-    cmd = [str(a.origami / "tools" / "origami"), "run", "prom", "--machine", a.machine,
+    cmd = [str(a.run_tool), "run", "prom", "--machine", a.machine,
            "--src", str(a.qemu), "--no-build", "--assets-root", str(root), *fw_args, "--emu-id", "42",
            "--icount", "3", "--rtc", a.rtc, "--pc-trace", str(spec_path), "--background"]
     if a.steady:
@@ -369,8 +369,8 @@ def main() -> int:
     run_dir = runs / run
     trace = run_dir / "pc-trace.txt.dev.jsonl"
     print("run", run, flush=True)
-    origami = str(a.origami / "tools" / "origami")
-    if a.steady and (err := steady_start(origami, run, run_dir)):
+    tool = str(a.run_tool)
+    if a.steady and (err := steady_start(tool, run, run_dir)):
         print("steady:", err, file=sys.stderr)
         return 1
 
@@ -388,7 +388,7 @@ def main() -> int:
             break
         time.sleep(POLL_SECONDS)
     if a.screendump:
-        shot = subprocess.run([str(a.origami / "tools" / "origami"), "screendump", run,
+        shot = subprocess.run([str(a.run_tool), "screendump", run,
                                "--no-wake", a.screendump], capture_output=True, text=True)
         shot_file = run_dir / a.screendump
         if shot.returncode or not shot_file.exists():
@@ -396,10 +396,10 @@ def main() -> int:
         else:
             shutil.copyfile(shot_file, a.out / a.screendump)
     if a.steady:
-        subprocess.run([origami, "qemu-gdb", run, "--stop"], capture_output=True)
-    subprocess.run([origami, "qmp", run, "quit"], capture_output=True)
+        subprocess.run([tool, "qemu-gdb", run, "--stop"], capture_output=True)
+    subprocess.run([tool, "qmp", run, "quit"], capture_output=True)
     for _ in range(120):
-        st = subprocess.run([str(a.origami / "tools" / "origami"), "status", run],
+        st = subprocess.run([str(a.run_tool), "status", run],
                             capture_output=True, text=True).stdout
         if "\trunning\t" not in st:
             break
@@ -421,7 +421,7 @@ def main() -> int:
         "schema": "shoji-scenario/1",
         "command": cmd,
         "spec": spec,
-        "origami_rev": git_rev(a.origami),
+        "origami_rev": git_rev(a.run_tool.resolve().parent),
         "qemu_rev": git_rev(a.qemu),
         "firmware_sha256": sha256(a.firmware),
         **link_map_meta(a),

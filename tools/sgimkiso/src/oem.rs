@@ -122,6 +122,11 @@ pub fn expand(d: &Table) -> Vec<Entry> {
             out.push(Entry { dest: format!("{base}/{file}"), source: src.to_string(), installed: if i == 0 { vec![fin.clone()] } else { vec![] } });
         }
     }
+    if routes.contains(&"text") {
+        if let (Some(inf), Some(src)) = (s(d, "inf"), s(d, "cdinf")) {
+            out.push(Entry { dest: format!("MIPS/{}", inf.to_uppercase()), source: src.to_string(), installed: vec![format!("D:/WINNT/system32/{inf}")] });
+        }
+    }
     {
         for f in d.get("files").and_then(|v| v.as_array()).into_iter().flatten().filter_map(|v| v.as_str()) {
             out.push(Entry { dest: format!("{OEM}{up}/{}", f.rsplit(['/', ':']).next().unwrap().to_uppercase()), source: f.to_string(), installed: vec![] });
@@ -231,7 +236,16 @@ fn lint_driver(d: &Table) -> Vec<String> {
         match s(d, "class") {
             Some("keyboard") => bad.extend(["identifier", "pointer_identifier", "pointer_key", "description", "pointer_description"].iter().filter(|k| s(d, k).is_none_or(str::is_empty)).map(|k| format!("driver {n}: a text-mode keyboard driver needs {k}"))),
             Some("display") => bad.extend(["identifier", "description"].iter().filter(|k| s(d, k).is_none_or(str::is_empty)).map(|k| format!("driver {n}: a text-mode display driver needs {k}"))),
-            c => bad.push(format!("driver {n}: class {c:?} has no text-mode entry here (only keyboard, display)")),
+            Some("net") => {
+                bad.extend(["inf", "cdinf"].iter().filter(|k| s(d, k).is_none_or(str::is_empty)).map(|k| format!("driver {n}: a text-mode net driver needs {k}")));
+                if s(d, "inf").is_some_and(|i| !(i.len() == 12 && i.starts_with("oemnad") && i.ends_with(".inf"))) {
+                    bad.push(format!("driver {n}: inf is the adapter script's name on the CD, oemnadXX.inf"));
+                }
+                if s(d, "cdinf").is_some_and(|i| !i.starts_with("drv:")) {
+                    bad.push(format!("driver {n}: cdinf is a file under drivers/, so drv:PATH"));
+                }
+            }
+            c => bad.push(format!("driver {n}: class {c:?} has no text-mode entry here (only keyboard, display, net)")),
         }
     }
     for k in ["sys", "dll"] {
@@ -389,6 +403,34 @@ fn without_line(data: &[u8], word: &str) -> Vec<u8> {
     data.split_inclusive(|&b| b == b'\n').filter(|l| !String::from_utf8_lossy(l).to_uppercase().contains(&word)).flatten().copied().collect()
 }
 
+/// An adapter script as the CD carries it: its one source disk is the Windows NT CD itself, which Setup finds by `cdrom_w.40` as it does Microsoft's own
+/// OEMNAD scripts, instead of asking for the driver disk its Have Disk form names.
+fn cd_media(data: &[u8]) -> Vec<u8> {
+    let mut out = vec![];
+    let mut inside = false;
+    let mut done = false;
+    for l in data.split_inclusive(|&b| b == b'\n') {
+        let t = String::from_utf8_lossy(l);
+        let t = t.trim();
+        if t.starts_with('[') {
+            inside = t.eq_ignore_ascii_case("[Source Media Descriptions]");
+        } else if inside && !done && !t.is_empty() && !t.starts_with(';') {
+            let eol: &[u8] = if l.ends_with(b"\r\n") { b"\r\n" } else { b"\n" };
+            out.extend_from_slice(b"    1 = \"Windows NT Workstation CD-ROM\" , TAGFILE = cdrom_w.40");
+            out.extend_from_slice(eol);
+            done = true;
+            continue;
+        }
+        out.extend_from_slice(l);
+    }
+    out
+}
+
+/// An adapter script whose default bus is the one the family's machines have the chip on: the attended CD has no answer to set it.
+fn on_bus(data: &[u8], bus: i64) -> Vec<u8> {
+    sif::unlatin1(&sif::latin1(data).split_inclusive('\n').map(|l| if l.starts_with("BusNumberDefault") { l.replace('0', &bus.to_string()) } else { l.to_string() }).collect::<String>())
+}
+
 /// Assembles the tree: lints, then reads every source and hashes it.
 pub fn build(o: &Options, cd: &Cd) -> Result<Tree, String> {
     let manifest = manifest(o.set)?;
@@ -470,6 +512,11 @@ pub fn build(o: &Options, cd: &Cd) -> Result<Tree, String> {
             o.set.get(src).ok_or(format!("{src} is missing"))?.clone()
         };
         let data = if o.interactive && e.dest == format!("{OEM}CMDLINES.TXT") { without_line(&data, "AUTOLOGN.INF") } else { data };
+        // NT keeps a service's DefaultSettings over the answer file's [Display]; only a blank disk, which has no answer file, needs them
+        let data = if !o.interactive && e.dest == format!("{TEXTMODE}TXTSETUP.OEM") { without_line(&data, "DefaultSettings.") } else { data };
+        let data = if e.dest.starts_with("MIPS/OEMNAD") && e.dest.ends_with(".INF") { cd_media(&data) } else { data };
+        let bus = drivers.iter().find(|d| s(d, "inf").is_some_and(|i| e.dest.eq_ignore_ascii_case(&format!("MIPS/{i}")))).and_then(|d| d.get("bus")?.as_integer());
+        let data = if let Some(bus) = bus { on_bus(&data, bus) } else { data };
         let sha = sha256(&data);
         let inst = if e.installed.is_empty() { String::new() } else { format!("installed = {}\n", Value::Array(e.installed.iter().map(|x| Value::String(x.clone())).collect())) };
         lines.push(format!("\n[[file]]\ndest = \"{}\"\nsource = \"{}\"\nsha256 = \"{sha}\"\n{inst}", e.dest, e.source));

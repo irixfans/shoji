@@ -373,7 +373,7 @@ class Wire(unittest.TestCase):
 
     def test_anthropic(self):
         script = {"replies": [(200, {}, json.dumps({"content": [{"type": "text", "text": "{}"}], "usage": {"input_tokens": 7, "output_tokens": 3}}))]}
-        c = cl.secret-storeClient("claude-haiku-4-5", self.serve(self.handler(script)), self.TOKEN)
+        c = cl.GatewayClient("claude-haiku-4-5", self.serve(self.handler(script)), self.TOKEN)
         r = c.complete("sys", "usr", {}, 100)
         self.assertEqual((r.text, r.input_tokens, r.output_tokens), ("{}", 7, 3))
         path, auth, body = script["seen"][0]
@@ -381,7 +381,7 @@ class Wire(unittest.TestCase):
 
     def test_the_reply_carries_the_call_time(self):
         script = {"replies": [(200, {}, json.dumps({"content": [{"type": "text", "text": "{}"}], "usage": {}}))]}
-        c = cl.secret-storeClient("claude-haiku-5-5", self.serve(self.handler(script)), self.TOKEN)
+        c = cl.GatewayClient("claude-haiku-5-5", self.serve(self.handler(script)), self.TOKEN)
         r = c.complete("sys", "usr", {}, 100)
         self.assertGreaterEqual(r.seconds, 0.0)
         self.assertLess(r.seconds, 30)
@@ -399,7 +399,7 @@ class Wire(unittest.TestCase):
                 self.send_response(200)
                 self.end_headers()
                 self.wfile.write(json.dumps({"data": [{"id": i} for i in ids]}).encode())
-        c = cl.secret-storeClient("x", self.serve(H), self.TOKEN)
+        c = cl.GatewayClient("x", self.serve(H), self.TOKEN)
         self.assertEqual(c.list_models(), ["claude-haiku-5-5", "claude-opus-5-6", "gpt-6-luna", "gpt-6.2-sol"])
         self.assertEqual({a for _, a, _ in seen}, {"Bearer " + self.TOKEN})
         self.assertEqual(sorted(v is not None for _, _, v in seen), [False, True])
@@ -409,7 +409,7 @@ class Wire(unittest.TestCase):
             {"type": "message", "content": [{"type": "output_text", "text": "{\"a\":1}"}]}]}}
         sse = "event: x\ndata: %s\n\ndata: %s\n\n" % (json.dumps({"type": "response.output_text.delta", "delta": "{"}), json.dumps(done))
         script = {"replies": [(200, {"Content-Type": "text/event-stream"}, sse)]}
-        c = cl.secret-storeClient("gpt-6-luna", self.serve(self.handler(script)), self.TOKEN)
+        c = cl.GatewayClient("gpt-6-luna", self.serve(self.handler(script)), self.TOKEN)
         r = c.complete("sys", "usr", {"type": "object"}, 100)
         self.assertEqual((r.text, r.input_tokens, r.output_tokens), ('{"a":1}', 11, 4))
         path, _, body = script["seen"][0]
@@ -420,11 +420,11 @@ class Wire(unittest.TestCase):
         ok = (200, {}, json.dumps({"content": [{"type": "text", "text": "x"}], "usage": {}}))
         script = {"replies": [(429, {"Retry-After": "2"}, "slow"), ok]}
         waits = []
-        c = cl.secret-storeClient("claude-haiku-4-5", self.serve(self.handler(script)), self.TOKEN, sleep=waits.append)
+        c = cl.GatewayClient("claude-haiku-4-5", self.serve(self.handler(script)), self.TOKEN, sleep=waits.append)
         self.assertEqual(c.complete("s", "u", {}, 10).text, "x")
         self.assertEqual(waits, [2.0])
         script2 = {"replies": [(500, {}, "boom %s" % self.TOKEN), ok]}
-        c2 = cl.secret-storeClient("claude-haiku-4-5", self.serve(self.handler(script2)), self.TOKEN, sleep=waits.append)
+        c2 = cl.GatewayClient("claude-haiku-4-5", self.serve(self.handler(script2)), self.TOKEN, sleep=waits.append)
         with self.assertRaises(cl.ApiError) as ctx:
             c2.complete("s", "u", {}, 10)
         self.assertEqual(len(script2["seen"]), 1)
@@ -433,32 +433,32 @@ class Wire(unittest.TestCase):
 
     def test_rate_limit_gives_up(self):
         script = {"replies": [(429, {}, "slow")] * 4}
-        c = cl.secret-storeClient("claude-haiku-4-5", self.serve(self.handler(script)), self.TOKEN, sleep=lambda s: None)
+        c = cl.GatewayClient("claude-haiku-4-5", self.serve(self.handler(script)), self.TOKEN, sleep=lambda s: None)
         with self.assertRaises(cl.ApiError):
             c.complete("s", "u", {}, 10)
         self.assertEqual(len(script["seen"]), 4)
 
     def test_environment_is_required(self):
-        keys = ("secret-store_BASE_URL", "secret-store_TOKEN", "secret-store_OP_REF")
+        keys = ("LLM_GATEWAY_BASE_URL", "LLM_GATEWAY_TOKEN", "LLM_GATEWAY_TOKEN_REF")
         old = {k: os.environ.pop(k, None) for k in keys}
         self.addCleanup(lambda: os.environ.update({k: v for k, v in old.items() if v}))
-        with self.assertRaisesRegex(cl.ApiError, "secret-store_BASE_URL"):
-            cl.secret-storeClient("gpt-6-luna")
-        os.environ["secret-store_BASE_URL"] = "http://127.0.0.1:1"
-        with self.assertRaisesRegex(cl.ApiError, "secret-store_TOKEN"):
-            cl.secret-storeClient("gpt-6-luna")
+        with self.assertRaisesRegex(cl.ApiError, "LLM_GATEWAY_BASE_URL"):
+            cl.GatewayClient("gpt-6-luna")
+        os.environ["LLM_GATEWAY_BASE_URL"] = "http://127.0.0.1:1"
+        with self.assertRaisesRegex(cl.ApiError, "LLM_GATEWAY_TOKEN"):
+            cl.GatewayClient("gpt-6-luna")
 
 
 class OpToken(unittest.TestCase):
-    """The token falls back to `op read` of secret-store_OP_REF; secret-store_TOKEN wins, and nothing prints the value."""
+    """The token falls back to `op read` of LLM_GATEWAY_TOKEN_REF; LLM_GATEWAY_TOKEN wins, and nothing prints the value."""
 
     SECRET = "op-secret-456"
 
     def setUp(self):
-        keys = ("secret-store_BASE_URL", "secret-store_TOKEN", "secret-store_OP_REF")
+        keys = ("LLM_GATEWAY_BASE_URL", "LLM_GATEWAY_TOKEN", "LLM_GATEWAY_TOKEN_REF")
         old = {k: os.environ.pop(k, None) for k in keys}
         self.addCleanup(lambda: [os.environ.pop(k, None) for k in keys] and os.environ.update({k: v for k, v in old.items() if v}))
-        os.environ["secret-store_BASE_URL"] = "http://127.0.0.1:1"
+        os.environ["LLM_GATEWAY_BASE_URL"] = "http://127.0.0.1:1"
         self.argv = []
 
     def op(self, code=0, out=None, err=""):
@@ -468,32 +468,32 @@ class OpToken(unittest.TestCase):
         return run
 
     def test_op_read_supplies_the_token(self):
-        os.environ["secret-store_OP_REF"] = "op://Vault/item/field"
-        c = cl.secret-storeClient("gpt-6-luna", op_run=self.op())
+        os.environ["LLM_GATEWAY_TOKEN_REF"] = "op://Vault/item/field"
+        c = cl.GatewayClient("gpt-6-luna", op_run=self.op())
         self.assertEqual(c.token, self.SECRET)
         self.assertEqual(self.argv[0][0], ["op", "read", "--no-newline", "op://Vault/item/field"])
 
     def test_the_environment_token_overrides_op(self):
-        os.environ["secret-store_OP_REF"] = "op://Vault/item/field"
-        os.environ["secret-store_TOKEN"] = "env-token"
-        c = cl.secret-storeClient("gpt-6-luna", op_run=self.op())
+        os.environ["LLM_GATEWAY_TOKEN_REF"] = "op://Vault/item/field"
+        os.environ["LLM_GATEWAY_TOKEN"] = "env-token"
+        c = cl.GatewayClient("gpt-6-luna", op_run=self.op())
         self.assertEqual((c.token, self.argv), ("env-token", []))
 
     def test_op_failure_is_reported_without_the_value(self):
-        os.environ["secret-store_OP_REF"] = "op://Vault/item/field"
+        os.environ["LLM_GATEWAY_TOKEN_REF"] = "op://Vault/item/field"
         with self.assertRaises(cl.ApiError) as ctx:
-            cl.secret-storeClient("gpt-6-luna", op_run=self.op(1, self.SECRET, "no active session"))
+            cl.GatewayClient("gpt-6-luna", op_run=self.op(1, self.SECRET, "no active session"))
         self.assertIn("no active session", str(ctx.exception))
         self.assertNotIn(self.SECRET, str(ctx.exception))
 
     def test_an_empty_op_reply_is_an_error(self):
-        os.environ["secret-store_OP_REF"] = "op://Vault/item/field"
+        os.environ["LLM_GATEWAY_TOKEN_REF"] = "op://Vault/item/field"
         with self.assertRaisesRegex(cl.ApiError, "empty"):
-            cl.secret-storeClient("gpt-6-luna", op_run=self.op(0, "\n"))
+            cl.GatewayClient("gpt-6-luna", op_run=self.op(0, "\n"))
 
     def test_nothing_set_names_both_ways(self):
-        with self.assertRaisesRegex(cl.ApiError, "secret-store_TOKEN.*secret-store_OP_REF"):
-            cl.secret-storeClient("gpt-6-luna", op_run=self.op())
+        with self.assertRaisesRegex(cl.ApiError, "LLM_GATEWAY_TOKEN.*LLM_GATEWAY_TOKEN_REF"):
+            cl.GatewayClient("gpt-6-luna", op_run=self.op())
         self.assertEqual(self.argv, [])
 
 

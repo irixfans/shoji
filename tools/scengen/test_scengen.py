@@ -1,4 +1,4 @@
-"""Tests of the scenario generator on hand-encoded routines, then, with TESTBENCH, on SGI's own.
+"""Tests of the scenario generator on hand-encoded routines, then, with SHOJI_BENCH, on SGI's own.
 
     python3 -m unittest test_scengen        (in the toolchain image, which has unicorn)
 
@@ -860,7 +860,7 @@ class Describe(unittest.TestCase):
 IMAGES = ("o2", "indy", "ip27", "ip35")
 
 
-@unittest.skipIf(machine is None or not os.environ.get("TESTBENCH"), "needs unicorn and TESTBENCH")
+@unittest.skipIf(machine is None or not os.environ.get("SHOJI_BENCH"), "needs unicorn and SHOJI_BENCH")
 class OnSgiBytes(unittest.TestCase):
     """The committed indexes against SGI's own routines, on every image."""
 
@@ -871,7 +871,7 @@ class OnSgiBytes(unittest.TestCase):
                 continue
             index = store.read_index(path)
             gen._G.clear()
-            gen._init(name, os.environ["TESTBENCH"])
+            gen._init(name, os.environ["SHOJI_BENCH"])
             p = index["params"]
             keys = sorted(index["routines"])[::max(1, len(index["routines"]) // 3)][:3]
             got = {k: store.record(gen.generate_routine(int(k, 16), seed=p["seed"], max_execs=p["execs"], patience=p["patience"]))
@@ -890,21 +890,21 @@ class OnSgiBytes(unittest.TestCase):
         for name in IMAGES:
             path = store.index_path(name)
             if os.path.exists(path):
-                self.assertEqual(imagemod.load(name, os.environ["TESTBENCH"]).source["sha256"], store.read_index(path)["image_sha256"], name)
+                self.assertEqual(imagemod.load(name, os.environ["SHOJI_BENCH"]).source["sha256"], store.read_index(path)["image_sha256"], name)
 
 
-@unittest.skipUnless(machine is not None and os.environ.get("SCENGEN_WORK") and os.environ.get("SCENGEN_LIFT") and os.environ.get("TESTBENCH"),
-                     "needs SCENGEN_WORK, SCENGEN_LIFT (a tools/recomp output, --no-dispatch), the toolchain container and TESTBENCH")
+@unittest.skipUnless(machine is not None and os.environ.get("SCENGEN_WORK") and os.environ.get("SCENGEN_LIFT") and os.environ.get("SHOJI_BENCH"),
+                     "needs SCENGEN_WORK, SCENGEN_LIFT (a tools/recomp output, --no-dispatch), the toolchain container and SHOJI_BENCH")
 class LiftedPositiveControl(unittest.TestCase):
     """Builds recomp's output: unchanged it passes a routine's scenarios, with one change in that routine it fails them."""
 
     def test_a_changed_routine_fails_and_an_unchanged_one_passes(self):
         import lifted
         name = os.environ.get("SCENGEN_IMAGE", "o2")
-        img = imagemod.load(name, os.environ["TESTBENCH"])
+        img = imagemod.load(name, os.environ["SHOJI_BENCH"])
         fn = int(os.environ.get("SCENGEN_CONTROL_FN", "81046014"), 16)
         gen._G.clear()
-        gen._init(name, os.environ["TESTBENCH"])
+        gen._init(name, os.environ["SHOJI_BENCH"])
         files = [gen.generate_routine(fn)]
         for f in files:
             f["fn"] = "%0*x" % (img.wbytes * 2, fn)

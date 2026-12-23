@@ -10,7 +10,7 @@ decompile needs sgi-retools' Ghidra image (localhost/re-ghidra, or PROMFAST_GHID
 project under PROMFAST_WORK, so only the first call per payload takes minutes.
 The IP27 builds the free layout (its main one) unless --layout sgi says otherwise; the IP35 builds SGI's addresses until its free
 layout is proven. The payload is IP27PROM_PAYLOAD or IP35PROM_PAYLOAD (or --payload). Builds go to --work DIR or PROMFAST_WORK
-(make one with `tools/launcher scratch new promfast`). See README.md: listings and summaries are never committed.
+(make one of your own). See README.md: listings and summaries are never committed.
 """
 import argparse
 import collections
@@ -108,7 +108,7 @@ def function_span(args, funcs):
 def work_dir(args):
     w = args.work or os.environ.get("PROMFAST_WORK")
     if not w:
-        raise Die("set PROMFAST_WORK (or pass --work): a scratch directory, from `tools/launcher scratch new promfast`")
+        raise Die("set PROMFAST_WORK (or pass --work): a scratch directory of your own")
     w = os.path.abspath(w)
     os.makedirs(w, exist_ok=True)
     return w

@@ -332,7 +332,7 @@ def load_applied(path):
 def list_models(client_factory=None):
     """Print every model id the gateway lists, with the alias and list price this tool knows for it."""
     try:
-        ids = (client_factory or cl.secret-storeClient)("").list_models()
+        ids = (client_factory or cl.GatewayClient)("").list_models()
     except cl.ApiError as e:
         print("error: %s" % e, file=sys.stderr)
         return 2
@@ -398,7 +398,7 @@ def main(argv=None, client_factory=None):
             print("%d routines to name in %d clusters and %d alone, worst case %.2f USD (cap %.2f), replies already cached not deducted"
                   % (len(want), len(groups), lone, worst + lone * cost(price, 2000, a.max_output), a.cap))
             return 0
-        client = client_factory(model) if client_factory else cl.secret-storeClient(model)
+        client = client_factory(model) if client_factory else cl.GatewayClient(model)
         if a.mode == "routine":
             res = run(image, client, model, a.cap, min(max(a.jobs, 1), 8), cache_dir, a.threshold, regs, only, a.sample, a.max_lines,
                       a.max_output, a.price_in, a.price_out)

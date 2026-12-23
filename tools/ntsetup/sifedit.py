@@ -165,6 +165,11 @@ def driver_lines(drivers, sif_text=None):
             put("Keyboard", f"{n} = {stock_entry(sif_text, 'Keyboard', d['stock'], d.get('stock_key'))[1]}")
             put("Mouse", f"{d['pointer_key']} = {stock_entry(sif_text, 'Mouse', d['stock'], d.get('stock_pointer_key'))[1]}")
             continue
+        if cls == "net":
+            # Microsoft's own adapters: the miniport in the drivers directory, the OEMNAD script left in the source directory for the network pages
+            put("SourceDisksFiles.mips", f"{n}.sys = 1,,,,,,,4,1")
+            put("SourceDisksFiles.mips", f"{d['inf']} = 1,,,,,,,2,0,0")
+            continue
         files = f"files.{n}"
         put("SourceDisksFiles.mips", f"{n}.sys = 1,,,,,,_x,4,1")
         if d.get("dll"):
