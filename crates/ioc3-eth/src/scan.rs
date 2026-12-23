@@ -26,9 +26,15 @@ impl Found {
     }
 }
 
-/// The first IOC3 on `bus`, the one NDIS maps the adapter on. `get` stands for `HalGetBusData` over the first 0x40 bytes of a slot:
+/// The first IOC3 on `bus`, the one NDIS maps the adapter on, among the devices `want` accepts. `get` stands for `HalGetBusData` over the first 0x40 bytes of a slot:
 /// zero for slot 0 means the bus does not exist, a short count on any other slot an empty slot.
-pub fn find_on_bus(bus: u32, vendor: u16, device: u16, mut get: impl FnMut(u32, u32, &mut [u32; 16]) -> usize) -> Option<Found> {
+pub fn find_on_bus(
+    bus: u32,
+    vendor: u16,
+    device: u16,
+    want: impl Fn(u32) -> bool,
+    mut get: impl FnMut(u32, u32, &mut [u32; 16]) -> usize,
+) -> Option<Found> {
     let mut cfg = [0u32; 16];
     for slot in 0..SLOTS_PER_BUS {
         cfg.fill(0);
@@ -36,7 +42,7 @@ pub fn find_on_bus(bus: u32, vendor: u16, device: u16, mut get: impl FnMut(u32, 
         if n == 0 && slot == 0 {
             return None;
         }
-        if n >= 0x40 && cfg[0] as u16 == vendor && (cfg[0] >> 16) as u16 == device {
+        if n >= 0x40 && want(slot) && cfg[0] as u16 == vendor && (cfg[0] >> 16) as u16 == device {
             return Some(Found { bus, slot, bar0: cfg[4] & !0xf, command: cfg[1] as u16, interrupt_line: cfg[15] as u8 });
         }
     }
@@ -72,28 +78,28 @@ mod tests {
     fn a_cards_ioc3_on_another_bus_is_not_taken_for_the_adapters() {
         let mut card = bus_data(2, Some((0, 2)));
         let mut board = bus_data(2, Some((1, 4)));
-        let f = find_on_bus(1, V, D, |b, s, c| if b == 0 { card(b, s, c) } else { board(b, s, c) }).unwrap();
+        let f = find_on_bus(1, V, D, |_| true, |b, s, c| if b == 0 { card(b, s, c) } else { board(b, s, c) }).unwrap();
         assert_eq!((f.bus, f.slot), (1, 4));
     }
 
     #[test]
     fn the_ioc3_on_bus_1_is_found_with_its_bar_and_command() {
-        let f = find_on_bus(1, V, D, bus_data(2, Some((1, 4)))).unwrap();
+        let f = find_on_bus(1, V, D, |_| true, bus_data(2, Some((1, 4)))).unwrap();
         assert_eq!(f, Found { bus: 1, slot: 4, bar0: 0x1000_0008 & !0xf, command: 6, interrupt_line: 0 });
     }
 
     #[test]
     fn empty_slots_do_not_end_a_bus_and_a_missing_bus_has_none() {
-        let f = find_on_bus(0, V, D, bus_data(2, Some((0, 7)))).unwrap();
+        let f = find_on_bus(0, V, D, |_| true, bus_data(2, Some((0, 7)))).unwrap();
         assert_eq!((f.bus, f.slot), (0, 7));
-        assert_eq!(find_on_bus(2, V, D, bus_data(2, None)), None);
+        assert_eq!(find_on_bus(2, V, D, |_| true, bus_data(2, None)), None);
     }
 
     #[test]
     fn the_interrupt_line_byte_is_kept_and_is_the_level_when_it_names_a_bridge_pin() {
         let with = |line: u32| {
             let mut inner = bus_data(2, Some((1, 4)));
-            find_on_bus(1, V, D, |b, s, c| { let n = inner(b, s, c); c[15] = 0x0100 | line; n }).unwrap()
+            find_on_bus(1, V, D, |_| true, |b, s, c| { let n = inner(b, s, c); c[15] = 0x0100 | line; n }).unwrap()
         };
         assert_eq!(with(1).interrupt_line, 1);
         assert_eq!([1, 6, 8].map(|l| with(l).interrupt_level()), [1, 6, 8], "the level the HAL named, not the device number plus one");
@@ -108,7 +114,18 @@ mod tests {
     }
 
     #[test]
+    fn an_ioc3_that_is_not_wanted_is_passed_over_for_the_next() {
+        // two on one bus: the second adapter must not take the first's
+        let two = |_, slot, cfg: &mut [u32; 16]| {
+            cfg[0] = if slot == 2 || slot == 4 { V as u32 | (D as u32) << 16 } else { 0xffff };
+            0x40
+        };
+        assert_eq!(find_on_bus(0, V, D, |s| s != 2, two).unwrap().slot, 4);
+        assert_eq!(find_on_bus(0, V, D, |s| s == 3, two), None);
+    }
+
+    #[test]
     fn another_vendors_card_is_not_taken() {
-        assert_eq!(find_on_bus(1, V, D + 1, bus_data(2, Some((1, 4)))), None);
+        assert_eq!(find_on_bus(1, V, D + 1, |_| true, bus_data(2, Some((1, 4)))), None);
     }
 }

@@ -4113,7 +4113,7 @@ class Ip35NetCheckFilesTest(unittest.TestCase):
 class SetupInputsOnTheRepoTest(unittest.TestCase):
     """setup_inputs on the real answer-file directories, manifests and devarc, with a build that has the files the Setup branches hand prepare."""
     BOOT = (HERE / "boot").read_text()
-    CHECKS = ["origin200-setup", "origin200-mp-setup", "rad4-setup", "origin2000-setup", "origin2000-mp2-setup", "origin300-setup", "origin300-usb-setup", "origin300-usb-up-setup", "origin300-server-setup",
+    CHECKS = ["origin200-setup", "origin200-mp-setup", "rad4-setup", "origin2000-setup", "origin2000-mp2-setup", "origin300-setup", "origin300-dualnet-setup", "origin300-usb-setup", "origin300-usb-up-setup", "origin300-server-setup",
               "origin200-server-setup", "origin2000-server-setup", "origin2000-mp2-server-setup", "o2-setup", "o2-16-setup", "o2-32-setup", "o2-server-setup", "indy-setup", "indigo2-setup",
               "origin350-setup", "origin350-up-setup", "origin350-audio-up-setup", "origin350-server-setup", "tezro-setup", "tezro-up-setup", "tezro-audio-up-setup", "tezro-usb-setup", "tezro-server-setup", "onyx350-setup", "onyx350-up-setup", "onyx350-audio-up-setup", "onyx350-usb-setup", "origin350-usb-setup",
               "onyx350-server-setup", "fuel-setup", "fuel-vpro-setup", "tezro-vpro-up-setup", "onyx350-vpro-up-setup", "onyx350-kona-up-setup",
@@ -6004,7 +6004,7 @@ class Ip35Ip30DispatchTest(unittest.TestCase):
     FUNCS = boot_funcs("iso_family", "setup_src", "ip35_ip30_setup_for")
     # a check -> the Setup check whose disk it boots; "" is a check that boots no NT disk
     MAPPED = {
-        "origin300-desktop": "origin300-setup",
+        "origin300-desktop": "origin300-setup", "origin300-dualnet": "origin300-dualnet-setup",
         "origin350-mp-prom-desktop": "origin350-setup", "origin350-mp-prom-desktop-server": "origin350-server-setup",
         "origin350-prom-desktop": "origin350-up-setup", "origin350-prom-boot": "origin350-up-setup", "origin350-net": "origin350-up-setup", "origin350-serial": "origin350-up-setup",
         "tezro-prom-desktop": "tezro-up-setup", "tezro-two-pic-desktop": "tezro-up-setup", "tezro-mp-prom-desktop": "tezro-server-setup", "onyx350-prom-desktop": "onyx350-up-setup", "onyx350-kona-desktop": "onyx350-kona-up-setup", "onyx350-usb": "onyx350-usb-setup", "tezro-usb": "tezro-usb-setup", "origin350-usb": "origin350-usb-setup",

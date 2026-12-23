@@ -1,9 +1,9 @@
 //! NDIS 3.0 miniport for the IOC3's Ethernet MAC. The rings, the filter and the link check are in
 //! `ioc3-eth`; the request answers in `ndis-eth`; this is the NDIS glue. The Origin is cache
 //! coherent, so the ring block is ordinary memory. Send copies into a ring buffer and completes at
-//! once; receive indicates from the ring buffer. One adapter. The station address is the
-//! `NetworkAddress` registry value if there is one, else the PROM's `eaddr`, else the chip's
-//! one-wire part, else the node's device-specific data; with none the adapter does not start.
+//! once; receive indicates from the ring buffer. One instance per IOC3, chosen by `BusNumber` and `SlotNumber`. The
+//! station address is the `NetworkAddress` registry value if there is one, else the chip's one-wire part, else the
+//! PROM's `eaddr`, else the node's device-specific data; with none the adapter does not start.
 #![no_std]
 #![no_builtins]
 
@@ -31,6 +31,8 @@ extern "C" {
 const PCI_CONFIGURATION: u32 = 4;
 
 const NAME: &str = "ioc3net";
+/// The system's IOC3 and the cards beside it.
+const MAX_ADAPTERS: usize = 4;
 
 /// NDIS version the miniport declares, major in the high byte.
 const NDIS_VERSION: u16 = 0x0300;
@@ -136,14 +138,18 @@ struct Adapter {
     send_stalled: bool,
     /// The frame being indicated, for `TransferData`.
     cur_rx: Option<ioc3_eth::Rx>,
+    /// The IOC3 this instance drives, and its place in `ADAPTERS`.
+    bus: u32,
+    slot: u32,
+    index: usize,
 }
 
 // In .data, not .bss: the NT 3.5 linker gives .bss a raw size and no file offset, which the loader
 // may not take.
 #[link_section = ".data"]
-static mut ADAPTER: MaybeUninit<Adapter> = MaybeUninit::zeroed();
+static mut ADAPTERS: [MaybeUninit<Adapter>; MAX_ADAPTERS] = [const { MaybeUninit::zeroed() }; MAX_ADAPTERS];
 #[link_section = ".data"]
-static mut LIVE: bool = false;
+static mut LIVE: [bool; MAX_ADAPTERS] = [false; MAX_ADAPTERS];
 
 unsafe fn adapter<'a>(ctx: nd::NDIS_HANDLE) -> &'a mut Adapter {
     &mut *(ctx as *mut Adapter)
@@ -252,8 +258,9 @@ unsafe fn node_address(cfg: nd::NDIS_HANDLE) -> Option<Mac> {
     addr::from_resource_list(core::slice::from_raw_parts(buf.as_ptr().cast::<u8>(), n))
 }
 
-/// The station address, in the order registry override, PROM `eaddr`, the chip's one-wire part,
-/// the node's data. A source is only read when the ones before it gave nothing usable.
+/// The station address, in the order registry override, the chip's one-wire part, PROM `eaddr`, the node's data: a
+/// card carries its own part, and `eaddr` is the system IOC3's. A source is only read when the ones before it gave
+/// nothing usable.
 unsafe fn station_address(cfg: nd::NDIS_HANDLE, regs: *mut u8) -> Result<(Mac, Source), addr::Refusal> {
     let registry = registry_value(cfg);
     let from = Cell::new("");
@@ -287,7 +294,7 @@ unsafe fn station_address(cfg: nd::NDIS_HANDLE, regs: *mut u8) -> Result<(Mac, S
             }
             a
         };
-        addr::first_machine(&mut [&mut hal, &mut wire, &mut node])
+        addr::first_machine(&mut [&mut wire, &mut hal, &mut node])
     };
     let r = addr::resolve(registry.as_ref().map(|(b, n)| &b[..(*n).min(16)]), machine);
     match &r {
@@ -298,29 +305,42 @@ unsafe fn station_address(cfg: nd::NDIS_HANDLE, regs: *mut u8) -> Result<(Mac, S
     r
 }
 
-/// The registry's `BusNumber`, which NDIS maps registers and connects the interrupt on; absent is bus 0, as NDIS takes it.
-unsafe fn bus_number(cfg: nd::NDIS_HANDLE) -> u32 {
+/// An integer value of the adapter's Parameters key; `name` is NUL-free ASCII of at most 16 characters.
+unsafe fn registry_dword(cfg: nd::NDIS_HANDLE, name: &[u8]) -> Option<u32> {
     let mut st: nd::NDIS_STATUS = OK;
     let mut h: nd::NDIS_HANDLE = ptr::null_mut();
     nd::NdisOpenConfiguration(&mut st, &mut h, cfg);
     if st != OK {
-        return 0;
+        return None;
     }
-    static mut NAME16: [u16; 9] = [66, 117, 115, 78, 117, 109, 98, 101, 114]; // "BusNumber"
+    let mut wide = [0u16; 16];
+    for (w, &b) in wide.iter_mut().zip(name) {
+        *w = b as u16;
+    }
     let mut key: nd::NDIS_STRING = core::mem::zeroed();
-    key.Length = 18;
-    key.MaximumLength = 18;
-    key.Buffer = addr_of_mut!(NAME16).cast();
+    key.Length = 2 * name.len() as u16;
+    key.MaximumLength = key.Length;
+    key.Buffer = wide.as_mut_ptr().cast();
     let mut value: *mut nd::NDIS_CONFIGURATION_PARAMETER = ptr::null_mut();
     nd::NdisReadConfiguration(&mut st, &mut value, h, &mut key, nd::_NDIS_PARAMETER_TYPE_NdisParameterInteger);
-    let bus = if st == OK { (*value).ParameterData.IntegerData } else { 0 };
+    let v = (st == OK).then(|| (*value).ParameterData.IntegerData);
     nd::NdisCloseConfiguration(h);
-    bus
+    v
 }
 
-/// The IOC3 on the adapter's PCI bus: its slot, BAR0 and command register.
-unsafe fn find_ioc3(bus: u32) -> Option<ioc3_eth::scan::Found> {
-    ioc3_eth::scan::find_on_bus(bus, ioc3::ps2::VENDOR, ioc3::ps2::DEVICE_ID, |bus, slot, cfg| {
+/// The IOC3 on the adapter's PCI bus: `SlotNumber`'s if the registry has one, else the first no other instance drives.
+unsafe fn find_ioc3(cfg: nd::NDIS_HANDLE) -> Option<ioc3_eth::scan::Found> {
+    // absent is bus 0, as NDIS takes it
+    let bus = registry_dword(cfg, b"BusNumber").unwrap_or(0);
+    let wanted = registry_dword(cfg, b"SlotNumber");
+    let free = |slot| {
+        wanted.is_none_or(|w| w & 31 == slot)
+            && !(0..MAX_ADAPTERS).any(|i| {
+                let a = (*addr_of_mut!(ADAPTERS))[i].as_ptr();
+                LIVE[i] && (*a).bus == bus && (*a).slot == slot
+            })
+    };
+    ioc3_eth::scan::find_on_bus(bus, ioc3::ps2::VENDOR, ioc3::ps2::DEVICE_ID, free, |bus, slot, cfg| {
         HalGetBusData(PCI_CONFIGURATION, bus, slot, cfg.as_mut_ptr().cast(), 0x40) as usize
     })
 }
@@ -347,16 +367,16 @@ unsafe extern "C" fn mp_initialize(
     handle: nd::NDIS_HANDLE,
     cfg: nd::NDIS_HANDLE,
 ) -> nd::NDIS_STATUS {
-    if LIVE {
+    let Some(index) = (0..MAX_ADAPTERS).find(|&i| !LIVE[i]) else {
         return status(nd::K_NDIS_STATUS_FAILURE);
-    }
+    };
     let Some(idx) = (0..n_media as usize).find(|&i| *media.add(i) == nd::_NDIS_MEDIUM_NdisMedium802_3) else {
         return status(nd::K_NDIS_STATUS_UNSUPPORTED_MEDIA);
     };
-    let ctx = addr_of_mut!(ADAPTER) as nd::NDIS_HANDLE;
+    let ctx = (*addr_of_mut!(ADAPTERS))[index].as_mut_ptr() as nd::NDIS_HANDLE;
     nd::NdisMSetAttributes(handle, ctx, 1, nd::_NDIS_INTERFACE_TYPE_NdisInterfacePci);
 
-    let Some(found) = find_ioc3(bus_number(cfg)) else {
+    let Some(found) = find_ioc3(cfg) else {
         dbg(NAME, "no IOC3");
         return status(nd::K_NDIS_STATUS_ADAPTER_NOT_FOUND);
     };
@@ -418,6 +438,9 @@ unsafe extern "C" fn mp_initialize(
         shared_len,
         send_stalled: false,
         cur_rx: None,
+        bus,
+        slot,
+        index,
     });
     let a = adapter(ctx);
 
@@ -438,7 +461,7 @@ unsafe extern "C" fn mp_initialize(
         return status(nd::K_NDIS_STATUS_HARD_ERRORS);
     }
     dbg_hex(NAME, "up, bus level ", Some(level));
-    LIVE = true;
+    LIVE[index] = true;
     *selected = idx as u32;
     OK
 }
@@ -451,7 +474,7 @@ unsafe extern "C" fn mp_halt(ctx: nd::NDIS_HANDLE) {
     nd::NdisMFreeSharedMemory(a.handle, a.shared_len, 0, a.shared_va, a.shared_pa);
     nd::NdisMFreeMapRegisters(a.handle);
     nd::NdisMUnmapIoSpace(a.handle, a.regs, MAP_LEN);
-    LIVE = false;
+    LIVE[a.index] = false;
 }
 
 /// Stop the DMA before the machine restarts so it cannot write into RAM the next boot stage uses.

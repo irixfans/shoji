@@ -1,0 +1,61 @@
+name = "origin300-dualnet"
+about = """Both IOC3 adapters of an Origin 300 with a Cad Duo at once, on the disk origin300-dualnet-setup made and origin300-desktop's machine: a QEMU user network behind each IOC3 (198.51.100.0/24 and 203.0.113.0/24, whose DHCP servers give .15). After logon d:\\dualnet.bat writes ipconfig /all and ten pings of each network's gateway to D:. Each adapter must hold a lease, the two station addresses must differ and both networks must answer all ten echoes. It runs on the bring-up firmware: SGI's PROM takes a head E IOC3 for the base I/O and then finds no disk."""
+run = "tools/bootcheck/boot origin300-dualnet"
+
+[[marker]]
+re = 'board Origin 300 \(IP35\), CPU R14000, RAM 256 MiB'
+
+[[marker]]
+re = 'IOC3 card in slot 2 at PCI 0x11000000'
+
+[[marker]]
+re = 'Sindows HAL \(IP35\): Bedrock 0x2c1100[0-9a-f]{2}, XBridge 0x2d002049 at widget 14, nasid 0, cpu A, Count [0-9]+ Hz'
+
+[[marker]]
+re = 'Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381'
+
+[[marker]]
+re = '2 System Processors \[[^]]*\] MultiProcessor Kernel'
+
+[[marker]]
+re = 'ioc3kbd: keyboard reset replies 00aafa02'
+
+[[marker]]
+re = 'ioc3kbd: mouse reset replies 00aafa03'
+
+[[marker]]
+re = 'ioc3kbd: ready'
+
+# the Logon Information dialog: title bar, prompt and user name; the password field is left out because its caret blinks
+[[screen]]
+shot = "logon-dialog"
+crop = [128, 90, 385, 100]
+sha256 = "3c5d8361c289191c686795e315b61c2d53501e453d8e06947f1aaeb6be94da9c"
+
+# the taskbar's Start button, drawn once the desktop is up
+[[screen]]
+shot = "desktop"
+crop = [0, 452, 58, 28]
+sha256 = "1c52c4c0c3e44327f5daafacf1457892ed2164d3d9040bec8109c771360df930"
+
+# the Begin Logon box, up before Ctrl+Alt+Delete: boot waits for it
+[begin_logon]
+crop = [160, 125, 320, 110]
+sha256 = "e3c5d1fc2b670a651b33f8b6cd7041f5a32e4f2f22df46966f1d7b4d4926e721"
+
+# one adapter on each network
+[[blob]]
+name = "adapter0"
+re = 'IP Address[ .]*: 198\.51\.100\.15'
+
+[[blob]]
+name = "adapter1"
+re = 'IP Address[ .]*: 203\.0\.113\.15'
+
+[[blob]]
+name = "ping0"
+re = '(Reply from 198\.51\.100\.2: bytes=32 time[<=]\d+ms TTL=\d+\s+){10}'
+
+[[blob]]
+name = "ping1"
+re = '(Reply from 203\.0\.113\.2: bytes=32 time[<=]\d+ms TTL=\d+\s+){10}'

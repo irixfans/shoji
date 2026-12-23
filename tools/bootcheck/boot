@@ -224,6 +224,7 @@
 #          origin2000-impact-setup (origin2000-setup with an IMPACT SI board in XIO slot 3 as the display, from ip27/setup-impact: mgras.sys and mgras.dll through an OEM display entry)
 #          origin300-setup (NT Setup on the Origin 300 the same way, on two processors: the ISP1040 in head E's first slot holds the disk (id 1) and the CD (id 4),
 #          a Cad Duo is in the second slot and QEMU's Cirrus card in the third; needs QEMU an earlier change and an earlier change)
+#          origin300-dualnet-setup, origin300-dualnet (that Setup with ioc3net.sys installed for both IOC3s on DHCP, then origin300-desktop's machine with a QEMU user network behind each: two leases, two station addresses, both gateways answer)
 #          origin300-usb-up-setup (origin300-usb-setup with NT's uniprocessor kernel, from ip35/setup-origin300-usb-up)
 #          origin300-usb-setup (the same with no Cad Duo: QEMU's Cirrus card in the second slot and a USB keyboard and mouse, usbohci.sys and ioc3ser.sys installed from ip35/setup-origin300-usb; needs QEMU an earlier change)
 #          tezro-usb-setup (tezro-up-setup with the stage built with usb-input and the NEC card's three functions fitted at head 1 device 3, QEMU's usb-kbd and usb-mouse on it: usbohci.sys from ip35/setup-tezro-usb)
@@ -357,6 +358,7 @@ setup_dir() {
   origin200-mp-setup) echo "$repo/ip27/setup-vga-mp" ;;
   origin2000-mp2-setup) echo "$repo/ip27/setup-mp" ;;
   origin300-setup) echo "$repo/ip35/setup" ;;
+  origin300-dualnet-setup) echo "$repo/ip35/setup-origin300-dualnet" ;;
   origin300-usb-setup|origin300-prom-setup) echo "$repo/ip35/setup-origin300-usb" ;;
   origin300-usb-up-setup) echo "$repo/ip35/setup-origin300-usb-up" ;;
   origin300-server-setup) echo "$repo/ip35/setup-server" ;;
@@ -603,6 +605,9 @@ origin300-store) check=origin300-desktop; os_type_check=1; ostype_log=1; store_c
 origin200-os-type) check=origin200-desktop; os_type_check=1; ostype_log=1 ;;
 origin200-clock) check=origin200-desktop; clock_check=1; clock_set=2024-03-15 ;;
 esac
+# origin300-desktop on the disk origin300-dualnet-setup made, with a QEMU user network behind each IOC3
+dualnet=""
+case $check in origin300-dualnet) check=origin300-desktop; dualnet=1 ;; esac
 # the dump check is origin200-desktop with a crash and a second boot, the profile check one with a profiling program; the Indy and Indigo2 have both on their desktop checks
 dump_check="" profile_check="" profile_arg=""
 case $check in
@@ -734,6 +739,7 @@ setup_src() {
   origin200-mp-setup) echo ip27/setup-vga-mp ;;
   origin2000-mp2-setup) echo ip27/setup-mp ;;
   origin300-setup) echo ip35/setup ;;
+  origin300-dualnet-setup) echo ip35/setup-origin300-dualnet ;;
   origin300-usb-setup|origin300-prom-setup) echo ip35/setup-origin300-usb ;;
   origin300-usb-up-setup) echo ip35/setup-origin300-usb-up ;;
   origin300-server-setup) echo ip35/setup-server ;;
@@ -819,7 +825,7 @@ setup_profile() {
     port=ip35 board=ip35 machine=origin300 nfeatures="${STAGE_FEATURES:-}" ssmp=2 smem=512M
     isp="-device qlogic-isp1040,bus=head-e.0,addr=1,id=isp0" scsi="bus=isp0.0"
     card="-device cirrus-vga,bus=head-e.0,addr=2,romfile= -device usb-kbd -device usb-mouse" ;;
-  origin300-setup|origin300-server-setup)
+  origin300-setup|origin300-server-setup|origin300-dualnet-setup)
     port=ip35 board=ip35 machine=origin300 nfeatures="${STAGE_FEATURES:-}" ssmp=2 smem=512M
     isp="-device qlogic-isp1040,bus=head-e.0,addr=1,id=isp0" scsi="bus=isp0.0"
     card="-device sgi-ioc3,bus=head-e.0,addr=2,id=cad -device cirrus-vga,bus=head-e.0,addr=3,romfile=" ;;
@@ -1217,7 +1223,6 @@ use_setup_disk() {
 ip35_ip30_setup_for() {
   local want="" why=""
   case $1 in
-  origin300-desktop) want=origin300-setup ;;
   origin350-mp-prom-desktop) want=origin350-setup ;;
   origin350-mp-prom-desktop-server) want=origin350-server-setup ;;
   fuel-prom-desktop) want=fuel-setup; [ -z "${isp_card:-}" ] || want=fuel-isp-setup; [ -z "${audio_ip35:-}" ] || want=fuel-audio-setup; [ -z "${usb_fuel:-}" ] || want=fuel-usb-setup; [ -z "${vpro_prom:-}" ] || want=fuel-vpro-setup ;;
@@ -1228,6 +1233,8 @@ ip35_ip30_setup_for() {
   octane2-vpro-desktop|octane2-vpro-gdi-scene|octane2-vpro-gl-scene|octane2-vpro-stop|octane2-vpro-stop-cut) want=octane2-setup ;;
   octane-mp-desktop) want=octane-vga-mp-setup ;;
   octane2-mp-desktop) want=octane2-vga-mp-setup ;;
+  origin300-desktop) want=origin300-setup ;;
+  origin300-dualnet) want=origin300-dualnet-setup ;;
   origin350-prom-stage) ;;
   # the Origin 300's own input is the IO-8's OpenHCI controller, which the stage must describe as SGI-USB-KEYB and SGI-USBM for text mode to load usbohci.sys
   origin300-prom-desktop|origin300-usb|origin300-return|origin300-mp-logon|origin300-net|origin300-serial)
@@ -1257,6 +1264,7 @@ ip35_ip30_setup_for() {
   origin350-audio) want=origin350-audio-up-setup ;;
   *) echo "boot: $1 is not an Origin 300, Origin 350, Tezro, Onyx 350, Fuel or Octane check" >&2; return 2 ;;
   esac
+  [ -z "${dualnet:-}" ] || want=origin300-dualnet-setup
   # origin300-audio is origin300-desktop with audio_ip35: no answer set of its own, so the disk is the family CD's
   [ $1 != origin300-desktop ] || [ -z "${audio_ip35:-}" ] || want=origin300-iso-setup
   # AUDIO_CD=1: as ip27_setup_for's
@@ -1382,7 +1390,7 @@ ip22_nt_disk() {
 }
 
 
-case $check in origin200-setup|origin200-mp-setup|rad4-setup|onyx2-setup|origin2000-setup|origin2000-mp2-setup|origin300-setup|origin300-usb-setup|origin300-usb-up-setup|origin300-server-setup|origin350-setup|origin350-up-setup|origin350-audio-up-setup|origin350-server-setup|tezro-setup|tezro-up-setup|tezro-audio-up-setup|tezro-usb-setup|tezro-server-setup|onyx350-setup|onyx350-up-setup|onyx350-audio-up-setup|onyx350-usb-setup|origin350-usb-setup|onyx350-server-setup|fuel-setup|fuel-isp-setup|fuel-audio-setup|fuel-usb-setup|fuel-vpro-setup|tezro-vpro-up-setup|onyx350-vpro-up-setup|onyx350-kona-up-setup|octane-setup|octane2-setup|octane-vga-setup|octane2-vga-setup|octane-vga-mp-setup|octane2-vga-mp-setup|origin200-server-setup|origin2000-server-setup|origin2000-mp2-server-setup|onyx2-server-setup|rad4-server-setup|origin2000-rad4km-setup|origin2000-rad4km-server-setup|origin2000-rad4km-mp2-setup|origin2000-rad4km-mp2-server-setup|origin2000-impact-setup|origin200-iso-setup|origin300-iso-setup|origin2000-iso-setup|fuel-iso-setup|origin350-iso-setup|tezro-iso-setup|onyx350-iso-setup|origin200-mp-iso-setup|rad4-iso-setup|origin2000-mp2-iso-setup|origin2000-impact-iso-setup|onyx2-iso-setup|fuel-vpro-iso-setup|tezro-vpro-iso-setup|onyx350-vpro-iso-setup|onyx350-kona-iso-setup|origin200-prom-setup|origin200-rad4-prom-setup|origin300-prom-setup)
+case $check in origin200-setup|origin200-mp-setup|rad4-setup|onyx2-setup|origin2000-setup|origin2000-mp2-setup|origin300-setup|origin300-usb-setup|origin300-usb-up-setup|origin300-server-setup|origin300-dualnet-setup|origin350-setup|origin350-up-setup|origin350-audio-up-setup|origin350-server-setup|tezro-setup|tezro-up-setup|tezro-audio-up-setup|tezro-usb-setup|tezro-server-setup|onyx350-setup|onyx350-up-setup|onyx350-audio-up-setup|onyx350-usb-setup|origin350-usb-setup|onyx350-server-setup|fuel-setup|fuel-isp-setup|fuel-audio-setup|fuel-usb-setup|fuel-vpro-setup|tezro-vpro-up-setup|onyx350-vpro-up-setup|onyx350-kona-up-setup|octane-setup|octane2-setup|octane-vga-setup|octane2-vga-setup|octane-vga-mp-setup|octane2-vga-mp-setup|origin200-server-setup|origin2000-server-setup|origin2000-mp2-server-setup|onyx2-server-setup|rad4-server-setup|origin2000-rad4km-setup|origin2000-rad4km-server-setup|origin2000-rad4km-mp2-setup|origin2000-rad4km-mp2-server-setup|origin2000-impact-setup|origin200-iso-setup|origin300-iso-setup|origin2000-iso-setup|fuel-iso-setup|origin350-iso-setup|tezro-iso-setup|onyx350-iso-setup|origin200-mp-iso-setup|rad4-iso-setup|origin2000-mp2-iso-setup|origin2000-impact-iso-setup|onyx2-iso-setup|fuel-vpro-iso-setup|tezro-vpro-iso-setup|onyx350-vpro-iso-setup|onyx350-kona-iso-setup|origin200-prom-setup|origin200-rad4-prom-setup|origin300-prom-setup)
   # Setup on the Origin 200, the one-node Origin 2000 and the two-node one: the stage starts setupldr from the CD, the answer file runs text mode and
   # GUI mode, the guest restarts twice (run-qemu.py puts the processors back little-endian each time) and the last boot is the
   # installed system, logged on, then the facts stage
@@ -2606,6 +2614,16 @@ elif [ $port = ip35 ]; then
       shots="151@$(gate logon-dialog):$out/logon-dialog.ppm"
       crash_run_env 640 480
       stop_after=$crash_stop_after
+    elif [ -n "$dualnet" ]; then
+      # the Run value runs DUALNET.BAT, which writes to the disk; the run goes on until its pings are done
+      printf '%s\r\n' '@echo off' 'ping -n 90 127.0.0.1 >nul' 'ipconfig /all >d:\ipconfig.txt' 'ping -n 10 198.51.100.2 >d:\ping0.txt' 'ping -n 10 203.0.113.2 >d:\ping1.txt' >"$out/dualnet.bat"
+      bench_put /o/dualnet.bat
+      isp_args=${isp_args/format=raw,snapshot=on/format=raw}
+      for n in "0 198.51.100" "1 203.0.113"; do
+        isp_args="$isp_args -nic user,id=n${n% *},net=${n#* }.0/24 -object filter-dump,id=f${n% *},netdev=n${n% *},file=$out/net${n% *}.pcap"
+      done
+      stop_after=420 shotargs="--shot logon-dialog=$out/logon-dialog.ppm --shot desktop=$out/desktop.ppm --blob adapter0=$out/guest-ipconfig.txt --blob adapter1=$out/guest-ipconfig.txt --blob ping0=$out/ping0.txt --blob ping1=$out/ping1.txt"
+      shots="151@$(gate logon-dialog):$out/logon-dialog.ppm,153@$(gate desktop):$out/desktop.ppm"
     elif [ -n "$os_type_check" ]; then
       # the restart brings the logon again: the keys are sent for each boot, and the run ends a minute after the second one (the batch has read the byte and NT has written its log)
       stop_after=60
@@ -3148,6 +3166,13 @@ if [ -n "$os_type_check" ]; then
   if [ -n "$store_check" ]; then "$here/bootcheck" nvram "$out/stores/nvram0.raw" --os-type nt --row TimeZone=EST5EDT >"$out/nvram.txt" || failed="$failed --failed nvram"
   else "$here/bootcheck" nvram "$out/stores/nvram0.raw" --os-type irix >"$out/nvram.txt" || failed="$failed --failed nvram"; fi
   cat "$out/nvram.txt"
+fi
+if [ -n "$dualnet" ]; then
+  for f in ipconfig ping0 ping1; do ctr sh -c "MTOOLS_SKIP_CHECK=1 mtype -i /o/disk/big.img@@$(d_offset) ::/$f.txt" >"$out/$f.txt" 2>&1 || :; done
+  grep -a -e 'Description' -e 'Physical Address' -e 'DHCP Enabled' -e 'IP Address' "$out/ipconfig.txt" >"$out/guest-ipconfig.txt" || :
+  cat "$out/guest-ipconfig.txt" "$out/ping0.txt" "$out/ping1.txt"
+  # two adapters with one station address would still get two leases from two networks
+  [ "$(grep -a -o 'Physical Address.*' "$out/guest-ipconfig.txt" | sort -u | wc -l)" = 2 ] || failed="$failed --failed station-addresses"
 fi
 if [ -n "$clock_check" ]; then
   # what NT reported after the batch set the date, from D:, and the Timekeeper file as a big-endian PROM would read it: the leap-cycle byte the HAL stored with the date

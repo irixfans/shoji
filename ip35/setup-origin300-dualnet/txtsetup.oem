@@ -1,0 +1,12 @@
+; OEM set for text-mode Setup on the Origin 300: the HAL, under a computer id that ends in _mp so Setup installs the multiprocessor kernel.
+[Disks]
+d1 = "SGI Windows NT Drivers", \sindows.tag, \
+
+[Defaults]
+computer = SGI_IP35_MP
+
+[Computer]
+SGI_IP35_MP = "SGI Origin 300 (IP35) Multiprocessor", SGI_IP35_MP
+
+[Files.computer.SGI_IP35_MP]
+hal = d1, sindows.dll
