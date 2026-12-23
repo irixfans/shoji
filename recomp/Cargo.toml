@@ -1,0 +1,10 @@
+# the runtime, its probe and the generated PROM crates; a member so clippy lints it
+[workspace]
+resolver = "2"
+members = ["probe", "rt"]
+
+[profile.release]
+panic = "abort"
+opt-level = 2
+codegen-units = 1
+lto = true

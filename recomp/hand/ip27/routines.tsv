@@ -1,0 +1,9 @@
+# address	name	why it is written by hand
+0xc00000001fc030d4	test_icache_arrays	its translation drops tag register writes, and the check cannot run it
+0xc00000001fc032b0	test_dcache_arrays	its translation drops a tag register write and does not build
+0xc00000001fc03470	clear_icache	the check cannot run it
+0xc00000001fc034ec	clear_dcache	the check cannot run it, and it may not touch a stack
+0xc00000001fc0356c	clear_scache	the check cannot run it, and it may not touch a stack
+0xc00000001fc035f4	test_scache_arrays	it may not touch memory between cache operations, and its translation reads registers it never set
+0xc00000001fc03aac	invalidate_scache	the check cannot run it, and it may not touch a stack
+0xc00000001fc03b10	claim_dcache_lines	it returns through a register and may not touch a stack

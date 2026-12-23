@@ -1,0 +1,3 @@
+# What the rewrite rules call in the generated crates.
+runtime = "recomp_rt"
+registers = "crate::registers"

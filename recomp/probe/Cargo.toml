@@ -1,0 +1,9 @@
+[package]
+name = "recomp-probe"
+version = "0.0.0"
+edition = "2021"
+publish = false
+description = "Links every recomp-rt primitive so test_rt.py can read and run them"
+
+[dependencies]
+recomp-rt = { path = "../rt" }

@@ -1,0 +1,151 @@
+//! Device windows and SGI's data tables as the generated code reaches them. Both are big-endian, and a little-endian CPU
+//! reaches the same bytes at the same addresses, so halfwords and wider are reversed there (the O2's rule).
+
+use core::ptr::{read_volatile, write_volatile};
+
+/// A block of device registers at a CPU address.
+#[derive(Clone, Copy)]
+pub struct Window {
+    base: usize,
+}
+
+impl Window {
+    pub const fn new(base: usize) -> Window {
+        Window { base }
+    }
+
+    fn ptr<T>(self, off: u32) -> *mut T {
+        (self.base + off as usize) as *mut T
+    }
+
+    pub unsafe fn read8(self, off: u32) -> u8 {
+        read_volatile(self.ptr(off))
+    }
+
+    pub unsafe fn read16(self, off: u32) -> u16 {
+        u16::from_be(read_volatile(self.ptr(off)))
+    }
+
+    pub unsafe fn read32(self, off: u32) -> u32 {
+        u32::from_be(read_volatile(self.ptr(off)))
+    }
+
+    pub unsafe fn read64(self, off: u32) -> u64 {
+        u64::from_be(load64(self.ptr(off)))
+    }
+
+    pub unsafe fn write8(self, off: u32, v: u8) {
+        write_volatile(self.ptr(off), v)
+    }
+
+    pub unsafe fn write16(self, off: u32, v: u16) {
+        write_volatile(self.ptr(off), v.to_be())
+    }
+
+    pub unsafe fn write32(self, off: u32, v: u32) {
+        write_volatile(self.ptr(off), v.to_be())
+    }
+
+    pub unsafe fn write64(self, off: u32, v: u64) {
+        store64(self.ptr(off), v.to_be())
+    }
+}
+
+/// The same block on each node of a NUMA machine; `node` is the address bits that pick one.
+#[cfg(target_pointer_width = "64")]
+#[derive(Clone, Copy)]
+pub struct NodeWindow {
+    base: usize,
+}
+
+#[cfg(target_pointer_width = "64")]
+impl NodeWindow {
+    pub const fn new(base: usize) -> NodeWindow {
+        NodeWindow { base }
+    }
+
+    fn window(self, node: u64) -> Window {
+        Window::new(self.base + node as usize)
+    }
+
+    pub unsafe fn read8(self, node: u64, off: u32) -> u8 {
+        self.window(node).read8(off)
+    }
+
+    pub unsafe fn write8(self, node: u64, off: u32, v: u8) {
+        self.window(node).write8(off, v)
+    }
+
+    pub unsafe fn read16(self, node: u64, off: u32) -> u16 {
+        self.window(node).read16(off)
+    }
+
+    pub unsafe fn write16(self, node: u64, off: u32, v: u16) {
+        self.window(node).write16(off, v)
+    }
+
+    pub unsafe fn read32(self, node: u64, off: u32) -> u32 {
+        self.window(node).read32(off)
+    }
+
+    pub unsafe fn write32(self, node: u64, off: u32, v: u32) {
+        self.window(node).write32(off, v)
+    }
+
+    pub unsafe fn read64(self, node: u64, off: u32) -> u64 {
+        self.window(node).read64(off)
+    }
+
+    pub unsafe fn write64(self, node: u64, off: u32, v: u64) {
+        self.window(node).write64(off, v)
+    }
+}
+
+#[cfg(target_pointer_width = "64")]
+unsafe fn load64(p: *const u64) -> u64 {
+    read_volatile(p)
+}
+
+#[cfg(target_pointer_width = "64")]
+unsafe fn store64(p: *mut u64, v: u64) {
+    write_volatile(p, v)
+}
+
+// o32 splits a 64-bit volatile into two word accesses, which these devices refuse.
+#[cfg(target_pointer_width = "32")]
+unsafe fn load64(p: *const u64) -> u64 {
+    let (high, low): (u32, u32);
+    core::arch::asm!(
+        ".set push", ".set mips3", ".set noat",
+        "ld {t}, 0({p})", "dsra32 {h}, {t}, 0", "sll {l}, {t}, 0",
+        ".set pop",
+        p = in(reg) p, t = out(reg) _, h = lateout(reg) high, l = lateout(reg) low, options(nostack),
+    );
+    u64::from(high) << 32 | u64::from(low)
+}
+
+#[cfg(target_pointer_width = "32")]
+unsafe fn store64(p: *mut u64, v: u64) {
+    core::arch::asm!(
+        ".set push", ".set mips3", ".set noat",
+        "dsll32 {t}, {h}, 0", "dsll32 {u}, {l}, 0", "dsrl32 {u}, {u}, 0", "or {t}, {t}, {u}", "sd {t}, 0({p})",
+        ".set pop",
+        p = in(reg) p, h = in(reg) (v >> 32) as u32, l = in(reg) v as u32, t = out(reg) _, u = out(reg) _, options(nostack),
+    );
+}
+
+macro_rules! be_read {
+    ($($name:ident: $ty:ty;)*) => {$(
+        /// Reads a big-endian table entry.
+        pub unsafe fn $name(addr: usize) -> $ty {
+            <$ty>::from_be(core::ptr::read(addr as *const $ty))
+        }
+    )*};
+}
+
+be_read! {
+    be_read8: u8;
+    be_read16: u16;
+    be_read32: u32;
+    be_read64: u64;
+}

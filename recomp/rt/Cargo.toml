@@ -1,0 +1,6 @@
+[package]
+name = "recomp-rt"
+version = "0.0.0"
+edition = "2021"
+publish = false
+description = "The machine-level code of the generated PROM crates: one privileged instruction per function and the exception entry"
