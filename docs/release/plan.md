@@ -4,12 +4,13 @@ Status: plan. The owner has decided what is stated as decided below. What is not
 
 ## Scope
 
-The first public preview covers four families:
+Three families gate the first public preview:
 
 - Indy
-- O2
-- the Origin 300 family (IP35)
 - the Origin 200 and 2000 family (IP27)
+- the Origin 300 family (IP35)
+
+The O2 is not worked on for this preview. It ships only the routes that pass in [the final check pass](final-pass.md), labelled with their limits. Anything else about it goes into [the known issues](known-issues.md).
 
 It ships as initial, roughly working versions, followed by incremental releases. The tech preview has a lower bar than later releases. What works on each machine is in [the feature table](features.md), and every result in it comes from an emulator.
 
@@ -25,9 +26,9 @@ Every route that works is shipped and labelled with what it is. A machine can of
 |---|---|---|
 | Bring-up firmware | A small firmware of ours (`devarc`) that does what the PROM would do and then starts NT's loader | Runs on all four families. It does the installs on the Origin families today. It ships as a release asset. On the Indy it is the PROM itself (`ip22rom`) and holds nothing of SGI's |
 | SGI's PROM plus our chain loader | SGI's own PROM, from the user's machine or archive, boots our loader, which switches the processors to little-endian and starts NT | Proven on the Origin 200 and the Origin 300 family for Setup and the desktop (below). Retired on the Indy and Indigo2: SGI's reset code flips back to big-endian before any of our code runs |
-| Our own little-endian PROM | Our PROM replaces SGI's. A tech preview, shipped on each machine once its checks pass | Proven on the Origin 200, on the Origin 300 family (below) and on the Indy. The O2 reaches the desktop from a little-endian PROM that is built with the user's own SGI image, which is an interim form. It fails on the Origin 2000, not rerun since the Origin 200 fixes |
+| Our own little-endian PROM | Our PROM replaces SGI's. A tech preview, shipped on each machine once its checks pass | Proven on the Origin 200, on the Origin 300 family (below) and on the Indy. The O2 reaches the desktop from a little-endian PROM built from our source, with no SGI image. It fails on the Origin 2000, not rerun since the Origin 200 fixes |
 
-The bring-up firmware and SGI's PROM plus our loader ship as rungs of this ladder. The third route takes over as each machine's PROM is [built from our own source](../designs/prom-from-scratch.md), and each machine enters the preview when its own checks pass.
+The bring-up firmware and SGI's PROM plus our loader ship as rungs of this ladder. The third route takes over as each machine's PROM is [built from our own source](../designs/prom-from-scratch.md), and each machine's PROM enters the preview when its own checks pass.
 
 ### What is proven
 
@@ -53,11 +54,9 @@ The final NT 4.0 MIPS build and its service pack are the supported ones: Worksta
 
 QEMU binaries come from a QEMU `sgi-origami` release. shoji does not build or ship them.
 
-The boot checks last passed on `sgi-origami` trunk e37f28b74fa3 (2026-12-20), with shoji 862f7d97. Setup, the disc Setup and the desktop passed on the O2, Origin 200 and Origin 300, network and serial on the O2 and Origin 300, and the PROM desktop on the Octane, Octane2, Fuel (little-endian) and Tezro (little-endian). That is the QEMU build the preview names. Later shoji commits are not rerun on it.
+The preview's QEMU is the release named in [the guide](README.md#emulators). It is cut after the fix for DM8 audio on a late host has landed.
 
-shoji does not ship iris builds either. The Indy route depends on iris changes that are under review ([the review](../status/iris-dependencies.md)).
-
-The Indy ships once a usable iris build carries those changes, upstream or as a tagged build, and [the independent-emulator cross-check](../research/indy-emulator-crosscheck.md) contradicts none of them. The little-endian changes rest on manual citations, since no other emulator models little-endian mode. Until then the Indy runs only on a build that carries the changes.
+The preview's Indy runs on a tagged build of our own iris fork, [github.com/jamesbraid/iris](https://github.com/jamesbraid/iris). It does not wait for any change to be merged upstream. The release carries that build ([tools/release](../../tools/release/README.md)). [The review of the iris changes](../status/iris-dependencies.md) says what NT depends on. The little-endian changes rest on manual citations, since no other emulator models little-endian mode.
 
 ## Licence
 
@@ -67,16 +66,28 @@ Per-file licence lines are not added. [AGENTS.md](../../AGENTS.md#what-may-be-co
 
 ## Publication
 
-shoji becomes a public GitHub preview. Before that happens:
+shoji becomes a public GitHub preview. Two things gate publication:
 
-1. Every `naked_asm` block that copies SGI's code is gone. The [PROM design](../designs/prom-from-scratch.md) replaces them.
-2. The history is rebuilt into a smaller logical history without the intermediate states. Authorship and dates are kept.
+1. The history is rebuilt into a smaller logical history without the intermediate states. Authorship and dates are kept.
+2. The leaks are cleaned up: nothing in the files or commit messages names our lab ([`tools/leakcheck`](../../tools/leakcheck)).
+
+The preview ships the rebuilt PROMs as they are. Replacing the `naked_asm` blocks that copy SGI's code, as [the PROM design](../designs/prom-from-scratch.md) sets out, does not gate it.
 
 The publication rules live in `AGENTS.md`.
 
+## Steps to the preview
+
+1. Cut the QEMU release.
+2. Tag the iris fork.
+3. Run [the final check pass](final-pass.md).
+4. Write the known issues and the feature table from its results.
+5. Clean up the leaks.
+6. Rebuild the history.
+7. Build the release archives with [`tools/release`](../../tools/release/README.md).
+8. Publish the GitHub repository.
+
 ## Open questions
 
-- **The rules in `AGENTS.md`.** The publication rules now sit in [its "What may be committed" section](../../AGENTS.md#what-may-be-committed). The checklist of files and links that broke them is gone. Which fixes come before publication is not decided.
 - **The scope of the project.** What the project covers beyond NT on these families is not decided.
 - **Routes that touch an SGI image.** They are allowed for now ([the PROM design](../designs/prom-from-scratch.md#interim-routes)). What the end state commits to waits for the spike on [the SGI-free gap](../research/sgi-free-gap.md) (pending).
 - **Server.** The ISO builder treats NT Server as a warning, not as supported. Which Server installs the release supports is not decided.

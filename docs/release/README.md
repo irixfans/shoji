@@ -26,12 +26,11 @@ we wrote. **They contain no Microsoft and no SGI files**, and no Microsoft file 
 | SGI's PROM image for your machine, from a machine you own or your own archive (list below) | the machines that start from SGI's PROM |
 | An emulator: QEMU from a `sgi-origami` release (O2, Origin families), or the iris build in the release (Indy) | every machine |
 
-The PROM images the release expects:
+The PROM images the release expects (the O2 needs none, because its PROM is built from our source):
 
 | Machine | SGI PROM |
 |---|---|
 | Indy | IP24 PROM 5.3 (Rev B10) flash image |
-| O2 | O2 PROM 4.18 flash image |
 | Origin 200 | Origin 200 CPU PROM 6.156 |
 | Origin 2000 | CPU PROM 6.156 and the base I/O (IO6) PROM |
 | Origin 300 family | IP35 CPU PROM 6.210 |
@@ -53,8 +52,12 @@ The bring-up firmware and SGI's PROM plus our loader ship as rungs of this ladde
 
 ## Emulators
 
-QEMU binaries come from a QEMU `sgi-origami` release. They are not built or shipped from this repository. The release notes name the one the results used. That name does not exist yet: the O2 needs a QEMU release with the flash model that is now in
-review (without it the O2's checks need `-icount`), and the tag is filled in when it exists. The O2 IRIX reboot fix and the display timing fix the O2's installs hit are already merged.
+QEMU binaries come from a QEMU `sgi-origami` release. They are not built or shipped from this repository.
+
+**QEMU release:** to be filled in by [the final check pass](final-pass.md).
+
+The O2 needs a QEMU release with the flash model that is now in
+review (without it the O2's checks need `-icount`). The O2 IRIX reboot fix and the display timing fix the O2's installs hit are already merged.
 
 The Indy runs on iris, and upstream iris lacks the little-endian Indy and the Windows NT fixes ([which, and why](../status/iris-dependencies.md)).
 The release therefore ships an iris build of its own, made by `tools/release/build-iris` from two branches of a fork. Once upstream takes those

@@ -34,10 +34,10 @@ the installed system uses it. That shows the rest of the system works and shows 
 | Tezro | Starts the installed system to the desktop from our PROM alone | rebuilt PROM | `tezro-le-prom-desktop` | passed in one run on 2026-12-20 |
 | Onyx 350 | Starts the installed system to the desktop from our PROM alone | rebuilt PROM | `onyx350-le-prom-desktop` | passed in one run on 2026-12-20 |
 | Fuel with VPro | Installs NT from the SGI CD onto a blank disk with no VGA card, so our display driver is the only display, and reaches the desktop | bring-up firmware | `fuel-vpro-blank-iso-setup` | passed twice on 2026-12-22; 18 of 18 install assertions |
-| Origin 300 | Keeps a boot variable that NT sets (TimeZone) through a power cycle, in the PROM's own NVRAM rows | stock PROM and chain loader | `origin300-store` | passed 2026-12-22; it failed on the code before the change |
+| Origin 300 | Keeps a boot variable that NT sets (TimeZone) through a power cycle, in the PROM's own NVRAM rows | bring-up firmware | `origin300-store` | passed 2026-12-22; it failed on the code before the change |
 | Fuel with a DM8 | Plays sound, with volume control, through the driver the family CD installed | stock PROM and chain loader | `fuel-audio` | passed 2026-12-22 |
 | Tezro | Plays sound, with volume control, on the uniprocessor kernel | stock PROM and chain loader | `tezro-audio` | passed 2026-12-22 on its second run; the first stalled before NT |
-| Origin 300 with a DM8 (not a configuration SGI lists) | Plays sound, with volume control, through the driver the family CD installed | bring-up firmware | `origin300-audio` | passed 2026-12-22; failed 2026-12-23 with USB input: the volume playback's recording came out 5136 frames short |
+| Origin 350 with a DM8 | Plays sound, with volume control, on the uniprocessor kernel | stock PROM and chain loader | `origin350-audio` | passed 2026-12-19; not rerun since the check stopped using -icount |
 <!-- /claims -->
 
 ## Make the install CD

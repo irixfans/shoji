@@ -9,7 +9,7 @@ Status: design. The owner has decided the goal, the method and the pipeline belo
 shoji's own build produces every PROM image: the CPU PROM, the I/O PROM and monitor, and everything inside them (graphics, fonts, logos, sound, tables, configuration records). The inputs are our source and our resources.
 
 - No SGI image is an input to the build, and no SGI image is modified. Routes that use the user's own SGI image stay allowed as interim routes while a machine's PROM is being built (see [Interim routes](#interim-routes)).
-- No SGI instruction sequence is in the result. Every `naked_asm` block that copies SGI's code is gone before the repository is published. Assembly we write ourselves stays allowed where Rust cannot express the operation (CP0 and cache instructions, exception and reset entry, TLB writes), as the repository's agent rules already say.
+- No SGI instruction sequence is in the result. Every `naked_asm` block that copies SGI's code is removed, though the first preview does not wait for it ([release plan](../release/plan.md#publication)). Assembly we write ourselves stays allowed where Rust cannot express the operation (CP0 and cache instructions, exception and reset entry, TLB writes), as the repository's agent rules already say.
 - SGI's images remain what the checks compare against. The checks read them, the build does not.
 
 ### Interim routes
@@ -131,7 +131,7 @@ Two research notes feed the pipeline. They open avenues and decide nothing.
 - **What "one image" means.** One binary that handles both byte orders at run time is acceptable if it can be done properly, and the spike assesses it. Otherwise the design stays as two builds in one flash with a mode word ([D-0031](../decisions/D-0031-two-firmwares-alpha-style.md)).
 - **First-target acceptance.** Each machine's own PROM enters the tech preview when its checks pass.
 - **The Indy hybrid's state.** Recorded under [First targets](#first-targets).
-- **Rules that needed updating.** `AGENTS.md` now says shoji implementers never open the IRIX source and that every `naked_asm` copy of SGI code must be gone before publication.
+- **Rules that needed updating.** `AGENTS.md` now says shoji implementers never open the IRIX source and that the remaining `naked_asm` copies of SGI code do not gate publication.
 - **Recording exposure.** No records are kept. The graphics reverse-engineering side owns all PROM source reading and never writes shoji code.
 
 ## Open questions

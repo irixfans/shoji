@@ -36,9 +36,9 @@ are the automated boot checks in `tools/bootcheck/checks` of the source archive.
 ## Missing or limited, by machine
 
 - **Indy.** The Newport display runs at 1280 x 1024 with 8 bits per pixel only. Shut Down passed in some runs and stopped one word short of
-  "computer." in others. Serial fails its check on the iris in the release, for want of a loopback in iris's serial chip. The R5000 board does not start.
+  "computer." in others. The serial check passed on an earlier iris build and has not run on the one in the release. The R5000 board does not start: devarc's flash says on the serial console that it cannot switch it.
   Sound plays and has a volume control and no recording. There is no USB, because the Indy has none. Dual boot back to IRIX fails.
-- **O2.** There is no crash dump: after a STOP, the dump hangs at "Beginning dump of physical memory", and the emulator fix is not in. OpenGL is software,
+- **O2.** OpenGL is software,
   tested on a few scenes. The playback check for sound is out of date, so only the driver install counts. There is no USB driver. The blank-disk install runs
   only on the bring-up firmware, because the PROM's layer cannot write the disk.
 - **Origin 200 and 2000.** Most checks draw on a plain framebuffer (the RAD4) or a VGA card, with NT's own software OpenGL. The blank-disk installs reach the desktop with a RAD4 board alone, with IMPACT and on the Onyx2's InfiniteReality pipe. The RAD4's Display Settings box used to open at 640 x 480 and refuse Enter until Test was pressed; the family CD now gives the board its default settings. Setup does not run unattended on a
