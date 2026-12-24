@@ -274,6 +274,19 @@ fn the_ip35_adapter_script_puts_ioc3net_on_the_io_boards_bus() {
 }
 
 #[test]
+fn setups_adapter_search_is_told_our_pci_ids() {
+    let dir = work("hints");
+    let cd = Cd::nt().write(&dir);
+    for (machine, lines) in [("ip35", &["ioc3net = 0x000310a9", "bcm570x = 0x164514e4"][..]), ("ip27", &["ioc3net = 0x000310a9"])] {
+        let out = build(&dir, machine, &cd, &[]).unwrap();
+        let hints = String::from_utf8(read(&out, "MIPS/SGIOEMDH.INF")).unwrap();
+        assert_eq!(hints, format!("[PCI]\r\n{}\r\n", lines.join("\r\n")), "{machine}");
+        let sif = String::from_utf8(read(&out, "MIPS/TXTSETUP.SIF")).unwrap();
+        assert_eq!(sif.matches("sgioemdh.inf = 1,,,,,,,20,0,0,netoemdh.inf\r\n").count(), 1, "{machine}: {sif}");
+    }
+}
+
+#[test]
 fn the_added_text_mode_lines_are_the_originals_plus_ours_in_the_files_own_line_endings() {
     let dir = work("sif");
     let cd = Cd::nt().write(&dir);
@@ -607,7 +620,7 @@ fn every_family_cd_maps_what_the_firmware_reports_and_nothing_a_tree_does_not_sa
         ("ip27", &["sgi_ip27_up = SGI-IP27\r\n", "sgi_ip27_mp = SGI-IP27_mp\r\n", "ioc3kbd = SGI-IOC3-KEYB\r\n", "rad4 = *SGI-RAD4\r\n", "mgras = *SGI-MGRAS\r\n", "kona = *SGI-KONA\r\n"]),
         ("ip30", &["sgi_ip30_up = SGI-IP30\r\n", "sgi_ip30_mp = SGI-IP30_mp\r\n", "ioc3kbd = SGI-IOC3-KEYB\r\n"]),
         ("ip32", &["sgi_ip32 = SGI-IP32\r\n", "aic78xx = *AIC78XX\r\n", "macekbd = SGI-MACE-KEYB\r\n"]),
-        ("ip35", &["sgi_ip35_up = SGI-IP35\r\n", "sgi_ip35_mp = SGI-IP35_mp\r\n", "odsy = *SGI-ODSY\r\n", "kona = *SGI-KONA\r\n", "ql12160 = *QL12160\r\n", "ql12160 = ql12160.sys,4\r\n", "ioc3kbd = SGI-IOC3-KEYB\r\n", "ioc4kbd = SGI-IOC4-KEYB\r\n"]),
+        ("ip35", &["sgi_ip35_up = SGI-IP35\r\n", "sgi_ip35_mp = SGI-IP35_mp\r\n", "odsy = *SGI-ODSY\r\n", "kona = *SGI-KONA\r\n", "ql12160 = *QL12160\r\n", "ql12160 = ql12160.sys,4\r\n", "ioc3kbd = SGI-IOC3-KEYB\r\n", "usbohci = SGI-USB-KEYB\r\n", "ioc4kbd = SGI-IOC4-KEYB\r\n"]),
     ];
     for (family, want) in must {
         let out = build_blank(&dir, family, &cd, &[]).unwrap_or_else(|e| panic!("{family}: {e}"));

@@ -14,7 +14,7 @@ printf '%s\\n' "$@" >"$SBATCH_LOG"
 cat >"$SBATCH_LOG.script"
 echo "${JOB_ID-4242}"
 """
-QOS = "example-fair"
+QOS = "example-qos"
 HOST = subprocess.check_output(["hostname", "-s"], text=True).strip()
 OPTIONS = ["--quiet", "-w", HOST]
 
@@ -141,12 +141,12 @@ class BootslotSlurmTest(unittest.TestCase):
         self.assertEqual(self.srun_argv()[3:9], ["-c", "12", "--mem=30G", "-t", "01:30:00", "-J"])
 
     def test_the_partition_and_qos_are_passed_only_when_named(self):
-        self.run_bootslot("true", BOOTSLOT_PARTITION="example-batch1", BOOTSLOT_QOS=QOS)
-        self.assertEqual(self.srun_argv()[:6], ["--quiet", "-p", "batch1", "--qos=" + QOS, "-w", HOST])
-        self.detach("true", BOOTSLOT_PARTITION="example-batch1", BOOTSLOT_QOS=QOS)
-        self.assertEqual(self.sbatch_argv()[:5], ["--parsable", "-p", "batch1", "--qos=" + QOS, "-w"])
-        self.run_bootslot("true", BOOTSLOT_PARTITION="example-batch1")
-        self.assertEqual(self.srun_argv()[:4], ["--quiet", "-p", "batch1", "-w"])
+        self.run_bootslot("true", BOOTSLOT_PARTITION="example-partition", BOOTSLOT_QOS=QOS)
+        self.assertEqual(self.srun_argv()[:6], ["--quiet", "-p", "example-partition", "--qos=" + QOS, "-w", HOST])
+        self.detach("true", BOOTSLOT_PARTITION="example-partition", BOOTSLOT_QOS=QOS)
+        self.assertEqual(self.sbatch_argv()[:5], ["--parsable", "-p", "example-partition", "--qos=" + QOS, "-w"])
+        self.run_bootslot("true", BOOTSLOT_PARTITION="example-partition")
+        self.assertEqual(self.srun_argv()[:4], ["--quiet", "-p", "example-partition", "-w"])
         self.run_bootslot("true")
         self.assertEqual(self.srun_argv()[:2], ["--quiet", "-w"])
 

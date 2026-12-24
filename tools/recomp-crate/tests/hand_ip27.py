@@ -42,9 +42,11 @@ def symbols():
 class Machine:
     """A MIPS64 with the CP0 cache registers and two-way caches emulated, recording every cache operation."""
 
+    CPU = mc.UC_CPU_MIPS64_VR5432
+
     def __init__(self, corrupt=None):
         self.uc = uc = unicorn.Uc(unicorn.UC_ARCH_MIPS, unicorn.UC_MODE_MIPS64 | (unicorn.UC_MODE_LITTLE_ENDIAN if LE else unicorn.UC_MODE_BIG_ENDIAN))
-        uc.ctl_set_cpu_model(mc.UC_CPU_MIPS64_VR5432)
+        uc.ctl_set_cpu_model(self.CPU)
         uc.mem_map(0, 0x800000)
         for at, rows in ROWS.items():
             uc.mem_write(0x200000 + at, b"".join(struct.pack(E + "6I", *r) for r in rows))
@@ -338,6 +340,331 @@ class ClaimLines(unittest.TestCase):
             got = [t[:4] if t[0] == 0x09 else t for t in m.trace]
             self.assertEqual(got, self.expected(index, physical, count), hex(count))
             self.assertEqual(m.memory, [])
+
+
+class Reset(Machine):
+    """A node from reset: the Hub's and the flash's words are memory, and CP0 writes and TLB writes are recorded."""
+
+    HUB, FLASH = 0x01000000, 0x10000000
+    CALLS = ("init_i2c_controller", "start_node_timer", "run_prom_main", "test_icache_arrays", "claim_dcache_lines")
+
+    def __init__(self, marker):
+        super().__init__()
+        # the emulated CPU has no xkphys: translate every address to its low 29 bits
+        self.uc.ctl_set_tlb_mode(unicorn.UC_TLB_VIRTUAL)
+        self.uc.hook_add(unicorn.UC_HOOK_TLB_FILL, self.translate)
+        self.uc.mem_map(0x800000, 0x1000000)
+        self.uc.mem_map(self.FLASH, 0x10000)
+        self.cp0.update({n: 0 for n in (0, 2, 3, 5, 6, 10, 17)})
+        self.log = []
+        # the smallest caches Config can name
+        self.uc.mem_write(self.FLASH + 0x64, struct.pack(">I", 0))
+        self.uc.mem_write(self.HUB + 0x420, struct.pack(">Q", marker))
+        self.uc.hook_add(unicorn.UC_HOOK_MEM_WRITE, self.write)
+        self.load(ELF)
+
+    def translate(self, _uc, address, _kind, entry, _):
+        entry.paddr = address & 0x1FFFF000
+        entry.perms = unicorn.UC_PROT_ALL
+        return True
+
+    def write(self, uc, _kind, at, size, value, _):
+        at &= 0x1FFFFFFF
+        if self.HUB <= at < 0x1800000:
+            value = int.from_bytes((value & (1 << 8 * size) - 1).to_bytes(size, "little" if LE else "big"), "big")
+            self.log.append(("hub", at - self.HUB, value))
+
+    def step(self, uc, pc, size, user):
+        w = struct.unpack(E + "I", bytes(uc.mem_read(pc & 0x1FFFFFFF, 4)))[0]
+        for name in self.CALLS:
+            if pc & M32 == SYM[name] & M32:
+                self.log.append(("call", name, self.reg(29)))
+                if name == "run_prom_main":
+                    uc.emu_stop()
+        if w == 0x42000002:
+            self.log.append(("tlbwi", *(self.cp0[n] for n in (0, 5, 10, 2, 3))))
+            uc.reg_write(mc.UC_MIPS_REG_PC, pc + 4)
+        elif w >> 26 == 0x10 and w >> 21 & 31 in (1, 5) and w >> 11 & 31 in self.cp0:
+            rt, rd = w >> 16 & 31, w >> 11 & 31
+            if w >> 21 & 4:
+                self.cp0[rd] = self.reg(rt)
+            else:
+                self.put(rt, self.cp0[rd])
+            uc.reg_write(mc.UC_MIPS_REG_PC, pc + 4)
+        else:
+            super().step(uc, pc, size, user)
+
+    def boot(self):
+        self.uc.emu_start(SYM["reset_entry"], 0, count=2_000_000)
+        return self.log
+
+
+LED, LAMPS, RESET_PORT, MARKER = 0x108, 0x220050, 0x600008, 0x52737430
+NUMBER = 0x20
+
+
+class Fault(Machine):
+    """A node where an exception has just happened: the CP0 registers the entry reads are set, the Hub is memory."""
+
+    HUB = 0x01000000
+
+    def __init__(self, status, cause, epc, bad_vaddr, error_epc=0):
+        super().__init__()
+        self.uc.ctl_set_tlb_mode(unicorn.UC_TLB_VIRTUAL)
+        self.uc.hook_add(unicorn.UC_HOOK_TLB_FILL, Reset.translate.__get__(self))
+        self.uc.mem_map(0x800000, 0x1800000)
+        for at in (0x10000000, 0x18000000, 0x30000000):
+            self.uc.mem_map(at, 0x10000)
+        self.cp0.update({8: bad_vaddr, 12: status, 13: cause, 14: epc, 30: error_epc})
+        self.log = []
+        self.uc.hook_add(unicorn.UC_HOOK_MEM_WRITE, self.write)
+        # the processor-number register reads back the slice, whatever was written
+        self.uc.hook_add(unicorn.UC_HOOK_MEM_READ, lambda uc, _k, at, *_: at & 0x1FFFFFFF == self.HUB + NUMBER
+                         and uc.mem_write(self.HUB + NUMBER, bytes(8)))
+        self.load(ELF)
+
+    def step(self, uc, pc, size, user):
+        w = struct.unpack(E + "I", bytes(uc.mem_read(pc & 0x1FFFFFFF, 4)))[0]
+        # dmfc0 keeps all 64 bits
+        if w >> 26 == 0x10 and w >> 21 & 31 == 1 and w >> 11 & 31 in self.cp0:
+            self.put(w >> 16 & 31, self.cp0[w >> 11 & 31])
+            uc.reg_write(mc.UC_MIPS_REG_PC, pc + 4)
+        else:
+            super().step(uc, pc, size, user)
+
+    def write(self, uc, _kind, at, size, value, _):
+        at &= 0x1FFFFFFF
+        value = int.from_bytes((value & (1 << 8 * size) - 1).to_bytes(size, "little" if LE else "big"), "big")
+        if at >= 0x800000:
+            self.log.append((at, value))
+
+    def take(self, entry="exception_entry"):
+        self.uc.emu_start(SYM[entry] if isinstance(entry, str) else entry, 0, count=2_000_000)
+        return self.log
+
+    def reports(self):
+        return [v for at, v in self.log if at == self.HUB + NUMBER]
+
+
+class ExceptionHandler(unittest.TestCase):
+    def test_reports_the_fault_on_the_lamps(self):
+        # a breakpoint at a kernel address, BEV set
+        m = Fault(0x00400082, 9 << 2, 0xC00000001FC12340, 0x1008)
+        log = m.take()
+        self.assertEqual(m.reports(), [9 << 2, 0xC00000001FC12340, 0x1008])
+        self.assertEqual([e for e in log if e[0] in (Fault.HUB + LED, Fault.HUB + LAMPS)],
+                         [(Fault.HUB + LED, 0xC9), (Fault.HUB + LAMPS, 0xC9)])
+
+    def test_an_error_level_exception_reports_errorepc(self):
+        m = Fault(0x00400086, 0, 0x1111, 0, error_epc=0xC00000001FC00ABC)
+        log = m.take()
+        self.assertEqual(m.reports()[1], 0xC00000001FC00ABC)
+        self.assertIn((Fault.HUB + LAMPS, 0xFF), log)
+
+
+
+# Status.CU1 and FR: the buffer lives in $f1
+FPU = 0x24000000
+OLD = 0xFFFFFFFF80310000
+BUFFER = 0xFFFFFFFF80320000
+SAVED = [31, 29, 30, *range(16, 24)]
+
+
+class Armed(unittest.TestCase):
+    def machine(self, name, *args):
+        m = Machine()
+        m.load(ELF)
+        m.uc.reg_write(mc.UC_MIPS_REG_CP0_STATUS, FPU)
+        m.uc.reg_write(mc.UC_MIPS_REG_F1, 0x1111)
+        for n in range(16, 24):
+            m.put(n, 0x5000 + n)
+        m.put(30, 0x5030)
+        m.run(name, *args)
+        return m
+
+    def doublewords(self, m, at, n):
+        return list(struct.unpack(E + f"{n}Q", bytes(m.uc.mem_read(at & 0x1FFFFFFF, 8 * n))))
+
+    def test_setjmp_saves_the_callers_registers_and_returns_zero(self):
+        m = self.machine("recomp_setjmp", BUFFER)
+        self.assertEqual(m.reg(2), 0)
+        self.assertEqual(self.doublewords(m, BUFFER, 11), [RETURN, STACK, 0x5030, *range(0x5010, 0x5018)])
+
+    def test_longjmp_returns_from_setjmp_again(self):
+        m = Machine()
+        m.load(ELF)
+        values = [RETURN, STACK - 0x100, 0x5030, *range(0x5010, 0x5018)]
+        m.uc.mem_write(BUFFER & 0x1FFFFFFF, struct.pack(E + "11Q", *values))
+        for value, returned in ((7, 7), (0, 1)):
+            m.put(4, BUFFER)
+            m.put(5, value)
+            m.uc.emu_start(SYM["recomp_longjmp"], RETURN, count=100)
+            self.assertEqual([m.reg(2), *map(m.reg, SAVED)], [returned, *values])
+
+    def test_setfault_arms_the_buffer_and_keeps_the_old_one(self):
+        m = self.machine("recomp_arm_fault_return", BUFFER, OLD)
+        self.assertEqual((m.reg(2), m.uc.reg_read(mc.UC_MIPS_REG_F1)), (0, BUFFER))
+        self.assertEqual(self.doublewords(m, OLD, 1), [0x1111])
+        self.assertEqual(self.doublewords(m, BUFFER, 1), [RETURN])
+
+    def test_setfault_of_nothing_only_disarms(self):
+        m = self.machine("recomp_arm_fault_return", 0, 0)
+        self.assertEqual((m.reg(2), m.uc.reg_read(mc.UC_MIPS_REG_F1)), (0, 0))
+
+    def test_restorefault_puts_a_buffer_back(self):
+        m = self.machine("drop_fault_return", OLD)
+        self.assertEqual(m.uc.reg_read(mc.UC_MIPS_REG_F1), OLD)
+
+    def fault(self, cause):
+        m = Fault(0x00400082, cause, 0xC00000001FC12340, 0x1008)
+        m.uc.reg_write(mc.UC_MIPS_REG_CP0_STATUS, FPU)
+        m.uc.reg_write(mc.UC_MIPS_REG_F1, BUFFER)
+        values = [RETURN, STACK, 0x5030, *range(0x5010, 0x5018)]
+        m.uc.mem_write(BUFFER & 0x1FFFFFFF, struct.pack(E + "11Q", *values))
+        return m, values
+
+    def test_a_fault_returns_from_the_armed_buffer(self):
+        m, values = self.fault(7 << 2)
+        # regs[32], hi, lo, epc, status, cause, bad_vaddr, resume; a data bus error
+        frame = [0] * 39
+        frame[36] = 7 << 2
+        m.uc.mem_write(OLD & 0x1FFFFFFF, struct.pack(E + "39Q", *frame))
+        m.run("recomp_exception", OLD)
+        frame = self.doublewords(m, OLD, 39)
+        self.assertEqual([frame[2], *(frame[r] for r in SAVED), frame[34]], [1, *values, RETURN])
+        self.assertEqual(m.reports(), [])
+
+    def test_a_breakpoint_is_still_reported(self):
+        m, _ = self.fault(9 << 2)
+        m.take()
+        self.assertEqual(m.reports()[0], 9 << 2)
+
+
+PROM_WINDOW = 0xC00000001FC00000
+
+
+class Remap(Machine):
+    """The TLB instructions on a table of (EntryHi, EntryLo0, EntryLo1), noting where the ones that matter were fetched."""
+
+    def __init__(self, entries=()):
+        super().__init__()
+        # the emulated CPU has no xkphys: translate every address to its low 29 bits
+        self.uc.ctl_set_tlb_mode(unicorn.UC_TLB_VIRTUAL)
+        self.uc.hook_add(unicorn.UC_HOOK_TLB_FILL, Reset.translate.__get__(self))
+        self.cp0.update({0: 0, 2: 0, 3: 0, 5: 0, 10: 0, 21: 7})
+        self.entries, self.written, self.fetched = dict(entries), [], []
+        self.load(ELF)
+
+    def step(self, uc, pc, size, user):
+        w = struct.unpack(E + "I", bytes(uc.mem_read(pc & 0x1FFFFFFF, 4)))[0]
+        rt, rd, rs = w >> 16 & 31, w >> 11 & 31, w >> 21 & 31
+        if w == 0x42000002:
+            self.written.append(tuple(self.cp0[n] for n in (0, 5, 21, 10, 2, 3)))
+            self.fetched.append(pc & M64)
+        elif w == 0x42000001:
+            self.cp0[10], self.cp0[2], self.cp0[3] = self.entries[self.cp0[0]]
+            self.fetched.append(pc & M64)
+        elif w >> 26 == 0x10 and rs in (0, 1, 4, 5) and rd in self.cp0:
+            if rs >= 4:
+                self.cp0[rd] = self.reg(rt)
+                if rd == 10:
+                    self.fetched.append(pc & M64)
+            else:
+                # mfc0 keeps 32 bits, dmfc0 all
+                self.put(rt, self.cp0[rd] if rs else sext(self.cp0[rd]))
+        else:
+            return super().step(uc, pc, size, user)
+        uc.reg_write(mc.UC_MIPS_REG_PC, pc + 4)
+
+    def assert_uncached(self, test, count):
+        """From the alias, which no entry translates; run() has checked the return to the caller."""
+        test.assertEqual(len(self.fetched), count)
+        for pc in self.fetched:
+            test.assertTrue(0xFFFFFFFFA0000000 <= pc < 0xFFFFFFFFC0000000, hex(pc))
+
+
+class TlbRoutines:
+    """The routines that use the TLB from the uncached alias; SHIFT is where a node number goes in a physical address."""
+
+    def check(self, name, want, *args, page_mask=0x1234, frame_mask=7):
+        m = Remap()
+        m.cp0[5] = 0x1234
+        m.run(name, *args)
+        index, asid, lo0, lo1 = want
+        # the 2 MB pair the code is in, which in a real image is the PROM's window
+        window = SYM["write_window_entry"] & ~0x1FFFFF
+        self.assertEqual(m.written, [(index, page_mask, frame_mask, window | asid, lo0, lo1)])
+        m.assert_uncached(self, 2)
+
+    def test_maps_the_flash(self):
+        self.check("map_window_flash", (62, 1, 0x7F0012, 0x7F4012), page_mask=0x1FE000, frame_mask=0)
+
+    def test_maps_the_ram_copy(self):
+        self.check("map_window_ram_uncached", (61, 2, 0x68016, 0x6C016))
+        self.check("map_window_ram_cached", (60, 3, 0x6802E, 0x6C02E))
+
+    def test_maps_a_nodes_copy(self):
+        for node in (0, 5, 0x1FF):
+            lo = [((node << self.SHIFT | base) >> 12) << 6 | 0x2E for base in (0x1A00000, 0x1B00000)]
+            self.check("map_window_node_ram", (59, 4, *lo), node)
+
+    def read(self, name, *args):
+        current = PROM_WINDOW | 1
+        m = Remap({9: (PROM_WINDOW | 3, 0x8000682E, 0x6C02E)})
+        m.cp0[10] = current
+        got = m.run(name, 9, *args)
+        self.assertEqual(m.cp0[10], current)
+        return m, got
+
+    def test_reads_an_entrys_entry_hi(self):
+        m, got = self.read("read_entry_hi")
+        self.assertEqual(got, PROM_WINDOW | 3)
+        m.assert_uncached(self, 2)
+
+    def test_reads_either_entry_lo(self):
+        for which, want in ((0, sext(0x8000682E)), (1, 0x6C02E), (2, 0x6C02E)):
+            m, got = self.read("read_entry_lo", which)
+            self.assertEqual(got, want, which)
+            m.assert_uncached(self, 2)
+
+
+class Ip27Tlb(TlbRoutines, unittest.TestCase):
+    SHIFT = 32
+
+
+class ResetEntry(unittest.TestCase):
+    def test_disarms_the_fault_buffer(self):
+        m = Reset(MARKER)
+        m.uc.reg_write(mc.UC_MIPS_REG_CP0_STATUS, FPU)
+        m.uc.reg_write(mc.UC_MIPS_REG_F1, 0x1111)
+        m.boot()
+        self.assertEqual(m.uc.reg_read(mc.UC_MIPS_REG_F1), 0)
+
+    def test_first_start_marks_and_resets_the_node(self):
+        log = Reset(0).boot()
+        writes = [e[1:] for e in log if e[0] == "hub"]
+        self.assertIn((0x420, MARKER), writes)
+        self.assertEqual(writes[-3:], [(RESET_PORT, 0x81), (LED, 0xA6), (LAMPS, 0xA6)])
+        self.assertNotIn("run_prom_main", [e[1] for e in log if e[0] == "call"])
+
+    def test_maps_the_flash_and_reaches_main_on_a_stack_in_the_cache(self):
+        m = Reset(MARKER)
+        log = m.boot()
+        tlb = [e[1:] for e in log if e[0] == "tlbwi"]
+        self.assertEqual(len(tlb), 65)
+        self.assertEqual(tlb[-1], (62, 0x1FE000, 0xC00000001FC00001, 0x7F0012, 0x7F4012))
+        self.assertTrue(all(e[3] == 0 and e[4] == 0 for e in tlb[:-1]))
+        calls = [e[1] for e in log if e[0] == "call"]
+        self.assertEqual(calls, ["claim_dcache_lines", "init_i2c_controller", "start_node_timer", "test_icache_arrays",
+                                 "claim_dcache_lines", "run_prom_main"])
+        main = next(e for e in log if e[:2] == ("call", "run_prom_main"))
+        self.assertEqual(main[2] >> 16, 0xA800000000100000 >> 16)
+        leds = [e[2] for e in log if e[0] == "hub" and e[1] == LED]
+        self.assertEqual(leds, [0x5D, 3, 0x35, 0x36, 0x2B])
+        # nothing touches memory but the node's registers until the stack is claimed
+        claimed = next(n for n, t in enumerate(m.trace) if t[0] == 0x09)
+        early = [a for w, a, ops in m.memory if ops <= claimed and a < 0x800000 and w]
+        self.assertEqual(early, [])
 
 
 SYM = symbols()

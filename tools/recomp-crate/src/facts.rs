@@ -4,6 +4,7 @@
 use crate::images::{Image, Layout};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
+use std::collections::BTreeSet;
 use std::error::Error;
 use std::fs;
 use std::ops::Range;
@@ -17,7 +18,10 @@ const ORIGIN_SPAN: u64 = 0x100_0000;
 /// A word of SGI's data that holds the address of one of its routines.
 pub struct Pointer {
     pub at: u64,
+    /// The routine's address, whichever window the word names it through.
     pub target: u64,
+    /// What the word adds to `target`: non-zero when it names it through the image's alias.
+    pub window: u64,
     /// False when the target is inside a routine, which no translated routine can stand for.
     pub at_start: bool,
     pub sure: bool,
@@ -32,14 +36,27 @@ pub struct Row {
 }
 
 pub struct Facts {
+    /// Where SGI's code and vector slots are.
+    pub code: Vec<Range<u64>>,
+    /// Exception-vector slots and where each goes.
+    pub vectors: Vec<(u64, u64)>,
+    /// The slots whose instruction links (`jal`); an Origin image keeps the choice.
+    pub links: BTreeSet<u64>,
     /// SGI's read-only and initialised data: address and bytes.
     pub data: Vec<(u64, Vec<u8>)>,
     /// Where SGI's zero-initialised data ends: the last variable a fact names.
     pub bss_end: u64,
+    /// Where an Origin PROM's recorded use of its mapped RAM ends, sure or not.
+    pub ram_end: u64,
+    /// The segment's length and byte sum: an Origin PROM sums its image.
+    pub length: usize,
+    pub sum: u8,
     /// Bytes of `data` that a data row names; the rest of the regions is copied too.
     pub named: usize,
     /// SGI's routines: start and name.
     pub routines: Vec<(u64, String)>,
+    /// Names, of any segment's routines, that the facts hold only as working labels: not ours to use.
+    pub labels: BTreeSet<String>,
     pub pointers: Vec<Pointer>,
     /// The data rows of the data regions.
     pub rows: Vec<Row>,
@@ -83,27 +100,51 @@ impl Facts {
             return Err(format!("{}: not the segment the facts describe (sha256 {sha})", segment.display()).into());
         }
         let code = json(prefix, "code")?;
+        let labels = list(&code["functions"])?.iter().filter(|r| r["name_kind"] == "working-label");
+        let labels = labels.filter_map(|r| r["name"].as_str().map(String::from)).collect();
         let mut routines = Vec::new();
         let mut ends = Vec::new();
         for r in segment_rows(&code["functions"], name)? {
             let (start, size) = (hex(&r["address"]["address"])?, hex(&r["size"])?);
-            routines.push((start, r["name"].as_str().unwrap_or_default().to_string()));
+            // some rows carry no name, and an empty one is no symbol
+            routines.push((start, r["name"].as_str().map_or_else(|| format!("fn_{start:08x}"), String::from)));
             ends.push(start + size);
         }
         let address = |key: &str| row[key].as_str().map(|_| hex(&row[key])).transpose();
-        let (load, entry) = (address("load")?, address("entry")?);
-        let mut data = Vec::new();
+        let (load, entry) = (address("load")?.or(image.load), address("entry")?);
+        // a routine pointer may name the image through its other window
+        let unaliased = |a: u64| match (image.alias, load) {
+            (Some(alias), Some(load)) if (alias..alias + bytes.len() as u64).contains(&a) => a - alias + load,
+            _ => a,
+        };
+        let (mut data, mut code_regions) = (Vec::new(), Vec::new());
         for r in list(&row["regions"])? {
-            if matches!(r["kind"].as_str(), Some("readonly" | "data")) {
-                let (at, len, offset) = (hex(&r["address"])?, hex(&r["length"])? as usize, hex(&r["offset"])? as usize);
-                data.push((at, bytes.get(offset..offset + len).ok_or("facts: a region outside the segment")?.to_vec()));
+            let (at, len) = (hex(&r["address"])?, hex(&r["length"])?);
+            match r["kind"].as_str() {
+                Some("readonly" | "data") => {
+                    let offset = hex(&r["offset"])? as usize;
+                    let region = bytes.get(offset..offset + len as usize).ok_or("facts: a region outside the segment")?;
+                    data.push((at, region.to_vec()));
+                }
+                Some("code" | "vectors") => code_regions.push(at..at + len),
+                kind => return Err(format!("facts: a region of kind {kind:?}").into()),
             }
         }
-        // the Origin PROMs' facts give no regions: what follows the last routine is taken for data
-        if data.is_empty() && image.layout == Layout::Origin {
-            let load = load.ok_or("facts: no load address")?;
-            let end = ends.iter().copied().max().ok_or("facts: no routine")?;
-            data.push((end, bytes.get((end - load) as usize..).ok_or("facts: a routine past the segment")?.to_vec()));
+        let (mut vectors, mut links) = (Vec::new(), BTreeSet::new());
+        for v in code["vectors"].as_array().into_iter().flatten().filter(|v| v["address"]["segment"] == name) {
+            let at = hex(&v["address"]["address"])?;
+            vectors.push((at, hex(&v["target"])?));
+            if load.and_then(|l| bytes.get(at.wrapping_sub(l) as usize)).is_some_and(|b| b >> 2 == 3) {
+                links.insert(at);
+            }
+        }
+        let span = load.map(|l| l..l + ORIGIN_SPAN);
+        let mut ram_end = 0;
+        for m in code["memory"].as_array().into_iter().flatten().filter(|m| m["segment"] == name) {
+            let high = hex(&m["high"])?;
+            if span.as_ref().is_some_and(|s| s.contains(&high)) {
+                ram_end = ram_end.max(high);
+            }
         }
         data.sort_by_key(|(at, _)| *at);
         let spans: Vec<Range<u64>> = data.iter().map(|(at, b)| *at..*at + b.len() as u64).collect();
@@ -116,9 +157,9 @@ impl Facts {
         }
         let limit = match image.layout {
             Layout::O2 => PERMANENT_END,
-            Layout::Origin => load.ok_or("facts: no load address")? + ORIGIN_SPAN,
+            Layout::Flat => load.ok_or("facts: no load address")? + ORIGIN_SPAN,
         };
-        let mut covered = std::collections::BTreeSet::new();
+        let mut covered = BTreeSet::new();
         let mut bss_end = data_end;
         for r in segment_rows(&code["data"], name)?.chain(segment_rows(&code["objects"], name)?) {
             let start = hex(&r["address"]["address"])?;
@@ -138,10 +179,7 @@ impl Facts {
             }
         }
 
-        let width = match image.layout {
-            Layout::O2 => 4,
-            Layout::Origin => 8,
-        };
+        let width = image.width;
         let (mut pointers, mut words) = (Vec::new(), Vec::new());
         for p in list(&json(prefix, "pointers")?)? {
             if p["segment"] != name {
@@ -161,14 +199,17 @@ impl Facts {
             if !routine {
                 continue;
             }
+            let start = unaliased(target);
             pointers.push(Pointer {
                 at,
-                target,
-                at_start: hex(&p["target_row"])? == target,
+                target: start,
+                window: target.wrapping_sub(start),
+                at_start: hex(&p["target_row"])? == start,
                 sure,
                 why: p["why"].as_str().unwrap_or_default().to_string(),
             });
         }
-        Ok(Facts { data, bss_end, named: covered.len(), routines, pointers, rows, words, width, load, entry })
+        let sum = bytes.iter().fold(0u8, |s, b| s.wrapping_add(*b));
+        Ok(Facts { code: code_regions, vectors, links, ram_end, length: bytes.len(), sum, data, bss_end, named: covered.len(), routines, labels, pointers, rows, words, width, load, entry })
     }
 }

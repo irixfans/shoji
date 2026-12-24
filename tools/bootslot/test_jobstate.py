@@ -33,8 +33,8 @@ class JobstateCase(unittest.TestCase):
 
 class JobstateTest(JobstateCase):
     def test_the_cancelled_boot_of_a_stopped_agent_is_a_harness_fault(self):
-        # a batch job: the run agent returned after 81 seconds and its background srun was killed
-        rc, out = self.run_jobstate(row(317071, "FAILED", "00:01:21", "0:9"), "octane-logon")
+        # the run agent returned after 81 seconds and its background srun was killed
+        rc, out = self.run_jobstate(row(1001, "FAILED", "00:01:21", "0:9"), "octane-logon")
         self.assertEqual(rc, 5)
         self.assertIn("harness fault", out)
         self.assertIn("FAILED", out)
@@ -47,8 +47,8 @@ class JobstateTest(JobstateCase):
         self.assertIn("harness fault", out)
 
     def test_a_job_cancelled_while_pending_was_never_run(self):
-        # a batch job: cancelled by the driver's own uid 8 seconds after it was queued; sacct has no start time
-        rc, out = self.run_jobstate(row(317122, "CANCELLED by 1004", "00:00:00", "0:0", name="boot-onyx2-le-prom-desktop", start="None"), "onyx2-le-prom-desktop")
+        # cancelled by the driver's own uid 8 seconds after it was queued; sacct has no start time
+        rc, out = self.run_jobstate(row(1002, "CANCELLED by 1004", "00:00:00", "0:0", name="boot-onyx2-le-prom-desktop", start="None"), "onyx2-le-prom-desktop")
         self.assertEqual(rc, 7)
         self.assertIn("not run", out)
         self.assertIn("CANCELLED by 1004", out)
@@ -95,10 +95,10 @@ class JobstateTest(JobstateCase):
         self.assertIn("inconclusive", out)
 
     def test_the_newest_job_of_the_name_is_the_one_reported(self):
-        rows = row(313381, "FAILED", "00:07:51", "1:0") + row(317071, "FAILED", "00:01:21", "0:9") + row(315340, "COMPLETED", "00:17:50", "0:0")
+        rows = row(1007, "FAILED", "00:07:51", "1:0") + row(1010, "FAILED", "00:01:21", "0:9") + row(1008, "COMPLETED", "00:17:50", "0:0")
         rc, out = self.run_jobstate(rows, "octane-logon")
         self.assertEqual(rc, 5)
-        self.assertIn("317071", out)
+        self.assertIn("1010", out)
 
     def test_a_named_job_is_asked_for_by_its_boot_job_name(self):
         self.run_jobstate(row(1, "RUNNING", "00:00:01", "0:0"), "octane-logon", "--since", "2026-12-18T15:00:00")
@@ -108,10 +108,10 @@ class JobstateTest(JobstateCase):
         self.assertIn("2026-12-18T15:00:00", argv)
 
     def test_a_job_id_is_asked_for_by_id(self):
-        rc, out = self.run_jobstate(row(317071, "FAILED", "00:01:21", "0:9"), "--job", "317071")
+        rc, out = self.run_jobstate(row(1001, "FAILED", "00:01:21", "0:9"), "--job", "1001")
         self.assertEqual(rc, 5)
         with open(self.log) as f:
-            self.assertIn("--jobs=317071", f.read().split("\n"))
+            self.assertIn("--jobs=1001", f.read().split("\n"))
 
     def test_no_such_job_is_reported_not_guessed(self):
         rc, out = self.run_jobstate("", "octane-logon")
@@ -128,8 +128,8 @@ class JobstateTest(JobstateCase):
         self.assertIn("not finished", out)
 
     def test_label_names_a_kill_from_outside_a_harness_fault_and_only_slurms_timeout_a_timeout(self):
-        # a batch job (onyx350-usb) was cancelled 38 minutes into a 4 hour limit; the round's header called it a timeout
-        for rows, want, code in ((row(320134, "FAILED", "00:38:43", "0:9"), "harness fault", 5),
+        # an onyx350-usb job was cancelled 38 minutes into a 4 hour limit; the round's header called it a timeout
+        for rows, want, code in ((row(1003, "FAILED", "00:38:43", "0:9"), "harness fault", 5),
                                  (row(8, "TIMEOUT", "04:00:00", "0:15"), "timeout", 4),
                                  (row(9, "FAILED", "00:07:51", "1:0"), "check failed", 1),
                                  (row(10, "COMPLETED", "00:17:50", "0:0"), "ended normally", 0),
@@ -145,23 +145,23 @@ class RoundTest(JobstateCase):
         return self.run_jobstate(rows, "--round", *checks, *extra)
 
     def test_a_job_killed_in_its_second_minute_is_not_run(self):
-        # a batch job: the run agent returned at 20:09:24 and Slurm cancelled the step 79 seconds after it started
-        rc, out = self.round(row(317861, "FAILED", "00:01:19", "0:9", name="boot-indigo2-le-prom-desktop", start="2026-12-18T20:08:05"), "indigo2-le-prom-desktop")
+        # the run agent returned at 20:09:24 and Slurm cancelled the step 79 seconds after it started
+        rc, out = self.round(row(1004, "FAILED", "00:01:19", "0:9", name="boot-indigo2-le-prom-desktop", start="2026-12-18T20:08:05"), "indigo2-le-prom-desktop")
         self.assertEqual(rc, 7)
         self.assertRegex(out, r"^indigo2-le-prom-desktop: not run: ")
-        self.assertIn("317861", out)
+        self.assertIn("1004", out)
         self.assertNotIn("timeout", out.lower())
 
     def test_a_job_cancelled_while_pending_is_not_run(self):
-        # a batch job: cancelled 25 seconds after submission, never started
-        rc, out = self.round(row(317852, "CANCELLED by 1004", "00:00:00", "0:0", name="boot-indigo2-r5000-desktop", start="None"), "indigo2-r5000-desktop")
+        # cancelled 25 seconds after submission, never started
+        rc, out = self.round(row(1005, "CANCELLED by 1004", "00:00:00", "0:0", name="boot-indigo2-r5000-desktop", start="None"), "indigo2-r5000-desktop")
         self.assertEqual(rc, 7)
         self.assertRegex(out, r"^indigo2-r5000-desktop: not run: ")
         self.assertIn("CANCELLED by 1004", out)
 
     def test_a_check_with_no_job_is_not_run_and_named(self):
         # indigo2-gdi in round 3: its launch line failed in the shell, so bootslot never submitted it
-        rows = row(317864, "COMPLETED", "00:25:43", "0:0", name="boot-indigo2-net")
+        rows = row(1006, "COMPLETED", "00:25:43", "0:0", name="boot-indigo2-net")
         rc, out = self.round(rows, "indigo2-net", "indigo2-gdi")
         self.assertEqual(rc, 7)
         self.assertRegex(out, r"(?m)^indigo2-gdi: not run: no job boot-indigo2-gdi ")

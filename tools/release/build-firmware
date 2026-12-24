@@ -3,7 +3,7 @@
 #   chain/ip27/shim.elf, chain/ip27/layer-{origin200,origin2000}.bin
 #   chain/ip35/shim.elf, chain/ip35/layer-{origin300,fuel,origin350-tezro-onyx350}.bin
 #   indy/{ip24prom-le.elf,layer-ip22.bin,ip24unpack.elf,ip24nt.elf}
-#   devarc/flash-{ip27,ip27-origin2000,ip35,ip35-fuel,ip35-pic,o2}.bin   the bring-up firmware, run as the machine's firmware
+#   devarc/flash-{ip27,ip27-origin2000,ip35,ip35-fuel,ip35-pic,o2,indy}.bin   the bring-up firmware, run as the machine's firmware
 #   prom/ip27/ip27prom-le.elf, prom/ip35/ip35prom-le-free.elf             our little-endian PROMs, to be joined with the user's own SGI image
 #   o2/prom.bin                                                           the O2's rebuilt PROM image, whole
 # The builds are the ones tools/bootcheck/boot runs for the prom-desktop and le-prom checks, with the same Cargo features. None reads an
@@ -53,6 +53,8 @@ dev ip35 "" ip35
 dev ip35 ",fuel" ip35-fuel
 dev ip35 ",pic" ip35-pic
 dev o2 "" o2
+step devarc-indy ctr env SHOJI_NATIVE=1 sh /src/devarc/build.sh ip22rom /o/devarc-indy
+cp "$work/devarc-indy/flash-ip22rom.bin" "$out/devarc/flash-indy.bin"
 
 step prom-ip27 ctr env SHOJI_NATIVE=1 sh /src/ip27/prom/build.sh --order le --features nt-handover /o/prom-ip27
 cp "$work/prom-ip27/ip27prom-le.elf" "$out/prom/ip27/ip27prom-le.elf"

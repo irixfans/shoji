@@ -169,6 +169,9 @@ def driver_lines(drivers, sif_text=None):
             # Microsoft's own adapters: the miniport in the drivers directory, the OEMNAD script left in the source directory for the network pages
             put("SourceDisksFiles.mips", f"{n}.sys = 1,,,,,,,4,1")
             put("SourceDisksFiles.mips", f"{d['inf']} = 1,,,,,,,2,0,0")
+            # sgimkiso's PCI ID hints for Setup's adapter search, once
+            if d.get("pci"):
+                put("SourceDisksFiles.mips", "sgioemdh.inf = 1,,,,,,,20,0,0,netoemdh.inf")
             continue
         files = f"files.{n}"
         put("SourceDisksFiles.mips", f"{n}.sys = 1,,,,,,_x,4,1")

@@ -132,8 +132,8 @@ class Manifest(unittest.TestCase):
         text = (tm.REPO / "ip35/setup/manifest.toml").read_text()
         out = oemprobe.driver_add(text)
         add = oemprobe.parse_add(out)
-        self.assertEqual(add["Map.Keyboard"], ["ioc3kbd = SGI-IOC3-KEYB"])
-        self.assertEqual(add["Extenders.Load"], ["ioc3kbd = ioc3kbd.sys,4"])
+        self.assertEqual(add["Map.Keyboard"], ["usbohci = SGI-USB-KEYB"])
+        self.assertEqual(add["Extenders.Load"], ["usbohci = usbohci.sys,4"])
 
 
 def probe_cases():

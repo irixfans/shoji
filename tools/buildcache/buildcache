@@ -231,7 +231,7 @@ def kits(cache, names, work=pathlib.Path("/w")):
 
 
 def write_cachedir_tag(directory):
-    """Mark directory as reclaimable so Launcher's prune (and any backup tool) may drop it when idle."""
+    """Mark directory as reclaimable so the run tool's prune (and any backup tool) may drop it when idle."""
     tag = pathlib.Path(directory) / "CACHEDIR.TAG"
     if not tag.exists():
         tag.write_text(CACHEDIR_TAG)

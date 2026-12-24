@@ -1,12 +1,14 @@
 //! What differs between the PROMs a crate can be assembled for.
 
+use std::ops::Range;
+
 /// Where a PROM's image goes in memory.
 #[derive(Clone, Copy, PartialEq)]
 pub enum Layout {
     /// The O2's `firmware` segment, which `recomp-link` packs into a flash image.
     O2,
-    /// A flat Origin PROM at its load address; linked and measured, with no image writer yet.
-    Origin,
+    /// A flat PROM at its load address: the Origin ones, and the Indy's.
+    Flat,
 }
 
 pub struct Image {
@@ -18,8 +20,20 @@ pub struct Image {
     pub hand: &'static str,
     /// Big- then little-endian target specs, under the checkout.
     pub targets: [&'static str; 2],
-    /// A second address SGI's code runs at, standing for the load address: uncached, or the reset-vector window.
+    /// A second address SGI's code runs at, standing for the load address: uncached, cached, or the reset-vector window.
     pub alias: Option<u64>,
+    /// The bytes of one pointer.
+    pub width: u64,
+    /// The load address, when the facts give none.
+    pub load: Option<u64>,
+    /// Where our `.bss` goes, when not above the RAM the facts record.
+    pub bss: Option<Range<u64>>,
+    /// SGI's variables outside its image, which translated routines name by address.
+    pub ram: Option<Range<u64>>,
+    /// The offset of the first vector slot that is an exception vector.
+    pub exceptions: u64,
+    /// Where the exception frame and stack go, when `.bss` cannot take them.
+    pub exception_ram: Option<u64>,
 }
 
 pub const O2: Image = Image {
@@ -29,34 +43,58 @@ pub const O2: Image = Image {
     hand: "hand",
     targets: ["ip32/targets/mips-r5000-none.json", "ip32/targets/mipsel-r5000-none.json"],
     alias: Some(0xa100_0000),
+    width: 4,
+    load: None,
+    bss: None,
+    ram: None,
+    exceptions: 0x100,
+    exception_ram: None,
 };
 
 const ORIGIN_TARGETS: [&str; 2] = ["ip27/prom/targets/mips64-r10000-none.json", "ip27/prom/targets/mips64el-r10000-none.json"];
 
+// a CPU PROM's .bss is in its flash window, so the exception frame and stack are in cache-as-RAM above the boot stack
+const ORIGIN_EXCEPTION_RAM: Option<u64> = Some(0xa800_0000_0010_4000);
+
 pub const IP27: Image = Image {
     name: "ip27",
     segment: "ip27prom",
-    layout: Layout::Origin,
+    layout: Layout::Flat,
     hand: "hand/ip27",
     targets: ORIGIN_TARGETS,
     alias: Some(0xffff_ffff_bfc0_0000),
+    width: 8,
+    load: None,
+    bss: None,
+    ram: None,
+    exceptions: 0x100,
+    exception_ram: ORIGIN_EXCEPTION_RAM,
 };
 
-pub const IO6: Image =
-    Image { name: "io6", segment: "io6prom", layout: Layout::Origin, hand: "hand/io6", targets: ORIGIN_TARGETS, alias: None };
+pub const IO6: Image = Image { name: "io6", segment: "io6prom", hand: "hand/io6", alias: None, exception_ram: None, ..IP27 };
 
-pub const IP35: Image = Image {
-    name: "ip35",
-    segment: "ip35prom",
-    layout: Layout::Origin,
-    hand: "hand/ip35",
-    targets: ORIGIN_TARGETS,
-    alias: Some(0xffff_ffff_bfc0_0000),
+pub const IP35: Image = Image { name: "ip35", segment: "ip35prom", hand: "hand/ip35", ..IP27 };
+
+/// The Indy's (IP24) 5.3 PROM: flash at 0xbfc00000, the same bytes cached at 0x9fc00000, RAM from 0x08000000.
+pub const IP24: Image = Image {
+    name: "ip24",
+    segment: "image",
+    layout: Layout::Flat,
+    hand: "hand/ip24",
+    targets: ["ip22/prom/targets/mips-r4000-none.json", "ip22/prom/targets/mipsel-r4000-none.json"],
+    alias: Some(0x9fc0_0000),
+    width: 4,
+    load: Some(0xbfc0_0000),
+    // uncached, under the lowest address SGI's PROM is recorded writing near the top of the first 8 MiB
+    bss: Some(0xa872_0000..0xa873_e000),
+    ram: Some(0xa873_e000..0xa880_0000),
+    exceptions: 0x200,
+    exception_ram: None,
 };
 
 impl Image {
     pub fn by_name(name: &str) -> Option<&'static Image> {
-        [&O2, &IP27, &IO6, &IP35].into_iter().find(|i| i.name == name)
+        [&O2, &IP27, &IO6, &IP35, &IP24].into_iter().find(|i| i.name == name)
     }
 
     /// The generated crate's package name.

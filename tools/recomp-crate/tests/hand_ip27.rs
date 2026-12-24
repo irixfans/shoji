@@ -1,5 +1,5 @@
-//! The IP27 hand-written routines, linked into a stand-alone image and run by hand_ip27.py under Unicorn. Runs in the
-//! toolchain image. An Origin crate has no image writer, so the test links its own.
+//! The IP27's and IP35's hand-written routines, linked into a stand-alone image each and run by hand_ip27.py and
+//! hand_ip35.py under Unicorn. Runs in the toolchain image. An Origin crate has no image writer, so the test links its own.
 
 mod clippy;
 
@@ -17,6 +17,44 @@ const ROUTINES: &[&str] = &[
     "test_scache_arrays",
     "invalidate_scache",
     "claim_dcache_lines",
+    "reset_entry",
+    "recomp_reset",
+    "recomp_exception",
+    "write_window_entry",
+    "map_window_flash",
+    "map_window_ram_uncached",
+    "map_window_ram_cached",
+    "map_window_node_ram",
+    "read_entry_hi",
+    "read_entry_lo",
+    "setjmp",
+    "longjmp",
+    "arm_fault_return",
+    "drop_fault_return",
+];
+
+// what the reset routines call that is translated, or not there yet; hand_ip27.py sees the calls
+const STAND_INS: &[&str] = &["init_i2c_controller", "start_node_timer", "run_prom_main"];
+
+const IP35_ROUTINES: &[&str] = &[
+    "clear_icache",
+    "clear_dcache",
+    "clear_scache",
+    "claim_dcache_lines",
+    "reset_entry",
+    "recomp_reset",
+    "recomp_exception",
+    "write_window_entry",
+    "map_window_flash",
+    "map_window_ram_uncached",
+    "map_window_ram_cached",
+    "map_window_node_ram",
+    "read_entry_hi",
+    "read_entry_lo",
+    "setjmp",
+    "longjmp",
+    "arm_fault_return",
+    "drop_fault_return",
 ];
 
 // the pattern tables are SGI's data; hand_ip27.py puts its own there
@@ -36,33 +74,46 @@ g_c00000001fc74b90 = 0xffffffff80200090;
 
 #[test]
 fn the_ip27_hand_written_routines_behave_in_both_byte_orders() {
+    check(&recomp_crate::images::IP27, ROUTINES, STAND_INS);
+}
+
+#[test]
+fn the_ip35_hand_written_routines_behave_in_both_byte_orders() {
+    check(&recomp_crate::images::IP35, IP35_ROUTINES, &["start_node_timer", "run_prom_main"]);
+}
+
+fn check(image: &recomp_crate::images::Image, routines: &[&str], stand_ins: &[&str]) {
+    let (name, krate) = (image.name, image.krate().replace('-', "_"));
     let tests = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests");
     let root = tests.join("../../..");
     for order in ["mips64", "mips64el"] {
-        let d = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("hand-ip27-{order}"));
+        let d = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("hand-{name}-{order}"));
         fs::create_dir_all(d.join("units")).unwrap();
         fs::create_dir_all(d.join("image/src")).unwrap();
-        let hand = root.join("recomp/hand/ip27");
-        let image = &recomp_crate::images::IP27;
+        let hand = root.join("recomp").join(image.hand);
         recomp_crate::generate_for(image, &d.join("units"), "{}", &d.join("crate"), &root.join("recomp/rt"), Some(&hand), None, &BTreeSet::new())
             .unwrap();
         let spec = root.join(format!("ip27/prom/targets/{order}-r10000-none.json"));
         assert_eq!(clippy::hand_findings(&d.join("crate"), &spec, &d.join("clippy")), []);
         fs::write(
             d.join("image/Cargo.toml"),
-            "[package]\nname = \"image\"\nversion = \"0.0.0\"\nedition = \"2021\"\n\n\
-             [dependencies]\nrecomp-ip27 = { path = \"../crate\" }\n\n[workspace]\n\n\
-             [profile.release]\npanic = \"abort\"\nopt-level = \"s\"\n",
+            format!(
+                "[package]\nname = \"image\"\nversion = \"0.0.0\"\nedition = \"2021\"\n\n\
+                 [dependencies]\nrecomp-{name} = {{ path = \"../crate\" }}\n\n[workspace]\n\n\
+                 [profile.release]\npanic = \"abort\"\nopt-level = \"s\"\n"
+            ),
         )
         .unwrap();
-        let keep: String = ROUTINES.iter().map(|r| format!("    Address(recomp_ip27::routines::{r} as *const ()),\n")).collect();
+        let keep: String = routines.iter().map(|r| format!("    Address({krate}::routines::{r} as *const ()),\n")).collect();
+        // each stores its own number, or the linker folds them into one
+        let stand_ins: String = stand_ins.iter().enumerate().map(|(i, n)| format!("#[no_mangle]\npub unsafe extern \"C\" fn {n}() {{\n    core::ptr::write_volatile(0xffffffff80600000u64 as *mut usize, {i});\n}}\n")).collect();
         fs::write(
             d.join("image/src/main.rs"),
             format!(
                 "#![no_std]\n#![no_main]\n#[panic_handler]\nfn panic(_: &core::panic::PanicInfo) -> ! {{\n    loop {{}}\n}}\n\
                  #[repr(transparent)]\nstruct Address(*const ());\nunsafe impl Sync for Address {{}}\n\
-                 #[used]\n#[link_section = \".keep\"]\nstatic KEEP: [Address; {}] = [\n{keep}];\n",
-                ROUTINES.len()
+                 #[used]\n#[link_section = \".keep\"]\nstatic KEEP: [Address; {}] = [\n{keep}];\n{stand_ins}",
+                routines.len()
             ),
         )
         .unwrap();
@@ -78,7 +129,7 @@ fn the_ip27_hand_written_routines_behave_in_both_byte_orders() {
             .unwrap();
         assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
         let o = Command::new("python3")
-            .arg(tests.join("hand_ip27.py"))
+            .arg(tests.join(format!("hand_{name}.py")))
             .env("ELF", d.join(format!("target/{order}-r10000-none/release/image")))
             .env("ORDER", order)
             .env("PYTHONDONTWRITEBYTECODE", "1")

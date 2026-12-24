@@ -1,5 +1,5 @@
 #!/bin/sh
-# usage: count.sh [--image o2|ip27|io6|ip35] [--registers FILE] [--strict] UNITS RESULTS.json WORKDIR   In the toolchain image, for each
+# usage: count.sh [--image o2|ip27|io6|ip35|ip24] [--registers FILE] [--strict] UNITS RESULTS.json WORKDIR   In the toolchain image, for each
 # byte order, builds the generated crate, leaves out the routines rustc rejects and repeats until the rest build, then counts what
 # recomp-lint and clippy find in it. With --strict it fails when there is any finding.
 set -eu
@@ -19,7 +19,8 @@ fi
 case $image in
 o2) specs="ip32/targets/mips-r5000-none ip32/targets/mipsel-r5000-none" ;;
 ip27 | io6 | ip35) specs="ip27/prom/targets/mips64-r10000-none ip27/prom/targets/mips64el-r10000-none" ;;
-*) echo "count.sh: --image is o2, ip27, io6 or ip35" >&2; exit 2 ;;
+ip24) specs="ip22/prom/targets/mips-r4000-none ip22/prom/targets/mipsel-r4000-none" ;;
+*) echo "count.sh: --image is o2, ip27, io6, ip35 or ip24" >&2; exit 2 ;;
 esac
 here=$(cd "$(dirname "$0")" && pwd)
 root=$here/../..

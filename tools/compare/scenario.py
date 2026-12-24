@@ -84,7 +84,7 @@ MACHINES = {
                        spec=["dev stop ic 90000000000"]),
 }
 # The Origin 300 launch takes only its catalogue PROM path, whose hash it checks. A run of another image names
-# it in LAUNCHER_PROM_HYBRID, which a private change to the run tool reads after that check (see the prom notebook).
+# it in SHOJI_PROM_HYBRID, which a private change to the run tool reads after that check (see the prom notebook).
 POLL_SECONDS = 5
 
 
@@ -335,7 +335,7 @@ def main() -> int:
         if not a.assets:
             ap.error("%s needs --assets (or SHOJI_RUN_ASSETS)" % a.machine)
         root = a.assets.parent
-        os.environ["LAUNCHER_PROM_HYBRID"] = str(a.firmware.resolve())
+        os.environ["SHOJI_PROM_HYBRID"] = str(a.firmware.resolve())
         fw_args = []
     else:
         (root / "assets" / "firmware").mkdir(parents=True, exist_ok=True)

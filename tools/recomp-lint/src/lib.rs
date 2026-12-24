@@ -4,7 +4,7 @@ use proc_macro2::{Span, TokenStream, TokenTree};
 use syn::visit::{self, Visit};
 
 /// Every rule [`lint`] can report.
-pub const RULES: [&str; 4] = ["asm", "raw address", "register name", "state machine"];
+pub const RULES: [&str; 5] = ["asm", "raw address", "unnamed routine", "register name", "state machine"];
 
 /// (line, rule, the name or number that broke it)
 pub type Finding = (usize, &'static str, String);
@@ -35,6 +35,8 @@ fn idents(tokens: TokenStream, runtime: bool, found: &mut Vec<Finding>) {
                     "asm" | "naked_asm" | "global_asm" if !runtime => "asm",
                     "current_block" => "state machine",
                     _ if register(&n) => "register name",
+                    // a working name until the rewrite step gives it one of ours; counted apart from addresses
+                    _ if n.strip_prefix("fn_").is_some_and(hex) => "unnamed routine",
                     _ if address_name(&n) => "raw address",
                     _ => continue,
                 };
@@ -60,12 +62,15 @@ fn register(name: &str) -> bool {
     matches!((class, number), (Some('v' | 'k'), Some(0..=1)) | (Some('a'), Some(0..=7)) | (Some('t'), Some(0..=9)) | (Some('s'), Some(0..=8)))
 }
 
+fn hex(h: &str) -> bool {
+    h.len() >= 4 && h.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
 fn address_name(name: &str) -> bool {
-    let hex = |h: &str| h.len() >= 4 && h.bytes().all(|b| b.is_ascii_hexdigit());
     let n = name.trim_start_matches('_');
     // Ghidra's data labels, and its `<type>Ram<address>` globals
     ["DAT_", "PTR_"].iter().any(|p| n.starts_with(p))
-        || ["fn_", "FUN_", "func_0x"].iter().any(|p| n.strip_prefix(p).is_some_and(hex))
+        || ["FUN_", "func_0x"].iter().any(|p| n.strip_prefix(p).is_some_and(hex))
         || n.split_once("Ram").is_some_and(|(kind, at)| !kind.is_empty() && kind.bytes().all(|b| b.is_ascii_lowercase()) && hex(at))
 }
 
@@ -204,7 +209,7 @@ fn f() -> &'static str { "asm!" }"#, false), [""; 0]);
 
     #[test]
     fn raw_addresses_as_names_and_call_targets() {
-        for src in ["fn f() { fn_c00000001fc5a7a0(); }", "fn f() { FUN_bfc01234(); }", "fn f() { func_0x9fc00400(1); }",
+        for src in ["fn f() { FUN_bfc01234(); }", "fn f() { func_0x9fc00400(1); }",
                     "static X: u32 = DAT_81000000;",
                     "fn f() { (0xbfc00000usize as *const fn())(); }",
                     "fn f() { unsafe { core::mem::transmute::<usize, fn()>(0x9fc00400)() } }",
@@ -212,7 +217,14 @@ fn f() -> &'static str { "asm!" }"#, false), [""; 0]);
                     "fn f() { unsafe { core::mem::transmute::<*mut u8, fn()>(*(0x9fc00400usize as *mut *mut u8))() } }"] {
             assert_eq!(rules(src, false), ["raw address"], "{src}");
         }
-        assert_eq!(rules("#[link_section = \".text.fn_5a7a0\"] fn vector_read() { let p = 0xbf000000 as *const u32; }", false), [""; 0]);
+        assert_eq!(rules("#[link_section = \".text.fn_5a7a0\"] fn read_table() { let p = 0xbf000000 as *const u32; }", false), [""; 0]);
+    }
+
+    #[test]
+    fn a_routine_still_named_by_its_address_is_counted_apart() {
+        for src in ["fn f() { fn_c00000001fc5a7a0(); }", "fn fn_81000498() {}", r#"extern "C" { fn fn_81000498(); }"#] {
+            assert_eq!(rules(src, false), ["unnamed routine"], "{src}");
+        }
     }
 
     #[test]

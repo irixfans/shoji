@@ -51,8 +51,8 @@ fn counts(out: &Path) -> Vec<(String, usize)> {
         .collect()
 }
 
-fn expected(n: [usize; 5]) -> Vec<(String, usize)> {
-    ["asm", "raw address", "register name", "state machine", "clippy"].iter().map(|c| c.to_string()).zip(n).collect()
+fn expected(n: [usize; 6]) -> Vec<(String, usize)> {
+    ["asm", "raw address", "unnamed routine", "register name", "state machine", "clippy"].iter().map(|c| c.to_string()).zip(n).collect()
 }
 
 // the feature is what c2rust asks for; it is stable now, so the crate must not
@@ -68,29 +68,29 @@ fn a_clean_crate_counts_nothing_and_passes_strict() {
     let (out, json) = assemble("clean", &[CLEAN]);
     let (ok, said) = check(&["--strict"], &out, &json);
     assert!(ok, "{said}");
-    assert_eq!(counts(&out), expected([0; 5]));
+    assert_eq!(counts(&out), expected([0; 6]));
 }
 
 #[test]
 fn each_check_counts_its_planted_violation() {
-    let planted: [(&str, &str, [usize; 5], &str); 6] = [
-        ("asm", "/// # Safety\n/// None.\npub unsafe fn planted() {\n    core::arch::asm!(\"nop\");\n}\n", [1, 0, 0, 0, 0], "asm"),
+    let planted: [(&str, &str, [usize; 6], &str); 6] = [
+        ("asm", "/// # Safety\n/// None.\npub unsafe fn planted() {\n    core::arch::asm!(\"nop\");\n}\n", [1, 0, 0, 0, 0, 0], "asm"),
         (
             "call",
             "/// # Safety\n/// None.\npub unsafe fn planted() {\n    core::mem::transmute::<usize, unsafe fn()>(0x9fc00400)();\n}\n",
-            [0, 1, 0, 0, 0],
+            [0, 1, 0, 0, 0, 0],
             "0x9fc00400",
         ),
-        ("register", "pub fn planted(a0: u32) -> u32 {\n    a0\n}\n", [0, 0, 2, 0, 0], "a0"),
+        ("register", "pub fn planted(a0: u32) -> u32 {\n    a0\n}\n", [0, 0, 0, 2, 0, 0], "a0"),
         (
             "state",
             "pub fn planted(mut s: u32) {\n    loop {\n        match s {\n            0 => s = 1,\n            1 => s = 2,\n            _ => break,\n        }\n    }\n}\n",
-            [0, 0, 0, 1, 0],
+            [0, 0, 0, 0, 1, 0],
             "s",
         ),
-        ("clippy", "pub fn planted(x: u32) -> u32 {\n    return x;\n}\n", [0, 0, 0, 0, 1], "clippy::needless_return"),
+        ("clippy", "pub fn planted(x: u32) -> u32 {\n    return x;\n}\n", [0, 0, 0, 0, 0, 1], "clippy::needless_return"),
         // the generated crate may not allow this away
-        ("unused", "pub fn planted() {\n    let x = 1;\n}\n", [0, 0, 0, 0, 1], "unused_variables"),
+        ("unused", "pub fn planted() {\n    let x = 1;\n}\n", [0, 0, 0, 0, 0, 1], "unused_variables"),
     ];
     for (name, unit, n, what) in planted {
         let (out, json) = assemble(name, &[unit]);

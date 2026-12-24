@@ -16,12 +16,20 @@ runtime directory	(?<![\w.~-])/run/user\b
 agent scratch path	(?<![\w.~-])/tmp/claude
 
 # private tools, services and queues
-private run tool	tools/origami\b|\$\{?ORIGAMI\b|\bORIGAMI(?:_[A-Z]+)?=|origami-dist|origami-tests|\bOrigami (?:#|PR |pull request )\d
-private run tool variable	\bORIGAMI(?:_[A-Z]+)?\b(?![ -]?[a-z])
+private run tool	tools/origami\b|\$\{?ORIGAMI\b|\bORIGAMI(?:_[A-Z0-9]+)*=|origami-dist|origami-tests|\bOrigami (?:#|PR |pull request )\d
+private run tool variable	\bORIGAMI(?:_[A-Z0-9]+)*\b(?![ -]?[a-z])
+private run tool by name	(?<![\w-])Origami(?![\w-])(?!"| (?:CRIME|Express|InfiniteReality|IMPACT|Newport|VPro|test)\b)
+private run tool name	\borigami-(?:docs|library|re-maintainer)\b|\.config/origami\b|(?<![\w-])origami (?:run|build|qmp|gdb|console)\b|^\s*origami:\s
 proof bench	(?i)proof[ -]?bench
-secret store reference or gateway	(?i)subrouter|\bop://(?!Vault/item/field\b)\S+
+secret store reference or gateway	(?i)subrouter|1password|\bop://(?!Vault/item/field\b)\S+
 batch queue	(?i)(?:--qos[= ]|--partition[= ])(?![$*"'])\w+|\b(?:srun|sbatch)\b[^\n]*? -p (?![$"'])\w+|\bQOS `\w+`|\bSlurm\b[^\n]{0,30}\bpartition `\w+`
 forge branch prefix	(?<![\w/-])fj/[\w./-]+
+
+# numbers only the lab's forge and cluster can look up; say what changed, or the commit
+forge pull request	(?:\b[Pp]ull[ -]requests?|\bPRs?) ?#?\d+\b|\bqemu#\d+
+private repository issue	\binfra/[\w.-]+ ?#\d+
+cluster job id	(?i)\bslurm(?: jobs?)?(?: id)? #?\d{4,}|\bjobs? #?\d{5,}\b
+queue name	\bBOOTSLOT_(?:PARTITION|QOS)\b[^\n]{0,4}["'](?!example-)\w|\bQOS = ["'](?!example-)\w
 
 # internal process words
 agent or model name	(?i)\bsub-?agents?\b|\bchatgpt\b

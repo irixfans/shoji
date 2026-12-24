@@ -44,8 +44,8 @@ SER = {n: [f"$OEM$/{n.upper()}/{n.upper()}.SYS", f"$OEM$/{n.upper()}/OEMSETUP.IN
 EXTRA = {"ip27/setup-onyx2": ["$OEM$/AUTOLOGN.INF", "$OEM$/CMDLINES.TXT", "MIPS/KONA.DLL", "MIPS/KONA.SYS"] + NET,
          "ip22/setup": ["$OEM$/$$/SYSTEM32/NEWPTGL.DLL", "$OEM$/CMDLINES.TXT", "$OEM$/NEWPTGL.INF", "$OEM$/POWEROFF.INF", "$OEM$/WELCOME.INF", "MIPS/NEWPORT.DLL", "MIPS/NEWPORT.SYS", *SER["sccser"], *SEEQ],
          "ip32/setup": ["$OEM$/CMDLINES.TXT", "$OEM$/$$/SYSTEM32/CRIMEGL.DLL", "$OEM$/KBDPORT.INF", "$OEM$/OPENGL.INF", "$OEM$/POWEROFF.INF", "MIPS/CRIME.DLL", "MIPS/CRIME.SYS", "MIPS/MACEKBD.SYS", *SER["maceser"], *MACENET],
-         "ip35/setup": ["$OEM$/AUTOLOGN.INF", "$OEM$/CMDLINES.TXT", "$OEM$/KBDPORT.INF", "$OEM$/WELCOME.INF", "MIPS/IOC3KBD.SYS"],
-         "ip35/setup-server": ["$OEM$/CMDLINES.TXT", "$OEM$/KBDPORT.INF", "$OEM$/WELCOME.INF", "MIPS/IOC3KBD.SYS"]}
+         "ip35/setup": ["$OEM$/AUTOLOGN.INF", "$OEM$/CMDLINES.TXT", "$OEM$/KBDPORT.INF", "$OEM$/WELCOME.INF", "MIPS/USBOHCI.SYS"],
+         "ip35/setup-server": ["$OEM$/CMDLINES.TXT", "$OEM$/KBDPORT.INF", "$OEM$/WELCOME.INF", "MIPS/USBOHCI.SYS"]}
 IOC3KBD = ["$OEM$/CMDLINES.TXT", "$OEM$/KBDPORT.INF", "MIPS/IOC3KBD.SYS"]
 EXTRA.update({d: NET + IOC3KBD + SER["ioc3ser"] for d in LAYOUTS if d.startswith("ip27/") and not d.startswith("ip27/setup-onyx2")})
 for _d in ("ip27/setup", "ip27/setup-vga", "ip27/setup-vga-mp", "ip27/setup-mp", "ip27/setup-mp-server", "ip27/setup-vga-server", "ip27/setup-server"):
@@ -455,7 +455,7 @@ class Ip35Keyboard(unittest.TestCase):
         for d in ("ip35/setup", "ip35/setup-server"):
             m = mkoem.load(REPO / d)[1]
             self.assertNotIn("legacy_standins", m, d)
-            self.assertEqual([x["name"] for x in m["driver"]], ["ioc3kbd"], d)
+            self.assertEqual([x["name"] for x in m["driver"]], ["usbohci"], d)
             for ident in (m["driver"][0]["identifier"], m["driver"][0]["pointer_identifier"]):
                 self.assertIn(f'"{ident}"', tree, d)
         for retail in ("PCAT_ENHANCED", "PS2 MOUSE"):
@@ -467,7 +467,7 @@ class Ip35Keyboard(unittest.TestCase):
             self.assertEqual(m["driver"][0]["group"], "Keyboard Port", d)
             self.assertIn("KBDPORT.INF", (REPO / d / "cmdlines.txt").read_text().upper(), d)
             inf = (REPO / d / "inf/kbdport.inf").read_text()
-            self.assertIn('Services\\ioc3kbd","Group",0,"Keyboard Port"', inf, d)
+            self.assertIn('Services\\usbohci","Group",0,"Keyboard Port"', inf, d)
             self.assertIn({"dest": "$OEM$/KBDPORT.INF", "source": "inf/kbdport.inf"}, m["file"], d)
 
     def test_no_i8042prt_file_is_ours(self):

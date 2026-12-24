@@ -11,7 +11,8 @@ tools/leakcheck/leakcheck --history            # per kind, how many commits carr
 ```
 
 - `terms.txt`: `LABEL<TAB>REGEX` rows, none of which names a host. They catch private address ranges, internal host
-  suffixes, forge links, absolute paths on a lab host, the lab's tools, queues and secret references, and its process words.
+  suffixes, forge links, absolute paths on a lab host, the lab's tools, queues and secret references, pull request and cluster job
+  numbers, and its process words. The product name in the GL driver strings passes; other uses of it do not.
 - Names of the hosts and domains themselves are not in the repository. List one regular expression per line in
   `.leak-terms` (ignored by git), `~/.config/shoji-leak-terms` or the file `SHOJI_LEAK_TERMS` names; the CI workflow
   passes the denylist secret in `DENYLIST`. A hit on a private name prints only its length.

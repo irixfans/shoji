@@ -101,6 +101,22 @@ fn disagreements_are_reported_and_rustc_sees_them() {
 }
 
 #[test]
+fn a_unit_may_carry_private_helpers_beside_its_one_routine() {
+    let unit = r#"unsafe extern "C" fn helper(a0: u32) {}
+#[no_mangle]
+pub unsafe extern "C" fn routine() -> u32 {
+    helper(1);
+    0
+}
+"#;
+    let (out, r) = run("helpers", &[(0x8100_0000, "pass", unit)], &[]);
+    assert_eq!(r.included, 1);
+    assert!(fs::read_to_string(out.join("src/routines.rs")).unwrap().contains("::r_81000000::routine;"));
+    let (ok, err) = check(&out);
+    assert!(ok, "{err}");
+}
+
+#[test]
 fn two_routines_with_one_name_are_both_left_out() {
     let (out, r) = run("dup", &[(0x8100_0000, "pass", LEAF), (0xbfc0_0000, "pass", LEAF), (0x8101_0000, "pass", CALLER)], &[]);
     assert_eq!(r.included, 1);
@@ -143,6 +159,28 @@ fn a_listed_hand_written_routine_replaces_the_translated_one() {
 }
 
 #[test]
+fn a_hand_declaration_reaches_a_translated_routine_by_the_name_callees_gives_its_address() {
+    let d = dir("callees");
+    fs::create_dir_all(d.join("hand")).unwrap();
+    fs::write(d.join("hand/routines.tsv"), "0x81000100\tstart\twhy\n").unwrap();
+    fs::write(d.join("hand/r_81000100.rs"), CALLER.replace("leaf", "our_name").replace("caller", "start")).unwrap();
+    fs::write(d.join("hand/callees.tsv"), "# comment\n0x81000000\tour_name\n").unwrap();
+    fs::write(d.join("units/r_81000000.rs"), LEAF).unwrap();
+    let results = r#"{"0x81000000": {"status": "pass"}}"#;
+    let out = d.join("out");
+    let r = generate(&d.join("units"), results, &out, &d.join("rt"), Some(&d.join("hand")), None, &BTreeSet::new()).unwrap();
+    assert_eq!(r.missing, [("outside".to_string(), 1, "no unit".to_string())]);
+    assert!(fs::read_to_string(out.join("src/routines.rs")).unwrap().contains("::leaf as our_name;"));
+    let (ok, err) = check(&out);
+    assert!(ok, "{err}");
+
+    // a routine that failed its check is missing under our name, for its own reason
+    let results = r#"{"0x81000000": {"status": "differs"}}"#;
+    let r = generate(&d.join("units"), results, &out, &d.join("rt"), Some(&d.join("hand")), None, &BTreeSet::new()).unwrap();
+    assert!(r.missing.contains(&("our_name".to_string(), 1, "differs".to_string())), "{:?}", r.missing);
+}
+
+#[test]
 fn units_reach_the_rules_register_file_as_crate_registers() {
     let d = dir("registers");
     fs::write(d.join("registers.rs"), "#![allow(dead_code)]\npub const CONTROL: u32 = 0xb400_0008;\n").unwrap();
@@ -169,4 +207,39 @@ fn an_origin_crate_names_its_routines_by_64_bit_address() {
     assert!(fs::read_to_string(out.join("src/routines.rs")).unwrap().contains("r_c00000001fc00080::caller;"));
     let (ok, err) = check(&out);
     assert!(ok, "{err}");
+}
+
+#[test]
+fn a_routine_that_never_returns_and_matched_as_far_as_checked_is_linked() {
+    let (_, r) = run("prefix", &[(0x8100_0000, "pass", LEAF), (0x8101_0000, "passprefix", CALLER)], &[]);
+    assert_eq!(r.included, 2);
+}
+
+#[test]
+fn a_routine_under_a_runtime_symbol_without_its_signature_is_exported_under_another_name() {
+    // SGI's memset returns nothing, which rustc refuses under C's name; its memcpy takes what C's does
+    let memset = "#[no_mangle]\npub unsafe extern \"C\" fn memset(a0: i32, a1: i32, a2: i32) {}\n";
+    let memcpy = "#[no_mangle]\npub unsafe extern \"C\" fn memcpy(a0: *mut u8, a1: *const u8, a2: usize) -> *mut u8 {\n    a0\n}\n";
+    let caller = CALLER.replace("fn outside(a0: ::core::ffi::c_int);", "fn memset(a0: i32, a1: i32, a2: i32);").replace("outside(1)", "memset(1, 2, 3)");
+    let (out, r) = run("runtime", &[(0x8100_0000, "pass", memset), (0x8101_0000, "pass", memcpy), (0x8102_0000, "pass", LEAF), (0x8103_0000, "pass", &caller)], &[]);
+    assert_eq!((r.included, r.missing.len(), r.signatures.len()), (4, 0, 0));
+    let routines = fs::read_to_string(out.join("src/routines.rs")).unwrap();
+    assert!(routines.contains("::r_81000000::sgi_memset;") && routines.contains("::sgi_memset as memset;"), "{routines}");
+    assert!(routines.contains("::r_81010000::memcpy;"), "{routines}");
+    let (ok, err) = check(&out);
+    assert!(ok, "{err}");
+}
+
+#[test]
+fn callers_of_the_hand_written_instruction_cache_fill_pass_its_address_unsigned() {
+    let d = dir("fill");
+    let caller = CALLER
+        .replace("fn outside(a0: ::core::ffi::c_int);", "fn icache_fill_block(a0: u32);")
+        .replace("outside(1)", "icache_fill_block(1)");
+    fs::write(d.join("units/r_81000000.rs"), LEAF).unwrap();
+    fs::write(d.join("units/r_81010000.rs"), caller).unwrap();
+    let results = r#"{"0x81000000": {"status": "pass"}, "0x81010000": {"status": "pass"}, "0x81006640": {"status": "differs"}}"#;
+    let hand = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../recomp/hand");
+    let r = generate(&d.join("units"), results, &d.join("out"), &d.join("rt"), Some(&hand), None, &BTreeSet::new()).unwrap();
+    assert!(!r.signatures.iter().any(|s| s.callee == "icache_fill_block"), "{:?}", r.signatures);
 }

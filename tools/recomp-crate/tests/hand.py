@@ -147,7 +147,7 @@ class Exception_(unittest.TestCase):
         uc.reg_write(mc.UC_MIPS_REG_CP0_STATUS, status | 1)
         if setup:
             setup(uc)
-        call(uc, "recomp_exception", self.SAVED)
+        call(uc, "recomp_exception", self.SAVED, count=10000)
         return uc
 
     def test_fills_sgi_s_frame_and_takes_back_what_the_handler_changed(self):
@@ -424,6 +424,27 @@ class Cp0Swap(unittest.TestCase):
             uc.hook_add(unicorn.UC_HOOK_CODE, step)
             self.assertEqual(call(uc, name, 0x5678), 0x1234, name)
             self.assertEqual(seen, [0x5678], name)
+
+
+class MenuActions(unittest.TestCase):
+    def test_each_action_calls_its_routines_and_never_comes_back(self):
+        firmware, stop, power_off, restart, reboot, tune, startup = range(1, 8)
+        boot = [(tune, 0), (startup, None), (firmware, None)]
+        want = {
+            0: boot, 1: boot, 2: [(firmware, None)], 3: [(tune, 1), (stop, None)], 4: [(tune, 1), (power_off, 0)],
+            5: [(tune, 1), (restart, None)], 6: [(reboot, None)], 7: boot[1:],
+        }
+        for action in range(9):
+            uc = machine()
+            put(uc, 4, action)
+            put(uc, 29, 0x80400000)
+            put(uc, 31, 0x80500000)
+            uc.emu_start(ext(SYM["run_boot_action"]), ext(0x80500000), count=2000)
+            log = words(uc, 0x80200304, 4)[: words(uc, 0x80200300)]
+            # only the tune and the power-off take an argument
+            got = [(w >> 16, w & 0xFFFF if w >> 16 in (tune, power_off) else None) for w in log]
+            self.assertEqual(got, want.get(action, []), action)
+            self.assertEqual(uc.reg_read(mc.UC_MIPS_REG_PC) & 0xFFFFFFFF == 0x80500000, action not in want, action)
 
 
 class Kept(unittest.TestCase):

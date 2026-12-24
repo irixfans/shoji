@@ -184,6 +184,9 @@ fn put(add: &mut Add, sec: &str, line: String) {
     }
 }
 
+/// The name on the CD of the PCI IDs Setup's adapter search reads; Setup installs it as `netoemdh.inf`.
+pub const DETECT_HINTS: &str = "sgioemdh.inf";
+
 /// What the text-mode [[driver]] tables add: the maps for their identifiers, the entries, the file lists and the loader's list. A `stock` driver adds
 /// only the maps and copies of the retail entries for that stock service.
 pub fn driver_lines(drivers: &[Table], sif: &str) -> Result<Add, String> {
@@ -222,6 +225,10 @@ pub fn driver_lines(drivers: &[Table], sif: &str) -> Result<Add, String> {
         if cls == "net" {
             put(&mut add, "SourceDisksFiles.mips", format!("{n}.sys = 1,,,,,,,4,1"));
             put(&mut add, "SourceDisksFiles.mips", format!("{} = 1,,,,,,,2,0,0", req(d, "inf")?));
+            // Setup's search finds a PCI card of ours by the hint file, which has to reach %windir%\inf
+            if s(d, "pci").is_some() {
+                put(&mut add, "SourceDisksFiles.mips", format!("{DETECT_HINTS} = 1,,,,,,,20,0,0,netoemdh.inf"));
+            }
             continue;
         }
         let files = format!("files.{n}");

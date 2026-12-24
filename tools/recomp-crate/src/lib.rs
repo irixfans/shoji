@@ -1,6 +1,7 @@
 //! Translated units (`r_<addr>.rs`, one routine each) into one crate, so rustc checks callers against callees.
 
 pub mod checks;
+pub mod data;
 pub mod facts;
 pub mod images;
 pub mod link;
@@ -17,7 +18,10 @@ use syn::spanned::Spanned;
 use syn::visit_mut::{self, VisitMut};
 
 /// Symbols the link step's script defines, so no routine has to.
-const PROVIDED: &[&str] = &["recomp_image_end", "recomp_high_start", "recomp_high_end"];
+const PROVIDED: &[&str] = &["recomp_image_end", "recomp_high_start", "recomp_high_end", "recomp_bss_start", "recomp_bss_end"];
+
+// the symbols the compiler's library owns, with how many arguments C's take; each returns a value
+const RUNTIME: &[(&str, usize)] = &[("bcmp", 3), ("memcmp", 3), ("memcpy", 3), ("memmove", 3), ("memset", 3), ("strlen", 1)];
 
 // stable in the pinned toolchain, where asking for them is a warning
 const STABLE: &[&str] = &["c_variadic", "label_break_value", "raw_ref_op"];
@@ -74,12 +78,13 @@ struct Unit {
 impl Unit {
     fn parse(addr: u64, text: String) -> Result<Unit, String> {
         let file = syn::parse_file(&text).map_err(|e| format!("does not parse: {e}"))?;
+        // private functions are the unit's own helpers, inline strncpy and the like
         let mut names = file.items.iter().filter_map(|i| match i {
-            syn::Item::Fn(f) => Some(f.sig.ident.to_string()),
+            syn::Item::Fn(f) if matches!(f.vis, syn::Visibility::Public(_)) => Some(f.sig.ident.to_string()),
             _ => None,
         });
         let (Some(name), None) = (names.next(), names.next()) else {
-            return Err("not exactly one function".into());
+            return Err("not exactly one public function".into());
         };
         let aliases = file.items.iter().filter_map(|i| match i {
             syn::Item::Type(t) => Some((t.ident.to_string(), t.clone())),
@@ -87,6 +92,27 @@ impl Unit {
         });
         let aliases = aliases.collect();
         Ok(Unit { hand: false, addr, text, file, name, aliases })
+    }
+
+    /// rustc denies a runtime symbol's name on a routine that does not take and return as much, so it gets `sgi_`
+    /// before it; the old name, for callers, when it did.
+    fn leave_runtime_symbol(&mut self) -> Result<Option<String>, String> {
+        let ours = self.file.items.iter().find_map(|i| match i {
+            syn::Item::Fn(f) if f.sig.ident == self.name.as_str() => Some(&f.sig),
+            _ => None,
+        });
+        let c = RUNTIME.iter().find(|(n, _)| *n == self.name);
+        let (Some(sig), Some(&(_, args))) = (ours, c) else { return Ok(None) };
+        if sig.inputs.len() == args && sig.variadic.is_none() && !matches!(sig.output, syn::ReturnType::Default) {
+            return Ok(None);
+        }
+        let name = format!("sgi_{}", self.name);
+        let mut text = self.text.clone();
+        text.replace_range(sig.ident.span().byte_range(), &name);
+        let old = std::mem::replace(&mut self.name, name);
+        self.file = syn::parse_file(&text).map_err(|e| format!("does not parse: {e}"))?;
+        self.text = text;
+        Ok(Some(old))
     }
 
     /// A hand-written unit: one function, or one `pub use` of a runtime routine.
@@ -135,7 +161,7 @@ impl Unit {
     /// None for a runtime routine, whose signature is the runtime's.
     fn definition(&self) -> Option<String> {
         self.file.items.iter().find_map(|i| match i {
-            syn::Item::Fn(f) => Some(self.signature(&f.sig)),
+            syn::Item::Fn(f) if f.sig.ident == self.name.as_str() => Some(self.signature(&f.sig)),
             _ => None,
         })
     }
@@ -251,6 +277,21 @@ fn hand_written(dir: &Path) -> Result<Vec<Unit>, Box<dyn Error>> {
     Ok(units)
 }
 
+/// `callees.tsv`: address and our name, for translated routines that hand-written ones declare.
+fn callees(dir: &Path) -> Result<Vec<(u64, String)>, Box<dyn Error>> {
+    let list = match fs::read_to_string(dir.join("callees.tsv")) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+        list => list?,
+    };
+    let lines = list.lines().filter(|l| !l.is_empty() && !l.starts_with('#'));
+    lines
+        .map(|l| {
+            let (addr, name) = l.split_once('\t').ok_or_else(|| format!("callees.tsv: not address and name: {l}"))?;
+            Ok((u64::from_str_radix(addr.trim_start_matches("0x"), 16)?, name.to_string()))
+        })
+        .collect()
+}
+
 /// Creates and resolves an output directory, refusing one in a checkout: what goes there is decompiled SGI code.
 fn scratch_dir(out: &Path) -> Result<PathBuf, Box<dyn Error>> {
     fs::create_dir_all(out)?;
@@ -298,6 +339,7 @@ pub fn generate_for(
 
     let results: BTreeMap<String, serde_json::Value> = serde_json::from_str(results)?;
     let mut report = Report::default();
+    let callees = hand.map(callees).transpose()?.unwrap_or_default();
     let hand = hand.map(hand_written).transpose()?.unwrap_or_default();
     let by_hand: BTreeSet<u64> = hand.iter().map(|u| u.addr).collect();
     let mut good = Vec::new();
@@ -315,7 +357,7 @@ pub fn generate_for(
             continue;
         }
         let status = value["status"].as_str().ok_or_else(|| format!("{key}: no status"))?;
-        let passed = matches!(status, "pass" | "passrecorded");
+        let passed = matches!(status, "pass" | "passrecorded" | "passprefix");
         let unit = fs::read_to_string(units.join(format!("r_{addr:08x}.rs")))
             .map_err(|e| format!("no unit: {e}"))
             .and_then(|text| Unit::parse(addr, text));
@@ -323,6 +365,9 @@ pub fn generate_for(
             Ok(u) if passed && !skip.contains(&addr) => good.push(u),
             Ok(u) => {
                 let why = if passed { "does not compile" } else { status };
+                for (_, name) in callees.iter().filter(|c| c.0 == addr) {
+                    absent.insert(name.clone(), why.to_string());
+                }
                 absent.insert(u.name, why.to_string());
             }
             Err(why) if passed => report.skipped.push((addr, why)),
@@ -342,16 +387,28 @@ pub fn generate_for(
         }
         unique
     });
+    let mut renamed = Vec::new();
+    for u in &mut good {
+        renamed.extend(u.leave_runtime_symbol()?.map(|old| (old, u.addr)));
+    }
     good.extend(hand);
     report.included = good.len();
     let mut set: BTreeMap<String, &Unit> = good.iter().map(|u| (u.name.clone(), u)).collect();
     // translated callers know a hand-written routine by its address or by the translator's name for it
-    let unnamed: BTreeMap<String, &Unit> = good
+    let mut unnamed: BTreeMap<String, &Unit> = good
         .iter()
         .filter(|u| u.hand)
         .flat_map(|u| [Some(format!("fn_{:08x}", u.addr)), replaced.get(&u.addr).cloned()].into_iter().flatten().map(move |n| (n, u)))
         .filter(|(n, _)| !set.contains_key(n))
         .collect();
+    for (addr, name) in &callees {
+        if let Some(u) = good.iter().find(|u| u.addr == *addr && u.name != *name) {
+            unnamed.insert(name.clone(), u);
+        }
+    }
+    for (old, addr) in &renamed {
+        unnamed.extend(good.iter().find(|u| u.addr == *addr).map(|u| (old.clone(), u)));
+    }
     set.extend(unnamed.iter().map(|(n, u)| (n.clone(), *u)));
 
     let mut defs: BTreeMap<String, BTreeMap<String, String>> = BTreeMap::new();
@@ -407,11 +464,20 @@ pub fn generate_for(
         fs::remove_dir_all(&src)?;
     }
     fs::create_dir_all(&src)?;
+    // a PROM's entry is assembled only for a crate that lists it
+    let listed = |entry: &str| good.iter().any(|u| u.hand && u.name == entry);
+    let asked = match (listed("reset_entry"), listed("monitor_entry")) {
+        (true, _) if image.name == "ip24" => ", features = [\"ip24-reset\"]",
+        (true, _) if image.name == "ip35" => ", features = [\"ip35-reset\"]",
+        (true, _) => ", features = [\"ip27-reset\"]",
+        (_, true) => ", features = [\"io6-entry\"]",
+        _ => "",
+    };
     fs::write(
         &manifest,
         format!(
             "[package]\n{name}\nversion = \"0.0.0\"\nedition = \"2021\"\npublish = false\n\n\
-             [dependencies]\nrecomp-rt = {{ path = {:?} }}\n\n[workspace]\n\n\
+             [dependencies]\nrecomp-rt = {{ path = {:?}{asked} }}\n\n[workspace]\n\n\
              [profile.release]\npanic = \"abort\"\nopt-level = 2\ncodegen-units = 1\n",
             rt.canonicalize()?
         ),

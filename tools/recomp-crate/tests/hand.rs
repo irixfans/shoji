@@ -9,6 +9,18 @@ use std::fs;
 use std::path::PathBuf;
 use std::process::Command;
 
+/// A stand-in that appends `word` to the log at 0x80200300.
+macro_rules! mark {
+    ($name:literal, $args:literal, $word:literal) => {
+        concat!(
+            "#[no_mangle]\npub unsafe extern \"C\" fn ", $name, "(", $args, ") {\n",
+            "    let n = core::ptr::read_volatile(0x8020_0300 as *const usize);\n",
+            "    core::ptr::write_volatile((0x8020_0304 + 4 * n) as *mut u32, ", $word, ");\n",
+            "    core::ptr::write_volatile(0x8020_0300 as *mut usize, n + 1);\n}\n"
+        )
+    };
+}
+
 // 0x80200000 up is scratch that hand.py reads
 const STANDINS: &[(u32, &str)] = &[
     // more than fits under SGI's data, so that some of the image is above its zero-filled data
@@ -32,8 +44,9 @@ pub unsafe extern "C" fn early_init(a0: i32, a1: i32) {
     core::ptr::write_volatile(0x8020_0004 as *mut i32, a1);
 }
 "#),
-    (0x8100_2000, r#"#[no_mangle]
-pub unsafe extern "C" fn FlushAllCaches() {
+    // reached by the name callees.tsv gives this address
+    (0x8100_4d18, r#"#[no_mangle]
+pub unsafe extern "C" fn translated_hook() {
     core::ptr::write_volatile(0x8020_0008 as *mut u32, 1);
 }
 "#),
@@ -101,6 +114,23 @@ pub unsafe extern "C" fn copy_cache_ops(count: i32) {
     (0x8100_5500, "#[no_mangle]\npub unsafe extern \"C\" fn dcache_tag_match() {}\n"),
     (0x8100_5700, "#[no_mangle]\npub unsafe extern \"C\" fn cache_tag_match_sc() {}\n"),
     (0x8100_5800, "#[no_mangle]\npub unsafe extern \"C\" fn cache_op_noop() {}\n"),
+    // a translated caller of the menu actions, with the type the translator gives it
+    (0x8100_0370, r#"extern "C" {
+    fn run_boot_action(action: i32);
+}
+#[no_mangle]
+pub unsafe extern "C" fn action_caller(action: i32) {
+    run_boot_action(action);
+}
+"#),
+    // the menu actions' callees
+    (0x8100_00e0, mark!("translated_firmware", "", "1 << 16")),
+    (0x8100_0654, mark!("translated_stop", "", "2 << 16")),
+    (0x8100_06d4, mark!("translated_power_off", "a0: u32", "3 << 16 | a0")),
+    (0x8100_06f4, mark!("translated_restart", "", "4 << 16")),
+    (0x8100_0768, mark!("translated_reboot", "", "5 << 16")),
+    (0x8100_0994, mark!("translated_tune", "a0: u32", "6 << 16 | a0")),
+    (0x8103_9ac0, mark!("translated_startup", "", "7 << 16")),
 ];
 
 #[test]

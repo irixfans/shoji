@@ -1,8 +1,8 @@
-"""One JSON-schema-bound model call through the LLM gateway, standard library only.
+"""One JSON-schema-bound model call to an LLM API, standard library only.
 
-claude-* models use the Anthropic Messages API, everything else the OpenAI Responses API (which the gateway takes only
-streamed and unstored). The gateway address comes from LLM_GATEWAY_BASE_URL and the token from LLM_GATEWAY_TOKEN, both in
-the environment, or LLM_GATEWAY_TOKEN_REF (an op:// reference) read through the secret-store CLI when LLM_GATEWAY_TOKEN is unset;
+claude-* models use the Anthropic Messages API, everything else the OpenAI Responses API (which the server takes only
+streamed and unstored). The API's base address comes from LLM_GATEWAY_BASE_URL and the token from LLM_GATEWAY_TOKEN, both in
+the environment, or LLM_GATEWAY_TOKEN_REF (a secret reference) read with the `op` command when LLM_GATEWAY_TOKEN is unset;
 the token is never written anywhere and is cut out of every error text.
 """
 import json
@@ -13,7 +13,7 @@ import urllib.error
 import urllib.request
 
 TIMEOUT = 300
-RATE_LIMIT_WAITS = 3   # the gateway's Retry-After is honoured this many times; nothing else is retried
+RATE_LIMIT_WAITS = 3   # the server's Retry-After is honoured this many times; nothing else is retried
 MAX_WAIT = 60
 
 
@@ -46,12 +46,12 @@ class GatewayClient:
         self.base = (base or os.environ.get("LLM_GATEWAY_BASE_URL", "")).rstrip("/")
         self.sleep = sleep
         if not self.base:
-            raise ApiError("LLM_GATEWAY_BASE_URL is not set: the LLM gateway's address")
+            raise ApiError("LLM_GATEWAY_BASE_URL is not set: the model API's base address")
         self.token = token or os.environ.get("LLM_GATEWAY_TOKEN", "")
         if not self.token:
             ref = os.environ.get("LLM_GATEWAY_TOKEN_REF")
             if not ref:
-                raise ApiError("LLM_GATEWAY_TOKEN is not set, and neither is LLM_GATEWAY_TOKEN_REF (an op:// reference to the key)")
+                raise ApiError("LLM_GATEWAY_TOKEN is not set, and neither is LLM_GATEWAY_TOKEN_REF (a secret reference to the key)")
             self.token = op_token(ref, op_run)
 
     def scrub(self, text):
@@ -86,7 +86,7 @@ class GatewayClient:
         return rep
 
     def list_models(self):
-        """Every model id the gateway offers: it lists the OpenAI ones and, when asked in Anthropic's form, the Claude ones."""
+        """Every model id the API offers: it lists the OpenAI ones and, when asked in Anthropic's form, the Claude ones."""
         ids = set()
         for extra in ({}, {"anthropic-version": "2023-06-01"}):
             h = {"Authorization": "Bearer " + self.token, "User-Agent": "recomp-llm/1"}

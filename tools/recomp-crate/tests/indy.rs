@@ -1,0 +1,126 @@
+//! `recomp-link` on an Indy (IP24) crate: a flat 32-bit image whose facts give no load address. Runs in the toolchain
+//! image: it builds for MIPS III.
+
+use sha2::{Digest, Sha256};
+use std::collections::BTreeSet;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+const LOAD: u32 = 0xbfc0_0000;
+const CACHED: u32 = 0x9fc0_0000;
+const START: u32 = LOAD + 0x3c0;
+const LEAF_AT: u32 = LOAD + 0x500;
+const HANDLER_AT: u32 = LOAD + 0x600;
+
+// names SGI's RAM, and its image's data through the cached window
+const ENTRY: &str = r#"extern "C" {
+    fn leaf(a0: u32) -> u32;
+    static mut g_a8740000: u32;
+    static g_9fc01010: u32;
+}
+#[no_mangle]
+pub unsafe extern "C" fn start() {
+    let v = core::ptr::read_volatile(core::ptr::addr_of!(g_9fc01010));
+    core::ptr::write_volatile(core::ptr::addr_of_mut!(g_a8740000), leaf(v));
+}
+"#;
+
+const LEAF: &str = r#"#[no_mangle]
+pub unsafe extern "C" fn leaf(a0: u32) -> u32 {
+    core::ptr::read_volatile(&a0) + 1
+}
+"#;
+
+const HANDLER: &str = r#"#[no_mangle]
+pub unsafe extern "C" fn recomp_exception(_frame: &mut recomp_rt::Frame) {
+    loop {
+        recomp_rt::nop();
+    }
+}
+"#;
+
+/// Vector slots, code, then data holding a pointer to `leaf` through the cached window.
+fn facts(d: &Path) {
+    let mut seg = vec![0u8; 0x2000];
+    seg[0x1000..0x1004].copy_from_slice(&(CACHED + 0x500).to_be_bytes());
+    fs::write(d.join("sgi.bin"), &seg).unwrap();
+    let sha: String = Sha256::digest(&seg).iter().map(|b| format!("{b:02x}")).collect();
+    let region = |kind: &str, at: u32, len: u32| {
+        format!(r#"{{"kind": "{kind}", "address": "{:#x}", "length": "{len:#x}", "offset": "{at:#x}"}}"#, LOAD + at)
+    };
+    let regions = [region("vectors", 0, 0x3c0), region("code", 0x3c0, 0xc40), region("data", 0x1000, 0x1000)];
+    let prom = format!(
+        r#"{{"segments": [{{"name": "image", "load": null, "entry": null, "sha256": "{sha}", "regions": [{}]}}]}}"#,
+        regions.join(",")
+    );
+    fs::write(d.join("facts.prom.json"), prom).unwrap();
+    let at = |a: u32| format!(r#""address": {{"segment": "image", "address": "{a:#x}"}}"#);
+    let functions: Vec<String> =
+        [START, LEAF_AT, HANDLER_AT].iter().map(|a| format!(r#"{{{}, "size": "0x40"}}"#, at(*a))).collect();
+    let vectors: Vec<String> = [(0, START), (0x380, HANDLER_AT)]
+        .iter()
+        .map(|(slot, t)| format!(r#"{{{}, "size": "0x8", "target": "{t:#x}"}}"#, at(LOAD + slot)))
+        .collect();
+    let code = format!(r#"{{"functions": [{}], "data": [], "objects": [], "vectors": [{}]}}"#, functions.join(","), vectors.join(","));
+    fs::write(d.join("facts.code.json"), code).unwrap();
+    let pointer = format!(
+        r#"[{{"segment": "image", "address": "{:#x}", "width": 4, "target": "{:#x}", "target_kind": "routine", "target_row": "{LEAF_AT:#x}", "sure": true, "why": "test"}}]"#,
+        LOAD + 0x1000,
+        CACHED + 0x500
+    );
+    fs::write(d.join("facts.pointers.json"), pointer).unwrap();
+}
+
+#[test]
+fn an_indy_crate_links_into_a_flat_image_in_both_byte_orders() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    for order in ["mips", "mipsel"] {
+        let d = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("indy-{order}"));
+        let _ = fs::remove_dir_all(&d);
+        fs::create_dir_all(d.join("units")).unwrap();
+        fs::create_dir_all(d.join("hand")).unwrap();
+        let mut results = Vec::new();
+        for (addr, text) in [(START, ENTRY), (LEAF_AT, LEAF)] {
+            fs::write(d.join(format!("units/r_{addr:08x}.rs")), text).unwrap();
+            results.push(format!(r#""{addr:#x}": {{"status": "pass"}}"#));
+        }
+        fs::write(d.join("hand/routines.tsv"), format!("{HANDLER_AT:#x}\trecomp_exception\ttest\n")).unwrap();
+        fs::write(d.join(format!("hand/r_{HANDLER_AT:08x}.rs")), HANDLER).unwrap();
+        let results = format!("{{{}}}", results.join(","));
+        let image = &recomp_crate::images::IP24;
+        recomp_crate::generate_for(image, &d.join("units"), &results, &d.join("crate"), &root.join("recomp/rt"), Some(&d.join("hand")), None, &BTreeSet::new())
+            .unwrap();
+        facts(&d);
+        let o = Command::new(env!("CARGO_BIN_EXE_recomp-link"))
+            .arg(d.join("crate"))
+            .arg(root.join(format!("ip22/prom/targets/{order}-r4000-none.json")))
+            .arg(d.join("out"))
+            .arg("--facts")
+            .arg(d.join("facts"))
+            .arg("--segment")
+            .arg(d.join("sgi.bin"))
+            .output()
+            .unwrap();
+        let said = String::from_utf8_lossy(&o.stdout).into_owned() + &String::from_utf8_lossy(&o.stderr);
+        assert!(o.status.success(), "{said}");
+        assert!(said.contains(".bss from 0xa8720000"), "{said}");
+        assert!(said.contains("pointers: 1 rewritten, 0 unsure, 0 to missing routines"), "{said}");
+        assert!(said.contains("unresolved: 0 code, 0 data"), "{said}");
+        let prom = fs::read(d.join("out/prom.bin")).unwrap();
+        assert_eq!(prom.len(), 0x2000);
+        let word = |at: usize| {
+            let w: [u8; 4] = prom[at..at + 4].try_into().unwrap();
+            if order == "mips" { u32::from_be_bytes(w) } else { u32::from_le_bytes(w) }
+        };
+        // our `leaf`, still through the cached window
+        let leaf = word(0x1000);
+        assert!((CACHED + 0x3c0..CACHED + 0x1000).contains(&leaf), "{leaf:#x}\n{said}");
+        for slot in [0, 0x380] {
+            let (j, delay) = (word(slot), word(slot + 4));
+            let at = (j & 0x3ff_ffff) * 4 - (LOAD & 0xfff_ffff);
+            assert!(j >> 26 == 2 && delay == 0 && (0x3c0..0x1000).contains(&at), "{j:#x}\n{said}");
+        }
+        assert_ne!(word(0), word(0x380));
+    }
+}

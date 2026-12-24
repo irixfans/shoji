@@ -21,6 +21,8 @@ pub unsafe extern "C" fn start() {
     core::ptr::write_volatile(core::ptr::addr_of_mut!(g_c00000001fc01000), leaf(41) as u8);
     core::ptr::write_volatile(0xffffffff80002000u64 as *mut u64, 0xc00000001fc00040u64);
     core::ptr::write_volatile(0xffffffff80002008u64 as *mut u64, 0xffffffffbfc00040u64);
+    // data between two code regions, not SGI's code
+    core::ptr::write_volatile(0xffffffff80002010u64 as *mut u64, 0xc00000001fc01a00u64);
 }
 "#;
 
@@ -30,22 +32,60 @@ pub unsafe extern "C" fn leaf(a0: u64) -> u64 {
 }
 "#;
 
-/// Facts with no region kinds, as chips records the Origin PROMs: two routines, then data holding a pointer to `leaf`.
+// reached only through a vector slot
+const HANDLER: &str = r#"#[no_mangle]
+pub unsafe extern "C" fn handler() {
+    core::ptr::write_volatile(0xffffffff80002018u64 as *mut u64, 7);
+}
+"#;
+
+const START: u64 = LOAD + 0x20;
+
+/// Vector slots, then code, data, code and data; a pointer to `leaf` in the first data.
 fn facts(d: &Path, segment: &str) {
     let mut seg = vec![0u8; 0x2000];
+    seg[8] = 0x0c;
     seg[0x1000..0x1008].copy_from_slice(&(LOAD + 0x100).to_be_bytes());
+    let sum = seg.iter().fold(0u8, |s, b| s.wrapping_add(*b));
+    seg[0x1ff0] = seg[0x1ff0].wrapping_add(0x5au8.wrapping_sub(sum));
     fs::write(d.join("sgi.bin"), &seg).unwrap();
     let sha: String = Sha256::digest(&seg).iter().map(|b| format!("{b:02x}")).collect();
-    let prom = format!(r#"{{"segments": [{{"name": "{segment}", "load": "{LOAD:#x}", "sha256": "{sha}", "regions": []}}]}}"#);
+    let region = |kind: &str, at: u64, len: u64| {
+        format!(r#"{{"kind": "{kind}", "address": "{:#x}", "length": "{len:#x}", "offset": "{at:#x}"}}"#, LOAD + at)
+    };
+    let regions = [
+        region("vectors", 0, 0x20),
+        region("code", 0x20, 0x120),
+        region("data", 0x140, 0x16c0),
+        region("code", 0x1800, 0x100),
+        region("data", 0x1900, 0x700),
+    ];
+    let prom = format!(
+        r#"{{"segments": [{{"name": "{segment}", "load": "{LOAD:#x}", "entry": "{LOAD:#x}", "sha256": "{sha}", "regions": [{}]}}]}}"#,
+        regions.join(",")
+    );
     fs::write(d.join("facts.prom.json"), prom).unwrap();
     let at = |a: u64| format!(r#""address": {{"segment": "{segment}", "address": "{a:#x}"}}"#);
+    // the last slot's target is no routine's start
+    let vectors: Vec<String> = [START, LOAD + 0x1800, LOAD + 0x1880]
+        .iter()
+        .enumerate()
+        .map(|(n, t)| format!(r#"{{{}, "size": "0x8", "target": "{t:#x}"}}"#, at(LOAD + 8 * n as u64)))
+        .collect();
     let code = format!(
-        r#"{{"functions": [{{{}, "size": "0x100"}}, {{{}, "name": "leaf", "size": "0x40"}}],
-            "data": [{{{}, "size": "0x8", "type": "unsigned long long"}}], "objects": [{{{}, "size": "0x10"}}]}}"#,
-        at(LOAD),
+        r#"{{"functions": [{{{}, "size": "0xe0"}}, {{{}, "name": "leaf", "size": "0x40"}}, {{{}, "size": "0x40"}}, {{{}, "size": "0x10"}}],
+            "data": [{{{}, "size": "0x10", "type": "unsigned int[4]"}}, {{{}, "size": "0x10", "type": "void *[2]"}}], "objects": [{{{}, "size": "0x10"}}],
+            "vectors": [{}]}}"#,
+        at(START),
         at(LOAD + 0x100),
+        at(LOAD + 0x1800),
+        // a routine the facts give no name
+        at(LOAD + 0x1880),
+        // a table typed as words, with a sure pointer at its head, and one typed as pointers
         at(LOAD + 0x1000),
-        at(LOAD + 0x3000)
+        at(LOAD + 0x1010),
+        at(LOAD + 0x3000),
+        vectors.join(",")
     );
     fs::write(d.join("facts.code.json"), code).unwrap();
     let pointer = format!(
@@ -58,15 +98,31 @@ fn facts(d: &Path, segment: &str) {
 }
 
 fn run(image: &Image, order: &str, options: &[&str]) -> (PathBuf, bool, String) {
+    build(image, order, options, ENTRY, false)
+}
+
+/// `by_hand` lists the vector handler as written by hand.
+fn build(image: &Image, order: &str, options: &[&str], entry: &str, by_hand: bool) -> (PathBuf, bool, String) {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let d = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("origin-{}-{order}-{}", image.name, options.len()));
+    let suffix = if by_hand { "-hand" } else { "" };
+    let d = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("origin-{}-{order}-{}{suffix}", image.name, options.concat()));
     let _ = fs::remove_dir_all(&d);
     fs::create_dir_all(d.join("units")).unwrap();
-    fs::write(d.join(format!("units/r_{LOAD:016x}.rs")), ENTRY).unwrap();
-    fs::write(d.join(format!("units/r_{:016x}.rs", LOAD + 0x100)), LEAF).unwrap();
-    let results = format!(r#"{{"{LOAD:#x}": {{"status": "pass"}}, "{:#x}": {{"status": "pass"}}}}"#, LOAD + 0x100);
-    recomp_crate::generate_for(image, &d.join("units"), &results, &d.join("crate"), &root.join("recomp/rt"), None, None, &BTreeSet::new())
-        .unwrap();
+    let mut results = Vec::new();
+    for (addr, text) in [(START, entry), (LOAD + 0x100, LEAF), (LOAD + 0x1800, HANDLER)] {
+        fs::write(d.join(format!("units/r_{addr:016x}.rs")), text).unwrap();
+        results.push(format!(r#""{addr:#x}": {{"status": "pass"}}"#));
+    }
+    let results = format!("{{{}}}", results.join(","));
+    let hand = by_hand.then(|| {
+        let hand = d.join("hand");
+        fs::create_dir_all(&hand).unwrap();
+        fs::write(hand.join("routines.tsv"), format!("{:#x}\thandler\ttest\n", LOAD + 0x1800)).unwrap();
+        fs::write(hand.join(format!("r_{:016x}.rs", LOAD + 0x1800)), HANDLER).unwrap();
+        hand
+    });
+    let (units, krate, rt) = (d.join("units"), d.join("crate"), root.join("recomp/rt"));
+    recomp_crate::generate_for(image, &units, &results, &krate, &rt, hand.as_deref(), None, &BTreeSet::new()).unwrap();
     facts(&d, image.segment);
     let o = Command::new(env!("CARGO_BIN_EXE_recomp-link"))
         .arg(d.join("crate"))
@@ -88,24 +144,71 @@ fn an_origin_crate_is_linked_and_measured_in_both_byte_orders() {
     for (image, order) in [(&IP27, "mips64"), (&IP27, "mips64el"), (&IP35, "mips64"), (&IP35, "mips64el")] {
         let (out, ok, said) = run(image, order, &["--measure"]);
         assert!(ok, "{said}");
-        // the facts give no regions: what follows the last routine is data
-        assert!(said.contains("SGI data: 0x1ec0 bytes at 0xc00000001fc00140..0xc00000001fc02000"), "{said}");
+        assert!(said.contains("SGI data: 0x1dc0 bytes at 0xc00000001fc00140..0xc00000001fc02000"), "{said}");
         assert!(said.contains("constants into SGI's code: 1 cached, 1 uncached"), "{said}");
         assert!(said.contains("pointers: 1 rewritten, 0 unsure, 0 to missing routines"), "{said}");
-        assert!(said.contains("unresolved: 1 code, 0 data"), "{said}");
+        assert!(said.contains("vectors: 3 slots, 1 to missing routines"), "{said}");
+        assert!(!said.contains("entry: no routine"), "{said}");
+        assert!(said.contains("unresolved: 2 code, 0 data"), "{said}");
         assert!(said.contains("missing\tcode\tgone\t1"), "{said}");
+        assert!(said.contains("missing\tcode\tfn_c00000001fc01880\t1"), "{said}");
         assert!(said.contains("discarded: 0 routines"), "{said}");
-        assert!(said.contains("code space: 0x140 bytes at 0xc00000001fc00000"), "{said}");
-        assert_eq!(said.contains("little-endian data: 8 bytes swapped"), order == "mips64el", "{said}");
+        assert!(said.contains("code space: 0x240 bytes in 3 regions"), "{said}");
+        assert_eq!(said.contains("little-endian data: 32 bytes swapped"), order == "mips64el", "{said}");
         assert!(!out.join("firmware.elf").exists());
     }
 }
 
 #[test]
-fn an_origin_image_is_not_written() {
+fn an_origin_image_with_missing_routines_is_refused() {
     for image in [&IP27, &IP35] {
         let (out, ok, said) = run(image, "mips64", &[]);
-        assert!(!ok && said.contains(&format!("no image writer for {}", image.name)), "{said}");
-        assert!(!out.join("firmware.elf").exists());
+        assert!(!ok && said.contains("no image written"), "{said}");
+        assert!(!out.join("prom.bin").exists());
+    }
+}
+
+fn word(image: &[u8], order: &str, at: usize) -> u32 {
+    let w: [u8; 4] = image[at..at + 4].try_into().unwrap();
+    match order {
+        "mips64" => u32::from_be_bytes(w),
+        _ => u32::from_le_bytes(w),
+    }
+}
+
+#[test]
+fn an_origin_image_is_sgis_data_our_code_and_jumps_in_the_vector_slots() {
+    for (image, order) in [(&IP27, "mips64"), (&IP27, "mips64el"), (&IP35, "mips64")] {
+        let (out, ok, said) = run(image, order, &["--trap-missing"]);
+        assert!(ok, "{said}");
+        let prom = fs::read(out.join("prom-with-traps.bin")).unwrap();
+        assert_eq!(prom.len(), 0x2000);
+        // the pointer to `leaf` in SGI's data names our routine
+        let pointer: [u8; 8] = prom[0x1000..0x1008].try_into().unwrap();
+        let leaf = if order == "mips64" { u64::from_be_bytes(pointer) } else { u64::from_le_bytes(pointer) };
+        assert!(leaf != LOAD + 0x100 && (LOAD + 0x20..LOAD + 0x140).contains(&leaf), "{leaf:#x}\n{said}");
+        // each slot jumps (or links, as SGI's did) to a routine of ours, the missing one's trap included
+        for slot in 0..3 {
+            let (j, delay) = (word(&prom, order, 8 * slot), word(&prom, order, 8 * slot + 4));
+            assert_eq!((j >> 26, delay), (if slot == 1 { 3 } else { 2 }, 0), "{j:#x}");
+            let at = (j as usize & 0x3ff_ffff) * 4 - (LOAD as usize & 0xfff_ffff);
+            assert!((0x20..0x140).contains(&at) || (0x1800..0x1900).contains(&at), "{at:#x}\n{said}");
+        }
+        assert_eq!(prom.iter().fold(0u8, |s, b| s.wrapping_add(*b)), 0x5a, "{said}");
+        assert!(out.join("traps.tsv").exists());
+    }
+}
+
+#[test]
+fn a_hand_written_routines_address_built_in_a_register_is_refused() {
+    // what lui and ori can build beside the aliases the facts know: the handler's physical and cached kseg0 addresses
+    let values = ["0x1fc01800", "0xffffffff9fc01800"];
+    let write = |v: &&str| format!("    core::ptr::write_volatile(0xffffffff80002020u64 as *mut u64, {v}u64);\n");
+    let writes: String = values.iter().map(write).collect();
+    let entry = ENTRY.replace("    gone();\n", &format!("    gone();\n{writes}"));
+    let (_, ok, said) = build(&IP27, "mips64", &["--measure"], &entry, true);
+    assert!(ok, "{said}");
+    for value in values {
+        assert!(said.contains(&format!("sgi-code\t{value}")), "{value}: {said}");
     }
 }

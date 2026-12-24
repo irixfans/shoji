@@ -11,28 +11,27 @@ neighbours it is shown. Names are ours and need not match SGI's; behaviour is th
 ## Run
 
 ```
-export LLM_GATEWAY_BASE_URL=...  LLM_GATEWAY_TOKEN=...      # the LLM gateway, API mode (the key: see below)
+export LLM_GATEWAY_BASE_URL=...  LLM_GATEWAY_TOKEN=...      # the model API's base address and your key (see below)
 tools/recomp/llm/llmnames.py LIFTED [-o names.llm.json] [--model luna|terra|sol|haiku|sonnet|opus|NAME] [--cap 20] [--jobs 4]
                              [--mode cluster|routine] [--sample N | --only ADDR,...] [--threshold 65] [--applied NAMES] [--dry-run]
-tools/recomp/llm/llmnames.py models          # every model id the gateway lists, with the alias and list price known here
+tools/recomp/llm/llmnames.py models          # every model id the API lists, with the alias and list price known here
 ```
 
 `--mode cluster` (the default) names each call-graph cluster's missing names in one call, so a group gets one vocabulary and
 each routine sees its callers' and callees' names outside the group; a routine in no cluster is named alone. `--mode routine`
 makes one call per routine. `--dry-run` counts what would be asked and the worst-case cost and sends nothing.
 
-Model aliases are the newest of each line the gateway lists: `luna` is `gpt-6-luna`, `terra` `gpt-6.1-terra`, `sol`
+Model aliases are the newest of each line the API lists: `luna` is `gpt-6-luna`, `terra` `gpt-6.1-terra`, `sol`
 `gpt-6.2-sol`, `haiku` `claude-haiku-5-5`, `sonnet` `claude-sonnet-5-6`, `opus` `claude-opus-5-6` (run `llmnames.py models`
 for the current list; do not guess an id). `claude-*` models use the Anthropic Messages API and the rest the OpenAI Responses
-API, both through the gateway's `/v1` paths. The token is never written or printed, and is cut out of error text.
+API, both through `/v1` paths under the base address. The token is never written or printed, and is cut out of error text.
 
 ## The key
 
-`LLM_GATEWAY_TOKEN` wins when it is set. Otherwise, if `LLM_GATEWAY_TOKEN_REF` is an `op://VAULT/ITEM/FIELD` reference, the client
-runs `op read --no-newline` on it once per run and keeps the value in memory. `op` must already be signed in the way you normally
-sign it in (the desktop app integration, or `labhost` in the environment); the tool reads no credential file.
-A service-account token avoids a biometric prompt on every call. If `op` fails, its own message is shown, never the value.
-`LLM_GATEWAY_BASE_URL` is still needed.
+Put the API key in an environment variable, `LLM_GATEWAY_TOKEN`. To keep it out of the environment, set
+`LLM_GATEWAY_TOKEN_REF` to a secret reference instead: the client runs `op read --no-newline` on it once per run and
+keeps the value in memory. `op` must already be signed in. The tool reads no credential file, and if `op` fails, its own
+message is shown, never the value. `LLM_GATEWAY_BASE_URL` is still needed.
 
 ## What the model sees
 
@@ -49,13 +48,13 @@ earlier names file in place of `fn_` names.
   past the cap is not sent; later routines are left in `unnamed` with the reason. Actual usage replaces the reservation
   when the reply arrives. A call that fails with no reply is charged nothing. The prices (USD per million tokens,
   input and output) are the vendors' published standard-tier list prices, read 2026-12-21, in `PRICES`: luna 0.10 and 0.50,
-  terra 1 and 5, sol 2 and 10, haiku 0.10 and 0.50, sonnet 2 and 10, opus 4 and 20. The gateway reports no prices; pass
+  terra 1 and 5, sol 2 and 10, haiku 0.10 and 0.50, sonnet 2 and 10, opus 4 and 20. The API reports no prices; pass
   `--price-in` and `--price-out` to change them. Any other model needs both. A prompt past the short-price limit
   (272k tokens for the OpenAI models, 100k for haiku 5.5) is billed at a higher rate, so it is refused, not priced wrongly.
 - Cache: one file per routine under `llm-cache` beside the names file (`--cache`), keyed by the model, the prompt version and
   the hash of the routine's lifted text with its own name blanked, so applying a name does not change it. A rerun sends
   nothing and costs nothing. The key does not include neighbours' names.
-- `--jobs` calls at a time (at most 8). A 429 waits for the gateway's `Retry-After` (at most 60 s, three times); nothing else
+- `--jobs` calls at a time (at most 8). A 429 waits for the server's `Retry-After` (at most 60 s, three times); nothing else
   is retried, and a failed routine goes into `unnamed`.
 - Output order is by address whatever order the replies came back in. A name the model gives that a routine already has,
   or another routine got, takes the routine's address as a suffix, as the lifter does for clashing map names.

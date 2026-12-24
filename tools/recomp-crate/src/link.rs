@@ -1,5 +1,5 @@
-//! A generated crate into the O2's `firmware` segment: our code where SGI's was, SGI's data where SGI had it, and what
-//! does not fit below it above SGI's zero-initialised data. An Origin PROM is linked and measured only.
+//! A generated crate into an image: our code where SGI's was, SGI's data where SGI had it. The O2's `firmware`
+//! segment puts what does not fit above SGI's zero-initialised data; an Origin PROM's is a flat copy of its segment.
 
 use crate::facts::{Facts, PERMANENT_END};
 use crate::images::{Image as Prom, Layout};
@@ -134,6 +134,43 @@ fn routines(krate: &Path) -> Result<(Vec<String>, Vec<String>), Box<dyn Error>> 
     Ok((translated, hand))
 }
 
+/// C's own names for what the runtime implements; SGI did not choose them.
+const STANDARD: [&str; 2] = ["setjmp", "longjmp"];
+
+/// Every routine name the hand-written modules define, declare or import.
+fn hand_names(krate: &Path) -> Result<BTreeSet<String>, Box<dyn Error>> {
+    let mut names = BTreeSet::new();
+    let dir = krate.join("src/hand");
+    if !dir.is_dir() {
+        return Ok(names);
+    }
+    for entry in fs::read_dir(dir)? {
+        let file = syn::parse_file(&fs::read_to_string(entry?.path())?)?;
+        for item in file.items {
+            match item {
+                syn::Item::Fn(f) => {
+                    names.insert(f.sig.ident.to_string());
+                }
+                syn::Item::ForeignMod(block) => names.extend(block.items.iter().filter_map(|f| match f {
+                    syn::ForeignItem::Fn(f) => Some(f.sig.ident.to_string()),
+                    _ => None,
+                })),
+                syn::Item::Use(u) => {
+                    let mut tree = &u.tree;
+                    while let syn::UseTree::Path(p) = tree {
+                        tree = &p.tree;
+                    }
+                    if let syn::UseTree::Name(n) = tree {
+                        names.insert(n.ident.to_string());
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    Ok(names)
+}
+
 /// The names a module takes from `crate::routines`.
 fn called(text: &str) -> impl Iterator<Item = &str> {
     text.split("crate::routines::").skip(1).filter_map(|t| t.split(|c: char| !c.is_alphanumeric() && c != '_').next())
@@ -248,12 +285,15 @@ fn build(
 ) -> Result<Vec<PathBuf>, Box<dyn Error>> {
     let image = out.join("image");
     fs::create_dir_all(image.join("src"))?;
+    // only the O2 has been measured and booted built for size
+    let o2 = package == "recomp-o2";
+    let level = if o2 { "z" } else { "s" };
     fs::write(
         image.join("Cargo.toml"),
         format!(
             "[package]\nname = \"recomp-image\"\nversion = \"0.0.0\"\nedition = \"2021\"\npublish = false\n\n\
              [dependencies]\n{package} = {{ path = {krate:?} }}\n\n[workspace]\n\n\
-             [profile.release]\npanic = \"abort\"\nopt-level = \"s\"\ncodegen-units = 1\n"
+             [profile.release]\npanic = \"abort\"\nopt-level = \"{level}\"\ncodegen-units = 1\n"
         ),
     )?;
     let lib = package.replace('-', "_");
@@ -265,12 +305,18 @@ fn build(
             keep_list(&lib, hand, pointed)
         ),
     )?;
-    let messages = run(Command::new("cargo")
+    let mut cargo = Command::new("cargo");
+    cargo
         .args(["build", "--release", "--message-format=json-render-diagnostics", "--target"])
         .arg(target)
         .args(["-Zbuild-std=core,compiler_builtins", "-Zjson-target-spec"])
         .current_dir(&image)
-        .env("CARGO_TARGET_DIR", out.join("target")))?;
+        .env("CARGO_TARGET_DIR", out.join("target"));
+    if o2 {
+        // smaller, and panics carry no source paths: nothing prints them
+        cargo.arg("-Zbuild-std-features=compiler-builtins-mem,optimize_for_size").env("RUSTFLAGS", "-Zlocation-detail=none");
+    }
+    let messages = run(&mut cargo)?;
     let mut rlibs = Vec::new();
     for line in String::from_utf8_lossy(&messages).lines() {
         let Ok(m) = serde_json::from_str::<serde_json::Value>(line) else { continue };
@@ -358,7 +404,8 @@ fn script(m: &Memory, entry: &str, symbols: &[(String, u64)], traps: &[String]) 
          {traps}\
          .rodata : {{ KEEP(*(.recomp_keep)) *(.rodata .rodata.*) }} > low\n\
          .data : {{ {data} }} > low\n\
-         .high : {{ recomp_high_start = .; {code} KEEP(*(.recomp_keep)) *(.rodata .rodata.*) {data} . = ALIGN(16); recomp_high_end = .; }} > high\n\
+         .high.text : {{ recomp_high_start = .; {code} }} > high\n\
+         .high : {{ KEEP(*(.recomp_keep)) *(.rodata .rodata.*) {data} . = ALIGN(16); recomp_high_end = .; }} > high\n\
          .bss ALIGN(16) (NOLOAD) : {{ *(.bss .bss.* .sbss .sbss.* COMMON) }} > high\n\
          /DISCARD/ : {{ *(.reginfo .MIPS.abiflags .pdr .gnu.attributes .mdebug.* .comment .eh_frame) }}\n\
          }}\n\
@@ -450,22 +497,140 @@ fn flat_script(load: u64, data_end: u64, symbols: &[(String, u64)]) -> String {
          recomp_image_end = {data_end:#x};\n\
          recomp_high_start = {data_end:#x};\n\
          recomp_high_end = {data_end:#x};\n\
+         recomp_bss_start = {data_end:#x};\n\
+         recomp_bss_end = {data_end:#x};\n\
          {defined}"
     )
 }
 
-/// Prints what each kind of section takes, against the bytes SGI's routines had.
-fn report_sizes(elf: &[u8], load: u64, code_end: u64) -> Result<(), Box<dyn Error>> {
+/// SGI's vector slots (and an ELF's entry) jump to ours; code and constants fill the other code regions in order,
+/// and `.bss` sits above the RAM SGI's PROM uses.
+#[allow(clippy::too_many_arguments)]
+fn flat_image_script(
+    regions: &[Range<u64>],
+    slots: &[(u64, bool, String)],
+    exception_ram: Option<u64>,
+    bss: Range<u64>,
+    pinned: bool,
+    data_end: u64,
+    symbols: &[(String, u64)],
+    traps: &[String],
+) -> String {
+    let defined: String = symbols.iter().map(|(n, a)| format!("{n} = {a:#x};\n")).collect();
+    let mut memory = format!("bss (rw) : ORIGIN = {:#x}, LENGTH = {:#x}\n", bss.start, bss.end - bss.start);
+    let (mut sections, mut constants) = (String::new(), String::new());
+    for (i, r) in regions.iter().enumerate() {
+        // an entry's jump takes the head of its region
+        let start = slots.iter().filter(|s| s.0 == r.start).map(|_| r.start + 8).next().unwrap_or(r.start);
+        memory += &format!("code{i} (rx) : ORIGIN = {start:#x}, LENGTH = {:#x}\n", r.end - start);
+        sections += &format!(".code{i} : {{ *(.text .text.*) }} > code{i}\n");
+        // apart from the code, so that the release 2 scan reads instructions only
+        let keep = if i == 0 { "KEEP(*(.recomp_keep)) " } else { "" };
+        constants += &format!(".data{i} : {{ {keep}*(.rodata .rodata.* .data .data.* .got .got.* .sdata .sdata.*) }} > code{i}\n");
+    }
+    sections += &constants;
+    for (at, links, name) in slots {
+        let op: u32 = if *links { 0x0c00_0000 } else { 0x0800_0000 };
+        // with `.bss` pinned below the image, lld must not take the slots into its region
+        let region = if pinned {
+            memory += &format!("slot{at:x} (rx) : ORIGIN = {at:#x}, LENGTH = 8\n");
+            format!(" > slot{at:x}")
+        } else {
+            String::new()
+        };
+        sections += &format!(".slot_{at:x} {at:#x} : {{ LONG({op:#x} | (({name} >> 2) & 0x3ffffff)) LONG(0) }}{region}\n");
+    }
+    if let Some(at) = exception_ram {
+        sections += &format!(".exception {at:#x} (NOLOAD) : {{ *(.bss.exception) }}\n");
+    }
+    if !traps.is_empty() {
+        let words: String = traps.iter().enumerate().map(|(i, n)| format!("{n} = .; LONG({:#x}) ", i << 6 | 0xd)).collect();
+        // the last region has the most room left
+        sections += &format!(".traps : {{ {words}}} > code{}\n", regions.len() - 1);
+    }
+    let bss_at = if pinned { format!("{:#x}", bss.start) } else { "ALIGN(16)".into() };
+    format!(
+        "MEMORY {{ {memory}}}\nSECTIONS {{\n{sections}\
+         .bss {bss_at} (NOLOAD) : {{ *(.bss .bss.* .sbss .sbss.* COMMON) }} > bss\n\
+         /DISCARD/ : {{ *(.reginfo .MIPS.abiflags .MIPS.options .pdr .gnu.attributes .mdebug.* .comment .eh_frame) }}\n\
+         }}\n\
+         recomp_image_end = {data_end:#x};\nrecomp_high_start = {data_end:#x};\nrecomp_high_end = {data_end:#x};\n\
+         recomp_bss_start = ORIGIN(bss);\nrecomp_bss_end = ORIGIN(bss) + SIZEOF(.bss);\n{defined}"
+    )
+}
+
+/// The bytes past its file an ELF64 image of SGI's takes, from its program header.
+fn elf_memory(data: &[u8]) -> Option<u64> {
+    if !data.starts_with(b"\x7fELF\x02") {
+        return None;
+    }
+    let field = |at: u64| data.get(at as usize..at as usize + 8).and_then(|b| b.try_into().ok()).map(u64::from_be_bytes);
+    field(field(0x20)? + 0x28)
+}
+
+/// The flat image: SGI's data, our sections over its code, and the sum SGI's had. An ELF of SGI's takes our sizes.
+fn origin_image(elf: &[u8], facts: &Facts, load: u64) -> Result<Vec<u8>, Box<dyn Error>> {
+    let obj = object::File::parse(elf)?;
+    let mut out = vec![0u8; facts.length];
+    for (at, bytes) in &facts.data {
+        out[(at - load) as usize..][..bytes.len()].copy_from_slice(bytes);
+    }
+    let (mut used, mut ram) = (Vec::new(), 0);
+    for section in obj.sections() {
+        let SectionFlags::Elf { sh_flags } = section.flags() else { continue };
+        if sh_flags & u64::from(object::elf::SHF_ALLOC) == 0 || section.size() == 0 {
+            continue;
+        }
+        if section.kind() == SectionKind::UninitializedData {
+            // the exception stack is not above the image
+            ram = ram.max((section.address() + section.size()).saturating_sub(load));
+            continue;
+        }
+        let from = section.address().checked_sub(load).map(|a| a as usize);
+        let range = from.map(|a| a..a + section.size() as usize).filter(|r| r.end <= out.len());
+        let range = range.ok_or_else(|| format!("section {} outside the image", section.name().unwrap_or("?")))?;
+        out[range.clone()].copy_from_slice(section.data()?);
+        used.push(range);
+    }
+    if out.starts_with(b"\x7fELF\x02\x02") {
+        // p_filesz and p_memsz of the one segment; SGI's monitor has no section headers
+        let header = u64::from_be_bytes(out[0x20..0x28].try_into()?) as usize;
+        let memory = elf_memory(&out).ok_or("no program header")?.max(ram);
+        out[header + 0x20..header + 0x28].copy_from_slice(&(facts.length as u64).to_be_bytes());
+        out[header + 0x28..header + 0x30].copy_from_slice(&memory.to_be_bytes());
+        return Ok(out);
+    }
+    // the highest code byte that nothing of ours or SGI's data holds
+    let code = facts.code.iter().flat_map(|r| (r.start - load) as usize..(r.end - load) as usize);
+    let free = code.filter(|a| !used.iter().any(|r| r.contains(a))).max().ok_or("no byte left to keep the sum")?;
+    let sum = out.iter().fold(0u8, |s, b| s.wrapping_add(*b));
+    out[free] = facts.sum.wrapping_sub(sum);
+    Ok(out)
+}
+
+/// Prints what each kind of section takes, against the bytes SGI's code and vectors had.
+fn report_sizes(elf: &[u8], load: u64, regions: &[Range<u64>]) -> Result<(), Box<dyn Error>> {
     let obj = object::File::parse(elf)?;
     let size = |name: &str| obj.section_by_name(name).map_or(0, |s| s.size());
     let (text, rodata, data, bss) = (size(".text"), size(".rodata"), size(".data"), size(".bss"));
     println!("linked: text {text:#x}, read-only data {rodata:#x}, data {data:#x}, .bss {bss:#x} bytes");
-    let (space, ours) = (code_end - load, text + rodata + data);
+    let (space, ours) = (regions.iter().map(|r| r.end - r.start).sum::<u64>(), text + rodata + data);
     let fit = match ours.checked_sub(space) {
         Some(over) if over > 0 => format!("{over:#x} bytes over"),
         _ => format!("{:#x} bytes free", space - ours),
     };
-    println!("code space: {space:#x} bytes at {load:#010x}; ours {ours:#x}, {fit}");
+    println!("code space: {space:#x} bytes in {} regions from {load:#010x}; ours {ours:#x}, {fit}", regions.len());
+    Ok(())
+}
+
+fn write_traps(out: &Path, traps: &[String], linked: &BTreeMap<&str, u64>) -> Result<(), Box<dyn Error>> {
+    let list: String = traps
+        .iter()
+        .enumerate()
+        .map(|(i, n)| format!("{i}\t{:#x}\t{n}\n", linked.get(n.as_str()).copied().unwrap_or(0)))
+        .collect();
+    fs::write(out.join("traps.tsv"), list)?;
+    println!("NOT BOOTABLE: {} missing routines trap ({} lists them); for finding the next blocker only", traps.len(), out.join("traps.tsv").display());
     Ok(())
 }
 
@@ -492,7 +657,7 @@ pub fn link(
         return Err("--measure writes no image, so there is nothing for --trap-missing to mark".into());
     }
     let mark = if options.trap_missing { "-with-traps" } else { "" };
-    for stale in ["firmware", "prom", "firmware-with-traps", "prom-with-traps"] {
+    for stale in ["firmware", "prom", "monitor", "firmware-with-traps", "prom-with-traps", "monitor-with-traps"] {
         let _ = fs::remove_file(out.join(format!("{stale}.elf")));
         let _ = fs::remove_file(out.join(format!("{stale}.bin")));
     }
@@ -503,14 +668,20 @@ pub fn link(
     // the O2 packs what it links; no other image has a packer
     let prom = match kind.layout {
         Layout::O2 => Some(prom.ok_or("the O2 image needs PROM.json")?),
-        Layout::Origin if options.measure => None,
-        Layout::Origin => return Err(format!("no image writer for {} yet; use --measure", kind.name).into()),
+        Layout::Flat => None,
     };
     let mut facts = Facts::read(&options.facts, &options.segment, kind)?;
     let load = match kind.layout {
         Layout::O2 => load_address(&fs::read_to_string(root.join("ip32/prom/firmware-modules.json"))?)?,
-        Layout::Origin => facts.load.ok_or("facts: no load address")?,
+        Layout::Flat => facts.load.ok_or("facts: no load address")?,
     };
+    let borrowed: Vec<String> = hand_names(&krate)?
+        .into_iter()
+        .filter(|n| facts.labels.contains(n) && !STANDARD.contains(&n.as_str()))
+        .collect();
+    if !borrowed.is_empty() {
+        return Err(format!("hand-written routines use a working label: {}; give it a name of ours", borrowed.join(", ")).into());
+    }
     let low_end = facts.data[0].0;
     let data_end = facts.data.iter().map(|(a, b)| a + b.len() as u64).max().unwrap_or(low_end);
     let memory = Memory { load, low_end, high: facts.bss_end.next_multiple_of(0x1000), data_end };
@@ -520,25 +691,36 @@ pub fn link(
         size - facts.named
     );
 
-    let code = load..low_end;
-    let linked_crate = out.join("firmware-crate");
-    firmware_only(&krate, &code, kind.segment, &linked_crate)?;
-    let krate = linked_crate;
-    let mask = match kind.layout {
-        Layout::O2 => u64::from(u32::MAX),
-        Layout::Origin => u64::MAX,
+    // the O2's code is all below its data; an Origin PROM's is between data islands, anywhere in the segment
+    let extent = match kind.layout {
+        Layout::O2 => load..low_end,
+        Layout::Flat => load..data_end,
     };
+    let regions = facts.code.clone();
+    let is_code = |a: u64| regions.iter().any(|r| r.contains(&a));
+    let linked_crate = out.join("firmware-crate");
+    firmware_only(&krate, &extent, kind.segment, &linked_crate)?;
+    let krate = linked_crate;
+    let mask = u64::MAX >> (64 - 8 * kind.width);
     let mut source = Source { mask, ..Source::default() };
     read_source(&krate.join("src"), &mut source)?;
-    let aliased = |v: u64| kind.alias.is_some_and(|a| v.checked_sub(a).is_some_and(|off| off < low_end - load));
-    let into_code: Vec<(&u64, &usize)> = source.constants.iter().filter(|(v, _)| code.contains(v) || aliased(**v)).collect();
-    let cached = into_code.iter().filter(|(v, _)| code.contains(v)).count();
+    let aliased = |v: u64| kind.alias.is_some_and(|a| v.checked_sub(a).is_some_and(|off| is_code(load.wrapping_add(off))));
+    let names = names(&krate)?;
+    let (translated, hand) = routines(&krate)?;
+    // lui and ori can also build an Origin routine's physical or cached kseg0 address; only hand-written ones are
+    // matched, since other 32-bit constants fall in SGI's code by chance
+    let by_hand: BTreeSet<u64> = names.iter().filter(|(_, n)| hand.contains(n)).map(|(a, _)| a & 0x1fff_ffff).collect();
+    let low = |v: u64| {
+        kind.width == 8 && matches!(v & !0x1fff_ffff, 0 | 0xffff_ffff_8000_0000) && by_hand.contains(&(v & 0x1fff_ffff))
+    };
+    let into_code: Vec<(&u64, &usize)> =
+        source.constants.iter().filter(|(v, _)| is_code(**v) || aliased(**v) || low(**v)).collect();
+    let cached = into_code.iter().filter(|(v, _)| is_code(**v)).count();
     println!("constants into SGI's code: {cached} cached, {} uncached", into_code.len() - cached);
     for (value, files) in &into_code {
         println!("sgi-code\t{value:#010x}\t{files}");
     }
 
-    let names = names(&krate)?;
     let sgi_names: BTreeMap<u64, &str> = facts.routines.iter().map(|(a, n)| (*a, n.as_str())).collect();
     // (the word's address, the symbol it must name)
     let mut rewrite = Vec::new();
@@ -567,16 +749,48 @@ pub fn link(
     for p in unsure {
         println!("unsure\t{:#010x}\t{:#010x}\t{}", p.at, p.target, p.why);
     }
-    if let Some(at) = facts.entry.filter(|a| kind.layout == Layout::Origin && !names.contains_key(a)) {
+    // a vector slot jumps to its routine, which nothing else may refer to
+    let mut unvectored = 0;
+    // (slot, whether it links, the symbol it goes to)
+    let mut slots = Vec::new();
+    let mut vectored = Vec::new();
+    let mut targets: Vec<(u64, u64)> = facts.vectors.clone();
+    // an image whose entry is no slot gets one there
+    let entry_slot = facts.entry.filter(|a| kind.layout == Layout::Flat && !facts.vectors.iter().any(|v| v.0 == *a));
+    targets.extend(entry_slot.map(|a| (a, a)));
+    let handled = names.values().any(|n| n == "recomp_exception");
+    for (at, target) in targets {
+        let name = match names.get(&target) {
+            _ if handled && Some(at) != entry_slot && at - load >= kind.exceptions => {
+                vectored.push("exception_entry".to_string());
+                "exception_entry".to_string()
+            }
+            Some(n) => {
+                let n = if n == "recomp_exception" { "exception_entry".to_string() } else { n.clone() };
+                vectored.push(n.clone());
+                n
+            }
+            None => {
+                let name = sgi_names.get(&target).map_or_else(|| format!("fn_{target:08x}"), |n| n.to_string());
+                unvectored += 1;
+                *absent.entry(name.clone()).or_insert(0) += 1;
+                name
+            }
+        };
+        slots.push((at, facts.links.contains(&at), name));
+    }
+    if !facts.vectors.is_empty() {
+        println!("vectors: {} slots, {unvectored} to missing routines", slots.len());
+    }
+    if let Some(at) = entry_slot.filter(|a| !names.contains_key(a)) {
         println!("entry: no routine at {at:#010x}");
     }
-    let mut pointed: BTreeSet<String> = rewrite.iter().map(|(_, n)| n.clone()).collect();
+    let mut pointed: BTreeSet<String> = rewrite.iter().map(|(_, n)| n.clone()).chain(vectored).collect();
     // with callers missing, what only they reach would be discarded and the layout would read small
     if options.measure {
-        pointed.extend(names.range(code.clone()).map(|(_, n)| n.clone()));
+        pointed.extend(names.range(extent.clone()).map(|(_, n)| n.clone()));
     }
 
-    let (translated, hand) = routines(&krate)?;
     let package = kind.krate();
     let rlibs = build(&krate, &package, &hand, &pointed, &target, &out)?;
     let library = format!("lib{}-", package.replace('-', "_"));
@@ -599,13 +813,21 @@ pub fn link(
     let mut missing = undefined(&all)?;
     missing.extend(source.declared.keys().cloned());
     missing.retain(|n| !crate::PROVIDED.contains(&n.as_str()));
+    // translated code knows the handler's address by the facts' name, and means the entry that SGI's code had there
+    let handler = names.iter().find(|(_, n)| *n == "recomp_exception").and_then(|(a, _)| sgi_names.get(a));
+    let entry_name = handler.filter(|n| missing.remove(**n)).copied();
     // SGI's data is where SGI had it, so its address is all a routine needs
     let sgi = low_end..facts.bss_end;
     let mut symbols: Vec<(String, u64)> = Vec::new();
     // SGI's data through its uncached alias; the reset-vector window names only code
     let uncached = |a: u64| kind.layout == Layout::O2 && sgi.contains(&a.wrapping_sub(UNCACHED));
     missing.retain(|n| {
-        let at = data_address(n).filter(|a| sgi.contains(a) || uncached(*a));
+        // our flat images' data is also read through the alias, and SGI's variables are where its PROM had them
+        let flat = |a: u64| {
+            let aliased = kind.width == 4 && kind.alias.is_some_and(|x| a.checked_sub(x).is_some_and(|o| sgi.contains(&(load + o)) && !is_code(load + o)));
+            aliased || kind.ram.as_ref().is_some_and(|r| r.contains(&a))
+        };
+        let at = data_address(n).filter(|a| (sgi.contains(a) && !is_code(*a)) || uncached(*a) || flat(*a));
         symbols.extend(at.map(|a| (n.clone(), a)));
         at.is_none()
     });
@@ -651,9 +873,19 @@ pub fn link(
     let ld = out.join("link.ld");
     let text = match (kind.layout, entry) {
         (Layout::O2, Some(entry)) => script(&memory, entry, &symbols, &traps),
+        (Layout::Flat, _) if !options.measure => {
+            // a region that holds slots is all slots
+            let code: Vec<Range<u64>> = facts.code.iter().filter(|r| !facts.vectors.iter().any(|v| r.contains(&v.0))).cloned().collect();
+            let used = elf_memory(&facts.data[0].1).map_or(0, |m| load + m);
+            let above = facts.bss_end.max(facts.ram_end).max(used).next_multiple_of(0x1000);
+            let bss = kind.bss.clone().unwrap_or(above..above + 0x10_0000);
+            println!(".bss from {:#010x}", bss.start);
+            flat_image_script(&code, &slots, kind.exception_ram, bss, kind.bss.is_some(), data_end, &symbols, &traps)
+        }
         _ => flat_script(load, data_end, &symbols),
     };
-    fs::write(&ld, text)?;
+    let alias = entry_name.map(|n| format!("{n} = exception_entry;\n")).unwrap_or_default();
+    fs::write(&ld, text + &alias)?;
     let elf = out.join(format!("firmware{mark}.elf"));
     run(lld().args(["--gc-sections", "--enable-non-contiguous-regions", "-T"]).arg(&ld).arg("-o").arg(&elf).arg(&all))?;
     let bytes = fs::read(&elf)?;
@@ -688,10 +920,11 @@ pub fn link(
         let word = &mut bytes[(at - *start) as usize..][..width];
         let old = word.iter().enumerate().fold(0u64, |v, (i, b)| v | u64::from(*b) << (8 * if little { i } else { width - 1 - i }));
         let target = facts.pointers.iter().find(|p| p.at == *at).map(|p| p.target);
-        if target != Some(old & !uncached) {
+        let window = facts.pointers.iter().find(|p| p.at == *at).map_or(0, |p| p.window);
+        if target != Some((old & !uncached).wrapping_sub(window)) {
             return Err(format!("the word at {at:#010x} is {old:#010x}, not the pointer the facts give").into());
         }
-        let new = new | (old & uncached);
+        let new = new.wrapping_add(window) | (old & uncached);
         let bytes = if little { new.to_le_bytes() } else { new.to_be_bytes() };
         word.copy_from_slice(if little { &bytes[..width] } else { &bytes[8 - width..] });
     }
@@ -702,9 +935,21 @@ pub fn link(
         return Err(format!("{} MIPS release 2 opcodes, first {word:#010x} at {at:#010x}; no image written", bad.len()).into());
     }
     let Some(prom) = prom else {
-        report_sizes(&bytes, load, low_end)?;
-        fs::remove_file(&elf)?;
-        println!("measured: no image written");
+        if options.measure {
+            report_sizes(&bytes, load, &facts.code)?;
+            fs::remove_file(&elf)?;
+            println!("measured: no image written");
+            return Ok(());
+        }
+        let image = origin_image(&bytes, &facts, load)?;
+        // the base I/O monitor is an ELF, which tools/pack/baseio.py puts into its card image
+        let stem = if image.starts_with(b"\x7fELF") { "monitor" } else { "prom" };
+        let to = out.join(format!("{stem}{mark}.bin"));
+        fs::write(&to, image)?;
+        println!("wrote {}", to.display());
+        if options.trap_missing {
+            write_traps(&out, &traps, &linked)?;
+        }
         return Ok(());
     };
     let image = image(&bytes, &memory)?;
@@ -749,13 +994,7 @@ pub fn link(
     flash?;
     print!("{}", String::from_utf8_lossy(&pack(&out.join(format!("prom{mark}.bin")), &[])?));
     if options.trap_missing {
-        let list: String = traps
-            .iter()
-            .enumerate()
-            .map(|(i, n)| format!("{i}\t{:#x}\t{n}\n", linked.get(n.as_str()).copied().unwrap_or(0)))
-            .collect();
-        fs::write(out.join("traps.tsv"), list)?;
-        println!("NOT BOOTABLE: {} missing routines trap ({} lists them); for finding the next blocker only", traps.len(), out.join("traps.tsv").display());
+        write_traps(&out, &traps, &linked)?;
     }
     Ok(())
 }

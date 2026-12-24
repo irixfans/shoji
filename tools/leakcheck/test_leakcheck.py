@@ -21,7 +21,13 @@ PLANTED = {
     "runtime directory": "dir=/run/user/1000/x\n",
     "agent scratch path": "dir=/tmp/claude-1000/x\n",
     "private run tool": "$ORIGAMI/tools/origami worktree new x\n",
-    "private run tool variable": "export ORIGAMI_RUNS=/x\n",
+    "private run tool variable": "it reads ORIGAMI_PROM_HYBRID, then boots\n",
+    "private run tool by name": "the Origami pc-trace plugin\n",
+    "private run tool name": "the datasheet in origami-docs\n",
+    "forge pull request": "landed by PR 2445\n",
+    "private repository issue": "the mirror, infra/tofu #158\n",
+    "cluster job id": "passed (Slurm 370345)\n",
+    "queue name": 'BOOTSLOT_PARTITION="gpu1"\n',
     "proof bench": "the proof bench holds the images\n",
     "secret store reference or gateway": "key from the Subrouter, or op://Lab/key/token\n",
     "batch queue": "srun -p cpu --qos=origami true\n",
@@ -71,6 +77,13 @@ class TreeTest(Repo):
         self.commit()
         r = self.check()
         self.assertEqual((r.returncode, r.stdout.strip()), (0, "leakcheck: clean"), r.stderr)
+
+    def test_public_names_like_the_private_ones_pass(self):
+        self.put("a.md", "QEMU's sgi-origami build, the \"Origami\" vendor string, renderer Origami VPro spans and "
+                         "glOrigamiHardware. BOOTSLOT_PARTITION=\"example-partition\", job 12.\n")
+        self.commit()
+        r = self.check()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
 
     def test_each_kind_is_caught(self):
         for label, text in PLANTED.items():

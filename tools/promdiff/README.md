@@ -27,7 +27,7 @@ image, `IP27PROM_PAYLOAD=/path/ip27prom.bin tools/build check` runs the scenario
 ## Payloads
 
 `tools/build` hands each machine's scenarios the user's image through an environment variable and, when the variable is not set,
-the file of that name in Launcher's test bench (the directory `SHOJI_BENCH` names; with it unset nothing is defaulted and the scenarios skip). The images are SGI's and never
+the file of that name in the run tool's test bench (the directory `SHOJI_BENCH` names; with it unset nothing is defaulted and the scenarios skip). The images are SGI's and never
 committed; `SHA256SUMS` and a README in each bench directory say where each came from.
 
 | Machine | Variable | Bench file | What it is |

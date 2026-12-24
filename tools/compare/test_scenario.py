@@ -11,7 +11,7 @@ import scenario
 
 class SteadyStart(unittest.TestCase):
     def fake_tool(self, d, exit_for=""):
-        path = pathlib.Path(d) / "origami"
+        path = pathlib.Path(d) / "run-tool"
         path.write_text(f'#!/bin/sh\necho "$@" >> "{d}/calls"\n[ "$2" = "{exit_for}" ] && exit 1\nexit 0\n')
         path.chmod(path.stat().st_mode | stat.S_IEXEC)
         return str(path)

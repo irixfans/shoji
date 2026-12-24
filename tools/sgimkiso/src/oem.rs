@@ -403,6 +403,21 @@ fn without_line(data: &[u8], word: &str) -> Vec<u8> {
     data.split_inclusive(|&b| b == b'\n').filter(|l| !String::from_utf8_lossy(l).to_uppercase().contains(&word)).flatten().copied().collect()
 }
 
+/// `netoemdh.inf`'s `[PCI]` section, `option = configuration ID` (device in the high half), from the net drivers' `pci = "vendor:device"`.
+fn detect_hints(drivers: &[Table]) -> Result<Option<String>, String> {
+    let mut lines = String::new();
+    for d in drivers.iter().filter(|d| s(d, "class") == Some("net")) {
+        let Some(id) = s(d, "pci") else { continue };
+        let n = s(d, "name").unwrap_or("?");
+        let hex = |x: &str| u16::from_str_radix(x, 16).ok().filter(|_| x.len() == 4);
+        let Some((Some(vendor), Some(device))) = id.split_once(':').map(|(v, d)| (hex(v), hex(d))) else {
+            return Err(format!("driver {n}: pci is vendor:device in hex, not {id:?}"));
+        };
+        lines.push_str(&format!("{n} = 0x{device:04x}{vendor:04x}\r\n"));
+    }
+    Ok((!lines.is_empty()).then(|| format!("[PCI]\r\n{lines}")))
+}
+
 /// An adapter script as the CD carries it: its one source disk is the Windows NT CD itself, which Setup finds by `cdrom_w.40` as it does Microsoft's own
 /// OEMNAD scripts, instead of asking for the driver disk its Have Disk form names.
 fn cd_media(data: &[u8]) -> Vec<u8> {
@@ -478,7 +493,9 @@ pub fn build(o: &Options, cd: &Cd) -> Result<Tree, String> {
         }
     }
     let scsi_files = scsis.iter().filter_map(|t| Some(Entry { dest: format!("MIPS/{}.SYS", s(t, "name")?.to_uppercase()), source: s(t, "sys")?.to_string(), installed: vec![] }));
-    let all: Vec<Entry> = files.iter().cloned().chain(drivers.iter().flat_map(expand)).chain(hal_files.into_iter()).chain(scsi_files).collect();
+    let hints = detect_hints(&drivers)?;
+    let hint_file = hints.is_some().then(|| Entry { dest: format!("MIPS/{}", sif::DETECT_HINTS.to_uppercase()), source: "gen:netoemdh".to_string(), installed: vec!["D:/WINNT/inf/netoemdh.inf".to_string()] });
+    let all: Vec<Entry> = files.iter().cloned().chain(drivers.iter().flat_map(expand)).chain(hal_files.into_iter()).chain(scsi_files).chain(hint_file).collect();
     let mut lines = vec!["# written by sgimkiso: the files this tree holds, from the answer set and the build, with their SHA-256\n".to_string()];
     for d in &drivers {
         lines.push(format!("\n[[driver]]\n{}", d.iter().map(|(k, v)| format!("{k} = {v}\n")).collect::<String>()));
@@ -506,6 +523,8 @@ pub fn build(o: &Options, cd: &Cd) -> Result<Tree, String> {
             crate::embedded::get(&format!("bench/{}", &src[6..])).ok_or(format!("{src} is missing"))?.to_vec()
         } else if src == "bench:cmdlines.txt" {
             sif::unlatin1(cmdlines.as_ref().unwrap())
+        } else if src == "gen:netoemdh" {
+            sif::unlatin1(hints.as_ref().unwrap())
         } else if src == "tag:oem" {
             sif::unlatin1(tag.as_ref().unwrap())
         } else {

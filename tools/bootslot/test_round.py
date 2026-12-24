@@ -94,7 +94,7 @@ class RoundTest(unittest.TestCase):
         self.assertRegex(out, r"(?m)^b: ended nonzero: ")
 
     def test_a_job_killed_from_outside_is_not_run_and_never_a_timeout(self):
-        # a batch job and 319670: FAILED 0:9 with the step cancelled by the owner's uid, no guest result
+        # FAILED 0:9 with the step cancelled by the job owner, no guest result
         self.jobs((100, [row(100, "origin200-os-type", "FAILED", "00:00:41", "0:9")]),
                   (101, [row(101, "onyx2-prom-desktop", "FAILED", "00:10:28", "0:9")]))
         rc, out, err = self.round("origin200-os-type", "onyx2-prom-desktop")

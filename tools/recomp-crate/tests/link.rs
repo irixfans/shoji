@@ -36,6 +36,18 @@ fn run(name: &str, order: &str, units: &[(u32, &str)]) -> (PathBuf, bool, String
 }
 
 fn run_with(name: &str, order: &str, units: &[(u32, &str)], facts: &Facts, options: &[&str]) -> (PathBuf, bool, String) {
+    run_hand(name, order, units, &[], facts, options)
+}
+
+/// `run_with`, with `hand` routines: (address, name, source).
+fn run_hand(
+    name: &str,
+    order: &str,
+    units: &[(u32, &str)],
+    hand: &[(u32, &str, &str)],
+    facts: &Facts,
+    options: &[&str],
+) -> (PathBuf, bool, String) {
     let d = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("{name}-{order}"));
     let _ = fs::remove_dir_all(d.join("units"));
     fs::create_dir_all(d.join("units")).unwrap();
@@ -45,7 +57,17 @@ fn run_with(name: &str, order: &str, units: &[(u32, &str)], facts: &Facts, optio
         results.push(format!("\"0x{addr:08x}\": {{\"status\": \"pass\"}}"));
     }
     let results = format!("{{{}}}", results.join(","));
-    recomp_crate::generate(&d.join("units"), &results, &d.join("crate"), &root().join("recomp/rt"), None, None, &BTreeSet::new()).unwrap();
+    let _ = fs::remove_dir_all(d.join("hand"));
+    fs::create_dir_all(d.join("hand")).unwrap();
+    let mut list = String::new();
+    for (addr, name, text) in hand {
+        fs::write(d.join(format!("hand/r_{addr:08x}.rs")), text).unwrap();
+        list += &format!("0x{addr:08x}\t{name}\ttest\n");
+    }
+    fs::write(d.join("hand/routines.tsv"), list).unwrap();
+    let hand = Some(d.join("hand"));
+    recomp_crate::generate(&d.join("units"), &results, &d.join("crate"), &root().join("recomp/rt"), hand.as_deref(), None, &BTreeSet::new())
+        .unwrap();
 
     // a first-stage segment with no sums: the packer computes them
     let mut seg = vec![0u8; 0x200];
@@ -202,6 +224,24 @@ pub unsafe extern "C" fn start() {
     let (out, ok, said) = run("release2", "mips", &[(0x8100_0000, mul)]);
     assert!(!ok && said.contains("release 2 opcodes, first 0x70851002"), "{said}");
     assert!(!out.join("firmware.elf").exists() && !out.join("prom.bin").exists());
+}
+
+#[test]
+fn read_only_data_above_sgis_is_not_taken_for_code() {
+    // neither table is code; the second does not fit below SGI's data, and its words decode as `mul`
+    let big = r#"#[no_mangle]
+pub unsafe extern "C" fn start() {
+    static LOW: [u32; 0x11000] = [1; 0x11000];
+    static HIGH: [u32; 0x2000] = [0x70851002; 0x2000];
+    let i = core::ptr::read_volatile(0x80002000 as *const usize);
+    core::ptr::write_volatile(0x80002004 as *mut u32, core::ptr::read_volatile(&LOW[i]));
+    core::ptr::write_volatile(0x80002008 as *mut u32, core::ptr::read_volatile(&HIGH[i]));
+}
+"#;
+    let (out, ok, said) = run("highdata", "mips", &[(0x8100_0000, big)]);
+    assert!(ok, "{said}");
+    assert!(!said.contains("code and data at 0x810f4000: 0x0 bytes"), "{said}");
+    assert!(out.join("prom.bin").exists());
 }
 
 #[test]
@@ -430,6 +470,7 @@ pub unsafe extern "C" fn start() {
 
 fn typed_facts() -> Facts {
     Facts {
+        labels: vec![],
         words: vec![
             (0x8104_9000, 0x1122_3344),
             (0x8104_9004, 0x5566_7788),
@@ -572,4 +613,57 @@ pub unsafe extern "C" fn start() {
         let hit = list.lines().find(|l| l.split('\t').nth(1) == Some(&pc)).unwrap_or_else(|| panic!("{pc}: {list}"));
         assert_eq!(hit.split('\t').nth(2), Some("picked"), "{list}");
     }
+}
+
+#[test]
+fn a_translated_routine_that_names_the_handler_gets_the_exception_entry() {
+    // the facts' name for the address recomp_exception replaces
+    let start = r#"extern "C" {
+    fn exc_common_entry();
+}
+#[no_mangle]
+pub unsafe extern "C" fn start() {
+    let same = exc_common_entry as *const () as usize == recomp_rt::exception_entry_address();
+    core::ptr::write_volatile(0x80002000u32 as *mut u32, same as u32);
+    loop {}
+}
+"#;
+    let handler = "#[no_mangle]\npub unsafe extern \"C\" fn recomp_exception() {}\n";
+    let dispatch = (0x8100_1000, "recomp_exception", handler);
+    let facts = Facts { functions: vec![(0x8100_1000, "exc_common_entry")], ..Facts::default() };
+    let (out, ok, said) = run_hand("entryname", "mips", &[(0x8100_0000, start)], &[dispatch], &facts, &[]);
+    assert!(ok, "{said}");
+    load_and_run(&out, "mips", &[(0x8000_2000, 1)]);
+}
+
+#[test]
+fn a_hand_routine_may_not_use_a_working_label() {
+    let start = r#"extern "C" {
+    fn Borrowed();
+}
+#[no_mangle]
+pub unsafe extern "C" fn start() {
+    Borrowed();
+    loop {}
+}
+"#;
+    let facts = Facts { labels: vec![(0x8100_1000, "Borrowed")], ..Facts::default() };
+    let (out, ok, said) = run_hand("label", "mips", &[], &[(0x8100_0000, "start", start)], &facts, &["--measure"]);
+    assert!(!ok && said.contains("working label: Borrowed"), "{said}");
+    assert!(!out.join("firmware.elf").exists());
+}
+
+#[test]
+fn a_panic_carries_no_source_path_into_the_image() {
+    let entry = r#"#[no_mangle]
+pub unsafe extern "C" fn start() {
+    let i = core::ptr::read_volatile(0x80002000 as *const usize);
+    core::ptr::write_volatile(0x80002004 as *mut u32, [1u32, 2, 3, 4][i]);
+    loop {}
+}
+"#;
+    let (out, ok, said) = run("paths", "mips", &[(0x8100_0000, entry)]);
+    assert!(ok, "{said}");
+    let bin = fs::read(out.join("firmware.bin")).unwrap();
+    assert!(!bin.windows(13).any(|w| w == b"r_81000000.rs"));
 }

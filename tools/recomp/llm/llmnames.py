@@ -15,18 +15,18 @@ import client as cl
 import context
 
 PROMPT_VERSION = "2"
-# The newest of each line the gateway lists (`llmnames.py models`).
+# The newest of each line the API lists (`llmnames.py models`).
 ALIASES = {"luna": "gpt-6-luna", "terra": "gpt-6.1-terra", "sol": "gpt-6.2-sol", "haiku": "claude-haiku-5-5",
            "sonnet": "claude-sonnet-5-6", "opus": "claude-opus-5-6"}
 # USD per million tokens, input and output: the vendors' published standard-tier list prices, read 2026-12-21 from Anthropic's pricing
-# page and OpenAI's API pricing page. The gateway reports no prices; --price-in and --price-out override.
+# page and OpenAI's API pricing page. The API reports no prices; --price-in and --price-out override.
 PRICES = {"gpt-6-luna": (0.10, 0.50), "gpt-6.1-terra": (1.00, 5.00), "gpt-6.2-sol": (2.00, 10.00),
           "claude-haiku-5-5": (0.10, 0.50), "claude-sonnet-5-6": (2.00, 10.00), "claude-opus-5-6": (4.00, 20.00),
           "claude-haiku-4-5": (1.00, 5.00)}
 # A prompt longer than this is billed at a higher rate than PRICES, so it is refused rather than priced wrongly.
 MAX_PROMPT = {"gpt-6-luna": 272000, "gpt-6.1-terra": 272000, "gpt-6.2-sol": 272000, "claude-haiku-5-5": 100000}
 PRICE_BASIS = ("list prices (USD per million tokens, standard tier) from Anthropic's and OpenAI's published pricing pages, read 2026-12-21; "
-               "the gateway reports none; spend is counted from the token usage each reply reports")
+               "the API reports none; spend is counted from the token usage each reply reports")
 CHARS_PER_TOKEN = 2.5   # hex-heavy code tokenizes badly; erring low overestimates the input and so the reserved cost
 KEYWORDS = set("""as break const continue crate else enum extern false fn for if impl in let loop match mod move mut pub ref
 return self Self static struct super trait true type unsafe use where while async await dyn abstract become box do final macro
@@ -330,7 +330,7 @@ def load_applied(path):
 
 
 def list_models(client_factory=None):
-    """Print every model id the gateway lists, with the alias and list price this tool knows for it."""
+    """Print every model id the API lists, with the alias and list price this tool knows for it."""
     try:
         ids = (client_factory or cl.GatewayClient)("").list_models()
     except cl.ApiError as e:

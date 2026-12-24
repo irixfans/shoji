@@ -7,7 +7,7 @@ The inputs a boot check, a landing build's PROM differentials and the PROM captu
 tools/bench/check ip32             # every path exists, every binary runs; or: tools/bench/check path/to/ip32.env
 ```
 
-`tools/bench/check FAMILY-or-ENV...` sources each env in a clean environment (a variable left over from another family does not count), then prints one line per variable the env exports: `ok`, `MISSING` (the check fails) or `absent` (a run-tool-only input, not needed to land). It runs each QEMU with `--version` and the iris binary with `--machine help`, and exits 1 when anything is missing. A family name is looked up as `$SHOJI_BENCH/FAMILY/FAMILY.env`, and `SHOJI_BENCH` defaults to the `bench` directory under the durable root named in `~/.config/launcher/durable-root`. [`example.env`](example.env) is a commented template with placeholders.
+`tools/bench/check FAMILY-or-ENV...` sources each env in a clean environment (a variable left over from another family does not count), then prints one line per variable the env exports: `ok`, `MISSING` (the check fails) or `absent` (a run-tool-only input, not needed to land). It runs each QEMU with `--version` and the iris binary with `--machine help`, and exits 1 when anything is missing. A family name is looked up as `$SHOJI_BENCH/FAMILY/FAMILY.env`, so set `SHOJI_BENCH` to the bench directory. [`example.env`](example.env) is a commented template with placeholders.
 
 An env file is lab state, not source: it names this host's paths and pins QEMU builds, so it stays out of the repository and only the person who refreshes the bench edits it. A new person copies `example.env` and fills in what they have.
 

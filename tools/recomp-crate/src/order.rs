@@ -19,7 +19,7 @@ enum Claim {
 }
 
 /// What a row of C type `ty` says of its bytes; a number is the width of each of its items.
-fn row(ty: &str, at: u64, size: u64) -> Result<u64, Claim> {
+fn row(ty: &str, at: u64, size: u64, pointer: u64) -> Result<u64, Claim> {
     let (base, array) = ty.split_once('[').map_or((ty, false), |(base, _)| (base, true));
     let width = match base {
         "char" if array => return Err(Claim::String),
@@ -28,6 +28,7 @@ fn row(ty: &str, at: u64, size: u64) -> Result<u64, Claim> {
         "short" | "unsigned short" => 2,
         "int" | "unsigned int" | "long" | "unsigned long" => 4,
         "long long" | "unsigned long long" => 8,
+        _ if base.ends_with('*') => pointer,
         _ => return Err(Claim::Ambiguous("a type this tool does not know")),
     };
     if !at.is_multiple_of(width) || !size.is_multiple_of(width) {
@@ -58,7 +59,7 @@ pub fn swap(facts: &mut Facts) -> Result<Report, Box<dyn Error>> {
         }
     };
     for r in &facts.rows {
-        match row(&r.ty, r.at, r.size) {
+        match row(&r.ty, r.at, r.size, facts.width) {
             Ok(width) => {
                 for at in (r.at..r.at + r.size).step_by(width as usize) {
                     claim(&mut claims, at, width, Claim::Item(at, width));
@@ -70,9 +71,13 @@ pub fn swap(facts: &mut Facts) -> Result<Report, Box<dyn Error>> {
     for &(at, sure) in &facts.words {
         let word = &mut claims[span(at, facts.width)];
         if sure {
-            // a row of bytes says nothing against a pointer
+            // neither a row of bytes nor one of narrower words says anything against a pointer
             let new = Claim::Item(at, facts.width);
-            if word.iter().any(|c| ![Claim::Unnamed, Claim::Ambiguous(ARRAY), new].contains(c)) {
+            let weaker = |c: Claim| match c {
+                Claim::Item(_, width) => width < facts.width,
+                c => [Claim::Unnamed, Claim::Ambiguous(ARRAY)].contains(&c),
+            };
+            if word.iter().any(|&c| c != new && !weaker(c)) {
                 return Err(format!("facts: the pointer at {at:#010x} is inside another kind of row").into());
             }
             word.fill(new);

@@ -24,6 +24,10 @@ hal = "ip22"
 answers = "ip22/family"
 guide = "docs/release/install-ip22.md"
 [[family.part]]
+route = "devarc"
+from = "devarc/flash-indy.bin"
+to = "firmware/devarc/flash-indy.bin"
+[[family.part]]
 route = "rebuilt-prom"
 from = "indy/ip24prom-le.elf"
 to = "firmware/rebuilt-prom/ip24prom-le.elf"
