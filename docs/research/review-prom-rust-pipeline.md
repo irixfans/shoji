@@ -7,8 +7,7 @@ files; it does not change any finding below.
 Checked against: promkit design `5b2348b7` (`docs/designs/prom-toolkit.md`), and, because it turned out to
 matter, the newer promkit branch `prom/promkit-core` `5d9f982` (fetched; its design page commit `ba0bfdc`
 records the owner's one-schema decision and `tools/prom/sgi-prom.schema.json` implements it). Also the
-research notes in this directory, `<run-tool> --help`, `docs/tool-index.md`,
-the run tool's maintainer guide, `tools/plugins/pc-trace.c`, QEMU `31bd5b20a13`
+research notes in this directory, `<run-tool> --help`, the run tool's documentation and its trace plugin, QEMU `31bd5b20a13`
 (`hw/mips/sgi/sgi-machines.json`, `include/plugins/qemu-plugin.h`), sgi-retools `origin/main`
 (`b0d982b`), iris and the project `CLAUDE.md`.
 
@@ -200,7 +199,7 @@ Section: Stage 5 capture sources (L373-394), Reuse table (L106-108).
 
 Evidence.
 
-- `tools/plugins/pc-trace.c` instruments only listed addresses (L19-20: "only the listed instructions are
+- the trace plugin instruments only listed addresses (L19-20: "only the listed instructions are
   instrumented"), timestamps with `CLOCK_MONOTONIC` host nanoseconds (L23-24, `monotonic_ns()`), and is
   wired by `pc_trace_argv` in `run-tool/lib/launch.py:574-600` to one `spec=` watch list and one
   output file, `pc-trace.txt`. A whole-boot MMIO and CP0 capture has no watch list, needs a per-memory-access

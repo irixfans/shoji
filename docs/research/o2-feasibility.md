@@ -48,7 +48,7 @@ restricted, and a binary cannot be byte-order-converted by patching (section 7).
 | Question | Answer | Rating |
 |---|---|---|
 | Who supplies boot-mode bits on R10000/R12000 O2s | A serial ROM on the CPU board, read by CRIME through its MODE_CLK and MODE_DIN pins during power-on and cold reset; 64 bits, which CRIME delivers to the CPU over SysAD. | established: CRIME 1.5 spec PDF p. 216-218 (Fig. 8-1) and p. 226 (decision: two extra connector pins, serial ROM on the CPU board) |
-| Endian bit | R10000 mode bit 15 ("MemEnd"), default 1 big-endian. Copied into Config0 at cold reset. | established: CRIME spec PDF p. 219 (Table 8-1); R10000 manual printed p. 164-165 as recorded in `docs/datasheets/o2-r10000-module.md` |
+| Endian bit | R10000 mode bit 15 ("MemEnd"), default 1 big-endian. Copied into Config0 at cold reset. | established: CRIME spec PDF p. 219 (Table 8-1); R10000 manual printed p. 164-165 |
 | Who supplies them on R5000 | Not documented for the O2. The CRIME spec says R4x00/R5K systems use dedicated mode pins on the CPU rather than CRIME's serial port. The R5000 reads a 256-bit stream through ModeIn at VccOk; stream bit 8 (EndBit) is ORed with a BigEndian input pin. | R5000 mechanism: established (NEC VR5000 UM printed p. 214-220, Table 10-1). O2 wiring: unknown. CRIME wording: established (spec PDF p. 226, "dedicated pins as in the R4x000 and R5K"). |
 | A mode PROM exists on R5000-class O2 modules | A hobbyist report on the RM5271 module (PCB 034-1451-004) describes a Xilinx serial PROM, eight-lead surface-mount, sending 32 boot-mode bits; clock-multiplier bits 5-7 match the NEC bit positions. The author desoldered it and fitted a reprogrammed one for an RM7000C swap. | observed for RM5271 modules. For the owner's R5000 module: inferred. Retained at `docs/library/cache/o2/sgidepot-rm7000c-cpu-upgrade-report.html`, SHA-256 `ccb340b9...151f`. |
 | Can software change it | No. NEC: "Software cannot change the endianness of the System interface"; Config.BE is read-only. | established: NEC VR5000 UM sec. 15.11, printed p. 267; Config table p. 131 |
@@ -74,7 +74,7 @@ for the owner's R5000 module (mechanism established, wiring unknown).
    board strap that feeds CRIME's pin is **unknown**.
 3. The flash must hold little-endian code (section 7). The flash part (AT29C040A)
    sits in a socket on the two photographed system boards, so replacement needs no
-   soldering (observed: `docs/datasheets/o2-prom-rom.md`, retained photographs).
+   soldering (observed: retained photographs of the board).
 
 Risk: the module change is surface-mount rework on a 1990s CPU board, with the
 original PROM retained as the way back. Wrong mode data can leave the module
@@ -208,7 +208,7 @@ answer.
 |---|---|---|
 | CRIME interrupt controller | 32 causes in status/enable/hard/soft registers at `0x14000010`-`0x14000028` (64-bit): MACE bits 0-15 (Ethernet 3, super I/O 4, misc/RTC/PS2/timers 5, audio 6, PCI error 7, PCI inputs 8-15 with the two SCSI controllers on 8 and 9), GBE edge causes 16-19, CPU error 20, memory error 21, renderer 22-27, software 28-30. | established: CRIME spec PDF p. 106-111; Linux `ip32-irq.c` table |
 | CPU interrupt lines | CRIME 1.1 raises every cause on one line, IP2. CRIME 1.5 groups causes onto IP2-IP6 for R10000. The owner's R5000 module most likely has CRIME 1.1; QEMU's O2 model defaults to the 1.1-style single line. | single-line IP2: software expectation (Linux comment "crime 1.1 all interrupts; crime 1.5 ???"); module revision: inferred |
-| CPU timer | Count/Compare on IP7. On the R5000 Count advances at half the pipeline clock; a 200 MHz part calibrates at about 100.25 MHz. Enabling needs boot-mode bit 11 clear. | software expectation: Linux `CEVT_R4K`, `ip32-irq.c`; observed: public Linux boot report (`docs/datasheets/o2-r5000-module.md`); established: NEC Table 10-1 |
+| CPU timer | Count/Compare on IP7. On the R5000 Count advances at half the pipeline clock; a 200 MHz part calibrates at about 100.25 MHz. Enabling needs boot-mode bit 11 clear. | software expectation: Linux `CEVT_R4K`, `ip32-irq.c`; observed: public Linux boot report; established: NEC Table 10-1 |
 | Other clocks | CRIME timer at `0x14000038` (about 66.67 MHz, low 32 bits), MACE UST at `0x1f340000` (960 ns tick). Linux calibrates against the CRIME timer. | established: CRIME spec PDF p. 119; MACE spec p. 147; Linux `ip32-setup.c` |
 | DMA | No hardware coherence for I/O: the CRIME spec says coherent I/O is not supported, and MACE's PCI read-ahead lines are "virtual". Drivers must flush, invalidate and keep CPU and device apart in time. NT's R4000 HALs are written for non-coherent DMA, so the model fits; MACE has no scatter/gather map registers, so a HAL adapter object needs either bounce buffers or physical addressing. | established: CRIME spec PDF p. 51-52, 91; MACE spec PCI bridge text before sec. 9.3; HAL fit: inferred |
 | R5000 caches | 32 KiB I and D, two-way, 32-byte lines; 1 MiB external secondary cache, physically indexed and write-through, enabled by Config.SE (bit 12). It can be invalidated only a 4 KiB page at a time or flushed whole; there is no hit-writeback for it. NT's kernel cache-sweep code must support these R5000 operations or run with SE clear. | established: NEC UM printed p. 74-75, 129-131; software expectation: Linux `sc-r5k.c`; NT acceptance of PRId implementation 0x23: **unknown** (sibling study) |
@@ -260,7 +260,7 @@ State at `origin/sgi-origami` `31bd5b20a136` (read with `git show`):
 | Lane semantics in device code | MACE's PCI window applies a byte-lane swap for 1-byte accesses and config-data lane mirroring written for a big-endian CPU. With a little-endian CPU the guest would see big-endian lane semantics with swapped words: a choice, not hardware knowledge. | observed (`mace.rst`); correctness: unknown |
 | CRIME | Control register reads `0x120` (`0x100` in the legacy profile), bit 8 = big-endian; cold-reset and watchdog writes are rejected. | observed (`crime.rst`) |
 | PCI DMA views | `pci-native-word-swap` makes the `0x40000000` view the swapping one, tuned for a big-endian CPU. | observed |
-| Stock PROM | Runs on the R10000 product to the maintenance menu and boots IRIX 6.5.30 to a desktop. No R5000 run exists. | observed (`docs/NOW.md`, boot logs) |
+| Stock PROM | Runs on the R10000 product to the maintenance menu and boots IRIX 6.5.30 to a desktop. No R5000 run exists. | observed (boot logs) |
 
 How hard is a little-endian O2 here:
 
@@ -385,7 +385,6 @@ QEMU `origin/sgi-origami` `31bd5b20a136`.
 - GBE 1.1 specification, `.../o2-GBE-spec.pdf`, SHA-256 `cc9e14e1a70d03eabd35ef27aa96a810c4c17840ecedb7a6bf9883cef3a527e7`.
 - NEC VR5000/VR5000A User's Manual U11761EJ6V0UM, `docs/library/cache/mips/nec-vr5000-user-manual-200104.pdf`, SHA-256 `345788012998e69d74ae9e1a583734dc4bf4eaa655f3744b24269a89fb757915`. Printed page numbers.
 - RM7000C upgrade report, `docs/library/cache/o2/sgidepot-rm7000c-cpu-upgrade-report.html`.
-- Unpublished notes: `docs/datasheets/o2-r5000-module.md`, `r5000.md`, `o2-r10000-module.md`, `o2-prom-rom.md`, `o2-crime-base.md`; `docs/plans/o2-cpu-implementation.md`; `docs/NOW.md`.
 - QEMU `docs/system/mips/sgi/ip32.rst`, `hardware/crime.rst`, `hardware/mace.rst`, `hardware/gbe.rst`; `hw/mips/sgi/o2.c`; `hw/mips/Kconfig`; `target/mips/cpu.c`, `internal.h`, `r10k_cpu.c`, `r5000.c`.
 - Linux-MIPS `c9bace5bce3e`: `arch/mips/Kconfig`, `sgi-ip32/ip32-irq.c`, `ip32-reset.c`, `ip32-platform.c`, `include/asm/ip32/crime.h`, `mace.h`, `include/asm/sgiarcs.h`, `fw/arc/init.c`, `mm/sc-r5k.c`. Linux `db2ddb871435` for `crime.h`.
 - NetBSD `07004b2a9dac`: `share/man/man8/man8.sgimips/boot.8`.

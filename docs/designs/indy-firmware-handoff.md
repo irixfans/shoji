@@ -5,9 +5,9 @@ Firmware route (owner direction 2026-11-26): this is the pattern the other machi
 chip), and iris loads that image as its PROM. The rest of this note is written as the patch-at-load form it was built in.
 
 Status: the hook and its loader option are built and tested on iris, and the product ARC stage
-([devarc](../../devarc/README.md), work area D) starts the Indy behind it with devarc absent. The Indy half of
-work area F is met on iris (10 of 10 boots, a restart from NT's Start menu back to logon, a boot variable set by
-NT surviving it; [acceptance](#acceptance-against-workstream-f)). Nothing here has run on hardware. This note is
+([devarc](../../devarc/README.md)) starts the Indy behind it with devarc absent. The Indy half of
+the product ARC stage's acceptance is met on iris (10 of 10 boots, a restart from NT's Start menu back to logon, a boot variable set by
+NT surviving it; [acceptance](#acceptance-of-the-arc-stage-on-the-indy)). Nothing here has run on hardware. This note is
 the hand-off and the record of what the stage does for each point. Ratings follow the replan's scale: established,
 observed (in iris, not hardware), software expectation, inferred, approximation, unknown. Every "observed" below is
 a result of the iris model.
@@ -40,7 +40,7 @@ After the PROM's flip the CPU is little-endian and every callable piece of the P
 nothing in ROM serves the firmware calls NT's loaders make (`osloader` makes 13 of them in the Jazz trace). The
 stock PROM also reads only SGI volume headers, not the FAT and ISO 9660 volumes NT's loaders open, and its
 calls differ from ARC 1.2 in the ways [arcs-vs-nt-arc](../research/arcs-vs-nt-arc.md) lists. Whatever answers
-those calls after the flip is the ARC stage, so "logon with devarc absent" and "work area D done on the Indy"
+those calls after the flip is the ARC stage, so "logon with devarc absent" and "the product ARC stage done on the Indy"
 are the same condition. The hook only gets a little-endian program running under the stock PROM.
 
 ## What the ARC stage must provide on the Indy
@@ -113,7 +113,7 @@ Observed in iris `spike/indy-prom-hook` (`10b8fad0f`), one boot of `tools/bootch
 The Indy's DMA is not cache coherent and osloader reads into KSEG0, so the stage reads the disk into an uncached buffer and copies it out
 (the first run failed `Open` of `partition(1)` on a stale line).
 
-## Acceptance against work area F
+## Acceptance of the ARC stage on the Indy
 
 Observed in iris `spike/indy-prom-hook` (`10b8fad0f`, no iris change was needed), HAL, `newport.sys` and
 `wdhpc3.sys` built from this repository, the Jazz-made NT 4.0 Workstation install (build 1381). Notebook entry and

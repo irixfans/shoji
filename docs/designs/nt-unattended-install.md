@@ -215,7 +215,7 @@ Goal: a finished install per family, made once and handed to another pipeline, w
 
 **Image content rules.** The image holds Microsoft's files, so it stays private like `disk.raw` and the overlay CD. Screenshots and transcripts may be published ([the replan's rule](../plans/replan.md), setup-media-and-disks 3.2). An image is `disk.raw` as the checks keep it today (a 2 GiB sparse raw disk, arcinst's geometry, system partition 1 and D:), with a manifest: the tree's manifest, the CD's hash, our commit, the check that made it and its result. No refresh step follows it for a normal build. A rebuilt HAL or driver means a new image, or `refresh` on a copy in the development loop only.
 
-**The pipeline (from its maintainers, 2026-12-04).** Disk images are made by the run tool's `irix-images` pipeline, which today knows only IRIX:
+**The pipeline (from its maintainers, 2026-12-04).** Disk images are made by a separate image pipeline, which today knows only IRIX:
 
 - A recipe, `irix-images/images/NAME.toml`, is built from ordered fragments (`layers/`, `machines/`, `releases/`) with `include`, `base` and `[[steps]]`. A layer builds on `base`, the newest verified build of another image. Media comes from a cache filled by URL and sha256, or from a local software directory; recipes carry hashes, never bytes.
 - It runs QEMU or iris (the recipe's `launcher`), resumes after a stop, and ends every build with a media scrub, a log replay, a sysprep step and a verify boot whose script must print named lines.

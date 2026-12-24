@@ -1,12 +1,12 @@
 # Windows NT 4.0 for MIPS on SGI machines
 
-> The first plan, kept as history. [plans/program.md](plans/program.md) is the current plan and [architecture.md](architecture.md) the current architecture. The text below is from 2026-11-22: "nothing here is implemented" and "plans stay in the run tool's repository" are no longer true.
+> The first plan, kept as history. [plans/program.md](plans/program.md) is the current plan and [architecture.md](architecture.md) the current architecture. The text below is from 2026-11-22: "nothing here is implemented" and "plans stay in the emulator tooling's repository" are no longer true.
 
 Started 2026-11-22. This is the working plan for running Windows NT 4.0 for
 MIPS on emulated SGI machines. It records the owner's decisions, what the
 discovery work has established, and what is still open. Nothing here is
 implemented, and none of the research notes it cites has had independent
-review. It lived in the run tool's repository until the project had its own repository.
+review. It lived in the emulator tooling's repository until the project had its own repository.
 
 ## Goal
 
@@ -57,7 +57,7 @@ for MIPS. NT 3.51 is the fallback if NT 4.0 hits a hard limit.
   [the naming note](research/naming-collisions.md).
   The repository exists (private, on a private forge,
   mirrored to a private GitHub repository) and holds the BSD-3 licence, the
-  build toolchain and a denylist check. Plans and research stay in the run tool's repository.
+  build toolchain and a denylist check. Plans and research stay in the emulator tooling's repository.
   Shared tooling such as an NT install-image builder extends `<run-tool>`.
 
 ## What NT needs from a machine

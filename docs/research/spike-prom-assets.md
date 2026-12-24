@@ -263,9 +263,9 @@ monitor window, the text window frame, the `Esc` keycap and the mouse pointer.
 - `<run-tool> run prom`, `screendump`, `qmp`, `console`, `logs`: worked as documented. The run needs
   `password-clear-input`, and `--firmware` must lie under the mounted assets root (an out-of-tree path
   is refused; I used `--assets-root` with a scratch directory holding `assets/firmware/`).
-- `tools/prom-banner`: reads the banner (offset 0x69384) of `ip32prom.image`; no segment or asset
+- A PROM banner script: reads the banner (offset 0x69384) of `ip32prom.image`; no segment or asset
   support, which is all it claims.
-- `tools/promgen-unpack`: "no promgen64 header found" on the O2 image. Expected: the O2 uses `SHDR`
+- A promgen unpack script: "no promgen64 header found" on the O2 image. Expected: the O2 uses `SHDR`
   segments, not promgen64.
 - iris-prom (a local iris checkout's `iris-prom` directory): I read it but did not run it; the host has no cargo
   and building needs the iris container, which I judged too heavy for a spike. By source it handles the

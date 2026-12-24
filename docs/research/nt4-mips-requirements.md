@@ -424,7 +424,7 @@ other cell is a question this spike did not answer.
 | Constraint from NT | O2 (R5000, R10000, R12000) | Octane (R10000, R12000) | Origin (R10000, R12000) |
 |---|---|---|---|
 | CPU accepted by the kernel | R5000 and R10000 take generic and R10000 paths; R12000 takes the generic path (U) | as O2 for R10000/R12000 | as Octane |
-| RAM at physical page 0 and loader structures below 512 MiB | CRIME maps the full RAM aperture at `0x40000000` and a first-256-MiB alias at zero (`docs/datasheets/o2-machine.md`); fits if the alias is writable and cached | not checked here (U; public sources only) | the IP35 address map lists an alias of the node's own memory at physical `0x0` (`docs/datasheets/ip35-address-map.md`, public Linux headers); cacheability not checked |
+| RAM at physical page 0 and loader structures below 512 MiB | CRIME maps the full RAM aperture at `0x40000000` and a first-256-MiB alias at zero; fits if the alias is writable and cached | not checked here (U; public sources only) | the IP35 address map lists an alias of the node's own memory at physical `0x0` (public Linux headers); cacheability not checked |
 | Sparse or wide physical memory | not checked | not checked | node-addressed memory is sparse, so PFN database cost (section 2) and the PTE-width question (3) apply; not quantified |
 | Little-endian CPU | boards run the CPU big-endian; whether a little-endian reset mode exists is U | U | U |
 | ARC firmware: loads little-endian ECOFF, SPB at `0x1000`, vector, tree, descriptors | each is a separate test against the machine's PROM (U) | U | U |

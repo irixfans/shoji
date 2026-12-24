@@ -60,7 +60,7 @@ measurement.
 | The EEPROM is really there on shipped IP22/IP24 | The shipped PROMs bit-bang it through the MC register at 0x1fa00030 (read and write with the 93C56-style enable-write, write, disable-write sequence) and the iris authors report the PROM reading a cache-size word from it. | observed: PROM images below; iris `src/machine.rs` comment |
 | Stream positions the PROM touches | One XOR with 0x8400 on word 0: bit 15 (first bit out, the MC's endian bit) and bit 10 (stream bit 5, which is R4000 mode bit 2 given the three leading MC bits). | observed: IP22 PROM 5.3 Rev E at 0xbfc01f00; IP24 PROM 5.3 Rev B10 at 0xbfc0a810; inferred that this matches the R4000 layout |
 | R4600 and R5000 (Indy) | The same PROM routine flips the same mask on the same image family, which is evidence the module's EEPROM keeps the same word 0 layout. R5000 allows endianness from a BigEndian pin instead, "program mode ROM bit 8 to zero". The R4600 manual is not held. | inferred; R5000 pin: established (NEC VR5000 UM sec. 15.11); R4600: unknown |
-| R10000 (IP28) | Mode word read from SysAD[63:0] at cold reset; endianness is word bit 15 and is copied into Config (also bit 15). Who drives SysAD on IP28 (the MC from some store) is not documented here, and the IP28 PROM has no EEPROM routine of the IP22 kind. | R10000 mechanism: established (`docs/datasheets/o2-r10000-module.md` citing the R10000 manual); IP28 source: **unknown** |
+| R10000 (IP28) | Mode word read from SysAD[63:0] at cold reset; endianness is word bit 15 and is copied into Config (also bit 15). Who drives SysAD on IP28 (the MC from some store) is not documented here, and the IP28 PROM has no EEPROM routine of the IP22 kind. | R10000 mechanism: established (R10000 manual); IP28 source: **unknown** |
 
 ### 1.2 Can software change it
 
@@ -280,7 +280,7 @@ and HPC3 already carry the hooks.
 | PROM duty | Evidence |
 |---|---|
 | Reset path, endian repair (1.4) | observed, IP22 and IP24 |
-| MC and DRAM initialisation (MEMCFG, sizing, test, ECC on IP28), HPC3, IOC, INT2/INT3 setup, SCSI bus scan, Newport/VC2/XMAP initialisation, console text | software expectation (what iris must reproduce to run the same PROM; `docs/datasheets/ip22-boot-chime.md` header lists PROM duties, but its author was exposed to restricted source and its content is not used here beyond the part numbers) |
+| MC and DRAM initialisation (MEMCFG, sizing, test, ECC on IP28), HPC3, IOC, INT2/INT3 setup, SCSI bus scan, Newport/VC2/XMAP initialisation, console text | software expectation (what iris must reproduce to run the same PROM; the header of a note on the IP22 boot chime lists PROM duties, but its author was exposed to restricted source and its content is not used here beyond the part numbers) |
 | ARCS: system parameter block at physical 0x1000, firmware vector at 0x1800, configuration tree, memory descriptors, environment (variables kept in the HPC3-side 93CS56), file open/read for disks, console write | observed in iris notes (`src/ip22_bus.rs` alias comment); PROM strings for the loader |
 | Standalone program loading: volume-header `sash` ("sashARCS" on IP22/IP24, "sash64" on IP28 per PROM strings; `bootp()sashIP22` for network), ELF only; "WARNING: file loaded but not executed: opposite endian" when the file's byte order disagrees | observed: strings in all three images |
 | Leaves caches initialised, the MC in a defined state, memory sized and cleared | inferred |
@@ -370,6 +370,6 @@ semantics, so it is the first step and costs the least.
 - iris at `9341cf0d8`.
 - Exposure: no restricted vendor-source result was opened. A search for R10000
   documents returned two IRIX vendor-source hits, listed by path only and not
-  read. `docs/datasheets/ip22-boot-chime.md` was opened for its header; its
+  read. A note on the IP22 boot chime was opened for its header; its
   author read restricted source, and nothing from it other than the PROM part
   numbers (also in the catalogue) is used.

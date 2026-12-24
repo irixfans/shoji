@@ -7,7 +7,8 @@ missing or unreliable.
 
 - Your own Windows NT 4.0 Workstation for MIPS CD image (build 1381 with Service Pack 1 is the supported one).
 - A release of QEMU's `sgi-origami` branch that carries the O2 flash fix, which is still in review. The release notes name the QEMU release that has it.
-- Nothing from SGI. The O2's PROM image in this release is built from our source and the data files in `ip32/prom/data`, with no SGI image as an input.
+- No SGI PROM image. The O2's PROM image in this release is built from our source and SGI's data files in `ip32/prom/data`
+  (art, sounds, the version and environment segments and the SCSI sequencer program), with no SGI image as an input.
 - Linux on x86-64.
 
 ## What works

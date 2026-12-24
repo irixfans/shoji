@@ -20,7 +20,7 @@ observations or from reading code. **unknown** is open.
   included) up to the shorter run's stop, same serial transcript, same framebuffer hash. Before
   the fix they differed at the first RTC register read.
 - **Observed: the stock launcher cannot do it as shipped.** It needed an extension of
-  `tools/plugins/pc-trace.c` and a fixed RTC base. Both were done in a scratch run-tool worktree
+  the trace plugin and a fixed RTC base. Both were done in a scratch run-tool worktree
   and saved as a patch on the shoji branch; nothing in the run tool was committed.
 - **Observed: the chime does not initialise in this model**, so there is no seed to record.
 - **Hazard, observed:** an uncapped trace wrote 18 GB in about 8 minutes (the PROM polls timers),
@@ -71,7 +71,7 @@ Details worth knowing:
 
 ### Extensions this needs in the launcher repository (nothing committed; patch saved)
 
-1. `tools/plugins/pc-trace.c`: the `dev`, `dev raw` and `dev limit N` spec lines above (about
+1. the trace plugin: the `dev`, `dev raw` and `dev limit N` spec lines above (about
    250 lines). It writes `OUT.dev.jsonl` because the launcher fixes `out=` at
    `/run-output/pc-trace.txt`; a proper change would add a second output argument.
 2. `--rtc-base DATETIME` (or a fixed default whenever `--rtc vm` is used): passes

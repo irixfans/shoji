@@ -1,6 +1,6 @@
 # Unattended text-mode Setup on the Jazz machine: what `setupldr` reads from a CD
 
-Probe. Question (work area G, first step of the [replan](../plans/replan.md)): booted from the
+Probe. Question (NT Setup, first step of the [replan](../plans/replan.md)): booted from the
 NT 4.0 MIPS CD on QEMU's `magnum` machine, do `setupldr` and text-mode Setup read an answer file
 (`winnt.sif`) from the CD, run unattended, and honour an OEM HAL and an OEM mass-storage driver
 named by `$OEM$\TEXTMODE\txtsetup.oem`? The replan's pass condition: text setup loads the marker

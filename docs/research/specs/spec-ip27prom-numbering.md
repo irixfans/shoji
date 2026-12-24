@@ -21,7 +21,7 @@ the sgi-origami QEMU at `d48d8dabc8b`, SGI's unmodified 6.156 payload as flash, 
 more than one vCPU. I removed the refusal and made its callbacks return unless the vCPU index is 0, so a trace holds
 node 0 slice A only (a node has two processors, slice A and slice B): every `io`, `cp0`, `cache`, `sync` and first-run `tb` record belongs to that processor, and `ic` is its
 instruction count. The patch (the refusal deleted, a vCPU-index check at the top of the memory, instruction, block and stop callbacks of
-`tools/plugins/pc-trace.c`) is not committed anywhere: the plugin belongs to the unmerged pull requests.
+the trace plugin) is not committed anywhere: the plugin belongs to the unmerged pull requests.
 
 ```sh
 python3 -I tools/compare/scenario.py --run-tool RUN_TOOL --qemu QEMU --machine origin200-dual --icount off \

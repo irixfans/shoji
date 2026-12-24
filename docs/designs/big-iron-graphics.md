@@ -438,8 +438,7 @@ Everything in sections 4 to 6 is a reading of other people's reading. OpenBSD's 
 No shipped binary was re-read, and NT had not run on any of these boards when it was written (graphics notebook, 2026-11-29). It has since booted on each in its emulator's model, which needs no microcode or firmware ([graphics](graphics.md)). The
 2026-11-25 answers were reviewed by the graphics reverse-engineering notes as pages. The STOP-over-desktop mechanism of section 3.4 is a
 design that has run on these heads only against emulator models, and its InfiniteReality half rests on inferences about the pixel-write token's two
-header words and on word blocks nobody has decoded. The topology claims for QEMU come from `docs/NOW.md` in the run tool's
-repository and the notebook's `-device help` inspection and are model facts, not hardware facts.
+header words and on word blocks nobody has decoded. The topology claims for QEMU come from the emulator's state at the time and the notebook's `-device help` inspection and are model facts, not hardware facts.
 
 ## 9. Order and milestones
 

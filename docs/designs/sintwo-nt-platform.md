@@ -281,7 +281,7 @@ Gaps before the HAL is written, each bounded: the converter drops unwind data, s
 ## Sources and exposure
 
 - Chips at `92a0517c`: `platforms/sn2/{README,altix-350,altix-350-base-io,altix-3000,altix-3700-bx2,prism,prism-deskside,graphics-attachment,boot-path,klconfig}.md`, `software/firmware/snprom/{efi,os-handoff-tables,efi-boot}.md`, `software/sal/{README,runtime-services,sn2-runtime}.md`, `devices/{shub,pic,ioc4,isp12160,bcm5701,tioca}/`, `references/sgi-codenames.md` (`cadf4a72`).
-- QEMU `sgi-origami` `26d07c743ec`: `docs/system/ia64/altix350.rst`, `docs/system/ia64/shub.rst`, `target/ia64/README.rst`. The run tool: `docs/NOW.md` (Altix 350 section), `docs/plans/ia64-sgi-family.md`.
+- QEMU `sgi-origami` `26d07c743ec`: `docs/system/ia64/altix350.rst`, `docs/system/ia64/shub.rst`, `target/ia64/README.rst`.
 - Library: Intel Itanium SDM rev 2.3 and SAL specification 3.4 (`cpu/itanium/`), EFI 1.10 (`standards/efi/`), ACPI 2.0 (`standards/acpi/`), DIG64 2.2 and PCDP 2.0 (`standards/dig64/`). Added for this design: the two HP Integrity Windows guides and the two Microsoft pages under `windows-ia64/`.
 - Web, public: Wikipedia articles "Windows XP 64-Bit Edition", "Windows Server 2003", "IA-64", "SGI Altix"; The Register 2011-02-03 on Windows on Altix UV; the `syunnPC/qemu-system-ia64` README at `e9acca32`; Rust's platform support list and LLVM's target list on 2026-11-27 (no IA-64); press on GCC's IA-64 port.
 - Exposure: no IRIX source, leaked Windows source or WRK was opened. One web-search summary quoted a site derived from leaked Windows Server 2003 source naming an IA-64 HAL directory; the page was not opened and nothing from it is used. Two Library result lists showed IRIX-source file paths; none was opened.

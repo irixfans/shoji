@@ -262,11 +262,11 @@ are hardware set-up (item 3) and the unproven bits (4, 5, 6, 8).
   UART register layout (`0xbf390000`, registers 256 bytes apart, status at
   `+0x500`, bit 5 means transmitter empty); `tools/container-engine`; the
   worktree, build and scratch tools.
-- Looked at and not needed: the run tool's `tools/promgen-unpack` and
-  `tools/prom-banner`, and `iris-prom` in the Iris repository. They unpack and
+- Looked at and not needed: PROM unpack and banner scripts, and `iris-prom` in
+  the Iris repository. They unpack and
   inspect SGI's PROM container format; our image is a raw binary at the flash
   base with no container, so there was nothing to pack or decode. I only listed
-  their files and read the head of `promgen-unpack`, not their code, so I did not
+  their files and read the head of the unpack script, not their code, so I did not
   check whether they have anything for building a flash image. They would matter
   if shoji later wants to compare against the stock PROM's segments.
 - Toolchest's `docs/kernel/research/arcs-net-spike/link.ld`: a short big-endian

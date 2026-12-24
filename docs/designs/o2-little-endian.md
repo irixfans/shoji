@@ -145,7 +145,7 @@ to add no invented device behaviour (section 3.2).
 
 | CPU | Mechanism | Rating |
 |---|---|---|
-| R10000, R12000 | Mode bit 15 (`MemEnd`) in the mode word that CRIME reads from the serial ROM on the CPU board, copied into Config0.BE at cold reset. Software cannot change it | established: CRIME spec p. 216-219 and the R10000 manual as recorded in `docs/datasheets/o2-r10000-module.md` |
+| R10000, R12000 | Mode bit 15 (`MemEnd`) in the mode word that CRIME reads from the serial ROM on the CPU board, copied into Config0.BE at cold reset. Software cannot change it | established: CRIME spec p. 216-219 and the R10000 manual |
 | R5000 | A 256-bit mode stream read through ModeIn at VccOk; stream bit 8 (EndBit) is ORed with a BigEndian input pin. Config.BE is read-only; software cannot change the system interface's order. Status.RE reverses user mode only | established for the CPU (NEC VR5000 manual, as recorded in the feasibility note; not re-read). The O2 module's wiring of EndBit, the pin and CRIME's input: unknown. A module with a replaceable mode PROM: observed for the RM5271 module, inferred for the owner's |
 
 Today `o2.c` forces `big-endian=true` on the CPU. The CPU model already takes
@@ -419,8 +419,7 @@ editing it. `crime.rst` is also edited by the pending control-register change
 A GBE pixel-position note joins `gbe.rst` only if the NT display work needs it.
 No page is added for the Ethernet, DS1685, flash or AIC models, which do not
 change; the rule is manual page before device, not a page per device the CPU can
-reach. Hardware facts without a public basis stay in an unpublished datasheet note
-linking the pages. Nothing here needs one.
+reach. Hardware facts without a public basis stay out of the manual pages. Nothing here needs one.
 
 ## 6. Tests
 
@@ -580,7 +579,7 @@ specification, if one exists, would outrank every inference in this note.
 - Bridge ASIC rev 4.0: `docs/library/cache/asic/sgi-bridge-asic-spec-rev4.0.pdf`,
   SHA-256 `8b30514b...01a`; Xbridge rev 0.5 carries the same `SYS_END` bit and the
   same tables renumbered (101 to 132), not read beyond that.
-- the unpublished `windows-nt-mips/` research notes and `docs/designs/windo2-nt-platform.md`.
+- the [O2 feasibility study](../research/o2-feasibility.md) and `docs/designs/windo2-nt-platform.md`.
 - QEMU `origin/sgi-origami` at `31bd5b20a136`; the spike branch
   `sgi-origami-o2-le-spike` at `ce31f398f2a`; the integration branch's published
   tip `89263097412`; the unpublished offering rework at `df1bab5d7ab` (read from

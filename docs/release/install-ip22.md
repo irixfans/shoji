@@ -8,8 +8,9 @@ Everything below has run only in an emulator. [The known issues](known-issues.md
 - Your own Windows NT 4.0 Workstation for MIPS CD image (build 1381 with Service Pack 1 is the supported one).
 - For the rebuilt-PROM route only, your own IP24 PROM image, version 5.3 Rev B10, a 512 KiB flash image. The release holds none. The
   `devarc` route needs no PROM image.
-- The iris build from the release, `shoji-VERSION-iris-linux-x86_64.tar.gz`. It is upstream iris plus the little-endian Indy and the Windows NT
-  fixes, which upstream does not have yet, and `IRIS-SOURCE` in it names the exact commits. It needs Linux on x86-64 with glibc 2.39 or newer.
+- The iris build from the release, `shoji-VERSION-iris-linux-x86_64.tar.gz`. It is built from our iris fork: upstream iris plus the little-endian
+  Indy (upstream pull request 981, still open) and the Windows NT fixes (upstream pull request 980, merged on 2026-12-22). `IRIS-SOURCE` in it names
+  the exact commits. It needs Linux on x86-64 with glibc 2.39 or newer and a libstdc++ that provides `GLIBCXX_3.4.30`.
 - Python 3.11 or newer for the rebuilt PROM's join step.
 
 ## What works
@@ -55,9 +56,11 @@ Without it the CD is for a blank disk and you answer Setup's questions.
 
 The image is the whole PROM: it starts the machine little-endian, brings up memory and Newport, builds the ARC tree and starts NT's loader.
 A machine set up for IRIX starts big-endian. The firmware then writes the little-endian bits into the CPU-config EEPROM and restarts itself
-(one line on the serial console says so), which only an R4000 or R4400 supports.
+(one line on the serial console says so), which only an R4000 or R4400 supports. The `iris.toml` below stops iris adding a disk of its own,
+`scsi1.raw`, which it would not find.
 
 ```
+echo 'devices = []' > iris.toml
 truncate -s 2G nt.raw
 ./iris --machine indy_ip24 --prom firmware/devarc/flash-indy.bin --nvram nvram.bin --scsi2 nt.raw --cdrom4 ip22.iso
 ```
@@ -81,9 +84,11 @@ No `os_type` setting is needed. From a blank disk, continue at step 4 below.
    python3 -c "import sys; sys.stdout.buffer.write(b''.join(w.to_bytes(2, 'big') for w in [0xfbff] + [0xffff] * 127))" > nvram.bin.cpu-eerom
    ```
 
-3. Make an empty disk and start iris with the disk at SCSI id 2 and the CD at id 4:
+3. Make an empty disk and start iris with the disk at SCSI id 2 and the CD at id 4. The `iris.toml` stops iris adding a disk of its own,
+   `scsi1.raw`, which it would not find:
 
    ```
+   echo 'devices = []' > iris.toml
    truncate -s 2G nt.raw
    ./iris --machine indy_ip24 --prom flash.bin --nvram nvram.bin --scsi2 nt.raw --cdrom4 ip22.iso
    ```

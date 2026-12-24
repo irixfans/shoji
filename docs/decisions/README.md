@@ -2,7 +2,7 @@
 
 One short record per significant decision: the context, the decision, its date, who made it, what was rejected, the consequences and links to the design and evidence. Numbers are in order of writing, not of importance.
 
-Project decisions of 2026-11-23 were first written in the [replan](../plans/replan.md) (section 10.1, numbered 1 to 27). That text stays as the original record; each ruling has a record here. The [program plan](../plans/program.md#decisions-log) lists every record with its date.
+James's decisions of 2026-11-23 were first written in the [replan](../plans/replan.md) (section 10.1, numbered 1 to 27). That text stays as the original record; each ruling has a record here. The [program plan](../plans/program.md#decisions-log) lists every record with its date.
 
 "Maintainer's call" means a decision the maintainer made inside the owner's direction and left open to the owner's change. Names, wherever they appear, are the owner's.
 

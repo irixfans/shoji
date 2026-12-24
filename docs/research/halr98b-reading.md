@@ -470,8 +470,7 @@ The HAL shows no uncached remapping and no bounce buffers.
 - Whether the sweep loops' double visit costs real time on a 4 MiB secondary;
   not measured.
 - Whether Origin (node-local) and Octane (XIO) systems need cache work for DMA
-  differently from this NEC board. Rating: unknown; the unpublished datasheet notes for
-  those machines are the place to settle it.
+  differently from this NEC board. Rating: unknown.
 
 ## 8. Corrections to the earlier requirements note
 

@@ -1,7 +1,7 @@
 # Windows NT 4.0 for MIPS on the Octane: is there a way around the missing RAM below 512 MiB?
 
-Status: research note, unreviewed. No code was built or run. It reads the
-unpublished datasheet notes, the reverse-engineering repository, public driver
+Status: research note, unreviewed. No code was built or run. It reads hardware
+notes, the reverse-engineering repository, public driver
 sources, the QEMU HEART model and the shipped NT binaries (static reading
 only). It narrows one blocker of the [Octane feasibility
 note](octane-feasibility.md) (B2); it does not touch byte order, which is
@@ -39,16 +39,16 @@ frame database and every page the kernel reaches through KSEG0.
 
 | Fact | Source | Rating |
 |---|---|---|
-| RAM sits at physical `0x20000000` and up on the Octane and Octane2. | OpenBSD `ip30.h`, Linux `mach-ip30/spaces.h` (via the unpublished `ip30-heart` datasheet note and the unpublished `ip30-machine` datasheet note) | software expectation |
-| The owner's Octane2 reads bank descriptor 0 as `0x81470000`: valid, base field 0, 256 MiB. Base field 0 therefore corresponds to RAM at `0x20000000`. | the unpublished `ip30-machine` datasheet note "HEART low memory", [octane-feasibility.md](octane-feasibility.md) section 2.1 | read established; decode software expectation |
+| RAM sits at physical `0x20000000` and up on the Octane and Octane2. | OpenBSD `ip30.h`, Linux `mach-ip30/spaces.h`  | software expectation |
+| The owner's Octane2 reads bank descriptor 0 as `0x81470000`: valid, base field 0, 256 MiB. Base field 0 therefore corresponds to RAM at `0x20000000`. | [octane-feasibility.md](octane-feasibility.md) section 2.1 | read established; decode software expectation |
 | The descriptor has a 9-bit base in 32 MiB units, a 6-bit size field and a 3-bit density. | Linux `heart.h`, OpenBSD `xheartreg.h`, chips chips `devices/heart/README.md` | software expectation; "no HEART specification is held" |
-| The base is relative to `0x20000000`, not absolute. The shipped 6.5.30 PROM writes the temporary descriptor `0x81bf0040` (base `0x40`) and probes it through uncached `0x90000000a0000000`, that is physical `0xa0000000` = `0x20000000 + 0x40 * 32 MiB`. The 6.5.30 kernel computes end of memory as `0x20000000` plus the summed sizes. | the unpublished `ip30-prom-memory-binary-20260927` research note; ip30-heart.md "Banks larger than 256 MiB" | observed (shipped PROM and kernel disassembly) |
+| The base is relative to `0x20000000`, not absolute. The shipped 6.5.30 PROM writes the temporary descriptor `0x81bf0040` (base `0x40`) and probes it through uncached `0x90000000a0000000`, that is physical `0xa0000000` = `0x20000000 + 0x40 * 32 MiB`. The 6.5.30 kernel computes end of memory as `0x20000000` plus the summed sizes. | shipped PROM and kernel | observed (shipped PROM and kernel disassembly) |
 | The 6.5.30 PROM compacts banks from base `0x40` upward in 32 MiB units and then removes `0x40`, so the lowest final base is 0. It never writes a base that could land below `0x20000000`. | same | observed |
-| The only RAM below 512 MiB is a 16 KiB window at physical 0. A word stored at `0x3000` reads back, `0x3ffc` completes, `0x4000` is a data bus error, and an uncached read at `0x20003000` is a data bus error. | the unpublished `ip30-owner-low-window-prom-capture-20261027` research note via ip30-machine.md | established for the owner's Octane2 (HEART revision F, 256 MiB) |
+| The only RAM below 512 MiB is a 16 KiB window at physical 0. A word stored at `0x3000` reads back, `0x3ffc` completes, `0x4000` is a data bus error, and an uncached read at `0x20003000` is a data bus error. | PROM capture on the owner's machine | established for the owner's Octane2 (HEART revision F, 256 MiB) |
 | The window shares bytes with the first 16 KiB of the bank at `0x20000000`. | ip30-machine.md (the datasheet's support includes IRIX source findings this note did not open, plus a 6.5.30 diagnostic audit) | inferred |
 | No register in the chips census, the Linux/OpenBSD headers or the PROM's HEART accesses controls the window or its size. The census covers 41 registers, with MEMCFG0 to 3, MEM_ARB, SDRAM_MODE, MEM_REF and MODE as the memory-related ones. | chips `devices/heart/registers.md`, README | observed (absence in the census; the census reads only registers the shipped code touches) |
 | Behaviour with 512 MiB or 1 GiB DIMMs (an alias at `0x40000000` or `0x80000000` has been suggested) cannot be tested on a 256 MiB board. | ip30-machine.md | unknown |
-| No HEART specification is held. The OCTANE Technical Report gives population and architecture but no address map or alias rule. | the unpublished `ip30-heart-public-sources` research note | established (absence in the Library, as that note searched it) |
+| No HEART specification is held. The OCTANE Technical Report gives population and architecture but no address map or alias rule. | a Library search for public HEART sources | established (absence in the Library, as that search found it) |
 
 ### What the model does
 
@@ -297,7 +297,7 @@ the Octane is wanted for its own sake.
 
 ## Exposure and method notes
 
-- Sources read: unpublished datasheet notes and research notes, public driver sources
+- Sources read: hardware and research notes, public driver sources
   as quoted there, chips `origin/main`, the QEMU `sgi-origami` HEART and
   Octane sources, the shipped NT 3.1 to 4.0 loaders and the 4.0 kernel
   (static disassembly in the `re-toolchain` container; scratch directory
@@ -306,7 +306,7 @@ the Octane is wanted for its own sake.
 - The two datasheets cite IRIX 6.5.7 source for some statements. This note
   read only the datasheet text, not the source, and rests on the 6.5.30 PROM
   and kernel disassembly and on the owner's measurement wherever it can.
-  the unpublished `ip30-low-memory-source-facts` research note was
+  a research note of source-derived IP30 low-memory facts was
   deliberately not opened.
 - Public Linux IP30 sources are not checked out in the chips submodule and
   were not re-read; the Linux facts above are as the datasheets cite them.

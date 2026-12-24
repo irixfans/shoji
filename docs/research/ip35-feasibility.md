@@ -42,8 +42,8 @@ Verdict, blockers and the smallest settling experiments are at the end.
 
 No restricted material was opened: no `refs/irix-source/`, no `assets/`, no
 the restricted software store, no Windows Research Kernel or NT source, and
-no Library result carrying an exposure warning. Several unpublished datasheet notes
-cite work by readers of vendor binaries and source; I read the datasheets, not
+no Library result carrying an exposure warning. Several hardware notes
+cite work by readers of vendor binaries and source; I read the notes, not
 what they were derived from, and say so where a rating rests on one.
 
 | Tag | Source | Revision |
@@ -51,7 +51,7 @@ what they were derived from, and say so where a rating rests on one.
 | R1 | MIPS R10000 Microprocessor User's Manual v2.0 (Library `docs/library/cache/mips/r10000-users-manual-v2.0.pdf`) | printed pages cited |
 | R2 | NEC VR10000/VR12000 User's Manual U10278EJ4V0UM00 (`nec-vr10000-vr12000-um-r4-200103.pdf`) | PDF pages cited |
 | Q | QEMU manual pages `docs/system/mips/sgi/{ip35,ip53,prom-image}.rst`, `hardware/{bedrock,r10000,pic,xbridge,bridge,ioc4,qlogic-isp}.rst`, read with `git show` | `origin/sgi-origami` `31bd5b20a136` |
-| D | unpublished datasheet notes and research records under `docs/datasheets/`, `docs/research/` | worktree base `fc14e9c57f6` |
+| D | hardware notes and research records that are not published | - |
 | L | Linux IP35 port `refs/linux-ip35` (big-endian, public) | `9f613a321ea0` |
 | A | SGI Origin 3000 System Architecture 108-0240-002 (published, `docs/library/cache/arch/`) | n/a |
 | P | Stock IP35 PROM 6.210 payload, SHA-256 `554924380189a03a512156af2faa38344902f251b49fd5c80c253c23ecaff27b` | read through the retained generated listing `refs/ip35prom/ip35prom-6.5.30.dis` for addresses `0x1fc00400` to `0x1fc00720` only; no fresh Ghidra session was run, and the repo's committed Ghidra pass lists 1113 functions |

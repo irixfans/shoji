@@ -13,8 +13,8 @@ Reviewed: `docs/designs/origint-nt-platform.md` (626 lines) as first drafted. Th
 - QEMU: `origin/sgi-origami` at `31bd5b20a13` (read with `git show`, nothing checked out or edited), the unlanded
   `bridge-le` worktree branch (`781a14432fc`, five commits) for the Bridge little-endian change, and the spike branch notes.
 - Bridge spec rev 4.0 OCR text (Tables 31-35, 41-43, Appendix A, section 12 anomalies), Crossbow notes via the QEMU
-  `xbow.rst`, and the unpublished datasheet notes `hub-processor-interface.md`, `hub-io-interface.md`, `bridge.md`,
-  `origin2000-cpu-reset-mode.md`.
+  `xbow.rst`, and hardware notes on the Hub's processor and I/O interfaces, the Bridge and the Origin 2000 CPU
+  reset mode.
 - No IRIX source, leaked Windows source or Windows Research Kernel was opened. Nothing was built or booted. Where a
   verdict needs a guest run it says so.
 

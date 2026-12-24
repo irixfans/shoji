@@ -66,9 +66,9 @@ Not blockers: address reachability, interrupts, timers, DMA coherence.
 |---|---|---|
 | The R10000 loads a 25-bit mode word from SysAD[24:0] during power-on or cold reset while SysGnt* is asserted; it becomes Config bits 24:0. Bit 15 (MemEnd) selects endianness: 0 little, 1 big. A soft reset preserves the bits. | established | R10000 manual v2.0 printed p. 164-165 (Table 8-1), p. 256 (Config) |
 | Valid byte lanes depend on MemEnd: a byte at address mod 8 = 1 uses SysAD[15:8] little-endian and SysAD[55:48] big-endian. | established | R10000 manual p. 104 |
-| The stock word `0x1211a785` has bit 15 set (big-endian), K0 = 5, SS = 1. The little-endian twin is `0x12112785`. | established (arithmetic on the manual's fields; word from the shipped PROM) | PROM 6.156 config block at flash `0x64`, the unpublished `firmware-structures` datasheet note |
-| The stock PROM reads the flash word at `0x10000064`, writes it to Config, reads Config back and requires bits 15:0, then bits 24:16, to equal the flash word; a difference writes progress code `0xb4` and halts the processor. | observed (decoded again here at `0x1fc00c20`-`0x1fc00d88` in the 6.156 payload; same account as the unpublished `origin2000-cpu-reset-mode` datasheet note) | shipped PROM |
-| Which agent on the node board drives SysAD at reset (Hub, a PIMM-resident record, straps, the flash word) | **unknown** | No public source states it. The PIMM carries a DS2505-compatible identity record (the unpublished `hub-onewire` datasheet note); no mode bits are recorded in it. |
+| The stock word `0x1211a785` has bit 15 set (big-endian), K0 = 5, SS = 1. The little-endian twin is `0x12112785`. | established (arithmetic on the manual's fields; word from the shipped PROM) | PROM 6.156 config block at flash `0x64` |
+| The stock PROM reads the flash word at `0x10000064`, writes it to Config, reads Config back and requires bits 15:0, then bits 24:16, to equal the flash word; a difference writes progress code `0xb4` and halts the processor. | observed (decoded again here at `0x1fc00c20`-`0x1fc00d88` in the 6.156 payload) | shipped PROM |
+| Which agent on the node board drives SysAD at reset (Hub, a PIMM-resident record, straps, the flash word) | **unknown** | No public source states it. The PIMM carries a DS2505-compatible identity record; no mode bits are recorded in it. |
 | The flash word is a copy that must match the hardware: the IO6 and IRIX `flash` commands "reconfigure" PROM images to the node, and copying one node's PROM to a node with a different cache size or clock is warned against. | software expectation | IP27 PROM Technical Reference 108-0170-001, printed p. 4-34 |
 | The model treats the word as a board input, supplied separately to the CPU and to the flash block. | observed (model) | QEMU `sgi-origami` `docs/system/mips/sgi/ip27.rst`, "Processor reset mode"; `hw/mips/sgi/sn0.c` sets `big-endian` true on every CPU |
 
@@ -85,7 +85,7 @@ The two readings cannot be told apart from public material.
 | Status.RE (reverse endian) | Reverses User mode only (Status "valid in User mode"). The NT kernel runs in kernel mode. | established, R10000 manual p. 247 |
 | Write Config.BE | The manual lists bits 24:0 as reset-sampled and says nothing that makes BE writable. The model changes only K0 on a Config write. The PROM's own write-and-compare cannot discriminate. | **unknown** for silicon; inferred read-only |
 | `PI_SOFTRESET` (soft reset to enabled processors) | Soft reset preserves the mode bits. | established (manual) for the CPU rule; Hub register: software expectation |
-| `PI_CPU_ENABLE_A/_B` clear then set | Halts and releases a processor. Whether release re-runs the reset sequence with mode bits reloaded is unknown. The PROM clears the partner's enable on its failure tail and never releases it. | **unknown** ("Effect on the hardware: unknown", the unpublished `hub-processor-interface` datasheet note, hold-point table row 4) |
+| `PI_CPU_ENABLE_A/_B` clear then set | Halts and releases a processor. Whether release re-runs the reset sequence with mode bits reloaded is unknown. The PROM clears the partner's enable on its failure tail and never releases it. | **unknown** (effect on the hardware not documented) |
 | `NI_PORT_RESET` bit 0 (whole-Hub reset) | The stock PROM stores `0x81` there on its first cold pass and restarts; Linux's reboot stores the same bits. Both restart the PROM through the reset vector. That mode bits are reloaded is the natural reading. | restart: observed and software expectation; reload: inferred |
 | Slave launch (launch block plus `PI_INT_PEND_MOD` poke) | Calls a function address in the parked processor; no reset occurs. | established, same datasheet, "Slave launch" |
 | System controller (`rst`) | Cold-starts a module; which reset entry the CPU sees is unknown. | **unknown**, ip27.rst "Power and reset domains" |
@@ -105,8 +105,7 @@ A cold reset begins at `0xffffffffbfc00000`, node-local physical
 `0x1fc00000`, which the Hub serves from node flash. Without reflashing, the
 only escape is a Hub setting that redirects the reset window to RAM. The
 memory-directory configuration register carries the flash timing, and the rule
-that picks flash over RAM at that offset is "not fully documented"
-(the unpublished `origin2000-firmware-configuration` research note).
+that picks flash over RAM at that offset is not fully documented.
 Redirection is **unknown**.
 
 With a flash change:
@@ -165,11 +164,11 @@ translation block in the emulator is a separate hazard (section 5).
 | Uncached attribute | Two bits on SysAD[59:58]. Unmapped: from VA[58:57]. Mapped: from the TLB UC field (EntryLo bits 63:62). | established, R10000 manual p. 153, p. 239-240 |
 | Attribute meaning | 0 Hub special, 1 I/O, 2 memory special, 3 uncached memory. | software expectation (Linux `mach-ip27/spaces.h` states 3; the rest follow the base constants) |
 | Node RAM | Bank n at `n × 512 MiB`; eight banks on IP27, four on the Origin 200's IP29. KSEG0/KSEG1 reach physical `0` to `0x1fff_ffff`, which is bank 0 only. | software expectation / established (segment sizes) |
-| Boot flash | Physical `0x1fc00000` (reset vector) in memory space; also Hub special `0x1000_0000` (own) and `0x3000_0000` (named node). | software expectation, the unpublished `address-map` datasheet note, QEMU `sgi-origami` `docs/system/mips/sgi/prom-image.rst` |
+| Boot flash | Physical `0x1fc00000` (reset vector) in memory space; also Hub special `0x1000_0000` (own) and `0x3000_0000` (named node). | software expectation, QEMU `sgi-origami` `docs/system/mips/sgi/prom-image.rst` |
 | Hub registers | I/O space `0x0100_0000` (own node, node field zero), `0x0180_0000` (named node), 8 MiB. | software expectation |
 | Widget small windows | I/O space, widget × 16 MiB. Origin 200: the Bridge answers every window except widget 1; firmware numbers it widget 8, so its face is at physical `0x0800_0000`. Origin 2000/Onyx2: each widget number reaches that port of the Crossbow. | established (Origin 200 topology, 007-3708-002 p. 6-7); software expectation (addresses) |
 | Big windows | I/O space `0x2000_0000` + n × 512 MiB, n 0 to 6. | software expectation |
-| Origin 200 console | `0x9200_0000_0862_0178` = widget 8 + IOC3 window + SuperIO offset. | observed (instrumented kernel dump of a real Origin 200, the unpublished `address-composition` note) |
+| Origin 200 console | `0x9200_0000_0862_0178` = widget 8 + IOC3 window + SuperIO offset. | observed (instrumented kernel dump of a real Origin 200) |
 
 ### 2.2 Reachability by a 32-bit kernel
 
@@ -180,7 +179,7 @@ translation block in the emulator is a separate hazard (section 5).
 | Boot flash, config block | KSEG1 `0xbfc00000` | reachable (attribute 3, memory space). Established as the reset path. |
 | Hub registers, widget windows, Bridge, IOC3, ISP1040 | **TLB entry, C = 2 (uncached), UC = 1** on physical `0x0100_0000...` or `0x0800_0000...` | same SysAD transaction as `0x9200...` xkphys. **Established for the mechanism** (p. 153, p. 239-240); not yet exercised on any model run. |
 | Hub special (own uncached memory, flash views) | TLB entry, UC = 0 | as above |
-| KSEG1 to a widget | no | A compatibility address cannot carry attribute 1. A real-hardware observation (Linux probing IOC3 through a compatibility address on a single-node machine) contradicts this and is unexplained; **unknown**, and the TLB route does not depend on it (the unpublished `compatibility-segment-routing` note). |
+| KSEG1 to a widget | no | A compatibility address cannot carry attribute 1. A real-hardware observation (Linux probing IOC3 through a compatibility address on a single-node machine) contradicts this and is unexplained; **unknown**, and the TLB route does not depend on it |
 
 How a 32-bit kernel programs UC: EntryLo bits 63:62 "cannot be masked or
 initialized in 32-bit User or Supervisor modes. In 32-bit Kernel mode, MIPS III
@@ -235,7 +234,7 @@ IOC3; keyboard and mouse only on the Onyx2 BaseIO-G.
 | The model "stores" bit 9 and "always places bytes for a big-endian system". | observed (model) | QEMU `sgi-origami` `docs/system/mips/sgi/hardware/bridge.rst` |
 | Whether the IP29 or BaseIO Bridge (rev 4) works as the spec says in little-endian system mode on a real node | **unknown** (no capture) | |
 | Hub registers are 64-bit. A 64-bit access carries the same numeric value under either byte order; only sub-doubleword accesses differ in lane. A little-endian CPU's 32-bit access to the low half is at offset 0, not 4. Whether the Hub accepts narrow accesses to its register file at all is not stated; IRIX-style code uses 64-bit. | inferred (manual lane rule); Hub narrow-access behaviour unknown | R10000 manual p. 104; QEMU `sgi-origami` `docs/system/mips/sgi/hardware/hub.rst` |
-| IOC3 and ISP1040 are little-endian PCI parts; they need no swap when the Bridge is in little-endian system mode with the per-device swap bits clear. IRIX on the big-endian system uses swap-set (byte-stream) windows. | inferred | the unpublished `bridge` datasheet note, DMA byte order sections; spec A.2 |
+| IOC3 and ISP1040 are little-endian PCI parts; they need no swap when the Bridge is in little-endian system mode with the per-device swap bits clear. IRIX on the big-endian system uses swap-set (byte-stream) windows. | inferred | Bridge spec A.2 |
 
 So the platform has a little-endian provision at the Bridge. It does not
 remove the ordering problem of 1.3: the Bridge control bit has to be written
@@ -275,7 +274,7 @@ QEMU `origin/sgi-origami` at `31bd5b20a13`.
 
 ## 6. The PROM and what the shim depends on
 
-Stages and their outputs (**observed**: the unpublished `11-firmware-and-boot-entry` research note, the unpublished `firmware-structures` datasheet note, and a decode of 6.156):
+Stages and their outputs (**observed**: a decode of 6.156):
 
 | Stage | Does | Shim relies on |
 |---|---|---|
@@ -345,10 +344,9 @@ address can reach a widget (the contested Linux observation).
 
 ## Exposure and sources
 
-No restricted source was opened. Two unpublished documents state that parts of
-them derive from vendor firmware source: the unpublished `origin2000-cpu-reset-mode` datasheet note
-(its restricted entries S1, S3) and the library note `docs/library/early-mode-bit-check.md`.
-Both came back from the Library as public with no exposure warning. They were
+No restricted source was opened. Two research notes state that parts of
+them derive from vendor firmware source: one on the Origin 2000 CPU reset mode
+and one on the early mode-bit check. Both came back from the Library as public with no exposure warning. They were
 read before that was noticed; no claim here rests on them alone. The mode-word
 check is re-derived from the PROM 6.156 payload. A reader who treats that as
 exposure should say so before anyone implements the reset path from this note.
@@ -361,6 +359,5 @@ Main sources: R10000 User's Manual v2.0 (printed pp. 104, 153, 164-165, 239-240,
 247, 256, 317); Bridge ASIC specification rev 4.0 (Table 11, Appendix A, pp. 87, 99);
 IP27 PROM Technical Reference 108-0170-001 (pp. 2-3, 4-34); ARC specification 1.2;
 QEMU manual pages `ip27.rst`, `hub.rst`, `bridge.rst`, `r10000.rst`, `baseio.rst`,
-`prom-image.rst`; unpublished datasheet notes for the address map, Hub processor
-interface, firmware structures and Bridge; public Linux `mach-ip27/spaces.h`,
+`prom-image.rst`; public Linux `mach-ip27/spaces.h`,
 `sgi-ip27/ip27-reset.c`, `mach-ip27/kernel-entry-init.h`, `arch/mips/Kconfig`.

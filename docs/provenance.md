@@ -25,7 +25,7 @@ data initiator and DMA state machine values, the send and return ring sizes, the
 the registers at `0x410`, the driver reads them back and never reads the EEPROM) and the backoff seed. Where chips and `bge(4)` differ the crate
 uses chips' value.
 
-**Datasheet and manual page**: the unpublished `bcm570x` datasheet note and QEMU's `docs/system/mips/sgi/hardware/bcm570x.rst`, which cite Broadcom's
+**Datasheet and manual page**: QEMU's `docs/system/mips/sgi/hardware/bcm570x.rst`, which cites Broadcom's
 *BCM57XX Host Programmer Interface Specification* (57XX-PG105-R). The 32-bit word swap on register access, the status block and descriptor field
 positions and the PCI-X capability and PCI state bit 2 rules come from there.
 

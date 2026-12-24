@@ -18,7 +18,10 @@ before you start: several machines reach the desktop but have gaps that you will
 ## What the release contains, and what it does not
 
 The release assets are our own work: HALs, drivers, answer files, the chain loader and the parts of the Indy's firmware that
-we wrote. **They contain no Microsoft and no SGI files**, and no Microsoft file is in the repository either. You supply those:
+we wrote. **They contain no Microsoft files**, and no Microsoft file is in the repository either. The exception is the rebuilt
+little-endian PROMs, which are tech preview images that still carry SGI-derived code and data: instruction sequences translated from
+SGI's PROMs, and for the O2, SGI's data files in `ip32/prom/data`. Later releases replace them with PROMs rebuilt without SGI code.
+Everything else is our own work. You supply the rest:
 
 | You supply | For |
 |---|---|
@@ -26,7 +29,7 @@ we wrote. **They contain no Microsoft and no SGI files**, and no Microsoft file 
 | SGI's PROM image for your machine, from a machine you own or your own archive (list below) | the machines that start from SGI's PROM |
 | An emulator: QEMU from a `sgi-origami` release (O2, Origin families), or the iris build in the release (Indy) | every machine |
 
-The PROM images the release expects (the O2 needs none, because its PROM is built from our source):
+The PROM images the release expects (the O2 needs none, because its PROM is built from our source and SGI's data files, not from an SGI image):
 
 | Machine | SGI PROM |
 |---|---|
@@ -68,11 +71,11 @@ changes, the build is no longer needed.
 | File | What it is |
 |---|---|
 | `shoji-VERSION-FAMILY.tar.gz` | One per IP family (`ip22`, `ip27`, `ip32`, `ip35`): `sgimkiso`, our HAL and drivers, the firmware of each install route, the scripts that join our firmware with your SGI PROM image, an install guide for the family, `known-issues.md`, `LICENSE` and `NOTICES` |
-| `shoji-VERSION-iris-linux-x86_64.tar.gz` | The iris emulator for the Indy, built from the commits named in `IRIS-SOURCE` |
+| `shoji-VERSION-iris-linux-x86_64.tar.gz` | The iris emulator for the Indy, built from the commits named in `IRIS-SOURCE`. It needs glibc 2.39 or newer and a libstdc++ with `GLIBCXX_3.4.30` |
 | `shoji-VERSION-source.tar.gz` | The source of this repository at the release commit |
 | `SHA256SUMS` | Checksums of every file above. Check them before you use anything |
 
-[tools/release](../../tools/release/README.md) says how a release is built. The O2's rebuilt PROM is built from our source and needs no SGI image.
+[tools/release](../../tools/release/README.md) says how a release is built. The O2's rebuilt PROM needs no SGI image: it is built from our source and SGI's data files in `ip32/prom/data`.
 For the Indy, the Origin families and their rebuilt PROMs, you join our parts with your own PROM image: the family's guide has the commands.
 
 ## Make the install CD

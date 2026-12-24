@@ -7,7 +7,7 @@
 
 ## Context
 
-The first plan kept plans and research in the run tool's repository and had no home for HALs, drivers and firmware. NT for MIPS and the x86 Visual Workstation work needed one place for Windows-side code.
+The first plan kept plans and research in the emulator tooling's repository and had no home for HALs, drivers and firmware. NT for MIPS and the x86 Visual Workstation work needed one place for Windows-side code.
 
 ## Decision
 

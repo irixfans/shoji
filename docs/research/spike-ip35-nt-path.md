@@ -305,7 +305,7 @@ The PIC model's own page says so. Public Linux headers name a system-endianness
 field in the common widget control word (the PIC model reuses it, bit 9, reset
 `0x0f00320f`, and stores it), and SGI's Linux 2.4 IOC4 drivers run on a
 little-endian Itanium behind the PIC and "enable byte swapping in the PIC" there
-(the unpublished `pic` datasheet note, lines 451 to 457). That is
+(a note on the PIC's byte swapping). That is
 **inferred** evidence that PIC hardware supports a little-endian host. Whether
 its mechanism is the same bit and the same tables as the XBridge is
 **unknown**. The Origin 350 is the platform this project owns, so this is a

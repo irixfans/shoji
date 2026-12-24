@@ -28,7 +28,7 @@ Ratings are the six of [graphics section 2](graphics.md#2-rules-and-sources). Th
 | cobalt | `cobalt` `ee393a3` (carries `630b409`, `4981b41`, `add9b42`) | `software/windows/nt-opengl-icd.md`, `opengl-escapes.md`, `nt-swap-tile-flip.md`: how SGI split its NT 4.0 OpenGL driver. Architecture only, as in [nt-opengl-icd-era](../research/nt-opengl-icd-era.md). Cobalt is an x86 board and shares nothing with this one |
 | PLX, IBM | PLX *PCI 9060 Data Sheet* 1.2 and IBM *RGB561 Architecture* preliminary 1.1, held in the Library | through the psitech pages' citations. The PDFs were not reopened |
 | ICD era | [nt-opengl-icd-era](../research/nt-opengl-icd-era.md), Microsoft's *OpenGL Installable Client Driver Reference Guide* 1.101 | the escapes, command buffers and the kernel half |
-| unpublished notes | `docs/datasheets/psitech-rad4.md` and `docs/research/graphics/rad4-chipset-20260915.md` | the DMA, byte-lane and bus-interface statements. Binary-derived, not primary: where a claim here rests only on them it is marked |
+| binary analysis | no public source | the DMA, byte-lane and bus-interface statements. Binary-derived, not primary: where a claim here rests only on them it is marked |
 | QEMU | `sgi-origami` `3681df864e5`: `psitech-rad4.rst`, `hw/display/psitech-rad4.c` | scope and trace events only. A test bench, never a source |
 | shoji | `origin/main` `3f90790d` | [graphics](graphics.md), [big-iron-graphics](big-iron-graphics.md), D-0033 to D-0037, the [graphics notebook](../notebooks/graphics.md), [origint](origint-nt-platform.md) 4.7, 4.8 and 5.5, `crates/gdi-core`, `crates/gl-core`, `crates/rad4`, `crates/bridge`, `ip27/hal/src/dma.rs`, `drivers/rad4`, `drivers/crime`, `drivers/crime-dll`, `drivers/newport-dll` |
 
@@ -86,7 +86,7 @@ The miniport takes no interrupt. The HAL gives a card in the Origin 2000 carrier
 | Host memory with a known physical address below the direct map's 2 GiB, so the card sees PCI `0x8000_0000` plus the offset | `videoprt` has no allocator ([windo2 review](../research/review-windo2-nt-platform.md)). `crime.sys` already imports `MmAllocateContiguousMemory`, `MmGetPhysicalAddress` and `KeFlushIoBuffers` under its image check ([`drivers/crime/build.sh`](../../drivers/crime/build.sh)). `ip27/hal/src/dma.rs` has the logical-address arithmetic | extend `rad4.sys`'s image check the same way. Take the bus address from `HalGetAdapter` and `IoMapTransfer` where possible |
 | The slot's Bridge Device register armed for DMA, and the direct map | The HAL serves drivers that ask for a DMA adapter, as the ISP and IOC3 drivers do. `rad4.sys` asks for none, and what that leaves in the slot's register is unknown. On the carrier the HAL sets up neither direct map nor DMA (origint 4.8) | HAL work for the carrier. On the Origin 200, read the HAL and test |
 | Coherence | The Origin is cache coherent (software expectation, origint 4.7). Stale lines after DMA are unknown on hardware and cannot show on QEMU | state the unknown in the check's notes |
-| Byte order from a little-endian host | On a big-endian host, a DMA of a word holding V and a CPU store of V both arrive as dword V (unpublished datasheet notes, from a run on QEMU's Bridge with the slot swap bits clear: the model, not a card). Our HAL clears the swap bits, so DMA is a byte stream and a little-endian V should read as V on the card (approximation, [origint 4.7](origint-nt-platform.md)) | the first DMA test pushes a non-palindromic pixel and reads it back through BAR2 |
+| Byte order from a little-endian host | On a big-endian host, a DMA of a word holding V and a CPU store of V both arrive as dword V (observed in a run on QEMU's Bridge with the slot swap bits clear: the model, not a card). Our HAL clears the swap bits, so DMA is a byte stream and a little-endian V should read as V on the card (approximation, [origint 4.7](origint-nt-platform.md)) | the first DMA test pushes a non-palindromic pixel and reads it back through BAR2 |
 
 PsiTech's driver also changes two bits of the bus region descriptor (BAR0 `+0x18`) around a transfer: bit 22 cleared and bit 19 set at the start, both restored at the end (observed). That the board takes a second timing variant during a transfer is inferred from the data sheet. Copy the order, and restore the bits in `HwResetHw`.
 
@@ -212,7 +212,7 @@ Name clash: [graphics section 8](graphics.md#8-order-of-work-and-proofs) step 11
 
 Host tests, no kits: `crates/rad4` builds a descriptor chain and checks its words against section 3 (first descriptor at `0x7ffff0`, next-pointer words `0x6` and `0xe`, 23-bit counts, a chain that would overflow the descriptor area split in two). The cursor encoder maps GDI's masks to the two-bit map. `gdi-core`'s recording backend checks one chain per call. A test checks the top-byte clearing pass, the bounded abort poll and the restore of the region descriptor.
 
-The metric is bus accesses per scene part, from the DLL's own counter. QEMU completes DMA at host speed (unpublished datasheet notes), so a DMA check shows access counts and correctness and says nothing about speed.
+The metric is bus accesses per scene part, from the DLL's own counter. QEMU completes DMA at host speed, so a DMA check shows access counts and correctness and says nothing about speed.
 
 ## 10. Order of work
 

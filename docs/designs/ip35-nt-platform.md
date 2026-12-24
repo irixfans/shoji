@@ -595,7 +595,7 @@ needs the same, as its UARTs sit at `offset xor 3` (section 4.9). A polled drive
 name `ioc4ser.sys`, built as `ioc3ser` is: a 10 ms timer drains the receiver into a ring, and the IOC4's ring DMA is not
 used, which also keeps the IOC4's DMA byte order out of the first drivers. The HAL owns port 0 as the console and debug port.
 Each port's RS-232 mode is a general-purpose pin (4 to 7 for ports 0 to 3) the driver sets to 0 (**established**, SGI's
-Linux and IRIX). The input clock should come from the PIC's Control bits 5:4 (section 4.9; RE-10), not from the IOC4. Acceptance is replan work area C's: a 4 KiB
+Linux and IRIX). The input clock should come from the PIC's Control bits 5:4 (section 4.9; RE-10), not from the IOC4. The replan's acceptance for the serial driver is a 4 KiB
 pattern both ways at 9600 and 115200 baud on each port.
 
 Built (2026-11-28): `ioc4ser.sys` takes UART 1 as COM1 on the shared `serialport` core, polled as above. It sets UART 1's transceiver pin to RS-232 and, for now, takes the clock from the IOC4's `+0x24` bit 0 as OpenBSD does, because the HAL does not yet hand the PIC's speed field to drivers. Load-time loopback has run on QEMU's Origin 350 and Tezro. The 4 KiB pattern went both ways on the Origin 350 (`origin350-serial`, QEMU, 2026-12-06); the Tezro has no data run, and ports 2 and 3 are not claimed.
@@ -623,7 +623,7 @@ reference (57XX-PG105-R, in the Library) for registers, and IRIX's Broadcom driv
 - **Rings.** A standard receive ring, the jumbo ring only above a 1500-byte MTU, the mini ring off, one send ring of 512 entries and one receive-return ring of 2048, send descriptors in host memory.
 - **B5 quirks.** `tg3` and OpenBSD force 32-bit DMA reads (GRC mode bit 15) and align receive buffers in PCI-X; IRIX applies neither. Whether the IO9 needs them is unknown.
 
-Acceptance is replan work area C's: ten of ten ICMP echoes each way
+The replan's acceptance for the Ethernet driver is ten of ten ICMP echoes each way
 through QEMU's user-mode network backend. QEMU's `bcm570x` model is the test target, a bench and not a specification.
 
 ### 5.5 Display

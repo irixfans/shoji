@@ -47,9 +47,9 @@ model notes. Section 10 lists them with revisions.
 | Fact | Basis | Rating |
 |---|---|---|
 | RAM starts at physical `0x20000000` | OpenBSD `ip30.h`, Linux `mach-ip30/spaces.h` | software expectation |
-| HEART bank descriptors hold a 9-bit base in 32 MiB units, added to `0x20000000`. The 6.5.30 PROM probes with base `0x40` at physical `0xa0000000` and never writes a base that lands below `0x20000000` | PROM disassembly, unpublished note `ip30-prom-memory-binary-20260927` | observed |
+| HEART bank descriptors hold a 9-bit base in 32 MiB units, added to `0x20000000`. The 6.5.30 PROM probes with base `0x40` at physical `0xa0000000` and never writes a base that lands below `0x20000000` | PROM disassembly | observed |
 | Below 512 MiB only a 16 KiB window at 0 is RAM: on the owner's Octane2 (HEART revision F, 256 MiB) a store at `0x3000` reads back, `0x3ffc` reads, `0x4000` and `0x20003000` take data bus errors | owner's PROM monitor capture, 2026-10-27 | established for that board |
-| SGI's 6.5.7 software names the window's size as `0x4000`, says HEART revision B onward provides it, treats `0x0` to `0x1fff` as allocatable and reserves `0x2000` to `0x3fff`, and its diagnostic expects the first 16 KiB above `0x20000000` to fault on revision B and later | the unpublished `ip30-low-memory-source-facts` note (cleared to read) | software expectation |
+| SGI's 6.5.7 software names the window's size as `0x4000`, says HEART revision B onward provides it, treats `0x0` to `0x1fff` as allocatable and reserves `0x2000` to `0x3fff`, and its diagnostic expects the first 16 KiB above `0x20000000` to fault on revision B and later | SGI's software, read for us and cleared | software expectation |
 | No register in any held source sizes or moves the window. The chips census of 41 HEART registers names MEMCFG0 to 3, MEM_ARB, SDRAM_MODE, MEM_REF and MODE as the memory-related ones | chips `devices/heart/registers.md` | observed (absence among registers shipped code touches) |
 | No HEART specification is held; a Library search for one on 2026-11-23 returned only our own datasheets, the OCTANE Technical Report and the IDE reference guide | Library, artifacts mode | observed |
 
@@ -248,7 +248,7 @@ model comes back big-endian, the PROM netboots the stage again, and the harness 
 byte-order properties are machine state and survive. Power down runs IRIX's DS1687 sequence (`crates/ds1687`).
 
 **Calendar clock and boot variables.** The Octane has a DS1687 behind IOC3's byte bus, not the Origin 200's M48T35
-(software expectation; the unpublished `ioc3` note). New code: BCD clock registers and the NVRAM the PROM's environment uses. Until the
+(software expectation). New code: BCD clock registers and the NVRAM the PROM's environment uses. Until the
 NVRAM layout is read from the chips IP30 pages, every boot variable lives in the small file on the system partition that
 OrigiNT already uses for variables without a PROM field.
 

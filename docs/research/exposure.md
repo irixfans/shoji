@@ -12,13 +12,13 @@ on 2026-11-22.
 
 | Reader (note it wrote) | What it saw | Exposed for |
 |---|---|---|
-| NT kernel requirements study (`nt4-mips-requirements.md`) | first ~40 lines of the unpublished `ip30-low-memory-source-facts` research note (restricted) | IP30 low memory and HEART |
-| Octane feasibility study (`octane-feasibility.md`) | passages of `docs/datasheets/ip30-heart.md` and `ip30-machine.md` that quote findings from IRIX source | IP30 HEART start-up and low memory |
-| IP27 feasibility study (`ip27-feasibility.md`) | the unpublished `early-mode-bit-check` note (restricted) | the IP27 PROM's early mode-bit check |
+| NT kernel requirements study (`nt4-mips-requirements.md`) | first ~40 lines of a restricted research note on IP30 low memory | IP30 low memory and HEART |
+| Octane feasibility study (`octane-feasibility.md`) | passages of hardware notes on HEART and the IP30 that quote findings from IRIX source | IP30 HEART start-up and low memory |
+| IP27 feasibility study (`ip27-feasibility.md`) | a restricted note on the mode-bit check | the IP27 PROM's early mode-bit check |
 | O2 feasibility study (`o2-feasibility.md`) | short snippets of restricted IRIX source in one Library search result (`dksc sash volume header`), not opened | O2 disk boot path (snippet level) |
-| PROM knowledge inventory (`prom-knowledge-inventory.md`) | excerpts of chips IP22 and IP32 PROM console and environment pages, and the unpublished `prom-inventory` note | IP22 and IP32 PROM console and environment |
+| PROM knowledge inventory (`prom-knowledge-inventory.md`) | excerpts of chips IP22 and IP32 PROM console and environment pages, and a PROM inventory note | IP22 and IP32 PROM console and environment |
 
-`docs/datasheets/origin2000-cpu-reset-mode.md`, also read by the IP27
+A note on the Origin 2000 CPU reset mode, also read by the IP27
 study, is cleared public and carries no exposure. The chips PROM pages are
 usable by implementers under
 the run tool's decision D-0038; the

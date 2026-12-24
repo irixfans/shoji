@@ -502,7 +502,7 @@ The stock IP27 PROM runs to its menu in the model and has done the hard part (me
 
 The little-endian stage (the layer; devarc for bring-up) must provide, on this machine: the polled IOC3 console, a polled **ISP1040 driver**, an MBR parser, **FAT and ISO 9660 readers**, the 32-bit SPB and ARC vector, configuration tree and memory descriptors, environment from the handover block and boot-variable file, `Execute`/`Load` of the NT loaders, and the CPU B park loop. The stock PROM is unreachable once it runs.
 
-On hardware, the unpublished `origin2000-cpu-reset-mode` datasheet note shows the R10000 mode word `0x1211a785` in node flash at `0x64`,
+On hardware, the R10000 mode word was seen to be `0x1211a785` in node flash at `0x64`,
 loaded from the system data bus at power-on and preserved by a soft reset, so the hardware route is a flash word with the
 endian bit clear plus little-endian code in the same flash; the Hub is **inferred** to drive it. The long-term firmware is
 the rebuilt PROM of the [PROM pipeline](prom-rust-pipeline.md), which removes the handover.
@@ -561,7 +561,6 @@ register lane, configuration lane, Hub swap, the clock level, and, a read throug
 
 Read: the [plan](../plan.md), the research notes (`ip27-feasibility`, the Origin 200 spike,
 `nt4-mips-requirements`, `halr98b-reading`, `arcs-vs-nt-arc`, the review), [windo2](windo2-nt-platform.md), the [PROM
-pipeline](prom-rust-pipeline.md); the Bridge ASIC specification rev 4.0 (OCR); the unpublished datasheet notes for the Bridge, BaseIO,
-IOC3, Crossbow and Origin 2000 reset mode; chips `738d9874`; QEMU `hub.rst`, `baseio.rst` and the Hub and Bridge models at
+pipeline](prom-rust-pipeline.md); the Bridge ASIC specification rev 4.0 (OCR); chips `738d9874`; QEMU `hub.rst`, `baseio.rst` and the Hub and Bridge models at
 `31bd5b20a13`; shipped NT 4.0 MIPS binaries and `TXTSETUP.SIF`. No IRIX source, leaked Windows source or restricted software
 store was read. Not verified: the Bridge configuration function stride, address-space handling in `ndis.sys` and `serial.sys` at run time, and whatever in 5.3 and 6.2 rests on running guests.

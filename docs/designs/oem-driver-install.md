@@ -348,7 +348,7 @@ Kept: the HAL's `[Computer]` and `[Hal]` entries and `[Map.Computer]` pattern in
 
 ### 3.10 Headless Origin 300 and 350
 
-Decided by the owner on 2026-12-10 (option A, with a Cirrus CL-GD5446 and the CD's own `cirrus.sys`; [ruling 5](#rulings-of-2026-12-10)); the options are kept below as the record. [Ruling 7 of 2026-12-04](../plans/program.md#owner-rulings-2026-12-04) has the Origin 300 and 350 done headless (serial, network, disk, Setup, Server and the multiprocessor kernel), with a VGA card only a test fixture. The research asked whether period NT 4.0 could put boot or STOP text on a serial port. It found no period-attested way.
+Decided by the owner on 2026-12-10 (option A, with a Cirrus CL-GD5446 and the CD's own `cirrus.sys`; [ruling 5](#rulings-of-2026-12-10)); the options are kept below as the record. [Ruling 7 of 2026-12-04](../plans/program.md#decisions-of-2026-12-04) has the Origin 300 and 350 done headless (serial, network, disk, Setup, Server and the multiprocessor kernel), with a VGA card only a test fixture. The research asked whether period NT 4.0 could put boot or STOP text on a serial port. It found no period-attested way.
 
 | Fact | Basis |
 |---|---|
@@ -493,14 +493,14 @@ This costs time on every driver change until route 2 or 3 exists. The wall time 
 
 ### 6.4 Setup under the machine's real head
 
-The Origin 200 and 2000 Setup checks install stock `vga.sys` on QEMU's VGA card, a card the products do not have, and the desktop checks then swap the display. After this design the Origin 200's Setup is `rad4-setup` (observed passing, 2026-12-05) and each Origin 2000, Onyx2 and Octane head's Setup runs under that head's OEM display entry as `indy-setup` and `o2-setup` do. The Origin 300 family stays on a bench VGA card under stock `vga.sys`: they are headless products and the owner fixed the VGA card as a test fixture ([program plan](../plans/program.md#owner-rulings-2026-12-04), ruling 7).
+The Origin 200 and 2000 Setup checks install stock `vga.sys` on QEMU's VGA card, a card the products do not have, and the desktop checks then swap the display. After this design the Origin 200's Setup is `rad4-setup` (observed passing, 2026-12-05) and each Origin 2000, Onyx2 and Octane head's Setup runs under that head's OEM display entry as `indy-setup` and `o2-setup` do. The Origin 300 family stays on a bench VGA card under stock `vga.sys`: they are headless products and the owner fixed the VGA card as a test fixture ([program plan](../plans/program.md#decisions-of-2026-12-04), ruling 7).
 
 ## 7. Ship and test builds
 
 Test aids ship in production code today (the audit's findings; spot-checked in `crates/gdi-core/src/nt.rs`, `crates/gl-core/src/icd.rs`, `drivers/glscene/src/lib.rs`). The design:
 
 - **Status 2026-12-11:** `crates/gl-core`, `crates/gdi-core` and the display DLL and ICD crates declare a `test-hooks` feature (read from their `Cargo.toml` files). Whether every aid named below is gated, and whether the ship image exports none, is not rechecked, and no guest has run a ship build.
-- **One cargo feature, `test-hooks`, off by default**, gates each aid: gdi-core's `ESC_STATS` (0x1F01), `ESC_RESET` and `ESC_SAY` (0x1F03), the `IOCTL_SAY` (0x00232004) handlers in `crime`, `newport`, `kona`, `mgras`, `odsy`, and the ICDs' `glGetOrigamiStats` and `glOrigamiHardware` exports. `ESC_CUT` is already gated by its own feature and folds into this one. The release build of each driver and DLL is the one in the OEM set. A `--bench` tree takes the `test-hooks` builds.
+- **One cargo feature, `test-hooks`, off by default**, gates each aid: gdi-core's `ESC_STATS` (0x1F01), `ESC_RESET` and `ESC_SAY` (0x1F03), the `IOCTL_SAY` (0x00232004) handlers in `crime`, `newport`, `kona`, `mgras`, `odsy`, and the ICDs' `glGetShojiStats` and `glShojiHardware` exports. `ESC_CUT` is already gated by its own feature and folds into this one. The release build of each driver and DLL is the one in the OEM set. A `--bench` tree takes the `test-hooks` builds.
 - **Markers come from the machine's state, not from the driver's own banner.** A passing check says what NT did: a service reached `RUNNING` (read from the hive and the event log on the stopped disk), a device object exists, a file was written. A build with `test-hooks` may also print a line to the HAL's debug port for the log, never to the screen; the HAL's own start-up banners through `HalDisplayString` (which takes display ownership) are out of the ship build, where `HalDisplayString` keeps its period meaning, text on the display head ([section 3.8](#38-the-hal)). Any mirror of it to a UART is a debug-build feature, and no check takes its pass marker from one. Whether the HAL's stop-test, tick-log, trace and selftest features are off in a ship build is not verified; step 12 reads the build.
 - **ICD registration moves to the display install** (section 3.4).
 - **Test programs start from an INF-written `Run` or `RunOnce`, in a `--bench` tree only.**

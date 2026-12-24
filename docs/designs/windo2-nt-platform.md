@@ -609,8 +609,7 @@ route for OEM drivers, and trials on the owner's O2 (each needs the owner's agre
 The [plan](../plan.md); the notes in `docs/research/` (`nt4-mips-requirements`,
 `halr98b-reading`, `o2-feasibility`, `arcs-vs-nt-arc`, the spikes); chips `815f5956` and its copies of the CRIME 1.5
 (Tables 5-5, 5-7, 5-9), MACE 2.0 (9.3, Tables 70 and 90) and GBE 1.1 specifications; Linux `ip32-reset.c` (linux-mips
-`c9bace5bce3e`); NEC VR5000 manual U11761EJ6V0UM; unpublished datasheet notes `o2-mace-base`, `o2-gbe-dma-addressing` and
-`o2-gbe-scanout`; the NT 4.0 DDK (Jan 1997); and the build 1381 MIPS binaries named in the text.
+`c9bace5bce3e`); NEC VR5000 manual U11761EJ6V0UM; the NT 4.0 DDK (Jan 1997); and the build 1381 MIPS binaries named in the text.
 
 Exposure: no IRIX source, leaked Windows source, Windows Research Kernel or restricted software store was read. The CRIME,
 MACE and GBE specifications were read only at the passages cited; the MACE and GBE files embed vendor HDL and none was

@@ -34,7 +34,7 @@ it says nothing about CPU mode.
 Both repositories were fetched into the Library as individual files, pinned to a commit
 (the tooling takes web documents, not clones). Neither repository carries a licence file, and
 GitHub reports none, so by default all rights are reserved: the files are for reading, and
-nothing from them is copied here. Each row's note records "licence: none stated". Project decision, 2026-11-26 (relayed by the maintainer): leverage sdz-mods directly and
+nothing from them is copied here. Each row's note records "licence: none stated". James decided on 2026-11-26 (relayed by the maintainer): leverage sdz-mods directly and
 treat its licence as fine, so the O2 control channel extends its firmware and board with attribution ([authentic-firmware, section 11.8](../designs/authentic-firmware.md#118-o2-choosing-the-byte-order-from-the-running-machine)). That is our policy, not a grant from sdz. This note itself still copies nothing.
 
 | Repository | Commit | Files held (under `docs/library/cache/prom/sdz-mods/`) |
@@ -102,8 +102,7 @@ On the R5000-class modules it is a small serial mode PROM.
 On the R10000 and R12000 the format is the CPU's own: 25 mode bits taken from `SysAD[24:0]`
 during reset, with bit 15 the memory endianness and bits 24:0 copied into Config
 (`docs/library/cache/mips/r10000-users-manual-v2.0.pdf`, section 8.5, Table 8-1; section 14.14,
-Table 14-15). This is already recorded in `docs/datasheets/o2-r10000-module.md` in the
-run tool's repository. Established. Who drives those bits on a shipped module is the
+Table 14-15). Established. Who drives those bits on a shipped module is the
 disagreement in section 1.
 
 ## 3. Can the emulator pick the mode word per boot
@@ -162,7 +161,7 @@ The ISP is a USB bridge to the O2's 512 KiB parallel flash (an 8-bit-wide, 5 V A
 
 - **Device and size.** AT29C040A, 512 KiB, 256-byte pages (I:`7.FIRMWARE_SRC/O2_PROM_ISP.c`
   lines 4, 36-38; bill of materials `AT29C040A-12TC`). This matches the AT29C040A U203
-  photographs recorded in `docs/datasheets/o2-prom-rom.md` of the run tool's repository.
+  retained photographs of the board.
   Established.
 - **Programming.** Each page write is preceded by a three-byte software-data-protection
   unlock sequence (firmware header, lines 18-19, and `flash_unlock_for_write` at line 214). The firmware accepts text commands (version,

@@ -7,7 +7,7 @@ are the automated boot checks in `tools/bootcheck/checks` of the source archive.
 
 - **Your own Microsoft CD.** Only the final NT 4.0 Workstation build for MIPS (4.0.1381 with Service Pack 1) is supported. `sgimkiso` warns on any other
   build and goes on. NT Server is not part of this preview. Some Server installs passed in the emulator, but the release does not document or support them.
-- **Your own SGI PROM image** for every route that starts from or rebuilds SGI's PROM. The release holds no SGI file. The Indy needs its IP24 PROM, the
+- **Your own SGI PROM image** for every route that starts from or rebuilds SGI's PROM. The release holds no SGI PROM image, but the rebuilt PROMs still carry SGI-derived code and data ([our own PROMs](#our-own-proms)). The Indy needs its IP24 PROM, the
   Origin 200 and 2000 their 6.156 PROMs (and the Origin 2000 its base I/O PROM), and the Origin 300 family its 6.210 PROM. The O2's PROM needs
   none.
 - **There is no one-command launcher.** The emulator command lines in the install guides are the test harness's with its scripting removed. They have
@@ -52,7 +52,7 @@ are the automated boot checks in `tools/bootcheck/checks` of the source archive.
 ## Our own PROMs
 
 The rebuilt PROMs are a tech preview. An instruction-level translator makes them, and it is being replaced. Most of the code in an Indy, Origin or Origin 300
-PROM is still SGI's, joined with ours over your own image. The O2's is built from our source. Each Origin 300 family machine reached the desktop from its own PROM in one run, and the
+PROM is still SGI's, joined with ours over your own image. The O2's is built from our source and SGI's data files. Each Origin 300 family machine reached the desktop from its own PROM in one run, and the
 Origin 200 in one run.
 
 ## Security

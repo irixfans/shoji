@@ -334,7 +334,7 @@ device: all board writes are single-writer from the DLL's side (inferred for the
 `opengl.md`, "10/10/10/2 visuals"). First version offers one: 24-bit RGBA double-buffered, 24-bit depth, 8-bit stencil, in 1280x1024x32.
 Later: single-buffered, no-depth and the 10/10/10/2 forms, by a format table the head supplies (a gdi-core change, section 9).
 `OpenGLDrivers\odsy = odsygl`, per the ICD kit. `GL_RENDERER` follows what the shipped library prints, `VPRO/<A|B>/<memory MB>` derived from the
-strap word and the revision nibble (software expectation from shipped code; the table is in odsy `opengl.md`), in the form of `newptgl`'s (`Launcher ...`), so no one mistakes it for SGI's.
+strap word and the revision nibble (software expectation from shipped code; the table is in odsy `opengl.md`), and `odsygl` reports it as IRIX does.
 
 ### 6.4 Context switch
 

@@ -14,26 +14,26 @@ Coverage scale: none, partial, substantial, complete. "Unsure" marks a rating I 
 ## 1. O2 (IP32)
 
 Held images named in the material: the 6.5.30 image (`ip32prom.image`, sha256 `11230c35...`, cited by
-`docs/research/windows-nt-mips/o2-feasibility.md`), and PROM rev4.18 (sha256 `a60e19b6...`, the only IP32 row in
+`o2-feasibility.md`), and PROM rev4.18 (sha256 `a60e19b6...`, the only IP32 row in
 chips `references/prom-images.md`). The two sets do not agree; see "Discrepancies" below.
 
 | Area | Sources (path and heading) | Coverage | Missing |
 |---|---|---|---|
-| Reset and power-on tests | `docs/research/windows-nt-mips/o2-feasibility.md`: "1. Byte order at reset", "7. The PROM" (five sections, reset vector). `docs/datasheets/o2-prom-rom.md`: "Decode and reset view". chips `platforms/ip32/prom-rom.md`: "Reset fetch" | partial | Test list, order, failure display. Only section layout is named; no test is described in a permitted document. |
-| Memory sizing and setup | `docs/datasheets/o2-prom-memory-probe.md`: "Bank-control contract". `docs/datasheets/o2-prom-probe-registers.md`: "CRIME memory-controller writes". `docs/datasheets/o2-crime-populated-banks.md`. `o2-feasibility.md`: "2. Memory map" (CRIME spec, established) | partial | The PROM's sizing algorithm and register values. Whether RAM survives a CRIME cold reset is unknown (`o2-feasibility.md`, "Unknowns that remain"). |
-| Cache setup | `docs/datasheets/o2-cpu-cache.md`: "Hardware contract for this profile". `o2-feasibility.md`: "4. Interrupts, timers, DMA and cache" (R5000 geometry, NEC manual); "7. The PROM" lists "CPU and cache initialisation per module type" as a software expectation | partial | The PROM's cache init sequence and the Config value at hand-off. |
-| Console (serial and graphics) | `docs/datasheets/o2-mace-serial-dma.md`, `o2-mace-uart-reset.md` (serial). `o2-feasibility.md`: "5. Display at boot" (GBE tiles, "Boot display state"). `docs/datasheets/o2-gbe-irix-display-setup.md` (its exposure note says no IRIX source was read; not read in full) | partial | Console selection order, text output path the PROM uses, and the mode it sets on GBE. GBE pixel order inside a 256-bit row is unknown. |
+| Reset and power-on tests | `o2-feasibility.md`: "1. Byte order at reset", "7. The PROM" (five sections, reset vector). chips `platforms/ip32/prom-rom.md`: "Reset fetch" | partial | Test list, order, failure display. Only section layout is named; no test is described in a permitted document. |
+| Memory sizing and setup | Hardware notes on the PROM's bank-control writes and populated banks. `o2-feasibility.md`: "2. Memory map" (CRIME spec, established) | partial | The PROM's sizing algorithm and register values. Whether RAM survives a CRIME cold reset is unknown (`o2-feasibility.md`, "Unknowns that remain"). |
+| Cache setup | A hardware note on the O2 CPU caches. `o2-feasibility.md`: "4. Interrupts, timers, DMA and cache" (R5000 geometry, NEC manual); "7. The PROM" lists "CPU and cache initialisation per module type" as a software expectation | partial | The PROM's cache init sequence and the Config value at hand-off. |
+| Console (serial and graphics) | Hardware notes on the MACE serial ports and GBE display set-up. `o2-feasibility.md`: "5. Display at boot" (GBE tiles, "Boot display state"). | partial | Console selection order, text output path the PROM uses, and the mode it sets on GBE. GBE pixel order inside a 256-bit row is unknown. |
 | Boot menu and commands | None in a permitted document. `o2-feasibility.md`: "7. The PROM" cites NetBSD `boot.8` and `sgivol(8)` for `boot -f` and the `OSLoader` variables (software expectation). | none | Menu layout, command set, syntax as the PROM implements it. |
 | Hardware inventory (hinv) output | None. | none | Output format, fields and source of the inventory. |
-| Environment variables and NVRAM layout | The layout doc (`platforms/ip32/prom-environment.md`) is skipped. Permitted hardware only: `docs/datasheets/o2-ds2502.md` (identity part), `o2-mace-i2c.md`. `o2-feasibility.md`: "7. The PROM" names `OSLoader`, `OSLoadFilename`, the "RTC and NVRAM environment" as duties. | none (layout); partial (hardware parts) | Variable names, offsets, checksum rules, write procedure. |
-| ARCS call table and System Parameter Block | `o2-feasibility.md`: "7. The PROM", "ARCS" bullet (software expectation, citing Linux `sgiarcs.h` and `fw/arc/init.c` at `c9bace5bce3e`; notes SGI's memory-type numbering differs from ARC). `docs/datasheets/firmware-structures.md` covers the IP27 parameter block and vector only, not O2. | partial | SGI vector numbers, SPB offsets, which entries the O2 PROM implements or stubs. |
+| Environment variables and NVRAM layout | The layout doc (`platforms/ip32/prom-environment.md`) is skipped. Permitted hardware only: notes on the identity part and the MACE I2C. `o2-feasibility.md`: "7. The PROM" names `OSLoader`, `OSLoadFilename`, the "RTC and NVRAM environment" as duties. | none (layout); partial (hardware parts) | Variable names, offsets, checksum rules, write procedure. |
+| ARCS call table and System Parameter Block | `o2-feasibility.md`: "7. The PROM", "ARCS" bullet (software expectation, citing Linux `sgiarcs.h` and `fw/arc/init.c` at `c9bace5bce3e`; notes SGI's memory-type numbering differs from ARC). The firmware-structures note covers the IP27 parameter block and vector only, not O2. | partial | SGI vector numbers, SPB offsets, which entries the O2 PROM implements or stubs. |
 | Hardware configuration tree | None beyond the bullet naming "configuration tree" in `o2-feasibility.md`, "7. The PROM". | none | Component types, classes, identifiers. |
 | Memory descriptors | `o2-feasibility.md`: "7. The PROM" (duty listed; no layout). | none | Descriptor types, ranges, which RAM is reported. |
-| Boot device drivers (SCSI, network) | SCSI: `docs/datasheets/o2-aic7880.md`, `o2-aic7880-public-transport.md`, `o2-aic-*.md` (chip contract). Network: `o2-mace-ethernet.md`, `o2-mace-nic.md`. `o2-feasibility.md`: "7. The PROM" (PCI scan, AIC-7880, BOOTP/TFTP, NetBSD `boot.8`). | partial | How the PROM's own drivers probe, time out and select a device. BOOTP/TFTP client behaviour is not documented beyond the NetBSD reference. |
+| Boot device drivers (SCSI, network) | SCSI: hardware notes on the AIC-7880 (chip contract). Network: notes on the MACE Ethernet and its NIC. `o2-feasibility.md`: "7. The PROM" (PCI scan, AIC-7880, BOOTP/TFTP, NetBSD `boot.8`). | partial | How the PROM's own drivers probe, time out and select a device. BOOTP/TFTP client behaviour is not documented beyond the NetBSD reference. |
 | Loading and starting programs (ELF, ECOFF, PE, arguments) | `o2-feasibility.md`: "7. The PROM", "Disk boot" and "Hand-over" bullets (ELF32 or ECOFF; argument count, vector and environment in registers; software expectation from NetBSD `boot.8`, Linux `prom_init`). | partial | Argument block layout, PE (no source), entry register contract in detail. |
 | Restart and reboot paths | `o2-feasibility.md`: "1. Byte order at reset", rows "Cold reset from software" and "Cold reset also restarts the PROM" (CRIME spec p. 114-115, p. 48; Linux `ip32-reset.c`). | partial | PROM warm path, what it re-initialises, and whether a restart re-runs memory setup. |
 | Endian handling at reset | `o2-feasibility.md`: "1. Byte order at reset" (table; CRIME spec p. 115-226, NEC VR5000 UM sec. 15.11 and p. 143). | substantial | R5000 module's endian source and BigEndian-pin wiring are unknown. The R10000 path is established. |
-| Flash update | `docs/datasheets/o2-prom-rom.md`: "Photographed AT29C040A candidate" and "Proposed bounded writable diagnostic" (proposed). `docs/datasheets/o2-at29-partial-program.md` (proposed). `o2-feasibility.md`: "7. The PROM" ("no flash tool"; binary byte-order conversion ruled out). | partial | Any shipped update procedure, the flash tool, the image placement the PROM expects. Both flash docs are proposals, not reviewed behaviour. |
+| Flash update | A note on the photographed AT29C040A candidate and a proposed writable diagnostic (proposed). `o2-feasibility.md`: "7. The PROM" ("no flash tool"; binary byte-order conversion ruled out). | partial | Any shipped update procedure, the flash tool, the image placement the PROM expects. Both flash docs are proposals, not reviewed behaviour. |
 
 Adjacent, not a PROM reading: `software/firmware/readings/sbin-stand-symmon.IP32.md` (chips) holds
 routine-level readings of the IRIX `symmon` debugger binary. It is not PROM code. Only its header was read.
@@ -47,7 +47,7 @@ is not in that table. See "Discrepancies."
 
 | Area | Sources (path and heading) | Coverage | Missing |
 |---|---|---|---|
-| Reset and power-on tests | `docs/research/windows-nt-mips/ip22-ip28-feasibility.md`: "1.4 What the stock IP22/IP24 PROM does at reset" (reset vector, Config test, EEPROM routine; observed in the shipped images). | partial | The test list and order. Only the endian branch in the reset path is covered. |
+| Reset and power-on tests | `ip22-ip28-feasibility.md`: "1.4 What the stock IP22/IP24 PROM does at reset" (reset vector, Config test, EEPROM routine; observed in the shipped images). | partial | The test list and order. Only the endian branch in the reset path is covered. |
 | Memory sizing and setup | `ip22-ip28-feasibility.md`: "2. Memory map and reach of a 32-bit kernel"; "4. Interrupts, timers, DMA, caches, and the R10000 hazard". | partial | MC (memory controller) register values, sizing method, DRAM timing. The MC chip spec is named as held in iris `docs/datasheets/indy/mc.pdf`; not checked (iris not in worktree). |
 | Cache setup | `ip22-ip28-feasibility.md`: "4. Interrupts, timers, DMA, caches" ("Cache geometry", "Cache coherency of DMA"). | partial | PROM cache init, secondary-cache sizing bits set in the EEPROM (named as a risk in "Hardware risk of the EEPROM write"). |
 | Console (serial and graphics) | `ip22-ip28-feasibility.md`: "5. Boot display on Newport" (software expectation; iris notes). Serial: named only in experiment E3 (IOC Z85C30). The IP22 console doc `platforms/ip22/prom-console-input.md` is skipped. | partial | PROM console selection, serial path, whether the PROM brings up Newport (the note says it "often delays or skips" this, from iris notes). |
@@ -57,7 +57,7 @@ is not in that table. See "Discrepancies."
 | ARCS call table and System Parameter Block | `ip22-ip28-feasibility.md`: "7.1 What the shim relies on" (SPB at physical `0x1000`, firmware vector at `0x1800`, from iris notes; "observed"). ARC specification 1.2 is cited in its "10. Sources and exposure" (Library cache path `arc/arc-specification-1.2.pdf`; not confirmed present in this run). | partial | Vector entry numbers and implementations on IP22/IP24. |
 | Hardware configuration tree | Named only, in "7.1". | none | Component types and identifiers. |
 | Memory descriptors | Named only, in "7.1". | none | Descriptor types and ranges. |
-| Boot device drivers (SCSI, network) | SCSI: `ip22-ip28-feasibility.md`: "3. Device byte order from a little-endian CPU", "4." (WD33C93A on HPC3 channels; the HAL needs a miniport). Network: `docs/datasheets/hpc3-ethernet.md`, chips `devices/hpc3_enet/` (registers). | partial | PROM driver behaviour for SCSI and netboot. |
+| Boot device drivers (SCSI, network) | SCSI: `ip22-ip28-feasibility.md`: "3. Device byte order from a little-endian CPU", "4." (WD33C93A on HPC3 channels; the HAL needs a miniport). Network: an HPC3 Ethernet note, chips `devices/hpc3_enet/` (registers). | partial | PROM driver behaviour for SCSI and netboot. |
 | Loading and starting programs (ELF, ECOFF, PE, arguments) | `ip22-ip28-feasibility.md`: "7.1" (volume-header `sash`, "sashARCS", ELF only; the "opposite endian" warning string, observed in strings). | partial | Argument passing, ECOFF support (unsure), sash ABI. |
 | Restart and reboot paths | `ip22-ip28-feasibility.md`: "1.2 Can software change it", "1.4" (WR_ST keeps RAM; CPU restarts). | partial | Warm-reset behaviour on Indy and Indigo2. |
 | Endian handling at reset | `ip22-ip28-feasibility.md`: "1. Byte order at reset" (1.1 to 1.5); observed PROM routine; 1993 usenet statement; HPC3 spec sec. 2.6.3.1. | substantial | Where the Indy R5000 gets its endian setting, the R4600 mode-bit layout, and whether the BigEndian pin is wired. Settled facts are in the note's "9. Unknowns". |
@@ -139,7 +139,7 @@ and reported `Status: degraded`. I used `--mode artifacts` for the document sear
 These documents claim to derive from vendor or IRIX source, or are marked as derived from it. I did not
 use their content for any rating.
 
-- `docs/datasheets/ip22-boot-chime.md`: its author read restricted source, per the feasibility note's
+- A note on the IP22 boot chime: its author read restricted source, per the feasibility note's
   "10. Sources and exposure". Only its first three lines were piped through a command during the
   classification check, and the output was discarded.
 - chips `platforms/ip22/prom-console-input.md`: grades rest on "source" for the controller and PROM routines.
@@ -159,7 +159,7 @@ Read before classification, disclosed for the exposure record: the grep excerpts
 `platforms/ip22` and `platforms/ip32` documents above; `docs/library/prom-inventory.md` (most sections, before
 its source status was clear); the headers of `reset-halt-is-a-call-that-returns.md` and
 `firmware-release-provenance.md`; the headers of the `symmon.IP32` and `IP32-crime` readings; and the
-Role section and a few grep excerpts of `docs/datasheets/firmware-structures.md` (IP27 scope, excluded
+Role section and a few grep excerpts of the firmware-structures note (IP27 scope, excluded
 from the map). No fact from any of these is used in the ratings above.
 
 Out of scope and not opened: the IP27, IP30, IP35 and Origin/Octane PROM documents (`docs/library/ip27prom-*`,

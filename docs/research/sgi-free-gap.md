@@ -7,7 +7,7 @@ PROM second. Octane, Origin 200/2000 and Origin 300/Fuel/Tezro have source count
 from the `chips` repository (commit `2dd7169`, `software/firmware/*/generated`), read as JSON; none of its tools were run. No IRIX
 source was opened.
 
-Two project decisions shape the reading. Instruction-level Rust may be published as an intermediate, but replacing it with readable
+Two of James's decisions shape the reading. Instruction-level Rust may be published as an intermediate, but replacing it with readable
 Rust is the priority, so question 2 gets the most space. Being identical beats being SGI-free, so SGI data (chime samples, fonts,
 logos, tables) is listed as an *allowed input*, apart from the code that is a gap.
 
