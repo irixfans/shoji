@@ -201,8 +201,7 @@ LE=1 ip32/prom/tools/run/run-g.sh SHOJI_DIR OUT/firmware.bin TAG
 ```
 
 `LE=1` starts the CPU little-endian, decodes its trace by byte address (`--ours-le`), adds `divergences-le.txt` and lists each
-divergence window (`--resync`). The `dev le` line it relies on is a five-line change to the run tool's plugin
-([patch](../../docs/notebooks/prom/o2-le/pc-trace-dev-le.patch)).
+divergence window (`--resync`). The `dev le` line it relies on is a five-line change to the run tool's plugin.
 
 `LE=1 run-r5.sh` compares the same stock capture with a little-endian run of the R5000 module (`big-endian=off`), under both
 lists. Known limit: the run tool's pc-trace plugin has no `dev le` line (it rejects the capture with "invalid dev line"),

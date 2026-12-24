@@ -23,7 +23,7 @@ re = 'gl context set_format=1 created=1 current=1'
 
 # opengl32 handed the calls to our ICD: its renderer string, not "GDI Generic"
 [[marker]]
-re = 'gl renderer=Origami Newport REX3 spans \(newptgl\)'
+re = 'gl renderer=NEWPORT 24'
 
 # the float arguments and results crossed opengl32's table and the FPU intact: matrix entries and helper results as bit patterns, the
 # same ones gl-core's host tests assert (a rotation went to NaN when the compiler kept single-precision values in odd FPU registers)

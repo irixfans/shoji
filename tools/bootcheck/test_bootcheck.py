@@ -2193,7 +2193,7 @@ class FuelVproSceneChecksTest(unittest.TestCase):
         fuel, impact = self.load("fuel-vpro-gl-scene"), self.load("octane-impact-gl-scene")
         icd = (HERE.parent.parent / "drivers/odsy-gl/src/lib.rs").read_text()
         renderer = re.search(r'renderer: "([^"]+)"', icd).group(1)
-        self.assertEqual(renderer, "Origami VPro spans (odsygl)")
+        self.assertEqual(renderer, "VPRO/B/128")
         self.assertIn("gl renderer=" + renderer.replace("(", r"\(").replace(")", r"\)"), [m["re"] for m in fuel["marker"]])
         # everything after the board lines is the ICD's own output: the same lines, screens and blob as the IMPACT check but for the renderer
         gl = lambda c: [m["re"] for m in c["marker"] if m["re"].startswith("gl ") and not m["re"].startswith("gl renderer")]

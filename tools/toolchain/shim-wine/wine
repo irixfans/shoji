@@ -1,0 +1,6 @@
+#!/bin/sh
+# wine and winepath in a ctr command: the first one starts the session (wine-session.sh), so commands without Wine pay nothing.
+here=${0%/*}
+PATH=$(printf %s "$PATH" | sed "s|$here:||g")
+flock -o "$SHOJI_WINE_SESSION" sh -c '[ -e "$SHOJI_WINE_SESSION/started" ] || { : >"$SHOJI_WINE_SESSION/started"; . "$0"; wine_start; }' "$here/../wine-session.sh"
+exec "${0##*/}" "$@"

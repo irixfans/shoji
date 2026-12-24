@@ -56,7 +56,7 @@ pub struct HeadInfo {
     pub renderer: &'static str,
     /// The driver version `OPENGL_GETINFO` reports and `DrvValidateVersion` checks.
     pub driver_version: u32,
-    /// Whether frames the chip takes go to it as engine ops unless the application says otherwise (`glOrigamiHardware(1)`). A head
+    /// Whether frames the chip takes go to it as engine ops unless the application says otherwise (`glShojiHardware(1)`). A head
     /// sets this only where its display driver keeps the GDI mirror in step with those frames.
     pub engine_frames: bool,
 }
@@ -105,7 +105,7 @@ struct Ctx {
     streams: u32,
     drawn: u32,
     /// Whether the display DLL's chip draws triangles (asked once at creation), whether the application allows it
-    /// (`GL_HEAD.engine_frames` until `glOrigamiHardware` sets it), and the frames and triangles that went to it.
+    /// (`GL_HEAD.engine_frames` until `glShojiHardware` sets it), and the frames and triangles that went to it.
     engine: bool,
     engine_allowed: bool,
     /// Whether the chip holds textures (asked once at creation).
@@ -404,7 +404,7 @@ pub unsafe extern "C" fn DrvSwapLayerBuffers(_hdc: *mut c_void, _planes: u32) ->
 
 /// Writes seventeen counters: escapes sent, frames uploaded, rows uploaded, flushes, then the pipeline's triangles, lines,
 /// points, fragments, clears and vertices, then the span stream's escapes, frames drawn by it, fills, pixel runs and the
-/// pixels in them, then the frames sent as engine ops and the triangles in them. A test hook (features `nt` and `test-hooks`), found by `wglGetProcAddress("glGetOrigamiStats")`.
+/// pixels in them, then the frames sent as engine ops and the triangles in them. A test hook (features `nt` and `test-hooks`), found by `wglGetProcAddress("glGetShojiStats")`.
 #[cfg(any(feature = "nt", feature = "test-hooks"))]
 unsafe extern "C" fn stats(out: *mut u32) {
     if let Some(c) = cur() {
@@ -417,7 +417,7 @@ unsafe extern "C" fn stats(out: *mut u32) {
     }
 }
 
-/// `glOrigamiHardware(mode)`, a test hook: 0 sends whole frames as pixels, 1 span streams only, 2 also engine ops where the
+/// `glShojiHardware(mode)`, a test hook: 0 sends whole frames as pixels, 1 span streams only, 2 also engine ops where the
 /// chip takes the frame (the default of a head with `engine_frames`). The next flush repaints the whole window.
 #[cfg(any(feature = "nt", feature = "test-hooks"))]
 unsafe extern "C" fn hardware(mode: u32) {
@@ -437,10 +437,10 @@ pub unsafe extern "C" fn DrvGetProcAddress(name: *const u8) -> *const c_void {
         fn is(name: *const u8, want: &[u8]) -> bool {
             want.iter().enumerate().all(|(i, w)| unsafe { *name.add(i) } == *w)
         }
-        if is(name, b"glGetOrigamiStats\0") {
+        if is(name, b"glGetShojiStats\0") {
             return stats as *const c_void;
         }
-        if is(name, b"glOrigamiHardware\0") {
+        if is(name, b"glShojiHardware\0") {
             return hardware as *const c_void;
         }
     }
@@ -707,7 +707,7 @@ mod tests {
     #[test]
     fn the_test_hooks_are_found_only_when_built_in() {
         let on = cfg!(any(feature = "nt", feature = "test-hooks"));
-        for name in [&b"glGetOrigamiStats\0"[..], b"glOrigamiHardware\0"] {
+        for name in [&b"glGetShojiStats\0"[..], b"glShojiHardware\0"] {
             assert_eq!(!unsafe { DrvGetProcAddress(name.as_ptr()) }.is_null(), on);
         }
         assert!(unsafe { DrvGetProcAddress(b"glSomethingElse\0".as_ptr()) }.is_null());

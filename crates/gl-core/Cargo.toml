@@ -6,11 +6,11 @@ description = "The shared OpenGL 1.1 implementation of our NT 4.0 installable cl
 
 [features]
 # the NT 4.0 user-mode ICD glue (Drv exports, dispatch table, escapes to the display DLL), with the test hooks
-# (`glGetOrigamiStats`, `glOrigamiHardware`); only the ICD DLLs enable it
+# (`glGetShojiStats`, `glShojiHardware`); only the ICD DLLs enable it
 nt = []
 # the same without the test hooks, unless `test-hooks` is on too: what a ship build enables
 nt-ship = []
-# the ICD's test aids: the `glGetOrigamiStats` and `glOrigamiHardware` extensions
+# the ICD's test aids: the `glGetShojiStats` and `glShojiHardware` extensions
 test-hooks = []
 
 [[bench]]

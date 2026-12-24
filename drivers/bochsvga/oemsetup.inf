@@ -4,7 +4,7 @@
 ; a software expectation. Not yet run on a guest.
 [Version]
 Signature="$WINDOWS NT$"
-Provider=%Mfg%
+Provider=%Provider%
 ClassGUID={4D36E968-E325-11CE-BFC1-08002BE10318}
 Class=Display
 
@@ -54,6 +54,7 @@ bochsvga.sys = 1
 REG_SZ = 0x00000000
 REG_MULTI_SZ = 0x00010000
 REG_DWORD = 0x00010001
-Mfg = "Shoji"
+Provider = "shoji"
+Mfg = "QEMU"
 DiskId = "SGI Windows NT Drivers"
 bochsvgaDesc = "QEMU Bochs VGA (emulated device)"

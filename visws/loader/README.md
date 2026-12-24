@@ -50,11 +50,13 @@ The step fails, never skips, when `cargo` or `lld-link` are missing. It builds `
 `tools/toolchain/check-loader-x86.py` on it. The build downloads the crates `-Zbuild-std` needs, as the `ntarc` step does.
 
 `boot-check` boots the image on the model (QEMU with the `visws540` machine; python3, mtools and xorriso on the host). It needs a
-flash image whose ARC environment names the file, made with the run tool's `tools/visws-prom-env`:
+flash image whose ARC environment names the file, with the console on graphics and this boot entry:
+
+```
+w2k-disk,LoadIdentifier=arcldrxp,SystemPartition=scsi(0)disk(0)rdisk(0)partition(1),OSLoadPartition=scsi(0)disk(0)rdisk(0)partition(1),OSLoader=\os\visws\arcldrxp.exe,OSLoadFilename=\VISWS,OSLoadOptions=/fastdetect /selftest
+```
 
 ```sh
-tools/visws-prom-env make --prom prom1005.bin --out flash.bin --console g --boot \
-  'w2k-disk,LoadIdentifier=arcldrxp,SystemPartition=scsi(0)disk(0)rdisk(0)partition(1),OSLoadPartition=scsi(0)disk(0)rdisk(0)partition(1),OSLoader=\os\visws\arcldrxp.exe,OSLoadFilename=\VISWS,OSLoadOptions=/fastdetect /selftest'
 visws/loader/boot-check --qemu qemu-system-i386 --flash flash.bin --loader DIR/out/loader-x86/arcldrxp.exe --out RUNDIR
 ```
 
@@ -73,8 +75,8 @@ Milestone 3 has its own mode, which boots the loader from a copy of a Windows di
 never written) and compares what the loader prints with what the host works out from the same files:
 
 ```sh
-tools/visws-prom-env make --prom prom1005.bin --out flash.bin --console g --boot \
-  'w2k-disk,LoadIdentifier=arcldrxp,OSLoader=scsi(0)disk(0)rdisk(0)partition(2)\os\winnt50\arcldrxp.exe,OSLoadOptions=/fastdetect /m3'
+# flash.bin: the PROM with the console on graphics and the boot entry
+#   w2k-disk,LoadIdentifier=arcldrxp,OSLoader=scsi(0)disk(0)rdisk(0)partition(2)\os\winnt50\arcldrxp.exe,OSLoadOptions=/fastdetect /m3
 visws/loader/boot-check --m3 --disk w2k-visws540.qcow2 --qemu qemu-system-i386 --flash flash.bin \
   --loader DIR/out/loader-x86/arcldrxp.exe --out RUNDIR
 ```
@@ -231,9 +233,10 @@ files, every image against the host's own mapping at its own base (`hostpe.py`, 
 the boot-driver list against the host's reading of the hive (`hosthive.py`).
 
 ```sh
-tools/visws-prom-env make --prom prom1005.bin --out flash-sgi.bin --console g --boot w2k-disk
-tools/visws-prom-env make --prom prom1005.bin --out flash-ours.bin --console g --boot \
-  'w2k-disk,LoadIdentifier=arcldrxp,OSLoader=scsi(0)disk(0)rdisk(0)partition(2)\os\winnt50\arcldrxp.exe,OSLoadOptions=/fastdetect'
+# flash-sgi.bin: the PROM with the console on graphics and the boot entry
+#   w2k-disk
+# flash-ours.bin: the PROM with the console on graphics and the boot entry
+#   w2k-disk,LoadIdentifier=arcldrxp,OSLoader=scsi(0)disk(0)rdisk(0)partition(2)\os\winnt50\arcldrxp.exe,OSLoadOptions=/fastdetect
 visws/loader/boot-check --m4 --disk w2k-visws540.qcow2 --qemu qemu-system-i386 --flash flash-ours.bin --flash-sgi flash-sgi.bin \
   --loader DIR/out/loader-x86/arcldrxp.exe --out RUNDIR           # the field-by-field diff; --tamper must exit 1
 visws/loader/boot-check --m4-boot --disk ... --flash flash-ours.bin --loader ... --out RUNDIR      # the desktop is reached
@@ -293,9 +296,10 @@ parameters off the stack, lets the stop screen draw, and takes a screendump. Wit
 requires the same code and parameters (addresses aside); `--expect-bugcheck` names the code a negative boot must stop with.
 
 ```sh
-tools/visws-prom-env make --prom prom1005.bin --out flash-sgi.bin --console g --boot w2k-disk
-tools/visws-prom-env make --prom prom1005.bin --out flash-ours.bin --console g --boot \
-  'w2k-disk,LoadIdentifier=arcldrxp,OSLoader=scsi(0)disk(0)rdisk(0)partition(2)\os\winnt50\arcldrxp.exe,OSLoadOptions=/fastdetect'
+# flash-sgi.bin: the PROM with the console on graphics and the boot entry
+#   w2k-disk
+# flash-ours.bin: the PROM with the console on graphics and the boot entry
+#   w2k-disk,LoadIdentifier=arcldrxp,OSLoader=scsi(0)disk(0)rdisk(0)partition(2)\os\winnt50\arcldrxp.exe,OSLoadOptions=/fastdetect
 visws/loader/boot-check --m5 --disk xp-hybrid.raw --qemu qemu-system-i386 --flash flash-ours.bin --flash-sgi flash-sgi.bin \
   --loader DIR/out/loader-x86/arcldrxp.exe --out RUNDIR --kernel ntoskrnl.exe       # --tamper must exit 1
 visws/loader/boot-check --m5-boot --disk ... --flash flash-ours.bin --flash-sgi flash-sgi.bin --loader ... --out RUNDIR --kernel ntoskrnl.exe

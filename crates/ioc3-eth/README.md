@@ -13,8 +13,8 @@ The IOC3's Ethernet MAC: descriptor rings, transmit and receive, the address fil
 
 **One-wire address part.** `onewire` reads the station address from the part behind the MicroLAN register: a Search ROM walk, Match ROM on the first part of an accepted family (0x09, 0x89, 0x91) whose page holds an address,
 Read Memory with CRC for page 0, the address reversed in bytes 5 to 10 and the embedded CRC-16 checked, as Linux's
-`sgi_w1`, `w1_ds250x` and `ioc3-eth` do (software expectation; the unpublished `ioc3` datasheet note records the same
-framing and 40 of 40 captured Origin 200 buses carrying this part). The Octane's bus carries three parts, so Skip ROM is never sent. The tests
+`sgi_w1`, `w1_ds250x` and `ioc3-eth` do (software expectation; the same
+framing was recorded, with 40 of 40 captured Origin 200 buses carrying this part). The Octane's bus carries three parts, so Skip ROM is never sent. The tests
 run against a software master and part, so they show the read keeps to that protocol, not that the chip does.
 
 **Sources.** OpenBSD `iec(4)` (BSD licence) and Linux's `ioc3-eth`.

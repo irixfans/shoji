@@ -76,6 +76,18 @@ class SharedTargetTests(unittest.TestCase):
         self.assertEqual(out, "m1 b1 d1")
 
 
+class NoCacheTests(unittest.TestCase):
+    def test_a_link_into_a_cache_that_is_not_mounted_is_removed(self):
+        with tempfile.TemporaryDirectory() as t:
+            target = pathlib.Path(t) / "target"
+            target.symlink_to(pathlib.Path(t) / "unmounted" / "target")
+            env = {k: v for k, v in os.environ.items() if k != "SHOJI_CACHE"}
+            script = '. "$1"; shared_target "$2" Cargo.lock release t; mkdir -p "$CARGO_TARGET_DIR"'
+            run = subprocess.run(["sh", "-c", script, "sh", str(HERE / "shared-target.sh"), str(target)], env=env, capture_output=True, text=True)
+            self.assertEqual(run.returncode, 0, run.stderr)
+            self.assertTrue(target.is_dir())
+
+
 class NtBindingsTests(unittest.TestCase):
     def test_every_nt_bindings_header_is_an_input_of_its_build_script(self):
         root = HERE.parent.parent / "crates" / "nt-bindings"

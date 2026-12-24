@@ -2,7 +2,7 @@
 
 shoji holds the firmware, HALs and drivers that run Windows on SGI machines.
 Start with [docs/NOW.md](docs/NOW.md), the current state and next steps, then [README.md](README.md), [docs/development.md](docs/development.md) and [docs/README.md](docs/README.md): [the architecture](docs/architecture.md) and [the program plan](docs/plans/program.md) first.
-The project's standing decisions live in [the replan](docs/plans/replan.md#10-1-owner-rulings-2026-11-23); they outrank this file.
+The project's standing decisions live in [the replan](docs/plans/replan.md#101-decisions-of-2026-11-23); they outrank this file.
 
 ## Start of a session
 

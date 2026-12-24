@@ -30,5 +30,5 @@ build() {
 build odsygl ""
 build odsygl-bench test-hooks
 # the hook names are looked up as strings, so a ship build that kept them would show here
-if grep -q -a -e glGetOrigamiStats -e glOrigamiHardware odsygl.dll; then echo "odsygl.dll carries a test hook" >&2; exit 1; fi
-grep -q -a glGetOrigamiStats odsygl-bench.dll || { echo "odsygl-bench.dll lacks glGetOrigamiStats" >&2; exit 1; }
+if grep -q -a -e glGetShojiStats -e glShojiHardware odsygl.dll; then echo "odsygl.dll carries a test hook" >&2; exit 1; fi
+grep -q -a glGetShojiStats odsygl-bench.dll || { echo "odsygl-bench.dll lacks glGetShojiStats" >&2; exit 1; }

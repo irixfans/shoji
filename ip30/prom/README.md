@@ -50,7 +50,7 @@ The raw file `IP30prom.bin` is the flat segment itself (the same 879,312 bytes),
 about 90 seconds; the comparison reads both traces and takes six to eight minutes. Traces belong in local scratch and are deleted after.
 
 `scenario.py` needs the run tool's unmerged pc-trace plugin plus `dev foldcache` and `dev timer`, the folds the IP35 capture
-added ([patch](../../docs/notebooks/prom/ip35-slice1/pc-trace-ip35.patch)); both live in a private run-tool worktree until they are proposed.
+added; both live in a private run-tool worktree until they are proposed.
 The Octane launch takes any image through `--firmware`, so no launcher change is needed.
 
 ## Work packages

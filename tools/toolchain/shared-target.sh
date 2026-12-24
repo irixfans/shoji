@@ -5,6 +5,8 @@
 shared_target() {
   CARGO_TARGET_DIR=$1; export CARGO_TARGET_DIR
   export CARGO_UNSTABLE_CHECKSUM_FRESHNESS=true CARGO_BUILD_FINGERPRINT=content
+  # an earlier build's link into a cache that is gone or not mounted now
+  [ ! -L "$1" ] || [ -e "$1" ] || rm "$1"
   [ -n "${SHOJI_CACHE:-}" ] || return 0
   found=$(python3 -I "${SHOJI_SRC:-/src}/tools/buildcache/buildcache" target "$@" 2>/dev/null) || found=
   [ -n "$found" ] || return 0

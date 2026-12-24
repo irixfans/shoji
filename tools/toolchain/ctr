@@ -4,7 +4,7 @@
 # TOOLCHAIN_IMAGE picks the image (the kits image carries the kits at /opt/nt); CTR_MOUNTS adds
 # more -v arguments. The shared build cache (tools/buildcache/buildcache path) is mounted at /cache when there is one, and
 # then cargo is tools/toolchain/shim/cargo, which reuses the standard library and build-script crates compiled by earlier builds.
-# cmd runs under one wineserver (wine-session.sh) unless CTR_WINE_SESSION=0.
+# cmd's Wine commands share one wineserver (wine-session.sh), started by the first of them, unless CTR_WINE_SESSION=0.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 work=$1; shift
@@ -24,4 +24,4 @@ exec "$engine" run --rm --memory 8g --userns=keep-id \
   -e WINEPREFIX=/w/prefix -e HOME=/w/home -e XDG_RUNTIME_DIR=/tmp/xdg -e CARGO_HOME=/w/cargo-home \
   -v "$work":/w -v "$here/../..":/src:ro "${mirror[@]}" "${cachearg[@]}" "${gitarg[@]}" ${CTR_MOUNTS:-} \
   -e CTR_WINE_SESSION="${CTR_WINE_SESSION:-1}" \
-  "${TOOLCHAIN_IMAGE:-localhost/shoji-toolchain}" sh -c 'PATH=/src/tools/toolchain/shim:$PATH; [ "$CTR_WINE_SESSION" != 0 ] || exec "$@"; . /src/tools/toolchain/wine-session.sh; wine_session; "$@"' ctr "$@"
+  "${TOOLCHAIN_IMAGE:-localhost/shoji-toolchain}" sh -c 'PATH=/src/tools/toolchain/shim:$PATH; [ "$CTR_WINE_SESSION" != 0 ] || exec "$@"; . /src/tools/toolchain/wine-session.sh; wine_session_lazy /src/tools/toolchain/shim-wine; "$@"' ctr "$@"

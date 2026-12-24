@@ -126,7 +126,7 @@ read 512).
 
 On a first boot, when `OSLOADER` is not an ARC device path (the PROM's `sash`), the stage looks for
 `\os\winnt40\osloader.exe` on a FAT partition and `\WINNT\system32\ntoskrnl.exe` on another and keeps the
-variables it derives in the store. NT Setup (work area G) writes these itself once it runs here.
+variables it derives in the store. NT Setup writes these itself once it runs here.
 
 ## Build and run
 

@@ -32,5 +32,5 @@ build() {
 build mgrasgl ""
 build mgrasgl-bench test-hooks
 # the hook names are looked up as strings, so a ship build that kept them would show here
-if grep -q -a -e glGetOrigamiStats -e glOrigamiHardware mgrasgl.dll; then echo "mgrasgl.dll carries a test hook" >&2; exit 1; fi
-grep -q -a glGetOrigamiStats mgrasgl-bench.dll || { echo "mgrasgl-bench.dll lacks glGetOrigamiStats" >&2; exit 1; }
+if grep -q -a -e glGetShojiStats -e glShojiHardware mgrasgl.dll; then echo "mgrasgl.dll carries a test hook" >&2; exit 1; fi
+grep -q -a glGetShojiStats mgrasgl-bench.dll || { echo "mgrasgl-bench.dll lacks glGetShojiStats" >&2; exit 1; }

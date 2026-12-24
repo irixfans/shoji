@@ -203,7 +203,7 @@ fn lighting_follows_the_modelview_matrix_through_a_push_a_rotation_and_a_pop() {
 }
 
 fn scene_frame() -> Gl {
-    let mut g = Gl::new(scene::WIDTH as u32, scene::HEIGHT as u32, "Origami", "Origami test");
+    let mut g = Gl::new(scene::WIDTH as u32, scene::HEIGHT as u32, "SGI", "TEST");
     scene::draw(&mut g);
     assert_eq!(g.get_error(), 0);
     g
@@ -950,4 +950,9 @@ fn texture_env_colour_clamps_to_0_to_1_and_blend_is_a_valid_mode() {
     assert_eq!((g.get_error(), g.rs.tex_env, g.rs.tex_env_color), (0, BLEND, [0.0, 0.25, 1.0, 1.0]));
     g.tex_env_color(TEXTURE_2D, [0.0; 4]);
     assert_eq!(g.get_error(), INVALID_ENUM);
+}
+
+#[test]
+fn the_version_string_names_the_driver_as_shoji() {
+    assert_eq!(gl(1, 1).get_string(VERSION), Some("1.1.0 shoji"));
 }

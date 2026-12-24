@@ -30,7 +30,7 @@ re = 'gl context set_format=1 created=1 current=1'
 
 # opengl32 handed the calls to our ICD: its renderer string, not "GDI Generic"
 [[marker]]
-re = 'gl renderer=Origami Express CPU frames \(gr2gl\)'
+re = 'gl renderer=GR2-XZ'
 
 # the float arguments and results crossed opengl32's table and the FPU intact (the bit patterns gl-core's host tests assert)
 [[marker]]

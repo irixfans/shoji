@@ -19,7 +19,7 @@ re = 'macekbd: ready'
 
 # the display driver offers a device format twice, a context on each was made and the ICD answered
 [[marker]]
-re = 'gl tri renderer=Origami CRIME spans \(crimegl\)'
+re = 'gl tri renderer=CRIME'
 
 # crime.sys's byte-rule probe (crime memory.md "A run-time test that decides it"), run when the stats escape asks and never at start-up, as read on QEMU's model: its words are the model's big-endian values seen byte-reversed by the little-endian driver (ID 0xa1 in the high word, status 0x1e in the low byte with the ring pointers above it (rd_ptr 17:12, wr_ptr 11:6, start 5:0; equal, an idle ring), GBE ID 0x666); the status word at +0x4000 is the only status read
 [[marker]]
@@ -33,7 +33,7 @@ re = 'gl tri spans stores=\d+ eng_frames=0 eng_tris=0 icd_tris=4 chip_tris=0'
 [[marker]]
 re = 'gl tri engine stores=\d+ eng_frames=1 eng_tris=4 icd_tris=4 chip_tris=4'
 
-# a window that never calls glOrigamiHardware: the ICD's default is engine frames, as the engine window's
+# a window that never calls glShojiHardware: the ICD's default is engine frames, as the engine window's
 [[marker]]
 re = 'gl tri default stores=\d+ eng_frames=1 eng_tris=4 icd_tris=4 chip_tris=4'
 

@@ -37,7 +37,7 @@ re = 'gl context set_format=1 created=1 current=1'
 
 # opengl32 handed the calls to our ICD: its renderer string, not "GDI Generic"
 [[marker]]
-re = 'gl renderer=Origami IMPACT CPU geometry, 2D fills \(mgrasgl\)'
+re = 'gl renderer=IMPACT/1/1/0'
 
 # the float arguments and results crossed opengl32's table and the FPU intact (the bit patterns gl-core's host tests assert)
 [[marker]]

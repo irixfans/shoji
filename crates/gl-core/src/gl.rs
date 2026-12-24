@@ -262,7 +262,7 @@ impl<R: Raster> Gl<R> {
         match name {
             VENDOR => Some(self.vendor),
             RENDERER => Some(self.renderer),
-            VERSION => Some("1.1.0"),
+            VERSION => Some("1.1.0 shoji"),
             EXTENSIONS => Some(""),
             _ => None,
         }

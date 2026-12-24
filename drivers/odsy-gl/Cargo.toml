@@ -8,7 +8,7 @@ description = "odsygl.dll, the OpenGL installable client driver for the VPro (Od
 crate-type = ["rlib"]
 
 [features]
-# `glGetOrigamiStats` and `glOrigamiHardware`, found through `DrvGetProcAddress`; a ship build has neither
+# `glGetShojiStats` and `glShojiHardware`, found through `DrvGetProcAddress`; a ship build has neither
 test-hooks = ["gl-core/test-hooks"]
 
 [dependencies]

@@ -68,6 +68,6 @@ HKLM,"SYSTEM\CurrentControlSet\Services\kona\Device0",VgaCompatible,0x00010001,0
 HKLM,"SOFTWARE\Microsoft\Windows NT\CurrentVersion\OpenGLDrivers",kona,0,"konagl"
 
 [Strings]
-Provider  = "Origami"
-Mfg       = "Origami"
+Provider  = "shoji"
+Mfg       = "SGI"
 Kona.Desc = "SGI InfiniteReality (Onyx2)"

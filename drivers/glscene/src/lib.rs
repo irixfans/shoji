@@ -289,7 +289,7 @@ unsafe fn make_window(x: i32) -> Option<(Handle, Hdc, Handle)> {
 /// Draws `scene::draw_tris` in the window whose context is current and swaps. Returns the display driver's counters and the
 /// ICD's, read after the frame, and the hash of the frame the ICD holds.
 unsafe fn tri_frame(screen: Hdc, hdc: Hdc, mode: u32) -> ([u32; 32], [u32; 32], u64) {
-    let set_hw = wglGetProcAddress(b"glOrigamiHardware\0".as_ptr());
+    let set_hw = wglGetProcAddress(b"glShojiHardware\0".as_ptr());
     if !set_hw.is_null() && mode != DEFAULT_MODE {
         core::mem::transmute::<*const c_void, unsafe extern "C" fn(u32)>(set_hw)(mode);
     }
@@ -300,7 +300,7 @@ unsafe fn tri_frame(screen: Hdc, hdc: Hdc, mode: u32) -> ([u32; 32], [u32; 32], 
     let mut d = [0u32; 32];
     ExtEscape(screen, ESC_STATS, 0, null(), 128, d.as_mut_ptr() as *mut u8);
     let mut i = [0u32; 32];
-    let g = wglGetProcAddress(b"glGetOrigamiStats\0".as_ptr());
+    let g = wglGetProcAddress(b"glGetShojiStats\0".as_ptr());
     if !g.is_null() {
         core::mem::transmute::<*const c_void, unsafe extern "C" fn(*mut u32)>(g)(i.as_mut_ptr());
     }
@@ -327,7 +327,7 @@ unsafe fn tri_main(screen: Hdc, cx: i32, cy: i32) -> ! {
     let (da, ia, ha) = tri_frame(screen, a.1, 1);
     wglMakeCurrent(b.1, b.2);
     let (db, ib, hb) = tri_frame(screen, b.1, 2);
-    // a third window that never calls glOrigamiHardware: it gets the ICD's default
+    // a third window that never calls glShojiHardware: it gets the ICD's default
     wglMakeCurrent(c.1, c.2);
     let (dc, ic, _) = tri_frame(screen, c.1, DEFAULT_MODE);
     let err = glGetError();
@@ -470,7 +470,7 @@ pub unsafe extern "C" fn start() -> ! {
 
     // the same scene on one window as the CPU path (the whole frame pushed, the ICD's fallback) and as spans the display driver's
     // REX3 draws, each with its register stores since the reset counted; then once more each, for timing the pair twice
-    let set_hw = wglGetProcAddress(b"glOrigamiHardware\0".as_ptr());
+    let set_hw = wglGetProcAddress(b"glShojiHardware\0".as_ptr());
     let mut freq = 0i64;
     QueryPerformanceFrequency(&mut freq);
     let mut frame = [(0u32, 0u32, 0u32); 4];
@@ -494,7 +494,7 @@ pub unsafe extern "C" fn start() -> ! {
         if pass == 1 {
             // the counters of the first two passes, as the check has always bounded them
             counters.1 = s;
-            let g = wglGetProcAddress(b"glGetOrigamiStats\0".as_ptr());
+            let g = wglGetProcAddress(b"glGetShojiStats\0".as_ptr());
             if !g.is_null() {
                 core::mem::transmute::<*const c_void, unsafe extern "C" fn(*mut u32)>(g)(counters.0.as_mut_ptr());
             }

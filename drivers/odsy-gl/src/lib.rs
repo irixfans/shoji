@@ -2,7 +2,7 @@
 //! and the `Drv*` exports); this file names the head, gives the DLL an allocator and the few C library functions the compiler
 //! calls. The CPU rasterises; the pixels it writes go to `odsy.dll` through `ExtEscape` as a span stream, which `odsy.dll` draws
 //! as quad fills and pixel pushes. Untextured, unblended, depth-off triangles go to the board's own raster only after
-//! `glOrigamiHardware(2)` and only when `odsy.dll` finds the microcode loaded (see `odsy::gdi`).
+//! `glShojiHardware(2)` and only when `odsy.dll` finds the microcode loaded (see `odsy::gdi`).
 #![no_std]
 #![no_builtins]
 
@@ -14,7 +14,7 @@ use gl_core::icd::{HeadInfo, ProcessHeap};
 static HEAP: ProcessHeap = ProcessHeap;
 
 #[no_mangle]
-pub static GL_HEAD: HeadInfo = HeadInfo { vendor: "Origami", renderer: "Origami VPro spans (odsygl)", driver_version: 1, engine_frames: false };
+pub static GL_HEAD: HeadInfo = HeadInfo { vendor: "SGI", renderer: "VPRO/B/128", driver_version: 1, engine_frames: false };
 
 // What rustc's final link would add for `alloc`: the build stops at objects, so the two symbols are defined here under
 // the names the pinned nightly mangles them to (a toolchain bump shows as two undefined externals at link time).

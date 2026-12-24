@@ -3,7 +3,7 @@
 ; applet reads the section names OpenGLDrivers and Files-DisplayOpenGLDrivers by themselves, so the install section names both.
 [Version]
 Signature="$CHICAGO$"
-Provider=%SGI%
+Provider=%Provider%
 ClassGUID={4D36E968-E325-11CE-BFC1-08002BE10318}
 Class=Display
 
@@ -74,6 +74,7 @@ REG_SZ       = 0x00000000
 REG_MULTI_SZ = 0x00010000
 REG_DWORD    = 0x00010001
 
+Provider     = "shoji"
 SGI          = "Silicon Graphics"
 DiskId       = "SGI O2 CRIME (GBE) display driver disk"
 CRIME_DESC = "SGI O2 CRIME (GBE)"
