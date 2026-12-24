@@ -23,7 +23,7 @@ it), **inferred**, **approximation** (a stated model choice) and **unknown**. Ch
 - "MC" is the MC chip specification, revision 1.15, as the chips MC page cites it.
 - "Windy" is the Windy design and [its notebook](../notebooks/windy.md); "iris" is the emulator at `750ae7379`; "QEMU" is
   the `sgi-origami` branch at `ef0dfe233d2`, except where a row says "indigo-r4000", which is the machine on the qemu branch
-  `sgi-origami-indigo` at `e18679d63d1`, a draft pull request (2448) on hold, cut from the graphics-engines branch `d163954bee2`.
+  `sgi-origami-indigo` at `e18679d63d1`, an unmerged draft, cut from the graphics-engines branch `d163954bee2`.
   The facts about that machine are what its author reported. Nothing here ran it.
 
 Nothing was built or run for this design. No Indigo is in the project's hands, so every hardware statement rests on

@@ -55,6 +55,10 @@ RAM images and gdb traces of `octane2-mp-desktop` boots with `-accel tcg,thread=
 
 So the single-threaded stop is a QEMU scheduling artefact exposing a start-up ordering that win32k leaves open; neither the HAL, a driver nor the harness is at fault, and QEMU's round-robin scheduler is working as designed. For a single-threaded run, `-accel tcg,thread=single,rr-kick-period-ns=1000000` removed it in 16 of 16 boots with 1 ms or shorter. The launcher and checks stay on multi-threaded TCG. The Origin 300 note above does not change: nothing here finds a lost interrupt, and nothing here explains D-0040.
 
+## Update 2026-12-23: the Origin 300 image again
+
+The same image was read for the interrupt state. Both processors' request summaries are empty, and processor 1 was frozen at IRQL 1 with the priority 19 thread still in Standby. A dispatch interrupt that had arrived would have been taken at once at that IRQL. So either the kernel did not request one, or it had not reached processor 1 when the freeze request did and both were read together. The second would be a host scheduling delay or a lost interrupt line; the image cannot separate them. Reading the IP35 HAL and QEMU's Bedrock model found no way to lose one: the request is written before the line is raised, and the line is cleared before the request is read. **Unverified**: no traced hit exists. No HAL change.
+
 ## Links
 
 - [origint notebook 2026-11-25](../notebooks/origint.md)

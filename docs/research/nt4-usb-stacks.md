@@ -52,7 +52,7 @@ keyboard and pointer port devices for kbdclass/mouclass").
 1. Our reverse-engineering repositories: `chips` `devices/lucent_ohci` (registers, identity, reset
    values, graded; commit `08c8955d`). It holds nothing on the IO-8's interrupt wiring or DMA swap
    bits; the open requests are in the [design](../designs/nt4-usb.md#9-what-reverse-engineering-answered-and-what-is-still-open).
-2. Specifications, all public: OpenHCI 1.0a (Library, `launcher-docs`
+2. Specifications, all public: OpenHCI 1.0a (document library
    `library/cache/io-chip/openhci-usb-host-controller-spec-1.0a.pdf`); the Lucent USS-312
    two-port OHCI advance data sheet, rev. 5 (`.../lucent-uss312-two-port-ohci-advance-data-sheet-rev5.pdf`);
    Universal Serial Bus Specification 2.0 for descriptors, standard requests and the hub class;

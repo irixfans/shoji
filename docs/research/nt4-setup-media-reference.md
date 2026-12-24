@@ -8,7 +8,7 @@ Ratings: **O** observed in a file we hold, **D** stated in a Microsoft or vendor
 **I** inferred from strings, import lists or structure, **U** not tested or unknown. Nothing here
 ran on hardware, and no source for the NT kernel or Setup was opened.
 
-Library ids are paths under `launcher-docs:library/cache/` unless a root is given. The retail
+Document paths name files in the project's document library unless a root is given. The retail
 files are from the NT 4.0 Workstation CD `NTWKS40A` (build 1381), the MIPS tree unless named.
 
 ## 1. The files on the CD
@@ -96,7 +96,7 @@ build step, and for us it is a file we hold the bytes of and may edit.
 ## 4. OEM disks: `txtsetup.oem`
 
 A third party that Microsoft had not merged supplied a disk with `txtsetup.oem`. The DDK documents
-the format in `DDK/SRC/SETUP/TXTSETUP.OEM` (Library root `launcher-docs`, path
+the format in `DDK/SRC/SETUP/TXTSETUP.OEM` (document library, path
 `reference/msdn/nt4-ddk-workstation-aug1996.iso/DDK/SRC/SETUP/TXTSETUP.OEM`) (D):
 
 - `[Disks]` names each disk and its tag file; `[Defaults]` the default entry per component.
@@ -155,7 +155,7 @@ HKR,, VgaCompatible,           %REG_DWORD%,    0
 
 The DDK ships `VIDEOINF.EXE` (per architecture, `DDK/SRC/SETUP/INF/VIDEO/<arch>/`), which asks
 for the manufacturer and driver names and writes exactly this skeleton, including
-`[%s.OpenGLSoftwareSettings]` (D, O on its strings; Library root `launcher-docs`, path
+`[%s.OpenGLSoftwareSettings]` (D, O on its strings; document library, path
 `reference/msdn/nt4-ddk-workstation-aug1996.iso/DDK/SRC/SETUP/INF/VIDEO/I386/VIDEOINF.EXE`).
 So an OEM display INF with these sections is what the DDK told a vendor to write.
 
@@ -275,7 +275,7 @@ mode. It also kept the upgrade-style `[KeysToAdd]` list, which was neither neces
 by itself. That the CD, installed by its owner, produced a working workstation is SGI's own claim in its manual (D);
 we have not installed from it (U).
 
-Library ids for these files (root `launcher-docs`): `drivers/visws/oemcd/I386_TXTSETUP.SIF`,
+These files are in the document library as: `drivers/visws/oemcd/I386_TXTSETUP.SIF`,
 `I386_LAYOUT.INF`, `I386_DOSNET.INF`, `I386_SETUPREG.HIV`, `I386_SYSTEM`, `I386_display.inf`,
 `I386_syssetup.inf`, `I386_halborg.dll`, `I386_halbrgup.dll`, `I386_sgcodd.dll`, `I386_sgcomp.sys`,
 `I386_sgiusb00.sys`, `I386_ql1080.sys`, `I386_ql1240.sys`, and `firmware/visws/oemcd/I386_arcldr.exe`,

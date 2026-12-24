@@ -166,8 +166,8 @@ Facts carry the ratings of the top of this page. Everything here is behind the s
 
 ## Sources
 
-- The IP35 NVRAM check: `docs/research/boot-ux/ip35-nvram.md` in the Launcher checkout, three boots of QEMU `origin300` with SGI's PROM 6.210, stores diffed after each. The 2026-12-04 runs of section 10: the [ip35](../notebooks/ip35.md) and [origint](../notebooks/origint.md) notebooks.
-- The Alpha and Visual Workstation precedents: `docs/research/boot-ux/other-platforms.md` in the Launcher checkout (Compaq EK-DS10S-CR.B01 and the ES40 user interface guide for `os_type`, `alphabios` and Halt).
+- The IP35 NVRAM check: `docs/research/boot-ux/ip35-nvram.md` in the run-tool checkout, three boots of QEMU `origin300` with SGI's PROM 6.210, stores diffed after each. The 2026-12-04 runs of section 10: the [ip35](../notebooks/ip35.md) and [origint](../notebooks/origint.md) notebooks.
+- The Alpha and Visual Workstation precedents: `docs/research/boot-ux/other-platforms.md` in the run-tool checkout (Compaq EK-DS10S-CR.B01 and the ES40 user interface guide for `os_type`, `alphabios` and Halt).
 - prom(1M) and nvram(1M), IRIX 6.5.30.
 - [spec-fw-env](../research/specs/spec-fw-env.md) and [spec-fw-env-commands](../research/specs/spec-fw-env-commands.md) for the O2's store.
 - `crates/arcfw/src/env.rs` (the IP27 table, revision 4), `ip27/hal/src/bootvars.rs`, `ip35/hal/src/rtc.rs`, the [ip35 notebook](../notebooks/ip35.md) for `origin300-return`.

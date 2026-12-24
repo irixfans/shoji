@@ -287,7 +287,7 @@ threshold. Every command carries its wire length for the bug-check pad (section 
 ### 4.7 RAD4 (PCI stand-in), seventh
 
 PsiTech's RAD4 (Origin 200) and RAD4-KM (Origin 2000): the pairing is established (PsiTech owner's guide, release 1.3). The drawing
-engine is not identified (Launcher's graphics inventory leaves the GPU, memory and DAC unresolved; `crates/rad4` drives only the PLX 9060
+engine is not identified (the run tool's graphics inventory leaves the GPU, memory and DAC unresolved; `crates/rad4` drives only the PLX 9060
 and IBM RGB561), so its row stays unknown. Today `rad4.sys` runs under `framebuf.dll`, drawing straight into BAR2 with 13 modes at 32
 bits (observed, [origint 5.5](origint-nt-platform.md#55-display)). **No DLL, no ICD** ([D-0033](../decisions/D-0033-own-display-dll-per-head.md)):
 the CPU addresses the pixels, so `framebuf.dll` already draws without a shadow, and with no identified engine our DLL could only add a

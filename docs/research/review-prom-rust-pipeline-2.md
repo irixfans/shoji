@@ -1,6 +1,6 @@
 # Renewed review: PROM-to-Rust pipeline design (rewrite)
 
-Reviewed: `docs/designs/prom-rust-pipeline.md` at Launcher `63ad99b2215` (the Launcher branch that first held these documents; the
+Reviewed: `docs/designs/prom-rust-pipeline.md` as first drafted (the
 branch has since moved on with three commits that do not touch this page). Reviewer: Sonnet, the level of the
 first review. I did not read the other renewed review in this directory.
 
@@ -38,7 +38,7 @@ Not fully fixed:
 - **Indep. B2 (milestone concrete).** Scope and layout are pinned, but see S1 to S8: the ten tests contain two that
   cannot run on the stated CPU today, two that rely on data the capture does not produce, one ill-defined
   test, and one wrong packer fact.
-- **Indep. S1 (tools reuse).** The Launcher cross-check names a tool that does not do what is claimed (S9).
+- **Indep. S1 (tools reuse).** The run tool's cross-check names a tool that does not do what is claimed (S9).
 - **Indep. S6 (fixed entry points).** The reason-code entry at `0xbfc00100`, which the five stubs call, was in the
   first review and is not in the pinned list (S4).
 - **Indep. S7 (iris and independence).** The appendix says "independence stated"; the body never says that iris's O2
@@ -74,7 +74,7 @@ Mostly concrete; not passable as written. What I checked, test by test:
 |---|---|
 | 1 hello | Passable. Spike builds exist; iris takes `--prom FILE` raw; QEMU `o2` takes the raw 512 KiB image. QEMU side runs on the R10000 offering only (R5000 refused at `ef0dfe233d2`, `docs/system/mips/sgi/ip32.rst`). |
 | 2 packer round trip | Fails as specified (S6). |
-| 3 stable reference, R5000 | Cannot run: QEMU's `o2` refuses `R5000` today; the plan puts it on an in-flight branch (QEMU an earlier change, Launcher an earlier change). |
+| 3 stable reference, R5000 | Cannot run: QEMU's `o2` refuses `R5000` today; the plan puts it on an in-flight branch (QEMU commit `f55a3cfcce1`, a run-tool change). |
 | 4 mixed image | Needs a correction (S7) and executed-address data (S2). |
 | 5 cold boot matches, R5000 | Same dependency as 3, plus S2, S3, S12, S13. |
 | 6 R10000 path | Passable once the comparer and plugin exist; it is the only whole-run test that can run today, and it is listed after the R5000 tests (S1). |
@@ -231,7 +231,7 @@ Evidence (observed): `<run-tool> disasm registers --object ip32prom.o2-seed.bin 
 base-register-relative offsets (1,348 at or above its `0x1000` floor; with `--floor 0` the rows are offsets
 `0x000000`.. with hundreds of sites each). The PROM's device accesses are `lui` constants with a small offset
 (`0x14000008`), so they sit below the floor and carry no physical address. The tool is built for drivers whose
-base comes from a window register. `tools/object-indirect-targets` is an Launcher `uv run` script (needs angr
+base comes from a window register. `tools/object-indirect-targets` is a run-tool `uv run` script (needs angr
 and claripy; on this host it stops with a missing `claripy`) and states it never crosses a call in a raw PROM
 payload, so it will leave sites unresolved. "No site it leaves unresolved" is therefore unmeetable and its
 direction is ambiguous.
@@ -289,7 +289,7 @@ and give the flags above. Denylist additions from this output: `var_`, `saved_re
 - **N1.** Stale pointers: sgi-retools `main` is now `022bbbc` (the asset step landed); "Read against" and
   Stage 1 still put `promkit assets` on a branch.
 - **N2.** Paths: `mips_shim.py` is `tools/mips_shim.py`, `run_routine.py` is `tools/chips/run_routine.py`; the
-  page writes "`tools/chips/run_routine.py` and `mips_shim.py`". `tools/object-indirect-targets` is in Launcher,
+  page writes "`tools/chips/run_routine.py` and `mips_shim.py`". `tools/object-indirect-targets` is in the run tool,
   not sgi-retools. `--sgi-prom` is a proposed option (promkit design line 276).
 - **N3.** Stack bound from compiler stack sizes and the canary both answer one question; keep the canary and
   define its window as reset to the `post1` call (all later code shares the 4 KiB).
@@ -329,6 +329,6 @@ state, then keep the existing whole-run trace as the end-to-end check.
 - Contract figures: load-map chunk lengths (`0x48e70`, `0xb290`, `0xbee0`), segment table, PRId paths, the
   `XFER` word and battery-RAM bytes agree with chips `prom-software.md`; `0x28` joins `0x23` as stated.
 - The spike's figures quoted in the design (1,390,757, 838,419, 198,553, 123 of 123.5 million reads, 18 GB) match
-  its note; the patch applies to current Launcher and is 251 added lines.
+  its note; the patch applies to the current run tool and is 251 added lines.
 - promkit: 17 goldens, ten segment sums plus the load-map check on the 4.18 golden, `validate` exists, the
   schema's key rule matches the design's join.

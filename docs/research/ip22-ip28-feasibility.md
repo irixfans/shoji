@@ -356,7 +356,7 @@ semantics, so it is the first step and costs the least.
   whether these three are inside the Library's cleared set was not confirmed.
 - R4000 User's Manual (`R4000_um2.pdf`) and NEC VR5000 User's Manual, iris
   `docs/datasheets/cpu/`; ARC Specification 1.2, Library
-  `launcher-docs:library/cache/arc/arc-specification-1.2.pdf`.
+  `arc/arc-specification-1.2.pdf` in the document library.
 - Linux: `arch/mips/sgi-ip22/` (`ip22-mc.c`, `ip22-hpc.c`, `ip22-time.c`,
   `ip22-setup.c`, `ip22-eisa.c`, `ip28-berr.c`, `Platform`), `asm/sgi/{mc,hpc3,ioc,pi1,ip22}.h`,
   `arch/mips/mm/dma-noncoherent.c`, `drivers/video/console/newport_con.c`.

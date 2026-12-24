@@ -96,13 +96,13 @@ Works, with one caveat on what was proved.
 
 `ip32/rust-hello/Containerfile`, tagged `localhost/shoji-rust-fw`. It pins the
 nightly `nightly-2026-10-27` (rustc 1.101.0-nightly, `16d1ffac1`, 2026-10-26)
-and rustup 1.29.2 with the same checksum as Launcher's Iris image
+and rustup 1.29.2 with the same checksum as the run tool's Iris image
 (`tools/build-env/Containerfile.iris`), on the same forge `debian:bookworm-slim`
 base, and adds the `rust-src` and `llvm-tools` components.
 
 What I looked at before writing it, and why a new file:
 
-- Launcher's `localhost/origami-iris-build` image has that exact compiler but
+- the run tool's iris build image has that exact compiler but
   minimal-profile components only (cargo, clippy, rustfmt, `rust-std` for x86-64
   Linux). **observed** with `rustup component list --installed`. No `rust-src`
   (needed to build `core` for a target with no prebuilt standard library) and
@@ -132,7 +132,7 @@ Build the firmware (builds the image if needed, runs cargo in it, writes
 `flash.elf` and `flash.bin` to OUT):
 
 ```
-CONTAINER_ENGINE=<origami>/tools/container-engine \
+CONTAINER_ENGINE=<run-tool checkout>/tools/container-engine \
   ip32/rust-hello/build.sh OUT
 ```
 
@@ -262,7 +262,7 @@ are hardware set-up (item 3) and the unproven bits (4, 5, 6, 8).
   UART register layout (`0xbf390000`, registers 256 bytes apart, status at
   `+0x500`, bit 5 means transmitter empty); `tools/container-engine`; the
   worktree, build and scratch tools.
-- Looked at and not needed: Launcher's `tools/promgen-unpack` and
+- Looked at and not needed: the run tool's `tools/promgen-unpack` and
   `tools/prom-banner`, and `iris-prom` in the Iris repository. They unpack and
   inspect SGI's PROM container format; our image is a raw binary at the flash
   base with no container, so there was nothing to pack or decode. I only listed

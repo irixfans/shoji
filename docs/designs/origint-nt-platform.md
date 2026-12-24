@@ -342,7 +342,7 @@ so for a BAR at PCI address P below 1 GiB and 16 MiB aligned the slice is `2 + (
 `0x20000000 * (n + 1) + (P & 0x1fffffff)` from the I/O base. The odd page of the wired pair ([4.3(b)](#4-3-reaching-devices))
 maps that 16 MiB and `HalTranslateBusAddress` returns a pointer into it, again with address space 1. The layout is **software
 expectation** (Linux `asm/sn/io.h`, QEMU `hub.rst`), the Bridge's large range **inferred** (`bridge.rst`); QEMU's qtests reach
-RAD4's BAR2 through such an entry (pull request an earlier change, landed on `sgi-origami` as `017bd61a8a8`). **Built and observed** (`bridge::pci::plan_big`, `hub::big`): at
+RAD4's BAR2 through such an entry (commit `017bd61a8a8`, landed on `sgi-origami` as `017bd61a8a8`). **Built and observed** (`bridge::pci::plan_big`, `hub::big`): at
 phase 1 the first processor finds a present card with a 2 to 16 MiB memory BAR, writes it at PCI `0x30000000`, aims window 1 at slice 3
 of the Bridge and every processor maps the window with the odd page of its wired pair. `HalTranslateBusAddress` returns a pointer into
 that page for any address in the BAR, `HalAssignSlotResources` keeps the BAR where it is, and `rad4.sys` draws NT's desktop through it
@@ -502,7 +502,7 @@ The stock IP27 PROM runs to its menu in the model and has done the hard part (me
 
 The little-endian stage (the layer; devarc for bring-up) must provide, on this machine: the polled IOC3 console, a polled **ISP1040 driver**, an MBR parser, **FAT and ISO 9660 readers**, the 32-bit SPB and ARC vector, configuration tree and memory descriptors, environment from the handover block and boot-variable file, `Execute`/`Load` of the NT loaders, and the CPU B park loop. The stock PROM is unreachable once it runs.
 
-On hardware, the Launcher `docs/datasheets/origin2000-cpu-reset-mode.md` shows the R10000 mode word `0x1211a785` in node flash at `0x64`,
+On hardware, the unpublished `origin2000-cpu-reset-mode` datasheet note shows the R10000 mode word `0x1211a785` in node flash at `0x64`,
 loaded from the system data bus at power-on and preserved by a soft reset, so the hardware route is a flash word with the
 endian bit clear plus little-endian code in the same flash; the Hub is **inferred** to drive it. The long-term firmware is
 the rebuilt PROM of the [PROM pipeline](prom-rust-pipeline.md), which removes the handover.
@@ -561,7 +561,7 @@ register lane, configuration lane, Hub swap, the clock level, and, a read throug
 
 Read: the [plan](../plan.md), the research notes (`ip27-feasibility`, the Origin 200 spike,
 `nt4-mips-requirements`, `halr98b-reading`, `arcs-vs-nt-arc`, the review), [windo2](windo2-nt-platform.md), the [PROM
-pipeline](prom-rust-pipeline.md); the Bridge ASIC specification rev 4.0 (OCR); the Launcher datasheets for the Bridge, BaseIO,
+pipeline](prom-rust-pipeline.md); the Bridge ASIC specification rev 4.0 (OCR); the unpublished datasheet notes for the Bridge, BaseIO,
 IOC3, Crossbow and Origin 2000 reset mode; chips `738d9874`; QEMU `hub.rst`, `baseio.rst` and the Hub and Bridge models at
 `31bd5b20a13`; shipped NT 4.0 MIPS binaries and `TXTSETUP.SIF`. No IRIX source, leaked Windows source or restricted software
 store was read. Not verified: the Bridge configuration function stride, address-space handling in `ndis.sys` and `serial.sys` at run time, and whatever in 5.3 and 6.2 rests on running guests.

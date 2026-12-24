@@ -429,7 +429,7 @@ window start added, exactly as 4.5.4 has it for a RAW window. If it does not, it
 
 **The HAL** uses the same lookup in `IoReadPartitionTable` (4.5.5): sector 0 holds both the directory and the partition table, so the HAL needs no more reads than for a RAW window.
 
-**Measurements that promote the file route.** Each runs the shipped IRIX binaries on a disk image from Launcher's IRIX image builder, for behaviour only. None has been run.
+**Measurements that promote the file route.** Each runs the shipped IRIX binaries on a disk image from the run tool's IRIX image builder, for behaviour only. None has been run.
 
 | Check | Run | Passes if |
 |---|---|---|
@@ -527,7 +527,7 @@ showing the SGI system identifier (`tools/bootcheck` already has that proof stag
 
 Only the O2 has a PROM that can host one: its dual-order image boots both ways ([notebook](../notebooks/windo2.md)). The others follow their PROM rebuild: IP27 after slice 6 and its little-endian build, the Indy after the IP24 rebuild, IP35 after its first slice, Octane never (no firmware path).
 
-`o2-prom-dualboot` is written and covers the PROM's side of the O2, from images seeded with `os_type`, with the harness setting the module's byte order (an approximation the verdict prints). `os_type=nt` on a little-endian R5000 module boots the NT desktop and proof screens with no notice. `os_type=irix` on a big-endian module reaches the big-endian half's menu and command monitor with no notice, `printenv` reads `irix` and `setenv` refuses other text. `os_type=nt` on a big-endian module, and `os_type=irix` on a little-endian one with `AutoLoad=Yes`, each print the notice that names what to set on the module (the second before "Starting up the system"). No IRIX kernel boots in these runs (`o2-prom-irix` boots one from the published disk), and the switch from `os_type` and the reset it implies are not done. The steps below are the fuller check that is not written (two disks, an SGI-labelled disk with IRIX from Launcher's IRIX image builder, which this repository does not
+`o2-prom-dualboot` is written and covers the PROM's side of the O2, from images seeded with `os_type`, with the harness setting the module's byte order (an approximation the verdict prints). `os_type=nt` on a little-endian R5000 module boots the NT desktop and proof screens with no notice. `os_type=irix` on a big-endian module reaches the big-endian half's menu and command monitor with no notice, `printenv` reads `irix` and `setenv` refuses other text. `os_type=nt` on a big-endian module, and `os_type=irix` on a little-endian one with `AutoLoad=Yes`, each print the notice that names what to set on the module (the second before "Starting up the system"). No IRIX kernel boots in these runs (`o2-prom-irix` boots one from the published disk), and the switch from `os_type` and the reset it implies are not done. The steps below are the fuller check that is not written (two disks, an SGI-labelled disk with IRIX from the run tool's IRIX image builder, which this repository does not
 duplicate, and the NT disk that `o2-prom-setup` made, and optionally the CD):
 
 1. Cold start with the module big-endian: the PROM menu, Start System, IRIX reaches its login banner on the serial console.

@@ -1,6 +1,6 @@
 # Independent review: windo2 NT platform design
 
-Reviewed: `docs/designs/windo2-nt-platform.md` at Launcher `d2ab338ffc7` (the Launcher branch that first held these documents), 940 lines. Reviewer did not write it. Model: Sonnet (broad design
+Reviewed: `docs/designs/windo2-nt-platform.md` as first drafted, 940 lines. Reviewer did not write it. Model: Sonnet (broad design
 review). Nothing was built or booted. No QEMU run was made.
 
 Severity: **blocker** stops a milestone as written; **should-fix** is a wrong or missing fact
@@ -36,7 +36,7 @@ binary removes one whole driver. The document is about 300 lines longer than it 
   `halfxs.dll` `INIT` section disassembled with the container's binutils (`mips:4000`).
 - chips `815f5956`: `devices/crime/README.md` (reset lines) and `devices/mace/README.md`
   (PCI error, config cycle, RTC sections) via `git show` on the bare mirror.
-- Launcher datasheets `o2-mace-base.md`, `o2-gbe-dma-addressing.md`.
+- unpublished datasheet notes `o2-mace-base.md`, `o2-gbe-dma-addressing.md`.
 - Confirmed correct: interrupt map (CRIME bits and Table 5-5 line grouping, MACE ISA bits 8, 9,
   11, 13 to 15, 20, 26), MACE address map and KSEG1 addresses, CRIME register offsets
   (`0x10`, `0x18`, `0x28`, `0x38`, `0x40`), cold-reset bit 11, PS/2 register block, the 69
@@ -119,7 +119,7 @@ Evidence: MACE spec 9.3.1 and the address-mapping figure (printed pp. 159 to 160
 `0x00000000` to `0x7fffffff` is host RAM (two views); device memory lives at `0x80000000` and
 above. The low CPU alias `0x1a000000` is PCI `0x80000000`: CPU = PCI - `0x80000000` +
 `0x1a000000`. The high window is `0x2_0000_0000 + PCI`, so the design's high formula is right.
-Launcher `docs/datasheets/o2-mace-base.md` lines 241 to 248 and 329 to 336 say the same, and warn
+the unpublished `o2-mace-base` datasheet note lines 241 to 248 and 329 to 336 say the same, and warn
 that the low alias span is CRIME-revision-sensitive (16 MiB on Petty Crime).
 
 I/O is right (`0x18000000 + addr` below 32 MiB). Not milestone-blocking, because `aic78xx` only
@@ -132,7 +132,7 @@ prefer the high window so the revision-sensitive span does not matter.
 
 Design: entries are `0x4000 + (offset >> 16)` because "GBE reads RAM through the full alias".
 
-Evidence: Launcher `o2-gbe-dma-addressing.md`: CRIME 1.5 gives GBE the `0x40000000` view only,
+Evidence: the unpublished `o2-gbe-dma-addressing` note: CRIME 1.5 gives GBE the `0x40000000` view only,
 but public Linux (`gbefb.c`) and NetBSD (`crmfb.c`) program low values without the prefix,
 and which CRIME revision is fitted is unknown. The same note defines a separate `legacy-software`
 profile for it.
@@ -155,7 +155,7 @@ Fix: key the offset on the CRIME ID revision (the design already reads it in pha
 ### S5. An IRIX-internal identifier is in the document (3.10)
 
 `crm_hardreset` appears in the restart table. CLAUDE.md hard rule: a lone internal identifier is
-source, even from inference of a public sibling. It appears nowhere else in Launcher (`git grep`).
+source, even from inference of a public sibling. It appears nowhere else in the run tool (`git grep`).
 Also line 487 leans on "that IRIX uses" for the calendar power-off.
 
 Fix: cite the CRIME spec bit 11 and Linux `ip32-reset.c` (public, already cited in

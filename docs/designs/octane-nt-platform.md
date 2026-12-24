@@ -1,6 +1,6 @@
 # The Octane port: NT 4.0 for MIPS on the SGI Octane and Octane2 (IP30)
 
-Status: the owner approved the alias (replan ruling 15; QEMU an earlier change is merged), and the port is started: see the [octane notebook](../notebooks/octane.md)
+Status: the owner approved the alias (replan ruling 15; QEMU commit `e5dd758b28e` is merged), and the port is started: see the [octane notebook](../notebooks/octane.md)
 for what runs and where it differs from this design. The text below is the design as written, unreviewed.
 Firmware route (owner direction 2026-11-26; [authentic-firmware, section 1.2](authentic-firmware.md#12-the-near-term-rung-chain-loading-from-the-stock-prom)):
 the target is the O2's shape, a little-endian module variant and a little-endian rebuild of the IP30 PROM with the ARC layer inside
@@ -13,7 +13,7 @@ Octane2 states it), **observed** (a shipped binary, capture, model source or run
 driver or shipped code assumes it), **inferred**, **approximation** and **unknown**. Choices carry no rating. Sources are
 the [Octane feasibility note](../research/octane-feasibility.md), the [memory escape note](../research/octane-memory-escape.md),
 the [NT requirements note](../research/nt4-mips-requirements.md), the [OrigiNT design](origint-nt-platform.md) and its
-notebook, Launcher's IP30 datasheets and research notes, the QEMU `sgi-origami` branch at `bee53b3eb8f`, and iris's IP30
+notebook, the run tool's IP30 datasheets and research notes, the QEMU `sgi-origami` branch at `bee53b3eb8f`, and iris's IP30
 model notes. Section 10 lists them with revisions.
 
 ## 1. Summary
@@ -47,9 +47,9 @@ model notes. Section 10 lists them with revisions.
 | Fact | Basis | Rating |
 |---|---|---|
 | RAM starts at physical `0x20000000` | OpenBSD `ip30.h`, Linux `mach-ip30/spaces.h` | software expectation |
-| HEART bank descriptors hold a 9-bit base in 32 MiB units, added to `0x20000000`. The 6.5.30 PROM probes with base `0x40` at physical `0xa0000000` and never writes a base that lands below `0x20000000` | PROM disassembly, Launcher `ip30-prom-memory-binary-20260927` | observed |
+| HEART bank descriptors hold a 9-bit base in 32 MiB units, added to `0x20000000`. The 6.5.30 PROM probes with base `0x40` at physical `0xa0000000` and never writes a base that lands below `0x20000000` | PROM disassembly, unpublished note `ip30-prom-memory-binary-20260927` | observed |
 | Below 512 MiB only a 16 KiB window at 0 is RAM: on the owner's Octane2 (HEART revision F, 256 MiB) a store at `0x3000` reads back, `0x3ffc` reads, `0x4000` and `0x20003000` take data bus errors | owner's PROM monitor capture, 2026-10-27 | established for that board |
-| SGI's 6.5.7 software names the window's size as `0x4000`, says HEART revision B onward provides it, treats `0x0` to `0x1fff` as allocatable and reserves `0x2000` to `0x3fff`, and its diagnostic expects the first 16 KiB above `0x20000000` to fault on revision B and later | Launcher `ip30-low-memory-source-facts.md` (cleared to read) | software expectation |
+| SGI's 6.5.7 software names the window's size as `0x4000`, says HEART revision B onward provides it, treats `0x0` to `0x1fff` as allocatable and reserves `0x2000` to `0x3fff`, and its diagnostic expects the first 16 KiB above `0x20000000` to fault on revision B and later | the unpublished `ip30-low-memory-source-facts` note (cleared to read) | software expectation |
 | No register in any held source sizes or moves the window. The chips census of 41 HEART registers names MEMCFG0 to 3, MEM_ARB, SDRAM_MODE, MEM_REF and MODE as the memory-related ones | chips `devices/heart/registers.md` | observed (absence among registers shipped code touches) |
 | No HEART specification is held; a Library search for one on 2026-11-23 returned only our own datasheets, the OCTANE Technical Report and the IDE reference guide | Library, artifacts mode | observed |
 
@@ -204,6 +204,9 @@ Everything in OrigiNT's HAL section that is not about the Hub carries over: expo
 (both ways always, no secondary instruction cache), the Bridge window allocator and configuration-space code, the IOC3
 console and `SIO_IR` shadow, restart structure, `KdPort*`. This section gives what differs.
 
+Both reset paths (`ip30/prom/src/le.rs` and `devarc/src/ip30.rs`) set Config.K0 to 5, coherent, on both processors: NT takes it
+as the cache field of every PTE it builds, as on the Origins ([gap IP30-30](../status/gaps/ip30.md)).
+
 **Register access.** One crate (placeholder `ip30hw`) with `heart64` (`HeartRegSwap`), and the Bridge and PCI accessors
 moved out of `ip27hw` into a shared crate. Device addresses are KSEG1 pointers; no KX window, no wired entry, no refill
 extension.
@@ -245,7 +248,7 @@ model comes back big-endian, the PROM netboots the stage again, and the harness 
 byte-order properties are machine state and survive. Power down runs IRIX's DS1687 sequence (`crates/ds1687`).
 
 **Calendar clock and boot variables.** The Octane has a DS1687 behind IOC3's byte bus, not the Origin 200's M48T35
-(software expectation; Launcher `ioc3.md`). New code: BCD clock registers and the NVRAM the PROM's environment uses. Until the
+(software expectation; the unpublished `ioc3` note). New code: BCD clock registers and the NVRAM the PROM's environment uses. Until the
 NVRAM layout is read from the chips IP30 pages, every boot variable lives in the small file on the system partition that
 OrigiNT already uses for variables without a PROM field.
 
@@ -333,7 +336,7 @@ Not needed on the Octane, unlike IP27: the KX window, wired entry 4, the refill 
 ## 12. Sources and exposure
 
 Read: shoji `main` at `072fa07` (plan, the three Octane and NT notes above, OrigiNT design and notebook, shared notebook,
-exposure note); Launcher `main` (`ip30-heart.md`, `ip30-machine.md`, `ip30-low-memory-source-facts.md`, the owner's
+exposure note); the run tool (`ip30-heart.md`, `ip30-machine.md`, `ip30-low-memory-source-facts.md`, the owner's
 low-window capture, the PROM memory note); QEMU `sgi-origami` `bee53b3eb8f` (`hw/mips/sgi/octane.c`,
 `include/hw/misc/sgi-heart.h`, `docs/system/mips/sgi/ip27.rst` byte-order properties, `hardware/pci-expansion.rst`); iris
 `clanker/devices/ip30-low-memory-aliases-sdram.md` and `ip30-memory-past-4gb-takes-a-16gb-window.md`; one Library search

@@ -123,11 +123,11 @@ owner's Octane2.
 |---|---|---|---|---|
 | HEART processor interface: mask, ISR, count, compare, mode | `0x0ff00000` | `0xaff00000` | 64-bit registers; counter at `+0x20000`, compare `+0x30000`, masks `+0x10000` | software expectation (Linux `heart.h`, OpenBSD `xheartreg.h`); established that descriptors read at `0xaff00020` on the Octane2 |
 | HEART widget registers (widget 8) | `0x18000000` | `0xb8000000` | identification `0x6c00106d` on the Octane2 | established |
-| Crossbow (widget 0) | `0x10000000` | `0xb0000000` | link status for each port; a widget probe reads each port's identification word at offset 4 | software expectation (OpenBSD `ip30_machdep.c`); Launcher `docs/datasheets/xbow.md` |
+| Crossbow (widget 0) | `0x10000000` | `0xb0000000` | link status for each port; a widget probe reads each port's identification word at offset 4 | software expectation (OpenBSD `ip30_machdep.c`); the unpublished `xbow` datasheet note |
 | Onboard Bridge registers (widget 15) | `0x1f000000` | `0xbf000000` | control, Device(n), interrupt, status; reads of status and Device registers answer on the Octane2 | established (QEMU `bridge.rst` measurements) |
 | ISP1040 controllers (Bridge devices 0 and 1) | `0x1f200000`, `0x1f400000` | `0xbf200000`, `0xbf400000` | 2 MiB device windows; the PROM leaves Device(0) `0x100d1002`, Device(1) `0x100d1004`: PCI memory base `0x00200000`, `0x00400000`, direct-DMA byte swap set, coherent set | established for the Octane2 (QEMU `bridge.rst` "Device registers") |
 | IOC3 (Bridge device 2) | `0x1f600000` | `0xbf600000` | 1 MiB window; Device(2) `0x10011005`, PCI base `0x00500000`; UART A at `+0x20178`, UART B at `+0x20170` (ns16550-compatible), so serial A is `0xbf620178` | window and base established; UART offsets observed (OpenBSD capture, `com0 at ioc0 base 0x00020178`) |
-| IOC3 PS/2 keyboard and mouse, DS1687 clock and NVRAM, Ethernet | same window | | register maps in Launcher `docs/datasheets/ioc3.md`, Launcher `docs/datasheets/ioc3-kbc-core.md`; the clock sits behind IOC3's byte bus | software expectation |
+| IOC3 PS/2 keyboard and mouse, DS1687 clock and NVRAM, Ethernet | same window | | register maps in the unpublished `ioc3` datasheet note, the unpublished `ioc3-kbc-core` datasheet note; the clock sits behind IOC3's byte bus | software expectation |
 | RAD1 audio (device 3) | `0x1f700000` | `0xbf700000` | not needed for boot | established (Device(3) `0x10011006`) |
 | Graphics, widgets 9 to 12 | `0x10000000 + (w << 24)` | `0xb9000000` to `0xbc000000` | V12 at widget 11 on the Octane2 reads through `0xbb000004`; Octane IMPACT boards at 10 to 12 | established for widget 11 on the Octane2 (QEMU `odyssey.rst` "Measurements"); other widgets software expectation |
 | Boot flash | `0x1fc00000` | `0xbfc00000` | Bridge widget 15 offset `0xc00000`, 2 MiB select, 1 MiB part repeating | established (QEMU `ip30.rst` flash wiring) |
@@ -217,9 +217,9 @@ the graphics widgets, which sit between the CPU and the Bridge or beside it.
 | What the PROM does | With `console=g` (default on a fresh NVRAM) it draws its menus on the graphics board; with `console=d` or no board it uses IOC3 serial port 1. The image contains the V12 bring-up code (strings `odsy_reconfigDCD2FPLD`, `odsy: frame buffer/fullscreen accum config ...`). | observed: PROM 4.17 image strings; QEMU `ip30.rst` launch notes |
 | Octane2 VPro (Odyssey, V12 at widget 11) | A 0x410000-byte aperture at widget offset 0, big-endian from the host, with a command FIFO at `+0x110000`, a data FIFO at `+0x400000` and status at `+0x1064`. Text is drawn with OpenGL command words (vertex, color, begin/end quads); there is no linear frame buffer in the aperture. OpenBSD's `odyssey.c` is a working wscons console driver for it, written from Skowronek's reverse engineering, and relies on firmware having brought the board up. | aperture: software expectation (OpenBSD `odysseyreg.h`; QEMU `odyssey.rst` "Register map", where framebuffer base and tiling are *unknown*); driver reliance: software expectation |
 | What the board needs before drawing | IRIX loads a 12288-word microcode image and sets routing and interrupt registers at init (`odsyInitCfifo`); the PROM's copy of the routing writes is recorded. Whether the PROM-initialised state is enough for a foreign driver to draw is not shown by a run of ours. | observed (odsy repository `origin/main` `94819e5d1e75`, `devices/board/interrupts-fifo-reset.md`, `COVERAGE.md` "Reset"); sufficiency unknown |
-| IMPACT (MGRAS, Octane) | Command packets of 64 bits (`0x0018000400000000 | reg << 40 | value`) written to the main port; OpenBSD `impact(4)` draws text with the same framing and no context switch. The PROM paints its console with FILLMODE block fills and glyph rows; modelled from one traced PROM boot, never captured from a board. | software expectation (OpenBSD); inferred (PROM sequence), Launcher `docs/datasheets/mgras-raster-display.md` "IP30 PROM graphical console" |
+| IMPACT (MGRAS, Octane) | Command packets of 64 bits (`0x0018000400000000 | reg << 40 | value`) written to the main port; OpenBSD `impact(4)` draws text with the same framing and no context switch. The PROM paints its console with FILLMODE block fills and glyph rows; modelled from one traced PROM boot, never captured from a board. | software expectation (OpenBSD); inferred (PROM sequence), the unpublished `mgras-raster-display` datasheet note "IP30 PROM graphical console" |
 | What boot text needs | The ARC console path: osloader writes to ConsoleOut; a HAL writes its own text for bug checks. Either goes to the IOC3 UART (ns16550-compatible, simple) or to a glyph renderer through the FIFOs above. Serial is the realistic first target; graphics text is a driver written from the RE repositories and OpenBSD, with an unknown byte-order step for a little-endian host. A graphical NT desktop is out of reach: neither board exposes a linear frame buffer a generic driver can use, and the owner's Octane2 has no PCI cage for another card. | inferred |
-| Our RE repositories | Odyssey: odsy repository `origin/main` `94819e5d1e75` (BUZZ command words, display FIFO at `+0x400000`, cursor and overlay formats, PROM routing writes). MGRAS and IMPACT: the Launcher datasheets named above and `mgras-openbsd-raster.md`. HEART, Bridge, Crossbow and flash facts: chips repository `origin/main` `b1e8192c5f1e`. | observed |
+| Our RE repositories | Odyssey: odsy repository `origin/main` `94819e5d1e75` (BUZZ command words, display FIFO at `+0x400000`, cursor and overlay formats, PROM routing writes). MGRAS and IMPACT: the unpublished datasheet notes named above and `mgras-openbsd-raster.md`. HEART, Bridge, Crossbow and flash facts: chips repository `origin/main` `b1e8192c5f1e`. | observed |
 
 ## 6. Emulator side
 
@@ -351,13 +351,13 @@ rules; none is requested now.
 
 ## Sources
 
-Launcher worktree base `fc14e9c57f66`; documents are under `docs/`.
+run-tool worktree base `fc14e9c57f66`; documents are under `docs/`.
 
 - QEMU `sgi-origami` `31bd5b20a136c5c7ae13ee85a7e6ce6ef7eafd7d`:
   `docs/system/mips/sgi/ip30.rst`, `hardware/heart.rst`, `hardware/bridge.rst`,
   `hardware/odyssey.rst`, `hardware/r10000.rst`; `hw/mips/sgi/octane.c`,
   `hw/mips/Kconfig`, `target/mips/` (runtime byte order).
-- Launcher datasheets: `ip30-heart.md`, `ip30-machine.md`,
+- unpublished datasheet notes: `ip30-heart.md`, `ip30-machine.md`,
   `ip30-octane2-machine.md`, `ip30-r10000.md`, `ip30-r12000.md`, `bridge.md`,
   `xbow.md`, `ioc3.md`, `mgras-raster-display.md`; research note
   `research/ip30-owner-low-window-prom-capture-20261027.md`. Two datasheet

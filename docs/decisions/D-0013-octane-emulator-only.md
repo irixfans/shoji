@@ -10,7 +10,7 @@ Octane RAM starts at `0x20000000` with a 16 KiB window at 0, and NT needs RAM at
 
 ## Decision
 
-Accept the Octane as emulator-only under QEMU's HEART low-memory bank wrap and byte-order restart (QEMU an earlier change, merged). Report it as emulator-only everywhere.
+Accept the Octane as emulator-only under QEMU's HEART low-memory bank wrap and byte-order restart (QEMU commit `e5dd758b28e`, merged). Report it as emulator-only everywhere.
 
 ## Alternatives rejected
 

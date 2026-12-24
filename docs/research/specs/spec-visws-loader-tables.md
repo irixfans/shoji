@@ -10,8 +10,8 @@ Grades: **O** observed in the binary (read in the shipped image, by decompiler a
 assumes; the PROM side is only as good as the chips page), **I** inferred, **U** unknown. Addresses are run-time
 addresses: image base `0x300000` plus the image's own RVA. Every section carries an `Origin:` line.
 
-Public name sources, as in the main file: ARC spec (Advanced RISC Computing Specification 1.2, Launcher docs Library
-held in the Launcher Library); ReactOS `arc.h`, `setupblk.h`, `arcname.c`, `disk.c`, `ketypes.h`
+Public name sources, as in the main file: ARC spec (Advanced RISC Computing Specification 1.2, the project's document library
+held in the project's document library); ReactOS `arc.h`, `setupblk.h`, `arcname.c`, `disk.c`, `ketypes.h`
 (github.com/reactos/reactos, commit `3e6033a613fb`); cobalt repository `software/windows/xp-setup-loader-block.md` at
 commit `93b52736e2cd`; chips repository `software/visws/boot-path.md` (last change to the page: commit `a6508d5ec13c`).
 

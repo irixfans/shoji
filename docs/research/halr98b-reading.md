@@ -14,7 +14,7 @@ leaked Windows source or Windows Research Kernel was opened.
 | Comparison HALs | `halfxs.dll` (Jazz, R4000/R4400) and `halfxspc.dll` (R4600), each with its `.dbg`. |
 | Kernel cross-check | `NTKRNLMP.EXE` (NT 4.0 MIPS multiprocessor kernel) with `ntkrnlmp.dbg`, only for the processor-start handshake, the IPI senders and the cache sweep callers. |
 | Manuals | NEC VR10000/VR12000 User's Manual R3 (`nec10k`), MIPS R10000 User's Manual v2.0 (`r10k`), both in the Library cache under `mips/`. Page numbers are the printed page numbers of those PDFs. |
-| Tools | Ghidra 12.1.3 headless in the project's `origami-ghidra` image, 8 GiB cap. The PE was loaded as `MIPS:LE:64:64-32addr`. The 32-bit MIPS language does not decode `ld`, `sd`, `dmfc0` and the other 64-bit forms the HAL uses, and four functions failed there (`HalpReadLargeRegister`, `HalpWriteLargeRegister`, `HalpCacheErrorRoutine`, `HalpGetNextSupportedRange`). The decompiler output was used only for navigation; every claim below rests on the instruction listing. |
+| Tools | Ghidra 12.1.3 headless in the project's `ghidra` container image, 8 GiB cap. The PE was loaded as `MIPS:LE:64:64-32addr`. The 32-bit MIPS language does not decode `ld`, `sd`, `dmfc0` and the other 64-bit forms the HAL uses, and four functions failed there (`HalpReadLargeRegister`, `HalpWriteLargeRegister`, `HalpCacheErrorRoutine`, `HalpGetNextSupportedRange`). The decompiler output was used only for navigation; every claim below rests on the instruction listing. |
 | Cross-check | The cache sweep routines `0x80020274`-`0x8002058b` were also disassembled with the toolchain image's MIPS objdump (`-mmips:4000`); every `cache` operand and CP0 access matched Ghidra. The rest was not cross-checked with a second disassembler. |
 
 Ratings: **established** means read directly in the binary (or in a manual) and
@@ -470,7 +470,7 @@ The HAL shows no uncached remapping and no bounce buffers.
 - Whether the sweep loops' double visit costs real time on a 4 MiB secondary;
   not measured.
 - Whether Origin (node-local) and Octane (XIO) systems need cache work for DMA
-  differently from this NEC board. Rating: unknown; the Launcher datasheets for
+  differently from this NEC board. Rating: unknown; the unpublished datasheet notes for
   those machines are the place to settle it.
 
 ## 8. Corrections to the earlier requirements note

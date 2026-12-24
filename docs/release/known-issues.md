@@ -23,9 +23,12 @@ are the automated boot checks in `tools/bootcheck/checks` of the source archive.
 - Under heavy host load, a blank-disk install can stall because Setup's window loses focus. On the Origin 300 it stopped at the network page in 8 of 12
   runs with about 20 jobs running at once and in none of 13 at 5 to 8 jobs. The cause is a Setup window left inactive, so the check now clicks the page first; do the same by hand. Text mode can also lose keys: if it stays on
   the licence page, press Page Down again until F8 is offered.
-- Two-processor NT boots on the Origin family stopped with STOP 0x3B in 29 of 32 runs when the emulator ran single-threaded. The cause is not confirmed.
-  The checks use the multi-threaded mode.
-- The Origin 2000 with two RAD4-KM nodes once stopped with STOP 0xA while NT mapped an image. It is a race in NT's own code and is not retried.
+- **STOP 0x0000000A on a machine with two or more processors.** A blue screen, `STOP: 0x0000000A (0x00000000, 0x00000002, 0x00000000, ...)`,
+  about one start in fifteen to twenty-five, usually around the logon screen. It is a timing fault in NT 4.0's own kernel, not in our HAL or drivers,
+  and was seen on the Octane, Octane2, Origin 200, 2000, 300 and 350. Restart the machine. It can also stop Setup; start the install again if it does.
+- **STOP 0x0000003B while a two-processor machine starts.** A blue screen before the logon screen, from a start-up ordering fault in Windows's own
+  graphics code (`win32k.sys`). With a single-threaded emulator it happens on most starts; with the multi-threaded mode, which the checks use and you
+  should use, it is rare: about once in 64 starts of the Origin 200 on a heavily loaded host, and seen once on the Origin 300. Restart the machine.
 - The Tezro's and Onyx 350's four-processor installs fail (`tezro-setup` hangs in GUI mode, `onyx350-setup` stops with STOP 0x3B on the first boot). The
   one-processor installs, which the family CD's checks use, pass.
 - Setup through SGI's PROM and the chain loader has run on the Origin 200 with one processor and on the Origin 300. The other machines install on the bring-up firmware.
@@ -43,7 +46,8 @@ are the automated boot checks in `tools/bootcheck/checks` of the source archive.
   USB driver. Sound plays on a RAD1 and recording is unreliable. The Origin 2000's own PROM does not start yet.
 - **Origin 300 family.** The Fuel's VPro has installed from a blank disk and is the only display (`fuel-vpro-blank-iso-setup`); the Tezro's and Onyx 350's VPro and the Onyx 350's InfiniteReality pipe install from a prepared disk. The other checks use a VGA card, and no drawing, OpenGL or STOP check of a board has a recorded pass in this release.
   Crash dump and profile have checks on some machines and none on others. The audio driver installs on every machine of the family and works only with a DM8 option board.
-- **Every machine.** Setup's network page does not detect the Ethernet adapter on an attended install: the user picks the machine's SGI entry from Select from list. The Origin 300 and Fuel list the IOC3 and the BCM570x; take the IOC3.
+- **Octane.** Sound recording is wrong: `octane-audio` fails its recording without `-icount` while playback and volume pass. The recorded tones come back at the wrong level. A recording ring overrun is the likely cause, inferred and not observed.
+- **O2, Indy, Indigo2 and Octane.** Setup's network page does not detect the Ethernet adapter on an attended install: the user picks the machine's SGI entry from Select from list.
 
 ## Our own PROMs
 

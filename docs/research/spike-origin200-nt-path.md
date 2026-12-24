@@ -8,7 +8,7 @@ Ratings: **observed** means a command in this note produced it; **inferred**
 follows from observations or cited material; **unknown** is open. "The model"
 is QEMU's `origin200` machine (IP29 board, R10000, one node, one CPU).
 
-Revisions: Launcher `eb2fdd01179`; QEMU base `31bd5b20a13` (`origin/sgi-origami`),
+Revisions: the run tool; QEMU base `31bd5b20a13` (`origin/sgi-origami`),
 spike branch `spike/o200-nt-path` at `4293215f4a7`. No pull request.
 
 ## Result
@@ -50,7 +50,7 @@ file changed; `o2.c` and `mace*.c` were not touched.
 Limits: the R12000 path is not supported (`sgi_cpu_apply_r12000` rewrites the
 reset word, inferred from code, not run). Only R10000 (PRId 0x926) was run.
 
-Run (from the Launcher worktree):
+Run (from the run-tool worktree):
 
 ```
 <run-tool> worktree new o200-nt-path

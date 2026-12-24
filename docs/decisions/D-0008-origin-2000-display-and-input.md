@@ -18,7 +18,7 @@ A PCI shoehorn; extending the QEMU Hub model beyond big-window entry 0 (not need
 
 ## Consequences
 
-QEMU's catalogue slots `io2-pci-0` to `io2-pci-2` (QEMU an earlier change, merged) carry the card. NT sees the carrier's Bridge as PCI bus 1. Both Origin 2000 desktop checks run on a RAD4-KM there.
+QEMU's catalogue slots `io2-pci-0` to `io2-pci-2` (QEMU commit `017bd61a8a8`, merged) carry the card. NT sees the carrier's Bridge as PCI bus 1. Both Origin 2000 desktop checks run on a RAD4-KM there.
 
 ## Links
 

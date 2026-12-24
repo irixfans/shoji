@@ -70,7 +70,7 @@ Not opened: `refs/irix-source`, any odsy or cobalt submodule or binary, leaked W
 (the FIFO depth and water marks, the abort register fields, the crash path in `interrupts-fifo-reset.md`) rest in part on the odsy authors'
 reading of IRIX 6.5.7 library and kernel source, and quote that source's identifiers.
 This page restates the facts in its own words and names registers by role (the abort register, the flow-control clear). The only
-identifier it keeps is `odsyLowLevelReset`, a symbol of the shipped binaries, to locate the reset. Launcher's D-0038 lets implementers read the RE
+identifier it keeps is `odsyLowLevelReset`, a symbol of the shipped binaries, to locate the reset. The run tool's decision D-0038 lets implementers read the RE
 repositories, so the exposure is the repositories', not new.
 
 ## 3. What the board offers a driver

@@ -237,7 +237,7 @@ on an HPC3 PBUS channel with a descriptor chain. The HPC3 specification (held, c
 | PBUS configuration word for channel 0: `0x08248844` (16-bit device: the specification, the shipped driver, the PROM) or `0x08208844` (8-bit device: Linux and NetBSD) | established as to who writes which; unknown as to what the chip needs | chips `devices/hal2` |
 | How a sample sits in the ring for each word, and the byte order from a little-endian CPU | unknown | Every program that ran HAL2 ran on a big-endian CPU (chips) |
 | Which converter parts HAL2 drives | unknown | Nothing held names them |
-| The HAL2 specification | not held | Searched `launcher-docs` and `techpubs` artifacts; chips has a register page built from shipped software |
+| The HAL2 specification | not held | Searched the document library and `techpubs`; chips has a register page built from shipped software |
 
 #### Our RE repositories
 
@@ -409,7 +409,7 @@ The vendor data sheet is the first source for the register work, and the Revolut
 
 #### Models
 
-QEMU models it: `sgi-dm8` (`hw/audio/sgi-dm8.c`, manual page `sgi-dm8.rst`, qtest `sgi-dm8-pic`) is an ICE1724 PCI device with two variants, `dm8` (the Revolution 7.1 wiring: AK4381 and AK4355 on the GPIO pins, a configuration EEPROM, subsystem ID `1412:3630`) and `ac97` (for the Tezro tower's onboard audio, inferred to be the same controller on its AC'97 link); it plays the interleaved and S/PDIF playback engines to a host audiodev and captures the first record engine from it. A further commit wires the Tezro tower's onboard audio behind a TI PCI2050 bridge. The model is on QEMU branches (`kasync-base` `3a2aeac067e` carries the card and its page; the Tezro wiring is `4373acc3e74` on `inferno2007-onyx2`), and none of the builds that exist also has the little-endian PIC (`e5558ae9d39`, QEMU an earlier change) the Origin 350's NT checks need, so no build runs both. iris has none. The model's page lists its approximations (soft reset, EEPROM image, converter behaviour); it is a test bench, not a specification.
+QEMU models it: `sgi-dm8` (`hw/audio/sgi-dm8.c`, manual page `sgi-dm8.rst`, qtest `sgi-dm8-pic`) is an ICE1724 PCI device with two variants, `dm8` (the Revolution 7.1 wiring: AK4381 and AK4355 on the GPIO pins, a configuration EEPROM, subsystem ID `1412:3630`) and `ac97` (for the Tezro tower's onboard audio, inferred to be the same controller on its AC'97 link); it plays the interleaved and S/PDIF playback engines to a host audiodev and captures the first record engine from it. A further commit wires the Tezro tower's onboard audio behind a TI PCI2050 bridge. The model is on QEMU branches (`kasync-base` `3a2aeac067e` carries the card and its page; the Tezro wiring is `4373acc3e74` on `inferno2007-onyx2`), and none of the builds that exist also has the little-endian PIC (`e5558ae9d39`, QEMU commit `533beeb4c28`) the Origin 350's NT checks need, so no build runs both. iris has none. The model's page lists its approximations (soft reset, EEPROM image, converter behaviour); it is a test bench, not a specification.
 
 #### What the IP35 machines carry (2026-11-28)
 
@@ -426,7 +426,7 @@ From chips (`software/kernel/audio-drivers.md`, `audio-survey.md`, `devices/dm8`
 Nothing here has a driver or a check, so the Origin 350 has no audio (2026-11-29):
 
 - No `ice1724.sys` exists. Writing it needs the vendor data sheet and chips for the controller, the DM8 recipe from chips and Linux's `revo.c` for the converters, the EEPROM, and an interrupt on the PIC.
-- No QEMU build carries both the `sgi-dm8` model and the little-endian PIC. The model is on `kasync-base` and the PIC mode is QEMU an earlier change, so a driver would have nothing to run on.
+- No QEMU build carries both the `sgi-dm8` model and the little-endian PIC. The model is on `kasync-base` and the PIC mode is QEMU commit `533beeb4c28`, so a driver would have nothing to run on.
 - The shorter route is untried: `rad1.sys` on a PCI Digital Audio Board (board 13) in a free slot of an Origin 350. QEMU's `sgi-rad1-pci` fits any free slot of a PIC head, so a model exists. Two things stand between it and a run. The Origin 350 checks boot SGI's stock PROM 6.210 payload through the chain loader, and that payload was not available when this was written. And the IP35 HAL's PCI resource assignment (configuration space, the BAR0 window, the DMA swap setting, the interrupt pin) has only run for the IO9's devices and the VGA fixture, never for an audio card on a PIC bus.
 - `rad1.sys` no longer looks on bus 0 only. It scans from bus 0 upward and stops at the first bus the HAL does not answer ([section 6](#6-rad1-octane-origin-2000-mediaio-and-the-pci-board)). The IP35 HAL answers bus 0 (head E's slots) and bus 1 (head F's, with the IO9) and nothing above, so the scan reaches a card in either head. That removes the bus as an obstacle and nothing else: the scan is host-tested over a fake fabric and has not run off bus 0 in a guest, and it leaves the stock PROM payload and the resource assignment open.
 

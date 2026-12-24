@@ -124,7 +124,7 @@ Still open:
 
 ## 10. Checked against the specifications
 
-The USB 2.0 and HID 1.11 parts of the first version were written from memory. The three public documents are now in the Library (`launcher-docs` root, fetched from usb.org on
+The USB 2.0 and HID 1.11 parts of the first version were written from memory. The three public documents are now in the document library (fetched from usb.org on
 2026-11-25 with `library-fetch`; the USB archive's member `usb_20.pdf` is the 650-page text of 27 April 2000):
 
 | Document | Library path | sha256 |

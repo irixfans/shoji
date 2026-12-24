@@ -53,7 +53,7 @@ RAM. The test reads RAM with `qtest_memread` and decodes by hand.
 
 ## What ran
 
-Build and test, from the Launcher worktree:
+Build and test, from the run-tool worktree:
 
 ```
 <run-tool> worktree new o2-le-spike

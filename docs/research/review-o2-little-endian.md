@@ -1,6 +1,6 @@
 # Review: o2-little-endian design
 
-Reviewed: `docs/designs/o2-little-endian.md` on the Launcher branch that first held these documents
+Reviewed: `docs/designs/o2-little-endian.md` as first drafted
 (head `ccd645f824f`), by an independent reviewer who did not write it. The owner
 has approved the adopted rule (address invariance) and it is not re-litigated;
 this review checks the facts around it, the "one hunk each" claim, the tests,

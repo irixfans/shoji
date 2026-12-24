@@ -14,6 +14,26 @@ main routine (0x81000370) with both arguments, and again whenever it returns. It
 SGI's data ends at 0x8105ffe0, and ours clears from there too. It skips what the link loaded above SGI's zero-initialised
 data ([recomp](../../../recomp/README.md)).
 
+## Boot action (0x81000848)
+
+Takes a number from 0 to 7 and jumps through a table of eight addresses in its own code; a larger number returns. The
+table is in SGI's data, so a translation that calls through it lands on whatever our image holds at those addresses.
+
+| Action | Calls, in order |
+|---|---|
+| 0, 1 | tune 0 (0x81000994), start-up (0x81039ac0), the firmware's main loop (0x810000e0) |
+| 7 | start-up, the main loop |
+| 2 | the main loop |
+| 3 | tune 1, halt (0x81000654) |
+| 4 | tune 1, power-off (0x810006d4) |
+| 5 | tune 1, restart (0x810006f4) |
+| 6 | reboot (0x81000768) |
+
+None of these calls is meant to return; SGI asserts and spins if one does.
+
+**Divergence.** Ours spins without the assertion message. SGI passes the power-off whatever the tune left in the argument
+register; ours passes 0.
+
 ## Call on a given stack (0x810163a0)
 
 Five arguments: three for the function, the function, and a stack top (0: the current stack). Writes back and

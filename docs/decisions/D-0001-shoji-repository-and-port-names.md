@@ -7,7 +7,7 @@
 
 ## Context
 
-The first plan kept plans and research in Launcher and had no home for HALs, drivers and firmware. NT for MIPS and the x86 Visual Workstation work needed one place for Windows-side code.
+The first plan kept plans and research in the run tool's repository and had no home for HALs, drivers and firmware. NT for MIPS and the x86 Visual Workstation work needed one place for Windows-side code.
 
 ## Decision
 
@@ -15,11 +15,11 @@ The repository is named shoji (a Japanese paper window). Machine ports take Win-
 
 ## Alternatives rejected
 
-Keeping plans in Launcher until the project had its own repository (the earlier plan's stance). Collision checks on the other names are in the naming note.
+Keeping plans there until the project had its own repository (the earlier plan's stance). Collision checks on the other names are in the naming note.
 
 ## Consequences
 
-Every port directory and its README follow this layout. The plan.md text that says plans stay in Launcher is stale.
+Every port directory and its README follow this layout. The plan.md text that says plans stay there is stale.
 
 ## Links
 

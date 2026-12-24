@@ -274,7 +274,7 @@ monitor window, the text window frame, the `Esc` keycap and the mouse pointer.
   therefore cannot succeed as written (inferred from source, not run).
 - `<run-tool> disasm build --object firmware.seg --base 0xffffffff81000000`: worked (93 971
   instructions, 1 549 functions, about 40 s). Two problems. It wrote `docs/analysis/firmware.seg-work/`
-  into the Launcher worktree (I deleted that; it was untracked), and it treats the file as one flat blob, so
+  into the run-tool worktree (I deleted that; it was untracked), and it treats the file as one flat blob, so
   rodata and data addresses are off by 8 and 0x10 (3.1). Text addresses are right.
 - `tools/object-analyze --workspace DIR --object firmware.seg --base 0xffffffff81000000 --decompile-all`:
   worked in about 1 minute (909 of 1 549 functions decompiled). Function boundaries are partial (the menu

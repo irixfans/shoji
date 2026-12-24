@@ -23,7 +23,7 @@ Every route that works is shipped and labelled with what it is. A machine can of
 
 | Route | What starts the machine | State |
 |---|---|---|
-| Bring-up firmware | A small firmware of ours (`devarc`) that does what the PROM would do and then starts NT's loader | Runs on all four families. It does the installs on the Origin families today. It ships as a release asset |
+| Bring-up firmware | A small firmware of ours (`devarc`) that does what the PROM would do and then starts NT's loader | Runs on all four families. It does the installs on the Origin families today. It ships as a release asset. On the Indy it is the PROM itself (`ip22rom`) and holds nothing of SGI's |
 | SGI's PROM plus our chain loader | SGI's own PROM, from the user's machine or archive, boots our loader, which switches the processors to little-endian and starts NT | Proven on the Origin 200 and the Origin 300 family for Setup and the desktop (below). Retired on the Indy and Indigo2: SGI's reset code flips back to big-endian before any of our code runs |
 | Our own little-endian PROM | Our PROM replaces SGI's. A tech preview, shipped on each machine once its checks pass | Proven on the Origin 200, on the Origin 300 family (below) and on the Indy. The O2 reaches the desktop from a little-endian PROM that is built with the user's own SGI image, which is an interim form. It fails on the Origin 2000, not rerun since the Origin 200 fixes |
 

@@ -1,0 +1,32 @@
+# IO6 monitor 6.156: the entry of the decompile-to-Rust pipeline
+
+What `recomp_rt::monitor_entry` and the two Rust routines in [`recomp/hand/io6`](../../../recomp/hand/io6) implement, from
+reading the 6.156 monitor's entry (offset 0x140) and the routines it calls at 0x650, 0x7b4, 0x854 and 0x843ac.
+Checked under Unicorn in both byte orders; see the notebook for what has run on QEMU. Hub registers are offsets from
+0x9200000001000000, plus the node number in bits 32 up.
+
+## SGI's entry
+
+The CPU PROM calls it with one argument. Its stack is mapped under an ASID that the monitor's first TLB write drops
+(EntryHi), so the entry uses no stack before its own. It may run at any alias of the node memory it was
+copied to; its own addresses are 0xc000000011c00000 up, which only its mapping answers.
+
+| Step | What |
+|---|---|
+| 1 | node = offset 0x600000, bits 16:8 (0x843ac) |
+| 2 | two bytes to the node's lamps, 0x55 and 0xaa: offsets 0xa20050 and 0xa20058, or 0xa200a0 and 0xa200c0 when the flash word at 0x9000000030000090 (plus the node) is not zero |
+| 3 | 0x854: PageMask 0x1fffff, FrameMask 0, TLB entries 59, 58 and 57 map 0xc000000011c00000, +2 MB and +4 MB, each as two 1 MB pages onto node memory 0x01c00000 up, consecutive, EntryLo flags 0x2f (cacheable, dirty, valid, global); EntryHi 0; return to the mapped alias of the caller |
+| 4 | offset 0x28 = 2 (the local alias size) |
+| 5 | sp = 0xc000000011ca7478, a stack inside the image (0x7b4) |
+| 6 | zero the eight memory performance registers, offsets 0x210000 to 0x210038 (0x2b0) |
+| 7 | 0x650: zero from the image's end, 0xc000000011cbcd1e, to 0xc000000011f64b20; keep 0xfeeddead at 0xc000000011f54a70 and the stack pointer (the top less 32) at 0xc000000011ec75f8; sp = top less 4128 |
+| 8 | jump to the main routine (0x82814) with the CPU PROM's argument |
+
+## Where ours differs
+
+- Steps 1 to 4 run first, on the stack's node-memory alias (0xa800000001ca7470 plus the node), then the jump to the
+  mapped addresses, then steps 5 to 8.
+- The zeroing runs through the mapping, not the cacheable physical alias, and reaches the end of our `.bss`, which the
+  link puts above SGI's.
+- Entry 0x854 called again (from the paths that reload the monitor) is our routine too, and returns where it was
+  called from: the jump to the mapped alias is the entry's.

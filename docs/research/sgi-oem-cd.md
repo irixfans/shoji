@@ -8,7 +8,7 @@ drivers get their registry settings?
 The files and mechanisms are described in the
 [reference page](nt4-setup-media-reference.md), which this note cites by section. Ratings are the
 reference page's: **O** observed in a file we hold, **D** stated in a document we hold, **I**
-inferred, **U** not tested or unknown. Library ids are paths under `launcher-docs:library/cache/`.
+inferred, **U** not tested or unknown. Document paths name files in the project's document library.
 No guest was run for this note, and nothing here ran on hardware.
 
 ## Summary

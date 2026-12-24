@@ -45,7 +45,7 @@ Setup starts from the CD because the firmware finds no NT system on the disk and
 
 | Route | What it is | Machines | Pros | Cons |
 |---|---|---|---|---|
-| Bring-up firmware | `devarc`, a firmware stage built from this repository that does what SGI's PROM does (initialises the board, builds the ARC tree) and starts Microsoft's loader. It runs the stage as the machine's firmware. | Origin 200 and 2000, Origin 300 family (installs); O2 (blank-disk SGI CD only) | Needs no SGI image, writes disks (it runs `arcinst`), quick to change | Not the firmware a real machine has |
+| Bring-up firmware | `devarc`, a firmware stage built from this repository that does what SGI's PROM does (initialises the board, builds the ARC tree) and starts Microsoft's loader. It runs the stage as the machine's firmware. | Origin 200 and 2000, Origin 300 family (installs); O2 (blank-disk SGI CD only); Indy (`ip22rom`, on iris) | Needs no SGI image, writes disks (it runs `arcinst`), quick to change | Not the firmware a real machine has |
 | SGI's PROM plus our chain loader | SGI's own PROM stays; a small program we install through its command monitor switches the processors to little-endian and starts our layer, which starts NT's loader | Origin 200 and 2000, Origin 300 family (boot of the installed disk; Setup on the Origin 300) | The real firmware does the work; reversible | Needs SGI's PROM image from you; the flash is rewritten (`install`, `commit`) |
 | Our rebuilt PROM | SGI's PROM rebuilt little-endian from our source with the NT layer inside | O2 (the unattended checks), Indy and Indigo2 (with your IP24 image) | The machine's own firmware path from power-on; no separate loader | On the O2 the layer reads disks through the PROM and has no write path yet, so the blank-disk SGI CD still runs on the bring-up firmware. On the Indy the layer after the PROM reads and writes the disk itself, so the blank-disk SGI CD runs on this route and `arcinst` partitions the disk |
 
@@ -67,22 +67,22 @@ On the board machines there is no VGA card, so only our miniport can draw: Text 
 
 ### Runs and evidence
 
-Slurm job ids of the passing blank-disk runs; the screens and serial logs are kept in the evidence store under the topic named.
+The screens and serial logs of the passing blank-disk runs are kept in the evidence store under the topic named.
 
-| Check | Passing jobs | Evidence topic |
+| Check | Passing runs | Evidence topic |
 |---|---|---|
-| `o2-blank-iso-setup` | 366104, 368141 | `sgi-cd-blank-disk-20261221` |
-| `origin200-blank-iso-setup` | 366105, 368131, 368136 | `sgi-cd-blank-disk-20261221` |
-| `origin300-blank-iso-setup` | 366186, 368132, 368137 | `sgi-cd-blank-disk-20261221` (the earlier hang at the network page, a batch job, and its processor samples are there too) |
-| `indy-blank-iso-setup` | 367625, 367626 | `sgi-cd-blank-disk-20261221` |
-| `origin2000-impact-blank-iso-setup` | 368133, 368138 | `sgi-cd-blank-disk-20261221` |
-| `onyx2-blank-iso-setup` | 368135, 368140 | `sgi-cd-blank-disk-20261221` |
-| `fuel-vpro-blank-iso-setup` | 368134, 368139 | `sgi-cd-blank-disk-20261221` |
-| `rad4-blank-iso-setup` | 369528, 369616 (369444 stopped at Display Settings before the fix) | `rad4-blank-disk-20261222` |
-| `indigo2-newport-blank-iso-setup` | 368371, 368728 | `indigo2-blank-disk` |
-| `indigo2-express-blank-iso-setup` | 369090, 369143 (368615 failed on screen hashes still Newport's) | `indigo2-blank-disk` |
+| `o2-blank-iso-setup` | 2 | `sgi-cd-blank-disk-20261221` |
+| `origin200-blank-iso-setup` | 3 | `sgi-cd-blank-disk-20261221` |
+| `origin300-blank-iso-setup` | 3 | `sgi-cd-blank-disk-20261221` (the earlier hang at the network page and its processor samples are there too) |
+| `indy-blank-iso-setup` | 2 | `sgi-cd-blank-disk-20261221` |
+| `origin2000-impact-blank-iso-setup` | 2 | `sgi-cd-blank-disk-20261221` |
+| `onyx2-blank-iso-setup` | 2 | `sgi-cd-blank-disk-20261221` |
+| `fuel-vpro-blank-iso-setup` | 2 | `sgi-cd-blank-disk-20261221` |
+| `rad4-blank-iso-setup` | 2 (one earlier run stopped at Display Settings before the fix) | `rad4-blank-disk-20261222` |
+| `indigo2-newport-blank-iso-setup` | 2 | `indigo2-blank-disk` |
+| `indigo2-express-blank-iso-setup` | 2 (the first run failed on screen hashes still Newport's) | `indigo2-blank-disk` |
 
-The three IMPACT, Onyx2 and Fuel job pairs, and the Origin 200, Origin 300 and O2 ones of 2026-12-22, are from Slurm's accounting: the evidence's final logs match them by check name and count and carry no id. The Indigo2 IMPACT attempt (diagnostic a batch job) is in `indigo2-blank-disk` as `impact-serial.log`. The lost-key analysis of text-mode Setup is in `text-mode-lost-keys-20261222`.
+The Indigo2 IMPACT attempt (a diagnostic run) is in `indigo2-blank-disk` as `impact-serial.log`. The lost-key analysis of text-mode Setup is in `text-mode-lost-keys-20261222`.
 
 ## Other routes we looked at
 

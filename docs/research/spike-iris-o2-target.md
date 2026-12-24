@@ -149,7 +149,7 @@ by wait alone (cause not investigated).
 
 Where the pipeline's needs come from: the
 [observable surface](../designs/prom-rust-pipeline.md#7-compare-shoji) and
-[nondeterminism table](../designs/prom-rust-pipeline.md#6-capture-origami-on-qemu).
+[nondeterminism table](../designs/prom-rust-pipeline.md#6-capture-the-run-tool-on-qemu).
 
 ### 3.1 Recording every access
 

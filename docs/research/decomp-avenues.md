@@ -20,7 +20,7 @@ rev.ng, angr, N64Recomp) and for equivalence tiers. This one adds avenues and wh
 | IRIX 6.5.7 source, read by the reverse-engineering (RE) repositories | Structures, constants, routine behaviour, module boundaries, as facts in our words and generated headers. Implementers never open it (see "Source-derived specifications") |
 | RE repositories (chips, sysco, crime and the rest) and `sgi-retools` | Generated headers and JSON for registers, `facts.py`/`hostfacts.py` per-routine call, constant and branch sheets, `mdebug.py`, Ghidra import and export scripts, m2c driver, promkit unpackers for 17 images, function-family matching by code hash |
 | Published manuals and shipped IRIX headers | ARCS structures and calls, MIPS ISA, device manuals |
-| SGI's compilers: the Library's acquisition manifests list MIPSpro 7.2 for IRIX 6.2 (held status not checked) and IRIX install media carry the compilers; Launcher boots IRIX guests | A way to compile C the way SGI did (see avenue 1) |
+| SGI's compilers: the Library's acquisition manifests list MIPSpro 7.2 for IRIX 6.2 (held status not checked) and IRIX install media carry the compilers; the run tool boots IRIX guests | A way to compile C the way SGI did (see avenue 1) |
 | `tools/promdiff`: per-routine Unicorn scenarios, mutation check, coverage lists; `tools/compare`: whole-boot trace comparison on QEMU and iris | The oracle every avenue below ends at |
 | `tools/pack`: `funcmap.py`, `modmap.py`, `datamap.py`, `asmgen.py`, `overlay.py`, `freelink.py` | Function lists, mixed images (SGI's bytes with ours laid over), data maps, the interim `naked_asm!` generator |
 

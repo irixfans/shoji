@@ -419,7 +419,7 @@ editing it. `crime.rst` is also edited by the pending control-register change
 A GBE pixel-position note joins `gbe.rst` only if the NT display work needs it.
 No page is added for the Ethernet, DS1685, flash or AIC models, which do not
 change; the rule is manual page before device, not a page per device the CPU can
-reach. Hardware facts without a public basis stay in an Launcher datasheet stub
+reach. Hardware facts without a public basis stay in an unpublished datasheet note
 linking the pages. Nothing here needs one.
 
 ## 6. Tests
@@ -580,7 +580,7 @@ specification, if one exists, would outrank every inference in this note.
 - Bridge ASIC rev 4.0: `docs/library/cache/asic/sgi-bridge-asic-spec-rev4.0.pdf`,
   SHA-256 `8b30514b...01a`; Xbridge rev 0.5 carries the same `SYS_END` bit and the
   same tables renumbered (101 to 132), not read beyond that.
-- Launcher `docs/research/windows-nt-mips/` notes and `docs/designs/windo2-nt-platform.md`.
+- the unpublished `windows-nt-mips/` research notes and `docs/designs/windo2-nt-platform.md`.
 - QEMU `origin/sgi-origami` at `31bd5b20a136`; the spike branch
   `sgi-origami-o2-le-spike` at `ce31f398f2a`; the integration branch's published
   tip `89263097412`; the unpublished offering rework at `df1bab5d7ab` (read from

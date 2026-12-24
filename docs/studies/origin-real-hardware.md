@@ -153,7 +153,7 @@ The IP35 family shares the Timekeeper ([os-type section 4](../designs/os-type.md
 ### P5. The ISP option card in head E
 
 - **Relied on by:** the Origin 300's disk, which is an ISP1040 option card in head E ([features by machine, Origin 300](../status/features.md)).
-- **Rating:** the option-slot interrupt change is modelled by QEMU an earlier change, landed on `sgi-origami` (the design's record of it). The real slot routing is **unknown**. The designs hold no PIC specification that settles it ([ip35-nt-platform section 2.3](../designs/ip35-nt-platform.md)).
+- **Rating:** the option-slot interrupt change is modelled by QEMU commit `2b494d60f2a`, landed on `sgi-origami` (the design's record of it). The real slot routing is **unknown**. The designs hold no PIC specification that settles it ([ip35-nt-platform section 2.3](../designs/ip35-nt-platform.md)).
 - **Test (proposal, H3).** The F9 test on the Origin 300's card: INQUIRY, READ CAPACITY and one read of sector 0, read only.
 
 ### P6. Memory on the IP35 machines

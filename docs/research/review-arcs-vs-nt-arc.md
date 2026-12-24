@@ -1,6 +1,6 @@
 # Review of arcs-vs-nt-arc.md
 
-Independent evidence review of [arcs-vs-nt-arc.md](arcs-vs-nt-arc.md) at Launcher commit `0aa843fd64f`
+Independent evidence review of [arcs-vs-nt-arc.md](arcs-vs-nt-arc.md) as first drafted
 (the file is unchanged between that commit and branch tip `a6ef74c003f`). The reviewer did not write the
 document and edited nothing but this file.
 

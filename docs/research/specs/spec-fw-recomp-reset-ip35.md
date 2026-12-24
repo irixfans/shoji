@@ -1,0 +1,39 @@
+# IP35 CPU PROM 6.210: the reset entry of the decompile-to-Rust pipeline
+
+What `recomp_rt::reset_entry` and [`recomp_reset`](../../../recomp/hand/ip35/r_c00000001fc01580.rs) implement on the
+IP35, from reading the 6.210 PROM's reset routine (offset 0x400) and the routines it calls. It is the
+[IP27's](spec-fw-recomp-reset-ip27.md) entry with another chip set under it. Checked under Unicorn; see the notebook for
+what has run on QEMU. Bedrock registers are offsets from 0x9200000001000000.
+
+Progress codes go to offset 0x108 + 8 x (slice and 1) and to the byte lamps at 0x90000000100000c0 + 8 x slice; the
+slice is read from offset 0x20.
+
+## SGI's cold path
+
+| Step | What |
+|---|---|
+| 1 | keep Status in LLAddr; Status = 0x24400080; code 0x5e |
+| 2 | the NMI and soft-reset bits of the old Status (0x180000, 0x100000) take other paths |
+| 3 | offset 0x790010 = 0; five patterns on the byte lamps with a delay after each; a reset taken while in the PROM (ErrorEPC) goes to its own path; code 0x5f |
+| 4 | Config = the flash word at 0x9000000018000064; its bits 24:0 must read back, else stop with 0xb4; code 0x60 |
+| 5 | offset 0x608000 = all ones, 0x608008 = 0; 0x608010 keeps its bits 63:44 and 27:3 and gets 7 |
+| 6 | clear every register and the TLB and test a floating-point register, stopping with 0x81 (0x1580) |
+| 7 | the two processors of a node agree which goes first; the first also resets part of the I/O |
+| 8 | code 3; map 0xc00000001fc00000 as the IP27 does (TLB entry 62) and run from there |
+| 9 | offset 0x28 = 1; code 0x35; set the node timer (0x6b600); codes 0x36, 0xe |
+| 10 | offset 0x7a0008 keeps its bits 63:48 and gets 0x0000ffff0c020000, the flash word at 0x900000001800008c and, shifted by 8, the one at 0x900000001800009c; code 0xf |
+| 11 | unless offset 0x608010 reads 0x0ead.... with bit 8: test the primary caches, stopping with 0x83 or 0x84 |
+| 12 | clear the instruction, data and secondary caches; give 32 KB of data cache lines physical 0x100000; set bit 1 of $f0 |
+| 13 | sp = 0xa800000000104000; code 0x2b; call the main routine (0x698dc); code 0x97 and stop |
+
+The cache clears and the claim of data cache lines do what the IP27's do, with the same cache sizes from Config, so both
+PROMs use `recomp/rt`'s.
+
+## Where ours differs
+
+- The IP27 entry's differences apply: caches cleared and stack claimed before the rest, TLB mapped first, soft reset and
+  NMI stop with 0xb4, registers not cleared.
+- Bit 1 of $f0 is set as soon as the lines are claimed. QEMU serves the claimed lines as RAM only while it is set; without
+  it every stack access goes to a memory bank that is still disabled.
+- The lamp patterns, the FPU test, the agreement between processors and the cache tests are left out, as are the other
+  flags SGI keeps in floating-point registers. Every processor runs the entry.

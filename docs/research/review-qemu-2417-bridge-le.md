@@ -1,7 +1,7 @@
-# Review: QEMU an earlier change, Bridge little-endian host mode
+# Review: QEMU commit `3cbbfca1e46`, Bridge little-endian host mode
 
 Reviewed revision: `sgi-origami-bridge-le` at `1b9acc48e7a` (5 commits on base
-`sgi-origami` `31bd5b20a13`), QEMU an earlier change.
+`sgi-origami` `31bd5b20a13`), QEMU commit `3cbbfca1e46`.
 Reviewer did not write it and read no restricted source. Evidence sources: the
 PR diff, the Bridge specification rev 4.0 page images
 (`docs/library/cache/asic/sgi-bridge-asic-spec-rev4.0.pdf`, image-only, read as

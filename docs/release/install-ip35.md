@@ -17,8 +17,8 @@ the installed system uses it. That shows the rest of the system works and shows 
 <!-- claims:ip35 -->
 | Machine | What works | Route | Check | Result |
 |---|---|---|---|---|
-| Origin 300 | Installs NT from the SGI CD onto a blank disk, answered by hand, and reaches the desktop | bring-up firmware | `origin300-blank-iso-setup` | passed 2026-12-21 on a rerun; 18 of 18 install assertions; an earlier run hung when Setup lost focus under host load |
-| Origin 300 | Installs unattended from the SGI CD and a prepared disk | bring-up firmware | `origin300-iso-setup` | passed 2026-12-21 |
+| Origin 300 | Installs NT from the SGI CD onto a blank disk, answered by hand, and reaches the desktop | bring-up firmware | `origin300-blank-iso-setup` | passed 2026-12-23 with USB input; 45 of 45 install assertions |
+| Origin 300 | Installs unattended from the SGI CD and a prepared disk | bring-up firmware | `origin300-iso-setup` | passed 2026-12-23 |
 | Fuel | Installs unattended | bring-up firmware | `fuel-iso-setup` | passed 2026-12-21 |
 | Origin 350 | Installs unattended | bring-up firmware | `origin350-iso-setup` | passed 2026-12-21 |
 | Tezro | Installs unattended | bring-up firmware | `tezro-iso-setup` | passed 2026-12-21 |
@@ -37,7 +37,7 @@ the installed system uses it. That shows the rest of the system works and shows 
 | Origin 300 | Keeps a boot variable that NT sets (TimeZone) through a power cycle, in the PROM's own NVRAM rows | stock PROM and chain loader | `origin300-store` | passed 2026-12-22; it failed on the code before the change |
 | Fuel with a DM8 | Plays sound, with volume control, through the driver the family CD installed | stock PROM and chain loader | `fuel-audio` | passed 2026-12-22 |
 | Tezro | Plays sound, with volume control, on the uniprocessor kernel | stock PROM and chain loader | `tezro-audio` | passed 2026-12-22 on its second run; the first stalled before NT |
-| Origin 300 with a DM8 (not a configuration SGI lists) | Plays sound, with volume control, through the driver the family CD installed | bring-up firmware | `origin300-audio` | passed 2026-12-22 on its second run; the first lost typed keys |
+| Origin 300 with a DM8 (not a configuration SGI lists) | Plays sound, with volume control, through the driver the family CD installed | bring-up firmware | `origin300-audio` | passed 2026-12-22; failed 2026-12-23 with USB input: the volume playback's recording came out 5136 frames short |
 <!-- /claims -->
 
 ## Make the install CD
@@ -66,14 +66,14 @@ Without it the CD is for a blank disk and you answer Setup's questions.
 
 | Machine | `-M` | `-cpu` | `-m` | `-smp` | Display card |
 |---|---|---|---|---|---|
-| Origin 300 | `origin300` | R14000 | 512M | 2 | `-device cirrus-vga,bus=head-e.0,addr=3,romfile=` |
+| Origin 300 | `origin300` | R14000 | 512M | 2 | `-device cirrus-vga,bus=head-e.0,addr=2,romfile=` |
 | Fuel | `fuel,topology=fuel,nodes=1` | R14000 | 512M | 1 | `-vga none -device VGA,bus=head-e.0,addr=2,romfile=,vgamem_mb=1` |
 | Origin 350 | `origin350,topology=origin350-ip53,nodes=1` | R16000 | 2G | 4 | `-device cirrus-vga,bus=pic-pic-head-0.0,addr=2,romfile=` |
 | Tezro | `tezro,topology=tezro-ip53,nodes=1` | R16000 | 4G | 4 | `-device cirrus-vga,bus=pic-pic-xio-f-head-1.0,addr=2,romfile=` |
 | Onyx 350 | `onyx350,topology=onyx350-ip53,nodes=1` | R16000 | 8G | 4 | `-device cirrus-vga,bus=pic-pic-head-1.0,addr=2,romfile=` |
 
 The Origin 300 has no disk controller on its board in the emulator: add an ISP1040 card, `-device qlogic-isp1040,bus=head-e.0,addr=1,id=isp0`,
-put the disk and CD on `bus=isp0.0`, and add a Cad Duo, `-device sgi-ioc3,bus=head-e.0,addr=2,id=cad`, for the keyboard and mouse. The other
+put the disk and CD on `bus=isp0.0`, and add `-device usb-kbd -device usb-mouse` for the keyboard and mouse on the board's USB controller. The other
 four machines have their own ISP12160 on `bus=scsi.0`. On every machine the NT disk is SCSI id 1 and the CD is id 4:
 
 ```
@@ -137,6 +137,8 @@ the reset that follows starts the machine from our PROM. Install NT from there a
 bring-up firmware's. The second argument of `ip35flash` is the processor count (1, 2 or 4).
 
 ## After the install
+
+An unattended install turns DHCP on for the onboard Ethernet port only. Set up any second adapter in the Network applet's TCP/IP properties.
 
 An unattended install (`--disk`) gives the Administrator account an empty password and logs on by itself, so do not connect such a guest to a
 network you care about. Boot the installed disk through the chain loader or the rebuilt PROM: the bring-up firmware is for installs and diagnosis.

@@ -1,5 +1,5 @@
 #!/bin/sh
-# usage: stamps.sh RUN   run from an origami checkout
+# usage: stamps.sh RUN   run from a run-tool checkout
 # Looks for the probe HAL's and driver's TimeDateStamps (0x12345678, 0x23456789, set with pets.py)
 # in the text-mode kernel's memory, 6 MiB to 9 MiB into KSEG0. One hit each means the image is resident.
 <run-tool> gdb "$1" --batch -ex 'set endian little' -ex 'set architecture mips:isa64' \

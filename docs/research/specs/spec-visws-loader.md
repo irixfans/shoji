@@ -31,7 +31,7 @@ Origin: public documents and source, neither SGI's nor Microsoft's.
 
 | Short name | Source | Revision read | Used for |
 |---|---|---|---|
-| ARC spec | Advanced RISC Computing Specification 1.2 (public), held in the Launcher Library | printed pages 51, 52, 98 | system parameter block, firmware vector table |
+| ARC spec | Advanced RISC Computing Specification 1.2 (public), held in the project's document library | printed pages 51, 52, 98 | system parameter block, firmware vector table |
 | ReactOS arc.h | `sdk/include/reactos/arc/arc.h` in github.com/reactos/reactos | commit `3e6033a613fb` | loader block, extension, memory, disk-signature and tree-node names |
 | ReactOS setupblk.h | `sdk/include/reactos/arc/setupblk.h`, same repository | commit `3e6033a613fb` | Setup loader block names (XP shape) |
 | ReactOS arcname.c, disk.c | `ntoskrnl/io/iomgr/arcname.c`, `boot/freeldr/freeldr/disk/disk.c` | commit `3e6033a613fb` | disk-signature checksum and boot-device match |

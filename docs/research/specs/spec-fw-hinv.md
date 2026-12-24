@@ -24,7 +24,7 @@ name) and it exits 1. Re-run for this revision; `tests/hinv_stock.txt` and
 
 **Console run.** Stock 4.18 on QEMU's `o2` (R10000 offering, console=d, AutoLoad=No, `--icount 3`, `--rtc vm`),
 menu item 5 (the command monitor), then `hinv`, `-v`, `-t`, `-t -p`, `-t -v`, `-t -v -p`, `-p`, `-b`,
-`-v -t -p -v`, `-x`, `-t -x`, `-tv` and `foo`, typed through `launcher console --send-hex/--expect-hex`. Stock's
+`-v -t -p -v`, `-x`, `-t -x`, `-tv` and `foo`, typed through `console --send-hex/--expect-hex`. Stock's
 transcript is `tests/hinv_console_stock.txt`. The same dialogue ran on a stand-in build: the command monitor and
 the temporary menu entry from `m5-monitor` (`296546d`, `84176cb`) with this commit's `hinv.rs` in place of that
 branch's own, packed over the stock image. Every line is equal except the network controller and peripheral

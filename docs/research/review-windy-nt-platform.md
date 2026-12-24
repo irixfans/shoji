@@ -1,7 +1,6 @@
 # Independent review: Windy NT platform design
 
-Reviewed: `docs/designs/windy-nt-platform.md` (574 lines, 49 KB), last changed in Launcher
-`91c977c60b8`; checked out at `290e1e1a0aa` on the Launcher branch that first held these documents. Reviewer did not
+Reviewed: `docs/designs/windy-nt-platform.md` (574 lines, 49 KB), as first drafted. Reviewer did not
 write it. Model: Sonnet (broad platform design review). Nothing was built or booted.
 
 Severity: **blocker** stops a milestone as written; **should-fix** is a wrong or missing fact or

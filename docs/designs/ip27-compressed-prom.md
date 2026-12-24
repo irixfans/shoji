@@ -86,7 +86,7 @@ The little-endian build of the PROM with the ARC library ([prom-rebuilds](../pla
 
 ## 7. The smallest first proof
 
-On QEMU `origin200` with the user's 6.156 payload and an earlier change's replay, no hardware, no flash write:
+On QEMU `origin200` with the user's 6.156 payload and commit `9da262fdc5c`'s replay, no hardware, no flash write:
 
 1. Pack a hybrid image that keeps the pre-copy functions in place, stores everything else as one deflate stream in the free flash, and replaces the copy step with a decode into the same RAM address.
 2. Show the RAM copy equals the stock image byte for byte, which the harness already checks, and that slices 2 to 6 compare identical to the stock captures (requests, RAM stores, console to `Loading BASEIO prom ..... DONE`). The comparer needs no change.

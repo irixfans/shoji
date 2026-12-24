@@ -5,10 +5,10 @@ Status: the first slice was captured and the scoping below was written on 2026-1
 ones taken then; the harness options this page names (`--start-text`, `--io-firmware`, the `baseio` comparer profile and the
 plugin patch) are on the branch, not on main. Ratings are the project's six; what the capture shows is observed.
 
-Read against: shoji `main` `6a5bbb8` plus the branch `ip27prom-s4-baseio-menu`; QEMU `sgi-origami` `d48d8dabc8b`; Launcher `main`
-`b3649ec215c` with an earlier change (`87c4eae8873`) and 4622 (`52f0093bc28`) merged and
-a plugin patch (`pc-trace-start-text.patch`, not on main) on top, pushed as the Launcher branch
-`ip27prom-baseio-origami` (`4027820f9ea`).
+Read against: shoji `main` `6a5bbb8` plus the branch `ip27prom-s4-baseio-menu`; QEMU `sgi-origami` `d48d8dabc8b`; the run tool
+`b3649ec215c` with two unmerged run-tool changes (`87c4eae8873` and `52f0093bc28`) merged and
+a plugin patch (`pc-trace-start-text.patch`, not on main) on top, pushed to the run tool's branch
+a run-tool branch (`4027820f9ea`).
 
 ## What the image is
 
@@ -73,7 +73,7 @@ Two stock captures of the slice are byte-identical (sha256
 `f7e2797166d150e0f814fb8170eef5b29958b2bf740f9f7d3b51b988ee0a686c`): 4,449,504 records from the banner to the `?` of
 `Option?`, 2,699,785 compared requests, 1,722,943 RAM stores, a console of 1,384 bytes. The images were the user's
 `io6prom.img` above and CPU PROM 6.156 (container sha256 `0dbd5d5f...`, payload `c2c69bf3...`); QEMU
-`d48d8dabc8b`; Launcher as in the header. The flash, I/O flash and module NVRAM files match; `nvram0.raw` and `nvram0-clock.raw`
+`d48d8dabc8b`; the run tool as in the header. The flash, I/O flash and module NVRAM files match; `nvram0.raw` and `nvram0-clock.raw`
 differ in clock bytes that follow the host timing of the quit.
 
 A hybrid with no function rebuilt (`ip27/baseio/tools/trial.sh`: payload, repack, boot, compare) reaches the
@@ -100,7 +100,7 @@ jump-table cases. Both are checked when a package's translator reads the code.
 
 - Is this image in scope for the rebuild? The package rebuild does not start until it is.
 - A separate crate (decision 1).
-- The plugin patch belongs to run-tool an earlier change; it needs offering there, since the captures depend on it. (Asked on
+- The plugin patch belongs to the run tool's unmerged `dev` mode; it needs offering there, since the captures depend on it. (Asked on
   2026-11-24; not re-checked.)
 - A rebuild of this image needs its own clean-room specifications, in the `spec-io6prom-*.md` series
   ([docs/research/specs](../research/specs/)), written in our own words for each package, before any Rust. On 2026-11-24

@@ -34,7 +34,7 @@ Ratings: **O** observed in a run here, **I** inferred, **U** not tested or unkno
 
 ## 2. Setup
 
-* Launcher: `main` at `b3649ec215c` with the open branch `magnum-run` (run-tool an earlier change, head
+* The run tool: `main` at `b3649ec215c` with the open branch `magnum-run` (unmerged, head
   `84e76b84f2f`) merged into a scratch worktree, because `<run-tool> run magnum` is not on
   `main` yet. QEMU: `sgi-origami` at `af6cbf95158`, built as `build-fast-mips64el`
   (`<run-tool> build qemu --build build-fast-mips64el --targets mips64el-softmmu`). The

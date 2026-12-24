@@ -378,14 +378,14 @@ documentation and our own reverse-engineering notes.
 
 ## Sources
 
-Launcher at `fc14e9c57f66`, QEMU `origin/sgi-origami` `31bd5b20a136`.
+QEMU `origin/sgi-origami` `31bd5b20a136`.
 
 - CRIME 1.5 Specification rev 0.3 (June 2, 1997), `docs/library/cache/sgi-hw/o2-CRIME-spec.pdf`, SHA-256 `5420aa06a28f0a696e79512b03bf7cc9ebd5f0bbcd432ac2c79daaa9bf48c925`. PDF page numbers throughout.
 - MACE I/O ASIC Specification 2.0, `.../o2-MACE-spec.pdf`, SHA-256 `ecbb68807837ee71dffe6296331f6477f7b0990a4d459f9ec4e6e0d15cd748aa`.
 - GBE 1.1 specification, `.../o2-GBE-spec.pdf`, SHA-256 `cc9e14e1a70d03eabd35ef27aa96a810c4c17840ecedb7a6bf9883cef3a527e7`.
 - NEC VR5000/VR5000A User's Manual U11761EJ6V0UM, `docs/library/cache/mips/nec-vr5000-user-manual-200104.pdf`, SHA-256 `345788012998e69d74ae9e1a583734dc4bf4eaa655f3744b24269a89fb757915`. Printed page numbers.
 - RM7000C upgrade report, `docs/library/cache/o2/sgidepot-rm7000c-cpu-upgrade-report.html`.
-- Launcher: `docs/datasheets/o2-r5000-module.md`, `r5000.md`, `o2-r10000-module.md`, `o2-prom-rom.md`, `o2-crime-base.md`; `docs/plans/o2-cpu-implementation.md`; `docs/NOW.md`.
+- Unpublished notes: `docs/datasheets/o2-r5000-module.md`, `r5000.md`, `o2-r10000-module.md`, `o2-prom-rom.md`, `o2-crime-base.md`; `docs/plans/o2-cpu-implementation.md`; `docs/NOW.md`.
 - QEMU `docs/system/mips/sgi/ip32.rst`, `hardware/crime.rst`, `hardware/mace.rst`, `hardware/gbe.rst`; `hw/mips/sgi/o2.c`; `hw/mips/Kconfig`; `target/mips/cpu.c`, `internal.h`, `r10k_cpu.c`, `r5000.c`.
 - Linux-MIPS `c9bace5bce3e`: `arch/mips/Kconfig`, `sgi-ip32/ip32-irq.c`, `ip32-reset.c`, `ip32-platform.c`, `include/asm/ip32/crime.h`, `mace.h`, `include/asm/sgiarcs.h`, `fw/arc/init.c`, `mm/sc-r5k.c`. Linux `db2ddb871435` for `crime.h`.
 - NetBSD `07004b2a9dac`: `share/man/man8/man8.sgimips/boot.8`.

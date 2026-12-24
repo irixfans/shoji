@@ -63,6 +63,19 @@ The 2026-12-19 stop on `origin2000-mp2-le-prom-desktop` came in the Setup boot t
 
 The two 2026-12-19 stops on `origin300-var` and `origin350-server-setup` decode to the same words as the earlier ones, read again from the saved images with the kernel at `0x80060000`: the fault is at `+0xA96CC`, physical `0x1096CC` holds `beql` (`0x51e00009`) and the next word is `lbu v1,0(s2)` (`0x92430000`), with S2 `0` in the saved registers. The call site at physical `0x14A230` is `lw a0,0x2c(t4)` (`0x8d84002c`) followed by `jal` to `ntoskrnl+0xA965C` (`KeWaitForSingleObject`), so the wait object is `WaitingForImageMapping` loaded after the lock release. The return address `0x8014A23C` is in the kernel stack twice with `0xC0301400` two words before the second copy, in both images. `origin300-var` stopped in its second NT boot a few lines after the `ioc3ser` tests, so its check never saw the logon of that boot, and `origin350-server-setup` stopped within seconds of the logon dialog being shown and Return being sent, so its desktop screenshot and `FACTS.TXT` are consequences of the stop. The page directory was not walked, so the cleared `WaitingForImageMapping` and PTE were not seen in these two images, the owning process was not identified and IRIX was not booted. `known_nt_race` named both stops; neither check was retried and no HAL, check file or harness change was made. Logs, RAM images, the reader and a README are in the evidence store under `stop0a-origin300-var-origin350-server-setup-20261219`.
 
+## Challenged and confirmed (2026-12-23)
+
+A review asked whether a missed TLB flush or a lost interprocessor interrupt in our HAL could produce the same values. Seven saved images (Octane twice, Octane2, two-node Origin 2000 twice, Origin 300, Origin 350) were read for the other processors, which the 2026-12-12 reading had not done. NT's freeze request saves each processor's registers and whole TLB in its control block.
+
+- In all seven, a second processor is inside the unmap routine's call to `KeSetEvent`, spinning on the dispatcher lock that the faulting processor holds. So the holder had not finished: it had zeroed the field and was about to signal. Its saved register holds the image-mapping event (a kernel global), the object the waiter meant to wait on, which the holder read from the field.
+- In all seven, both processors' TLB entries for `0xC0502000` name the same frame as the page tables, and the field and the hyperspace PTE are 0 in memory. Over every entry of the two processors' current address space in the first Octane image, the differences are the two fixed PCR pages (not in the page tables) and one system-space entry whose PTE is free (**inferred**: NT flushes those late).
+- The holder's `KeFlushSingleTb` sends the other processors a flush packet and waits for them. In all seven its control block still holds that packet (address `0xC0500000`) with an empty target set, and the call had returned: the interrupt was delivered and acknowledged. Every processor's request summary is empty.
+- The HAL has no part in a TB flush beyond raising and taking the interrupt: the kernel does the flush. On IP27, IP30 and IP35 the pending bit is cleared before `KeIpiInterrupt` reads the request, so a request raised meanwhile is not lost.
+
+So a stale translation or a lost interrupt does not explain the stop: the waiter read the zero that the holder wrote. Why the holder wins so often in QEMU is still a guess; the guess that emulated processors pay no cache-miss delay on the lock hand-over, where a real holder would, is as **unverified** as the translation-cache one above. No run was made and no HAL or model change.
+
+Seen on the way, and unrelated to this stop because QEMU models no caches: the Octane kernel's PTEs carry cache algorithm 3 (non-coherent), where the Origins' carry 5 (coherent). On a real two-processor Octane that would need fixing; **unverified** on hardware. Fixed the same day: the reset paths set Config.K0 = 5 ([gap IP30-30](../status/gaps/ip30.md)).
+
 ## Alternatives rejected
 
 - Idle or IPI changes in the HAL: nothing in them is in the window.
@@ -75,6 +88,7 @@ Multiprocessor checks can fail once in about fifteen to twenty-five boots with t
 
 ## Links
 
+- Evidence `stop0a-other-processors-20261223` (the readers and their output for the 2026-12-23 check) in the evidence store
 - Evidence `stop0a-20261212` (RAM image, console, the reader scripts, README) in the evidence store
 - Evidence `stop0a-octane-mp-20261219` (console, run log, RAM image, README) in the evidence store
 - Evidence `stop0a-origin2000-mp2-le-prom-20261219` (console, run log, RAM image, README) in the evidence store

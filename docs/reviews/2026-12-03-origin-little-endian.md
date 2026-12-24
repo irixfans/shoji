@@ -115,9 +115,9 @@ five data rows total 119,268 bytes (fn_5dfe8 alone is 93,408), which is plausibl
     capture on `origin200` and `origin300` of a little-endian image compared with stock (it follows package 7), and say what is new
     (the address map of finding 1, Origin profiles for Config handling).
 
-13. **Should-fix. The Launcher dependency is understated.** Package 6 waits only on the `dev le` patch. The IP35 README says its
+13. **Should-fix. The run tool dependency is understated.** Package 6 waits only on the `dev le` patch. The IP35 README says its
     comparison needs `dev foldcache`, `dev timer`, a repeated-poll fold, a stop text over a range and a one-line change to
-    boot a hybrid on the Origin 300, "in a private Launcher worktree until they are proposed" (`ip35/prom/README.md`
+    boot a hybrid on the Origin 300, "in a private run-tool worktree until they are proposed" (`ip35/prom/README.md`
     "--steady"). If that text is current, every IP35 slice acceptance depends on it, and D-0026 notes the IP35 stock capture
     is not identical to itself. Slice 4 stock twins differ from record 26,226,037. Package 5 names slice 3 for the IP35;
     say why not 4 and what the one-processor limit means for "identical".

@@ -37,7 +37,7 @@ see section 8); KB-sized excerpts and every script are in
 
 ## 2. Setup and exact commands
 
-Launcher worktree `<origami worktree>`; QEMU worktree
+run-tool worktree `<run-tool worktree>`; QEMU worktree
 `magnum-trace` (branch `sgi-origami-magnum-trace`, at `sgi-origami` tip `31bd5b20a13`,
 nothing committed). Scratch `S=<trace scratch>`.
 
@@ -51,7 +51,7 @@ nothing committed). Scratch `S=<trace scratch>`.
 <run-tool> build qemu --src <qemu worktree> --image-only   # prints the build image id
 ```
 
-* **Launcher gap 1.** The default `launcher build qemu` target is `mips64-softmmu`, a
+* **Launcher gap 1.** The default `build qemu` target is `mips64-softmmu`, a
   big-endian CPU. `-M magnum` exists there but boots big-endian (Config0.BE set), the
   little-endian PROM takes an instruction bus error at the reset vector and the
   screendump says "Guest has not initialized the display (yet)". O. The little-endian

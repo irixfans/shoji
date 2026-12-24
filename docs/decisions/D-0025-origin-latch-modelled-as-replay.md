@@ -2,7 +2,7 @@
 
 - Date: 2026-11-25 (maintainer), settled 2026-11-26 by ruling 27
 - Decided by: maintainer's call, open to the owner's change; the chain loader of ruling 27 depends on it
-- Status: in force; QEMU an earlier change is open
+- Status: in force; QEMU commit `9da262fdc5c` is open
 
 ## Context
 
@@ -22,5 +22,5 @@ Authentic-firmware section 9 item 2 now says settled. IP35 still writes the topo
 
 ## Links
 
-- QEMU an earlier change
+- QEMU commit `9da262fdc5c`
 - [authentic-firmware 1.2 and 11.6 item 8](../designs/authentic-firmware.md)

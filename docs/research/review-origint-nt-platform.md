@@ -1,6 +1,6 @@
 # Independent review: the OrigiNT platform design
 
-Reviewed: `docs/designs/origint-nt-platform.md` (626 lines) at Launcher `07fd04fb4ad`, on the Launcher branch that first held these documents. The reviewer did not write it. Scope was the seven focus areas in the review request.
+Reviewed: `docs/designs/origint-nt-platform.md` (626 lines) as first drafted. The reviewer did not write it. Scope was the seven focus areas in the review request.
 
 ## Method and sources
 
@@ -13,7 +13,7 @@ Reviewed: `docs/designs/origint-nt-platform.md` (626 lines) at Launcher `07fd04f
 - QEMU: `origin/sgi-origami` at `31bd5b20a13` (read with `git show`, nothing checked out or edited), the unlanded
   `bridge-le` worktree branch (`781a14432fc`, five commits) for the Bridge little-endian change, and the spike branch notes.
 - Bridge spec rev 4.0 OCR text (Tables 31-35, 41-43, Appendix A, section 12 anomalies), Crossbow notes via the QEMU
-  `xbow.rst`, and the Launcher datasheets `hub-processor-interface.md`, `hub-io-interface.md`, `bridge.md`,
+  `xbow.rst`, and the unpublished datasheet notes `hub-processor-interface.md`, `hub-io-interface.md`, `bridge.md`,
   `origin2000-cpu-reset-mode.md`.
 - No IRIX source, leaked Windows source or Windows Research Kernel was opened. Nothing was built or booted. Where a
   verdict needs a guest run it says so.

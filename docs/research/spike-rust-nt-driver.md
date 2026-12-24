@@ -48,7 +48,7 @@ committed. Kits, images and scratch are released with the session.
   never exercised.
 - **O** Container: `localhost/shoji-toolchain`, the shoji image (Debian stable, Wine 10,
   clang/llvm/lld 19) with one addition: rustup 1.29.2 and `nightly-2026-10-27` with
-  `rust-src`, pin and checksum copied from Launcher's
+  `rust-src`, pin and checksum copied from the run tool's
   `tools/build-env/Containerfile.iris`. `rustc 1.101.0-nightly (16d1ffac1 2026-10-26)`,
   LLVM 23.1.4. Also `mtools`, `dosfstools`, `genisoimage`. Built with
   `tools/container-engine build --memory 8g` (3m45s); every run uses `--memory 8g` and

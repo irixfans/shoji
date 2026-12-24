@@ -11,7 +11,7 @@ is QEMU's `origin350` machine (Bedrock node, PIC bridge, IO9 board with IOC4,
 ISP12160 and BCM5701; R16000 part) and `origin300` (Bedrock node, XBridge, IO8
 board with IOC3 and ISP12160; R14000 part). Both ran with one node.
 
-Revisions: Launcher `dc3df46ecbd` (worktree base); QEMU base `31bd5b20a13` (`origin/sgi-origami`),
+Revisions: the run tool (worktree base); QEMU base `31bd5b20a13` (`origin/sgi-origami`),
 spike branch `spike/ip35-nt-path` at `8e4c3084f1f`. No pull request.
 
 ## Result
@@ -72,7 +72,7 @@ Production lines +83 / -5, of which 5 are comments. No core QEMU file changed;
 | machine `x-little-endian=on` | every node's CPUs reset with `big-endian` off and mode bit 15 cleared in the catalogue's mode word, on both the R14000 and R16000 paths. Not hardware. |
 | machine `x-restart-little-endian` (`qom-set /machine`) | CPU-only cold reset of every CPU: clears the BE flag, resets, clears the halt that `start-powered-off` re-applies, flushes translated blocks. Bedrock, bridge, IOC and RAM keep state. Not hardware. |
 
-Run (Launcher worktree; on the committed revision the qtest printed
+Run (run-tool worktree; on the committed revision the qtest printed
 `3 subtests passed` in 3.44 s):
 
 ```
@@ -305,7 +305,7 @@ The PIC model's own page says so. Public Linux headers name a system-endianness
 field in the common widget control word (the PIC model reuses it, bit 9, reset
 `0x0f00320f`, and stores it), and SGI's Linux 2.4 IOC4 drivers run on a
 little-endian Itanium behind the PIC and "enable byte swapping in the PIC" there
-(Launcher `docs/datasheets/pic.md`, lines 451 to 457). That is
+(the unpublished `pic` datasheet note, lines 451 to 457). That is
 **inferred** evidence that PIC hardware supports a little-endian host. Whether
 its mechanism is the same bit and the same tables as the XBridge is
 **unknown**. The Origin 350 is the platform this project owns, so this is a

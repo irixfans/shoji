@@ -17,7 +17,7 @@ the PROM's mapped addresses (`0xc00000001fc00000` + flash offset), shown as the 
 
 Machine: `origin200` with `topology=origin200-dual` (two IP29 boards joined by a direct link, two processors each, four vCPUs),
 the sgi-origami QEMU at `d48d8dabc8b`, SGI's unmodified 6.156 payload as flash, `--rtc vm,base=2026-01-01T00:00:00`,
-`--emu-id 42`. The dev plugin of Launcher's `--pc-trace` (the unmerged an earlier change and 4622) refuses a machine with
+`--emu-id 42`. The dev plugin of the run tool's `--pc-trace` (unmerged) refuses a machine with
 more than one vCPU. I removed the refusal and made its callbacks return unless the vCPU index is 0, so a trace holds
 node 0 slice A only (a node has two processors, slice A and slice B): every `io`, `cp0`, `cache`, `sync` and first-run `tb` record belongs to that processor, and `ic` is its
 instruction count. The patch (the refusal deleted, a vCPU-index check at the top of the memory, instruction, block and stop callbacks of
@@ -82,7 +82,7 @@ Not visible:
 
 ## What blocks the comparison
 
-1. **Deterministic capture is not possible on the dual with this plugin.** Launcher's deterministic setting is `-icount shift=3`
+1. **Deterministic capture is not possible on the dual with this plugin.** the run tool's deterministic setting is `-icount shift=3`
    on `tcg,thread=single`. With four vCPUs and the dev plugin there, three runs ended in SIGSEGV (exit 139) with at most 11
    records flushed; the callbacks received vCPU index 0 for events of slice B (it read `PI_CPU_NUM` = 1) and values such
    as 524288 for later ones, so I take it the plugin's per-vCPU instruction counter was indexed out of range. I did not find

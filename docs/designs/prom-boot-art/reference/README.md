@@ -11,7 +11,7 @@ little-endian half only. The later art packages regenerate them.
 Build that made them: shoji `6b8c517c54590b921edd285558b35bf173ac161b` (the firmware sources are unchanged by the runner), image `prom.bin`
 sha256 `a2f661ee044467011a946012aac00373ac7c4cf00e03dbf09f423b51b9feaed4`, little-endian `firmware.bin` `51a5b00d0278ae053ba17e0126136ec35cad1202f1e2339e081e0c1e14e35edb`,
 big-endian `firmware.bin` (-Oz) `2dceae32e6c0d5a4dac3a393e753f6bf469b434ca7fb429730e86cf2d85c7073`, SGI PROM 4.18 unpack `11230c35...`, QEMU O2 branches `7c422cb2fc8`
-(`build-fast`), Launcher `8f6807f8c15`, stop at 2,000,000,000 instructions (`--icount 3`).
+(`build-fast`), the run tool, stop at 2,000,000,000 instructions (`--icount 3`).
 
 ```sh
 SHOT=$WORK/dual-g/menu/shot-le.png; R=docs/designs/prom-boot-art

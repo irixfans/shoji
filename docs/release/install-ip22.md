@@ -6,16 +6,19 @@ Everything below has run only in an emulator. [The known issues](known-issues.md
 ## What you need
 
 - Your own Windows NT 4.0 Workstation for MIPS CD image (build 1381 with Service Pack 1 is the supported one).
-- Your own IP24 PROM image, version 5.3 Rev B10, a 512 KiB flash image. The release holds none. Our PROM is joined with it.
+- For the rebuilt-PROM route only, your own IP24 PROM image, version 5.3 Rev B10, a 512 KiB flash image. The release holds none. The
+  `devarc` route needs no PROM image.
 - The iris build from the release, `shoji-VERSION-iris-linux-x86_64.tar.gz`. It is upstream iris plus the little-endian Indy and the Windows NT
   fixes, which upstream does not have yet, and `IRIS-SOURCE` in it names the exact commits. It needs Linux on x86-64 with glibc 2.39 or newer.
-- Python 3.11 or newer for the join step.
+- Python 3.11 or newer for the rebuilt PROM's join step.
 
 ## What works
 
 <!-- claims:ip22 -->
 | Machine | What works | Route | Check | Result |
 |---|---|---|---|---|
+| Indy | Installs NT from the SGI CD onto a blank disk, answered by hand, from devarc's flash, which holds nothing of SGI's | devarc flash | `indy-blank-iso-setup` | passed on 2026-12-23 as `indy-rom-blank-iso-setup`; 39 of 39 install assertions; the video lights an emulator only |
+| Indy | Starts the installed system to the desktop from devarc's flash | devarc flash | `indy-le-prom-desktop` | passed on 2026-12-23 as `indy-rom-desktop`; the video lights an emulator only |
 | Indy | Installs NT from the SGI CD onto a blank disk, answered by hand, and reaches the desktop at 1280 x 1024 | rebuilt PROM | `indy-blank-iso-setup` | passed twice on 2026-12-22; 18 of 18 install assertions |
 | Indigo2 with Newport (not in this release) | Installs NT from the SGI CD onto a blank disk, answered by hand, and reaches the desktop at 1280 x 1024 | rebuilt PROM | `indigo2-newport-blank-iso-setup` | passed twice on 2026-12-22; 18 of 18 install assertions |
 | Indigo2 with Express (not in this release) | Installs NT from the SGI CD onto a blank disk, answered by hand, and reaches the desktop at 1280 x 1024; our PROM stages the board's console files from the flash | rebuilt PROM | `indigo2-express-blank-iso-setup` | passed twice on 2026-12-22; 18 of 18 install assertions |
@@ -44,9 +47,22 @@ Without it the CD is for a blank disk and you answer Setup's questions.
 
 | Route | Indy | Pros | Cons |
 |---|---|---|---|
-| Bring-up firmware (`devarc`) | not offered | | SGI's reset code puts a little-endian start back to big-endian before any code of ours runs, so no `devarc` image starts on the Indy |
+| Bring-up firmware (`devarc`) | `firmware/devarc/flash-indy.bin` | A whole PROM image with nothing of SGI's in it. No join step | Its video timing table lights an emulator only, so a real monitor would stay dark. An R5000 does not start |
 | SGI's PROM and our chain loader | not offered | | The same reset code stops it |
-| Our rebuilt little-endian PROM (tech preview) | **the route** | Starts the machine little-endian from power-on, like the O2 and Origin PROMs. Installs and boots to the desktop | Needs your own PROM image: most of the code in the result is still SGI's, joined with ours. The tool that makes it is an instruction-level translator that is being replaced |
+| Our rebuilt little-endian PROM (tech preview) | with your PROM image | Starts the machine little-endian from power-on, like the O2 and Origin PROMs. Installs and boots to the desktop | Needs your own PROM image: most of the code in the result is still SGI's, joined with ours. The tool that makes it is an instruction-level translator that is being replaced |
+
+## Route: devarc's flash
+
+The image is the whole PROM: it starts the machine little-endian, brings up memory and Newport, builds the ARC tree and starts NT's loader.
+iris must start the machine little-endian, which the CPU-config EEROM's word 0 (`0xfbff`) selects:
+
+```
+python3 -c "import sys; sys.stdout.buffer.write(b''.join(w.to_bytes(2, 'big') for w in [0xfbff] + [0xffff] * 127))" > nvram.bin.cpu-eerom
+truncate -s 2G nt.raw
+./iris --machine indy_ip24 --prom firmware/devarc/flash-indy.bin --nvram nvram.bin --scsi2 nt.raw --cdrom4 ip22.iso
+```
+
+No `os_type` setting is needed. From a blank disk, continue at step 4 below.
 
 ## Route: our rebuilt PROM
 

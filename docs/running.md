@@ -16,10 +16,10 @@ Every result is from an emulator. None of these machines has been run on real ha
 | Origin 2000, one node (IP27) | `origin2000-desktop` | QEMU `sgi-origami` `0b261798b42` or later (the carrier's catalogue slots) | devarc at reset (proving path). Through the stock PROM, the base I/O PROM and the chain loader: `origin2000-prom-desktop` (built, [chain-load](designs/chain-load.md)) | logon and desktop on a RAD4-KM in the XIO PCI carrier |
 | Origin 2000, two nodes | `origin2000-mp2-desktop` | the same | the same; through the stock PROM, the base I/O PROM and the chain loader with node count 2: `origin2000-mp2-prom-desktop` (built, [chain-load](designs/chain-load.md#36-two-processors-and-two-nodes)) | logon and desktop, two processors, the same display |
 | Origin 2000, three and four nodes | `origin2000-3node-server-desktop`, `origin2000-4node-server-desktop` | the same | devarc at reset: the stage numbers nodes 2 and 3 through the module's routers and offers each node's RAM; one processor on each node, NT Server (licensed for four) | not run |
-| Origin 300 (IP35) | `origin300-mp-logon`, `origin300-desktop`, `origin300-usb` | QEMU `origin300`, `d48d8dabc8b` (an earlier change, landed as `2b494d60f2a`, for the logon screen; an earlier change on it for the Cad Duo) | devarc at reset (proving path); through the stock PROM 6.210 and the chain loader: `origin300-prom-desktop` (built, [chain-load](designs/chain-load.md)) | the Begin Logon screen on one or two processors; the desktop with a Cad Duo keyboard (`origin300-desktop`) or with the board's USB keyboard and mouse (`origin300-usb`) |
+| Origin 300 (IP35) | `origin300-mp-logon`, `origin300-desktop`, `origin300-usb` | QEMU `origin300`, `d48d8dabc8b` (commit `2b494d60f2a` | devarc at reset (proving path); through the stock PROM 6.210 and the chain loader: `origin300-prom-desktop` (built, [chain-load](designs/chain-load.md)) | the Begin Logon screen on one or two processors; the desktop with the board's USB keyboard and mouse (`origin300-desktop`, `origin300-usb`) |
 | Fuel (IP34) | `fuel-prom-desktop` | QEMU `fuel`, `b5d0e2ed2da` | through the stock PROM 6.210 and the chain loader ([chain-load](designs/chain-load.md)); the disk is the onboard ISP12160 under `ql12160.sys` | logon and desktop on one processor, the IOC3's PS/2 keyboard, System Properties and winmsd (identifier `SGI-IP35`) |
-| Origin 350 (IP53) | `origin350-prom-desktop` | QEMU `origin350` with an earlier change (`e5558ae9d39`) | through the stock PROM 6.210 and the chain loader; the disk is the IO9's ISP12160 under `ql12160.sys`, the display a VGA fixture in head 0 | logon and desktop on one processor, the IOC4's PS/2 keyboard (`ioc4kbd.sys`), COM1 on the IOC4's UART 1 (`ioc4ser.sys`, its loopback only), System Properties and winmsd (identifier `SGI-IP35`) |
-| Tezro, one processor (IP53) | `tezro-prom-desktop` | QEMU `tezro,topology=tezro-one-processor` with an earlier change (`e5558ae9d39`) | the Origin 350's route unchanged: one PIC at widget 15; the display is a VGA fixture in head 0, where a real Tezro has a TI bridge | logon and desktop, the IOC4's PS/2 keyboard, COM1 under `ioc4ser.sys` (loopback only), System Properties and winmsd (identifier `SGI-IP35`, one processor listed) |
+| Origin 350 (IP53) | `origin350-prom-desktop` | QEMU `origin350` with commit `533beeb4c28` (`e5558ae9d39`) | through the stock PROM 6.210 and the chain loader; the disk is the IO9's ISP12160 under `ql12160.sys`, the display a VGA fixture in head 0 | logon and desktop on one processor, the IOC4's PS/2 keyboard (`ioc4kbd.sys`), COM1 on the IOC4's UART 1 (`ioc4ser.sys`, its loopback only), System Properties and winmsd (identifier `SGI-IP35`) |
+| Tezro, one processor (IP53) | `tezro-prom-desktop` | QEMU `tezro,topology=tezro-one-processor` with commit `533beeb4c28` (`e5558ae9d39`) | the Origin 350's route unchanged: one PIC at widget 15; the display is a VGA fixture in head 0, where a real Tezro has a TI bridge | logon and desktop, the IOC4's PS/2 keyboard, COM1 under `ioc4ser.sys` (loopback only), System Properties and winmsd (identifier `SGI-IP35`, one processor listed) |
 | Octane and Octane2 (IP30) | `octane-desktop`, `octane2-desktop` | QEMU `octane` and `octane2`, `e5dd758b28e`; emulator only | devarc at reset (proving path); target: a little-endian module and PROM rebuild, not started | logon and desktop, one processor |
 
 Firmware order (owner direction 2026-11-26, [replan section 4](plans/replan.md#4-firmware-the-authentic-route-per-machine)): the target on each
@@ -217,11 +217,10 @@ Proof: the [Origin notebook](notebooks/origint.md), 2026-11-25. Screenshots:
 
 ## Origin 300 (IP35)
 
-The checks are `origin300-mp-logon` (two processors), `origin300-desktop` (a Cad Duo keyboard) and `origin300-usb` (the board's USB keyboard and mouse). The emulator is QEMU's
-`origin300` at `d48d8dabc8b`, with the IP35 byte-order restart (an earlier change) and the XBridge little-endian mode (an earlier change), both
-landed. The logon checks also need an earlier change (landed on `sgi-origami` as `2b494d60f2a`), which wires head E's option slots to their interrupts, and
-`origin300-desktop` needs an earlier change on it, which wires the Cad Duo's interrupt. The
-notebook's two-processor run used QEMU `e5dd758b28e` with an earlier change cherry-picked, before it landed.
+The checks are `origin300-mp-logon` (two processors), `origin300-desktop` (a Start button click) and `origin300-usb` (the board's USB keyboard and mouse). The emulator is QEMU's
+`origin300` at `d48d8dabc8b`, with the IP35 byte-order restart (commit `af6cbf95158`) and the XBridge little-endian mode (commit `d48d8dabc8b`), both
+landed. The logon checks also need commit `2b494d60f2a` (landed on `sgi-origami` as `2b494d60f2a`), which wires head E's option slots to their interrupts. The
+notebook's two-processor run used QEMU `e5dd758b28e` with commit `2b494d60f2a` cherry-picked, before it landed.
 
 The firmware here is always devarc at reset (the proving path). It writes the Bedrock's memory
 configuration before it touches RAM, which a RAM disk loaded by the emulator would precede, so this board has no RAM-disk mode. The target is the stock PROM plus the chain loader, landing.
@@ -242,9 +241,8 @@ On two processors, `origin300-mp-logon` runs NT's multiprocessor kernel. The IOC
 `ioc3ser.sys` find it, and the serial loopback passes at 9600 and 115200 baud. The screen shows Begin Logon with no Service
 Control Manager box over it (notebook, 2026-11-24, later entry).
 
-The IO-8 board has no PS/2 ports, so the IOC3 keyboard path finds nothing there. Input comes from a Cad Duo
-(`origin300-desktop`) or from the board's USB keyboard and mouse on the Lucent OHCI at head F (`origin300-usb`, which runs
-`usbohci.sys` on our USB stack; the driver polls, and the interrupt route is not known). Device interrupts on the second processor are not enabled. On the base topology, on a QEMU without an earlier change,
+The IO-8 board has no PS/2 ports, so the IOC3 keyboard path finds nothing there. Input is the board's USB keyboard
+and mouse on the Lucent OHCI at head F, under `usbohci.sys` on our USB stack (the driver polls, and the interrupt route is not known). Device interrupts on the second processor are not enabled. On the base topology, on a QEMU without commit `2b494d60f2a`,
 `ql10wnt` waits for an interrupt that never arrives.
 
 Proof: the [IP35 notebook](notebooks/ip35.md), 2026-11-24. Screenshots:
@@ -258,7 +256,7 @@ Proof: the [IP35 notebook](notebooks/ip35.md), 2026-11-24. Screenshots:
 
 The checks are `octane-desktop` and `octane2-desktop`, which reach the desktop, and `octane-logon`, which reaches the Begin
 Logon screen with the Service Control Manager's box. `octane-stop` is the Octane check that stops the kernel with a hard error
-and reads the HAL's STOP text on the console. The emulator is QEMU's `octane` or `octane2` machine on the `sgi-origami` branch at `e5dd758b28e` (an earlier change,
+and reads the HAL's STOP text on the console. The emulator is QEMU's `octane` or `octane2` machine on the `sgi-origami` branch at `e5dd758b28e` (commit `e5dd758b28e`,
 merged), set as `QEMU`. The boot script runs the machine with `-M octane,x-heart-bank-wrap=on` and sets
 `x-cpu-byte-order little`, which restarts the CPU at the reset vector in flash.
 

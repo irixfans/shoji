@@ -1,6 +1,6 @@
 # Review: PROM decompile-to-Rust pipeline design
 
-Reviewed: `docs/designs/prom-rust-pipeline.md` at Launcher `a6ef74c003f` (the Launcher branch that first held these documents).
+Reviewed: `docs/designs/prom-rust-pipeline.md` as first drafted.
 Line numbers are from that revision. A later commit (`971203445d8`) only names the schema and its two
 files; it does not change any finding below.
 
@@ -8,7 +8,7 @@ Checked against: promkit design `5b2348b7` (`docs/designs/prom-toolkit.md`), and
 matter, the newer promkit branch `prom/promkit-core` `5d9f982` (fetched; its design page commit `ba0bfdc`
 records the owner's one-schema decision and `tools/prom/sgi-prom.schema.json` implements it). Also the
 research notes in this directory, `<run-tool> --help`, `docs/tool-index.md`,
-`docs/origami-maintainer-guide.md`, `tools/plugins/pc-trace.c`, QEMU `31bd5b20a13`
+the run tool's maintainer guide, `tools/plugins/pc-trace.c`, QEMU `31bd5b20a13`
 (`hw/mips/sgi/sgi-machines.json`, `include/plugins/qemu-plugin.h`), sgi-retools `origin/main`
 (`b0d982b`), iris and the project `CLAUDE.md`.
 
@@ -28,7 +28,7 @@ this host. I did not read the other review file in this directory, to keep this 
 - `<run-tool> run prom` has `--icount`, `--rtc`, `--state`, `--trace`, `--pc-trace`, `--emu-id`,
   `--mac`, `--serial` (ran `--help`). `<run-tool> plugin-build` exists. `analyze mgras-trace` and
   `tests/qtest/sgi-replay-test.c` exist.
-- The Launcher analysis envelope fields (`functions`, `annotations`, `name_source`, `callers`, `callees`,
+- The run tool's analysis envelope fields (`functions`, `annotations`, `name_source`, `callers`, `callees`,
   `ranges`) are as described (`docs/analysis/README.md` lines 148-214), and "65 of 412 indirect sites" is
   there (line 75).
 - sgi-retools has `ReDecompileExport.java`, `--bsim-db`, `hostfacts.py`, `facts.py`, `reading_round.py`,
@@ -237,7 +237,7 @@ header, and say the clock is a catalogue property of the offering, not a free ch
 
 Section: Nondeterminism "Persistent state" (L551), Segment substitution (L466), Milestone (L731).
 
-Evidence. The maintainer guide (`docs/origami-maintainer-guide.md`, "Keep a machine's writable state"):
+Evidence. The maintainer guide (the run tool's maintainer guide, "Keep a machine's writable state"):
 state is created from `--firmware` only when the directory does not exist, and "an existing directory is
 reopened as the last run left it". The design's plan is "a fresh copy of one seed `--state` directory per
 run" with "`console=d` and `AutoLoad=No` already in the `env` segment", plus mixed images built by the
@@ -366,20 +366,20 @@ Fix. Add a risk row with the 909/1,549 figure and the fallback (linear disassemb
 hand-set boundaries recorded in `code.json` at a lower grade). Make "functions Ghidra left incomplete" a
 listed count per module, so the translator knows where the decompilation cannot be followed.
 
-### S13. The shoji and Launcher boundary is undefined
+### S13. The shoji and run tool boundary is undefined
 
 Section: Where each piece lives (L713-723), Stage 5, Stage 8.
 
 Evidence. Decision: trace format and comparer live in shoji. But the producer (the plugin or trace-event
-parser, `run prom`, the QEMU build container, the catalogue settings of S4) lives in Launcher, which the
-plan says shoji sits in "until the project has its own repository" and which is being wound down
-(memory index: Launcher fades out; no cross-repo dependencies). The design does not say how a shoji
-developer or CI job runs a scenario: a submodule of Launcher, a pinned container image, or a path. A trace
-format defined in shoji but emitted by Launcher's plugin also inverts the dependency.
+parser, `run prom`, the QEMU build container, the catalogue settings of S4) lives in the run tool, which the
+plan says shoji sits in "until the project had its own repository" and which is being wound down
+(no cross-repo dependencies). The design does not say how a shoji
+developer or CI job runs a scenario: a submodule of the run tool, a pinned container image, or a path. A trace
+format defined in shoji but emitted by the run tool's plugin also inverts the dependency.
 
-Fix. Define the boundary as a raw event log written by the Launcher capture (documented in the maintainer
+Fix. Define the boundary as a raw event log written by the run tool's capture (documented in the maintainer
 guide, no shoji types) and a normaliser plus the `prom-trace` format in shoji that reads it. State how
-shoji invokes `<run-tool> run prom` (and which Launcher revision it pins).
+shoji invokes `<run-tool> run prom` (and which run tool revision it pins).
 
 ### S14. Audio is designed as extraction; the evidence says it is a synthesiser
 

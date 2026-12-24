@@ -1,12 +1,12 @@
 # Windows NT 4.0 for MIPS on SGI machines
 
-> The first plan, kept as history. [plans/program.md](plans/program.md) is the current plan and [architecture.md](architecture.md) the current architecture. The text below is from 2026-11-22: "nothing here is implemented" and "plans stay in Origami" are no longer true.
+> The first plan, kept as history. [plans/program.md](plans/program.md) is the current plan and [architecture.md](architecture.md) the current architecture. The text below is from 2026-11-22: "nothing here is implemented" and "plans stay in the run tool's repository" are no longer true.
 
 Started 2026-11-22. This is the working plan for running Windows NT 4.0 for
 MIPS on emulated SGI machines. It records the owner's decisions, what the
 discovery work has established, and what is still open. Nothing here is
 implemented, and none of the research notes it cites has had independent
-review. It lives in Launcher until the project has its own repository.
+review. It lived in the run tool's repository until the project had its own repository.
 
 ## Goal
 
@@ -37,11 +37,11 @@ for MIPS. NT 3.51 is the fallback if NT 4.0 hits a hard limit.
   kernels, loaders and HALs) may be disassembled. Our reverse-engineering
   repositories may be read, including pages that carry facts graded from
   IRIX source, under the rule that implementers may read them
-  (Launcher `docs/decisions/D-0038-implementers-read-re-repositories.md`).
+  (the run tool's decision D-0038).
   IRIX source itself, the restricted software store and leaked Windows
   source stay out. The leaked Windows source is the owner's private
   archive and is never a reference. The Windows Research Kernel stays out
-  of every QEMU, iris and Launcher read path.
+  of every QEMU, iris and run tool read path.
 - **GPL references.** Rairii's PowerPC NT ports (maciNTosh,
   entii-for-workcubes) and the powermac-nt-hal forks are GPL-2.0, and
   dingusppc-nt is GPL-3.0. They are read for structure only, and no code
@@ -57,7 +57,7 @@ for MIPS. NT 3.51 is the fallback if NT 4.0 hits a hard limit.
   [the naming note](research/naming-collisions.md).
   The repository exists (private, on a private forge,
   mirrored to a private GitHub repository) and holds the BSD-3 licence, the
-  build toolchain and a denylist check. Plans and research stay in Launcher.
+  build toolchain and a denylist check. Plans and research stay in the run tool's repository.
   Shared tooling such as an NT install-image builder extends `<run-tool>`.
 
 ## What NT needs from a machine
@@ -204,7 +204,7 @@ Both readings have been reviewed and corrected. The O2 PROM also has a warm rest
 
 A reading of the IRIX PROM source we hold found evidence that SGI built a
 byte-order-switchable or little-endian PROM, and did NT or ARC compatibility
-work. Its detail sits in a private datasheet stub on a held pull request.
+work. Its detail sits in a private datasheet stub in an unmerged change.
 This plan does not use it, and implementers do not read it.
 
 The clean pass over shipped binaries (chips `a3382059`, reviewed,
@@ -366,9 +366,9 @@ Status on 2026-11-23:
 
 | Work | Owner | Blocks |
 |---|---|---|
-| shoji's GitHub mirror, an earlier issue | owner | the mirror only |
+| shoji's GitHub mirror | owner | the mirror only |
 | Windy (Indy/Indigo2): desktop reached; Seeq Ethernet remains | the Indy and Indigo2 agents | the third port |
-| R5000 in QEMU's `o2` machine, on the O2 completion branch (QEMU an earlier change, Launcher an earlier change) | O2 model session | the primary verification target |
+| R5000 in QEMU's `o2` machine, on the O2 completion branch (QEMU commit `f55a3cfcce1`, with a run-tool change) | O2 model session | the primary verification target |
 | deterministic runs, access trace and frame hash in iris | onyx2-iris | the second target and Indy work |
 | renewed review of the rewritten pipeline design | the reverse-engineering effort and an independent reviewer | milestone 1 starting |
 

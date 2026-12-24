@@ -20,8 +20,8 @@ observations or from reading code. **unknown** is open.
   included) up to the shorter run's stop, same serial transcript, same framebuffer hash. Before
   the fix they differed at the first RTC register read.
 - **Observed: the stock launcher cannot do it as shipped.** It needed an extension of
-  `tools/plugins/pc-trace.c` and a fixed RTC base. Both were done in a scratch Launcher worktree
-  and saved as a patch on the shoji branch; nothing in Launcher was committed.
+  `tools/plugins/pc-trace.c` and a fixed RTC base. Both were done in a scratch run-tool worktree
+  and saved as a patch on the shoji branch; nothing in the run tool was committed.
 - **Observed: the chime does not initialise in this model**, so there is no seed to record.
 - **Hazard, observed:** an uncapped trace wrote 18 GB in about 8 minutes (the PROM polls timers),
   and `df` reported the scratch filesystem at 100 % (330 MB free) while it ran. A record limit is now in the
@@ -87,7 +87,7 @@ Details worth knowing:
    as `assets/firmware/NAME`; `screendump NAME` takes a plain filename and writes it into the
    run directory.
 
-The patch is `tools/prom-trace/origami-pc-trace-dev.patch` on shoji branch `spike/prom-trace`.
+The patch is a plugin patch in `tools/prom-trace/` on shoji branch `spike/prom-trace`.
 
 ## 2. The capture
 
@@ -120,14 +120,14 @@ the PROM itself wrote, substitutes the variables and recomputes both. Check: wit
 reproduces the PROM's own flash byte for byte. The PROM's first-boot rewrite touched only
 `0x400e` to `0x43ff` of the image (observed).
 
-Commands (from an Launcher checkout; `S` is a scratch directory made with
+Commands (from a run-tool checkout; `S` is a scratch directory made with
 `<run-tool> scratch new o2-ref-capture`, holding `assets/firmware/o2-console-d-noautoload.bin`;
-`TOOLS` the Launcher worktree carrying the patch; `SPEC` a file containing the line
+`TOOLS` the run-tool worktree carrying the patch; `SPEC` a file containing the line
 `dev limit 20000000`):
 
 ```sh
 <run-tool> build qemu --src QEMU_WORKTREE
-export LAUNCHER_RTC_BASE=2026-01-01T00:00:00      # the spike's stand-in for --rtc-base
+export RTC_BASE=2026-01-01T00:00:00              # the spike's stand-in for --rtc-base
 RUN=$(<run-tool> run prom --machine o2 --src QEMU_WORKTREE --no-build \
   --assets-root $S --firmware assets/firmware/o2-console-d-noautoload.bin \
   --set password-clear-input=0 --set rom-at29c040a-protection=disabled \
@@ -262,5 +262,5 @@ the launcher offers only for a disk-boot run with WAV audio; I did not try it.
 - One scenario, one PROM revision (4.18), one emulator build.
 - The plugin has not been reviewed, linted for QEMU style or tested beyond the runs above; the
   GPR-by-number handle is unreviewed internals.
-- The Launcher scratch worktree used for the patch was discarded; the patch lives on the shoji
+- The run-tool scratch worktree used for the patch was discarded; the patch lives on the shoji
   branch only.

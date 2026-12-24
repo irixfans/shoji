@@ -6,7 +6,7 @@ Ratings: **established** (a published document says so), **software expectation*
 
 ## Sources
 
-Held in the Launcher Library under `graphics/nt-opengl/` unless a message id is given. Nothing here is a hardware measurement.
+Held in the project's document library under `graphics/nt-opengl/` unless a message id is given. Nothing here is a hardware measurement.
 
 | Tag | Source |
 |---|---|
