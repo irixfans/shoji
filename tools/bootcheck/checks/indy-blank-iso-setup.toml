@@ -55,68 +55,81 @@ re = 'executing scsi\(0\)disk\(2\)rdisk\(0\)partition\(1\)\\os\\winnt40\\osloade
 re = 'Windy HAL \(IP24 Indy\): MC rev 3, IOC 1\.3, R4400SC, Count [0-9]+ Hz'
 
 # Setup's Welcome screen: Enter sets up NT
+# Setup drops a key sent while it is still drawing a page, so text-mode keys repeat until the next page shows
 [[answer]]
 name = "welcome"
 crop = [0, 0, 1280, 150]
 sha256 = "c6379865c329d9192d3e3718da47fae1249a1060099432107c5d1e23a9c3e633"
-keys = ["ret"]
+until = { key = "ret", crop = [0, 0, 1280, 150], sha256 = "6356d149b61165a4c3f44209321ba3570376b36dbc4f4886fe34c60015a29020", max = 10 }
+keys = []
 
 # the mass storage list: the WD33C93 the stage reports was recognised without a driver disk
 [[answer]]
 name = "scsi"
 crop = [0, 0, 1280, 150]
 sha256 = "6356d149b61165a4c3f44209321ba3570376b36dbc4f4886fe34c60015a29020"
-keys = ["ret"]
+until = { key = "ret", crop = [0, 0, 1280, 150], sha256 = "2f7860380193bd04b30faa00ae7a1931b12313d28c8ed5d1ce618d788af8bd45", max = 10 }
+keys = []
 
-# the licence agreement: Page Down to its end, F8 agrees
+# the licence agreement: Page Down until the footer offers F8 (a key that arrives during a repaint is dropped, so a press repeats), F8 agrees
 [[answer]]
 name = "licence"
 crop = [0, 0, 1280, 150]
 sha256 = "2f7860380193bd04b30faa00ae7a1931b12313d28c8ed5d1ce618d788af8bd45"
-keys = ["pgdn*25", "f8"]
+until = { key = "pgdn", crop = [0, 984, 1280, 40], sha256 = "8ac353827e8c88886c62e722a29dd3cbc61d70d577c5975a19a7ce649c0aa694", max = 40 }
+keys = ["f8"]
 
 # the hardware list Setup made from what the firmware reports (computer, display, keyboard, pointer): "The above list matches" is the default
 [[answer]]
 name = "hardware"
 crop = [0, 0, 1280, 150]
 sha256 = "e8ed36efdf35a3ad543838bda8eb0052f0b79c0cc9b82652369a4492cb616fd8"
-keys = ["ret"]
+until = { key = "ret", crop = [0, 0, 1280, 150], sha256 = "18f68b0eff53c6898b5a81b3fd464f0771cafc640da752b0e39d3ba395a308b3", max = 10 }
+keys = []
 
-# the partition list: arcinst's 6 MB C: and the unpartitioned rest; Down and Enter make D: from it
+# the partition list: arcinst's 6 MB C: and the unpartitioned rest; Down until the footer offers C, then Enter makes D: from the rest
 [[answer]]
 name = "partitions"
-crop = [0, 0, 1280, 150]
-sha256 = "18f68b0eff53c6898b5a81b3fd464f0771cafc640da752b0e39d3ba395a308b3"
-keys = ["down", "ret"]
+# the list itself, not the title: the title shows before Setup has drawn the list
+crop = [0, 430, 1280, 110]
+sha256 = "89bf1b169a41d5af5f5f125f74ec51b5f8f171c3784092a0b2f892c7e86cc178"
+until = { key = "down", crop = [0, 984, 1280, 40], sha256 = "272195898061860850b5ce39b88420fa8a2c0b08f8dc6e8d2015888feb2564fe", max = 10 }
+keys = ["ret"]
 
 # the file system choice for the new partition (FAT is the default)
 [[answer]]
 name = "format"
 crop = [0, 0, 1280, 150]
 sha256 = "62996403cdaeac2e412f1e2000321545d45ae5eb918fca000023359852301767"
-keys = ["ret"]
+until = { key = "ret", crop = [0, 130, 1280, 160], sha256 = "51fcc8ffe8d4756f2a513f336b4c98c3b4de861b6cb992188dfe564ca7b04320", max = 10 }
+keys = []
 
 # the install directory, \\WINNT (its edit box blinks a caret, so the crop stops above it)
 [[answer]]
 name = "directory"
 crop = [0, 0, 1280, 150]
 sha256 = "970a46234c84cbd38b6f523ed6ced5d188827cb130252875a7f11c130b0a81bc"
-keys = ["ret"]
+until = { key = "ret", crop = [0, 0, 1280, 150], sha256 = "9926e50cc7e6b30373f0eeebe90f567bb288f047b462f78710fc05f7bae3f54f", max = 10 }
+keys = []
 
 # the exhaustive disk examination: Esc skips it
 [[answer]]
 name = "exam"
 crop = [0, 0, 1280, 150]
 sha256 = "9926e50cc7e6b30373f0eeebe90f567bb288f047b462f78710fc05f7bae3f54f"
-keys = ["esc"]
+until = { key = "esc", crop = [0, 130, 1280, 100], sha256 = "781e31b1084b1b87c28e615ee9ae7af5217aef71eb50a8aecf1932c212f1a7b4", max = 20 }
+keys = []
 
 # the end of text mode, after the files are copied: Enter restarts
 [[answer]]
 name = "restart"
 crop = [0, 300, 1280, 120]
 sha256 = "e7475f1e7508a3d5af2f9f048fa7df708edcc7cd7212f37712be9697382255e9"
-keys = ["ret"]
+until = { key = "ret", crop = [0, 100, 1280, 800], sha256 = "adab0b751a35e10efbb4b0c81df6b3ba972d6864890ff3d73cf7c60859681941", max = 10 }
+keys = []
 wait = 60
+# the wait covers the whole file copy from the CD, which passed 15 minutes at 39% on a loaded host
+within = 3600
 
 # GUI mode, answered as a user would. The crops are the wizard page's heading and first lines at 1280 x 1024 (the pointer rests below them).
 [[answer]]

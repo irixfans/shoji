@@ -1,4 +1,4 @@
-"""run-r5.sh's launch: the R5000 module is chosen by --cpu, and Launcher refuses EC and EP settings for it.
+"""run-r5.sh's launch: the R5000 module is chosen by --cpu, and the run tool refuses EC and EP settings for it.
 
     python3 ip32/prom/tools/test_run_r5.py"""
 import os

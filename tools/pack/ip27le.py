@@ -6,7 +6,7 @@ ARC layer in its slot, the mode word set little-endian, stored for the way a lit
     ip27le.py check FLASH LE_IMAGE.bin LAYER.bin [--lane pairs|words|bytes] [--origin200]
 
 What a little-endian CPU reads from a flash word is not known for the real part (chips platforms/ip27/dual-boot.md does not exist yet;
-`crates/nodeflash` names the readings). `--lane` says which reading the image is stored for, `pairs` being QEMU's IP27 model (an earlier change):
+`crates/nodeflash` names the readings). `--lane` says which reading the image is stored for, `pairs` being QEMU's IP27 model (commit `26d07c743ec`):
 a doubleword arrives unchanged, so a word at A comes from A ^ 4. The image is the PROM's RAM image with every 8-byte block (`words`:
 4-byte, `bytes`: none) reversed, so the CPU sees the flash as ordinary little-endian memory holding that image: instruction fetches,
 byte reads of strings, and the PROM's copy and compare loops all work unchanged. Three ranges are stored as they are, because the

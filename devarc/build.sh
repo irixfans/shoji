@@ -4,6 +4,8 @@
 #   ip27, ip35, ip30, o2   flash-BOARD.bin, a raw image from the reset vector (devarc-BOARD.elf is the ELF)
 #   ip27chain, ip35chain, ip30chain, ip22chain   layer-ip27.bin, layer-ip35.bin, layer-ip30.bin or layer-ip22.bin, the RAM image the chain
 #                          loader's shim or the little-endian PROM's hand-over stages
+#   ip22rom                flash-ip22rom.bin, the whole Indy flash image for iris: ip22/prom's little-endian reset path, the ip22chain
+#                          layer and our own video timing. Nothing of SGI's goes in.
 #   ip22                   layer-ip22.bin (the RAM image) and stub.elf (the big-endian program SGI's PROM loads; no check starts it)
 #   o2prom                 flash-o2prom.bin, the O2 PROM's ARC segment, linked for RAM
 # FEATURES adds Cargo features, with a leading comma (for example FEATURES=,ramdisk; ip22 with FEATURES=,indigo2 builds the Indigo2's stub and name). CONTAINER_ENGINE picks podman or a
@@ -19,6 +21,12 @@ if [ -z "${SHOJI_NATIVE:-}" ]; then
   trap 'rm -rf "$w"' EXIT
   CTR_MOUNTS="-v $out:$out" "$here/../tools/toolchain/ctr" "$w" \
     env FEATURES="${FEATURES:-}" sh /src/devarc/build.sh "$board" "$out"
+  exit
+fi
+if [ "$board" = ip22rom ]; then
+  SHOJI_NATIVE=1 sh "$here/build.sh" ip22chain "$out"
+  FEATURES= sh "$here/../ip22/prom/build.sh" --order le "$out/prom"
+  python3 -I "$here/../ip22/prom/tools/mkflash.py" "$out/prom/ip24prom-le.elf" "$out/layer-ip22.bin" "$out/flash-ip22rom.bin"
   exit
 fi
 cd "$here"

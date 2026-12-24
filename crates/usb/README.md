@@ -9,7 +9,7 @@ driver's start-up. Class crates (`usbhid`) read `Bus::devices()` and open pipes 
 `ohci`, and any controller that implements the trait (`ehci` for high speed, UHCI later).
 
 **Sources.** Universal Serial Bus Specification 2.0 chapters 4, 5, 7, 9 and 11 and HID 1.11 for the class requests, both
-in the Library (`launcher-docs` `library/cache/standards/usb/usb_20.pdf`, sha256 `d39698a3...`, and `hid1_11.pdf`). Every
+in the Library (`standards/usb/usb_20.pdf`, sha256 `d39698a3...`, and `hid1_11.pdf`). Every
 descriptor offset, request code, timing and hub bit the crate uses was checked against the text, with the page, in the
 [design](../../docs/designs/nt4-usb.md#10-checked-against-the-specifications). OpenBSD's `usb.c` and `uhub.c` are the BSD
 cross-check for timings. No code is copied.

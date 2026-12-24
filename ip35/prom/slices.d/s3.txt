@@ -3,7 +3,7 @@ Slice 3: from reset to the end of the "Copying PROM code to memory" line, on QEM
 Inputs
   PROM payload    segments/ip35prom.bin of the 6.210 image (promkit unpack; segment sha256 55492438...)
   QEMU            sgi-origami b5d0e2ed2da, build-fast
-  Launcher         main 96a9fe8f952 with the slice 1 plugin patch (the notebook's ip35-slice1/pc-trace-ip35.patch) merged, private
+  run tool        with the slice 1 plugin patch (the notebook's ip35-slice1/pc-trace-ip35.patch) merged, private
   Stop text       'Copying PROM code to memory ...............\t\tDONE' over physical 0x103000-0x105000 (s3.env); scenario.py --steady --tb --ram
 
 Stock captures (three runs; the second and third byte-identical, the first not: see the notebook)

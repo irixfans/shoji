@@ -1,12 +1,9 @@
 name = "origin300-desktop"
-about = """Origin 300 (QEMU origin300 with an earlier change and, stacked on it, an earlier change for the IOC3 card's INTB wiring), NT's multiprocessor kernel on its two processors. The disk is read through an ISP1040 in head E device 1, a Cad Duo (an IOC3 card with PS/2 ports) is in device 2, and QEMU's Cirrus CL-GD5446 card (a bench display, the riser has no third slot) is in device 3. ioc3kbd.sys finds the IO-8's IOC3 on PCI bus 1, which has no PS/2 ports, passes it over and takes the Cad Duo's on bus 0. Ctrl+Alt+Delete and Return reach the desktop. The disk is the one origin300-setup made, kept and booted as Setup left it (the disk's key covers this HAL and ioc3kbd.sys; no INSTALLED, no refresh). The screen crops are the stock VGA driver's at 640 x 480. At the desktop the PS/2 mouse is moved onto the Start button and clicked, and the Start menu must open."""
+about = """Origin 300 (QEMU origin300 with commit `2b494d60f2a`), NT's multiprocessor kernel on its two processors. The disk is read through an ISP1040 in head E device 1 and QEMU's Cirrus CL-GD5446 card (a bench display) is in device 2. The keyboard and mouse are the IO-8's OpenHCI controller's, under usbohci.sys. Ctrl+Alt+Delete and Return reach the desktop. The disk is the one origin300-setup made, kept and booted as Setup left it (the disk's key covers this HAL and usbohci.sys; no INSTALLED, no refresh). The screen crops are the stock VGA driver's at 640 x 480. At the desktop the USB mouse is moved onto the Start button and clicked, and the Start menu must open."""
 run = "tools/bootcheck/boot origin300-desktop"
 
 [[marker]]
 re = 'board Origin 300 \(IP35\), CPU R14000, RAM 256 MiB'
-
-[[marker]]
-re = 'IOC3 card in slot 2 at PCI 0x11000000'
 
 [[marker]]
 re = 'Sindows HAL \(IP35\): Bedrock 0x2c1100[0-9a-f]{2}, XBridge 0x2d002049 at widget 14, nasid 0, cpu A, Count [0-9]+ Hz'
@@ -18,13 +15,7 @@ re = 'Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381'
 re = '2 System Processors \[[^]]*\] MultiProcessor Kernel'
 
 [[marker]]
-re = 'ioc3kbd: keyboard reset replies 00aafa02'
-
-[[marker]]
-re = 'ioc3kbd: mouse reset replies 00aafa03'
-
-[[marker]]
-re = 'ioc3kbd: ready'
+re = 'usbohci: ready'
 
 # the Logon Information dialog: title bar, prompt and user name; the password field is left out because its caret blinks
 [[screen]]
@@ -43,7 +34,7 @@ sha256 = "1c52c4c0c3e44327f5daafacf1457892ed2164d3d9040bec8109c771360df930"
 crop = [160, 125, 320, 110]
 sha256 = "e3c5d1fc2b670a651b33f8b6cd7041f5a32e4f2f22df46966f1d7b4d4926e721"
 
-# The PS/2 mouse, as origin200-prom-desktop moves it, on this 640 x 480 console: no move over 100 counts but the first, which parks the pointer in the top
+# The USB mouse, moved as origin200-prom-desktop moves it, on this 640 x 480 console: no move over 100 counts but the first, which parks the pointer in the top
 # left corner; NT doubles a packet over 6 counts, so 10 counts right and 233 down put it on the Start button. The Setup disk keeps the Welcome box off, so
 # the Start menu opening is the click's proof. The last move starts above the taskbar, whose strip the screen test leaves out for the clock.
 [click]

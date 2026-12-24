@@ -11,9 +11,6 @@ keys = 0
 re = 'board Origin 300 \(IP35\), CPU R14000, RAM 256 MiB'
 
 [[marker]]
-re = 'IOC3 card in slot 2 at PCI 0x11000000'
-
-[[marker]]
 re = 'no NT system on disk: running Setup from the CD'
 
 [[marker]]
@@ -46,7 +43,7 @@ re = 'Sindows HAL \(IP35\)'
 re = '2 System Processors \[256 MB Memory\] MultiProcessor Kernel'
 
 [[marker]]
-re = 'ioc3kbd: ready'
+re = 'usbohci: ready'
 
 # the taskbar's Start button, drawn once the autologon has logged Administrator on and the shell is up
 [[screen]]

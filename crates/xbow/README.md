@@ -9,7 +9,7 @@ The Origin 2000's Crossbow (XBOW), widget 0. It answers one question: which Cros
 - The Crossbow error word, which the bus error path may decode, is not used. Its datasheet clearance is still open (OrigiNT design, section 4.9).
 - With more than one candidate port, the choice relies on the Hub's own widget register, which the model does not let a read check.
 
-**Sources.** The Launcher Crossbow datasheet stub, as the OrigiNT design lists it. The probe values in the tests come from QEMU's one-node Origin 2000 run under devarc.
+**Sources.** An unpublished Crossbow datasheet note, as the OrigiNT design lists it. The probe values in the tests come from QEMU's one-node Origin 2000 run under devarc.
 
 **Build and test.** `tools/build -w DIR check` runs the three host tests.
 

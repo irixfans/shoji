@@ -24,7 +24,7 @@ for half-stores); head 1's start `0x80_0000` into the widget. Internal slot *n* 
 - The windows use the XBridge's layout with four of them (two of 2 MiB, two of 1 MiB; a 2 MiB window's base is rounded to an even
   megabyte, like the XBridge's reset bases: an assumption). That layout is a software expectation from IRIX, OpenBSD and Linux headers; the PROM's own
   use of the base field (window index and widget number) is different and is not copied.
-- QEMU's `origin350` models rule R only with an earlier change (design P1 to P4); without it `bring_up` stops at its Control read-back. The model
+- QEMU's `origin350` models rule R only with commit `533beeb4c28` (design P1 to P4); without it `bring_up` stops at its Control read-back. The model
   and the crate share the inference, so a pass is agreement, not evidence. Never run on hardware.
 
 **Sources.** The chips repository's `devices/pic` page at `08c8955d` (identity, attach sequence, the SN2 PROM's set-up, interrupt
@@ -38,6 +38,6 @@ bench, not a source.
 tools/toolchain/ctr WORK sh /src/tools/toolchain/test-host.sh . -p pic
 ```
 
-**Consumers.** `bridge::pci` (configuration, the windows and the pin rule, through `Slots.head` and `Windows::pic`) and the IP35 HAL's phase 0 on a PIC board (`Head::check`, `route_pins`, `set_enable`, the direct map; host tests only). The NT ARC stage's `pic` build (`devarc/src/ip53.rs`) calls `bring_up` on both heads and uses the windows for the IOC4 and the ISP12160; it ran on QEMU's `origin350` with an earlier change.
+**Consumers.** `bridge::pci` (configuration, the windows and the pin rule, through `Slots.head` and `Windows::pic`) and the IP35 HAL's phase 0 on a PIC board (`Head::check`, `route_pins`, `set_enable`, the direct map; host tests only). The NT ARC stage's `pic` build (`devarc/src/ip53.rs`) calls `bring_up` on both heads and uses the windows for the IOC4 and the ISP12160; it ran on QEMU's `origin350` with commit `533beeb4c28`.
 **Design.** [ip35-nt-platform.md](../../docs/designs/ip35-nt-platform.md) sections 2.3, 3.3, 4.4, 4.6 and 4.9;
 [ip35-family.md](../../docs/designs/ip35-family.md) section 4.

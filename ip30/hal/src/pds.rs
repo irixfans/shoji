@@ -1,6 +1,6 @@
 //! The Octane PROM's flash PDS: the six load variables (`OSLoadOptions`, `SystemPartition`, `OSLoadPartition`, `OSLoader`, `OSLoadFilename`,
 //! `fastfan`) live in the last 64 KiB block of the boot flash, not in the DS1687. Command sequences, the block's layout and the rules for a
-//! write are those of the stock 6.5.30 PROM (Launcher `docs/datasheets/ip30-flash.md`, "Observed stock PROM software contract"; chips
+//! write are those of the stock 6.5.30 PROM (the unpublished `ip30-flash` datasheet note, "Observed stock PROM software contract"; chips
 //! `platforms/ip30/prom-environment.md`, "Flash PDS variables"). The fitted part is unidentified, so the identification words are the PROM's.
 use mmio::Io;
 

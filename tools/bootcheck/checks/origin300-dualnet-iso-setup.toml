@@ -1,7 +1,7 @@
 # The install-done, logon and desktop crops were copied from origin2000-mp2-setup and matched on the first run.
-name = "origin300-dualnet-setup"
-about = """origin300-setup's machine and Setup run with the answer files of ip35/setup-origin300-dualnet: ioc3net.sys is installed twice by the [Network] section, for the IO-8's IOC3 (BusNumber 1) and the Cad Duo's (BusNumber 0), both on DHCP, and a Run value runs d:\\dualnet.bat at each logon."""
-run = "tools/bootcheck/boot origin300-dualnet-setup"
+name = "origin300-dualnet-iso-setup"
+about = """origin300-iso-setup with a second IOC3 (a PCI card) in head E device 2 and two QEMU user networks, so that Setup's adapter search finds two IOC3s and installs ioc3net for each. The stage takes the second IOC3's PS/2 ports as the input. It makes the disk origin300-dualnet boots: a regression test of the per-IOC3 autodetect, not a supported configuration."""
+run = "tools/bootcheck/boot origin300-dualnet-iso-setup"
 
 # NoWaitAfterGuiMode and the autologon INF in the OEM tree take the three keys the install used to need: the key log must show none
 [install]
@@ -19,9 +19,9 @@ re = 'no NT system on disk: running Setup from the CD'
 [[marker]]
 re = 'executing scsi\(0\)cdrom\(4\)fdisk\(0\)\\mips\\setupldr'
 
-# the OEM HAL, named by the answer file's ComputerType
+# the HAL: no answer-file option names it, so setupldr loads the one the firmware's identifier maps to
 [[marker]]
-re = 'Setup is loading files \(SGI Origin 300 \(IP35\) Multiprocessor\)'
+re = 'Setup is loading files \(Hardware Abstraction Layer\)'
 
 # text mode's kernel
 [[marker]]
@@ -55,7 +55,7 @@ crop = [0, 452, 58, 28]
 sha256 = "1c52c4c0c3e44327f5daafacf1457892ed2164d3d9040bec8109c771360df930"
 
 # What System Properties and Windows NT Diagnostics showed, as the guest's own text (FACTS.TXT, tools/ntsetup/bench/facts.bat).
-# The machine's identifier
+# The machine's identifier: the firmware reports _mp only for more than one processor, which Setup answers with the multiprocessor kernel
 [[fact]]
 key = 'HKEY_LOCAL_MACHINE\HARDWARE\DESCRIPTION\System'
 name = "Identifier"
@@ -77,7 +77,7 @@ re = '^NUMBER_OF_PROCESSORS=2$'
 keys = 'hkey_local_machine\\hardware\\description\\system\\centralprocessor\\[0-9]+'
 count = 2
 
-# the build, the service pack and the kernel type
+# the build, the service pack and the kernel type: the uniprocessor kernel on one processor, the multiprocessor kernel on more
 [[fact]]
 key = 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
 name = "CurrentBuildNumber"
@@ -92,3 +92,13 @@ value = 'Service Pack 1'
 key = 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
 name = "CurrentType"
 value_re = '(MIPS )?Multiprocessor Free'
+
+# the display: the miniport that found its board (or, with none, the stock VGA one) is \Device\Video0 and no second video device started
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\HARDWARE\DEVICEMAP\VIDEO'
+name = '\Device\Video0'
+value_re = '(?i).*\\Services\\VgaSave\\Device0'
+
+[[fact]]
+re = '^"\\\\Device\\\\Video1"'
+absent = true

@@ -6,9 +6,6 @@ run = "tools/bootcheck/boot origin300-blank-iso-setup"
 re = 'board Origin 300 \(IP35\), CPU R14000, RAM 256 MiB'
 
 [[marker]]
-re = 'IOC3 card in slot 2 at PCI 0x11000000'
-
-[[marker]]
 re = 'no partition on the disk: running ARCINST from the CD'
 
 [[marker]]
@@ -42,7 +39,7 @@ re = 'Sindows HAL \(IP35\)'
 re = '2 System Processors \[256 MB Memory\] MultiProcessor Kernel'
 
 [[marker]]
-re = 'ioc3kbd: ready'
+re = 'usbohci: ready'
 
 # after GUI mode's restart: the installed system
 [[marker]]
@@ -55,7 +52,7 @@ re = 'Sindows HAL \(IP35\)'
 re = '2 System Processors \[256 MB Memory\] MultiProcessor Kernel'
 
 [[marker]]
-re = 'ioc3kbd: ready'
+re = 'usbohci: ready'
 
 # Setup's Welcome screen: Enter sets up NT
 [[answer]]
@@ -83,7 +80,7 @@ keys = ["f8"]
 [[answer]]
 name = "hardware"
 crop = [0, 0, 640, 200]
-sha256 = "9e4ddb1682a912da805ff93baff65b42fda8d8d89b1ed22bfea17269a1155eb8"
+sha256 = "d18d5bba7e9eaaaf4165a19b1393dbe1cf5c75bdbe538b94704fe2418d3c0d31"
 keys = ["ret"]
 
 # the partition list: arcinst's 6 MB C: and the unpartitioned rest; Down and Enter make D: from it
@@ -195,22 +192,11 @@ crop = [225, 105, 310, 70]
 sha256 = "5ce0eec860aa43e623dd3b79185de938e573453f2fda148396e8069925638113"
 keys = ["tab", "ret"]
 
+# Setup's search finds our adapter (the CD tells it the PCI IDs) and lists it
 [[answer]]
-name = "network-adapter-not-found"
-crop = [225, 105, 310, 40]
-sha256 = "851c59b64742c2f941082fe194cc2c38af812b7b29e5f8a6ea937d61fe616448"
-keys = ["tab", "tab", "ret"]
-
-[[answer]]
-name = "network-adapter-list"
-crop = [130, 195, 380, 50]
-sha256 = "29ea2e5bb7680aff8839dc4447cbfc0f6bac2ce6b20a4fc90e3f8278a0e00062"
-keys = ["s", "s", "ret"]
-
-[[answer]]
-name = "network-adapter-chosen"
-crop = [388, 383, 74, 20]
-sha256 = "d097df83b0a21614b243745145de9c36b31d0fdf95d958bc6f13758a7bda0cb2"
+name = "network-adapter-found"
+crop = [225, 185, 310, 45]
+sha256 = "203f7c6f918207a75f904ac808a39ed70c979fe336b050ecac6fba46a02ae722"
 keys = ["ret"]
 
 [[answer]]
@@ -303,7 +289,7 @@ wait = 20
 [[screen]]
 shot = "hardware"
 crop = [0, 0, 640, 200]
-sha256 = "9e4ddb1682a912da805ff93baff65b42fda8d8d89b1ed22bfea17269a1155eb8"
+sha256 = "d18d5bba7e9eaaaf4165a19b1393dbe1cf5c75bdbe538b94704fe2418d3c0d31"
 
 [[screen]]
 shot = "partitions"

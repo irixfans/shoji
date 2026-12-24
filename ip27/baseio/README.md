@@ -65,11 +65,11 @@ imported: the functions here stay `fn_<offset>` and the names in the source are 
 
 ## Capturing the monitor
 
-The pc-trace plugin's `dev` mode (Launcher `tools/plugins/pc-trace.c`) records every request from reset, which for the
+The pc-trace plugin's `dev` mode (the run tool's `tools/plugins/pc-trace.c`) records every request from reset, which for the
 monitor means 35 million records of the CPU PROM first. Two lines start the trace later: `dev from pc ADDRESS` (record
 nothing until that instruction runs) and `dev from text PA TEXT`. The slices start at `dev from pc 0xa800000001c00140`.
 The Origin 2000 runs two processors, so its capture needs the plugin to trace processor 0 only (`dev cpu`) and a far `dev stop ic` armed, and two captures of it are not identical. Both changes are
-a private Launcher patch, not in Launcher main (`docs/notebooks/prom/io6/pc-trace-from.patch`).
+a private run-tool patch, not in the run tool (`docs/notebooks/prom/io6/pc-trace-from.patch`).
 
 The command monitor waits for typed bytes, and when the host types them the number of idle polls varies from run to run, so
 two stock captures differ from the first command. The same patch adds `dev type`: `dev type text TEXT` is the input (a

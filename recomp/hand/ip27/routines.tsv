@@ -1,4 +1,6 @@
 # address	name	why it is written by hand
+0xc00000001fc00800	reset_entry	it runs without a stack until it has made one
+0xc00000001fc01cd8	recomp_reset	the reset routine's Rust half; replaces the CPU and Hub init, which clears every register
 0xc00000001fc030d4	test_icache_arrays	its translation drops tag register writes, and the check cannot run it
 0xc00000001fc032b0	test_dcache_arrays	its translation drops a tag register write and does not build
 0xc00000001fc03470	clear_icache	the check cannot run it
@@ -7,3 +9,15 @@
 0xc00000001fc035f4	test_scache_arrays	it may not touch memory between cache operations, and its translation reads registers it never set
 0xc00000001fc03aac	invalidate_scache	the check cannot run it, and it may not touch a stack
 0xc00000001fc03b10	claim_dcache_lines	it returns through a register and may not touch a stack
+0xc00000001fc0296c	recomp_exception	every exception vector ends here; the runtime calls it by this name
+0xc00000001fc057f0	write_window_entry	it writes from the uncached alias, which its translation drops
+0xc00000001fc05840	read_entry_hi	it reads from the uncached alias, which its translation drops
+0xc00000001fc05884	read_entry_lo	it reads from the uncached alias, which its translation drops
+0xc00000001fc05914	map_window_flash	it returns through a register kept across the uncached alias
+0xc00000001fc059a0	map_window_ram_uncached	it returns through a register kept across the uncached alias
+0xc00000001fc05a1c	map_window_ram_cached	it returns through a register kept across the uncached alias
+0xc00000001fc05a98	map_window_node_ram	it returns through a register kept across the uncached alias
+0xc00000001fc5ae70	setjmp	the call returns twice
+0xc00000001fc5aea4	longjmp	it returns from another function's call
+0xc00000001fc5aee4	arm_fault_return	it arms a buffer and then returns twice
+0xc00000001fc5af4c	drop_fault_return	its write to the register that holds the fault buffer is the effect

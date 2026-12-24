@@ -30,7 +30,10 @@ const STACK: usize = 8192;
 #[repr(C, align(16))]
 struct Stack([u8; STACK]);
 
+// the CPU PROMs link these into the cache-as-RAM, since their .bss is in the flash window
+#[cfg_attr(target_pointer_width = "64", link_section = ".bss.exception")]
 static mut FRAME: Frame = Frame { regs: [0; 32], hi: 0, lo: 0, epc: 0, status: 0, cause: 0, bad_vaddr: 0, resume: 0 };
+#[cfg_attr(target_pointer_width = "64", link_section = ".bss.exception")]
 static mut EXCEPTION_STACK: Stack = Stack([0; STACK]);
 
 // `address` must use only the register it loads: the other registers are still the interrupted code's.

@@ -167,8 +167,9 @@ def card_embed(img, new_elf):
     f, at, stream, _ = segment(img)
     new = regzip(stream, new_elf)
     out = bytearray(img[:at]) + new
-    out += bytes(-len(out) % 16)
+    out += bytes(-len(out) % 8)    # QEMU refuses more than 7 bytes past the stream
     rewrite_header(out, 0, f, new_elf, new)
+    struct.pack_into(">Q", out, 0x50, len(out))       # the header's declared end of the file
     return bytes(out)
 
 

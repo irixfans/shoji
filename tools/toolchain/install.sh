@@ -20,7 +20,7 @@ for stage in "$@"; do
     apt_install build-essential git nodejs curl ca-certificates python3 python3-pip python3-pefile \
       clang llvm lld libclang-dev binutils-multiarch binutils-mips-linux-gnu \
       mtools dosfstools genisoimage xorriso
-    # Pin and checksum are the ones Launcher's tools/build-env/Containerfile.iris uses.
+    # Pin and checksum are the ones the run tool's tools/build-env/Containerfile.iris uses.
     curl -fsSL -o /tmp/rustup-init \
       https://static.rust-lang.org/rustup/archive/1.29.2/x86_64-unknown-linux-gnu/rustup-init
     echo "5be191e8c70a5007074254cb74d78dbfdd25cd5a61c27de7b8e5410122ec24f4  /tmp/rustup-init" | sha256sum -c -

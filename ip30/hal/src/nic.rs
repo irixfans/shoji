@@ -1,6 +1,6 @@
 //! The station address, read from the IOC3's one-wire ID part the way the PROM's `eaddr` is (chips `platforms/ip30/prom-environment.md`:
 //! a Search ROM walk, then Read Memory on the part left selected; never Skip ROM, which the three parts on an Octane's IOC3 bus would all answer).
-//! Register layout, slot timings and page layout: Launcher
+//! Register layout, slot timings and page layout: unpublished
 //! `docs/datasheets/ioc3.md` (MicroLAN control, "The Ethernet-address NIC's read protocol"), agreed by OpenBSD `owmac` and Linux
 //! `w1`/`ioc3eth` and, for the leading CRC-8 `0x8d`, by IRIX's own reader.
 use mmio::Io;

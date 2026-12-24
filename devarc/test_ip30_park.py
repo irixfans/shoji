@@ -14,10 +14,11 @@ import test_ip27_park as base
 
 SRC = pathlib.Path(__file__).resolve().parent / "src" / "ip30.rs"
 PRID = 0xAFF50000
+CONFIG_RESET = 0x6C192603
 
 
-def program():
-    text = SRC.read_text()
+def program(src=SRC):
+    text = src.read_text()
     body = text[text.index("global_asm!(") :]
     lines = []
     chained = False  # the PROM-chained entry is a different reset path, not the one under test
@@ -35,9 +36,9 @@ def program():
             lines.append("nop")
             break
     # what follows boot_processor is the boot processor's own work: the interpreter stops there
-    cut = lines.index("boot_processor:")
+    cut = lines.index("bnez $24, secondary") + 2
     end = lines.index("secondary:")
-    lines[cut + 1 : end] = ["lui $29, 0xa006"]
+    lines[cut:end] = ["lui $29, 0xa006"]
     code, labels = [], {}
     for ln in lines:
         m = re.match(r"^(\d+|\w+):\s*(.*)$", ln)
@@ -50,11 +51,23 @@ def program():
 
 
 class Cpu(base.Cpu):
-    def __init__(self, number, mem, events=()):
-        self.code, self.labels = program()
+    """One processor, with CP0 Config as QEMU's R10000 and R12000 reset it (K0 = 3)."""
+
+    def __init__(self, number, mem, events=(), src=SRC):
+        self.code, self.labels = program(src)
         self.hub, self.mem, self.events = {PRID: base.swap(number)}, mem, list(events)
         self.r = [0] * 32
         self.steps = 0
+        self.config = CONFIG_RESET
+
+    def exec(self, op, a):
+        if op in ("mfc0", "mtc0") and a[1] == "$16":
+            if op == "mfc0":
+                self.r[base.reg(a[0])] = self.config
+            else:
+                self.config = self.r[base.reg(a[0])] & 0xFFFFFFFF
+            return
+        super().exec(op, a)
 
 
 class Park(unittest.TestCase):
@@ -98,6 +111,27 @@ class Park(unittest.TestCase):
         cpu = Cpu(1, mem, [(200, clear), (400, rebuild)] + [(n, hal) for n in range(1000, 4000, 7)])
         self.assertEqual(cpu.run(), "released")
         self.assertEqual(base.ready_block(mem, blocks), [1])
+
+
+PROM = SRC.parents[2] / "ip30" / "prom" / "src" / "le.rs"
+
+
+class KernelCacheAlgorithm(unittest.TestCase):
+    """NT puts Config.K0 in every PTE it builds, so each processor leaves the reset path with the coherent algorithm of the Origins."""
+
+    def test_both_processors_of_both_reset_paths_hand_over_coherent(self):
+        hal = (SRC.parents[2] / "ip27" / "hal" / "src" / "cache.rs").read_text()
+        origin = int(re.search(r"pte_cache: (\d) << 3 \}", hal).group(1)) << 3
+        for src in (SRC, PROM):
+            for number in (0, 1):
+                with self.subTest(source=src.name, processor=number):
+                    mem = {}
+                    base.spb(mem, 2)
+                    start = lambda m: m.__setitem__(base.BLOCKS + 64 + 28, m[base.BLOCKS + 64 + 28] | 0x100)
+                    cpu = Cpu(number, mem, [(3000, start)], src)
+                    self.assertEqual(cpu.run(), "released" if number else "boot")
+                    self.assertEqual((cpu.config & 7) << 3, origin, "the PTE cache field")
+                    self.assertEqual(cpu.config >> 3, CONFIG_RESET >> 3, "the rest of Config is as it was")
 
 
 IOC3 = pathlib.Path(__file__).resolve().parent.parent / "crates" / "ioc3" / "src" / "lib.rs"

@@ -1,12 +1,9 @@
 name = "origin300-server-setup"
-about = """NT 4.0 Server (the Server RTM CD, MIPS) installed by NT Setup itself on the Origin 300 as origin300-setup does: QEMU origin300, two processors, 512 MiB, the ISP1040 in head E's first slot holding the disk (id 1) and the CD (id 4), a Cad Duo in the second slot and QEMU's Cirrus CL-GD5446 card in the third. The answer file adds the Server licence mode (per server, 10 connections) and the computer id is the multiprocessor one, so Setup installs NTKRNLMP.EXE and the SYSTEM hive's ProductType is ServerNT. The disk it keeps is the install origin350-mp-prom-desktop-server boots, which is how a four-processor NT is reached. The screen crops are the Workstation check's, unrecorded for the Server CD."""
+about = """NT 4.0 Server (the Server RTM CD, MIPS) installed by NT Setup itself on the Origin 300 as origin300-setup does: QEMU origin300, two processors, 512 MiB, the ISP1040 in head E's first slot holding the disk (id 1) and the CD (id 4), QEMU's Cirrus CL-GD5446 card in the second and the IO-8's USB controller as the input. The answer file adds the Server licence mode (per server, 10 connections) and the computer id is the multiprocessor one, so Setup installs NTKRNLMP.EXE and the SYSTEM hive's ProductType is ServerNT. The disk it keeps is the install origin350-mp-prom-desktop-server boots, which is how a four-processor NT is reached. The screen crops are the Workstation check's, unrecorded for the Server CD."""
 run = "tools/bootcheck/boot origin300-server-setup"
 
 [[marker]]
 re = 'board Origin 300 \(IP35\), CPU R14000, RAM 256 MiB'
-
-[[marker]]
-re = 'IOC3 card in slot 2 at PCI 0x11000000'
 
 [[marker]]
 re = 'no NT system on disk: running Setup from the CD'
@@ -40,7 +37,7 @@ re = 'Sindows HAL \(IP35\)'
 re = '2 System Processors \[[^]]*\] MultiProcessor Kernel'
 
 [[marker]]
-re = 'ioc3kbd: ready'
+re = 'usbohci: ready'
 
 # the end of GUI mode: its closing dialog, before the key that restarts the computer
 [[screen]]

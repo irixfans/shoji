@@ -19,13 +19,18 @@ probe! {
     p_tlbwr() = rt::tlbwr();
     p_tlbp() = rt::tlbp();
     p_sync() = rt::sync();
+    p_mfc1() -> u32 = rt::mfc1::<12>();
+    p_mtc1(v: u32) = rt::mtc1::<12>(v);
     p_trap() = rt::trap::<7>();
+    p_divide() = rt::trap::<7168>();
 }
 
 #[cfg(target_pointer_width = "64")]
 probe! {
     p_dmfc0() -> u64 = rt::dmfc0::<14>();
     p_dmtc0(v: u64) = rt::dmtc0::<14>(v);
+    p_dmfc1() -> u64 = rt::dmfc1::<14>();
+    p_dmtc1(v: u64) = rt::dmtc1::<14>(v);
 }
 
 /// test_rt.py's device: plain RAM.
@@ -47,6 +52,8 @@ probe! {
 
 #[cfg(target_pointer_width = "32")]
 probe! {
+    p_load64_low(p: *const u64) -> u32 = rt::load64(p) as u32;
+    p_store64(p: *mut u64, high: u32, low: u32) = rt::store64(p, u64::from(high) << 32 | u64::from(low));
     p_setjmp_twice(buf: *mut u32) -> i32 = setjmp_twice(buf);
     p_call_on_stack(function: i32, top: u32) -> i32 = rt::call_on_stack(1, 2, 3, function, top);
     p_seen(a: i32, b: i32, c: i32, d: i32) -> i32 = seen(a, b, c, d);

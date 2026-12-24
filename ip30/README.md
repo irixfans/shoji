@@ -2,7 +2,7 @@
 
 The NT 4.0 platform layer for the SGI Octane and Octane2 (IP30 software platform, R10000 and R12000), the
 Octane port of [the design](../docs/designs/octane-nt-platform.md). It runs on QEMU's `octane` and `octane2`
-with the emulator-only `x-heart-bank-wrap` and the CPU byte-order restart (QEMU an earlier change) and nowhere else:
+with the emulator-only `x-heart-bank-wrap` and the CPU byte-order restart (QEMU commit `e5dd758b28e`) and nowhere else:
 no real Octane has RAM at physical 0 or runs little-endian. All Rust, `no_std`, built with the toolchain in
 `tools/toolchain`.
 

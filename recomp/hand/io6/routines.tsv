@@ -1,0 +1,9 @@
+# address	name	why it is written by hand
+0xc000000011c00140	monitor_entry	it runs before its mapping exists and moves to a stack of its own
+0xc000000011c00294	recomp_monitor_start	the entry's second half; SGI's clears by bounds that leave out our .bss
+0xc000000011c00854	recomp_monitor_map	it writes the TLB and, on the entry path, returns to another address
+0xc000000011c00000	recomp_exception	every exception ends here; the address is the image's header, not a routine
+0xc000000011c84440	setjmp	the call returns twice
+0xc000000011c84474	longjmp	it returns from another function's call
+0xc000000011c844b4	arm_fault_return	it arms a buffer and then returns twice
+0xc000000011c8451c	drop_fault_return	its write to the register that holds the fault buffer is the effect

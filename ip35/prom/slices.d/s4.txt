@@ -3,7 +3,7 @@ Slice 4: from reset to the end of the "No other nodes present; becoming partitio
 Inputs
   PROM payload    segments/ip35prom.bin of the 6.210 image (sha256 d74b4b7e...; payload bytes 4096 to 1,480,360; segment sha256 55492438...)
   QEMU            sgi-origami b5d0e2ed2da, build-fast
-  Launcher         main 96a9fe8f952 with the slice 1 plugin patch merged (99d12309047), private
+  run tool        with the slice 1 plugin patch merged (99d12309047), private
   Stop            console text 'No other nodes present; becoming partition master\r\n' (s4.env), cut with tools/console_stops.py --copy 2;
                   scenario.py --steady --tb --ram --stop-ic 3900000000 (the text is in RAM, so the plugin's text stop never fires: the first capture, which
                   asked for 'Loading BASEIO prom' there, ran to its 60,000,000-record limit)
@@ -46,8 +46,8 @@ Twins (B and C, the same options with --stop-ic 3895481805, about 4,700 instruct
 
 
 Recapture on a current QEMU (2026-12-18; metadata and the slice 1 window list in docs/notebooks/prom/ip35-slice4-1f21b82a56d/)
-  Inputs          QEMU sgi-origami 1f21b82a56d build-fast; Launcher main 26b3367b66b with the fold patch refreshed against it
-                  (docs/notebooks/prom/ip35-slice1/pc-trace-ip35-origami-26b3367b66b.patch); scenario.py --steady --tb --ram --limit 60000000
+  Inputs          QEMU sgi-origami 1f21b82a56d build-fast; the run tool with the fold patch refreshed against it
+                  (docs/notebooks/prom/ip35-slice1/pc-trace-ip35-26b3367b66b.patch); scenario.py --steady --tb --ram --limit 60000000
                   --stop-ic 3900000000; the hybrid is shoji main f68fdd2c's ip35prom through tools/pack/overlay.py (1,483 functions replaced)
   Where it ends   The text has one run of stores and no line end in it: console_stops.py --cut OUT --copy 1 with 'No other nodes present; becoming
                   partition master'. Stock: record 16,951,382, 1,132,616,815 instructions (34,528,563 records and 3,895,481,805 instructions on

@@ -1,6 +1,6 @@
 # The install-done, logon and desktop crops were copied from origin2000-mp2-setup and matched on the first run.
 name = "origin300-setup"
-about = """Origin 300 (QEMU origin300 with an earlier change and, stacked on it, an earlier change for the IOC3 card's INTB wiring) running NT 4.0 Setup itself through devarc, unattended, on two processors. The ISP1040 in head E's first slot holds the disk (id 1) and the CD (id 4), a Cad Duo is in the second slot and QEMU's Cirrus CL-GD5446 card (a bench display) in the third. The stage finds no NT system on the disk and starts setupldr from the CD; text mode loads our HAL as the OEM HAL (a computer id ending in _mp, so the multiprocessor kernel is installed), the CD's own vga.sys on the bench display (the CD's cirrus.sys keeps no mode for the CL-GD5446) and our ioc3kbd.sys, which the CD's TXTSETUP.SIF maps to the keyboard and pointer nodes and lists in [Extenders.Load] (Microsoft's I8042PRT.SYS is untouched), copies the files and writes the boot variables to the NVRAM; the guest restarts, boots what Setup installed for GUI mode, restarts again and boots the installed system to the Logon Information dialog and, with the blank Administrator password, the desktop on QEMU's Cirrus CL-GD5446 card; then the guest's logon batch writes FACTS.TXT, which the [[fact]] tables match."""
+about = """Origin 300 (QEMU origin300 with commit `2b494d60f2a`) running NT 4.0 Setup itself through devarc, unattended, on two processors. The ISP1040 in head E's first slot holds the disk (id 1) and the CD (id 4). QEMU's Cirrus CL-GD5446 card (a bench display) is in the second, and the keyboard and mouse are the IO-8's OpenHCI controller's. The stage finds no NT system on the disk and starts setupldr from the CD; text mode loads our HAL as the OEM HAL (a computer id ending in _mp, so the multiprocessor kernel is installed), the CD's own vga.sys on the bench display (the CD's cirrus.sys keeps no mode for the CL-GD5446) and our usbohci.sys, which the CD's TXTSETUP.SIF maps to the keyboard and pointer nodes and lists in [Extenders.Load] (Microsoft's I8042PRT.SYS is untouched), copies the files and writes the boot variables to the NVRAM; the guest restarts, boots what Setup installed for GUI mode, restarts again and boots the installed system to the Logon Information dialog and, with the blank Administrator password, the desktop on QEMU's Cirrus CL-GD5446 card; then the guest's logon batch writes FACTS.TXT, which the [[fact]] tables match."""
 run = "tools/bootcheck/boot origin300-setup"
 
 # NoWaitAfterGuiMode and the autologon INF in the OEM tree take the three keys the install used to need: the key log must show none
@@ -9,9 +9,6 @@ keys = 0
 
 [[marker]]
 re = 'board Origin 300 \(IP35\), CPU R14000, RAM 256 MiB'
-
-[[marker]]
-re = 'IOC3 card in slot 2 at PCI 0x11000000'
 
 [[marker]]
 re = 'no NT system on disk: running Setup from the CD'
@@ -46,7 +43,7 @@ re = 'Sindows HAL \(IP35\)'
 re = '2 System Processors \[256 MB Memory\] MultiProcessor Kernel'
 
 [[marker]]
-re = 'ioc3kbd: ready'
+re = 'usbohci: ready'
 
 # the taskbar's Start button, drawn once the autologon has logged Administrator on and the shell is up
 [[screen]]

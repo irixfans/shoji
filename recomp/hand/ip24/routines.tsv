@@ -1,0 +1,6 @@
+# address	name	why it is written by hand
+0xbfc003c0	reset_entry	it runs without RAM or a stack until it has brought the memory up
+0xbfc01070	recomp_reset	the reset path's Rust half; SGI's routine here sizes the memory, which the runtime does before it
+0xbfc00e40	recomp_exception	every exception vector ends here; the runtime calls it by this name
+0xbfc42030	setjmp	the call returns twice
+0xbfc42064	longjmp	it returns from another function's call

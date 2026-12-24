@@ -716,6 +716,10 @@ class Smoke(unittest.TestCase):
         n = Newport(**{"cmap0": 0x32, **kw})
         return self.boot(newport_tables(), newport=n), n
 
+    def test_our_own_timing_table_brings_the_board_up(self):
+        b = self.boot(mkflash.own_tables(), newport=Newport(cmap0=0x32))
+        self.assertIn(b"1280 x 1024 at 60 Hz, 24 planes", b.text)
+
     def test_the_graphics_reset_is_pulsed_before_the_board_is_touched(self):
         b, n = self.up()
         pulse = [i for i, e in enumerate(n.log) if e[0] == "mc"][-2:]

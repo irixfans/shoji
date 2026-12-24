@@ -1,0 +1,7 @@
+# address	another name translated callers or hand-written ones have for the routine there
+0xc00000001fc0230c	init_i2c_controller
+0xc00000001fc5ac50	start_node_timer
+0xc00000001fc58c3c	run_prom_main
+0xc00000001fc5aea4	longjmp_5aea4
+0xc00000001fc5aee4	setfault
+0xc00000001fc5af4c	restorefault

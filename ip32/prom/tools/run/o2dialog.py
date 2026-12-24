@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Boot an O2 PROM image on QEMU and play serial steps on the console, with no Launcher in the way.
+"""Boot an O2 PROM image on QEMU and play serial steps on the console, with no run tool in the way.
 
 usage: o2dialog.py --qemu BIN [--cpu NAME] [--clear-input] [--gdb SOCKET] [--timeout S] [--settle S]
                    [--qemu-arg ARG]... IMAGE OUTDIR [-- STEP...]

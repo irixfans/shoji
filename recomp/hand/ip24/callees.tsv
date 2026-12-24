@@ -1,0 +1,7 @@
+# address	our name for a translated routine that hand-written ones call
+0xbfc00a3c	setup_peripheral_bus
+0xbfc00bd0	start_audio_transmit
+0xbfc00d58	setup_interrupts
+0xbfc00dcc	setup_scsi
+0xbfc039e0	setup_serial_console
+0xbfc02000	prom_main

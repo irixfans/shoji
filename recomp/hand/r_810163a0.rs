@@ -1,5 +1,5 @@
 extern "C" {
-    fn FlushAllCaches();
+    fn run_cache_flush_hook();
 }
 
 /// # Safety
@@ -13,6 +13,6 @@ pub unsafe extern "C" fn call_on_fresh_stack(
     stack_top: core::ffi::c_int,
 ) -> core::ffi::c_int {
     // the caller has usually just loaded `function`'s code
-    FlushAllCaches();
+    run_cache_flush_hook();
     recomp_rt::call_on_stack(first, second, third, function, stack_top as u32)
 }

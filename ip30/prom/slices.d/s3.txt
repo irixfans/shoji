@@ -3,7 +3,7 @@ Slice 3: from reset to the first graphical screen, "Running power-on diagnostics
 Inputs
   PROM image      IP30prom.bin from the IRIX 6.5.30 media, 879,312 bytes, sha256 ee4722ca6f9b821ffadf156346c4d69bf5be71fc4b911cee75e36a1f51a49972
   QEMU            sgi-origami b5d0e2ed2da, build-fast (the Octane's models are unchanged since 26d07c743ec, which slice 2 used)
-  Launcher         main b273dc01c5a with the folds patch (docs/notebooks/prom/ip35-slice1/pc-trace-ip35.patch) cherry-picked (a private worktree, not landed)
+  run tool        with the folds patch (docs/notebooks/prom/ip35-slice1/pc-trace-ip35.patch) cherry-picked (a private worktree, not landed)
   Machine         octane, one processor, --icount 3, --rtc vm,base=2026-01-01T00:00:00, --emu-id 42, fresh NVRAM and clock files, the default IMPACT (SI) graphics board
   Trace           dev ram, dev tb, dev foldcache, dev timer 0xff20000 (HEART's counter), dev stop ic 303,000,000, limit 150,000,000 records (s3.env)
   Stop            the first run of the block at physical 0x1fc420c4, the block that follows the delay loop in fn_41fe4, at instruction 302,541,482 (record 22,984,756 of the stock trace).

@@ -1,4 +1,4 @@
-"""o2dialog.py boots an O2 PROM image on the given QEMU and plays serial steps, with no Launcher involved (python3 -I ip32/prom/tools/run/test_o2dialog.py)."""
+"""o2dialog.py boots an O2 PROM image on the given QEMU and plays serial steps, with no run tool involved (python3 -I ip32/prom/tools/run/test_o2dialog.py)."""
 import importlib.util
 import os
 import pathlib
@@ -47,7 +47,7 @@ c.close()
 
 
 class Command(unittest.TestCase):
-    def test_the_o2_gets_the_bench_launch_without_origami(self):
+    def test_the_o2_gets_the_bench_launch_without_the_run_tool(self):
         mod = load()
         a = mod.parse(["--qemu", "q", "img", "out"])
         cmd = mod.command(a, "/d/flash.bin", "/d")
@@ -58,7 +58,7 @@ class Command(unittest.TestCase):
         self.assertEqual(cmd[cmd.index("-cpu") + 1], "R10000")
         self.assertEqual(cmd[cmd.index("-icount") + 1], "shift=3,align=off,sleep=off")
         self.assertIn("clock=vm", cmd[cmd.index("-rtc") + 1])
-        self.assertFalse(any("origami" in x.lower() for x in cmd))
+        self.assertFalse(any("run prom" in x for x in cmd))
 
     def test_cpu_clear_input_and_gdb_are_options(self):
         mod = load()

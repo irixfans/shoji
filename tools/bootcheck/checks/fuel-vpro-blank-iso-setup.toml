@@ -197,22 +197,11 @@ crop = [545, 377, 310, 70]
 sha256 = "98be5f9251d7115a0300f16db4254af1862f7f72b5cb6032ed8273dc2a31858c"
 keys = ["tab", "ret"]
 
+# Setup's search finds our adapter (the CD tells it the PCI IDs) and lists it
 [[answer]]
-name = "network-adapter-not-found"
-crop = [545, 377, 310, 40]
-sha256 = "30c2ef5f6df1fc738a942a935a4ac9d434f7480a63391f6304202bbca717b2ce"
-keys = ["tab", "tab", "ret"]
-
-[[answer]]
-name = "network-adapter-list"
-crop = [450, 467, 380, 50]
-sha256 = "4eb192f7cf14c51dc2ebf03f193685b7e042c95250af09687d99f04ab0a0c0d0"
-keys = ["s", "s", "ret"]
-
-[[answer]]
-name = "network-adapter-chosen"
-crop = [708, 655, 74, 20]
-sha256 = "42b5b0948b4e22d1af8069e8e1fd97f5c9a29295f78e3b6ee2efabf90e0db59a"
+name = "network-adapter-found"
+crop = [545, 457, 310, 45]
+sha256 = "401aef890508a1c0afe64f7b42eab68db73a70696dad9c2886763867fc80a2c0"
 keys = ["ret"]
 
 [[answer]]

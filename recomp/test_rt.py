@@ -15,10 +15,10 @@ LE = "mipsel" in os.environ["RECOMP_TARGET"] or "64el" in os.environ["RECOMP_TAR
 
 WANT = {
     "p_mfc0": "mfc0 v0,c0_status", "p_mtc0": "mtc0 a0,c0_status",
-    "p_cache": "cache 0x15,0(a0)", "p_tlbr": "tlbr", "p_tlbwi": "tlbwi", "p_tlbwr": "tlbwr", "p_tlbp": "tlbp", "p_sync": "sync", "p_trap": "break 0x7",
+    "p_cache": "cache 0x15,0(a0)", "p_tlbr": "tlbr", "p_tlbwi": "tlbwi", "p_tlbwr": "tlbwr", "p_tlbp": "tlbp", "p_sync": "sync", "p_mfc1": "mfc1 v0,$f12", "p_mtc1": "mtc1 a0,$f12", "p_trap": "break 0x0,0x7", "p_divide": "break 0x7",
 }
 if WIDE:
-    WANT.update({"p_dmfc0": "dmfc0 v0,c0_epc", "p_dmtc0": "dmtc0 a0,c0_epc"})
+    WANT.update({"p_dmfc0": "dmfc0 v0,c0_epc", "p_dmtc0": "dmtc0 a0,c0_epc", "p_dmfc1": "dmfc1 v0,$f14", "p_dmtc1": "dmtc1 a0,$f14"})
 
 
 def run(*cmd):
@@ -211,7 +211,8 @@ class Windows(unittest.TestCase):
         self.assertEqual(call("p_node_write64", 0x100000, 8, 0x0123456789ABCDEF)[1][8:].hex(), "0123456789abcdef")
 
     def test_a_doubleword_is_one_access(self):
-        for name, op in [("p_read64_low", "ld"), ("p_write64", "sd")]:
+        pointers = [] if WIDE else [("p_load64_low", "ld"), ("p_store64", "sd")]
+        for name, op in [("p_read64_low", "ld"), ("p_write64", "sd")] + pointers:
             with self.subTest(name):
                 accesses = [i.split()[0] for i in body(name) if i.split()[0] in ("lw", "sw", "ld", "sd", "lwl", "lwr", "swl", "swr") and "(sp)" not in i]
                 self.assertEqual(accesses, [op])

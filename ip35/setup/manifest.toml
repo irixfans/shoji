@@ -26,20 +26,20 @@ source = "inf/autologn.inf"
 dest = "$OEM$/WELCOME.INF"
 source = "inf/welcome.inf"
 
-# The Cad Duo's PS/2 keyboard and mouse. Text mode gives the service the pointer entry's group, and inf/kbdport.inf sets Keyboard Port.
+# The IO-8's OpenHCI controller and the USB keyboard and mouse on it, as in ip35/setup-origin300-usb (inf/kbdport.inf sets the group).
 [[driver]]
-name = "ioc3kbd"
+name = "usbohci"
 class = "keyboard"
-sys = "build:ioc3kbd.sys"
+sys = "build:usbohci.sys"
 routes = ["text"]
 type = 1
 start = 1
 group = "Keyboard Port"
-identifier = "SGI-IOC3-KEYB"
-description = "SGI IOC3 keyboard"
-pointer_identifier = "SGI-IOC3M"
-pointer_key = "ioc3ptr"
-pointer_description = "SGI IOC3 pointer"
+identifier = "SGI-USB-KEYB"
+description = "SGI USB keyboard"
+pointer_identifier = "SGI-USBM"
+pointer_key = "usbptr"
+pointer_description = "SGI USB pointer"
 
 [[file]]
 dest = "$OEM$/KBDPORT.INF"

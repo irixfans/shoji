@@ -3,7 +3,7 @@ Slice 3: from the end of the copy to the DONE after "Discovering local IO", on Q
 Inputs
   PROM payload    segments/ip27prom.bin of the 6.156 image (sha256 c2c69bf3...), run as the flash image unchanged
   QEMU            sgi-origami e5dd758b28e, build-fast
-  Launcher         the pc-trace dev mode of an earlier change (head 52f0093bc28) merged onto main f630f380154 (merge
+  run tool        the pc-trace dev mode, not yet merged (head 52f0093bc28) merged onto main f630f380154 (merge
                   f4426df3b07), in a private worktree
   Stop text       'Discovering local IO ......................\t\tDONE' (s3.env)
   Cap             20,000,000 records; the stop fires at record 9,500,473

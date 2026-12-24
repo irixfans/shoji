@@ -3,8 +3,8 @@ Slice 1: from reset to the banner line, on QEMU origin300 (two processors, 512 M
 Inputs
   PROM payload    segments/ip35prom.bin of the 6.210 image (promkit unpack; segment sha256 55492438...)
   QEMU            sgi-origami 0b261798b42, build-fast
-  Launcher         main c96aec7cf14 with an earlier change's head fa2f2fdb537 merged, plus private changes (the plugin's folds, a stop text over
-                  a range, vCPU 0 only; a hybrid image taken from LAUNCHER_PROM_HYBRID)
+  run tool        with the unmerged pc-trace `dev` mode fa2f2fdb537 merged, plus private changes (the plugin's folds, a stop text over
+                  a range, vCPU 0 only; a hybrid image taken from SHOJI_PROM_HYBRID)
   Stop text       'Aug 26, 2004' over physical 0x103000-0x105000 (s1.env)
 
 Stock captures (two runs, same settings)

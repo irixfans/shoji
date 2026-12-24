@@ -155,6 +155,7 @@ description = "SGI Origin 200 and Origin 2000 (IP27), multiprocessor"
 [[driver]]
 name = "ioc3net"
 class = "net"
+pci = "10a9:0003"
 sys = "build:ioc3net.sys"
 inf = "oemnadi3.inf"
 cdinf = "drv:ioc3net/oemsetup.inf"

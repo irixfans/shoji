@@ -23,7 +23,7 @@ source = "inf/autologn.inf"
 dest = "$OEM$/WELCOME.INF"
 source = "inf/welcome.inf"
 
-# The PS/2 keyboard and mouse of the IOC3 (Origin 300, Fuel) and the IOC4 (PIC machines): each tree names its own. Text mode gives the service the
+# The PS/2 keyboard and mouse of the IOC3 (Fuel) and the IOC4 (PIC machines): each tree names its own. Text mode gives the service the
 # pointer entry's group, and the kbdport INFs set Keyboard Port.
 [[driver]]
 name = "ioc3kbd"
@@ -42,6 +42,21 @@ pointer_description = "SGI IOC3 pointer"
 [[file]]
 dest = "$OEM$/KBDPORT.INF"
 source = "inf/kbdport.inf"
+
+# The Origin 300's own input: the IO-8's OpenHCI controller, which the stage describes as SGI-USB-KEYB and SGI-USBM.
+[[driver]]
+name = "usbohci"
+class = "keyboard"
+sys = "build:usbohci.sys"
+routes = ["text"]
+type = 1
+start = 1
+group = "Keyboard Port"
+identifier = "SGI-USB-KEYB"
+description = "SGI USB keyboard"
+pointer_identifier = "SGI-USBM"
+pointer_key = "usbptr"
+pointer_description = "SGI USB pointer"
 
 [[driver]]
 name = "ioc4kbd"
@@ -153,6 +168,7 @@ description = "SGI ISP12160 SCSI Controller"
 [[driver]]
 name = "ioc3net"
 class = "net"
+pci = "10a9:0003"
 sys = "build:ioc3net.sys"
 inf = "oemnadi3.inf"
 cdinf = "drv:ioc3net/oemsetup.inf"
@@ -168,6 +184,7 @@ group = "NDIS"
 [[driver]]
 name = "bcm570x"
 class = "net"
+pci = "14e4:1645"
 sys = "build:bcm570x.sys"
 inf = "oemnadbc.inf"
 cdinf = "drv:bcm570x/oemsetup.inf"

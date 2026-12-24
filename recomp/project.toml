@@ -1,3 +1,7 @@
 # What the rewrite rules call in the generated crates.
 runtime = "recomp_rt"
 registers = "crate::registers"
+
+[access64]
+read = "recomp_rt::load64"
+write = "recomp_rt::store64"

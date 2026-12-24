@@ -1,6 +1,6 @@
 #!/bin/bash
 # Needs M5_RUN (unpack/, stock-d.bin, stock-g.bin and the cap-stock-* captures) and a QEMU: QEMU_O2 (or QEMU) names the bench's qemu-system-mips64,
-# QSRC (or M5_QEMU) a QEMU tree whose build-fast/ holds one. No Launcher.
+# QSRC (or M5_QEMU) a QEMU tree whose build-fast/ holds one. No run tool.
 # usage: dialog.sh IMAGE OUTDIR [--cpu NAME] [-- STEP...]  boots the O2 image on QEMU, drives the serial console
 # with steps "send:TEXT" / "sendcr:TEXT" / "expect:TEXT" (ordered), saves the console log to OUTDIR/mace-a.log
 # (CLEAR_INPUT=1 leaves the password bypass jumper off; the default 0 reads it as on; QEMU_ARGS adds QEMU arguments)

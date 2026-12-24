@@ -1,7 +1,7 @@
 /// # Safety
 /// `address` must be a mapped instruction line, with the cache sizes set up.
 #[no_mangle]
-pub unsafe extern "C" fn icache_fill_block(address: core::ffi::c_int) {
+pub unsafe extern "C" fn icache_fill_block(address: u32) {
     #[inline(never)]
     unsafe extern "C" fn fill(address: u32) {
         // the primary instruction cache's line size, as the cache set-up leaves it
@@ -23,5 +23,5 @@ pub unsafe extern "C" fn icache_fill_block(address: core::ffi::c_int) {
     }
     // uncached, so that filling cannot replace the code that fills; jumps inside stay uncached
     let uncached = fill as *const () as usize | 0x2000_0000;
-    core::mem::transmute::<usize, unsafe extern "C" fn(u32)>(uncached)(address as u32);
+    core::mem::transmute::<usize, unsafe extern "C" fn(u32)>(uncached)(address);
 }

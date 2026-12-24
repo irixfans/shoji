@@ -29,5 +29,5 @@ NT_KITS=/path/to/mirror tools/toolchain/ctr $W sh /src/drivers/ql12160/build.sh
 It ends with `tools/toolchain/check-scsiport.py` (machine `0x166`, native, relocations, imports from `scsiport.sys` only).
 
 Run under NT on QEMU's `fuel`: `tools/bootcheck/boot fuel-prom-desktop` boots from a Jazz-made NT disk on the onboard
-controller's first bus to the desktop (the ip35 notebook, 2026-11-26). Under NT on QEMU's `origin350` (PIC little-endian mode, QEMU an earlier change): `tools/bootcheck/boot origin350-prom-boot` reads the system from the IO9's chip on bus 0 to the Begin Logon screen (the ip35 notebook, 2026-11-27); no keyboard there yet. Not run: Tezro, two disks, any
+controller's first bus to the desktop (the ip35 notebook, 2026-11-26). Under NT on QEMU's `origin350` (PIC little-endian mode, QEMU commit `533beeb4c28`): `tools/bootcheck/boot origin350-prom-boot` reads the system from the IO9's chip on bus 0 to the Begin Logon screen (the ip35 notebook, 2026-11-27); no keyboard there yet. Not run: Tezro, two disks, any
 hardware, bus resets with commands in flight.

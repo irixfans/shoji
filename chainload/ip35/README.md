@@ -34,7 +34,7 @@ The reset is the stock PROM's own restart: reset enable 1, then a local and port
 
 The 64-bit ARCS vector, the doubleword store at eight times the unit address and the 16-bit read at twice it are observed on PROM 6.210 under
 QEMU's `origin300`; the flash commands are the sequences the PROM itself uses ([nodeflash](../../crates/nodeflash/README.md)). That the
-hardware replays the flash word at a cold reset is **inferred** (chips `platforms/ip35/reset-mode-bits.md`); QEMU models it (an earlier change). That the
+hardware replays the flash word at a cold reset is **inferred** (chips `platforms/ip35/reset-mode-bits.md`); QEMU models it (commit `9da262fdc5c`). That the
 node reset the PROM and IRIX issue is a cold reset for the processors is **inferred**, and the IP35 case is rated an approximation in QEMU's page.
 Which byte order a little-endian CPU reads a flash word in is **unknown**: the block is built for the byte reading, which is QEMU's. The tail
 past the payload is outside the processor's reset view in QEMU, which is why the stub is in sector 0 and reads the tail through the boot space;

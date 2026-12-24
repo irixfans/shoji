@@ -1,4 +1,4 @@
-; Text mode gives ioc3kbd the pointer entry's group. It replaces i8042prt, which sits in Keyboard Port, so put it there. Run from cmdlines.txt.
+; Text mode gives usbohci the pointer entry's group. It replaces i8042prt, which sits in Keyboard Port, so put it there. Run from cmdlines.txt.
 [Version]
 Signature = "$Windows NT$"
 
@@ -6,4 +6,4 @@ Signature = "$Windows NT$"
 AddReg = Kbdport.AddReg
 
 [Kbdport.AddReg]
-HKLM,"SYSTEM\CurrentControlSet\Services\ioc3kbd","Group",0,"Keyboard Port"
+HKLM,"SYSTEM\CurrentControlSet\Services\usbohci","Group",0,"Keyboard Port"

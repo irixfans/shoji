@@ -1,6 +1,6 @@
 # What an attended install from the SGI CD leaves. The drivers the Origin 300 does not need stay out: an ISP1040 option card holds its disk,
-# and the IOC3's PS/2 ports are its input. The OpenGL drivers of the family's boards, the IOC3 Ethernet adapter bound by Setup's network page and the audio driver are installed.
-not_installed = ["ql12160", "ioc4kbd", "bcm570x"]
+# and the IO-8's USB controller is its input. The OpenGL drivers of the family's boards, the IOC3 Ethernet adapter bound by Setup's network page and the audio driver are installed.
+not_installed = ["ql12160", "ioc3kbd", "ioc4kbd", "bcm570x"]
 
 [[value]]
 hive = "software"

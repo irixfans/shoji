@@ -1,12 +1,12 @@
 # recomp: the generated PROM crates and their runtime
 
 The crates the [decompile-to-Rust pipeline](../tools/recomp/README.md) generates, for the O2 PROM (IP32, R5000 to R10000) and
-the Origin CPU and base-I/O PROMs (IP27, then IP35; R10000). None is generated yet.
+the Origin CPU and base-I/O PROMs (IP27, then IP35; R10000) and the Indy PROM (IP24; R4x00, 32-bit). None is generated yet.
 
 | Path | What |
 |---|---|
-| `rt/` | the runtime: one privileged instruction per function, the exception entry, the O2's stack switches and jumps, device windows and big-endian table reads. The only inline assembly under `recomp/` |
-| `hand/` | the routines written by hand, the O2's at the top and the IP27's in `ip27/`, each directory listing its own with their reasons in `routines.tsv` |
+| `rt/` | the runtime: one privileged instruction per function, the exception entry, the Origin reset entry, cache clears, fault report and fault buffers, the Indy's reset entry, the IO6's entry and vectors, the O2's stack switches and jumps, device windows and big-endian table reads. The only inline assembly under `recomp/` |
+| `hand/` | the routines written by hand, the O2's at the top, the IP27's in `ip27/`, the IO6's in `io6/` and the Indy's in `ip24/`, each directory listing its own with their reasons in `routines.tsv` |
 | `probe/` | links every runtime function for `test_rt.py`, which reads each one's instruction and runs the exception entry in Unicorn |
 | `Cargo.toml` | the workspace of the runtime, the probe and the generated crates |
 | `build.sh` | builds the probe for both byte orders of MIPS IV o32 and n64 and runs the test |
@@ -15,14 +15,17 @@ Build and test with `tools/build recomp`. The step also runs [`tools/recomp-lint
 which fails on `asm!` outside `rt/`, a register name, an address used as a name or a function pointer, or a `goto` state machine. The step also runs clippy with warnings as errors, on the lint and on the runtime for each target.
 
 [`tools/recomp-crate`](../tools/recomp-crate) assembles translated routines (one `r_<addr>.rs` each) that pass the
-per-routine check into one PROM's crate (`--image o2`, the default, `ip27`, `io6` or `ip35`), outside any checkout because they are decompiled SGI code. A callee in the set is
+per-routine check into one PROM's crate (`--image o2`, the default, `ip27`, `io6`, `ip35` or `ip24`), outside any checkout because they are decompiled SGI code. A callee in the set is
 imported, so rustc checks the caller against its definition; `report.tsv` lists the rest and any disagreeing signatures or
 types. `--registers FILE` takes the `registers.rs` that `sgi-rulesgen` writes beside its `rules.toml`, as
 `crate::registers`; units the rewrite rules changed need it. In the toolchain image,
 `tools/recomp-crate/count.sh [--image NAME] [--registers FILE] [--strict] UNITS RESULTS.json WORKDIR` builds the crate in both byte orders,
 leaving out what does not compile, then runs `recomp-lint` and clippy over what is left. Each crate's `report.tsv` gets a
-`check` line per rule (`asm`, `raw address`, `register name`, `state machine`, `clippy`, which includes rustc's warnings) and
+`check` line per rule (`asm`, `raw address`, `unnamed routine`, `register name`, `state machine`, `clippy`, which includes rustc's warnings) and
 `findings.tsv` lists every finding; `--strict` fails on any.
+
+A translated routine under a runtime symbol's name (`memset`, `memcpy`, `strlen` and the like) that does not take and
+return as much as C's is exported as `sgi_<name>`, which rustc accepts; its callers follow.
 
 `recomp-link` (built beside `recomp-crate`; runs in the toolchain image) links such a crate and SGI's data into the O2
 `firmware` segment and packs it with [`pack.py`](../tools/pack/pack.py) into `OUT/prom.bin`:
@@ -57,7 +60,8 @@ Sections nothing refers to are discarded and the routines lost that way listed (
 callers is listed too). The roots are the entry routine, every routine in `hand/routines.tsv`, the routines SGI's
 pointers name and the runtime's `exception_entry`. It writes no image when there is no entry routine; when a name is
 unresolved (listed with the number of routines that declare it or pointers that name it); when a routine has an integer
-constant that points into SGI's code (`sgi-code`); when the ELF has a MIPS release 2 opcode; or when the result does not
+constant that points into SGI's code (`sgi-code`, which for an Origin PROM includes a hand-written routine's physical and
+cached kseg0 addresses); when the ELF has a MIPS release 2 opcode; or when the result does not
 fit below `0x81100000` or in the 512 KiB flash.
 
 Only the firmware segment's routines are linked, with whatever they call. Routines of the flash's other segments (the
@@ -71,28 +75,80 @@ library defines stay the library's, and constants into SGI's code are only liste
 `--measure` links the same crate with every missing routine as a stub and every firmware routine kept, reports the sizes
 and the fit, and leaves no image. It reads small by whatever the missing routines would add.
 
-An Origin PROM's crate (`ip27`, `io6` or `ip35`, known by its package name) is linked and measured only:
+An Origin PROM's crate (`ip27`, `io6` or `ip35`, known by its package name) takes no PROM.json:
 
 ```sh
-recomp-link CRATE ip27/prom/targets/TARGET.json OUT --facts IMAGE --segment FILE --measure
+recomp-link CRATE ip27/prom/targets/TARGET.json OUT --facts IMAGE --segment FILE [--measure | --trap-missing]
 ```
 
 `IMAGE` is `ip27prom-6.156.img` or `io6prom-6.156.img` under the facts' `ip27/generated`, or `ip35prom-6.210.img`
-under `ip35/generated`, and `FILE` the segment unpacked from your own image. Those facts give no regions, so
-everything after the last routine is taken for SGI's data, and `code space` is what lies before it. Nothing is written: an image needs `rb_fn_` sections for
-[`freelink.py`](../tools/pack/freelink.py) and the hand-written machine routines, which go in `hand/ip27`,
-`hand/io6` and `hand/ip35`.
+under `ip35/generated`, and `FILE` the segment unpacked from your own image. The image is flat, the segment's size: SGI's
+data where SGI had it, our code and constants in the other code regions, and in each vector slot a `j` or `jal`, as SGI's
+had, to the routine of ours. `.bss` goes above the RAM the facts say SGI's PROM uses. `OUT/prom.bin` is a CPU PROM
+payload with SGI's byte sum. A base I/O PROM is written as `OUT/monitor.bin`, its ELF with our sizes, with a jump at the
+entry; `tools/pack/baseio.py card-embed io6prom.img OUT/monitor.bin OUT/io6prom.img` puts it on the card's image.
+No Origin image boots yet. Under QEMU a `--trap-missing` CPU PROM runs its reset entry as far as
+`start_node_timer`, and a base I/O monitor started by SGI's CPU PROM maps itself, clears its RAM and stops at its
+main routine; each reports that trap itself. A little-endian
+image also needs `tools/pack/ip27le.py`, which has not been tried on one.
+
+The Indy's crate (`ip24`) links the same way:
+
+```sh
+recomp-link CRATE ip22/prom/targets/TARGET.json OUT --facts IMAGE --segment FILE [--measure | --trap-missing]
+```
+
+`IMAGE` is `ip24prom-5.3revb10.bin` under the facts' `ip22/generated` and `FILE` your own 512 KiB image. The image is flat
+at 0xbfc00000, with pointers SGI stored through the cached window at 0x9fc00000 kept there; `.bss` is at 0xa8720000, and
+the exception vectors are the slots from 0x200 up. It needs data regions in the facts, which chips does not record for
+this PROM yet, so it writes no image from the stock facts ([notebook](../docs/notebooks/recomp-indy.md)).
+
+`recomp-data` writes SGI's data alone, for a checker that runs SGI's code at its own addresses over little-endian data:
+
+```sh
+recomp-data --image o2|ip27|io6|ip35|ip24 --facts IMAGE --segment FILE OUT
+```
+
+`IMAGE` and `FILE` are `recomp-link`'s. `OUT` must be outside any checkout and gets SGI data, so none of it may be committed:
+
+- `data.bin`: every data region of the facts, swapped as above, one after another in address order;
+- `regions.toml`: a `[[region]]` per data region, with `address` (a hex string, the virtual address the original has it
+  at), `offset` into `data.bin` and `size`. Every data byte is in a region, swapped or not. SGI's zero-initialised data
+  is in neither;
+- `unswapped.tsv`: what kept SGI's order for want of a fact, as `recomp-link` lists it.
+
+Pointers are byte-swapped and not relocated: they still point where SGI's did.
 
 Routines the per-routine check cannot verify and no translator can express are written by hand in `hand/`, from
 [their spec](../docs/research/specs/spec-fw-recomp-hand.md): one line of `hand/routines.tsv` (address, name, reason) and
 one `r_<addr>.rs`, which is a single function or a `pub use` of a runtime routine. `recomp-crate` takes a listed routine
-over any translated one for its address, also under the name `fn_<addr>` and the translated unit's name. `tools/recomp-crate/tests/hand.rs` links them
+over any translated one for its address, also under the name `fn_<addr>` and the translated unit's name. A translated
+routine that hand-written ones call by a name of ours is listed in `hand/callees.tsv` (address, name). `recomp-link`
+refuses a hand-written routine that defines or declares a name the facts hold only as a working label (C's `setjmp` and
+`longjmp` excepted). `tools/recomp-crate/tests/hand.rs` links them
 over stand-ins and runs them under Unicorn in both byte orders. The O2's `init_trap_vectors` points the
-four vectors at the runtime's exception entry.
+four vectors at the runtime's exception entry. A translated routine that declares the facts' name for `recomp_exception`'s address gets that
+entry too.
+
+The IO6 monitor's entry is `rt/`'s too (the crate's `io6-entry` feature), with its two Rust halves in `hand/io6`
+([spec](../docs/research/specs/spec-fw-recomp-entry-io6.md)); `tools/recomp-crate/tests/hand_io6.rs` links and runs
+them.
 
 The IP27's are in `hand/ip27`, with [their own spec](../docs/research/specs/spec-fw-recomp-hand-ip27.md):
-the cache clears, self-tests and the cache-as-RAM fill. `tools/recomp-crate/tests/hand_ip27.rs` links and runs them; the
-reset routine and exception vectors are not written.
+the cache clears, self-tests and the cache-as-RAM fill. The IP27's and IP35's TLB routines, which run part of the way
+from the boot flash's uncached alias, have [a spec of their own](../docs/research/specs/spec-fw-recomp-hand-tlb.md).
+The reset entry is `rt/`'s (the crate's `ip27-reset` feature), with its Rust half listed at 0x1cd8
+([spec](../docs/research/specs/spec-fw-recomp-reset-ip27.md)).
+The IP35's in `hand/ip35` are the same entry under its own feature (`ip35-reset`) and Rust half
+([spec](../docs/research/specs/spec-fw-recomp-reset-ip35.md)). `tools/recomp-crate/tests/hand_ip27.rs` links and runs both.
+
+The Indy's are in `hand/ip24`, with `rt/`'s reset entry (the crate's `ip24-reset` feature), which brings up the memory with
+the little-endian Indy PROM's [`mcinit.rs`](../ip22/prom/src/mcinit.rs)
+([spec](../docs/research/specs/spec-fw-recomp-reset-ip24.md)); `tools/recomp-crate/tests/hand_ip24.rs` links and runs
+them, and `tests/indy.rs` links a synthetic crate.
+
+Each Origin image has a `recomp_exception` that reports a fault on the lamps and stops
+([spec](../docs/research/specs/spec-fw-recomp-exceptions-origin.md)).
 
 ## What a generated crate must do
 

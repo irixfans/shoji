@@ -29,7 +29,7 @@ leaves node 0 big-endian and nothing is reset.
 
 The 64-bit ARCS vector (SPB at `0x1000`, the firmware vector at `+0x40`, 8-byte entries, 64-bit counts and file ids) is observed on 6.156 under
 QEMU. The flash window, command set and mode-word record are those of [nodeflash](../../crates/nodeflash/README.md). That the hardware
-replays the mode word at a cold reset is inferred (chips `platforms/ip27/dual-boot.md`); QEMU models it (held an earlier change). Nothing has run on hardware.
+replays the mode word at a cold reset is inferred (chips `platforms/ip27/dual-boot.md`); QEMU models it (commit `9da262fdc5c`). Nothing has run on hardware.
 
 ## Build and test
 

@@ -34,13 +34,13 @@ and the node's local reset for a restart.
 
 ## What it does not cover yet
 
-- Head E's interrupts without QEMU an earlier change: the base `origin300` wired none, so `ql10wnt` waited for a command that
-  completed but never interrupted. The drivers here poll the Cad Duo's keyboard, so its own interrupt (INTB, level not routed) is unused.
+- Head E's interrupts without QEMU commit `2b494d60f2a`: the base `origin300` wired none, so `ql10wnt` waited for a command that
+  completed but never interrupted. The drivers for an IOC3 card there poll, so its own interrupt (INTB, level not routed) is unused.
 - Device interrupts on the second processor (they are enabled for the first only), more than two processors, and an IPI or load test.
 - IOC3 devices on head F beyond polled drivers: `ioc3ser.sys` and `ioc3kbd.sys` find the IOC3 on bus 1, but its interrupt is not routed and the
-  Origin 300's IO-8 has no PS/2 ports. The keyboard is a Cad Duo (an IOC3 card with PS/2 ports) in head E's option slot, which is PCI bus 0: the
-  stage sets up its BAR and window, the HAL's bus 0 code serves it unchanged and `ioc3kbd.sys` takes it. No resource assignment for bus 1.
-- The PIC family (Origin 350, Tezro, Onyx 350): a platform block of version 5 (board kind 6) names the PIC widget. Phase 0 checks both heads, routes their pins through `crates/pic`, takes the IOC4's BAR0 from head 0, maps UART 0 and prints the banner there; configuration cycles, device windows and slot assignment go through `bridge::pci`'s PIC head. The IOC4's calendar clock is read through the same M48T35 code as the IOC3's (BAR0 + `0x87ff8`, byte lane xor 3, year base 1968). The IOC4's interrupt mask and divisor, a head in PCI-X mode, slot assignment on head 1 and big BARs are not written. The stage's Origin 350 front-end writes the block, and the HAL has run on QEMU's `origin350` to a logged-in desktop (`origin350-prom-desktop`, QEMU an earlier change); nothing ran on a machine. The Origin 3000 is not covered. The Fuel (`Board::Fuel`, platform block board kind 5) runs on the same HAL: the onboard head's pins are routed (Hub levels 24 to 31, bus 1) for `ql12160.sys`.
+  Origin 300's IO-8 has no PS/2 ports: its input is USB (`usbohci.sys`). An IOC3 card in head E (PCI bus 0) still gets its BAR and window from the
+  stage, which only `origin300-dualnet` uses. No resource assignment for bus 1.
+- The PIC family (Origin 350, Tezro, Onyx 350): a platform block of version 5 (board kind 6) names the PIC widget. Phase 0 checks both heads, routes their pins through `crates/pic`, takes the IOC4's BAR0 from head 0, maps UART 0 and prints the banner there; configuration cycles, device windows and slot assignment go through `bridge::pci`'s PIC head. The IOC4's calendar clock is read through the same M48T35 code as the IOC3's (BAR0 + `0x87ff8`, byte lane xor 3, year base 1968). The IOC4's interrupt mask and divisor, a head in PCI-X mode, slot assignment on head 1 and big BARs are not written. The stage's Origin 350 front-end writes the block, and the HAL has run on QEMU's `origin350` to a logged-in desktop (`origin350-prom-desktop`, QEMU commit `533beeb4c28`); nothing ran on a machine. The Origin 3000 is not covered. The Fuel (`Board::Fuel`, platform block board kind 5) runs on the same HAL: the onboard head's pins are routed (Hub levels 24 to 31, bus 1) for `ql12160.sys`.
 
 ## Setup answer sets
 
@@ -48,8 +48,8 @@ Each `ip35/setup-*` directory is one machine's unattended Setup: `winnt.sif`, `t
 
 | Directory | Machine and kernel | Beyond the board's disk, keyboard and HAL |
 |---|---|---|
-| `setup`, `setup-server` | Origin 300, multiprocessor, Cad Duo | the Cad Duo's IOC3 keyboard |
-| `setup-origin300-usb` | Origin 300, multiprocessor, no Cad Duo | `usbohci.sys` on the IO-8's OpenHCI controller, `ioc3ser.sys`, a Cirrus CL-GD5446 console |
+| `setup`, `setup-server` | Origin 300, multiprocessor | `usbohci.sys` on the IO-8's OpenHCI controller |
+| `setup-origin300-usb` | Origin 300, multiprocessor | `usbohci.sys`, `ioc3ser.sys`, `ioc3net.sys`, a Cirrus CL-GD5446 console |
 | `setup-origin350`, `setup-tezro`, `setup-onyx350` (and `-server`) | PIC boards, multiprocessor | `bcm570x.sys`, `ioc4ser.sys` |
 | `setup-origin350-up`, `setup-tezro-up`, `setup-onyx350-up` | PIC boards, uniprocessor | the same; the desktop, net and serial checks boot these |
 | `setup-onyx350-audio-up` | `setup-onyx350-up` for an Onyx 350 with a DM8 option board in head 1 | `ice1724.sys` and `ice1724.dll`, installed from `cmdlines.txt` by `drivers/ice1724/unattend.inf` |

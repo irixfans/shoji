@@ -30,7 +30,7 @@
 # for the ip32prom step and IO6PROM_PAYLOAD, the base I/O monitor's ELF that the ip27prom.bin payload
 # carries (`tools/pack/baseio.py extract PAYLOAD OUT.elf`), for the io6prom step. The ip35baseio step needs no payload of its
 # own: it takes the IP35 monitor out of IP35PROM_PAYLOAD and checks that the rebuild laid over it gives back every byte.
-# On the host each of them that is not set defaults to its image on Launcher's test bench (the directory SHOJI_BENCH names, which every
+# On the host each of them that is not set defaults to its image on the run tool's test bench (the directory SHOJI_BENCH names, which every
 # bench env file sets: ip27/ip27prom.payload.bin, ip27/io6prom.elf, ip30/ip30prom.payload.bin, ip35/ip35prom.payload.bin,
 # ip24/ip24prom-5.3revB10.bin, ip22/ip22prom-5.3revE.bin, ip32/prom-unpack) when the file is there, so a landing runs every PROM's scenarios. A variable that is set wins, and set to
 # nothing it skips that PROM's scenarios, which print that they skipped. With SHOJI_BENCH unset nothing is defaulted and they skip.
@@ -109,7 +109,7 @@ in_tooling() {
   (cd /src/ip30/setup && python3 -m unittest)
   (cd /src/ip32/setup && python3 -m unittest)
   (cd /src/ip32/smoke && python3 -m unittest)
-  (cd /src/devarc && python3 -m unittest test_o2_cache_keys test_o2_serial_nodes test_o2_net_node test_o2prom_clock test_o2_byte_order test_o2_cold_reset test_o2_scsi test_flash_lane test_isp_wait test_ip27_park test_ip30_park test_ip35_park test_prelude test_console_log test_stop_dump test_run_iris)
+  (cd /src/devarc && python3 -m unittest test_o2_cache_keys test_o2_serial_nodes test_o2_net_node test_o2prom_clock test_o2_byte_order test_o2_cold_reset test_o2_scsi test_flash_lane test_isp_wait test_ip27_park test_ip30_park test_ip35_park test_prelude test_console_log test_stop_dump test_launch_capture test_run_iris)
   for d in crime kona odsy; do (cd /src/drivers/$d && python3 -m unittest test_oemsetup); done
   (cd /src/drivers/crime && python3 -m unittest test_ship)
   (cd /src/drivers/mgras && python3 -m unittest test_display_inf)
@@ -405,6 +405,7 @@ in_devarc() {
   FEATURES=,newport sh /src/devarc/build.sh ip22 /w/out/devarc-ip22
   FEATURES=,newport,indigo2 sh /src/devarc/build.sh ip22 /w/out/devarc-ip22-indigo2
   FEATURES=,newport sh /src/devarc/build.sh ip22chain /w/out/devarc-ip22chain
+  FEATURES=,newport sh /src/devarc/build.sh ip22rom /w/out/devarc-ip22rom
   FEATURES=,gr2,indigo2 sh /src/devarc/build.sh ip22chain /w/out/devarc-ip22chain-indigo2-gr2
   FEATURES=,impact-gio,indigo2 sh /src/devarc/build.sh ip22chain /w/out/devarc-ip22chain-indigo2-impact
   # the layer reads the saved record the Indy's little-endian PROM writes

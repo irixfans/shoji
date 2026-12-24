@@ -833,7 +833,7 @@ class BootPreflightTest(unittest.TestCase):
                        QEMU=str(d / "qemu"), IP27PROM_PAYLOAD=str(d / "payload"))
             r = subprocess.run(["bash", str(HERE / "boot"), "origin200-prom-desktop"], env=env, capture_output=True, text=True)
         self.assertEqual(r.returncode, 2, r.stderr)
-        self.assertIn("lacks QEMU an earlier change", r.stderr)
+        self.assertIn("lacks QEMU commit 26d07c743ec", r.stderr)
 
 
 class BootConcurrentTest(unittest.TestCase):
@@ -2930,7 +2930,7 @@ class Ip35CrashChecksTest(unittest.TestCase):
 
     def dump_log(self, machine, complete=True, second_boot=True):
         first = {
-            "origin300": b"Sindows HAL (IP35): Bedrock 0x2c11006c, XBridge 0x2d002049 at widget 14, nasid 0, cpu A, Count 100000000 Hz\nioc3kbd: ready\n",
+            "origin300": b"Sindows HAL (IP35): Bedrock 0x2c11006c, XBridge 0x2d002049 at widget 14, nasid 0, cpu A, Count 100000000 Hz\nusbohci: ready\n",
             "origin350": (b"PIC at widget 15, Bedrock at widget 0xa (read from its widget control register), IOC4 console at 0xc3600380\n"
                           b"executing scsi(0)disk(1)rdisk(0)partition(1)\\os\\winnt40\\osloader.exe\n"
                           b"Sindows HAL (IP35): Bedrock 0x2c11006c, PIC 0x3d102049 at widget 15, nasid 0, cpu A, Count 100000000 Hz\nioc4kbd: ready\n"),
@@ -4113,7 +4113,7 @@ class Ip35NetCheckFilesTest(unittest.TestCase):
 class SetupInputsOnTheRepoTest(unittest.TestCase):
     """setup_inputs on the real answer-file directories, manifests and devarc, with a build that has the files the Setup branches hand prepare."""
     BOOT = (HERE / "boot").read_text()
-    CHECKS = ["origin200-setup", "origin200-mp-setup", "rad4-setup", "origin2000-setup", "origin2000-mp2-setup", "origin300-setup", "origin300-dualnet-setup", "origin300-usb-setup", "origin300-usb-up-setup", "origin300-server-setup",
+    CHECKS = ["origin200-setup", "origin200-mp-setup", "rad4-setup", "origin2000-setup", "origin2000-mp2-setup", "origin300-setup", "origin300-usb-setup", "origin300-usb-up-setup", "origin300-server-setup",
               "origin200-server-setup", "origin2000-server-setup", "origin2000-mp2-server-setup", "o2-setup", "o2-16-setup", "o2-32-setup", "o2-server-setup", "indy-setup", "indigo2-setup",
               "origin350-setup", "origin350-up-setup", "origin350-audio-up-setup", "origin350-server-setup", "tezro-setup", "tezro-up-setup", "tezro-audio-up-setup", "tezro-usb-setup", "tezro-server-setup", "onyx350-setup", "onyx350-up-setup", "onyx350-audio-up-setup", "onyx350-usb-setup", "origin350-usb-setup",
               "onyx350-server-setup", "fuel-setup", "fuel-vpro-setup", "tezro-vpro-up-setup", "onyx350-vpro-up-setup", "onyx350-kona-up-setup",
@@ -4196,7 +4196,8 @@ class SetupInputsOnTheRepoTest(unittest.TestCase):
         def keep(name):
             t = {k: v for k, v in tomllib.loads((CHECKS / f"{name}.toml").read_text()).items() if k not in ("name", "about", "run")}
             # the family CD's computer name and kernel come from the firmware's identifier, and its facts add the display and the identifier it reports
-            t["marker"] = [m for m in t.get("marker", []) if "Setup is loading files" not in m["re"] and "System Processor" not in m["re"]]
+            # and its Setup installs the machine's Ethernet adapter, which the plain answer sets do not all do
+            t["marker"] = [m for m in t.get("marker", []) if "Setup is loading files" not in m["re"] and "System Processor" not in m["re"] and m["re"] != "bcm570x: up"]
             t.pop("fact", None)
             # the plain Origin 2000 and two-processor checks draw on the bench's OEM bochsvga at 800 x 600; the family CD has none, so its screens' crops and hashes are the Origin 200's.
             # The family's answer file asks the RAD4 for 800 x 600 where the plain RAD4 check's asks 1280 x 1024
@@ -4365,10 +4366,10 @@ class SetupProfileTest(unittest.TestCase):
                 self.assertEqual((p["port"], p["board"], p["machine"], p["nfeatures"], p["ssmp"], p["smem"], p["scsi"], p["stage"]),
                                  ("ip35", "ip35", "origin300", ",park-delay", "2", "512M", "bus=isp0.0", "ip35,park-delay"))
                 self.assertIn("qlogic-isp1040,bus=head-e.0,addr=1,id=isp0", p["isp"])
-                self.assertIn("-device cirrus-vga,bus=head-e.0,addr=3,romfile=", p["card"])
+                self.assertIn("-device cirrus-vga,bus=head-e.0,addr=2,romfile= -device usb-kbd -device usb-mouse", p["card"])
         self.assertEqual(self.profile("origin300-setup")["nfeatures"], "")
 
-    def test_the_origin_300_usb_setup_has_no_cad_duo_and_the_cirrus_card_in_the_second_slot(self):
+    def test_the_origin_300_usb_setup_has_no_ioc3_card_and_the_cirrus_card_in_the_second_slot(self):
         p = self.profile("origin300-usb-setup")
         self.assertEqual((p["port"], p["machine"], p["ssmp"], p["smem"], p["scsi"]), ("ip35", "origin300", "2", "512M", "bus=isp0.0"))
         self.assertEqual(p["card"], "-device cirrus-vga,bus=head-e.0,addr=2,romfile= -device usb-kbd -device usb-mouse")
@@ -4467,6 +4468,11 @@ class IndyIrisRunWiringTest(unittest.TestCase):
             self.assertEqual([r for r in res if "halted" in r], ["AutoLoad is off: halted"] * 2)
             self.assertLess(res.index("== power cycle =="), len(res) - 1 - res[::-1].index("AutoLoad is off: halted"), "the second halt follows the power cycle")
             self.assertTrue(any("restored from the NT block" in r for r in res) and any("seeded from the volume-header disk" in r for r in res))
+
+    def test_the_rom_checks_start_the_indy_checks_from_devarcs_flash(self):
+        for needle in ("indy-rom-desktop) ip22_rom=1 check=indy-le-prom-desktop toml=indy-le-prom-desktop ;;", "ip22_rom=1 check=indy-iso-setup toml=indy-blank-iso-setup;",
+                       "sh /src/devarc/build.sh ip22rom /o/devarc", "export DEVARC_LE_FLASH=$out/devarc/flash-ip22rom.bin"):
+            self.assertIn(needle, self.BOOT)
 
     def test_the_ip22_return_checks_run_os_type_without_the_stage_page_the_origin_300_uses(self):
         self.assertIn('elif [ -n "$ip22_switch" ]; then ostype_batch "$out/BENCH.BAT" \'irix /y\'', self.BOOT)
@@ -6004,7 +6010,7 @@ class Ip35Ip30DispatchTest(unittest.TestCase):
     FUNCS = boot_funcs("iso_family", "setup_src", "ip35_ip30_setup_for")
     # a check -> the Setup check whose disk it boots; "" is a check that boots no NT disk
     MAPPED = {
-        "origin300-desktop": "origin300-setup", "origin300-dualnet": "origin300-dualnet-setup",
+        "origin300-desktop": "origin300-setup", "origin300-dualnet": "origin300-dualnet-iso-setup",
         "origin350-mp-prom-desktop": "origin350-setup", "origin350-mp-prom-desktop-server": "origin350-server-setup",
         "origin350-prom-desktop": "origin350-up-setup", "origin350-prom-boot": "origin350-up-setup", "origin350-net": "origin350-up-setup", "origin350-serial": "origin350-up-setup",
         "tezro-prom-desktop": "tezro-up-setup", "tezro-two-pic-desktop": "tezro-up-setup", "tezro-mp-prom-desktop": "tezro-server-setup", "onyx350-prom-desktop": "onyx350-up-setup", "onyx350-kona-desktop": "onyx350-kona-up-setup", "onyx350-usb": "onyx350-usb-setup", "tezro-usb": "tezro-usb-setup", "origin350-usb": "origin350-usb-setup",
@@ -6551,7 +6557,7 @@ class Ip35Ip30SetupWiringTest(unittest.TestCase):
     def test_an_octane_setup_run_seeds_the_system_partition_in_the_flash_pds_and_takes_extra_qemu_arguments(self):
         # the stage cannot write the PDS, and Setup stops at "No valid system partitions" without SystemPartition there
         self.assertIn("DEVARC_IP30_PDS=$([ $board != ip30 ] || echo 'SystemPartition=scsi(0)disk(1)rdisk(0)partition(1)')", self.BOOT)
-        self.assertIn("-device scsi-cd,$scsi,scsi-id=4,drive=c0 $card $shim_disk ${blank:+-nic user} ${BOOT_QEMU_EXTRA:-}", self.BOOT)
+        self.assertIn("-device scsi-cd,$scsi,scsi-id=4,drive=c0 $card $shim_disk $iso_nics ${BOOT_QEMU_EXTRA:-}", self.BOOT)
 
     def test_the_octane_stop_check_boots_octane_desktops_machine_and_ends_on_the_hals_stop_line(self):
         port, machine, mem, serial, extra = self.octane_profile("octane-stop")

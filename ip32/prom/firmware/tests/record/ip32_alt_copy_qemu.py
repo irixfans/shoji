@@ -467,8 +467,8 @@ def boot_and_run(a, build, image, scenarios, alt_blob, tag, emu_id):
     shutil.copyfile(image, work / "assets-root" / "assets" / "firmware" / "image.bin")
     spec = work / "spec.txt"
     spec.write_text("dev\ndev limit %d\n" % SPEC_LIMIT)
-    origami = str(a.run_tool)
-    cmd = [origami, "run", "prom", "--machine", "o2", "--src", str(a.qemu), "--no-build", "--assets-root",
+    tool = str(a.run_tool)
+    cmd = [tool, "run", "prom", "--machine", "o2", "--src", str(a.qemu), "--no-build", "--assets-root",
            str(work / "assets-root"), "--firmware", "assets/firmware/image.bin", "--emu-id", str(emu_id), "--icount", "3",
            "--rtc", "vm,base=2026-01-01T00:00:00", "--pc-trace", str(spec), "--background",
            "--set", "password-clear-input=0", "--set", "rom-at29c040a-protection=disabled",
@@ -490,7 +490,7 @@ def boot_and_run(a, build, image, scenarios, alt_blob, tag, emu_id):
             pass
         time.sleep(0.2)
     else:
-        sh([origami, "qmp", run, "quit"])
+        sh([tool, "qmp", run, "quit"])
         raise SystemExit("%s: no `Option? ` within 15 minutes" % tag)
     if alt_blob is not None:
         (run_dir / "alt.bin").write_bytes(alt_blob)
@@ -501,7 +501,7 @@ def boot_and_run(a, build, image, scenarios, alt_blob, tag, emu_id):
         script = run_dir / "batch.gdb"
         script.write_text(gdb_script(build, batch, run_dir, alt_blob, len(scenarios)))
         for _ in range(3):      # an attach can fail before any scenario starts (the container did not come up)
-            g = sh([origami, "gdb", run, "--batch", "--timeout", str(30 + 4 * len(batch)), "--file", str(script)])
+            g = sh([tool, "gdb", run, "--batch", "--timeout", str(30 + 4 * len(batch)), "--file", str(script)])
             got = parse_gdb(g.stdout)
             if got:
                 break
@@ -517,9 +517,9 @@ def boot_and_run(a, build, image, scenarios, alt_blob, tag, emu_id):
             obs[sc.idx] = {"status": "no result (the guest did not return to the host)"}
             pending = batch[i + 1:] + pending
             break
-    sh([origami, "qmp", run, "quit"])
+    sh([tool, "qmp", run, "quit"])
     for _ in range(120):
-        if "\trunning\t" not in sh([origami, "status", run]).stdout:
+        if "\trunning\t" not in sh([tool, "status", run]).stdout:
             break
         time.sleep(1)
     trace = run_dir / "pc-trace.txt.dev.jsonl"

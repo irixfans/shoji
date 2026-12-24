@@ -1,0 +1,28 @@
+#!/usr/bin/env python3
+"""usage: nicdhcp SYSTEM_HIVE   Turns DHCP on for every ioc3net adapter in an installed NT 4.0 hive, as the Network applet would:
+unattended Setup's [TCParameters] reaches one adapter only."""
+import struct
+import sys
+
+import hivex
+
+DWORD, MULTI = 4, 7
+
+
+def main(path):
+    h = hivex.Hivex(path, write=True)
+    services = h.node_get_child(h.node_get_child(h.root(), "ControlSet001"), "Services")
+    adapters = [n for n in h.node_children(services) if h.node_name(n).startswith("ioc3net") and h.node_name(n) != "ioc3net"]
+    for n in adapters:
+        tcpip = h.node_get_child(h.node_get_child(n, "Parameters"), "Tcpip")
+        zero = "0.0.0.0\0\0".encode("utf-16le")
+        h.node_set_value(tcpip, {"key": "EnableDHCP", "t": DWORD, "value": struct.pack("<I", 1)})
+        h.node_set_value(tcpip, {"key": "IPAddress", "t": MULTI, "value": zero})
+        h.node_set_value(tcpip, {"key": "SubnetMask", "t": MULTI, "value": zero})
+        print(f"nicdhcp: {h.node_name(n)}")
+    h.commit(None)
+    return 0 if len(adapters) == 2 else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1]))

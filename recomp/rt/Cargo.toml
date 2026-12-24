@@ -4,3 +4,13 @@ version = "0.0.0"
 edition = "2021"
 publish = false
 description = "The machine-level code of the generated PROM crates: one privileged instruction per function and the exception entry"
+
+[features]
+# the IP27's reset entry, which names the routines an IP27 crate gives it
+ip27-reset = []
+# the IP35's
+ip35-reset = []
+# the Indy's reset entry, which brings the memory up first
+ip24-reset = []
+# the IO6 monitor's entry, which names the routines an IO6 crate gives it
+io6-entry = []

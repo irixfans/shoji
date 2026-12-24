@@ -3,7 +3,7 @@ Slice 6: from the line "Checking partitioning information" to the CPU PROM's las
 Inputs
   PROM payload    segments/ip27prom.bin of the 6.156 image (sha256 c2c69bf3...), run as the flash image unchanged
   QEMU            sgi-origami e5dd758b28e, build-fast
-  Launcher         the pc-trace dev mode of an earlier change (head fa2f2fdb537) merged onto main c96aec7cf14 (merge 00c71398f31),
+  run tool        the pc-trace dev mode, not yet merged (head fa2f2fdb537) merged onto main c96aec7cf14 (merge 00c71398f31),
                   in a private worktree; the plugin built from that tree against the QEMU tree's plugin header
   Stop text       'Loading BASEIO prom .......................\t\tDONE' (s6.env). The console prints "No other nodes present;
                   becoming partition master", then the Loading line; the next bytes are the base I/O PROM's own banner

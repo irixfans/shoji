@@ -1,8 +1,8 @@
 ; SGI IOC3 Ethernet Adapter: Network, Adapters, Add, Have Disk, then the directory this file is in.
 ; NT 4.0's script form for an adapter (OptionType = NetAdapter): copies ioc3net.sys, makes the
-; driver's and the adapter's services, and writes BusType and BusNumber (NdisInterfacePci, the IOC3 on the Bridge).
+; driver's and the adapter's services, and writes BusType, BusNumber and SlotNumber (NdisInterfacePci, one IOC3).
 ; No NetworkAddress is written: the driver reads the machine's own address, and a NetworkAddress
-; value the user adds to the adapter's Parameters key overrides it. Not yet run under NT.
+; value the user adds to the adapter's Parameters key overrides it.
 
 [Identification]
     OptionType = NetAdapter
@@ -43,7 +43,6 @@ NetRuleHardwareBindForm = " yes yes container"
 NetRuleHardwareClass    = {"ioc3netAdapter basic"}
 ProductOpSupport        = 134 ; 0x0086 ; Display,Removable,Properties,Not Updatable
 
-; The adapter is fixed on its bus; an answer file on another bus names it with a BusNumber key.
 BusTypeDefault          = 5 ; NdisInterfacePci, the IOC3 on the Bridge
 BusNumberDefault        = 0
 
@@ -181,7 +180,60 @@ Begin = +
     Goto $(StartLabel)
 
 installadapter = +
-    ; the same version may already be there
+    set BusInterfaceType = $(BusTypeDefault)
+    set BusNumber = $(BusNumberDefault)
+    set SlotNumber = -1
+    set Added = $(FALSE)
+    ; an answer section that names the bus gets one adapter, there
+    ifstr(i) $(!STF_GUI_UNATTENDED) == "YES"
+        ifcontains(i) "BusNumber" in $(!NetCardParameterName)
+            goto checkversion
+        endif
+    endif
+
+; else one adapter for every IOC3 that has none: one run installs them all and another finds nothing to do
+; the IOC3 at device 6 beside a RAD1 at device 7 is the MediaIO board's, which has no Ethernet
+set MediaIoBus = -1
+Shell $(UtilityInf), GetPCIInformation, 4265 5 ; 0x10a9, 0x0005
+ForListDo $($R0)
+    set Device = *($($),2)
+    ifint $(Device) == 7
+        set MediaIoBus = *($($),1)
+    endif
+EndForListDo
+findcard = +
+    set SlotNumber = -1
+    Shell $(UtilityInf), GetPCIInformation, 4265 3 ; 0x10a9, 0x0003
+    ForListDo $($R0)
+        ifint $(SlotNumber) == -1
+            set CardBus = *($($),1)
+            set CardSlot = *($($),2)
+            set MediaIo = "NO"
+            ifint $(CardSlot) == 6
+                ifint $(CardBus) == $(MediaIoBus)
+                    set MediaIo = "YES"
+                endif
+            endif
+            Shell $(UtilityInf), IsNetCardAlreadyInstalled, $(CardBus), $(CardSlot), +
+                $(ProductHardware$(Option)Description), $(ProductHardwareName)
+            ifstr(i) $($R1) != "YES"
+                ifstr(i) $(MediaIo) != "YES"
+                    set BusNumber = $(CardBus)
+                    set SlotNumber = $(CardSlot)
+                endif
+            endif
+        endif
+    EndForListDo
+    ifint $(SlotNumber) == -1
+        EndWait
+        goto successful
+    endif
+    ifint $(Added) == $(TRUE)
+        goto addadapter
+    endif
+
+; the same version may already be there
+checkversion = +
     OpenRegKey $(!REG_H_LOCAL) "" $(ProductKeyName) $(MAXIMUM_ALLOWED) KeyProduct
 
     Ifstr $(KeyProduct) != $(KeyNull)
@@ -212,11 +264,6 @@ installadapter = +
             set OldVersionExisted = $(TRUE)
         endif
     endif
-
-    ; fixed bus. Setup sets no !AutoNet variable for this script: an unattended answer section's BusType and BusNumber
-    ; keys replace these when AddDefaultNetCardParameters writes the section's keys below
-    set BusInterfaceType = $(BusTypeDefault)
-    set BusNumber = $(BusNumberDefault)
 
     StartWait
 
@@ -332,7 +379,8 @@ installadapter = +
         endif
     endif
 
-    ; the adapter's own entries: HARDWARE\Netcard and its service
+; the adapter's own entries: HARDWARE\Netcard and its service
+addadapter = +
     Shell $(UtilityInf), AddHardwareComponent, $(ProductHardwareName),$(STF_CONTEXTINFNAME),$(ProductKeyName)
 
     ifint $($ShellCode) != $(!SHELL_CODE_OK)
@@ -403,7 +451,7 @@ installadapter = +
 
     CloseRegKey $(KeyAdapterRules)
 
-; the adapter service's Parameters: the bus only, never NetworkAddress
+; the adapter service's Parameters: where the IOC3 is, never NetworkAddress
 writeparameters = +
     Set NewValueList = {{BusType,$(NoTitle),$(!REG_VT_DWORD),$(BusInterfaceType)},+
                        {BusNumber,$(NoTitle),$(!REG_VT_DWORD),$(BusNumber)}}
@@ -416,6 +464,10 @@ writeparameters = +
 
     set RegistryErrorIndex = $($R0)
 
+    ifint $(SlotNumber) != -1
+        SetRegValue $(KeyParameters) {SlotNumber,$(NoTitle),$(!REG_VT_DWORD),$(SlotNumber)}
+    endif
+
     ifstr(i) $(!STF_GUI_UNATTENDED) == "YES"
         Shell $(UtilityInf),AddDefaultNetCardParameters,$(KeyParameters)
     endif
@@ -427,8 +479,11 @@ writeparameters = +
         goto fatalregistry
     endif
 
+    set Added = $(TRUE)
+    ifint $(SlotNumber) != -1
+        goto findcard
+    endif
     EndWait
-
     goto successful
 
 bindingadapter =+

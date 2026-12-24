@@ -117,7 +117,9 @@ class Embed(unittest.TestCase):
 class Card(unittest.TestCase):
     def card(self, image):
         box = container(image, b"\x1f\x8b\x08\x00\x69\x56\xba\x3f\x00\x03" + b"\0" * 8)
-        return box + bytes(-len(box) % 16)
+        out = bytearray(box + bytes(-len(box) % 8))
+        struct.pack_into(">Q", out, 0x50, len(out))       # the file's declared end
+        return bytes(out)
 
     def test_a_card_image_is_rebuilt_byte_for_byte(self):
         img = self.card(elf(6))
@@ -126,12 +128,14 @@ class Card(unittest.TestCase):
     def test_a_changed_image_gets_new_lengths_and_sums(self):
         image = bytearray(elf(7))
         img = self.card(bytes(image))
-        image[0x600:0x604] = b"\x01\x02\x03\x04"
+        image[0x600:0x2000] = bytes(0x1A00)       # a shorter stream, so a shorter file
         out = baseio.card_embed(img, bytes(image))
+        self.assertLess(len(out), len(img))
+        self.assertEqual(struct.unpack_from(">Q", out, 0x50)[0], len(out))
         f, at, stream, body = baseio.segment(out)
         self.assertEqual(body, bytes(image))
         self.assertEqual((f[baseio.LENGTH], f[baseio.BODY_SUM]), (len(image), sum(image)))
-        self.assertEqual(len(out) % 16, 0)
+        self.assertLess(len(out) - at - len(stream), 8)
         self.assertEqual(zlib.decompress(stream, 31), bytes(image))
 
 

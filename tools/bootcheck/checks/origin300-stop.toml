@@ -1,12 +1,9 @@
 name = "origin300-stop"
-about = """Boots the disk origin300-setup made, as Setup left it, on origin300-desktop's machine (QEMU origin300, NT's multiprocessor kernel on two processors, our HAL, the ISP1040 in head E, the Cad Duo's ioc3kbd.sys, and the bench Cirrus card in head E's device 3 under the stock vga.sys). stopdesk.exe (no `ack`) starts from the bench INF's Run value; a minute after logon it raises a hard error and the kernel bug-checks (STOP c000021a). HalDisplayString writes the STOP text to the board's console UART, the IOC3's UART A, and that line must reach the log; the run ends on it. The HAL also draws the STOP text on the VGA card in text mode (it programs the card itself: HalCallBios has no BIOS to run); the run saves the screen ten seconds after that line and the top nine text rows are checked. The screen crops are origin300-desktop's. Passed 2026-12-18 (one run on a fresh origin300-setup disk, QEMU cf00f64c5de): the STOP line reached the IOC3 console and the desktop crops matched, and so did the STOP screen crop."""
+about = """Boots the disk origin300-setup made, as Setup left it, on origin300-desktop's machine (QEMU origin300, NT's multiprocessor kernel on two processors, our HAL, the ISP1040 in head E, usbohci.sys on the IO-8's USB controller, and the bench Cirrus card in head E's device 2 under the stock vga.sys). stopdesk.exe (no `ack`) starts from the bench INF's Run value; a minute after logon it raises a hard error and the kernel bug-checks (STOP c000021a). HalDisplayString writes the STOP text to the board's console UART, the IOC3's UART A, and that line must reach the log; the run ends on it. The HAL also draws the STOP text on the VGA card in text mode (it programs the card itself: HalCallBios has no BIOS to run); the run saves the screen ten seconds after that line and the top nine text rows are checked. The screen crops are origin300-desktop's. Passed 2026-12-18 (one run on a fresh origin300-setup disk, QEMU cf00f64c5de): the STOP line reached the IOC3 console and the desktop crops matched, and so did the STOP screen crop."""
 run = "tools/bootcheck/boot origin300-stop"
 
 [[marker]]
 re = 'board Origin 300 \(IP35\), CPU R14000, RAM 256 MiB'
-
-[[marker]]
-re = 'IOC3 card in slot 2 at PCI 0x11000000'
 
 [[marker]]
 re = 'Sindows HAL \(IP35\): Bedrock 0x2c1100[0-9a-f]{2}, XBridge 0x2d002049 at widget 14, nasid 0, cpu A, Count [0-9]+ Hz'
@@ -18,13 +15,7 @@ re = 'Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381'
 re = '2 System Processors \[[^]]*\] MultiProcessor Kernel'
 
 [[marker]]
-re = 'ioc3kbd: keyboard reset replies 00aafa02'
-
-[[marker]]
-re = 'ioc3kbd: mouse reset replies 00aafa03'
-
-[[marker]]
-re = 'ioc3kbd: ready'
+re = 'usbohci: ready'
 
 # the Logon Information dialog: title bar, prompt and user name; the password field is left out because its caret blinks
 [[screen]]

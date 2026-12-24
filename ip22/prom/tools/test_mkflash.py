@@ -173,5 +173,29 @@ class MkFlash(unittest.TestCase):
             mkflash.image(elf((mkflash.RESET_VECTOR, b"\0")), b"x", b"\0" * 16)
         self.assertLessEqual(mkflash.BLOB_FLASH + layerslot.SLOT_PAGE + mkflash.LAYER_MAX, min(mkflash.TABLES[0], mkflash.TABLES_IP22[0]))
 
+    def test_our_own_table_decodes_as_1280_by_1024_from_every_list_entry(self):
+        span, base = mkflash.own_tables(), mkflash.TABLES[0]
+        self.assertEqual(len(span), mkflash.TABLES[1] - base)
+        ptrs = {p for lst in mkflash.LISTS for p in struct.unpack_from(">7I", span, lst - base)}
+        self.assertEqual(ptrs, {mkflash.RESET_VECTOR + base})
+        rec = struct.unpack_from(">I4HIH2xIH2xII", span)
+        self.assertEqual(rec[1:5], (1280, 1024, 60, 108))
+        at = lambda ptr, n: struct.unpack_from(f">{n}H", span, ptr - mkflash.RESET_VECTOR - base)
+        frame, lines = at(rec[5], rec[6]), at(rec[7], rec[8])
+        total = visible = 0
+        for start, count in zip(frame[::2], frame[1::2]):
+            i, pixels, shown = start, 0, 0
+            while True:
+                w1, w2 = lines[i], lines[i + 1]
+                i += 2
+                pixels += 2 * (w1 >> 8 & 0x7f)
+                shown += 2 * (w1 >> 8 & 0x7f) if w2 & 0x40 else 0
+                if w1 & 0x8000:
+                    break
+            self.assertEqual((pixels, lines[i]) if count else (0, 0), (1688, start) if count else (0, 0))
+            total += count
+            visible += count if shown == 1280 else 0
+        self.assertEqual((total, visible), (1066, 1024))
+
 if __name__ == "__main__":
     unittest.main()

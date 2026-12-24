@@ -1,5 +1,5 @@
 name = "origin300-profile"
-about = """Origin 300 (QEMU origin300, two processors, 512 MiB; `origin300-desktop`'s machine and Cad Duo keyboard, on the disk origin300-setup made), and the profile interrupt: `proftest.exe`, a Win32 program of ours on D:, started by the bench INF's Run value, runs after logon. It creates a profile on its own process over the two code pages around a busy loop (ProfileTime, 16-byte buckets, every active processor), starts it, spins for two seconds, stops it and writes the sum of the buckets to proftest.txt on D:, then draws a white bar above the taskbar. The IP35 HAL runs the profile interrupt on each processor's Compare, which it shares with the clock, so the program must take about 2000 hits at the 1 ms default interval, and the check wants at least 1000. The program then spins a tenth of a second more, and the buckets must not have changed. The run ends once the bar shows, and the host reads the file from the kept disk. A pass shows the model's Compare and the HAL's interval units agreeing, not the hardware's timing: the 100 us floor stays unmeasured (IP35-12). The screen is the Setup disk's stock vga.sys at 640 x 480; the two crops were taken from a run of this check's machine."""
+about = """Origin 300 (QEMU origin300, two processors, 512 MiB; `origin300-desktop`'s machine and USB keyboard, on the disk origin300-setup made), and the profile interrupt: `proftest.exe`, a Win32 program of ours on D:, started by the bench INF's Run value, runs after logon. It creates a profile on its own process over the two code pages around a busy loop (ProfileTime, 16-byte buckets, every active processor), starts it, spins for two seconds, stops it and writes the sum of the buckets to proftest.txt on D:, then draws a white bar above the taskbar. The IP35 HAL runs the profile interrupt on each processor's Compare, which it shares with the clock, so the program must take about 2000 hits at the 1 ms default interval, and the check wants at least 1000. The program then spins a tenth of a second more, and the buckets must not have changed. The run ends once the bar shows, and the host reads the file from the kept disk. A pass shows the model's Compare and the HAL's interval units agreeing, not the hardware's timing: the 100 us floor stays unmeasured (IP35-12). The screen is the Setup disk's stock vga.sys at 640 x 480; the two crops were taken from a run of this check's machine."""
 run = "tools/bootcheck/boot origin300-profile"
 
 [[marker]]
@@ -15,7 +15,7 @@ re = 'Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381'
 re = '2 System Processors \[[^]]*\] MultiProcessor Kernel'
 
 [[marker]]
-re = 'ioc3kbd: ready'
+re = 'usbohci: ready'
 
 # the Logon Information dialog of the first boot: title bar, prompt and user name; the password field is left out because its caret blinks
 [[screen]]

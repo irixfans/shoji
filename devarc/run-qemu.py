@@ -42,8 +42,10 @@ DEVARC_QUIT=1 asks QEMU to quit through the monitor at the end, so its files are
 DEVARC_EXPECT_EXIT=FILE: after the script, waits for QEMU to quit by itself (a guest power-off asks it to) until the run's time is up, and writes
 what happened to FILE (see wait_exit) for a check's blob. Nothing is sent to the monitor once QEMU has gone.
 DEVARC_STOP_DUMP=FILE ends the run at the first "*** STOP:" the console shows and saves the guest's RAM (physical 0 up to DEVARC_MEM, at
-most 512 MiB; the first node's RAM on the Origin boards) to FILE with the monitor's pmemsave, so a rare bug check can be read after the
+most 512 MiB) to FILE, and each further node's share to FILE.nodeN, with the monitor's pmemsave, so a rare bug check can be read after the
 fact: the faulting thread's stack and the callers' registers are in it. Left unset, a run sits at a STOP until its time is up.
+On the Origin 200 and 2000, "processor N not started" on the console saves every processor's registers, the SPB and the
+restart blocks to the log's name plus .launch.
 DEVARC_SEQ="DELAY:COMMAND|..." runs monitor commands one after another, each DELAY seconds after the one before finished
 (the first after the start), and a gate ("DELAY@X+Y+W+H+SHA256") holds a command until the screen matches as above; a
 `host FILE CMD ARGS...` command starts a host program with its output in FILE, so a script can follow the guest
@@ -300,7 +302,47 @@ def check_stop(mon):
         print(f"run-qemu: the guest bug-checked; saving {w['size']:#x} bytes of RAM to {w['dump']}", file=sys.stderr)
         # quoted: unquoted, the monitor reads the path's leading "/" as a division of the size
         monitor(mon, f"pmemsave 0 {w['size']} \"{w['dump']}\"")
+        # a second node's RAM is at its node number above bit 32, and NT keeps pool and drivers there
+        nodes = re.search(r"\bnodes=(\d+)", w.get("machine", ""))
+        nodes = int(nodes[1]) if nodes else 1
+        for n in range(1, nodes):
+            monitor(mon, f"pmemsave {n << 32} {w['size'] // nodes} \"{w['dump']}.node{n}\"")
         raise GuestStopped(w["dump"])
+
+
+LAUNCH_TEXT = b"not started: its restart block is not ready"
+# set by main() on the Origin 200 and 2000: the serial log and how much of it has been read
+LAUNCH_WATCH = {}
+
+
+def check_launch(mon):
+    """When the HAL gives up on a parked processor, appends every processor's registers, the SPB and the restart blocks to the
+    log's .launch file: the failure is rare and the next boot overwrites all of it. xp prints little-endian words byte-swapped."""
+    w = LAUNCH_WATCH
+    if not w:
+        return
+    with open(w["log"], "rb") as f:
+        f.seek(max(w["pos"] - len(LAUNCH_TEXT) + 1, 0))
+        new = f.read()
+        w["pos"] = f.tell()
+    if LAUNCH_TEXT not in new:
+        return
+    out = []
+
+    def ask(cmd):
+        answer = monitor(mon, cmd)
+        out.append(f"== {cmd}\n{answer}")
+        return answer
+
+    ask("info registers -a")
+    spb = ask("xp /4wx 0x1000")
+    blocks = re.search(r"1000:(?:\s+0x[0-9a-f]{8}){3}\s+0x([0-9a-f]{8})", spb)
+    if blocks:
+        first = int.from_bytes(bytes.fromhex(blocks.group(1)), "little")
+        ask(f"xp /128wx {first & 0x1fffffff:#x}")
+    with open(w["log"] + ".launch", "a") as f:
+        f.write("\n".join(out) + "\n")
+    print(f"run-qemu: a processor was not started; its state is in {w['log']}.launch", file=sys.stderr)
 
 
 def idle(mon, board, seconds):
@@ -310,6 +352,7 @@ def idle(mon, board, seconds):
     end = time.time() + seconds
     while end > time.time():
         time.sleep(min(end - time.time(), 0.3))
+        check_launch(mon)
         check_stop(mon)
         if board in ("ip27", "ip35", "ip30") and '"big"' in monitor(mon, "qom-get /machine x-cpu-byte-order"):
             print("run-qemu: the guest restarted; the processors are little-endian again", file=sys.stderr)
@@ -548,7 +591,11 @@ def main():
         cmd += console_args(board, d, log, send)
         STOP_WATCH.clear()
         if os.environ.get("DEVARC_STOP_DUMP"):
-            STOP_WATCH.update(log=log, pos=0, dump=os.environ["DEVARC_STOP_DUMP"], size=ram_bytes(os.environ.get("DEVARC_MEM", "128M")))
+            STOP_WATCH.update(log=log, pos=0, dump=os.environ["DEVARC_STOP_DUMP"], size=ram_bytes(os.environ.get("DEVARC_MEM", "128M")),
+                              machine=os.environ.get("DEVARC_MACHINE", ""))
+        LAUNCH_WATCH.clear()
+        if board.startswith("ip27"):
+            LAUNCH_WATCH.update(log=log, pos=0)
         p = subprocess.Popen(cmd, stdin=subprocess.DEVNULL)
         hosts = []
         failed = False
@@ -625,6 +672,7 @@ def main():
                 else:
                     idle(mon, board, float(stop) if stop else max(secs - (time.time() - t0), 0))
             if not os.environ.get("DEVARC_EXPECT_EXIT") or p.poll() is None:
+                check_launch(mon)
                 regs = monitor(mon, "info registers")
                 for extra in os.environ.get("DEVARC_HMP", "").split(";"):
                     if extra:

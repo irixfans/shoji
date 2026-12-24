@@ -1,7 +1,7 @@
 //! The four adapters' `oemsetup.inf` files are scripts NT 4.0's Network applet runs and nothing on
 //! the host can run them, so these tests check what can be checked: the facts each file must
 //! state, that every label, section and variable the script uses is defined, and that the four
-//! share one script body.
+//! share one script body, to which ioc3net adds its search for every IOC3.
 
 use std::collections::{BTreeSet, HashMap};
 
@@ -182,8 +182,15 @@ fn the_four_files_share_one_script() {
         let to = t.find("[Source Media Descriptions]").unwrap();
         t[from..to].to_string()
     }
-    let first = body(&ADAPTERS[0]);
-    for a in &ADAPTERS[1..] {
-        assert_eq!(body(a), first, "{} differs from {}", a.name, ADAPTERS[0].name);
+    let [ioc3net, first, rest @ ..] = &ADAPTERS;
+    for a in rest {
+        assert_eq!(body(a), body(first), "{} differs from {}", a.name, first.name);
+    }
+    // ioc3net keeps the shared lines in order; only the two bus defaults move, ahead of its search
+    let ioc3 = body(ioc3net);
+    let mut lines = ioc3.lines().map(code);
+    let moved = |l: &str| l.starts_with("set BusInterfaceType =") || l.starts_with("set BusNumber =");
+    for l in body(first).lines().map(code).filter(|l| !l.is_empty() && !moved(l)) {
+        assert!(lines.any(|x| x == l), "ioc3net lacks or reorders: {l}");
     }
 }

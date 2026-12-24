@@ -1,6 +1,6 @@
 # The install-done, logon and desktop crops were copied from origin2000-mp2-setup and matched on the first run.
 name = "origin300-usb-up-setup"
-about = """origin300-usb-setup with NT's uniprocessor kernel: Origin 300 (QEMU origin300 with an earlier change) running NT 4.0 Setup itself through devarc, unattended, with no Cad Duo, the IO-8's OpenHCI controller carrying the keyboard and mouse under usbohci.sys, an ISP1040 in head E's first slot holding the disk (id 1) and the CD (id 4) and QEMU's Cirrus CL-GD5446 card in the second. The answer set's computer id has no _mp ending, so Setup installs the uniprocessor kernel on the machine's two processors, as origin350-up-setup does on the Origin 350. Not run. The screen crops are origin300-usb-setup's."""
+about = """origin300-usb-setup with NT's uniprocessor kernel: Origin 300 (QEMU origin300 with commit `2b494d60f2a`) running NT 4.0 Setup itself through devarc, unattended, the IO-8's OpenHCI controller carrying the keyboard and mouse under usbohci.sys, an ISP1040 in head E's first slot holding the disk (id 1) and the CD (id 4) and QEMU's Cirrus CL-GD5446 card in the second. The answer set's computer id has no _mp ending, so Setup installs the uniprocessor kernel on the machine's two processors, as origin350-up-setup does on the Origin 350. Not run. The screen crops are origin300-usb-setup's."""
 run = "tools/bootcheck/boot origin300-usb-up-setup"
 
 # NoWaitAfterGuiMode and the autologon INF in the OEM tree take the three keys the install used to need: the key log must show none

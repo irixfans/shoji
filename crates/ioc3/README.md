@@ -9,7 +9,7 @@ The IOC3 SuperIO on the Bridge, relative to the card's memory BAR0: its interrup
 - The UART divisor is not programmed; the firmware's rate stands. The UART clock is not known.
 
 **Sources.**
-- The Launcher IOC3 datasheet stub, cited in the OrigiNT design.
+- An unpublished IOC3 datasheet note, cited in the OrigiNT design.
 - The PS/2 register offsets and receive slots follow Linux's driver (software expectation).
 - The 460.8 kbaud base is the SGI manual's rating, as the code comment says. I did not check that rating.
 

@@ -32,6 +32,8 @@ loader; the install guides explain the three routes.
 <!-- claims:ip22 -->
 | Machine | What works | Route | Check | Result |
 |---|---|---|---|---|
+| Indy | Installs NT from the SGI CD onto a blank disk, answered by hand, from devarc's flash, which holds nothing of SGI's | devarc flash | `indy-blank-iso-setup` | passed on 2026-12-23 as `indy-rom-blank-iso-setup`; 39 of 39 install assertions; the video lights an emulator only |
+| Indy | Starts the installed system to the desktop from devarc's flash | devarc flash | `indy-le-prom-desktop` | passed on 2026-12-23 as `indy-rom-desktop`; the video lights an emulator only |
 | Indy | Installs NT from the SGI CD onto a blank disk, answered by hand, and reaches the desktop at 1280 x 1024 | rebuilt PROM | `indy-blank-iso-setup` | passed twice on 2026-12-22; 18 of 18 install assertions |
 | Indigo2 with Newport (not in this release) | Installs NT from the SGI CD onto a blank disk, answered by hand, and reaches the desktop at 1280 x 1024 | rebuilt PROM | `indigo2-newport-blank-iso-setup` | passed twice on 2026-12-22; 18 of 18 install assertions |
 | Indigo2 with Express (not in this release) | Installs NT from the SGI CD onto a blank disk, answered by hand, and reaches the desktop at 1280 x 1024; our PROM stages the board's console files from the flash | rebuilt PROM | `indigo2-express-blank-iso-setup` | passed twice on 2026-12-22; 18 of 18 install assertions |
@@ -81,8 +83,8 @@ loader; the install guides explain the three routes.
 <!-- claims:ip35 -->
 | Machine | What works | Route | Check | Result |
 |---|---|---|---|---|
-| Origin 300 | Installs NT from the SGI CD onto a blank disk, answered by hand, and reaches the desktop | bring-up firmware | `origin300-blank-iso-setup` | passed 2026-12-21 on a rerun; 18 of 18 install assertions; an earlier run hung when Setup lost focus under host load |
-| Origin 300 | Installs unattended from the SGI CD and a prepared disk | bring-up firmware | `origin300-iso-setup` | passed 2026-12-21 |
+| Origin 300 | Installs NT from the SGI CD onto a blank disk, answered by hand, and reaches the desktop | bring-up firmware | `origin300-blank-iso-setup` | passed 2026-12-23 with USB input; 45 of 45 install assertions |
+| Origin 300 | Installs unattended from the SGI CD and a prepared disk | bring-up firmware | `origin300-iso-setup` | passed 2026-12-23 |
 | Fuel | Installs unattended | bring-up firmware | `fuel-iso-setup` | passed 2026-12-21 |
 | Origin 350 | Installs unattended | bring-up firmware | `origin350-iso-setup` | passed 2026-12-21 |
 | Tezro | Installs unattended | bring-up firmware | `tezro-iso-setup` | passed 2026-12-21 |
@@ -101,7 +103,7 @@ loader; the install guides explain the three routes.
 | Origin 300 | Keeps a boot variable that NT sets (TimeZone) through a power cycle, in the PROM's own NVRAM rows | stock PROM and chain loader | `origin300-store` | passed 2026-12-22; it failed on the code before the change |
 | Fuel with a DM8 | Plays sound, with volume control, through the driver the family CD installed | stock PROM and chain loader | `fuel-audio` | passed 2026-12-22 |
 | Tezro | Plays sound, with volume control, on the uniprocessor kernel | stock PROM and chain loader | `tezro-audio` | passed 2026-12-22 on its second run; the first stalled before NT |
-| Origin 300 with a DM8 (not a configuration SGI lists) | Plays sound, with volume control, through the driver the family CD installed | bring-up firmware | `origin300-audio` | passed 2026-12-22 on its second run; the first lost typed keys |
+| Origin 300 with a DM8 (not a configuration SGI lists) | Plays sound, with volume control, through the driver the family CD installed | bring-up firmware | `origin300-audio` | passed 2026-12-22; failed 2026-12-23 with USB input: the volume playback's recording came out 5136 frames short |
 <!-- /claims -->
 
 The Octane and Octane2 (IP30) are not part of this preview: they have an install CD set and no passing Setup run. The Indigo2 is not documented

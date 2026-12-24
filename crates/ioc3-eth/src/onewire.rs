@@ -3,7 +3,7 @@
 //! follow Linux's `sgi_w1` and `w1_ds250x` drivers (software expectation); OpenBSD's bit-banging
 //! agrees on the register. The part is found with a Search ROM walk and selected with Match ROM, as
 //! OpenBSD does and as the Octane needs: its IOC3 bus carries three parts, and Skip ROM would make them
-//! all answer. Launcher `docs/datasheets/ioc3.md`, "The Ethernet-address NIC's read protocol".
+//! all answer. The unpublished `ioc3` datasheet note, "The Ethernet-address NIC's read protocol".
 use ndis_eth::addr::Mac;
 
 use crate::{reg, Bus};

@@ -357,7 +357,6 @@ pub unsafe extern "C" fn HalInitializeProcessor(number: u32) {
     let s = st();
     let mut k = Kern;
     k.install_irql_tables(irq::irql_mask(), irq::irql_table());
-    k.set_stall_scale(s.stall_scale);
     at_high(|| install_big(s, &mut Mmio));
 }
 
@@ -367,6 +366,8 @@ unsafe fn secondary_ready() {
     let mut b = Mmio;
     let s = st();
     let mut k = Kern;
+    // not in HalInitializeProcessor: the kernel puts its own 50 back after that call, so stalls run short
+    k.set_stall_scale(s.stall_scale);
     k.install_error_routines();
     k.install_interrupt_entries();
     // phase 1 may have reserved the range after this processor's own initialisation

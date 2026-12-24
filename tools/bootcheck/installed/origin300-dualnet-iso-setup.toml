@@ -1,0 +1,19 @@
+# the family CD's drivers that the Origin 300 does not need: an ISP1040 option card holds its disk and the second IOC3's PS/2 ports are its input
+# unattended Setup searches for the adapters: both of this machine's IOC3s get one, and no BCM570x is found
+not_installed = ["ql12160", "ioc4kbd", "bcm570x", "usbohci"]
+
+[[service]]
+name = "ioc3net"
+start = 2
+type = 1
+group = "NDIS"
+
+[[service]]
+name = "ioc3net1"
+start = 3
+type = 4
+
+[[service]]
+name = "ioc3net2"
+start = 3
+type = 4

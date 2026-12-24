@@ -50,6 +50,10 @@ re = '2 System Processors \[256 MB Memory\] MultiProcessor Kernel'
 [[marker]]
 re = 'ioc4kbd: ready'
 
+# the installed system's first boot, on a second processor: the driver's polls need the HAL's stall scale there
+[[marker]]
+re = 'bcm570x: up'
+
 # the taskbar's Start button, drawn once the shell is up
 [[screen]]
 shot = "desktop"

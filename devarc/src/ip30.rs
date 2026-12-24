@@ -116,6 +116,11 @@ global_asm!(
     "  mtc0 $zero, $13",
     "  lui $8, {status}",
     "  mtc0 $8, $12",
+    // Config.K0 = 5, coherent, on every processor: NT copies it into its PTEs, and QEMU resets with 3 (noncoherent).
+    "  mfc0 $9, $16",
+    "  ori $9, $9, 7",
+    "  xori $9, $9, 2",
+    "  mtc0 $9, $16",
     // A processor whose HEART processor ID is not 0 parks instead of running the stage: the ID register reads as a
     // big-endian doubleword, so a little-endian `ld` gets the number in the top byte. 64-bit loads need Status.KX.
     // The banks below are written once, so this comes first. $24 becomes the restart block this processor takes.

@@ -49,8 +49,8 @@ python3 tools/compare/promtrace.py --machine octane files STOCK_CAPTURE CAPTURE 
 The raw file `IP30prom.bin` is the flat segment itself (the same 879,312 bytes), so `overlay.py` takes it directly. A capture is 2.3 GB of trace and takes
 about 90 seconds; the comparison reads both traces and takes six to eight minutes. Traces belong in local scratch and are deleted after.
 
-`scenario.py` needs the pc-trace plugin of Launcher's an earlier change plus `dev foldcache` and `dev timer`, the folds the IP35 capture
-added ([patch](../../docs/notebooks/prom/ip35-slice1/pc-trace-ip35.patch)); both live in a private Launcher worktree until they are proposed.
+`scenario.py` needs the run tool's unmerged pc-trace plugin plus `dev foldcache` and `dev timer`, the folds the IP35 capture
+added ([patch](../../docs/notebooks/prom/ip35-slice1/pc-trace-ip35.patch)); both live in a private run-tool worktree until they are proposed.
 The Octane launch takes any image through `--firmware`, so no launcher change is needed.
 
 ## Work packages
@@ -95,7 +95,7 @@ erase code the PROM copies to RAM stores a counter-plus-constant deadline that f
 
 SGI's PROM is big-endian code, so a little-endian CPU (QEMU's `x-cpu-byte-order=little` restart, the only way an Octane runs NT: [the Octane design](../../docs/designs/octane-nt-platform.md#13-the-route-to-nt-through-the-rebuilt-prom)) cannot run the rebuilt functions above, which are SGI's sequences. `build.sh --order le OUTDIR` builds `ip30prom-le.elf` with the feature `nt-handover`: a reset path of its own (`src/le.rs`) and the hand-over (`src/handover.rs`, the logic above its board marker is the IP27 and IP35 ports' text, tested by `tools/test_handover.py`). The image holds none of SGI's functions. The reset path:
 
-1. sets Status, reads HEART's processor ID, and parks any processor but 0 in the loop that waits for the layer's restart block (the stage's loop, moved here);
+1. sets Status and Config.K0 = 5 (coherent, which NT copies into its PTEs), reads HEART's processor ID, and parks any processor but 0 in the loop that waits for the layer's restart block (the stage's loop, moved here);
 2. adds `0x1f0` to the base of each valid HEART bank descriptor so RAM answers at physical 0 (QEMU's `x-heart-bank-wrap`, the owner's declared approximation, not hardware), with no RAM touched before it;
 3. hands the Bridge off, points its direct map at HEART, brings up the IOC3's UART (8N1) for a console, as the layer's own reset code does on the model;
 4. reads the record page and the layer through the slot table at flash `0x10000` (`tools/pack/layerslot.py`, the same reader the IP27 and IP35 PROMs use; the packer puts the record page and then the layer at `0x10100`), checks the layer's byte sum and that the descriptors cover the staging area, copies the layer to `0x411000`, writes the saved-data record (board 30, the banks as ranges) at `0x410000` and enters the layer with the record's address in a0.

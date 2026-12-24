@@ -1,0 +1,5 @@
+# address	another name translated callers or hand-written ones have for the routine there
+0xc00000001fc6b600	start_node_timer
+0xc00000001fc698dc	run_prom_main
+0xc00000001fc6b934	setfault
+0xc00000001fc6b99c	restorefault

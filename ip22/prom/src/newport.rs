@@ -311,12 +311,12 @@ impl<H: Hw> Newport<'_, H> {
 
     /// Polls USER_STATUS (which a read does not disturb, unlike STATUS) until `mask` is clear.
     fn wait(&mut self, mask: u32, what: &'static str) -> Result<(), Skip> {
-        let mut n = 0;
-        while n < 100_000 {
+        // A hang guard only: a poll count ran out in 15 ms when a loaded host held an emulator's draw thread off.
+        let t0 = self.h.mc_read(mc::RPSS_CTR);
+        while self.h.mc_read(mc::RPSS_CTR).wrapping_sub(t0) < 1_000_000 * TICKS_PER_US {
             if self.get(rex::USER_STATUS) & mask == 0 {
                 return Ok(());
             }
-            n += 1;
         }
         Err(Skip::Timeout(what))
     }
@@ -929,6 +929,45 @@ mod tests {
         fn say(&mut self, t: &str) { self.say.push_str(t) }
         fn say_hex(&mut self, _: u32) {}
         fn say_dec(&mut self, _: u32) {}
+    }
+
+    /// A draw engine that stays busy for `busy` status reads; the MC's counter moves one tick (100 ns) per read.
+    struct SlowEngine {
+        busy: u32,
+        ticks: u32,
+    }
+
+    impl Hw for SlowEngine {
+        fn mc_read(&mut self, _: u32) -> u32 {
+            self.ticks += 1;
+            self.ticks
+        }
+        fn mc_write(&mut self, _: u32, _: u32) {}
+        fn ioc_id(&mut self) -> u8 { 0 }
+        fn port_config(&mut self) -> u8 { 0 }
+        fn set_port_config(&mut self, _: u8) {}
+        fn rex_read(&mut self, _: u32) -> u32 {
+            let busy = self.busy > 0;
+            self.busy = self.busy.saturating_sub(1);
+            if busy { rex::GFX_BUSY } else { 0 }
+        }
+        fn rex_write(&mut self, _: u32, _: u32) {}
+        fn flash_byte(&mut self, _: u32) -> u8 { 0xff }
+        fn say(&mut self, _: &str) {}
+        fn say_hex(&mut self, _: u32) {}
+        fn say_dec(&mut self, _: u32) {}
+    }
+
+    fn gfx_idle_after(busy: u32) -> Result<(), Skip> {
+        let mut h = SlowEngine { busy, ticks: 0 };
+        Newport { h: &mut h, lanes: Lanes::Fixed, config: CONFIG }.gfx_idle()
+    }
+
+    #[test]
+    fn a_wait_for_the_draw_engine_is_bounded_by_time_and_not_by_polls() {
+        // A loaded host can hold an emulator's draw thread off for longer than any poll count takes.
+        assert_eq!(gfx_idle_after(1_000_000), Ok(()));
+        assert_eq!(gfx_idle_after(u32::MAX), Err(Skip::Timeout("draw engine")));
     }
 
     /// The record the page's rule picks for a board revision, Bt445 revision and monitor ID, as the list and entry it names.

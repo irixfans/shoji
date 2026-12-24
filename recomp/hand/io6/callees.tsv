@@ -1,0 +1,7 @@
+# address	another name translated callers or hand-written ones have for the routine there
+0xc000000011c002b0	clear_perf_counters
+0xc000000011c007b4	monitor_stack_top
+0xc000000011c82814	monitor_main
+0xc000000011c843ac	node_id
+0xc000000011c844b4	setfault
+0xc000000011c8451c	restorefault

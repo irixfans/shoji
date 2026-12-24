@@ -3,7 +3,7 @@ Slice 2: from reset to the end of the memory test line, on QEMU origin300 (two p
 Inputs
   PROM payload    segments/ip35prom.bin of the 6.210 image (promkit unpack; segment sha256 55492438...)
   QEMU            sgi-origami b5d0e2ed2da, build-fast
-  Launcher         main a4e129c0eb8 with the slice 1 plugin patch (the notebook's ip35-slice1/pc-trace-ip35.patch) applied, private
+  run tool        with the slice 1 plugin patch (the notebook's ip35-slice1/pc-trace-ip35.patch) applied, private
   Stop text       'DONE' over physical 0x103000-0x105000 (s2.env); scenario.py --steady --tb
 
 Stock captures (two runs, byte-identical)

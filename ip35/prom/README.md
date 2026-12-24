@@ -48,9 +48,9 @@ python3 tools/compare/promtrace.py --machine origin300 --functions ip35/prom/fun
 ```
 
 `--steady` makes two captures of one image byte-identical ([SPEC](../../tools/compare/SPEC.md#origin-300)); without it they differ.
-`scenario.py` needs the pc-trace plugin of Launcher's an earlier change with three additions (`dev foldcache`, `dev timer`, a repeated-poll
-fold, and a stop text over a range) and a one-line Launcher change that lets the Origin 300 launch boot a hybrid image
-([notebook](../../docs/notebooks/prom.md)); both live in a private Launcher worktree until they are proposed.
+`scenario.py` needs the run tool's unmerged pc-trace plugin with three additions (`dev foldcache`, `dev timer`, a repeated-poll
+fold, and a stop text over a range) and a one-line run-tool change that lets the Origin 300 launch boot a hybrid image
+([notebook](../../docs/notebooks/prom.md)); both live in a private run-tool worktree until they are proposed.
 
 ## Work packages
 
@@ -149,8 +149,8 @@ or assembly that names an SGI data address (data kept inside a function's range,
 scenarios fail on the free image until they do (the access ratchet counts them).
 
 The free image is compared with the stock captures as the hybrid is: give `promtrace.py` its `--link-map` (the map `freelink.py image` wrote) and the image
-as `--ours-image`, and `scenario.py` the same map for `meta.json`. That comparison has not been run: it needs the private Launcher changes above (`dev foldcache`,
-`dev timer`, the repeated-poll fold, the stop text over a range and the one-line hybrid boot), none of which is on Launcher's main, and no `ramcode` file
+as `--ours-image`, and `scenario.py` the same map for `meta.json`. That comparison has not been run: it needs the private run-tool changes above (`dev foldcache`,
+`dev timer`, the repeated-poll fold, the stop text over a range and the one-line hybrid boot), none of which is on the run tool's main, and no `ramcode` file
 exists for this port until a capture shows which routines store code addresses.
 
 The compiler-made functions (the bus accessors, `_R...` names) share one section, `.text.helpers`, that the layout places.

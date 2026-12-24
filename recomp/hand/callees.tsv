@@ -1,0 +1,9 @@
+# address	our name for a translated routine that hand-written ones call
+0x81004d18	run_cache_flush_hook
+0x810000e0	boot_firmware
+0x81000654	stop_machine
+0x810006d4	power_off_machine
+0x810006f4	restart_machine
+0x81000768	reboot_machine
+0x81000994	boot_tune
+0x81039ac0	run_startup

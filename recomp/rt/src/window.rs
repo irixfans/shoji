@@ -112,8 +112,9 @@ unsafe fn store64(p: *mut u64, v: u64) {
 }
 
 // o32 splits a 64-bit volatile into two word accesses, which these devices refuse.
+/// One doubleword load, in the CPU's byte order.
 #[cfg(target_pointer_width = "32")]
-unsafe fn load64(p: *const u64) -> u64 {
+pub unsafe fn load64(p: *const u64) -> u64 {
     let (high, low): (u32, u32);
     core::arch::asm!(
         ".set push", ".set mips3", ".set noat",
@@ -124,8 +125,9 @@ unsafe fn load64(p: *const u64) -> u64 {
     u64::from(high) << 32 | u64::from(low)
 }
 
+/// One doubleword store, in the CPU's byte order.
 #[cfg(target_pointer_width = "32")]
-unsafe fn store64(p: *mut u64, v: u64) {
+pub unsafe fn store64(p: *mut u64, v: u64) {
     core::arch::asm!(
         ".set push", ".set mips3", ".set noat",
         "dsll32 {t}, {h}, 0", "dsll32 {u}, {l}, 0", "dsrl32 {u}, {u}, 0", "or {t}, {t}, {u}", "sd {t}, 0({p})",

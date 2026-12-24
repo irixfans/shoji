@@ -50,7 +50,7 @@ The step fails, never skips, when `cargo` or `lld-link` are missing. It builds `
 `tools/toolchain/check-loader-x86.py` on it. The build downloads the crates `-Zbuild-std` needs, as the `ntarc` step does.
 
 `boot-check` boots the image on the model (QEMU with the `visws540` machine; python3, mtools and xorriso on the host). It needs a
-flash image whose ARC environment names the file, made with Launcher's `tools/visws-prom-env`:
+flash image whose ARC environment names the file, made with the run tool's `tools/visws-prom-env`:
 
 ```sh
 tools/visws-prom-env make --prom prom1005.bin --out flash.bin --console g --boot \
@@ -67,7 +67,7 @@ COM2 line, `arcldrxp: exit status 0`, is required: the PROM's "Client program ex
 not others (probably the Enter key's release answers the "press any key" prompt; not tested), so the check accepts that text or the
 Welcome menu on the PROM side and takes the return code from the loader's line (a self-test failure returns the ARC status, nonzero). `--corrupt fat|iso` flips one byte of a data file after the expected values are taken, and the
 check then fails (exit 1); `--nocd` boots without the CD, so the loader's own check fails, and the check shows its exit line as `exit status 8`. The keys are timed, not looked for, and the PROM's start-up is known to vary (see
-`docs/visws-prom-environment.md` in Launcher); a failed run is worth one rerun.
+`docs/visws-prom-environment.md` in the run tool); a failed run is worth one rerun.
 
 Milestone 3 has its own mode, which boots the loader from a copy of a Windows disk (any image `qemu-img` reads; the source is
 never written) and compares what the loader prints with what the host works out from the same files:

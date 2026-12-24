@@ -5,15 +5,41 @@
 #![allow(clippy::missing_safety_doc)]
 #![feature(asm_experimental_arch)]
 
+#[cfg(all(any(feature = "ip27-reset", feature = "ip35-reset"), target_pointer_width = "64"))]
+mod cache;
 mod entry;
+#[cfg(target_pointer_width = "64")]
+mod fault;
+#[cfg(all(feature = "io6-entry", target_pointer_width = "64"))]
+mod monitor;
 #[cfg(target_pointer_width = "32")]
 mod o32;
+#[cfg(all(any(feature = "ip27-reset", feature = "ip35-reset"), target_pointer_width = "64"))]
+mod reset;
+#[cfg(all(feature = "ip24-reset", target_pointer_width = "32"))]
+mod reset_ip24;
+#[cfg(target_pointer_width = "64")]
+mod sn;
 mod window;
 
+#[cfg(all(any(feature = "ip27-reset", feature = "ip35-reset"), target_pointer_width = "64"))]
+pub use cache::{claim_dcache_lines, clear_dcache, clear_icache, clear_scache};
 pub use entry::{exception_entry_address, Frame};
+#[cfg(target_pointer_width = "64")]
+pub use fault::{arm_fault_return, longjmp, return_from_fault, setjmp};
+#[cfg(target_pointer_width = "64")]
+pub use sn::report_fault;
+#[cfg(all(feature = "io6-entry", target_pointer_width = "64"))]
+pub use monitor::{install_vectors, monitor_entry};
+#[cfg(all(any(feature = "ip27-reset", feature = "ip35-reset"), target_pointer_width = "64"))]
+pub use reset::reset_entry;
+#[cfg(all(feature = "ip24-reset", target_pointer_width = "32"))]
+pub use reset_ip24::reset_entry;
 #[cfg(target_pointer_width = "32")]
 pub use o32::{call_on_stack, longjmp, restore_fp, run_on_stack, save_fp, setjmp};
 pub use window::{be_read16, be_read32, be_read64, be_read8, Window};
+#[cfg(target_pointer_width = "32")]
+pub use window::{load64, store64};
 #[cfg(target_pointer_width = "64")]
 pub use window::NodeWindow;
 
@@ -28,6 +54,29 @@ pub unsafe fn mfc0<const REG: u8>() -> u32 {
 
 pub unsafe fn mtc0<const REG: u8>(v: u32) {
     asm!("mtc0 $4, ${reg}", in("$4") v, reg = const REG, options(nostack));
+}
+
+/// The floating-point moves take a register's bits as they are; the caller has enabled the FPU.
+pub unsafe fn mfc1<const REG: u8>() -> u32 {
+    let v: u32;
+    asm!("mfc1 $2, $f{reg}", out("$2") v, reg = const REG, options(nostack));
+    v
+}
+
+pub unsafe fn mtc1<const REG: u8>(v: u32) {
+    asm!("mtc1 $4, $f{reg}", in("$4") v, reg = const REG, options(nostack));
+}
+
+#[cfg(target_pointer_width = "64")]
+pub unsafe fn dmfc1<const REG: u8>() -> u64 {
+    let v: u64;
+    asm!("dmfc1 {v}, $f{reg}", v = out(reg) v, reg = const REG, options(nostack));
+    v
+}
+
+#[cfg(target_pointer_width = "64")]
+pub unsafe fn dmtc1<const REG: u8>(v: u64) {
+    asm!("dmtc1 {v}, $f{reg}", v = in(reg) v, reg = const REG, options(nostack));
 }
 
 #[cfg(target_pointer_width = "64")]
@@ -71,9 +120,10 @@ pub unsafe fn sync() {
     asm!("sync", options(nostack));
 }
 
-/// Takes the breakpoint exception with `CODE`, as SGI's compiled checks do.
+/// Takes the breakpoint exception with the instruction's whole 20-bit code, as SGI's compiled checks do.
 pub unsafe fn trap<const CODE: u32>() {
-    asm!("break {code}", code = const CODE, options(nostack));
+    // the assembler takes the field as two 10-bit halves
+    asm!("break {hi}, {lo}", hi = const CODE >> 10, lo = const CODE & 0x3ff, options(nostack));
 }
 
 /// Spacing for a CP0 hazard.

@@ -22,6 +22,21 @@ OrgName = "Probe"
 ComputerName = PROBE
 ProductId = "111-1111111"
 
+[Network]
+; Setup searches for the adapter the machine has and installs one per card it finds: netoemdh.inf on the CD names our PCI IDs
+DetectAdapters = DetectParams
+InstallProtocols = ProtocolsSection
+JoinWorkgroup = WORKGROUP
+
+[DetectParams]
+DetectCount = 4
+
+[ProtocolsSection]
+TC = TCParameters
+
+[TCParameters]
+DHCP = yes
+
 [GuiUnattended]
 TimeZone = "(GMT) Greenwich Mean Time; Dublin, Edinburgh, London"
 OemSkipWelcome = 1

@@ -56,6 +56,16 @@ unsafe fn find_bar(nth: usize) -> Option<(u32, u32)> {
     None
 }
 
+/// Whether a configuration space's class dword is an OpenHCI USB controller's.
+fn is_ohci(class_rev: u32) -> bool {
+    class_rev >> 8 == 0x0c_0310
+}
+
+unsafe fn has_ohci() -> bool {
+    let mut cfg = [0u32; 64];
+    (0..2).any(|bus| (0..8).any(|slot| ps2port::HalGetBusData(4, bus, slot, cfg.as_mut_ptr().cast(), 256) >= 12 && is_ohci(cfg[2])))
+}
+
 struct Ioc3;
 
 impl Ioc3 {
@@ -104,7 +114,7 @@ impl Chip for Ioc3 {
     // with the wheel asked for, the model's pointer stopped after its first move; no source covers four-byte packets on the IOC3 yet
     const MOUSE_WHEEL: bool = false;
 
-    /// The first IOC3 whose keyboard port answers, else the first one found.
+    /// The first IOC3 whose keyboard port answers, else the first one found on a machine without USB.
     unsafe fn map() -> NtStatus {
         let Some(first) = find_bar(0) else {
             say(NAME, "no IOC3");
@@ -117,6 +127,11 @@ impl Chip for Ioc3 {
                 return st;
             }
             n += 1;
+        }
+        // NT reads only the first keyboard port, which usbohci.sys must get when no PS/2 keyboard answers
+        if has_ohci() {
+            say(NAME, "no keyboard answers: leaving input to USB");
+            return NO_SUCH_DEVICE;
         }
         Self::map_at(first.0, first.1)
     }
@@ -155,6 +170,13 @@ mod tests {
     fn the_keyboard_gets_the_class_drivers_leds_and_typematic() {
         assert!(<super::Ioc3 as ps2port::Chip>::HOST_COMMANDS);
         assert!(!<super::Ioc3 as ps2port::Chip>::MOUSE_WHEEL);
+    }
+
+    #[test]
+    fn only_an_openhci_function_takes_the_input() {
+        assert!(super::is_ohci(0x0c03_1041));
+        assert!(!super::is_ohci(0x0c03_2004)); // EHCI
+        assert!(!super::is_ohci(0x0200_0001)); // Ethernet, the IOC3's own class
     }
 
     #[test]

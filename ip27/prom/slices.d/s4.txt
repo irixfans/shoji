@@ -3,7 +3,7 @@ Slice 4: from the DONE after "Discovering local IO" to the DONE after "Discoveri
 Inputs
   PROM payload    segments/ip27prom.bin of the 6.156 image (sha256 c2c69bf3...), run as the flash image unchanged
   QEMU            sgi-origami e5dd758b28e, build-fast
-  Launcher         the pc-trace dev mode of an earlier change (head fa2f2fdb537) merged onto main ee896ade4d4 (merge da7111b0c72),
+  run tool        the pc-trace dev mode, not yet merged (head fa2f2fdb537) merged onto main ee896ade4d4 (merge da7111b0c72),
                   in a private worktree
   Stop text       '*** Local network link down\r\nDONE' (s4.env): the console prints "Discovering NUMAlink connectivity ...",
                   "Local hub NUMAlink is down.", "*** Local network link down", then DONE

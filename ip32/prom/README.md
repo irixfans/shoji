@@ -24,7 +24,7 @@ input and no SGI image is.
 | `../../tools/pack` | puts segments back into a flash image |
 | `../../tools/compare` | captures a PROM run on QEMU's `o2` and compares two traces |
 
-Build and test, in containers (nothing is installed on the host; `CONTAINER_ENGINE` is Launcher's
+Build and test, in containers (nothing is installed on the host; `CONTAINER_ENGINE` is the run tool's
 `tools/container-engine` or podman):
 
 ```sh
@@ -201,13 +201,13 @@ LE=1 ip32/prom/tools/run/run-g.sh SHOJI_DIR OUT/firmware.bin TAG
 ```
 
 `LE=1` starts the CPU little-endian, decodes its trace by byte address (`--ours-le`), adds `divergences-le.txt` and lists each
-divergence window (`--resync`). The `dev le` line it relies on is a five-line change to the Launcher plugin
+divergence window (`--resync`). The `dev le` line it relies on is a five-line change to the run tool's plugin
 ([patch](../../docs/notebooks/prom/o2-le/pc-trace-dev-le.patch)).
 
 `LE=1 run-r5.sh` compares the same stock capture with a little-endian run of the R5000 module (`big-endian=off`), under both
-lists. Known limit: Launcher main's pc-trace plugin has no `dev le` line (it rejects the capture with "invalid dev line"),
+lists. Known limit: the run tool's pc-trace plugin has no `dev le` line (it rejects the capture with "invalid dev line"),
 and the patch above no longer applies to its context, so neither little-endian comparison can run until the plugin is
-updated there. That change belongs to Launcher, not to this repository.
+updated there. That change belongs to the run tool, not to this repository.
 
 ## Data from SGI's image
 

@@ -4,8 +4,8 @@
 the shared [`ps2port`](../ps2port) core; this crate finds the IOC3 on the Bridge and supplies its register access. The
 register map is `ioc3::ps2` in [`crates/ioc3`](../../crates/ioc3), host-tested.
 
-Serves the Origin 200 and Origin 2000 (IP27), and the Origin 300 (IP35) through a Cad Duo: SGI part 030-1155-, an IOC3 card
-with PS/2 keyboard and mouse and Ethernet, in head E's option slot. The Origin 2000 checks use the IO6G BaseIO, which owner
+Serves the Origin 200 and Origin 2000 (IP27). The Origin 300 (IP35) uses USB instead; its checks no longer fit a Cad Duo (SGI part
+030-1155-, an IOC3 card with PS/2 ports) except `origin300-dualnet`. The Origin 2000 checks use the IO6G BaseIO, which owner
 ruling 8 picks for input (the notebook's Origin 2000 runs are on it); a Cad Duo is its acceptable alternative. IOC3 chip
 revision not recorded.
 
@@ -30,8 +30,10 @@ NT sets the typematic rate itself at start-up (0xf3 and 0x20: 30 a second, 500 m
 
 The Origin 300 puts its IOC3 on bus 1, but its IO-8 board has no PS/2 ports: alone, the driver finds that chip and nothing
 answers (reset replies `00000000`, not the Origin 200's `00aafa02`; the notebook's 2026-11-24 entry, observed on the model).
+The board has an OpenHCI controller, so the driver then declines to load: NT reads only the first keyboard port, which belongs
+to `usbohci.sys` there. Text mode loads both from the family CD.
 With a Cad Duo in head E (PCI bus 0) the driver passes over the IO-8's chip and takes the card's, and the replies are
-`00aafa02`. The board's own keyboard path is USB, which needs a host-controller driver that is not started.
+`00aafa02`.
 
 Build and check the image (kits unpacked in `$W/kits` by `tools/toolchain/extract.sh`, this checkout mounted at `/src`):
 
@@ -40,7 +42,7 @@ NT_KITS=/path/to/mirror tools/toolchain/ctr $W sh /src/drivers/ioc3kbd/build.sh
 ```
 
 Run: `tools/bootcheck/boot origin200-desktop`, and likewise `origin200-mp-desktop`, `origin2000-desktop`,
-`origin2000-mp2-desktop` and `origin300-desktop` (the Cad Duo in head E device 2). Each check waits for `ioc3kbd: ready` and the two reset-reply lines.
+`origin2000-mp2-desktop` and `origin300-dualnet` (a Cad Duo in head E device 2). Each check waits for `ioc3kbd: ready` and the two reset-reply lines.
 
 Sources: the IOC3 register layout in the chips reverse-engineering repository's IOC3 page (software expectation, per
 the Origin design's section 5.2; the commit is not pinned here); Linux's `ioc3` driver for the PS/2 block. The QEMU model

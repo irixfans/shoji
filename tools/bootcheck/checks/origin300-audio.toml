@@ -1,5 +1,5 @@
 name = "origin300-audio"
-about = """Boots the disk origin300-iso-setup made from the ip35 family CD, which installed ice1724.sys on a machine with no audio board, with a DM8 (QEMU's `sgi-dm8`, the default `dm8` variant) now fitted in head E device 4. Origin 300 (QEMU origin300, two processors) on the bring-up stage as origin300-desktop: the ISP1040 disk in head E device 1, the Cad Duo's PS/2 ports in device 2, QEMU's Cirrus card in device 3. mplay32 plays a WAV from D:, the host compares the capture with it, then the guest sets the master volume and plays it again (tezro-audio.script). SGI documents no audio option for the Origin 300 and its riser has two slots, so this is a test of the driver on this machine and not a product configuration; device 4 is free only in the emulator. It is on the stage because SGI's PROM fails its Ethernet diagnostic with a Cad Duo in head E, and the family CD installs no USB driver for the IO-8's own ports."""
+about = """Boots the disk origin300-iso-setup made from the ip35 family CD, which installed ice1724.sys on a machine with no audio board, with a DM8 (QEMU's `sgi-dm8`, the default `dm8` variant) now fitted in head E device 4. Origin 300 (QEMU origin300, two processors) on the bring-up stage as origin300-desktop: the ISP1040 disk in head E device 1, QEMU's Cirrus card in device 2, the IO-8's USB keyboard. mplay32 plays a WAV from D:, the host compares the capture with it, then the guest sets the master volume and plays it again (tezro-audio.script). SGI documents no audio option for the Origin 300 and its riser has two slots, so this is a test of the driver on this machine and not a product configuration; device 4 is free only in the emulator. It runs on the bring-up stage."""
 run = "tools/bootcheck/boot origin300-audio"
 
 [[marker]]
@@ -14,7 +14,7 @@ re = 'Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381'
 [[marker]]
 re = '2 System Processors \['
 
-# ice1724.sys: the card in head E (NT bus 0), found by its PCI IDs; the driver prints before ioc3kbd
+# ice1724.sys: the card in head E (NT bus 0), found by its PCI IDs; the driver prints before usbohci
 [[marker]]
 re = 'ice1724: ICE1724 on PCI bus 00000000'
 
@@ -46,15 +46,9 @@ re = 'ice1724: converters on the GPIO pins'
 re = 'ice1724: ready'
 
 [[marker]]
-re = 'ioc3kbd: keyboard reset replies 00aafa02'
+re = 'usbohci: ready'
 
-[[marker]]
-re = 'ioc3kbd: mouse reset replies 00aafa03'
-
-[[marker]]
-re = 'ioc3kbd: ready'
-
-# the Logon Information dialog, reached by Ctrl+Alt+Delete typed on the IOC3's PS/2 keyboard
+# the Logon Information dialog, reached by Ctrl+Alt+Delete typed on the USB keyboard
 [[screen]]
 shot = "logon-dialog"
 crop = [128, 90, 385, 100]

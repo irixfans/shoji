@@ -5,8 +5,9 @@ Flash elsewhere is erased (0xff). The layer is devarc's `ip22chain` build.
 The file is in the flash's own word order: the chip's bytes are assembled into bus words most significant first, whatever the CPU's byte
 order, so a little-endian CPU's words are stored byte-reversed (`flash_order`; inferred from iris, no hardware says so).
 With the user's stock IP24 5.3 Rev B10 image (the Indy's) or IP22 5.3 Rev E image (the Indigo2's) as a fourth argument, the Newport timing tables the
-PROM's video set-up reads (ip22/prom/src/newport.rs) are copied from it at their own offsets; without it the flash has none and the PROM leaves the screen
-dark and says so. The PROM takes the offsets of the board it finds itself on, so the image given must be that board's.
+PROM's video set-up reads (ip22/prom/src/newport.rs) are copied from it at their own offsets; without it the flash holds our own 1280 x 1024 table
+(`own_tables`), so the image has nothing of SGI's. The PROM takes the offsets of the board it finds itself on, so the image given must be that
+board's, and our own table is the Indy's alone.
 The record page is the packer's: no registers, no ranges and no environment, so the PROM takes RAM and the other fields from the machine
 and reads only the layer's length and byte sum from it."""
 import hashlib
@@ -30,6 +31,8 @@ TABLES = (0x7_5e40, 0x7_7b50)
 # The stock IP22 5.3 Rev E image (070-1367-012): 17 records and three lists of six pointers (newport.rs INDIGO2_TABLES).
 PROM_SHA256_IP22 = "7b3eb33889bcc40c3dadc7093c06d3e221b6e2a5073acc556f62932b08b6cd8a"
 TABLES_IP22 = (0x7_1370, 0x7_2fc8)
+# The three Indy lists of seven record pointers (newport.rs LISTS).
+LISTS = (0x7_7abc, 0x7_7ad8, 0x7_7af4)
 
 
 def segments(elf):
@@ -58,6 +61,39 @@ def span_of(prom):
 
 def tables(prom):
     return prom[slice(*span_of(prom))]
+
+
+def line_program(at, visible):
+    """One VC2 line table at halfword `at` for 1280 x 1024 at 60 Hz (VESA: 408 blank and 1280 active pixels), then the pointer back to
+    itself. A run is two halfwords: duration in pixel pairs and state A, then state B and C; every channel is active low (VC2
+    specification). Only HPOS (A bit 1) and the XMAP blank (C bit 6) are driven: no syncs, so this lights an emulator's screen only."""
+    runs = [(372, 0x7f, 0x3f), (36, 0x7d, 0x3f), (1280, 0x7f, 0x7f if visible else 0x3f)]
+    split = [(min(254, n - i), a, c) for n, a, c in runs for i in range(0, n, 254)]
+    words = []
+    for i, (pixels, a, c) in enumerate(split):
+        eol = 0x8000 if i == len(split) - 1 else 0
+        words += [eol | (pixels // 2) << 8 | a, eol | 0x7f80 | c]
+    return words + [at]
+
+
+def own_tables():
+    """The Indy's span with one timing record, every list entry naming it. The Bt445 PLL and clock-chip bytes are zero: their values are
+    published nowhere we hold, so the pixel clock is not programmed (iris does not need it)."""
+    blank = line_program(0, False)
+    lines = blank + line_program(len(blank), True)
+    frame = [0, 41, len(blank), 1024, 0, 1, 0, 0]
+    base = TABLES[0]
+    line_at = base + 0x24
+    frame_at = line_at + 2 * len(lines)
+    clock_at = frame_at + 2 * len(frame)
+    record = struct.pack(">I4HIH2xIH2xII", 0, 1280, 1024, 60, 108, RESET_VECTOR + frame_at, len(frame), RESET_VECTOR + line_at, len(lines),
+                         RESET_VECTOR + clock_at, RESET_VECTOR + clock_at + 6)
+    out = bytearray(TABLES[1] - base)
+    body = record + struct.pack(f">{len(lines)}H", *lines) + struct.pack(f">{len(frame)}H", *frame) + bytes(13)
+    out[:len(body)] = body
+    for lst in LISTS:
+        struct.pack_into(">7I", out, lst - base, *[RESET_VECTOR + base] * 7)
+    return bytes(out)
 
 
 def image(elf, layer, newport_tables=None, at=TABLES[0]):
@@ -100,7 +136,7 @@ def main(argv):
         elf = f.read()
     with open(argv[2], "rb") as f:
         layer = f.read()
-    newport, at = None, TABLES[0]
+    newport, at = own_tables(), TABLES[0]
     if len(argv) == 5:
         with open(argv[4], "rb") as f:
             stock = f.read()

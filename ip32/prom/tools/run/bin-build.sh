@@ -3,5 +3,5 @@
 # usage: bin-build.sh SHOJI_DIR OUTDIR   builds the proof firmware (no boot art)
 set -eu
 S=${M5_RUN:?directory holding unpack/ and the stock captures}
-export CONTAINER_ENGINE=${CONTAINER_ENGINE:?Launcher tools/container-engine}
+export CONTAINER_ENGINE=${CONTAINER_ENGINE:?set it to a container engine, such as podman}
 SHOJI_VARIANT=proof sh "$1/ip32/toolchain/build.sh" firmware mips-r5000-none "$2" 2>&1 | tail -3

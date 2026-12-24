@@ -3,7 +3,7 @@ Slice 5: from the DONE after "Discovering NUMAlink connectivity" to the line "Ch
 Inputs
   PROM payload    segments/ip27prom.bin of the 6.156 image (sha256 c2c69bf3...), run as the flash image unchanged
   QEMU            sgi-origami e5dd758b28e, build-fast
-  Launcher         the pc-trace dev mode of an earlier change (head fa2f2fdb537) merged onto main c96aec7cf14 (merge ef5522db110),
+  run tool        the pc-trace dev mode, not yet merged (head fa2f2fdb537) merged onto main c96aec7cf14 (merge ef5522db110),
                   in a private worktree; the plugin built from that tree against the QEMU tree's plugin header
   Stop text       'Checking partitioning information' (s5.env): the console prints "Found 1 objects (1 hubs, 0 routers) in 22 usec",
                   "Waiting for peers to complete discovery", "No other nodes present; becoming global master", "Global master is

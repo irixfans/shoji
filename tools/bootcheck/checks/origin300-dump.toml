@@ -1,5 +1,5 @@
 name = "origin300-dump"
-about = """Origin 300 (QEMU origin300, two processors, 512 MiB; `origin300-desktop`'s machine and Cad Duo keyboard, on the disk origin300-setup made), the Setup run made with bench/dumpon.inf, which switches the crash dump and the automatic restart on from cmdlines (no hive is edited, so it is a disk of its own), and stopdesk.exe (no `ack`) started by the bench INF's Run value. A minute after logon the program raises a hard error and the kernel bug-checks (STOP c000021a). The kernel writes its dump to the pagefile through the disk dump driver, which takes map registers from the HAL's HalAllocateCrashDumpRegisters with the other processor frozen and maps them with IoMapTransfer; NT restarts and on the second boot the session manager copies the pagefile to MEMORY.DMP in the system root. The run keeps the disk: the host reads MEMORY.DMP's directory entry (NT's 256 MB of memory plus the 4 KiB header, as origin200-dump's was the size of its RAM plus the header) and the header's signature, machine type and bug check code from it. The HAL's blue-screen text reaches the console UART, so the dump's progress lines are read from the serial log. The screen is the Setup disk's stock vga.sys at 640 x 480; the two crops were taken from a run of this check's machine."""
+about = """Origin 300 (QEMU origin300, two processors, 512 MiB; `origin300-desktop`'s machine and USB keyboard, on the disk origin300-setup made), the Setup run made with bench/dumpon.inf, which switches the crash dump and the automatic restart on from cmdlines (no hive is edited, so it is a disk of its own), and stopdesk.exe (no `ack`) started by the bench INF's Run value. A minute after logon the program raises a hard error and the kernel bug-checks (STOP c000021a). The kernel writes its dump to the pagefile through the disk dump driver, which takes map registers from the HAL's HalAllocateCrashDumpRegisters with the other processor frozen and maps them with IoMapTransfer; NT restarts and on the second boot the session manager copies the pagefile to MEMORY.DMP in the system root. The run keeps the disk: the host reads MEMORY.DMP's directory entry (NT's 256 MB of memory plus the 4 KiB header, as origin200-dump's was the size of its RAM plus the header) and the header's signature, machine type and bug check code from it. The HAL's blue-screen text reaches the console UART, so the dump's progress lines are read from the serial log. The screen is the Setup disk's stock vga.sys at 640 x 480; the two crops were taken from a run of this check's machine."""
 run = "tools/bootcheck/boot origin300-dump"
 
 [[marker]]
@@ -15,7 +15,7 @@ re = 'Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381'
 re = '2 System Processors \[[^]]*\] MultiProcessor Kernel'
 
 [[marker]]
-re = 'ioc3kbd: ready'
+re = 'usbohci: ready'
 
 # the hard error stopdesk.exe raises, then the dump
 [[marker]]
