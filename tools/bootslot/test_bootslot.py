@@ -1,4 +1,4 @@
-import os, shutil, subprocess, tempfile, time, unittest
+import glob, os, shutil, subprocess, tempfile, time, unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 BOOTSLOT = os.path.join(HERE, "bootslot")
@@ -24,6 +24,14 @@ def write(path, text):
     with open(path, "w") as f:
         f.write(text)
     os.chmod(path, 0o755)
+
+
+def wait_arrival(proc, slots, log, line):
+    """Until the waiter has its queue ticket or has run: a loaded host starts processes out of order."""
+    while proc.poll() is None and not glob.glob(os.path.join(slots, "queue", f"*-{proc.pid}")):
+        if os.path.exists(log) and line in open(log).read().split():
+            return
+        time.sleep(0.01)
 
 
 class BootslotLocalTest(unittest.TestCase):
@@ -54,8 +62,9 @@ class BootslotLocalTest(unittest.TestCase):
             procs = []
             for i in range(5):
                 cmd = ["sh", "-c", 'echo "$0" >> "$1"; sleep 0.5', str(i), log]
-                procs.append(subprocess.Popen([os.path.join(HERE, "bootslot")] + cmd, env=env))
-                time.sleep(0.3)
+                p = subprocess.Popen([os.path.join(HERE, "bootslot")] + cmd, env=env)
+                procs.append(p)
+                wait_arrival(p, d, log, str(i))
             self.assertEqual([p.wait() for p in procs], [0] * 5)
             with open(log) as f:
                 self.assertEqual(f.read().split(), ["0", "1", "2", "3", "4"])

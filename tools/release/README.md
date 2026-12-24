@@ -19,7 +19,7 @@ tools/release/release build --version 0.1.0 --out OUT --sgimkiso SGIMKISO_OUT/sg
 
 `build` makes the HALs and drivers and the firmware itself when `--build-dir` and `--firmware-dir` are not given. It refuses a checkout with
 uncommitted changes to tracked files, and it needs `--iris-dir` or, on purpose, `--no-iris`. Nothing in the scripts names a host or a
-directory: inputs are arguments, `CONTAINER_ENGINE` (default `podman`), `IRIS_REPO` (a different iris repository or a local path) and
+directory: inputs are arguments, `CONTAINER_ENGINE` (default `tools/toolchain/engine`), `IRIS_REPO` (a different iris repository or a local path) and
 `RELEASE_TMP` (where scratch directories are made).
 
 ```

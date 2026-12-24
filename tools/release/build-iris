@@ -5,7 +5,7 @@
 Builds the iris emulator the Indy needs from the fork branches that tools/release/iris.toml pins: a merge with a fixed identity
 and date (so the commit and tree are the same on every run), then `cargo build --locked` in a container with a pinned toolchain.
 IRIS-SOURCE names the repository, both branch commits, the merged commit and tree and the build settings.
-Environment: IRIS_REPO replaces the repository URL (a local path works), CONTAINER_ENGINE the container program (default podman).
+Environment: IRIS_REPO replaces the repository URL (a local path works), CONTAINER_ENGINE the container program (default tools/toolchain/engine).
 """
 import argparse
 import hashlib
@@ -128,7 +128,8 @@ def containerfile(cfg):
 
 
 def build(cfg, info, out, work):
-    engine = os.environ.get("CONTAINER_ENGINE", "podman")
+    # plain podman would leave the Slurm job's cgroup, and its limits
+    engine = os.environ.get("CONTAINER_ENGINE") or str(HERE.parent / "toolchain" / "engine")
     b, tag = cfg["build"], image_tag(cfg)
     work = pathlib.Path(work)
     work.mkdir(parents=True, exist_ok=True)

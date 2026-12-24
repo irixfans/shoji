@@ -6,6 +6,7 @@ import pathlib
 import subprocess
 import tempfile
 import unittest
+from unittest import mock
 
 HERE = pathlib.Path(__file__).resolve().parent
 _loader = importlib.machinery.SourceFileLoader("build_iris", str(HERE / "build-iris"))
@@ -105,6 +106,25 @@ class Merge(unittest.TestCase):
         rec = bi.source_record(info, cfg)
         for want in (f"branch one {self.one}", f"branch two {self.two}", f"merged-commit {info['commit']}", f"merged-tree {info['tree']}", "toolchain nightly-x"):
             self.assertIn(want, rec)
+
+
+class Container(unittest.TestCase):
+    def test_the_build_runs_through_the_engine_that_stays_in_the_slurm_job(self):
+        cfg, calls = bi.load_config(), []
+        with tempfile.TemporaryDirectory() as t:
+            t = pathlib.Path(t)
+            (t / "work/target/release").mkdir(parents=True)
+
+            def fake_run(argv, **kw):
+                calls.append(argv[0])
+                for n in cfg["build"]["bins"]:
+                    (t / "work/target/release" / n).write_text("x")
+
+            info = {"src": t / "src", "repository": "r", "branches": [], "resolved": [], "commit": "c" * 40, "tree": "t" * 40}
+            with mock.patch.dict(os.environ), mock.patch.object(bi.subprocess, "run", fake_run):
+                os.environ.pop("CONTAINER_ENGINE", None)
+                bi.build(cfg, info, t / "out", t / "work")
+        self.assertEqual(set(calls), {str(HERE.parent / "toolchain" / "engine")})
 
 
 class Text(unittest.TestCase):

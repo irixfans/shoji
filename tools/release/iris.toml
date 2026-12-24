@@ -8,10 +8,10 @@ name = "indy-nt-fixes"
 sha = "7407a75d7387114364cb7e9fef440947a560bda6"
 [[branch]]
 name = "indy-little-endian"
-sha = "d882046ebc0218cd9224c266e5938bd8d632f844"
+sha = "f733e2234bf0d2defb16b22de0a878a7468be31c"
 
 # Both branches add text at the same places in three files. Each conflict is kept both ways, the first branch's text first, and
-# `join` goes between them (the test in ps2.rs shares its closing brace, so the first one needs it spelled out).
+# `join` goes between them.
 [[resolve]]
 path = "CHANGELOG.md"
 join = ""
@@ -20,7 +20,7 @@ path = "iris-cpu/src/mips_exec_test.rs"
 join = ""
 [[resolve]]
 path = "src/dev/ps2.rs"
-join = "    }\n\n"
+join = ""
 
 [build]
 image = "docker.io/library/rust:1-trixie"
