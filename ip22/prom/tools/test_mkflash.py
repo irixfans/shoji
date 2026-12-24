@@ -173,29 +173,87 @@ class MkFlash(unittest.TestCase):
             mkflash.image(elf((mkflash.RESET_VECTOR, b"\0")), b"x", b"\0" * 16)
         self.assertLessEqual(mkflash.BLOB_FLASH + layerslot.SLOT_PAGE + mkflash.LAYER_MAX, min(mkflash.TABLES[0], mkflash.TABLES_IP22[0]))
 
-    def test_our_own_table_decodes_as_1280_by_1024_from_every_list_entry(self):
+    def test_our_own_tables_are_vesa_1280_by_1024_with_syncs_and_clocks(self):
         span, base = mkflash.own_tables(), mkflash.TABLES[0]
         self.assertEqual(len(span), mkflash.TABLES[1] - base)
-        ptrs = {p for lst in mkflash.LISTS for p in struct.unpack_from(">7I", span, lst - base)}
-        self.assertEqual(ptrs, {mkflash.RESET_VECTOR + base})
-        rec = struct.unpack_from(">I4HIH2xIH2xII", span)
-        self.assertEqual(rec[1:5], (1280, 1024, 60, 108))
-        at = lambda ptr, n: struct.unpack_from(f">{n}H", span, ptr - mkflash.RESET_VECTOR - base)
-        frame, lines = at(rec[5], rec[6]), at(rec[7], rec[8])
-        total = visible = 0
+        at = lambda ptr, fmt: struct.unpack_from(fmt, span, ptr - mkflash.RESET_VECTOR - base)
+        # entries 0 to 2 (monitors up to 60 Hz), then 3 and 4 (72 and 76 Hz)
+        for lst in mkflash.LISTS:
+            ptrs = struct.unpack_from(">7I", span, lst - base)
+            rates = [at(p, ">I4H")[3] for p in ptrs[:5]]
+            self.assertEqual(rates, [60, 60, 60, 75, 75])
+            self.assertTrue(set(ptrs[5:]) <= set(ptrs[:5]))
+        for ptr, hz, mhz, fp, sync in [(ptrs[2], 60, 108, 48, 112), (ptrs[4], 75, 135, 16, 144)]:
+            rec = at(ptr, ">I4HIH2xIH2xII")
+            self.assertEqual(rec[1:5], (1280, 1024, hz, mhz))
+            self.check_frame(at(rec[5], f">{rec[6]}H"), at(rec[7], f">{rec[8]}H"), fp, sync)
+            self.assertAlmostEqual(mhz * 1e6 / (1688 * 1066), hz, delta=0.1)
+            # Bt445: 20 MHz x M / (N + 1) / 2^L, inside the data sheet's ranges
+            m, n, l = at(rec[9], ">3H")
+            self.assertTrue(24 <= m <= 63 and 3 <= n <= 14 and l <= 3, (m, n, l))
+            self.assertEqual(20 * m / (n + 1) / (1 << l), mhz)
+            self.assertEqual(ics1562_mhz(at(rec[10], ">7B")), mhz)
+
+    def check_frame(self, frame, lines, fp, sync):
+        """Walk the tables as the VC2 does and check each line's signals, x in pixels from the start of the horizontal blank."""
+        rows = []
         for start, count in zip(frame[::2], frame[1::2]):
-            i, pixels, shown = start, 0, 0
-            while True:
-                w1, w2 = lines[i], lines[i + 1]
-                i += 2
-                pixels += 2 * (w1 >> 8 & 0x7f)
-                shown += 2 * (w1 >> 8 & 0x7f) if w2 & 0x40 else 0
+            i, x, on = start, 0, {}
+            while count:
+                w1 = lines[i]
+                self.assertEqual(w1 & 0x80, 0)
+                w2, i = lines[i + 1], i + 2
+                n = 2 * (w1 >> 8 & 0x7f)
+                for name, word, bit in SIGNALS:
+                    if not (w1, w2)[word] >> bit & 1:
+                        on.setdefault(name, set()).update(range(x, x + n))
+                x += n
+                self.assertEqual(w1 >> 15, w2 >> 15)
                 if w1 & 0x8000:
                     break
-            self.assertEqual((pixels, lines[i]) if count else (0, 0), (1688, start) if count else (0, 0))
-            total += count
-            visible += count if shown == 1280 else 0
-        self.assertEqual((total, visible), (1066, 1024))
+            if count:
+                self.assertEqual((x, lines[i]), (1688, start))
+                rows += [on] * count
+        self.assertEqual((frame[-2:][1], len(rows)), (0, 1066))
+        visible = [r for r in rows if "dsply_en" in r]
+        self.assertEqual(rows[:1024], visible)
+        hsync = set(range(fp, fp + sync))
+        for y, r in enumerate(rows):
+            vsync = 1025 <= y < 1028
+            self.assertEqual(r.get("csync", set()), set(range(1688)) - hsync if vsync else hsync, y)
+            self.assertEqual(r.get("vsync", set()), set(range(1688)) if vsync else set(), y)
+            blank = set(range(408)) if y < 1024 else set(range(1688))
+            for name in ("blank_dac", "blank_cmap", "blank_xmap"):
+                self.assertEqual(r.get(name), blank, (y, name))
+            self.assertEqual("set_tsc" in r, vsync)
+            self.assertIn("hpos", r)
+        for r in visible:
+            self.assertEqual(r["dsply_en"], set(range(408, 1688)))
+            # RO1: display enable 60 to 65 pixel clocks after serial enable, about 1300 clocks of it for a line
+            self.assertIn(408 - min(r["ser_en"]), range(60, 66))
+            self.assertEqual(len(r["ser_en"]), 1300)
+            # REX3 needs 750 ns (at most 102 pixels at 135 MHz) from a transfer request to the new line
+            self.assertGreaterEqual(min(r["ser_en"]) - min(r["tx_req"]), 102)
+        self.assertEqual(sum("tx_req" in r for r in rows), 1024)
+        # the VC2 line counter starts 31 lines above the picture
+        self.assertEqual([y for y, r in enumerate(rows) if "vpos" in r], [1066 - 31])
+
+
+# (name, state word, bit), from the VC2 specification's channel list; every channel is active low
+SIGNALS = [("hpos", 0, 1), ("dsply_en", 0, 2), ("ser_en", 0, 3), ("tx_req", 0, 4), ("csync", 0, 5), ("blank_dac", 0, 6),
+           ("blank_cmap", 1, 10), ("set_tsc", 1, 11), ("vpos", 1, 14), ("vsync", 1, 1), ("blank_xmap", 1, 6)]
+
+
+def ics1562_mhz(seven):
+    """The word as Linux's tgafb.c builds it for an ICS1562, sent byte 0 and bit 0 first, with the 20 MHz reference."""
+    v = int.from_bytes(bytes(seven), "little")
+    field = lambda at, n: v >> at & (1 << n) - 1
+    assert field(0, 12) == 1 and field(14, 10) == 0 and field(26, 6) == 0b101001 and field(55, 1) == 0
+    m, a, r, s = field(32, 8), field(40, 8), field(48, 7) + 1, field(12, 2)
+    n = 6 * (m + 1) + a if a else 7 * (m + 1)
+    assert field(24, 2) == (1 if 20 * n / (r << s) > 120 else 0)
+    return 20 * n / (r << s)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1,0 +1,153 @@
+#!/usr/bin/env python3
+"""Runs an Origin 300 desktop check through the `origami` command, in devarc/run-qemu.py's place (BOOTCHECK_ENGINE=origami).
+
+    origamirun FLASH.BIN SERIAL.LOG SECONDS
+
+Takes run-qemu.py's DEVARC_MACHINE, DEVARC_MEM, DEVARC_SMP, DEVARC_QEMU_ARGS, DEVARC_SHOTS, DEVARC_INPUT, DEVARC_SCRIPT and
+DEVARC_STOP_AFTER. BOOTCHECK_ORIGAMI names the `origami` binary; BOOTCHECK_ORIGAMI_QEMU a QEMU build other than its own.
+"""
+import importlib.machinery
+import importlib.util
+import os
+import pathlib
+import shutil
+import signal
+import subprocess
+import sys
+import time
+
+HERE = pathlib.Path(__file__).resolve().parent
+# the image size QEMU's origin300 takes a PROM in (QEMU prom-image.rst)
+PROM_BYTES = 1476264
+PRESET = "origin300-2"
+UNSUPPORTED = ("DEVARC_SEQ", "DEVARC_SEND", "DEVARC_PRELUDE", "DEVARC_UNTIL_LOG", "DEVARC_EXPECT_EXIT", "DEVARC_HMP", "DEVARC_NVRAM", "DEVARC_VIDEO")
+# QEMU sendkey names that `origami input key` spells otherwise
+KEYS = {"ret": "enter"}
+
+
+def load_bootcheck():
+    loader = importlib.machinery.SourceFileLoader("bootcheck", str(HERE / "bootcheck"))
+    mod = importlib.util.module_from_spec(importlib.util.spec_from_loader("bootcheck", loader))
+    loader.exec_module(mod)
+    return mod
+
+
+class Machine:
+    """One machine, one `origami ... --json` call per step; also the keyboard and screen of bootcheck's script runner."""
+    ext = "png"
+
+    def __init__(self, binary: str, machine: pathlib.Path, gap: float = 0.2):
+        self.binary, self.machine, self.gap = binary, machine, gap
+
+    def call(self, *args: str, check: bool = True) -> str:
+        p = subprocess.run([self.binary, *args, "-m", str(self.machine), "--json"], capture_output=True, text=True, stdin=subprocess.DEVNULL)
+        if check and p.returncode:
+            sys.exit(f"origamirun: origami {' '.join(args[:3])} exited {p.returncode}: {(p.stderr or p.stdout).strip()[-2000:]}")
+        return p.stdout
+
+    def create(self, flash: pathlib.Path) -> None:
+        # not call(): the new directory is create's argument, and its output carries the machine's MAC
+        p = subprocess.run([self.binary, "create", str(self.machine), "--preset", PRESET, "--prom", str(flash), "--json"], capture_output=True, text=True)
+        if p.returncode:
+            sys.exit(f"origamirun: origami create exited {p.returncode}: {p.stderr.strip()[-2000:]}")
+
+    def hmp(self, line: str) -> str:
+        return self.call("debug", "raw", "--hmp", line)
+
+    def screen(self, path: str) -> None:
+        self.call("screen", "shot", "-o", str(path), check=False)
+
+    def key(self, name: str) -> None:
+        self.call("input", "key", "+".join(KEYS.get(k, k) for k in name.split("-")))
+
+    def type(self, text: str) -> None:
+        self.call("input", "type", text)
+
+    # `input move` is absolute only, and these guests have a relative mouse
+    def mouse(self, dx: int, dy: int) -> None:
+        self.hmp(f"mouse_move {dx} {dy}")
+
+    def button(self, mask: int) -> None:
+        self.hmp(f"mouse_button {mask}")
+
+    def wheel(self, notches: int) -> None:
+        self.hmp(f"mouse_move 0 0 {notches}")
+
+
+def events(shots: str, keys: str) -> list:
+    """run-qemu.py's DEVARC_SHOTS and DEVARC_INPUT as (seconds, gate or "", command), in time order."""
+    out = []
+    for shot in filter(None, shots.split(",")):
+        at, path = shot.split(":", 1)
+        out.append((at, "screendump " + path))
+    for ev in filter(None, keys.split("|")):
+        out.append(tuple(ev.split(":", 1)))
+    split = [(float(at.partition("@")[0]), at.partition("@")[2], cmd) for at, cmd in out]
+    return sorted(split, key=lambda e: e[0])
+
+
+def run(drv: Machine, bc, flash: pathlib.Path, log: pathlib.Path, secs: float, sleep=time.sleep, clock=time.time) -> None:
+    for name in UNSUPPORTED:
+        if os.environ.get(name):
+            sys.exit(f"origamirun: {name} is not supported")
+    wanted = {"DEVARC_MACHINE": "origin300", "DEVARC_MEM": "512M", "DEVARC_SMP": "2"}
+    for name, value in wanted.items():
+        if os.environ.get(name, value) != value:
+            sys.exit(f"origamirun: {name}={os.environ[name]}, but the {PRESET} preset is {value}")
+    shutil.rmtree(drv.machine, ignore_errors=True)
+    padded = drv.machine.with_name("origami-flash.bin")
+    padded.write_bytes(flash.read_bytes().ljust(PROM_BYTES, b"\xff"))
+    drv.create(padded)
+    # option cards and the disk behind one are beyond `drive attach`, so all of them are engine arguments
+    args = [f"--engine-arg={a}" for a in os.environ.get("DEVARC_QEMU_ARGS", "").split()]
+    if os.environ.get("BOOTCHECK_ORIGAMI_QEMU"):
+        args += ["--qemu", os.environ["BOOTCHECK_ORIGAMI_QEMU"]]
+    # IOC3 port A, where the stage and HAL print, is not a line `serial read` knows (origami issue 529) and `-serial` is refused;
+    # drop this once `ioc3_a` is listed
+    for a in ("-chardev", f"file,id=porta,path={log}", "-global", "sgi-baseio.chardev-a=porta"):
+        args.append(f"--engine-arg={a}")
+    failed = str(log) + ".failed.ppm"
+    try:
+        # `input` needs the shared-memory display, which a preset with no graphics of its own does not start by itself
+        drv.call("run", "-d", "--hold", "--display", "shm", *args)
+        # the stage is little-endian code, so the machine is held until the order is set
+        drv.hmp("qom-set /machine x-cpu-byte-order little")
+        drv.call("resume")
+        t0 = clock()
+
+        def at_gate(gate: str) -> None:
+            bc.screen_shows(drv, gate, t0 + secs - 20, str(log) + ".gate.png", sleep, clock)
+
+        for at, gate, cmd in events(os.environ.get("DEVARC_SHOTS", ""), os.environ.get("DEVARC_INPUT", "")):
+            sleep(max(at - (clock() - t0), 0))
+            if gate:
+                at_gate(gate)
+            verb, _, arg = cmd.partition(" ")
+            if verb == "screendump":
+                drv.screen(arg)
+            elif verb == "sendkey":
+                drv.key(arg)
+            else:
+                sys.exit(f"origamirun: unsupported command {cmd!r}")
+        if os.environ.get("DEVARC_SCRIPT"):
+            bc.run_script(os.environ["DEVARC_SCRIPT"], drv, t0 + secs - 20, failed, sleep=sleep, clock=clock)
+        stop = os.environ.get("DEVARC_STOP_AFTER")
+        sleep(float(stop) if stop else max(secs - (clock() - t0), 0))
+    finally:
+        drv.call("stop", check=False)
+
+
+def main() -> None:
+    if len(sys.argv) != 4:
+        sys.exit(__doc__)
+    binary = os.environ.get("BOOTCHECK_ORIGAMI") or sys.exit("origamirun: BOOTCHECK_ORIGAMI names the origami binary")
+    flash, log, secs = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2]), float(sys.argv[3])
+    # so a killed job still stops its machine
+    for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+        signal.signal(sig, lambda n, _: sys.exit(128 + n))
+    bc = load_bootcheck()
+    run(Machine(binary, log.parent / "origami-machine"), bc, flash, log, secs)
+
+
+if __name__ == "__main__":
+    main()

@@ -413,6 +413,9 @@ screendumps are in `$W/work/boot/CHECK/` (`boot` deletes the last run's `.ppm` a
 leaves it behind holds the space. A desktop check boots the disk its
 Setup check made (`o2-setup` for the O2), which the first run on new inputs makes (about 20 minutes on a busy host) and `SETUP_DISKS` keeps.
 
+`BOOTCHECK_ENGINE=origami BOOTCHECK_ORIGAMI=/path/to/origami` runs `origin300-desktop` through the `origami` command ([`origamirun`](origamirun))
+instead of `devarc/run-qemu.py`, on the QEMU that `origami` carries (`BOOTCHECK_ORIGAMI_QEMU` names another build). No other check runs that way yet.
+
 ## Recording a boot
 
 `boot --video CHECK` (or `VIDEO=1 boot CHECK`) records the guest's screen and serial console for the whole run, on QEMU and on iris, and leaves

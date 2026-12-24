@@ -63,36 +63,104 @@ def tables(prom):
     return prom[slice(*span_of(prom))]
 
 
-def line_program(at, visible):
-    """One VC2 line table at halfword `at` for 1280 x 1024 at 60 Hz (VESA: 408 blank and 1280 active pixels), then the pointer back to
-    itself. A run is two halfwords: duration in pixel pairs and state A, then state B and C; every channel is active low (VC2
-    specification). Only HPOS (A bit 1) and the XMAP blank (C bit 6) are driven: no syncs, so this lights an emulator's screen only."""
-    runs = [(372, 0x7f, 0x3f), (36, 0x7d, 0x3f), (1280, 0x7f, 0x7f if visible else 0x3f)]
-    split = [(min(254, n - i), a, c) for n, a, c in runs for i in range(0, n, 254)]
+# VESA DMT 1280 x 1024 (the two modes as Linux's drm_edid.c tables them): 1688 by 1066 in all, 408 blank pixels and 42 blank
+# lines, a 1-line front porch and 3 lines of sync. The NT display driver draws 1280 x 1024 only, so no other size is offered.
+HTOTAL, HBLANK, WIDTH = 1688, 408, 1280
+# (refresh, MHz, front porch, sync, Bt445 (M, N field, L), ICS1562 (M, A, R, post-scaler))
+# Bt445: 20 MHz x M / (N + 1) / 2^L (data sheet's rate registers; the reference is iris's, inferred). ICS1562: see ics1562().
+MODE_60 = (60, 108, 48, 112, (27, 4, 0), (53, 0, 35, 1))
+MODE_75 = (75, 135, 16, 144, (27, 3, 0), (3, 3, 4, 0))
+# The list entries (newport.rs entry_for): 1024x768 at 70 and 60 and 1280x1024 at 60, then 72 and 76 Hz, which VESA lacks, and
+# the two flat panels, which the set-up refuses before it reads a record.
+ENTRIES = (MODE_60,) * 3 + (MODE_75,) * 2 + (MODE_60,) * 2
+# VC2 channels (VC2 specification), by their bit in (state A, state B, state C); all are active low.
+HPOS, DSPLY_EN, SER_EN, TX_REQ, CSYNC, BLANK_DAC, VIS_LN = (0, 1), (0, 2), (0, 3), (0, 4), (0, 5), (0, 6), (0, 0)
+HBLANK_AB, EOF_AB, BLANK_CMAP, SET_TSC, EOF_VC, VPOS = (1, 0), (1, 1), (1, 2), (1, 3), (1, 5), (1, 6)
+VERT_INT, VSYNC_ARC, HSYNC_ARC, CSYNC_ARC, VERT_STAT, BLANK_XMAP = (2, 0), (2, 1), (2, 2), (2, 3), (2, 4), (2, 6)
+
+
+def ics1562(m, a, r, s):
+    """The seven bytes for the external clock chip of Indy board revisions 1 to 5, byte 0 and bit 0 first: the word Linux's tgafb.c
+    sends an ICS1562. The output is reference x N / (R << s), N = 7(M + 1), or 6(M + 1) + A when A is not 0. Unverified: that this
+    board's reference is 20 MHz like the Bt445's."""
+    n = 6 * (m + 1) + a if a else 7 * (m + 1)
+    fast = 20 * n / (r << s) > 120
+    word = 1 | s << 12 | fast << 24 | 0b101001 << 26 | m << 32 | a << 40 | (r - 1) << 48
+    return word.to_bytes(7, "little")
+
+
+def line_program(at, mode, kind):
+    """One VC2 line at halfword `at`, then the pointer back to itself. `kind` is "picture", "blank", "vsync" or "vpos". The line
+    starts with the horizontal blank. A run is two halfwords: duration in pixel pairs and state A, then state B and C."""
+    _, _, fp, sync, _, _ = mode
+    line = (0, HTOTAL)
+    hsync = (fp, fp + sync)
+    # the cursor's horizontal reference, 36 pixels before the picture as the NT driver's cursor offset expects on iris
+    on = {HPOS: [(HBLANK - 36, HBLANK)]}
+    csync = [(0, hsync[0]), (hsync[1], HTOTAL)] if kind == "vsync" else [hsync]
+    on[CSYNC] = on[CSYNC_ARC] = csync
+    on[HSYNC_ARC] = [hsync]
+    blank = [(0, HBLANK)] if kind == "picture" else [line]
+    for channel in (BLANK_DAC, BLANK_CMAP, BLANK_XMAP, HBLANK_AB):
+        on[channel] = blank
+    if kind == "picture":
+        # REX3 fetches the next line after TX_REQ; RO1 wants display enable 60 to 65 clocks after serial enable, which runs for
+        # 1300 clocks (RO1 specification)
+        on[TX_REQ] = [(0, 32)]
+        on[SER_EN] = [(HBLANK - 62, HBLANK - 62 + 1300)]
+        on[DSPLY_EN] = on[VIS_LN] = [(HBLANK, HBLANK + WIDTH)]
+    else:
+        on[VERT_STAT] = [line]
+    if kind == "vsync":
+        for channel in (VSYNC_ARC, VERT_INT, SET_TSC, EOF_AB, EOF_VC):
+            on[channel] = [line]
+    if kind == "vpos":
+        on[VPOS] = [line]
+    edges = sorted({0, HTOTAL} | {x for runs in on.values() for run in runs for x in run})
+    runs = [(min(254, end - x), x) for start, end in zip(edges, edges[1:]) for x in range(start, end, 254)]
     words = []
-    for i, (pixels, a, c) in enumerate(split):
-        eol = 0x8000 if i == len(split) - 1 else 0
-        words += [eol | (pixels // 2) << 8 | a, eol | 0x7f80 | c]
+    for i, (pixels, x) in enumerate(runs):
+        state = [0x7f, 0x7f, 0x7f]
+        for (group, bit), spans in on.items():
+            if any(start <= x < end for start, end in spans):
+                state[group] &= ~(1 << bit)
+        eol = 0x8000 if i == len(runs) - 1 else 0
+        words += [eol | (pixels // 2) << 8 | state[0], eol | state[1] << 8 | 0x80 | state[2]]
     return words + [at]
 
 
+def timing_tables(mode):
+    """(line table, frame table) of one mode. The frame runs picture, front porch, sync, back porch; the VC2's line counter is
+    reset 31 lines above the picture, where the back porch's one "vpos" line is."""
+    lines, start = [], {}
+    for kind in ("picture", "blank", "vsync", "vpos"):
+        start[kind] = len(lines)
+        lines += line_program(start[kind], mode, kind)
+    rows = [("picture", 1024), ("blank", 1), ("vsync", 3), ("blank", 7), ("vpos", 1), ("blank", 30)]
+    frame = [v for kind, count in rows for v in (start[kind], count)]
+    return lines, frame + [0, 0]
+
+
 def own_tables():
-    """The Indy's span with one timing record, every list entry naming it. The Bt445 PLL and clock-chip bytes are zero: their values are
-    published nowhere we hold, so the pixel clock is not programmed (iris does not need it)."""
-    blank = line_program(0, False)
-    lines = blank + line_program(len(blank), True)
-    frame = [0, 41, len(blank), 1024, 0, 1, 0, 0]
+    """The Indy's span with our own timing records, from published display timings and chip documents only."""
     base = TABLES[0]
-    line_at = base + 0x24
-    frame_at = line_at + 2 * len(lines)
-    clock_at = frame_at + 2 * len(frame)
-    record = struct.pack(">I4HIH2xIH2xII", 0, 1280, 1024, 60, 108, RESET_VECTOR + frame_at, len(frame), RESET_VECTOR + line_at, len(lines),
-                         RESET_VECTOR + clock_at, RESET_VECTOR + clock_at + 6)
+    body, records = bytearray(), {}
+    for mode in (MODE_60, MODE_75):
+        hz, mhz, _, _, bt445, ics = mode
+        lines, frame = timing_tables(mode)
+        records[mode] = RESET_VECTOR + base + len(body)
+        line_at = records[mode] + 0x24
+        frame_at = line_at + 2 * len(lines)
+        clock_at = frame_at + 2 * len(frame)
+        body += struct.pack(">I4HIH2xIH2xII", 0, WIDTH, 1024, hz, mhz, frame_at, len(frame), line_at, len(lines), clock_at, clock_at + 6)
+        body += struct.pack(f">{len(lines)}H{len(frame)}H3H", *lines, *frame, *bt445) + ics1562(*ics)
+        body += bytes(-len(body) % 4)
+    if len(body) > LISTS[0] - base:
+        raise ValueError(f"the timing tables are {len(body)} bytes, over the lists at {LISTS[0]:#x}")
     out = bytearray(TABLES[1] - base)
-    body = record + struct.pack(f">{len(lines)}H", *lines) + struct.pack(f">{len(frame)}H", *frame) + bytes(13)
     out[:len(body)] = body
     for lst in LISTS:
-        struct.pack_into(">7I", out, lst - base, *[RESET_VECTOR + base] * 7)
+        struct.pack_into(">7I", out, lst - base, *[records[mode] for mode in ENTRIES])
     return bytes(out)
 
 

@@ -38,6 +38,7 @@ MIB = 1 << 20
 CPUCTRL0, CPUCTRL1, SYSID, RPSS_DIVIDER, GIO64_ARB = 0x00, 0x08, 0x18, 0x28, 0x80
 MEMCFG0, MEMCFG1, CPU_MEMACC, GIO_MEMACC, CPU_ERROR_STAT, GIO_ERROR_STAT = 0xc0, 0xc8, 0xd0, 0xd8, 0xe8, 0xf8
 RPSS_CTR, DMA_MEMADR, DMA_SIZE, DMA_GIO_ADRS, DMA_RUN = 0x1000, 0x2000, 0x2010, 0x2028, 0x2048
+EEROM = 0x30  # the CPU-config EEPROM's register, four bytes higher for a big-endian CPU
 
 
 def place(halves):
@@ -233,23 +234,30 @@ def newport_tables(indigo2=False):
 
 
 class Eeprom:
-    """The Indigo2's 93CS56 behind the HPC3's register (chips, devices/hpc1/README.md): selected, it takes a start bit, a 2-bit opcode and
-    an 8-bit address on rising clock edges, then answers READ with a dummy zero and the word, most significant bit first, one bit per
-    following rising edge. `table` is the 256 bytes it holds (erased, all ones, when None). `selects` counts selections. Ours, not the part."""
+    """A 93CS56 behind a pin register: the Indigo2's settings part on the HPC3 (chips, devices/hpc1/README.md) or the CPU board's on the
+    MC (chips, platforms/ip22/reset-byte-order.md section 2). Selected, it takes a start bit, a 2-bit opcode and an 8-bit address on
+    rising clock edges: READ answers with a dummy zero and the word, most significant bit first, one bit per following rising edge;
+    after EWEN, WRITE takes 16 bits and stores them when deselected. `table` is the 256 bytes it holds (erased, all ones, when None).
+    `selects` counts selections, `stores` lists the words written. Ours, not the part."""
     CS, SK, DI, DO = 1 << 1, 1 << 2, 1 << 3, 1 << 4
 
     def __init__(self, table):
         t = table if table is not None else b"\xff" * 256
         self.words = [t[2 * i] << 8 | t[2 * i + 1] for i in range(128)]
-        self.cs = self.sk = False
+        self.cs = self.sk = self.enabled = False
         self.cmd, self.bits, self.sent, self.word, self.pin, self.selects = None, 0, 0, 0, True, 0
+        self.data, self.stores = [], []
 
     def access(self, v):
         if v is None:
             return self.DO if self.pin else 0
         cs, sk = bool(v & self.CS), bool(v & self.SK)
         if not cs:
-            self.cmd, self.bits, self.word, self.pin = None, 0, 0, True
+            if self.bits == 10 and self.cmd >> 8 == 0b01 and len(self.data) == 16 and self.enabled:
+                value = int("".join(map(str, self.data)), 2)
+                self.words[self.cmd & 0x7f] = value
+                self.stores.append((self.cmd & 0x7f, value))
+            self.cmd, self.bits, self.word, self.pin, self.data = None, 0, 0, True, []
         elif not self.cs:
             self.selects += 1
             self.sent = 0
@@ -262,8 +270,13 @@ class Eeprom:
                 self.cmd = self.cmd << 1 | di
                 self.bits += 1
                 if self.bits == 10:
-                    assert self.cmd >> 8 == 0b10, "the READ opcode"
-                    self.word, self.pin = self.words[self.cmd & 0x7f], False
+                    op = self.cmd >> 8
+                    if op == 0b10:
+                        self.word, self.pin = self.words[self.cmd & 0x7f], False
+                    elif op == 0b00:
+                        self.enabled = self.cmd >> 6 & 3 == 3
+            elif self.cmd is not None and self.cmd >> 8 == 0b01:
+                self.data.append(int(di))
             else:
                 self.pin = bool(self.word >> (15 - self.sent) & 1)
                 self.sent += 1
@@ -308,6 +321,7 @@ class Board:
         self.indigo2 = self.sysid & 1 != 0
         self.port_config = 0xff
         self.eeprom = Eeprom(eeprom)
+        self.cpu_eeprom = Eeprom(None)
         self.table, self.battery_reads = table, []
         self.mu = self.build(native=False)
 
@@ -342,6 +356,10 @@ class Board:
         return pc
 
     def mc_read(self, uc, off, size, data):
+        if off in (EEROM, EEROM + 4):
+            return self.cpu_eeprom.access(None)
+        if off == CPUCTRL0 + 4:  # the big-endian view
+            off = CPUCTRL0
         if off == SYSID:
             return self.rev
         if off == RPSS_CTR:
@@ -355,7 +373,15 @@ class Board:
         return self.regs.get(off, 0)
 
     def mc_write(self, uc, off, size, value, data):
+        if off in (EEROM, EEROM + 4):
+            assert size == 4, f"EEROM register access of {size} bytes"
+            self.cpu_eeprom.access(value)
+            return
+        if off == CPUCTRL0 + 4:
+            off = CPUCTRL0
         self.writes.append((off, value))
+        if off == CPUCTRL0 and value & 1 << 16:  # WR_ST: the CPU restarts
+            uc.emu_stop()
         if off == CPUCTRL0:
             self.newport.log.append(("mc", value))
         if off in (MEMCFG0, MEMCFG1) and self.freeze and self.cleared:
@@ -454,10 +480,10 @@ class Board:
             self.eeprom.access(value)
 
     def scc_read(self, uc, off, size, data):
-        return 4 if off == 0x830 else self.sysid if off == 0x858 else self.port_config if off == 0x1c else 0
+        return 4 if off in (0x830, 0x833) else self.sysid if off == 0x858 else self.port_config if off == 0x1c else 0
 
     def scc_write(self, uc, off, size, value, data):
-        if off == 0x834:
+        if off in (0x834, 0x837):
             self.out.append(value & 0xff)
         elif off == 0x1c:
             assert size == 1, f"PORT_CONFIG access of {size} bytes"
@@ -715,6 +741,49 @@ class Smoke(unittest.TestCase):
         """A boot with the made-up tables; `kw` are the Newport's. Board revision 3 (24 planes, a clock chip) unless given."""
         n = Newport(**{"cmap0": 0x32, **kw})
         return self.boot(newport_tables(), newport=n), n
+
+    def big_start(self, word0, prid=0x0450):
+        """A board whose CPU left reset big-endian with `word0` in the CPU-config EEPROM, run until it restarts or gives up. Unicorn
+        stays little-endian: the code on this path reads and writes whole words, and Count, PRId and Config are answered by hooks."""
+        flash = self.image()
+        b = Board(flash)
+        b.cpu_eeprom.words[0] = word0
+        count = [0]
+
+        def tick():
+            count[0] += 150
+            return count[0]
+
+        for reg, value in [(9, tick), (15, lambda: prid), (16, lambda: 0x0002_8483)]:
+            def answer(uc, address, size, rt, value=value):
+                uc.reg_write(mc.UC_MIPS_REG_0 + rt, value())
+
+            for off in range(0, mkflash.TABLE_FLASH, 4):
+                word, = struct.unpack_from("<I", flash, off)
+                if word & 0xffe0ffff == 0x4000_0000 | reg << 11:
+                    at = 0xbfc0_0000 + off + 4
+                    b.mu.hook_add(unicorn.UC_HOOK_CODE, answer, begin=at, end=at, user_data=word >> 16 & 31)
+        b.run(count=2_000_000)
+        return b
+
+    def test_a_big_endian_start_makes_the_cpu_eeprom_little_endian_and_restarts(self):
+        for word0 in (0x7fff, 0xffff):  # big-endian, and erased (the two bits disagree)
+            b = self.big_start(word0)
+            self.assertEqual(b.cpu_eeprom.stores, [(0, 0xfbff)], b.text)
+            self.assertFalse(b.cpu_eeprom.enabled, "writing is disabled again")
+            # one store: the value read, with WR_ST and LITTLE added
+            self.assertEqual([v for off, v in b.writes if off == CPUCTRL0], [0x2000 | 1 << 16 | 1 << 18])
+            self.assertIn(b"restarting little-endian", b.text)
+
+    def test_a_restart_that_kept_the_old_byte_order_halts_without_writing(self):
+        b = self.big_start(0xfbff)
+        self.assertEqual((b.cpu_eeprom.stores, b.writes), ([], []))
+        self.assertIn(b"did not reload", b.text)
+
+    def test_a_cpu_that_keeps_its_byte_order_elsewhere_halts_without_writing(self):
+        b = self.big_start(0x7fff, prid=0x2321)
+        self.assertEqual((b.cpu_eeprom.selects, b.writes), (0, []))
+        self.assertIn(b"R4000 or R4400", b.text)
 
     def test_our_own_timing_table_brings_the_board_up(self):
         b = self.boot(mkflash.own_tables(), newport=Newport(cmap0=0x32))

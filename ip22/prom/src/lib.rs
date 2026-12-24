@@ -23,6 +23,8 @@ pub mod mcinit;
 pub mod newport;
 #[cfg(all(feature = "nt-handover", target_endian = "little"))]
 pub mod le;
+#[cfg(all(feature = "nt-handover", target_endian = "little"))]
+mod order;
 // The one-image flash's little-endian half switches back to IRIX; its big-endian half is hooked by `hook/`, which includes this file.
 #[cfg(all(feature = "dual-image", target_endian = "little"))]
 pub mod ostype;

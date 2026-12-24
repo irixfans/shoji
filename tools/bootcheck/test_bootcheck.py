@@ -3,6 +3,7 @@ import hashlib
 import math
 import shutil
 import importlib.machinery
+import itertools
 import importlib.util
 import ast
 import os
@@ -141,6 +142,22 @@ class AudioMarkerOrderTest(unittest.TestCase):
             self.assertTrue(ice, f.name)
             if kbd:
                 self.assertLess(max(ice), min(kbd), f.name)
+
+
+class ProofStageBudgetTest(unittest.TestCase):
+    """The facts stage may lengthen a run but never shorten it: it cut Setup's 4200 s to 1800 and a loaded host's GUI mode ran out."""
+
+    def secs_after(self, before, env=None):
+        fn = re.search(r"^proof_stage\(\) \{\n.*?\n\}\n", (HERE / "boot").read_text(), re.M | re.S)[0]
+        script = f'{fn}\nproof=1 port=ip22 toml=indy-setup out=/o here=/nowhere shotargs= secs={before}\nproof_stage >/dev/null 2>&1\necho $secs'
+        r = subprocess.run(["bash", "-c", script], env={**{k: v for k, v in os.environ.items() if k != "SECS"}, **(env or {})}, capture_output=True, text=True)
+        return r.stdout.strip()
+
+    def test_setups_budget_survives_the_facts_stage(self):
+        self.assertEqual(self.secs_after("4200"), "4200")
+
+    def test_a_shorter_run_gets_the_stages_time_and_secs_still_wins(self):
+        self.assertEqual((self.secs_after("440"), self.secs_after("4200", {"SECS": "600"})), ("1800", "600"))
 
 
 class KnownRaceTest(unittest.TestCase):
@@ -8284,6 +8301,60 @@ class Indigo2BlankChecksTest(unittest.TestCase):
         flash = flash[:flash.index("\n}\n")]
         self.assertEqual(flash.count('${express_dir:+--express "$express_dir"}'), 2, "the image and its check")
         self.assertIn("express_dir=$EXPRESS_FILES", IndyBlankCheckTest.BRANCH)
+
+
+class EngineRunTest(unittest.TestCase):
+    """origamirun against a stand-in `origami` that records its arguments and whose screenshot is a 2 x 1 PPM."""
+
+    def setUp(self):
+        self.d = tempfile.TemporaryDirectory()
+        self.p = pathlib.Path(self.d.name)
+        fake = self.p / "origami"
+        fake.write_text(f"""#!{sys.executable}
+import pathlib, sys
+a = sys.argv[1:]
+open({str(self.p / "calls")!r}, "a").write(" ".join(a) + "\\n")
+if a[:2] == ["screen", "shot"]:
+    pathlib.Path(a[3]).write_bytes(b"P6 2 1 255 abcdef")
+sys.exit(1 if a[:1] == ["resume"] and pathlib.Path({str(self.p / "fail")!r}).exists() else 0)
+""")
+        fake.chmod(0o755)
+        loader = importlib.machinery.SourceFileLoader("origamirun", str(HERE / "origamirun"))
+        self.run_mod = importlib.util.module_from_spec(importlib.util.spec_from_loader("origamirun", loader))
+        loader.exec_module(self.run_mod)
+        (self.p / "flash.bin").write_bytes(b"stage")
+
+    def tearDown(self):
+        self.d.cleanup()
+
+    def drive(self, **env):
+        drv = self.run_mod.Machine(str(self.p / "origami"), self.p / "machine")
+        with unittest.mock.patch.dict(os.environ, env, clear=True):
+            # a clock that ticks, so the script's wait for the screen to change ends
+            self.run_mod.run(drv, bc, self.p / "flash.bin", self.p / "serial.log", 100, sleep=lambda s: None, clock=itertools.count().__next__)
+
+    def calls(self):
+        return [c.replace(f" -m {self.p / 'machine'} --json", "") for c in (self.p / "calls").read_text().splitlines()]
+
+    def test_one_call_per_step(self):
+        gate = "0+0+2+1+" + hashlib.sha256(b"abcdef").hexdigest()
+        self.drive(DEVARC_QEMU_ARGS="-device usb-kbd", DEVARC_INPUT=f"5@{gate}:sendkey ctrl-alt-delete|6:sendkey ret",
+                   DEVARC_SCRIPT="move -600 10 5|click", DEVARC_STOP_AFTER="1")
+        calls = self.calls()
+        self.assertTrue(calls[0].startswith(f"create {self.p / 'machine'} --preset origin300-2 --prom"), calls[0])
+        self.assertIn("run -d --hold --display shm --engine-arg=-device --engine-arg=usb-kbd", calls[1])
+        self.assertIn(f"file,id=porta,path={self.p / 'serial.log'}", calls[1])
+        self.assertEqual(calls[2:4], ["debug raw --hmp qom-set /machine x-cpu-byte-order little", "resume"])
+        for want in ("input key ctrl+alt+delete", "input key enter", "debug raw --hmp mouse_move -600 10"):
+            self.assertIn(want, calls)
+        self.assertEqual(calls[-1], "stop")
+        self.assertEqual((self.p / "origami-flash.bin").stat().st_size, self.run_mod.PROM_BYTES)
+
+    def test_a_failed_step_still_stops_the_machine(self):
+        (self.p / "fail").touch()
+        with self.assertRaises(SystemExit):
+            self.drive()
+        self.assertEqual(self.calls()[-1], "stop")
 
 
 if __name__ == "__main__":

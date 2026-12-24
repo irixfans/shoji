@@ -506,6 +506,8 @@ indy-rom-desktop) ip22_rom=1 check=indy-le-prom-desktop toml=indy-le-prom-deskto
 # attended only: an unattended Setup check reruns itself through setup_disk, which would start the other flash
 indy-rom-iso-setup) [ -z "$blank" ] || { ip22_rom=1 check=indy-iso-setup toml=indy-blank-iso-setup; mkdir -p "$WORK/ctr-$check/home"; } ;;
 esac
+# a new machine's CPU-config EEPROM says big-endian (iris's value), so the standalone flash has to switch it itself
+[ -z "$ip22_rom" ] || export DEVARC_EEROM_WORD0=0x7fff
 # the Indigo2's three boards: the Newport one is indigo2-iso-setup's machine
 case $check in indigo2-newport-iso-setup) check=indigo2-iso-setup ;; esac
 case $check in o2-r10000-prom-desktop) check=o2-prom-desktop; export DEVARC_O2_MODULE=r10000 ;; esac
@@ -735,7 +737,8 @@ proof=""; [ "${PROOF:-1}" = 0 ] || [ -z "$facts" ] || proof=1
 proof_stage() {
   [ -n "$proof" ] || return 0
   ext=ppm; [ "${port:-}" = ip22 ] && ext=png
-  secs=${SECS:-1800}
+  # a floor, not a budget: a Setup check has already set a longer one
+  secs=${SECS:-$((${secs:-0} > 1800 ? secs : 1800))}
   # the Setup checks read their own disk; a desktop check's copy of the kept disk still holds the FACTS.TXT its Setup run's logon wrote, which the guest's
   # batch deletes too late for a poll. iris keeps the guest's writes in an overlay until its script ends (DEVARC_KEEP_DISK merges it), so there it waits blind.
   local img=$out/disk/big.img blind=""
@@ -2065,6 +2068,15 @@ o2-gdi-scene-8|o2-gdi-scene-16|o2-gdi-scene-32|o2-gl-scene|o2-gl-tri|o2-stop) po
 *) echo "boot: unknown check $check" >&2; exit 2 ;;
 esac
 [ -z "$print_res" ] || print_resources "$smp" "$mem"
+# BOOTCHECK_ENGINE=origami drives the guest through the `origami` command (origamirun) in place of run-qemu.py, for the one check ported to it
+case ${BOOTCHECK_ENGINE:-} in
+"") ;;
+origami)
+  [ $check = origin300-desktop ] && [ -z "$os_type_check$dualnet$stop_check$dump_check$profile_check$audio_ip35" ] ||
+    { echo "boot: BOOTCHECK_ENGINE=origami runs origin300-desktop only" >&2; exit 2; }
+  : "${BOOTCHECK_ORIGAMI:?}" ;;
+*) echo "boot: BOOTCHECK_ENGINE=$BOOTCHECK_ENGINE is not origami" >&2; exit 2 ;;
+esac
 # the Indy's and Indigo2's checks start from the little-endian PROM rebuild, in the one-image flash: SGI's stock PROM flips a little-endian start back, so no route
 # runs behind it unmodified (docs/status/iris-dependencies.md). The Express checks stage the board's files from a volume header, which only that route did.
 case $check in indy-prom-desktop|indigo2-prom-desktop) IP22_STAGE=1 ;; esac
@@ -2669,10 +2681,12 @@ elif [ $port = ip35 ]; then
       proof_stage
     fi
     [ -z "$stop_check" ] || { secs=${SECS:-1800} stop_after=$STOP_SCREEN_AFTER; export DEVARC_UNTIL_LOG='STOP: c000021a' DEVARC_QUIT=1 DEVARC_HMP="screendump $out/stop.ppm"; shotargs="$shotargs --shot stop=$out/stop.ppm"; }
+    emulate=(python3 "$repo/devarc/run-qemu.py" ip35 "$QEMU" "$out/devarc/flash-ip35.bin" - "$out/serial.log" $secs)
+    [ -z "${BOOTCHECK_ENGINE:-}" ] || emulate=("$here/origamirun" "$out/devarc/flash-ip35.bin" "$out/serial.log" $secs)
     DEVARC_MACHINE=$machine DEVARC_MEM=$mem DEVARC_SMP=$smp \
       DEVARC_SHOTS="$shots" DEVARC_INPUT="$keys" DEVARC_STOP_AFTER=$stop_after \
       DEVARC_QEMU_ARGS="$isp_args ${qemu_extra:-}" \
-      python3 "$repo/devarc/run-qemu.py" ip35 "$QEMU" "$out/devarc/flash-ip35.bin" - "$out/serial.log" $secs
+      "${emulate[@]}"
     if [ -n "$store_check" ]; then
       # the power cycle: a new QEMU on the Timekeeper file and the disk the first left, with empty RAM, so NT's page is gone and the variables can only come from the PROM's table.
       # One logon this time: the disk's marker file makes the batch read.

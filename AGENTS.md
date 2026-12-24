@@ -83,8 +83,9 @@ A piece of work is finished only when:
   cannot express the operation (CP0 and cache instructions, exception and reset entry, TLB
   writes), written by us from our spec. SGI's instruction sequences that `tools/pack/asmgen.py`
   and `genpk.py` generate as `naked_asm` must not be committed; the ones in the tree are interim
-  and are to be converted to Rust. Every `naked_asm` copy of SGI code must be gone before the repository is
-  published. The comparer treats stack-frame and return-address stores as a declared divergence class (in progress).
+  and are to be converted to Rust. Removing those copies does not gate publication: the preview
+  ships the rebuilt PROMs as they are, and what gates it is the history rebuild and the leak cleanup
+  ([release plan](docs/release/plan.md#publication)). The comparer treats stack-frame and return-address stores as a declared divergence class (in progress).
 - shoji implementers never open the IRIX source. Source-derived facts come from the chips repository, written by the
   graphics reverse-engineering side, which never writes shoji code. Never open leaked Windows source or the Windows
   Research Kernel either. The one exception is the quarantined XP contract-note writer (ruling 26); nobody else opens `docs/research/wrk-drafts/`.

@@ -138,6 +138,7 @@ in_tooling() {
   python3 -I /src/ip32/prom/tools/run/test_o2dialog.py
   python3 -I /src/tools/bench/test_check.py
   python3 -I /src/tools/toolchain/test_engine.py
+  python3 -I /src/tools/toolchain/test_wine_session.py
   (cd /src/tools/landing-steps && python3 -m unittest test_landing_steps)
   (cd /src/tools/lint-mmio && python3 -m unittest test_lint_mmio)
   python3 -I /src/tools/lint-mmio/lint-mmio
@@ -574,7 +575,6 @@ run_steps() {
     case $s in *:*) arg=${s#*:} ;; esac
     ( set -e; "in_${name//-/_}" $arg )
     rc=$?
-    [ $rc -ne 0 ] || [ -z "${SHOJI_CACHE:-}" ] || python3 -I $BC prefix publish /w/prefix
     if [ $rc -eq 0 ]; then echo "-- $s ok ($((SECONDS - start))s)"; else echo "-- $s FAILED ($rc, $((SECONDS - start))s)"; failed+=("$s"); fi
   done
   if [ ${#failed[@]} -gt 0 ]; then echo "FAILED: ${failed[*]}"; exit 1; fi
@@ -600,8 +600,15 @@ if [ -n "${SHOJI_NATIVE:-}" ]; then
       if needs_wine "${s%%:*}"; then python3 -I $BC prefix seed /w/prefix; break; fi
     done
   fi
-  ( run_steps "${steps[@]}" )
+  (
+    for s in "${steps[@]}"; do
+      if needs_wine "${s%%:*}"; then . "$here/wine-session.sh"; wine_session; break; fi
+    done
+    run_steps "${steps[@]}"
+  )
   rc=$?
+  # after the wineserver has exited, which is when the registry is whole
+  [ $rc -ne 0 ] || [ -z "${SHOJI_CACHE:-}" ] || python3 -I $BC prefix publish /w/prefix
   exec 8>&-
   [ -z "${SHOJI_CACHE:-}" ] || python3 -I $BC cargo-trim >&2 || true
   exit $rc
@@ -727,13 +734,14 @@ run_job() {
   name=$(job_name "$job")
   date +%s > "$logs/$name.start"
   if [ $private = 1 ]; then jobdir=$work/jobs/$name; rm -rf "$jobdir"; mkdir -p "$jobdir"; fi
+  # CTR_WINE_SESSION=0: the build-all inside starts the wineserver itself, once the prefix is seeded
   if image_for "$job" > "$logs/$name.log"; then
     payload_mounts
     if [ -n "$stream" ]; then
-      CTR_MOUNTS=$mounts TOOLCHAIN_IMAGE=$img "$here/ctr" "$jobdir" bash /src/tools/toolchain/build-all.sh -w /w "$job" 2>&1 | tee -a "$logs/$name.log"
+      CTR_WINE_SESSION=0 CTR_MOUNTS=$mounts TOOLCHAIN_IMAGE=$img "$here/ctr" "$jobdir" bash /src/tools/toolchain/build-all.sh -w /w "$job" 2>&1 | tee -a "$logs/$name.log"
       rc=${PIPESTATUS[0]}
     else
-      CTR_MOUNTS=$mounts TOOLCHAIN_IMAGE=$img "$here/ctr" "$jobdir" bash /src/tools/toolchain/build-all.sh -w /w "$job" >> "$logs/$name.log" 2>&1
+      CTR_WINE_SESSION=0 CTR_MOUNTS=$mounts TOOLCHAIN_IMAGE=$img "$here/ctr" "$jobdir" bash /src/tools/toolchain/build-all.sh -w /w "$job" >> "$logs/$name.log" 2>&1
       rc=$?
     fi
   else

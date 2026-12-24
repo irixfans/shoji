@@ -62,6 +62,11 @@ global_asm!(
     "  lui $8, {status}",
     "  mtc0 $8, $12",
     "  nop", "  nop", "  nop", "  nop",
+    // A CPU that left reset big-endian (Config.BE) switches the machine first; this code runs in either order.
+    "  mfc0 $8, $16",
+    "  andi $8, $8, 0x8000",
+    "  bnez $8, be_start",
+    "  nop",
     // The MC steers the HPC3's byte registers, and so the console, only once LITTLE is set (`mc::with_little`).
     "  lui $4, 0xbfa0",
     "  lw $10, 0($4)",

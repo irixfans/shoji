@@ -54,13 +54,7 @@ pub fn read_config<B: Block>(r: &mut Rex3<B>) -> u8 {
 fn wait_fifo<B: Block>(r: &mut Rex3<B>) -> Result<(), Timeout> {
     r.wait_backend_idle()?;
     for chip in [dcb::XMAP0, dcb::XMAP1] {
-        let mut polls = 0;
-        while read_reg(r, chip, crs::FIFO_AVAIL) & 7 == 0 {
-            polls += 1;
-            if polls == FIFO_POLLS {
-                return Err(Timeout);
-            }
-        }
+        r.poll(FIFO_POLLS, |r| read_reg(r, chip, crs::FIFO_AVAIL) & 7 != 0)?;
     }
     Ok(())
 }

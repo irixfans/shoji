@@ -33,7 +33,7 @@ link() { # NAME
   wine $LINKDIR/LINK32.EXE -out:$1.sys -machine:mips -subsystem:native,4.00 -base:0x10000 \
     -align:0x1000 -entry:DriverEntry -version:4.00 -debug:none $1-build/objs/*.obj videoprt.lib ntoskrnl.lib hal.lib
   python3 -I $S/tools/toolchain/check-videoport.py $1.sys \
-    --allow videoprt.sys:VideoPortInitialize,VideoPortGetDeviceData,VideoPortVerifyAccessRanges,VideoPortGetDeviceBase,VideoPortMapMemory,VideoPortUnmapMemory,VideoPortZeroDeviceMemory \
+    --allow videoprt.sys:VideoPortInitialize,VideoPortGetDeviceData,VideoPortVerifyAccessRanges,VideoPortGetDeviceBase,VideoPortMapMemory,VideoPortUnmapMemory,VideoPortStallExecution,VideoPortZeroDeviceMemory \
     --allow ntoskrnl.exe:ExAllocatePool,KeInitializeSpinLock,KeInitializeTimerEx,KeInitializeDpc,KeSetTimerEx,KeCancelTimer,KeAcquireSpinLockRaiseToDpc,KeReleaseSpinLock,KeAcquireSpinLockAtDpcLevel,KeReleaseSpinLockFromDpcLevel \
     --allow hal.dll:HalDisplayString \
     --require VideoPortInitialize,VideoPortGetDeviceData,VideoPortGetDeviceBase

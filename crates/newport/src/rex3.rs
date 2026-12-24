@@ -164,8 +164,11 @@ impl Lanes {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Timeout;
 
-/// Polls of `USER_STATUS` before a wait gives up.
+/// Polls of `USER_STATUS` before a wait starts to stall between them.
 pub const POLL_LIMIT: u32 = 100_000;
+/// The stalled polls after those, `STALL_US` apart: a second in all, which only a board that never answers takes.
+const SLOW_POLLS: u32 = 100_000;
+pub const STALL_US: u32 = 10;
 
 pub struct Rex3<B: Block> {
     pub b: B,
@@ -219,9 +222,18 @@ impl<B: Block> Rex3<B> {
     }
 
     fn wait(&mut self, mask: u32) -> Result<(), Timeout> {
-        for _ in 0..POLL_LIMIT {
-            if self.get(reg::USER_STATUS) & mask == 0 {
+        self.poll(POLL_LIMIT, |r| r.get(reg::USER_STATUS) & mask == 0)
+    }
+
+    /// Polls `ready` up to `fast` times back to back, then stalls between polls: a count alone is no measure of time, and an
+    /// engine can be held off for longer than any count takes.
+    pub(crate) fn poll(&mut self, fast: u32, mut ready: impl FnMut(&mut Self) -> bool) -> Result<(), Timeout> {
+        for i in 0..fast + SLOW_POLLS {
+            if ready(self) {
                 return Ok(());
+            }
+            if i >= fast {
+                self.b.stall_us(STALL_US);
             }
         }
         Err(Timeout)
@@ -323,5 +335,35 @@ mod tests {
     fn the_rules_map_onto_the_mmio_rule() {
         assert_eq!(Lanes::Fixed.lane(), Lane::Through);
         assert_eq!(Lanes::Numeric.lane(), Lane::Reversed);
+    }
+
+    /// A board that stays busy until `busy_us` of stalls have passed: an engine held off for a while, however fast it is polled.
+    struct HeldOff {
+        busy_us: u64,
+        stalled: u64,
+    }
+
+    impl Block for HeldOff {
+        fn read8(&mut self, _: u32) -> u8 {
+            0
+        }
+        fn write8(&mut self, _: u32, _: u8) {}
+        fn read32(&mut self, _: u32) -> u32 {
+            if self.stalled < self.busy_us { u32::MAX } else { 0 }
+        }
+        fn write32(&mut self, _: u32, _: u32) {}
+        fn sync(&mut self) {}
+        fn stall_us(&mut self, us: u32) {
+            self.stalled += u64::from(us);
+        }
+    }
+
+    #[test]
+    fn a_wait_outlasts_a_held_off_engine_and_gives_up_on_a_dead_one_after_a_second() {
+        let mut r = Rex3::new(HeldOff { busy_us: 100_000, stalled: 0 });
+        assert_eq!(r.wait_graphics_idle(), Ok(()));
+        let mut dead = Rex3::new(HeldOff { busy_us: u64::MAX, stalled: 0 });
+        assert_eq!(dead.wait_backend_idle(), Err(Timeout));
+        assert_eq!(dead.b.stalled, 1_000_000);
     }
 }
