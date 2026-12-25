@@ -10,3 +10,5 @@
 0xbfc0e4d0	size_secondary_cache	its translation drops the loads that fill the cache
 0xbfc0e590	flush_secondary_range	its translation drops the loads that evict the lines
 0xbfc030b4	play_startup_tune	it runs a copy of part of SGI's code from RAM
+0xbfc047d8	uncache_kseg0	it has no return and runs on into the next routine
+0xbfc110b0	read_clock_ram	its translation drops the second round of reads
