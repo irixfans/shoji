@@ -403,6 +403,12 @@ else
 fi
 export TOOLCHAIN_IMAGE=${TOOLCHAIN_IMAGE:-localhost/shoji-kits}
 ctr() { env -u TMPDIR "$repo/tools/toolchain/ctr" "$WORK/ctr-$check" "$@"; }
+# the release archive puts the tool beside QEMU, a build tree under tools/sgi
+machine_init() {
+  local t=${QEMU_SGI_MACHINE_INIT:-}
+  [ -n "$t" ] || { t=$(dirname "$QEMU")/qemu-sgi-machine-init; [ -x "$t" ] || t=$(dirname "$QEMU")/tools/sgi/qemu-sgi-machine-init; }
+  echo "$t"
+}
 [ -n "$print_res" ] || mkdir -p "$WORK/ctr-$check/home"
 # `mem_mib SIZE` is a QEMU size such as 512M or 2G (empty: QEMU's 128M default) in MiB.
 mem_mib() { local v=${1:-128M}; case $v in *G) echo $(( ${v%G} * 1024 )) ;; *M) echo "${v%M}" ;; *) echo "boot: $v is not a size like 128M" >&2; return 1 ;; esac; }
@@ -1457,7 +1463,7 @@ case $check in origin200-setup|origin200-mp-setup|rad4-setup|onyx2-setup|origin2
   case $machine in origin350*|onyx350*|tezro*)
     # the IO9 machines start only with their Timekeeper stores
     rm -rf "$out/stores"
-    "${QEMU_SGI_MACHINE_INIT:-$(dirname "$QEMU")/tools/sgi/qemu-sgi-machine-init}" --machine "$machine" --boot-prom "$IP35PROM_PAYLOAD" "$out/stores" >"$out/init.log" 2>&1 \
+    "$(machine_init)" --machine "$machine" --boot-prom "$IP35PROM_PAYLOAD" "$out/stores" >"$out/init.log" 2>&1 \
       || { tail -5 "$out/init.log"; exit 1; }
     nvram=$out/stores ;;
   esac
@@ -1712,7 +1718,7 @@ case $check in origin350-prom-stage|origin350-prom-boot|origin350-prom-desktop|o
   # the two-PIC board: widget 15's PIC is "xio-f", and its head 0 has devices 1 to 4 taken (IOC4, TI PCI2050 at 2, ISP12160, BCM5701), so the Cirrus card goes in head 1's free device 2; NT's uniprocessor kernel runs on one of the topology's four CPUs
   case $check in tezro-two-pic-desktop|tezro-mp-prom-desktop|tezro-usb|tezro-audio) machine=tezro,topology=tezro-ip53,nodes=1 smp=4 mem=4G vgabus=pic-pic-xio-f-head-1.0 ;; esac
   [ -z "$print_res" ] || print_resources $smp $mem
-  init=${QEMU_SGI_MACHINE_INIT:-$(dirname "$QEMU")/tools/sgi/qemu-sgi-machine-init}
+  init=$(machine_init)
   rm -rf "$out/stores"
   "$init" --machine $machine --boot-prom "$IP35PROM_PAYLOAD" "$out/stores" >"$out/init.log" 2>&1 \
     || { tail -5 "$out/init.log"; exit 1; }
@@ -2100,7 +2106,7 @@ if grep -q '^\[clock\]' "$here/checks/$toml.toml"; then
 fi
 if [ -n "$os_type_check$clock_check" ]; then
   # the HAL's os_type goes into a Timekeeper store of its own, seeded with a valid table at nt; QEMU quits through its monitor when the run ends, so the file is complete
-  init=${QEMU_SGI_MACHINE_INIT:-$(dirname "$QEMU")/tools/sgi/qemu-sgi-machine-init}
+  init=$(machine_init)
   if [ $port = ip35 ]; then init_args=(--machine origin300,topology=origin300,nodes=1 --boot-prom "${IP35PROM_PAYLOAD:?}")
   else init_args=(--machine origin200,topology=origin200,nodes=1 --boot-prom "${IP27PROM_PAYLOAD:?}"); fi
   rm -rf "$out/stores"
@@ -2580,7 +2586,7 @@ elif [ $port = ip35 ] && { [ -n "${usb:-}" ] || [ -n "$audio_ip35" ] || [ $stage
     # The PROM keeps `console` in the base I/O's NVRAM (chips platforms/ip35/prom-environment.md), not in the flash ip35flash seeds, and a new store holds no table: the PROM
     # writes its defaults (console g) on its first run, and a hand-built table must hold every row. So a first run with no V12, whose menu is on the serial line,
     # sets console through the PROM's own monitor, and the V12 run below starts from that store (a PROM run on a new store does not persist its writes unless the flash is bound with it). It runs before proof_stage, whose DEVARC_SCRIPT the runner would otherwise wait on.
-    init=${QEMU_SGI_MACHINE_INIT:-$(dirname "$QEMU")/tools/sgi/qemu-sgi-machine-init}
+    init=$(machine_init)
     rm -rf "$out/stores"
     "$init" --machine "$machine" --boot-prom "$IP35PROM_PAYLOAD" "$out/stores" >"$out/init.log" 2>&1 || { tail -5 "$out/init.log"; exit 1; }
     DEVARC_NVRAM=$out/stores DEVARC_NVRAM_KEEP=1 DEVARC_PRELUDE='expect:Option?;send:5;expect:>> ;send:setenv console d;expect:>> #2;send:printenv console;expect:>> #3' DEVARC_MACHINE=$machine DEVARC_MEM=$mem DEVARC_SMP=$smp DEVARC_STOP_AFTER=2 DEVARC_QUIT=1 \
@@ -2625,7 +2631,7 @@ elif [ $port = ip35 ] && { [ -n "${usb:-}" ] || [ -n "$audio_ip35" ] || [ $stage
   if [ $check = onyx350-kona-desktop ] || [ -n "$le_ip35" ]; then
     rm -rf "$out/stores"
     init_machine=$machine; [ $machine != origin300 ] || init_machine=origin300,topology=origin300,nodes=1
-    "${QEMU_SGI_MACHINE_INIT:-$(dirname "$QEMU")/tools/sgi/qemu-sgi-machine-init}" --machine "$init_machine" --boot-prom "${IP35PROM_PAYLOAD:?}" "$out/stores" >"$out/init.log" 2>&1 \
+    "$(machine_init)" --machine "$init_machine" --boot-prom "${IP35PROM_PAYLOAD:?}" "$out/stores" >"$out/init.log" 2>&1 \
       || { tail -5 "$out/init.log"; exit 1; }
     nvram=$out/stores
     # our little-endian PROM takes the way back to IRIX unless os_type is nt; the table must be valid, or SGI's PROM, which runs first, clears the byte with it

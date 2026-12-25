@@ -29,6 +29,21 @@ def config(**env):
     return tomllib.loads(config_text(env))
 
 
+class MonitorPort(unittest.TestCase):
+    def test_a_port_someone_else_listens_on_is_never_chosen(self):
+        # iris runs on with no monitor when the port is taken, and the keys then go to the other listener
+        with socket.socket() as s:
+            try:
+                s.bind(("127.0.0.1", 18000 + os.getpid() % 1000))
+                s.listen()
+            except OSError:
+                pass  # already held, which serves as well
+            port = run_iris.monitor_port()
+        self.assertNotEqual(port, 18000 + os.getpid() % 1000)
+        with socket.socket() as free:
+            free.bind(("127.0.0.1", port))
+
+
 class Config(unittest.TestCase):
     def test_the_default_run_has_the_console_socket_and_no_other_board_or_channel(self):
         c = config()

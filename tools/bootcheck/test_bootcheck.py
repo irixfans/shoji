@@ -160,6 +160,24 @@ class ProofStageBudgetTest(unittest.TestCase):
         self.assertEqual((self.secs_after("440"), self.secs_after("4200", {"SECS": "600"})), ("1800", "600"))
 
 
+class MachineInitTest(unittest.TestCase):
+    """The release archive puts qemu-sgi-machine-init beside QEMU; a build tree keeps it in tools/sgi."""
+
+    def tool_for(self, *files):
+        fn = re.search(r"^machine_init\(\) \{.*?\n\}\n", (HERE / "boot").read_text(), re.M | re.S)[0]
+        with tempfile.TemporaryDirectory() as d:
+            for f in files:
+                (pathlib.Path(d) / f).parent.mkdir(parents=True, exist_ok=True)
+                (pathlib.Path(d) / f).touch(mode=0o755)
+            env = {k: v for k, v in os.environ.items() if k != "QEMU_SGI_MACHINE_INIT"}
+            r = subprocess.run(["bash", "-c", f"{fn}\nmachine_init"], env=dict(env, QEMU=f"{d}/qemu-system-mips64"), capture_output=True, text=True)
+            return r.stdout.strip().removeprefix(d + "/")
+
+    def test_release_and_build_tree_layouts(self):
+        self.assertEqual(self.tool_for("qemu-sgi-machine-init"), "qemu-sgi-machine-init")
+        self.assertEqual(self.tool_for("tools/sgi/qemu-sgi-machine-init"), "tools/sgi/qemu-sgi-machine-init")
+
+
 class KnownRaceTest(unittest.TestCase):
     STOP = ("*** STOP: 0x0000000A (0x00000000,0x00000002,0x00000000,0x{pc:08X})\r\n"
             "IRQL_NOT_LESS_OR_EQUAL*** {pc:08X} has base at {base:08X} - ntoskrnl.exe\r\n")
@@ -863,7 +881,7 @@ class BootConcurrentTest(unittest.TestCase):
         (d / "hals").mkdir()
         (d / "hals" / "ip30.dll").write_bytes(b"")
         # a stand-in engine: it logs each build command; the first one also holds its run until the test makes d/go
-        (d / "engine").write_text(f'#!/bin/sh\nfor a; do case $a in sh) shift; [ ! -e {d}/log ] || {{ echo "$@" >>{d}/log; exit 0; }}; echo "$@" >{d}/log; while [ ! -e {d}/go ]; do sleep 0.1; done; exit 0 ;; esac; shift; done\n')
+        (d / "engine").write_text(f'#!/bin/sh\nfor a; do case $a in */ctr-run) shift; [ ! -e {d}/log ] || {{ echo "$@" >>{d}/log; exit 0; }}; echo "$@" >{d}/log; while [ ! -e {d}/go ]; do sleep 0.1; done; exit 0 ;; esac; shift; done\n')
         (d / "engine").chmod(0o755)
         self.env = dict(PATH="/usr/bin:/bin", BUILD=str(d), NT_KITS=str(d), QEMU=str(d / "qemu"), CONTAINER_ENGINE=str(d / "engine"))
 
@@ -968,7 +986,7 @@ class OctanePromRouteTest(unittest.TestCase):
             d = pathlib.Path(d)
             (d / "hals").mkdir()
             (d / "hals" / "ip30.dll").write_bytes(b"")
-            (d / "engine").write_text(f'#!/bin/sh\nfor a; do case $a in sh) shift; echo "$@" >>{d}/log; exit 0 ;; esac; shift; done\n')
+            (d / "engine").write_text(f'#!/bin/sh\nfor a; do case $a in */ctr-run) shift; echo "$@" >>{d}/log; exit 0 ;; esac; shift; done\n')
             (d / "engine").chmod(0o755)
             e = dict(PATH="/usr/bin:/bin", WORK=str(d / "w"), BUILD=str(d), NT_KITS=str(d), QEMU=str(d / "qemu"), CONTAINER_ENGINE=str(d / "engine"), **env)
             subprocess.run(["bash", str(HERE / "boot"), check], env=e, capture_output=True, text=True)
@@ -1028,7 +1046,7 @@ class Ip22PromRouteTest(unittest.TestCase):
             d = pathlib.Path(d)
             (d / "hals").mkdir()
             (d / "hals" / "ip22.dll").write_bytes(b"")
-            (d / "engine").write_text(f'#!/bin/sh\nfor a; do case $a in sh) shift; echo "$@" >>{d}/log; exit 0 ;; esac; shift; done\n')
+            (d / "engine").write_text(f'#!/bin/sh\nfor a; do case $a in */ctr-run) shift; echo "$@" >>{d}/log; exit 0 ;; esac; shift; done\n')
             (d / "engine").chmod(0o755)
             for f in ("gr2hq2", "gr2ge7", "gr2t60", "gr2t72"):
                 (d / f).write_bytes(b"")
@@ -8316,6 +8334,10 @@ a = sys.argv[1:]
 open({str(self.p / "calls")!r}, "a").write(" ".join(a) + "\\n")
 if a[:2] == ["screen", "shot"]:
     pathlib.Path(a[3]).write_bytes(b"P6 2 1 255 abcdef")
+if a[:1] == ["run"]:  # origami's own connection to IOC3 port A
+    logs = pathlib.Path({str(self.p / "machine" / "logs")!r})
+    logs.mkdir(parents=True)
+    (logs / "serial-ioc3_a.log").write_text("from port A")
 sys.exit(1 if a[:1] == ["resume"] and pathlib.Path({str(self.p / "fail")!r}).exists() else 0)
 """)
         fake.chmod(0o755)
@@ -8343,7 +8365,8 @@ sys.exit(1 if a[:1] == ["resume"] and pathlib.Path({str(self.p / "fail")!r}).exi
         calls = self.calls()
         self.assertTrue(calls[0].startswith(f"create {self.p / 'machine'} --preset origin300-2 --prom"), calls[0])
         self.assertIn("run -d --hold --display shm --engine-arg=-device --engine-arg=usb-kbd", calls[1])
-        self.assertIn(f"file,id=porta,path={self.p / 'serial.log'}", calls[1])
+        self.assertNotIn("chardev", calls[1])
+        self.assertEqual((self.p / "serial.log").read_text(), "from port A")
         self.assertEqual(calls[2:4], ["debug raw --hmp qom-set /machine x-cpu-byte-order little", "resume"])
         for want in ("input key ctrl+alt+delete", "input key enter", "debug raw --hmp mouse_move -600 10"):
             self.assertIn(want, calls)

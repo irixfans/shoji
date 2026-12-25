@@ -139,6 +139,7 @@ in_tooling() {
   python3 -I /src/tools/bench/test_check.py
   python3 -I /src/tools/toolchain/test_engine.py
   python3 -I /src/tools/toolchain/test_wine_session.py
+  python3 -I /src/tools/toolchain/test_ctr_run.py
   (cd /src/tools/landing-steps && python3 -m unittest test_landing_steps)
   (cd /src/tools/lint-mmio && python3 -m unittest test_lint_mmio)
   python3 -I /src/tools/lint-mmio/lint-mmio

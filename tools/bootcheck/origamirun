@@ -102,10 +102,6 @@ def run(drv: Machine, bc, flash: pathlib.Path, log: pathlib.Path, secs: float, s
     args = [f"--engine-arg={a}" for a in os.environ.get("DEVARC_QEMU_ARGS", "").split()]
     if os.environ.get("BOOTCHECK_ORIGAMI_QEMU"):
         args += ["--qemu", os.environ["BOOTCHECK_ORIGAMI_QEMU"]]
-    # IOC3 port A, where the stage and HAL print, is not a line `serial read` knows (origami issue 529) and `-serial` is refused;
-    # drop this once `ioc3_a` is listed
-    for a in ("-chardev", f"file,id=porta,path={log}", "-global", "sgi-baseio.chardev-a=porta"):
-        args.append(f"--engine-arg={a}")
     failed = str(log) + ".failed.ppm"
     try:
         # `input` needs the shared-memory display, which a preset with no graphics of its own does not start by itself
@@ -135,6 +131,10 @@ def run(drv: Machine, bc, flash: pathlib.Path, log: pathlib.Path, secs: float, s
         sleep(float(stop) if stop else max(secs - (clock() - t0), 0))
     finally:
         drv.call("stop", check=False)
+        # IOC3 port A, where the stage and HAL print; the whole file, as `serial read` returns at most 1 MiB of a running guest
+        port_a = drv.machine / "logs" / "serial-ioc3_a.log"
+        if port_a.exists():
+            shutil.copyfile(port_a, log)
 
 
 def main() -> None:

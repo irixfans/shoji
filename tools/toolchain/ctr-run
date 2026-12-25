@@ -1,0 +1,13 @@
+#!/bin/bash
+# ctr's first process in the container: runs the command and stops it on SIGINT or SIGTERM.
+export PATH=${0%/*}/shim:$PATH
+# a shell waiting on a foreground command holds the signal until it returns, and PID 1 ignores what it does not trap
+# TERM for both: a shell's background jobs ignore SIGINT
+stop() { kill -TERM -- "-$job" 2>/dev/null; exit "$1"; }
+trap 'stop 130' INT
+trap 'stop 143' TERM
+if [ "${CTR_WINE_SESSION:-1}" != 0 ]; then . "${0%/*}/wine-session.sh"; wine_session_lazy "${0%/*}/shim-wine"; fi
+set -m  # the command gets its own process group, with SIGINT not ignored
+"$@" &
+job=$!
+wait "$job"

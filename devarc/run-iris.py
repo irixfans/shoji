@@ -282,6 +282,13 @@ def iris_argv(iris, cfg, env, mport):
     return [iris, "--config", cfg, "--machine", env.get("DEVARC_IRIS_MACHINE", "indy_ip24"), *cpu, "--monitor-port", str(mport)]
 
 
+def monitor_port():
+    """A port nothing listens on: iris only warns when it cannot bind, and the script would drive whoever holds it."""
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
 def connect_monitor(p, mport, wait=5):
     """The monitor socket; a refusal from an iris that has already exited (a guest that powered off) is reported as that."""
     try:
@@ -314,7 +321,7 @@ def main():
         env = dict(os.environ)
         if audio:
             env["IRIS_AUDIO_DUMP"] = os.path.abspath(audio)
-        mport = 18000 + os.getpid() % 1000
+        mport = monitor_port()
         power_off = bool(os.environ.get("DEVARC_POWER_OFF"))
         p = subprocess.Popen(iris_argv(iris, cfg, os.environ, mport),
                              cwd=d, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE if power_off else None, stderr=subprocess.PIPE, text=True,
