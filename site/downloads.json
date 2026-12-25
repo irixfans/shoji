@@ -1,0 +1,121 @@
+{
+  "disks": [
+    {
+      "machine": "Indy",
+      "name": "shoji-VERSION-nt4-indy.chd",
+      "url": null
+    },
+    {
+      "machine": "O2",
+      "name": "shoji-VERSION-nt4-o2.chd",
+      "url": null
+    },
+    {
+      "machine": "Origin 200",
+      "name": "shoji-VERSION-nt4-origin200.chd",
+      "url": null
+    },
+    {
+      "machine": "Origin 2000",
+      "name": "shoji-VERSION-nt4-origin2000.chd",
+      "url": null
+    },
+    {
+      "machine": "Origin 300",
+      "name": "shoji-VERSION-nt4-origin300.chd",
+      "url": null
+    },
+    {
+      "machine": "Fuel",
+      "name": "shoji-VERSION-nt4-fuel.chd",
+      "url": null
+    },
+    {
+      "machine": "Origin 350",
+      "name": "shoji-VERSION-nt4-origin350.chd",
+      "url": null
+    },
+    {
+      "machine": "Tezro",
+      "name": "shoji-VERSION-nt4-tezro.chd",
+      "url": null
+    },
+    {
+      "machine": "Onyx 350",
+      "name": "shoji-VERSION-nt4-onyx350.chd",
+      "url": null
+    }
+  ],
+  "archives": [
+    {
+      "name": "shoji-VERSION-ip22.tar.gz",
+      "what": "Indy: drivers, firmware, CD builder",
+      "url": null
+    },
+    {
+      "name": "shoji-VERSION-ip32.tar.gz",
+      "what": "O2",
+      "url": null
+    },
+    {
+      "name": "shoji-VERSION-ip27.tar.gz",
+      "what": "Origin 200 and 2000",
+      "url": null
+    },
+    {
+      "name": "shoji-VERSION-ip35.tar.gz",
+      "what": "Origin 300 family",
+      "url": null
+    },
+    {
+      "name": "shoji-VERSION-iris-linux-x86_64.tar.gz",
+      "what": "iris emulator for the Indy",
+      "url": null
+    },
+    {
+      "name": "shoji-VERSION-source.tar.gz",
+      "what": "Source",
+      "url": null
+    },
+    {
+      "name": "SHA256SUMS",
+      "what": "Checksums of the files above",
+      "url": null
+    },
+    {
+      "name": "SHA256SUMS.sig",
+      "what": "Signature of the checksums",
+      "url": null
+    }
+  ],
+  "proms": [
+    {
+      "name": "ip24prom-5.3revb10.bin",
+      "for": "Indy",
+      "url": "https://origami-dist.irix.fans/prom/ip24prom-5.3revb10.bin",
+      "size": 524288,
+      "sha256": "333a0b2e39bb828a28a758b6f633ae7290030129dc747297a1be68dc317b86ae"
+    },
+    {
+      "name": "ip27prom-6.156.img",
+      "for": "Origin 200 and 2000",
+      "url": "https://origami-dist.irix.fans/prom/ip27prom-6.156.img",
+      "size": 912848,
+      "sha256": "0dbd5d5f7027e380383ce81523e1f614d58343ca82e07ec48bb4740b287eba0e"
+    },
+    {
+      "name": "io6prom-6.156.img",
+      "for": "Origin 2000",
+      "url": "https://origami-dist.irix.fans/prom/io6prom-6.156.img",
+      "size": 365328,
+      "sha256": "024d2f28b526933e8f00d964fefdfcd9b0e873d504a43d9307099579e2b59ae9"
+    },
+    {
+      "name": "ip35prom-6.210.img",
+      "for": "Origin 300 family",
+      "url": "https://origami-dist.irix.fans/prom/ip35prom-6.210.img",
+      "size": 1480360,
+      "sha256": "d74b4b7ef9c11c66692019db9af698104595be7a0573a86feae8a83441921318"
+    }
+  ]
+}

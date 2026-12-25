@@ -1,0 +1,18 @@
+<section class="sheet">
+<p class="note">The first release is not out yet. Files marked "not posted yet" will appear here with it.</p>
+
+<h2>Disks with NT 4.0 installed</h2>
+<p>One compressed CHD per machine, readable by QEMU and iris. The firmware to boot it is in that family's release archive.</p>
+<p>QEMU writes changes back into the CHD when it exits cleanly, so keep a copy of the download. The disk logs on as Administrator with no password.</p>
+{{DISKS}}
+
+<h2>Release archives</h2>
+{{ARCHIVES}}
+<p>Releases carry a signed <code>SHA256SUMS</code>. The public key comes with the first one. Check what you downloaded:</p>
+<pre><code>ssh-keygen -Y verify -f allowed_signers -I shoji -n shoji-release -s SHA256SUMS.sig &lt; SHA256SUMS
+sha256sum -c --ignore-missing SHA256SUMS</code></pre>
+
+<h2>SGI PROM images</h2>
+<p>These are SGI's, not part of shoji. The O2 needs none.</p>
+{{PROMS}}
+</section>

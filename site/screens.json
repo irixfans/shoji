@@ -1,0 +1,57 @@
+[
+  {
+    "title": "O2: OpenGL",
+    "file": "docs/notebooks/graphics/o2-gl-scene-20261129.png",
+    "caption": "A software OpenGL test scene on the O2. QEMU, 29 November 2026."
+  },
+  {
+    "title": "O2: desktop",
+    "file": "docs/notebooks/windo2/o2-nt-desktop.png",
+    "caption": "NT Workstation and its Start menu on the O2. QEMU."
+  },
+  {
+    "title": "O2: Setup",
+    "file": "docs/notebooks/windo2/o2-setup-crime-shadow-install-done-20261127.png",
+    "caption": "Setup finished on the O2. QEMU, 27 November 2026."
+  },
+  {
+    "title": "Indy: Setup",
+    "file": "docs/notebooks/windy/indy-nt-setup-copying-0pct-20261127.png",
+    "caption": "Text-mode Setup copying files on the Indy. iris, 27 November 2026."
+  },
+  {
+    "title": "Indy: diagnostics",
+    "file": "docs/notebooks/windy/indy-prom-desktop-main-winmsd-system-20261129.png",
+    "caption": "NT Diagnostics on the Indy, one R4400. iris, 29 November 2026."
+  },
+  {
+    "title": "Indy: OpenGL",
+    "file": "docs/notebooks/graphics/indy-gl-scene-window-20261127.png",
+    "caption": "An OpenGL window on Newport graphics. iris, 27 November 2026."
+  },
+  {
+    "title": "Origin 200: two processors",
+    "file": "docs/notebooks/origint/origin200-mp-prom-desktop-winmsd-system-20261128.png",
+    "caption": "NT Diagnostics with two R10000s. QEMU, 28 November 2026."
+  },
+  {
+    "title": "Origin 2000: two nodes",
+    "file": "docs/notebooks/origint/origin2000-mp2-prom-desktop-winmsd-system-20261128.png",
+    "caption": "Our IP27 HAL across two nodes. QEMU, 28 November 2026."
+  },
+  {
+    "title": "Origin 300",
+    "file": "docs/notebooks/ip35/2026-12-02-origin300-setup-ok.welcome.png",
+    "caption": "First logon on the Origin 300. QEMU with a VGA card, 2 December 2026."
+  },
+  {
+    "title": "Fuel",
+    "file": "docs/notebooks/ip35/2026-11-30-fuel-welcome.png",
+    "caption": "First logon on the Fuel. QEMU with a VGA card, 30 November 2026."
+  },
+  {
+    "title": "Origin 350: four processors",
+    "file": "docs/notebooks/ip35/2026-12-02-origin350-mp-prom-desktop-server-ok.winmsd-system.png",
+    "caption": "NT Server with four R14000s. QEMU with a VGA card, 2 December 2026."
+  }
+]

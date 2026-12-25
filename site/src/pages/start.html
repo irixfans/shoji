@@ -1,0 +1,21 @@
+<section class="sheet">
+<h2>1. Get an emulator</h2>
+<ul>
+<li><b>Indy:</b> the iris build in the shoji release. Linux x86-64.</li>
+<li><b>O2 and Origin:</b> <a href="https://github.com/jamesbraid/qemu-sgi-origami/releases">QEMU, <code>sgi-origami</code> branch</a>. The O2 needs a flash fix that is still in review.</li>
+</ul>
+
+<h2>2. Get shoji and a PROM</h2>
+<p>Take the archive for your family from <a href="/downloads/">Downloads</a>. Most ways of booting also need SGI's PROM image for your machine, listed on the same page. The O2 needs none.</p>
+
+<h2>3. Get NT onto a disk</h2>
+<p>Either download a ready-made disk, or build an install CD from your own NT 4.0 Workstation for MIPS CD (build 1381, Service Pack 1):</p>
+<pre><code>bin/sgimkiso --machine ip35 --nt-iso NTWKS40A.iso --drivers built -o ip35.iso --disk ip35.raw</code></pre>
+<p><code>--machine</code> is <code>ip22</code> (Indy), <code>ip32</code> (O2), <code>ip27</code> (Origin 200 and 2000) or <code>ip35</code> (Origin 300 family). With <code>--disk</code>, Setup runs unattended.</p>
+
+<h2>4. Boot</h2>
+<p>There is no launcher yet. The emulator command line for each machine is in its install guide:</p>
+<p class="actions"><a class="key" href="/docs/install-indy/">Indy</a> <a class="key" href="/docs/install-o2/">O2</a> <a class="key" href="/docs/install-origin/">Origin 200 and 2000</a> <a class="key" href="/docs/install-origin300/">Origin 300 family</a></p>
+
+<div class="win alert"><div class="bar"><span>Before you connect it</span><i class="cls"></i></div><div class="body"><p>An unattended install logs on as Administrator with no password. Set one before the guest joins a network you care about.</p></div></div>
+</section>

@@ -1,0 +1,9 @@
+# Static assets only, no Worker code.
+name = "shoji"
+compatibility_date = "2026-10-01"
+workers_dev = false
+routes = [{ pattern = "shoji.irix.fans", custom_domain = true }]
+
+[assets]
+directory = "./dist"
+not_found_handling = "404-page"
