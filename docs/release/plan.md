@@ -40,7 +40,11 @@ Check names are those in [the status pages](../status/gaps/README.md).
 
 ## Windows NT
 
-No Microsoft file is in the repository or in a release. The user brings an NT 4.0 for MIPS CD.
+The release offers disks with NT 4.0 Workstation installed, as CHD files, one for each machine. They contain Microsoft's NT 4.0. The source
+repository and the release archives contain no Microsoft files. A user who installs from their own NT 4.0 for MIPS CD uses `sgimkiso`.
+
+SGI's PROM images already public at https://origami-dist.irix.fans/prom/ are linked from the downloads page. No copy of them is in the repository or in a
+release.
 
 A Rust ISO builder, `sgimkiso` (renamed from `ntiso`), takes that CD and our OEM drivers and produces an install CD. The user's CD is never modified.
 
@@ -84,7 +88,8 @@ The publication rules live in `AGENTS.md`.
 5. Clean up the leaks.
 6. Rebuild the history.
 7. Build the release archives with [`tools/release`](../../tools/release/README.md).
-8. Publish the GitHub repository.
+8. Build the installed disks, boot each one with its guide's command, and post them.
+9. Publish the GitHub repository.
 
 ## Open questions
 
