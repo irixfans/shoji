@@ -71,9 +71,10 @@ def merge_sources(cfg, work, repo_url=None):
     git(src, "remote", "add", "origin", url)
     pins = cfg["branch"]
     for b in pins:
-        git(src, "fetch", "-q", "origin", f"+refs/heads/{b['name']}:refs/remotes/origin/{b['name']}")
+        ref = b.get("ref", f"refs/heads/{b['name']}")
+        git(src, "fetch", "-q", "origin", f"+{ref}:refs/remotes/origin/{b['name']}")
         if git(src, "cat-file", "-e", b["sha"] + "^{commit}", check=False).returncode:
-            raise Failed(f"{b['name']} no longer holds the pinned commit {b['sha']}; the branch was rewritten, so move the pin in iris.toml")
+            raise Failed(f"{b['name']} no longer holds the pinned commit {b['sha']}; the branch or tag was rewritten, so move the pin in iris.toml")
     first, rest = pins[0], pins[1:]
     git(src, "checkout", "-q", "--detach", first["sha"])
     dates = [int(git(src, "show", "-s", "--format=%ct", b["sha"]).stdout) for b in pins]
@@ -138,7 +139,7 @@ def build(cfg, info, out, work):
     target = work / "target"
     target.mkdir(exist_ok=True)
     bins = " ".join(f"--bin {x}" for x in b["bins"])
-    script = f"cd /src && cargo build --release --locked -p iris {bins} --features {b['features']}"
+    script = f"cd /src && cargo build --release --locked -p iris {bins} --no-default-features --features {b['features']}"
     env = ["-e", "CARGO_TARGET_DIR=/target", "-e", "CARGO_HOME=/cargo", "-e", "CARGO_PROFILE_RELEASE_STRIP=symbols",
            "-e", "RUSTFLAGS=--remap-path-prefix=/src=iris --remap-path-prefix=/cargo=cargo", "-e", "RELEASE_VERSION=" + info["commit"][:12]]
     (work / "cargo-home").mkdir(exist_ok=True)

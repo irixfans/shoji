@@ -158,6 +158,10 @@ impl Unit {
         format!("({}) -> {ret}", args.join(", "))
     }
 
+    fn variadic(&self) -> bool {
+        self.definition().is_none_or(|d| d.contains("...) ->"))
+    }
+
     /// None for a runtime routine, whose signature is the runtime's.
     fn definition(&self) -> Option<String> {
         self.file.items.iter().find_map(|i| match i {
@@ -211,7 +215,9 @@ fn module(u: &Unit, set: &BTreeMap<String, &Unit>, shared: &BTreeMap<String, Str
                 for f in &block.items {
                     if let syn::ForeignItem::Fn(f) = f {
                         let name = f.sig.ident.to_string();
-                        if set.contains_key(&name) {
+                        // a variadic declaration of a routine taking its argument registers by name links by symbol
+                        let by_symbol = |c: &&Unit| f.sig.variadic.is_some() && c.name == name && name != u.name && !c.variadic();
+                        if set.get(&name).is_some_and(|c| !by_symbol(c)) {
                             if name != u.name {
                                 uses.insert(name);
                             }

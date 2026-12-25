@@ -5,10 +5,12 @@
 # ///
 """Build the history to publish from main, in a new bare clone. The source is only read.
 
-usage: uv run rewrite.py SOURCE OUT [--drop REGEX]... [--min-run N] [--max-run N]
+usage: uv run rewrite.py SOURCE OUT [--min-run N] [--max-run N]
 
 First git filter-repo removes the files that must not be published and redacts what
-tools/leakcheck matches, in file contents and paths. Then each run of consecutive commits
+tools/leakcheck matches, in file contents and paths; a kind allow.txt exempts under a path is left
+as written there. The new tip must be the source's tip without the private CI and the launcher
+patches, or the run fails. Then each run of consecutive commits
 becomes one commit per group of areas that do not reference each other.
 
 OUT receives filtered.git, public.git (the result) and report.txt. Exit status 1 means a
@@ -28,12 +30,12 @@ import weakref
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
-# Never published, at any point in history.
+CI = ".forge" "jo/"  # private, and names its secrets
+# Never published, at any point in history. The launcher patches are found by content.
 DROP = (
-    r"^\.forge" r"jo/",                                      # private CI, names its secrets
+    "^" + re.escape(CI),
     r"^tools/scengen/data/ip32fw-4\.18/",                    # SGI's recorded outcomes, 50 MB of JSON
     r"^tools/scengen/(functions|routines)-ip32fw-4\.18",
-    r"_stock\.txt$",                                         # captures of SGI's PROM routines
 )
 # Redacting these would break the checker, or the rewrite's own test.
 VERBATIM = ("tools/leakcheck/", "tools/history/")
@@ -108,17 +110,24 @@ REPLACE = {
 
 
 class Redactor:
-    def __init__(self, rules, allow):
+    def __init__(self, rules, allow, exemptions=()):
         self.rules, self.allow = rules, sorted(allow, key=len, reverse=True)
+        self.exemptions = [(path, label) for path, label in exemptions if label]
         self.counts = collections.Counter()
 
-    def text(self, s):
+    def exempt(self, path, label):
+        return any(label == only and (path == f or (f.endswith("/") and path.startswith(f)))
+                   for f, only in self.exemptions)
+
+    def text(self, s, path=""):
         for i, a in enumerate(self.allow):
             s = s.replace(a, "\x01%d\x01" % i)
         # one replacement can complete another pattern
         for _ in range(4):
             changed = 0
             for label, rule in self.rules:
+                if self.exempt(path, label):
+                    continue
                 s, n = rule.subn(lambda m: REPLACE[label](m.group(0)), s)
                 self.counts[label] += n
                 changed += n
@@ -128,10 +137,10 @@ class Redactor:
             s = s.replace("\x01%d\x01" % i, a)
         return s
 
-    def data(self, b):
+    def data(self, b, path=""):
         if b"\0" in b[:8192]:
             return b
-        return self.text(b.decode("utf-8", "surrogateescape")).encode("utf-8", "surrogateescape")
+        return self.text(b.decode("utf-8", "surrogateescape"), path).encode("utf-8", "surrogateescape")
 
 
 def git(repo, *args, data=None, env=None):
@@ -170,7 +179,7 @@ class Blobs:
 
 # ---- step 1: filter-repo
 
-def filtered(source, ref, dest, redactor, drops):
+def filtered(source, ref, dest, redactor):
     """A bare clone of ref with removals and redactions applied to every commit."""
     import git_filter_repo as fr
 
@@ -178,20 +187,21 @@ def filtered(source, ref, dest, redactor, drops):
                     "--branch", ref, source, dest], check=True)
     tip = tree(dest, ref)
     blobs = Blobs(dest)
-    drop = re.compile("|".join("(?:%s)" % d for d in drops))
-    removed, replaced, cache = set(), set(), {}
+    drop = re.compile("|".join("(?:%s)" % d for d in DROP))
+    removed, patches, replaced, cache = set(), set(), set(), {}
 
     def rewrite(path, blob_id, value):
         data = value.get_contents_by_identifier(blob_id)
         if path.endswith((".patch", ".diff")) and re.search(rb"tools/orig" rb"ami|orig" rb"ami_lib", data):
-            return None  # patches to the private launcher
+            patches.add(path)
+            return None
         if PROM_SOURCE.search(path) and b"naked_asm" in data:
             # history carries only the published version of such a file, or nothing
             if path not in tip:
                 return None
             data = blobs.get(tip[path][1])
             replaced.add(path)
-        new = data if path.startswith(VERBATIM) else redactor.data(data)
+        new = data if path.startswith(VERBATIM) else redactor.data(data, path)
         return value.insert_file_with_contents(new)
 
     def file_info(filename, mode, blob_id, value):
@@ -218,7 +228,7 @@ def filtered(source, ref, dest, redactor, drops):
                       message_callback=lambda m: redactor.data(m)).run()
     finally:
         os.chdir(cwd)
-    return removed, replaced
+    return removed, patches, replaced
 
 
 # ---- step 2: grouping
@@ -381,7 +391,7 @@ def missing_refs(repo, rev, refs):
     return {(p, t) for p, (_, sha) in files.items() for t in refs.of(p, sha) if t not in files and t not in dirs}
 
 
-def check(source, ref, public, redactor, removed, replaced):
+def check(source, ref, public, removed, patches, replaced):
     """Compare the two tips, and look at every blob and tree of the result."""
     report, ok = [], True
     # fetch the source somewhere else, so the result never holds an unpublished object
@@ -391,17 +401,11 @@ def check(source, ref, public, redactor, removed, replaced):
     old, new = tree(both, "FETCH_HEAD"), tree(both, ref)
     blobs = Blobs(both)
     gone = sorted(set(old) - set(new))
-    redacted, other = [], sorted(set(new) - set(old))
-    for p in sorted(set(old) & set(new)):
-        if old[p] != new[p]:
-            same = redactor.data(blobs.get(old[p][1])) == blobs.get(new[p][1])
-            (redacted if same else other).append(p)
-    unexplained = [p for p in gone if p not in removed] + other
-    ok = not unexplained
-    report.append("tip: %d files, %d removed, %d redacted, %d unexplained differences"
-                  % (len(new), len(gone), len(redacted), len(unexplained)))
-    report += ["  removed " + p for p in gone] + ["  redacted " + p for p in redacted]
-    report += ["  UNEXPLAINED " + p for p in unexplained]
+    wrong = [p for p in gone if not (p in patches or p.startswith(CI))]
+    wrong += sorted(p for p in set(new) if old.get(p) != new[p])
+    ok = not wrong
+    report.append("tip: %d files, %d removed, %d unexpected differences" % (len(new), len(gone), len(wrong)))
+    report += ["  removed " + p for p in gone] + ["  UNEXPECTED " + p for p in wrong]
     report.append("paths removed from history: %d" % len(removed))
     report += ["  " + p for p in sorted(removed)]
     report.append("files whose history holds only the tip version, for PROM assembly: %d" % len(replaced))
@@ -440,7 +444,6 @@ def main(argv=None):
     ap.add_argument("source")
     ap.add_argument("out")
     ap.add_argument("--ref", default="main")
-    ap.add_argument("--drop", action="append", default=[], help="also remove paths matching this regex")
     ap.add_argument("--min-run", type=int, default=40)
     ap.add_argument("--max-run", type=int, default=100)
     a = ap.parse_args(argv)
@@ -448,13 +451,13 @@ def main(argv=None):
     lk = load_leakcheck()
     source = os.path.abspath(a.source)
     rules = lk.load_terms() + lk.load_private(HERE)
-    redactor = Redactor(rules, lk.load_allow()[0])
+    redactor = Redactor(rules, *lk.load_allow())
     os.makedirs(a.out)
     flt, public = os.path.join(a.out, "filtered.git"), os.path.join(a.out, "public.git")
-    removed, replaced = filtered(source, a.ref, flt, redactor, list(DROP) + a.drop)
+    removed, patches, replaced = filtered(source, a.ref, flt, redactor)
     count = grouped(flt, a.ref, public, a.min_run, a.max_run)
     counts = dict(redactor.counts)
-    tip_sha, before, report, ok = check(source, a.ref, public, redactor, removed, replaced)
+    tip_sha, before, report, ok = check(source, a.ref, public, removed, patches, replaced)
     report = ["source %s" % tip_sha,
               "commits: %d before, %d after filtering, %d after grouping"
               % (before, int(git(flt, "rev-list", "--count", a.ref)), count),

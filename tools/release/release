@@ -37,6 +37,8 @@ import tomllib
 HERE = pathlib.Path(__file__).resolve().parent
 REPO = HERE.parent.parent
 CHUNK = 1 << 20
+# iris holds this only when built without its embedded-proms feature; the images are compressed, so the scan cannot see them
+NO_PROMS = b"this build has no built-in "
 STOCK_BYTES = 65536
 BOOT_DISK_BYTES = 4194304
 
@@ -410,13 +412,15 @@ def iris_tree(iris_dir, out):
     iris_dir = pathlib.Path(iris_dir)
     if not (iris_dir / "IRIS-SOURCE").is_file():
         raise SystemExit(f"release: {iris_dir}/IRIS-SOURCE is missing; tools/release/build-iris makes it")
+    if NO_PROMS not in (iris_dir / "iris").read_bytes():
+        raise Refused(["iris: built with embedded-proms, so it carries SGI PROM images"])
     for f in sorted(iris_dir.iterdir()):
         if f.is_file():
             p = put(out, f.name, f.read_bytes())
             os.chmod(p, 0o755 if os.access(f, os.X_OK) else 0o644)
     put(out, "README.txt", (
-        "The iris emulator the Indy needs: upstream iris plus the little-endian Indy and the Windows NT fixes, built from the commit\n"
-        "named in IRIS-SOURCE (the merge of two branches, with the repository, both branch commits and the build settings listed). Linux, x86-64.\n"
+        "The iris emulator the Indy needs: upstream iris plus the little-endian Indy, built from the commit named in IRIS-SOURCE\n"
+        "(with the repository, the pinned commit and the build settings). Linux, x86-64.\n"
         "`mkvh` makes the volume-header disks iris's PROM boots from. The Indy install guide says how to start the machine.\n").encode())
 
 

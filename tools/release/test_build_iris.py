@@ -99,6 +99,13 @@ class Merge(unittest.TestCase):
             self.merge("w1")
         self.assertIn("pin", str(cm.exception))
 
+    def test_a_pin_by_tag_outlives_a_rewrite_of_its_branch(self):
+        run(self.repo, "tag", "-a", "-m", "keep", "keep", self.one)
+        run(self.repo, "branch", "-f", "one", self.two)
+        cfg = {"repo": "unused", "branch": [{"name": "one", "ref": "refs/tags/keep", "sha": self.one}]}
+        info = bi.merge_sources(cfg, self.root / "w1", str(self.repo))
+        self.assertEqual(info["commit"], self.one)
+
     def test_source_record_names_the_repository_branches_and_merged_commit(self):
         cfg = {**cfg_for(self.one, self.two, RESOLVE), "build": {"toolchain": "nightly-x", "image": "img", "features": "f", "bins": ["iris", "mkvh"],
                                                                 "packages": ["p"], "notices": []}}
@@ -127,6 +134,25 @@ class Container(unittest.TestCase):
         self.assertEqual(set(calls), {str(HERE.parent / "toolchain" / "engine")})
 
 
+class Proms(unittest.TestCase):
+    def test_iris_is_built_without_its_embedded_sgi_prom_images(self):
+        cfg, calls = bi.load_config(), []
+        with tempfile.TemporaryDirectory() as t:
+            t = pathlib.Path(t)
+            (t / "work/target/release").mkdir(parents=True)
+
+            def fake_run(argv, **kw):
+                calls.append(argv)
+                for n in cfg["build"]["bins"]:
+                    (t / "work/target/release" / n).write_text("x")
+
+            info = {"src": t / "src", "repository": "r", "branches": [], "resolved": [], "commit": "c" * 40, "tree": "t" * 40}
+            with mock.patch.object(bi.subprocess, "run", fake_run):
+                bi.build(cfg, info, t / "out", t / "work")
+        self.assertIn("--no-default-features", calls[-1][-1])
+        self.assertNotIn("embedded-proms", cfg["build"]["features"].split(","))
+
+
 class Text(unittest.TestCase):
     def test_resolve_text_keeps_both_sides_with_the_join_between(self):
         t = "a\n<<<<<<< HEAD\nours\n=======\ntheirs\n>>>>>>> sha\nz\n"
@@ -140,7 +166,7 @@ class Text(unittest.TestCase):
         cfg = bi.load_config()
         for b in cfg["branch"]:
             self.assertRegex(b["sha"], r"^[0-9a-f]{40}$")
-        self.assertTrue(all("join" in r for r in cfg["resolve"]))
+        self.assertTrue(all("join" in r for r in cfg.get("resolve", [])))
         self.assertIn("DEBIAN_FRONTEND=noninteractive", bi.containerfile(cfg))
 
 

@@ -67,23 +67,33 @@ class Rewrite(unittest.TestCase):
 
     def test_removes_redacts_and_groups(self):
         asm = "naked_asm!()\n"
+        ci = ".forge" "jo__w_dot_yml"
         self.commit("ip27: add on " + HOST, 1, ip27__prom__a_dot_rs=asm, ip27__n_dot_txt="built in %s\n" % HOME,
-                    ip32__t_stock_dot_txt="capture\n", docs__d_dot_md="one\n")
+                    ip32__t_stock_dot_txt="capture\n", docs__d_dot_md="Owner " "rulings\n", **{ci: "secret\n"})
         self.commit("ip32: try a hack", 1, ip32__h_dot_rs="hack\n")
         self.commit('Revert "ip32: try a hack"', 1, ip32__h_dot_rs=None)
-        self.commit("ip27: translate", 1, ip27__prom__a_dot_rs="fn a() {}\n", ip32__k_dot_rs="fn k() {}\n")
+        self.commit("ip27: translate", 1, ip27__prom__a_dot_rs="fn a() {}\n", ip27__n_dot_txt="built\n",
+                    ip32__k_dot_rs="fn k() {}\n")
         self.assertEqual(rewrite.main([self.src, self.out, "--min-run", "9"]), 0)
 
         log = self.history("log", "-p", "--format=%an|%ad|%cd|%B")
-        for gone in (HOST, HOME, "naked_asm", "capture", "hack"):
+        for gone in (HOST, HOME, "naked_asm", "secret", "hack"):
             self.assertNotIn(gone, log)
+        # captures stay, and allow.txt leaves the planning words under docs/ alone
+        self.assertEqual(self.history("show", "main:docs/d.md"), "Owner " "rulings\n")
         self.assertEqual(self.history("ls-tree", "-r", "--name-only", "main").split(),
-                         ["docs/d.md", "ip27/n.txt", "ip27/prom/a.rs", "ip32/k.rs"])
+                         ["docs/d.md", "ip27/n.txt", "ip27/prom/a.rs", "ip32/k.rs", "ip32/t_stock.txt"])
         # one commit per area, dated by its own last change, committer date the same
         heads = self.history("log", "--reverse", "--format=%s|%ad|%cd", "--date=short").split("\n")[:-1]
         self.assertEqual([h.split(":")[0] for h in heads], ["docs", "ip27", "ip32"])
         for h in heads:
             self.assertEqual(h.split("|")[1], h.split("|")[2])
+
+    def test_fails_when_the_tip_would_change(self):
+        self.commit("add", 1, a_dot_txt="built in %s\n" % HOME)
+        self.assertEqual(rewrite.main([self.src, self.out]), 1)
+        with open(os.path.join(self.out, "report.txt")) as f:
+            self.assertIn("UNEXPECTED a.txt", f.read())
 
     def test_areas_that_reference_each_other_share_a_commit(self):
         self.commit("both", 1, ip27__Cargo_dot_toml='[dependencies]\nx = { path = "../crates/x" }\n',

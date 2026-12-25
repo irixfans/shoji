@@ -243,3 +243,15 @@ fn callers_of_the_hand_written_instruction_cache_fill_pass_its_address_unsigned(
     let r = generate(&d.join("units"), results, &d.join("out"), &d.join("rt"), Some(&hand), None, &BTreeSet::new()).unwrap();
     assert!(!r.signatures.iter().any(|s| s.callee == "icache_fill_block"), "{:?}", r.signatures);
 }
+
+#[test]
+fn a_variadic_caller_keeps_its_declaration_of_a_routine_that_takes_its_argument_registers_by_name() {
+    let print = "#[no_mangle]\npub unsafe extern \"C\" fn print(a0: *const u8, a1: u64, a2: u64, a3: u64) {}\n";
+    let caller = CALLER.replace("fn outside(a0: ::core::ffi::c_int);", "fn print(a0: *const u8, ...);").replace("outside(1)", "print(0 as *const u8, 1u64)");
+    let (out, report) = run("variadic", &[(1, "pass", LEAF), (2, "pass", &caller), (3, "pass", print)], &[]);
+    let text = fs::read_to_string(out.join("src/g_0000/r_00000002.rs")).unwrap();
+    assert!(text.contains("fn print(") && !text.contains("use crate::routines::print;"), "{text}");
+    assert!(report.signatures.iter().any(|s| s.callee == "print"));
+    let (ok, errors) = check(&out);
+    assert!(ok, "{errors}");
+}

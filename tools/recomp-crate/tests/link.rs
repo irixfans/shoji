@@ -616,6 +616,30 @@ pub unsafe extern "C" fn start() {
 }
 
 #[test]
+fn a_missing_routine_whose_facts_name_the_crate_uses_elsewhere_gets_its_own_trap() {
+    // the facts call the absent routine `leaf`; the crate's `leaf` is another one
+    let entry = r#"extern "C" {
+    static mut g_81054200: u8;
+}
+#[no_mangle]
+pub unsafe extern "C" fn start() {
+    let f: unsafe extern "C" fn() = core::mem::transmute(core::ptr::read_volatile(core::ptr::addr_of!(g_81054200) as *const usize));
+    f();
+}
+"#;
+    let mut facts = data_facts();
+    facts.words = vec![(0x8105_4200, 0x8100_2000)];
+    facts.pointers = vec![(0x8105_4200, 0x8100_2000, true)];
+    facts.functions = vec![(0x8100_2000, "leaf")];
+    let units = [(0x8100_0000, entry), (0x8100_1000, LEAF)];
+    let (out, ok, said) = run_with("namesake", "mips", &units, &facts, &["--trap-missing"]);
+    assert!(ok, "{said}");
+    let pc = load_and_run_image(&out.join("prom-with-traps.bin"), "mips", &[]);
+    let list = fs::read_to_string(out.join("traps.tsv")).unwrap();
+    assert!(list.lines().any(|l| l.split('\t').nth(1) == Some(&pc) && l.ends_with("fn_81002000")), "{pc}: {list}");
+}
+
+#[test]
 fn a_translated_routine_that_names_the_handler_gets_the_exception_entry() {
     // the facts' name for the address recomp_exception replaces
     let start = r#"extern "C" {

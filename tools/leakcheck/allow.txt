@@ -27,12 +27,10 @@ k0hsn04@zuni.esd.sgi.com	address of a 1993 Usenet post, cited from the public ar
 nicoya-7C6575.11180923122004@shawnews.wp.shawcable.net	Usenet message ID cited from the public archive
 1@nntpd.lkg.dec.com	tail of a Usenet message ID cited from the public archive
 1@geraldo.cc.utexas.edu	tail of a Usenet message ID cited from the public archive
-`Origami ...`	the prefix our OpenGL drivers put in GL_RENDERER, quoted in a design
 origami FOLD animation site	the paper craft, in a naming search
 so it is close to the Origami name	a naming search that weighs the product name
 Shipped since PR #78676	public pull request to the Rust compiler
 `tools/README.md`, `.github/workflows/release.yml`; pull request 1	public pull request on GitHub, cited as prior art
-open upstream as pull requests 980 and 981	public pull requests on the iris repository
+pull request 980	public pull request on the iris repository
+pull request 981	public pull request on the iris repository
 @.forgejo/	CI workflows of the private forge; drop them or move them to the CI of the public host before publishing
-@docs/#planning vocabulary	the plans and decision records are written in the project's own terms (workstreams, owner rulings); reword them or keep them out of the public tree
-@devarc/README.md#planning vocabulary	names a workstream of the replan

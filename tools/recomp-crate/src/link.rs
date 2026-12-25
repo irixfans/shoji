@@ -722,6 +722,11 @@ pub fn link(
     }
 
     let sgi_names: BTreeMap<u64, &str> = facts.routines.iter().map(|(a, n)| (*a, n.as_str())).collect();
+    // a facts name the crate gives another routine would bind to that one
+    let taken: BTreeSet<&str> = names.values().map(String::as_str).collect();
+    let absent_name = |a: u64| {
+        sgi_names.get(&a).filter(|n| !taken.contains(**n)).map_or_else(|| format!("fn_{a:08x}"), |n| n.to_string())
+    };
     // (the word's address, the symbol it must name)
     let mut rewrite = Vec::new();
     let mut absent: BTreeMap<String, usize> = BTreeMap::new();
@@ -732,8 +737,7 @@ pub fn link(
             Some(n) if n == "recomp_exception" => rewrite.push((p.at, "exception_entry".to_string())),
             Some(n) => rewrite.push((p.at, n.clone())),
             None => {
-                let name = sgi_names.get(&p.target).filter(|_| p.at_start);
-                let name = name.map_or_else(|| format!("fn_{:08x}", p.target), |n| n.to_string());
+                let name = if p.at_start { absent_name(p.target) } else { format!("fn_{:08x}", p.target) };
                 unplaced.push((p.at, name.clone()));
                 *absent.entry(name).or_insert(0) += 1;
             }
@@ -771,7 +775,7 @@ pub fn link(
                 n
             }
             None => {
-                let name = sgi_names.get(&target).map_or_else(|| format!("fn_{target:08x}"), |n| n.to_string());
+                let name = absent_name(target);
                 unvectored += 1;
                 *absent.entry(name.clone()).or_insert(0) += 1;
                 name

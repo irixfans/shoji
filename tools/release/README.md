@@ -33,7 +33,7 @@ tools/release/release docs [--check]            # render the what-works tables o
 | File | Holds |
 |---|---|
 | `shoji-V-FAMILY.tar.gz` | `FAMILY` is `ip22`, `ip27`, `ip32` or `ip35`. `bin/sgimkiso`; `built/` (our HAL and drivers, in the layout `sgimkiso --drivers` reads); `firmware/` (one directory for each install route: `devarc`, `chain-loader`, `rebuilt-prom`); `join/` (the scripts that join our firmware parts with the user's own SGI PROM image, in the repository's own layout); `README.md` (the family's install guide with its what-works table), `what-works.md`, `known-issues.md`, `LICENSE`, `NOTICES/`, `SOURCE-COMMIT` and `SHA256SUMS` |
-| `shoji-V-iris-linux-x86_64.tar.gz` | `iris` and `mkvh`, built by `build-iris`, with `IRIS-SOURCE` (repository, both branch commits, merged commit and tree, toolchain, features) and licence files |
+| `shoji-V-iris-linux-x86_64.tar.gz` | `iris` and `mkvh`, built by `build-iris`, with `IRIS-SOURCE` (repository, pinned commits, built commit and tree, toolchain, features) and licence files |
 | `shoji-V-source.tar.gz` | `git archive` of the commit |
 | `SHA256SUMS` | sums of every file above |
 
@@ -61,11 +61,11 @@ comes from a Microsoft or SGI tree.
 
 ## The iris recipe
 
-`iris.toml` pins two branches of the iris fork (the little-endian Indy and the Windows NT fixes, open upstream as pull requests) at full
-commits. `build-iris` clones the fork, merges the branches with a fixed author and date so the merged commit and tree are the same on
-every run, keeps both sides of the three additive conflicts the branches have, and builds in a container with a pinned toolchain and
-`cargo build --locked`. It stops if a pinned commit is no longer on its branch, or if a conflict has no listed resolution. To take newer
-branch tips, move the pins in `iris.toml`.
+`iris.toml` pins a tagged commit of the iris fork (the little-endian Indy, open upstream as a pull request) by tag and full commit.
+`build-iris` fetches it and builds in a container with a pinned toolchain and `cargo build --locked`, without iris's `embedded-proms`
+feature: that one compiles SGI's PROM images into the binary, and `release` refuses an iris built with it. It stops if the tag or branch
+no longer holds the pinned commit. With more than one pin it merges them with a fixed author and date, so the merged commit and tree are
+the same on every run, and stops on a conflict with no listed resolution. To take a newer build, move the pin in `iris.toml`.
 
 ## Tests
 

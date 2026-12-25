@@ -145,7 +145,7 @@ def fake_firmware(root, cfg):
 
 def fake_iris(root):
     for n in ("iris", "mkvh"):
-        os.chmod(put(root, n, b"\x7fELF " + n.encode()), 0o755)
+        os.chmod(put(root, n, b"\x7fELF this build has no built-in PROM " + n.encode()), 0o755)
     put(root, "IRIS-SOURCE", "repository: example\nmerged-commit: 0123\n")
     put(root, "LICENSE", "licence text\n")
     return root
@@ -256,6 +256,13 @@ class Packaging(unittest.TestCase):
         self.assertTrue(os.access(d / "iris", os.X_OK))
         self.assertIn("merged-commit", (d / "IRIS-SOURCE").read_text())
 
+    def test_an_iris_that_carries_sgis_prom_images_is_refused(self):
+        d = fake_iris(self.t / "iris-with-proms")
+        put(d, "iris", b"\x7fELF built with embedded-proms")
+        with self.assertRaises(release.Refused) as cm:
+            release.iris_tree(d, self.t / "iris-out")
+        self.assertIn("PROM", str(cm.exception))
+
     def test_the_source_archive_is_the_commit_and_holds_no_scratch(self):
         d = self.trees[self.source]
         self.assertTrue((d / "README.md").is_file())
@@ -318,6 +325,14 @@ class Claims(unittest.TestCase):
             with self.subTest(family=f["id"]):
                 self.assertTrue(release.claims_for(REPO, f["id"]))
                 self.assertIn(f"<!-- claims:{f['id']} -->", (REPO / f["guide"]).read_text())
+
+    def test_every_iris_command_in_a_guide_comes_with_a_config_that_names_no_default_disk(self):
+        """Without one iris adds scsi1.raw of its own and stops because there is no such file."""
+        for f in release.load_config()["family"]:
+            for block in re.findall(r"```\n(.*?)```", (REPO / f["guide"]).read_text(), re.S):
+                if "./iris " in block:
+                    with self.subTest(family=f["id"], block=block):
+                        self.assertIn("echo 'devices = []' > iris.toml", block)
 
     def test_the_rendered_docs_are_up_to_date(self):
         r = subprocess.run([sys.executable, "-I", str(HERE / "release"), "docs", "--check"], capture_output=True, text=True)

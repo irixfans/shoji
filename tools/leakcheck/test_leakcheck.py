@@ -80,7 +80,7 @@ class TreeTest(Repo):
 
     def test_public_names_like_the_private_ones_pass(self):
         self.put("a.md", "QEMU's sgi-origami build, the \"Origami\" vendor string, renderer Origami VPro spans and "
-                         "glOrigamiHardware. BOOTSLOT_PARTITION=\"example-partition\", job 12.\n")
+                         "glShojiHardware. BOOTSLOT_PARTITION=\"example-partition\", job 12.\n")
         self.commit()
         r = self.check()
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)

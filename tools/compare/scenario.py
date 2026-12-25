@@ -421,7 +421,7 @@ def main() -> int:
         "schema": "shoji-scenario/1",
         "command": cmd,
         "spec": spec,
-        "origami_rev": git_rev(a.run_tool.resolve().parent),
+        "run_tool_rev": git_rev(a.run_tool.resolve().parent),
         "qemu_rev": git_rev(a.qemu),
         "firmware_sha256": sha256(a.firmware),
         **link_map_meta(a),
