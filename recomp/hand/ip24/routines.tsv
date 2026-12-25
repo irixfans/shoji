@@ -4,3 +4,9 @@
 0xbfc00e40	recomp_exception	every exception vector ends here; the runtime calls it by this name
 0xbfc42030	setjmp	the call returns twice
 0xbfc42064	longjmp	it returns from another function's call
+0xbfc039e0	setup_serial_console	it keeps its return address in a register and uses no stack
+0xbfc0a904	read_cpu_eeprom	it returns through a register kept across its own calls
+0xbfc0e2c4	record_cache_sizes	it moves to the uncached alias by a computed jump
+0xbfc0e4d0	size_secondary_cache	its translation drops the loads that fill the cache
+0xbfc0e590	flush_secondary_range	its translation drops the loads that evict the lines
+0xbfc030b4	play_startup_tune	it runs a copy of part of SGI's code from RAM

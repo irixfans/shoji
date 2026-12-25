@@ -144,8 +144,9 @@ The IP35's in `hand/ip35` are the same entry under its own feature (`ip35-reset`
 
 The Indy's are in `hand/ip24`, with `rt/`'s reset entry (the crate's `ip24-reset` feature), which brings up the memory with
 the little-endian Indy PROM's [`mcinit.rs`](../ip22/prom/src/mcinit.rs)
-([spec](../docs/research/specs/spec-fw-recomp-reset-ip24.md)); `tools/recomp-crate/tests/hand_ip24.rs` links and runs
-them, and `tests/indy.rs` links a synthetic crate.
+([spec](../docs/research/specs/spec-fw-recomp-reset-ip24.md)). The serial console, cache and EEPROM routines have
+[their own spec](../docs/research/specs/spec-fw-recomp-hand-ip24.md). `tools/recomp-crate/tests/hand_ip24.rs` links
+and runs them, and `tests/indy.rs` links a synthetic crate.
 
 Each Origin image has a `recomp_exception` that reports a fault on the lamps and stops
 ([spec](../docs/research/specs/spec-fw-recomp-exceptions-origin.md)).

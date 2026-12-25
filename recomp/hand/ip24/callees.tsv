@@ -3,5 +3,12 @@
 0xbfc00bd0	start_audio_transmit
 0xbfc00d58	setup_interrupts
 0xbfc00dcc	setup_scsi
-0xbfc039e0	setup_serial_console
 0xbfc02000	prom_main
+0xbfc028c4	read_nvram_string
+0xbfc02d60	setup_hal2
+0xbfc02e80	enable_audio_output
+0xbfc02f0c	start_audio_dma
+0xbfc02ff4	build_audio_descriptors
+0xbfc0355c	audio_alloc
+0xbfc03578	wait_audio_dma
+0xbfc42710	parse_number
