@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
 """usage: release build --version V --out DIR --sgimkiso FILE (--iris-dir DIR | --no-iris) [--work DIR] [--build-dir DIR] [--firmware-dir DIR] [--commit REV]
-       release docs [--check]    render the "what works" tables of the README and install guides from docs/release/claims.toml
        release scan PATH...      refuse a directory or archive that holds a Microsoft or SGI file
        release plan              list the assets a build makes
 
@@ -322,46 +321,17 @@ def what_works(cfg, repo, family):
     return "\n".join(text) + "\n"
 
 
-MARK = re.compile(r"(<!-- claims:(\w+) -->\n).*?(<!-- /claims -->)", re.S)
-
-
-def render_marked(text, repo):
-    """TEXT with each `claims:FAMILY` block replaced by that family's table (`claims:all` takes every family)."""
-    return MARK.sub(lambda m: m[1] + claims_table(claims_for(repo, None if m[2] == "all" else m[2])) + "\n" + m[3], text)
-
-
-def doc_files(cfg):
-    return ["README.md", *[f["guide"] for f in cfg["family"]]]
-
-
-def run_docs(a):
-    cfg, bad = load_config(), []
-    for rel in doc_files(cfg):
-        path = REPO / rel
-        old = path.read_text()
-        new = render_marked(old, REPO)
-        if new != old:
-            if a.check:
-                bad.append(rel)
-            else:
-                path.write_text(new)
-    if bad:
-        print(f"release: docs: {', '.join(bad)} are out of date; run tools/release/release docs", file=sys.stderr)
-        return 1
-    return 0
-
-
 def archive_readme(cfg, repo, family, version, tree):
-    """The README of a family archive: its install guide with the claims rendered and a list of what the archive holds."""
-    guide = render_marked((repo / family["guide"]).read_text(), repo)
-    lines = [f"# shoji {version}: {family['machines']}", "", "## What is in this archive", ""]
+    """The README of a family archive: its install guide, then a list of what the archive holds."""
+    guide = (repo / family["guide"]).read_text()
+    lines = ["", f"## In this archive: shoji {version}, {family['machines']}", ""]
     for n in sorted({p.name for p in pathlib.Path(tree).iterdir()} | {"SHA256SUMS"}):
         if n == "README.md":
             continue
         if n not in cfg["contents"]:
             raise Refused([f"{family['id']}: {n} is in the archive and has no line in release.toml [contents]"])
         lines.append(f"- `{n}`: {cfg['contents'][n]}")
-    return "\n".join(lines) + "\n\n" + guide
+    return guide + "\n".join(lines) + "\n"
 
 
 def family_tree(cfg, repo, family, commit, version, build_dir, fw, sgimkiso, out):
@@ -502,8 +472,6 @@ def main(argv):
     b.add_argument("--build-dir")
     b.add_argument("--firmware-dir")
     b.add_argument("--commit")
-    d = sub.add_parser("docs")
-    d.add_argument("--check", action="store_true")
     s = sub.add_parser("scan")
     s.add_argument("paths", nargs="+")
     p = sub.add_parser("plan")
@@ -512,8 +480,6 @@ def main(argv):
     try:
         if a.cmd == "build":
             return run_build(a)
-        if a.cmd == "docs":
-            return run_docs(a)
         if a.cmd == "plan":
             fam, rest = asset_names(load_config(), a.version)
             print("\n".join([*fam, *rest]))

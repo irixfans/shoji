@@ -6,7 +6,7 @@
 [contents]
 "README.md" = "this file"
 "known-issues.md" = "what is missing, limited or unreliable"
-"what-works.md" = "every claim in the README, with the automated check behind it"
+"what-works.md" = "what this release claims, with the automated check behind each claim"
 "LICENSE" = "the licence of everything we wrote"
 "NOTICES" = "licence texts of third-party code the binaries contain"
 "SOURCE-COMMIT" = "the commit of the shoji repository this archive was built from"

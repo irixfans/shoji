@@ -124,5 +124,214 @@ class Indy(unittest.TestCase):
         self.assertRegex(bytes(b.out).decode(), r"^\nshoji: exception [0-9a-f]{8} [0-9a-f]{8} [0-9a-f]{8}\n$")
 
 
+SIZES = 0x087C7AD8
+CONFIG, PRID, TAGLO, TAGHI = 16, 15, 28, 29
+CACHED_ALIAS = 0x9FC00000
+RETURN = 0xBFC7FF00
+# the model's RAM before anything writes it
+UNSET = 0xA5A5A5A5
+
+
+class Cpu(Board):
+    """The CP0 cache registers, one secondary cache's tags, a Z8530 command port and the CPU board's EEPROM."""
+
+    def __init__(self, scache=1 << 20, prid=0x0460, words=()):
+        self.cp0 = {CONFIG: (2 << 9) | (3 << 6) | (0 if scache else 1 << 17), PRID: prid, TAGLO: 0, TAGHI: 0}
+        self.scache, self.tags, self.ops = scache, {}, []
+        self.commands, self.eeprom, self.pins = [], dict(words), 0
+        self.bits, self.shift, self.loads = [], [], []
+        super().__init__()
+        self.uc.hook_add(unicorn.UC_HOOK_CODE, self.step)
+        # Unicorn reports physical addresses; this stops short of the stack
+        self.uc.hook_add(unicorn.UC_HOOK_MEM_READ, self.fill, None, RAM, RAM + 0x600000 - 1)
+
+    def step(self, uc, pc, size, _):
+        w = int.from_bytes(uc.mem_read(pc & 0x1FFFFFFF, 4), ORDER)
+        rt, rd = w >> 16 & 31, w >> 11 & 31
+        if w >> 26 == 0x2F:
+            address = (uc.reg_read(mc.UC_MIPS_REG_0 + (w >> 21 & 31)) + (w & 0xFFFF)) & 0xFFFFFFFF
+            self.ops.append((rt, address, pc >> 29))
+            if self.scache and rt == 0x0B:
+                self.tags[address % self.scache] = self.cp0[TAGLO]
+            elif self.scache and rt == 0x07:
+                self.cp0[TAGLO] = self.tags.get(address % self.scache, 0)
+            uc.reg_write(mc.UC_MIPS_REG_PC, pc + 4)
+        elif w >> 26 == 0x10 and w >> 21 & 31 in (0, 4) and rd in self.cp0:
+            if w >> 21 & 4:
+                self.cp0[rd] = uc.reg_read(mc.UC_MIPS_REG_0 + rt)
+            else:
+                uc.reg_write(mc.UC_MIPS_REG_0 + rt, self.cp0[rd])
+            uc.reg_write(mc.UC_MIPS_REG_PC, pc + 4)
+
+    def fill(self, uc, kind, at, size, value, _):
+        self.loads.append(at)
+        if self.scache:
+            self.tags[at % self.scache] = 1
+
+    def mc_read(self, uc, off, size, _):
+        if off - MOVE == 0x30:
+            out = self.shift[0] if self.shift else 0
+            return self.pins & ~0x10 | (0x10 if out else 0)
+        return super().mc_read(uc, off, size, _)
+
+    def mc_write(self, uc, off, size, value, _):
+        if off - MOVE != 0x30:
+            return super().mc_write(uc, off, size, value, _)
+        if not value & 2:
+            self.bits, self.shift = [], []
+        elif value & 4 and not self.pins & 4:
+            if len(self.bits) < 11:
+                self.bits.append(value >> 3 & 1)
+                # the first data bit comes with the first edge after the command
+                if len(self.bits) == 11:
+                    assert self.bits[:3] == [1, 1, 0], self.bits
+                    word = self.eeprom.get(int("".join(map(str, self.bits[3:])), 2), 0)
+                    self.shift = [None] + [word >> i & 1 for i in range(15, -1, -1)]
+            elif self.shift:
+                self.shift.pop(0)
+        self.pins = value
+
+    def io_write(self, uc, off, size, value, _):
+        if 0x1FBD9000 + off == SCC ^ LANE:
+            self.commands.append(value & 0xFF)
+        super().io_write(uc, off, size, value, _)
+
+    def call(self, name, *args, alias=0xBFC00000):
+        uc = self.uc
+        for n, v in enumerate(args):
+            uc.reg_write(mc.UC_MIPS_REG_4 + n, v)
+        uc.reg_write(mc.UC_MIPS_REG_29, 0xA87FE000)
+        back = alias | (RETURN & 0xFFFFF)
+        uc.reg_write(mc.UC_MIPS_REG_31, back)
+        assert self.run(alias | (self.at[name] & 0xFFFFF), back), name + " did not return"
+        return uc.reg_read(mc.UC_MIPS_REG_2)
+
+    def sizes(self):
+        word = lambda at: int.from_bytes(self.uc.mem_read(at, 4), ORDER)
+        return {at: word(0x087C7A00 + at) for at in (0xD8, 0xDC, 0xE0, 0xE4, 0xE8, 0xEC, 0xF4, 0xF8, 0xFC, 0x100, 0x108)} | {"mask": word(0x08747500)}
+
+
+class Routines(unittest.TestCase):
+    def test_serial_console_is_set_for_9600_8n1(self):
+        b = Cpu()
+        b.call("setup_serial_console")
+        pairs = [(9, 0xC0), (4, 0x44), (3, 0xC0), (5, 0xE2), (11, 0x50), (12, 10), (13, 0), (14, 1), (3, 0xC1), (5, 0xEA)]
+        self.assertEqual(b.commands, [x for pair in pairs for x in pair])
+
+    def test_secondary_cache_probe_finds_each_size_uncached(self):
+        for size in (1 << 19, 1 << 20, 1 << 22):
+            b = Cpu(scache=size)
+            self.assertEqual(b.call("size_secondary_cache"), size, hex(size))
+        self.assertEqual(Cpu(scache=0).call("size_secondary_cache"), 0)
+
+    def test_cache_sizes_are_recorded_from_the_uncached_alias(self):
+        b = Cpu()
+        b.uc.reg_write(mc.UC_MIPS_REG_CP0_STATUS, 0x30410001)
+        # called cached: it returns there, but the tags are written uncached
+        b.call("record_cache_sizes", alias=CACHED_ALIAS)
+        self.assertEqual({(op, seg) for op, _, seg in b.ops}, {(8, 5), (9, 5), (11, 5), (7, 5)})
+        self.assertEqual(b.uc.reg_read(mc.UC_MIPS_REG_CP0_STATUS), 0x30410001)
+        self.assertEqual(b.sizes(), {0xD8: 0x4000, 0xDC: 16, 0xE0: 0x8000, 0xE4: 16, 0xE8: 1 << 20, 0xEC: 128, 0xF4: UNSET,
+                                     0xF8: 127, 0xFC: 15, 0x100: 15, 0x108: UNSET, "mask": 127})
+
+    def test_an_r5000_without_a_secondary_cache_reads_its_size_from_the_eeprom(self):
+        b = Cpu(scache=0, prid=0x2321, words={0x11: 0x80})
+        b.call("record_cache_sizes")
+        self.assertEqual(b.sizes(), {0xD8: 0x4000, 0xDC: 32, 0xE0: 0x8000, 0xE4: 32, 0xE8: 0, 0xEC: 32, 0xF4: 0x80000,
+                                     0xF8: 31, 0xFC: 31, 0x100: 31, 0x108: 0x4000, "mask": 31})
+
+    def test_eeprom_read_returns_the_word_and_deselects(self):
+        b = Cpu(words={0: 0x0412, 0x11: 0xBEEF})
+        self.assertEqual(b.call("read_cpu_eeprom", 0x11), 0xBEEF)
+        self.assertEqual(b.call("read_cpu_eeprom", 0), 0x0412)
+        self.assertEqual(b.pins & 2, 0)
+
+    def test_a_range_is_flushed_by_loading_each_line_and_its_alias(self):
+        b = Cpu()
+        b.call("flush_secondary_range", 0x88001010, 0x100)
+        lines = [0x88001000, 0x88001080, 0x88001100]
+        self.assertEqual([a for op, a, _ in b.ops if op == 0x13], [x ^ 0x400000 for x in lines])
+        self.assertEqual(b.loads, [y & 0x1FFFFFFF for x in lines for y in (x, x ^ 0x400000)])
+
+
+HAL2, SAMPLES, CURSOR = 0x1FBD8000, 0x08800010, 0x08740008
+# the PROM's tunes: data, length word
+TUNES = {0: (0x1FC55AC0, 0x1FC60EBC), 1: (0x1FC60EC0, 0x1FC6A030), 2: (0x1FC6A034, 0x1FC6DB30)}
+CALLEES = {"audio_alloc": 1, "read_nvram_string": 2, "parse_number": 2, "wait_audio_dma": 3, "setup_hal2": 0,
+           "enable_audio_output": 0, "start_audio_dma": 3, "build_audio_descriptors": 3}
+
+
+class Audio(Cpu):
+    """The HAL2's revision and volume registers, with the routines play_startup_tune calls done here."""
+
+    def __init__(self, data=b"", tune=0, volume=80, revision=0):
+        super().__init__()
+        self.volume, self.log, self.fetched = volume, [], set()
+        self.uc.mmio_map(HAL2, 0x1000, lambda uc, off, *a: revision if off == 0x20 else 0, None,
+                         lambda uc, off, size, value, _: self.log.append(("write", off, value)), None)
+        start, length = TUNES[tune]
+        self.uc.mem_write(start, data)
+        self.uc.mem_write(length, len(data).to_bytes(4, ORDER))
+        for name in CALLEES:
+            self.uc.hook_add(unicorn.UC_HOOK_CODE, self.callee, name, self.at[name], self.at[name])
+            alias = self.at[name] & ~0x20000000
+            self.uc.hook_add(unicorn.UC_HOOK_CODE, self.callee, name, alias, alias)
+        self.uc.hook_add(unicorn.UC_HOOK_MEM_WRITE, lambda *a: self.fetched.add(a[0].reg_read(mc.UC_MIPS_REG_PC) >> 29),
+                         None, SAMPLES, SAMPLES + 0x10000)
+
+    def callee(self, uc, pc, size, name):
+        args = tuple(uc.reg_read(mc.UC_MIPS_REG_4 + i) for i in range(CALLEES[name]))
+        result = 0
+        if name == "audio_alloc":
+            result = int.from_bytes(uc.mem_read(CURSOR, 4), ORDER)
+            uc.mem_write(CURSOR, (result + args[0]).to_bytes(4, ORDER))
+        elif name == "parse_number":
+            uc.mem_write(args[1] & 0x1FFFFFFF, self.volume.to_bytes(4, ORDER))
+        else:
+            self.log.append((name, *args))
+        uc.reg_write(mc.UC_MIPS_REG_2, result)
+        uc.reg_write(mc.UC_MIPS_REG_PC, uc.reg_read(mc.UC_MIPS_REG_31))
+
+    def samples(self, n):
+        raw = bytes(self.uc.mem_read(SAMPLES, 4 * n))
+        return [int.from_bytes(raw[4 * i:4 * i + 4], ORDER, signed=True) >> 8 for i in range(n)]
+
+
+class Tune(unittest.TestCase):
+    def test_the_tune_is_decoded_cached_and_handed_to_the_audio_dma(self):
+        b = Audio(bytes([0x7F, 0x08]))
+        b.call("play_startup_tune", 0)
+        # by hand from the spec: steps 7, 16, 34, 31
+        self.assertEqual(b.samples(4), [12, -18, -14, -17])
+        self.assertEqual(b.fetched, {4})
+        self.assertEqual(bytes(b.uc.mem_read(SAMPLES + 16, 4)), b"\xa5" * 4)
+        descriptors, samples = 0xA8800010 + 2000000, 0xA8800010
+        self.assertEqual(b.log, [("read_nvram_string", 0xE8, 3), ("setup_hal2",), ("write", 0x804, 80),
+                                 ("write", 0x800, 80), ("build_audio_descriptors", descriptors, samples, 16),
+                                 ("enable_audio_output",), ("start_audio_dma", descriptors, 0, 1),
+                                 ("start_audio_dma", descriptors, 0, 2)])
+        self.assertEqual(int.from_bytes(b.uc.mem_read(0x08740004, 4), ORDER), descriptors)
+
+    def test_the_predictor_and_index_saturate(self):
+        b = Audio(b"\x77" * 16 + b"\xff" * 16)
+        b.call("play_startup_tune", 0)
+        samples = b.samples(64)
+        self.assertEqual((samples[31], samples[63]), (32767, -32768))
+
+    def test_the_later_tunes_wait_for_the_audio_dma(self):
+        wait = ("wait_audio_dma", 1, 2, 3000)
+        for tune, waits in ((1, 1), (2, 2)):
+            b = Audio(b"\x7f", tune)
+            b.call("play_startup_tune", tune)
+            self.assertEqual(b.samples(2), [12, -18])
+            self.assertEqual(b.log.count(wait), waits)
+            self.assertEqual(b.log[-1], wait)
+
+    def test_no_audio_or_no_volume_is_silent(self):
+        for b in (Audio(b"\x7f", revision=0x8000), Audio(b"\x7f", volume=0)):
+            b.call("play_startup_tune", 0)
+            self.assertEqual([x for x in b.log if x[0] != "read_nvram_string"], [])
+
+
 if __name__ == "__main__":
     unittest.main()

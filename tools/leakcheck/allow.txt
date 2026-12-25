@@ -34,3 +34,4 @@ Shipped since PR #78676	public pull request to the Rust compiler
 pull request 980	public pull request on the iris repository
 pull request 981	public pull request on the iris repository
 @.forgejo/	CI workflows of the private forge; drop them or move them to the CI of the public host before publishing
+https://origami-dist.irix.fans/prom/	public download URL for SGI PROM images, linked from the site

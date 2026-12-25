@@ -8,16 +8,23 @@ use std::fs;
 use std::path::PathBuf;
 use std::process::Command;
 
-const ROUTINES: &[&str] = &["reset_entry", "recomp_reset", "recomp_exception", "setjmp", "longjmp"];
+const ROUTINES: &[&str] = &["reset_entry", "recomp_reset", "recomp_exception", "setjmp", "longjmp", "setup_serial_console", "record_cache_sizes", "size_secondary_cache", "read_cpu_eeprom", "flush_secondary_range", "play_startup_tune"];
 
-// the translated routines the reset path calls; hand_ip24.py sees the calls
+// the translated routines the hand-written ones call; hand_ip24.py sees the calls
 const STAND_INS: &[&str] = &[
     "setup_peripheral_bus",
     "start_audio_transmit",
     "setup_scsi",
     "setup_interrupts",
-    "setup_serial_console",
     "prom_main",
+    "audio_alloc",
+    "read_nvram_string",
+    "parse_number",
+    "wait_audio_dma",
+    "setup_hal2",
+    "enable_audio_output",
+    "start_audio_dma",
+    "build_audio_descriptors",
 ];
 
 const SCRIPT: &str = "ENTRY(reset_entry)

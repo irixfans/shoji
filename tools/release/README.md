@@ -25,14 +25,13 @@ directory: inputs are arguments, `CONTAINER_ENGINE` (default `tools/toolchain/en
 ```
 tools/release/release plan --version 0.1.0      # list the assets
 tools/release/release scan PATH...              # check a directory or archive against denied.toml on its own
-tools/release/release docs [--check]            # render the what-works tables of the README and the install guides
 ```
 
 ## Assets
 
 | File | Holds |
 |---|---|
-| `shoji-V-FAMILY.tar.gz` | `FAMILY` is `ip22`, `ip27`, `ip32` or `ip35`. `bin/sgimkiso`; `built/` (our HAL and drivers, in the layout `sgimkiso --drivers` reads); `firmware/` (one directory for each install route: `devarc`, `chain-loader`, `rebuilt-prom`); `join/` (the scripts that join our firmware parts with the user's own SGI PROM image, in the repository's own layout); `README.md` (the family's install guide with its what-works table), `what-works.md`, `known-issues.md`, `LICENSE`, `NOTICES/`, `SOURCE-COMMIT` and `SHA256SUMS` |
+| `shoji-V-FAMILY.tar.gz` | `FAMILY` is `ip22`, `ip27`, `ip32` or `ip35`. `bin/sgimkiso`; `built/` (our HAL and drivers, in the layout `sgimkiso --drivers` reads); `firmware/` (one directory for each install route: `devarc`, `chain-loader`, `rebuilt-prom`); `join/` (the scripts that join our firmware parts with the user's own SGI PROM image, in the repository's own layout); `README.md` (the family's install guide), `what-works.md`, `known-issues.md`, `LICENSE`, `NOTICES/`, `SOURCE-COMMIT` and `SHA256SUMS` |
 | `shoji-V-iris-linux-x86_64.tar.gz` | `iris` and `mkvh`, built by `build-iris`, with `IRIS-SOURCE` (repository, pinned commits, built commit and tree, toolchain, features) and licence files |
 | `shoji-V-source.tar.gz` | `git archive` of the commit |
 | `SHA256SUMS` | sums of every file above |
@@ -44,10 +43,12 @@ Archives are deterministic: the same commit and inputs give the same bytes.
 
 ## What works, and the checks behind it
 
-`docs/release/claims.toml` has one row for each claim the README and the guides make: the machine, what works, the route, the check
-(`tools/bootcheck/checks/NAME.toml`), the result and the document that records the run. `release docs` writes those rows into the marked
-blocks (`<!-- claims:ip22 -->` ... `<!-- /claims -->`) of `README.md` and the four guides, and `release docs --check` fails when they are
-out of date. The tests check that every claim names a check that exists and a record that mentions it.
+`docs/release/claims.toml` has one row for each claim: the machine, what works, the route, the check
+(`tools/bootcheck/checks/NAME.toml`), the result and the document that records the run. Each family archive carries its rows as
+`what-works.md`. The tests check that every claim names a check that exists and a record that mentions it, and that no user page names a
+check.
+
+The ready-made disks with NT 4.0 installed are not built by this tool. The archives it makes hold no Microsoft files.
 
 ## What it refuses
 

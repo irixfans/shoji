@@ -211,10 +211,12 @@ class Packaging(unittest.TestCase):
         with self.assertRaises(release.Refused):
             release.archive_readme(self.cfg, REPO, self.cfg["family"][0], "t1", d)
 
-    def test_the_readme_shows_only_its_own_familys_claims(self):
+    def test_the_readme_opens_with_the_guide_and_what_works_lists_only_its_family(self):
+        d = self.family("ip32")
+        self.assertTrue((d / "README.md").read_text().startswith("# O2"))
         mine = {c["check"] for c in release.claims_for(REPO, "ip32")}
         theirs = {c["check"] for c in release.claims_for(REPO) if c["family"] != "ip32"}
-        text = (self.family("ip32") / "README.md").read_text()
+        text = (d / "what-works.md").read_text()
         self.assertTrue(all(f"`{c}`" in text for c in mine))
         self.assertFalse(any(f"`{c}`" in text for c in theirs - mine))
 
@@ -311,7 +313,7 @@ class Packaging(unittest.TestCase):
 
 
 class Claims(unittest.TestCase):
-    """The what-works tables come from claims.toml, and each row names a check that exists and a record that mentions it."""
+    """Each row of claims.toml names a check that exists and a record that mentions it; the user guides hold no check names."""
 
     def test_every_claim_names_a_check_that_exists_and_a_record_that_mentions_it(self):
         for c in release.claims_for(REPO):
@@ -319,12 +321,14 @@ class Claims(unittest.TestCase):
                 self.assertTrue((REPO / "tools/bootcheck/checks" / f"{c['check']}.toml").is_file())
                 self.assertIn(c["check"], (REPO / c["record"]).read_text())
 
-    def test_every_family_has_claims_and_a_marked_block_in_its_guide(self):
+    def test_every_family_has_claims_and_no_user_page_names_a_check(self):
         cfg = release.load_config()
+        checks = {c["check"] for c in release.claims_for(REPO)}
         for f in cfg["family"]:
-            with self.subTest(family=f["id"]):
-                self.assertTrue(release.claims_for(REPO, f["id"]))
-                self.assertIn(f"<!-- claims:{f['id']} -->", (REPO / f["guide"]).read_text())
+            self.assertTrue(release.claims_for(REPO, f["id"]), f["id"])
+        for rel in ["README.md", "docs/release/README.md", "docs/release/known-issues.md", *[f["guide"] for f in cfg["family"]]]:
+            with self.subTest(page=rel):
+                self.assertEqual([c for c in checks if f"`{c}`" in (REPO / rel).read_text()], [])
 
     def test_every_iris_command_in_a_guide_comes_with_a_config_that_names_no_default_disk(self):
         """Without one iris adds scsi1.raw of its own and stops because there is no such file."""
@@ -333,10 +337,6 @@ class Claims(unittest.TestCase):
                 if "./iris " in block:
                     with self.subTest(family=f["id"], block=block):
                         self.assertIn("echo 'devices = []' > iris.toml", block)
-
-    def test_the_rendered_docs_are_up_to_date(self):
-        r = subprocess.run([sys.executable, "-I", str(HERE / "release"), "docs", "--check"], capture_output=True, text=True)
-        self.assertEqual(r.returncode, 0, r.stderr)
 
 
 if __name__ == "__main__":
