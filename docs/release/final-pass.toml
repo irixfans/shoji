@@ -1,0 +1,445 @@
+# The entries of docs/release/final-pass.md for the check-list runner checkrun, which runs them on Slurm. Run it from the checkout root:
+#   checkrun docs/release/final-pass.toml --results R.jsonl --key SHOJI_COMMIT+QEMU_TAG+IRIS_TAG --dir DIR
+# Build first (tools/bootcheck/stage-build output in BUILD, tools/release/build-iris in IRIS). The caller's environment gives
+# BUILD NT_KITS QEMU QEMU_O2 IRIS SHOJI_SCRATCH (its tmp/ must exist) SHOJI_BENCH IP24PROM_PAYLOAD IP27PROM_PAYLOAD IO6_PROM
+# IP35PROM_PAYLOAD PROM_UNPACK; for the *-chd rows CHD_DIR (the ready-made disks), VERSION (in their names) and FIRMWARE_DIR (tools/release/build-firmware).
+# The entries that are not rows of final-pass.md make disks for rows.
+
+[defaults]
+jobs = 8
+qos = "normal"
+time = "04:00:00"
+
+[[check]]
+name = "indy-setup"
+run = "tools/bootcheck/checkrow indy indy-setup"
+cpus = 3
+mem = "4G"
+makes = ["indy"]
+
+[[check]]
+name = "indy-audio-install"
+run = "tools/bootcheck/checkrow indy indy-audio-install"
+cpus = 3
+mem = "4G"
+needs = ["indy-setup"]
+makes = ["indy-audio-install"]
+
+[[check]]
+name = "origin200-setup"
+run = "tools/bootcheck/checkrow origin200 origin200-setup"
+cpus = 3
+mem = "4G"
+makes = ["origin200"]
+
+[[check]]
+name = "rad4-setup"
+run = "tools/bootcheck/checkrow rad4 rad4-setup"
+cpus = 3
+mem = "4G"
+makes = ["rad4"]
+
+[[check]]
+name = "origin2000-setup"
+run = "tools/bootcheck/checkrow origin2000 origin2000-setup"
+cpus = 3
+mem = "4G"
+makes = ["origin2000"]
+
+[[check]]
+name = "origin2000-rad4km-setup"
+run = "tools/bootcheck/checkrow rad4km origin2000-rad4km-setup"
+cpus = 3
+mem = "4G"
+makes = ["rad4km"]
+
+[[check]]
+name = "o2-audio-install"
+run = "tools/bootcheck/checkrow o2 o2-audio-install"
+cpus = 3
+mem = "4G"
+needs = ["o2-net"]
+makes = ["o2-audio-install"]
+
+[[check]]
+name = "indy-iso-setup"
+run = "tools/bootcheck/checkrow indy-iso-setup indy-iso-setup"
+cpus = 3
+mem = "4G"
+makes = ["indy-iso-setup"]
+
+[[check]]
+name = "indy-chd"
+run = "tools/bootcheck/checkrow indy-chd indy-chd"
+cpus = 3
+mem = "4G"
+
+[[check]]
+name = "indy-restart"
+run = "tools/bootcheck/checkrow indy indy-restart"
+cpus = 3
+mem = "4G"
+needs = ["indy-setup"]
+
+[[check]]
+name = "indy-net"
+run = "tools/bootcheck/checkrow indy indy-net"
+cpus = 3
+mem = "4G"
+needs = ["indy-setup"]
+
+[[check]]
+name = "indy-serial"
+run = "tools/bootcheck/checkrow indy indy-serial"
+cpus = 3
+mem = "4G"
+needs = ["indy-setup"]
+
+[[check]]
+name = "indy-audio"
+run = "tools/bootcheck/checkrow indy-audio indy-audio"
+cpus = 3
+mem = "4G"
+needs = ["indy-audio-install"]
+
+[[check]]
+name = "indy-gdi-scene"
+run = "tools/bootcheck/checkrow indy indy-gdi-scene"
+cpus = 3
+mem = "4G"
+needs = ["indy-setup"]
+
+[[check]]
+name = "indy-dump"
+run = "tools/bootcheck/checkrow indy-dump indy-dump"
+cpus = 3
+mem = "4G"
+makes = ["indy-dump"]
+
+[[check]]
+name = "origin200-iso-setup"
+run = "tools/bootcheck/checkrow origin200-iso origin200-iso-setup"
+cpus = 3
+mem = "4G"
+makes = ["origin200-iso"]
+
+[[check]]
+name = "origin200-chd"
+run = "tools/bootcheck/checkrow origin200-chd origin200-chd"
+cpus = 3
+mem = "4G"
+
+[[check]]
+name = "origin200-net"
+run = "tools/bootcheck/checkrow origin200 origin200-net"
+cpus = 3
+mem = "4G"
+needs = ["origin200-setup"]
+
+[[check]]
+name = "origin200-serial"
+run = "tools/bootcheck/checkrow origin200 origin200-serial"
+cpus = 3
+mem = "4G"
+needs = ["origin200-setup"]
+
+[[check]]
+name = "origin200-audio"
+run = "tools/bootcheck/checkrow origin200-iso origin200-audio"
+cpus = 3
+mem = "4G"
+needs = ["origin200-iso-setup"]
+
+[[check]]
+name = "origin200-gdi-scene"
+run = "tools/bootcheck/checkrow rad4 origin200-gdi-scene"
+cpus = 3
+mem = "4G"
+needs = ["rad4-setup"]
+
+[[check]]
+name = "origin2000-iso-setup"
+run = "tools/bootcheck/checkrow origin2000-iso origin2000-iso-setup"
+cpus = 3
+mem = "4G"
+makes = ["origin2000-iso"]
+
+[[check]]
+name = "origin2000-chd"
+run = "tools/bootcheck/checkrow origin2000-chd origin2000-chd"
+cpus = 3
+mem = "4G"
+
+[[check]]
+name = "origin2000-net"
+run = "tools/bootcheck/checkrow origin2000 origin2000-net"
+cpus = 3
+mem = "4G"
+needs = ["origin2000-setup"]
+
+[[check]]
+name = "origin2000-serial"
+run = "tools/bootcheck/checkrow origin2000 origin2000-serial"
+cpus = 3
+mem = "4G"
+needs = ["origin2000-setup"]
+
+[[check]]
+name = "origin2000-audio"
+run = "tools/bootcheck/checkrow origin2000-iso origin2000-audio"
+cpus = 3
+mem = "4G"
+needs = ["origin2000-iso-setup"]
+
+[[check]]
+name = "origin2000-rad4-gdi-scene"
+run = "tools/bootcheck/checkrow rad4km origin2000-rad4-gdi-scene"
+cpus = 3
+mem = "4G"
+needs = ["origin2000-rad4km-setup"]
+
+[[check]]
+name = "onyx2-blank-iso-setup"
+run = "tools/bootcheck/checkrow onyx2-blank-iso-setup onyx2-blank-iso-setup"
+cpus = 4
+mem = "4G"
+makes = ["onyx2-blank-iso-setup"]
+
+[[check]]
+name = "origin300-iso-setup"
+run = "tools/bootcheck/checkrow origin300-iso-setup origin300-iso-setup"
+cpus = 4
+mem = "4G"
+makes = ["origin300-iso-setup"]
+
+[[check]]
+name = "origin300-chd"
+run = "tools/bootcheck/checkrow origin300-chd origin300-chd"
+cpus = 4
+mem = "4G"
+
+[[check]]
+name = "origin300-net"
+run = "tools/bootcheck/checkrow origin300 origin300-net"
+cpus = 4
+mem = "4G"
+makes = ["origin300"]
+
+[[check]]
+name = "origin300-serial"
+run = "tools/bootcheck/checkrow origin300 origin300-serial"
+cpus = 4
+mem = "4G"
+needs = ["origin300-net"]
+
+[[check]]
+name = "origin300-store"
+run = "tools/bootcheck/checkrow origin300-store origin300-store"
+cpus = 4
+mem = "4G"
+makes = ["origin300-store"]
+
+[[check]]
+name = "fuel-iso-setup"
+run = "tools/bootcheck/checkrow fuel-iso-setup fuel-iso-setup"
+cpus = 3
+mem = "4G"
+makes = ["fuel-iso-setup"]
+
+[[check]]
+name = "fuel-chd"
+run = "tools/bootcheck/checkrow fuel-chd fuel-chd"
+cpus = 3
+mem = "4G"
+
+[[check]]
+name = "fuel-net"
+run = "tools/bootcheck/checkrow fuel fuel-net"
+cpus = 3
+mem = "4G"
+makes = ["fuel"]
+
+[[check]]
+name = "fuel-serial"
+run = "tools/bootcheck/checkrow fuel fuel-serial"
+cpus = 3
+mem = "4G"
+needs = ["fuel-net"]
+
+[[check]]
+name = "fuel-audio"
+run = "tools/bootcheck/checkrow fuel-audio fuel-audio"
+cpus = 3
+mem = "4G"
+makes = ["fuel-audio"]
+
+[[check]]
+name = "fuel-vpro-blank-iso-setup"
+run = "tools/bootcheck/checkrow fuel-vpro-blank-iso-setup fuel-vpro-blank-iso-setup"
+cpus = 4
+mem = "4G"
+makes = ["fuel-vpro-blank-iso-setup"]
+
+[[check]]
+name = "origin350-iso-setup"
+run = "tools/bootcheck/checkrow origin350-iso-setup origin350-iso-setup"
+cpus = 6
+mem = "4G"
+makes = ["origin350-iso-setup"]
+
+[[check]]
+name = "origin350-chd"
+run = "tools/bootcheck/checkrow origin350-chd origin350-chd"
+cpus = 6
+mem = "4G"
+
+[[check]]
+name = "origin350-net"
+run = "tools/bootcheck/checkrow origin350 origin350-net"
+cpus = 6
+mem = "4G"
+makes = ["origin350"]
+
+[[check]]
+name = "origin350-serial"
+run = "tools/bootcheck/checkrow origin350 origin350-serial"
+cpus = 6
+mem = "4G"
+needs = ["origin350-net"]
+
+[[check]]
+name = "origin350-audio"
+run = "tools/bootcheck/checkrow origin350-audio origin350-audio"
+cpus = 6
+mem = "4G"
+makes = ["origin350-audio"]
+
+[[check]]
+name = "tezro-iso-setup"
+run = "tools/bootcheck/checkrow tezro-iso-setup tezro-iso-setup"
+cpus = 6
+mem = "4G"
+makes = ["tezro-iso-setup"]
+
+[[check]]
+name = "tezro-chd"
+run = "tools/bootcheck/checkrow tezro-chd tezro-chd"
+cpus = 6
+mem = "6G"
+
+[[check]]
+name = "tezro-net"
+run = "tools/bootcheck/checkrow tezro tezro-net"
+cpus = 6
+mem = "4G"
+makes = ["tezro"]
+
+[[check]]
+name = "tezro-serial"
+run = "tools/bootcheck/checkrow tezro tezro-serial"
+cpus = 6
+mem = "4G"
+needs = ["tezro-net"]
+
+[[check]]
+name = "tezro-audio"
+run = "tools/bootcheck/checkrow tezro-audio tezro-audio"
+cpus = 6
+mem = "4G"
+makes = ["tezro-audio"]
+
+[[check]]
+name = "tezro-vpro-iso-setup"
+run = "tools/bootcheck/checkrow tezro-vpro-iso-setup tezro-vpro-iso-setup"
+cpus = 6
+mem = "4G"
+makes = ["tezro-vpro-iso-setup"]
+
+[[check]]
+name = "onyx350-iso-setup"
+run = "tools/bootcheck/checkrow onyx350-iso-setup onyx350-iso-setup"
+cpus = 6
+mem = "4G"
+makes = ["onyx350-iso-setup"]
+
+[[check]]
+name = "onyx350-chd"
+run = "tools/bootcheck/checkrow onyx350-chd onyx350-chd"
+cpus = 6
+mem = "10G"
+
+[[check]]
+name = "onyx350-net"
+run = "tools/bootcheck/checkrow onyx350 onyx350-net"
+cpus = 6
+mem = "4G"
+makes = ["onyx350"]
+
+[[check]]
+name = "onyx350-serial"
+run = "tools/bootcheck/checkrow onyx350 onyx350-serial"
+cpus = 6
+mem = "4G"
+needs = ["onyx350-net"]
+
+[[check]]
+name = "onyx350-kona-iso-setup"
+run = "tools/bootcheck/checkrow onyx350-kona-iso-setup onyx350-kona-iso-setup"
+cpus = 6
+mem = "4G"
+makes = ["onyx350-kona-iso-setup"]
+
+[[check]]
+name = "o2-iso-setup"
+run = "tools/bootcheck/checkrow o2-iso-setup o2-iso-setup"
+cpus = 3
+mem = "4G"
+makes = ["o2-iso-setup"]
+
+[[check]]
+name = "o2-chd"
+run = "tools/bootcheck/checkrow o2-chd o2-chd"
+cpus = 3
+mem = "4G"
+
+[[check]]
+name = "o2-net"
+run = "tools/bootcheck/checkrow o2 o2-net"
+cpus = 3
+mem = "4G"
+makes = ["o2"]
+
+[[check]]
+name = "o2-serial"
+run = "tools/bootcheck/checkrow o2 o2-serial"
+cpus = 3
+mem = "4G"
+needs = ["o2-net"]
+
+[[check]]
+name = "o2-audio"
+run = "tools/bootcheck/checkrow o2-audio o2-audio"
+cpus = 3
+mem = "4G"
+needs = ["o2-audio-install"]
+
+[[check]]
+name = "o2-gdi-scene-32"
+run = "tools/bootcheck/checkrow o2-gdi-scene-32 o2-gdi-scene-32"
+cpus = 3
+mem = "4G"
+makes = ["o2-gdi-scene-32"]
+
+[[check]]
+name = "o2-dump"
+run = "tools/bootcheck/checkrow o2-dump o2-dump"
+cpus = 3
+mem = "4G"
+makes = ["o2-dump"]
+
+[[check]]
+name = "o2-poweroff"
+run = "tools/bootcheck/checkrow o2 o2-poweroff"
+cpus = 3
+mem = "4G"
+needs = ["o2-net"]

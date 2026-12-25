@@ -1,6 +1,6 @@
 # Release plan
 
-Status: plan. The owner has decided what is stated as decided below. What is not settled is under [Open questions](#open-questions). [The guide](README.md) is what a user of the preview reads. This page is for the people preparing it.
+Status: plan. The owner has decided what is stated as decided below. What is not settled is under [Open questions](#open-questions). [Install](install.md) is what a user of the preview reads. This page is for the people preparing it.
 
 ## Scope
 
@@ -43,8 +43,8 @@ Check names are those in [the status pages](../status/gaps/README.md).
 The release offers disks with NT 4.0 Workstation installed, as CHD files, one for each machine. They contain Microsoft's NT 4.0. The source
 repository and the release archives contain no Microsoft files. A user who installs from their own NT 4.0 for MIPS CD uses `sgimkiso`.
 
-SGI's PROM images already public at https://origami-dist.irix.fans/prom/ are linked from the downloads page. No copy of them is in the repository or in a
-release.
+SGI's PROM images already public at https://origami-dist.irix.fans/prom/ are linked from the downloads page. None is in the repository. The release
+archives carry the rebuilt PROM images ready to run, which for the Indy and the Origins are SGI's PROM code joined with ours.
 
 A Rust ISO builder, `sgimkiso` (renamed from `ntiso`), takes that CD and our OEM drivers and produces an install CD. The user's CD is never modified.
 
@@ -58,7 +58,7 @@ The final NT 4.0 MIPS build and its service pack are the supported ones: Worksta
 
 QEMU binaries come from a QEMU `sgi-origami` release. shoji does not build or ship them.
 
-The preview's QEMU is the release named in [the guide](README.md#emulators). It is cut after the fix for DM8 audio on a late host has landed.
+The preview's QEMU is the release named in [Install](install.md#download). It is cut after the fix for DM8 audio on a late host has landed.
 
 The preview's Indy runs on a tagged build of our own iris fork, [github.com/jamesbraid/iris](https://github.com/jamesbraid/iris). It does not wait for any change to be merged upstream. The release carries that build ([tools/release](../../tools/release/README.md)). [The review of the iris changes](../status/iris-dependencies.md) says what NT depends on. The little-endian changes rest on manual citations, since no other emulator models little-endian mode.
 

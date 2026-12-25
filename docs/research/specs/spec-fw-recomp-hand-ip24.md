@@ -1,6 +1,6 @@
 # Indy (IP24) PROM 5.3 Rev B10: routines written by hand
 
-What the serial console, cache, EEPROM and start-up tune routines in [`recomp/hand/ip24`](../../../recomp/hand/ip24) implement. The reset
+What the serial console, cache, EEPROM, clock RAM and start-up tune routines in [`recomp/hand/ip24`](../../../recomp/hand/ip24) implement. The reset
 entry has [its own spec](spec-fw-recomp-reset-ip24.md). Addresses are the flash window at 0xbfc00000. Behaviour is
 **established** by reading the PROM unless marked; ours run under Unicorn.
 
@@ -102,3 +102,18 @@ each nibble the index moves by the index table (held to 0..88), and the predicto
 `(magnitude * step) / 4 + step / 8`, with the step from before the index moved, down when bit 3 is set, held to 16 bits.
 The sample is the predictor times 256. SGI's starts from the predictor (halfword) and index (byte) it left at 0xa8740000,
 which nothing sets before the first tune; ours keeps no state.
+
+## kseg0 uncached (0xbfc047d8)
+
+Takes nothing, returns nothing. Sets Config's K0 field (bits 2:0) to 2, uncached, and keeps the other bits.
+
+SGI's routine has no return: after the write come eight no-ops, which include the empty routine at 0xbfc04800, and the
+return is that of the empty routine at 0xbfc04810. All its callers enter at 0xbfc047d8. The one `jal 0xbfc04800` pattern
+in the image (at 0xbfc70eac) is in data.
+
+## Clock RAM read (0xbfc110b0)
+
+Takes an offset, a count and a buffer. The DS1386's registers are one byte in each word from 0xbfbe0000; this reads from
+word 0x40 (0xbfbe0100), the start of what SGI uses as non-volatile variables. It stores the low byte of each of `count`
+words from 0xbfbe0100 + 4 * offset, then reads the same words again and discards them, then stores a 0 byte after the
+last one copied. A count of 0 or less stores only the 0. What the second round of reads is for is **not established**.

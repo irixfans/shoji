@@ -140,7 +140,8 @@ The checks are `origin200-desktop`, `origin200-mp-desktop`, `origin200-serial` a
 `sgi-origami` branch at `fcb8415d77e`, the commit the notebook records, named by `QEMU`.
 
 The firmware here is devarc, the current proving path (`RAMDISK=1` boots its loader's files from a RAM image instead). The flash
-image is ours and runs little-endian through QEMU's byte-order setting (`x-cpu-byte-order little`, which `devarc/run-qemu.py` sets), and the
+image is ours and says little-endian in its configuration record, which the processors load at a cold reset; `devarc/run-qemu.py` also sets QEMU's
+`x-cpu-byte-order little`, for a QEMU that puts its own word over the image's. The
 stock PROM is not used. The target is the stock PROM plus the chain loader ([chain-load](designs/chain-load.md)), landing.
 
 The disk is the Jazz-made install on the ISP1040, read by the stock `ql10wnt.sys`. The keyboard is `ioc3kbd.sys`. The

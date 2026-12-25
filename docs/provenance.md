@@ -31,3 +31,10 @@ positions and the PCI-X capability and PCI state bit 2 rules come from there.
 
 **Not from any of these**: the Rust structure, the `Bus` trait, the fixed shared block layout, the transmit slot queue, the hang check and the
 software BCM5701 the host tests run against. The multicast hash is deliberately not computed.
+
+## site/src/fonts
+
+`wine-sserif.ttf` is Wine's `fonts/ms_sans_serif.ttf` at commit `9ecca23a32a1`, unchanged (Copyright (C) 2004 Huw D M Davies and Dmitry
+Timoshkov, LGPL 2.1 or later, text in `LICENSE-wine-sserif`). Its source is `fonts/ms_sans_serif.sfd` in the Wine repository. The two
+`.woff2` files are its 13 pixel strike turned into outlines, with a synthesized bold, by `site/tools/ntfont.py`, under the same licence. It is
+Wine's own drawing: no Microsoft font file is used.

@@ -119,7 +119,7 @@ The stock big-endian PROM cannot run on a little-endian CPU, so the O2's working
 flowchart TB
   subgraph proving["Bring-up tool, today, on QEMU sgi-origami"]
     direction LR
-    a1["x-cpu-byte-order little<br/>before the first instruction"] --> a2["devarc ip27 as the flash image<br/>Bridge, PCI probe, ISP1040"]
+    a1["cold reset<br/>loads bit 15 at +0x64, clear"] --> a2["devarc ip27 as the flash image<br/>Bridge, PCI probe, ISP1040"]
     a2 --> a3["osloader from disk<br/>ISP1040, MBR, FAT"]
     a3 --> a4["origint.dll, ql10wnt,<br/>rad4, ioc3kbd, ioc3net"]
   end
@@ -145,7 +145,7 @@ Setting bit 15 again and resetting returns to IRIX, an erase of the sector with 
 flowchart TB
   subgraph proving["Bring-up tool, Origin 300 on QEMU"]
     direction LR
-    a1["x-cpu-byte-order little"] --> a2["devarc ip35<br/>writes the Bedrock memory config"]
+    a1["cold reset<br/>loads bit 15 at +0x64, clear"] --> a2["devarc ip35<br/>writes the Bedrock memory config"]
     a2 --> a3["osloader from an ISP1040<br/>in head E"]
     a3 --> a4["ip35 HAL, ql10wnt, VGA fixture,<br/>Cad Duo ioc3kbd or usbohci"]
   end
@@ -160,7 +160,7 @@ flowchart TB
   end
 ```
 
-Only the Origin 300 is built. `setmodebits` refuses the local node and the Fuel's board class, so the shim needs its own flash routine and the Fuel may not follow. QEMU overwrites bytes `0x60` to `0xaf` of the image with its own configuration record, so the stage sits in `.text` and not at the reset vector. The PIC machines (Origin 350, Onyx 350, Tezro) are designed and emulator-only until their little-endian behaviour is shown. Details: [ip35 design](designs/ip35-nt-platform.md), [ip35 notebook](notebooks/ip35.md), [nt4-usb](designs/nt4-usb.md).
+Only the Origin 300 is built. `setmodebits` refuses the local node and the Fuel's board class, so the shim needs its own flash routine and the Fuel may not follow. QEMU fills in the configuration record at `0x60` to `0xaf` of the image, keeping bit 15 of its mode word, so the stage sits in `.text` and not at the reset vector. The PIC machines (Origin 350, Onyx 350, Tezro) are designed and emulator-only until their little-endian behaviour is shown. Details: [ip35 design](designs/ip35-nt-platform.md), [ip35 notebook](notebooks/ip35.md), [nt4-usb](designs/nt4-usb.md).
 
 ### 3.5 Octane and Octane2 (IP30)
 
@@ -190,8 +190,8 @@ NT drivers use plain loads and stores and no HAL hook can swap bytes, so swappin
 |---|---|---|---|---|
 | Indy, Indigo2 | CPU-board serial EEPROM word 0 (MC bit 15, R4000 EndBit bit 10), read by the MC | Yes: the stock flip routine XORs `0x8400` and writes `WR_ST` (established, six images read). That `WR_ST` re-reads the EEPROM is a software expectation; that it reloads the MC's `LITTLE` bit is unknown | The chips follow the CPU's endian bit (established). Sub-word lane positions are inferred | iris decodes the EEPROM latch and loads the modified-chip image; its lane mirror (byte at `a^3`) is an approximation that conflicts with a doubleword-invariant memory (see [open inconsistencies](plans/program.md#open-inconsistencies)) |
 | O2 | A serial mode ROM on the CPU module, read by CRIME at power-on and CRIME cold reset (bit 11) | No (established for the R10000, inferred for the R5000). R5000: the mode stream plus a `BigEndian` pin; module wiring unknown | Unknown. CRIME's revision history lists "Remove Support for Little Endian". The model uses address invariance, an approximation, and the platform layer swaps wide registers | `big-endian=off` on the CPU, an emulator property |
-| Origin 200, 2000 | The flash word at `+0x64` in the record at `0x60` to `0xaf` | Only by reflashing, then a cold reset. Replay by the node is inferred; a board strap is disfavoured, not excluded | The Bridge has a documented little-endian system mode (established; the model observed). Hub and Crossbow 64-bit register view is an approximation | `x-cpu-byte-order` restart on the bring-up path; the chain loader needs the flash-word replay, modelled by QEMU commit `9da262fdc5c` and rated inferred ([D-0025](decisions/D-0025-origin-latch-modelled-as-replay.md)) |
-| Origin 300, 350, Fuel, Tezro | The same flash word; `setmodebits` writes it and says "reset required" | Same as Origin; Fuel refuses `setmodebits` | XBridge little-endian in the model; PIC behaviour is inferred (rule R of the design, an approximation) | restart property on the bring-up path (`x-cpu-byte-order` reaches IP35 since QEMU commit `af6cbf95158`); the replay of commit `9da262fdc5c` covers IP35 too |
+| Origin 200, 2000 | The flash word at `+0x64` in the record at `0x60` to `0xaf` | Only by reflashing, then a cold reset. Replay by the node is inferred; a board strap is disfavoured, not excluded | The Bridge has a documented little-endian system mode (established; the model observed). Hub and Crossbow 64-bit register view is an approximation | the flash-word replay, which the bring-up firmware and the chain loader both use, modelled by QEMU commit `9da262fdc5c` and rated inferred ([D-0025](decisions/D-0025-origin-latch-modelled-as-replay.md)) |
+| Origin 300, 350, Fuel, Tezro | The same flash word; `setmodebits` writes it and says "reset required" | Same as Origin; Fuel refuses `setmodebits` | XBridge little-endian in the model; PIC behaviour is inferred (rule R of the design, an approximation) | the same replay, on both paths |
 | Octane, Octane2 | Unknown. HEART is inferred to send the word over SysAD; no HEART field controls it | No known route | Unknown | `x-cpu-byte-order` and `x-heart-bank-wrap`, both non-hardware, on the bring-up path |
 | Indigo | As the Indy; HPC1 DMA byte order is unknown | As the Indy | Unknown | QEMU `indigo-r4000` (commit `7123adc562c`, on hold); the latch there is the model's own |
 | Crimson (IP17), Challenge and Onyx (IP19, IP25) | Crimson: a CPU-board byte, `e2endian`, probably a serial EEPROM like the IP19's (inferred). IP19: bit 2 of byte 0 of each slice's own EAROM, clocked into the R4000 at reset (established from firmware source; the strap path inferred). IP25: the R10000 mode word at `0x1fc00400` in the CPU board's reset PROM (established from source) | Crimson: the stock command sets a bit, a reset applies it (inferred). IP19: yes, the stock `big N` command and start-up convert every slice. IP25: no, only by a different PROM chip | IP19 and IP25: the IO4 has a one-bit endian register whose polarity is unsettled. Crimson: unknown | none |
