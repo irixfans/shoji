@@ -99,6 +99,8 @@ class BootslotSlurmTest(unittest.TestCase):
         self.job_log = os.path.join(self.d, "job.log")
         self.env = {k: v for k, v in os.environ.items() if not k.startswith(("BOOTSLOT", "SLURM"))}
         self.env.update(PATH=os.path.join(self.d, "bin") + ":" + os.environ["PATH"], SRUN_LOG=self.log, SBATCH_LOG=self.sblog, BOOTSLOT_DIR=os.path.join(self.d, "slots"))
+        # the launcher's shell keeps an inherited $PWD through a symlink, as CI's /src is
+        self.env["PWD"] = os.getcwd()
         # tools/bootcheck/boot sized a check by its own --print-resources
         self.boot = os.path.join(self.d, "tools", "bootcheck", "boot")
         write(self.boot, '#!/bin/bash\n[ "$1" != --print-resources ] || { shift; echo "${SIZE-4 2048}"; exit "${SIZE_RC-0}"; }\necho "ran $*"\n')

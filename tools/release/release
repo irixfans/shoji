@@ -1,13 +1,17 @@
 #!/usr/bin/env python3
-"""usage: release build --version V --out DIR --sgimkiso FILE (--iris-dir DIR | --no-iris) [--work DIR] [--build-dir DIR] [--firmware-dir DIR] [--commit REV]
+"""usage: release build --version V --out DIR --sgimkiso FILE (--iris-dir DIR | --no-iris) [--work DIR] [--build-dir DIR] [--firmware-dir DIR] --sgi-prom-dir DIR [--commit REV]
        release scan PATH...      refuse a directory or archive that holds a Microsoft or SGI file
        release plan              list the assets a build makes
+       release disk MACHINE --version V --nt-cd ISO --out DIR --work DIR [--build-dir DIR]
+                                 install NT unattended and write DIR/shoji-V-nt4-MACHINE.chd and its SHA-256
+       release check-disk MACHINE CHD --version V --out DIR --firmware-dir DIR [--qemu DIR] [--iris-dir DIR]
+                                 boot a copy of CHD with the guide's command and reach the desktop
 
 Builds the preview release from a shoji commit into DIR and writes SHA256SUMS beside it:
 
   shoji-V-FAMILY.tar.gz               one archive for each IP family (ip22, ip27, ip32, ip35): sgimkiso, the family's built HAL and drivers,
-                                      the firmware of each install route, the tools that join them with the user's own SGI images, a README
-                                      (the family's install guide), known-issues.md, what-works.md, LICENSE, NOTICES and its own SHA256SUMS
+                                      the firmware of each install route as ready files, a README
+                                      (a list of its contents), install.md and the machine pages, known-issues.md, what-works.md, LICENSE, NOTICES and its own SHA256SUMS
   shoji-V-iris-linux-x86_64.tar.gz    the iris emulator the Indy needs, made by tools/release/build-iris (left out with --no-iris)
   shoji-V-source.tar.gz               git archive of the commit
   SHA256SUMS
@@ -15,8 +19,12 @@ Builds the preview release from a shoji commit into DIR and writes SHA256SUMS be
 Inputs come from arguments: HALs and drivers from `tools/bootcheck/stage-build` (--build-dir: BUILD/hals, BUILD/drivers), firmware parts from
 tools/release/build-firmware (--firmware-dir), the Linux sgimkiso binary from tools/release/build-sgimkiso (--sgimkiso) and iris from
 tools/release/build-iris (--iris-dir). Without --build-dir and --firmware-dir the first two are made here, in the toolchain container.
+The rebuilt PROM images are SGI's PROMs joined with our code, so --sgi-prom-dir names a directory holding the images release.toml pins
+([sgi-prom]). They are read, never copied whole, and never committed.
 Every tree and archive is scanned first (denied.toml): one Microsoft or SGI file, by name, hash or what a binary says about its maker, and no
-asset is written. Nothing of Microsoft's or SGI's is ever an input.
+asset is written. Nothing of Microsoft's is ever an input.
+A disk holds Windows NT: `disk` takes the user's CD and writes only outside the repository. It runs `tools/bootcheck/boot MACHINE-iso-setup`,
+so it needs that check's environment (tools/bench/README.md).
 """
 import argparse
 import fnmatch
@@ -34,12 +42,16 @@ import tempfile
 import tomllib
 
 HERE = pathlib.Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import disks
 REPO = HERE.parent.parent
 CHUNK = 1 << 20
 # iris holds this only when built without its embedded-proms feature; the images are compressed, so the scan cannot see them
 NO_PROMS = b"this build has no built-in "
 STOCK_BYTES = 65536
 BOOT_DISK_BYTES = 4194304
+# the loader saves SGI's PROM code into this much of the disk before it writes ours
+PREV_BYTES = 2097152
 
 
 class Refused(Exception):
@@ -201,20 +213,83 @@ def built_tree(repo, family, build_dir, out):
         put(out, dest, found.read_bytes())
 
 
+def blank_store(size, calendar=0):
+    """An erased store. QEMU seeds a clock whose CALENDAR bytes are zero from the host, and takes 0xff as a date."""
+    return b"\xff" * (size - calendar) + bytes(calendar)
+
+
 def firmware_parts(family, fw, out):
     for part in family.get("part", []):
         f = pathlib.Path(fw) / part["from"]
         if not f.is_file():
             raise SystemExit(f"release: {f} is missing; tools/release/build-firmware makes it")
-        put(out, part["to"], f.read_bytes())
+        # QEMU takes an IP35 -bios file only at the size of SGI's image
+        put(out, part["to"], f.read_bytes().ljust(part.get("pad", 0), b"\xff"))
+    for blank in family.get("blank", []):
+        put(out, blank["to"], blank_store(blank["size"], blank.get("calendar", 0)))
 
 
-def family_tools(family, repo, out):
-    for pattern in family["tools"]["repo"]:
-        for rel in tracked(repo, pattern):
-            p = put(out, f"join/{rel}", (repo / rel).read_bytes())
-            if rel.endswith(".py"):
-                os.chmod(p, 0o755)
+def sgi_prom(cfg, key, sgi_dir):
+    """The PROM code of the SGI image KEY ([sgi-prom] of release.toml), from SGI_DIR."""
+    want = cfg["sgi-prom"][key]
+    f = pathlib.Path(sgi_dir) / want["file"]
+    if not f.is_file():
+        raise SystemExit(f"release: {f} is missing; the rebuilt PROMs are joined with it")
+    data = f.read_bytes()
+    if hashlib.sha256(data).hexdigest() != want["sha256"]:
+        raise SystemExit(f"release: {f} is not the image release.toml pins")
+    return data[want["header"]:]
+
+
+def tool(repo, script, *args):
+    r = subprocess.run([sys.executable, "-I", str(pathlib.Path(repo) / script), *map(str, args)], capture_output=True, text=True)
+    if r.returncode:
+        raise SystemExit(f"release: {script} {args[0]} failed:\n{r.stdout}{r.stderr}")
+
+
+def rebuilt_proms(cfg, repo, family, fw, sgi_dir, out):
+    """OUT/firmware/rebuilt-prom: the family's whole PROM images, SGI's code joined with ours."""
+    if "sgi-prom" not in family:
+        return
+    fw, d = pathlib.Path(fw), pathlib.Path(out) / "firmware/rebuilt-prom"
+    d.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory() as t:
+        t = pathlib.Path(t)
+        sgi = put(t, "sgi.bin", sgi_prom(cfg, family["sgi-prom"], sgi_dir))
+        if family["id"] == "ip22":
+            ours = [fw / "indy/ip24prom-le.elf", fw / "indy/layer-ip22.bin", fw / "indy/ip24unpack.elf"]
+            tool(repo, "tools/pack/ip22dual.py", "image", sgi, *ours, d / "indy.bin")
+            tool(repo, "tools/pack/ip22dual.py", "check", d / "indy.bin", sgi, *ours)
+            tool(repo, "tools/bootcheck/bootcheck", "indy-nvram-seed", d / "nvram.bin", "--os-type", "nt")
+            # iris reads the CPU EEPROM from beside the NVRAM file; its first word starts the processor little-endian
+            put(d, "nvram.bin.cpu-eerom", b"".join(w.to_bytes(2, "big") for w in [0xfbff] + [0xffff] * 127))
+            return
+        port = family["id"]
+        elf = fw / f"prom/{port}/" / {"ip27": "ip27prom-le.elf", "ip35": "ip35prom-le-free.elf"}[port]
+        le, amap = t / "le.img", t / "le.map"
+        tool(repo, "tools/pack/freelink.py", "image", port, sgi, elf, le, amap)
+        tool(repo, "tools/pack/freelink.py", "check", port, sgi, le, amap, elf)
+        if port == "ip35":
+            # this PROM boots IRIX unless its settings store says NT
+            nvram = put(d, "nvram0.raw", blank_store(cfg["nvram0-bytes"], 8))
+            tool(repo, "tools/bootcheck/bootcheck", "nvram-seed", nvram, "--os-type", "nt")
+        for c in cfg["chain"]:
+            # one image for each layer; the Origin 2000 does not start from a rebuilt PROM
+            if c["family"] != port or c["id"] == "origin2000":
+                continue
+            layer = fw / f"chain/{port}/layer-{c['id']}.bin"
+            image = d / f"{c['id']}.bin" if port == "ip27" else t / f"{c['id']}.bin"
+            if port == "ip27":
+                tool(repo, "tools/pack/ip27le.py", "image", le, layer, image, "--origin200")
+                tool(repo, "tools/pack/ip27le.py", "check", image, le, layer, "--origin200")
+                image.write_bytes(image.read_bytes().ljust(1 << 20, b"\xff"))
+            else:
+                tool(repo, "tools/pack/ip35le.py", "image", le, layer, elf, image)
+                tool(repo, "tools/pack/ip35le.py", "check", image, le, layer, elf)
+                # QEMU rewrites the mode word of a flash it is given, so SGI's PROM boots a disk whose loader writes ours over it
+                shim, prev = fw / f"chain/{port}/shim.elf", put(t, "prev0.bin", bytes(PREV_BYTES))
+                tool(repo, "tools/vhdisk/vhdisk", "build", d / f"boot-{c['id']}.img", "--size", 2 * BOOT_DISK_BYTES,
+                     f"shim={shim}", f"flash={image}", f"prev0={prev}")
 
 
 def boot_disk(repo, fw, chain, out):
@@ -240,12 +315,9 @@ def boot_disk(repo, fw, chain, out):
 
 
 def chain_loader(cfg, family, repo, fw, out):
-    chains = [c for c in cfg.get("chain", []) if c["family"] == family["id"]]
-    for c in chains:
-        boot_disk(repo, fw, c, out)
-    if chains:
-        p = put(out, "join/tools/vhdisk/vhdisk", (repo / "tools/vhdisk/vhdisk").read_bytes())
-        os.chmod(p, 0o755)
+    for c in cfg.get("chain", []):
+        if c["family"] == family["id"]:
+            boot_disk(repo, fw, c, out)
 
 
 def sgi_asm_files(root):
@@ -321,28 +393,35 @@ def what_works(cfg, repo, family):
     return "\n".join(text) + "\n"
 
 
+def user_pages(cfg):
+    """The docs/release pages every family archive carries: they link to each other, so it needs them all."""
+    return ["install.md", *[f["page"] for f in cfg["family"]], "known-issues.md"]
+
+
 def archive_readme(cfg, repo, family, version, tree):
-    """The README of a family archive: its install guide, then a list of what the archive holds."""
-    guide = (repo / family["guide"]).read_text()
-    lines = ["", f"## In this archive: shoji {version}, {family['machines']}", ""]
+    """The README of a family archive: where to start, then a list of what the archive holds."""
+    lines = [f"# shoji {version}: {family['machines']}", "",
+             f"Start with [the install steps](install.md). [This family's page]({family['page']}) says what works.", "",
+             "## What is in this archive", ""]
     for n in sorted({p.name for p in pathlib.Path(tree).iterdir()} | {"SHA256SUMS"}):
         if n == "README.md":
             continue
         if n not in cfg["contents"]:
             raise Refused([f"{family['id']}: {n} is in the archive and has no line in release.toml [contents]"])
         lines.append(f"- `{n}`: {cfg['contents'][n]}")
-    return guide + "\n".join(lines) + "\n"
+    return "\n".join(lines) + "\n"
 
 
-def family_tree(cfg, repo, family, commit, version, build_dir, fw, sgimkiso, out):
+def family_tree(cfg, repo, family, commit, version, build_dir, fw, sgimkiso, sgi_dir, out):
     out = pathlib.Path(out)
     built_tree(repo, family, build_dir, out)
     firmware_parts(family, fw, out)
     chain_loader(cfg, family, repo, fw, out)
-    family_tools(family, repo, out)
+    rebuilt_proms(cfg, repo, family, fw, sgi_dir, out)
     p = put(out, "bin/sgimkiso", pathlib.Path(sgimkiso).read_bytes())
     os.chmod(p, 0o755)
-    put(out, "known-issues.md", (repo / "docs/release/known-issues.md").read_bytes())
+    for n in user_pages(cfg):
+        put(out, n, (repo / "docs/release" / n).read_bytes())
     put(out, "what-works.md", what_works(cfg, repo, family).encode())
     notices(cfg, repo, out)
     put(out, "SOURCE-COMMIT", (commit + "\n").encode())
@@ -391,10 +470,10 @@ def iris_tree(iris_dir, out):
     put(out, "README.txt", (
         "The iris emulator the Indy needs: upstream iris plus the little-endian Indy, built from the commit named in IRIS-SOURCE\n"
         "(with the repository, the pinned commit and the build settings). Linux, x86-64.\n"
-        "`mkvh` makes the volume-header disks iris's PROM boots from. The Indy install guide says how to start the machine.\n").encode())
+        "`mkvh` makes the volume-header disks iris's PROM boots from. install.md in the ip22 archive says how to start the machine.\n").encode())
 
 
-def stage_assets(cfg, repo, commit, version, build_dir, fw, sgimkiso, iris_dir, stage):
+def stage_assets(cfg, repo, commit, version, build_dir, fw, sgimkiso, sgi_dir, iris_dir, stage):
     """{asset name: staged tree} for every asset of VERSION, built into STAGE from the inputs and the commit."""
     fam, rest = asset_names(cfg, version, iris=bool(iris_dir))
     trees = {}
@@ -402,7 +481,7 @@ def stage_assets(cfg, repo, commit, version, build_dir, fw, sgimkiso, iris_dir, 
         trees[name] = pathlib.Path(stage) / name
         trees[name].mkdir(parents=True)
     for name, f in fam.items():
-        family_tree(cfg, repo, f, commit, version, build_dir, fw, sgimkiso, trees[name])
+        family_tree(cfg, repo, f, commit, version, build_dir, fw, sgimkiso, sgi_dir, trees[name])
     if iris_dir:
         iris_tree(iris_dir, trees[rest[0]])
     source_tree(cfg, repo, commit, trees[rest[-1]])
@@ -431,6 +510,8 @@ def run_build(a):
     cfg, denied = load_config(), load_denied()
     if bool(a.iris_dir) == a.no_iris:
         raise SystemExit("release: name the iris build with --iris-dir DIR, or leave it out on purpose with --no-iris")
+    if not a.sgi_prom_dir:
+        raise SystemExit("release: name the directory with SGI's PROM images with --sgi-prom-dir DIR")
     if git("status", "--porcelain", "--untracked-files=no"):
         raise SystemExit("release: the work tree has uncommitted changes; a release is built from a commit")
     commit = git("rev-parse", a.commit or "HEAD")
@@ -449,7 +530,7 @@ def run_build(a):
         subprocess.run([str(HERE / "build-firmware"), str(work / "fwwork"), str(fw)], check=True)
     stage = work / "assets"
     shutil.rmtree(stage, ignore_errors=True)
-    trees = stage_assets(cfg, REPO, commit, a.version, build_dir, fw, a.sgimkiso, a.iris_dir, stage)
+    trees = stage_assets(cfg, REPO, commit, a.version, build_dir, fw, a.sgimkiso, a.sgi_prom_dir, a.iris_dir, stage)
     source = asset_names(cfg, a.version, iris=bool(a.iris_dir))[1][-1]
     asm = sgi_asm_files(trees[source])
     package(cfg, REPO, trees, source, commit, mtime, out, denied)
@@ -471,7 +552,23 @@ def main(argv):
     b.add_argument("--work")
     b.add_argument("--build-dir")
     b.add_argument("--firmware-dir")
+    b.add_argument("--sgi-prom-dir")
     b.add_argument("--commit")
+    d = sub.add_parser("disk")
+    c = sub.add_parser("check-disk")
+    for x in (d, c):
+        x.add_argument("machine")
+    c.add_argument("chd")
+    for x in (d, c):
+        x.add_argument("--version", required=True)
+        x.add_argument("--out", required=True)
+    d.add_argument("--nt-cd", required=True)
+    d.add_argument("--work", required=True)
+    d.add_argument("--build-dir")
+    c.add_argument("--firmware-dir", required=True)
+    c.add_argument("--qemu")
+    c.add_argument("--iris-dir")
+    c.add_argument("--secs", type=int, default=3600)
     s = sub.add_parser("scan")
     s.add_argument("paths", nargs="+")
     p = sub.add_parser("plan")
@@ -480,6 +577,10 @@ def main(argv):
     try:
         if a.cmd == "build":
             return run_build(a)
+        if a.cmd == "disk":
+            return disks.make_disk(load_config(), a)
+        if a.cmd == "check-disk":
+            return disks.check_disk(load_config(), sys.modules[__name__], a)
         if a.cmd == "plan":
             fam, rest = asset_names(load_config(), a.version)
             print("\n".join([*fam, *rest]))

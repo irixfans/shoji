@@ -7,11 +7,12 @@ internal host name	(?i)\b[a-z0-9][a-z0-9-]*\.(?:local|lan|internal|home\.arpa|co
 forge link	https?://(?!github\.com/|gitlab\.com/)[^/\s)>"'`]+/jamesb/
 forge name	(?i)\bforgejo\b
 repository of the author's account	(?<![\w./-])jamesb/[A-Za-z0-9_.-]+
+account name	\bjamesb\b(?!@)
 email address	(?i)\b[a-z0-9._+-]+@[a-z][a-z0-9-]*(?:\.[a-z][a-z0-9-]*)*\.[a-z]{2,}\b
 
 # absolute paths on a lab host
-host path	(?<![\w.~-])/(?:scratch|storage|nfs|srv|Users)/
-home directory	(?<![\w.~-])/home/[a-z_][\w-]*
+host path	(?:(?<![\w.~-])|(?<=:-))/(?:scratch|storage|nfs|srv|Users)/
+home directory	(?:(?<![\w.~-])|(?<=:-))/home/[a-z_][\w-]*
 runtime directory	(?<![\w.~-])/run/user\b
 agent scratch path	(?<![\w.~-])/tmp/claude
 

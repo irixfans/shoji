@@ -6,7 +6,8 @@
        setupcache record DIR --key K --check NAME --inputs FILE --inspected OUTDIR [--emulator PATH] [--args TEXT] [--wall SECONDS] [--toml FILE]
                                                   Writes DIR/provenance.toml for the disk DIR/disk.raw: the inputs the key hashes, the emulator and its arguments, the Setup
                                                   log's hash, the run's wall time and checkinstall's result. recorded is true only when checkinstall passed.
-       setupcache prune ROOT CHECK DIR             Removes ROOT's other CHECK-KEY directories of DIR's variant (variant_of) and the refused ones kept beside them, printing each.
+       setupcache prune ROOT [DIR]                 Removes every CHECK-KEY directory under ROOT that a newer recorded disk of its check replaces (its variant, variant_of; any
+                                                  directory with no recorded inputs), except DIR, the disk just built, printing each. A check's only recorded disk stays.
        setupcache verify DIR --key K [--derived]  Exits 0 only for a recorded, passing disk whose provenance carries this key and whose inputs hash to it. A missing disk or
                                                   provenance, an unrecorded or failed disk and a key mismatch each print why and exit 1. A disk tools/ntsetup/update derived
                                                   is refused unless --derived: it never serves as a Setup disk, and with --derived it must name every step, the last one passing.
@@ -69,25 +70,64 @@ def in_use(root, d, keep):
         os.close(fd)
 
 
-def superseded(root, check, keep):
-    """ROOT's CHECK-KEY directories that KEEP's disk replaces: its variant under another key, and refused ones with no record of theirs.
-    A disk recorded before the HAL was kept matches any HAL. One whose key lock is held stays for the next prune."""
-    kp = tomllib.loads((pathlib.Path(keep) / "provenance.toml").read_text())
-    out = []
+def lock_key(root, d, keep):
+    """The held non-blocking lock of D's key (close it to release), or None when a setup_disk has it. KEEP's key is the caller's, so it needs none (-1)."""
+    base = re.sub(r"\.replaced-.*", "", d.name)
+    if keep and base == pathlib.Path(keep).name:
+        return -1
+    fd = os.open(pathlib.Path(root) / (".lock-" + base), os.O_RDONLY | os.O_CREAT, 0o644)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return fd
+    except BlockingIOError:
+        os.close(fd)
+        return None
+
+
+def stamp(d):
+    """D's provenance.toml bytes, which a rebuilt disk changes: a prune's removal must still match what it decided on."""
+    try:
+        return (d / "provenance.toml").read_bytes()
+    except OSError:
+        return None
+
+
+def usable(d, key):
+    try:
+        return refusal(d, key) is None
+    except FileNotFoundError:  # another prune removed it
+        return False
+
+
+def superseded(root, keep=None):
+    """ROOT's CHECK-KEY directories that a newer recorded disk of the same check replaces: its variant under another key, and a disk with no recorded inputs of any variant.
+    A disk recorded before the HAL was kept matches any HAL. Only a disk refusal() accepts replaces another. One whose key lock is held stays for the next prune, and so does KEEP.
+    Returns {directory: stamp(directory) as read}."""
+    ents = []
     for d in sorted(pathlib.Path(root).iterdir()):
-        m = re.fullmatch(re.escape(check) + r"-[0-9a-f]{16}(\.replaced-\d+-\d+)?", d.name)
-        if not m or d.resolve() == pathlib.Path(keep).resolve() or not d.is_dir() or in_use(root, d, keep):
+        m = re.fullmatch(r"(.+)-([0-9a-f]{16})(\.replaced-\d+-\d+)?", d.name)
+        if m and d.is_dir():
+            raw = stamp(d)
+            try:
+                p = tomllib.loads((raw or b"").decode())
+            except (UnicodeDecodeError, tomllib.TOMLDecodeError):
+                p = {}
+            try:
+                # a disk with no record of its own date is dated by its directory
+                when = p.get("created") or time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(d.stat().st_mtime))
+            except FileNotFoundError:  # another prune removed it
+                continue
+            ents.append((d, m.group(1), p, when, bool(m.group(3)), m.group(2), raw))
+    out = {}
+    for d, check, p, when, *_, raw in ents:
+        if keep and d.resolve() == pathlib.Path(keep).resolve() or in_use(root, d, keep or ""):
             continue
-        try:
-            p = tomllib.loads((d / "provenance.toml").read_text())
-        except (OSError, tomllib.TOMLDecodeError):
-            p = {}
-        if "inputs" not in p:
-            if m.group(1):
-                out.append(d)
-            continue
-        if variant_of(p["inputs"], p.get("hal", kp.get("hal", ""))) == variant_of(kp["inputs"], kp.get("hal", "")):
-            out.append(d)
+        for k, kcheck, kp, kwhen, replaced, kkey, _ in ents:
+            if kcheck != check or replaced or kwhen <= when or not usable(k, kkey):
+                continue
+            if "inputs" not in p or variant_of(p["inputs"], p.get("hal", kp.get("hal", ""))) == variant_of(kp["inputs"], kp.get("hal", "")):
+                out[d] = raw
+                break
     return out
 
 
@@ -323,8 +363,7 @@ def main(argv):
     r.add_argument("--hal", default="", help="the HAL the run chose, which variant_of counts")
     pr = sub.add_parser("prune")
     pr.add_argument("root")
-    pr.add_argument("check")
-    pr.add_argument("dir")
+    pr.add_argument("dir", nargs="?")
     v = sub.add_parser("verify")
     v.add_argument("dir")
     v.add_argument("--key", required=True)
@@ -340,9 +379,20 @@ def main(argv):
         print(f"setupcache: {a.dir}: " + ("recorded" if ok else "NOT recorded (checkinstall did not pass)"))
         return 0 if ok else 1
     if a.cmd == "prune":
-        for d in superseded(a.root, a.check, a.dir):
-            print(f"setupcache: removing superseded {d}")
-            shutil.rmtree(d)
+        for d, seen in superseded(a.root, a.dir).items():
+            fd = lock_key(a.root, d, a.dir)
+            if fd is None:
+                continue
+            try:
+                if stamp(d) != seen or not d.exists():  # gone or rebuilt since it was decided on
+                    continue
+                print(f"setupcache: removing superseded {d}")
+                shutil.rmtree(d)
+            except FileNotFoundError:  # another prune got there first
+                pass
+            finally:
+                if fd >= 0:
+                    os.close(fd)
         return 0
     why = refusal(a.dir, a.key, a.derived)
     if why:

@@ -1,0 +1,17 @@
+name = "o2-chd"
+about = """The ready-made O2 disk: a copy of the release CHD booted on QEMU with the command its install guide gives, to the Logon Information dialog and, with the blank Administrator password, the desktop. The crops are o2-iso-setup's."""
+run = "tools/release/release check-disk o2 DIR/shoji-VERSION-nt4-o2.chd --version VERSION --firmware-dir FW --out OUT"
+
+[begin_logon]
+crop = [575, 303, 225, 112]
+sha256 = "01c86b8cf3e3c41ff3612f57f5ce94de13a7dd500a247f2d297c819948d32fe0"
+
+[[screen]]
+shot = "logon-dialog"
+crop = [448, 270, 384, 100]
+sha256 = "a8a992a8463d0b01e2ee49e413ce8eb0c7d9e8d398adb5f2917f3b50e9ddabe0"
+
+[[screen]]
+shot = "desktop"
+crop = [0, 997, 58, 27]
+sha256 = "9dd29190eb2986ca434ebd28df85dc8e0c327ed38a2745f28c71b8a2c5619624"

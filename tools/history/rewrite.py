@@ -3,18 +3,21 @@
 # requires-python = ">=3.11"
 # dependencies = ["git-filter-repo==2.47.0"]
 # ///
-"""Build the history to publish from main, in a new bare clone. The source is only read.
+"""Build the history to publish from main, in a new bare clone. The source only gains a tag.
 
-usage: uv run rewrite.py SOURCE OUT [--min-run N] [--max-run N]
+usage: uv run rewrite.py SOURCE OUT [--max-run N]
 
 First git filter-repo removes the files that must not be published and redacts what
 tools/leakcheck matches, in file contents and paths; a kind allow.txt exempts under a path is left
 as written there. The new tip must be the source's tip without the private CI and the launcher
 patches, or the run fails. Then each run of consecutive commits
-becomes one commit per group of areas that do not reference each other.
+becomes one commit per group of areas that do not reference each other. A commit listed in
+milestones.txt stays one commit of its own, with its message.
 
-OUT receives filtered.git, public.git (the result) and report.txt. Exit status 1 means a
-check failed: see the report. The private name list is found as leakcheck finds it.
+The source's tip is kept as the tag archive/pre-rewrite there. OUT receives filtered.git,
+public.git (the result), map.txt (each source commit and what now holds it) and report.txt. Exit status 1 means a
+check failed: see the report. The private name list is found as leakcheck finds it, and there
+must be one; set both SHOJI_LEAK_TERMS and SHOJI_LEAK_DENYLIST to use two.
 """
 import argparse
 import collections
@@ -36,13 +39,19 @@ DROP = (
     "^" + re.escape(CI),
     r"^tools/scengen/data/ip32fw-4\.18/",                    # SGI's recorded outcomes, 50 MB of JSON
     r"^tools/scengen/(functions|routines)-ip32fw-4\.18",
+    r"^ip32/prom/data/version\.bin$",                       # SGI's O2 version segment, generated now
 )
+# Records whose earlier versions are not published: only the last commit has them.
+LATE = re.compile(r"^docs/(notebooks|plans|status)/")
 # Redacting these would break the checker, or the rewrite's own test.
 VERBATIM = ("tools/leakcheck/", "tools/history/")
 # Rebuilt PROM sources. Their assembly has held SGI's instructions and comments do not say reliably which,
 # so only the version that is published may carry any.
 PROM_SOURCE = re.compile(r"(^|/)(prom|baseio)/.*\.rs$")
 DOCS = "docs"
+# source commits that stay single commits: "sha reason" per line
+MILESTONES = os.path.join(HERE, "milestones.txt")
+ARCHIVE = "refs/tags/archive/pre-rewrite"
 BUILD = "build"
 OWN_AREAS = ("chainload", "devarc", "docs", "drivers", "ip22", "ip27", "ip30", "ip32", "ip35", "recomp", "visws")
 
@@ -61,6 +70,11 @@ def launcher(m):
         s = x.group(0)
         return "LAUNCHER" if s.isupper() else "Launcher" if s[0].isupper() else "launcher"
     return re.sub("(?i)origami", case, m)
+
+
+def bench(m):
+    # keep the separator and the case, so an identifier stays one word
+    return re.sub("(?i)proof", lambda p: "TEST" if p[0].isupper() else "Test" if p[0].istitle() else "test", m)
 
 
 def queue(m):
@@ -85,6 +99,7 @@ REPLACE = {
     "forge name": lambda m: "forge",
     "repository of the author's account": lambda m: m.split("/", 1)[1],
     "email address": lambda m: "(address removed)",
+    "account name": lambda m: "user",
     "host path": lambda m: "/path/to/",
     "home directory": lambda m: "/path/to/home",
     "runtime directory": lambda m: "/path/to/run",
@@ -93,7 +108,7 @@ REPLACE = {
     "private run tool variable": launcher,
     "private run tool by name": launcher,
     "private run tool name": launcher,
-    "proof " "bench": lambda m: "test bench",
+    "proof " "bench": bench,
     "secret store reference or gateway": lambda m: "secret-store",
     "batch queue": queue,
     "forge branch prefix": lambda m: m[3:],
@@ -169,12 +184,42 @@ class Blobs:
         weakref.finalize(self, lambda p: p.communicate(), self.p)
 
     def get(self, sha):
+        return self.typed(sha)[1]
+
+    def typed(self, sha):
+        """(type, content) of an object."""
         self.p.stdin.write(sha.encode() + b"\n")
         self.p.stdin.flush()
-        size = int(self.p.stdout.readline().split()[2])
+        _, kind, size = self.p.stdout.readline().split()
+        size = int(size)
         data = self.p.stdout.read(size)
         self.p.stdout.read(1)
-        return data
+        return kind.decode(), data
+
+
+def milestones(path, source, ref):
+    """The shas in the list, all of which must be in the source's history."""
+    out = []
+    with open(path, encoding="utf-8") as f:
+        for line in f:
+            if line.strip() and not line.startswith("#"):
+                m = re.match(r"([0-9a-f]{40}) +\S", line)
+                if not m:
+                    sys.exit("%s: not a full sha and a reason: %s" % (path, line.strip()))
+                out.append(m.group(1))
+    missing = set(out) - set(git(source, "rev-list", ref).decode().split())
+    if missing:
+        sys.exit("milestones not in the source's %s: %s" % (ref, " ".join(sorted(missing))))
+    return out
+
+
+def archive(source, ref):
+    """Keep the tip the history is rewritten from."""
+    tip = git(source, "rev-parse", ref + "^{commit}").decode().strip()
+    have = git(source, "for-each-ref", "--format=%(objectname)", ARCHIVE).decode().strip()
+    if have and have != tip:
+        sys.exit("%s already keeps %s" % (ARCHIVE, have))
+    git(source, "update-ref", ARCHIVE, tip)
 
 
 # ---- step 1: filter-repo
@@ -247,11 +292,11 @@ def log(repo, ref):
     return out
 
 
-def runs(commits, lo, hi):
-    """Consecutive commits; a run ends when it is full, or has lo commits and a later day starts."""
+def runs(commits, hi, keep=()):
+    """Consecutive commits; a run ends when it is full or a later day starts. A kept commit is alone."""
     run, newest = [], ""
     for c in commits:
-        if run and (len(run) >= hi or (len(run) >= lo and c.day > newest)):
+        if run and (len(run) >= hi or c.day > newest or c.sha in keep or run[-1].sha in keep):
             yield run
             run = []
         run.append(c)
@@ -339,44 +384,71 @@ def message(paths, commits, last):
     return "%s: work of %s\n\n%s" % (head, span, body)
 
 
-def grouped(source_repo, ref, dest, lo, hi):
-    """Write the grouped history to dest. Returns the number of new commits."""
+def grouped(source_repo, ref, dest, hi, keep):
+    """Write the grouped history to dest. Returns the number of new commits, and which of them
+    hold each old one."""
     subprocess.run(["git", "clone", "-q", "--bare", "--no-local", source_repo, dest], check=True)
     commits = log(source_repo, ref)
     index = os.path.join(os.path.abspath(dest), "group.index")
     env = {"GIT_INDEX_FILE": index}
     refs = Refs(dest)
-    head, old, count = None, {}, 0
-    for run in runs(commits, lo, hi):
-        new = tree(dest, run[-1].sha)
+    head, old, chain = None, {}, []
+    held = collections.defaultdict(list)
+
+    def commit(info, last, text):
+        nonlocal head
+        # removals first, so a file can turn into a directory
+        lines = sorted(info, key=lambda x: not x.startswith("0 "))
+        git(dest, "update-index", "--index-info", env=env,
+            data="".join(lines).encode("utf-8", "surrogateescape"))
+        written = git(dest, "write-tree", env=env).decode().strip()
+        who = {"GIT_AUTHOR_NAME": last.an, "GIT_AUTHOR_EMAIL": last.ae, "GIT_AUTHOR_DATE": last.ad,
+               "GIT_COMMITTER_NAME": last.cn, "GIT_COMMITTER_EMAIL": last.ce, "GIT_COMMITTER_DATE": last.ad}
+        head = git(dest, "commit-tree", written, *(["-p", head] if head else []), env=who,
+                   data=text.encode("utf-8", "surrogateescape")).decode().strip()
+        chain.append(head)
+
+    def lines_of(new, paths):
+        return ["%s %s\t%s\n" % (*new[p], p) if p in new else "0 %s\t%s\n" % ("0" * 40, p) for p in paths]
+
+    for run in runs(commits, hi, keep):
+        new = {p: v for p, v in tree(dest, run[-1].sha).items() if not LATE.match(p)}
         changed = [p for p in sorted(set(old) | set(new)) if old.get(p) != new.get(p)]
         parts = []
-        for paths in components(old, new, changed, refs):
+        if run[0].sha in keep:
+            text = git(dest, "cat-file", "commit", run[0].sha).split(b"\n\n", 1)[1]
+            commit(lines_of(new, changed), run[0], text.decode("utf-8", "surrogateescape"))
+            held[run[0].sha].append(head)
+        for paths in [] if run[0].sha in keep else components(old, new, changed, refs):
             mine = [c for c in run if c.paths.intersection(paths)]
-            parts.append((mine[-1] if mine else run[-1], mine, paths))
+            # dated by its latest day, not its last commit, which can be an older day's
+            parts.append((max(reversed(mine or run), key=lambda c: c.day), mine, paths))
         parts.sort(key=lambda t: run.index(t[0]))
         for last, mine, paths in parts:
-            info = "".join("%s %s\t%s\n" % (*new[p], p) if p in new else "0 %s\t%s\n" % ("0" * 40, p)
-                           for p in paths)
-            # removals first, so a file can turn into a directory
-            lines = sorted(info.splitlines(True), key=lambda x: not x.startswith("0 "))
-            git(dest, "update-index", "--index-info", env=env,
-                data="".join(lines).encode("utf-8", "surrogateescape"))
-            written = git(dest, "write-tree", env=env).decode().strip()
-            who = {"GIT_AUTHOR_NAME": last.an, "GIT_AUTHOR_EMAIL": last.ae, "GIT_AUTHOR_DATE": last.ad,
-                   "GIT_COMMITTER_NAME": last.cn, "GIT_COMMITTER_EMAIL": last.ce, "GIT_COMMITTER_DATE": last.ad}
-            head = git(dest, "commit-tree", written, *(["-p", head] if head else []), env=who,
-                       data=message(paths, mine, last).encode("utf-8", "surrogateescape")).decode().strip()
-            count += 1
-        if git(dest, "rev-parse", head + "^{tree}") != git(dest, "rev-parse", run[-1].sha + "^{tree}"):
+            commit(lines_of(new, paths), last, message(paths, mine, last))
+            for c in mine:
+                held[c.sha].append(head)
+        if new != (tree(dest, head) if head else {}):
             sys.exit("the grouped tree differs from %s" % run[-1].sha)
         old = new
+    tip = commits[-1]
+    late = ["%s %s\t%s\n" % (*v, p) for p, v in tree(dest, tip.sha).items() if LATE.match(p)]
+    if late:
+        commit(late, tip, "docs: notebooks, plans and status as of %s\n" % tip.day)
+        for c in commits:
+            if any(LATE.match(p) for p in c.paths):
+                held[c.sha].append(head)
+    if git(dest, "rev-parse", head + "^{tree}") != git(dest, "rev-parse", tip.sha + "^{tree}"):
+        sys.exit("the grouped tree differs from %s" % tip.sha)
+    linked = [ln.split() for ln in git(dest, "rev-list", "--reverse", "--parents", head).decode().splitlines()]
+    if linked != [chain[:1]] + [[c, parent] for parent, c in zip(chain, chain[1:])]:
+        sys.exit("the new commits do not form one chain")
     git(dest, "update-ref", "refs/heads/" + ref, head)
     os.remove(index)
     git(dest, "remote", "remove", "origin")
     git(dest, "reflog", "expire", "--expire=now", "--all")
     git(dest, "gc", "-q", "--prune=now")
-    return count
+    return len(chain), held
 
 
 # ---- checks
@@ -391,7 +463,35 @@ def missing_refs(repo, rev, refs):
     return {(p, t) for p, (_, sha) in files.items() for t in refs.of(p, sha) if t not in files and t not in dirs}
 
 
-def check(source, ref, public, removed, patches, replaced):
+def leaks(repo, ref, lk, redactor, idents):
+    """What the lists still match in any message, path or blob of the history, binary files too."""
+    rules, allow = redactor.rules, redactor.allow
+    private = [r for r in rules if r[0] == "private name"]
+    hits = ["%s %s: %s: %s" % (sha[:12], where, label, m) for sha, ident, body in lk.messages(repo, [ref])
+            for where, label, m in lk.scan_commit(rules, allow, idents, ident, body)]
+    for p in set(git(repo, "log", "--no-renames", "--name-only", "-z", "--format=", ref).split(b"\0")):
+        path = p.decode("utf-8", "replace").strip("\n")
+        hits += ["%s path: %s: %s" % (path, label, m) for _, label, m in lk.scan_text(rules, allow, path)
+                 if not redactor.exempt(path, label)]
+    blobs = Blobs(repo)
+    for rec in git(repo, "rev-list", "--objects", ref).decode("utf-8", "replace").split("\n"):
+        sha, _, path = rec.partition(" ")
+        if not path:
+            continue
+        kind, data = blobs.typed(sha)
+        if kind != "blob":
+            continue
+        # binary files and the checker's own are not rewritten: held to the private names only
+        verbatim = path.startswith(VERBATIM)
+        use = private if verbatim or b"\0" in data[:8192] else rules
+        hits += ["%s:%d %s: %s: %s" % (path, n, sha[:10], label, m)
+                 for n, label, m in lk.scan_text(use, allow + idents if verbatim else allow,
+                                                 data.decode("utf-8", "replace"))
+                 if not redactor.exempt(path, label)]
+    return sorted(set(hits))
+
+
+def check(source, ref, public, removed, patches, replaced, left):
     """Compare the two tips, and look at every blob and tree of the result."""
     report, ok = [], True
     # fetch the source somewhere else, so the result never holds an unpublished object
@@ -403,7 +503,9 @@ def check(source, ref, public, removed, patches, replaced):
     gone = sorted(set(old) - set(new))
     wrong = [p for p in gone if not (p in patches or p.startswith(CI))]
     wrong += sorted(p for p in set(new) if old.get(p) != new[p])
-    ok = not wrong
+    ok = not wrong and not left
+    report.append("leak check hits in the whole history: %d" % len(left))
+    report += ["  LEAK " + h for h in left]
     report.append("tip: %d files, %d removed, %d unexpected differences" % (len(new), len(gone), len(wrong)))
     report += ["  removed " + p for p in gone] + ["  UNEXPECTED " + p for p in wrong]
     report.append("paths removed from history: %d" % len(removed))
@@ -444,23 +546,37 @@ def main(argv=None):
     ap.add_argument("source")
     ap.add_argument("out")
     ap.add_argument("--ref", default="main")
-    ap.add_argument("--min-run", type=int, default=40)
     ap.add_argument("--max-run", type=int, default=100)
     a = ap.parse_args(argv)
 
     lk = load_leakcheck()
     source = os.path.abspath(a.source)
-    rules = lk.load_terms() + lk.load_private(HERE)
-    redactor = Redactor(rules, *lk.load_allow())
+    private = lk.load_private(HERE)
+    if not private:
+        sys.exit("no private name list: set SHOJI_LEAK_TERMS or SHOJI_LEAK_DENYLIST")
+    strings, exemptions, idents = lk.load_allow()
+    redactor = Redactor(lk.load_terms() + private, strings, exemptions)
+    listed = milestones(MILESTONES, source, a.ref)
+    archive(source, a.ref)
     os.makedirs(a.out)
     flt, public = os.path.join(a.out, "filtered.git"), os.path.join(a.out, "public.git")
     removed, patches, replaced = filtered(source, a.ref, flt, redactor)
-    count = grouped(flt, a.ref, public, a.min_run, a.max_run)
+    with open(os.path.join(flt, "filter-repo", "commit-map")) as f:
+        moved = dict(line.split() for line in f if not line.startswith("old"))
+    gone = [s for s in listed if moved[s] == "0" * 40]
+    if gone:
+        sys.exit("nothing is left of these milestones after filtering: %s" % " ".join(gone))
+    count, held = grouped(flt, a.ref, public, a.max_run, {moved[s] for s in listed})
+    with open(os.path.join(a.out, "map.txt"), "w") as f:
+        for old in git(source, "rev-list", "--reverse", a.ref).decode().split():
+            f.write("%s %s\n" % (old, " ".join(held.get(moved.get(old), ["-"]))))
     counts = dict(redactor.counts)
-    tip_sha, before, report, ok = check(source, a.ref, public, removed, patches, replaced)
+    left = leaks(public, a.ref, lk, redactor, idents)
+    tip_sha, before, report, ok = check(source, a.ref, public, removed, patches, replaced, left)
     report = ["source %s" % tip_sha,
               "commits: %d before, %d after filtering, %d after grouping"
               % (before, int(git(flt, "rev-list", "--count", a.ref)), count),
+              "milestones kept: %d" % len(listed),
               "replacements: %s" % counts] + report
     with open(os.path.join(a.out, "report.txt"), "w", encoding="utf-8", errors="surrogateescape") as f:
         f.write("\n".join(report) + "\n")

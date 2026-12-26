@@ -19,6 +19,7 @@ PLANTED = {
     "host path": "export X=/scratch/work/x\n",
     "home directory": "cd /home/someone/src\n",
     "runtime directory": "dir=/run/user/1000/x\n",
+    "account name": "-rw-r--r-- 1 jamesb staff x.log\n",
     "agent scratch path": "dir=/tmp/claude-1000/x\n",
     "private run tool": "$ORIGAMI/tools/origami worktree new x\n",
     "private run tool variable": "it reads ORIGAMI_PROM_HYBRID, then boots\n",
@@ -92,6 +93,12 @@ class TreeTest(Repo):
                 r = self.check()
                 self.assertEqual(r.returncode, 1, r.stdout)
                 self.assertIn("note.txt:2: %s:" % label, r.stdout)
+
+    def test_a_path_that_is_a_shell_default_is_caught(self):
+        for label, path in (("host path", "/storage/x/bench"), ("home directory", "/home/someone/src")):
+            with self.subTest(label):
+                self.put("note.txt", "bench=${BENCH:-%s}\n" % path)
+                self.assertIn("note.txt:1: %s:" % label, self.check().stdout)
 
     def test_documentation_ranges_and_public_urls_are_not_leaks(self):
         self.put("a.md", "192.0.2.1 198.51.100.2 203.0.113.3 https://github.com/techomancer/iris https://www.example.org/\n")
@@ -196,6 +203,22 @@ class AllowTest(unittest.TestCase):
         r = self.check()
         self.assertEqual(r.returncode, 2)
         self.assertIn("needs a reason", r.stderr)
+
+    def test_an_allowed_identity_is_still_a_leak_anywhere_else(self):
+        self.allow("identity:T <owner@lab.example>\tthe owner\n")
+        with open(os.path.join(self.d, ".leak-terms"), "w") as f:
+            f.write("lab\\.example\n")
+        self.put("a.md", "fine\n")
+        git(self.d, "-c", "user.email=owner@lab.example", "commit", "-q", "-m", "add")
+        r = self.check()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.put("a.md", "T <owner@lab.example>\n")
+        git(self.d, "-c", "user.email=owner@lab.example", "commit", "-q", "-m", "from T <owner@lab.example>")
+        r = self.check()
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("a.md:1: private name", r.stdout)
+        self.assertIn("message:1: private name", r.stdout)
+        self.assertNotIn("identity:", r.stdout)
 
     def test_an_exemption_can_be_limited_to_one_kind(self):
         self.allow("@notes/#planning vocabulary\tthe notes use the plan's words\n")

@@ -1,0 +1,27 @@
+# Commits the published history keeps one by one, with their own messages: "sha reason".
+b0a66c56ed2022b86349766f57a7932425b0d849 the first commit: README and licence
+1d5035c822ed804a127656fed4634734b932c60f first commits: NT MIPS PE images from clang and LINK32
+7c934fb294b2b2bd57e2a12bac680cc8c544ddda first commits: Rust nightly in the build image
+d443109f8a248cc4fcbe6bfa056e6fe2f6996acd first commits: elf2coff converts data sections and HI16/LO16
+632c740ed1073ae744da386c6456f67407424708 first commits: a Rust DriverEntry for NT 4.0 MIPS
+ca844ad7ce3dbc44dc5fcd9ee8fc77c2b5f6b360 first rebuilt O2 PROM code: the first-stage loader
+806f1ddf33ec4db8e21af06d5194bc9ddcd97b15 NT's first desktop, on the Indy
+b246c124098b090ea9604797bf0f495dd95faf70 first NT desktop on the Origin 2000
+68d8910bbb044412cfc1344167321d5905bb6078 first rebuilt IP27 (Origin 200/2000) PROM routines
+498a1f896ac893da0618aca3273c08ef5d5b0be9 first NT desktop on the Origin 200, with the RAD4 miniport
+2c3d9863adf18e86f246794c2a244c8c6ec8ca07 first NT desktop on the O2
+3e3ae5cea95c400559df2b01a4953e57735088b3 NT first running on the Origin 300
+0648d6644e0fd7a5fcd000d2b9f82fa3b877a38f NT first booting on the Octane
+85e3e002fe135ad857736fe7de42e8d1d4d01139 first network: NT pings through ioc3net.sys
+0e00abc003f24f5b3386e63656d82ad249523f4f first NT Setup, on the Origin 200
+4d7d46205ecf47688c3c8676fe4e4d2f12d8d267 first rebuilt Indy PROM functions
+717d5090962185e66f33bd39e4ccd80a8eeb95db first rebuilt IP35 PROM functions
+35837c8967c40841adb49358950c55a751c05112 first rebuilt Octane PROM functions
+2781c93f60f7467a17dcf59c2f458621e6172578 first desktop on the Fuel
+9019efe10a9e161caeb3aee13462e72932dc7e62 first audio: NT 4.0 sound on the O2
+e2b471f709a51600e3e191e21543f9b3493b2aad XP's desktop on the Visual Workstation through the loader
+2d66613c1f33bd78ec2fbfb1ab065082d30eb8f6 the NT install CD builder, later sgimkiso
+c99b0018c39b6193e294d223e00114b6b116f04e Setup from a blank O2 disk through to the desktop
+57def96ed6a026fab5261c3b71835b018b5a92f6 the first release tooling
+7a1e86114a7a20bc026c20e893cd8d8e40d6f847 the history rewrite tool
+1ccd2b86f12bfe1055170d8b57f99cd7de562967 the shoji.irix.fans website

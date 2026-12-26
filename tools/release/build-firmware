@@ -34,7 +34,7 @@ layer ip35 fuel ",fuel"
 layer ip35 origin350-tezro-onyx350 ",pic"
 
 pack="$repo/tools/pack/ip22dual.py"
-step indy-layer ctr env SHOJI_NATIVE=1 sh /src/devarc/build.sh ip22chain /o/indy-layer
+step indy-layer ctr env SHOJI_NATIVE=1 FEATURES=",newport" sh /src/devarc/build.sh ip22chain /o/indy-layer
 cp "$work/indy-layer/layer-ip22.bin" "$out/indy/layer-ip22.bin"
 step indy-prom ctr env SHOJI_NATIVE=1 $(python3 "$pack" le-env) FEATURES=dual-image sh /src/ip22/prom/build.sh --order le /o/indy-prom
 cp "$work/indy-prom/ip24prom-le.elf" "$out/indy/ip24prom-le.elf"
@@ -53,7 +53,7 @@ dev ip35 "" ip35
 dev ip35 ",fuel" ip35-fuel
 dev ip35 ",pic" ip35-pic
 dev o2 "" o2
-step devarc-indy ctr env SHOJI_NATIVE=1 sh /src/devarc/build.sh ip22rom /o/devarc-indy
+step devarc-indy ctr env SHOJI_NATIVE=1 FEATURES=",newport" sh /src/devarc/build.sh ip22rom /o/devarc-indy
 cp "$work/devarc-indy/flash-ip22rom.bin" "$out/devarc/flash-indy.bin"
 
 step prom-ip27 ctr env SHOJI_NATIVE=1 sh /src/ip27/prom/build.sh --order le --features nt-handover /o/prom-ip27

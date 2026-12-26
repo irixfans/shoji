@@ -1,0 +1,17 @@
+name = "origin350-chd"
+about = """The ready-made Origin 350 disk: a copy of the release CHD booted on QEMU with the command its install guide gives, to the Logon Information dialog and, with the blank Administrator password, the desktop. The crops are origin350-prom-desktop's."""
+run = "tools/release/release check-disk origin350 DIR/shoji-VERSION-nt4-origin350.chd --version VERSION --firmware-dir FW --out OUT"
+
+[begin_logon]
+crop = [156, 120, 326, 110]
+sha256 = "589e0d7deb1e8fb658aa70a5e1e81855914f7241427411e33eefc7e9b9f46523"
+
+[[screen]]
+shot = "logon-dialog"
+crop = [128, 88, 384, 100]
+sha256 = "6335e6b32be23a3a4383a684867002d965cc3516e84744b2a92f2a778c016a58"
+
+[[screen]]
+shot = "desktop"
+crop = [0, 452, 58, 28]
+sha256 = "1c52c4c0c3e44327f5daafacf1457892ed2164d3d9040bec8109c771360df930"

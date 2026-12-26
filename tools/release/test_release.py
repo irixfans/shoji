@@ -11,6 +11,7 @@ import tarfile
 import tempfile
 import tomllib
 import unittest
+from unittest import mock
 
 HERE = pathlib.Path(__file__).resolve().parent
 REPO = HERE.parent.parent
@@ -117,8 +118,8 @@ class Refusal(unittest.TestCase):
             for d in manifest.get("driver", []):
                 names |= {f"{d['name']}.sys", f"{d['name']}.dll"}
             names |= {part["to"].rsplit("/", 1)[-1] for part in f.get("part", [])}
-            names |= {t.rsplit("/", 1)[-1] for t in f["tools"]["repo"]}
-        names |= {"shim.elf", "vhdisk", "sgimkiso", "iris", "mkvh", "IRIS-SOURCE", "README.md", "known-issues.md", "what-works.md"}
+            names |= {b["to"].rsplit("/", 1)[-1] for b in f.get("blank", [])}
+        names |= {"shim.elf", "indy.bin", "nvram.bin", "origin200.bin", "boot-fuel.img", "sgimkiso", "iris", "mkvh", "IRIS-SOURCE", "README.md", "what-works.md", *release.user_pages(cfg)}
         for n in sorted(names):
             if n.startswith(("build:", "drv:")):
                 continue
@@ -143,6 +144,24 @@ def fake_firmware(root, cfg):
     return root
 
 
+def fake_sgi(root, cfg):
+    """Stand-ins for SGI's PROM images, and CFG pinned to them."""
+    for key, want in cfg["sgi-prom"].items():
+        data = b"stand-in " + key.encode() * 1000
+        put(root, want["file"], data)
+        want["sha256"] = hashlib.sha256(data).hexdigest()
+    return root
+
+
+def fake_tool(repo, script, *args):
+    """What the pack tools would write, without the PROM sources they need."""
+    if args[0] == "check":
+        return
+    outputs = {"ip22dual.py": [-1], "bootcheck": [1], "freelink.py": [4, 5], "ip27le.py": [3], "ip35le.py": [4], "vhdisk": [1]}
+    for i in outputs[script.rsplit("/", 1)[-1]]:
+        pathlib.Path(args[i]).write_bytes(b"\0 settings" if script.endswith("bootcheck") else b"\0 joined")
+
+
 def fake_iris(root):
     for n in ("iris", "mkvh"):
         os.chmod(put(root, n, b"\x7fELF this build has no built-in PROM " + n.encode()), 0o755)
@@ -161,8 +180,10 @@ class Packaging(unittest.TestCase):
         cls.fw = fake_firmware(t / "fw", cls.cfg)
         cls.iris = fake_iris(t / "iris")
         cls.mkiso = put(t, "sgimkiso", b"\x7fELF fake sgimkiso")
+        cls.sgi = fake_sgi(t / "sgi", cls.cfg)
         cls.commit = release.git("rev-parse", "HEAD")
-        cls.trees = release.stage_assets(cls.cfg, REPO, cls.commit, "t1", cls.build, cls.fw, cls.mkiso, cls.iris, t / "stage")
+        with mock.patch.object(release, "tool", fake_tool):
+            cls.trees = release.stage_assets(cls.cfg, REPO, cls.commit, "t1", cls.build, cls.fw, cls.mkiso, cls.sgi, cls.iris, t / "stage")
         cls.source = release.asset_names(cls.cfg, "t1")[1][-1]
         cls.t = t
 
@@ -211,9 +232,11 @@ class Packaging(unittest.TestCase):
         with self.assertRaises(release.Refused):
             release.archive_readme(self.cfg, REPO, self.cfg["family"][0], "t1", d)
 
-    def test_the_readme_opens_with_the_guide_and_what_works_lists_only_its_family(self):
+    def test_the_readme_points_at_the_guide_and_what_works_lists_only_its_family(self):
         d = self.family("ip32")
-        self.assertTrue((d / "README.md").read_text().startswith("# O2"))
+        readme = (d / "README.md").read_text()
+        self.assertIn("](install.md)", readme)
+        self.assertIn("](o2.md)", readme)
         mine = {c["check"] for c in release.claims_for(REPO, "ip32")}
         theirs = {c["check"] for c in release.claims_for(REPO) if c["family"] != "ip32"}
         text = (d / "what-works.md").read_text()
@@ -242,16 +265,45 @@ class Packaging(unittest.TestCase):
     def test_chain_boot_disks_hold_what_the_check_boots(self):
         for c in self.cfg["chain"]:
             d = self.family(c["family"])
-            dump = subprocess.run([sys.executable, "-I", str(d / "join/tools/vhdisk/vhdisk"), "dump", str(d / f"firmware/chain-loader/boot-{c['id']}.img")],
+            dump = subprocess.run([sys.executable, "-I", str(REPO / "tools/vhdisk/vhdisk"), "dump", str(d / f"firmware/chain-loader/boot-{c['id']}.img")],
                                   capture_output=True, text=True, check=True).stdout
             for n in c["files"]:
                 self.assertIn(n, dump, (c["id"], n))
 
-    def test_the_join_tools_run_from_where_the_archive_unpacks(self):
-        d = self.family("ip22")
-        r = subprocess.run([sys.executable, "-I", str(d / "join/tools/pack/ip22dual.py"), "unpack-at"], capture_output=True, text=True, cwd=d)
-        self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertTrue(r.stdout.strip())
+    def test_every_rebuilt_prom_is_a_ready_file_and_nothing_is_left_to_join(self):
+        want = {"ip22": {"indy.bin", "nvram.bin", "nvram.bin.cpu-eerom"}, "ip27": {"origin200.bin"}, "ip32": {"prom.bin"},
+                "ip35": {"boot-origin300.img", "boot-fuel.img", "boot-origin350-tezro-onyx350.img", "nvram0.raw"}}
+        for fid, names in want.items():
+            d = self.family(fid)
+            with self.subTest(family=fid):
+                self.assertEqual({p.name for p in (d / "firmware/rebuilt-prom").iterdir()}, names)
+                self.assertFalse((d / "join").exists())
+
+    def test_ip35_firmware_is_padded_and_has_blank_clock_storage(self):
+        d = self.family("ip35") / "firmware/devarc"
+        for n in ("origin300", "fuel", "origin350-tezro-onyx350"):
+            self.assertEqual((d / f"flash-{n}.bin").stat().st_size, 1476264, n)
+        # the last 8 bytes are the calendar: all zero makes QEMU seed it from the host, 0xff is an invalid date in NT
+        self.assertEqual((d / "nvram0.raw").read_bytes(), b"\xff" * 32760 + bytes(8))
+        self.assertEqual((d / "nvram0-clock.raw").read_bytes(), b"\xff" * 16)
+
+    def test_an_sgi_prom_that_is_missing_or_not_the_pinned_one_is_refused(self):
+        d = self.t / "wrong-sgi"
+        d.mkdir()
+        with self.assertRaises(SystemExit) as cm:
+            release.sgi_prom(self.cfg, "ip27", d)
+        self.assertIn("missing", str(cm.exception))
+        put(d, self.cfg["sgi-prom"]["ip27"]["file"], b"another image")
+        with self.assertRaises(SystemExit) as cm:
+            release.sgi_prom(self.cfg, "ip27", d)
+        self.assertIn("pins", str(cm.exception))
+
+    def test_no_guide_asks_the_reader_to_join_or_patch_a_file(self):
+        for name in release.user_pages(self.cfg):
+            text = (REPO / "docs/release" / name).read_text()
+            with self.subTest(page=name):
+                for bad in ("join/", "python3", "truncate ", "tail -c", "head -c"):
+                    self.assertNotIn(bad, text)
 
     def test_iris_archive_has_the_binary_and_its_source_record(self):
         d = self.trees["shoji-t1-iris-linux-x86_64.tar.gz"]
@@ -318,7 +370,7 @@ class Claims(unittest.TestCase):
     def test_every_claim_names_a_check_that_exists_and_a_record_that_mentions_it(self):
         for c in release.claims_for(REPO):
             with self.subTest(check=c["check"], family=c["family"]):
-                self.assertTrue((REPO / "tools/bootcheck/checks" / f"{c['check']}.toml").is_file())
+                self.assertTrue(any((REPO / d / f"{c['check']}.toml").is_file() for d in ("tools/bootcheck/checks", "tools/release/checks")))
                 self.assertIn(c["check"], (REPO / c["record"]).read_text())
 
     def test_every_family_has_claims_and_no_user_page_names_a_check(self):
@@ -326,17 +378,25 @@ class Claims(unittest.TestCase):
         checks = {c["check"] for c in release.claims_for(REPO)}
         for f in cfg["family"]:
             self.assertTrue(release.claims_for(REPO, f["id"]), f["id"])
-        for rel in ["README.md", "docs/release/README.md", "docs/release/known-issues.md", *[f["guide"] for f in cfg["family"]]]:
+        for rel in ["README.md", "docs/release/README.md", *[f"docs/release/{n}" for n in release.user_pages(cfg)]]:
             with self.subTest(page=rel):
                 self.assertEqual([c for c in checks if f"`{c}`" in (REPO / rel).read_text()], [])
 
     def test_every_iris_command_in_a_guide_comes_with_a_config_that_names_no_default_disk(self):
         """Without one iris adds scsi1.raw of its own and stops because there is no such file."""
-        for f in release.load_config()["family"]:
-            for block in re.findall(r"```\n(.*?)```", (REPO / f["guide"]).read_text(), re.S):
+        for name in release.user_pages(release.load_config()):
+            for block in re.findall(r"```\n(.*?)```", (REPO / "docs/release" / name).read_text(), re.S):
                 if "./iris " in block:
-                    with self.subTest(family=f["id"], block=block):
+                    with self.subTest(page=name, block=block):
                         self.assertIn("echo 'devices = []' > iris.toml", block)
+
+
+class Firmware(unittest.TestCase):
+    def test_the_indy_layers_hold_the_display_node_newport_needs(self):
+        builds = [l for l in (HERE / "build-firmware").read_text().splitlines() if re.search(r"devarc/build\.sh ip22(chain|rom)", l)]
+        self.assertEqual(len(builds), 2)
+        for line in builds:
+            self.assertIn('FEATURES=",newport"', line)
 
 
 if __name__ == "__main__":

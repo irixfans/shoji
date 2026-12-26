@@ -254,6 +254,24 @@ class Routines(unittest.TestCase):
         self.assertEqual(b.loads, [y & 0x1FFFFFFF for x in lines for y in (x, x ^ 0x400000)])
 
 
+    def test_clock_ram_is_copied_and_then_read_again(self):
+        b, reads = Cpu(), []
+        # the clock chip: a byte register a word, the lanes above it not driven
+        b.uc.mmio_map(0x1FBE0000, 0x1000, lambda uc, off, *a: reads.append(off) or 0xFFFFFF00 | off // 4 & 0xFF, None,
+                      lambda *a: None, None)
+        b.call("read_clock_ram", 0xFA, 3, 0x88001000)
+        self.assertEqual(bytes(b.uc.mem_read(0x08001000, 5)), bytes([0x3A, 0x3B, 0x3C, 0, 0xA5]))
+        self.assertEqual(reads, [0x100 + 4 * n for n in (0xFA, 0xFB, 0xFC)] * 2)
+        b.call("read_clock_ram", 0, 0, 0x88001000)
+        self.assertEqual((bytes(b.uc.mem_read(0x08001000, 2)), len(reads)), (bytes([0, 0x3B]), 6))
+
+    def test_kseg0_is_made_uncached_and_the_rest_of_config_kept(self):
+        b = Cpu()
+        b.cp0[CONFIG] = 0x0002E4BB
+        b.call("uncache_kseg0")
+        self.assertEqual(b.cp0[CONFIG], 0x0002E4BA)
+
+
 HAL2, SAMPLES, CURSOR = 0x1FBD8000, 0x08800010, 0x08740008
 # the PROM's tunes: data, length word
 TUNES = {0: (0x1FC55AC0, 0x1FC60EBC), 1: (0x1FC60EC0, 0x1FC6A030), 2: (0x1FC6A034, 0x1FC6DB30)}

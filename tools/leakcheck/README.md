@@ -17,7 +17,8 @@ tools/leakcheck/leakcheck --history            # per kind, how many commits carr
   `.leak-terms` (ignored by git), `~/.config/shoji-leak-terms` or the file `SHOJI_LEAK_TERMS` names; the CI workflow
   passes the denylist secret in `DENYLIST`. A hit on a private name prints only its length.
 - `allow.txt`: `STRING<TAB>REASON` removes one exact string from a line before matching. `@PATH<TAB>REASON` exempts a
-  file or a directory (ending in `/`) that is internal by nature, `@PATH#LABEL` only one kind of hit in it. Every row
+  file or a directory (ending in `/`) that is internal by nature, `@PATH#LABEL` only one kind of hit in it.
+  `identity:STRING<TAB>REASON` removes a string from commit authors and committers only. Every row
   needs a reason; `--publish` ignores the `@` rows.
 - Tests: `python3 -m unittest test_leakcheck` here. It runs in the `tooling` step of `tools/build`, and the CI workflow's
   `leakcheck` job checks each push's commits with the private list.

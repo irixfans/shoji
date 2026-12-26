@@ -20,7 +20,8 @@ of them only terms.txt applies, and that is said on stderr.
 allow.txt holds STRING<TAB>REASON rows (the string is removed from a line before matching, so
 the rest of the line is still checked) and @PATH<TAB>REASON rows, a file or a directory ending
 in / that is internal by nature and not scanned until it is moved or dropped; @PATH#LABEL
-exempts only the hits of that kind. A row without a reason is an error. This tool, its tests and both lists are never scanned.
+exempts only the hits of that kind. identity:STRING<TAB>REASON removes the string from commit authors and
+committers only. A row without a reason is an error. This tool, its tests and both lists are never scanned.
 """
 import collections
 import os
@@ -107,9 +108,9 @@ def load_private(top):
 
 
 def load_allow():
-    strings, files = [], []
+    strings, files, idents = [], [], []
     if not os.path.isfile(ALLOW):
-        return strings, files
+        return strings, files, idents
     for n, ln in rows(ALLOW):
         what, _, reason = ln.partition("\t")
         if not what or not reason.strip():
@@ -117,9 +118,11 @@ def load_allow():
         if what.startswith("@"):
             path, _, label = what[1:].partition("#")
             files.append((path, label or None))
+        elif what.startswith("identity:"):
+            idents.append(what[len("identity:"):])
         else:
             strings.append(what)
-    return strings, files
+    return strings, files, idents
 
 
 def exempt(rel, files, label=None):
@@ -181,16 +184,16 @@ def messages(top, revs):
             yield sha, ident, body
 
 
-def scan_commit(rules, allow, ident, body):
+def scan_commit(rules, allow, idents, ident, body):
     """(where, label, match). An identity is checked for hosts and names but not as an email: every commit has one."""
     plain = [r for r in rules if r[0] != "email address"]
-    return ([("identity", label, m) for _, label, m in scan_text(plain, allow, ident)]
+    return ([("identity", label, m) for _, label, m in scan_text(plain, allow + idents, ident)]
             + [("message:%d" % n, label, m) for n, label, m in scan_text(rules, allow, body)])
 
 
-def check_messages(top, rules, allow, revs):
+def check_messages(top, rules, allow, idents, revs):
     return ["commit %s %s: %s: %s" % (sha[:12], where, label, m)
-            for sha, ident, body in messages(top, revs) for where, label, m in scan_commit(rules, allow, ident, body)]
+            for sha, ident, body in messages(top, revs) for where, label, m in scan_commit(rules, allow, idents, ident, body)]
 
 
 def added_lines(top, rng):
@@ -225,7 +228,7 @@ def head(top):
     return ["-1", "HEAD"] if p.returncode == 0 else ["--no-walk", "--all"]
 
 
-def check_range(top, rules, allow, files, rng):
+def check_range(top, rules, allow, files, idents, rng):
     hits = []
     for sha, path, text in added_lines(top, rng):
         if path.startswith(NEVER) or exempt(path, files):
@@ -233,16 +236,16 @@ def check_range(top, rules, allow, files, rng):
         for n, label, m in scan_text(rules, allow, text):
             if not exempt(path, files, label):
                 hits.append("%s %s: %s: %s" % (sha[:12], path, label, m))
-    return hits + check_messages(top, rules, allow, [rng])
+    return hits + check_messages(top, rules, allow, idents, [rng])
 
 
-def history(top, rules, allow):
+def history(top, rules, allow, idents):
     """Per kind: the commits whose message, identity or added lines match, and the worst commits."""
     per_kind = collections.defaultdict(set)
     per_commit = collections.Counter()
     examples = {}
     for sha, ident, body in messages(top, ["HEAD"]):
-        for where, label, m in scan_commit(rules, allow, ident, body):
+        for where, label, m in scan_commit(rules, allow, idents, ident, body):
             if where == "identity":
                 label = "identity: " + label
             else:
@@ -281,13 +284,13 @@ def main(argv):
     try:
         top = git("rev-parse", "--show-toplevel").decode().strip()
         rules = load_terms() + load_private(top)
-        allow, files = load_allow()
+        allow, files, idents = load_allow()
         if publish:
             files = []
         if mode == "history":
-            return history(top, rules, allow)
-        hits = (check_range(top, rules, allow, files, rng) if rng
-                else check_tree(top, rules, allow, files) + check_messages(top, rules, allow, head(top)))
+            return history(top, rules, allow, idents)
+        hits = (check_range(top, rules, allow, files, idents, rng) if rng
+                else check_tree(top, rules, allow, files) + check_messages(top, rules, allow, idents, head(top)))
     except (ToolError, OSError) as e:
         print("leakcheck: %s" % e, file=sys.stderr)
         return 2

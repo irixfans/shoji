@@ -1,5 +1,6 @@
 # STRING<TAB>REASON: the exact string is removed from a line before it is matched; the rest of the line is still checked.
 # @PATH<TAB>REASON: a file, or a directory ending in /, that is internal by nature and not scanned until it moves or goes.
+# identity:STRING<TAB>REASON: the string is removed from commit authors and committers only.
 # leakcheck --publish ignores the @PATH rows, so the gate before going public lists what still has to go.
 
 192.168.0.1	iris's NAT gateway address, an emulator default the Indy and Indigo2 network checks use
@@ -35,3 +36,4 @@ pull request 980	public pull request on the iris repository
 pull request 981	public pull request on the iris repository
 @.forgejo/	CI workflows of the private forge; drop them or move them to the CI of the public host before publishing
 https://origami-dist.irix.fans/prom/	public download URL for SGI PROM images, linked from the site
+identity:James Braid <jamesb@loreland.org>	the owner's identity, which the public history keeps

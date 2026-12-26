@@ -5,7 +5,10 @@ import importlib.machinery
 import importlib.util
 import io
 import json
+import os
 import pathlib
+import re
+import shutil
 import tempfile
 import tomllib
 import unittest
@@ -250,11 +253,19 @@ class PruneTest(unittest.TestCase):
         self.addCleanup(t.cleanup)
         self.root = pathlib.Path(t.name)
 
-    def disk(self, name, inputs=None, hal=None):
-        d = self.root / name
+    def disk(self, check, n, inputs=None, hal=None, day=1, recorded=True, raw=True, suffix=""):
+        """CHECK's disk N: with INPUTS a recorded one named by its real key (N changes the key, not the variant), without a bare unrecorded directory dated by DAY."""
+        text = f"recipe {n}\n{inputs}" if inputs is not None else None
+        d = self.root / (f"{check}-{sc.key_of(text) if text else format(n, '016x')}{suffix}")
         d.mkdir()
-        if inputs is not None:
-            (d / "provenance.toml").write_text(f"inputs = {json.dumps(inputs)}\n" + (f"hal = {json.dumps(hal)}\n" if hal is not None else ""))
+        if raw:
+            (d / "disk.raw").write_text("x")
+        if text:
+            key = sc.key_of(text)
+            (d / "provenance.toml").write_text(f"recorded = {json.dumps(recorded)}\ncreated = \"2026-12-{day:02d}T00:00:00Z\"\nkey = \"{key}\"\ncheckinstall = \"passed\"\n"
+                                               f"inputs = {json.dumps(text)}\n" + (f"hal = {json.dumps(hal)}\n" if hal is not None else ""))
+        else:
+            os.utime(d, (day * 86400,) * 2)
         return d
 
     def test_a_rebuild_is_the_same_variant_and_an_option_or_hal_is_not(self):
@@ -274,31 +285,143 @@ class PruneTest(unittest.TestCase):
 
     def test_prune_removes_the_variants_other_keys_and_unrecorded_refused_disks_only(self):
         inp, dump = "profile\nx\n", "profile\nx\ncrashdump  f\n"
-        keep = self.disk("rad4-setup-" + "1" * 16, inp, "")
-        older = self.disk("rad4-setup-" + "2" * 16, inp)  # recorded before the HAL was kept
-        refused = self.disk("rad4-setup-" + "3" * 16 + ".replaced-1-2")
-        stay = [self.disk("rad4-setup-" + "4" * 16, dump, ""), self.disk("rad4-setup-" + "5" * 16, inp, "/other.dll"),
-                self.disk("rad4-server-setup-" + "6" * 16, inp, ""), self.disk("rad4-setup-" + "7" * 16 + ".part", inp, ""),
-                self.disk("rad4-setup-" + "8" * 16)]
-        rc, out = run("prune", str(self.root), "rad4-setup", str(keep))
+        keep = self.disk("rad4-setup", 1, inp, "", day=20)
+        older = self.disk("rad4-setup", 2, inp)  # recorded before the HAL was kept
+        refused = self.disk("rad4-setup", 3, suffix=".replaced-1-2")
+        stay = [self.disk("rad4-setup", 4, dump, ""), self.disk("rad4-setup", 5, inp, "/other.dll"),
+                self.disk("rad4-server-setup", 6, inp, ""), self.disk("rad4-setup", 7, inp, "", suffix=".part")]
+        rc, out = run("prune", str(self.root), str(keep))
         self.assertEqual(rc, 0)
         self.assertFalse(older.exists() or refused.exists())
         self.assertTrue(keep.exists() and all(d.exists() for d in stay))
         self.assertEqual(out.count("removing superseded"), 2)
 
+    def test_prune_sweeps_the_whole_root_not_just_the_check_that_was_built(self):
+        inp = "profile\nx\n"
+        keep = self.disk("rad4-setup", 1, inp, "", day=20)
+        old, new = self.disk("o2-setup", 2, inp, "", day=5), self.disk("o2-setup", 3, inp, "", day=9)
+        rc, _ = run("prune", str(self.root), str(keep))
+        self.assertEqual(rc, 0)
+        self.assertFalse(old.exists())
+        self.assertTrue(new.exists() and keep.exists())
+
+    def test_prune_without_a_disk_sweeps_every_check(self):
+        inp = "profile\nx\n"
+        old, new = self.disk("o2-setup", 2, inp, "", day=5), self.disk("o2-setup", 3, inp, "", day=9)
+        run("prune", str(self.root))
+        self.assertFalse(old.exists())
+        self.assertTrue(new.exists())
+
+    def test_prune_removes_an_unrecorded_disk_only_for_a_newer_recorded_one_of_its_check(self):
+        inp = "profile\nx\n"
+        gone = self.disk("o2-setup", 1, day=3)
+        newer = self.disk("o2-setup", 2, inp, "", day=9)
+        alone = self.disk("indy-setup", 3, day=3)  # the only disk of its check
+        failed = self.disk("fuel-setup", 4, day=3)
+        self.disk("fuel-setup", 5, inp, "", day=9, recorded=False)  # a failed disk replaces nothing
+        run("prune", str(self.root))
+        self.assertFalse(gone.exists())
+        self.assertTrue(newer.exists() and alone.exists() and failed.exists())
+
+    def test_prune_keeps_the_only_recorded_disk_of_a_check(self):
+        only = self.disk("o2-setup", 1, "profile\nx\n", "", day=3)
+        run("prune", str(self.root), str(only))
+        self.assertTrue(only.exists())
+
+    def test_a_replaced_directory_never_replaces_another(self):
+        old = self.disk("o2-setup", 1, "profile\nx\n", "", day=3)
+        self.disk("o2-setup", 2, "profile\nx\n", "", day=9, suffix=".replaced-1-2")
+        run("prune", str(self.root))
+        self.assertTrue(old.exists())
+
+    def test_a_newer_disk_that_is_not_usable_keeps_the_older_one(self):
+        inp = "profile\nx\n"
+        good = self.disk("o2-setup", 1, inp, "", day=3)
+        self.disk("o2-setup", 2, inp, "", day=9, raw=False)
+        (self.disk("o2-setup", 3, inp, "", day=10) / "disk.raw").write_text("")
+        bad = self.disk("o2-setup", 4, inp, "", day=11)
+        (bad / "provenance.toml").write_text(re.sub(r'checkinstall = "passed"', 'checkinstall = "failed"', (bad / "provenance.toml").read_text()))
+        run("prune", str(self.root))
+        self.assertTrue(good.exists())
+
     def test_prune_leaves_a_disk_whose_key_lock_is_held_for_a_copy(self):
         inp = "profile\nx\n"
-        keep = self.disk("rad4-setup-" + "1" * 16, inp, "")
-        copied = self.disk("rad4-setup-" + "2" * 16, inp, "")
-        idle = self.disk("rad4-setup-" + "3" * 16, inp, "")
-        mine = self.disk("rad4-setup-" + "1" * 16 + ".replaced-1-2")
+        keep = self.disk("rad4-setup", 1, inp, "", day=20)
+        copied = self.disk("rad4-setup", 2, inp, "")
+        idle = self.disk("rad4-setup", 3, inp, "")
+        mine = self.disk("rad4-setup", 1, inp, "", suffix=".replaced-1-2")
         with open(self.root / (".lock-" + keep.name), "w") as mine_lock, open(self.root / (".lock-" + copied.name), "w") as f:
             fcntl.flock(mine_lock, fcntl.LOCK_EX)  # setup_disk holds its own key's lock while it prunes
             fcntl.flock(f, fcntl.LOCK_EX)
-            rc, out = run("prune", str(self.root), "rad4-setup", str(keep))
+            rc, out = run("prune", str(self.root), str(keep))
         self.assertEqual(rc, 0)
         self.assertTrue(copied.exists())
         self.assertFalse(idle.exists() or mine.exists())
+
+    def test_prune_holds_the_key_lock_while_it_removes_a_disk(self):
+        inp = "profile\nx\n"
+        old, new = self.disk("o2-setup", 1, inp, "", day=3), self.disk("o2-setup", 2, inp, "", day=9)
+        seen = []
+
+        def rmtree(d):
+            fd = os.open(self.root / (".lock-" + pathlib.Path(d).name), os.O_RDONLY)
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                seen.append("free")
+            except BlockingIOError:
+                seen.append("held")
+            finally:
+                os.close(fd)
+
+        with mock.patch.object(sc.shutil, "rmtree", rmtree):
+            run("prune", str(self.root))
+        self.assertEqual(seen, ["held"])
+        self.assertTrue(new.exists())
+
+    def test_a_directory_another_prune_removes_mid_pass_is_not_an_error(self):
+        inp = "profile\nx\n"
+        a, b = self.disk("o2-setup", 1, inp, "", day=3), self.disk("o2-setup", 2, inp, "", day=4)
+        new = self.disk("o2-setup", 3, inp, "", day=9)
+        real = sc.shutil.rmtree
+
+        def rival(d):
+            real(d)  # another prune finishes this directory first
+            raise FileNotFoundError(d)
+
+        with mock.patch.object(sc.shutil, "rmtree", rival):
+            rc, _ = run("prune", str(self.root))
+        self.assertEqual(rc, 0)
+        self.assertTrue(new.exists())
+        self.assertFalse(a.exists() or b.exists())
+
+    def test_a_disk_rebuilt_after_the_decision_is_kept(self):
+        inp = "profile\nx\n"
+        old, new = self.disk("o2-setup", 1, inp, "", day=3), self.disk("o2-setup", 2, inp, "", day=9)
+        decided = sc.superseded(self.root)
+        self.assertEqual(list(decided), [old])
+        (old / "provenance.toml").write_text((old / "provenance.toml").read_text().replace("2026-12-03", "2026-12-20"))  # a rebuild of its key finished
+        with mock.patch.object(sc, "superseded", lambda r, k=None: decided):
+            run("prune", str(self.root))
+        self.assertTrue(old.exists() and new.exists())
+
+    def test_a_directory_gone_after_the_decision_releases_its_lock(self):
+        inp = "profile\nx\n"
+        old, new = self.disk("o2-setup", 1, inp, "", day=3), self.disk("o2-setup", 2, inp, "", day=9)
+        decided = sc.superseded(self.root)
+        shutil.rmtree(old)
+        with mock.patch.object(sc, "superseded", lambda r, k=None: decided):
+            rc, _ = run("prune", str(self.root))
+        self.assertEqual(rc, 0)
+        fd = os.open(self.root / (".lock-" + old.name), os.O_RDONLY)
+        self.addCleanup(os.close, fd)
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+    def test_a_disk_that_vanishes_while_it_is_checked_is_not_an_error(self):
+        inp = "profile\nx\n"
+        self.disk("o2-setup", 1, inp, "", day=3), self.disk("o2-setup", 2, inp, "", day=9)
+        with mock.patch.object(sc, "refusal", side_effect=FileNotFoundError):
+            rc, _ = run("prune", str(self.root))
+        self.assertEqual(rc, 0)
 
 
 if __name__ == "__main__":

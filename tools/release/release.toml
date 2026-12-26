@@ -1,10 +1,18 @@
 # What a release holds: one archive for each IP family. A family's archive carries sgimkiso, the family's built HAL and drivers (every
-# `build:NAME` its answer set asks for), the firmware of each install route and the tools that join our parts with the user's own SGI
-# images. Paths in `from` are relative to the firmware directory build-firmware fills; `to` is the path in the archive.
+# `build:NAME` its answer set asks for) and the firmware of each install route as ready files. Paths in `from` are relative to the firmware
+# directory build-firmware fills; `to` is the path in the archive.
+
+# the size of an IP35 machine's settings store
+nvram0-bytes = 32768
 
 # Directories of the archive, for the list in its README. The builder refuses an archive with an entry that has no line here.
 [contents]
 "README.md" = "this file"
+"install.md" = "how to run the ready-made disk, or install from your own NT CD"
+"indy.md" = "the Indy: what works, what does not, other firmware"
+"o2.md" = "the O2, likewise"
+"origin.md" = "the Origin 200 and 2000, likewise"
+"origin300.md" = "the Origin 300 family, likewise"
 "known-issues.md" = "what is missing, limited or unreliable"
 "what-works.md" = "what this release claims, with the automated check behind each claim"
 "LICENSE" = "the licence of everything we wrote"
@@ -14,7 +22,12 @@
 "bin" = "sgimkiso, which turns your Microsoft NT 4.0 MIPS CD into this family's install CD (Linux, x86-64)"
 "built" = "our HAL and drivers, the directory `sgimkiso --drivers` reads"
 "firmware" = "firmware for each install route, one directory per route"
-"join" = "scripts, in the repository's own layout, that join our firmware parts with your own SGI PROM image and make boot disks"
+
+# SGI's PROM images the rebuilt PROMs are joined with (--sgi-prom-dir): the published file names. `header` is skipped to reach the code.
+[sgi-prom]
+ip24 = {file = "ip24prom-5.3revb10.bin", header = 0, sha256 = "333a0b2e39bb828a28a758b6f633ae7290030129dc747297a1be68dc317b86ae"}
+ip27 = {file = "ip27prom-6.156.img", header = 4096, sha256 = "0dbd5d5f7027e380383ce81523e1f614d58343ca82e07ec48bb4740b287eba0e"}
+ip35 = {file = "ip35prom-6.210.img", header = 4096, sha256 = "d74b4b7ef9c11c66692019db9af698104595be7a0573a86feae8a83441921318"}
 
 [[family]]
 id = "ip22"
@@ -22,30 +35,12 @@ title = "Indy"
 machines = "SGI Indy (IP24)"
 hal = "ip22"
 answers = "ip22/family"
-guide = "docs/release/install-ip22.md"
+page = "indy.md"
+sgi-prom = "ip24"
 [[family.part]]
 route = "devarc"
 from = "devarc/flash-indy.bin"
 to = "firmware/devarc/flash-indy.bin"
-[[family.part]]
-route = "rebuilt-prom"
-from = "indy/ip24prom-le.elf"
-to = "firmware/rebuilt-prom/ip24prom-le.elf"
-[[family.part]]
-route = "rebuilt-prom"
-from = "indy/layer-ip22.bin"
-to = "firmware/rebuilt-prom/layer-ip22.bin"
-[[family.part]]
-route = "rebuilt-prom"
-from = "indy/ip24unpack.elf"
-to = "firmware/rebuilt-prom/ip24unpack.elf"
-[[family.part]]
-route = "rebuilt-prom"
-from = "indy/ip24nt.elf"
-to = "firmware/rebuilt-prom/ip24nt.elf"
-[family.tools]
-repo = ["tools/pack/ip22dual.py", "tools/pack/ip22reloc.py", "tools/pack/layerslot.py", "tools/bootcheck/bootcheck", "ip22/prom/tools/mkflash.py",
-        "ip22/prom/functions.txt", "ip22/prom/early.txt", "ip22/prom/functions-reve.txt", "ip22/prom/early-reve.txt"]
 
 [[family]]
 id = "ip27"
@@ -53,7 +48,8 @@ title = "Origin 200 and Origin 2000"
 machines = "SGI Origin 200 and Origin 2000 (IP27)"
 hal = "ip27"
 answers = "ip27/family"
-guide = "docs/release/install-ip27.md"
+page = "origin.md"
+sgi-prom = "ip27"
 [[family.part]]
 route = "devarc"
 from = "devarc/flash-ip27.bin"
@@ -62,13 +58,6 @@ to = "firmware/devarc/flash-origin200.bin"
 route = "devarc"
 from = "devarc/flash-ip27-origin2000.bin"
 to = "firmware/devarc/flash-origin2000.bin"
-[[family.part]]
-route = "rebuilt-prom"
-from = "prom/ip27/ip27prom-le.elf"
-to = "firmware/rebuilt-prom/ip27prom-le.elf"
-[family.tools]
-repo = ["tools/pack/freelink.py", "tools/pack/datamap.py", "tools/pack/overlay.py", "tools/pack/baseio.py", "tools/pack/layerslot.py",
-        "tools/pack/ip27le.py", "ip27/prom/*.txt", "ip27/prom/subsystems.tsv", "ip27/prom/src"]
 
 [[family]]
 id = "ip32"
@@ -76,7 +65,7 @@ title = "O2"
 machines = "SGI O2 (IP32)"
 hal = "ip32"
 answers = "ip32/family"
-guide = "docs/release/install-ip32.md"
+page = "o2.md"
 [[family.part]]
 route = "devarc"
 from = "devarc/flash-o2.bin"
@@ -85,8 +74,6 @@ to = "firmware/devarc/flash-o2.bin"
 route = "rebuilt-prom"
 from = "o2/prom.bin"
 to = "firmware/rebuilt-prom/prom.bin"
-[family.tools]
-repo = []
 
 [[family]]
 id = "ip35"
@@ -94,26 +81,32 @@ title = "Origin 300 family"
 machines = "SGI Origin 300, Fuel, Origin 350, Tezro and Onyx 350 (IP35)"
 hal = "ip35"
 answers = "ip35/family"
-guide = "docs/release/install-ip35.md"
+page = "origin300.md"
+sgi-prom = "ip35"
 [[family.part]]
 route = "devarc"
 from = "devarc/flash-ip35.bin"
 to = "firmware/devarc/flash-origin300.bin"
+pad = 1476264
 [[family.part]]
 route = "devarc"
 from = "devarc/flash-ip35-fuel.bin"
 to = "firmware/devarc/flash-fuel.bin"
+pad = 1476264
 [[family.part]]
 route = "devarc"
 from = "devarc/flash-ip35-pic.bin"
 to = "firmware/devarc/flash-origin350-tezro-onyx350.bin"
-[[family.part]]
-route = "rebuilt-prom"
-from = "prom/ip35/ip35prom-le-free.elf"
-to = "firmware/rebuilt-prom/ip35prom-le-free.elf"
-[family.tools]
-repo = ["tools/pack/freelink.py", "tools/pack/datamap.py", "tools/pack/overlay.py", "tools/pack/baseio.py", "tools/pack/layerslot.py",
-        "tools/pack/ip35le.py", "tools/bootcheck/ip35flash", "ip35/prom/*.txt", "ip35/prom/subsystems.tsv", "ip35/prom/src"]
+pad = 1476264
+
+# Empty clock storage for the Origin 350, Tezro and Onyx 350
+[[family.blank]]
+to = "firmware/devarc/nvram0.raw"
+size = 32768
+calendar = 8
+[[family.blank]]
+to = "firmware/devarc/nvram0-clock.raw"
+size = 16
 
 # Chain loader boot disks: SGI's PROM boots `shim` from a volume header. Each disk is made by tools/vhdisk from the built shim,
 # the machine's layer and an empty file for the stock sector 0 (and sector 1 for a second node). The layer's Cargo features are what
@@ -165,3 +158,103 @@ prefix = "//!"
 [source]
 # Paths left out of the source archive. Nothing is left out.
 exclude = []
+
+# The installed disks: one CHD per machine. `command` is the guide's command ({chd} is the disk's file name), `prep` the lines the guide runs
+# first and `monitor` what it types at QEMU's prompt. tools/release/test_disks.py holds them to the guides.
+
+[[disk]]
+id = "indy"
+family = "ip22"
+title = "Indy"
+command = '''
+./iris --machine indy_ip24 --prom firmware/devarc/flash-indy.bin --nvram nvram.bin --scsi2 {chd}'''
+prep = [
+  '''
+echo 'devices = []' > iris.toml''',
+]
+
+[[disk]]
+id = "o2"
+family = "ip32"
+title = "O2"
+command = '''
+qemu-system-mips64 \
+  -M o2,rom-image=firmware/rebuilt-prom/prom.bin,rom-size=524288,rom-offset=0,rom-pad-byte=238,rom-at29c040a-protection=disabled,rom-at29c040a-lower-lock=unlocked,rom-at29c040a-upper-lock=unlocked,emu-id=42,processor=r5000-200mhz-1mb,password-clear-input=0 \
+  -cpu R5000,x-r5000-ec=3,x-r5000-ep=5,big-endian=off -m 1G -accel tcg,thread=single -icount shift=4,sleep=on \
+  -drive if=none,id=d0,file={chd},format=chd -device scsi-hd,bus=aic0.0,scsi-id=1,drive=d0 \
+  -serial stdio'''
+build_env = {BOOT_QEMU_EXTRA = "-icount shift=4,sleep=on"}
+
+[[disk]]
+id = "origin200"
+family = "ip27"
+title = "Origin 200"
+command = '''
+qemu-system-mips64 -M origin200 -m 128M -smp 1 -bios firmware/devarc/flash-origin200.bin -S \
+  -drive if=none,id=d0,file={chd},format=chd -device scsi-hd,bus=scsi.0,scsi-id=1,drive=d0 \
+  -device VGA,romfile=,addr=5 -monitor stdio'''
+monitor = ["qom-set /machine x-cpu-byte-order little", "cont"]
+
+[[disk]]
+id = "origin2000"
+family = "ip27"
+title = "Origin 2000"
+command = '''
+qemu-system-mips64 -M origin2000,topology=origin2000-deskside,nodes=1,baseio-preset=io6g -m 128M -smp 1 -bios firmware/devarc/flash-origin2000.bin -S \
+  -drive if=none,id=d0,file={chd},format=chd -device scsi-hd,bus=scsi.0,scsi-id=1,drive=d0 \
+  -device VGA,romfile=,addr=5 -monitor stdio'''
+monitor = ["qom-set /machine x-cpu-byte-order little", "cont"]
+
+[[disk]]
+id = "origin300"
+family = "ip35"
+title = "Origin 300"
+command = '''
+qemu-system-mips64 -M origin300 -cpu R14000 -m 512M -smp 2 -bios firmware/devarc/flash-origin300.bin -S \
+  -device qlogic-isp1040,bus=head-e.0,addr=1,id=isp0 \
+  -drive if=none,id=d0,file={chd},format=chd -device scsi-hd,bus=isp0.0,scsi-id=1,drive=d0 \
+  -device cirrus-vga,bus=head-e.0,addr=2,romfile= -device usb-kbd -device usb-mouse -monitor stdio'''
+monitor = ["qom-set /machine x-cpu-byte-order little", "cont"]
+
+[[disk]]
+id = "fuel"
+family = "ip35"
+title = "Fuel"
+command = '''
+qemu-system-mips64 -M fuel,topology=fuel,nodes=1 -cpu R14000 -m 512M -smp 1 -bios firmware/devarc/flash-fuel.bin -S \
+  -drive if=none,id=d0,file={chd},format=chd -device scsi-hd,bus=scsi.0,scsi-id=1,drive=d0 \
+  -vga none -device VGA,bus=head-e.0,addr=2,romfile=,vgamem_mb=1 -monitor stdio'''
+monitor = ["qom-set /machine x-cpu-byte-order little", "cont"]
+
+[[disk]]
+id = "origin350"
+family = "ip35"
+title = "Origin 350"
+command = '''
+qemu-system-mips64 -M origin350,topology=origin350-ip53,nodes=1,nvram0=n,nvram0-clock=c -cpu R16000 -m 2G -smp 4 -bios firmware/devarc/flash-origin350-tezro-onyx350.bin -S \
+  -drive if=none,id=d0,file={chd},format=chd -device scsi-hd,bus=scsi.0,scsi-id=1,drive=d0 \
+  -device cirrus-vga,bus=pic-pic-head-0.0,addr=2,romfile= -monitor stdio \
+  -blockdev driver=file,filename=firmware/devarc/nvram0.raw,node-name=n -blockdev driver=file,filename=firmware/devarc/nvram0-clock.raw,node-name=c'''
+monitor = ["qom-set /machine x-cpu-byte-order little", "cont"]
+
+[[disk]]
+id = "tezro"
+family = "ip35"
+title = "Tezro"
+command = '''
+qemu-system-mips64 -M tezro,topology=tezro-ip53,nodes=1,nvram0=n,nvram0-clock=c -cpu R16000 -m 4G -smp 4 -bios firmware/devarc/flash-origin350-tezro-onyx350.bin -S \
+  -drive if=none,id=d0,file={chd},format=chd -device scsi-hd,bus=scsi.0,scsi-id=1,drive=d0 \
+  -device cirrus-vga,bus=pic-pic-xio-f-head-1.0,addr=2,romfile= -monitor stdio \
+  -blockdev driver=file,filename=firmware/devarc/nvram0.raw,node-name=n -blockdev driver=file,filename=firmware/devarc/nvram0-clock.raw,node-name=c'''
+monitor = ["qom-set /machine x-cpu-byte-order little", "cont"]
+
+[[disk]]
+id = "onyx350"
+family = "ip35"
+title = "Onyx 350"
+command = '''
+qemu-system-mips64 -M onyx350,topology=onyx350-ip53,nodes=1,nvram0=n,nvram0-clock=c -cpu R16000 -m 8G -smp 4 -bios firmware/devarc/flash-origin350-tezro-onyx350.bin -S \
+  -drive if=none,id=d0,file={chd},format=chd -device scsi-hd,bus=scsi.0,scsi-id=1,drive=d0 \
+  -device cirrus-vga,bus=pic-pic-head-1.0,addr=2,romfile= -monitor stdio \
+  -blockdev driver=file,filename=firmware/devarc/nvram0.raw,node-name=n -blockdev driver=file,filename=firmware/devarc/nvram0-clock.raw,node-name=c'''
+monitor = ["qom-set /machine x-cpu-byte-order little", "cont"]
