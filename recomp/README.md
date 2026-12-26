@@ -122,7 +122,8 @@ Pointers are byte-swapped and not relocated: they still point where SGI's did.
 Routines the per-routine check cannot verify and no translator can express are written by hand in `hand/`, from
 [their spec](../docs/research/specs/spec-fw-recomp-hand.md): one line of `hand/routines.tsv` (address, name, reason) and
 one `r_<addr>.rs`, which is a single function or a `pub use` of a runtime routine. `recomp-crate` takes a listed routine
-over any translated one for its address, also under the name `fn_<addr>` and the translated unit's name. A translated
+over any translated one for its address, also under the name `fn_<addr>` and the translated unit's name. A later line
+with the same name is another copy of the routine at another address, and has no file. A translated
 routine that hand-written ones call by a name of ours is listed in `hand/callees.tsv` (address, name). `recomp-link`
 refuses a hand-written routine that defines or declares a name the facts hold only as a working label (C's `setjmp` and
 `longjmp` excepted). `tools/recomp-crate/tests/hand.rs` links them
@@ -135,7 +136,7 @@ The IO6 monitor's entry is `rt/`'s too (the crate's `io6-entry` feature), with i
 them.
 
 The IP27's are in `hand/ip27`, with [their own spec](../docs/research/specs/spec-fw-recomp-hand-ip27.md):
-the cache clears, self-tests and the cache-as-RAM fill. The IP27's and IP35's TLB routines, which run part of the way
+the cache clears, self-tests, the cache-as-RAM fill, the register dump and both programs' fault buffers. The IP27's and IP35's TLB routines, which run part of the way
 from the boot flash's uncached alias, have [a spec of their own](../docs/research/specs/spec-fw-recomp-hand-tlb.md).
 The reset entry is `rt/`'s (the crate's `ip27-reset` feature), with its Rust half listed at 0x1cd8
 ([spec](../docs/research/specs/spec-fw-recomp-reset-ip27.md)).

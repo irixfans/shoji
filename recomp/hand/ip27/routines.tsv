@@ -10,6 +10,7 @@
 0xc00000001fc03aac	invalidate_scache	the check cannot run it, and it may not touch a stack
 0xc00000001fc03b10	claim_dcache_lines	it returns through a register and may not touch a stack
 0xc00000001fc0296c	recomp_exception	every exception vector ends here; the runtime calls it by this name
+0xc00000001fc0472c	save_gpr_context	it stores its caller's registers as they are
 0xc00000001fc057f0	write_window_entry	it writes from the uncached alias, which its translation drops
 0xc00000001fc05840	read_entry_hi	it reads from the uncached alias, which its translation drops
 0xc00000001fc05884	read_entry_lo	it reads from the uncached alias, which its translation drops
@@ -21,3 +22,7 @@
 0xc00000001fc5aea4	longjmp	it returns from another function's call
 0xc00000001fc5aee4	arm_fault_return	it arms a buffer and then returns twice
 0xc00000001fc5af4c	drop_fault_return	its write to the register that holds the fault buffer is the effect
+0xc000000011c7e960	setjmp	the second program's copy
+0xc000000011c7e994	longjmp	the second program's copy
+0xc000000011c7e9d4	arm_fault_return	the second program's copy
+0xc000000011c7ea3c	drop_fault_return	the second program's copy

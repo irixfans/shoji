@@ -1,6 +1,7 @@
 # address	name	why it is written by hand
 0x81000000	firmware_start	it replaces the stack it was entered on and never returns
 0x81000848	run_boot_action	it jumps through a table of addresses in SGI's code, which our image does not hold
+0x81004d70	read64_halves	it must read a device doubleword once, which the translation does twice
 0x81004dac	drain_write_buffers	its only effect is doubleword reads whose values are unused, which a decompiler drops
 0x81005770	cache_init_maybe_sc	it uses the Config value again after a call, in the register that passed it
 0x810058a0	cache_flush_l1	it invalidates the primary caches while running from its uncached alias

@@ -1,5 +1,5 @@
-//! setjmp, longjmp and setfault of the Origin PROMs, and the fault that returns from an armed buffer. Rust cannot
-//! return twice.
+//! setjmp, longjmp and setfault of the Origin PROMs, the fault that returns from an armed buffer, and the IP27's
+//! register dump. Rust cannot return twice or name its caller's registers.
 
 use crate::Frame;
 use core::arch::global_asm;
@@ -14,7 +14,26 @@ extern "C" {
     /// Stores the armed buffer at `old` unless it is null, arms `buf` in $f1, and `setjmp`s it unless it is null.
     #[link_name = "recomp_arm_fault_return"]
     pub fn arm_fault_return(buf: i64, old: i64) -> i64;
+    /// Stores each general register but 0 and 4, which holds `buf`, in the doubleword at its number in `buf`.
+    #[link_name = "recomp_save_gpr_context"]
+    pub fn save_gpr_context(buf: i64);
 }
+
+global_asm!(
+    ".pushsection .text.recomp_save_gpr_context, \"ax\", @progbits",
+    ".set push",
+    ".set noreorder",
+    ".set noat",
+    ".globl recomp_save_gpr_context",
+    "recomp_save_gpr_context:",
+    ".irp n,1,2,3,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31",
+    "sd $\\n, 8*\\n($4)",
+    ".endr",
+    "jr $31",
+    "nop",
+    ".set pop",
+    ".popsection",
+);
 
 // arm_fault_return is in setjmp's section so that its branch reaches.
 global_asm!(

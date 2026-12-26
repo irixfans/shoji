@@ -5,3 +5,5 @@
 0xc00000001fc5aea4	longjmp_5aea4
 0xc00000001fc5aee4	setfault
 0xc00000001fc5af4c	restorefault
+0xc000000011c7e9d4	setfault
+0xc000000011c7ea3c	restorefault
