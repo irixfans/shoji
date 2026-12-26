@@ -40,8 +40,14 @@ export function rewriteLink(href, file, { root, pages, commit }) {
   return `${REPO_URL}/${kind}/${commit}/${rel}${hash}`;
 }
 
+// The guides name files as shoji-VERSION-... and QEMU-VERSION; a release fills both in.
+export function fillRelease(text, { version, qemu }) {
+  return text.replaceAll("sgi-origami-QEMU-VERSION", `sgi-origami-${qemu}`).replaceAll("shoji-VERSION-", `shoji-${version}-`);
+}
+
 export function render(file, options) {
-  const source = fs.readFileSync(path.join(options.root, file), "utf8").replace(/<!--[\s\S]*?-->\n?/g, "");
+  let source = fs.readFileSync(path.join(options.root, file), "utf8").replace(/<!--[\s\S]*?-->\n?/g, "");
+  if (options.release) source = fillRelease(source, options.release);
   const tokens = md.parse(source, {});
   const ids = headings(source);
   let heading = 0;

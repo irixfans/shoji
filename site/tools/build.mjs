@@ -4,7 +4,7 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { render, REPO_URL } from "./docs.mjs";
+import { fillRelease, render, REPO_URL } from "./docs.mjs";
 
 const site = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const root = path.dirname(site);
@@ -117,6 +117,11 @@ ${splash ? "" : `<p>Not affiliated with Silicon Graphics, its successors or Micr
 
 const screens = JSON.parse(read("screens.json"));
 const downloads = JSON.parse(read("downloads.json"));
+const names = {
+  version: downloads.version,
+  qemu: fs.readFileSync(path.join(root, "tools/release/release.toml"), "utf8").match(/^qemu = "([^"]+)"/m)[1],
+};
+for (const item of [...downloads.disks, ...downloads.archives]) item.name = fillRelease(item.name, names);
 const shotUrl = (s) => `/screens/${path.basename(s.file)}`;
 
 function figure(s) {
@@ -200,8 +205,8 @@ page("/docs/", {
 
 const pages = new Map(DOCS.map((d) => [d.file, d.url]));
 for (const doc of DOCS) {
-  const { html, headings, source } = render(doc.file, { root, pages, commit });
-  if (release && /to be filled in/i.test(source)) throw new Error(`${doc.file}: still has "to be filled in"`);
+  const { html, headings, source } = render(doc.file, { root, pages, commit, release: names });
+  if (release && /to be filled in|shoji-VERSION|QEMU-VERSION/i.test(source)) throw new Error(`${doc.file}: still has text to fill in`);
   const contents = headings.filter((h) => h.level === 2 || h.level === 3);
   const list = `<ul>${contents.map((h) => `<li class="h${h.level}"><a href="#${h.id}">${escape(h.text)}</a></li>`).join("")}</ul>`;
   // phone and desktop copies: a closed <details> cannot be forced open by CSS

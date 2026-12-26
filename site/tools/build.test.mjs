@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { render, rewriteLink } from "./docs.mjs";
+import { fillRelease, render, rewriteLink } from "./docs.mjs";
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), "site-"));
 fs.mkdirSync(path.join(root, "docs/release"), { recursive: true });
@@ -31,6 +31,11 @@ test("tables scroll in their own box and comments are dropped", () => {
   const { html } = render("docs/release/a.md", options);
   assert.match(html, /<div class="table" [^>]*><table>/);
   assert.doesNotMatch(html, /x --/);
+});
+
+test("release names replace the placeholders", () => {
+  const text = fillRelease("`shoji-VERSION-ip35.tar.gz` and `sgi-origami-QEMU-VERSION`", { version: "0.1.0", qemu: "11.1.90-19" });
+  assert.equal(text, "`shoji-0.1.0-ip35.tar.gz` and `sgi-origami-11.1.90-19`");
 });
 
 test("every download is pending or has a size and a sha256", () => {
