@@ -1,0 +1,28 @@
+#!/bin/bash
+# usage: checkrow DISKS CHECK   one entry of docs/release/final-pass.toml, run by the check-list runner checkrun.
+# DISKS names the directory under SETUP_DISKS that entries sharing a Setup disk share.
+set -u
+disks=${1:?} check=${2:?} root=${SETUP_DISKS:?}
+here=$(cd "$(dirname "$0")" && pwd)
+# WORK stays short: QEMU's control sockets live under it and a socket path ends at 107 bytes
+work=$(mktemp -d "${SHOJI_SCRATCH:?}/tmp/ck.XXXXXX") && mkdir "$work/tmp" || exit 1
+export WORK=$work SETUP_DISKS=$root/$disks
+unset TMPDIR
+case $check in indy-*) export TMPDIR=$work/tmp ;; esac
+case $check in
+  origin200-audio|origin2000-audio) export AUDIO_CD=1 ;;
+  indy-audio|o2-audio) export INSTALL_DISK=$root/$check-install/big.img ;;
+esac
+case $check in
+  *-chd)  # a ready-made disk: CHD_DIR holds it, FIRMWARE_DIR is build-firmware's output
+    machine=${check%-chd} version=${VERSION:-VERSION}
+    TMPDIR=$work/tmp "$here/../release/release" check-disk "$machine" "${CHD_DIR:?}/shoji-$version-nt4-$machine.chd" --version "$version" \
+      --firmware-dir "${FIRMWARE_DIR:?}" --qemu "$(dirname "${QEMU:?}")" --iris-dir "${IRIS:?}" --out "$work/out" ;;
+  *) "$here/boot" "$check" ;;
+esac
+rc=$?
+if [ $rc = 0 ]; then
+  case $check in *-audio-install) cp -r --sparse=always "$work/boot/$check/disk" "$root/$check" || rc=1 ;; esac
+fi
+if [ $rc = 0 ]; then rm -rf "$work"; else mv "$work" "${CHECK_EVIDENCE:?}/work"; fi
+exit $rc

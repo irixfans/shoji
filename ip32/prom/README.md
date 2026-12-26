@@ -5,7 +5,7 @@ by what it does to the machine. Today that is the first-stage loader (`sloader`,
 reset sequence, the cache-resident stack, the segment finder, the hand-off to `post1` and the serial
 recovery loader; `post1` (4.18): memory sizing, the first-page test, the power-on diagnostic and
 the firmware copy; and, a module at a time, the 4.18 `firmware` segment (see below). The image builds from this
-repository alone: our three segments plus SGI data files (art, sounds, the version and environment segments, the SCSI
+repository alone: our four segments plus SGI data files (art, sounds, the environment segment, the SCSI
 sequencer program) that `layout.json` places ([Data from SGI's image](#data-from-sgis-image)). No SGI code is a build
 input and no SGI image is.
 
@@ -18,7 +18,8 @@ input and no SGI image is.
 | `post1/` | the crate; `address-map.txt` names each stock range and its Rust item; `tests/` has the host unit tests |
 | `firmware/` | the crate for the `firmware` segment; `address-map.d/` has one map file per module |
 | `layout.json` | the image's segments in flash order: which module builds each, or which data file it is, and the offsets the code is linked for |
-| `data/` | SGI's art, sound, version, environment and SCSI sequencer data as files, with `MANIFEST.json` (sha256, source image and offset of each) |
+| `version/` | the host program that writes the `version` segment |
+| `data/` | SGI's art, sound, environment and SCSI sequencer data as files, with `MANIFEST.json` (sha256, source image and offset of each) |
 | `firmware-modules.json` | the module map of the 4.18 firmware segment: which functions make up each module, what it depends on and which stage rebuilds it |
 | `tools/` | the recorders, the build checks and the map check |
 | `../../tools/pack` | puts segments back into a flash image |
@@ -211,14 +212,13 @@ updated there. That change belongs to the run tool, not to this repository.
 ## Data from SGI's image
 
 SGI data may be committed and built in where the image must match SGI's exactly: the graphical console's art, the
-start-up tunes, the version segment, the environment segment's header and defaults, and the SCSI controller's sequencer program (code
+start-up tunes, the environment segment's header and defaults, and the SCSI controller's sequencer program (code
 for the controller's own processor, treated like firmware). Everything else in the image is built from our source.
 
 | Path | What | Bytes |
 |---|---|---|
 | `data/audio_tunes.bin`, `cursor_glyph.bin`, `gfx-fonts.bin`, `gfx-logo.bin`, `gui_icons.bin`, `gui_dialog_marks.bin`, `gui_tagline.bin`, `tab_bitmaps.bin` | the firmware's art and sound, at the run-time addresses `firmware/assets.d` names; `build.rs` puts each in the asset blob | 30,075 |
 | `data/scsi_adaptec_sequencer.bin` | the AIC-7880 sequencer program the driver downloads and reads back | 1,696 |
-| `data/version.bin` | the `version` segment, whole | 904 |
 | `data/env-factory.bin` | the `env` segment as the installer ships it (a header and zeros), for an image with no seeded variables; seeded ones use `tools/pack/env-record.json` | 1,024 |
 | `layout.json` | `sloader`, `env`, `post1`, `firmware`, `version` in flash order; `pack.py` and `dualpack.py image` take it where they took the unpack's `.prom.json`, refuse a built segment nobody supplied and refuse a segment that moved a pinned one | |
 
@@ -227,8 +227,9 @@ the installer file and, for the firmware's ranges, the run-time address. `tools/
 once from the user's image (the installer file or a `promkit unpack` of it); `o2data.py check [--image IMAGE]` checks the files against the manifest
 and, with the image, against its bytes. The tests run `check` with no image.
 
-The image is the same bytes as the one built from SGI's image: `ip32/prom/tools/run/image-variants.sh` builds four images (dual-order ship, dual-order IRIX
-seed, dual-order proof, little-endian ship) and their parts, and the sums match a tree that read the unpack. `sloader` and `post1` were never SGI's bytes:
+Apart from the `version` segment, the image is the same bytes as the one built from SGI's image: `ip32/prom/tools/run/image-variants.sh`
+builds four images (dual-order ship, dual-order IRIX seed, dual-order proof, little-endian ship) and their parts. `version/` writes that
+segment itself, with the same text and length and none of SGI's ELF debug sections. `sloader` and `post1` were never SGI's bytes:
 both are our crates, built for each byte order and padded with zeros to SGI's 16,384 and 19,780 bytes because they are linked at SGI's addresses.
 
 ## Assembly that stays

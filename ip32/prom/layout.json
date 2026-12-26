@@ -6,6 +6,6 @@
     {"name": "env", "file": "data/env-factory.bin", "offset": "0x4000"},
     {"name": "post1", "build": "post1", "offset": "0x4400"},
     {"name": "firmware", "build": "firmware"},
-    {"name": "version", "file": "data/version.bin"}
+    {"name": "version", "build": "version"}
   ]
 }

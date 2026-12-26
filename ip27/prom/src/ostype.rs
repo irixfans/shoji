@@ -30,6 +30,8 @@ pub enum Why {
     NotLatched,
     /// No byte of the image holds the program-only credit, so clearing bit 15 would break the PROM's byte sum.
     NoCredit,
+    /// The flash has no start-up block, so a big-endian start would run the little-endian code.
+    NoBigEndian,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -65,6 +67,7 @@ macro_rules! text {
 text!(SWITCHING, b"os_type is \"nt\" and this machine started in IRIX mode.\nSwitching to Windows NT mode and restarting...\n\0");
 text!(NOT_LATCHED, b"os_type is \"nt\" but the last restart did not change the byte order: power off and on, or setenv os_type irix.\n\0");
 text!(NO_CREDIT, b"os_type is \"nt\" but this image has no program-only switch: staying in IRIX mode.\n\0");
+text!(NO_BIG_ENDIAN, b"os_type is \"irix\" but this flash holds no big-endian PROM: staying in Windows NT mode.\n\0");
 text!(FLASH_FAILED, b"os_type is \"nt\" but the flash write failed: staying in IRIX mode.\n\0");
 /// The credit: its top bit is in the image's byte sum (the overlay balances it) and goes with bit 15, so the sum stays zero.
 /// Its own piece and symbol: the little-endian link pins it to an even offset in sector 0, where the flash maker clears it.
@@ -75,7 +78,11 @@ pub static CREDIT: [u8; 4] = [CREDIT_ARMED, 0, 0, 0];
 impl Why {
     #[inline(always)]
     pub fn text(self) -> &'static [u8] {
-        if self == Why::NotLatched { &NOT_LATCHED } else { &NO_CREDIT }
+        match self {
+            Why::NotLatched => &NOT_LATCHED,
+            Why::NoCredit => &NO_CREDIT,
+            Why::NoBigEndian => &NO_BIG_ENDIAN,
+        }
     }
 }
 
@@ -86,6 +93,8 @@ pub struct Part {
     pub unlock0: u32,
     pub unlock1: u32,
     pub probe: Probe,
+    /// Where `tools/pack/startblock.py` puts the stub of a flash that holds both byte orders.
+    pub stub_at: u32,
 }
 
 /// How the shipped PROMs identify the part (`nodeflash::install::Probe`).
@@ -96,8 +105,8 @@ pub enum Probe {
     Cfi,
 }
 
-pub const IP27_PART: Part = Part { wide: false, unlock0: 0x5555, unlock1: 0x2aaa, probe: Probe::Ids(&[(0x01, 0xd5), (0x01, 0xad), (0x01, 0x22da)]) };
-pub const IP35_PART: Part = Part { wide: true, unlock0: 0x555, unlock1: 0x2aa, probe: Probe::Cfi };
+pub const IP27_PART: Part = Part { wide: false, unlock0: 0x5555, unlock1: 0x2aaa, probe: Probe::Ids(&[(0x01, 0xd5), (0x01, 0xad), (0x01, 0x22da)]), stub_at: 0xdde00 };
+pub const IP35_PART: Part = Part { wide: true, unlock0: 0x555, unlock1: 0x2aa, probe: Probe::Cfi, stub_at: 0x110 };
 
 /// The cycle-level access to the part: values carry one unit, and a read gives the unit as the part holds it.
 pub trait Bus {
@@ -131,6 +140,13 @@ pub fn read_byte<B: Bus>(b: &mut B, part: &Part, offset: u32) -> u8 {
     } else {
         b.read(offset) as u8
     }
+}
+
+/// Whether the reset vector is the start-up block's `j stub`, the only way a big-endian start finds big-endian code.
+#[inline(always)]
+pub fn holds_big_endian<B: Bus>(b: &mut B, part: &Part) -> bool {
+    let vector = (0..4).fold(0, |w, i| w << 8 | u32::from(read_byte(b, part, i)));
+    vector == 0x0800_0000 | ((0xbfc0_0000 + part.stub_at) >> 2 & 0x03ff_ffff)
 }
 
 #[inline(always)]
@@ -226,6 +242,9 @@ pub fn check<P: Platform>(p: &mut P, part: &Part) -> Action {
     let big = p.running_big();
     if want == OsType::Irix && big {
         return Action::Run;
+    }
+    if want == OsType::Irix && !holds_big_endian(p, part) {
+        return Action::Stop(Why::NoBigEndian);
     }
     let word_big = read_byte(p, part, MODE_BYTE_AT) & 0x80 != 0;
     let at = p.credit_at();
@@ -708,6 +727,7 @@ mod tests {
         for part in &PARTS {
             let mut b = Board::new(part, 0);
             b.big = false;
+            b.nor.mem[..4].copy_from_slice(&(if part.wide { 0x0bf0_0044u32 } else { 0x0bf3_7780 }).to_be_bytes());
             early_check(&mut b, part);
             assert_eq!((b.nor.programs, b.resets, b.said, b.backs), (0, 0, 0, 1));
             // a stored nt on a little-endian start is where it should be
@@ -720,7 +740,7 @@ mod tests {
 
     #[test]
     fn every_line_ends_in_one_nul_and_the_credit_is_one_top_bit() {
-        for t in [&SWITCHING[..], &NOT_LATCHED[..], &NO_CREDIT[..], &FLASH_FAILED[..]] {
+        for t in [&SWITCHING[..], &NOT_LATCHED[..], &NO_CREDIT[..], &FLASH_FAILED[..], &NO_BIG_ENDIAN[..]] {
             assert_eq!(t.iter().filter(|c| **c == 0).count(), 1);
             assert_eq!(t.last(), Some(&0));
             assert!(!t.contains(&b'%'));

@@ -82,6 +82,7 @@ else
     python3 "$here/flash-lane.py" "$out/flash-$board.bin"
     python3 -I "$here/check-ramtext.py" "$out/devarc-$board.elf" "$out/flash-$board.bin"
   fi
+  case $board in ip27|ip35) python3 -I "$here/flash-conf.py" "$out/flash-$board.bin" ;; esac
   sh "$here/scan-isa.sh" "$bin"/llvm-objdump "$out/devarc-$board.elf"
   ls -l "$out/flash-$board.bin"
 fi

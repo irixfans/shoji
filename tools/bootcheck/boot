@@ -303,7 +303,7 @@
 #   SETUP_DISKS  where `setup_disk SETUP_CHECK HAL` keeps the disks the Setup checks make, one directory per check and key (default $WORK/setup-disks) with disk.raw,
 #              provenance.toml and the Setup log. The key covers the CD's hash, the answer files and OEM set with the HAL and drivers they name, the machine profile,
 #              the stage's sources and tools/ntsetup's scripts (not the check's toml, which only decides pass or fail), so a HAL or driver rebuild is a new Setup run.
-#              A disk without a passing, recorded provenance for its key is refused. A new disk removes the same variant's disks for other keys (setupcache prune).
+#              A disk without a passing, recorded provenance for its key is refused. A new disk removes every check's superseded disks under the cache root (setupcache prune).
 #   BOOT_QEMU_EXTRA, SECS  extra QEMU arguments; the run length in seconds
 #   STAGE  devarc (the default): the bring-up firmware, which reads the NT disk through the ISP1040, ISP12160, WD33C93A or AIC-7880.
 #          chain (origin200-prom-desktop, origin2000-prom-desktop, onyx2-prom-desktop, origin200-mp-prom-desktop, origin2000-mp2-prom-desktop, origin300-prom-desktop, fuel-prom-desktop): SGI's stock PROM, then the chain loader: the PROM boots the shim from a volume-header
@@ -402,6 +402,8 @@ else
   unset DEVARC_VIDEO
 fi
 export TOOLCHAIN_IMAGE=${TOOLCHAIN_IMAGE:-localhost/shoji-kits}
+# RELEASE_DISK=1 (tools/release disk): a disk for users, so no bench extras or facts stage, and NT is shut down at the end
+[ -z "${RELEASE_DISK:-}" ] || PROOF=0
 ctr() { env -u TMPDIR "$repo/tools/toolchain/ctr" "$WORK/ctr-$check" "$@"; }
 # the release archive puts the tool beside QEMU, a build tree under tools/sgi
 machine_init() {
@@ -810,9 +812,11 @@ setup_cd() {
   origin200-server-setup|origin2000-server-setup|origin2000-mp2-server-setup) echo "$NT_KITS/ftp.zx.net.nz/Media/Microsoft/NTSVR40C.iso" ;;
   o2-server-setup|onyx2-server-setup) echo "$NT_KITS/ftp.zx.net.nz/Media/Microsoft/NTSVR40C.iso" ;;
   rad4-server-setup|origin2000-rad4km-server-setup|origin2000-rad4km-mp2-server-setup) echo "$NT_KITS/ftp.zx.net.nz/Media/Microsoft/NTSVR40C.iso" ;;
-  *) echo "$NT_KITS/ftp.zx.net.nz/Media/Microsoft/NTWKS40A.iso" ;;
+  *) echo "${NT_CD_ISO:-$NT_KITS/ftp.zx.net.nz/Media/Microsoft/NTWKS40A.iso}" ;;
   esac
 }
+# Ctrl+Esc, Shut Down and its default, "Shut down the computer?": a released disk must not be left mid-write
+release_shutdown() { echo "wait 60|key ctrl-esc|wait 5|key u|wait 5|key ret|wait 180"; }
 # the CD's hash, kept by file size and time so the 600 MB is read once
 cd_hash() {
   local iso=$(setup_cd "$1") root=${SETUP_DISKS:-$WORK/setup-disks} key
@@ -989,6 +993,7 @@ iso_media() {
   ctr sh -c 'cd /src/tools/sgimkiso && CARGO_TARGET_DIR=/w/sgimkiso-target cargo build --release --locked' >"$out/sgimkiso-build.log" 2>&1 || { tail -20 "$out/sgimkiso-build.log"; return 1; }
   mkdir -p "$out/media/oem"
   local extra=(--disk "$out/media/disk.raw" --bench) boot=$out/devarc
+  [ -z "${RELEASE_DISK:-}" ] || extra=(--disk "$out/media/disk.raw")
   # a user's CD has no bench extras and no staged disk: Setup partitions and formats the blank one itself
   [ -z "$blank" ] || { extra=(); rm -f "$out/media/disk.raw"; truncate -s 2G "$out/media/disk.raw"; }
   # the O2's firmware is the PROM image (the stage's flash for the blank-disk check), which the CD carries whole as its boot file
@@ -998,7 +1003,9 @@ iso_media() {
   # the CD's edits, read back with other people's code (isoinfo, cabextract, libhivex)
   local nt=$(setup_cd $1) d svc=()
   for d in $(iso_displays "$1"); do svc+=("${d%%:*}"); done
-  ctr python3 -I /src/tools/ntsetup/checkcd "/mirror/${nt#"$NT_KITS"/}" /o/media/setup.iso "${svc[@]}"
+  local incd="/mirror/${nt#"$NT_KITS"/}"
+  [ -z "${NT_CD_ISO:-}" ] || incd=/cd.iso
+  CTR_MOUNTS="${CTR_MOUNTS:-} ${NT_CD_ISO:+-v $NT_CD_ISO:/cd.iso:ro}" ctr python3 -I /src/tools/ntsetup/checkcd "$incd" /o/media/setup.iso "${svc[@]}"
 }
 # The lines the disk's key hashes (docs/designs/oem-driver-install.md, section 6.2); bump the recipe line when those rules change.
 setup_inputs() {
@@ -1102,8 +1109,8 @@ setup_disk() {
       || { mv "$dir.part" "$dir"; exec {setup_lock}>&-; echo "boot: $1's disk was not recorded (see $dir/provenance.toml)" >&2; return 1; }
     rm -rf "$dir.part/inspect" "$dir.part/inputs.txt"
     mv "$dir.part" "$dir" || { exec {setup_lock}>&-; return 1; }
-    # the new disk supersedes this variant's disks for other keys; a dump or microcode variant keeps its own
-    python3 -I "$tool" prune "$root" "$1" "$dir" >&2 || { exec {setup_lock}>&-; return 1; }
+    # sweep the whole cache, not just this check: a variant nobody rebuilds would otherwise keep its old disks forever
+    python3 -I "$tool" prune "$root" "$dir" >&2 || echo "boot: pruning $root failed; the new disk is kept" >&2
     SETUP_REBUILD=0
   fi
   python3 -I "$tool" verify "$dir" --key "$key" >&2 || { exec {setup_lock}>&-; echo "boot: refusing the $1 disk" >&2; return 1; }
@@ -1492,6 +1499,7 @@ case $check in origin200-setup|origin200-mp-setup|rad4-setup|onyx2-setup|origin2
   fi
   : >| "$out/keys.log"; export DEVARC_KEYLOG=$out/keys.log
   proof_stage
+  [ -z "${RELEASE_DISK:-}" ] || export DEVARC_SCRIPT="$(release_shutdown)|shot $out/shutdown.ppm" DEVARC_QUIT=1
   # Setup writes the boot variables, which the Octane's HAL stores in the flash PDS: the Octane runs get a writable boot flash,
   # and the first partition as SystemPartition, which Setup reads there (the stage cannot write the store, as arcinst would)
   runboard=$board flash=$out/devarc/flash-$board.bin prelude="" shim_disk=""
@@ -1565,6 +1573,7 @@ case $check in o2-setup|o2-iso-setup|o2-16-setup|o2-32-setup|o2-server-setup)
   port=ip32
   proof_stage
   [ -z "$blank" ] || export DEVARC_SCRIPT=$proof_script
+  [ -z "${RELEASE_DISK:-}" ] || export DEVARC_SCRIPT="$(release_shutdown)" DEVARC_EXPECT_EXIT="$out/shutdown-exit.txt"
   # -icount shift=4: the AT29C040A model's 150 us load window runs on QEMU's virtual clock, so a loaded host breaks the HAL's env write without icount, and
   # at shift=3 the PROM's writer starts a page 100 us after the last and loses an unchanged-tail one (the PROM's own write of Setup's variables).
   # a blank-disk run ends at the desktop; QEMU is asked to quit so the disk the checks read below holds what the guest wrote
@@ -1897,6 +1906,8 @@ if [ $check = indy-setup ] || [ $check = indy-iso-setup ] || [ $check = indy-le-
   shotargs="--shot install-done=$out/install-done.png --shot logon-dialog=$out/logon-dialog.png --shot desktop=$out/desktop.png"
   proof_stage
   DEVARC_SCRIPT="gate $(gate install-done) $secs|shot $out/install-done.png|key ret|gate $(gate begin-logon) $secs|key ctrl-alt-delete|gate $(gate logon-dialog) 300|shot $out/logon-dialog.png|key ret|gate $(gate desktop) 900|shot $out/desktop.png${DEVARC_SCRIPT:+|$DEVARC_SCRIPT}"
+  # iris must outlive NT's soft power-off, or the overlay is never committed to the disk
+  [ -z "${RELEASE_DISK:-}" ] || { DEVARC_SCRIPT="$DEVARC_SCRIPT|$(release_shutdown)|shot $out/shutdown.png"; export IRIS_EXIT_ON_POWEROFF=0; }
   fi
   export DEVARC_SCRIPT
   DEVARC_IRIS_MACHINE=$machine DEVARC_KEEP_DISK=1 DEVARC_RAM=0 DEVARC_OUT=$out/devarc DISK=$out/disk DEVARC_CDROM=$out/media/setup.iso DEVARC_SHOT=$out/logon.png DEVARC_AFTER=1 DEVARC_MON="wait 1${gr2_trace:+;gr2 trace $gr2_trace hq,cpu}" \

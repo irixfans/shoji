@@ -1,5 +1,5 @@
 //! Origin 200 and Origin 2000 (IP27 software platform) on QEMU, started little-endian at the reset
-//! vector by `x-cpu-byte-order`. The console is the IOC3 UART behind the Bridge, reached through a
+//! vector by the flash image's mode word (`flash-conf.py`). The console is the IOC3 UART behind the Bridge, reached through a
 //! TLB entry with the uncached I/O attribute (KSEG1 cannot reach it). Disks are found by probing the
 //! Bridge's slots and the SCSI targets behind each ISP1040.
 use core::arch::{asm, global_asm};
@@ -92,6 +92,13 @@ global_asm!(
     ".section .text.reset,\"ax\"",
     ".globl _start",
     "_start:",
+    // the flash holds the node's configuration record at 0x60 (flash-conf.py), so the code moves past the vectors
+    ".if {copy}",
+    "  j start_ip27",
+    "  nop",
+    ".section .text.start,\"ax\"",
+    "start_ip27:",
+    ".endif",
     "  mtc0 $zero, $13",
     "  lui $8, {status}",
     "  mtc0 $8, $12",

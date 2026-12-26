@@ -13,14 +13,16 @@ SECTIONS {
   .text.exc280 0xbfc00280 : { KEEP(*(.text.exc280)) } > flash
   .text.exc300 0xbfc00300 : { KEEP(*(.text.exc300)) } > flash
   .text.exc380 0xbfc00380 : { KEEP(*(.text.exc380)) } > flash
+  .text.start 0xbfc00400 : { KEEP(*(.text.start)) } > flash
   .bss (NOLOAD) : { __bss_start = .; *(.bss.perm) . = ALIGN(0x2000); *(.sbss .sbss.* .scommon .bss .bss.* COMMON) __bss_end = .; } > ram
-  .text ALIGN(16) : AT(0xbfc00400) { __text_start = .; *(.text .text.*) __text_end = .; } > ram
+  .text ALIGN(16) : AT(0xbfc00600) { __text_start = .; *(.text .text.*) __text_end = .; } > ram
   __text_load = LOADADDR(.text);
-  .rodata ALIGN(0xbfc00400 + SIZEOF(.text), 16) : { *(.rodata .rodata.*) } > flash
+  .rodata ALIGN(0xbfc00600 + SIZEOF(.text), 16) : { *(.rodata .rodata.*) } > flash
   .data : { *(.data .data.* .sdata .sdata.*) } > ram
   /DISCARD/ : { *(.MIPS.abiflags) *(.reginfo) *(.gnu.attributes) *(.comment) *(.pdr) *(.mdebug*) }
 }
 
 /* Nothing initialises RAM from flash but the copy of .text, so nothing may live in .data. */
 ASSERT(SIZEOF(.data) == 0, "firmware has initialised RAM data")
+ASSERT(SIZEOF(.text.start) <= 0x200, "the reset code runs into the copy of .text")
 ASSERT(__text_end < 0xa0050000, "firmware code runs into the stack")

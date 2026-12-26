@@ -69,6 +69,15 @@ class OsType(unittest.TestCase):
             text = f.read()
         self.assertEqual(int(re.search(r"pub const BACK_CREDIT_AT: u32 = (0x[0-9a-f]+);", text).group(1), 16), ip27le.BALANCE)
 
+    def test_the_stub_the_way_back_looks_for_is_where_the_flash_packer_puts_it(self):
+        sys.path.insert(0, os.path.join(HERE, "..", "..", "..", "tools", "pack"))
+        import startblock
+        with open(SRC["ip27"]) as f:
+            text = f.read()
+        for port in ("ip27", "ip35"):
+            at = re.search(r"pub const %s_PART.*stub_at: (0x[0-9a-f]+) };" % port.upper(), text).group(1)
+            self.assertEqual(int(at, 16), startblock.PORTS[port]["stub_at"], port)
+
 
 CHAINLOAD = os.path.join(HERE, "..", "..", "..", "crates", "chainload", "src", "lib.rs")
 HANDOVER = {port: src(port, "handover.rs") for port in ("ip27", "ip35")}

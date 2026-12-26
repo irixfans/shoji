@@ -89,15 +89,6 @@
    "address": "0x8105f6f0"
   },
   {
-   "file": "version.bin",
-   "bytes": 904,
-   "sha256": "e58892639af75e8a22f2c414d07e99c8026cc9b383dd920e2ddf8943605ba0b9",
-   "segment": "version",
-   "segment_offset": "0x0",
-   "image_offset": "0x69300",
-   "note": "the version segment, whole"
-  },
-  {
    "file": "env-factory.bin",
    "bytes": 1024,
    "sha256": "84973b1ac23d9b17037ddb7f9ac98f66cf249b6d99ae8012dbdbb1eea5f72f6a",

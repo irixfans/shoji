@@ -7,7 +7,7 @@
 IMAGE is SGI's `ip32prom.image` (the installer file with its 0x100-byte header) or the `ip32prom.image.prom.json`
 that `promkit unpack` wrote beside its segments. DIR is `ip32/prom/data`. The data is what the rebuild must carry
 to match the stock image bit for bit and cannot compute: the graphical console's fonts, icons and logo, the start-up
-tunes, the cursor, the dialog marks and the tab bitmaps, the Adaptec sequencer program, the version segment and the
+tunes, the cursor, the dialog marks and the tab bitmaps, the Adaptec sequencer program and the
 factory environment segment. The byte ranges come from `ip32/prom/firmware/assets.d`.
 """
 import argparse
@@ -27,7 +27,6 @@ IMAGE_SHA256 = "11230c353cb14fcc50ede286df228e169e32fc9e5a2206276ae29c259fafb23c
 CONTAINER = 0x100
 NOTES = {
     "scsi_adaptec_sequencer": "code for the controller's own sequencer, which the driver downloads and reads back",
-    "version": "the version segment, whole",
     "env-factory": "the environment segment as the installer ships it, before the PROM first rewrites it",
 }
 
@@ -95,7 +94,7 @@ def extract(image, out):
     if ident["sha256"] != IMAGE_SHA256:
         raise SystemExit(f"o2data: needs the 4.18 image {IMAGE_SHA256}, got {ident['sha256']}")
     by = {n: (off, data) for n, off, data in segs}
-    for need in ("firmware", "version", "env"):
+    for need in ("firmware", "env"):
         if need not in by:
             raise SystemExit(f"o2data: the image has no {need} segment")
     fw_off, fw = by["firmware"]
@@ -110,7 +109,6 @@ def extract(image, out):
     for name, lo, hi in read_ranges():
         off = address_offset(fw, lo, hi)
         add(name, fw[off:off + hi - lo], "firmware", off, address=hex(lo))
-    add("version", by["version"][1], "version", 0)
     add("env-factory", by["env"][1], "env", 0)
     manifest = {"image": ident | {"release": "PROM 4.18"}, "files": files}
     (out / "MANIFEST.json").write_text(json.dumps(manifest, indent=1) + "\n")
@@ -120,7 +118,7 @@ def extract(image, out):
 
 def check(data=DATA, image=None, assets_d=ASSETS_D):
     """[problem] with the committed data: empty when every file is the manifest's, every asset range has its file
-    at the right length, the two segments carry good sums and, given the image, every file is the image's bytes."""
+    at the right length, the environment segment carries good sums and, given the image, every file is the image's bytes."""
     manifest = json.loads((data / "MANIFEST.json").read_text())
     files = {f["file"]: f for f in manifest["files"]}
     bad = []
@@ -133,11 +131,10 @@ def check(data=DATA, image=None, assets_d=ASSETS_D):
     for name, lo, hi in read_ranges(assets_d):
         if files.get(f"{name}.bin", {}).get("bytes") != hi - lo:
             bad.append(f"{name}: assets.d wants {hi - lo} bytes")
-    for name, key in (("version", "version.bin"), ("env", "env-factory.bin")):
-        try:
-            pack.check_segment(name, (data / key).read_bytes())
-        except (pack.PackError, OSError) as e:
-            bad.append(str(e))
+    try:
+        pack.check_segment("env", (data / "env-factory.bin").read_bytes())
+    except (pack.PackError, OSError) as e:
+        bad.append(str(e))
     if image is not None:
         ident, segs = segments_of(image)
         by = {n: (off, d) for n, off, d in segs}

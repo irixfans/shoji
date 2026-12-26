@@ -52,7 +52,7 @@ This repository is published, so its files carry nothing that only means somethi
 - One `LICENSE` file covers the repository, so source files need no per-file SPDX header. A third-party file keeps
   its own notice and is listed in `docs/provenance.md`.
 - No Microsoft files and no SGI binaries: no PROM image, kit, installer or driver binary, and no disc image. The one exception is
-  the O2 PROM's data files (`ip32/prom/data`): art, sounds, the version and environment segments and the SCSI sequencer program, cut
+  the O2 PROM's data files (`ip32/prom/data`): art, sounds, the environment segment and the SCSI sequencer program, cut
   out of SGI's image so the PROM we build matches it byte for byte. They are data; no SGI code is committed or built in.
 
 ## Size and comments

@@ -34,6 +34,11 @@ if [ -z "${SHOJI_NATIVE:-}" ]; then
   exit
 fi
 cd "$root"
+# the version segment is data a host program writes, not a target build
+if [ "$crate" = version ]; then
+  CARGO_TARGET_DIR=$out/target cargo run --release -p version -- "$out/version.bin"
+  exit
+fi
 # A little-endian firmware segment reverses the bytes of every word it moves and does not fit SGI's layout
 # at -Os; -Oz does.
 case $crate-$target in firmware-mipsel*) export CARGO_PROFILE_FIRMWARE_OPT_LEVEL=z ;; esac

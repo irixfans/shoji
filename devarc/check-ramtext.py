@@ -8,7 +8,7 @@ import struct
 import sys
 
 RAM = (0xA0002000, 0xA0050000)
-TEXT_LOAD = 0xBFC00400
+TEXT_LOAD = 0xBFC00600
 
 
 def sections(d):

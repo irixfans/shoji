@@ -914,6 +914,7 @@ mod tests {
         for i in 0..2 {
             let mut b = Board::new(i);
             let part = b.part;
+            b.fl.mem[..4].copy_from_slice(&(if part.wide { 0x0bf0_0044u32 } else { 0x0bf3_7780 }).to_be_bytes());
             early_check(&mut b, part);
             assert_eq!(b.resets, 1);
             // IRIX stored and a big-endian start: the early check leaves the flash alone
@@ -964,6 +965,17 @@ mod tests {
             ("offset wraps", [sig, u64::MAX & !0xfff, u64::MAX]),
         ] {
             assert_eq!(free_memory(directory(e)), None, "{why}");
+        }
+    }
+
+    #[test]
+    fn a_flash_with_no_big_endian_half_is_never_switched_back() {
+        for i in 0..2 {
+            let mut b = Board::new(i);
+            let part = b.part;
+            early_check(&mut b, part);
+            assert!(b.untouched());
+            assert_eq!(b.says.len(), 1);
         }
     }
 

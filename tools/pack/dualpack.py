@@ -3,7 +3,7 @@
 
     dualpack.py measure BE_FW LE_FW              the stream's size with each technique on and off
     dualpack.py image LAYOUT OUT --be-fw F --le-fw F --be-sloader F --be-post1 F --le-sloader F --le-post1 F
-                      --be-unpack F --le-unpack F [--append NAME=FILE]... [--env NAME=VALUE]...
+                      --be-unpack F --le-unpack F --version F [--append NAME=FILE]... [--env NAME=VALUE]...
     dualpack.py check IMAGE --be-fw F --le-fw F [--arcfw F] [--le-sloader F --le-post1 F]
                                                  the image fits the part and both halves unpack to their builds
 
@@ -180,7 +180,7 @@ def build_image(prom_json, parts, append, env_seeds, env_record, pack_arc=False)
                 if n == "arcfw":
                     (d / "arcfw.lzma").write_bytes(pack_layer(p.read_bytes()))
                     append[k] = (n, d / "arcfw.lzma")
-        files = {"sloader": start_block(parts["be-sloader"], SHIFT), "post1": parts["be-post1"], "firmware": seg}
+        files = {"sloader": start_block(parts["be-sloader"], SHIFT), "post1": parts["be-post1"], "firmware": seg, "version": parts["version"]}
         for n, data in files.items():
             (d / n).write_bytes(data)
         flash = bytearray(pack.pack(prom_json, {n: d / n for n in files}, set(), env_seeds, env_record, append))
@@ -280,7 +280,7 @@ def main():
     i = sub.add_parser("image")
     i.add_argument("prom_json", type=pathlib.Path)
     i.add_argument("out", type=pathlib.Path)
-    for n in ("be-fw", "le-fw", "be-sloader", "be-post1", "le-sloader", "le-post1", "be-unpack", "le-unpack"):
+    for n in ("be-fw", "le-fw", "be-sloader", "be-post1", "le-sloader", "le-post1", "be-unpack", "le-unpack", "version"):
         i.add_argument("--" + n, required=True, type=pathlib.Path)
     i.add_argument("--append", action="append", default=[], metavar="NAME=FILE")
     i.add_argument("--pack-arcfw", action="store_true", help="store the appended arcfw layer LZMA-packed (the dual firmware's arcfw build decodes it)")
@@ -299,7 +299,7 @@ def main():
         for what, ok, detail in res:
             print(f"{what:20} {'ok' if ok else 'FAIL'}  {detail}")
         return 0 if all(ok for _, ok, _ in res) else 1
-    parts = {n: getattr(a, n.replace("-", "_")).read_bytes() for n in ("be-fw", "le-fw", "be-sloader", "be-post1", "le-sloader", "le-post1", "be-unpack", "le-unpack")}
+    parts = {n: getattr(a, n.replace("-", "_")).read_bytes() for n in ("be-fw", "le-fw", "be-sloader", "be-post1", "le-sloader", "le-post1", "be-unpack", "le-unpack", "version")}
     flash, n = build_image(a.prom_json, parts, [(k, pathlib.Path(v)) for k, _, v in (x.partition("=") for x in a.append)],
                            {k: v for k, _, v in (e.partition("=") for e in a.env)}, a.env_record, a.pack_arcfw)
     a.out.write_bytes(flash)

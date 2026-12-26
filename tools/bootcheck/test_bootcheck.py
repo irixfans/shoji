@@ -4921,8 +4921,8 @@ class SetupDiskCacheTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             d = pathlib.Path(d)
             root = d / "setup-disks"
-            same = 'inputs = """inputs for rad4-setup\n"""\n'
-            dump = 'inputs = """inputs for rad4-setup\ncrashdump  tools/ntsetup/bench/dumpon.inf\n"""\n'
+            same = 'created = "2026-12-01T00:00:00Z"\ninputs = """inputs for rad4-setup\n"""\n'
+            dump = 'created = "2026-12-01T00:00:00Z"\ninputs = """inputs for rad4-setup\ncrashdump  tools/ntsetup/bench/dumpon.inf\n"""\n'
             keep = {"rad4-server-setup-0123456789abcdef": same, "rad4-setup-notes": same, "rad4-setup-1111111111111111": dump}
             gone = {"rad4-setup-0123456789abcdef": same, "rad4-setup-fedcba9876543210.replaced-1700000000-42": None}
             for name, prov in {**keep, **gone}.items():
@@ -4930,6 +4930,8 @@ class SetupDiskCacheTest(unittest.TestCase):
                 (root / name / "disk.raw").write_text("old")
                 if prov:
                     (root / name / "provenance.toml").write_text(prov)
+                else:
+                    os.utime(root / name, (86400, 86400))  # an unrecorded disk is dated by its directory
             r = self.run_setup_disk(root, d, d / "out/disk")
             self.assertEqual(r.returncode, 0, r.stderr)
             new = [p.name for p in root.iterdir() if p.name.startswith("rad4-setup-") and p.name not in keep]

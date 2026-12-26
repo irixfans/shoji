@@ -15,7 +15,7 @@ o2prom_image() {
   fwbuild() { env -u TMPDIR SHOJI_VARIANT=${PROM_VARIANT:-ship} "$@"; }
   layout=$repo/ip32/prom/layout.json
   shift_le=""; [ -z "${PROM_DUAL:-}" ] || shift_le=$(python3 "$repo/tools/pack/dualpack.py" shift)
-  for crate in sloader post1 firmware; do
+  for crate in sloader post1 firmware version; do
     SHOJI_FLASH_SHIFT=$shift_le fwbuild sh "$repo/ip32/toolchain/build.sh" $crate mipsel-r5000-none "$out/prom/$crate" \
       $([ $crate = firmware ] && echo arcfw) >"$out/prom-build-$crate.log" 2>&1 || { tail -20 "$out/prom-build-$crate.log"; exit 1; }
   done
@@ -35,7 +35,7 @@ o2prom_image() {
     python3 "$repo/tools/pack/dualpack.py" image "$layout" "$out/prom.bin" \
       --be-fw "$out/prom/firmware-be/firmware.bin" --le-fw "$out/prom/firmware/firmware.bin" \
       --be-sloader "$out/prom/sloader-be/sloader.bin" --be-post1 "$out/prom/post1-be/post1.bin" \
-      --le-sloader "$out/prom/sloader/sloader.bin" --le-post1 "$out/prom/post1/post1.bin" \
+      --le-sloader "$out/prom/sloader/sloader.bin" --le-post1 "$out/prom/post1/post1.bin" --version "$out/prom/version/version.bin" \
       --be-unpack "$out/prom/unpack-mips/unpack.bin" --le-unpack "$out/prom/unpack-mipsel/unpack.bin" \
       --append arcfw="$out/devarc/flash-o2prom.bin" --pack-arcfw "${nt_env[@]}" >"$out/pack.log" 2>&1 || { tail -5 "$out/pack.log"; exit 1; }
     # the host-side image check: fits the part, and both halves unpack to the builds they were packed from
@@ -47,6 +47,7 @@ o2prom_image() {
   else
     python3 "$repo/tools/pack/pack.py" "$layout" "$out/prom.bin" \
       --replace sloader="$out/prom/sloader/sloader.bin" --replace post1="$out/prom/post1/post1.bin" --replace firmware="$out/prom/firmware/firmware.bin" \
+      --replace version="$out/prom/version/version.bin" \
       --append arcfw="$out/devarc/flash-o2prom.bin" "${nt_env[@]}" >"$out/pack.log" 2>&1 || { tail -5 "$out/pack.log"; exit 1; }
   fi
 }

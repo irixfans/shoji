@@ -91,7 +91,7 @@ in_tooling() {
   (cd /src/ip27/prom/tools && python3 -m unittest test_ostype)
   (cd /src/tools/compare && python3 -m unittest test_promtrace test_scenario)
   (cd /src/tools/vhdisk && python3 -m unittest test_vhdisk)
-  (cd /src/tools/release && python3 -m unittest test_release test_build_iris)
+  (cd /src/tools/release && python3 -m unittest test_release test_build_iris test_disks)
   (cd /src/tools/ntsetup && python3 -m unittest test_devrefresh test_oemtree test_clonename test_probecheck test_checkinstall test_sifedit test_mktxtsetup test_mkoem test_setupcache test_update test_irixfw test_ip35_family test_audio_unattend test_ip22_family)
   (cd /src/tools/ntsetup/probes && python3 -m unittest test_oemprobe)
   (cd /src/tools/sgimkiso && CARGO_TARGET_DIR=/w/target-sgimkiso cargo test --locked)
@@ -109,7 +109,7 @@ in_tooling() {
   (cd /src/ip30/setup && python3 -m unittest)
   (cd /src/ip32/setup && python3 -m unittest)
   (cd /src/ip32/smoke && python3 -m unittest)
-  (cd /src/devarc && python3 -m unittest test_o2_cache_keys test_o2_serial_nodes test_o2_net_node test_o2prom_clock test_o2_byte_order test_o2_cold_reset test_o2_scsi test_flash_lane test_isp_wait test_ip27_park test_ip30_park test_ip35_park test_prelude test_console_log test_stop_dump test_launch_capture test_run_iris)
+  (cd /src/devarc && python3 -m unittest test_o2_cache_keys test_o2_serial_nodes test_o2_net_node test_o2prom_clock test_o2_byte_order test_o2_cold_reset test_o2_scsi test_flash_lane test_flash_conf test_isp_wait test_ip27_park test_ip30_park test_ip35_park test_prelude test_console_log test_stop_dump test_launch_capture test_run_iris)
   for d in crime kona odsy; do (cd /src/drivers/$d && python3 -m unittest test_oemsetup); done
   (cd /src/drivers/crime && python3 -m unittest test_ship)
   (cd /src/drivers/mgras && python3 -m unittest test_display_inf)

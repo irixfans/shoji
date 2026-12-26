@@ -103,10 +103,10 @@ class Env(unittest.TestCase):
 LAYOUT = pathlib.Path(__file__).resolve().parents[2] / "ip32/prom/layout.json"
 
 
-def built_segments(d, sizes=(0x4000, 0x4d44, 0x1000)):
-    """Linker-style sloader, post1 and firmware files (zero sums) in directory d."""
+def built_segments(d, sizes=(0x4000, 0x4d44, 0x1000, 0x100)):
+    """Linker-style sloader, post1, firmware and version files (zero sums) in directory d."""
     out = {}
-    for name, size in zip(("sloader", "post1", "firmware"), sizes):
+    for name, size in zip(("sloader", "post1", "firmware", "version"), sizes):
         seg = bytearray(0x40) + bytes([len(name)]) * (size - 0x44) + bytes(4)
         seg[8:12], seg[12:16], seg[0x10], seg[0x14:0x14 + len(name)] = b"SHDR", struct.pack(">I", size), len(name), name.encode()
         out[name] = pathlib.Path(d) / name
@@ -130,15 +130,11 @@ class OwnLayout(unittest.TestCase):
             with self.assertRaisesRegex(pack.PackError, "firmware.*--replace"):
                 self.pack(built)
 
-    def test_version_and_environment_are_the_committed_data(self):
+    def test_the_environment_is_the_committed_data(self):
         data = LAYOUT.parent / "data"
         with tempfile.TemporaryDirectory() as d:
             flash = self.pack(built_segments(d))
         self.assertEqual(flash[0x4000:0x4400], (data / "env-factory.bin").read_bytes())
-        v = (data / "version.bin").read_bytes()
-        at = flash.find(v)
-        self.assertEqual(at % pack.SEGMENT_ALIGN, 0)
-        self.assertGreater(at, 0x9000)
 
     def test_seeded_environment_is_the_prom_layout_with_the_erased_tail(self):
         with tempfile.TemporaryDirectory() as d:
@@ -151,7 +147,7 @@ class OwnLayout(unittest.TestCase):
     def test_a_segment_that_outgrows_its_slot_moves_the_next_and_is_refused(self):
         with tempfile.TemporaryDirectory() as d:
             with self.assertRaisesRegex(pack.PackError, "env.*0x4000"):
-                self.pack(built_segments(d, (0x4200, 0x4d44, 0x1000)))
+                self.pack(built_segments(d, (0x4200, 0x4d44, 0x1000, 0x100)))
 
     def test_every_segment_of_the_image_has_good_sums(self):
         with tempfile.TemporaryDirectory() as d:
@@ -164,6 +160,11 @@ class OwnLayout(unittest.TestCase):
 
 
 class O2Data(unittest.TestCase):
+    def test_no_committed_data_carries_sgis_debug_sections(self):
+        for f in o2data.DATA.iterdir():
+            for mark in (b".mdebug", b".symtab", b"version.s"):
+                self.assertNotIn(mark, f.read_bytes(), f.name)
+
     def test_the_committed_data_is_what_the_manifest_says(self):
         self.assertEqual(o2data.check(), [])
 

@@ -1,5 +1,5 @@
 //! Origin 300 (IP35 software platform, IP45 board) on QEMU's `origin300`, started little-endian at
-//! the reset vector by `x-cpu-byte-order`. The console is the IOC3 UART on the IO-8 behind XBridge
+//! the reset vector by the flash image's mode word (`flash-conf.py`). The console is the IOC3 UART on the IO-8 behind XBridge
 //! head F (widget 15), reached through a TLB entry with the uncached I/O attribute (KSEG1 cannot
 //! reach it). Disks are found by probing head E's option slots and the SCSI targets behind each ISP1040.
 //!
@@ -283,8 +283,8 @@ global_asm!(
     ".section .text.reset,\"ax\"",
     ".globl _start",
     "_start:",
-    // QEMU patches the PROM's configuration block, 0x50 bytes at offset 0x60 (processor mode word
-    // and clock, machine type, checksum), whatever the image holds there, so the code moves out of
+    // The PROM's configuration block, 0x50 bytes at offset 0x60, holds our mode word (flash-conf.py)
+    // and QEMU patches the rest (processor clock, machine type, checksum), so the code moves out of
     // the way to .text, which also clears the exception vectors at 0x200.
     "  j start_ip35",
     "  nop",
