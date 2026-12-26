@@ -298,6 +298,12 @@ class Packaging(unittest.TestCase):
             release.sgi_prom(self.cfg, "ip27", d)
         self.assertIn("pins", str(cm.exception))
 
+    def test_archive_guides_name_this_release_and_its_qemu(self):
+        text = (self.family("ip35") / "install.md").read_text()
+        self.assertNotIn("VERSION", text)
+        self.assertIn("shoji-t1-nt4-origin300.chd", text)
+        self.assertIn(f"sgi-origami-{self.cfg['qemu']}", text)
+
     def test_no_guide_asks_the_reader_to_join_or_patch_a_file(self):
         for name in release.user_pages(self.cfg):
             text = (REPO / "docs/release" / name).read_text()

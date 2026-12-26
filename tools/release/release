@@ -421,7 +421,9 @@ def family_tree(cfg, repo, family, commit, version, build_dir, fw, sgimkiso, sgi
     p = put(out, "bin/sgimkiso", pathlib.Path(sgimkiso).read_bytes())
     os.chmod(p, 0o755)
     for n in user_pages(cfg):
-        put(out, n, (repo / "docs/release" / n).read_bytes())
+        text = (repo / "docs/release" / n).read_text()
+        text = text.replace("sgi-origami-QEMU-VERSION", f"sgi-origami-{cfg['qemu']}").replace("shoji-VERSION-", f"shoji-{version}-")
+        put(out, n, text.encode())
     put(out, "what-works.md", what_works(cfg, repo, family).encode())
     notices(cfg, repo, out)
     put(out, "SOURCE-COMMIT", (commit + "\n").encode())

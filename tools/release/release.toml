@@ -2,6 +2,9 @@
 # `build:NAME` its answer set asks for) and the firmware of each install route as ready files. Paths in `from` are relative to the firmware
 # directory build-firmware fills; `to` is the path in the archive.
 
+# the QEMU sgi-origami release the guides name
+qemu = "11.1.90-19"
+
 # the size of an IP35 machine's settings store
 nvram0-bytes = 32768
 
