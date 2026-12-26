@@ -69,6 +69,8 @@ struct Unit {
     /// Written by hand, from `recomp/hand`.
     hand: bool,
     addr: u64,
+    /// The other addresses a hand-written routine serves.
+    copies: Vec<u64>,
     text: String,
     file: syn::File,
     name: String,
@@ -91,7 +93,11 @@ impl Unit {
             _ => None,
         });
         let aliases = aliases.collect();
-        Ok(Unit { hand: false, addr, text, file, name, aliases })
+        Ok(Unit { hand: false, addr, copies: Vec::new(), text, file, name, aliases })
+    }
+
+    fn addresses(&self) -> impl Iterator<Item = u64> + '_ {
+        std::iter::once(self.addr).chain(self.copies.iter().copied())
     }
 
     /// rustc denies a runtime symbol's name on a routine that does not take and return as much, so it gets `sgi_`
@@ -127,7 +133,7 @@ impl Unit {
                 return Err("not one runtime routine".into());
             };
             let name = n.ident.to_string();
-            return Ok(Unit { hand: true, addr, text, file, name, aliases: BTreeMap::new() });
+            return Ok(Unit { hand: true, addr, copies: Vec::new(), text, file, name, aliases: BTreeMap::new() });
         }
         Ok(Unit { hand: true, ..Unit::parse(addr, text)? })
     }
@@ -262,16 +268,21 @@ fn features(u: &Unit, out: &mut BTreeSet<String>) {
     }
 }
 
-/// The reviewed list, `routines.tsv`: address, name and reason, one routine a line.
+/// The reviewed list, `routines.tsv`: address, name and reason, one routine a line. A later line with the same name is
+/// another copy of that routine and has no file.
 fn hand_written(dir: &Path) -> Result<Vec<Unit>, Box<dyn Error>> {
     let list = fs::read_to_string(dir.join("routines.tsv"))?;
-    let mut units = Vec::new();
+    let mut units: Vec<Unit> = Vec::new();
     for line in list.lines().filter(|l| !l.is_empty() && !l.starts_with('#')) {
         let mut fields = line.split('\t');
         let (Some(addr), Some(name), Some(_why)) = (fields.next(), fields.next(), fields.next()) else {
             return Err(format!("routines.tsv: not address, name and reason: {line}").into());
         };
         let addr = u64::from_str_radix(addr.trim_start_matches("0x"), 16)?;
+        if let Some(u) = units.iter_mut().find(|u| u.name == name) {
+            u.copies.push(addr);
+            continue;
+        }
         let file = format!("r_{addr:08x}.rs");
         let unit = Unit::parse_hand(addr, fs::read_to_string(dir.join(&file))?).map_err(|e| format!("{file}: {e}"))?;
         // the runtime's exception entry calls its handler by this name, so the list and the file must agree
@@ -347,7 +358,7 @@ pub fn generate_for(
     let mut report = Report::default();
     let callees = hand.map(callees).transpose()?.unwrap_or_default();
     let hand = hand.map(hand_written).transpose()?.unwrap_or_default();
-    let by_hand: BTreeSet<u64> = hand.iter().map(|u| u.addr).collect();
+    let by_hand: BTreeSet<u64> = hand.iter().flat_map(Unit::addresses).collect();
     let mut good = Vec::new();
     // why each routine that is not in the crate is not, by name
     let mut absent = BTreeMap::new();
@@ -403,13 +414,22 @@ pub fn generate_for(
     // translated callers know a hand-written routine by its address or by the translator's name for it
     let mut unnamed: BTreeMap<String, &Unit> = good
         .iter()
-        .filter(|u| u.hand)
-        .flat_map(|u| [Some(format!("fn_{:08x}", u.addr)), replaced.get(&u.addr).cloned()].into_iter().flatten().map(move |n| (n, u)))
+        // recomp_reset takes the runtime's arguments, so a translated call to SGI's reset routine must not reach it
+        .filter(|u| u.hand && u.name != "recomp_reset")
+        .flat_map(|u| u.addresses().map(move |addr| (u, addr)))
+        .flat_map(|(u, addr)| {
+            // units suffix a name with the address when another routine has it too
+            let names = [format!("fn_{addr:08x}"), format!("{}_{addr:08x}", u.name)];
+            names.into_iter().chain(replaced.get(&addr).cloned()).map(move |n| (n, u))
+        })
         .filter(|(n, _)| !set.contains_key(n))
         .collect();
     for (addr, name) in &callees {
-        if let Some(u) = good.iter().find(|u| u.addr == *addr && u.name != *name) {
-            unnamed.insert(name.clone(), u);
+        if let Some(u) = good.iter().find(|u| u.addresses().any(|a| a == *addr)) {
+            unnamed.insert(format!("{name}_{addr:08x}"), u);
+            if u.name != *name {
+                unnamed.insert(name.clone(), u);
+            }
         }
     }
     for (old, addr) in &renamed {

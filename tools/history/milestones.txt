@@ -6,10 +6,10 @@ d443109f8a248cc4fcbe6bfa056e6fe2f6996acd first commits: elf2coff converts data s
 632c740ed1073ae744da386c6456f67407424708 first commits: a Rust DriverEntry for NT 4.0 MIPS
 ca844ad7ce3dbc44dc5fcd9ee8fc77c2b5f6b360 first rebuilt O2 PROM code: the first-stage loader
 806f1ddf33ec4db8e21af06d5194bc9ddcd97b15 NT's first desktop, on the Indy
-b246c124098b090ea9604797bf0f495dd95faf70 first NT desktop on the Origin 2000
+14e43260a05fbb31b9cddfca8d867a5c7ec5d988 first NT desktop on the Origin 2000: its keyboard and mouse driver
 68d8910bbb044412cfc1344167321d5905bb6078 first rebuilt IP27 (Origin 200/2000) PROM routines
 498a1f896ac893da0618aca3273c08ef5d5b0be9 first NT desktop on the Origin 200, with the RAD4 miniport
-2c3d9863adf18e86f246794c2a244c8c6ec8ca07 first NT desktop on the O2
+f7c1a3caac41a1bc953256f3446bf92fbdb728d5 first NT desktop on the O2: the GBE display miniport
 3e3ae5cea95c400559df2b01a4953e57735088b3 NT first running on the Origin 300
 0648d6644e0fd7a5fcd000d2b9f82fa3b877a38f NT first booting on the Octane
 85e3e002fe135ad857736fe7de42e8d1d4d01139 first network: NT pings through ioc3net.sys

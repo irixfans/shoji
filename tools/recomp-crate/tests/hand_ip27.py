@@ -540,6 +540,24 @@ class Armed(unittest.TestCase):
         self.assertEqual(m.reports()[0], 9 << 2)
 
 
+class SaveContext(unittest.TestCase):
+    def test_stores_each_register_at_its_number_and_changes_none(self):
+        m = Machine()
+        m.load(ELF)
+        values = [0, *(0x1111_2222_0000_0000 + n for n in range(1, 32))]
+        values[4], values[31] = BUFFER, RETURN
+        for n in range(1, 32):
+            m.put(n, values[n])
+        m.uc.mem_write(BUFFER & 0x1FFFFFFF, b"\xee" * 264)
+        m.uc.emu_start(SYM["recomp_save_gpr_context"], RETURN, count=100)
+        self.assertEqual(m.uc.reg_read(mc.UC_MIPS_REG_PC) & M64, RETURN)
+        self.assertEqual([m.reg(n) for n in range(32)], values)
+        got = struct.unpack(E + "33Q", bytes(m.uc.mem_read(BUFFER & 0x1FFFFFFF, 264)))
+        # no slot for register 0 or for the buffer's own address, and nothing past register 31
+        untouched = 0xEEEEEEEEEEEEEEEE
+        self.assertEqual(list(got), [untouched if n in (0, 4, 32) else values[n] for n in range(33)])
+
+
 PROM_WINDOW = 0xC00000001FC00000
 
 

@@ -4,8 +4,8 @@ repo = "https://github.com/jamesbraid/iris"
 
 [[branch]]
 name = "indy-little-endian"
-ref = "refs/tags/shoji-preview-20261224a"
-sha = "f733e2234bf0d2defb16b22de0a878a7468be31c"
+ref = "refs/tags/v2026.12.26"
+sha = "c07d702096b7ea891d055b63d13239ba88fe6c9f"
 
 [build]
 image = "docker.io/library/rust:1-trixie"

@@ -31,6 +31,15 @@ const ROUTINES: &[&str] = &[
     "longjmp",
     "arm_fault_return",
     "drop_fault_return",
+    "save_gpr_context",
+];
+
+// the second program's copies, by the names its translated units declare
+const COPIES: &[&str] = &[
+    "setjmp as fn_c000000011c7e960",
+    "longjmp as fn_c000000011c7e994",
+    "arm_fault_return as setfault_c000000011c7e9d4",
+    "drop_fault_return as restorefault_c000000011c7ea3c",
 ];
 
 // what the reset routines call that is translated, or not there yet; hand_ip27.py sees the calls
@@ -93,6 +102,10 @@ fn check(image: &recomp_crate::images::Image, routines: &[&str], stand_ins: &[&s
         let hand = root.join("recomp").join(image.hand);
         recomp_crate::generate_for(image, &d.join("units"), "{}", &d.join("crate"), &root.join("recomp/rt"), Some(&hand), None, &BTreeSet::new())
             .unwrap();
+        let routines_rs = fs::read_to_string(d.join("crate/src/routines.rs")).unwrap();
+        for copy in COPIES.iter().filter(|_| name == "ip27") {
+            assert!(routines_rs.contains(&format!("::{copy};")), "{copy}");
+        }
         let spec = root.join(format!("ip27/prom/targets/{order}-r10000-none.json"));
         assert_eq!(clippy::hand_findings(&d.join("crate"), &spec, &d.join("clippy")), []);
         fs::write(

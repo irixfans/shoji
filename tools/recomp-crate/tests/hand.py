@@ -200,6 +200,24 @@ class BusFlush(unittest.TestCase):
             self.assertEqual(seen, [(False, at, 8) for at in (0x14000008, 0x14000200, 0x1F310008)], name)
 
 
+class Read64(unittest.TestCase):
+    def test_returns_the_doubleword_from_one_load(self):
+        uc = machine()
+        uc.mem_write(0x200100, struct.pack(E + "Q", 0x8123456789ABCDEF))
+        seen = []
+        uc.hook_add(
+            unicorn.UC_HOOK_MEM_READ | unicorn.UC_HOOK_MEM_WRITE,
+            lambda uc, kind, at, size, value, _: seen.append((kind == unicorn.UC_MEM_WRITE, at, size)),
+            begin=0x200000,
+            end=0x2001FF,
+        )
+        call(uc, "read64_halves", 0x80200100)
+        first, second = get(uc, 2), get(uc, 3)
+        high, low = (second, first) if LE else (first, second)
+        self.assertEqual((high, low), (0x81234567, 0x89ABCDEF))
+        self.assertEqual(seen, [(False, 0x200100, 8)])
+
+
 def secondary(uc, size):
     """Emulates the tags of a secondary cache of `size` bytes, which Unicorn lacks."""
     tags, lo = {}, [0, 0]

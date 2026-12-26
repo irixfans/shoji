@@ -159,6 +159,26 @@ fn a_listed_hand_written_routine_replaces_the_translated_one() {
 }
 
 #[test]
+fn a_second_line_for_a_name_is_another_copy_of_the_hand_written_routine() {
+    let d = dir("copy");
+    fs::create_dir_all(d.join("hand")).unwrap();
+    fs::write(d.join("hand/routines.tsv"), "0x81000000\tleaf\twhy\n0x81000200\tleaf\twhy\n").unwrap();
+    fs::write(d.join("hand/r_81000000.rs"), LEAF).unwrap();
+    fs::write(d.join("hand/callees.tsv"), "0x81000200\tour_name\n").unwrap();
+    // the callers know the copy by its address, the translator's name for it and ours
+    let caller = CALLER.replace("fn outside(a0: ::core::ffi::c_int);", "fn fn_81000200(a0: u32); fn theirs(a0: u32); fn our_name_81000200(a0: u32);");
+    fs::write(d.join("units/r_81000200.rs"), LEAF.replace("fn leaf", "fn theirs")).unwrap();
+    fs::write(d.join("units/r_81010000.rs"), caller.replace("outside(1)", "fn_81000200(1); theirs(2); our_name_81000200(3)")).unwrap();
+    let results = r#"{"0x81000200": {"status": "pass"}, "0x81010000": {"status": "pass"}}"#;
+    let out = d.join("out");
+    let r = generate(&d.join("units"), results, &out, &d.join("rt"), Some(&d.join("hand")), None, &BTreeSet::new()).unwrap();
+    assert_eq!((r.included, r.missing.len()), (2, 0), "{:?}", r.missing);
+    assert!(!out.join("src/g_8100").exists());
+    let (ok, err) = check(&out);
+    assert!(ok, "{err}");
+}
+
+#[test]
 fn a_hand_declaration_reaches_a_translated_routine_by_the_name_callees_gives_its_address() {
     let d = dir("callees");
     fs::create_dir_all(d.join("hand")).unwrap();
@@ -178,6 +198,42 @@ fn a_hand_declaration_reaches_a_translated_routine_by_the_name_callees_gives_its
     let results = r#"{"0x81000000": {"status": "differs"}}"#;
     let r = generate(&d.join("units"), results, &out, &d.join("rt"), Some(&d.join("hand")), None, &BTreeSet::new()).unwrap();
     assert!(r.missing.contains(&("our_name".to_string(), 1, "differs".to_string())), "{:?}", r.missing);
+}
+
+#[test]
+fn a_translated_call_to_the_reset_routine_does_not_bind_to_our_reset_half() {
+    let d = dir("reset");
+    fs::create_dir_all(d.join("hand")).unwrap();
+    fs::write(d.join("hand/routines.tsv"), "0x81000000\trecomp_reset\twhy\n").unwrap();
+    fs::write(d.join("hand/r_81000000.rs"), LEAF.replace("fn leaf", "fn recomp_reset")).unwrap();
+    let caller = CALLER.replace("    fn leaf(a0: ::core::ffi::c_uint) -> ::core::ffi::c_uint;\n", "    fn fn_81000000();\n");
+    fs::write(d.join("units/r_81000100.rs"), caller.replace("leaf(a0)", "fn_81000000();\n    a0")).unwrap();
+    let results = r#"{"0x81000000": {"status": "differs"}, "0x81000100": {"status": "pass"}}"#;
+    let out = d.join("out");
+    let r = generate(&d.join("units"), results, &out, &d.join("rt"), Some(&d.join("hand")), None, &BTreeSet::new()).unwrap();
+    assert!(r.missing.iter().any(|m| m.0 == "fn_81000000"), "{:?}", r.missing);
+    let (ok, err) = check(&out);
+    assert!(ok, "{err}");
+}
+
+// the units suffix a name with the address when two routines have it
+#[test]
+fn a_suffixed_name_reaches_the_hand_written_routine_at_its_address() {
+    let d = dir("suffixed");
+    fs::create_dir_all(d.join("hand")).unwrap();
+    fs::write(d.join("hand/routines.tsv"), "0x81000000\tleaf\twhy\n0x81000200\tother\twhy\n").unwrap();
+    fs::write(d.join("hand/r_81000000.rs"), LEAF).unwrap();
+    fs::write(d.join("hand/r_81000200.rs"), LEAF.replace("fn leaf", "fn other")).unwrap();
+    fs::write(d.join("hand/callees.tsv"), "0x81000200\tour_name\n").unwrap();
+    let caller = CALLER.replace("fn leaf(", "fn leaf_81000000(").replace("leaf(a0)", "leaf_81000000(our_name_81000200(a0))");
+    let caller = caller.replace("    fn outside", "    fn our_name_81000200(a0: ::core::ffi::c_uint) -> ::core::ffi::c_uint;\n    fn outside");
+    fs::write(d.join("units/r_81000100.rs"), caller).unwrap();
+    let results = r#"{"0x81000100": {"status": "pass"}}"#;
+    let out = d.join("out");
+    let r = generate(&d.join("units"), results, &out, &d.join("rt"), Some(&d.join("hand")), None, &BTreeSet::new()).unwrap();
+    assert_eq!(r.missing, [("outside".to_string(), 1, "no unit".to_string())]);
+    let (ok, err) = check(&out);
+    assert!(ok, "{err}");
 }
 
 #[test]
