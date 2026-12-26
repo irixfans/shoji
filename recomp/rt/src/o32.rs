@@ -2,13 +2,19 @@
 
 use core::arch::{asm, global_asm};
 
+// as each PROM's translated callers type `setjmp`'s buffer
+#[cfg(feature = "ip24-reset")]
+type JmpBuf = core::ffi::c_void;
+#[cfg(not(feature = "ip24-reset"))]
+type JmpBuf = u32;
+
 extern "C" {
     /// Saves the caller's preserved registers in the 13 words at `buf` and returns 0.
     #[link_name = "recomp_setjmp"]
-    pub fn setjmp(buf: *mut u32) -> i32;
+    pub fn setjmp(buf: *mut JmpBuf) -> i32;
     /// Returns again from the `setjmp` that filled the buffer at `buf`, with `value`, or 1 when `value` is 0.
     #[link_name = "recomp_longjmp"]
-    pub fn longjmp(buf: i32, value: i32) -> !;
+    pub fn longjmp(buf: *mut core::ffi::c_void, value: i32) -> !;
     /// Calls `function(x, y, z, function)` with the stack 32 bytes under `top`, or under the current one when `top`
     /// is 0, and returns what it returns.
     #[link_name = "recomp_call_on_stack"]

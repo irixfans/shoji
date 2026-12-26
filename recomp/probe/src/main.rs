@@ -66,7 +66,7 @@ probe! {
 unsafe fn setjmp_twice(buf: *mut u32) -> i32 {
     let got = rt::setjmp(buf);
     if got == 0 {
-        rt::longjmp(buf as i32, core::ptr::read_volatile(buf.add(13)) as i32);
+        rt::longjmp(buf.cast(), core::ptr::read_volatile(buf.add(13)) as i32);
     }
     got
 }

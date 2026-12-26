@@ -73,14 +73,14 @@ pub unsafe extern "C" fn dispatch_interrupts() {
     // jump buffers as translated callers declare them
     (0x8100_4000, r#"extern "C" {
     fn fn_810464c0(a0: *mut u32) -> u64;
-    fn fn_810464fc(a0: i32, a1: i32);
+    fn fn_810464fc(a0: *mut core::ffi::c_void, a1: i32);
 }
 #[inline(never)]
 #[no_mangle]
 pub unsafe extern "C" fn jumps() -> i32 {
     let got = fn_810464c0(0x8020_0100 as *mut u32) as i32;
     if got == 0 {
-        fn_810464fc(0x8020_0100u32 as i32, 7);
+        fn_810464fc(0x8020_0100usize as *mut core::ffi::c_void, 7);
     }
     got
 }
