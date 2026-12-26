@@ -19,6 +19,7 @@ import tempfile
 import threading
 import time
 import tomllib
+import types
 import unittest
 import unittest.mock
 import zlib
@@ -3746,16 +3747,26 @@ class SerialtestTest(unittest.TestCase):
         srv = socket.socket(socket.AF_UNIX)
         srv.bind(str(self.p / "b.sock"))
         srv.listen(1)
-        got = []
+        srv.settimeout(120)
+        got, finished = [], threading.Event()
 
         def guest():
+            try:
+                serve()
+            finally:
+                finished.set()
+
+        def serve():
             c, _ = srv.accept()
             c.settimeout(20)
             for mark in (b"rxreadya\r\n", b"rxreadyb\r\n"):
                 c.sendall(mark)
                 buf = b""
                 while len(buf) < len(pat) + 1 + need:
-                    buf += c.recv(8)
+                    more = c.recv(8)
+                    if not more:
+                        raise EOFError("the peer hung up")
+                    buf += more
                     time.sleep(0.001)
                 c.sendall(pat)
                 c.settimeout(1.0)
@@ -3770,11 +3781,18 @@ class SerialtestTest(unittest.TestCase):
                 c.settimeout(20)
                 got.append(buf)
             c.close()
+            # the peer calls again only once it has read everything
+            srv.accept()[0].close()
 
+        # the peer runs until its time is up: end it when the guest is done, however long that takes on a busy host
+        clock = types.SimpleNamespace(sleep=time.sleep, time=lambda: float("inf") if finished.is_set() else time.time())
         t = threading.Thread(target=guest)
         t.start()
-        st.peer(self.p, 12, delay=0.2)
+        with unittest.mock.patch.object(st, "time", clock):
+            st.peer(self.p, 120, delay=0.2)
         t.join()
+        srv.close()
+        self.assertEqual(len(got), 2)
         for g in got:
             self.assertEqual(g[:len(pat) + 1], pat + b"\x1a")
             self.assertEqual(set(g[len(pat) + 1:]), {ord("x")})
