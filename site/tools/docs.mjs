@@ -3,7 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import MarkdownIt from "markdown-it";
 
-export const REPO_URL = "https://github.com/jamesbraid/shoji";
+export const REPO_URL = "https://github.com/irixfans/shoji";
 
 const md = new MarkdownIt({ html: false, linkify: false });
 
@@ -45,22 +45,16 @@ export function render(file, options) {
   const tokens = md.parse(source, {});
   const ids = headings(source);
   let heading = 0;
-  let labels = [];
-  let column = 0;
-  for (const [i, token] of tokens.entries()) {
+  for (const token of tokens) {
     if (token.type === "heading_open") token.attrSet("id", ids[heading++].id);
-    // cells carry their column's name so a phone can stack them
-    if (token.type === "thead_open") labels = [];
-    if (token.type === "th_open") labels.push(tokens[i + 1].content);
-    if (token.type === "tr_open") column = 0;
-    if (token.type === "td_open") token.attrSet("data-label", labels[column++] ?? "");
     for (const child of token.children ?? []) {
       if (child.type === "link_open") child.attrSet("href", rewriteLink(child.attrGet("href"), file, options));
     }
   }
   const html = md.renderer
     .render(tokens, md.options, {})
-    .replaceAll("<table>", '<div class="table"><table>')
+    // wide tables scroll in their own box, which the keyboard has to reach
+    .replaceAll("<table>", '<div class="table" role="region" aria-label="Table" tabindex="0"><table>')
     .replaceAll("</table>", "</table></div>");
   return { html, headings: ids, source };
 }

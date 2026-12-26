@@ -49,7 +49,7 @@
   "archives": [
     {
       "name": "shoji-VERSION-ip22.tar.gz",
-      "what": "Indy: drivers, firmware, CD builder",
+      "what": "Indy",
       "url": null
     },
     {
@@ -79,23 +79,11 @@
     },
     {
       "name": "SHA256SUMS",
-      "what": "Checksums of the files above",
-      "url": null
-    },
-    {
-      "name": "SHA256SUMS.sig",
-      "what": "Signature of the checksums",
+      "what": "Checksums",
       "url": null
     }
   ],
   "proms": [
-    {
-      "name": "ip24prom-5.3revb10.bin",
-      "for": "Indy",
-      "url": "https://origami-dist.irix.fans/prom/ip24prom-5.3revb10.bin",
-      "size": 524288,
-      "sha256": "333a0b2e39bb828a28a758b6f633ae7290030129dc747297a1be68dc317b86ae"
-    },
     {
       "name": "ip27prom-6.156.img",
       "for": "Origin 200 and 2000",

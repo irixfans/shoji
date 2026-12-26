@@ -19,7 +19,7 @@ test("links between rendered pages stay on the site", () => {
 });
 
 test("other files link to the built commit on GitHub", () => {
-  assert.equal(link("../../LICENSE"), "https://github.com/jamesbraid/shoji/blob/abc/LICENSE");
+  assert.equal(link("../../LICENSE"), "https://github.com/irixfans/shoji/blob/abc/LICENSE");
 });
 
 test("a missing file or anchor fails the build", () => {
@@ -27,9 +27,9 @@ test("a missing file or anchor fails the build", () => {
   assert.throws(() => link("b.md#nope"), /no anchor/);
 });
 
-test("tables label their cells and comments are dropped", () => {
+test("tables scroll in their own box and comments are dropped", () => {
   const { html } = render("docs/release/a.md", options);
-  assert.match(html, /<td data-label="V">1<\/td>/);
+  assert.match(html, /<div class="table" [^>]*><table>/);
   assert.doesNotMatch(html, /x --/);
 });
 

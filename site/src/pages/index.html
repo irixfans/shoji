@@ -1,63 +1,32 @@
-<header class="hero">
+<div class="hero">
 <div class="lead">
 <p class="welcome">WELCOME TO</p>
 <h1><img src="/art/badge.png" alt="shoji powered" width="724" height="308"></h1>
-<p class="pitch">Windows NT 4.0 on Silicon Graphics machines.</p>
-<p class="actions"><a class="key primary" href="/start/">Get started</a> <a class="key" href="/downloads/">Downloads</a></p>
-<p class="caveat">Tech preview. It runs in emulators and has never been tried on real hardware.</p>
+<div class="win dialog">
+<div class="bar"><span>shoji</span><i aria-hidden="true">&times;</i></div>
+<div class="body">
+<p>Windows NT 4.0 on Silicon Graphics machines.</p>
+<p class="actions"><a class="key default" href="/downloads/">Download a disk</a> <a class="key" href="/install/">How to install</a></p>
 </div>
-<div class="scene">
-<img class="rack" src="/art/origin2000-rack.webp" alt="SGI Origin 2000 rack">
-<img class="o300" src="/art/origin300.webp" alt="SGI Origin 300">
-<img class="indy" src="/art/indy.webp" alt="SGI Indy">
 </div>
-</header>
+</div>
+<div class="scene"><img src="/art/hero-indy.webp" alt="SGI Indy running Windows NT 4.0" width="1776" height="1332"></div>
+</div>
 
 <section class="sheet what">
 <div>
 <h2>What it is</h2>
-<p>Windows NT for MIPS never supported SGI's machines. shoji adds what was missing: firmware, HALs and drivers.</p>
-<p>How much works differs from machine to machine. <a href="/docs/features/">See what works</a>.</p>
+<p>Windows NT for MIPS never supported SGI's machines. shoji adds the firmware, HALs and drivers. <a href="/about/">About shoji</a></p>
 </div>
 {{SHOT}}
 </section>
 
-<section class="machines">
-<h2>Machines</h2>
+<section class="supported">
+<h2>Supported machines</h2>
 <ul>
-<li>
-<div class="stage"><img src="/art/indy.webp" alt="" loading="lazy"></div>
-<h3>Indy</h3>
-<p>R4400. Runs on our build of iris.</p>
-<p><a class="key" href="/docs/install-indy/">Install guide</a></p>
-</li>
-<li>
-<div class="stage flat"><img src="/screens/o2-nt-desktop.png" alt="" loading="lazy"></div>
-<h3>O2</h3>
-<p>R5000 or R10000. Runs on QEMU.</p>
-<p><a class="key" href="/docs/install-o2/">Install guide</a></p>
-</li>
-<li>
-<div class="stage"><img src="/art/origin2000-rack.webp" alt="" loading="lazy"></div>
-<h3>Origin 200 and 2000</h3>
-<p>One or two nodes. Runs on QEMU.</p>
-<p><a class="key" href="/docs/install-origin/">Install guide</a></p>
-</li>
-<li>
-<div class="stage"><img src="/art/origin300.webp" alt="" loading="lazy"></div>
-<h3>Origin 300 family</h3>
-<p>Origin 300, Fuel, Origin 350, Tezro, Onyx 350. Runs on QEMU.</p>
-<p><a class="key" href="/docs/install-origin300/">Install guide</a></p>
-</li>
+<li><div class="stage"><img src="/art/card-indy.webp" alt="SGI Indy" width="600" height="450"></div><p>Indy</p></li>
+<li><div class="stage"><img src="/art/card-o2.webp" alt="SGI O2" width="600" height="450"></div><p>O2</p></li>
+<li><div class="stage"><img src="/art/card-origin2000.webp" alt="SGI Origin 2000 and Origin 200" width="600" height="450"></div><p>Origin 200 and 2000</p></li>
+<li><div class="stage"><img src="/art/card-origin300.webp" alt="SGI Origin 300" width="600" height="450"></div><p>Origin 300, Fuel, Origin 350, Tezro, Onyx 350</p></li>
 </ul>
-</section>
-
-<section class="sheet">
-<h2>Start</h2>
-<ol class="steps">
-<li>Get the emulator for your machine.</li>
-<li>Download a ready-made disk, or build an install CD from your own NT 4.0 MIPS CD.</li>
-<li>Boot it.</li>
-</ol>
-<p><a class="key" href="/start/">The steps in full</a></p>
 </section>
