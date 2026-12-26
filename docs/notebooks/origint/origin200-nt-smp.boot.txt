@@ -1,0 +1,18 @@
+# Origin 200 (origin200 -smp 2), NT 4.0 build 1381 multiprocessor kernel (NTKRNLMP.EXE as ntoskrnl.exe), from the loader to the logon dialog and the desktop
+# QEMU sgi-origami bee53b3eb8f, CPUs restarted little-endian by x-cpu-byte-order; devarc features bridge-le,display5; HAL with the second-processor start; same key script as origin200-nt-input.boot.txt
+# screendumps: origin200-nt-smp-logon.png (225 s), origin200-nt-smp-desktop.png (440 s; the Shut Down box is a scripted alt-f4 that landed on the desktop)
+
+[J...
+.......
+OrigiNT HAL (IP27): Hub 0x1c10106d, Bridge 0x4c00206d at widget 8, nasid 0, cpu A, Count 90024791 Hz
+Microsoft (R) Windows NT (TM) Version 4.0 (Build 1381: Service Pack 1).
+2 System Processors [65 MB Memory] MultiProcessor Kernel
+originkbd: IOC3 at bus address 10000000
+originkbd: keyboard reset replies 00aafa02
+originkbd: keyboard enable replies 0000fa01
+originkbd: mouse reset replies 00aafa03
+originkbd: mouse enable replies 0000fa01
+originkbd: ready
+......
+
+# info registers after 450 s: cpu 0 pc 0xffffffff801147e4, cpu 1 pc 0xffffffff801147fc (the same kernel routine, not identified)

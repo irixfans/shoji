@@ -1,0 +1,55 @@
+Command: tools/bootcheck/boot o2-audio, 2026-12-04, shoji main 07fa7cd4, QEMU O2 branch build 7c422cb2fc8 (test bench), PROM route, host load average about 230, one run, 23 min, exit 0.
+
+start 2026-12-04T06:36:49Z
+qemu-system-mips64: warning: nic sgi-mace-eth.0 has no peer
+bootcheck: o2-audio: audio: capture: 25151896 frames at 48000 Hz
+bootcheck: o2-audio: audio: click starts at frame 6400708.713: the source plays 6398308.713 frames from its own frame numbers; its tone is 93592 frames
+bootcheck: o2-audio: audio: left: gain 0.9982, tone +0.000 frames from where the click puts it, residual 1.78e-05 of the amplitude, 1000 Hz share 1.00000, last frame +0.3 from the source's, over 93360 frames
+bootcheck: o2-audio: audio: right: gain 0.9930, tone +0.001 frames from where the click puts it, residual 2.05e-05 of the amplitude, 2000 Hz share 1.00000, last frame +0.3 from the source's, over 93360 frames
+bootcheck: o2-audio: audio: volume 1 (set 61440, 49152): capture: 25151896 frames at 48000 Hz
+bootcheck: o2-audio: audio: volume 1 (set 61440, 49152): click starts at frame 14360503.713: the source plays 14358103.713 frames from its own frame numbers; its tone is 93592 frames
+bootcheck: o2-audio: audio: volume 1 (set 61440, 49152): left: gain 0.9982 of the expected 0.5957, tone +0.000 frames from where the click puts it, residual 2.97e-05 of the amplitude, 1000 Hz share 1.00000, last frame +0.3 from the source's, over 93360 frames
+bootcheck: o2-audio: audio: volume 1 (set 61440, 49152): right: gain 0.9933 of the expected 0.1059, tone +0.001 frames from where the click puts it, residual 1.58e-04 of the amplitude, 2000 Hz share 1.00000, last frame +0.3 from the source's, over 93360 frames
+bootcheck: o2-audio: audio: ok
+bootcheck: o2-audio: record: recording: 65536 frames at 22050 Hz
+bootcheck: o2-audio: record: left: gain 0.9986, residual 4.53e-04 of the amplitude, 1000 Hz share 1.00000, over 63331 frames
+bootcheck: o2-audio: record: right: gain 0.9943, residual 1.82e-03 of the amplitude, 2000 Hz share 1.00000, over 63331 frames
+bootcheck: o2-audio: record: ok
+guest audiotool.txt:
+mixer devices 00000001
+wave out devices 00000001
+mixerOpen 00000000
+mixerGetDevCaps 00000000 destinations 00000001
+mixerGetLineInfo 00000000 line 00000000 channels 00000002 controls 00000001
+mixerGetLineControls 00000000 control 00000000 type 50030001 max 0000ffff
+get volume 00000000 left 0000ffff right 0000ffff
+set volume 00000000 left 0000f000 right 0000c000
+get volume 00000000 left 0000f000 right 0000c000
+get volume, one channel 00000000 value 0000f000
+waveOutGetVolume 00000000 c000f000
+guest audiorec.txt:
+wave in devices 00000001
+waveInOpen 00000000 rate 00005622
+waveInStart 00000000
+waveInStop 00000000
+buffer 00000000 recorded 00004000 flags 00000003
+buffer 00000001 recorded 00004000 flags 00000003
+buffer 00000002 recorded 00004000 flags 00000003
+buffer 00000003 recorded 00004000 flags 00000003
+buffer 00000004 recorded 00004000 flags 00000003
+buffer 00000005 recorded 00004000 flags 00000003
+buffer 00000006 recorded 00004000 flags 00000003
+buffer 00000007 recorded 00004000 flags 00000003
+buffer 00000008 recorded 00004000 flags 00000003
+buffer 00000009 recorded 00004000 flags 00000003
+buffer 0000000a recorded 00004000 flags 00000003
+buffer 0000000b recorded 00004000 flags 00000003
+buffer 0000000c recorded 00004000 flags 00000003
+buffer 0000000d recorded 00004000 flags 00000003
+buffer 0000000e recorded 00004000 flags 00000003
+buffer 0000000f recorded 00004000 flags 00000003
+total 00040000
+waveInClose 00000000
+bootcheck: o2-audio: ok
+exit 0
+end 2026-12-04T07:00:12Z

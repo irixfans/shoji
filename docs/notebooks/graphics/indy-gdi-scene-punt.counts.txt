@@ -1,0 +1,5 @@
+......gdi image bus_writes=1259525 bus_reads=0 hw_fills=0 hw_copies=0 hw_text_runs=0 pushes=1
+gdi fills bus_writes=4101000 bus_reads=0 hw_fills=0 hw_copies=0 hw_text_runs=0 pushes=1000
+gdi copies bus_writes=4101000 bus_reads=0 hw_fills=0 hw_copies=0 hw_text_runs=0 pushes=1000
+gdi text bus_writes=1674500 bus_reads=0 hw_fills=0 hw_copies=0 hw_text_runs=0 pushes=500
+gdi geometry cx=1280 cy=1024 bpp=8 numeric_lanes=0

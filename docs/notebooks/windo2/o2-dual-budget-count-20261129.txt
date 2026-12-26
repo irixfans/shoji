@@ -1,0 +1,2 @@
+be: 35296119 instructions from the thunk to the firmware's entry; 5 dots on UART A, the longest silence 7149559 instructions (36.7 ms at 195 MHz)
+le: 58433644 instructions from the thunk to the firmware's entry; 11 dots on UART A, the longest silence 7162825 instructions (36.7 ms at 195 MHz)

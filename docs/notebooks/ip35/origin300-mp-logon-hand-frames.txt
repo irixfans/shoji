@@ -1,0 +1,16 @@
+origin300-mp-logon, one boot, a screendump every 20 s (QEMU build-fast of qemu d4090dc155c, STAGE=ntarc, shoji main 66ac7bf plus the Origin 300 processor-count change)
+columns: seconds, whole-box crop [236,160,326,120] (the old check), title strip [236,160,326,30], message and right side [330,190,232,90]
+160 ade5cf00b09a dd06f79e9023 1e7ea56f8d97
+180 ade5cf00b09a dd06f79e9023 1e7ea56f8d97
+200 32aaa299d4f2 dd06f79e9023 1e7ea56f8d97
+220 ade5cf00b09a dd06f79e9023 1e7ea56f8d97
+240 ade5cf00b09a dd06f79e9023 1e7ea56f8d97
+260 ade5cf00b09a dd06f79e9023 1e7ea56f8d97
+280 ade5cf00b09a dd06f79e9023 1e7ea56f8d97
+300 ade5cf00b09a dd06f79e9023 1e7ea56f8d97
+320 ade5cf00b09a dd06f79e9023 1e7ea56f8d97
+340 ade5cf00b09a dd06f79e9023 1e7ea56f8d97
+360 ade5cf00b09a dd06f79e9023 1e7ea56f8d97
+380 32aaa299d4f2 dd06f79e9023 1e7ea56f8d97
+400 ade5cf00b09a dd06f79e9023 1e7ea56f8d97
+420 ade5cf00b09a dd06f79e9023 1e7ea56f8d97

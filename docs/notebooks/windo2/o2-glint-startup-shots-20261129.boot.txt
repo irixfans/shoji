@@ -1,0 +1,44 @@
+run-dual-g.sh . startup 1 2 3 via tools/bootslot/bootslot; shoji origin/main 2b2acb0c; QEMU o2-2416 7c422cb2fc8 build-fast; the run tool tree; PROM 4.18 unpack sha256 a364664e8cb2 (ip32prom.image)
+ad48ed8a3bd88fd81329454d2649973ec35fb82568b1da6e70ac4833646cde49  <scratch>/dual-g/startup/prom.bin
+b515c228a0c9c663b3decbffc347899b3ac7be3a6d5190187291c9949965f468  <scratch>/dual-g/startup/prom/firmware/firmware.bin
+0800182399f10bbba81ea2882dee93facdd7f04ffaa664e0af54636f6c7445bc  <scratch>/dual-g/startup/prom/firmware-be/firmware.bin
+shoji 2b2acb0ce66f55f974ee93080d0bc6d170e2b6ca
+stopped prom-20261129T150739-673331
+run prom-20261129T150739-673331
+done <scratch>/dual-g/startup/cap-be-1 
+stopped prom-20261129T150921-6c8823
+run prom-20261129T150921-6c8823
+done <scratch>/dual-g/startup/cap-le-1 
+stopped prom-20261129T151113-b5db1a
+run prom-20261129T151113-b5db1a
+done <scratch>/dual-g/startup/cap-be-2 
+stopped prom-20261129T151235-d7a99f
+run prom-20261129T151235-d7a99f
+done <scratch>/dual-g/startup/cap-le-2 
+stopped prom-20261129T151347-d5437c
+run prom-20261129T151347-d5437c
+done <scratch>/dual-g/startup/cap-be-3 
+stopped prom-20261129T151451-c8a74e
+run prom-20261129T151451-c8a74e
+done <scratch>/dual-g/startup/cap-le-3 
+EXIT 0
+
+--- pairwise pixel diff (cmp.py: lockup box 140,858-440,958 and outside) ---
+be 1 2 in-box,out-of-box,out-bbox,in-bbox: (0, 0, None, None)
+be 2 3 in-box,out-of-box,out-bbox,in-bbox: (0, 0, None, None)
+be 1 3 in-box,out-of-box,out-bbox,in-bbox: (0, 0, None, None)
+be size (1280, 1024)
+le 1 2 in-box,out-of-box,out-bbox,in-bbox: (0, 0, None, None)
+le 2 3 in-box,out-of-box,out-bbox,in-bbox: (0, 0, None, None)
+le 1 3 in-box,out-of-box,out-bbox,in-bbox: (0, 0, None, None)
+le size (1280, 1024)
+--- sha256 of the six ppm ---
+d7d9a155815701f85eb66036e98cba2f00914de6579ff527185f8fdb6ef2ff2b  shot-be-1.ppm
+d7d9a155815701f85eb66036e98cba2f00914de6579ff527185f8fdb6ef2ff2b  shot-be-2.ppm
+d7d9a155815701f85eb66036e98cba2f00914de6579ff527185f8fdb6ef2ff2b  shot-be-3.ppm
+d7d9a155815701f85eb66036e98cba2f00914de6579ff527185f8fdb6ef2ff2b  shot-le-1.ppm
+d7d9a155815701f85eb66036e98cba2f00914de6579ff527185f8fdb6ef2ff2b  shot-le-2.ppm
+d7d9a155815701f85eb66036e98cba2f00914de6579ff527185f8fdb6ef2ff2b  shot-le-3.ppm
+--- glint.rs on origin/main ---
+1 crates/shojiart/src/glint.rs
+//! The animated chrome glint drawn while the PROM waits.

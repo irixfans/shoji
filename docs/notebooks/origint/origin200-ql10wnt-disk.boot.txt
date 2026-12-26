@@ -1,0 +1,183 @@
+# Origin 200 (origin200), installed NT on the ISP1040 disk, stock ql10wnt.sys. QEMU sgi-origami-bridge-le 1b9acc48e7a with CPU switch 4293215f4a7, 128 MiB; devarc ip27 feature bridge-le (shoji devarc-ip27-pci); shoji originit-hal-m3; NT 4.0 build 1381 MIPS. Trimmed to HAL and console lines. Source: evidence/originit-m3-20261123/boot-big-disk-console.txt.
+OrigiNT HAL (IP27): Hub 0x1c10106d, Bridge 0x4c00206d at widget 8, nasid 0, cpu A, Count 90030275 Hz
+Microsoft (R) Windows NT (TM) Version 4.0 (Build 1381: Service Pack 1).
+1 System Processor [65 MB Memory] 
+HAL: bus data get slot 0x0 off 0 len 4 -> 4
+HAL: assign slot 0x0: Ok(Assigned { ports: [(167772160, 256), (0, 0), (0, 0), (0, 0), (0, 0), (0, 0)], n_ports: 1, mems: [(201326592, 256), (0, 0), (0, 0), (0, HAL: bus data get slot 0x0 off 0 len 64 
+HAL: bus data set slot 0x0 off 0 len 64 -> 64
+HAL: translate if 5 bus 0 addr 0xa000000 space 1 -> Some((ffffc000, 1))
+HAL: get adapter master 1 sg 1 maxlen 4294967295
+HAL: common buffer 8192 bytes at 0x80b88000
+HAL: interrupt vector for level 1 vector 1
+HAL: enable vector 0x30
+HAL: bus data get slot 0x1 off 0 len 4 -> 4
+HAL: assign slot 0x1: Ok(Assigned { ports: [(167772416, 256), (0, 0), (0, 0), (0, 0), (0, 0), (0, 0)], n_ports: 1, mems: [(201326848, 256), (0, 0), (0, 0), (0, HAL: bus data get slot 0x1 off 0 len 64 
+HAL: bus data set slot 0x1 off 0 len 64 -> 64
+HAL: translate if 5 bus 0 addr 0xa000100 space 1 -> Some((ffffc100, 1))
+HAL: get adapter master 1 sg 1 maxlen 4294967295
+HAL: common buffer 8192 bytes at 0x80b80000
+HAL: interrupt vector for level 2 vector 2
+HAL: enable vector 0x31
+HAL: bus data get slot 0x2 off 0 len 4 -> 4
+HAL: bus data get tick 2173 rt 31298184
+slot 0xb off 0 len 4 -> 2
+HAL: mtick 2179 rt 31373204
+ap transfer va 0x3a020000 len 4096
+Htick 2186 rt 31460797
+n 32768
+HAL: matick 2189 rt 31498286
+p transfer va 0x31c79000 len 28672
+HAL: tick 2190 rt 31510753
+19456
+89000 len 9728
+a 0x3c998000 len 3584
+HAL: map transftick 2210 rt 31761529
+er va 0xa70000 len 32768
+HAL: maptick 2211 rt 31778206
+ transfer va 0xa7c000 len 16384
+
+Htick 2224 rt 31936023
+Htick 2227 rt 31973862
+Htick 2234 rt 32061247
+HAirq 0x30
+Htick 2242 rt 32161192
+..tick 2243 rt 32173477
+.tick 2245 rt 32198472
+x3cd5e000 len 8192
+96
+HAL: map tick 2254 rt 32311064
+transfer va 0x3cd7c000 len 16384
+6
+80
+ len 4096
+HALtick 2263 rt 32423582
+HAL: map trtick 2265 rt 32448575
+ansfer va 0x3b678000 len 32768
+2288
+Htick 2269 rt 32500675
+HAL: map trantick 2275 rt 32575676
+sfer va 0x3e7ae000 len 8192
+000 len 8192
+3c12b000 len 20480
+HAL: maptick 2282 rt 32661209
+ transfer va 0x3c154000 len 16384
+Htick 2284 rt 32687428
+0 len 20480
+Htick 2293 rt 32800625
+ va 0x3e8ca000 len 24576
+Htick 2297 rt 32849793
+x3e934000 len 16384
+Htick 2301 rt 32898950
+8000 len 32768
+Htick 2306 rt 32962042
+
+00 len 16384
+HAL: map transftick 2314 rt 33062680
+er va 0x3eb03000 len 20480
+2
+HAL: map tick 2316 rt 33086994
+transfer va 0x3eb10000 len 32768
+HAL: map trantick 2317 rt 33098828
+sfer va 0x3eb1f000 len 4096
+0 len 8192
+HAL: map trtick 2319 rt 33123812
+ansfer va 0x3eb4b000 len 20480
+8672
+Htick 2322 rt 33161409
+HAL:tick 2323 rt 33175454
+HAL: map ttick 2329 rt 33248824
+ransfer va 0x3f048000 len 32768
+0x3f05e000 len 8192
+Htick 2331 rt 33273949
+Htick 2332 rt 33287148
+HAL: map transfetick 2334 rt 33311352
+r va 0x3f0b6000 len 8192
+0 len 20480
+Htick 2337 rt 33350209
+Htick 2341 rt 33399192
+Htick 2343 rt 33424766
+f6e0000 len 32768
+n 12288
+0
+HAL: maptick 2351 rt 33523993
+ transfer va 0x3f341000 len 28672
+7000 len 4096
+6
+irtick 2354 rt 33561447
+q 0x30
+Htick 2355 rt 33574975
+HAL: tick 2358 rt 33611462
+ 0x3f8f0000 len 32768
+HAL: map tratick 2364 rt 33686483
+nsfer va 0x3f918000 len 32768
+Htick 2368 rt 33736706
+HAL: map tick 2369 rt 33749135
+transfer va 0x3f980000 len 32768
+ 12288
+HAL: mtick 2371 rt 33774073
+ap transfer va 0x3f993000 len 20480
+x3f99d000 len 12288
+Htick 2374 rt 33811890
+HAL: map transtick 2380 rt 33887068
+fer va 0x3fa2e000 len 8192
+Htick 2381 rt 33901734
+HAL: tick 2383 rt 33925661
+Htick 2385 rt 33949751
+Htick 2388 rt 33987387
+
+HAtick 2390 rt 34012816
+HAL: map transtick 2391 rt 34024148
+fer va 0x3f2a9000 len 28672
+Htick 2399 rt 34126374
+ len 12288
+
+Htick 2403 rt 34177137
+len 24576
+30
+Htick 2414 rt 34311764
+HAL: map transfetick 2420 rt 34386696
+r va 0x68632000 len 24576
+Htick 2422 rt 34411986
+Htick 2425 rt 34450117
+Htick 2427 rt 34474479
+HAL: map transftick 2428 rt 34486872
+er va 0x686d7000 len 4096
+Htick 2429 rt 34500574
+HAL: tick 2431 rt 34524271
+Htick 2432 rt 34538074
+Htick 2435 rt 34574532
+HAL: map tratick 2441 rt 34649775
+nsfer va 0x687e7000 len 4096
+89dc000 len 24576
+HAL: matick 2444 rt 34686908
+p transfer va 0x688db000 len 16384
+ len 4096
+HAL: map transftick 2446 rt 34711984
+er va 0x688d0000 len 28672
+ 0x68829000 len 32768
+00 len 12288
+688bf000 len 24576
+Htick 2451 rt 34774497
+Htick 2454 rt 34813422
+951000 len 28672
+Htick 2460 rt 34887294
+Htick 2461 rt 34901093
+2
+Htick 2470 rt 35012119
+HAL: map tratick 2471 rt 35024423
+nsfer va 0x74441000 len 28672
+Htick 2474 rt 35061997
+Htick 2478 rt 35111987
+Htick 2479 rt 35125444
+Htick 2480 rt 35139587
+0x68896000 len 8192
+HAtick 2491 rt 35274515
+HAL: map trantick 2492 rt 35287021
+sfer va 0xe1008000 len 512
+
+STOP: c0000143 {Missing System File}
+The required system file DISPLAY_DRIVER.DLL is bad or missing.
+
+Restart and set the recovery options in the system control panel
+or the /CRASHDEBUG system start option. If this message reappears,
+contact your system administrator or technical support group.

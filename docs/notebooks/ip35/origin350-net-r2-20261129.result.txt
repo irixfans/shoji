@@ -1,0 +1,14 @@
+# origin350-net 2026-11-29 result (origin/main 2b2acb0c)
+Result: FAIL (not exit 0). Run once through tools/bootslot/bootslot, stopped by hand about 25 minutes in.
+Failing line (serial): devarc: panic: index out of bounds: the len is 4 but the index is 2684394076
+  (index 0xA0009A5C, a kseg1 address used as an index into a 4-element array; the stage is "devarc: bring-up and diagnostics firmware", after "scsi(0) target 2: ... 4 MiB")
+Reached: stock PROM, install and commit of the chain shim, cold reset into the little-endian devarc stage, PIC heads 0 and 1, BCM5701 seen at head 0 device 4 (14e4:1645), both SCSI disks.
+Not reached: HAL banner, display (final screendump reads "Guest has not initialized the display (yet)", 640x480), Begin Logon, bcm570x.sys DriverEntry, any ping.
+Monitor after the panic: CP0 Status 0x20000000 Cause 0x0000801c EPC 0xffffffffa0411054 (no EXL, stuck in kseg1 code).
+Capture:
+bootcheck: pcap: guest to host: 0 echo requests, 0 answered
+bootcheck: pcap: host to guest: 0 echo requests, 0 answered
+bootcheck: pcap: FAILED
+Host load average: 124 at start, 175 at the panic, 152 at the end (224 CPUs). A panic message is not a load timeout.
+Differs from the earlier run on c5f6cd57, which reached the HAL banner: this run never leaves the stage.
+Not run: bootcheck verify, the guest pings and the host pings (the check was stopped before them); SECS=4400 cap was not reached.

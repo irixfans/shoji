@@ -1,0 +1,8 @@
+cx=1024
+cy=768
+bpp=8
+ms_image=60
+ms_fills=30
+ms_copies=50
+ms_text=20
+driver=other (no statistics escape)

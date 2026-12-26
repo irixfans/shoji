@@ -1,0 +1,18 @@
+# origin200-net (ntarc): the branch's HAL (IOC3 DMA swap, big-window page) and drivers, QEMU sgi-origami fcb8415d77e build-fast, 128 MiB, Jazz-made disk with NT networking (TCP/IP 192.0.2.2/24), ioc3net.sys as sonic.sys, ioc3ser.sys as COM1, ioc3kbd; the machine's Ethernet on a tap device in a private namespace; serial console from the HAL banner on (the loader trace before it is omitted)
+
+OrigiNT HAL (IP27): Hub 0x1c10106d, Bridge 0x4c00206d at widget 8, nasid 0, cpu A, Count 89927651 Hz
+Microsoft (R) Windows NT (TM) Version 4.0 (Build 1381: Service Pack 1).
+1 System Processor [128 MB Memory] 
+ioc3kbd: IOC3 at bus address 10000000
+ioc3kbd: keyboard reset replies 00aafa02
+ioc3kbd: keyboard enable replies 0000fa01
+ioc3kbd: mouse reset replies 00aafa03
+ioc3kbd: mouse enable replies 0000fa01
+ioc3kbd: ready
+......ioc3net: IOC3 at bus address 10000000
+ioc3net: ring block at bus address 809bd000
+ioc3net: up, bus level 00000003
+ioc3ser: IOC3 at bus address 10000000
+ioc3ser: loopback at 9600 bytes ok 00000100
+ioc3ser: loopback at 115200 bytes ok 00000100
+ioc3ser: COM1 is the IOC3's port B

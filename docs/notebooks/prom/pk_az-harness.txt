@@ -1,0 +1,276 @@
+pk_az differential harness run (run.py --only az. --cover) on the user's 6.156 payload and the rebuilt ELF; 2026-11-29. Byte compare of each function's range after overlay.py is in the spec.
+identical az.fn_02a60.exception_stop_243.fuzz0
+identical az.fn_02a60.exception_stop_243.fuzz1
+identical az.fn_02a60.exception_stop_243.fuzz2
+identical az.fn_02a60.exception_stop_243.fuzz3
+identical az.fn_02a60.exception_stop_243.fuzz4
+identical az.fn_02a60.exception_stop_243.fuzz5
+identical az.fn_02b54.exception_stop_244.fuzz0
+identical az.fn_02b54.exception_stop_244.fuzz1
+identical az.fn_02b54.exception_stop_244.fuzz2
+identical az.fn_02b54.exception_stop_244.fuzz3
+identical az.fn_02b54.exception_stop_244.fuzz4
+identical az.fn_02b54.exception_stop_244.fuzz5
+identical az.fn_02c48.exception_stop_245.fuzz0
+identical az.fn_02c48.exception_stop_245.fuzz1
+identical az.fn_02c48.exception_stop_245.fuzz2
+identical az.fn_02c48.exception_stop_245.fuzz3
+identical az.fn_02c48.exception_stop_245.fuzz4
+identical az.fn_02c48.exception_stop_245.fuzz5
+identical az.fn_04884.launch_0
+identical az.fn_04884.launch_1
+identical az.fn_04884.launch_2
+identical az.fn_04884.launch_3
+identical az.fn_04884.launch_4
+identical az.fn_04bd0.post_launch.fuzz0
+identical az.fn_04bd0.post_launch.fuzz1
+identical az.fn_04bd0.post_launch.fuzz2
+identical az.fn_04bd0.post_launch.fuzz3
+identical az.fn_04bd0.post_launch.fuzz4
+identical az.fn_04bd0.post_launch.fuzz5
+identical az.fn_04c34.wait_clear.fuzz0
+identical az.fn_04c34.wait_clear.fuzz1
+identical az.fn_04c34.wait_clear.fuzz2
+identical az.fn_04c34.wait_clear.fuzz3
+identical az.fn_04c34.wait_clear.fuzz4
+identical az.fn_04c34.wait_clear.fuzz5
+identical az.fn_04c78.report_state.fuzz0
+identical az.fn_04c78.report_state.fuzz1
+identical az.fn_04c78.report_state.fuzz2
+identical az.fn_04c78.report_state.fuzz3
+identical az.fn_04c78.report_state.fuzz4
+identical az.fn_04c78.report_state.fuzz5
+pass      az.fn_05b30.uncached_if_asid1.fuzz0
+pass      az.fn_05b30.uncached_if_asid1.fuzz1
+pass      az.fn_05b30.uncached_if_asid1.fuzz2
+pass      az.fn_05b30.uncached_if_asid1.fuzz3
+pass      az.fn_05b30.uncached_if_asid1.fuzz4
+pass      az.fn_05b30.uncached_if_asid1.fuzz5
+identical az.fn_05c10.check_programmable.fuzz0
+identical az.fn_05c10.check_programmable.fuzz1
+identical az.fn_05c10.check_programmable.fuzz2
+identical az.fn_05c10.check_programmable.fuzz3
+identical az.fn_05c10.check_programmable.fuzz4
+identical az.fn_05c10.check_programmable.fuzz5
+identical az.fn_05c10.check_programmable.fuzz6
+identical az.fn_05c10.check_programmable.fuzz7
+identical az.fn_05c10.check_programmable.fuzz8
+identical az.fn_05c10.check_programmable.fuzz9
+identical az.fn_05c10.check_programmable.fuzz10
+identical az.fn_05c10.check_programmable.fuzz11
+identical az.fn_05c10.check_programmable.fuzz12
+identical az.fn_05c10.check_programmable.fuzz13
+identical az.fn_05c10.check_programmable.fuzz14
+identical az.fn_05c10.check_programmable.fuzz15
+identical az.fn_05c10.check_programmable.fuzz16
+identical az.fn_05c10.check_programmable.fuzz17
+identical az.fn_05c10.check_programmable.fuzz18
+identical az.fn_05c10.check_programmable.fuzz19
+identical az.fn_05c10.check_programmable.fuzz20
+identical az.fn_05c10.check_programmable.fuzz21
+identical az.fn_05c10.check_programmable.fuzz22
+identical az.fn_05c10.check_programmable.fuzz23
+pass      az.fn_05e88.constant.fuzz0
+pass      az.fn_05e90.constant.fuzz0
+pass      az.fn_05e98.constant.fuzz0
+pass      az.fn_0611c.constant.fuzz0
+identical az.fn_05ea0.noop.fuzz0
+identical az.fn_064a8.put_string.fuzz0
+identical az.fn_064a8.put_string.fuzz1
+identical az.fn_064a8.put_string.fuzz2
+identical az.fn_064a8.put_string.fuzz3
+identical az.fn_064a8.put_string.fuzz4
+identical az.fn_064a8.put_string.fuzz5
+identical az.fn_064a8.put_string.fuzz6
+identical az.fn_064a8.put_string.fuzz7
+identical az.fn_064a8.put_string_default.fuzz0
+identical az.fn_064a8.put_string_default.fuzz1
+identical az.fn_06568.put_string_to_console.fuzz0
+identical az.fn_06568.put_string_to_console.fuzz1
+identical az.fn_06568.put_string_to_console.fuzz2
+identical az.fn_06568.put_string_to_console.fuzz3
+identical az.fn_06568.put_string_to_console.fuzz4
+identical az.fn_06568.put_string_to_console.fuzz5
+pass      az.fn_06598.ring_get.fuzz0
+pass      az.fn_06598.ring_get.fuzz1
+pass      az.fn_06598.ring_get.fuzz2
+pass      az.fn_06598.ring_get.fuzz3
+pass      az.fn_06598.ring_get.fuzz4
+pass      az.fn_06598.ring_get.fuzz5
+pass      az.fn_06598.ring_get.fuzz6
+pass      az.fn_06598.ring_get.fuzz7
+pass      az.fn_06598.ring_get.fuzz8
+pass      az.fn_06598.ring_get.fuzz9
+pass      az.fn_06598.ring_get.fuzz10
+pass      az.fn_06598.ring_get.fuzz11
+pass      az.fn_06598.ring_get.fuzz12
+pass      az.fn_06598.ring_get.fuzz13
+pass      az.fn_06598.ring_get.fuzz14
+pass      az.fn_06598.ring_get.fuzz15
+identical az.fn_06674.open_formatted.fuzz0
+identical az.fn_06674.open_formatted.fuzz1
+identical az.fn_06674.open_formatted.fuzz2
+identical az.fn_06674.open_formatted.fuzz3
+identical az.fn_06674.open_formatted.fuzz4
+identical az.fn_06674.open_formatted.fuzz5
+identical az.fn_06674.open_formatted.fuzz6
+identical az.fn_06674.open_formatted.fuzz7
+identical az.fn_0671c.command_poll.fuzz0
+identical az.fn_0671c.command_poll.fuzz1
+identical az.fn_0671c.command_poll.fuzz2
+identical az.fn_0671c.command_poll.fuzz3
+identical az.fn_0671c.command_poll.fuzz4
+identical az.fn_0671c.command_poll.fuzz5
+identical az.fn_0671c.command_poll.fuzz6
+identical az.fn_0671c.command_poll.fuzz7
+identical az.fn_06d70.class_entry.fuzz0
+identical az.fn_06d70.class_entry.fuzz1
+identical az.fn_06d70.class_entry.fuzz2
+identical az.fn_06d70.class_entry.fuzz3
+identical az.fn_06d70.class_entry.fuzz4
+identical az.fn_06d70.class_entry.fuzz5
+identical az.fn_06d70.class_entry.fuzz6
+identical az.fn_06d70.class_entry.fuzz7
+identical az.fn_06d70.class_entry.fuzz8
+identical az.fn_06d70.class_entry.fuzz9
+identical az.fn_06d70.class_entry.fuzz10
+identical az.fn_06d70.class_entry.fuzz11
+identical az.fn_06d70.class_entry.fuzz12
+identical az.fn_06d70.class_entry.fuzz13
+identical az.fn_06d70.class_entry.fuzz14
+identical az.fn_06d70.class_entry.fuzz15
+identical az.fn_06d70.class_entry.fuzz16
+identical az.fn_06d70.class_entry.fuzz17
+identical az.fn_06d70.class_entry.fuzz18
+identical az.fn_06d70.class_entry.fuzz19
+identical az.fn_08b28.drain_log.fuzz0
+identical az.fn_08b28.drain_log.fuzz1
+identical az.fn_08b28.drain_log.fuzz2
+identical az.fn_08b28.drain_log.fuzz3
+identical az.fn_08b28.drain_log.fuzz4
+identical az.fn_08b28.drain_log.fuzz5
+identical az.fn_08b28.drain_log.fuzz6
+identical az.fn_08b28.drain_log.fuzz7
+identical az.fn_08b28.drain_log.fuzz8
+identical az.fn_08b28.drain_log.fuzz9
+identical az.fn_08ff0.read_hub_record.fuzz0
+identical az.fn_08ff0.read_hub_record.fuzz1
+identical az.fn_08ff0.read_hub_record.fuzz2
+identical az.fn_08ff0.read_hub_record.fuzz3
+identical az.fn_08ff0.read_hub_record.fuzz4
+identical az.fn_08ff0.read_hub_record.fuzz5
+identical az.fn_08ff0.read_hub_record.fuzz6
+identical az.fn_08ff0.read_hub_record.fuzz7
+identical az.fn_09124.board_class.fuzz0
+identical az.fn_09124.board_class.fuzz1
+identical az.fn_09124.board_class.fuzz2
+identical az.fn_09124.board_class.fuzz3
+identical az.fn_09124.board_class.fuzz4
+identical az.fn_09124.board_class.fuzz5
+identical az.fn_09124.board_class.fuzz6
+identical az.fn_09124.board_class.fuzz7
+identical az.fn_09124.board_class.fuzz8
+identical az.fn_09124.board_class.fuzz9
+identical az.fn_091a8.refresh_samples.fuzz0
+identical az.fn_091a8.refresh_samples.fuzz1
+identical az.fn_091a8.refresh_samples.fuzz2
+identical az.fn_091a8.refresh_samples.fuzz3
+identical az.fn_091a8.refresh_samples.fuzz4
+identical az.fn_091a8.refresh_samples.fuzz5
+identical az.fn_091a8.refresh_samples.fuzz6
+identical az.fn_091a8.refresh_samples.fuzz7
+identical az.fn_091a8.refresh_samples.fuzz8
+identical az.fn_091a8.refresh_samples.fuzz9
+identical az.fn_091a8.refresh_samples.fuzz10
+identical az.fn_091a8.refresh_samples.fuzz11
+identical az.fn_091a8.refresh_samples.fuzz12
+identical az.fn_091a8.refresh_samples.fuzz13
+identical az.fn_091a8.refresh_samples.fuzz14
+identical az.fn_091a8.refresh_samples.fuzz15
+identical az.fn_09418.refresh_sample.fuzz0
+identical az.fn_09418.refresh_sample.fuzz1
+identical az.fn_09418.refresh_sample.fuzz2
+identical az.fn_09418.refresh_sample.fuzz3
+identical az.fn_09418.refresh_sample.fuzz4
+identical az.fn_09418.refresh_sample.fuzz5
+identical az.fn_09418.refresh_sample.fuzz6
+identical az.fn_09418.refresh_sample.fuzz7
+identical az.fn_09418.refresh_sample.fuzz8
+identical az.fn_09418.refresh_sample.fuzz9
+identical az.fn_09418.refresh_sample.fuzz10
+identical az.fn_09418.refresh_sample.fuzz11
+identical az.fn_097ec.lock_release.fuzz0
+identical az.fn_097ec.lock_release.fuzz1
+identical az.fn_097ec.lock_release.fuzz2
+identical az.fn_097ec.lock_release.fuzz3
+pass      az.fn_09800.hub_node_id.fuzz0
+pass      az.fn_09800.hub_node_id.fuzz1
+pass      az.fn_09800.hub_node_id.fuzz2
+pass      az.fn_09800.hub_node_id.fuzz3
+pass      az.fn_09800.hub_node_id.fuzz4
+pass      az.fn_09800.hub_node_id.fuzz5
+identical az.fn_09824.lock_acquire.fuzz0
+identical az.fn_09824.lock_acquire.fuzz1
+identical az.fn_09824.lock_acquire.fuzz2
+identical az.fn_09824.lock_acquire.fuzz3
+identical az.fn_09824.lock_acquire.fuzz4
+identical az.fn_09824.lock_acquire.fuzz5
+identical az.fn_09824.lock_acquire.fuzz6
+identical az.fn_09824.lock_acquire.fuzz7
+identical az.fn_09824.lock_acquire.fuzz8
+identical az.fn_09824.lock_acquire.fuzz9
+identical az.fn_09824.lock_acquire.fuzz10
+identical az.fn_09824.lock_acquire.fuzz11
+identical az.fn_09824.lock_acquire.fuzz12
+identical az.fn_09824.lock_acquire.fuzz13
+identical az.fn_09824.lock_acquire.fuzz14
+identical az.fn_09824.lock_acquire.fuzz15
+identical az.fn_09824.lock_acquire.fuzz16
+identical az.fn_09824.lock_acquire.fuzz17
+identical az.fn_09824.lock_acquire.fuzz18
+identical az.fn_09824.lock_acquire.fuzz19
+identical az.fn_09824.lock_acquire.fuzz20
+identical az.fn_09824.lock_acquire.fuzz21
+identical az.fn_09824.lock_acquire.fuzz22
+identical az.fn_09824.lock_acquire.fuzz23
+identical az.fn_0a394.check_erased.fuzz0
+identical az.fn_0a394.check_erased.fuzz1
+identical az.fn_0a394.check_erased.fuzz2
+identical az.fn_0a394.check_erased.fuzz3
+identical az.fn_0a394.check_erased.fuzz4
+identical az.fn_0a394.check_erased.fuzz5
+identical az.fn_0a394.check_erased.fuzz6
+identical az.fn_0a394.check_erased.fuzz7
+identical az.fn_0a394.check_erased.fuzz8
+identical az.fn_0a394.check_erased.fuzz9
+identical az.fn_0a394.check_erased.fuzz10
+identical az.fn_0a394.check_erased.fuzz11
+identical az.fn_0a394.check_erased.fuzz12
+identical az.fn_0a394.check_erased.fuzz13
+identical az.fn_0a394.check_erased.fuzz14
+identical az.fn_0a394.check_erased.fuzz15
+cover     fn_02a60: 0 of 61 words not reached
+cover     fn_02b54: 0 of 61 words not reached
+cover     fn_02c48: 0 of 61 words not reached
+cover     fn_04884: 24 of 267 words not reached: 049d4 049d8 049dc 049e0 049e4 04ae4 04ae8 04aec 04af0 04af4 04af8 04afc 04b00 04b80 04b84 04b88 04b8c 04b90 04b94 04b98 04b9c 04c70 04c74 04cac
+cover     fn_05b30: 0 of 9 words not reached
+cover     fn_05c10: 8 of 158 words not reached: 05df4 05df8 05dfc 05e00 05e68 05e6c 05e80 05e84
+cover     fn_05e88: 0 of 2 words not reached
+cover     fn_05e90: 0 of 2 words not reached
+cover     fn_05e98: 0 of 2 words not reached
+cover     fn_05ea0: 0 of 2 words not reached
+cover     fn_0611c: 0 of 2 words not reached
+cover     fn_064a8: 0 of 60 words not reached
+cover     fn_06598: 0 of 17 words not reached
+cover     fn_06674: 2 of 42 words not reached: 066ec 066f0
+cover     fn_0671c: 0 of 29 words not reached
+cover     fn_06d70: 7 of 51 words not reached: 06de0 06de4 06de8 06dec 06df0 06df4 06df8
+cover     fn_08b28: 0 of 77 words not reached
+cover     fn_08ff0: 0 of 77 words not reached
+cover     fn_09124: 0 of 33 words not reached
+cover     fn_091a8: 2 of 90 words not reached: 092dc 092e0
+cover     fn_09418: 0 of 25 words not reached
+cover     fn_097ec: 0 of 5 words not reached
+cover     fn_09800: 0 of 9 words not reached
+cover     fn_09824: 0 of 66 words not reached
+cover     fn_0a394: 5 of 86 words not reached: 0a474 0a4cc 0a4d0 0a4d4 0a4d8

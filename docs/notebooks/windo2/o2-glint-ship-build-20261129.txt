@@ -1,0 +1,15 @@
+tools/build -w WORK firmware, through tools/bootslot/bootslot (BOOTSLOTS=4), shoji origin/main 3bf09eae plus this change, 2026-11-29. No boot or capture.
+exit 0; last lines: '-- firmware ok', 'all steps ok'
+
+cargo test -p shojiart (ip32/toolchain/test.sh shojiart):
+  20 passed (19 before, one new ramp test)
+
+firmware host tests (in the step): test result: ok. 217 passed; 0 failed
+
+firmware.bin sha256 (SHOJI_PROM_FIRMWARE unset):
+7923daea29c74b6480dfe86c49f407f2e26a4a51b7f85808e0deed6f5cd5b9e2   firmware/firmware.bin
+7366ea4fc93152953cd8aee8b57d1505888c11dc997405e76a373dfe614a96b2   firmware-be-oz/firmware.bin
+d52ffb3db8f7a779ced2da40ec073327b4f0e2dc36f17d1b06bdca30aec649eb   firmware-be-ship/firmware.bin
+e15f6c06b1c714ddef64fa2d1196f4c5952d6d185ad9d250bdecb156476a9219   firmware-le/firmware.bin
+441aa9858361db93cd12697293f8fd3500a443a9b39f97beed2c3252c54006a5   firmware-le-arc/firmware.bin
+fb900208ac55b0668209698d2bc2a10bd367dcea0dc2e637358ba4294cada176   firmware-le-dual/firmware.bin

@@ -1,0 +1,80 @@
+# Tezro two- and four-processor topology on QEMU's pic-le worktree (e5558ae9d39), for the second-PIC work.
+# Command: -M tezro,topology=tezro-ip53,node0-flash=flash,nvram0=nvram0,nvram0-clock=nvram0-clock -cpu R16000 -smp 4 -m 4G -S
+#   with an all-0xff 16 MiB flash and zeroed 32 KiB Timekeeper stores, then `info qtree` on the monitor. No guest ran (-S),
+#   so this shows what the model builds, not what the stage reads at widget 11.
+# build-fast/qemu-system-mips64 built Nov 27 17:20; run under tools/bootslot/bootslot. Excerpt: the sgi-pic and sgi-pic-head devices.
+#
+# What it shows, and the gaps to the design (the model is not changed here):
+# 1. Two PICs exist: pxbow-pic-widget 15 (heads "pic-pic-xio-f-head-0/1.0") and pxbow-pic-widget 11 ("pic-pic-xio-b-head-0/1.0").
+#    The topology matches the design's widget 15 and widget 11.
+# 2. The widget 11 PIC's two heads have no PCI devices at all. The design's devices 1 and 2 on each head (the guide's two slots
+#    a bus) are empty slots here, which is what the stage's probe and the HAL's masks expect for an empty board.
+# 3. Gap: no TI PCI-to-PCI bridge (104c:ac28) at device 2 of head 0 of widget 15, which every published Tezro listing has.
+#    Head 0 of widget 15 holds the IOC4 (device 1), the ISP12160 (3) and the BCM5701 (4) only.
+# 4. Gap: the widget 11 PIC has level-source-base 0, the widget 15 PIC 16. The pin level rule (16 + pin, 8 more per later head, the
+#    second PIC after the first) is what the HAL now programs into the second PIC's heads (levels 32 to 47). What the model's
+#    base 0 does is not checked here; bedrock-interrupts is false on both PICs, so the model drives no level yet. Settle it in
+#    the model before a card behind widget 11 is expected to interrupt.
+# 5. Gap: the model's bus names (xio-f, xio-b; head-N.0) say nothing of NT's bus numbers or the guide's bus 3 and 4. Which head
+#    of widget 11 is the guide's bus 3 stays unknown; the stage and HAL take head 0 as NT bus 2 and head 1 as bus 3.
+# 6. Not run: whether widget 11's identity word reads as a PIC's to the stage (a doubleword load at 0x0b00_0000), and so whether
+#    the stage takes the second PIC on this model. That is the boot proof's question.
+#
+  dev: sgi-pic-head, id ""
+    gpio-out "pci-intx" 32
+    gpio-in "" 8
+    x-config-reg-migration-enabled = true
+    bypass-iommu = false
+    bus: pic-pic-xio-f-head-1.0
+      type PCI
+  dev: sgi-pic-head, id ""
+    gpio-out "pci-intx" 32
+    gpio-in "" 8
+    x-config-reg-migration-enabled = true
+    bypass-iommu = false
+    bus: pic-pic-xio-f-head-0.0
+      type PCI
+      dev: bcm570x, id ""
+  dev: sgi-pic, id ""
+    compatibility-profile = "pic-rev3-bedrock-tezro-compat"
+    test-fixture = false
+    level-sink0 = "/machine/node0/bedrock/pi0"
+    level-sink1 = "/machine/node0/bedrock/pi1"
+    level-source-base = 16 (0x10)
+    linked-transport = false
+    bedrock-interrupts = false
+    x-test-migration-bedrock-interrupts = false
+    pxbow-host-widget = 10 (0xa)
+    pxbow-pic-widget = 15 (0xf)
+    pxbow-revision = 5 (0x5)
+    req64-slots-head0 = 16 (0x10)
+    req64-slots-head1 = 0 (0x0)
+  dev: sgi-pic-head, id ""
+    gpio-out "pci-intx" 32
+    gpio-in "" 8
+    x-config-reg-migration-enabled = true
+    bypass-iommu = false
+    bus: pic-pic-xio-b-head-1.0
+      type PCI
+  dev: sgi-pic-head, id ""
+    gpio-out "pci-intx" 32
+    gpio-in "" 8
+    x-config-reg-migration-enabled = true
+    bypass-iommu = false
+    bus: pic-pic-xio-b-head-0.0
+      type PCI
+  dev: sgi-pic, id ""
+    compatibility-profile = "pic-rev3-bedrock-tezro-compat"
+    test-fixture = false
+    level-sink0 = "/machine/node0/bedrock/pi0"
+    level-sink1 = "/machine/node0/bedrock/pi1"
+    level-source-base = 0 (0x0)
+    linked-transport = false
+    bedrock-interrupts = false
+    x-test-migration-bedrock-interrupts = false
+    pxbow-host-widget = 10 (0xa)
+    pxbow-pic-widget = 11 (0xb)
+    pxbow-revision = 5 (0x5)
+    req64-slots-head0 = 0 (0x0)
+    req64-slots-head1 = 0 (0x0)
+  dev: sgi-bedrock-xb, id ""

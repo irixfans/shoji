@@ -1,0 +1,32 @@
+# GBE pixel clock and the lazy line counter: NT 4.0 on the emulated O2, time from QEMU start to the Begin Logon screen
+# Each batch starts its variants at the same moment on one host (224 CPUs, load average 130 to 450 from other users' jobs), one QEMU each (tcg thread=single).
+# Time = first 5 s (15 s in b1) screendump poll whose Begin Logon dialog region matches a reference. Load = host 1-minute load average at start / end of the run.
+# variants: lazy = 98f8c5cff63 + 06d00fcd2c0 + 1c40dc94e35; base = plain 98f8c5cff63; 65/20 = devarc GBE dot clock (m13 n2 p1 / m4 n1 p2)
+# disks: b* = disk4 (drivers built 2026-11-23); n* = rebuilt from shoji b12abe1's gbe.sys, o2kbd.sys and windo2 HAL
+batch variant  begin_logon_s  logon_dialog_s  load_start load_end  hal_count_hz
+b1    base20             318.6          -       267      415     98538275
+b1    lazy20             197.5          -       267      449     99984163
+b1    lazy65             197.7      212.7       267      450    100239621
+b2    base20             298.5          -       437      364     97246536
+b2    base65    none in 1504 s          -       437      239     87425296
+b2    lazy20             222.3          -       437      393     99936260
+b2    lazy65             181.6          -       437      385     99967947
+n1    base20             150.5          -       310      175     99484564
+n1    base65    none in 1504 s          -       310      141     58990510
+n1    lazy20             175.8          -       310      163     99947910
+n1    lazy65             145.5      150.6       310      175     99927005
+n2    base20             220.1          -       156      141     99716284
+n2    lazy20             148.8          -       156      158     99959796
+n2    lazy65             133.7      138.8       156      164     99936444
+n3    base20             215.1          -       154      140    100679389
+n3    lazy20             189.4          -       154      136     99916412
+n3    lazy65             149.6      154.7       154      125     99901718
+n4    base20             224.3          -       133      136     99330543
+n4    lazy20             244.3          -       133      141     99917448
+n4    lazy65             174.0      179.0       133      147     99946066
+n5    base20             225.3          -       139      148     99991781
+n5    lazy20             205.6          -       139      159     99938425
+n5    lazy65             154.8      159.9       139      147     99948804
+n6    base20             184.1          -       148      145     99653264
+n6    lazy20             184.4          -       148      145     99970399
+n6    lazy65             138.7      143.7       148      155     99669194

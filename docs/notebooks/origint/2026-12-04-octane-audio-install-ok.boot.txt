@@ -1,0 +1,13 @@
+Command: tools/bootcheck/boot octane-audio-install, 2026-12-04, shoji main c878a0ca plus devarc/ip27: run the Origin stage from RAM (no Octane file differs), QEMU sgi-origami 811656ae350 (test bench build), host load average about 230, one run, 13 min 35 s, exit 0. The check covers the install only; the audio check on the disk it leaves (INSTALL_DISK) was not run.
+
+start 2026-12-04T09:09:00Z
+qemu-system-mips64: warning: nic sgi-ioc3-eth.0 has no peer
+installcheck: service rad1: Type 1, Start 1, ErrorControl 1, ImagePath System32\drivers\rad1.sys
+installcheck: Drivers32 wave values {'wave': 'mmdrv.dll', 'wave1': 'rad1.dll'}
+installcheck: Drivers32 aux values {'aux': 'mmdrv.dll', 'aux1': 'rad1.dll '}
+installcheck: Drivers32 mixer values {'mixer': 'rad1.dll '}
+installcheck: files ['rad1.dll', 'rad1.sys']
+installcheck: ok
+bootcheck: octane-audio-install: ok
+exit 0
+end 2026-12-04T09:22:35Z

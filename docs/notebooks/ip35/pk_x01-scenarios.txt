@@ -1,0 +1,37 @@
+pk_x01 scenarios, harness run 2026-11-29
+Tree: 892d1f14 (origin/main) plus the pk_x01 rebuild. Payload: segments/ip35prom.bin, sha256 55492438... (1,476,264 bytes). ELF: ip35/prom/build.sh output.
+Command: tools/toolchain/ctr W python3 tools/ip27prom-diff/run.py --machine ip35 PAYLOAD ELF --only x01 --mutate --report --cover
+Result: 146 scenarios, 106 pass, 40 identical (the assembly routines and the second pad, which assemble to SGI's bytes), none documented/diverge/skip/stale/unreached.
+
+mutated   fn_00038: 0 of 0 immediates noticed
+mutated   fn_00040: 0 of 0 immediates noticed
+mutated   fn_00048: 0 of 0 immediates noticed
+mutated   fn_00050: 0 of 0 immediates noticed
+mutated   fn_000b0: 0 of 0 immediates noticed
+mutated   fn_01228: 4 of 4 immediates noticed
+mutated   fn_01374: 0 of 0 immediates noticed
+mutated   fn_01940: 21 of 21 immediates noticed
+mutated   fn_02ae4: 0 of 0 immediates noticed
+mutated   fn_03084: 2 of 2 immediates noticed
+mutated   fn_030c8: 2 of 2 immediates noticed
+mutated   fn_03260: 3 of 3 immediates noticed
+mutated   fn_032ac: 3 of 3 immediates noticed
+mutated   fn_0334c: 7 of 7 immediates noticed
+mutated   fn_033cc: 0 of 0 immediates noticed
+mutated   fn_033e0: 0 of 0 immediates noticed
+cover     fn_00038: 0 of 2 words not reached
+cover     fn_00040: 0 of 2 words not reached
+cover     fn_00048: 0 of 2 words not reached
+cover     fn_00050: 0 of 2 words not reached
+cover     fn_000b0: 0 of 20 words not reached
+cover     fn_01228: 0 of 13 words not reached
+cover     fn_01374: 0 of 9 words not reached
+cover     fn_01940: 0 of 57 words not reached
+cover     fn_02ae4: 0 of 3 words not reached
+cover     fn_03084: 0 of 17 words not reached
+cover     fn_030c8: 0 of 8 words not reached
+cover     fn_03260: 0 of 19 words not reached
+cover     fn_032ac: 0 of 40 words not reached
+cover     fn_0334c: 0 of 32 words not reached
+cover     fn_033cc: 0 of 5 words not reached
+cover     fn_033e0: 0 of 9 words not reached

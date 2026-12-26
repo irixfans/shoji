@@ -1,0 +1,61 @@
+# O2 (QEMU sgi-origami-o2-le-spike ce31f398f2a, R5000 ec=3 ep=5, 128 MiB), NT 4.0 build 1381, windo2 HAL built wide-native, shoji windo2-hal-m3 at 4068ce5 (integration ea73eca). Stock aic78xx.sys as a boot driver, trace feature on. Source: evidence/windo2-hal-m3-20261123/o2-scsi-boot-trace.txt.
+windo2 HAL: CRIME id 0xb1, MACE rev 0x1, Count 97608312 Hz (1377775 Count in 941023 CRIME ticks)
+dma_align
+dma_align
+Microsoft (R) Windows NT (TM) Version 4.0 (Build 1381: Service Pack 1).
+phase 1
+1 System Processor [110 MB Memory] 
+dma_align
+dma_align
+dma_align
+dma_align
+dma_align
+dma_align
+dma_align
+bus_data w=0 slot=0x0 off=0x0 len=4
+bus_data w=0 slot=0x1 off=0x0 len=4
+bus_data w=0 slot=0x2 off=0x0 len=4
+dma_align
+bus_data w=0 slot=0x0 off=0x0 len=4
+bus_data w=0 slot=0x1 off=0x0 len=4
+bus_data w=0 slot=0x2 off=0x0 len=4
+dma_align
+bus_data w=0 slot=0x0 off=0x0 len=4
+bus_data w=0 slot=0x1 off=0x0 len=4
+bus_data w=0 slot=0x2 off=0x0 len=4
+dma_align
+bus_data w=0 slot=0x0 off=0x0 len=4
+bus_data w=0 slot=0x1 off=0x0 len=4
+bus_data w=0 slot=0x2 off=0x0 len=4
+dma_align
+bus_data w=0 slot=0x0 off=0x0 len=4
+bus_data w=0 slot=0x1 off=0x0 len=4
+bus_data w=0 slot=0x2 off=0x0 len=4
+dma_align
+bus_data w=0 slot=0x0 off=0x0 len=4
+bus_data w=0 slot=0x1 off=0x0 len=4
+bus_data w=0 slot=0x2 off=0x0 len=4
+dma_align
+bus_data w=0 slot=0x0 off=0x0 len=4
+bus_data w=0 slot=0x1 off=0x0 len=4
+assign_slot dev=1 func=0
+translate if=5 bus=0 addr=0x1000 space=1
+bus_data w=0 slot=0x1 off=0x0 len=12
+bus_data w=0 slot=0x1 off=0x0 len=64
+bus_data w=0 slot=0x1 off=0x0 len=68
+get_adapter master=1 sg=1 len=0xffffff
+common_buffer
+bus_data w=0 slot=0x1 off=0x0 len=64
+bus_data w=1 slot=0x1 off=0x0 len=64
+get_vector level=8 vector=8
+enable vector=0x28
+dma_align
+bus_data w=0 slot=0x0 off=0x0 len=4
+bus_data w=0 slot=0x1 off=0x0 len=4
+bus_data w=0 slot=0x2 off=0x0 len=4
+dma_align
+bus_data w=0 slot=0x0 off=0x0 len=4
+bus_data w=0 slot=0x1 off=0x0 len=4
+bus_data w=0 slot=0x2 off=0x0 len=4
+dma_align
+bus_data w=0 slot=0x0 off=0x0 len=4

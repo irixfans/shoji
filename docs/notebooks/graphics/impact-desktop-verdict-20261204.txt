@@ -1,0 +1,4 @@
+qemu-system-mips64: warning: no default audio driver available
+qemu-system-mips64: warning: nic sgi-ioc3-eth.0 has no peer
+bootcheck: origin2000-impact-desktop: ok
+rc=0

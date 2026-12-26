@@ -1,0 +1,10 @@
+==  setup-refreshed.hive ControlSet001
+[rad4]
+  Type (t4) = 0x1
+  Start (t4) = 0x1
+  ErrorControl (t4) = 0x1
+  Group (t1) = Video
+  ImagePath (t2) = system32\drivers\rad4.sys
+  [Device0]
+    InstalledDisplayDrivers (t7) = rad4||
+    VgaCompatible (t4) = 0x0

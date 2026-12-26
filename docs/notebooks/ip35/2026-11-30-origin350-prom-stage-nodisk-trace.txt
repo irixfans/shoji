@@ -1,0 +1,47 @@
+# stage's first ISP12160 requests, from QEMU 811656ae350 -trace qlogic_isp_*,scsi_req_parsed (irq lines dropped); the stage's ring bases 0x80004040/0x80004440 are its own Mem (physical 0x4040, 0x4440)
+qlogic_isp_queue_init request queue base 0x80004040 len 16
+qlogic_isp_mbox_complete cmd 0x0010 result 0x4000
+qlogic_isp_host_command cmd 0x7
+qlogic_isp_host_command cmd 0x5
+qlogic_isp_mbox_command cmd 0x0011
+qlogic_isp_queue_init response queue base 0x80004440 len 16
+qlogic_isp_mbox_complete cmd 0x0011 result 0x4000
+qlogic_isp_host_command cmd 0x7
+qlogic_isp_request_ring prod 2 cons 0
+qlogic_isp_status_post handle 0x00000000 scsi_status 0x0000 completion 0x0001 state_flags 0x0000 status_flags 0x0000 resid 0
+qlogic_isp_response_ring prod 1 cons 0
+qlogic_isp_status_dma vtime 476996705505 devfn 0x18 handle 0x00000000 DMA ok addr 0x80004440 prod 1 status 0x0006 control 0x0006
+qlogic_isp_status_post handle 0x01000000 scsi_status 0x0000 completion 0x0001 state_flags 0x0000 status_flags 0x0000 resid 0
+qlogic_isp_response_ring prod 2 cons 0
+qlogic_isp_status_dma vtime 476996715915 devfn 0x18 handle 0x01000000 DMA ok addr 0x80004480 prod 2 status 0x0006 control 0x0006
+qlogic_isp_host_command cmd 0x7
+qlogic_isp_response_ring prod 2 cons 2
+qlogic_isp_request_ring prod 2 cons 2
+qlogic_isp_host_command cmd 0x7
+qlogic_isp_response_ring prod 2 cons 2
+qlogic_isp_request_ring prod 2 cons 2
+qlogic_isp_request_ring prod 3 cons 2
+qlogic_isp_status_post handle 0x01000000 scsi_status 0x0000 completion 0x0001 state_flags 0x0000 status_flags 0x0000 resid 0
+qlogic_isp_response_ring prod 3 cons 2
+qlogic_isp_status_dma vtime 478910010389 devfn 0x18 handle 0x01000000 DMA ok addr 0x800044c0 prod 3 status 0x0006 control 0x0006
+qlogic_isp_host_command cmd 0x7
+qlogic_isp_response_ring prod 3 cons 3
+qlogic_isp_request_ring prod 3 cons 3
+qlogic_isp_host_command cmd 0x7
+qlogic_isp_response_ring prod 3 cons 3
+qlogic_isp_request_ring prod 3 cons 3
+qlogic_isp_request_ring prod 4 cons 3
+qlogic_isp_status_post handle 0x01000000 scsi_status 0x0000 completion 0x0001 state_flags 0x0000 status_flags 0x0000 resid 0
+qlogic_isp_response_ring prod 4 cons 3
+qlogic_isp_status_dma vtime 480919712754 devfn 0x18 handle 0x01000000 DMA ok addr 0x80004500 prod 4 status 0x0006 control 0x0006
+qlogic_isp_host_command cmd 0x7
+qlogic_isp_response_ring prod 4 cons 4
+qlogic_isp_request_ring prod 4 cons 4
+qlogic_isp_host_command cmd 0x7
+qlogic_isp_response_ring prod 4 cons 4
+# the stock PROM's own scan of the same chip, for contrast: SCSI commands reach the disk
+82167:scsi_req_parsed target 2 lun 0 tag 514 command 18 dir 1 length 64
+82179:scsi_req_parsed target 2 lun 0 tag 515 command 18 dir 1 length 36
+82191:scsi_req_parsed target 2 lun 0 tag 516 command 18 dir 1 length 64
+82203:scsi_req_parsed target 2 lun 0 tag 517 command 37 dir 1 length 8
+# scsi_req_parsed lines in the whole run: 68; after the stage's queue_init (line 252587): 0

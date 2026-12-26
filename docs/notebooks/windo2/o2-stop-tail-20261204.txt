@@ -1,0 +1,14 @@
+macekbd: keyboard reset replies 00aafa02
+macekbd: keyboard enable replies 0000fa01
+macekbd: mouse reset replies 00aafa03
+macekbd: mouse enable replies 0000fa01
+macekbd: ready
+......
+STOP: c000021a {Fatal System Error}
+The (null) system process terminated unexpectedly
+with a status of 0x00000000 (0x00000000 0x00000000).
+The system has been shut down.
+
+Restart and set the recovery options in the system control panel
+or the /CRASHDEBUG system start option. If this message reappears,
+contact your system administrator or technical support group.

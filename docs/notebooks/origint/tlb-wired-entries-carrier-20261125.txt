@@ -1,0 +1,22 @@
+The HAL's wired entries on the Origin 2000 with a PCI carrier and a RAD4-KM (mips_tlb_write, QEMU sgi-origami 0b261798b42, TLB_TRACE=1).
+Entry 4 maps widget 8 (0x08000000) and widget 12 (0x0c000000); entry 5 maps Hub big window 1 (0x50000000), aimed at the carrier's Bridge. The page frame is the EntryLo value shifted left 6 and masked of its attribute bits.
+
+# origin2000-desktop (one node): the range came back at 0xf6000000
+mips_tlb_write cpu 0 idx 4 entryhi 0xc0000ffff6000000 lo0 0x4000000000200017 lo1 0x4000000000300017 pagemask 0x1ffe000 pc 0xffffffff8019cf2c
+mips_tlb_write cpu 0 idx 5 entryhi 0xc0000ffff8000000 lo0 0x4000000001400017 lo1 0x1 pagemask 0x1ffe000 pc 0xffffffff8019cf2c
+
+# origin2000-mp2-desktop (two nodes), final run: the range came back at 0xf2000000, both processors
+mips_tlb_write cpu 0 idx 4 entryhi 0xc0000ffff2000000 lo0 0x4000000000200017 lo1 0x4000000000300017 pagemask 0x1ffe000 pc 0xffffffff801a0f2c
+mips_tlb_write cpu 0 idx 5 entryhi 0xc0000ffff4000000 lo0 0x4000000001400017 lo1 0x1 pagemask 0x1ffe000 pc 0xffffffff801a0f2c
+mips_tlb_write cpu 1 idx 4 entryhi 0xc0000ffff2000000 lo0 0x4000000000200017 lo1 0x4000000000300017 pagemask 0x1ffe000 pc 0xffffffff801a0f2c
+mips_tlb_write cpu 1 idx 5 entryhi 0xc0000ffff4000000 lo0 0x4000000001400017 lo1 0x1 pagemask 0x1ffe000 pc 0xffffffff801a0f2c
+mips_tlb_write cpu 1 idx 4 entryhi 0xc0000ffff2000000 lo0 0x4000000000200017 lo1 0x4000000000300017 pagemask 0x1ffe000 pc 0xffffffff801a0f2c
+mips_tlb_write cpu 1 idx 5 entryhi 0xc0000ffff4000000 lo0 0x4000000001400017 lo1 0x1 pagemask 0x1ffe000 pc 0xffffffff801a0f2c
+
+# the earlier two-node run that failed the check: a refill at index 5 (pc 0x800000bc) after the kernel's last flush and before the HAL's entries, with Wired still 5; the HAL's own write follows
+mips_tlb_write cpu 0 idx 5 entryhi 0xc0000fff80000001 lo0 0x0 lo1 0x0 pagemask 0x0 pc 0xffffffff80102714
+mips_tlb_write cpu 0 idx 6 entryhi 0xc0000fff80000001 lo0 0x0 lo1 0x0 pagemask 0x0 pc 0xffffffff80102714
+mips_tlb_write cpu 0 idx 7 entryhi 0xc0000fff80000001 lo0 0x0 lo1 0x0 pagemask 0x0 pc 0xffffffff80102714
+mips_tlb_write cpu 0 idx 5 entryhi 0xc0000fffc03b4001 lo0 0x4000112f lo1 0x4000136f pagemask 0x0 pc 0xffffffff800000bc
+mips_tlb_write cpu 0 idx 4 entryhi 0xc0000ffff2000000 lo0 0x4000000000200017 lo1 0x4000000000300017 pagemask 0x1ffe000 pc 0xffffffff801a0f2c
+mips_tlb_write cpu 0 idx 5 entryhi 0xc0000ffff4000000 lo0 0x4000000001400017 lo1 0x1 pagemask 0x1ffe000 pc 0xffffffff801a0f2c

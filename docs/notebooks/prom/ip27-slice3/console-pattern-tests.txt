@@ -1,0 +1,9 @@
+
+
+IP27 PROM SGI Version 6.156  built 11:27:56 AM Nov 18, 2003
+using BaseIO nic
+Testing/Initializing memory ...............		DONE
+Copying PROM code to memory ...............		DONE
+Discovering local IO ......................		DONE
+update_klcfg_cpuinfo: Couldn't find my structure.
+Discovering NUMAlink connectivity .........		

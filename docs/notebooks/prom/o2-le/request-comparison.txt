@@ -1,0 +1,81 @@
+Little-endian O2 PROM build against stock and the big-endian rebuild. Stock image 11230c35..., QEMU sgi-origami 57c5ed7f2e7 (CPU big-endian=off for the little-endian runs),
+The run tool with its unmerged dev-mode plugin and the 'dev le' line, shoji tree of this commit. Each section is one promtrace.py diff.
+
+== console=d, big-endian rebuild (current tree) vs stock
+done <scratch>/cap-be2-d-f 
+requests: identical, 1117965; 2309 reads returned a different value (diagnostic)
+ram stores: identical, 1324 records (1580954 stock and 1232087 ours stores before the ram lines)
+console: identical, 477 bytes
+
+== console=d, little-endian build vs stock (byte-address rule, --resync)
+run prom-20261125T115249-607f2c
+done <scratch>/cap-le-d-f 
+requests: 1117965 stock, 1117680 ours, 19 divergence windows (285 stock and 0 ours requests inside them)
+  window 1: stock request 385012 (pc 0xffffffff81012e74), -15 stock +0 ours; registers 0xffffffffb4000038 0xffffffffba001084 0xffffffffba001092 0xffffffffbf080004
+  window 2: stock request 415313 (pc 0xffffffff81012e74), -15 stock +0 ours; registers 0xffffffffb4000038 0xffffffffba001084 0xffffffffba001092 0xffffffffbf080004
+  window 3: stock request 445615 (pc 0xffffffff81012e74), -15 stock +0 ours; registers 0xffffffffb4000038 0xffffffffba001084 0xffffffffba001092 0xffffffffbf080004
+  window 4: stock request 475916 (pc 0xffffffff81012e74), -15 stock +0 ours; registers 0xffffffffb4000038 0xffffffffba001084 0xffffffffba001092 0xffffffffbf080004
+  window 5: stock request 508361 (pc 0xffffffff81012e74), -15 stock +0 ours; registers 0xffffffffb4000038 0xffffffffba002084 0xffffffffba002092 0xffffffffbf080004
+  window 6: stock request 538662 (pc 0xffffffff81012e74), -15 stock +0 ours; registers 0xffffffffb4000038 0xffffffffba002084 0xffffffffba002092 0xffffffffbf080004
+  window 7: stock request 568964 (pc 0xffffffff81012e74), -15 stock +0 ours; registers 0xffffffffb4000038 0xffffffffba002084 0xffffffffba002092 0xffffffffbf080004
+  window 8: stock request 599265 (pc 0xffffffff81012e74), -15 stock +0 ours; registers 0xffffffffb4000038 0xffffffffba002084 0xffffffffba002092 0xffffffffbf080004
+  window 9: stock request 629567 (pc 0xffffffff81012e74), -15 stock +0 ours; registers 0xffffffffb4000038 0xffffffffba002084 0xffffffffba002092 0xffffffffbf080004
+  window 10: stock request 659868 (pc 0xffffffff81012e74), -15 stock +0 ours; registers 0xffffffffb4000038 0xffffffffba002084 0xffffffffba002092 0xffffffffbf080004
+  window 11: stock request 690170 (pc 0xffffffff81012e74), -15 stock +0 ours; registers 0xffffffffb4000038 0xffffffffba002084 0xffffffffba002092 0xffffffffbf080004
+  window 12: stock request 720471 (pc 0xffffffff81012e74), -15 stock +0 ours; registers 0xffffffffb4000038 0xffffffffba002084 0xffffffffba002092 0xffffffffbf080004
+  window 13: stock request 750773 (pc 0xffffffff81012e74), -15 stock +0 ours; registers 0xffffffffb4000038 0xffffffffba002084 0xffffffffba002092 0xffffffffbf080004
+  window 14: stock request 781074 (pc 0xffffffff81012e74), -15 stock +0 ours; registers 0xffffffffb4000038 0xffffffffba002084 0xffffffffba002092 0xffffffffbf080004
+  window 15: stock request 811376 (pc 0xffffffff81012e74), -15 stock +0 ours; registers 0xffffffffb4000038 0xffffffffba002084 0xffffffffba002092 0xffffffffbf080004
+  window 16: stock request 841677 (pc 0xffffffff81012e74), -15 stock +0 ours; registers 0xffffffffb4000038 0xffffffffba002084 0xffffffffba002092 0xffffffffbf080004
+  window 17: stock request 871979 (pc 0xffffffff81012e74), -15 stock +0 ours; registers 0xffffffffb4000038 0xffffffffba002084 0xffffffffba002092 0xffffffffbf080004
+  window 18: stock request 902280 (pc 0xffffffff81012e74), -15 stock +0 ours; registers 0xffffffffb4000038 0xffffffffba002084 0xffffffffba002092 0xffffffffbf080004
+  window 19: stock request 932582 (pc 0xffffffff81012e74), -15 stock +0 ours; registers 0xffffffffb4000038 0xffffffffba002084 0xffffffffba002092 0xffffffffbf080004
+ram stores: identical, 1324 records (1232088 stock and 1911550 ours stores before the ram lines)
+console: identical, 477 bytes
+== console=d, little-endian build vs the big-endian rebuild (current tree)
+requests: 1117965 stock, 1117680 ours, 19 divergence windows (285 stock and 0 ours requests inside them)
+  window 1: stock request 385012 (pc 0xffffffff81012e70), -15 stock +0 ours; registers 0xffffffffb4000038 0xffffffffba001084 0xffffffffba001092 0xffffffffbf080004
+  window 2: stock request 415313 (pc 0xffffffff81012e70), -15 stock +0 ours; registers 0xffffffffb4000038 0xffffffffba001084 0xffffffffba001092 0xffffffffbf080004
+  window 3: stock request 445615 (pc 0xffffffff81012e70), -15 stock +0 ours; registers 0xffffffffb4000038 0xffffffffba001084 0xffffffffba001092 0xffffffffbf080004
+ram stores: identical, 1324 records (1232087 stock and 1911550 ours stores before the ram lines)
+console: identical, 477 bytes
+
+== console=g, big-endian rebuild (current tree) vs stock
+done <scratch>/cap-be2-g-f 
+requests: identical, 1198559; 2313 reads returned a different value (diagnostic)
+console: identical, 258 bytes
+screendump identical
+
+== console=g, little-endian build vs stock (byte-address rule, --resync)
+run prom-20261125T115645-8e6df7
+done <scratch>/cap-le-g-f 
+requests: 1198559 stock, 1198274 ours, 19 divergence windows (285 stock and 0 ours requests inside them)
+  window 1: stock request 385011 (pc 0xffffffff81025870), -15 stock +0 ours; registers 0xffffffffb4000038 0xffffffffba001084 0xffffffffba001092 0xffffffffbf080004
+  window 2: stock request 415312 (pc 0xffffffff81025870), -15 stock +0 ours; registers 0xffffffffb4000038 0xffffffffba001084 0xffffffffba001092 0xffffffffbf080004
+  window 3: stock request 445614 (pc 0xffffffff81025870), -15 stock +0 ours; registers 0xffffffffb4000038 0xffffffffba001084 0xffffffffba001092 0xffffffffbf080004
+  window 4: stock request 475915 (pc 0xffffffff81025870), -15 stock +0 ours; registers 0xffffffffb4000038 0xffffffffba001084 0xffffffffba001092 0xffffffffbf080004
+  window 5: stock request 508360 (pc 0xffffffff81025870), -15 stock +0 ours; registers 0xffffffffb4000038 0xffffffffba002084 0xffffffffba002092 0xffffffffbf080004
+  window 6: stock request 538661 (pc 0xffffffff81025870), -15 stock +0 ours; registers 0xffffffffb4000038 0xffffffffba002084 0xffffffffba002092 0xffffffffbf080004
+  window 7: stock request 568963 (pc 0xffffffff81025870), -15 stock +0 ours; registers 0xffffffffb4000038 0xffffffffba002084 0xffffffffba002092 0xffffffffbf080004
+  window 8: stock request 599264 (pc 0xffffffff81025870), -15 stock +0 ours; registers 0xffffffffb4000038 0xffffffffba002084 0xffffffffba002092 0xffffffffbf080004
+  window 9: stock request 629566 (pc 0xffffffff81025870), -15 stock +0 ours; registers 0xffffffffb4000038 0xffffffffba002084 0xffffffffba002092 0xffffffffbf080004
+  window 10: stock request 659867 (pc 0xffffffff81025870), -15 stock +0 ours; registers 0xffffffffb4000038 0xffffffffba002084 0xffffffffba002092 0xffffffffbf080004
+  window 11: stock request 690169 (pc 0xffffffff81025870), -15 stock +0 ours; registers 0xffffffffb4000038 0xffffffffba002084 0xffffffffba002092 0xffffffffbf080004
+  window 12: stock request 720470 (pc 0xffffffff81025870), -15 stock +0 ours; registers 0xffffffffb4000038 0xffffffffba002084 0xffffffffba002092 0xffffffffbf080004
+  window 13: stock request 750772 (pc 0xffffffff81025870), -15 stock +0 ours; registers 0xffffffffb4000038 0xffffffffba002084 0xffffffffba002092 0xffffffffbf080004
+  window 14: stock request 781073 (pc 0xffffffff81025870), -15 stock +0 ours; registers 0xffffffffb4000038 0xffffffffba002084 0xffffffffba002092 0xffffffffbf080004
+  window 15: stock request 811375 (pc 0xffffffff81025870), -15 stock +0 ours; registers 0xffffffffb4000038 0xffffffffba002084 0xffffffffba002092 0xffffffffbf080004
+  window 16: stock request 841676 (pc 0xffffffff81025870), -15 stock +0 ours; registers 0xffffffffb4000038 0xffffffffba002084 0xffffffffba002092 0xffffffffbf080004
+  window 17: stock request 871978 (pc 0xffffffff81025870), -15 stock +0 ours; registers 0xffffffffb4000038 0xffffffffba002084 0xffffffffba002092 0xffffffffbf080004
+  window 18: stock request 902279 (pc 0xffffffff81025870), -15 stock +0 ours; registers 0xffffffffb4000038 0xffffffffba002084 0xffffffffba002092 0xffffffffbf080004
+  window 19: stock request 932581 (pc 0xffffffff81025870), -15 stock +0 ours; registers 0xffffffffb4000038 0xffffffffba002084 0xffffffffba002092 0xffffffffbf080004
+console: identical, 258 bytes
+screendump identical
+
+== console=g, little-endian build vs the big-endian rebuild
+requests: 1198559 stock, 1198274 ours, 19 divergence windows (285 stock and 0 ours requests inside them)
+  window 1: stock request 385011 (pc 0xffffffff81012e70), -15 stock +0 ours; registers 0xffffffffb4000038 0xffffffffba001084 0xffffffffba001092 0xffffffffbf080004
+  window 2: stock request 415312 (pc 0xffffffff81012e70), -15 stock +0 ours; registers 0xffffffffb4000038 0xffffffffba001084 0xffffffffba001092 0xffffffffbf080004
+  window 3: stock request 445614 (pc 0xffffffff81012e70), -15 stock +0 ours; registers 0xffffffffb4000038 0xffffffffba001084 0xffffffffba001092 0xffffffffbf080004
+console: identical, 258 bytes
+screendump identical

@@ -1,0 +1,29 @@
+Slices 2 to 5 of the IP27 PROM rebuild against fresh stock captures, with 353 of slice 5's 377 executed functions rebuilt (pk_y and pk_z included).
+shoji prom-s5-shoji on main 34c5c09 plus three commits; QEMU sgi-origami e5dd758b28e build-fast; the run tool's unmerged pc-trace `dev` mode
+head fa2f2fdb537 merged onto main c96aec7cf14 (merge ef5522db110) in a private worktree, plugin rebuilt from it against the QEMU tree.
+Stock trace sha256 (first 16 digits): slice 2 bf6b922f492cd94d, slice 3 b02ef546fe102a75, slice 4 cea18d0703ae0eca, slice 5 5e54f7fdece09505
+(two captures, cmp exit 0; 23,316,881 records, 907,855,273 instructions, 3,845,066,668 bytes).
+
+slice 2 (COPY_CHECK=1, RAM stores compared)
+requests: identical, 499301; 18520 reads returned a different value (diagnostic)
+ram stores: identical, 4965 records
+console: identical, 200 bytes
+ours  copy: 0xdde00 bytes equal the image; stock copy: 0xdde00 bytes equal the image
+
+slice 3 (RAM=0)
+requests: identical, 5829909; 22883 reads returned a different value (diagnostic)
+console: identical, 251 bytes
+
+slice 4 (RAM=0)
+requests: identical, 5830577; 23054 reads returned a different value (diagnostic)
+console: identical, 413 bytes
+
+slice 5 (RAM=0)
+requests: identical, 10136588; 23778 reads returned a different value (diagnostic)
+console: identical, 699 bytes
+
+Before pre_copy.txt was regenerated from the slice 5 capture (0x514c4 rebuilt, 0x57474 in the flash tail):
+requests: first divergence at request 5831351
+  stock io w 8 0x9200000001210020 0x20001210020 0x0   (pc 0xc00000001fc574a8, record 18550503)
+  ours  cp0 mtc0 12 0 0x24600082   (pc 0xffffffffbfc0297c, record 18570632)
+console: differs at byte 612: stock "Testing/Initializi", ours ""

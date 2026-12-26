@@ -1,0 +1,16 @@
+check:    tools/bootslot/bootslot tools/bootcheck/boot origin350-mp-prom-desktop
+base:     origin/main ec1f7d5d649bf6c44428acd43833a1249d1f6297
+env:      EXPECT_SECS=4000; WORK, BUILD, NT_KITS and INSTALLED set to empty paths in a scratch directory
+          (the script stops at the check name, before any of them is read; no guest was started)
+runs:     1
+result:   FAIL (exit 2)
+
+grep: tools/bootcheck/checks/origin350-mp-prom-desktop.toml: No such file or directory
+boot: unknown check origin350-mp-prom-desktop
+
+Cause: main has no origin350-mp-prom-desktop check. tools/bootcheck/boot lists origin350-prom-stage,
+origin350-prom-boot and origin350-prom-desktop only (case at the "unknown check" line), and
+tools/bootcheck/checks/ has no origin350-mp-*.toml. No remote branch carries the check either.
+The existing origin350-prom-desktop already uses smp=4, but has no four-processor expectation
+('4 System Processors', MultiProcessor Kernel, four processors in winmsd's system page).
+No screendumps and no winmsd crop hash exist; none was taken.

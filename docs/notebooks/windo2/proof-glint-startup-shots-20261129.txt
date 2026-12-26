@@ -1,0 +1,11 @@
+proof-glint-startup-shots on origin/main e6decd1b: not run, preconditions absent.
+
+- docs/designs/prom-boot-art/render.py has no --glint or --glint-any mode (modes: --art, --check, --verify).
+  Its only "glint" is the sparkle drawing helper.
+- No glint-pair-check exists on main.
+- Nothing in ip32/ draws the glint: crates/shojiart/src/glint.rs is on main, but the firmware
+  hook (ip32/prom/firmware/src/boot_art.rs change) is only on origin/glint-on-main,
+  not merged. A startup run of main's image could only show the static badge with no
+  palette sweep, and there is no checker to judge it.
+
+Re-run after the glint hook and the pair checker land.

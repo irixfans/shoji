@@ -1,0 +1,84 @@
+Command: WORK=... BUILD=... INSTALLED=<Jazz-made install> NT_KITS=<software mirror> QEMU=<origin build> tools/bootcheck/boot origin200-audio, 2026-11-28, QEMU sgi-origami b5d0e2ed2da (build-fast), shoji main 95825113 plus the mixer change, host load average about 190, exit 0. -icount shift=3,sleep=off is the check's default.
+
+Console, then the audio verdict, then what the guest's audiotool wrote to D:
+
+
+devarc: bring-up and diagnostics firmware
+board Origin 200 (IP27), CPU R10000, RAM 128 MiB
+PCI slot 0: 1077:1020 class 010000
+PCI slot 1: 1077:1020 class 010000
+PCI slot 2: 10a9:0003 class ff0000
+PCI slot 4: 10a9:0005 class 000000
+PCI slot 5: 1234:1111 class 030000
+scsi(0) target 1: QEMU    QEMU HARDDISK   2.5+ 202 MiB, 512-byte blocks
+boot variables derived from the NT layout on disk
+SPB at 0x1000, vector 35 entries at 0x1800, restart block 0xa0002000
+memory descriptors:
+  type 0 ExceptionBlock       base 0x00000000 size 0x1000 (4 KiB)
+  type 1 SystemParameterBlock base 0x00001000 size 0x1000 (4 KiB)
+  type 6 FirmwarePermanent    base 0x00002000 size 0x2000 (8 KiB)
+  type 5 FirmwareTemporary    base 0x00004000 size 0x5c000 (368 KiB)
+  type 2 FreeMemory           base 0x00060000 size 0x7fa0000 (130688 KiB)
+configuration tree:
+  class 0 type 0 key 0 flags 0x0 cfg 68 id 'SGI-IP27'
+    class 1 type 1 key 0 flags 0x0 cfg 0 id 'MIPS-R10000'
+      class 2 type 3 key 17170435 flags 0x0 cfg 0 id ''
+      class 2 type 4 key 17104899 flags 0x0 cfg 0 id ''
+      class 1 type 2 key 0 flags 0x0 cfg 0 id 'MIPS-R10000FPC'
+    class 3 type 12 key 0 flags 0x0 cfg 0 id 'IOC3'
+      class 4 type 17 key 0 flags 0x78 cfg 64 id 'IOC3-UART'
+      class 4 type 22 key 0 flags 0x20 cfg 0 id 'IOC3-PS2'
+        class 5 type 32 key 0 flags 0x20 cfg 0 id 'PCAT_ENHANCED'
+      class 4 type 21 key 0 flags 0x20 cfg 0 id 'IOC3-PS2'
+        class 5 type 31 key 0 flags 0x20 cfg 0 id 'PS2 MOUSE'
+    class 3 type 12 key 0 flags 0x0 cfg 0 id 'PCI'
+    class 3 type 12 key 0 flags 0x0 cfg 0 id 'IP27-Internal Bus'
+      class 4 type 19 key 0 flags 0x40 cfg 40 id 'S3'
+    class 3 type 10 key 0 flags 0x0 cfg 0 id 'QL10WNT'
+      class 4 type 13 key 1 flags 0x0 cfg 0 id ''
+        class 5 type 25 key 0 flags 0x60 cfg 0 id 'QEMU    QEMU HARDDISK   2.5+'
+executing scsi(0)disk(1)rdisk(0)partition(1)\os\winnt40\osloader.exe
+OS Loader V4.00
+[3;1H
+Press spacebar NOW to invoke Hardware Profile/Last Known Good menu
+[2;1H..[K.[J.........OrigiNT HAL (IP27): Hub 0x1c10106d, Bridge 0x4c00206d at widget 8, nasid 0, cpu A, Count 90012497 Hz
+Microsoft (R) Windows NT (TM) Version 4.0 (Build 1381: Service Pack 1).
+
+1 System Processor [128 MB Memory] 
+
+rad1: RAD1 in slot 00000004
+rad1: PCI revision 000000d0
+rad1: BAR0 at bus address 10600000
+rad1: ring at bus address 80a3d000
+rad1: DMA writes arrive in native byte order
+rad1: ready
+ioc3kbd: IOC3 at bus address 10000000
+ioc3kbd: keyboard reset replies 00aafa02
+ioc3kbd: keyboard enable replies 0000fa01
+ioc3kbd: mouse reset replies 00aafa03
+ioc3kbd: mouse enable replies 0000fa01
+ioc3kbd: ready
+......
+
+bootcheck: origin200-audio: audio: capture: 396993 frames at 44100 Hz
+bootcheck: origin200-audio: audio: click starts at frame 222481.000: the source plays 220276.000 frames from its own frame numbers; its tone is 85987 frames
+bootcheck: origin200-audio: audio: left: gain 1.0000, tone +0.000 frames from where the click puts it, residual 1.51e-05 of the amplitude, 900 Hz share 1.00000, last frame +0.0 from the source's, over 85750 frames
+bootcheck: origin200-audio: audio: right: gain 1.0000, tone +0.000 frames from where the click puts it, residual 1.51e-05 of the amplitude, 1800 Hz share 1.00000, last frame +0.0 from the source's, over 85750 frames
+bootcheck: origin200-audio: audio: volume 1 (set 49152, 24576): capture: 396993 frames at 44100 Hz
+bootcheck: origin200-audio: audio: volume 1 (set 49152, 24576): click starts at frame 310719.000: the source plays 308514.000 frames from its own frame numbers; its tone is 85987 frames
+bootcheck: origin200-audio: audio: volume 1 (set 49152, 24576): left: gain 1.0000 of the expected 0.7500, tone -0.000 frames from where the click puts it, residual 4.73e-05 of the amplitude, 900 Hz share 1.00000, last frame +0.0 from the source's, over 85750 frames
+bootcheck: origin200-audio: audio: volume 1 (set 49152, 24576): right: gain 1.0000 of the expected 0.3750, tone -0.000 frames from where the click puts it, residual 9.28e-05 of the amplitude, 1800 Hz share 1.00000, last frame +0.0 from the source's, over 85750 frames
+bootcheck: origin200-audio: audio: ok
+
+D:\audiotool.txt:
+mixer devices 00000001
+wave out devices 00000001
+mixerOpen 00000000
+mixerGetDevCaps 00000000 destinations 00000001
+mixerGetLineInfo 00000000 line 00000000 channels 00000002 controls 00000001
+mixerGetLineControls 00000000 control 00000000 type 50030001 max 0000ffff
+get volume 00000000 left 0000ffff right 0000ffff
+set volume 00000000 left 0000c000 right 00006000
+get volume 00000000 left 0000c000 right 00006000
+get volume, one channel 00000000 value 0000c000
+waveOutGetVolume 00000000 6000c000

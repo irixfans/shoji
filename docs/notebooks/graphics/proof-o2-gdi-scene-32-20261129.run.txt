@@ -1,0 +1,2 @@
+qemu-system-mips64: warning: nic sgi-mace-eth.0 has no peer
+bootcheck: o2-gdi-scene-32: ok

@@ -1,0 +1,23 @@
+Afd {'Type': 1, 'Start': 2, 'ErrorControl': 1, 'ImagePath': '\\SystemRoot\\System32\\drivers\\afd.sys', 'Group': 'TDI', 'DependOnGroup': ['', '']}
+Alerter {'Type': 32, 'Start': 3, 'ErrorControl': 1, 'ImagePath': '%SystemRoot%\\System32\\services.exe', 'DependOnService': ['LanmanWorkstation', ''], 'DependOnGroup': ['']}
+Browser {'Type': 32, 'Start': 2, 'ErrorControl': 1, 'ImagePath': '%SystemRoot%\\System32\\services.exe', 'DependOnService': ['LanmanWorkstation', 'LanmanServer', 'LmHosts', ''], 'DependOnGroup': ['']}
+DHCP {'Type': 32, 'Start': 4, 'ErrorControl': 1, 'ImagePath': '%SystemRoot%\\System32\\services.exe', 'Group': 'TDI', 'DependOnService': ['Tcpip', 'Afd', 'NetBT', ''], 'DependOnGroup': ['']}
+LanmanServer {'Type': 32, 'Start': 2, 'ErrorControl': 1, 'ImagePath': '%SystemRoot%\\System32\\services.exe', 'DependOnService': [''], 'DependOnGroup': ['TDI', '']}
+LanmanWorkstation {'Type': 32, 'Start': 2, 'ErrorControl': 1, 'ImagePath': '%SystemRoot%\\System32\\services.exe', 'Group': 'NetworkProvider', 'DependOnService': [''], 'DependOnGroup': ['TDI', '']}
+LmHosts {'Type': 32, 'Start': 2, 'ErrorControl': 1, 'ImagePath': '%SystemRoot%\\System32\\services.exe', 'DependOnService': [''], 'DependOnGroup': ['NetworkProvider', '']}
+Messenger {'Type': 32, 'Start': 2, 'ErrorControl': 1, 'ImagePath': '%SystemRoot%\\System32\\services.exe', 'DependOnService': ['LanmanWorkstation', 'NetBios', ''], 'DependOnGroup': ['']}
+NDIS {'Type': 1, 'Start': 1, 'Group': 'NDIS', 'ErrorControl': 1}
+NetBIOS {'Type': 2, 'Start': 3, 'ErrorControl': 1, 'ImagePath': '\\SystemRoot\\System32\\drivers\\netbios.sys', 'Group': 'NetBIOSGroup', 'DependOnService': [''], 'DependOnGroup': ['TDI', '']}
+NetBIOSInformation {'Type': 4, 'Start': 3, 'ErrorControl': 1}
+NetBT {'Type': 1, 'Start': 2, 'ErrorControl': 1, 'ImagePath': '\\SystemRoot\\System32\\drivers\\netbt.sys', 'Group': 'PNP_TDI', 'DependOnService': ['Tcpip', ''], 'DependOnGroup': ['']}
+NetDDE {'Type': 32, 'Start': 3, 'ErrorControl': 1, 'ImagePath': '%SystemRoot%\\system32\\netdde.exe', 'DependOnService': ['NetDDEDSDM', ''], 'Group': 'NetDDEGroup'}
+Netlogon {'Type': 32, 'Start': 3, 'ErrorControl': 1, 'ImagePath': '%SystemRoot%\\System32\\lsass.exe', 'Group': 'RemoteValidation', 'DependOnService': ['LanmanWorkstation', 'LmHosts', ''], 'DependOnGroup': ['']}
+NtLmSsp {'Type': 32, 'Start': 3, 'ErrorControl': 1, 'ImagePath': '%SystemRoot%\\System32\\SERVICES.EXE'}
+Rdr {'Type': 2, 'Start': 3, 'ErrorControl': 1, 'ImagePath': '\\SystemRoot\\System32\\drivers\\rdr.sys', 'Group': 'Network'}
+Replicator {'Type': 16, 'Start': 3, 'ErrorControl': 1, 'ImagePath': '%SystemRoot%\\System32\\lmrepl.exe', 'DependOnService': ['LanmanWorkstation', 'LanmanServer', ''], 'DependOnGroup': ['']}
+RPCLOCATOR {'Type': 16, 'Start': 3, 'ErrorControl': 1, 'ImagePath': '%SystemRoot%\\System32\\LOCATOR.EXE'}
+Sonic {'Type': 1, 'Start': 2, 'ErrorControl': 1, 'ImagePath': '\\SystemRoot\\System32\\drivers\\sonic.sys', 'Group': 'NDIS'}
+Sonic1 {'Type': 4, 'Start': 3, 'ErrorControl': 1}
+Srv {'Type': 2, 'Start': 3, 'ErrorControl': 1, 'ImagePath': '\\SystemRoot\\System32\\drivers\\srv.sys', 'Group': 'Network'}
+Tcpip {'Type': 1, 'Start': 2, 'ErrorControl': 1, 'ImagePath': '\\SystemRoot\\System32\\drivers\\tcpip.sys', 'Group': 'PNP_TDI'}
+WinSock {'Type': 4, 'Start': 3, 'ErrorControl': 1}

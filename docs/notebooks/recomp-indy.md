@@ -1,0 +1,96 @@
+# The Indy PROM from the decompile-to-Rust pipeline
+
+## 2026-12-23: the image, the reset entry and the first link
+
+`recomp-crate` and `recomp-link` take `--image ip24`. A synthetic crate links in both byte orders, and the reset entry
+runs under Unicorn in both with SP at zero until memory is up.
+
+Stock facts (chips `333d1a3a9`, `ip24prom-5.3revb10.bin`), with the hand-written routines and no translated units:
+`recomp-link: facts: no data region`. The map calls everything from 0xbfc003c0 to the end of the flash code (the last
+"routine", at 0xbfc4a8a0, is 0x35760 bytes long), so the link has no SGI data to keep and writes nothing. It also has no
+data rows, which a little-endian image needs, and no prototypes.
+
+The reset entry alone, with stand-ins for SGI's routines and a main routine of ours that prints the bank registers, on
+iris `2311cb13d` (branch `indy/nt`, `indy_ip24`, two 128 MiB banks, big-endian), as the PROM:
+
+```
+recomp ip24: memory up, MEMCFG 7f207f40 00000000
+```
+
+Then iris's monitor banner; the run was ended by its 40 s timeout. Little-endian was not run on iris.
+
+2026-12-23, again, with the image rebuilt from main at `643e0d15`, on iris `d882046eb` (branch `indy-little-endian`): the
+same line on the serial console, big-endian.
+
+## 2026-12-23: the first translated units
+
+1180 units (names from chips `589f92519`), 892 of them passing the check (878 `pass`, 14 `passprefix`; big-endian, random
+inputs only). With the hand-written routines the crate has 897 and compiles in both byte orders with none left out. 137
+callees are missing: 67 `differs`, 63 `unchecked`, 7 with no unit. The most used are `backtrace` and `bcopy` (29 callers
+each, `differs`) and `init_sema` (19, `differs`). The only compile error was ours: the Rust half declared the main routine
+as not returning.
+
+Neither byte order links: `recomp-link: facts: no data region`, with chips `589f92519` too.
+
+## 2026-12-24: the first link with traps, and the first boot
+
+Units translated with the names of chips `589f92519` (their routine bounds match it, not `73409f05`), 955 of 1180
+passing the check, linked with the data regions of chips `7a84f329`. Both byte orders link with `--trap-missing`: 960
+routines, 113 callees missing, 120 stubs. The little-endian image swaps 19760 bytes of data and leaves 33158 as
+strings, 21944 ambiguous and 145210 unnamed in SGI's order. It was not booted.
+
+Big-endian on iris `f733e2234` (`indy_ip24`), the first thing on the serial console is the trap in
+`setup_serial_console`, whose unit does not pass.
+
+Failing units swapped in, one for each trap:
+
+1. `0xbfc039e0` (`setup_serial_console`): panics, silently. The unit ends in a call through a pointer it never sets.
+2. `0xbfc110b0`
+3. `0xbfc3e250` (`set_SR`)
+4. `0xbfc0e2c4`: ends in a call to SGI's `0xbfc0e4b8` through the uncached window, where our image has other code. A bus
+   error at `0xbfbd98bc` follows.
+5. `0xbfc047d8`
+6. `0xbfc0e590`
+
+To get past 1 and 4, those two units had their last call deleted in a scratch copy, so what follows 3 is a diagnostic
+run and not a boot of the units as translated. It reaches the start-up tune, leaves the boot vectors, and stops on a
+TLB miss while executing RAM at `0xa8747af0`, with nothing on the console.
+
+The link found one fault of ours: the facts named a routine the crate lacks `PowerDown`, the crate's `PowerDown` is
+another routine, and SGI's pointer to the first was bound to the second. A missing routine whose name the crate uses
+now gets `fn_<address>`.
+
+## 2026-12-24: the serial console and cache routines by hand
+
+`setup_serial_console`, the cache size set-up (0xbfc0e2c4) with its secondary probe, the secondary range write-back and
+the CPU board EEPROM read are now written by hand ([spec](../research/specs/spec-fw-recomp-hand-ip24.md)). Big-endian
+`--trap-missing` link of the same units, on iris `2311cb13d` (`indy_ip24`, no disks): the first stop is now the trap in
+`fn_bfc110b0` (`shoji: exception 00000024 bfc232ec 00000000`), whose unit does not pass.
+
+A diagnostic run with the failing units at 0xbfc110b0, 0xbfc3e250 and 0xbfc047d8 taken as passing prints nothing.
+`play_hello_tune` copies 0x288 bytes of SGI's code from 0x9fc032cc into RAM and calls the copy, where our image has other
+code; the CPU ends on a TLB miss at 0xa8747aec.
+With that call deleted from a scratch copy of the unit, the next stop is the trap for `vprf`, reached from `sprintf`,
+still with nothing on the console.
+
+## 2026-12-25: the start-up tune by hand
+
+`play_hello_tune` (0xbfc030b4) is written by hand, with a Rust ADPCM decoder in place of the code SGI copies to RAM
+([spec](../research/specs/spec-fw-recomp-hand-ip24.md)). Big-endian on iris `2311cb13d` (`indy_ip24`, no disks), units
+and check results of the same run:
+
+- `--trap-missing`: the first stop is still `fn_bfc110b0` (`shoji: exception 00000024 bfc233fc 00000000`).
+- With the units at 0xbfc110b0, 0xbfc3e250 and 0xbfc047d8 taken as passing (diagnostic only): the next stop is the trap
+  for `vprf`, with nothing on the console. The tune is decoded and iris's audio DMA channels 1 and 2 each read its 92150
+  words. Nobody listened to it.
+
+## 2026-12-25: the clock RAM read and the kseg0 mode by hand
+
+0xbfc110b0 and 0xbfc047d8 are written by hand
+([spec](../research/specs/spec-fw-recomp-hand-ip24.md)). Big-endian on iris `2311cb13d` (`indy_ip24`, no disks), units
+and check results of the same run:
+
+- `--trap-missing`: the first stop is now the trap for `set_SR` (`shoji: exception 00000024 bfc235b4 00000000`).
+- With only the unit at 0xbfc3e250 (`set_SR`) taken as passing (diagnostic only): nothing on the console. The monitor
+  shows the trap for `vprf`, reached from `sprintf`, as the first exception. By then Status.BEV is clear and nothing
+  of ours is at the RAM vectors, so the trap is not reported and the CPU runs on at 0x8000056c.

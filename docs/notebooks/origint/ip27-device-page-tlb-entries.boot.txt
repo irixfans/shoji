@@ -1,0 +1,15 @@
+# The device-page TLB entries and the VBE mode set in a boot that reaches the logon screen (QEMU origin200, trace events mips_tlb_write and vga_vbe_write)
+# Bit 62 of EntryLo is the uncached attribute 1, the I/O space. The frame buffer BAR (Bridge window 5, 0x08900000) is the large wired entry written by
+# KeFillLargeEntryTb (pc ...104090) through the HAL's stub; the register BAR (window 4, 0x08800000) is a 4 KiB page loaded by the refill (pc ...6c).
+# The HAL's own port pair is wired entry 4.
+tlb idx 4 entryhi 0xc0000fffffffc000 lo0 0x400000000021c017 lo1 0x1 pagemask 0x0 pc 0xffffffff80199c0c
+tlb idx 3 entryhi 0xc0000fffe9800046 lo0 0x4000000040224017 lo1 0x1 pagemask 0x1fe000 pc 0xffffffff80104090
+tlb idx 25 entryhi 0xc0000ffff48d80d1 lo0 0x4000000040220017 lo1 0x40000000148e8011 pagemask 0x0 pc 0xffffffff8000006c
+tlb idx 35 entryhi 0xc0000ffff48d8038 lo0 0x4000000040220017 lo1 0x40000000148f7011 pagemask 0x0 pc 0xffffffff8000006c
+
+# VBE register writes (index 4 enable, 1 xres 0x320 = 800, 2 yres 0x258 = 600, 3 bpp 0x10, then enable with the linear frame buffer bit 0x40)
+vga_vbe_write index 0x4, val 0x0
+vga_vbe_write index 0x1, val 0x320
+vga_vbe_write index 0x2, val 0x258
+vga_vbe_write index 0x3, val 0x10
+vga_vbe_write index 0x4, val 0x41

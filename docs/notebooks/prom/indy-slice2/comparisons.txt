@@ -1,0 +1,265 @@
+# Made on iris det/prom-trace d72c461e1 (build --features ci_clock, interpreter). The stock IP24 5.3 Rev B10 image, the whole run from reset to the first `Option? ` of the System Maintenance Menu.
+# Requests are counted after the comparer folds the console's transmit wait into passes (tools/compare/SPEC.md, "Console waits"): 45,320 for the 62,989 a plain count gives.
+# hyb8 is the 137-function image of slice 1 (sha256 60bc7b0b...); hyb9 is the 190-function image with work package i (sha256 1a5a94bc...); hyb10 is the 234-function image with package j; hyb11 is the 279-function image with package k (sha256 740bf0d9...). s1.txt and s2.txt are ip22/prom/divergences.d/.
+
+# stock-a against stock-b (IP24 5.3 Rev B10; the pass fold of this comparer, no divergence list)
+requests: identical, 45320; 0 reads returned a different value (diagnostic)
+ram stores: identical, 229173 records (428889 stock and 428889 ours stores before the ram lines)
+console: identical, 362 bytes
+nvram.bin: differs only in masked bytes [0]
+nveeprom.bin: identical
+
+# stock-a against stock-b, raw trace bytes
+identical
+
+# stock-a against hyb8-a (137 functions rebuilt), slice 1's divergence list only
+requests: identical, 45320; 0 reads returned a different value (diagnostic)
+ram stores: first divergence at record 41562 (229160 stock, 229346 ours)
+  stock 4-byte store 0x87ffda4 <- 0x9fc20334
+  stock 4-byte store 0x87ffda8 <- 0x2
+  stock 4-byte store 0x87ffda4 <- 0x9fc20350
+  stock 4-byte store 0x87ffda8 <- 0x2
+  stock 4-byte store 0x87425f8 <- 0x1
+  ours  4-byte store 0x87ffda4 <- 0x9fc20334
+  ours  4-byte store 0x87ffda8 <- 0x2
+  ours  4-byte store 0x87ffda4 <- 0x9fc2032c
+  ours  4-byte store 0x87ffda0 <- 0xa87ffe8c
+  ours  4-byte store 0x87ffd9c <- 0xa87421e0
+console: identical, 362 bytes
+nvram.bin: differs only in masked bytes [0]
+nveeprom.bin: identical
+
+# stock-a against hyb8-a (137 functions rebuilt), s1.txt and s2.txt
+requests: identical, 45320; 0 reads returned a different value (diagnostic)
+ram stores: identical, 51075 records (423591 stock and 423801 ours stores before the ram lines)
+console: identical, 362 bytes
+nvram.bin: differs only in masked bytes [0]
+nveeprom.bin: identical
+
+# stock-a against hyb8-b
+requests: identical, 45320; 0 reads returned a different value (diagnostic)
+ram stores: identical, 51075 records (423591 stock and 423801 ours stores before the ram lines)
+console: identical, 362 bytes
+nvram.bin: differs only in masked bytes [0]
+nveeprom.bin: identical
+
+# hyb8-a against hyb8-b, raw trace bytes
+identical
+
+# stock-a against hyb9-a (190 functions rebuilt: package i's 53 added)
+requests: identical, 45320; 0 reads returned a different value (diagnostic)
+ram stores: identical, 51075 records (423591 stock and 423807 ours stores before the ram lines)
+console: identical, 362 bytes
+nvram.bin: differs only in masked bytes [0]
+nveeprom.bin: identical
+
+# stock-a against hyb9-b
+requests: identical, 45320; 0 reads returned a different value (diagnostic)
+ram stores: identical, 51075 records (423591 stock and 423807 ours stores before the ram lines)
+console: identical, 362 bytes
+nvram.bin: differs only in masked bytes [0]
+nveeprom.bin: identical
+
+# hyb9-a against hyb9-b, raw trace bytes
+identical
+
+# stock-a against the negative test: the delay read of 0x1fbd988b left out of 0x0c3c8 (lbu at 0x0c3fc replaced by an or)
+requests: first divergence at request 44723
+    cp0 mtc0 0 0 0x2f
+    cp0 tlbwi
+    io w 4 - 0x1fa000ec 0x0
+    io w 4 - 0x1fa000fc 0x0
+  stock io r pass 0x1fa00004=0x3d4034f2/0x3d4034f2 0x1fbd9858=0x26/0x26 0x1fbd988b=0x0/0x0 0x1fbd9833=0x2c   (pc 0xffffffffbfc0ea9c, record 451379)
+  ours  io r pass 0x1fa00004=0x3d4034f2/0x3d4034f2 0x1fbd9858=0x26/0x26 0x1fbd9833=0x2c   (pc 0xffffffffbfc0ea9c, record 451458)
+ram stores: identical, 51075 records (423591 stock and 423807 ours stores before the ram lines)
+console: identical, 362 bytes
+nvram.bin: differs only in masked bytes [0]
+nveeprom.bin: identical
+
+# stock-a against the negative test: fn_21930's byte 0xd4 changed to 0xd5
+requests: first divergence at request 43283
+    io r 4 - 0x1fc00000
+    io r 1 - 0x1fbd9847
+    io r 1 - 0x1fbd9843
+    io r 1 - 0x1fbd9847
+  stock io w 1 - 0x1fbd9847 0xd4   (pc 0xffffffff9fc21948, record 328101)
+  ours  io w 1 - 0x1fbd9847 0xd5   (pc 0xffffffff9fc21948, record 328136)
+ram stores: identical, 51075 records (423591 stock and 423807 ours stores before the ram lines)
+console: identical, 362 bytes
+nvram.bin: differs only in masked bytes [0]
+nveeprom.bin: identical
+
+# stock-a against the negative test: fn_37b04's size 1140 changed to 1141
+requests: identical, 45320; 0 reads returned a different value (diagnostic)
+ram stores: first divergence at record 25057 (51075 stock, 51077 ours)
+  stock 4-byte store 0x87420e0 <- 0x2
+  stock 4-byte store 0x87feec4 <- 0x9fc3721c
+  stock 286 x 4-byte stores from 0x8746620 stride 4, value 0x0 step 0
+  stock 4-byte store 0x87fef04 <- 0xbfc0c800
+  stock 4-byte store 0x8740dd0 <- 0x0
+  ours  4-byte store 0x87420e0 <- 0x2
+  ours  4-byte store 0x87feec4 <- 0x9fc3721c
+  ours  285 x 4-byte stores from 0x8746620 stride 4, value 0x0 step 0
+  ours  1-byte store 0x8746a94 <- 0x0
+  ours  4-byte store 0x8746a94 <- 0x0
+console: identical, 362 bytes
+nvram.bin: differs only in masked bytes [0]
+nveeprom.bin: identical
+
+# Package j: 44 more routines (9 Rust, 35 SGI's instructions in assembly), 234 functions rebuilt in all. hyb10 is that image (sha256 96663768...).
+
+# stock-a against hyb10-a (234 functions rebuilt: package j's 44 added), s1.txt and s2.txt
+requests: identical, 45320; 0 reads returned a different value (diagnostic)
+ram stores: identical, 51075 records (423591 stock and 423807 ours stores before the ram lines)
+console: identical, 362 bytes
+nvram.bin: differs only in masked bytes [0]
+nveeprom.bin: identical
+
+# stock-a against hyb10-b
+requests: identical, 45320; 0 reads returned a different value (diagnostic)
+ram stores: identical, 51075 records (423591 stock and 423807 ours stores before the ram lines)
+console: identical, 362 bytes
+nvram.bin: differs only in masked bytes [0]
+nveeprom.bin: identical
+
+# hyb10-a against hyb10-b, raw trace bytes (cmp)
+identical
+
+# stock-a against the negative test: fn_15a60's table constant 0x5b04 changed to 0x5b05 (SGI's instructions)
+requests: identical, 45320; 0 reads returned a different value (diagnostic)
+ram stores: first divergence at record 39760 (51075 stock, 51075 ours)
+  stock 1-byte store 0x87416c9 <- 0x39
+  stock 6 x 1-byte stores from 0x87416ca stride 1, value 0x31 step 1
+  stock 19 x 4-byte stores from 0x8741880 stride 4, value 0x9fc15b04 step 0
+  stock 4-byte store 0x8741884 <- 0x9fc15b24
+  stock 4-byte store 0x87418cc <- 0x0
+  ours  1-byte store 0x87416c9 <- 0x39
+  ours  6 x 1-byte stores from 0x87416ca stride 1, value 0x31 step 1
+  ours  19 x 4-byte stores from 0x8741880 stride 4, value 0x9fc15b05 step 0
+  ours  4-byte store 0x8741884 <- 0x9fc15b24
+  ours  4-byte store 0x87418cc <- 0x0
+console: identical, 362 bytes
+nvram.bin: differs only in masked bytes [0]
+nveeprom.bin: identical
+
+# stock-a against the negative test: the Rust fn_0c838's increment 1 changed to 2
+requests: identical, 45320; 0 reads returned a different value (diagnostic)
+ram stores: first divergence at record 24985 (51075 stock, 51075 ours)
+  stock 20 x 4-byte stores from 0x8740dd0 stride 4, value 0x0 step 0
+  stock 4-byte store 0x87fef94 <- 0xbfc0c720
+  stock 4-byte store 0x8740e38 <- 0x1
+  stock 4-byte store 0x87fef78 <- 0xa0000000
+  stock 4-byte store 0x87fef74 <- 0xbfbd9870
+  ours  20 x 4-byte stores from 0x8740dd0 stride 4, value 0x0 step 0
+  ours  4-byte store 0x87fef94 <- 0xbfc0c720
+  ours  4-byte store 0x8740e38 <- 0x2
+  ours  4-byte store 0x87fef78 <- 0xa0000000
+  ours  4-byte store 0x87fef74 <- 0xbfbd9870
+console: identical, 362 bytes
+nvram.bin: differs only in masked bytes [0]
+nveeprom.bin: identical
+
+# Package k: 45 more routines (6 Rust, 39 SGI's instructions in assembly), 279 functions rebuilt in all. hyb11 is that image (sha256 740bf0d9...).
+
+# stock-c (re-captured in work package k, 5081dbcb... again) against hyb11-a (279 functions rebuilt: package k's 45 added), s1.txt and s2.txt
+requests: identical, 45320; 0 reads returned a different value (diagnostic)
+ram stores: identical, 51075 records (423591 stock and 423863 ours stores before the ram lines)
+console: identical, 362 bytes
+nvram.bin: differs only in masked bytes [0]
+nveeprom.bin: identical
+
+# stock-c against hyb11-b
+requests: identical, 45320; 0 reads returned a different value (diagnostic)
+ram stores: identical, 51075 records (423591 stock and 423863 ours stores before the ram lines)
+console: identical, 362 bytes
+nvram.bin: differs only in masked bytes [0]
+nveeprom.bin: identical
+
+# hyb11-a against hyb11-b, raw trace bytes (cmp)
+identical
+
+# stock-c against the negative test: fn_0be84's third argument of the first 0x10e8c call changed from 3 to 4 (SGI's instructions)
+requests: identical, 45320; 0 reads returned a different value (diagnostic)
+ram stores: first divergence at record 24877 (51075 stock, 51075 ours)
+  stock 4-byte store 0x87fef3c <- 0xbfc0bec8
+  stock 4-byte store 0x87fef5c <- 0xfffe
+  stock 4-byte store 0x87fef60 <- 0x3
+  stock 4-byte store 0x87fef58 <- 0x8002000
+  stock 4-byte store 0x87fef08 <- 0x0
+  ours  4-byte store 0x87fef3c <- 0xbfc0bec8
+  ours  4-byte store 0x87fef5c <- 0xfffe
+  ours  4-byte store 0x87fef60 <- 0x4
+  ours  4-byte store 0x87fef58 <- 0x8002000
+  ours  4-byte store 0x87fef08 <- 0x0
+console: identical, 362 bytes
+
+# stock-c against the negative test: the Rust fn_0aea4's shift 14 changed to 15
+requests: identical, 45320; 0 reads returned a different value (diagnostic)
+ram stores: first divergence at record 24873 (51075 stock, 51075 ours)
+  stock 4-byte store 0x87fef2c <- 0xbfc0bdb4
+  stock 4-byte store 0x87fef2c <- 0xbfc0bda0
+  stock 4-byte store 0x87fef7c <- 0x10000000
+  stock 4-byte store 0x87fef74 <- 0x8000000
+  stock 4-byte store 0x87fef3c <- 0xbfc0bec8
+  ours  4-byte store 0x87fef2c <- 0xbfc0bdb4
+  ours  4-byte store 0x87fef2c <- 0xbfc0bda0
+  ours  4-byte store 0x87fef7c <- 0x20000000
+  ours  4-byte store 0x87fef74 <- 0x8000000
+  ours  4-byte store 0x87fef3c <- 0xbfc0bec8
+console: identical, 362 bytes
+
+# Package l: 34 more routines (1 Rust, 33 SGI's instructions in assembly), 313 functions rebuilt in all. hyb12 is that image (sha256 d20768a3...).
+
+# stock-d (re-captured in work package l, 5081dbcb... again) against hyb12-a (313 functions rebuilt: package l's 34 added), s1.txt and s2.txt
+requests: identical, 45320; 0 reads returned a different value (diagnostic)
+ram stores: identical, 51075 records (423591 stock and 423863 ours stores before the ram lines)
+console: identical, 362 bytes
+nvram.bin: differs only in masked bytes [0]
+nveeprom.bin: identical
+
+# stock-d against hyb12-b
+requests: identical, 45320; 0 reads returned a different value (diagnostic)
+ram stores: identical, 51075 records (423591 stock and 423863 ours stores before the ram lines)
+console: identical, 362 bytes
+nvram.bin: differs only in masked bytes [0]
+nveeprom.bin: identical
+
+# hyb12-a against hyb12-b, raw trace bytes (cmp)
+identical
+
+# stock-d against the negative test: fn_0cdcc's store of the slot index at 96 of the record changed to 100 (SGI's instructions; the hybrid image's word at 0x0ce50). This capture
+# was cut at 1,100,000 records because the run never reached the menu, so it has no metadata file.
+requests: first divergence at request 43954
+    io r 4 - 0x1fbd4000
+    io w 4 - 0x1fbd401c 0x40
+    io w 4 - 0x1fbd400c 0x37
+    io w 4 - 0x1fbd401c 0x0
+  stock io w 4 - 0x1fbd9878 0x3f   (pc 0xffffffff9fc1f7e8, record 338466)
+  ours  io r 4 - 0x1fbd9858   (pc 0xffffffff9fc305b8, record 338321)
+ram stores: first divergence at record 25035 (51075 stock, 53603 ours)
+  stock 4-byte store 0x87feefc <- 0xa8740dd0
+  stock 4-byte store 0x87fef04 <- 0x0
+  stock 25 x 4-byte stores from 0x8748658 stride 4, value 0x0 step 0
+  stock 4-byte store 0x87486b8 <- 0x0
+  stock 4-byte store 0x8748658 <- 0x0
+  ours  4-byte store 0x87feefc <- 0xa8740dd0
+  ours  4-byte store 0x87fef04 <- 0x0
+  ours  26 x 4-byte stores from 0x8748658 stride 4, value 0x0 step 0
+  ours  4-byte store 0x8748658 <- 0x0
+  ours  4-byte store 0x8748668 <- 0x1
+console: differs at byte 70: stock b'dks0d1s0: volume hea', ours b'\r\nException: <vector'
+
+# stock-d against the negative test: the Rust fn_44940's low-word add changed to a subtract (the hybrid image's word at 0x44950)
+requests: identical, 45320; 0 reads returned a different value (diagnostic)
+ram stores: first divergence at record 40569 (51075 stock, 51075 ours)
+  stock 4-byte store 0x87ffe28 <- 0x0
+  stock 4-byte store 0x87ffe2c <- 0x1
+  stock 4-byte store 0x8748754 <- 0x2
+  stock 4-byte store 0x8748750 <- 0x0
+  stock 4-byte store 0x87ffe84 <- 0x1
+  ours  4-byte store 0x87ffe28 <- 0x0
+  ours  4-byte store 0x87ffe2c <- 0x1
+  ours  4-byte store 0x8748754 <- 0x0
+  ours  4-byte store 0x8748750 <- 0x1
+  ours  4-byte store 0x87ffe84 <- 0x1
+console: identical, 362 bytes

@@ -1,0 +1,12 @@
+# Origin 2000 (origin2000,topology=origin2000-deskside,nodes=2 -smp 2 -m 256M), NT 4.0 uniprocessor kernel to the logon screen; node 1's CPU runs devarc's loader and dies in its exception loop
+# QEMU sgi-origami bee53b3eb8f, CPUs restarted little-endian by x-cpu-byte-order; devarc features bridge-le,display5,origin2000; screendump at 215 s: origin2000-two-node-nt-logon.png (devarc [arc] trace lines removed)
+# info registers -a after 30 s: CPU#0 in the kernel; CPU#1 pc 0xffffffffbfc0754c (devarc's UART wait) with Cause 0x1c (data bus error), BadVAddr 0xffffffffc262017e
+
+1 System Processor [65 MB Memory] 
+originkbd: IOC3 at bus address 10000000
+originkbd: keyboard reset replies 00000000
+originkbd: keyboard enable replies 00000000
+originkbd: mouse reset replies 00000000
+originkbd: mouse enable replies 00000000
+originkbd: ready
+......

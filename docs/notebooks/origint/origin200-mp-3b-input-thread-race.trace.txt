@@ -1,0 +1,67 @@
+# STOP 0x3B on origin200-mp-desktop: winlogon's first desktop beats the raw input thread to the window manager's lock.
+# QEMU sgi-origami fcb8415d77e (build-fast), -smp 2 -m 128M, -accel tcg,thread=single, STAGE=ntarc, NTKRNLMP (NT 4.0 build 1381 SP1),
+# shoji main 0e00abc, HAL origint.dll sha256 12ecc7f5965751ff..., win32k.sys sha256 ea27e9ddd32329bc..., ntoskrnl (MP) 1bbf5787db45d07a....
+# Recorded with -d exec,cpu,nochain -dfilter on the addresses below (one line per translation block entered there; field 1 is the processor).
+# Order is exact: the single-threaded scheduler runs one processor at a time. This boot stopped with 0x3B (0, 0, 0, 0).
+#   input-start   de0b51d8  win32k thread that stores its thread info in a global and later switches the input desktop: the raw input thread (inferred)
+#   input-woke    de0b551c  that thread back from its wait on the window station's event (80a26840)
+#   CreateDesktop de0b85a8  win32k's desktop creation, from the NtUser call; signals 80a26840 at de0b8a7c, then shows the desktop window
+#   ShowWindow    de01d300  the window-position routine it calls with flags 0x5b
+#   PointerWindow de0167ac  the routine that finds the window under the pointer; with no capture it reads offset 4 of the input desktop global (de1a1a5c)
+#   Acquire/Release   ExAcquireResourceExclusiveLite / ExReleaseResourceLite thunks (80a2ada8 is win32k's own lock); KeSetEvent, KeWaitSingle, KeWaitMulti likewise
+# Stacks: f5bb8xxx winlogon, f5b5cxxx the input thread, f5b64xxx the desktop thread.
+#
+# 1. winlogon (on its stack, a0 f5bb8b28) starts the input thread on processor 0; it signals its creator and waits on 80a26840.
+0 input-start      a0=f5bb8b28 a1=00000001 ra=801061a4 sp=f5b5cfa0 sr=a000ff81
+0 KeSetEvent       a0=80a25fa8 a1=00000001 ra=de0b54e0 sp=f5b5cef8 sr=a000ff81
+0 input-setev-ret  a0=00000000 a1=00000001 ra=de0b54e0 sp=f5b5cef8 sr=a000ff81
+0 KeWaitSingle     a0=80a26840 a1=0000000d ra=de0b551c sp=f5b5cef8 sr=a000ff81
+# 2. the desktop thread does the same (processor 0), then winlogon creates the first desktop on processor 1.
+1 KeWaitSingle     a0=80a25fa8 a1=0000000d ra=de0aec84 sp=f5bb8b48 sr=a000ffa1
+0 Acquire          a0=80a2ada8 a1=00000001 ra=de006540 sp=f5b64e60 sr=a000ff81
+0 Release          a0=80a2ada8 a1=80a266b6 ra=de0062fc sp=f5b64e60 sr=a000ff81
+0 Acquire          a0=80a2ada8 a1=00000001 ra=de006540 sp=f5b64e98 sr=a000ff81
+0 KeSetEvent       a0=80a25fa8 a1=00000001 ra=de0b2b48 sp=f5b64eb0 sr=a000ff81
+0 Release          a0=80a2ada8 a1=001f0003 ra=de0062fc sp=f5b64e98 sr=a000ff81
+0 KeWaitSingle     a0=80a26840 a1=0000000d ra=de0b2b84 sp=f5b64eb0 sr=a000ff81
+1 Acquire          a0=80a2ada8 a1=00000001 ra=de006540 sp=f5bb8b30 sr=2000ff01
+1 Release          a0=80a2ada8 a1=f5bb8c00 ra=de0062fc sp=f5bb8938 sr=2000ff01
+1 Acquire          a0=80a2ada8 a1=00000001 ra=de006540 sp=f5bb8938 sr=a000ffa1
+1 Release          a0=80a2ada8 a1=f5bb8c00 ra=de0062fc sp=f5bb8938 sr=a000ffa1
+1 Acquire          a0=80a2ada8 a1=00000001 ra=de006540 sp=f5bb8938 sr=a000ffa1
+1 Release          a0=80a2ada8 a1=e1213fc8 ra=de0062fc sp=f5bb8c20 sr=a000ffa1
+1 Acquire          a0=80a2ada8 a1=00000001 ra=de006540 sp=f5bb8d70 sr=a000ffa1
+1 Release          a0=80a2ada8 a1=00000048 ra=de0062fc sp=f5bb8cd8 sr=a000ffa1
+1 Acquire          a0=80a2ada8 a1=00000001 ra=de006540 sp=f5bb8cd8 sr=a000ffa1
+1 Release          a0=80a2ada8 a1=00000200 ra=de0062fc sp=f5bb8d70 sr=a000ffa1
+1 Release          a0=80a2ada8 a1=00000000 ra=de0062fc sp=f5bb8d70 sr=a000ffa1
+1 Acquire          a0=80a2ada8 a1=00000001 ra=de006540 sp=f5bb8d10 sr=a000ffa1
+1 CreateDesktop    a0=0012fcd8 a1=00000001 ra=de0a565c sp=f5bb8d28 sr=a000ffa1
+1 KeSetEvent       a0=80a26840 a1=00000001 ra=de0b8a84 sp=f5bb8c80 sr=a000ffa1
+# 3. 80a26840 readies both waiters. The input thread is given processor 0, whose last thread had just waited (so idle; no interrupt is
+#    sent to it), and the single-threaded scheduler does not run processor 0 again until after the fault;
+#    the desktop thread runs on processor 1 when winlogon drops the lock for its first cross-thread message, answers it, and winlogon
+#    takes the lock back and looks up the pointer window with the input desktop still NULL. Processor 0 only runs afterwards.
+1 CD-setev-ret     a0=00000000 a1=00000000 ra=de0b8a84 sp=f5bb8c80 sr=a000ffa1
+1 ShowWindow       a0=de350610 a1=00000001 ra=de0b8b14 sp=f5bb8c80 sr=a000ffa1
+1 Release          a0=80a2ada8 a1=00000000 ra=de0062fc sp=f5bb8890 sr=a000ffa1
+1 KeWaitSingle     a0=80a27080 a1=0000000d ra=de006f1c sp=f5bb88a8 sr=a000ffa1
+1 Acquire          a0=80a2ada8 a1=00000001 ra=de006540 sp=f5b64e98 sr=a000ffa1
+1 KeSetEvent       a0=80a27080 a1=00000002 ra=de005f4c sp=f5b64cf0 sr=a000ffa1
+1 Release          a0=80a2ada8 a1=00000001 ra=de0062fc sp=f5b64e28 sr=a000ffa1
+1 KeWaitMulti      a0=00000003 a1=80a254c8 ra=de074588 sp=f5b64e40 sr=a000ffa1
+1 Acquire          a0=80a2ada8 a1=00000001 ra=de006540 sp=f5bb8890 sr=a000ffa1
+1 Acquire          a0=80a2a648 a1=00000001 ra=de009edc sp=f5bb8b00 sr=a000ffa1
+1 PointerWindow    a0=e11f1528 a1=00000004 ra=de01e924 sp=f5bb8ae8 sr=a000ffa1
+0 input-woke       a0=00000000 a1=a000fc81 ra=de0b551c sp=f5b5cef8 sr=a000ff81
+0 Acquire          a0=80a2ada8 a1=00000001 ra=de006540 sp=f5b5cee0 sr=a000ff81
+1 HalRequestIpi    a0=00000001 a1=00000004 ra=8013c638 sp=f5bb7e48 sr=a00000a0
+# No HalRequestIpi is made between the signal and the fault: the kernel gives a thread to an idle processor without an interrupt and
+# relies on the idle loop seeing it (the IPI at the end is the bug check's).
+#
+# Discriminating test, same build and disk, -accel tcg,thread=single, gdb attached through QEMU's gdbstub:
+#   one stop at de0b8a84 (CreateDesktop just past its KeSetEvent), then continue: 8 of 8 boots pass that point with no stop (a ninth never reached it in 200 s)
+#   gdb attached, no stop reached (a breakpoint at 0):                             3 of 3 STOP 0x3B
+#   no gdb:                                                                        3 of 3 STOP 0x3B (and 29 of 32 in the 2026-11-24 entry)
+#   one stop at de0b51d8 (input thread start), then continue:                      1 of 3 STOP 0x3B
+# Any stop moves the scheduler's timing (the control at de0b51d8 passed 2 of 3); how a stop lets processor 0 run in the window was not traced.

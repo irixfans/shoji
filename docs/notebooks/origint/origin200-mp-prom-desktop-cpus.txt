@@ -1,0 +1,12 @@
+# origin200-mp-prom-desktop, both processors after the chain-loaded little-endian stage booted NT (HMP `cpu N; info registers`, 200 s after the commit
+# command, QEMU sgi-origami c87301e9ed5, -M origin200 -smp 2, 128 MiB). Filtered to the lines that show the order and where each processor is; the
+# console showed "2 System Processors [128 MB Memory] MultiProcessor Kernel". Config0 bit 15 (0x8000) set means big-endian: 0x6c112785 has it clear.
+# Transcribed from the session terminal after the raw dump was overwritten by a rerun; not a verbatim capture.
+CPU#0
+pc=0xffffffff805909b0 HI=0x0000000000000000 LO=0x0000000000000000 ds 00b8 ffffffff805909b0 1
+    Config0 0x6c112785 Config1 0x7e000001 LLAddr 0x0000000080590ea4
+CPU#1
+pc=0xffffffff805909a0 HI=0x000000004b310000 LO=0x000000006ba5a680 ds 00b8 ffffffff8057a800 1
+    Config0 0x6c112785 Config1 0x7e000001 LLAddr 0x0000000080590ea4
+  CPU #0: thread_id=1964216 model=R10000
+* CPU #1: thread_id=1964217 model=R10000

@@ -1,0 +1,51 @@
+{
+  "schema": "shoji-scenario/1",
+  "command": [
+    "<run-tool>",
+    "run",
+    "prom",
+    "--machine",
+    "octane",
+    "--src",
+    "<qemu-tree>",
+    "--no-build",
+    "--assets-root",
+    "<scratch>/g1-hyb-b/assets-root",
+    "--firmware",
+    "assets/firmware/image.bin",
+    "--emu-id",
+    "42",
+    "--icount",
+    "3",
+    "--rtc",
+    "vm,base=2026-01-01T00:00:00",
+    "--pc-trace",
+    "<scratch>/g1-hyb-b/spec.txt",
+    "--background"
+  ],
+  "spec": [
+    "dev",
+    "dev limit 40000000",
+    "dev ram",
+    "dev tb",
+    "dev foldcache",
+    "dev timer 0xff20000",
+    "dev stop text 0x1f620178 reinitializing."
+  ],
+  "run_tool_rev": "38f02d16bfc8c4f352fa604e73d930d92c0df1db",
+  "qemu_rev": "b5d0e2ed2da02a30d37a619ce9188fcf89ddf98a",
+  "firmware_sha256": "3b9ed29721bdef43c43ab159729f69a99b5e1e561edf7c3ce950ad42d263581b",
+  "run": "prom-20261127T153221-14524d",
+  "state_sha256": {
+    "node0-flash.raw": "c5987eacd2e1da2bd6f0498e8ed3780b53e7bb55229660ae756b49eceb450784",
+    "nvram0.raw": "5971e82d7d0aebd152650c34dbeb27e5601edaa335b3789d449331856a7c35eb",
+    "nvram0-clock.raw": "2fb91bc58a68b097d108bf5732a68cc237b71501f88d39e686082213cd876635"
+  },
+  "trace_sha256": "60dcd579cd1bc536eb9b7f1c9777837ce58d6f7d85c8a9a8bd903dd1dfbb7ffe",
+  "run_json": {
+    "machine": null,
+    "cpu": null,
+    "clock": null,
+    "qemu_args": null
+  }
+}

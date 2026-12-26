@@ -1,0 +1,111 @@
+# Bytes after each boot, from the model's NVRAM image (nvram0.raw, 32768 bytes), read with a script that applies the PROM's checksum rule (0x0e up to 0x7fd1 except 0x4bc and 0x46f).
+# 'canaries' are the 29 preset offsets (the list is in the notebook entry); 'differ' merges changes closer than 0x40.
+
+## three boots from a fresh store (no preset)
+--- ip35 seq1-boot1
+ip35-seq1-boot1.nvram0: len 32768 rev 4 stored 0x10 computed 0x10 VALID
+0x7c00..0x7c03:  00 00 00 00  | console 'NVRAM checksum is incorrect': 1
+--- ip35 seq1-boot2
+ip35-seq1-boot2.nvram0: len 32768 rev 4 stored 0xef computed 0xef VALID
+0x7c00..0x7c03:  00 00 00 00  | console 'NVRAM checksum is incorrect': 0
+--- ip35 seq1-boot3
+ip35-seq1-boot3.nvram0: len 32768 rev 4 stored 0xef computed 0xef VALID
+0x7c00..0x7c03:  00 00 00 00  | console 'NVRAM checksum is incorrect': 0
+ip35-seq1-boot3.nvram0: nonzero bytes 1916; zero runs of 0x40 or more: 0x4ce-0x14c0, 0x1559-0x34bf, 0x3928-0x7e45
+ip35-seq1-boot2.nvram0 vs snap/ip35-seq1-boot1.nvram0: 3 bytes differ; clusters: 0x4bc, 0x36f9, 0x7ff9
+ip35-seq1-boot3.nvram0 vs snap/ip35-seq1-boot2.nvram0: 2 bytes differ; clusters: 0x7ff9-0x7ffa
+
+
+## presets: boot only, resetenv, init, erasenvram, erasenvram y, bad checksum, revision 0
+--- ip35 canary-boot-only (start: state-ip35.preset2)
+ip35-canary-boot-only.nvram0: len 32768 rev 4 stored 0x38 computed 0x38 VALID
+0x7c00..0x7c03 after:  5a d5 00 00  | console 'NVRAM checksum is incorrect': 0
+ip35-canary-boot-only.nvram0 vs state-ip35.preset2/nvram0.raw: 15 bytes differ; clusters: 0x70-0x90, 0x4bc, 0x3861-0x3881, 0x7ff9-0x7ffa
+canaries cleared or changed: none (29 checked)
+--- ip35 canary-resetenv (start: state-ip35.preset2)
+ip35-canary-resetenv.nvram0: len 32768 rev 4 stored 0x2d computed 0x2d VALID
+0x7c00..0x7c03 after:  5a d5 00 00  | console 'NVRAM checksum is incorrect': 0
+ip35-canary-resetenv.nvram0 vs state-ip35.preset2/nvram0.raw: 265 bytes differ; clusters: 0x11-0x90, 0x4bc, 0x3643-0x3703, 0x3861-0x3881, 0x3925-0x3938, 0x7ff9-0x7ffa
+canaries cleared or changed: 3925:c0->ff 3926:c1->ff 3928:c2->00 3929:c3->00 392c:c4->00 3930:c5->00 3931:c6->00 3938:c7->00 (29 checked)
+--- ip35 canary-init (start: state-ip35.preset2)
+ip35-canary-init.nvram0: len 32768 rev 4 stored 0x38 computed 0x38 VALID
+0x7c00..0x7c03 after:  5a d5 00 00  | console 'NVRAM checksum is incorrect': 0
+ip35-canary-init.nvram0 vs state-ip35.preset2/nvram0.raw: 15 bytes differ; clusters: 0x70-0x90, 0x4bc, 0x3861-0x3881, 0x7ff9-0x7ffa
+canaries cleared or changed: none (29 checked)
+--- ip35 erasenvram (start: state-ip35.preset2)
+ip35-erasenvram.nvram0: len 32768 rev 4 stored 0x38 computed 0x38 VALID
+0x7c00..0x7c03 after:  5a d5 00 00  | console 'NVRAM checksum is incorrect': 0
+ip35-erasenvram.nvram0 vs state-ip35.preset2/nvram0.raw: 15 bytes differ; clusters: 0x70-0x90, 0x4bc, 0x3861-0x3881, 0x7ff9-0x7ffa
+canaries cleared or changed: none (29 checked)
+--- ip35 erasenvram-y (start: state-ip35.preset2)
+ip35-erasenvram-y.nvram0: len 32768 rev 0 stored 0x00 computed 0xf0 INVALID
+0x7c00..0x7c03 after:  5a d5 00 00  | console 'NVRAM checksum is incorrect': 0
+ip35-erasenvram-y.nvram0 vs state-ip35.preset2/nvram0.raw: 1665 bytes differ; clusters: 0xe-0x4cd, 0x14c1-0x1558, 0x34c0-0x3938, 0x7ff9-0x7ffa
+canaries cleared or changed: 3925:c0->00 3926:c1->00 3928:c2->00 3929:c3->00 392c:c4->00 3930:c5->00 3931:c6->00 3938:c7->00 (29 checked)
+--- ip35 badsum (start: state-ip35.badsum)
+ip35-badsum.nvram0: len 32768 rev 4 stored 0xd6 computed 0xd6 VALID
+0x7c00..0x7c03 after:  5b d5 00 00  | console 'NVRAM checksum is incorrect': 1
+ip35-badsum.nvram0 vs state-ip35.badsum/nvram0.raw: 19 bytes differ; clusters: 0x4bc, 0x36fa-0x3703, 0x3925-0x3938, 0x7ff9-0x7ffa
+canaries cleared or changed: 3925:c0->ff 3926:c1->ff 3928:c2->00 3929:c3->00 392c:c4->00 3930:c5->00 3931:c6->00 3938:c7->00 (29 checked)
+--- ip35 rev0 (start: state-ip35.rev0)
+ip35-rev0.nvram0: len 32768 rev 4 stored 0xd4 computed 0xd4 VALID
+0x7c00..0x7c03 after:  5a d5 00 00  | console 'NVRAM checksum is incorrect': 1
+ip35-rev0.nvram0 vs state-ip35.rev0/nvram0.raw: 19 bytes differ; clusters: 0xe, 0x4bc, 0x36fa-0x3703, 0x3925-0x3938, 0x7ff9
+canaries cleared or changed: 3925:c0->ff 3926:c1->ff 3928:c2->00 3929:c3->00 392c:c4->00 3930:c5->00 3931:c6->00 3938:c7->00 (29 checked)
+
+
+## erasenvram y over 0xaa at 0x00-0x0d, 0x3920-0x3948 and 0x7c00
+--- ip35 erasenvram-edges
+bytes 0x00-0x0f before: aa aa aa aa aa aa aa aa aa aa aa aa aa aa 04 64
+bytes 0x00-0x0f after : aa aa aa aa aa aa ff aa aa aa aa 80 aa aa 00 00
+highest changed byte below the clock window: 0x3939  bytes 0x3920-0x3948 after: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa
+0x7c00 before/after: 0xaa 0xaa
+
+
+## Fuel (QEMU fuel, PROM 6.210): its own NVRAM, then the canaries and console d
+--- fuel same-serial (start: state-fuel.preset2)
+fuel-same-serial.nvram0: len 32768 rev 4 stored 0x17 computed 0x17 VALID
+0x7c00..0x7c03 after:  5a d5 00 00  | console 'NVRAM checksum is incorrect': 0
+fuel-same-serial.nvram0 vs state-fuel.preset2/nvram0.raw: 14 bytes differ; clusters: 0x70-0x90, 0x4bc, 0x36f9, 0x3861-0x3881, 0x7ff9-0x7ffa
+canaries cleared or changed: none (29 checked)
+--- fuel serial-EMUN07 (start: state-fuel.preset2)
+fuel-serial-EMUN07.nvram0: len 32768 rev 4 stored 0x17 computed 0x17 VALID
+0x7c00..0x7c03 after:  5a d5 00 00  | console 'NVRAM checksum is incorrect': 0
+fuel-serial-EMUN07.nvram0 vs state-fuel.preset2/nvram0.raw: 14 bytes differ; clusters: 0x70-0x90, 0x4bc, 0x36f9, 0x3861-0x3881, 0x7ff9-0x7ffa
+canaries cleared or changed: none (29 checked)
+--- fuel serial-edit-all (start: state-fuel.serall)
+fuel-serial-edit-all.nvram0: len 32768 rev 4 stored 0x19 computed 0x19 VALID
+0x7c00..0x7c03 after:  5a d5 00 00  | console 'NVRAM checksum is incorrect': 0
+fuel-serial-edit-all.nvram0 vs state-fuel.serall/nvram0.raw: 14 bytes differ; clusters: 0x70-0x90, 0x4bc, 0x36f9, 0x3861-0x3881, 0x7ff9-0x7ffa
+canaries cleared or changed: none (29 checked)
+
+
+## changed serial: the model's setting and edits of the stored serial strings
+--- ip35 serial-EMUN07 (start: state-ip35.preset2)
+ip35-serial-EMUN07.nvram0: len 32768 rev 4 stored 0x38 computed 0x38 VALID
+0x7c00..0x7c03 after:  5a d5 00 00  | console 'NVRAM checksum is incorrect': 0
+ip35-serial-EMUN07.nvram0 vs state-ip35.preset2/nvram0.raw: 14 bytes differ; clusters: 0x70-0x90, 0x4bc, 0x3861-0x3881, 0x7ff9
+canaries cleared or changed: none (29 checked)
+--- ip35 serial-EMUN00 (start: state-ip35.preset2)
+ip35-serial-EMUN00.nvram0: len 32768 rev 4 stored 0x38 computed 0x38 VALID
+0x7c00..0x7c03 after:  5a d5 00 00  | console 'NVRAM checksum is incorrect': 0
+ip35-serial-EMUN00.nvram0 vs state-ip35.preset2/nvram0.raw: 14 bytes differ; clusters: 0x70-0x90, 0x4bc, 0x3861-0x3881, 0x7ff9
+canaries cleared or changed: none (29 checked)
+--- ip35 serial-edit-a (start: state-ip35.sera)
+ip35-serial-edit-a.nvram0: len 32768 rev 4 stored 0x36 computed 0x36 VALID
+0x7c00..0x7c03 after:  5a d5 00 00  | console 'NVRAM checksum is incorrect': 0
+ip35-serial-edit-a.nvram0 vs state-ip35.sera/nvram0.raw: 15 bytes differ; clusters: 0x70-0x90, 0x4bc, 0x3861-0x3881, 0x7ff9-0x7ffa
+canaries cleared or changed: none (29 checked)
+--- ip35 serial-edit-b (start: state-ip35.serb)
+ip35-serial-edit-b.nvram0: len 32768 rev 4 stored 0x36 computed 0x36 VALID
+0x7c00..0x7c03 after:  5a d5 00 00  | console 'NVRAM checksum is incorrect': 0
+ip35-serial-edit-b.nvram0 vs state-ip35.serb/nvram0.raw: 14 bytes differ; clusters: 0x70-0x90, 0x4bc, 0x3861-0x3881, 0x7ff9
+canaries cleared or changed: none (29 checked)
+--- ip35 serial-edit-all (start: state-ip35.serall)
+ip35-serial-edit-all.nvram0: len 32768 rev 4 stored 0x36 computed 0x36 VALID
+0x7c00..0x7c03 after:  5a d5 00 00  | console 'NVRAM checksum is incorrect': 0
+ip35-serial-edit-all.nvram0 vs state-ip35.serall/nvram0.raw: 15 bytes differ; clusters: 0x70-0x90, 0x4bc, 0x3861-0x3881, 0x7ff9-0x7ffa
+canaries cleared or changed: none (29 checked)
+ip35-serial-edit-all serial strings at 0x1513, 0x1533, 0x1553 after: ['EMUN07', 'EMUI07', 'EMUI07']
+fuel-serial-edit-all serial strings at 0x1513, 0x1533, 0x1553 after: ['EMUN07', 'EMUN07', 'EMUN07']
+fuel-serial-EMUN07 serial strings at 0x1513, 0x1533, 0x1553 after: ['EMUN00', 'EMUN00', 'EMUN00']

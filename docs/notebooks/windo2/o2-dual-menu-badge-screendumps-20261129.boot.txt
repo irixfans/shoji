@@ -1,0 +1,19 @@
+# badge-screendumps: run-dual-g.sh menu on shoji main 2b2acb0c, QEMU o2-2416 7c422cb2fc8 build-fast, the run tool, PROM 4.18 unpack 11230c35
+1325ee49964dc30e101dcefbd8d2eb6fd977fb8b7b2b9a5c457335272b6c846e  <scratch>/work/dual-g/menu/prom.bin
+b515c228a0c9c663b3decbffc347899b3ac7be3a6d5190187291c9949965f468  <scratch>/work/dual-g/menu/prom/firmware/firmware.bin
+0800182399f10bbba81ea2882dee93facdd7f04ffaa664e0af54636f6c7445bc  <scratch>/work/dual-g/menu/prom/firmware-be/firmware.bin
+shoji 2b2acb0ce66f55f974ee93080d0bc6d170e2b6ca
+
+run prom-20261129T151552-ea44b3
+done WORK/dual-g/menu/cap-be 
+run prom-20261129T151730-7fc250
+done WORK/dual-g/menu/cap-le 
+rc=0
+
+$ render.py --check shot-be.png o2-prom-stock-4.18-menu-20261123.png badge
+0 pixels differ from o2-prom-stock-4.18-menu-20261123.png outside (140, 858, 440, 958)  (exit 0)
+$ render.py --check shot-le.png o2-prom-stock-4.18-menu-20261123.png badge
+0 pixels differ from o2-prom-stock-4.18-menu-20261123.png outside (140, 858, 440, 958)  (exit 0)
+$ render.py --verify shot-le.png
+badge area (142, 860, 341, 955): 11288 pixels differ from the mockup (limit 800)  (exit 1)
+by column: x 142-238 6204, x 238-341 5084 (mockup badges/7-chrome-menu.png predates the cube and flag)

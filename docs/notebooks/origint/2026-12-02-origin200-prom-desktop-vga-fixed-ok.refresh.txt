@@ -1,0 +1,5 @@
+refresh: P1:os/winnt40/hal.dll 9aff853ed4aeadc2
+refresh: D:WINNT/system32/drivers/i8042prt.sys a171b69094a42a11
+refresh: D:WINNT/system32/drivers/rad4.sys 0d0957c0a1e317d0
+refresh: D:WINNT/system32/rad4.dll 6d342ec318737b74
+refresh: D:WINNT/system32/config/system 1b88121434c2dfbb

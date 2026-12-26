@@ -1,0 +1,246 @@
+# Differential harness, work package be (27 functions, flash 0x2321c to 0x28820)
+# Run on main 3386d05f with the two pk_be commits and the regenerated modules.json: toolchain image, ip27/prom/build.sh then
+#   python3 tools/ip27prom-diff/run.py PAYLOAD ELF --only be. [--mutate --report]
+# PAYLOAD is promkit's 6.5.30 ip27prom.bin (payload not committed). 212 scenarios: 101 identical, 111 pass,
+# no diverge, unreached, skip or hung. The mutation run counts the immediates each rebuilt function's scenarios notice.
+identical be.fn_2321c.ring_take.fuzz0
+identical be.fn_2321c.ring_take.fuzz1
+identical be.fn_2321c.ring_take.fuzz2
+identical be.fn_2321c.ring_take.fuzz3
+identical be.fn_2321c.ring_take.fuzz4
+identical be.fn_2321c.ring_take.fuzz5
+identical be.fn_2321c.ring_take.fuzz6
+identical be.fn_2321c.ring_take.fuzz7
+identical be.fn_2321c.ring_take.fuzz8
+identical be.fn_2321c.ring_take.fuzz9
+identical be.fn_23258.ring_empty.fuzz0
+identical be.fn_23258.ring_empty.fuzz1
+identical be.fn_23258.ring_empty.fuzz2
+identical be.fn_23258.ring_empty.fuzz3
+identical be.fn_23258.ring_empty.fuzz4
+identical be.fn_23258.ring_empty.fuzz5
+identical be.fn_23258.ring_empty.fuzz6
+identical be.fn_23258.ring_empty.fuzz7
+identical be.fn_23258.ring_empty.fuzz8
+identical be.fn_23258.ring_empty.fuzz9
+identical be.fn_23258.ring_empty.fuzz10
+identical be.fn_23258.ring_empty.fuzz11
+identical be.fn_234f8.ring_clear.fuzz0
+identical be.fn_234f8.ring_clear.fuzz1
+identical be.fn_23884.nibble_set.fuzz0
+identical be.fn_23884.nibble_set.fuzz1
+identical be.fn_23884.nibble_set.fuzz2
+identical be.fn_23884.nibble_set.fuzz3
+identical be.fn_23884.nibble_set.fuzz4
+identical be.fn_23884.nibble_set.fuzz5
+identical be.fn_23884.nibble_set.fuzz6
+identical be.fn_23884.nibble_set.fuzz7
+identical be.fn_23884.nibble_set.fuzz8
+identical be.fn_23884.nibble_set.fuzz9
+identical be.fn_23884.nibble_set.fuzz10
+identical be.fn_23884.nibble_set.fuzz11
+identical be.fn_238a4.nibble_get.fuzz0
+identical be.fn_238a4.nibble_get.fuzz1
+identical be.fn_238a4.nibble_get.fuzz2
+identical be.fn_238a4.nibble_get.fuzz3
+identical be.fn_238a4.nibble_get.fuzz4
+identical be.fn_238a4.nibble_get.fuzz5
+identical be.fn_238a4.nibble_get.fuzz6
+identical be.fn_238a4.nibble_get.fuzz7
+identical be.fn_238a4.nibble_get.fuzz8
+identical be.fn_238a4.nibble_get.fuzz9
+pass      be.fn_238b4.nibbles_low.fuzz0
+pass      be.fn_238b4.nibbles_low.fuzz1
+pass      be.fn_238b4.nibbles_low.fuzz2
+pass      be.fn_238b4.nibbles_low.fuzz3
+pass      be.fn_238b4.nibbles_low.fuzz4
+pass      be.fn_238b4.nibbles_low.fuzz5
+pass      be.fn_238b4.nibbles_low.fuzz6
+pass      be.fn_238b4.nibbles_low.fuzz7
+pass      be.fn_238b4.nibbles_low.fuzz8
+pass      be.fn_238b4.nibbles_low.fuzz9
+pass      be.fn_238b4.nibbles_low.fuzz10
+pass      be.fn_238b4.nibbles_low.fuzz11
+pass      be.fn_238b4.nibbles_low.fuzz12
+pass      be.fn_238b4.nibbles_low.fuzz13
+pass      be.fn_238dc.nibble_run.fuzz0
+pass      be.fn_238dc.nibble_run.fuzz1
+pass      be.fn_238dc.nibble_run.fuzz2
+pass      be.fn_238dc.nibble_run.fuzz3
+pass      be.fn_238dc.nibble_run.fuzz4
+pass      be.fn_238dc.nibble_run.fuzz5
+pass      be.fn_238dc.nibble_run.fuzz6
+pass      be.fn_238dc.nibble_run.fuzz7
+pass      be.fn_238dc.nibble_run.fuzz8
+pass      be.fn_238dc.nibble_run.fuzz9
+pass      be.fn_238dc.nibble_run.fuzz10
+pass      be.fn_238dc.nibble_run.fuzz11
+pass      be.fn_238dc.nibble_run.fuzz12
+pass      be.fn_238dc.nibble_run.fuzz13
+identical be.fn_24008.dispatch.-12
+identical be.fn_24008.dispatch.-11
+identical be.fn_24008.dispatch.-10
+identical be.fn_24008.dispatch.-9
+identical be.fn_24008.dispatch.-7
+identical be.fn_24008.dispatch.-5
+identical be.fn_24008.dispatch.-4
+identical be.fn_24008.dispatch.-1
+identical be.fn_24008.dispatch.0
+identical be.fn_24008.dispatch.1
+identical be.fn_24008.dispatch.5
+identical be.fn_24040.table_addr
+identical be.fn_2404c.table_addr
+identical be.fn_24058.table_addr
+identical be.fn_24064.table_addr
+identical be.fn_24070.table_addr
+identical be.fn_2407c.table_addr
+identical be.fn_24088.table_addr
+identical be.fn_24094.table_addr
+identical be.fn_240a0.table_addr
+identical be.fn_240ac.table_addr
+identical be.fn_25d0c.write_two.fuzz0
+identical be.fn_25d0c.write_two.fuzz1
+identical be.fn_25d0c.write_two.fuzz2
+identical be.fn_25d0c.write_two.fuzz3
+identical be.fn_25d0c.write_two.fuzz4
+identical be.fn_25d0c.write_two.fuzz5
+identical be.fn_25d0c.write_two.fuzz6
+identical be.fn_25d0c.write_two.fuzz7
+identical be.fn_25d0c.write_two.fuzz8
+identical be.fn_25d0c.write_two.fuzz9
+pass      be.fn_25d84.apply_flags.fuzz0
+pass      be.fn_25d84.apply_flags.fuzz1
+pass      be.fn_25d84.apply_flags.fuzz2
+pass      be.fn_25d84.apply_flags.fuzz3
+pass      be.fn_25d84.apply_flags.fuzz4
+pass      be.fn_25d84.apply_flags.fuzz5
+pass      be.fn_25d84.apply_flags.fuzz6
+pass      be.fn_25d84.apply_flags.fuzz7
+pass      be.fn_26268.report_37e30.fuzz0
+pass      be.fn_26268.report_37e30.fuzz1
+pass      be.fn_26268.report_37e30.fuzz2
+pass      be.fn_26268.report_37e30.fuzz3
+pass      be.fn_262bc.report_5aa30.fuzz0
+pass      be.fn_262bc.report_5aa30.fuzz1
+pass      be.fn_262bc.report_5aa30.fuzz2
+pass      be.fn_262bc.report_5aa30.fuzz3
+identical be.fn_26d94.parse_decimal.fuzz0
+identical be.fn_26d94.parse_decimal.fuzz1
+identical be.fn_26d94.parse_decimal.fuzz2
+identical be.fn_26d94.parse_decimal.fuzz3
+identical be.fn_26d94.parse_decimal.fuzz4
+identical be.fn_26d94.parse_decimal.fuzz5
+identical be.fn_26d94.parse_decimal.fuzz6
+identical be.fn_26d94.parse_decimal.fuzz7
+identical be.fn_26d94.parse_decimal.fuzz8
+identical be.fn_26d94.parse_decimal.fuzz9
+identical be.fn_26d94.parse_decimal.fuzz10
+identical be.fn_26d94.parse_decimal.fuzz11
+identical be.fn_26d94.parse_decimal.fuzz12
+identical be.fn_26d94.parse_decimal.fuzz13
+identical be.fn_26d94.parse_decimal.fuzz14
+identical be.fn_26d94.parse_decimal.fuzz15
+identical be.fn_26d94.parse_decimal.fuzz16
+identical be.fn_26d94.parse_decimal.fuzz17
+identical be.fn_26d94.parse_decimal.fuzz18
+identical be.fn_26d94.parse_decimal.fuzz19
+identical be.fn_26d94.parse_decimal.fuzz20
+identical be.fn_26d94.parse_decimal.fuzz21
+identical be.fn_26d94.parse_decimal.fuzz22
+identical be.fn_26d94.parse_decimal.fuzz23
+pass      be.fn_2702c.even_unless_5x.fuzz0
+pass      be.fn_2702c.even_unless_5x.fuzz1
+pass      be.fn_2702c.even_unless_5x.fuzz2
+pass      be.fn_2702c.even_unless_5x.fuzz3
+pass      be.fn_2702c.even_unless_5x.fuzz4
+pass      be.fn_2702c.even_unless_5x.fuzz5
+pass      be.fn_2702c.even_unless_5x.fuzz6
+pass      be.fn_2702c.even_unless_5x.fuzz7
+pass      be.fn_2702c.even_unless_5x.fuzz8
+pass      be.fn_2702c.even_unless_5x.fuzz9
+pass      be.fn_2702c.even_unless_5x.fuzz10
+pass      be.fn_2702c.even_unless_5x.fuzz11
+pass      be.fn_2702c.even_unless_5x.fuzz12
+pass      be.fn_2702c.even_unless_5x.fuzz13
+pass      be.fn_2702c.even_unless_5x.fuzz14
+pass      be.fn_2702c.even_unless_5x.fuzz15
+pass      be.fn_2702c.even_unless_5x.fuzz16
+pass      be.fn_2702c.even_unless_5x.fuzz17
+pass      be.fn_2702c.even_unless_5x.fuzz18
+pass      be.fn_2702c.even_unless_5x.fuzz19
+pass      be.fn_2702c.even_unless_5x.fuzz20
+pass      be.fn_2702c.even_unless_5x.fuzz21
+pass      be.fn_2702c.even_unless_5x.fuzz22
+pass      be.fn_2702c.even_unless_5x.fuzz23
+pass      be.fn_280f8.local_wait_report.fuzz0
+pass      be.fn_280f8.local_wait_report.fuzz1
+pass      be.fn_280f8.local_wait_report.fuzz2
+pass      be.fn_2812c.alias_test_ram.fuzz0
+pass      be.fn_2812c.alias_test_ram.fuzz1
+pass      be.fn_2812c.alias_test_ram.fuzz2
+pass      be.fn_2812c.alias_test_ram.fuzz3
+pass      be.fn_2812c.alias_test_ram.fuzz4
+pass      be.fn_2812c.alias_test_ram.fuzz5
+pass      be.fn_2812c.alias_test_ram.fuzz6
+pass      be.fn_2812c.alias_test_ram.fuzz7
+pass      be.fn_2812c.alias_test_dev.fuzz0
+pass      be.fn_2812c.alias_test_dev.fuzz1
+pass      be.fn_2812c.alias_test_dev.fuzz2
+pass      be.fn_2812c.alias_test_dev.fuzz3
+pass      be.fn_2812c.alias_test_dev.fuzz4
+pass      be.fn_2812c.alias_test_dev.fuzz5
+pass      be.fn_2812c.alias_test_dev.fuzz6
+pass      be.fn_2812c.alias_test_dev.fuzz7
+pass      be.fn_28820.trap_address.fuzz0
+pass      be.fn_28820.trap_address.fuzz1
+pass      be.fn_28820.trap_address.fuzz2
+pass      be.fn_28820.trap_address.fuzz3
+pass      be.fn_28820.trap_address.fuzz4
+pass      be.fn_28820.trap_address.fuzz5
+pass      be.fn_28820.trap_address.fuzz6
+pass      be.fn_28820.trap_address.fuzz7
+pass      be.fn_28820.trap_address.fuzz8
+pass      be.fn_28820.trap_address.fuzz9
+pass      be.fn_28820.trap_address.fuzz10
+pass      be.fn_28820.trap_address.fuzz11
+pass      be.fn_28820.trap_address.fuzz12
+pass      be.fn_28820.trap_address.fuzz13
+pass      be.fn_28820.trap_address.fuzz14
+pass      be.fn_28820.trap_address.fuzz15
+pass      be.fn_28820.trap_address.fuzz16
+pass      be.fn_28820.trap_address.fuzz17
+pass      be.fn_28820.trap_address.fuzz18
+pass      be.fn_28820.trap_address.fuzz19
+pass      be.fn_28820.trap_address.fuzz20
+pass      be.fn_28820.trap_address.fuzz21
+pass      be.fn_28820.trap_address.fuzz22
+pass      be.fn_28820.trap_address.fuzz23
+
+# mutation run (--mutate --report), be. scenarios
+mutated   fn_2321c: 1 of 1 immediates noticed
+mutated   fn_23258: 1 of 1 immediates noticed
+mutated   fn_234f8: 0 of 0 immediates noticed
+mutated   fn_23884: 1 of 1 immediates noticed
+mutated   fn_238a4: 1 of 1 immediates noticed
+mutated   fn_238b4: 0 of 0 immediates noticed
+mutated   fn_238dc: 5 of 7 immediates noticed
+mutated   fn_24008: 4 of 4 immediates noticed
+mutated   fn_24040: 1 of 1 immediates noticed
+mutated   fn_2404c: 1 of 1 immediates noticed
+mutated   fn_24058: 1 of 1 immediates noticed
+mutated   fn_24064: 1 of 1 immediates noticed
+mutated   fn_24070: 1 of 1 immediates noticed
+mutated   fn_2407c: 1 of 1 immediates noticed
+mutated   fn_24088: 1 of 1 immediates noticed
+mutated   fn_24094: 1 of 1 immediates noticed
+mutated   fn_240a0: 1 of 1 immediates noticed
+mutated   fn_240ac: 1 of 1 immediates noticed
+mutated   fn_25d0c: 4 of 4 immediates noticed
+mutated   fn_25d84: 3 of 3 immediates noticed
+mutated   fn_26268: 4 of 4 immediates noticed
+mutated   fn_262bc: 4 of 4 immediates noticed
+mutated   fn_26d94: 5 of 6 immediates noticed
+mutated   fn_2702c: 2 of 3 immediates noticed
+mutated   fn_280f8: 2 of 2 immediates noticed
+mutated   fn_2812c: 15 of 15 immediates noticed
+mutated   fn_28820: 6 of 7 immediates noticed

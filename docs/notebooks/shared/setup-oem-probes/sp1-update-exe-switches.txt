@@ -1,0 +1,11 @@
+SP1_400M.EXE (public copy of Microsoft's FTP tree), UPDATE.EXE, MIPS little-endian PE, 56,592 bytes. Read with mips-linux-gnu-objdump on .text
+(raw, -EL -mmips:4000) and the .data strings. Nothing was run. No bytes of the file are kept here.
+
+- The argument loop (0x1001824-0x1001890) takes an argument that starts with '-' or '/' and looks the next character up in a 51-entry jump table
+  at 0x1001114 indexed by (character - 'F'). Only six entries are not the default: 'U' and 'u', 'F' and 'f', 'X' and 'x'.
+- 'U'/'u' sets flag A, 'F'/'f' sets flag B, 'X'/'x' sets flag C (stack words at +1220, +1216, +1224 of the frame).
+- The command line Setup is started with (strings at 0x100b0d8, 0x100b108, 0x100b148): flag A set: `SETUP.EXE /t Unattended = TRUE /t CWD = "..."`;
+  else flag B set: `SETUP.EXE /t Unattended = TRUE /t ForceClose = TRUE /t CWD = "..."`; neither: `SETUP.EXE /t CWD = "..."`. (Flag A wins when both are set.)
+- Flag C is read after CreateProcess returns, and when set the code calls a kernel32 import with the process handle and -1 (a wait with no timeout):
+  /X waits for the child to finish. That reading is inferred from the call's arguments, not from a name.
+So: UPDATE.EXE /U runs unattended, UPDATE.EXE /F runs unattended and passes ForceClose = TRUE (what that key does is not read here), /X waits.

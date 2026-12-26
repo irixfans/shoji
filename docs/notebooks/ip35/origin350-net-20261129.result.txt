@@ -1,0 +1,52 @@
+# origin350-net 2026-11-29 result files (origin/main c5f6cd57)
+## bootcheck stdout/stderr
+qemu-system-mips64: warning: Blocked re-entrant IO on MemoryRegion: sgi-bedrock-flash.local at addr: 0x78
+bootcheck: pcap: guest to host: 0 echo requests, 0 answered
+bootcheck: pcap: host to guest: 0 echo requests, 0 answered
+bootcheck: pcap: FAILED
+Traceback (most recent call last):
+ValueError: <WORK>/boot/origin350-net/desktop.ppm is 640x480; crop [0, 572, 58, 28] falls outside it
+## pcap.txt
+bootcheck: pcap: guest to host: 0 echo requests, 0 answered
+bootcheck: pcap: host to guest: 0 echo requests, 0 answered
+bootcheck: pcap: FAILED
+## host ping of guest, 56 bytes
+PING 192.0.2.2 (192.0.2.2) 56(84) bytes of data.
+From 192.0.2.1 icmp_seq=1 Destination Host Unreachable
+From 192.0.2.1 icmp_seq=2 Destination Host Unreachable
+From 192.0.2.1 icmp_seq=3 Destination Host Unreachable
+From 192.0.2.1 icmp_seq=4 Destination Host Unreachable
+From 192.0.2.1 icmp_seq=5 Destination Host Unreachable
+From 192.0.2.1 icmp_seq=6 Destination Host Unreachable
+From 192.0.2.1 icmp_seq=7 Destination Host Unreachable
+From 192.0.2.1 icmp_seq=8 Destination Host Unreachable
+From 192.0.2.1 icmp_seq=9 Destination Host Unreachable
+From 192.0.2.1 icmp_seq=10 Destination Host Unreachable
+
+--- 192.0.2.2 ping statistics ---
+10 packets transmitted, 0 received, +10 errors, 100% packet loss, time 9184ms
+pipe 4
+## host ping of guest, 1400 bytes
+PING 192.0.2.2 (192.0.2.2) 1400(1428) bytes of data.
+From 192.0.2.1 icmp_seq=1 Destination Host Unreachable
+From 192.0.2.1 icmp_seq=2 Destination Host Unreachable
+From 192.0.2.1 icmp_seq=3 Destination Host Unreachable
+From 192.0.2.1 icmp_seq=4 Destination Host Unreachable
+From 192.0.2.1 icmp_seq=5 Destination Host Unreachable
+From 192.0.2.1 icmp_seq=6 Destination Host Unreachable
+From 192.0.2.1 icmp_seq=7 Destination Host Unreachable
+From 192.0.2.1 icmp_seq=8 Destination Host Unreachable
+From 192.0.2.1 icmp_seq=9 Destination Host Unreachable
+
+--- 192.0.2.2 ping statistics ---
+10 packets transmitted, 0 received, +9 errors, 100% packet loss, time 9209ms
+pipe 4
+## sizes of guest-ping.txt, guest-ping1400.txt, guest-ipconfig.txt (read back from D:)
+0 guest-ping.txt
+0 guest-ping1400.txt
+0 guest-ipconfig.txt
+0 total
+## final CPU state from the monitor (serial.log.regs, escape codes stripped)
+CPU#0
+pc=0xffffffff80000180 HI=0x0000000000000000 LO=0x0000000000640096 ds 00b8 0000000000009018 0
+CP0 Status  0x20000002 Cause   0x00008008 EPC    0xffffffff804e0898

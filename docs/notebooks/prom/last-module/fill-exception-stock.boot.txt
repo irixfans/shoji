@@ -1,0 +1,34 @@
+
+
+
+                         Running power-on diagnostics...
+
+
+
+System Maintenance Menu
+
+1) Start System
+2) Install System Software
+3) Run Diagnostics
+4) Recover System
+5) Enter Command Monitor
+
+Option? 5
+Command Monitor.  Type "exit" to return to the menu.
+> fill -b -v 1 0x40#4
+
+Exception: <vector=Normal>
+Status register: 0x34010082<CU1,CU0,FR,DE,IPL=8,KX,MODE=KERNEL>
+Cause register: 0x800c<CE=0,IP8,EXC=WMISS>
+Exception PC: 0x8100a4ac, Exception RA: 0x8100a44c
+Write TLB miss exception, bad address: 0x40
+  Saved user regs in hex (&gpda 0x81061838, &_regs 0x81061a38):
+  arg: 81070000 1 10 a13fb99c
+  tmp: 81070000 0 a13fb99c 1 81072160 a13fb98c 81072430 81054100
+  sve: 81070000 0 0 0 0 0 0 80ee80d5
+  t8 81070000 t9 0 at 0 v0 0 v1 0 k1 1
+  gp 81070000 fp 0 sp 0 ra 0
+
+PANIC: Unexpected exception
+
+[Press reset or ENTER to restart.]

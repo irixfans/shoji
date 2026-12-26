@@ -1,0 +1,4 @@
+
+NVRAM checksum is incorrect: reinitializing.
+WARNING: Bad/Uninitialized Flash Persistant Data Storage Header
+         Re-Initializing PDS

@@ -1,0 +1,97 @@
+
+
+
+                         Running power-on diagnostics...
+
+
+
+Cannot open video() for output
+Cannot open video() for output
+
+
+System Maintenance Menu
+
+1) Start System
+2) Install System Software
+3) Run Diagnostics
+4) Recover System
+5) Enter Command Monitor
+
+Option? 5
+Command Monitor.  Type "exit" to return to the menu.
+>> boot -f dksc(0,1,8)stub
+
+devarc indy stub: staging the layer and a RAM disk
+devarc: reading dksc(0,1,8)layer: 0000a03c bytes
+devarc: reading dksc(0,1,8)ramdisk: 00010000 bytes
+devarc: MEMCFG, then the PROM's flip to little-endian
+
+[ip22] Config 0xc00482 (BE 0), MC CPUCTRL0 0x10000
+[ip22] RAM at 0 is its own bank, not the alias: true; RAM at 0x600000: true
+[ip22] entry state: K0 3, I-cache 16 KiB/16 B and D-cache 16 KiB/16 B tagged clear, TLB cleared, INT3 masked, SCSI DMA stopped
+[ip22] CPU-config EEPROM word 0 0x7bff, word 17 0xffff
+[ip22] Count ticks per 8254 counter 2 tick: 74 (Count 75000000 Hz)
+
+devarc: DEVELOPMENT-ONLY ARC loader, not product firmware
+board Indy (IP24), CPU R4400, RAM 256 MiB
+no RAM disk at 0x4000000 (no MBR signature)
+[ip22] platform data at node 0, 425 bytes of variables at 0x61000, restart marker at 0x60000
+SPB at 0x1000, vector 35 entries at 0x1800, restart block 0xa0003358
+memory descriptors:
+  type 0 ExceptionBlock       base 0x00000000 size 0x1000 (4 KiB)
+  type 1 SystemParameterBlock base 0x00001000 size 0x1000 (4 KiB)
+  type 5 FirmwareTemporary    base 0x00002000 size 0x1e000 (120 KiB)
+  type 6 FirmwarePermanent    base 0x00020000 size 0x44000 (272 KiB)
+  type 2 FreeMemory           base 0x00064000 size 0xff9c000 (261744 KiB)
+configuration tree:
+  class 0 type 0 key 0 flags 0x0 cfg 32 id 'SGI-IP22'
+    class 1 type 1 key 0 flags 0x0 cfg 0 id 'MIPS-R4400'
+      class 2 type 3 key 17039362 flags 0x0 cfg 0 id ''
+      class 2 type 4 key 17039362 flags 0x0 cfg 0 id ''
+      class 1 type 2 key 0 flags 0x0 cfg 0 id 'MIPS-R4400FPC'
+      class 2 type 7 key 17235976 flags 0x0 cfg 0 id ''
+    class 3 type 10 key 0 flags 0x0 cfg 84 id 'WD33C93'
+      class 4 type 13 key 2 flags 0x60 cfg 0 id ''
+        class 5 type 25 key 0 flags 0x60 cfg 0 id 'DEVARC-RAMDISK'
+    class 3 type 12 key 0 flags 0x0 cfg 0 id 'IP22-Internal Bus'
+      class 4 type 22 key 0 flags 0x20 cfg 56 id 'pckbd'
+        class 5 type 32 key 0 flags 0x20 cfg 0 id 'PCAT_ENHANCED'
+      class 4 type 21 key 0 flags 0x20 cfg 56 id 'pcms'
+        class 5 type 31 key 0 flags 0x20 cfg 0 id 'PS2 MOUSE'
+      class 4 type 17 key 0 flags 0x78 cfg 80 id 'scc'
+nothing to boot
+
+[ip22] Config 0xc00482 (BE 0), MC CPUCTRL0 0x10000
+[ip22] RAM at 0 is its own bank, not the alias: true; RAM at 0x600000: true
+[ip22] entry state: K0 3, I-cache 16 KiB/16 B and D-cache 16 KiB/16 B tagged clear, TLB cleared, INT3 masked, SCSI DMA stopped
+[ip22] CPU-config EEPROM word 0 0x7bff, word 17 0xffff
+[ip22] Count ticks per 8254 counter 2 tick: 74 (Count 75000000 Hz)
+
+devarc: DEVELOPMENT-ONLY ARC loader, not product firmware
+board Indy (IP24), CPU R4400, RAM 256 MiB
+no RAM disk at 0x4000000 (no MBR signature)
+[ip22] platform data at node 0, 425 bytes of variables at 0x61000, restart marker at 0x60000
+SPB at 0x1000, vector 35 entries at 0x1800, restart block 0xa0003358
+memory descriptors:
+  type 0 ExceptionBlock       base 0x00000000 size 0x1000 (4 KiB)
+  type 1 SystemParameterBlock base 0x00001000 size 0x1000 (4 KiB)
+  type 5 FirmwareTemporary    base 0x00002000 size 0x1e000 (120 KiB)
+  type 6 FirmwarePermanent    base 0x00020000 size 0x44000 (272 KiB)
+  type 2 FreeMemory           base 0x00064000 size 0xff9c000 (261744 KiB)
+configuration tree:
+  class 0 type 0 key 0 flags 0x0 cfg 32 id 'SGI-IP22'
+    class 1 type 1 key 0 flags 0x0 cfg 0 id 'MIPS-R4400'
+      class 2 type 3 key 17039362 flags 0x0 cfg 0 id ''
+      class 2 type 4 key 17039362 flags 0x0 cfg 0 id ''
+      class 1 type 2 key 0 flags 0x0 cfg 0 id 'MIPS-R4400FPC'
+      class 2 type 7 key 17235976 flags 0x0 cfg 0 id ''
+    class 3 type 10 key 0 flags 0x0 cfg 84 id 'WD33C93'
+      class 4 type 13 key 2 flags 0x60 cfg 0 id ''
+        class 5 type 25 key 0 flags 0x60 cfg 0 id 'DEVARC-RAMDISK'
+    class 3 type 12 key 0 flags 0x0 cfg 0 id 'IP22-Internal Bus'
+      class 4 type 22 key 0 flags 0x20 cfg 56 id 'pckbd'
+        class 5 type 32 key 0 flags 0x20 cfg 0 id 'PCAT_ENHANCED'
+      class 4 type 21 key 0 flags 0x20 cfg 56 id 'pcms'
+        class 5 type 31 key 0 flags 0x20 cfg 0 id 'PS2 MOUSE'
+      class 4 type 17 key 0 flags 0x78 cfg 80 id 'scc'
+nothing to boot

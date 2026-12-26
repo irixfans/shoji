@@ -1,0 +1,19 @@
+MC: synthesized MEMCFG1 for extended RAM (banks [128, 128, 128, 64])
+REX3 Read32: unhandled reg 007c (UNKNOWN)
+REX3 Read32: unhandled reg 007c (UNKNOWN)
+MC: GIO Timeout at 1f46a07c
+Bus error on uncached read32: PC=ffffffffbfc310c0 VA=ffffffffbf46a07c PA=000000001f46a07c status=0800001c
+BT445: Sync-on-Green (IOG) ENABLED
+REX3 Read32: unhandled reg 007c (UNKNOWN)
+REX3 Read32: unhandled reg 007c (UNKNOWN)
+MC: GIO Timeout at 1f46a07c
+Bus error on uncached read32: PC=ffffffff9fc310c0 VA=ffffffffbf46a07c PA=000000001f46a07c status=0800001c
+BT445: Sync-on-Green (IOG) DISABLED
+BT445: Sync-on-Green (IOG) ENABLED
+REX3 Read32: unhandled reg 007c (UNKNOWN)
+REX3 Read32: unhandled reg 007c (UNKNOWN)
+MC: GIO Timeout at 1f46a07c
+Bus error on uncached read32: PC=ffffffff9fc310c0 VA=ffffffffbf46a07c PA=000000001f46a07c status=0800001c
+MC: CPU Error at 1fa00000
+MC: CPU Error at 1fa00000
+Bus error on uncached read32: PC=ffffffffbfc00414 VA=ffffffffbfa00000 PA=000000001fa00000 status=0800001c

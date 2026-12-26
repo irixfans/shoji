@@ -1,0 +1,3 @@
+boot: kept origin200-setup disk <bench>/ip27/setup-disks/origin200-setup-df4f537044cd5a10
+bootcheck: origin200-prom-desktop: ok
+exit 0

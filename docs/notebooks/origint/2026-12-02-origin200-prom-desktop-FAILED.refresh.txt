@@ -1,0 +1,24 @@
+refresh: P1:os/winnt40/hal.dll 15b280643367e4b6
+refresh: D:WINNT/system32/drivers/i8042prt.sys 00354497aed70547
+refresh: D:WINNT/system32/drivers/rad4.sys dd511a4852d4cf60
+refresh: D:WINNT/system32/rad4.dll 6d342ec318737b74
+Traceback (most recent call last):
+  File "/src/tools/ntsetup/refresh", line 235, in <module>
+    main()
+    ~~~~^^
+  File "/src/tools/ntsetup/refresh", line 231, in main
+    set_display(d, p1, *display)
+    ~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "/src/tools/ntsetup/refresh", line 185, in set_display
+    if swap_display(str(hive), name):
+       ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "/src/tools/ntsetup/refresh", line 144, in swap_display
+    todo, old = pending(h, name)
+                ~~~~~~~^^^^^^^^^
+  File "/src/tools/ntsetup/refresh", line 133, in pending
+    grp, start = h.node_get_value(n, "Group"), h.node_get_value(n, "Start")
+                 ~~~~~~~~~~~~~~~~^^^^^^^^^^^^
+  File "/usr/lib/python3/dist-packages/hivex/__init__.py", line 102, in node_get_value
+    return libhivexmod.node_get_value (self._o, node, key)
+           ~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^
+RuntimeError: Success

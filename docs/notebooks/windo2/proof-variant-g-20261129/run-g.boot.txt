@@ -1,0 +1,6 @@
+run prom-20261129T134633-17a080
+done SCRATCH/run/cap-ours-g-variantg 
+requests: one side ends after 1156814; the other continues
+console: identical, 258 bytes
+SCRATCH/run/cap-stock-g/shot.ppm SCRATCH/run/cap-ours-g-variantg/shot.ppm differ: byte 495828, line 4
+tools/bootslot/bootslot ip32/prom/tools/run/run-g.sh $W  variantg  99.96s user 95.64s system 2% cpu 2:07:08.34 total

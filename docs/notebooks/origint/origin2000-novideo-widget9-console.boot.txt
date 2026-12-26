@@ -1,0 +1,18 @@
+# Origin 2000 (origin2000,topology=origin2000-deskside,nodes=1), no display service, Hub at widget 9, boots from the SCSI disk to STOP c0000143. The banner line below reads 'board Origin 200 (IP27)', which contradicts the README's Origin 2000 record; not resolved. QEMU sgi-origami-bridge-le 19d0b7ba584 with CPU switch 4293215f4a7, 128 MiB; shoji originit-hal-m5 8dd9241 and a8bc355, devarc-ip27-m5 134d07e and de4267d; NT 4.0 build 1381 MIPS. Source: evidence/originit-m5-20261123/origin2000-novideo-widget9-console.txt.
+board Origin 200 (IP27), CPU R10000, RAM 128 MiB
+OrigiNT HAL (IP27): Hub 0x1c10106d, Bridge 0x4c00206d at widget 8, nasid 0, cpu A, Count 89998015 Hz
+Microsoft (R) Windows NT (TM) Version 4.0 (Build 1381: Service Pack 1).
+1 System Processor [65 MB Memory] 
+HAL: bus data get slot 0x0 off 0 len 4 -> 4
+HAL: assign slot 0x0: Ok(Assigned { ports: [(167772160, 256), (0, 0), (0, 0), (0, 0), (0, 0), (0, 0)], n_ports: 1, mems: [(201326592, 256), (0, 0), (0, 0), (0, HAL: bus data get slot 0x0 off 0 len 64 
+HAL: translate if 5 bus 0 addr 0xa000000 space 1 -> Some((ffffc000, 1))
+HAL: interrupt vector for level 1 vector 1
+HAL: enable vector 0x30
+HAL: bus data get slot 0x1 off 0 len 4 -> 4
+HAL: assign slot 0x1: Ok(Assigned { ports: [(167772416, 256), (0, 0), (0, 0), (0, 0), (0, 0), (0, 0)], n_ports: 1, mems: [(201326848, 256), (0, 0), (0, 0), (0, HAL: bus data get slot 0x1 off 0 len 64 
+HAL: translate if 5 bus tick 1077 rt 17312106
+HAL: interrupt vector for level 2 vector 2
+HAL: enable vector 0x31
+HAL: bus data get slot 0x2 off 0 len 4 -> 4
+STOP: c0000143 {Missing System File}
+The required system file DISPLAY_DRIVER.DLL is bad or missing.

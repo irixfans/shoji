@@ -1,0 +1,33 @@
+# what NT wrote to COM1: `ping -n 10 192.0.2.1 > com1`, then `ipconfig /all > com1`
+
+Pinging 192.0.2.1 with 32 bytes of data:
+
+Reply from 192.0.2.1: bytes=32 time=10ms TTL=64
+Reply from 192.0.2.1: bytes=32 time=10ms TTL=64
+Reply from 192.0.2.1: bytes=32 time<10ms TTL=64
+Reply from 192.0.2.1: bytes=32 time<10ms TTL=64
+Reply from 192.0.2.1: bytes=32 time<10ms TTL=64
+Reply from 192.0.2.1: bytes=32 time<10ms TTL=64
+Reply from 192.0.2.1: bytes=32 time<10ms TTL=64
+Reply from 192.0.2.1: bytes=32 time<10ms TTL=64
+Reply from 192.0.2.1: bytes=32 time<10ms TTL=64
+Reply from 192.0.2.1: bytes=32 time<10ms TTL=64
+
+Windows NT IP Configuration
+
+	Host Name . . . . . . . . . : ntmips
+	DNS Servers . . . . . . . . : 
+	Node Type . . . . . . . . . : Broadcast
+	NetBIOS Scope ID. . . . . . : 
+	IP Routing Enabled. . . . . : No
+	WINS Proxy Enabled. . . . . : No
+	NetBIOS Resolution Uses DNS : No
+
+Ethernet adapter Sonic1:
+
+	Description . . . . . . . . : SGI IOC3 Ethernet
+	Physical Address. . . . . . : 08-00-69-E1-00-00
+	DHCP Enabled. . . . . . . . : No
+	IP Address. . . . . . . . . : 192.0.2.2
+	Subnet Mask . . . . . . . . : 255.255.255.0
+	Default Gateway . . . . . . : 

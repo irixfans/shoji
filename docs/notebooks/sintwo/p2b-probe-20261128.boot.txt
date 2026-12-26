@@ -1,0 +1,61 @@
+Command: <run-tool> run linux --machine altix350 --cpus 1 --disk probe.img (tools/build ia64-probe), typed at the shell: fs0:, probe.efi. Run linux-20261128T133604-1dcd40, 2026-11-28 13:36 UTC, QEMU sgi-origami f5eb33971f4 (build-fast-ia64, target ia64, -M altix350 -cpu madison-1600-3m -smp 1 -m 2048), SGI snprom 10.54 (SAL 5.04) shub1snprom.bin sha256 51ccf9ad830b85ee6c88d6d73d2512322a86454e63db51c57454679283a34617. Console: the L1 serial, escape sequences removed. The probe repeats the Windows loader's translation setup one step at a time with data translation on; the console stops at step 8 because SGI's interrupt handler loops (the CPU was at 0x01f080f0 with r26 = 0x3002483400). The step 0 itc figure wrapped because ar.itc read lower than at the start of the run; the PAL_VM_TR_READ lines return the same words for every slot.
+
+EFI Boot Manager ver 1.10 [14.62]
+
+Partition  0:                           Enabled Disabled
+    CBricks          1         Nodes          1        0
+    RBricks          0         CPUs           1        0
+    IOBricks         1         Mem(GB)        2        0
+
+Please select a boot option
+
+    EFI Shell [Built-in]                                            
+    Boot option maintenance menu                                    
+
+
+    Use ^ and v to change option(s). Use Enter to select an option
+Loading: EFI Shell [Built-in]                                       
+EFI Shell version 1.10 [14.62]
+Device mapping table
+  fs0  : Acpi(PNP0A03,1)/Pci(3|0)/Scsi(Pun1,Lun0)/HD(Part1,Sig00000000)
+  blk0 : Acpi(PNP0A03,1)/Pci(3|0)/Scsi(Pun1,Lun0)
+  blk1 : Acpi(PNP0A03,1)/Pci(3|0)/Scsi(Pun1,Lun0)/HD(Part1,Sig00000000)
+Shell> fs0:
+
+fs0:\> probe.efi
+probe: buffer at 0x307a435410, PAL_PROC 0x1fff800
+  step 0 intact: dt on, interrupts off, 2000000 ticks ... ok, 11135 loads, itc +18446744073696236800, itm 0xf42400 -> 0xf42400
+step 1: rr7 = 0x135
+  step 1: dt on, interrupts off, 2000000 ticks ... ok, 17410 loads, itc +2026374, itm 0xf42400 -> 0xf42400
+step 2: protection key registers 0..15 = 0
+  step 2: dt on, interrupts off, 2000000 ticks ... ok, 17129 loads, itc +2020804, itm 0xf42400 -> 0xf42400
+step 3: the loader's purges
+  ptr.d/i 0xe000000082000000 2^24
+  ptr.d/i 0xe000000084000000 2^26
+  ptr.d/i 0xe000000088000000 2^26
+  ptr.d/i 0x307a000000 2^22
+  ptr.d/i 0xe0000000f0000000 2^26
+  step 3: dt on, interrupts off, 2000000 ticks ... ok, 17820 loads, itc +2026214, itm 0xf42400 -> 0xf42400
+step 4: the loader's own 4 MB at 0x307a400000, slot 7
+  itr i+d slot 7 va 0x307a400000 ps 2^22
+  step 4: dt on, interrupts off, 2000000 ticks ... ok, 17434 loads, itc +2039254, itm 0xf42400 -> 0xf42400
+step 5: region 7 translation registers
+  itr i+d slot 2 va 0xe000000088000000 ps 2^26
+  step 5: dt on, interrupts off, 2000000 ticks ... ok, 16810 loads, itc +2019207, itm 0xf42400 -> 0xf42400
+  itr i+d slot 1 va 0xe000000084000000 ps 2^26
+  step 5: dt on, interrupts off, 2000000 ticks ... ok, 19620 loads, itc +2014150, itm 0xf42400 -> 0xf42400
+  itr i+d slot 4 va 0xe000000082000000 ps 2^24
+  step 5: dt on, interrupts off, 2000000 ticks ... ok, 25329 loads, itc +2013350, itm 0xf42400 -> 0xf42400
+  itr d slot 5 va 0xe0000000f0000000 ps 2^26
+  step 5: dt on, interrupts off, 2000000 ticks ... ok, 25494 loads, itc +2013158, itm 0xf42400 -> 0xf42400
+step 6: dcr = 0x7f00
+  step 6: dt on, interrupts off, 2000000 ticks ... ok, 25682 loads, itc +2014614, itm 0xf42400 -> 0xf42400
+  PAL_VM_TR_READ dtr[7] status 0 valid 0xe: 0x0 0x30 0xfffffffffffff001 0x100
+  PAL_VM_TR_READ dtr[5] status 0 valid 0xe: 0x0 0x30 0xfffffffffffff001 0x100
+  PAL_VM_TR_READ dtr[0] status 0 valid 0xe: 0x0 0x30 0xfffffffffffff001 0x100
+step 7: a 256 MB identity translation register over the node's memory, slot 0
+  itr d slot 0 va 0x3000000000 ps 2^28
+  PAL_VM_TR_READ dtr[0] status 0 valid 0xe: 0x0 0x30 0xfffffffffffff001 0x100
+  step 7: dt on, interrupts on, 400000000 ticks ... ok, 89855 loads, itc +18446744073709394787, itm 0xf42400 -> 0xf42400
+step 8: purge it, interrupts on; the console stops here if SGI's handler needs it
+  step 8: dt on, interrupts on, 400000000 ticks ... 

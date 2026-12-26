@@ -1,0 +1,31 @@
+# pk_bd differential harness run, 2026-11-29: the bd scenarios and the cover lines of its 27 routines
+# toolchain image, stock payload c2c69bf3..., ELF from tools/build ip27prom; whole suite: 5879 pass, 1663 identical, 0 diverge
+    377 identical
+     40 pass
+cover     fn_1c7c4: 0 of 29 words not reached
+cover     fn_1c838: 0 of 38 words not reached
+cover     fn_1d984: 0 of 10 words not reached
+cover     fn_1dbe8: 7 of 120 words not reached: 1dd8c 1dd90 1ddb4 1ddb8 1ddbc 1ddc0 1ddc4
+cover     fn_1dffc: 0 of 138 words not reached
+cover     fn_1ea64: 0 of 14 words not reached
+cover     fn_1ea9c: 0 of 8 words not reached
+cover     fn_1f00c: 44 of 362 words not reached: 1f47c 1f480 1f484 1f488 1f48c 1f490 1f494 1f498 1f49c 1f4a0 1f4a4 1f4a8
+cover     fn_1f5b4: 0 of 155 words not reached
+cover     fn_1f820: 0 of 25 words not reached
+cover     fn_1fe10: 0 of 76 words not reached
+cover     fn_1ff40: 0 of 9 words not reached
+cover     fn_1ffcc: 0 of 41 words not reached
+cover     fn_20070: 0 of 15 words not reached
+cover     fn_200ac: 0 of 20 words not reached
+cover     fn_200fc: 0 of 16 words not reached
+cover     fn_2013c: 0 of 5 words not reached
+cover     fn_20150: 0 of 10 words not reached
+cover     fn_2026c: 0 of 18 words not reached
+cover     fn_202b4: 4 of 73 words not reached: 2036c 20370 20374 20378
+cover     fn_203d8: 0 of 63 words not reached
+cover     fn_20b84: 0 of 72 words not reached
+cover     fn_21dac: 0 of 13 words not reached
+cover     fn_21de0: 0 of 13 words not reached
+cover     fn_21e14: 0 of 54 words not reached
+cover     fn_21eec: 0 of 22 words not reached
+cover     fn_228f0: 0 of 37 words not reached

@@ -1,0 +1,15 @@
+# Restart on the flash the commit left (2026-11-26): QEMU rewrites the mode word at every start, so the node comes up big-endian.
+# Run 1 (not shown): install, reset, commit, reset, the little-endian layer's banner; the flash file was kept.
+# Run 2 below: the same QEMU and options started on that file, `boot -f dksc(0,2,8)shim status` at the PROM's command monitor.
+Option? 5
+Command Monitor.  Type "exit" to return to the menu.
+>> boot -f dksc(0,2,8)shim status
+21520+8 entry: 0xa800000000400000
+
+chainload shim for the IP35 PROM
+shim: flash answers the CFI query, AMD command set
+shim: mode word 549aa985
+shim: big-endian
+shim: boot block not installed
+shim: payload byte sum 0
+shim: modes are status, install, commit and restore

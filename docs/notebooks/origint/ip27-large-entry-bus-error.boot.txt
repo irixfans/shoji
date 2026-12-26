@@ -1,0 +1,36 @@
+# Before the large-entry stub: the first draw into the frame buffer takes a data bus error (STOP 0x2E)
+# QEMU origin200 (sgi-origami 3cbbfca1e46 plus the CPU spike 4293215f4a7), -device VGA,romfile=,addr=5,vgamem_mb=1, 128 MiB
+# HAL with the refill extension but without the KeFillLargeEntryTb stub
+# mips_tlb_write for the kernel mapping of the 1 MiB frame buffer window (page mask 1 MiB, bit 29 is the device mark, no I/O attribute):
+# mips_tlb_write cpu 0 idx 3 entryhi 0xc0000fffe98000e1 lo0 0x60224017 lo1 0x1 pagemask 0x1fe000 pc 0xffffffff80104090
+# HAL line before the fault: translate if 5 bus 0 addr 0xc100000 space 0 -> Some((808900000, 0))
+# faulting access: store to 0xe9837274, bus error exception at the display driver
+
+*** STOP: 0x0000002E (0x00000000,0x00000000,0x00000000,0x00000000)
+DATA_BUS_ERROR
+Machine State at Call to Bug Check PC : 800F92A8 PSR : A000FFA1
+
+AT :       0  V0 :       0  V1 :       0  A0 :      2E
+A1 :       0  A2 :       0  A3 :       0  T0 :A000FFA1
+T1 :20000080  T2 : 1000400  T3 :       0  T4 :       0
+T5 :       0  T6 :       1  T7 :       0  T8 :       0
+T9 :8019B750  S0 :E9837274  S1 :FFFFFFFF  S2 : 4100410
+S3 :     13C  S4 :     640  S5 :      4D  S6 :      4D
+S7 :FFFF0000  S8 :E940C308  GP :80154D88  SP :E940BF48
+RA :800F92A8  LO :   37140  HI :       0  FSR:       0
+F0 :       0  F1 :3FF38000  F2 :       0  F3 :       0
+F4 :41800000  F5 :       0  F6 :41800000  F7 :       0
+F8 :41800000  F9 :       0  F10:41800000  F11:       0
+F12:       0  F13:       0  F14:       0  F15:       0
+F16:       0  F17:       0  F18:       0  F19:       0
+F20:A000FFB3  F21:       0  F22:       0  F23:       0
+F24:       0  F25:       0  F26:       0  F27:       0
+F28:       0  F29:       0  F30:       0  F31:       0
+
+Callee-Sp Return-Ra  Dll Base - Name
+ E940BF48 800F92A8 : 80060000 - ntoskrnl.exe
+ E940BF68 8010A704 : 80060000 - ntoskrnl.exe
+ E940BFA8 80124B00 : 80060000 - ntoskrnl.exe
+ E940C288 800F6910 : 80060000 - ntoskrnl.exe
+ E940C308 800FEB90 : 80060000 - ntoskrnl.exe
+ E940C560 DE13C824 : 80060000 - ntoskrnl.exe

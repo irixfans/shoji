@@ -1,0 +1,8 @@
+SYSTEM hive of the run's disk copy, read back with hivex after `refresh` (that run's refresh also disabled VgaSave and VgaStart; not committed)
+Select {'Current': 1, 'Default': 1, 'LastKnownGood': 2, 'Failed': 0}
+ControlSet001 VgaSave {'Start': '04000000'}
+ControlSet001 VgaStart {'Start': '04000000'}
+ControlSet001 rad4 {'Start': '01000000'}
+ControlSet002 VgaSave {'Start': '01000000'}
+ControlSet002 VgaStart {'Start': '01000000'}
+Services at Start 0 to 2 with a Type of driver or file system: no service's ImagePath or name names vga.sys.

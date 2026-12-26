@@ -1,0 +1,72 @@
+# origin300-setup on main 6c06612a plus the HAL bus-error line, HAL built with --features trace, one run. The log is 45,116 lines; this keeps
+# the first 12 lines and the 40 before the stop. QEMU sgi-origami a6d4df441a5.
+
+devarc: bring-up and diagnostics firmware
+board Origin 300 (IP35), CPU R14000, RAM 256 MiB
+head F slot 1: 1077:1216 class 010000
+head F slot 4: 10a9:0003 class ff0000
+head F slot 5: 11c1:5802 class 0c0310
+head E slot 1: 1077:1020 class 010000
+head E slot 2: 10a9:0003 class ff0000
+head E slot 3: 1234:1111 class 030000
+IOC3 card in slot 2 at PCI 0x11000000
+scsi(0) target 1: QEMU    QEMU HARDDISK   2.5+ 2048 MiB, 512-byte blocks
+scsi(0) target 4: QEMU    QEMU CD-ROM     2.5+ 579 MiB, 2048-byte blocks
+[...]
+HAL: map transfer va 0x740fd000 len 16384
+HAL: map transfer va 0x740fe000 len 12288
+HAL: map transfer va 0x740ff000 len 8192
+HAL: map transfer va 0x74100000 len 4096
+irq 0x31
+HAL: map transfer va 0x74101000 len 32768
+HAL: map transfer va 0x74102000 len 28672
+HAL: map transfer va 0x74103000 len 24576
+HAL: map transfer va 0x74104000 len 20480
+HAL: map transfer va 0x74105000 len 16384
+HAL: map transfer va 0x74106000 len 12288
+HAL: map transfer va 0x74107000 len 8192
+HAL: map transfer va 0x74108000 len 4096
+irq 0x31
+HAL: map transfer va 0x80e29000 len 512
+irq 0x31
+HAL: map transfer va 0x74109000 len 1536
+irq 0x31
+HAL: translate if 0 bus 0 addr 0xc3620178 space 0 -> Some((c3620178, 0))
+HAL: interrupt vector for bus 0 level 4 vector 25
+HAL: translate if 0 bus 0 addr 0xc3620178 space 1 -> Some((c3620178, 0))
+HAL: translate if 0 bus 0 addr 0xc362017e space 1 -> Some((c362017e, 0))
+HAL: interrupt vector for bus 0 level 4 vector 25
+HAL: bus error at pc 0xedf9a268, address 0xf26a017b
+HAL: Hub error pending 0x0: no error status latched
+
+*** STOP: 0x0000002E (0x00000000,0x00000000,0x00000000,0x00000000)
+DATA_BUS_ERROR
+Machine State at Call to Bug Check PC : 800F9568 PSR : A000FFA1
+
+AT :       0  V0 :       0  V1 :       0  A0 :      2E
+A1 :       0  A2 :       0  A3 :       0  T0 :A000FFA1
+T1 :20000080  T2 : 1000400  T3 :       0  T4 :       0
+T5 :       0  T6 :       1  T7 :       0  T8 :       0
+T9 :801A2DB0  S0 :80E270F8  S1 :E11D0AA8  S2 :80E2AA90
+S3 :80E2AA90  S4 :       1  S5 :8FAB01D8  S6 :1000006F
+S7 :AFB001C8  S8 :F21BC898  GP :80157A98  SP :F21BC4D8
+RA :800F9568  LO :       0  HI :       0  FSR:       0
+F0 :       0  F1 :       0  F2 :       0  F3 :       0
+F4 :B0E5B6A0  F5 : 1DD8297  F6 :       0  F7 :       0
+F8 :       0  F9 :       0  F10:       0  F11:       0
+F12:       0  F13:       0  F14:       0  F15:       0
+F16:       0  F17:       0  F18:       0  F19:       0
+F20:8FB90070  F21:8FAA01B0  F22:8A060007  F23:9A060004
+F24:8FA401D0  F25:8FA501D8  F26:8FA701D4  F27:AFB90010
+F28: C0A1F00  F29:AFAA0014  F30:8FAC01D4  F31:AFB001C8
+
+Callee-Sp Return-Ra  Dll Base - Name
+ F21BC4D8 800F9568 : 80060000 - ntoskrnl.exe
+ F21BC4D8 800F956C : 80060000 - ntoskrnl.exe
+ F21BC4D8 800F956C : 80060000 - ntoskrnl.exe
+
+IRQL : 8, DPC Active : FALSE, SYSVER 0xf0000565
+Processor Id 15.36, Icache : 32768, Dcache : 32768
+
+Restart and set the recovery options in the system control panel
+or the /CRASHDEBUG system start option. If this message reappears,

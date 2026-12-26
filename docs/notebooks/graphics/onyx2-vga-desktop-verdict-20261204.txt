@@ -1,0 +1,2 @@
+bootcheck: onyx2-desktop: ok
+exit=0

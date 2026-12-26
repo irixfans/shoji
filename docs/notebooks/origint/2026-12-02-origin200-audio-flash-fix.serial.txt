@@ -1,0 +1,59 @@
+# origin200-audio on shoji fix-ip27-audio e1730171, QEMU a6d4df441a5, 2026-12-02. serial.log (275 bytes, nothing after the PCI list) then the check's own output.
+--- serial.log ---
+
+devarc: bring-up and diagnostics firmware
+board Origin 200 (IP27), CPU R10000, RAM 128 MiB
+PCI slot 0: 1077:1020 class 010000
+PCI slot 1: 1077:1020 class 010000
+PCI slot 2: 10a9:0003 class ff0000
+PCI slot 4: 10a9:0005 class 000000
+PCI slot 5: 1234:1111 class 030000
+scsi(0) target 1: QEMU    QEMU HARDDISK   2.5+ 202 MiB, 512-byte blocks
+boot variables derived from the NT layout on disk
+SPB at 0x1000, vector 35 entries at 0x1800, restart block 0xa0002000
+memory descriptors:
+  type 0 ExceptionBlock       base 0x00000000 size 0x1000 (4 KiB)
+  type 1 SystemParameterBlock base 0x00001000 size 0x1000 (4 KiB)
+  type 6 FirmwarePermanent    base 0x00002000 size 0x2000 (8 KiB)
+  type 5 FirmwareTemporary    base 0x00004000 size 0x5c000 (368 KiB)
+  type 2 FreeMemory           base 0x00060000 size 0x7fa0000 (130688 KiB)
+configuration tree:
+  class 0 type 0 key 0 flags 0x0 cfg 68 id 'SGI-IP27'
+    class 1 type 1 key 0 flags 0x0 cfg 0 id 'MIPS-R10000'
+      class 2 type 3 key 17170435 flags 0x0 cfg 0 id ''
+      class 2 type 4 key 17104899 flags 0x0 cfg 0 id ''
+      class 1 type 2 key 0 flags 0x0 cfg 0 id 'MIPS-R10000FPC'
+    class 3 type 12 key 0 flags 0x0 cfg 0 id 'IOC3'
+      class 4 type 17 key 0 flags 0x78 cfg 64 id 'IOC3-UART'
+      class 4 type 22 key 0 flags 0x20 cfg 0 id 'IOC3-PS2'
+        class 5 type 32 key 0 flags 0x20 cfg 0 id 'PCAT_ENHANCED'
+      class 4 type 21 key 0 flags 0x20 cfg 0 id 'IOC3-PS2'
+        class 5 type 31 key 0 flags 0x20 cfg 0 id 'PS2 MOUSE'
+    class 3 type 12 key 0 flags 0x0 cfg 0 id 'PCI'
+    class 3 type 12 key 0 flags 0x0 cfg 0 id 'IP27-Internal Bus'
+      class 4 type 19 key 0 flags 0x40 cfg 40 id 'S3'
+    class 3 type 10 key 0 flags 0x0 cfg 0 id 'QL10WNT'
+      class 4 type 13 key 1 flags 0x0 cfg 0 id ''
+        class 5 type 25 key 0 flags 0x60 cfg 0 id 'QEMU    QEMU HARDDISK   2.5+'
+executing scsi(0)disk(1)rdisk(0)partition(1)\os\winnt40\osloader.exe
+OS Loader V4.00
+[3;1H
+Press spacebar NOW to invoke Hardware Profile/Last Known Good menu
+[2;1H..[K.--- boot output ---
+qemu-system-mips64: warning: nic sgi-ioc3-eth.0 has no peer
+bootcheck: origin200-audio: audio: capture: 0 frames at 44100 Hz
+bootcheck: origin200-audio: audio: no click in the capture
+bootcheck: origin200-audio: audio: volume 1: no earlier pass to look after
+bootcheck: origin200-audio: audio: FAILED
+Traceback (most recent call last):
+  File "<worktree>/tools/bootcheck/bootcheck", line 809, in <module>
+    sys.exit(main())
+             ~~~~^^
+  File "<worktree>/tools/bootcheck/bootcheck", line 801, in main
+    problems = verify(check, a.log, shots, blobs, a.proof) + [f"{n} check FAILED (see its lines above)" for n in a.failed]
+               ~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<worktree>/tools/bootcheck/bootcheck", line 165, in verify
+    got = crop_hash(shots[name], s["crop"])
+  File "<worktree>/tools/bootcheck/bootcheck", line 133, in crop_hash
+    raise ValueError(f"{path} is {w}x{h}; crop {crop} falls outside it")
+ValueError: <scratch>/work/boot/origin200-audio/desktop.ppm is 640x480; crop [0, 572, 58, 28] falls outside it

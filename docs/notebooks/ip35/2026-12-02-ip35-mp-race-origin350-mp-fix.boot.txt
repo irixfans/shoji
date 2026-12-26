@@ -1,0 +1,10 @@
+== origin350-mp-prom-desktop, trace HAL with the fix (verdict ok)
+board IP53 (Origin 350, Tezro), CPU R14000, RAM 256 MiB
+SPB at 0x1000, vector 35 entries at 0x1800, restart block 0xa0003000
+OS Loader V4.00
+............Sindows HAL (IP35): Bedrock 0x2c11006c, PIC 0x3d102049 at widget 15, nasid 0, cpu A, Count 441783509 Hz
+HAL: processor 1 at 0x1
+HAL: starting processor 1 at 0x80565794, 966 RT ticks waited
+HAL: processor 1 initialised
+HAL: processor 1 takes interrupts
+2 System Processors [256 MB Memory] MultiProcessor Kernel

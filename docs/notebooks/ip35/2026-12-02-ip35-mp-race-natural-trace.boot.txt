@@ -1,0 +1,47 @@
+== natural boot 1: origin300-mp-logon, trace HAL, no delay (verdict ok)
+board Origin 300 (IP35), CPU R14000, RAM 256 MiB
+SPB at 0x1000, vector 35 entries at 0x1800, restart block 0xa0003000
+OS Loader V4.00
+............Sindows HAL (IP35): Bedrock 0x2c11006c, XBridge 0x2d002049 at widget 14, nasid 0, cpu A, Count 315593575 Hz
+HAL: start entry rt 4061801 slices 1 status [0x3 0x40 0xffffffff 0xffffffff]
+HAL: processor 1 at 0x2
+HAL: starting processor 1 at 0x80175794
+HAL: processor 1 initialised
+HAL: processor 1 takes interrupts
+2 System Processors [256 MB Memory] MultiProcessor Kernel
+HAL: enable irq rt 4207002 slices 1 status [0x3 0x142 0xffffffff 0xffffffff]
+== natural boot 2: origin300-mp-logon, trace HAL, no delay (verdict ok)
+board Origin 300 (IP35), CPU R14000, RAM 256 MiB
+SPB at 0x1000, vector 35 entries at 0x1800, restart block 0xa0003000
+OS Loader V4.00
+............Sindows HAL (IP35): Bedrock 0x2c11006c, XBridge 0x2d002049 at widget 14, nasid 0, cpu A, Count 315662380 Hz
+HAL: start entry rt 4189550 slices 1 status [0x3 0x40 0xffffffff 0xffffffff]
+HAL: processor 1 at 0x2
+HAL: starting processor 1 at 0x80175794
+HAL: processor 1 initialised
+HAL: processor 1 takes interrupts
+2 System Processors [256 MB Memory] MultiProcessor Kernel
+HAL: enable irq rt 4767537 slices 1 status [0x3 0x142 0xffffffff 0xffffffff]
+== natural boot 3: origin300-mp-logon, trace HAL, no delay (verdict ok)
+board Origin 300 (IP35), CPU R14000, RAM 256 MiB
+SPB at 0x1000, vector 35 entries at 0x1800, restart block 0xa0003000
+OS Loader V4.00
+............Sindows HAL (IP35): Bedrock 0x2c11006c, XBridge 0x2d002049 at widget 14, nasid 0, cpu A, Count 315584098 Hz
+HAL: start entry rt 4235656 slices 1 status [0x3 0x40 0xffffffff 0xffffffff]
+HAL: processor 1 at 0x2
+HAL: starting prHAL:ocessor 1 at 0x80175794
+HAL: processor 1 takes interrupts
+2 System Processors [256 MB Memory] MultiProcessor Kernel
+HAL: enable irq rt 4582790 slices 1 status [0x3 0x142 0xffffffff 0xffffffff]
+== natural boot 4: origin300-mp-logon, trace HAL, no delay (verdict ok)
+board Origin 300 (IP35), CPU R14000, RAM 256 MiB
+SPB at 0x1000, vector 35 entries at 0x1800, restart block 0xa0003000
+OS Loader V4.00
+............Sindows HAL (IP35): Bedrock 0x2c11006c, XBridge 0x2d002049 at widget 14, nasid 0, cpu A, Count 315621769 Hz
+HAL: start entry rt 4155338 slices 1 status [0x3 0x40 0xffffffff 0xffffffff]
+HAL: processor 1 at 0x2
+HAL: starting processor 1 at 0x80175794
+HAL: processor 1 initialised
+HAL: processor 1 takes interrupts
+2 System Processors [256 MB Memory] MultiProcessor Kernel
+HAL: enable irq rt 4416654 slices 1 status [0x3 0x142 0xffffffff 0xffffffff]

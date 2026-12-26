@@ -1,0 +1,30 @@
+ostype-prom: nvram 0x7c00 = 1
+ostype-prom: console shows the switch line: yes
+ostype-prom: console reached the menu: no
+ostype-prom: flash mode word 1211a785 -> 12112785 (bit 15 clear)
+ostype-prom: CPU Config0 6c11a785 -> 6c112785 (bit 15 clear: little-endian)
+ostype-prom: CPU starts seen: 1
+
+--- console (serial 0, as written by QEMU)
+
+
+IP27 PROM SGI Version 6.156  built 11:27:56 AM Nov 18, 2003
+using BaseIO nic
+Testing/Initializing memory ...............		DONE
+Copying PROM code to memory ...............		DONE
+Discovering local IO ......................		New module found on nasid 0. Using as console...
+DONE
+update_klcfg_cpuinfo: Couldn't find my structure.
+Discovering NUMAlink connectivity .........		
+Local hub NUMAlink is down.
+*** Local network link down
+DONE
+Found 1 objects (1 hubs, 0 routers) in 973 usec
+Waiting for peers to complete discovery....		DONE
+No other nodes present; becoming global master
+Global master is /hw/module/0/slot/MotherBoard
+^H^H^H^HTesting/Initializing all memory ...........		DONE
+^HChecking partitioning information .........		DONE
+No other nodes present; becoming partition master
+^Hos_type is "nt" and this machine started in IRIX mode.
+Switching to Windows NT mode and restarting...

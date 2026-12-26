@@ -1,0 +1,3 @@
+boot: kept origin2000-mp2-setup disk <bench>
+bootcheck: origin2000-mp2-prom-desktop: ok
+exit 0

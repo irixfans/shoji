@@ -1,0 +1,27 @@
+Command: IRIS=<iris release build> tools/bootcheck/boot indy-audio, 2026-12-04, shoji main c878a0ca plus devarc/ip27: run the Origin stage from RAM (no Indy file differs), iris branch indy/nt 2311cb13d (release build, loop profile), host load average about 230, one run, 9 min 51 s, exit 0.
+
+start 2026-12-04T08:27:14Z
+Using the built-in Ip24 PROM
+PROM image blake3 08712626f4b43cc3b42c439f73f48c2ecc45888643f0f1879b2f0809989bb7c5
+Patched the PROM image with 25 words from <scratch>/boot/indy-audio/devarc/prom-patch.txt
+HAL2: audio output: null via null, 2 channels
+Monitor listening on 127.0.0.1:18994
+HAL2: audio output: null via null, 2 channels
+Rex3: Resolution changed to 1282x1024 cursor_x_adjust=5
+{"ok":true,"data":{"bytes":3938404,"fresh":true,"head":0,"height":1024,"path":"<scratch>/boot/indy-audio/logon-dialog.png","width":1282}}
+{"ok":true,"data":{"bytes":3938404,"fresh":true,"head":0,"height":1024,"path":"<scratch>/boot/indy-audio/desktop.png","width":1282}}
+{"ok":true,"data":{"bytes":3938404,"fresh":true,"head":0,"height":1024,"path":"<scratch>/boot/indy-audio/logon.png","width":1282}}
+bootcheck: indy-audio: audio: dump: 192240 frames at 48000 Hz, 312060 at other rates
+bootcheck: indy-audio: audio: capture: 192240 frames at 48000 Hz
+bootcheck: indy-audio: audio: click starts at frame 2400.000: the source plays 0.000 frames from its own frame numbers; its tone is 93592 frames
+bootcheck: indy-audio: audio: left: gain 1.0000, tone +0.000 frames from where the click puts it, residual 1.51e-05 of the amplitude, 1000 Hz share 1.00000, last frame +0.0 from the source's, over 93360 frames
+bootcheck: indy-audio: audio: right: gain 1.0000, tone +0.000 frames from where the click puts it, residual 1.52e-05 of the amplitude, 2000 Hz share 1.00000, last frame +0.0 from the source's, over 93360 frames
+bootcheck: indy-audio: audio: exact: 96000 of 96000 source frames equal, first difference at frame none
+bootcheck: indy-audio: audio: volume 1 (set 49152, 24576): capture: 192240 frames at 48000 Hz
+bootcheck: indy-audio: audio: volume 1 (set 49152, 24576): click starts at frame 98529.000: the source plays 96129.000 frames from its own frame numbers; its tone is 93592 frames
+bootcheck: indy-audio: audio: volume 1 (set 49152, 24576): left: gain 1.0000 of the expected 0.7500, tone +0.000 frames from where the click puts it, residual 4.86e-05 of the amplitude, 1000 Hz share 1.00000, last frame +0.0 from the source's, over 93360 frames
+bootcheck: indy-audio: audio: volume 1 (set 49152, 24576): right: gain 1.0001 of the expected 0.3750, tone -0.000 frames from where the click puts it, residual 9.25e-05 of the amplitude, 2000 Hz share 1.00000, last frame +0.0 from the source's, over 93360 frames
+bootcheck: indy-audio: audio: ok
+bootcheck: indy-audio: ok
+exit 0
+end 2026-12-04T08:37:05Z

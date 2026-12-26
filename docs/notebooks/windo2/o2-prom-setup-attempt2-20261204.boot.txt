@@ -1,0 +1,13 @@
+                         Running power-on diagnostics...
+                           Starting up the system...
+               To perform system maintenance instead, press <Esc>
+dks0d1s10: volume header not valid
+dks0d4s10: volume header not valid
+arcfw: NT ARC layer in the PROM, CPU MIPS-R5000
+scsi(0) target 1: QEMU QEMU HARDDISK 2048 MiB, 512-byte blocks
+scsi(0) target 4: QEMU QEMU CD-ROM 579 MiB, 512-byte blocks
+arcfw: executing scsi(0)disk(1)rdisk(0)partition(1)\os\winnt40\osloader.exe
+[arc] Execute returned 14
+Unable to execute scsi(0)disk(1)rdisk(0)partition(1)/scsi(0)disk(1)rdisk(0)partition(1)\os\winnt40\osloader.exe:  media not loaded
+No volume header on device: scsi(0)disk(1)rdisk(0)partition(1)/scsi(0)disk(1)rdisk(0)partition(1)\os\winnt40\osloader.exe.
+Unable to boot; press any key to continue:

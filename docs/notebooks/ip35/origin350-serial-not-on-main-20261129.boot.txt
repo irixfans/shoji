@@ -1,0 +1,14 @@
+origin350-serial check on origin/main ec1f7d5d (2026-11-29)
+
+Command (EXPECT_SECS=4000, WORK/BUILD/NT_KITS/INSTALLED pointed at a fresh scratch directory):
+  tools/bootslot/bootslot tools/bootcheck/boot origin350-serial
+
+Output:
+  grep: tools/bootcheck/checks/origin350-serial.toml: No such file or directory
+  boot: unknown check origin350-serial
+  exit status 2
+
+No guest was started, so there is no boot log or screendump.
+`git grep origin350-serial origin/main` finds nothing. The check, its
+serialtest peer and the shared ioc4ser core are on origin/serial-pattern
+(ba74e6aa, e1d8c06e), which is not an ancestor of origin/main.

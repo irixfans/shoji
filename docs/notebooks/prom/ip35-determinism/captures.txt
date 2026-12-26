@@ -1,0 +1,32 @@
+IP35 PROM 6.210 on QEMU origin300, slice 1 (reset to the banner), trace sha256 (first 16 hex digits), records, instructions on vCPU 0.
+QEMU sgi-origami b5d0e2ed2da (build-fast), the run tool with its unmerged pc-trace `dev` mode + pc-trace-ip35.patch, host load average 90 to 120.
+stock payload 55492438..., hybrid = 17 rebuilt functions (overlay.py --profile ip35 of shoji 41c3e071's ip35/prom)
+
+without --steady (stock)
+  a0 45e43fa1bddd7627  638164  2,977,328,839
+  a1 a606d8677543bed5  492615  2,586,981,917
+  a2 b91600a5f26e1d35  493630  2,578,883,850
+  a3 6a2eefb634964df2  542854  2,580,300,909
+  c0 0bfce8ac37292e84  491333  2,577,144,599
+--steady --tb (stock)
+  s0 s1 s2 s3  1d4330edc3e399a0  509328  2,978,440,290   (all four identical)
+--steady, no --tb (stock)
+  t0 t1        89f5dc7614e61d75  482640  2,978,440,290
+--steady --tb (hybrid)
+  h0 h1        d7c70c6f34603795  510893  2,985,308,921
+--steady, no --tb (hybrid)
+  u0 u1        ba9f5f6607827b58  484162  2,985,308,921
+negative controls (hybrid with one word changed, --steady --tb), against h0
+  neg1  0x6b600 daddiu at,zero,1 -> 2      first divergence at request 67 (not isolated); no banner (stalled at 947 records)
+  neg2  0x6b670 daddiu v0,v0,-0x10 -> -0x20  first divergence at request 3219 (h0 reads 0x1000004f1 at pc 0x1fc6b750, neg2 0x1000004e1); banner reached
+
+hybrid before the instruction-count fix (stock + 7 rebuilt-different functions), 400,000 instructions, --steady --tb
+  stock          f0011ab5748c  259 records
+  hybrid         691cdec3faee  262 records, first difference record 185 (block at 0x1fc00cc4: 20 bytes stock, 16 hybrid, at instruction 669)
+  stock + one function, each of 0x66dc 0x128f4 0x6b68c 0x6b6b4 0x6b6d8 0x6b73c: f0011ab5748c (identical to stock)
+  stock + 0x6b600 only: 691cdec3faee (identical to the hybrid)
+full slice 1, --steady --tb
+  hybrid without 0x6b600 (6b600 = SGI's bytes)  7f67625f9f2abbbc  508970 records, requests first differ at 5718 (block at 0x6b73c: 84 against 96 bytes)
+hybrid after 0x6b600, 0x6b6d8 and 0x6b73c are SGI's instructions (shoji 30ab658f + this change), image sha256 8681963e4d57...
+  stock  s0 s1 s2 s3 and r0 (--ram)   1d4330edc3e399a0  509328  2,978,440,290
+  hybrid f0 and r1 (--ram)            d3f463e64af12d3a  509327  2,978,440,290   requests: identical, 475356; console identical, 16 bytes; perreg 7435 of 7435

@@ -1,0 +1,28 @@
+   Compiling shojiart v0.0.0 (/src/crates/shojiart)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.80s
+     Running unittests src/lib.rs (<target>/debug/build/shojiart/f1425f52c5131b1d/out/shojiart-f1425f52c5131b1d)
+
+running 13 tests
+test badge::tests::the_wordmark_stays_off_screens_it_does_not_fit ... ok
+test cube::tests::a_screen_too_small_for_the_cube_draws_nothing ... ok
+test flag::tests::a_screen_too_small_for_the_flag_draws_nothing ... ok
+test host::tests::png_and_ppm_have_the_right_framing ... ok
+test raster::tests::a_line_is_as_thick_as_asked ... ok
+test raster::tests::a_tube_has_its_bands_in_order ... ok
+test cube::tests::the_cube_draws_the_pinned_picture ... ok
+test raster::tests::an_ellipse_stays_in_its_bounds ... ok
+test flag::tests::the_flag_draws_the_pinned_picture ... ok
+test badge::tests::the_wordmark_draws_what_the_generator_drew ... ok
+test raster::tests::a_polygon_covers_its_area ... ok
+test flag::tests::the_flag_and_the_wordmark_do_not_overlap ... ok
+test cube::tests::the_cube_and_the_wordmark_do_not_overlap ... ok
+
+test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.12s
+
+   Doc-tests shojiart
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+tools/bootslot/bootslot ip32/toolchain/test.sh shojiart  1.26s user 0.88s system 0% cpu 18:30.47 total

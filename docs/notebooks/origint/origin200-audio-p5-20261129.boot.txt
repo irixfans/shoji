@@ -1,0 +1,40 @@
+Command: WORK=... BUILD=... INSTALLED=<Jazz-made install> NT_KITS=<software mirror> QEMU=<qemu-worktrees/o300-seed-rb build-fast> tools/bootslot/bootslot tools/bootcheck/boot origin200-audio, 2026-11-29, shoji main f74b4576 (stage-build of that tree, ip27 HAL and rad1 drivers), QEMU sgi-origami 0203503c071 plus four Origin 300 commits (c44ad17f561), host load average about 380, SECS=2400 (default). One run, not a timeout. Result: exit 1, FAIL.
+
+The serial log is 0 bytes: the guest printed nothing, so no marker (board Origin 200, PCI slot 4 10a9:0005, rad1: RAD1 in slot 00000004) was seen. The screendumps (logon-dialog, desktop, done, done-volume, sndvol) are byte-identical 640x480 frames reading "Guest has not initialized the display (yet)." The monitor's register dump at the end shows CPU 0 at pc 0xffffffffbfc00388 (the reset vector area) with Status 0x00400006.
+Unverified: QEMU here carries "report an SN0 port reset as a machine reset" (126f0c895e3) and "reset the machine when mode bit 23 is set" (8b351c25dc7), which b5d0e2ed2da (the last passing run, 2026-11-28) lacks; a reset loop would look like this. A run on a QEMU without them would tell.
+
+Check output (the verdict lines, then the second failure):
+
+bootcheck: origin200-audio: audio: capture: 0 frames at 44100 Hz
+bootcheck: origin200-audio: audio: no click in the capture
+bootcheck: origin200-audio: audio: volume 1: no earlier pass to look after
+bootcheck: origin200-audio: audio: FAILED
+Traceback (most recent call last):
+  File "<checkout>/tools/bootcheck/bootcheck", line 808, in <module>
+    sys.exit(main())
+             ~~~~^^
+  File "<checkout>/tools/bootcheck/bootcheck", line 800, in main
+    problems = verify(check, a.log, shots, blobs, a.proof)
+  File "<checkout>/tools/bootcheck/bootcheck", line 165, in verify
+    got = crop_hash(shots[name], s["crop"])
+  File "<checkout>/tools/bootcheck/bootcheck", line 133, in crop_hash
+    raise ValueError(f"{path} is {w}x{h}; crop {crop} falls outside it")
+ValueError: <scratch>/work/boot/origin200-audio/desktop.ppm is 640x480; crop [0, 572, 58, 28] falls outside it
+exit 1
+
+audio.wav: 44 bytes (a bare header, no frames)
+
+Monitor register dump at the end of the run:
+pc=0xffffffffbfc00388 HI=0x0000000000000000 LO=0x0000000000000000 ds 10000098 ffffffffb0016c5c 0
+GPR00: r0 0000000000000000 at 0000000000000000 v0 0000000000000000 v1 0000000000000000
+GPR04: a0 0000000000000000 a1 0000000000000000 a2 0000000000000000 a3 0000000000000000
+GPR08: t0 0000000000000000 t1 0000000000000000 t2 0000000000000000 t3 0000000000000000
+GPR12: t4 0000000000000000 t5 0000000000000000 t6 0000000000000000 t7 ffffffffffffffff
+GPR16: s0 0000000000000000 s1 0000000000000000 s2 0000000000000000 s3 0000000000000000
+GPR20: s4 0000000000000000 s5 0000000000000000 s6 0000000000000000 s7 0000000000000000
+GPR24: t8 0000000000000000 t9 0000000000000000 k0 0000000000000000 k1 0000000000000000
+GPR28: gp 0000000000000000 sp 0000000000000000 s8 0000000000000000 ra 0000000000000000
+CP0 Status  0x00400006 Cause   0x00000018 EPC    0xffffffffb8020054
+    EntryHi 0x0000000000000000 ASID 0x00 BadVAddr 0x0000000000000000
+    ErrorEPC 0x0000000000000000 Index 0x00000000 Wired 0x00000000
+    Config0 0x6c112785 Config1 0x7e000001 LLAddr 0x0000000000000000

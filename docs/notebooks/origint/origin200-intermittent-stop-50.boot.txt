@@ -1,0 +1,16 @@
+# Origin 200 (origin200), one of about 14 VGA runs that stopped with 0x50. Cause unknown. QEMU sgi-origami-bridge-le 19d0b7ba584 with CPU switch 4293215f4a7, 128 MiB; shoji originit-hal-m5 8dd9241 and a8bc355, devarc-ip27-m5 134d07e and de4267d; NT 4.0 build 1381 MIPS. Source: evidence/originit-m5-20261123/origin200-intermittent-stop-50.txt.
+*** STOP: 0x00000050 (0xFFFE1000,0x00000000,0x00000000,0x00000002)
+PAGE_FAULT_IN_NONPAGED_AREA
+Machine State at Call to Bug Check PC : 8011A894 PSR : 20000000
+
+AT :20000000  V0 :       0  V1 :       0  A0 :      50
+A1 :FFFE1000  A2 :       0  A3 :       0  T0 :40019CEF
+T1 :       1  T2 :20000000  T3 :      15  T4 :C0300FFC
+T5 :       2  T6 :       1  T7 :80B6C580  T8 :40000000
+T9 :F4400000  S0 :E942FDDB  S1 :FFFE1000  S2 :FFFE1000
+S3 :FFFE2000  S4 :    1000  S5 :       0  S6 :       1
+S7 :       0  S8 :E942FAD8  GP :80154D88  SP :E942FA50
+RA :8011A894  LO :       0  HI :       0  FSR:       0
+F0 :       0  F1 :       0  F2 :       2  F3 :       0
+F4 :       4  F5 :       0  F6 :       6  F7 :       0
+F8 :       8  F9 :       0  F10:       A  F11:       0

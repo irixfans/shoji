@@ -1,0 +1,27 @@
+IP35 PROM package r: differential harness run, tools/ip27prom-diff/run.py --machine ip35 PAYLOAD ELF --only pkr. --cover
+payload: segment sha256 55492438... (ip35prom.img 6.210); hybrid with the 24 routines laid over it: sha256 13d95caaa9c997d1... (0 of the 24 routines' 21,000 bytes differ from SGI's)
+scenarios identical: 105, other statuses: 0
+cover     fn_5b334: 0 of 32 words not reached
+cover     fn_5b8c0: 0 of 89 words not reached
+cover     fn_5ba24: 0 of 38 words not reached
+cover     fn_5bb44: 0 of 152 words not reached
+cover     fn_5be80: 24 of 272 words not reached: 5bfb8 5bfbc 5bfc0 5bfc4 5bfc8 5bfcc 5bfd0 5bfd4 5bfd8 5bfdc 5bfe0 5bfe4 5bfe8 5bfec 5bff0 5bff4 5bff8 5c29c 5c2a0 5c2a4 5c2a8 5c2ac 5c2b0 5c2b4
+cover     fn_5c328: 0 of 39 words not reached
+cover     fn_5c3c4: 0 of 29 words not reached
+cover     fn_5cc60: 0 of 138 words not reached
+cover     fn_5cff0: 4 of 280 words not reached: 5d41c 5d420 5d448 5d44c
+cover     fn_5d450: 12 of 123 words not reached: 5d528 5d52c 5d530 5d534 5d538 5d53c 5d540 5d544 5d548 5d54c 5d550 5d554
+cover     fn_5d63c: 278 of 713 words not reached: 5d7b4 5d7b8 5d88c 5d890 5d894 5d898 5d89c 5d8a0 5d8b0 5d8b4 5d8b8 5d8cc 5d8d0 5d8d4 5da04 5da08 5da0c 5da10 5da50 5da54 5da58 5da5c 5da60 5da64 5db58 5db5c 5db60 5db64 5db68 5db6c 5db70 5db74 5db78 5db7c 5db80 5db84 5db88 5db8c 5db90 5db94 5dbc4 5dbc8 5dbcc 5dbd0 5dbdc 5dbe0 5dc14 5dc2c 5dc30 5dc34 5dc38 5dc3c 5dc40 5dc44 5dc48 5dd04 5dd08 5dd0c 5dd10 5dd14 5dd18 5dd1c 5dd20 5dd24 5dd28 5dd2c 5dd30 5dd34 5dd38 5dd3c 5dd40 5dd44 5dd48 5dd4c 5dd50 5dd54 5dd58 5dd5c 5dd60 5dd64 5dd68 5dd6c 5dd70 5dd74 5dd78 5dd7c 5dd80 5dd84 5dd88 5dd8c 5dd90 5dd94 5dd98 5dd9c 5dda0 5dda4 5dda8 5ddac 5ddb0 5ddb4 5ddb8 5ddbc 5ddc0 5ddc4 5ddc8 5ddcc 5ddd0 5ddd4 5ddd8 5dddc 5dde0 5dde4 5dde8 5ddec 5ddf0 5ddf4 5ddf8 5ddfc 5de00 5de04 5de08 5de0c 5de10 5de14 5de18 5de1c 5de20 5de24 5de28 5de2c 5de30 5de34 5de38 5de3c 5de40 5de44 5de48 5de4c 5de50 5de54 5de58 5de5c 5de60 5de64 5de68 5ded0 5ded4 5ded8 5dedc 5dee0 5dee4 5dee8 5deec 5def0 5def4 5def8 5defc 5df00 5df04 5df08 5df0c 5df10 5df14 5df18 5df1c 5df20 5df24 5df28 5df2c 5df30 5df34 5df38 5df3c 5df40 5df44 5df48 5df4c 5df50 5df54 5df58 5df5c 5df60 5df64 5df68 5df6c 5df70 5df8c 5df90 5df94 5df98 5df9c 5dfa0 5dfa4 5dfa8 5dfac 5dfb0 5dfb4 5dfb8 5dfbc 5dfc0 5dfc4 5dfc8 5dfcc 5dfd0 5dfd4 5dfd8 5dfdc 5dfe0 5dfe4 5dfe8 5dfec 5dff0 5dff4 5e000 5e004 5e008 5e00c 5e010 5e014 5e018 5e01c 5e020 5e024 5e028 5e02c 5e030 5e034 5e038 5e03c 5e040 5e044 5e048 5e04c 5e050 5e054 5e058 5e05c 5e060 5e064 5e068 5e06c 5e070 5e074 5e078 5e0c4 5e0c8 5e0cc 5e0d0 5e0d4 5e0d8 5e0dc 5e0e0 5e0e4 5e0e8 5e100 5e104 5e108 5e10c 5e110 5e114 5e118 5e11c 5e120 5e124 5e128 5e12c 5e130 5e134 5e138 5e13c 5e140 5e144 5e148 5e14c 5e150 5e154 5e158 5e15c
+cover     fn_5e680: 0 of 65 words not reached
+cover     fn_5ea08: 0 of 205 words not reached
+cover     fn_5ee40: 10 of 170 words not reached: 5f038 5f084 5f088 5f08c 5f0b4 5f0b8 5f0bc 5f0c0 5f0d0 5f0d4
+cover     fn_5f1c0: 0 of 62 words not reached
+cover     fn_5f2b8: 55 of 304 words not reached: 5f398 5f39c 5f3a0 5f3a4 5f3a8 5f4b4 5f4b8 5f4bc 5f4c0 5f4c4 5f4c8 5f4cc 5f4d0 5f4d4 5f4d8 5f4dc 5f4e0 5f4e4 5f4e8 5f4ec 5f4f0 5f4f4 5f4f8 5f4fc 5f6a8 5f6ac 5f6b0 5f6b4 5f6b8 5f6bc 5f6c0 5f6c4 5f6c8 5f6cc 5f724 5f728 5f72c 5f730 5f734 5f738 5f73c 5f740 5f744 5f748 5f74c 5f750 5f754 5f758 5f75c 5f760 5f764 5f768 5f76c 5f770 5f774
+cover     fn_5f798: 1 of 110 words not reached: 5f8e0
+cover     fn_5f950: 0 of 203 words not reached
+cover     fn_5fc7c: 0 of 71 words not reached
+cover     fn_5ff88: 0 of 82 words not reached
+cover     fn_60580: 4 of 69 words not reached: 60674 60678 60684 60688
+cover     fn_60760: 75 of 1838 words not reached: 61284 61288 61d50 61d54 61eac 61eb0 61eb4 61eb8 61ebc 61ec0 61ec4 61ef0 61ef4 61ef8 61efc 61f00 61f04 61f08 61f0c 61f10 61f14 61f18 61f1c 61f20 61f24 61f28 61f2c 61f30 61f34 61f38 61f3c 61f40 61f44 61f48 61f4c 61f50 61f54 61f88 61f8c 61f90 61f94 61f98 61f9c 61fa0 61fa4 61fa8 61fac 61fb0 61fb4 61fb8 61fbc 61fc0 61fc4 61fc8 61fcc 62038 6203c 62040 6226c 62270 62300 62304 62308 6230c 62310 62314 62318 62364 62368 6236c 62370 62374 62378 6237c 62380
+cover     fn_649a0: 0 of 146 words not reached
+cover     fn_64ef8: 0 of 20 words not reached

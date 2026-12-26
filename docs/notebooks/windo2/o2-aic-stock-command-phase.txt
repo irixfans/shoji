@@ -1,0 +1,13 @@
+QEMU 738ace99c6e, `-trace aic7880_*`, ntarc o2 with OpenBSD's stock aic7xxx sequencer program (without the aic-fifo-first feature).
+Selection of target 1 succeeded; the command phase set DFCNTRL to SCSIEN|SDMAEN|DIRECTION|FIFORESET (0x35, first line) and then
+copied the CDB into the FIFO with `mov DFDAT, SINDIR` (second and third lines):
+
+aic7880_host_reg devfn 0x8 write 1 reg 0x93 value 0x35 haddr 0x00004400 hcnt 0 dfcntrl 0x04 intstat 0x00
+aic7880_seq_indirect devfn 0x8 pc 0x18a insn 0x02996cff sindex 0xa0 dindex 0xc0 scbptr 0x00 scbcnt 0x00
+aic7880_seq_data devfn 0x8 pc 0x18a insn 0x02996cff reg 0xa0 value 0x12 scbptr 0x00 scbcnt 0x00 fifo_read 0 fifo_len 0
+aic7880_error_state devfn 0x8 reason DFDAT mixed with SCSI data path phase 1 expected 0x80 selected 1 sxfrctl0 0x88 dfcntrl 0x34 scsisigi 0x86 outputs 0x00 manual_valid 0
+aic7880_error_transfer devfn 0x8 target 1 lun 0 cdb_len 0 cdb_need 0 fifo_len 0 dma_active 0 dma_pending 0 request 0 peer_flags 0x00
+aic7880: DFDAT mixed with SCSI data path at pc 0x18a
+
+The chip then sits paused with the error state set, and the stage's command times out. The same firmware's AHC_SCB_BTT variant
+(`DFCNTRL = DIRECTION|FIFORESET`, fill, then `SCSIEN|SDMAEN|DIRECTION|FIFOFLUSH`) runs: INQUIRY, READ CAPACITY and 128 KiB READ(10)s all complete.

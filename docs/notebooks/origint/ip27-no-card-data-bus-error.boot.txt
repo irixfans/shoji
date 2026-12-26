@@ -1,0 +1,8 @@
+# IP27 with no display card; machine not recorded in the README. QEMU -d int trace of the data bus error. QEMU sgi-origami-bridge-le 19d0b7ba584 with CPU switch 4293215f4a7, 128 MiB; shoji originit-hal-m5 8dd9241 and a8bc355, devarc-ip27-m5 134d07e and de4267d; NT 4.0 build 1381 MIPS. Source: evidence/originit-m5-20261123/no-card-data-bus-error.txt.
+mips_cpu_do_interrupt: PC ffffffff80000180 EPC ffffffff800f06d8 cause 8
+    S a000ff83 C 00000020 A ffffffffe10f8008 D 0000000000000000
+do_raise_exception_err: 28 (data bus error) 0
+mips_cpu_do_interrupt enter: PC fffffffff44a3484 EPC ffffffff8011c014 data bus error exception
+mips_cpu_do_interrupt: PC ffffffff80000180 EPC fffffffff44a3480 cause 7
+    S a000ff83 C 8000001c A ffffffffffffd3ce D 0000000000000000
+do_raise_exception_err: 26 (TLB load) 1

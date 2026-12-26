@@ -1,0 +1,13 @@
+bootcheck: o2-audio: audio: capture: 23461373 frames at 48000 Hz
+bootcheck: o2-audio: audio: click starts at frame 4570533.504: the source plays 4568133.504 frames from its own frame numbers; its tone is 93592 frames
+bootcheck: o2-audio: audio: left: gain 0.9979, tone +0.000 frames from where the click puts it, residual 1.71e-05 of the amplitude, 1000 Hz share 1.00000, last frame +0.5 from the source's, over 93360 frames
+bootcheck: o2-audio: audio: right: gain 0.9914, tone +0.000 frames from where the click puts it, residual 1.69e-05 of the amplitude, 2000 Hz share 1.00000, last frame +0.5 from the source's, over 93360 frames
+bootcheck: o2-audio: audio: volume 1 (set 61440, 49152): capture: 23461373 frames at 48000 Hz
+bootcheck: o2-audio: audio: volume 1 (set 61440, 49152): click starts at frame 11331132.504: the source plays 11328732.504 frames from its own frame numbers; its tone is 93592 frames
+bootcheck: o2-audio: audio: volume 1 (set 61440, 49152): left: gain 0.9978 of the expected 0.5957, tone +0.000 frames from where the click puts it, residual 2.33e-05 of the amplitude, 1000 Hz share 1.00000, last frame +0.5 from the source's, over 93360 frames
+bootcheck: o2-audio: audio: volume 1 (set 61440, 49152): right: gain 0.9917 of the expected 0.1059, tone -0.000 frames from where the click puts it, residual 9.59e-05 of the amplitude, 2000 Hz share 1.00000, last frame +0.5 from the source's, over 93360 frames
+bootcheck: o2-audio: audio: ok
+bootcheck: o2-audio: record: recording: 65536 frames at 22050 Hz
+bootcheck: o2-audio: record: left: gain 0.9986, residual 4.53e-04 of the amplitude, 1000 Hz share 1.00000, over 63331 frames
+bootcheck: o2-audio: record: right: gain 0.9943, residual 1.82e-03 of the amplitude, 2000 Hz share 1.00000, over 63331 frames
+bootcheck: o2-audio: record: ok

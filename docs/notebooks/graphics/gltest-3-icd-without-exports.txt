@@ -1,0 +1,43 @@
+RegCreateKeyEx_OpenGLDrivers=00000000
+RegCreateKeyEx_driver=00000000
+RegCreateKeyEx_OpenGLDrivers=00000000
+RegCreateKeyEx_driver=00000000
+RegCreateKeyEx_OpenGLDrivers=00000000
+RegCreateKeyEx_driver=00000000
+RegCreateKeyEx_OpenGLDrivers=00000000
+RegCreateKeyEx_driver=00000000
+window=0003003e
+hdc=01010047
+ChoosePixelFormat=00000001
+first_non_generic_format=00000001
+SetPixelFormat=00000001
+SetPixelFormat_error=0000007f
+DescribePixelFormat_max=00000019
+DescribePixelFormat=00000019
+pfd_flags=000010a5
+pfd_colorbits=00000008
+wglCreateContext=00000000
+wglCreateContext_error=0000007f
+wglMakeCurrent=00000001
+wglMakeCurrent_error=0000007f
+GL_VENDOR=(null)
+GL_RENDERER=(null)
+GL_VERSION=(null)
+glGetError=00000502
+SwapBuffers=00000000
+wglDeleteContext=00000000
+escapes_total=0000000c
+esc 0000dd37 00000001 00000000 00000000
+esc 00000c04 0000002c 00000008 000000dc
+esc 0000dd37 00000001 00000028 f6434d78
+esc 0000dd37 00000001 00000028 f6434d78
+esc 0000dd36 00000001 0003003e 00000000
+esc 00000008 00000004 00001101 00000000
+esc 00001101 00000004 00000000 00000214
+esc 0000dd37 00000001 00000028 f6434d78
+esc 0000dd37 00000001 00000028 f6434d78
+esc 00000008 00000004 00001101 00000000
+esc 00001101 00000004 00000000 00000214
+esc 00001f01 00000000 00000000 00000080
+LoadLibrary_icd=10000000
+LoadLibrary_icd_error=000000b7

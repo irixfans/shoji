@@ -1,0 +1,18 @@
+First multi-element read through stock aic78xx.sys: READ(10) of 64 blocks (CDB 28 00 00 01 eb c5 00 00 40 00),
+eight 4 KiB scatter-gather elements at 0x00630000, 0x00541000, 0x0074a000, 0x0045b000, ...
+Lines are from a local stderr print in the DFCNTRL write's FIFORESET branch and in the SCSI data path of the
+AIC-7880 model (QEMU 62f487200a9 plus the print, not committed). Fields: val is the DFCNTRL value written,
+fifo the host FIFO fill, req the live SCSI request, dpos/dlen the bytes moved and offered, stcnt the SCSI count.
+
+val=0x79 starts a data segment: segment 1 runs (stcnt 4096). val=0x4d is the sequencer's 8-byte fetch of
+element 2 (FIFORESET set, direction from memory); it reads 7 of the 8 bytes. The next val=0x79, which
+starts segment 2, finds one byte left in the FIFO with a live request, and the model cancels the request:
+the following data-path line shows req=(nil) and the SCSI phase gone (SCSISIGI 0x44).
+
+DBG fiforeset val=3d fifo=0 req=(nil) stale=0 cdw=0 dpos=0 dlen=0 stcnt=10
+DBG fiforeset val=0d fifo=0 req=0x55699ba6e8e0 stale=0 cdw=1 dpos=0 dlen=0 stcnt=0
+DBG fiforeset val=79 fifo=1 req=0x55699ba6e8e0 stale=0 cdw=1 dpos=0 dlen=32768 stcnt=4096
+DBG psd req=0x55699ba6e8e0 dlen=32768 dpos=0 disc=0 stcnt=4096 cdw=1 exp=40 sigi=46 dfc=78 fifo=0
+DBG fiforeset val=4d fifo=0 req=0x55699ba6e8e0 stale=0 cdw=0 dpos=4096 dlen=32768 stcnt=0
+DBG fiforeset val=79 fifo=1 req=0x55699ba6e8e0 stale=0 cdw=0 dpos=4096 dlen=32768 stcnt=4096
+DBG psd req=(nil) dlen=0 dpos=0 disc=0 stcnt=4096 cdw=0 exp=40 sigi=44 dfc=78 fifo=0

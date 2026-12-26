@@ -1,0 +1,47 @@
+# origin2000-mp2-desktop: QEMU sgi-origami fcb8415d77e, -device VGA,romfile=,addr=5,vgamem_mb=1, shoji main 4701952 HAL and drivers, devarc features per tools/bootcheck/boot; Ncr53c9x and Serial disabled. tools/bootcheck/boot origin2000-mp2-desktop; sendkey ctrl-alt-delete at 210 s, ret at 228 s.
+# screendumps: origin2000-mp2-desktop-logon-dialog.png, origin2000-mp2-desktop-desktop.png
+
+
+devarc: DEVELOPMENT-ONLY ARC loader, not product firmware
+board Origin 2000 (IP27), CPU R10000, RAM 128 MiB
+RAM disk at 0x4000000: 206864 KiB
+Hub on the other node numbered 1
+SPB at 0x1000, vector 35 entries at 0x1800, restart block 0xa000333c
+memory descriptors:
+  type 0 ExceptionBlock       base 0x00000000 size 0x1000 (4 KiB)
+  type 1 SystemParameterBlock base 0x00001000 size 0x1000 (4 KiB)
+  type 6 FirmwarePermanent    base 0x00002000 size 0x2000 (8 KiB)
+  type 5 FirmwareTemporary    base 0x00004000 size 0x5c000 (368 KiB)
+  type 2 FreeMemory           base 0x00060000 size 0x3fa0000 (65152 KiB)
+  type 6 FirmwarePermanent    base 0x04000000 size 0x4000000 (65536 KiB)
+configuration tree:
+  class 0 type 0 key 0 flags 0x0 cfg 60 id 'SGI-IP27'
+    class 1 type 1 key 0 flags 0x0 cfg 0 id 'MIPS-R10000'
+      class 2 type 3 key 17104899 flags 0x0 cfg 0 id ''
+      class 2 type 4 key 17104899 flags 0x0 cfg 0 id ''
+      class 1 type 2 key 0 flags 0x0 cfg 0 id 'MIPS-R10000FPC'
+    class 3 type 12 key 0 flags 0x0 cfg 0 id 'RAMDISK-BUS'
+      class 4 type 13 key 0 flags 0x60 cfg 0 id 'RAMDISK-CTL'
+        class 5 type 25 key 0 flags 0x60 cfg 0 id 'DEVARC-RAMDISK'
+      class 4 type 17 key 0 flags 0x78 cfg 64 id 'IOC3-UART'
+    class 3 type 12 key 0 flags 0x0 cfg 0 id 'PCI'
+executing multi(0)disk(0)rdisk(0)partition(1)\os\winnt40\osloader.exe
+OS Loader V4.00
+[3;1H
+Press spacebar NOW to invoke Hardware Profile/Last Known Good menu
+[2;1H[arc] GetRelativeTime() = 0
+.[arc] Seek(2, 0, mode 0) = 0
+.[arc] #64 Seek(3, 443392, mode 0) = 0
+[K.[arc] GetEnvironmentVariable("LastKnownGood") = 0xa00027c6
+[J...[arc] #128 Seek(2, 233984, mode 0) = 0
+......[arc] Open("multi(0)disk(0)rdisk(0)partition(0)", mode 0) = 0 id 4
+OrigiNT HAL (IP27): Hub 0x1c10106d, Bridge 0x4c00206d at widget 8, nasid 0, cpu A, Count 89945404 Hz
+Microsoft (R) Windows NT (TM) Version 4.0 (Build 1381: Service Pack 1).
+2 System Processors [64 MB Memory] MultiProcessor Kernel
+originkbd: IOC3 at bus address 10000000
+originkbd: keyboard reset replies 00aafa02
+originkbd: keyboard enable replies 0000fa01
+originkbd: mouse reset replies 00aafa03
+originkbd: mouse enable replies 0000fa01
+originkbd: ready
+......

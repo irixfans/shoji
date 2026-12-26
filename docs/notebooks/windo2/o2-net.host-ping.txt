@@ -1,0 +1,33 @@
+# ping -c 10 -i 1 192.0.2.2
+PING 192.0.2.2 (192.0.2.2) 56(84) bytes of data.
+64 bytes from 192.0.2.2: icmp_seq=1 ttl=128 time=0.962 ms
+64 bytes from 192.0.2.2: icmp_seq=2 ttl=128 time=0.518 ms
+64 bytes from 192.0.2.2: icmp_seq=3 ttl=128 time=0.529 ms
+64 bytes from 192.0.2.2: icmp_seq=4 ttl=128 time=0.904 ms
+64 bytes from 192.0.2.2: icmp_seq=5 ttl=128 time=0.910 ms
+64 bytes from 192.0.2.2: icmp_seq=6 ttl=128 time=0.421 ms
+64 bytes from 192.0.2.2: icmp_seq=7 ttl=128 time=0.419 ms
+64 bytes from 192.0.2.2: icmp_seq=8 ttl=128 time=0.753 ms
+64 bytes from 192.0.2.2: icmp_seq=9 ttl=128 time=0.745 ms
+64 bytes from 192.0.2.2: icmp_seq=10 ttl=128 time=0.530 ms
+
+--- 192.0.2.2 ping statistics ---
+10 packets transmitted, 10 received, 0% packet loss, time 9150ms
+rtt min/avg/max/mdev = 0.419/0.669/0.962/0.199 ms
+
+# ping -c 10 -i 1 -s 1400 192.0.2.2
+PING 192.0.2.2 (192.0.2.2) 1400(1428) bytes of data.
+1408 bytes from 192.0.2.2: icmp_seq=1 ttl=128 time=0.588 ms
+1408 bytes from 192.0.2.2: icmp_seq=2 ttl=128 time=0.508 ms
+1408 bytes from 192.0.2.2: icmp_seq=3 ttl=128 time=3.38 ms
+1408 bytes from 192.0.2.2: icmp_seq=4 ttl=128 time=0.535 ms
+1408 bytes from 192.0.2.2: icmp_seq=5 ttl=128 time=0.655 ms
+1408 bytes from 192.0.2.2: icmp_seq=6 ttl=128 time=0.438 ms
+1408 bytes from 192.0.2.2: icmp_seq=7 ttl=128 time=0.549 ms
+1408 bytes from 192.0.2.2: icmp_seq=8 ttl=128 time=0.442 ms
+1408 bytes from 192.0.2.2: icmp_seq=9 ttl=128 time=0.419 ms
+1408 bytes from 192.0.2.2: icmp_seq=10 ttl=128 time=0.415 ms
+
+--- 192.0.2.2 ping statistics ---
+10 packets transmitted, 10 received, 0% packet loss, time 9177ms
+rtt min/avg/max/mdev = 0.415/0.792/3.379/0.865 ms

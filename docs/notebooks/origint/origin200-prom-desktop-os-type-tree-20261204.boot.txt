@@ -1,0 +1,8 @@
+# origin200-prom-desktop, 2026-12-04, one run on the os-type-nt tree (bench QEMU a6d4df441a5, kept Origin 200 Setup disk). Markers passed through the desktop; the proof stage's System Properties crop did not match, because the window opened 22 pixels up and left of the recorded place with the first-logon Display Properties box behind it. Not run on main for comparison. Console tail and the verdict lines:
+executing scsi(0)disk(1)rdisk(0)partition(1)\os\winnt40\osloader.exe
+............OrigiNT HAL (IP27): Hub 0x1c10106d, Bridge 0x4c00206d at widget 8, nasid 0, cpu A, Count 90026854 Hz
+Microsoft (R) Windows NT (TM) Version 4.0 (Build 1381: Service Pack 1).
+ioc3kbd: ready
+0 percent completed.                  52 percent completed.                  53 percent completed.                  54 percent completed.                  55 percent completed.                  56 per
+bootcheck: origin200-prom-desktop: screen sysdm: no screenshot (the proof stage's gate for System Properties at 155+155 never showed)
+bootcheck: origin200-prom-desktop: FAILED

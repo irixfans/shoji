@@ -1,0 +1,50 @@
+proof-host-tests-after-landings, 2026-11-29
+tested tree = 0a1817d747843beaa84188f75a40b4f7b5ace638 (origin/main when run began); main has since moved to b1d4db1b, whose only non-doc change is one line in tools/toolchain/drivers-x86.list (crates/ and PIN files unchanged, so these results stand for host tests and defs-pin)
+cmd: tools/bootslot/bootslot tools/build check -w <scratch>  -> exit 0, 'all steps ok', 25m43s
+cmd: tools/defs-pin/defs-pin check -> exit 0, no output, 7 PINs (crime, gr2, kona, mgras, newport, odsy, rad4 defs)
+
+== step markers ==
+-- tooling ok
+-- host-tests ok
+-- firmware ok
+-- devarc ok
+-- ip27prom ok
+-- io6prom ok
+-- ip30prom ok
+-- ip35prom ok
+-- ip24prom ok
+skipped: kits missing (wdk71)
+-- hals-x86 ok
+-- loader-x86 ok
+skipped: kits missing (DDK name check)
+skipped: kits missing (DDK name check)
+skipped: kits missing (DDK name check)
+-- drivers-x86 ok
+all steps ok
+
+== host-tests: per-crate unit test result (workspace run) ==
+src/lib.rs gdi_core => test result: ok. 29 passed; 0 failed
+src/lib.rs gl_core => test result: ok. 30 passed; 0 failed
+src/lib.rs gr2 => test result: ok. 37 passed; 0 failed
+src/lib.rs gr2_defs => test result: ok. 0 passed; 0 failed
+src/lib.rs kona => test result: ok. 13 passed; 0 failed
+src/lib.rs kona_defs => test result: ok. 23 passed; 0 failed
+src/lib.rs mgras_defs => test result: ok. 32 passed; 0 failed
+src/lib.rs odsy_defs => test result: ok. 38 passed; 0 failed
+src/lib.rs rad4 => test result: ok. 14 passed; 0 failed
+src/lib.rs rad4_defs => test result: ok. 0 passed; 0 failed
+
+== gl-core scene hash test ==
+test tests::the_scene_has_the_hash_and_counts_the_boot_check_names ... ok
+
+== any failure lines ==
+(none above = none found)
+
+== scope notes ==
+- gl-core-geometry-backend has not landed on main: no gl-core geometry tests exist yet, not counted as passed.
+- The scene hash test (the_scene_has_the_hash_and_counts_the_boot_check_names) passed unchanged.
+- `-p mgras` and `-p odsy` are not package names; the packages are mgras-defs (32 tests) and odsy-defs (38 tests). Chip crates for those heads do not exist yet.
+- The host-tests step runs the whole default workspace, so the named crates ran inside it; a separate `cargo test -p ...` was not run.
+- lane/*-ready tips on origin (land-origin350-serial-ready, land-tezro-two-pic-ready) were not tested separately; main had not moved on crates.
+- No boots, so no screendumps.
+- drivers-x86 DDK name check skipped: kits missing (step still passes by design).

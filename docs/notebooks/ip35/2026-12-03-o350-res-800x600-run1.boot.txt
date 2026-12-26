@@ -1,0 +1,5 @@
+qemu-system-mips64: warning: nic bcm570x.0 has no peer
+qemu-system-mips64: warning: Blocked re-entrant IO on MemoryRegion: sgi-bedrock-flash.local at addr: 0x78
+bootcheck: screen 157+149+486+62+b8c6a8ba8292e206ff2c8e4bf05cd896e261979ff890d06a7a8597e99813de89 never showed, script ends; the screen is in <work>/boot/origin350-mp-prom-desktop-server/serial.log.failed.ppm
+bootcheck: origin350-mp-prom-desktop-server: ok
+exit 0

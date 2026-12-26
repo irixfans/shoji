@@ -1,0 +1,2 @@
+bootcheck: onyx2-kona-desktop: ok
+exit=0

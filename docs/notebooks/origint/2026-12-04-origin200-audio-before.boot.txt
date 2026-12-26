@@ -1,0 +1,24 @@
+Command: tools/bootcheck/boot origin200-audio, 2026-12-04, shoji main c878a0ca, QEMU sgi-origami a6d4df441a5 (test bench build), host load average about 230, check default -icount shift=3,sleep=off, SECS 2400. FAILED, exit 1 after 49 min 40 s: the stage printed its PCI list and stopped (serial log 275 bytes). Output of the run follows.
+
+start 2026-12-04T05:03:02Z
+qemu-system-mips64: warning: nic sgi-ioc3-eth.0 has no peer
+bootcheck: origin200-audio: audio: capture: 0 frames at 44100 Hz
+bootcheck: origin200-audio: audio: no click in the capture
+bootcheck: origin200-audio: audio: volume 1: no earlier pass to look after
+bootcheck: origin200-audio: audio: FAILED
+bootcheck: origin200-audio: marker not found after offset 231: OrigiNT HAL \(IP27\): Hub 0x1c10106d, Bridge 0x4c00206d at widget 8, nasid 0, cpu A, Count [0-9]+ Hz
+bootcheck: origin200-audio: marker not found after offset 231: Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381
+bootcheck: origin200-audio: marker not found after offset 231: 1 System Processor \[
+bootcheck: origin200-audio: marker not found after offset 231: rad1: RAD1 in slot 00000004
+bootcheck: origin200-audio: marker not found after offset 231: rad1: PCI revision 000000d0
+bootcheck: origin200-audio: marker not found after offset 231: rad1: DMA writes arrive in native byte order
+bootcheck: origin200-audio: marker not found after offset 231: rad1: ready
+bootcheck: origin200-audio: marker not found after offset 231: ioc3kbd: keyboard reset replies 00aafa02
+bootcheck: origin200-audio: marker not found after offset 231: ioc3kbd: mouse reset replies 00aafa03
+bootcheck: origin200-audio: marker not found after offset 231: ioc3kbd: ready
+bootcheck: origin200-audio: screen logon-dialog crop [208, 128, 384, 100]: hash b8c4054b9269183bae40de736c8319f5aa3dc715ede4604357652dc51d73146a, check file has 692e111f634c65d09756e8e62c01c075065c08d35816468c06e7484e1a9314db
+bootcheck: origin200-audio: screen desktop: <scratch>/boot/origin200-audio/desktop.ppm is 640x480; crop [0, 572, 58, 28] falls outside it
+bootcheck: origin200-audio: audio check FAILED (see its lines above)
+bootcheck: origin200-audio: FAILED
+exit 1
+end 2026-12-04T05:52:42Z

@@ -1,0 +1,279 @@
+
+
+ntarc: NT ARC stage
+
+board O2 (IP32), CPU MIPS-R5000, RAM 128 MiB
+
+CRIME id 0xa1
+
+scsi(0) target 1: QEMU    QEMU HARDDISK   2.5+ 2048 MiB, 512-byte blocks
+
+scsi(0) target 4: QEMU    QEMU CD-ROM     2.5+ 579 MiB, 2048-byte blocks
+
+ntarc: GBE CTRLSTAT 0x300ff011 DOTCLOCK 0x10410c VT_XY 0x30001f XYMAX 0x326540 FRM 0x7e00001 0x7e00001 PIX_EN 0x52d3eb 0x326300
+
+no NT system on disk: running Setup from the CD
+
+SPB at 0x1000, vector 35 entries at 0x1800, restart block 0xa0002000
+
+memory descriptors:
+
+  type 0 ExceptionBlock       base 0x00000000 size 0x1000 (4 KiB)
+
+  type 1 SystemParameterBlock base 0x00001000 size 0x1000 (4 KiB)
+
+  type 6 FirmwarePermanent    base 0x00002000 size 0x2000 (8 KiB)
+
+  type 5 FirmwareTemporary    base 0x00004000 size 0x5c000 (368 KiB)
+
+  type 2 FreeMemory           base 0x00060000 size 0x7ba0000 (126592 KiB)
+
+  type 6 FirmwarePermanent    base 0x07c00000 size 0x400000 (4096 KiB)
+
+configuration tree:
+
+  class 0 type 0 key 0 flags 0x0 cfg 0 id 'SGI-IP32'
+
+    class 1 type 1 key 0 flags 0x0 cfg 0 id 'MIPS-R5000'
+
+      class 2 type 3 key 17104899 flags 0x0 cfg 0 id ''
+
+      class 2 type 4 key 17104899 flags 0x0 cfg 0 id ''
+
+      class 1 type 2 key 0 flags 0x0 cfg 0 id 'MIPS-R5000FPC'
+
+    class 3 type 12 key 0 flags 0x0 cfg 0 id 'PCI'
+
+      class 4 type 17 key 0 flags 0x78 cfg 64 id 'MACE-UART-A'
+
+    class 3 type 10 key 0 flags 0x0 cfg 0 id 'AIC78XX'
+
+      class 4 type 13 key 1 flags 0x0 cfg 0 id ''
+
+        class 5 type 25 key 0 flags 0x60 cfg 0 id 'QEMU    QEMU HARDDISK   2.5+'
+
+      class 4 type 15 key 4 flags 0x0 cfg 0 id ''
+
+        class 5 type 26 key 0 flags 0x26 cfg 0 id 'QEMU    QEMU CD-ROM     2.5+'
+
+    class 3 type 12 key 0 flags 0x0 cfg 0 id 'IP32-Internal Bus'
+
+      class 4 type 19 key 0 flags 0x40 cfg 56 id 'G364'
+
+      class 4 type 19 key 1 flags 0x50 cfg 56 id 'SGI-CRM, Rev B/C'
+
+      class 4 type 22 key 0 flags 0x20 cfg 0 id 'MACE-PS2'
+
+        class 5 type 32 key 0 flags 0x20 cfg 0 id 'PCAT_ENHANCED'
+
+      class 4 type 21 key 0 flags 0x20 cfg 0 id 'MACE-PS2'
+
+        class 5 type 31 key 0 flags 0x20 cfg 0 id 'PS2 MOUSE'
+
+executing scsi(0)cdrom(4)fdisk(0)\mips\setupldr
+
+                                                                                
+
+
+ Windows NT Setup
+
+
+様様様様様様様様様
+
+
+
+Microsoft (R) Windows NT (TM) Version 4.0 (Build 1381).
+
+
+1 System Processor [124 MB Memory] MultiProcessor Kernel
+
+
+macekbd: keyboard reset replies 00aafa02
+
+macekbd: keyboard enable replies 0000fa01
+
+macekbd: mouse reset replies 00aafa03
+
+macekbd: mouse enable replies 0000fa01
+
+macekbd: ready
+
+
+
+windo2 HAL: cold reset
+
+
+
+ntarc: NT ARC stage
+
+board O2 (IP32), CPU MIPS-R5000, RAM 128 MiB
+
+CRIME id 0xa1
+
+scsi(0) target 1: QEMU    QEMU HARDDISK   2.5+ 2048 MiB, 512-byte blocks
+
+scsi(0) target 4: QEMU    QEMU CD-ROM     2.5+ 579 MiB, 2048-byte blocks
+
+ntarc: GBE CTRLSTAT 0x300ff011 DOTCLOCK 0x10410c VT_XY 0x30001f XYMAX 0x326540 FRM 0x7e00001 0x7e00001 PIX_EN 0x52d3eb 0x326300
+
+SPB at 0x1000, vector 35 entries at 0x1800, restart block 0xa0002000
+
+memory descriptors:
+
+  type 0 ExceptionBlock       base 0x00000000 size 0x1000 (4 KiB)
+
+  type 1 SystemParameterBlock base 0x00001000 size 0x1000 (4 KiB)
+
+  type 6 FirmwarePermanent    base 0x00002000 size 0x2000 (8 KiB)
+
+  type 5 FirmwareTemporary    base 0x00004000 size 0x5c000 (368 KiB)
+
+  type 2 FreeMemory           base 0x00060000 size 0x7ba0000 (126592 KiB)
+
+  type 6 FirmwarePermanent    base 0x07c00000 size 0x400000 (4096 KiB)
+
+configuration tree:
+
+  class 0 type 0 key 0 flags 0x0 cfg 0 id 'SGI-IP32'
+
+    class 1 type 1 key 0 flags 0x0 cfg 0 id 'MIPS-R5000'
+
+      class 2 type 3 key 17104899 flags 0x0 cfg 0 id ''
+
+      class 2 type 4 key 17104899 flags 0x0 cfg 0 id ''
+
+      class 1 type 2 key 0 flags 0x0 cfg 0 id 'MIPS-R5000FPC'
+
+    class 3 type 12 key 0 flags 0x0 cfg 0 id 'PCI'
+
+      class 4 type 17 key 0 flags 0x78 cfg 64 id 'MACE-UART-A'
+
+    class 3 type 10 key 0 flags 0x0 cfg 0 id 'AIC78XX'
+
+      class 4 type 13 key 1 flags 0x0 cfg 0 id ''
+
+        class 5 type 25 key 0 flags 0x60 cfg 0 id 'QEMU    QEMU HARDDISK   2.5+'
+
+      class 4 type 15 key 4 flags 0x0 cfg 0 id ''
+
+        class 5 type 26 key 0 flags 0x26 cfg 0 id 'QEMU    QEMU CD-ROM     2.5+'
+
+    class 3 type 12 key 0 flags 0x0 cfg 0 id 'IP32-Internal Bus'
+
+      class 4 type 19 key 0 flags 0x40 cfg 56 id 'G364'
+
+      class 4 type 19 key 1 flags 0x50 cfg 56 id 'SGI-CRM, Rev B/C'
+
+      class 4 type 22 key 0 flags 0x20 cfg 0 id 'MACE-PS2'
+
+        class 5 type 32 key 0 flags 0x20 cfg 0 id 'PCAT_ENHANCED'
+
+      class 4 type 21 key 0 flags 0x20 cfg 0 id 'MACE-PS2'
+
+        class 5 type 31 key 0 flags 0x20 cfg 0 id 'PS2 MOUSE'
+
+executing scsi(0)disk(1)rdisk(0)partition(1)\os\winnt40\osloader.exe
+
+OS Loader V4.00
+
+
+
+Press spacebar NOW to invoke Hardware Profile/Last Known Good menu
+
+............windo2 HAL: CRIME id 0xa1, MACE rev 0x1, Count 99999574 Hz (1409820 Count in 939884 CRIME ticks)
+
+Microsoft (R) Windows NT (TM) Version 4.0 (Build 1381: Service Pack 1).
+
+
+1 System Processor [124 MB Memory] 
+
+
+macekbd: keyboard reset replies 00aafa02
+
+macekbd: keyboard enable replies 0000fa01
+
+macekbd: mouse reset replies 00aafa03
+
+macekbd: mouse enable replies 0000fa01
+
+macekbd: ready
+
+......
+
+*** STOP: 0x0000002E (0xF5AA0003,0xBF390003,0xA000FFA3,0xF5FF9268)
+
+DATA_BUS_ERROR*** F5FF9268 has base at F5FEE000 - Serial.SYS
+
+
+
+Machine State at Call to Bug Check PC : 800FAFF0 PSR : A000FFA1
+
+
+
+AT :       0  V0 :F55FA528  V1 :F5AA0003  A0 :      2E
+
+A1 :F5AA0003  A2 :BF390003  A3 :A000FFA3  T0 :BF390000
+
+T1 :       3  T2 :BF390003  T3 :F55FA528  T4 :F55FAA94
+
+T5 :BF390003  T6 :       1  T7 :F55FA898  T8 :F5FF9268
+
+T9 :BF390000  S0 :809690F8  S1 :E11B57C8  S2 :8096BE10
+
+S3 :8096BE10  S4 :       1  S5 :AFB50040  S6 :AFB4003C
+
+S7 :AFB30038  S8 :F55FA898  GP :80154D88  SP :F55FA4D8
+
+RA :800FAFF0  LO :    15A5  HI :       5  FSR:       0
+
+F0 :       0  F1 :       0  F2 :       0  F3 :       0
+
+F4 :74E11C00  F5 : 1DD7D6D  F6 :       0  F7 :       0
+
+F8 :       0  F9 :       0  F10:       0  F11:       0
+
+F12:       0  F13:       0  F14:       0  F15:       0
+
+F16:       0  F17:       0  F18:       0  F19:       0
+
+F20: 3E00008  F21:27BD00F8  F22:27BDFFE8  F23:AFBF0014
+
+F24:8C4E0004  F25:8C440000  F26:89CF0027  F27:99CF0024
+
+F28: C09CF33  F29:8DE50040  F30:8FBF0014  F31: 3E00008
+
+
+
+Callee-Sp Return-Ra  Dll Base - Name
+
+ F55FA4D8 800FAFF0 : 80060000 - ntoskrnl.exe
+
+ F55FA4F8 8010A6F0 : 80060000 - ntoskrnl.exe
+
+ F55FA538 80124B00 : 80060000 - ntoskrnl.exe
+
+ F55FA818 800F6910 : 80060000 - ntoskrnl.exe
+
+ F55FA898 800FEB90 : 80060000 - ntoskrnl.exe
+
+ F55FAAF0 F5FF926C : 80060000 - ntoskrnl.exe
+
+ F55FAB58 F5FF8D3C : F5FEE000 - Serial.SYS
+
+ F55FABE8 F5FF82C4 : F5FEE000 - Serial.SYS
+
+
+
+IRQL : 8, DPC Active : FALSE, SYSVER 0xf0000565
+
+Processor Id 35.33, Icache : 32768, Dcache : 32768
+
+Dll Base DateStmp - Name80060000 32559b0a - ntoskrnl.exe80183000 6b07ca66 - hal.dll80203000 31ed0751 - aic78xx.sys8020F000 31ec6d58 - SCSIPORT.SYS8021B000 31ed234f - Disk.sys80221000 31ec6d5b - CLASS2.SYS80226000 31ec6dd8 - Fastfat.sysF540F000 31ec6d91 - Cdrom.SYSF547F000 31ec6ffc - Fs_Rec.SYSF541F000 31ec6d84 - Null.SYSF549E000 31ed8662 - KSecDD.SYSF543F000 31ec6d59 - Beep.SYSF544D000 6b07ac6b - i8042prt.SYSF54BD000 31ec6d80 - Mouclass.SYSF54DC000 31ec6d7d - Kbdclass.SYSF54A2000 31f506f8 - VIDEOPRT.SYSF551E000 6b07ac0c - Jazzg364.SYSF54AA000 31ec6de0 - Msfs.SYSFCDBF000 31ec6dd9 - Npfs.SYSFCD8A000 31ec7005 - NDIS.SYSDE000000 31f94556 - win32k.sysF5577000 31ee85e3 - framebuf.dllF5FEE000 31ec6dad - Serial.SYS
+
+Restart and set the recovery options in the system control panel
+
+
+or the /CRASHDEBUG system start option. If this message reappears,
+
+
+contact your system administrator or technical support group.

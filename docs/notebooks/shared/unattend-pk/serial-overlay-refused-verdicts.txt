@@ -1,0 +1,10 @@
+bootcheck: origin300-setup: ok
+checkinstall: ok   C:/os/winnt40/hal.dll sha256 b15d46341328
+checkinstall: ok   D:/WINNT/system32/drivers/i8042prt.sys sha256 0a720cdf13d1
+checkinstall: FAIL D:/WINNT/system32/drivers/serial.sys sha256 3ec56741992f, the manifest has b5e0058ee517
+checkinstall: ok   service i8042prt Start = dword:00000001, wanted 1
+checkinstall: ok   service i8042prt Type = dword:00000001, wanted 1
+checkinstall: ok   CSDVersion = dword:00000100, wanted 0x100
+checkinstall: ok   software \Microsoft\Windows NT\CurrentVersion\Winlogon DefaultUserName = 'Administrator', wanted 'Administrator'
+checkinstall: ok   D:/$WIN_NT$.~LS is gone
+checkinstall: 7 of 8 assertions hold, 1 FAILED

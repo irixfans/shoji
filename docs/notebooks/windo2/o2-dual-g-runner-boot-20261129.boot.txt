@@ -1,0 +1,6 @@
+o2-prom-desktop from the dual-order image (PROM_DUAL=1) after moving the PROM build into tools/bootcheck/o2prom-image.sh. QEMU o2 branches 7c422cb2fc8 (build-fast), shoji main 6b8c517c plus this change.
+Command: PROM_DUAL=1 PROM_UNPACK=<promkit unpack of ip32prom.image 11230c35...> QEMU_O2=<o2 build> BUILD=<HAL and drivers of shoji main, 2026-11-28> INSTALLED=<Jazz-made install> NT_KITS=<software mirror> tools/bootcheck/boot o2-prom-desktop, 2026-11-29, host heavily loaded.
+Output:
+qemu-system-mips64: warning: nic sgi-mace-eth.0 has no peer
+bootcheck: o2-prom-desktop: ok
+tools/bootcheck/boot o2-prom-desktop  310.15s user 103.04s system 61% cpu 11:07.04 total

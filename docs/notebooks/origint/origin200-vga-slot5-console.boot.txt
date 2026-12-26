@@ -1,0 +1,33 @@
+# Origin 200 (origin200), QEMU VGA card in slot 5 (empty romfile), stock vga.sys. QEMU sgi-origami-bridge-le 19d0b7ba584 with CPU switch 4293215f4a7, 128 MiB; shoji originit-hal-m5 8dd9241 and a8bc355, devarc-ip27-m5 134d07e and de4267d; NT 4.0 build 1381 MIPS. Trimmed to HAL and console lines. Source: evidence/originit-m5-20261123/origin200-vga-slot5-console.txt.
+board Origin 200 (IP27), CPU R10000, RAM 128 MiB
+OrigiNT HAL (IP27): Hub 0x1c10106d, Bridge 0x4c00206d at widget 8, nasid 0, cpu A, Count 89968241 Hz
+Microsoft (R) Windows NT (TM) Version 4.0 (Build 1381: Service Pack 1).
+1 System Processor [65 MB Memory] 
+HAL: bus data get slot 0x0 off 0 len 4 -> 4
+HAL: assign slot 0x0: Ok(Assigned { ports: [(167772160, 256), (0, 0), (0, 0), (0, 0), (0, 0), (0, 0)], n_ports: 1, mems: [(201326592, 256), (0, 0), (0, 0), (0, HAL: bus data get slot 0x0 off 0 len 64 
+HAL: translate if 5 bus 0 addr 0xa000000 space 1 -> Some((ffffc000, 1))
+HAL: interrupt vector for level 1 vector 1
+HAL: enable vector 0x30
+HAL: bus data get slot 0x1 off 0 len 4 -> 4
+HAL: assign slot 0x1: Ok(Assigned { ports: [(167772416, 256), (0, 0), (0, 0), (0, 0), (0, 0), (0, 0)], n_ports: 1, mems: [(201326848, 256), (0, 0), (0, 0), (0, HAL: bus data get slot 0x1 off 0 len 64 
+HAL: translate if 5 bus 0 addr 0xa000100 space 1 -> Some((ffffc100, 1))
+HAL: interrupt vector for level 2 vector 2
+HAL: enable vector 0x31
+HAL: bus data get slot 0x2 off 0 len 4 -> 4
+HAL: bus data get slot 0x5 off 0 len 4 -> 4
+HAL: translate if 5 bus 0 addr 0x3b0 space 1 -> Some((ffffd3b0, 1))
+HAL: translate if 5 bus 0 addr 0x3bb space 1 -> Some((ffffd3bb, 1))
+HAL: translate if 5 bus 0 addr 0x3c0 space 1 -> Some((ffffd3c0, 1))
+HAL: translate if 5 bus 0 addr 0x3df space 1 -> Some((ffffd3df, 1))
+HAL: translate if 5 bus 0 addr 0xa0000 space 0 -> Some((89a0000, 0))
+HAL: translate if 5 bus 0 addr 0xbffff space 0 -> Some((89bffff, 0))
+HAL: translate if 5 bus 0 addr 0x1ce space 1 -> Some((ffffd1ce, 1))
+HAL: translate if 5 bus 0 addr 0x1cf space 1 -> Some((ffffd1cf, 1))
+HAL: translate if 5 bus 0 addr 0x3b0 space 1 -> Some((ffffd3b0, 1))
+HAL: translate if 5 bus 0 addr 0xa0000 space 0 -> Some((89a0000, 0))
+HAL: translate if 5 bus 0 addr 0x0 space 1 -> Some((ffffd000, 1))
+HAL: translate if 5 bus 0 addr 0xa0000 space 0 -> Some((89a0000, 0))
+HAL: interrupt vector for level 4 vector 25
+HAL: translate if 0 bus 0 addr 0xc2620178 space 1 -> Some((c2620178, 0))
+HAL: translate if 0 bus 0 addr 0xc262017e space 1 -> Some((c262017e, 0))
+HAL: interrupt vector for level 4 vector 25

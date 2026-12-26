@@ -1,0 +1,32 @@
+# Origin 200, QEMU sgi-origami fcb8415d77e, ntarc, Setup text mode copying files with no keyboard controller in the configuration tree.
+
+*** STOP: 0x0000003B (0x00000000,0x00000000,0x00000000,0x00000000)
+SYSTEM_SERVICE_EXCEPTION
+Machine State at Call to Bug Check PC : 8011A568 PSR : A000FFA1
+AT :       0  V0 : 2D61FB4  V1 :F591F000  A0 :      3B
+A1 :       0  A2 :       0  A3 :       0  T0 :80A0EB20
+T1 :       1  T2 :80166818  T3 :       1  T4 :       0
+T5 :      1D  T6 :       1  T7 :F591C000  T8 :F591F000
+T9 :       0  S0 :80166824  S1 :8018843C  S2 :       0
+S3 :F591E9DC  S4 :       0  S5 : 2D61FB4  S6 :F591E528
+S7 :  800000  S8 :F591E7E0  GP :80178A98  SP :F591E0C0
+RA :8011A568  LO :    CBFC  HI :       0  FSR:       0
+F0 :       0  F1 :       0  F2 :       2  F3 :       0
+F4 :       4  F5 :       0  F6 :       6  F7 :       0
+F8 :       8  F9 :       0  F10:       A  F11:       0
+F12:       C  F13:       0  F14:       E  F15:       0
+F16:      10  F17:       0  F18:      12  F19:       0
+F20:      14  F21:       0  F22:      16  F23:       0
+F24:      18  F25:       0  F26:      1A  F27:       0
+F28:      1C  F29:       0  F30:      1E  F31:       0
+Callee-Sp Return-Ra  Dll Base - Name
+ F591E0C0 8011A568 : 80081000 - ntoskrnl.exe
+ F591E0E0 8012FCEC : 80081000 - ntoskrnl.exe
+ F591E100 8011A474 : 80081000 - ntoskrnl.exe
+ F591E120 80161340 : 80081000 - ntoskrnl.exe
+ F591E480 8014FA34 : 80081000 - ntoskrnl.exe
+ F591E760 8012B9F4 : 80081000 - ntoskrnl.exe
+ F591E760 8012B9F8 : 80081000 - ntoskrnl.exe
+ F591E760 8012B9F8 : 80081000 - ntoskrnl.exe
+IRQL : 8, DPC Active : FALSE, SYSVER 0xf0000565
+Processor Id 9.38, Icache : 32768, Dcache : 32768

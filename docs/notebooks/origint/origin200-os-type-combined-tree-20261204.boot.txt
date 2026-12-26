@@ -1,0 +1,8 @@
+boot: kept origin200-setup disk <bench>/ip27/setup-disks/origin200-setup-df4f537044cd5a10
+run-qemu: the guest restarted; the processors are little-endian again
+bootcheck: nvram: os_type byte at 0x7c00 = 0 (irix)
+bootcheck: nvram: table revision 4
+bootcheck: nvram: checksum byte 0x4bc: stored 0xfa, the table's rule gives 0xfa
+bootcheck: nvram: ok
+bootcheck: origin200-os-type: ok
+exit 0

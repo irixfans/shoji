@@ -1,0 +1,226 @@
+# Origin PROMs from the decompile-to-Rust pipeline
+
+## 2026-12-26: both CPU PROM programs translated; the passing build still stops at the main routine
+
+IP27 only, the fourteenth set of units, checked 2026-12-26 07:12: 2722 of 3275 routines pass, in full, recorded or as a
+prefix (flash program 1106 of 1278, the program it unpacks to RAM 1616 of 1997). Big-endian, `recomp-link
+--trap-missing`, `origin200` with no `io-prom`, `-d int,guest_errors,unimp`.
+
+The crate now holds both programs and every routine compiles, but the image holds only the flash one: `recomp-link`
+links one segment, and copies SGI's gzip'd second program with the data round it. The facts give that program's ELF
+one 0x140-byte data region and call the rest code, so it cannot be linked from them as they are.
+
+| Build | Flash routines linked | Trap stubs | First stop | Console |
+|---|---|---|---|---|
+| passing only | 1119 | 127 | trap for the main routine, 58c3c (differs: a `db_printf` argument) | none |
+| everything that compiles | 1280 | 12 | TLB load from address 0 in 26310 (differs) | none |
+
+Passing only, the same place as the fourth set:
+
+```
+sgi_hub_led CPU 0: 0x2b (progress: entering main())
+do_raise_exception_err: 18 (break) 0
+mips_cpu_do_interrupt: PC ffffffffbfc00380 EPC c00000001fc3f1c8 cause 9
+sgi_hub_led CPU 0: 0xc9
+```
+
+Everything linked, which is unchecked code:
+
+```
+sgi_hub_led CPU 0: 0x4d (progress: I2C bus initialization complete)
+do_raise_exception_err: 26 (TLB load) 1
+mips_cpu_do_interrupt: PC ffffffffbfc00200 EPC c00000001fc2ae30 cause 2
+sgi_hub_led CPU 0: 0xc2
+```
+
+Everything linked is about 140 KiB over the flash. For this diagnosis only, a copy of the facts called 0x75e00 to
+0xc4000 of the segment code, so our code overwrote SGI's second program.
+
+Two faults of ours, fixed: five callers of SGI's reset routine bound to our `recomp_reset`, which takes the runtime's
+arguments, and did not compile; and units that write `setfault_<address>` or `setjmp_<address>`, because both programs
+have the name, trapped instead of reaching the hand-written routine.
+
+The translation's: ten routines of the facts that units call have no unit (among them `build_huffman_table`,
+`gzip_decode_stream` and `lex_next_token`), and two units call `halt_baddata`, the decompiler's marker for bytes it
+could not read.
+
+## 2026-12-24: variadic callers no longer drop 327 routines; still no console
+
+A fourth set of units, IP27 and IO6, big-endian, `recomp-link --trap-missing`, under QEMU with `-d int` (serial only, so
+no screenshots). The IP35's units arrived during the session and were not booted: the job queue was full.
+
+Newer units write `printf` and `db_printf` with the argument registers as named parameters, while callers declare them
+with `...`. The crate generator made rustc check one against the other, so 327 IP27 routines did not compile, the main
+routine among them. Such a caller now keeps its declaration and links by symbol (1 left out on IP27, 0 on the IO6).
+
+| Image | Units | First trap | Console from our code |
+|---|---|---|---|
+| IP27, `origin200` | passing | main routine, 58c3c (differs) | none |
+| IO6, `origin2000` deskside | passing | main routine, 82814 (differs) | none, after SGI's CPU PROM up to "Loading BASEIO prom" |
+
+Forcing each trapping unit in (unchecked code, so only an order of work): IP27 58c3c, 5435c, 3978c, 26310; IO6 82814,
+2abc4, 18df4, and the build for the next step failed to get the toolchain image. What follows was not run.
+
+- An IP27 run with the previous set's variadic 26310 (a formatting routine) instead loaded from address 0: that unit
+  reads its format from a register variable it sets to zero. This set's 26310 declares seven stack locals outside its
+  frame block; booting past it was not tried.
+- Linking every unit, passing or not, does not fit either image's flash (IP27 over by about 98 KiB, IO6 by 123 KiB).
+  No valid all-units boot was made.
+
+## 2026-12-23: all three reach the main routine; how far swapping in failing units gets
+
+All three PROMs from a newer set of units, big-endian, `recomp-link --trap-missing`, under QEMU with `-d int` (serial
+only, so no screenshots). Passing units and hand-written routines only. No passing unit failed to compile, in either
+byte order (IP27 1112 routines, IO6 1481, IP35 1163). Every uncached-alias jump the engine lists is in a routine we
+write by hand.
+
+| Image | Machine | First trap | Console |
+|---|---|---|---|
+| IP27 | `origin200` | main routine, 58c3c (differs) | nothing from our code |
+| IO6 | `origin2000` deskside, after SGI's CPU PROM | main routine, 82814 (differs) | SGI's CPU PROM up to "Loading BASEIO prom" |
+| IP35 | `origin300` | main routine, 698dc (differs) | the L1's lines only |
+
+Then each routine a boot stopped in was swapped in, though it fails its check, at most 15 per image (a scratch
+experiment). What runs after the first swap is unchecked code, so this is an order of work.
+
+| Image | Swapped in, in order | Then |
+|---|---|---|
+| IP27 | 58c3c, 5435c, 3978c, 26310 | TLB load from address 0 in 26310 |
+| IO6 | 82814, 2abc4, 18df4, 82450, 7f69c, 84c90, 7d860, 43fcc, 45d54, 8236c, 84728, 83420, 7a32c, 0a894, 7a09c | the limit; trap for 819ec |
+| IP35 | 698dc, 12e70, 24cc8, 63e78, 0d160, 0ded0, 63b24 | TLB store to address 0 in `memcpy` |
+
+The IP35's null store fits the last swap: the check reports 63b24 passing `memcpy` a null destination. No image printed
+anything of its own. SGI's CPU PROM reports the IO6's last trap as a General Exception.
+
+The new units also showed two faults of ours, now fixed. The O2's `memset` (8101d198) returns nothing, which rustc
+refuses under that name, so it is exported as `sgi_memset`; and the hand-written `icache_fill_block` took a signed
+address where the units pass `u32`.
+
+## 2026-12-23: the same three traps with a third translation; fault buffers by hand
+
+The three PROMs from a newer set of units, big-endian, `recomp-link --trap-missing`, under QEMU with `-d int` (serial
+only, so no screenshots). Units that pass the per-routine check, in full, recorded or as a prefix, and the
+hand-written ones. These units predate the fixes for indirect call arguments and the list of uncached-alias jumps.
+
+| Image | Machine | First trap | Verdict | Console from our code |
+|---|---|---|---|---|
+| IP27 | `origin200` | `rtc_init`, 0x5ac50, called by the reset routine | differs: device accesses | none |
+| IO6 | `origin2000` deskside, after SGI's CPU PROM | `sysinit`, 0x82814, called by the monitor entry | differs: call arguments | none |
+| IP35 | `origin300` | the timer setup, 0x6b600, called by the reset routine | differs: device accesses | none |
+
+Each stops before anything sets up a console; the lines on the serial port are SGI's CPU PROM (IO6) or the L1.
+
+To see further, the routine each boot stopped in was forced into the crate (a scratch experiment, not in the tree).
+Forced routines are unchecked code, so this is only an order of work. Scratch stand-ins replaced `prf` (no unit: its
+decompiled C calls a void value), the IP35's `delay_by_hub_counter` (its translation waits on the wrong address) and the
+IO6's `send_byte_when_ready` (it polls a UART address the forced routines get wrong), so none of these boots printed.
+
+- IP27, 24 forced or replaced: `rtc_init`, `main`, `primary_lock`, `i2c_master_xmit_recv`, `i2c_arb`, `get_elsc`,
+  `prf`, the ELSC queries, `setfault`, the error-register snapshots, `vector_read_node`, `wait_timer_ticks`; it then
+  loops reading a register in `vector_read_node`.
+- IO6, 5: `sysinit`, `send_byte_when_ready`, `rtc_sleep`, `do_hub_errsts_war`, `init_local_dir`; it then loops in
+  `synchronize_clocks` (passed as recorded).
+- IP35, 9: the timer setup, `prom_boot_main`, four L1 and formatting routines, `rtc_time`, `delay_by_hub_counter`;
+  then a TLB store fault in `memcpy` through a null pointer.
+
+`setfault` had no unit anywhere, so it, `setjmp`, `longjmp` and `restorefault` are now written by hand, and our
+exception handlers return from an armed buffer ([spec](../research/specs/spec-fw-recomp-exceptions-origin.md)). No
+boot has yet been seen to fault under a buffer.
+
+## 2026-12-23: the IP35 starts, and all three images report their faults
+
+A hand-written IP35 [reset entry](../research/specs/spec-fw-recomp-reset-ip35.md) and
+[exception handlers](../research/specs/spec-fw-recomp-exceptions-origin.md) for the three images, big-endian,
+`recomp-link --trap-missing`, QEMU with `-d int,guest_errors,unimp` (IP27 and IO6 units and verdicts of the run below;
+the IP35's with the floating-point accessors no longer passing). Serial only, so no screenshots.
+
+| Image | Machine | Reaches | Reported by our handler | Next blocker |
+|---|---|---|---|---|
+| IP27 | `origin200` | lamps 0x5d, 0x03, 0x35 | Cause 0x24, EPC in the timer setup's trap, lamps 0xc9 | the timer setup (0x5ac50), which differs |
+| IO6 | `origin2000` deskside, after SGI's CPU PROM | maps itself, lamps 0x55, 0xaa | Cause 0x24, EPC in the main routine's trap, lamps 0xc9 | the main routine (0x82814), which differs |
+| IP35 | `origin300` | the timer setup | Cause 0x24, EPC in the trap, twice (two processors) | the timer setup (0x6b600), which differs |
+
+Before this, the first trap of each looped in a vector with no handler, or went to SGI's CPU PROM's diagnostics monitor
+(IO6). Two failures on the way. The handler first printed on the Hub's junk-bus UART too: the deskside has none, the
+status read took a bus error and the IO6 faulted for ever. The first IP35 entry had no stack: its writes to the claimed
+lines went to a disabled memory bank until it set bit 1 of $f0, which QEMU keys its cache-as-RAM on.
+
+Forcing the reported routine into the crate and booting again (the scratch experiment described below, so unchecked
+code and only an order of work) gives, after the routines in the table:
+
+- IO6: 82814, 18df4, 84688, all differing, then no report within 120 s.
+- IP35: 6b600, 698dc, 12e70, 03a2c, 03a38, 6b73c, all differing; stopped there.
+- IP27, on newer units whose floating-point accessors work: 5ac50, then the main routine (58c3c), which differs and
+  whose unit does not compile (type errors), so the boot stops at its trap.
+
+## 2026-12-23: a new translation; the IO6 monitor gets through its entry
+
+All three 6.156/6.210 PROMs from a new set of translated units, big-endian, `recomp-link --trap-missing`, under QEMU
+with `-d int` (serial only, so no screenshots). A routine is linked when the per-routine check passes it, in full or as
+far as it got, or when it is written by hand.
+
+| Image | Translated units | Routines in the crate | Unresolved, stubbed with a trap | Vector slots without a routine |
+|---|---|---|---|---|
+| IP27 | 1274 | 1077 | 162 | 106 of 108 |
+| IO6 | 1734 | 1451 | 280 | |
+| IP35 | 1406 | 1149 | 215 | 108 of 108 |
+
+Addresses below are the last five hex digits of a routine's address. "Differs" and "unchecked" are the check's
+verdicts.
+
+IP27, on `origin200`: the chain starts where it did. The reset entry runs and calls the timer setup, 5ac50.
+
+IO6, on the `origin2000` deskside, started by SGI's CPU PROM: the entry is now
+[written by hand](../research/specs/spec-fw-recomp-entry-io6.md). The monitor maps itself, clears its RAM, runs at its
+own addresses and stops in the trap for its main routine, 82814, which differs. It prints nothing. Two failures on the
+way: QEMU refused the rebuilt card image whenever its compressed monitor left more than 7 bytes of padding, and the
+first entry took a TLB fault because the CPU PROM's stack is mapped under an ASID that the entry's first TLB write
+drops.
+
+IP35, on `origin300`: the reset vector goes to the trap for the reset routine, 00400, which never returns and has no
+hand-written entry.
+
+To see further, each routine a boot stopped in was forced into the crate and the image booted again (a scratch
+experiment, not in the tree). What runs after the first step is therefore unchecked code, and the order is only a list
+of what to fix.
+
+| IP27 | What stopped it | Cause |
+|---|---|---|
+| 5ac50 | trap | differs: the first of two writes to a timer register pair is gone |
+| 58c3c (main) | trap | unchecked, "unit defines no routine": the unit exports `main` |
+| in 58c3c | TLB store fault, `memset` of a null pointer | the floating-point register accessors, 03f74 to 04010, translate to empty bodies or a constant 0 and pass; SGI keeps data pointers in those registers. With stand-ins the boot goes on |
+| 05f40, 5435c, 3978c, 5820c | trap, one after another | each differs |
+| 26310 | trap | no unit |
+
+With those forced the LEDs go past the I2C bus setup; there is still no console output.
+
+| IO6 | What stopped it | Cause |
+|---|---|---|
+| 82814 (main) | trap | differs: call arguments |
+| 18df4 | trap | differs: the translation reads through a null pointer |
+| 84688 | trap | differs: device accesses |
+| in 18df4 | loops reading a register | the forced translation; nothing further tried |
+
+Not run: little-endian images and hardware.
+
+## 2026-12-23: first boots, neither reaches a console (earlier the same day)
+
+IP27 CPU PROM and IO6 monitor 6.156, big-endian, linked by `recomp-link --trap-missing` from the translated routines that
+pass the per-routine check, under QEMU with `-d int` (serial only, so no screenshots).
+
+CPU PROM, on `origin200` as `-bios`. SGI's prints its banner and runs on; ours prints nothing:
+
+1. The translated reset routine was wrong (a mistranslated CP0 write), so the reset entry is now
+   [written by hand](../research/specs/spec-fw-recomp-reset-ip27.md). It resets the node once, then reports 0x5d, 0x03
+   and 0x35.
+2. It breaks in the trap for `start_node_timer` (0x5ac50), whose translation does not build. The trap then loops through
+   the exception vector, whose handler is missing too.
+3. With an empty stand-in for that routine (a scratch experiment, not in the tree) it reports 0x36 and 0x2b, runs through
+   the TLB mapping and breaks in the trap for the main routine (0x58c3c), which has no translation.
+
+IO6 monitor, put on the card image with `baseio.py card-embed` and started by SGI's CPU PROM on an `origin2000`
+deskside. The first attempts failed because QEMU refused the rebuilt card image: the header still held the old file
+length. SGI's monitor reaches the System Maintenance Menu this way; ours breaks in the trap for its entry routine
+(0x140). The entry's translation is unchecked, because the original never returns.
+
+Not yet run on either: a little-endian image, IP35 (which has no reset entry) and any hardware.

@@ -1,0 +1,45 @@
+IP27 CPU PROM 6.156 hybrid (265 functions rebuilt, the eight memory pattern tests and drivers included) against stock.
+shoji ip27prom-s23 on main 0e82204; QEMU sgi-origami e5dd758b28e build-fast; run tool: with its unmerged pc-trace `dev` mode
+onto main ee896ade4d4 (merge 39b09856868) in a private worktree. Stock captures taken fresh for this run, not reused.
+
+slice 2 (STOCK_TRACE sha256 bf6b922f..., 4,830,142 records, COPY_CHECK=1, RAM stores compared)
+requests: identical, 499303; 13883 reads returned a different value (diagnostic)
+ram stores: identical, 4965 records (575716 stock and 575716 ours stores before the ram lines); stack rules applied to:
+  ramown 1029509 stock and 33135 ours stores
+  ramloc 5548 stock and 5548 ours stores
+  ramstk 918 stock and 853796 ours stores
+console: identical, 200 bytes
+ours  copy: 0xdde00 bytes equal the image (4 of them as the PROM programmed them into flash first); 568256 stores replayed
+stock copy: 0xdde00 bytes equal the image (4 of them as the PROM programmed them into flash first); 568256 stores replayed
+
+slice 3 (STOCK_TRACE sha256 b02ef546..., 9,500,473 records, RAM=0)
+requests: identical, 5829912; 18247 reads returned a different value (diagnostic)
+console: identical, 251 bytes
+
+The same two comparisons with the sixteen pk_r helpers added (281 functions of slice 3 rebuilt)
+slice 2: requests: identical, 499303; ram stores: identical, 4965 records; console: identical, 200 bytes; both RAM copies equal the image
+slice 3: requests: identical, 5829912; console: identical, 251 bytes
+
+With the eleven heap-table and register-read routines of pk_r's second slice added (292 functions of slice 3 rebuilt)
+slice 2: requests: identical, 499303; ram stores: identical, 4965 records; console: identical, 200 bytes; both RAM copies equal the image
+slice 3: requests: identical, 5829912; console: identical, 251 bytes
+
+With the flash layer and promlog routines of pk_s added (304 functions of slice 3 rebuilt; 12 executed, 13 rebuilt with 0x125e8)
+shoji prom-slice3 on main ceb129f; QEMU sgi-origami e5dd758b28e build-fast; run tool: with its unmerged pc-trace `dev` mode (merge da7111b0c72) in a private worktree. Stock captures taken fresh: slice 2 sha256 bf6b922f..., slice 3 sha256 b02ef546... (both as before).
+slice 2: requests: identical, 499303; ram stores: identical, 4965 records; console: identical, 200 bytes; both RAM copies equal the image
+slice 3: requests: identical, 5829912; console: identical, 251 bytes
+
+With the identity chip, letter-pattern and board-entry routines of pk_t and the secondary cache test of pk_u added (313 functions of slice 3 rebuilt)
+slice 2: requests: identical, 499303; ram stores: identical, 4965 records; console: identical, 200 bytes; both RAM copies equal the image
+slice 3: requests: identical, 5829912; console: identical, 251 bytes
+
+With the board record list, memory range and variable wrapper routines of pk_v added, and functions.txt's 0x513b0/0x5154c split corrected (321 functions of slice 3 rebuilt)
+slice 2: requests: identical, 499303; ram stores: identical, 4965 records; console: identical, 200 bytes; both RAM copies equal the image
+slice 3: requests: identical, 5829912; console: identical, 251 bytes
+(the first slice 3 run, with the old split, diverged at request 1,703,508: stock wrote 0x41 to 0x9200000001220080 at pc 0xc00000001fc5ab8c, the rebuild 0x3f)
+
+With the KLCONFIG component builders, the PCI device probe, the IOC3 serial DMA diagnostic and the discovery wrappers of pk_w, and the link wait, discovery records and link diagnostics of pk_x added (334 functions of slice 3 rebuilt, 2 left)
+shoji prom-slice3 on main a8fd094 plus this change; QEMU sgi-origami e5dd758b28e build-fast; run tool: with its unmerged pc-trace `dev` mode (merge ef5522db110) in a private worktree. Stock captures taken fresh: slice 2 bf6b922f..., slice 3 b02ef546..., slice 4 cea18d07... (all as before).
+The network interface status (0x20001600000) counts among the timed registers of tools/compare/promtrace.py now, which folds three requests of slice 3 and two of slice 2 into the waits on both sides.
+slice 2: requests: identical, 499301; ram stores: identical, 4965 records; console: identical, 200 bytes; both RAM copies equal the image
+slice 3: requests: identical, 5829909; console: identical, 251 bytes

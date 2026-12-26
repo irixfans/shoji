@@ -1,0 +1,10 @@
+# Origin 200 (origin200), HAL tick log, first and last three ticks. QEMU sgi-origami-bridge-le 1b9acc48e7a with CPU switch 4293215f4a7, 128 MiB; devarc ip27 feature bridge-le (shoji devarc-ip27-pci); shoji originit-hal-m3; NT 4.0 build 1381 MIPS. Source: evidence/originit-m3-20261123/ticks-and-count-rate.txt.
+# tick lines, l6 run (QEMU bridge-le + spike CPU switch, HAL tick-log): first 3, last 3
+tick 1 rt 3924307
+tick 2 rt 3936462
+tick 3 rt 3949015
+tick 8634 rt 111924989
+tick 8635 rt 111937697
+tick 8636 rt 111950610
+ticks 8635 over 86.421 RT seconds: 99.92 ticks/s
+# calibration runs at host load average 108 (banner Count): 90000990 90043598 89975193 89979195 Hz

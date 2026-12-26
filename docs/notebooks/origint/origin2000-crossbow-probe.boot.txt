@@ -1,0 +1,22 @@
+# What the Crossbow and the Hub's I/O block read as on QEMU's one-node Origin 2000 under devarc (a probe run before the Hub widget was derived)
+# QEMU origin2000,topology=origin2000-deskside,nodes=1; 32-bit reads at offset 4 of each slot, byte-reversed (as the HAL reads Hub registers)
+# Px  Crossbow identity (widget 0 +0x00), then widget 0 +0x10
+# Pl  Crossbow link n status (widget 0 +0x110 + 0x40 n): bit 31 alive, 0x20 maximum retry
+# Pw  widget 8 identity (the BaseIO Bridge); widget 9 is not read: a read of it at offset 4 is a bus error
+# Ph  the Hub's own I/O block (Hub +0x400000 + offset), 64-bit reads, low half: identity, then +0x20 the widget control register
+Px 20000001 00000000
+Pl 00000000 80000000
+Pl 00000001 80000000
+Pl 00000002 00000020
+Pl 00000003 00000020
+Pl 00000004 00000020
+Pl 00000005 00000020
+Pl 00000006 00000020
+Pl 00000007 00000020
+Pw 00000008 4c00206d
+Ph 00000000 1c10106d
+Ph 00000008 00000000
+Ph 00000010 00000000
+Ph 00000018 00000000
+Ph 00000020 00004001
+Ph 00000028 00000000

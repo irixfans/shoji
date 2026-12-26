@@ -1,0 +1,14 @@
+run tool: QEMU exited before QMP became ready; QEMU said (from qemu.stderr): pc-trace: invalid dev line 5 | pc-trace: no watch points in /run-state/pc-trace.spec | qemu-system-mips64: Could not load plugin /run-state/pc-trace.so: qemu_plugin_install returned error code -1
+
+  File "WORKTREE/tools/compare/promtrace.py", line 868, in drop_skipped
+    yield from records
+  File "WORKTREE/tools/compare/promtrace.py", line 822, in mask_cp0
+    for rec in records:
+               ^^^^^^^
+  File "WORKTREE/tools/compare/promtrace.py", line 830, in mask_values
+    for rec in records:
+               ^^^^^^^
+  File "WORKTREE/tools/compare/promtrace.py", line 226, in raw
+    with open(path, encoding="utf-8") as f:
+         ~~~~^^^^^^^^^^^^^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory: 'SCRATCH/run/cap-ours-le/trace.jsonl'

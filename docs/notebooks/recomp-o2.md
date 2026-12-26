@@ -1,0 +1,53 @@
+# O2 PROM from the decompile-to-Rust pipeline
+
+## 2026-12-26: all units boot to the IRIX login again
+
+A newer set of units (1286 of 1425 pass their check), same setup, no engine output edited.
+
+Every unit linked (none left out, one `halt_baddata` trap): the menu comes up and option 1 reaches the IRIX
+login on QEMU without `-icount`. The menu's item numbers are missing: it reads `) Start System`, as it did with the
+last set that booted. `sprintn`, which formats numbers, fails its check (it writes 0 where SGI's writes a
+character); that it causes this is not tested. The serial line is the console, and the screen shot is black.
+
+Passing units and the hand-written routines only (1293 in the crate): nothing on the serial port, first trap
+`sprintn`. Swapping in the failing units one per trap, 15 in all: `sprintn`, `sputs`, `ds2502_read_mem`, 0x81002d28,
+0x81000498, 0x8100dde4, 0x8100db6c, 0x8100d430 (unchecked), `setPhySpecifics`, `setNetSpecifics`, `read64_halves`,
+`init_cfp_struct`, 0x81024c90, `ph_set_state`, 0x81046f90 (unchecked). All 16 boots print nothing; the next trap is
+0x81047e80, from `_init_saio`. The PCI config routines that stopped the previous set now pass and were not trapped on.
+
+## 2026-12-25: the passing units print nothing; all units stop in the PCI probe
+
+A newer set of units, big-endian, `recomp-link --trap-missing`, on QEMU's O2. No engine output was edited.
+
+Passing units and the hand-written routines only (1285 in the crate): nothing on the serial port, first trap
+`sprintn` (0x8104512c). Each trapping unit was then swapped in although it fails its check, 15 in all, so what
+runs after the first is unchecked code and the list is only an order of work: `sprintn`, `sputs`,
+`ds2502_read_mem`, 0x81002d28, 0x81000498, 0x8100dde4, 0x8100db6c, 0x8100d430 (unchecked), `bcopy`, `AddChild`,
+`setPhySpecifics`, `setNetSpecifics`, `read64_halves`, `pci_get_cfg`, `pci_put_cfg`. The first 14 boots print
+nothing. With `pci_put_cfg` in, the console repeats `pci_put_cfg: writing to reserved reg 0x` and the PROM takes a
+data bus error in `init_adapter`.
+
+Every unit linked (none left out; the one trap is a `halt_baddata`): no menu. Without `-icount` it prints the same
+line over and over and panics with a bus error, numbers missing from its report. Under gdb the fault is a read of
+0xba001084 in `init_adapter`, from `adp78attach`, `pci_put_cfg`, `pci_startup`. The screen stays black.
+
+The previous set of units, linked whole, reaches the IRIX login through menu option 1 on the same machine and
+QEMU, without `-icount`. Four units passed their check then and fail it now: 0x81011c74 (`pci_get_cfg`),
+0x81011d88 (`pci_put_cfg`, whose new translation calls `cmn_err` where SGI's does not), 0x8101f160 and
+0x81047090. The new units linked whole, with those four taken from the previous set, reach the IRIX login again
+(the guest logs `a3_init_codec: audio failed power-up to standby` on the way, which the previous set's boot did not).
+Which of the four is enough to fix it was not tried; `pci_put_cfg` is the one on the faulting path.
+
+# IO6 PROM
+
+## 2026-12-25: our monitor prints its banner
+
+Same day's units, on the `origin2000` deskside behind SGI's CPU PROM. Passing units only: nothing of ours; first
+trap the main routine (0x82814). Failing units swapped in as above: the main routine, `vprf`, 0x18df4,
+`check_modules`, `kdmtolocal`, 0x43fcc, 0x45d54, `io6prom_elsc_init`, `bcopy`, `cpu_is_nvvalid`, 0x0a894,
+`nvram_io_count`, `initlock`, 0x71338, `create_graph_path`; the next trap is `init_module_locator`. After the third,
+the console reads `BASEIO PROM Monitor  ()` and `CPUs on  nodes found.`, numbers missing; this is the first output
+of ours from an Origin PROM. After the ninth it adds `NVRAM checksum is incorrect: reinitializing.` and SGI's CPU PROM reports
+each later trap as a General Exception.
+
+Every unit linked does not fit the flash (`.data1` over by 186,096 bytes), so no whole image was booted.

@@ -1,0 +1,3 @@
+bootcheck problem (paths dropped; no 'bootcheck: origin350-prom-desktop: ok' or FAILED line was printed because the verifier then crashed):
+bootcheck: screen 186+78+428+88+5fb7f40ebd670e51395f3a0df28bb21155ef098cba9cf0f13365a315bef88bf3 never showed, script ends
+Traceback in tools/bootcheck/bootcheck verify() -> crop_hash(shots['winmsd-version']): FileNotFoundError: winmsd-version.ppm

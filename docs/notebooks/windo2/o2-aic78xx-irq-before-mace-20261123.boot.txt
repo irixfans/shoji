@@ -1,0 +1,31 @@
+# before the HAL fix (run 2): doorbell, then the interrupt at MACE (stderr log of the local QEMU logging change; times are virtual ns)
+A 50095318885 W 10 00
+A 50095352549 W 11 a4
+A 50095618922 W 01 80
+A 54098007379 DOORBELL hcntrl 06 sxfrctl0 80 sxfrctl1 27 simode0 00 simode1 a4 scsiseq 00 sstat0 00 sstat1 00 intstat 00
+A 54098018763 W 41 01
+A 54098036223 W 87 02
+A 54098679667 W 87 06
+A 54098703832 W 87 02
+X 54354671701 MACE-PCI control 0x00000000 wire 0x0 bus 0x1 errflags 0x80080000 levels 0x0000
+A 59099196754 W 87 06
+A 59099262474 W 92 0f
+
+# the chip's trace lines for the first target (aic7880_dma, aic7880_bus_free, aic7880_irq; no timestamps in the trace backend)
+12051:aic7880_dma devfn 0x8 addr 0x02411b00 len 1 to_memory 0 result 0
+12054:aic7880_dma devfn 0x8 addr 0x02411e04 len 4 to_memory 0 result 0
+12057:aic7880_dma devfn 0x8 addr 0x0241000c len 32 to_memory 0 result 0
+12060:aic7880_dma devfn 0x8 addr 0x02411d00 len 1 to_memory 0 result 0
+12064:aic7880_dma devfn 0x8 addr 0x02411d00 len 1 to_memory 1 result 0
+12073:aic7880_bus_free devfn 0x8 qualified 0 event_ns 54354629586 now_ns 54354631053 sstat1 0x80 simode1 0xa4
+12075:aic7880_bus_free devfn 0x8 qualified 1 event_ns 54354701104 now_ns 54354699707 sstat1 0x88 simode1 0xa4
+aic7880_irq devfn 0x8 level 0 intstat 0x00 hcntrl 0x02 command 0x0007
+aic7880_bus_free devfn 0x8 qualified 0 event_ns 54354629586 now_ns 54354631053 sstat1 0x80 simode1 0xa4
+aic7880_irq devfn 0x8 level 1 intstat 0x04 hcntrl 0x06 command 0x0007
+aic7880_bus_free devfn 0x8 qualified 1 event_ns 54354701104 now_ns 54354699707 sstat1 0x88 simode1 0xa4
+aic7880_irq devfn 0x8 level 1 intstat 0x04 hcntrl 0x06 command 0x0007
+
+# MACE/CRIME state: control stays 0 for the whole 100 s run (distinct values)
+   7220 MACE-PCI control 0x00000000
+      1 CRIME hw 0x00000000 sw 0x00000000 enable 0x00000000 pending 0x00000000
+      1 CRIME hw 0x00000000 sw 0x00000000 enable 0x00000100 pending 0x00000000

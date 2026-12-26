@@ -1,0 +1,25 @@
+{
+ "schema": "shoji-scenario/1",
+ "command": [
+  "(see notebook)"
+ ],
+ "spec": [
+  "bus trace",
+  "limit 400000",
+  "ram",
+  "blocks"
+ ],
+ "iris_rev": "d72c461e14c6551d97b86b538647f20f8c17962c",
+ "iris_features": [
+  "indy_ip24     SGI Indy (IP24)"
+ ],
+ "firmware_sha256": "dc7d527597c0f6d4a6d33c29c3c535ffb3821d0423807c4c582d558bce02d91a",
+ "stop_text": "Running power-on diagnostics...",
+ "records": 130028,
+ "instructions": 202224440,
+ "state_sha256": {
+  "nvram.bin": "6f28d7dd72ae5ff50a622d0636a33933409bc3c59d838a6e69a3068f57f2422a",
+  "nveeprom.bin": "3d6876a0146de8576eb2395a858de1213d1b92c65b779df3a331cfd5a4584546"
+ },
+ "trace_sha256": "08ea8c308c06a16742fba217c0f31ade1475f79f861a37a130c0dc41b8fd79f0"
+}

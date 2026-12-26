@@ -1,0 +1,34 @@
+# origin2000 two nodes, -m 128M (64 MiB a node), 2 processors, STAGE=ntarc, final HAL: the stage offers node 1's 64 MiB at 4 GiB, NT reports 128 MB (System Properties: 131,072 KB RAM), bootcheck origin2000-mp2-desktop ok.
+# QEMU sgi-origami fcb8415d77e (build-fast); shoji main a6f6e62 plus the map-register and node-1-memory commits.
+
+ntarc: NT ARC stage
+board Origin 2000 (IP27), CPU R10000, RAM 64 MiB
+Hub on the other node numbered 1
+node 1 RAM 64 MiB at 0x100000000
+PCI slot 0: 1077:1020 class 010000
+PCI slot 1: 1077:1020 class 010000
+PCI slot 2: 10a9:0003 class ff0000
+PCI slot 5: 1234:1111 class 030000
+PCI slot 6: 10a9:0003 class ff0000
+PCI slot 7: 10a9:0005 class 040100
+scsi(0) target 1: QEMU    QEMU HARDDISK   2.5+ 202 MiB, 512-byte blocks
+boot variables derived from the NT layout on disk
+SPB at 0x1000, vector 35 entries at 0x1800, restart block 0xa0002000
+memory descriptors:
+  type 0 ExceptionBlock       base 0x00000000 size 0x1000 (4 KiB)
+  type 1 SystemParameterBlock base 0x00001000 size 0x1000 (4 KiB)
+  type 6 FirmwarePermanent    base 0x00002000 size 0x2000 (8 KiB)
+  type 5 FirmwareTemporary    base 0x00004000 size 0x5c000 (368 KiB)
+  type 2 FreeMemory           base 0x00060000 size 0x3fa0000 (65152 KiB)
+  type 2 FreeMemory           base 0x100000000 size 0x4000000 (65536 KiB)
+configuration tree:
+...
+[2;1H..[K.[J.........OrigiNT HAL (IP27): Hub 0x1c10106d, Bridge 0x4c00206d at widget 8, nasid 0, cpu A, Count 90014892 Hz
+Microsoft (R) Windows NT (TM) Version 4.0 (Build 1381: Service Pack 1).
+2 System Processors [128 MB Memory] MultiProcessor Kernel
+ioc3kbd: IOC3 at bus address 10000000
+ioc3kbd: keyboard reset replies 00aafa02
+ioc3kbd: keyboard enable replies 0000fa01
+ioc3kbd: mouse reset replies 00aafa03
+ioc3kbd: mouse enable replies 0000fa01
+ioc3kbd: ready

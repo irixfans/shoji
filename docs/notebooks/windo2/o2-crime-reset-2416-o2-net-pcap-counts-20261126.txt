@@ -1,0 +1,3 @@
+bootcheck: pcap: guest to host: 20 echo requests, 20 answered
+bootcheck: pcap: host to guest: 20 echo requests, 20 answered
+bootcheck: pcap: ok

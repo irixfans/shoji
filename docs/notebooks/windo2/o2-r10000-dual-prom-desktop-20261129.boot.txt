@@ -1,0 +1,36 @@
+# PROM_DUAL=1 tools/bootcheck/boot o2-r10000-prom-desktop, run through tools/bootslot/bootslot, 2026-11-29
+# shoji origin/main 8db02707; QEMU o2-2416 build-fast 7c422cb2fc8 (lacks 95cc855e628); PROM 4.18 unpack sha256 11230c35
+# install shoji-o2-net-install-20261124 as raw; machine o2, processor=r10000-195mhz-1mb, -cpu R10000,big-endian=off; one run, host load 130 to 730
+# result: bootcheck: o2-r10000-prom-desktop: ok (313 s cpu, 49 min wall, a share of it waiting for a boot slot on a loaded host)
+## serial.log
+...........
+
+
+                         Running power-on diagnostics...
+
+
+
+                           Starting up the system...
+
+               To perform system maintenance instead, press <Esc>
+dks0d1s10: volume header not valid
+
+arcfw: NT ARC layer in the PROM, CPU MIPS-R10000
+scsi(0) target 1: QEMU QEMU HARDDISK 202 MiB, 512-byte blocks
+arcfw: executing scsi(0)disk(1)rdisk(0)partition(1)\os\winnt40\osloader.exe
+OS Loader V4.00
+[3;1H
+Press spacebar NOW to invoke Hardware Profile/Last Known Good menu
+[2;1H..[K.[J..........Windo2 HAL (IP32): CRIME id 0xa1, MACE rev 0x1, Count 97450951 Hz (1374361 Count in 940207 CRIME ticks)
+windo2 HAL: CRIME byte order: reversed
+Microsoft (R) Windows NT (TM) Version 4.0 (Build 1381: Service Pack 1).
+1 System Processor [119 MB Memory] 
+macekbd: keyboard reset replies 00aafa02
+macekbd: keyboard enable replies 0000fa01
+macekbd: mouse reset replies 00aafa03
+macekbd: mouse enable replies 0000fa01
+macekbd: ready
+......## boot output
+qemu-system-mips64: warning: nic sgi-mace-eth.0 has no peer
+bootcheck: o2-r10000-prom-desktop: ok
+tools/bootslot/bootslot tools/bootcheck/boot o2-r10000-prom-desktop  313.22s user 61.72s system 12% cpu 49:22.10 total

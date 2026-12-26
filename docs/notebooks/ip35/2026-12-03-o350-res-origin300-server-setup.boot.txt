@@ -1,0 +1,7 @@
+qemu-system-mips64: warning: nic sgi-ioc3-eth.0 has no peer
+qemu-system-mips64: warning: nic sgi-ioc3-eth.1 has no peer
+run-qemu: the guest restarted; the processors are little-endian again
+run-qemu: the guest restarted; the processors are little-endian again
+bootcheck: origin300-server-setup: marker not found after offset 14459: 2 System Processors \[[^]]*\] MultiProcessor Kernel
+bootcheck: origin300-server-setup: FAILED
+exit 1

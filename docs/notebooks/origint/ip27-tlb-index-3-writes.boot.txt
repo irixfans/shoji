@@ -1,0 +1,5 @@
+# IP27 tlbwi trace: the HAL's two writes, then the kernel's 64 KiB large-page write at pc 0x80104090. Machine not recorded in the README. QEMU sgi-origami-bridge-le 19d0b7ba584 with CPU switch 4293215f4a7, 128 MiB; shoji originit-hal-m5 8dd9241 and a8bc355, devarc-ip27-m5 134d07e and de4267d; NT 4.0 build 1381 MIPS. Source: evidence/originit-m5-20261123/tlb-index-3-writes.txt.
+mips_tlb_write cpu 0 idx 3 entryhi 0xc0000fff80000000 lo0 0x0 lo1 0x0 pagemask 0x0 pc 0xffffffff800ff2e4
+mips_tlb_write cpu 0 idx 3 entryhi 0xc0000fffffffc000 lo0 0x400000000021c017 lo1 0x1 pagemask 0x0 pc 0xffffffff8019b478
+mips_tlb_write cpu 0 idx 3 entryhi 0xc0000fffffffc000 lo0 0x400000000021c017 lo1 0x4000000000220017 pagemask 0x0 pc 0xffffffff8019b478
+mips_tlb_write cpu 0 idx 3 entryhi 0xc0000fffe9800000 lo0 0x40226817 lo1 0x40226c17 pagemask 0x1e000 pc 0xffffffff80104090

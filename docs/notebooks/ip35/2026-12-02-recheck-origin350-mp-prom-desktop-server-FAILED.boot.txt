@@ -1,0 +1,15 @@
+bootcheck: screen 0+452+58+28+1c52c4c0c3e44327f5daafacf1457892ed2164d3d9040bec8109c771360df930 never showed, script ends; the screen is in <work>/boot/origin350-mp-prom-desktop-server/serial.log.failed.ppm
+bootcheck: origin350-mp-prom-desktop-server: screen logon-dialog crop [128, 90, 385, 100]: hash 06688bc4c68d03ea14617ba54e4b663f9598bdddf6dc922e2ece2917710a85cc, check file has 3c5d8361c289191c686795e315b61c2d53501e453d8e06947f1aaeb6be94da9c
+bootcheck: origin350-mp-prom-desktop-server: screen desktop crop [0, 452, 58, 28]: hash bc968f7ffbfa73f213c45bbe9b9f52924ef0007c7b8cde30805578f0880622cf, check file has 1c52c4c0c3e44327f5daafacf1457892ed2164d3d9040bec8109c771360df930
+bootcheck: origin350-mp-prom-desktop-server: screen sysdm: [Errno 2] No such file or directory: '<work>/boot/origin350-mp-prom-desktop-server/sysdm.ppm'
+bootcheck: origin350-mp-prom-desktop-server: screen sysdm: [Errno 2] No such file or directory: '<work>/boot/origin350-mp-prom-desktop-server/sysdm.ppm'
+bootcheck: origin350-mp-prom-desktop-server: screen sysdm: [Errno 2] No such file or directory: '<work>/boot/origin350-mp-prom-desktop-server/sysdm.ppm'
+bootcheck: origin350-mp-prom-desktop-server: screen winmsd-version: [Errno 2] No such file or directory: '<work>/boot/origin350-mp-prom-desktop-server/winmsd-version.ppm'
+bootcheck: origin350-mp-prom-desktop-server: screen winmsd-version: [Errno 2] No such file or directory: '<work>/boot/origin350-mp-prom-desktop-server/winmsd-version.ppm'
+bootcheck: origin350-mp-prom-desktop-server: screen winmsd-system: [Errno 2] No such file or directory: '<work>/boot/origin350-mp-prom-desktop-server/winmsd-system.ppm'
+bootcheck: origin350-mp-prom-desktop-server: screen winmsd-system: [Errno 2] No such file or directory: '<work>/boot/origin350-mp-prom-desktop-server/winmsd-system.ppm'
+bootcheck: origin350-mp-prom-desktop-server: screen winmsd-system: [Errno 2] No such file or directory: '<work>/boot/origin350-mp-prom-desktop-server/winmsd-system.ppm'
+bootcheck: origin350-mp-prom-desktop-server: screen winmsd-system: [Errno 2] No such file or directory: '<work>/boot/origin350-mp-prom-desktop-server/winmsd-system.ppm'
+bootcheck: origin350-mp-prom-desktop-server: screen winmsd-system: [Errno 2] No such file or directory: '<work>/boot/origin350-mp-prom-desktop-server/winmsd-system.ppm'
+bootcheck: origin350-mp-prom-desktop-server: FAILED
+exit 1

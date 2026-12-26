@@ -1,0 +1,6 @@
+# O2 (QEMU sgi-origami-o2-le-spike ce31f398f2a, R5000 ec=3 ep=5, 128 MiB), NT 4.0 build 1381, windo2 HAL built wide-native, shoji windo2-hal-m3 at 4068ce5 (integration ea73eca). Devarc names the bus node PCI; final run at head 59d9e1e after 4068ce5 was split into 7 commits. Source: evidence/windo2-hal-m3-20261123/o2-aic78xx-with-pci-node.txt.
+windo2 HAL: CRIME id 0xb1, MACE rev 0x1, Count 97576191 Hz (1376641 Count in 940558 CRIME ticks)
+assign_slot dev=1 func=0
+common_buffer
+enable vector=0x28
+*** STOP: 0x0000007B (0xF540AA30,0xC0000034,0x00000000,0x00000000)

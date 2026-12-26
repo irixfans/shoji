@@ -1,0 +1,70 @@
+ostype-prom: nvram 0x7c00 = 1
+ostype-prom: console shows the switch line: no
+ostype-prom: console reached the menu: yes
+ostype-prom: flash mode word 1211a785 -> 1211a785 (bit 15 set)
+ostype-prom: CPU Config0 6c11a785 -> 6c11a785 (bit 15 set: big-endian)
+ostype-prom: CPU starts seen: 17
+
+--- console
+
+
+IP27 PROM SGI Version 6.156  built 11:27:56 AM Nov 18, 2003
+using BaseIO nic
+Testing/Initializing memory ...............		DONE
+Copying PROM code to memory ...............		DONE
+Discovering local IO ......................		New module found on nasid 0. Using as console...
+DONE
+update_klcfg_cpuinfo: Couldn't find my structure.
+Discovering NUMAlink connectivity .........		
+Local hub NUMAlink is down.
+*** Local network link down
+DONE
+Found 1 objects (1 hubs, 0 routers) in 788 usec
+Waiting for peers to complete discovery....		DONE
+No other nodes present; becoming global master
+Global master is /hw/module/0/slot/MotherBoard
+^H^H^H^HTesting/Initializing all memory ...........		DONE
+^HChecking partitioning information .........		DONE
+No other nodes present; becoming partition master
+^HLoading BASEIO prom .......................		DONE
+
+BASEIO PROM Monitor SGI Version 6.156  built 11:05:48 AM Nov 18, 2003 (BE64)
+1 CPUs on 1 nodes found.
+Installing PROM Device drivers ............             
+Base I/O Ethernet set to /dev/ethernet/ef0
+
+Walking SCSI Adapter 0 (/hw/module/1/slot/MotherBoard), (pci id 0)
+1- 2+ 3- 4- 5- 6- 7- 8- 9- 10- 11- 12- 13- 14- 15- = 1 device(s)
+
+
+Walking SCSI Adapter 1 (/hw/module/1/slot/MotherBoard), (pci id 1)
+1- 2- 3- 4- 5- 6- 7- 8- 9- 10- 11- 12- 13- 14- 15- = 0 device(s)
+
+Initializing PROM Device drivers ..........             DONE
+Checking hardware inventory ...............              DONE
+
+**** System Configuration and Diagnostics Summary ****
+CONFIG:
+         No. of NODEs enabled    = 1
+         No. of NODEs disabled   = 0
+         No. of CPUs enabled     = 1
+         No. of CPUs disabled    = 0
+         Mem enabled             = 128 MB
+         Mem disabled            = 0 MB
+         No. of RTRs enabled     = 0
+         No. of RTRs disabled    = 0
+
+DIAG RESULTS:
+         ALL DIAGS PASSED.
+**** End System Configuration and Diagnostics Summary ****
+
+
+System Maintenance Menu
+
+1) Start System
+2) Install System Software
+3) Run Diagnostics
+4) Recover System
+5) Enter Command Monitor
+
+Option? 

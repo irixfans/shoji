@@ -1,0 +1,7 @@
+second stock capture (same QEMU, plugin and firmware) against the same free-linked run:
+requests: identical, 379976; 346 reads returned a different value (diagnostic)
+ram stores: identical, 4965 records (575716 stock and 575716 ours stores before the ram lines); stack rules applied to:
+  ramown 1029509 stock and 33135 ours stores
+  ramloc 5548 stock and 5548 ours stores
+  ramstk 918 stock and 853796 ours stores
+console: identical, 200 bytes

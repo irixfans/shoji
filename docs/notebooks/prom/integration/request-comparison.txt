@@ -1,0 +1,14 @@
+== console=d, R10000 offering, to the first "Option? "
+requests: identical, 528793; 1196 reads returned a different value (diagnostic)
+ram stores: identical, 1324 records (1506898 stock and 1198371 ours stores before the divergence list removed those it names)
+console: identical, 477 bytes
+
+== console=g, R10000 offering, to the idle graphical menu
+requests: identical, 609387; 1200 reads returned a different value (diagnostic)
+console: identical, 258 bytes
+screendump identical
+
+== console=d, R5000 offering (ec=3 ep=5), to the first "Option? "
+requests: identical, 221704; 1196 reads returned a different value (diagnostic)
+ram stores: identical, 1324 records (1506919 stock and 1198360 ours stores before the divergence list removed those it names)
+console: identical, 477 bytes

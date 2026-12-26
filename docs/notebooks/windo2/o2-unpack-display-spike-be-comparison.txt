@@ -1,0 +1,4 @@
+# console=d, big-endian half to 'Option? ', QEMU o2 (o2-2416 build-fast), scenario.py --ram --tb; SGI stock image against the dual image with the display spike
+requests: identical, 1152307; 852 reads returned a different value (diagnostic)
+ram stores: identical, 1324 records (3684689 stock and 24351941 ours stores before the ram lines)
+console: identical, 477 bytes

@@ -1,0 +1,5 @@
+# IP27 guest RAM dump after about 200 s; machine not recorded in the README (Origin 200 or 2000). Image names found in memory, not a process list read through the kernel. QEMU sgi-origami-bridge-le 19d0b7ba584 with CPU switch 4293215f4a7, 128 MiB; shoji originit-hal-m5 8dd9241 and a8bc355, devarc-ip27-m5 134d07e and de4267d; NT 4.0 build 1381 MIPS. Source: evidence/originit-m5-20261123/process-names-in-guest-memory.txt.
+mem2.bin {'spoolss.exe': 5, 'lsass.exe': 4, 'services.exe': 6, 'winlogon.exe': 4, 'csrss.exe': 1, 'smss.exe': 3, 'System': 72}
+utf16 \\SystemRoot\\System32\\vga.dll 2 ; file object \\WINNT\\System32\\vga.dll 2
+mem3.bin {'smss.exe': 3, 'spoolss.exe': 5, 'lsass.exe': 4, 'services.exe': 6, 'winlogon.exe': 4, 'csrss.exe': 1, 'System': 71}
+utf16 \\SystemRoot\\System32\\vga.dll 2 ; file object \\WINNT\\System32\\vga.dll 2

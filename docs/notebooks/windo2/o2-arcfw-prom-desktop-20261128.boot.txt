@@ -1,0 +1,30 @@
+ds2502_get_eaddr: ds2502_read_ram failed!
+ds2502_get_eaddr: ds2502_read_ram failed!
+
+
+
+                         Running power-on diagnostics...
+
+
+
+                           Starting up the system...
+
+               To perform system maintenance instead, press <Esc>
+dks0d1s10: volume header not valid
+
+arcfw: NT ARC layer in the PROM, CPU MIPS-R5000
+scsi(0) target 1: QEMU QEMU HARDDISK 202 MiB, 512-byte blocks
+arcfw: executing scsi(0)disk(1)rdisk(0)partition(1)\os\winnt40\osloader.exe
+OS Loader V4.00
+[3;1H
+Press spacebar NOW to invoke Hardware Profile/Last Known Good menu
+[2;1H..[K.[J..........Windo2 HAL (IP32): CRIME id 0xa1, MACE rev 0x1, Count 100012467 Hz (1411889 Count in 941142 CRIME ticks)
+windo2 HAL: CRIME byte order: reversed
+Microsoft (R) Windows NT (TM) Version 4.0 (Build 1381: Service Pack 1).
+1 System Processor [119 MB Memory] 
+macekbd: keyboard reset replies 00aafa02
+macekbd: keyboard enable replies 0000fa01
+macekbd: mouse reset replies 00aafa03
+macekbd: mouse enable replies 0000fa01
+macekbd: ready
+......

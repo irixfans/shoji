@@ -1,0 +1,86 @@
+
+
+
+                         Running power-on diagnostics...
+
+
+
+System Maintenance Menu
+
+1) Start System
+2) Install System Software
+3) Run Diagnostics
+4) Recover System
+5) Enter Command Monitor
+
+Option? 4
+
+
+                               System Recovery...
+
+                       Press <Esc> to return to the menu.
+
+
+
+1) Remote Tape  2) Remote Directory  X) Local CD-ROM  X) Local Tape  
+
+Enter 1-4 to select source type, <esc> to quit,
+or <enter> to start: 
+
+System Maintenance Menu
+
+1) Start System
+2) Install System Software
+3) Run Diagnostics
+4) Recover System
+5) Enter Command Monitor
+
+Option? 3
+
+
+                         Starting diagnostic program...
+
+                       Press <Esc> to return to the menu.
+
+No SystemPartition set
+Unable to continue; press <enter> to return to the menu: 
+
+
+
+                         Running power-on diagnostics...
+
+
+
+System Maintenance Menu
+
+1) Start System
+2) Install System Software
+3) Run Diagnostics
+4) Recover System
+5) Enter Command Monitor
+
+Option? 4
+
+
+                               System Recovery...
+
+                       Press <Esc> to return to the menu.
+
+
+
+1) Remote Tape  2) Remote Directory  X) Local CD-ROM  X) Local Tape  
+
+Enter 1-4 to select source type, <esc> to quit,
+or <enter> to start: 
+
+System Maintenance Menu
+
+1) Start System
+2) Install System Software
+3) Run Diagnostics
+4) Recover System
+5) Enter Command Monitor
+
+Option? 5
+Command Monitor.  Type "exit" to return to the menu.
+> 

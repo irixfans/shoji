@@ -1,0 +1,172 @@
+# origin200-prom-desktop on QEMU sgi-origami b5d0e2ed2da (the byte reading of the node flash, no commit `26d07c743ec`), 2026-11-28, shoji main c3404e09 plus the check's preflight; STAGE=chain, SGI IP27 PROM 6.156 payload as -bios, 128 MiB, host load average 150 to 220. Fails: the stage never starts.
+# Command: BOOT_QEMU_EXTRA='-d int,cpu_reset,guest_errors -D FILE' QEMU=<b5d0e2ed2da build-fast> tools/bootcheck/boot origin200-prom-desktop
+# The console of the run ends at the shim's second cold reset (the commit step). QEMU's -d int log after that reset (the last lines, the log was 6.7 GB after six minutes) follows the console.
+
+
+
+IP27 PROM SGI Version 6.156  built 11:27:56 AM Nov 18, 2003
+using BaseIO nic
+Testing/Initializing memory ...............		DONE
+Copying PROM code to memory ...............		DONE
+Discovering local IO ......................		DONE
+update_klcfg_cpuinfo: Couldn't find my structure.
+Discovering NUMAlink connectivity .........		
+Local hub NUMAlink is down.
+*** Local network link down
+DONE
+Found 1 objects (1 hubs, 0 routers) in 1652 usec
+Waiting for peers to complete discovery....		DONE
+No other nodes present; becoming global master
+Global master is /hw/module/0/slot/MotherBoard
+Testing/Initializing all memory ...........		DONE
+Checking partitioning information .........		DONE
+No other nodes present; becoming partition master
+Loading BASEIO prom .......................		DONE
+
+BASEIO PROM Monitor SGI Version 6.156  built 11:05:48 AM Nov 18, 2003 (BE64)
+1 CPUs on 1 nodes found.
+
+NVRAM checksum is incorrect: reinitializing.
+Installing PROM Device drivers ............             
+Base I/O Ethernet set to /dev/ethernet/ef0
+
+Walking SCSI Adapter 0 (/hw/module/1/slot/MotherBoard), (pci id 0)
+1+ 2+ 3- 4- 5- 6- 7- 8- 9- 10- 11- 12- 13- 14- 15- = 2 device(s)
+
+
+Walking SCSI Adapter 1 (/hw/module/1/slot/MotherBoard), (pci id 1)
+1- 2- 3- 4- 5- 6- 7- 8- 9- 10- 11- 12- 13- 14- 15- = 0 device(s)
+
+Initializing PROM Device drivers ..........             DONE
+Checking hardware inventory ...............              
+WARNING: hardware inventory is invalid.  Reinitializing...
+Writing 2 records.. DONE
+Updated new configuration. Wrote 2 records.
+
+**** System Configuration and Diagnostics Summary ****
+CONFIG:
+         No. of NODEs enabled    = 1
+         No. of NODEs disabled   = 0
+         No. of CPUs enabled     = 1
+         No. of CPUs disabled    = 0
+         Mem enabled             = 128 MB
+         Mem disabled            = 0 MB
+         No. of RTRs enabled     = 0
+         No. of RTRs disabled    = 0
+
+DIAG RESULTS:
+         ALL DIAGS PASSED.
+**** End System Configuration and Diagnostics Summary ****
+
+
+System Maintenance Menu
+
+1) Start System
+2) Install System Software
+3) Run Diagnostics
+4) Recover System
+5) Enter Command Monitor
+
+Option? 5
+Command Monitor.  Type "exit" to return to the menu.
+>> boot -f dksc(0,2,8)shim install
+21600+8 entry: 0xa800000000400000
+
+chainload shim for the Origin PROM
+shim: stub staged in the flash tail
+shim: sector 0 rewritten with the dual-order block; the mode word is still big-endian
+shim: flash id 000100d5
+shim: mode word 1211a785
+shim: big-endian
+shim: boot block installed
+shim: payload byte sum 0
+shim: cold reset of the node
+
+
+IP27 PROM SGI Version 6.156  built 11:27:56 AM Nov 18, 2003
+using BaseIO nic
+Testing/Initializing memory ...............		DONE
+Copying PROM code to memory ...............		DONE
+Discovering local IO ......................		DONE
+update_klcfg_cpuinfo: Couldn't find my structure.
+Discovering NUMAlink connectivity .........		
+Local hub NUMAlink is down.
+*** Local network link down
+DONE
+Found 1 objects (1 hubs, 0 routers) in 2993 usec
+Waiting for peers to complete discovery....		DONE
+No other nodes present; becoming global master
+Global master is /hw/module/1/slot/MotherBoard
+Testing/Initializing all memory ...........		DONE
+Checking partitioning information .........		DONE
+No other nodes present; becoming partition master
+Loading BASEIO prom .......................		DONE
+
+BASEIO PROM Monitor SGI Version 6.156  built 11:05:48 AM Nov 18, 2003 (BE64)
+1 CPUs on 1 nodes found.
+Installing PROM Device drivers ............             
+Base I/O Ethernet set to /dev/ethernet/ef0
+
+Walking SCSI Adapter 0 (/hw/module/1/slot/MotherBoard), (pci id 0)
+1+ 2+ 3- 4- 5- 6- 7- 8- 9- 10- 11- 12- 13- 14- 15- = 2 device(s)
+
+
+Walking SCSI Adapter 1 (/hw/module/1/slot/MotherBoard), (pci id 1)
+1- 2- 3- 4- 5- 6- 7- 8- 9- 10- 11- 12- 13- 14- 15- = 0 device(s)
+
+Initializing PROM Device drivers ..........             DONE
+Checking hardware inventory ...............              DONE
+
+**** System Configuration and Diagnostics Summary ****
+CONFIG:
+         No. of NODEs enabled    = 1
+         No. of NODEs disabled   = 0
+         No. of CPUs enabled     = 1
+         No. of CPUs disabled    = 0
+         Mem enabled             = 128 MB
+         Mem disabled            = 0 MB
+         No. of RTRs enabled     = 0
+         No. of RTRs disabled    = 0
+
+DIAG RESULTS:
+         ALL DIAGS PASSED.
+**** End System Configuration and Diagnostics Summary ****
+
+
+System Maintenance Menu
+
+1) Start System
+2) Install System Software
+3) Run Diagnostics
+4) Recover System
+5) Enter Command Monitor
+
+Option? 5
+Command Monitor.  Type "exit" to return to the menu.
+>> boot -f dksc(0,2,8)shim commit
+21600+8 entry: 0xa800000000400000
+
+chainload shim for the Origin PROM
+shim: reading dksc(0,2,8)layer: 00011cf8
+shim: Hub memory configuration, low word 0f000005
+shim: mode word bit 15 cleared
+shim: flash id 000100d5
+shim: mode word 12112785
+shim: little-endian
+shim: boot block not installed
+shim: payload byte sum 0
+shim: cold reset of the node
+
+# ---- QEMU -d int, the end of the log: the first fetch at 0xbfc00000 faults, then the bus error repeats
+_cpu_do_interrupt: PC ffffffffbfc00380 EPC ffffffffbfc00000 cause 6
+    S 00400006 C 10008018 A fffffffffffff30b D 0000000000000000
+sgi-hub: read of 4 bytes at offset 0x1fbfc3b0 in a node-qualified stride no Hub claims
+do_raise_exception_err: 15 (instruction bus error) 0
+mips_cpu_do_interrupt enter: PC ffffffffbfbfc3b0 EPC ffffffffbfc00000 instruction bus error exception
+mips_cpu_do_interrupt: PC ffffffffbfc00380 EPC ffffffffbfc00000 cause 6
+    S 00400006 C 10008018 A fffffffffffff30b D 0000000000000000
+sgi-hub: read of 4 bytes at offset 0x1fbfc3b0 in a node-qualified stride no Hub claims
+do_raise_exception_err: 15 (instruction bus error) 0
+mips_cpu_do_interrupt enter: PC ffffffffbfbfc3b0 EPC ffffffffbfc00000 instruction bus error exception
+mips_cpu_do_interrupt: PC ffffffffbfc00380 EPC ffffffffbfc00000 cause 6
+    S 00400006 C 10008018 A fffffffffffff30b D 0000000000000000

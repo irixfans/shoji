@@ -1,0 +1,16 @@
+Command: tools/bootcheck/boot o2-audio-install, 2026-12-04, shoji main c878a0ca plus devarc/ip27: run the Origin stage from RAM (no O2 file differs), QEMU O2 branch build 7c422cb2fc8 (test bench), host load average about 230, one run, 14 min 26 s, exit 0. The check covers the install only; the audio check on the disk it leaves (INSTALL_DISK) was not run.
+
+start 2026-12-04T08:54:34Z
+qemu-system-mips64: wav: capture input requires input-path
+qemu-system-mips64: wav: capture input requires input-path
+qemu-system-mips64: audio: Could not create a backend for voice 'MACE host input'
+qemu-system-mips64: warning: nic sgi-mace-eth.0 has no peer
+installcheck: service maceaud: Type 1, Start 1, ErrorControl 1, ImagePath System32\drivers\maceaud.sys
+installcheck: Drivers32 wave values {'wave': 'mmdrv.dll', 'wave1': 'maceaud.dll'}
+installcheck: Drivers32 aux values {'aux': 'mmdrv.dll', 'aux1': 'maceaud.dll '}
+installcheck: Drivers32 mixer values {'mixer': 'maceaud.dll '}
+installcheck: files ['maceaud.dll', 'maceaud.sys']
+installcheck: ok
+bootcheck: o2-audio-install: ok
+exit 0
+end 2026-12-04T09:09:00Z

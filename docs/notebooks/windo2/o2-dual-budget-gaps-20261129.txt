@@ -1,0 +1,1 @@
+{"step_first_ic": 3918930, "step_last_ic": 39215047, "step_instructions": 35296117, "dots": 5, "longest_silence_instructions": 7149559, "longest_silence_ms": 36.7, "gaps_instructions": [4787375, 7149559, 7107260, 6384658, 4834139, 5033126]}

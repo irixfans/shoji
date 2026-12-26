@@ -1,0 +1,3 @@
+# O2 (QEMU sgi-origami-o2-le-spike ce31f398f2a, R5000 ec=3 ep=5, 128 MiB), NT 4.0 build 1381, windo2 HAL built wide-native, shoji windo2-hal-m3 at 4068ce5 (integration ea73eca). Devarc without a bus node named PCI: scsiport never scans. Source: evidence/windo2-hal-m3-20261123/o2-aic78xx-without-pci-node.txt.
+windo2 HAL: CRIME id 0xb1, MACE rev 0x1, Count 97537997 Hz (1376544 Count in 940860 CRIME ticks)
+*** STOP: 0x0000007B (0xF540AA30,0xC0000034,0x00000000,0x00000000)

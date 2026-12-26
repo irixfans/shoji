@@ -1,0 +1,24 @@
+Command: tools/bootcheck/boot origin2000-audio, 2026-12-04, shoji main 07fa7cd4 (c878a0ca and later commits that touch no devarc file), QEMU sgi-origami a6d4df441a5 (test bench build), host load average about 230, SECS 900. FAILED, exit 1 after 24 min 53 s: the stage printed the PCI list and the RAD4 line and stopped.
+
+start 2026-12-04T05:52:49Z
+qemu-system-mips64: warning: nic sgi-ioc3-eth.0 has no peer
+bootcheck: origin2000-audio: audio: capture: 0 frames at 44100 Hz
+bootcheck: origin2000-audio: audio: no click in the capture
+bootcheck: origin2000-audio: audio: volume 1: no earlier pass to look after
+bootcheck: origin2000-audio: audio: FAILED
+bootcheck: origin2000-audio: marker not found after offset 371: OrigiNT HAL \(IP27\): Hub 0x1c10106d, Bridge 0x4c00206d at widget 8, nasid 0, cpu A, Count [0-9]+ Hz
+bootcheck: origin2000-audio: marker not found after offset 371: Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381
+bootcheck: origin2000-audio: marker not found after offset 371: 1 System Processor \[
+bootcheck: origin2000-audio: marker not found after offset 371: rad1: RAD1 in slot 00000007
+bootcheck: origin2000-audio: marker not found after offset 371: rad1: PCI revision 00000070
+bootcheck: origin2000-audio: marker not found after offset 371: rad1: DMA writes arrive in native byte order
+bootcheck: origin2000-audio: marker not found after offset 371: rad1: ready
+bootcheck: origin2000-audio: marker not found after offset 371: ioc3kbd: keyboard reset replies 00aafa02
+bootcheck: origin2000-audio: marker not found after offset 371: ioc3kbd: mouse reset replies 00aafa03
+bootcheck: origin2000-audio: marker not found after offset 371: ioc3kbd: ready
+bootcheck: origin2000-audio: screen logon-dialog crop [448, 268, 384, 100]: hash d8b443032200e143b1c49820b6d78c32d519553a3f63a38f48e8bc31da084f0a, check file has bb2a62d51cde972a71fbc79cc7b9c908a56f31ba2b8169fbc3ad6938762d211a
+bootcheck: origin2000-audio: screen desktop crop [0, 996, 58, 28]: hash bc968f7ffbfa73f213c45bbe9b9f52924ef0007c7b8cde30805578f0880622cf, check file has 395b7826dfa144fd467ef764dd1e36fbeb36130690a04df00bcfeb1937749cdf
+bootcheck: origin2000-audio: audio check FAILED (see its lines above)
+bootcheck: origin2000-audio: FAILED
+exit 1
+end 2026-12-04T06:17:42Z

@@ -1,0 +1,3 @@
+--- boot output, bootcheck lines (the 'sgi_hub_led' progress lines and the qemu warning dropped)
+boot: kept origin200-setup disk <setup-disks>/origin200-setup-df4f537044cd5a10
+bootcheck: origin200-prom-desktop: ok

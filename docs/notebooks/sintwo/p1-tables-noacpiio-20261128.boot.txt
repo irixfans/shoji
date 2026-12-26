@@ -1,0 +1,313 @@
+Command: as p1-tables-20261128.boot.txt, after the POD prompt took setenv NoACPIIO "1" and exit in a first run on the same --state directory (the variable takes effect on the next boot); 2026-11-28 11:27 UTC. The PROM prints no "SAL ACPI: generating" lines; tables.efi output follows the shell prompt.
+
+001c01#0a: SGI SAL Version 5.04 rel081111 IP41 built 07:25:21 AM Nov 11, 2008
+Found I/O brick attached to module/001c01/slab/0/node
+shub_port_status: vector 0x0/0 NI0 from module/001c01/slab/0/node failed: Hub got HW err accessing rtr.
+shub_port_status: vector 0x0/0 NI1 from module/001c01/slab/0/node failed: Hub got HW err accessing rtr.
+Probing memory DIMMs ......................		DONE
+Initializing memory controller ............		DONE
+shub_port_status: vector 0x0/0 NI0 from module/001c01/slab/0/node failed: Hub got HW err accessing rtr.
+shub_port_status: vector 0x0/0 NI1 from module/001c01/slab/0/node failed: Hub got HW err accessing rtr.
+Testing memory ............................		DONE
+Initializing memory ....................		DONE
+Switching to RAM and testing CPU ..........		DONE
+init_klcfg_hub: Could not retrieve EEPROM info on nasid 0
+Discovering NUMAlink connectivity .........		DONE
+Found 1 objects (1 chipsets, 0 routers, 0 iochipsets) in 1536 usec
+Waiting for peers to complete discovery....		DONE
+\\\\shub_port_status: vector 0x0/0 NI0 from module/001c01/slab/0/node failed: Hub got HW err accessing rtr.
+shub_port_status: vector 0x0/0 NI1 from module/001c01/slab/0/node failed: Hub got HW err accessing rtr.
+NOTICE:  no NI ports are up, ICC underflow WAR disabled
+\\\Discovering local I/O on nasid 0 .........		io_mfg_info: Could not retrieve EEPROM info on nasid 0
+DONE
+\\Checking partitioning information .........		DONE
+Erecting partition fences .................		DONE
+Checking for disabled components ..........		DONE
+1 CPUs on 1 nodes found.
+WARNING: unable to retrieve system serial number
+\
+Decompressing SAL runtime .................		DONE
+Loading SAL runtime .......................		DONE
+Decompressing Bios Emulator ...............		DONE
+Loading Bios Emulator .....................		DONE
+Decompressing EFI .........................		DONE
+Loading EFI ...............................		DONE
+
+                Altix IO Topology Information
+                *****************************
+
+
+Serial Number:00000000
+
+PCI SEGMENT PCIBUS  BRICK    RACK:SLOT  BUS  CONNECTION TOPOLOGY
+----------- ------  -----------------------  -------------------
+  0x0001     0x00   OPbrick   001:01     01  001c01:slot0:slab0:widget15:bus0
+  0x0002     0x00   OPbrick   001:01     02  001c01:slot0:slab0:widget15:bus1
+
+78
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+78
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+EFI version 1.10 [14.62] Build flags: EFI64 Running on Intel(R) Itanium Processor EFI_DEBUG 
+EFI IA-64 SDV/FDK (No BIOS ) [Nov 11 2008 07:23:32] - INTEL
+
+Copyright (c) 2000-2005 Broadcom Corporation
+Broadcom NetXtreme Gigabit Ethernet EFI driver v8.1.1
+
+Seg: 1 Bus: 0 Dev: 1 Func: 0 - SGI IOC4 ATA detected: Firmware Rev 83
+
+Seg: 1 Bus: 0 Dev: 3 Func: 0 - Qlogic 12160 SCSI Controller detected: Firmware Rev 6
+  (Pun 1,Lun 0): QEMU    QEMU HARDDISK    2.5+
+
+Broadcom NetXtreme Gigabit Ethernet (BCM5701) is detected (PCI-X)
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+EFI Boot Manager ver 1.10 [14.62]
+
+Partition  0:                           Enabled Disabled
+    CBricks          1         Nodes          1        0
+    RBricks          0         CPUs           1        0
+    IOBricks         1         Mem(GB)        2        0
+
+Loading device drivers
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+EFI Boot Manager ver 1.10 [14.62]
+
+Partition  0:                           Enabled Disabled
+    CBricks          1         Nodes          1        0
+    RBricks          0         CPUs           1        0
+    IOBricks         1         Mem(GB)        2        0
+
+Please select a boot option
+EFI Shell [Built-in]                                            Boot option maintenance menu                                    Use ^ and v to change option(s). Use Enter to select an option
+Boot option maintenance menu                                    EFI Shell [Built-in]                                            Default boot selection will be booted in 7 seconds  Default boot selection will be booted in 6 seconds  Default boot selection will be booted in 5 seconds  Default boot selection will be booted in 4 seconds  Default boot selection will be booted in 3 seconds  Default boot selection will be booted in 2 seconds  Default boot selection will be booted in 1 seconds                                                                  EFI Shell [Built-in]                                            
+Loading: EFI Shell [Built-in]
+EFI Shell version 1.10 [14.62]
+Device mapping table
+  fs0  : Acpi(PNP0A03,1)/Pci(3|0)/Scsi(Pun1,Lun0)/HD(Part1,Sig00000000)
+  blk0 : Acpi(PNP0A03,1)/Pci(3|0)/Scsi(Pun1,Lun0)
+  blk1 : Acpi(PNP0A03,1)/Pci(3|0)/Scsi(Pun1,Lun0)/HD(Part1,Sig00000000)
+Shell> fs0:
+
+fs0:\> tables.efi
+ia64-tables: what SGI's firmware publishes at EFI time
+EFI system table at 0x30028ae268, signature 0x5453595320494249 revision 1.10 header 120 bytes, firmware 'INTEL' revision 0xe003e
+processor status at entry 0x1006018 (dt 0, it 0, rt 0, ic 1, be 0)
+
+configuration tables: 3
+  [0] eb9d2d32-2d88-11d3-9a16-0090273fc14d 0x3002a08d90  SAL system table
+  [1] 49152e77-1ada-4764-b7a2-7afefed95e8b 0x307b9fdf90  debug image info table
+  [2] 8868e871-e4f1-11d3-bc22-0080c73c8881 0x3002a09580  ACPI 2.0 RSDP
+
+ACPI 2.0 RSDP at 0x3002a09580
+  signature 'RSD PTR ' OEM id 'SGI...' revision 2 checksum ok
+  RSDT 0x0 XSDT 0x3002a095c0 length 0x24 extended checksum ok
+
+XSDT
+  XSDT at 0x3002a095c0 length 0x44 revision 1 checksum ok
+    OEM id 'SGI...' table id 'XSDTSN2.' (58534454534e3200) OEM rev 0x10001 creator '00000001' rev 0x44
+    4 entries:
+    [0] 0x3002a09620 'APIC'
+    [1] 0x3002a09670 'SRAT'
+    [2] 0x3002a096f0 'SLIT'
+    [3] 0x3002a09780 'FACP'
+
+  APIC at 0x3002a09620 length 0x38 revision 1 checksum ok
+    OEM id 'SGI...' table id 'APICSN2.' (41504943534e3200) OEM rev 0x10001 creator '00000001' rev 0x1
+    local APIC address 0x0 flags 0x0
+    local SAPIC len 12 acpi id 0 sapic id 0 eid 0 flags 0x5
+    entries by type: local SAPIC 1, I/O SAPIC 0, I/O APIC 0, local APIC 0, override 0, NMI 0, other 0
+
+  SRAT at 0x3002a09670 length 0x68 revision 1 checksum ok
+    OEM id 'SGI...' table id 'SRATSN2.' (53524154534e3200) OEM rev 0x10001 creator '00000001' rev 0x1
+    reserved 0x0 0x0
+    memory: domain 0 base 0x3000000000 length 0x1000000000 flags 0x1
+    processor: domain 0 sapic id 0 eid 0 flags 0x1 (domain high 0x0)
+
+  SLIT at 0x3002a096f0 length 0x2d revision 1 checksum ok
+    OEM id 'SGI...' table id 'SLITSN2.' (534c4954534e3200) OEM rev 0x10001 creator '00000001' rev 0x1
+    1 localities
+     10
+
+  FACP at 0x3002a09780 length 0xf4 revision 3 checksum ok
+    OEM id 'SGI...' table id 'FACPSN2.' (46414350534e3200) OEM rev 0x30001 creator '00000001' rev 0x1
+    FACS 0x0 DSDT 0x0 PM profile 4 SCI vector 0x34 SMI command 0x0
+    PM1a event 0x0 control 0x0 timer 0x0 GPE0 0x0 (lengths 4/2/4/8)
+    C2 latency 101 C3 latency 1001 flags 0x1041 boot arch 0x0
+    X_FIRMWARE_CTRL 0x3002a09730 X_DSDT 0x3002a09890
+    X_PM1a_EVT_BLK     space 0 width 0 offset 0 access 0 address 0x3002a08f40
+    X_PM1a_CNT_BLK     space 0 width 0 offset 0 access 0 address 0x3002a08f50
+    X_PM_TMR_BLK       space 0 width 0 offset 0 access 0 address 0x3002a08f60
+    X_GPE0_BLK         space 0 width 0 offset 0 access 0 address 0x3002a08f70
+    RESET_REG          space 0 width 0 offset 0 access 0 address 0x0
+
+  FACS at 0x3002a09730 length 0x40 version 1 hardware signature 0x0
+
+DSDT named by the FADT
+  DSDT at 0x3002a09890 length 0x24 revision 2 checksum ok
+    OEM id 'SGI...' table id 'DSDTSN2.' (44534454534e3200) OEM rev 0x20001 creator '00000001' rev 0x24
+    AML body 0 bytes
+    0000: 44 53 44 54 24 00 00 00 02 9e 53 47 49 00 00 00  DSDT$.....SGI...
+    0010: 44 53 44 54 53 4e 32 00 01 00 02 00 01 00 00 00  DSDTSN2.........
+    0020: 24 00 00 00                                      $...
+
+summary: XSDT entries 4, DSDT listed in XSDT false, SSDTs 0, FADT DSDT 0x0, X_DSDT 0x3002a09890
+
+SAL system table at 0x3002a08d90
+  signature 'SST_' size 0x60 checksum ok
+  SAL spec revision 0x0302 entries 5 SAL_A 0x0504 SAL_B 0x0504
+  OEM id 'SGI.............................' product id 'SN2.............................'
+  [0] entry point: PAL_PROC 0x1fff800 SAL_PROC 0x1fffc00 SAL gp 0x1fffc00
+  [1] platform features: 0x08
+  [2] translation register: type 0 number 0 virtual 0x1000000 page size 2^24 (0x18)
+  [3] PTC coherence domains: 1 at 0x3002a08e80
+      domain 0: 1 processors, ids 0x0
+  [4] AP wake-up: mechanism 0 vector 0x12
+
+ia64-tables: done
+
+fs0:\> 

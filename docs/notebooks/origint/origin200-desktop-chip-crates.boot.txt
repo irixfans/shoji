@@ -1,0 +1,12 @@
+# origin200-desktop: chip-crate tree 9a11165, serial console from the HAL banner on (the loader trace before it is omitted)
+
+OrigiNT HAL (IP27): Hub 0x1c10106d, Bridge 0x4c00206d at widget 8, nasid 0, cpu A, Count 90032396 Hz
+Microsoft (R) Windows NT (TM) Version 4.0 (Build 1381: Service Pack 1).
+1 System Processor [100 MB Memory] 
+originkbd: IOC3 at bus address 10000000
+originkbd: keyboard reset replies 00aafa02
+originkbd: keyboard enable replies 0000fa01
+originkbd: mouse reset replies 00aafa03
+originkbd: mouse enable replies 0000fa01
+originkbd: ready
+......

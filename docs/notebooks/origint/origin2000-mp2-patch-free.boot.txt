@@ -1,0 +1,12 @@
+# origin2000-mp2-desktop (two nodes, -smp 2, NTKRNLMP): shoji 54a8012 (HAL without kernel patches), QEMU sgi-origami fcb8415d77e build-fast, 256 MiB, Jazz-made disk, ql10wnt, originfb, originkbd; serial console from the HAL banner on (the loader trace before it is omitted)
+
+OrigiNT HAL (IP27): Hub 0x1c10106d, Bridge 0x4c00206d at widget 8, nasid 0, cpu A, Count 90044580 Hz
+Microsoft (R) Windows NT (TM) Version 4.0 (Build 1381: Service Pack 1).
+2 System Processors [100 MB Memory] MultiProcessor Kernel
+originkbd: IOC3 at bus address 10000000
+originkbd: keyboard reset replies 00aafa02
+originkbd: keyboard enable replies 0000fa01
+originkbd: mouse reset replies 00aafa03
+originkbd: mouse enable replies 0000fa01
+originkbd: ready
+......

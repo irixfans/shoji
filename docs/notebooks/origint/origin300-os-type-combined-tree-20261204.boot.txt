@@ -1,0 +1,7 @@
+run-qemu: the guest restarted; the processors are little-endian again
+bootcheck: nvram: os_type byte at 0x7c00 = 0 (irix)
+bootcheck: nvram: table revision 4
+bootcheck: nvram: checksum byte 0x4bc: stored 0x0d, the table's rule gives 0x0d
+bootcheck: nvram: ok
+bootcheck: origin300-os-type: ok
+exit 0

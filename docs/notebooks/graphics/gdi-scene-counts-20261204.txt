@@ -1,0 +1,28 @@
+# impact-accel
+gdi image bus_writes=1511424 bus_reads=251907 hw_fills=0 hw_copies=0 hw_text_runs=0 pushes=1
+gdi fills bus_writes=6000 bus_reads=1003 hw_fills=1000 hw_copies=0 hw_text_runs=0 pushes=0
+gdi copies bus_writes=2364486 bus_reads=394084 hw_fills=0 hw_copies=0 hw_text_runs=0 pushes=1000
+gdi text bus_writes=1945800 bus_reads=324303 hw_fills=0 hw_copies=0 hw_text_runs=0 pushes=500
+gdi pointer shapes=870 moves=0 declined=0 board_rev=0 planes=0
+gdi geometry cx=1280 cy=1024 bpp=32 numeric_lanes=1511424
+# impact-punt
+gdi image bus_writes=1511424 bus_reads=251907 hw_fills=0 hw_copies=0 hw_text_runs=0 pushes=1
+gdi fills bus_writes=384000 bus_reads=64003 hw_fills=0 hw_copies=0 hw_text_runs=0 pushes=1000
+gdi copies bus_writes=2364486 bus_reads=394084 hw_fills=0 hw_copies=0 hw_text_runs=0 pushes=1000
+gdi text bus_writes=1945800 bus_reads=324303 hw_fills=0 hw_copies=0 hw_text_runs=0 pushes=500
+gdi pointer shapes=728 moves=0 declined=0 board_rev=0 planes=0
+gdi geometry cx=1280 cy=1024 bpp=32 numeric_lanes=1511424
+# vpro-accel
+gdi image bus_writes=1688804 bus_reads=1650 hw_fills=0 hw_copies=0 hw_text_runs=0 pushes=1
+gdi fills bus_writes=23000 bus_reads=1000 hw_fills=1000 hw_copies=0 hw_text_runs=0 pushes=0
+gdi copies bus_writes=6088000 bus_reads=6000 hw_fills=0 hw_copies=0 hw_text_runs=0 pushes=1000
+gdi text bus_writes=2932000 bus_reads=3000 hw_fills=0 hw_copies=0 hw_text_runs=0 pushes=500
+gdi pointer shapes=0 moves=0 declined=0 board_rev=0 planes=0
+gdi geometry cx=1280 cy=1024 bpp=32 numeric_lanes=0
+# vpro-punt
+gdi image bus_writes=1688804 bus_reads=1650 hw_fills=0 hw_copies=0 hw_text_runs=0 pushes=1
+gdi fills bus_writes=6088000 bus_reads=6000 hw_fills=0 hw_copies=0 hw_text_runs=0 pushes=1000
+gdi copies bus_writes=6088000 bus_reads=6000 hw_fills=0 hw_copies=0 hw_text_runs=0 pushes=1000
+gdi text bus_writes=2932000 bus_reads=3000 hw_fills=0 hw_copies=0 hw_text_runs=0 pushes=500
+gdi pointer shapes=0 moves=0 declined=0 board_rev=0 planes=0
+gdi geometry cx=1280 cy=1024 bpp=32 numeric_lanes=0

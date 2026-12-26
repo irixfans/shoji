@@ -1,0 +1,11 @@
+boot: kept origin200-setup disk <bench>/ip27/setup-disks/origin200-setup-df4f537044cd5a10
+bootcheck: screen 8+816+340+60+b7c84927691d42bc5b20360cd5b9538fca4c1dc57d2574b76666cbf81b0a2b4b never showed, script ends; the screen is in <scratch>/base/workr2/boot/origin200-prom-desktop/serial.log.failed.ppm
+bootcheck: origin200-prom-desktop: screen sysdm: [Errno 2] No such file or directory: '<scratch>/base/workr2/boot/origin200-prom-desktop/sysdm.ppm'
+bootcheck: origin200-prom-desktop: screen sysdm: [Errno 2] No such file or directory: '<scratch>/base/workr2/boot/origin200-prom-desktop/sysdm.ppm'
+bootcheck: origin200-prom-desktop: screen sysdm: [Errno 2] No such file or directory: '<scratch>/base/workr2/boot/origin200-prom-desktop/sysdm.ppm'
+bootcheck: origin200-prom-desktop: screen winmsd-version: [Errno 2] No such file or directory: '<scratch>/base/workr2/boot/origin200-prom-desktop/winmsd-version.ppm'
+bootcheck: origin200-prom-desktop: screen winmsd-system: [Errno 2] No such file or directory: '<scratch>/base/workr2/boot/origin200-prom-desktop/winmsd-system.ppm'
+bootcheck: origin200-prom-desktop: screen winmsd-system: [Errno 2] No such file or directory: '<scratch>/base/workr2/boot/origin200-prom-desktop/winmsd-system.ppm'
+bootcheck: origin200-prom-desktop: screen winmsd-system: [Errno 2] No such file or directory: '<scratch>/base/workr2/boot/origin200-prom-desktop/winmsd-system.ppm'
+bootcheck: origin200-prom-desktop: FAILED
+exit 1

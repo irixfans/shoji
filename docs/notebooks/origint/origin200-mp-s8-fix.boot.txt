@@ -1,0 +1,26 @@
+# QEMU sgi-origami fcb8415d77e (MTTCG, build-fast), HAL with the s8 and phase-1 changes (both changes, rebased on main 0c374e8), origin200 -smp 2, NTKRNLMP, devarc: boot 64 of the second 64, bootcheck origin200-mp-desktop ok.
+[arc] #16384 GetReadStatus(0) = 3
+[arc] #32768 GetRelativeTime() = 1
+[arc] #32768 GetReadStatus(0) = 3
+[arc] #65536 GetRelativeTime() = 2
+[arc] #65536 GetReadStatus(0) = 3
+[arc] #131072 GetRelativeTime() = 2
+[arc] #131072 GetReadStatus(0) = 3
+[arc] #262144 GetRelativeTime() = 3
+[arc] #262144 GetReadStatus(0) = 3
+[J...[arc] #128 Seek(2, 233984, mode 0) = 0
+[arc] #128 Read(2, len 512) = 0
+......[arc] Open("multi(0)disk(0)rdisk(0)partition(0)", mode 0) = 0 id 4
+[arc] Close(4)
+[arc] FlushAllCaches()
+[arc] totals: GetPeer=10 GetChild=12 GetConfigurationData=2 GetMemoryDescriptor=21 GetRelativeTime=330921 Open=6 Close=2 Read=231 GetReadStatus=330919 Write=18 Seek=231 GetEnvironmentVariable=1 FlushA
+OrigiNT HAL (IP27): Hub 0x1c10106d, Bridge 0x4c00206d at widget 8, nasid 0, cpu A, Count 89931629 Hz
+Microsoft (R) Windows NT (TM) Version 4.0 (Build 1381: Service Pack 1).
+2 System Processors [100 MB Memory] MultiProcessor Kernel
+ioc3kbd: IOC3 at bus address 10000000
+ioc3kbd: keyboard reset replies 00aafa02
+ioc3kbd: keyboard enable replies 0000fa01
+ioc3kbd: mouse reset replies 00aafa03
+ioc3kbd: mouse enable replies 0000fa01
+ioc3kbd: ready
+......

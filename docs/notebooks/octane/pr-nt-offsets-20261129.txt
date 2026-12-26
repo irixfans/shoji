@@ -1,0 +1,36 @@
+pr-nt-offsets: python3 -I tools/toolchain/test_probe_nt_offsets.py
+base: origin/main 79004247, rechecked at 9431a352 (2026-11-29); script absent in both
+
+Result: FAIL, the check does not exist on main. The nt-offsets-probe package has not landed.
+
+  $ git ls-tree origin/main tools/toolchain/ --name-only | grep test_probe
+  (no output)
+  $ ls tools/toolchain/test_probe_nt_offsets.py
+  ls: cannot access 'tools/toolchain/test_probe_nt_offsets.py': No such file or directory
+  $ git log origin/main -S test_probe_nt_offsets --oneline
+  (no output)
+  Nothing named nt-offsets or nt_offsets in the tree apart from
+  docs/research/xp-hal-contract/contract-05-pcr-prcb.md.
+
+drivers/ntglue and drivers/rad1 are present (the constants to compare against),
+but there is no probe, so neither the mipsel positive control nor the i386 half ran.
+No skip-because-clang line applies: nothing was reached.
+
+Two attempts through tools/bootslot/bootslot, each given 100 s (the first ran in the
+120 s tool window). Both sat in the slot-wait loop and exited without running the
+script (second: timeout rc=124, no output), so every boot slot was busy. They do not
+change the verdict, since the script is absent.
+
+No boot log or screendumps: no guest was started.
+
+Rerun on current main: PASS, nothing skipped.
+
+  $ podman run --rm -v <shoji worktree>:/src:ro -w /src localhost/shoji-kits:latest python3 -I tools/toolchain/test_probe_nt_offsets.py -v
+  test_i386_matches_the_source ... ok
+  test_mipsel_matches_the_source ... ok
+  test_probe_ran_for_the_right_target ... ok
+  Ran 3 tests in 4.271s, OK
+
+Base: origin/main 16022a73 (2026-11-29). The script landed in 0da270ca after the FAIL above
+was recorded, so that FAIL is superseded. The kits image is localhost/shoji-kits:latest, with
+ddk40x under /opt/nt/kits. Bootslot was not used.

@@ -1,0 +1,93 @@
+# pk_q differential run: tools/ip27prom-diff/run.py --machine ip35 PAYLOAD ELF --only q. --cover
+# PAYLOAD segment sha256 55492438... (6.210), ELF built by tools/build ip35prom from this branch's pk_q.rs
+identical q.5ae70.kinds123.s0
+identical q.5ae70.kinds22.s0
+identical q.4a64c.typec110.s1
+identical q.4a64c.type0.s1
+identical q.54170.kind3.s1
+identical q.54170.s12
+identical q.54170.kind1.s1
+identical q.54170.kind2.s1
+identical q.54170.kind0.s1
+identical q.6017c.partd000.f1.s2
+identical q.6017c.partc001.f101.s0
+identical q.6017c.s1
+identical q.6017c.partd100.f0.s2
+identical q.6017c.partc004.f0.s0
+identical q.6017c.partc110.f0.s0
+identical q.6017c.part0.f0.s2
+identical q.4afbc.part0.f1.qc110.s1
+identical q.4afbc.partd100.f0.qc102.s0
+identical q.4afbc.partc001.f0.q0.s0
+identical q.4afbc.s25
+identical q.4afbc.partd000.f0.qc110.s0
+identical q.578ec.cnt1.f0.s6
+identical q.49f70.s80
+identical q.49f70.s18
+identical q.4a500.s5
+identical q.4a9b8.s4
+identical q.4a9b8.s2
+identical q.4f89c.s92
+identical q.4f89c.s6
+identical q.4f89c.s8
+identical q.4f9d0.s0
+identical q.4f9d0.s5
+identical q.4f9d0.s1
+identical q.54668.s3
+identical q.54668.s0
+identical q.546c8.s33
+identical q.546c8.s1
+identical q.546c8.s84
+identical q.54898.s2
+identical q.54898.s6
+identical q.54c6c.s6
+identical q.587a4.s69
+identical q.587a4.s3
+identical q.5b3b4.s59
+identical q.5b3b4.s35
+identical q.5e784.s2
+identical q.5e784.s8
+identical q.5e784.s0
+identical q.5e784.s3
+identical q.5e784.s7
+identical q.5e878.s99
+identical q.5e878.s1
+identical q.60424.s26
+identical q.60424.s3
+identical q.60564.s0
+identical q.60694.s0
+identical q.4b384.partd112.f1.m36.s2
+identical q.4b384.partd102.f1.m0.s2
+identical q.4b384.partd002.f1.m36.s0
+identical q.4b384.s16
+identical q.4b384.partd102.f1.m36.s2
+identical q.4f9d0.slots.0
+identical q.4f9d0.slots.1
+identical q.4f9d0.slots.2
+identical q.4f9d0.slots.3
+identical q.4f9d0.slots.4
+identical q.4f9d0.slots.5
+cover     fn_49f70: 1 of 62 words not reached: 49ffc
+cover     fn_4a500: 0 of 83 words not reached
+cover     fn_4a64c: 2 of 67 words not reached: 4a750 4a754
+cover     fn_4a9b8: 2 of 87 words not reached: 4ab0c 4ab10
+cover     fn_4afbc: 39 of 242 words not reached: 4b120 4b124 4b158 4b15c 4b160 4b164 4b168 4b190 4b194 4b1f8 4b1fc 4b200 4b204 4b208 4b218 4b21c 4b220 4b224 4b228 4b22c 4b230 4b278 4b27c 4b280 4b284 4b288 4b294 4b298 4b29c 4b2a0 4b2a4 4b2a8 4b2ac 4b2b0 4b370 4b374 4b378 4b37c 4b380
+cover     fn_4b384: 146 of 438 words not reached: 4b694 4b698 4b69c 4b734 4b738 4b73c 4b740 4b744 4b800 4b804 4b808 4b80c 4b810 4b814 4b818 4b81c 4b820 4b824 4b828 4b82c 4b830 4b834 4b838 4b83c 4b840 4b844 4b848 4b84c 4b850 4b854 4b858 4b85c 4b860 4b864 4b868 4b86c 4b870 4b874 4b8ac 4b8b0 4b8b4 4b8b8 4b8bc 4b8c0 4b8c4 4b8c8 4b8cc 4b8d0 4b8d4 4b8d8 4b8dc 4b8e0 4b8e4 4b8e8 4b8ec 4b8f0 4b8f4 4b8f8 4b8fc 4b900 4b904 4b908 4b90c 4b910 4b914 4b918 4b91c 4b920 4b924 4b928 4b92c 4b930 4b934 4b938 4b93c 4b940 4b944 4b948 4b94c 4b950 4b954 4b958 4b95c 4b960 4b964 4b968 4b96c 4b970 4b974 4b978 4b97c 4b980 4b984 4b988 4b98c 4b990 4b994 4b998 4b99c 4b9a0 4b9a4 4b9a8 4b9ac 4b9b0 4b9b4 4b9b8 4b9bc 4b9c0 4b9c4 4b9c8 4b9cc 4b9d0 4b9d4 4b9d8 4b9dc 4b9e0 4b9e4 4b9e8 4b9ec 4b9f0 4b9f4 4b9f8 4b9fc 4ba00 4ba04 4ba08 4ba0c 4ba10 4ba14 4ba18 4ba1c 4ba20 4ba24 4ba28 4ba2c 4ba30 4ba34 4ba38 4ba3c 4ba40 4ba44 4ba48 4ba4c 4ba50 4ba54 4ba58
+cover     fn_4f89c: 4 of 77 words not reached: 4f9ac 4f9b0 4f9b4 4f9b8
+cover     fn_4f9d0: 13 of 136 words not reached: 4fad4 4fad8 4fadc 4fb84 4fb88 4fb8c 4fb90 4fb94 4fb98 4fb9c 4fba0 4fba4 4fba8
+cover     fn_54170: 73 of 175 words not reached: 5425c 54260 54264 54268 5426c 54270 54274 54278 5427c 54280 54284 54288 5428c 54290 54294 54298 5429c 5434c 54350 54354 54358 5435c 54360 54364 54368 5436c 54370 54374 54378 5437c 54380 54384 54388 5438c 54390 54394 54398 5439c 543a0 543a4 543a8 543ac 543b0 543b4 543b8 543bc 543c0 543c4 543c8 543cc 543d0 543d4 543d8 543dc 543e0 543e4 543e8 543ec 543f0 543f4 543f8 543fc 54400 54404 54408 5440c 54410 54414 54418 5441c 54420 54424 54428
+cover     fn_54668: 0 of 24 words not reached
+cover     fn_546c8: 0 of 116 words not reached
+cover     fn_54898: 19 of 126 words not reached: 548fc 54900 54904 54948 5494c 54950 54954 54a60 54a64 54a68 54a6c 54a70 54a74 54a78 54a7c 54a80 54a84 54a88 54a8c
+cover     fn_54c6c: 5 of 112 words not reached: 54e18 54e1c 54e20 54e24 54e28
+cover     fn_578ec: 479 of 587 words not reached: 57a3c 57a6c 57a70 57a74 57a78 57a7c 57a80 57a84 57a88 57a8c 57a90 57a94 57a98 57a9c 57aa0 57aa4 57aa8 57aac 57ab0 57ab4 57ab8 57abc 57ac0 57ac4 57ac8 57acc 57ad0 57ad4 57ad8 57adc 57ae0 57ae4 57ae8 57aec 57af0 57af4 57af8 57afc 57b00 57b04 57b08 57b0c 57b10 57b14 57b18 57b1c 57b20 57b24 57b28 57b2c 57b30 57b34 57b38 57b3c 57b40 57b44 57b48 57b4c 57b50 57b54 57b58 57b5c 57b60 57b64 57b68 57b6c 57b70 57b74 57b78 57b7c 57b80 57b84 57b88 57b8c 57b90 57b94 57b98 57b9c 57ba0 57ba4 57ba8 57bac 57bb0 57bb4 57bb8 57bbc 57bc0 57bc4 57bc8 57bcc 57bd0 57bd4 57bd8 57bdc 57be0 57be4 57be8 57bec 57bf0 57bf4 57bf8 57bfc 57c00 57c04 57c08 57c0c 57c10 57c14 57c18 57c1c 57c20 57c58 57c5c 57c60 57c64 57c68 57c6c 57c70 57c74 57c78 57c7c 57c80 57c84 57c88 57c8c 57c90 57c94 57c98 57c9c 57ca0 57ca4 57ca8 57cac 57cb0 57cb4 57cb8 57cbc 57cc0 57cc4 57cc8 57ccc 57cd0 57cd4 57cd8 57cdc 57ce0 57ce4 57ce8 57cec 57cf0 57cf4 57cf8 57cfc 57d00 57d04 57d08 57d0c 57d10 57d14 57d18 57d1c 57d20 57d24 57d28 57d2c 57d30 57d34 57d38 57d3c 57d40 57d44 57d48 57d4c 57d50 57d54 57d58 57d5c 57d60 57d64 57d68 57d6c 57d70 57d74 57d78 57d7c 57d80 57d84 57d88 57d8c 57d90 57d94 57d98 57d9c 57da0 57da4 57da8 57dac 57db0 57db4 57db8 57dbc 57dc0 57dc4 57dc8 57dcc 57dd0 57dd4 57dd8 57ddc 57de0 57de4 57de8 57dec 57df0 57df4 57df8 57dfc 57e00 57e04 57e08 57e0c 57e10 57e14 57e18 57e1c 57e20 57e24 57e28 57e2c 57e30 57e34 57e38 57e3c 57e40 57e44 57e48 57e4c 57e50 57e54 57e58 57e5c 57e60 57e64 57e68 57e6c 57e70 57e74 57e78 57e7c 57e80 57e84 57e88 57e8c 57e90 57e94 57e98 57e9c 57ea0 57ea4 57ea8 57eac 57eb0 57eb4 57eb8 57ebc 57ec0 57ec4 57ec8 57ecc 57ed0 57ed4 57ed8 57edc 57ee0 57ee4 57ee8 57eec 57ef0 57ef4 57ef8 57efc 57f00 57f04 57f08 57f0c 57f10 57f14 57f18 57f1c 57f20 57f24 57f28 57f2c 57f30 57f34 57f38 57f3c 57f40 57f44 57f48 57f4c 57f50 57f54 57f58 57f5c 57f60 57f64 57f68 57f6c 57f70 57f74 57f78 57f7c 57f80 57f84 57f88 57f8c 57f90 57f94 57f98 57f9c 57fa0 57fa4 57fa8 57fac 57fb0 57fb4 57fb8 57fbc 57fc0 57fc4 57fc8 57fcc 57fd0 57fd4 57fd8 57fdc 57fe0 57fe4 57fe8 57fec 57ff0 57ff4 57ff8 57ffc 58000 58004 58008 5800c 58010 58014 58018 5801c 58020 58024 58028 5802c 58030 58034 58038 5803c 58040 58044 58048 5804c 58050 58054 58058 5805c 58060 58064 58068 5806c 58070 58074 58078 5807c 58080 58084 58088 5808c 58090 58094 58098 5809c 580a0 580a4 580a8 580ac 580b0 580b4 580b8 580bc 580c0 580c4 580c8 580cc 580d0 580d4 580d8 580dc 580e0 580e4 580e8 580ec 580f0 580f4 580f8 580fc 58100 58104 58108 5810c 58110 58114 58118 5811c 58120 58124 58128 5812c 58130 58134 58138 5813c 58140 58144 58148 5814c 58150 58154 58158 5815c 58160 58164 58168 5816c 58170 58174 58178 5817c 58180 58184 58188 5818c 58190 58194 58198 5819c 581a0 581a4 581a8 581ac 581b0 581b4 581b8 581bc 581c0 581c4 581c8 581cc 581d0 581d4 581d8 581dc 581e0 581e4 581e8 581ec 581f0 581f4 581f8 581fc 58200 58204 58208 5820c 58210 58214
+cover     fn_587a4: 0 of 82 words not reached
+cover     fn_5ae70: 0 of 49 words not reached
+cover     fn_5b3b4: 8 of 323 words not reached: 5b4d4 5b6e8 5b6ec 5b6f0 5b868 5b86c 5b870 5b874
+cover     fn_5e784: 0 of 61 words not reached
+cover     fn_5e878: 22 of 100 words not reached: 5e990 5e994 5e998 5e99c 5e9a0 5e9a4 5e9a8 5e9ac 5e9b0 5e9b4 5e9b8 5e9bc 5e9c0 5e9c4 5e9c8 5e9cc 5e9d0 5e9d4 5e9d8 5e9dc 5e9e0 5e9e4
+cover     fn_6017c: 34 of 170 words not reached: 602f8 602fc 60300 60304 60308 6030c 60310 60314 60318 6031c 60320 60324 60328 6032c 60330 60334 60370 60374 60378 6037c 60380 60384 603d4 603d8 603dc 603e0 603e4 603e8 603fc 60400 60404 60408 6040c 60410
+cover     fn_60424: 0 of 59 words not reached
+cover     fn_60564: 0 of 7 words not reached
+cover     fn_60694: 0 of 51 words not reached
+# overlay.py --profile ip35 hybrid vs stock: 0 of 12936 bytes differ inside the 23 routines

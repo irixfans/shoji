@@ -1,0 +1,198 @@
+area      field                                ours                         SGI                          verdict    rule
+regs      CR0                                  0x80000011                   0x80000011                   equal      
+regs      CR3                                  0xd00000                     0xd00000                     equal      
+regs      CR4                                  0x0                          0x0                          equal      
+regs      GDT_base                             0x80d5f000                   0x80d5f000                   equal      
+regs      GDT_lim                              0x3ff                        0x3ff                        equal      
+regs      IDT_base                             0x80d5f400                   0x80d5f400                   equal      
+regs      IDT_lim                              0x7ff                        0x7ff                        equal      
+regs      TR_sel                               0x28                         0x28                         equal      
+regs      CS_sel                               0x8                          0x8                          equal      
+regs      SS_sel                               0x10                         0x10                         equal      
+regs      DS_sel                               0x10                         0x10                         equal      
+regs      ES_sel                               0x10                         0x10                         equal      
+regs      FS_sel                               0x10                         0x10                         equal      
+regs      GS_sel                               0x10                         0x10                         equal      
+regs      EFLAGS: IF and DF clear              True                         True                         equal      interrupts off, direction flag clear
+regs      ESP                                  0x58df0                      0x61718                      expected   stack depth differs; both inside the PROM's firmware-temporary descriptor (checked next)
+regs      ESP in type-5 memory                 True                         True                         equal      the kernel starts on the PROM's stack
+regs      [esp]: return address in the loader  True                         True                         equal      a call from the loader's image (0x300000 up)
+regs      [esp+4]: block in loader heap        True                         True                         equal      one argument, a KSEG0 address in type-7 memory
+regs      EBX                                  0x805eaabf                   0xffffffff                   expected   leftover, not an interface
+gdt       entries other than 0x28              0x0                          0x0                          equal      
+gdt       0x28 base                            0x803fc000                   0x802f9000                   expected   KSEG0 address of the three task-state pages (placement)
+gdt       0x28 limit and access                77008b00                     77008b00                     equal      
+gdt       0x28 base is the 3 type-20 pages     True                         True                         equal      task-state pages are a 3-page type-20 descriptor
+gdt       0x30 (PCR)                           010000f0df92c0ff             010000f0df92c0ff             equal      
+idt       bytes (CRC-32)                       94139a1c                     94139a1c                     equal      
+block     +0x00 LoadOrderListHead.Flink        0x80064230                   0x80086048                   expected   address in the loader heap or memory it took (placement); content compared below
+block     +0x04 LoadOrderListHead.Blink        0x80064df8                   0x803f3df8                   expected   address in the loader heap or memory it took (placement); content compared below
+block     +0x08 MemoryDescriptorListHead.Flink 0x80066124                   0x80087090                   expected   address in the loader heap or memory it took (placement); content compared below
+block     +0x0c MemoryDescriptorListHead.Blink 0x80066548                   0x80087288                   expected   address in the loader heap or memory it took (placement); content compared below
+block     +0x10 BootDriverListHead.Flink       0x80064e60                   0x803f1b00                   expected   address in the loader heap or memory it took (placement); content compared below
+block     +0x14 BootDriverListHead.Blink       0x80066030                   0x803f1830                   expected   address in the loader heap or memory it took (placement); content compared below
+block     +0x18 KernelStack                    0x0                          0x0                          equal      
+block     +0x1c Prcb                           0x0                          0x0                          equal      
+block     +0x20 Process                        0x0                          0x0                          equal      
+block     +0x24 Thread                         0x0                          0x0                          equal      
+block     +0x28 RegistryLength                 0x158000                     0x158000                     equal      
+block     +0x2c RegistryBase                   0x80100000                   0x80100000                   equal      
+block     +0x30 ConfigurationRoot              0x800634d8                   0x80088530                   expected   address in the loader heap or memory it took (placement); content compared below
+block     +0x34 ArcBootDeviceName              scsi(0)disk(0)rdisk(0)partition(1) scsi(0)disk(0)rdisk(0)partition(1) equal      
+block     +0x38 ArcHalDeviceName               scsi(0)disk(0)rdisk(0)partition(2) scsi(0)disk(0)rdisk(0)partition(2) equal      
+block     +0x3c NtBootPathName                 \WINDOWS\                    \WINDOWS\                    equal      
+block     +0x40 NtHalPathName                  \                            \                            equal      
+block     +0x44 LoadOptions                    /fastdetect                  /fastdetect                  equal      
+block     +0x48 NlsData                        0x800641ec                   0x800862d0                   expected   address in the loader heap or memory it took (placement); content compared below
+block     +0x4c ArcDiskInformation             0x800641f8                   0x800891f0                   expected   address in the loader heap or memory it took (placement); content compared below
+block     +0x50 OemFontFile                    0x800621d0                   0x803f2050                   expected   address in the loader heap or memory it took (placement); content compared below
+block     +0x54 SetupLoaderBlock               0x0                          0x0                          equal      
+block     +0x58 Extension                      0x80063498                   0x80087068                   expected   address in the loader heap or memory it took (placement); content compared below
+block     +0x5c x86.CommonDataArea             0x0                          0x0                          equal      
+block     +0x60 x86.MachineType                0x0                          0x0                          equal      
+block     +0x64 x86.VirtualBias                0x0                          0x0                          equal      
+ext       +0x00 Size                           0x40                         0x28                         expected   XP SP3's kernel compares the size with 0x40; SGI's loader builds Windows 2000's 0x28
+ext       +0x04 Profile.Status, Capabilities   0x2                          0x2                          equal      
+ext       +0x08 Profile.DockingState           0x3                          0x3                          equal      
+ext       +0x0c Profile.DockID                 0x0                          0x0                          equal      
+ext       +0x10 Profile.SerialNumber           0x0                          0x0                          equal      
+ext       +0x14 MajorVersion                   0x5                          0x5                          equal      
+ext       +0x18 MinorVersion                   0x1                          0x0                          expected   ours is the kernel image's own minor version; SGI's loader writes 0 for every kernel
+ext       +0x1c InfFileImage                   0x0                          0x81bf4000                   expected   SGI's loader passes the disk's biosinfo.inf (the size at +0x20 is the file's); this loader does not, and XP starts without it
+ext       +0x20 InfFileSize                    0x0                          0xbbac                       expected   SGI's loader passes the disk's biosinfo.inf (the size at +0x20 is the file's); this loader does not, and XP starts without it
+ext       +0x24 TriageDumpBlock                0x0                          0x0                          equal      
+ext       +0x28 LoaderPagesSpanned             0x10d8                       0x800870a8                   expected   ours is the end page of the highest page the loader placed; SGI's extension ends before this word, which holds the next heap object's address
+ext       +0x2c..+0x3c headless, SMBIOS, driver database, network 0x0                          0x0                          equal      ours are zero: nothing here has a headless port, SMBIOS table, driver database or network boot
+mdl       total pages                          0x8000                       0x8000                       equal      
+mdl       descriptors tile memory without gaps True                         True                         equal      sorted, contiguous from page 0
+mdl       PROM descriptors passed through      [(1, 1, 1), (5, 2, 96), (5, 767, 1), (5, 3920, 176), ... [(1, 1, 1), (5, 2, 96), (5, 767, 1), (5, 3920, 176), ... equal      
+mdl       type 1 pages                         0x1                          0x1                          equal      
+mdl       type 2 pages                         0x11c1                       0x1165                       expected   free memory: what is left after the loader's own allocations (its image, heap size)
+mdl       type 4 pages                         0x13                         0x52                         expected   our loader image is smaller than SGI's
+mdl       type 5 pages                         0x4191                       0x4191                       equal      
+mdl       type 6 pages                         0xe2                         0xe2                         equal      
+mdl       type 7 pages                         0x20                         0x31                         expected   heap size is the loader's choice
+mdl       type 8 pages                         0x8                          0x8                          equal      
+mdl       type 9 pages                         0x228                        0x228                        equal      
+mdl       type 10 pages                        0x41                         0x41                         equal      
+mdl       type 11 pages                        0x156                        0x156                        equal      
+mdl       type 17 pages                        0x2                          0x2                          equal      
+mdl       type 19 pages                        0x158                        0x164                        expected   the pages of SGI's biosinfo.inf image (above)
+mdl       type 20 pages                        0x253                        0x253                        equal      
+mdl       type 21 pages                        0x24                         0x24                         equal      
+mdl       type 22 pages                        0x2400                       0x2400                       equal      
+load      module count                         0x18                         0x18                         equal      
+load       0 ntoskrnl.exe                      size 0x228000 cnt 24 fl 0x4004000 size 0x228000 cnt 24 fl 0x4004000 equal      name, path, size, flags, count, checksum, entry offset
+load       0 ntoskrnl.exe base is its link base True                         True                         equal      0x80400000, as the PE header says
+load       1 hal.dll                           size 0x25520 cnt 19 fl 0x4004000 size 0x25520 cnt 19 fl 0x4004000 equal      name, path, size, flags, count, checksum, entry offset
+load       1 hal.dll base                      0x80313000                   0x80352000                   expected   placement
+load       2 BOOTVID.dll                       size 0x27e0 cnt 1 fl 0x4000  size 0x27e0 cnt 1 fl 0x4000  equal      name, path, size, flags, count, checksum, entry offset
+load       2 BOOTVID.dll base                  0x80339000                   0x80062000                   expected   placement
+load       3 KDCOM.dll                         size 0x1b80 cnt 1 fl 0x4000  size 0x1b80 cnt 1 fl 0x4000  equal      name, path, size, flags, count, checksum, entry offset
+load       3 KDCOM.dll base                    0x8033c000                   0x80065000                   expected   placement
+load       4 pci.sys                           size 0x10a80 cnt 1 fl 0x4000 size 0x10a80 cnt 1 fl 0x4000 equal      name, path, size, flags, count, checksum, entry offset
+load       4 pci.sys base                      0x8033e000                   0x8039c000                   expected   placement
+load       5 isapnp.sys                        size 0x9180 cnt 1 fl 0x4000  size 0x9180 cnt 1 fl 0x4000  equal      name, path, size, flags, count, checksum, entry offset
+load       5 isapnp.sys base                   0x8034f000                   0x80067000                   expected   placement
+load       6 intelide.sys                      size 0x1580 cnt 1 fl 0x4000  size 0x1580 cnt 1 fl 0x4000  equal      name, path, size, flags, count, checksum, entry offset
+load       6 intelide.sys base                 0x80359000                   0x80071000                   expected   placement
+load       7 PCIIDEX.SYS                       size 0x6180 cnt 1 fl 0x4004000 size 0x6180 cnt 1 fl 0x4004000 equal      name, path, size, flags, count, checksum, entry offset
+load       7 PCIIDEX.SYS base                  0x8035b000                   0x803ad000                   expected   placement
+load       8 MountMgr.sys                      size 0xa580 cnt 1 fl 0x4000  size 0xa580 cnt 1 fl 0x4000  equal      name, path, size, flags, count, checksum, entry offset
+load       8 MountMgr.sys base                 0x80362000                   0x803b4000                   expected   placement
+load       9 ftdisk.sys                        size 0x1e880 cnt 1 fl 0x4000 size 0x1e880 cnt 1 fl 0x4000 equal      name, path, size, flags, count, checksum, entry offset
+load       9 ftdisk.sys base                   0x8036d000                   0x803bf000                   expected   placement
+load      10 WMILIB.SYS                        size 0x1100 cnt 4 fl 0x4004000 size 0x1100 cnt 4 fl 0x4004000 equal      name, path, size, flags, count, checksum, entry offset
+load      10 WMILIB.SYS base                   0x8038c000                   0x80073000                   expected   placement
+load      11 dmload.sys                        size 0x1700 cnt 1 fl 0x4000  size 0x1700 cnt 1 fl 0x4000  equal      name, path, size, flags, count, checksum, entry offset
+load      11 dmload.sys base                   0x8038e000                   0x803de000                   expected   placement
+load      12 dmio.sys                          size 0x25700 cnt 1 fl 0x4000 size 0x25700 cnt 1 fl 0x4000 equal      name, path, size, flags, count, checksum, entry offset
+load      12 dmio.sys base                     0x80390000                   0x80258000                   expected   placement
+load      13 PartMgr.sys                       size 0x4d00 cnt 1 fl 0x4000  size 0x4d00 cnt 1 fl 0x4000  equal      name, path, size, flags, count, checksum, entry offset
+load      13 PartMgr.sys base                  0x803b6000                   0x803e0000                   expected   placement
+load      14 VolSnap.sys                       size 0xcc80 cnt 1 fl 0x4000  size 0xcc80 cnt 1 fl 0x4000  equal      name, path, size, flags, count, checksum, entry offset
+load      14 VolSnap.sys base                  0x803bb000                   0x8027e000                   expected   placement
+load      15 atapi.sys                         size 0x17900 cnt 1 fl 0x4000 size 0x17900 cnt 1 fl 0x4000 equal      name, path, size, flags, count, checksum, entry offset
+load      15 atapi.sys base                    0x803c8000                   0x8028b000                   expected   placement
+load      16 disk.sys                          size 0x8e00 cnt 1 fl 0x4000  size 0x8e00 cnt 1 fl 0x4000  equal      name, path, size, flags, count, checksum, entry offset
+load      16 disk.sys base                     0x803e0000                   0x803e5000                   expected   placement
+load      17 CLASSPNP.SYS                      size 0xc180 cnt 1 fl 0x4004000 size 0xc180 cnt 1 fl 0x4004000 equal      name, path, size, flags, count, checksum, entry offset
+load      17 CLASSPNP.SYS base                 0x803e9000                   0x802a3000                   expected   placement
+load      18 fltMgr.sys                        size 0x1fb00 cnt 1 fl 0x4000 size 0x1fb00 cnt 1 fl 0x4000 equal      name, path, size, flags, count, checksum, entry offset
+load      18 fltMgr.sys base                   0x81000000                   0x802b0000                   expected   placement
+load      19 sr.sys                            size 0x11f00 cnt 1 fl 0x4000 size 0x11f00 cnt 1 fl 0x4000 equal      name, path, size, flags, count, checksum, entry offset
+load      19 sr.sys base                       0x81020000                   0x802d0000                   expected   placement
+load      20 Fastfat.sys                       size 0x23180 cnt 1 fl 0x4000 size 0x23180 cnt 1 fl 0x4000 equal      name, path, size, flags, count, checksum, entry offset
+load      20 Fastfat.sys base                  0x81032000                   0x81000000                   expected   placement
+load      21 KSecDD.sys                        size 0x16880 cnt 1 fl 0x4000 size 0x16880 cnt 1 fl 0x4000 equal      name, path, size, flags, count, checksum, entry offset
+load      21 KSecDD.sys base                   0x81056000                   0x802e2000                   expected   placement
+load      22 NDIS.sys                          size 0x2c980 cnt 1 fl 0x4000 size 0x2c980 cnt 1 fl 0x4000 equal      name, path, size, flags, count, checksum, entry offset
+load      22 NDIS.sys base                     0x8106d000                   0x81024000                   expected   placement
+load      23 Mup.sys                           size 0x19b80 cnt 1 fl 0x4000 size 0x19b80 cnt 1 fl 0x4000 equal      name, path, size, flags, count, checksum, entry offset
+load      23 Mup.sys base                      0x8109a000                   0x81051000                   expected   placement
+drivers   list equals the host's reading of the hive True                         True                         equal      services with Start 0 and the boot file system, by group order, tag position and hive order (host: hosthive.py)
+drivers   count                                0x11                         0x11                         equal      
+drivers    0 PCI                               'system32\\DRIVERS\\pci.sys\x00' 'Boot Bus Extender' ... 'system32\\DRIVERS\\pci.sys\x00' 'Boot Bus Extender' ... equal      file path and length, registry path, group, name, tag, error control, module
+drivers    1 isapnp                            'system32\\DRIVERS\\isapnp.sys\x00' 'Boot Bus Extende... 'system32\\DRIVERS\\isapnp.sys\x00' 'Boot Bus Extende... equal      file path and length, registry path, group, name, tag, error control, module
+drivers    2 IntelIde                          'system32\\DRIVERS\\intelide.sys\x00' 'System Bus Ext... 'system32\\DRIVERS\\intelide.sys\x00' 'System Bus Ext... equal      file path and length, registry path, group, name, tag, error control, module
+drivers    3 MountMgr                          'System32\\Drivers\\MountMgr.sys' 'System Bus Extende... 'System32\\Drivers\\MountMgr.sys' 'System Bus Extende... equal      file path and length, registry path, group, name, tag, error control, module
+drivers    4 Ftdisk                            'system32\\DRIVERS\\ftdisk.sys\x00' 'System Bus Exten... 'system32\\DRIVERS\\ftdisk.sys\x00' 'System Bus Exten... equal      file path and length, registry path, group, name, tag, error control, module
+drivers    5 dmload                            'System32\\drivers\\dmload.sys\x00' 'System Bus Exten... 'System32\\drivers\\dmload.sys\x00' 'System Bus Exten... equal      file path and length, registry path, group, name, tag, error control, module
+drivers    6 dmio                              'System32\\drivers\\dmio.sys\x00' 'System Bus Extende... 'System32\\drivers\\dmio.sys\x00' 'System Bus Extende... equal      file path and length, registry path, group, name, tag, error control, module
+drivers    7 PartMgr                           'System32\\Drivers\\PartMgr.sys' 'System Bus Extender... 'System32\\Drivers\\PartMgr.sys' 'System Bus Extender... equal      file path and length, registry path, group, name, tag, error control, module
+drivers    8 VolSnap                           'System32\\Drivers\\VolSnap.sys' 'System Bus Extender... 'System32\\Drivers\\VolSnap.sys' 'System Bus Extender... equal      file path and length, registry path, group, name, tag, error control, module
+drivers    9 atapi                             'system32\\DRIVERS\\atapi.sys\x00' 'SCSI miniport' ta... 'system32\\DRIVERS\\atapi.sys\x00' 'SCSI miniport' ta... equal      file path and length, registry path, group, name, tag, error control, module
+drivers   10 Disk                              'system32\\DRIVERS\\disk.sys\x00' 'SCSI Class' tag 0x2 'system32\\DRIVERS\\disk.sys\x00' 'SCSI Class' tag 0x2 equal      file path and length, registry path, group, name, tag, error control, module
+drivers   11 FltMgr                            'system32\\DRIVERS\\fltMgr.sys\x00' 'FSFilter Infrast... 'system32\\DRIVERS\\fltMgr.sys\x00' 'FSFilter Infrast... equal      file path and length, registry path, group, name, tag, error control, module
+drivers   12 Sr                                'system32\\DRIVERS\\sr.sys\x00' 'FSFilter System Reco... 'system32\\DRIVERS\\sr.sys\x00' 'FSFilter System Reco... equal      file path and length, registry path, group, name, tag, error control, module
+drivers   13 Fastfat                           'System32\\Drivers\\Fastfat.sys' 'Boot file system' t... 'System32\\Drivers\\Fastfat.sys' 'Boot file system' t... equal      file path and length, registry path, group, name, tag, error control, module
+drivers   14 KSecDD                            'System32\\Drivers\\KSecDD.sys' 'Base' tag 0x2 'System32\\Drivers\\KSecDD.sys' 'Base' tag 0x2 equal      file path and length, registry path, group, name, tag, error control, module
+drivers   15 NDIS                              'System32\\Drivers\\NDIS.sys' 'NDIS Wrapper' tag 0xff... 'System32\\Drivers\\NDIS.sys' 'NDIS Wrapper' tag 0xff... equal      file path and length, registry path, group, name, tag, error control, module
+drivers   16 Mup                               'System32\\Drivers\\Mup.sys' 'Network' tag 0x2 'System32\\Drivers\\Mup.sys' 'Network' tag 0x2 equal      file path and length, registry path, group, name, tag, error control, module
+tree      node count                           0x1e                         0x1e                         equal      
+tree       0 SGI-540_ARCx86_mp                 c0 t0 k0 data 64             c0 t0 k0 data 64             equal      every record field, the identifier, the configuration data bytes, the parent
+tree       1 x86 Family 6 Model 7 Stepping 3   c1 t1 k0 data 44             c1 t1 k0 data 44             equal      every record field, the identifier, the configuration data bytes, the parent
+tree       2 x86 Family 6 Model 7 Stepping 3   c1 t2 k0 data 0              c1 t2 k0 data 0              equal      every record field, the identifier, the configuration data bytes, the parent
+tree       3 None                              c6 t37 k32768 data 0         c6 t37 k32768 data 0         equal      every record field, the identifier, the configuration data bytes, the parent
+tree       4 ISA                               c3 t12 k0 data 0             c3 t12 k0 data 0             equal      every record field, the identifier, the configuration data bytes, the parent
+tree       5 COM1                              c4 t17 k0 data 64            c4 t17 k0 data 64            equal      every record field, the identifier, the configuration data bytes, the parent
+tree       6 None                              c5 t35 k0 data 0             c5 t35 k0 data 0             equal      every record field, the identifier, the configuration data bytes, the parent
+tree       7 Floppy                            c4 t13 k0 data 56            c4 t13 k0 data 56            equal      every record field, the identifier, the configuration data bytes, the parent
+tree       8 Floppy1                           c5 t26 k0 data 60            c5 t26 k0 data 60            equal      every record field, the identifier, the configuration data bytes, the parent
+tree       9 USB keyboard ctlr                 c4 t22 k0 data 56            c4 t22 k0 data 56            equal      every record field, the identifier, the configuration data bytes, the parent
+tree      10 USB KEYBOARD                      c5 t32 k0 data 32            c5 t32 k0 data 32            equal      every record field, the identifier, the configuration data bytes, the parent
+tree      11 USB mouse ctlr                    c4 t21 k0 data 24            c4 t21 k0 data 24            equal      every record field, the identifier, the configuration data bytes, the parent
+tree      12 USB PS2 MOUSE                     c5 t31 k0 data 0             c5 t31 k0 data 0             equal      every record field, the identifier, the configuration data bytes, the parent
+tree      13 PARALLEL1                         c4 t20 k0 data 40            c4 t20 k0 data 40            equal      every record field, the identifier, the configuration data bytes, the parent
+tree      14 Internal                          c3 t12 k0 data 0             c3 t12 k0 data 0             equal      every record field, the identifier, the configuration data bytes, the parent
+tree      15 Cobalt Graphics                   c4 t19 k0 data 0             c4 t19 k0 data 0             equal      every record field, the identifier, the configuration data bytes, the parent
+tree      16 1024x 768                         c5 t29 k0 data 0             c5 t29 k0 data 0             equal      every record field, the identifier, the configuration data bytes, the parent
+tree      17 PCI                               c3 t12 k0 data 28            c3 t12 k0 data 28            equal      every record field, the identifier, the configuration data bytes, the parent
+tree      18 PCI                               c3 t12 k1 data 0             c3 t12 k1 data 0             equal      every record field, the identifier, the configuration data bytes, the parent
+tree      19 ATAPI                             c3 t10 k0 data 0             c3 t10 k0 data 0             equal      every record field, the identifier, the configuration data bytes, the parent
+tree      20 IDE                               c4 t13 k0 data 0             c4 t13 k0 data 0             equal      every record field, the identifier, the configuration data bytes, the parent
+tree      21 QEMU HAR DDISK                    c5 t25 k0 data 40            c5 t25 k0 data 40            equal      every record field, the identifier, the configuration data bytes, the parent
+tree      22 SGI REV INFO                      c3 t12 k0 data 280           c3 t12 k0 data 280           equal      every record field, the identifier, the configuration data bytes, the parent
+tree      23 SYS TYPE                          c3 t12 k0 data 28            c3 t12 k0 data 28            equal      every record field, the identifier, the configuration data bytes, the parent
+tree      24 BOARD REV                         c3 t12 k0 data 28            c3 t12 k0 data 28            equal      every record field, the identifier, the configuration data bytes, the parent
+tree      25 COBALT                            c3 t12 k0 data 28            c3 t12 k0 data 28            equal      every record field, the identifier, the configuration data bytes, the parent
+tree      26 COBALT I/O                        c3 t12 k0 data 28            c3 t12 k0 data 28            equal      every record field, the identifier, the configuration data bytes, the parent
+tree      27 DISPLAY ENGINE                    c3 t12 k0 data 28            c3 t12 k0 data 28            equal      every record field, the identifier, the configuration data bytes, the parent
+tree      28 ARC PROM                          c3 t12 k0 data 280           c3 t12 k0 data 280           equal      every record field, the identifier, the configuration data bytes, the parent
+tree      29 ACPI-BIOS                         c3 t12 k0 data 44            c3 t12 k0 data 44            equal      every record field, the identifier, the configuration data bytes, the parent
+disks     list                                 [{'sig': 1578213553, 'name': 'scsi(0)disk(0)rdisk(0)'... [{'sig': 1578213553, 'name': 'scsi(0)disk(0)rdisk(0)'... equal      
+data      SYSTEM hive equals the file, volatile subkeys cleared True                         True                         equal      RegistryBase holds the whole file and RegistryLength its size; each key node's volatile count and list are cleared; the scratch field at node +0x44 is not compared
+data      NLS ANSI table equals the file       True                         True                         equal      the file's bytes at the table's address
+data      NLS OEM table equals the file        True                         True                         equal      the file's bytes at the table's address
+data      NLS case table equals the file       True                         True                         equal      the file's bytes at the table's address
+data      OEM font equals the file's font resource True                         True                         equal      OemFontFile points at the RT_FONT resource
+images    all 24 images equal the host's mapping True                         True                         equal      headers, sections, relocations at the module's own base, imports snapped (host: hostpe.py)
+paging    page directory entries (accessed/dirty ignored) 0x0                          0x0                          equal      
+paging    PTE PCR 0xffdff000: present, writable, type 17 True                         True                         equal      maps a page of the type-17 descriptor
+paging    PTE PCR 0xffdff000 frame             0x3fa                        0x3ee                        expected   placement
+paging    PTE shared 0xffdf0000: present, writable, type 17 True                         True                         equal      maps a page of the type-17 descriptor
+paging    PTE shared 0xffdf0000 frame          0x3fb                        0x3ef                        expected   placement
+paging    table behind PDE 0x3ff: nothing else mapped True                         True                         equal      only the PCR and shared-data pages
+paging    KSEG0 aliases: free, loader image, stack and low temporary memory unmapped, the rest mapped True                         True                         equal      pages of types 2, 4, 8 and 5 below 16 MB have no alias; every other page keeps its alias
+
+195 fields: 147 equal, 48 expected-difference, 0 DIFFERENT

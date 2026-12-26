@@ -1,0 +1,25 @@
+boot: running origin200-setup for a disk (inputs df4f537044cd5a10)
+qemu-system-mips64: warning: nic sgi-ioc3-eth.0 has no peer
+run-qemu: the guest restarted; the processors are little-endian again
+run-qemu: the guest restarted; the processors are little-endian again
+bootcheck: origin200-setup: ok
+Traceback (most recent call last):
+  File "/src/tools/ntsetup/refresh", line 235, in <module>
+    main()
+    ~~~~^^
+  File "/src/tools/ntsetup/refresh", line 231, in main
+    set_display(d, p1, *display)
+    ~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "/src/tools/ntsetup/refresh", line 185, in set_display
+    if swap_display(str(hive), name):
+       ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "/src/tools/ntsetup/refresh", line 144, in swap_display
+    todo, old = pending(h, name)
+                ~~~~~~~^^^^^^^^^
+  File "/src/tools/ntsetup/refresh", line 133, in pending
+    grp, start = h.node_get_value(n, "Group"), h.node_get_value(n, "Start")
+                 ~~~~~~~~~~~~~~~~^^^^^^^^^^^^
+  File "/usr/lib/python3/dist-packages/hivex/__init__.py", line 102, in node_get_value
+    return libhivexmod.node_get_value (self._o, node, key)
+           ~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^
+RuntimeError: Success

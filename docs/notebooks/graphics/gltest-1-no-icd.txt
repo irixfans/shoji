@@ -1,0 +1,22 @@
+window=0003003e
+hdc=01010046
+ChoosePixelFormat=00000004
+SetPixelFormat=00000001
+SetPixelFormat_error=00000006
+DescribePixelFormat_max=00000018
+DescribePixelFormat=00000018
+pfd_flags=000004e5
+pfd_colorbits=00000008
+wglCreateContext=00010000
+wglCreateContext_error=00000006
+wglMakeCurrent=00000001
+wglMakeCurrent_error=00000006
+GL_VENDOR=Microsoft Corporation
+GL_RENDERER=GDI Generic
+GL_VERSION=1.1.0
+glGetError=00000000
+SwapBuffers=00000001
+wglDeleteContext=00000001
+escapes_total=00000002
+esc 00000c04 0000002c 00000008 000000dc
+esc 00001f01 00000000 00000000 00000080

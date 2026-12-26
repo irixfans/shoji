@@ -1,0 +1,14 @@
+boot: running origin200-mp-setup for a disk (inputs caf62ad979adca10)
+run-qemu: the guest restarted; the processors are little-endian again
+run-qemu: the guest restarted; the processors are little-endian again
+bootcheck: origin200-mp-setup: ok
+bootcheck: screen 78+56+488+56+a37533a46c7e3f50f4ae9087a4a9257de2fe920d80a8f3a9b5c17a161d0eb4b1 never showed, script ends; the screen is in <work>/boot/origin200-mp-prom-desktop/serial.log.failed.ppm
+bootcheck: origin200-mp-prom-desktop: screen sysdm: [Errno 2] No such file or directory: '<work>/boot/origin200-mp-prom-desktop/sysdm.ppm'
+bootcheck: origin200-mp-prom-desktop: screen sysdm: [Errno 2] No such file or directory: '<work>/boot/origin200-mp-prom-desktop/sysdm.ppm'
+bootcheck: origin200-mp-prom-desktop: screen sysdm: [Errno 2] No such file or directory: '<work>/boot/origin200-mp-prom-desktop/sysdm.ppm'
+bootcheck: origin200-mp-prom-desktop: screen winmsd-version: [Errno 2] No such file or directory: '<work>/boot/origin200-mp-prom-desktop/winmsd-version.ppm'
+bootcheck: origin200-mp-prom-desktop: screen winmsd-system: [Errno 2] No such file or directory: '<work>/boot/origin200-mp-prom-desktop/winmsd-system.ppm'
+bootcheck: origin200-mp-prom-desktop: screen winmsd-system: [Errno 2] No such file or directory: '<work>/boot/origin200-mp-prom-desktop/winmsd-system.ppm'
+bootcheck: origin200-mp-prom-desktop: screen winmsd-system: [Errno 2] No such file or directory: '<work>/boot/origin200-mp-prom-desktop/winmsd-system.ppm'
+bootcheck: origin200-mp-prom-desktop: FAILED
+exit 1

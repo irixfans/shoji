@@ -1,0 +1,41 @@
+# The Fuel's head E interrupt path under NT, 2026-11-26. QEMU trace events (sgi_xbridge_pci_irq, sgi_xbridge_irq_pin, sgi_xbridge_irq_packet, then qlogic_isp_*) switched on over the monitor while NT's ql10wnt was looping in the run recorded in fuel-prom-desktop-blocked-20261126.boot.txt.
+# QEMU sgi-origami b5d0e2ed2da. The counts cover everything traced from then to the end of the run (the ISP events from a few minutes later than the XBridge's).
+# qlogic_isp_irq level 1: 115
+# sgi_xbridge_pci_irq (a PCI source changed at a head): 360
+# sgi_xbridge_irq_pin (a head's interrupt pin changed): 0
+# sgi_xbridge_irq_packet (a head sent an interrupt packet to the Bedrock): 0
+# The XBridge's source_widget field is the low nibble of the head's control register, which the model resets to 15 for both heads, so it does not tell the heads apart.
+# First XBridge events:
+sgi_xbridge_pci_irq vtime 1163900959269 source_widget 15 device 1 PCI_pin 0 level 0
+sgi_xbridge_pci_irq vtime 1163901081989 source_widget 15 device 1 PCI_pin 0 level 1
+sgi_xbridge_pci_irq vtime 1168893020610 source_widget 15 device 1 PCI_pin 0 level 0
+sgi_xbridge_pci_irq vtime 1168893237019 source_widget 15 device 1 PCI_pin 0 level 1
+sgi_xbridge_pci_irq vtime 1171894308655 source_widget 15 device 1 PCI_pin 0 level 0
+sgi_xbridge_pci_irq vtime 1171894467184 source_widget 15 device 1 PCI_pin 0 level 1
+sgi_xbridge_pci_irq vtime 1177020263615 source_widget 15 device 1 PCI_pin 0 level 0
+sgi_xbridge_pci_irq vtime 1177020462674 source_widget 15 device 1 PCI_pin 0 level 1
+# First ISP events (the bus reset holds the SCSI bus quiet for 3 s, and the next request waits behind it):
+qlogic_isp_irq level 0
+qlogic_isp_host_command cmd 0x5
+qlogic_isp_mbox_command cmd 0x0018
+qlogic_isp_recovery cmd 0x0018 channel 0 target -1 lun -1 handle 0x00000000 retired 0
+qlogic_isp_bus_hold channel 0 quiet for 3 s
+qlogic_isp_mbox_complete cmd 0x0018 result 0x4000
+qlogic_isp_irq level 0
+qlogic_isp_request_ring prod 1 cons 1
+qlogic_isp_host_command cmd 0x7
+qlogic_isp_irq level 0
+qlogic_isp_irq level 1
+qlogic_isp_irq level 0
+qlogic_isp_request_ring prod 2 cons 1
+qlogic_isp_irq level 1
+qlogic_isp_irq level 0
+qlogic_isp_host_command cmd 0x5
+qlogic_isp_mbox_command cmd 0x0018
+qlogic_isp_recovery cmd 0x0018 channel 0 target -1 lun -1 handle 0x00000000 retired 0
+qlogic_isp_bus_hold channel 0 quiet for 3 s
+qlogic_isp_mbox_complete cmd 0x0018 result 0x4000
+qlogic_isp_irq level 0
+qlogic_isp_request_ring prod 2 cons 2
+qlogic_isp_host_command cmd 0x7
+qlogic_isp_irq level 0

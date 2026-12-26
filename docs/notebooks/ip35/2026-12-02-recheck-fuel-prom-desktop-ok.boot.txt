@@ -1,0 +1,2 @@
+bootcheck: fuel-prom-desktop: ok
+exit 0

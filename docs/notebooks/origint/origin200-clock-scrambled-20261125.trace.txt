@@ -1,0 +1,42 @@
+m48t35_clock_read clock read addr:0x7ffb value:0x11
+m48t35_clock_write clock write addr:0x7ffb value:0x51
+m48t35: write of 0x51 to clock register 0x7ffb with the write bit clear
+m48t35_clock_read clock read addr:0x7ffa value:0x30
+m48t35_clock_read clock read addr:0x7ff9 value:0x14
+m48t35_clock_read clock read addr:0x7ff8 value:0x00
+m48t35_clock_read clock read addr:0x7fff value:0x56
+m48t35_clock_read clock read addr:0x7ffe value:0x11
+m48t35_clock_read clock read addr:0x7ffd value:0x25
+m48t35_clock_read clock read addr:0x7ffc value:0x00
+m48t35_clock_write clock write addr:0x7ffb value:0x11
+m48t35: write of 0x11 to clock register 0x7ffb with the write bit clear
+m48t35_clock_read clock read addr:0x7ffb value:0x11
+m48t35_clock_write clock write addr:0x7ffb value:0x51
+m48t35: write of 0x51 to clock register 0x7ffb with the write bit clear
+m48t35_clock_read clock read addr:0x7ffa value:0x30
+m48t35_clock_read clock read addr:0x7ff9 value:0x14
+m48t35_clock_read clock read addr:0x7ff8 value:0x00
+m48t35_clock_read clock read addr:0x7fff value:0x56
+m48t35_clock_read clock read addr:0x7ffe value:0x11
+m48t35_clock_read clock read addr:0x7ffd value:0x25
+m48t35_clock_read clock read addr:0x7ffc value:0x00
+m48t35_clock_write clock write addr:0x7ffb value:0x11
+m48t35: write of 0x11 to clock register 0x7ffb with the write bit clear
+m48t35_clock_read clock read addr:0x7ffb value:0x11
+m48t35_clock_write clock write addr:0x7ffb value:0x91
+m48t35: write of 0x91 to clock register 0x7ffb with the write bit clear
+m48t35_clock_write clock write addr:0x7ffa value:0x30
+m48t35: write of 0x30 to clock register 0x7ffa with the write bit clear
+m48t35_clock_write clock write addr:0x7ff9 value:0x14
+m48t35: write of 0x14 to clock register 0x7ff9 with the write bit clear
+m48t35_clock_write clock write addr:0x7ff8 value:0x01
+m48t35_clock_write clock write addr:0x7fff value:0x05
+m48t35: write of 0x05 to clock register 0x7fff with the write bit clear
+m48t35_clock_write clock write addr:0x7ffe value:0x11
+m48t35: write of 0x11 to clock register 0x7ffe with the write bit clear
+m48t35_clock_write clock write addr:0x7ffd value:0x05
+m48t35: write of 0x05 to clock register 0x7ffd with the write bit clear
+m48t35_clock_write clock write addr:0x7ffc value:0x00
+m48t35: write of 0x00 to clock register 0x7ffc with the write bit clear
+m48t35_clock_write clock write addr:0x7ffb value:0x11
+m48t35: write of 0x11 to clock register 0x7ffb with the write bit clear

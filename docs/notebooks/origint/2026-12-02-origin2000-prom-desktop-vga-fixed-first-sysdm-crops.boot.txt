@@ -1,0 +1,5 @@
+--- first run, before the three sysdm row crops were moved (the 'sgi_hub_led' progress lines and the qemu warning dropped)
+bootcheck: origin2000-prom-desktop: screen sysdm crop [295, 357, 200, 34]: hash 21185efe166ddfa511b5dbd728ea0e860f644103a9b38d3673012548e214d37c, check file has dbdfc3625a2111246e7e009b9fbd5649fc56d754a9cd918ec64411a496e5fc25
+bootcheck: origin2000-prom-desktop: screen sysdm crop [312, 392, 150, 15]: hash fd12f251f01cf0e49d2c5468c7e56f2ddca27bad69753df4dcb579c2d3b16b8d, check file has 03e2a6ad7aac01bc29c8aa15219666e151545d56c6cd460579ca23ce194f6048
+bootcheck: origin2000-prom-desktop: screen sysdm crop [295, 410, 200, 16]: hash b1e690036c798e655be05b531a9b1a238643b58827fed153ee0c54ac525d4f2b, check file has b396fb605ab9b4be33f5f3dac2033b6f498a58bb07a2586586b5a8f1d9df02be
+bootcheck: origin2000-prom-desktop: FAILED

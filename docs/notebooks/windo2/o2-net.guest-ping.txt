@@ -1,0 +1,26 @@
+# NT's ping from the Run box, redirected to D:, read back from the disk image after the run
+# ping -n 10 192.0.2.1
+Reply from 192.0.2.1: bytes=32 time=10ms TTL=64
+Reply from 192.0.2.1: bytes=32 time<10ms TTL=64
+Reply from 192.0.2.1: bytes=32 time<10ms TTL=64
+Reply from 192.0.2.1: bytes=32 time<10ms TTL=64
+Reply from 192.0.2.1: bytes=32 time<10ms TTL=64
+Reply from 192.0.2.1: bytes=32 time<10ms TTL=64
+Reply from 192.0.2.1: bytes=32 time<10ms TTL=64
+Reply from 192.0.2.1: bytes=32 time<10ms TTL=64
+Reply from 192.0.2.1: bytes=32 time<10ms TTL=64
+Reply from 192.0.2.1: bytes=32 time<10ms TTL=64
+# ping -n 10 -l 1400 192.0.2.1
+Reply from 192.0.2.1: bytes=1400 time<10ms TTL=64
+Reply from 192.0.2.1: bytes=1400 time<10ms TTL=64
+Reply from 192.0.2.1: bytes=1400 time<10ms TTL=64
+Reply from 192.0.2.1: bytes=1400 time<10ms TTL=64
+Reply from 192.0.2.1: bytes=1400 time<10ms TTL=64
+Reply from 192.0.2.1: bytes=1400 time<10ms TTL=64
+Reply from 192.0.2.1: bytes=1400 time=10ms TTL=64
+Reply from 192.0.2.1: bytes=1400 time<10ms TTL=64
+Reply from 192.0.2.1: bytes=1400 time<10ms TTL=64
+Reply from 192.0.2.1: bytes=1400 time<10ms TTL=64
+# ipconfig /all (the two lines checked)
+Description . . . . . . . . : SGI MACE Ethernet
+IP Address. . . . . . . . . : 192.0.2.2

@@ -1,0 +1,3 @@
+probe snapshot: C: 5 entries, local source absent
+probe snapshot: D: 1359 entries, local source absent
+probe snapshot: answer-file text is in D:/WINNT/system32/$winnt$.inf

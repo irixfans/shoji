@@ -1,0 +1,9 @@
+== park-delay stage, trace HAL before the fix (verdict FAILED: marker '2 System Processors' not found)
+board Origin 300 (IP35), CPU R14000, RAM 256 MiB
+SPB at 0x1000, vector 35 entries at 0x1800, restart block 0xa0003000
+OS Loader V4.00
+............Sindows HAL (IP35): Bedrock 0x2c11006c, XBridge 0x2d002049 at widget 14, nasid 0, cpu A, Count 315659652 Hz
+HAL: start entry rt 4251886 slices 1 status [0x3 0x0 0xffffffff 0xffffffff]
+HAL: start FALSE rt 4252434 slices 1 status [0x3 0x0 0xffffffff 0xffffffff]
+1 System Processor [256 MB Memory] MultiProcessor Kernel
+HAL: enable irq rt 4467047 slices 1 status [0x3 0x0 0xffffffff 0xffffffff]

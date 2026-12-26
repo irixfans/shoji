@@ -1,0 +1,17 @@
+# pr-nt-offsets: python3 -I tools/toolchain/test_probe_nt_offsets.py -v
+# origin/main 2f846fa924d0e642e622ccaebca67f44f793d3dd, image localhost/shoji-kits:latest (46dcb35925ca) via tools/toolchain/ctr
+# which clang, ls /opt/nt/kits, then the test; exit 0
+/usr/bin/clang
+ddk40b2
+ddk40x
+msvcnt
+kits
+nt4
+test_i386_matches_the_source (__main__.ProbeNtOffsets.test_i386_matches_the_source) ... ok
+test_mipsel_matches_the_source (__main__.ProbeNtOffsets.test_mipsel_matches_the_source) ... ok
+test_probe_ran_for_the_right_target (__main__.ProbeNtOffsets.test_probe_ran_for_the_right_target) ... ok
+
+----------------------------------------------------------------------
+Ran 3 tests in 3.201s
+
+OK

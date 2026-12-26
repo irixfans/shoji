@@ -1,0 +1,5 @@
+run-qemu: the guest restarted; the processors are little-endian again
+run-qemu: the guest restarted; the processors are little-endian again
+bootcheck: origin300-setup: marker not found after offset 14460: 2 System Processors \[[^]]*\] MultiProcessor Kernel
+bootcheck: origin300-setup: FAILED
+exit 1

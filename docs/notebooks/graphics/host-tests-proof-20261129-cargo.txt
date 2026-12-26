@@ -1,0 +1,278 @@
+    Updating crates.io index
+   Compiling mips-cpu v0.0.0 (/w/t/crates/mips-cpu)
+   Compiling hal-display v0.0.0 (/w/t/crates/hal-display)
+   Compiling crime-defs v0.0.0 (/w/t/crates/crime-defs)
+   Compiling arcfw v0.0.0 (/w/t/crates/arcfw)
+   Compiling gl-core v0.0.0 (/w/t/crates/gl-core)
+   Compiling mmio v0.0.0 (/w/t/crates/mmio)
+   Compiling gdi-core v0.0.0 (/w/t/crates/gdi-core)
+   Compiling rad4 v0.0.0 (/w/t/crates/rad4)
+   Compiling gbe v0.0.0 (/w/t/crates/gbe)
+   Compiling newport v0.0.0 (/w/t/crates/newport)
+   Compiling crime v0.0.0 (/w/t/crates/crime)
+warning: value assigned to `b` is never read
+   --> crates/gdi-core/src/stopblock.rs:190:13
+    |
+190 |             b.version = 0;
+    |             ^^^^^^^^^^^^^
+    |
+    = help: maybe it is overwritten before being read?
+    = note: `#[warn(unused_assignments)]` (part of `#[warn(unused)]`) on by default
+
+warning: `gdi-core` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 5.06s
+     Running unittests src/lib.rs (/w/target-host/debug/build/arcfw/78a03b8845968a86/out/arcfw-78a03b8845968a86)
+
+running 60 tests
+test coff::tests::a_big_endian_image_is_refused_not_run ... ok
+test env::tests::names_are_case_insensitive_and_a_set_replaces ... ok
+test coff::tests::a_section_outside_free_ram_is_enomem ... ok
+test coff::tests::a_section_lands_at_its_link_address_masked_to_physical ... ok
+test env::tests::a_name_with_no_field_or_a_value_too_long_is_not_persisted ... ok
+test env::tests::a_blank_nvram_is_reinitialised_to_the_proms_defaults ... ok
+test env::tests::a_write_keeps_the_checksum_the_full_loop_computes ... ok
+test env::tests::seed_text_skips_blanks_and_comments ... ok
+test env::tests::a_damaged_segment_is_replaced ... ok
+test env::tests::a_blank_flash_gets_the_proms_segment_and_the_defaults ... ok
+test env::tests::the_nt_block_round_trips_and_a_flipped_bit_voids_it ... ok
+test env::tests::a_save_adds_nt_names_keeps_spelling_and_rewrites_only_what_changed ... ok
+test env::tests::the_pool_refuses_what_does_not_fit ... ok
+test memdesc::tests::a_loaded_program_splits_the_free_block ... ok
+test memdesc::tests::another_nodes_ram_is_free_memory_after_the_first_nodes ... ok
+test memdesc::tests::next_walks_the_list_and_refuses_a_foreign_pointer ... ok
+test env::tests::a_valid_segment_is_read_and_not_rewritten ... ok
+test memdesc::tests::gaps_are_free_memory_in_arc_numbers ... ok
+test memdesc::tests::ram_past_256_mib_is_not_offered ... ok
+test env::tests::a_checksum_flip_in_the_restart_block_does_not_matter ... ok
+test env::tests::a_body_that_does_not_fit_is_refused_and_leaves_the_flash_alone ... ok
+test restart::tests::a_parked_processor_takes_the_block_of_its_place_among_the_fitted ... ok
+test restart::tests::blocks_chain_and_every_checksum_sums_to_zero ... ok
+test restart::tests::four_blocks_chain_in_order_and_each_parked_processor_readies_only_its_own ... ok
+test tests::a_non_fat_sector_is_not_mounted ... ok
+test tests::a_ragged_write_keeps_the_neighbouring_bytes ... ok
+test tests::a_ram_disk_ends_with_its_last_partition_or_the_loaded_size ... ok
+test restart::tests::the_count_comes_from_the_presence_registers_byte_reversed ... ok
+test tests::a_ram_disk_reads_and_writes_its_sectors_and_stops_at_its_end ... ok
+test tests::byte_reads_cross_sector_edges_and_stop_at_the_end ... ok
+test tests::fat_lookup_reports_what_is_missing ... ok
+test tests::iso_finds_files_by_their_version_suffixed_names ... ok
+test tests::a_contiguous_file_is_read_in_a_few_disk_reads ... ok
+test tests::the_nt_cd_has_setupldr_where_the_loaders_look ... ok
+test tree::tests::a_cd_is_a_floppy_peripheral_under_the_cdrom_controller ... ok
+test tests::with_no_nt_system_setup_runs_from_the_cd_and_only_the_system_partition_is_stored ... ok
+test tree::tests::a_path_names_the_disk_it_ends_on ... ok
+test tests::a_variable_setup_extended_boots_its_first_alternative ... ok
+test tests::keys_arrive_as_8_bit_csi_and_a_lone_escape_stays_an_escape ... ok
+test tests::the_console_is_open_as_ids_0_and_1_and_a_second_open_returns_them ... ok
+test tests::partition_zero_is_the_whole_disk_and_n_the_nth_mbr_entry ... ok
+test tests::osloader_opens_reads_seeks_and_loads_from_the_system_partition ... ok
+test tests::first_boot_finds_the_nt_layout_and_keeps_it_in_the_store ... ok
+test tree::tests::a_resource_list_carries_ports_then_device_data ... ok
+test tests::osmode_irix_asks_for_irix_in_any_case_and_nt_or_nothing_does_not ... ok
+test tests::logical_drives_follow_the_primaries_and_the_extended_partition_is_not_one ... ok
+test tests::fat_files_read_back_whole_and_in_pieces ... ok
+test tests::setupldr_comes_off_the_cd_through_cdrom_fdisk ... ok
+test tests::a_raw_partition_can_be_written_and_a_file_cannot ... ok
+test tests::argv_names_the_program_then_the_seven_variables ... ok
+test tree::tests::an_empty_key_matches_any_node_and_a_wrong_key_none ... ok
+test tree::tests::an_identifier_is_handed_out_with_its_nul_inside_the_length ... ok
+test tree::tests::components_are_reachable_by_address_the_way_nt_walks_them ... ok
+test tree::tests::every_processor_gets_a_node_with_its_caches_and_fpu ... ok
+test tree::tests::the_cache_key_is_arcs_log2_size_line_and_refill ... ok
+test tree::tests::the_component_is_36_bytes_with_the_identifier_pointer_last ... ok
+test tests::a_program_may_not_load_over_the_stage ... ok
+test tests::the_config_tree_and_memory_list_are_reachable_by_address ... ok
+test tests::the_time_comes_from_the_clock_and_milliseconds_from_the_stage ... ok
+test tests::setup_does_not_start_over_an_installed_system_or_without_its_loader ... ok
+
+test result: ok. 60 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.18s
+
+     Running unittests src/lib.rs (/w/target-host/debug/build/crime/0c41a0046ef6acbe/out/crime-0c41a0046ef6acbe)
+
+running 30 tests
+test gdi::tests::a_copy_names_the_source_pixel_under_the_first_vertex_and_changes_the_draw_mode_once ... ok
+test gdi::tests::a_push_by_the_engine_loads_the_linear_window_and_transfers_whole_rows_from_it ... ok
+test gdi::tests::a_push_waits_for_the_engine_only_when_it_has_work_and_stores_dwords_where_it_can ... ok
+test gdi::tests::a_push_falls_back_to_cpu_stores_at_16_bits_and_under_the_pass_through_rule_and_a_copy_restores_the_tile_source ... ok
+test gdi::tests::the_colour_is_replicated_across_the_word_at_the_narrow_depths ... ok
+test gdi::tests::stream::a_long_span_run_at_8_bits_is_a_transfer_from_the_mirror_after_its_write_back ... ok
+test gdi::tests::with_no_acceleration_the_engine_is_never_asked_to_draw ... ok
+test gdi::tests::stream::a_long_span_run_at_32_bits_is_a_transfer_from_the_mirror_after_its_write_back ... ok
+test gdi::tests::a_fill_is_a_colour_a_primitive_and_a_committed_vertex_pair_whatever_its_size ... ok
+test gdi::tests::a_push_by_the_engine_takes_few_stores_and_waits_for_the_engine_to_finish ... ok
+test tests::a_word_register_follows_the_lane_of_each_rule ... ok
+test tests::an_id_that_matches_neither_pattern_is_refused ... ok
+test tests::cold_reset_sets_bit_11_under_each_rule ... ok
+test tests::descriptor_fields_are_big_endian_by_byte_address ... ok
+test gdi::tests::the_tile_table_is_a_grid_of_sixteen_entries_a_row_four_to_a_doubleword ... ok
+test tests::the_moved_rule_issues_the_old_addresses_and_values ... ok
+test tests::detects_each_rule_from_the_id ... ok
+test tests::the_rules_map_onto_the_mmio_rule ... ok
+test tests::ram_stores_reach_a_big_endian_device_in_order_under_each_rule ... ok
+test gdi::tests::stream::short_rows_under_the_engines_minimum_go_by_the_engine_together ... ok
+test gdi::tests::stream::rows_of_one_extent_at_32_bits_cost_one_transfer_instead_of_one_each ... ok
+test gdi::tests::stream::rows_of_one_extent_at_8_bits_cost_one_transfer_instead_of_one_each ... ok
+test refresh::tests::only_changed_bands_are_pushed_and_the_budget_leaves_the_rest_marked ... ok
+test refresh::tests::a_push_puts_each_pixel_in_its_tile_in_the_displays_byte_order_under_each_rule ... ok
+test gdi::tests::stream::a_span_fill_at_16_bits_gives_the_engine_the_555_pixel_in_both_halves ... ok
+test gdi::tests::stream::a_span_fill_at_8_bits_gives_the_engine_the_palette_index_in_every_byte ... ok
+test gdi::tests::stream::a_span_fill_at_32_bits_gives_the_engine_red_on_top_and_leaves_the_fourth_byte_clear ... ok
+test gdi::tests::a_push_lays_the_mirror_down_row_by_row_in_the_displays_byte_order_at_each_depth ... ok
+test gdi::tests::stream::a_short_span_run_is_stored_by_the_cpu_at_8_16_and_32_bits ... ok
+test gdi::tests::stream::a_long_span_run_is_stored_by_the_cpu_at_16_bits_and_under_the_pass_through_rule ... ok
+
+test result: ok. 30 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 46.01s
+
+     Running unittests src/lib.rs (/w/target-host/debug/build/gdi-core/c1e4f0d9625097b7/out/gdi_core-c1e4f0d9625097b7)
+
+running 29 tests
+test dirty::tests::a_rectangle_that_bridges_two_pulls_them_together ... ok
+test dirty::tests::rectangles_far_apart_stay_apart_and_the_list_can_fill ... ok
+test dirty::tests::strips_that_touch_become_one_rectangle ... ok
+test glesc::tests::a_longer_list_is_counted_and_indexed_from_one ... ok
+test glesc::tests::a_one_entry_list_answers_describe_pixel_format_as_the_fixed_format_did ... ok
+test glesc::tests::a_stream_surface_holds_no_pixels_and_a_return_to_pixels_sizes_them_again ... ok
+test glesc::tests::the_cpu_format_describes_as_the_one_fixed_format_did ... ok
+test glesc::tests::rows_land_where_the_header_says_and_nowhere_else ... ok
+test glstream::tests::a_short_or_unknown_op_stops_the_stream_after_the_whole_ops_before_it ... ok
+test glstream::tests::at_32_bits_a_fill_stores_the_masked_value_in_every_mirror_pixel ... ok
+test platform::tests::a_failed_text_run_pushes_the_whole_call ... ok
+test platform::tests::a_fill_the_chip_does_pushes_nothing ... ok
+test platform::tests::a_head_that_queues_takes_every_rectangle_in_one_call_inside_one_board_sequence ... ok
+test platform::tests::a_fill_the_chip_declines_is_pushed_once_and_clipped_to_the_screen ... ok
+test platform::tests::overlapping_copies_never_reach_the_chip ... ok
+test platform::tests::board_sequences_nest_and_the_chip_hears_of_the_outermost ... ok
+test platform::tests::rows_of_the_mirror_are_what_a_push_reads ... ok
+test platform::tests::the_chip_hears_of_an_owner_change_once_and_not_of_a_repeat ... ok
+test platform::tests::the_defaults_push_each_rectangle_in_order_and_the_other_hooks_do_nothing ... ok
+test platform::tests::the_stop_block_says_mid_command_only_while_a_sequence_is_open ... ok
+test stopblock::tests::a_reply_must_name_a_whole_block_of_this_version ... ok
+test stopblock::tests::another_version_a_short_slice_or_an_overlong_tail_is_refused ... ok
+test stopblock::tests::the_words_round_trip_and_match_the_struct_in_memory ... ok
+test glesc::tests::rgba_converts_to_masks_and_to_the_nearest_palette_entry ... ok
+test glstream::tests::a_bad_op_still_delivers_the_rectangle_held_before_it ... ok
+test glstream::tests::rows_of_one_extent_one_under_another_are_one_push_when_the_chip_asks_and_a_fill_ends_the_rectangle ... ok
+test glstream::tests::a_fill_is_clipped_to_the_window_written_to_the_mirror_and_given_to_the_chip_once ... ok
+test glstream::tests::without_the_chips_ask_every_row_is_its_own_push_as_before ... ok
+test glstream::tests::a_pixel_run_is_converted_into_the_mirror_and_pushed_as_its_visible_part ... ok
+
+test result: ok. 29 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running unittests src/lib.rs (/w/target-host/debug/build/gl-core/0508c5796baea8c2/out/gl_core-0508c5796baea8c2)
+
+running 30 tests
+test math::tests::floor_rounds_toward_minus_infinity ... ok
+test math::tests::sincos_matches_the_exact_values_at_the_quadrants_and_30_degrees ... ok
+test math::tests::sqrt_is_close_for_a_range_of_inputs ... ok
+test math::tests::the_normal_matrix_of_a_rotation_is_the_rotation_and_of_a_scale_is_its_inverse ... ok
+test span::tests::a_clear_goes_out_after_what_came_before_it_and_before_what_follows ... ok
+test span::tests::a_row_that_changes_is_a_pixel_run_with_its_long_flat_stretches_cut_out ... ok
+test span::tests::a_short_flat_stretch_stays_in_the_run_and_a_pixel_drawn_over_goes_out_once_in_its_last_colour ... ok
+test span::tests::rows_of_one_flat_colour_and_extent_become_one_fill_whichever_way_they_stack ... ok
+test span::tests::take_cuts_at_op_boundaries_and_always_makes_progress ... ok
+test tests::a_back_end_hears_of_state_once_per_change_and_gets_window_space_triangles ... ok
+test tests::a_back_facing_triangle_is_culled_only_when_asked ... ok
+test tests::a_directional_light_down_the_normal_gives_ambient_plus_diffuse ... ok
+test tests::a_scissored_clear_fills_only_its_rectangle_and_keeps_a_masked_depth ... ok
+test tests::a_texture_maps_its_texels_to_the_quad_nearest ... ok
+test tests::a_triangle_through_the_near_plane_is_clipped_not_dropped ... ok
+test tests::a_window_aligned_quad_covers_exactly_its_pixels ... ok
+test slots::tests::the_table_has_336_distinct_names_in_the_known_places ... ok
+test tests::lighting_follows_the_modelview_matrix_through_a_push_a_rotation_and_a_pop ... ok
+test tests::quads_that_share_an_edge_leave_no_gap_and_no_double_pixel ... ok
+test tests::state_errors_are_reported_once_and_cleared ... ok
+test tests::the_matrices_and_helpers_the_guest_program_probes_have_these_bits ... ok
+test tests::the_nearer_quad_wins_in_either_order ... ok
+test tests::the_scene_draws_both_cubes_and_the_overlay ... ok
+test tests::the_scene_as_a_span_stream_paints_the_same_window_from_far_fewer_words_than_pixels ... ok
+test tests::the_scene_has_the_hash_and_counts_the_boot_check_names ... ok
+test tests::the_scene_window_on_a_true_colour_screen_is_the_frame_as_rgb_top_row_first ... ok
+test tests::the_scene_is_the_same_frame_every_time ... ok
+test tests::random_primitives_under_every_state_draw_the_pixels_depths_and_counts_they_always_did ... ok
+test tests::the_64_bit_walk_draws_what_the_32_bit_walk_does ... ok
+test tests::the_benchmark_scenes_draw_the_frames_they_always_did ... ok
+
+test result: ok. 30 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.57s
+
+     Running unittests src/lib.rs (/w/target-host/debug/build/newport/14fac7668f30a914/out/newport-14fac7668f30a914)
+
+running 19 tests
+test display::tests::a_full_screen_scrolls_up_one_row_and_clears_the_last ... ok
+test display::tests::a_glyph_is_a_background_cell_then_one_stipple_row_per_scan_line ... ok
+test cmap::tests::the_depth_bit_counts_only_above_board_revision_1 ... ok
+test display::tests::taking_the_display_loads_white_on_blue_into_the_text_palette_and_clears ... ok
+test gdi::tests::a_copy_moves_by_the_difference_and_a_negative_one_wraps_in_16_bits ... ok
+test gdi::tests::a_fill_is_a_handful_of_register_writes_whatever_its_size ... ok
+test gdi::tests::a_glyph_is_one_stipple_word_a_row_with_the_leftmost_pixel_on_top ... ok
+test gdi::tests::a_move_is_two_position_writes_and_a_move_off_the_screen_edge_hides_the_glyph ... ok
+test gdi::tests::a_glyph_wider_than_a_stipple_word_is_drawn_in_strips_of_32_columns ... ok
+test gdi::tests::a_pointer_is_a_glyph_in_two_planes_loaded_then_placed_by_its_hot_spot_and_switched_on ... ok
+test gdi::tests::a_packed_word_follows_the_lane_rule_like_a_single_pixel ... ok
+test gdi::tests::a_push_sends_four_pixels_a_word_and_pads_the_last_word_of_a_row_with_zero_pixels ... ok
+test gdi::tests::an_image_that_inverts_the_screen_or_is_not_ours_is_turned_down_and_the_cursor_stays_off ... ok
+test gdi::tests::inside_a_batch_a_fill_in_the_same_colour_stores_only_its_corners_and_a_new_colour_one_more ... ok
+test gdi::tests::the_glyph_loads_after_the_cursor_goes_off_and_the_bus_is_checked_before_it_and_every_16_words ... ok
+test gdi::tests::with_no_acceleration_every_call_is_a_push_of_its_pixels_in_the_lanes_found ... ok
+test rex3::tests::display_bus_accesses_store_the_old_addresses_and_words ... ok
+test rex3::tests::the_moved_rule_gives_the_old_words ... ok
+test rex3::tests::the_rules_map_onto_the_mmio_rule ... ok
+
+test result: ok. 19 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (/w/target-host/debug/build/rad4/fc798874fd5f07c3/out/rad4-fc798874fd5f07c3)
+
+running 14 tests
+test display::tests::data_that_is_not_ours_or_does_not_fit_the_frame_buffer_is_refused ... ok
+test display::tests::the_node_data_round_trips_and_a_mode_fills_in_the_geometry ... ok
+test tests::horizontal_bank_0_enables_display_after_the_blank_and_marks_the_line_end_two_words_early ... ok
+test tests::horizontal_sync_window_is_inverted_in_banks_0_and_1_and_plain_in_bank_3 ... ok
+test tests::a_mode_is_programmed_in_the_drivers_order_between_two_board_control_writes ... ok
+test tests::the_bus_interface_gets_a_32_bit_local_bus_and_the_dma_read_command ... ok
+test tests::the_pll_bytes_give_each_modes_pixel_clock_from_a_33_mhz_reference ... ok
+test tests::the_mode_table_is_the_drivers_with_a_stride_of_four_times_the_width ... ok
+test tests::the_sync_output_bit_follows_type_and_polarity_five_words_late ... ok
+test tests::the_vertical_bank_blanks_the_lines_before_and_after_and_pulses_at_the_frame_start ... ok
+test tests::the_general_initialisation_writes_the_configuration_registers_the_driver_does ... ok
+test tests::clearing_opens_the_mask_for_the_visible_area_and_leaves_the_top_byte_masked_after ... ok
+test tests::start_runs_the_bus_ramdac_mode_and_clear_in_that_order ... ok
+test display::tests::the_boot_screen_is_white_text_on_blue_at_the_frame_buffer_address ... ok
+
+test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.39s
+
+   Doc-tests arcfw
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests crime
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests gdi_core
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests gl_core
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests newport
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests rad4
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+EXIT 0

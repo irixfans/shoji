@@ -1,0 +1,26 @@
+# origin200-audio, one run on 2026-11-29 (started 10:02 MST, 2400 s cap, ended 10:51)
+# command: tools/bootslot/bootslot tools/bootcheck/boot origin200-audio  (BOOT_SCREEN="60 120", STAGE=devarc)
+# shoji: origin/main 23088567005c7d19ca42caf5bd3abed68dae4b8c, HALs and drivers rebuilt with tools/bootcheck/stage-build
+# QEMU: qemu-system-mips64 11.1.90 (v11.2.0-rc0-6658-gec4c0aa6eb22), sgi-origami ec4c0aa6eb2, one commit behind
+#   origin/sgi-origami 533beeb4c28 (a PIC change; the Origin 200 has no PIC); worktree p-tezro-q, build-fast
+# machine: -M origin200 -m 128M -smp 1, QEMU VGA at Bridge slot 5, -device sgi-rad1-pci,addr=4 with aes-audiodev=snd0
+# disk: INSTALLED = nt4-installed-desktop.qcow2 (magnum NT 4.0 build 1381 install) converted to raw
+# result: exit 1; serial.log 0 bytes, 0 capture frames; every screendump the same blank frame (sha256 prefix 15e7d086f38e02fb)
+# host: load average about 140 while the run waited for and held a boot slot
+qemu-system-mips64: warning: nic sgi-ioc3-eth.0 has no peer
+bootcheck: origin200-audio: audio: capture: 0 frames at 44100 Hz
+bootcheck: origin200-audio: audio: no click in the capture
+bootcheck: origin200-audio: audio: volume 1: no earlier pass to look after
+bootcheck: origin200-audio: audio: FAILED
+Traceback (most recent call last):
+  File "<checkout>/tools/bootcheck/bootcheck", line 808, in <module>
+    sys.exit(main())
+             ~~~~^^
+  File "<checkout>/tools/bootcheck/bootcheck", line 800, in main
+    problems = verify(check, a.log, shots, blobs, a.proof)
+  File "<checkout>/tools/bootcheck/bootcheck", line 165, in verify
+    got = crop_hash(shots[name], s["crop"])
+  File "<checkout>/tools/bootcheck/bootcheck", line 133, in crop_hash
+    raise ValueError(f"{path} is {w}x{h}; crop {crop} falls outside it")
+ValueError: <scratch>/work/boot/origin200-audio/desktop.ppm is 640x480; crop [0, 572, 58, 28] falls outside it
+rc=1

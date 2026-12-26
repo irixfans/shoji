@@ -1,0 +1,3 @@
+boot: kept origin200-mp-setup disk <bench>
+bootcheck: origin200-mp-prom-desktop: ok
+exit 0

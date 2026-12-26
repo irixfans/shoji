@@ -1,0 +1,9 @@
+ship-image.sh output, shoji 3bf09eae plus the check change, stock PROM 4.18 11230c35
+size                 ok  524288 bytes of 524288, 219246 still erased (0xff)
+segment sums         ok  sloader, post1, firmware, env, version good
+big-endian half      ok  393184 bytes equal to its build
+little-endian half   ok  393184 bytes equal to its build
+little-endian sloader ok  at 0x6c000
+little-endian post1  ok  at 0x70400
+ARC layer            ok  47312 bytes equal to its build
+e648d18c6f7b851c70dedc74d08ed2b8d3651e7ba6a24bb7dd92a43966229ad6  prom.bin

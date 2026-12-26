@@ -1,0 +1,81 @@
+# o2-desktop (ntarc) with a stop-test HAL: STOP 0x57494E32 (parameter 1 0x101) 15 s of clock ticks after the video port took the display, on the GBE (screen dump o2-bluescreen-stop-20261125.png), QEMU sgi-origami-o2-unified-20261122 57c5ed7f2e7 build-fast; the whole serial console
+
+
+
+ntarc: NT ARC stage
+board O2 (IP32), CPU MIPS-R5000, RAM 128 MiB
+CRIME id 0xa1
+scsi(0) target 1: QEMU    QEMU HARDDISK   2.5+ 202 MiB, 512-byte blocks
+ntarc: GBE CTRLSTAT 0x300ff011 DOTCLOCK 0x10410c VT_XY 0x112a3 XYMAX 0x326540 FRM 0x7e00001 0x7e00001 PIX_EN 0x52d3eb 0x326300
+boot variables derived from the NT layout on disk
+SPB at 0x1000, vector 35 entries at 0x1800, restart block 0xa0002000
+memory descriptors:
+  type 0 ExceptionBlock       base 0x00000000 size 0x1000 (4 KiB)
+  type 1 SystemParameterBlock base 0x00001000 size 0x1000 (4 KiB)
+  type 6 FirmwarePermanent    base 0x00002000 size 0x2000 (8 KiB)
+  type 5 FirmwareTemporary    base 0x00004000 size 0x5c000 (368 KiB)
+  type 2 FreeMemory           base 0x00060000 size 0x7ba0000 (126592 KiB)
+  type 6 FirmwarePermanent    base 0x07c00000 size 0x400000 (4096 KiB)
+configuration tree:
+  class 0 type 0 key 0 flags 0x0 cfg 0 id 'SGI-IP32'
+    class 1 type 1 key 0 flags 0x0 cfg 0 id 'MIPS-R5000'
+      class 2 type 3 key 17104899 flags 0x0 cfg 0 id ''
+      class 2 type 4 key 17104899 flags 0x0 cfg 0 id ''
+      class 1 type 2 key 0 flags 0x0 cfg 0 id 'MIPS-R5000FPC'
+    class 3 type 12 key 0 flags 0x0 cfg 0 id 'PCI'
+      class 4 type 17 key 0 flags 0x78 cfg 64 id 'MACE-UART-A'
+    class 3 type 10 key 0 flags 0x0 cfg 0 id 'AIC78XX'
+      class 4 type 13 key 1 flags 0x0 cfg 0 id ''
+        class 5 type 25 key 0 flags 0x60 cfg 0 id 'QEMU    QEMU HARDDISK   2.5+'
+    class 3 type 12 key 0 flags 0x0 cfg 0 id 'IP32-Internal Bus'
+      class 4 type 19 key 0 flags 0x50 cfg 56 id 'SGI-CRM, Rev B/C'
+executing scsi(0)disk(1)rdisk(0)partition(1)\os\winnt40\osloader.exe
+OS Loader V4.00
+[3;1H
+Press spacebar NOW to invoke Hardware Profile/Last Known Good menu
+[2;1H..[K.[J..........windo2 HAL: CRIME id 0xa1, MACE rev 0x1, Count 100107738 Hz (1411420 Count in 939934 CRIME ticks)
+Microsoft (R) Windows NT (TM) Version 4.0 (Build 1381: Service Pack 1).
+1 System Processor [124 MB Memory] 
+macekbd: keyboard reset replies 00aafa02
+macekbd: keyboard enable replies 0000fa01
+macekbd: mouse reset replies 00aafa03
+macekbd: mouse enable replies 0000fa01
+macekbd: ready
+......
+*** STOP: 0x57494E32 (0x00000101,0x00000000,0x00000000,0x00000000)
+
+Machine State at Call to Bug Check PC : 8019A1D4 PSR : A0000081
+
+AT :       0  V0 :801A0000  V1 :     5DB  A0 :57494E32
+A1 :     101  A2 :       0  A3 :       0  T0 :80134C7C
+T1 :       2  T2 :802B1000  T3 :    1A8E  T4 :802A4000
+T5 :802A9CC8  T6 :       1  T7 :802A7000  T8 :8018821C
+T9 :A0000081  S0 :802A9CC8  S1 :E1A0F47D  S2 :802A6FCF
+S3 :802B1A24  S4 :       0  S5 :A0008081  S6 :A000FC80
+S7 :       0  S8 :802A9CC8  GP :80154D88  SP :802A6F90
+RA :8019A1D4  LO :       0  HI :       0  FSR:  800004
+F0 :       0  F1 :       0  F2 :       0  F3 :       0
+F4 :41800000  F5 : 1DD7CBC  F6 :41800000  F7 :       0
+F8 :       0  F9 :       0  F10:       0  F11:       0
+F12:       0  F13:       0  F14:       0  F15:       0
+F16:       0  F17:       0  F18:       0  F19:       0
+F20:1B478424  F21:80173E70  F22:      1F  F23: 22A9ED0
+F24:802B1C50  F25:       0  F26:       0  F27:       0
+F28:       0  F29:       0  F30:       0  F31:802B1A60
+
+Callee-Sp Return-Ra  Dll Base - Name
+ 802A6F90 8019A1D4 : 80060000 - ntoskrnl.exe
+ 802A6FB0 80199D84 : 80183000 - hal.dll
+ 802A6FE0 800F6764 : 80183000 - hal.dll
+ 802A9CC8 801009BC : 80060000 - ntoskrnl.exe
+ 802A9F20 80188220 : 80060000 - ntoskrnl.exe
+ 802A9F20 80188044 : 80183000 - hal.dll
+ 802A9F38 801859C4 : 80183000 - hal.dll
+ 802A9F58 8010AFB4 : 80183000 - hal.dll
+
+IRQL : 8, DPC Active : FALSE, SYSVER 0xf0000565
+Processor Id 35.33, Icache : 32768, Dcache : 32768
+Dll Base DateStmp - Name80060000 32559b0a - ntoskrnl.exe80183000 6b06a214 - hal.dll8024A000 31ed0743 - ncr53c9x.sys8024F000 31ec6d58 - SCSIPORT.SYS8025B000 31ed0751 - aic78xx.sys80267000 31ed234f - Disk.sys8026D000 31ec6d5b - CLASS2.SYS80272000 31ec6dd8 - Fastfat.sysF547F000 31ec6ffc - Fs_Rec.SYSF541F000 31ec6d84 - Null.SYSF549E000 31ed8662 - KSecDD.SYSF543F000 31ec6d59 - Beep.SYSF544D000 6b06a172 - i8042prt.sysF54BD000 31ec6d80 - mouclass.sysF54DC000 31ec6d7d - kbdclass.sysF54A2000 31f506f8 - videoprt.sysF5464000 6b06a138 - Jazzg364.SYSF546C000 31ec6de0 - Msfs.SYSFCDBF000 31ec6dd9 - Npfs.SYSFCD8A000 31ec7005 - NDIS.SYSDE000000 31f94556 - win32k.sysF551A000 31ee85e3 - framebuf.dll
+Restart and set the recovery options in the system control panel
+or the /CRASHDEBUG system start option. If this message reappears,
+contact your system administrator or technical support group.

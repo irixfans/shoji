@@ -1,0 +1,10 @@
+# kona-accel (onyx2-kona-gdi-scene, serial line)
+gdi image bus_writes=1259558 bus_reads=0 hw_fills=0 hw_copies=0 hw_text_runs=0 pushes=1
+gdi fills bus_writes=23000 bus_reads=0 hw_fills=1000 hw_copies=0 hw_text_runs=0 pushes=0
+gdi copies bus_writes=4134000 bus_reads=0 hw_fills=0 hw_copies=0 hw_text_runs=0 pushes=1000
+gdi text bus_writes=1692178 bus_reads=0 hw_fills=0 hw_copies=0 hw_text_runs=0 pushes=501
+# kona-punt (KONA_DLL=kona-punt)
+gdi image bus_writes=1259558 bus_reads=0 hw_fills=0 hw_copies=0 hw_text_runs=0 pushes=1
+gdi fills bus_writes=4134000 bus_reads=0 hw_fills=0 hw_copies=0 hw_text_runs=0 pushes=1000
+gdi copies bus_writes=4134000 bus_reads=0 hw_fills=0 hw_copies=0 hw_text_runs=0 pushes=1000
+gdi text bus_writes=1691000 bus_reads=0 hw_fills=0 hw_copies=0 hw_text_runs=0 pushes=500

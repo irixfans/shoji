@@ -1,0 +1,18 @@
+run prom-20261204T134145-4f302a
+requests: first divergence at request 249298
+    io w 8 0x9200000001210010 0x20001210010 0x0
+    io r 8 0x9200000001000020 0x20001000020
+    io w 8 0x9200000001000090 0x20001000090 0x74
+    io w 8 0x9200000001600010 0x20001600010 0x1
+  stock io r pass 0x20001000020=0x0/0x0   (pc 0xc00000001fc5aa98, record 1255537)
+  ours  io r 8 0x9200000001000020 0x20001000020   (pc 0xc00000001fc15078, record 1255106)
+ram stores: first divergence at record 46 (4965 stock, 45 ours)
+  stock 8-byte store 0x1041a8 <- 0x0
+  stock 8-byte store 0x1041a0 <- 0x7f0000000005aa38
+  stock 8-byte store -0x1 <- 0xa8000000001041b9
+  stock 1-byte store 0x1041b8 <- 0x64
+  stock 8-byte store -0x1 <- 0xa8000000001041ba
+  ours  8-byte store 0x1041a8 <- 0x0
+  ours  8-byte store 0x1041a0 <- 0x7f0000000005aa38
+console: differs at byte 0: stock b'_ABCDEFGHIJKLMN00\r\n\r', ours b''
+diff exit 1

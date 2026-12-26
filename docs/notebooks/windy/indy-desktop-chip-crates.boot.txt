@@ -1,0 +1,6 @@
+# indy-desktop: chip-crate tree 9a11165, serial console from the HAL banner on (the loader trace before it is omitted)
+
+Windy HAL (IP24 Indy): MC rev 3, IOC 1.3, R4400SC, Count 75012847 Hz
+Microsoft (R) Windows NT (TM) Version 4.0 (Build 1381: Service Pack 1).
+1 System Processor [226 MB Memory] 
+......

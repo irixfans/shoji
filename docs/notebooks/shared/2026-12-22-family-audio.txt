@@ -1,0 +1,189 @@
+Verdict lines of the Origin family audio runs, 2026-12-22 (emulator only). SERIAL is the driver's line on a machine with no audio board.
+
+== base-origin200-blank-iso-setup
+bootcheck: origin200-blank-iso-setup: ok
+checkinstall: FAIL service rad1 Start = None, wanted 1
+checkinstall: FAIL service rad1 Type = None, wanted 1
+checkinstall: FAIL service rad1 Group = None, wanted 'Base'
+checkinstall: FAIL software \Microsoft\Windows NT\CurrentVersion\Drivers32 wave = 'mmdrv.dll', wanted 'rad1.dll'
+checkinstall: 35 of 39 assertions hold, 4 FAILED
+
+== base-origin300-blank-iso-setup
+bootcheck: origin300-blank-iso-setup: ok
+checkinstall: FAIL service ice1724 Start = None, wanted 1
+checkinstall: FAIL service ice1724 Type = None, wanted 1
+checkinstall: FAIL service ice1724 Group = None, wanted 'Base'
+checkinstall: FAIL software \Microsoft\Windows NT\CurrentVersion\Drivers32 wave = 'mmdrv.dll', wanted 'ice1724.dll'
+checkinstall: 36 of 40 assertions hold, 4 FAILED
+
+== final-origin200-origin200-blank-iso-setup
+bootcheck: origin200-blank-iso-setup: ok
+checkinstall: 41 of 41 assertions hold
+
+== final-origin300-origin300-blank-iso-setup
+bootcheck: origin300-blank-iso-setup: ok
+checkinstall: 42 of 42 assertions hold
+
+== final-origin2000-impact-origin2000-impact-blank-iso-setup
+bootcheck: origin2000-impact-blank-iso-setup: ok
+checkinstall: 41 of 41 assertions hold
+
+== final-onyx2-onyx2-blank-iso-setup
+bootcheck: onyx2-blank-iso-setup: ok
+checkinstall: 41 of 41 assertions hold
+
+== final-rad4-rad4-blank-iso-setup
+bootcheck: rad4-blank-iso-setup: ok
+checkinstall: 41 of 41 assertions hold
+
+== final-fuel-vpro-fuel-vpro-blank-iso-setup
+bootcheck: fuel-vpro-blank-iso-setup: ok
+checkinstall: 42 of 42 assertions hold
+
+== cd-origin200-origin200-audio
+bootcheck: origin200-iso-setup: ok
+checkinstall: 34 of 34 assertions hold
+checkinstall: 34 of 34 assertions hold
+bootcheck: origin200-audio: audio: capture: 750408 frames at 44100 Hz
+bootcheck: origin200-audio: audio: click starts at frame 574803.000: the source plays 572598.000 frames from its own frame numbers; its tone is 85987 frames
+bootcheck: origin200-audio: audio: left: gain 1.0000, tone +0.000 frames from where the click puts it, residual 1.51e-05 of the amplitude, 900 Hz share 1.00000, last frame +0.0 from the source's, over
+bootcheck: origin200-audio: audio: right: gain 1.0000, tone +0.000 frames from where the click puts it, residual 1.51e-05 of the amplitude, 1800 Hz share 1.00000, last frame +0.0 from the source's, ov
+bootcheck: origin200-audio: audio: volume 1 (set 49152, 24576): capture: 750408 frames at 44100 Hz
+bootcheck: origin200-audio: audio: volume 1 (set 49152, 24576): click starts at frame 664210.000: the source plays 662005.000 frames from its own frame numbers; its tone is 85987 frames
+bootcheck: origin200-audio: audio: volume 1 (set 49152, 24576): left: gain 1.0000 of the expected 0.7500, tone -0.000 frames from where the click puts it, residual 4.73e-05 of the amplitude, 900 Hz sh
+bootcheck: origin200-audio: audio: volume 1 (set 49152, 24576): right: gain 1.0000 of the expected 0.3750, tone -0.000 frames from where the click puts it, residual 9.28e-05 of the amplitude, 1800 Hz 
+bootcheck: origin200-audio: audio: ok
+bootcheck: origin200-audio: record: recording: 65536 frames at 44100 Hz
+bootcheck: origin200-audio: record: left: gain 0.9320, residual 2.73e-01 of the amplitude, 1000 Hz share 1.00000, over 61126 frames
+bootcheck: origin200-audio: record: right: gain 0.7672, residual 5.90e-01 of the amplitude, 2000 Hz share 1.00000, over 61126 frames
+bootcheck: origin200-audio: record: left residual is above 0.1
+bootcheck: origin200-audio: record: right gain 0.7672 is outside 0.9 to 1.1
+bootcheck: origin200-audio: record: right residual is above 0.1
+bootcheck: origin200-audio: record: FAILED
+bootcheck: origin200-audio: audio check FAILED (see its lines above)
+bootcheck: origin200-audio: FAILED
+
+== cd-origin2000-origin2000-audio
+bootcheck: origin2000-iso-setup: ok
+checkinstall: 34 of 34 assertions hold
+checkinstall: 34 of 34 assertions hold
+bootcheck: origin2000-audio: audio: capture: 402403 frames at 44100 Hz
+bootcheck: origin2000-audio: audio: click starts at frame 226197.000: the source plays 223992.000 frames from its own frame numbers; its tone is 85987 frames
+bootcheck: origin2000-audio: audio: left: gain 1.0000, tone +0.000 frames from where the click puts it, residual 1.51e-05 of the amplitude, 900 Hz share 1.00000, last frame +0.0 from the source's, ove
+bootcheck: origin2000-audio: audio: right: gain 1.0000, tone +0.000 frames from where the click puts it, residual 1.51e-05 of the amplitude, 1800 Hz share 1.00000, last frame +0.0 from the source's, o
+bootcheck: origin2000-audio: audio: volume 1 (set 49152, 24576): capture: 402403 frames at 44100 Hz
+bootcheck: origin2000-audio: audio: volume 1 (set 49152, 24576): click starts at frame 315933.000: the source plays 313728.000 frames from its own frame numbers; its tone is 85987 frames
+bootcheck: origin2000-audio: audio: volume 1 (set 49152, 24576): left: gain 1.0000 of the expected 0.7500, tone -0.000 frames from where the click puts it, residual 4.73e-05 of the amplitude, 900 Hz s
+bootcheck: origin2000-audio: audio: volume 1 (set 49152, 24576): right: gain 1.0000 of the expected 0.3750, tone -0.000 frames from where the click puts it, residual 9.28e-05 of the amplitude, 1800 Hz
+bootcheck: origin2000-audio: audio: ok
+bootcheck: origin2000-audio: record: recording: 65536 frames at 44100 Hz
+bootcheck: origin2000-audio: record: left: gain 0.9843, residual 1.27e-01 of the amplitude, 1000 Hz share 1.00000, over 61126 frames
+bootcheck: origin2000-audio: record: right: gain 0.9974, residual 5.13e-02 of the amplitude, 2000 Hz share 1.00000, over 61126 frames
+bootcheck: origin2000-audio: record: left residual is above 0.1
+bootcheck: origin2000-audio: record: FAILED
+bootcheck: origin2000-audio: audio check FAILED (see its lines above)
+bootcheck: origin2000-audio: FAILED
+
+== cd-fuel-fuel-audio
+bootcheck: fuel-iso-setup: ok
+checkinstall: 34 of 34 assertions hold
+checkinstall: 34 of 34 assertions hold
+bootcheck: fuel-audio: audio: capture: 1508088 frames at 48000 Hz
+bootcheck: fuel-audio: audio: click starts at frame 1317788.000: the source plays 1315388.000 frames from its own frame numbers; its tone is 93592 frames
+bootcheck: fuel-audio: audio: left: gain 1.0000, tone +0.000 frames from where the click puts it, residual 1.51e-05 of the amplitude, 1000 Hz share 1.00000, last frame +0.0 from the source's, over 933
+bootcheck: fuel-audio: audio: right: gain 1.0000, tone +0.000 frames from where the click puts it, residual 1.52e-05 of the amplitude, 2000 Hz share 1.00000, last frame +0.0 from the source's, over 93
+bootcheck: fuel-audio: audio: volume 1 (set 49152, 24576): capture: 1508088 frames at 48000 Hz
+bootcheck: fuel-audio: audio: volume 1 (set 49152, 24576): click starts at frame 1414044.000: the source plays 1411644.000 frames from its own frame numbers; its tone is 93592 frames
+bootcheck: fuel-audio: audio: volume 1 (set 49152, 24576): left: gain 1.0000 of the expected 0.7500, tone +0.000 frames from where the click puts it, residual 4.86e-05 of the amplitude, 1000 Hz share 
+bootcheck: fuel-audio: audio: volume 1 (set 49152, 24576): right: gain 1.0001 of the expected 0.3750, tone -0.000 frames from where the click puts it, residual 9.25e-05 of the amplitude, 2000 Hz share
+bootcheck: fuel-audio: audio: ok
+bootcheck: fuel-audio: ok
+
+== cd-tezro-tezro-audio
+bootcheck: tezro-iso-setup: ok
+checkinstall: 34 of 34 assertions hold
+checkinstall: 34 of 34 assertions hold
+bootcheck: tezro-audio: audio: no capture: audio.wav was never written
+bootcheck: tezro-audio: audio: FAILED
+bootcheck: tezro-audio: STOP 0xA in KeWaitForSingleObject on a null object: NT 4.0's own image-header mapping race (docs/decisions/D-0040-stop-a-image-mapping-race.md), not a HAL or model fault; a kno
+bootcheck: tezro-audio: marker not found after offset 11331: 1 System Processor \[
+bootcheck: tezro-audio: screen desktop: [Errno 2] No such file or directory: '...desktop.ppm'
+bootcheck: tezro-audio: FAILED
+
+== up-tezro-tezro-audio
+bootcheck: tezro-audio: audio: capture: 821654 frames at 48000 Hz
+bootcheck: tezro-audio: audio: click starts at frame 631838.000: the source plays 629438.000 frames from its own frame numbers; its tone is 93592 frames
+bootcheck: tezro-audio: audio: left: gain 1.0000, tone +0.000 frames from where the click puts it, residual 1.51e-05 of the amplitude, 1000 Hz share 1.00000, last frame +0.0 from the source's, over 93
+bootcheck: tezro-audio: audio: right: gain 1.0000, tone +0.000 frames from where the click puts it, residual 1.52e-05 of the amplitude, 2000 Hz share 1.00000, last frame +0.0 from the source's, over 9
+bootcheck: tezro-audio: audio: volume 1 (set 49152, 24576): capture: 821654 frames at 48000 Hz
+bootcheck: tezro-audio: audio: volume 1 (set 49152, 24576): click starts at frame 727990.000: the source plays 725590.000 frames from its own frame numbers; its tone is 93592 frames
+bootcheck: tezro-audio: audio: volume 1 (set 49152, 24576): left: gain 1.0000 of the expected 0.7500, tone +0.000 frames from where the click puts it, residual 4.86e-05 of the amplitude, 1000 Hz share
+bootcheck: tezro-audio: audio: volume 1 (set 49152, 24576): right: gain 1.0001 of the expected 0.3750, tone -0.000 frames from where the click puts it, residual 9.25e-05 of the amplitude, 2000 Hz shar
+bootcheck: tezro-audio: audio: ok
+bootcheck: tezro-audio: ok
+
+== cd-origin300-origin300-audio
+bootcheck: origin300-audio: audio: capture: 671676 frames at 48000 Hz
+bootcheck: origin300-audio: audio: click starts at frame 481225.000: the source plays 478825.000 frames from its own frame numbers; its tone is 93592 frames
+bootcheck: origin300-audio: audio: left: gain 1.0000, tone +0.000 frames from where the click puts it, residual 1.51e-05 of the amplitude, 1000 Hz share 1.00000, last frame +0.0 from the source's, ove
+bootcheck: origin300-audio: audio: right: gain 1.0000, tone +0.000 frames from where the click puts it, residual 1.52e-05 of the amplitude, 2000 Hz share 1.00000, last frame +0.0 from the source's, ov
+bootcheck: origin300-audio: audio: volume 1 (set 49152, 24576): capture: 671676 frames at 48000 Hz
+bootcheck: origin300-audio: audio: volume 1 (set 49152, 24576): click starts at frame 577618.000: the source plays 575218.000 frames from its own frame numbers; its tone is 93592 frames
+bootcheck: origin300-audio: audio: volume 1 (set 49152, 24576): left: gain 1.0000 of the expected 0.7500, tone +0.000 frames from where the click puts it, residual 4.86e-05 of the amplitude, 1000 Hz s
+bootcheck: origin300-audio: audio: volume 1 (set 49152, 24576): right: gain 1.0001 of the expected 0.3750, tone -0.000 frames from where the click puts it, residual 9.25e-05 of the amplitude, 2000 Hz 
+bootcheck: origin300-audio: audio: ok
+bootcheck: origin300-audio: ok
+
+== origin300-audio, first run: keys typed to the guest were lost
+bootcheck: origin300-audio: audio: capture: 854170 frames at 48000 Hz
+bootcheck: origin300-audio: audio: click starts at frame 609654.000: the source plays 607254.000 frames from its own frame numbers; its tone is 93592 frames
+bootcheck: origin300-audio: audio: left: gain 1.0000, tone +0.000 frames from where the click puts it, residual 1.51e-05 of the amplitude, 1000 Hz share 1.00000, last frame +0.0 from the source's, ove
+bootcheck: origin300-audio: audio: right: gain 1.0000, tone +0.000 frames from where the click puts it, residual 1.52e-05 of the amplitude, 2000 Hz share 1.00000, last frame +0.0 from the source's, ov
+bootcheck: origin300-audio: audio: volume 1 (set 49152, 24576): capture: 854170 frames at 48000 Hz
+bootcheck: origin300-audio: audio: volume 1 (set 49152, 24576): click starts at frame 760506.000: the source plays 758106.000 frames from its own frame numbers; its tone is 93592 frames
+bootcheck: origin300-audio: audio: volume 1 (set 49152, 24576): left: gain 1.3333 of the expected 0.7500, tone +0.000 frames from where the click puts it, residual 1.51e-05 of the amplitude, 1000 Hz s
+bootcheck: origin300-audio: audio: volume 1 (set 49152, 24576): right: gain 2.6667 of the expected 0.3750, tone +0.000 frames from where the click puts it, residual 1.52e-05 of the amplitude, 2000 Hz 
+bootcheck: origin300-audio: audio: volume 1: left gain 1.3333 is outside 0.99 to 1.01
+bootcheck: origin300-audio: audio: volume 1: right gain 2.6667 is outside 0.99 to 1.01
+bootcheck: origin300-audio: audio: FAILED
+
+== SERIAL origin200
+rad1: no RAD1 on any PCI bus
+
+== SERIAL origin300
+ice1724: no ICE1724 on any PCI bus
+
+== event log, installed Origin 200 (no board), after a clean shutdown: id, type, event, source
+1 4 1 Serial ['', 'COM1']
+2 4 6005 EventLog []
+3 1 22 Serial ['', 'Serial', '\\Device\\Serial1.Translated']
+4 1 22 Serial ['', 'ioc3ser', '.Translated']
+5 1 11 Serial ['', 'COM2']
+6 4 1 Serial ['', 'COM1']
+7 4 6005 EventLog []
+8 1 22 Serial ['', 'Serial', '\\Device\\Serial1.Translated']
+9 1 22 Serial ['', 'ioc3ser', '.Translated']
+10 1 11 Serial ['', 'COM2']
+11 4 8033 BROWSER ['\\Device\\NetBT_ioc3net1']
+
+== the same with spoolss.exe deleted (the run sees a failed service)
+1 4 1 Serial ['', 'COM1']
+2 4 6005 EventLog []
+3 1 22 Serial ['', 'Serial', '\\Device\\Serial1.Translated']
+4 1 22 Serial ['', 'ioc3ser', '.Translated']
+5 1 11 Serial ['', 'COM2']
+6 1 7000 Service Control Manager ['Spooler', '%%2']
+7 4 6005 EventLog []
+8 4 1 Serial ['', 'COM1']
+9 1 22 Serial ['', 'Serial', '\\Device\\Serial1.Translated']
+10 1 22 Serial ['', 'ioc3ser', '.Translated']
+11 1 11 Serial ['', 'COM2']
+12 4 8033 BROWSER ['\\Device\\NetBT_ioc3net1']
+
+== event log, installed Origin 300 (no board)
+1 4 1 Serial ['', 'COM1']
+2 4 6005 EventLog []
+3 1 36 Serial ['\\Device\\Serial1', 'COM2']
+4 4 1 Serial ['', 'COM1']
+5 4 6005 EventLog []
+6 1 36 Serial ['', 'COM2']

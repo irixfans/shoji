@@ -1,0 +1,72 @@
+# tools/build check, ip27prom step, host: build on ca816c9c, run 2026-11-29
+# IP27PROM_PAYLOAD=assets/firmware/6.5.30/ip27prom.payload.bin sha256 c2c69bf33c375b43ec7ac511fab41ddf595be1b6838ae717e58a9a1273437fdd (in the golden asset root)
+# excerpt of run1.log: ip27prom step output (lines 18282-18331) and the step summary lines
+  |
+note: instantiated into assembly here
+ --> <inline asm>:5:5
+  |
+5 | bne $1, $2, 1b
+  |     ^
+
+warning: `ip27prom` (bin "ip27prom") generated 82 warnings (52 duplicates)
+    Finished `release` profile [optimized] target(s) in 2.79s
+check_frameless: ok
+-rwxr-xr-x 1 user user 1053032 Nov 29 17:47 /w/out/ip27prom/ip27prom.elf
+buildcache: seeded /w/out/ip27unpack/target from afb8cbfb0f4aeaf294d67cf5
+   Compiling ip27unpack v0.0.0 (/w/out/ip27unpack/tree)
+    Finished `release` profile [optimized] target(s) in 1.58s
+-rwxr-xr-x 1 user user 116904 Nov 29 17:47 /w/out/ip27unpack/ip27unpack.elf
+test_a_flipped_stream_byte_breaks_the_copy (test_ip27pack.PackTests.test_a_flipped_stream_byte_breaks_the_copy) ... ok
+test_gzip_range (test_ip27pack.PackTests.test_gzip_range) ... ok
+test_lzma_stream_round_trips (test_ip27pack.PackTests.test_lzma_stream_round_trips) ... ok
+test_second_gzip_stream_is_refused (test_ip27pack.PackTests.test_second_gzip_stream_is_refused) ... ok
+test_unpacker_rebuilds_the_copy (test_ip27pack.PackTests.test_unpacker_rebuilds_the_copy) ... ok
+
+----------------------------------------------------------------------
+Ran 5 tests in 0.815s
+
+OK
+setUpClass (test_harness.PayloadTests) ... ERROR
+
+======================================================================
+ERROR: setUpClass (test_harness.PayloadTests)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/src/tools/ip27prom-diff/test_harness.py", line 246, in setUpClass
+    import scenarios
+  File "/src/tools/ip27prom-diff/scenarios.py", line 1462
+    0x436C)
+IndentationError: unexpected indent
+
+----------------------------------------------------------------------
+Ran 0 tests in 0.057s
+
+FAILED (errors=1)
+-- ip27prom FAILED (5)
+FAILED: ip27prom
+== io6prom
+   Compiling compiler_builtins v0.1.160 (/usr/local/rustup/toolchains/nightly-2026-10-27-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/compiler-builtins/compiler-builtins)
+   Compiling core v0.0.0 (/usr/local/rustup/toolchains/nightly-2026-10-27-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core)
+   Compiling io6prom v0.0.0 (/w/out/io6prom/tree)
+    Finished `release` profile [optimized] target(s) in 20.44s
+-rwxr-xr-x 1 user user 898936 Nov 29 17:48 /w/out/io6prom/io6prom.elf
+io6prom: IO6PROM_PAYLOAD not set, the differential scenarios skip
+# ---- step summary
+731:-- tooling ok
+3206:-- host-tests ok
+4181:-- firmware ok
+4456:-- devarc ok
+18322:FAILED (errors=1)
+18323:-- ip27prom FAILED (5)
+18324:FAILED: ip27prom
+18332:-- io6prom ok
+18348:-- ip30prom ok
+18355:-- ip35prom ok
+18362:-- ip24prom ok
+18365:-- hals-x86 ok
+18383:-- loader-x86 ok
+18390:-- fixsys.sys
+18409:-- fixdll.dll
+18427:-- drivers-x86 ok
+18428:FAILED: ip27prom
+18430:rc=1

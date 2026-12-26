@@ -1,0 +1,80 @@
+# Bytes after each boot, from the model's NVRAM image (nvram0.raw, 32768 bytes), read with a script that applies the PROM's checksum rule (0x0e up to 0x7fd1 except 0x4bc and 0x46f).
+# 'canaries' are the 29 preset offsets (the list is in the notebook entry); 'differ' merges changes closer than 0x40.
+
+## three boots from a fresh store (no preset)
+--- ip27 seq1-boot1
+ip27-seq1-boot1.nvram0: len 32768 rev 4 stored 0x4d computed 0x4d VALID
+0x7c00..0x7c03:  00 00 00 00  | console 'NVRAM checksum is incorrect': 1
+--- ip27 seq1-boot2
+ip27-seq1-boot2.nvram0: len 32768 rev 4 stored 0x4d computed 0x4d VALID
+0x7c00..0x7c03:  00 00 00 00  | console 'NVRAM checksum is incorrect': 0
+--- ip27 seq1-boot3
+ip27-seq1-boot3.nvram0: len 32768 rev 4 stored 0x4d computed 0x4d VALID
+0x7c00..0x7c03:  00 00 00 00  | console 'NVRAM checksum is incorrect': 0
+ip27-seq1-boot3.nvram0: nonzero bytes 1936; zero runs of 0x40 or more: 0x4ce-0x14c0, 0x1539-0x34bf, 0x3925-0x7e46
+ip27-seq1-boot2.nvram0 vs snap/ip27-seq1-boot1.nvram0: 1 bytes differ; clusters: 0x7ff9
+ip27-seq1-boot3.nvram0 vs snap/ip27-seq1-boot2.nvram0: 2 bytes differ; clusters: 0x7ff9-0x7ffa
+
+## presets: boot only, resetenv, init, erasenvram, erasenvram y, bad checksum, revision 0
+--- ip27 canary-boot-only (start: state-ip27.preset2)
+ip27-canary-boot-only.nvram0: len 32768 rev 4 stored 0x69 computed 0x69 VALID
+0x7c00..0x7c03 after:  5a d5 00 00  | console 'NVRAM checksum is incorrect': 0
+ip27-canary-boot-only.nvram0 vs state-ip27.preset2/nvram0.raw: 1 bytes differ; clusters: 0x7ff9
+canaries cleared or changed: none (29 checked)
+--- ip27 canary-resetenv (start: state-ip27.preset2)
+ip27-canary-resetenv.nvram0: len 32768 rev 4 stored 0x7e computed 0x7e VALID
+0x7c00..0x7c03 after:  5a d5 00 00  | console 'NVRAM checksum is incorrect': 0
+ip27-canary-resetenv.nvram0 vs state-ip27.preset2/nvram0.raw: 246 bytes differ; clusters: 0x11-0x90, 0x4bc, 0x3643-0x36c2, 0x7ff9
+canaries cleared or changed: none (29 checked)
+--- ip27 canary-init (start: state-ip27.preset2)
+ip27-canary-init.nvram0: len 32768 rev 4 stored 0x69 computed 0x69 VALID
+0x7c00..0x7c03 after:  5a d5 00 00  | console 'NVRAM checksum is incorrect': 0
+ip27-canary-init.nvram0 vs state-ip27.preset2/nvram0.raw: 2 bytes differ; clusters: 0x7ff9-0x7ffa
+canaries cleared or changed: none (29 checked)
+--- ip27 erasenvram (start: state-ip27.preset2)
+ip27-erasenvram.nvram0: len 32768 rev 4 stored 0x69 computed 0x69 VALID
+0x7c00..0x7c03 after:  5a d5 00 00  | console 'NVRAM checksum is incorrect': 0
+ip27-erasenvram.nvram0 vs state-ip27.preset2/nvram0.raw: 1 bytes differ; clusters: 0x7ff9
+canaries cleared or changed: none (29 checked)
+--- ip27 erasenvram-y (start: state-ip27.preset2)
+ip27-erasenvram-y.nvram0: len 32768 rev 0 stored 0x00 computed 0x9f INVALID
+0x7c00..0x7c03 after:  5a d5 00 00  | console 'NVRAM checksum is incorrect': 0
+ip27-erasenvram-y.nvram0 vs state-ip27.preset2/nvram0.raw: 1681 bytes differ; clusters: 0xe-0x4cd, 0x14c1-0x1538, 0x34c0-0x3925, 0x7ff9-0x7ffa
+canaries cleared or changed: 3925:c0->00 (29 checked)
+--- ip27 badsum (start: state-ip27.badsum)
+ip27-badsum.nvram0: len 32768 rev 4 stored 0x6b computed 0x6b VALID
+0x7c00..0x7c03 after:  5b d5 00 00  | console 'NVRAM checksum is incorrect': 0
+ip27-badsum.nvram0 vs state-ip27.badsum/nvram0.raw: 2 bytes differ; clusters: 0x4bc, 0x7ff9
+canaries cleared or changed: none (29 checked)
+--- ip27 rev0 (start: state-ip27.rev0)
+ip27-rev0.nvram0: len 32768 rev 4 stored 0x69 computed 0x69 VALID
+0x7c00..0x7c03 after:  5a d5 00 00  | console 'NVRAM checksum is incorrect': 1
+ip27-rev0.nvram0 vs state-ip27.rev0/nvram0.raw: 2 bytes differ; clusters: 0xe, 0x7ff9
+canaries cleared or changed: none (29 checked)
+
+## erasenvram y over 0xaa at 0x00-0x0d, 0x3920-0x3948 and 0x7c00
+--- ip27 erasenvram-edges
+bytes 0x00-0x0f before: aa aa aa aa aa aa aa aa aa aa aa aa aa aa 04 64
+bytes 0x00-0x0f after : aa aa aa aa aa aa ff aa aa aa aa 80 aa aa 00 00
+highest changed byte below the clock window: 0x3925  bytes 0x3920-0x3948 after: 00 00 00 00 00 00 aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa
+0x7c00 before/after: 0xaa 0xaa
+
+## Fuel (QEMU fuel, PROM 6.210): its own NVRAM, then the canaries and console d
+
+## changed serial: the model's setting and edits of the stored serial strings
+--- ip27 serial-edit-a (start: state-ip27.sera)
+ip27-serial-edit-a.nvram0: len 32768 rev 4 stored 0x67 computed 0x67 VALID
+0x7c00..0x7c03 after:  5a d5 00 00  | console 'NVRAM checksum is incorrect': 0
+ip27-serial-edit-a.nvram0 vs state-ip27.sera/nvram0.raw: 1 bytes differ; clusters: 0x7ff9
+canaries cleared or changed: none (29 checked)
+--- ip27 serial-edit-b (start: state-ip27.serb)
+ip27-serial-edit-b.nvram0: len 32768 rev 4 stored 0x67 computed 0x67 VALID
+0x7c00..0x7c03 after:  5a d5 00 00  | console 'NVRAM checksum is incorrect': 0
+ip27-serial-edit-b.nvram0 vs state-ip27.serb/nvram0.raw: 1 bytes differ; clusters: 0x7ff9
+canaries cleared or changed: none (29 checked)
+--- ip27 serial-edit-all (start: state-ip27.serall)
+ip27-serial-edit-all.nvram0: len 32768 rev 4 stored 0x69 computed 0x69 VALID
+0x7c00..0x7c03 after:  5a d5 00 00  | console 'NVRAM checksum is incorrect': 0
+ip27-serial-edit-all.nvram0 vs state-ip27.serall/nvram0.raw: 1 bytes differ; clusters: 0x7ff9
+canaries cleared or changed: none (29 checked)
+ip27-serial-edit-all serial strings at 0x1513, 0x1533, 0x1553 after: ['EMUU07', 'EMUN07', '......']

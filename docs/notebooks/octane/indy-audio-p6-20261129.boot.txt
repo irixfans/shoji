@@ -1,0 +1,25 @@
+Command: IRIS=<iris indy/nt 2311cb13d release build dir> WORK=... BUILD=<stage-build of main> INSTALLED=<Jazz-made install> NT_KITS=<software mirror> tools/bootslot/bootslot tools/bootcheck/boot indy-audio, 2026-11-29, shoji main 7bfa0b5f, host load average about 170 to 400, one run, FAILED.
+Console and bootcheck output as the check printed it. The guest never left the stub: its last screen line is 'devarc: MEMCFG, then the PROM's flip to little-endian'.
+
+Using the built-in Ip24 PROM
+PROM image blake3 08712626f4b43cc3b42c439f73f48c2ecc45888643f0f1879b2f0809989bb7c5
+Patched the PROM image with 25 words from <scratch>/run/boot/indy-audio/devarc/prom-patch.txt
+HAL2: audio output: null via null, 2 channels
+Monitor listening on 127.0.0.1:18568
+HAL2: audio output: null via null, 2 channels
+Rex3: Resolution changed to 1282x1024 cursor_x_adjust=5
+{"ok":true,"data":{"bytes":3938404,"fresh":true,"head":0,"height":1024,"path":"<scratch>/run/boot/indy-audio/logon-dialog.png","width":1282}}
+{"ok":true,"data":{"bytes":3938404,"fresh":true,"head":0,"height":1024,"path":"<scratch>/run/boot/indy-audio/desktop.png","width":1282}}
+{"ok":true,"data":{"bytes":3938404,"fresh":true,"head":0,"height":1024,"path":"<scratch>/run/boot/indy-audio/logon.png","width":1282}}
+bootcheck: indy-audio: audio: dump: 0 frames at 48000 Hz, 92150 at other rates
+bootcheck: indy-audio: audio: capture: 0 frames at 48000 Hz
+bootcheck: indy-audio: audio: no click in the capture
+bootcheck: indy-audio: audio: volume 1: no earlier pass to look after
+bootcheck: indy-audio: audio: FAILED
+bootcheck: indy-audio: marker not found after offset 0: Windy HAL \(IP24 Indy\): MC rev 3, IOC 1\.3, R4400SC, Count [0-9]+ Hz
+bootcheck: indy-audio: marker not found after offset 0: Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381
+bootcheck: indy-audio: marker not found after offset 0: hal2: HAL2 revision 
+bootcheck: indy-audio: marker not found after offset 0: hal2: ready
+bootcheck: indy-audio: screen logon-dialog crop [448, 270, 384, 100]: hash 35c2c406169eccae5c8c332f253bf4f13b035962ded5efb1778f99000ecaab66, check file has a8a992a8463d0b01e2ee49e413ce8eb0c7d9e8d398adb5f2917f3b50e9ddabe0
+bootcheck: indy-audio: screen desktop crop [0, 997, 58, 27]: hash 5ad36c2b663fceca51d26424bb5be10c73e82362a432f584c7b57268d7816abb, check file has 9dd29190eb2986ca434ebd28df85dc8e0c327ed38a2745f28c71b8a2c5619624
+bootcheck: indy-audio: FAILED

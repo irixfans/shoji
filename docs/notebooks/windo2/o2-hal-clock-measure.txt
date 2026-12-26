@@ -1,0 +1,4 @@
+HAL tick lines (every 100 clock interrupts) with Count and the CRIME timer, run J (140 s, product R5000, 100 Hz clock, 10 ms increment):
+Count advanced between lines (millions; 100.0 expected for 100 interrupts at the measured 100.04 MHz Count):
+108.1 110.2 109.6 108.5 106.9 100.7 100.0 100.0 100.0 104.9 100.0 100.0 100.0 100.0 106.4 114.5 115.8 111.0 106.6 109.5 107.7 108.1 107.4 108.8 110.7 113.0 111.7 111.6 111.4 112.3 110.5 108.1 108.3 108.3 108.2 110.5 107.9 111.1 110.4 111.4 110.7 110.6 113.7 112.0 114.0 109.3 108.3 109.2 110.3 115.5 116.7 112.0 109.6 110.9 109.3 100.0 100.0 100.0 104.1 100.0 100.0 100.0 100.0 103.6 111.3 111.1 111.3 110.9 108.7 105.7 105.2 109.1
+Mean 110.4 million: 100 interrupts take 1.10 s of Count, so system time runs about 9 percent slow when the guest is busy (interrupts late, never early). It runs at exactly 100 Hz when idle (the 100.0 runs).

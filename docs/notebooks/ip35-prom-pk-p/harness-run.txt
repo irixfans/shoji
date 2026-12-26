@@ -1,0 +1,248 @@
+# pk_p differential run: tools/ip27prom-diff/run.py --machine ip35 PAYLOAD ELF --only p. --cover (the filter also matches 220 other scenarios; only p.* and the 23 routines' coverage are kept)
+# PAYLOAD segment sha256 55492438... (6.210), ELF built by tools/build ip35prom from this branch's pk_p.rs
+identical p.45990.kind.0
+identical p.45a2c.kind.0
+identical p.45990.kind.1
+identical p.45a2c.kind.1
+identical p.45990.kind.2
+identical p.45a2c.kind.2
+identical p.45990.kind.3
+identical p.45a2c.kind.3
+identical p.45b90.pattern.0
+identical p.45b90.pattern.1
+identical p.45b90.pattern.2
+identical p.45b90.pattern.3
+identical p.45c08.clear.0
+identical p.45c08.clear.1
+identical p.45c08.clear.3
+identical p.54494.child.0
+identical p.54494.child.1
+identical p.54494.child.2
+identical p.54494.child.3
+identical p.54494.child.4
+identical p.54494.child.5
+identical p.54494.child.6
+identical p.54494.child.7
+identical p.54494.child.8
+identical p.54494.child.9
+identical p.54494.child.10
+identical p.54494.child.11
+identical p.54494.child.12
+identical p.54494.child.13
+identical p.54494.child.14
+identical p.54494.child.15
+identical p.46470.build.0.0
+identical p.46470.build.0.1
+identical p.46470.build.0.2
+identical p.46470.build.0.3
+identical p.46bcc.build.0.0
+identical p.46bcc.build.0.1
+identical p.46bcc.build.0.2
+identical p.46bcc.build.0.3
+identical p.47ee4.build.0.0
+identical p.47ee4.build.0.1
+identical p.47ee4.build.0.2
+identical p.47ee4.build.0.3
+identical p.46a04.build.2e.0
+identical p.46a04.build.2e.1
+identical p.46a04.build.2e.2
+identical p.46a04.build.2e.3
+identical p.46a04.build.25.0
+identical p.46a04.build.25.1
+identical p.46a04.build.25.2
+identical p.46a04.build.25.3
+identical p.49e48.build.31.0
+identical p.49e48.build.31.1
+identical p.49e48.build.31.2
+identical p.49e48.build.31.3
+identical p.49e48.build.25.0
+identical p.49e48.build.25.1
+identical p.49e48.build.25.2
+identical p.49e48.build.25.3
+identical p.46f58.fields.0
+identical p.46f58.fields.1
+identical p.46f58.fields.2
+identical p.46f58.fields.3
+identical p.46f58.fields.4
+identical p.50934.room.0
+identical p.50934.room.1
+identical p.50934.room.2
+identical p.50934.room.3
+identical p.63d38.poll.0
+identical p.63d38.poll.1
+identical p.63d38.poll.2
+identical p.63d38.poll.3
+identical p.63d38.poll.4
+identical p.63d38.poll.5
+identical p.64198.clear_bytes
+identical p.63e18.release.0
+identical p.63e18.release.1
+identical p.63e18.release.2
+identical p.63e18.release.3
+identical p.63e18.release.4
+identical p.63e18.release.5
+identical p.640f4.claim.0
+identical p.640f4.claim.1
+identical p.640f4.claim.2
+identical p.640f4.claim.3
+identical p.640f4.claim.4
+identical p.640f4.claim.5
+identical p.640f4.claim.6
+identical p.640f4.claim.7
+identical p.640f4.claim.8
+identical p.640f4.claim.9
+identical p.640f4.claim.10
+identical p.640f4.claim.11
+identical p.640f4.claim.12
+identical p.640f4.claim.13
+identical p.640f4.claim.14
+identical p.49cf8.request.0
+identical p.49cf8.request.1
+identical p.49cf8.request.2
+identical p.49cf8.request.3
+identical p.49cf8.request.4
+identical p.49cf8.request.5
+identical p.49cf8.request.6
+identical p.49cf8.request.7
+identical p.49cf8.request.16
+identical p.49cf8.request.17
+identical p.49cf8.request.18
+identical p.49cf8.request.19
+identical p.49cf8.request.20
+identical p.49cf8.request.21
+identical p.49cf8.request.22
+identical p.49cf8.request.23
+identical p.49cf8.request.24
+identical p.49cf8.request.25
+identical p.49cf8.request.26
+identical p.49cf8.request.27
+identical p.49cf8.request.28
+identical p.49cf8.request.29
+identical p.49cf8.request.30
+identical p.49cf8.request.31
+identical p.47be0.bit23.0
+identical p.47be0.bit23.1
+identical p.47be0.bit23.2
+identical p.47be0.bit23.3
+identical p.47be0.bit23.4
+identical p.48ff0.register.0
+identical p.48ff0.register.3
+identical p.48ff0.register.9
+identical p.48ff0.register.12
+identical p.48ff0.register.15
+identical p.48ff0.register.18
+identical p.48ff0.register.24
+identical p.48ff0.register.27
+identical p.48ff0.register.30
+identical p.48ff0.register.33
+identical p.48ff0.register.42
+identical p.48ff0.register.45
+identical p.48ff0.register.48
+identical p.48ff0.register.51
+identical p.48ff0.register.57
+identical p.48ff0.register.60
+identical p.48ff0.register.63
+identical p.48ff0.register.66
+identical p.48ff0.register.72
+identical p.48ff0.register.75
+identical p.48ff0.register.78
+identical p.48ff0.register.81
+identical p.48ff0.register.90
+identical p.48ff0.register.93
+identical p.48ff0.null.0
+identical p.48ff0.null.1
+identical p.4925c.copy.0
+identical p.4925c.copy.1
+identical p.4925c.copy.2
+identical p.4925c.copy.3
+identical p.4925c.copy.4
+identical p.4925c.copy.5
+identical p.4925c.copy.6
+identical p.4925c.copy.7
+identical p.54a90.node.0
+identical p.54a90.node.1
+identical p.54a90.node.2
+identical p.46fa0.s30
+identical p.46fa0.s0
+identical p.46fa0.s4
+identical p.46fa0.s22
+identical p.46fa0.dma.0
+identical p.46fa0.dma.2
+identical p.46fa0.dma.4
+identical p.46fa0.dma.6
+identical p.46fa0.dma.8
+identical p.46fa0.dma.10
+identical p.46fa0.dma.12
+identical p.46fa0.dma.14
+identical p.46fa0.dma.16
+identical p.46fa0.dma.18
+identical p.46fa0.dma.20
+identical p.46fa0.dma.22
+identical p.46fa0.dma.24
+identical p.46fa0.dma.26
+identical p.46fa0.dma.28
+identical p.46fa0.dma.30
+identical p.46fa0.dma.32
+identical p.46fa0.dma.34
+identical p.46fa0.dma.36
+identical p.46fa0.dma.38
+identical p.47fe8.walk.0
+identical p.47fe8.walk.2
+identical p.47fe8.walk.4
+identical p.47fe8.walk.6
+identical p.47fe8.walk.8
+identical p.47fe8.walk.10
+identical p.47fe8.walk.12
+identical p.47fe8.walk.14
+identical p.47fe8.walk.16
+identical p.47fe8.walk.18
+identical p.47fe8.walk.20
+identical p.47fe8.walk.22
+identical p.47fe8.walk.24
+identical p.47fe8.walk.26
+identical p.47fe8.walk.28
+identical p.47fe8.walk.30
+identical p.47fe8.walk.32
+identical p.47fe8.walk.34
+identical p.47fe8.walk.36
+identical p.47fe8.walk.38
+identical p.47fe8.walk.40
+identical p.47fe8.walk.42
+identical p.47fe8.walk.44
+identical p.47fe8.walk.46
+identical p.47fe8.walk.48
+identical p.47fe8.walk.50
+identical p.47fe8.walk.52
+identical p.47fe8.walk.54
+identical p.47fe8.walk.56
+identical p.47fe8.walk.58
+identical p.47fe8.walk.60
+identical p.47fe8.walk.62
+identical p.47fe8.walk.64
+identical p.47fe8.walk.66
+identical p.47fe8.walk.68
+identical p.47fe8.walk.70
+cover     fn_45990: 0 of 39 words not reached
+cover     fn_45a2c: 0 of 45 words not reached
+cover     fn_45b90: 0 of 30 words not reached
+cover     fn_45c08: 0 of 9 words not reached
+cover     fn_46470: 0 of 51 words not reached
+cover     fn_46a04: 0 of 60 words not reached
+cover     fn_46bcc: 0 of 85 words not reached
+cover     fn_46f58: 0 of 18 words not reached
+cover     fn_46fa0: 267 of 684 words not reached: 4712c 47130 47134 47138 4713c 47140 47144 47148 4714c 47150 47154 47158 4715c 47160 47164 47168 473a4 473a8 473ac 473b0 473b4 473b8 473bc 473c0 473c4 473c8 473cc 473d0 473d4 474ec 474f0 474f4 474f8 474fc 47500 47504 47508 4750c 47510 47514 47518 4751c 47520 47524 47528 4752c 47530 47534 47538 4753c 47540 47544 47548 4754c 47550 47554 47558 4755c 47560 47564 47568 4756c 47570 47574 47578 4757c 47580 47584 47588 4758c 47590 47594 47598 4759c 475a0 475a4 475a8 475ac 475b0 475b4 475b8 475bc 475c0 475c4 475c8 475cc 475d0 475d4 475d8 475dc 475e0 475e4 475e8 475ec 475f0 475f4 475f8 475fc 47600 47604 47608 4760c 47610 47614 47618 4761c 47620 47624 47628 4762c 47630 47634 47638 4763c 47640 47644 47648 4764c 47650 47654 47658 4765c 47660 47664 47668 4766c 47670 47674 47678 4767c 47680 47684 47688 4768c 47690 47694 47698 4769c 476a0 476a4 476a8 476ac 476b0 476b4 476b8 476bc 476c0 476c4 476c8 476cc 476d0 476d4 476d8 476dc 476e0 476e4 476e8 476ec 476f0 476f4 476f8 476fc 47700 47704 47708 4770c 47710 47714 47718 4771c 47720 47724 47728 4772c 47730 47734 47738 4773c 47740 47744 47748 4774c 47750 47754 47758 4775c 47790 47794 47798 4779c 477a0 477a4 477a8 477ac 477b0 477b4 477b8 477bc 477d4 477d8 477dc 477e0 477e4 4782c 47830 47834 47838 4783c 47840 47844 47848 4784c 478a0 478a4 478a8 478ac 478b0 478b4 478b8 478bc 478c0 478c4 478c8 478cc 478e8 478ec 478f0 478f4 478f8 478fc 47900 47904 47908 4790c 47910 47914 47918 4791c 47920 47924 47928 4792c 47930 47934 47938 479b4 479b8 479bc 479c0 479c4 479c8 479cc 479d0 479f8 479fc 47a00 47a04 47a08 47a0c 47a10 47a14 47a38 47a3c 47a40 47a44 47a48 47a4c
+cover     fn_47be0: 0 of 46 words not reached
+cover     fn_47ee4: 0 of 65 words not reached
+cover     fn_47fe8: 511 of 1026 words not reached: 481ec 481f0 481f4 481f8 482a4 482a8 482ac 482b0 482b4 482b8 482bc 48320 48324 48340 48344 48348 4834c 48350 48354 48358 4835c 48360 48364 48368 4836c 48370 48374 48378 4837c 48380 483b0 483b4 483b8 483bc 48448 4844c 48450 48454 48458 4845c 48460 48464 48468 4846c 48470 48474 48478 4847c 48480 48484 48488 4848c 48490 48494 48498 4849c 484a0 484a4 484a8 484ac 484b0 484b4 484b8 484bc 484c0 484c4 484c8 484cc 484d0 484d4 484d8 484dc 484e0 484e4 484e8 484ec 484f0 484f4 484f8 484fc 48500 48504 48508 4850c 48510 48514 48518 4851c 48520 48524 48528 4852c 48530 48534 48538 4853c 48540 48544 48548 4854c 48550 48554 48558 4855c 48560 48564 48568 4856c 48570 48574 48578 4857c 48580 48584 48588 4858c 48590 48594 48598 4859c 485a0 485a4 485a8 485ac 485b0 485b4 485b8 485bc 485c0 485c4 485c8 485cc 485d0 485d4 485d8 4860c 48610 48614 48618 486ac 486b0 486b4 486b8 486bc 486c0 486c4 486c8 486cc 486d0 486d4 486d8 486dc 486e0 486e4 486e8 486ec 486f0 486f4 486f8 486fc 48700 487b4 487b8 487bc 487c0 487c4 487c8 4881c 48820 48824 48828 4882c 48830 48834 48838 4883c 48840 48844 48848 4884c 48850 48854 48858 4885c 48860 48864 48868 4886c 48870 48874 48878 4887c 48880 48884 48888 4888c 48890 48894 48898 4889c 488a0 488a4 488a8 488ac 488b0 488b4 488b8 488bc 488c0 488c4 488c8 488cc 488d0 488d4 488d8 488dc 488e0 488e4 488e8 488ec 488f0 488f4 488f8 488fc 48900 48904 48908 4890c 48910 48914 48918 4891c 48920 48924 48928 4892c 48930 48934 48938 4893c 48940 48944 48948 4894c 48950 48954 48958 4895c 48960 48964 48968 4896c 48970 48974 48978 4897c 48980 48984 48988 48a40 48a44 48a48 48a4c 48a50 48a54 48a58 48a5c 48a60 48a64 48a68 48a6c 48a70 48a74 48a78 48a7c 48a80 48a84 48a88 48a8c 48a90 48a94 48a98 48a9c 48aa0 48aa4 48aa8 48b34 48b38 48b3c 48b40 48b44 48b48 48b4c 48c00 48c04 48c08 48c0c 48c10 48c14 48c18 48c3c 48c40 48c44 48c48 48c4c 48c50 48c54 48c58 48c5c 48c60 48c64 48c68 48c6c 48c70 48c74 48c78 48c7c 48c80 48c84 48c88 48c8c 48c90 48c94 48c98 48c9c 48ca0 48ca4 48ca8 48cac 48cb0 48cb4 48cb8 48cbc 48cc0 48cc4 48cc8 48ccc 48cd0 48cd4 48cd8 48cdc 48ce0 48ce4 48ce8 48cec 48cf0 48cf4 48cf8 48cfc 48d00 48d04 48d08 48d0c 48d10 48d14 48d18 48d1c 48d20 48d24 48d28 48d2c 48d30 48d34 48d38 48d3c 48d40 48d44 48d48 48d4c 48d50 48d54 48d58 48d5c 48d60 48d64 48d68 48d6c 48d70 48d74 48d78 48d7c 48d80 48d84 48d88 48d8c 48d90 48d94 48d98 48d9c 48da0 48da4 48da8 48dac 48db0 48db4 48db8 48dbc 48dc0 48dc4 48dc8 48dcc 48dd0 48dd4 48dd8 48ddc 48de0 48de4 48de8 48dec 48df0 48df4 48df8 48dfc 48e00 48e04 48e08 48e0c 48e10 48e14 48e18 48e1c 48e20 48e24 48e28 48e2c 48e30 48e34 48e38 48e3c 48e40 48e44 48e48 48e4c 48e50 48e54 48e58 48e5c 48e60 48e64 48e68 48e6c 48e70 48e74 48e78 48e7c 48e80 48e84 48e88 48e8c 48e90 48e94 48e98 48e9c 48ea0 48ea4 48ea8 48eac 48eb0 48eb4 48eb8 48ebc 48ec0 48ec4 48ec8 48ecc 48ed0 48eec 48ef0 48ef4 48ef8 48f1c 48f20 48f24 48f28 48f2c 48f30 48f34 48f38 48f3c 48f40 48f44 48f78 48f7c 48f80 48f84 48f88 48f8c 48f90 48f94 48f98 48f9c 48fa0 48fa4 48fa8 48fac 48fb0 48fb4 48fb8 48fbc 48fc0 48fc4 48fc8 48fcc 48fd0 48fd4 48fd8 48fdc 48fe0 48fe4 48fe8 48fec
+cover     fn_48ff0: 0 of 111 words not reached
+cover     fn_4925c: 0 of 58 words not reached
+cover     fn_49cf8: 0 of 84 words not reached
+cover     fn_49e48: 0 of 74 words not reached
+cover     fn_50934: 0 of 33 words not reached
+cover     fn_54494: 0 of 53 words not reached
+cover     fn_54a90: 0 of 49 words not reached
+cover     fn_63d38: 0 of 56 words not reached
+cover     fn_63e18: 0 of 24 words not reached
+cover     fn_640f4: 0 of 41 words not reached
+cover     fn_64198: 0 of 8 words not reached
+# overlay.py --profile ip35 hybrid vs stock: 0 of 10996 bytes differ inside the 23 routines

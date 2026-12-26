@@ -1,0 +1,210 @@
+# O2 (IP32), windo2 HAL built with FEATURES=wide-native, stops with 0x7B. QEMU sgi-origami-o2-le-spike ce31f398f2a, R5000 ec=3 ep=5, 128 MiB; devarc shoji 63efed2; shoji windo2-hal-m1 at 5b0173b; NT 4.0 build 1381 MIPS. Source: evidence/windo2-hal-m1-20261123/devarc-o2-wide-native.log.
+
+devarc: DEVELOPMENT-ONLY ARC loader, not product firmware
+board O2 (IP32), CPU R5000, RAM 128 MiB
+RAM disk at 0x4000000: 18448 KiB
+SPB at 0x1000, vector 35 entries at 0x1800, restart block 0xa00031b8
+memory descriptors:
+  type 0 ExceptionBlock       base 0x00000000 size 0x1000 (4 KiB)
+  type 1 SystemParameterBlock base 0x00001000 size 0x1000 (4 KiB)
+  type 5 FirmwareTemporary    base 0x00002000 size 0x5e000 (376 KiB)
+  type 2 FreeMemory           base 0x00060000 size 0x3fa0000 (65152 KiB)
+  type 6 FirmwarePermanent    base 0x04000000 size 0x1204000 (18448 KiB)
+  type 2 FreeMemory           base 0x05204000 size 0x2dfc000 (47088 KiB)
+configuration tree:
+  class 0 type 0 key 0 flags 0x0 cfg 0 id 'SGI-IP32'
+    class 1 type 1 key 0 flags 0x0 cfg 0 id 'MIPS-R5000'
+      class 2 type 3 key 17104899 flags 0x0 cfg 0 id ''
+      class 2 type 4 key 17104899 flags 0x0 cfg 0 id ''
+      class 1 type 2 key 0 flags 0x0 cfg 0 id 'MIPS-R5000FPC'
+    class 3 type 12 key 0 flags 0x0 cfg 0 id 'RAMDISK-BUS'
+      class 4 type 13 key 0 flags 0x60 cfg 0 id 'RAMDISK-CTL'
+        class 5 type 25 key 0 flags 0x60 cfg 0 id 'DEVARC-RAMDISK'
+      class 4 type 17 key 0 flags 0x78 cfg 64 id 'MACE-UART-A'
+executing multi(0)disk(0)rdisk(0)partition(1)\os\winnt40\osloader.exe
+[arc] Invoke: entry 0x8060091c stack 0x805ffff0
+[arc] Open("multi()video()monitor()console()", mode 1) = 0 id 1
+[arc] Open("multi()key()keyboard()console()", mode 0) = 0 id 0
+OS Loader V4.00
+[arc] GetMemoryDescriptor(0x0) = 0xa000369c
+[arc] GetMemoryDescriptor(0xa000369c) = 0xa00036b0
+[arc] GetMemoryDescriptor(0xa00036b0) = 0xa00036c4
+[arc] GetMemoryDescriptor(0xa00036c4) = 0xa00036d8
+[arc] GetMemoryDescriptor(0xa00036d8) = 0xa00036ec
+[arc] GetMemoryDescriptor(0x0) = 0xa000369c
+[arc] GetMemoryDescriptor(0xa000369c) = 0xa00036b0
+[arc] GetMemoryDescriptor(0xa00036b0) = 0xa00036c4
+[arc] GetMemoryDescriptor(0xa00036c4) = 0xa00036d8
+[arc] GetMemoryDescriptor(0x0) = 0xa000369c
+[arc] GetMemoryDescriptor(0xa000369c) = 0xa00036b0
+[arc] GetMemoryDescriptor(0xa00036b0) = 0xa00036c4
+[arc] GetMemoryDescriptor(0xa00036c4) = 0xa00036d8
+[arc] GetMemoryDescriptor(0xa00036d8) = 0xa00036ec
+[arc] GetMemoryDescriptor(0xa00036ec) = 0xa0003700
+[arc] GetMemoryDescriptor(0xa0003700) = 0xa0003714
+[arc] GetMemoryDescriptor(0xa0003714) = 0xa0003728
+[arc] GetMemoryDescriptor(0xa0003728) = 0x0
+[arc] Open("multi(0)disk(0)rdisk(0)partition(1)", mode 0) = 0 id 2
+[arc] Seek(2, 0, mode 0) = 0
+[arc] Read(2, len 62) = 0
+[arc] Seek(2, 3584, mode 0) = 0
+[arc] Read(2, len 512) = 0
+[arc] Seek(2, 11264, mode 0) = 0
+[arc] Read(2, len 512) = 0
+[arc] Seek(2, 13312, mode 0) = 0
+[arc] Read(2, len 512) = 0
+[arc] Seek(2, 512, mode 0) = 0
+[arc] Read(2, len 1536) = 0
+[arc] Seek(2, 15360, mode 0) = 0
+[arc] Read(2, len 1024) = 0
+[arc] Close(2)
+[arc] GetChild(0x0) = 0xa0002cd8
+[arc] GetPeer(0xa0002cd8) = 0x0
+[arc] GetChild(0xa0002cd8) = 0xa0002d0c
+[arc] GetPeer(0xa0002d0c) = 0xa0002ddc
+[arc] GetChild(0xa0002ddc) = 0xa0002e10
+[arc] GetChild(0xa0002ddc) = 0xa0002e10
+[arc] GetPeer(0xa0002e10) = 0xa0002e78
+[arc] GetConfigurationData(0x805e8b34, 0xa0002e78) = 0
+[arc] GetChild(0xa0002e78) = 0x0
+[arc] GetPeer(0xa0002e78) = 0x0
+[arc] GetChild(0xa0002e10) = 0xa0002e44
+[arc] GetPeer(0xa0002e44) = 0x0
+[arc] GetChild(0xa0002e44) = 0x0
+[arc] GetPeer(0xa0002ddc) = 0x0
+[arc] GetChild(0xa0002d0c) = 0xa0002d40
+[arc] GetPeer(0xa0002d40) = 0xa0002d74
+[arc] GetChild(0xa0002d74) = 0x0
+[arc] GetPeer(0xa0002d74) = 0xa0002da8
+[arc] GetChild(0xa0002da8) = 0x0
+[arc] GetPeer(0xa0002da8) = 0x0
+[arc] GetChild(0xa0002d40) = 0x0
+[arc] Open("multi(0)disk(0)rdisk(0)partition(2)", mode 0) = 0 id 2
+[arc] Open("multi(0)disk(0)rdisk(0)partition(1)", mode 0) = 0 id 3
+[3;1H
+Press spacebar NOW to invoke Hardware Profile/Last Known Good menu
+[2;1H[arc] GetRelativeTime() = 0
+.[arc] Seek(2, 0, mode 0) = 0
+[arc] Read(2, len 62) = 0
+[arc] Seek(2, 33280, mode 0) = 0
+[arc] Read(2, len 512) = 0
+[arc] Seek(2, 49664, mode 0) = 0
+[arc] Read(2, len 512) = 0
+[arc] Seek(2, 53760, mode 0) = 0
+[arc] Read(2, len 512) = 0
+[arc] Seek(2, 512, mode 0) = 0
+[arc] Read(2, len 1536) = 0
+[arc] Seek(2, 59904, mode 0) = 0
+[arc] Read(2, len 1024) = 0
+[arc] #16 Seek(2, 126144, mode 0) = 0
+[arc] #16 Read(2, len 32768) = 0
+[arc] #32 Seek(2, 650432, mode 0) = 0
+[arc] #32 Read(2, len 32768) = 0
+.[arc] #64 Seek(3, 443392, mode 0) = 0
+[arc] #64 Read(3, len 1024) = 0
+[K.[arc] GetEnvironmentVariable("LastKnownGood") = 0xa0002646
+[arc] GetRelativeTime() = 0
+[arc] GetReadStatus(0) = 3
+[arc] GetRelativeTime() = 0
+[arc] GetReadStatus(0) = 3
+[arc] GetRelativeTime() = 0
+[arc] GetReadStatus(0) = 3
+[arc] GetRelativeTime() = 0
+[arc] GetReadStatus(0) = 3
+[arc] GetRelativeTime() = 0
+[arc] GetReadStatus(0) = 3
+[arc] GetRelativeTime() = 0
+[arc] GetReadStatus(0) = 3
+[arc] GetRelativeTime() = 0
+[arc] GetReadStatus(0) = 3
+[arc] GetRelativeTime() = 0
+[arc] GetReadStatus(0) = 3
+[arc] GetRelativeTime() = 0
+[arc] GetReadStatus(0) = 3
+[arc] GetRelativeTime() = 0
+[arc] GetReadStatus(0) = 3
+[arc] GetRelativeTime() = 0
+[arc] GetReadStatus(0) = 3
+[arc] GetReadStatus(0) = 3
+[arc] #16 GetRelativeTime() = 0
+[arc] #16 GetReadStatus(0) = 3
+[arc] #32 GetRelativeTime() = 0
+[arc] #32 GetReadStatus(0) = 3
+[arc] #64 GetRelativeTime() = 0
+[arc] #64 GetReadStatus(0) = 3
+[arc] #128 GetRelativeTime() = 0
+[arc] #128 GetReadStatus(0) = 3
+[arc] #256 GetRelativeTime() = 0
+[arc] #256 GetReadStatus(0) = 3
+[arc] #512 GetRelativeTime() = 0
+[arc] #512 GetReadStatus(0) = 3
+[arc] #1024 GetRelativeTime() = 0
+[arc] #1024 GetReadStatus(0) = 3
+[arc] #2048 GetRelativeTime() = 0
+[arc] #2048 GetReadStatus(0) = 3
+[arc] #4096 GetRelativeTime() = 0
+[arc] #4096 GetReadStatus(0) = 3
+[arc] #8192 GetRelativeTime() = 0
+[arc] #8192 GetReadStatus(0) = 3
+[arc] #16384 GetRelativeTime() = 0
+[arc] #16384 GetReadStatus(0) = 3
+[arc] #32768 GetRelativeTime() = 0
+[arc] #32768 GetReadStatus(0) = 3
+[arc] #65536 GetRelativeTime() = 0
+[arc] #65536 GetReadStatus(0) = 3
+[arc] #131072 GetRelativeTime() = 0
+[arc] #131072 GetReadStatus(0) = 3
+[arc] #262144 GetRelativeTime() = 1
+[arc] #262144 GetReadStatus(0) = 3
+[arc] #524288 GetRelativeTime() = 2
+[arc] #524288 GetReadStatus(0) = 3
+[J...[arc] #128 Seek(2, 2048, mode 0) = 0
+[arc] #128 Read(2, len 1536) = 0
+.......[arc] Open("multi(0)disk(0)rdisk(0)partition(0)", mode 0) = 0 id 4
+[arc] Close(4)
+[arc] FlushAllCaches()
+[arc] totals: GetPeer=9 GetChild=11 GetConfigurationData=1 GetMemoryDescriptor=18 GetRelativeTime=571857 Open=6 Close=2 Read=226 GetReadStatus=571855 Write=19 Seek=226 GetEnvironmentVariable=1 FlushAllCaches=1
+windo2 HAL: CRIME id 0xb1, MACE rev 0x1, Count 98513222 Hz
+Microsoft (R) Windows NT (TM) Version 4.0 (Build 1381: Service Pack 1).
+
+1 System Processor [110 MB Memory] 
+
+
+*** STOP: 0x0000007B (0xF540AA30,0xC0000034,0x00000000,0x00000000)
+INACCESSIBLE_BOOT_DEVICE
+Machine State at Call to Bug Check PC : 8017AB50 PSR : A000FF81
+
+AT :       2  V0 :C0000034  V1 :       0  A0 :      7B
+A1 :F540AA30  A2 :C0000034  A3 :       0  T0 :A000FF83
+T1 :8017AB34  T2 :80A8D4A0  T3 :       0  T4 :       0
+T5 :       0  T6 :       1  T7 :     208  T8 :       0
+T9 :C0000034  S0 :805E8000  S1 :805EB9D8  S2 :805F2E04
+S3 :805E8010  S4 :805F4038  S5 :   20000  S6 :F540ABD0
+S7 :       0  S8 :       0  GP :80154D88  SP :F540A9E8
+RA :8017AB50  LO : 42FE95C  HI :      21  FSR:       0
+F0 :       0  F1 :       0  F2 :       0  F3 :       0
+F4 :70F69000  F5 : 1DD7B2B  F6 :       0  F7 :       0
+F8 :       0  F9 :       0  F10:       0  F11:       0
+F12:       0  F13:       0  F14:       0  F15:       0
+F16:       0  F17:       0  F18:       0  F19:       0
+F20:       0  F21:       0  F22:       0  F23:       0
+F24:       0  F25:       0  F26:       0  F27:       0
+F28:       0  F29:       0  F30:       0  F31:       0
+
+Callee-Sp Return-Ra  Dll Base - Name
+ F540A9E8 8017AB50 : 80060000 - ntoskrnl.exe
+ F540AB58 80178A80 : 80060000 - ntoskrnl.exe
+ F540ABE0 80172F10 : 80060000 - ntoskrnl.exe
+ F540AD58 8016F818 : 80060000 - ntoskrnl.exe
+ F540AFA0 80102C6C : 80060000 - ntoskrnl.exe
+ F540AFA0 80102C70 : 80060000 - ntoskrnl.exe
+ F540AFA0 80102C70 : 80060000 - ntoskrnl.exe
+
+IRQL : 8, DPC Active : FALSE, SYSVER 0xf0000565
+Processor Id 35.33, Icache : 32768, Dcache : 32768
+
+Restart and set the recovery options in the system control panel
+
+or the /CRASHDEBUG system start option. If this message reappears,
+
+contact your system administrator or technical support group.

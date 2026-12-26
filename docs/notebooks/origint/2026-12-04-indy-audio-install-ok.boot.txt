@@ -1,0 +1,31 @@
+Command: IRIS=<iris release build> tools/bootcheck/boot indy-audio-install, 2026-12-04, same tree and iris as indy-audio-ok, one run, 16 min 45 s, exit 0.
+
+start 2026-12-04T08:37:34Z
+Using the built-in Ip24 PROM
+PROM image blake3 08712626f4b43cc3b42c439f73f48c2ecc45888643f0f1879b2f0809989bb7c5
+Patched the PROM image with 25 words from <scratch>/boot/indy-audio-install/devarc/prom-patch.txt
+HAL2: audio output: null via null, 2 channels
+Monitor listening on 127.0.0.1:18765
+HAL2: audio output: null via null, 2 channels
+Rex3: Resolution changed to 1282x1024 cursor_x_adjust=5
+{"ok":true,"data":{"bytes":3938404,"fresh":true,"head":0,"height":1024,"path":"<scratch>/boot/indy-audio-install/logon-dialog.png","width":1282}}
+{"ok":true,"data":{"bytes":3938404,"fresh":true,"head":0,"height":1024,"path":"<scratch>/boot/indy-audio-install/desktop.png","width":1282}}
+{"ok":true,"data":{"bytes":3938404,"fresh":true,"head":0,"height":1024,"path":"<scratch>/boot/indy-audio-install/mm-audio.png","width":1282}}
+{"ok":true,"data":{"bytes":3938404,"fresh":true,"head":0,"height":1024,"path":"<scratch>/boot/indy-audio-install/mm-devices.png","width":1282}}
+{"ok":true,"data":{"bytes":3938404,"fresh":true,"head":0,"height":1024,"path":"<scratch>/boot/indy-audio-install/install-list.png","width":1282}}
+{"ok":true,"data":{"bytes":3938404,"fresh":true,"head":0,"height":1024,"path":"<scratch>/boot/indy-audio-install/install-path.png","width":1282}}
+{"ok":true,"data":{"bytes":3938404,"fresh":true,"head":0,"height":1024,"path":"<scratch>/boot/indy-audio-install/add-list.png","width":1282}}
+{"ok":true,"data":{"bytes":3938404,"fresh":true,"head":0,"height":1024,"path":"<scratch>/boot/indy-audio-install/added.png","width":1282}}
+{"ok":true,"data":{"bytes":3938404,"fresh":true,"head":0,"height":1024,"path":"<scratch>/boot/indy-audio-install/after-added.png","width":1282}}
+{"ok":true,"data":{"bytes":3938404,"fresh":true,"head":0,"height":1024,"path":"<scratch>/boot/indy-audio-install/after-ok.png","width":1282}}
+{"ok":true,"data":{"bytes":3938404,"fresh":true,"head":0,"height":1024,"path":"<scratch>/boot/indy-audio-install/final.png","width":1282}}
+{"ok":true,"data":{"bytes":3938404,"fresh":true,"head":0,"height":1024,"path":"<scratch>/boot/indy-audio-install/logon.png","width":1282}}
+installcheck: service hal2: Type 1, Start 1, ErrorControl 1, ImagePath System32\drivers\hal2.sys
+installcheck: Drivers32 wave values {'wave': 'mmdrv.dll', 'wave1': 'hal2.dll'}
+installcheck: Drivers32 aux values {'aux': 'mmdrv.dll', 'aux1': 'hal2.dll '}
+installcheck: Drivers32 mixer values {'mixer': 'hal2.dll '}
+installcheck: files ['hal2.dll', 'hal2.sys']
+installcheck: ok
+bootcheck: indy-audio-install: ok
+exit 0
+end 2026-12-04T08:54:19Z

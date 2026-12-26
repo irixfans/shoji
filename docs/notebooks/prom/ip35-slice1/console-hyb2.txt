@@ -1,0 +1,3 @@
+IP35 PROM SGI Version 6.210  built 02:33:51 PM Aug 26, 2004
+using BaseIO nic
+Testing/Initializing memory ........

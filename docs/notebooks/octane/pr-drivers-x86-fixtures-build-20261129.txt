@@ -1,0 +1,49 @@
+work directory <scratch>/out
+removed cargo-seeds/86442f6734131d5b0666cf28
+removed cargo-seeds/4e5991de78768bdfa502d2fa
+== drivers-x86
+.....s...
+----------------------------------------------------------------------
+Ran 9 tests in 2.571s
+
+OK (skipped=1)
+-- fixsys.sys
+buildcache: seeded /w/out/drivers-x86/fixsys.work/target from c20a2a0e85c18dc939076eee
+   Compiling x86fix-rs-sys v0.0.0 (/src/tools/toolchain/x86-fixture/rs-sys)
+    Finished `release` profile [optimized] target(s) in 1.04s
+ok   i386, 32-bit  0x14c 0x102
+ok   sys image  0x102
+ok   native subsystem  1
+ok   subsystem version 4.00  4.0
+ok   OS version 4.00  4.0
+ok   relocations present  stripped=0 size=12
+ok   no .bss
+ok   entry point inside .text  0x1000
+ok   checksum non-zero and correct  0xaa09
+ok   imports only from the allow lists
+ok   required imports present
+ok   required exports present
+ok   no SSE or x87 in the driver
+skipped: kits missing (DDK name check)
+-rwxr-xr-x 1 user user 2560 Nov 29 17:17 /w/out/drivers-x86/fixsys.sys
+-- fixdll.dll
+buildcache: seeded /w/out/drivers-x86/fixdll.work/target from dd90b51cc50f060eb1200f59
+   Compiling x86fix-rs-dll v0.0.0 (/src/tools/toolchain/x86-fixture/rs-dll)
+    Finished `release` profile [optimized] target(s) in 1.00s
+ok   i386, 32-bit  0x14c 0x2102
+ok   dll image  0x2102
+ok   windows gui subsystem  2
+ok   subsystem version 4.00  4.0
+ok   OS version 4.00  4.0
+ok   relocations present  stripped=0 size=12
+ok   no .bss
+ok   entry point inside .text  0x1000
+ok   checksum non-zero and correct  0x7502
+ok   imports only from the allow lists
+ok   required imports present
+ok   required exports present
+skipped: kits missing (DDK name check)
+-rwxr-xr-x 1 user user 2560 Nov 29 17:17 /w/out/drivers-x86/fixdll.dll
+-- drivers-x86 ok
+all steps ok
+tools/build -w <scratch>/out   0.57s user 0.57s system 10% cpu 11.267 total

@@ -1,0 +1,22 @@
+# Slice 2 (reset to "Re-Initializing PDS"), IP30 PROM 4.17 on QEMU's octane. Stock trace sha256 7a96ff72... (stock-a and stock-b byte for byte identical, cmp).
+# stock-a against hyb-a (29 more functions rebuilt, 225 in all; hybrid sha256 3116d6c0..., trace sha256 7e8ea55b...), --functions functions.txt --allow divergences.d/s2.txt
+requests: identical, 272854; 0 reads returned a different value (diagnostic)
+ram stores: identical, 32586 records (16679730 stock and 16679730 ours stores before the ram lines)
+console: identical, 144 bytes
+node0-flash.raw: differs only in masked bytes [93889, 93892, 93894, 93895, 93896, 93897, 93898, 93899, 93900, 93901, 93902, 93903]
+nvram0.raw: differs only in masked bytes [0]
+nvram0-clock.raw: differs only in masked bytes [8, 16]
+
+# hyb-a against hyb-b, raw trace bytes
+identical (cmp), trace sha256 7e8ea55b...
+
+# The same comparison with the list of slice 1 (Count and Random only): the RAM stores diverge at record 29,794 in the print-to-buffer routine's spill of its unused argument registers
+# (stock 0x5f80, 0xb001, 0xc041, 0xbf against ours 0x91, 0, 0, 0xff900001). The values are what the 1-wire CRC step (a Rust leaf of slice 1) leaves in scratch registers; the spill is why
+# divergences.d/s2.txt has the two spill ranges. A scan of every store by position found no other value difference than those, Count, Random and two stored return addresses.
+
+# stock-a against the negative test: the Rust copy's source step (fn_8f948, `daddiu a1,a1,1` at 0x8f954) changed to 2 (hybrid with that one word changed)
+requests: identical, 272854
+ram stores: first divergence at record 24686 (32586 stock, 32558 ours)
+  stock 1-byte stores 0x20f30bc8.. <- 0x41 0x75 0x74 0x6f ("Auto")
+  ours  1-byte stores 0x20f30bc8.. <- 0x41 0x74 0x4c 0x61 ("AtLa")
+console: identical, 144 bytes

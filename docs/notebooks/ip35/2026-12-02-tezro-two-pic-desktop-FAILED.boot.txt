@@ -1,0 +1,23 @@
+# tezro-two-pic-desktop on origin/main b8bf5870 (2026-12-02); no verdict line was printed
+# command: tools/bootslot/bootslot tools/bootcheck/boot tezro-two-pic-desktop   (boot.log, exit 1)
+qemu-system-mips64: warning: no default audio driver available
+qemu-system-mips64: -device VGA,bus=pic-pic-xio-f-head-0.0,addr=2,romfile=,vgamem_mb=1: PCI: slot 2 function 0 not available for VGA, in use by ti-pci2050,id=(null)
+Traceback (most recent call last):
+  File "<worktree>/devarc/run-qemu.py", line 389, in <module>
+    main()
+    ~~~~^^
+  File "<worktree>/devarc/run-qemu.py", line 322, in main
+    prelude(c, log, os.environ.get("DEVARC_PRELUDE", ""), mon, f"{d}/ser2")
+    ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<worktree>/devarc/run-qemu.py", line 221, in prelude
+    open(log + ".regs", "w").write(monitor(mon, "info registers"))
+                                   ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^
+  File "<worktree>/devarc/run-qemu.py", line 66, in monitor
+    s.connect(path)
+    ~~~~~~~~~^^^^^^
+ConnectionRefusedError: [Errno 111] Connection refused
+exit 1
+# serial.log (113 bytes, the whole file)
+INFO: 001c01 powering up the system.
+001c01-L1> 
+entering console mode  001c01 CPU0, <CTRL_T> to escape to L1

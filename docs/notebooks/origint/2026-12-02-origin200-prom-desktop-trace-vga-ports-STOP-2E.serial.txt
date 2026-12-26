@@ -1,0 +1,1278 @@
+
+
+IP27 PROM SGI Version 6.156  built 11:27:56 AM Nov 18, 2003
+using BaseIO nic
+Testing/Initializing memory ...............		DONE
+Copying PROM code to memory ...............		DONE
+Discovering local IO ......................		DONE
+update_klcfg_cpuinfo: Couldn't find my structure.
+Discovering NUMAlink connectivity .........		
+Local hub NUMAlink is down.
+*** Local network link down
+DONE
+Found 1 objects (1 hubs, 0 routers) in 443 usec
+Waiting for peers to complete discovery....		DONE
+No other nodes present; becoming global master
+Global master is /hw/module/0/slot/MotherBoard
+Testing/Initializing all memory ...........		DONE
+Checking partitioning information .........		DONE
+No other nodes present; becoming partition master
+Loading BASEIO prom .......................		DONE
+
+BASEIO PROM Monitor SGI Version 6.156  built 11:05:48 AM Nov 18, 2003 (BE64)
+1 CPUs on 1 nodes found.
+
+NVRAM checksum is incorrect: reinitializing.
+Installing PROM Device drivers ............             
+Base I/O Ethernet set to /dev/ethernet/ef0
+
+Walking SCSI Adapter 0 (/hw/module/1/slot/MotherBoard), (pci id 0)
+1+ 2+ 3- 4- 5- 6- 7- 8- 9- 10- 11- 12- 13- 14- 15- = 2 device(s)
+
+
+Walking SCSI Adapter 1 (/hw/module/1/slot/MotherBoard), (pci id 1)
+1- 2- 3- 4- 5- 6- 7- 8- 9- 10- 11- 12- 13- 14- 15- = 0 device(s)
+
+Initializing PROM Device drivers ..........             DONE
+Checking hardware inventory ...............              
+WARNING: hardware inventory is invalid.  Reinitializing...
+Writing 2 records.. DONE
+Updated new configuration. Wrote 2 records.
+
+**** System Configuration and Diagnostics Summary ****
+CONFIG:
+         No. of NODEs enabled    = 1
+         No. of NODEs disabled   = 0
+         No. of CPUs enabled     = 1
+         No. of CPUs disabled    = 0
+         Mem enabled             = 128 MB
+         Mem disabled            = 0 MB
+         No. of RTRs enabled     = 0
+         No. of RTRs disabled    = 0
+
+DIAG RESULTS:
+         ALL DIAGS PASSED.
+**** End System Configuration and Diagnostics Summary ****
+
+
+System Maintenance Menu
+
+1) Start System
+2) Install System Software
+3) Run Diagnostics
+4) Recover System
+5) Enter Command Monitor
+
+Option? 5
+Command Monitor.  Type "exit" to return to the menu.
+>> boot -f dksc(0,2,8)shim install
+22608+8 entry: 0xa800000000400000
+
+chainload shim for the Origin PROM
+shim: stub staged in the flash tail
+shim: sector 0 rewritten with the dual-order block; the mode word is still big-endian
+shim: flash id 000100d5
+shim: mode word 1211a785
+shim: big-endian
+shim: boot block installed
+shim: payload byte sum 0
+shim: cold reset of the node
+
+
+IP27 PROM SGI Version 6.156  built 11:27:56 AM Nov 18, 2003
+using BaseIO nic
+Testing/Initializing memory ...............		DONE
+Copying PROM code to memory ...............		DONE
+Discovering local IO ......................		DONE
+update_klcfg_cpuinfo: Couldn't find my structure.
+Discovering NUMAlink connectivity .........		
+Local hub NUMAlink is down.
+*** Local network link down
+DONE
+Found 1 objects (1 hubs, 0 routers) in 483 usec
+Waiting for peers to complete discovery....		DONE
+No other nodes present; becoming global master
+Global master is /hw/module/1/slot/MotherBoard
+Testing/Initializing all memory ...........		DONE
+Checking partitioning information .........		DONE
+No other nodes present; becoming partition master
+Loading BASEIO prom .......................		DONE
+
+BASEIO PROM Monitor SGI Version 6.156  built 11:05:48 AM Nov 18, 2003 (BE64)
+1 CPUs on 1 nodes found.
+Installing PROM Device drivers ............             
+Base I/O Ethernet set to /dev/ethernet/ef0
+
+Walking SCSI Adapter 0 (/hw/module/1/slot/MotherBoard), (pci id 0)
+1+ 2+ 3- 4- 5- 6- 7- 8- 9- 10- 11- 12- 13- 14- 15- = 2 device(s)
+
+
+Walking SCSI Adapter 1 (/hw/module/1/slot/MotherBoard), (pci id 1)
+1- 2- 3- 4- 5- 6- 7- 8- 9- 10- 11- 12- 13- 14- 15- = 0 device(s)
+
+Initializing PROM Device drivers ..........             DONE
+Checking hardware inventory ...............              DONE
+
+**** System Configuration and Diagnostics Summary ****
+CONFIG:
+         No. of NODEs enabled    = 1
+         No. of NODEs disabled   = 0
+         No. of CPUs enabled     = 1
+         No. of CPUs disabled    = 0
+         Mem enabled             = 128 MB
+         Mem disabled            = 0 MB
+         No. of RTRs enabled     = 0
+         No. of RTRs disabled    = 0
+
+DIAG RESULTS:
+         ALL DIAGS PASSED.
+**** End System Configuration and Diagnostics Summary ****
+
+
+System Maintenance Menu
+
+1) Start System
+2) Install System Software
+3) Run Diagnostics
+4) Recover System
+5) Enter Command Monitor
+
+Option? 5
+Command Monitor.  Type "exit" to return to the menu.
+>> boot -f dksc(0,2,8)shim commit
+22608+8 entry: 0xa800000000400000
+
+chainload shim for the Origin PROM
+shim: reading dksc(0,2,8)layer: 00011e20
+shim: Hub memory configuration, low word 0f000005
+shim: mode word bit 15 cleared
+shim: flash id 000100d5
+shim: mode word 12112785
+shim: little-endian
+shim: boot block not installed
+shim: payload byte sum 0
+shim: cold reset of the node
+
+devarc: bring-up and diagnostics firmware
+entered from the boot block: record for IP27, layer 73248 bytes
+Hub 0x1200018 <- 0x1e4fa80f000005
+RAM 128 MiB from the PROM's memory configuration (the probe agrees)
+board Origin 200 (IP27), CPU R10000, RAM 128 MiB
+PCI slot 0: 1077:1020 class 010000
+PCI slot 1: 1077:1020 class 010000
+PCI slot 2: 10a9:0003 class ff0000
+PCI slot 5: 12d1:0104 class 038000
+RAD4 in slot 5 of the Bridge at widget 8: 1280x1024, frame buffer at I/O address 0x50000000
+scsi(0) target 1: QEMU    QEMU HARDDISK   2.5+ 2048 MiB, 512-byte blocks
+scsi(0) target 2: QEMU    QEMU HARDDISK   2.5+ 4 MiB, 512-byte blocks
+boot variables derived from the NT layout on disk
+SPB at 0x1000, vector 35 entries at 0x1800, restart block 0xa0002000
+memory descriptors:
+  type 0 ExceptionBlock       base 0x00000000 size 0x1000 (4 KiB)
+  type 1 SystemParameterBlock base 0x00001000 size 0x1000 (4 KiB)
+  type 6 FirmwarePermanent    base 0x00002000 size 0x2000 (8 KiB)
+  type 5 FirmwareTemporary    base 0x00004000 size 0x5c000 (368 KiB)
+  type 2 FreeMemory           base 0x00060000 size 0x3b0000 (3776 KiB)
+  type 6 FirmwarePermanent    base 0x00410000 size 0x40000 (256 KiB)
+  type 2 FreeMemory           base 0x00450000 size 0x7bb0000 (126656 KiB)
+configuration tree:
+  class 0 type 0 key 0 flags 0x0 cfg 68 id 'SGI-IP27'
+    class 1 type 1 key 0 flags 0x0 cfg 0 id 'MIPS-R10000'
+      class 2 type 3 key 17170435 flags 0x0 cfg 0 id ''
+      class 2 type 4 key 17104899 flags 0x0 cfg 0 id ''
+      class 1 type 2 key 0 flags 0x0 cfg 0 id 'MIPS-R10000FPC'
+    class 3 type 12 key 0 flags 0x0 cfg 0 id 'IOC3'
+      class 4 type 17 key 0 flags 0x78 cfg 64 id 'IOC3-UART'
+      class 4 type 22 key 0 flags 0x20 cfg 0 id 'IOC3-PS2'
+        class 5 type 32 key 0 flags 0x20 cfg 0 id 'PCAT_ENHANCED'
+      class 4 type 21 key 0 flags 0x20 cfg 0 id 'IOC3-PS2'
+        class 5 type 31 key 0 flags 0x20 cfg 0 id 'PS2 MOUSE'
+    class 3 type 12 key 0 flags 0x0 cfg 0 id 'PCI'
+      class 4 type 19 key 0 flags 0x40 cfg 52 id 'G364'
+      class 4 type 19 key 1 flags 0x50 cfg 52 id 'SGI-RAD4'
+    class 3 type 10 key 0 flags 0x0 cfg 0 id 'QL10WNT'
+      class 4 type 13 key 1 flags 0x0 cfg 0 id ''
+        class 5 type 25 key 0 flags 0x60 cfg 0 id 'QEMU    QEMU HARDDISK   2.5+'
+      class 4 type 13 key 2 flags 0x0 cfg 0 id ''
+        class 5 type 25 key 0 flags 0x60 cfg 0 id 'QEMU    QEMU HARDDISK   2.5+'
+executing scsi(0)disk(1)rdisk(0)partition(1)\os\winnt40\osloader.exe
+OS Loader V4.00
+[3;1H
+Press spacebar NOW to invoke Hardware Profile/Last Known Good menu
+[2;1H..[K.[K.[J.........OrigiNT HAL (IP27): Hub 0x1c10106d, Bridge 0x4c00206d at widget 8, nasid 0, cpu A, Count 89986543 Hz
+Microsoft (R) Windows NT (TM) Version 4.0 (Build 1381: Service Pack 1).
+HAL: big BAR Some(Big { slot: 5, va: 0, pci: 30000000, size: 1000000, window: 1, io_page: 50000000 }) on bus 0
+HAL: wired window at 0xf6000000
+1 System Processor [128 MB Memory] 
+HAL: bus data get bus 0 slot 0x0 off 0 len 4 -> 4
+HAL: assign slot 0x0: Ok(Assigned { ports: [(167772160, 256), (0, 0), (0, 0), (0, 0), (0, 0), (0, 0)], n_ports: 1, mems: [(270532608, 256), (0, 0), (0, 0), (0, HAL: bus data get bus 0 slot 0x0 off 0 len 64 -> 64
+HAL: bus data set bus 0 slot 0x0 off 0 len 64 -> 64
+HAL: translate if 5 bus 0 addr 0xa000000 space 1 -> Some((f6700000, 1))
+HAL: get adapter master 1 sg 1 maxlen 4294967295
+HAL: common buffer 8192 bytes at 0x80a57000
+HAL: interrupt vector for level 1 vector 1
+HAL: enable vector 0x30
+pend0 0x0 mask0 0x10000 bridge status 0x0 enable 0x1
+HAL: map transfer va 0x80a59360 len 36 base 0x1
+HAL: channel registers 0+1 action 3
+pend0 0x0 mask0 0x10000 bridge status 0x0 enable 0x1
+pend0 0x0 mask0 0x10000 bridge status 0x0 enable 0x1
+irq 0x30
+HAL: free registers 0+1
+HAL: map transfer va 0x80a59360 len 36 base 0x1
+irq 0x30
+HAL: channel registers 0+1 action 3
+HAL: free registers 0+1
+HAL: map transfer va 0x80a59360 len 36 base 0x1
+irq 0x30
+HAL: channel registers 0+1 action 3
+HAL: free registers 0+1
+HAL: map transfer va 0x80a59360 len 36 base 0x1
+irq 0x30
+HAL: channel registers 0+1 action 3
+HAL: free registers 0+1
+HAL: map transfer va 0x80a59360 len 36 base 0x1
+irq 0x30
+HAL: channel registers 0+1 action 3
+HAL: free registers 0+1
+HAL: map transfer va 0x80a59360 len 36 base 0x1
+irq 0x30
+HAL: channel registers 0+1 action 3
+HAL: free registers 0+1
+HAL: map transfer va 0x80a59360 len 36 base 0x1
+irq 0x30
+HAL: channel registers 0+1 action 3
+HAL: free registers 0+1
+HAL: map transfer va 0x80a59360 len 36 base 0x1
+irq 0x30
+HAL: channel registers 0+1 action 3
+HAL: free registers 0+1
+HAL: map transfer va 0x80a59360 len 36 base 0x1
+irq 0x30
+HAL: channel registers 0+1 action 3
+HAL: free registers 0+1
+HAL: map transfer va 0x80a59360 len 36 base 0x1
+irq 0x30
+HAL: channel registers 0+1 action 3
+HAL: free registers 0+1
+HAL: map transfer va 0x80a59360 len 36 base 0x1
+irq 0x30
+HAL: channel registers 0+1 action 3
+HAL: free registers 0+1
+HAL: map transfer va 0x80a59360 len 36 base 0x1
+irq 0x30
+HAL: channel registers 0+1 action 3
+HAL: free registers 0+1
+HAL: map transfer va 0x80a59360 len 36 base 0x1
+irq 0x30
+HAL: channel registers 0+1 action 3
+HAL: free registers 0+1
+HAL: map transfer va 0x80a59360 len 36 base 0x1
+irq 0x30
+HAL: channel registers 0+1 action 3
+HAL: free registers 0+1
+HAL: map transfer va 0x80a59360 len 36 base 0x1
+irq 0x30
+HAL: channel registers 0+1 action 3
+HAL: free registers 0+1
+HAL: map transfer va 0x80a59360 len 36 base 0x1
+irq 0x30
+HAL: channel registers 0+1 action 3
+HAL: free registers 0+1
+HAL: map transfer va 0x80a59360 len 36 base 0x1
+irq 0x30
+HAL: channel registers 0+1 action 3
+HAL: free registers 0+1
+HAL: map transfer va 0x80a59360 len 36 base 0x1
+HAL: channel registers 0+1 action 3
+irq 0x30
+HAL: free registers 0+1
+HAL: map transfer va 0x80a59360 len 36 base 0x1
+HAL: channel registers 0+1 action 3
+irq 0x30
+HAL: free registers 0+1
+HAL: map transfer va 0x80a59360 len 36 base 0x1
+HAL: channel registers 0+1 action 3
+pend0 0x0 mask0 0x10000 bridge status 0x0 enable 0x1
+irq 0x30
+HAL: free registers 0+1
+HAL: map transfer va 0x80a59360 len 36 base 0x1
+HAL: channel registers 0+1 action 3
+irq 0x30
+HAL: free registers 0+1
+HAL: map transfer va 0x80a59360 len 36 base 0x1
+HAL: channel registers 0+1 action 3
+irq 0x30
+HAL: free registers 0+1
+HAL: map transfer va 0x80a59360 len 36 base 0x1
+HAL: channel registers 0+1 action 3
+irq 0x30
+HAL: free registers 0+1
+HAL: map transfer va 0x80a59360 len 36 base 0x1
+HAL: channel registers 0+1 action 3
+irq 0x30
+HAL: free registers 0+1
+HAL: map transfer va 0x80a59360 len 36 base 0x1
+HAL: channel registers 0+1 action 3
+irq 0x30
+HAL: free registers 0+1
+HAL: map transfer va 0x80a59360 len 36 base 0x1
+HAL: channel registers 0+1 action 3
+irq 0x30
+HAL: free registers 0+1
+HAL: map transfer va 0x80a59360 len 36 base 0x1
+HAL: channel registers 0+1 action 3
+irq 0x30
+HAL: free registers 0+1
+HAL: map transfer va 0x80a59360 len 36 base 0x1
+HAL: channel registers 0+1 action 3
+pend0 0x0 mask0 0x10000 bridge status 0x0 enable 0x1
+irq 0x30
+HAL: free registers 0+1
+HAL: map transfer va 0x80a59360 len 36 base 0x1
+HAL: channel registers 0+1 action 3
+irq 0x30
+HAL: free registers 0+1
+HAL: bus data get bus 0 slot 0x20 off 0 len 4 -> 2
+HAL: bus data get bus 0 slot 0x1 off 0 len 4 -> 4
+HAL: assign slot 0x1: Ok(Assigned { ports: [(167772416, 256), (0, 0), (0, 0), (0, 0), (0, 0), (0, 0)], n_ports: 1, mems: [(272629760, 256), (0, 0), (0, 0), (0, HAL: bus data get bus 0 slot 0x1 off 0 len 64 -> 64
+HAL: bus data set bus 0 slot 0x1 off 0 len 64 -> 64
+HAL: translate if 5 bus 0 addr 0xa000100 space 1 -> Some((f6700100, 1))
+HAL: get adapter master 1 sg 1 maxlen 4294967295
+HAL: common buffer 8192 bytes at 0x80a4e000
+HAL: interrupt vector for level 2 vector 2
+HAL: enable vector 0x31
+pend0 0x0 mask0 0x30000 bridge status 0x0 enable 0x3
+HAL: map transfer va 0x80a50800 len 36 base 0x1
+HAL: channel registers 0+1 action 3
+pend0 0x0 mask0 0x30000 bridge status 0x0 enable 0x3
+pend0 0x0 mask0 0x30000 bridge status 0x0 enable 0x3
+irq 0x31
+HAL: free registers 0+1
+HAL: map transfer va 0x80a50800 len 36 base 0x1
+HAL: channel registers 0+1 action 3
+pend0 0x0 mask0 0x30000 bridge status 0x0 enable 0x3
+irq 0x31
+HAL: free registers 0+1
+HAL: map transfer va 0x80a50800 len 36 base 0x1
+HAL: channel registers 0+1 action 3
+irq 0x31
+HAL: free registers 0+1
+HAL: map transfer va 0x80a50800 len 36 base 0x1
+HAL: channel registers 0+1 action 3
+irq 0x31
+HAL: free registers 0+1
+HAL: map transfer va 0x80a50800 len 36 base 0x1
+HAL: channel registers 0+1 action 3
+irq 0x31
+HAL: free registers 0+1
+HAL: map transfer va 0x80a50800 len 36 base 0x1
+HAL: channel registers 0+1 action 3
+irq 0x31
+HAL: free registers 0+1
+HAL: map transfer va 0x80a50800 len 36 base 0x1
+HAL: channel registers 0+1 action 3
+irq 0x31
+HAL: free registers 0+1
+HAL: map transfer va 0x80a50800 len 36 base 0x1
+HAL: channel registers 0+1 action 3
+irq 0x31
+HAL: free registers 0+1
+HAL: map transfer va 0x80a50800 len 36 base 0x1
+HAL: channel registers 0+1 action 3
+irq 0x31
+HAL: free registers 0+1
+HAL: map transfer va 0x80a50800 len 36 base 0x1
+HAL: channel registers 0+1 action 3
+pend0 0x0 mask0 0x30000 bridge status 0x0 enable 0x3
+irq 0x31
+HAL: free registers 0+1
+HAL: map transfer va 0x80a50800 len 36 base 0x1
+HAL: channel registers 0+1 action 3
+irq 0x31
+HAL: free registers 0+1
+HAL: map transfer va 0x80a50800 len 36 base 0x1
+HAL: channel registers 0+1 action 3
+irq 0x31
+HAL: free registers 0+1
+HAL: map transfer va 0x80a50800 len 36 base 0x1
+HAL: channel registers 0+1 action 3
+irq 0x31
+HAL: free registers 0+1
+HAL: map transfer va 0x80a50800 len 36 base 0x1
+HAL: channel registers 0+1 action 3
+irq 0x31
+HAL: free registers 0+1
+HAL: map transfer va 0x80a50800 len 36 base 0x1
+HAL: channel registers 0+1 action 3
+irq 0x31
+HAL: free registers 0+1
+HAL: bus data get bus 0 slot 0x21 off 0 len 4 -> 2
+HAL: bus data get bus 0 slot 0x2 off 0 len 4 -> 4
+HAL: bus data get bus 0 slot 0x22 off 0 len 4 -> 2
+HAL: bus data get bus 0 slot 0x3 off 0 len 4 -> 2
+HAL: bus data get bus 0 slot 0x4 off 0 len 4 -> 2
+HAL: bus data get bus 0 slot 0x5 off 0 len 4 -> 4
+HAL: bus data get bus 0 slot 0x25 off 0 len 4 -> 2
+HAL: bus data get bus 0 slot 0x6 off 0 len 4 -> 2
+HAL: bus data get bus 0 slot 0x7 off 0 len 4 -> 2
+HAL: bus data get bus 0 slot 0x8 off 0 len 4 -> 2
+HAL: bus data get bus 0 slot 0x9 off 0 len 4 -> 2
+HAL: bus data get bus 0 slot 0xa off 0 len 4 -> 2
+HAL: bus data get bus 0 slot 0xb off 0 len 4 -> 2
+HAL: bus data get bus 0 slot 0xc off 0 len 4 -> 2
+HAL: bus data get bus 0 slot 0xd off 0 len 4 -> 2
+HAL: bus data get bus 0 slot 0xe off 0 len 4 -> 2
+HAL: bus data get bus 0 slot 0xf off 0 len 4 -> 2
+HAL: bus data get bus 0 slot 0x10 off 0 len 4 -> 2
+HAL: bus data get bus 0 slot 0x11 off 0 len 4 -> 2
+HAL: bus data get bus 0 slot 0x12 off 0 len 4 -> 2
+HAL: bus data get bus 0 slot 0x13 off 0 len 4 -> 2
+HAL: bus data get bus 0 slot 0x14 off 0 len 4 -> 2
+HAL: bus data get bus 0 slot 0x15 off 0 len 4 -> 2
+HAL: bus data get bus 0 slot 0x16 off 0 len 4 -> 2
+HAL: bus data get bus 0 slot 0x17 off 0 len 4 -> 2
+HAL: bus data get bus 0 slot 0x18 off 0 len 4 -> 2
+HAL: bus data get bus 0 slot 0x19 off 0 len 4 -> 2
+HAL: bus data get bus 0 slot 0x1a off 0 len 4 -> 2
+HAL: bus data get bus 0 slot 0x1b off 0 len 4 -> 2
+HAL: bus data get bus 0 slot 0x1c off 0 len 4 -> 2
+HAL: bus data get bus 0 slot 0x1d off 0 len 4 -> 2
+HAL: bus data get bus 0 slot 0x1e off 0 len 4 -> 2
+HAL: bus data get bus 0 slot 0x1f off 0 len 4 -> 2
+HAL: map transfer va 0x80a502a0 len 192 base 0x1
+irq 0x30
+HAL: channel registers 0+1 action 3
+HAL: free registers 0+1
+HAL: map transfer va 0x80a50240 len 18 base 0x1
+irq 0x30
+HAL: channel registers 0+1 action 3
+HAL: free registers 0+1
+HAL: map transfer va 0x80a502a0 len 192 base 0x1
+irq 0x30
+HAL: channel registers 0+1 action 3
+HAL: free registers 0+1
+HAL: map transfer va 0x80a50240 len 8 base 0x1
+irq 0x30
+HAL: channel registers 0+1 action 3
+HAL: free registers 0+1
+HAL: map transfer va 0x80a46000 len 512 base 0x1
+HAL: chanirq 0x30
+nel registers 0+1 action 3
+HAL: free registers 0+1
+HAL: map transfer va 0x80a46000 len 512 base 0x1
+irq 0x30
+HAL: channel registers 0+1 action 3
+HAL: free registers 0+1
+HAL: map transfer va 0x80a46000 len 512 base 0x1
+irq 0x30
+HAL: channel registers 0+1 action 3
+HAL: free registers 0+1
+HAL: map transfer va 0x80a46000 len 512 base 0x1
+irq 0x30
+HAL: channel registers 0+1 action 3
+HAL: free registers 0+1
+HAL: map transfer va 0x80a475c0 len 512 base 0x1
+irq 0x30
+HAL: channel registers 0+1 action 3
+HAL: free registers 0+1
+HAL: map transfer va 0x80a502a0 len 192 base 0x1
+irq 0x30
+HAL: channel registers 0+1 action 3
+HAL: free registers 0+1
+HAL: map transfer va 0x80a47180 len 18 base 0x1
+irq 0x30
+HAL: channel registers 0+1 action 3
+HAL: free registers 0+1
+HAL: map transfer va 0x80a502a0 len 192 base 0x1
+irq 0x30
+HAL: channel registers 0+1 action 3
+HAL: free registers 0+1
+HAL: map transfer va 0x80a47180 len 8 base 0x1
+irq 0x30
+HAL: channel registers 0+1 action 3
+HAL: free registers 0+1
+HAL: map transfer va 0x80a46000 len 512 base 0x1
+HAL: channel irq 0x30
+registers 0+1 action 3
+HAL: free registers 0+1
+HAL: map transfer va 0x80a45000 len 512 base 0x1
+irq 0x30
+HAL: channel registers 0+1 action 3
+HAL: free registers 0+1
+HAL: map transfer va 0x80a45000 len 512 base 0x1
+irq 0x30
+HAL: channel registers 0+1 action 3
+HAL: free registers 0+1
+HAL: map transfer va 0x80a47b80 len 512 base 0x1
+HALirq 0x30
+: channel registers 0+1 action 3
+HAL: free registers 0+1
+HAL: map transfer va 0x80a45000 len 512 base 0x1
+irq 0x30
+HAL: channel registers 0+1 action 3
+HAL: free registers 0+1
+HAL: map transfer va 0x80a45000 len 512 base 0x1
+irq 0x30
+HAL: channel registers 0+1 action 3
+HAL: free registers 0+1
+HAL: map transfer va 0x80a45000 len 512 base 0x1
+Hirq 0x30
+AL: channel registers 0+1 action 3
+HAL: free registers 0+1
+HAL: map transfer va 0x80a45000 len 512 base 0x1
+irq 0x30
+HAL: channel registers 0+1 action 3
+HAL: free registers 0+1
+HAL: map transfer va 0x80a46de0 len 512 base 0x1
+irq 0x30
+HAL: channel registers 0+1 action 3
+HAL: free registers 0+1
+HAL: map transfer va 0x80a45000 len 512 base 0x1
+irq 0x30
+HAL: channel registers 0+1 action 3
+HAL: free registers 0+1
+HAL: map transfer va 0x80a45000 len 512 base 0x1
+irq 0x30
+HAL: channel registers 0+1 action 3
+HAL: free registers 0+1
+HAL: map transfer va 0x80a45000 len 512 base 0x1
+irq 0x30
+HAL: channel registers 0+1 action 3
+HAL: free registers 0+1
+HAL: map transfer va 0x80a46de0 len 512 base 0x1
+irq 0x30
+HAL: channel registers 0+1 action 3
+HAL: free registers 0+1
+HAL: map transfer va 0x31a70000 len 4096 base 0x1
+irq 0x30
+HAL: channel registers 0+1 action 3
+HAL: free registers 0+1
+HAL: map transfer va 0x80a45000 len 512 base 0x1
+irq 0x30
+HAL: channel registers 0+1 action 3
+HAL: free registers 0+1
+HAL: map transfer va 0x80a45000 len 512 base 0x1
+irq 0x30
+HAL: channel registers 0+1 action 3
+HAL: free registers 0+1
+HAL: map transfer va 0x31a71000 len 4096 base 0x1
+irq 0x30
+HAL: channel registers 0+1 action 3
+HAL: free registers 0+1
+HAL: map transfer va 0x31a72000 len 4096 base 0x1
+irq 0x30
+HAL: channel registers 0+1 action 3
+HAL: free registers 0+1
+HAL: map transfer va 0x31a73000 len 4096 base 0x1
+irq 0x30
+HAL: channel registers 0+1 action 3
+HAL: free registers 0+1
+HAL: map transfer va 0x31a74000 len 4096 base 0x1
+irq 0x30
+HAL: channel registers 0+1 action 3
+HAL: free registers 0+1
+HAL: map transfer va 0x31a75000 len 4096 base 0x1
+irq 0x30
+HAL: channel registers 0+1 action 3
+HAL: free registers 0+1
+HAL: map transfer va 0x31a76000 len 4096 base 0x1
+irq 0x30
+HAL: channel registers 0+1 action 3
+HAL: free registers 0+1
+HAL: map transfer va 0x31a77000 len 4096 base 0x1
+irq 0x30
+HAL: channel registers 0+1 action 3
+HAL: free registers 0+1
+HAL: map transfer va 0x31a78000 len 4096 base 0x1
+irq 0x30
+HAL: channel registers 0+1 action 3
+HAL: free registers 0+1
+HAL: map transfer va 0x31a79000 len 4096 base 0x1
+irq 0x30
+HAL: channel registers 0+1 action 3
+HAL: free registers 0+1
+HAL: map transfer va 0x31a7a000 len 4096 base 0x1
+irq 0x30
+HAL: channel registers 0+1 action 3
+HAL: free registers 0+1
+HAL: map transfer va 0x31a7b000 len 4096 base 0x1
+irq 0x30
+HAL: channel registers 0+1 action 3
+HAL: free registers 0+1
+HAL: map transfer va 0x31a7c000 len 4096 base 0x1
+HAL: channeirq 0x30
+l registers 0+1 action 3
+HAL: free registers 0+1
+HAL: map transfer va 0x31a7d000 len 4096 base 0x1
+irq 0x30
+HAL: channel registers 0+1 action 3
+HAL: free registers 0+1
+HAL: map transfer va 0x31a7e000 len 4096 base 0x1
+HAL: channel regirq 0x30
+isters 0+1 action 3
+HAL: free registers 0+1
+HAL: map transfer va 0x31a7f000 len 4096 base 0x1
+Hirq 0x30
+AL: channel registers 0+1 action 3
+HAL: free registers 0+1
+HAL: map transfer va 0x31a80000 len 4096 base 0x1
+irq 0x30
+HAL: channel registers 0+1 action 3
+HAL: free registers 0+1
+HAL: map transfer va 0x31a81000 len 4096 base 0x1
+irq 0x30
+HAL: channel registers 0+1 action 3
+HAL: free registers 0+1
+HAL: map transfer va 0x31a82000 len 4096 base 0x1
+irq 0x30
+HAL: channel registers 0+1 action 3
+HAL: free registers 0+1
+HAL: map transfer va 0x31a83000 len 4096 base 0x1
+irq 0x30
+HAL: channel registers 0+1 action 3
+HAL: free registers 0+1
+HAL: map transfer va 0x31a84000 len 4096 base 0x1
+HAL: channel registers 0+1 action 3
+irq 0x30
+HAL: free registers 0+1
+HAL: map transfer va 0x31a85000 len 4096 base 0x1
+irq 0x30
+HAL: channel registers 0+1 action 3
+HAL: free registers 0+1
+HAL: map transfer va 0x31a86000 len 4096 base 0x1
+irq 0x30
+HAL: channel registers 0+1 action 3
+HAL: free registers 0+1
+HAL: map transfer va 0x31a87000 len 4096 base 0x1
+HAL: irq 0x30
+channel registers 0+1 action 3
+HAL: free registers 0+1
+HAL: map transfer va 0x31a88000 len 4096 base 0x1
+irq 0x30
+HAL: channel registers 0+1 action 3
+HAL: free registers 0+1
+HAL: map transfer va 0x31a89000 len 4096 base 0x1
+irq 0x30
+HAL: channel registers 0+1 action 3
+HAL: free registers 0+1
+HAL: map transfer va 0x31a8a000 len 4096 base 0x1
+irq 0x30
+HAL: channel registers 0+1 action 3
+HAL: free registers 0+1
+HAL: map transfer va 0x31a8b000 len 4096 base 0x1
+Hirq 0x30
+AL: channel registers 0+1 action 3
+HAL: free registers 0+1
+HAL: map transfer va 0x31a8c000 len 4096 base 0x1
+HAL: channel rirq 0x30
+egisters 0+1 action 3
+HAL: free registers 0+1
+HAL: map transfer va 0x31a8d000 len 4096 base 0x1
+Hirq 0x30
+AL: channel registers 0+1 action 3
+HAL: free registers 0+1
+HAL: map transfer va 0x31a8e000 len 4096 base 0x1
+irq 0x30
+HAL: channel registers 0+1 action 3
+HAL: free registers 0+1
+HAL: map transfer va 0x31a8f000 len 4096 base 0x1
+irq 0x30
+HAL: channel registers 0+1 action 3
+HAL: free registers 0+1
+HAL: map transfer va 0x31a90000 len 4096 base 0x1
+irq 0x30
+HAL: channel registers 0+1 action 3
+HAL: free registers 0+1
+HAL: map transfer va 0x3a420000 len 4096 base 0x1
+irq 0x30
+HAL: channel registers 0+1 action 3
+HAL: free registers 0+1
+HAL: map transfer va 0x80a46460 len 192 base 0x1
+irq 0x30
+HAL: channel registers 0+1 action 3
+HAL: free registers 0+1
+HAL: map transfer va 0x3aaf8000 len 4096 base 0x1
+HAL: chirq 0x30
+annel registers 0+1 action 3
+HAL: free registers 0+1
+HAL: map transfer va 0x3a6d8000 len 4096 base 0x1
+HALirq 0x30
+: channel registers 0+1 action 3
+HAL: free registers 0+1
+HAL: map transfer va 0x3a6d9000 len 4096 base 0x1
+irq 0x30
+HAL: channel registers 0+1 action 3
+HAL: free registers 0+1
+HAL: map transfer va 0x3a6da000 len 4096 base 0x1
+irq 0x30
+HAL: channel registers 0+1 action 3
+HAL: free registers 0+1
+HAL: map transfer va 0x3a9c0000 len 32768 base 0x1
+HAL: map transfer va 0x3a9c1000 len 28672 base 0x1
+HAL: map transfer va 0x3a9c2000 len 24576 base 0x1
+HAL: map transfer va 0x3a9c3000 len 20480 base 0x1
+HAL: map transfer va 0x3a9c4000 len 16384 base 0x1
+HAL: map transfer va 0x3a9c5000 len 12288 base 0x1
+HAL: map transfer va 0x3a9c6000 len 8192 base 0x1
+HAL: map transfer va 0x3a9c7000 len 4096 base 0x1
+HAL: channel rirq 0x30
+egisters 0+8 action 3
+HAL: free registers 0+8
+HAL: map transfer va 0x3a9c8000 len 32768 base 0x1
+HAL: map transfer va 0x3a9c9000 len 28672 base 0x1
+HAL: map transfer va 0x3a9ca000 len 24576 base 0x1
+HAL: map transfer va 0x3a9cb000 len 20480 base 0x1
+HAL: map transfer va 0x3a9cc000 len 16384 base 0x1
+HAL: map transfer va 0x3a9cd000 len 12288 base 0x1
+HAL: map transfer va 0x3a9ce000 len 8192 base 0x1
+HAL: map transfer va 0x3a9cf000 len 4096 base 0x1
+HALirq 0x30
+: channel registers 0+8 action 3
+HAL: free registers 0+8
+HAL: map transfer va 0x3a9d0000 len 32768 base 0x1
+HAL: map transfer va 0x3a9d1000 len 28672 base 0x1
+HAL: map transfer va 0x3a9d2000 len 24576 base 0x1
+HAL: map transfer va 0x3a9d3000 len 20480 base 0x1
+HAL: map transfer va 0x3a9d4000 len 16384 base 0x1
+HAL: map transfer va 0x3a9d5000 len 12288 base 0x1
+HAL: map transfer va 0x3a9d6000 len 8192 base 0x1
+HAL: map transfer va 0x3a9d7000 len 4096 base 0x1
+irq 0x30
+HAL: channel registers 0+8 action 3
+HAL: free registers 0+8
+HAL: map transfer va 0x3a9d8000 len 32768 base 0x1
+HAL: map transfer va 0x3a9d9000 len 28672 base 0x1
+HAL: map transfer va 0x3a9da000 len 24576 base 0x1
+HAL: map transfer va 0x3a9db000 len 20480 base 0x1
+HAL: map transfer va 0x3a9dc000 len 16384 base 0x1
+HAL: map transfer va 0x3a9dd000 len 12288 base 0x1
+HAL: map transfer va 0x3a9de000 len 8192 base 0x1
+HAL: map transfer va 0x3a9df000 len 4096 base 0x1
+Hirq 0x30
+AL: channel registers 0+8 action 3
+HAL: free registers 0+8
+HAL: map transfer va 0x3a9e0000 len 32768 base 0x1
+HAL: map transfer va 0x3a9e1000 len 28672 base 0x1
+HAL: map transfer va 0x3a9e2000 len 24576 base 0x1
+HAL: map transfer va 0x3a9e3000 len 20480 base 0x1
+HAL: map transfer va 0x3a9e4000 len 16384 base 0x1
+HAL: map transfer va 0x3a9e5000 len 12288 base 0x1
+HAL: map transfer va 0x3a9e6000 len 8192 base 0x1
+HAL: map transfer va 0x3a9e7000 len 4096 base 0x1
+HAL: channel rirq 0x30
+egisters 0+8 action 3
+HAL: free registers 0+8
+HAL: map transfer va 0x3a9e8000 len 32768 base 0x1
+HAL: map transfer va 0x3a9e9000 len 28672 base 0x1
+HAL: map transfer va 0x3a9ea000 len 24576 base 0x1
+HAL: map transfer va 0x3a9eb000 len 20480 base 0x1
+HAL: map transfer va 0x3a9ec000 len 16384 base 0x1
+HAL: map transfer va 0x3a9ed000 len 12288 base 0x1
+HAL: map transfer va 0x3a9ee000 len 8192 base 0x1
+HAL: map transfer va 0x3a9ef000 len 4096 base 0x1
+HAL: chirq 0x30
+annel registers 0+8 action 3
+HAL: free registers 0+8
+HAL: map transfer va 0x3a9f0000 len 32768 base 0x1
+HAL: map transfer va 0x3a9f1000 len 28672 base 0x1
+HAL: map transfer va 0x3a9f2000 len 24576 base 0x1
+HAL: map transfer va 0x3a9f3000 len 20480 base 0x1
+HAL: map transfer va 0x3a9f4000 len 16384 base 0x1
+HAL: map transfer va 0x3a9f5000 len 12288 base 0x1
+HAL: map transfer va 0x3a9f6000 len 8192 base 0x1
+HAL: map transfer va 0x3a9f7000 len 4096 base 0x1
+HAL:irq 0x30
+ channel registers 0+8 action 3
+HAL: free registers 0+8
+HAL: map transfer va 0x3a9f8000 len 32768 base 0x1
+HAL: map transfer va 0x3a9f9000 len 28672 base 0x1
+HAL: map transfer va 0x3a9fa000 len 24576 base 0x1
+HAL: map transfer va 0x3a9fb000 len 20480 base 0x1
+HAL: map transfer va 0x3a9fc000 len 16384 base 0x1
+HAL: map transfer va 0x3a9fd000 len 12288 base 0x1
+HAL: map transfer va 0x3a9fe000 len 8192 base 0x1
+HAL: map transfer va 0x3a9ff000 len 4096 base 0x1
+HAL:irq 0x30
+ channel registers 0+8 action 3
+HAL: free registers 0+8
+HAL: map transfer va 0x3aa00000 len 32768 base 0x1
+HAL: map transfer va 0x3aa01000 len 28672 base 0x1
+HAL: map transfer va 0x3aa02000 len 24576 base 0x1
+HAL: map transfer va 0x3aa03000 len 20480 base 0x1
+HAL: map transfer va 0x3aa04000 len 16384 base 0x1
+HAL: map transfer va 0x3aa05000 len 12288 base 0x1
+HAL: map transfer va 0x3aa06000 len 8192 base 0x1
+HAL: map transfer va 0x3aa07000 len 4096 base 0x1
+HAL:irq 0x30
+ channel registers 0+8 action 3
+HAL: free registers 0+8
+HAL: map transfer va 0x3aa08000 len 32768 base 0x1
+HAL: map transfer va 0x3aa09000 len 28672 base 0x1
+HAL: map transfer va 0x3aa0a000 len 24576 base 0x1
+HAL: map transfer va 0x3aa0b000 len 20480 base 0x1
+HAL: map transfer va 0x3aa0c000 len 16384 base 0x1
+HAL: map transfer va 0x3aa0d000 len 12288 base 0x1
+HAL: map transfer va 0x3aa0e000 len 8192 base 0x1
+HAL: map transfer va 0x3aa0f000 len 4096 base 0x1
+HALirq 0x30
+: channel registers 0+8 action 3
+HAL: free registers 0+8
+HAL: map transfer va 0x3aa10000 len 32768 base 0x1
+HAL: map transfer va 0x3aa11000 len 28672 base 0x1
+HAL: map transfer va 0x3aa12000 len 24576 base 0x1
+HAL: map transfer va 0x3aa13000 len 20480 base 0x1
+HAL: map transfer va 0x3aa14000 len 16384 base 0x1
+HAL: map transfer va 0x3aa15000 len 12288 base 0x1
+HAL: map transfer va 0x3aa16000 len 8192 base 0x1
+HAL: map transfer va 0x3aa17000 len 4096 base 0x1
+HAL: channel irq 0x30
+registers 0+8 action 3
+HAL: free registers 0+8
+HAL: map transfer va 0x3aa18000 len 32768 base 0x1
+HAL: map transfer va 0x3aa19000 len 28672 base 0x1
+HAL: map transfer va 0x3aa1a000 len 24576 base 0x1
+HAL: map transfer va 0x3aa1b000 len 20480 base 0x1
+HAL: map transfer va 0x3aa1c000 len 16384 base 0x1
+HAL: map transfer va 0x3aa1d000 len 12288 base 0x1
+HAL: map transfer va 0x3aa1e000 len 8192 base 0x1
+HAL: map transfer va 0x3aa1f000 len 4096 base 0x1
+HAL: cirq 0x30
+hannel registers 0+8 action 3
+HAL: free registers 0+8
+HAL: map transfer va 0x3aa20000 len 32768 base 0x1
+HAL: map transfer va 0x3aa21000 len 28672 base 0x1
+HAL: map transfer va 0x3aa22000 len 24576 base 0x1
+HAL: map transfer va 0x3aa23000 len 20480 base 0x1
+HAL: map transfer va 0x3aa24000 len 16384 base 0x1
+HAL: map transfer va 0x3aa25000 len 12288 base 0x1
+HAL: map transfer va 0x3aa26000 len 8192 base 0x1
+HAL: map transfer va 0x3aa27000 len 4096 base 0x1
+HAL: chirq 0x30
+annel registers 0+8 action 3
+HAL: free registers 0+8
+HAL: map transfer va 0x3aa28000 len 32768 base 0x1
+HAL: map transfer va 0x3aa29000 len 28672 base 0x1
+HAL: map transfer va 0x3aa2a000 len 24576 base 0x1
+HAL: map transfer va 0x3aa2b000 len 20480 base 0x1
+HAL: map transfer va 0x3aa2c000 len 16384 base 0x1
+HAL: map transfer va 0x3aa2d000 len 12288 base 0x1
+HAL: map transfer va 0x3aa2e000 len 8192 base 0x1
+HAL: map transfer va 0x3aa2f000 len 4096 base 0x1
+HAL: chanirq 0x30
+nel registers 0+8 action 3
+HAL: free registers 0+8
+HAL: map transfer va 0x3aa30000 len 21504 base 0x1
+HAL: map transfer va 0x3aa31000 len 17408 base 0x1
+HAL: map transfer va 0x3aa32000 len 13312 base 0x1
+HAL: map transfer va 0x3aa33000 len 9216 base 0x1
+HAL: map transfer va 0x3aa34000 len 5120 base 0x1
+HAL: map transfer va 0x3aa35000 len 1024 base 0x1
+HALirq 0x30
+: channel registers 0+6 action 3
+HAL: free registers 0+6
+HAL: map transfer va 0x0 len 4096 base 0x1
+Hirq 0x30
+AL: channel registers 0+1 action 3
+HAL: free registers 0+1
+HAL: map transfer va 0x3ba10000 len 4096 base 0x1
+HALirq 0x30
+: channel registers 0+1 action 3
+HAL: free registers 0+1
+HAL: map transfer va 0xdc8000 len 29696 base 0x1
+HAL: map transfer va 0xdc9000 len 25600 base 0x1
+HAL: map transfer va 0xdca000 len 21504 base 0x1
+HAL: map transfer va 0xdcb000 len 17408 base 0x1
+HAL: map transfer va 0xdcc000 len 13312 base 0x1
+HAL: map transfer va 0xdcd000 len 9216 base 0x1
+HAL: map transfer va 0xdce000 len 5120 base 0x1
+HAL: map transfer va 0xdcf000 len 1024 base 0x1
+HALirq 0x30
+: channel registers 0+8 action 3
+HAL: free registers 0+8
+HAL: map transfer va 0x0 len 4096 base 0x1
+Hirq 0x30
+AL: channel registers 0+1 action 3
+HAL: free registers 0+1
+HAL: map transfer va 0x80a44000 len 512 base 0x1
+HAirq 0x30
+L: channel registers 0+1 action 3
+HAL: free registers 0+1
+HAL: map transfer va 0x3bba1000 len 25088 base 0x1
+HAL: map transfer va 0x3bba2000 len 20992 base 0x1
+HAL: map transfer va 0x3bba3000 len 16896 base 0x1
+HAL: map transfer va 0x3bba4000 len 12800 base 0x1
+HAL: map transfer va 0x3bba5000 len 8704 base 0x1
+HAL: map transfer va 0x3bba6000 len 4608 base 0x1
+HAL: map transfer va 0x3bba7000 len 512 base 0x1
+HAL: irq 0x30
+channel registers 0+7 action 3
+HAL: free registers 0+7
+HAL: map transfer va 0x31958000 len 12800 base 0x1
+HAL: map transfer va 0x31959000 len 8704 base 0x1
+HAL: map transfer va 0x3195a000 len 4608 base 0x1
+HAL: map transfer va 0x3195b000 len 512 base 0x1
+HAL: channel registers 0irq 0x30
++4 action 3
+HAL: free registers 0+4
+HAL: map transfer va 0x0 len 4096 base 0x1
+irq 0x30
+HAL: channel registers 0+1 action 3
+HAL: free registers 0+1
+HAL: map transfer va 0x80a44000 len 512 base 0x1
+irq 0x30
+HAL: channel registers 0+1 action 3
+HAL: free registers 0+1
+HAL: map transfer va 0x3bbf9000 len 8192 base 0x1
+HAL: map transfer va 0x3bbfa000 len 4096 base 0x1
+Hirq 0x30
+AL: channel registers 0+2 action 3
+HAL: free registers 0+2
+HAL: map transfer va 0x3b920000 len 15872 base 0x1
+HAL: map transfer va 0x3b921000 len 11776 base 0x1
+HAL: map transfer va 0x3b922000 len 7680 base 0x1
+HAL: map transfer va 0x3b923000 len 3584 base 0x1
+HAL: channirq 0x30
+el registers 0+4 action 3
+HAL: free registers 0+4
+HAL: map transfer va 0x0 len 4096 base 0x1
+Hirq 0x30
+AL: channel registers 0+1 action 3
+HAL: free registers 0+1
+HAL: map transfer va 0x80a44000 len 512 base 0x1
+irq 0x30
+HAL: channel registers 0+1 action 3
+HAL: free registers 0+1
+HAL: map transfer va 0x3b289000 len 11264 base 0x1
+HAL: map transfer va 0x3b28a000 len 7168 base 0x1
+HAL: map transfer va 0x3b28b000 len 3072 base 0x1
+Hirq 0x30
+AL: channel registers 0+3 action 3
+HAL: free registers 0+3
+HAL: map transfer va 0x3c308000 len 32768 base 0x1
+HAL: map transfer va 0x3c309000 len 28672 base 0x1
+HAL: map transfer va 0x3c30a000 len 24576 base 0x1
+HAL: map transfer va 0x3c30b000 len 20480 base 0x1
+HAL: map transfer va 0x3c30c000 len 16384 base 0x1
+HAL: map transfer va 0x3c30d000 len 12288 base 0x1
+HAL: map transfer va 0x3c30e000 len 8192 base 0x1
+HAL: map transfer va 0x3c30f000 len 4096 base 0x1
+HAL: cirq 0x30
+hannel registers 0+8 action 3
+HAL: free registers 0+8
+HAL: map transfer va 0x3c310000 len 6656 base 0x1
+HAL: map transfer va 0x3c311000 len 2560 base 0x1
+HALirq 0x30
+: channel registers 0+2 action 3
+HAL: free registers 0+2
+HAL: map transfer va 0x0 len 4096 base 0x1
+irq 0x30
+HAL: channel registers 0+1 action 3
+HAL: free registers 0+1
+HAL: map transfer va 0x3c3f1000 len 32768 base 0x1
+HAL: map transfer va 0x3c3f2000 len 28672 base 0x1
+HAL: map transfer va 0x3c3f3000 len 24576 base 0x1
+HAL: map transfer va 0x3c3f4000 len 20480 base 0x1
+HAL: map transfer va 0x3c3f5000 len 16384 base 0x1
+HAL: map transfer va 0x3c3f6000 len 12288 base 0x1
+HAL: map transfer va 0x3c3f7000 len 8192 base 0x1
+HAL: map transfer va 0x3c3f8000 len 4096 base 0x1
+Hirq 0x30
+AL: channel registers 0+8 action 3
+HAL: free registers 0+8
+HAL: map transfer va 0x80a44000 len 512 base 0x1
+irq 0x30
+HAL: channel registers 0+1 action 3
+HAL: free registers 0+1
+HAL: map transfer va 0x3c3f9000 len 2048 base 0x1
+HAL:irq 0x30
+ channel registers 0+1 action 3
+HAL: free registers 0+1
+HAL: map transfer va 0x3c198000 len 32768 base 0x1
+HAL: map transfer va 0x3c199000 len 28672 base 0x1
+HAL: map transfer va 0x3c19a000 len 24576 base 0x1
+HAL: map transfer va 0x3c19b000 len 20480 base 0x1
+HAL: map transfer va 0x3c19c000 len 16384 base 0x1
+HAL: map transfer va 0x3c19d000 len 12288 base 0x1
+HAL: map transfer va 0x3c19e000 len 8192 base 0x1
+HAL: map transfer va 0x3c19f000 len 4096 base 0x1
+HAirq 0x30
+L: channel registers 0+8 action 3
+HAL: free registers 0+8
+HAL: map transfer va 0x3c1a0000 len 2048 base 0x1
+Hirq 0x30
+AL: channel registers 0+1 action 3
+HAL: free registers 0+1
+HAL: map transfer va 0x0 len 4096 base 0x1
+HALirq 0x30
+: channel registers 0+1 action 3
+HAL: free registers 0+1
+HAL: map transfer va 0x80a44000 len 512 base 0x1
+irq 0x30
+HAL: channel registers 0+1 action 3
+HAL: free registers 0+1
+HAL: map transfer va 0x3c341000 len 30208 base 0x1
+HAL: map transfer va 0x3c342000 len 26112 base 0x1
+HAL: map transfer va 0x3c343000 len 22016 base 0x1
+HAL: map transfer va 0x3c344000 len 17920 base 0x1
+HAL: map transfer va 0x3c345000 len 13824 base 0x1
+HAL: map transfer va 0x3c346000 len 9728 base 0x1
+HAL: map transfer va 0x3c347000 len 5632 base 0x1
+HAL: map transfer va 0x3c348000 len 1536 base 0x1
+HAL: chairq 0x30
+nnel registers 0+8 action 3
+HAL: free registers 0+8
+HAL: map transfer va 0x3c790000 len 9216 base 0x1
+HAL: map transfer va 0x3c791000 len 5120 base 0x1
+HAL: map transfer va 0x3c792000 len 1024 base 0x1
+HAL: channel registers 0+3 action 3
+irq 0x30
+HAL: free registers 0+3
+HAL: map transfer va 0x0 len 4096 base 0x1
+HAL:irq 0x30
+ channel registers 0+1 action 3
+HAL: free registers 0+1
+HAL: map transfer va 0x80a44000 len 512 base 0x1
+Hirq 0x30
+AL: channel registers 0+1 action 3
+HAL: free registers 0+1
+HAL: map transfer va 0x3b261000 len 4608 base 0x1
+HAL: map transfer va 0x3b262000 len 512 base 0x1
+irq 0x30
+HAL: channel registers 0+2 action 3
+HAL: free registers 0+2
+HAL: map transfer va 0x3c0c8000 len 3584 base 0x1
+irq 0x30
+HAL: channel registers 0+1 action 3
+HAL: free registers 0+1
+HAL: map transfer va 0x0 len 3584 base 0x1
+irq 0x30
+HAL: channel registers 0+1 action 3
+HAL: free registers 0+1
+HAL: map transfer va 0x3c640000 len 14336 base 0x1
+HAL: map transfer va 0x3c641000 len 10240 base 0x1
+HAL: map transfer va 0x3c642000 len 6144 base 0x1
+HAL: map transfer va 0x3c643000 len 2048 base 0x1
+Hirq 0x30
+AL: channel registers 0+4 action 3
+HAL: free registers 0+4
+HAL: map transfer va 0x0 len 4096 base 0x1
+irq 0x30
+HAL: channel registers 0+1 action 3
+HAL: free registers 0+1
+HAL: map transfer va 0x80a44000 len 512 base 0x1
+irq 0x30
+HAL: channel registers 0+1 action 3
+HAL: free registers 0+1
+HAL: map transfer va 0x3ad41000 len 9728 base 0x1
+HAL: map transfer va 0x3ad42000 len 5632 base 0x1
+HAL: map transfer va 0x3ad43000 len 1536 base 0x1
+irq 0x30
+HAL: channel registers 0+3 action 3
+HAL: free registers 0+3
+HAL: map transfer va 0x3cb30000 len 5632 base 0x1
+HAL: map transfer va 0x3cb31000 len 1536 base 0x1
+irq 0x30
+HAL: channel registers 0+2 action 3
+HAL: free registers 0+2
+HAL: map transfer va 0x0 len 4096 base 0x1
+irq 0x30
+HAL: channel registers 0+1 action 3
+HAL: free registers 0+1
+HAL: map transfer va 0x80a44000 len 512 base 0x1
+irq 0x30
+HAL: channel registers 0+1 action 3
+HAL: free registers 0+1
+HAL: map transfer va 0x3b181000 len 1024 base 0x1
+irq 0x30
+HAL: channel registers 0+1 action 3
+HAL: free registers 0+1
+HAL: map transfer va 0x3c520000 len 19968 base 0x1
+HAL: map transfer va 0x3c521000 len 15872 base 0x1
+HAL: map transfer va 0x3c522000 len 11776 base 0x1
+HAL: map transfer va 0x3c523000 len 7680 base 0x1
+HAL: map transfer va 0x3c524000 len 3584 base 0x1
+Hirq 0x30
+AL: channel registers 0+5 action 3
+HAL: free registers 0+5
+HAL: map transfer va 0x0 len 4096 base 0x1
+irq 0x30
+HAL: channel registers 0+1 action 3
+HAL: free registers 0+1
+HAL: map transfer va 0x3ca11000 len 9728 base 0x1
+HAL: map transfer va 0x3ca12000 len 5632 base 0x1
+HAL: map transfer va 0x3ca13000 len 1536 base 0x1
+irq 0x30
+HAL: channel registers 0+3 action 3
+HAL: free registers 0+3
+HAL: map transfer va 0x3ca14000 len 2048 base 0x1
+irq 0x30
+HAL: channel registers 0+1 action 3
+HAL: free registers 0+1
+HAL: map transfer va 0x3ca15000 len 512 base 0x1
+irq 0x30
+HAL: channel registers 0+1 action 3
+HAL: free registers 0+1
+HAL: map transfer va 0x3ca16000 len 512 base 0x1
+irq 0x30
+HAL: channel registers 0+1 action 3
+HAL: free registers 0+1
+HAL: map transfer va 0x3ca17000 len 6144 base 0x1
+HAL: map transfer va 0x3ca18000 len 2048 base 0x1
+irq 0x30
+HAL: channel registers 0+2 action 3
+HAL: free registers 0+2
+HAL: bus data get bus 0 slot 0x0 off 0 len 256 -> 256
+HAL: bus data get bus 0 slot 0x1 off 0 len 256 -> 256
+HAL: bus data get bus 0 slot 0x2 off 0 len 256 -> 256
+HAL: bus data get bus 0 slot 0x0 off 0 len 256 -> 256
+HAL: bus data get bus 0 slot 0x1 off 0 len 256 -> 256
+HAL: bus data get bus 0 slot 0x2 off 0 len 256 -> 256
+HAL: translate if 5 bus 0 addr 0x10000000 space 0 -> Some((f6600000, 1))
+ioc3kbd: IOC3 at bus address 10000000
+ioc3kbd: keyboard reset replies 00aafa02
+ioc3kbd: keyboard enable replies 0000fa01
+ioc3kbd: mouse reset replies 00aafa03
+ioc3kbd: mouse enable replies 0000fa01
+ioc3kbd: ready
+HAL: map transfer va 0x3c950000 len 14336 base 0x1
+HAL: map transfer va 0x3c951000 len 10240 base 0x1
+HAL: map transfer va 0x3c952000 len 6144 base 0x1
+HAL: map transfer va 0x3c953000 len 2048 base 0x1
+HAL: chirq 0x30
+annel registers 0+4 action 3
+HAL: free registers 0+4
+HAL: map transfer va 0x0 len 4096 base 0x1
+HAL: irq 0x30
+channel registers 0+1 action 3
+HAL: free registers 0+1
+HAL: map transfer va 0x80a44000 len 512 base 0x1
+HAL: channeirq 0x30
+l registers 0+1 action 3
+HAL: free registers 0+1
+HAL: map transfer va 0x3b149000 len 9728 base 0x1
+HAL: map transfer va 0x3b14a000 len 5632 base 0x1
+HAL: map transfer va 0x3b14b000 len 1536 base 0x1
+HAL: chanirq 0x30
+nel registers 0+3 action 3
+HAL: free registers 0+3
+HAL: map transfer va 0x3d370000 len 14336 base 0x1
+HAL: map transfer va 0x3d371000 len 10240 base 0x1
+HAL: map transfer va 0x3d372000 len 6144 base 0x1
+HAL: map transfer va 0x3d373000 len 2048 base 0x1
+HAL: irq 0x30
+channel registers 0+4 action 3
+HAL: free registers 0+4
+HAL: map transfer va 0x0 len 4096 base 0x1
+HAL: irq 0x30
+channel registers 0+1 action 3
+HAL: free registers 0+1
+HAL: map transfer va 0x80a40000 len 512 base 0x1
+HAL:irq 0x30
+ channel registers 0+1 action 3
+HAL: free registers 0+1
+HAL: map transfer va 0x3acd1000 len 9728 base 0x1
+HAL: map transfer va 0x3acd2000 len 5632 base 0x1
+HAL: map transfer va 0x3acd3000 len 1536 base 0x1
+HAL: channel registers 0+3 action 3
+irq 0x30
+HAL: free registers 0+3
+HAL: map transfer va 0x3d2a8000 len 20480 base 0x1
+HAL: map transfer va 0x3d2a9000 len 16384 base 0x1
+HAL: map transfer va 0x3d2aa000 len 12288 base 0x1
+HAL: map transfer va 0x3d2ab000 len 8192 base 0x1
+HAL: map transfer va 0x3d2ac000 len 4096 base 0x1
+HAL: cirq 0x30
+hannel registers 0+5 action 3
+HAL: free registers 0+5
+HAL: map transfer va 0x0 len 4096 base 0x1
+HAL: channel irq 0x30
+registers 0+1 action 3
+HAL: free registers 0+1
+HAL: map transfer va 0x80a40000 len 512 base 0x1
+HAL: channel registers 0+1 actioirq 0x30
+n 3
+HAL: free registers 0+1
+HAL: map transfer va 0x3b111000 len 15872 base 0x1
+HAL: map transfer va 0x3b112000 len 11776 base 0x1
+HAL: map transfer va 0x3b113000 len 7680 base 0x1
+HAL: map transfer va 0x3b114000 len 3584 base 0x1
+HAL:irq 0x30
+ channel registers 0+4 action 3
+HAL: free registers 0+4
+HAL: map transfer va 0x3d778000 len 27648 base 0x1
+HAL: map transfer va 0x3d779000 len 23552 base 0x1
+HAL: map transfer va 0x3d77a000 len 19456 base 0x1
+HAL: map transfer va 0x3d77b000 len 15360 base 0x1
+HAL: map transfer va 0x3d77c000 len 11264 base 0x1
+HAL: map transfer va 0x3d77d000 len 7168 base 0x1
+HAL: map transfer va 0x3d77e000 len 3072 base 0x1
+HAL: cirq 0x30
+hannel registers 0+7 action 3
+HAL: free registers 0+7
+HAL: map transfer va 0x0 len 4096 base 0x1
+HAL: channeirq 0x30
+l registers 0+1 action 3
+HAL: free registers 0+1
+HAL: map transfer va 0x80a40000 len 512 base 0x1
+HAL: irq 0x30
+channel registers 0+1 action 3
+HAL: free registers 0+1
+HAL: map transfer va 0x3d421000 len 23040 base 0x1
+HAL: map transfer va 0x3d422000 len 18944 base 0x1
+HAL: map transfer va 0x3d423000 len 14848 base 0x1
+HAL: map transfer va 0x3d424000 len 10752 base 0x1
+HAL: map transfer va 0x3d425000 len 6656 base 0x1
+HAL: map transfer va 0x3d426000 len 2560 base 0x1
+HAL:irq 0x30
+ channel registers 0+6 action 3
+HAL: free registers 0+6
+HAL: translate if 5 bus 0 addr 0x3b0 space 1 -> Some((f68003b0, 1))
+HAL: translate if 5 bus 0 addr 0x3bb space 1 -> Some((f68003bb, 1))
+HAL: translate if 5 bus 0 addr 0x3c0 space 1 -> Some((f68003c0, 1))
+HAL: translate if 5 bus 0 addr 0x3df space 1 -> Some((f68003df, 1))
+HAL: translate if 5 bus 0 addr 0xa0000 space 0 -> Some((f6aa0000, 1))
+HAL: translate if 5 bus 0 addr 0xbffff space 0 -> Some((f6abffff, 1))
+HAL: translate if 5 bus 0 addr 0x1ce space 1 -> Some((f68001ce, 1))
+HAL: translate if 5 bus 0 addr 0x1cf space 1 -> Some((f68001cf, 1))
+HAL: translate if 5 bus 0 addr 0x3b0 space 1 -> Some((f68003b0, 1))
+HAL: bus error at pc 0xf54a3484
+HAL: Hub error pending 0x0: address 0x8023000, command 0x0, request 0, type 0, overrun
+
+*** STOP: 0x0000002E (0x00000000,0x00000000,0x00000000,0x00000000)
+DATA_BUS_ERROR
+Machine State at Call to Bug Check PC : 804E92A8 PSR : A000FF81
+
+AT :       0  V0 :       0  V1 :       0  A0 :      2E
+A1 :       0  A2 :       0  A3 :       0  T0 :A000FF81
+T1 :20000080  T2 : 1000400  T3 :       0  T4 :       0
+T5 :       0  T6 :       1  T7 :       0  T8 :       0
+T9 :8058F710  S0 :80A3FA10  S1 :E10F41E8  S2 :80A3FA10
+S3 :F54A26D0  S4 :F54A48B8  S5 :F540AA90  S6 :      80
+S7 :E10F5968  S8 :F540A4F8  GP :80544D88  SP :F540A138
+RA :804E92A8  LO :       0  HI :       0  FSR:       0
+F0 :       0  F1 :       0  F2 :       0  F3 :       0
+F4 : 9B3AB00  F5 : 1DD82A4  F6 :       0  F7 :       0
+F8 :       0  F9 :       0  F10:       0  F11:       0
+F12:       0  F13:       0  F14:       0  F15:       0
+F16:       0  F17:       0  F18:       0  F19:       0
+F20:       0  F21:       0  F22:       0  F23:       0
+F24:       0  F25:       0  F26:       0  F27:       0
+F28:       0  F29:       0  F30:       0  F31:       0
+
+Callee-Sp Return-Ra  Dll Base - Name
+ F540A138 804E92A8 : 80450000 - ntoskrnl.exe
+ F540A158 804FA704 : 80450000 - ntoskrnl.exe
+ F540A198 80514B00 : 80450000 - ntoskrnl.exe
+ F540A478 804E6910 : 80450000 - ntoskrnl.exe
+ F540A4F8 804EEB90 : 80450000 - ntoskrnl.exe
+ F540A750 F54A3484 : 80450000 - ntoskrnl.exe
+ F540A750 F551F83C : 00000000 - 
+ F540A750 F551F83C : 00000000 - 
+
+IRQL : 8, DPC Active : FALSE, SYSVER 0xf0000565
+Processor Id 9.38, Icache : 32768, Dcache : 32768
+Dll Base DateStmp - Name80450000 32559b0a - ntoskrnl.exe80573000 6b108abe - hal.dll805D1000 31ed0743 - ql10wnt.sys805DA000 31ec6d58 - SCSIPORT.SYS80145000 31ed234f - Disk.sys8014B000 31ec6d5b - CLASS2.SYS80150000 31ec6dd8 - Fastfat.sys
+Restart and set the recovery options in the system control panel
+or the /CRASHDEBUG system start option. If this message reappears,
+contact your system administrator or technical support group.

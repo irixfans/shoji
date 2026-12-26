@@ -1,0 +1,14 @@
+Command: <run-tool> run linux --machine altix350 --cpus 1 --disk abi.img --boot-command 'fs0:' --boot-command 'abi.efi', 2026-11-28 14:13 UTC, QEMU sgi-origami 4683c780cff (build-fast-ia64), SGI snprom 10.54 (SAL 5.04) shub1snprom.bin, -m 2G, abi.img from `tools/build ia64-abi` in the image that builds rustc with the ia64 patches (abi.efi 642,144 bytes, sha256 starting d7da655a92a92191). Console: the L1 serial, as rendered by <run-tool> logs; the boot menu is left out.
+
+Loading: EFI Shell [Built-in]
+EFI Shell version 1.10 [14.62]
+Device mapping table
+  fs0  : Acpi(PNP0A03,1)/Pci(3|0)/Scsi(Pun1,Lun0)/HD(Part1,Sig00000000)
+  blk0 : Acpi(PNP0A03,1)/Pci(3|0)/Scsi(Pun1,Lun0)
+  blk1 : Acpi(PNP0A03,1)/Pci(3|0)/Scsi(Pun1,Lun0)/HD(Part1,Sig00000000)
+Shell> fs0:
+
+fs0:\> abi.efi
+ia64 abi: 177 checks, 0 failed
+
+fs0:\>

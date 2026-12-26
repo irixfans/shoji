@@ -1,0 +1,26 @@
+{
+ "command": [
+  "(see notebook)"
+ ],
+ "firmware_sha256": "3b9ed29721bdef43c43ab159729f69a99b5e1e561edf7c3ce950ad42d263581b",
+ "instructions": 39141800,
+ "run_tool_rev": "main 802c0993ff4 with the unmerged pc-trace `dev` mode fa2f2fdb537 merged and the folds patch (pc-trace-ip35.patch) applied; not landed",
+ "qemu_rev": "b5d0e2ed2da02a30d37a619ce9188fcf89ddf98a",
+ "records": 16944310,
+ "schema": "shoji-scenario/1",
+ "spec": [
+  "dev",
+  "dev limit 40000000",
+  "dev ram",
+  "dev tb",
+  "dev foldcache",
+  "dev timer 0xff20000",
+  "dev stop text 0x1f620178 reinitializing."
+ ],
+ "state_sha256": {
+  "node0-flash.raw": "c5987eacd2e1da2bd6f0498e8ed3780b53e7bb55229660ae756b49eceb450784",
+  "nvram0-clock.raw": "c2766dd7fb77d53870f563e4308119c384f29d11264080a2e6d72cc2a4cc0b4a",
+  "nvram0.raw": "68a9ad10a44d848a08d0a7be801cb718ea89f44928ef0d15acb9cc4c396a218c"
+ },
+ "trace_sha256": "60dcd579cd1bc536eb9b7f1c9777837ce58d6f7d85c8a9a8bd903dd1dfbb7ffe"
+}

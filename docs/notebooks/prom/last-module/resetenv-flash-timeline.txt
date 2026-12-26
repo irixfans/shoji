@@ -1,0 +1,24 @@
+AT29C040A events of the last flash page that the resetenv command writes (QEMU sgi-origami bee53b3eb8f, o2 R10000, console=d,
+trace events o2_at29_load, o2_at29_timeout and o2_at29_poll, virtual nanoseconds). The model takes a page 150000 ns after its last
+byte, is busy for 10 ms from the last byte, and answers reads with polling bits while busy. Reads before 150000 ns are not traced.
+
+== stock
+  _load    offset 0x4300  loaded 1    virtual_ns 6070374296  accepted
+  _timeout offset 0x43ef  loaded 240  virtual_ns 6070552392  program-start
+  _poll    offset 0x400c  loaded 240  virtual_ns 6070556776  toggle-only
+  _timeout offset 0x43ef  loaded 240  virtual_ns 6080402392  program-complete
+
+== rebuilt, before the change
+  _load    offset 0x4300  loaded 1    virtual_ns 6045025816  accepted
+  _load    offset 0x4000  loaded 240  virtual_ns 6045191760  cross-sector
+  _load    offset 0x4301  loaded 1    virtual_ns 6045531160  accepted
+  _timeout offset 0x43ef  loaded 239  virtual_ns 6045710080  program-start
+  _poll    offset 0x400c  loaded 239  virtual_ns 6047015616  toggle-only
+  _timeout offset 0x43ef  loaded 239  virtual_ns 6055560080  program-complete
+
+== rebuilt, after the change
+  _load    offset 0x4300  loaded 1    virtual_ns 6040076048  accepted
+  _timeout offset 0x43ef  loaded 240  virtual_ns 6040255040  program-start
+  _poll    offset 0x400c  loaded 240  virtual_ns 6040257568  toggle-only
+  _timeout offset 0x43ef  loaded 240  virtual_ns 6050105040  program-complete
+

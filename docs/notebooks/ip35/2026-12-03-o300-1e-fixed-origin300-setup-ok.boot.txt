@@ -1,0 +1,3 @@
+run-qemu: the guest restarted; the processors are little-endian again
+run-qemu: the guest restarted; the processors are little-endian again
+bootcheck: origin300-setup: ok

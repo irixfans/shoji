@@ -1,0 +1,91 @@
+Origin 2000, one node, a PsiTech RAD4-KM in the PCI carrier, rad4.sys started at 1024x768 (DISPLAY_MODE), HAL built with FEATURES=stop-test, which bug-checks 15 s of clock ticks after the video port took the display; the whole serial console, with the screen dump at 220 s in origin2000-rad4km-stop-20261125.png (QEMU qemu sgi-origami 0b261798b42, build-fast).
+Command: STAGE=ntarc DISPLAY_MODE='1024 768 32 60' PROOF=0 BOOT_SCREEN='40 120 150 180 220' tools/bootcheck/boot origin2000-desktop with the stop-test HAL as the second argument, 2026-11-25, shoji origin/main 502c38e plus the five code commits of this change.
+Result: bootcheck verify fails, as it should: no desktop. The STOP 0x4F524947 screen is legible at the boot mode, with win32k.sys and framebuf.dll in its driver list.
+
+ntarc: NT ARC stage
+board Origin 2000 (IP27), CPU R10000, RAM 128 MiB
+PCI slot 0: 1077:1020 class 010000
+PCI slot 1: 1077:1020 class 010000
+PCI slot 2: 10a9:0003 class ff0000
+PCI slot 6: 10a9:0003 class ff0000
+PCI slot 7: 10a9:0005 class 040100
+carrier (widget 12) slot 0: 12d1:0105 class 038000
+RAD4 in slot 0 of the Bridge at widget 12: 1280x1024, frame buffer at I/O address 0x50000000
+scsi(0) target 1: QEMU    QEMU HARDDISK   2.5+ 202 MiB, 512-byte blocks
+boot variables derived from the NT layout on disk
+SPB at 0x1000, vector 35 entries at 0x1800, restart block 0xa0002000
+memory descriptors:
+  type 0 ExceptionBlock       base 0x00000000 size 0x1000 (4 KiB)
+  type 1 SystemParameterBlock base 0x00001000 size 0x1000 (4 KiB)
+  type 6 FirmwarePermanent    base 0x00002000 size 0x2000 (8 KiB)
+  type 5 FirmwareTemporary    base 0x00004000 size 0x5c000 (368 KiB)
+  type 2 FreeMemory           base 0x00060000 size 0x7fa0000 (130688 KiB)
+configuration tree:
+  class 0 type 0 key 0 flags 0x0 cfg 68 id 'SGI-IP27'
+    class 1 type 1 key 0 flags 0x0 cfg 0 id 'MIPS-R10000'
+      class 2 type 3 key 17170435 flags 0x0 cfg 0 id ''
+      class 2 type 4 key 17104899 flags 0x0 cfg 0 id ''
+      class 1 type 2 key 0 flags 0x0 cfg 0 id 'MIPS-R10000FPC'
+    class 3 type 12 key 0 flags 0x0 cfg 0 id 'IOC3'
+      class 4 type 17 key 0 flags 0x78 cfg 64 id 'IOC3-UART'
+      class 4 type 22 key 0 flags 0x20 cfg 0 id 'IOC3-PS2'
+        class 5 type 32 key 0 flags 0x20 cfg 0 id 'PCAT_ENHANCED'
+      class 4 type 21 key 0 flags 0x20 cfg 0 id 'IOC3-PS2'
+        class 5 type 31 key 0 flags 0x20 cfg 0 id 'PS2 MOUSE'
+    class 3 type 12 key 0 flags 0x0 cfg 0 id 'PCI'
+    class 3 type 12 key 1 flags 0x0 cfg 0 id 'PCI'
+      class 4 type 19 key 0 flags 0x50 cfg 52 id 'SGI-RAD4'
+    class 3 type 10 key 0 flags 0x0 cfg 0 id 'QL10WNT'
+      class 4 type 13 key 1 flags 0x0 cfg 0 id ''
+        class 5 type 25 key 0 flags 0x60 cfg 0 id 'QEMU    QEMU HARDDISK   2.5+'
+executing scsi(0)disk(1)rdisk(0)partition(1)\os\winnt40\osloader.exe
+OS Loader V4.00
+[3;1H
+Press spacebar NOW to invoke Hardware Profile/Last Known Good menu
+[2;1H..[K.[J.........OrigiNT HAL (IP27): Hub 0x1c10106d, Bridge 0x4c00206d at widget 8, nasid 0, cpu A, Count 90014880 Hz
+Microsoft (R) Windows NT (TM) Version 4.0 (Build 1381: Service Pack 1).
+1 System Processor [128 MB Memory] 
+ioc3kbd: IOC3 at bus address 10000000
+ioc3kbd: keyboard reset replies 00aafa02
+ioc3kbd: keyboard enable replies 0000fa01
+ioc3kbd: mouse reset replies 00aafa03
+ioc3kbd: mouse enable replies 0000fa01
+ioc3kbd: ready
+......
+*** STOP: 0x4F524947 (0x00000101,0x00000000,0x00000000,0x00000000)
+
+Machine State at Call to Bug Check PC : 801A2D64 PSR : A0000081
+
+AT :       0  V0 :801B0000  V1 :       0  A0 :4F524947
+A1 :     101  A2 :       0  A3 :       0  T0 :80134C7C
+T1 :       2  T2 :802B4000  T3 :    1C49  T4 :802A7000
+T5 :802ACCA8  T6 :       1  T7 :802AA000  T8 :8019C910
+T9 :A0000081  S0 :802ACCA8  S1 :802A9FB7  S2 :   DBC34
+S3 :801B60C8  S4 :801A66B4  S5 :801B6000  S6 :801B0000
+S7 :      10  S8 :FFFFF4D0  GP :80154D88  SP :802A9F50
+RA :801A2D64  LO :       0  HI :       0  FSR:  800004
+F0 :       0  F1 :       0  F2 :       0  F3 :       0
+F4 :41800000  F5 :       0  F6 :41800000  F7 :       0
+F8 :       0  F9 :       0  F10:       0  F11:       0
+F12:       0  F13:       0  F14:       0  F15:       0
+F16:       0  F17:       0  F18:       0  F19:       0
+F20:1B478424  F21:80173E70  F22:      1F  F23: 22ACED0
+F24:802B4C50  F25:       0  F26:       0  F27:       0
+F28:       0  F29:       0  F30:       0  F31:802B4A60
+
+Callee-Sp Return-Ra  Dll Base - Name
+ 802A9F50 801A2D64 : 80060000 - ntoskrnl.exe
+ 802A9F70 80188E20 : 80183000 - hal.dll
+ 802A9F88 80188E20 : 80183000 - hal.dll
+ 802A9FA0 80188E20 : 80183000 - hal.dll
+ 802A9FB8 80188E20 : 80183000 - hal.dll
+ 802A9FD0 80188E20 : 80183000 - hal.dll
+ 802A9FE8 80188E20 : 80183000 - hal.dll
+ 802AA000 80188E20 : 80183000 - hal.dll
+
+IRQL : 8, DPC Active : FALSE, SYSVER 0xf0000565
+Processor Id 9.38, Icache : 32768, Dcache : 32768
+Dll Base DateStmp - Name80060000 32559b0a - ntoskrnl.exe80183000 6b07b44b - hal.dll80255000 31ed0743 - ql10wnt.sys8025E000 31ec6d58 - SCSIPORT.SYS8026A000 31ed234f - Disk.sys80270000 31ec6d5b - CLASS2.SYS80275000 31ec6dd8 - Fastfat.sysF547F000 31ec6ffc - Fs_Rec.SYSF541F000 31ec6d84 - Null.SYSF549E000 31ed8662 - KSecDD.SYSF543F000 31ec6d59 - Beep.SYSF544D000 6b07bb76 - i8042prt.sysF54BD000 31ec6d80 - mouclass.sysF54DC000 31ec6d7d - kbdclass.sysF5464000 31f506f8 - videoprt.sysF5FE3000 6b07bbfe - Jazzg364.SYSF546C000 31ec6de0 - Msfs.SYSF5FD2000 31ec6dd9 - Npfs.SYSF5F9D000 31ec7005 - NDIS.SYSDE000000 31f94556 - win32k.sysF551A000 31ee85e3 - framebuf.dll
+Restart and set the recovery options in the system control panel
+or the /CRASHDEBUG system start option. If this message reappears,
+contact your system administrator or technical support group.

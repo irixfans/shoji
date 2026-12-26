@@ -1,0 +1,130 @@
+# stock-a against stock-b (IP30 PROM 4.17, no divergence list, no --functions)
+requests: identical, 271136; 0 reads returned a different value (diagnostic)
+ram stores: identical, 24198 records (16671263 stock and 16671263 ours stores before the ram lines)
+console: identical, 49 bytes
+node0-flash.raw: identical
+nvram0.raw: differs only in masked bytes [0]
+nvram0-clock.raw: differs only in masked bytes [8, 16]
+
+# stock-a against hyb-a (92 functions rebuilt, 89 run here), --functions functions.txt --allow divergences.d/s1.txt
+requests: identical, 271136; 0 reads returned a different value (diagnostic)
+ram stores: identical, 24188 records (16671255 stock and 16671255 ours stores before the ram lines)
+console: identical, 49 bytes
+node0-flash.raw: differs only in masked bytes (the rebuilt functions)
+nvram0.raw: differs only in masked bytes [0]
+nvram0-clock.raw: differs only in masked bytes [8, 16]
+
+# hyb-a against hyb-b, raw trace bytes
+identical (cmp)
+
+# stock-a against an earlier hybrid, fn_53ed4 returning nothing (found by this comparison), no divergence list, --functions functions.txt
+requests: first divergence at request 265445
+  stock io w 4 0x900000001f600028 0x1001f600028 0x440000   (pc 0xffffffff9fc53f40, record 268207)
+  ours  io w 4 0x900000001f600028 0x1001f600028 0x1f600028   (pc 0xffffffff9fc53f40, record 268207)
+ram stores: first divergence at record 17255 (24196 stock, 24196 ours)
+  stock 8-byte store 0x20f25b90 <- 0x1d10e77   (pc 0x9fc4ebc8, the saved CP0 Count)
+  ours  8-byte store 0x20f25b90 <- 0x1d1126c
+
+# stock-a against hyb-a with only the Count rule in the divergence list
+requests: identical, 271136
+ram stores: first divergence at record 17777 (24192 stock, 24192 ours)
+  stock 8-byte store 0x20f25b50 <- 0x3e   (pc 0x9fc4eb74, the saved CP0 Random)
+  ours  8-byte store 0x20f25b50 <- 0x1f
+# A scan of all 16,671,263 stores by position found 11 that differ: four at pc 0x9fc4ebc8 (Count), two at 0x9fc4eb74 (Random), and five that
+# store a return address inside a rebuilt function (0x9fc5c07c four times, 0x9fc6dd64 once; inside fn_52724 and fn_6de58, which the
+# comparer reads as the function, so they are not differences).
+
+# stock-a against the negative test: fn_53ed4 sets bit 17 where SGI's sets bit 18
+requests: first divergence at request 264698
+    io w 8 0xffffffffaff00000 0xff00000 0xe000000000000810
+    io r 8 0xffffffffaff00000 0xff00000
+    io w 8 0xffffffffaff00000 0xff00000 0xe000000000020810
+    io r 4 0x900000001f600028 0x1001f600028
+  stock io w 4 0x900000001f600028 0x1001f600028 0x440000   (pc 0xffffffff9fc53f08, record 267202)
+  ours  io w 4 0x900000001f600028 0x1001f600028 0x420000   (pc 0xffffffff9fc53f00, record 267202)
+ram stores: identical, 24188 records
+console: identical, 49 bytes
+
+# Second group (35 more functions, 127 rebuilt, 124 run here). The stock trace was captured again and has the same sha256 (ae253684...).
+# stock-a against hyb-a (hybrid sha256 513c96f9...), --functions functions.txt --allow divergences.d/s1.txt
+requests: identical, 271136; 0 reads returned a different value (diagnostic)
+ram stores: identical, 24188 records (16671255 stock and 16671255 ours stores before the ram lines)
+console: identical, 49 bytes
+node0-flash.raw: differs only in masked bytes (the rebuilt functions)
+nvram0.raw: identical
+nvram0-clock.raw: identical
+
+# hyb-a against hyb-b, raw trace bytes
+identical (cmp), trace sha256 9ea227a5...
+
+# stock-a against the negative test: fn_50ff0's constant 1 changed to 2 (a0 == 1 no longer matches; hybrid sha256 da3b0d9d...)
+requests: first divergence at request 270880
+    io r 8 0xffffffffb8000000 0x18000000
+    sync 0
+    cp0 mtc0 12 0 0x34011081
+    io w 4 0x900000001f600034 0x1001f600034 0x3
+  stock io w 4 0x900000001f600044 0x1001f600044 0x0   (pc 0xffffffff9fc51040, record 16939519)
+  ours  io w 4 0x900000001f600040 0x1001f600040 0x0   (pc 0xffffffff9fc51024, record 16939514)
+ram stores: identical, 24188 records (16671255 stock and 16671255 ours stores before the ram lines)
+console: identical, 49 bytes
+
+# Third group (35 more functions, 162 rebuilt, 159 run here). The stock trace was captured again and has the same sha256 (ae253684...).
+# stock-a against hyb-a (hybrid sha256 3b9ed297..., trace sha256 60dcd579...), --functions functions.txt --allow divergences.d/s1.txt
+requests: identical, 271136; 0 reads returned a different value (diagnostic)
+ram stores: identical, 24188 records (16671255 stock and 16671255 ours stores before the ram lines)
+console: identical, 49 bytes
+node0-flash.raw: differs only in masked bytes (the rebuilt functions)
+nvram0.raw: differs only in masked bytes [0]
+nvram0-clock.raw: differs only in masked bytes [8, 16]
+
+# hyb-a against hyb-b, raw trace bytes
+identical (cmp), trace sha256 60dcd579...
+
+# stock-a against the negative test: fn_74ccc's constant 2 changed to 3 (hybrid sha256 0084683d...)
+requests: identical, 271136; 0 reads returned a different value (diagnostic)
+ram stores: first divergence at record 1685 (24188 stock, 24188 ours)
+  stock 4-byte store 0x20f2d7d0 <- 0x2
+  ours  4-byte store 0x20f2d7d0 <- 0x3
+console: identical, 49 bytes
+
+# Fourth group (11 more functions, 173 rebuilt, 170 run here: the boot stage's reset, memory-test and start-up code and the main PROM's copies). The stock trace was captured again and has the same sha256 (ae253684...).
+# All 11 assemble to SGI's bytes, so the hybrid image is byte for byte the third group's (sha256 3b9ed297...) and its trace is the same (60dcd579...); the comparison shows the
+# build and overlay place them correctly, and the negative test shows the capture would notice a change in one of them.
+# stock-a against hyb-a (hybrid sha256 3b9ed297..., trace sha256 60dcd579...), --functions functions.txt --allow divergences.d/s1.txt
+requests: identical, 271136; 0 reads returned a different value (diagnostic)
+ram stores: identical, 24188 records (16671255 stock and 16671255 ours stores before the ram lines)
+console: identical, 49 bytes
+node0-flash.raw: differs only in masked bytes (the rebuilt functions)
+nvram0.raw: differs only in masked bytes [0]
+nvram0-clock.raw: differs only in masked bytes [8, 16]
+
+# hyb-a against hyb-b, raw trace bytes
+identical (cmp), trace sha256 60dcd579...
+
+# stock-a against the negative test: the lui of fn_316e0 (the main PROM's copy of the bank pattern test) changed so it writes 0x5554... instead of 0x5555... (hybrid sha256 4886af7e...)
+requests: first divergence at request 132519
+  stock io w 8 0x90000000a0000000 0x100a0000000 0x5555555555555555   (pc 0xffffffff9fc31710, record 132972)
+  ours  io w 8 0x90000000a0000000 0x100a0000000 0x5554555555555555   (pc 0xffffffff9fc31710, record 132970)
+ram stores: first divergence at record 47 (24188 stock, 24188 ours)
+  stock 8-byte store 0x10020ffefb8 <- 0xaaaaaaaaaaaaaaaa
+  ours  8-byte store 0x10020ffefb8 <- 0xaaa8aaaaaaaaaaaa
+console: identical, 49 bytes
+
+# Fifth group (11 more functions, 184 rebuilt, 181 run here: the CPU line, cache tag test, exception save, Bridge set-up, clock RAM write, NVRAM check, 1-wire step and the main PROM's dump).
+# All 11 assemble to SGI's bytes, so the hybrid image is again the third group's byte for byte (sha256 3b9ed297..., checked with cmp against the fourth group's), and a new capture of it
+# has trace sha256 60dcd579..., the same as before: the comparison above holds for it. The negative test shows the capture notices a change in one of the 11.
+# stock-a against the negative test: fn_6b45c's index offset 14 changed to 15 (the clock RAM index it writes is one higher; hybrid sha256 b8883100...)
+requests: first divergence at request 270929
+  stock io w 1 0x900000001f6a0000 0x1001f6a0000 0x73   (pc 0xffffffff9fc6b510, record 16942618)
+  ours  io w 1 0x900000001f6a0000 0x1001f6a0000 0x74   (pc 0xffffffff9fc6b510, record 16942613)
+ram stores: first divergence at record 23145 (24188 stock, 24188 ours)
+  stock 1-byte store 0x20f2bec5 <- 0xb2
+
+# Sixth group (12 more functions, 196 rebuilt, 193 run here: all of slice 1's). Run through the current run-tool tools with the plugin patch on top. The hybrid image is the fifth group's byte for byte
+# (cmp), a fresh capture of it has trace sha256 60dcd579... again, so the comparison of the fourth group holds for it.
+# stock-a against the negative test: the newline compare of fn_8b04c (console character) changed from 10 to 11 (hybrid sha256 0c9d90b2...)
+requests: first divergence at request 271046
+  stock io w 1 0xffffffffbf620178 0x1f620178 0xd   (pc 0xffffffff9fc5e86c, record 16943368)
+  ours  io w 1 0xffffffffbf620178 0x1f620178 0xa   (pc 0xffffffff9fc5e86c, record 16943357)
+ram stores: first divergence at record 23251 (24188 stock, 24175 ours)
+  stock 1-byte store 0x20ffec80 <- 0xa

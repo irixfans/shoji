@@ -1,0 +1,101 @@
+# key lines of the console (irq and map-transfer trace lines dropped), then the window after the first restart
+2:devarc: bring-up and diagnostics firmware
+54:HAL: starting processor 1 at 0x80196794, 1011 RT ticks waited
+58:2 System Processors [256 MB Memory] MultiProcessor Kernel
+35989:HAL: return to firmware 3 on processor 0, restart blocks ([3, 142, 0, 0], 2)
+35991:devarc: bring-up and diagnostics firmware
+36043:HAL: starting processor 1 at 0x80175794, 854 RT ticks waited
+36047:2 System Processors [256 MB Memory] MultiProcessor Kernel
+62322:HAL: return to firmware 3 on processor 1, restart blocks ([3, 142, 0, 0], 2)
+62324:devarc: bring-up and diagnostics firmware
+62376:HAL: starting processor 1 at 0x80175794, 891 RT ticks waited
+62380:2 System Processors [256 MB Memory] MultiProcessor Kernel
+# restart window
+HAL: return to firmware 3 on processor 0, restart blocks ([3, 142, 0, 0], 2)
+devarc: bring-up and diagnostics firmware
+board Origin 300 (IP35), CPU R14000, RAM 256 MiB
+head F slot 1: 1077:1216 class 010000
+head F slot 4: 10a9:0003 class ff0000
+head F slot 5: 11c1:5802 class 0c0310
+head E slot 1: 1077:1020 class 010000
+head E slot 2: 10a9:0003 class ff0000
+head E slot 3: 1234:1111 class 030000
+IOC3 card in slot 2 at PCI 0x11000000
+scsi(0) target 1: QEMU    QEMU HARDDISK   2.5+ 2048 MiB, 512-byte blocks
+scsi(0) target 4: QEMU    QEMU CD-ROM     2.5+ 579 MiB, 2048-byte blocks
+boot variables derived from the NT layout on disk
+SPB at 0x1000, vector 35 entries at 0x1800, restart block 0xa0003000
+memory descriptors:
+  type 0 ExceptionBlock       base 0x00000000 size 0x1000 (4 KiB)
+  type 1 SystemParameterBlock base 0x00001000 size 0x1000 (4 KiB)
+  type 6 FirmwarePermanent    base 0x00002000 size 0x2000 (8 KiB)
+  type 5 FirmwareTemporary    base 0x00004000 size 0x5c000 (368 KiB)
+  type 2 FreeMemory           base 0x00060000 size 0xffa0000 (261760 KiB)
+configuration tree:
+  class 0 type 0 key 0 flags 0x0 cfg 80 id 'SGI-IP35'
+    class 1 type 1 key 0 flags 0x0 cfg 0 id 'MIPS-R14000'
+      class 2 type 3 key 17170435 flags 0x0 cfg 0 id ''
+      class 2 type 4 key 17104899 flags 0x0 cfg 0 id ''
+      class 1 type 2 key 0 flags 0x0 cfg 0 id 'MIPS-R14000FPC'
+    class 1 type 1 key 1 flags 0x0 cfg 0 id 'MIPS-R14000'
+      class 2 type 3 key 17170435 flags 0x0 cfg 0 id ''
+      class 2 type 4 key 17104899 flags 0x0 cfg 0 id ''
+      class 1 type 2 key 1 flags 0x0 cfg 0 id 'MIPS-R14000FPC'
+    class 3 type 12 key 0 flags 0x0 cfg 0 id 'IOC3'
+    class 3 type 12 key 0 flags 0x0 cfg 0 id 'PCI'
+    class 3 type 12 key 1 flags 0x0 cfg 0 id 'IOC3'
+      class 4 type 22 key 0 flags 0x20 cfg 0 id 'IOC3-PS2'
+        class 5 type 32 key 0 flags 0x20 cfg 0 id 'PCAT_ENHANCED'
+      class 4 type 21 key 0 flags 0x20 cfg 0 id 'IOC3-PS2'
+        class 5 type 31 key 0 flags 0x20 cfg 0 id 'PS2 MOUSE'
+    class 3 type 12 key 0 flags 0x0 cfg 0 id 'IP35-Internal Bus'
+      class 4 type 19 key 0 flags 0x40 cfg 40 id 'S3'
+    class 3 type 10 key 0 flags 0x0 cfg 0 id 'QL10WNT'
+      class 4 type 13 key 1 flags 0x0 cfg 0 id ''
+        class 5 type 25 key 0 flags 0x60 cfg 0 id 'QEMU    QEMU HARDDISK   2.5+'
+      class 4 type 15 key 4 flags 0x0 cfg 0 id ''
+        class 5 type 26 key 0 flags 0x26 cfg 0 id 'QEMU    QEMU CD-ROM     2.5+'
+executing scsi(0)disk(1)rdisk(0)partition(1)\os\winnt40\osloader.exe
+OS Loader V4.00
+[3;1H
+Press spacebar NOW to invoke Hardware Profile/Last Known Good menu
+[2;1H..[K.[J.........Sindows HAL (IP35): Bedrock 0x2c11006c, XBridge 0x2d002049 at widget 14, nasid 0, cpu A, Count 315663346 Hz
+HAL: display on processor 0
+Microsoft (R) Windows NT (TM) Version 4.0 (Build 1381: Service Pack 1).
+HAL: wired window at 0xee000000
+HAL: processor 1 at 0x2
+HAL: starting processor 1 at 0x80175794, 854 RT ticks waited
+HAL: processor 1 initialised
+HAL: processor 1 takes interrupts
+HAL: display on processor 0
+2 System Processors [256 MB Memory] MultiProcessor Kernel
+HAL: bus data get slot 0x0 off 0 len 4 -> 2
+HAL: bus data get slot 0x1 off 0 len 4 -> 4
+HAL: assign slot 0x1: Ok(Assigned { ports: [(167772160, 256), (0, 0), (0, 0), (0, 0), (0, 0), (0, 0)], n_ports: 1, mems: [(270532608, 256), (0, 0), (0, 0), (0, HAL: bus data get slot 0x1 off 0 len 64 
+HAL: bus data set slot 0x1 off 0 len 64 -> 64
+HAL: translate if 5 bus 0 addr 0xa000000 space 1 -> Some((ee700000, 1))
+HAL: get adapter master 1 sg 1 maxlen 4294967295
+HAL: common buffer 8192 bytes at 0x80e56000
+HAL: interrupt vector for bus 0 level 2 vector 2
+HAL: enable vector 0x31
+pend0 0x0 mask0 0x20000 bridge status 0x0 enable 0x2
+pend0 0x0 mask0 0x20000 bridge status 0x0 enable 0x2
+pend0 0x0 mask0 0x20000 bridge status 0x0 enable 0x2
+pend0 0x0 mask0 0x20000 bridge status 0x0 enable 0x2
+pend0 0x0 mask0 0x20000 bridge status 0x0 enable 0x2
+pend0 0x0 mask0 0x20000 bridge status 0x0 enable 0x2
+pend0 0x0 mask0 0x20000 bridge status 0x0 enable 0x2
+pend0 0x0 mask0 0x20000 bridge status 0x0 enable 0x2
+pend0 0x0 mask0 0x20000 bridge status 0x0 enable 0x2
+HAL: bus data get slot 0x21 off 0 len 4 -> 2
+HAL: bus data get slot 0x2 off 0 len 4 -> 4
+HAL: bus data get slot 0x22 off 0 len 4 -> 2
+HAL: bus data get slot 0x3 off 0 len 4 -> 4
+HAL: bus data get slot 0x23 off 0 len 4 -> 2
+HAL: bus data get slot 0x4 off 0 len 4 -> 2
+HAL: bus data get slot 0x5 off 0 len 4 -> 2
+HAL: bus data get slot 0x6 off 0 len 4 -> 2
+HAL: bus data get slot 0x7 off 0 len 4 -> 2
+HAL: bus data get slot 0x8 off 0 len 4 -> 2
+HAL: bus data get slot 0x9 off 0 len 4 -> 2
+HAL: bus data get slot 0xa off 0 len 4 -> 2

@@ -1,0 +1,24 @@
+slice 4 (STOCK_TRACE sha256 cea18d0703ae0eca..., 18,549,569 records, RAM=0), the hybrid with 346 of its 348 functions rebuilt (pk_w and pk_x included)
+shoji prom-slice3 on main a8fd094 plus this change; QEMU sgi-origami e5dd758b28e build-fast; run tool: with its unmerged pc-trace `dev` mode (merge ef5522db110) in a private worktree.
+
+Before the network-interface status counted as a timed register (tools/compare/promtrace.py IP27_TIME):
+requests: first divergence at request 14758949
+    io r 8 0x9200000001600000 0x20001600000
+    io r time-group 0x20001030100
+    io r 8 0x9200000001600000 0x20001600000
+    io r time-group 0x20001030100
+  stock io r 1 0x920000000862017d 0x2000862017d   (pc 0xc00000001fc32830, record 18549330)
+  ours  io r 8 0x9200000001600000 0x20001600000   (pc 0xc00000001fc2df1c, record 18569426)
+console: identical, 413 bytes
+(the same on main a8fd094 without pk_w: first divergence at request 14758949, record 18549330 stock)
+
+After:
+requests: identical, 5830577; 21327 reads returned a different value (diagnostic)
+console: identical, 413 bytes
+
+Where the instruction counts part (UART writes of each newline, instruction count of the stock trace and of the rebuild):
+  banner line            65,257,143 vs 65,254,299   -2,844
+  after the code copy    89,983,402 vs 89,924,477   -58,925
+  Discovering local IO  495,872,263 vs 493,994,019   -1,878,244
+  last line             624,212,718 vs 622,206,844   -2,005,874
+The link-up wait (the run of alternating reads of 0x9200000001600000 and the real-time counter at pc 0x2df1c and 0x5ad64) polls 4,175,517 times in stock and 4,193,167 times in the rebuild.

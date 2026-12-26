@@ -1,0 +1,33 @@
+Command: WORK=... BUILD=... INSTALLED=<Jazz-made install> NT_KITS=<software mirror> QEMU=<origin build> tools/bootcheck/boot origin2000-audio, 2026-11-28, QEMU sgi-origami b5d0e2ed2da (build-fast), shoji main c3404e09 plus the rad1 board 7 and 13 change, host load average about 300, exit 0. -icount shift=3,sleep=off is the check's default.
+
+Console, then the audio verdict:
+
+devarc: bring-up and diagnostics firmware
+board Origin 2000 (IP27), CPU R10000, RAM 128 MiB
+PCI slot 0: 1077:1020 class 010000
+PCI slot 1: 1077:1020 class 010000
+PCI slot 2: 10a9:0003 class ff0000
+PCI slot 6: 10a9:0003 class ff0000
+PCI slot 7: 10a9:0005 class 040100
+carrier (widget 12) slot 0: 12d1:0105 class 038000
+RAD4 in slot 0 of the Bridge at widget 12: 1280x1024, frame buffer at I/O address 0x50000000
+Microsoft (R) Windows NT (TM) Version 4.0 (Build 1381: Service Pack 1).
+1 System Processor [128 MB Memory] 
+rad1: RAD1 in slot 00000007
+rad1: PCI revision 00000070
+rad1: BAR0 at bus address 10600000
+rad1: ring at bus address 80a3d000
+rad1: DMA writes arrive in native byte order
+rad1: ready
+ioc3kbd: IOC3 at bus address 10000000
+ioc3kbd: keyboard reset replies 00aafa02
+ioc3kbd: keyboard enable replies 0000fa01
+ioc3kbd: mouse reset replies 00aafa03
+ioc3kbd: mouse enable replies 0000fa01
+ioc3kbd: ready
+
+bootcheck: origin2000-audio: audio: capture: 308371 frames at 44100 Hz
+bootcheck: origin2000-audio: audio: click starts at frame 222187.000: the source plays 219982.000 frames from its own frame numbers; its tone is 85987 frames
+bootcheck: origin2000-audio: audio: left: gain 1.0000, tone +0.000 frames from where the click puts it, residual 1.51e-05 of the amplitude, 900 Hz share 1.00000, last frame +0.0 from the source's, over 85750 frames
+bootcheck: origin2000-audio: audio: right: gain 1.0000, tone +0.000 frames from where the click puts it, residual 1.51e-05 of the amplitude, 1800 Hz share 1.00000, last frame +0.0 from the source's, over 85750 frames
+bootcheck: origin2000-audio: audio: ok

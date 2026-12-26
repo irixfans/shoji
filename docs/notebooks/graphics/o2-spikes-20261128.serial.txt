@@ -1,0 +1,124 @@
+
+ntarc: NT ARC stage
+board O2 (IP32), CPU MIPS-R5000, RAM 128 MiB
+CRIME id 0xa1
+scsi(0) target 1: QEMU    QEMU HARDDISK   2.5+ 202 MiB, 512-byte blocks
+ntarc: GBE CTRLSTAT 0x300ff011 DOTCLOCK 0x10410c VT_XY 0x30f40d XYMAX 0x326540 FRM 0x7e00001 0x7e00001 PIX_EN 0x52d3eb 0x326300
+boot variables derived from the NT layout on disk
+SPB at 0x1000, vector 35 entries at 0x1800, restart block 0xa0002000
+memory descriptors:
+  type 0 ExceptionBlock       base 0x00000000 size 0x1000 (4 KiB)
+  type 1 SystemParameterBlock base 0x00001000 size 0x1000 (4 KiB)
+  type 6 FirmwarePermanent    base 0x00002000 size 0x2000 (8 KiB)
+  type 5 FirmwareTemporary    base 0x00004000 size 0x5c000 (368 KiB)
+  type 2 FreeMemory           base 0x00060000 size 0x7ba0000 (126592 KiB)
+  type 6 FirmwarePermanent    base 0x07c00000 size 0x400000 (4096 KiB)
+configuration tree:
+  class 0 type 0 key 0 flags 0x0 cfg 0 id 'SGI-IP32'
+    class 1 type 1 key 0 flags 0x0 cfg 0 id 'MIPS-R5000'
+      class 2 type 3 key 17104899 flags 0x0 cfg 0 id ''
+      class 2 type 4 key 17104899 flags 0x0 cfg 0 id ''
+      class 1 type 2 key 0 flags 0x0 cfg 0 id 'MIPS-R5000FPC'
+    class 3 type 12 key 0 flags 0x0 cfg 0 id 'PCI'
+    class 3 type 10 key 0 flags 0x0 cfg 0 id 'AIC78XX'
+      class 4 type 13 key 1 flags 0x0 cfg 0 id ''
+        class 5 type 25 key 0 flags 0x60 cfg 0 id 'QEMU    QEMU HARDDISK   2.5+'
+    class 3 type 12 key 0 flags 0x0 cfg 0 id 'IP32-Internal Bus'
+      class 4 type 19 key 0 flags 0x40 cfg 56 id 'G364'
+      class 4 type 19 key 1 flags 0x50 cfg 56 id 'SGI-CRM, Rev B/C'
+      class 4 type 22 key 0 flags 0x20 cfg 0 id 'MACE-PS2'
+        class 5 type 32 key 0 flags 0x20 cfg 0 id 'PCAT_ENHANCED'
+      class 4 type 21 key 0 flags 0x20 cfg 0 id 'MACE-PS2'
+        class 5 type 31 key 0 flags 0x20 cfg 0 id 'PS2 MOUSE'
+executing scsi(0)disk(1)rdisk(0)partition(1)\os\winnt40\osloader.exe
+OS Loader V4.00
+
+Press spacebar NOW to invoke Hardware Profile/Last Known Good menu
+.............windo2 HAL: CRIME id 0xa1, MACE rev 0x1, Count 100033620 Hz (1410357 Count in 939922 CRIME ticks)
+windo2 HAL: CRIME byte order: reversed
+Microsoft (R) Windows NT (TM) Version 4.0 (Build 1381: Service Pack 1).
+1 System Processor [124 MB Memory] 
+macekbd: keyboard reset replies 00aafa02
+macekbd: keyboard enable replies 0000fa01
+macekbd: mouse reset replies 00aafa03
+macekbd: mouse enable replies 0000fa01
+macekbd: ready
+......SPIKE S1-S5 on the O2 (crime.sys + crime.dll), mode x=1280 y=1024
+S2 contiguous 1M status=0x00000000 phys=0x008fc000 breaks=0 irql=0x00000000
+S2 contiguous 4M status=0x00000000 phys=0x05b50000 breaks=0 irql=0x00000000
+S2 contiguous 16M status=0x00000000 phys=0x05b50000 breaks=0 irql=0x00000000
+S2 HalAllocateCommonBuffer 64K status=0x00000000 adapter=0x80a08508 kva=0xa09ea000 logical=0x009ea000 raw_pa=0x009ea000 breaks=0
+S2 contiguous 64K status=0x00000000 kva=0x809ec000 phys=0x009ec000 breaks=0 aligned16k=1
+S1 Zw open status=0x00000000 map status=0x00000000 base=0x007cc000 size=0x00010000 irql=0x00000000
+S1 view in this process state=0x00001000 type=0x00040000 protect=0x00000004
+S1 kernel wrote 0x1111, program read through the view: mismatches of=16384 bad=0
+S2 program wrote 0x2222, miniport read by kernel address: mismatches bad=0
+S2 display driver read 0x2222 by kernel address: mismatches bad=0; it wrote 0x3333, program read through the view: mismatches bad=0
+S2 miniport read the display driver's 0x3333: mismatches bad=0
+S1 ZwUnmapViewOfSection status=0x00000000
+S1 Zw 4K offset open=0x00000000 map=0x00000000 base=0x007cd000 size=0x00001000 data ok
+S1 Zw uncached open=0x00000000 map=0x00000000 base=0x007cc000 size=0x00001000 data ok
+S1 Zw GBE colour map 0x16050000 open=0x00000000 map=0x00000000 base=0x007c0000 words_same_of_16=16 kernel_w8=0x00c0dcc0 view_w8=0x00c0dcc0
+S1 Zw CRIME 0x14000000 (not read) open=0x00000000 map=0x00000000 base=0x007c0000
+S1 VideoPortMapMemory RAM variant=0 status=0x00000057 va=0x00000000 len=0x00010000 space=0x00000002
+S1 VideoPortMapMemory RAM variant=1 status=0x00000000 va=0xf5564000 len=0x00010000 space=0x00000000
+S1 VideoPortMapMemory RAM variant=2 status=0x00000057 va=0x00000000 len=0x00010000 space=0x00000003
+S1 VideoPortMapMemory RAM variant=3 status=0x00000000 va=0x007cc000 len=0x00010000 space=0x00000002 user view readable
+S1 VideoPortMapMemory GBE variant=0 status=0x00000057 va=0x00000000 len=0x00001000 space=0x00000002
+S1 VideoPortMapMemory GBE variant=1 status=0x00000000 va=0xf5400000 len=0x00001000 space=0x00000000
+S1 VideoPortMapMemory GBE variant=2 status=0x00000057 va=0x00000000 len=0x00001000 space=0x00000003
+S1 VideoPortMapMemory GBE variant=3 status=0x00000000 va=0x007c0000 len=0x00001000 space=0x00000002 user view readable
+S3 miniport at start-up (adapter found) irql=0x00000000 process=0x80a8d660
+S3 miniport start-up ZwCreateFile open status, paths 0..4 p0=0xc000003a p1=0x00000000 p2=0x00000000 p3=0x00000000 p4=0xc0000034
+S3 miniport start-up read of path n=1 bytes=65536 sum=0x1efbe000 first=0xc0def00d matches SPIKE.BIN
+S3 miniport start-up VideoPortGetRegistryParameters InstalledDisplayDrivers status=0x00000000 len=2 calls=4
+S3 miniport at request time irql=0x00000000
+S3 miniport file now, path n=0 open=0x00000000 read=0x00000000 bytes=65536 sum=0x1efbe000 ok
+S3 miniport file now, path n=1 open=0x00000000 read=0x00000000 bytes=65536 sum=0x1efbe000 ok
+S3 miniport file now, path n=2 open=0x00000000 read=0xc0000011 bytes=26624 sum=0x413077cf
+S3 miniport file now, path n=3 open=0x00000000 read=0x00000000 bytes=65536 sum=0x1efbe000 ok
+S3 miniport file now, path n=4 open=0xc0000034 read=0x00000000 bytes=0 sum=0x00000000
+S3 display driver EngLoadModule at start-up, path n=0 loaded=1 size=96768 sum=0xe60e453b rsrc1=0x00000012 rsrc2=0x00010000 rsrc2_sum=0x1efbe000 resource 2 ok
+S3 display driver EngLoadModule at start-up, path n=1 loaded=0 size=0 sum=0x00000000 rsrc1=0x00000000 rsrc2=0x00000000 rsrc2_sum=0x00000000
+S3 display driver EngLoadModule at start-up, path n=2 loaded=0 size=0 sum=0x00000000 rsrc1=0x00000000 rsrc2=0x00000000 rsrc2_sum=0x00000000
+S3 display driver EngLoadModule at start-up, path n=3 loaded=0 size=0 sum=0x00000000 rsrc1=0x00000000 rsrc2=0x00000000 rsrc2_sum=0x00000000
+S3 display driver EngLoadModule at start-up, path n=4 loaded=1 size=549136 sum=0x19b2bbc9 rsrc1=0xffffffff rsrc2=0xffffffff rsrc2_sum=0x00000000
+S3 display driver EngLoadModule at start-up, path n=5 loaded=1 size=2510 sum=0xf56aacbc rsrc1=0xffffffff rsrc2=0xffffffff rsrc2_sum=0x00000000
+S3 display driver EngLoadModule at start-up, path n=6 loaded=1 size=65536 sum=0x1efbe000 rsrc1=0xffffffff rsrc2=0xffffffff rsrc2_sum=0x00000000 file ok
+S3 display driver EngLoadModule at start-up, path n=7 loaded=1 size=65536 sum=0x1efbe000 rsrc1=0xffffffff rsrc2=0xffffffff rsrc2_sum=0x00000000 file ok
+S3 display driver EngLoadModule at start-up, path n=8 loaded=1 size=26624 sum=0x413077cf rsrc1=0xffffffff rsrc2=0xffffffff rsrc2_sum=0x00000000
+S3 display driver EngLoadModule at start-up, path n=9 loaded=0 size=0 sum=0x00000000 rsrc1=0x00000000 rsrc2=0x00000000 rsrc2_sum=0x00000000
+S3 display driver EngLoadModule now, path n=1 loaded=0 size=0 sum=0x00000000 rsrc1=0x00000000 rsrc2=0x00000000 rsrc2_sum=0x00000000
+S3 display driver EngLoadModule now, path n=2 loaded=0 size=0 sum=0x00000000 rsrc1=0x00000000 rsrc2=0x00000000 rsrc2_sum=0x00000000
+S3 display driver EngLoadModule now, path n=6 loaded=1 size=65536 sum=0x1efbe000 rsrc1=0xffffffff rsrc2=0xffffffff rsrc2_sum=0x00000000
+S3 display driver EngLoadModule now, path n=7 loaded=1 size=65536 sum=0x1efbe000 rsrc1=0xffffffff rsrc2=0xffffffff rsrc2_sum=0x00000000
+S3 miniport option as a binary value: wrote rc=0x00000000, read status=0x00000000 calls=1 len=3000 sum=0x0005d604 ok
+S3 miniport option as a file name: wrote rc=0x00000000, read status=0x00000000 calls=1 len=65536 sum=0x007f821a
+S4 ObReferenceObjectByHandle on the program's event status=0x00000000 object=0x80a19b80 irql=0x00000000
+S4 DPC by timer 250 ms fire=0x00000000 wait=0x00000000 waited_ms=250 dpc_runs=1 dpc_irql=2 prev_state=0 signalled
+S4 DPC by queued at once fire=0x00000000 wait=0x00000000 waited_ms=0 dpc_runs=1 dpc_irql=2 prev_state=0 signalled
+S5 control: bitblt call alone, B's begin and end after the start event, ms b0=60 b1=60
+S5 control: escape call alone, B's begin and end after the start event, ms b0=60 b1=60
+S5 control: textout call alone, B's begin and end after the start event, ms b0=60 b1=60
+S5 control: pointer call alone, B's begin and end after the start event, ms b0=60 b1=60
+S5 control: memdc call alone, B's begin and end after the start event, ms b0=60 b1=60
+S5 mode 0 A=escape B=bitblt: A ms 300, B begin ms 100 end ms 300 [B finished with or after A]; entries begun inside an open one: 0 (A's row k0=0 k1=0 k2=0 k3=0 k4=0); entries of each kind e0=2 e1=1 e2=0 e3=0 e4=0; A spun counts 30009912 of 30009900
+S5 mode 0 A=escape B=escape: A ms 230, B begin ms 100 end ms 230 [B finished with or after A]; entries begun inside an open one: 0 (A's row k0=0 k1=0 k2=0 k3=0 k4=0); entries of each kind e0=3 e1=0 e2=0 e3=0 e4=0; A spun counts 59909059 of 30009900
+S5 mode 0 A=escape B=textout: A ms 300, B begin ms 100 end ms 300 [B finished with or after A]; entries begun inside an open one: 0 (A's row k0=0 k1=0 k2=0 k3=0 k4=0); entries of each kind e0=2 e1=0 e2=0 e3=1 e4=0; A spun counts 30009901 of 3000990
+S5 mode 0 A=bitblt B=escape: A ms 300, B begin ms 100 end ms 300 [B finished with or after A]; entries begun inside an open one: 0 (A's row k0=0 k1=0 k2=0 k3=0 k4=0); entries of each kind e0=2 e1=1 e2=0 e3=0 e4=0; A spun counts 30009912 of 30009900
+S5 mode 0 A=bitblt B=bitblt: A ms 300, B begin ms 100 end ms 300 [B finished with or after A]; entries begun inside an open one: 0 (A's row k0=0 k1=0 k2=0 k3=0 k4=0); entries of each kind e0=1 e1=2 e2=0 e3=0 e4=0; A spun counts 30009918 of 30009900
+S5 mode 0 A=bitblt B=textout: A ms 300, B begin ms 100 end ms 300 [B finished with or after A]; entries begun inside an open one: 0 (A's row k0=0 k1=0 k2=0 k3=0 k4=0); entries of each kind e0=1 e1=1 e2=0 e3=1 e4=0; A spun counts 30009919 of 3000990
+S5 mode 0 A=escape B=pointer: A ms 300, B begin ms 100 end ms 300 [B finished with or after A]; entries begun inside an open one: 0 (A's row k0=0 k1=0 k2=0 k3=0 k4=0); entries of each kind e0=2 e1=0 e2=0 e3=0 e4=0; A spun counts 30009914 of 3000990
+S5 mode 0 A=bitblt B=pointer: A ms 300, B begin ms 100 end ms 300 [B finished with or after A]; entries begun inside an open one: 0 (A's row k0=0 k1=0 k2=0 k3=0 k4=0); entries of each kind e0=1 e1=1 e2=0 e3=0 e4=0; A spun counts 30009920 of 3000990
+S5 mode 0 A=escape B=memdc: A ms 300, B begin ms 100 end ms 300 [B finished with or after A]; entries begun inside an open one: 0 (A's row k0=0 k1=0 k2=0 k3=0 k4=0); entries of each kind e0=2 e1=0 e2=0 e3=0 e4=0; A spun counts 30009905 of 30009900
+S5 mode 0 A=bitblt B=memdc: A ms 300, B begin ms 100 end ms 300 [B finished with or after A]; entries begun inside an open one: 0 (A's row k0=0 k1=0 k2=0 k3=0 k4=0); entries of each kind e0=1 e1=1 e2=0 e3=0 e4=0; A spun counts 30009911 of 30009900
+S5 mode 1 A=escape B=bitblt: A ms 270, B begin ms 100 end ms 270 [B finished with or after A]; entries begun inside an open one: 0 (A's row k0=0 k1=0 k2=0 k3=0 k4=0); entries of each kind e0=2 e1=1 e2=0 e3=0 e4=0; A spun counts 33763206 of 30009900
+S5 mode 1 A=escape B=escape: A ms 300, B begin ms 100 end ms 300 [B finished with or after A]; entries begun inside an open one: 0 (A's row k0=0 k1=0 k2=0 k3=0 k4=0); entries of each kind e0=3 e1=0 e2=0 e3=0 e4=0; A spun counts 30009905 of 30009900
+S5 mode 1 A=escape B=textout: A ms 300, B begin ms 100 end ms 300 [B finished with or after A]; entries begun inside an open one: 0 (A's row k0=0 k1=0 k2=0 k3=0 k4=0); entries of each kind e0=2 e1=0 e2=0 e3=1 e4=0; A spun counts 30009922 of 3000990
+S5 mode 1 A=bitblt B=escape: A ms 300, B begin ms 100 end ms 300 [B finished with or after A]; entries begun inside an open one: 0 (A's row k0=0 k1=0 k2=0 k3=0 k4=0); entries of each kind e0=2 e1=1 e2=0 e3=0 e4=0; A spun counts 30009915 of 30009900
+S5 mode 1 A=bitblt B=bitblt: A ms 300, B begin ms 100 end ms 300 [B finished with or after A]; entries begun inside an open one: 0 (A's row k0=0 k1=0 k2=0 k3=0 k4=0); entries of each kind e0=1 e1=2 e2=0 e3=1 e4=0; A spun counts 30009912 of 30009900
+S5 mode 1 A=bitblt B=textout: A ms 300, B begin ms 90 end ms 300 [B finished with or after A]; entries begun inside an open one: 0 (A's row k0=0 k1=0 k2=0 k3=0 k4=0); entries of each kind e0=1 e1=1 e2=0 e3=1 e4=0; A spun counts 30009911 of 30009900
+S5 mode 1 A=escape B=pointer: A ms 300, B begin ms 100 end ms 300 [B finished with or after A]; entries begun inside an open one: 0 (A's row k0=0 k1=0 k2=0 k3=0 k4=0); entries of each kind e0=2 e1=0 e2=0 e3=0 e4=0; A spun counts 30009925 of 3000990
+S5 mode 1 A=bitblt B=pointer: A ms 300, B begin ms 100 end ms 300 [B finished with or after A]; entries begun inside an open one: 0 (A's row k0=0 k1=0 k2=0 k3=0 k4=0); entries of each kind e0=1 e1=1 e2=0 e3=0 e4=0; A spun counts 30009913 of 3000990
+S5 mode 1 A=escape B=memdc: A ms 300, B begin ms 100 end ms 300 [B finished with or after A]; entries begun inside an open one: 0 (A's row k0=0 k1=0 k2=0 k3=0 k4=0); entries of each kind e0=2 e1=0 e2=0 e3=0 e4=0; A spun counts 30009927 of 30009900
+S5 mode 1 A=bitblt B=memdc: A ms 210, B begin ms 100 end ms 210 [B finished with or after A]; entries begun inside an open one: 0 (A's row k0=0 k1=0 k2=0 k3=0 k4=0); entries of each kind e0=1 e1=1 e2=0 e3=0 e4=0; A spun counts 30009911 of 30009900

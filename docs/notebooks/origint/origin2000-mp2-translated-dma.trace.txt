@@ -1,0 +1,16 @@
+# sgi_bridge_dma_xlate trace of the run above (QEMU -trace), PCI addresses a device used: 0x4000_0000 and up is the translated window (writes, flag 2), 0x8000_0000 and up the direct map.
+# counts: translated 3391, direct 66048 (4-byte accesses)
+sgi_bridge_dma_xlate DMA translate addr 0x40005000 slot 0 flag 2
+sgi_bridge_dma_xlate DMA translate addr 0x40006000 slot 0 flag 2
+sgi_bridge_dma_xlate DMA translate addr 0x40007000 slot 0 flag 2
+sgi_bridge_dma_xlate DMA translate addr 0x40004000 slot 0 flag 2
+sgi_bridge_dma_xlate DMA translate addr 0x40007000 slot 0 flag 2
+sgi_bridge_dma_xlate DMA translate addr 0x40000000 slot 0 flag 1
+sgi_bridge_dma_xlate DMA translate addr 0x4000b000 slot 0 flag 2
+sgi_bridge_dma_xlate DMA translate addr 0x4000f000 slot 0 flag 2
+sgi_bridge_dma_xlate DMA translate addr 0x40003000 slot 0 flag 2
+sgi_bridge_dma_xlate DMA translate addr 0x40003000 slot 0 flag 2
+sgi_bridge_dma_xlate DMA translate addr 0x40001000 slot 0 flag 2
+sgi_bridge_dma_xlate DMA translate addr 0x40005000 slot 0 flag 2
+sgi_bridge_dma_xlate DMA translate addr 0x4000f000 slot 0 flag 2
+sgi_bridge_dma_xlate DMA translate addr 0x40000000 slot 0 flag 2

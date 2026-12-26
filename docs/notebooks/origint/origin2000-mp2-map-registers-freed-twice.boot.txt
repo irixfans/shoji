@@ -1,0 +1,30 @@
+# origin2000 two nodes, -m 128M, HAL with the answers 2 and 3 of IO_ALLOCATION_ACTION swapped and the trace feature: every scsiport request ends 'action 3' (keep the registers) and is freed twice, the HAL and then the driver.
+# -d guest_errors on the run before it (QEMU), entries 5 to 7 cleared while the ISP1040 still used them:
+transfer to PCI address 0x40005000 uses translation entry 5
+transfer to PCI address 0x40006000 uses translation entry 6
+transfer to PCI address 0x40007000 uses translation entry 7
+# trace lines:
+HAL: map transfer va 0x80a48e60 len 36 base 0x1
+HAL: channel registers 0+1 action 3
+HAL: free registers 0+1
+HAL: free registers 0+1
+HAL: map transfer va 0x80a48e60 len 36 base 0x1
+HAL: channel registers 0+1 action 3
+HAL: free registers 0+1
+HAL: free registers 0+1
+HAL: map transfer va 0x80a48e60 len 36 base 0x1
+HAL: channel registers 0+1 action 3
+HAL: free registers 0+1
+HAL: free registers 0+1
+HAL: map transfer va 0x80a48e60 len 36 base 0x1
+HAL: channel registers 0+1 action 3
+HAL: free registers 0+1
+HAL: free registers 0+1
+HAL: map transfer va 0x80a48e60 len 36 base 0x1
+HAL: channel registers 0+1 action 3
+HAL: free registers 0+1
+HAL: free registers 0+1
+HAL: map transfer va 0x80a48e60 len 36 base 0x1
+HAL: channel registers 0+1 action 3
+HAL: free registers 0+1
+HAL: free registers 0+1

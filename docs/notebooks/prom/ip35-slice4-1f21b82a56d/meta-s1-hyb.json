@@ -1,0 +1,31 @@
+{
+ "schema": "shoji-scenario/1",
+ "command": [
+  "(see notebook)"
+ ],
+ "spec": [
+  "dev",
+  "dev limit 20000000",
+  "dev tb",
+  "dev foldcache",
+  "dev timer 0x20001030100",
+  "dev stop ic 90000000000",
+  "dev stop text 0x103000-0x105000 Aug\\04026,\\0402004"
+ ],
+ "run_tool_rev": "68030cc9ae57ed54452ea0bcc290a0e3d0f3e151",
+ "qemu_rev": "1f21b82a56dfc4940fa048fbd236bb3651c826d9",
+ "firmware_sha256": "9c1f0bf7970628d80e07f692f5871aa2549dd80f528bdf10fb7657c7e0fa7d19",
+ "run": "prom-20261218T093631-d857e2",
+ "state_sha256": {
+  "node0-flash.raw": "a65bd4be9eea5a5cb2f163551ee3e45e7fa91db1ba90dd738e003c80b0eb6e70",
+  "nvram0.raw": "e919f9873a730bdd02c66db1279156e639366a384fd1bd2d4d213bba16efcc88",
+  "nvram0-clock.raw": "fb023f5d7ff750eda555c7f7969f6aab2f62a3e75b72655bf4d5802e6c3fff89"
+ },
+ "trace_sha256": "0929799b0ff9c3c188b105c57eabb276ad62790733f80a9a6d0876d8b5778e75",
+ "run_json": {
+  "machine": null,
+  "cpu": null,
+  "clock": null,
+  "qemu_args": null
+ }
+}

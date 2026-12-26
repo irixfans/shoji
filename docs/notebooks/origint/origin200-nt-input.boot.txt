@@ -1,0 +1,16 @@
+# Origin 200 (origin200), NT 4.0 build 1381 with originkbd.sys as the keyboard and mouse port driver, from the console to the first input
+# QEMU sgi-origami bee53b3eb8f, CPUs restarted little-endian by x-cpu-byte-order; harness sends sendkey ret at 200 s (Service Control Manager box), ctrl-alt-delete at 210 s, ret at 228 s (empty Administrator password)
+# screendumps: origin200-nt-logon-dialog.png (225 s), origin200-nt-desktop.png (450 s), origin200-nt-start-menu.png (ctrl-esc)
+
+[J...
+.......
+OrigiNT HAL (IP27): Hub 0x1c10106d, Bridge 0x4c00206d at widget 8, nasid 0, cpu A, Count 90004467 Hz
+Microsoft (R) Windows NT (TM) Version 4.0 (Build 1381: Service Pack 1).
+1 System Processor [65 MB Memory] 
+originkbd: IOC3 at bus address10000000
+originkbd: keyboard reset repl00aafa02
+originkbd: keyboard enable rep0000fa01
+originkbd: mouse reset replies00aafa03
+originkbd: mouse enable replie0000fa01
+originkbd: ready
+......

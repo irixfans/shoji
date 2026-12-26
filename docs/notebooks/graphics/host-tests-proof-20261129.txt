@@ -1,0 +1,10 @@
+host tests proof, shoji main 7bfa0b5f, 2026-11-29
+cargo test -p gdi-core -p gl-core -p newport -p crime -p rad4 -p arcfw
+  via tools/bootslot/bootslot tools/toolchain/ctr WORK sh /src/tools/toolchain/test-host.sh . -p ...
+  result: exit 0, 182 passed, 0 failed (see host-tests-proof-20261129-cargo.txt)
+tools/defs-pin: python3 -m unittest test_defs_pin: 3 tests OK; defs-pin check: exit 0
+not run: cargo test -p gr2 -p mgras -p odsy -p kona. Those packages do not exist yet; only
+  crates/gr2-defs, mgras-defs, odsy-defs and kona-defs are in the workspace.
+not run: per-crate no_std MIPS builds for those four crates. tools/toolchain/build-all.sh
+  has no such step and the crates are absent.
+no screendumps: this check does not boot a guest.

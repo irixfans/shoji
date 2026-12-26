@@ -1,0 +1,107 @@
+# Why bug check 0x50 at 0xfffe0000 and up: the HAL's page-flush window sits at a TLB index tlbwr can pick
+# QEMU origin200, HAL before the Wired fix. mips_tlb_write over a short boot: 41 temporary mappings written by the HAL at index 5 (Wired = 5, so index 5 is the first tlbwr can choose);
+# 3 were overwritten at index 5 by a tlbwr from the refill vector (pc ...0068) before the next temporary mapping went in:
+
+pu 0 idx 5 entryhi 0xc0000ffffffe2000 lo0 0x0 lo1 0x16ee pagemask 0x0 pc 0xffffffff8019b440
+pu 0 idx 5 entryhi 0xc0000fffc032c000 lo0 0x4000092f lo1 0x1 pagemask 0x0 pc 0xffffffff80000068
+  (42 trace lines apart)
+
+pu 0 idx 5 entryhi 0xc0000ffffffe0000 lo0 0x0 lo1 0xe26e pagemask 0x0 pc 0xffffffff8019b440
+pu 0 idx 5 entryhi 0xc0000fffc03aa000 lo0 0x4000b8af lo1 0x4000baef pagemask 0x0 pc 0xffffffff80000068
+  (8 trace lines apart)
+
+pu 0 idx 5 entryhi 0xc0000ffffffe2001 lo0 0x0 lo1 0xee pagemask 0x0 pc 0xffffffff8019b440
+pu 0 idx 5 entryhi 0xc0000fffc1062001 lo0 0x5c95 lo1 0x5c9d pagemask 0x0 pc 0xffffffff80000068
+  (10 trace lines apart)
+
+# Boots of the same disk, 140 to 150 s each, QEMU origin200, 8 to 10 at a time; STOP codes seen (campaign "before" = HAL without the fix, "after" = with it):
+before (HAL without the fix): 64 boots: 0x0000000A x1, 0x00000050 x9, no STOP x54
+    0x0000000A first parameter 0xFFFE7000 x1
+    0x00000050 first parameter 0xFFFE0000 x2
+    0x00000050 first parameter 0xFFFE1000 x1
+    0x00000050 first parameter 0xFFFE2000 x2
+    0x00000050 first parameter 0xFFFE3000 x2
+    0x00000050 first parameter 0xFFFE5000 x1
+    0x00000050 first parameter 0xFFFE7000 x1
+after (HAL with Wired raised in the window): 64 boots: no STOP x64
+
+# STOP 0x50 on QEMU origin200 (T4 holds a page-table address of the refill that followed)
+*** STOP: 0x00000050 (0xFFFE3000,0x00000000,0x00000000,0x00000002)
+PAGE_FAULT_IN_NONPAGED_AREA
+Machine State at Call to Bug Check PC : 8011A894 PSR : 20000000
+
+AT :20000000  V0 :       0  V1 :       0  A0 :      50
+A1 :FFFE3000  A2 :       0  A3 :       0  T0 :40019CEF
+T1 :       1  T2 :20000000  T3 :      1D  T4 :C0300FFC
+T5 :       2  T6 :       1  T7 :80B68740  T8 :40000000
+T9 :F4400000  S0 :E945FD13  S1 :FFFE3000  S2 :FFFE3000
+S3 :FFFE4000  S4 :    3000  S5 :       0  S6 :       1
+S7 :       0  S8 :E945FA10  GP :80154D88  SP :E945F988
+RA :8011A894  LO :   2613C  HI :       0  FSR:       0
+F0 :       0  F1 :3FF38000  F2 :       0  F3 :       0
+F4 :3D800000  F5 :       0  F6 :3D800000  F7 :       0
+F8 :3D800000  F9 :       0  F10:3D800000  F11:       0
+F12:BF800000  F13:       0  F14:       0  F15:       0
+F16:       0  F17:       0  F18:       0  F19:       0
+F20:      14  F21:       0  F22:      16  F23:       0
+F24:      18  F25:       0  F26:      1A  F27:       0
+F28:      1C  F29:       0  F30:      1E  F31:       0
+
+Callee-Sp Return-Ra  Dll Base - Name
+ E945F988 8011A894 : 80060000 - ntoskrnl.exe
+ E945F988 8011A898 : 80060000 - ntoskrnl.exe
+ E945F988 8011A898 : 80060000 - ntoskrnl.exe
+
+IRQL : 8, DPC Active : FALSE, SYSVER 0xf0000565
+Processor Id 9.38, Icache : 32768, Dcache : 32768
+
+Restart and set the recovery options in the system control panel
+or the /CRASHDEBUG system start option. If this message reappears,
+contact your system administrator or technical support
+
+# STOP 0xA in the HAL (pc 0x80199af4 is in hal.dll, in the cache operation at the window)
+*** STOP: 0x0000000A (0xFFFE7000,0x00000002,0x00000000,0x80199AF4)
+IRQL_NOT_LESS_OR_EQUAL*** 80199AF4 has base at 80183000 - hal.dll
+
+Machine State at Call to Bug Check PC : 801477CC PSR : 20000000
+
+AT :C0000000  V0 :D0000006  V1 :       0  A0 :       A
+A1 :FFFE7000  A2 :       2  A3 :       0  T0 :       0
+T1 :80199AF4  T2 :20000000  T3 :40000000  T4 :       1
+T5 :       1  T6 :       1  T7 :80B9A020  T8 :     3FF
+T9 :     FFC  S0 :F440A3A3  S1 :   101EE  S2 :FFFE7000
+S3 :FFFE8000  S4 :    7000  S5 :       0  S6 :       1
+S7 :       0  S8 :F440A0A0  GP :80154D88  SP :F440A0A0
+RA :801477CC  LO :       0  HI :       0  FSR:       0
+F0 :       0  F1 :       0  F2 :       0  F3 :       0
+F4 : 2E75980  F5 : 1BF8AF5  F6 :       0  F7 :       0
+F8 :       0  F9 :       0  F10:       0  F11:       0
+F12:       0  F13:       0  F14:       0  F15:       0
+F16:       0  F17:       0  F18:       0  F19:       0
+F20:       0  F21:       0  F22:       0  F23:       0
+F24:       0  F25:       0  F26:       0  F27:       0
+F28:       0  F29:       0  F30:       0  F31:       0
+
+Callee-Sp Return-Ra  Dll Base - Name
+ F440A0A0 801477CC : 80060000 - ntoskrnl.exe
+ F440A0A0 801477D0 : 80060000 - ntoskrnl.exe
+ F440A0A0 801477D0 : 80060000 - ntoskrnl.exe
+
+IRQL : 8, DPC Active : FALSE, SYSVER 0xf0000565
+Processor Id 9.38, Icache : 32768, Dcache : 32768
+
+Restart and set the recovery options in the system control panel
+or the /CRASHDEBUG system start option. If this message reappears,
+contact your sys
+
+# STOP 0x50 on QEMU one-node origin2000 (HAL without the fix)
+*** STOP: 0x00000050 (0xFFFE3000,0x00000000,0x00000000,0x00000002)
+PAGE_FAULT_IN_NONPAGED_AREA
+Machine State at Call to Bug Check PC : 8011A894 PSR : 20000000
+
+AT :20000000  V0 :       0  V1 :       0  A0 :      50
+A1 :FFFE3000  A2 :       0  A3 :       0  T0 :40019CEF
+T1 :       1  T2 :20000000  T3 :      12  T4 :C0300FFC
+T5 :       2  T6 :       1  T7 :80B68740  T8 :40000000
+T9 :F4400000  S0 :E944DD13  S1 :FFFE3000
+

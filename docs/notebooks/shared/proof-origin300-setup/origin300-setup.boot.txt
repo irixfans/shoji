@@ -1,0 +1,25 @@
+check:     tools/bootslot/bootslot tools/bootcheck/boot origin300-setup
+base:      origin/main b41e6484
+result:    not run. The check does not exist on origin/main.
+
+observed:
+  git ls-tree origin/main tools/bootcheck/checks/ | grep -c origin300-setup   -> 0
+  no unmerged change on shoji carries it
+  origin/d-setup has it as one commit, 8e8a46c6, on base 7bfa0b5f
+  git cherry-pick -x 8e8a46c6 onto b41e6484 -> conflict in tools/bootcheck/boot,
+  two hunks, both in the shared Setup case:
+    1. the prepare step: main passes OEM_FILES and DISPLAY_SYS and copies
+       rad4.sys/rad4.dll first (RAD4 Setup display, b22f5c1d); the lane passes
+       HAL_NAME and a per-board HAL path
+    2. the QEMU arguments: main keeps scsi.0 and $card; the lane uses $isp,
+       $scsi and $vga and a per-board flash name
+  resolving them is a code change, so it was not made; nothing was booted.
+
+QEMU for the run: <qemu-tree>/build
+  (branch sgi-origami-o300-cadduo-land, 347d9672e75 on 0203503c071, with
+  2b494d60f2a head E option slots = commit `2b494d60f2a` and 347d9672e75 IOC3 INTB = commit `fdf7981eca8`).
+  It was found ready; not used.
+
+next fix package: rebase d-setup onto main, merging the two hunks above
+so the Origin 200 RAD4 path and the Origin 300 path both hold, then land it and
+rerun this proof.

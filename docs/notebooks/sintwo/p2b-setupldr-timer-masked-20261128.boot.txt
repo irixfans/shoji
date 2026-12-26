@@ -1,0 +1,30 @@
+Command: <run-tool> run linux --machine altix350 --cpus 1 --disk sintwo-sp1.iso,type=cd,target=2, typed at the shell: fs0:, sintwo.efi, setupldr.efi. Runs linux-20261128T162006-0ad4d5 (this log) and linux-20261128T163141-74c17b (identical output), 2026-11-28 16:20 and 16:31 UTC, QEMU sgi-origami f5eb33971f4 (build-fast-ia64, target ia64, -M altix350 -cpu madison-1600-3m -smp 1 -m 2048), SGI snprom 10.54 (SAL 5.04) shub1snprom.bin sha256 51ccf9ad830b85ee6c88d6d73d2512322a86454e63db51c57454679283a34617. Console: the L1 serial, escape sequences removed. sintwo-sp1.iso is the software mirror's Server 2003 SP1 Enterprise IA-64 DVD with sintwo.efi (tools/build ia64-sintwo) added to the El Torito FAT image and EFI\boot\BOOTIA64.EFI removed for room; the ISO's boot image is otherwise unchanged. The line 'sintwo: SAL_SET_OS_FEATURE_SET feature 2: status 0' that the terminal rendering overprints is in the raw capture. setupldr.efi gets past the loop and stops in the firmware's POD with an unaligned data reference after BlGetDriveId fails.
+
+EFI Boot Manager ver 1.10 [14.62]
+
+Partition  0:                           Enabled Disabled
+    CBricks          1         Nodes          1        0
+    RBricks          0         CPUs           1        0
+    IOBricks         1         Mem(GB)        2        0
+
+Please select a boot option
+
+    EFI Shell [Built-in]                                            
+    Boot option maintenance menu                                    
+
+
+    Use ^ and v to change option(s). Use Enter to select an option
+Loading: EFI Shell [Built-in]                                       
+EFI Shell version 1.10 [14.62]
+Device mapping table
+  fs0  : Acpi(PNP0A03,1)/Pci(3|0)/Scsi(Pun2,Lun0)/CDROM(Entry0)
+  blk0 : Acpi(PNP0A03,1)/Pci(3|0)/Scsi(Pun2,Lun0)
+  blk1 : Acpi(PNP0A03,1)/Pci(3|0)/Scsi(Pun2,Lun0)/CDROM(Entry0)
+Shell> fs0:
+
+fs0:\> sintwo.efi
+sintwo: interval timer interrupt masked, so SGI's handler never runs in the loader's translation
+fs0:\> setupldr.efiFEATURE_SET feature 2: status 0
+BlGetDriveId: BlGetEfiProtocolHandles failed
+POD entered via Unaligned Reference (57) (iva+0x5a00), using Cac mode
+0 000: POD SysCt Cac> 

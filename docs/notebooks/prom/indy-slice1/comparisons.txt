@@ -1,0 +1,456 @@
+# Made on iris det/prom-trace d8231dfc0 (build --features ci_clock), which records CP0 reads. The earlier captures, on a2d7e3c84, are in git history.
+# stock-a against stock-b (IP24 5.3 Rev B10, no divergence list)
+requests: identical, 27404; 0 reads returned a different value (diagnostic)
+ram stores: identical, 7479 records (26474 stock and 26474 ours stores before the ram lines)
+console: identical, 62 bytes
+nvram.bin: differs only in masked bytes [0]
+nveeprom.bin: identical
+
+# stock-a against hyb1-a (28 functions rebuilt)
+requests: identical, 27404; 0 reads returned a different value (diagnostic)
+ram stores: identical, 7472 records (26467 stock and 26479 ours stores before the ram lines)
+console: identical, 62 bytes
+nvram.bin: differs only in masked bytes [0]
+nveeprom.bin: identical
+
+# stock-a against hyb1-b
+requests: identical, 27404; 0 reads returned a different value (diagnostic)
+ram stores: identical, 7472 records (26467 stock and 26479 ours stores before the ram lines)
+console: identical, 62 bytes
+
+# hyb1-a against hyb1-b, raw trace bytes
+identical
+
+# stock-a against the negative test: one immediate of fn_0bdec changed (0xca78 to 0xca7c)
+requests: first divergence at request 23287
+    io r 1 - 0x1fc4cd5b
+    io r 1 - 0x1fc4cd5c
+    io r 1 - 0x1fc4cd5d
+    io r 1 - 0x1fc4cd5e
+  stock io r 1 - 0x1fc4ca78   (pc 0xffffffffbfc441d0, record 59351)
+  ours  io r 1 - 0x1fc4ca7c   (pc 0xffffffffbfc441d8, record 59351)
+ram stores: first divergence at record 2989 (7472 stock, 7468 ours)
+  stock 4-byte store 0x87fef2c <- 0xa0000000
+  stock 4-byte store 0x87fef24 <- 0xa8746d74
+  stock 4-byte store 0x87fef78 <- 0x9fc4ca78
+  stock 4-byte store 0x87fef7c <- 0x9fc4ca80
+  stock 4-byte store 0x87fef5c <- 0x9fc4ca78
+  ours  4-byte store 0x87fef2c <- 0xa0000000
+  ours  4-byte store 0x87fef24 <- 0xa8746d74
+  ours  4-byte store 0x87fef78 <- 0x9fc4ca7c
+  ours  4-byte store 0x87fef7c <- 0x9fc4ca80
+  ours  4-byte store 0x87fef5c <- 0x9fc4ca7c
+console: identical, 62 bytes
+
+# stock-a against the second negative test: fn_34a64 reads Status (register 12) instead of Config (16); only the CP0 read tells
+requests: first divergence at request 23542
+    io r 4 - 0x1fc7c258
+    io r 4 - 0x1fc7c25c
+    io r 4 - 0x1fc7c260
+    io r 4 - 0x1fc7c264
+  stock cp0 mfc0 16 0 0xc08482   (pc 0xffffffffbfc34a64, record 60021)
+  ours  cp0 mfc0 12 0 0x30004801   (pc 0xffffffffbfc34a64, record 60021)
+ram stores: first divergence at record 3200 (7472 stock, 7472 ours)
+  stock 4-byte store 0x87fef34 <- 0xbfbe0000
+
+# hybrid without the cp0val lines (what they hide)
+requests: first divergence at request 23517
+    io w 4 - 0x1fbe002c 0x84
+    io r 4 - 0x1fbe0024
+    io r 4 - 0x1fbe0000
+    io r 4 - 0x1fbe0004
+  stock cp0 mfc0 9 0 0x47868c6   (pc 0xffffffffbfc34a40, record 59981)
+  ours  cp0 mfc0 9 0 0x47868c5   (pc 0xffffffffbfc34a40, record 59981)
+ram stores: identical, 7472 records (26467 stock and 26479 ours stores before the ram lines)
+console: identical, 62 bytes
+
+# hybrid without the ramfn lines
+requests: identical, 27404; 0 reads returned a different value (diagnostic)
+ram stores: first divergence at record 3199 (7479 stock, 7479 ours)
+  stock 2-byte store 0x87feef8 <- 0x7ea
+  stock 4-byte store 0x87fef34 <- 0xbfbe0000
+  stock 4-byte store 0x87fef3c <- 0x47868c6
+  stock 4-byte store 0x87fef48 <- 0xb
+  stock 4-byte store 0x87fef2c <- 0x0
+  ours  2-byte store 0x87feef8 <- 0x7ea
+  ours  4-byte store 0x87fef34 <- 0xbfbe0000
+  ours  4-byte store 0x87fef3c <- 0x47868c5
+  ours  4-byte store 0x87fef48 <- 0xb
+  ours  4-byte store 0x87fef2c <- 0x0
+console: identical, 62 bytes
+
+# IP22 5.3 Rev E, iris indigo2_ip22: stock-a against stock-b
+requests: identical, 49871; 0 reads returned a different value (diagnostic)
+ram stores: identical, 187175 records (205975 stock and 205975 ours stores before the ram lines)
+console: identical, 62 bytes
+nvram.bin: differs only in masked bytes [0]
+nveeprom.bin: identical
+raw traces
+identical
+
+# Package b: the same stock-a against hyb2-a (47 functions rebuilt)
+requests: identical, 27404; 0 reads returned a different value (diagnostic)
+ram stores: identical, 7472 records (26467 stock and 26479 ours stores before the ram lines)
+console: identical, 62 bytes
+nvram.bin: differs only in masked bytes [0]
+nveeprom.bin: identical
+
+# stock-a against hyb2-b
+requests: identical, 27404; 0 reads returned a different value (diagnostic)
+ram stores: identical, 7472 records (26467 stock and 26479 ours stores before the ram lines)
+console: identical, 62 bytes
+
+# hyb2-a against hyb2-b, raw trace bytes
+identical
+
+# stock-a against the negative test: fn_04798 sets Config's low bits to 1 instead of 3
+requests: first divergence at request 439
+    cp0 mtc0 12 0 0x30410801
+    io w 4 - 0x1fbd9870 0x13
+    io w 4 - 0x1fbd9878 0x3f
+    cp0 mfc0 16 0 0xc08482
+  stock cp0 mtc0 16 0 0xc08483   (pc 0xffffffffbfc047ac, record 34145)
+  ours  cp0 mtc0 16 0 0xc08481   (pc 0xffffffffbfc047ac, record 34145)
+ram stores: first divergence at record 2259 (7472 stock, 7472 ours)
+  stock 4-byte store 0x87c7af8 <- 0x7f
+  stock 4-byte store 0x8747500 <- 0x7f
+
+# Package c: the same stock-a against hyb3-a (68 functions rebuilt: package c's 21 added)
+requests: identical, 27404; 0 reads returned a different value (diagnostic)
+ram stores: identical, 7472 records (26467 stock and 26479 ours stores before the ram lines)
+console: identical, 62 bytes
+nvram.bin: differs only in masked bytes [0]
+nveeprom.bin: identical
+
+# hyb3-a against hyb3-b, raw trace bytes
+identical
+
+# stock-a against the negative test: the NVRAM checksum (fn_11050) loop stops one word early
+requests: first divergence at request 22301
+    io r 4 - 0x1fbe04ec
+    io r 4 - 0x1fbe04f0
+    io r 4 - 0x1fbe04f4
+    io r 4 - 0x1fbe04f8
+  stock io r 4 - 0x1fbe04fc   (pc 0xffffffffbfc11070, record 56222)
+  ours  io r 4 - 0x1fbd9858   (pc 0xffffffffbfc0afec, record 56228)
+ram stores: first divergence at record 2341 (7472 stock, 12138 ours)
+
+# stock-a against the negative test: fn_041d4 sets bit 11 instead of bit 10 of the memory controller word
+requests: first divergence at request 24147
+    io r 4 - 0x1fa00004
+    io r 1 - 0x1fbd98bb
+    io w 1 - 0x1fbd98bf 0xb8
+    io r 4 - 0x1fa00004
+  stock io w 4 - 0x1fa00004 0x3d402412   (pc 0xffffffffbfc04214, record 61711)
+  ours  io w 4 - 0x1fa00004 0x3d402812   (pc 0xffffffffbfc04214, record 61710)
+ram stores: identical, 7472 records (26467 stock and 26479 ours stores before the ram lines)
+
+# Package d: the same stock-a against hyb4-a (91 functions rebuilt: package d's 23 added)
+requests: identical, 27404; 0 reads returned a different value (diagnostic)
+ram stores: identical, 7472 records (26467 stock and 26479 ours stores before the ram lines)
+console: identical, 62 bytes
+nvram.bin: differs only in masked bytes [0]
+nveeprom.bin: identical
+
+# hyb4-a against hyb4-b, raw trace bytes
+identical
+
+# stock-a against the negative test: fn_0adf4's `mode & 3` mask is 1 instead of 3
+requests: first divergence at request 24086
+    io r 1 - 0x1fc7ef55
+    io r 1 - 0x1fc7ef54
+    io r 1 - 0x1fc4b1d0
+    io r 4 - 0x1fbd9858
+  stock io r 1 - 0x1fc4c641   (pc 0xffffffffbfc0ae44, record 61527)
+  ours  io r 1 - 0x1fc4c63d   (pc 0xffffffffbfc0ae44, record 61526)
+ram stores: first divergence at record 3568 (7472 stock, 7473 ours)
+  stock 4-byte store 0x87fef88 <- 0x2
+  stock 4-byte store 0x8740da8 <- 0x7
+  stock 4-byte store 0x87fef7c <- 0xa8740da8
+  stock 4-byte store 0x87fef80 <- 0xbfbd9870
+  stock 4-byte store 0x87fef84 <- 0xbfc04884
+  ours  4-byte store 0x87fef88 <- 0x2
+
+# stock-a against the negative test: fn_03de0's first walking one is 0x04000000 instead of 0x08000000
+requests: first divergence at request 73
+    io w 1 - 0x1fbd9833 0xea
+    io r 4 - 0x1fa00004
+    io w 4 - 0x1fa00004 0x3d402004
+    io r 4 - 0x1fa000d4
+  stock io w 4 - 0x1fa000d4 0x8000000   (pc 0xffffffffbfc03e0c, record 114)
+  ours  io w 4 - 0x1fa000d4 0x4000000   (pc 0xffffffffbfc03e0c, record 114)
+ram stores: identical, 7472 records (26467 stock and 26479 ours stores before the ram lines)
+console: identical, 62 bytes
+
+# Package e: the same stock-a against hyb5-a (107 functions rebuilt: package e's 16 added)
+requests: identical, 27404; 0 reads returned a different value (diagnostic)
+ram stores: identical, 7472 records (26467 stock and 26479 ours stores before the ram lines)
+console: identical, 62 bytes
+nvram.bin: differs only in masked bytes [0]
+nveeprom.bin: identical
+
+# hyb5-a against hyb5-b, raw trace bytes
+identical
+
+# stock-a against the negative test: fn_00a3c writes 0x8258844 instead of 0x8248844 to 0x1fbdc200 (one lui immediate)
+requests: first divergence at request 35
+    io w 4 - 0x1fbdd000 0x48a45
+    io w 4 - 0x1fbdd100 0x88e47
+    io w 4 - 0x1fbdd200 0x11289
+    io w 4 - 0x1fbdd300 0xc4a25
+  stock io w 4 - 0x1fbdc200 0x8248844   (pc 0xffffffffbfc00b38, record 44)
+  ours  io w 4 - 0x1fbdc200 0x8258844   (pc 0xffffffffbfc00b38, record 44)
+ram stores: identical, 7472 records (26467 stock and 26479 ours stores before the ram lines)
+console: identical, 62 bytes
+
+# stock-a against the negative test: fn_040b0 returns 2 instead of 1 when there are no devices
+requests: first divergence at request 24496
+    io r 4 - 0x1fc77b14
+    io r 4 - 0x1fc556d0
+    io r 4 - 0x1fbd9858
+    io r 4 - 0x1fc77b18
+  stock io r 4 - 0x1fc6dc40   (pc 0xffffffffbfc04934, record 63589)
+  ours  io r 4 - 0x1fbd8020   (pc 0xffffffffbfc030f4, record 63594)
+ram stores: first divergence at record 4405 (7472 stock, 7489 ours)
+console: identical, 62 bytes
+
+# Made on iris det/prom-trace d72c461e1 (build --features ci_clock, interpreter), which has the same trace as d8231dfc0: the stock capture is byte for byte the one d8231dfc0 gave (8c9a0dff...).
+# stock-a against stock-b (re-captured, IP24 5.3 Rev B10, no divergence list)
+requests: identical, 27404; 0 reads returned a different value (diagnostic)
+ram stores: identical, 7479 records (26474 stock and 26474 ours stores before the ram lines)
+console: identical, 62 bytes
+nvram.bin: differs only in masked bytes [0]
+nveeprom.bin: identical
+
+# Package f: the same stock-a against hyb6-a (118 functions rebuilt: package f's 11 added)
+requests: identical, 27404; 0 reads returned a different value (diagnostic)
+ram stores: identical, 7472 records (26467 stock and 26479 ours stores before the ram lines)
+console: identical, 62 bytes
+nvram.bin: differs only in masked bytes [0]
+nveeprom.bin: identical
+
+# stock-a against hyb6-b
+requests: identical, 27404; 0 reads returned a different value (diagnostic)
+ram stores: identical, 7472 records (26467 stock and 26479 ours stores before the ram lines)
+console: identical, 62 bytes
+
+# hyb6-a against hyb6-b, raw trace bytes
+identical
+
+# stock-a against the negative test: fn_039e0 writes 0xc1 instead of 0xc0 as its second byte
+requests: first divergence at request 51
+    io r 4 - 0x1fbd9858
+    io w 4 - 0x1fbd9878 0x30
+    io w 4 - 0x1fbd9850 0xf3
+    io w 1 - 0x1fbd9833 0x9
+  stock io w 1 - 0x1fbd9833 0xc0   (pc 0xffffffffbfc03a18, record 72)
+  ours  io w 1 - 0x1fbd9833 0xc1   (pc 0xffffffffbfc03a18, record 72)
+ram stores: identical, 7472 records (26467 stock and 26479 ours stores before the ram lines)
+console: identical, 62 bytes
+
+# stock-a against the negative test: fn_03eb0 writes 0xa6 instead of 0xa5 to 0xbfbc0007
+requests: first divergence at request 262
+    io r 4 - 0x1fb94000
+    io w 1 - 0x1fbc0003 0x17
+    io r 1 - 0x1fbc0007
+    io w 1 - 0x1fbc0003 0x2
+  stock io w 1 - 0x1fbc0007 0xa5   (pc 0xffffffffbfc03efc, record 308)
+  ours  io w 1 - 0x1fbc0007 0xa6   (pc 0xffffffffbfc03efc, record 308)
+ram stores: identical, 7472 records (26467 stock and 26479 ours stores before the ram lines)
+console: identical, 62 bytes
+
+# stock-a against the negative test: fn_0eac0 ors 0x188 instead of 0x180 into the address it copies the fourth vector stub from
+requests: identical, 27404; 0 reads returned a different value (diagnostic)
+ram stores: first divergence at record 3631 (7472 stock, 7456 ours)
+  stock 4-byte store 0x8741368 <- 0x0
+  stock 4-byte store 0x874136c <- 0x3c1aa874
+  stock 4-byte store 0x8741400 <- 0x3c1aa874
+  stock 4-byte store 0x8741404 <- 0x275a1328
+  stock 4-byte store 0x8741408 <- 0xaf410000
+  ours  4-byte store 0x8741368 <- 0x0
+  ours  4-byte store 0x874136c <- 0x3c1aa874
+  ours  4-byte store 0x8741400 <- 0xaf410000
+  ours  4-byte store 0x8741404 <- 0x3c1a8000
+  ours  4-byte store 0x8741408 <- 0x275a1014
+console: identical, 62 bytes
+
+# stock-a re-captured for hybrid 7 on iris det/prom-trace d72c461e1 (trace sha256 8c9a0dff..., 129,993 records, the committed capture's)
+# stock-a against hyb7-a (128 functions rebuilt)
+requests: identical, 27404; 0 reads returned a different value (diagnostic)
+ram stores: identical, 7472 records (26467 stock and 26479 ours stores before the ram lines)
+console: identical, 62 bytes
+nvram.bin: differs only in masked bytes [0]
+nveeprom.bin: identical
+
+# stock-a against hyb7-b
+requests: identical, 27404; 0 reads returned a different value (diagnostic)
+ram stores: identical, 7472 records (26467 stock and 26479 ours stores before the ram lines)
+console: identical, 62 bytes
+
+# hyb7-a against hyb7-b, raw trace bytes
+identical
+
+# stock-a against the negative test: fn_01ff4 stores 0x14 instead of 0x13 in the strap word it writes to 0xbfbd9870
+requests: first divergence at request 436
+    io r 4 - 0x1fbd9858
+    io w 1 - 0x1fbd988f 0x2
+    cp0 mfc0 12 0 0x30410000
+    cp0 mtc0 12 0 0x30410801
+  stock io w 4 - 0x1fbd9870 0x13   (pc 0xffffffffbfc020d4, record 34140)
+  ours  io w 4 - 0x1fbd9870 0x14   (pc 0xffffffffbfc020d4, record 34140)
+ram stores: first divergence at record 2246 (7472 stock, 7472 ours)
+  stock 1-byte store 0x87416f8 <- 0x79
+  stock 1-byte store 0x87416f9 <- 0x0
+  stock 4-byte store 0x8740da8 <- 0x13
+  stock 4-byte store 0x8740dac <- 0x3f
+  stock 4-byte store 0x87fefc4 <- 0xbfc020fc
+  ours  1-byte store 0x87416f8 <- 0x79
+  ours  1-byte store 0x87416f9 <- 0x0
+  ours  4-byte store 0x8740da8 <- 0x14
+  ours  4-byte store 0x8740dac <- 0x3f
+  ours  4-byte store 0x87fefc4 <- 0xbfc020fc
+console: identical, 62 bytes
+
+# stock-a against the negative test: fn_311e0 shifts left by 6 instead of 5 when it builds the memory controller word
+requests: first divergence at request 23548
+    cp0 mfc0 15 0 0x450
+    cp0 mfc0 15 0 0x450
+    io r 4 - 0x1fc7c268
+    io r 4 - 0x1fc7c23c
+  stock io w 4 - 0x1fa00044 0x1211   (pc 0xffffffffbfc313f4, record 60043)
+  ours  io w 4 - 0x1fa00044 0x2491   (pc 0xffffffffbfc313f4, record 60042)
+ram stores: identical, 7472 records (26467 stock and 26479 ours stores before the ram lines)
+console: identical, 62 bytes
+
+# stock-a against the negative test: fn_0d360 adds 1941 instead of 1940 to the clock year
+requests: identical, 27404; 0 reads returned a different value (diagnostic)
+ram stores: first divergence at record 3197 (7472 stock, 7472 ours)
+  stock 4 x 2-byte stores from 0x87feefe stride 2, value 0x0 step 0
+  stock 2-byte store 0x87feefa <- 0x1
+  stock 2-byte store 0x87feef8 <- 0x7ea
+  stock 4-byte store 0x87fef34 <- 0xbfbe0000
+  stock 4-byte store 0x87fef48 <- 0xb
+  ours  4 x 2-byte stores from 0x87feefe stride 2, value 0x0 step 0
+  ours  2-byte store 0x87feefa <- 0x1
+  ours  2-byte store 0x87feef8 <- 0x7eb
+  ours  4-byte store 0x87fef34 <- 0xbfbe0000
+  ours  4-byte store 0x87fef48 <- 0xb
+console: identical, 62 bytes
+
+# Hybrid 8 (137 functions rebuilt: every function slice 1 runs), made on iris det/prom-trace d72c461e1 (--features ci_clock, interpreter)
+# stock-a against hyb8-a (137 functions rebuilt)
+requests: identical, 27404; 0 reads returned a different value (diagnostic)
+ram stores: identical, 7472 records (26467 stock and 26479 ours stores before the ram lines)
+console: identical, 62 bytes
+nvram.bin: differs only in masked bytes [0]
+nveeprom.bin: identical
+
+# stock-a against hyb8-b
+requests: identical, 27404; 0 reads returned a different value (diagnostic)
+ram stores: identical, 7472 records (26467 stock and 26479 ours stores before the ram lines)
+console: identical, 62 bytes
+
+# hyb8-a against hyb8-b, raw trace bytes
+identical
+
+# stock-a against the negative test: fn_00000: the first slot jumps to 0xbfc003c4 (past the first instruction of the reset routine)
+requests: first divergence at request 1
+  stock cp0 mtc0 12 0 0x30410000   (pc 0xffffffffbfc003c4, record 3)
+  ours  cp0 mtc0 12 0 0x0   (pc 0xffffffffbfc003c4, record 3)
+ram stores: identical, 7472 records (26467 stock and 26479 ours stores before the ram lines)
+console: identical, 62 bytes
+
+# stock-a against the negative test: fn_003c0 writes 23 instead of 22 to the controller word at 0x1fa0000c
+requests: first divergence at request 15
+    io r 4 - 0x1fa00004
+    cp0 mfc0 16 0 0xc08482
+    io w 4 - 0x1fa00004 0x3d402014
+    io r 4 - 0x1fa00004
+  stock io w 4 - 0x1fa0000c 0x16   (pc 0xffffffffbfc00498, record 19)
+  ours  io w 4 - 0x1fa0000c 0x17   (pc 0xffffffffbfc00498, record 19)
+ram stores: identical, 7472 records (26467 stock and 26479 ours stores before the ram lines)
+console: identical, 62 bytes
+
+# stock-a against the negative test: fn_01070 writes 91 instead of 90 to the controller word at 0x1fa02034
+requests: first divergence at request 395
+    io r 4 - 0x1fa000cc
+    io w 4 - 0x1fa0016c 0x0
+    io w 4 - 0x1fa00164 0x0
+    io w 4 - 0x1fa02004 0x8000000
+  stock io w 4 - 0x1fa02034 0x5a   (pc 0xffffffffbfc01278, record 34050)
+  ours  io w 4 - 0x1fa02034 0x5b   (pc 0xffffffffbfc01278, record 34050)
+ram stores: identical, 7472 records (26467 stock and 26479 ours stores before the ram lines)
+console: identical, 62 bytes
+
+# stock-a against the negative test: fn_04350 writes -2 instead of -1 as its second pattern
+requests: identical, 27404; 0 reads returned a different value (diagnostic)
+ram stores: first divergence at record 286 (7472 stock, 7472 ours)
+  stock 4-byte store 0x20000000 <- 0x80000000
+  stock 4-byte store 0x20000000 <- 0x0
+  stock 4 x 4-byte stores from 0x20000000 stride 4, value 0xffffffff step 0
+  stock 4 x 4-byte stores from 0x24000000 stride 4, value 0xffffffff step 0
+  stock 4-byte store 0x2400000c <- 0xfffffffe
+  ours  4-byte store 0x20000000 <- 0x80000000
+  ours  4-byte store 0x20000000 <- 0x0
+
+# stock-a against the negative test: fn_04830 calls 0x0adf4 with 3 instead of 2
+requests: first divergence at request 24086
+    io r 1 - 0x1fc7ef55
+    io r 1 - 0x1fc7ef54
+    io r 1 - 0x1fc4b1d0
+    io r 4 - 0x1fbd9858
+  stock io r 1 - 0x1fc4c641   (pc 0xffffffffbfc0ae44, record 61527)
+  ours  io r 1 - 0x1fc4c643   (pc 0xffffffffbfc0ae44, record 61526)
+ram stores: first divergence at record 3566 (7472 stock, 7473 ours)
+  stock 4-byte store 0x87fefbc <- 0x0
+
+# stock-a against the negative test: fn_20440 writes 0xe3 instead of 0xe2 to the serial channel
+requests: first divergence at request 24732
+    io w 1 - 0x1fbd9833 0x40
+    io w 1 - 0x1fbd9833 0x3
+    io w 1 - 0x1fbd9833 0xc0
+    io w 1 - 0x1fbd9833 0x5
+  stock io w 1 - 0x1fbd9833 0xe2   (pc 0xffffffff9fc205d0, record 65105)
+  ours  io w 1 - 0x1fbd9833 0xe3   (pc 0xffffffff9fc205d0, record 65104)
+ram stores: identical, 7472 records (26467 stock and 26479 ours stores before the ram lines)
+console: identical, 62 bytes
+
+# stock-a against the negative test: fn_30590 reads the controller word at 0x1fa000e4 instead of 0x1fa000ec
+requests: first divergence at request 24220
+    cp0 mfc0 8 0 0xffffffffbf06a07c
+    cp0 mfc0 13 0 0x1c
+    cp0 mfc0 27 0 0x0
+    cp0 mfc0 30 0 0x0
+  stock io r 4 - 0x1fa000ec   (pc 0xffffffff9fc307a4, record 62052)
+  ours  io r 4 - 0x1fa000e4   (pc 0xffffffff9fc307a4, record 62051)
+ram stores: identical, 7472 records (26467 stock and 26479 ours stores before the ram lines)
+console: identical, 62 bytes
+
+# stock-a against the negative test: fn_3c620 reads the flash word at 0x1fc556d4 instead of 0x1fc556d0
+requests: first divergence at request 24587
+    io r 4 - 0x1fc7eee0
+    io r 4 - 0x1fc7ec54
+    io r 1 - 0x1fc50d2c
+    io r 4 - 0x1fc7eee0
+  stock io r 4 - 0x1fc556d0   (pc 0xffffffff9fc3c66c, record 63968)
+  ours  io r 4 - 0x1fc556d4   (pc 0xffffffff9fc3c66c, record 63967)
+ram stores: identical, 7472 records (26467 stock and 26479 ours stores before the ram lines)
+console: identical, 62 bytes
+
+# stock-a against the negative test: fn_3d044 advances its argument pointer by 8 instead of 4 after a word argument
+requests: first divergence at request 25039
+    io r 1 - 0x1fc7ef26
+    io r 1 - 0x1fc50d32
+    io r 1 - 0x1fc7ef64
+    io r 4 - 0x1fc541b0
+  stock io r 1 - 0x1fc50d38   (pc 0xffffffff9fc441d0, record 67383)
+  ours  io r 1 - 0x1fc4b120   (pc 0xffffffff9fc441d8, record 67394)
+ram stores: first divergence at record 5055 (7472 stock, 6387 ours)
+  stock 4-byte store 0x87fedd8 <- 0x0
+
+# stock-a against hyb8-a (137 functions rebuilt) with the comparer that folds the console wait into passes (tools/compare/SPEC.md): the same two traces as above, 27,404 requests counted as 24,953
+requests: identical, 24953; 0 reads returned a different value (diagnostic)
+ram stores: identical, 7472 records (26467 stock and 26479 ours stores before the ram lines)
+console: identical, 62 bytes
+nvram.bin: differs only in masked bytes [0]
+nveeprom.bin: identical

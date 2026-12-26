@@ -1,0 +1,46 @@
+# Slice 3 (reset to the first graphical screen), IP30 PROM 4.17 on QEMU's octane, every trace read with --stop-block 0x1fc420c4 (before the first run of the block at flash offset 0x420c4).
+# stock-a and stock-b: byte for byte identical (cmp), trace sha256 2b7b1862... (22,985,230 lines, cut by --stop-ic at 303,000,000 instructions; the stop block's first run is at instruction 302,541,482, record 22,984,756).
+# hyb-a and hyb-b (40 more functions rebuilt, 265 in all; hybrid sha256 e869417d...): byte for byte identical (cmp), trace sha256 abf6bb2b... (22,988,258 lines, cut at 308,000,000; the stop block's first run is at instruction 304,291,791, record 22,984,775).
+
+# stock-a against hyb-a, --functions functions.txt --allow divergences.d/s3.txt
+requests: identical, 4231190; 14 reads returned a different value (diagnostic)
+ram stores: identical, 313281 records (18155583 stock and 18155583 ours stores before the ram lines)
+console: identical, 146 bytes
+
+# The same without --ram and with --resync: every request window
+requests: 4231190 stock, 4231190 ours, 0 divergence windows (0 stock and 0 ours requests inside them)
+
+# stock-a against hyb-a with slice 2's list alone (no pollgroup line): the graphics board's polls run more passes in stock
+requests: first divergence at request 3266938
+  stock io r 2 0x900000001b072190 0x1001b072190   (pc 0xffffffff9fc4070c, record 20937291)
+  ours  io w 4 0x900000001b072038 0x1001b072038 0x1040000   (pc 0xffffffff9fc40f50, record 20937284)
+
+# stock-a against hyb-a with that list plus the pollgroup line, no ramabs and no ramfn for fn_379e4: the first two stores that follow the instruction count
+ram stores: first divergence at record 32709: the flash code's deadline (stock 0x411590, ours 0x410faf)
+ram stores: first divergence at record 230311: fn_379e4's spill of a4 and a5 (stock 0xffffffff9fcd5a38 and 0x5a38, ours 3 and 1)
+
+# A positional scan of every RAM store (18,155,656 of each trace) before the last two lines were added found 45 value differences in 11 stores' pcs, and no others: the saved Count (4) and Random (3), fn_8be88's spills (19: 1, 6 and 6 at 0x8be98 to 0x8bea0, 6 at 0x8bed0), the flash code's deadline (12), fn_379e4's spills (7).
+
+# stock-a against the negative test: the Rust fn_3544c's constant 0x40000001 changed to 0x40000002 (hybrid with that one word changed, the `ori` at 0x35450; 308,000,000-instruction capture)
+requests: first divergence at request 273796
+  stock io w 4 0x900000001f700058 0x1001f700058 0x40000001   (pc 0xffffffff9fc35474, record 17093444)
+  ours  io w 4 0x900000001f700058 0x1001f700058 0x40000002   (pc 0xffffffff9fc35470, record 17093440)
+ram stores: identical, 313281 records (18155583 stock and 18155583 ours stores before the ram lines)
+console: identical, 146 bytes
+
+# State files are not compared: the machine runs on past the stop for as long as the host takes to end the run, and the two stock captures differ afterwards (flash bytes from 0xf0018 and one NVRAM byte).
+# The first hybrid capture was cut at 303,000,000 instructions, before the stop block had run in ours: its requests were identical to the end and ours ended 5,243 short (4,225,947 against 4,231,190), so the hybrid captures were repeated at 308,000,000.
+
+# Second chunk (the next 40 functions, 305 rebuilt in all; hybrid sha256 b586a0a5...), every trace read with --stop-block 0x1fc420c4; metadata in meta-chunk2-*.json.
+# stock: one capture (a third), trace sha256 2b7b1862..., 22,985,230 lines: byte for byte the earlier two's hash. hyb-a and hyb-b: cmp-identical, trace sha256 7008b0ae... (22,988,248 lines, cut at 308,000,000).
+
+# stock against hyb-a, --functions functions.txt --allow divergences.d/s3.txt (unchanged), 31 minutes
+requests: identical, 4231190; 14 reads returned a different value (diagnostic)
+ram stores: identical, 313281 records (18155583 stock and 18155583 ours stores before the ram lines)
+console: identical, 146 bytes
+
+# stock against the negative test: the Rust fn_3b0d8's `li a2,72` (0x24060048 at flash 0x3b114) changed to 73 (hybrid e0834855..., trace d374d3af...), requests only
+requests: first divergence at request 273924
+  stock io w 1 0x900000001b071d08 0x1001b071d08 0x48   (pc 0xffffffff9fc3b12c, record 17096541)
+  ours  io w 1 0x900000001b071d08 0x1001b071d08 0x49   (pc 0xffffffff9fc3b118, record 17096535)
+console: identical, 146 bytes

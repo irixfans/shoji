@@ -1,0 +1,37 @@
+# QEMU sgi-origami fcb8415d77e, origin2000 two nodes, -smp 2, NTKRNLMP, HAL with the phase-1 change and the s8 shim for KeIpiInterrupt only (the driver interrupt dispatch not yet through the shim); the one failure in 64 boots. Same stop as origin2000-two-node-intermittent-stop-a.boot.txt:
+# EIP 0x801096CC is the delay slot of a branch in KeWaitForSingleObject (a0 = Object, kept in s2 = 0), so the 0 is a NULL Object.
+ioc3kbd: ready
+......
+*** STOP: 0x0000000A (0x00000000,0x00000002,0x00000000,0x801096CC)
+IRQL_NOT_LESS_OR_EQUAL*** 801096CC has base at 80060000 - ntoskrnl.exe
+
+Machine State at Call to Bug Check PC : 80138460 PSR : 2000FC01
+
+AT :C0000000  V0 :D0000006  V1 :       0  A0 :       A
+A1 :       0  A2 :       2  A3 :       0  T0 :       0
+T1 :801096CC  T2 :       0  T3 :80000000  T4 :       1
+T5 :       0  T6 :       1  T7 :80A0A020  T8 :       0
+T9 :       0  S0 :FFFFF000  S1 :80A0AA60  S2 :       0
+S3 :80156D40  S4 :       0  S5 :       0  S6 :       0
+S7 :       0  S8 :F5BDA7B8  GP :80157A98  SP :F5BDA7B8
+RA :80138460  LO :       C  HI :       0  FSR:       0
+F0 :       0  F1 :       0  F2 :       0  F3 :       0
+F4 :       0  F5 :       0  F6 :       0  F7 :       0
+F8 :       0  F9 :       0  F10:       0  F11:       0
+F12:       0  F13:       0  F14:       0  F15:       0
+F16:       0  F17:       0  F18:       0  F19:       0
+F20:       0  F21:       0  F22:       0  F23:       0
+F24:       0  F25:       0  F26:       0  F27:       0
+F28:       0  F29:       0  F30:       0  F31:       0
+
+Callee-Sp Return-Ra  Dll Base - Name
+ F5BDA7B8 80138460 : 80060000 - ntoskrnl.exe
+ F5BDA7B8 80138464 : 80060000 - ntoskrnl.exe
+ F5BDA7B8 80138464 : 80060000 - ntoskrnl.exe
+
+IRQL : 8, DPC Active : FALSE, SYSVER 0xf0000565
+Processor Id 9.38, Icache : 32768, Dcache : 32768
+
+Restart and set the recovery options in the system control panel
+or the /CRASHDEBUG system start option. If this message reappears,
+contact your system administrator or technical support group.

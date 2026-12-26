@@ -1,0 +1,14 @@
+QEMU 738ace99c6e, -trace o2_at29_*, the stage programming its first env sector on a host at load average 230. Virtual time between stores: byte 1 to byte 2 116 us, then 7 to 12 us a byte, then 533 us between byte 128 and 129 (the part ends a load after 150 us).
+
+o2_at29_load offset 0x4000 phase 4 sector 0x4000 loaded 1 attempt 1 virtual_ns 803560260 deadline_ns 803710260 prefixed 0 outcome accepted
+o2_at29_load offset 0x4001 phase 4 sector 0x4000 loaded 2 attempt 2 virtual_ns 803676196 deadline_ns 803826196 prefixed 0 outcome accepted
+o2_at29_load offset 0x4003 phase 4 sector 0x4000 loaded 4 attempt 4 virtual_ns 803687511 deadline_ns 803837511 prefixed 0 outcome accepted
+o2_at29_load offset 0x4007 phase 4 sector 0x4000 loaded 8 attempt 8 virtual_ns 803737656 deadline_ns 803887656 prefixed 0 outcome accepted
+o2_at29_load offset 0x400f phase 4 sector 0x4000 loaded 16 attempt 16 virtual_ns 803791155 deadline_ns 803941155 prefixed 0 outcome accepted
+o2_at29_load offset 0x401f phase 4 sector 0x4000 loaded 32 attempt 32 virtual_ns 803911770 deadline_ns 804061770 prefixed 0 outcome accepted
+o2_at29_load offset 0x403f phase 4 sector 0x4000 loaded 64 attempt 64 virtual_ns 804017719 deadline_ns 804167719 prefixed 0 outcome accepted
+o2_at29_load offset 0x407f phase 4 sector 0x4000 loaded 128 attempt 128 virtual_ns 804137985 deadline_ns 804287985 prefixed 0 outcome accepted
+o2_at29_timeout offset 0x4080 phase 5 sector 0x4000 loaded 129 virtual_ns 804671570 deadline_ns 814184219 timer_callback 0 outcome program-start
+o2_at29_load offset 0x4081 phase 5 sector 0x4000 loaded 129 attempt 0 virtual_ns 804671570 deadline_ns 814184219 prefixed 0 outcome busy-write-refused
+o2_at29_poll offset 0x380 size 4 phase 5 sector 0x4000 loaded 129 reads 1 virtual_ns 805070431 deadline_ns 814184219 toggle 0 outcome toggle-only
+o2_at29_poll offset 0x384 size 4 phase 5 sector 0x4000 loaded 129 reads 2 virtual_ns 805124837 deadline_ns 814184219 toggle 1 outcome toggle-only

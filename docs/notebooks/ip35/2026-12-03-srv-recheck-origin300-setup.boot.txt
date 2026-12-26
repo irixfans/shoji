@@ -1,0 +1,5 @@
+qemu-system-mips64: warning: nic sgi-ioc3-eth.0 has no peer
+qemu-system-mips64: warning: nic sgi-ioc3-eth.1 has no peer
+run-qemu: the guest restarted; the processors are little-endian again
+run-qemu: the guest restarted; the processors are little-endian again
+bootcheck: origin300-setup: ok

@@ -1,0 +1,171 @@
+diff --git a/drivers/wd33c93/src/lib.rs b/drivers/wd33c93/src/lib.rs
+index 131134df..2add8d30 100644
+--- a/drivers/wd33c93/src/lib.rs
++++ b/drivers/wd33c93/src/lib.rs
+@@ -25,6 +25,27 @@ use nt_bindings::scsiport as sp;
+ 
+ mod abi;
+ 
++// DIAG: breadcrumbs, written uncached so a monitor read of RAM sees them
++#[repr(C, align(16))]
++pub struct Bc(pub [u32; 64]);
++#[no_mangle]
++pub static mut BC: Bc = Bc([0x4357_4244, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
++fn bcp(i: usize) -> *mut u32 {
++    let a = unsafe { (&raw mut BC.0) as usize } + 4 * i;
++    let a = if (0x8000_0000..0xa000_0000).contains(&a) { a + 0x2000_0000 } else { a };
++    a as *mut u32
++}
++static mut BC_LAST: usize = usize::MAX;
++static mut BC_CUR: usize = usize::MAX;
++fn bget(i: usize) -> u32 { unsafe { core::ptr::read_volatile(bcp(i)) } }
++fn usum(pa: u32) -> u32 {
++    let mut t = 0u32;
++    for i in 0..128 { t = t.wrapping_add(unsafe { ((0xa000_0000 | pa) as *const u32).add(i).read_volatile() }); }
++    t
++}
++fn bset(i: usize, v: u32) { unsafe { core::ptr::write_volatile(bcp(i), v) } }
++fn binc(i: usize) { unsafe { let p = bcp(i); core::ptr::write_volatile(p, core::ptr::read_volatile(p).wrapping_add(1)) } }
++
+ /// Physical windows the miniport maps, in access-range order: the WD33C93A
+ /// and the HPC3 SCSI channel. GIO_MISC is the HAL's.
+ const WINDOWS: [(u32, u32); 2] = [(0x1fbc_4000, 0x400), (0x1fb9_0000, 0x2000)];
+@@ -105,7 +126,10 @@ pub unsafe extern "C" fn DriverEntry(driver: *mut c_void, registry: *mut c_void)
+     hw.MapBuffers = 1;
+     hw.NeedPhysicalAddresses = 1;
+     let mut ctx = INDY;
+-    sp::ScsiPortInitialize(driver, registry, &mut hw, (&mut ctx as *mut HalContext).cast()) as i32
++    binc(1);
++    let r = sp::ScsiPortInitialize(driver, registry, &mut hw, (&mut ctx as *mut HalContext).cast()) as i32;
++    bset(2, r as u32);
++    r
+ }
+ 
+ unsafe extern "C" fn hw_find_adapter(
+@@ -117,6 +141,7 @@ unsafe extern "C" fn hw_find_adapter(
+     again: sp::PBOOLEAN,
+ ) -> u32 {
+     *again = 0;
++    binc(3);
+     let ctx = *(context as *const HalContext);
+     let c = &mut *cfg;
+     let ranges = (*c.AccessRanges).as_mut_ptr();
+@@ -124,12 +149,16 @@ unsafe extern "C" fn hw_find_adapter(
+     for (i, &(start, len)) in WINDOWS.iter().enumerate() {
+         // the configuration tree's range wins; the Indy's fills a missing one
+         let ar = &mut *ranges.add(i);
++        bset(8 + 3 * i, abi::low(ar.RangeStart));
++        bset(9 + 3 * i, ar.RangeLength);
+         if ar.RangeLength == 0 {
+             ar.RangeStart = abi::phys(start);
+             ar.RangeLength = len;
+         }
+         let b = sp::ScsiPortGetDeviceBase(ext, c.AdapterInterfaceType, c.SystemIoBusNumber, ar.RangeStart, ar.RangeLength, 0);
++        bset(10 + 3 * i, b as u32);
+         if b.is_null() {
++            bset(4, 0xe1);
+             return sp::SP_RETURN_ERROR;
+         }
+         bases[i] = b.cast();
+@@ -139,7 +168,7 @@ unsafe extern "C" fn hw_find_adapter(
+     c.InterruptMode = sp::_KINTERRUPT_MODE_LevelSensitive;
+     c.MaximumTransferLength = MAX_TRANSFER;
+     c.NumberOfPhysicalBreaks = MAX_BREAKS;
+-    c.AlignmentMask = 0;
++    c.AlignmentMask = 127;
+     c.NumberOfBuses = 1;
+     c.InitiatorBusId[0] = Config::INDY.host_id as i8;
+     c.MaximumNumberOfTargets = 8;
+@@ -151,14 +180,20 @@ unsafe extern "C" fn hw_find_adapter(
+ 
+     // the port sizes the adapter's common buffer from the fields above
+     let chain = sp::ScsiPortGetUncachedExtension(ext, cfg, (CHAIN_DESCS * size_of::<Desc>()) as u32);
++    bset(14, chain as u32);
+     if chain.is_null() {
++        bset(4, 0xe2);
+         return sp::SP_RETURN_ERROR;
+     }
+     let mut len = 0u32;
+     let pa = sp::ScsiPortGetPhysicalAddress(ext, ptr::null_mut(), chain, &mut len);
++    bset(15, abi::low(pa));
++    bset(16, abi::high(pa));
+     if abi::high(pa) != 0 {
++        bset(4, 0xe3);
+         return sp::SP_RETURN_ERROR;
+     }
++    bset(4, 1);
+ 
+     let regs = Regs::new(NtBackend { chip: bases[0], chan: bases[1] }, Layout::SCSI0);
+     let d = &mut *(ext as *mut DevExt);
+@@ -174,11 +209,15 @@ unsafe fn ext<'a>(p: sp::PVOID) -> &'a mut DevExt {
+ }
+ 
+ unsafe extern "C" fn hw_initialize(e: sp::PVOID) -> sp::BOOLEAN {
+-    ext(e).ctl.assume_init_mut().init().is_ok() as sp::BOOLEAN
++    binc(5);
++    let r = ext(e).ctl.assume_init_mut().init();
++    bset(6, match r { Ok(()) => 1, Err(wd33c93::controller::InitError::NoInterrupt) => 0xe0, Err(wd33c93::controller::InitError::UnexpectedStatus(s)) => 0xe100 | s as u32 });
++    r.is_ok() as sp::BOOLEAN
+ }
+ 
+ unsafe extern "C" fn hw_reset_bus(e: sp::PVOID, _path: u32) -> sp::BOOLEAN {
+     let d = ext(e);
++    binc(7);
+     let (lost, r) = d.ctl.assume_init_mut().reset();
+     if let Some(c) = lost {
+         complete(e, c);
+@@ -217,6 +256,16 @@ impl Iterator for Runs {
+ 
+ unsafe fn finish(e: sp::PVOID, srb: *mut sp::SCSI_REQUEST_BLOCK, status: u32) {
+     (*srb).SrbStatus = status as u8;
++    binc(20);
++    if BC_CUR != usize::MAX {
++        bset(23 + 5 * BC_CUR + 3, usum(bget(23 + 5 * BC_CUR + 1)));
++        BC_LAST = BC_CUR;
++        BC_CUR = usize::MAX;
++    }
++    if status != sp::SRB_STATUS_SUCCESS {
++        binc(21);
++        bset(22, ((*srb).TargetId as u32) << 16 | ((*srb).Cdb[0] as u32) << 8 | status);
++    }
+     ext(e).cur = ptr::null_mut();
+     sp::ScsiPortNotification(sp::_SCSI_NOTIFICATION_TYPE_RequestComplete, e, srb);
+     sp::ScsiPortNotification(sp::_SCSI_NOTIFICATION_TYPE_NextRequest, e);
+@@ -225,6 +274,26 @@ unsafe fn finish(e: sp::PVOID, srb: *mut sp::SCSI_REQUEST_BLOCK, status: u32) {
+ unsafe extern "C" fn hw_start_io(e: sp::PVOID, srb: sp::PSCSI_REQUEST_BLOCK) -> sp::BOOLEAN {
+     let d = ext(e);
+     let s = &mut *srb;
++    binc(17);
++    // DIAG: track LBA 0 reads of target 2: [23+5k] va, pa, len, sum at completion, sum at next start
++    let lr = BC_LAST;
++    if lr != usize::MAX {
++        bset(23 + 5 * lr + 4, usum(bget(23 + 5 * lr + 1)));
++        BC_LAST = usize::MAX;
++    }
++    let lba0 = s.TargetId == 2 && (s.Cdb[0] == 0x28 || s.Cdb[0] == 0x08) && s.Cdb[2] == 0 && s.Cdb[3] == 0 && s.Cdb[4] == 0 && s.Cdb[5] == 0;
++    if lba0 {
++        let k = bget(1 + 61) as usize;
++        if k < 7 {
++            bset(62, k as u32 + 1);
++            let mut n = 0u32;
++            let pa = abi::low(sp::ScsiPortGetPhysicalAddress(e, srb, s.DataBuffer, &mut n));
++            bset(23 + 5 * k, s.DataBuffer as u32);
++            bset(24 + 5 * k, pa);
++            bset(25 + 5 * k, s.DataTransferLength | n << 16);
++            BC_CUR = k;
++        }
++    }
+     match s.Function as u32 {
+         sp::SRB_FUNCTION_EXECUTE_SCSI => {}
+         sp::SRB_FUNCTION_RESET_BUS => {
+@@ -280,8 +349,9 @@ unsafe extern "C" fn hw_start_io(e: sp::PVOID, srb: sp::PSCSI_REQUEST_BLOCK) ->
+ }
+ 
+ unsafe extern "C" fn hw_interrupt(e: sp::PVOID) -> sp::BOOLEAN {
++    binc(18);
+     match ext(e).ctl.assume_init_mut().interrupt() {
+-        Irq::NotMine => 0,
++        Irq::NotMine => { binc(19); 0 }
+         Irq::Handled(c) => {
+             if let Some(c) = c {
+                 complete(e, c);

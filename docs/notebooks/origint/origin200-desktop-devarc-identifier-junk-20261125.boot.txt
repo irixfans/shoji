@@ -1,0 +1,192 @@
+Origin 200, one processor, RAD4, devarc as the loader (the default stage), HAL origint.dll sha256 5bfcef25a5b8369e... (QEMU qemu sgi-origami-o300-cadduo d4090dc155c, build-fast).
+Command: STAGE=devarc tools/bootcheck/boot origin200-desktop, 2026-11-25, shoji origin/main 66ac7bf plus this change's commits except devarc/src/tree.rs, which was as it was before the identifier-length commit, the Jazz-made NT 4.0 Workstation install (build 1381) on a snapshot disk, host load average 30 to 40.
+Result: bootcheck verify FAILED: screen sysdm crop [312, 392, 150, 15] hash 7a46b9c9..., check file has 03e2a6ad...; screen winmsd-system crop [558, 408, 150, 17] hash b554a740..., check file has fa474194...  (the junk after SGI-IP27 in the screenshot).
+Serial console of the run:
+
+
+devarc: DEVELOPMENT-ONLY ARC loader, not product firmware
+board Origin 200 (IP27), CPU R10000, RAM 128 MiB
+RAM disk at 0x4000000: 28672 KiB
+SPB at 0x1000, vector 35 entries at 0x1800, restart block 0xa0003338
+memory descriptors:
+  type 0 ExceptionBlock       base 0x00000000 size 0x1000 (4 KiB)
+  type 1 SystemParameterBlock base 0x00001000 size 0x1000 (4 KiB)
+  type 6 FirmwarePermanent    base 0x00002000 size 0x2000 (8 KiB)
+  type 5 FirmwareTemporary    base 0x00004000 size 0x5c000 (368 KiB)
+  type 2 FreeMemory           base 0x00060000 size 0x3fa0000 (65152 KiB)
+  type 6 FirmwarePermanent    base 0x04000000 size 0x1c00000 (28672 KiB)
+  type 2 FreeMemory           base 0x05c00000 size 0x2400000 (36864 KiB)
+configuration tree:
+  class 0 type 0 key 0 flags 0x0 cfg 60 id 'SGI-IP27'
+    class 1 type 1 key 0 flags 0x0 cfg 0 id 'MIPS-R10000'
+      class 2 type 3 key 17104899 flags 0x0 cfg 0 id ''
+      class 2 type 4 key 17104899 flags 0x0 cfg 0 id ''
+      class 1 type 2 key 0 flags 0x0 cfg 0 id 'MIPS-R10000FPC'
+    class 3 type 12 key 0 flags 0x0 cfg 0 id 'RAMDISK-BUS'
+      class 4 type 13 key 0 flags 0x60 cfg 0 id 'RAMDISK-CTL'
+        class 5 type 25 key 0 flags 0x60 cfg 0 id 'DEVARC-RAMDISK'
+      class 4 type 17 key 0 flags 0x78 cfg 64 id 'IOC3-UART'
+    class 3 type 12 key 0 flags 0x0 cfg 0 id 'PCI'
+executing multi(0)disk(0)rdisk(0)partition(1)\os\winnt40\osloader.exe
+[arc] Invoke: entry 0x8060091c stack 0x805ffff0
+[arc] Open("multi()video()monitor()console()", mode 1) = 0 id 1
+[arc] Open("multi()key()keyboard()console()", mode 0) = 0 id 0
+OS Loader V4.00
+[arc] GetMemoryDescriptor(0x0) = 0xa000385c
+[arc] GetMemoryDescriptor(0xa000385c) = 0xa0003870
+[arc] GetMemoryDescriptor(0xa0003870) = 0xa0003884
+[arc] GetMemoryDescriptor(0xa0003884) = 0xa0003898
+[arc] GetMemoryDescriptor(0xa0003898) = 0xa00038ac
+[arc] GetMemoryDescriptor(0xa00038ac) = 0xa00038c0
+[arc] GetMemoryDescriptor(0x0) = 0xa000385c
+[arc] GetMemoryDescriptor(0xa000385c) = 0xa0003870
+[arc] GetMemoryDescriptor(0xa0003870) = 0xa0003884
+[arc] GetMemoryDescriptor(0xa0003884) = 0xa0003898
+[arc] GetMemoryDescriptor(0xa0003898) = 0xa00038ac
+[arc] GetMemoryDescriptor(0x0) = 0xa000385c
+[arc] GetMemoryDescriptor(0xa000385c) = 0xa0003870
+[arc] GetMemoryDescriptor(0xa0003870) = 0xa0003884
+[arc] GetMemoryDescriptor(0xa0003884) = 0xa0003898
+[arc] GetMemoryDescriptor(0xa0003898) = 0xa00038ac
+[arc] GetMemoryDescriptor(0xa00038ac) = 0xa00038c0
+[arc] GetMemoryDescriptor(0xa00038c0) = 0xa00038d4
+[arc] GetMemoryDescriptor(0xa00038d4) = 0xa00038e8
+[arc] GetMemoryDescriptor(0xa00038e8) = 0xa00038fc
+[arc] GetMemoryDescriptor(0xa00038fc) = 0x0
+[arc] Open("multi(0)disk(0)rdisk(0)partition(1)", mode 0) = 0 id 2
+[arc] Seek(2, 0, mode 0) = 0
+[arc] Read(2, len 62) = 0
+[arc] Seek(2, 3584, mode 0) = 0
+[arc] Read(2, len 512) = 0
+[arc] Seek(2, 11264, mode 0) = 0
+[arc] Read(2, len 512) = 0
+[arc] Seek(2, 13312, mode 0) = 0
+[arc] Read(2, len 512) = 0
+[arc] Seek(2, 512, mode 0) = 0
+[arc] Read(2, len 1536) = 0
+[arc] Seek(2, 15360, mode 0) = 0
+[arc] Read(2, len 1024) = 0
+[arc] Close(2)
+[arc] GetChild(0x0) = 0xa0002e58
+[arc] GetConfigurationData(0x805e8a4c, 0xa0002e58) = 0
+[arc] GetPeer(0xa0002e58) = 0x0
+[arc] GetChild(0xa0002e58) = 0xa0002e8c
+[arc] GetPeer(0xa0002e8c) = 0xa0002f5c
+[arc] GetChild(0xa0002f5c) = 0xa0002f90
+[arc] GetChild(0xa0002f5c) = 0xa0002f90
+[arc] GetPeer(0xa0002f90) = 0xa0002ff8
+[arc] GetConfigurationData(0x805e8b84, 0xa0002ff8) = 0
+[arc] GetChild(0xa0002ff8) = 0x0
+[arc] GetPeer(0xa0002ff8) = 0x0
+[arc] GetChild(0xa0002f90) = 0xa0002fc4
+[arc] GetPeer(0xa0002fc4) = 0x0
+[arc] GetChild(0xa0002fc4) = 0x0
+[arc] GetPeer(0xa0002f5c) = 0xa000302c
+[arc] GetChild(0xa000302c) = 0x0
+[arc] GetPeer(0xa000302c) = 0x0
+[arc] GetChild(0xa0002e8c) = 0xa0002ec0
+[arc] GetPeer(0xa0002ec0) = 0xa0002ef4
+[arc] GetChild(0xa0002ef4) = 0x0
+[arc] GetPeer(0xa0002ef4) = 0xa0002f28
+[arc] GetChild(0xa0002f28) = 0x0
+[arc] GetPeer(0xa0002f28) = 0x0
+[arc] GetChild(0xa0002ec0) = 0x0
+[arc] Open("multi(0)disk(0)rdisk(0)partition(2)", mode 0) = 0 id 2
+[arc] Open("multi(0)disk(0)rdisk(0)partition(1)", mode 0) = 0 id 3
+
+Press spacebar NOW to invoke Hardware Profile/Last Known Good menu
+[arc] GetRelativeTime() = 0
+.[arc] Seek(2, 0, mode 0) = 0
+[arc] Read(2, len 62) = 0
+[arc] Seek(2, 205312, mode 0) = 0
+[arc] Read(2, len 512) = 0
+[arc] Seek(2, 225792, mode 0) = 0
+[arc] Read(2, len 512) = 0
+[arc] Seek(2, 233984, mode 0) = 0
+[arc] Read(2, len 512) = 0
+[arc] Seek(2, 512, mode 0) = 0
+[arc] Read(2, len 1536) = 0
+[arc] Seek(2, 246272, mode 0) = 0
+[arc] Read(2, len 1024) = 0
+[arc] #16 Seek(2, 312512, mode 0) = 0
+[arc] #16 Read(2, len 32768) = 0
+[arc] #32 Seek(2, 836800, mode 0) = 0
+[arc] #32 Read(2, len 32768) = 0
+.[arc] #64 Seek(3, 443392, mode 0) = 0
+[arc] #64 Read(3, len 1024) = 0
+.[arc] GetEnvironmentVariable("LastKnownGood") = 0xa00027c6
+[arc] GetRelativeTime() = 0
+[arc] GetReadStatus(0) = 3
+[arc] GetRelativeTime() = 0
+[arc] GetReadStatus(0) = 3
+[arc] GetRelativeTime() = 0
+[arc] GetReadStatus(0) = 3
+[arc] GetRelativeTime() = 0
+[arc] GetReadStatus(0) = 3
+[arc] GetRelativeTime() = 0
+[arc] GetReadStatus(0) = 3
+[arc] GetRelativeTime() = 0
+[arc] GetReadStatus(0) = 3
+[arc] GetRelativeTime() = 0
+[arc] GetReadStatus(0) = 3
+[arc] GetRelativeTime() = 0
+[arc] GetReadStatus(0) = 3
+[arc] GetRelativeTime() = 0
+[arc] GetReadStatus(0) = 3
+[arc] GetRelativeTime() = 0
+[arc] GetReadStatus(0) = 3
+[arc] GetRelativeTime() = 0
+[arc] GetReadStatus(0) = 3
+[arc] GetReadStatus(0) = 3
+[arc] #16 GetRelativeTime() = 0
+[arc] #16 GetReadStatus(0) = 3
+[arc] #32 GetRelativeTime() = 0
+[arc] #32 GetReadStatus(0) = 3
+[arc] #64 GetRelativeTime() = 0
+[arc] #64 GetReadStatus(0) = 3
+[arc] #128 GetRelativeTime() = 0
+[arc] #128 GetReadStatus(0) = 3
+[arc] #256 GetRelativeTime() = 0
+[arc] #256 GetReadStatus(0) = 3
+[arc] #512 GetRelativeTime() = 0
+[arc] #512 GetReadStatus(0) = 3
+[arc] #1024 GetRelativeTime() = 0
+[arc] #1024 GetReadStatus(0) = 3
+[arc] #2048 GetRelativeTime() = 0
+[arc] #2048 GetReadStatus(0) = 3
+[arc] #4096 GetRelativeTime() = 0
+[arc] #4096 GetReadStatus(0) = 3
+[arc] #8192 GetRelativeTime() = 0
+[arc] #8192 GetReadStatus(0) = 3
+[arc] #16384 GetRelativeTime() = 0
+[arc] #16384 GetReadStatus(0) = 3
+[arc] #32768 GetRelativeTime() = 0
+[arc] #32768 GetReadStatus(0) = 3
+[arc] #65536 GetRelativeTime() = 0
+[arc] #65536 GetReadStatus(0) = 3
+[arc] #131072 GetRelativeTime() = 0
+[arc] #131072 GetReadStatus(0) = 3
+[arc] #262144 GetRelativeTime() = 0
+[arc] #262144 GetReadStatus(0) = 3
+[arc] #524288 GetRelativeTime() = 0
+[arc] #524288 GetReadStatus(0) = 3
+[arc] #1048576 GetRelativeTime() = 0
+[arc] #1048576 GetReadStatus(0) = 3
+[arc] #2097152 GetRelativeTime() = 1
+[arc] #2097152 GetReadStatus(0) = 3
+...[arc] #128 Seek(2, 233984, mode 0) = 0
+[arc] #128 Read(2, len 512) = 0
+......[arc] Open("multi(0)disk(0)rdisk(0)partition(0)", mode 0) = 0 id 4
+[arc] Close(4)
+[arc] FlushAllCaches()
+[arc] totals: GetPeer=10 GetChild=12 GetConfigurationData=2 GetMemoryDescriptor=21 GetRelativeTime=3659734 Open=6 Close=2 Read=231 GetReadStatus=3659732 Write=18 Seek=231 GetEnvironmentVariable=1 FlushAllCaches=1
+OrigiNT HAL (IP27): Hub 0x1c10106d, Bridge 0x4c00206d at widget 8, nasid 0, cpu A, Count 90004986 Hz
+Microsoft (R) Windows NT (TM) Version 4.0 (Build 1381: Service Pack 1).
+1 System Processor [100 MB Memory] 
+ioc3kbd: IOC3 at bus address 10000000
+ioc3kbd: keyboard reset replies 00aafa02
+ioc3kbd: keyboard enable replies 0000fa01
+ioc3kbd: mouse reset replies 00aafa03
+ioc3kbd: mouse enable replies 0000fa01
+ioc3kbd: ready
+......

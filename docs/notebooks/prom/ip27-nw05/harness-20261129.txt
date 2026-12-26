@@ -1,0 +1,8 @@
+# ip27 package nw05 harness run, 2026-11-29
+Payload: promkit's ip27prom.bin (sha256 c2c69bf3...), 6.156. ELF: ip27/prom/build.sh in the toolchain image.
+Command: tools/ip27prom-diff/run.py PAYLOAD ELF --only nw05
+
+scenarios: 195 pass, 0 diverge.
+per function: fn_13e58 30, fn_14078 30, fn_142c8 40, fn_14a8c 24, fn_14bdc 1, fn_1517c 24, fn_153a0 4, fn_153c4 36, fn_15770 6
+The first run diverged in 0x142c8 (the memory register's address read 0x1a0000 where SGI's is 0x1a00000) and in 0x153c4 (the error code of a failed second-table read); both are fixed.
+Not run: --mutate, the stock capture comparison (no stock run reaches these routines).

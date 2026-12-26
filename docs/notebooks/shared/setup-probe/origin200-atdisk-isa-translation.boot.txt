@@ -1,0 +1,29 @@
+# Origin 200, QEMU sgi-origami fcb8415d77e, ntarc (FEATURES=,trace not used; HAL with feature trace), Setup text mode.
+# HalTranslateBusAddress calls atdisk.sys makes (interface type 1 is ISA, 5 is PCI), and the stops. Excerpts of two runs.
+
+## the HAL refuses the ISA ports: atdisk stores through a NULL base
+HAL: translate if 1 bus 0 addr 0x3e0 space 1 -> None
+HAL: translate if 1 bus 0 addr 0x3e2 space 1 -> None
+HAL: translate if 1 bus 0 addr 0x3e4 space 1 -> None
+HAL: translate if 1 bus 0 addr 0x240 space 1 -> None
+HAL: translate if 1 bus 0 addr 0x250 space 1 -> None
+HAL: translate if 1 bus 0 addr 0x260 space 1 -> None
+HAL: translate if 1 bus 0 addr 0x270 space 1 -> None
+HAL: translate if 1 bus 0 addr 0x280 space 1 -> None
+HAL: translate if 1 bus 0 addr 0x290 space 1 -> None
+HAL: translate if 1 bus 0 addr 0x2a0 space 1 -> None
+HAL: translate if 1 bus 0 addr 0x2b0 space 1 -> None
+HAL: translate if 1 bus 0 addr 0x2c0 space 1 -> None
+HAL: translate if 1 bus 0 addr 0x2d0 space 1 -> None
+HAL: translate if 1 bus 0 addr 0x2e0 space 1 -> None
+HAL: translate if 1 bus 0 addr 0x2f0 space 1 -> None
+HAL: translate if 5 bus 0 addr 0xa000000 space 1 -> Some((f6700000, 1))
+HAL: translate if 5 bus 0 addr 0xa000100 space 1 -> Some((f6700100, 1))
+HAL: translate if 1 bus 0 addr 0x1f0 space 1 -> None
+*** STOP: 0x0000001E (0xC0000005,0x80267ED4,0x00000001,0x00000002)
+KMODE_EXCEPTION_NOT_HANDLED*** 80267ED4 has base at 80263000 - atdisk.sys
+
+## the HAL accepts them as Bridge window addresses: data bus error
+HAL: translate if 1 bus 0 addr 0x3e0 space 1 -> Some((f67003e0, 1))
+*** STOP: 0x0000002E (0x00000000,0x00000000,0x00000000,0x00000000)
+DATA_BUS_ERROR

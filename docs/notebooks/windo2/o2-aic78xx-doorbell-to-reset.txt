@@ -1,0 +1,13 @@
+# run D, 800 s virtual: HwResetBus after each doorbell (SCRATCH41=1) with a DMA fetch in between
+doorbell   52.546s  dma=yes  next HwResetBus   57.547s  delta  5.001s
+doorbell  118.443s  dma=yes  next HwResetBus  123.445s  delta  5.002s
+doorbell  187.393s  dma=yes  next HwResetBus  192.396s  delta  5.002s
+doorbell  241.740s  dma=yes  next HwResetBus  246.742s  delta  5.002s
+doorbell  295.858s  dma=yes  next HwResetBus  300.860s  delta  5.003s
+doorbell  362.184s  dma=yes  next HwResetBus  367.187s  delta  5.003s
+doorbell  419.071s  dma=yes  next HwResetBus  424.073s  delta  5.002s
+doorbell  484.566s  dma=yes  next HwResetBus  489.568s  delta  5.002s
+doorbell  539.274s  dma=yes  next HwResetBus  544.276s  delta  5.002s
+doorbell  609.371s  dma=yes  next HwResetBus  614.373s  delta  5.002s
+doorbell  689.786s  dma=yes  next HwResetBus  694.789s  delta  5.003s
+doorbell  753.712s  dma=yes  next HwResetBus  758.715s  delta  5.003s

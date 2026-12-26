@@ -1,0 +1,3 @@
+check:    BOOT_QEMU_EXTRA="-smp 1" tools/bootslot/bootslot tools/bootcheck/boot origin350-net (same revision and QEMU as the entry beside it)
+result:   no run. QEMU refused to start: "Invalid SMP CPUs 1. The min CPUs supported by machine 'origin350' is 4". The later -smp won over the
+          check's -smp 4, so the option reached QEMU; the Origin 350 machine will not take fewer than four.

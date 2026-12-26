@@ -1,0 +1,11 @@
+Comparing files D:\rx.bin and D:\PAT.BIN
+FC: no differences encountered
+
+ Volume in drive D is NTBOOT
+ Volume Serial Number is 6BF9-60C7
+
+ Directory of d:\
+
+04/11/00  01:11a                 4,096 rx.bin
+               1 File(s)          4,096 bytes
+                             50,778,112 bytes free

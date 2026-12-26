@@ -1,0 +1,187 @@
+== origin200-iso-setup
+bootcheck: origin200-iso-setup: ok
+checkdisplay: kona.sys and kona.dll installed and in use
+checkdisplay: mgras.sys and mgras.dll installed and in use
+checkdisplay: rad4.sys and rad4disp.dll installed and in use
+checkinstall: 26 of 26 assertions hold
+  video: "\\Device\\Video0"="\\REGISTRY\\Machine\\System\\ControlSet001\\Services\\VgaSave\\Device0"
+  system: "Identifier"="SGI-IP27"
+  kernel: "CurrentType"="Uniprocessor Free"
+
+== origin200-mp-iso-setup
+bootcheck: origin200-mp-iso-setup: ok
+checkdisplay: kona.sys and kona.dll installed and in use
+checkdisplay: mgras.sys and mgras.dll installed and in use
+checkdisplay: rad4.sys and rad4disp.dll installed and in use
+checkinstall: 26 of 26 assertions hold
+  video: "\\Device\\Video0"="\\REGISTRY\\Machine\\System\\ControlSet001\\Services\\VgaSave\\Device0"
+  system: "Identifier"="SGI-IP27_mp"
+  kernel: "CurrentType"="Multiprocessor Free"
+
+== rad4-iso-setup
+bootcheck: rad4-iso-setup: ok
+checkdisplay: kona.sys and kona.dll installed and in use
+checkdisplay: mgras.sys and mgras.dll installed and in use
+checkdisplay: rad4.sys and rad4disp.dll installed and in use
+checkinstall: 26 of 26 assertions hold
+  video: "\\Device\\Video0"="\\REGISTRY\\Machine\\System\\ControlSet001\\Services\\rad4\\Device0"
+  system: "Identifier"="SGI-IP27"
+  kernel: "CurrentType"="Uniprocessor Free"
+
+== origin2000-iso-setup
+bootcheck: origin2000-iso-setup: ok
+checkdisplay: kona.sys and kona.dll installed and in use
+checkdisplay: mgras.sys and mgras.dll installed and in use
+checkdisplay: rad4.sys and rad4disp.dll installed and in use
+checkinstall: 26 of 26 assertions hold
+  video: "\\Device\\Video0"="\\REGISTRY\\Machine\\System\\ControlSet001\\Services\\VgaSave\\Device0"
+  system: "Identifier"="SGI-IP27"
+  kernel: "CurrentType"="Uniprocessor Free"
+
+== origin2000-mp2-iso-setup
+bootcheck: origin2000-mp2-iso-setup: ok
+checkdisplay: kona.sys and kona.dll installed and in use
+checkdisplay: mgras.sys and mgras.dll installed and in use
+checkdisplay: rad4.sys and rad4disp.dll installed and in use
+checkinstall: 26 of 26 assertions hold
+  video: "\\Device\\Video0"="\\REGISTRY\\Machine\\System\\ControlSet001\\Services\\VgaSave\\Device0"
+  system: "Identifier"="SGI-IP27_mp"
+  kernel: "CurrentType"="Multiprocessor Free"
+
+== origin2000-impact-iso-setup
+bootcheck: origin2000-impact-iso-setup: ok
+checkdisplay: kona.sys and kona.dll installed and in use
+checkdisplay: mgras.sys and mgras.dll installed and in use
+checkdisplay: rad4.sys and rad4disp.dll installed and in use
+checkinstall: 26 of 26 assertions hold
+  video: "\\Device\\Video0"="\\REGISTRY\\Machine\\System\\ControlSet001\\Services\\mgras\\Device0"
+  system: "Identifier"="SGI-IP27"
+  kernel: "CurrentType"="Uniprocessor Free"
+
+== onyx2-iso-setup
+bootcheck: onyx2-iso-setup: ok
+checkdisplay: kona.sys and kona.dll installed and in use
+checkdisplay: mgras.sys and mgras.dll installed and in use
+checkdisplay: rad4.sys and rad4disp.dll installed and in use
+checkinstall: 26 of 26 assertions hold
+  video: "\\Device\\Video0"="\\REGISTRY\\Machine\\System\\ControlSet001\\Services\\kona\\Device0"
+  system: "Identifier"="SGI-IP27"
+  kernel: "CurrentType"="Uniprocessor Free"
+
+== fuel-iso-setup
+bootcheck: fuel-iso-setup: ok
+checkdisplay: kona.sys and kona.dll installed and in use
+checkdisplay: odsy.sys and odsy.dll installed and in use
+checkinstall: 24 of 24 assertions hold
+  video: "\\Device\\Video0"="\\REGISTRY\\Machine\\System\\ControlSet001\\Services\\VgaSave\\Device0"
+  system: "Identifier"="SGI-IP35"
+  kernel: "CurrentType"="Uniprocessor Free"
+
+== fuel-vpro-iso-setup
+bootcheck: fuel-vpro-iso-setup: ok
+checkdisplay: kona.sys and kona.dll installed and in use
+checkdisplay: odsy.sys and odsy.dll installed and in use
+checkinstall: 24 of 24 assertions hold
+  video: "\\Device\\Video0"="\\REGISTRY\\Machine\\System\\ControlSet001\\Services\\odsy\\Device0"
+  system: "Identifier"="SGI-IP35"
+  kernel: "CurrentType"="Uniprocessor Free"
+
+== origin300-iso-setup
+bootcheck: origin300-iso-setup: ok
+checkdisplay: kona.sys and kona.dll installed and in use
+checkdisplay: odsy.sys and odsy.dll installed and in use
+checkinstall: 24 of 24 assertions hold
+  video: "\\Device\\Video0"="\\REGISTRY\\Machine\\System\\ControlSet001\\Services\\VgaSave\\Device0"
+  system: "Identifier"="SGI-IP35_mp"
+  kernel: "CurrentType"="Multiprocessor Free"
+
+== origin350-iso-setup
+bootcheck: origin350-iso-setup: ok
+checkdisplay: kona.sys and kona.dll installed and in use
+checkdisplay: odsy.sys and odsy.dll installed and in use
+checkinstall: 24 of 24 assertions hold
+  video: "\\Device\\Video0"="\\REGISTRY\\Machine\\System\\ControlSet001\\Services\\VgaSave\\Device0"
+  system: "Identifier"="SGI-IP35_mp"
+  kernel: "CurrentType"="Multiprocessor Free"
+
+== tezro-iso-setup
+bootcheck: tezro-iso-setup: ok
+checkdisplay: kona.sys and kona.dll installed and in use
+checkdisplay: odsy.sys and odsy.dll installed and in use
+checkinstall: 24 of 24 assertions hold
+  video: "\\Device\\Video0"="\\REGISTRY\\Machine\\System\\ControlSet001\\Services\\VgaSave\\Device0"
+  system: "Identifier"="SGI-IP35_mp"
+  kernel: "CurrentType"="Multiprocessor Free"
+
+== tezro-vpro-iso-setup
+bootcheck: tezro-vpro-iso-setup: ok
+checkdisplay: kona.sys and kona.dll installed and in use
+checkdisplay: odsy.sys and odsy.dll installed and in use
+checkinstall: 24 of 24 assertions hold
+  video: "\\Device\\Video0"="\\REGISTRY\\Machine\\System\\ControlSet001\\Services\\odsy\\Device0"
+  system: "Identifier"="SGI-IP35_mp"
+  kernel: "CurrentType"="Multiprocessor Free"
+
+== onyx350-iso-setup
+bootcheck: onyx350-iso-setup: ok
+checkdisplay: kona.sys and kona.dll installed and in use
+checkdisplay: odsy.sys and odsy.dll installed and in use
+checkinstall: 24 of 24 assertions hold
+  video: "\\Device\\Video0"="\\REGISTRY\\Machine\\System\\ControlSet001\\Services\\VgaSave\\Device0"
+  system: "Identifier"="SGI-IP35_mp"
+  kernel: "CurrentType"="Multiprocessor Free"
+
+== onyx350-vpro-iso-setup
+bootcheck: onyx350-vpro-iso-setup: ok
+checkdisplay: kona.sys and kona.dll installed and in use
+checkdisplay: odsy.sys and odsy.dll installed and in use
+checkinstall: 24 of 24 assertions hold
+  video: "\\Device\\Video0"="\\REGISTRY\\Machine\\System\\ControlSet001\\Services\\odsy\\Device0"
+  system: "Identifier"="SGI-IP35_mp"
+  kernel: "CurrentType"="Multiprocessor Free"
+
+== onyx350-kona-iso-setup
+bootcheck: onyx350-kona-iso-setup: ok
+checkdisplay: kona.sys and kona.dll installed and in use
+checkdisplay: odsy.sys and odsy.dll installed and in use
+checkinstall: 24 of 24 assertions hold
+  video: "\\Device\\Video0"="\\REGISTRY\\Machine\\System\\ControlSet001\\Services\\kona\\Device0"
+  system: "Identifier"="SGI-IP35_mp"
+  kernel: "CurrentType"="Multiprocessor Free"
+
+== indigo2-iso-setup
+bootcheck: indigo2-iso-setup: ok
+checkdisplay: gr2.sys and gr2.dll installed and in use
+checkdisplay: mgras.sys and mgras.dll installed and in use
+checkdisplay: newport.sys and newport.dll installed and in use
+checkinstall: 23 of 23 assertions hold
+  video: "\\Device\\Video0"="\\REGISTRY\\Machine\\System\\ControlSet001\\Services\\newport\\Device0"
+  system: "Identifier"="SGI-IP22"
+  kernel: "CurrentType"="Uniprocessor Free"
+
+== o2-iso-setup
+bootcheck: o2-iso-setup: ok
+checkdisplay: crime.sys and crime.dll installed and in use
+  video: "\\Device\\Video0"="\\REGISTRY\\Machine\\System\\ControlSet001\\Services\\crime\\Device0"
+  system: "Identifier"="SGI-IP32"
+  kernel: "CurrentType"="Uniprocessor Free"
+
+== indy-iso-setup: the job FAILED, the recorded run passes offline
+run-iris.py timed out on iris's control socket (30 s) asking for the last screenshot, after the disk had been committed at host load average 68; the run exited 1 before `bootcheck verify`.
+Re-verified offline on that run's own recorded files (serial log, the three screenshots, the committed disk):
+bootcheck: indy-iso-setup: ok
+checkdisplay: newport.sys and newport.dll installed and in use
+checkdisplay: gr2.sys and gr2.dll installed and in use
+checkdisplay: mgras.sys and mgras.dll installed and in use
+checkinstall: 19 of 19 assertions hold
+
+== rad4-vga (RAD4 beside QEMU's VGA card): FAILED, check not kept
+bootcheck: rad4-vga-iso-setup: fact: \Device\Video0 is VgaSave\Device0, not rad4\Device0
+facts.txt: "PsiTech RAD4 display adapter (Video) Stopped (System)"; VgaSave Running; no second video device. The RAD4's FindAdapter found no board with a VGA card on the bus; cause not established.
+
+== fuel-vpro-vga (V12 beside QEMU's VGA card): FAILED, check not kept
+STOP 0x2E, HAL: bus error at the display window's base + 4, in odsy.sys (the pc moved with each odsy rebuild), while Setup's text-mode kernel started its two display drivers; the V12 alone (fuel-vpro-iso-setup) does not. Cause not established.
+
+== first Fuel runs, before odsy treated a foreign node as a node: STOP 0x2E
+HAL: bus error at pc 0xedfd7494, address 0xed000004 on a Fuel with only the VGA card: odsy found no display node it could parse and looked where the Octane2's board is (widget 11), which a Fuel does not have.
+Fixed in crates/odsy (Node::offer, NodeRequired); the same checks then pass.

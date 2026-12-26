@@ -1,0 +1,13 @@
+Windy HAL (IP24 Indy): MC rev 3, IOC 1.3, R4400SC, Count 75010299 Hz
+Microsoft (R) Windows NT (TM) Version 4.0 (Build 1381).
+1 System Processor [254 MB Memory] MultiProcessor Kernel
+
+
+Setup has encountered a fatal error while initializing your computer's video.
+
+Contact your product support representative for assistance.  The following
+status codes will assist them in diagnosing the problem:
+
+(0x4, 0xc000000d)
+
+Setup cannot continue. Power down or reboot your computer now.

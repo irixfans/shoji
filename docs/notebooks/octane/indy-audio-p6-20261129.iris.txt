@@ -1,0 +1,38 @@
+# iris console (serial.log.iris): first 30 lines, then the last 6 of 3000 lines; serial.log (the guest console) was empty.
+iris: build features: tlbvmap
+iris: [scsi.1] is an older spelling of [[devices]] type = "hdd" at = "scsi0/t1"
+iris: [scsi.2] is an older spelling of [[devices]] type = "hdd" at = "scsi0/t2"
+iris: Indy serial console mirroring to <scratch>/run/boot/indy-audio/serial.log
+iris: Indy serial channel B on socket <scratch>/run/tmp/tmpnaa6t189/ser
+iris: COW overlay active (base: <scratch>/run/tmp/iris-ci-1242575-18ec87368ed44a35-scsi2, overlay: <scratch>/run/tmp/iris-ci-1242575-18ec87368ed44a35-scsi
+iris: to reset disk to clean state, delete <scratch>/run/tmp/iris-ci-1242575-18ec87368ed44a35-scsi2.overlay and <scratch>/run/tmp/iris-ci-1242575-18ec8736
+iris: seeq-net: backend = NAT (software gateway)
+iris: --ci control socket listening at <scratch>/run/tmp/tmpnaa6t189/ci
+iris: --ci mode (REX3 rendering to offscreen buffer, no window)
+MC: synthesized MEMCFG1 for extended RAM (banks [128, 128, 128, 64])
+REX3 Read32: unhandled reg 007c (UNKNOWN)
+REX3 Read32: unhandled reg 007c (UNKNOWN)
+MC: GIO Timeout at 1f46a07c
+Bus error on uncached read32: PC=ffffffffbfc310c0 VA=ffffffffbf46a07c PA=000000001f46a07c status=0800001c
+BT445: Sync-on-Green (IOG) ENABLED
+REX3 Read32: unhandled reg 007c (UNKNOWN)
+REX3 Read32: unhandled reg 007c (UNKNOWN)
+MC: GIO Timeout at 1f46a07c
+Bus error on uncached read32: PC=ffffffff9fc310c0 VA=ffffffffbf46a07c PA=000000001f46a07c status=0800001c
+BT445: Sync-on-Green (IOG) DISABLED
+BT445: Sync-on-Green (IOG) ENABLED
+REX3 Read32: unhandled reg 007c (UNKNOWN)
+REX3 Read32: unhandled reg 007c (UNKNOWN)
+MC: GIO Timeout at 1f46a07c
+Bus error on uncached read32: PC=ffffffff9fc310c0 VA=ffffffffbf46a07c PA=000000001f46a07c status=0800001c
+MC: CPU Error at 1fa00000
+MC: CPU Error at 1fa000e0
+Bus error on uncached read32: PC=ffffffffbfc00fa8 VA=000000001fa000e4 PA=000000001fa000e0 status=0800001c
+MC: CPU Error at 1fa000e0
+[...]
+Bus error on uncached read32: PC=ffffffffbfc00fa8 VA=000000001fa000e4 PA=000000001fa000e0 status=0800001c
+MC: CPU Error at 1fa000e0
+Bus error on uncached read32: PC=ffffffffbfc00fa8 VA=000000001fa000e4 PA=000000001fa000e0 status=0800001c
+MC: CPU Error at 1fa000e0
+Bus error on uncached read32: PC=ffffffffbfc00fa8 VA=000000001fa000e4 PA=000000001fa000e0 status=0800001c
+MC: CPU Error at 1fa000e0

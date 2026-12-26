@@ -1,0 +1,54 @@
+> status
+running
+> 
+> cpu regs
+PC: 0xffffffff8012f910
+HI: 0x0000000000000000 LO: 0x0000000000000013
+zero($00): 0x0000000000000000  at  ($01): 0x0000000020000000  v0  ($02): 0xffffffffc1040000  v1  ($03): 0xffffffff8fc93ac8  
+a0  ($04): 0x0000000000000000  a1  ($05): 0xffffffffc1040002  a2  ($06): 0x0000000000000000  a3  ($07): 0xffffffff8017e53c  
+t0  ($08): 0xffffffffa000ff83  t1  ($09): 0xffffffff80092850  t2  ($10): 0xffffffffc1040000  t3  ($11): 0xffffffffc1040000  
+t4  ($12): 0x0000000000000001  t5  ($13): 0xffffffff8015d0d0  t6  ($14): 0x0000000000000000  t7  ($15): 0xffffffff80092850  
+s0  ($16): 0xffffffffc1040000  s1  ($17): 0xffffffff805e8000  s2  ($18): 0xffffffff801972cc  s3  ($19): 0xffffffff8012b150  
+s4  ($20): 0x0000000000000000  s5  ($21): 0x0000000000000000  s6  ($22): 0x0000000000000000  s7  ($23): 0x0000000000000000  
+t8  ($24): 0xffffffff80092850  t9  ($25): 0xffffffffa000ff81  k0  ($26): 0xffffffff80092850  k1  ($27): 0x0000000000000028  
+gp  ($28): 0xffffffff8017ca98  sp  ($29): 0xfffffffff200aaa8  fp  ($30): 0xfffffffff200aaa8  ra  ($31): 0xffffffff800867e8  
+CP0 Status: 0x20000000 (CU:__1_ IM:________ K:K)
+CP0 Cause:  0x00000008 (IP:________ Exc:02(TLBL))
+CP0 EPC: 0xffffffff80092850 BadVAddr: 0xffffffffc1040002
+> 
+> cpu cop0
+COP0 Registers:
+   0 Index   : 0x0000000000000005
+   1 Random  : 0x000000000000002b
+   2 EntryLo0: 0x00000000000011c5
+   3 EntryLo1: 0x00000000000011cd
+   4 Context : 0xffffffff80608200
+   5 PageMask: 0x0000000000000000
+   6 Wired   : 0x0000000000000005
+   8 BadVAddr: 0xffffffffc1040002
+   9 Count   : 0x00000000dc836495
+  10 EntryHi : 0xc00000ffc1040001
+  11 Compare : 0x00000000dc88674d
+  12 Status  : 0x0000000020000000 CU:__1_ IM:________ K:K
+  13 Cause   : 0x0000000000000008 IP:________ Exc:02(TLBL)
+  14 EPC     : 0xffffffff80092850
+  15 PRId    : 0x0000000000000450
+  16 Config  : 0x0000000000c00483
+  17 LLAddr  : 0x0000000080092850
+  18 WatchLo : 0x0000000000000000
+  19 WatchHi : 0x0000000000000000
+  20 XContext: 0x00000001ffe08200
+  23 Debug   : 0x0000000000000000
+  24 DEPC    : 0x0000000000000000
+  26 ECC     : 0x0000000000000000
+  27 CacheErr: 0x0000000000000000
+  28 TagLo   : 0x0000000000000000
+  29 TagHi   : 0x0000000000000000
+  30 ErrorEPC: 0x0000000000000000
+  IP7 timer: count_hz=75000000 (75.000 MHz)  fired=79208
+> 
+> tlb trans 0xffffffffc1040000
+Translating VA=ffffffffc1040000 ASID=00
+No match found (TLB Miss)
+
+> 

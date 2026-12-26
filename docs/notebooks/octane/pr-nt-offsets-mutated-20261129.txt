@@ -1,0 +1,42 @@
+# mutated control: SL_CODE in a copy of drivers/ntglue/src/lib.rs set 12 -> 99 (copy under scratch, repo untouched); exit 1
+test_i386_matches_the_source (__main__.ProbeNtOffsets.test_i386_matches_the_source) ... FAIL
+test_mipsel_matches_the_source (__main__.ProbeNtOffsets.test_mipsel_matches_the_source) ... FAIL
+test_probe_ran_for_the_right_target (__main__.ProbeNtOffsets.test_probe_ran_for_the_right_target) ... ok
+
+======================================================================
+FAIL: test_i386_matches_the_source (__main__.ProbeNtOffsets.test_i386_matches_the_source)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/w/mut/tools/toolchain/test_probe_nt_offsets.py", line 97, in test_i386_matches_the_source
+    self.assertEqual(diff, [], "i386 offsets differ from the MIPS constants:\n" + "\n".join(diff))
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Lists differ: ['SL_CODE: source 99, i386 headers 12'] != []
+
+First list contains 1 additional elements.
+First extra element 0:
+'SL_CODE: source 99, i386 headers 12'
+
+- ['SL_CODE: source 99, i386 headers 12']
++ [] : i386 offsets differ from the MIPS constants:
+SL_CODE: source 99, i386 headers 12
+
+======================================================================
+FAIL: test_mipsel_matches_the_source (__main__.ProbeNtOffsets.test_mipsel_matches_the_source)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/w/mut/tools/toolchain/test_probe_nt_offsets.py", line 93, in test_mipsel_matches_the_source
+    self.assertEqual(self.differences("mipsel"), [])
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Lists differ: ['SL_CODE: source 99, mipsel headers 12'] != []
+
+First list contains 1 additional elements.
+First extra element 0:
+'SL_CODE: source 99, mipsel headers 12'
+
+- ['SL_CODE: source 99, mipsel headers 12']
++ []
+
+----------------------------------------------------------------------
+Ran 3 tests in 3.682s
+
+FAILED (failures=2)

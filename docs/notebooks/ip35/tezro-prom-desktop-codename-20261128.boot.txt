@@ -1,0 +1,285 @@
+# tezro-prom-desktop, 2026-11-28 (audit rerun on main 05fb6935, the tree with the codename HAL display names). Serial console of the run bootcheck verified (bootcheck: tezro-prom-desktop: ok, exit 0).
+# Command: BUILD=<stage-build of main 05fb6935> INSTALLED=<Jazz-made magnum install> tools/bootcheck/boot tezro-prom-desktop. QEMU sgi-origami-pic-le e5558ae9d39 (commit `533beeb4c28`, build-fast), SGI IP35 PROM 6.210 payload. INSTALLED is a copy of the Jazz-made magnum install someone else had in use.
+# Saved from the run's serial.log; the run's stdout is not kept.
+INFO: 001c01 powering up the system.
+001c01-L1> 
+entering console mode  001c01 CPU0, <CTRL_T> to escape to L1
+Starting PROM Boot process  
+001c01-L1> 
+entering console mode  001c01 CPU0, <CTRL_T> to escape to L1
+Starting PROM Boot process  [CPU-B PLL 1] 
+001c01-L1> 
+entering console mode  001c01 CPU0, <CTRL_T> to escape to L1
+Starting PROM Boot process  [CPU-B PLL 2] 
+001c01-L1> 
+entering console mode  001c01 CPU0, <CTRL_T> to escape to L1
+Starting PROM Boot process  [CPU-B PLL 3] 
+001c01-L1> 
+entering console mode  001c01 CPU0, <CTRL_T> to escape to L1
+Starting PROM Boot process  [CPU-C PLL 1] 
+001c01-L1> 
+entering console mode  001c01 CPU0, <CTRL_T> to escape to L1
+Starting PROM Boot process  [CPU-C PLL 2] 
+001c01-L1> 
+entering console mode  001c01 CPU0, <CTRL_T> to escape to L1
+Starting PROM Boot process  [CPU-C PLL 3] 
+001c01-L1> 
+entering console mode  001c01 CPU0, <CTRL_T> to escape to L1
+Starting PROM Boot process  [CPU-D PLL 1] 
+001c01-L1> 
+entering console mode  001c01 CPU0, <CTRL_T> to escape to L1
+Starting PROM Boot process  [CPU-D PLL 2] 
+001c01-L1> 
+entering console mode  001c01 CPU0, <CTRL_T> to escape to L1
+Starting PROM Boot process  [CPU-D PLL 3] 
+
+
+IP35 PROM SGI Version 6.210  built 02:33:51 PM Aug 26, 2004
+no BaseIO, using random value
+Testing/Initializing memory ...............		DONE
+Copying PROM code to memory ...............		DONE
+Discovering local IO ......................		DONE
+Discovering NUMAlink connectivity .........		
+Local hub NUMAlink is down.
+*** Local network link down
+DONE
+Found 1 objects (1 hubs, 0 routers) in 899 usec
+Waiting for peers to complete discovery....		DONE
+No other nodes present; becoming global master
+Global master is /hw/rack/001/bay/01
+\\\\Intializing any CPUless nodes..............		\\DONE
+\Checking partitioning information .........		DONE
+No other nodes present; becoming partition master
+\Loading BASEIO prom .......................		DONE
+
+BASEIO PROM Monitor SGI Version 6.210  built 02:30:38 PM Aug 26, 2004 (BE64)
+1 CPUs on 1 nodes found.
+
+NVRAM checksum is incorrect: reinitializing.
+Automatic update of PROM environment disabled
+Graphics diagnostics
+
+Installing PROM Device drivers ............             
+On-board (IO9) tigon3 1000BaseT interface
+Base I/O Ethernet set to /dev/ethernet/tg0
+Installing Graphics Console...
+graphics install: searching for pipe 0
+klgraphics: System has no GFX
+Probing IOC4 ATA adapter 2
+IOC4 RevId = 83
+
+Walking SCSI Adapter 0, (pci id 3)
+1+ Device Vendor Product: QEMU QEMU HARDDISK
+2+ Device Vendor Product: QEMU QEMU HARDDISK
+3- 4- 5- 6- 7- 8- 9- 10- 11- 12- 13- 14- 15- = 2 device(s)
+
+
+Walking SCSI Adapter 1, (pci id 3)
+1- 2- 3- 4- 5- 6- 7- 8- 9- 10- 11- 12- 13- 14- 15- = 0 device(s)
+
+Initializing PROM Device drivers ..........             
+  Initializing Base I/O Ethernet Interface...Done.
+  ---------------Interface Configuration Summary----------------
+  ASIC|Revision|MAC Address       : 5701|B5|08:00:69:12:34:56
+  Link Negotiation|Advertisement  : On|<H10 F10 H100 F100 F1000>
+  Link|Speed|Duplex|Rx/Tx FlowCtrl: Up|1000|Full|Off/Off
+  --------------------------------------------------------------
+DONE
+Cannot open /dev/graphics/textport for output
+Cannot open /dev/graphics/textport for output
+Checking hardware inventory ...............              
+WARNING: hardware inventory is invalid.  Reinitializing...
+Writing 3 records... DONE
+Updated new configuration. Wrote 3 records.
+
+**** System Configuration and Diagnostics Summary ****
+CONFIG:
+         No. of NODEs enabled    = 1
+         No. of NODEs disabled   = 0
+         No. of CPUs enabled     = 1
+         No. of CPUs disabled    = 0
+         Mem enabled             = 4096 MB
+         Mem disabled            = 0 MB
+         No. of RTRs enabled     = 0
+         No. of RTRs disabled    = 0
+
+DIAG RESULTS:
+         ALL DIAGS PASSED.
+**** End System Configuration and Diagnostics Summary ****
+
+
+System Maintenance Menu
+
+1) Start System
+2) Install System Software
+3) Run Diagnostics
+4) Recover System
+5) Enter Command Monitor
+
+Option? 5
+Command Monitor.  Type "exit" to return to the menu.
+>> boot -f dksc(0,2,8)shim install
+25520+8 entry: 0xa800000000400000
+
+chainload shim for the IP35 PROM
+shim: sector 0 rewritten with the dual-order block and the stub; the mode word is still big-endian
+shim: flash answers the CFI query, AMD command set
+shim: mode word 589bad85
+shim: big-endian
+shim: boot block installed
+shim: payload byte sum 0
+shim: stock copy in the flash tail verifies
+shim: cold reset of the node
+Starting PROM Boot process  
+
+
+IP35 PROM SGI Version 6.210  built 02:33:51 PM Aug 26, 2004
+no BaseIO, using random value
+Testing/Initializing memory ...............		DONE
+Copying PROM code to memory ...............		DONE
+Discovering local IO ......................		DONE
+Discovering NUMAlink connectivity .........		
+Local hub NUMAlink is down.
+*** Local network link down
+DONE
+Found 1 objects (1 hubs, 0 routers) in 616 usec
+Waiting for peers to complete discovery....		DONE
+No other nodes present; becoming global master
+Global master is /hw/rack/001/bay/01
+\\\\Intializing any CPUless nodes..............		\\DONE
+\Checking partitioning information .........		DONE
+No other nodes present; becoming partition master
+\Loading BASEIO prom .......................		DONE
+
+BASEIO PROM Monitor SGI Version 6.210  built 02:30:38 PM Aug 26, 2004 (BE64)
+1 CPUs on 1 nodes found.
+Automatic update of PROM environment disabled
+Graphics diagnostics
+
+Installing PROM Device drivers ............             
+On-board (IO9) tigon3 1000BaseT interface
+Base I/O Ethernet set to /dev/ethernet/tg0
+Installing Graphics Console...
+graphics install: searching for pipe 0
+klgraphics: System has no GFX
+Probing IOC4 ATA adapter 2
+IOC4 RevId = 83
+
+Walking SCSI Adapter 0, (pci id 3)
+1+ Device Vendor Product: QEMU QEMU HARDDISK
+2+ Device Vendor Product: QEMU QEMU HARDDISK
+3- 4- 5- 6- 7- 8- 9- 10- 11- 12- 13- 14- 15- = 2 device(s)
+
+
+Walking SCSI Adapter 1, (pci id 3)
+1- 2- 3- 4- 5- 6- 7- 8- 9- 10- 11- 12- 13- 14- 15- = 0 device(s)
+
+Initializing PROM Device drivers ..........             
+  Initializing Base I/O Ethernet Interface...Done.
+  ---------------Interface Configuration Summary----------------
+  ASIC|Revision|MAC Address       : 5701|B5|08:00:69:12:34:56
+  Link Negotiation|Advertisement  : On|<H10 F10 H100 F100 F1000>
+  Link|Speed|Duplex|Rx/Tx FlowCtrl: Up|1000|Full|Off/Off
+  --------------------------------------------------------------
+DONE
+Cannot open /dev/graphics/textport for output
+Cannot open /dev/graphics/textport for output
+Checking hardware inventory ...............              
+Warning: Inventory table ID value is 0. Check Midplane NIC
+Writing 3 records... DONE
+Updated new configuration. Wrote 3 records.
+
+**** System Configuration and Diagnostics Summary ****
+CONFIG:
+         No. of NODEs enabled    = 1
+         No. of NODEs disabled   = 0
+         No. of CPUs enabled     = 1
+         No. of CPUs disabled    = 0
+         Mem enabled             = 4096 MB
+         Mem disabled            = 0 MB
+         No. of RTRs enabled     = 0
+         No. of RTRs disabled    = 0
+
+DIAG RESULTS:
+         ALL DIAGS PASSED.
+**** End System Configuration and Diagnostics Summary ****
+
+
+System Maintenance Menu
+
+1) Start System
+2) Install System Software
+3) Run Diagnostics
+4) Recover System
+5) Enter Command Monitor
+
+Option? 5
+Command Monitor.  Type "exit" to return to the menu.
+>> boot -f dksc(0,2,8)shim commit
+25520+8 entry: 0xa800000000400000
+
+chainload shim for the IP35 PROM
+shim: reading dksc(0,2,8)layer: 00018010
+shim: memory configuration, high word 27000000
+shim: memory configuration, low word 004b4b5b
+shim: record and layer written to the flash tail
+shim: mode word bit 15 cleared
+shim: flash answers the CFI query, AMD command set
+shim: mode word 589b2d85
+shim: little-endian
+shim: boot block not installed
+shim: payload byte sum 0
+shim: stock copy in the flash tail verifies
+shim: cold reset of the node
+
+devarc: bring-up and diagnostics firmware
+entered from the boot block: record for IP35, layer 98320 bytes
+RAM 256 MiB from the PROM's memory configuration (its top answers)
+board IP53 (Origin 350, Tezro), CPU R14000, RAM 256 MiB
+PIC head 0: id 0x3d102049, PCI, bus speed code 0, little-endian
+PIC head 1: id 0x3d112049, PCI, bus speed code 0, little-endian
+PIC at widget 15, Bedrock at widget 0xa (assumed), IOC4 console at 0xc3600380
+PIC head 0 device 1: 10a9:100a class 0b4000
+PIC head 0 device 2: 1234:1111 class 030000
+PIC head 0 device 3: 1077:1216 class 010000
+PIC head 0 device 4: 14e4:1645 class 020000
+scsi(0) target 1: QEMU    QEMU HARDDISK   2.5+ 202 MiB, 512-byte blocks
+scsi(0) target 2: QEMU    QEMU HARDDISK   2.5+ 4 MiB, 512-byte blocks
+boot variables derived from the NT layout on disk
+SPB at 0x1000, vector 35 entries at 0x1800, restart block 0xa0002000
+memory descriptors:
+  type 0 ExceptionBlock       base 0x00000000 size 0x1000 (4 KiB)
+  type 1 SystemParameterBlock base 0x00001000 size 0x1000 (4 KiB)
+  type 6 FirmwarePermanent    base 0x00002000 size 0x2000 (8 KiB)
+  type 5 FirmwareTemporary    base 0x00004000 size 0x5c000 (368 KiB)
+  type 2 FreeMemory           base 0x00060000 size 0x3b0000 (3776 KiB)
+  type 6 FirmwarePermanent    base 0x00410000 size 0x40000 (256 KiB)
+  type 2 FreeMemory           base 0x00450000 size 0xfbb0000 (257728 KiB)
+configuration tree:
+  class 0 type 0 key 0 flags 0x0 cfg 64 id 'SGI-IP35'
+    class 1 type 1 key 0 flags 0x0 cfg 0 id 'MIPS-R14000'
+      class 2 type 3 key 17170435 flags 0x0 cfg 0 id ''
+      class 2 type 4 key 17104899 flags 0x0 cfg 0 id ''
+      class 1 type 2 key 0 flags 0x0 cfg 0 id 'MIPS-R14000FPC'
+    class 3 type 12 key 0 flags 0x0 cfg 0 id 'IOC4'
+      class 4 type 17 key 0 flags 0x78 cfg 64 id 'IOC4-UART'
+    class 3 type 12 key 0 flags 0x0 cfg 0 id 'PCI'
+    class 3 type 10 key 0 flags 0x0 cfg 0 id 'QL12160'
+      class 4 type 13 key 1 flags 0x0 cfg 0 id ''
+        class 5 type 25 key 0 flags 0x60 cfg 0 id 'QEMU    QEMU HARDDISK   2.5+'
+      class 4 type 13 key 2 flags 0x0 cfg 0 id ''
+        class 5 type 25 key 0 flags 0x60 cfg 0 id 'QEMU    QEMU HARDDISK   2.5+'
+executing scsi(0)disk(1)rdisk(0)partition(1)\os\winnt40\osloader.exe
+OS Loader V4.00
+[3;1H
+Press spacebar NOW to invoke Hardware Profile/Last Known Good menu
+[2;1H..[K.[J.........Sindows HAL (IP35): Bedrock 0x2c11006c, PIC 0x3d102049 at widget 15, nasid 0, cpu A, Count 350000996 Hz
+Microsoft (R) Windows NT (TM) Version 4.0 (Build 1381: Service Pack 1).
+1 System Processor [256 MB Memory] 
+ioc4kbd: IOC4 at bus address 10000000
+ioc4kbd: keyboard reset replies 00aafa02
+ioc4kbd: keyboard enable replies 0000fa01
+ioc4kbd: mouse reset replies 00aafa03
+ioc4kbd: mouse enable replies 0000fa01
+ioc4kbd: ready
+......

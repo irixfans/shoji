@@ -1,0 +1,45 @@
+origin200-prom-desktop on devarc's chain-loaded layer, 2026-11-28, shoji main f9b06d26 plus the devarc merge; QEMU sgi-origami b5d0e2ed2da (ip35-chain-qemu build-fast); host load average 250 to 530. Fails; the unmodified main 4b57abc2 fails the same way in this run.
+Command: BOOT_QEMU_EXTRA='-d int,cpu_reset,guest_errors -D FILE' tools/bootcheck/boot origin200-prom-desktop
+
+Serial console of the run, from the shim's commit step:
+>> boot -f dksc(0,2,8)shim commit
+21600+8 entry: 0xa800000000400000
+
+chainload shim for the Origin PROM
+shim: reading dksc(0,2,8)layer: 00011cf8
+shim: Hub memory configuration, low word 0f000005
+shim: mode word bit 15 cleared
+shim: flash id 000100d5
+shim: mode word 12112785
+shim: little-endian
+shim: boot block not installed
+shim: payload byte sum 0
+shim: cold reset of the node
+
+QEMU -d int log after the last CPU reset (the first instruction at 0xbfc00000 is a load from address 0xfffffffffffff30b, then the bus error repeats):
+CPU Reset (CPU 0)
+pc=0xffffffffbfc00000 HI=0x0000000000000000 LO=0x0000000000000000 ds 10000098 0000000000000000 0
+GPR00: r0 0000000000000000 at 0000000000000000 v0 0000000000000000 v1 0000000000000000
+GPR04: a0 0000000000000000 a1 0000000000000000 a2 0000000000000000 a3 0000000000000000
+GPR08: t0 0000000000000000 t1 0000000000000000 t2 0000000000000000 t3 0000000000000000
+GPR12: t4 0000000000000000 t5 0000000000000000 t6 0000000000000000 t7 0000000000000000
+GPR16: s0 0000000000000000 s1 0000000000000000 s2 0000000000000000 s3 0000000000000000
+GPR20: s4 0000000000000000 s5 0000000000000000 s6 0000000000000000 s7 0000000000000000
+do_raise_exception_err: 26 (TLB load) 1
+mips_cpu_do_interrupt enter: PC ffffffffbfc00000 EPC 0000000000000000 TLB load exception
+mips_cpu_do_interrupt: PC ffffffffbfc00200 EPC ffffffffbfc00000 cause 2
+    S 00400006 C 00000008 A fffffffffffff30b D 0000000000000000
+do_raise_exception_err: 19 (coprocessor unusable) 1
+mips_cpu_do_interrupt enter: PC ffffffffbfc00200 EPC ffffffffbfc00000 coprocessor unusable exception
+mips_cpu_do_interrupt: PC ffffffffbfc00380 EPC ffffffffbfc00000 cause 11
+    S 00400006 C 1000002c A fffffffffffff30b D 0000000000000000
+sgi-hub: read of 4 bytes at offset 0x1fbfc3b0 in a node-qualified stride no Hub claims
+do_raise_exception_err: 15 (instruction bus error) 0
+mips_cpu_do_interrupt enter: PC ffffffffbfbfc3b0 EPC ffffffffbfc00000 instruction bus error exception
+mips_cpu_do_interrupt: PC ffffffffbfc00380 EPC ffffffffbfc00000 cause 6
+    S 00400006 C 10000018 A fffffffffffff30b D 0000000000000000
+sgi-hub: read of 4 bytes at offset 0x1fbfc3b0 in a node-qualified stride no Hub claims
+do_raise_exception_err: 15 (instruction bus error) 0
+mips_cpu_do_interrupt enter: PC ffffffffbfbfc3b0 EPC ffffffffbfc00000 instruction bus error exception
+mips_cpu_do_interrupt: PC ffffffffbfc00380 EPC ffffffffbfc00000 cause 6
+    S 00400006 C 10000018 A fffffffffffff30b D 0000000000000000

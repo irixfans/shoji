@@ -1,0 +1,53 @@
+o2-ntdll on devarc, 2026-11-28, shoji main 4b57abc2 plus the devarc merge; QEMU O2 branches o2-2416 build-fast; host load average 150 to 250.
+Command: RAMDISK=1 tools/bootcheck/boot o2-ntdll
+Result: bootcheck verify ok (markers in order and, where the check has them, the screen crops and the proof stage's System Properties and Windows NT Diagnostics).
+Serial console of the run:
+
+devarc: bring-up and diagnostics firmware
+board O2 (IP32), CPU MIPS-R5000, RAM 128 MiB
+CRIME id 0xa1
+RAM disk at 0xdfc000: 28672 KiB
+devarc: GBE CTRLSTAT 0x300ff011 DOTCLOCK 0x10410c VT_XY 0x3104ed XYMAX 0x326540 FRM 0x7e00001 0x7e00001 PIX_EN 0x52d3eb 0x326300
+boot variables derived from the NT layout on disk
+SPB at 0x1000, vector 35 entries at 0x1800, restart block 0xa0002000
+memory descriptors:
+  type 0 ExceptionBlock       base 0x00000000 size 0x1000 (4 KiB)
+  type 1 SystemParameterBlock base 0x00001000 size 0x1000 (4 KiB)
+  type 6 FirmwarePermanent    base 0x00002000 size 0x2000 (8 KiB)
+  type 5 FirmwareTemporary    base 0x00004000 size 0x5c000 (368 KiB)
+  type 2 FreeMemory           base 0x00060000 size 0xd9c000 (13936 KiB)
+  type 6 FirmwarePermanent    base 0x00dfc000 size 0x1c00000 (28672 KiB)
+  type 2 FreeMemory           base 0x029fc000 size 0x5204000 (83984 KiB)
+  type 6 FirmwarePermanent    base 0x07c00000 size 0x400000 (4096 KiB)
+configuration tree:
+  class 0 type 0 key 0 flags 0x0 cfg 0 id 'SGI-IP32'
+    class 1 type 1 key 0 flags 0x0 cfg 0 id 'MIPS-R5000'
+      class 2 type 3 key 17104899 flags 0x0 cfg 0 id ''
+      class 2 type 4 key 17104899 flags 0x0 cfg 0 id ''
+      class 1 type 2 key 0 flags 0x0 cfg 0 id 'MIPS-R5000FPC'
+    class 3 type 12 key 0 flags 0x0 cfg 0 id 'PCI'
+    class 3 type 10 key 0 flags 0x0 cfg 0 id 'AIC78XX'
+      class 4 type 13 key 1 flags 0x0 cfg 0 id ''
+        class 5 type 25 key 0 flags 0x60 cfg 0 id 'DEVARC  RAM DISK        0001'
+    class 3 type 12 key 0 flags 0x0 cfg 0 id 'IP32-Internal Bus'
+      class 4 type 19 key 0 flags 0x40 cfg 56 id 'G364'
+      class 4 type 19 key 1 flags 0x50 cfg 56 id 'SGI-CRM, Rev B/C'
+      class 4 type 22 key 0 flags 0x20 cfg 0 id 'MACE-PS2'
+        class 5 type 32 key 0 flags 0x20 cfg 0 id 'PCAT_ENHANCED'
+      class 4 type 21 key 0 flags 0x20 cfg 0 id 'MACE-PS2'
+        class 5 type 31 key 0 flags 0x20 cfg 0 id 'PS2 MOUSE'
+executing scsi(0)disk(1)rdisk(0)partition(1)\os\winnt40\osloader.exe
+OS Loader V4.00
+[3;1H
+Press spacebar NOW to invoke Hardware Profile/Last Known Good menu
+[2;1H..[K.[J.........windo2 HAL: CRIME id 0xa1, MACE rev 0x1, Count 100121603 Hz (1411629 Count in 939943 CRIME ticks)
+windo2 HAL: CRIME byte order: reversed
+Microsoft (R) Windows NT (TM) Version 4.0 (Build 1381: Service Pack 1).
+1 System Processor [96 MB Memory] 
+......
+STOP: c0000143 {Missing System File}
+The required system file DISPLAY_DRIVER.DLL is bad or missing.
+
+Restart and set the recovery options in the system control panel
+or the /CRASHDEBUG system start option. If this message reappears,
+contact your system administrator or technical support group.

@@ -1,0 +1,7 @@
+boot: running origin2000-mp2-setup for a disk (inputs c3f3cf263b71d0cd)
+run-qemu: the guest restarted; the processors are little-endian again
+run-qemu: the guest restarted; the processors are little-endian again
+bootcheck: origin2000-mp2-setup: ok
+bootcheck: origin2000-mp2-prom-desktop: screen sysdm crop [358, 473, 200, 16]: hash 57bc5f4a822b2063653ec8d2543645cb4644ddbc906bb3f1bfe1e02b068bac32, check file has 09b758556d0d989698f1399c8dc0a993703dd3320b9a8a01c7ca8ac7de8a5d12
+bootcheck: origin2000-mp2-prom-desktop: FAILED
+exit 1

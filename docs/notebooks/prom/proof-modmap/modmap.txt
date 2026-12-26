@@ -1,0 +1,23 @@
+pk_a    4 functions (  3 executed)   3 rebuilt   4712 of  5836 bytes
+pk_b   17 functions (  9 executed)  10 rebuilt   3020 of  6164 bytes
+pk_c  241 functions ( 27 executed)  224 rebuilt   9324 of 12680 bytes
+pk_d   41 functions ( 16 executed)  20 rebuilt   4544 of  8304 bytes
+pk_e   57 functions ( 15 executed)  15 rebuilt   4592 of 13248 bytes
+pk_f   22 functions ( 13 executed)  13 rebuilt   3752 of  5348 bytes
+pk_g    7 functions (  7 executed)   7 rebuilt   3184 of  3184 bytes
+pk_h  127 functions ( 23 executed)  45 rebuilt   9308 of 28368 bytes
+pk_i   37 functions ( 12 executed)  28 rebuilt  12396 of 14128 bytes
+pk_j   51 functions ( 20 executed)  40 rebuilt  10756 of 12940 bytes
+pk_k   21 functions ( 15 executed)  19 rebuilt   5164 of  5352 bytes
+pk_o    6 functions (  0 executed)   4 rebuilt    844 of  1804 bytes
+pk_l   36 functions ( 19 executed)  30 rebuilt   8516 of 10472 bytes
+pk_m   18 functions ( 15 executed)  15 rebuilt   9944 of 10536 bytes
+pk_n   32 functions ( 14 executed)  15 rebuilt    868 of  2016 bytes
+executed functions rebuilt: 208 of 208; bytes of function range rebuilt: 90924 of 140380
+slice banner   2365 blocks  208 functions executed  208 rebuilt    0 not rebuilt
+slice s2       3073 blocks  258 functions executed  258 rebuilt    0 not rebuilt
+slice s3       4128 blocks  335 functions executed  335 rebuilt    0 not rebuilt
+slice s4       4307 blocks  347 functions executed  347 rebuilt    0 not rebuilt
+slice s5       4849 blocks  376 functions executed  376 rebuilt    0 not rebuilt
+slice s6       5845 blocks  433 functions executed  433 rebuilt    0 not rebuilt
+rc=0

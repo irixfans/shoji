@@ -1,0 +1,5 @@
+# instruction counts of the dual image's big-endian half (cap-dual-be-oz) and SGI's stock image, QEMU o2, console=d to Option?; one JSON line each
+stock
+{"firmware_first_block_ic": 4093895, "window_first_ic": null, "window_last_ic": null, "last_ic": 1057215962, "console_bytes": 477, "first_console_ic": 871792, "largest_gaps_between_console_bytes": [[695504865, 51785481], [302789367, 754382178], [50905538, 879943], [6310728, 748058735], [764125, 747290346]]}
+dual-be-oz-window-is-stage-two
+{"firmware_first_block_ic": 38737308, "window_first_ic": 3917680, "window_last_ic": 38737304, "last_ic": 1677525437, "console_bytes": 477, "first_console_ic": 889938, "largest_gaps_between_console_bytes": [[891247733, 786232960], [696146531, 86499965], [85603402, 896563], [2807614, 783413063], [762068, 782646496]]}

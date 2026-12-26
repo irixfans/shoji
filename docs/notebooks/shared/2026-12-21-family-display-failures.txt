@@ -1,0 +1,24 @@
+Follow-up to 2026-12-21-family-display-autodetect.txt: the four failures it left open. Runs are Slurm jobs; QEMU e37f28b74fa3 for the Origin and Fuel families.
+
+== 1. indy-iso-setup: iris CI socket timeout on the final screenshot
+Not reproduced, cause not established. A rerun with a gdb thread dump armed on the 30 s timeout passed all 23 assertions at a host load above 100; no stall occurred, and the final screenshot was answered 0.3 s after the disk commit. What was ruled out:
+- the disk commit leaving the host short of write throughput: a 1 GiB write in a 3-CPU, 5 GiB cgroup took 33 s, and small writes straight after it took 0.00 to 0.05 s;
+- iris's CI handlers (2311cb13d): one thread per connection, the screenshot waits at most 250 ms for a fresh frame, the display capture waits at most 50 ms on its fence. Nothing there can wait 30 s.
+The timeout is unchanged. run-iris now prints each iris thread's state, kernel wait channel and the load average when a CI request goes unanswered, so the next occurrence names where iris was stuck.
+
+== 2. the plain multiprocessor checks (System Identifier SGI-IPnn_mp), all on one stage
+ok: origin200-mp-setup 362785, origin2000-mp2-setup 362786, origin300-setup 362788, origin300-usb-setup 362789, octane-vga-mp-setup 362791, octane2-vga-mp-setup 362792, origin200-mp-desktop 363007, onyx2-mp-desktop 363008, origin2000-mp2-desktop 363009, origin2000-mp4-desktop 363010, origin300-desktop 363011, origin300-usb 363012, octane-mp-desktop 363013, octane2-mp-desktop 363032.
+Fourteen files hold the identifier outside the iso checks, not fifteen. None failed; the expectations were right.
+
+== 3a. rad4-vga: the RAD4 beside QEMU's VGA card
+Cause: the ip27 HAL maps one memory BAR of 2 to 16 MiB through a Hub big window and picked the first card by slot. QEMU's VGA card has a 16 MiB BAR0, so in a slot below the RAD4 it took the window and the RAD4's 16 MiB BAR2 got "DoesNotFit". The miniport could not start (service "Stopped (System)", Video0 VgaSave). A HAL trace of that layout shows the big window on slot 4 (VGA, class 030000) and "assign slot 0x5: Err(DoesNotFit(2))" for the RAD4 in slot 5. With the VGA card above the RAD4 (the first fixture, slot 6) the RAD4 was first and it worked, which hid this.
+Fix: bridge::pci::plan_big passes over VGA-class cards while another card has such a BAR. rad4-vga-iso-setup now puts the VGA card in slot 4 and the RAD4 in slot 5. The RAD4 is first on the command line: a screendump takes the first display, and with the VGA card first a run saw a 640x480 "Guest has not initialized the display" screen and failed on screen hashes, not on the driver.
+The VGA card is a legitimate second adapter: its stock miniport runs as Video1, so the check expects VgaSave\Device0 there instead of forbidding a second device.
+ok: rad4-vga-iso-setup 364781 (VGA slot 4 below the RAD4 slot 5), rad4-iso-setup 363951, origin200-setup 363952 (VGA card alone still gets the window), origin2000-rad4km-setup 363953.
+
+== 3b. fuel-vpro-vga: the V12 beside QEMU's VGA card
+Cause: the odsy miniport. The video port can call a miniport's FindAdapter again for a second bus; the second call found no display node and fell back to the Octane2's widget 11 (physical 0x1b000000), which a Fuel does not have, so the first access was a bus error. The CD's NodeRequired value, which turned the fallback off, is set under Device0 only. Evidence, from the old driver on the old CD (family CD with NodeRequired): STOP 0x2E, "HAL: bus error ... address 0xe8500004" (the window's base + 4), and S7 = 0x1b000000 in the bug check's register dump, with the stage's SGI-ODSY node for widget 13 in the tree. That the second call is the one which fell back is inferred; the register value and the old code path are the direct evidence, and no run logged the calls.
+Fix: odsy looks only where a display node of its own says (see 4). ok: fuel-vpro-vga-iso-setup 363954 (Video0 odsy, Video1 VgaSave), fuel-vpro-iso-setup 363955, fuel-vpro-desktop 363956, tezro-vpro-iso-setup 363957, onyx350-vpro-iso-setup 363958, octane2-vpro-desktop 363959.
+
+== 4. the display hazard
+odsy no longer falls back to the Octane2's window. "No node" cannot be told from "a VGA card's node, which carries no data", because the video port offers only nodes that have data, so the fallback was only ever safe on an Octane2 and a family CD had to switch it off. Every stage (ip30 chain and not, ip35 chain and not) writes the SGI-ODSY node whenever its probe finds a board, so the fallback never reached a board the stage missed. The NodeRequired value is gone from the INFs, the OEM text files and the CD tests.

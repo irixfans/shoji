@@ -1,0 +1,44 @@
+# O2 (QEMU sgi-origami 98f8c5cff63 (sgi-origami-o2-unified-20261122), -cpu R5000,r5000-ec=3,r5000-ep=5,big-endian=off, 1 GiB), shoji main HAL (windo2) and devarc o2 (no gbe feature), stock aic78xx.sys as the boot miniport from the Jazz-made disk on aic0.0 target 1. tools/bootcheck/boot o2-ntdll, 300 s.
+
+
+devarc: DEVELOPMENT-ONLY ARC loader, not product firmware
+board O2 (IP32), CPU R5000, RAM 128 MiB
+RAM disk at 0xdfc000: 28672 KiB
+SPB at 0x1000, vector 35 entries at 0x1800, restart block 0xa0003338
+memory descriptors:
+  type 0 ExceptionBlock       base 0x00000000 size 0x1000 (4 KiB)
+  type 1 SystemParameterBlock base 0x00001000 size 0x1000 (4 KiB)
+  type 5 FirmwareTemporary    base 0x00002000 size 0x5e000 (376 KiB)
+  type 2 FreeMemory           base 0x00060000 size 0xd9c000 (13936 KiB)
+  type 6 FirmwarePermanent    base 0x00dfc000 size 0x1c00000 (28672 KiB)
+  type 2 FreeMemory           base 0x029fc000 size 0x5604000 (88080 KiB)
+configuration tree:
+  class 0 type 0 key 0 flags 0x0 cfg 0 id 'SGI-IP32'
+    class 1 type 1 key 0 flags 0x0 cfg 0 id 'MIPS-R5000'
+      class 2 type 3 key 17104899 flags 0x0 cfg 0 id ''
+      class 2 type 4 key 17104899 flags 0x0 cfg 0 id ''
+      class 1 type 2 key 0 flags 0x0 cfg 0 id 'MIPS-R5000FPC'
+    class 3 type 12 key 0 flags 0x0 cfg 0 id 'PCI'
+      class 4 type 13 key 0 flags 0x60 cfg 0 id 'RAMDISK-CTL'
+        class 5 type 25 key 0 flags 0x60 cfg 0 id 'DEVARC-RAMDISK'
+      class 4 type 17 key 0 flags 0x78 cfg 64 id 'MACE-UART-A'
+executing multi(0)disk(0)rdisk(0)partition(1)\os\winnt40\osloader.exe
+OS Loader V4.00
+[3;1H
+Press spacebar NOW to invoke Hardware Profile/Last Known Good menu
+[2;1H[arc] GetRelativeTime() = 0
+.[arc] Seek(2, 0, mode 0) = 0
+.[arc] #64 Seek(3, 443392, mode 0) = 0
+[K.[arc] GetEnvironmentVariable("LastKnownGood") = 0xa00027c6
+[J...[arc] #128 Seek(2, 512, mode 0) = 0
+......[arc] Open("multi(0)disk(0)rdisk(0)partition(0)", mode 0) = 0 id 4
+windo2 HAL: CRIME id 0xa1, MACE rev 0x1, Count 100598213 Hz (1421074 Count in 941749 CRIME ticks)
+Microsoft (R) Windows NT (TM) Version 4.0 (Build 1381: Service Pack 1).
+1 System Processor [101 MB Memory] 
+......
+STOP: c0000143 {Missing System File}
+The required system file DISPLAY_DRIVER.DLL is bad or missing.
+
+Restart and set the recovery options in the system control panel
+or the /CRASHDEBUG system start option. If this message reappears,
+contact your system administrator or technical support group.

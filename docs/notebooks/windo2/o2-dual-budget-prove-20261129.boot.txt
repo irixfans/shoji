@@ -1,0 +1,24 @@
+== dualcount
+rc=0
+be: 35296119 instructions from the thunk to the firmware's entry; 5 dots on UART A, the longest silence 7149559 instructions (36.7 ms at 195 MHz)
+le: 58433644 instructions from the thunk to the firmware's entry; 11 dots on UART A, the longest silence 7162825 instructions (36.7 ms at 195 MHz)
+== capture
+run prom-20261129T132417-073254
+done <scratch>/cap 
+rc=0
+total 43988
+drwxrwxr-x 3 user user       28 Nov 29 05:48 assets-root
+-rw-rw-r-- 1 user user        5 Nov 29 06:24 console-mace-a.log
+-rw-rw-r-- 1 user user        0 Nov 29 06:24 console-mace-b.log
+-rw-rw-r-- 1 user user     1731 Nov 29 06:24 meta.json
+-rw-rw-r-- 1 user user      512 Nov 29 06:24 node0-flash-state.raw
+-rw-rw-r-- 1 user user   524288 Nov 29 06:24 node0-flash.raw
+-rw-rw-r-- 1 user user       24 Nov 29 06:24 nvram0-clock.raw
+-rw-rw-r-- 1 user user      512 Nov 29 06:24 nvram0.raw
+-rw-rw-r-- 1 user user       60 Nov 29 06:24 qemu.stderr
+== dualgaps
+rc=0
+{"step_first_ic": 3918930, "step_last_ic": 39215047, "step_instructions": 35296117, "dots": 5, "longest_silence_instructions": 7149559, "longest_silence_ms": 36.7, "gaps_instructions": [4787375, 7149559, 7107260, 6384658, 4834139, 5033126]}
+real	49m29.111s
+user	0m4.805s
+sys	0m4.388s

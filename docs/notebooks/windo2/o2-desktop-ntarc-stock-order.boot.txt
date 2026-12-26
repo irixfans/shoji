@@ -1,0 +1,43 @@
+# O2 (QEMU sgi-origami 57c5ed7f2e7 (sgi-origami-o2-unified-20261122 with the AIC-7880 embedded-CDB commit 95cc855e628, build-fast), -cpu R5000,r5000-ec=3,r5000-ep=5,big-endian=off, 1 GiB, AT29C040A protection disabled), shoji windo2 HAL, gbe.sys and macekbd.sys, stock aic78xx.sys on aic0.0 target 1, ntarc o2 built with the stock sequencer order (no aic-fifo-first), no RAM disk, snapshot on. STAGE=ntarc tools/bootcheck/boot o2-desktop, 520 s; the stage's own console, ANSI cursor codes removed.
+
+
+ntarc: NT ARC stage
+board O2 (IP32), CPU MIPS-R5000, RAM 128 MiB
+CRIME id 0xa1
+scsi(0) target 1: QEMU    QEMU HARDDISK   2.5+ 202 MiB, 512-byte blocks
+ntarc: GBE CTRLSTAT 0x300ff011 DOTCLOCK 0x10410c VT_XY 0x43e XYMAX 0x326540 FRM 0x7e00001 0x7e00001 PIX_EN 0x52d3eb 0x326300
+boot variables derived from the NT layout on disk
+SPB at 0x1000, vector 35 entries at 0x1800, restart block 0xa0002000
+memory descriptors:
+  type 0 ExceptionBlock       base 0x00000000 size 0x1000 (4 KiB)
+  type 1 SystemParameterBlock base 0x00001000 size 0x1000 (4 KiB)
+  type 6 FirmwarePermanent    base 0x00002000 size 0x2000 (8 KiB)
+  type 5 FirmwareTemporary    base 0x00004000 size 0x5c000 (368 KiB)
+  type 2 FreeMemory           base 0x00060000 size 0x7ba0000 (126592 KiB)
+  type 6 FirmwarePermanent    base 0x07c00000 size 0x400000 (4096 KiB)
+configuration tree:
+  class 0 type 0 key 0 flags 0x0 cfg 0 id 'SGI-IP32'
+    class 1 type 1 key 0 flags 0x0 cfg 0 id 'MIPS-R5000'
+      class 2 type 3 key 17104899 flags 0x0 cfg 0 id ''
+      class 2 type 4 key 17104899 flags 0x0 cfg 0 id ''
+      class 1 type 2 key 0 flags 0x0 cfg 0 id 'MIPS-R5000FPC'
+    class 3 type 12 key 0 flags 0x0 cfg 0 id 'PCI'
+      class 4 type 17 key 0 flags 0x78 cfg 64 id 'MACE-UART-A'
+    class 3 type 10 key 0 flags 0x0 cfg 0 id 'AIC78XX'
+      class 4 type 13 key 1 flags 0x0 cfg 0 id ''
+        class 5 type 25 key 0 flags 0x60 cfg 0 id 'QEMU    QEMU HARDDISK   2.5+'
+    class 3 type 12 key 0 flags 0x0 cfg 0 id 'IP32-Internal Bus'
+      class 4 type 19 key 0 flags 0x50 cfg 56 id 'SGI-CRM, Rev B/C'
+executing scsi(0)disk(1)rdisk(0)partition(1)\os\winnt40\osloader.exe
+OS Loader V4.00
+
+Press spacebar NOW to invoke Hardware Profile/Last Known Good menu
+.............windo2 HAL: CRIME id 0xa1, MACE rev 0x1, Count 100140689 Hz (1411829 Count in 939897 CRIME ticks)
+Microsoft (R) Windows NT (TM) Version 4.0 (Build 1381: Service Pack 1).
+1 System Processor [124 MB Memory] 
+macekbd: keyboard reset replies 00aafa02
+macekbd: keyboard enable replies 0000fa01
+macekbd: mouse reset replies 00aafa03
+macekbd: mouse enable replies 0000fa01
+macekbd: ready
+......

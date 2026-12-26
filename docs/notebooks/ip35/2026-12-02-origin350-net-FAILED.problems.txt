@@ -1,0 +1,11 @@
+bootcheck: pcap: guest to host: 0 echo requests, 0 answered
+bootcheck: pcap: host to guest: 0 echo requests, 0 answered
+bootcheck: pcap: FAILED
+bootcheck: origin350-net: marker not found after offset 10961: bcm570x: BCM5701 at bus address
+bootcheck: origin350-net: marker not found after offset 10961: bcm570x: up, bus level 00000004
+bootcheck: origin350-net: blob guest after offset 0: no match for (Reply from 10\.77\.0\.1: bytes=32 time[<=]\d+ms TTL=64\s+){10}
+bootcheck: origin350-net: blob guest1400 after offset 0: no match for (Reply from 10\.77\.0\.1: bytes=1400 time[<=]\d+ms TTL=64\s+){10}
+bootcheck: origin350-net: blob adapter after offset 0: no match for Description[ .]*: Broadcom BCM5701 Gigabit Ethernet\s+IP Address[ .]*: 10\.77\.0\.2
+bootcheck: origin350-net: blob host after offset 0: no match for 10 packets transmitted, 10 received, 0% packet loss
+bootcheck: origin350-net: blob host1400 after offset 0: no match for 10 packets transmitted, 10 received, 0% packet loss
+bootcheck: origin350-net: FAILED

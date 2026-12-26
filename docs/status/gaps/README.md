@@ -1,0 +1,158 @@
+# Gap list: finishing Windows NT 4.0 on SGI MIPS
+
+[Status overview](../README.md) · [Features by machine](../features.md)
+
+What is left before Windows NT 4.0 is finished on the 13 SGI machines this repository covers. It replaces the gap list of 2026-12-10, which was stale: a week of landings had closed many entries, a few had opened, and one commit (`8f1a10f2`, 2026-12-12) rewrote about 80 desktop and Setup checks, so most passes recorded on 2026-12-11 no longer count. This list comes from an audit of 2026-12-17 against `main` `daec8cc4` and a second reading of that audit that corrected it. Nothing was booted for it. Every "passed" below is a pass recorded in a status page, a commit message or an evidence folder; none was observed.
+
+The machines: Indy, Indigo2, O2, Octane, Octane2, Origin 200, Origin 2000, Onyx2, Origin 300, Fuel, Origin 350, Tezro and Onyx 350. The Visual Workstation (Windows 2000 and XP on x86) is a separate port and is not part of this list.
+
+Everything runs in emulation (QEMU or iris). Nothing has run on real hardware.
+
+## Definition of done
+
+A machine is finished when all four hold:
+
+1. **It boots NT from our rebuilt little-endian PROM**, with the chain loader (`chainload/`) only installing that PROM, and the switch to IRIX and back works. "Rebuilt" means every PROM function is rebuilt in Rust and NT boots from the result. SGI instruction sequences kept in `naked_asm!` blocks are allowed for now. On the Indy and Indigo2 "installed" means the rebuilt image loaded by iris (on hardware, a burned chip); they have no chain-loader rung.
+2. **Every row of the machine's table in [features](../features.md) works**, or is marked "the product has none" or "not supported" with a reason.
+3. **Every guest check passes on current `main`**, and each failure has a confirmed cause.
+4. **The status page is regenerated** from the results (TOOL-STATUS).
+
+### The one done rule
+
+One rule marks an item `done` in every stream. An item is `done` when a boot check passed on or after 2026-12-10 and:
+
+- the check file has not been edited in a later commit than the pass,
+- no `needs_code` item for the behaviour is open, and
+- no later run of the same check failed or stopped unfinished.
+
+A pass and an edit on the same day count as in order unless a report or commit says otherwise. A check that runs on every build (a host test, `dualpack.py check`) counts as done while it passes. Code changed outside the check file is not tracked per row: TOOL-CAMPAIGN reruns every check on one `main` before anything is called finished.
+
+Everything else whose code and check exist is `needs_guest_run_only`, with the prerequisite named as "After ...". A multiprocessor check that stops with STOP 0xA in NT's own image-mapping race (D-0040) has failed with a known cause: it is never retried (IP27-09 found no HAL-side avoidance).
+
+### Status labels
+
+| Label | Meaning |
+|---|---|
+| done | Passes the one done rule, with the evidence cited |
+| done_by_host_test | The proof is a host test, rated on the board's or chip's manual page (ruling 6): cache-error handlers, graphics microcode hand-over, board OpenGL tokens. The emulator does not execute these paths |
+| needs_code | Something must be written or changed. Carries a size (S: under a day, one file or a few lines; M: several files in one crate or directory; L: a new subsystem or several crates) and the crates or directories touched, so no two agents share one |
+| needs_guest_run_only | The code and the check exist; a run on current `main` is missing, or an earlier pass no longer counts |
+| blocked_fact | A hardware fact nobody has. The item names the fact and the reverse-engineering repository that should hold it |
+| product_has_none | The product has no such part |
+| not_supported | The product has it, and this pass does not support it (ruling 7 or 14), with the reason |
+| dropped | Not wanted, with the reason (fidelity-only, superseded, or no features row depends on it) |
+
+There are no open decisions: every decision item of the first audit was settled by the rulings below.
+
+## Rulings
+
+Numbers 1 to 12 are the owner's rulings of 2026-12-17. The last three rows are earlier rulings this list applies.
+
+| # | Ruling | Applied in |
+|---|---|---|
+| 1 | Octane switch to IRIX is in scope. Blocked on where HEART gets its reset byte-order word (repository chips, `platforms/ip30/reset-byte-order.md`); if that cannot be obtained, the byte order is chosen at emulator launch | FW-OCT-07 |
+| 2 | O2 switch back is proved; IRIX disks come from the existing images the tezro-iris work made, and none are built (amended 2026-12-17) | FW-O2-06, FW-O2-07, FW-X06 |
+| 3 | Indy and Indigo2 "installed" means the rebuilt PROM image loaded by iris; no chain-loader rung | the Indy and Indigo2 ladders in [firmware](firmware.md) |
+| 4 | The iris branch `indy/nt` lands on iris main through upstream pull requests (owner the iris upstreaming effort) | IP22-01 |
+| 5 | NT 4.0's own multiprocessor STOP 0xA race: a check that hits exactly that stop is a failure with a known cause, never retried; one item looks for a HAL-side avoidance | IP27-09 |
+| 6 | Cache-error handlers and graphics microcode are proven by host tests, rated on the manual page | IP22-21, IP27-28, IP30-16, IP32-22, IP35-18, GFX-EX-07, GFX-IM-12, GFX-VP-11, GFX-KN-05, TOOL-RATE |
+| 7 | Not supported in this pass: O2 1600SW flat panel and PCI slot, Octane parallel port and Dual Channel Display, Indy parallel, VINO and GIO slots, Indigo2 EISA slots, flat-panel Express boards, IP27 USB, Onyx 3000 | IP32-23, GFX-O2-09, IP30-14, GFX-VP-12, IP22-22, IP22-23, GFX-EX-04, IP27-20, GFX-KN-06 |
+| 8 | Headless IP35 console: stock `vga.sys` at 640 x 480 (on `main` since `4b1ae2b6`) | GFX-IP35-01 |
+| 9 | RAD4 OpenGL is NT's software OpenGL; the row says so | GFX-RAD-04, GFX-RAD-05 |
+| 10 | The IP35 HAL reads the L1 brick type to name Origin 350, Tezro or Onyx 350 | IP35-04 |
+| 11 | Newport: its boot mode only counts as works | GFX-NP-01, GFX-NP-02 |
+| 12 | O2 PROM fonts and logo copied from the user's image at build time count as rebuilt | FW-O2-16 |
+| 14 of the program plan | NT Server only on server products: Indy, Indigo2, Octane, Octane2, O2 and Fuel are not_supported for Server | IP22-13, IP30-10, IP32-05, IP35-47 |
+| program plan | USB only where the plan lists it ([program plan](../../plans/program.md) section 1) | IP22-12, IP35-46, IP35-56, IP35-66, IP35-74 |
+| 2026-12-10 | The RAD4 display DLL is `rad4disp.dll`; the Setup owner placeholders are decided (yes to all); both are code or done, not decisions | GFX-RAD-06, TOOL-OEM |
+
+James also decided (2026-12-17): audio installs through the Multimedia applet, as a real user would; the Fuel's DM8 sound option is `needs_code`; USB is in scope on all five IP35 machines, as the program plan lists it; no IRIX disk is built, the switch proofs use the existing IRIX images (FW-X06).
+
+## How the list is organised
+
+Each piece of work lives in exactly one stream; other streams point to it by id.
+
+| Stream | Owns |
+|---|---|
+| [firmware](firmware.md) | Rebuilding PROM functions, little-endian images, flash layout, installers, moving checks onto the PROM route, retiring the stage, the switch to IRIX and back, and a six-rung ladder for each of the 13 machines |
+| [graphics](graphics.md) | Every board driver and every check that draws, runs OpenGL or ends in a STOP screen: Newport, Express, IMPACT, VPro, KONA, RAD4, CRIME and GBE, the headless console |
+| [ip22](ip22.md) | Indy and Indigo2: the rest of each machine |
+| [ip27](ip27.md) | Origin 200, Origin 2000 and Onyx2 |
+| [ip30](ip30.md) | Octane and Octane2 |
+| [ip32](ip32.md) | O2 |
+| [ip35](ip35.md) | Origin 300, Fuel, Origin 350, Tezro and Onyx 350 |
+| this page | Status-page regeneration, install and probe tooling, the final campaign |
+
+An item has an id, the machine, a title, a status, a size for code, the crates or directories it touches, the evidence (a commit, a file and line, a fact entry), and the checks that prove it. Checks are the files in `tools/bootcheck/checks`; each of the 197 appears once in the "Checks owned by this stream" table of one stream, with its last recorded result and what the done rule says about it. "New" marks a check that does not exist yet.
+
+## Summary
+
+Items by stream and status. Generated from the tables of this directory.
+
+| Stream | done | done_by_host_test | needs_code | needs_guest_run_only | blocked_fact | product_has_none | not_supported | dropped | total |
+|---|---|---|---|---|---|---|---|---|---|
+| [firmware](firmware.md) | 36 | 0 | 33 | 11 | 0 | 1 | 11 | 5 | 97 |
+| [graphics](graphics.md) | 35 | 4 | 12 | 8 | 0 | 0 | 9 | 4 | 72 |
+| [ip22](ip22.md) | 9 | 1 | 4 | 2 | 0 | 2 | 8 | 1 | 27 |
+| [ip27](ip27.md) | 22 | 1 | 1 | 8 | 0 | 0 | 4 | 1 | 37 |
+| [ip30](ip30.md) | 14 | 1 | 1 | 6 | 0 | 1 | 4 | 1 | 28 |
+| [ip32](ip32.md) | 11 | 1 | 5 | 6 | 0 | 4 | 4 | 2 | 33 |
+| [ip35](ip35.md) | 42 | 1 | 4 | 9 | 1 | 1 | 1 | 4 | 63 |
+| this page (TOOL) | 0 | 0 | 7 | 1 | 0 | 0 | 0 | 0 | 8 |
+| **all** | **169** | **9** | **67** | **51** | **1** | **9** | **41** | **18** | **365** |
+
+| **all** | **77** | **9** | **122** | **72** | **41** | **9** | **12** | **18** | **360** |
+
+Code items (`needs_code`) by size. S is under a day, M is several files in one crate or directory, L is a new subsystem.
+
+| Stream | S | M | L | total |
+|---|---|---|---|---|
+| [firmware](firmware.md) | 10 | 12 | 11 | 33 |
+| [graphics](graphics.md) | 3 | 8 | 1 | 12 |
+| [ip22](ip22.md) | 1 | 0 | 1 | 2 |
+| [ip27](ip27.md) | 1 | 0 | 0 | 1 |
+| [ip30](ip30.md) | 1 | 0 | 0 | 1 |
+| [ip32](ip32.md) | 3 | 2 | 0 | 5 |
+| [ip35](ip35.md) | 3 | 2 | 0 | 5 |
+| this page (TOOL) | 3 | 4 | 0 | 7 |
+| **all** | **25** | **28** | **13** | **66** |
+
+| **all** | **68** | **37** | **17** | **122** |
+
+## Cross-cutting items
+
+| Id | Machine | Item | Status | Size | Touches | Evidence | Checks |
+|---|---|---|---|---|---|---|---|
+| TOOL-STATUS | all | The status pages are stale: `docs/status/features.md` and every machine page say "state as of 2026-12-05, `0ff48d68`", and no tool reads them (`grep docs/status tools` finds `tools/build` only). Write one generator: it reads a per-run verdict record (check, `main` revision, QEMU revision, date, verdict; kept in the evidence store) and rewrites the row states and counts in `features.md`, the overview and each machine page, then run it once. Machine items name this item instead of editing pages by hand. `tools/status-site` builds a notebook site and is a model, not the tool | needs_code | M | tools/bootcheck/bootcheck, tools/status-site, docs/status | audit of 2026-12-17: the 2026-12-11 and 12-12 passes are only partly recorded | none (a test that regenerates the pages from a fixed record) |
+| TOOL-CAMPAIGN | all | The final rerun of every check on one `main` through `tools/bootslot/bootslot`, after the code items close. It feeds TOOL-STATUS and settles every `needs_guest_run_only` item. A failure gets a confirmed cause before it counts; a STOP 0xA race hit is recorded, never retried | needs_guest_run_only | - | none expected | the one done rule | all 200 checks |
+| TOOL-NETADDR | all | The harness half of the net-address checks: every net check compares the guest's source address with the machine's configured one (`--guest-mac`, `tools/bootcheck/bootcheck:1217`; only the Octane passes it) and a variant sets a user `NetworkAddress` and expects it to win. Machine items: IP22-05, IP27-31, IP30-06, IP32-07, IP35-06 | needs_code | M | tools/bootcheck/boot, tools/bootcheck/bootcheck | `boot:1081,1463` compare IP addresses only | the net checks of every machine |
+| TOOL-PROBE | all | One guest probe disk for the NT 4.0 behaviours the answer sets rely on and nobody has observed: the Display applet's third-party INF dialect; whether a `TXTSETUP.SIF` display entry can write `Device0`; first-boot serial-port protection; the adapter service name under Setup (`ioc3net01`) and the `[Network]` answer keys; `NdisMQueryAdapterResources`. Each result goes in the fact page that names it. No reverse-engineering repository holds these: they are NT behaviour, recorded in `docs/designs/oem-driver-install.md` | needs_code | M | tools/ntsetup/probe, tools/ntsetup/probes, tools/ntsetup/probecheck | second reading of the audit of 2026-12-17; the owners the 2026-12-10 list names | none (the probe disk's own check) |
+| TOOL-OEM | all | OEM disk tooling: a `scsi` class in `tools/ntsetup/mktxtsetup` (`mkoem` has one, line 38) so `ql12160` moves to the OEM CD's `TXTSETUP.SIF`; the recorded update by layout (`tools/ntsetup/update:34`, `LAYOUT_CLASSES = {}`); the checkinstall assertions that are missing (bench Run value, `BusType`, display `Device0`, the O2 Server service-pack level); the Origin 300 autorun-window flake and the winnt32 oracle (`tools/bootcheck/boot:213` still waits for it); apply the decided owner placeholders (OEM disk label, tag files, `ComputerType` strings, one OEM disk per family) | needs_code | M | tools/ntsetup, tools/bootcheck/boot | audit of 2026-12-17 | `test_mkoem.py`, `test_mktxtsetup.py`, `test_checkinstall.py` (host) |
+| TOOL-NDIS | Octane, Indy, Indigo2, Origin 200, Origin 2000, Onyx2, Origin 300, Fuel | Network driver details: a note and a test for a `NetworkAddress` that is absent as against malformed; a bus with more than one one-wire part. `crates/seeq8003/src/enet_cfg.rs:81` already uses `ndis_eth::addr::from_resource_list` | needs_code | S | crates/ndis-eth, drivers/ioc3net, crates/seeq8003 | second reading of the audit of 2026-12-17 | host tests |
+| TOOL-RATE | all | Manual-page rating rows for the host-test-only proofs (ruling 6): each cache-error handler and each graphics-microcode path names its tests and carries one of the six ratings in QEMU's `docs/devel/sgi-manual-pages.rst`. Not checked in this audit: whether any page already has the row | needs_code | S | docs/system/mips/sgi (QEMU sgi-origami), docs/status | ruling 6 | none |
+| TOOL-GLUE | all | Audit the glue the original list named: workspace members, lock files, `drivers/test.sh`, boot-script case lines, stage-build copies, `test_mkoem` tables. Mostly closed (`crates/ehci`, `usbehci` and `odsy-gl` are workspace members); nobody recorded which lines are | needs_code | S | Cargo.toml, drivers/test.sh, tools/bootcheck/boot | second reading of the audit of 2026-12-17 | `drivers/test.sh` |
+
+Install and probe tooling is only here; machine streams name it when a check waits on it. Everything outside shoji (`irix-images`, the QEMU `sgi-origami` branch, the iris repository) is named in the item that needs it.
+
+## Facts to find, by repository
+
+The `blocked_fact` items, grouped by the reverse-engineering repository that should hold the fact. A fact lands there first; the machine item then moves to `needs_code`.
+
+| Repository | Items |
+|---|---|
+| chips | IP35-05 |
+
+## Checks, by verdict
+
+The verdict is what the one done rule says about the last recorded result of each check. It is not a run.
+
+| Stream | pass stands | pass void | old pass | never run | failing | refused by the harness | no verdict | no verdict recorded | not passing | no run record kept | no recorded result | total |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| [firmware](firmware.md) | 6 | 8 | 11 | 1 | 9 | 1 | 0 | 0 | 0 | 0 | 0 | 36 |
+| [graphics](graphics.md) | 22 | 2 | 14 | 11 | 4 | 1 | 1 | 0 | 1 | 1 | 0 | 57 |
+| [ip22](ip22.md) | 10 | 4 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 14 |
+| [ip27](ip27.md) | 5 | 14 | 7 | 7 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 33 |
+| [ip30](ip30.md) | 17 | 0 | 1 | 1 | 3 | 0 | 0 | 0 | 0 | 0 | 0 | 22 |
+| [ip32](ip32.md) | 5 | 5 | 0 | 0 | 0 | 1 | 0 | 0 | 0 | 0 | 0 | 11 |
+| [ip35](ip35.md) | 11 | 1 | 5 | 18 | 5 | 3 | 1 | 1 | 0 | 0 | 0 | 45 |
+| **all** | **76** | **34** | **38** | **38** | **21** | **6** | **2** | **1** | **1** | **1** | **0** | **218** |

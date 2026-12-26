@@ -1,0 +1,3 @@
+requests: identical, 1152307; 851 reads returned a different value (diagnostic)
+ram stores: identical, 1324 records (3684689 stock and 24115351 ours stores before the ram lines)
+console: identical, 477 bytes

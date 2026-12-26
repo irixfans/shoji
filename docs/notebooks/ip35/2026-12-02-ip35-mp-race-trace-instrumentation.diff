@@ -1,0 +1,48 @@
+diff --git a/ip35/hal/src/exports.rs b/ip35/hal/src/exports.rs
+index 40dde607..999d4a29 100644
+--- a/ip35/hal/src/exports.rs
++++ b/ip35/hal/src/exports.rs
+@@ -669,6 +669,7 @@ pub unsafe extern "C" fn HalGetInterruptVector(_interface: u32, bus: u32, level:
+ 
+ #[no_mangle]
+ pub unsafe extern "C" fn HalEnableSystemInterrupt(vector: u32, _irql: u8, _mode: u32) -> u8 {
++    trace_blocks("enable irq");
+     trace!("HAL: enable vector {:#x}\n", vector);
+     let s = st();
+     match irq::source_on(&s.platform, vector) {
+@@ -715,6 +716,7 @@ pub unsafe extern "C" fn HalRequestIpi(mask: u32) {
+ 
+ #[no_mangle]
+ pub unsafe extern "C" fn HalStartNextProcessor(loader_block: *mut c_void, state: *mut c_void) -> u8 {
++    trace_blocks("start entry");
+     // the firmware parks a processor on its restart block (devarc's `secondary`); this takes the
+     // first block that is ready and not started, as the shipped multiprocessor HALs do
+     const READY: u32 = 0x40;
+@@ -751,9 +753,27 @@ pub unsafe extern "C" fn HalStartNextProcessor(loader_block: *mut c_void, state:
+         rb = core::ptr::read_volatile(rb.add(3)) as *mut u32;
+         number += 1;
+     }
++    trace_blocks("start FALSE");
+     FALSE
+ }
+ 
++#[allow(unused_variables)]
++unsafe fn trace_blocks(tag: &str) {
++    #[cfg(feature = "trace")]
++    {
++        let s = st();
++        let mut rb = core::ptr::read_volatile((0x8000_1000usize + 12) as *const u32) as *mut u32;
++        let mut st0 = [0xffff_ffffu32; 4];
++        let mut n = 0;
++        while !rb.is_null() && n < 4 {
++            st0[n] = core::ptr::read_volatile(rb.add(7));
++            rb = core::ptr::read_volatile(rb.add(3)) as *mut u32;
++            n += 1;
++        }
++        trace!("HAL: {} rt {} slices {} status [{:#x} {:#x} {:#x} {:#x}]\n", tag, clock::rt_count(&mut Mmio), s.platform.cpu_slices, st0[0], st0[1], st0[2], st0[3]);
++    }
++}
++
+ /// The Hub real-time counter, shared by the node's CPUs, at 1.25 MHz.
+ #[no_mangle]
+ pub unsafe extern "C" fn KeQueryPerformanceCounter(frequency: *mut _LARGE_INTEGER) -> _LARGE_INTEGER {

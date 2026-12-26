@@ -1,0 +1,172 @@
+
+devarc: bring-up and diagnostics firmware
+board Origin 300 (IP35), CPU R14000, RAM 256 MiB
+head F slot 1: 1077:1216 class 010000
+head F slot 4: 10a9:0003 class ff0000
+head F slot 5: 11c1:5802 class 0c0310
+head E slot 1: 1077:1020 class 010000
+head E slot 2: 10a9:0003 class ff0000
+head E slot 3: 1234:1111 class 030000
+IOC3 card in slot 2 at PCI 0x11000000
+scsi(0) target 1: QEMU    QEMU HARDDISK   2.5+ 2048 MiB, 512-byte blocks
+scsi(0) target 4: QEMU    QEMU CD-ROM     2.5+ 613 MiB, 2048-byte blocks
+no NT system on disk: running Setup from the CD
+SPB at 0x1000, vector 35 entries at 0x1800, restart block 0xa0003000
+memory descriptors:
+  type 0 ExceptionBlock       base 0x00000000 size 0x1000 (4 KiB)
+  type 1 SystemParameterBlock base 0x00001000 size 0x1000 (4 KiB)
+  type 6 FirmwarePermanent    base 0x00002000 size 0x2000 (8 KiB)
+  type 5 FirmwareTemporary    base 0x00004000 size 0x5c000 (368 KiB)
+  type 2 FreeMemory           base 0x00060000 size 0xffa0000 (261760 KiB)
+configuration tree:
+  class 0 type 0 key 0 flags 0x0 cfg 80 id 'SGI-IP35'
+    class 1 type 1 key 0 flags 0x0 cfg 0 id 'MIPS-R14000'
+      class 2 type 3 key 17170435 flags 0x0 cfg 0 id ''
+      class 2 type 4 key 17104899 flags 0x0 cfg 0 id ''
+      class 1 type 2 key 0 flags 0x0 cfg 0 id 'MIPS-R14000FPC'
+    class 1 type 1 key 1 flags 0x0 cfg 0 id 'MIPS-R14000'
+      class 2 type 3 key 17170435 flags 0x0 cfg 0 id ''
+      class 2 type 4 key 17104899 flags 0x0 cfg 0 id ''
+      class 1 type 2 key 1 flags 0x0 cfg 0 id 'MIPS-R14000FPC'
+    class 3 type 12 key 0 flags 0x0 cfg 0 id 'IOC3'
+    class 3 type 12 key 0 flags 0x0 cfg 0 id 'PCI'
+    class 3 type 12 key 1 flags 0x0 cfg 0 id 'IOC3'
+      class 4 type 22 key 0 flags 0x20 cfg 0 id 'IOC3-PS2'
+        class 5 type 32 key 0 flags 0x20 cfg 0 id 'PCAT_ENHANCED'
+      class 4 type 21 key 0 flags 0x20 cfg 0 id 'IOC3-PS2'
+        class 5 type 31 key 0 flags 0x20 cfg 0 id 'PS2 MOUSE'
+    class 3 type 12 key 0 flags 0x0 cfg 0 id 'IP35-Internal Bus'
+      class 4 type 19 key 0 flags 0x40 cfg 40 id 'S3'
+    class 3 type 10 key 0 flags 0x0 cfg 0 id 'QL10WNT'
+      class 4 type 13 key 1 flags 0x0 cfg 0 id ''
+        class 5 type 25 key 0 flags 0x60 cfg 0 id 'QEMU    QEMU HARDDISK   2.5+'
+      class 4 type 15 key 4 flags 0x0 cfg 0 id ''
+        class 5 type 26 key 0 flags 0x26 cfg 0 id 'QEMU    QEMU CD-ROM     2.5+'
+executing scsi(0)cdrom(4)fdisk(0)\mips\setupldr
+[4;6H[0m[37m[44m[4;1H[2K[5;1H[2K[6;1H[2K[7;1H[2K[8;1H[2K[9;1H[2K[10;1H[2K[11;1H[2K[12;1H[2K[13;1H[2K[14;1H[2K[15;1H[2K[16;1H[2K[17;1H[2K[18;1H[2K[19;1H[2K[20;1H[2K[21;1H[2K[22;1H[2K[23;1H[2K[24;1H[2K[1;1H[3;1H[2K[2;1H[2K[1;1H[2K[0m[30m[47m[25;1H  [25;3H                                                                              [0m[37m[44m[6;1H[3;1H[2K[2;1H[2K[1;1H[2K
+ Windows NT Setup
+ออออออออออออออออออ
+[4;1H[2K[5;1H[2K[6;1H[2K[7;1H[2K[8;1H[2K[9;1H[2K[10;1H[2K[11;1H[2K[12;1H[2K[13;1H[2K[14;1H[2K[15;1H[2K[16;1H[2K[17;1H[2K[18;1H[2K[19;1H[2K[20;1H[2K[21;1H[2K[22;1H[2K[23;1H[2K[24;1H[2K[1;1H[0m[30m[47m[25;1H  [25;3HSetup is loading files (Windows NT Executive)...                              [0m[37m[44m[6;1H[4;1H[2K[5;1H[2K[6;1H[2K[7;1H[2K[8;1H[2K[9;1H[2K[10;1H[2K[11;1H[2K[12;1H[2K[13;1H[2K[14;1H[2K[15;1H[2K[16;1H[2K[17;1H[2K[18;1H[2K[19;1H[2K[20;1H[2K[21;1H[2K[22;1H[2K[23;1H[2K[24;1H[2K[1;1H[0m[30m[47m[25;1H  [25;3HSetup is loading files (SGI Origin 300 (IP35) Multiprocessor)...              [0m[37m[44m[6;1H[4;1H[2K[5;1H[2K[6;1H[2K[7;1H[2K[8;1H[2K[9;1H[2K[10;1H[2K[11;1H[2K[12;1H[2K[13;1H[2K[14;1H[2K[15;1H[2K[16;1H[2K[17;1H[2K[18;1H[2K[19;1H[2K[20;1H[2K[21;1H[2K[22;1H[2K[23;1H[2K[24;1H[2K[1;1H[0m[30m[47m[25;1H  [25;3H                                                                              [0m[37m[44m[6;1H[0m[30m[47m[25;1H  [25;3HSetup is loading files (Windows NT Configuration Data)...                     [0m[37m[44m[6;1H[0m[30m[47m[25;1H  [25;3HSetup is loading files (Setup Font)...                                        [0m[37m[44m[6;1H[0m[30m[47m[25;1H  [25;3HSetup is loading files (Locale-Specific Data)...                              [0m[37m[44m[6;1H[0m[30m[47m[25;1H  [25;3HSetup is loading files (Locale-Specific Data)...                              [0m[37m[44m[6;1H[0m[30m[47m[25;1H  [25;3HSetup is loading files (Locale-Specific Data)...                              [0m[37m[44m[6;1H[0m[30m[47m[25;1H  [25;3HSetup is loading files (Windows NT Setup)...                                  [0m[37m[44m[6;1H[0m[30m[47m[25;1H  [25;3HSetup is loading files (Windows NT Setup)...                                  [0m[37m[44m[6;1H[0m[30m[47m[25;1H  [25;3HSetup is loading files (PCMCIA Support)...                                    [0m[37m[44m[6;1H[0m[30m[47m[25;1H  [25;3HSetup is loading files (SCSI Port Driver)...                                  [0m[37m[44m[6;1H[0m[30m[47m[25;1H  [25;3HSetup is loading files (QLogic PCI SCSI Host Adapter)...                      [0m[37m[44m[6;1H[0m[30m[47m[25;1H  [25;3HSetup is loading files (ESDI/IDE Hard Disk)...                                [0m[37m[44m[6;1H[0m[30m[47m[25;1H  [25;3HSetup is loading files (Windows NT File System (NTFS))...                     [0m[37m[44m[6;1H[0m[30m[47m[25;1H  [25;3HSetup is loading files (Video Driver)...                                      [0m[37m[44m[6;1H[0m[30m[47m[25;1H  [25;3HSetup is loading files (Video Driver)...                                      [0m[37m[44m[6;1H[0m[30m[47m[25;1H  [25;3HSetup is loading files (Floppy Disk Driver)...                                [0m[37m[44m[6;1H[0m[30m[47m[25;1H  [25;3HSetup is loading files (SCSI CD-ROM)...                                       [0m[37m[44m[6;1H[0m[30m[47m[25;1H  [25;3HSetup is loading files (SCSI CD-ROM)...                                       [0m[37m[44m[6;1H[0m[30m[47m[25;1H  [25;3HSetup is loading files (SCSI Disk)...                                         [0m[37m[44m[6;1H[0m[30m[47m[25;1H  [25;3HSetup is loading files (SCSI Floppy Disk)...                                  [0m[37m[44m[6;1H[0m[30m[47m[25;1H  [25;3HSetup is loading files (Keyboard Driver)...                                   [0m[37m[44m[6;1H[0m[30m[47m[25;1H  [25;3HSetup is loading files (Keyboard Driver)...                                   [0m[37m[44m[6;1H[0m[30m[47m[25;1H  [25;3HSetup is loading files (FAT File System)...                                   [0m[37m[44m[6;1H[0m[30m[47m[25;1H  [25;3HSetup is loading files (CD-ROM File System)...                                [0m[37m[44m[6;1HSindows HAL (IP35): Bedrock 0x2c11006c, XBridge 0x2d002049 at widget 14, nasid 0, cpu A, Count 315698382 Hz
+Microsoft (R) Windows NT (TM) Version 4.0 (Build 1381).
+2 System Processors [256 MB Memory] MultiProcessor Kernel
+ioc3kbd: IOC3 at bus address 11000000
+ioc3kbd: keyboard reset replies 00aafa02
+ioc3kbd: keyboard enable replies 0000fa01
+ioc3kbd: mouse reset replies 00aafa03
+ioc3kbd: mouse enable replies 0000fa01
+ioc3kbd: ready
+
+devarc: bring-up and diagnostics firmware
+board Origin 300 (IP35), CPU R14000, RAM 256 MiB
+head F slot 1: 1077:1216 class 010000
+head F slot 4: 10a9:0003 class ff0000
+head F slot 5: 11c1:5802 class 0c0310
+head E slot 1: 1077:1020 class 010000
+head E slot 2: 10a9:0003 class ff0000
+head E slot 3: 1234:1111 class 030000
+IOC3 card in slot 2 at PCI 0x11000000
+scsi(0) target 1: QEMU    QEMU HARDDISK   2.5+ 2048 MiB, 512-byte blocks
+scsi(0) target 4: QEMU    QEMU CD-ROM     2.5+ 613 MiB, 2048-byte blocks
+boot variables derived from the NT layout on disk
+SPB at 0x1000, vector 35 entries at 0x1800, restart block 0xa0003000
+memory descriptors:
+  type 0 ExceptionBlock       base 0x00000000 size 0x1000 (4 KiB)
+  type 1 SystemParameterBlock base 0x00001000 size 0x1000 (4 KiB)
+  type 6 FirmwarePermanent    base 0x00002000 size 0x2000 (8 KiB)
+  type 5 FirmwareTemporary    base 0x00004000 size 0x5c000 (368 KiB)
+  type 2 FreeMemory           base 0x00060000 size 0xffa0000 (261760 KiB)
+configuration tree:
+  class 0 type 0 key 0 flags 0x0 cfg 80 id 'SGI-IP35'
+    class 1 type 1 key 0 flags 0x0 cfg 0 id 'MIPS-R14000'
+      class 2 type 3 key 17170435 flags 0x0 cfg 0 id ''
+      class 2 type 4 key 17104899 flags 0x0 cfg 0 id ''
+      class 1 type 2 key 0 flags 0x0 cfg 0 id 'MIPS-R14000FPC'
+    class 1 type 1 key 1 flags 0x0 cfg 0 id 'MIPS-R14000'
+      class 2 type 3 key 17170435 flags 0x0 cfg 0 id ''
+      class 2 type 4 key 17104899 flags 0x0 cfg 0 id ''
+      class 1 type 2 key 1 flags 0x0 cfg 0 id 'MIPS-R14000FPC'
+    class 3 type 12 key 0 flags 0x0 cfg 0 id 'IOC3'
+    class 3 type 12 key 0 flags 0x0 cfg 0 id 'PCI'
+    class 3 type 12 key 1 flags 0x0 cfg 0 id 'IOC3'
+      class 4 type 22 key 0 flags 0x20 cfg 0 id 'IOC3-PS2'
+        class 5 type 32 key 0 flags 0x20 cfg 0 id 'PCAT_ENHANCED'
+      class 4 type 21 key 0 flags 0x20 cfg 0 id 'IOC3-PS2'
+        class 5 type 31 key 0 flags 0x20 cfg 0 id 'PS2 MOUSE'
+    class 3 type 12 key 0 flags 0x0 cfg 0 id 'IP35-Internal Bus'
+      class 4 type 19 key 0 flags 0x40 cfg 40 id 'S3'
+    class 3 type 10 key 0 flags 0x0 cfg 0 id 'QL10WNT'
+      class 4 type 13 key 1 flags 0x0 cfg 0 id ''
+        class 5 type 25 key 0 flags 0x60 cfg 0 id 'QEMU    QEMU HARDDISK   2.5+'
+      class 4 type 15 key 4 flags 0x0 cfg 0 id ''
+        class 5 type 26 key 0 flags 0x26 cfg 0 id 'QEMU    QEMU CD-ROM     2.5+'
+executing scsi(0)disk(1)rdisk(0)partition(1)\os\winnt40\osloader.exe
+OS Loader V4.00
+[3;1H
+Press spacebar NOW to invoke Hardware Profile/Last Known Good menu
+[2;1H..[K.[J.........Sindows HAL (IP35): Bedrock 0x2c11006c, XBridge 0x2d002049 at widget 14, nasid 0, cpu A, Count 315625998 Hz
+Microsoft (R) Windows NT (TM) Version 4.0 (Build 1381: Service Pack 1).
+2 System Processors [256 MB Memory] MultiProcessor Kernel
+ioc3kbd: IOC3 at bus address 11000000
+ioc3kbd: keyboard reset replies 00aafa02
+ioc3kbd: keyboard enable replies 0000fa01
+ioc3kbd: mouse reset replies 00aafa03
+ioc3kbd: mouse enable replies 0000fa01
+ioc3kbd: ready
+......
+devarc: bring-up and diagnostics firmware
+board Origin 300 (IP35), CPU R14000, RAM 256 MiB
+head F slot 1: 1077:1216 class 010000
+head F slot 4: 10a9:0003 class ff0000
+head F slot 5: 11c1:5802 class 0c0310
+head E slot 1: 1077:1020 class 010000
+head E slot 2: 10a9:0003 class ff0000
+head E slot 3: 1234:1111 class 030000
+IOC3 card in slot 2 at PCI 0x11000000
+scsi(0) target 1: QEMU    QEMU HARDDISK   2.5+ 2048 MiB, 512-byte blocks
+scsi(0) target 4: QEMU    QEMU CD-ROM     2.5+ 613 MiB, 2048-byte blocks
+boot variables derived from the NT layout on disk
+SPB at 0x1000, vector 35 entries at 0x1800, restart block 0xa0003000
+memory descriptors:
+  type 0 ExceptionBlock       base 0x00000000 size 0x1000 (4 KiB)
+  type 1 SystemParameterBlock base 0x00001000 size 0x1000 (4 KiB)
+  type 6 FirmwarePermanent    base 0x00002000 size 0x2000 (8 KiB)
+  type 5 FirmwareTemporary    base 0x00004000 size 0x5c000 (368 KiB)
+  type 2 FreeMemory           base 0x00060000 size 0xffa0000 (261760 KiB)
+configuration tree:
+  class 0 type 0 key 0 flags 0x0 cfg 80 id 'SGI-IP35'
+    class 1 type 1 key 0 flags 0x0 cfg 0 id 'MIPS-R14000'
+      class 2 type 3 key 17170435 flags 0x0 cfg 0 id ''
+      class 2 type 4 key 17104899 flags 0x0 cfg 0 id ''
+      class 1 type 2 key 0 flags 0x0 cfg 0 id 'MIPS-R14000FPC'
+    class 1 type 1 key 1 flags 0x0 cfg 0 id 'MIPS-R14000'
+      class 2 type 3 key 17170435 flags 0x0 cfg 0 id ''
+      class 2 type 4 key 17104899 flags 0x0 cfg 0 id ''
+      class 1 type 2 key 1 flags 0x0 cfg 0 id 'MIPS-R14000FPC'
+    class 3 type 12 key 0 flags 0x0 cfg 0 id 'IOC3'
+    class 3 type 12 key 0 flags 0x0 cfg 0 id 'PCI'
+    class 3 type 12 key 1 flags 0x0 cfg 0 id 'IOC3'
+      class 4 type 22 key 0 flags 0x20 cfg 0 id 'IOC3-PS2'
+        class 5 type 32 key 0 flags 0x20 cfg 0 id 'PCAT_ENHANCED'
+      class 4 type 21 key 0 flags 0x20 cfg 0 id 'IOC3-PS2'
+        class 5 type 31 key 0 flags 0x20 cfg 0 id 'PS2 MOUSE'
+    class 3 type 12 key 0 flags 0x0 cfg 0 id 'IP35-Internal Bus'
+      class 4 type 19 key 0 flags 0x40 cfg 40 id 'S3'
+    class 3 type 10 key 0 flags 0x0 cfg 0 id 'QL10WNT'
+      class 4 type 13 key 1 flags 0x0 cfg 0 id ''
+        class 5 type 25 key 0 flags 0x60 cfg 0 id 'QEMU    QEMU HARDDISK   2.5+'
+      class 4 type 15 key 4 flags 0x0 cfg 0 id ''
+        class 5 type 26 key 0 flags 0x26 cfg 0 id 'QEMU    QEMU CD-ROM     2.5+'
+executing scsi(0)disk(1)rdisk(0)partition(1)\os\winnt40\osloader.exe
+OS Loader V4.00
+[3;1H
+Press spacebar NOW to invoke Hardware Profile/Last Known Good menu
+[2;1H..[K.[J.........Sindows HAL (IP35): Bedrock 0x2c11006c, XBridge 0x2d002049 at widget 14, nasid 0, cpu A, Count 315642215 Hz
+Microsoft (R) Windows NT (TM) Version 4.0 (Build 1381: Service Pack 1).
+2 System Processors [256 MB Memory] MultiProcessor Kernel
+ioc3kbd: IOC3 at bus address 11000000
+ioc3kbd: keyboard reset replies 00aafa02
+ioc3kbd: keyboard enable replies 0000fa01
+ioc3kbd: mouse reset replies 00aafa03
+ioc3kbd: mouse enable replies 0000fa01
+ioc3kbd: ready
+......

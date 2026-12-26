@@ -1,0 +1,21 @@
+# ip27 package bf harness run, 2026-11-29
+Payload: promkit's ip27prom.bin (sha256 c2c69bf3...), 6.156. ELF: ip27/prom/build.sh in the toolchain image.
+Command: tools/ip27prom-diff/run.py PAYLOAD ELF --only bf.   (and again with --mutate --report)
+
+scenarios: 112 identical, 0 diverge, 0 unreached, 0 skip.
+overlay byte compare: tools/pack/overlay.py output equals SGI's payload over all 22 ranges (22 of 22; none different).
+ip27/prom/build.sh links; check_frameless ok.
+
+--mutate --report (all 22 functions are SGI's instructions, so a mutation changes bytes the scenarios must notice):
+  fn_2f204: 0 of 21 immediates noticed
+  fn_3043c: 3 of 4
+  fn_30498: 1 of 18
+  fn_30ab8: 11 of 26
+  fn_32560: 3 of 4
+  fn_32cbc: 1 of 1
+The tail of the report (the other 16 functions) was cut off in the run's tail output and is not recorded here.
+Weak catches (2f204, 30498) mean the random records seldom reach their inner paths; no stock capture runs them.
+
+Not run: tools/build check in full, any boot, the comparer.
+Two fixes found on the way: tools/ip27prom-diff/scenarios.py on main had a broken MUTATION_FUNCTIONS tuple (three closing parentheses), fixed by hand;
+0x2c104 calls 0x1bc5c, whose symbol is the rebuilt body, so that call is a literal word at SGI's address.

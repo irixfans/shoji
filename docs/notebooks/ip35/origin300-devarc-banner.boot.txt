@@ -1,0 +1,23 @@
+
+devarc: DEVELOPMENT-ONLY ARC loader, not product firmware
+board Origin 300 (IP35), CPU R14000, RAM 128 MiB
+no RAM disk at 0x4000000 (no MBR signature)
+SPB at 0x1000, vector 35 entries at 0x1800, restart block 0xa0003338
+memory descriptors:
+  type 0 ExceptionBlock       base 0x00000000 size 0x1000 (4 KiB)
+  type 1 SystemParameterBlock base 0x00001000 size 0x1000 (4 KiB)
+  type 6 FirmwarePermanent    base 0x00002000 size 0x2000 (8 KiB)
+  type 5 FirmwareTemporary    base 0x00004000 size 0x5c000 (368 KiB)
+  type 2 FreeMemory           base 0x00060000 size 0x7fa0000 (130688 KiB)
+configuration tree:
+  class 0 type 0 key 0 flags 0x0 cfg 60 id 'SGI-IP35'
+    class 1 type 1 key 0 flags 0x0 cfg 0 id 'MIPS-R14000'
+      class 2 type 3 key 17104899 flags 0x0 cfg 0 id ''
+      class 2 type 4 key 17104899 flags 0x0 cfg 0 id ''
+      class 1 type 2 key 0 flags 0x0 cfg 0 id 'MIPS-R14000FPC'
+    class 3 type 12 key 0 flags 0x0 cfg 0 id 'RAMDISK-BUS'
+      class 4 type 13 key 0 flags 0x60 cfg 0 id 'RAMDISK-CTL'
+        class 5 type 25 key 0 flags 0x60 cfg 0 id 'DEVARC-RAMDISK'
+      class 4 type 17 key 0 flags 0x78 cfg 64 id 'IOC3-UART'
+    class 3 type 12 key 0 flags 0x0 cfg 0 id 'PCI'
+nothing to boot

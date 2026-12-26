@@ -1,0 +1,19 @@
+Command: tools/bootcheck/boot origin2000-audio-bus1, 2026-12-04, shoji main c878a0ca plus devarc/ip27: run the Origin stage from RAM, QEMU sgi-origami a6d4df441a5 (test bench build), one run, 49 min 38 s, SECS 2400. FAILED, exit 1: the stage, the HAL and rad1.sys (on PCI bus 1) come up, then ioc3kbd.sys takes a data bus error and NT stops with STOP 0x0000002E.
+
+start 2026-12-04T07:37:20Z
+qemu-system-mips64: warning: nic sgi-ioc3-eth.0 has no peer
+qemu-system-mips64: warning: nic sgi-ioc3-eth.1 has no peer
+bootcheck: origin2000-audio-bus1: audio: capture: 0 frames at 44100 Hz
+bootcheck: origin2000-audio-bus1: audio: no click in the capture
+bootcheck: origin2000-audio-bus1: audio: volume 1: no earlier pass to look after
+bootcheck: origin2000-audio-bus1: audio: FAILED
+bootcheck: origin2000-audio-bus1: marker not found after offset 2544: rad1: DMA writes arrive in native byte order
+bootcheck: origin2000-audio-bus1: marker not found after offset 2682: ioc3kbd: keyboard reset replies 00aafa02
+bootcheck: origin2000-audio-bus1: marker not found after offset 2682: ioc3kbd: mouse reset replies 00aafa03
+bootcheck: origin2000-audio-bus1: marker not found after offset 2682: ioc3kbd: ready
+bootcheck: origin2000-audio-bus1: screen logon-dialog crop [448, 268, 384, 100]: hash 972df864704ab55875e2dbfa84ae4c24765fc160770769fb20a056da76bd5235, check file has bb2a62d51cde972a71fbc79cc7b9c908a56f31ba2b8169fbc3ad6938762d211a
+bootcheck: origin2000-audio-bus1: screen desktop crop [0, 996, 58, 28]: hash 4d5bae23d539027d43b328246fe1280aa1dc4385233de4e7c5732832d5405468, check file has 395b7826dfa144fd467ef764dd1e36fbeb36130690a04df00bcfeb1937749cdf
+bootcheck: origin2000-audio-bus1: audio check FAILED (see its lines above)
+bootcheck: origin2000-audio-bus1: FAILED
+exit 1
+end 2026-12-04T08:26:58Z

@@ -1,0 +1,6 @@
+# origin200-setup on shoji main 7bfa0b5f, QEMU sgi-origami build-fast (worktree o300-seed-rb c44ad17f561: origin sgi-origami 0203503c071 plus four IP35-only commits), NT 4.0 MIPS CD, 128 MiB.
+# tools/bootslot/bootslot tools/bootcheck/boot origin200-setup, one run, 05:07 to 05:37 MST 2026-11-29, host load average about 390. FAIL.
+# serial.log was 0 bytes at the 1800 s cap: no line of the stage ever printed. The run's stderr follows.
+# The gate named in the failing line is the check file's desktop crop (the taskbar). The screen at the cap is origin200-setup-screen-at-cap.png ("Guest has not initialized the display (yet)."); the monitor registers show the CPU in the boot exception vector, Cause 0x8018 (instruction bus error), EPC 0xffffffffb8020054.
+qemu-system-mips64: warning: nic sgi-ioc3-eth.0 has no peer
+bootcheck: screen 0+452+58+28+1c52c4c0c3e44327f5daafacf1457892ed2164d3d9040bec8109c771360df930 never showed, script ends; the screen is in .../serial.log.failed.ppm

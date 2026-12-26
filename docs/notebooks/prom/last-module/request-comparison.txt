@@ -1,0 +1,17 @@
+Final tree (shoji prom-last, firmware built with the user's fonts by bin-build.sh, sha256 1ca5b8e2...), stock capture of 2026-11-23,
+QEMU sgi-origami bee53b3eb8f (R5000 offering e6b6b5dd30f).
+
+== console=d, R10000 offering, to the first "Option? "
+requests: identical, 1117965; 2309 reads returned a different value (diagnostic)
+ram stores: identical, 1324 records (1580954 stock and 1232088 ours stores before the ram lines)
+console: identical, 477 bytes
+
+== console=g, R10000 offering, to the idle graphical menu
+requests: identical, 1198559; 2313 reads returned a different value (diagnostic)
+console: identical, 258 bytes
+screendump identical
+
+== console=d, R5000 offering (ec=3 ep=5), to the first "Option? "
+requests: identical, 338799; 2309 reads returned a different value (diagnostic)
+ram stores: identical, 1324 records (1580784 stock and 1232039 ours stores before the ram lines)
+console: identical, 477 bytes

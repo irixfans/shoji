@@ -1,0 +1,13 @@
+shoji c6771e32, before the commit became 84d6a823 (the big-endian ELF is the same; the acceptance run was at 7cd3e335, which differs from 84d6a823 by one comment line)
+freelink: 908752 bytes, 1341 sections placed
+freelink: ok, 276 relocations, 14 j words, 279 pinned functions
+run prom-20261204T133519-a0d3b8
+requests: identical, 379976; 299 reads returned a different value (diagnostic)
+ram stores: identical, 4965 records (575716 stock and 575716 ours stores before the ram lines); stack rules applied to:
+  ramown 1029509 stock and 33135 ours stores
+  ramloc 5548 stock and 5548 ours stores
+  ramstk 918 stock and 853796 ours stores
+console: identical, 200 bytes
+ours  copy: 0xdde00 bytes equal the image (4 of them as the PROM programmed them into flash first); 568256 stores replayed
+stock copy: 0xdde00 bytes equal the image (4 of them as the PROM programmed them into flash first); 568256 stores replayed
+exit 0

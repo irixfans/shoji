@@ -1,0 +1,39 @@
+# origin200 -smp 2, STAGE=ntarc, QEMU -accel tcg,thread=single (QEMU sgi-origami fcb8415d77e): STOP 0x3B about 65 s into the boot, after the teal desktop is up and before the logon box.
+# State read through QEMU's gdbstub after the stop (second processor = gdb thread 2; it is the one that raised the bug check):
+#   current thread of that processor: winlogon.exe (the process's ImageFileName found through KTHREAD+0x44)
+#   CP0 BadVAddr 0xffffffffde0a5658 (the last TLB miss, not the fault); trap frame of the system call: Fir 0x77e002dc, ra 0x77e05eb8
+#   EXCEPTION_RECORD on the kernel stack at 0xf5bb8a5c: code 0xc0000005, flags 0, address 0xde0167f8, 2 parameters: 0 (read), 4
+#   0xde000000 is win32k.sys (1,966,480 bytes from the installed disk, ImageBase 0xde000000); 0xde0167f8 is the load 'lw t7,4(t6)' where t6 was loaded from the word at 0xde1a1a5c (win32k RVA 0x1a1a5c), which reads 0
+#   the same function tests three other words first (0xde1a1810, 0xde1a6300, 0xde1a1820), all 0 too
+*** STOP: 0x0000003B (0x00000000,0x00000000,0x00000000,0x00000000)
+SYSTEM_SERVICE_EXCEPTION
+Machine State at Call to Bug Check PC : 800F9568 PSR : A000FFA1
+
+AT :       0  V0 :77E002DC  V1 :F5BB9000  A0 :      3B
+A1 :       0  A2 :       0  A3 :       0  T0 :80A28800
+T1 :       1  T2 :80145818  T3 :       0  T4 :       0
+T5 :      1D  T6 :       1  T7 :F5BB5000  T8 :F5BB9000
+T9 :       0  S0 :80145824  S1 :8016743C  S2 :       0
+S3 :F5BB8A5C  S4 :       0  S5 :77E002DC  S6 :F5BB85A8
+S7 :  800000  S8 :F5BB8860  GP :80157A98  SP :F5BB8140
+RA :800F9568  LO :    CBFC  HI :       0  FSR:       0
+F0 :       0  F1 :3FF38000  F2 :       0  F3 :       0
+F4 :3D800000  F5 :       0  F6 :3D800000  F7 :       0
+F8 :3D800000  F9 :       0  F10:3D800000  F11:       0
+F12:BF800000  F13:       0  F14:       0  F15:       0
+F16:       0  F17:       0  F18:       0  F19:       0
+F20:      14  F21:       0  F22:      16  F23:       0
+F24:      18  F25:       0  F26:      1A  F27:       0
+F28:      1C  F29:       0  F30:      1E  F31:       0
+
+Callee-Sp Return-Ra  Dll Base - Name
+ F5BB8140 800F9568 : 80060000 - ntoskrnl.exe
+ F5BB8140 800F956C : 80060000 - ntoskrnl.exe
+ F5BB8140 800F956C : 80060000 - ntoskrnl.exe
+
+IRQL : 8, DPC Active : FALSE, SYSVER 0xf0000565
+Processor Id 9.38, Icache : 32768, Dcache : 32768
+
+Restart and set the recovery options in the system control panel
+or the /CRASHDEBUG system start option. If this message reappears,
+contact your system administrator or technical support group.

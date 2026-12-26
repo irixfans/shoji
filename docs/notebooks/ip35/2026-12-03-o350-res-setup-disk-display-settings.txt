@@ -1,0 +1,17 @@
+\Hardware Profiles\0001\System\CurrentControlSet\Services\VgaSave\Device0 DefaultSettings.BitsPerPel 4 04000000
+\Hardware Profiles\0001\System\CurrentControlSet\Services\VgaSave\Device0 DefaultSettings.XResolution 4 80020000
+\Hardware Profiles\0001\System\CurrentControlSet\Services\VgaSave\Device0 DefaultSettings.YResolution 4 e0010000
+\Hardware Profiles\0001\System\CurrentControlSet\Services\VgaSave\Device0 DefaultSettings.VRefresh 4 01000000
+\Hardware Profiles\0001\System\CurrentControlSet\Services\VgaSave\Device0 DefaultSettings.Flags 4 00000000
+\Hardware Profiles\0001\System\CurrentControlSet\Services\VgaSave\Device0 DefaultSettings.XPanning 4 00000000
+\Hardware Profiles\0001\System\CurrentControlSet\Services\VgaSave\Device0 DefaultSettings.YPanning 4 00000000
+\Services\Jazzg364\Device0 InstalledDisplayDrivers 7 b'f\x00r\x00a\x00m\x00e\x00b\x00u\x00f\x00\x00\x00\x00\x00'
+\Services\VgaSave\Device0 InstalledDisplayDrivers 7 b'v\x00g\x00a\x00\x00\x00\x00\x00'
+\Services\VgaStart\Device0 InstalledDisplayDrivers 7 b'v\x00g\x00a\x00\x00\x00\x00\x00'
+\ControlSet002\Hardware Profiles\0001\System\CurrentControlSet\Services\VgaSave\Device0 DefaultSettings.BitsPerPel 4 04000000
+\ControlSet002\Hardware Profiles\0001\System\CurrentControlSet\Services\VgaSave\Device0 DefaultSettings.XResolution 4 80020000
+\ControlSet002\Hardware Profiles\0001\System\CurrentControlSet\Services\VgaSave\Device0 DefaultSettings.YResolution 4 e0010000
+\ControlSet002\Hardware Profiles\0001\System\CurrentControlSet\Services\VgaSave\Device0 DefaultSettings.VRefresh 4 01000000
+\ControlSet002\Hardware Profiles\0001\System\CurrentControlSet\Services\VgaSave\Device0 DefaultSettings.Flags 4 00000000
+\ControlSet002\Hardware Profiles\0001\System\CurrentControlSet\Services\VgaSave\Device0 DefaultSettings.XPanning 4 00000000
+\ControlSet002\Hardware Profiles\0001\System\CurrentControlSet\Services\VgaSave\Device0 DefaultSettings.YPanning 4 00000000

@@ -1,0 +1,38 @@
+O2 R10000 module under NT before the two HAL fixes: what each run showed. QEMU v11.2.0-rc0-6691-g57c5ed7f2e7d-dirty, o2 with processor=r10000-195mhz-1mb, -cpu R10000,big-endian=off, the little-endian PROM rebuild with the NT ARC layer, Jazz-made install on a snapshot disk, 2026-11-26.
+
+1. HAL as on main (KeNumberTbEntries 48, page-flush window at the Wired index with Wired unchanged). Four runs, four different files:
+--- serial1.log
+STOP: c0000221 {Bad Image Checksum}
+The image COMCTL32.dll is possibly corrupt. The header checksum does not
+match the computed checksum.
+--- serial2.log
+STOP: c000026c {Unable to Load Device Driver}
+\SystemRoot\System32\Drivers\NDIS.SYS device driver could not be loaded.
+Error Status was 0xc0000221
+--- serial3.log
+STOP: c0000221 {Bad Image Checksum}
+The image user32.dll is possibly corrupt. The header checksum does not
+match the computed checksum.
+--- the ARC stage route (STAGE=ntarc o2-desktop), same HAL
+STOP: c0000221 {Bad Image Checksum}
+The image wow32.dll is possibly corrupt. The header checksum does not
+match the computed checksum.
+
+2. RAM after the user32.dll stop of an unfixed run (physical memory 0 to 128 MiB saved with the monitor's pmemsave, every 4 KiB chunk of the file from the disk image looked up by hash): 132 of 134 chunks are in RAM whole; the two at file offsets 0x10000 and 0x11000 (one TLB pair) are in no page of RAM, so the checksum read other pages than the ones the file was read into.
+
+3. KeNumberTbEntries 64 (the kernel's value for PRId implementation 9), window unchanged. Two runs, the same stop at the same place:
+*** STOP: 0x0000000A (0xFFFE5000,0x00000002,0x00000000,0x80138250)
+IRQL_NOT_LESS_OR_EQUAL*** 80138250 has base at 80133000 - hal.dll
+*** STOP: 0x0000000A (0xFFFE7000,0x00000002,0x00000000,0x80138250)
+IRQL_NOT_LESS_OR_EQUAL*** 80138250 has base at 80133000 - hal.dll
+The HAL address 0x80138250 is a Hit Writeback Invalidate D (cache 0x15) at the window address. QEMU's mips_tlb_write trace (index 5 and every window write kept) around the last window write of the second run:
+mips_tlb_write cpu 0 idx 5 entryhi 0xc0000ffffffe605c lo0 0x0 lo1 0xb5bde pagemask 0x0 pc 0xffffffff80138318
+mips_tlb_write cpu 0 idx 5 entryhi 0xc0000ffff5ddc05c lo0 0x4009ab1f lo1 0x400a2d5f pagemask 0x0 pc 0xffffffff80000024
+The first line is the HAL's tlbwi of the window (pc 0x80138318); the second is a TLB refill write (pc 0x80000024, one of many writing random indices) that landed on index 5, the first index tlbwr can pick and the window's, for another page. The HAL's access then misses.
+
+4. Window wired, KeNumberTbEntries 48: the stop comes back.
+STOP: c0000221 {Bad Image Checksum}
+The image user32.dll is possibly corrupt. The header checksum does not
+match the computed checksum.
+
+5. Both fixes: o2-r10000-prom-desktop ok (o2-r10000-prom-desktop-20261126.boot.txt).

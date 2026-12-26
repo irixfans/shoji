@@ -1,0 +1,23 @@
+# QEMU sgi-origami fcb8415d77e (MTTCG), origin2000 two nodes, -smp 2, NTKRNLMP, HAL before the phase-1 change. Trace: mips_cp0_compare_write mips_ext_interrupt_entry mips_cp0_timer_expire.
+# The second processor (cpu 1) takes IP3 at pc 0x80175cec, before its idle calls HalProcessorIdle, and never leaves: 48,872,772 trace lines in 480 s.
+# Hub of node 1 at the end (read from processor 0 through the named window): INT_PEND1 = 1, INT_MASK1_A = 1; processor 1 Cause 0x8800, Status 0x2000fc01.
+
+mips_cp0_compare_write vtime 3031565157 host 911790982139362 cpu 0 saved_pc 0xffffffff80175b08 count 0x00000453 compare 0x00000000 adjacent 1 elapsed 1107 forward 0 matched 0
+mips_ext_interrupt_entry vtime 3231719296 cpu 0 pc 0xffffffff8010ee50 status 0xa000fe81 cause 0x00000220
+mips_cp0_compare_write vtime 3234338959 host 911791184915050 cpu 0 saved_pc 0xffffffff8019e54c count 0x01167bfd compare 0x01242c15 adjacent 0 elapsed 18250749 forward 19147797 matched 0
+mips_cp0_compare_write vtime 3244227109 host 911791194801803 cpu 1 saved_pc 0xffffffff80175b08 count 0x00000203 compare 0x00000000 adjacent 1 elapsed 515 forward 0 matched 0
+mips_cp0_compare_write vtime 3245754740 host 911791196330830 cpu 1 saved_pc 0xffffffff8019e54c count 0x00021b12 compare 0x000fd3a9 adjacent 0 elapsed 138002 forward 1037225 matched 0
+mips_cp0_timer_expire vtime 3249398691 host 911791199977156 cpu 0 saved_pc 0xffffffff80106aac count 0x012b2a6d compare 0x01242c15
+mips_ext_interrupt_entry vtime 3249533065 cpu 0 pc 0xffffffff80106aac status 0xa000f881 cause 0x0000800c
+mips_cp0_compare_write vtime 3249873190 host 911791200450328 cpu 0 saved_pc 0xffffffff8019e54c count 0x012bd13e compare 0x013980d8 adjacent 0 elapsed 19648830 forward 20545752 matched 0
+mips_ext_interrupt_entry vtime 3250304667 cpu 1 pc 0xffffffff80175cec status 0x2000fc01 cause 0x00000800
+mips_ext_interrupt_entry vtime 3250561612 cpu 1 pc 0xffffffff80175cec status 0x2000fc01 cause 0x00000800
+mips_ext_interrupt_entry vtime 3250577187 cpu 1 pc 0xffffffff80175cec status 0x2000fc01 cause 0x00000800
+mips_ext_interrupt_entry vtime 3250593739 cpu 1 pc 0xffffffff80175cec status 0x2000fc01 cause 0x00000800
+mips_ext_interrupt_entry vtime 3250602748 cpu 1 pc 0xffffffff80175cec status 0x2000fc01 cause 0x00000800
+mips_ext_interrupt_entry vtime 3250608406 cpu 1 pc 0xffffffff80175cec status 0x2000fc01 cause 0x00000800
+...
+mips_ext_interrupt_entry vtime 480019002714 cpu 1 pc 0xffffffff80175cec status 0x2000fc01 cause 0x00008800
+mips_ext_interrupt_entry vtime 480019012142 cpu 1 pc 0xffffffff80175cec status 0x2000fc01 cause 0x00008800
+mips_ext_interrupt_entry vtime 480019018358 cpu 1 pc 0xffffffff80175cec status 0x2000fc01 cause 0x00008800
+mips_ext_interrupt_entry vtime 480019026809 cpu 1 pc 0xffffffff80175cec status 0x2000fc01 cause 0x00008800

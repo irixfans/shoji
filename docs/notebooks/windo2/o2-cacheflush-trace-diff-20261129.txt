@@ -1,0 +1,9 @@
+requests: first divergence at request 1151950
+    io r 8 0xffffffffbf300000 0x1f300000
+    io w 8 0xffffffffbf300050 0x1f300050 0x0
+    io w 8 0xffffffffb4000038 0x14000038 0x0
+    io r 8 0xffffffffb4000038 0x14000038 time
+  stock io r 8 0xffffffffbf300000 0x1f300000   (pc 0xffffffff81004d70, record 5120593)
+  ours  io r 8 0xffffffffbf310008 0x1f310008   (pc 0xffffffff8103d55c, record 14800304)
+ram stores: identical, 1324 records (3684689 stock and 13365754 ours stores before the ram lines)
+console: identical, 477 bytes

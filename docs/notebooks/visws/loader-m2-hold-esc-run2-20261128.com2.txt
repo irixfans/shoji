@@ -1,0 +1,18 @@
+vixnt loader: hello from an ARC client, argc 9
+argv[0] = scsi(0)disk(0)rdisk(0)partition(1)\os\vixnt\loader.exe
+OSLoadOptions = /fastdetect /selftest;
+m2 prom 9973 dfa29d33 scsi(0)disk(0)rdisk(0)partition(1)\os\vixnt\m2test.bin
+m2 fat 9973 dfa29d33 scsi(0)disk(0)rdisk(0)partition(1)\os\vixnt\m2test.bin
+m2 iso 7001 15ec78d3 scsi(0)cdrom(1)fdisk(0)\i386\m2iso.bin
+m2 spot prom 1001 3333 0 3333 ff8f2283
+m2 spot fat 1001 3333 0 3333 ff8f2283
+m2 spot iso 1001 3333 0 3333 d3bd53c9
+m2 spot eof 9873 300 0 100 1644b7a9
+m2 spot raw 1001 77 0 77 5b31fccc
+m2 spot raw-end 67076508 300 17 0
+m2 spot cd 40965 3001 0 3001 3789afd0
+m2 spot cd-end 384924 300 17 0
+m2 status missing 14 rw 0
+m2 result ok
+returning to the PROM in 5 s
+vixnt-loader: exit status 0

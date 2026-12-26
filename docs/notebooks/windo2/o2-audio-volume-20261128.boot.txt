@@ -1,0 +1,63 @@
+Command: PROM_UNPACK=<promkit unpack> WORK=... BUILD=... INSTALLED=<Jazz-made install> NT_KITS=<software mirror> QEMU_O2=<o2 build> tools/bootcheck/boot o2-audio, 2026-11-28, QEMU O2 branch 7c422cb2fc8 (build-fast), shoji main 95825113 plus the mixer change, host load average about 190, exit 0. -icount shift=3,sleep=off is the check's default.
+
+Console, then the audio verdict, then what the guest's audiotool wrote to D:
+
+
+
+
+
+                         Running power-on diagnostics...
+
+
+
+
+                           Starting up the system...
+
+               To perform system maintenance instead, press <Esc>
+dks0d1s10: volume header not valid
+
+
+arcfw: NT ARC layer in the PROM, CPU MIPS-R5000
+scsi(0) target 1: QEMU QEMU HARDDISK 202 MiB, 512-byte blocks
+arcfw: executing scsi(0)disk(1)rdisk(0)partition(1)\os\winnt40\osloader.exe
+OS Loader V4.00
+[3;1H
+Press spacebar NOW to invoke Hardware Profile/Last Known Good menu
+[2;1H..[K.[J..........windo2 HAL: CRIME id 0xa1, MACE rev 0x1, Count 100000035 Hz (1409819 Count in 939879 CRIME ticks)
+windo2 HAL: CRIME byte order: reversed
+Microsoft (R) Windows NT (TM) Version 4.0 (Build 1381: Service Pack 1).
+
+1 System Processor [119 MB Memory] 
+
+maceaud: ring block at bus address 01b00000
+maceaud: AD1843 revision 00000001
+maceaud: ready
+macekbd: keyboard reset replies 00aafa02
+macekbd: keyboard enable replies 0000fa01
+macekbd: mouse reset replies 00aafa03
+macekbd: mouse enable replies 0000fa01
+macekbd: ready
+......
+
+bootcheck: o2-audio: audio: capture: 24744000 frames at 48000 Hz
+bootcheck: o2-audio: audio: click starts at frame 6426828.663: the source plays 6424428.663 frames from its own frame numbers; its tone is 93592 frames
+bootcheck: o2-audio: audio: left: gain 0.9981, tone +0.000 frames from where the click puts it, residual 1.85e-05 of the amplitude, 1000 Hz share 1.00000, last frame +0.3 from the source's, over 93360 frames
+bootcheck: o2-audio: audio: right: gain 0.9924, tone +0.001 frames from where the click puts it, residual 1.82e-05 of the amplitude, 2000 Hz share 1.00000, last frame +0.3 from the source's, over 93360 frames
+bootcheck: o2-audio: audio: volume 1 (set 61440, 49152): capture: 24744000 frames at 48000 Hz
+bootcheck: o2-audio: audio: volume 1 (set 61440, 49152): click starts at frame 16191993.663: the source plays 16189593.663 frames from its own frame numbers; its tone is 93592 frames
+bootcheck: o2-audio: audio: volume 1 (set 61440, 49152): left: gain 0.9980 of the expected 0.5957, tone +0.000 frames from where the click puts it, residual 2.55e-05 of the amplitude, 1000 Hz share 1.00000, last frame +0.3 from the source's, over 93360 frames
+bootcheck: o2-audio: audio: volume 1 (set 61440, 49152): right: gain 0.9926 of the expected 0.1059, tone +0.001 frames from where the click puts it, residual 1.22e-04 of the amplitude, 2000 Hz share 1.00000, last frame +0.3 from the source's, over 93360 frames
+bootcheck: o2-audio: audio: ok
+
+D:\audiotool.txt:
+mixer devices 00000001
+wave out devices 00000001
+mixerOpen 00000000
+mixerGetDevCaps 00000000 destinations 00000001
+mixerGetLineInfo 00000000 line 00000000 channels 00000002 controls 00000001
+mixerGetLineControls 00000000 control 00000000 type 50030001 max 0000ffff
+get volume 00000000 left 0000ffff right 0000ffff
+set volume 00000000 left 0000f000 right 0000c000
+get volume 00000000 left 0000f000 right 0000c000
+get volume, one channel 00000000 value 0000f000
+waveOutGetVolume 00000000 c000f000

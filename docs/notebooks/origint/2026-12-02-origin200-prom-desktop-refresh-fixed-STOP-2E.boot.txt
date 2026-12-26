@@ -1,0 +1,18 @@
+refresh: P1:os/winnt40/hal.dll a78d16b357d89d0d
+refresh: D:WINNT/system32/drivers/i8042prt.sys 437ebc340f8b38e5
+refresh: D:WINNT/system32/drivers/rad4.sys 22caf3bce0de0f27
+refresh: D:WINNT/system32/rad4.dll 6d342ec318737b74
+refresh: D:WINNT/system32/config/system 108f3895d9210601
+
+--- boot output, bootcheck lines (path of the run's scratch directory removed; the 'sgi_hub_led' progress lines dropped)
+bootcheck: screen 0+996+58+28+395b7826dfa144fd467ef764dd1e36fbeb36130690a04df00bcfeb1937749cdf never showed, script ends; the screen is in <run>/serial.log.failed.ppm
+bootcheck: origin200-prom-desktop: screen logon-dialog crop [448, 268, 384, 100]: hash 972df864704ab55875e2dbfa84ae4c24765fc160770769fb20a056da76bd5235, check file has bb2a62d51cde972a71fbc79cc7b9c908a56f31ba2b8169fbc3ad6938762d211a
+bootcheck: origin200-prom-desktop: screen desktop crop [0, 996, 58, 28]: hash 4d5bae23d539027d43b328246fe1280aa1dc4385233de4e7c5732832d5405468, check file has 395b7826dfa144fd467ef764dd1e36fbeb36130690a04df00bcfeb1937749cdf
+bootcheck: origin200-prom-desktop: screen sysdm: [Errno 2] No such file or directory: <run>/sysdm.ppm'
+bootcheck: origin200-prom-desktop: screen sysdm: [Errno 2] No such file or directory: <run>/sysdm.ppm'
+bootcheck: origin200-prom-desktop: screen sysdm: [Errno 2] No such file or directory: <run>/sysdm.ppm'
+bootcheck: origin200-prom-desktop: screen winmsd-version: [Errno 2] No such file or directory: <run>/winmsd-version.ppm'
+bootcheck: origin200-prom-desktop: screen winmsd-system: [Errno 2] No such file or directory: <run>/winmsd-system.ppm'
+bootcheck: origin200-prom-desktop: screen winmsd-system: [Errno 2] No such file or directory: <run>/winmsd-system.ppm'
+bootcheck: origin200-prom-desktop: screen winmsd-system: [Errno 2] No such file or directory: <run>/winmsd-system.ppm'
+bootcheck: origin200-prom-desktop: FAILED

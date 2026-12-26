@@ -1,0 +1,3 @@
+bootcheck: origin300-setup: marker not found after offset 2195681: 2 System Processors \[[^]]*\] MultiProcessor Kernel
+bootcheck: origin300-setup: FAILED
+bootcheck: origin300-setup: ok

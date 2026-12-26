@@ -1,0 +1,85 @@
+Command: PROM_UNPACK=<promkit unpack> WORK=... BUILD=... tools/bootslot/bootslot tools/bootcheck/boot o2-audio (shoji origin/main ee28a0c1, QEMU O2 build from the ip32 test bench)
+
+Console, then the audio verdict, then what the guest wrote to D:
+
+
+
+
+                         Running power-on diagnostics...
+
+
+
+                           Starting up the system...
+
+               To perform system maintenance instead, press <Esc>
+dks0d1s10: volume header not valid
+
+arcfw: NT ARC layer in the PROM, CPU MIPS-R5000
+scsi(0) target 1: QEMU QEMU HARDDISK 202 MiB, 512-byte blocks
+arcfw: executing scsi(0)disk(1)rdisk(0)partition(1)\os\winnt40\osloader.exe
+OS Loader V4.00
+[3;1H
+Press spacebar NOW to invoke Hardware Profile/Last Known Good menu
+[2;1H..[K.[J..........Windo2 HAL (IP32): CRIME id 0xa1, MACE rev 0x1, Count 99999894 Hz (1409817 Count in 939879 CRIME ticks)
+windo2 HAL: CRIME byte order: reversed
+Microsoft (R) Windows NT (TM) Version 4.0 (Build 1381: Service Pack 1).
+1 System Processor [119 MB Memory] 
+maceaud: ring block at bus address 01b00000
+maceaud: AD1843 revision 00000001
+maceaud: ready
+macekbd: keyboard reset replies 00aafa02
+macekbd: keyboard enable replies 0000fa01
+macekbd: mouse reset replies 00aafa03
+macekbd: mouse enable replies 0000fa01
+macekbd: ready
+......
+qemu-system-mips64: warning: nic sgi-mace-eth.0 has no peer
+bootcheck: o2-audio: audio: capture: 29767957 frames at 48000 Hz
+bootcheck: o2-audio: audio: click starts at frame 5544996.132: the source plays 5542596.132 frames from its own frame numbers; its tone is 93592 frames
+bootcheck: o2-audio: audio: left: gain 0.9990, tone -0.000 frames from where the click puts it, residual 2.21e-05 of the amplitude, 1000 Hz share 1.00000, last frame +0.9 from the source's, over 93360 frames
+bootcheck: o2-audio: audio: right: gain 0.9961, tone -0.001 frames from where the click puts it, residual 1.75e-05 of the amplitude, 2000 Hz share 1.00000, last frame -0.1 from the source's, over 93360 frames
+bootcheck: o2-audio: audio: volume 1 (set 61440, 49152): capture: 29767957 frames at 48000 Hz
+bootcheck: o2-audio: audio: volume 1 (set 61440, 49152): click starts at frame 14612529.132: the source plays 14610129.132 frames from its own frame numbers; its tone is 93592 frames
+bootcheck: o2-audio: audio: volume 1 (set 61440, 49152): left: gain 0.9990 of the expected 0.5957, tone -0.000 frames from where the click puts it, residual 3.05e-05 of the amplitude, 1000 Hz share 1.00000, last frame +0.9 from the source's, over 93360 frames
+bootcheck: o2-audio: audio: volume 1 (set 61440, 49152): right: gain 0.9964 of the expected 0.1059, tone -0.001 frames from where the click puts it, residual 1.90e-04 of the amplitude, 2000 Hz share 1.00000, last frame -0.1 from the source's, over 93360 frames
+bootcheck: o2-audio: audio: ok
+bootcheck: o2-audio: record: recording: 65536 frames at 22050 Hz
+bootcheck: o2-audio: record: left: gain 0.9986, residual 4.53e-04 of the amplitude, 1000 Hz share 1.00000, over 63331 frames
+bootcheck: o2-audio: record: right: gain 0.9943, residual 1.82e-03 of the amplitude, 2000 Hz share 1.00000, over 63331 frames
+bootcheck: o2-audio: record: ok
+guest audiotool.txt:
+mixer devices 00000001
+wave out devices 00000001
+mixerOpen 00000000
+mixerGetDevCaps 00000000 destinations 00000001
+mixerGetLineInfo 00000000 line 00000000 channels 00000002 controls 00000001
+mixerGetLineControls 00000000 control 00000000 type 50030001 max 0000ffff
+get volume 00000000 left 0000ffff right 0000ffff
+set volume 00000000 left 0000f000 right 0000c000
+get volume 00000000 left 0000f000 right 0000c000
+get volume, one channel 00000000 value 0000f000
+waveOutGetVolume 00000000 c000f000
+guest audiorec.txt:
+wave in devices 00000001
+waveInOpen 00000000 rate 00005622
+waveInStart 00000000
+waveInStop 00000000
+buffer 00000000 recorded 00004000 flags 00000003
+buffer 00000001 recorded 00004000 flags 00000003
+buffer 00000002 recorded 00004000 flags 00000003
+buffer 00000003 recorded 00004000 flags 00000003
+buffer 00000004 recorded 00004000 flags 00000003
+buffer 00000005 recorded 00004000 flags 00000003
+buffer 00000006 recorded 00004000 flags 00000003
+buffer 00000007 recorded 00004000 flags 00000003
+buffer 00000008 recorded 00004000 flags 00000003
+buffer 00000009 recorded 00004000 flags 00000003
+buffer 0000000a recorded 00004000 flags 00000003
+buffer 0000000b recorded 00004000 flags 00000003
+buffer 0000000c recorded 00004000 flags 00000003
+buffer 0000000d recorded 00004000 flags 00000003
+buffer 0000000e recorded 00004000 flags 00000003
+buffer 0000000f recorded 00004000 flags 00000003
+total 00040000
+waveInClose 00000000
+bootcheck: o2-audio: ok

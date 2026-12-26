@@ -1,0 +1,21 @@
+pk_o (go, reset, pod, exit): the harness run, 2026-11-29
+
+Nothing here comes from a boot, a guest or a trace capture. The monitor is the 741,486-byte nested copy
+(sha256 e50aae8ae9429e80...), extracted with tools/pack/baseio.py. The run is
+`tools/build -w WORK io6prom` with IO6PROM_PAYLOAD set to it, inside tools/bootslot/bootslot.
+
+Package choice. Closures over direct calls, counted from the image (functions already rebuilt are not counted):
+  reset 1, exit 2 (0x1132c, 0x1127c), diag_scsi 2 plus a branch into 0x5c1b4 (3,944 bytes, diag_enet's function),
+  pod 3, go 10, single 13. In order of size: 1, 3, 5(+0x5c1b4), 8, 18, 31. diag_scsi is dropped for the branch,
+  single for the 25-function limit; go, reset, pod and exit make 16 functions, 4,840 bytes.
+
+Harness notes.
+- The pod's boot ROM calls go to 0xbfc00038 and 0xbfc00020, which the io6 profile does not map. The pod scenarios
+  patch the two `lui` words (0x77574, 0x77660) in both images to 0xa1c0 (the profile's KSEG1), so the targets are
+  the image's offsets 0x38 and 0x20, which the scenarios stub.
+- reset's spin is ended by on_dev_write at the store to 0x9200000001600008.
+- exit is the entry 0x118ac of 0x1132c (Scenario.entry); the small routine at 0x380f4 is an entry of 0x37dc4's range.
+
+Result. run.py --machine io6 over the whole file: 426 scenarios, 249 identical, 177 pass, none diverge, stale or
+unreached (before: 303, 126 identical, 177 pass). The overlay of the rebuilt ELF replaces 735 functions (719 + 16) and
+the hybrid equals the monitor byte for byte over the 16 functions' ranges.

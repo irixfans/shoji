@@ -1,0 +1,61 @@
+pk_o scenarios, harness run 2026-11-29
+Tree: c5f6cd57 (origin/main, with the pk_o rebuild of 6b8c517c) plus the 127-line scenario block this branch adds. Payload: segments/ip35prom.bin, sha256 55492438... (1,476,264 bytes). ELF: ip35/prom/build.sh, trunk's 24 routines of pk_o. Rerun on trunk's pk_o after the first run on the older tree: same result, same mutation counts.
+Command: tools/toolchain/ctr W python3 tools/ip27prom-diff/run.py --machine ip35 PAYLOAD ELF --only pk_o. --report --cover
+Result: 233 scenarios, 233 identical, none pass/documented/diverge/skip/stale/unreached.
+
+Scenarios per routine:
+  0x47c98 4
+  0x49c90 2
+  0x4f4d4 2
+  0x4fd38 3
+  0x50b14 20
+  0x50cc4 4
+  0x52be0 48
+  0x5306c 36
+  0x531f4 4
+  0x53290 5
+  0x533e4 10
+  0x534b0 21
+  0x53fb0 53
+  0x5442c 8
+  0x54b54 5
+  0x54bb0 8
+
+Mutation check (--report, each immediate of each routine changed in turn, 'noticed' = some pk_o scenario diverges):
+mutated   fn_47c98: 7 of 9 immediates noticed
+mutated   fn_49c90: 4 of 4 immediates noticed
+mutated   fn_4f4d4: 2 of 2 immediates noticed
+mutated   fn_4fd38: 1 of 1 immediates noticed
+mutated   fn_50b14: 10 of 10 immediates noticed
+mutated   fn_50cc4: 0 of 0 immediates noticed
+mutated   fn_52be0: 5 of 5 immediates noticed
+mutated   fn_5306c: 5 of 6 immediates noticed
+mutated   fn_531f4: 1 of 1 immediates noticed
+mutated   fn_53290: 8 of 12 immediates noticed
+mutated   fn_533e4: 3 of 3 immediates noticed
+mutated   fn_534b0: 5 of 5 immediates noticed
+mutated   fn_53fb0: 12 of 16 immediates noticed
+mutated   fn_5442c: 1 of 2 immediates noticed
+mutated   fn_54b54: 6 of 6 immediates noticed
+mutated   fn_54bb0: 11 of 11 immediates noticed
+
+Per scenario (--mutate does nothing on identical scenarios, so a script ran Session.mutations for each): scenarios that notice no change:
+  0x47c98 4 scenarios, 0 with no immediate to change, 0 notice nothing
+  0x49c90 2 scenarios, 0 with no immediate to change, 0 notice nothing
+  0x4f4d4 2 scenarios, 0 with no immediate to change, 0 notice nothing
+  0x4fd38 3 scenarios, 0 with no immediate to change, 0 notice nothing
+  0x50b14 20 scenarios, 0 with no immediate to change, 2 notice nothing
+  0x50cc4 4 scenarios, 4 with no immediate to change, 0 notice nothing
+  0x52be0 48 scenarios, 0 with no immediate to change, 15 notice nothing
+  0x5306c 36 scenarios, 0 with no immediate to change, 0 notice nothing
+  0x531f4 4 scenarios, 0 with no immediate to change, 3 notice nothing
+  0x53290 5 scenarios, 0 with no immediate to change, 0 notice nothing
+  0x533e4 10 scenarios, 0 with no immediate to change, 0 notice nothing
+  0x534b0 21 scenarios, 0 with no immediate to change, 6 notice nothing
+  0x53fb0 53 scenarios, 0 with no immediate to change, 0 notice nothing
+  0x5442c 8 scenarios, 0 with no immediate to change, 5 notice nothing
+  0x54b54 5 scenarios, 0 with no immediate to change, 0 notice nothing
+  0x54bb0 8 scenarios, 0 with no immediate to change, 0 notice nothing
+  total 233: 4 none to change, 31 notice nothing
+
+Words no scenario's stock run reaches (--cover): 0x53290 has 3 of 33 (532b0 532b4 532b8), 0x53fb0 has 2 of 94 (54100 54104), every other routine 0.

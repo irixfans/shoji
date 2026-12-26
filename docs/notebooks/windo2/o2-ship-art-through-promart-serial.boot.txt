@@ -1,0 +1,19 @@
+O2 PROM, little-endian ship build (SHOJI_VARIANT=ship, SHOJI_PROM_FIRMWARE unset, boot art drawn through crates/promart), console=d AutoLoad=No, big-endian=off.
+QEMU sgi-origami-11.1.90-2-308-g7c422cb2fc8 (build-fast), scenario.py --stop-text "Option?". The same console text came from the build before the change (sha256 of the first 12 lines identical).
+--- console ---
+
+
+
+                         Running power-on diagnostics...
+
+SHOJI powered
+
+System Maintenance Menu
+
+1) Start System
+2) Install System Software
+3) Run Diagnostics
+4) Recover System
+5) Enter Command Monitor
+
+Option? 

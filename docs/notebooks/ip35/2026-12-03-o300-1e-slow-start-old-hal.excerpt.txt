@@ -1,0 +1,140 @@
+# key lines of the console (irq and map-transfer trace lines dropped), then the window after the first restart
+2:devarc: bring-up and diagnostics firmware
+54:HAL: starting processor 1 at 0x80196794, 997 RT ticks waited
+58:2 System Processors [256 MB Memory] MultiProcessor Kernel
+35996:HAL: return to firmware 3 on processor 0, restart blocks ([3, 142, 0, 0], 2)
+36115:HAL: no processor to start, 12966913 RT ticks waited
+36117:1 System Processor [256 MB Memory] MultiProcessor Kernel
+62620:HAL: return to firmware 3 on processor 0, restart blocks ([3, 0, 0, 0], 2)
+62622:devarc: bring-up and diagnostics firmware
+62678:HAL: no processor to start, 12818874 RT ticks waited
+62680:1 System Processor [256 MB Memory] MultiProcessor Kernel
+# restart window
+HAL: return to firmware 3 on processor 0, restart blocks ([3, 142, 0, 0], 2)
+splay on processor 1
+
+***dev arc: bring-up and diagnostics firmwareST
+OP: 0x0000001E board (0xC00O0rigin 300 (0I0P35)8C,0x801A5024,0x, CPU R14000000,0 RAM 0000,0x00000000)
+256 MiB
+HAL: display on processor 1h
+KMODE_EXCEPTION_NOT_ead HANF Dslot LED1: 1077:H1216 class AL: display on pr0ocesso10000r 1
+*
+head F slot *4: *10 a9:080003 class 1ff0000A
+head F slot 55: 011c1:5802 class 20c0310
+4 has bhead E slot 1: 1077:1020 class 0a10000
+se at 80081000 - ntoskrnl.exhead eE
+ slot 2: 10a9:0003 class ff0000
+head E slot 3: 1234:1111 class 030000
+HAL: display on processor 104
+Machine State at Call to Bug Check PC : 8014FA98 PSR : 2000FC00
+HAL: display on processor 104
+AT :      18  V0 :       0  VIO1C3 ca :rd in 80slot 2 at PCI 0x111000000
+A42A0  A0 :      1E
+HAL: display on processor 104
+A1 :C000008C  A2 :801A5024  A3 :       0  T0 :       0
+HAL: display on processor 104
+T1 :       0  T2 :FFFFFFA4  T3 :       1  T4 :       0
+HAL: display on processor 104
+T5 :       0  T6 :       1  T7 :       0  T8 :FFFFFFFC
+HAL: display on processor 104
+T9 :       1  S0 :       0  S1 :       0  S2 :       0
+HAL: display on processor 104
+S3 :       0  S4 :       0  S5 :       0  S6 :       0
+HAL: display on processor 104
+S7 :       0  S8 :FFFFFDA8  GP :80178A98  SP :FFFFFA48
+HAL: display on processor 104
+RA :8014FA98  LO :    DDE0  HI :       0  FSR:       0
+HAL: display on processor 104
+F0 :       0  F1 :       0  F2 :       0  F3 :       0
+HAL: display on processor 104
+F4 :       0  F5 :       0  F6 :       0  F7 :       0
+HAL: display on processor 104
+F8 :       0  F9 :       0  F10:       0  F11:       0
+HAL: display on processor 104
+F12:       0  F13:       0  F14:       0  F15:       0
+HAL: display on processor 104
+F16:       0  F17:       0  F18:       0  F19:       0
+HAL: display on processor 104
+F20:       0  F21:       0  F22:       0  F23:       0
+HAL: display on processor 104
+F24:       0  F25:       0  F26:       0  F27:       0
+HAL: display on processor 104
+F28:       0  F29:       0  F30:       0  F31:       0
+HAL: display on processor 104
+Callee-Sp Return-Ra  Dll Base - Name
+HAL: display on processor 104
+ FFFFFA48 8014FA98 : 80081000 - ntoskrnl.exe
+HAL: display on processor 104
+ FFFFFA48 8014FA9C : 80081000 - ntoskrnl.exe
+HAL: display on processor 104
+ FFFFFA48 8014FA9C : 80081000 - ntoskrnl.exe
+HAL: display on processor 104
+IRQL : 246, DPC Active : TRUE, SYSVER 0xf0000565
+HAL: display on processor 104
+Processor Id 15.36, Icache : 32768, Dcache : 32768
+HAL: display on processor 104
+HAL: display on processor 104
+Restart and set the recovery options in the system control panel
+or the /CRASHDEBUG system start option. If this message reappears,
+contact your system administrator or technical support group.scsi(0) target 1: QEMU    QEMU HARDDISK   2.5+ 2048 MiB, 512-byte blocks
+scsi(0) target 4: QEMU    QEMU CD-ROM     2.5+ 579 MiB, 2048-byte blocks
+boot variables derived from the NT layout on disk
+SPB at 0x1000, vector 35 entries at 0x1800, restart block 0xa0003000
+memory descriptors:
+  type 0 ExceptionBlock       base 0x00000000 size 0x1000 (4 KiB)
+  type 1 SystemParameterBlock base 0x00001000 size 0x1000 (4 KiB)
+  type 6 FirmwarePermanent    base 0x00002000 size 0x2000 (8 KiB)
+  type 5 FirmwareTemporary    base 0x00004000 size 0x5c000 (368 KiB)
+  type 2 FreeMemory           base 0x00060000 size 0xffa0000 (261760 KiB)
+configuration tree:
+  class 0 type 0 key 0 flags 0x0 cfg 80 id 'SGI-IP35'
+    class 1 type 1 key 0 flags 0x0 cfg 0 id 'MIPS-R14000'
+      class 2 type 3 key 17170435 flags 0x0 cfg 0 id ''
+      class 2 type 4 key 17104899 flags 0x0 cfg 0 id ''
+      class 1 type 2 key 0 flags 0x0 cfg 0 id 'MIPS-R14000FPC'
+    class 1 type 1 key 1 flags 0x0 cfg 0 id 'MIPS-R14000'
+      class 2 type 3 key 17170435 flags 0x0 cfg 0 id ''
+      class 2 type 4 key 17104899 flags 0x0 cfg 0 id ''
+      class 1 type 2 key 1 flags 0x0 cfg 0 id 'MIPS-R14000FPC'
+    class 3 type 12 key 0 flags 0x0 cfg 0 id 'IOC3'
+    class 3 type 12 key 0 flags 0x0 cfg 0 id 'PCI'
+    class 3 type 12 key 1 flags 0x0 cfg 0 id 'IOC3'
+      class 4 type 22 key 0 flags 0x20 cfg 0 id 'IOC3-PS2'
+        class 5 type 32 key 0 flags 0x20 cfg 0 id 'PCAT_ENHANCED'
+      class 4 type 21 key 0 flags 0x20 cfg 0 id 'IOC3-PS2'
+        class 5 type 31 key 0 flags 0x20 cfg 0 id 'PS2 MOUSE'
+    class 3 type 12 key 0 flags 0x0 cfg 0 id 'IP35-Internal Bus'
+      class 4 type 19 key 0 flags 0x40 cfg 40 id 'S3'
+    class 3 type 10 key 0 flags 0x0 cfg 0 id 'QL10WNT'
+      class 4 type 13 key 1 flags 0x0 cfg 0 id ''
+        class 5 type 25 key 0 flags 0x60 cfg 0 id 'QEMU    QEMU HARDDISK   2.5+'
+      class 4 type 15 key 4 flags 0x0 cfg 0 id ''
+        class 5 type 26 key 0 flags 0x26 cfg 0 id 'QEMU    QEMU CD-ROM     2.5+'
+executing scsi(0)disk(1)rdisk(0)partition(1)\os\winnt40\osloader.exe
+OS Loader V4.00
+[3;1H
+Press spacebar NOW to invoke Hardware Profile/Last Known Good menu
+[2;1H..[K.[J.........Sindows HAL (IP35): Bedrock 0x2c11006c, XBridge 0x2d002049 at widget 14, nasid 0, cpu A, Count 315694803 Hz
+HAL: display on processor 0
+Microsoft (R) Windows NT (TM) Version 4.0 (Build 1381: Service Pack 1).
+HAL: wired window at 0xee000000
+pend0 0x0 mask0 0x0 bridge status 0x0 enable 0x0
+pend0 0x0 mask0 0x0 bridge status 0x0 enable 0x0
+pend0 0x0 mask0 0x0 bridge status 0x0 enable 0x0
+pend0 0x0 mask0 0x0 bridge status 0x0 enable 0x0
+pend0 0x0 mask0 0x0 bridge status 0x0 enable 0x0
+HAL: no processor to start, 12966913 RT ticks waited
+HAL: display on processor 0
+1 System Processor [256 MB Memory] MultiProcessor Kernel
+HAL: bus data get slot 0x0 off 0 len 4 -> 2
+HAL: bus data get slot 0x1 off 0 len 4 -> 4
+HAL: assign slot 0x1: Ok(Assigned { ports: [(167772160, 256), (0, 0), (0, 0), (0, 0), (0, 0), (0, 0)], n_ports: 1, mems: [(270532608, 256), (0, 0), (0, 0), (0, HAL: bus data get slot 0x1 off 0 len 64 
+HAL: bus data set slot 0x1 off 0 len 64 -> 64
+HAL: translate if 5 bus 0 addr 0xa000000 space 1 -> Some((ee700000, 1))
+HAL: get adapter master 1 sg 1 maxlen 4294967295
+HAL: common buffer 8192 bytes at 0x80e61000
+HAL: interrupt vector for bus 0 level 2 vector 2
+HAL: enable vector 0x31
+pend0 0x0 mask0 0x20000 bridge status 0x0 enable 0x2
+pend0 0x0 mask0 0x20000 bridge status 0x0 enable 0x2
+pend0 0x0 mask0 0x20000 bridge status 0x0 enable 0x2

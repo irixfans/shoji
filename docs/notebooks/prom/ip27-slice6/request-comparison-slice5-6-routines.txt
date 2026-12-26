@@ -1,0 +1,31 @@
+Slices 2 to 6 of the IP27 PROM rebuild against fresh stock captures, with 0x4d8a8, 0x4def0 (and its tail 0x4e640) and 28 more functions of slices 5 and 6 rebuilt: 375 of slice 5's 376 executed functions, 403 of slice 6's 433.
+shoji branch of this change on main b8642e8; QEMU sgi-origami d48d8dabc8b build-fast; run tool: with its unmerged pc-trace `dev` mode in a private worktree, plugin rebuilt from it against the QEMU tree.
+Stock trace sha256 (first 16 digits): slice 2 bf6b922f492cd94d, slice 3 b02ef546fe102a75, slice 4 cea18d0703ae0eca, slice 5 5e54f7fdece09505, slice 6 f6c73964553830fb (each captured once in this run).
+
+Final tree (through package am): slices 2, 5 and 6.
+slice 2
+requests: identical, 379976; 234 reads returned a different value (diagnostic)
+ram stores: identical, 4965 records (575716 stock and 575716 ours stores before the ram lines); stack rules applied to:
+console: identical, 200 bytes
+ours  copy: 0xdde00 bytes equal the image (4 of them as the PROM programmed them into flash first); 568256 stores replayed
+stock copy: 0xdde00 bytes equal the image (4 of them as the PROM programmed them into flash first); 568256 stores replayed
+slice 5
+requests: identical, 10000792; 1567 reads returned a different value (diagnostic)
+console: identical, 699 bytes
+slice 6
+requests: identical, 10106809; 2214 reads returned a different value (diagnostic)
+console: identical, 818 bytes
+
+The tree through package al, before the board lookup and the link walk (slice 2 was identical there too; slices 3 and 4 were not rerun on the final tree):
+slice 3
+requests: identical, 5694376; 717 reads returned a different value (diagnostic)
+console: identical, 251 bytes
+slice 4
+requests: identical, 5695022; 882 reads returned a different value (diagnostic)
+console: identical, 413 bytes
+slice 5
+requests: identical, 10000792; 1567 reads returned a different value (diagnostic)
+console: identical, 699 bytes
+slice 6
+requests: identical, 10106809; 2214 reads returned a different value (diagnostic)
+console: identical, 818 bytes

@@ -1,0 +1,30 @@
+port-core and newport.sys, 2026-11-29. Base 0cd585ef (origin/main).
+
+Host tests, no kits (cargo test -p port-core, toolchain image):
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+Host tests with the nt feature (kits image, NT_DDK_FARM from the DDK farm):
+test shared::tests::alloc_zeroes_and_hands_over ... ok
+test req::tests::buffers_check_size_and_null ... ok
+test modes::tests::valid_wants_positions ... ok
+test req::tests::say_line_cuts_and_terminates ... ok
+test shared::tests::hand_over_refuses_small_buffer_and_no_block ... ok
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test query_answers_match_the_old_driver ... ok
+test table_is_valid_and_boot_first ... ok
+test set_mode_requests_match_the_old_driver ... ok
+test say_matches_the_old_driver ... ok
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+Same run with refresh_hz 60 changed to 61 in the driver's mode table (the parity test must fail):
+test query_answers_match_the_old_driver ... FAILED
+test result: FAILED. 3 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+drivers/newport/build.sh, before and after the move:
+  check-videoport output (imports, section list, code size 7168, doubleword stores 0): identical
+  import list written by ldmembers (newport-build/imports.txt, 18 names): identical
+  newport.sys: 14848 bytes both; contents differ (not compared further), sha256
+    before 4515dac3cfbcd1fa
+    after  6ee9ee3e8801da0f

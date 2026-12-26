@@ -1,0 +1,106 @@
+
+
+
+                         Running power-on diagnostics...
+
+
+
+System Maintenance Menu
+
+1) Start System
+2) Install System Software
+3) Run Diagnostics
+4) Recover System
+5) Enter Command Monitor
+
+Option? 5
+Command Monitor.  Type "exit" to return to the menu.
+> hinv
+                   System: IP32
+                Processor: 195 Mhz R10000, with FPU
+     Primary I-cache size: 32 Kbytes
+     Primary D-cache size: 32 Kbytes
+     Secondary cache size: 1024 Kbytes
+              Memory size: 1024 Mbytes
+                 Graphics: CRM, Rev B
+> hinv -v
+                   System: IP32
+                Processor: 195 Mhz R10000, with FPU
+     Primary I-cache size: 32 Kbytes
+     Primary D-cache size: 32 Kbytes
+     Secondary cache size: 1024 Kbytes
+              Memory size: 1024 Mbytes
+                 Graphics: CRM, Rev B
+> hinv -t
+system ARC SGI-IP32 key 0
+  processor CPU MIPS-R10000 key 0
+    processor FPU MIPS-R10000FPC key 0
+    cache primary icache 32 Kbytes (block 1 lines, line 64 bytes)
+    cache primary dcache 32 Kbytes (block 1 lines, line 32 bytes)
+    cache secondary cache 1024 Kbytes (block 1 lines, line 64 bytes)
+    memory main 1024 Mbytes
+  controller display SGI-CRM, Rev B key 0
+    peripheral monitor key 0
+  controller network 110Base-TX revision 2 key 0
+    peripheral network ICS1890-3 key 0
+  controller serial MACE-16550 key 0
+    peripheral line key 0
+  controller serial MACE-16550 key 1
+    peripheral line key 0
+  controller keyboard pckbd key 0
+    peripheral keyboard key 0
+  controller pointer pcms key 0
+    peripheral pointer key 0
+  adapter PCI MACE-PCI key 0
+    adapter SCSI ADP7880 key 0
+    adapter SCSI ADP7880 key 1
+> hinv -t -p
+system ARC SGI-IP32 key 0
+  processor CPU MIPS-R10000 key 0
+    processor FPU MIPS-R10000FPC key 0
+    cache primary icache 32 Kbytes (block 1 lines, line 64 bytes)
+    cache primary dcache 32 Kbytes (block 1 lines, line 32 bytes)
+    cache secondary cache 1024 Kbytes (block 1 lines, line 64 bytes)
+    memory main 1024 Mbytes
+  controller display SGI-CRM, Rev B key 0
+  p: video(0)
+    peripheral monitor key 0
+    p: video(0)monitor(0)
+  controller network 110Base-TX revision 2 key 0
+  p: network(0)
+    peripheral network ICS1890-3 key 0
+    p: network(0)network(0)
+  controller serial MACE-16550 key 0
+  p: serial(0)
+    peripheral line key 0
+    p: serial(0)line(0)
+  controller serial MACE-16550 key 1
+  p: serial(1)
+    peripheral line key 0
+    p: serial(1)line(0)
+  controller keyboard pckbd key 0
+  p: key(0)
+    peripheral keyboard key 0
+    p: key(0)keyboard(0)
+  controller pointer pcms key 0
+  p: pointer(0)
+    peripheral pointer key 0
+    p: pointer(0)pointer(0)
+  adapter PCI MACE-PCI key 0
+  p: pci(0)
+    adapter SCSI ADP7880 key 0
+    p: pci(0)scsi(0)
+    adapter SCSI ADP7880 key 1
+    p: pci(0)scsi(1)
+> hinv -x
+Usage: inventory:        hinv [-v] [-t [-p]]
+> version
+
+
+PROM Monitor (BE)
+Tue Oct 22 10:58:00 PDT 2002 
+VERSION 4.18
+O2 R5K/R7K/R10K/R12K
+IRIX 6.5.x IP32prom IP32PROM-v4
+
+> 

@@ -1,0 +1,10 @@
+m48t35_clock_read clock read addr:0x7ff8 value:0x00
+m48t35_clock_write clock write addr:0x7ff8 value:0x40
+m48t35_clock_read clock read addr:0x7ff9 value:0x04
+m48t35_clock_read clock read addr:0x7ffa value:0x38
+m48t35_clock_read clock read addr:0x7ffb value:0x07
+m48t35_clock_read clock read addr:0x7ffc value:0x00
+m48t35_clock_read clock read addr:0x7ffd value:0x25
+m48t35_clock_read clock read addr:0x7ffe value:0x11
+m48t35_clock_read clock read addr:0x7fff value:0x58
+m48t35_clock_write clock write addr:0x7ff8 value:0x00

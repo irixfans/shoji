@@ -1,0 +1,80 @@
+Command: <run-tool> run linux --machine altix350 --cpus 1 --disk en_windows_server_2003_with_sp1_enterprise_ia64_dvd.iso,type=cd,target=2, typed at the shell: fs0:, ls, ls efi\boot, setupldr.efi. 2026-11-28 08:48 UTC, QEMU sgi-origami 4683c780cff, SGI snprom 10.54, -m 2G. The ISO is the software mirror's archive.org copy (718,471,168 bytes, short of the 746,014,720 its volume descriptor claims). setupldr.efi printed nothing and never returned: the CPU sat in the firmware's data nested TLB handler (see the notebook).
+
+EFI Boot Manager ver 1.10 [14.62]
+
+Partition  0:                           Enabled Disabled
+    CBricks          1         Nodes          1        0
+    RBricks          0         CPUs           1        0
+    IOBricks         1         Mem(GB)        2        0
+
+Loading device drivers
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+EFI Boot Manager ver 1.10 [14.62]
+
+Partition  0:                           Enabled Disabled
+    CBricks          1         Nodes          1        0
+    RBricks          0         CPUs           1        0
+    IOBricks         1         Mem(GB)        2        0
+
+Please select a boot option
+EFI Shell [Built-in]                                            Boot option maintenance menu                                    Use ^ and v to change option(s). Use Enter to select an option
+Boot option maintenance menu                                    EFI Shell [Built-in]                                            Default boot selection will be booted in 7 seconds  Default boot selection will be booted in 6 seconds  Default boot selection will be booted in 5 seconds  Default boot selection will be booted in 4 seconds  Default boot selection will be booted in 3 seconds  Default boot selection will be booted in 2 seconds  Default boot selection will be booted in 1 seconds                                                                  EFI Shell [Built-in]                                            
+Loading: EFI Shell [Built-in]
+EFI Shell version 1.10 [14.62]
+Device mapping table
+  fs0  : Acpi(PNP0A03,1)/Pci(3|0)/Scsi(Pun2,Lun0)/CDROM(Entry0)
+  blk0 : Acpi(PNP0A03,1)/Pci(3|0)/Scsi(Pun2,Lun0)
+  blk1 : Acpi(PNP0A03,1)/Pci(3|0)/Scsi(Pun2,Lun0)/CDROM(Entry0)
+Shell> map -r
+Device mapping table
+  fs0  : Acpi(PNP0A03,1)/Pci(3|0)/Scsi(Pun2,Lun0)/CDROM(Entry0)
+  blk0 : Acpi(PNP0A03,1)/Pci(3|0)/Scsi(Pun2,Lun0)
+  blk1 : Acpi(PNP0A03,1)/Pci(3|0)/Scsi(Pun2,Lun0)/CDROM(Entry0)
+
+Shell> fs0:
+
+fs0:\> ls
+Directory of: fs0:\
+
+  03/29/06  12:00p              904,192  SETUPLDR.EFI
+  03/29/06  12:00p <DIR>            512  EFI
+          1 File(s)     904,192 bytes
+          1 Dir(s)
+
+
+fs0:\> ls efi\boot
+Directory of: fs0:\EFI\boot
+
+  03/29/06  12:00p <DIR>            512  .
+  03/29/06  12:00p <DIR>            512  ..
+  03/29/06  12:00p              115,712  BOOTIA64.EFI
+          1 File(s)     115,712 bytes
+          2 Dir(s)
+
+
+fs0:\> setupldr.efi

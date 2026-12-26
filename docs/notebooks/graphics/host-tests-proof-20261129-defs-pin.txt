@@ -1,0 +1,8 @@
+defs-pin unittest and defs-pin check, in localhost/shoji-toolchain via tools/toolchain/ctr, under tools/bootslot/bootslot
+tmptrqxunwa/src/x.rs: digest bfea2f1ca9f454df9ac33e19c28c63968fe41f7e3cb7d4e21651d9e8df594ac5 is not the pinned 46e45aec4cf15d23c18fe0e4b992aad6d1213424e63134dc14638cf686e54558
+...
+----------------------------------------------------------------------
+Ran 3 tests in 0.604s
+
+OK
+defs-pin check on the host: exit 0

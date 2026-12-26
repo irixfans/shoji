@@ -1,0 +1,40 @@
+# Indy Setup, iris spike/indy-ps2-tab (indy-setup worktree, 5919f98f4), text mode's kernel (CD NTKRNLMP.EXE, build 1381, loaded at 0x80085000)
+# state after the kernel banner: the CPU repeats this exception forever. iris monitor: cpu regs / cpu cop0 at the hang:
+EPC 0xffffffff80092850 (RtlInitCodePageTable+0x14): lhu v1, 0(s0)   s0 = 0xffffffffc1040000   so the effective address is 0xc1040000
+CP0 Cause: Exc 02 (TLBL)   BadVAddr 0xffffffffc1040002   <- iris reports effective address ^ 2
+
+# one pass of the loop, executed instructions from iris's dt (KiReadMissException at 0x8015d0d0; no call to MmAccessFault):
+0xffffffff8015d0d0: 0x24040000 addiu a0, zero, 0
+0xffffffff8015d0d4: 0x8c05f5c8 lw a1, -2616(zero)
+0xffffffff8015d0d8: 0x8fcf01f4 lw t7, 500(fp)
+0xffffffff8015d0dc: 0x000f4782 srl t0, t7, 30
+0xffffffff8015d0e0: 0x10af00a8 beq a1, t7, 168 <=0x8015d384 [kseg0:0x0015d384]>
+0xffffffff8015d0e4: 0x39060002 xori a2, t0, 0x2
+0xffffffff8015d0e8: 0x1006001f beq zero, a2, 31 <=0x8015d168 [kseg0:0x0015d168]>
+0xffffffff8015d0ec: 0x000f4b42 srl t1, t7, 13
+0xffffffff8015d168: 0x8de80000 lw t0, 0(t7)
+0xffffffff8015d16c: 0xdf89f620 ld t1, -2528(gp)
+0xffffffff8015d170: 0x240a0001 addiu t2, zero, 1
+0xffffffff8015d174: 0x00085e82 srl t3, t0, 26
+0xffffffff8015d178: 0x016a5014 dsllv t2, t2, t3
+0xffffffff8015d17c: 0x01495024 and t2, t2, t1
+0xffffffff8015d180: 0x140a002b bne zero, t2, 43 <=0x8015d230 [kseg0:0x0015d230]>
+0xffffffff8015d184: 0x00084c82 srl t1, t0, 18
+0xffffffff8015d230: 0x312900f8 andi t1, t1, 0xf8
+0xffffffff8015d234: 0x3c0a8016 lui t2, 0x8016
+0xffffffff8015d238: 0x254ad248 addiu t2, t2, -11704
+0xffffffff8015d23c: 0x01495021 addu t2, t2, t1
+0xffffffff8015d240: 0x01400008 jr t2
+0xffffffff8015d244: 0x00084c00 sll t1, t0, 16
+0xffffffff8015d2c8: 0x1000001e beq zero, zero, 30 <=0x8015d344 [kseg0:0x0015d344]>
+0xffffffff8015d2cc: 0x02005025 or t2, s0, zero
+0xffffffff8015d344: 0x00094c03 sra t1, t1, 16
+0xffffffff8015d348: 0x01495821 addu t3, t2, t1
+0xffffffff8015d34c: 0x10ab000d beq a1, t3, 13 <=0x8015d384 [kseg0:0x0015d384]>
+0xffffffff8015d350: 0x00000000 nop
+0xffffffff8015d354: 0x00000000 nop
+0xffffffff8015d358: 0x00000000 nop
+0xffffffff8015d35c: 0x8fc801f8 lw t0, 504(fp)
+0xffffffff8015d360: 0x8fc901f4 lw t1, 500(fp)
+...
+# then KiTrapExit's register restore and eret to 0x80092850, which faults again

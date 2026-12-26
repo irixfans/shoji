@@ -1,0 +1,60 @@
+Differential harness run for package bb, 2026-11-29. Command: python3 -W ignore tools/ip27prom-diff/run.py PAYLOAD ELF --only bb. --mutate --report --cover in the toolchain image.
+PAYLOAD: promkit's ip27prom.bin, sha256 c2c69bf3...; ELF: ip27/prom/build.sh at shoji pk_bb. The whole-suite run (every package's scenarios, no flags) printed no DIVERGE, stale or unreached line.
+
+identical: 204
+pass: 22
+
+mutated   fn_14a18: 8 of 8 immediates noticed
+mutated   fn_14c2c: 47 of 51 immediates noticed
+mutated   fn_14ed0: 47 of 51 immediates noticed
+mutated   fn_157d4: 2 of 2 immediates noticed
+mutated   fn_15be8: 16 of 18 immediates noticed
+mutated   fn_164c4: 12 of 13 immediates noticed
+mutated   fn_16524: 3 of 3 immediates noticed
+mutated   fn_16544: 3 of 3 immediates noticed
+mutated   fn_16564: 3 of 3 immediates noticed
+mutated   fn_16584: 3 of 3 immediates noticed
+mutated   fn_165a4: 4 of 4 immediates noticed
+mutated   fn_165c0: 3 of 3 immediates noticed
+mutated   fn_165e0: 3 of 3 immediates noticed
+mutated   fn_16600: 3 of 3 immediates noticed
+mutated   fn_16620: 3 of 3 immediates noticed
+mutated   fn_16640: 3 of 3 immediates noticed
+mutated   fn_16660: 3 of 3 immediates noticed
+mutated   fn_16a34: 3 of 5 immediates noticed
+mutated   fn_16a6c: 4 of 5 immediates noticed
+mutated   fn_16aa4: 9 of 10 immediates noticed
+mutated   fn_16b98: 0 of 0 immediates noticed
+mutated   fn_18a18: 4 of 4 immediates noticed
+mutated   fn_18a50: 1 of 1 immediates noticed
+mutated   fn_18a5c: 1 of 1 immediates noticed
+mutated   fn_18a68: 1 of 1 immediates noticed
+mutated   fn_18a74: 1 of 1 immediates noticed
+mutated   fn_18a80: 1 of 1 immediates noticed
+cover     fn_14a18: 0 of 29 words not reached
+cover     fn_14c2c: 0 of 169 words not reached
+cover     fn_14ed0: 0 of 171 words not reached
+cover     fn_157d4: 0 of 10 words not reached
+cover     fn_15be8: 0 of 87 words not reached
+cover     fn_164c4: 0 of 24 words not reached
+cover     fn_16524: 0 of 8 words not reached
+cover     fn_16544: 0 of 8 words not reached
+cover     fn_16564: 0 of 8 words not reached
+cover     fn_16584: 0 of 8 words not reached
+cover     fn_165a4: 0 of 7 words not reached
+cover     fn_165c0: 0 of 8 words not reached
+cover     fn_165e0: 0 of 8 words not reached
+cover     fn_16600: 0 of 8 words not reached
+cover     fn_16620: 0 of 8 words not reached
+cover     fn_16640: 0 of 8 words not reached
+cover     fn_16660: 0 of 8 words not reached
+cover     fn_16a34: 0 of 14 words not reached
+cover     fn_16a6c: 0 of 14 words not reached
+cover     fn_16aa4: 0 of 38 words not reached
+cover     fn_16b98: 0 of 2 words not reached
+cover     fn_18a18: 0 of 14 words not reached
+cover     fn_18a50: 0 of 3 words not reached
+cover     fn_18a5c: 0 of 3 words not reached
+cover     fn_18a68: 0 of 3 words not reached
+cover     fn_18a74: 0 of 3 words not reached
+cover     fn_18a80: 0 of 3 words not reached

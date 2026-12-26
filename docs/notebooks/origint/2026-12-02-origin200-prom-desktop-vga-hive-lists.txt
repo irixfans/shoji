@@ -1,0 +1,11 @@
+SYSTEM hives of the kept Origin 200 Setup disk (WINNT/system32/config): the Setup-made hive (system), its alternate (system.alt), the hive after the previous refresh (hivex added rad4) and after this change.
+Record counts are allocated cells by signature; seq is the two header sequence numbers; ck the header checksum as stored and as computed.
+
+system size 466944 sig b'regf' seq 52 52 datalen 462848 ck 0x7a46afc4 calc 0x7a46afc4 bins: 113 ok end 462848 0
+{b'nk': 1346, b'lf': 370, b'vk': 4005, b'sk': 79}
+system.alt size 466944 sig b'regf' seq 53 53 datalen 462848 ck 0x7a46afc4 calc 0x7a46afc4 bins: 113 ok end 462848 0
+{b'nk': 1346, b'lf': 370, b'vk': 4005, b'sk': 79}
+system.refreshed size 471040 sig b'regf' seq 53 53 datalen 466944 ck 0x7a469fc4 calc 0x7a469fc4 bins: 114 ok end 466944 0
+{b'nk': 1348, b'lf': 370, b'vk': 4012, b'sk': 79, b'lh': 1}
+system.fixed size 471040 sig b'regf' seq 53 53 datalen 466944 ck 0x7a469fc4 calc 0x7a469fc4 bins: 114 ok end 466944 0
+{b'nk': 1348, b'lf': 371, b'vk': 4012, b'sk': 79}

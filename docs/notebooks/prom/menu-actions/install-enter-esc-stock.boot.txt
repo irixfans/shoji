@@ -1,0 +1,46 @@
+
+
+
+                         Running power-on diagnostics...
+
+
+
+System Maintenance Menu
+
+1) Start System
+2) Install System Software
+3) Run Diagnostics
+4) Recover System
+5) Enter Command Monitor
+
+Option? 2
+
+
+                         Installing System Software...
+
+                       Press <Esc> to return to the menu.
+
+
+
+1) Remote Tape  2) Remote Directory  X) Local CD-ROM  X) Local Tape  
+
+Enter 1-4 to select source type, <esc> to quit,
+or <enter> to start: 
+
+no source selected.
+
+
+1) Remote Tape  2) Remote Directory  X) Local CD-ROM  X) Local Tape  
+
+Enter 1-4 to select source type, <esc> to quit,
+or <enter> to start: 
+
+System Maintenance Menu
+
+1) Start System
+2) Install System Software
+3) Run Diagnostics
+4) Recover System
+5) Enter Command Monitor
+
+Option? 

@@ -1,0 +1,50 @@
+Command: WORK=... BUILD=<stage-build of shoji origin/main ee28a0c1 (includes 6b679364), drivers and HALs built 2026-12-02 07:07 to 07:55> INSTALLED=<Jazz-made install> NT_KITS=<software mirror> QEMU=<bench QEMU build a6d4df441a5> tools/bootslot/bootslot tools/bootcheck/boot origin200-audio, 2026-12-02, host load average 230 to 320.
+One boot, no timeout and no retry. QEMU ran 07:56 to 08:45; serial.log is empty (0 bytes).
+--- boot output ---
+qemu-system-mips64: warning: nic sgi-ioc3-eth.0 has no peer
+bootcheck: origin200-audio: audio: capture: 0 frames at 44100 Hz
+bootcheck: origin200-audio: audio: no click in the capture
+bootcheck: origin200-audio: audio: volume 1: no earlier pass to look after
+bootcheck: origin200-audio: audio: FAILED
+Traceback (most recent call last):
+  File "<worktree>/tools/bootcheck/bootcheck", line 809, in <module>
+    sys.exit(main())
+             ~~~~^^
+  File "<worktree>/tools/bootcheck/bootcheck", line 801, in main
+    problems = verify(check, a.log, shots, blobs, a.proof) + [f"{n} check FAILED (see its lines above)" for n in a.failed]
+               ~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<worktree>/tools/bootcheck/bootcheck", line 165, in verify
+    got = crop_hash(shots[name], s["crop"])
+  File "<worktree>/tools/bootcheck/bootcheck", line 133, in crop_hash
+    raise ValueError(f"{path} is {w}x{h}; crop {crop} falls outside it")
+ValueError: <scratch>/work/boot/origin200-audio/desktop.ppm is 640x480; crop [0, 572, 58, 28] falls outside it
+--- audio.txt ---
+bootcheck: origin200-audio: audio: capture: 0 frames at 44100 Hz
+bootcheck: origin200-audio: audio: no click in the capture
+bootcheck: origin200-audio: audio: volume 1: no earlier pass to look after
+bootcheck: origin200-audio: audio: FAILED
+--- guest files read back from the disk image ---
+audiotool.txt:
+mtype: File "::/audiotool.txt" not found
+audiorec.txt:
+mtype: File "::/audiorec.txt" not found
+sgiaudio.log:
+mtype: File "::/sgiaudio.log" not found
+--- monitor register dump after the run (serial.log.regs) ---
+CPU#0
+pc=0xffffffffbfc0038c HI=0x0000000000000000 LO=0x0000000000000000 ds 10010898 ffffffffb0016c5c 0
+GPR00: r0 0000000000000000 at 0000000000000000 v0 0000000000000000 v1 0000000000000000
+GPR04: a0 0000000000000000 a1 0000000000000000 a2 0000000000000000 a3 0000000000000000
+GPR08: t0 0000000000000000 t1 0000000000000000 t2 0000000000000000 t3 0000000000000000
+GPR12: t4 0000000000000000 t5 0000000000000000 t6 0000000000000000 t7 ffffffffffffffff
+GPR16: s0 0000000000000000 s1 0000000000000000 s2 0000000000000000 s3 0000000000000000
+GPR20: s4 0000000000000000 s5 0000000000000000 s6 0000000000000000 s7 0000000000000000
+GPR24: t8 0000000000000000 t9 0000000000000000 k0 0000000000000000 k1 0000000000000000
+GPR28: gp 0000000000000000 sp 0000000000000000 s8 0000000000000000 ra 0000000000000000
+CP0 Status  0x00400006 Cause   0x00000018 EPC    0xffffffffb8020054
+    EntryHi 0x0000000000000000 ASID 0x00 BadVAddr 0x0000000000000000
+    ErrorEPC 0x0000000000000000 Index 0x00000000 Wired 0x00000000
+    Config0 0x6c112785 Config1 0x7e000001 LLAddr 0x0000000000000000
+    Config2 0x00000000 Config3 0x00000000
+    Config4 0x00000000 Config5 0x00000000
+(qemu) All five screendumps of the run (logon-dialog, desktop, done, done-volume, sndvol) are byte-identical: the 640x480 "Guest has not initialized the display (yet)." screen; one is kept.

@@ -1,0 +1,35 @@
+# QEMU mips_tlb_write for the HAL's wired entry (index 4) and the kernel's video entry (index 3), from the four desktop checks on shoji 54a8012 and, last, the HAL before it (main 96206b8, Origin 200). QEMU sgi-origami fcb8415d77e. Lines are QEMU's own: the first write to each index is the kernel's start-up flush of the fixed entries; the HAL's is the one with pagemask 0x1ffe000. The user-device column counts writes that map a user address to a valid page of the Bridge small window (page frames 0x8000 to 0x8fff) or to memory marked as a device: 0 in every run.
+
+== origin200-desktop-1: 60782 writes to indices 0 to 7, user-device 0
+mips_tlb_write cpu 0 idx 3 entryhi 0xc0000fff80000000 lo0 0x0 lo1 0x0 pagemask 0x0 pc 0xffffffff800ff2e4
+mips_tlb_write cpu 0 idx 4 entryhi 0xc0000fff80000000 lo0 0x0 lo1 0x0 pagemask 0x0 pc 0xffffffff800ff2e4
+mips_tlb_write cpu 0 idx 4 entryhi 0xc0000ffff6000000 lo0 0x4000000000200017 lo1 0x1 pagemask 0x1ffe000 pc 0xffffffff8019a58c
+
+== origin200-mp-desktop-2: 68092 writes to indices 0 to 7, user-device 0
+mips_tlb_write cpu 0 idx 3 entryhi 0xc0000fff80000000 lo0 0x0 lo1 0x0 pagemask 0x0 pc 0xffffffff80102714
+mips_tlb_write cpu 0 idx 4 entryhi 0xc0000fff80000000 lo0 0x0 lo1 0x0 pagemask 0x0 pc 0xffffffff80102714
+mips_tlb_write cpu 0 idx 4 entryhi 0xc0000ffff6000000 lo0 0x4000000000200017 lo1 0x1 pagemask 0x1ffe000 pc 0xffffffff8019e58c
+mips_tlb_write cpu 1 idx 3 entryhi 0xc0000fff80000000 lo0 0x0 lo1 0x0 pagemask 0x0 pc 0xffffffff80102714
+mips_tlb_write cpu 1 idx 4 entryhi 0xc0000fff80000000 lo0 0x0 lo1 0x0 pagemask 0x0 pc 0xffffffff80102714
+mips_tlb_write cpu 1 idx 4 entryhi 0xc0000ffff6000000 lo0 0x4000000000200017 lo1 0x1 pagemask 0x1ffe000 pc 0xffffffff8019e58c
+mips_tlb_write cpu 1 idx 4 entryhi 0xc0000ffff6000000 lo0 0x4000000000200017 lo1 0x1 pagemask 0x1ffe000 pc 0xffffffff8019e58c
+
+== origin2000-desktop-1: 61839 writes to indices 0 to 7, user-device 0
+mips_tlb_write cpu 0 idx 3 entryhi 0xc0000fff80000000 lo0 0x0 lo1 0x0 pagemask 0x0 pc 0xffffffff800ff2e4
+mips_tlb_write cpu 0 idx 4 entryhi 0xc0000fff80000000 lo0 0x0 lo1 0x0 pagemask 0x0 pc 0xffffffff800ff2e4
+mips_tlb_write cpu 0 idx 4 entryhi 0xc0000ffff6000000 lo0 0x4000000000200017 lo1 0x1 pagemask 0x1ffe000 pc 0xffffffff8019a58c
+
+== origin2000-mp2-desktop-2: 64476 writes to indices 0 to 7, user-device 0
+mips_tlb_write cpu 0 idx 3 entryhi 0xc0000fff80000000 lo0 0x0 lo1 0x0 pagemask 0x0 pc 0xffffffff80102714
+mips_tlb_write cpu 0 idx 4 entryhi 0xc0000fff80000000 lo0 0x0 lo1 0x0 pagemask 0x0 pc 0xffffffff80102714
+mips_tlb_write cpu 0 idx 4 entryhi 0xc0000ffff6000000 lo0 0x4000000000200017 lo1 0x1 pagemask 0x1ffe000 pc 0xffffffff8019e58c
+mips_tlb_write cpu 1 idx 3 entryhi 0xc0000fff80000000 lo0 0x0 lo1 0x0 pagemask 0x0 pc 0xffffffff80102714
+mips_tlb_write cpu 1 idx 4 entryhi 0xc0000fff80000000 lo0 0x0 lo1 0x0 pagemask 0x0 pc 0xffffffff80102714
+mips_tlb_write cpu 1 idx 4 entryhi 0xc0000ffff6000000 lo0 0x4000000000200017 lo1 0x1 pagemask 0x1ffe000 pc 0xffffffff8019e58c
+mips_tlb_write cpu 1 idx 4 entryhi 0xc0000ffff6000000 lo0 0x4000000000200017 lo1 0x1 pagemask 0x1ffe000 pc 0xffffffff8019e58c
+
+== main 96206b8, origin200-desktop (the HAL before this change): 60212 writes to indices 0 to 7
+mips_tlb_write cpu 0 idx 3 entryhi 0xc0000fff80000000 lo0 0x0 lo1 0x0 pagemask 0x0 pc 0xffffffff800ff2e4
+mips_tlb_write cpu 0 idx 4 entryhi 0xc0000fff80000000 lo0 0x0 lo1 0x0 pagemask 0x0 pc 0xffffffff800ff2e4
+mips_tlb_write cpu 0 idx 4 entryhi 0xc0000fffffffc000 lo0 0x400000000021c017 lo1 0x1 pagemask 0x0 pc 0xffffffff8019a5ac
+mips_tlb_write cpu 0 idx 3 entryhi 0xc0000ffff5c000a4 lo0 0x4000000040224017 lo1 0x1 pagemask 0x1fe000 pc 0xffffffff80104090

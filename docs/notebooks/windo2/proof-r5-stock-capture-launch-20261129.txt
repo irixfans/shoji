@@ -1,0 +1,2 @@
+ run tool: o2 has one processor: it takes no --cpu and no --cpus split
+

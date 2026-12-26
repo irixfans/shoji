@@ -1,0 +1,28 @@
+Command: tools/bootcheck/boot origin200-audio, 2026-12-04, shoji main c878a0ca plus devarc/ip27: run the Origin stage from RAM, QEMU sgi-origami a6d4df441a5 (test bench build), host load average about 230, one run, 11 min 19 s, exit 0.
+
+start 2026-12-04T07:14:42Z
+qemu-system-mips64: warning: nic sgi-ioc3-eth.0 has no peer
+bootcheck: origin200-audio: audio: capture: 619703 frames at 44100 Hz
+bootcheck: origin200-audio: audio: click starts at frame 444126.000: the source plays 441921.000 frames from its own frame numbers; its tone is 85987 frames
+bootcheck: origin200-audio: audio: left: gain 1.0000, tone +0.000 frames from where the click puts it, residual 1.51e-05 of the amplitude, 900 Hz share 1.00000, last frame +0.0 from the source's, over 85750 frames
+bootcheck: origin200-audio: audio: right: gain 1.0000, tone +0.000 frames from where the click puts it, residual 1.51e-05 of the amplitude, 1800 Hz share 1.00000, last frame +0.0 from the source's, over 85750 frames
+bootcheck: origin200-audio: audio: volume 1 (set 49152, 24576): capture: 619703 frames at 44100 Hz
+bootcheck: origin200-audio: audio: volume 1 (set 49152, 24576): click starts at frame 533453.000: the source plays 531248.000 frames from its own frame numbers; its tone is 85987 frames
+bootcheck: origin200-audio: audio: volume 1 (set 49152, 24576): left: gain 1.0000 of the expected 0.7500, tone -0.000 frames from where the click puts it, residual 4.73e-05 of the amplitude, 900 Hz share 1.00000, last frame +0.0 from the source's, over 85750 frames
+bootcheck: origin200-audio: audio: volume 1 (set 49152, 24576): right: gain 1.0000 of the expected 0.3750, tone -0.000 frames from where the click puts it, residual 9.28e-05 of the amplitude, 1800 Hz share 1.00000, last frame +0.0 from the source's, over 85750 frames
+bootcheck: origin200-audio: audio: ok
+guest audiotool.txt:
+mixer devices 00000001
+wave out devices 00000001
+mixerOpen 00000000
+mixerGetDevCaps 00000000 destinations 00000001
+mixerGetLineInfo 00000000 line 00000000 channels 00000002 controls 00000001
+mixerGetLineControls 00000000 control 00000000 type 50030001 max 0000ffff
+get volume 00000000 left 0000ffff right 0000ffff
+set volume 00000000 left 0000c000 right 00006000
+get volume 00000000 left 0000c000 right 00006000
+get volume, one channel 00000000 value 0000c000
+waveOutGetVolume 00000000 6000c000
+bootcheck: origin200-audio: ok
+exit 0
+end 2026-12-04T07:26:01Z

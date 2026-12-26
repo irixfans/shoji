@@ -1,0 +1,18 @@
+IP24 5.3 Rev B10 stock, slice 1 (reset to "Running power-on diagnostics..."), captured 2026-11-29
+
+iris          land/prom-trace a2d7e3c84 (tree 09b0352c63f17dac4178dc36ff52362f6d998e0e), exported from the mirror, built with
+              tools/build-env/iris-build --src TREE -- cargo build --release --bin iris --features ci_clock   (3 min 20 s cold)
+              The interpreter: no `developer` feature. det/prom-trace's head d72c461e1 also records CP0 reads and gives 129,993 records instead.
+image         ip24prom-5.3revB10.bin, 524,288 bytes, sha256 333a0b2e39bb828a28a758b6f633ae7290030129dc747297a1be68dc317b86ae
+command       tools/bootslot/bootslot python3 tools/compare/scenario.py --iris IRIS --iris-src TREE --machine indy --firmware IMAGE \
+                  --out CAPTURE --limit 400000 --ram --tb --stop-text 'Running power-on diagnostics...'
+result        129,885 records, 202,224,323 instructions, 62 console bytes, trace sha256
+              9097543f3c6ee9e616dfccf3411e05d626291ba97d94c1ee3f6b148e0df9c076 (the sha256 the 2026-11-26 entry recorded as 9097543f...)
+              records: 107,469 io, 21,569 cache, 785 tb, 62 cp0
+comparer      promtrace.py of shoji main 76773d0b^ (before the Indy's console-wait folding): requests 27,295, RAM stores 26,474 (7,479 folded), console 62 bytes
+              promtrace.py of this branch's base: requests 24,844 for the same trace (the folding changed the count, not the capture)
+second run    not made: the host's three boot slots were taken for 15 minutes and the 2026-11-26 entry already records two identical captures.
+              The trace sha256 matching it is the reproduction.
+analysis      tools/pack/preram.py IMAGE ip22/prom/functions.txt TRACE --skip fn_00624 fn_007c4 fn_00828 fn_032a4 fn_01ff4 fn_030b4 \
+                  --vector fn_00e40 fn_00f18 fn_00f20 fn_00f28      (output: report.txt). No trace and no image bytes are committed.
+console file  console-ip24-stock-slice1.txt is iris's console as saved at exit; it runs past the stop text (the trace stops after 62 bytes)

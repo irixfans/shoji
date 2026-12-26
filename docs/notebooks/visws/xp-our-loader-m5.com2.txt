@@ -1,0 +1,120 @@
+vixnt loader: hello from an ARC client, argc 9
+argv[0] = scsi(0)disk(0)rdisk(0)partition(2)\os\winnt50\vixldr.exe
+OSLoadOptions = /fastdetect;
+m4 windows scsi(0)disk(0)rdisk(0)partition(1)\WINNT, kernel ntoskrnl.exe, hal hal.dll
+m4 mdl 6 0 1
+m4 mdl 1 1 1
+m4 mdl 5 2 60
+m4 mdl 2 62 3d
+m4 mdl 6 9f 61
+m4 mdl 2 100 1ff
+m4 mdl 5 2ff 1
+m4 mdl 4 300 13
+m4 mdl 2 313 9ed
+m4 mdl 20 d00 250
+m4 mdl 5 f50 b0
+m4 mdl 2 1000 100
+m4 mdl 6 1100 80
+m4 mdl 5 1180 80
+m4 mdl 2 1200 a00
+m4 mdl 22 1c00 400
+m4 mdl 22 2000 800
+m4 mdl 5 2800 1800
+m4 mdl 22 4000 c00
+m4 mdl 5 4c00 1400
+m4 mdl 22 6000 c00
+m4 mdl 5 6c00 1400
+m4 free 5929 pages below 32 MB in 5 runs
+m4 hive 2068480 bytes at 80100000, 71 key nodes lost their volatile subkeys
+m4 15 boot drivers; nls c_1252.nls c_437.nls l_intl.nls, font vgaoem.fon
+m4 file ntoskrnl.exe 2145280 9921a214 scsi(0)disk(0)rdisk(0)partition(1)\WINNT\System32\ntoskrnl.exe
+m4 ntoskrnl.exe base 80400000 link 00400000 size 228000 entry 1eaabf
+m4 ntoskrnl.exe reloc 30339
+m4 file hal.dll 149984 8d72bea1 scsi(0)disk(0)rdisk(0)partition(2)\os\winnt50\hal.dll
+m4 hal.dll base 80313000 link 80010000 size 249e0 entry 1f131
+m4 hal.dll reloc 2433
+m4 file BOOTVID.dll 10208 7854ed28 scsi(0)disk(0)rdisk(0)partition(1)\WINNT\System32\BOOTVID.dll
+m4 BOOTVID.dll base 80338000 link 80010000 size 27e0 entry 16d0
+m4 BOOTVID.dll reloc 148
+m4 file KDCOM.dll 7040 27755bf8 scsi(0)disk(0)rdisk(0)partition(1)\WINNT\System32\KDCOM.dll
+m4 KDCOM.dll base 8033b000 link 80010000 size 1b80 entry ce6
+m4 KDCOM.dll reloc 141
+m4 file pci.sys 59312 39d5aa5a scsi(0)disk(0)rdisk(0)partition(1)\WINNT\System32\DRIVERS\pci.sys
+m4 pci.sys base 8033d000 link 00010000 size e6a0 entry bca8
+m4 pci.sys reloc 855
+m4 file isapnp.sys 46992 b81e1caa scsi(0)disk(0)rdisk(0)partition(1)\WINNT\System32\DRIVERS\isapnp.sys
+m4 isapnp.sys base 8034c000 link 00010000 size b680 entry 9b62
+m4 isapnp.sys reloc 909
+m4 file intelide.sys 4624 3ff5a240 scsi(0)disk(0)rdisk(0)partition(1)\WINNT\System32\DRIVERS\intelide.sys
+m4 intelide.sys base 80358000 link 00010000 size 1100 entry 2c0
+m4 intelide.sys reloc 14
+m4 file PCIIDEX.SYS 22064 308b73f9 scsi(0)disk(0)rdisk(0)partition(1)\WINNT\System32\DRIVERS\PCIIDEX.SYS
+m4 PCIIDEX.SYS base 8035a000 link 00010000 size 5520 entry 3e6e
+m4 PCIIDEX.SYS reloc 354
+m4 file MountMgr.sys 42368 386dd9c3 scsi(0)disk(0)rdisk(0)partition(1)\WINNT\System32\Drivers\MountMgr.sys
+m4 MountMgr.sys base 80360000 link 00010000 size a580 entry 9234
+m4 MountMgr.sys reloc 680
+m4 file ftdisk.sys 125056 3ec05674 scsi(0)disk(0)rdisk(0)partition(1)\WINNT\System32\DRIVERS\ftdisk.sys
+m4 ftdisk.sys base 8036b000 link 00010000 size 1e880 entry 1b4e2
+m4 ftdisk.sys reloc 2030
+m4 file WMILIB.SYS 4352 ec66d5d3 scsi(0)disk(0)rdisk(0)partition(1)\WINNT\System32\DRIVERS\WMILIB.SYS
+m4 WMILIB.SYS base 8038a000 link 00010000 size 1100 entry b80
+m4 WMILIB.SYS reloc 25
+m4 file Diskperf.sys 7728 b7c712d0 scsi(0)disk(0)rdisk(0)partition(1)\WINNT\System32\Drivers\Diskperf.sys
+m4 Diskperf.sys base 8038c000 link 00010000 size 1d20 entry 13a0
+m4 Diskperf.sys reloc 110
+m4 file dmload.sys 5888 ac8d78b2 scsi(0)disk(0)rdisk(0)partition(1)\WINNT\System32\drivers\dmload.sys
+m4 dmload.sys base 8038e000 link 00010000 size 1700 entry bf6
+m4 dmload.sys reloc 68
+m4 file dmio.sys 153344 13e4fe1f scsi(0)disk(0)rdisk(0)partition(1)\WINNT\System32\drivers\dmio.sys
+m4 dmio.sys base 80390000 link 00010000 size 25700 entry 21f05
+m4 dmio.sys reloc 2441
+m4 file PartMgr.sys 19712 5c7ec3a2 scsi(0)disk(0)rdisk(0)partition(1)\WINNT\System32\Drivers\PartMgr.sys
+m4 PartMgr.sys base 803b6000 link 00010000 size 4d00 entry 3c8b
+m4 PartMgr.sys reloc 360
+m4 file atapi.sys 86672 97329a41 scsi(0)disk(0)rdisk(0)partition(1)\WINNT\System32\DRIVERS\atapi.sys
+m4 atapi.sys base 803bb000 link 00010000 size 15180 entry 12bfa
+m4 atapi.sys reloc 1309
+m4 file disk.sys 36352 96afe78f scsi(0)disk(0)rdisk(0)partition(1)\WINNT\System32\DRIVERS\disk.sys
+m4 disk.sys base 803d1000 link 00010000 size 8e00 entry 78ad
+m4 disk.sys reloc 522
+m4 file CLASSPNP.SYS 49536 fdf5bb3f scsi(0)disk(0)rdisk(0)partition(1)\WINNT\System32\DRIVERS\CLASSPNP.SYS
+m4 CLASSPNP.SYS base 803da000 link 00010000 size c180 entry ae0f
+m4 CLASSPNP.SYS reloc 609
+m4 file Fastfat.sys 143744 0edae857 scsi(0)disk(0)rdisk(0)partition(1)\WINNT\System32\Drivers\Fastfat.sys
+m4 Fastfat.sys base 80628000 link 00010000 size 23180 entry 1fa27
+m4 Fastfat.sys reloc 2306
+m4 file KSecDD.sys 71888 e20bfa3e scsi(0)disk(0)rdisk(0)partition(1)\WINNT\System32\Drivers\KSecDD.sys
+m4 KSecDD.sys base 803e7000 link 00010000 size 117c0 entry 1031e
+m4 KSecDD.sys reloc 1002
+m4 file NDIS.sys 170928 fb462aba scsi(0)disk(0)rdisk(0)partition(1)\WINNT\System32\Drivers\NDIS.sys
+m4 NDIS.sys base 8064c000 link 00010000 size 29aa0 entry 26b7e
+m4 NDIS.sys reloc 2382
+m4 file Mup.sys 87888 93fc6de6 scsi(0)disk(0)rdisk(0)partition(1)\WINNT\System32\Drivers\Mup.sys
+m4 Mup.sys base 80676000 link 00010000 size 15640 entry 5de4
+m4 Mup.sys reloc 2031
+m4 image ntoskrnl.exe 80400000 228000 entry 1eaabf type 9 imported by 20 (driver)
+m4 image hal.dll 80313000 249e0 entry 1f131 type 10 imported by 17 (driver)
+m4 image BOOTVID.dll 80338000 27e0 entry 16d0 type 10 imported by 1
+m4 image KDCOM.dll 8033b000 1b80 entry ce6 type 10 imported by 1
+m4 image pci.sys 8033d000 e6a0 entry bca8 type 11 imported by 0
+m4 image isapnp.sys 8034c000 b680 entry 9b62 type 11 imported by 0
+m4 image intelide.sys 80358000 1100 entry 2c0 type 11 imported by 0
+m4 image PCIIDEX.SYS 8035a000 5520 entry 3e6e type 10 imported by 1 (driver)
+m4 image MountMgr.sys 80360000 a580 entry 9234 type 11 imported by 0
+m4 image ftdisk.sys 8036b000 1e880 entry 1b4e2 type 11 imported by 0
+m4 image WMILIB.SYS 8038a000 1100 entry b80 type 10 imported by 5 (driver)
+m4 image Diskperf.sys 8038c000 1d20 entry 13a0 type 11 imported by 0
+m4 image dmload.sys 8038e000 1700 entry bf6 type 11 imported by 0
+m4 image dmio.sys 80390000 25700 entry 21f05 type 11 imported by 0
+m4 image PartMgr.sys 803b6000 4d00 entry 3c8b type 11 imported by 0
+m4 image atapi.sys 803bb000 15180 entry 12bfa type 11 imported by 0
+m4 image disk.sys 803d1000 8e00 entry 78ad type 11 imported by 0
+m4 image CLASSPNP.SYS 803da000 c180 entry ae0f type 10 imported by 1 (driver)
+m4 image Fastfat.sys 80628000 23180 entry 1fa27 type 11 imported by 0
+m4 image KSecDD.sys 803e7000 117c0 entry 1031e type 11 imported by 0
+m4 image NDIS.sys 8064c000 29aa0 entry 26b7e type 11 imported by 0
+m4 image Mup.sys 80676000 15640 entry 5de4 type 11 imported by 0
+m4 heap used 3ddc of 20000
+m4 block 80063430, 52 descriptors, kernel entry 805eaabf
+m4 jumping

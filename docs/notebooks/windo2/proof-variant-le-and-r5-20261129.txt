@@ -1,0 +1,15 @@
+proof-variant-le-and-r5, shoji main 7bfa0b5f, the run tool, QEMU o2-2416 7c422cb2fc8, 2026-11-29
+
+LE=1 run-d.sh (proof little-endian firmware, built with SHOJI_VARIANT=proof):
+  run 1: FAIL before any trace. The run tool's pc-trace plugin rejects the 'dev le' line the script sends:
+    pc-trace: invalid dev line 5 | pc-trace: no watch points | Could not load plugin /run-state/pc-trace.so
+    (the 'dev le' change is not on the run tool)
+    log: proof-le-run-d-unpatched-plugin-20261129.txt
+  run 2: with that change hand-applied in a private run-tool worktree. Never started: queued 1h40m in tools/bootslot/bootslot
+    behind ~108 waiters; withdrawn. No divergence report was produced.
+
+run-r5.sh (R5000 offering): FAIL at launch, before QEMU starts. The scenario passes --cpu r5000-200mhz-1mb to
+  'run prom --machine o2', and the run tool rejects it (prom.py, commit 2d7aa1e9c49 of 2026-11-08):
+    run tool: o2 has one processor: it takes no --cpu and no --cpus split
+  seen on the stock-side capture (cap-r5k-stock-d), which the diff needs; log: proof-r5-stock-capture-launch-20261129.txt.
+  The ours-side capture takes the same --cpu argument. The run-r5.sh script itself waited for a slot and was withdrawn.

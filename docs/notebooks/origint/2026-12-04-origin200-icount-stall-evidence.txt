@@ -1,0 +1,94 @@
+Origin 200 stage under -icount: what one instrumented run showed. QEMU sgi-origami a6d4df441a5 (test bench build), shoji main c878a0ca, devarc ip27 flash image as the check builds it, the disk the check builds, the check's devices (QEMU VGA in slot 5, sgi-rad1-pci in slot 4).
+
+1. ISP1040 trace (-trace qlogic_isp_*), -icount shift=3,sleep=off, a 300 s run (the check's own run stalls the same way for 49 minutes). The probe's first INQUIRY (target 0, absent) starts a selection timeout and no status post follows:
+
+qlogic_isp_irq level 0
+qlogic_isp_irq level 0
+qlogic_isp_irq level 0
+qlogic_isp_irq level 0
+qlogic_isp_host_command cmd 0x3
+qlogic_isp_host_command cmd 0x5
+qlogic_isp_mbox_command cmd 0x0010
+qlogic_isp_queue_init request queue base 0x80004180 len 8
+qlogic_isp_mbox_complete cmd 0x0010 result 0x4000
+qlogic_isp_irq level 0
+qlogic_isp_host_command cmd 0x7
+qlogic_isp_irq level 0
+qlogic_isp_host_command cmd 0x5
+qlogic_isp_mbox_command cmd 0x0011
+qlogic_isp_queue_init response queue base 0x80004380 len 8
+qlogic_isp_mbox_complete cmd 0x0011 result 0x4000
+qlogic_isp_irq level 0
+qlogic_isp_host_command cmd 0x7
+qlogic_isp_irq level 0
+qlogic_isp_request_ring prod 1 cons 0
+qlogic_isp_request handle 0x00000001 channel 0 target 0 lun 0 cdb 0x12 segs 1
+qlogic_isp_selection_wait handle 0x00000001 0:0:0 absent, selection timeout 250
+
+2. The same stage and disk with no -icount, first 40 events. The absent target completes (status_post, response ring), then target 1 is found:
+
+qlogic_isp_irq level 0
+qlogic_isp_irq level 0
+qlogic_isp_irq level 0
+qlogic_isp_irq level 0
+qlogic_isp_host_command cmd 0x3
+qlogic_isp_host_command cmd 0x5
+qlogic_isp_mbox_command cmd 0x0010
+qlogic_isp_queue_init request queue base 0x80004180 len 8
+qlogic_isp_mbox_complete cmd 0x0010 result 0x4000
+qlogic_isp_irq level 0
+qlogic_isp_host_command cmd 0x7
+qlogic_isp_irq level 0
+qlogic_isp_host_command cmd 0x5
+qlogic_isp_mbox_command cmd 0x0011
+qlogic_isp_queue_init response queue base 0x80004380 len 8
+qlogic_isp_mbox_complete cmd 0x0011 result 0x4000
+qlogic_isp_irq level 0
+qlogic_isp_host_command cmd 0x7
+qlogic_isp_irq level 0
+qlogic_isp_request_ring prod 1 cons 0
+qlogic_isp_request handle 0x00000001 channel 0 target 0 lun 0 cdb 0x12 segs 1
+qlogic_isp_selection_wait handle 0x00000001 0:0:0 absent, selection timeout 250
+qlogic_isp_status_post handle 0x00000001 scsi_status 0x0000 completion 0x0001 state_flags 0x0100 status_flags 0x0040 resid 0
+qlogic_isp_response_ring prod 1 cons 0
+qlogic_isp_status_dma vtime 1643717138 devfn 0x0 handle 0x00000001 DMA ok addr 0x80004380 prod 1 status 0x0006 control 0x0000
+qlogic_isp_irq level 0
+qlogic_isp_request_ring prod 1 cons 1
+qlogic_isp_response_ring prod 1 cons 1
+qlogic_isp_request_ring prod 1 cons 1
+qlogic_isp_host_command cmd 0x7
+qlogic_isp_irq level 0
+qlogic_isp_request_ring prod 2 cons 1
+qlogic_isp_request handle 0x00000002 channel 0 target 1 lun 0 cdb 0x12 segs 1
+qlogic_isp_status_post handle 0x00000002 scsi_status 0x0000 completion 0x0000 state_flags 0x5f00 status_flags 0x0000 resid 0
+qlogic_isp_response_ring prod 2 cons 1
+qlogic_isp_status_dma vtime 1752989143 devfn 0x0 handle 0x00000002 DMA ok addr 0x800043c0 prod 2 status 0x0006 control 0x0000
+qlogic_isp_irq level 0
+qlogic_isp_request_ring prod 2 cons 2
+qlogic_isp_response_ring prod 2 cons 2
+qlogic_isp_request_ring prod 2 cons 2
+
+3. Guest time against host time under -icount, from devarc's count() return read through QEMU's gdbstub (the guest runs for the wall-clock time shown between two stops). devarc's wait limit is 0x0aba94ff Count ticks (2 s at 90 MHz):
+
+run 3.0 s: count 3669603 -> 3712247, +42644 ticks (0.0005 s at 90 MHz)
+run 3.0 s: count 3712247 -> 3931483, +219236 ticks (0.0024 s at 90 MHz)
+run 10.0 s: count 3931483 -> 4293669, +362186 ticks (0.0040 s at 90 MHz)
+
+4. Translated blocks in the stalled run (HMP info jit, 20 s apart; the stage was in devarc's ISP command wait). Each block holds one instruction ("avg target size 4 max=4 bytes"), and about 50,000 blocks run a second:
+
+05:24:36
+
+TB count            1481861
+TB avg target size  4 max=4 bytes
+TB hash buckets     0/8192 (0.00% head buckets used)
+
+TB flush count      30
+Host - Guest clock  1263404 ms
+05:24:56
+TB count            2495586
+TB avg target size  4 max=4 bytes
+TB hash buckets     0/8192 (0.00% head buckets used)
+TB flush count      30
+Host - Guest clock  1284253 ms
+
+5. The fixed stage (code copied to RAM), same -icount, the check's own run: translated blocks reach "max=28 bytes" and the stage reads the disk and boots NT in 11 minutes (origin200-audio-ok.boot.txt).

@@ -1,0 +1,40 @@
+# Origin 200 (origin200), NT 4.0 build 1381 to the logon screen on trunk QEMU
+# QEMU sgi-origami bee53b3eb8f (build-fast), -device VGA,romfile=,addr=5,vgamem_mb=1, 128 MiB, CPUs restarted little-endian by qom-set /machine x-cpu-byte-order little
+# shoji origint-m7 HAL with the refill extension, originfb.sys, devarc display5,bridge-le; screendump at 200 s: origin200-nt-logon-trunk.png (devarc [arc] trace lines removed)
+
+
+devarc: DEVELOPMENT-ONLY ARC loader, not product firmware
+board Origin 200 (IP27), CPU R10000, RAM 128 MiB
+RAM disk at 0x4000000: 104464 KiB
+SPB at 0x1000, vector 35 entries at 0x1800, restart block 0xa0003338
+memory descriptors:
+  type 0 ExceptionBlock       base 0x00000000 size 0x1000 (4 KiB)
+  type 1 SystemParameterBlock base 0x00001000 size 0x1000 (4 KiB)
+  type 5 FirmwareTemporary    base 0x00002000 size 0x5e000 (376 KiB)
+  type 2 FreeMemory           base 0x00060000 size 0x3fa0000 (65152 KiB)
+  type 6 FirmwarePermanent    base 0x04000000 size 0x6604000 (104464 KiB)
+configuration tree:
+  class 0 type 0 key 0 flags 0x0 cfg 60 id 'SGI-IP27'
+    class 1 type 1 key 0 flags 0x0 cfg 0 id 'MIPS-R10000'
+      class 2 type 3 key 17104899 flags 0x0 cfg 0 id ''
+      class 2 type 4 key 17104899 flags 0x0 cfg 0 id ''
+      class 1 type 2 key 0 flags 0x0 cfg 0 id 'MIPS-R10000FPC'
+    class 3 type 12 key 0 flags 0x0 cfg 0 id 'RAMDISK-BUS'
+      class 4 type 13 key 0 flags 0x60 cfg 0 id 'RAMDISK-CTL'
+        class 5 type 25 key 0 flags 0x60 cfg 0 id 'DEVARC-RAMDISK'
+      class 4 type 17 key 0 flags 0x78 cfg 64 id 'IOC3-UART'
+    class 3 type 12 key 0 flags 0x0 cfg 0 id 'PCI'
+executing multi(0)disk(0)rdisk(0)partition(1)\os\winnt40\osloader.exe
+OS Loader V4.00
+[3;1H
+Press spacebar NOW to invoke Hardware Profile/Last Known Good menu
+[2;1H
+.
+.
+[K.
+[J...
+.......
+OrigiNT HAL (IP27): Hub 0x1c10106d, Bridge 0x4c00206d at widget 8, nasid 0, cpu A, Count 90038690 Hz
+Microsoft (R) Windows NT (TM) Version 4.0 (Build 1381: Service Pack 1).
+1 System Processor [65 MB Memory] 
+......

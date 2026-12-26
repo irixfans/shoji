@@ -1,0 +1,33 @@
+o2-prom-desktop, R5000 module (processor=r5000-200mhz-1mb, -cpu R5000,r5000-ec=3,r5000-ep=5,big-endian=off). QEMU v11.2.0-rc0-6691-g57c5ed7f2e7d-dirty (o2-perf-20261124/build-fast; the uncommitted changes behind -dirty were not recorded at build time; a later commit of that worktree, 200b18c12c8, adds an off-by-default timer profile and a rewind option that no run here uses, unverified that it is all they were), o2, 128 MiB offered to NT, 1 GiB machine, big-endian=off at launch, shoji main 11f845fc plus this change, HAL windo2.dll sha256 a0636937..., gbe.sys 48db1ac0..., macekbd.sys 2bdefe8b..., stock aic78xx.sys, Jazz-made NT 4.0 install (build 1381) on a snapshot disk, PROM 4.18 rebuild little-endian with the NT ARC layer (prom.bin sha256 ebb3b827...).
+Command: PROM_UNPACK=<promkit unpack of ip32prom.image 11230c35...> tools/bootcheck/boot o2-prom-desktop <HAL>, 2026-11-26, host load average 128 to 208.
+Result: bootcheck verify ok (markers in order, the logon dialog, the Start button, and the proof stage's crops of System Properties and Windows NT Diagnostics: MIPS-R5000, SGI-IP32, 131,072 KB).
+Serial console of the run:
+ds2502_get_eaddr: ds2502_read_ram failed!
+ds2502_get_eaddr: ds2502_read_ram failed!
+
+
+
+                         Running power-on diagnostics...
+
+
+
+                           Starting up the system...
+
+               To perform system maintenance instead, press <Esc>
+dks0d1s10: volume header not valid
+
+ntarc: NT ARC layer in the PROM, CPU MIPS-R5000
+scsi(0) target 1: QEMU QEMU HARDDISK 202 MiB, 512-byte blocks
+ntarc: executing scsi(0)disk(1)rdisk(0)partition(1)\os\winnt40\osloader.exe
+OS Loader V4.00
+
+Press spacebar NOW to invoke Hardware Profile/Last Known Good menu
+.............windo2 HAL: CRIME id 0xa1, MACE rev 0x1, Count 100093448 Hz (1411199 Count in 939921 CRIME ticks)
+Microsoft (R) Windows NT (TM) Version 4.0 (Build 1381: Service Pack 1).
+1 System Processor [119 MB Memory] 
+macekbd: keyboard reset replies 00aafa02
+macekbd: keyboard enable replies 0000fa01
+macekbd: mouse reset replies 00aafa03
+macekbd: mouse enable replies 0000fa01
+macekbd: ready
+......

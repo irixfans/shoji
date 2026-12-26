@@ -1,0 +1,14 @@
+# defs-pin proof, shoji 0cd585ef plus the package's working tree, 2026-11-29
+$ tools/defs-pin/defs-pin check; echo exit $?
+exit 0
+$ python3 -m unittest test_defs_pin
+Ran 3 tests in 0.030s
+
+OK
+$ cargo build --locked --release -p mgras-defs -p odsy-defs -p kona-defs -p rad4-defs --target ip32/targets/<t>.json -Zbuild-std=core,compiler_builtins (toolchain image)
+      1     Finished `release` profile [optimized] target(s) in 19.52s
+== mips-r5000-none exit 0
+      1     Finished `release` profile [optimized] target(s) in 22.94s
+== mipsel-r5000-none exit 0
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 1.29s
+== host exit 0

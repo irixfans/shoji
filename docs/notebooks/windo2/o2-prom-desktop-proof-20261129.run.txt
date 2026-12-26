@@ -1,0 +1,7 @@
+o2-prom-desktop proof run, 2026-11-29, shoji 892d1f14 (later commits touch docs only), QEMU 7c422cb2fc8. Output of tools/bootcheck/boot:
+boot: running o2-setup for a disk (inputs bbbc7159d581c218)
+qemu-system-mips64: warning: nic sgi-mace-eth.0 has no peer
+bootcheck: o2-setup: ok
+checkdisplay: crime.sys and crime.dll installed and in use
+qemu-system-mips64: warning: nic sgi-mace-eth.0 has no peer
+bootcheck: o2-prom-desktop: ok

@@ -1,0 +1,67 @@
+
+ntarc: NT ARC stage
+board Origin 300 (IP35), CPU R14000, RAM 256 MiB
+head F slot 1: 1077:1216 class 010000
+head F slot 4: 10a9:0003 class ff0000
+head F slot 5: 11c1:5802 class 0c0310
+head E slot 1: 1077:1020 class 010000
+scsi(0) target 1: QEMU    QEMU HARDDISK   2.5+ 202 MiB, 512-byte blocks
+boot variables derived from the NT layout on disk
+SPB at 0x1000, vector 35 entries at 0x1800, restart block 0xa0002000
+memory descriptors:
+  type 0 ExceptionBlock       base 0x00000000 size 0x1000 (4 KiB)
+  type 1 SystemParameterBlock base 0x00001000 size 0x1000 (4 KiB)
+  type 6 FirmwarePermanent    base 0x00002000 size 0x2000 (8 KiB)
+  type 5 FirmwareTemporary    base 0x00004000 size 0x5c000 (368 KiB)
+  type 2 FreeMemory           base 0x00060000 size 0xffa0000 (261760 KiB)
+configuration tree:
+  class 0 type 0 key 0 flags 0x0 cfg 64 id 'SGI-IP35'
+    class 1 type 1 key 0 flags 0x0 cfg 0 id 'MIPS-R14000'
+      class 2 type 3 key 17170435 flags 0x0 cfg 0 id ''
+      class 2 type 4 key 17104899 flags 0x0 cfg 0 id ''
+      class 1 type 2 key 0 flags 0x0 cfg 0 id 'MIPS-R14000FPC'
+    class 3 type 12 key 0 flags 0x0 cfg 0 id 'IOC3'
+      class 4 type 17 key 0 flags 0x78 cfg 64 id 'IOC3-UART'
+    class 3 type 12 key 0 flags 0x0 cfg 0 id 'PCI'
+    class 3 type 10 key 0 flags 0x0 cfg 0 id 'QL10WNT'
+      class 4 type 13 key 1 flags 0x0 cfg 0 id ''
+        class 5 type 25 key 0 flags 0x60 cfg 0 id 'QEMU    QEMU HARDDISK   2.5+'
+executing scsi(0)disk(1)rdisk(0)partition(1)\os\winnt40\osloader.exe
+OS Loader V4.00
+
+Press spacebar NOW to invoke Hardware Profile/Last Known Good menu
+..........OrigiNT HAL (IP35): Bedrock 0x2c11006c, XBridge 0x2d002049 at widget 14, nasid 0, cpu A, Count 250003988 Hz
+HAL: Hub error pending 0x0: no error status latched
+
+*** STOP: 0x0000002E (0x00000000,0x00000000,0x00000000,0x00000000)
+DATA_BUS_ERROR
+Machine State at Call to Bug Check PC : 800F92A8 PSR : A0000080
+
+AT :       0  V0 :       0  V1 :       0  A0 :      2E
+A1 :       0  A2 :       0  A3 :       0  T0 :A0000080
+T1 :20000080  T2 : 1000400  T3 :       0  T4 :       0
+T5 :       0  T6 :       1  T7 :       0  T8 :       0
+T9 :8019C6A0  S0 :C03E7C40  S1 :805E8128  S2 :C03FF000
+S3 :     E9D  S4 :       5  S5 :      28  S6 :805E8128
+S7 :8028AB20  S8 :8028A808  GP :80154D88  SP :8028A448
+RA :800F92A8  LO : 6270000  HI :       0  FSR:       0
+F0 :       0  F1 :       0  F2 :       0  F3 :       0
+F4 :       0  F5 :       0  F6 :       0  F7 :       0
+F8 :       0  F9 :       0  F10:       0  F11:       0
+F12:       0  F13:       0  F14:       0  F15:       0
+F16:       0  F17:       0  F18:       0  F19:       0
+F20:       0  F21:       0  F22:       0  F23:       0
+F24:       0  F25:       0  F26:       0  F27:       0
+F28:       0  F29:       0  F30:       0  F31:       0
+
+Callee-Sp Return-Ra  Dll Base - Name
+ 8028A448 800F92A8 : 80060000 - ntoskrnl.exe
+ 8028A448 800F92AC : 80060000 - ntoskrnl.exe
+ 8028A448 800F92AC : 80060000 - ntoskrnl.exe
+
+IRQL : 8, DPC Active : FALSE, SYSVER 0xf0000565
+Processor Id 15.36, Icache : 32768, Dcache : 32768
+
+Restart and set the recovery options in the system control panel
+or the /CRASHDEBUG system start option. If this message reappears,
+contact your system administrator or technical support group.

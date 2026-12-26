@@ -1,0 +1,55 @@
+Command: as p2-setupldr-sp1-20261128.boot.txt with the Server 2003 Enterprise RTM CD (en_windows_server_2003_enterprise_64bit.iso, 596,074,496 bytes) and --boot-command 'fs0:' --boot-command 'setupldr.efi'; 2026-11-28 11:01 UTC. Same result: no text, the same firmware TLB loop.
+
+EFI Boot Manager ver 1.10 [14.62]
+
+Partition  0:                           Enabled Disabled
+    CBricks          1         Nodes          1        0
+    RBricks          0         CPUs           1        0
+    IOBricks         1         Mem(GB)        2        0
+
+Loading device drivers
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+EFI Boot Manager ver 1.10 [14.62]
+
+Partition  0:                           Enabled Disabled
+    CBricks          1         Nodes          1        0
+    RBricks          0         CPUs           1        0
+    IOBricks         1         Mem(GB)        2        0
+
+Please select a boot option
+EFI Shell [Built-in]                                            Boot option maintenance menu                                    Use ^ and v to change option(s). Use Enter to select an option
+Boot option maintenance menu                                    EFI Shell [Built-in]                                            Default boot selection will be booted in 7 seconds  Default boot selection will be booted in 6 seconds  Default boot selection will be booted in 5 seconds  Default boot selection will be booted in 4 seconds  Default boot selection will be booted in 3 seconds  Default boot selection will be booted in 2 seconds  Default boot selection will be booted in 1 seconds                                                                  EFI Shell [Built-in]                                            
+Loading: EFI Shell [Built-in]
+EFI Shell version 1.10 [14.62]
+Device mapping table
+  fs0  : Acpi(PNP0A03,1)/Pci(3|0)/Scsi(Pun2,Lun0)/CDROM(Entry0)
+  blk0 : Acpi(PNP0A03,1)/Pci(3|0)/Scsi(Pun2,Lun0)
+  blk1 : Acpi(PNP0A03,1)/Pci(3|0)/Scsi(Pun2,Lun0)/CDROM(Entry0)
+Shell> fs0:
+
+fs0:\> setupldr.efi

@@ -1,0 +1,81 @@
+
+ntarc: NT ARC stage
+board O2 (IP32), CPU MIPS-R5000, RAM 128 MiB
+CRIME id 0xa1
+scsi(0) target 1: QEMU    QEMU HARDDISK   2.5+ 2048 MiB, 512-byte blocks
+scsi(0) target 4: QEMU    QEMU CD-ROM     2.5+ 579 MiB, 2048-byte blocks
+ntarc: GBE CTRLSTAT 0x300ff011 DOTCLOCK 0x10410c VT_XY 0x3163f0 XYMAX 0x326540 FRM 0x7e00001 0x7e00001 PIX_EN 0x52d3eb 0x326300
+no NT system on disk: running Setup from the CD
+SPB at 0x1000, vector 35 entries at 0x1800, restart block 0xa0002000
+memory descriptors:
+  type 0 ExceptionBlock       base 0x00000000 size 0x1000 (4 KiB)
+  type 1 SystemParameterBlock base 0x00001000 size 0x1000 (4 KiB)
+  type 6 FirmwarePermanent    base 0x00002000 size 0x2000 (8 KiB)
+  type 5 FirmwareTemporary    base 0x00004000 size 0x5c000 (368 KiB)
+  type 2 FreeMemory           base 0x00060000 size 0x7ba0000 (126592 KiB)
+  type 6 FirmwarePermanent    base 0x07c00000 size 0x400000 (4096 KiB)
+configuration tree:
+  class 0 type 0 key 0 flags 0x0 cfg 0 id 'SGI-IP32'
+    class 1 type 1 key 0 flags 0x0 cfg 0 id 'MIPS-R5000'
+      class 2 type 3 key 17104899 flags 0x0 cfg 0 id ''
+      class 2 type 4 key 17104899 flags 0x0 cfg 0 id ''
+      class 1 type 2 key 0 flags 0x0 cfg 0 id 'MIPS-R5000FPC'
+    class 3 type 12 key 0 flags 0x0 cfg 0 id 'PCI'
+    class 3 type 10 key 0 flags 0x0 cfg 0 id 'AIC78XX'
+      class 4 type 13 key 1 flags 0x0 cfg 0 id ''
+        class 5 type 25 key 0 flags 0x60 cfg 0 id 'QEMU    QEMU HARDDISK   2.5+'
+      class 4 type 15 key 4 flags 0x0 cfg 0 id ''
+        class 5 type 26 key 0 flags 0x26 cfg 0 id 'QEMU    QEMU CD-ROM     2.5+'
+    class 3 type 12 key 0 flags 0x0 cfg 0 id 'IP32-Internal Bus'
+      class 4 type 19 key 0 flags 0x40 cfg 56 id 'G364'
+      class 4 type 19 key 1 flags 0x50 cfg 56 id 'SGI-CRM, Rev B/C'
+      class 4 type 22 key 0 flags 0x20 cfg 0 id 'MACE-PS2'
+        class 5 type 32 key 0 flags 0x20 cfg 0 id 'PCAT_ENHANCED'
+      class 4 type 21 key 0 flags 0x20 cfg 0 id 'MACE-PS2'
+        class 5 type 31 key 0 flags 0x20 cfg 0 id 'PS2 MOUSE'
+executing scsi(0)cdrom(4)fdisk(0)\mips\setupldr
+[4;6H[0m[37m[44m[4;1H[2K[5;1H[2K[6;1H[2K[7;1H[2K[8;1H[2K[9;1H[2K[10;1H[2K[11;1H[2K[12;1H[2K[13;1H[2K[14;1H[2K[15;1H[2K[16;1H[2K[17;1H[2K[18;1H[2K[19;1H[2K[20;1H[2K[21;1H[2K[22;1H[2K[23;1H[2K[24;1H[2K[1;1H[3;1H[2K[2;1H[2K[1;1H[2K[0m[30m[47m[25;1H  [25;3H                                                                              [0m[37m[44m[6;1H[3;1H[2K[2;1H[2K[1;1H[2K
+ Windows NT Setup
+ออออออออออออออออออ
+[4;1H[2K[5;1H[2K[6;1H[2K[7;1H[2K[8;1H[2K[9;1H[2K[10;1H[2K[11;1H[2K[12;1H[2K[13;1H[2K[14;1H[2K[15;1H[2K[16;1H[2K[17;1H[2K[18;1H[2K[19;1H[2K[20;1H[2K[21;1H[2K[22;1H[2K[23;1H[2K[24;1H[2K[1;1H[0m[30m[47m[25;1H  [25;3HSetup is loading files (Windows NT Executive)...                              [0m[37m[44m[6;1H[4;1H[2K[5;1H[2K[6;1H[2K[7;1H[2K[8;1H[2K[9;1H[2K[10;1H[2K[11;1H[2K[12;1H[2K[13;1H[2K[14;1H[2K[15;1H[2K[16;1H[2K[17;1H[2K[18;1H[2K[19;1H[2K[20;1H[2K[21;1H[2K[22;1H[2K[23;1H[2K[24;1H[2K[1;1H[0m[30m[47m[25;1H  [25;3HSetup is loading files (SGI O2 (IP32))...                                     [0m[37m[44m[6;1H[4;1H[2K[5;1H[2K[6;1H[2K[7;1H[2K[8;1H[2K[9;1H[2K[10;1H[2K[11;1H[2K[12;1H[2K[13;1H[2K[14;1H[2K[15;1H[2K[16;1H[2K[17;1H[2K[18;1H[2K[19;1H[2K[20;1H[2K[21;1H[2K[22;1H[2K[23;1H[2K[24;1H[2K[1;1H[0m[30m[47m[25;1H  [25;3H                                                                              [0m[37m[44m[6;1H[0m[30m[47m[25;1H  [25;3HSetup is loading files (Windows NT Configuration Data)...                     [0m[37m[44m[6;1H[0m[30m[47m[25;1H  [25;3HSetup is loading files (Setup Font)...                                        [0m[37m[44m[6;1H[0m[30m[47m[25;1H  [25;3HSetup is loading files (Locale-Specific Data)...                              [0m[37m[44m[6;1H[0m[30m[47m[25;1H  [25;3HSetup is loading files (Locale-Specific Data)...                              [0m[37m[44m[6;1H[0m[30m[47m[25;1H  [25;3HSetup is loading files (Locale-Specific Data)...                              [0m[37m[44m[6;1H[0m[30m[47m[25;1H  [25;3HSetup is loading files (Windows NT Setup)...                                  [0m[37m[44m[6;1H[0m[30m[47m[25;1H  [25;3HSetup is loading files (Windows NT Setup)...                                  [0m[37m[44m[6;1H[0m[30m[47m[25;1H  [25;3HSetup is loading files (PCMCIA Support)...                                    [0m[37m[44m[6;1H[0m[30m[47m[25;1H  [25;3HSetup is loading files (SCSI Port Driver)...                                  [0m[37m[44m[6;1H[4;1H[2K[5;1H[2K[6;1H[2K[7;1H[2K[8;1H[2K[9;1H[2K[10;1H[2K[11;1H[2K[12;1H[2K[13;1H[2K[14;1H[2K[15;1H[2K[16;1H[2K[17;1H[2K[18;1H[2K[19;1H[2K[20;1H[2K[21;1H[2K[22;1H[2K[23;1H[2K[24;1H[2K[1;1H[0m[30m[47m[25;1H  [25;3H                                                                              [0m[37m[44m[6;1H[0m[30m[47m[25;1H  [25;3HSetup is loading files (Adaptec AHA-294X/AHA-394X/AIC-78XX SCSI Controller)...[0m[37m[44m[6;1H[0m[30m[47m[25;1H  [25;3HSetup is loading files (ESDI/IDE Hard Disk)...                                [0m[37m[44m[6;1H[0m[30m[47m[25;1H  [25;3HSetup is loading files (Windows NT File System (NTFS))...                     [0m[37m[44m[6;1H[0m[30m[47m[25;1H  [25;3HSetup is loading files (Video Driver)...                                      [0m[37m[44m[6;1H[0m[30m[47m[25;1H  [25;3HSetup is loading files (Video Driver)...                                      [0m[37m[44m[6;1H[0m[30m[47m[25;1H  [25;3HSetup is loading files (Floppy Disk Driver)...                                [0m[37m[44m[6;1H[0m[30m[47m[25;1H  [25;3HSetup is loading files (SCSI CD-ROM)...                                       [0m[37m[44m[6;1H[0m[30m[47m[25;1H  [25;3HSetup is loading files (SCSI CD-ROM)...                                       [0m[37m[44m[6;1H[0m[30m[47m[25;1H  [25;3HSetup is loading files (SCSI Disk)...                                         [0m[37m[44m[6;1H[0m[30m[47m[25;1H  [25;3HSetup is loading files (SCSI Floppy Disk)...                                  [0m[37m[44m[6;1H[0m[30m[47m[25;1H  [25;3HSetup is loading files (Keyboard Driver)...                                   [0m[37m[44m[6;1H[0m[30m[47m[25;1H  [25;3HSetup is loading files (Keyboard Driver)...                                   [0m[37m[44m[6;1H[0m[30m[47m[25;1H  [25;3HSetup is loading files (FAT File System)...                                   [0m[37m[44m[6;1H[0m[30m[47m[25;1H  [25;3HSetup is loading files (CD-ROM File System)...                                [0m[37m[44m[6;1Hwindo2 HAL: CRIME id 0xa1, MACE rev 0x1, Count 100083626 Hz (1411035 Count in 939904 CRIME ticks)
+Microsoft (R) Windows NT (TM) Version 4.0 (Build 1381).
+1 System Processor [124 MB Memory] MultiProcessor Kernel
+macekbd: keyboard reset replies 00aafa02
+macekbd: keyboard enable replies 0000fa01
+macekbd: mouse reset replies 00aafa03
+macekbd: mouse enable replies 0000fa01
+macekbd: ready
+
+*** STOP: 0x0000002E (0xBFC0417E,0x1FC0417E,0xA00000A3,0x801ADFA8)
+DATA_BUS_ERROR*** 801ADFA8 has base at 801A9000 - hal.dll
+
+Machine State at Call to Bug Check PC : 8011D18C PSR : A00000A1
+
+AT :1FFFFFFF  V0 :F591DE68  V1 :BFC0417E  A0 :      2E
+A1 :BFC0417E  A2 :1FC0417E  A3 :A00000A3  T0 :BFC0417E
+T1 :F591E6D8  T2 :      50  T3 :F591DE68  T4 :F591E3D4
+T5 :1FC0417E  T6 :       1  T7 :F591E1D8  T8 :801ADFA8
+T9 :1FC0417E  S0 :F591E9DF  S1 :       0  S2 :     3F0
+S3 :1FC0417E  S4 :F591E488  S5 :     17F  S6 :       1
+S7 :  1DD102  S8 :F591E1D8  GP :80178A98  SP :F591DE18
+RA :8011D18C  LO :     450  HI :       0  FSR:       0
+F0 :       0  F1 :       0  F2 :       2  F3 :       0
+F4 :       4  F5 :       0  F6 :       6  F7 :       0
+F8 :       8  F9 :       0  F10:       A  F11:       0
+F12:       C  F13:       0  F14:       E  F15:       0
+F16:      10  F17:       0  F18:      12  F19:       0
+F20:      14  F21:       0  F22:      16  F23:       0
+F24:      18  F25:       0  F26:      1A  F27:       0
+F28:      1C  F29:       0  F30:      1E  F31:       0
+
+Callee-Sp Return-Ra  Dll Base - Name
+ F591DE18 8011D18C : 80081000 - ntoskrnl.exe
+ F591DE18 8011D190 : 80081000 - ntoskrnl.exe
+ F591DE18 8011D190 : 80081000 - ntoskrnl.exe
+
+IRQL : 8, DPC Active : FALSE, SYSVER 0xf0000565
+Processor Id 35.33, Icache : 32768, Dcache : 32768
+Dll Base DateStmp - Name80081000 32559b0a - ntoskrnl.exe801A9000 6b07f842 - hal.dll801FD000 325ed08f - setupdd.sys80242000 31ec89c3 - SPDDLANG.SYS80243000 31f8ff77 - pcmcia.sys80251000 31ec6d58 - SCSIPORT.SYS8025D000 31ed0751 - aic78xx.sys80269000 31ec6d79 - atdisk.sys80272000 31ec6dde - ntfs.sys802EB000 6b07f85e - jazzg364.sys802F0000 31f506f8 - videoprt.sys802F6000 31ec6d73 - floppy.sys802FD000 31ec6d91 - cdrom.sys80306000 31ec6d5b - CLASS2.SYS8030B000 31ed234f - disk.sys80311000 31ec6d92 - sfloppy.sys80314000 6b07f8ab - i8042prt.sys8031B000 31ec6d7d - kbdclass.sys8031F000 31ec6dd8 - fastfat.sys80351000 31ec7141 - cdfs.sys
+Restart and set the recovery options in the system control panel
+or the /CRASHDEBUG system start option. If this message reappears,
+contact your system administrator or technical support group.

@@ -1,0 +1,41 @@
+o2-audio, R5000 module (QEMU o2 `processor=r5000-200mhz-1mb`, `-cpu R5000,...,big-endian=off`), 1 GiB, `-icount shift=3,sleep=off`, `-audiodev wav,id=snd0,path=audio.wav,out.frequency=48000,out.channels=2 -global sgi-mace.audiodev=snd0`. QEMU o2 branches, build-fast of the o2-2416 worktree at 7c422cb2fc8, shoji main 3f90790d plus this change (maceaud.sys from the same tree).
+Command: PROM_UNPACK=<promkit unpack of ip32prom.image> INSTALLED=<plain Jazz-made install> tools/bootcheck/boot o2-audio, 2026-11-27, host load average about 200. The dual-order image is not used.
+Result: exit 0 (bootcheck verify: markers in order, the logon dialog and the Start button; bootcheck audio ok).
+bootcheck audio:
+  bootcheck: o2-audio: audio: capture: 9107040 frames at 48000 Hz
+  bootcheck: o2-audio: audio: click starts at frame 5435826.043: the source plays 5433426.043 frames from its own frame numbers; its tone is 93592 frames
+  bootcheck: o2-audio: audio: left: gain 0.9996, tone +0.008 frames from where the click puts it, residual 1.97e-05 of the amplitude, 1000 Hz share 1.00000, last frame -0.0 from the source's, over 93360 frames
+  bootcheck: o2-audio: audio: right: gain 0.9984, tone +0.008 frames from where the click puts it, residual 1.56e-05 of the amplitude, 2000 Hz share 1.00000, last frame -0.0 from the source's, over 93360 frames
+  bootcheck: o2-audio: audio: ok
+Serial console of the run:
+
+
+
+                         Running power-on diagnostics...
+
+
+
+                           Starting up the system...
+
+               To perform system maintenance instead, press <Esc>
+dks0d1s10: volume header not valid
+
+ntarc: NT ARC layer in the PROM, CPU MIPS-R5000
+scsi(0) target 1: QEMU QEMU HARDDISK 202 MiB, 512-byte blocks
+ntarc: executing scsi(0)disk(1)rdisk(0)partition(1)\os\winnt40\osloader.exe
+OS Loader V4.00
+
+Press spacebar NOW to invoke Hardware Profile/Last Known Good menu
+.............windo2 HAL: CRIME id 0xa1, MACE rev 0x1, Count 99999894 Hz (1409817 Count in 939879 CRIME ticks)
+windo2 HAL: CRIME byte order: reversed
+Microsoft (R) Windows NT (TM) Version 4.0 (Build 1381: Service Pack 1).
+1 System Processor [119 MB Memory] 
+maceaud: ring block at bus address 01b00000
+maceaud: AD1843 revision 00000001
+maceaud: ready
+macekbd: keyboard reset replies 00aafa02
+macekbd: keyboard enable replies 0000fa01
+macekbd: mouse reset replies 00aafa03
+macekbd: mouse enable replies 0000fa01
+macekbd: ready
+......

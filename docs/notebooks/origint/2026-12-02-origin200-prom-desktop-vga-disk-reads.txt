@@ -1,0 +1,36 @@
+Disk reads of the origin200-prom-desktop boot (QEMU trace scsi_disk_dma_command_READ, one run each), as (sector, count), for the first sector of each file below.
+Sectors are partition 2 (FAT16, 64-sector clusters, data from sector 12865) of the Origin 200 Setup disk, from mshowfat's first clusters; the other reads are left out.
+
+== before: the refreshed hive has one lh list; VgaStart and VgaSave stay at Start 1
+  read # 264: system (primary hive) (17025, 64)
+  read # 286: system.alt (511489, 64)
+  read # 819: ioc3kbd.sys as i8042prt.sys (16641, 39)
+  read # 820: ioc3kbd.sys as i8042prt.sys (16641, 8)
+  read # 834: vga.sys (276737, 40)
+  read # 835: vga.sys (276737, 8)
+  read # 838: videoprt.sys (278337, 54)
+  read # 839: videoprt.sys (278337, 8)
+  reads of the disk in all when the capture was stopped: 841
+
+== only the lh list rewritten as lf (VgaStart and VgaSave still at Start 1)
+  read # 264: system (primary hive) (17025, 64)
+  read # 797: ioc3kbd.sys as i8042prt.sys (16641, 39)
+  read # 798: ioc3kbd.sys as i8042prt.sys (16641, 8)
+  read # 812: vga.sys (276737, 40)
+  read # 813: vga.sys (276737, 8)
+  read # 816: videoprt.sys (278337, 54)
+  read # 817: videoprt.sys (278337, 8)
+  read # 820: rad4.sys (16705, 64)
+  read # 824: rad4.sys (16705, 8)
+  reads of the disk in all when the capture was stopped: 831
+
+== lh rewritten as lf, and VgaSave and VgaStart at Start 4
+  read # 264: system (primary hive) (17025, 64)
+  read # 797: ioc3kbd.sys as i8042prt.sys (16641, 39)
+  read # 798: ioc3kbd.sys as i8042prt.sys (16641, 8)
+  read # 812: rad4.sys (16705, 64)
+  read # 816: rad4.sys (16705, 8)
+  read # 824: videoprt.sys (278337, 54)
+  read # 825: videoprt.sys (278337, 8)
+  read #1569: system.alt (511489, 1)
+  reads of the disk in all when the capture was stopped: 2794

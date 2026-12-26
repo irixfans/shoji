@@ -1,0 +1,18 @@
+Indy Setup (indy-setup exploration, no check file), iris indy/nt 22560160e, text mode's multiprocessor kernel, 20 minutes after "Copying: tga.dll 0%".
+Read from iris's monitor (regs, dis) on the live run. The pair below repeated in every sample that landed in the fault handler (6 of 6).
+
+0xffffffff80128784: 0x6ca80000 ldr t0, 0(a1)
+0xffffffff80128788: 0x68a80007 ldl t0, 7(a1)
+0xffffffff8012878c: 0x6ca90008 ldr t1, 8(a1)
+0xffffffff80128790: 0x68a9000f ldl t1, 15(a1)
+0xffffffff80128794: 0x6caa0010 ldr t2, 16(a1)
+0xffffffff80128798: 0x68aa0017 ldl t2, 23(a1)
+
+a1 = 0x0000000000430fec        ldl t2, 23(a1) references 0x431003, in the next page
+CP0 Cause: 0x00000008 (Exc:02 TLBL)
+CP0 EPC: 0xffffffff80128798 BadVAddr: 0x0000000000431000     the doubleword-aligned address, not 0x431003
+
+Over 60 samples of the PC: 29 in the exception vectors (0x80000xxx), 11 at 0x8012f..., 10 at 0x8015d..., 10 at 0x802eb... No disk write after the first minute
+(the copy-on-write overlay's mtime did not move).
+iris source (indy/nt, src/cpu/mips_exec.rs): exec_lwl, exec_lwr, exec_ldl and exec_ldr read the aligned address (virt_addr & !3 or !7) through read_data_impl,
+which stores the address it was given in BadVAddr on a fault.

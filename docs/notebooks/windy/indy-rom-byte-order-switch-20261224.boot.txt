@@ -1,0 +1,30 @@
+
+shoji PROM (Indy): started big-endian; CPU EEPROM set, restarting little-endian
+
+shoji PROM: battery RAM settings table valid
+
+Newport: monitor ID 10, 1280 x 1024 at 60 Hz, 24 planes
+
+shoji PROM (Indy, little-endian): handing over to the ARC layer
+entered from the PROM: layer 78664 bytes, RAM 256 MiB from its banks
+
+devarc: bring-up and diagnostics firmware
+board Indy (IP24), CPU R4400, RAM 256 MiB
+[ip22] Config 0xc00483 (BE 0), MC CPUCTRL0 0x3d442412 (LITTLE 1)
+[ip22] RAM at 0 is its own bank, not the alias: true; RAM at 0x600000: true
+[ip22] entry state: K0 3, I-cache 16 KiB/16 B and D-cache 16 KiB/16 B tagged clear, TLB cleared, INT3 masked, SCSI DMA stopped
+[ip22] secondary cache 1024 KiB, 128 B lines (probed with Index Load Tag)
+[ip22] CPU-config EEPROM word 0 0xfbff, word 17 0xffff
+[ip22] Count 75043950 Hz, measured against 8254 counter 2
+scsi(0) target 2: SGI     IRIS EMUL DISK  1.0 2048 MiB, 512-byte blocks
+[ip22] station address 08:00:69:12:34:56
+[ip22] environment seeded from the volume-header disk: 0 bytes
+boot variables derived from the NT layout on disk
+[ip22] restart marker at 0x60000
+SPB at 0x1000, vector 35 entries at 0x1800, restart block 0xa0002000
+memory descriptors:
+  type 0 ExceptionBlock       base 0x00000000 size 0x1000 (4 KiB)
+  type 1 SystemParameterBlock base 0x00001000 size 0x1000 (4 KiB)
+  type 5 FirmwareTemporary    base 0x00002000 size 0x1e000 (120 KiB)
+  type 6 FirmwarePermanent    base 0x00020000 size 0x44000 (272 KiB)
+  type 2 FreeMemory           base 0x00064000 size 0x3ac000 (3760 KiB)

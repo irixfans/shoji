@@ -1,0 +1,63 @@
+gl-core raster back end split: proof that nothing changed (host, 2026-11-29)
+before = origin/main 0cd585ef, after = this branch; toolchain image, host load average about 230 throughout
+
+== frame hashes and counters: tools/glbench/host-bench.sh --hashes, Compiling/Finished lines dropped
+before and after outputs are byte-identical (cmp), sha256 a044c3d1eb6f08ebaf4bd09200768afc42919a6bf45ac306d155c48e5f41ba88
+fixed: 0x0c1d1247616676e7
+spheres: 0xebccbb2104f49621
+ground: 0x28110864159d22c2
+blend: 0xc311484ed25f863e
+tiny: 0xd890418562320cb6
+fill: 0x3fb7468ae9059b99
+fuzz 0: Stats { triangles: 123, lines: 29, points: 26, fragments: 0, clears: 1, vertices: 655 } error 0x0
+fuzz 1: Stats { triangles: 318, lines: 29, points: 76, fragments: 90901, clears: 1, vertices: 632 } error 0x0
+fuzz 2: Stats { triangles: 287, lines: 15, points: 39, fragments: 15763, clears: 1, vertices: 664 } error 0x0
+fuzz 3: Stats { triangles: 313, lines: 33, points: 57, fragments: 66701, clears: 1, vertices: 652 } error 0x0
+fuzz 4: Stats { triangles: 106, lines: 28, points: 31, fragments: 59329, clears: 1, vertices: 651 } error 0x0
+fuzz 5: Stats { triangles: 131, lines: 26, points: 54, fragments: 17642, clears: 1, vertices: 661 } error 0x0
+fuzz 6: Stats { triangles: 141, lines: 29, points: 40, fragments: 40277, clears: 1, vertices: 679 } error 0x0
+fuzz 7: Stats { triangles: 352, lines: 25, points: 41, fragments: 25660, clears: 1, vertices: 666 } error 0x0
+fuzz 8: Stats { triangles: 0, lines: 21, points: 31, fragments: 0, clears: 1, vertices: 665 } error 0x0
+fuzz 9: Stats { triangles: 336, lines: 18, points: 44, fragments: 92401, clears: 1, vertices: 663 } error 0x0
+fuzz 10: Stats { triangles: 233, lines: 14, points: 56, fragments: 71957, clears: 1, vertices: 646 } error 0x0
+fuzz 11: Stats { triangles: 365, lines: 24, points: 54, fragments: 21543, clears: 1, vertices: 636 } error 0x0
+fuzz 12: Stats { triangles: 337, lines: 5, points: 35, fragments: 0, clears: 1, vertices: 679 } error 0x0
+fuzz 13: Stats { triangles: 292, lines: 43, points: 72, fragments: 817, clears: 1, vertices: 652 } error 0x0
+fuzz 14: Stats { triangles: 273, lines: 34, points: 47, fragments: 14893, clears: 1, vertices: 648 } error 0x0
+fuzz 15: Stats { triangles: 215, lines: 24, points: 55, fragments: 44, clears: 1, vertices: 635 } error 0x0
+fuzz 16: Stats { triangles: 210, lines: 29, points: 39, fragments: 14781, clears: 1, vertices: 659 } error 0x0
+fuzz 17: Stats { triangles: 353, lines: 34, points: 81, fragments: 0, clears: 1, vertices: 690 } error 0x0
+fuzz 18: Stats { triangles: 265, lines: 29, points: 20, fragments: 103480, clears: 1, vertices: 667 } error 0x0
+fuzz 19: Stats { triangles: 326, lines: 43, points: 42, fragments: 982, clears: 1, vertices: 671 } error 0x0
+fuzz 20: Stats { triangles: 245, lines: 24, points: 28, fragments: 96162, clears: 1, vertices: 651 } error 0x0
+fuzz 21: Stats { triangles: 203, lines: 27, points: 45, fragments: 4647, clears: 1, vertices: 657 } error 0x0
+fuzz 22: Stats { triangles: 0, lines: 22, points: 26, fragments: 0, clears: 1, vertices: 644 } error 0x0
+fuzz 23: Stats { triangles: 306, lines: 21, points: 58, fragments: 0, clears: 1, vertices: 650 } error 0x0
+fuzz 24: Stats { triangles: 64, lines: 28, points: 54, fragments: 6556, clears: 1, vertices: 688 } error 0x0
+fuzz 25: Stats { triangles: 0, lines: 25, points: 50, fragments: 308, clears: 1, vertices: 644 } error 0x0
+fuzz 26: Stats { triangles: 239, lines: 25, points: 32, fragments: 93674, clears: 1, vertices: 647 } error 0x0
+fuzz 27: Stats { triangles: 0, lines: 20, points: 76, fragments: 712, clears: 1, vertices: 678 } error 0x0
+fuzz 28: Stats { triangles: 262, lines: 12, points: 35, fragments: 26807, clears: 1, vertices: 656 } error 0x0
+fuzz 29: Stats { triangles: 115, lines: 37, points: 55, fragments: 1, clears: 1, vertices: 643 } error 0x0
+fuzz 30: Stats { triangles: 0, lines: 5, points: 32, fragments: 45, clears: 1, vertices: 649 } error 0x0
+fuzz 31: Stats { triangles: 383, lines: 26, points: 23, fragments: 84890, clears: 1, vertices: 653 } error 0x0
+fuzz 32: Stats { triangles: 0, lines: 43, points: 46, fragments: 351, clears: 1, vertices: 679 } error 0x0
+fuzz 33: Stats { triangles: 285, lines: 11, points: 49, fragments: 2708, clears: 1, vertices: 651 } error 0x0
+fuzz 34: Stats { triangles: 186, lines: 18, points: 32, fragments: 8406, clears: 1, vertices: 649 } error 0x0
+fuzz 35: Stats { triangles: 292, lines: 20, points: 46, fragments: 16, clears: 1, vertices: 675 } error 0x0
+fuzz 36: Stats { triangles: 0, lines: 12, points: 28, fragments: 47, clears: 1, vertices: 650 } error 0x0
+fuzz 37: Stats { triangles: 151, lines: 36, points: 76, fragments: 32356, clears: 1, vertices: 701 } error 0x0
+fuzz 38: Stats { triangles: 199, lines: 23, points: 33, fragments: 53629, clears: 1, vertices: 669 } error 0x0
+fuzz 39: Stats { triangles: 0, lines: 16, points: 69, fragments: 96, clears: 1, vertices: 634 } error 0x0
+fuzz: [0xbdcbad75ead4f7cd, 0xe539854bfcb6b60c, 0xf9d417e9f845d6f3, 0xde7911cf310a8aff, 0x3e3a90ec99cfbfba, 0xd1eac058372c4a6d, 0x8d51c8fc6b6225e1, 0x87f684dc4ba289a3, 0xbdcbad75ead4f7cd, 0x8627ed4e744ddda6, 0xc3daf4d1bc2288b5, 0x255bf0a15281e6f9, 0xbdcbad75ead4f7cd, 0xd1c236d89644240a, 0x6b667d4dfc716814, 0x6653256fd5151faf, 0x8840da9546405e98, 0xbdcbad75ead4f7cd, 0xf3046651156f7227, 0x6f57c6a989d
+
+== MIPS instruction counts: tools/glbench/mips-count.sh tiny fixed (Unicorn, drivers' flags), hash equal
+tiny   before 14210458 after 14055836 instructions, hash 0xd890418562320cb6 both
+fixed  before  4758004 after  4645768 instructions, hash 0x0c1d1247616676e7 both
+
+== host timing, ms/frame median (x86, default cross-crate inlining), paired runs old then new
+fixed 0.363/0.361 0.357/0.352; spheres 3.237/3.405 3.251/3.299; ground 10.197/10.176 9.830/10.086;
+blend 10.575/12.529 10.783/10.646; fill 52.9/63.4 51.5/52.0; tiny 0.937/1.128 0.881/1.117 0.926/1.077.
+tiny is slower on the host because Gl is generic now: vertex4 is built in the calling crate, where math::xform
+is not inlined without cross-crate-inline-threshold=always (perf: xform 8.9% of samples as its own function).
+The ICD builds and the MIPS counter use that flag, and the guest counts above went down.

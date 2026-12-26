@@ -1,0 +1,31 @@
+# comparer: promtrace.py diff stock ours --ram --whole-run --allow ip32/prom/divergences.txt
+requests: first divergence at request 1144687
+    io w 8 0xffffffffbf300050 0x1f300050 0x430
+    io w 8 0xffffffffb4000038 0x14000038 0x0
+    io r 8 0xffffffffb4000038 0x14000038 time
+    io r 8 0xffffffffbf300000 0x1f300000
+  stock io w 8 0xffffffffbf300050 0x1f300050 0x530   (pc 0xffffffff81004d98, record 4990689)
+  ours  io w 8 0xffffffffbf300050 0x1f300050 0x550   (pc 0xffffffff810386ec, record 5875443)
+ram stores: identical, 1324 records (3684689 stock and 4714493 ours stores before the ram lines)
+console: identical, 477 bytes
+
+# the same with --allow ip32/prom/divergences-dual.txt (the chime ring-position line)
+requests: first divergence at request 1151950
+    io r 8 0xffffffffbf300000 0x1f300000
+    io w 8 0xffffffffbf300050 0x1f300050 0x0
+    io w 8 0xffffffffb4000038 0x14000038 0x0
+    io r 8 0xffffffffb4000038 0x14000038 time
+  stock io r 8 0xffffffffbf300000 0x1f300000   (pc 0xffffffff81004d70, record 5120593)
+  ours  io r 8 0xffffffffbf310008 0x1f310008   (pc 0xffffffff8103d47c, record 6148064)
+ram stores: identical, 1324 records (3684689 stock and 4714493 ours stores before the ram lines)
+console: identical, 477 bytes
+
+# end of run (stop at the first 'Option? ')
+stock {"k":"end","n":5126653,"ic":1057215962,"stop":"text"}
+ours  {"k":"end","n":6152236,"ic":1074396665,"stop":"text"}
+
+# ring-position writes (pa 0x1f300050, d w): count, first ic, last ic
+stock 1829 830384042 1057041254
+ours  1822 847528754 1074237934
+# gap between consecutive ring writes in the steady state: stock 124045/124071, ours 124517/124601
+# FPU instructions in the built firmware.elf by function: av_volume_init 70, exception_utlb 34, exception_context_restore 34, report_exception 1 (cfc1); none elsewhere

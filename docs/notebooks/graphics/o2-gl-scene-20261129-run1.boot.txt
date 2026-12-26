@@ -1,0 +1,59 @@
+# O2 (QEMU o2-2416 build-fast, QEMU emulator version 11.1.90 (v11.2.0-rc0-6733-g7c422cb2fc8c), R5000 little-endian, 128 MiB), shoji main 6b8c517c (drivers as built from 305db211, same sources), crimegl.dll and crime.dll, STAGE=ntarc tools/bootcheck/boot o2-gl-scene, run 1 of 2, both ok; 2026-11-29
+
+
+devarc: bring-up and diagnostics firmware
+board O2 (IP32), CPU MIPS-R5000, RAM 128 MiB
+CRIME id 0xa1
+scsi(0) target 1: QEMU    QEMU HARDDISK   2.5+ 202 MiB, 512-byte blocks
+devarc: GBE CTRLSTAT 0x300ff011 DOTCLOCK 0x10410c VT_XY 0x30d472 XYMAX 0x326540 FRM 0x7e00001 0x7e00001 PIX_EN 0x52d3eb 0x326300
+boot variables derived from the NT layout on disk
+SPB at 0x1000, vector 35 entries at 0x1800, restart block 0xa0002000
+memory descriptors:
+  type 0 ExceptionBlock       base 0x00000000 size 0x1000 (4 KiB)
+  type 1 SystemParameterBlock base 0x00001000 size 0x1000 (4 KiB)
+  type 6 FirmwarePermanent    base 0x00002000 size 0x2000 (8 KiB)
+  type 5 FirmwareTemporary    base 0x00004000 size 0x5c000 (368 KiB)
+  type 2 FreeMemory           base 0x00060000 size 0x7ba0000 (126592 KiB)
+  type 6 FirmwarePermanent    base 0x07c00000 size 0x400000 (4096 KiB)
+configuration tree:
+  class 0 type 0 key 0 flags 0x0 cfg 0 id 'SGI-IP32'
+    class 1 type 1 key 0 flags 0x0 cfg 0 id 'MIPS-R5000'
+      class 2 type 3 key 17104899 flags 0x0 cfg 0 id ''
+      class 2 type 4 key 17104899 flags 0x0 cfg 0 id ''
+      class 1 type 2 key 0 flags 0x0 cfg 0 id 'MIPS-R5000FPC'
+    class 3 type 12 key 0 flags 0x0 cfg 0 id 'PCI'
+    class 3 type 10 key 0 flags 0x0 cfg 0 id 'AIC78XX'
+      class 4 type 13 key 1 flags 0x0 cfg 0 id ''
+        class 5 type 25 key 0 flags 0x60 cfg 0 id 'QEMU    QEMU HARDDISK   2.5+'
+    class 3 type 12 key 0 flags 0x0 cfg 0 id 'IP32-Internal Bus'
+      class 4 type 19 key 0 flags 0x40 cfg 56 id 'G364'
+      class 4 type 19 key 1 flags 0x50 cfg 56 id 'SGI-CRM, Rev B/C'
+      class 4 type 22 key 0 flags 0x20 cfg 0 id 'MACE-PS2'
+        class 5 type 32 key 0 flags 0x20 cfg 0 id 'PCAT_ENHANCED'
+      class 4 type 21 key 0 flags 0x20 cfg 0 id 'MACE-PS2'
+        class 5 type 31 key 0 flags 0x20 cfg 0 id 'PS2 MOUSE'
+executing scsi(0)disk(1)rdisk(0)partition(1)\os\winnt40\osloader.exe
+OS Loader V4.00
+[3;1H
+Press spacebar NOW to invoke Hardware Profile/Last Known Good menu
+[2;1H..[K.[J..........Windo2 HAL (IP32): CRIME id 0xa1, MACE rev 0x1, Count 95560101 Hz (1365249 Count in 952454 CRIME ticks)
+windo2 HAL: CRIME byte order: reversed
+Microsoft (R) Windows NT (TM) Version 4.0 (Build 1381: Service Pack 1).
+1 System Processor [124 MB Memory] 
+macekbd: keyboard reset replies 00aafa02
+macekbd: keyboard enable replies 0000fa01
+macekbd: mouse reset replies 00aafa03
+macekbd: mouse enable replies 0000fa01
+macekbd: ready
+......gl formats count=25 device=1
+gl context set_format=1 created=1 current=1
+gl renderer=Origami CRIME spans (crimegl)
+gl abi p0=40000000 p5=402aaaab p10=bf9c71c7 p14=c08e38e4 m0=3f6ed9ec m5=3f6ed9ec m12=bf19999a m14=c0c00000
+gl math sqrt2=3fb504f3 floor=0 sin30=3f000000 cos30=3f5db3d7 n0=3f3504f3 pow=40580000
+gl frame hash=c1d1247616676e7 error=0
+gl frames cpu_stores=139 hw_stores=2588 fewer=0
+gl time t0=123061 t1=123554 t2=96031 t3=46875 p0=88196 p1=40562 p2=74931 p3=26357 present_faster=1 total_faster=0
+gl icd escapes=29 uploads=1 rows=192 flushes=6 triangles=32 lines=2 points=0 fragments=43482 clears=2 vertices=124
+gl span streams=3 drawn=1 fills=507 runs=321 run_pixels=1824
+gl display bus_writes=2588 commands=29 rows=192 presents=2 surface=49152 ops=828
+gl geometry cx=1280 cy=1024

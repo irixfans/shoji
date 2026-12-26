@@ -1,0 +1,24 @@
+# O2 Setup, QEMU O2 branches, the stage's tree naming only the real display controller (SGI-CRM, Rev B/C) and the OEM set with a [Display] entry
+# (txtsetup.oem) and a [DisplayDrivers] OEM line in winnt.sif. Serial console from setupldr's display detection; escape sequences stripped.
+# The 'Other' entry reads txtsetup.oem from a floppy; nothing in winnt.sif answers this menu.
+
+0m
+Setup is loading files (Windows NT Setup)...                                  
+Setup is loading files (Windows NT Setup)...                                  
+Setup is loading files (PCMCIA Support)...                                    
+Setup is loading files (SCSI Port Driver)...                                  
+Setup is loading files (Adaptec AHA-294X/AHA-394X/AIC-78XX SCSI Controller)...
+Setup is loading files (ESDI/IDE Hard Disk)...                                
+Setup is loading files (Windows NT File System (NTFS))...                     
+ENTER=Select  ESC=Cancel  F3=Exit                                             
+Setup could not determine the type of video adapter installed in the system.
+Select the video Adapter you want from the following list, or select "Other"
+if you have a device support disk provided by an adapter manufacturer.
+╔═══════════════════════════════════════╗
+║ S3-based                              ║
+║ VXL484/485                            ║
+║ Siemens Nixdorf weitek based adapter  ║
+║ NEC RISCStation 2200 Graphics adapter ║
+║ Other                                 ║
+╚═══════════════════════════════════════╝
+Other                                

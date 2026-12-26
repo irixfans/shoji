@@ -1,0 +1,33 @@
+o2-prom-desktop from the dual-order image (PROM_DUAL=1), R5000 module (processor=r5000-200mhz-1mb, -cpu R5000,r5000-ec=3,r5000-ep=5,big-endian=off). QEMU o2 branches, build-fast of the o2-2416 worktree at 7c422cb2fc8, shoji main 05f9fa32 plus this change.
+Command: PROM_DUAL=1 PROM_UNPACK=<promkit unpack of ip32prom.image 11230c35...> tools/bootcheck/boot o2-prom-desktop, 2026-11-27, host load average 220 to 260.
+Result: bootcheck verify ok (markers in order, the logon dialog, the Start button, and the proof stage's crops of System Properties and Windows NT Diagnostics). The NT ARC layer in this image is the packed segment, decoded when Start System offered the boot to it.
+Serial console of the run:
+ds2502_get_eaddr: ds2502_read_ram failed!
+
+
+
+                         Running power-on diagnostics...
+
+
+
+                           Starting up the system...
+
+               To perform system maintenance instead, press <Esc>
+dks0d1s10: volume header not valid
+
+ntarc: NT ARC layer in the PROM, CPU MIPS-R5000
+scsi(0) target 1: QEMU QEMU HARDDISK 202 MiB, 512-byte blocks
+ntarc: executing scsi(0)disk(1)rdisk(0)partition(1)\os\winnt40\osloader.exe
+OS Loader V4.00
+[3;1H
+Press spacebar NOW to invoke Hardware Profile/Last Known Good menu
+[2;1H..[K.[J..........windo2 HAL: CRIME id 0xa1, MACE rev 0x1, Count 99926993 Hz (1411850 Count in 941921 CRIME ticks)
+windo2 HAL: CRIME byte order: reversed
+Microsoft (R) Windows NT (TM) Version 4.0 (Build 1381: Service Pack 1).
+1 System Processor [119 MB Memory] 
+macekbd: keyboard reset replies 00aafa02
+macekbd: keyboard enable replies 0000fa01
+macekbd: mouse reset replies 00aafa03
+macekbd: mouse enable replies 0000fa01
+macekbd: ready
+......
