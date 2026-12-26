@@ -94,3 +94,32 @@ and check results of the same run:
 - With only the unit at 0xbfc3e250 (`set_SR`) taken as passing (diagnostic only): nothing on the console. The monitor
   shows the trap for `vprf`, reached from `sprintf`, as the first exception. By then Status.BEV is clear and nothing
   of ours is at the RAM vectors, so the trap is not reported and the CPU runs on at 0x8000056c.
+
+## 2026-12-26: pointer-typed units, two boots
+
+1188 units translated with chips' newest IP24 facts, 1005 passing the check (841 `pass`, 150 `passrecorded`, 14
+`passprefix`), 74 `differs`, 109 `unchecked`. Two links with `--trap-missing`, both byte orders: the passing units only,
+and every unit (a copy of the results with each status set to `pass`). Both orders link with no error.
+
+The first build failed on hand-written routines whose types no longer matched the typed units: the tune routine's NVRAM
+calls, the clock RAM read, the cache write-back, `setjmp` and `longjmp`. All are fixed. What still does not compile is a
+translated caller that disagrees with a translated callee, for example the unit at 0xbfc0f568, which passes `u32` to
+0xbfc444b4's `*mut u8`.
+
+| Link | Routines in the crate | Left out, not compiling | Missing routines | Traps |
+|---|---|---|---|---|
+| passing | 987 | 29 | 114 (69 `unchecked`, 29 `differs`, 15 not compiling, 1 no unit) | 128 |
+| every unit | 1142 | 47 | 29 (27 not compiling, 2 no unit) | 39 |
+
+The crate counts include the hand-written routines. QEMU has no Indy machine, so the boots are on iris `2311cb13d`
+(`indy_ip24`, two 128 MiB banks, big-endian), with a copy of the bench's IRIX disk at SCSI id 1. Neither prints
+anything on the serial console. A breakpoint or CP0 EPC puts the first exception at:
+
+- passing: the trap for 0xbfc43484 (`differs`), called from `replace_str`;
+- every unit: the trap for 0xbfc0f568 (does not compile).
+
+The trap report is lost because Status.BEV is already clear and nothing of ours is at the RAM vectors: the CPU runs on
+into RAM. Neither boot reaches the PROM menu, so IRIX was not tried.
+
+Little-endian, on the same iris with EEROM word 0 at 0xfbff, takes an address error at the first instructions
+(EPC 0xbfc00000) in both links. Not diagnosed.
