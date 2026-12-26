@@ -1,0 +1,55 @@
+# The builds that need the NT kits: the HAL, driver and spike images with their image checks.
+# The kits are Microsoft's, so they live only in the private kits image (tools/build kits-image)
+# and never in git. Pin the image by digest. To turn this on, push the image, set the digest
+# below, add the registry secrets named below and add `push` to the triggers like checks.yml.
+name: kits
+on:
+  workflow_dispatch:
+
+env:
+  SHOJI_NATIVE: "1"
+
+jobs:
+  hals:
+    runs-on: ubuntu-24.04
+    container:
+      image: REGISTRY_HOST/OWNER/shoji-kits@sha256:REPLACE_WITH_THE_PUSHED_DIGEST
+      credentials:
+        username: ${{ secrets.KITS_REGISTRY_USER }}
+        password: ${{ secrets.KITS_REGISTRY_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: tools/build -w "$RUNNER_TEMP/w" hals
+
+  drivers:
+    runs-on: ubuntu-24.04
+    container:
+      image: REGISTRY_HOST/OWNER/shoji-kits@sha256:REPLACE_WITH_THE_PUSHED_DIGEST
+      credentials:
+        username: ${{ secrets.KITS_REGISTRY_USER }}
+        password: ${{ secrets.KITS_REGISTRY_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: tools/build -w "$RUNNER_TEMP/w" drivers
+
+  spike:
+    runs-on: ubuntu-24.04
+    container:
+      image: REGISTRY_HOST/OWNER/shoji-kits@sha256:REPLACE_WITH_THE_PUSHED_DIGEST
+      credentials:
+        username: ${{ secrets.KITS_REGISTRY_USER }}
+        password: ${{ secrets.KITS_REGISTRY_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: tools/build -w "$RUNNER_TEMP/w" spike
+
+  hals-x86:
+    runs-on: ubuntu-24.04
+    container:
+      image: REGISTRY_HOST/OWNER/shoji-kits@sha256:REPLACE_WITH_THE_PUSHED_DIGEST
+      credentials:
+        username: ${{ secrets.KITS_REGISTRY_USER }}
+        password: ${{ secrets.KITS_REGISTRY_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: tools/build -w "$RUNNER_TEMP/w" hals-x86

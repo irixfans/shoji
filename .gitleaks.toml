@@ -1,0 +1,14 @@
+title = "shoji secret scan"
+
+# Generic secret detection only. This file is public, so it names no private identifiers;
+# those are checked by the denylist workflow and tools/leakcheck from a secret on the forge.
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "the fake product key the bootcheck tests write"
+regexes = ['''^0123456789abcdef$''']
+
+[[allowlists]]
+description = "file hashes in the NT symbol inventory"
+paths = ['''^docs/research/nt4-mips-symbols-inventory\.tsv$''']

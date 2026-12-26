@@ -1,0 +1,94 @@
+# Fails a push that carries a private identifier, in the tree, in its
+# new commits or in their messages and author names, so none reaches the public
+# mirror. The patterns are a gitleaks config held in the PRIVATE_NAMES secret;
+# this file names none of them. A new branch is scanned from where it leaves
+# main; older history is already merged.
+#
+# The secret exists only on the forge, so the job is skipped on github.com.
+name: denylist
+on:
+  push:
+    branches: ['main']
+  pull_request:
+  workflow_dispatch:
+
+# A newer push to a branch cancels that branch's run still in progress. Main
+# gets one group per commit, so every landing keeps its own full run.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  denylist:
+    if: github.server_url != 'https://github.com'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Install gitleaks
+        env:
+          GITLEAKS_VERSION: v8.30.1
+        run: |
+          set -eu
+          mkdir -p "$RUNNER_TEMP/gitleaks"
+          cd "$RUNNER_TEMP/gitleaks"
+          asset="gitleaks_${GITLEAKS_VERSION#v}_linux_x64.tar.gz"
+          curl -fsSL -O "https://github.com/gitleaks/gitleaks/releases/download/${GITLEAKS_VERSION}/${asset}"
+          curl -fsSL -O "https://github.com/gitleaks/gitleaks/releases/download/${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION#v}_checksums.txt"
+          sha256sum -c --ignore-missing "gitleaks_${GITLEAKS_VERSION#v}_checksums.txt"
+          tar -xzf "$asset" gitleaks
+      - name: Scan the tree, the new commits and their messages
+        env:
+          DENYLIST: ${{ secrets.PRIVATE_NAMES }}
+          BEFORE: ${{ github.event.before }}
+          HEAD: ${{ github.sha }}
+        run: |
+          set -eu
+          if [ -z "$DENYLIST" ]; then
+            echo "::error::PRIVATE_NAMES is not set"
+            exit 1
+          fi
+          cfg=$(mktemp)
+          printf '%s\n' "$DENYLIST" > "$cfg"
+          gl=$RUNNER_TEMP/gitleaks/gitleaks
+          git checkout -q --detach "$HEAD"
+          # a new branch, a force-push or a manual run has no usable "before"
+          BASE=$BEFORE
+          if [ -z "${BASE//0/}" ] || ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then
+            BASE=$(git merge-base origin/main "$HEAD" || true)
+          fi
+          [ -n "$BASE" ] || BASE=$(git rev-list --max-parents=0 "$HEAD" | tail -n 1)
+          # Scan the committed tree, not the checkout: .git/config and FETCH_HEAD
+          # name the forge the runner fetched from, once per branch.
+          tree=$(mktemp -d)
+          git archive "$HEAD" | tar -x -C "$tree"
+          rc=0
+          rep=$(mktemp)
+          err=$(mktemp)
+          # Match and Secret hold pattern text, so print only these four fields.
+          scan() {
+            label=$1; shift
+            : > "$rep"
+            if ! "$gl" "$@" --no-banner --redact --config "$cfg" \
+                 --report-format json --report-path "$rep" >/dev/null 2>"$err"; then
+              rc=1
+              n=$(grep -c '"RuleID":' "$rep" || true); n=${n:-0}
+              echo "::error::$n denylist findings in $label (rule file line commit):"
+              awk -F'"' -v t="$tree/" '
+                /^ *"RuleID":/    { r = $4 }
+                /^ *"StartLine":/ { l = $0; gsub(/[^0-9]/, "", l) }
+                /^ *"File":/      { f = $4; sub(t, "", f) }
+                /^ *"Commit":/    { c = substr($4, 1, 12) }
+                /^ *"Fingerprint":/ { print r, f, l, c; r = l = f = c = "" }
+              ' "$rep"
+              [ "$n" -gt 0 ] || tail -n 3 "$err"
+            fi
+          }
+          scan tree dir "$tree"
+          scan commits git --log-opts="$BASE..$HEAD" .
+          # gitleaks reads file content only: feed messages and identities as text
+          git log --format='%an <%ae>%n%cn <%ce>%n%B' "$BASE..$HEAD" > "$tree.msg"
+          scan messages stdin < "$tree.msg"
+          exit "$rc"
