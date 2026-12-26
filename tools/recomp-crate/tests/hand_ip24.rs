@@ -18,13 +18,18 @@ const STAND_INS: &[&str] = &[
     "setup_interrupts",
     "prom_main",
     "audio_alloc",
-    "read_nvram_string",
-    "parse_number",
     "wait_audio_dma",
     "setup_hal2",
     "enable_audio_output",
     "start_audio_dma",
     "build_audio_descriptors",
+];
+
+// translated units with the translator's types: two callees, and a caller of hand-written routines
+const UNITS: [(u32, &str); 3] = [
+    (0xbfc0_28e4, "extern \"C\" {\n    fn fn_bfc110b0(a0: i32, a1: i32, a2: *mut u8) -> *mut u32;\n    fn fn_bfc0e590(a0: i32, a1: i32);\n}\n#[no_mangle]\npub unsafe extern \"C\" fn fn_bfc028e4(a0: i32) -> u32 {\n    fn_bfc0e590(a0, a0);\n    fn_bfc110b0(a0, a0, core::ptr::null_mut()) as u32\n}\n"),
+    (0xbfc0_28c4, "#[no_mangle]\n#[inline(never)]\npub unsafe extern \"C\" fn read_nvram_string(a0: u32, a1: u32) -> u32 {\n    core::ptr::write_volatile(0xa0000004usize as *mut u32, a0 + a1);\n    0\n}\n"),
+    (0xbfc4_2710, "#[no_mangle]\n#[inline(never)]\npub unsafe extern \"C\" fn parse_number(a0: *mut u8, a1: *mut core::ffi::c_void) -> *mut u8 {\n    core::ptr::write_volatile(0xa0000008usize as *mut *mut core::ffi::c_void, a1);\n    a0\n}\n"),
 ];
 
 const SCRIPT: &str = "ENTRY(reset_entry)
@@ -49,7 +54,11 @@ fn the_indys_hand_written_routines_behave_in_both_byte_orders() {
         fs::create_dir_all(d.join("image/src")).unwrap();
         let image = &recomp_crate::images::IP24;
         let hand = root.join("recomp").join(image.hand);
-        recomp_crate::generate_for(image, &d.join("units"), "{}", &d.join("crate"), &root.join("recomp/rt"), Some(&hand), None, &BTreeSet::new())
+        for (addr, text) in UNITS {
+            fs::write(d.join(format!("units/r_{addr:08x}.rs")), text).unwrap();
+        }
+        let results = UNITS.map(|(addr, _)| format!("\"0x{addr:08x}\": {{\"status\": \"pass\"}}")).join(",");
+        recomp_crate::generate_for(image, &d.join("units"), &format!("{{{results}}}"), &d.join("crate"), &root.join("recomp/rt"), Some(&hand), None, &BTreeSet::new())
             .unwrap();
         let spec = root.join(format!("ip22/prom/targets/{order}-r4000-none.json"));
         assert_eq!(clippy::hand_findings(&d.join("crate"), &spec, &d.join("clippy")), []);

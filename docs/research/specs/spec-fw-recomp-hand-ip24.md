@@ -116,4 +116,6 @@ in the image (at 0xbfc70eac) is in data.
 Takes an offset, a count and a buffer. The DS1386's registers are one byte in each word from 0xbfbe0000; this reads from
 word 0x40 (0xbfbe0100), the start of what SGI uses as non-volatile variables. It stores the low byte of each of `count`
 words from 0xbfbe0100 + 4 * offset, then reads the same words again and discards them, then stores a 0 byte after the
-last one copied. A count of 0 or less stores only the 0. What the second round of reads is for is **not established**.
+last one copied. A count of 0 or less stores only the 0.
+It returns the address the second round ended at, 0xbfbe0000 + 4 * (offset + count): SGI's code adds that round's 0x100
+in the load. With no count it returns 0xbfbe0100 + 4 * offset. What the second round of reads is for is **not established**.

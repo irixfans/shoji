@@ -49,7 +49,8 @@ pub unsafe extern "C" fn play_startup_tune(tune: i32) {
         return;
     }
     let mut volume = 0;
-    parse_number(read_nvram_string(0xe8, 3), &mut volume);
+    // the casts take whatever types the translator gave these two: its pointers can be integers or void
+    parse_number(read_nvram_string(0xe8, 3) as usize as *mut _, (&mut volume as *mut u32).cast());
     if volume == 0 {
         return;
     }

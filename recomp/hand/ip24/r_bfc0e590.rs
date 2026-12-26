@@ -1,9 +1,10 @@
-/// Writes `length` bytes at the cached address `address` back from the secondary cache, by evicting each line. Returns 0.
+/// Writes `length` bytes at the cached address `address` back from the secondary cache, by evicting each line.
 ///
 /// # Safety
 /// Kernel mode, once memory is up; the range and its 4 MiB aliases from 0x08000000 must be memory.
 #[no_mangle]
-pub unsafe extern "C" fn flush_secondary_range(address: u32, length: i32) -> u32 {
+pub unsafe extern "C" fn flush_secondary_range(address: i32, length: i32) {
+    let address = address as u32;
     let end = address.wrapping_add(length as u32);
     let mut line = address & !0x7f;
     loop {
@@ -21,5 +22,4 @@ pub unsafe extern "C" fn flush_secondary_range(address: u32, length: i32) -> u32
             break;
         }
     }
-    0
 }

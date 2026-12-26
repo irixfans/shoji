@@ -259,10 +259,11 @@ class Routines(unittest.TestCase):
         # the clock chip: a byte register a word, the lanes above it not driven
         b.uc.mmio_map(0x1FBE0000, 0x1000, lambda uc, off, *a: reads.append(off) or 0xFFFFFF00 | off // 4 & 0xFF, None,
                       lambda *a: None, None)
-        b.call("read_clock_ram", 0xFA, 3, 0x88001000)
+        # it returns past the last register of the second round, which translated callers pass on
+        self.assertEqual(b.call("read_clock_ram", 0xFA, 3, 0x88001000), 0xBFBE0000 + 4 * 0xFD)
         self.assertEqual(bytes(b.uc.mem_read(0x08001000, 5)), bytes([0x3A, 0x3B, 0x3C, 0, 0xA5]))
         self.assertEqual(reads, [0x100 + 4 * n for n in (0xFA, 0xFB, 0xFC)] * 2)
-        b.call("read_clock_ram", 0, 0, 0x88001000)
+        self.assertEqual(b.call("read_clock_ram", 0, 0, 0x88001000), 0xBFBE0100)
         self.assertEqual((bytes(b.uc.mem_read(0x08001000, 2)), len(reads)), (bytes([0, 0x3B]), 6))
 
     def test_kseg0_is_made_uncached_and_the_rest_of_config_kept(self):
