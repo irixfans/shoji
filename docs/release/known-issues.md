@@ -2,7 +2,7 @@
 
 ## All machines
 
-- STOP 0x0000000A on a machine with two or more processors, about one start in 15 to 25. It is a fault in NT 4.0 itself. Restart.
+- STOP 0x0000000A on a machine with two or more processors, while Setup builds the disk. It hit 3 of 29 multiprocessor installs in the last test run. It is a fault in NT 4.0 itself. Start the install again.
 - STOP 0x0000003B while a two-processor machine starts. It is a fault in NT's `win32k.sys`, common with a single-threaded emulator. Restart.
 - Setup can stall on a busy host. Click the Setup window. On the licence page, press Page Down again until F8 is offered.
 - An attended install does not detect the network adapter. Press Start Search, then Select from list, and pick the SGI adapter.
@@ -46,8 +46,11 @@
 - Network, serial, USB and sound fail in some runs, mostly on the Onyx 350.
 - No drawing or OpenGL test of any SGI graphics board has passed.
 - No sound recording, and no sound at all on the Origin 300.
+- On the Tezro, sound can repeat in short loops on a busy Linux host. QEMU asks for huge pages for its translated code, and the
+  kernel can freeze the emulated processor while it makes them. Setting `/sys/kernel/mm/transparent_hugepage/enabled` to
+  `never` avoids it. The next QEMU release fixes it.
 - The Onyx 350 does not always reach the desktop. Restart.
 - A four-processor install on the Tezro or Onyx 350 has hung or stopped with STOP 0x3B. Install with `-smp 1`.
-- In the last test run the Onyx 350's VPro install left the screen black, and the Tezro's stopped with STOP 0x0000000A.
+- In the last test run the Onyx 350's VPro install left the screen black.
 - The rebuilt PROM route has passed only from the test script.
 - After an unattended install only the onboard Ethernet port uses DHCP. Set up a second adapter in the Network applet.

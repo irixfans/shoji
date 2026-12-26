@@ -129,6 +129,12 @@ writes nothing to RAM between the two groups of stores, so nothing of its own is
 The buffer is 13 words: `ra`, `sp`, `fp`, `s0` to `s7`, `fp` again, `t9`. `setjmp` stores them and returns 0;
 `longjmp(buffer, value)` loads them and returns from that `setjmp` with `value`, or 1 when it is 0.
 
+## One doubleword load (0x81004d70)
+
+Takes a pointer and returns the doubleword there, read by one 64-bit load, which the callers use on device registers.
+The translated routine reads twice, one for each half, and o32 Rust splits a 64-bit volatile read into two words, so
+ours is the runtime's `load64`.
+
 ## Write-buffer drain (0x81004dac)
 
 Three doubleword reads, uncached, in order: 0xb4000008 and 0xb4000200 (memory controller), then 0xbf310008 (ISA

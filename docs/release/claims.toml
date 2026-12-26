@@ -186,15 +186,6 @@ record = "docs/release/final-pass.md"
 
 [[claim]]
 family = "ip35"
-machine = "Tezro"
-what = "Plays sound, with volume control, on the uniprocessor kernel"
-route = "stock PROM and chain loader"
-check = "tezro-audio"
-result = "passed 2026-12-22 on its second run; the first stalled before NT"
-record = "docs/notebooks/shared.md"
-
-[[claim]]
-family = "ip35"
 machine = "Origin 350 with a DM8"
 what = "Plays sound, with volume control, on the uniprocessor kernel"
 route = "stock PROM and chain loader"

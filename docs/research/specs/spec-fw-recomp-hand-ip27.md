@@ -97,6 +97,29 @@ the high one. After the tag store (0x09), ECC and TagLo are 0 and the eight word
 
 SGI's routine returns through a register, which is its compiler-free way of having no stack; ours is an ordinary call.
 
+## Register dump (0x472c)
+
+Takes a buffer and stores each general register in the doubleword at eight times its number: 1 to 3 and 5 to 31.
+Register 0 has no slot written, nor has 4, which holds the buffer's address. The kernel registers are stored too. It
+changes no register and runs without a stack. Rust cannot name the caller's registers, so ours is in the runtime.
+
+## The second program's fault buffers
+
+The program the PROM unpacks to RAM has its own copies of the fault buffer routines
+([behaviour](spec-fw-recomp-exceptions-origin.md#fault-buffers)). `routines.tsv` lists them under the first program's
+names, so one Rust routine serves both.
+
+| Routine | First program | Second program |
+|---|---|---|
+| `setjmp` | 0xc00000001fc5ae70 | 0xc000000011c7e960 |
+| `longjmp` | 0xc00000001fc5aea4 | 0xc000000011c7e994 |
+| `setfault` | 0xc00000001fc5aee4 | 0xc000000011c7e9d4 |
+| `restorefault` | 0xc00000001fc5af4c | 0xc000000011c7ea3c |
+
+The second program's `setfault` and `restorefault` test a zero word of their own, at 0xc000000011c9cd7c. The routine at
+0xc000000011c7ccc0, which the facts label `setjmp`, only stores its argument's low word at 0xc000000011cb3ac0; it is
+translated like any other.
+
 ## Little-endian images
 
 The hand-written code reads the pattern tables natively, as translated code does. The facts type only some of the

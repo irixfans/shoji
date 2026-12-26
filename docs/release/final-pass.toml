@@ -284,7 +284,7 @@ makes = ["fuel-vpro-blank-iso-setup"]
 name = "origin350-iso-setup"
 run = "tools/bootcheck/checkrow origin350-iso-setup origin350-iso-setup"
 cpus = 6
-mem = "4G"
+mem = "6G"
 makes = ["origin350-iso-setup"]
 
 [[check]]
@@ -297,28 +297,28 @@ mem = "4G"
 name = "origin350-net"
 run = "tools/bootcheck/checkrow origin350 origin350-net"
 cpus = 6
-mem = "4G"
+mem = "6G"
 makes = ["origin350"]
 
 [[check]]
 name = "origin350-serial"
 run = "tools/bootcheck/checkrow origin350 origin350-serial"
 cpus = 6
-mem = "4G"
+mem = "6G"
 needs = ["origin350-net"]
 
 [[check]]
 name = "origin350-audio"
 run = "tools/bootcheck/checkrow origin350-audio origin350-audio"
 cpus = 6
-mem = "4G"
+mem = "6G"
 makes = ["origin350-audio"]
 
 [[check]]
 name = "tezro-iso-setup"
 run = "tools/bootcheck/checkrow tezro-iso-setup tezro-iso-setup"
 cpus = 6
-mem = "4G"
+mem = "8G"
 makes = ["tezro-iso-setup"]
 
 [[check]]
@@ -331,35 +331,35 @@ mem = "6G"
 name = "tezro-net"
 run = "tools/bootcheck/checkrow tezro tezro-net"
 cpus = 6
-mem = "4G"
+mem = "8G"
 makes = ["tezro"]
 
 [[check]]
 name = "tezro-serial"
 run = "tools/bootcheck/checkrow tezro tezro-serial"
 cpus = 6
-mem = "4G"
+mem = "8G"
 needs = ["tezro-net"]
 
 [[check]]
 name = "tezro-audio"
 run = "tools/bootcheck/checkrow tezro-audio tezro-audio"
 cpus = 6
-mem = "4G"
+mem = "8G"
 makes = ["tezro-audio"]
 
 [[check]]
 name = "tezro-vpro-iso-setup"
 run = "tools/bootcheck/checkrow tezro-vpro-iso-setup tezro-vpro-iso-setup"
 cpus = 6
-mem = "4G"
+mem = "8G"
 makes = ["tezro-vpro-iso-setup"]
 
 [[check]]
 name = "onyx350-iso-setup"
 run = "tools/bootcheck/checkrow onyx350-iso-setup onyx350-iso-setup"
 cpus = 6
-mem = "4G"
+mem = "12G"
 makes = ["onyx350-iso-setup"]
 
 [[check]]
@@ -372,21 +372,21 @@ mem = "10G"
 name = "onyx350-net"
 run = "tools/bootcheck/checkrow onyx350 onyx350-net"
 cpus = 6
-mem = "4G"
+mem = "12G"
 makes = ["onyx350"]
 
 [[check]]
 name = "onyx350-serial"
 run = "tools/bootcheck/checkrow onyx350 onyx350-serial"
 cpus = 6
-mem = "4G"
+mem = "12G"
 needs = ["onyx350-net"]
 
 [[check]]
 name = "onyx350-kona-iso-setup"
 run = "tools/bootcheck/checkrow onyx350-kona-iso-setup onyx350-kona-iso-setup"
 cpus = 6
-mem = "4G"
+mem = "12G"
 makes = ["onyx350-kona-iso-setup"]
 
 [[check]]
