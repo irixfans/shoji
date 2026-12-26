@@ -1,4 +1,4 @@
-import os, pathlib, shutil, subprocess, tempfile, unittest
+import os, pathlib, shutil, subprocess, tempfile, tomllib, unittest
 
 HERE = pathlib.Path(__file__).resolve().parent
 # stands in for boot: says what it was given, and leaves an audio-install check's disk
@@ -41,6 +41,19 @@ class CheckRow(unittest.TestCase):
     def test_chd_row_checks_the_ready_made_disk(self):
         r = self.run_row("fuel-chd", "fuel-chd", CHD_DIR="/c", FIRMWARE_DIR="/f", QEMU="/q/qemu-system-mips64", IRIS="/i")
         self.assertIn("check-disk fuel /c/shoji-VERSION-nt4-fuel.chd --version VERSION --firmware-dir /f --qemu /q --iris-dir /i", r.stdout)
+
+class FinalPassSizes(unittest.TestCase):
+    def test_a_job_holds_more_memory_than_a_large_guest(self):
+        toml = HERE.parent.parent / "docs/release/final-pass.toml"
+        short = []
+        for c in tomllib.loads(toml.read_text())["check"]:
+            r = subprocess.run([HERE / "boot", "--print-resources", c["name"]], capture_output=True, text=True)
+            # the desktop and some audio rows cannot be sized this way
+            if r.returncode or (ram := int(r.stdout.split()[1])) < 2048:
+                continue
+            if int(c["mem"].rstrip("G")) < ram // 1024 + 4:  # bootslot's rule
+                short.append(f'{c["name"]} {c["mem"]}')
+        self.assertEqual(short, [])
 
 
 if __name__ == "__main__":

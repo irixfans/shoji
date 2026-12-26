@@ -3,11 +3,9 @@ BSD 3-Clause License
 Copyright (c) 2026, James Braid
 All rights reserved.
 
-This license applies to original code, documentation and annotations added
-for Octane and Octane2 support in this repository. Existing contributions
-and third-party material retain their original licenses. Recorded console
-output, source quotations and other retained evidence remain subject to
-their originating notices; this license covers only original annotations.
+This license covers everything in this repository except third-party
+material, which keeps its own license. Recorded console output, quotations
+and other retained evidence stay under their original notices.
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
