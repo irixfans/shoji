@@ -28,6 +28,23 @@ pub unsafe extern \"C\" fn monitor_main(argument: u64) -> ! {
 }
 ";
 
+// a translated caller of the fault buffer routines, with the translator's types
+const CALLER: &str = "extern \"C\" {
+    fn fn_c000000011c84440(a0: *mut core::ffi::c_void) -> i64;
+    fn fn_c000000011c84474(a0: *mut core::ffi::c_void, a1: i64);
+    fn setfault(a0: i64, a1: *mut core::ffi::c_void) -> i64;
+    fn restorefault(a0: i64);
+}
+#[no_mangle]
+pub unsafe extern \"C\" fn fault_caller(buf: *mut core::ffi::c_void) {
+    if fn_c000000011c84440(buf) != 0 {
+        fn_c000000011c84474(buf, 1);
+    }
+    setfault(0, buf);
+    restorefault(0);
+}
+";
+
 // the image's bounds; hand_io6.py fills between them
 const SCRIPT: &str = "ENTRY(monitor_entry)
 SECTIONS {
@@ -52,7 +69,9 @@ fn the_io6_hand_written_routines_behave_in_both_byte_orders() {
         fs::create_dir_all(d.join("image/src")).unwrap();
         let hand = root.join("recomp/hand/io6");
         let image = &recomp_crate::images::IO6;
-        recomp_crate::generate_for(image, &d.join("units"), "{}", &d.join("crate"), &root.join("recomp/rt"), Some(&hand), None, &BTreeSet::new())
+        fs::write(d.join("units/r_c000000011c01000.rs"), CALLER).unwrap();
+        let results = "{\"0xc000000011c01000\": {\"status\": \"pass\"}}";
+        recomp_crate::generate_for(image, &d.join("units"), results, &d.join("crate"), &root.join("recomp/rt"), Some(&hand), None, &BTreeSet::new())
             .unwrap();
         let spec = root.join(format!("ip27/prom/targets/{order}-r10000-none.json"));
         assert_eq!(clippy::hand_findings(&d.join("crate"), &spec, &d.join("clippy")), []);

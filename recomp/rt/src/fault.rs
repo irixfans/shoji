@@ -7,13 +7,13 @@ use core::arch::global_asm;
 extern "C" {
     /// Saves ra, sp, fp and s0 to s7 in the 11 doublewords at `buf` and returns 0.
     #[link_name = "recomp_setjmp"]
-    pub fn setjmp(buf: i64) -> i64;
+    pub fn setjmp(buf: *mut core::ffi::c_void) -> i64;
     /// Returns again from the `setjmp` that filled `buf`, with `value`, or 1 when `value` is 0.
     #[link_name = "recomp_longjmp"]
-    pub fn longjmp(buf: i64, value: i64) -> !;
+    pub fn longjmp(buf: *mut core::ffi::c_void, value: i64) -> !;
     /// Stores the armed buffer at `old` unless it is null, arms `buf` in $f1, and `setjmp`s it unless it is null.
     #[link_name = "recomp_arm_fault_return"]
-    pub fn arm_fault_return(buf: i64, old: i64) -> i64;
+    pub fn arm_fault_return(buf: i64, old: *mut core::ffi::c_void) -> i64;
     /// Stores each general register but 0 and 4, which holds `buf`, in the doubleword at its number in `buf`.
     #[link_name = "recomp_save_gpr_context"]
     pub fn save_gpr_context(buf: i64);
