@@ -705,7 +705,7 @@ The risks, among them that the layer must cross the Hub reset in RAM on the Orig
   second SCSI target and CD, and the AIC-7880 scatter-gather fix.
 - QEMU, O2: CRIME CONTROL bit 11 (cold reset) is ignored on `sgi-origami`; the fix is `b86d773cbce` on `o2-crime-reset-20261126`, folding into QEMU commit `f55a3cfcce1`. Until it lands
   `devarc/run-qemu.py` resets the O2 itself when the stage has not restarted after the HAL's cold-reset line (labelled in its output); delete that when QEMU commit `f55a3cfcce1` (the O2 series) is in the build.
-  The AT29C040A model's 150 us byte-load window runs on QEMU's virtual clock, so `o2-setup` runs with `-icount shift=3,sleep=off` (host timing, not a model error).
+  The AT29C040A model ends a byte load on guest events, not a timer, so `o2-setup` runs without `-icount`.
 - QEMU, merged: the IP35 and Octane byte-order groundwork in commit `e5dd758b28e`
   (Octane low-memory bank wrap and byte order), `af6cbf95158` (IP35 byte order)
   and `d48d8dabc8b` (XBridge little-endian).

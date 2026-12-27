@@ -349,7 +349,7 @@ fn init_cpu() -> Result<(), &'static str> {
 // ---- the boot flash
 
 // The AT29C040A garbles every read while it programs, so the sector load and wait run from RAM, with BEV
-// clear and a RAM vector that skips a store the model refuses; the caller verifies and retries.
+// clear and a RAM vector that skips any store that faults; the caller verifies and retries.
 global_asm!(
     ".set noreorder",
     ".set mips3",
