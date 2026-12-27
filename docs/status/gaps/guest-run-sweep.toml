@@ -1,0 +1,1082 @@
+# The guest runs that settle the needs_guest_run_only rows of this folder, for the check-list runner checkrun. Run it from the checkout root
+# with the environment docs/release/final-pass.toml names, plus IP22PROM_PAYLOAD and IRIX_DISKS. Setup entries make the disks later entries boot.
+
+[defaults]
+jobs = 8
+qos = "normal"
+time = "04:00:00"
+
+[[check]]
+name = "fuel-setup"
+run = 'tools/bootcheck/checkrow fuel-setup fuel-setup'
+cpus = 3
+mem = "4G"
+makes = ["fuel-setup"]
+
+[[check]]
+name = "fuel-prom-desktop"
+run = 'tools/bootcheck/checkrow fuel-setup fuel-prom-desktop'
+cpus = 3
+mem = "4G"
+needs = ["fuel-setup"]
+
+[[check]]
+name = "fuel-le-prom-desktop"
+run = 'tools/bootcheck/checkrow fuel-setup fuel-le-prom-desktop'
+cpus = 3
+mem = "4G"
+needs = ["fuel-setup"]
+
+[[check]]
+name = "fuel-return"
+run = 'tools/bootcheck/checkrow fuel-setup fuel-return'
+cpus = 3
+mem = "4G"
+needs = ["fuel-setup"]
+
+[[check]]
+name = "fuel-vpro-setup"
+run = 'tools/bootcheck/checkrow fuel-vpro-setup fuel-vpro-setup'
+cpus = 3
+mem = "4G"
+makes = ["fuel-vpro-setup"]
+
+[[check]]
+name = "fuel-vpro-prom-desktop"
+run = 'tools/bootcheck/checkrow fuel-vpro-setup fuel-vpro-prom-desktop'
+cpus = 3
+mem = "4G"
+needs = ["fuel-vpro-setup"]
+
+[[check]]
+name = "fuel-vpro-desktop"
+run = 'tools/bootcheck/checkrow fuel-vpro-setup fuel-vpro-desktop'
+cpus = 3
+mem = "4G"
+needs = ["fuel-vpro-setup"]
+
+[[check]]
+name = "fuel-vpro-stop"
+run = 'tools/bootcheck/checkrow fuel-vpro-setup fuel-vpro-stop'
+cpus = 3
+mem = "4G"
+needs = ["fuel-vpro-setup"]
+
+[[check]]
+name = "fuel-vpro-stop-cut"
+run = 'tools/bootcheck/checkrow fuel-vpro-setup fuel-vpro-stop-cut'
+cpus = 3
+mem = "4G"
+needs = ["fuel-vpro-setup"]
+
+[[check]]
+name = "fuel-vpro-gdi-scene"
+run = 'tools/bootcheck/checkrow fuel-vpro-setup fuel-vpro-gdi-scene'
+cpus = 3
+mem = "4G"
+needs = ["fuel-vpro-setup"]
+
+[[check]]
+name = "fuel-vpro-gl-scene"
+run = 'tools/bootcheck/checkrow fuel-vpro-setup fuel-vpro-gl-scene'
+cpus = 3
+mem = "4G"
+needs = ["fuel-vpro-setup"]
+
+[[check]]
+name = "indigo2-setup"
+run = 'tools/bootcheck/checkrow indigo2-setup indigo2-setup'
+cpus = 3
+mem = "4G"
+makes = ["indigo2-setup"]
+
+[[check]]
+name = "indigo2-desktop"
+run = 'tools/bootcheck/checkrow indigo2-setup indigo2-desktop'
+cpus = 3
+mem = "4G"
+needs = ["indigo2-setup"]
+
+[[check]]
+name = "indigo2-poweroff"
+run = 'tools/bootcheck/checkrow indigo2-setup indigo2-poweroff'
+cpus = 3
+mem = "4G"
+needs = ["indigo2-setup"]
+
+[[check]]
+name = "indigo2-le-prom-desktop"
+run = 'tools/bootcheck/checkrow indigo2-setup indigo2-le-prom-desktop'
+cpus = 3
+mem = "4G"
+needs = ["indigo2-setup"]
+
+[[check]]
+name = "indigo2-os-type"
+run = 'tools/bootcheck/checkrow indigo2-setup indigo2-os-type'
+cpus = 3
+mem = "4G"
+needs = ["indigo2-setup"]
+
+[[check]]
+name = "indigo2-return"
+run = 'tools/bootcheck/checkrow indigo2-setup indigo2-return'
+cpus = 3
+mem = "4G"
+needs = ["indigo2-setup"]
+
+[[check]]
+name = "indy-setup"
+run = 'tools/bootcheck/checkrow indy-setup indy-setup'
+cpus = 3
+mem = "4G"
+makes = ["indy-setup"]
+
+[[check]]
+name = "indy-poweroff"
+run = 'tools/bootcheck/checkrow indy-setup indy-poweroff'
+cpus = 3
+mem = "4G"
+needs = ["indy-setup"]
+
+[[check]]
+name = "indy-le-prom-desktop"
+run = 'tools/bootcheck/checkrow indy-setup indy-le-prom-desktop'
+cpus = 3
+mem = "4G"
+needs = ["indy-setup"]
+
+[[check]]
+name = "indy-os-type"
+run = 'tools/bootcheck/checkrow indy-setup indy-os-type'
+cpus = 3
+mem = "4G"
+needs = ["indy-setup"]
+
+[[check]]
+name = "indy-return"
+run = 'tools/bootcheck/checkrow indy-setup indy-return'
+cpus = 3
+mem = "4G"
+needs = ["indy-setup"]
+
+[[check]]
+name = "o2-16-setup"
+run = 'tools/bootcheck/checkrow o2-16-setup o2-16-setup'
+cpus = 3
+mem = "4G"
+makes = ["o2-16-setup"]
+
+[[check]]
+name = "o2-gdi-scene-16"
+run = 'tools/bootcheck/checkrow o2-16-setup o2-gdi-scene-16'
+cpus = 3
+mem = "4G"
+needs = ["o2-16-setup"]
+
+[[check]]
+name = "o2-32-setup"
+run = 'tools/bootcheck/checkrow o2-32-setup o2-32-setup'
+cpus = 3
+mem = "4G"
+makes = ["o2-32-setup"]
+
+[[check]]
+name = "o2-gdi-scene-32"
+run = 'tools/bootcheck/checkrow o2-32-setup o2-gdi-scene-32'
+cpus = 3
+mem = "4G"
+needs = ["o2-32-setup"]
+
+[[check]]
+name = "o2-gl-scene"
+run = 'tools/bootcheck/checkrow o2-32-setup o2-gl-scene'
+cpus = 3
+mem = "4G"
+needs = ["o2-32-setup"]
+
+[[check]]
+name = "o2-gl-tri"
+run = 'tools/bootcheck/checkrow o2-32-setup o2-gl-tri'
+cpus = 3
+mem = "4G"
+needs = ["o2-32-setup"]
+
+[[check]]
+name = "o2-setup"
+run = 'tools/bootcheck/checkrow o2-setup o2-setup'
+cpus = 3
+mem = "4G"
+makes = ["o2-setup"]
+
+[[check]]
+name = "o2-prom-dualboot"
+run = 'tools/bootcheck/checkrow o2-setup o2-prom-dualboot'
+cpus = 3
+mem = "4G"
+needs = ["o2-setup"]
+
+[[check]]
+name = "o2-prom-desktop"
+run = 'tools/bootcheck/checkrow o2-setup o2-prom-desktop'
+cpus = 3
+mem = "4G"
+needs = ["o2-setup"]
+
+[[check]]
+name = "o2-r10000-prom-desktop"
+run = 'tools/bootcheck/checkrow o2-setup o2-r10000-prom-desktop'
+cpus = 3
+mem = "4G"
+needs = ["o2-setup"]
+
+[[check]]
+name = "o2-gdi-scene-8"
+run = 'tools/bootcheck/checkrow o2-setup o2-gdi-scene-8'
+cpus = 3
+mem = "4G"
+needs = ["o2-setup"]
+
+[[check]]
+name = "o2-stop"
+run = 'tools/bootcheck/checkrow o2-setup o2-stop'
+cpus = 3
+mem = "4G"
+needs = ["o2-setup"]
+
+[[check]]
+name = "o2-serial"
+run = 'tools/bootcheck/checkrow o2-setup o2-serial'
+cpus = 3
+mem = "4G"
+needs = ["o2-setup"]
+
+[[check]]
+name = "o2-audio-install"
+run = 'tools/bootcheck/checkrow o2-setup o2-audio-install'
+cpus = 3
+mem = "4G"
+needs = ["o2-setup"]
+makes = ["o2-audio-install"]
+
+[[check]]
+name = "o2-audio"
+run = 'tools/bootcheck/checkrow o2-audio o2-audio'
+cpus = 3
+mem = "4G"
+needs = ["o2-audio-install"]
+
+[[check]]
+name = "octane-setup"
+run = 'tools/bootcheck/checkrow octane-setup octane-setup'
+cpus = 3
+mem = "4G"
+makes = ["octane-setup"]
+
+[[check]]
+name = "octane-impact-desktop"
+run = 'tools/bootcheck/checkrow octane-setup octane-impact-desktop'
+cpus = 3
+mem = "4G"
+needs = ["octane-setup"]
+
+[[check]]
+name = "octane-impact-ssi-desktop"
+run = 'tools/bootcheck/checkrow octane-setup octane-impact-ssi-desktop'
+cpus = 3
+mem = "4G"
+needs = ["octane-setup"]
+
+[[check]]
+name = "octane-impact-mxi-desktop"
+run = 'tools/bootcheck/checkrow octane-setup octane-impact-mxi-desktop'
+cpus = 3
+mem = "4G"
+needs = ["octane-setup"]
+
+[[check]]
+name = "octane-impact-gdi-scene"
+run = 'tools/bootcheck/checkrow octane-setup octane-impact-gdi-scene'
+cpus = 3
+mem = "4G"
+needs = ["octane-setup"]
+
+[[check]]
+name = "octane-impact-gl-scene"
+run = 'tools/bootcheck/checkrow octane-setup octane-impact-gl-scene'
+cpus = 3
+mem = "4G"
+needs = ["octane-setup"]
+
+[[check]]
+name = "octane-impact-stop"
+run = 'tools/bootcheck/checkrow octane-setup octane-impact-stop'
+cpus = 3
+mem = "4G"
+needs = ["octane-setup"]
+
+[[check]]
+name = "octane-impact-stop-cut"
+run = 'tools/bootcheck/checkrow octane-setup octane-impact-stop-cut'
+cpus = 3
+mem = "4G"
+needs = ["octane-setup"]
+
+[[check]]
+name = "octane-vga-mp-setup"
+run = 'tools/bootcheck/checkrow octane-vga-mp-setup octane-vga-mp-setup'
+cpus = 3
+mem = "4G"
+makes = ["octane-vga-mp-setup"]
+
+[[check]]
+name = "octane-mp-desktop"
+run = 'tools/bootcheck/checkrow octane-vga-mp-setup octane-mp-desktop'
+cpus = 3
+mem = "4G"
+needs = ["octane-vga-mp-setup"]
+
+[[check]]
+name = "octane-vga-setup"
+run = 'tools/bootcheck/checkrow octane-vga-setup octane-vga-setup'
+cpus = 3
+mem = "4G"
+makes = ["octane-vga-setup"]
+
+[[check]]
+name = "octane-desktop"
+run = 'tools/bootcheck/checkrow octane-vga-setup octane-desktop'
+cpus = 3
+mem = "4G"
+needs = ["octane-vga-setup"]
+
+[[check]]
+name = "octane-prom-desktop"
+run = 'tools/bootcheck/checkrow octane-vga-setup octane-prom-desktop'
+cpus = 3
+mem = "4G"
+needs = ["octane-vga-setup"]
+
+[[check]]
+name = "octane-prom-memory"
+run = 'tools/bootcheck/checkrow octane-vga-setup octane-prom-memory'
+cpus = 3
+mem = "4G"
+needs = ["octane-vga-setup"]
+
+[[check]]
+name = "octane-logon"
+run = 'tools/bootcheck/checkrow octane-vga-setup octane-logon'
+cpus = 3
+mem = "4G"
+needs = ["octane-vga-setup"]
+
+[[check]]
+name = "octane-stop"
+run = 'tools/bootcheck/checkrow octane-vga-setup octane-stop'
+cpus = 3
+mem = "4G"
+needs = ["octane-vga-setup"]
+
+[[check]]
+name = "octane-audio"
+run = 'tools/bootcheck/checkrow octane-audio octane-audio'
+cpus = 3
+mem = "4G"
+needs = ["octane-vga-setup"]
+
+[[check]]
+name = "octane-audio-install"
+run = 'tools/bootcheck/checkrow octane-vga-setup octane-audio-install'
+cpus = 3
+mem = "4G"
+needs = ["octane-vga-setup"]
+makes = ["octane-audio-install"]
+
+[[check]]
+name = "octane-net"
+run = 'tools/bootcheck/checkrow octane-vga-setup octane-net'
+cpus = 3
+mem = "4G"
+needs = ["octane-vga-setup"]
+
+[[check]]
+name = "octane-serial"
+run = 'tools/bootcheck/checkrow octane-vga-setup octane-serial'
+cpus = 3
+mem = "4G"
+needs = ["octane-vga-setup"]
+
+[[check]]
+name = "octane-profile"
+run = 'tools/bootcheck/checkrow octane-vga-setup octane-profile'
+cpus = 3
+mem = "4G"
+needs = ["octane-vga-setup"]
+
+[[check]]
+name = "octane-restart"
+run = 'tools/bootcheck/checkrow octane-vga-setup octane-restart'
+cpus = 3
+mem = "4G"
+needs = ["octane-vga-setup"]
+
+[[check]]
+name = "octane-dump"
+run = 'tools/bootcheck/checkrow octane-dump octane-dump'
+cpus = 3
+mem = "4G"
+needs = ["octane-vga-setup"]
+
+[[check]]
+name = "octane2-setup"
+run = 'tools/bootcheck/checkrow octane2-setup octane2-setup'
+cpus = 3
+mem = "4G"
+makes = ["octane2-setup"]
+
+[[check]]
+name = "octane2-vpro-desktop"
+run = 'tools/bootcheck/checkrow octane2-setup octane2-vpro-desktop'
+cpus = 3
+mem = "4G"
+needs = ["octane2-setup"]
+
+[[check]]
+name = "octane2-vpro-gdi-scene"
+run = 'tools/bootcheck/checkrow octane2-setup octane2-vpro-gdi-scene'
+cpus = 3
+mem = "4G"
+needs = ["octane2-setup"]
+
+[[check]]
+name = "octane2-vpro-gl-scene"
+run = 'tools/bootcheck/checkrow octane2-setup octane2-vpro-gl-scene'
+cpus = 3
+mem = "4G"
+needs = ["octane2-setup"]
+
+[[check]]
+name = "octane2-vpro-stop"
+run = 'tools/bootcheck/checkrow octane2-setup octane2-vpro-stop'
+cpus = 3
+mem = "4G"
+needs = ["octane2-setup"]
+
+[[check]]
+name = "octane2-vpro-stop-cut"
+run = 'tools/bootcheck/checkrow octane2-setup octane2-vpro-stop-cut'
+cpus = 3
+mem = "4G"
+needs = ["octane2-setup"]
+
+[[check]]
+name = "octane2-vga-mp-setup"
+run = 'tools/bootcheck/checkrow octane2-vga-mp-setup octane2-vga-mp-setup'
+cpus = 3
+mem = "4G"
+makes = ["octane2-vga-mp-setup"]
+
+[[check]]
+name = "octane2-mp-desktop"
+run = 'tools/bootcheck/checkrow octane2-vga-mp-setup octane2-mp-desktop'
+cpus = 3
+mem = "4G"
+needs = ["octane2-vga-mp-setup"]
+
+[[check]]
+name = "octane2-vga-setup"
+run = 'tools/bootcheck/checkrow octane2-vga-setup octane2-vga-setup'
+cpus = 3
+mem = "4G"
+makes = ["octane2-vga-setup"]
+
+[[check]]
+name = "octane2-desktop"
+run = 'tools/bootcheck/checkrow octane2-vga-setup octane2-desktop'
+cpus = 3
+mem = "4G"
+needs = ["octane2-vga-setup"]
+
+[[check]]
+name = "octane2-prom-desktop"
+run = 'tools/bootcheck/checkrow octane2-vga-setup octane2-prom-desktop'
+cpus = 3
+mem = "4G"
+needs = ["octane2-vga-setup"]
+
+[[check]]
+name = "octane2-prom-memory"
+run = 'tools/bootcheck/checkrow octane2-vga-setup octane2-prom-memory'
+cpus = 3
+mem = "4G"
+needs = ["octane2-vga-setup"]
+
+[[check]]
+name = "octane2-audio"
+run = 'tools/bootcheck/checkrow octane2-audio octane2-audio'
+cpus = 3
+mem = "4G"
+needs = ["octane2-vga-setup"]
+
+[[check]]
+name = "octane2-net"
+run = 'tools/bootcheck/checkrow octane2-vga-setup octane2-net'
+cpus = 3
+mem = "4G"
+needs = ["octane2-vga-setup"]
+
+[[check]]
+name = "octane2-serial"
+run = 'tools/bootcheck/checkrow octane2-vga-setup octane2-serial'
+cpus = 3
+mem = "4G"
+needs = ["octane2-vga-setup"]
+
+[[check]]
+name = "onyx350-up-setup"
+run = 'tools/bootcheck/checkrow onyx350-up-setup onyx350-up-setup'
+cpus = 3
+mem = "12G"
+makes = ["onyx350-up-setup"]
+
+[[check]]
+name = "onyx350-prom-desktop"
+run = 'tools/bootcheck/checkrow onyx350-up-setup onyx350-prom-desktop'
+cpus = 3
+mem = "12G"
+needs = ["onyx350-up-setup"]
+
+[[check]]
+name = "onyx350-le-prom-desktop"
+run = 'tools/bootcheck/checkrow onyx350-up-setup onyx350-le-prom-desktop'
+cpus = 3
+mem = "12G"
+needs = ["onyx350-up-setup"]
+
+[[check]]
+name = "onyx350-return"
+run = 'tools/bootcheck/checkrow onyx350-up-setup onyx350-return'
+cpus = 3
+mem = "12G"
+needs = ["onyx350-up-setup"]
+
+[[check]]
+name = "origin200-mp-setup"
+run = 'tools/bootcheck/checkrow origin200-mp-setup origin200-mp-setup'
+cpus = 3
+mem = "4G"
+makes = ["origin200-mp-setup"]
+
+[[check]]
+name = "origin200-mp-prom-desktop"
+run = 'tools/bootcheck/checkrow origin200-mp-setup origin200-mp-prom-desktop'
+cpus = 3
+mem = "4G"
+needs = ["origin200-mp-setup"]
+
+[[check]]
+name = "origin200-mp-le-prom-desktop"
+run = 'tools/bootcheck/checkrow origin200-mp-setup origin200-mp-le-prom-desktop'
+cpus = 3
+mem = "4G"
+needs = ["origin200-mp-setup"]
+
+[[check]]
+name = "origin200-setup"
+run = 'tools/bootcheck/checkrow origin200-setup origin200-setup'
+cpus = 3
+mem = "4G"
+makes = ["origin200-setup"]
+
+[[check]]
+name = "origin200-net"
+run = 'tools/bootcheck/checkrow origin200-setup origin200-net'
+cpus = 3
+mem = "4G"
+needs = ["origin200-setup"]
+
+[[check]]
+name = "origin2000-impact-setup"
+run = 'tools/bootcheck/checkrow origin2000-impact-setup origin2000-impact-setup'
+cpus = 3
+mem = "4G"
+makes = ["origin2000-impact-setup"]
+
+[[check]]
+name = "origin2000-impact-gdi-scene"
+run = 'tools/bootcheck/checkrow origin2000-impact-setup origin2000-impact-gdi-scene'
+cpus = 3
+mem = "4G"
+needs = ["origin2000-impact-setup"]
+
+[[check]]
+name = "origin2000-impact-gl-scene"
+run = 'tools/bootcheck/checkrow origin2000-impact-setup origin2000-impact-gl-scene'
+cpus = 3
+mem = "4G"
+needs = ["origin2000-impact-setup"]
+
+[[check]]
+name = "origin2000-impact-stop"
+run = 'tools/bootcheck/checkrow origin2000-impact-setup origin2000-impact-stop'
+cpus = 3
+mem = "4G"
+needs = ["origin2000-impact-setup"]
+
+[[check]]
+name = "origin2000-mp2-setup"
+run = 'tools/bootcheck/checkrow origin2000-mp2-setup origin2000-mp2-setup'
+cpus = 3
+mem = "4G"
+makes = ["origin2000-mp2-setup"]
+
+[[check]]
+name = "origin2000-mp2-net"
+run = 'tools/bootcheck/checkrow origin2000-mp2-setup origin2000-mp2-net'
+cpus = 3
+mem = "4G"
+needs = ["origin2000-mp2-setup"]
+
+[[check]]
+name = "onyx2-mp-desktop"
+run = 'tools/bootcheck/checkrow origin2000-mp2-setup onyx2-mp-desktop'
+cpus = 3
+mem = "4G"
+needs = ["origin2000-mp2-setup"]
+
+[[check]]
+name = "origin2000-rad4km-mp2-server-setup"
+run = 'tools/bootcheck/checkrow origin2000-rad4km-mp2-server-setup origin2000-rad4km-mp2-server-setup'
+cpus = 3
+mem = "4G"
+makes = ["origin2000-rad4km-mp2-server-setup"]
+
+[[check]]
+name = "origin2000-mp4-server-desktop"
+run = 'tools/bootcheck/checkrow origin2000-rad4km-mp2-server-setup origin2000-mp4-server-desktop'
+cpus = 5
+mem = "4G"
+needs = ["origin2000-rad4km-mp2-server-setup"]
+
+[[check]]
+name = "origin2000-3node-server-desktop"
+run = 'tools/bootcheck/checkrow origin2000-rad4km-mp2-server-setup origin2000-3node-server-desktop'
+cpus = 5
+mem = "4G"
+needs = ["origin2000-rad4km-mp2-server-setup"]
+
+[[check]]
+name = "origin2000-4node-server-desktop"
+run = 'tools/bootcheck/checkrow origin2000-rad4km-mp2-server-setup origin2000-4node-server-desktop'
+cpus = 5
+mem = "4G"
+needs = ["origin2000-rad4km-mp2-server-setup"]
+
+[[check]]
+name = "origin2000-rad4km-mp2-setup"
+run = 'tools/bootcheck/checkrow origin2000-rad4km-mp2-setup origin2000-rad4km-mp2-setup'
+cpus = 3
+mem = "4G"
+makes = ["origin2000-rad4km-mp2-setup"]
+
+[[check]]
+name = "origin2000-mp2-prom-desktop"
+run = 'tools/bootcheck/checkrow origin2000-rad4km-mp2-setup origin2000-mp2-prom-desktop'
+cpus = 3
+mem = "4G"
+needs = ["origin2000-rad4km-mp2-setup"]
+
+[[check]]
+name = "origin2000-mp2-le-prom-desktop"
+run = 'tools/bootcheck/checkrow origin2000-rad4km-mp2-setup origin2000-mp2-le-prom-desktop'
+cpus = 3
+mem = "4G"
+needs = ["origin2000-rad4km-mp2-setup"]
+
+[[check]]
+name = "origin2000-rad4km-setup"
+run = 'tools/bootcheck/checkrow origin2000-rad4km-setup origin2000-rad4km-setup'
+cpus = 3
+mem = "4G"
+makes = ["origin2000-rad4km-setup"]
+
+[[check]]
+name = "origin2000-desktop"
+run = 'tools/bootcheck/checkrow origin2000-rad4km-setup origin2000-desktop'
+cpus = 3
+mem = "4G"
+needs = ["origin2000-rad4km-setup"]
+
+[[check]]
+name = "origin2000-prom-desktop"
+run = 'tools/bootcheck/checkrow origin2000-rad4km-setup origin2000-prom-desktop'
+cpus = 3
+mem = "4G"
+needs = ["origin2000-rad4km-setup"]
+
+[[check]]
+name = "origin2000-le-prom-desktop"
+run = 'tools/bootcheck/checkrow origin2000-rad4km-setup origin2000-le-prom-desktop'
+cpus = 3
+mem = "4G"
+needs = ["origin2000-rad4km-setup"]
+
+[[check]]
+name = "origin2000-rad4-gdi-scene"
+run = 'tools/bootcheck/checkrow origin2000-rad4km-setup origin2000-rad4-gdi-scene'
+cpus = 3
+mem = "4G"
+needs = ["origin2000-rad4km-setup"]
+
+[[check]]
+name = "origin2000-rad4-stop"
+run = 'tools/bootcheck/checkrow origin2000-rad4km-setup origin2000-rad4-stop'
+cpus = 3
+mem = "4G"
+needs = ["origin2000-rad4km-setup"]
+
+[[check]]
+name = "origin2000-setup"
+run = 'tools/bootcheck/checkrow origin2000-setup origin2000-setup'
+cpus = 3
+mem = "4G"
+makes = ["origin2000-setup"]
+
+[[check]]
+name = "origin2000-net"
+run = 'tools/bootcheck/checkrow origin2000-setup origin2000-net'
+cpus = 3
+mem = "4G"
+needs = ["origin2000-setup"]
+
+[[check]]
+name = "onyx2-desktop"
+run = 'tools/bootcheck/checkrow origin2000-setup onyx2-desktop'
+cpus = 3
+mem = "4G"
+needs = ["origin2000-setup"]
+
+[[check]]
+name = "onyx2-prom-desktop"
+run = 'tools/bootcheck/checkrow origin2000-setup onyx2-prom-desktop'
+cpus = 3
+mem = "4G"
+needs = ["origin2000-setup"]
+
+[[check]]
+name = "onyx2-le-prom-desktop"
+run = 'tools/bootcheck/checkrow origin2000-setup onyx2-le-prom-desktop'
+cpus = 3
+mem = "4G"
+needs = ["origin2000-setup"]
+
+[[check]]
+name = "onyx2-net"
+run = 'tools/bootcheck/checkrow origin2000-setup onyx2-net'
+cpus = 3
+mem = "4G"
+needs = ["origin2000-setup"]
+
+[[check]]
+name = "onyx2-serial"
+run = 'tools/bootcheck/checkrow origin2000-setup onyx2-serial'
+cpus = 3
+mem = "4G"
+needs = ["origin2000-setup"]
+
+[[check]]
+name = "onyx2-audio-install"
+run = 'tools/bootcheck/checkrow origin2000-setup onyx2-audio-install'
+cpus = 3
+mem = "4G"
+needs = ["origin2000-setup"]
+makes = ["onyx2-audio-install"]
+
+[[check]]
+name = "onyx2-audio"
+run = 'INSTALL_DISK="$SETUP_DISKS/onyx2-audio-install/big.img" tools/bootcheck/checkrow onyx2-audio onyx2-audio'
+cpus = 3
+mem = "4G"
+needs = ["onyx2-audio-install"]
+
+[[check]]
+name = "origin300-setup"
+run = 'tools/bootcheck/checkrow origin300-setup origin300-setup'
+cpus = 3
+mem = "4G"
+makes = ["origin300-setup"]
+
+[[check]]
+name = "origin300-os-type"
+run = 'tools/bootcheck/checkrow origin300-setup origin300-os-type'
+cpus = 3
+mem = "4G"
+needs = ["origin300-setup"]
+
+[[check]]
+name = "origin300-usb-setup"
+run = 'tools/bootcheck/checkrow origin300-usb-setup origin300-usb-setup'
+cpus = 3
+mem = "4G"
+makes = ["origin300-usb-setup"]
+
+[[check]]
+name = "origin300-prom-desktop"
+run = 'tools/bootcheck/checkrow origin300-usb-setup origin300-prom-desktop'
+cpus = 3
+mem = "4G"
+needs = ["origin300-usb-setup"]
+
+[[check]]
+name = "origin300-le-prom-desktop"
+run = 'tools/bootcheck/checkrow origin300-usb-setup origin300-le-prom-desktop'
+cpus = 3
+mem = "4G"
+needs = ["origin300-usb-setup"]
+
+[[check]]
+name = "origin300-mp-logon"
+run = 'tools/bootcheck/checkrow origin300-usb-setup origin300-mp-logon'
+cpus = 3
+mem = "4G"
+needs = ["origin300-usb-setup"]
+
+[[check]]
+name = "origin300-return"
+run = 'tools/bootcheck/checkrow origin300-usb-setup origin300-return'
+cpus = 3
+mem = "4G"
+needs = ["origin300-usb-setup"]
+
+[[check]]
+name = "origin300-var"
+run = 'tools/bootcheck/checkrow origin300-usb-setup origin300-var'
+cpus = 3
+mem = "4G"
+needs = ["origin300-usb-setup"]
+
+[[check]]
+name = "origin350-server-setup"
+run = 'tools/bootcheck/checkrow origin350-server-setup origin350-server-setup'
+cpus = 3
+mem = "6G"
+makes = ["origin350-server-setup"]
+
+[[check]]
+name = "origin350-mp-prom-desktop-server"
+run = 'tools/bootcheck/checkrow origin350-server-setup origin350-mp-prom-desktop-server'
+cpus = 3
+mem = "6G"
+needs = ["origin350-server-setup"]
+
+[[check]]
+name = "origin350-setup"
+run = 'tools/bootcheck/checkrow origin350-setup origin350-setup'
+cpus = 3
+mem = "6G"
+makes = ["origin350-setup"]
+
+[[check]]
+name = "origin350-mp-prom-desktop"
+run = 'tools/bootcheck/checkrow origin350-setup origin350-mp-prom-desktop'
+cpus = 3
+mem = "6G"
+needs = ["origin350-setup"]
+
+[[check]]
+name = "origin350-up-setup"
+run = 'tools/bootcheck/checkrow origin350-up-setup origin350-up-setup'
+cpus = 3
+mem = "6G"
+makes = ["origin350-up-setup"]
+
+[[check]]
+name = "origin350-prom-boot"
+run = 'tools/bootcheck/checkrow origin350-up-setup origin350-prom-boot'
+cpus = 3
+mem = "6G"
+needs = ["origin350-up-setup"]
+
+[[check]]
+name = "origin350-prom-desktop"
+run = 'tools/bootcheck/checkrow origin350-up-setup origin350-prom-desktop'
+cpus = 3
+mem = "6G"
+needs = ["origin350-up-setup"]
+
+[[check]]
+name = "origin350-le-prom-desktop"
+run = 'tools/bootcheck/checkrow origin350-up-setup origin350-le-prom-desktop'
+cpus = 3
+mem = "6G"
+needs = ["origin350-up-setup"]
+
+[[check]]
+name = "origin350-return"
+run = 'tools/bootcheck/checkrow origin350-up-setup origin350-return'
+cpus = 3
+mem = "6G"
+needs = ["origin350-up-setup"]
+
+[[check]]
+name = "rad4-setup"
+run = 'tools/bootcheck/checkrow rad4-setup rad4-setup'
+cpus = 3
+mem = "4G"
+makes = ["rad4-setup"]
+
+[[check]]
+name = "origin200-prom-desktop"
+run = 'tools/bootcheck/checkrow rad4-setup origin200-prom-desktop'
+cpus = 3
+mem = "4G"
+needs = ["rad4-setup"]
+
+[[check]]
+name = "origin200-le-prom-desktop"
+run = 'tools/bootcheck/checkrow rad4-setup origin200-le-prom-desktop'
+cpus = 3
+mem = "4G"
+needs = ["rad4-setup"]
+
+[[check]]
+name = "origin200-gdi-scene"
+run = 'tools/bootcheck/checkrow rad4-setup origin200-gdi-scene'
+cpus = 3
+mem = "4G"
+needs = ["rad4-setup"]
+
+[[check]]
+name = "origin200-stop"
+run = 'tools/bootcheck/checkrow rad4-setup origin200-stop'
+cpus = 3
+mem = "4G"
+needs = ["rad4-setup"]
+
+[[check]]
+name = "origin200-clock"
+run = 'tools/bootcheck/checkrow rad4-setup origin200-clock'
+cpus = 3
+mem = "4G"
+needs = ["rad4-setup"]
+
+[[check]]
+name = "origin200-os-type"
+run = 'tools/bootcheck/checkrow rad4-setup origin200-os-type'
+cpus = 3
+mem = "4G"
+needs = ["rad4-setup"]
+
+[[check]]
+name = "tezro-up-setup"
+run = 'tools/bootcheck/checkrow tezro-up-setup tezro-up-setup'
+cpus = 3
+mem = "8G"
+makes = ["tezro-up-setup"]
+
+[[check]]
+name = "tezro-prom-desktop"
+run = 'tools/bootcheck/checkrow tezro-up-setup tezro-prom-desktop'
+cpus = 3
+mem = "8G"
+needs = ["tezro-up-setup"]
+
+[[check]]
+name = "tezro-two-pic-desktop"
+run = 'tools/bootcheck/checkrow tezro-up-setup tezro-two-pic-desktop'
+cpus = 3
+mem = "8G"
+needs = ["tezro-up-setup"]
+
+[[check]]
+name = "tezro-le-prom-desktop"
+run = 'tools/bootcheck/checkrow tezro-up-setup tezro-le-prom-desktop'
+cpus = 3
+mem = "8G"
+needs = ["tezro-up-setup"]
+
+[[check]]
+name = "tezro-return"
+run = 'tools/bootcheck/checkrow tezro-up-setup tezro-return'
+cpus = 3
+mem = "8G"
+needs = ["tezro-up-setup"]
+
+[[check]]
+name = "o2-server-setup"
+run = 'tools/bootcheck/checkrow o2-server-setup o2-server-setup'
+cpus = 3
+mem = "4G"
+
+[[check]]
+name = "o2-prom-irix"
+run = 'tools/bootcheck/checkrow o2-prom-irix o2-prom-irix'
+cpus = 3
+mem = "4G"
+
+[[check]]
+name = "origin200-reflash"
+run = 'tools/bootcheck/checkrow origin200-reflash origin200-reflash'
+cpus = 3
+mem = "4G"
+
+[[check]]
+name = "origin300-server-setup"
+run = 'tools/bootcheck/checkrow origin300-server-setup origin300-server-setup'
+cpus = 3
+mem = "4G"
+
+[[check]]
+name = "origin300-usb-up-setup"
+run = 'tools/bootcheck/checkrow origin300-usb-up-setup origin300-usb-up-setup'
+cpus = 3
+mem = "4G"
+
+[[check]]
+name = "onyx350-setup"
+run = 'tools/bootcheck/checkrow onyx350-setup onyx350-setup'
+cpus = 3
+mem = "12G"
+
+[[check]]
+name = "onyx350-server-setup"
+run = 'tools/bootcheck/checkrow onyx350-server-setup onyx350-server-setup'
+cpus = 3
+mem = "12G"
+
+[[check]]
+name = "onyx350-usb-setup"
+run = 'tools/bootcheck/checkrow onyx350-usb-setup onyx350-usb-setup'
+cpus = 3
+mem = "12G"
+
+[[check]]
+name = "onyx350-vpro-up-setup"
+run = 'tools/bootcheck/checkrow onyx350-vpro-up-setup onyx350-vpro-up-setup'
+cpus = 3
+mem = "12G"
+
+[[check]]
+name = "tezro-setup"
+run = 'tools/bootcheck/checkrow tezro-setup tezro-setup'
+cpus = 3
+mem = "8G"
+
+[[check]]
+name = "origin300-le-prom-start"
+run = 'tools/bootcheck/checkrow origin300-le-prom-start origin300-le-prom-start'
+cpus = 3
+mem = "4G"
+
+[[check]]
+name = "origin300-switch"
+run = 'tools/bootcheck/checkrow origin300-switch origin300-switch'
+cpus = 3
+mem = "4G"
+
+[[check]]
+name = "origin350-prom-stage"
+run = 'tools/bootcheck/checkrow origin350-prom-stage origin350-prom-stage'
+cpus = 3
+mem = "6G"
