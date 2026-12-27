@@ -1,8 +1,15 @@
 # Indy (IP24) PROM 5.3 Rev B10: routines written by hand
 
-What the serial console, cache, EEPROM, clock RAM and start-up tune routines in [`recomp/hand/ip24`](../../../recomp/hand/ip24) implement. The reset
+What the jump buffer, serial console, cache, EEPROM, clock RAM and start-up tune routines in [`recomp/hand/ip24`](../../../recomp/hand/ip24) implement. The reset
 entry has [its own spec](spec-fw-recomp-reset-ip24.md). Addresses are the flash window at 0xbfc00000. Behaviour is
 **established** by reading the PROM unless marked; ours run under Unicorn.
+
+## setjmp and longjmp (0xbfc42030, 0xbfc42064)
+
+The buffer is 11 words: `ra`, `sp`, `fp`, `s0` to `s7` (the O2's has two more). `setjmp` stores them and returns 0;
+`longjmp(buffer, value)` loads them and returns from that `setjmp` with `value`, or 1 when it is 0. Observed by running
+the PROM's two routines under Unicorn: 11 word stores, then 11 word loads, at offsets 0 to 40. Callers keep the buffer
+in their own frames, next to saved registers.
 
 ## Serial console set-up (0xbfc039e0)
 

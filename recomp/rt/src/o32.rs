@@ -9,7 +9,7 @@ type JmpBuf = core::ffi::c_void;
 type JmpBuf = u32;
 
 extern "C" {
-    /// Saves the caller's preserved registers in the 13 words at `buf` and returns 0.
+    /// Saves the caller's preserved registers at `buf` and returns 0: 11 words on the Indy, 13 on the O2.
     #[link_name = "recomp_setjmp"]
     pub fn setjmp(buf: *mut JmpBuf) -> i32;
     /// Returns again from the `setjmp` that filled the buffer at `buf`, with `value`, or 1 when `value` is 0.
@@ -21,7 +21,7 @@ extern "C" {
     pub fn call_on_stack(x: i32, y: i32, z: i32, function: i32, top: u32) -> i32;
 }
 
-// Buffer words: ra, sp, fp, s0 to s7, fp again, t9.
+// Buffer words: ra, sp, fp, s0 to s7; the O2's adds fp again and t9.
 global_asm!(
     ".pushsection .text.recomp_setjmp, \"ax\", @progbits",
     ".set push",
@@ -34,7 +34,9 @@ global_asm!(
     ".irp n,16,17,18,19,20,21,22,23",
     "sw $\\n, 4*(\\n-13)($4)",
     ".endr",
+    #[cfg(not(feature = "ip24-reset"))]
     "sw $30, 44($4)",
+    #[cfg(not(feature = "ip24-reset"))]
     "sw $25, 48($4)",
     "jr $31",
     "move $2, $0",
@@ -47,10 +49,13 @@ global_asm!(
     "recomp_longjmp:",
     "lw $31, 0($4)",
     "lw $29, 4($4)",
+    "lw $30, 8($4)",
     ".irp n,16,17,18,19,20,21,22,23",
     "lw $\\n, 4*(\\n-13)($4)",
     ".endr",
+    #[cfg(not(feature = "ip24-reset"))]
     "lw $30, 44($4)",
+    #[cfg(not(feature = "ip24-reset"))]
     "lw $25, 48($4)",
     "bnez $5, 1f",
     "move $2, $5",

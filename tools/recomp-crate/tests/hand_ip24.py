@@ -293,6 +293,22 @@ class Routines(unittest.TestCase):
         self.assertEqual(b.cp0[CONFIG], 0x0002E4BA)
 
 
+class JumpBuffer(unittest.TestCase):
+    def test_the_buffer_is_sgi_s_eleven_words(self):
+        b, buf = Cpu(), 0x88001000
+        kept = [16, 17, 18, 19, 20, 21, 22, 23, 30]
+        for n in kept:
+            b.uc.reg_write(mc.UC_MIPS_REG_0 + n, 0x1000 + n)
+        self.assertEqual(b.call("recomp_setjmp", buf), 0)
+        words = [int.from_bytes(b.uc.mem_read(0x08001000 + 4 * n, 4), ORDER) for n in range(13)]
+        self.assertEqual(words, [0xBFC7FF00, 0xA87FE000, 0x101E] + list(range(0x1010, 0x1018)) + [UNSET, UNSET])
+        for n in kept:
+            b.uc.reg_write(mc.UC_MIPS_REG_0 + n, 0)
+        # it returns from the setjmp again, with its registers, and 1 for 0
+        self.assertEqual(b.call("recomp_longjmp", buf, 0), 1)
+        self.assertEqual([b.uc.reg_read(mc.UC_MIPS_REG_0 + n) for n in kept], [0x1000 + n for n in kept])
+
+
 HAL2, SAMPLES, CURSOR = 0x1FBD8000, 0x08800010, 0x08740008
 # the PROM's tunes: data, length word
 TUNES = {0: (0x1FC55AC0, 0x1FC60EBC), 1: (0x1FC60EC0, 0x1FC6A030), 2: (0x1FC6A034, 0x1FC6DB30)}
