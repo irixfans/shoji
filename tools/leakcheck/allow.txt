@@ -36,4 +36,5 @@ pull request 980	public pull request on the iris repository
 pull request 981	public pull request on the iris repository
 @.forgejo/	CI workflows of the private forge; drop them or move them to the CI of the public host before publishing
 https://origami-dist.irix.fans/prom/	public download URL for SGI PROM images, linked from the site
+https://origami-dist.irix.fans/shoji/	public download URL for the ready-made NT disks, linked from the site
 identity:James Braid <jamesb@loreland.org>	the owner's identity, which the public history keeps
