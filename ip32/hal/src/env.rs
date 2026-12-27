@@ -1,5 +1,5 @@
 //! The boot flash "env" segment: a header and a body that each sum to zero, big-endian
-//! (chips `platforms/ip32/prom-environment.md`). Edited in RAM, programmed in 256-byte pages.
+//! (chips `platforms/ip32/prom-environment.md`). Edited in RAM, programmed one 256-byte sector at a time, changed sectors only.
 use crate::clock::stall;
 use crate::Backend;
 use mace::flash::ENV as FLASH_ENV;
@@ -8,19 +8,21 @@ use mace::isa::{self, MISC_FLASH_WRITE};
 pub const HEADER_LEN: usize = 0x40;
 const MAGIC: u32 = 0x5348_4452; // "SHDR"
 const PAGE: usize = 256;
-/// Polls of a page's last byte before the write is called failed.
+const SEG_MAX: usize = 1024;
+/// Polls of a sector's last byte before the write is called failed.
 const POLLS: u32 = 2_000_000;
-/// The part reads the array until 150 us pass with no new byte, and only then starts its program cycle; wait a little longer.
-const LOAD_WINDOW_US: u32 = 200;
-/// Times a page is written before one that reads back wrong is called failed.
-const ATTEMPTS: u32 = 3;
+/// The stock PROM spins 2048 loops (inferred 10 to 68 us, chips `devices/at29c040a`) between a sector's last store and its first read-back.
+const SPIN_US: u32 = 20;
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum EnvError {
     BadHeader,
     BadChecksum,
     Full,
-    Flash,
+    /// A sector's last byte never read back as written.
+    Timeout,
+    /// A sector read back wrong after it finished.
+    Verify,
 }
 
 fn word(seg: &[u8], at: usize) -> u32 {
@@ -125,6 +127,9 @@ pub fn set(seg: &mut [u8], len: usize, name: &[u8], value: &[u8]) -> Result<(), 
     if name.len() > NAME_MAX {
         return Err(EnvError::Full);
     }
+    if get(seg, len, name).map_or(value.is_empty(), |v| v == value) {
+        return Ok(());
+    }
     let mut pool = [0u8; POOL_MAX];
     let mut n = 0;
     let mut spelled = [0u8; NAME_MAX];
@@ -164,46 +169,56 @@ pub fn load<B: Backend>(b: &mut B, seg: &mut [u8]) -> Result<usize, EnvError> {
     validate(&seg[..len])
 }
 
-/// Programs the segment a page at a time: wait out the load window, poll the last byte, read the page back, and write it again
-/// (ATTEMPTS tries) if a late byte ended the load early. A short last page is filled with what the flash holds, as its programming
-/// cycle starts when loads stop. `scale` is Count ticks per microsecond.
+/// Programs only the sectors of `seg` that differ from the flash, as the stock PROM does: stored back to back, then the last byte
+/// polled. A short last sector keeps what the flash holds beyond the segment. `scale` is Count ticks per microsecond.
 pub fn program<B: Backend>(b: &mut B, seg: &[u8], len: usize, scale: u32) -> Result<(), EnvError> {
     let end = len.next_multiple_of(PAGE);
+    if end > SEG_MAX || seg.len() < len {
+        return Err(EnvError::BadHeader);
+    }
+    // Keeps only the last sector's tail, not the segment: this runs at high IRQL on the 12 KiB kernel stack.
     let mut tail = [0u8; PAGE];
     for i in len..end {
-        tail[i - len] = b.read8(FLASH_ENV + i as u64);
+        tail[i + PAGE - end] = b.read8(FLASH_ENV + i as u64);
     }
-    let want = |i: usize| if i < len { seg[i] } else { tail[i - len] };
+    let want = |i: usize| if i < len { seg[i] } else { tail[i + PAGE - end] };
+    let mut dirty = 0u8;
+    for base in (0..end).step_by(PAGE) {
+        if (base..(base + PAGE).min(len)).any(|i| seg[i] != b.read8(FLASH_ENV + i as u64)) {
+            dirty |= 1 << (base / PAGE);
+        }
+    }
+    let changed = |base: usize| dirty & (1 << (base / PAGE)) != 0;
+    if dirty == 0 {
+        return Ok(());
+    }
     let misc = isa::misc(b);
     isa::set_misc(b, misc | MISC_FLASH_WRITE);
     let mut result = Ok(());
-    'pages: for base in (0..end).step_by(PAGE) {
+    'sectors: for base in (0..end).step_by(PAGE).filter(|&base| changed(base)) {
+        for i in base..base + PAGE {
+            b.write8(FLASH_ENV + i as u64, want(i));
+        }
+        stall(b, scale, SPIN_US);
         let last = FLASH_ENV + (base + PAGE - 1) as u64;
-        for attempt in 0..ATTEMPTS {
-            for i in base..base + PAGE {
-                b.write8(FLASH_ENV + i as u64, want(i));
-            }
-            stall(b, scale, LOAD_WINDOW_US);
-            let mut polls = 0;
-            while b.read8(last) != want(base + PAGE - 1) {
-                polls += 1;
-                if polls > POLLS {
-                    result = Err(EnvError::Flash);
-                    break 'pages;
-                }
-            }
-            if (base..base + PAGE).all(|i| b.read8(FLASH_ENV + i as u64) == want(i)) {
-                break;
-            }
-            if attempt + 1 == ATTEMPTS {
-                result = Err(EnvError::Flash);
-                break 'pages;
+        let mut polls = 0;
+        while b.read8(last) != want(base + PAGE - 1) {
+            polls += 1;
+            if polls > POLLS {
+                result = Err(EnvError::Timeout);
+                break 'sectors;
             }
         }
     }
     isa::set_misc(b, misc);
     b.sync();
-    result
+    result?;
+    for base in (0..end).step_by(PAGE).filter(|&base| changed(base)) {
+        if (base..base + PAGE).any(|i| b.read8(FLASH_ENV + i as u64) != want(i)) {
+            return Err(EnvError::Verify);
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -322,79 +337,95 @@ mod tests {
         assert_eq!(load(&mut blank_flash, &mut buf), Err(EnvError::BadHeader));
     }
 
-    #[test]
-    fn programming_writes_every_byte_with_flash_write_enabled() {
-        let s = blank();
+    /// A recorder whose flash holds `s`, and 0xee past its end.
+    fn holding(s: &[u8]) -> Recorder {
         let mut r = Recorder::new();
-        set64(&mut r, MISC, 0x10);
-        // the last byte of each page reads back as written after one busy read
-        for page in 0..LEN.div_ceil(PAGE) {
-            let a = FLASH_ENV + (page * PAGE + PAGE - 1) as u64;
-            let v = if page * PAGE + PAGE - 1 < LEN { s[page * PAGE + PAGE - 1] } else { 0 };
-            r.queue(a, !v as u64);
+        for i in 0..SEG_MAX {
+            set8(&mut r, FLASH_ENV + i as u64, s.get(i).copied().unwrap_or(0xee));
         }
-        program(&mut r, &s, LEN, 0).unwrap();
-        let w = writes(&r, 1);
-        assert_eq!(w.len(), LEN.next_multiple_of(PAGE));
-        assert_eq!(w[0], (FLASH_ENV, s[0] as u64));
-        assert_eq!(w[LEN - 1], (FLASH_ENV + LEN as u64 - 1, s[LEN - 1] as u64));
-        // the rest of the last page is written back as it was read
-        assert_eq!(w[LEN], (FLASH_ENV + LEN as u64, 0));
-        let wide = writes(&r, 8);
-        assert_eq!(wide, [(MISC, wire64(0x11)), (MISC, wire64(0x10))]);
-        // the write enable is on before the first byte and off after the last
-        let first_byte = r.ops.iter().position(|o| matches!(o, Op::IoWrite { bytes: 1, .. })).unwrap();
-        let on = r.ops.iter().position(|o| matches!(o, Op::IoWrite { bytes: 8, .. })).unwrap();
-        assert!(on < first_byte);
+        r
+    }
+
+    fn stored_sectors(r: &Recorder) -> Vec<u64> {
+        let mut v: Vec<u64> = writes(r, 1).iter().map(|w| (w.0 - FLASH_ENV) / PAGE as u64).collect();
+        v.dedup();
+        v
     }
 
     #[test]
-    fn every_page_is_polled_including_the_short_last_one() {
-        let s = blank();
-        let mut r = Recorder::new();
-        for page in 0..LEN.div_ceil(PAGE) {
-            let last = FLASH_ENV + (page * PAGE + PAGE - 1) as u64;
-            set8(&mut r, last, if page * PAGE + PAGE - 1 < LEN { s[page * PAGE + PAGE - 1] } else { 0 });
-        }
-        program(&mut r, &s, LEN, 0).unwrap();
-        let mut polls: Vec<u64> = r.io_reads().iter().filter(|r| r.1 == 1 && (r.0 - FLASH_ENV) % PAGE as u64 == PAGE as u64 - 1).map(|r| r.0).collect();
-        // the read back after a poll reads the last byte again
-        polls.dedup();
-        let expect: Vec<u64> = (0..LEN.div_ceil(PAGE)).map(|p| FLASH_ENV + (p * PAGE + PAGE - 1) as u64).collect();
-        // the read of the tail before the first store comes first
-        assert!(polls.ends_with(&expect), "{polls:x?}");
+    fn only_the_sectors_that_changed_are_stored() {
+        let old = blank();
+        let mut new = old.clone();
+        set(&mut new, LEN, b"OSLOADER", b"scsi(0)disk(0)rdisk(0)partition(1)\\ntldr").unwrap();
+        let mut r = holding(&old);
+        program(&mut r, &new, LEN, 0).unwrap();
+        // the new string lands at the end of the pool in sector 0 and the body checksum in sector 3
+        assert_eq!(stored_sectors(&r), [0, 3]);
+        assert_eq!(writes(&r, 1).len(), 2 * PAGE);
+        // the short last sector goes out whole, with what the flash held past the segment
+        assert_eq!(writes(&r, 1).last().unwrap(), &(FLASH_ENV + 0x3ff, 0xee));
     }
 
     #[test]
-    fn each_page_waits_out_the_150_us_load_window_before_its_last_byte_is_polled() {
-        // the part ends a load only when 150 us pass with no new byte and reads the array byte until then
+    fn a_segment_the_flash_already_holds_is_not_stored_at_all() {
         let s = blank();
-        let mut r = Recorder::new();
+        let mut r = holding(&s);
+        program(&mut r, &s, LEN, 0).unwrap();
+        assert!(writes(&r, 1).is_empty());
+        assert!(writes(&r, 8).is_empty(), "write enable is left alone");
+    }
+
+    #[test]
+    fn setting_the_value_a_variable_has_changes_nothing() {
+        let mut s = blank();
+        let before = s.clone();
+        set(&mut s, LEN, b"console", b"g").unwrap();
+        set(&mut s, LEN, b"CONSOLE", b"g").unwrap();
+        set(&mut s, LEN, b"nothere", b"").unwrap();
+        assert_eq!(s, before);
+    }
+
+    #[test]
+    fn a_sector_goes_out_back_to_back_and_its_last_byte_is_polled_inside_the_load_window() {
+        // as the stock PROM does: the stores, a short spin, then the read-back, long before the part's 150 us byte-load gap is over
+        let old = blank();
+        let mut new = old.clone();
+        new[0x150] ^= 1;
+        let mut r = holding(&old);
         r.count_hz = 100_000_000;
         r.step_ns = 1;
-        program(&mut r, &s, LEN, 100).unwrap();
-        assert!(r.now_ns >= LEN.div_ceil(PAGE) as u64 * 150_000, "{} ns for {} pages", r.now_ns, LEN.div_ceil(PAGE));
+        let last = FLASH_ENV + 0x1ff;
+        r.queue(last, !(new[0x1ff] as u64));
+        let from = r.ops.len();
+        program(&mut r, &new, LEN, 100).unwrap();
+        let ops = &r.ops[from..];
+        let first = ops.iter().position(|o| matches!(o, Op::IoWrite { bytes: 1, .. })).unwrap();
+        assert!(ops[first..first + PAGE].iter().all(|o| matches!(o, Op::IoWrite { bytes: 1, .. })), "nothing between a sector's stores");
+        assert_eq!(ops[first + PAGE], Op::IoRead { pa: last, bytes: 1 });
+        assert!(r.now_ns < 150_000, "{} ns", r.now_ns);
+        assert_eq!(stored_sectors(&r), [1]);
+        assert_eq!(writes(&r, 8).len(), 2, "write enable on before the first store and restored after the last");
     }
 
     #[test]
-    fn a_page_that_never_completes_fails_the_write_and_restores_the_enable() {
-        let s = blank();
-        let mut r = Recorder::new();
-        // a byte that reads back as something other than what was written
-        r.masked.insert(FLASH_ENV + 255, (0, !s[255] as u64));
-        assert_eq!(program(&mut r, &s, LEN, 0), Err(EnvError::Flash));
+    fn a_lost_byte_is_an_error_and_the_sector_is_not_written_again() {
+        let old = blank();
+        let mut new = old.clone();
+        new[0x150] ^= 1;
+        let mut r = holding(&old);
+        r.masked.insert(FLASH_ENV + 0x150, (0, 0xaa));
+        assert_eq!(program(&mut r, &new, LEN, 0), Err(EnvError::Verify));
+        assert_eq!(writes(&r, 1).len(), PAGE);
+    }
+
+    #[test]
+    fn a_sector_that_never_completes_fails_within_the_poll_bound_and_restores_the_enable() {
+        let old = blank();
+        let mut new = old.clone();
+        new[0x150] ^= 1;
+        let mut r = holding(&old);
+        r.masked.insert(FLASH_ENV + 0x1ff, (0, !old[0x1ff] as u64));
+        assert_eq!(program(&mut r, &new, LEN, 0), Err(EnvError::Timeout));
         assert_eq!(writes(&r, 8).last().unwrap().1, 0);
-    }
-
-    #[test]
-    fn a_page_that_reads_back_wrong_is_written_again() {
-        let s = blank();
-        let mut r = Recorder::new();
-        let last = FLASH_ENV + (PAGE - 1) as u64;
-        // the first page's last byte shows busy once, and one of its bytes reads back wrong once
-        r.queue(last, !(s[PAGE - 1] as u64));
-        r.queue(FLASH_ENV + 7, !(s[7] as u64));
-        program(&mut r, &s, LEN, 0).unwrap();
-        assert_eq!(writes(&r, 1).len(), LEN.next_multiple_of(PAGE) + PAGE);
     }
 }
