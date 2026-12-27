@@ -64,6 +64,7 @@ const IP35_ROUTINES: &[&str] = &[
     "longjmp",
     "arm_fault_return",
     "drop_fault_return",
+    "cache_init_mark_deadbeef",
 ];
 
 // the pattern tables are SGI's data; hand_ip27.py puts its own there

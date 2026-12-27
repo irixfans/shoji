@@ -29,6 +29,21 @@ slice is read from offset 0x20.
 The cache clears and the claim of data cache lines do what the IP27's do, with the same cache sizes from Config, so both
 PROMs use `recomp/rt`'s.
 
+## Secondary cache line test and mark (0x29a4)
+
+SGI's reset routine calls it after the cache clears. No arguments, no stack. In order:
+
+1. TagLo = 0 (TagHi and ECC are left as found). On the line at index address 0xa800000000000000, way 0: index store
+   tag, index store data at offsets 0 and 8, index load tag, index load data at offsets 0 and 8, all secondary.
+2. TagLo, TagHi and ECC all ones; the same six operations; then all three zero.
+3. For 513 lines of 128 bytes from that address: index store tag in both ways, then index store data every 16 bytes in
+   both ways.
+4. Store 0xdeadbeefcafecafe in the processor-number register (offset 0x20).
+5. Read the real-time counter (offset 0x30100) and wait until it is 3,750,000 past that.
+
+[`cache_init_mark_deadbeef`](../../../recomp/hand/ip35/r_c00000001fc029a4.rs) does the same. Our reset entry does not
+call it.
+
 ## Where ours differs
 
 - The IP27 entry's differences apply: caches cleared and stack claimed before the rest, TLB mapped first, soft reset and

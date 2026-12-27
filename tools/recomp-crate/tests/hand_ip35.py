@@ -6,7 +6,7 @@ import unittest
 import unicorn
 from unicorn import mips_const as mc
 
-from hand_ip27 import E, Fault, Reset, TlbRoutines, symbols
+from hand_ip27 import BASE, E, Fault, M32, Reset, TlbRoutines, symbols, ways
 
 HUB, LED, MODE = Fault.HUB, 0x108, 0x18000064
 LAMPS = 0x100000C0
@@ -71,6 +71,51 @@ class ResetEntry(unittest.TestCase):
         log = m.boot()
         self.assertFalse(m.at_main())
         self.assertEqual([e[1] for e in log if e[0] == "lamps"][-1], 0xB4)
+
+
+class MarkDeadbeef(unittest.TestCase):
+    CPU_NUMBER, COUNT, TICKS = 0x01000020, 0x01030100, 3_750_000
+
+    def run_it(self):
+        m = Fault(0, 0, 0, 0)
+        # what the first pass leaves alone
+        m.cp0.update({26: 9, 28: 8, 29: 7})
+        m.log, self.now, reads = [], 100, []
+
+        def tick(uc, _kind, at, size, _value, _):
+            if at & 0x1FFFFFFF == self.COUNT:
+                uc.mem_write(self.COUNT, struct.pack(">Q", self.now))
+                reads.append(self.now)
+                self.now += 1_000_000
+
+        m.uc.hook_add(unicorn.UC_HOOK_MEM_READ, tick)
+        m.run("cache_init_mark_deadbeef")
+        return m, reads
+
+    def test_tries_one_line_clears_the_first_513_marks_and_waits(self):
+        m, reads = self.run_it()
+
+        def one_line(before, after):
+            return [(0x0B, BASE, *before), (0x1F, BASE, *after), (0x1F, BASE + 8, *after), (0x07, BASE), (0x1B, BASE), (0x1B, BASE + 8)]
+
+        ones = (M32, M32, M32)
+        # the index loads leave the line's own tag and data in the registers, zero in this model
+        want = one_line((0, 7, 9), (0, 0, 0)) + one_line(ones, ones)
+        for at in range(BASE, BASE + 513 * 128, 128):
+            want += ways(0x0B, at, 0, 0, 0)
+            for quad in range(0, 128, 16):
+                want += ways(0x1F, at + quad, 0, 0, 0)
+        # the data loads after a tag load give back what was just stored there
+        got = [t for t in m.trace]
+        self.assertEqual(len(got), len(want))
+        for n, (a, b) in enumerate(zip(got[12:], want[12:])):
+            self.assertEqual(a, b, n)
+        self.assertEqual([t[:2] for t in got[:12]], [t[:2] for t in want[:12]])
+        self.assertEqual([got[0], got[6]], [want[0], want[6]])
+        self.assertEqual(m.log, [(self.CPU_NUMBER, 0xDEADBEEFCAFECAFE)])
+        self.assertEqual(reads, [100 + 1_000_000 * n for n in range(5)])
+        # no stack: the only memory it touches is the two registers
+        self.assertEqual({a for _, a, _ in m.memory}, {self.CPU_NUMBER, self.COUNT})
 
 
 class ExceptionHandler(unittest.TestCase):

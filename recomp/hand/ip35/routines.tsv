@@ -2,6 +2,7 @@
 0xc00000001fc00400	reset_entry	it runs without a stack until it has made one
 0xc00000001fc01580	recomp_reset	the reset routine's Rust half; replaces the CPU init, which clears every register
 0xc00000001fc020d0	recomp_exception	every exception vector ends here; the runtime calls it by this name
+0xc00000001fc029a4	cache_init_mark_deadbeef	its translation does not build, and it works the secondary cache by index
 0xc00000001fc02ef0	clear_icache	it may not touch a stack
 0xc00000001fc02f80	clear_dcache	it may not touch a stack
 0xc00000001fc02ffc	clear_scache	it may not touch a stack
