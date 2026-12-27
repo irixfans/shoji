@@ -1,7 +1,7 @@
 //! REX3's colour and slope register formats (REX3 specification rev 1.0, pp. 20-22; newport `devices/rex3`).
 //! The fields are fixed point with an overflow bit on top: COLORRED is o12.11, the other channels o8.11. Where each
-//! field sits inside the 32-bit word is inferred (right-justified); the specification's "RGB red is o8.15" does not
-//! line up with o8.11 in the text, so a red level in RGB mode is refused.
+//! field sits inside the 32-bit word is inferred (right-justified). In RGB mode red's integer sits where green's does
+//! (newport `devices/rex3/colour-and-patterns.md`); which bit holds its overflow is unknown.
 
 /// A colour register word for an integer level, fraction zero. `bits` is the integer width, 12 for COLORRED or 8 for
 /// the others; None where the level does not fit.
@@ -17,14 +17,9 @@ pub const fn red_index(v: u16) -> Option<u32> {
     level(v, 12)
 }
 
-/// COLORALPHA, COLORGRN or COLORBLUE (o8.11).
+/// COLORALPHA, COLORGRN or COLORBLUE (o8.11), or COLORRED in RGB mode.
 pub const fn channel(v: u8) -> u32 {
     (v as u32) << 11
-}
-
-/// COLORRED holding a red level in RGB mode. Unknown: the integer field's position there (o8.15 in the text), so none.
-pub const fn red_rgb(_v: u8) -> Option<u32> {
-    None
 }
 
 /// A slope as written: sign-magnitude, the sign at the top bit of the register's width (24 bits for SLOPERED, 20 for the
@@ -58,11 +53,6 @@ mod tests {
         assert_eq!(red_index(0x1000), None);
         assert_eq!(channel(0xff), 0x7_f800);
         assert_eq!(level(0x100, 8), None);
-    }
-
-    #[test]
-    fn red_in_rgb_mode_is_refused_until_its_integer_position_is_known() {
-        assert_eq!(red_rgb(0x80), None);
     }
 
     #[test]
