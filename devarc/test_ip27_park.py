@@ -12,6 +12,7 @@ FW_RS = pathlib.Path(__file__).resolve().parent.parent / "crates/arcfw/src/fw.rs
 M64 = (1 << 64) - 1
 SPB, SIG = 0x1000, 0x53435241
 BLOCKS = 0x2000  # the restart blocks, 64 bytes each, contiguous
+KSEG1 = 0xA000_0000  # the SPB and the links hold KSEG1 pointers
 SLOT0 = 7  # MD_SLOTID_USTAT identity of the node whose first processor boots
 
 
@@ -60,11 +61,14 @@ def reg(r):
 class Cpu:
     """One processor of the reset section. `hub` maps a Hub register's physical address to what the processor reads."""
 
+    flip, kx = 0, False  # test_ip30_park's processor keeps these
+
     def __init__(self, o2k, hub, mem, events=()):
         self.code, self.labels = program(o2k)
         self.hub, self.mem, self.events = hub, mem, list(events)
         self.r = [0] * 32
         self.steps = 0
+        self.flip = 0x10000 if swap(hub[0x01000020]) else 0  # PI_CPU_NUM: slice B
 
     def target(self, name, pc):
         if name[-1] in "fb" and name[:-1].isdigit():
@@ -147,11 +151,16 @@ class Cpu:
             v = sx32(self.mem.get(self.phys(a[1]), 0))
         elif op == "ld":
             ad = self.addr(a[1])
+            assert self.kx, "a 64-bit address needs KX"
             v = self.hub[ad & 0xFFFFFFFF]
         elif op == "sw":
             self.mem[self.phys(a[1])] = r[d] & 0xFFFFFFFF
             return
-        elif op in ("sd", "mtc0", "nop"):
+        elif op == "mtc0":
+            if a[1] == "$12":
+                self.kx = bool(r[d] & 0x80)
+            return
+        elif op in ("sd", "nop"):
             return
         else:
             raise AssertionError(f"the interpreter does not know {op!r}")
@@ -159,7 +168,13 @@ class Cpu:
             r[d] = v & M64
 
     def phys(self, arg):
-        return self.addr(arg) & 0x1FFFFFFF
+        """Slice B's KSEG1 reaches the first 128 KiB with bit 16 flipped; a node-named uncached address does not."""
+        a = self.addr(arg)
+        if a >> 56 == 0x96:
+            assert self.kx, "a 64-bit address needs KX"
+            return a & 0x1FFFFFFF
+        low = 0xFFFF_FFFF_A000_0000 <= a < 0xFFFF_FFFF_A002_0000
+        return (a & 0x1FFFFFFF) ^ (self.flip if low else 0)
 
 
 def swap(v):
@@ -172,9 +187,9 @@ def hub(cpu_num, slot, present_b):
 
 def spb(mem, blocks):
     """The SPB and `blocks` restart blocks, each linked to the next, as the boot processor builds them."""
-    mem[SPB], mem[SPB + 12] = SIG, BLOCKS
+    mem[SPB], mem[SPB + 12] = SIG, KSEG1 + BLOCKS
     for i in range(blocks):
-        mem[BLOCKS + 64 * i + 12] = BLOCKS + 64 * (i + 1) if i + 1 < blocks else 0
+        mem[BLOCKS + 64 * i + 12] = KSEG1 + BLOCKS + 64 * (i + 1) if i + 1 < blocks else 0
 
 
 def ready_block(mem, blocks):
