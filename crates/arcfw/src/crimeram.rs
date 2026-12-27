@@ -1,6 +1,6 @@
 //! The O2's RAM as CRIME's eight bank controls describe it, and how that RAM reaches NT. The bank
 //! control layout, the probe and the packing are the stock PROM's (chips `platforms/ip32/prom-memory.md`,
-//! established for PROM 4.8 and 4.18; crime `devices/re/memory.md`, memory controller page).
+//! established for PROM 4.8 and 4.18; crime 153e9b7 `devices/re/memory.md` and `software/kernel/memory-banks.md`).
 
 /// Control bit 8: the bank is built from 64 Mbit parts, 128 MiB; clear is 32 MiB (16 Mbit).
 pub const BANK_128M: u64 = 0x100;

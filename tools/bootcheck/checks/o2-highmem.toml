@@ -1,0 +1,51 @@
+name = "o2-highmem"
+about = """O2 (QEMU o2, R5000 module, little-endian, 1 GiB; `o2-profile`'s machine, PROM route and disk) and DMA above the 256 MiB that KSEG0 reaches: `highmem.exe`, a Win32 program of ours on D:, commits 640 MiB and reads a 32 MiB pattern file the host put on D: uncached into each 32 MiB of the buffer, so at least 384 MiB of the transfers land in the full window, then compares every word. The run ends once its white bar shows, and the host reads highmem.txt from the kept disk."""
+run = "PROM_UNPACK=... tools/bootcheck/boot o2-highmem"
+
+[[marker]]
+re = 'Starting up the system'
+
+[[marker]]
+re = 'arcfw: NT ARC layer in the PROM, CPU MIPS-R5000'
+
+[[marker]]
+re = 'arcfw: executing scsi\(0\)disk\(1\)rdisk\(0\)partition\(1\)\\os\\winnt40\\osloader\.exe'
+
+[[marker]]
+re = 'Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381'
+
+[[marker]]
+re = '1 System Processor \[1015 MB Memory\]'
+
+[[marker]]
+re = 'macekbd: ready'
+
+# the Logon Information dialog, as o2-prom-desktop's: the program starts after it
+# measured at 1280 x 1024 on this stack by o2-gdi-scene-8 (the same crop and hash)
+[[screen]]
+shot = "logon-dialog"
+crop = [448, 270, 384, 100]
+sha256 = "a8a992a8463d0b01e2ee49e413ce8eb0c7d9e8d398adb5f2917f3b50e9ddabe0"
+
+# the Begin Logon box, up before Ctrl+Alt+Delete: boot waits for it
+[begin_logon]
+crop = [575, 303, 225, 112]
+sha256 = "01c86b8cf3e3c41ff3612f57f5ce94de13a7dd500a247f2d297c819948d32fe0"
+
+# highmem.txt on D:, read from the kept disk: about 1 GiB of physical memory, every read whole and not one word wrong
+
+[[blob]]
+name = "highmem"
+re = 'HIGHMEM: total phys 10[0-9]{5} KiB'
+
+[[blob]]
+name = "highmem"
+re = 'HIGHMEM: reads 640 of 640'
+
+[[blob]]
+name = "highmem"
+re = 'HIGHMEM: mismatches 0\r'
+
+[[blob]]
+name = "highmem"
+re = 'HIGHMEM: done'

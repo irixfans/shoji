@@ -92,6 +92,7 @@
 #          octane-dump, octane-profile (the same two on the Octane: octane-desktop's machine, octane-dump on a Setup disk made with bench/dumpon.inf (octane-vga-setup's answer set), the bar of octane-profile at 676, 561 on the 800 x 600 screen)
 #          o2-dump, o2-profile (the same two on the O2: o2-prom-desktop's machine and disk, o2-dump on o2-setup's answer set made with bench/dumpon.inf (a disk of its own); the O2 has all 1 GiB of RAM, so the dump is that and the 4 KiB header, and o2-dump makes a 3 GiB disk to hold it; the
 #          bar of o2-profile at 1156, 985 on the 1280 x 1024 screen; both close the first-logon Welcome box by key, since Explorer starts the Run value only after it)
+#          o2-highmem (o2-profile with highmem.exe in place of proftest.exe: uncached reads into 640 MiB, compared; needs BUILD/tests/highmem.exe)
 #          octane-restart (octane-desktop, then Ctrl+Esc, U, Alt+R and Return from the desktop: NT restarts through HalReturnToFirmware, HEART's reset bit brings the stage and NT back to logon and the desktop a second time)
 #          origin300-dump, origin350-dump, origin300-profile, origin350-profile (origin200-dump's and origin200-profile's on origin300-desktop's machine and origin350-mp-prom-desktop's: the dump's Setup disk is
 #          made with bench/dumpon.inf as origin200-dump's is, so it is a disk of its own; needs BUILD/tests/stopdesk.exe and proftest.exe; the Origin 350's restart goes back through the stock PROM)
@@ -647,6 +648,8 @@ origin350-profile) check=origin350-mp-prom-desktop; profile_check=1 ;;
 # a 1 GiB MEMORY.DMP does not fit beside the pagefile on the usual 2 GiB disk
 o2-dump) check=o2-prom-desktop; dump_check=1; export SETUP_CRASHDUMP=1 SETUP_DISK_GIB=3 ;;
 o2-profile) check=o2-prom-desktop; profile_check=1 ;;
+# the same run with highmem.exe, whose uncached reads make the disk's DMA land above 256 MiB
+o2-highmem) check=o2-prom-desktop; profile_check=1 report=highmem ;;
 esac
 # the Octane's restart check is octane-desktop with Start > Shut Down > Restart from the desktop
 restart_check=""
@@ -673,7 +676,7 @@ ostype_batch() {
 bench_batch() { local f=$1; shift; { printf '%s\r\n' '@echo off' "$@"; } >"$f"; }
 # The dump check's stopdesk.exe or the profile check's proftest.exe, started from BENCH.BAT, on D: of the run's disk
 crash_bench_put() {
-  local exe=stopdesk.exe; [ -z "$profile_check" ] || exe=proftest.exe
+  local exe=stopdesk.exe; [ -z "$profile_check" ] || exe=${report:-proftest}.exe
   bench_batch "$out/BENCH.BAT" "D:\\$exe"
   cp "$BUILD/tests/$exe" "$out/"
   bench_put /o/BENCH.BAT /o/$exe
@@ -699,8 +702,8 @@ crash_blobs() {
     shotargs="$shotargs --blob dump-dir=$out/dump-dir.txt --blob dump-head=$out/dump-head.bin"
   fi
   if [ -n "$profile_check" ]; then
-    ctr sh -c "MTOOLS_SKIP_CHECK=1 mtype -i /o/disk/big.img@@$(d_offset) ::/proftest.txt" >"$out/proftest.txt" 2>&1 || :
-    shotargs="$shotargs --blob proftest=$out/proftest.txt"
+    ctr sh -c "MTOOLS_SKIP_CHECK=1 mtype -i /o/disk/big.img@@$(d_offset) ::/${report:-proftest}.txt" >"$out/${report:-proftest}.txt" 2>&1 || :
+    shotargs="$shotargs --blob ${report:-proftest}=$out/${report:-proftest}.txt"
   fi
 }
 # what os_type.exe printed, from D: (the batch file appends it), and the disk's autochk.exe against the CD's: no stock file was replaced
@@ -2253,7 +2256,7 @@ elif [ -n "$setup_check" ]; then
     cp "$BUILD/tests/os_type.exe" "$out/"; files=/o/os_type.exe
   else
     case $check in
-    origin200-desktop|origin200-mp-desktop|origin2000-desktop|origin2000-mp2-desktop|octane-desktop|o2-prom-desktop) [ -z "$dump_check$profile_check" ] || { bench=stopdesk.exe; [ -z "$profile_check" ] || bench=proftest.exe; } ;;
+    origin200-desktop|origin200-mp-desktop|origin2000-desktop|origin2000-mp2-desktop|octane-desktop|o2-prom-desktop) [ -z "$dump_check$profile_check" ] || { bench=stopdesk.exe; [ -z "$profile_check" ] || bench=${report:-proftest}.exe; } ;;
     origin300-desktop) [ -z "$stop_check$dump_check$profile_check" ] || { bench=stopdesk.exe; [ -z "$profile_check" ] || bench=proftest.exe; } ;;
     indy-desktop|indigo2-desktop) [ -z "$dump_check$profile_check" ] || { bench=stopdesk.exe; [ -z "$profile_check" ] || bench="proftest.exe${profile_arg:+ $profile_arg}"; } ;;
     origin200-gdi-scene|origin2000-rad4-gdi-scene) bench=gdiscene.exe ;;
@@ -2341,6 +2344,8 @@ elif [ -n "$setup_check" ]; then
       esac
       batch=1
       cp "$BUILD/tests/${bench%% *}" "$out/"; files="$files /o/${bench%% *}"
+      # highmem.exe compares what it reads with this pattern, so the host writes it
+      [ "$bench" != highmem.exe ] || { python3 -I -c 'import struct,sys;sys.stdout.buffer.write(struct.pack("<8388608I",*(((i*0x9E3779B1)&0xffffffff)^0x5A5A0000 for i in range(8388608))))' >"$out/highmem.bin"; files="$files /o/highmem.bin"; }
     fi
   fi
   [ -z "$files$batch" ] || bench_put ${batch:+/o/BENCH.BAT} $files

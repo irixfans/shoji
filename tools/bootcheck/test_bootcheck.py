@@ -2787,7 +2787,7 @@ PROFTEST: done\r
         self.assertIn("origin200-profile|indy-profile|indigo2-profile) check=${check%-profile}-desktop; profile_check=1", text)
         self.assertIn("bench=proftest.exe", text)
         self.assertNotIn("autochk.exe=/o/proftest.exe", text)
-        self.assertIn("--blob proftest=$out/proftest.txt", text)
+        self.assertIn("--blob ${report:-proftest}=$out/${report:-proftest}.txt", text)
         self.assertNotIn("INSTALLED:?", text)
 
     MP_FILE = FILE.replace(b"PROFTEST: done\r\n", b"") + FILE.replace(b"PROFTEST: ", b"PROFTEST: cpu 1 ").replace(b"cpu 1 done", b"done")
@@ -5125,6 +5125,11 @@ class SetupDiskBranchTest(unittest.TestCase):
                 self.assertTrue(copied and prov)
                 self.assertIsNone(bat)
 
+    def test_highmem_gets_its_pattern_file_from_the_host(self):
+        r, log, *_ = self.run_branch("o2-prom-desktop", "o2-setup", profile="1", report="highmem")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("bench_put /o/BENCH.BAT /o/highmem.exe /o/highmem.bin", log)
+
     def test_the_scene_and_stop_checks_start_their_program_from_the_bench_batch_file(self):
         for check, setup, batch, files in (
                 # the gdi scene checks note the Run value's start in D:\BENCHRUN.LOG, which the check reads, and `start` the program so the batch's console closes
@@ -5391,6 +5396,22 @@ PROFTEST: no hits after stop\r
 PROFTEST: done\r
 """
 
+    HIGHMEM = b"""HIGHMEM: total phys 1039360 KiB\r
+HIGHMEM: reads 640 of 640\r
+HIGHMEM: mismatches 0\r
+HIGHMEM: done\r
+"""
+
+    def test_highmem_wants_a_gigabyte_every_read_whole_and_no_word_wrong(self):
+        ok = {"highmem": self.HIGHMEM}
+        self.assertEqual(self.verify("o2-highmem", self.HEAD, ok), [])
+        for was, now in ((b"1039360", b"131072"), (b"reads 640", b"reads 639"), (b"mismatches 0", b"mismatches 1"), (b"mismatches 0", b"mismatches 08")):
+            self.assertTrue(self.verify("o2-highmem", self.HEAD, {"highmem": self.HIGHMEM.replace(was, now)}), now)
+
+    def test_highmem_runs_from_the_bench_run_value(self):
+        self.assertIn("o2-highmem) check=o2-prom-desktop; profile_check=1 report=highmem ;;", self.BOOT)
+        self.assertIn("\"$work/out/highmem.exe\"", (HERE / "stage-build").read_text())
+
     def test_the_profile_wants_hits_none_after_the_stop_and_every_call_answered(self):
         self.assertEqual(self.verify("o2-profile", self.HEAD, {"proftest": self.PROF}), [])
         self.assertTrue(self.verify("o2-profile", self.HEAD, {"proftest": self.PROF.replace(b"hits 1999", b"hits 999")}))
@@ -5444,7 +5465,7 @@ class Ip22Ip32DispatchTest(unittest.TestCase):
         "o2-net": "o2-setup", "o2-serial": "o2-setup", "o2-poweroff": "o2-setup",
     }
     # boot rewrites these to o2-prom-desktop before it dispatches; the dualboot halves are verified by the dualboot run and never booted on their own
-    REWRITTEN = ("indy-r5000-desktop", "indigo2-r5000-desktop", "o2-r10000-prom-desktop", "o2-net-node", "o2-input", "o2-prom-dualboot", "o2-prom-dualboot-irix-half", "o2-prom-dualboot-mismatch", "o2-prom-dualboot-mismatch-autoload", "o2-prom-irix", "o2-sgi-prom-irix", "indy-dump", "indy-profile", "indy-profile-floor", "indigo2-dump", "indigo2-profile", "o2-dump", "o2-profile")
+    REWRITTEN = ("indy-r5000-desktop", "indigo2-r5000-desktop", "o2-r10000-prom-desktop", "o2-net-node", "o2-input", "o2-prom-dualboot", "o2-prom-dualboot-irix-half", "o2-prom-dualboot-mismatch", "o2-prom-dualboot-mismatch-autoload", "o2-prom-irix", "o2-sgi-prom-irix", "indy-dump", "indy-profile", "indy-profile-floor", "indigo2-dump", "indigo2-profile", "o2-dump", "o2-profile", "o2-highmem")
     # the Setup checks that exist on the repository: indigo2-setup has no check file yet
     HAVE = {"indy-setup", "o2-setup", "o2-16-setup", "o2-32-setup"}
 

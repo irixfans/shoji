@@ -1,0 +1,8 @@
+[package]
+name = "highmem-app"
+version = "0.0.0"
+edition = "2021"
+description = "highmem.exe: a Win32 test program that reads a file uncached into most of RAM, so the disk's DMA lands above 256 MiB"
+
+[lib]
+crate-type = ["rlib"]
