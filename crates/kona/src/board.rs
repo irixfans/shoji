@@ -15,9 +15,11 @@ const REALITY: u32 = 1 << 10;
 /// The product, by the board-set number both IRIX and the pipe firmware store in the first word of the board record.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
-    /// Not read, or a product the two reads cannot name. IR2, IR2E and Reality read the same here as an unprobed pipe:
-    /// IRIX tells IR2 from IR2E by the one-wire text, and this driver does not drive them.
+    /// Not read, or a product the two reads cannot name. IR2 and IR2E read alike: IRIX tells them apart by the board's
+    /// one-wire text (`GE16-`), which this driver does not read.
     Unspecified,
+    /// Onyx2 Reality: board set 2.
+    Reality,
     /// InfiniteReality3, RM10 (an RM9 board with a TM8): board set 5.
     Ir3,
     /// InfiniteReality4, RM11 with TM9: board set 6.
@@ -29,6 +31,7 @@ impl Kind {
     pub const fn code(self) -> u32 {
         match self {
             Kind::Unspecified => 0,
+            Kind::Reality => 2,
             Kind::Ir3 => 5,
             Kind::Ir4 => 6,
         }
@@ -37,6 +40,7 @@ impl Kind {
     pub const fn from_code(c: u32) -> Option<Kind> {
         match c {
             0 => Some(Kind::Unspecified),
+            2 => Some(Kind::Reality),
             5 => Some(Kind::Ir3),
             6 => Some(Kind::Ir4),
             _ => None,
@@ -47,7 +51,7 @@ impl Kind {
     /// 6 is 1024 MB. None for an unspecified product.
     pub const fn texture_code(self) -> Option<u32> {
         match self {
-            Kind::Unspecified => None,
+            Kind::Unspecified | Kind::Reality => None,
             Kind::Ir3 => Some(4),
             Kind::Ir4 => Some(6),
         }
@@ -73,7 +77,7 @@ pub const fn texture_mb(code: u32) -> Option<u32> {
 /// name IR3 (1) or IR4 (2). Anything else is left to a test this driver does not make.
 pub const fn classify(board_set_read: u32, reality_read: u32) -> Kind {
     if reality_read & REALITY != 0 {
-        return Kind::Unspecified;
+        return Kind::Reality;
     }
     match board_set_read & 3 {
         1 => Kind::Ir3,
@@ -165,9 +169,10 @@ mod tests {
     }
 
     #[test]
-    fn a_reality_pipe_is_never_an_ir_product() {
-        assert_eq!(classify(1, REALITY), Kind::Unspecified);
-        assert_eq!(classify(2, REALITY), Kind::Unspecified);
+    fn bit_10_names_reality_whatever_the_board_set_bits_say() {
+        assert_eq!(classify(0, REALITY), Kind::Reality);
+        assert_eq!(classify(1, REALITY), Kind::Reality);
+        assert_eq!(classify(2, REALITY), Kind::Reality);
         // a clear bit 10 with other bits set does not matter
         assert_eq!(classify(2, !REALITY), Kind::Ir4);
     }
@@ -179,7 +184,7 @@ mod tests {
             assert_eq!(probe(&mut p, &pipe(lane)), Kind::Ir4, "{lane:?}");
             assert_eq!(p.selects, [0x8800, 0x0b00], "{lane:?}");
             assert_eq!(probe(&mut Port::new(lane, 1, 0), &pipe(lane)), Kind::Ir3, "{lane:?}");
-            assert_eq!(probe(&mut Port::new(lane, 1, REALITY), &pipe(lane)), Kind::Unspecified, "{lane:?}");
+            assert_eq!(probe(&mut Port::new(lane, 1, REALITY), &pipe(lane)), Kind::Reality, "{lane:?}");
         }
     }
 
@@ -194,11 +199,11 @@ mod tests {
 
     #[test]
     fn the_node_codes_are_the_board_set_numbers() {
-        assert_eq!((Kind::Ir3.code(), Kind::Ir4.code(), Kind::Unspecified.code()), (5, 6, 0));
-        for k in [Kind::Unspecified, Kind::Ir3, Kind::Ir4] {
+        assert_eq!((Kind::Reality.code(), Kind::Ir3.code(), Kind::Ir4.code(), Kind::Unspecified.code()), (2, 5, 6, 0));
+        for k in [Kind::Unspecified, Kind::Reality, Kind::Ir3, Kind::Ir4] {
             assert_eq!(Kind::from_code(k.code()), Some(k));
         }
-        for c in [1, 2, 3, 4, 7, 0xffff_ffff] {
+        for c in [1, 3, 4, 7, 0xffff_ffff] {
             assert_eq!(Kind::from_code(c), None, "{c}");
         }
     }

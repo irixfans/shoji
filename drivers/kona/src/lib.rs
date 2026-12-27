@@ -97,6 +97,7 @@ unsafe fn say_line(parts: &[&str]) {
 fn kind_name(k: Kind) -> &'static str {
     match k {
         Kind::Unspecified => "not named by the attach reads",
+        Kind::Reality => "Onyx2 Reality (board set 2)",
         Kind::Ir3 => "InfiniteReality3 (board set 5)",
         Kind::Ir4 => "InfiniteReality4 (board set 6)",
     }

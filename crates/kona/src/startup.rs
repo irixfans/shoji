@@ -91,6 +91,7 @@ pub struct Report {
 impl Report {
     pub const fn kind(&self) -> Kind {
         match self.board_set {
+            2 => Kind::Reality,
             5 => Kind::Ir3,
             6 => Kind::Ir4,
             _ => Kind::Unspecified,
@@ -262,7 +263,7 @@ mod tests {
     #[test]
     fn the_board_set_names_the_product_and_the_mismatching_ones_are_unspecified() {
         let r = |b| Report { text_messages: 0, board_set: b, managed: (0, 0), depth_class: 0 };
-        assert_eq!((r(5).kind(), r(6).kind(), r(2).kind(), r(0).kind()), (Kind::Ir3, Kind::Ir4, Kind::Unspecified, Kind::Unspecified));
+        assert_eq!((r(5).kind(), r(6).kind(), r(2).kind(), r(0).kind()), (Kind::Ir3, Kind::Ir4, Kind::Reality, Kind::Unspecified));
     }
 
     #[test]
