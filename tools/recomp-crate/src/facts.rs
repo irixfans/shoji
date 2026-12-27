@@ -90,6 +90,14 @@ fn segment_rows<'a>(rows: &'a Value, name: &'a str) -> Result<impl Iterator<Item
 }
 
 impl Facts {
+    /// Whether the facts split `segment` into code, data and zeroes, so that it can be linked.
+    pub fn splits(prefix: &Path, segment: &str) -> Result<bool, Box<dyn Error>> {
+        let prom = json(prefix, "prom")?;
+        let row = list(&prom["segments"])?.iter().find(|s| s["name"] == segment);
+        let regions = row.and_then(|r| r["regions"].as_array());
+        Ok(regions.is_some_and(|r| r.iter().any(|r| r["kind"] == "zero")))
+    }
+
     pub fn read(prefix: &Path, segment: &Path, image: &Image) -> Result<Facts, Box<dyn Error>> {
         let name = image.segment;
         let bytes = fs::read(segment).map_err(|e| format!("{}: {e}", segment.display()))?;
@@ -117,7 +125,7 @@ impl Facts {
             (Some(alias), Some(load)) if (alias..alias + bytes.len() as u64).contains(&a) => a - alias + load,
             _ => a,
         };
-        let (mut data, mut code_regions) = (Vec::new(), Vec::new());
+        let (mut data, mut code_regions, mut zero_end) = (Vec::new(), Vec::new(), 0);
         for r in list(&row["regions"])? {
             let (at, len) = (hex(&r["address"])?, hex(&r["length"])?);
             match r["kind"].as_str() {
@@ -127,6 +135,8 @@ impl Facts {
                     data.push((at, region.to_vec()));
                 }
                 Some("code" | "vectors") => code_regions.push(at..at + len),
+                // an ELF's .bss, which the file does not hold
+                Some("zero") => zero_end = zero_end.max(at + len),
                 kind => return Err(format!("facts: a region of kind {kind:?}").into()),
             }
         }
@@ -160,7 +170,7 @@ impl Facts {
             Layout::Flat => load.ok_or("facts: no load address")? + ORIGIN_SPAN,
         };
         let mut covered = BTreeSet::new();
-        let mut bss_end = data_end;
+        let mut bss_end = data_end.max(zero_end);
         for r in segment_rows(&code["data"], name)?.chain(segment_rows(&code["objects"], name)?) {
             let start = hex(&r["address"]["address"])?;
             let end = start + r["size"].as_str().map_or(Ok(1), |_| hex(&r["size"]))?;

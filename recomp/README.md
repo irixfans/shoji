@@ -87,6 +87,12 @@ data where SGI had it, our code and constants in the other code regions, and in 
 had, to the routine of ours. `.bss` goes above the RAM the facts say SGI's PROM uses. `OUT/prom.bin` is a CPU PROM
 payload with SGI's byte sum. A base I/O PROM is written as `OUT/monitor.bin`, its ELF with our sizes, with a jump at the
 entry; `tools/pack/baseio.py card-embed io6prom.img OUT/monitor.bin OUT/io6prom.img` puts it on the card's image.
+An IP27 or IP35 CPU PROM also carries a second program, the base I/O monitor it runs from RAM when no base I/O card
+answers. Where the facts split its segment (`<segment>-elf`, with a region of kind `zero` for `.bss`), `recomp-link`
+links that program from the same crate into `OUT/second/monitor.bin`, at SGI's load address and with its own data and
+traps, and puts it into the flash compressed with [`baseio.py`](../tools/pack/baseio.py), which rewrites the
+container's lengths and sums. A stream longer than SGI's is refused. Facts without the split keep SGI's program. Its
+entry routine does not translate and is not written by hand yet, so under `--trap-missing` it is a trap.
 No Origin image boots yet. Under QEMU a `--trap-missing` CPU PROM runs its reset entry as far as
 `start_node_timer`, and a base I/O monitor started by SGI's CPU PROM maps itself, clears its RAM and stops at its
 main routine; each reports that trap itself. A little-endian

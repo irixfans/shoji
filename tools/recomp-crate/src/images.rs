@@ -11,6 +11,7 @@ pub enum Layout {
     Flat,
 }
 
+#[derive(Clone)]
 pub struct Image {
     pub name: &'static str,
     /// The segment's name in chips' facts.
@@ -95,6 +96,16 @@ pub const IP24: Image = Image {
 impl Image {
     pub fn by_name(name: &str) -> Option<&'static Image> {
         [&O2, &IP27, &IO6, &IP35, &IP24].into_iter().find(|i| i.name == name)
+    }
+
+    /// The program a CPU PROM carries compressed and runs from RAM: its own segment, linked from the same crate.
+    pub fn second(&self) -> Option<Image> {
+        let segment = match self.segment {
+            "ip27prom" => "ip27prom-elf",
+            "ip35prom" => "ip35prom-elf",
+            _ => return None,
+        };
+        Some(Image { segment, alias: None, exception_ram: None, ..self.clone() })
     }
 
     /// The generated crate's package name.

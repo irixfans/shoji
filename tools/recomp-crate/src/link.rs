@@ -228,7 +228,13 @@ fn firmware_only(krate: &Path, segment: &Range<u64>, name: &str, to: &Path) -> R
         fs::remove_dir_all(to)?;
     }
     fs::create_dir_all(to.join("src"))?;
-    fs::copy(krate.join("Cargo.toml"), to.join("Cargo.toml"))?;
+    let mut manifest = fs::read_to_string(krate.join("Cargo.toml"))?;
+    // the runtime's PROM entry would want its Rust half, which a second program's crate does not have
+    if let Some(at) = manifest.find(", features = [").filter(|_| name.ends_with("-elf")) {
+        let end = at + manifest[at..].find(']').ok_or("an unclosed feature list")? + 1;
+        manifest.replace_range(at..end, "");
+    }
+    fs::write(to.join("Cargo.toml"), manifest)?;
     for entry in fs::read_dir(krate.join("src"))? {
         let path = entry?.path();
         let name = path.file_name().ok_or("no name")?;
@@ -649,14 +655,12 @@ pub fn link(
     options: &Options,
     pack_args: &[OsString],
 ) -> Result<(), Box<dyn Error>> {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let krate = krate.canonicalize()?;
     let target = target.canonicalize()?;
     let out = crate::scratch_dir(out)?;
     if options.measure && options.trap_missing {
         return Err("--measure writes no image, so there is nothing for --trap-missing to mark".into());
     }
-    let mark = if options.trap_missing { "-with-traps" } else { "" };
     for stale in ["firmware", "prom", "monitor", "firmware-with-traps", "prom-with-traps", "monitor-with-traps"] {
         let _ = fs::remove_file(out.join(format!("{stale}.elf")));
         let _ = fs::remove_file(out.join(format!("{stale}.bin")));
@@ -664,24 +668,82 @@ pub fn link(
     for stale in ["unswapped.tsv", "traps.tsv"] {
         let _ = fs::remove_file(out.join(stale));
     }
+    let _ = fs::remove_dir_all(out.join("second"));
     let kind = image_of(&krate)?;
     // the O2 packs what it links; no other image has a packer
     let prom = match kind.layout {
         Layout::O2 => Some(prom.ok_or("the O2 image needs PROM.json")?),
         Layout::Flat => None,
     };
+    let Some(second) = kind.second() else {
+        return link_program(kind, &krate, &target, &out, prom, options, pack_args, None);
+    };
+    if !Facts::splits(&options.facts, second.segment)? {
+        println!("second program: kept SGI's, since the facts do not split {}", second.segment);
+        return link_program(kind, &krate, &target, &out, prom, options, pack_args, None);
+    }
+    let packed = link_second(&second, &krate, &target, &out, options)?;
+    println!("flash program ({}):", kind.segment);
+    link_program(kind, &krate, &target, &out, prom, options, pack_args, packed.as_deref())
+}
+
+/// Links the second program as `OUT/second/monitor.bin`; returns the flash segment with it compressed in, or nothing
+/// when measuring.
+fn link_second(
+    kind: &Prom,
+    krate: &Path,
+    target: &Path,
+    out: &Path,
+    options: &Options,
+) -> Result<Option<Vec<u8>>, Box<dyn Error>> {
+    let second = out.join("second");
+    fs::create_dir_all(&second)?;
+    let baseio = |command: &str, files: [&Path; 3]| {
+        let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../pack/baseio.py");
+        let files = files.into_iter().filter(|f| !f.as_os_str().is_empty());
+        run(Command::new("python3").arg("-I").arg(script).arg(command).args(files))
+    };
+    let sgi = second.join("sgi.elf");
+    baseio("extract", [&options.segment, &sgi, Path::new("")])?;
+    println!("second program ({}):", kind.segment);
+    let ours = Options { facts: options.facts.clone(), segment: sgi, ..*options };
+    link_program(kind, krate, target, &second, None, &ours, &[], None)?;
+    if options.measure {
+        return Ok(None);
+    }
+    let mark = if options.trap_missing { "-with-traps" } else { "" };
+    let packed = second.join("segment.bin");
+    let report = baseio("embed", [&options.segment, &second.join(format!("monitor{mark}.bin")), &packed])?;
+    print!("{}", String::from_utf8_lossy(&report));
+    Ok(Some(fs::read(packed)?))
+}
+
+/// Links one program of the crate; `packed` replaces the flash segment's data with a copy that holds our second program.
+#[allow(clippy::too_many_arguments)]
+fn link_program(
+    kind: &Prom,
+    krate: &Path,
+    target: &Path,
+    out: &Path,
+    prom: Option<&Path>,
+    options: &Options,
+    pack_args: &[OsString],
+    packed: Option<&[u8]>,
+) -> Result<(), Box<dyn Error>> {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let mark = if options.trap_missing { "-with-traps" } else { "" };
     let mut facts = Facts::read(&options.facts, &options.segment, kind)?;
+    if let Some(segment) = packed {
+        let load = facts.load.ok_or("facts: no load address")?;
+        for (at, bytes) in &mut facts.data {
+            let len = bytes.len();
+            bytes.copy_from_slice(&segment[(*at - load) as usize..][..len]);
+        }
+    }
     let load = match kind.layout {
         Layout::O2 => load_address(&fs::read_to_string(root.join("ip32/prom/firmware-modules.json"))?)?,
         Layout::Flat => facts.load.ok_or("facts: no load address")?,
     };
-    let borrowed: Vec<String> = hand_names(&krate)?
-        .into_iter()
-        .filter(|n| facts.labels.contains(n) && !STANDARD.contains(&n.as_str()))
-        .collect();
-    if !borrowed.is_empty() {
-        return Err(format!("hand-written routines use a working label: {}; give it a name of ours", borrowed.join(", ")).into());
-    }
     let low_end = facts.data[0].0;
     let data_end = facts.data.iter().map(|(a, b)| a + b.len() as u64).max().unwrap_or(low_end);
     let memory = Memory { load, low_end, high: facts.bss_end.next_multiple_of(0x1000), data_end };
@@ -699,8 +761,15 @@ pub fn link(
     let regions = facts.code.clone();
     let is_code = |a: u64| regions.iter().any(|r| r.contains(&a));
     let linked_crate = out.join("firmware-crate");
-    firmware_only(&krate, &extent, kind.segment, &linked_crate)?;
+    firmware_only(krate, &extent, kind.segment, &linked_crate)?;
     let krate = linked_crate;
+    let borrowed: Vec<String> = hand_names(&krate)?
+        .into_iter()
+        .filter(|n| facts.labels.contains(n) && !STANDARD.contains(&n.as_str()))
+        .collect();
+    if !borrowed.is_empty() {
+        return Err(format!("hand-written routines use a working label: {}; give it a name of ours", borrowed.join(", ")).into());
+    }
     let mask = u64::MAX >> (64 - 8 * kind.width);
     let mut source = Source { mask, ..Source::default() };
     read_source(&krate.join("src"), &mut source)?;
@@ -796,7 +865,7 @@ pub fn link(
     }
 
     let package = kind.krate();
-    let rlibs = build(&krate, &package, &hand, &pointed, &target, &out)?;
+    let rlibs = build(&krate, &package, &hand, &pointed, target, out)?;
     let library = format!("lib{}-", package.replace('-', "_"));
     let sysroot = String::from_utf8(run(Command::new("rustc").args(["--print", "sysroot"]))?)?;
     let tools = Path::new(sysroot.trim()).join("lib/rustlib/x86_64-unknown-linux-gnu/bin");
@@ -952,7 +1021,7 @@ pub fn link(
         fs::write(&to, image)?;
         println!("wrote {}", to.display());
         if options.trap_missing {
-            write_traps(&out, &traps, &linked)?;
+            write_traps(out, &traps, &linked)?;
         }
         return Ok(());
     };
@@ -998,7 +1067,7 @@ pub fn link(
     flash?;
     print!("{}", String::from_utf8_lossy(&pack(&out.join(format!("prom{mark}.bin")), &[])?));
     if options.trap_missing {
-        write_traps(&out, &traps, &linked)?;
+        write_traps(out, &traps, &linked)?;
     }
     Ok(())
 }

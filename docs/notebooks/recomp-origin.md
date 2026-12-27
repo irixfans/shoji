@@ -1,5 +1,29 @@
 # Origin PROMs from the decompile-to-Rust pipeline
 
+## 2026-12-26: the second program links; SGI's CPU PROM enters ours and stops at its entry
+
+The facts now split both CPU PROMs' second programs into code, data and `.bss`, so `recomp-link --trap-missing` links
+them and compresses them into the flash. IP27 used the twentieth set of units, IP35 the fourteenth.
+
+| Second program | Routines linked | Trap stubs | Compressed, ours / SGI's |
+|---|---|---|---|
+| IP27 | 1575 | 353 | 168054 / 344599 bytes |
+| IP35 | 2521 | 645 | 369764 / 656023 bytes |
+
+The flash programs have 127 and 326 trap stubs. With the fourteenth set, 15 IP35 routines do not compile and are left
+out; 12 declare `setfault` as the older units did.
+
+`origin200` with no `io-prom`, IP27:
+
+- SGI's CPU PROM code with our second program in it prints `Loading BASEIO prom .......`, inflates our program and
+  enters it. It stops on a break at `a800000001c35e78`, the trap for our program's entry routine.
+- Our CPU PROM does not get that far: it enters `main()` and stops on the trap for `run_prom_main`.
+
+The entry routine at 0x140 does not translate and is not written by hand yet.
+
+`origin300` (IP35), `-bios` alone and 512 MiB: SGI's image and ours both repeat `Starting PROM Boot process` and never
+load the base I/O monitor, so the IP35 second program has not run.
+
 ## 2026-12-26: both CPU PROM programs translated; the passing build still stops at the main routine
 
 IP27 only, the fourteenth set of units, checked 2026-12-26 07:12: 2722 of 3275 routines pass, in full, recorded or as a

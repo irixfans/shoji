@@ -212,3 +212,145 @@ fn a_hand_written_routines_address_built_in_a_register_is_refused() {
         assert!(said.contains(&format!("sgi-code\t{value}")), "{value}: {said}");
     }
 }
+
+/// Where the second program loads.
+const SECOND: u64 = 0xc000_0000_11c0_0000;
+
+const SECOND_ENTRY: &str = r#"extern "C" {
+    fn second_leaf(a0: u64) -> u64;
+}
+#[no_mangle]
+pub unsafe extern "C" fn second_start() {
+    core::ptr::write_volatile(0xffffffff80002030u64 as *mut u64, second_leaf(2));
+}
+"#;
+
+const SECOND_LEAF: &str = r#"#[no_mangle]
+pub unsafe extern "C" fn second_leaf(a0: u64) -> u64 {
+    core::ptr::read_volatile(&a0) + 3
+}
+"#;
+
+fn put(at: &mut [u8], offset: usize, v: u64) {
+    at[offset..offset + 8].copy_from_slice(&v.to_be_bytes());
+}
+
+fn sum(bytes: &[u8]) -> u64 {
+    bytes.iter().map(|b| u64::from(*b)).sum()
+}
+
+fn sha(bytes: &[u8]) -> String {
+    Sha256::digest(bytes).iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// Adds to `facts` what the real ones say of a CPU PROM's second program: a container (4 KiB header, then the gzip'd
+/// ELF) in a data region of the flash, and the ELF's own segment. SGI's program is `filler`, which compresses badly.
+fn second_facts(d: &Path, segment: &str) {
+    let mut elf = vec![0u8; 0x1000];
+    elf[..6].copy_from_slice(b"\x7fELF\x02\x02");
+    put(&mut elf, 0x18, SECOND + 0x140);
+    put(&mut elf, 0x20, 0x40);
+    elf[0x40..0x44].copy_from_slice(&1u32.to_be_bytes());
+    for (at, v) in [(0x50, SECOND), (0x60, 0x1000), (0x68, 0x2000)] {
+        put(&mut elf, at, v);
+    }
+    let mut x = 1u32;
+    for b in &mut elf[0x140..] {
+        x = x.wrapping_mul(0x343fd).wrapping_add(0x269ec3);
+        *b = (x >> 16) as u8;
+    }
+    fs::write(d.join("elf"), &elf).unwrap();
+    let gzip = Command::new("gzip").args(["-6", "-n", "-c"]).arg(d.join("elf")).output().unwrap().stdout;
+
+    let mut seg = fs::read(d.join("sgi.bin")).unwrap();
+    let old_sha = sha(&seg);
+    seg.resize(0x4000, 0);
+    seg[0x2040..0x2048].copy_from_slice(b"JFKSWCSM");
+    seg[0x207c..0x2080].copy_from_slice(&1u32.to_be_bytes());
+    let fields = [0, 0x1000, SECOND + 0x140, SECOND, elf.len() as u64, gzip.len() as u64, sum(&elf), sum(&gzip), 0x2000];
+    for (i, v) in fields.into_iter().enumerate() {
+        put(&mut seg, 0x2090 + 8 * i, v);
+    }
+    seg[0x3000..0x3000 + gzip.len()].copy_from_slice(&gzip);
+    seg[0x3ff0] = seg[0x3ff0].wrapping_add(0x5au8.wrapping_sub(sum(&seg) as u8));
+    fs::write(d.join("sgi.bin"), &seg).unwrap();
+
+    let region = |kind: &str, at: u64, len: u64, offset: &str| {
+        format!(r#"{{"kind": "{kind}", "address": "{at:#x}", "length": "{len:#x}", "offset": {offset}}}"#)
+    };
+    let regions = [
+        region("data", SECOND, 0x140, "\"0x0\""),
+        region("code", SECOND + 0x140, 0x6c0, "\"0x140\""),
+        region("data", SECOND + 0x800, 0x800, "\"0x800\""),
+        region("zero", SECOND + 0x1000, 0x1000, "null"),
+    ];
+    let name = format!("{segment}-elf");
+    let second = format!(
+        r#"{{"name": "{name}", "load": "{SECOND:#x}", "entry": "{:#x}", "sha256": "{}", "regions": [{}]}}"#,
+        SECOND + 0x140,
+        sha(&elf),
+        regions.join(",")
+    );
+    let prom = fs::read_to_string(d.join("facts.prom.json")).unwrap().replace(&old_sha, &sha(&seg));
+    let flash = region("data", LOAD + 0x2000, 0x2000, "\"0x2000\"");
+    let prom = prom.strip_suffix("]}]}").unwrap();
+    fs::write(d.join("facts.prom.json"), format!("{prom},{flash}]}},{second}]}}")).unwrap();
+    let at = |a: u64| format!(r#""address": {{"segment": "{name}", "address": "{a:#x}"}}"#);
+    let code = fs::read_to_string(d.join("facts.code.json")).unwrap();
+    let functions = format!(r#""functions": [{{{}, "size": "0x40"}}, {{{}, "size": "0x40"}}, "#, at(SECOND + 0x140), at(SECOND + 0x200));
+    fs::write(d.join("facts.code.json"), code.replace(r#""functions": ["#, &functions)).unwrap();
+}
+
+#[test]
+fn a_cpu_proms_second_program_is_linked_and_compressed_into_it() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    for image in [&IP27, &IP35] {
+        let d = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("second-{}", image.name));
+        let _ = fs::remove_dir_all(&d);
+        fs::create_dir_all(d.join("units")).unwrap();
+        let mut results = Vec::new();
+        for (addr, text) in
+            [(START, ENTRY), (LOAD + 0x100, LEAF), (LOAD + 0x1800, HANDLER), (SECOND + 0x140, SECOND_ENTRY), (SECOND + 0x200, SECOND_LEAF)]
+        {
+            fs::write(d.join(format!("units/r_{addr:016x}.rs")), text).unwrap();
+            results.push(format!(r#""{addr:#x}": {{"status": "pass"}}"#));
+        }
+        let results = format!("{{{}}}", results.join(","));
+        let (units, krate, rt) = (d.join("units"), d.join("crate"), root.join("recomp/rt"));
+        recomp_crate::generate_for(image, &units, &results, &krate, &rt, None, None, &BTreeSet::new()).unwrap();
+        facts(&d, image.segment);
+        second_facts(&d, image.segment);
+        let o = Command::new(env!("CARGO_BIN_EXE_recomp-link"))
+            .arg(&krate)
+            .arg(root.join("ip27/prom/targets/mips64-r10000-none.json"))
+            .arg(d.join("out"))
+            .arg("--facts")
+            .arg(d.join("facts"))
+            .arg("--segment")
+            .arg(d.join("sgi.bin"))
+            .arg("--trap-missing")
+            .output()
+            .unwrap();
+        let said = String::from_utf8_lossy(&o.stdout).into_owned() + &String::from_utf8_lossy(&o.stderr);
+        assert!(o.status.success(), "{said}");
+        // baseio.py checks the container's lengths and sums against the stream
+        let extract = Command::new("python3")
+            .arg("-I")
+            .arg(root.join("tools/pack/baseio.py"))
+            .arg("extract")
+            .arg(d.join("out/prom-with-traps.bin"))
+            .arg(d.join("inflated"))
+            .output()
+            .unwrap();
+        assert!(extract.status.success(), "{}\n{said}", String::from_utf8_lossy(&extract.stderr));
+        let elf = fs::read(d.join("inflated")).unwrap();
+        assert_eq!(elf, fs::read(d.join("out/second/monitor-with-traps.bin")).unwrap());
+        assert_eq!(elf.len(), 0x1000);
+        // the entry jumps to our routine
+        let j = word(&elf, "mips64", 0x140);
+        let at = (j as usize & 0x3ff_ffff) * 4 - (SECOND as usize & 0xfff_ffff);
+        assert!(j >> 26 == 2 && (0x148..0x800).contains(&at), "{j:#x}\n{said}");
+        let prom = fs::read(d.join("out/prom-with-traps.bin")).unwrap();
+        assert_eq!((prom.len(), sum(&prom) as u8), (0x4000, 0x5a), "{said}");
+    }
+}
