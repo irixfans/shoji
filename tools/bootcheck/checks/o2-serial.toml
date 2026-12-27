@@ -23,7 +23,7 @@ sha256 = "9dd29190eb2986ca434ebd28df85dc8e0c327ed38a2745f28c71b8a2c5619624"
 # Welcome box, so it is black before the batch's `color` and green after it.
 [[screen]]
 shot = "batch-done"
-crop = [480, 116, 200, 100]
+crop = [480, 140, 200, 100]
 sha256 = "5af5aad25a399539dd9885ad3c8e46157f70bd626c1d76f512e6148484f6798f"
 
 # the Begin Logon box, up before Ctrl+Alt+Delete: boot waits for it
