@@ -192,3 +192,12 @@ route = "stock PROM and chain loader"
 check = "origin350-audio"
 result = "passed 2026-12-19; not rerun since the check stopped using -icount"
 record = "docs/release/features.md"
+
+[[claim]]
+family = "ip35"
+machine = "Tezro"
+what = "Plays sound, with volume control, through the driver the family CD installed"
+route = "SGI PROM and chain loader"
+check = "tezro-audio"
+result = "passed 2026-12-27 on QEMU 11.1.90-21; recording is not claimed"
+record = "docs/release/final-pass.md"

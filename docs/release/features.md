@@ -111,7 +111,7 @@ VPro graphics is not shown: its row failed. The other checks use a VGA card.
 | Desktop | works | `tezro-chd` | passed 2026-12-25 |
 | Network | works | `tezro-net` | passed 2026-12-25 |
 | Serial | works | `tezro-serial` | passed 2026-12-26 |
-| Audio | missing | `tezro-audio` | failed 2026-12-25; see [the known issues](known-issues.md) |
+| Audio | works | `tezro-audio` | passed 2026-12-27 on QEMU 11.1.90-21; recording is not claimed |
 | Graphics | works | `tezro-vpro-iso-setup` | passed 2026-12-26 |
 
 ## Onyx 350

@@ -30,9 +30,10 @@ Every row's log and its scheduler id are in the evidence store under `shoji-fina
 - `origin300-net` and `tezro-vpro-iso-setup` first stopped with STOP 0x0000000A at `0x801096CC`, NT 4.0's own
   [image-mapping race](../decisions/D-0040-stop-a-image-mapping-race.md), while Setup built a disk. Each passed when run
   once more, and the race is in [the known issues](known-issues.md).
-- `tezro-audio` fails: playback repeats laps of its 8192-frame ring on the second play. The host's huge-page compaction
-  froze the guest's processor while sound DMA ran on. QEMU asks for huge pages on its translated-code buffer; the next
-  QEMU release stops that. The preview ships on -19, so the Tezro sound claim is withdrawn and in the known issues.
+- `tezro-audio` first failed on -19: playback repeated laps of its 8192-frame ring on the second play. The host's
+  huge-page compaction froze the guest's processor while sound DMA ran on. QEMU sgi-origami-11.1.90-21 stops asking for
+  huge pages on its translated-code buffer, and the row passes on -21 and shoji `7053e25cb`, with no
+  host workaround.
 - `indy-dump` first failed: iris wrote its disk overlay back one sector at a time, past the check's 900 s wait. iris
   `v2026.12.26` writes runs of sectors together, and the row passes on it.
 - `onyx350-vpro-iso-setup` (no row) logged on and wrote its facts, and the VPro's screen stayed black. The cause is not found.
@@ -92,7 +93,7 @@ Every row's log and its scheduler id are in the evidence store under `shoji-fina
 | Tezro | desktop | `tezro-chd` | bring-up firmware | pass |
 | Tezro | network | `tezro-net` | SGI PROM + chain loader | pass |
 | Tezro | serial | `tezro-serial` | SGI PROM + chain loader | pass |
-| Tezro | audio | `tezro-audio` | SGI PROM + chain loader | **fail** |
+| Tezro | audio | `tezro-audio` | SGI PROM + chain loader | pass (QEMU -21) |
 | Tezro | graphics | `tezro-vpro-iso-setup` | bring-up firmware | pass |
 | Onyx 350 | install | `onyx350-iso-setup` | bring-up firmware | pass |
 | Onyx 350 | desktop | `onyx350-chd` | bring-up firmware | pass |

@@ -45,9 +45,6 @@
 - Network, serial, USB and sound fail in some runs, mostly on the Onyx 350.
 - No drawing or OpenGL test of any SGI graphics board has passed.
 - No sound recording, and no sound at all on the Origin 300.
-- On the Tezro, sound can repeat in short loops on a busy Linux host. QEMU asks for huge pages for its translated code, and the
-  kernel can freeze the emulated processor while it makes them. Setting `/sys/kernel/mm/transparent_hugepage/enabled` to
-  `never` avoids it. The next QEMU release fixes it.
 - The Onyx 350 does not always reach the desktop. Restart.
 - A four-processor install on the Tezro or Onyx 350 has hung or stopped with STOP 0x3B. Install with `-smp 1`.
 - In the last test run the Onyx 350's VPro install left the screen black.
