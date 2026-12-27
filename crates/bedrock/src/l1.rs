@@ -481,7 +481,8 @@ pub const DISPLAY_WIDTH: usize = 12;
 /// 24 printable characters. Anything unprintable shows as `?`. The wording is ours: IRIX's panic text does not apply to NT.
 pub fn stop_lines(text: &[u8]) -> [[u8; DISPLAY_WIDTH]; 2] {
     let mut lines = [[b' '; DISPLAY_WIDTH]; 2];
-    let code = text.windows(8).position(|w| w == b"STOP: 0x").map(|at| &text[at + 8..]).and_then(|c| c.get(..8));
+    // a hard error's STOP line writes the code without `0x`
+    let code = text.windows(6).position(|w| w == b"STOP: ").map(|at| &text[at + 6..]).map(|c| c.strip_prefix(b"0x").unwrap_or(c)).and_then(|c| c.get(..8));
     if let Some(code) = code.filter(|c| c.iter().all(u8::is_ascii_hexdigit)) {
         lines[0][..7].copy_from_slice(b"NT STOP");
         lines[1][..8].copy_from_slice(code);

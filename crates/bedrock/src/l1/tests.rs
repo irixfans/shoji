@@ -294,6 +294,11 @@ fn a_stop_is_two_display_lines_of_twelve_and_only_a_tower_tezro_shows_it() {
 }
 
 #[test]
+fn a_hard_errors_stop_line_shows_its_code_too() {
+    assert_eq!(stop_lines(b"STOP: c000021a {Fatal System Error}\n"), [*b"NT STOP     ", *b"c000021a    "]);
+}
+
+#[test]
 fn text_with_no_stop_code_shows_its_first_24_printable_characters_and_a_silent_l1_is_an_error() {
     assert_eq!(&stop_lines(b"\n\nA surprise\x01 happened here"), &[*b"A surprise? ", *b"happened her"]);
     let mut w = Wire::new(|_, _| None);
