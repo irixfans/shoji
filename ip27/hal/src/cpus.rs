@@ -18,6 +18,11 @@ pub struct Cpus {
     n: u8,
 }
 
+/// The KSEG0 form of a KSEG1 address: slice B's KSEG1 reaches the first 128 KiB with bit 16 flipped.
+pub fn cached(block: u32) -> u32 {
+    block & !(1 << 29)
+}
+
 /// The place the stage gives ProcessorId `id`: it numbers a node's slices, then the next node's, and node k is nasid k.
 /// This is the one place that encoding is read; a stage that names nasids in the id changes only this.
 fn place_of_id(id: u32, slices: u8) -> Option<Place> {

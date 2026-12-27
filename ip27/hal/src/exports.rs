@@ -3,6 +3,7 @@
 //! the results back. What milestone 1 does not need stops the machine with `STUB_BUGCHECK` and
 //! the export's ordinal, or returns a plain "not available".
 use crate::cache::{self, Geometry, IoBuf};
+use crate::cpus::cached;
 use crate::init::{self, Kernel, HAL_BUGCHECK};
 use crate::nt::*;
 use bridge::pci::{self, IoPacker, MemPacker, SmallWindow, Windows};
@@ -1102,11 +1103,11 @@ pub unsafe extern "C" fn HalStartNextProcessor(loader_block: *mut c_void, state:
             core::ptr::write_volatile(rb.add(11), *(ctx.add(CONTEXT_FIR) as *const u32));
             let prcb = *((loader_block as usize + LOADER_PRCB) as *const *mut u8);
             *prcb.add(16) = number;
-            *(prcb.add(24) as *mut u32) = rb as u32;
+            *(prcb.add(24) as *mut u32) = cached(rb as u32);
             core::ptr::write_volatile(rb.add(7), status | START);
             let pause = |b: &mut Mmio| clock::stall(b, pcr().StallScaleFactor, 1000);
             let node = u64::from(place.nasid) << 32;
-            let launched = if prom { launch::launch(&mut Mmio, node, place.nasid, place.slice, launch::started(true), rb as u32, pause) } else { launch::Launched::Taken };
+            let launched = if prom { launch::launch(&mut Mmio, node, place.nasid, place.slice, launch::started(true), cached(rb as u32), pause) } else { launch::Launched::Taken };
             if launched != launch::Launched::Taken {
                 say(format_args!("OrigiNT HAL (IP27): processor {} not started through the PROM: {:?}\n", number, launched));
                 return FALSE;

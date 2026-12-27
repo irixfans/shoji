@@ -1,13 +1,14 @@
 //! Restart and halt (design 4.10). The Hub reset is what the PROM and Linux do; the machine
 //! comes back big-endian and the PROM runs again.
 use crate::cache::{self, Geometry};
+use crate::cpus::cached;
 use arcfw::restart::{block_address, BOOT_STATUS, MAX_CPUS, SIGNATURE, SPB_KSEG0, START};
 use mmio::Backend;
 
 /// Takes START off every restart block the stage chained. The blocks stay in RAM across the reset, and a parked processor
 /// that wakes before the boot processor rebuilds them jumps to the old kernel's entry.
 fn withdraw_starts<B: Backend>(b: &mut B) {
-    let mut at = b.ram_load32(SPB_KSEG0 + 12);
+    let mut at = cached(b.ram_load32(SPB_KSEG0 + 12));
     for _ in 0..MAX_CPUS {
         if !block_address(at) || b.ram_load32(at) != SIGNATURE {
             return;
@@ -17,7 +18,7 @@ fn withdraw_starts<B: Backend>(b: &mut B) {
         if status & START != 0 {
             b.ram_store64(at + 24, u64::from(id) | u64::from(status & !START) << 32);
         }
-        at = b.ram_load32(at + 12);
+        at = cached(b.ram_load32(at + 12));
     }
 }
 
@@ -82,13 +83,21 @@ mod tests {
 
     const BLOCKS: u32 = 0xa000_2000;
 
+    /// Where a processor in `slice` lands: slice B's KSEG1 has bit 16 flipped below 128 KiB, KSEG0 does not.
+    fn physical(va: u32, slice: u32) -> u32 {
+        let flip = if (0xa000_0000..0xa002_0000).contains(&va) { slice << 16 } else { 0 };
+        (va & 0x1fff_ffff) ^ flip
+    }
+
     /// The stage's SPB and restart blocks as the last boot left them: processor 1's block released (START and READY set).
+    /// The blocks sit where the cached alias finds them; the links are the stage's KSEG1 pointers.
     fn chained(r: &mut Recorder) {
         r.ram.insert(SPB_KSEG0 + 12, BLOCKS);
         for i in 0..3u32 {
-            let at = BLOCKS + 64 * i;
+            let link = BLOCKS + 64 * i;
+            let at = cached(link);
             r.ram.insert(at, SIGNATURE);
-            r.ram.insert(at + 12, if i < 2 { at + 64 } else { 0 });
+            r.ram.insert(at + 12, if i < 2 { link + 64 } else { 0 });
             r.ram.insert(at + 24, i);
             r.ram.insert(at + 28, if i == 0 { 0x3 } else { START | READY | 0x2 });
         }
@@ -99,12 +108,22 @@ mod tests {
         let mut r = hub::recorder_with_clock(100_000_000);
         chained(&mut r);
         restart(&mut r, &Geometry::r10000(0), &[0], Kind::Restart);
-        let status = |i: u32| r.ram[&(BLOCKS + 64 * i + 28)];
+        let status = |i: u32| r.ram[&(cached(BLOCKS) + 64 * i + 28)];
         assert_eq!((status(0), status(1), status(2)), (0x3, READY | 0x2, READY | 0x2), "only START goes");
-        assert_eq!((r.ram[&(BLOCKS + 64 + 24)], r.ram[&(BLOCKS + 128 + 24)]), (1, 2), "the processor ids stay");
+        assert_eq!((r.ram[&(cached(BLOCKS) + 64 + 24)], r.ram[&(cached(BLOCKS) + 128 + 24)]), (1, 2), "the processor ids stay");
         let last_clear = r.ops.iter().rposition(|o| matches!(o, Op::RamStore64 { .. })).unwrap();
         let reset = r.ops.iter().position(|o| matches!(o, Op::IoWrite { .. })).unwrap();
         assert!(last_clear < reset);
+    }
+
+    #[test]
+    fn slice_b_restarting_reaches_the_blocks_slice_a_wrote() {
+        assert_ne!(physical(BLOCKS, 1), physical(BLOCKS, 0));
+        let mut r = hub::recorder_with_clock(100_000_000);
+        chained(&mut r);
+        restart(&mut r, &Geometry::r10000(0), &[0], Kind::Restart);
+        let stored: std::vec::Vec<u32> = r.ops.iter().filter_map(|o| match o { Op::RamStore64 { addr, .. } => Some(physical(*addr, 1)), _ => None }).collect();
+        assert_eq!(stored, [physical(BLOCKS + 64 + 24, 0), physical(BLOCKS + 128 + 24, 0)]);
     }
 
     #[test]
