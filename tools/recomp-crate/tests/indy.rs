@@ -28,7 +28,8 @@ pub unsafe extern "C" fn start() {
 
 const LEAF: &str = r#"#[no_mangle]
 pub unsafe extern "C" fn leaf(a0: u32) -> u32 {
-    core::ptr::read_volatile(&a0) + 1
+    // a division, so that the image has a panic in it
+    1000 / core::ptr::read_volatile(&a0)
 }
 "#;
 
@@ -109,6 +110,8 @@ fn an_indy_crate_links_into_a_flat_image_in_both_byte_orders() {
         assert!(said.contains("unresolved: 0 code, 0 data"), "{said}");
         let prom = fs::read(d.join("out/prom.bin")).unwrap();
         assert_eq!(prom.len(), 0x2000);
+        // nothing prints a panic, so the flash does not carry where it was
+        assert!(!prom.windows(3).any(|w| w == b".rs"), "{said}");
         let word = |at: usize| {
             let w: [u8; 4] = prom[at..at + 4].try_into().unwrap();
             if order == "mips" { u32::from_be_bytes(w) } else { u32::from_le_bytes(w) }

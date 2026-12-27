@@ -291,15 +291,12 @@ fn build(
 ) -> Result<Vec<PathBuf>, Box<dyn Error>> {
     let image = out.join("image");
     fs::create_dir_all(image.join("src"))?;
-    // only the O2 has been measured and booted built for size
-    let o2 = package == "recomp-o2";
-    let level = if o2 { "z" } else { "s" };
     fs::write(
         image.join("Cargo.toml"),
         format!(
             "[package]\nname = \"recomp-image\"\nversion = \"0.0.0\"\nedition = \"2021\"\npublish = false\n\n\
              [dependencies]\n{package} = {{ path = {krate:?} }}\n\n[workspace]\n\n\
-             [profile.release]\npanic = \"abort\"\nopt-level = \"{level}\"\ncodegen-units = 1\n"
+             [profile.release]\npanic = \"abort\"\nopt-level = \"z\"\ncodegen-units = 1\n"
         ),
     )?;
     let lib = package.replace('-', "_");
@@ -316,12 +313,11 @@ fn build(
         .args(["build", "--release", "--message-format=json-render-diagnostics", "--target"])
         .arg(target)
         .args(["-Zbuild-std=core,compiler_builtins", "-Zjson-target-spec"])
+        // smaller, and panics carry no source paths: nothing prints them
+        .arg("-Zbuild-std-features=compiler-builtins-mem,optimize_for_size")
+        .env("RUSTFLAGS", "-Zlocation-detail=none")
         .current_dir(&image)
         .env("CARGO_TARGET_DIR", out.join("target"));
-    if o2 {
-        // smaller, and panics carry no source paths: nothing prints them
-        cargo.arg("-Zbuild-std-features=compiler-builtins-mem,optimize_for_size").env("RUSTFLAGS", "-Zlocation-detail=none");
-    }
     let messages = run(&mut cargo)?;
     let mut rlibs = Vec::new();
     for line in String::from_utf8_lossy(&messages).lines() {
