@@ -12,3 +12,4 @@
 0xbfc030b4	play_startup_tune	it runs a copy of part of SGI's code from RAM
 0xbfc047d8	uncache_kseg0	it has no return and runs on into the next routine
 0xbfc110b0	read_clock_ram	its translation drops the second round of reads
+0xbfc0edf8	init_trap_vectors	it copies SGI's code to the RAM vectors

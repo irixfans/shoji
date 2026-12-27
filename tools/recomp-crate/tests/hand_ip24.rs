@@ -8,7 +8,7 @@ use std::fs;
 use std::path::PathBuf;
 use std::process::Command;
 
-const ROUTINES: &[&str] = &["reset_entry", "recomp_reset", "recomp_exception", "setjmp", "longjmp", "setup_serial_console", "record_cache_sizes", "size_secondary_cache", "read_cpu_eeprom", "flush_secondary_range", "play_startup_tune", "read_clock_ram", "uncache_kseg0"];
+const ROUTINES: &[&str] = &["reset_entry", "recomp_reset", "recomp_exception", "setjmp", "longjmp", "setup_serial_console", "record_cache_sizes", "size_secondary_cache", "read_cpu_eeprom", "flush_secondary_range", "play_startup_tune", "read_clock_ram", "uncache_kseg0", "init_trap_vectors"];
 
 // the translated routines the hand-written ones call; hand_ip24.py sees the calls
 const STAND_INS: &[&str] = &[
@@ -70,8 +70,8 @@ fn the_indys_hand_written_routines_behave_in_both_byte_orders() {
         )
         .unwrap();
         let keep: String = ROUTINES.iter().map(|r| format!("    Address(recomp_ip24::routines::{r} as *const ()),\n")).collect();
-        // each stores its own number, or the linker folds them into one
-        let stand_ins: String = STAND_INS.iter().enumerate().map(|(i, n)| format!("#[no_mangle]\npub unsafe extern \"C\" fn {n}() {{\n    core::ptr::write_volatile(0xa0000000u32 as *mut u32, {i});\n}}\n")).collect();
+        // each stores its own number, or the linker folds them into one; above the RAM vectors
+        let stand_ins: String = STAND_INS.iter().enumerate().map(|(i, n)| format!("#[no_mangle]\npub unsafe extern \"C\" fn {n}() {{\n    core::ptr::write_volatile(0xa0001800u32 as *mut u32, {i});\n}}\n")).collect();
         fs::write(
             d.join("image/src/main.rs"),
             format!(

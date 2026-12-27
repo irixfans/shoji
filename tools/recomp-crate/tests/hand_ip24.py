@@ -33,7 +33,7 @@ class Board:
         uc.mem_map(ROM, 0x80000)
         uc.mem_map(RAM, BANK)
         uc.mem_write(RAM, b"\xa5" * BANK)
-        uc.mem_map(0, 0x1000)
+        uc.mem_map(0, 0x2000)
         uc.mmio_map(MC, 0x3000, self.mc_read, None, self.mc_write, None)
         uc.mmio_map(HPC, 0x1000, lambda *a: 0, None, lambda *a: None, None)
         uc.mmio_map(0x1FBD9000, 0x1000, self.io_read, None, self.io_write, None)
@@ -116,6 +116,14 @@ class Indy(unittest.TestCase):
         self.assertGreater(end, BSS)
         self.assertEqual(bytes(b.uc.mem_read(BSS & 0x1FFFFFFF, end - BSS)), bytes(end - BSS))
         self.assertEqual(int.from_bytes(b.uc.mem_read(0x087C7AD0, 4), ORDER), 0xFEEDDEAD)
+
+    def test_a_fault_is_reported_once_bev_is_clear(self):
+        b = Board()
+        self.assertTrue(b.run(b.at["reset_entry"], b.at["prom_main"]), b.out)
+        for vector in (0x000, 0x080, 0x100, 0x180):
+            b.out.clear()
+            b.uc.emu_start(0x80000000 + vector, 0, count=100_000)
+            self.assertRegex(bytes(b.out).decode(), r"^\nshoji: exception [0-9a-f]{8} [0-9a-f]{8} [0-9a-f]{8}\n$", hex(vector))
 
     def test_an_exception_is_reported_on_the_console(self):
         b = Board()
@@ -253,6 +261,18 @@ class Routines(unittest.TestCase):
         self.assertEqual([a for op, a, _ in b.ops if op == 0x13], [x ^ 0x400000 for x in lines])
         self.assertEqual(b.loads, [y & 0x1FFFFFFF for x in lines for y in (x, x ^ 0x400000)])
 
+
+    def test_the_ram_vectors_are_ours_not_copies_of_sgis_code(self):
+        b = Cpu()
+        b.call("init_trap_vectors")
+        entry = b.at["exception_entry"]
+        word = lambda at: int.from_bytes(b.uc.mem_read(at, 4), ORDER)
+        for vector, target in ((0x000, entry), (0x080, entry), (0x100, entry | 0x20000000), (0x180, entry)):
+            lui, addiu, jr, delay = (word(vector + 4 * n) for n in range(4))
+            self.assertEqual((lui >> 16, addiu >> 16, jr, delay), (0x3C1A, 0x275A, 0x03400008, 0), hex(vector))
+            self.assertEqual(((lui & 0xFFFF) << 16) + ((addiu & 0xFFFF) - ((addiu & 0x8000) << 1)) & 0xFFFFFFFF, target)
+        self.assertEqual((word(0x1014), word(0x1018)), (entry, entry))
+        self.assertEqual({op for op, _, _ in b.ops}, {0x15, 0x10})
 
     def test_clock_ram_is_copied_and_then_read_again(self):
         b, reads = Cpu(), []

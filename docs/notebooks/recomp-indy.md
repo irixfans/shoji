@@ -1,5 +1,20 @@
 # The Indy PROM from the decompile-to-Rust pipeline
 
+## 2026-12-26: a missing routine's trap is reported after BEV is clear
+
+SGI's RAM vector set-up (0xbfc0edf8) passes its check but copies vector code from flash addresses where our image has
+other code, so a trap after Status.BEV was clear went nowhere. It is now
+[written by hand](../research/specs/spec-fw-recomp-reset-ip24.md#exceptions) and `recomp_reset` calls it first.
+
+Newer units, passing only, every one compiling (118 stubs), big-endian on iris `2311cb13d` (`indy_ip24`, no disks).
+The same link without the change prints nothing. With it:
+
+```
+shoji: exception 00000024 bfc2f43c 00000000
+```
+
+That is the trap for 0xbfc43484. The boot still does not reach the PROM menu.
+
 ## 2026-12-23: the image, the reset entry and the first link
 
 `recomp-crate` and `recomp-link` take `--image ip24`. A synthetic crate links in both byte orders, and the reset entry

@@ -33,3 +33,10 @@ Status.BEV stays set until the main routine changes it, so the vectors are the f
 0x380. The linked image jumps from each to the runtime's `exception_entry`, which calls `recomp_exception`. Ours, not
 SGI's: it prints `shoji: exception` and then Cause, EPC and BadVAddr in hex on serial channel B, and loops. The saved
 registers and the handler's stack are in `.bss`, so a fault before the memory is up is lost.
+
+With Status.BEV clear the vectors are in RAM. SGI's routine at 0xbfc0edf8 copies 48 bytes of its own code to each of
+0x80000000, 0x80000080, 0x80000100 and 0x80000180, clears the words at 0xa8740e7c, 0xa8740e80 and 0xa8740e94, and
+stores its handlers' addresses at 0x80001014 and 0x80001018. Our image does not carry that code, so
+[`init_trap_vectors`](../../../recomp/hand/ip24/r_bfc0edf8.rs) puts a four-instruction jump to `exception_entry` at
+each vector (the cache error one through the uncached alias) and names the entry in both words. `recomp_reset` also
+calls it before SGI's set-up, so a fault is reported however early BEV is cleared.

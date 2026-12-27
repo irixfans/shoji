@@ -7,6 +7,7 @@ extern "C" {
     fn setup_interrupts();
     fn setup_serial_console();
     fn prom_main();
+    fn init_trap_vectors();
 }
 
 /// Runs once memory is up: clears `.bss`, runs SGI's device set-up and enters the main routine.
@@ -20,6 +21,8 @@ pub unsafe extern "C" fn recomp_reset() -> ! {
         core::ptr::write_volatile(word, 0);
         word = word.add(1);
     }
+    // SGI's main routine clears Status.BEV before it is sure to install these, and a trap before then would be lost
+    init_trap_vectors();
     setup_peripheral_bus();
     start_audio_transmit();
     setup_scsi();
