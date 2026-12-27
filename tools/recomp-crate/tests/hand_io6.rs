@@ -57,6 +57,10 @@ SECTIONS {
 }
 recomp_image_end = 0xffffffff80200003;
 recomp_bss_end = 0xffffffff80201000;
+/* a word of code to copy up, in the area the start-up code clears */
+recomp_spill_load = 0xffffffff80200008;
+recomp_spill_start = 0xffffffff80700000;
+recomp_spill_end = 0xffffffff80700008;
 ";
 
 #[test]

@@ -111,6 +111,11 @@ class Entry(unittest.TestCase):
         self.assertEqual(m.word(MAGIC, 4), 0xFEEDDEAD)
         self.assertEqual(m.word(SAVED), TOP - 32)
 
+    def test_copies_the_code_after_its_data_up_before_clearing_it(self):
+        m = Monitor(0)
+        m.boot()
+        self.assertEqual(bytes(m.uc.mem_read(0x700000, 12)), b"\xff" * 8 + bytes(4))
+
     def test_takes_over_the_exception_vectors(self):
         m = Monitor(0)
         m.boot()

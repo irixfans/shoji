@@ -18,7 +18,8 @@ use syn::spanned::Spanned;
 use syn::visit_mut::{self, VisitMut};
 
 /// Symbols the link step's script defines, so no routine has to.
-const PROVIDED: &[&str] = &["recomp_image_end", "recomp_high_start", "recomp_high_end", "recomp_bss_start", "recomp_bss_end"];
+const PROVIDED: &[&str] = &["recomp_image_end", "recomp_high_start", "recomp_high_end", "recomp_bss_start", "recomp_bss_end",
+    "recomp_spill_load", "recomp_spill_start", "recomp_spill_end"];
 
 // the symbols the compiler's library owns, with how many arguments C's take; each returns a value
 const RUNTIME: &[(&str, usize)] = &[("bcmp", 3), ("memcmp", 3), ("memcpy", 3), ("memmove", 3), ("memset", 3), ("strlen", 1)];

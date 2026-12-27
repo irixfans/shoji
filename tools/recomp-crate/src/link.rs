@@ -501,12 +501,14 @@ fn flat_script(load: u64, data_end: u64, symbols: &[(String, u64)]) -> String {
          recomp_high_end = {data_end:#x};\n\
          recomp_bss_start = {data_end:#x};\n\
          recomp_bss_end = {data_end:#x};\n\
+         recomp_spill_load = {data_end:#x};\nrecomp_spill_start = {data_end:#x};\nrecomp_spill_end = {data_end:#x};\n\
          {defined}"
     )
 }
 
 /// SGI's vector slots (and an ELF's entry) jump to ours; code and constants fill the other code regions in order,
-/// and `.bss` sits above the RAM SGI's PROM uses.
+/// and `.bss` sits above the RAM SGI's PROM uses. A program that runs from RAM (`spill`) goes on above `.bss` with
+/// what the code regions cannot hold.
 #[allow(clippy::too_many_arguments)]
 fn flat_image_script(
     regions: &[Range<u64>],
@@ -514,18 +516,22 @@ fn flat_image_script(
     exception_ram: Option<u64>,
     bss: Range<u64>,
     pinned: bool,
+    spill: bool,
     data_end: u64,
     symbols: &[(String, u64)],
     traps: &[String],
 ) -> String {
     let defined: String = symbols.iter().map(|(n, a)| format!("{n} = {a:#x};\n")).collect();
-    let mut memory = format!("bss (rw) : ORIGIN = {:#x}, LENGTH = {:#x}\n", bss.start, bss.end - bss.start);
+    let length = if spill { 0x20_0000 } else { bss.end - bss.start };
+    let mut memory = format!("bss (rwx) : ORIGIN = {:#x}, LENGTH = {length:#x}\n", bss.start);
     let (mut sections, mut constants) = (String::new(), String::new());
     for (i, r) in regions.iter().enumerate() {
         // an entry's jump takes the head of its region
         let start = slots.iter().filter(|s| s.0 == r.start).map(|_| r.start + 8).next().unwrap_or(r.start);
         memory += &format!("code{i} (rx) : ORIGIN = {start:#x}, LENGTH = {:#x}\n", r.end - start);
-        sections += &format!(".code{i} : {{ *(.text .text.*) }} > code{i}\n");
+        // the entry copies the rest up, so it is never among the rest itself
+        let first = if i == 0 { "*(.text.monitor_entry) " } else { "" };
+        sections += &format!(".code{i} : {{ {first}*(.text .text.*) }} > code{i}\n");
         // apart from the code, so that the release 2 scan reads instructions only
         let keep = if i == 0 { "KEEP(*(.recomp_keep)) " } else { "" };
         constants += &format!(".data{i} : {{ {keep}*(.rodata .rodata.* .data .data.* .got .got.* .sdata .sdata.*) }} > code{i}\n");
@@ -545,15 +551,32 @@ fn flat_image_script(
     if let Some(at) = exception_ram {
         sections += &format!(".exception {at:#x} (NOLOAD) : {{ *(.bss.exception) }}\n");
     }
-    if !traps.is_empty() {
-        let words: String = traps.iter().enumerate().map(|(i, n)| format!("{n} = .; LONG({:#x}) ", i << 6 | 0xd)).collect();
-        // the last region has the most room left
-        sections += &format!(".traps : {{ {words}}} > code{}\n", regions.len() - 1);
-    }
+    let words: String = traps.iter().enumerate().map(|(i, n)| format!("{n} = .; LONG({:#x}) ", i << 6 | 0xd)).collect();
+    // the last region has the most room left
+    let after = match (traps.is_empty(), spill) {
+        (true, _) => String::new(),
+        (false, false) => {
+            sections += &format!(".traps : {{ {words}}} > code{}\n", regions.len() - 1);
+            String::new()
+        }
+        (false, true) => format!(".spill_traps : {{ {words}}} > bss\n"),
+    };
+    // above `.bss`, which the entry clears up to; the file carries it after SGI's data and the entry copies it up
+    let after = match spill {
+        true => format!(
+            ".spill_text : AT({:#x}) {{ *(.text .text.*) }} > bss\n\
+             .spill_data : {{ KEEP(*(.recomp_keep)) *(.rodata .rodata.* .data .data.* .got .got.* .sdata .sdata.*) }} > bss\n\
+             {after}recomp_spill_load = LOADADDR(.spill_text);\nrecomp_spill_start = ADDR(.spill_text);\nrecomp_spill_end = .;\n",
+            data_end.next_multiple_of(16)
+        ),
+        false => format!("recomp_spill_load = {data_end:#x};\nrecomp_spill_start = {data_end:#x};\nrecomp_spill_end = {data_end:#x};\n{after}"),
+    };
+    // a bare ALIGN would put a RAM program's statics after the last slot, over its own code
     let bss_at = if pinned { format!("{:#x}", bss.start) } else { "ALIGN(16)".into() };
     format!(
         "MEMORY {{ {memory}}}\nSECTIONS {{\n{sections}\
          .bss {bss_at} (NOLOAD) : {{ *(.bss .bss.* .sbss .sbss.* COMMON) }} > bss\n\
+         {after}\
          /DISCARD/ : {{ *(.reginfo .MIPS.abiflags .MIPS.options .pdr .gnu.attributes .mdebug.* .comment .eh_frame) }}\n\
          }}\n\
          recomp_image_end = {data_end:#x};\nrecomp_high_start = {data_end:#x};\nrecomp_high_end = {data_end:#x};\n\
@@ -577,6 +600,9 @@ fn origin_image(elf: &[u8], facts: &Facts, load: u64) -> Result<Vec<u8>, Box<dyn
     for (at, bytes) in &facts.data {
         out[(at - load) as usize..][..bytes.len()].copy_from_slice(bytes);
     }
+    let symbol = |name: &str| {
+        obj.symbols().find(|s| s.name() == Ok(name)).map(|s| s.address()).ok_or_else(|| format!("no symbol {name}"))
+    };
     let (mut used, mut ram) = (Vec::new(), 0);
     for section in obj.sections() {
         let SectionFlags::Elf { sh_flags } = section.flags() else { continue };
@@ -588,7 +614,15 @@ fn origin_image(elf: &[u8], facts: &Facts, load: u64) -> Result<Vec<u8>, Box<dyn
             ram = ram.max((section.address() + section.size()).saturating_sub(load));
             continue;
         }
-        let from = section.address().checked_sub(load).map(|a| a as usize);
+        // what runs above `.bss` is in the file where the entry copies it from
+        let at = match section.name()?.starts_with(".spill") {
+            true => section.address() - symbol("recomp_spill_start")? + symbol("recomp_spill_load")?,
+            false => section.address(),
+        };
+        let from = at.checked_sub(load).map(|a| a as usize);
+        if let Some(a) = from.filter(|_| section.name().is_ok_and(|n| n.starts_with(".spill"))) {
+            out.resize(out.len().max(a + section.size() as usize), 0);
+        }
         let range = from.map(|a| a..a + section.size() as usize).filter(|r| r.end <= out.len());
         let range = range.ok_or_else(|| format!("section {} outside the image", section.name().unwrap_or("?")))?;
         out[range.clone()].copy_from_slice(section.data()?);
@@ -597,8 +631,9 @@ fn origin_image(elf: &[u8], facts: &Facts, load: u64) -> Result<Vec<u8>, Box<dyn
     if out.starts_with(b"\x7fELF\x02\x02") {
         // p_filesz and p_memsz of the one segment; SGI's monitor has no section headers
         let header = u64::from_be_bytes(out[0x20..0x28].try_into()?) as usize;
-        let memory = elf_memory(&out).ok_or("no program header")?.max(ram);
-        out[header + 0x20..header + 0x28].copy_from_slice(&(facts.length as u64).to_be_bytes());
+        let length = out.len() as u64;
+        let memory = elf_memory(&out).ok_or("no program header")?.max(ram).max(length);
+        out[header + 0x20..header + 0x28].copy_from_slice(&length.to_be_bytes());
         out[header + 0x28..header + 0x30].copy_from_slice(&memory.to_be_bytes());
         return Ok(out);
     }
@@ -949,7 +984,10 @@ fn link_program(
             let above = facts.bss_end.max(facts.ram_end).max(used).next_multiple_of(0x1000);
             let bss = kind.bss.clone().unwrap_or(above..above + 0x10_0000);
             println!(".bss from {:#010x}", bss.start);
-            flat_image_script(&code, &slots, kind.exception_ram, bss, kind.bss.is_some(), data_end, &symbols, &traps)
+            // only the IO6 entry copies it up
+            let spill = facts.data[0].1.starts_with(b"\x7fELF") && hand.iter().any(|n| n == "monitor_entry");
+            let elf = facts.data[0].1.starts_with(b"\x7fELF");
+            flat_image_script(&code, &slots, kind.exception_ram, bss, kind.bss.is_some() || elf, spill, data_end, &symbols, &traps)
         }
         _ => flat_script(load, data_end, &symbols),
     };

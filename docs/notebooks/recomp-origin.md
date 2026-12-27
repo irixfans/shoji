@@ -248,3 +248,16 @@ length. SGI's monitor reaches the System Maintenance Menu this way; ours breaks 
 (0x140). The entry's translation is unchecked, because the original never returns.
 
 Not yet run on either: a little-endian image, IP35 (which has no reset entry) and any hardware.
+
+## 2026-12-27: every IO6 routine in one monitor
+
+With 1768 routines (the r21 units, every one taken as passing; diagnostic only) the monitor's code did not fit SGI's code
+regions. Built for size it was 0x1d194 bytes over. `recomp-link` now puts the rest above `.bss` and the entry copies it
+up; the monitor's ELF is 841424 bytes, under the 1 MiB QEMU accepts for the decoded card image. That link also showed
+`.bss` had been linked right after the entry slot, over the monitor's own code and data.
+
+Behind SGI's CPU PROM on QEMU `ba676a4f71b0` (`origin2000-deskside,nodes=1,baseio-preset=io6g`) it prints what the image
+with 55 routines dropped printed: the monitor's banner, `NVRAM checksum is incorrect: reinitializing.`, then an XTLB
+refill exception at 0xc00000001fc158c8, reported by the CPU PROM.
+
+The CPU PROMs run from flash. Built for size with every unit, the IP35's fits; the IP27's is 82200 bytes over.

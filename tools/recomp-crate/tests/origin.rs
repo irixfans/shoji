@@ -1,6 +1,7 @@
 //! `recomp-link` measuring an Origin PROM's crate. Runs in the toolchain image: it builds for MIPS64.
 
 use recomp_crate::images::{Image, IP27, IP35};
+use object::{Object, ObjectSection};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeSet;
 use std::fs;
@@ -301,23 +302,41 @@ fn second_facts(d: &Path, segment: &str) {
     fs::write(d.join("facts.code.json"), code.replace(r#""functions": ["#, &functions)).unwrap();
 }
 
-#[test]
-fn a_cpu_proms_second_program_is_linked_and_compressed_into_it() {
+/// The second program with its second routine `writes` stores longer, linked into the flash.
+fn second(name: &str, image: &Image, writes: usize) -> (PathBuf, String) {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    for image in [&IP27, &IP35] {
-        let d = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("second-{}", image.name));
+    let mut body: String = (0..writes).map(|n| format!("    core::ptr::write_volatile(0xffffffff80002040u64 as *mut u64, {n});\n")).collect();
+    if writes > 0 {
+        body += "    extern \"C\" {\n        fn untranslated();\n    }\n    untranslated();\n";
+    }
+    // one static of ours, so that there is a .bss
+    let body = match writes {
+        0 => body,
+        _ => format!("    static mut COUNT: u64 = 0;\n    core::ptr::write_volatile(core::ptr::addr_of_mut!(COUNT), a0);\n{body}"),
+    };
+    let second_leaf = SECOND_LEAF.replace("    core::ptr::read_volatile", &format!("{body}    core::ptr::read_volatile"));
+    {
+        let d = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("{name}-{}", image.name));
         let _ = fs::remove_dir_all(&d);
         fs::create_dir_all(d.join("units")).unwrap();
         let mut results = Vec::new();
         for (addr, text) in
-            [(START, ENTRY), (LOAD + 0x100, LEAF), (LOAD + 0x1800, HANDLER), (SECOND + 0x140, SECOND_ENTRY), (SECOND + 0x200, SECOND_LEAF)]
+            [(START, ENTRY), (LOAD + 0x100, LEAF), (LOAD + 0x1800, HANDLER), (SECOND + 0x140, SECOND_ENTRY), (SECOND + 0x200, &second_leaf)]
         {
             fs::write(d.join(format!("units/r_{addr:016x}.rs")), text).unwrap();
             results.push(format!(r#""{addr:#x}": {{"status": "pass"}}"#));
         }
         let results = format!("{{{}}}", results.join(","));
         let (units, krate, rt) = (d.join("units"), d.join("crate"), root.join("recomp/rt"));
-        recomp_crate::generate_for(image, &units, &results, &krate, &rt, None, None, &BTreeSet::new()).unwrap();
+        // a program that overflows needs an entry of ours to copy the rest up: a stand-in, listed by hand
+        let hand = (writes > 0).then(|| {
+            let hand = d.join("hand");
+            fs::create_dir_all(&hand).unwrap();
+            fs::write(hand.join("routines.tsv"), format!("{:#x}\tmonitor_entry\ttest\n", SECOND + 0x600)).unwrap();
+            fs::write(hand.join(format!("r_{:016x}.rs", SECOND + 0x600)), HANDLER.replace("handler", "monitor_entry")).unwrap();
+            hand
+        });
+        recomp_crate::generate_for(image, &units, &results, &krate, &rt, hand.as_deref(), None, &BTreeSet::new()).unwrap();
         facts(&d, image.segment);
         second_facts(&d, image.segment);
         let o = Command::new(env!("CARGO_BIN_EXE_recomp-link"))
@@ -345,12 +364,40 @@ fn a_cpu_proms_second_program_is_linked_and_compressed_into_it() {
         assert!(extract.status.success(), "{}\n{said}", String::from_utf8_lossy(&extract.stderr));
         let elf = fs::read(d.join("inflated")).unwrap();
         assert_eq!(elf, fs::read(d.join("out/second/monitor-with-traps.bin")).unwrap());
+        (d.join("out"), said)
+    }
+}
+
+#[test]
+fn a_cpu_proms_second_program_is_linked_and_compressed_into_it() {
+    for image in [&IP27, &IP35] {
+        let (out, said) = second("second", image, 0);
+        let elf = fs::read(out.join("second/monitor-with-traps.bin")).unwrap();
         assert_eq!(elf.len(), 0x1000);
         // the entry jumps to our routine
         let j = word(&elf, "mips64", 0x140);
         let at = (j as usize & 0x3ff_ffff) * 4 - (SECOND as usize & 0xfff_ffff);
         assert!(j >> 26 == 2 && (0x148..0x800).contains(&at), "{j:#x}\n{said}");
-        let prom = fs::read(d.join("out/prom-with-traps.bin")).unwrap();
+        let prom = fs::read(out.join("prom-with-traps.bin")).unwrap();
         assert_eq!((prom.len(), sum(&prom) as u8), (0x4000, 0x5a), "{said}");
     }
+}
+
+// it runs from RAM, so what SGI's code regions cannot hold is linked above .bss and carried after SGI's data
+#[test]
+fn a_program_bigger_than_sgis_code_goes_on_above_its_bss() {
+    // a routine nothing translated gets a trap, which is carried up with the rest
+    let (out, said) = second("overflow", &IP27, 200);
+    let elf = fs::read(out.join("second/monitor-with-traps.bin")).unwrap();
+    let field = |at: usize| u64::from_be_bytes(elf[at..at + 8].try_into().unwrap());
+    let (file, memory) = (field(0x60), field(0x68));
+    assert!(file == elf.len() as u64 && file > 0x1000 && file < 0x2000 + 0x1000 && memory >= 0x2000, "{file:#x} {memory:#x}\n{said}");
+    let linked = fs::read(out.join("second/firmware-with-traps.elf")).unwrap();
+    let linked = object::File::parse(&*linked).unwrap();
+    // our statics and the rest of our code are past SGI's zero-initialised data, which ends at 0x2000
+    let bss = linked.section_by_name(".bss").unwrap().address();
+    assert!(said.contains(&format!(".bss from {bss:#010x}")) && bss >= SECOND + 0x2000, "{bss:#x}\n{said}");
+    let spill = linked.section_by_name(".spill_text").unwrap();
+    let data = spill.data().unwrap();
+    assert!(spill.address() >= bss && !data.is_empty() && elf[0x1000..0x1000 + data.len()] == *data, "{said}");
 }

@@ -24,6 +24,9 @@ copied to; its own addresses are 0xc000000011c00000 up, which only its mapping a
 
 ## Where ours differs
 
+- Before step 1, what our code adds to the file after SGI's data is copied to where it is linked, above our `.bss`, and
+  written back from the data cache. The source is in the area step 7 clears, so a second entry finds zero there and
+  copies nothing.
 - Steps 1 to 4 run first, on the stack's node-memory alias (0xa800000001ca7470 plus the node), then the jump to the
   mapped addresses, then steps 5 to 8.
 - The zeroing runs through the mapping, not the cacheable physical alias, and reaches the end of our `.bss`, which the
