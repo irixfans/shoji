@@ -138,3 +138,31 @@ into RAM. Neither boot reaches the PROM menu, so IRIX was not tried.
 
 Little-endian, on the same iris with EEROM word 0 at 0xfbff, takes an address error at the first instructions
 (EPC 0xbfc00000) in both links. Not diagnosed.
+
+## 2026-12-27: the 11-word jump buffer and the address probe
+
+With every routine linked, the boot took a TLB miss in the routine at 0xbfc15c40: the runtime's `setjmp` wrote the O2's
+13 words into the Indy's 11-word buffer, over the saved `s0` beside it. That is fixed, and the address probe at
+0xbfc30fc0, whose translation dropped its load, is written by hand
+([spec](../research/specs/spec-fw-recomp-hand-ip24.md)).
+
+Same units and iris as above, big-endian only. The every-unit image overflows its last code region at the usual
+optimisation level, so all three images were linked with `recomp-link` changed to build for size (a local change, not
+committed). The console says:
+
+- every unit: `shoji: exception 0000001c bfc3deb0 bf46a07c`;
+- passing, with the unit at 0xbfc43484 (`differs`, on a random input only) taken as passing: the trap for 0xbfc4485c.
+
+Taking the unit behind each trap as passing in turn (diagnostic only; each of these is `differs`):
+
+| Trap | The check's complaint |
+|---|---|
+| 0xbfc4485c | return value |
+| 0xbfc311e0 | uncached reads |
+| 0xbfc04228 | memory writes |
+| 0xbfc3e230 | return value |
+| 0xbfc31490 | return value |
+
+After those, the passing image stops where the every-unit one does: a data bus error (cause 0x1c) on the load in the
+address probe, at 0xbf46a07c. SGI's handler returns from the armed buffer and the probe answers 1; our
+`recomp_exception` only reports and stops. That is the next thing to write. No boot reaches the PROM menu.
