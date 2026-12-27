@@ -48,7 +48,7 @@ class Park(unittest.TestCase):
 
 
 M64 = (1 << 64) - 1
-SPB, BLOCK0, BLOCK1 = 0xA000_1000, 0xA000_3000, 0xA000_3040
+SPB, BLOCK0, BLOCK1 = 0xA000_1000, 0xA000_2000, 0xA000_2040
 READY, START = 0x40, 0x100
 
 
@@ -83,6 +83,7 @@ class Parked:
             if ln:
                 self.code.append(ln)
         self.mem, self.pc, self.jumped = {}, 0, None
+        self.slice = position
         self.r = {f"${n}": 0 for n in range(32)} | {"$zero": 0}
         self.r["$2"], self.r["$8"] = position, 0x2000_0000
         # the memory configuration answers, and processors 0 and 1 are fitted
@@ -94,8 +95,13 @@ class Parked:
             return max(i for i in hits if i <= here) if name[-1] == "b" else min(i for i in hits if i > here)
         return dict(self.labels)[name]
 
+    def physical(self, a):
+        """A KSEG1 reference below 128 KiB has bits 16:15 exclusive-ORed with the processor's slice."""
+        flip = self.slice << 15 if 0xFFFF_FFFF_A000_0000 <= a < 0xFFFF_FFFF_A002_0000 else 0
+        return (a & 0x1FFF_FFFF) ^ flip
+
     def word(self, a):
-        return self.mem.get(a & 0x1FFF_FFFF, 0)
+        return self.mem.get(self.physical(a), 0)
 
     def step(self):
         ln = self.code[self.pc]
@@ -149,7 +155,7 @@ class Parked:
         elif op == "lw":
             r[a[0]] = sx32(self.word(ea))
         elif op == "sw":
-            self.mem[ea & 0x1FFF_FFFF] = r[a[0]] & 0xFFFF_FFFF
+            self.mem[self.physical(ea)] = r[a[0]] & 0xFFFF_FFFF
         elif op not in ("nop", "mtc0"):
             raise AssertionError(f"the interpreter has no {ln!r}")
         r["$0"] = 0
@@ -170,7 +176,7 @@ class Parked:
         self.mem[(addr + 28) & 0x1FFF_FFFF] = status
 
     def status(self, addr):
-        return self.word(addr + 28)
+        return self.mem.get((addr + 28) & 0x1FFF_FFFF, 0)
 
 
 class ParkOnStaleBlocks(unittest.TestCase):
@@ -205,6 +211,18 @@ class ParkOnStaleBlocks(unittest.TestCase):
         self.p.mem[(BLOCK1 + 28) & 0x1FFF_FFFF] |= START
         self.p.run()
         self.assertEqual((self.p.jumped, self.p.r["$4"]), (0x8010_0000, 0xDEAD))
+
+
+class ParkOnSecondInterface(unittest.TestCase):
+    def test_the_origin_300s_second_processor_finds_the_boot_processors_blocks(self):
+        p = Parked(SRC.read_text(), position=2)
+        p.io |= {0x0180_0048: 0, 0x01A0_0040: 1 << 56}
+        p.mem[SPB & 0x1FFF_FFFF] = 0x5343_5241
+        p.mem[(SPB + 12) & 0x1FFF_FFFF] = BLOCK0
+        p.block(BLOCK0, 3, BLOCK1)
+        p.block(BLOCK1, 0)
+        p.run()
+        self.assertTrue(p.status(BLOCK1) & READY)
 
 
 def xk_probe_asm(text):
