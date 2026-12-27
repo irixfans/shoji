@@ -10,6 +10,11 @@ pub const START: u32 = 0x100;
 /// processor needs a few instructions once the stage's blocks exist; this is for a loaded host.
 pub const POLLS: u32 = 10_000;
 
+/// The KSEG0 form of a KSEG1 address, for memory more than one processor reaches: below 128 KiB KSEG1 is slice-flipped.
+pub fn cached(block: u32) -> u32 {
+    block & !(1 << 29)
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub enum Next {
     Start(usize),
@@ -49,6 +54,21 @@ mod tests {
     use super::*;
 
     const BOOT: u32 = 0x3;
+
+    /// Where a processor in `slice` lands: its KSEG1 has bits 16:15 flipped below 128 KiB, KSEG0 does not.
+    fn physical(va: u32, slice: u32) -> u32 {
+        let flip = if (0xa000_0000..0xa002_0000).contains(&va) { slice << 15 } else { 0 };
+        (va & 0x1fff_ffff) ^ flip
+    }
+
+    #[test]
+    fn slice_b_reaches_the_restart_block_and_environment_page_slice_a_wrote() {
+        for kseg1 in [0xa000_2040, 0xa000_3000] {
+            assert_ne!(physical(kseg1, 1), physical(kseg1, 0));
+            assert_eq!(physical(cached(kseg1), 1), physical(kseg1, 0));
+        }
+        assert_eq!(cached(0x8008_2040), 0x8008_2040);
+    }
 
     #[test]
     fn the_first_parked_unstarted_block_is_taken() {

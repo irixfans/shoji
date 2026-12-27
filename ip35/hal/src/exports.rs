@@ -1049,7 +1049,7 @@ pub unsafe extern "C" fn HalStartNextProcessor(loader_block: *mut c_void, state:
         set_word(rb, 11, *(ctx.add(CONTEXT_FIR) as *const u32));
         let prcb = *((loader_block as usize + LOADER_PRCB) as *const *mut u8);
         *prcb.add(16) = number as u8;
-        *(prcb.add(24) as *mut u32) = rb as u32;
+        *(prcb.add(24) as *mut u32) = smp::cached(rb as u32);
     };
     // A processor the stage did not park waits in the PROM's loop, on the little-endian PROM route, and is launched there.
     let (status, n) = block_status();
@@ -1061,7 +1061,7 @@ pub unsafe extern "C" fn HalStartNextProcessor(loader_block: *mut c_void, state:
             hand(rb, number);
             set_word(rb, BOOT_STATUS, smp::START);
             let pause = |b: &mut Mmio| clock::stall(b, pcr().StallScaleFactor, 1000);
-            let launched = launch::launch(&mut Mmio, u64::from(nasid) << 33, nasid, pos.0, launch::started(false), rb as u32, pause);
+            let launched = launch::launch(&mut Mmio, u64::from(nasid) << 33, nasid, pos.0, launch::started(false), smp::cached(rb as u32), pause);
             trace!("HAL: processor {} at {:#x} launched through the PROM: {:?}\n", number, pos.0, launched);
             return if launched == launch::Launched::Taken { TRUE } else { FALSE };
         }
@@ -1179,10 +1179,10 @@ pub unsafe extern "C" fn HalSetRealTimeClock(tf: *mut _TIME_FIELDS) -> u8 {
 
 static mut BOOT_ENV: Env = Env::new();
 
-/// The stage's environment page, through KSEG1 as the stage uses it.
+/// The stage's environment page, through KSEG0: any processor calls this, and KSEG1 is slice-flipped this low.
 unsafe fn boot_vars() -> Option<&'static mut [u8]> {
     let (phys, size) = (*(&raw mut STATE)).as_ref()?.stage_words?.page;
-    Some(core::slice::from_raw_parts_mut((bootvars::KSEG1 | phys) as *mut u8, size as usize))
+    Some(core::slice::from_raw_parts_mut(smp::cached(bootvars::KSEG1 | phys) as *mut u8, size as usize))
 }
 
 #[no_mangle]
