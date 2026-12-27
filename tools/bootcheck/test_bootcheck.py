@@ -2223,7 +2223,7 @@ class FuelVproSceneChecksTest(unittest.TestCase):
 
     def test_boot_runs_both_on_the_v12_fuel_with_the_bench_display_pair_and_ends_on_the_programs_last_line(self):
         names = "fuel-vpro-desktop|fuel-vpro-gdi-scene|fuel-vpro-gl-scene|fuel-vpro-stop|fuel-vpro-stop-cut"
-        for case in (") port=ip35 machine=fuel,topology=fuel,nodes=1", ") nfeatures=\",fuel,vpro\"", ") nt_disk=", ") want=fuel-vpro-setup"):
+        for case in (") port=ip35 machine=fuel,nodes=1", ") nfeatures=\",fuel,vpro\"", ") nt_disk=", ") want=fuel-vpro-setup"):
             self.assertRegex(self.BOOT, re.escape(names) + re.escape(case), case)
         self.assertIn("octane2-vpro-gdi-scene|fuel-vpro-gdi-scene) bench=gdiscene.exe; bench_display=odsy ;;", self.BOOT)
         self.assertIn('fuel-vpro-gl-scene) bench=glscene.exe; bench_display=odsy; cp "$BUILD/drivers/odsygl-bench.dll" "$out/odsygl.dll"; files=/o/odsygl.dll ;;', self.BOOT)
@@ -3092,7 +3092,7 @@ class TezroTwoPicTest(unittest.TestCase):
 
     def test_the_boot_script_starts_the_two_pic_topology_with_the_vga_on_widget_15_head_1(self):
         boot = (HERE / "boot").read_text()
-        self.assertIn("tezro-two-pic-desktop|tezro-mp-prom-desktop|tezro-usb|tezro-audio) machine=tezro,topology=tezro-ip53,nodes=1 smp=4 mem=4G vgabus=pic-pic-xio-f-head-1.0", boot)
+        self.assertIn("tezro-two-pic-desktop|tezro-mp-prom-desktop|tezro-usb|tezro-audio) machine=tezro,nodes=1 smp=4 mem=4G vgabus=pic-pic-xio-f-head-1.0", boot)
         self.assertIn("#          tezro-two-pic-desktop (", boot)
 
     def test_each_marker_is_the_one_processor_tezros_or_a_string_the_source_prints(self):
@@ -3173,7 +3173,7 @@ class TezroMpTest(unittest.TestCase):
 
     def test_boot_starts_the_four_cpu_two_pic_topology_on_the_server_disk(self):
         boot = (HERE / "boot").read_text()
-        self.assertIn("tezro-two-pic-desktop|tezro-mp-prom-desktop|tezro-usb|tezro-audio) machine=tezro,topology=tezro-ip53,nodes=1 smp=4 mem=4G vgabus=pic-pic-xio-f-head-1.0", boot)
+        self.assertIn("tezro-two-pic-desktop|tezro-mp-prom-desktop|tezro-usb|tezro-audio) machine=tezro,nodes=1 smp=4 mem=4G vgabus=pic-pic-xio-f-head-1.0", boot)
         self.assertIn("  tezro-mp-prom-desktop) want=tezro-server-setup ;;", boot)
         self.assertIn("#          tezro-mp-prom-desktop (", boot)
 
@@ -3342,7 +3342,7 @@ class Ip35Ps2ClickTest(unittest.TestCase):
 class Onyx350VgaTest(unittest.TestCase):
     def test_the_vga_is_in_head_1_since_qemus_usb_card_has_head_0s_device_2(self):
         boot = (HERE / "boot").read_text()
-        self.assertIn("onyx350-prom-desktop|onyx350-usb|onyx350-net|onyx350-serial|onyx350-audio) machine=onyx350,topology=onyx350-ip53,nodes=1 smp=4 mem=8G vgabus=pic-pic-head-1.0", boot)
+        self.assertIn("onyx350-prom-desktop|onyx350-usb|onyx350-net|onyx350-serial|onyx350-audio) machine=onyx350,nodes=1 smp=4 mem=8G vgabus=pic-pic-head-1.0", boot)
         res = [m["re"] for m in bc.tomllib.loads((HERE / "checks" / "onyx350-prom-desktop.toml").read_text())["marker"]]
         self.assertIn("PIC head 1 device 2: 1013:00b8 class 030000", res)
 
@@ -3650,7 +3650,7 @@ class Origin350MpTest(unittest.TestCase):
 
     def test_the_three_and_four_node_profiles_fit_one_processor_to_each_node(self):
         for nodes, mem in ((3, "384M"), (4, "512M")):
-            m = re.search(rf"(?m)^origin2000-{nodes}node-server-desktop\) .*\n  machine=origin2000,topology=origin2000-deskside,nodes={nodes},[^\n]* mp=1 smp={nodes} mem={mem} ;;", self.BOOT)
+            m = re.search(rf"(?m)^origin2000-{nodes}node-server-desktop\) .*\n  machine=origin2000-deskside,nodes={nodes},[^\n]* mp=1 smp={nodes} mem={mem} ;;", self.BOOT)
             self.assertIsNotNone(m, nodes)
 
 
@@ -3815,7 +3815,7 @@ class Origin2000SerialTest(unittest.TestCase):
 
     def test_the_machine_is_the_one_node_origin_2000_with_the_peer_on_port_b(self):
         machine, extra, serial, secs = self.fixture("origin2000-serial")
-        self.assertIn("origin2000,", machine)
+        self.assertIn("origin2000-deskside,nodes=1,", machine)
         self.assertIn("baseio-preset=io6g", machine)
         self.assertEqual(serial, "peer")
         self.assertEqual(self.fixture("origin200-serial")[2], "1")
@@ -4361,6 +4361,13 @@ class SetupInputsOnTheRepoTest(unittest.TestCase):
         self.assertIn("build:newport.dll", r.stderr)
 
 
+class MachineNameTest(unittest.TestCase):
+    def test_nothing_passes_qemus_removed_topology_option(self):
+        repo = HERE.parent.parent
+        for p in [HERE / "boot", HERE / "ostype-prom", *CHECKS.glob("*.toml"), repo / "tools/release/release.toml", repo / "devarc/run-qemu.py"]:
+            self.assertNotIn("topology=", p.read_text(), p)
+
+
 class SetupProfileTest(unittest.TestCase):
     """setup_profile is what the Origin Setup branch and the key both read; its values are the ones the branch had before it moved there."""
     BOOT = (HERE / "boot").read_text()
@@ -4374,7 +4381,7 @@ class SetupProfileTest(unittest.TestCase):
 
     def test_the_origin_200_and_2000_checks(self):
         vga = "-device VGA,romfile=,addr=5"
-        o2k = "origin2000,topology=origin2000-deskside,nodes=%d,baseio-preset=io6g"
+        o2k = "origin2000-deskside,nodes=%d,baseio-preset=io6g"
         km = "-device sgi-pci-carrier,slot=io2,id=io2 -device psitech-rad4,bus=io2.0,addr=0,product=rad4-km"
         want = {
             "origin200-setup": ("origin200", "", 1, "128M", vga, "ip27"),
@@ -5662,7 +5669,7 @@ class Onyx2SetupWiringTest(unittest.TestCase):
         out = subprocess.run(["bash", "-c", self.fn("setup_profile") + 'eval "$(setup_profile onyx2-setup)"\nfor v in port machine nfeatures ssmp card stage; do echo "$v=${!v}"; done'],
                              capture_output=True, text=True, check=True).stdout
         p = dict(l.split("=", 1) for l in out.splitlines())
-        self.assertEqual(p, {"port": "ip27", "machine": "onyx2,topology=onyx2-rack,nodes=1", "nfeatures": ",origin2000,kona-display", "ssmp": "1",
+        self.assertEqual(p, {"port": "ip27", "machine": "onyx2-rack,nodes=1", "nfeatures": ",origin2000,kona-display", "ssmp": "1",
                              "card": "-device sgi-kona,slot=io3,product=ir3", "stage": "ip27,origin2000,kona-display"})
 
     def test_the_display_it_hashes_into_the_key_is_kona_sys_and_the_branch_checks_the_installed_display(self):
@@ -6029,7 +6036,7 @@ class NetworkChecksTest(unittest.TestCase):
 
     def test_origin2000_net_is_the_one_node_origin_2000_with_the_origin_200_nets_wiring(self):
         a, b = self.case("origin200-net"), self.case("origin2000-net")
-        self.assertIn("machine=origin2000,topology=origin2000-deskside,nodes=1,baseio-preset=io6g", b)
+        self.assertIn("machine=origin2000-deskside,nodes=1,baseio-preset=io6g", b)
         self.assertNotIn("machine=", a)
         for want in ("serial=net", "-nic tap,id=n0,ifname=tap0", "filter-dump", "display5,origin2000"):
             self.assertIn(want, b)
@@ -6258,16 +6265,16 @@ class Ip35Ip30SetupWiringTest(unittest.TestCase):
     """The Setup checks of the PIC boards, the Fuel, the Octane and the Octane2: answer set, CD, HAL, machine and the branch that runs them."""
     BOOT = (HERE / "boot").read_text()
     PIC = {  # check -> (answer set, machine, VGA bus, server)
-        "origin350-setup": ("ip35/setup-origin350", "origin350,topology=origin350-ip53,nodes=1", "pic-pic-head-0.0", False),
-        "origin350-up-setup": ("ip35/setup-origin350-up", "origin350,topology=origin350-ip53,nodes=1", "pic-pic-head-0.0", False),
-        "origin350-server-setup": ("ip35/setup-origin350-server", "origin350,topology=origin350-ip53,nodes=1", "pic-pic-head-0.0", True),
-        "tezro-setup": ("ip35/setup-tezro", "tezro,topology=tezro-ip53,nodes=1", "pic-pic-xio-f-head-1.0", False),
-        "tezro-up-setup": ("ip35/setup-tezro-up", "tezro,topology=tezro-ip53,nodes=1", "pic-pic-xio-f-head-1.0", False),
-        "tezro-audio-up-setup": ("ip35/setup-tezro-audio-up", "tezro,topology=tezro-ip53,nodes=1", "pic-pic-xio-f-head-1.0", False),
-        "tezro-server-setup": ("ip35/setup-tezro-server", "tezro,topology=tezro-ip53,nodes=1", "pic-pic-xio-f-head-1.0", True),
-        "onyx350-setup": ("ip35/setup-onyx350", "onyx350,topology=onyx350-ip53,nodes=1", "pic-pic-head-1.0", False),
-        "onyx350-up-setup": ("ip35/setup-onyx350-up", "onyx350,topology=onyx350-ip53,nodes=1", "pic-pic-head-1.0", False),
-        "onyx350-server-setup": ("ip35/setup-onyx350-server", "onyx350,topology=onyx350-ip53,nodes=1", "pic-pic-head-1.0", True),
+        "origin350-setup": ("ip35/setup-origin350", "origin350,nodes=1", "pic-pic-head-0.0", False),
+        "origin350-up-setup": ("ip35/setup-origin350-up", "origin350,nodes=1", "pic-pic-head-0.0", False),
+        "origin350-server-setup": ("ip35/setup-origin350-server", "origin350,nodes=1", "pic-pic-head-0.0", True),
+        "tezro-setup": ("ip35/setup-tezro", "tezro,nodes=1", "pic-pic-xio-f-head-1.0", False),
+        "tezro-up-setup": ("ip35/setup-tezro-up", "tezro,nodes=1", "pic-pic-xio-f-head-1.0", False),
+        "tezro-audio-up-setup": ("ip35/setup-tezro-audio-up", "tezro,nodes=1", "pic-pic-xio-f-head-1.0", False),
+        "tezro-server-setup": ("ip35/setup-tezro-server", "tezro,nodes=1", "pic-pic-xio-f-head-1.0", True),
+        "onyx350-setup": ("ip35/setup-onyx350", "onyx350,nodes=1", "pic-pic-head-1.0", False),
+        "onyx350-up-setup": ("ip35/setup-onyx350-up", "onyx350,nodes=1", "pic-pic-head-1.0", False),
+        "onyx350-server-setup": ("ip35/setup-onyx350-server", "onyx350,nodes=1", "pic-pic-head-1.0", True),
     }
 
     def shell(self, names, script, **env):
@@ -6295,7 +6302,7 @@ class Ip35Ip30SetupWiringTest(unittest.TestCase):
 
     def test_the_usb_setup_builds_the_stage_that_describes_the_usb_card_and_the_others_do_not(self):
         p = self.profile("onyx350-usb-setup")
-        self.assertEqual((p["machine"], p["nfeatures"], p["ssmp"], p["stage"]), ("onyx350,topology=onyx350-ip53,nodes=1", ",pic,usb-input", "4", "ip35,pic,usb-input"))
+        self.assertEqual((p["machine"], p["nfeatures"], p["ssmp"], p["stage"]), ("onyx350,nodes=1", ",pic,usb-input", "4", "ip35,pic,usb-input"))
         self.assertEqual(self.shell(("setup_src",), "setup_src onyx350-usb-setup"), "ip35/setup-onyx350-usb")
         self.assertIn("-device usb-kbd -device usb-mouse", p["card"], "the stage describes the card, and nothing is plugged into it unless the machine is given a keyboard and a mouse")
         self.assertNotIn("usb-input", self.profile("onyx350-up-setup")["nfeatures"])
@@ -6306,7 +6313,7 @@ class Ip35Ip30SetupWiringTest(unittest.TestCase):
                 "-device nec-ohci,bus=pic-pic-head-0.0,addr=2.0,multifunction=on,masterbus=ehci.0,firstport=0 "
                 "-device nec-ohci,bus=pic-pic-head-0.0,addr=2.1,multifunction=on,masterbus=ehci.0,firstport=2")
         p = self.profile("origin350-usb-setup")
-        self.assertEqual((p["machine"], p["nfeatures"], p["ssmp"], p["smem"], p["stage"]), ("origin350,topology=origin350-ip53,nodes=1", ",pic,usb-input", "4", "2G", "ip35,pic,usb-input"))
+        self.assertEqual((p["machine"], p["nfeatures"], p["ssmp"], p["smem"], p["stage"]), ("origin350,nodes=1", ",pic,usb-input", "4", "2G", "ip35,pic,usb-input"))
         self.assertEqual(p["card"], f"{card} -device usb-kbd -device usb-mouse -device cirrus-vga,bus=pic-pic-head-1.0,addr=2,romfile=")
         self.assertEqual(self.shell(("setup_src",), "setup_src origin350-usb-setup"), "ip35/setup-origin350-usb")
         # the run check fits the same card and the same keyboard, beside the VGA card in head 1
@@ -6316,7 +6323,7 @@ class Ip35Ip30SetupWiringTest(unittest.TestCase):
 
     def test_the_tezro_usb_setup_fits_the_necs_three_functions_in_head_1_device_3_and_the_prom_check_fits_the_same_card(self):
         p = self.profile("tezro-usb-setup")
-        self.assertEqual((p["machine"], p["nfeatures"], p["ssmp"], p["smem"], p["stage"]), ("tezro,topology=tezro-ip53,nodes=1", ",pic,usb-input", "4", "4G", "ip35,pic,usb-input"))
+        self.assertEqual((p["machine"], p["nfeatures"], p["ssmp"], p["smem"], p["stage"]), ("tezro,nodes=1", ",pic,usb-input", "4", "4G", "ip35,pic,usb-input"))
         self.assertEqual(self.shell(("setup_src",), "setup_src tezro-usb-setup"), "ip35/setup-tezro-usb")
         card = p["card"]
         # the bench display keeps device 2, the card takes device 3 of the same head, the EHCI first so the OpenHCI functions can name its bus
@@ -6328,7 +6335,7 @@ class Ip35Ip30SetupWiringTest(unittest.TestCase):
         # the PROM check boots that disk with the same card, and the Tezro's other checks stay on the PS/2 stage
         self.assertIn("tezro-usb) want=tezro-usb-setup", self.BOOT)
         self.assertIn("case $check in tezro-usb) usb_card=$(tezro_usb_card) ;; esac", self.BOOT)
-        self.assertIn("tezro-two-pic-desktop|tezro-mp-prom-desktop|tezro-usb|tezro-audio) machine=tezro,topology=tezro-ip53", self.BOOT)
+        self.assertIn("tezro-two-pic-desktop|tezro-mp-prom-desktop|tezro-usb|tezro-audio) machine=tezro", self.BOOT)
         self.assertNotIn("usb-input", self.profile("tezro-up-setup")["nfeatures"])
         self.assertNotIn("nec-", self.profile("tezro-up-setup")["card"])
 
@@ -6377,7 +6384,7 @@ class Ip35Ip30SetupWiringTest(unittest.TestCase):
 
     def test_the_audio_check_records_a_wav_audiodev_with_the_wav_and_audiotool_on_d(self):
         chain = self.BOOT.split("tezro-prom-desktop|tezro-two-pic-desktop|tezro-mp-prom-desktop|tezro-audio|tezro-net")[1].split("\nesac\n")[0]
-        for text in ("tezro-two-pic-desktop|tezro-mp-prom-desktop|tezro-usb|tezro-audio) machine=tezro,topology=tezro-ip53", "bench_put /o/tone.wav /o/audiotool.exe", "-audiodev wav,id=snd0,path=$out/audio.wav,out.frequency=48000,out.channels=2",
+        for text in ("tezro-two-pic-desktop|tezro-mp-prom-desktop|tezro-usb|tezro-audio) machine=tezro", "bench_put /o/tone.wav /o/audiotool.exe", "-audiodev wav,id=snd0,path=$out/audio.wav,out.frequency=48000,out.channels=2",
                      "tezro-audio.script", "export DEVARC_QUIT=1"):
             self.assertIn(text, chain)
         self.assertIn("tezro-audio", self.BOOT.split("ip35_ip30_setup_for() {")[1].split("\n}\n")[0])
@@ -6395,13 +6402,13 @@ class Ip35Ip30SetupWiringTest(unittest.TestCase):
         for text in ("[ $check = onyx350-audio ]", "bench_put /o/tone.wav /o/audiotool.exe", "tezro-audio.script", "export DEVARC_QUIT=1"):
             self.assertIn(text, chain)
         # the check boots the Onyx 350's board and bench VGA card, as onyx350-prom-desktop does
-        for text in ("|onyx350-serial|onyx350-audio|tezro-prom-desktop", "onyx350-serial|onyx350-audio) machine=onyx350,topology=onyx350-ip53,nodes=1 smp=4 mem=8G vgabus=pic-pic-head-1.0"):
+        for text in ("|onyx350-serial|onyx350-audio|tezro-prom-desktop", "onyx350-serial|onyx350-audio) machine=onyx350,nodes=1 smp=4 mem=8G vgabus=pic-pic-head-1.0"):
             self.assertIn(text, self.BOOT)
         self.assertIn("onyx350-audio) want=onyx350-audio-up-setup", self.BOOT.split("ip35_ip30_setup_for() {")[1].split("\n}\n")[0])
 
     def test_the_fuel_has_one_processor_and_a_vga_card_with_no_other_display(self):
         p = self.profile("fuel-setup")
-        self.assertEqual((p["machine"], p["nfeatures"], p["ssmp"], p["smem"], p["scsi"], p["stage"]), ("fuel,topology=fuel,nodes=1", ",fuel", "1", "512M", "bus=scsi.0", "ip35,fuel"))
+        self.assertEqual((p["machine"], p["nfeatures"], p["ssmp"], p["smem"], p["scsi"], p["stage"]), ("fuel,nodes=1", ",fuel", "1", "512M", "bus=scsi.0", "ip35,fuel"))
         self.assertEqual(p["card"], "-vga none -device VGA,bus=head-e.0,addr=2,romfile=,vgamem_mb=1")
         self.assertIn("-vga none -device VGA,bus=head-e.0,addr=2,romfile=,vgamem_mb=1", self.BOOT.split("fuel-prom-desktop) port=ip35")[1])
 
@@ -6494,12 +6501,12 @@ class Ip35Ip30SetupWiringTest(unittest.TestCase):
 
     def test_the_fuels_vpro_setup_has_the_v12_where_the_vpro_desktop_checks_put_it_and_no_vga(self):
         p = self.profile("fuel-vpro-setup")
-        self.assertEqual((p["machine"], p["nfeatures"], p["ssmp"], p["stage"]), ("fuel,topology=fuel,nodes=1", ",fuel,vpro", "1", "ip35,fuel,vpro"))
+        self.assertEqual((p["machine"], p["nfeatures"], p["ssmp"], p["stage"]), ("fuel,nodes=1", ",fuel,vpro", "1", "ip35,fuel,vpro"))
         self.assertEqual(p["card"], "-device sgi-odyssey,slot=widget-13,product=v12")
         self.assertIn('qemu_extra="-device sgi-odyssey,slot=widget-13,product=v12"', self.BOOT)
 
     def test_the_pic_boards_vpro_setups_have_the_v12_at_widget_12_and_no_cirrus_card(self):
-        for check, machine in (("tezro-vpro-up-setup", "tezro,topology=tezro-ip53,nodes=1"), ("onyx350-vpro-up-setup", "onyx350,topology=onyx350-ip53,nodes=1")):
+        for check, machine in (("tezro-vpro-up-setup", "tezro,nodes=1"), ("onyx350-vpro-up-setup", "onyx350,nodes=1")):
             with self.subTest(check):
                 p = self.profile(check)
                 self.assertEqual((p["machine"], p["nfeatures"], p["ssmp"], p["stage"]), (machine, ",pic,vpro", "4", "ip35,pic,vpro"))
@@ -6508,7 +6515,7 @@ class Ip35Ip30SetupWiringTest(unittest.TestCase):
 
     def test_the_onyx_350_pipe_setup_has_the_pipe_at_widget_10_and_no_cirrus_card(self):
         p = self.profile("onyx350-kona-up-setup")
-        self.assertEqual((p["machine"], p["nfeatures"], p["ssmp"], p["stage"]), ("onyx350,topology=onyx350-ip53,nodes=1", ",pic,kona-display", "4", "ip35,pic,kona-display"))
+        self.assertEqual((p["machine"], p["nfeatures"], p["ssmp"], p["stage"]), ("onyx350,nodes=1", ",pic,kona-display", "4", "ip35,pic,kona-display"))
         self.assertEqual(p["card"], "-device sgi-kona,slot=widget-10,product=ir4")
 
     def test_the_onyx_350_pipe_desktop_takes_the_stage_route_since_the_stock_prom_is_silent_with_a_pipe(self):
@@ -7710,7 +7717,7 @@ class OnyxChecksTest(unittest.TestCase):
         boot = (HERE / "boot").read_text()
         line = re.search(r"(?m)^onyx2-prom-desktop\|onyx2-le-prom-desktop\) .*\n.*$", boot).group(0)
         self.assertIn("io-prom=$IO6_PROM", line)
-        self.assertIn("machine=onyx2,topology=onyx2-rack,nodes=1", line)
+        self.assertIn("machine=onyx2-rack,nodes=1", line)
         self.assertIn("-device sgi-kona,slot=io3,product=ir3", line)
         self.assertIn("-device VGA,romfile=,addr=5", line)
         # every list that names the chain loader's checks names it, and the stage is built with the Origin 2000's feature
@@ -7738,7 +7745,7 @@ class OnyxChecksTest(unittest.TestCase):
         boot = (HERE / "boot").read_text()
         line = re.search(r"(?m)^onyx2-mp-desktop\) .*\n.*$", boot).group(0)
         self.assertIn("-device VGA,romfile=,addr=5", line)
-        self.assertIn("machine=onyx2,topology=onyx2-rack,nodes=1", line)
+        self.assertIn("machine=onyx2-rack,nodes=1", line)
         self.assertIn("smp=2", line)
         self.assertRegex(boot, r"origin2000\*\|onyx2-desktop\|onyx2-mp-desktop\|[^)]*\) nfeatures=")
 
@@ -7761,7 +7768,7 @@ class OnyxIoc3ChecksTest(unittest.TestCase):
         for name in self.NAMES:
             with self.subTest(name):
                 machine, extra, *_ = self.fixture(name)
-                self.assertEqual(machine, "onyx2,topology=onyx2-rack,nodes=1")
+                self.assertEqual(machine, "onyx2-rack,nodes=1")
                 self.assertIn("-device VGA,romfile=,addr=5", extra)
                 self.assertIn("-device sgi-kona,slot=io3,product=ir3", extra)
 

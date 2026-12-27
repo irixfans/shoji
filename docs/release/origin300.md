@@ -29,7 +29,7 @@ Download [ip35prom-6.210.img](https://origami-dist.irix.fans/prom/ip35prom-6.210
 it once, naming your machine as QEMU lists it (`--machine help`):
 
 ```
-qemu-sgi-machine-init --machine origin300,topology=origin300,nodes=1 --boot-prom ip35prom-6.210.img state
+qemu-sgi-machine-init --machine origin300,nodes=1 --boot-prom ip35prom-6.210.img state
 ```
 
 (Until QEMU can start this PROM with `-bios`.)

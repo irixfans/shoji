@@ -26,7 +26,7 @@ ip35prom is the Origin 300 the same way: FLASH.BIN is the 16 MiB boot flash `too
 bound as the node's writable pflash (programs persist across the guest's resets, in a snapshot overlay), and the first serial line, the
 L1's, carries the PROM's menu. The IOC3's port A, the second line, is where the little-endian stage talks; both go to SERIAL.LOG.
 With DEVARC_STAGE_INPUT=1 that second line is a socket too, so a prelude step `stage:TEXT` types TEXT and Enter to the stage.
-DEVARC_MACHINE names another IP35 machine (`fuel,topology=fuel,nodes=1`); DEVARC_NVRAM=DIR adds the nvram0 and nvram0-clock stores
+DEVARC_MACHINE names another IP35 machine (`fuel,nodes=1`); DEVARC_NVRAM=DIR adds the nvram0 and nvram0-clock stores
 that `qemu-sgi-machine-init` made in DIR, which the IO9 machines need, and the flash is then bound as a block node; with DEVARC_NVRAM_KEEP=1 the run's copies go back to DIR when QEMU has stopped.
 
 On the o2 board, DEVARC_O2_BYTE_ORDER=big starts the CPU big-endian instead (the module's mode PROM would; see o2_byte_order), and

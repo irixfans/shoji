@@ -70,7 +70,7 @@ devarc feature `display5` provides the card; the logon screen appears after abou
 clock interrupt and, with the display drivers removed (`novideo`), STOP `c0000143` for the missing
 display driver after the kernel has booted from the SCSI disk.
 
-On QEMU's one-node Origin 2000 (`DEVARC_MACHINE=origin2000,topology=origin2000-deskside,nodes=1`,
+On QEMU's one-node Origin 2000 (`DEVARC_MACHINE=origin2000-deskside,nodes=1`,
 devarc feature `origin2000`) the same boot runs unchanged except for one platform word: the
 BaseIO Bridge sits behind a Crossbow, and its DMA and interrupts must name the Hub's Crossbow
 widget (9 here). devarc leaves the platform block's `hub_widget` at `0xff` and the HAL finds the

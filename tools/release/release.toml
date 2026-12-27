@@ -3,7 +3,7 @@
 # directory build-firmware fills; `to` is the path in the archive.
 
 # the QEMU sgi-origami release the guides name
-qemu = "11.1.90-19"
+qemu = "11.1.90-21"
 
 # the size of an IP35 machine's settings store
 nvram0-bytes = 32768
@@ -203,7 +203,7 @@ id = "origin2000"
 family = "ip27"
 title = "Origin 2000"
 command = '''
-qemu-system-mips64 -M origin2000,topology=origin2000-deskside,nodes=1,baseio-preset=io6g -m 128M -smp 1 -bios firmware/devarc/flash-origin2000.bin -S \
+qemu-system-mips64 -M origin2000-deskside,nodes=1,baseio-preset=io6g -m 128M -smp 1 -bios firmware/devarc/flash-origin2000.bin -S \
   -drive if=none,id=d0,file={chd},format=chd -device scsi-hd,bus=scsi.0,scsi-id=1,drive=d0 \
   -device VGA,romfile=,addr=5 -monitor stdio'''
 monitor = ["qom-set /machine x-cpu-byte-order little", "cont"]
@@ -224,7 +224,7 @@ id = "fuel"
 family = "ip35"
 title = "Fuel"
 command = '''
-qemu-system-mips64 -M fuel,topology=fuel,nodes=1 -cpu R14000 -m 512M -smp 1 -bios firmware/devarc/flash-fuel.bin -S \
+qemu-system-mips64 -M fuel,nodes=1 -cpu R14000 -m 512M -smp 1 -bios firmware/devarc/flash-fuel.bin -S \
   -drive if=none,id=d0,file={chd},format=chd -device scsi-hd,bus=scsi.0,scsi-id=1,drive=d0 \
   -vga none -device VGA,bus=head-e.0,addr=2,romfile=,vgamem_mb=1 -monitor stdio'''
 monitor = ["qom-set /machine x-cpu-byte-order little", "cont"]
@@ -234,7 +234,7 @@ id = "origin350"
 family = "ip35"
 title = "Origin 350"
 command = '''
-qemu-system-mips64 -M origin350,topology=origin350-ip53,nodes=1,nvram0=n,nvram0-clock=c -cpu R16000 -m 2G -smp 4 -bios firmware/devarc/flash-origin350-tezro-onyx350.bin -S \
+qemu-system-mips64 -M origin350,nodes=1,nvram0=n,nvram0-clock=c -cpu R16000 -m 2G -smp 4 -bios firmware/devarc/flash-origin350-tezro-onyx350.bin -S \
   -drive if=none,id=d0,file={chd},format=chd -device scsi-hd,bus=scsi.0,scsi-id=1,drive=d0 \
   -device cirrus-vga,bus=pic-pic-head-0.0,addr=2,romfile= -monitor stdio \
   -blockdev driver=file,filename=firmware/devarc/nvram0.raw,node-name=n -blockdev driver=file,filename=firmware/devarc/nvram0-clock.raw,node-name=c'''
@@ -245,7 +245,7 @@ id = "tezro"
 family = "ip35"
 title = "Tezro"
 command = '''
-qemu-system-mips64 -M tezro,topology=tezro-ip53,nodes=1,nvram0=n,nvram0-clock=c -cpu R16000 -m 4G -smp 4 -bios firmware/devarc/flash-origin350-tezro-onyx350.bin -S \
+qemu-system-mips64 -M tezro,nodes=1,nvram0=n,nvram0-clock=c -cpu R16000 -m 4G -smp 4 -bios firmware/devarc/flash-origin350-tezro-onyx350.bin -S \
   -drive if=none,id=d0,file={chd},format=chd -device scsi-hd,bus=scsi.0,scsi-id=1,drive=d0 \
   -device cirrus-vga,bus=pic-pic-xio-f-head-1.0,addr=2,romfile= -monitor stdio \
   -blockdev driver=file,filename=firmware/devarc/nvram0.raw,node-name=n -blockdev driver=file,filename=firmware/devarc/nvram0-clock.raw,node-name=c'''
@@ -256,7 +256,7 @@ id = "onyx350"
 family = "ip35"
 title = "Onyx 350"
 command = '''
-qemu-system-mips64 -M onyx350,topology=onyx350-ip53,nodes=1,nvram0=n,nvram0-clock=c -cpu R16000 -m 8G -smp 4 -bios firmware/devarc/flash-origin350-tezro-onyx350.bin -S \
+qemu-system-mips64 -M onyx350,nodes=1,nvram0=n,nvram0-clock=c -cpu R16000 -m 8G -smp 4 -bios firmware/devarc/flash-origin350-tezro-onyx350.bin -S \
   -drive if=none,id=d0,file={chd},format=chd -device scsi-hd,bus=scsi.0,scsi-id=1,drive=d0 \
   -device cirrus-vga,bus=pic-pic-head-1.0,addr=2,romfile= -monitor stdio \
   -blockdev driver=file,filename=firmware/devarc/nvram0.raw,node-name=n -blockdev driver=file,filename=firmware/devarc/nvram0-clock.raw,node-name=c'''

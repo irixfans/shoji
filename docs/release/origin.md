@@ -20,7 +20,7 @@ Network, serial and crash dumps were tested with the bring-up firmware. Sound wa
 | Machine | `-M` | Also |
 |---|---|---|
 | Origin 200, two processors | `origin200` | `-smp 2` |
-| Origin 2000, two nodes | `origin2000,topology=origin2000-deskside,nodes=2,baseio-preset=io6g` | `-smp 2 -m 256M`, `flash-origin2000.bin` |
+| Origin 2000, two nodes | `origin2000-deskside,nodes=2,baseio-preset=io6g` | `-smp 2 -m 256M`, `flash-origin2000.bin` |
 
 ## Other firmware
 

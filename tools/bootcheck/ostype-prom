@@ -127,7 +127,7 @@ class Run:
             # the node flash is a file of the run's own, which the PROM's programs change; the L1 is the first serial line
             flash = out / f"{name}.flash.raw"
             flash.write_bytes(ip35_flash(image, cpus, name))
-            argv = [qemu, "-M", "origin300,topology=origin300,nodes=1,mac=08:00:69:12:34:56,node0-flash=flash,nvram0=nv,nvram0-clock=nvclk",
+            argv = [qemu, "-M", "origin300,nodes=1,mac=08:00:69:12:34:56,node0-flash=flash,nvram0=nv,nvram0-clock=nvclk",
                     "-cpu", "R14000", "-m", "512M", "-smp", str(cpus), "-accel", "tcg,thread=multi",
                     "-blockdev", f"driver=file,filename={flash},node-name=flash",
                     "-blockdev", f"driver=file,filename={nvram},node-name=nv", "-blockdev", f"driver=file,filename={clock},node-name=nvclk",

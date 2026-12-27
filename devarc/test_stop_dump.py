@@ -41,7 +41,7 @@ class StopDump(unittest.TestCase):
 
     def test_a_two_node_machine_saves_the_second_nodes_ram_too(self):
         self.watch(size=1 << 28)
-        run_qemu.STOP_WATCH["machine"] = "origin2000,topology=origin2000-deskside,nodes=2"
+        run_qemu.STOP_WATCH["machine"] = "origin2000-deskside,nodes=2"
         self.write(b"*** STOP: 0x0000001E\n")
         with self.assertRaises(run_qemu.GuestStopped):
             run_qemu.check_stop("mon")

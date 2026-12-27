@@ -11,9 +11,9 @@ spec.loader.exec_module(run_qemu)
 
 class Ip35CpuTests(unittest.TestCase):
     def test_the_ip53_products_take_the_r16000_and_the_others_the_r14000(self):
-        for machine in ("origin350,topology=origin350-ip53,nodes=1", "onyx350,topology=onyx350-ip53,nodes=1", "tezro,topology=tezro-ip53,nodes=1"):
+        for machine in ("origin350,nodes=1", "onyx350,nodes=1", "tezro,nodes=1"):
             self.assertEqual(run_qemu.ip35_cpu(machine), "R16000", machine)
-        for machine in ("origin300", "fuel,topology=fuel,nodes=1"):
+        for machine in ("origin300", "fuel,nodes=1"):
             self.assertEqual(run_qemu.ip35_cpu(machine), "R14000", machine)
 
 

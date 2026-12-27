@@ -127,10 +127,10 @@
 #          origin350-audio (origin350-prom-desktop on origin350-audio-up-setup's disk with the board fitted and a wav audiodev recording the WAV mplay32 plays from D:, as tezro-audio; steps in tezro-audio.script)
 #          origin350-net (the Origin 350 as origin350-prom-desktop with bcm570x.sys in place of the Jazz adapter's driver, on a tap device in a private network
 #          namespace: NT's ping to the host, 32 and 1400 bytes, and the host's ping of the guest; needs QEMU commit `533beeb4c28` and INSTALLED to be a network install)
-#          onyx350-prom-desktop (QEMU `onyx350,topology=onyx350-ip53`, four R16000 and 8 GiB, with the Origin 350's stage and drivers on NT's uniprocessor kernel; the bench Cirrus card is in head 1, since QEMU's USB card has head 0's device 2; needs INSTALLED and QEMU sgi-origami 1adb205c6c4 or later)
-#          tezro-two-pic-desktop (the two-PIC Tezro, QEMU `tezro,topology=tezro-ip53`: widget 15's PIC and a second at widget 11, then as tezro-prom-desktop; needs QEMU commit `533beeb4c28` and INSTALLED)
+#          onyx350-prom-desktop (QEMU `onyx350`, four R16000 and 8 GiB, with the Origin 350's stage and drivers on NT's uniprocessor kernel; the bench Cirrus card is in head 1, since QEMU's USB card has head 0's device 2; needs INSTALLED and QEMU sgi-origami 1adb205c6c4 or later)
+#          tezro-two-pic-desktop (the two-PIC Tezro, QEMU `tezro`: widget 15's PIC and a second at widget 11, then as tezro-prom-desktop; needs QEMU commit `533beeb4c28` and INSTALLED)
 #          tezro-mp-prom-desktop (the four-processor Tezro: tezro-two-pic-desktop's board on NT Server's multiprocessor kernel, which tezro-server-setup installed; its [[fact]] tables assert four processors; needs QEMU commit `533beeb4c28`)
-#          tezro-prom-desktop (the one-processor Tezro, QEMU `tezro,topology=tezro-one-processor`, with the Origin 350's stage and drivers; needs QEMU commit `533beeb4c28` and INSTALLED)
+#          tezro-prom-desktop (the one-processor Tezro, QEMU `tezro`, with the Origin 350's stage and drivers; needs QEMU commit `533beeb4c28` and INSTALLED)
 #          origin350-mp-prom-desktop (origin350-prom-desktop on NT's multiprocessor kernel, which origin350-setup installed, and the stage's and HAL's four processors; its [[fact]] tables assert two processors)
 #          origin350-prom-stage, origin350-prom-boot, origin350-prom-desktop (the Origin 350 through the stock PROM and the chain loader: the stage's console and disk read, then NT's uniprocessor kernel
 #          with our HAL on the PIC, ql12160.sys and bochsvga.sys on QEMU's VGA, to the Begin Logon screen, and with ioc4kbd.sys on to the desktop and the facts file; needs QEMU commit `533beeb4c28`, and INSTALLED for the boot and desktop checks)
@@ -845,15 +845,15 @@ setup_profile() {
   rad4-setup) card="-device psitech-rad4,addr=5" ;;
   origin200-rad4-prom-setup) card="-device psitech-rad4,addr=5" ;;
   # the Onyx2 rack's InfiniteReality pipe in XIO slot 3 is the only display, as onyx2-kona-desktop has it
-  onyx2-setup|onyx2-server-setup) machine=onyx2,topology=onyx2-rack,nodes=1 nfeatures=",origin2000,kona-display" card="-device sgi-kona,slot=io3,product=ir3" ;;
-  origin2000-setup|origin2000-server-setup) machine=origin2000,topology=origin2000-deskside,nodes=1,baseio-preset=io6g nfeatures=",origin2000" ;;
-  origin2000-mp2-setup|origin2000-mp2-server-setup) machine=origin2000,topology=origin2000-deskside,nodes=2,baseio-preset=io6g nfeatures=",origin2000" ssmp=2 smem=256M ;;
+  onyx2-setup|onyx2-server-setup) machine=onyx2-rack,nodes=1 nfeatures=",origin2000,kona-display" card="-device sgi-kona,slot=io3,product=ir3" ;;
+  origin2000-setup|origin2000-server-setup) machine=origin2000-deskside,nodes=1,baseio-preset=io6g nfeatures=",origin2000" ;;
+  origin2000-mp2-setup|origin2000-mp2-server-setup) machine=origin2000-deskside,nodes=2,baseio-preset=io6g nfeatures=",origin2000" ssmp=2 smem=256M ;;
   # the RAD4-KM in the PCI carrier's first slot is the only display (as the origin2000 desktop checks have it); the BaseIO's slot 5 stays empty
   rad4-server-setup) card="-device psitech-rad4,addr=5" ;;
-  origin2000-rad4km-setup|origin2000-rad4km-server-setup) machine=origin2000,topology=origin2000-deskside,nodes=1,baseio-preset=io6g nfeatures=",origin2000" card="$km_card" ;;
-  origin2000-rad4km-mp2-setup|origin2000-rad4km-mp2-server-setup) machine=origin2000,topology=origin2000-deskside,nodes=2,baseio-preset=io6g nfeatures=",origin2000" ssmp=2 smem=256M card="$km_card" ;;
+  origin2000-rad4km-setup|origin2000-rad4km-server-setup) machine=origin2000-deskside,nodes=1,baseio-preset=io6g nfeatures=",origin2000" card="$km_card" ;;
+  origin2000-rad4km-mp2-setup|origin2000-rad4km-mp2-server-setup) machine=origin2000-deskside,nodes=2,baseio-preset=io6g nfeatures=",origin2000" ssmp=2 smem=256M card="$km_card" ;;
   # an IMPACT SI board (QEMU's sgi-mgras) in XIO slot 3 is the only display, as origin2000-impact-desktop has it
-  origin2000-impact-setup) machine=origin2000,topology=origin2000-deskside,nodes=1,baseio-preset=io6g nfeatures=",origin2000" card="-device sgi-mgras,slot=io3,product=si" ;;
+  origin2000-impact-setup) machine=origin2000-deskside,nodes=1,baseio-preset=io6g nfeatures=",origin2000" card="-device sgi-mgras,slot=io3,product=si" ;;
   # the Origin 300: the ISP1040 option card in head E's first slot holds the disk (id 1) and the CD (id 4), the bench Cirrus CL-GD5446 card is in the second,
   # and the IO-8's OpenHCI controller carries the keyboard and mouse
   origin300-setup|origin300-server-setup|origin300-usb-setup|origin300-usb-up-setup|origin300-prom-setup)
@@ -868,61 +868,61 @@ setup_profile() {
   # the PIC boards and the Fuel have an ISP12160 of their own (scsi.0: the disk is id 1, the CD id 4) and a bench Cirrus CL-GD5446 card, as their prom checks have it.
   # the stage runs from the reset vector with the IO9 machines' Timekeeper stores attached
   origin350-setup|origin350-up-setup|origin350-server-setup)
-    port=ip35 board=ip35 machine=origin350,topology=origin350-ip53,nodes=1 nfeatures=",pic" ssmp=4 smem=2G card="-device cirrus-vga,bus=pic-pic-head-0.0,addr=2,romfile=" ;;
+    port=ip35 board=ip35 machine=origin350,nodes=1 nfeatures=",pic" ssmp=4 smem=2G card="-device cirrus-vga,bus=pic-pic-head-0.0,addr=2,romfile=" ;;
   # a DM8 option board in head 1 device 1: head 0's devices 1 to 4 are the IOC4, the bench card, the ISP12160 and the BCM5701, and its device 5 is reserved. QEMU's null audio
   # backend keeps the Setup run off the host's sound.
   origin350-audio-up-setup)
-    port=ip35 board=ip35 machine=origin350,topology=origin350-ip53,nodes=1 nfeatures=",pic" ssmp=4 smem=2G
+    port=ip35 board=ip35 machine=origin350,nodes=1 nfeatures=",pic" ssmp=4 smem=2G
     card="-device cirrus-vga,bus=pic-pic-head-0.0,addr=2,romfile= -audiodev none,id=snd0 -device sgi-dm8,bus=pic-pic-head-1.0,addr=1,audiodev=snd0" ;;
   # the Origin 350 with an optional NEC USB card at head 0 device 2, the Onyx 350's place for it. QEMU builds none on this board, so it is given here: the EHCI function first, the OHCI functions
   # as its companions. The bench Cirrus card moves to head 1, and the card's usb-kbd and usb-mouse are the input (the stage describes them, not the IOC4's PS/2 port)
   origin350-usb-setup)
-    port=ip35 board=ip35 machine=origin350,topology=origin350-ip53,nodes=1 nfeatures=",pic,usb-input" ssmp=4 smem=2G card="$nec_card -device usb-kbd -device usb-mouse -device cirrus-vga,bus=pic-pic-head-1.0,addr=2,romfile=" ;;
+    port=ip35 board=ip35 machine=origin350,nodes=1 nfeatures=",pic,usb-input" ssmp=4 smem=2G card="$nec_card -device usb-kbd -device usb-mouse -device cirrus-vga,bus=pic-pic-head-1.0,addr=2,romfile=" ;;
   tezro-setup|tezro-up-setup|tezro-audio-up-setup|tezro-server-setup)
-    port=ip35 board=ip35 machine=tezro,topology=tezro-ip53,nodes=1 nfeatures=",pic" ssmp=4 smem=4G card="-device cirrus-vga,bus=pic-pic-xio-f-head-1.0,addr=2,romfile=" ;;
+    port=ip35 board=ip35 machine=tezro,nodes=1 nfeatures=",pic" ssmp=4 smem=4G card="-device cirrus-vga,bus=pic-pic-xio-f-head-1.0,addr=2,romfile=" ;;
   onyx350-setup|onyx350-up-setup|onyx350-server-setup)
-    port=ip35 board=ip35 machine=onyx350,topology=onyx350-ip53,nodes=1 nfeatures=",pic" ssmp=4 smem=8G card="-device cirrus-vga,bus=pic-pic-head-1.0,addr=2,romfile=" ;;
+    port=ip35 board=ip35 machine=onyx350,nodes=1 nfeatures=",pic" ssmp=4 smem=8G card="-device cirrus-vga,bus=pic-pic-head-1.0,addr=2,romfile=" ;;
   # the Onyx 350 with a DM8 option board in head 1 device 1, the free slot beside the bench VGA card (device 2), so the first boot's command list installs ice1724.sys for it. QEMU's null audio
   # backend keeps the Setup run off the host's sound. Its answer set is onyx350-up's plus the audio driver.
   onyx350-audio-up-setup)
-    port=ip35 board=ip35 machine=onyx350,topology=onyx350-ip53,nodes=1 nfeatures=",pic" ssmp=4 smem=8G
+    port=ip35 board=ip35 machine=onyx350,nodes=1 nfeatures=",pic" ssmp=4 smem=8G
     card="-device cirrus-vga,bus=pic-pic-head-1.0,addr=2,romfile= -audiodev none,id=snd0 -device sgi-dm8,bus=pic-pic-head-1.0,addr=1,audiodev=snd0" ;;
   # the USB card at head 0 device 2 (QEMU's own, with its usb-kbd and usb-mouse) is the input: the stage describes it, not the IOC4's PS/2 port
   onyx350-usb-setup)
-    port=ip35 board=ip35 machine=onyx350,topology=onyx350-ip53,nodes=1 nfeatures=",pic,usb-input" ssmp=4 smem=8G card="-device cirrus-vga,bus=pic-pic-head-1.0,addr=2,romfile= -device usb-kbd -device usb-mouse" ;;
+    port=ip35 board=ip35 machine=onyx350,nodes=1 nfeatures=",pic,usb-input" ssmp=4 smem=8G card="-device cirrus-vga,bus=pic-pic-head-1.0,addr=2,romfile= -device usb-kbd -device usb-mouse" ;;
   # QEMU's Tezro builds no USB card: the NEC card's three functions (the EHCI first, so the OpenHCI functions can name its bus as their master, as the Onyx 350's machine wires it)
   # go in head 1 device 3, the slot of the capture that shows one, beside the bench card in device 2; the stage describes the card, not the IOC4's PS/2 port
   tezro-usb-setup)
-    port=ip35 board=ip35 machine=tezro,topology=tezro-ip53,nodes=1 nfeatures=",pic,usb-input" ssmp=4 smem=4G card="-device cirrus-vga,bus=pic-pic-xio-f-head-1.0,addr=2,romfile= $(tezro_usb_card)" ;;
+    port=ip35 board=ip35 machine=tezro,nodes=1 nfeatures=",pic,usb-input" ssmp=4 smem=4G card="-device cirrus-vga,bus=pic-pic-xio-f-head-1.0,addr=2,romfile= $(tezro_usb_card)" ;;
   # the V12 on a PIC board is the only display, at widget 12 (observed on the Onyx 350, inferred for the Tezro); the stage starts it from the ,pic,vpro build
   tezro-vpro-up-setup|tezro-vpro-setup)
-    port=ip35 board=ip35 machine=tezro,topology=tezro-ip53,nodes=1 nfeatures=",pic,vpro" ssmp=4 smem=4G card="-device sgi-odyssey,slot=widget-12,product=v12" ;;
+    port=ip35 board=ip35 machine=tezro,nodes=1 nfeatures=",pic,vpro" ssmp=4 smem=4G card="-device sgi-odyssey,slot=widget-12,product=v12" ;;
   onyx350-vpro-up-setup|onyx350-vpro-setup)
-    port=ip35 board=ip35 machine=onyx350,topology=onyx350-ip53,nodes=1 nfeatures=",pic,vpro" ssmp=4 smem=8G card="-device sgi-odyssey,slot=widget-12,product=v12" ;;
+    port=ip35 board=ip35 machine=onyx350,nodes=1 nfeatures=",pic,vpro" ssmp=4 smem=8G card="-device sgi-odyssey,slot=widget-12,product=v12" ;;
   # the Onyx 350's InfiniteReality4 pipe (QEMU's sgi-kona at widget 10, the only pipe the machine takes) is the only display: no bench card, the stage built with kona-display
   onyx350-kona-up-setup|onyx350-kona-setup)
-    port=ip35 board=ip35 machine=onyx350,topology=onyx350-ip53,nodes=1 nfeatures=",pic,kona-display" ssmp=4 smem=8G card="-device sgi-kona,slot=widget-10,product=ir4" ;;
+    port=ip35 board=ip35 machine=onyx350,nodes=1 nfeatures=",pic,kona-display" ssmp=4 smem=8G card="-device sgi-kona,slot=widget-10,product=ir4" ;;
   # the V12 at the Fuel's graphics connector (widget 13) is the only display, as fuel-vpro-desktop has it
   fuel-vpro-setup)
-    port=ip35 board=ip35 machine=fuel,topology=fuel,nodes=1 nfeatures=",fuel,vpro" ssmp=1 smem=512M card="-device sgi-odyssey,slot=widget-13,product=v12" ;;
+    port=ip35 board=ip35 machine=fuel,nodes=1 nfeatures=",fuel,vpro" ssmp=1 smem=512M card="-device sgi-odyssey,slot=widget-13,product=v12" ;;
   # -vga none: any other -vga makes the Fuel fit its default VPro
   fuel-setup)
-    port=ip35 board=ip35 machine=fuel,topology=fuel,nodes=1 nfeatures=",fuel" ssmp=1 smem=512M card="-vga none -device VGA,bus=head-e.0,addr=2,romfile=,vgamem_mb=1" ;;
+    port=ip35 board=ip35 machine=fuel,nodes=1 nfeatures=",fuel" ssmp=1 smem=512M card="-vga none -device VGA,bus=head-e.0,addr=2,romfile=,vgamem_mb=1" ;;
   # the Fuel with an ISP1040 option card in head E device 1 and a FAT disk (volume FUELISP) behind it, so Setup finds the card as QL10WNT and installs the CD's own ql10wnt.sys for it;
   # @ISPDISK@ is the disk's path, which the Setup branch fills in. Its answer set is fuel-setup's.
   fuel-isp-setup)
-    port=ip35 board=ip35 machine=fuel,topology=fuel,nodes=1 nfeatures=",fuel" ssmp=1 smem=512M
+    port=ip35 board=ip35 machine=fuel,nodes=1 nfeatures=",fuel" ssmp=1 smem=512M
     card="-vga none -device VGA,bus=head-e.0,addr=2,romfile=,vgamem_mb=1 -drive if=none,id=d1,file=@ISPDISK@,format=raw,snapshot=on -device qlogic-isp1040,bus=head-e.0,addr=1,id=isp1 -device scsi-hd,bus=isp1.0,scsi-id=1,drive=d1" ;;
   # the Octane's first onboard ISP1040 (scsi.0) holds the disk and the CD. The default display is the machine's own graphics, the one its impact and vpro checks boot (the stage
   # starts the board and names it); the -vga-setup checks put QEMU's VGA card in the onboard Bridge's slot 5 instead, a fixture no Octane has
   # the Fuel with a DM8 option board in head E device 1, the first free slot (device 2 is the bench VGA card), so the first boot's command list installs ice1724.sys for it. QEMU's null audio
   # backend keeps the Setup run off the host's sound. Its answer set is fuel-setup's plus the audio driver.
   fuel-audio-setup)
-    port=ip35 board=ip35 machine=fuel,topology=fuel,nodes=1 nfeatures=",fuel" ssmp=1 smem=512M
+    port=ip35 board=ip35 machine=fuel,nodes=1 nfeatures=",fuel" ssmp=1 smem=512M
     card="-vga none -device VGA,bus=head-e.0,addr=2,romfile=,vgamem_mb=1 -audiodev none,id=snd0 -device sgi-dm8,bus=head-e.0,addr=1,audiodev=snd0" ;;
   # the Fuel with the OpenHCI controller at head F device 5 as the keyboard and pointer (QEMU's usb-kbd and usb-mouse): the stage describes it and lists no IOC3 PS/2 pair
   fuel-usb-setup)
-    port=ip35 board=ip35 machine=fuel,topology=fuel,nodes=1 nfeatures=",fuel,usb-input" ssmp=1 smem=512M
+    port=ip35 board=ip35 machine=fuel,nodes=1 nfeatures=",fuel,usb-input" ssmp=1 smem=512M
     card="-vga none -device VGA,bus=head-e.0,addr=2,romfile=,vgamem_mb=1 -device usb-kbd -device usb-mouse" ;;
   octane-setup) port=ip30 board=ip30 machine=octane nfeatures=",impact" ssmp=1 smem=128M card="-vga none -device sgi-mgras,slot=widget-11,product=si" ;;
   octane2-setup) port=ip30 board=ip30 machine=octane2 nfeatures=",vpro" ssmp=1 smem=256M card="-vga none -device sgi-odyssey,slot=widget-11,product=v12" ;;
@@ -1710,12 +1710,12 @@ case $check in origin350-prom-stage|origin350-prom-boot|origin350-prom-desktop|o
   # Ctrl+Alt+Delete and Return on the IOC4's PS/2 port (ioc4kbd.sys), then the facts stage waits for FACTS.TXT.
   : "${QEMU:?}" "${IP35PROM_PAYLOAD:?}"
   # the one-processor Tezro board has one PIC at widget 15, so the Origin 350's stage serves it unchanged
-  machine=origin350,topology=origin350-ip53,nodes=1 smp=4 mem=2G vgabus=pic-pic-head-0.0
+  machine=origin350,nodes=1 smp=4 mem=2G vgabus=pic-pic-head-0.0
   net_check="" serial_check=""
   case $check in *-net) net_check=1 ;; *-serial) serial_check=1 ;; esac
   # the Onyx 350 board takes 8 GiB and nothing else
   # QEMU sgi-origami 1adb205c6c4 puts the Onyx 350's NEC USB card in head 0's device 2, so the VGA goes to head 1's
-  case $check in onyx350-prom-desktop|onyx350-usb|onyx350-net|onyx350-serial|onyx350-audio) machine=onyx350,topology=onyx350-ip53,nodes=1 smp=4 mem=8G vgabus=pic-pic-head-1.0 ;; esac
+  case $check in onyx350-prom-desktop|onyx350-usb|onyx350-net|onyx350-serial|onyx350-audio) machine=onyx350,nodes=1 smp=4 mem=8G vgabus=pic-pic-head-1.0 ;; esac
   # the Origin 350's optional NEC USB card (origin350-usb-setup) takes head 0's device 2 and its keyboard and mouse are the input, so the VGA goes to head 1's too
   usb_card=""
   case $check in origin350-usb) vgabus=pic-pic-head-1.0 usb_card="-device nec-ehci,bus=pic-pic-head-0.0,addr=2.2,multifunction=on,id=ehci -device nec-ohci,bus=pic-pic-head-0.0,addr=2.0,multifunction=on,masterbus=ehci.0,firstport=0 -device nec-ohci,bus=pic-pic-head-0.0,addr=2.1,multifunction=on,masterbus=ehci.0,firstport=2 -device usb-kbd -device usb-mouse" ;; esac
@@ -1723,9 +1723,9 @@ case $check in origin350-prom-stage|origin350-prom-boot|origin350-prom-desktop|o
   case $check in onyx350-usb) usb_card="-device usb-kbd -device usb-mouse" ;; esac
   # the Tezro's NEC card, fitted as devices because QEMU's Tezro builds none (head 1 device 3, beside the bench VGA card)
   case $check in tezro-usb) usb_card=$(tezro_usb_card) ;; esac
-  case $check in tezro-prom-desktop|tezro-net|tezro-serial) machine=tezro,topology=tezro-one-processor,nodes=1 smp=1 mem=4G vgabus=pic-pic-xio-f-head-0.0 ;; esac
+  case $check in tezro-prom-desktop|tezro-net|tezro-serial) machine=tezro,nodes=1 smp=1 mem=4G vgabus=pic-pic-xio-f-head-0.0 ;; esac
   # the two-PIC board: widget 15's PIC is "xio-f", and its head 0 has devices 1 to 4 taken (IOC4, TI PCI2050 at 2, ISP12160, BCM5701), so the Cirrus card goes in head 1's free device 2; NT's uniprocessor kernel runs on one of the topology's four CPUs
-  case $check in tezro-two-pic-desktop|tezro-mp-prom-desktop|tezro-usb|tezro-audio) machine=tezro,topology=tezro-ip53,nodes=1 smp=4 mem=4G vgabus=pic-pic-xio-f-head-1.0 ;; esac
+  case $check in tezro-two-pic-desktop|tezro-mp-prom-desktop|tezro-usb|tezro-audio) machine=tezro,nodes=1 smp=4 mem=4G vgabus=pic-pic-xio-f-head-1.0 ;; esac
   [ -z "$print_res" ] || print_resources $smp $mem
   init=$(machine_init)
   rm -rf "$out/stores"
@@ -1935,59 +1935,59 @@ secs=${SECS:-480} machine="" mp="" prom="" smp=1 mem=128M features="" serial="" 
 case $check in
 origin200-desktop|origin200-server-desktop|origin200-prom-desktop|origin200-le-prom-desktop|origin200-gdi-scene|origin200-stop) port=ip27 features=",bridge-le,display5"; qemu_extra="-device psitech-rad4,addr=5"; display=rad4 ;;
 origin2000-prom-desktop|origin2000-le-prom-desktop) : "${IO6_PROM:?}"; port=ip27 features=",bridge-le,display5,origin2000"; qemu_extra="$o2k_rad4km"; display=rad4 wired=6
-  machine=origin2000,topology=origin2000-deskside,nodes=1,baseio-preset=io6g,io-prom=$IO6_PROM ;;
+  machine=origin2000-deskside,nodes=1,baseio-preset=io6g,io-prom=$IO6_PROM ;;
 origin200-mp-desktop|origin200-mp-prom-desktop|origin200-mp-le-prom-desktop) port=ip27 features=",bridge-le,display5"; qemu_extra="-device VGA,romfile=,addr=5"; mp=1 smp=2 ;;
 origin2000-desktop|origin2000-server-desktop|origin2000-rad4-gdi-scene|origin2000-rad4-stop) port=ip27 features=",bridge-le,display5,origin2000"; qemu_extra="$o2k_rad4km"; display=rad4 wired=6
-  machine=origin2000,topology=origin2000-deskside,nodes=1,baseio-preset=io6g ;;
+  machine=origin2000-deskside,nodes=1,baseio-preset=io6g ;;
 # the Onyx2 rack, one node: the BaseIO-G in IO1 as the Origin 2000's, and the InfiniteReality pipe in IO3 (widget 15) that the machine always fits
 onyx2-desktop) port=ip27 features=",bridge-le,display5,origin2000"; qemu_extra="-device VGA,romfile=,addr=5 -device sgi-kona,slot=io3,product=ir3"; display=""
-  machine=onyx2,topology=onyx2-rack,nodes=1 ;;
+  machine=onyx2-rack,nodes=1 ;;
 onyx2-mp-desktop) port=ip27 features=",bridge-le,display5,origin2000"; qemu_extra="-device VGA,romfile=,addr=5 -device sgi-kona,slot=io3,product=ir3"; display=""
-  machine=onyx2,topology=onyx2-rack,nodes=1 mp=1 smp=2 ;;
+  machine=onyx2-rack,nodes=1 mp=1 smp=2 ;;
 # onyx2-desktop through SGI's stock PROM: the Onyx2's BaseIO-G carries the base I/O PROM image as the Origin 2000's does
 onyx2-prom-desktop|onyx2-le-prom-desktop) : "${IO6_PROM:?}"; port=ip27 features=",bridge-le,display5,origin2000"; qemu_extra="-device VGA,romfile=,addr=5 -device sgi-kona,slot=io3,product=ir3"; display=""
-  machine=onyx2,topology=onyx2-rack,nodes=1,io-prom=$IO6_PROM ;;
+  machine=onyx2-rack,nodes=1,io-prom=$IO6_PROM ;;
 # the Origin 2000's net and serial wiring on the Onyx2's machine
 onyx2-net) port=ip27 features=",bridge-le,display5,origin2000"; qemu_extra="-device VGA,romfile=,addr=5 -device sgi-kona,slot=io3,product=ir3 -nic tap,id=n0,ifname=tap0,script=,downscript= -object filter-dump,id=fd,netdev=n0,file=$out/net.pcap"; serial=net secs=${SECS:-900}
-  machine=onyx2,topology=onyx2-rack,nodes=1 ;;
+  machine=onyx2-rack,nodes=1 ;;
 onyx2-serial) port=ip27 features=",bridge-le,display5,origin2000"; qemu_extra="-device VGA,romfile=,addr=5 -device sgi-kona,slot=io3,product=ir3"; serial=peer secs=${SECS:-4000}
-  machine=onyx2,topology=onyx2-rack,nodes=1 ;;
+  machine=onyx2-rack,nodes=1 ;;
 # the MediaIO's RAD1 (device 7) comes with the Onyx2's BaseIO-G, as with the Origin 2000's
 onyx2-audio|onyx2-audio-install) port=ip27 features=",bridge-le,display5,origin2000"; qemu_extra="-device VGA,romfile=,addr=5 -device sgi-kona,slot=io3,product=ir3"; audio=1 secs=${SECS:-2400}
-  audio_global=sgi-rad1-audio.audiodev=snd0 audio_script=origin2000-audio-rec machine=onyx2,topology=onyx2-rack,nodes=1 ;;
+  audio_global=sgi-rad1-audio.audiodev=snd0 audio_script=origin2000-audio-rec machine=onyx2-rack,nodes=1 ;;
 onyx2-kona-desktop|onyx2-server-desktop|onyx2-kona-gdi-scene|onyx2-kona-gl-scene|onyx2-kona-stop) port=ip27 features=",bridge-le,display5,origin2000,kona-display"; qemu_extra="-device sgi-kona,slot=io3,product=ir3"; display=kona
-  machine=onyx2,topology=onyx2-rack,nodes=1 ;;
+  machine=onyx2-rack,nodes=1 ;;
 # an IMPACT SI board in XIO slot 3 in place of the carrier and its RAD4-KM; the BaseIO-G's IOC3 supplies the keyboard as before
 origin2000-impact-desktop|origin2000-impact-gdi-scene|origin2000-impact-gl-scene|origin2000-impact-stop|origin2000-impact-stop-cut) port=ip27 features=",bridge-le,display5,origin2000"; qemu_extra="-device sgi-mgras,slot=io3,product=si"; display=mgras
-  machine=origin2000,topology=origin2000-deskside,nodes=1,baseio-preset=io6g ;;
+  machine=origin2000-deskside,nodes=1,baseio-preset=io6g ;;
 origin2000-audio|origin2000-audio-install) port=ip27 features=",bridge-le,display5,origin2000"; qemu_extra="$o2k_rad4km"; display=rad4 wired=6 audio=1 secs=${SECS:-2400}
-  audio_global=sgi-rad1-audio.audiodev=snd0 audio_script=origin2000-audio-rec machine=origin2000,topology=origin2000-deskside,nodes=1,baseio-preset=io6g ;;
+  audio_global=sgi-rad1-audio.audiodev=snd0 audio_script=origin2000-audio-rec machine=origin2000-deskside,nodes=1,baseio-preset=io6g ;;
 # a RAD1 off PCI bus 0: the plain io6 BaseIO has no MediaIO at device 7, so the card in carrier device 1 is the first one rad1.sys finds; the
 # io6 has no PS/2 port, so the carrier's sgi-ioc3 (device 2) supplies the keyboard
 origin2000-audio-bus1) port=ip27 features=",bridge-le,display5,origin2000"; qemu_extra="$o2k_rad4km -device sgi-rad1-pci,bus=io2.0,addr=1 -device sgi-ioc3,bus=io2.0,addr=2,subsystem-id=0xffff,id=cad"; display=rad4 wired=6 audio=1 secs=${SECS:-2400}
-  audio_global="sgi-rad1-pci.aes-audiodev=snd0 -global sgi-rad1-pci.aes-input-rate=44100" audio_script=origin2000-audio-bus1 machine=origin2000,topology=origin2000-deskside,nodes=1 ;;
+  audio_global="sgi-rad1-pci.aes-audiodev=snd0 -global sgi-rad1-pci.aes-input-rate=44100" audio_script=origin2000-audio-bus1 machine=origin2000-deskside,nodes=1 ;;
 origin200-audio|origin200-audio-install) port=ip27 features=",bridge-le,display5"; qemu_extra="-device VGA,romfile=,addr=5 -device sgi-rad1-pci,addr=4"; audio=1 secs=${SECS:-2400}
   audio_global="sgi-rad1-pci.aes-audiodev=snd0 -global sgi-rad1-pci.aes-input-rate=44100" audio_script=origin2000-audio-rec machine=origin200 ;;
 origin2000-mp2-desktop) port=ip27 features=",bridge-le,display5,origin2000"; qemu_extra="$o2k_rad4km"; display=rad4 wired=6
-  machine=origin2000,topology=origin2000-deskside,nodes=2,baseio-preset=io6g mp=1 smp=2 mem=256M ;;
+  machine=origin2000-deskside,nodes=2,baseio-preset=io6g mp=1 smp=2 mem=256M ;;
 # two nodes of two processors each, the most the stage numbers (QEMU's deskside takes up to four nodes)
 origin2000-mp4-desktop|origin2000-mp4-server-desktop) port=ip27 features=",bridge-le,display5,origin2000"; qemu_extra="$o2k_rad4km"; display=rad4 wired=6
-  machine=origin2000,topology=origin2000-deskside,nodes=2,baseio-preset=io6g mp=1 smp=4 mem=256M ;;
+  machine=origin2000-deskside,nodes=2,baseio-preset=io6g mp=1 smp=4 mem=256M ;;
 # one processor on each node of a three- or four-node deskside: the stage numbers nodes 2 and 3 through the routers (the PROM manual's Table 6-1 routes), 128 MiB a node
 origin2000-3node-server-desktop) port=ip27 features=",bridge-le,display5,origin2000"; qemu_extra="$o2k_rad4km"; display=rad4 wired=6
-  machine=origin2000,topology=origin2000-deskside,nodes=3,baseio-preset=io6g mp=1 smp=3 mem=384M ;;
+  machine=origin2000-deskside,nodes=3,baseio-preset=io6g mp=1 smp=3 mem=384M ;;
 origin2000-4node-server-desktop) port=ip27 features=",bridge-le,display5,origin2000"; qemu_extra="$o2k_rad4km"; display=rad4 wired=6
-  machine=origin2000,topology=origin2000-deskside,nodes=4,baseio-preset=io6g mp=1 smp=4 mem=512M ;;
+  machine=origin2000-deskside,nodes=4,baseio-preset=io6g mp=1 smp=4 mem=512M ;;
 origin2000-mp2-prom-desktop|origin2000-mp2-le-prom-desktop) : "${IO6_PROM:?}"; port=ip27 features=",bridge-le,display5,origin2000"; qemu_extra="$o2k_rad4km"; display=rad4 wired=6
-  machine=origin2000,topology=origin2000-deskside,nodes=2,baseio-preset=io6g,io-prom=$IO6_PROM mp=1 smp=2 mem=256M ;;
+  machine=origin2000-deskside,nodes=2,baseio-preset=io6g,io-prom=$IO6_PROM mp=1 smp=2 mem=256M ;;
 origin200-net) port=ip27 features=",bridge-le,display5"; qemu_extra="-device VGA,romfile=,addr=5 -nic tap,id=n0,ifname=tap0,script=,downscript= -object filter-dump,id=fd,netdev=n0,file=$out/net.pcap"; serial=net secs=${SECS:-900} ;;
 origin2000-net) port=ip27 features=",bridge-le,display5,origin2000"; qemu_extra="-device VGA,romfile=,addr=5 -nic tap,id=n0,ifname=tap0,script=,downscript= -object filter-dump,id=fd,netdev=n0,file=$out/net.pcap"; serial=net secs=${SECS:-900}
-  machine=origin2000,topology=origin2000-deskside,nodes=1,baseio-preset=io6g ;;
+  machine=origin2000-deskside,nodes=1,baseio-preset=io6g ;;
 origin2000-mp2-net) port=ip27 features=",bridge-le,display5,origin2000"; qemu_extra="-device VGA,romfile=,addr=5 -nic tap,id=n0,ifname=tap0,script=,downscript= -object filter-dump,id=fd,netdev=n0,file=$out/net.pcap"; serial=net secs=${SECS:-1500} net_script=net-mp2.script
-  machine=origin2000,topology=origin2000-deskside,nodes=2,baseio-preset=io6g smp=2 mem=256M ;;
+  machine=origin2000-deskside,nodes=2,baseio-preset=io6g smp=2 mem=256M ;;
 origin200-serial) port=ip27 features=",bridge-le,display5"; qemu_extra="-device VGA,romfile=,addr=5"; serial=1 secs=740 ;;
 origin2000-serial) port=ip27 features=",bridge-le,display5,origin2000"; qemu_extra="-device VGA,romfile=,addr=5"; serial=peer secs=${SECS:-4000}
-  machine=origin2000,topology=origin2000-deskside,nodes=1,baseio-preset=io6g ;;
+  machine=origin2000-deskside,nodes=1,baseio-preset=io6g ;;
 octane-stop) port=ip30 machine=octane mem=128M secs=${SECS:-1800} display=1 desktop=1
   qemu_extra="-device VGA,bus=pci,addr=5,romfile=" ;;
 octane-logon) port=ip30 machine=octane mem=128M secs=${SECS:-440} display=1
@@ -2049,13 +2049,13 @@ origin300-desktop) port=ip35 machine=origin300 smp=2 mem=512M secs=${SECS:-900} 
   [ -z "$audio_ip35" ] || qemu_extra="$qemu_extra -device sgi-dm8,bus=head-e.0,addr=4,audiodev=snd0" ;;
 origin300-prom-desktop) port=ip35 machine=origin300 smp=2 mem=512M secs=${SECS:-1500} display=1 usb=1 mp=1
   qemu_extra="-device cirrus-vga,bus=head-e.0,addr=2,romfile= -device usb-kbd -device usb-mouse" ;;
-fuel-vpro-desktop|fuel-vpro-gdi-scene|fuel-vpro-gl-scene|fuel-vpro-stop|fuel-vpro-stop-cut) port=ip35 machine=fuel,topology=fuel,nodes=1 smp=1 mem=512M secs=${SECS:-1800} display=1 kbd=1 desktop=1 vpro=1
+fuel-vpro-desktop|fuel-vpro-gdi-scene|fuel-vpro-gl-scene|fuel-vpro-stop|fuel-vpro-stop-cut) port=ip35 machine=fuel,nodes=1 smp=1 mem=512M secs=${SECS:-1800} display=1 kbd=1 desktop=1 vpro=1
   # no -vga none and no VGA fixture: the V12 at the Fuel's graphics connector (widget 13) is the only display; the run's -nodefaults leaves the slot empty without it
   qemu_extra="-device sgi-odyssey,slot=widget-13,product=v12" ;;
 # the stage route: with the pipe fitted the stock PROM's serial line stops before its menu (observed; where the menu goes is unknown)
-onyx350-kona-desktop) port=ip35 machine=onyx350,topology=onyx350-ip53,nodes=1 smp=4 mem=8G secs=${SECS:-1800} display=1 kbd=1 desktop=1
+onyx350-kona-desktop) port=ip35 machine=onyx350,nodes=1 smp=4 mem=8G secs=${SECS:-1800} display=1 kbd=1 desktop=1
   qemu_extra="-device sgi-kona,slot=widget-10,product=ir4" ;;
-fuel-prom-desktop) port=ip35 machine=fuel,topology=fuel,nodes=1 smp=1 mem=512M secs=${SECS:-1500} display=1 kbd=1
+fuel-prom-desktop) port=ip35 machine=fuel,nodes=1 smp=1 mem=512M secs=${SECS:-1500} display=1 kbd=1
   # -vga none: any other -vga makes the Fuel fit its default VPro, whose graphics console takes the PROM's menu off the serial line
   qemu_extra="-vga none -device VGA,bus=head-e.0,addr=2,romfile=,vgamem_mb=1"
   # the DM8 option board in head E device 1; its audiodev is the wav recorder the chain branch adds
@@ -2118,8 +2118,8 @@ fi
 if [ -n "$os_type_check$clock_check" ]; then
   # the HAL's os_type goes into a Timekeeper store of its own, seeded with a valid table at nt; QEMU quits through its monitor when the run ends, so the file is complete
   init=$(machine_init)
-  if [ $port = ip35 ]; then init_args=(--machine origin300,topology=origin300,nodes=1 --boot-prom "${IP35PROM_PAYLOAD:?}")
-  else init_args=(--machine origin200,topology=origin200,nodes=1 --boot-prom "${IP27PROM_PAYLOAD:?}"); fi
+  if [ $port = ip35 ]; then init_args=(--machine origin300,nodes=1 --boot-prom "${IP35PROM_PAYLOAD:?}")
+  else init_args=(--machine origin200,nodes=1 --boot-prom "${IP27PROM_PAYLOAD:?}"); fi
   rm -rf "$out/stores"
   "$init" "${init_args[@]}" "$out/stores" >"$out/init.log" 2>&1 || { tail -5 "$out/init.log"; exit 1; }
   # the Origin 200's stage starts the table itself (and leaves the byte alone); the Origin 300's stage never reads the NVRAM, so its seed is a valid table
@@ -2641,8 +2641,7 @@ elif [ $port = ip35 ] && { [ -n "${usb:-}" ] || [ -n "$audio_ip35" ] || [ $stage
   nvram=""
   if [ $check = onyx350-kona-desktop ] || [ -n "$le_ip35" ]; then
     rm -rf "$out/stores"
-    init_machine=$machine; [ $machine != origin300 ] || init_machine=origin300,topology=origin300,nodes=1
-    "$(machine_init)" --machine "$init_machine" --boot-prom "${IP35PROM_PAYLOAD:?}" "$out/stores" >"$out/init.log" 2>&1 \
+    "$(machine_init)" --machine "$machine" --boot-prom "${IP35PROM_PAYLOAD:?}" "$out/stores" >"$out/init.log" 2>&1 \
       || { tail -5 "$out/init.log"; exit 1; }
     nvram=$out/stores
     # our little-endian PROM takes the way back to IRIX unless os_type is nt; the table must be valid, or SGI's PROM, which runs first, clears the byte with it

@@ -284,7 +284,7 @@ On QEMU's `tezro`: the one-PIC, one-processor board and the two-PIC board. Detai
 
 ## Onyx 350 (IP35)
 
-On QEMU's `onyx350,topology=onyx350-ip53` (four R16000, 8 GiB). The model is a test bench, not evidence of what the machine does. Details: [Onyx 350 page](ip35-onyx-350.md).
+On QEMU's `onyx350` (four R16000, 8 GiB). The model is a test bench, not evidence of what the machine does. Details: [Onyx 350 page](ip35-onyx-350.md).
 
 | Feature | State | Check and last pass, or the gap |
 |---|---|---|
@@ -306,7 +306,7 @@ On QEMU's `onyx350,topology=onyx350-ip53` (four R16000, 8 GiB). The model is a t
 
 ## Onyx2 (IP27)
 
-On QEMU's Onyx2 rack, one node (`onyx2,topology=onyx2-rack,nodes=1` with `sgi-kona product=ir3`; the rack topology refuses `product=ir2`). The disk is the one `onyx2-setup` made. Evidence: `kona-bench-20261204`, `gfx3-land-20261204`, `kona-pin-20261205`; the [graphics notebook](../notebooks/graphics.md). The machine page is [Onyx2](ip27-onyx2.md).
+On QEMU's Onyx2 rack, one node (`onyx2-rack,nodes=1` with `sgi-kona product=ir3`; the rack topology refuses `product=ir2`). The disk is the one `onyx2-setup` made. Evidence: `kona-bench-20261204`, `gfx3-land-20261204`, `kona-pin-20261205`; the [graphics notebook](../notebooks/graphics.md). The machine page is [Onyx2](ip27-onyx2.md).
 
 | Feature | State | Check and last pass, or the gap |
 |---|---|---|

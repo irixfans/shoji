@@ -71,7 +71,7 @@ class Guides(unittest.TestCase):
 
     def test_origin2000_is_the_origin200_command_with_the_guides_changes(self):
         d, guide = self.disk("origin2000"), self.guide(self.disk("origin2000"))
-        for word in ("flash-origin2000.bin", "origin2000,topology=origin2000-deskside,nodes=1,baseio-preset=io6g"):
+        for word in ("flash-origin2000.bin", "origin2000-deskside,nodes=1,baseio-preset=io6g"):
             self.assertIn(word, d["command"])
             self.assertIn(word, guide)
 

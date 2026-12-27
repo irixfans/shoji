@@ -63,7 +63,7 @@ qemu-system-mips64 -M origin200 -m 128M -smp 1 -bios firmware/devarc/flash-origi
   -device VGA,romfile=,addr=5 -monitor stdio
 ```
 
-For an Origin 2000, use its disk, `flash-origin2000.bin`, and `-M origin2000,topology=origin2000-deskside,nodes=1,baseio-preset=io6g`.
+For an Origin 2000, use its disk, `flash-origin2000.bin`, and `-M origin2000-deskside,nodes=1,baseio-preset=io6g`.
 Then [set the byte order](#set-the-byte-order).
 
 ### Origin 300 family
@@ -82,10 +82,10 @@ keyboard and mouse.
 
 | Machine | `-M` | CPU and memory | Firmware in `firmware/devarc/` | Display |
 |---|---|---|---|---|
-| Fuel | `fuel,topology=fuel,nodes=1` | `-cpu R14000 -m 512M -smp 1` | `flash-fuel.bin` | `-vga none -device VGA,bus=head-e.0,addr=2,romfile=,vgamem_mb=1` |
-| Origin 350 | `origin350,topology=origin350-ip53,nodes=1` | `-cpu R16000 -m 2G -smp 4` | `flash-origin350-tezro-onyx350.bin` | `-device cirrus-vga,bus=pic-pic-head-0.0,addr=2,romfile=` |
-| Tezro | `tezro,topology=tezro-ip53,nodes=1` | `-cpu R16000 -m 4G -smp 4` | `flash-origin350-tezro-onyx350.bin` | `-device cirrus-vga,bus=pic-pic-xio-f-head-1.0,addr=2,romfile=` |
-| Onyx 350 | `onyx350,topology=onyx350-ip53,nodes=1` | `-cpu R16000 -m 8G -smp 4` | `flash-origin350-tezro-onyx350.bin` | `-device cirrus-vga,bus=pic-pic-head-1.0,addr=2,romfile=` |
+| Fuel | `fuel,nodes=1` | `-cpu R14000 -m 512M -smp 1` | `flash-fuel.bin` | `-vga none -device VGA,bus=head-e.0,addr=2,romfile=,vgamem_mb=1` |
+| Origin 350 | `origin350,nodes=1` | `-cpu R16000 -m 2G -smp 4` | `flash-origin350-tezro-onyx350.bin` | `-device cirrus-vga,bus=pic-pic-head-0.0,addr=2,romfile=` |
+| Tezro | `tezro,nodes=1` | `-cpu R16000 -m 4G -smp 4` | `flash-origin350-tezro-onyx350.bin` | `-device cirrus-vga,bus=pic-pic-xio-f-head-1.0,addr=2,romfile=` |
+| Onyx 350 | `onyx350,nodes=1` | `-cpu R16000 -m 8G -smp 4` | `flash-origin350-tezro-onyx350.bin` | `-device cirrus-vga,bus=pic-pic-head-1.0,addr=2,romfile=` |
 
 The Origin 350, Tezro and Onyx 350 also need clock storage. Add `,nvram0=n,nvram0-clock=c` to `-M`, and:
 
