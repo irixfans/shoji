@@ -9,7 +9,9 @@
 @font-face{font-family:'Redaction 35';src:url(/fonts/redaction-35-latin-700-normal.woff2);font-weight:700;font-display:swap}
 
 :root{
- --prom:#7077a6;--prom-d:#5b5f8f;--purple:#3d0a6e;--aqua:#6fd6d6;--yellow:#ffe600;
+ --prom-top:#afd1fe;--prom:#7c87b6;--prom-d:#5e5e8f;
+ --prom-purple:#4b0083;--prom-shadow:rgba(44,38,96,.42);
+ --purple:#3d0a6e;--aqua:#6fd6d6;--yellow:#ffe600;
  --ink:#170d2b;--paper:#eeeef5;--line:#b9bccd;--face:#c0c0c0;--navy:#000080;--blue:#1084d0;
  --raised:inset -1px -1px #000,inset 1px 1px #fff,inset -2px -2px #808080,inset 2px 2px #dfdfdf;
  --sunk:inset -1px -1px #fff,inset 1px 1px #808080,inset -2px -2px #dfdfdf,inset 2px 2px #000;
@@ -22,8 +24,8 @@ img{max-width:100%;height:auto}
 a{color:var(--purple);text-underline-offset:3px}
 :focus-visible{outline:3px solid var(--yellow);outline-offset:2px;box-shadow:0 0 0 5px var(--ink)}
 h1,h2,h3{font-family:var(--head);font-weight:700;line-height:1.15;color:var(--purple);margin:0}
-h1{font-size:clamp(34px,5vw,48px);margin-bottom:18px}
-h2{font-size:clamp(27px,3.6vw,34px);margin:44px 0 14px}
+h1{font-size:clamp(34px,5vw,48px);margin-bottom:18px;text-shadow:3px 3px 0 rgba(94,94,143,.22)}
+h2{font-size:clamp(27px,3.6vw,34px);margin:44px 0 14px;text-shadow:2px 2px 0 rgba(94,94,143,.18)}
 h3{font:700 22px/1.25 var(--text);margin:28px 0 8px}
 code,pre{font-family:var(--code);font-size:15px}
 code{overflow-wrap:anywhere}
@@ -39,7 +41,9 @@ pre code{overflow-wrap:normal}
 .top nav a{display:block;padding:8px 12px;background:var(--face);color:#000;font:13px/16px var(--nt);text-decoration:none;box-shadow:var(--raised)}
 .top nav a:active,.top nav a[aria-current]{box-shadow:var(--sunk)}
 .top nav a[aria-current]{font-weight:700}
-.home .top{background:#777faf}
+.home .top{background:linear-gradient(var(--prom-top),#a5c4f2)}
+/* 2px dithered top edge from the SGI PROM framebuffer */
+.home::before{content:"";display:block;height:2px;background:repeating-conic-gradient(rgba(20,24,52,.42) 0 25%,var(--prom-top) 0 50%) 0 0/4px 2px}
 /* the splash is shorter than a window: carry the footer colour to the bottom */
 .splash{background:var(--prom-d)}
 
@@ -47,18 +51,17 @@ section,.hero,.docpage{padding:40px max(16px,calc((100% - 1100px)/2)) 56px}
 .sheet>h2:first-child,.sheet>div>h2:first-child{margin-top:0}
 .sheet p,.sheet li{max-width:40em}
 
-/* the PROM's welcome screen */
-.hero{position:relative;overflow:hidden;display:grid;grid-template-columns:minmax(0,1fr);gap:24px;align-items:center;padding-top:16px;background:linear-gradient(#777faf,var(--prom-d));color:#fff}
-.hero::before{content:"";position:absolute;width:760px;height:620px;border-radius:50%;background:#4b0082;right:-420px;top:-340px;box-shadow:-26px 30px 0 rgba(40,0,80,.18)}
+/* the PROM's welcome screen: O2/Octane sky-to-indigo ramp and hard purple drop shadow */
+.hero{position:relative;overflow:hidden;display:grid;grid-template-columns:minmax(0,1fr);gap:24px;align-items:center;padding-top:16px;background:linear-gradient(#a5c4f2,var(--prom-d));color:#fff}
+.splash .hero{padding-top:40px;background:linear-gradient(var(--prom-top),var(--prom-d))}
 .hero>*{position:relative}
-.welcome{margin:0;font:700 clamp(20px,3vw,30px)/1 var(--text);letter-spacing:.5em;color:#1f0038}
-.hero h1{margin:14px 0 8px}
+.welcome{margin:0;font:700 clamp(20px,3vw,30px)/1 var(--text);letter-spacing:.48em;color:var(--prom-purple);text-shadow:.15em .15em 0 var(--prom-shadow)}
+.hero h1{margin:14px 0 8px;text-shadow:none}
 .hero h1 img{display:block;width:min(100%,460px);image-rendering:pixelated}
 .actions{display:flex;flex-wrap:wrap;gap:12px}
 /* the renders are pixel art, hero at 4px and cards at 3px: shown only at whole multiples of their own pixel */
-.scene{display:flex;justify-content:center;width:100%;max-width:325px;justify-self:center;overflow:hidden;
- background:radial-gradient(closest-side,#fff,#cdd6ee 55%,rgba(150,160,205,.6) 78%,transparent)}
-.scene img{flex:none;width:444px;height:333px;max-width:none;image-rendering:pixelated}
+.scene{display:flex;justify-content:center;width:100%;max-width:325px;justify-self:center;overflow:hidden}
+.scene img{flex:none;width:444px;height:333px;max-width:none;image-rendering:pixelated;filter:drop-shadow(8px 10px 0 rgba(36,32,82,.26))}
 @media(min-width:700px){.scene{max-width:650px}.scene img{width:888px;height:666px}}
 @media(min-width:1140px){.hero{grid-template-columns:minmax(0,1fr) 650px}}
 
@@ -94,14 +97,15 @@ figcaption{font-size:16px;line-height:1.45;padding-top:8px}
 .alert{max-width:420px;margin-top:28px}
 
 .screens{background:var(--purple);color:#fff}
-.screens h1{color:#fff}
+.screens h1{color:#fff;text-shadow:3px 3px 0 rgba(16,4,36,.55)}
 /* what is supported, not a menu */
 .supported{background:var(--purple);color:#fff}
-.supported h2{color:#fff;margin-top:0}
+.supported h2{color:#fff;margin-top:0;text-shadow:3px 3px 0 rgba(16,4,36,.55)}
 .supported ul{list-style:none;padding:0;margin:0;display:grid;gap:24px;grid-template-columns:repeat(auto-fit,minmax(200px,1fr))}
 .supported p{margin:10px 0 0;text-align:center;line-height:1.35}
-.stage{display:flex;justify-content:center;background:radial-gradient(closest-side,rgba(255,255,255,.95),rgba(184,198,228,.7) 60%,transparent)}
-.stage img{flex:none;width:200px;height:150px;image-rendering:pixelated}
+.stage{display:flex;justify-content:center;padding:12px 8px;background:linear-gradient(var(--prom-top),var(--prom));
+ box-shadow:inset 1px 1px rgba(255,255,255,.55),inset -1px -1px rgba(24,20,60,.45),6px 6px 0 rgba(16,4,36,.4)}
+.stage img{flex:none;width:200px;height:150px;image-rendering:pixelated;filter:drop-shadow(4px 5px 0 rgba(36,32,82,.24))}
 
 .what{display:grid;gap:32px;align-items:center}
 .what h2{margin-top:0}
@@ -176,5 +180,4 @@ footer p{max-width:62em;margin:10px auto}
  .top nav{margin:0 auto}
  .top nav a{padding:10px 9px}
  .welcome{letter-spacing:.35em}
- .hero::before{width:520px;height:420px;right:-340px;top:-280px}
 }
