@@ -309,6 +309,41 @@ class JumpBuffer(unittest.TestCase):
         self.assertEqual([b.uc.reg_read(mc.UC_MIPS_REG_0 + n) for n in kept], [0x1000 + n for n in kept])
 
 
+class Probe(unittest.TestCase):
+    ADDRESS, RECORD, BEFORE = 0x88001000, 0x08740E94, 0x12345678
+
+    def probe(self, width, fault):
+        b, log = Cpu(), []
+        b.uc.mem_write(self.RECORD, self.BEFORE.to_bytes(4, ORDER))
+        b.uc.reg_write(mc.UC_MIPS_REG_CP0_STATUS, 0x30410001)
+        b.regs[0xE8] = 5
+        b.uc.hook_add(unicorn.UC_HOOK_MEM_READ, lambda uc, kind, at, size, *a: log.append(("load", at, size)), None, 0x08001000, 0x08001003)
+
+        def callee(uc, pc, size, name):
+            log.append(name)
+            back = uc.reg_read(mc.UC_MIPS_REG_31)
+            # the bus error arrives during the delay and returns through the armed buffer
+            if name == "delay_us" and fault:
+                uc.reg_write(mc.UC_MIPS_REG_4, int.from_bytes(uc.mem_read(self.RECORD, 4), ORDER))
+                uc.reg_write(mc.UC_MIPS_REG_5, 1)
+                back = b.at["recomp_longjmp"]
+            uc.reg_write(mc.UC_MIPS_REG_PC, back)
+
+        for name in ("save_vectors", "restore_vectors", "delay_us"):
+            b.uc.hook_add(unicorn.UC_HOOK_CODE, callee, name, b.at[name], b.at[name])
+        got = b.call("probe_address", self.ADDRESS, width)
+        self.assertEqual(int.from_bytes(b.uc.mem_read(self.RECORD, 4), ORDER), self.BEFORE)
+        self.assertEqual(b.uc.reg_read(mc.UC_MIPS_REG_CP0_STATUS), 0x30410001)
+        self.assertEqual(b.regs[0xE8], 0)
+        self.assertEqual(log, ["save_vectors", ("load", 0x08001000, width), "delay_us", "restore_vectors"])
+        return got
+
+    def test_it_loads_the_width_asked_for_and_says_whether_that_faulted(self):
+        for width in (1, 2, 4):
+            self.assertEqual(self.probe(width, False), 0, width)
+        self.assertEqual(self.probe(4, True), 1)
+
+
 HAL2, SAMPLES, CURSOR = 0x1FBD8000, 0x08800010, 0x08740008
 # the PROM's tunes: data, length word
 TUNES = {0: (0x1FC55AC0, 0x1FC60EBC), 1: (0x1FC60EC0, 0x1FC6A030), 2: (0x1FC6A034, 0x1FC6DB30)}

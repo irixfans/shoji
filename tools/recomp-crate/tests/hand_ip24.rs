@@ -8,7 +8,7 @@ use std::fs;
 use std::path::PathBuf;
 use std::process::Command;
 
-const ROUTINES: &[&str] = &["reset_entry", "recomp_reset", "recomp_exception", "setjmp", "longjmp", "setup_serial_console", "record_cache_sizes", "size_secondary_cache", "read_cpu_eeprom", "flush_secondary_range", "play_startup_tune", "read_clock_ram", "uncache_kseg0", "init_trap_vectors"];
+const ROUTINES: &[&str] = &["reset_entry", "recomp_reset", "recomp_exception", "setjmp", "longjmp", "setup_serial_console", "record_cache_sizes", "size_secondary_cache", "read_cpu_eeprom", "flush_secondary_range", "play_startup_tune", "read_clock_ram", "uncache_kseg0", "init_trap_vectors", "probe_address"];
 
 // the translated routines the hand-written ones call; hand_ip24.py sees the calls
 const STAND_INS: &[&str] = &[
@@ -23,6 +23,10 @@ const STAND_INS: &[&str] = &[
     "enable_audio_output",
     "start_audio_dma",
     "build_audio_descriptors",
+    "save_vectors",
+    "restore_vectors",
+    "delay_us",
+    "print_message",
 ];
 
 // translated units with the translator's types: two callees, and a caller of hand-written routines

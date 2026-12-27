@@ -1,6 +1,6 @@
 # Indy (IP24) PROM 5.3 Rev B10: routines written by hand
 
-What the jump buffer, serial console, cache, EEPROM, clock RAM and start-up tune routines in [`recomp/hand/ip24`](../../../recomp/hand/ip24) implement. The reset
+What the jump buffer, address probe, serial console, cache, EEPROM, clock RAM and start-up tune routines in [`recomp/hand/ip24`](../../../recomp/hand/ip24) implement. The reset
 entry has [its own spec](spec-fw-recomp-reset-ip24.md). Addresses are the flash window at 0xbfc00000. Behaviour is
 **established** by reading the PROM unless marked; ours run under Unicorn.
 
@@ -10,6 +10,19 @@ The buffer is 11 words: `ra`, `sp`, `fp`, `s0` to `s7` (the O2's has two more). 
 `longjmp(buffer, value)` loads them and returns from that `setjmp` with `value`, or 1 when it is 0. Observed by running
 the PROM's two routines under Unicorn: 11 word stores, then 11 word loads, at offsets 0 to 40. Callers keep the buffer
 in their own frames, next to saved registers.
+
+## Address probe (0xbfc30fc0)
+
+Takes an address and a width of 1, 2 or 4, and returns 1 when loading it raised a bus error, else 0. In order: stores 0
+to the memory controller's CPU error status (0xbfa000ec big-endian, 0xbfa000e8 little-endian); keeps the fault buffer
+word at 0xa8740e94 (plus 0x200 times the CPU number, 0 on an Indy) and Status; sets Status to 0x4001; saves the RAM
+vectors (0xbfc0eac0) and installs its own (0xbfc0edf8); takes a `setjmp` into a buffer on its stack. The first time it
+arms that buffer, loads from the address into register 0 (another width prints the string at 0x9fc513b0 instead) and
+waits 10 microseconds (0xbfc10ab8) for the error. Both ways it then restores the vectors (0xbfc0ec54), Status and the
+fault buffer word.
+
+A translation loses the load, its result being unused. Our exception handler does not yet return through an armed
+buffer, so a load that does fault is reported and stops.
 
 ## Serial console set-up (0xbfc039e0)
 
