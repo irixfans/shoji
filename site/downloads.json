@@ -3,29 +3,29 @@
   "disks": [
     {
       "machine": "Indy",
-      "name": "shoji-0.1.0-nt4-indy.chd",
-      "url": "https://origami-dist.irix.fans/shoji/0.1.0/shoji-0.1.0-nt4-indy.chd",
+      "name": "shoji-VERSION-nt4-indy.chd",
+      "url": "https://origami-dist.irix.fans/shoji/0.1.1/shoji-0.1.1-nt4-indy.chd",
       "size": 106444897,
       "sha256": "9f56252a4e60828d7091566a5fcb00351bc9352a57c146647eac08d58c810abb"
     },
     {
       "machine": "O2",
-      "name": "shoji-0.1.0-nt4-o2.chd",
-      "url": "https://origami-dist.irix.fans/shoji/0.1.0/shoji-0.1.0-nt4-o2.chd",
+      "name": "shoji-VERSION-nt4-o2.chd",
+      "url": "https://origami-dist.irix.fans/shoji/0.1.1/shoji-0.1.1-nt4-o2.chd",
       "size": 106167765,
       "sha256": "318a1df0a5b6b46d4165cb41638de874501613cffda06e2bb93c32c86fbe30ca"
     },
     {
       "machine": "Origin 200",
-      "name": "shoji-0.1.0-nt4-origin200.chd",
-      "url": "https://origami-dist.irix.fans/shoji/0.1.0/shoji-0.1.0-nt4-origin200.chd",
+      "name": "shoji-VERSION-nt4-origin200.chd",
+      "url": "https://origami-dist.irix.fans/shoji/0.1.1/shoji-0.1.1-nt4-origin200.chd",
       "size": 106435335,
       "sha256": "bd106d46e954600ae9c58106509d872c5450a8ff0f6250dbad9f8bc1162974fa"
     },
     {
       "machine": "Origin 2000",
-      "name": "shoji-0.1.0-nt4-origin2000.chd",
-      "url": "https://origami-dist.irix.fans/shoji/0.1.0/shoji-0.1.0-nt4-origin2000.chd",
+      "name": "shoji-VERSION-nt4-origin2000.chd",
+      "url": "https://origami-dist.irix.fans/shoji/0.1.1/shoji-0.1.1-nt4-origin2000.chd",
       "size": 106403556,
       "sha256": "b9eb980104412ab19228c8ff9445b3c94aee1cff3e444e6caf59d683a16dc365"
     },
