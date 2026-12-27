@@ -34,6 +34,7 @@
 ## Origin 200 and 2000
 
 - With two processors or two nodes, some starts fail. Restart, or use one.
+- With two nodes, Setup can stall at its last step. Start the install again.
 - Sound recording is unreliable.
 - A blank disk cannot take an unattended install. Use the disk `sgimkiso --disk` writes, or answer Setup's questions.
 - No drawing or OpenGL test of IMPACT or InfiniteReality has passed.
