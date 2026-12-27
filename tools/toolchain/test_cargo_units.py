@@ -170,6 +170,10 @@ class RealBuildStdTests(unittest.TestCase):
             self.skipTest("no rust-src")
         tmp = pathlib.Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+        # the cache keeps units only by reflink, which ext4 and tmpfs lack
+        (tmp / "probe").write_text("")
+        if subprocess.run(["cp", "--reflink=always", str(tmp / "probe"), str(tmp / "probe2")], capture_output=True).returncode:
+            self.skipTest(f"{tmp} cannot reflink")
         crate = tmp / "crate"
         (crate / "src").mkdir(parents=True)
         (crate / "Cargo.toml").write_text('[package]\nname = "probe"\nversion = "0.0.0"\nedition = "2021"\n[profile.release]\npanic = "abort"\n')
