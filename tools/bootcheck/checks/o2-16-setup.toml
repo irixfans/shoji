@@ -1,8 +1,7 @@
 name = "o2-16-setup"
 about = """O2 (QEMU o2, R5000 module, little-endian CPU, 1 GiB) running NT 4.0 Setup from the rebuilt little-endian PROM as o2-prom-setup does, with ip32/setup-16's answer set (the installed system at 1280 x 1024 and 16 bits) from the Workstation CD. The disk it leaves is the one o2-gdi-scene-16 and its desktop checks boot. The facts stage is not run: this check keeps only the install, the Begin Logon box, the Logon Information dialog and the Start button, whose crops are measured by o2-gdi-scene-16 at 1280 x 1024 and 16 bits."""
 run = "PROM_UNPACK=... tools/bootcheck/boot o2-16-setup"
-# QEMU runs with -icount shift=3,sleep=off: the flash model's 150 us byte-load window is on QEMU's virtual clock, so a loaded host breaks the HAL's
-# env write without it (STOP 0x2E at the flash). The guest's own CRIME cold-reset store restarts the model.
+# QEMU runs without -icount. The guest's own CRIME cold-reset store restarts the model.
 
 [[marker]]
 re = 'Starting up the system'

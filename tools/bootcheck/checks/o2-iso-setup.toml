@@ -2,8 +2,7 @@ name = "o2-iso-setup"
 about = """o2-setup with the media a user builds: the CD is tools/sgimkiso's remastering of the NT 4.0 Workstation CD for this machine (the machine's answer file and OEM tree, TXTSETUP.SIF with our lines inserted, the PROM image under \\SHOJI) and the disk is the one it stages with the local source, as winnt.exe would on a real machine. Everything after the media is as in o2-setup. O2 (QEMU o2, R5000 module, little-endian CPU, 1 GiB) running NT 4.0 Setup itself from the rebuilt little-endian PROM with the NT ARC layer in its image, unattended. The layer finds no NT system on the disk and starts setupldr from the CD; text mode loads our HAL as the OEM HAL, stock aic78xx.sys, crime.sys under the frame-buffer entry's name for the loader, the OEM display entry crime.sys with crime.dll for the installed system, and macekbd.sys under i8042prt.sys's, copies the files and writes the boot variables to the flash environment; the guest restarts, boots what Setup installed for GUI mode, restarts again and boots the installed system to the Logon Information dialog and the desktop at 1280 x 1024 on the GBE; then the guest's logon batch writes FACTS.TXT, which the [[fact]] tables match. Every crop was measured at 1280 x 1024 on a Setup-made disk."""
 run = "tools/bootcheck/boot o2-iso-setup"
 close_welcome = true   # the answer set leaves the Welcome box on; Explorer starts the facts batch only after it closes
-# QEMU runs with -icount shift=3,sleep=off: the flash model's 150 us byte-load window is on QEMU's virtual clock, so a loaded host breaks the HAL's
-# env write without it (STOP 0x2E at the flash). The guest's own CRIME cold-reset store restarts the model.
+# QEMU runs without -icount. The guest's own CRIME cold-reset store restarts the model.
 
 [[marker]]
 re = 'Starting up the system'

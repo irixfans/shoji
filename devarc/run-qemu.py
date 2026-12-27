@@ -514,6 +514,14 @@ def console_args(board, d, log, send=None):
     return args
 
 
+def o2_timer(qemu, extra):
+    """Without -icount, a QEMU that has timer-cpu-time needs it for the DS2502 line; a later one dropped the property and refuses it."""
+    if "-icount" in extra.split():
+        return ""
+    props = subprocess.run([qemu, "-M", "o2,help"], capture_output=True, text=True, check=True).stdout
+    return ",timer-cpu-time=on" if "timer-cpu-time=" in props else ""
+
+
 def main():
     board, qemu, flash, disk, log = sys.argv[1:6]
     secs = float(sys.argv[6]) if len(sys.argv) > 6 else 60
@@ -532,7 +540,8 @@ def main():
                    f"o2,password-clear-input=0,rom-image={full},rom-size=524288,rom-offset=0,"
                    "rom-pad-byte=238,rom-at29c040a-protection=disabled,"
                    "rom-at29c040a-lower-lock=unlocked,rom-at29c040a-upper-lock=unlocked,"
-                   f"emu-id=42,processor={module[0]}",
+                   f"emu-id=42,processor={module[0]}"
+                   + o2_timer(qemu, os.environ.get("DEVARC_QEMU_ARGS", "")),
                    "-cpu", cpu or o2_byte_order(module[1]), "-m", "1G",
                    "-accel", "tcg,thread=single"]
         elif board == "ip30":

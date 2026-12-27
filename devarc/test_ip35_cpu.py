@@ -1,7 +1,9 @@
-"""What run-qemu.py decides for an IP35 machine: the processor model it picks and how it waits for QEMU's monitor."""
+"""What run-qemu.py decides per machine: the processor model, the accelerator, the O2 timer option and how it waits for QEMU's monitor."""
 import importlib.util
 import pathlib
+import types
 import unittest
+import unittest.mock
 
 HERE = pathlib.Path(__file__).resolve().parent
 spec = importlib.util.spec_from_file_location("run_qemu", HERE / "run-qemu.py")
@@ -21,6 +23,17 @@ class AccelTests(unittest.TestCase):
     def test_icount_takes_single_threaded_tcg_because_qemu_refuses_it_with_mttcg(self):
         self.assertEqual(run_qemu.ip35prom_accel("-drive if=none,id=d0 -icount shift=3,sleep=off"), "tcg,thread=single")
         self.assertEqual(run_qemu.ip35prom_accel("-drive if=none,id=d0"), "tcg,thread=multi")
+
+
+class O2TimerTests(unittest.TestCase):
+    def test_timer_cpu_time_is_asked_for_only_where_qemu_has_it_and_without_icount(self):
+        def help_text(out):
+            return unittest.mock.patch.object(run_qemu.subprocess, "run", return_value=types.SimpleNamespace(stdout=out))
+        with help_text("  timer-cpu-time=<bool>  - ...\n"):
+            self.assertEqual(run_qemu.o2_timer("qemu", ""), ",timer-cpu-time=on")
+            self.assertEqual(run_qemu.o2_timer("qemu", "-icount shift=4"), "")
+        with help_text("  processor=<string>\n"):
+            self.assertEqual(run_qemu.o2_timer("qemu", ""), "")
 
 
 class MonitorWaitTests(unittest.TestCase):

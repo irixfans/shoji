@@ -932,7 +932,7 @@ setup_profile() {
   octane2-vga-mp-setup) port=ip30 board=ip30 machine=octane2 ssmp=2 smem=256M card="-vga none -device VGA,bus=pci,addr=5,romfile=" ;;
   o2-setup|o2-16-setup|o2-32-setup|o2-server-setup)
     port=ip32 board=o2 machine=o2 ssmp=1 smem="" isp="-drive if=none,id=d0,format=raw -device scsi-hd,bus=aic0.0,scsi-id=1,drive=d0" scsi="-device scsi-cd,bus=aic0.0,scsi-id=4,drive=c0"
-    card="" extra="${BOOT_QEMU_EXTRA--icount shift=4,sleep=off}" ;;
+    card="" extra="${BOOT_QEMU_EXTRA-}" ;;
   indy-setup|indy-le-prom-setup) port=ip22 board=ip22 machine=indy_ip24 nfeatures=",newport" ssmp=1 smem="" scsi="cdrom scsi id 4" ;;
   indigo2-setup) port=ip22 board=ip22 machine=indigo2_ip22 nfeatures=",newport,indigo2" ssmp=1 smem="" scsi="cdrom scsi id 4" ;;
   # the Express board (iris's [graphics] board = "xz", run-iris.py's DEVARC_GRAPHICS) in the Indigo2's graphics slot, the stage's SGI-GR2 display node
@@ -1574,11 +1574,9 @@ case $check in o2-setup|o2-iso-setup|o2-16-setup|o2-32-setup|o2-server-setup)
   proof_stage
   [ -z "$blank" ] || export DEVARC_SCRIPT=$proof_script
   [ -z "${RELEASE_DISK:-}" ] || export DEVARC_SCRIPT="$(release_shutdown)" DEVARC_EXPECT_EXIT="$out/shutdown-exit.txt"
-  # -icount shift=4: the AT29C040A model's 150 us load window runs on QEMU's virtual clock, so a loaded host breaks the HAL's env write without icount, and
-  # at shift=3 the PROM's writer starts a page 100 us after the last and loses an unchanged-tail one (the PROM's own write of Setup's variables).
   # a blank-disk run ends at the desktop; QEMU is asked to quit so the disk the checks read below holds what the guest wrote
   DEVARC_QUIT=${blank:+1} DEVARC_PRELUDE=${blank:+$prelude} DEVARC_SHOTS=$shots DEVARC_INPUT=$keys DEVARC_STOP_AFTER=5 \
-    DEVARC_QEMU_ARGS="-drive if=none,id=d0,file=$out/media/disk.raw,format=raw -device scsi-hd,bus=aic0.0,scsi-id=1,drive=d0 -drive if=none,id=c0,file=$out/media/setup.iso,media=cdrom,readonly=on -device scsi-cd,bus=aic0.0,scsi-id=4,drive=c0 ${blank:+-nic user} ${BOOT_QEMU_EXTRA--icount shift=4,sleep=off}" \
+    DEVARC_QEMU_ARGS="-drive if=none,id=d0,file=$out/media/disk.raw,format=raw -device scsi-hd,bus=aic0.0,scsi-id=1,drive=d0 -drive if=none,id=c0,file=$out/media/setup.iso,media=cdrom,readonly=on -device scsi-cd,bus=aic0.0,scsi-id=4,drive=c0 ${BOOT_QEMU_EXTRA-}" \
     python3 "$repo/devarc/run-qemu.py" o2 "$QEMU_O2" "$flash" - "$out/serial.log" $secs
   # shellcheck disable=SC2086
   "$here/bootcheck" verify "$here/checks/$toml.toml" --log "$out/serial.log" $shotargs
@@ -1620,7 +1618,7 @@ case $check in o2-prom-irix)
   export TMPDIR=$WORK/tmp; mkdir -p "$TMPDIR"
   rm -f "$out/serial.log"
   DEVARC_O2_BYTE_ORDER=big DEVARC_QUIT=1 DEVARC_STOP_AFTER=15 DEVARC_UNTIL_LOG="login:" EXPECT_SECS=${EXPECT_SECS:-1800} \
-    DEVARC_PRELUDE=$o2irix_prelude DEVARC_QEMU_ARGS="$irix_args ${BOOT_QEMU_EXTRA--icount shift=4,sleep=off}" \
+    DEVARC_PRELUDE=$o2irix_prelude DEVARC_QEMU_ARGS="$irix_args ${BOOT_QEMU_EXTRA-}" \
     python3 "$repo/devarc/run-qemu.py" o2 "$QEMU_O2" "$out/prom.bin" - "$out/serial.log" ${SECS:-3600}
   echo "APPROXIMATION: the harness chose the CPU's byte order (DEVARC_O2_BYTE_ORDER=big). A real module's mode PROM sets it and firmware cannot (no write path); no mode-PROM emulator exists yet. The IRIX image is a published one, not built here." >"$out/notes.txt"
   "$here/bootcheck" verify "$here/checks/$toml.toml" --log "$out/serial.log" --note-file "$out/notes.txt"
@@ -2391,7 +2389,7 @@ if [ $port = ip32 ]; then
     rm -f "$out/net.pcap"
     flash=$out/prom.bin
     DEVARC_STOP_AFTER=300 DEVARC_SEQ=$("$here/serialtest" seq "$here/o2-net.script" "$out" "$here/checks/$toml.toml") \
-    DEVARC_QEMU_ARGS="-drive if=none,id=d0,file=$out/disk/big.img,format=raw -device scsi-hd,bus=aic0.0,scsi-id=1,drive=d0 -nic tap,id=n0,ifname=tap0,script=,downscript= -object filter-dump,id=fd,netdev=n0,file=$out/net.pcap ${BOOT_QEMU_EXTRA--icount shift=4,sleep=off}" \
+    DEVARC_QEMU_ARGS="-drive if=none,id=d0,file=$out/disk/big.img,format=raw -device scsi-hd,bus=aic0.0,scsi-id=1,drive=d0 -nic tap,id=n0,ifname=tap0,script=,downscript= -object filter-dump,id=fd,netdev=n0,file=$out/net.pcap ${BOOT_QEMU_EXTRA-}" \
       "$here/netns" python3 "$repo/devarc/run-qemu.py" o2 "$QEMU_O2" "$flash" - "$out/serial.log" $secs
     LC_ALL=C grep -a -o 'Reply from 198\.51\.100\.1: bytes=32 time[<=][0-9]*ms TTL=[0-9]*' "$out/disk/big.img" >"$out/guest-ping.txt" || :
     LC_ALL=C grep -a -o 'Reply from 198\.51\.100\.1: bytes=1400 time[<=][0-9]*ms TTL=[0-9]*' "$out/disk/big.img" >"$out/guest-ping1400.txt" || :
@@ -2416,7 +2414,7 @@ if [ $port = ip32 ]; then
     python3 "$here/serialtest" peer "$out" $((secs + 60)) &
     peer=$!
     DEVARC_SERIAL_B=chardev:sb DEVARC_SHOTS=$shots DEVARC_INPUT=$keys DEVARC_STOP_AFTER=5 \
-    DEVARC_QEMU_ARGS="-drive if=none,id=d0,file=$out/disk/big.img,format=raw$nt_snapshot -device scsi-hd,bus=aic0.0,scsi-id=1,drive=d0 -chardev socket,id=sb,path=$out/b.sock,server=on,wait=off -D $out/trace.txt -trace enable=serial_update_parameters ${BOOT_QEMU_EXTRA--icount shift=4,sleep=off}" \
+    DEVARC_QEMU_ARGS="-drive if=none,id=d0,file=$out/disk/big.img,format=raw$nt_snapshot -device scsi-hd,bus=aic0.0,scsi-id=1,drive=d0 -chardev socket,id=sb,path=$out/b.sock,server=on,wait=off -D $out/trace.txt -trace enable=serial_update_parameters ${BOOT_QEMU_EXTRA-}" \
       python3 "$repo/devarc/run-qemu.py" o2 "$QEMU_O2" "$flash" - "$out/serial.log" $secs
     kill "$peer" 2>/dev/null || :; wait "$peer" 2>/dev/null || :
     shotargs="--shot logon-dialog=$out/logon-dialog.ppm --shot desktop=$out/desktop.ppm --shot cmd=$out/cmd.ppm --shot done=$out/done.ppm --shot batch-done=$out/done.ppm --blob com1=$out/b.rx --blob trace=$out/trace.txt ${shotargs_facts:-}"
@@ -2506,7 +2504,7 @@ if [ $port = ip32 ]; then
   # the PS/2 trace a `ps2` blob asks for (proof_stage) goes to the emulator; o2-input adds the mouse's events to it
   [ -z "$input_check" ] || qemu_extra="${qemu_extra:-} -trace ps2_write_mouse -trace ps2_mouse_send_packet"
   DEVARC_SHOTS=$shots DEVARC_INPUT=$keys \
-  DEVARC_QEMU_ARGS="${qemu_extra:-} -drive if=none,id=d0,file=$out/disk/big.img,format=raw$nt_snapshot -device scsi-hd,bus=aic0.0,scsi-id=1,drive=d0 ${BOOT_QEMU_EXTRA--icount shift=4,sleep=off}" \
+  DEVARC_QEMU_ARGS="${qemu_extra:-} -drive if=none,id=d0,file=$out/disk/big.img,format=raw$nt_snapshot -device scsi-hd,bus=aic0.0,scsi-id=1,drive=d0 ${BOOT_QEMU_EXTRA-}" \
     python3 "$repo/devarc/run-qemu.py" o2 "$QEMU_O2" "$flash" \
     "$([ $ramdisk = 0 ] && echo - || echo "$out/disk/ramdisk.img")" "$out/serial.log" $secs
   fi

@@ -89,8 +89,8 @@ there when `chainload/ip22` is built with `ramdisk`), and the memory list keeps 
   `IP32-Internal Bus` adapter. The GBE comes up as the PROM brings it up for 1024 by 768 at 60 Hz (`src/gbe.rs`, its pixel clock the PROM's 65 MHz).
   The environment is the PROM's own `env` segment at 0x4000 of the boot flash (checksummed header and body, big-endian words), created
   with the PROM's defaults when the flash has none and kept sector by sector. The AT29C040A cannot be read while it programs, so the
-  load and the wait run from a RAM routine copied at start, with a RAM exception vector that skips a store the model refuses (it ends
-  a load whose bytes arrive more than 150 us of virtual time apart, which a busy host causes) and a verify-and-retry in the caller. At
+  load and the wait run from a RAM routine copied at start, with a RAM exception vector that skips a store the model refuses (it once
+  ended a load whose bytes arrived more than 150 us apart, which a busy host causes, and no longer does) and a verify-and-retry in the caller. At
   the loaders' `FlushAllCaches` the data cache is written back and the instruction cache invalidated by index (the PROM's sequence), and the controllers are put back in reset, as they come up at power on, which NT's driver waits for.
 
 - **O2 inside the PROM (`o2prom`).** The layer of [authentic-firmware](../docs/designs/authentic-firmware.md) step 3. It does none of the above

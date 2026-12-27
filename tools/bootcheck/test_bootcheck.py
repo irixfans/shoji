@@ -1254,10 +1254,9 @@ class O2IrixCheckTest(unittest.TestCase):
         self.assertIn("PROM_OS_TYPE=irix PROM_AUTOLOAD=No", boot)
         self.assertIn("send:ls dksc(0,1,8);expect:> #6;send:boot;expect:sash: ;send:boot -f dksc(0,1,0)/unix'", boot)
 
-    def test_the_monitors_flash_writes_run_at_the_icount_that_spaces_the_pages(self):
-        # without -icount the PROM's second page follows the first inside the flash model's load window and the monitor's setenv takes a bus error
+    def test_the_irix_check_runs_without_icount(self):
         boot = (HERE / "boot").read_text()
-        self.assertIn('DEVARC_QEMU_ARGS="$irix_args ${BOOT_QEMU_EXTRA--icount shift=4,sleep=off}"', boot)
+        self.assertIn('DEVARC_QEMU_ARGS="$irix_args ${BOOT_QEMU_EXTRA-}"', boot)
 
     def test_the_irix_variables_are_set_at_the_monitor_not_seeded(self):
         # sash is loaded from the volume header at dksc(0,1,8) and then loads /unix from partition 0; no image seeds a boot variable
@@ -3888,11 +3887,14 @@ class O2SerialTest(unittest.TestCase):
         self.assertEqual([x for x in c["screen"] if x["shot"] != "batch-done"], a["screen"])
         self.assertEqual([x["shot"] for x in c["screen"]][-1], "batch-done")
 
-    def test_the_runs_that_boot_macenet_use_icount(self):
-        # the HAL reads eaddr by one-wire bit-banging, which QEMU's part judges in virtual time: without -icount macenet fails to start
-        for tail in ("net.pcap ${BOOT_QEMU_EXTRA--icount shift=4,sleep=off}\"", "serial_update_parameters ${BOOT_QEMU_EXTRA--icount shift=4,sleep=off}\"",
-                     "drive=d0 ${BOOT_QEMU_EXTRA--icount shift=4,sleep=off}\" \\\n    python3 \"$repo/devarc/run-qemu.py\" o2"):
+    def test_the_runs_that_boot_macenet_run_without_icount(self):
+        # run-qemu.py keeps the DS2502 line, which eaddr is read over, good without -icount
+        for tail in ("net.pcap ${BOOT_QEMU_EXTRA-}\"", "serial_update_parameters ${BOOT_QEMU_EXTRA-}\""):
             self.assertIn(tail, self.BOOT)
+
+    def test_the_o2_desktop_runs_use_no_icount_on_either_module(self):
+        self.assertIn("drive=d0 ${BOOT_QEMU_EXTRA-}\" \\\n    python3 \"$repo/devarc/run-qemu.py\" o2", self.BOOT)
+        self.assertNotIn("o2_icount", self.BOOT)
 
     def test_the_trace_pattern_needs_the_load_loopback_and_both_modes_twice(self):
         (rx,) = [x["re"] for x in self.toml("o2-serial")["blob"] if x["name"] == "trace"]
@@ -4446,7 +4448,7 @@ class SetupProfileTest(unittest.TestCase):
 
     def test_the_o2_and_indy_lines_name_the_machines_the_branches_start(self):
         o2 = self.profile("o2-setup")
-        self.assertEqual((o2["machine"], o2["stage"], o2["extra"]), ("o2", "o2prom", "-icount shift=4,sleep=off"))
+        self.assertEqual((o2["machine"], o2["stage"], o2["extra"]), ("o2", "o2prom", ""))
         for part in (o2["isp"], o2["scsi"]):
             self.assertIn(part.replace("-drive if=none,id=d0,format=raw ", "").replace("-device scsi-cd,", "").replace("-device scsi-hd,", ""), self.BOOT)
         self.assertEqual(self.profile("o2-setup", BOOT_QEMU_EXTRA="")["extra"], "")
