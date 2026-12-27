@@ -8,8 +8,7 @@
 - An attended install does not detect the network adapter. Press Start Search, then Select from list, and pick the SGI adapter.
 - The ready-made disks and unattended installs have no Administrator password. Set one before you connect them to a network.
 - NT Server is not supported.
-- No test has booted a ready-made disk in CHD form. The same firmware has booted raw disk files.
-- The commands in these pages come from the test scripts. Nobody has typed them by hand.
+- The ready-made disk commands have been followed by hand, from the published downloads, on the Indy, Origin 200 and Origin 300 only.
 
 ## Indy
 

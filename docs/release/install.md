@@ -13,8 +13,13 @@ Start with the ready-made disk. To install from your own NT CD, go to [Install f
 | [Origin 200 and 2000](origin.md) | `shoji-VERSION-ip27.tar.gz` | `shoji-VERSION-nt4-origin200.chd`, `-origin2000.chd` | QEMU |
 | [Origin 300, Fuel, Origin 350, Tezro, Onyx 350](origin300.md) | `shoji-VERSION-ip35.tar.gz` | `shoji-VERSION-nt4-origin300.chd`, `-fuel.chd`, `-origin350.chd`, `-tezro.chd`, `-onyx350.chd` | QEMU |
 
-Get the shoji files from [shoji.irix.fans/downloads](https://shoji.irix.fans/downloads/), and QEMU release `sgi-origami-QEMU-VERSION` from
-[qemu-sgi-origami](https://github.com/jamesbraid/qemu-sgi-origami/releases). Everything runs on Linux x86-64.
+Get the shoji files from [shoji.irix.fans/downloads](https://shoji.irix.fans/downloads/), or the archives straight from
+[the GitHub release](https://github.com/irixfans/shoji/releases). Check them with `sha256sum -c --ignore-missing SHA256SUMS`. For QEMU, get
+`sgi-origami-QEMU-VERSION-linux-x86_64.tar.gz` from [qemu-sgi-origami](https://github.com/jamesbraid/qemu-sgi-origami/releases), unpack it and
+put its `bin` folder first on your `PATH`, so the commands below run this QEMU and not your distribution's.
+
+You need a Linux x86-64 desktop. QEMU needs glibc 2.35 or newer, PulseAudio and ALSA libraries and libudev. iris needs glibc 2.39 or newer, a
+libstdc++ that has `GLIBCXX_3.4.30`, and the X libraries `libXcursor` and `libXfixes`.
 
 ## Run the ready-made disk
 
@@ -22,9 +27,13 @@ Get the shoji files from [shoji.irix.fans/downloads](https://shoji.irix.fans/dow
 2. Copy the disk into that folder.
 3. Run your machine's command there.
 
-The disk holds Microsoft's Windows NT 4.0 Workstation. At the logon screen, press Ctrl+Alt+Del and log on as Administrator with no password;
-the computer name is `PROBE`. Do not connect it to a network you care about. The emulator writes your changes back into the disk file, so keep
-a copy of the download.
+The disk holds Microsoft's Windows NT 4.0 Workstation. At the logon screen, click into the emulator window, press Ctrl+Alt+Del and log on
+as Administrator with no password; the computer name is `PROBE`. If your desktop takes Ctrl+Alt+Del for itself, type `sendkey ctrl-alt-delete` at QEMU's
+`(qemu)` prompt instead. Do not connect it to a network you care about.
+
+While it runs, the emulator keeps your changes in a second file beside the disk, `DISK.chd.diff.chd`. To stop, shut NT down, then type
+`quit` at the `(qemu)` prompt and wait: QEMU folds the changes into the disk, which takes about a minute and shows a percentage. Killing it
+instead leaves the disk unchanged and the extra files beside it. Stopping iris with Ctrl+C also leaves the disk unchanged and keeps the `.diff.chd` file.
 
 ### Indy
 
@@ -32,8 +41,6 @@ a copy of the download.
 echo 'devices = []' > iris.toml
 ./iris --machine indy_ip24 --prom firmware/devarc/flash-indy.bin --nvram nvram.bin --scsi2 shoji-VERSION-nt4-indy.chd
 ```
-
-iris needs glibc 2.39 or newer and a libstdc++ that has `GLIBCXX_3.4.30`.
 
 ### O2
 
