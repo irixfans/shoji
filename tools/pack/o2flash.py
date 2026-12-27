@@ -10,7 +10,7 @@ flash dump. The procedure is docs/designs/o2-flash-install.md. The routes:
   programmer  the 512 KiB file as it is, written to the part with an external programmer.
   serial      the first stage's recovery loader (UART A, Intel HEX). It refuses addresses below flash 0x4000,
               so it can only carry an image whose first 16 KiB is the stock first stage, byte for byte.
-  SGI's own   unknown: what writes `ip32prom.image` on an O2 and which header words it checks are not held.
+  SGI's own   unknown: IRIX's `flashinst` takes a container with a `PROM` header, which is not built here.
 """
 import argparse
 import pathlib
@@ -96,8 +96,8 @@ def check(image, stock=None):
         out.append(("serial loader", "refused", plan))
     else:
         out.append(("serial loader", "ok", f"pages {plan[0]:#x} to {plan[1]:#x} ({(plan[1] - plan[0]) // PAGE} pages)"))
-    # unknown: chips platforms/ip32/prom-software.md holds the file's magic and length word only
-    out.append(("SGI's own tool", "unknown", "what writes ip32prom.image on an O2 and which header words it checks are not held"))
+    # chips software/firmware/ip32/prom-software.md has the header; no container writer yet
+    out.append(("SGI's own tool", "unknown", "IRIX flashinst writes a container with a PROM header, which is not built here"))
     return out
 
 

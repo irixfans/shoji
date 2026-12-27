@@ -1,6 +1,6 @@
 # Putting a built image into a real O2's flash
 
-Nothing here has run on a real O2. The steps follow the stock PROM's code and the part's marking, graded as in the chips repository's `platforms/ip32` pages (`prom-sloader.md`, `prom-rom.md`, `prom-software.md`). The image is the 524,288-byte `prom.bin` that `tools/bootcheck/o2prom-image.sh` builds (dual image with `PROM_DUAL=1`). Its host check is [`tools/pack/o2flash.py`](../../tools/pack/o2flash.py), which runs after every dual pack.
+Nothing here has run on a real O2. The steps follow the stock PROM's code and the part's marking, graded as in the chips repository's `software/firmware/ip32` pages (`prom-sloader.md`, `prom-rom.md`, `prom-software.md`). The image is the 524,288-byte `prom.bin` that `tools/bootcheck/o2prom-image.sh` builds (dual image with `PROM_DUAL=1`). Its host check is [`tools/pack/o2flash.py`](../../tools/pack/o2flash.py), which runs after every dual pack.
 
 ## What the check says
 
@@ -30,7 +30,9 @@ The stock first stage runs this loader only when `post1` or `firmware` is missin
 
 ## Route 3: SGI's own tool
 
-**Unknown.** The held evidence gives the shipped `ip32prom.image` as a 256-byte header (magic `PROM`, flash length at `+0x0c`) before the flash contents, and no document or binary held shows which IRIX or PROM command writes it to an O2, or whether it checks other header words (they differ between releases and mean nothing we have read). We do not build a container: a file in that shape that the tool might reject, or accept and flash wrongly, would be a guess presented as a result. `o2flash.py check` prints `unknown` for it. The fact belongs in chips `platforms/ip32/prom-software.md`.
+IRIX's `/sbin/flashinst` writes a container, not the raw image: a 256-byte header (magic `PROM`) followed by the flash contents. IRIX's installer runs it after installing the base software, in whole-flash mode from offset 0; the 4.18 command monitor names no command that writes the flash. It checks the magic, the body sum, the length, the PROM version (it skips an image no newer than the installed one) and the CPU-module mask (chips `software/firmware/ip32/prom-software.md`, "The container header and what writes it", at `00307b014`; established for the 4.18 header and the 6.5-base and 6.5.30 binaries' messages). Unknown: whether a release differs in a check.
+
+We do not build that container yet, so `o2flash.py check` still prints `unknown` for this route.
 
 ## What is not covered
 
