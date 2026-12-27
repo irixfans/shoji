@@ -1,5 +1,15 @@
 # O2 PROM from the decompile-to-Rust pipeline
 
+## 2026-12-26: everything linked reaches the IRIX console login
+
+The newest units (1296 of 1425 pass their check) declare `cache_decode_config` and `run_boot_action` with `u32`, and
+`call_on_fresh_stack` with a function pointer and a stack pointer. With the old hand-written signatures the callers did
+not compile, and without `call_on_fresh_stack`'s the boot died with a nested exception after menu option 1.
+
+With the three fixed, big-endian, `--trap-missing`, on QEMU's O2 without `-icount`: every unit linked but two that do
+not compile (one `halt_baddata` trap), menu option 1 reaches `m-all console login:`. The menu's item numbers are
+still missing (`) Start System`).
+
 ## 2026-12-26: all units boot to the IRIX login again
 
 A newer set of units (1286 of 1425 pass their check), same setup, no engine output edited.

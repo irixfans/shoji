@@ -11,7 +11,7 @@ extern "C" {
 /// # Safety
 /// Firmware start-up state only. An action from 0 to 7 does not return.
 #[no_mangle]
-pub unsafe extern "C" fn run_boot_action(action: i32) {
+pub unsafe extern "C" fn run_boot_action(action: u32) {
     match action {
         0 | 1 | 7 => {
             if action != 7 {

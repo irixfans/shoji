@@ -1,5 +1,5 @@
 extern "C" {
-    fn cache_decode_config(config: i32);
+    fn cache_decode_config(config: u32);
     fn copy_cache_ops(count: i32);
     fn cache_flush_l1();
     fn dcache_tag_match();
@@ -15,7 +15,7 @@ pub unsafe extern "C" fn cache_init_maybe_sc() {
     let word = |address: u32| address as *mut u32;
     // kept across the call: the decoder leaves its argument alone and it is used again here
     let config = recomp_rt::mfc0::<16>();
-    cache_decode_config(config as i32);
+    cache_decode_config(config);
     // both primary caches are two-way
     let data_way = read_volatile(word(0x8106_0034)) >> 1;
     let instruction_way = read_volatile(word(0x8106_0030)) >> 1;

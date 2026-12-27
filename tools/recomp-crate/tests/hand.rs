@@ -100,8 +100,8 @@ pub unsafe extern "C" fn flush_caller() {
 "#),
     // the cache set-up's callees log their calls at 0x80200200; the decoder leaves the L1 sizes
     (0x8100_5100, r#"#[no_mangle]
-pub unsafe extern "C" fn cache_decode_config(config: i32) {
-    core::ptr::write_volatile(0x8020_0200 as *mut i32, config);
+pub unsafe extern "C" fn cache_decode_config(config: u32) {
+    core::ptr::write_volatile(0x8020_0200 as *mut u32, config);
     core::ptr::write_volatile(0x8106_0030 as *mut u32, 0x8000);
     core::ptr::write_volatile(0x8106_0034 as *mut u32, 0x4000);
 }
@@ -116,11 +116,20 @@ pub unsafe extern "C" fn copy_cache_ops(count: i32) {
     (0x8100_5800, "#[no_mangle]\npub unsafe extern \"C\" fn cache_op_noop() {}\n"),
     // a translated caller of the menu actions, with the type the translator gives it
     (0x8100_0370, r#"extern "C" {
-    fn run_boot_action(action: i32);
+    fn run_boot_action(action: u32);
 }
 #[no_mangle]
-pub unsafe extern "C" fn action_caller(action: i32) {
+pub unsafe extern "C" fn action_caller(action: u32) {
     run_boot_action(action);
+}
+"#),
+    // and one of the stack switch
+    (0x8100_0380, r#"extern "C" {
+    fn call_on_fresh_stack(a: u32, b: u32, c: u32, f: Option<unsafe extern "C" fn() -> i32>, top: *mut u8) -> i32;
+}
+#[no_mangle]
+pub unsafe extern "C" fn stack_caller(f: Option<unsafe extern "C" fn() -> i32>, top: *mut u8) -> i32 {
+    call_on_fresh_stack(1, 2, 3, f, top)
 }
 "#),
     // the menu actions' callees
