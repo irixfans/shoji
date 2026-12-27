@@ -584,8 +584,10 @@ run_steps() {
 if [ -n "${SHOJI_NATIVE:-}" ]; then
   [ -n "$work" ] || { echo "build-all: -w WORK_DIR is required inside the image" >&2; exit 2; }
   mkdir -p "$work"
-  [ -e /src ] || ln -s "$repo" /src
-  [ -e /w ] || ln -s "$(cd "$work" && pwd)" /w
+  # GitHub runs jobs unprivileged with sudo; the forge and the image run as root
+  as_root=$(command -v sudo || true)
+  [ -e /src ] || $as_root ln -s "$repo" /src
+  [ -e /w ] || $as_root ln -s "$(cd "$work" && pwd)" /w
   mkdir -p -m 700 /tmp/xdg
   export PATH=$here/shim:$PATH  # cargo reuses the standard library compiled by earlier builds (tools/toolchain/shim/cargo)
   mkdir -p /w/home /w/prefix
