@@ -37,6 +37,9 @@ Every row's log and its scheduler id are in the evidence store under `shoji-fina
 - `indy-dump` first failed: iris wrote its disk overlay back one sector at a time, past the check's 900 s wait. iris
   `v2026.12.26` writes runs of sectors together, and the row passes on it.
 - `onyx350-vpro-iso-setup` (no row) logged on and wrote its facts, and the VPro's screen stayed black. The cause is not found.
+- `origin350-le-prom-desktop` (no row) rewrites the boot flash before it boots, and on -21 that takes about the ten minutes
+  its console wait allows, so it passes or times out with the host's load. It passes on sgi-origami `3dd7854ecaca`, not yet
+  released, which writes the flash in under a minute.
 
 ## Indy
 
