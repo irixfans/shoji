@@ -112,7 +112,7 @@ pub const TRIANGLE_WORDS: usize = 2 + 3 * 8 + 1 + 4;
 
 /// One triangle: per vertex a colour (three bytes, red first) then the float position (x, y, z in the pixel units of the
 /// quad's integer corners), one chunk. libGLcore sends the same begin, attribute, position and end words for a triangle; the
-/// words that allocate a depth buffer are unknown (the clear depth's scale is published), so the caller leaves depth testing off.
+/// depth state is set around it by [`depth_on`].
 pub fn triangle<S: Sink>(s: &mut S, xyz: [[f32; 3]; 3], rgb: [[u8; 3]; 3]) {
     let mut b = Buf::<TRIANGLE_WORDS>::new();
     b.extend(&[CMD_PRIM_BEGIN, TRIANGLES]);
@@ -122,6 +122,41 @@ pub fn triangle<S: Sink>(s: &mut S, xyz: [[f32; 3]; 3], rgb: [[u8; 3]; 3]) {
     b.push(CMD_PRIM_END);
     b.extend(&QUICK_SETTLE);
     s.put(b.done());
+}
+
+/// The far plane in position z units, the depth clear's operand (odsy `devices/buzz/raster.md`, "The depth clear").
+pub const Z_FAR: f32 = 8_589_901_824.0;
+const RASTER_ENABLES: u32 = 0x0001_0404;
+const DEPTH_FUNC: u32 = 0x0001_0420;
+const WRITE_MASK: u32 = 0x0001_0452;
+const DEPTH_TEST: u32 = 1 << 16;
+const DEPTH_WRITE: u32 = 1 << 24;
+const COLOUR_WRITE: u32 = 0x00f0_0000;
+
+/// Turns the depth test on with GL's comparison less `GL_NEVER`; colour and depth writes as asked. The buffer is inside each
+/// framebuffer pixel, so nothing is allocated (odsy `devices/buzz/measured.md` section 8, inferred).
+pub fn depth_on<S: Sink>(s: &mut S, func: u32, colour: bool, write: bool) {
+    let mask = if colour { COLOUR_WRITE } else { 0 } | if write { DEPTH_WRITE } else { 0 };
+    s.put(&[RASTER_ENABLES, DEPTH_TEST, DEPTH_FUNC, func & 7, WRITE_MASK, mask]);
+}
+
+/// Back to what the console leaves: every test off, colour writes on.
+pub fn depth_off<S: Sink>(s: &mut S) {
+    s.put(&[RASTER_ENABLES, 0, WRITE_MASK, COLOUR_WRITE]);
+}
+
+/// Writes depth `z` (0.0 to 1.0) over (`x0`, `y0`) to (`x1`, `y1`) and no colour: a quad whose test always passes.
+pub fn depth_clear<S: Sink>(s: &mut S, x0: i32, y0: i32, x1: i32, y1: i32, z: f32) {
+    depth_on(s, 7, false, true);
+    let mut b = Buf::<{ 2 + 4 * 4 + 1 + 4 }>::new();
+    b.extend(&[CMD_PRIM_BEGIN, QUADS]);
+    for (x, y) in [(x0, y0), (x1, y0), (x1, y1), (x0, y1)] {
+        b.extend(&[VERTEX3F, float(x), float(y), (z * Z_FAR).to_bits()]);
+    }
+    b.push(CMD_PRIM_END);
+    b.extend(&QUICK_SETTLE);
+    s.put(b.done());
+    depth_off(s);
 }
 
 /// One cell of pixels: `w` (1 to [`CELL_WIDTH_MAX`]) columns and `h` rows at (`x`, `y`).

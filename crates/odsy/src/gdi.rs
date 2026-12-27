@@ -36,7 +36,7 @@ use mmio::Io;
 
 use crate::fifo::{Fifo, Stage, BURST_WORDS};
 use crate::probe::microcode_ready;
-use crate::words::{pio_cell, quad_fill, rect_copy, triangle, Cell, CELL_WIDTH_MAX};
+use crate::words::{depth_clear, depth_off, depth_on, pio_cell, quad_fill, rect_copy, triangle, Cell, CELL_WIDTH_MAX, Z_FAR};
 use crate::Window;
 use cmd_core::{Accounting, Stall};
 
@@ -169,17 +169,33 @@ impl<B: Io + Stall> Chip for Gdi<B> {
     }
 
     fn gl_triangle(&mut self, t: &GlTri) -> bool {
-        // unknown: the words that allocate a depth buffer in board memory are not published (design request V9), so a depth-tested triangle is refused and the ICD sends pixels
-        if t.depth || self.fifo.acct.is_dead() || !t.xyz.iter().flatten().all(|v| v.is_finite()) {
+        if self.fifo.acct.is_dead() || !t.xyz.iter().flatten().all(|v| v.is_finite()) {
             return false;
         }
         let rgb = t.rgba.map(|c| [channel(c[0]), channel(c[1]), channel(c[2])]);
         let mut bus = Tally { bus: &mut self.bus, writes: &mut self.writes, reads: &mut self.reads };
         let mut out = Stage::new(&mut self.fifo, &mut bus, &mut self.stage);
-        triangle(&mut out, t.xyz, rgb);
+        if t.depth {
+            depth_on(&mut out, t.depth_func, true, t.depth_write);
+            triangle(&mut out, t.xyz.map(|[x, y, z]| [x, y, z * Z_FAR]), rgb);
+            depth_off(&mut out);
+        } else {
+            triangle(&mut out, t.xyz, rgb);
+        }
         let ok = out.finish().is_ok();
         self.tris += ok as u32;
         ok
+    }
+
+    fn gl_clear_depth(&mut self, r: Rect, value: u32) {
+        if r.is_empty() || self.fifo.acct.is_dead() {
+            return;
+        }
+        let mut bus = Tally { bus: &mut self.bus, writes: &mut self.writes, reads: &mut self.reads };
+        let mut out = Stage::new(&mut self.fifo, &mut bus, &mut self.stage);
+        depth_clear(&mut out, r.left, r.top, r.right, r.bottom, (value & 0xff_ffff) as f32 / 0xff_ffff as f32);
+        // as with a push, a dead board is the accounting's to report
+        let _ = out.finish();
     }
 
     fn gl_triangles(&self) -> u32 {

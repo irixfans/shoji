@@ -515,9 +515,8 @@ fn the_head_draws_a_triangle_with_rounded_clamped_colours_and_counts_it() {
 }
 
 #[test]
-fn a_depth_tested_or_non_finite_triangle_is_refused_and_touches_nothing() {
+fn a_non_finite_triangle_is_refused_and_touches_nothing() {
     let mut g = gl_gdi(Board::ready());
-    assert!(!g.gl_triangle(&gl_tri(true)));
     for bad in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
         let mut t = gl_tri(false);
         t.xyz[1][2] = bad;
@@ -525,6 +524,30 @@ fn a_depth_tested_or_non_finite_triangle_is_refused_and_touches_nothing() {
     }
     assert!(g.bus.rec.ops.is_empty());
     assert_eq!(g.gl_triangles(), 0);
+}
+
+#[test]
+fn a_depth_tested_triangle_turns_the_test_on_and_off_and_scales_z_to_the_far_plane() {
+    let mut g = gl_gdi(Board::ready());
+    let mut t = gl_tri(true);
+    t.xyz = [[1.0, 2.0, 0.5], [3.0, 4.0, 0.0], [5.0, 6.0, 1.0]];
+    assert!(g.gl_triangle(&t));
+    let w = g.bus.stored();
+    // depth test (0x004 bit 16), LESS, colour and depth writes
+    assert_eq!(w[..6], [0x10404, 0x1_0000, 0x10420, 1, 0x10452, 0x01f0_0000]);
+    let z: Vec<u32> = (0..3).map(|v| w[6 + 2 + 8 * v + 7]).collect();
+    assert_eq!(z, [0x4f7f_ffc0, 0, 0x4fff_ffc0]);
+    assert_eq!(w[w.len() - 4..], [0x10404, 0, 0x10452, 0x00f0_0000]);
+}
+
+#[test]
+fn a_depth_clear_is_a_quad_that_writes_depth_and_no_colour() {
+    let mut g = gl_gdi(Board::ready());
+    g.gl_clear_depth(Rect { left: 2, top: 3, right: 10, bottom: 11 }, 0xff_ffff);
+    let w = g.bus.stored();
+    assert_eq!(w[..8], [0x10404, 0x1_0000, 0x10420, 7, 0x10452, 0x0100_0000, 0x14400, 7]);
+    assert_eq!(w[8..12], [0x8080_cc03, 2.0f32.to_bits(), 3.0f32.to_bits(), 0x4fff_ffc0]);
+    assert_eq!(w[w.len() - 4..], [0x10404, 0, 0x10452, 0x00f0_0000]);
 }
 
 #[test]
