@@ -166,3 +166,12 @@ Taking the unit behind each trap as passing in turn (diagnostic only; each of th
 After those, the passing image stops where the every-unit one does: a data bus error (cause 0x1c) on the load in the
 address probe, at 0xbf46a07c. SGI's handler returns from the armed buffer and the probe answers 1; our
 `recomp_exception` only reports and stops. That is the next thing to write. No boot reaches the PROM menu.
+
+## 2026-12-27: returning through the armed fault buffer
+
+`recomp_exception` now does what SGI's handler does with an armed buffer
+([spec](../research/specs/spec-fw-recomp-hand-ip24.md)). Big-endian on iris `2311cb13d` (`indy_ip24`, no display option
+changed), the passing image with the units behind the six earlier traps taken as passing (diagnostic only) gets past
+the address probe's data bus error. It stops in the Newport set-up, on the trap for `Ng1RegisterInit`
+(`shoji: exception 00000024 bfc2bb40 bf46a07c`), whose unit is `differs`. Taking the unit behind each trap as passing in
+turn, the next ones are `Ng1DacInit`, `Ng1CmapInit`, `rex3Clear` and 0xbfc195f4. No boot reaches the PROM menu.

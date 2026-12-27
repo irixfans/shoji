@@ -21,8 +21,15 @@ arms that buffer, loads from the address into register 0 (another width prints t
 waits 10 microseconds (0xbfc10ab8) for the error. Both ways it then restores the vectors (0xbfc0ec54), Status and the
 fault buffer word.
 
-A translation loses the load, its result being unused. Our exception handler does not yet return through an armed
-buffer, so a load that does fault is reported and stops.
+A translation loses the load, its result being unused.
+
+## Exceptions (0xbfc39680)
+
+With Status.BEV clear, SGI's handler clears the CPU and GIO error status (0xbfa000ec and 0xbfa000fc big-endian,
+0xbfa000e8 and 0xbfa000f8 little-endian) and, when the fault buffer word is not 0, clears that word and does
+`longjmp(buffer, 1)`. Ours does the same, except that a breakpoint (our missing-routine traps) or a cache error is
+reported whatever is armed, and that it clears the error status only when it returns. The boot vectors have their own
+handler in SGI's PROM, which looks at no buffer.
 
 ## Serial console set-up (0xbfc039e0)
 

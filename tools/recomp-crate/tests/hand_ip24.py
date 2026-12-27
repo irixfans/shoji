@@ -156,7 +156,9 @@ class Cpu(Board):
     def step(self, uc, pc, size, _):
         w = int.from_bytes(uc.mem_read(pc & 0x1FFFFFFF, 4), ORDER)
         rt, rd = w >> 16 & 31, w >> 11 & 31
-        if w >> 26 == 0x2F:
+        if w == 0x42000018 and 14 in self.cp0:
+            uc.reg_write(mc.UC_MIPS_REG_PC, self.cp0[14])
+        elif w >> 26 == 0x2F:
             address = (uc.reg_read(mc.UC_MIPS_REG_0 + (w >> 21 & 31)) + (w & 0xFFFF)) & 0xFFFFFFFF
             self.ops.append((rt, address, pc >> 29))
             if self.scache and rt == 0x0B:
@@ -307,6 +309,42 @@ class JumpBuffer(unittest.TestCase):
         # it returns from the setjmp again, with its registers, and 1 for 0
         self.assertEqual(b.call("recomp_longjmp", buf, 0), 1)
         self.assertEqual([b.uc.reg_read(mc.UC_MIPS_REG_0 + n) for n in kept], [0x1000 + n for n in kept])
+
+
+class Fault(unittest.TestCase):
+    ARMED, BUFFER = 0x08740E94, 0x88001000
+    KEPT = [16, 17, 18, 19, 20, 21, 22, 23, 30]
+
+    def take(self, code, status=0x30410001 & ~0x400000):
+        """An exception with a buffer armed by setjmp; what the handler left, run until it returns there or gives up."""
+        b = Cpu()
+        for n in self.KEPT:
+            b.uc.reg_write(mc.UC_MIPS_REG_0 + n, 0x1000 + n)
+        b.call("recomp_setjmp", self.BUFFER)
+        b.uc.mem_write(self.ARMED, self.BUFFER.to_bytes(4, ORDER))
+        for n in self.KEPT:
+            b.uc.reg_write(mc.UC_MIPS_REG_0 + n, 0)
+        b.uc.reg_write(mc.UC_MIPS_REG_29, 0xA87F0000)
+        b.uc.reg_write(mc.UC_MIPS_REG_CP0_STATUS, status)
+        b.cp0.update({8: 0, 13: code << 2, 14: 0x88002000})
+        b.regs[0xE8], b.regs[0xF8] = 0x400, 0x800
+        back = b.run(b.at["exception_entry"], 0xBFC00000 | (RETURN & 0xFFFFF), 100_000)
+        return b, back
+
+    def test_a_fault_returns_from_the_armed_buffers_setjmp(self):
+        b, back = self.take(7)
+        self.assertTrue(back, b.out)
+        self.assertEqual(b.uc.reg_read(mc.UC_MIPS_REG_2), 1)
+        self.assertEqual(b.uc.reg_read(mc.UC_MIPS_REG_29), 0xA87FE000)
+        self.assertEqual([b.uc.reg_read(mc.UC_MIPS_REG_0 + n) for n in self.KEPT], [0x1000 + n for n in self.KEPT])
+        # disarmed, and the bus error interrupt's source cleared
+        self.assertEqual((bytes(b.uc.mem_read(self.ARMED, 4)), b.regs[0xE8], b.regs[0xF8], b.out), (bytes(4), 0, 0, b""))
+
+    def test_a_breakpoint_a_cache_error_or_a_boot_vector_fault_is_still_reported(self):
+        for code, status in ((9, 0x30010001), (7, 0x30010005), (7, 0x30410001)):
+            b, back = self.take(code, status)
+            self.assertFalse(back, (code, hex(status)))
+            self.assertIn(b"shoji: exception", b.out)
 
 
 class Probe(unittest.TestCase):
