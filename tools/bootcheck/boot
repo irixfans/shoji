@@ -2320,7 +2320,7 @@ elif [ -n "$setup_check" ]; then
       printf '%s\r\n' ':waitfacts' 'find "==== winmsd-end" %SystemDrive%\FACTS.TXT>nul' 'if not errorlevel 1 goto gofacts' 'ping -n 11 127.0.0.1>nul' 'goto waitfacts' ':gofacts' 'call %SystemRoot%\FACTS.BAT' 'color 2f' 'ping -n 100000 127.0.0.1>nul' >>"$out/SERIAL.BAT"
       bench_batch "$out/BENCH.BAT" 'D:\SERIAL.BAT'; batch=1; files="/o/PAT.BIN /o/SERIAL.BAT" ;;
     # the Indy's SCC makes no 115200, so its batch moves the pattern at 9600 and 38400; the batch finds the COM name channel A got
-    indy-serial|indigo2-serial) "$here/serialtest" pattern "$out" >/dev/null; "$here/serialtest" batch "$out" 9600,38400
+    indy-serial|indigo2-serial) "$here/serialtest" pattern "$out" >/dev/null; "$here/serialtest" batch "$out" 9600,38400 sccser
       bench_batch "$out/BENCH.BAT" 'D:\SERIAL.BAT'; batch=1; files="/o/PAT.BIN /o/SERIAL.BAT" ;;
     # COM1's pattern file on D:; the one-node Origin 2000's batch (SERIAL.BAT, which finds COM1 itself) starts from the bench INF's Run value
     origin200-serial) "$here/serialtest" pattern "$out" >/dev/null; files=/o/PAT.BIN ;;

@@ -81,3 +81,9 @@ re = '(?i)4,096 rx9600\.bin'
 name = "com1"
 offset = 16404
 re = '(?i)4,096 rx38400\.bin'
+
+# the driver's own count, read back from the registry after the transfers: input the interrupt delivered
+[[blob]]
+name = "com1"
+offset = 16404
+re = '"Received"="[1-9][0-9]{3,} by interrupt, [0-9]+ by poll"'

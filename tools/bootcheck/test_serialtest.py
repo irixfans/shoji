@@ -76,6 +76,12 @@ class SerialCommLookupTest(unittest.TestCase):
 
 
 class RatesAndPeerTest(unittest.TestCase):
+    def test_a_named_driver_has_its_received_count_sent_after_the_transfers(self):
+        lines = st.batch("SERIALCOMM", (9600, 38400), "sccser").decode().split("\r\n")[:-1]
+        self.assertIn(r"Services\sccser", lines[-3])
+        self.assertEqual(lines[-2:], [r"findstr Received d:\serdrv.reg>%P%", "echo done"])
+        self.assertNotIn(b"serdrv", st.batch("SERIALCOMM", (9600, 38400)))
+
     def test_the_rates_a_port_cannot_make_are_left_out_of_every_step_and_names_follow_the_rates(self):
         text = st.batch("SERIALCOMM", (9600, 38400)).decode()
         self.assertNotIn("115200", text)

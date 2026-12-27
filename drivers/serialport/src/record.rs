@@ -61,6 +61,11 @@ pub fn mode(service: &str, text: &str) {
     Line::new().str(text).put(service, wstr!("Delivery"));
 }
 
+/// Bytes a port has taken since load, as `Services\<service>\Received`. Passive level only.
+pub fn received(service: &str, by_irq: u32, by_poll: u32) {
+    Line::new().dec(by_irq).str(" by interrupt, ").dec(by_poll).str(" by poll").put(service, wstr!("Received"));
+}
+
 /// The load-time loopback at each rate, as `Services\<service>\Loopback`: the bytes that came back right and wrong, or that the
 /// chip makes no such rate. Passive level only.
 pub fn loopback(service: &str, results: &[(u32, Option<(u32, u32)>)]) {

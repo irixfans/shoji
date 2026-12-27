@@ -505,6 +505,11 @@ unsafe extern "C" fn dispatch_cleanup<C: Chip>(dev: *mut c_void, irp: *mut c_voi
     if C::RECORD && e.mode_stale.swap(0, Ordering::Relaxed) != 0 {
         record::mode(C::NAME, record::POLLING_AFTER_GIVE_UP);
     }
+    // with no load-time loopback, traffic is what shows receive is interrupt-driven
+    let (irq, polled) = (e.by_irq.load(Ordering::Relaxed), e.by_poll.load(Ordering::Relaxed));
+    if !C::SELF_TEST && irq + polled != 0 {
+        record::received(C::NAME, irq, polled);
+    }
     // a closed port keeps no input for the next opener
     while ring_pop(e).is_some() {}
     complete(irp, SUCCESS, 0)

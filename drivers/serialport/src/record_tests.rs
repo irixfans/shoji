@@ -58,11 +58,15 @@ fn a_port_left_polled_is_written_as_polling() {
 
 /// The cleanup dispatch of a device whose extension is `e`.
 fn cleanup(e: &mut PortExt) {
+    cleanup_of::<Mock>(e)
+}
+
+fn cleanup_of<C: Chip>(e: &mut PortExt) {
     let mut object = [0usize; 16];
     let mut irp = [0u8; 256];
     unsafe {
         *object.as_mut_ptr().cast::<u8>().add(DEV_EXTENSION).cast::<*mut PortExt>() = e;
-        dispatch_cleanup::<Mock>(object.as_mut_ptr().cast(), irp.as_mut_ptr().cast());
+        dispatch_cleanup::<C>(object.as_mut_ptr().cast(), irp.as_mut_ptr().cast());
     }
 }
 
@@ -87,5 +91,23 @@ fn a_cleanup_with_the_interrupt_still_in_use_writes_nothing() {
     let (mut e, _) = armed(Some(LEVEL), 0x61);
     REGISTRY.take();
     cleanup(&mut e);
+    assert!(written().is_empty());
+}
+
+#[test]
+fn a_chip_with_no_loopback_writes_what_its_interrupt_delivered_at_cleanup() {
+    let (mut e, _) = armed(Some(LEVEL), 0x61);
+    e.by_irq.store(4096, Ordering::Relaxed);
+    e.by_poll.store(12, Ordering::Relaxed);
+    REGISTRY.take();
+    cleanup_of::<Quiet>(&mut e);
+    assert_eq!(written(), [("quiet".into(), "Received".into(), "4096 by interrupt, 12 by poll".into())]);
+}
+
+#[test]
+fn a_cleanup_with_nothing_received_writes_no_count() {
+    let (mut e, _) = armed(Some(LEVEL), 0x61);
+    REGISTRY.take();
+    cleanup_of::<Quiet>(&mut e);
     assert!(written().is_empty());
 }

@@ -31,6 +31,9 @@ it again. There is no WR2 vector: the IOC2 routes the line without an acknowledg
 interrupt never announces input falls back to the 10 ms poll after three backstop ticks, and a node with no interrupt stays
 polled. The SCC holds three received characters, so a polled port loses a burst of more than three inside one poll interval.
 
+At port close the driver writes `Services\sccser\Received`, the bytes taken since load by interrupt and by poll; the serial checks
+read it back. In the passing runs of 2026-12-27 it was 8532 and 14 on the Indy, 8507 and 7 on the Indigo2.
+
 **Install.** [`oemsetup.inf`](oemsetup.inf) is the setupapi form run from `cmdlines.txt`: `rundll32 setupapi,InstallHinfSection
 DefaultInstall 128 <path>\oemsetup.inf` copies `sccser.sys` to `system32\drivers` and makes the service
 (the same shape as `tools/ntsetup/probes/tree-svc-addservice`, observed to load at boot). The `DisableStockSerial` section

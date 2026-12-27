@@ -389,7 +389,7 @@ fn a_thread_side_drain_counts_as_the_poll() {
 }
 
 /// The mock chip with its self-test turned off.
-struct Quiet;
+pub(crate) struct Quiet;
 
 impl Chip for Quiet {
     const NAME: &'static str = "quiet";
