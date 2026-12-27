@@ -147,6 +147,32 @@ impl Unit {
 
     /// The signature with this unit's aliases expanded and parameter names dropped.
     fn signature(&self, sig: &syn::Signature) -> String {
+        let (args, ret) = self.types(sig);
+        format!("({}) -> {ret}", args.join(", "))
+    }
+
+    /// Whether a call by the declaration `sig` is the call the definition `defined` takes. rustc checks what it must
+    /// of the rest: a result or argument used as the other type does not compile.
+    fn calls(&self, sig: &syn::Signature, callee: &Unit, defined: &syn::Signature) -> bool {
+        let ((args, ret), (their_args, their_ret)) = (self.types(sig), callee.types(defined));
+        // taken for its address only: a call would not compile
+        if args.is_empty() && ret == "()" {
+            return true;
+        }
+        // one register either way, and a writable pointer is taken where a read-only one is
+        let register = |t: &str| {
+            let t = t.replace(":: core", "core").replace("core :: ffi :: c_uint", "u32").replace("core :: ffi :: c_int", "i32");
+            match t.as_str() {
+                "u8" | "u16" | "u32" | "u64" => t.replacen('u', "i", 1),
+                _ => t,
+            }
+        };
+        args.len() == their_args.len()
+            && args.iter().zip(&their_args).all(|(a, b)| register(a) == register(b).replacen("* const", "* mut", usize::from(a.starts_with("* mut"))))
+            && (ret == "()" || register(&ret) == register(&their_ret))
+    }
+
+    fn types(&self, sig: &syn::Signature) -> (Vec<String>, String) {
         let mut expand = Expand(&self.aliases, 0);
         let mut args = Vec::new();
         for a in &sig.inputs {
@@ -161,7 +187,7 @@ impl Unit {
             syn::ReturnType::Default => "()".into(),
             syn::ReturnType::Type(_, t) => expand.text(t),
         };
-        format!("({}) -> {ret}", args.join(", "))
+        (args, ret)
     }
 
     fn variadic(&self) -> bool {
@@ -170,8 +196,12 @@ impl Unit {
 
     /// None for a runtime routine, whose signature is the runtime's.
     fn definition(&self) -> Option<String> {
+        self.definition_item().map(|sig| self.signature(sig))
+    }
+
+    fn definition_item(&self) -> Option<&syn::Signature> {
         self.file.items.iter().find_map(|i| match i {
-            syn::Item::Fn(f) if f.sig.ident == self.name.as_str() => Some(self.signature(&f.sig)),
+            syn::Item::Fn(f) if f.sig.ident == self.name.as_str() => Some(&f.sig),
             _ => None,
         })
     }
@@ -465,8 +495,8 @@ pub fn generate_for(
                 };
                 match (f, set.get(&name)) {
                     (syn::ForeignItem::Fn(f), Some(callee)) => {
-                        let declared = u.signature(&f.sig);
-                        if let Some(defined) = callee.definition().filter(|d| *d != declared) {
+                        if let Some(defined) = callee.definition_item().filter(|d| !u.calls(&f.sig, callee, d)) {
+                            let (declared, defined) = (u.signature(&f.sig), callee.signature(defined));
                             report.signatures.push(Signature { caller: u.addr, callee: name, declared, defined });
                         }
                     }

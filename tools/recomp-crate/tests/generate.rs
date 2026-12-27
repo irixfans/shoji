@@ -100,6 +100,27 @@ fn disagreements_are_reported_and_rustc_sees_them() {
     assert!(!ok && err.contains("src/g_8101/r_81010000.rs"), "{err}");
 }
 
+// what compiles to the same call is no disagreement: C's names for the ints, their signedness, a writable pointer
+// where a read-only one is taken, an ignored result, and a declaration taken only for the routine's address
+#[test]
+fn declarations_that_make_the_same_call_are_not_reported() {
+    let callee = "#[no_mangle]\npub unsafe extern \"C\" fn take(a0: ::core::ffi::c_int, a1: *const u64) -> i32 {\n    0\n}\n";
+    let fill = "#[no_mangle]\npub unsafe extern \"C\" fn fill(a0: u32) -> i32 {\n    0\n}\n";
+    let caller = "extern \"C\" {\n    fn take(a0: u32, a1: *mut u64);\n    fn fill();\n}\n#[no_mangle]\npub unsafe extern \"C\" fn use_them() -> usize {\n    take(1, 0 as *mut u64);\n    fill as *const () as usize\n}\n";
+    let (out, r) = run("same-call", &[(1, "pass", callee), (2, "pass", fill), (3, "pass", caller)], &[]);
+    assert!(r.signatures.is_empty(), "{:?}", r.signatures);
+    let (ok, err) = check(&out);
+    assert!(ok, "{err}");
+}
+
+#[test]
+fn a_narrower_or_wider_argument_or_a_missing_result_is_still_reported() {
+    let callee = "#[no_mangle]\npub unsafe extern \"C\" fn take(a0: u64) {}\n";
+    let caller = "extern \"C\" {\n    fn take(a0: u32) -> u32;\n}\n#[no_mangle]\npub unsafe extern \"C\" fn use_it() {}\n";
+    let (_, r) = run("other-call", &[(1, "pass", callee), (2, "pass", caller)], &[]);
+    assert_eq!(r.signatures.len(), 1);
+}
+
 #[test]
 fn a_unit_may_carry_private_helpers_beside_its_one_routine() {
     let unit = r#"unsafe extern "C" fn helper(a0: u32) {}

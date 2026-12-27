@@ -16,7 +16,7 @@ which fails on `asm!` outside `rt/`, a register name, an address used as a name 
 
 [`tools/recomp-crate`](../tools/recomp-crate) assembles translated routines (one `r_<addr>.rs` each) that pass the
 per-routine check into one PROM's crate (`--image o2`, the default, `ip27`, `io6`, `ip35` or `ip24`), outside any checkout because they are decompiled SGI code. A callee in the set is
-imported, so rustc checks the caller against its definition; `report.tsv` lists the rest and any disagreeing signatures or
+imported, so rustc checks the caller against its definition; `report.tsv` lists the rest and any signatures that make a different call, or disagreeing
 types. `--registers FILE` takes the `registers.rs` that `sgi-rulesgen` writes beside its `rules.toml`, as
 `crate::registers`; units the rewrite rules changed need it. In the toolchain image,
 `tools/recomp-crate/count.sh [--image NAME] [--registers FILE] [--strict] UNITS RESULTS.json WORKDIR` builds the crate in both byte orders,
