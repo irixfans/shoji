@@ -381,7 +381,7 @@ class Drivers(Tree):
         for old, new, want in (
             ('class = "keyboard"', 'class = "toaster"', "driver ioc3kbd: class 'toaster' is not one of audio, display, keyboard, net, scsi, serial"),
             ('["text"]', '["applet"]', "driver ioc3kbd: route 'applet' is not built yet"),
-            ('class = "keyboard"', 'class = "serial"', "driver ioc3kbd: class serial has no text-mode entry here (only display, keyboard, net)"),
+            ('class = "keyboard"', 'class = "serial"', "driver ioc3kbd: class serial has no text-mode entry here (only display, keyboard, net, scsi)"),
             ('pointer_key = "ioc3ptr"\n', "", "driver ioc3kbd: a text-mode keyboard driver needs pointer_key"),
             ('group = "Pointer Port"\n', "", "driver ioc3kbd: group is missing"),
             ('name = "ioc3kbd"', 'name = "ioc3kbd_long"', "driver ioc3kbd_long: the name is the service and file name, so 1 to 8 lower-case letters, digits or _"),
@@ -995,6 +995,25 @@ class Prepare(Tree):
         ls = subprocess.run(["mdir", "-b", "-i", f"{self.t / 'm' / 'disk.raw'}@@{12320 * 512}", "::$WIN_NT$.~LS/$OEM$"], env=env, capture_output=True, text=True)
         self.assertIn("BENCH.INF", ls.stdout.upper())
         self.assertIn("CMDLINES.TXT", ls.stdout.upper())
+
+
+class Scsi(Tree):
+    DRIVER = ('\n[[driver]]\nname = "ql12160"\nclass = "scsi"\nsys = "build:ql12160.sys"\nroutes = ["text"]\ntype = 1\nstart = 0\ngroup = "SCSI miniport"\n'
+              'identifier = "QL12160"\ndescription = "SGI ISP12160 SCSI Controller"\n')
+
+    def test_a_scsi_driver_goes_on_the_cd_and_into_txtsetup_sif(self):
+        d = self.copy("ip35/setup")
+        with (d / "manifest.toml").open("a") as f:
+            f.write(self.DRIVER)
+        self.assertEqual(mkoem.lint(d), [])
+        builds = {**fake_builds(self.t, "ip35/setup"), "ql12160.sys": str(self.t / "b-ql12160.sys")}
+        (self.t / "b-ql12160.sys").write_bytes(b"ql")
+        out = self.t / "o"
+        mkoem.build(d, out, builds)
+        self.assertEqual((out / "cd/MIPS/QL12160.SYS").read_bytes(), b"ql")
+        sif = sifedit.extended(SYNTH_SIF.encode("latin-1"), sifedit.text_tables(tomllib.loads((out / "manifest.toml").read_text())))
+        for line in (b"ql12160 = *QL12160", b"ql12160 = ql12160.sys,4", b'ql12160 = "SGI ISP12160 SCSI Controller"'):
+            self.assertIn(line, sif)
 
 
 if __name__ == "__main__":

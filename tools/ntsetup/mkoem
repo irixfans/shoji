@@ -38,7 +38,8 @@ SIF_DEST = "MIPS/TXTSETUP.SIF"
 CLASSES = {"keyboard", "serial", "net", "display", "scsi", "audio"}
 ROUTES = {"text", "unattended"}
 # the fields a text-mode class needs on top of the common ones
-TEXT_FIELDS = {"keyboard": ("identifier", "pointer_identifier", "pointer_key", "description", "pointer_description"), "display": ("identifier", "description"), "net": ("inf", "cdinf")}
+TEXT_FIELDS = {"keyboard": ("identifier", "pointer_identifier", "pointer_key", "description", "pointer_description"), "display": ("identifier", "description"), "net": ("inf", "cdinf"),
+               "scsi": ("identifier", "description")}
 # a `stock` driver maps our identifiers onto a Microsoft driver's own entries, so it carries none of these
 STOCK_FORBIDDEN = ("sys", "dll", "files", "type", "start", "group", "description", "pointer_description", "match")
 _spec = importlib.util.spec_from_file_location("sifedit", pathlib.Path(__file__).resolve().parent / "sifedit.py")
