@@ -60,7 +60,7 @@ QEMU binaries come from a QEMU `sgi-origami` release. shoji does not build or sh
 
 The preview's QEMU is the release named in [Install](install.md#download). It is cut after the fix for DM8 audio on a late host has landed.
 
-The preview's Indy runs on a tagged build of our own iris fork, [github.com/jamesbraid/iris](https://github.com/jamesbraid/iris). It does not wait for any change to be merged upstream. The release carries that build ([tools/release](../../tools/release/README.md)). [The review of the iris changes](../status/iris-dependencies.md) says what NT depends on. The little-endian changes rest on manual citations, since no other emulator models little-endian mode.
+The preview's Indy runs on a tagged build of our own iris fork, [github.com/irixfans/iris](https://github.com/irixfans/iris). It does not wait for any change to be merged upstream. The release carries that build ([tools/release](../../tools/release/README.md)). [The review of the iris changes](../status/iris-dependencies.md) says what NT depends on. The little-endian changes rest on manual citations, since no other emulator models little-endian mode.
 
 ## Licence
 

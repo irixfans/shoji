@@ -1,11 +1,11 @@
 # The iris emulator build the Indy and Indigo2 need. Upstream iris lacks the little-endian Indy (open upstream as pull request
 # 981), so build-iris builds a tagged commit of our fork in a container. The tag keeps the commit after the branch is rewritten.
-repo = "https://github.com/jamesbraid/iris"
+repo = "https://github.com/irixfans/iris"
 
 [[branch]]
 name = "indy-little-endian"
-ref = "refs/tags/v2026.12.26"
-sha = "c07d702096b7ea891d055b63d13239ba88fe6c9f"
+ref = "refs/tags/v2026.12.28"
+sha = "6261c29f0b645a6293df34a3b78c7bfaf8f1e3fe"
 
 [build]
 image = "docker.io/library/rust:1-trixie"
