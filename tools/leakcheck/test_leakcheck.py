@@ -72,6 +72,17 @@ class Repo(unittest.TestCase):
         return run(*args, cwd=self.d, **env)
 
 
+class OrgLinkTest(Repo):
+    def test_a_link_to_the_org_on_another_forge_is_refused_and_on_github_passes(self):
+        self.put("a.md", "https://git.example.org/irixfans/keyring\n")
+        self.commit()
+        self.assertEqual(self.check().returncode, 1)
+        self.put("a.md", "https://github.com/irixfans/shoji\n")
+        self.commit()
+        r = self.check()
+        self.assertEqual((r.returncode, r.stdout.strip()), (0, "leakcheck: clean"), r.stderr)
+
+
 class TreeTest(Repo):
     def test_clean_tree_passes(self):
         self.put("a.md", "Use 192.0.2.7 and /path/to/bench, as in docs.\nhttps://github.com/example/x\n")
