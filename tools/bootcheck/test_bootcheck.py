@@ -2230,6 +2230,22 @@ class FuelVproSceneChecksTest(unittest.TestCase):
         self.assertIn('export DEVARC_UNTIL_LOG="gl geometry" DEVARC_QUIT=1', self.BOOT)
         self.assertIn("DEVARC_STOP_AFTER=${scene_stop:-2}", self.BOOT)
 
+    def test_the_tezro_has_the_fuels_desktop_drawing_and_stop_checks_on_its_own_v12_setup_disk(self):
+        for name in ("desktop", "gdi-scene", "stop"):
+            tezro, fuel = self.load(f"tezro-vpro-{name}"), self.load(f"fuel-vpro-{name}")
+            self.assertEqual(tezro["screen"], fuel["screen"], name)
+            self.assertEqual(tezro.get("counter"), fuel.get("counter"), name)
+        self.assertIn("qemu_extra=\"-device sgi-odyssey,slot=widget-12,product=v12\" ;;", self.BOOT.split("tezro-vpro-stop) port=ip35 machine=tezro,nodes=1 smp=4")[1][:200])
+        self.assertIn('tezro-vpro-*) nfeatures=",pic,vpro"', self.BOOT)
+        self.assertIn('tezro-vpro-stop|octane2-vpro-stop|fuel-vpro-stop) bench="stopdesk.exe ack" ;;', self.BOOT)
+
+    def test_the_onyx350s_pipe_stop_check_is_its_desktop_check_with_the_onyx2s_stop_screens(self):
+        mine, desk, onyx2 = self.load("onyx350-kona-stop"), self.load("onyx350-kona-desktop"), self.load("onyx2-kona-stop")
+        self.assertEqual([m["re"] for m in mine["marker"]], [m["re"] for m in desk["marker"]] + ["STOP: c000021a"])
+        self.assertEqual(mine["screen"], onyx2["screen"])
+        self.assertIn('onyx2-kona-stop|onyx350-kona-stop|origin200-stop|origin2000-rad4-stop) bench="stopdesk.exe ack" ;;', self.BOOT)
+        self.assertIn("|| [ $check = onyx350-kona-stop ]; then", self.BOOT)
+
     def test_the_fuels_stop_checks_get_their_program_and_the_cut_checks_display_dll_as_the_octane2s_do(self):
         self.assertIn('octane2-vpro-stop|fuel-vpro-stop) bench="stopdesk.exe ack" ;;', self.BOOT)
         self.assertIn('octane2-vpro-stop-cut|fuel-vpro-stop-cut) bench="stopdesk.exe ack cut" ;;', self.BOOT)
@@ -3190,7 +3206,7 @@ class PicBedrockLineTest(unittest.TestCase):
                 for widget in ("0xa", "0xb", "0xc"):
                     line = f"PIC at widget 15, Bedrock at widget {widget} (read from its widget control register), IOC4 console at 0xc3600380"
                     self.assertTrue(bc.re.search(m["re"], line), f"{path.name}: {widget}")
-        self.assertEqual(found, 32)
+        self.assertEqual(found, 33)
 
 
 class Ip35BannerRevisionTest(unittest.TestCase):
@@ -3284,8 +3300,17 @@ class Ip35StopChecksTest(unittest.TestCase):
                 self.assertEqual(s["screen"][:len(d["screen"])], d["screen"])
                 self.assertEqual([x["shot"] for x in shown], ["stop"])
                 self.assertEqual(s["begin_logon"], d["begin_logon"])
-                for table in ("fact", "proof", "click", "differs", "blob"):
+                for table in ("fact", "proof", "click", "differs") + (() if stop == "tezro-stop" else ("blob",)):
                     self.assertNotIn(table, s, "the run ends at the STOP line, before the facts stage")
+
+    def test_the_tezro_stop_check_reads_both_lines_of_the_l1_display_off_qemus_trace(self):
+        blobs = self.load("tezro-stop")["blob"]
+        lines = "".join(f"sgi_l1_request profile=ip35 command=0x{c:04x} count=1 args=00{t.ljust(12).encode().hex()}00\n"
+                        for c, t in ((0x1004, "NT STOP"), (0x1005, "c000021a")))
+        for b in blobs:
+            self.assertEqual(b["name"], "l1")
+            self.assertRegex(lines, b["re"])
+        self.assertIn("-trace sgi_l1_request\" shotargs=\"$shotargs --blob l1=$out/l1-trace.txt\"", self.BOOT)
 
     def test_a_pic_board_stop_check_puts_stopdesk_on_d_and_ends_the_run_on_the_stop_line(self):
         chain = self.BOOT.split("origin350-audio|onyx350-prom-desktop")[1].split("\nesac\n")[0]
@@ -6103,8 +6128,10 @@ class Ip35Ip30DispatchTest(unittest.TestCase):
         "fuel-prom-desktop": "fuel-setup", "fuel-head-e-isp": "fuel-isp-setup", "fuel-net": "fuel-setup", "fuel-audio": "fuel-audio-setup", "origin300-audio": "origin300-iso-setup", "fuel-usb": "fuel-usb-setup", "origin300-net": "origin300-usb-setup",
         "fuel-serial": "fuel-setup", "origin300-serial": "origin300-usb-setup",
         "origin300-prom-desktop": "origin300-usb-setup", "origin300-usb": "origin300-usb-setup", "origin300-mp-logon": "origin300-usb-setup",
+        "onyx350-kona-stop": "onyx350-kona-up-setup",
         "fuel-vpro-desktop": "fuel-vpro-setup", "fuel-vpro-stop": "fuel-vpro-setup", "fuel-vpro-stop-cut": "fuel-vpro-setup",
         "fuel-vpro-gdi-scene": "fuel-vpro-setup", "fuel-vpro-gl-scene": "fuel-vpro-setup",
+        "tezro-vpro-desktop": "tezro-vpro-up-setup", "tezro-vpro-gdi-scene": "tezro-vpro-up-setup", "tezro-vpro-stop": "tezro-vpro-up-setup",
         "octane-desktop": "octane-vga-setup", "octane-prom-desktop": "octane-vga-setup", "octane-logon": "octane-vga-setup", "octane-audio-install": "octane-vga-setup",
         "octane-audio": "octane-vga-setup", "octane2-audio": "octane2-vga-setup", "octane-stop": "octane-vga-setup",
         "octane2-desktop": "octane2-vga-setup", "octane2-prom-desktop": "octane2-vga-setup",

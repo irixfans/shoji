@@ -1,5 +1,5 @@
 name = "tezro-stop"
-about = """Boots the disk tezro-up-setup made, as Setup left it, on tezro-prom-desktop's machine (QEMU tezro: one R16000, one PIC at widget 15, SGI's stock IP35 PROM 6.210 and the chain loader, NT's uniprocessor kernel, our HAL, ql12160.sys, ioc4kbd.sys, and the bench Cirrus card standing in for the TI bridge's head 0 device 2 under the stock vga.sys). stopdesk.exe (no `ack`) starts from the bench INF's Run value; a minute after logon it raises a hard error and the kernel bug-checks (STOP c000021a). HalDisplayString writes the STOP text to the board's console UART, the IOC4's UART 0, and that line must reach the log; the run ends on it. The HAL also draws the STOP text on the VGA card in text mode (it programs the card itself: HalCallBios has no BIOS to run); the run saves the screen ten seconds after that line and the top nine text rows are checked. The screen crops are tezro-prom-desktop's. Passed 2026-12-18 (one run on a fresh tezro-up-setup disk, QEMU cf00f64c5de): the STOP line reached the IOC4 console and the desktop crops matched, and so did the STOP screen crop."""
+about = """Boots the disk tezro-up-setup made, as Setup left it, on tezro-prom-desktop's machine (QEMU tezro: one R16000, one PIC at widget 15, SGI's stock IP35 PROM 6.210 and the chain loader, NT's uniprocessor kernel, our HAL, ql12160.sys, ioc4kbd.sys, and the bench Cirrus card standing in for the TI bridge's head 0 device 2 under the stock vga.sys). stopdesk.exe (no `ack`) starts from the bench INF's Run value; a minute after logon it raises a hard error and the kernel bug-checks (STOP c000021a). HalDisplayString writes the STOP text to the board's console UART, the IOC4's UART 0, and that line must reach the log; the run ends on it. The HAL also draws the STOP text on the VGA card in text mode (it programs the card itself: HalCallBios has no BIOS to run); the run saves the screen ten seconds after that line and the top nine text rows are checked. A tower Tezro's L1 display must get NT STOP over the bug check code: QEMU's trace of the requests the L1 takes carries both lines. The screen crops are tezro-prom-desktop's. Passed 2026-12-18 (one run on a fresh tezro-up-setup disk, QEMU cf00f64c5de): the STOP line reached the IOC4 console and the desktop crops matched, and so did the STOP screen crop."""
 run = "tools/bootcheck/boot tezro-stop"
 
 [[marker]]
@@ -104,3 +104,12 @@ re = 'STOP: c000021a \{Fatal System Error\}'
 shot = "stop"
 crop = [0, 0, 720, 144]
 sha256 = "41d89e272b21119b0b14764a18b4ceb6a89d40a9a3459e4daefe238f5591de47"
+
+# the L1 display's two lines of twelve: "NT STOP" (request 0x1004) over "c000021a" (0x1005), in hex as QEMU traces a request's arguments
+[[blob]]
+name = "l1"
+re = 'command=0x1004 count=1 args=[0-9a-f]*4e542053544f502020202020'
+
+[[blob]]
+name = "l1"
+re = 'command=0x1005 count=1 args=[0-9a-f]*633030303032316120202020'

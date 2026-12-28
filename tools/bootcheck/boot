@@ -109,6 +109,8 @@
 #          graphics-console install does and describes it in a display node, our HAL maps its widget as a second wired page, and odsy.sys and odsy.dll draw as on the Octane2; the disk is the onboard ISP12160)
 #          fuel-vpro-gdi-scene (fuel-vpro-desktop with gdiscene.exe from the Run key, as octane2-vpro-gdi-scene: the scene's screen hash must equal the all-punting build's, and the board stores the bench odsy pair counts must stay under a bound)
 #          fuel-vpro-gl-scene (fuel-vpro-gdi-scene's machine with glscene.exe and odsygl-bench.dll beside it on D:, as octane-impact-gl-scene: the CPU rasterises and the V12 draws the span stream as quads and pixel pushes; no microcode runs, so no board triangles)
+#          onyx350-kona-stop (onyx350-kona-desktop with stopdesk.exe: the hard error bug-checks and the HAL's STOP screen, drawn on the pipe by kona's text head, must replace the desktop)
+#          tezro-vpro-desktop, tezro-vpro-gdi-scene, tezro-vpro-stop (the Fuel's three V12 checks on tezro-vpro-up-setup's machine and disk, the V12 at widget 12)
 #          fuel-vpro-stop-cut (fuel-vpro-stop with odsy-cut.dll, as octane2-vpro-stop-cut)
 #          fuel-vpro-stop (fuel-vpro-desktop with stopdesk.exe from the Run key (with ack): the hard error bug-checks and the HAL's STOP screen, drawn on the V12 through its command FIFO by odsy's text head, must replace the desktop)
 #          fuel-prom-desktop (the Fuel (IP34): one processor, 512 MiB, the disk on the onboard ISP12160 under ql12160.sys, QEMU's VGA in head E, the keyboard on the IOC3's PS/2 port;
@@ -1294,12 +1296,14 @@ ip35_ip30_setup_for() {
   onyx350-prom-desktop|onyx350-net|onyx350-serial) want=onyx350-up-setup ;;
   # the pipe is the display, so the disk is the one Setup made with kona.sys and kona.dll installed
   onyx350-kona-desktop) want=onyx350-kona-up-setup ;;
+  onyx350-kona-stop) want=onyx350-kona-up-setup ;;
   onyx350-usb) want=onyx350-usb-setup ;;
   # the DM8 is an option board QEMU fits in head 1 device 1, so this Setup is made with it (ip35/setup-onyx350-audio-up) and installs ice1724.sys itself
   onyx350-audio) want=onyx350-audio-up-setup ;;
   origin350-usb) want=origin350-usb-setup ;;
   tezro-usb) want=tezro-usb-setup ;;
   fuel-vpro-desktop|fuel-vpro-gdi-scene|fuel-vpro-gl-scene|fuel-vpro-stop|fuel-vpro-stop-cut) want=fuel-vpro-setup ;;
+  tezro-vpro-desktop|tezro-vpro-gdi-scene|tezro-vpro-stop) want=tezro-vpro-up-setup ;;
   # the audio card is on the four-processor topology only, so this Setup is made on it (ip35/setup-tezro-audio-up) and installs ice1724.sys itself
   tezro-audio) want=tezro-audio-up-setup ;;
   # the same on the Origin 350: the DM8 is fitted by the boot case below, so this Setup is made with it and installs ice1724.sys itself
@@ -1822,6 +1826,11 @@ case $check in origin350-prom-stage|origin350-prom-boot|origin350-prom-desktop|o
     peer=$!
   fi
   [ -z "$stop_check" ] || { secs=${SECS:-1800} stop=$STOP_SCREEN_AFTER; export DEVARC_UNTIL_LOG='STOP: c000021a' DEVARC_QUIT=1 DEVARC_HMP="screendump $out/stop.ppm"; shotargs="$shotargs --shot stop=$out/stop.ppm"; }
+  # a tower Tezro's STOP also goes to the L1's display: QEMU logs each request the L1 takes, and the check file looks for the two lines
+  if [ -n "$stop_check" ] && [ $check = tezro-prom-desktop ]; then
+    rm -f "$out/l1-trace.txt"
+    nt_disk="$nt_disk -D $out/l1-trace.txt -trace sgi_l1_request" shotargs="$shotargs --blob l1=$out/l1-trace.txt"
+  fi
   pic_prelude="expect:Option?;send:5;sleep:3;send:boot -f $boot install;expect:cold reset;expect:Option?#2;send:5;sleep:3;send:boot -f $boot commit;expect:$last"
   [ -z "$le_ip35" ] || pic_prelude="expect:Option?;send:5;sleep:3;send:boot -f $boot reflashcommit;expect:$last"
   # as the Origin 300's and the Fuel's: the first boot logs on so the Run value's batch restarts NT into the PROM's menu, IRIX boots from its own disk, and the shim's commit brings NT back
@@ -2053,8 +2062,11 @@ origin300-prom-desktop) port=ip35 machine=origin300 smp=2 mem=512M secs=${SECS:-
 fuel-vpro-desktop|fuel-vpro-gdi-scene|fuel-vpro-gl-scene|fuel-vpro-stop|fuel-vpro-stop-cut) port=ip35 machine=fuel,nodes=1 smp=1 mem=512M secs=${SECS:-1800} display=1 kbd=1 desktop=1 vpro=1
   # no -vga none and no VGA fixture: the V12 at the Fuel's graphics connector (widget 13) is the only display; the run's -nodefaults leaves the slot empty without it
   qemu_extra="-device sgi-odyssey,slot=widget-13,product=v12" ;;
+# tezro-vpro-up-setup's machine: the four-processor Tezro with the V12 at widget 12, NT's uniprocessor kernel
+tezro-vpro-desktop|tezro-vpro-gdi-scene|tezro-vpro-stop) port=ip35 machine=tezro,nodes=1 smp=4 mem=4G secs=${SECS:-1800} display=1 kbd=1 desktop=1 vpro=1
+  qemu_extra="-device sgi-odyssey,slot=widget-12,product=v12" ;;
 # the stage route: with the pipe fitted the stock PROM's serial line stops before its menu (observed; where the menu goes is unknown)
-onyx350-kona-desktop) port=ip35 machine=onyx350,nodes=1 smp=4 mem=8G secs=${SECS:-1800} display=1 kbd=1 desktop=1
+onyx350-kona-desktop|onyx350-kona-stop) port=ip35 machine=onyx350,nodes=1 smp=4 mem=8G secs=${SECS:-1800} display=1 kbd=1 desktop=1
   qemu_extra="-device sgi-kona,slot=widget-10,product=ir4" ;;
 fuel-prom-desktop) port=ip35 machine=fuel,nodes=1 smp=1 mem=512M secs=${SECS:-1500} display=1 kbd=1
   # -vga none: any other -vga makes the Fuel fit its default VPro, whose graphics console takes the PROM's menu off the serial line
@@ -2202,7 +2214,7 @@ elif [ $stage = le ]; then
   python3 -I "$repo/tools/pack/ip27le.py" image "$out/prom/ip27.le.img" "$out/devarc/layer-ip27.bin" "$out/devarc/flash-ip27le.bin" $o200_record || exit 1
   python3 -I "$repo/tools/pack/ip27le.py" check "$out/devarc/flash-ip27le.bin" "$out/prom/ip27.le.img" "$out/devarc/layer-ip27.bin" $o200_record || exit 1
 else
-  nfeatures=""; case $check in onyx350-kona-desktop) nfeatures=",pic,kona-display" ;; fuel-vpro-desktop|fuel-vpro-gdi-scene|fuel-vpro-gl-scene|fuel-vpro-stop|fuel-vpro-stop-cut) nfeatures=",fuel,vpro" ;; origin2000*|onyx2-desktop|onyx2-mp-desktop|onyx2-net|onyx2-serial|onyx2-audio*) nfeatures=",origin2000" ;; onyx2-kona-*|onyx2-server-desktop) nfeatures=",origin2000,kona-display" ;; indy*) nfeatures=",newport" ;; indigo2-express*) nfeatures=",gr2,indigo2" ;; indigo2*) nfeatures=",newport,indigo2" ;; octane2-vpro-desktop|octane2-vpro-gdi-scene|octane2-vpro-gl-scene|octane2-vpro-stop|octane2-vpro-stop-cut) nfeatures=",vpro" ;; octane-impact-*) nfeatures=",impact" ;; esac
+  nfeatures=""; case $check in onyx350-kona-desktop) nfeatures=",pic,kona-display" ;; onyx350-kona-stop) nfeatures=",pic,kona-display" ;; fuel-vpro-desktop|fuel-vpro-gdi-scene|fuel-vpro-gl-scene|fuel-vpro-stop|fuel-vpro-stop-cut) nfeatures=",fuel,vpro" ;; tezro-vpro-*) nfeatures=",pic,vpro" ;; origin2000*|onyx2-desktop|onyx2-mp-desktop|onyx2-net|onyx2-serial|onyx2-audio*) nfeatures=",origin2000" ;; onyx2-kona-*|onyx2-server-desktop) nfeatures=",origin2000,kona-display" ;; indy*) nfeatures=",newport" ;; indigo2-express*) nfeatures=",gr2,indigo2" ;; indigo2*) nfeatures=",newport,indigo2" ;; octane2-vpro-desktop|octane2-vpro-gdi-scene|octane2-vpro-gl-scene|octane2-vpro-stop|octane2-vpro-stop-cut) nfeatures=",vpro" ;; octane-impact-*) nfeatures=",impact" ;; esac
   nfeatures="$nfeatures${STAGE_FEATURES:-}"
   # the Octane's and the Indy's PROM route needs no stage: the flash is the PROM and the layer
   if { [ $port != ip30 ] && [ $port != ip22 ]; } || [ -z "${prom:-}" ]; then
@@ -2266,15 +2278,15 @@ elif [ -n "$setup_check" ]; then
     onyx2-kona-gl-scene) bench=glscene.exe; bench_display=kona; cp "$BUILD/drivers/konagl-bench.dll" "$out/konagl.dll"; files=/o/konagl.dll ;;
     # IMPACT: the counts come from the bench pair, mgras-bench.sys and mgras-bench.dll, over the installed files; the stop checks keep the ship driver
     origin2000-impact-gdi-scene|octane-impact-gdi-scene) bench=gdiscene.exe; bench_display=mgras ;;
-    origin2000-impact-stop|octane-impact-stop|onyx2-kona-stop|origin200-stop|origin2000-rad4-stop) bench="stopdesk.exe ack" ;;
+    origin2000-impact-stop|octane-impact-stop|onyx2-kona-stop|onyx350-kona-stop|origin200-stop|origin2000-rad4-stop) bench="stopdesk.exe ack" ;;
     origin2000-impact-stop-cut|octane-impact-stop-cut) bench="stopdesk.exe ack cut" ;;
     # the V12: the scene's counts come from the bench pair; the cut check's display DLL answers ESC_CUT (below), which stopdesk.exe asks for with `cut`
-    octane2-vpro-gdi-scene|fuel-vpro-gdi-scene) bench=gdiscene.exe; bench_display=odsy ;;
+    tezro-vpro-gdi-scene|octane2-vpro-gdi-scene|fuel-vpro-gdi-scene) bench=gdiscene.exe; bench_display=odsy ;;
     # the V12's OpenGL: the bench ICD, which has the test hooks, beside glscene.exe on D: where opengl32 finds it before the installed odsygl.dll
     octane2-vpro-gl-scene|fuel-vpro-gl-scene) bench=glscene.exe; bench_display=odsy; cp "$BUILD/drivers/odsygl-bench.dll" "$out/odsygl.dll"; files=/o/odsygl.dll ;;
     # no `ack`: stopdesk.exe raises its hard error a minute after logon, and the VGA fixture has no STOP screen to save, only the console's text
     octane-stop) bench=stopdesk.exe ;;
-    octane2-vpro-stop|fuel-vpro-stop) bench="stopdesk.exe ack" ;;
+    tezro-vpro-stop|octane2-vpro-stop|fuel-vpro-stop) bench="stopdesk.exe ack" ;;
     octane2-vpro-stop-cut|fuel-vpro-stop-cut) bench="stopdesk.exe ack cut" ;;
     # the O2's scene and stop checks: the program of their display's check, and the OpenGL ICD beside glscene.exe on D:
     # `ack` holds the program's pointer moves until the host has saved the scene (see the O2 scene keys)
@@ -2334,7 +2346,7 @@ elif [ -n "$setup_check" ]; then
       case $check in
       # the batch notes that the Run value started it and (for the programs the batch waits for) that the program came back, in D:\BENCHRUN.LOG, which the check reads off the kept disk: a scene that never shows
       # is then either a batch that never ran or a program that ran and did not draw
-      origin200-gdi-scene|origin2000-rad4-gdi-scene|*-impact-gdi-scene|*-impact-gl-scene|onyx2-kona-gl-scene|octane2-vpro-gdi-scene|octane2-vpro-gl-scene|fuel-vpro-gdi-scene|fuel-vpro-gl-scene)
+      tezro-vpro-gdi-scene|origin200-gdi-scene|origin2000-rad4-gdi-scene|*-impact-gdi-scene|*-impact-gl-scene|onyx2-kona-gl-scene|octane2-vpro-gdi-scene|octane2-vpro-gl-scene|fuel-vpro-gdi-scene|fuel-vpro-gl-scene)
         bench_run=1; export DISK_SNAPSHOT=off; nt_snapshot=
         case $check in
         *-gdi-scene) bench_batch "$out/BENCH.BAT" 'echo started>>D:\BENCHRUN.LOG' "${launch}D:\\${bench}" ;;
@@ -2513,7 +2525,7 @@ if [ $port = ip32 ]; then
     python3 "$repo/devarc/run-qemu.py" o2 "$QEMU_O2" "$flash" \
     "$([ $ramdisk = 0 ] && echo - || echo "$out/disk/ramdisk.img")" "$out/serial.log" $secs
   fi
-elif [ $port = ip35 ] && { [ -n "${usb:-}" ] || [ -n "$audio_ip35" ] || [ $stage = chain ] || [ ${check#fuel-vpro-} != $check ] || [ $check = onyx350-kona-desktop ]; }; then
+elif [ $port = ip35 ] && { [ -n "${usb:-}" ] || [ -n "$audio_ip35" ] || [ $stage = chain ] || [ ${check#fuel-vpro-} != $check ] || [ ${check#tezro-vpro-} != $check ] || [ ${check#onyx350-kona-} != $check ]; }; then
   # Ctrl+Alt+Delete and Enter log on, typed on the USB keyboard (or, with kbd, the IOC3's PS/2 port). The USB mouse is slammed into the
   # bottom left corner and moved onto the Welcome box's Next Tip button, which it clicks; the facts stage takes over. The guest clock
   # is fixed to mid-day: in the host's midnight hour NT opened an Invalid System Time box here (see the ip35 notebook).
@@ -2572,7 +2584,7 @@ elif [ $port = ip35 ] && { [ -n "${usb:-}" ] || [ -n "$audio_ip35" ] || [ $stage
     shotargs="--shot logon-dialog=$out/logon-dialog.ppm --shot desktop=$out/desktop.ppm"
     export DEVARC_QUIT=1
   fi
-  if [ $check = fuel-vpro-stop ] || [ $check = fuel-vpro-stop-cut ]; then
+  if [ $check = fuel-vpro-stop ] || [ $check = fuel-vpro-stop-cut ] || [ $check = tezro-vpro-stop ] || [ $check = onyx350-kona-stop ]; then
     # as octane2-vpro-stop: the bar's screen is saved, Ctrl lets stopdesk.exe raise its hard error, and the HAL's STOP screen, drawn on the
     # V12 through its FIFO, is saved once it shows
     secs=${SECS:-3000}
@@ -2580,7 +2592,7 @@ elif [ $port = ip35 ] && { [ -n "${usb:-}" ] || [ -n "$audio_ip35" ] || [ $stage
     DEVARC_SCRIPT="gate $bar $secs|shot $out/before.ppm|key ctrl|wait 40|shot $out/stop.ppm"; export DEVARC_SCRIPT
     shotargs="$shotargs --shot before=$out/before.ppm --shot stop=$out/stop.ppm"
   fi
-  if [ $check = fuel-vpro-gdi-scene ] || [ $check = fuel-vpro-gl-scene ]; then
+  if [ $check = fuel-vpro-gdi-scene ] || [ $check = fuel-vpro-gl-scene ] || [ $check = tezro-vpro-gdi-scene ]; then
     # as octane2-vpro-gdi-scene: the scene is saved when the bar shows, and the run ends on the program's last line (the counts take the screen a minute later)
     secs=${SECS:-3000}
     shots="$shots,154@$(gate scene-done):$out/scene.ppm"
@@ -2634,7 +2646,7 @@ elif [ $port = ip35 ] && { [ -n "${usb:-}" ] || [ -n "$audio_ip35" ] || [ $stage
   fi
   # the NT disk: an ISP1040 option card in head E, or on the Fuel the onboard ISP12160's first bus
   nt_disk="-device qlogic-isp1040,bus=head-e.0,addr=1,id=isp0 -drive if=none,id=d0,file=$out/disk/big.img,format=raw$nt_snapshot -device scsi-hd,bus=isp0.0,scsi-id=1,drive=d0"
-  case $check in onyx350-kona-desktop|fuel-prom-desktop|fuel-vpro-desktop|fuel-vpro-gdi-scene|fuel-vpro-gl-scene|fuel-vpro-stop|fuel-vpro-stop-cut) nt_disk="-drive if=none,id=d0,file=$out/disk/big.img,format=raw$nt_snapshot -device scsi-hd,bus=scsi.0,scsi-id=1,drive=d0" ;; esac
+  case $check in tezro-vpro-*|onyx350-kona-stop|onyx350-kona-desktop|fuel-prom-desktop|fuel-vpro-desktop|fuel-vpro-gdi-scene|fuel-vpro-gl-scene|fuel-vpro-stop|fuel-vpro-stop-cut) nt_disk="-drive if=none,id=d0,file=$out/disk/big.img,format=raw$nt_snapshot -device scsi-hd,bus=scsi.0,scsi-id=1,drive=d0" ;; esac
   # the guest's listing must reach the image
   [ -z "$isp_card" ] || nt_disk=${nt_disk/format=raw,snapshot=on/format=raw}
   [ -z "$audio_check" ] || nt_disk="${nt_disk/format=raw,snapshot=on/format=raw} -audiodev wav,id=snd0,path=$out/audio.wav,out.frequency=48000,out.channels=2 ${BOOT_QEMU_EXTRA:-}"
@@ -2642,7 +2654,7 @@ elif [ $port = ip35 ] && { [ -n "${usb:-}" ] || [ -n "$audio_ip35" ] || [ $stage
   [ -z "$serial_ip35" ] || nt_disk="$nt_disk -chardev socket,id=sb,path=$out/b.sock,server=on,wait=off -trace sgi_ioc3_serial_write,file=$out/trace.txt"
   # the IO9 board starts only with its Timekeeper stores
   nvram=""
-  if [ $check = onyx350-kona-desktop ] || [ -n "$le_ip35" ]; then
+  if [ ${check#onyx350-kona-} != $check ] || [ ${check#tezro-vpro-} != $check ] || [ -n "$le_ip35" ]; then
     rm -rf "$out/stores"
     "$(machine_init)" --machine "$machine" --boot-prom "${IP35PROM_PAYLOAD:?}" "$out/stores" >"$out/init.log" 2>&1 \
       || { tail -5 "$out/init.log"; exit 1; }
