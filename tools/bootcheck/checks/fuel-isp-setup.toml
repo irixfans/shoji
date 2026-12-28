@@ -7,7 +7,7 @@ run = "tools/bootcheck/boot fuel-isp-setup"
 keys = 0
 
 [[marker]]
-re = 'board Fuel \(IP34\), CPU R14000, RAM 256 MiB'
+re = 'board Fuel \(IP34\), CPU R14000, RAM 512 MiB'
 
 # the option card behind the onboard chip's two buses, and its disk
 [[marker]]

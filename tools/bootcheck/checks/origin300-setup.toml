@@ -8,7 +8,7 @@ run = "tools/bootcheck/boot origin300-setup"
 keys = 0
 
 [[marker]]
-re = 'board Origin 300 \(IP35\), CPU R14000, RAM 256 MiB'
+re = 'board Origin 300 \(IP35\), CPU R14000, RAM 512 MiB'
 
 [[marker]]
 re = 'no NT system on disk: running Setup from the CD'
@@ -38,9 +38,9 @@ re = 'executing scsi\(0\)disk\(1\)rdisk\(0\)partition\(1\)\\os\\winnt40\\osloade
 [[marker]]
 re = 'Sindows HAL \(IP35\)'
 
-# NT's own count of the RAM it was given: the stand-alone stage writes one 256 MiB bank, not the model's 512 MiB
+# NT's own count of the RAM it was given: the 512 MiB the stand-alone stage sized and described
 [[marker]]
-re = '2 System Processors \[256 MB Memory\] MultiProcessor Kernel'
+re = '2 System Processors \[512 MB Memory\] MultiProcessor Kernel'
 
 [[marker]]
 re = 'usbohci: ready'

@@ -7,7 +7,7 @@ run = "tools/bootcheck/boot tezro-vpro-up-setup"
 keys = 0
 
 [[marker]]
-re = 'board IP53 \(Tezro\), CPU R16000, RAM 256 MiB'
+re = 'board IP53 \(Tezro\), CPU R16000, RAM 3072 MiB'
 
 [[marker]]
 re = 'PIC head 0: id 0x3d102049, PCI, bus speed code 0, little-endian'

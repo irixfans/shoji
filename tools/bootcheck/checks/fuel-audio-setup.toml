@@ -7,7 +7,7 @@ run = "tools/bootcheck/boot fuel-audio-setup"
 keys = 0
 
 [[marker]]
-re = 'board Fuel \(IP34\), CPU R14000, RAM 256 MiB'
+re = 'board Fuel \(IP34\), CPU R14000, RAM 512 MiB'
 
 [[marker]]
 re = 'no NT system on disk: running Setup from the CD'

@@ -7,7 +7,7 @@ run = "tools/bootcheck/boot onyx350-setup"
 keys = 0
 
 [[marker]]
-re = 'board IP53 \(Onyx 350\), CPU R16000, RAM 256 MiB'
+re = 'board IP53 \(Onyx 350\), CPU R16000, RAM 3584 MiB'
 
 [[marker]]
 re = 'PIC head 0: id 0x3d102049, PCI, bus speed code 0, little-endian'
@@ -43,9 +43,9 @@ re = 'executing scsi\(0\)disk\(1\)rdisk\(0\)partition\(1\)\\os\\winnt40\\osloade
 [[marker]]
 re = 'Sindows HAL \(IP35\)'
 
-# NT's own count of the RAM it was given: the stand-alone stage writes one 256 MiB bank, not the model's 8 GiB
+# NT's own count of the RAM it was given: the 3.5 GiB the stand-alone stage sized and described
 [[marker]]
-re = '2 System Processors \[256 MB Memory\] MultiProcessor Kernel'
+re = '2 System Processors \[3584 MB Memory\] MultiProcessor Kernel'
 
 [[marker]]
 re = 'ioc4kbd: ready'

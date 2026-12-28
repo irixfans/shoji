@@ -3,7 +3,7 @@ about = """Regression test of the per-IOC3 adapter autodetect: an Origin 300 wit
 run = "tools/bootcheck/boot origin300-dualnet"
 
 [[marker]]
-re = 'board Origin 300 \(IP35\), CPU R14000, RAM 256 MiB'
+re = 'board Origin 300 \(IP35\), CPU R14000, RAM 512 MiB'
 
 [[marker]]
 re = 'IOC3 card in slot 2 at PCI 0x11000000'

@@ -3,7 +3,7 @@ about = """Origin 300 (QEMU origin300, two processors, 512 MiB; `origin300-deskt
 run = "tools/bootcheck/boot origin300-dump"
 
 [[marker]]
-re = 'board Origin 300 \(IP35\), CPU R14000, RAM 256 MiB'
+re = 'board Origin 300 \(IP35\), CPU R14000, RAM 512 MiB'
 
 [[marker]]
 re = 'Sindows HAL \(IP35\): Bedrock 0x2c1100[0-9a-f]{2}, XBridge 0x2d002049 at widget 14, nasid 0, cpu A, Count [0-9]+ Hz'
@@ -48,11 +48,11 @@ sha256 = "6335e6b32be23a3a4383a684867002d965cc3516e84744b2a92f2a778c016a58"
 crop = [160, 125, 320, 110]
 sha256 = "e3c5d1fc2b670a651b33f8b6cd7041f5a32e4f2f22df46966f1d7b4d4926e721"
 
-# MEMORY.DMP, read from the kept disk: the directory entry (the 256 MiB NT sees and the 4 KiB header), then the header's signature "PAGEDUMP", its
+# MEMORY.DMP, read from the kept disk: the directory entry (the 512 MiB NT sees less the 28 pages the stage keeps below 128 KiB, and the 4 KiB header), then the header's signature "PAGEDUMP", its
 # machine type (0x166, MIPS R4000) and bug check code (0xc000021a), all little-endian
 [[blob]]
 name = "dump-dir"
-re = 'MEMORY\s+DMP\s+268439552 '
+re = 'MEMORY\s+DMP\s+536760320 '
 
 [[blob]]
 name = "dump-head"

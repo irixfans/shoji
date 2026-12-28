@@ -1,25 +1,25 @@
-board IP53 (Tezro), CPU R16000, RAM 256 MiB
+board IP53 (Tezro), CPU R16000, RAM 3072 MiB
 PIC head 0: id 0x3d102049, PCI, bus speed code 0, little-endian
 PIC head 0 device 3: 1077:1216 class 010000
 no NT system on disk: running Setup from the CD
 executing scsi(0)cdrom(4)fdisk(0)\mips\setupldr
 Setup is loading files (SGI Tezro (IP53))...
 Sindows HAL (IP35): Bedrock 0x2c11006c, PIC 0x3d102049 at widget 15, nasid 0, cpu A, Count 441885221 Hz
-2 System Processors [256 MB Memory] MultiProcessor Kernel
+2 System Processors [3072 MB Memory] MultiProcessor Kernel
 ioc4kbd: ready
-board IP53 (Tezro), CPU R16000, RAM 256 MiB
+board IP53 (Tezro), CPU R16000, RAM 3072 MiB
 PIC head 0: id 0x3d102049, PCI, bus speed code 0, little-endian
 PIC head 0 device 3: 1077:1216 class 010000
 executing scsi(0)disk(1)rdisk(0)partition(1)\os\winnt40\osloader.exe
 [2;1H..[K.[J.........Sindows HAL (IP35): Bedrock 0x2c11006c, PIC 0x3d102049 at widget 15, nasid 0, cpu A, Count 441975886 Hz
-1 System Processor [256 MB Memory] 
+1 System Processor [3072 MB Memory] 
 ioc4kbd: ready
-board IP53 (Tezro), CPU R16000, RAM 256 MiB
+board IP53 (Tezro), CPU R16000, RAM 3072 MiB
 PIC head 0: id 0x3d102049, PCI, bus speed code 0, little-endian
 PIC head 0 device 3: 1077:1216 class 010000
 executing scsi(0)disk(1)rdisk(0)partition(1)\os\winnt40\osloader.exe
 [2;1H..[K.[J.........Sindows HAL (IP35): Bedrock 0x2c11006c, PIC 0x3d102049 at widget 15, nasid 0, cpu A, Count 441901352 Hz
-1 System Processor [256 MB Memory] 
+1 System Processor [3072 MB Memory] 
 ice1724: ICE1724 on PCI bus 00000004
 ice1724: ICE1724 in slot 00000002
 ice1724: PCI revision 00000001

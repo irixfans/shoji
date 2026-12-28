@@ -3,7 +3,7 @@ about = """Origin 350 (QEMU origin350, four processors of which NT's Workstation
 run = "tools/bootcheck/boot origin350-profile"
 
 [[marker]]
-re = 'board IP53 \(Origin 350 or Onyx 350\), CPU R16000, RAM 256 MiB'
+re = 'board IP53 \(Origin 350 or Onyx 350\), CPU R16000, RAM 2048 MiB'
 
 [[marker]]
 re = 'PIC at widget 15, Bedrock at widget 0x[0-9a-f]+ \(read from its widget control register\), IOC4 console at 0xc3600380'

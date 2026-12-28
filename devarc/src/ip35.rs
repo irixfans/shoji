@@ -87,12 +87,11 @@ fn calibrate_count() {
     }
     arcfw::p!("Count clock {} Hz, measured against the Bedrock's real-time counter\n", rate);
 }
-/// The Bedrock memory configuration the reset code writes: bank 0 only, 256 MiB.
+/// The Bedrock memory configuration the reset code writes, enough to run the stage: bank 0 only, 256 MiB.
 const RAM_BYTES: u32 = 256 << 20;
 /// What the stage's own pointers reach: the KSEG0 and KSEG1 views cover 512 MiB. RAM past it is described to NT but read through xkphys.
 const KSEG_BYTES: u32 = 512 << 20;
 /// NT has booted with RAM described up to here; up to 4 GiB or past it, it stops 0x0A early in kernel start.
-#[cfg(feature = "chain")]
 const NT_RAM_BYTES: u64 = 7 << 29;
 /// Firmware pages: exception block, SPB, the restart blocks (kept for the HAL), then code, data and stack.
 const FIRMWARE_END_PAGE: u32 = RAM_PAGE + 0x60;
@@ -517,6 +516,32 @@ global_asm!(
     "  li $2, -1",
     "  jr $31",
     "  li $3, 1",
+    // stores through a 64-bit address (a0 high, a1 low, a2): a word, or a2 in the high half of a doubleword
+    ".globl write_xk",
+    "write_xk:",
+    "  .set push",
+    "  .set mips3",
+    "  mfc0 $8, $12",
+    "  ori $9, $8, 0x80",
+    "  mtc0 $9, $12",
+    "  nop", "  nop", "  nop", "  nop",
+    "  dsll32 $10, $4, 0",
+    "  dsll32 $11, $5, 0",
+    "  dsrl32 $11, $11, 0",
+    "  or $10, $10, $11",
+    "  bnez $7, 1f",
+    "  nop",
+    "  sw $6, 0($10)",
+    "  b 2f",
+    "  nop",
+    "1: dsll32 $11, $6, 0",
+    "  sd $11, 0($10)",
+    "2: sync",
+    "  .set pop",
+    "  mtc0 $8, $12",
+    "  nop", "  nop", "  nop", "  nop",
+    "  jr $31",
+    "  nop",
     // a word load through a 64-bit address (a0 high, a1 low) with Status.KX on; $8 keeps Status for both ways out
     ".globl probe_read_xk",
     "probe_read_xk:",
@@ -555,8 +580,8 @@ unsafe extern "C" {
     /// A 32-bit load that survives a bus error: `(value, 0)`, or `(!0, 1)` when it faulted.
     fn probe_read(addr: u32) -> u64;
     /// The same through a 64-bit address, the high and low words given, with Status.KX on around it.
-    #[cfg(feature = "chain")]
     fn probe_read_xk(hi: u32, lo: u32) -> u64;
+    fn write_xk(hi: u32, lo: u32, value: u32, double: u32);
     fn probe_read64(addr: u32, out: *mut u64) -> u32;
 }
 
@@ -567,7 +592,6 @@ fn guarded_read64(addr: u32) -> Option<u64> {
 }
 
 /// Whether the last word of the first `bytes` of RAM reads: through KSEG1 while that is in reach, else through xkphys.
-#[cfg(feature = "chain")]
 fn top_answers(bytes: u64) -> bool {
     let at = bytes - 4;
     if bytes <= u64::from(KSEG_BYTES) {
@@ -576,6 +600,62 @@ fn top_answers(bytes: u64) -> bool {
     // the node-memory window (uncached attribute 3): attribute 0 is not answered for RAM
     let r = unsafe { probe_read_xk(0x9600_0000 | (at >> 32) as u32, at as u32) };
     (r >> 32) as u32 == 0
+}
+
+/// Node memory through the uncached attribute 3 window, for sizing the banks.
+#[cfg(not(feature = "chain"))]
+struct NodeMemory;
+
+#[cfg(not(feature = "chain"))]
+impl chainload::ip35::BankMemory for NodeMemory {
+    fn read(&mut self, pa: u64) -> Option<u32> {
+        let r = unsafe { probe_read_xk(0x9600_0000 | (pa >> 32) as u32, pa as u32) };
+        ((r >> 32) as u32 == 0).then_some(r as u32)
+    }
+    fn write(&mut self, pa: u64, value: u32) {
+        unsafe { write_xk(0x9600_0000 | (pa >> 32) as u32, pa as u32, value, 0) }
+    }
+}
+
+/// The memory configuration register takes a big-endian doubleword.
+#[cfg(not(feature = "chain"))]
+fn write_memory_config(word: u64) {
+    unsafe { write_xk(0x9200_0000, chainload::ip35::MD_MEMORY_CONFIG, (word as u32).swap_bytes(), 1) }
+}
+
+/// Sizes the node's eight banks and programs the word that maps them.
+#[cfg(not(feature = "chain"))]
+fn size_banks() -> u64 {
+    write_memory_config(chainload::ip35::SIZING_CONFIG);
+    let codes = core::array::from_fn(|b| chainload::ip35::bank_code(&mut NodeMemory, (b as u64) << 30));
+    let word = chainload::ip35::config_for(codes);
+    write_memory_config(word);
+    word
+}
+
+/// Describes the RAM `saved` (bytes from physical 0) and the banks `further` up, as far as NT takes; a guarded read at each
+/// bank's top checks it.
+fn describe_ram(plat: &mut Ip35, banks_past_gap: &mut [(u32, u32); 3], saved: u64, further: impl Iterator<Item = (u32, u32)>, source: &str) {
+    let answered = core::cell::Cell::new(false);
+    let bytes = described_ram(saved, NT_RAM_BYTES, u64::from(plat.ram_bytes), |top| {
+        answered.set(top_answers(top));
+        answered.get()
+    });
+    if answered.get() {
+        arcfw::p!("RAM {} MiB from {} (its top answers)\n", bytes >> 20, source);
+    } else {
+        arcfw::p!("RAM: {} gives {} MiB and its top does not answer; keeping {} MiB\n", source, saved >> 20, bytes >> 20);
+    }
+    plat.ram_pages = (bytes >> 12) as u32;
+    plat.ram_bytes = bytes.min(u64::from(KSEG_BYTES)) as u32;
+    let answering = further.filter(|&(first, pages)| {
+        let top = u64::from(first + pages) << 12;
+        top <= NT_RAM_BYTES && top_answers(top)
+    });
+    for (slot, bank) in banks_past_gap.iter_mut().zip(answering) {
+        arcfw::p!("RAM {} MiB more at {} MiB\n", bank.1 >> 8, bank.0 >> 8);
+        *slot = bank;
+    }
 }
 
 /// A load at `addr`, `None` if the access takes a bus error.
@@ -1460,35 +1540,22 @@ fn boot() -> ! {
     #[cfg(feature = "chain")]
     let mut prom_pages = None;
     // banks past a gap in the node's RAM, `(first page, pages)`: the memory list has room for three
-    #[allow(unused_mut)]
     let mut banks_past_gap = [(0u32, 0u32); 3];
     #[cfg(feature = "chain")]
     if let Some(r) = saved_record() {
         arcfw::p!("entered from the boot block: record for IP{}, layer {} bytes\n", r.board, r.header.layer_len);
         prom_pages = chainload::ip27::prom_pages(&r);
-        // the PROM's memory configuration gives the size, up to what NT takes; one guarded read at each block's top checks it
         let saved = r.ram_from_zero(|k| k == chainload::ip35::MEMORY_FREE_KIND);
-        let answered = core::cell::Cell::new(false);
-        let bytes = described_ram(saved, NT_RAM_BYTES, u64::from(plat.ram_bytes), |top| {
-            answered.set(top_answers(top));
-            answered.get()
-        });
-        if answered.get() {
-            arcfw::p!("RAM {} MiB from the PROM's memory configuration (its top answers)\n", bytes >> 20);
-        } else {
-            arcfw::p!("RAM: the PROM's memory configuration gives {} MiB and its top does not answer; keeping {} MiB\n", saved >> 20, bytes >> 20);
-        }
-        plat.ram_pages = (bytes >> 12) as u32;
-        plat.ram_bytes = bytes.min(u64::from(KSEG_BYTES)) as u32;
         let further = r.ram_past_gap(|k| k == chainload::ip35::MEMORY_FREE_KIND);
-        let answering = further.filter(|&(first, pages)| {
-            let top = u64::from(first + pages) << 12;
-            top <= NT_RAM_BYTES && top_answers(top)
-        });
-        for (slot, bank) in banks_past_gap.iter_mut().zip(answering) {
-            arcfw::p!("RAM {} MiB more at {} MiB\n", bank.1 >> 8, bank.0 >> 8);
-            *slot = bank;
-        }
+        describe_ram(plat, &mut banks_past_gap, saved, further, "the PROM's memory configuration");
+    }
+    // at the reset vector no PROM has sized the node, so the stage does
+    #[cfg(not(feature = "chain"))]
+    {
+        let word = size_banks();
+        let saved = chainload::ip35::ram_from_zero(word);
+        let further = chainload::ip35::banks(word).filter(|&(first, _)| u64::from(first) > saved >> 12);
+        describe_ram(plat, &mut banks_past_gap, saved, further, "the banks sized");
     }
     // after the chain loader's reset nothing of the PROM runs, so its old directory must not send the HAL to its launch loop
     #[cfg(feature = "chain")]

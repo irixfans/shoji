@@ -3257,7 +3257,7 @@ class Ip35CrashChecksTest(unittest.TestCase):
             blobs = bc.tomllib.loads((HERE / "checks" / f"{name}.toml").read_text())["blob"]
             self.assertEqual([b for b in blobs if "sha256" in b], [b for b in ref if "sha256" in b], name)
             (size,) = [b["re"] for b in blobs if b["name"] == "dump-dir"]
-            want = 256 * 1024 * 1024 + 4096 - (self.firmware_pages() * 4096 if name == "origin350-dump" else 0)
+            want = 512 * 1024 * 1024 - 28 * 4096 + 4096 if name == "origin300-dump" else 256 * 1024 * 1024 + 4096 - self.firmware_pages() * 4096
             self.assertIn(f"{want} ", size, "NT's memory less the stage's pages it leaves out, and the 4 KiB header")
 
     def test_the_profile_checks_ask_what_the_two_processor_origin200_check_asks(self):
@@ -3459,11 +3459,10 @@ class Ip35BannerRevisionTest(unittest.TestCase):
 
 
 class Ip35MemoryCountTest(unittest.TestCase):
-    # NT's kernel banner count on each route: the stand-alone stage (the Setup checks) describes one 256 MiB bank; the stock PROM's
-    # route describes the model's banks up to 3.5 GiB
+    # NT's kernel banner count: the stand-alone stage (the Setup checks) and the stock PROM's route both describe the model's banks up to 3.5 GiB
     NT_MB = {
-        "origin300-setup": 256, "origin300-prom-desktop": 512, "fuel-setup": 256, "origin350-setup": 256,
-        "origin350-prom-desktop": 2048, "tezro-prom-desktop": 3072, "onyx350-setup": 256,
+        "origin300-setup": 512, "origin300-prom-desktop": 512, "fuel-setup": 512, "origin350-setup": 2048,
+        "origin350-prom-desktop": 2048, "tezro-setup": 3072, "tezro-prom-desktop": 3072, "onyx350-setup": 3584,
     }
 
     def test_each_check_pins_the_memory_count_in_nts_kernel_banner(self):
@@ -8301,7 +8300,7 @@ class FuelVproPromCheckTest(unittest.TestCase):
         mine, prom, vpro = self.load("fuel-vpro-prom-desktop"), self.load("fuel-prom-desktop"), self.load("fuel-vpro-desktop")
         res = lambda c: [m["re"] for m in c["marker"]]
         board = res(prom).index(r"board Fuel \(IP34\), CPU R14000, RAM 512 MiB")
-        self.assertEqual(res(mine), res(prom)[:board + 1] + res(vpro)[res(vpro).index(r"board Fuel \(IP34\), CPU R14000, RAM 256 MiB") + 1:])
+        self.assertEqual(res(mine), res(prom)[:board + 1] + res(vpro)[res(vpro).index(r"board Fuel \(IP34\), CPU R14000, RAM 512 MiB") + 1:])
         for table in ("screen", "begin_logon", "fact"):
             self.assertEqual(mine[table], vpro[table], table)
         self.assertFalse(mine["about"].startswith("Refused"))

@@ -3,7 +3,7 @@ about = """Boots the disk tezro-vpro-up-setup made and kept, as Setup left it, o
 run = "tools/bootcheck/boot tezro-vpro-desktop"
 
 [[marker]]
-re = 'board IP53 \(Tezro\), CPU R16000, RAM 256 MiB'
+re = 'board IP53 \(Tezro\), CPU R16000, RAM 3072 MiB'
 
 [[marker]]
 re = 'VPro: rev 10, 128 MB, lane [A-Za-z0-9]+; started without microcode or timing tables'

@@ -3,7 +3,7 @@ about = """Boots the disk fuel-vpro-setup made and kept, as Setup left it (no IN
 run = "tools/bootcheck/boot fuel-vpro-stop-cut"
 
 [[marker]]
-re = 'board Fuel \(IP34\), CPU R14000, RAM 256 MiB'
+re = 'board Fuel \(IP34\), CPU R14000, RAM 512 MiB'
 
 [[marker]]
 re = 'VPro: rev 10, 128 MB, lane [A-Za-z0-9]+; started without microcode or timing tables'

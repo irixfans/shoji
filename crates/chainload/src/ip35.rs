@@ -131,6 +131,42 @@ pub fn banks(config: u64) -> impl Iterator<Item = (u32, u32)> {
     })
 }
 
+/// Every bank enabled at 1 GiB (size code 5), as the PROM's own default word has them while it sizes.
+pub const SIZING_CONFIG: u64 = 0x5353_5353;
+
+/// Data memory as `bank_code` reaches it: `read` is `None` where nothing answers.
+pub trait BankMemory {
+    fn read(&mut self, pa: u64) -> Option<u32>;
+    fn write(&mut self, pa: u64, value: u32);
+}
+
+/// The size code of the bank at `base`, 0 if none: a pattern at each size's last word, written from the top down, so that
+/// on a smaller bank the larger ones alias onto it and are overwritten. Needs the bank enabled at code 5.
+pub fn bank_code(m: &mut impl BankMemory, base: u64) -> u64 {
+    let last = |code: u64| base + bank_bytes(code) - 4;
+    let pattern = |code: u64| 0x5a5a_0000 | code as u32;
+    for code in (1..=5).rev() {
+        if m.read(last(code)).is_some() {
+            m.write(last(code), pattern(code));
+        }
+    }
+    (1..=5).take_while(|&c| m.read(last(c)) == Some(pattern(c))).last().unwrap_or(0)
+}
+
+/// The configuration word for eight measured banks; a pair shares its lane's code, the smaller of the two as in the PROM.
+pub fn config_for(codes: [u64; 8]) -> u64 {
+    (0..4).fold(0, |word, lane| {
+        let (a, b) = (codes[2 * lane], codes[2 * lane + 1]);
+        let code = if a == 0 || b == 0 { a | b } else { a.min(b) };
+        word | (code << 4 | u64::from(a != 0) | u64::from(b != 0) << 1) << (8 * lane)
+    })
+}
+
+/// The bytes of RAM `config`'s banks give contiguously from physical 0 (without a bank swap, they list in address order).
+pub fn ram_from_zero(config: u64) -> u64 {
+    banks(config).fold(0, |top, (first, pages)| if u64::from(first) <= top { u64::from(first + pages) } else { top }) << 12
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -168,6 +204,31 @@ mod tests {
         // bank 0 on with swap 1: it sits where bank 1 would
         assert_eq!(banks(1 << 32 | 0x31).collect::<Vec<_>>(), [(0x4_0000, 0x1_0000)]);
         assert_eq!(banks(0x31 | 0x31 << 16).collect::<Vec<_>>().len(), 2);
+    }
+
+    /// Banks of the given sizes, each decoded at `bank << 30`; a smaller bank's addresses wrap, as DIMMs do.
+    struct Dimms([u64; 8], std::collections::BTreeMap<u64, u32>);
+
+    impl BankMemory for Dimms {
+        fn read(&mut self, pa: u64) -> Option<u32> {
+            let size = self.0[(pa >> 30) as usize];
+            (size != 0).then(|| *self.1.get(&((pa >> 30 << 30) + pa % (1 << 30) % size)).unwrap_or(&0))
+        }
+        fn write(&mut self, pa: u64, value: u32) {
+            let size = self.0[(pa >> 30) as usize];
+            self.1.insert((pa >> 30 << 30) + pa % (1 << 30) % size, value);
+        }
+    }
+
+    #[test]
+    fn each_bank_is_sized_by_where_its_addresses_wrap_and_the_word_maps_them() {
+        let mut m = Dimms([256 << 20, 256 << 20, 1 << 30, 512 << 20, 0, 0, 64 << 20, 0], Default::default());
+        let codes = core::array::from_fn(|b| bank_code(&mut m, (b as u64) << 30));
+        assert_eq!(codes, [3, 3, 5, 4, 0, 0, 1, 0]);
+        let word = config_for(codes);
+        assert_eq!(word, 0x11_00_43_33, "lane 1's two banks take the smaller code");
+        assert_eq!(ram_from_zero(word), 256 << 20, "bank 1 is a gigabyte up");
+        assert_eq!(ram_from_zero(config_for([5, 5, 3, 0, 0, 0, 0, 0])), (2 << 30) + (256 << 20));
     }
 
     #[test]
