@@ -637,7 +637,7 @@ pub unsafe extern "C" fn HalGetEnvironmentVariable(name: *const u8, length: u16,
             Ok(l) => l,
             Err(_) => return ENOENT,
         };
-        match env::get(&seg, len, n) {
+        match env::get(&seg, len, arcfw::env::stored_name(n)) {
             None => ENOENT,
             Some(v) if v.len() + 1 > length as usize => ENOMEM,
             Some(v) => {
@@ -659,7 +659,7 @@ pub unsafe extern "C" fn HalSetEnvironmentVariable(name: *const u8, value: *cons
             Ok(l) => l,
             Err(_) => return EIO,
         };
-        match env::set(&mut seg, len, n, v) {
+        match env::set(&mut seg, len, arcfw::env::stored_name(n), v) {
             Err(_) => ENOSPC,
             Ok(()) => match env::program(&mut b, &seg, len, pcr().StallScaleFactor) {
                 Ok(()) => ESUCCESS,

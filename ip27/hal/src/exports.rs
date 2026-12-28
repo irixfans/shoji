@@ -285,14 +285,13 @@ impl Kernel for Kern {
     }
 }
 
-/// The platform words the firmware stage put on the system node, else the Origin 200 defaults.
-unsafe fn platform_from(loader_block: *mut c_void) -> Platform {
+/// The configuration data the firmware stage put on the system node; empty when it put none.
+unsafe fn system_data<'a>(loader_block: *mut c_void) -> &'a [u8] {
     let root = *((loader_block as usize + LOADER_CONFIGURATION_ROOT) as *const *const ConfigNode);
     if root.is_null() || (*root).data.is_null() {
-        return Platform::ORIGIN200;
+        return &[];
     }
-    let data = core::slice::from_raw_parts((*root).data, (*root).data_length as usize);
-    Platform::from_resource_list(data).unwrap_or(Platform::ORIGIN200)
+    core::slice::from_raw_parts((*root).data, (*root).data_length as usize)
 }
 
 #[no_mangle]
@@ -340,7 +339,12 @@ pub unsafe extern "C" fn HalInitSystem(phase: u32, loader_block: *mut c_void) ->
         }
         return TRUE;
     }
-    let platform = platform_from(loader_block);
+    let data = system_data(loader_block);
+    let platform = Platform::from_resource_list(data).unwrap_or(Platform::ORIGIN200);
+    // read now, on the processor that wrote it: a second processor sees other memory through KSEG1 this low
+    if let Some((page, size)) = crate::platform::env_page(data) {
+        arcfw::env::NvBlock::at(page, size).restore(&mut *(&raw mut BOOT_ENV));
+    }
     let slices = 1 + (hub::hub64(&mut b, hub::HUB_PI + hub::pi::CPU_PRESENT_B) & 1) as u8;
     let cpus = crate::cpus::Cpus::from_blocks(&mut b, slices);
     match init::phase0(&mut b, &mut Kern, &platform) {
@@ -1191,7 +1195,7 @@ pub unsafe extern "C" fn HalSetRealTimeClock(tf: *mut _TIME_FIELDS) -> u8 {
 
 // ---- boot variables: the PROM's environment in the NVRAM ----
 
-/// The RAM copy: names the PROM keeps no field for, and the working set of a get or set.
+/// The RAM copy: NT's boot paths and the names the PROM keeps no field for, and the working set of a get or set.
 static mut BOOT_ENV: arcfw::env::Env = arcfw::env::Env::new();
 
 /// The station address from the IOC3's one-wire part, read on the first `eaddr` request.

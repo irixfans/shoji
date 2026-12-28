@@ -20,7 +20,7 @@ const TABLE_POOL_OFFSET: usize = 0xbc;
 /// `env_set` modes: 0 is a normal set, 1 forces read-only and password
 /// variables, 2 keeps a name the segment and the default table do not know.
 const MODE_FORCE: u32 = 1;
-const MODE_KEEP_UNKNOWN: u32 = 2;
+pub(crate) const MODE_KEEP_UNKNOWN: u32 = 2;
 /// What `env_set` returns for a read-only variable.
 const READ_ONLY: i32 = 2;
 

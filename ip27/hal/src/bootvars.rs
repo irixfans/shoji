@@ -1,6 +1,6 @@
 //! `HalGetEnvironmentVariable` and `HalSetEnvironmentVariable` over the PROM's environment in the Timekeeper NVRAM, the store the
-//! ARC stage reads at start: what Setup writes (`OSLOADER` and the rest) is what the next boot finds. A name the PROM keeps no
-//! field for (`LASTKNOWNGOOD`, `LOADIDENTIFIER`) lives in RAM until restart.
+//! ARC stage reads at start. NT's boot paths (`OSLOADER` and the rest, whose fields IRIX boots from) and a name the PROM keeps no
+//! field for (`LASTKNOWNGOOD`, `LOADIDENTIFIER`) live in RAM until restart; the stage derives the paths from the disk at each start.
 use m48t35::Lanes;
 use mmio::Io;
 use arcfw::env::{ByteMem, Env, Ip27Nvram, Store};
@@ -106,15 +106,28 @@ mod tests {
     }
 
     #[test]
-    fn a_boot_variable_set_is_there_for_the_next_boot() {
+    fn a_variable_set_is_there_for_the_next_boot() {
         let mut r = Ram(std::vec![0; 0x8000]);
-        let path = b"scsi(0)disk(1)rdisk(0)partition(1)\\os\\winnt40\\osloader.exe";
-        assert_eq!(set(&mut r, BASE, &mut Env::new(), b"OSLOADER", path), ESUCCESS);
+        assert_eq!(set(&mut r, BASE, &mut Env::new(), b"TimeZone", b"EST5EDT"), ESUCCESS);
         // a fresh RAM copy, as after a restart: the NVRAM still has it, under any spelling
-        assert_eq!(get_s(&mut r, &mut Env::new(), b"osloader"), (ESUCCESS, path.to_vec()));
+        assert_eq!(get_s(&mut r, &mut Env::new(), b"timezone"), (ESUCCESS, b"EST5EDT".to_vec()));
         let mut stage = Env::new();
         Ip27Nvram { m: Prom(&mut r) }.load(&mut stage);
-        assert_eq!(stage.get(b"OSLOADER"), Some(&path[..]));
+        assert_eq!(stage.get(b"TimeZone"), Some(&b"EST5EDT"[..]));
+    }
+
+    #[test]
+    fn nts_boot_paths_are_read_back_and_the_fields_irix_boots_from_are_untouched() {
+        let mut r = Ram(std::vec![0; 0x8000]);
+        Ip27Nvram { m: Prom(&mut r) }.reinit();
+        let before = r.0.clone();
+        // the stage's environment, which the HAL takes over at its start
+        let mut env = Env::new();
+        env.set(b"SYSTEMPARTITION", b"scsi(0)disk(1)rdisk(0)partition(1)");
+        assert_eq!(get_s(&mut r, &mut env, b"SystemPartition"), (ESUCCESS, b"scsi(0)disk(1)rdisk(0)partition(1)".to_vec()));
+        assert_eq!(set(&mut r, BASE, &mut env, b"OSLOADOPTIONS", b"/SOS"), ESUCCESS);
+        assert_eq!(get_s(&mut r, &mut env, b"OSLOADOPTIONS"), (ESUCCESS, b"/SOS".to_vec()));
+        assert!(r.0 == before);
     }
 
     #[test]
@@ -175,10 +188,10 @@ mod tests {
         let mut prom = Ip27Nvram { m: Prom(&mut r) };
         prom.reinit();
         let mut env = Env::new();
-        assert_eq!(get_s(&mut r, &mut env, b"OSLoader"), (ESUCCESS, b"sash".to_vec()), "the PROM's own default");
-        assert_eq!(set(&mut r, BASE, &mut env, b"OSLOADER", b"x"), ESUCCESS);
+        assert_eq!(get_s(&mut r, &mut env, b"root"), (ESUCCESS, b"dks0d1s0".to_vec()), "the PROM's own default");
+        assert_eq!(set(&mut r, BASE, &mut env, b"ROOT", b"x"), ESUCCESS);
         assert!(valid(&mut r), "the PROM's checksum rule still holds");
-        assert_eq!(byte(&mut r, 0x111), b'x');
+        assert_eq!(byte(&mut r, 0x3a6), b'x');
     }
 
     #[test]
@@ -211,7 +224,7 @@ mod tests {
         let mut r = Ram(std::vec![0; 0x8000]);
         let mut env = Env::new();
         set(&mut r, BASE, &mut env, b"os_type", b"nt");
-        assert_eq!(set(&mut r, BASE, &mut env, b"OSLOADER", b"scsi(0)disk(1)rdisk(0)partition(1)\\os\\winnt40\\osloader.exe"), ESUCCESS);
+        assert_eq!(set(&mut r, BASE, &mut env, b"TimeZone", b"EST5EDT"), ESUCCESS);
         assert_eq!(byte(&mut r, 0x7c00), 1);
         assert!(valid(&mut r));
     }

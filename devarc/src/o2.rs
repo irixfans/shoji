@@ -8,7 +8,7 @@ use core::ptr::{read_volatile, write_volatile};
 use arcfw::crimeram::{self, Bank, FULL_WINDOW};
 use arcfw::devsvc::{DevServices, RamMap};
 use arcfw::disk::Disk;
-use arcfw::env::{Flash, O2Env, Store};
+use arcfw::env::{Flash, NtApart, O2Env, Store};
 use arcfw::fw::{self, Global};
 use arcfw::memdesc::*;
 use arcfw::o2cpu;
@@ -490,7 +490,7 @@ struct O2 {
 }
 
 static PLAT: Global<O2> = Global::new(O2 { last: 0, ticks: 0, disks: [const { None }; 8], ndisks: 0, ram_bytes: 0 });
-static STORE: Global<O2Env<BootFlash>> = Global::new(O2Env { f: BootFlash });
+static STORE: Global<NtApart<O2Env<BootFlash>>> = Global::new(NtApart(O2Env { f: BootFlash }));
 static SHARED: Global<[Shared; 2]> = Global::new([Shared::new(), Shared::new()]);
 static AICS: Global<[Option<Aic>; 2]> = Global::new([None, None]);
 static BUF: Global<[u8; 36]> = Global::new([0; 36]);

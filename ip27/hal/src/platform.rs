@@ -118,6 +118,17 @@ impl Platform {
     }
 }
 
+/// The stage keeps its page in the first 256 MiB, inside KSEG1's reach.
+const RAM_LIMIT: u32 = 256 << 20;
+
+/// The stage's environment page, (physical address, size): the two words after the XIO mask. `None` for a stage that has no page.
+pub fn env_page(data: &[u8]) -> Option<(u32, u32)> {
+    let word = |i: usize| data.get(4 * i..4 * i + 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]));
+    Platform::from_resource_list(data)?;
+    let (page, size) = (word(6 + WORDS_WITH_XIO)?, word(7 + WORDS_WITH_XIO)?);
+    (word(3)? as usize >= 4 * (WORDS_WITH_XIO + 2) && page != 0 && page % 4 == 0 && page.checked_add(size)? <= RAM_LIMIT).then_some((page, size))
+}
+
 /// `CmResourceTypeDeviceSpecific` in a `CM_PARTIAL_RESOURCE_DESCRIPTOR`.
 const DEVICE_SPECIFIC: u8 = 5;
 
@@ -232,5 +243,14 @@ mod tests {
         assert_eq!(Platform::from_resource_list(&list(&[0x0002_0001, 3, 0x0003_0001, 0, 0, 0x1000])), None);
         // the right descriptor but a short data area
         assert_eq!(Platform::from_resource_list(&list(&[0x0002_0001, 1, 5, 8, 0, 0, 2, 1])), None);
+    }
+
+    #[test]
+    fn the_environment_page_follows_the_xio_mask() {
+        let block = |page: u32, size: u32| list(&[0x0002_0001, 1, 5, size, 0, 0, 2, 2, 8, 0xff, 0, 2, 4, 2, 0x04, 0, 0, 0, page, 0x1000]);
+        assert_eq!(env_page(&block(0x8_3000, 56)), Some((0x8_3000, 0x1000)));
+        assert!(Platform::from_resource_list(&block(0x8_3000, 56)).is_some());
+        assert_eq!(env_page(&block(0x8_3000, 48)), None, "a stage without the page");
+        assert_eq!(env_page(&block(0x0fff_f800, 56)), None, "past KSEG1's reach");
     }
 }

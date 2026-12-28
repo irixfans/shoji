@@ -377,13 +377,14 @@ impl crate::env::ByteMem for Sgi {
     }
 }
 
-/// Two NT boots on one store: the first derives NT's variables, the second finds them stored.
+/// Two NT boots on one store: the first derives NT's variables, the second derives them again or finds them stored.
 fn nt_boots_twice(store: &mut dyn crate::env::Store) {
     let (mut st, mut p) = machine();
     for boot in 0..2 {
         st.env.clear();
         store.load(&mut st.env);
-        assert_eq!(st.derive_boot(&mut p, store), boot == 0);
+        st.derive_boot(&mut p, store);
+        assert_eq!(st.env.get(b"OSLOADER"), Some(LOADER), "boot {boot}");
         assert_eq!(st.env.get(b"AutoLoad"), Some(&b"Yes"[..]), "NT's route boots itself, boot {boot}");
     }
 }
@@ -406,6 +407,37 @@ fn a_stored_autoload_no_survives_an_nt_boot() {
     let mut ip35 = NvAndPage { nv: table(), page: NvBlock { page: &mut page } };
     nt_boots_twice(&mut ip35);
     assert_eq!(ip35.nv.m.0[0x3a5], b'N');
+}
+
+#[test]
+fn irix_boot_paths_survive_an_nt_boot() {
+    use crate::env::tests::Flash512;
+    use crate::env::{Env, IRIX_BOOT_ROWS, Ip27Nvram, NtApart, O2Env, Store};
+    let mut ip27 = Ip27Nvram { m: Sgi(std::vec![0; 0x8000]) };
+    ip27.reinit();
+    let before = ip27.m.0.clone();
+    let (mut st, mut p) = machine();
+    ip27.load(&mut st.env);
+    assert!(st.derive_boot(&mut p, &mut ip27));
+    assert_eq!(st.env.get(b"OSLOADER"), Some(LOADER));
+    assert!(ip27.m.0 == before, "the Origin 200's table");
+
+    // the O2 has room for both, so NT's are found again on the second boot
+    let mut flash = O2Env { f: Flash512(std::vec![0xff; 0x80000], std::vec![]) };
+    flash.load(&mut Env::new());
+    for name in IRIX_BOOT_ROWS {
+        assert!(flash.save(&Env::new(), name.as_bytes(), b"dksc(0,1,8)"));
+    }
+    let mut o2 = NtApart(flash);
+    nt_boots_twice(&mut o2);
+    let mut nt = Env::new();
+    o2.load(&mut nt);
+    assert_eq!(nt.get(b"OSLoader"), Some(LOADER));
+    let mut prom = Env::new();
+    o2.0.load(&mut prom);
+    for name in IRIX_BOOT_ROWS {
+        assert_eq!(prom.get(name.as_bytes()), Some(&b"dksc(0,1,8)"[..]), "{name}");
+    }
 }
 
 #[test]

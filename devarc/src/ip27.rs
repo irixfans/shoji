@@ -8,7 +8,7 @@ use core::ptr::{read_volatile, write_volatile};
 use mmio::Io;
 use arcfw::devsvc::{DevServices, RamMap};
 use arcfw::disk::Disk;
-use arcfw::env::{ByteMem, Ip27Nvram, Store};
+use arcfw::env::{ByteMem, Ip27Nvram, NvBlock, Store};
 use arcfw::fw::{self, Global};
 use arcfw::memdesc::*;
 use arcfw::stage::{Exit, Layout, Platform, Time};
@@ -731,6 +731,12 @@ struct Ip27 {
 
 static PLAT: Global<Ip27> = Global::new(Ip27 { last: 0, ticks: 0, ram_bytes: 0, disks: [const { None }; 8], ndisks: 0 });
 static NVSTORE: Global<Ip27Nvram<Nv>> = Global::new(Ip27Nvram { m: Nv });
+/// The environment as NT's HAL finds it at its start, in the permanent pages: NT's boot paths have no other home, SGI's fields are IRIX's.
+#[repr(C, align(4096))]
+struct EnvPage([u8; ENV_BYTES as usize]);
+const ENV_BYTES: u32 = 4096;
+#[unsafe(link_section = ".bss.perm")]
+static ENV_PAGE: Global<EnvPage> = Global::new(EnvPage([0; ENV_BYTES as usize]));
 static RINGS: Global<[Rings; 2]> = Global::new([Rings::new(), Rings::new()]);
 static ISPS: Global<[Option<Isp>; 2]> = Global::new([None, None]);
 
@@ -938,11 +944,12 @@ fn hub_widget_word() -> u32 {
 
 /// The platform block the HAL reads from the system node: OrigiNT's platform words (version 2, board
 /// kind, widgets, nasid, CPU slice, IOC3 pin and device, mask of slots holding a card, the second Bridge's widget (0 for none)
-/// and its mask).
-fn platform_config(slots: u32, carrier: (u32, u32), xio_boards: u32, pipe: bool) -> [u8; 72] {
-    let words: [u32; 18] =
-        [0x0002_0001, 1, 0x0000_0005, 48, 0, 0, 2, board_kind(pipe), 8, hub_widget_word(), 0, 1, IOC3_PIN, IOC3_DEV, slots, carrier.0, carrier.1, xio_boards];
-    let mut b = [0u8; 72];
+/// and its mask, the mask of other XIO boards, the environment page's physical address and size).
+fn platform_config(slots: u32, carrier: (u32, u32), xio_boards: u32, pipe: bool) -> [u8; 80] {
+    let page = ENV_PAGE.m() as *mut EnvPage as u32 & 0x1fff_ffff;
+    let words: [u32; 20] =
+        [0x0002_0001, 1, 0x0000_0005, 56, 0, 0, 2, board_kind(pipe), 8, hub_widget_word(), 0, 1, IOC3_PIN, IOC3_DEV, slots, carrier.0, carrier.1, xio_boards, page, ENV_BYTES];
+    let mut b = [0u8; 80];
     for (i, w) in words.iter().enumerate() {
         b[4 * i..4 * i + 4].copy_from_slice(&w.to_le_bytes());
     }
@@ -1215,6 +1222,9 @@ fn boot() -> ! {
         pr("no NT system on disk: running Setup from the CD\n");
     }
     st.runtime_defaults(ci, co);
+    if !(NvBlock { page: &mut ENV_PAGE.m().0 }).write(&st.env) {
+        pr("the environment does not fit its page\n");
+    }
     arcfw::p!("SPB at 0x1000, vector 35 entries at 0x1800, restart block {:#x}\n", fw::stage_restart());
     fw::dump();
 

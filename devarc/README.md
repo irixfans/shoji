@@ -102,14 +102,15 @@ there when `chainload/ip22` is built with `ramdisk`), and the memory list keeps 
   reset after the last read with the PROM's base registers and command restored for the HAL's slot assignment, and the PROM's own pages (the firmware nodes of its
   `GetMemoryDescriptor` list, which the table hands over, 0xd50000 to 0x1400000 on the stock layout) and the layer's data and shadow (to 0x1700000)
   reported firmware-permanent. If `OSLOADER` is not an ARC device path it looks for the NT layout on the disks as the stand-alone stage does
-  and keeps the variables in the PROM's environment; with nothing to start it returns and the PROM tries its own candidates. It is built with
+  and keeps the variables in the PROM's environment under names of NT's own (`nt_OSLoader`); with nothing to start it returns and the PROM tries its own candidates. It is built with
   `sh devarc/build.sh o2prom OUT` (`flash-o2prom.bin`, the body of the segment `tools/pack/pack.py --append` adds) and the firmware with
   `ip32/toolchain/build.sh firmware mipsel-r5000-none OUT arcfw`.
 
 When no disk holds an NT system either and a CD holds `\mips\setupldr`, the stage sets `OSLOADER` to it and `AutoLoad` to yes, so the machine
 starts NT Setup as the firmware's "run a program" would (the loader and `AutoLoad` stay in RAM; the system partition, the first disk's
-partition 1, goes to the store because Setup reads it). `HalSetEnvironmentVariable` in the Origin HAL writes the same NVRAM through
-`arcfw::env`, so the variables Setup sets are what the stage reads at the next restart, taking the first element of a `new;old` list.
+partition 1, goes to the store because Setup reads it). NT's boot paths never go into the PROM variables IRIX boots from. The Origin stages
+keep them in a RAM page the HAL reads and derive them again at the next restart; the O2 stores them in its flash as `nt_OSLoader` and so on,
+and reads back what Setup set, taking the first element of a `new;old` list.
 `partition(n)` numbers the primary partitions and then the logical drives of the extended partition, as NT does. On the Origin 200 and 2000 the
 tree carries the IOC3's PS/2 keyboard and mouse as `SGI-IOC3-KEYB` and `SGI-IOC3M` (mapped to `ioc3kbd` by the `[[driver]]` table of each `ip27/setup*`), one display
 controller named for its board (`SGI-RAD4`, `SGI-KONA` or `SGI-MGRAS`, mapped to our driver the same way) and, for a PCI display card that is not a RAD4, a display
@@ -126,7 +127,7 @@ read 512).
 
 On a first boot, when `OSLOADER` is not an ARC device path (the PROM's `sash`), the stage looks for
 `\os\winnt40\osloader.exe` on a FAT partition and `\WINNT\system32\ntoskrnl.exe` on another and keeps the
-variables it derives in the store. NT Setup writes these itself once it runs here.
+variables it derives for NT, in the store where it has room for them beside IRIX's.
 
 ## Build and run
 

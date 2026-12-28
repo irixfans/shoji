@@ -178,6 +178,14 @@ fn sum(b: &[u8]) -> u32 {
 }
 
 impl NvBlock<'_> {
+    /// The block at physical `page`, through KSEG1 as the stage uses it.
+    ///
+    /// # Safety
+    /// `page` to `page + size` is RAM below 512 MiB that nothing else borrows.
+    pub unsafe fn at(page: u32, size: u32) -> Self {
+        NvBlock { page: unsafe { core::slice::from_raw_parts_mut((0xa000_0000 | page) as usize as *mut u8, size as usize) } }
+    }
+
     /// The data when the block is intact.
     pub fn data(&self) -> Option<&[u8]> {
         let p = &*self.page;
@@ -293,9 +301,8 @@ const ROWS: &[Row] = &[
 ];
 
 /// The Origin 200/2000 store: the M48T35's PROM environment behind its rotating-XOR checksum.
-/// NT's `OSLOADER`, `OSLOADPARTITION`, `OSLOADFILENAME`, `OSLOADOPTIONS`, `SYSTEMPARTITION` and
-/// `AUTOLOAD` are its fields of those names; `COUNTDOWN`, `FWSEARCHPATH`, `LASTKNOWNGOOD` and
-/// `LOADIDENTIFIER` have none and stay in RAM.
+/// NT's `AUTOLOAD` is its field of that name. NT's values for [`IRIX_BOOT_ROWS`] stay in RAM, as do `COUNTDOWN`,
+/// `FWSEARCHPATH`, `LASTKNOWNGOOD` and `LOADIDENTIFIER`, which have no field.
 pub struct Ip27Nvram<M: ByteMem> {
     pub m: M,
 }
@@ -390,11 +397,11 @@ impl<M: ByteMem> Store for Ip27Nvram<M> {
         if !self.valid() {
             self.reinit();
         }
-        self.load_rows(env, &[]);
+        self.load_rows(env, IRIX_BOOT_ROWS);
     }
 
     fn save(&mut self, _env: &Env, name: &[u8], value: &[u8]) -> bool {
-        let Some(r) = Self::native(name) else { return false };
+        let Some(r) = Self::native(name).filter(|_| !irix_boots_from(name)) else { return false };
         let value = if r.name == "AutoLoad" { &value[..value.len().min(1)] } else { value };
         // a field holds its text and a NUL, except the one-byte flags
         if value.len() as u32 > if r.len == 1 { 1 } else { r.len - 1 } {
@@ -447,6 +454,35 @@ impl<M: ByteMem> Store for NvAndPage<'_, M> {
             return false;
         }
         self.page.write(env)
+    }
+}
+
+/// The names a store of `NAME=VALUE` strings keeps NT's values for [`IRIX_BOOT_ROWS`] under, in the same order.
+const NT_BOOT_NAMES: &[&str] = &["nt_OSLoader", "nt_SystemPartition", "nt_OSLoadPartition", "nt_OSLoadFilename", "nt_OSLoadOptions"];
+
+/// The name NT's `name` is stored under on the O2, whose environment has room for NT's boot paths beside IRIX's.
+pub fn stored_name(name: &[u8]) -> &[u8] {
+    IRIX_BOOT_ROWS.iter().position(|r| r.as_bytes().eq_ignore_ascii_case(name)).map_or(name, |i| NT_BOOT_NAMES[i].as_bytes())
+}
+
+/// The O2's environment with NT's boot paths under [`stored_name`], so the ones IRIX boots from stay the user's.
+pub struct NtApart<S>(pub S);
+
+impl<S: Store> Store for NtApart<S> {
+    fn load(&mut self, env: &mut Env) {
+        self.0.load(env);
+        for (sgi, nt) in IRIX_BOOT_ROWS.iter().zip(NT_BOOT_NAMES) {
+            let mut v = [0u8; 224];
+            let n = env.get(nt.as_bytes()).map_or(0, |s| {
+                let n = s.len().min(v.len());
+                v[..n].copy_from_slice(&s[..n]);
+                n
+            });
+            env.set(sgi.as_bytes(), &v[..n]);
+        }
+    }
+    fn save(&mut self, env: &Env, name: &[u8], value: &[u8]) -> bool {
+        self.0.save(env, stored_name(name), value)
     }
 }
 
@@ -621,7 +657,7 @@ impl<F: Flash> Store for O2Env<F> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     struct Mem(std::vec::Vec<u8>);
@@ -728,7 +764,7 @@ mod tests {
         let mut e = Env::new();
         n.load(&mut e);
         assert!(n.valid());
-        assert_eq!(e.get(b"OSLoader"), Some(&b"sash"[..]));
+        assert_eq!(e.get(b"root"), Some(&b"dks0d1s0"[..]));
         assert_eq!(e.get(b"AutoLoad"), Some(&b"No"[..]));
         assert_eq!(n.m.0[0x7fcb], 0xff);
     }
@@ -738,13 +774,13 @@ mod tests {
         let mut n = nv();
         n.reinit();
         let e = Env::new();
-        assert!(n.save(&e, b"osloader", b"scsi(0)disk(1)rdisk(0)partition(1)\\os\\winnt40\\osloader.exe"));
+        assert!(n.save(&e, b"dbgname", b"bootp()host:/unix"));
         assert!(n.save(&e, b"AutoLoad", b"yes"));
-        assert!(n.save(&e, b"SystemPartition", b"x"));
+        assert!(n.save(&e, b"root", b"x"));
         assert!(n.valid(), "incremental checksum disagrees with the loop");
         let mut back = Env::new();
         n.load(&mut back);
-        assert_eq!(back.get(b"OSLOADER"), Some(&b"scsi(0)disk(1)rdisk(0)partition(1)\\os\\winnt40\\osloader.exe"[..]));
+        assert_eq!(back.get(b"dbgname"), Some(&b"bootp()host:/unix"[..]));
         assert_eq!(back.get(b"autoload"), Some(&b"Yes"[..]));
     }
 
@@ -768,7 +804,7 @@ mod tests {
         n.reinit();
         let e = Env::new();
         assert!(!n.save(&e, b"LASTKNOWNGOOD", b"True"));
-        assert!(!n.save(&e, b"OSLoadFilename", &[b'a'; 200]));
+        assert!(!n.save(&e, b"dbgname", &[b'a'; 200]));
         assert!(n.valid());
     }
 
@@ -859,7 +895,7 @@ mod tests {
         assert!(s.nv.valid());
     }
 
-    struct Flash512(std::vec::Vec<u8>, std::vec::Vec<u32>);
+    pub(crate) struct Flash512(pub std::vec::Vec<u8>, pub std::vec::Vec<u32>);
     impl Flash for Flash512 {
         fn rd(&mut self, off: u32) -> u8 {
             self.0[off as usize]

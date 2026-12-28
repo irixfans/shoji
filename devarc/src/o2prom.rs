@@ -6,7 +6,7 @@ use core::ptr::{read_volatile, write_volatile};
 use arcfw::crimeram;
 use arcfw::devsvc::{DevServices, RamMap};
 use arcfw::disk::Disk;
-use arcfw::env::{Env, Paced, Store, Wait};
+use arcfw::env::{Env, NtApart, Paced, Store, Wait};
 use arcfw::fw::{self, Global};
 use arcfw::memdesc::*;
 use arcfw::o2cpu;
@@ -245,7 +245,7 @@ impl Wait for Stall {
     }
 }
 
-static STORE: Global<Paced<PromEnv, Stall>> = Global::new(Paced { inner: PromEnv, wait: Stall });
+static STORE: Global<NtApart<Paced<PromEnv, Stall>>> = Global::new(NtApart(Paced { inner: PromEnv, wait: Stall }));
 
 // ---- entry
 

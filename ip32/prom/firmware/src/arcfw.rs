@@ -82,7 +82,8 @@ extern "C" fn env_entry(i: u32) -> *const u8 {
 }
 
 extern "C" fn setenv(name: *const u8, value: *const u8) -> u32 {
-    crate::env_core::setenv_normal(name, value) as u32
+    // NT's names are not among SGI's, and a normal set would keep them in RAM only
+    crate::env_core::env_set(name, value, crate::env_core::MODE_KEEP_UNKNOWN) as u32
 }
 
 fn copy_ident(node: u32, out: &mut [u8; 40]) {

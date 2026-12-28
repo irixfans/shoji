@@ -368,6 +368,8 @@ AT29C040A program sequence). The HAL reads the pool case-insensitively; to set a
 both checksums (as big-endian words, the order the PROM reads) and programs the segment from RAM, never executing from
 flash. The names NT writes (`LOADIDENTIFIER`, `OSLOADER`, `OSLOADPARTITION`, `OSLOADFILENAME`, `OSLOADOPTIONS`,
 `SYSTEMPARTITION`, `COUNTDOWN`, `AUTOLOAD`, `FWSEARCHPATH`, `LASTKNOWNGOOD`) must survive and be read by the firmware.
+The five IRIX also boots from (`OSLOADER`, `OSLOADPARTITION`, `OSLOADFILENAME`, `OSLOADOPTIONS`, `SYSTEMPARTITION`) are stored as
+`nt_OSLoader` and so on, so NT leaves the user's alone.
 Calling the firmware's `SetEnvironmentVariable` through the vector is rejected: the HAL would depend on firmware memory
 the kernel has since changed. Unknown: flash write timing, settled by a write-and-reboot test.
 
