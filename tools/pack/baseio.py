@@ -23,7 +23,7 @@ room and always gets gzip -6.
 
 The CPU PROM sums its image when it copies itself and stops unless the sum is zero modulo 256, so `embed` sets one byte
 of the stream's leftover room to keep it (a stream of exactly SGI's length leaves none). The IP27 sums the length its
-address words give, the IP35 the whole flash.
+address words give, the IP35 the whole flash. The report's `free` range is the rest of that room, which holds zeros.
 """
 import hashlib
 import struct
@@ -167,7 +167,14 @@ def embed(payload, new_elf, codec=None):
                 raise SystemExit("baseio: no byte left after the stream to keep the sum")
             fix = at + len(stream) - 1
             out[fix] = -sum(out) & 0xFF
-    return bytes(out), "stream %d of %d bytes (%s)%s" % (len(new), len(stream), codec, "" if fix is None else ", checksum byte at %#x" % fix)
+    said = "" if fix is None else ", checksum byte at %#x" % fix
+    # zeros the stream no longer needs, which recomp-link may put flash code in
+    lo, hi = at + len(new) + 15 & ~15, at + len(stream)
+    if fix is not None and lo <= fix < hi:
+        hi = fix & ~3
+    if lo < hi:
+        said += ", free %#x-%#x" % (lo, hi)
+    return bytes(out), "stream %d of %d bytes (%s)%s" % (len(new), len(stream), codec, said)
 
 
 def card_embed(img, new_elf):

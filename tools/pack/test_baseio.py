@@ -65,7 +65,7 @@ class Embed(unittest.TestCase):
 
     def test_a_changed_image_replaces_the_stream_and_the_headers_sums_and_keeps_the_byte_sum(self):
         image = bytearray(elf(2))
-        p, _ = payload(bytes(image))
+        p, room = payload(bytes(image))
         image[0x500:0x2000] = bytes(0x1B00)       # compresses better, which leaves room for the checksum byte
         out, report = baseio.embed(p, bytes(image))
         f, at, stream, body = baseio.segment(out, HEADER_AT)       # it checks the header's length and both sums
@@ -74,6 +74,12 @@ class Embed(unittest.TestCase):
         self.assertEqual(sum(out[:0xDDDD0]) & 0xFF, 0)
         self.assertIn("checksum byte", report)
         self.assertEqual(out[:HEADER_AT], p[:HEADER_AT])
+        # what the shorter stream leaves is reported, aligned and short of the checksum byte
+        lo, hi = (int(v, 16) for v in report.rsplit("free ", 1)[1].split("-"))
+        fix = int(report.split("checksum byte at ")[1].split(",")[0], 16)
+        end = HEADER_AT + 0x1000 + room
+        self.assertEqual((lo, hi), (at + len(stream) + 15 & ~15, fix & ~3 if fix < end else end))
+        self.assertEqual(out[lo:hi], bytes(hi - lo))
 
     def test_a_flash_summed_as_a_whole_still_sums_to_zero(self):
         image = bytearray(elf(10))

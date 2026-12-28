@@ -304,6 +304,11 @@ fn second_facts(d: &Path, segment: &str) {
 
 /// The second program with its second routine `writes` stores longer, linked into the flash.
 fn second(name: &str, image: &Image, writes: usize, by_hand: bool) -> (PathBuf, String) {
+    second_and_flash(name, image, writes, by_hand, 0)
+}
+
+/// `second` with the flash program's `leaf` also `flash` stores longer.
+fn second_and_flash(name: &str, image: &Image, writes: usize, by_hand: bool, flash: usize) -> (PathBuf, String) {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let mut body: String = (0..writes).map(|n| format!("    core::ptr::write_volatile(0xffffffff80002040u64 as *mut u64, {n});\n")).collect();
     if writes > 0 {
@@ -314,6 +319,8 @@ fn second(name: &str, image: &Image, writes: usize, by_hand: bool) -> (PathBuf, 
         0 => body,
         _ => format!("    static mut COUNT: u8 = 0;\n    core::ptr::write_volatile(core::ptr::addr_of_mut!(COUNT), a0 as u8);\n{body}"),
     };
+    let stores: String = (0..flash).map(|n| format!("    core::ptr::write_volatile(0xffffffff80002050u64 as *mut u64, {n});\n")).collect();
+    let leaf = LEAF.replace("    core::ptr::read_volatile", &format!("{stores}    core::ptr::read_volatile"));
     let second_leaf = SECOND_LEAF.replace("    core::ptr::read_volatile", &format!("{body}    core::ptr::read_volatile"));
     {
         let d = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("{name}-{}", image.name));
@@ -321,7 +328,7 @@ fn second(name: &str, image: &Image, writes: usize, by_hand: bool) -> (PathBuf, 
         fs::create_dir_all(d.join("units")).unwrap();
         let mut results = Vec::new();
         for (addr, text) in
-            [(START, ENTRY), (LOAD + 0x100, LEAF), (LOAD + 0x1800, HANDLER), (SECOND + 0x140, SECOND_ENTRY), (SECOND + 0x200, &second_leaf)]
+            [(START, ENTRY), (LOAD + 0x100, &leaf), (LOAD + 0x1800, HANDLER), (SECOND + 0x140, SECOND_ENTRY), (SECOND + 0x200, &second_leaf)]
         {
             fs::write(d.join(format!("units/r_{addr:016x}.rs")), text).unwrap();
             results.push(format!(r#""{addr:#x}": {{"status": "pass"}}"#));
@@ -379,6 +386,27 @@ fn a_cpu_proms_second_program_is_linked_and_compressed_into_it() {
         let j = word(&elf, "mips64", 0x140);
         let at = (j as usize & 0x3ff_ffff) * 4 - (SECOND as usize & 0xfff_ffff);
         assert!(j >> 26 == 2 && (0x148..0x800).contains(&at), "{j:#x}\n{said}");
+        let prom = fs::read(out.join("prom-with-traps.bin")).unwrap();
+        assert_eq!((prom.len(), sum(&prom) as u8), (0x4000, 0x5a), "{said}");
+    }
+}
+
+// SGI's gzip compresses its program worse than ours, so the flash program may run on into what its stream leaves
+#[test]
+fn a_flash_program_bigger_than_sgis_code_goes_on_after_the_compressed_stream() {
+    for image in [&IP27, &IP35] {
+        // `second` checks that the stream still inflates to our second program
+        let (out, said) = second_and_flash("flash-overflow", image, 0, false, 60);
+        let linked = fs::read(out.join("firmware-with-traps.elf")).unwrap();
+        let linked = object::File::parse(&*linked).unwrap();
+        let end = linked
+            .sections()
+            .filter(|s| s.name().is_ok_and(|n| n.starts_with(".code") || n.starts_with(".data") || n == ".traps"))
+            .filter(|s| s.size() > 0)
+            .map(|s| s.address() + s.size())
+            .max()
+            .unwrap();
+        assert!(end > LOAD + 0x3000 && end <= LOAD + 0x4000, "{end:#x}\n{said}");
         let prom = fs::read(out.join("prom-with-traps.bin")).unwrap();
         assert_eq!((prom.len(), sum(&prom) as u8), (0x4000, 0x5a), "{said}");
     }

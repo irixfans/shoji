@@ -726,7 +726,13 @@ pub fn link(
     }
     let packed = link_second(&second, &krate, &target, &out, options)?;
     println!("flash program ({}):", kind.segment);
-    link_program(kind, &krate, &target, &out, prom, options, pack_args, packed.as_deref())
+    link_program(kind, &krate, &target, &out, prom, options, pack_args, packed.as_ref())
+}
+
+/// A flash segment with our second program in it, and the offsets its shorter stream leaves free.
+struct Packed {
+    segment: Vec<u8>,
+    free: Option<Range<u64>>,
 }
 
 /// Links the second program as `OUT/second/monitor.bin`; returns the flash segment with it compressed in, or nothing
@@ -737,7 +743,7 @@ fn link_second(
     target: &Path,
     out: &Path,
     options: &Options,
-) -> Result<Option<Vec<u8>>, Box<dyn Error>> {
+) -> Result<Option<Packed>, Box<dyn Error>> {
     let second = out.join("second");
     fs::create_dir_all(&second)?;
     let baseio = |command: &str, files: [&Path; 3]| {
@@ -756,11 +762,15 @@ fn link_second(
     let mark = if options.trap_missing { "-with-traps" } else { "" };
     let packed = second.join("segment.bin");
     let report = baseio("embed", [&options.segment, &second.join(format!("monitor{mark}.bin")), &packed])?;
-    print!("{}", String::from_utf8_lossy(&report));
-    Ok(Some(fs::read(packed)?))
+    let report = String::from_utf8_lossy(&report);
+    print!("{report}");
+    let hex = |v: &str| u64::from_str_radix(v.trim().trim_start_matches("0x"), 16).ok();
+    let free = report.split_once(", free ").and_then(|(_, r)| r.split_once('-')).and_then(|(a, b)| Some(hex(a)?..hex(b)?));
+    Ok(Some(Packed { segment: fs::read(packed)?, free }))
 }
 
-/// Links one program of the crate; `packed` replaces the flash segment's data with a copy that holds our second program.
+/// Links one program of the crate; `packed` replaces the flash segment's data with a copy that holds our second program,
+/// and the flash code may run on into what that leaves free.
 #[allow(clippy::too_many_arguments)]
 fn link_program(
     kind: &Prom,
@@ -770,12 +780,12 @@ fn link_program(
     prom: Option<&Path>,
     options: &Options,
     pack_args: &[OsString],
-    packed: Option<&[u8]>,
+    packed: Option<&Packed>,
 ) -> Result<(), Box<dyn Error>> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let mark = if options.trap_missing { "-with-traps" } else { "" };
     let mut facts = Facts::read(&options.facts, &options.segment, kind)?;
-    if let Some(segment) = packed {
+    if let Some(Packed { segment, .. }) = packed {
         let load = facts.load.ok_or("facts: no load address")?;
         for (at, bytes) in &mut facts.data {
             let len = bytes.len();
@@ -802,6 +812,8 @@ fn link_program(
     };
     let regions = facts.code.clone();
     let is_code = |a: u64| regions.iter().any(|r| r.contains(&a));
+    // after SGI's code, which `is_code` still means: the free bytes are ours to fill, and hold no routine of SGI's
+    facts.code.extend(packed.and_then(|p| p.free.as_ref()).map(|f| load + f.start..load + f.end));
     let linked_crate = out.join("firmware-crate");
     firmware_only(krate, &extent, kind.segment, &linked_crate)?;
     let krate = linked_crate;

@@ -94,6 +94,8 @@ answers. Where the facts split its segment (`<segment>-elf`, with a region of ki
 links that program from the same crate into `OUT/second/monitor.bin`, at SGI's load address and with its own data,
 traps and hand-written entry, and puts it into the flash compressed with [`baseio.py`](../tools/pack/baseio.py), which rewrites the
 container's lengths and sums. A stream longer than SGI's is refused. Facts without the split keep SGI's program.
+Ours compresses shorter than SGI's, and the flash program's code and constants that SGI's code regions cannot hold go on
+into the bytes it leaves, which the PROM sums with the rest and runs from flash.
 No Origin image boots yet. Under QEMU a `--trap-missing` CPU PROM runs its reset entry as far as
 `start_node_timer`, and a base I/O monitor started by SGI's CPU PROM maps itself, clears its RAM and stops at its
 main routine; each reports that trap itself. A little-endian
