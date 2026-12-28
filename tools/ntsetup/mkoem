@@ -19,7 +19,7 @@ Every txtsetup.oem has one [Disks] entry labelled OEM_DISK_LABEL with its family
 ComputerType is an SGI product name and board. Microsoft's files are never replaced: lint fails on a destination or a name the CD already has, except the one extended TXTSETUP.SIF. The top-level
 A manifest's old `legacy_standins` list is refused: no machine lays a driver of ours over a Microsoft file any more.
 OUT gets cd/ (laid over the CD root), textmode/ ($OEM$\\TEXTMODE), ls/ (the rest of $OEM$, staged beside it in the local source) and manifest.toml with each
-file's SHA-256, each driver's table and the services it expects. Needs xorriso for the CD checks."""
+file's SHA-256, each driver's table, the services it expects and the registry values `expected` below derives. Needs xorriso for the CD checks."""
 import argparse
 import configparser
 import hashlib
@@ -435,6 +435,32 @@ def with_bench(src, manifest, crashdump=False, sysbench=False):
     return {**manifest, "file": files}, text
 
 
+def expected(src, files, drivers_dir, bench):
+    """(table, entry) pairs for checkinstall from what Setup is told to write: the bench Run value, each answered display's Device0 driver and each installed adapter's BusType."""
+    by_dest = {f["dest"]: f["source"] for f in files}
+    answers, setup = (parse_ini((src / by_dest[d]).read_text()) for d in ("MIPS/WINNT.SIF", TEXTMODE + "TXTSETUP.OEM"))
+    out = []
+    if bench:
+        key, value = re.search(r'^HKLM,"SOFTWARE(\\[^"]*\\Run)","Bench",0,"(.*)"\s*$', BENCH_INF.read_text(), re.M).groups()
+        out.append(("value", {"hive": "software", "key": key, "name": "Bench", "expect": value}))
+    displays = {unquote(v.split(",")[0]).lower(): k.strip() for k, v in setup.get("display", {}).items()}
+    for desc, how in answers.get("displaydrivers", {}).items():
+        if unquote(how).upper() != "OEM":
+            continue
+        service = unquote(setup[f"files.display.{displays[unquote(desc).lower()]}"]["driver"].split(",")[2])
+        for line in setup.get(f"config.{service.lower()}", {}).values():
+            where, name, _, *data = (unquote(x) for x in line.split(","))
+            if name == "InstalledDisplayDrivers":
+                out.append(("value", {"hive": "system", "key": f"\\ControlSet001\\Services\\{service}\\{where}", "name": name, "expect": data}))
+    for line in answers.get(unquote(answers.get("network", {}).get("installadapters")).lower(), {}).values():
+        params, path = (unquote(x) for x in line.split(",", 1))
+        inf = (drivers_dir / by_dest[OEM + path.split("$OEM$\\")[1].replace("\\", "/").upper() + "/OEMSETUP.INF"][4:]).read_text(errors="replace")
+        service = re.search(r'^ProductHardwareName\s*=\s*"([^"]+)"', inf, re.M)[1]
+        bus = unquote(answers.get(params.lower(), {}).get("bustype")) or re.search(r"^BusTypeDefault\s*=\s*(\d+)", inf, re.M)[1]
+        out.append(("adapter", {"service": service, "bustype": int(bus)}))
+    return out
+
+
 def sha(path):
     return hashlib.sha256(pathlib.Path(path).read_bytes()).hexdigest()
 
@@ -511,6 +537,8 @@ def build(src, out, builds, cd=None, build_dir=None, drivers_dir=DRIVERS, bench=
             shutil.copyfile(origin, p)
         lines.append(f'\n[[file]]\ndest = "{f["dest"]}"\nsource = "{s}"\nsha256 = "{sha(origin)}"\n'
                      + (f"installed = {json.dumps(f['installed'])}\n" if f.get("installed") else ""))
+    for table, entry in expected(src, files, drivers_dir, bench):
+        lines.append(f"\n[[{table}]]\n" + "".join(f"{k} = {json.dumps(v)}\n" for k, v in entry.items()))
     (out / "cmdlines.bench.txt").unlink(missing_ok=True)
     (out / "oem.tag").unlink(missing_ok=True)
     (out / "oemnad.tmp").unlink(missing_ok=True)

@@ -226,12 +226,12 @@ def inspect(disk_path, outdir, manifests):
     with tempfile.TemporaryDirectory() as t:
         reader = []
 
-        def hive(name, key):
+        def open_hives():
             if not reader:
-                reader.append(pc.hive_reader(disk, pathlib.Path(t))[0])
-            return reader[0](name, key)
+                reader.extend(pc.hive_reader(disk, pathlib.Path(t)))
+            return reader
 
-        results = ci.check(manifest, disk.cat, exists, hive)
+        results = ci.check(manifest, disk.cat, exists, lambda n, k: open_hives()[0](n, k), lambda n, k: open_hives()[1](n, k))
     log = [f"checkinstall: {'ok  ' if ok else 'FAIL'} {text}" for ok, text in results]
     bad = sum(not ok for ok, _ in results)
     log.append(f"checkinstall: {len(results) - bad} of {len(results)} assertions hold" + (f", {bad} FAILED" if bad else ""))

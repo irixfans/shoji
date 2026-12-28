@@ -997,6 +997,30 @@ class Prepare(Tree):
         self.assertIn("CMDLINES.TXT", ls.stdout.upper())
 
 
+class Assertions(Tree):
+    """What the built manifest asks checkinstall for, beyond files and services."""
+
+    def built(self, src, **kw):
+        out = self.t / "o"
+        mkoem.build(REPO / src, out, fake_builds(self.t, src), **kw)
+        return tomllib.loads((out / "manifest.toml").read_text())
+
+    def test_a_bench_tree_asserts_its_run_value(self):
+        key = "\\Microsoft\\Windows\\CurrentVersion\\Run"
+        want = {"hive": "software", "key": key, "name": "Bench", "expect": "cmd /c if exist D:\\BENCH.BAT call D:\\BENCH.BAT"}
+        self.assertIn(want, self.built("ip32/setup", bench=True)["value"])
+        self.assertNotIn("Bench", [v["name"] for v in self.built("ip32/setup")["value"]])
+
+    def test_an_answered_display_asserts_its_device0_drivers(self):
+        for src, service, dll in (("ip32/setup", "crime", "crime"), ("ip27/setup-rad4", "rad4", "rad4disp")):
+            self.assertIn({"hive": "system", "key": f"\\ControlSet001\\Services\\{service}\\Device0", "name": "InstalledDisplayDrivers", "expect": [dll]},
+                          self.built(src)["value"], src)
+
+    def test_an_installed_adapter_asserts_its_bus_type(self):
+        for src, service, bus in (("ip32/setup", "macenet", 0), ("ip27/setup", "ioc3net", 5), ("ip22/setup", "seeq8003", 0), ("ip35/setup-origin350-up", "bcm570x", 5)):
+            self.assertEqual(self.built(src)["adapter"], [{"service": service, "bustype": bus}], src)
+
+
 class Scsi(Tree):
     DRIVER = ('\n[[driver]]\nname = "ql12160"\nclass = "scsi"\nsys = "build:ql12160.sys"\nroutes = ["text"]\ntype = 1\nstart = 0\ngroup = "SCSI miniport"\n'
               'identifier = "QL12160"\ndescription = "SGI ISP12160 SCSI Controller"\n')

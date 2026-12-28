@@ -82,6 +82,23 @@ class Check(unittest.TestCase):
         self.assertIn("$WIN_NT$.~LS", self.failures(files, hives)[0])
 
 
+class Adapter(unittest.TestCase):
+    """NT numbers an adapter's service after the driver (ioc3net1), so the number is not asserted."""
+    MANIFEST = {"adapter": [{"service": "ioc3net", "bustype": 5}]}
+
+    def bad(self, services):
+        keys = lambda h, k: list(services)
+        hive = lambda h, k: {"BusType": services[k.split("\\")[-2]]} if k.split("\\")[-2] in services else {}
+        return [t for ok, t in checkinstall.check(self.MANIFEST, None, None, hive, keys) if not ok]
+
+    def test_the_numbered_service_holds_the_bus_type(self):
+        self.assertEqual(self.bad({"ioc3net": "", "ioc3net2": "dword:00000005"}), [])
+
+    def test_no_numbered_service_or_another_bus_type_fails(self):
+        self.assertEqual(len(self.bad({"ioc3net": "dword:00000005"})), 1)
+        self.assertEqual(len(self.bad({"ioc3net1": "dword:00000000"})), 1)
+
+
 class NotInstalled(unittest.TestCase):
     """A family CD carries the drivers of every machine of the family; the machine's check names those its hardware does not need."""
     built = {"file": [{"dest": "X", "sha256": "ab", "installed": ["D:/WINNT/system32/drivers/ioc4kbd.sys"]}],

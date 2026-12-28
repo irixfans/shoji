@@ -2,13 +2,14 @@
 """usage: checkinstall DISK.raw MANIFEST.toml...   Reads a disk NT Setup made (host side, a stopped guest) and fails unless it holds what the manifest
 says Setup installed: each file by SHA-256, each service's Start, Type and Group, CSDVersion, named registry values, and that the listed leftovers
 (the local source) are gone. Needs mtools and hivexsh. The manifest is TOML: `csdversion`, and arrays of tables `file` (drive, path, sha256),
-`service` (name, start, type, group), `value` (hive, key, name, expect) and `absent` (drive, path), and `not_installed`, driver names (no extension) that the machine's hardware does not need: their files must be absent and their services unconfigured (Setup leaves a bare key with a Group for a keyboard class driver). Several manifests are merged: tools/ntsetup/mkoem's
+`service` (name, start, type, group), `value` (hive, key, name, expect; a list for a REG_MULTI_SZ), `adapter` (service, bustype: the numbered service NT makes for a network card) and `absent` (drive, path), and `not_installed`, driver names (no extension) that the machine's hardware does not need: their files must be absent and their services unconfigured (Setup leaves a bare key with a Group for a keyboard class driver). Several manifests are merged: tools/ntsetup/mkoem's
 built manifest adds each file's hash and, for a `file` with `installed` paths, one assertion for each. A disk tools/ntsetup/devrefresh edited (UNRECORDED in its name, or
 `recorded = false` in the provenance.toml beside it) is refused, because what it holds is no Setup result."""
 import hashlib
 import importlib.machinery
 import importlib.util
 import pathlib
+import re
 import sys
 import tempfile
 import tomllib
@@ -46,8 +47,8 @@ def merge(manifests):
     return out
 
 
-def check(manifest, read, exists, hive):
-    """[(ok, text)] for every assertion in MANIFEST. read(drive, path) gives bytes or None, exists(drive, path) a bool, hive(name, key) a {value: text} dict."""
+def check(manifest, read, exists, hive, keys=None):
+    """[(ok, text)] for every assertion in MANIFEST. read(drive, path) gives bytes or None, exists(drive, path) a bool, hive(name, key) a {value: text} dict, keys(name, key) its subkeys."""
     out = []
     skipped = {n.lower() for n in manifest.get("not_installed", [])}
     for f in manifest.get("file", []):
@@ -75,6 +76,10 @@ def check(manifest, read, exists, hive):
     for r in manifest.get("value", []):
         got = hive(r["hive"], r["key"]).get(r["name"])
         out.append((got == r["expect"], f"{r['hive']} {r['key']} {r['name']} = {got!r}, wanted {r['expect']!r}"))
+    for a in manifest.get("adapter", []):
+        numbered = [k for k in keys("system", "\\ControlSet001\\Services") if re.fullmatch(re.escape(a["service"]) + r"\d+", k, re.I)]
+        got = [hive("system", f"\\ControlSet001\\Services\\{k}\\Parameters").get("BusType") for k in numbered]
+        out.append((a["bustype"] in map(dword, got), f"adapter {a['service']}: BusType {got} under {numbered}, wanted {a['bustype']}"))
     for a in manifest.get("absent", []):
         out.append((not exists(a["drive"], a["path"]), f"{a['drive']}:{a['path']} " + ("is still there" if exists(a["drive"], a["path"]) else "is gone")))
     return out
@@ -111,8 +116,8 @@ def main(argv):
         return any(n.upper() == p.upper() or n.upper().startswith(p.upper() + "/") for n in lists[d])
 
     with tempfile.TemporaryDirectory(dir=None) as t:
-        hive, _ = pc.hive_reader(disk, pathlib.Path(t))
-        results = check(manifest, disk.cat, exists, hive)
+        hive, keys = pc.hive_reader(disk, pathlib.Path(t))
+        results = check(manifest, disk.cat, exists, hive, keys)
     for ok, text in results:
         print(f"checkinstall: {'ok  ' if ok else 'FAIL'} {text}")
     bad = sum(not ok for ok, _ in results)
