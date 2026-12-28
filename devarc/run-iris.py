@@ -232,6 +232,15 @@ def prelude(conn, log, steps, pump, wait=600):
             sys.exit(f"run-iris: unknown prelude step {step!r}")
 
 
+def own_irix_disk(env, run_dir):
+    """`env` with the IRIX disk reached through a link in `run_dir`: iris keeps a CHD's writes beside the path and reuses them."""
+    if not env.get("DEVARC_IRIX_DISK"):
+        return env
+    link = os.path.join(run_dir, "irix.chd")
+    os.symlink(os.path.abspath(env["DEVARC_IRIX_DISK"]), link)
+    return {**env, "DEVARC_IRIX_DISK": link}
+
+
 def config_text(env, out, vh, log, sock, ci_sock):
     """The iris configuration for a run, from the DEVARC_* settings in `env`."""
     disk = env.get("DEVARC_DISK")
@@ -312,7 +321,7 @@ def main():
         shot = os.environ.get("DEVARC_SHOT")
         video = os.environ.get("DEVARC_VIDEO")
         audio = os.environ.get("DEVARC_AUDIO")
-        open(cfg, "w").write(config_text(os.environ, out, vh, log, sock, f"{d}/ci"))
+        open(cfg, "w").write(config_text(own_irix_disk(os.environ, d), out, vh, log, sock, f"{d}/ci"))
         write_le_eerom(f"{d}/nvram.bin.cpu-eerom", int(os.environ.get("DEVARC_EEROM_WORD0", "0xfbff"), 16))
         if os.environ.get("DEVARC_NVRAM_SEED"):
             shutil.copyfile(os.environ["DEVARC_NVRAM_SEED"], f"{d}/nvram.bin")

@@ -44,6 +44,16 @@ class MonitorPort(unittest.TestCase):
             free.bind(("127.0.0.1", port))
 
 
+class IrixDisk(unittest.TestCase):
+    def test_each_run_gives_iris_its_own_path_to_the_irix_image_so_no_run_sees_anothers_writes(self):
+        # iris keeps a CHD's writes in <path>.diff.chd and reuses it, so the path must not outlive the run
+        with tempfile.TemporaryDirectory() as d:
+            env = run_iris.own_irix_disk({"DEVARC_IRIX_DISK": "/disks/uber.chd"}, d)
+            link = pathlib.Path(env["DEVARC_IRIX_DISK"])
+            self.assertEqual((link.parent, link.suffix, os.readlink(link)), (pathlib.Path(d), ".chd", "/disks/uber.chd"))
+        self.assertEqual(run_iris.own_irix_disk({}, "/unused"), {})
+
+
 class Config(unittest.TestCase):
     def test_the_default_run_has_the_console_socket_and_no_other_board_or_channel(self):
         c = config()
