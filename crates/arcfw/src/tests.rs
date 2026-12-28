@@ -366,6 +366,48 @@ impl crate::env::Store for Kept {
     }
 }
 
+/// The Timekeeper NVRAM as memory.
+struct Sgi(Vec<u8>);
+impl crate::env::ByteMem for Sgi {
+    fn rd(&mut self, off: u32) -> u8 {
+        self.0[off as usize]
+    }
+    fn wr(&mut self, off: u32, v: u8) {
+        self.0[off as usize] = v;
+    }
+}
+
+/// Two NT boots on one store: the first derives NT's variables, the second finds them stored.
+fn nt_boots_twice(store: &mut dyn crate::env::Store) {
+    let (mut st, mut p) = machine();
+    for boot in 0..2 {
+        st.env.clear();
+        store.load(&mut st.env);
+        assert_eq!(st.derive_boot(&mut p, store), boot == 0);
+        assert_eq!(st.env.get(b"AutoLoad"), Some(&b"Yes"[..]), "NT's route boots itself, boot {boot}");
+    }
+}
+
+#[test]
+fn a_stored_autoload_no_survives_an_nt_boot() {
+    use crate::env::{Env, Ip27Nvram, NvAndPage, NvBlock, Store};
+    let table = || {
+        let mut nv = Ip27Nvram { m: Sgi(std::vec![0; 0x8000]) };
+        nv.reinit();
+        assert!(nv.save(&Env::new(), b"AutoLoad", b"No"));
+        nv
+    };
+    // the Origin 200's store is SGI's table; the Origin 300 family's is the table and a RAM page
+    let mut ip27 = table();
+    nt_boots_twice(&mut ip27);
+    assert_eq!(ip27.m.0[0x3a5], b'N');
+
+    let mut page = [0u8; 4096];
+    let mut ip35 = NvAndPage { nv: table(), page: NvBlock { page: &mut page } };
+    nt_boots_twice(&mut ip35);
+    assert_eq!(ip35.nv.m.0[0x3a5], b'N');
+}
+
 #[test]
 fn with_no_nt_system_setup_runs_from_the_cd_and_only_the_system_partition_is_stored() {
     let blank = mkfat(12, 200, 1, false, &[]);

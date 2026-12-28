@@ -605,8 +605,10 @@ impl Stage {
 
     /// When `OSLOADER` is not an ARC path (the PROM's `sash`), find the NT system and OS partitions on
     /// the disks and keep the variables in the store. Returns whether they were set.
+    /// NT's route boots by itself: its `AutoLoad` stays in RAM, so the one the PROM stores is the user's.
     pub fn derive_boot(&mut self, p: &mut dyn Platform, store: &mut dyn Store) -> bool {
         if self.env.get(b"OSLOADER").is_some_and(|v| v.contains(&b'(')) && self.env.get(b"SYSTEMPARTITION").is_some_and(|v| v.contains(&b'(')) {
+            self.env.set(b"AutoLoad", b"Yes");
             return false;
         }
         let Some((sys_disk, sys_part)) = self.find_file(p, b"\\os\\winnt40\\osloader.exe", None) else { return false };
@@ -625,10 +627,10 @@ impl Stage {
             (b"OSLOADPARTITION", os.as_bytes()),
             (b"OSLOADFILENAME", b"\\WINNT"),
             (b"OSLOADOPTIONS", b""),
-            (b"AUTOLOAD", b"Yes"),
         ] {
             self.env_set(store, n, v);
         }
+        self.env.set(b"AutoLoad", b"Yes");
         true
     }
 
