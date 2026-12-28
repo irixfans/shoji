@@ -12,7 +12,7 @@ mod entry;
 mod spill;
 #[cfg(target_pointer_width = "64")]
 mod fault;
-#[cfg(all(feature = "io6-entry", target_pointer_width = "64"))]
+#[cfg(all(feature = "monitor-entry", target_pointer_width = "64"))]
 mod monitor;
 #[cfg(target_pointer_width = "32")]
 mod o32;
@@ -31,7 +31,7 @@ pub use entry::{exception_entry_address, Frame};
 pub use fault::{arm_fault_return, longjmp, return_from_fault, save_gpr_context, setjmp};
 #[cfg(target_pointer_width = "64")]
 pub use sn::report_fault;
-#[cfg(all(feature = "io6-entry", target_pointer_width = "64"))]
+#[cfg(all(feature = "monitor-entry", target_pointer_width = "64"))]
 pub use monitor::{install_vectors, monitor_entry};
 #[cfg(all(any(feature = "ip27-reset", feature = "ip35-reset"), target_pointer_width = "64"))]
 pub use reset::reset_entry;

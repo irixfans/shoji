@@ -229,10 +229,16 @@ fn firmware_only(krate: &Path, segment: &Range<u64>, name: &str, to: &Path) -> R
     }
     fs::create_dir_all(to.join("src"))?;
     let mut manifest = fs::read_to_string(krate.join("Cargo.toml"))?;
-    // the runtime's PROM entry would want its Rust half, which a second program's crate does not have
-    if let Some(at) = manifest.find(", features = [").filter(|_| name.ends_with("-elf")) {
-        let end = at + manifest[at..].find(']').ok_or("an unclosed feature list")? + 1;
-        manifest.replace_range(at..end, "");
+    // the other program's entry would want its Rust half, which this one does not have
+    let other: &[&str] = if name.ends_with("-elf") {
+        &["\"ip27-reset\"", "\"ip35-reset\""]
+    } else if matches!(name, "ip27prom" | "ip35prom") {
+        &["\"monitor-entry\""]
+    } else {
+        &[]
+    };
+    for feature in other {
+        manifest = manifest.replace(&format!("{feature}, "), "").replace(&format!(", {feature}"), "").replace(feature, "");
     }
     fs::write(to.join("Cargo.toml"), manifest)?;
     for entry in fs::read_dir(krate.join("src"))? {

@@ -18,3 +18,7 @@
 0xc00000001fc6b8f4	longjmp	it returns from another function's call
 0xc00000001fc6b934	arm_fault_return	it arms a buffer and then returns twice
 0xc00000001fc6b99c	drop_fault_return	its write to the register that holds the fault buffer is the effect
+0xc000000013000140	monitor_entry	it runs before its mapping exists and moves to a stack of its own
+0xc000000013000144	recomp_monitor_stack	the entry needs a stack before its mapping exists
+0xc000000013000294	recomp_monitor_start	the entry's second half; SGI's clears by bounds that leave out our .bss
+0xc000000013000754	recomp_monitor_map	it writes the TLB and returns through the mapping

@@ -7,3 +7,5 @@
 0xc00000001fc5af4c	restorefault
 0xc000000011c7e9d4	setfault
 0xc000000011c7ea3c	restorefault
+0xc000000011c002b0	clear_perf_counters
+0xc000000011c7cd2c	monitor_main

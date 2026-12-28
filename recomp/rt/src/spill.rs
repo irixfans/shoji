@@ -22,7 +22,7 @@ macro_rules! copy_spill {
         )
     };
 }
-#[cfg(feature = "io6-entry")]
+#[cfg(feature = "monitor-entry")]
 pub(crate) use copy_spill;
 
 // the entry of a RAM program that has none written by hand: every argument register and $31 reach SGI's routine as they came

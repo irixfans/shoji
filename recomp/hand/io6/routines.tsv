@@ -7,3 +7,4 @@
 0xc000000011c84474	longjmp	it returns from another function's call
 0xc000000011c844b4	arm_fault_return	it arms a buffer and then returns twice
 0xc000000011c8451c	drop_fault_return	its write to the register that holds the fault buffer is the effect
+0xc000000011c00144	recomp_monitor_stack	the entry needs a stack before its mapping exists

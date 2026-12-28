@@ -3,3 +3,5 @@
 0xc00000001fc698dc	run_prom_main
 0xc00000001fc6b934	setfault
 0xc00000001fc6b99c	restorefault
+0xc000000013000200	clear_perf_counters
+0xc0000000130e40d4	monitor_main

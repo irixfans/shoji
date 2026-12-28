@@ -1,4 +1,4 @@
-"""Run by hand_io6.rs on the linked image (ELF, ORDER): the monitor's entry against its spec."""
+"""Run by hand_io6.rs on the linked image (ELF, ORDER, IMAGE): a monitor's entry against its spec."""
 import os
 import struct
 import sys
@@ -9,9 +9,20 @@ from unicorn import mips_const as mc
 
 from hand_ip27 import ELF, E, Fault, Machine, symbols
 
-HUB, TOP, IMAGE_END, BSS_END = 0x01000000, 0xFFFFFFFF80480000, 0xFFFFFFFF80200003, 0xFFFFFFFF80201000
+HUB, IMAGE_END, BSS_END = 0x01000000, 0xFFFFFFFF80200003, 0xFFFFFFFF80201000
 CALLER = 0xFFFFFFFF80488000
-MAGIC, SAVED, SEEN, ARGUMENT = 0x11F54A70, 0x11EC75F8, 0x600000, 0x1234567890
+SEEN, ARGUMENT = 0x600000, 0x1234567890
+IMAGE = os.environ["IMAGE"]
+# where each monitor is mapped from and to, one entry's span, its page mask, node shift and what a restart reads
+VA, PA, STEP, MASK, SHIFT, MAGIC, SAVED = {
+    "io6": (0xC000000011C00000, 0x01C00000, 0x200000, 0x1FFFFF, 32, 0x11F54A70, 0x11EC75F8),
+    "ip27": (0xC000000011C00000, 0x01C00000, 0x200000, 0x1FFFFF, 32, 0x11F5CB30, 0x11EBF948),
+    "ip35": (0xC000000013000000, 0x03000000, 0x800000, 0x7FFFFF, 33, 0x13A7A460, 0x13970B80),
+}[IMAGE]
+# the node number as each monitor's Hub or Bedrock reports it, and the physical page its temporary stack is in
+# the IO6's stack top is a stand-in's; the others return their own
+TOP = {"io6": 0xFFFFFFFF80480000, "ip27": 0xC000000011CB13A0, "ip35": 0xC00000001312F068}[IMAGE]
+NODE_AT, NODE, STACK = 0x1600000, {"ip35": 1 << 32}.get(IMAGE, 1 << 8), PA + (0x120000 if IMAGE == "ip35" else 0xB0000)
 
 
 class Monitor(Machine):
@@ -23,8 +34,8 @@ class Monitor(Machine):
         self.uc.hook_add(unicorn.UC_HOOK_TLB_FILL, self.translate)
         self.uc.mem_map(0x800000, 0x1800000)
         self.uc.mem_map(0x10000000, 0x10000)
-        for page in (MAGIC, SAVED):
-            self.uc.mem_map(page & ~0xFFFF, 0x10000)
+        for page in {p & ~0xFFFF for p in (MAGIC, SAVED, STACK, *([] if IMAGE == "io6" else [(TOP & 0x1FFFFFFF) - 0x2000, TOP & 0x1FFFFFFF])) if not 0x800000 <= p < 0x2000000}:
+            self.uc.mem_map(page, 0x10000)
         self.cp0.update({n: 0 for n in (0, 2, 3, 5, 10, 21)})
         # BEV, as the CPU PROM leaves it
         self.cp0[12] = 0x00400080
@@ -32,6 +43,9 @@ class Monitor(Machine):
         self.uc.reg_write(mc.UC_MIPS_REG_CP0_STATUS, 0x24000000)
         self.log = []
         self.uc.mem_write(0x10000090, struct.pack(">I", wide))
+        # the CPU number, for the IP35's lamp
+        self.uc.mem_write(0x1000020, struct.pack(">Q", 1))
+        self.uc.mem_write(NODE_AT, struct.pack(">Q", NODE))
         self.uc.mem_write(0x200000, b"\xff" * 0x2000)
         self.uc.hook_add(unicorn.UC_HOOK_MEM_WRITE, self.write)
         self.caller_stack = []
@@ -89,16 +103,22 @@ class Entry(unittest.TestCase):
     def test_maps_the_monitor_then_runs_it_at_its_addresses(self):
         m = Monitor(0)
         log = m.boot()
-        low = (((1 << 32 | 0x01C00000) >> 6) & 0x3FFFFFFC0) | 0x2F
+        low = (((1 << SHIFT | PA) >> 6) & 0x3FFFFFFC0) | 0x2F
+        page = STEP // 2 >> 6
         tlb = [e[1:] for e in log if e[0] == "tlbwi"]
-        self.assertEqual(tlb, [(59 - n, 0x1FFFFF, 0xC000000011C00000 + n * 0x200000, low + n * 0x8000,
-                                low + n * 0x8000 + 0x4000) for n in range(3)])
+        self.assertEqual(tlb, [(59 - n, MASK, VA + n * STEP, low + 2 * n * page, low + (2 * n + 1) * page)
+                               for n in range(3)])
         # nothing runs at a linked address before the mapping is written
         self.assertGreater(log.index(("mapped",)), max(n for n, e in enumerate(log) if e[0] == "tlbwi"))
-        self.assertEqual([e[1:] for e in log if e[0] == "hub"], [(0xA20050, 0x55), (0xA20058, 0xAA), (0x28, 2)])
+        hub = [e[1:] for e in log if e[0] == "hub"]
+        self.assertEqual(hub, [(0x28, 2)] if IMAGE == "ip35" else [(0xA20050, 0x55), (0xA20058, 0xAA), (0x28, 2)])
+        if IMAGE == "ip35":
+            # node 1's lamp of CPU 1, in the flash space
+            self.assertEqual(bytes(m.uc.mem_read(0x100000C8, 8)), (0x55).to_bytes(8, "big"))
         self.assertEqual(m.word(SEEN), ARGUMENT)
         self.assertEqual(m.caller_stack, [])
 
+    @unittest.skipIf(IMAGE == "ip35", "one set of lamps")
     def test_uses_the_other_lamps_when_the_flash_says_so(self):
         log = Monitor(1).boot()
         self.assertEqual([e[1:] for e in log if e[0] == "hub"][:2], [(0xA200A0, 0x55), (0xA200C0, 0xAA)])
@@ -124,6 +144,7 @@ class Entry(unittest.TestCase):
             self.assertEqual(bytes(m.uc.mem_read(vector, 32)), bytes(m.uc.mem_read(SYM["vector_stub"] & 0x1FFFFFFF, 32)))
 
 
+@unittest.skipUnless(IMAGE == "io6", "the CPU PROMs' handlers are hand_ip27.py's")
 class Handler(unittest.TestCase):
     def test_a_fault_taken_through_a_vector_is_reported(self):
         stub = SYM["vector_stub"] & 0x1FFFFFFF

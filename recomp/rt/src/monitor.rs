@@ -1,4 +1,4 @@
-//! The IO6 monitor's entry. It is entered before its own mapping exists, so it reaches everything by `jal` until the
+//! An Origin monitor's entry. It is entered before its own mapping exists, so it reaches everything by `jal` until the
 //! TLB is written, then moves to the mapped addresses.
 
 use crate::spill::copy_spill;
@@ -18,12 +18,9 @@ global_asm!(
     "move $20, $4",
     copy_spill!(),
     // the caller's stack is mapped under its ASID, which the first TLB write drops: use ours, in node memory
-    "dli $2, 0x9200000001600000",
-    "ld $2, 0($2)",
-    "andi $2, $2, 0x0000ff00",
-    "dsll $2, $2, 24",
-    "dli $29, 0xa800000001ca7470",
-    "daddu $29, $29, $2",
+    "jal recomp_monitor_stack",
+    "nop",
+    "move $29, $2",
     "jal recomp_monitor_map",
     "nop",
     "dla $25, 1f",

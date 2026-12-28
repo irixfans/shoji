@@ -26,3 +26,7 @@
 0xc000000011c7e994	longjmp	the second program's copy
 0xc000000011c7e9d4	arm_fault_return	the second program's copy
 0xc000000011c7ea3c	drop_fault_return	the second program's copy
+0xc000000011c00140	monitor_entry	it runs before its mapping exists and moves to a stack of its own
+0xc000000011c00144	recomp_monitor_stack	the entry needs a stack before its mapping exists
+0xc000000011c00294	recomp_monitor_start	the entry's second half; SGI's clears by bounds that leave out our .bss
+0xc000000011c00854	recomp_monitor_map	it writes the TLB and returns through the mapping

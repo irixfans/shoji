@@ -524,13 +524,15 @@ pub fn generate_for(
     fs::create_dir_all(&src)?;
     // a PROM's entry is assembled only for a crate that lists it
     let listed = |entry: &str| good.iter().any(|u| u.hand && u.name == entry);
-    let asked = match (listed("reset_entry"), listed("monitor_entry")) {
-        (true, _) if image.name == "ip24" => ", features = [\"ip24-reset\"]",
-        (true, _) if image.name == "ip35" => ", features = [\"ip35-reset\"]",
-        (true, _) => ", features = [\"ip27-reset\"]",
-        (_, true) => ", features = [\"io6-entry\"]",
-        _ => "",
+    let reset = match image.name {
+        _ if !listed("reset_entry") => None,
+        "ip24" => Some("ip24-reset"),
+        "ip35" => Some("ip35-reset"),
+        _ => Some("ip27-reset"),
     };
+    let wanted: Vec<String> =
+        reset.into_iter().chain(listed("monitor_entry").then_some("monitor-entry")).map(|f| format!("\"{f}\"")).collect();
+    let asked = if wanted.is_empty() { String::new() } else { format!(", features = [{}]", wanted.join(", ")) };
     fs::write(
         &manifest,
         format!(

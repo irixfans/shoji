@@ -1,5 +1,5 @@
-//! The IO6 monitor's hand-written routines, linked into a stand-alone image and run by hand_io6.py under Unicorn. Runs
-//! in the toolchain image.
+//! The hand-written entries of the IO6 monitor and of the IP27's and IP35's second programs, linked into a stand-alone
+//! image and run by hand_io6.py under Unicorn. Runs in the toolchain image.
 
 mod clippy;
 
@@ -8,7 +8,7 @@ use std::fs;
 use std::path::PathBuf;
 use std::process::Command;
 
-const ROUTINES: &[&str] = &["monitor_entry", "recomp_monitor_map", "recomp_monitor_start", "recomp_exception"];
+const ROUTINES: &[&str] = &["monitor_entry", "recomp_monitor_stack", "recomp_monitor_map", "recomp_monitor_start", "recomp_exception"];
 
 // the translated routines they call; hand_io6.py sees the calls
 const STAND_INS: &str = "#[no_mangle]
@@ -65,28 +65,64 @@ recomp_spill_end = 0xffffffff80700008;
 
 #[test]
 fn the_io6_hand_written_routines_behave_in_both_byte_orders() {
+    check(&recomp_crate::images::IO6);
+}
+
+#[test]
+fn the_ip27_monitors_entry_behaves_in_both_byte_orders() {
+    check(&recomp_crate::images::IP27);
+}
+
+#[test]
+fn the_ip35_monitors_entry_behaves_in_both_byte_orders() {
+    check(&recomp_crate::images::IP35);
+}
+
+fn check(image: &recomp_crate::images::Image) {
+    let io6 = image.name == "io6";
     let tests = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests");
     let root = tests.join("../../..");
     for order in ["mips64", "mips64el"] {
-        let d = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("hand-io6-{order}"));
+        let d = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("hand-{}-monitor-{order}", image.name));
         fs::create_dir_all(d.join("units")).unwrap();
         fs::create_dir_all(d.join("image/src")).unwrap();
-        let hand = root.join("recomp/hand/io6");
-        let image = &recomp_crate::images::IO6;
-        fs::write(d.join("units/r_c000000011c01000.rs"), CALLER).unwrap();
-        let results = "{\"0xc000000011c01000\": {\"status\": \"pass\"}}";
+        // a CPU PROM's other hand-written routines call translated ones this image lacks: only the monitor's own go in
+        let mut hand = root.join("recomp").join(image.hand);
+        if !io6 {
+        let sgi = hand;
+        hand = d.join("hand");
+        fs::create_dir_all(&hand).unwrap();
+        let mut listed = String::new();
+        for line in fs::read_to_string(sgi.join("routines.tsv")).unwrap().lines() {
+            let f: Vec<&str> = line.split('\t').collect();
+            if f.len() > 1 && ROUTINES.contains(&f[1]) {
+                listed += &format!("{line}\n");
+                let file = format!("r_{}.rs", &f[0][2..]);
+                fs::copy(sgi.join(&file), hand.join(&file)).unwrap();
+            }
+        }
+        fs::write(hand.join("routines.tsv"), listed).unwrap();
+        fs::copy(sgi.join("callees.tsv"), hand.join("callees.tsv")).unwrap();
+        }
+        let results = if io6 {
+            fs::write(d.join("units/r_c000000011c01000.rs"), CALLER).unwrap();
+            "{\"0xc000000011c01000\": {\"status\": \"pass\"}}"
+        } else {
+            "{}"
+        };
         recomp_crate::generate_for(image, &d.join("units"), results, &d.join("crate"), &root.join("recomp/rt"), Some(&hand), None, &BTreeSet::new())
             .unwrap();
         let spec = root.join(format!("ip27/prom/targets/{order}-r10000-none.json"));
         assert_eq!(clippy::hand_findings(&d.join("crate"), &spec, &d.join("clippy")), []);
         fs::write(
             d.join("image/Cargo.toml"),
-            "[package]\nname = \"image\"\nversion = \"0.0.0\"\nedition = \"2021\"\n\n\
-             [dependencies]\nrecomp-io6 = { path = \"../crate\" }\n\n[workspace]\n\n\
-             [profile.release]\npanic = \"abort\"\nopt-level = \"s\"\n",
+            format!("[package]\nname = \"image\"\nversion = \"0.0.0\"\nedition = \"2021\"\n\n\
+             [dependencies]\n{} = {{ path = \"../crate\" }}\n\n[workspace]\n\n\
+             [profile.release]\npanic = \"abort\"\nopt-level = \"s\"\n", image.krate()),
         )
         .unwrap();
-        let keep: String = ROUTINES.iter().map(|r| format!("    Address(recomp_io6::routines::{r} as *const ()),\n")).collect();
+        let lib = image.krate().replace('-', "_");
+        let keep: String = ROUTINES.iter().map(|r| format!("    Address({lib}::routines::{r} as *const ()),\n")).collect();
         fs::write(
             d.join("image/src/main.rs"),
             format!(
@@ -112,6 +148,7 @@ fn the_io6_hand_written_routines_behave_in_both_byte_orders() {
             .arg(tests.join("hand_io6.py"))
             .env("ELF", d.join(format!("target/{order}-r10000-none/release/image")))
             .env("ORDER", order)
+            .env("IMAGE", image.name)
             .env("PYTHONDONTWRITEBYTECODE", "1")
             .output()
             .unwrap();

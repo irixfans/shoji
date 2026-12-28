@@ -6,7 +6,7 @@ the Origin CPU and base-I/O PROMs (IP27, then IP35; R10000) and the Indy PROM (I
 | Path | What |
 |---|---|
 | `rt/` | the runtime: one privileged instruction per function, the exception entry, the Origin reset entry, cache clears, fault report and fault buffers, the Indy's reset entry, the IO6's entry and vectors, the O2's stack switches and jumps, device windows and big-endian table reads. The only inline assembly under `recomp/` |
-| `hand/` | the routines written by hand, the O2's at the top, the IP27's in `ip27/`, the IO6's in `io6/` and the Indy's in `ip24/`, each directory listing its own with their reasons in `routines.tsv` |
+| `hand/` | the routines written by hand, the O2's at the top, the IP27's in `ip27/`, the IP35's in `ip35/`, the IO6's in `io6/` and the Indy's in `ip24/`, each directory listing its own with their reasons in `routines.tsv` |
 | `probe/` | links every runtime function for `test_rt.py`, which reads each one's instruction and runs the exception entry in Unicorn |
 | `Cargo.toml` | the workspace of the runtime, the probe and the generated crates |
 | `build.sh` | builds the probe for both byte orders of MIPS IV o32 and n64 and runs the test |
@@ -91,10 +91,9 @@ the entry copies it up (a program with no hand-written
 entry gets the runtime's, which does that and goes on to SGI's); `tools/pack/baseio.py card-embed io6prom.img OUT/monitor.bin OUT/io6prom.img` puts it on the card's image.
 An IP27 or IP35 CPU PROM also carries a second program, the base I/O monitor it runs from RAM when no base I/O card
 answers. Where the facts split its segment (`<segment>-elf`, with a region of kind `zero` for `.bss`), `recomp-link`
-links that program from the same crate into `OUT/second/monitor.bin`, at SGI's load address and with its own data and
-traps, and puts it into the flash compressed with [`baseio.py`](../tools/pack/baseio.py), which rewrites the
-container's lengths and sums. A stream longer than SGI's is refused. Facts without the split keep SGI's program. Its
-entry routine does not translate and is not written by hand yet, so under `--trap-missing` it is a trap.
+links that program from the same crate into `OUT/second/monitor.bin`, at SGI's load address and with its own data,
+traps and hand-written entry, and puts it into the flash compressed with [`baseio.py`](../tools/pack/baseio.py), which rewrites the
+container's lengths and sums. A stream longer than SGI's is refused. Facts without the split keep SGI's program.
 No Origin image boots yet. Under QEMU a `--trap-missing` CPU PROM runs its reset entry as far as
 `start_node_timer`, and a base I/O monitor started by SGI's CPU PROM maps itself, clears its RAM and stops at its
 main routine; each reports that trap itself. A little-endian
@@ -139,7 +138,8 @@ over stand-ins and runs them under Unicorn in both byte orders. The O2's `init_t
 four vectors at the runtime's exception entry. A translated routine that declares the facts' name for `recomp_exception`'s address gets that
 entry too.
 
-The IO6 monitor's entry is `rt/`'s too (the crate's `io6-entry` feature), with its two Rust halves in `hand/io6`
+The monitors' entry is `rt/`'s too (the crate's `monitor-entry` feature), for the IO6 and for the IP27's and IP35's
+second programs, with its Rust halves in each image's directory
 ([spec](../docs/research/specs/spec-fw-recomp-entry-io6.md)); `tools/recomp-crate/tests/hand_io6.rs` links and runs
 them.
 
