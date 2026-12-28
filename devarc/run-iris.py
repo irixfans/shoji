@@ -236,7 +236,8 @@ def own_irix_disk(env, run_dir):
     """`env` with the IRIX disk reached through a link in `run_dir`: iris keeps a CHD's writes beside the path and reuses them."""
     if not env.get("DEVARC_IRIX_DISK"):
         return env
-    link = os.path.join(run_dir, "irix.chd")
+    # iris picks the image format by the suffix
+    link = os.path.join(run_dir, "irix" + os.path.splitext(env["DEVARC_IRIX_DISK"])[1])
     os.symlink(os.path.abspath(env["DEVARC_IRIX_DISK"]), link)
     return {**env, "DEVARC_IRIX_DISK": link}
 

@@ -53,6 +53,12 @@ class IrixDisk(unittest.TestCase):
             self.assertEqual((link.parent, link.suffix, os.readlink(link)), (pathlib.Path(d), ".chd", "/disks/uber.chd"))
         self.assertEqual(run_iris.own_irix_disk({}, "/unused"), {})
 
+    def test_the_link_keeps_the_disks_suffix_so_a_raw_image_is_not_read_as_a_chd(self):
+        # the os_type checks boot the raw volume-header disk they built from this slot
+        with tempfile.TemporaryDirectory() as d:
+            env = run_iris.own_irix_disk({"DEVARC_IRIX_DISK": "/w/nt.img"}, d)
+            self.assertEqual(pathlib.Path(env["DEVARC_IRIX_DISK"]).suffix, ".img")
+
 
 class Config(unittest.TestCase):
     def test_the_default_run_has_the_console_socket_and_no_other_board_or_channel(self):
