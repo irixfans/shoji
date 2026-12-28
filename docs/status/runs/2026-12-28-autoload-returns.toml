@@ -1,0 +1,13 @@
+main = "e9718983a"
+qemu = "sgi-origami-11.1.90-21"
+iris = "v2026.12.26"
+
+[[run]]
+check = "origin300-return"
+date = 2026-12-28T05:28:28-07:00
+verdict = "fail"
+
+[[run]]
+check = "origin350-return"
+date = 2026-12-28T05:33:58-07:00
+verdict = "pass"
