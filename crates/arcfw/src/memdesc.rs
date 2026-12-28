@@ -107,11 +107,13 @@ impl MemMap {
         self.push(FREE_MEMORY, extra.0, extra.0 + extra.1);
     }
 
-    /// Free memory, cut at the KSEG0 boundary so no descriptor spans the physical pages the loaders reach through KSEG0 and those past them.
+    /// Free memory, parted at the KSEG0 boundary by a kept page: NT's loader joins adjacent free blocks, and the kernel puts its
+    /// PFN database only in a block that ends below 512 MiB.
     fn free(&mut self, lo: u32, hi: u32, loaded: Option<(u32, u32)>) {
         if lo < KSEG0_CAP_PAGES && hi > KSEG0_CAP_PAGES {
             self.free(lo, KSEG0_CAP_PAGES, loaded);
-            return self.free(KSEG0_CAP_PAGES, hi, loaded);
+            self.push(FIRMWARE_PERMANENT, KSEG0_CAP_PAGES, KSEG0_CAP_PAGES + 1);
+            return self.free(KSEG0_CAP_PAGES + 1, hi, loaded);
         }
         match loaded {
             Some((a, b)) if a < hi && b > lo => {
@@ -195,11 +197,12 @@ mod tests {
     }
 
     #[test]
-    fn a_far_block_that_crosses_the_kseg0_boundary_is_cut_there() {
+    fn a_far_block_that_crosses_the_kseg0_boundary_is_parted_there() {
         let mut m = MemMap::new();
         m.rebuild(0x1_0000, 0x1_0000, &FIXED[..3], None, (0x1_0000, 0x3_0000));
-        let tail: std::vec::Vec<_> = m.list().iter().rev().take(2).copied().collect();
-        assert_eq!(tail, [Desc { typ: FREE_MEMORY, base: KSEG0_CAP_PAGES, pages: 0x4_0000 - KSEG0_CAP_PAGES }, Desc { typ: FREE_MEMORY, base: 0x1_0000, pages: KSEG0_CAP_PAGES - 0x1_0000 }]);
+        let tail: std::vec::Vec<_> = m.list().iter().rev().take(3).copied().collect();
+        assert_eq!(tail[0], Desc { typ: FREE_MEMORY, base: KSEG0_CAP_PAGES + 1, pages: 0x4_0000 - KSEG0_CAP_PAGES - 1 });
+        assert_eq!(tail[2], Desc { typ: FREE_MEMORY, base: 0x1_0000, pages: KSEG0_CAP_PAGES - 0x1_0000 });
     }
 
     #[test]
@@ -227,13 +230,14 @@ mod tests {
     }
 
     #[test]
-    fn ram_above_the_kseg0_boundary_is_all_described_in_a_block_of_its_own() {
+    fn ram_above_the_kseg0_boundary_is_a_block_the_loader_cannot_join_to_the_one_below() {
         let mut m = MemMap::new();
         // 8 GiB, everything offered
         m.rebuild(8 << 18, 8 << 18, &FIXED[..3], None, (0, 0));
-        assert_eq!(m.list().len(), 5);
+        assert_eq!(m.list().len(), 6);
         assert_eq!(m.list()[3], Desc { typ: FREE_MEMORY, base: 0x60, pages: KSEG0_CAP_PAGES - 0x60 });
-        assert_eq!(m.list()[4], Desc { typ: FREE_MEMORY, base: KSEG0_CAP_PAGES, pages: (8 << 18) - KSEG0_CAP_PAGES });
+        assert_eq!(m.list()[4], Desc { typ: FIRMWARE_PERMANENT, base: KSEG0_CAP_PAGES, pages: 1 });
+        assert_eq!(m.list()[5], Desc { typ: FREE_MEMORY, base: KSEG0_CAP_PAGES + 1, pages: (8 << 18) - KSEG0_CAP_PAGES - 1 });
         assert!(m.list().iter().all(|d| d.base >= KSEG0_CAP_PAGES || d.base + d.pages <= KSEG0_CAP_PAGES), "nothing spans the boundary");
     }
 
@@ -241,9 +245,9 @@ mod tests {
     fn a_loaded_program_below_the_boundary_still_splits_its_block_and_the_upper_block_is_whole() {
         let mut m = MemMap::new();
         m.rebuild(1 << 20, 1 << 20, &FIXED[..3], Some((0x600, 0x700)), (0, 0));
-        let t: [(u32, u32, u32); 4] = core::array::from_fn(|i| (m.list()[3 + i].typ, m.list()[3 + i].base, m.list()[3 + i].pages));
-        assert_eq!(t, [(FREE_MEMORY, 0x60, 0x600 - 0x60), (LOADED_PROGRAM, 0x600, 0x100), (FREE_MEMORY, 0x700, KSEG0_CAP_PAGES - 0x700), (FREE_MEMORY, KSEG0_CAP_PAGES, (1 << 20) - KSEG0_CAP_PAGES)]);
-        assert_eq!(m.list().len(), 7);
+        let t: [(u32, u32, u32); 3] = core::array::from_fn(|i| (m.list()[3 + i].typ, m.list()[3 + i].base, m.list()[3 + i].pages));
+        assert_eq!(t, [(FREE_MEMORY, 0x60, 0x600 - 0x60), (LOADED_PROGRAM, 0x600, 0x100), (FREE_MEMORY, 0x700, KSEG0_CAP_PAGES - 0x700)]);
+        assert_eq!(m.list().len(), 8);
     }
 
     #[test]
