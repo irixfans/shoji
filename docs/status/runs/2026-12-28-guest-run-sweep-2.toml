@@ -1,0 +1,48 @@
+main = "0244b9f40"
+qemu = "sgi-origami-11.1.90-21"
+iris = "v2026.12.26"
+
+[[run]]
+check = "indigo2-express-poweroff"
+date = 2026-12-28T13:42:11-07:00
+verdict = "pass"
+
+[[run]]
+check = "indigo2-express-setup"
+date = 2026-12-28T12:51:09-07:00
+verdict = "pass"
+
+[[run]]
+check = "octane-impact-desktop"
+date = 2026-12-28T12:43:38-07:00
+verdict = "pass"
+
+[[run]]
+check = "octane-setup"
+date = 2026-12-28T11:32:02-07:00
+verdict = "pass"
+
+[[run]]
+check = "origin200-audio"
+date = 2026-12-28T13:33:40-07:00
+verdict = "pass"
+
+[[run]]
+check = "origin200-iso-setup"
+date = 2026-12-28T12:16:36-07:00
+verdict = "pass"
+
+[[run]]
+check = "origin2000-audio"
+date = 2026-12-28T13:49:11-07:00
+verdict = "pass"
+
+[[run]]
+check = "origin2000-iso-setup"
+date = 2026-12-28T12:17:07-07:00
+verdict = "pass"
+
+[[run]]
+check = "origin2000-rad4km-mp2-setup"
+date = 2026-12-28T12:16:36-07:00
+verdict = "pass"
