@@ -1,0 +1,70 @@
+# The guest runs that settle the rows still needs_guest_run_only after guest-run-sweep.toml, for checkrun. Same environment, plus
+# IMPACT_UCODE (the directory tools/ntsetup/irixfw MEDIA OUT wrote); the Express checks take the bench's ip22/express-files.
+
+[defaults]
+jobs = 8
+qos = "normal"
+time = "04:00:00"
+
+[[check]]
+name = "octane-setup"
+run = 'tools/bootcheck/checkrow octane-setup octane-setup'
+cpus = 3
+mem = "4G"
+makes = ["octane-setup"]
+
+[[check]]
+name = "octane-impact-desktop"
+run = 'tools/bootcheck/checkrow octane-setup octane-impact-desktop'
+cpus = 3
+mem = "4G"
+needs = ["octane-setup"]
+
+[[check]]
+name = "indigo2-express-setup"
+run = 'tools/bootcheck/checkrow indigo2-express-setup indigo2-express-setup'
+cpus = 3
+mem = "4G"
+makes = ["indigo2-express-setup"]
+
+[[check]]
+name = "indigo2-express-poweroff"
+run = 'tools/bootcheck/checkrow indigo2-express-setup indigo2-express-poweroff'
+cpus = 3
+mem = "4G"
+needs = ["indigo2-express-setup"]
+
+[[check]]
+name = "origin200-iso-setup"
+run = 'tools/bootcheck/checkrow origin200-iso-setup origin200-iso-setup'
+cpus = 3
+mem = "4G"
+makes = ["origin200-iso-setup"]
+
+[[check]]
+name = "origin200-audio"
+run = 'tools/bootcheck/checkrow origin200-iso-setup origin200-audio'
+cpus = 3
+mem = "4G"
+needs = ["origin200-iso-setup"]
+
+[[check]]
+name = "origin2000-iso-setup"
+run = 'tools/bootcheck/checkrow origin2000-iso-setup origin2000-iso-setup'
+cpus = 3
+mem = "4G"
+makes = ["origin2000-iso-setup"]
+
+[[check]]
+name = "origin2000-audio"
+run = 'tools/bootcheck/checkrow origin2000-iso-setup origin2000-audio'
+cpus = 3
+mem = "4G"
+needs = ["origin2000-iso-setup"]
+
+[[check]]
+name = "origin2000-rad4km-mp2-setup"
+run = 'tools/bootcheck/checkrow origin2000-rad4km-mp2-setup origin2000-rad4km-mp2-setup'
+cpus = 3
+mem = "4G"
+makes = ["origin2000-rad4km-mp2-setup"]
