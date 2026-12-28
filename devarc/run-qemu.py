@@ -16,6 +16,7 @@ ip27prom is the Origin 200 as the chain loader boots it: FLASH.BIN is SGI's stoc
 reset vector with no byte-order property, and DEVARC_PRELUDE="STEP;STEP;..." drives the PROM's menu first. A STEP is
 `expect:TEXT` or `expect:TEXT#N` (wait for the console to show TEXT, N times; `\\x1b` in TEXT is the escape byte), `send:TEXT` (type it and Enter), `raw:TEXT` (type it as written, with \\r and \\x1b escapes, no Enter added), `sleep:SECONDS`,
 `gate:X+Y+W+H+SHA` (wait for that crop of the screen, as DEVARC_INPUT's gates do) or `key:NAME` (a monitor `sendkey`, to log on to NT between menus).
+An `expect` gives up after EXPECT_SECS (600); on ip35prom the count restarts at every write to the flash, so a slow rewrite is waited out.
 The disks (the boot disk with the shim, the NT disk) are DEVARC_QEMU_ARGS. A little-endian restart comes from the node's
 flash, as the chain loader makes it, so the restart hack of the other Origin boards is off.
 
@@ -389,7 +390,7 @@ def drain(conn):
         pass
 
 
-def prelude(conn, log, steps, mon, stage_path=None, board="ip35prom"):
+def prelude(conn, log, steps, mon, stage_path=None, board="ip35prom", flash=None):
     """The chain loader's PROM dialogue: wait for console text, type lines, and (`gate:X+Y+W+H+SHA`, `key:NAME`) log on to NT between menus; `reset` resets the machine."""
     stage = None
     for step in steps.split(";"):
@@ -420,8 +421,12 @@ def prelude(conn, log, steps, mon, stage_path=None, board="ip35prom"):
             text, _, nth = arg.partition("#")  # TEXT#N waits for the Nth occurrence
             if "\\x1b" in text:  # a console menu's highlight is an escape sequence
                 text = text.encode().decode("unicode_escape")
-            end = time.time() + float(os.environ.get("EXPECT_SECS", "600"))
+            wait = float(os.environ.get("EXPECT_SECS", "600"))
+            end, written = time.time() + wait, None
             while open(log, "rb").read().count(text.encode()) < int(nth or 1):
+                # a flash rewrite prints nothing for minutes on a loaded host: the wait runs from the flash's last write
+                if flash and (now := os.stat(flash).st_mtime_ns) != written:
+                    written, end = now, time.time() + wait
                 if time.time() > end:
                     open(log + ".regs", "w").write(failure_state(mon))
                     raise SystemExit(f"run-qemu: the console never showed {text!r}")
@@ -622,7 +627,8 @@ def main():
                 c.connect(f"{d}/ser")
                 # the PROM's L1 console stalls while a connected client does not read (the log has the text)
                 threading.Thread(target=drain, args=(c,), daemon=True).start()
-                prelude(c, log, os.environ.get("DEVARC_PRELUDE", ""), mon, f"{d}/ser2", board)
+                prelude(c, log, os.environ.get("DEVARC_PRELUDE", ""), mon, f"{d}/ser2", board,
+                        f"{d}/flash.raw" if board == "ip35prom" else None)
             if send:
                 import socket
                 delay, text = send.split(":", 1)

@@ -2,7 +2,10 @@ import importlib.util
 import os
 import pathlib
 import tempfile
+import threading
+import time
 import unittest
+from unittest import mock
 
 HERE = pathlib.Path(__file__).resolve().parent
 spec = importlib.util.spec_from_file_location("run_qemu", HERE / "run-qemu.py")
@@ -63,6 +66,34 @@ class PreludeTests(unittest.TestCase):
         self.log.flush()
         self.run_prelude("expect:\\x1b[7mConfigure;key:ret")
         self.assertEqual(self.sent, ["sendkey ret"])
+
+    def expect_while_flash_is_written(self, writes):
+        """Runs an expect step with a 0.6 s wait; the text comes after `writes` flash writes 0.3 s apart."""
+        flash = tempfile.NamedTemporaryFile()
+        self.addCleanup(flash.close)
+
+        def guest():
+            for i in range(writes):
+                time.sleep(0.3)
+                os.utime(flash.name, ns=(i, i))
+            if writes < 5:
+                time.sleep(2)
+            self.log.write(b"cold reset\n")
+            self.log.flush()
+
+        t = threading.Thread(target=guest)
+        t.start()
+        self.addCleanup(t.join)
+        with mock.patch.dict(os.environ, {"EXPECT_SECS": "0.6"}):
+            run_qemu.prelude(None, self.log.name, "expect:cold reset;key:ret", "mon", flash=flash.name)
+
+    def test_an_expect_step_outlasts_its_wait_while_the_flash_is_being_written(self):
+        self.expect_while_flash_is_written(8)
+        self.assertEqual(self.sent, ["sendkey ret"])
+
+    def test_an_expect_step_gives_up_once_the_flash_writes_stop(self):
+        with self.assertRaises(SystemExit):
+            self.expect_while_flash_is_written(2)
 
 
 if __name__ == "__main__":
