@@ -1,5 +1,24 @@
 # O2 PROM from the decompile-to-Rust pipeline
 
+## 2026-12-28: first NT boot on the little-endian translated PROM panics
+
+Little-endian, `recomp-link --trap-missing`, all 1428 routines linked, QEMU's O2 with an NT Setup disk on SCSI id 1.
+The PROM runs far enough to probe the DS2502 and add its component tree, then stops with
+`Illegal rbaud value: <NULL>` and `PANIC: assertion failure (0) in file IP32k.c at line 986`. NT was never offered
+the boot.
+
+The cause is SGI's data: the link copied what the facts did not type, so only the first word of the baud rate table
+(0x8105527c) was in the CPU's order. The cache templates (0x81054fe0) were under-typed the same way. The link now
+fails on untyped data instead. With the facts of chips 17088fe61a58 it still fails, on 125 objects (8,089 bytes), so
+the typed link has not been booted.
+
+A trial image from the same facts, with untyped data copied unswapped as before (not committed), gets no further. It
+prints `ds2502_get_eaddr: ds2502_read_rom failed!` and nothing else, and the PC samples are in `usecwait` and the
+CRIME timer read under it. With `console=g` the screen is never initialised, so Start System's offer to NT was not
+reached. Which datum causes it is not known.
+
+Evidence `recomp-o2-le-nt-2026-12`.
+
 ## 2026-12-27: the r25 units reach the IRIX console login
 
 Big-endian, `--trap-missing`, on QEMU's O2 without `-icount`. With every unit linked (1428 routines, none left out),
