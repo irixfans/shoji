@@ -97,6 +97,7 @@ const NT_RAM_BYTES: u64 = 7 << 29;
 /// Firmware pages: exception block, SPB, the restart blocks (kept for the HAL), then code, data and stack.
 const FIRMWARE_END_PAGE: u32 = RAM_PAGE + 0x60;
 const PERMANENT_PAGES: (u32, u32) = (RAM_PAGE + 2, RAM_PAGE + 4);
+const KEPT_END: u32 = sn_kept_end(RAM_PAGE, PERMANENT_PAGES.1);
 /// Where the stage's RAM starts. Chained, it sits above the PROM's low memory and the debuggers' stacks there (link-origin-chain.ld).
 #[cfg(feature = "chain")]
 const RAM_PAGE: u32 = 0x80;
@@ -117,8 +118,8 @@ const FIXED: ([(u32, u32, u32); 8], usize) = {
     let mut f = [(0, 0, 0); 8];
     f[0] = (0, 1, EXCEPTION_BLOCK);
     f[1] = (1, 2, SYSTEM_PARAMETER_BLOCK);
-    f[2] = (PERMANENT_PAGES.0, PERMANENT_PAGES.1, FIRMWARE_PERMANENT);
-    f[3] = (PERMANENT_PAGES.1, FIRMWARE_END_PAGE, FIRMWARE_TEMPORARY);
+    f[2] = (PERMANENT_PAGES.0, KEPT_END, FIRMWARE_PERMANENT);
+    f[3] = (KEPT_END, FIRMWARE_END_PAGE, FIRMWARE_TEMPORARY);
     #[allow(unused_mut)]
     let mut n = 4;
     #[cfg(feature = "chain")]

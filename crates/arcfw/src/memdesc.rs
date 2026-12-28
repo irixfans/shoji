@@ -33,6 +33,12 @@ pub struct Desc {
     pub pages: u32,
 }
 
+/// Where a stage's firmware-temporary pages begin. At the reset vector (`ram_page` 0) they would include other processors'
+/// uncached low memory (under 128 KiB, chips `platforms/ip35/slice-low-memory.md`), which NT writes after it reclaims them.
+pub const fn sn_kept_end(ram_page: u32, permanent_end: u32) -> u32 {
+    if ram_page == 0 { 0x20 } else { permanent_end }
+}
+
 /// The low pages an IP35 node keeps from NT: an uncached reference under 128 KiB from slice n has address bits 16:15 XORed with n
 /// (chips `platforms/ip35/slice-low-memory.md`, inferred), so NT's per-processor stores at 0x400 would land in pages it was given.
 pub fn ip35_low_pages(prom: Option<(u32, u32)>) -> (u32, u32) {
@@ -170,6 +176,12 @@ mod tests {
             assert!((lo..hi).contains(&((slice * 0x8000 + 0x400) >> 12)), "slice {slice}");
         }
         assert_eq!(ip35_low_pages(Some((2, 0x40))), (2, 0x40), "the PROM's range already covers them");
+    }
+
+    #[test]
+    fn a_reset_vector_stages_temporary_pages_start_past_every_slices_low_memory() {
+        assert_eq!(sn_kept_end(0, 4), 0x20);
+        assert_eq!(sn_kept_end(0x80, 0x84), 0x84, "a chained stage sits above it");
     }
 
     #[test]
