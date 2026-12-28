@@ -78,6 +78,8 @@
 #          origin300-var (origin300-prom-desktop's disk and route; after logon a Run value's batch file runs os_type.exe var COUNTDOWN 7 /y, which sets the variable and restarts NT, and the stage's flash log must give it back to the second boot; needs QEMU and IP35PROM_PAYLOAD as origin300-prom-desktop does)
 #          o2-sgi-prom-irix (SGI's own PROM 4.18, packed from PROM_UNPACK, to the IRIX login prompt: the boot routine calls are recorded from, with BOOT_QEMU_EXTRA adding the recorder's -plugin; needs QEMU_O2 and IRIX_DISKS)
 #          o2-prom-irix (the dual-order PROM with os_type=irix on a harness-set big-endian module boots IRIX from the published O2 image (IRIX_DISKS) to its login prompt; needs QEMU_O2)
+#          origin200-return, o2-return (origin200-prom-desktop and o2-prom-desktop with IRIX's boot variables set at the PROM's monitor first and a batch file that reads NT's back with os_type.exe var; a second QEMU
+#          on the variable store NT left then boots the published IRIX image (IRIX_DISKS, SCSI id 1) to login: from the PROM's Start System, with nothing set again; need what those checks need and IRIX_DISKS)
 #          origin200-os-type, origin300-os-type (NT's switch tool, os_type.exe, sets os_type=irix through the HAL, started after logon from a Run value (origin200-desktop's Setup disk: the bench INF's, BENCH.BAT;
 #          origin300-desktop's: the hive's); its log on D: is read after the run); the run starts with the Timekeeper store's byte at nt, in a file the run keeps, and ends a minute after the second logon; the byte at 0x7c00
 #          and the table's checksum are then read from the file. Need QEMU, the family's PROM payload (qemu-sgi-machine-init makes the store) and, as the desktop and logon checks, their disks)
@@ -329,7 +331,7 @@
 #                   ,slow-start: the Origin 300 stage's boot processor waits 4 s before it clears its data, so the other processor reads the previous boot's SPB
 #   TLB_TRACE=1  (Origin checks) also records QEMU's mips_tlb_write for indices below 8 in $WORK/boot/CHECK/tlb-low.log
 #                and runs `bootcheck tlb` on it (TLB_WIRED, default 5, is the Wired the HAL's budget names)
-#   IRIX_DISKS  (origin300-return, fuel-return, origin350-return, onyx350-return, tezro-return, indy-return, o2-prom-irix, o2-sgi-prom-irix) the directory holding the published IRIX images, attached behind a snapshot overlay, so the image is never written (tools/bootcheck/irix-disk.sh): NAME.chd,
+#   IRIX_DISKS  (origin300-return, fuel-return, origin350-return, onyx350-return, tezro-return, indy-return, origin200-return, o2-return, o2-prom-irix, o2-sgi-prom-irix) the directory holding the published IRIX images, attached behind a snapshot overlay, so the image is never written (tools/bootcheck/irix-disk.sh): NAME.chd,
 #               o2-uber-1ee192e6 for the O2, ip35-uber-48e7ad79 for the Origin 300 and the Fuel
 #   AUDIO_CD=1  (the Origin and Origin 300 family audio checks) boot MACHINE-iso-setup's disk, so the audio driver is the family CD's
 #   PROM_OS_TYPE  (the O2 PROM checks) the os_type seeded into the ship image, nt by default; o2-prom-dualboot sets it for each half
@@ -581,6 +583,13 @@ half_failed=""
 # the Origin 300's return check is origin300-prom-desktop with a program that restarts it into IRIX and back (its own check file)
 return_check=""
 ostype_log="" bench_run=""
+# IRIX's boot variables across an NT boot: the user's are set at the PROM's monitor, NT runs, and a second QEMU on the same variable store starts IRIX by them
+irix_vars="" irix_disk_args=""
+case $check in
+origin200-return) check=origin200-prom-desktop irix_vars=ip27 ostype_log=1; [ -n "$print_res" ] || irix_disk_args=$(irix_drive ip27 irix0 scsi.0 1) || exit 2 ;;
+o2-return) check=o2-prom-desktop irix_vars=o2 ostype_log=1 PROM_DUAL=1 PROM_OS_TYPE=nt PROM_AUTOLOAD=No # not exported: o2-setup, run for the disk, must start by itself
+  [ -n "$print_res" ] || irix_disk_args=$(irix_drive o2 irix0 aic0.0 1) || exit 2 ;;
+esac
 # The Indy's and Indigo2's switch checks are indy-le-prom-desktop's and indigo2-le-prom-desktop's machine and Setup disk with a settings table (the Indy's battery RAM, the
 # Indigo2's 93CS56) that asks for the other mode (their own check files).
 # os-type: the table's OSLoader is nt and the CPU-board EEROM says big-endian, so SGI's half starts and its automatic boot runs nt, which sends the CPU to the little-endian PROM.
@@ -2167,7 +2176,7 @@ if grep -q '^\[clock\]' "$here/checks/$toml.toml"; then
   export DEVARC_QUIT=1
   clock_store=$out/stores/nvram0-clock.raw
 fi
-if [ -n "$os_type_check$clock_check" ]; then
+if [ -n "$os_type_check$clock_check" ] || [ "$irix_vars" = ip27 ]; then
   # the HAL's os_type goes into a Timekeeper store of its own, seeded with a valid table at nt; QEMU quits through its monitor when the run ends, so the file is complete
   init=$(machine_init)
   if [ $port = ip35 ]; then init_args=(--machine origin300,nodes=1 --boot-prom "${IP35PROM_PAYLOAD:?}")
@@ -2177,7 +2186,8 @@ if [ -n "$os_type_check$clock_check" ]; then
   # the Origin 200's stage starts the table itself (and leaves the byte alone); the Origin 300's stage never reads the NVRAM, so its seed is a valid table
   seed=(); [ $port = ip35 ] || seed=(--bare)
   "$here/bootcheck" nvram-seed "$out/stores/nvram0.raw" --os-type nt "${seed[@]}"
-  qemu_extra="$qemu_extra -blockdev driver=file,filename=$out/stores/nvram0.raw,node-name=nvram0 -blockdev driver=file,filename=$out/stores/nvram0-clock.raw,node-name=nvram0-clock -machine nvram0=nvram0,nvram0-clock=nvram0-clock"
+  nvram_args="-blockdev driver=file,filename=$out/stores/nvram0.raw,node-name=nvram0 -blockdev driver=file,filename=$out/stores/nvram0-clock.raw,node-name=nvram0-clock -machine nvram0=nvram0,nvram0-clock=nvram0-clock"
+  qemu_extra="$qemu_extra $nvram_args"
   export DEVARC_QUIT=1 DEVARC_STOP_AFTER=5
 fi
 hal=${2:-$BUILD/hals/$port.dll}
@@ -2300,6 +2310,9 @@ elif [ -n "$setup_check" ]; then
     elif [ -n "$var_check" ]; then ostype_batch "$out/BENCH.BAT" 'var COUNTDOWN 7 /y' 'var COUNTDOWN'
     # the Indy's and Indigo2's HAL keeps no stage page: os_type alone, and the restart follows the read-back at once
     # var: a name that fits SGI's table (AutoLoad) and two that do not (they stay in NT's block); the restart that follows ends at the layer's AutoLoad halt
+    # NT's own boot paths, read back; os_type on the O2, whose restart then ends at the PROM's menu (the Origin 200's boot block would start NT again)
+    elif [ "$irix_vars" = ip27 ]; then bench_batch "$out/BENCH.BAT" 'D:\os_type.exe var SYSTEMPARTITION >>D:\OSTYPE.LOG' 'D:\os_type.exe var OSLOADER >>D:\OSTYPE.LOG'
+    elif [ "$irix_vars" = o2 ]; then bench_batch "$out/BENCH.BAT" 'D:\os_type.exe var SYSTEMPARTITION >>D:\OSTYPE.LOG' 'D:\os_type.exe var OSLOADER >>D:\OSTYPE.LOG' 'D:\os_type.exe irix /y >>D:\OSTYPE.LOG'
     elif [ "$ip22_switch" = var ]; then ostype_batch "$out/BENCH.BAT" 'var OSLOADFILENAME nt-wrong >>D:\OSTYPE.LOG & D:\os_type.exe var AutoLoad No /y'
     elif [ -n "$ip22_switch" ]; then ostype_batch "$out/BENCH.BAT" 'irix /y'
     else ostype_batch "$out/BENCH.BAT" 'irix /y /stage'; fi
@@ -2508,6 +2521,7 @@ if [ $port = ip32 ]; then
       # the 16 and 32 bit trees switch it off, so a gate on its heading would wait out the run
       o2-gdi-scene-8|o2-stop) keys="$keys|153.5@$(gate welcome):sendkey esc|153.6@$(gate desktop):sendkey esc" ;;
     esac
+    [ -z "$irix_vars" ] || keys="$keys|153.5@$(gate welcome):sendkey esc"
     shotargs="--shot logon=$out/logon.ppm --shot logon-dialog=$out/logon-dialog.ppm --shot desktop=$out/desktop.ppm"
     export DEVARC_STOP_AFTER=5
     if [ -n "$dump_check$profile_check" ]; then
@@ -2556,12 +2570,28 @@ if [ $port = ip32 ]; then
     fi ;;
   esac
   flash=$out/prom.bin
+  if [ -n "$irix_vars" ]; then
+    # QEMU keeps no file of the flash, so each run ends by reading it out of the guest. The user's variables are set where IRIX runs, on a big-endian module
+    secs=${SECS:-3000}
+    DEVARC_O2_BYTE_ORDER=big DEVARC_QUIT=1 DEVARC_STOP_AFTER=5 DEVARC_UNTIL_LOG="Command Monitor" DEVARC_HMP="pmemsave 0x1fc00000 0x80000 \"$out/prom-user.bin\"" \
+      DEVARC_PRELUDE='expect:Option? ;send:5;expect:> ;send:setenv SystemPartition dksc(0,1,8);expect:> #2;sleep:2;send:setenv OSLoader sash;expect:> #3;sleep:2;send:setenv OSLoadPartition dksc(0,1,0);expect:> #4;sleep:2;send:setenv OSLoadFilename /unix;expect:> #5;sleep:2' \
+      python3 "$repo/devarc/run-qemu.py" o2 "$QEMU_O2" "$flash" - "$out/serial0.log" 900
+    flash=$out/prom-user.bin
+    # the restart into os_type=irix ends at the PROM's notice
+    export DEVARC_PRELUDE='expect:Option? ;send:1' DEVARC_UNTIL_LOG='os_type is "' DEVARC_STOP_AFTER=30 DEVARC_QUIT=1 DEVARC_HMP="pmemsave 0x1fc00000 0x80000 \"$out/prom-after-nt.bin\""
+  fi
   # the PS/2 trace a `ps2` blob asks for (proof_stage) goes to the emulator; o2-input adds the mouse's events to it
   [ -z "$input_check" ] || qemu_extra="${qemu_extra:-} -trace ps2_write_mouse -trace ps2_mouse_send_packet"
   DEVARC_SHOTS=$shots DEVARC_INPUT=$keys \
   DEVARC_QEMU_ARGS="${qemu_extra:-} -drive if=none,id=d0,file=$out/disk/big.img,format=raw$nt_snapshot -device scsi-hd,bus=aic0.0,scsi-id=1,drive=d0 ${BOOT_QEMU_EXTRA-}" \
     python3 "$repo/devarc/run-qemu.py" o2 "$QEMU_O2" "$flash" \
     "$([ $ramdisk = 0 ] && echo - || echo "$out/disk/ramdisk.img")" "$out/serial.log" $secs
+  if [ -n "$irix_vars" ]; then
+    echo "== IRIX ==" >>"$out/serial.log"
+    DEVARC_HMP="" DEVARC_O2_BYTE_ORDER=big DEVARC_UNTIL_LOG="login:" EXPECT_SECS=1800 DEVARC_PRELUDE='expect:Option? ;send:1' DEVARC_QEMU_ARGS=$irix_disk_args \
+      python3 "$repo/devarc/run-qemu.py" o2 "$QEMU_O2" "$out/prom-after-nt.bin" - "$out/serial2.log" $secs
+    cat "$out/serial2.log" >>"$out/serial.log"
+  fi
   fi
 elif [ $port = ip35 ] && { [ -n "${usb:-}" ] || [ -n "$audio_ip35" ] || [ $stage = chain ] || [ ${check#fuel-vpro-} != $check ] || [ ${check#tezro-vpro-} != $check ] || [ ${check#onyx350-kona-} != $check ]; }; then
   # Ctrl+Alt+Delete and Enter log on, typed on the USB keyboard (or, with kbd, the IOC3's PS/2 port). The USB mouse is slammed into the
@@ -3033,11 +3063,22 @@ elif [ $port = ip27 ]; then
     nodes=""; [ $check != origin2000-mp2-prom-desktop ] || nodes=" 2"
     # the Onyx2's PROM lists its pipe in the configuration list, which the monitor's hinv reads: both forms before the install, while the PROM is the only firmware up
     hinv=""; [ $check != onyx2-prom-desktop ] || hinv="expect:>> ;send:hinv;expect:>> #2;send:hinv -v;expect:>> #3;"
+    # origin200-return types there too: what IRIX is to boot by, two values that are not the table's defaults
+    [ -z "$irix_vars" ] || { secs=${SECS:-3000} STOP_AFTER=120 hinv="expect:>> ;send:setenv OSLoadFilename /unix;expect:>> #2;send:setenv OSLoadOptions auto;expect:>> #3;"; }
     DEVARC_PRELUDE="expect:Option?;send:5;sleep:3;${hinv}send:boot -f $boot install$nodes;expect:cold reset;expect:Option?#2;send:5;sleep:3;send:boot -f $boot commit$nodes" \
     DEVARC_MACHINE=${machine:-origin200} DEVARC_MEM=$mem DEVARC_SMP=$smp \
-    DEVARC_SHOTS=$shots DEVARC_INPUT=$keys DEVARC_STOP_AFTER=5 \
+    DEVARC_SHOTS=$shots DEVARC_INPUT=$keys DEVARC_STOP_AFTER=${STOP_AFTER:-5} \
     DEVARC_QEMU_ARGS="-drive if=none,id=d0,file=$out/disk/big.img,format=raw$nt_snapshot -device scsi-hd,bus=scsi.0,scsi-id=1,drive=d0 -drive if=none,id=b0,file=$out/boot.img,format=raw,snapshot=on -device scsi-hd,bus=scsi.0,scsi-id=2,drive=b0 $qemu_extra" \
       python3 "$repo/devarc/run-qemu.py" ip27prom "$QEMU" "$IP27PROM_PAYLOAD" - "$out/serial.log" $secs
+    if [ -n "$irix_vars" ]; then
+      # SGI's PROM in a fresh node flash: on this route nothing puts the boot block's sector back
+      cp "$out/stores/nvram0.raw" "$out/nvram-after-nt.raw"
+      echo "== IRIX ==" >>"$out/serial.log"
+      DEVARC_MACHINE=${machine:-origin200} DEVARC_MEM=256M DEVARC_SMP=$smp DEVARC_UNTIL_LOG="login:" EXPECT_SECS=1800 DEVARC_PRELUDE="expect:Option?;send:1" \
+      DEVARC_QEMU_ARGS="$irix_disk_args $nvram_args" \
+        python3 "$repo/devarc/run-qemu.py" ip27prom "$QEMU" "$IP27PROM_PAYLOAD" - "$out/serial2.log" $secs
+      cat "$out/serial2.log" >>"$out/serial.log"
+    fi
   elif [ $stage = le ]; then
     # cold power-on from the flash: every node's flash holds the image, and node 1's is a file of its own
     secs=${SECS:-1500}
@@ -3286,6 +3327,11 @@ if [ -n "$os_type_check" ]; then
   # the Timekeeper file the run kept, as a big-endian PROM would read it: the byte the tool set and the checksum the PROM checks
   if [ -n "$store_check" ]; then "$here/bootcheck" nvram "$out/stores/nvram0.raw" --os-type nt --row TimeZone=EST5EDT >"$out/nvram.txt" || failed="$failed --failed nvram"
   else "$here/bootcheck" nvram "$out/stores/nvram0.raw" --os-type irix >"$out/nvram.txt" || failed="$failed --failed nvram"; fi
+  cat "$out/nvram.txt"
+fi
+if [ "$irix_vars" = ip27 ]; then
+  "$here/bootcheck" nvram "$out/nvram-after-nt.raw" --os-type nt --row OSLoader=sash --row "SystemPartition=dksc(0,1,8)" --row "OSLoadPartition=dksc(0,1,0)" \
+    --row OSLoadFilename=/unix --row OSLoadOptions=auto >"$out/nvram.txt" || failed="$failed --failed nvram"
   cat "$out/nvram.txt"
 fi
 if [ -n "$dualnet" ]; then

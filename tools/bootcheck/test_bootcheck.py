@@ -2514,6 +2514,18 @@ class OsTypeCheckTest(unittest.TestCase):
         res = [m["re"] for m in check["marker"]]
         self.assertLess(res.index("== power cycle =="), next(i for i, r in enumerate(res) if "read from the PROM" in r))
 
+    def test_the_boot_variable_returns_start_irix_with_nothing_set_after_nt(self):
+        boot = (HERE / "boot").read_text()
+        again = [line for line in boot.splitlines() if "$irix_disk_args" in line or 'DEVARC_PRELUDE="expect:Option?;send:1"' in line]
+        self.assertEqual(sum("send:1" in line for line in again), 2, "one IRIX start for each family")
+        self.assertFalse([line for line in again if "setenv" in line])
+        # exported, AutoLoad=No would reach the o2-setup run that makes the disk, which then waits at the PROM's menu
+        self.assertNotIn("export ", [line for line in boot.splitlines() if line.startswith("o2-return)")][0])
+        for name in ("origin200-return", "o2-return"):
+            check = bc.tomllib.loads((HERE / "checks" / f"{name}.toml").read_text())
+            res = [m["re"] for m in check["marker"]]
+            self.assertLess(res.index("== IRIX =="), res.index("login:"))
+
     def test_the_clock_check_sets_the_date_from_the_one_date_it_checks_the_marker_for(self):
         boot = (HERE / "boot").read_text()
         self.assertIn("origin200-clock) check=origin200-desktop; clock_check=1; clock_set=2024-03-15", boot)
@@ -4879,7 +4891,7 @@ class Ip27DispatchTest(unittest.TestCase):
         "origin200-le-prom-desktop": "rad4-setup", "origin200-mp-le-prom-desktop": "origin200-mp-setup", "origin2000-le-prom-desktop": "origin2000-rad4km-setup",
         "origin2000-mp2-le-prom-desktop": "origin2000-rad4km-mp2-setup", "onyx2-le-prom-desktop": "origin2000-setup",
     }
-    REWRITTEN = ("origin200-os-type", "origin200-clock", "origin200-dump", "origin200-mp-dump", "origin200-profile", "origin200-mp-profile", "origin200-reflash",
+    REWRITTEN = ("origin200-os-type", "origin200-return", "origin200-clock", "origin200-dump", "origin200-mp-dump", "origin200-profile", "origin200-mp-profile", "origin200-reflash",
                  "origin2000-dump", "origin2000-mp2-dump", "origin2000-profile", "origin200-prom-setup-desktop")
 
     def names(self):
@@ -5559,7 +5571,7 @@ class Ip22Ip32DispatchTest(unittest.TestCase):
         "o2-net": "o2-setup", "o2-serial": "o2-setup", "o2-poweroff": "o2-setup",
     }
     # boot rewrites these to o2-prom-desktop before it dispatches; the dualboot halves are verified by the dualboot run and never booted on their own
-    REWRITTEN = ("indy-r5000-desktop", "indigo2-r5000-desktop", "o2-r10000-prom-desktop", "o2-net-node", "o2-input", "o2-prom-dualboot", "o2-prom-dualboot-irix-half", "o2-prom-dualboot-mismatch", "o2-prom-dualboot-mismatch-autoload", "o2-prom-irix", "o2-sgi-prom-irix", "indy-dump", "indy-profile", "indy-profile-floor", "indigo2-dump", "indigo2-profile", "o2-dump", "o2-profile", "o2-highmem")
+    REWRITTEN = ("indy-r5000-desktop", "indigo2-r5000-desktop", "o2-r10000-prom-desktop", "o2-net-node", "o2-input", "o2-prom-dualboot", "o2-prom-dualboot-irix-half", "o2-prom-dualboot-mismatch", "o2-prom-dualboot-mismatch-autoload", "o2-prom-irix", "o2-return", "o2-sgi-prom-irix", "indy-dump", "indy-profile", "indy-profile-floor", "indigo2-dump", "indigo2-profile", "o2-dump", "o2-profile", "o2-highmem")
     # the Setup checks that exist on the repository: indigo2-setup has no check file yet
     HAVE = {"indy-setup", "o2-setup", "o2-16-setup", "o2-32-setup"}
 

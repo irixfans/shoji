@@ -1,0 +1,50 @@
+name = "o2-return"
+about = """IRIX still boots by the user's variables after NT has run on the O2. `o2-prom-desktop`'s machine and Setup disk with the dual-order PROM, os_type=nt and AutoLoad=No. The PROM's monitor sets IRIX's four boot variables in a first QEMU with a big-endian module, which the harness sets (an approximation: a real module's mode PROM does). A second one, on that flash with a little-endian module, brings NT to the desktop by `Start System`, and a Run value's batch file reads `SYSTEMPARTITION` and `OSLOADER` back with `os_type.exe var` (NT's own paths), then sets os_type=irix, which restarts into the PROM. The flash is read out of the guest there. A third QEMU starts on it with a big-endian module and the published IRIX image (`o2-uber-1ee192e6`, tools/bootcheck/irix-disk.sh, behind a snapshot overlay) at SCSI id 1. `Start System` alone must bring it to the login prompt."""
+run = "IRIX_DISKS=.../dir tools/bootcheck/boot o2-return"
+
+[[marker]]
+re = 'arcfw: NT ARC layer in the PROM, CPU MIPS-R5000'
+
+[[marker]]
+re = 'boot variables derived from the NT layout on disk'
+
+[[marker]]
+re = 'Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381'
+
+# NT's restart, on the module that is still little-endian
+[[marker]]
+re = 'os_type is "irix" and this machine started in Windows NT mode'
+
+[[marker]]
+re = '== IRIX =='
+
+[[marker]]
+re = 'IRIX Release 6\.5'
+
+[[marker]]
+re = 'login:'
+
+# NT reads its own paths, not the user's `dksc(0,1,8)` and `sash`
+[[blob]]
+name = "ostype"
+re = 'var SYSTEMPARTITION is scsi\(0\)disk\(1\)rdisk\(0\)partition\(1\)\s+var OSLOADER is scsi\(0\)disk\(1\)rdisk\(0\)partition\(1\)\\os\\winnt40\\osloader\.exe\s+[\s\S]*os_type set irix, status 00000000'
+
+# measured by o2-prom-desktop (the same crops and hashes)
+[[screen]]
+shot = "logon-dialog"
+crop = [448, 270, 384, 100]
+sha256 = "a8a992a8463d0b01e2ee49e413ce8eb0c7d9e8d398adb5f2917f3b50e9ddabe0"
+
+[[screen]]
+shot = "desktop"
+crop = [0, 997, 58, 27]
+sha256 = "9dd29190eb2986ca434ebd28df85dc8e0c327ed38a2745f28c71b8a2c5619624"
+
+[begin_logon]
+crop = [575, 303, 225, 112]
+sha256 = "01c86b8cf3e3c41ff3612f57f5ce94de13a7dd500a247f2d297c819948d32fe0"
+
+[[proof]]
+name = "welcome"
+crop = [412, 390, 316, 34]
+sha256 = "4364c074cd87d37b1234fb83ceaf4796f5d795fd327668a7c45b00c6abc4792a"
