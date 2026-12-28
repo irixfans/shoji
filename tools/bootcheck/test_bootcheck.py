@@ -610,6 +610,19 @@ class PcapSourceTest(unittest.TestCase):
         self.assertEqual(bc.ip_source_macs(pcap([self.frame(self.H, "0a0000000001")]), "192.0.2.2"), set())
 
 
+class StationTest(unittest.TestCase):
+    STATUS = "Station MAC : 02:00:00:aa:bb:cc\nGateway MAC : 02:00:de:ad:be:ef\n"
+    IPCONFIG = "Ethernet adapter seeq80031:\r\n   Physical Address. . . . . . . . . : 02-00-00-AA-BB-CC\r\n"
+
+    def test_the_chip_and_the_stack_must_both_hold_the_address(self):
+        self.assertEqual(bc.station_problems("02:00:00:aa:bb:cc", self.STATUS, self.IPCONFIG), [])
+        self.assertEqual(len(bc.station_problems("08:00:69:12:34:56", self.STATUS, self.IPCONFIG)), 2)
+
+    def test_a_missing_report_is_a_problem(self):
+        self.assertEqual(len(bc.station_problems("02:00:00:aa:bb:cc", "", self.IPCONFIG)), 1)
+        self.assertEqual(len(bc.station_problems("02:00:00:aa:bb:cc", self.STATUS, "File Not Found")), 1)
+
+
 class Bar2Test(unittest.TestCase):
     BAR = ((1024 - 40 + 1) * 1280 + 1280 - 124) * 4
 
@@ -6709,7 +6722,7 @@ class Ip35Ip30SetupWiringTest(unittest.TestCase):
         self.assertIn('"$here/netns" python3 "$repo/devarc/run-qemu.py" ip30', self.BOOT)
         # the answer sets use 198.51.100.x, which NT's TCP/IP setup accepts
         self.assertIn('\n  net=198.51.100; ', self.BOOT)
-        self.assertIn('"$here/bootcheck" pcap "$out/net.pcap" --guest $net.2 --host $net.1 --count 10', self.BOOT)
+        self.assertIn('"$here/bootcheck" pcap "$out/net.pcap" --guest 198.51.100.2 --host 198.51.100.1 --count 10 --guest-mac', self.BOOT)
         self.assertIn('Reply from $net_re\\\\.1: bytes=32', self.BOOT)
 
     def test_the_octane_serial_check_puts_port_b_on_a_host_socket_and_sends_the_pattern_to_d(self):
@@ -6755,10 +6768,48 @@ class Ip35Ip30SetupWiringTest(unittest.TestCase):
     def test_the_octane2_net_check_asks_for_its_own_station_address_and_the_capture_must_carry_it(self):
         stations = {}
         for check in ("octane-net", "octane2-net"):
-            line = re.search(rf"^{check}\) .*? octane_station=(\S+)$", self.BOOT, re.M)
+            line = re.search(rf"^{check}:\*\) station_mac=(\S+) ;;$", self.BOOT, re.M)
             stations[check] = line.group(1)
             self.assertRegex(stations[check], r"^08:00:69:0e:9a:[0-9a-f]{2}$")
         self.assertEqual(len(set(stations.values())), 2)
+
+
+class NetAddressCheckTest(unittest.TestCase):
+    BOOT = (HERE / "boot").read_text()
+    def station(self, check, net_ip35=""):
+        block = re.search(r"(?ms)^case \$check:\$net_ip35 in\n.*?^esac$", self.BOOT).group(0)
+        script = f'check={check} net_ip35={net_ip35}\n{block}\nprintf %s "$station_mac"'
+        return subprocess.run(["bash", "-euc", script], capture_output=True, text=True, check=True).stdout
+
+    def test_every_net_check_has_a_station_address_and_other_checks_none(self):
+        for check in ("indy-net", "indigo2-net", "o2-net", "octane-net", "octane2-net", "origin200-net", "origin2000-net", "origin2000-mp2-net",
+                      "onyx2-net", "origin350-net", "tezro-net", "onyx350-net"):
+            self.assertRegex(self.station(check), r"^08:00:69(:[0-9a-f]{2}){3}$", check)
+        for check in ("origin300-prom-desktop", "fuel-prom-desktop"):
+            self.assertRegex(self.station(check, "1"), r"^08:00:69(:[0-9a-f]{2}){3}$", check)
+            self.assertEqual(self.station(check), "", check)
+
+    def test_every_qemu_net_run_gives_its_machine_the_address_and_checks_it_on_the_wire(self):
+        for given in ("DEVARC_MACHINE=$machine,mac=$station_mac", "DEVARC_MACHINE=${machine:-origin200},mac=$station_mac", "drive=d0 -machine mac=$station_mac -nic tap"):
+            self.assertIn(given, self.BOOT)
+        self.assertEqual(self.BOOT.count("-machine mac=$station_mac -nic tap"), 3)
+        self.assertIn('[ -z "$net_check" ] || net_pcap', self.BOOT)
+        self.assertIn('[ -z "$station_mac" ] || [ $port = ip22 ] || net_pcap', self.BOOT)
+        self.assertEqual(len(re.findall(r'bootcheck" pcap ', self.BOOT)), 1)
+
+    def test_a_wrong_source_address_fails_the_run(self):
+        fn = re.search(r"(?ms)^net_pcap\(\) \{\n.*?^\}$", self.BOOT).group(0)
+        with tempfile.TemporaryDirectory() as d:
+            frames = []
+            for i in range(10):
+                for a, b, t, ident in ((2, 1, 8, 1), (1, 2, 0, 1), (1, 2, 8, 7), (2, 1, 0, 7)):
+                    f = bytearray(echo_frame((198, 51, 100, a), (198, 51, 100, b), t, ident, i))
+                    f[6:12] = bytes.fromhex("080069123456" if a == 2 else "0a0000000001")
+                    frames.append(bytes(f))
+            pathlib.Path(d, "net.pcap").write_bytes(pcap(frames))
+            for station, want in (("08:00:69:12:34:56", ""), ("08:00:69:0e:9a:14", " --failed pcap")):
+                script = f'here={HERE} out={d} failed= station_mac={station}\n{fn}\nnet_pcap >/dev/null\nprintf %s "$failed"'
+                self.assertEqual(subprocess.run(["bash", "-euc", script], capture_output=True, text=True, check=True).stdout, want)
 
 
 class O2SceneEndTest(unittest.TestCase):

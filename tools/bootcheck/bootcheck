@@ -598,6 +598,17 @@ def ip_source_macs(pcap: bytes, ip: str) -> set[str]:
             if len(f) >= 34 and f[12:14] == b"\x08\x00" and f[14] >> 4 == 4 and ".".join(map(str, f[26:30])) == ip}
 
 
+def station_problems(want: str, status: str, ipconfig: str) -> list[str]:
+    """For iris, which captures no frames: the chip's station register (`seeq status`) and NT's own `ipconfig /all` must both hold `want`."""
+    problems = []
+    for what, pattern, text in (("the chip's station register", r"Station MAC : ([0-9a-f:]{17})", status),
+                                ("ipconfig's Physical Address", r"Physical Address[ .]*: ([0-9a-f-]{17})", ipconfig)):
+        got = re.findall(pattern, text, re.I)
+        if not got or got[-1].lower().replace("-", ":") != want.lower():
+            problems.append(f"{what} is {got[-1] if got else 'not reported'}, not {want}")
+    return problems
+
+
 def echo_counts(echoes, a: str, b: str) -> tuple[int, int]:
     """Echo requests from a to b, and how many of them b answered (same id and sequence, first reply only)."""
     asked = {(i, s) for src, dst, t, i, s in echoes if (src, dst, t) == (a, b, 8)}
@@ -1530,6 +1541,10 @@ def main() -> int:
     p.add_argument("--host", required=True)
     p.add_argument("--count", type=int, required=True, help="answered echoes wanted each way")
     p.add_argument("--guest-mac", help="the station address the machine was configured with: every IPv4 frame from the guest must carry it")
+    stn = sub.add_parser("station", help="compare iris's station register and the guest's ipconfig with the address wanted")
+    stn.add_argument("--want", required=True)
+    stn.add_argument("--status", type=pathlib.Path, required=True, help="a file holding iris's `seeq status`")
+    stn.add_argument("--ipconfig", type=pathlib.Path, required=True)
     am = sub.add_parser("audio-make", help="write the test WAV an [audio] table describes")
     am.add_argument("check", type=pathlib.Path)
     am.add_argument("out", type=pathlib.Path)
@@ -1576,6 +1591,12 @@ def main() -> int:
             bad |= seen != {a.guest_mac.lower()}
         print(f"bootcheck: pcap: {'FAILED' if bad else 'ok'}")
         return 1 if bad else 0
+    if a.cmd == "station":
+        problems = station_problems(a.want, a.status.read_text(errors="replace"), a.ipconfig.read_text(errors="replace"))
+        for line in problems:
+            print(f"bootcheck: station: {line}")
+        print(f"bootcheck: station: {'FAILED' if problems else 'ok'}")
+        return 1 if problems else 0
     if a.cmd == "nvram":
         problems, report = nvram_problems(a.image.read_bytes(), a.os_type, a.clock_date, dict(r.split("=", 1) for r in a.row))
         for line in report + problems:

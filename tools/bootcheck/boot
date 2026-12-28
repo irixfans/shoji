@@ -503,6 +503,11 @@ install_check() {
   ctr sh -c "cd /o && MTOOLS_SKIP_CHECK=1 && export MTOOLS_SKIP_CHECK && for h in system software; do mcopy -n -i disk/big.img@@$d ::/WINNT/system32/config/\$h \$h.hive; done; mdir -b -i disk/big.img@@$d ::/WINNT/system32/drivers ::/WINNT/system32 >install-files.txt 2>&1; python3 -I /src/tools/bootcheck/installcheck system.hive software.hive install-files.txt $1 $2 $3" | tee "$out/install.txt" || audio_rc=1
   grep -q "installcheck: ok" "$out/install.txt" || audio_rc=1
 }
+# every IPv4 frame from the guest must carry the machine's station address; adds to $failed
+net_pcap() {
+  "$here/bootcheck" pcap "$out/net.pcap" --guest 198.51.100.2 --host 198.51.100.1 --count 10 --guest-mac "$station_mac" | tee "$out/pcap.txt"
+  [ "${PIPESTATUS[0]}" = 0 ] || failed="$failed --failed pcap"
+}
 # the R10000 module's check is o2-prom-desktop with another module: its own check file, everything else the same
 toml=$check
 # a *-blank-iso-setup check is its *-iso-setup check's machine and media on an empty disk, with Setup answered by keys
@@ -608,6 +613,14 @@ case $check in fuel-head-e-isp) check=fuel-prom-desktop; isp_card=1 ;; esac
 # origin300-net and fuel-net are the prom-desktop checks with the IOC3's Ethernet on a tap device and origin350-net's steps
 net_ip35=""
 case $check in origin300-net) check=origin300-prom-desktop; net_ip35=1 ;; fuel-net) check=fuel-prom-desktop; net_ip35=1 ;; esac
+# the station address a net check's machine is given (iris: its default), which the guest's frames must carry
+case $check:$net_ip35 in
+octane-net:*) station_mac=08:00:69:0e:9a:12 ;;
+octane2-net:*) station_mac=08:00:69:0e:9a:13 ;;
+o2-net:*|origin200-net:*|origin2000-net:*|origin2000-mp2-net:*|onyx2-net:*|origin350-net:*|tezro-net:*|onyx350-net:*|*:1) station_mac=08:00:69:0e:9a:14 ;;
+indy-net:*|indigo2-net:*) station_mac=08:00:69:12:34:56 ;;
+*) station_mac="" ;;
+esac
 # origin300-serial and fuel-serial are the prom-desktop checks with a host peer on the IOC3's port B and origin2000-serial's batch file
 serial_ip35=""
 case $check in origin300-serial) check=origin300-prom-desktop; serial_ip35=1 ;; fuel-serial) check=fuel-prom-desktop; serial_ip35=1 ;; esac
@@ -1791,7 +1804,7 @@ case $check in origin350-prom-stage|origin350-prom-boot|origin350-prom-desktop|o
     # output on D: reaches the image, and the machine's Ethernet is a tap device in a private network namespace (the host is 198.51.100.1)
     shots="" keys="" secs=${SECS:-2400}
     shotargs="--shot logon-dialog=$out/logon-dialog.ppm --shot desktop=$out/desktop.ppm --blob guest=$out/guest-ping.txt --blob adapter=$out/guest-ipconfig.txt --blob guest1400=$out/guest-ping1400.txt --blob host=$out/ping-in.txt --blob host1400=$out/ping-in-1400.txt"
-    nt_disk="${nt_disk/format=raw,snapshot=on/format=raw} -nic tap,id=n0,ifname=tap0,script=,downscript= -object filter-dump,id=fd,netdev=n0,file=$out/net.pcap"
+    nt_disk="${nt_disk/format=raw,snapshot=on/format=raw} -machine mac=$station_mac -nic tap,id=n0,ifname=tap0,script=,downscript= -object filter-dump,id=fd,netdev=n0,file=$out/net.pcap"
     rm -f "$out/net.pcap"
     seq=$("$here/serialtest" seq "$here/origin350-net.script" "$out" "$here/checks/$toml.toml")
     netns=("$here/netns")
@@ -1844,7 +1857,6 @@ case $check in origin350-prom-stage|origin350-prom-boot|origin350-prom-desktop|o
     LC_ALL=C grep -a -o 'Reply from 198\.51\.100\.1: bytes=32 time[<=][0-9]*ms TTL=[0-9]*' "$out/disk/big.img" >"$out/guest-ping.txt" || :
     LC_ALL=C grep -a -o 'Reply from 198\.51\.100\.1: bytes=1400 time[<=][0-9]*ms TTL=[0-9]*' "$out/disk/big.img" >"$out/guest-ping1400.txt" || :
     LC_ALL=C grep -a -o -e 'Description[ .]*: Broadcom BCM5701 Gigabit Ethernet' -e 'IP Address[ .]*: 198\.51\.100\.2' "$out/disk/big.img" >"$out/guest-ipconfig.txt" || :
-    "$here/bootcheck" pcap "$out/net.pcap" --guest 198.51.100.2 --host 198.51.100.1 --count 10 | tee "$out/pcap.txt"
   fi
   audio_rc=0
   if [ -n "$audio_check" ]; then
@@ -1854,6 +1866,7 @@ case $check in origin350-prom-stage|origin350-prom-boot|origin350-prom-desktop|o
   fi
   crash_blobs
   failed=
+  [ -z "$net_check" ] || net_pcap
   ostype_blobs
   # shellcheck disable=SC2086
   "$here/bootcheck" verify "$here/checks/$toml.toml" --log "$out/serial.log" $shotargs $failed
@@ -2038,11 +2051,11 @@ octane-audio-install) port=ip30 machine=octane mem=128M secs=${SECS:-2400} displ
 octane2-audio) port=ip30 machine=octane2 mem=256M secs=${SECS:-2400} display=1 desktop=1 audio=1
   qemu_extra="-device VGA,bus=pci,addr=5,romfile=" ;;
 # the machine's own Ethernet (the IOC3's) on a tap device, and the IOC3's port B on a host socket
-octane-net) port=ip30 machine=octane mem=128M secs=${SECS:-2400} serial=net octane_station=08:00:69:0e:9a:12
+octane-net) port=ip30 machine=octane mem=128M secs=${SECS:-2400} serial=net
   qemu_extra="-device VGA,bus=pci,addr=5,romfile= -nic tap,id=n0,ifname=tap0,script=,downscript= -object filter-dump,id=fd,netdev=n0,file=$out/net.pcap" ;;
 octane-serial) port=ip30 machine=octane mem=128M secs=${SECS:-4000} serial=peer
   qemu_extra="-device VGA,bus=pci,addr=5,romfile=" ;;
-octane2-net) port=ip30 machine=octane2 mem=256M secs=${SECS:-2400} serial=net octane_station=08:00:69:0e:9a:13
+octane2-net) port=ip30 machine=octane2 mem=256M secs=${SECS:-2400} serial=net
   qemu_extra="-device VGA,bus=pci,addr=5,romfile= -nic tap,id=n0,ifname=tap0,script=,downscript= -object filter-dump,id=fd,netdev=n0,file=$out/net.pcap" ;;
 octane2-serial) port=ip30 machine=octane2 mem=256M secs=${SECS:-4000} serial=peer
   qemu_extra="-device VGA,bus=pci,addr=5,romfile=" ;;
@@ -2406,12 +2419,11 @@ if [ $port = ip32 ]; then
     rm -f "$out/net.pcap"
     flash=$out/prom.bin
     DEVARC_STOP_AFTER=300 DEVARC_SEQ=$("$here/serialtest" seq "$here/o2-net.script" "$out" "$here/checks/$toml.toml") \
-    DEVARC_QEMU_ARGS="-drive if=none,id=d0,file=$out/disk/big.img,format=raw -device scsi-hd,bus=aic0.0,scsi-id=1,drive=d0 -nic tap,id=n0,ifname=tap0,script=,downscript= -object filter-dump,id=fd,netdev=n0,file=$out/net.pcap ${BOOT_QEMU_EXTRA-}" \
+    DEVARC_QEMU_ARGS="-drive if=none,id=d0,file=$out/disk/big.img,format=raw -device scsi-hd,bus=aic0.0,scsi-id=1,drive=d0 -machine mac=$station_mac -nic tap,id=n0,ifname=tap0,script=,downscript= -object filter-dump,id=fd,netdev=n0,file=$out/net.pcap ${BOOT_QEMU_EXTRA-}" \
       "$here/netns" python3 "$repo/devarc/run-qemu.py" o2 "$QEMU_O2" "$flash" - "$out/serial.log" $secs
     LC_ALL=C grep -a -o 'Reply from 198\.51\.100\.1: bytes=32 time[<=][0-9]*ms TTL=[0-9]*' "$out/disk/big.img" >"$out/guest-ping.txt" || :
     LC_ALL=C grep -a -o 'Reply from 198\.51\.100\.1: bytes=1400 time[<=][0-9]*ms TTL=[0-9]*' "$out/disk/big.img" >"$out/guest-ping1400.txt" || :
     LC_ALL=C grep -a -o -e 'Description[ .]*: SGI MACE Ethernet' -e 'IP Address[ .]*: 198\.51\.100\.2' "$out/disk/big.img" >"$out/guest-ipconfig.txt" || :
-    "$here/bootcheck" pcap "$out/net.pcap" --guest 198.51.100.2 --host 198.51.100.1 --count 10 | tee "$out/pcap.txt"
     shotargs="--shot logon-dialog=$out/logon-dialog.ppm --shot desktop=$out/desktop.ppm --blob guest=$out/guest-ping.txt --blob adapter=$out/guest-ipconfig.txt --blob guest1400=$out/guest-ping1400.txt --blob host=$out/ping-in.txt --blob host1400=$out/ping-in-1400.txt"
   elif [ $check = o2-serial ]; then
     # COM1 is the MACE's second UART, the second -serial backend: a host socket. The peer logs what NT writes and sends the pattern back
@@ -2651,7 +2663,7 @@ elif [ $port = ip35 ] && { [ -n "${usb:-}" ] || [ -n "$audio_ip35" ] || [ $stage
   # the guest's listing must reach the image
   [ -z "$isp_card" ] || nt_disk=${nt_disk/format=raw,snapshot=on/format=raw}
   [ -z "$audio_check" ] || nt_disk="${nt_disk/format=raw,snapshot=on/format=raw} -audiodev wav,id=snd0,path=$out/audio.wav,out.frequency=48000,out.channels=2 ${BOOT_QEMU_EXTRA:-}"
-  [ -z "$net_ip35" ] || nt_disk="${nt_disk/format=raw,snapshot=on/format=raw} -nic tap,id=n0,ifname=tap0,script=,downscript= -object filter-dump,id=fd,netdev=n0,file=$out/net.pcap"
+  [ -z "$net_ip35" ] || nt_disk="${nt_disk/format=raw,snapshot=on/format=raw} -machine mac=$station_mac -nic tap,id=n0,ifname=tap0,script=,downscript= -object filter-dump,id=fd,netdev=n0,file=$out/net.pcap"
   [ -z "$serial_ip35" ] || nt_disk="$nt_disk -chardev socket,id=sb,path=$out/b.sock,server=on,wait=off -trace sgi_ioc3_serial_write,file=$out/trace.txt"
   # the IO9 board starts only with its Timekeeper stores
   nvram=""
@@ -2760,7 +2772,7 @@ elif [ $port = ip30 ] && [ -n "${serial:-}" ]; then
   octane_disk="-vga none -drive if=none,id=d0,file=$out/disk/big.img,format=raw -device scsi-hd,bus=scsi.0,scsi-id=1,drive=d0"
   if [ "$serial" = net ]; then
     rm -f "$out/net.pcap"
-    DEVARC_MACHINE=$machine,mac=$octane_station DEVARC_MEM=$mem DEVARC_STOP_AFTER=5 DEVARC_SEQ=$("$here/serialtest" seq "$here/octane-net.script" "$out" "$here/checks/$toml.toml") \
+    DEVARC_MACHINE=$machine,mac=$station_mac DEVARC_MEM=$mem DEVARC_STOP_AFTER=5 DEVARC_SEQ=$("$here/serialtest" seq "$here/octane-net.script" "$out" "$here/checks/$toml.toml") \
       DEVARC_QEMU_ARGS="$octane_disk $qemu_extra" \
       "$here/netns" python3 "$repo/devarc/run-qemu.py" ip30 "$QEMU" "$out/devarc/flash-ip30.bin" - "$out/serial.log" $secs
     shotargs="--shot logon-dialog=$out/logon-dialog.ppm --shot desktop=$out/desktop.ppm --blob guest=$out/guest-ping.txt --blob adapter=$out/guest-ipconfig.txt --blob guest1400=$out/guest-ping1400.txt --blob host=$out/ping-in.txt --blob host1400=$out/ping-in-1400.txt"
@@ -2890,7 +2902,8 @@ elif [ $port = ip27 ]; then
     fi
     audiotool_log
   elif [ "$serial" = net ]; then
-    QEMU_EXTRA="$qemu_extra" DEVARC_MACHINE=${machine:-origin200} DEVARC_MEM=$mem DEVARC_SMP=$smp \
+    rm -f "$out/net.pcap"
+    QEMU_EXTRA="$qemu_extra" DEVARC_MACHINE=${machine:-origin200},mac=$station_mac DEVARC_MEM=$mem DEVARC_SMP=$smp \
       "$here/netns" "$here/serialtest" run "$here/${net_script:-net.script}" "$out" "$QEMU" "$out/devarc/flash-ip27.bin" "$out/disk" "$out/serial.log" $secs
     shotargs="--shot cmd=$out/cmd.ppm --shot done=$out/done.ppm --blob com1=$out/b.rx --blob host=$out/ping-in.txt"
   elif [ "$serial" = peer ]; then
@@ -3049,6 +3062,7 @@ else
     # ten echoes to iris's NAT gateway from the Run box, output to D:, which the run keeps and the host reads afterwards; `ps2 type` has no backslash
     secs=${SECS:-1500}
     keys="$keys;ps2 key ctrl down;ps2 esc;ps2 key ctrl up;wait 3;ps2 type r;wait 5;ps2 type cmd /c ping -n 10 192.168.0.1 >d:/ping.log;wait 2;ps2 enter;wait 30"
+    keys="$keys;ps2 key ctrl down;ps2 esc;ps2 key ctrl up;wait 3;ps2 type r;wait 5;ps2 type cmd /c ipconfig /all >d:/ipconfig.log;wait 2;ps2 enter;wait 30;seeq status"
     export DEVARC_KEEP_DISK=1
   fi
   if [ $check = indigo2-scsi2-disk ]; then
@@ -3210,16 +3224,17 @@ if { [ $port = ip30 ] && [ "$serial" = net ]; } || [ -n "$net_ip35" ]; then
   LC_ALL=C grep -a -o "Reply from $net_re\\.1: bytes=32 time[<=][0-9]*ms TTL=[0-9]*" "$out/disk/big.img" >"$out/guest-ping.txt" || :
   LC_ALL=C grep -a -o "Reply from $net_re\\.1: bytes=1400 time[<=][0-9]*ms TTL=[0-9]*" "$out/disk/big.img" >"$out/guest-ping1400.txt" || :
   LC_ALL=C grep -a -o -e 'Description[ .]*: SGI IOC3 Ethernet' -e "IP Address[ .]*: $net_re\\.2" "$out/disk/big.img" >"$out/guest-ipconfig.txt" || :
-  # the Octane's machine was given its station address, which the guest's frames must carry (ioc3net takes it from the PROM's eaddr)
-  "$here/bootcheck" pcap "$out/net.pcap" --guest $net.2 --host $net.1 --count 10 ${octane_station:+--guest-mac $octane_station} | tee "$out/pcap.txt"
-  [ "${PIPESTATUS[0]}" = 0 ] || failed="$failed --failed pcap"
 fi
+# the Indy's and Indigo2's address is checked below; every other net check's is on the wire
+[ -z "$station_mac" ] || [ $port = ip22 ] || net_pcap
 ostype_blobs
 if [ $check = indy-net ] || [ $check = indigo2-net ]; then
   # what ping printed into D:, as indy-restart reads envtest's log
   ctr sh -c "MTOOLS_SKIP_CHECK=1 mtype -i /o/disk/big.img@@$(d_offset) ::/PING.LOG" >"$out/guest-ping.txt" 2>&1 || :
   echo "guest PING.LOG:"; cat "$out/guest-ping.txt"
   shotargs="$shotargs --blob guest=$out/guest-ping.txt"
+  ctr sh -c "MTOOLS_SKIP_CHECK=1 mtype -i /o/disk/big.img@@$(d_offset) ::/IPCONFIG.LOG" >"$out/guest-ipconfig.txt" 2>&1 || :
+  "$here/bootcheck" station --want "$station_mac" --status "$out/serial.log.mon" --ipconfig "$out/guest-ipconfig.txt" || failed="$failed --failed station"
 fi
 if [ $check = indigo2-scsi2-disk ]; then
   # D:\SCSI2.LOG (every drive's listing, the copy's output) and D:\SCSI2.OUT, the file the guest copied off the second bus; the blob names the copy's hash and the original's
