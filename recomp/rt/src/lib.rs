@@ -9,6 +9,8 @@
 mod cache;
 mod entry;
 #[cfg(target_pointer_width = "64")]
+mod spill;
+#[cfg(target_pointer_width = "64")]
 mod fault;
 #[cfg(all(feature = "io6-entry", target_pointer_width = "64"))]
 mod monitor;

@@ -256,13 +256,18 @@ fn firmware_only(krate: &Path, segment: &Range<u64>, name: &str, to: &Path) -> R
 
 /// Some routines are reached only by address (vectors, pointers in SGI's data), so the link must be told of them.
 fn keep_list(krate: &str, hand: &[String], pointed: &BTreeSet<String>) -> String {
-    let mut declare = "";
-    let names: BTreeSet<&String> = hand.iter().chain(pointed).filter(|n| *n != "exception_entry").collect();
+    let mut declare = String::new();
+    let runtime = ["exception_entry", "recomp_spill_entry"];
+    let names: BTreeSet<&String> = hand.iter().chain(pointed).filter(|n| !runtime.contains(&n.as_str())).collect();
     let mut kept: Vec<String> = names.iter().map(|n| format!("{krate}::routines::{n}")).collect();
     // what the vectors jump to; it is the runtime's, and calls the hand-written handler
     if hand.iter().any(|n| n == "recomp_exception") || pointed.contains("exception_entry") {
-        declare = "extern \"C\" {\n    fn exception_entry();\n}\n";
+        declare += "extern \"C\" {\n    fn exception_entry();\n}\n";
         kept.push("exception_entry".into());
+    }
+    if pointed.contains("recomp_spill_entry") {
+        declare += "extern \"C\" {\n    fn recomp_spill_entry();\n}\n";
+        kept.push("recomp_spill_entry".into());
     }
     let entries: String = kept.iter().map(|k| format!("    Address({k} as *const ()),\n")).collect();
     format!(
@@ -530,7 +535,7 @@ fn flat_image_script(
         let start = slots.iter().filter(|s| s.0 == r.start).map(|_| r.start + 8).next().unwrap_or(r.start);
         memory += &format!("code{i} (rx) : ORIGIN = {start:#x}, LENGTH = {:#x}\n", r.end - start);
         // the entry copies the rest up, so it is never among the rest itself
-        let first = if i == 0 { "*(.text.monitor_entry) " } else { "" };
+        let first = if i == 0 { "*(.text.monitor_entry .text.spill_entry) " } else { "" };
         sections += &format!(".code{i} : {{ {first}*(.text .text.*) }} > code{i}\n");
         // apart from the code, so that the release 2 scan reads instructions only
         let keep = if i == 0 { "KEEP(*(.recomp_keep)) " } else { "" };
@@ -883,6 +888,15 @@ fn link_program(
         };
         slots.push((at, facts.links.contains(&at), name));
     }
+    // a RAM program with no entry of ours gets the runtime's, which copies the spill up and goes on to SGI's
+    let ram = facts.data[0].1.starts_with(b"\x7fELF");
+    let mut then = None;
+    if ram && !hand.iter().any(|n| n == "monitor_entry") {
+        if let Some(slot) = slots.iter_mut().find(|s| Some(s.0) == entry_slot) {
+            then = Some(std::mem::replace(&mut slot.2, "recomp_spill_entry".to_string()));
+            vectored.push(slot.2.clone());
+        }
+    }
     if !facts.vectors.is_empty() {
         println!("vectors: {} slots, {unvectored} to missing routines", slots.len());
     }
@@ -984,15 +998,13 @@ fn link_program(
             let above = facts.bss_end.max(facts.ram_end).max(used).next_multiple_of(0x1000);
             let bss = kind.bss.clone().unwrap_or(above..above + 0x10_0000);
             println!(".bss from {:#010x}", bss.start);
-            // only the IO6 entry copies it up
-            let spill = facts.data[0].1.starts_with(b"\x7fELF") && hand.iter().any(|n| n == "monitor_entry");
-            let elf = facts.data[0].1.starts_with(b"\x7fELF");
-            flat_image_script(&code, &slots, kind.exception_ram, bss, kind.bss.is_some() || elf, spill, data_end, &symbols, &traps)
+            flat_image_script(&code, &slots, kind.exception_ram, bss, kind.bss.is_some() || ram, ram, data_end, &symbols, &traps)
         }
         _ => flat_script(load, data_end, &symbols),
     };
     let alias = entry_name.map(|n| format!("{n} = exception_entry;\n")).unwrap_or_default();
-    fs::write(&ld, text + &alias)?;
+    let then = then.map(|n| format!("recomp_spill_then = {n};\n")).unwrap_or_default();
+    fs::write(&ld, text + &alias + &then)?;
     let elf = out.join(format!("firmware{mark}.elf"));
     run(lld().args(["--gc-sections", "--enable-non-contiguous-regions", "-T"]).arg(&ld).arg("-o").arg(&elf).arg(&all))?;
     let bytes = fs::read(&elf)?;

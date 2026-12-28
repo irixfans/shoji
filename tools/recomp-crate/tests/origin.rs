@@ -303,7 +303,7 @@ fn second_facts(d: &Path, segment: &str) {
 }
 
 /// The second program with its second routine `writes` stores longer, linked into the flash.
-fn second(name: &str, image: &Image, writes: usize) -> (PathBuf, String) {
+fn second(name: &str, image: &Image, writes: usize, by_hand: bool) -> (PathBuf, String) {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let mut body: String = (0..writes).map(|n| format!("    core::ptr::write_volatile(0xffffffff80002040u64 as *mut u64, {n});\n")).collect();
     if writes > 0 {
@@ -328,8 +328,8 @@ fn second(name: &str, image: &Image, writes: usize) -> (PathBuf, String) {
         }
         let results = format!("{{{}}}", results.join(","));
         let (units, krate, rt) = (d.join("units"), d.join("crate"), root.join("recomp/rt"));
-        // a program that overflows needs an entry of ours to copy the rest up: a stand-in, listed by hand
-        let hand = (writes > 0).then(|| {
+        // a stand-in for the IO6's entry, which copies the rest up itself
+        let hand = by_hand.then(|| {
             let hand = d.join("hand");
             fs::create_dir_all(&hand).unwrap();
             fs::write(hand.join("routines.tsv"), format!("{:#x}\tmonitor_entry\ttest\n", SECOND + 0x600)).unwrap();
@@ -371,9 +371,10 @@ fn second(name: &str, image: &Image, writes: usize) -> (PathBuf, String) {
 #[test]
 fn a_cpu_proms_second_program_is_linked_and_compressed_into_it() {
     for image in [&IP27, &IP35] {
-        let (out, said) = second("second", image, 0);
+        let (out, said) = second("second", image, 0, false);
         let elf = fs::read(out.join("second/monitor-with-traps.bin")).unwrap();
-        assert_eq!(elf.len(), 0x1000);
+        // and the trap word, which a RAM program carries above its .bss
+        assert_eq!(elf.len(), 0x1004);
         // the entry jumps to our routine
         let j = word(&elf, "mips64", 0x140);
         let at = (j as usize & 0x3ff_ffff) * 4 - (SECOND as usize & 0xfff_ffff);
@@ -387,7 +388,7 @@ fn a_cpu_proms_second_program_is_linked_and_compressed_into_it() {
 #[test]
 fn a_program_bigger_than_sgis_code_goes_on_above_its_bss() {
     // a routine nothing translated gets a trap, which is carried up with the rest
-    let (out, said) = second("overflow", &IP27, 200);
+    let (out, said) = second("overflow", &IP27, 200, true);
     let elf = fs::read(out.join("second/monitor-with-traps.bin")).unwrap();
     let field = |at: usize| u64::from_be_bytes(elf[at..at + 8].try_into().unwrap());
     let (file, memory) = (field(0x60), field(0x68));
@@ -400,4 +401,48 @@ fn a_program_bigger_than_sgis_code_goes_on_above_its_bss() {
     let spill = linked.section_by_name(".spill_text").unwrap();
     let data = spill.data().unwrap();
     assert!(spill.address() >= bss && !data.is_empty() && elf[0x1000..0x1000 + data.len()] == *data, "{said}");
+}
+
+/// Runs a linked program from its ELF entry until `until`; argv: the ELF file, its load address, entry, `until`, then the
+/// spill's address and file offset and length.
+const ENTER: &str = r#"
+import sys, unicorn
+from unicorn import mips_const as mc
+elf = open(sys.argv[1], 'rb').read()
+load, entry, until, spill, at, length = (int(x, 0) for x in sys.argv[2:])
+uc = unicorn.Uc(unicorn.UC_ARCH_MIPS, unicorn.UC_MODE_MIPS64 | unicorn.UC_MODE_BIG_ENDIAN)
+uc.ctl_set_tlb_mode(unicorn.UC_TLB_VIRTUAL)
+def translate(u, address, kind, out, data):
+    out.paddr, out.perms = address & 0x1fff000, unicorn.UC_PROT_ALL
+    return True
+uc.hook_add(unicorn.UC_HOOK_TLB_FILL, translate)
+uc.mem_map(0, 0x2000000)
+uc.mem_write(load & 0x1ffffff, elf)
+saved = {4: 0x1234567890, 5: 5, 8: 8, 31: 0xffffffff80001234}
+for n, v in saved.items():
+    uc.reg_write(mc.UC_MIPS_REG_0 + n, v)
+uc.emu_start(entry, until, count=100000)
+assert uc.reg_read(mc.UC_MIPS_REG_PC) == until, hex(uc.reg_read(mc.UC_MIPS_REG_PC))
+got = {n: uc.reg_read(mc.UC_MIPS_REG_0 + n) for n in saved}
+assert got == saved, got
+assert bytes(uc.mem_read(spill & 0x1ffffff, length)) == elf[at:at + length], 'spill not copied'
+"#;
+
+// the CPU PROMs' programs have no entry written by hand: the linker's copies the rest up and goes on to SGI's
+#[test]
+fn a_spilling_second_program_copies_the_rest_up_before_its_entry_routine() {
+    for image in [&IP27, &IP35] {
+        let (out, said) = second("spill-entry", image, 200, false);
+        let linked = fs::read(out.join("second/firmware-with-traps.elf")).unwrap();
+        let linked = object::File::parse(&*linked).unwrap();
+        let start = object::ObjectSymbol::address(&linked.symbols().find(|s| object::ObjectSymbol::name(s) == Ok("second_start")).unwrap());
+        let spill = linked.section_by_name(".spill_text").expect(&said);
+        let o = Command::new("python3")
+            .args(["-I", "-c", ENTER])
+            .arg(out.join("second/monitor-with-traps.bin"))
+            .args([SECOND, SECOND + 0x140, start, spill.address(), 0x1000, spill.size()].map(|v| format!("{v:#x}")))
+            .output()
+            .unwrap();
+        assert!(o.status.success(), "{}\n{said}", String::from_utf8_lossy(&o.stderr));
+    }
 }
