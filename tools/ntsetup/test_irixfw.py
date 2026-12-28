@@ -75,6 +75,15 @@ class Irixfw(unittest.TestCase):
         self.assertIn("missing gltable.bin", rep)
         self.assertNotIn("$$/System32/ucode/gltable.bin", files)
 
+    def test_a_dangling_link_is_passed_over(self):
+        def linked(root):
+            media(root)
+            lib = pathlib.Path(root) / "usr/lib32"
+            (lib / "libGL.so").rename(lib / "libGL.so.1")
+            (lib / "libGL.so").symlink_to("../../missing/libGL.so")
+        rep, files, data = self.run_tool(linked)
+        self.assertEqual(data["$$/System32/ucode/gltable.bin"], TABLE)
+
     def test_an_image_of_the_wrong_size_or_blank_is_refused(self):
         def short(root):
             media(root)

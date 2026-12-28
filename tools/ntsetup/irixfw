@@ -140,6 +140,8 @@ def run(media, out, probe_sha=PROBE_SHA256, table_sha=TABLE_SHA256, array=(ARRAY
     for d, _, files in sorted(os.walk(media)):
         for n in sorted(files):
             p = os.path.join(d, n)
+            if not os.path.isfile(p):  # IRIX media carries links into other products' trees
+                continue
             if probe is None and n.startswith("mgras") and (n.endswith(".a") or n.endswith(".o")):
                 probe = window(p, PROBE_BYTES, probe_sha)
             if table is None and n.startswith("libGL.so"):
@@ -153,6 +155,8 @@ def run(media, out, probe_sha=PROBE_SHA256, table_sha=TABLE_SHA256, array=(ARRAY
     for d, _, files in sorted(os.walk(media)):
         for n in sorted(files):
             p = os.path.join(d, n)
+            if not os.path.isfile(p):
+                continue
             if vpro_array is None and (n.startswith("odyssey") or n.startswith("odsy")):
                 vpro_array = array_in(p, *array)
             if vpro_xform is None and n == "buzz_xform.bin":
