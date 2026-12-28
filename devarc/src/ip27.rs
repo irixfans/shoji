@@ -27,6 +27,7 @@ const COUNT_HZ: u32 = 90_000_000;
 /// Firmware pages: exception block, SPB, the restart blocks (kept for the HAL), then code, data and stack.
 const FIRMWARE_END_PAGE: u32 = RAM_PAGE + 0x60;
 const PERMANENT_PAGES: (u32, u32) = (RAM_PAGE + 2, RAM_PAGE + 4);
+const KEPT_END: u32 = sn_kept_end(RAM_PAGE, PERMANENT_PAGES.1);
 /// Where the stage's RAM starts. Chained, it sits above the PROM's low memory and the debuggers' stacks there (link-origin-chain.ld).
 #[cfg(feature = "chain")]
 const RAM_PAGE: u32 = 0x80;
@@ -869,14 +870,21 @@ const fn node_base(k: u32) -> u64 {
 #[cfg(feature = "origin2000")]
 const VA_PROBE: u32 = 0xc600_0000;
 
-/// Node `k`'s RAM as (first page, pages), less the PROM's low memory there while the PROM still runs.
+/// The PROM's low memory, when the hand-over says the PROM still runs.
+#[cfg(feature = "chain")]
+fn prom_range() -> Option<(u32, u32)> {
+    Some(*PROM_PAGES.m()).filter(|p| p.1 != 0)
+}
+
+/// Node `k`'s RAM as (first page, pages), less its low memory: the PROM's, or what its processors' uncached stores reach.
 #[cfg(feature = "origin2000")]
 fn node_pages(k: usize) -> (u32, u32) {
     let pages = NODE_BYTES.m()[k] >> 12;
     #[cfg(feature = "chain")]
-    let skip = PROM_PAGES.m().1.min(pages);
+    let prom = prom_range();
     #[cfg(not(feature = "chain"))]
-    let skip = 0;
+    let prom = None;
+    let skip = sn_low_pages(prom).1.min(pages);
     ((node_base(k as u32) >> 12) as u32 + skip, pages - skip)
 }
 
@@ -1162,8 +1170,8 @@ fn boot() -> ! {
         fixed: [
             (0, 1, EXCEPTION_BLOCK),
             (1, 2, SYSTEM_PARAMETER_BLOCK),
-            (PERMANENT_PAGES.0, PERMANENT_PAGES.1, FIRMWARE_PERMANENT),
-            (PERMANENT_PAGES.1, FIRMWARE_END_PAGE, FIRMWARE_TEMPORARY),
+            (PERMANENT_PAGES.0, KEPT_END, FIRMWARE_PERMANENT),
+            (KEPT_END, FIRMWARE_END_PAGE, FIRMWARE_TEMPORARY),
             #[cfg(feature = "chain")]
             (chainload::ip27::STAGING_PAGES.0, chainload::ip27::STAGING_PAGES.1, FIRMWARE_PERMANENT),
             #[cfg(not(feature = "chain"))]
@@ -1177,9 +1185,9 @@ fn boot() -> ! {
     };
     #[cfg(feature = "chain")]
     {
-        let (lo, hi) = *PROM_PAGES.m();
-        if hi != 0 && !st.layout.keep((lo, hi, FIRMWARE_PERMANENT)) {
-            arcfw::p!("the PROM's low memory, pages {:#x} to {:#x}, overlaps the layer's; NT may reuse it\n", lo, hi);
+        let (lo, hi) = sn_low_pages(prom_range());
+        if !st.layout.keep((lo, hi, FIRMWARE_PERMANENT)) {
+            arcfw::p!("low memory, pages {:#x} to {:#x}, overlaps the layer's; NT may reuse it\n", lo, hi);
         }
     }
     #[cfg(feature = "origin2000")]

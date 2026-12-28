@@ -34,14 +34,14 @@ pub struct Desc {
 }
 
 /// Where a stage's firmware-temporary pages begin. At the reset vector (`ram_page` 0) they would include other processors'
-/// uncached low memory (under 128 KiB, chips `platforms/ip35/slice-low-memory.md`), which NT writes after it reclaims them.
+/// uncached low memory (under 128 KiB, see `sn_low_pages`), which NT writes after it reclaims them.
 pub const fn sn_kept_end(ram_page: u32, permanent_end: u32) -> u32 {
     if ram_page == 0 { 0x20 } else { permanent_end }
 }
 
-/// The low pages an IP35 node keeps from NT: an uncached reference under 128 KiB from slice n has address bits 16:15 XORed with n
-/// (chips `platforms/ip35/slice-low-memory.md`, inferred), so NT's per-processor stores at 0x400 would land in pages it was given.
-pub fn ip35_low_pages(prom: Option<(u32, u32)>) -> (u32, u32) {
+/// The low pages an IP27 or IP35 node keeps from NT without the PROM's range (`prom`), so NT's stores at 0x400 miss its own.
+/// chips `platforms/`: IP35's remap is inferred; IP27's Ualias page swap is established, KSEG1 reaching Ualias inferred.
+pub fn sn_low_pages(prom: Option<(u32, u32)>) -> (u32, u32) {
     prom.unwrap_or((2, 0x20))
 }
 
@@ -171,11 +171,12 @@ mod tests {
 
     #[test]
     fn every_slices_copy_of_the_cache_error_pointer_is_kept_from_nt() {
-        let (lo, hi) = ip35_low_pages(None);
-        for slice in 1..4u32 {
-            assert!((lo..hi).contains(&((slice * 0x8000 + 0x400) >> 12)), "slice {slice}");
+        let (lo, hi) = sn_low_pages(None);
+        // IP35's four slices, then IP27's second processor
+        for at in [0x8400u32, 0x1_0400, 0x1_8400] {
+            assert!((lo..hi).contains(&(at >> 12)), "{at:#x}");
         }
-        assert_eq!(ip35_low_pages(Some((2, 0x40))), (2, 0x40), "the PROM's range already covers them");
+        assert_eq!(sn_low_pages(Some((2, 0x40))), (2, 0x40), "the PROM's range already covers them");
     }
 
     #[test]

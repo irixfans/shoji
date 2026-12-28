@@ -1537,7 +1537,7 @@ fn boot() -> ! {
     st.more_ram = [banks_past_gap[1], banks_past_gap[2]];
     #[cfg(feature = "chain")]
     {
-        let (lo, hi) = ip35_low_pages(prom_pages);
+        let (lo, hi) = sn_low_pages(prom_pages);
         if !st.layout.keep((lo, hi, FIRMWARE_PERMANENT)) {
             arcfw::p!("low memory, pages {:#x} to {:#x}, overlaps the layer's; NT may reuse it\n", lo, hi);
         }

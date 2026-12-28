@@ -2,6 +2,17 @@
 
 Origin 200 and Origin 2000 (IP27): HAL, devarc, Bridge, Crossbow, and Origin-class feasibility notes.
 
+## 2026-12-28, Origin 200 and 2000 keep the low 128 KiB from NT
+
+- **Cause.** The HAL calls `KeSetCacheErrorRoutine` on each processor, which stores at physical `0x400` through KSEG1, and the layer gave NT `0x10400`. chips `platforms/ip27/address-decode-nodeless-and-aliases.md` at `42a1d16c1` says of Ualias, the uncached local alias: "For the second processor of a node the lowest two 64 KB pages are exchanged (offset bit 16 flipped)", rated established (Hub manual, IRIX). That the HAL's KSEG1 store goes to Ualias is inferred: the page lists the attribute the compatibility segment drives as open. No failure was seen, and QEMU's Origin 2000 does not flip KSEG1.
+- **Fix.** `0x2000` to `0x20000` is firmware-permanent without the PROM's own range, on both layers and every Origin 2000 node.
+- **Run** (bench QEMU `ba676a4f71b0`, one run): `origin200-mp-setup` and `origin200-mp-prom-desktop` ok, `2 System Processors [128 MB Memory]`. It shows the new memory list boots, not that the overwrite happens. [serial log](origint/2026-12-28-origin200-mp-prom-desktop-low-memory.boot.txt)
+
+  ![The two-processor Origin 200 desktop, writing the winmsd report](origint/2026-12-28-origin200-mp-prom-desktop-low-memory-desktop.png)
+
+- **Setup** (shoji `435c1938c`, the fix before it was rebased, one run each): `origin200-setup` and `origin2000-setup` ok.
+- **Not shown.** Nothing on hardware. No two-node Origin 2000 boot.
+
 ## 2026-12-05, the Server checks, the restart fix, the add-in IOC3 keyboard route and the desktop proof search on one tree
 
 These four sets of changes were checked together on one tree (`main` plus them), QEMU `sgi-origami` `a6d4df441a5`, a fresh `stage-build`, each boot check run once. Every verdict below is `bootcheck: CHECK: ok`: `origin200-server-setup`, `origin2000-server-setup`, `origin2000-mp2-server-setup`, `origin200-server-desktop`, `origin2000-server-desktop`, `origin2000-mp4-server-desktop`, `origin200-mp-setup`, `origin2000-mp2-setup`, `origin200-setup`, `origin2000-setup`, `origin300-setup`, `origin200-desktop`, `origin200-prom-desktop`, `origin200-mp-desktop`, `origin200-mp-prom-desktop`, `origin2000-desktop`, `origin2000-prom-desktop`, `origin2000-mp2-desktop`, `origin2000-audio`, `origin2000-audio-bus1`, `origin2000-serial` and `o2-prom-desktop`. The full build and host tests passed on the same tree.

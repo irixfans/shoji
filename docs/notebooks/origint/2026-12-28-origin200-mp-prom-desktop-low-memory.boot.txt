@@ -1,0 +1,222 @@
+
+
+IP27 PROM SGI Version 6.156  built 11:27:56 AM Nov 18, 2003
+using BaseIO nic
+Testing/Initializing memory ...............		DONE
+Copying PROM code to memory ...............		DONE
+Discovering local IO ......................		DONE
+Discovering NUMAlink connectivity .........		
+Local hub NUMAlink is down.
+*** Local network link down
+DONE
+Found 1 objects (1 hubs, 0 routers) in 862 usec
+Waiting for peers to complete discovery....		DONE
+No other nodes present; becoming global master
+Global master is /hw/module/0/slot/MotherBoard
+Testing/Initializing all memory ...........		DONE
+Checking partitioning information .........		DONE
+No other nodes present; becoming partition master
+Loading BASEIO prom .......................		DONE
+
+BASEIO PROM Monitor SGI Version 6.156  built 11:05:48 AM Nov 18, 2003 (BE64)
+2 CPUs on 1 nodes found.
+
+NVRAM checksum is incorrect: reinitializing.
+Installing PROM Device drivers ............             
+Base I/O Ethernet set to /dev/ethernet/ef0
+
+Walking SCSI Adapter 0 (/hw/module/1/slot/MotherBoard), (pci id 0)
+1+ 2+ 3- 4- 5- 6- 7- 8- 9- 10- 11- 12- 13- 14- 15- = 2 device(s)
+
+
+Walking SCSI Adapter 1 (/hw/module/1/slot/MotherBoard), (pci id 1)
+1- 2- 3- 4- 5- 6- 7- 8- 9- 10- 11- 12- 13- 14- 15- = 0 device(s)
+
+Initializing PROM Device drivers ..........             DONE
+Checking hardware inventory ...............              
+WARNING: hardware inventory is invalid.  Reinitializing...
+Writing 2 records.. DONE
+Updated new configuration. Wrote 2 records.
+
+**** System Configuration and Diagnostics Summary ****
+CONFIG:
+         No. of NODEs enabled    = 1
+         No. of NODEs disabled   = 0
+         No. of CPUs enabled     = 2
+         No. of CPUs disabled    = 0
+         Mem enabled             = 128 MB
+         Mem disabled            = 0 MB
+         No. of RTRs enabled     = 0
+         No. of RTRs disabled    = 0
+
+DIAG RESULTS:
+         ALL DIAGS PASSED.
+**** End System Configuration and Diagnostics Summary ****
+
+
+System Maintenance Menu
+
+1) Start System
+2) Install System Software
+3) Run Diagnostics
+4) Recover System
+5) Enter Command Monitor
+
+Option? 5
+Command Monitor.  Type "exit" to return to the menu.
+>> boot -f dksc(0,2,8)shim install
+31712+8 entry: 0xa800000000400000
+
+chainload shim for the Origin PROM
+shim: stub staged in the flash tail
+shim: sector 0 rewritten with the dual-order block; the mode word is still big-endian
+shim: flash id 000100d5
+shim: mode word 1211a785
+shim: big-endian
+shim: boot block installed
+shim: payload byte sum 0
+shim: cold reset of the node
+
+
+IP27 PROM SGI Version 6.156  built 11:27:56 AM Nov 18, 2003
+using BaseIO nic
+Testing/Initializing memory ...............		DONE
+Copying PROM code to memory ...............		DONE
+Discovering local IO ......................		DONE
+Discovering NUMAlink connectivity .........		
+Local hub NUMAlink is down.
+*** Local network link down
+DONE
+Found 1 objects (1 hubs, 0 routers) in 1428 usec
+Waiting for peers to complete discovery....		DONE
+No other nodes present; becoming global master
+Global master is /hw/module/1/slot/MotherBoard
+Testing/Initializing all memory ...........		DONE
+Checking partitioning information .........		DONE
+No other nodes present; becoming partition master
+Loading BASEIO prom .......................		DONE
+
+BASEIO PROM Monitor SGI Version 6.156  built 11:05:48 AM Nov 18, 2003 (BE64)
+2 CPUs on 1 nodes found.
+Installing PROM Device drivers ............             
+Base I/O Ethernet set to /dev/ethernet/ef0
+
+Walking SCSI Adapter 0 (/hw/module/1/slot/MotherBoard), (pci id 0)
+1+ 2+ 3- 4- 5- 6- 7- 8- 9- 10- 11- 12- 13- 14- 15- = 2 device(s)
+
+
+Walking SCSI Adapter 1 (/hw/module/1/slot/MotherBoard), (pci id 1)
+1- 2- 3- 4- 5- 6- 7- 8- 9- 10- 11- 12- 13- 14- 15- = 0 device(s)
+
+Initializing PROM Device drivers ..........             DONE
+Checking hardware inventory ...............              DONE
+
+**** System Configuration and Diagnostics Summary ****
+CONFIG:
+         No. of NODEs enabled    = 1
+         No. of NODEs disabled   = 0
+         No. of CPUs enabled     = 2
+         No. of CPUs disabled    = 0
+         Mem enabled             = 128 MB
+         Mem disabled            = 0 MB
+         No. of RTRs enabled     = 0
+         No. of RTRs disabled    = 0
+
+DIAG RESULTS:
+         ALL DIAGS PASSED.
+**** End System Configuration and Diagnostics Summary ****
+
+
+System Maintenance Menu
+
+1) Start System
+2) Install System Software
+3) Run Diagnostics
+4) Recover System
+5) Enter Command Monitor
+
+Option? 5
+Command Monitor.  Type "exit" to return to the menu.
+>> boot -f dksc(0,2,8)shim commit
+31712+8 entry: 0xa800000000400000
+
+chainload shim for the Origin PROM
+shim: reading dksc(0,2,8)layer: 000136f4
+shim: Hub memory configuration, low word 0f000005
+shim: mode word bit 15 cleared
+shim: flash id 000100d5
+shim: mode word 12112785
+shim: little-endian
+shim: boot block not installed
+shim: payload byte sum 0
+shim: cold reset of the node
+
+devarc: bring-up and diagnostics firmware
+entered from the boot block: record for IP27, layer 79604 bytes
+Hub 0x1200018 <- 0x1e4fa80f000005
+RAM 128 MiB from the PROM's memory configuration (the probe agrees)
+board Origin 200 (IP27), CPU R10000, RAM 128 MiB
+PCI slot 0: 1077:1020 class 010000
+PCI slot 1: 1077:1020 class 010000
+PCI slot 2: 10a9:0003 class ff0000
+PCI slot 5: 1234:1111 class 030000
+scsi(0) target 1: QEMU    QEMU HARDDISK   2.5+ 2048 MiB, 512-byte blocks
+scsi(0) target 2: QEMU    QEMU HARDDISK   2.5+ 4 MiB, 512-byte blocks
+boot variables derived from the NT layout on disk
+SPB at 0x1000, vector 35 entries at 0x1800, restart block 0xa0082000
+memory descriptors:
+  type 0 ExceptionBlock       base 0x00000000 size 0x1000 (4 KiB)
+  type 1 SystemParameterBlock base 0x00001000 size 0x1000 (4 KiB)
+  type 6 FirmwarePermanent    base 0x00002000 size 0x1e000 (120 KiB)
+  type 2 FreeMemory           base 0x00020000 size 0x62000 (392 KiB)
+  type 6 FirmwarePermanent    base 0x00082000 size 0x2000 (8 KiB)
+  type 5 FirmwareTemporary    base 0x00084000 size 0x5c000 (368 KiB)
+  type 2 FreeMemory           base 0x000e0000 size 0x330000 (3264 KiB)
+  type 6 FirmwarePermanent    base 0x00410000 size 0x40000 (256 KiB)
+  type 2 FreeMemory           base 0x00450000 size 0x7bb0000 (126656 KiB)
+configuration tree:
+  class 0 type 0 key 0 flags 0x0 cfg 72 id 'SGI-IP27_mp'
+    class 1 type 1 key 0 flags 0x0 cfg 0 id 'MIPS-R10000'
+      class 2 type 3 key 17170435 flags 0x0 cfg 0 id ''
+      class 2 type 4 key 17104899 flags 0x0 cfg 0 id ''
+      class 1 type 2 key 0 flags 0x0 cfg 0 id 'MIPS-R10000FPC'
+    class 1 type 1 key 1 flags 0x0 cfg 0 id 'MIPS-R10000'
+      class 2 type 3 key 17170435 flags 0x0 cfg 0 id ''
+      class 2 type 4 key 17104899 flags 0x0 cfg 0 id ''
+      class 1 type 2 key 1 flags 0x0 cfg 0 id 'MIPS-R10000FPC'
+    class 3 type 12 key 0 flags 0x0 cfg 0 id 'IOC3'
+      class 4 type 22 key 0 flags 0x20 cfg 0 id 'IOC3-PS2'
+        class 5 type 32 key 0 flags 0x20 cfg 0 id 'SGI-IOC3-KEYB'
+      class 4 type 21 key 0 flags 0x20 cfg 0 id 'IOC3-PS2'
+        class 5 type 31 key 0 flags 0x20 cfg 0 id 'SGI-IOC3M'
+    class 3 type 12 key 0 flags 0x0 cfg 0 id 'PCI'
+      class 4 type 17 key 0 flags 0x78 cfg 40 id 'IOC3-UART'
+      class 4 type 17 key 1 flags 0x60 cfg 40 id 'IOC3-UART'
+    class 3 type 12 key 0 flags 0x0 cfg 0 id 'IP27-Internal Bus'
+      class 4 type 19 key 0 flags 0x40 cfg 40 id 'S3'
+    class 3 type 10 key 0 flags 0x0 cfg 0 id 'QL10WNT'
+      class 4 type 13 key 1 flags 0x0 cfg 0 id ''
+        class 5 type 25 key 0 flags 0x60 cfg 0 id 'QEMU    QEMU HARDDISK   2.5+'
+      class 4 type 13 key 2 flags 0x0 cfg 0 id ''
+        class 5 type 25 key 0 flags 0x60 cfg 0 id 'QEMU    QEMU HARDDISK   2.5+'
+executing scsi(0)disk(1)rdisk(0)partition(1)\os\winnt40\osloader.exe
+OS Loader V4.00
+[3;1H
+Press spacebar NOW to invoke Hardware Profile/Last Known Good menu
+[2;1H..[K.[J.........OrigiNT HAL (IP27): Hub 0x1c10106d, Bridge 0x4c00206d at widget 8, nasid 0, cpu A, Count 89983555 Hz
+Microsoft (R) Windows NT (TM) Version 4.0 (Build 1381: Service Pack 1).
+OrigiNT HAL (IP27): processor 1 started on node 0, cpu B
+2 System Processors [128 MB Memory] MultiProcessor Kernel
+ioc3ser: IOC3 at bus address 10000000
+ioc3ser: loopback at 9600 bytes ok 00000100
+ioc3ser: loopback at 115200 bytes ok 00000100
+ioc3ser: received by interrupt 00000001
+ioc3ser: received by poll 00000000
+ioc3ser: COM1 is the IOC3's port B
+ioc3kbd: IOC3 at bus address 10000000
+ioc3kbd: keyboard reset replies 00aafa02
+ioc3kbd: keyboard enable replies 0000fa01
+ioc3kbd: mouse reset replies 00aafa03
+ioc3kbd: mouse enable replies 0000fa01
+ioc3kbd: ready
+......
