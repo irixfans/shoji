@@ -82,7 +82,7 @@ mod tests {
         let f = &f[..f.find("\n}\n").unwrap()];
         assert!(!f.contains("KeSwapIrql(IRQL_HIGH)"), "HalDisplayString raises for good, whatever it prints");
         let raise = f.find("let _raised = Raised::new(").expect("HalDisplayString never raises, or drops the raise at once");
-        for step in ["reset(cols, rows)", "c.head().driver_ran()", "c.reclaim()"] {
+        for step in ["reset(cols, rows)", "c.driver_ran()", "c.reclaim()"] {
             assert!(raise < f.find(step).unwrap(), "{step} runs before the raise, where the driver's thread can still store to the board");
         }
     }

@@ -96,9 +96,9 @@ pub struct State {
     stage_words: Option<bootvars::StageWords>,
     /// The VPro board the loader's display node names: its widget 16 MiB page is the HAL's second wired entry.
     vpro: Option<odsy::display::Config>,
-    /// The boot text on the VPro, when the loader gave a font.
-    screen: Option<Console<'static, odsy::head::TextHead<Port>>>,
-    /// Without a VPro head: the loader's font, and the text screen on the PCI VGA card, found on first use.
+    /// The boot text on the VPro or the InfiniteReality pipe, when the loader gave a font.
+    screen: Option<Screen>,
+    /// Without a board head: the loader's font, and the text screen on the PCI VGA card, found on first use.
     vga_font: Option<font::Font<'static>>,
     vga: Vga,
     /// False while a video driver has the display; the next text takes it back.
@@ -124,6 +124,42 @@ impl Io for Port {
 
 impl odsy::Stall for Port {
     fn stall_us(&mut self, _us: u32) {}
+}
+
+/// The text head of the board the loader's display node names.
+enum Screen {
+    Vpro(Console<'static, odsy::head::TextHead<Port>>),
+    Kona(Console<'static, kona::head::TextHead<Port>>),
+}
+
+macro_rules! screen {
+    ($s:expr, $c:ident => $e:expr) => {
+        match $s {
+            Screen::Vpro($c) => $e,
+            Screen::Kona($c) => $e,
+        }
+    };
+}
+
+impl Screen {
+    fn size(&self) -> (u32, u32) {
+        screen!(self, c => c.size())
+    }
+    fn cursor(&self) -> (u32, u32) {
+        screen!(self, c => c.cursor())
+    }
+    fn set_cursor(&mut self, col: u32, row: u32) {
+        screen!(self, c => c.set_cursor(col, row))
+    }
+    fn write(&mut self, s: &[u8]) {
+        screen!(self, c => c.write(s))
+    }
+    fn reclaim(&mut self) -> Result<(), hal_display::Fault> {
+        screen!(self, c => c.reclaim())
+    }
+    fn driver_ran(&mut self) {
+        screen!(self, c => c.head().driver_ran())
+    }
 }
 
 /// The legacy VGA ports and memory as `HalTranslateBusAddress` gives them for the console card: pointers into the head's wired window.
@@ -430,14 +466,22 @@ unsafe fn oem_font(block: u32) -> Option<font::Font<'static>> {
     font::Font::parse(core::slice::from_raw_parts(at as *const u8, size), &mut *(&raw mut GLYPHS))
 }
 
-/// The boot text head for that board, when the loader gave a font. The Bedrock's own widget is the VPro board's host
+/// The boot text head for the display node's board, when the loader gave a font. The Bedrock's own widget is the VPro board's host
 /// when it restarts the board.
-unsafe fn open_screen(block: u32, platform: &Platform) -> Option<Console<'static, odsy::head::TextHead<Port>>> {
-    let d = display_config(block, platform)?;
+unsafe fn open_screen(block: u32, platform: &Platform) -> Option<Screen> {
     let font = oem_font(block)?;
-    let win = odsy::Window { base: u64::from(d.base), lane: d.lane };
-    let head = odsy::head::TextHead::new(Port, odsy::fifo::Fifo::standard(win), d.width, d.height).with_takeback(win, u32::from(platform.bedrock_widget));
-    Console::new(head, font, &mut *(&raw mut CELLS)).ok()
+    if let Some(d) = display_config(block, platform) {
+        let win = odsy::Window { base: u64::from(d.base), lane: d.lane };
+        let head = odsy::head::TextHead::new(Port, odsy::fifo::Fifo::standard(win), d.width, d.height).with_takeback(win, u32::from(platform.bedrock_widget));
+        return Console::new(head, font, &mut *(&raw mut CELLS)).ok().map(Screen::Vpro);
+    }
+    let mem = |a: u32| *(a as *const u8);
+    let mut cfg = [0u8; 128];
+    let n = loader::display_node_named(&mem, block, kona::display::IDENTIFIER.as_bytes(), &mut cfg)?;
+    let d = kona::display::Config::parse_list(&cfg[..n])?;
+    let pipe = kona::Pipe { base: d.base as u64, lanes: kona::Lanes { lane: d.lane, sys_end: d.sys_end }, revision: 0, map_entries: 0 };
+    let head = kona::head::TextHead::new(Port, &pipe, d.width, d.height);
+    Console::new(head, font, &mut *(&raw mut CELLS)).ok().map(Screen::Kona)
 }
 
 #[no_mangle]
@@ -1381,7 +1425,7 @@ pub unsafe extern "C" fn HalDisplayString(s: *const u8) {
                         let (cols, rows) = c.size();
                         reset(cols, rows);
                     }
-                    c.head().driver_ran();
+                    c.driver_ran();
                     let _ = c.reclaim();
                 }
                 c.write(cstr(s));
@@ -1477,7 +1521,7 @@ pub unsafe extern "C" fn HalSetDisplayMicrocode(array: *const u8, len: u32) -> u
     let _lock = DISPLAY_LOCK.enter(hal_display::lock::SPINS);
     let file: &'static [u8] = core::slice::from_raw_parts(array, len as usize);
     match (state_opt().and_then(|s| s.screen.as_mut()), odsy::ucode::check(file)) {
-        (Some(c), Ok(records)) => {
+        (Some(Screen::Vpro(c)), Ok(records)) => {
             c.head().set_microcode(records);
             TRUE
         }
