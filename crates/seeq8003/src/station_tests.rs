@@ -36,6 +36,15 @@ fn a_bad_registry_value_is_not_replaced_by_the_nodes_block() {
     assert_eq!(station(Some(&[0; 6]), node), Err(Refusal::RegistryInvalid(Invalid::Zero)));
 }
 
+/// NDIS reports an unparsable value as absent; one it returns with the wrong length is malformed and refused.
+#[test]
+fn an_absent_registry_value_falls_back_and_a_malformed_one_is_refused() {
+    let node = parse(&list(&NODE)).mac;
+    assert_eq!(station(None, node), Ok((NODE, Source::Machine)));
+    assert_eq!(station(Some(&REG[..5]), node), Err(Refusal::RegistryLength));
+    assert_eq!(station(Some(&[]), node), Err(Refusal::RegistryLength));
+}
+
 #[test]
 fn no_block_and_no_registry_value_is_a_refusal() {
     assert_eq!(parse(&[0; HEADER]).mac, None);
