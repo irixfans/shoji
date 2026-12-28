@@ -1,5 +1,21 @@
 # O2 PROM from the decompile-to-Rust pipeline
 
+## 2026-12-28: the typed little-endian link boots as far as the ethernet PHY probe
+
+The facts of chips 7c8dd8e4 type every datum: the little-endian link passes with nothing forced or copied unswapped
+(1428 routines, `--trap-missing`), and the baud rate panic below is gone. With `console=g` and with `console=d` the
+serial line shows only `ds2502_get_eaddr: ds2502_read_rom failed!`, and the screen is never initialised. Start
+System's offer to NT is not reached.
+
+The PROM spins in `mace_ec_install` -> `ec_mdio_probe` (0x810076a0) -> `ec_mdio_rd` (0x81007518), still on PHY address
+0, waiting for the busy bit of the MACE PHY data register. SGI's code reads that 64-bit register with a 32-bit load at
+its big-endian low half (MACE base + 0x280064), and writes the other two PHY registers the same way (+0x6c, +0x74).
+There the QEMU monitor reads 0xffff0000, busy bit set. shoji's own little-endian driver (`crates/mace-eth`) uses
+64-bit accesses at +0x60, +0x68 and +0x70. So the likely cause is the translated routines' register addresses, not
+swapped data; that is not proven by a fixed build.
+
+Evidence `recomp-o2-le-nt-2026-12`.
+
 ## 2026-12-28: first NT boot on the little-endian translated PROM panics
 
 Little-endian, `recomp-link --trap-missing`, all 1428 routines linked, QEMU's O2 with an NT Setup disk on SCSI id 1.
