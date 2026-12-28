@@ -68,6 +68,14 @@ mod tests {
     }
 
     #[test]
+    fn a_drivers_debug_line_leaves_the_display_drivers_screen_alone() {
+        let src = include_str!("exports.rs");
+        let f = &src[src.find("fn HalDisplayString").unwrap()..];
+        let gate = f.find("if !taking_back || vga::is_stop_text(cstr(s))").expect("any text takes the screen back");
+        assert!(gate < f.find("c.reclaim()").unwrap() && gate < f.find("c.write(cstr(s))").unwrap());
+    }
+
+    #[test]
     fn a_print_after_a_driver_returns_at_the_callers_irql_unless_it_is_a_bug_check() {
         let src = include_str!("exports.rs");
         let f = &src[src.find("fn HalDisplayString").unwrap()..];

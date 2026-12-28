@@ -1370,19 +1370,22 @@ pub unsafe extern "C" fn HalDisplayString(s: *const u8) {
     if let Some(state) = (*(&raw mut STATE)).as_mut() {
         if let Some(c) = state.screen.as_mut() {
             let taking_back = !state.hal_owns_display;
-            // Raised against the driver's thread; only a bug check's text keeps it, as the next access to user memory would fault at HIGH_LEVEL.
-            let _raised = Raised::new(|level| KeSwapIrql(level), IRQL_HIGH, taking_back, cstr(s));
-            if taking_back {
-                state.hal_owns_display = true;
-                if !state.reset_display.is_null() {
-                    let reset: unsafe extern "C" fn(u32, u32) -> u8 = core::mem::transmute(state.reset_display);
-                    let (cols, rows) = c.size();
-                    reset(cols, rows);
+            // as on the VGA head, a driver's debug line must not repaint the display driver's screen: only a bug check takes it back
+            if !taking_back || vga::is_stop_text(cstr(s)) {
+                // Raised against the driver's thread; only a bug check's text keeps it, as the next access to user memory would fault at HIGH_LEVEL.
+                let _raised = Raised::new(|level| KeSwapIrql(level), IRQL_HIGH, taking_back, cstr(s));
+                if taking_back {
+                    state.hal_owns_display = true;
+                    if !state.reset_display.is_null() {
+                        let reset: unsafe extern "C" fn(u32, u32) -> u8 = core::mem::transmute(state.reset_display);
+                        let (cols, rows) = c.size();
+                        reset(cols, rows);
+                    }
+                    c.head().driver_ran();
+                    let _ = c.reclaim();
                 }
-                c.head().driver_ran();
-                let _ = c.reclaim();
+                c.write(cstr(s));
             }
-            c.write(cstr(s));
         } else {
             display_on_vga(state, cstr(s));
         }
