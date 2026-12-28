@@ -2,6 +2,17 @@
 
 Origin 200 and Origin 2000 (IP27): HAL, devarc, Bridge, Crossbow, and Origin-class feasibility notes.
 
+## 2026-12-28, booting NT leaves the variables IRIX boots from alone
+
+- **What was wrong.** The stage stored NT's `SystemPartition`, `OSLoader`, `OSLoadPartition`, `OSLoadFilename` and `OSLoadOptions` in SGI's table, whose fields of those names IRIX boots from. The table has no room for a second set.
+- **Change.** The stage and the HAL no longer read or write those five fields. The stage derives NT's paths from the disk at each start and hands its environment to the HAL in a permanent RAM page, whose address follows the XIO mask in the platform block. What NT sets there lasts until the restart.
+- **Run** (QEMU 11.1.90-21, one run): `origin200-return` ok, on a Setup disk made with the same HAL. `OSLoadFilename /unix` and `OSLoadOptions auto` were set at the monitor. NT reached the desktop and read back its own `SYSTEMPARTITION` and `OSLOADER`; afterwards the table still held `sash`, `dksc(0,1,8)`, `dksc(0,1,0)`, `/unix` and `auto` under a valid checksum. `Start System` alone then brought the published IRIX 6.5 image to its login prompt. [serial log](origint/2026-12-28-origin200-return.boot.txt)
+
+  ![The Origin 200 desktop, with the batch file reading NT's variables](origint/2026-12-28-origin200-return-desktop.png)
+
+- **What the check does not do.** IRIX starts in a second QEMU with SGI's PROM in a fresh node flash and the Timekeeper NVRAM NT left. No switch through `os_type` is run.
+- **Not shown.** Nothing on hardware. The Origin 2000 and Onyx2 use the same stage and HAL code, but `origin2000-return`, `origin2000-mp2-return` and `onyx2-return` are refused by `boot`. A table an earlier build overwrote keeps NT's paths until the user sets the variables again.
+
 ## 2026-12-28, Origin 200 and 2000 keep the low 128 KiB from NT
 
 - **Cause.** The HAL calls `KeSetCacheErrorRoutine` on each processor, which stores at physical `0x400` through KSEG1, and the layer gave NT `0x10400`. chips `platforms/ip27/address-decode-nodeless-and-aliases.md` at `42a1d16c1` says of Ualias, the uncached local alias: "For the second processor of a node the lowest two 64 KB pages are exchanged (offset bit 16 flipped)", rated established (Hub manual, IRIX). That the HAL's KSEG1 store goes to Ualias is inferred: the page lists the attribute the compatibility segment drives as open. No failure was seen, and QEMU's Origin 2000 does not flip KSEG1.

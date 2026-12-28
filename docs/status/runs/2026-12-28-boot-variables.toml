@@ -1,0 +1,13 @@
+main = "9b83c8b2c"
+qemu = "sgi-origami-11.1.90-21"
+iris = "v2026.12.26"
+
+[[run]]
+check = "origin200-return"
+date = 2026-12-28T15:05:06-07:00
+verdict = "pass"
+
+[[run]]
+check = "o2-return"
+date = 2026-12-28T16:44:33-07:00
+verdict = "pass"

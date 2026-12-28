@@ -2,6 +2,20 @@
 
 Windows NT 4.0 on the O2 (IP32): HAL, devarc, little-endian CPU and disk/PCI work.
 
+## 2026-12-28, NT keeps its boot paths beside IRIX's, and the little-endian monitor faults
+
+- **What was wrong.** The layer and the HAL stored NT's `SystemPartition`, `OSLoader`, `OSLoadPartition`, `OSLoadFilename` and `OSLoadOptions` in the flash's `env` segment under the names IRIX boots by.
+- **Change.** NT's are stored as `nt_SystemPartition`, `nt_OSLoader` and so on. The PROM's normal set keeps a name it does not know in RAM only, so the service the layer calls uses the mode that keeps it.
+- **Run** (QEMU 11.1.90-21, R5000 module, one run of the final check): `o2-return` ok. The monitor set IRIX's four variables, NT reached the desktop and read back its own paths, and the flash then held both sets. `Start System` alone brought the published IRIX 6.5 image to its login prompt. [serial log and variables](windo2/2026-12-28-o2-return.boot.txt)
+
+  ![The O2 desktop as the batch file restarts NT](windo2/2026-12-28-o2-return-desktop.png)
+
+  The `net1.exe` box is probably the bench's `FACTS.BAT`, which runs `net start` at logon, caught by the restart (inferred).
+- **Failed attempts, in order.** (1) The first version tested the name in the PROM, and the firmware's code ran 19 bytes past its 0x81048e70 limit; without the test it ends 168 bytes under. (2) The check exported `AutoLoad=No` to the `o2-setup` run that makes its disk, which waited at the menu. (3) The monitor of the little-endian PROM stopped at the first `setenv` (below). (4) QEMU's `pmemsave` needs its file name quoted.
+- **The little-endian monitor.** `setenv SystemPartition dksc(0,1,8)` never came back. The registers show an address error in the command lookup, on the pointer `0xe8b93fa1`, which byte-swapped is the stack address `0xa13fb9e8`. `split_words` stores the words' addresses through the big-endian accessors of `string_table.rs` and `monitor_command_loop` reads the first one natively, so any command should fault. Not fixed (FW-O2-19). The check sets the variables on a big-endian module instead, which is where IRIX runs.
+- **What the check does not do.** The harness sets the module's byte order and carries the flash from one QEMU to the next.
+- **Not shown.** Nothing on hardware. A flash an earlier build wrote keeps NT's paths under IRIX's names until the user sets them again.
+
 ## 2026-12-27, an attended install from a prepared disk
 
 One run on QEMU `sgi-origami` 11.1.90-21, R5000 module, rebuilt PROM, `sgimkiso --disk nt.raw --attended`, answered by key to the desktop.
