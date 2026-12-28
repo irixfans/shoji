@@ -3,6 +3,7 @@
 ## All machines
 
 - STOP 0x0000000A on a machine with two or more processors, while Setup builds the disk. It hit 3 of 29 multiprocessor installs in the last test run. It is a fault in NT 4.0 itself. Start the install again.
+- The same STOP 0x0000000A can stop a ready-made disk on a two-processor machine as it starts, at the logon dialog or just after logon. It stopped the Origin 300 disk in both of its 0.1.2 test boots. Restart the emulator; the disk is not damaged.
 - STOP 0x0000003B while a two-processor machine starts. It is a fault in NT's `win32k.sys`, common with a single-threaded emulator. Restart.
 - Setup can stall on a busy host. Click the Setup window. On the licence page, press Page Down again until F8 is offered.
 - An attended install does not detect the network adapter. Press Start Search, then Select from list, and pick the SGI adapter.
