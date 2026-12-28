@@ -92,14 +92,14 @@ Items by stream and status. Generated from the tables of this directory.
 | Stream | done | done_by_host_test | needs_code | needs_guest_run_only | blocked_fact | product_has_none | not_supported | dropped | total |
 |---|---|---|---|---|---|---|---|---|---|
 | [firmware](firmware.md) | 36 | 0 | 33 | 11 | 0 | 1 | 11 | 5 | 97 |
-| [graphics](graphics.md) | 35 | 5 | 11 | 8 | 0 | 0 | 9 | 4 | 72 |
+| [graphics](graphics.md) | 37 | 6 | 6 | 8 | 2 | 0 | 9 | 4 | 72 |
 | [ip22](ip22.md) | 11 | 1 | 2 | 2 | 0 | 2 | 8 | 1 | 27 |
 | [ip27](ip27.md) | 22 | 1 | 1 | 8 | 0 | 0 | 4 | 1 | 37 |
 | [ip30](ip30.md) | 15 | 1 | 0 | 6 | 0 | 1 | 4 | 1 | 28 |
 | [ip32](ip32.md) | 11 | 1 | 5 | 6 | 0 | 4 | 4 | 2 | 33 |
 | [ip35](ip35.md) | 42 | 1 | 4 | 9 | 1 | 1 | 1 | 4 | 63 |
 | this page (TOOL) | 0 | 0 | 7 | 1 | 0 | 0 | 0 | 0 | 8 |
-| **all** | **172** | **10** | **63** | **51** | **1** | **9** | **41** | **18** | **365** |
+| **all** | **174** | **11** | **58** | **51** | **3** | **9** | **41** | **18** | **365** |
 
 | **all** | **77** | **9** | **122** | **72** | **41** | **9** | **12** | **18** | **360** |
 
@@ -108,14 +108,14 @@ Code items (`needs_code`) by size. S is under a day, M is several files in one c
 | Stream | S | M | L | total |
 |---|---|---|---|---|
 | [firmware](firmware.md) | 10 | 12 | 11 | 33 |
-| [graphics](graphics.md) | 2 | 8 | 1 | 11 |
+| [graphics](graphics.md) | 2 | 3 | 1 | 6 |
 | [ip22](ip22.md) | 1 | 0 | 1 | 2 |
 | [ip27](ip27.md) | 1 | 0 | 0 | 1 |
 | [ip30](ip30.md) | 0 | 0 | 0 | 0 |
 | [ip32](ip32.md) | 3 | 2 | 0 | 5 |
 | [ip35](ip35.md) | 3 | 2 | 0 | 5 |
 | this page (TOOL) | 3 | 4 | 0 | 7 |
-| **all** | **23** | **28** | **13** | **64** |
+| **all** | **23** | **23** | **13** | **59** |
 
 | **all** | **68** | **37** | **17** | **122** |
 
@@ -141,6 +141,8 @@ The `blocked_fact` items, grouped by the reverse-engineering repository that sho
 | Repository | Items |
 |---|---|
 | chips | IP35-05 |
+| gr4 | GFX-IM-11 |
+| odsy | GFX-VP-08 |
 
 ## Checks, by verdict
 
@@ -149,10 +151,10 @@ The verdict is what the one done rule says about the last recorded result of eac
 | Stream | pass stands | pass void | old pass | never run | failing | refused by the harness | no verdict | no verdict recorded | not passing | no run record kept | no recorded result | total |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
 | [firmware](firmware.md) | 6 | 8 | 11 | 1 | 9 | 1 | 0 | 0 | 0 | 0 | 0 | 36 |
-| [graphics](graphics.md) | 22 | 2 | 14 | 11 | 4 | 1 | 1 | 0 | 1 | 1 | 0 | 57 |
+| [graphics](graphics.md) | 26 | 2 | 14 | 11 | 4 | 1 | 1 | 0 | 1 | 1 | 0 | 61 |
 | [ip22](ip22.md) | 10 | 4 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 14 |
 | [ip27](ip27.md) | 5 | 14 | 7 | 7 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 33 |
 | [ip30](ip30.md) | 17 | 0 | 1 | 1 | 3 | 0 | 0 | 0 | 0 | 0 | 0 | 22 |
 | [ip32](ip32.md) | 5 | 5 | 0 | 0 | 0 | 1 | 0 | 0 | 0 | 0 | 0 | 11 |
 | [ip35](ip35.md) | 11 | 1 | 5 | 18 | 5 | 3 | 1 | 1 | 0 | 0 | 0 | 45 |
-| **all** | **76** | **34** | **38** | **38** | **21** | **6** | **2** | **1** | **1** | **1** | **0** | **218** |
+| **all** | **80** | **34** | **38** | **38** | **21** | **6** | **2** | **1** | **1** | **1** | **0** | **222** |

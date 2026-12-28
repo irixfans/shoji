@@ -44,7 +44,7 @@
 ## Origin 300 family
 
 - Network, serial, USB and sound fail in some runs, mostly on the Onyx 350.
-- No drawing or OpenGL test of any SGI graphics board has passed.
+- Desktop drawing tests pass on the Fuel and Tezro VPro boards. OpenGL runs on the processor, not on the board.
 - No sound recording, and no sound at all on the Origin 300.
 - The Onyx 350 does not always reach the desktop. Restart.
 - A four-processor install on the Tezro or Onyx 350 has hung or stopped with STOP 0x3B. Install with `-smp 1`.
