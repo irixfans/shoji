@@ -22,7 +22,8 @@ percent smaller; any valid gzip stream will do for the inflater. One longer than
 room and always gets gzip -6.
 
 The CPU PROM sums its image when it copies itself and stops unless the sum is zero modulo 256, so `embed` sets one byte
-of the stream's leftover room to keep it (it needs a leftover word, which a stream of exactly SGI's length lacks).
+of the stream's leftover room to keep it (a stream of exactly SGI's length leaves none). The IP27 sums the length its
+address words give, the IP35 the whole flash.
 """
 import hashlib
 import struct
@@ -160,6 +161,12 @@ def embed(payload, new_elf, codec=None):
     elif bytes(out) != payload:
         # the header's own bytes changed too: it is inside the sum, so the fix byte makes up for all of it
         fix = overlay.keep_checksum(out, payload, [(at + len(new), at + len(stream))], [(at, at + len(new))])
+        # the IP35 has no address words and sums the whole flash
+        if fix is None and not sum(payload) & 0xFF and sum(out) & 0xFF:
+            if len(new) == len(stream):
+                raise SystemExit("baseio: no byte left after the stream to keep the sum")
+            fix = at + len(stream) - 1
+            out[fix] = -sum(out) & 0xFF
     return bytes(out), "stream %d of %d bytes (%s)%s" % (len(new), len(stream), codec, "" if fix is None else ", checksum byte at %#x" % fix)
 
 

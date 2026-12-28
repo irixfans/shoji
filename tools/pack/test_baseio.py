@@ -75,6 +75,19 @@ class Embed(unittest.TestCase):
         self.assertIn("checksum byte", report)
         self.assertEqual(out[:HEADER_AT], p[:HEADER_AT])
 
+    def test_a_flash_summed_as_a_whole_still_sums_to_zero(self):
+        image = bytearray(elf(10))
+        p, _ = payload(bytes(image))
+        p = bytearray(p)
+        p[LEN_WORD:LEN_WORD + 16] = b"\x5a" * 16      # the IP35 keeps no address words and sums all of it
+        p[-1] = 0
+        p[-1] = -sum(p) & 0xFF
+        image[0x500:0x2000] = bytes(0x1B00)
+        out, report = baseio.embed(bytes(p), bytes(image))
+        self.assertEqual(sum(out) & 0xFF, 0)
+        self.assertIn("checksum byte", report)
+        self.assertEqual(baseio.segment(out, HEADER_AT)[3], bytes(image))
+
     def test_a_stream_larger_than_sgis_is_refused(self):
         p, _ = payload(elf(3, 4000))
         with self.assertRaises(SystemExit):
