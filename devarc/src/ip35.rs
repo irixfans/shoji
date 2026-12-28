@@ -91,9 +91,9 @@ fn calibrate_count() {
 const RAM_BYTES: u32 = 256 << 20;
 /// What the stage's own pointers reach: the KSEG0 and KSEG1 views cover 512 MiB. RAM past it is described to NT but read through xkphys.
 const KSEG_BYTES: u32 = 512 << 20;
-/// A node's local memory is the 8 GiB below its `nasid << 33`.
+/// NT has booted with RAM described up to here; up to 4 GiB or past it, it stops 0x0A early in kernel start.
 #[cfg(feature = "chain")]
-const NODE_RAM_BYTES: u64 = 8 << 30;
+const NT_RAM_BYTES: u64 = 7 << 29;
 /// Firmware pages: exception block, SPB, the restart blocks (kept for the HAL), then code, data and stack.
 const FIRMWARE_END_PAGE: u32 = RAM_PAGE + 0x60;
 const PERMANENT_PAGES: (u32, u32) = (RAM_PAGE + 2, RAM_PAGE + 4);
@@ -572,8 +572,8 @@ fn top_answers(bytes: u64) -> bool {
     if bytes <= u64::from(KSEG_BYTES) {
         return guarded_read(0xa000_0000 + at as u32).is_some();
     }
-    // xkphys, uncached (CCA 2): 0x9000_0000_0000_0000 plus the physical address
-    let r = unsafe { probe_read_xk(0x9000_0000 | (at >> 32) as u32, at as u32) };
+    // the node-memory window (uncached attribute 3): attribute 0 is not answered for RAM
+    let r = unsafe { probe_read_xk(0x9600_0000 | (at >> 32) as u32, at as u32) };
     (r >> 32) as u32 == 0
 }
 
@@ -1458,14 +1458,17 @@ fn boot() -> ! {
     // the PROM's low memory, (first page, end page), when the hand-over says the PROM still runs
     #[cfg(feature = "chain")]
     let mut prom_pages = None;
+    // banks past a gap in the node's RAM, `(first page, pages)`: the memory list has room for three
+    #[allow(unused_mut)]
+    let mut banks_past_gap = [(0u32, 0u32); 3];
     #[cfg(feature = "chain")]
     if let Some(r) = saved_record() {
         arcfw::p!("entered from the boot block: record for IP{}, layer {} bytes\n", r.board, r.header.layer_len);
         prom_pages = chainload::ip27::prom_pages(&r);
-        // the PROM's memory configuration gives the size, up to the node's 8 GiB; one guarded read at its top checks it
+        // the PROM's memory configuration gives the size, up to what NT takes; one guarded read at each block's top checks it
         let saved = r.ram_from_zero(|k| k == chainload::ip35::MEMORY_FREE_KIND);
         let answered = core::cell::Cell::new(false);
-        let bytes = described_ram(saved, NODE_RAM_BYTES, u64::from(plat.ram_bytes), |top| {
+        let bytes = described_ram(saved, NT_RAM_BYTES, u64::from(plat.ram_bytes), |top| {
             answered.set(top_answers(top));
             answered.get()
         });
@@ -1476,6 +1479,15 @@ fn boot() -> ! {
         }
         plat.ram_pages = (bytes >> 12) as u32;
         plat.ram_bytes = bytes.min(u64::from(KSEG_BYTES)) as u32;
+        let further = r.ram_past_gap(|k| k == chainload::ip35::MEMORY_FREE_KIND);
+        let answering = further.filter(|&(first, pages)| {
+            let top = u64::from(first + pages) << 12;
+            top <= NT_RAM_BYTES && top_answers(top)
+        });
+        for (slot, bank) in banks_past_gap.iter_mut().zip(answering) {
+            arcfw::p!("RAM {} MiB more at {} MiB\n", bank.1 >> 8, bank.0 >> 8);
+            *slot = bank;
+        }
     }
     // after the chain loader's reset nothing of the PROM runs, so its old directory must not send the HAL to its launch loop
     #[cfg(feature = "chain")]
@@ -1490,7 +1502,8 @@ fn boot() -> ! {
     };
     #[cfg(not(feature = "pic"))]
     let board = NAME;
-    arcfw::p!("board {}, CPU {}, RAM {} MiB\n", board, cpu_name(), plat.ram_pages >> 8);
+    let ram_pages = plat.ram_pages + banks_past_gap.iter().map(|b| b.1).sum::<u32>();
+    arcfw::p!("board {}, CPU {}, RAM {} MiB\n", board, cpu_name(), ram_pages >> 8);
     require_bedrock_widget();
     calibrate_count();
     #[cfg(not(feature = "pic"))]
@@ -1519,7 +1532,8 @@ fn boot() -> ! {
     ip53::attach_ir4();
 
     let st = fw::stage();
-    st.layout = Layout { ram_pages: plat.ram_pages, ram_cap_pages: plat.ram_pages, fixed: FIXED.0, nfixed: FIXED.1, extra: (0, 0) };
+    st.layout = Layout { ram_pages: plat.ram_pages, ram_cap_pages: plat.ram_pages, fixed: FIXED.0, nfixed: FIXED.1, extra: banks_past_gap[0] };
+    st.more_ram = [banks_past_gap[1], banks_past_gap[2]];
     #[cfg(feature = "chain")]
     {
         let (lo, hi) = ip35_low_pages(prom_pages);

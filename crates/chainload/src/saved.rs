@@ -207,6 +207,12 @@ impl<'a> Record<'a> {
         self.env().find(|(n, _)| *n == name).map(|(_, v)| v)
     }
 
+    /// The `(first page, pages)` of the usable ranges a gap separates from that RAM, for banks further up.
+    pub fn ram_past_gap<'s>(&'s self, usable: impl Fn(u8) -> bool + Copy + 's) -> impl Iterator<Item = (u32, u32)> + 's {
+        let top = self.ram_from_zero(usable) >> 12;
+        self.ranges().filter(move |r| usable(r.kind) && u64::from(r.first_page) > top).map(|r| (r.first_page, r.pages))
+    }
+
     /// The size of RAM from the node's contiguous ranges that start at page 0, in bytes.
     pub fn ram_from_zero(&self, usable: impl Fn(u8) -> bool) -> u64 {
         let mut top = 0u64;
@@ -280,6 +286,19 @@ mod tests {
         assert_eq!(r.ram_from_zero(|k| k == 2 || k == 7), 128 << 20);
         assert_eq!(r.ram_from_zero(|k| k == 2), 0x100 << 12);
         assert_eq!(r.ram_from_zero(|_| false), 0);
+    }
+
+    #[test]
+    fn a_bank_past_a_gap_is_listed_apart_from_the_ram_at_zero() {
+        let mut buf = [0u8; MAX];
+        let mut w = Writer::new(&mut buf, Board::Ip35, Header::default());
+        // the Origin 300's two 256 MiB banks, a gigabyte apart
+        w.range(Range { kind: 2, first_page: 0, pages: 0x1_0000 }).unwrap();
+        w.range(Range { kind: 2, first_page: 0x4_0000, pages: 0x1_0000 }).unwrap();
+        let n = w.finish();
+        let r = Record::parse(&buf[..n]).unwrap();
+        assert_eq!(r.ram_past_gap(|k| k == 2).collect::<std::vec::Vec<_>>(), [(0x4_0000, 0x1_0000)]);
+        assert_eq!(r.ram_past_gap(|_| false).count(), 0);
     }
 
     #[test]

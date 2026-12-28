@@ -15,7 +15,7 @@ re = 'shim: mode word bit 15 cleared'
 re = 'entered from the boot block: record for IP35'
 
 [[marker]]
-re = 'board Origin 300 \(IP35\), CPU R14000, RAM 256 MiB'
+re = 'board Origin 300 \(IP35\), CPU R14000, RAM 512 MiB'
 
 [[marker]]
 re = 'Sindows HAL \(IP35\): Bedrock 0x2c1100[0-9a-f]{2}, XBridge 0x2d002049 at widget 14, nasid 0, cpu A, Count [0-9]+ Hz'

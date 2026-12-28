@@ -1447,10 +1447,10 @@ shim: record and layer written to the flash tail
 shim: mode word bit 15 cleared
 entered from the boot block: record for IP35, layer 100 bytes
 RAM 256 MiB from the PROM's memory configuration (its top answers)
-board Fuel (IP34), CPU R14000, RAM 256 MiB
+board Fuel (IP34), CPU R14000, RAM 512 MiB
 Sindows HAL (IP35): Bedrock 0x2c11006c, XBridge 0x2d002049 at widget 14, nasid 0, cpu A, Count 200000000 Hz
 Microsoft (R) Windows NT (TM) Version 4.0 (Build 1381
-1 System Processor [256 MB Memory] Uniprocessor Kernel
+1 System Processor [512 MB Memory] Uniprocessor Kernel
 HAL: OSMODE irix: restarting in IRIX
 HAL: return to IRIX: rewriting sector 0 from the stock copy
 HAL: return to IRIX: sector 0 rewritten, big-endian, block kept; resetting the node
@@ -1462,7 +1462,7 @@ shim: mode word bit 15 cleared
 entered from the boot block: record for IP35, layer 100 bytes
 Sindows HAL (IP35): Bedrock 0x2c11006c, XBridge 0x2d002049 at widget 14, nasid 0, cpu A, Count 200000000 Hz
 Microsoft (R) Windows NT (TM) Version 4.0 (Build 1381
-1 System Processor [256 MB Memory] Uniprocessor Kernel
+1 System Processor [512 MB Memory] Uniprocessor Kernel
 ioc3kbd: keyboard reset replies 00aafa02
 ioc3kbd: mouse reset replies 00aafa03
 ioc3kbd: ready
@@ -1660,7 +1660,7 @@ class Origin350ReturnCheckTest(unittest.TestCase):
 shim: record and layer written to the flash tail
 shim: mode word bit 15 cleared
 entered from the boot block: record for IP35, layer 100 bytes
-board IP53 (Origin 350 or Onyx 350), CPU R16000, RAM 256 MiB
+board IP53 (Origin 350 or Onyx 350), CPU R16000, RAM 2048 MiB
 PIC head 0: id 0x3d102049, PCI, bus speed code 0, little-endian
 PIC head 1: id 0x3d112049, PCI, bus speed code 0, little-endian
 PIC at widget 15, Bedrock at widget 0x0 (read from its widget control register), IOC4 console at 0xc3600380
@@ -1673,7 +1673,7 @@ class 3 type 12 key 0 flags 0x0 cfg 0 id 'IOC4'
 executing scsi(0)disk(1)rdisk(0)partition(1)\\os\\winnt40\\osloader.exe
 Sindows HAL (IP35): Bedrock 0x2c11006c, PIC 0x3d102049 at widget 15, nasid 0, cpu A, Count 200000000 Hz
 Microsoft (R) Windows NT (TM) Version 4.0 (Build 1381
-1 System Processor [256 MB Memory] Uniprocessor Kernel
+1 System Processor [2048 MB Memory] Uniprocessor Kernel
 HAL: OSMODE irix: restarting in IRIX
 HAL: return to IRIX: rewriting sector 0 from the stock copy
 HAL: return to IRIX: sector 0 rewritten, big-endian, block kept; resetting the node
@@ -1685,7 +1685,7 @@ shim: mode word bit 15 cleared
 entered from the boot block: record for IP35, layer 100 bytes
 Sindows HAL (IP35): Bedrock 0x2c11006c, PIC 0x3d102049 at widget 15, nasid 0, cpu A, Count 200000000 Hz
 Microsoft (R) Windows NT (TM) Version 4.0 (Build 1381
-1 System Processor [256 MB Memory] Uniprocessor Kernel
+1 System Processor [2048 MB Memory] Uniprocessor Kernel
 ioc4ser: IOC4 at bus address 1
 ioc4ser: loopback at 9600 bytes ok 00000100
 ioc4ser: loopback at 115200 bytes ok 00000100
@@ -1757,7 +1757,7 @@ class TezroReturnCheckTest(unittest.TestCase):
 shim: record and layer written to the flash tail
 shim: mode word bit 15 cleared
 entered from the boot block: record for IP35, layer 100 bytes
-board IP53 (Tezro), CPU R16000, RAM 256 MiB
+board IP53 (Tezro), CPU R16000, RAM 3072 MiB
 PIC head 0: id 0x3d102049, PCI, bus speed code 0, little-endian
 PIC head 1: id 0x3d112049, PCI, bus speed code 0, little-endian
 PIC head 2: id 0x3d102049, PCI-X, bus speed code 3, little-endian
@@ -1844,7 +1844,7 @@ class Onyx350ReturnCheckTest(unittest.TestCase):
 shim: record and layer written to the flash tail
 shim: mode word bit 15 cleared
 entered from the boot block: record for IP35, layer 116 bytes
-board IP53 (Onyx 350), CPU R16000, RAM 256 MiB
+board IP53 (Onyx 350), CPU R16000, RAM 3584 MiB
 PIC head 0: id 0x3d102049, PCI, bus speed code 0, little-endian
 PIC head 1: id 0x3d112049, PCI, bus speed code 0, little-endian
 PIC at widget 15, Bedrock at widget 0xb (read from its widget control register), IOC4 console at 0xc3600380
@@ -1907,7 +1907,7 @@ ioc4kbd: ready
 
     def test_the_boards_markers_are_the_onyx_350s_in_both_the_first_boot_and_the_check(self):
         res = [m["re"] for m in self.check["marker"]]
-        for r in ("board IP53 \\(Onyx 350\\), CPU R16000, RAM 256 MiB", "PIC head 1 device 2: 1013:00b8 class 030000", "class 0 type 0 key 0 flags 0x0 cfg 116 id 'SGI-IP35_mp'"):
+        for r in ("board IP53 \\(Onyx 350\\), CPU R16000, RAM 3584 MiB", "PIC head 1 device 2: 1013:00b8 class 030000", "class 0 type 0 key 0 flags 0x0 cfg 116 id 'SGI-IP35_mp'"):
             self.assertIn(r, res)
 
     def test_boot_runs_it_as_onyx350_prom_desktop_with_the_return_steps_and_irix_at_scsi_id_3(self):
@@ -3124,7 +3124,7 @@ class TezroTwoPicTest(unittest.TestCase):
 
     def test_each_marker_is_the_one_processor_tezros_or_a_string_the_source_prints(self):
         # tezro-prom-desktop pins the RAM count NT printed on the one-PIC board; this board's has not been measured
-        base = {m["re"].replace(r"\[256 MB Memory\]", r"\[") for m in bc.tomllib.loads((HERE / "checks" / "tezro-prom-desktop.toml").read_text())["marker"]}
+        base = {m["re"].replace(r"\[3072 MB Memory\]", r"\[") for m in bc.tomllib.loads((HERE / "checks" / "tezro-prom-desktop.toml").read_text())["marker"]}
         repo = HERE.parent.parent
         # marker regex prefix -> (file, the format string or constant the line comes from)
         cited = {
@@ -3242,10 +3242,11 @@ class Ip35BannerRevisionTest(unittest.TestCase):
 
 
 class Ip35MemoryCountTest(unittest.TestCase):
-    # NT's kernel banner count on each route: not the model's RAM (512 MiB to 8 GiB), which the stage does not describe whole
+    # NT's kernel banner count on each route: the stand-alone stage (the Setup checks) describes one 256 MiB bank; the stock PROM's
+    # route describes the model's banks up to 3.5 GiB
     NT_MB = {
-        "origin300-setup": 256, "origin300-prom-desktop": 256, "fuel-setup": 256, "origin350-setup": 256,
-        "origin350-prom-desktop": 256, "tezro-prom-desktop": 256, "onyx350-setup": 256,
+        "origin300-setup": 256, "origin300-prom-desktop": 512, "fuel-setup": 256, "origin350-setup": 256,
+        "origin350-prom-desktop": 2048, "tezro-prom-desktop": 3072, "onyx350-setup": 256,
     }
 
     def test_each_check_pins_the_memory_count_in_nts_kernel_banner(self):
@@ -3280,6 +3281,8 @@ class Ip53BoardLineTest(unittest.TestCase):
             want = f.name.split("-")[0]
             self.assertEqual(len(marks), 1, f.name)
             for kind, line in self.LINES.items():
+                # the count differs by route and machine (Ip35MemoryCountTest); this test is about the board and processor
+                line = line.replace("RAM 256", re.search(r"RAM \d+", marks[0]).group(0))
                 self.assertEqual(bool(re.search(marks[0], line)), kind == want, f"{f.name}: {kind}")
         self.assertGreaterEqual(found, 40)
 
@@ -5835,7 +5838,11 @@ class PromSetupChecksTest(unittest.TestCase):
                 self.assertTrue(res[0].startswith("shim: "), res[0])
                 self.assertTrue(any(r.startswith("entered from the boot block: record for IP") for r in res))
                 self.assertLess(next(i for i, r in enumerate(res) if r.startswith("entered from")), res.index(r"no NT system on disk: running Setup from the CD"))
-                self.assertEqual([m["re"] for m in w["marker"] if m["re"] in res], [m["re"] for m in w["marker"]])
+                # behind the PROM the Origin 300 has both its banks, where the reset-vector twin describes one
+                twins = [m["re"] for m in w["marker"]]
+                if "origin300" in check:
+                    twins = [r.replace("RAM 256 MiB", "RAM 512 MiB").replace("[256 MB", "[512 MB") for r in twins]
+                self.assertEqual([r for r in twins if r in res], twins)
                 self.assertEqual(t.get("fact"), w.get("fact"))
                 self.assertEqual(t.get("screen"), w.get("screen"))
 
@@ -8023,7 +8030,7 @@ class FuelVproPromCheckTest(unittest.TestCase):
     def test_the_check_is_the_prom_twins_shim_lines_then_the_v12_desktops_markers_screens_and_facts(self):
         mine, prom, vpro = self.load("fuel-vpro-prom-desktop"), self.load("fuel-prom-desktop"), self.load("fuel-vpro-desktop")
         res = lambda c: [m["re"] for m in c["marker"]]
-        board = res(prom).index(r"board Fuel \(IP34\), CPU R14000, RAM 256 MiB")
+        board = res(prom).index(r"board Fuel \(IP34\), CPU R14000, RAM 512 MiB")
         self.assertEqual(res(mine), res(prom)[:board + 1] + res(vpro)[res(vpro).index(r"board Fuel \(IP34\), CPU R14000, RAM 256 MiB") + 1:])
         for table in ("screen", "begin_logon", "fact"):
             self.assertEqual(mine[table], vpro[table], table)
@@ -8068,7 +8075,7 @@ class Ip35LittleEndianPromChecksTest(unittest.TestCase):
                 # the shim's disk carries the whole image and the saved code area, 8 MiB to the twin's 4
                 disk = [r.replace(" 4 MiB,", " 8 MiB,") if r.startswith("scsi\\(0\\) target 2:") else r for r in res[3:]]
                 # the running PROM keeps its 248 KiB of low memory from NT
-                disk = [r.replace("\\[256 MB Memory\\]", "\\[255 MB Memory\\]") for r in disk]
+                disk = [re.sub(r"\[(\d+) MB Memory", lambda m: f"[{int(m[1]) - 1} MB Memory", r) for r in disk]
                 # the layer's own line: it gives the PROM its exception vectors back before NT's loader
                 self.assertIn('vectors: the PROM.s words back, BEV on', [m["re"] for m in c["marker"]])
                 self.assertEqual([m["re"] for m in c["marker"] if m["re"] != 'vectors: the PROM.s words back, BEV on'], ["shim: code area rewritten with the full image; mode word bit 15 cleared"] + disk)

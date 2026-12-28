@@ -20,7 +20,7 @@ re = 'shim: mode word bit 15 cleared'
 re = 'entered from the boot block: record for IP35'
 
 [[marker]]
-re = 'board Origin 300 \(IP35\), CPU R14000, RAM 256 MiB'
+re = 'board Origin 300 \(IP35\), CPU R14000, RAM 512 MiB'
 
 [[marker]]
 re = 'no NT system on disk: running Setup from the CD'

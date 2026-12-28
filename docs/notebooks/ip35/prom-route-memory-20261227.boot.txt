@@ -1,0 +1,23 @@
+# origin300-prom-desktop
+RAM 256 MiB from the PROM's memory configuration (its top answers)
+RAM 256 MiB more at 1024 MiB
+board Origin 300 (IP35), CPU R14000, RAM 512 MiB
+2 System Processors [512 MB Memory] MultiProcessor Kernel
+# fuel-prom-desktop
+RAM 256 MiB from the PROM's memory configuration (its top answers)
+RAM 256 MiB more at 1024 MiB
+board Fuel (IP34), CPU R14000, RAM 512 MiB
+1 System Processor [512 MB Memory] 
+# origin350-prom-desktop
+RAM 2048 MiB from the PROM's memory configuration (its top answers)
+board IP53 (Origin 350 or Onyx 350), CPU R16000, RAM 2048 MiB
+1 System Processor [2048 MB Memory] 
+# tezro-prom-desktop
+RAM 2560 MiB from the PROM's memory configuration (its top answers)
+RAM 512 MiB more at 3072 MiB
+board IP53 (Tezro), CPU R16000, RAM 3072 MiB
+1 System Processor [3072 MB Memory] 
+# onyx350-prom-desktop
+RAM 3584 MiB from the PROM's memory configuration (its top answers)
+board IP53 (Onyx 350), CPU R16000, RAM 3584 MiB
+1 System Processor [3584 MB Memory] 

@@ -12,7 +12,7 @@ re = 'entered from the boot block: record for IP35'
 re = 'RAM 256 MiB from the PROM.s memory configuration \(its top answers\)'
 
 [[marker]]
-re = 'board Fuel \(IP34\), CPU R14000, RAM 256 MiB'
+re = 'board Fuel \(IP34\), CPU R14000, RAM 512 MiB'
 
 # the layer gives the little-endian PROM its exception vectors back, with BEV on, before NT's loader starts
 [[marker]]

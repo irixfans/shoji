@@ -30,10 +30,10 @@ Last checked against the notebooks on 2026-12-05; the head E note was updated fo
 1. Power-on. SGI's stock IP35 PROM 6.210 starts and finds a volume header on the onboard SCSI chip. The header holds our shim.
 2. The shim writes a boot block and a stub into sector 0 of the node flash, and keeps a copy of the stock PROM in the flash tail. The mode word still says big-endian, so the shim resets the node.
 3. The PROM runs again. The shim reads the memory configuration, writes the stage into the flash tail, and clears bit 15 of the mode word (`549aa985` to `549a2985`). It resets the node again. The CPU now comes up little-endian.
-4. The boot block restores the memory configuration and starts our stage from RAM. The stage prints `board Fuel (IP34), CPU R14000, RAM 256 MiB`.
-5. The stage hands over to NT's loader. The kernel starts with `Sindows HAL (IP35)` on one processor, prints `1 System Processor [256 MB Memory]`, brings up the keyboard, and shows the logon box and then the desktop.
+4. The boot block restores the memory configuration and starts our stage from RAM. The stage prints `board Fuel (IP34), CPU R14000, RAM 512 MiB`.
+5. The stage hands over to NT's loader. The kernel starts with `Sindows HAL (IP35)` on one processor, prints `1 System Processor [512 MB Memory]`, brings up the keyboard, and shows the logon box and then the desktop.
 
-The emulator is QEMU's `sgi-origami` branch, build `b5d0e2ed2da`, with the `fuel` machine on one processor and 512 MiB. The stage describes only the first 256 MiB bank, so NT sees 256 MB. Whether a real Fuel's PROM and flash accept the same two writes is not shown.
+The emulator is QEMU's `sgi-origami` branch, build `b5d0e2ed2da`, with the `fuel` machine on one processor and 512 MiB. The stage describes both 256 MiB banks, so NT sees 512 MB. Whether a real Fuel's PROM and flash accept the same two writes is not shown.
 
 ## Firmware
 
@@ -68,7 +68,7 @@ Check `fuel-setup` ended `ok` on 2026-12-12 (`main` `6e937c68`): NT 4.0 Setup ru
 - **The 2026-11-30 desktop check failed, on dialog placement only; the 2026-12-02 rerun passed.** `fuel-prom-desktop` ran once on `main` `7f1c9478`, after the four-processor HAL change (`6c7e20b0`). System Properties came up reading `MIPS-R14000`, `SGI-IP35` and `262,144 KB RAM`, the same text as the 2026-11-28 pass, but the dialog sat 22 pixels further left (title bar at x 111, was 133), so the check's fixed crop of its title bar never matched and the script stopped. Why the window moved is not found, and the serial log has no error lines. The run was on a host at load about 220. Logs: [run](../notebooks/ip35/2026-11-30-fuel-prom-desktop-FAILED.boot.txt). Screens: [System Properties](../notebooks/ip35/2026-11-30-fuel-sysdm-failed.png), [desktop](../notebooks/ip35/2026-11-30-fuel-welcome.png).
 - **Head E option cards do not complete commands.** An ISP1040 in head E on QEMU's Fuel never finished a command on `0e2174a57e9`, because the model connected no interrupt lines from head E. The onboard chip avoids this. QEMU `8d5905327e1`, the bench's build since 2026-12-09, wires head E's interrupts for devices 1 and 2; the Fuel's own slot wiring is not published, so that map is an approximation (`ip35.rst`). On it a branch's check (`fuel-intx`, not on `main`) still got no command through in four runs, and the trace shows no interrupt from head E's widget; cause not found (evidence `fuel-intx-20261206`). Log of the original failure: [blocked run](../notebooks/ip35/fuel-prom-desktop-blocked-20261126.boot.txt). Trace: [head E trace](../notebooks/ip35/fuel-head-e-no-interrupt-20261126.trace.txt).
 - The desktop names the machine `SGI-IP35`, the platform name. The word "Fuel" appears only in the stage's console line.
-- NT sees 256 MB of the 512 MiB the model is set up with (`fuel-setup` and `fuel-prom-desktop`, 2026-12-12 and 2026-12-18): the PROM's second 256 MiB bank is a gigabyte up and the stage describes only RAM contiguous from 0. Gap item IP35-77.
+- `fuel-setup`'s stand-alone stage describes one 256 MiB bank, so Setup sees 256 MB; the installed system behind the PROM sees 512 MB (`fuel-prom-desktop`, 2026-12-27). Gap item IP35-77.
 - The shim's volume header shows up to NT as a second 4 MiB disk. This is harmless.
 - Each Fuel desktop result is one run, so there are no repeat rates.
 - Not run on the Fuel: the IRIX switch and return (built for the Origin 300 only), the USB keyboard, and a second disk or a bus reset. VPro is covered by the two checks above.
