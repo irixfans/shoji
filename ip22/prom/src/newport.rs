@@ -327,7 +327,7 @@ impl<H: Hw> Newport<'_, H> {
         self.wait(rex::GFX_BUSY, "draw engine")
     }
 
-    /// The delay unit is unknown (the page infers microseconds from the stock PROM's calibrated loop); this counts RPSS ticks.
+    /// Microseconds, as the stock PROM's delay routine takes; counted in RPSS ticks.
     fn delay(&mut self, us: u32) {
         let t0 = self.h.mc_read(mc::RPSS_CTR);
         while self.h.mc_read(mc::RPSS_CTR).wrapping_sub(t0) < us * TICKS_PER_US {}
@@ -444,7 +444,7 @@ impl<H: Hw> Newport<'_, H> {
 
     /// Steps 34 to 46: the Bt445 and the pixel clock, with VC2 held in soft reset.
     fn clock(&mut self, t: &Timing, extra: u32) -> Result<(), Skip> {
-        // Unknown: what these Bt445 registers mean (the page has no data sheet), so each value is the stock PROM's.
+        // The stock PROM's values; the newport page names each register from the Bt445 data sheet.
         self.vc2(0x1f, 0);
         self.bt(dcbmode::BT_CTRL, 6, 0x40);
         self.back_idle()?;
@@ -476,7 +476,7 @@ impl<H: Hw> Newport<'_, H> {
         let word = (if v < 90 { 7 } else if v < 120 { 6 } else if v < 140 { 4 } else { 1 }) | extra;
         if word & 0x80 == 0 {
             // The clock chip at display-bus address 11 takes the seven bytes a bit at a time, byte 0 and bit 0 first; the last store
-            // carries 2 more. Unknown: the chip (a serial clock generator, by the public Linux header's name for the address).
+            // carries 2 more. The chip is an ICS1562; its bit fields are unknown.
             self.set(rex::DCBMODE, dcbmode::CLOCK_CHIP);
             let mut n = 0;
             while n < 56 {
