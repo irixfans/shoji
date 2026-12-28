@@ -33,6 +33,12 @@ pub struct Desc {
     pub pages: u32,
 }
 
+/// The low pages an IP35 node keeps from NT: an uncached reference under 128 KiB from slice n has address bits 16:15 XORed with n
+/// (chips `platforms/ip35/slice-low-memory.md`, inferred), so NT's per-processor stores at 0x400 would land in pages it was given.
+pub fn ip35_low_pages(prom: Option<(u32, u32)>) -> (u32, u32) {
+    prom.unwrap_or((2, 0x20))
+}
+
 /// The page runs `(first, end)` a PROM's list (sorted by base page, SGI's type numbers) gives its firmware, then `own`, the pages after
 /// them that the layer keeps for itself; adjacent runs join, so a gap of other types stays a gap.
 pub fn firmware_runs(prom: impl IntoIterator<Item = Desc>, own: (u32, u32), mut run: impl FnMut(u32, u32)) {
@@ -154,6 +160,15 @@ mod tests {
     use super::*;
 
     const FIXED: &[(u32, u32, u32)] = &[(0, 1, EXCEPTION_BLOCK), (1, 2, SYSTEM_PARAMETER_BLOCK), (2, 0x60, FIRMWARE_TEMPORARY), (0x7f00, 0x8000, FIRMWARE_PERMANENT)];
+
+    #[test]
+    fn every_slices_copy_of_the_cache_error_pointer_is_kept_from_nt() {
+        let (lo, hi) = ip35_low_pages(None);
+        for slice in 1..4u32 {
+            assert!((lo..hi).contains(&((slice * 0x8000 + 0x400) >> 12)), "slice {slice}");
+        }
+        assert_eq!(ip35_low_pages(Some((2, 0x40))), (2, 0x40), "the PROM's range already covers them");
+    }
 
     #[test]
     fn gaps_are_free_memory_in_arc_numbers() {

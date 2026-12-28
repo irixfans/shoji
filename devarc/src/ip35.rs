@@ -1521,8 +1521,11 @@ fn boot() -> ! {
     let st = fw::stage();
     st.layout = Layout { ram_pages: plat.ram_pages, ram_cap_pages: plat.ram_pages, fixed: FIXED.0, nfixed: FIXED.1, extra: (0, 0) };
     #[cfg(feature = "chain")]
-    if let Some((lo, hi)) = prom_pages.filter(|&(lo, hi)| !st.layout.keep((lo, hi, FIRMWARE_PERMANENT))) {
-        arcfw::p!("the PROM's low memory, pages {:#x} to {:#x}, overlaps the layer's; NT may reuse it\n", lo, hi);
+    {
+        let (lo, hi) = ip35_low_pages(prom_pages);
+        if !st.layout.keep((lo, hi, FIRMWARE_PERMANENT)) {
+            arcfw::p!("low memory, pages {:#x} to {:#x}, overlaps the layer's; NT may reuse it\n", lo, hi);
+        }
     }
     // the pipe's text-mode frame comes out of the first 512 MiB, where the tree's 32-bit frame address reaches
     #[cfg(all(feature = "pic", feature = "kona-display"))]

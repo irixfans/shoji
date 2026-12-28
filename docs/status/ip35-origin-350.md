@@ -14,6 +14,8 @@ Last checked against the notebooks on 2026-12-03; the serial rows were updated f
 
   ![winmsd System tab on the Origin 350 under NT 4.0 Server: four MIPS-R14000 rows](../notebooks/ip35/2026-12-02-origin350-mp-prom-desktop-server-ok.winmsd-system.png)
 
+- **The low 128 KiB, 2026-12-27.** `origin350-mp-prom-desktop-server` passed again after the layer stopped giving NT the pages other processors' uncached low stores reach ([notebook](../notebooks/ip35.md)).
+
 - **Two processors on NT Workstation.** Check `origin350-mp-prom-desktop` ended `ok` on 2026-12-02 with `2 System Processors`: Workstation's licence allows two, so NT starts one of the other three. See the [IP35 notebook](../notebooks/ip35.md).
 
 - **Logged-in NT desktop, one processor.** Check `origin350-prom-desktop`, passed 2026-11-28 on main `05fb6935`, the rerun that shows the current HAL name. The machine has four R16000 processors and 2 GiB in QEMU, and NT's uniprocessor kernel runs on one of them. System Properties reads `MIPS-R14000`, `SGI-IP35`, 262,144 KB. winmsd's System tab reads `Sindows HAL (IP35)`. Log: [serial log](../notebooks/ip35/origin350-prom-desktop-codename-20261128.boot.txt). Screens: [desktop](../notebooks/ip35/origin350-prom-desktop-codename-desktop-20261128.png), [System Properties](../notebooks/ip35/origin350-prom-desktop-codename-sysdm-20261128.png), [winmsd System](../notebooks/ip35/origin350-prom-desktop-codename-winmsd-system-20261128.png).
