@@ -153,9 +153,17 @@ def holders(read, listing, needles):
 
 
 def parse_lsval(text):
-    """hivexsh's lsval output as {name: string, or "dword:XXXXXXXX"}; other value types are left out."""
-    return {m.group(1): m.group(2) if m.group(2) is not None else "dword:" + m.group(3)
-            for m in re.finditer(r'^"([^"]*)"=(?:"(.*)"|dword:([0-9a-f]{8}))$', text, re.M)}
+    """hivexsh's lsval output as {name: string, "dword:XXXXXXXX", or a REG_MULTI_SZ's list of strings}; other value types are left out."""
+    out = {}
+    for m in re.finditer(r'^"([^"]*)"=(?:"(.*)"|(dword:[0-9a-f]{8})|hex\(7\):([0-9a-f,]*))$', text, re.M):
+        name, string, dword, multi = m.groups()
+        if string is not None:
+            out[name] = re.sub(r'\\(["\\])', r"\1", string)
+        elif dword:
+            out[name] = dword
+        else:
+            out[name] = [s for s in bytes.fromhex(multi.replace(",", "")).decode("utf-16-le").split("\0") if s]
+    return out
 
 
 def hive_reader(disk, work):

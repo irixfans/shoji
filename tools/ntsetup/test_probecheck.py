@@ -125,8 +125,13 @@ class IsoHashes(unittest.TestCase):
 
 class Values(unittest.TestCase):
     def test_strings_and_dwords_are_read_from_lsval(self):
-        out = '"inf"="ran"\n"Show"=dword:00000000\n"blob"=hex(7):41,00\n"empty"=""\n'
+        out = '"inf"="ran"\n"Show"=dword:00000000\n"blob"=hex(3):41,00\n"empty"=""\n'
         self.assertEqual(probecheck.parse_lsval(out), {"inf": "ran", "Show": "dword:00000000", "empty": ""})
+
+    def test_multi_strings_and_escaped_backslashes_are_read(self):
+        # hivexsh's forms, as read from a Setup disk
+        out = '"Bench"="if exist D:\\\\BENCH.BAT"\n"InstalledDisplayDrivers"=hex(7):63,00,72,00,69,00,00,00,00,00\n'
+        self.assertEqual(probecheck.parse_lsval(out), {"Bench": "if exist D:\\BENCH.BAT", "InstalledDisplayDrivers": ["cri"]})
 
 
 class Snapshot(unittest.TestCase):
