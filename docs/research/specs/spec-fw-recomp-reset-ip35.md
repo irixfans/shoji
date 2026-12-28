@@ -52,3 +52,12 @@ call it.
   it every stack access goes to a memory bank that is still disabled.
 - The lamp patterns, the FPU test, the agreement between processors and the cache tests are left out, as are the other
   flags SGI keeps in floating-point registers. Every processor runs the entry.
+
+## CP0 register by number (0x3c40)
+
+Takes a CP0 register number, 0 to 31, and returns that register read with a 64-bit move. SGI finds its own address and
+jumps into a table of 32 two-instruction stubs that follows, one per register. The setter (0x3d68) and the two FPU
+accessors by number (0x3e90, 0x3fb8) have the same shape.
+
+Ours matches on the number and reads 0 past 31. Only this one is written by hand: the facts give no prototype for the
+other three, and their translated callers pass no value and take no result.

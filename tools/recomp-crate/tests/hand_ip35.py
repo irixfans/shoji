@@ -6,7 +6,7 @@ import unittest
 import unicorn
 from unicorn import mips_const as mc
 
-from hand_ip27 import BASE, E, Fault, M32, Reset, TlbRoutines, symbols, ways
+from hand_ip27 import BASE, E, ELF, Fault, M32, Machine, Reset, TlbRoutines, symbols, ways
 
 HUB, LED, MODE = Fault.HUB, 0x108, 0x18000064
 LAMPS = 0x100000C0
@@ -41,6 +41,28 @@ class Reset35(Reset):
 
     def at_main(self):
         return self.uc.reg_read(mc.UC_MIPS_REG_PC) == SYM["run_prom_main"]
+
+
+class Cp0ByNumber(Machine):
+    """CP0 registers that each hold their own number, above bit 32 too."""
+
+    def __init__(self):
+        super().__init__()
+        self.cp0 = {n: 0xA5 << 32 | n for n in range(32)}
+        self.load(ELF)
+
+    def step(self, uc, pc, size, user):
+        w = struct.unpack(E + "I", bytes(uc.mem_read(pc & 0x1FFFFFFF, 4)))[0]
+        # dmfc0 only: a 32-bit read would lose the upper half
+        if w >> 21 == 0x201:
+            self.put(w >> 16 & 31, self.cp0[w >> 11 & 31])
+            uc.reg_write(mc.UC_MIPS_REG_PC, pc + 4)
+
+
+class GetCop0(unittest.TestCase):
+    def test_reads_the_register_its_argument_numbers(self):
+        for n in range(32):
+            self.assertEqual(Cp0ByNumber().run("get_cop0", n), 0xA5 << 32 | n, n)
 
 
 class Ip35Tlb(TlbRoutines, unittest.TestCase):
