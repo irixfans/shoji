@@ -1569,16 +1569,7 @@ usbohci: ready
     def test_the_prelude_goes_back_to_the_menu_a_third_time(self):
         boot = (HERE / "boot").read_text()
         self.assertIn("origin300-return) check=origin300-prom-desktop; return_check=1", boot)
-        self.assertIn('${irix_esc}expect:Option?#3;send:5;sleep:3;${irix_root}send:boot -f dksc(0,$irix_id,0)/unix;expect:login:;reset;${irix_esc2}expect:Option?#4;send:5;sleep:3;send:boot -f $commit"', boot)
-
-    def test_only_the_boards_the_prom_counts_down_on_wait_for_the_countdown(self):
-        boot = (HERE / "boot").read_text()
-        snippet = boot[boot.index("irix_esc='"):]
-        snippet = snippet[:snippet.index("esac") + 4]
-        for check, waits in (("origin300-return", True), ("origin350-return", True), ("fuel-return", False), ("tezro-return", False), ("onyx350-return", False)):
-            out = subprocess.run(["bash", "-c", f'toml={check}\n{snippet}\necho "$irix_esc$irix_esc2"'], capture_output=True, text=True, check=True).stdout.strip()
-            self.assertEqual("Starting up the system#2" in out, waits, check)
-            self.assertEqual(bool(out), waits, check)
+        self.assertIn('key:ret;expect:Option?#3;send:5;sleep:3;${irix_root}send:boot -f dksc(0,$irix_id,0)/unix;expect:login:;reset;expect:Option?#4;send:5;sleep:3;send:boot -f $commit"', boot)
 
     def test_the_return_lands_in_irix_from_the_published_image_read_only(self):
         boot = (HERE / "boot").read_text()
@@ -1730,7 +1721,7 @@ ioc4kbd: ready
     def test_boot_runs_it_as_origin350_prom_desktop_with_the_tool_and_the_return_steps(self):
         self.assertIn("origin350-return) check=origin350-prom-desktop; return_check=1; ostype_log=1", self.boot)
         pic = self.boot[self.boot.index("pic_prelude="):self.boot.index("DEVARC_SEQ=$seq")]
-        self.assertIn("${irix_esc}expect:Option?#3;send:5;sleep:3;${irix_root}send:boot -f dksc(0,$irix_id,0)/unix;expect:login:;reset;${irix_esc2}expect:Option?#4;send:5;sleep:3;send:boot -f $boot commit", pic)
+        self.assertIn("key:ret;expect:Option?#3;send:5;sleep:3;${irix_root}send:boot -f dksc(0,$irix_id,0)/unix;expect:login:;reset;expect:Option?#4;send:5;sleep:3;send:boot -f $boot commit", pic)
         self.assertIn("$irix_args", self.boot[self.boot.index("pic_prelude="):self.boot.index('"${netns[@]}" python3 "$repo/devarc/run-qemu.py" ip35prom')])
 
     def test_the_tool_and_its_batch_reach_the_disk_and_its_log_is_read_back(self):
@@ -1835,7 +1826,7 @@ ioc4kbd: ready
         self.assertIn("tezro-return) check=tezro-two-pic-desktop; return_check=1; ostype_log=1", self.boot)
         self.assertIn("fuel-return|origin350-return|onyx350-return|tezro-return) irix_id=3;", self.boot)
         pic = self.boot[self.boot.index("pic_prelude="):self.boot.index("DEVARC_SEQ=$seq")]
-        self.assertIn("${irix_esc}expect:Option?#3;send:5;sleep:3;${irix_root}send:boot -f dksc(0,$irix_id,0)/unix;expect:login:;reset;${irix_esc2}expect:Option?#4;send:5;sleep:3;send:boot -f $boot commit", pic)
+        self.assertIn("key:ret;expect:Option?#3;send:5;sleep:3;${irix_root}send:boot -f dksc(0,$irix_id,0)/unix;expect:login:;reset;expect:Option?#4;send:5;sleep:3;send:boot -f $boot commit", pic)
 
 
 class Onyx350ReturnCheckTest(unittest.TestCase):
