@@ -2,6 +2,12 @@
 
 Indy and Indigo2 (IP22/IP24) on iris: HAL, devarc and boot work.
 
+## 2026-12-27, the Express checks start from the little-endian PROM
+
+- **All six passed, one run each, iris `2311cb13d`:** `indigo2-express-setup`, `-desktop`, `-gdi`, `-gl-scene`, `-stop`, `-poweroff`. The board's console files ride in the flash and the PROM stages them: [log](windy/indigo2-express-20261227.boot.txt), screenshots of the [desktop](windy/indigo2-express-desktop-20261227.png) and the [OpenGL scene](windy/indigo2-express-gl-scene-20261227.png).
+- **Only `boot` had refused them.** The PROM, the flash packer and the Setup check already handled the files.
+- **Seen, not explained:** the OpenGL scene's screenshot has a white bar above the taskbar clock, outside every hashed crop.
+
 ## 2026-12-27, the switch to IRIX and back passes, on a private iris
 
 - **All four switch checks passed, one run each:** `indy-os-type`, `indigo2-os-type`, `indy-return`, `indigo2-return`. The iris was `2311cb13d` plus two fixes that the bench iris does not have (`../status/iris-dependencies.md` findings 1 and 6). IRIX reached its console login: [log](windy/indy-return-20261227.boot.txt). The NT desktop after the switch the other way: [screenshot](windy/indy-os-type-desktop-20261227.png).

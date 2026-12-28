@@ -1,10 +1,13 @@
 name = "indigo2-express-gdi"
-about = """Not run. The Indigo2 with iris's Express board (graphics.board = "xz") booting the disk indigo2-express-setup made, as indigo2-express-desktop does, but with gr2-bench.sys and gr2-bench.dll over gr2.sys and gr2.dll (the test hooks are in the bench pair only). gdiscene.exe starts at logon and draws the fixed GDI scene; the driver prints its register-access counts after each part. The scene's screen hash must be the one framebuf.dll gives (indigo2-gdi's, since the Express desktop is the same 1280 by 1024, 8-bit picture; none measured on this board) and the pointer is moved to two places, a bar saved at each. The hardware cursor's place on iris's Express board is unchecked, so the pointer squares are not hashed, only the bars gdiscene.exe draws once the pointer has settled. There is no bound on the register stores: the Express path sends a COLOR and a RECTI2D (5 words) for each run, so the Newport check's bound does not carry over and none is measured. iris crops from its 1282-pixel screen, so every crop stays left of column 1280."""
+about = """The Indigo2 with iris's Express board (graphics.board = "xz") booting the disk indigo2-express-setup made, as indigo2-express-desktop does, but with gr2-bench.sys and gr2-bench.dll over gr2.sys and gr2.dll (the test hooks are in the bench pair only). gdiscene.exe starts at logon and draws the fixed GDI scene; the driver prints its register-access counts after each part. The scene's screen hash must be the one framebuf.dll gives (indigo2-gdi's, since the Express desktop is the same 1280 by 1024, 8-bit picture; none measured on this board) and the pointer is moved to two places, a bar saved at each. The hardware cursor's place on iris's Express board is unchecked, so the pointer squares are not hashed, only the bars gdiscene.exe draws once the pointer has settled. There is no bound on the register stores: the Express path sends a COLOR and a RECTI2D (5 words) for each run, so the Newport check's bound does not carry over and none is measured. iris crops from its 1282-pixel screen, so every crop stays left of column 1280."""
 run = "IRIS=.../iris-dir EXPRESS_FILES=.../vh-dir tools/bootcheck/boot indigo2-express-gdi"
 
 # the HAL's text head says on serial why it did not start (files, lane, probe, screen, timing, a stopped FIFO); none of those may show
 [[absent]]
 re = '\[ip22\] Express (board refused|text start failed|FIFO stopped|colour table write failed)'
+
+[[marker]]
+re = 'shoji PROM \(Indigo2, little-endian\): handing over to the ARC layer'
 
 [[marker]]
 re = 'board Indigo2 \(IP22\), CPU R4400'

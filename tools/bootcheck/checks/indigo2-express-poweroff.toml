@@ -11,6 +11,9 @@ re = '\[ip22\] Express (board refused|text start failed|FIFO stopped|colour tabl
 re = 'Windy HAL: restarting, routine'
 
 [[marker]]
+re = 'shoji PROM \(Indigo2, little-endian\): handing over to the ARC layer'
+
+[[marker]]
 re = 'board Indigo2 \(IP22\), CPU R4400'
 
 [[marker]]

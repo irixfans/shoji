@@ -144,11 +144,11 @@ The RAD4 is a framebuffer without a drawing engine (psitech facts, `48ab95b`, in
 | `fuel-vpro-setup` | ok in guest-run sweep 8ce7c4f58+sgi-origami-11.1.90-21+iris-v2026.12.26. Before it: no record | pass stands | GFX-VP-02 |
 | `fuel-vpro-stop` | ok in guest-run sweep 868fad477+sgi-origami-11.1.90-21+iris-v2026.12.26. Before it: ok 2026-12-27 (IP35 HAL changes); earlier ok 2026-12-19 | pass stands | GFX-VP-02 |
 | `fuel-vpro-stop-cut` | ok in guest-run sweep 868fad477+sgi-origami-11.1.90-21+iris-v2026.12.26. Before it: ok 2026-12-19 on `17a09f9f` (round 3) | pass stands | GFX-VP-02 |
-| `indigo2-express-desktop` | passed 2026-12-18 on main `187a9a9a` (round 3); no earlier run record | pass stands | GFX-EX-01 |
-| `indigo2-express-gl-scene` | passed 2026-12-18 on main `187a9a9a` (round 3); earlier pass on 2026-12-18 (second run) | pass stands | GFX-EX-03 |
-| `indigo2-express-gdi` | passed 2026-12-18 on main `187a9a9a` (round 3); not run in rounds 1 and 2 | pass stands | GFX-EX-02 |
-| `indigo2-express-setup` | passed 2026-12-18 on main `90a9d685`; passed 2026-12-18 on main `187a9a9a` (round 3), after the EXPRESS_FILES default (`dbe5f5f9`); round 2 on `a302db9a` failed for the missing files | pass stands | GFX-EX-02 |
-| `indigo2-express-stop` | passed 2026-12-18 on main `187a9a9a` (round 3); not run in rounds 1 and 2 | pass stands | GFX-EX-02 |
+| `indigo2-express-desktop` | passed 2026-12-27 (one run, little-endian PROM route, iris `2311cb13d`); before that 2026-12-18 on the retired stage route | pass stands | GFX-EX-01 |
+| `indigo2-express-gl-scene` | passed 2026-12-27 (one run, little-endian PROM route, iris `2311cb13d`); before that 2026-12-18 on the retired stage route | pass stands | GFX-EX-03 |
+| `indigo2-express-gdi` | passed 2026-12-27 (one run, little-endian PROM route, iris `2311cb13d`); before that 2026-12-18 on the retired stage route | pass stands | GFX-EX-02 |
+| `indigo2-express-setup` | passed 2026-12-27 (one run, little-endian PROM route, iris `2311cb13d`); before that 2026-12-18 on the retired stage route | pass stands | GFX-EX-02 |
+| `indigo2-express-stop` | passed 2026-12-27 (one run, little-endian PROM route, iris `2311cb13d`); before that 2026-12-18 on the retired stage route | pass stands | GFX-EX-02 |
 | `indigo2-gdi` | passed 2026-12-19 on main `90a9d685`; passed 2026-12-18 on main `a302db9a` (round 2) and on `ccb81867` (round 1 rerun); round 3 had no job, because its launch line was broken, so not run on `187a9a9a`. Earlier: 2026-12-11 | pass stands | GFX-NP-01 |
 | `indigo2-gl-scene` | passed 2026-12-18 on main `187a9a9a` (round 3); earlier 2026-12-12 | pass stands | GFX-NP-01 |
 | `indigo2-stop` | passed 2026-12-18 on main `187a9a9a` (round 3); earlier 2026-12-11 | pass stands | GFX-NP-01 |

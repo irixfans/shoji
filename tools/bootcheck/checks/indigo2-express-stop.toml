@@ -1,10 +1,13 @@
 name = "indigo2-express-stop"
-about = """Not run. The Indigo2 with iris's Express board (graphics.board = "xz") booting indigo2-express-setup's disk, plus stopdesk.exe from the Run key, as indigo2-stop does on Newport: after the desktop it parks the pointer, draws a white bar above the taskbar and, once the host has saved the screen and pressed Ctrl, raises a shutdown hard error. The kernel bug-checks and the Windigo2 HAL takes the display back from gr2.sys and draws NT's blue STOP screen through its Express text head, which resets and restarts the board (a bug check restarts the text console from its cells). The screen hashes are indigo2-stop's, since the STOP text, its colours and the memory size are the HAL's, not the board's; none is measured on the Express board, and the pointer square before the stop is not hashed (the cursor's place on iris's Express board is unchecked)."""
+about = """The Indigo2 with iris's Express board (graphics.board = "xz") booting indigo2-express-setup's disk, plus stopdesk.exe from the Run key, as indigo2-stop does on Newport: after the desktop it parks the pointer, draws a white bar above the taskbar and, once the host has saved the screen and pressed Ctrl, raises a shutdown hard error. The kernel bug-checks and the Windigo2 HAL takes the display back from gr2.sys and draws NT's blue STOP screen through its Express text head, which resets and restarts the board (a bug check restarts the text console from its cells). The screen hashes are indigo2-stop's, since the STOP text, its colours and the memory size are the HAL's, not the board's; none is measured on the Express board, and the pointer square before the stop is not hashed (the cursor's place on iris's Express board is unchecked)."""
 run = "IRIS=.../iris-dir EXPRESS_FILES=.../vh-dir tools/bootcheck/boot indigo2-express-stop"
 
 # the HAL's text head says on serial why it did not start (files, lane, probe, screen, timing, a stopped FIFO); none of those may show
 [[absent]]
 re = '\[ip22\] Express (board refused|text start failed|FIFO stopped|colour table write failed)'
+
+[[marker]]
+re = 'shoji PROM \(Indigo2, little-endian\): handing over to the ARC layer'
 
 [[marker]]
 re = 'board Indigo2 \(IP22\), CPU R4400'

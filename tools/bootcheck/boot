@@ -2108,10 +2108,10 @@ origami)
 *) echo "boot: BOOTCHECK_ENGINE=$BOOTCHECK_ENGINE is not origami" >&2; exit 2 ;;
 esac
 # the Indy's and Indigo2's checks start from the little-endian PROM rebuild, in the one-image flash: SGI's stock PROM flips a little-endian start back, so no route
-# runs behind it unmodified (docs/status/iris-dependencies.md). The Express checks stage the board's files from a volume header, which only that route did.
+# runs behind it unmodified (docs/status/iris-dependencies.md). The Express checks' board files go in the flash, and the PROM stages them.
 case $check in indy-prom-desktop|indigo2-prom-desktop) IP22_STAGE=1 ;; esac
 [ -z "${IP22_STAGE:-}" ] || { echo "boot: the stock-PROM route ($check, IP22_STAGE) is retired: SGI's PROM cannot hand the CPU to NT little-endian without a patched chip (docs/status/iris-dependencies.md)" >&2; exit 2; }
-[ -z "${express:-}" ] || { echo "boot: $check needs the Express board's files staged from a volume header, which only the retired stock-PROM route did; the little-endian PROM stages none yet" >&2; exit 2; }
+[ -z "${express:-}" ] || { express_files $check || exit 2; express_dir=$EXPRESS_FILES; }
 [ $port != ip22 ] || prom=1
 # the Octane's checks start from the little-endian PROM rebuild; OCTANE_STAGE=1 starts the reset-vector stage instead, a bench path
 [ $port != ip30 ] || [ -n "${OCTANE_STAGE:-}" ] || prom=1

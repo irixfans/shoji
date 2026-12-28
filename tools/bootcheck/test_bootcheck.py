@@ -1087,10 +1087,13 @@ class Ip22PromRouteTest(unittest.TestCase):
             self.assertEqual((rc, built), (2, False), (check, err))
             self.assertIn("SGI's PROM cannot hand the CPU to NT little-endian without a patched chip", err)
 
-    def test_the_express_desktop_checks_are_refused_until_their_flash_carries_the_boards_files(self):
+    def test_the_express_desktop_checks_start_from_the_proms_flash_with_the_boards_files_in_it(self):
         rc, err, built = self.refusal("indigo2-express-desktop", SETUP_INNER="1")
-        self.assertEqual((rc, built), (2, False), err)
-        self.assertIn("Express board's files", err)
+        self.assertIn("no HAL at", err, "it gets as far as the inputs of any IP22 check")
+        self.assertIn('[ -z "${express:-}" ] || { express_files $check || exit 2; express_dir=$EXPRESS_FILES; }', (HERE / "boot").read_text())
+        for name in ("desktop", "gdi", "gl-scene", "stop", "poweroff"):
+            check = tomllib.loads((HERE / "checks" / f"indigo2-express-{name}.toml").read_text())
+            self.assertTrue(any("handing over to the ARC layer" in m["re"] for m in check["marker"]), name)
 
     def test_setup_starts_from_the_proms_flash_and_builds_no_stage(self):
         for check in ("indy-setup", "indy-le-prom-setup", "indigo2-setup"):
@@ -2524,7 +2527,7 @@ class PowerOffCheckTest(unittest.TestCase):
     BOOT = (HERE / "boot").read_text()
     HAL = {"indy-poweroff": b"shoji PROM (Indy, little-endian): handing over to the ARC layer\r\nWindy HAL (IP24 Indy): MC rev 3, IOC 1.3, R4400SC, Count 74999000 Hz\r\n",
            "indigo2-poweroff": b"shoji PROM (Indigo2, little-endian): handing over to the ARC layer\r\nWindigo2 HAL (IP22 Indigo2): MC rev 3, IOC 1.2, R4400SC, Count 74999000 Hz\r\n",
-           "indigo2-express-poweroff": b"board Indigo2 (IP22), CPU R4400\r\n[ip22] Express files staged: console 3552+9142 bytes, timing 2176+2176 bytes\r\n"
+           "indigo2-express-poweroff": b"shoji PROM (Indigo2, little-endian): handing over to the ARC layer\r\nboard Indigo2 (IP22), CPU R4400\r\n[ip22] Express files staged: console 3552+9142 bytes, timing 2176+2176 bytes\r\n"
                                        b"Windigo2 HAL (IP22 Indigo2): MC rev 3, IOC 1.2, R4400SC, Count 74999000 Hz\r\n"}
     NT = b"Microsoft (R) Windows NT (TM) Version 4.0 (Build 1381: Service Pack 0)\r\n"
     HALT = b"\r\nIt is now safe to turn off your computer.\r\n"

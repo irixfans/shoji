@@ -1,0 +1,24 @@
+iris 2311cb13d, little-endian PROM route, one run each, 2026-12-27
+bootcheck: indigo2-express-desktop: ok
+bootcheck: indigo2-express-gdi: ok
+bootcheck: indigo2-express-gl-scene: ok
+bootcheck: indigo2-express-poweroff: ok
+bootcheck: indigo2-express-setup: ok
+bootcheck: indigo2-express-stop: ok
+
+shoji PROM: 93CS56 settings table valid
+shoji PROM (Indigo2, little-endian): handing over to the ARC layer
+entered from the PROM: layer 80016 bytes, RAM 256 MiB from its banks
+[ip22] Config 0xc00483 (BE 0), MC CPUCTRL0 0x3d442412 (LITTLE 1)
+[ip22] RAM at 0 is its own bank, not the alias: true; RAM at 0x600000: true
+[ip22] entry state: K0 3, I-cache 16 KiB/16 B and D-cache 16 KiB/16 B tagged clear, TLB cleared, INT3 masked, SCSI DMA stopped
+[ip22] secondary cache 1024 KiB, 128 B lines (probed with Index Load Tag)
+[ip22] CPU-config EEPROM word 0 0xfbff, word 17 0xffff
+[ip22] Count 75054150 Hz, measured against 8254 counter 2
+[ip22] station address 08:00:69:12:34:56
+[ip22] Express files staged: console 3552+9142 bytes, timing 2176+2176 bytes
+[ip22] environment seeded from the volume-header disk: 0 bytes
+[ip22] restart marker at 0x60000
+vectors: the PROM's words back, BEV on
+............Windigo2 HAL (IP22 Indigo2): MC rev 3, IOC 0.8, R4400SC, Count 75015550 Hz
+gr2.sys: board found, 1280x1024x8
