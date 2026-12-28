@@ -11,7 +11,7 @@ macro_rules! copy_spill {
             "dla $13, recomp_spill_load\n daddu $13, $13, $12\n",
             "dla $14, recomp_spill_start\n daddu $14, $14, $12\n",
             "dla $15, recomp_spill_end\n daddu $15, $15, $12\n",
-            // zero here on a second entry: the clearing of .bss has taken the copy's source
+            // the linker starts the spill with a non-zero word; zero means a second entry, after .bss clearing took the source
             "lw $24, 0($13)\n beqz $24, 5f\n nop\n",
             "4:\n sltu $24, $14, $15\n beqz $24, 5f\n nop\n",
             "lw $24, 0($13)\n sw $24, 0($14)\n",

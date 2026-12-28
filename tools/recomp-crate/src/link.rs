@@ -569,7 +569,7 @@ fn flat_image_script(
     // above `.bss`, which the entry clears up to; the file carries it after SGI's data and the entry copies it up
     let after = match spill {
         true => format!(
-            ".spill_text : AT({:#x}) {{ *(.text .text.*) }} > bss\n\
+            ".spill_text : AT({:#x}) ALIGN(16) {{ LONG(1) *(.text .text.*) }} > bss\n\
              .spill_data : {{ KEEP(*(.recomp_keep)) *(.rodata .rodata.* .data .data.* .got .got.* .sdata .sdata.*) }} > bss\n\
              {after}recomp_spill_load = LOADADDR(.spill_text);\nrecomp_spill_start = ADDR(.spill_text);\nrecomp_spill_end = .;\n",
             data_end.next_multiple_of(16)

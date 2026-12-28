@@ -312,7 +312,7 @@ fn second(name: &str, image: &Image, writes: usize, by_hand: bool) -> (PathBuf, 
     // one static of ours, so that there is a .bss
     let body = match writes {
         0 => body,
-        _ => format!("    static mut COUNT: u64 = 0;\n    core::ptr::write_volatile(core::ptr::addr_of_mut!(COUNT), a0);\n{body}"),
+        _ => format!("    static mut COUNT: u8 = 0;\n    core::ptr::write_volatile(core::ptr::addr_of_mut!(COUNT), a0 as u8);\n{body}"),
     };
     let second_leaf = SECOND_LEAF.replace("    core::ptr::read_volatile", &format!("{body}    core::ptr::read_volatile"));
     {
@@ -373,8 +373,8 @@ fn a_cpu_proms_second_program_is_linked_and_compressed_into_it() {
     for image in [&IP27, &IP35] {
         let (out, said) = second("second", image, 0, false);
         let elf = fs::read(out.join("second/monitor-with-traps.bin")).unwrap();
-        // and the trap word, which a RAM program carries above its .bss
-        assert_eq!(elf.len(), 0x1004);
+        // and the spill's first word and the trap word, which a RAM program carries above its .bss
+        assert_eq!(elf.len(), 0x1014);
         // the entry jumps to our routine
         let j = word(&elf, "mips64", 0x140);
         let at = (j as usize & 0x3ff_ffff) * 4 - (SECOND as usize & 0xfff_ffff);
@@ -403,13 +403,14 @@ fn a_program_bigger_than_sgis_code_goes_on_above_its_bss() {
     assert!(spill.address() >= bss && !data.is_empty() && elf[0x1000..0x1000 + data.len()] == *data, "{said}");
 }
 
-/// Runs a linked program from its ELF entry until `until`; argv: the ELF file, its load address, entry, `until`, then the
-/// spill's address and file offset and length.
+/// Runs a linked program from its ELF entry until `until`; argv: the ELF file, its load address, entry, `until`, the
+/// spill section's address and the bytes it must hold there.
 const ENTER: &str = r#"
 import sys, unicorn
 from unicorn import mips_const as mc
 elf = open(sys.argv[1], 'rb').read()
-load, entry, until, spill, at, length = (int(x, 0) for x in sys.argv[2:])
+load, entry, until, spill = (int(x, 0) for x in sys.argv[2:6])
+want = bytes.fromhex(sys.argv[6])
 uc = unicorn.Uc(unicorn.UC_ARCH_MIPS, unicorn.UC_MODE_MIPS64 | unicorn.UC_MODE_BIG_ENDIAN)
 uc.ctl_set_tlb_mode(unicorn.UC_TLB_VIRTUAL)
 def translate(u, address, kind, out, data):
@@ -425,24 +426,28 @@ uc.emu_start(entry, until, count=100000)
 assert uc.reg_read(mc.UC_MIPS_REG_PC) == until, hex(uc.reg_read(mc.UC_MIPS_REG_PC))
 got = {n: uc.reg_read(mc.UC_MIPS_REG_0 + n) for n in saved}
 assert got == saved, got
-assert bytes(uc.mem_read(spill & 0x1ffffff, length)) == elf[at:at + length], 'spill not copied'
+assert bytes(uc.mem_read(spill & 0x1ffffff, len(want))) == want, 'spill not copied'
 "#;
 
-// the CPU PROMs' programs have no entry written by hand: the linker's copies the rest up and goes on to SGI's
+// the CPU PROMs' programs have no entry written by hand: the linker's copies the rest up and goes on to SGI's. With
+// nothing overflowing, the rest is only the trap stubs, past a .bss that ends off a word boundary
 #[test]
-fn a_spilling_second_program_copies_the_rest_up_before_its_entry_routine() {
-    for image in [&IP27, &IP35] {
-        let (out, said) = second("spill-entry", image, 200, false);
+fn a_second_program_copies_the_rest_up_before_its_entry_routine() {
+    for (image, writes, section) in [(&IP27, 200, ".spill_text"), (&IP35, 200, ".spill_text"), (&IP35, 1, ".spill_traps")] {
+        let (out, said) = second(&format!("spill-entry-{writes}"), image, writes, false);
         let linked = fs::read(out.join("second/firmware-with-traps.elf")).unwrap();
         let linked = object::File::parse(&*linked).unwrap();
         let start = object::ObjectSymbol::address(&linked.symbols().find(|s| object::ObjectSymbol::name(s) == Ok("second_start")).unwrap());
-        let spill = linked.section_by_name(".spill_text").expect(&said);
+        let spill = linked.section_by_name(section).expect(&said);
+        let want: String = spill.data().unwrap().iter().map(|b| format!("{b:02x}")).collect();
+        assert!(!want.is_empty(), "{said}");
         let o = Command::new("python3")
             .args(["-I", "-c", ENTER])
             .arg(out.join("second/monitor-with-traps.bin"))
-            .args([SECOND, SECOND + 0x140, start, spill.address(), 0x1000, spill.size()].map(|v| format!("{v:#x}")))
+            .args([SECOND, SECOND + 0x140, start, spill.address()].map(|v| format!("{v:#x}")))
+            .arg(want)
             .output()
             .unwrap();
-        assert!(o.status.success(), "{}\n{said}", String::from_utf8_lossy(&o.stderr));
+        assert!(o.status.success(), "{section}: {}\n{said}", String::from_utf8_lossy(&o.stderr));
     }
 }
