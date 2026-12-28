@@ -214,7 +214,7 @@ class IndigoPacked(unittest.TestCase):
     def test_le_env_names_the_boards_own_address(self):
         import contextlib
         import io
-        for board, at in (("indy", "0x20000"), ("indigo2", "0x41000")):
+        for board, at in (("indy", "0x20000"), ("indigo2", "0x40800")):
             out = io.StringIO()
             with contextlib.redirect_stdout(out):
                 D.main(["x", "le-env", "--board", board])

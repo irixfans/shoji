@@ -91,7 +91,7 @@ Items by stream and status. Generated from the tables of this directory.
 
 | Stream | done | done_by_host_test | needs_code | needs_guest_run_only | blocked_fact | product_has_none | not_supported | dropped | total |
 |---|---|---|---|---|---|---|---|---|---|
-| [firmware](firmware.md) | 36 | 0 | 33 | 11 | 0 | 1 | 11 | 5 | 97 |
+| [firmware](firmware.md) | 36 | 0 | 32 | 11 | 1 | 1 | 11 | 5 | 97 |
 | [graphics](graphics.md) | 37 | 6 | 6 | 8 | 2 | 0 | 9 | 4 | 72 |
 | [ip22](ip22.md) | 11 | 1 | 2 | 2 | 0 | 2 | 8 | 1 | 27 |
 | [ip27](ip27.md) | 22 | 1 | 1 | 8 | 0 | 0 | 4 | 1 | 37 |
@@ -99,7 +99,7 @@ Items by stream and status. Generated from the tables of this directory.
 | [ip32](ip32.md) | 11 | 1 | 5 | 6 | 0 | 4 | 4 | 2 | 33 |
 | [ip35](ip35.md) | 42 | 1 | 4 | 9 | 1 | 1 | 1 | 4 | 63 |
 | this page (TOOL) | 0 | 0 | 7 | 1 | 0 | 0 | 0 | 0 | 8 |
-| **all** | **174** | **11** | **58** | **51** | **3** | **9** | **41** | **18** | **365** |
+| **all** | **174** | **11** | **57** | **51** | **4** | **9** | **41** | **18** | **365** |
 
 | **all** | **77** | **9** | **122** | **72** | **41** | **9** | **12** | **18** | **360** |
 
@@ -107,7 +107,7 @@ Code items (`needs_code`) by size. S is under a day, M is several files in one c
 
 | Stream | S | M | L | total |
 |---|---|---|---|---|
-| [firmware](firmware.md) | 10 | 12 | 11 | 33 |
+| [firmware](firmware.md) | 9 | 12 | 11 | 32 |
 | [graphics](graphics.md) | 2 | 3 | 1 | 6 |
 | [ip22](ip22.md) | 1 | 0 | 1 | 2 |
 | [ip27](ip27.md) | 1 | 0 | 0 | 1 |
@@ -115,7 +115,7 @@ Code items (`needs_code`) by size. S is under a day, M is several files in one c
 | [ip32](ip32.md) | 3 | 2 | 0 | 5 |
 | [ip35](ip35.md) | 3 | 2 | 0 | 5 |
 | this page (TOOL) | 3 | 4 | 0 | 7 |
-| **all** | **23** | **23** | **13** | **59** |
+| **all** | **22** | **23** | **13** | **58** |
 
 | **all** | **68** | **37** | **17** | **122** |
 

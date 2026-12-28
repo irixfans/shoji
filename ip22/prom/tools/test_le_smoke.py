@@ -992,7 +992,7 @@ class OneImageIndigo2(unittest.TestCase):
             count[0] += 150
             uc.reg_write(mc.UC_MIPS_REG_0 + rt, count[0])
 
-        for off in range(0x41000, 0x50000, 4):
+        for off in range(0x40800, 0x50000, 4):
             word, = struct.unpack_from("<I", flash, off)
             if word & 0xffe0ffff == 0x4000_4800:
                 b.mu.hook_add(unicorn.UC_HOOK_CODE, tick, begin=0xbfc0_0000 + off + 4, end=0xbfc0_0000 + off + 4, user_data=word >> 16 & 31)

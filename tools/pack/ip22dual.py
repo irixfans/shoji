@@ -7,7 +7,7 @@
 
 BE_IMAGE is SGI's 512 KiB IP24 5.3 Rev B10 image (the one ip22/prom/functions.txt describes) or, for the Indigo2, the IP22 5.3 Rev E image
 (functions-reve.txt, early-reve.txt). LE_ELF the little-endian PROM built for the
-flash offset LE_AT (`LE_AT=0x20000 LE_ROOM=0x8000 FEATURES=dual-image ip22/prom/build.sh --order le`), LAYER devarc's `ip22chain` layer and
+flash offset LE_AT (`LE_AT=0x20000 LE_ROOM=0x8800 FEATURES=dual-image ip22/prom/build.sh --order le`), LAYER devarc's `ip22chain` layer and
 UNPACK_ELF `ip22/prom/unpack`'s build for UNPACK_AT.
 
 The CPU's first fetch is the reset vector, and a word of the PROM is the same instruction to a CPU of either byte order (chips
@@ -37,7 +37,7 @@ FLASH_BYTES = R.FLASH_BYTES
 FLASH_BASE = 0xBFC00000
 TABLE_AT = layerslot.TABLE["ip22"]
 LE_AT = 0x20000                 # the little-endian PROM's reset path; its vectors follow at +0x200, +0x280, +0x300 and +0x380
-LE_ROOM = 0x8000
+LE_ROOM = 0x8800
 UNPACK_AT = 0x49000             # the descriptor; the code is 0x40 on
 UNPACK_ROOM = 0x1840
 MAIN = 0x2000                   # SGI's main routine, where the reset routine's last jump lands
@@ -71,7 +71,7 @@ INDY = Board("indy", "IP24 5.3 Rev B10", "functions.txt", "early.txt", R.CODE_EN
 # The Indigo2's compressed code is 125,892 bytes, which only the free run 0x1a650..0x40470 holds (an inline text block follows at 0x4047c),
 # so its stream ends there and the little-endian PROM sits above it.
 INDIGO2 = Board("indigo2", "IP22 5.3 Rev E", "functions-reve.txt", "early-reve.txt", R.CODE_END_REVE, R.RANGE_BOUND_LUIS_REVE, R.RETYPE_REVE, 0x21A0,
-                R.RAM_PHYS + 0x54000, le_at=0x41000, stream_end=0x40470)
+                R.RAM_PHYS + 0x54000, le_at=0x40800, stream_end=0x40470)
 BOARDS = {b.name: b for b in (INDY, INDIGO2)}
 
 

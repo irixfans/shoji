@@ -45,6 +45,7 @@ mod rex {
     pub const CONFIG: u32 = 0x1330;
     pub const STATUS: u32 = 0x1338;
     pub const USER_STATUS: u32 = 0x133c;
+    pub const DCBRESET: u32 = 0x1340;
     /// OR into a register offset to start the primitive when it is written.
     pub const GO: u32 = 0x800;
     /// USER_STATUS bit 3 (draw engine) and the graphics FIFO level; bit 4 is the display bus.
@@ -63,6 +64,9 @@ const PCON_CLR_RETRACE_N: u8 = 0x18;
 const PROBE_WRITE: u32 = 0x1234_8765;
 const PROBE_READ: u32 = 0x043b_2800;
 
+#[path = "newport_panel.rs"]
+mod panel;
+
 /// DCBMODE words of the page's table, as the stock PROM writes them.
 mod dcbmode {
     pub const VC2_WRITE: u32 = 0x0084_100b;
@@ -75,6 +79,9 @@ mod dcbmode {
     pub const BT_FORMAT: u32 = 0x0084_63d1;
     pub const BT_SETUP: u32 = 0x0084_63e1;
     pub const CLOCK_CHIP: u32 = 0x0084_4581;
+    /// The flat panel's PCD8584, display-bus address 12: its data register and its control register.
+    pub const I2C_DATA: u32 = 0x0099_b601;
+    pub const I2C_CTRL: u32 = 0x0099_b611;
     /// The Indigo2's board register, display-bus address 10, one byte (steps 7 and 18).
     pub const BOARD: u32 = 0x0084_4501;
     pub const CMAP0_REV: u32 = 0x0084_8161;
@@ -134,8 +141,6 @@ pub enum Skip {
     Lanes,
     /// The flash holds no usable timing tables.
     Tables,
-    /// A flat-panel board (monitor ID 0x82 or 0x83): its panel transfers are not known.
-    Panel(u8),
     /// A status poll ran out; the name says which.
     Timeout(&'static str),
 }
@@ -211,14 +216,15 @@ pub const fn indigo2_board_rev(raw: u32) -> u32 {
     }
 }
 
-/// The list entry for a monitor ID (0 1024x768 at 70 Hz, 1 at 60, 2 1280x1024 at 60, 3 at 72, 4 at 76). Flat panels (0x82, 0x83)
-/// are refused: their transfers are unknown. An ID in the default group gives 1280 x 1024 at 60 Hz on an Indigo2, which never reads
+/// The list entry for a monitor ID (0 1024x768 at 70 Hz, 1 at 60, 2 1280x1024 at 60, 3 at 72, 4 at 76), or a flat panel's
+/// (0x82, 0x83 at 5 and 6). An ID in the default group gives 1280 x 1024 at 60 Hz on an Indigo2, which never reads
 /// `monitor`, and 1024 x 768 at 60 Hz on an Indy unless `monitor` says otherwise.
-pub const fn entry_for(id: u32, board_rev: u32, monitor: Option<u8>, indigo2: bool) -> Result<usize, Skip> {
+pub const fn entry_for(id: u32, board_rev: u32, monitor: Option<u8>, indigo2: bool) -> usize {
     // Index 4 is replaced by 3 on a board below revision 4.
     let fast = if board_rev < 4 { 3 } else { 4 };
-    Ok(match id {
-        0x82 | 0x83 => return Err(Skip::Panel(id as u8)),
+    match id {
+        0x82 => 5,
+        0x83 => 6,
         6 => 0,
         10 | 12 | 13 => 2,
         9 => 3,
@@ -229,7 +235,7 @@ pub const fn entry_for(id: u32, board_rev: u32, monitor: Option<u8>, indigo2: bo
             Some(b'S') => fast,
             _ => 1,
         },
-    })
+    }
 }
 
 /// A timing record, with its tables as flash offsets and halfword counts (the page's "Where the tables live").
@@ -554,8 +560,8 @@ impl<H: Hw> Newport<'_, H> {
     }
 
     /// Steps 58 to 60.
-    fn xmap(&mut self, t: &Timing, planes: u32) -> Result<(), Skip> {
-        let (c0, c1) = if planes == 24 { (0x01, 0x03) } else { (0x05, 0x07) };
+    fn xmap(&mut self, t: &Timing, planes: u32, panel: bool) -> Result<(), Skip> {
+        let (c0, c1) = if panel { (0xd5, 0xd7) } else if planes == 24 { (0x01, 0x03) } else { (0x05, 0x07) };
         self.dcb_write(dcbmode::XMAP0_CONFIG, c0 << 24);
         self.dcb_write(dcbmode::XMAP1_CONFIG, c1 << 24);
         self.dcb_write(dcbmode::XMAP_CURSOR_MSB, 0xe7 << 24);
@@ -775,9 +781,11 @@ pub fn bring_up<H: Hw>(h: &mut H, monitor: Option<u8>) -> Result<Done, Skip> {
     };
     n.back_idle()?;
     let cmap1 = n.dcb_read(dcbmode::CMAP1_REV) >> 24;
-    let id = cmap1 >> 4 & 0xf;
+    // Step 21 on the Indy; the Indigo2's panel probe is not traced.
+    let panel = if indigo2 { None } else { n.panel_id() };
+    let id = panel.map_or(cmap1 >> 4 & 0xf, u32::from);
     let cmap_rev = (cmap0 & 7).min(cmap1 & 7);
-    let t = read_timing(n.h, tables, list_for(board_rev, bt_rev), entry_for(id, board_rev, monitor, indigo2)?)?;
+    let t = read_timing(n.h, tables, list_for(board_rev, bt_rev), entry_for(id, board_rev, monitor, indigo2))?;
     // An Indigo2's depth always comes from the probe; an Indy board of revision 2 or later says it in its colour map.
     let mut planes = if !indigo2 && board_rev >= 2 { if cmap0 & 0x80 != 0 { 8 } else { 24 } } else { 0 };
     let k = (t.flags & 0xe0) >> 4;
@@ -794,10 +802,13 @@ pub fn bring_up<H: Hw>(h: &mut H, monitor: Option<u8>) -> Result<Done, Skip> {
     n.vc2(0x10, 0);
     n.clock(&t, if clock_bit { 0x80 } else { 0 })?;
     n.vc2_tables(&t, k)?;
+    if panel.is_some() && !n.panel_power_up() {
+        n.h.say("\nNewport: the flat panel did not take its power-up\n");
+    }
     if planes == 0 {
         planes = n.depth_probe()?;
     }
-    n.xmap(&t, planes)?;
+    n.xmap(&t, planes, panel.is_some())?;
     n.cmap(cmap_rev)?;
     let v = n.vc2_read(0x10);
     n.vc2(0x10, v | 0x9b);
@@ -827,11 +838,6 @@ pub fn init<H: Hw>(h: &mut H, monitor: Option<u8>) {
         Err(Skip::Absent) => h.say("\nNewport: no REX3 at the first board's address, video not set up\n"),
         Err(Skip::Lanes) => h.say("\nNewport: the display bus's byte lanes are not known, video not set up\n"),
         Err(Skip::Tables) => h.say("\nNewport: no timing tables in the flash (mkflash.py takes them from the stock PROM image), video not set up\n"),
-        Err(Skip::Panel(id)) => {
-            h.say("\nNewport: flat panel, monitor ID ");
-            h.say_hex(u32::from(id));
-            h.say(": its transfers are not known, video not set up\n");
-        }
         Err(Skip::Timeout(what)) => {
             h.say("\nNewport: ");
             h.say(what);
@@ -973,7 +979,7 @@ mod tests {
     /// The record the page's rule picks for a board revision, Bt445 revision and monitor ID, as the list and entry it names.
     fn pick(board_rev: u32, bt445_rev: u32, id: u32, monitor: Option<u8>) -> Result<u32, Skip> {
         let mut f = Flash::new();
-        let t = read_timing(&mut f, &INDY_TABLES, list_for(board_rev, bt445_rev), entry_for(id, board_rev, monitor, false)?)?;
+        let t = read_timing(&mut f, &INDY_TABLES, list_for(board_rev, bt445_rev), entry_for(id, board_rev, monitor, false))?;
         Ok(t.hz)
     }
 
@@ -981,7 +987,7 @@ mod tests {
     fn pick_indigo2(raw: u32, bt445_rev: u32, id: u32) -> Result<u32, Skip> {
         let mut f = Flash::indigo2();
         let board_rev = indigo2_board_rev(raw);
-        let t = read_timing(&mut f, &INDIGO2_TABLES, list_for(board_rev, bt445_rev), entry_for(id, board_rev, None, true)?)?;
+        let t = read_timing(&mut f, &INDIGO2_TABLES, list_for(board_rev, bt445_rev), entry_for(id, board_rev, None, true))?;
         Ok(t.hz)
     }
 
@@ -1027,9 +1033,10 @@ mod tests {
     }
 
     #[test]
-    fn a_flat_panel_is_refused() {
-        assert_eq!(pick(4, 11, 0x82, None), Err(Skip::Panel(0x82)));
-        assert_eq!(pick(0, 0, 0x83, Some(b'h')), Err(Skip::Panel(0x83)));
+    fn a_flat_panel_takes_the_lists_panel_entries() {
+        assert_eq!((pick(4, 11, 0x82, None), pick(4, 11, 0x83, None)), (Ok(C + 5), Ok(C + 6)));
+        // Lists A and B share their panel records.
+        assert_eq!((pick(0, 0, 0x82, Some(b'h')), pick(3, 0, 0x83, None)), (Ok(B + 5), Ok(B + 6)));
     }
 
     #[test]
@@ -1074,13 +1081,12 @@ mod tests {
     }
 
     #[test]
-    fn an_indigo2s_tables_are_the_rev_e_images_and_a_panel_is_refused() {
+    fn an_indigo2s_tables_are_the_rev_e_images() {
         let mut f = Flash::indigo2();
         assert!(INDIGO2_TABLES.start < INDIGO2_TABLES.lists[0] && INDIGO2_TABLES.lists[2] + 24 == INDIGO2_TABLES.end);
         let t = read_timing(&mut f, &INDIGO2_TABLES, 1, 2).unwrap();
         assert_eq!((t.hz, t.width), (112, 1280));
         assert!(t.frame >= INDIGO2_TABLES.start && t.chip < INDIGO2_TABLES.lists[0]);
-        assert_eq!(pick_indigo2(0, 0, 0x82), Err(Skip::Panel(0x82)));
         // An Indy's offsets read nothing of an Indigo2's flash.
         assert_eq!(read_timing(&mut f, &INDY_TABLES, 0, 2), Err(Skip::Tables));
     }

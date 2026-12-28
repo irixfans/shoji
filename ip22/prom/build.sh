@@ -3,7 +3,7 @@
 # default) or ip24prom-le.elf into OUTDIR. The little-endian build is the reset path and the NT hand-over only, so it always takes the
 # nt-handover feature. CONTAINER_ENGINE picks podman or a wrapper around it; with SHOJI_NATIVE set (the image, CI) it runs in place.
 # --image reve builds the IP22 5.3 Rev E functions, generated from the image IP22PROM_PAYLOAD names, into ip24prom-reve.elf (big-endian only).
-# The little-endian half of the one-image flash (tools/pack/ip22dual.py) is `LE_AT=0x20000 LE_ROOM=0x8000 FEATURES=dual-image build.sh --order le`
+# The little-endian half of the one-image flash (tools/pack/ip22dual.py) is `LE_AT=0x20000 LE_ROOM=0x8800 FEATURES=dual-image build.sh --order le`
 # (`ip22dual.py le-env` prints the pair): linked at that flash offset, and the Newport tables are read as the big-endian half keeps them.
 # FEATURES names cargo features (boot-art, off by default). The target is 32-bit MIPS III (o32), the R4000 family's.
 set -eu
