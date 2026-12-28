@@ -4,13 +4,12 @@
 //!
 //! The HAL does not know which head a device sits behind, so every head's table gets the same entries. Unknown: the XBridge's real
 //! table size (its model holds 512 entries, the PIC's 1024), so an XBridge board is held to 512.
+use crate::dma::{transfer_run, Mdl};
 use crate::platform::Platform;
 use mmio::Io;
 
 pub const XBRIDGE_ENTRIES: u32 = 512;
 const MAX_ENTRIES: usize = pic::dma::ATE_ENTRIES as usize;
-/// Mapped runs the table tracks at once; a run is freed by the address it started at.
-const RUNS: usize = 32;
 const PAGE: u64 = 4096;
 
 pub fn entries(p: &Platform) -> u32 {
@@ -20,15 +19,14 @@ pub fn entries(p: &Platform) -> u32 {
 #[derive(Clone, Copy)]
 struct Run {
     phys: u64,
-    first: u16,
     pages: u16,
 }
 
-/// Which entries are in use, and the runs they were handed out for.
+/// Which entries are in use, and the runs they were handed out for, each kept at its first entry.
 pub struct Table {
     entries: u32,
     used: [u64; MAX_ENTRIES / 64],
-    runs: [Run; RUNS],
+    runs: [Run; MAX_ENTRIES],
 }
 
 /// A run mapped through the table: the bus address of its first byte, the bytes covered (at most what was asked for) and the
@@ -43,7 +41,12 @@ pub struct Mapping {
 
 impl Table {
     pub const fn new(entries: u32) -> Table {
-        Table { entries, used: [0; MAX_ENTRIES / 64], runs: [Run { phys: 0, first: 0, pages: 0 }; RUNS] }
+        Table { entries, used: [0; MAX_ENTRIES / 64], runs: [Run { phys: 0, pages: 0 }; MAX_ENTRIES] }
+    }
+
+    /// Sets how many entries the board's table holds.
+    pub fn limit(&mut self, entries: u32) {
+        self.entries = entries;
     }
 
     fn is_used(&self, i: u32) -> bool {
@@ -68,9 +71,8 @@ impl Table {
     }
 
     /// Maps the physical run `phys`, `bytes` long, as far as free entries allow (a driver loops on the length it is given). `None`
-    /// when no entry is free or the run table is full.
+    /// when no entry is free.
     pub fn map(&mut self, phys: u64, bytes: u32) -> Option<Mapping> {
-        let slot = self.runs.iter().position(|r| r.pages == 0)?;
         let head = (phys % PAGE) as u32;
         let mut pages = ((head as u64 + bytes as u64).div_ceil(PAGE) as u32).min(self.entries);
         let first = loop {
@@ -83,18 +85,38 @@ impl Table {
             }
         };
         (first..first + pages).for_each(|i| self.set(i, true));
-        self.runs[slot] = Run { phys, first: first as u16, pages: pages as u16 };
+        self.runs[first as usize] = Run { phys, pages: pages as u16 };
         let covered = (pages as u64 * PAGE - head as u64).min(bytes as u64) as u32;
         Some(Mapping { logical: pic::dma::translated_pci(first, head), bytes: covered, first, pages })
     }
 
     /// Frees the run that started at `phys`; the entries it held, or `None` if no such run is mapped.
     pub fn unmap(&mut self, phys: u64) -> Option<(u32, u32)> {
-        let r = self.runs.iter_mut().find(|r| r.pages != 0 && r.phys == phys)?;
-        let (first, pages) = (r.first as u32, r.pages as u32);
-        r.pages = 0;
+        let first = self.runs.iter().position(|r| r.pages != 0 && r.phys == phys)?;
+        let pages = self.runs[first].pages as u32;
+        self.runs[first].pages = 0;
+        let first = first as u32;
         (first..first + pages).for_each(|i| self.set(i, false));
         Some((first, pages))
+    }
+
+    /// Frees every run mapped for `len` bytes at `va`, giving `freed` the entries of each: NT maps a scattered transfer run by
+    /// run and flushes it once.
+    pub fn unmap_transfer(&mut self, m: &Mdl, va: u32, len: u32, crash_dump: bool, mut freed: impl FnMut(u32, u32)) {
+        let mut at = 0;
+        while at < len {
+            let Some((phys, n)) = transfer_run(m, va + at, len - at, crash_dump) else { break };
+            let mut off = 0;
+            while off < n {
+                let p = phys + off as u64;
+                let covered = self.unmap(p).map_or(1, |(first, pages)| {
+                    freed(first, pages);
+                    pages
+                });
+                off += covered * PAGE as u32 - (p % PAGE) as u32;
+            }
+            at += n;
+        }
     }
 }
 
@@ -165,12 +187,20 @@ mod tests {
     }
 
     #[test]
-    fn the_run_table_bounds_the_runs_in_flight() {
-        let mut t = Table::new(512);
-        for i in 0..RUNS as u64 {
-            assert!(t.map(0x1_0000_0000 + i * 4096, 4096).is_some());
+    fn one_flush_gives_back_every_run_of_a_scattered_transfer() {
+        let pages: [u32; 40] = core::array::from_fn(|i| 0x9_0000 + 2 * i as u32);
+        let m = Mdl { start_va: 0x40_0000, byte_offset: 0x200, byte_count: 39 * 4096, pages: &pages };
+        let (mut t, va, len) = (Table::new(64), 0x40_0200, m.byte_count);
+        let mut at = 0;
+        while at < len {
+            let (phys, n) = transfer_run(&m, va + at, len - at, false).unwrap();
+            assert_eq!(t.map(phys, n).map(|x| x.bytes), Some(n));
+            at += n;
         }
-        assert_eq!(t.map(0x9_0000_0000, 4096), None);
+        let mut freed = 0;
+        t.unmap_transfer(&m, va, len, false, |_, n| freed += n);
+        assert_eq!(freed, 40);
+        assert_eq!(t.find(64), Some(0));
     }
 
     #[test]

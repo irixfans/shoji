@@ -85,8 +85,6 @@ pub struct State {
     behind_mem: MemPacker,
     /// Bridge direct map register as the firmware left it.
     direct_map: u32,
-    /// Translation entries handed out for runs beyond the direct window.
-    ates: ate::Table,
     pub uart: Option<console::Uart>,
     uart_pci: Option<console::Pci>,
     /// Physical address of the console chip's memory BAR0, where the calendar clock is.
@@ -206,6 +204,8 @@ static mut GLYPHS: font::Rows = [[0; 16]; 256];
 static mut CELLS: hal_display::console::Cells = [0; hal_display::console::MAX_CELLS];
 
 static mut STATE: Option<State> = None;
+/// Translation entries handed out for runs beyond the direct window; not in `State`, which is built on the boot stack.
+static mut ATES: ate::Table = ate::Table::new(0);
 
 pub fn state_opt() -> Option<&'static mut State> {
     unsafe { (*(&raw mut STATE)).as_mut() }
@@ -389,6 +389,7 @@ pub unsafe extern "C" fn HalInitSystem(phase: u32, loader_block: *mut c_void) ->
         Ok(ph) => {
             let screen = open_screen(loader_block as u32, &ph.platform);
             let vga_font = if screen.is_none() { oem_font(loader_block as u32) } else { None };
+            (*(&raw mut ATES)).limit(ate::entries(&ph.platform));
             *(&raw mut STATE) = Some(State {
                 platform: ph.platform,
                 windows: ph.windows,
@@ -418,7 +419,6 @@ pub unsafe extern "C" fn HalInitSystem(phase: u32, loader_block: *mut c_void) ->
                     MemPacker::within(base, limit)
                 },
                 direct_map: dma::read_direct_map(&mut b, &ph.platform),
-                ates: ate::Table::new(ate::entries(&ph.platform)),
                 uart: ph.uart,
                 uart_pci: ph.uart_pci,
                 clock_bar: ph.uart.map(console::Uart::bar0),
@@ -685,7 +685,7 @@ static ATE_LOCK: hal_display::lock::Lock = hal_display::lock::Lock::new();
 unsafe fn ate_map(phys: u64, bytes: u32) -> Option<(u32, u32)> {
     let s = st();
     let _lock = ATE_LOCK.enter(hal_display::lock::SPINS);
-    let m = s.ates.map(phys, bytes)?;
+    let m = (*(&raw mut ATES)).map(phys, bytes)?;
     let widget = dma::bedrock_widget(s.direct_map);
     at_high(|| ate::program(&mut Mmio, &s.platform, &m, phys, widget));
     Some((m.logical, m.bytes))
@@ -695,7 +695,7 @@ unsafe fn ate_map(phys: u64, bytes: u32) -> Option<(u32, u32)> {
 unsafe fn ate_unmap(phys: u64) {
     let s = st();
     let _lock = ATE_LOCK.enter(hal_display::lock::SPINS);
-    if let Some((first, pages)) = s.ates.unmap(phys) {
+    if let Some((first, pages)) = (*(&raw mut ATES)).unmap(phys) {
         at_high(|| ate::clear(&mut Mmio, &s.platform, first, pages));
     }
 }
@@ -747,9 +747,9 @@ pub unsafe extern "C" fn IoFreeMapRegisters(_adapter: *mut c_void, _base: *mut c
 pub unsafe extern "C" fn IoFlushAdapterBuffers(_adapter: *mut c_void, mdl: *mut _MDL, _base: *mut c_void, va: *mut c_void, len: u32, _write: u8) -> u8 {
     let m = &*mdl;
     let view = dma::Mdl { start_va: m.StartVa as u32, byte_offset: m.ByteOffset, byte_count: m.ByteCount, pages: mdl_pages(mdl) };
-    if let Some((phys, _)) = dma::transfer_run(&view, va as u32, len, CRASH_DUMP) {
-        ate_unmap(phys);
-    }
+    let s = st();
+    let _lock = ATE_LOCK.enter(hal_display::lock::SPINS);
+    (*(&raw mut ATES)).unmap_transfer(&view, va as u32, len, CRASH_DUMP, |first, pages| at_high(|| ate::clear(&mut Mmio, &s.platform, first, pages)));
     TRUE
 }
 

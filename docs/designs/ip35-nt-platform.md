@@ -458,7 +458,7 @@ entry is valid (bit 0), coherent (bit 1), carries the target widget in bits 11:8
 them), and bit 29 of a translated address selects swap, which the HAL leaves clear. The XBridge's real table size is **unknown**, so its boards are
 held to the 512 entries the QEMU model has, and the byte order of its table keeps the existing `set_ate` approximation. The 64-bit direct form
 is not used: the IOC3, OHCI, ICE1724 and ISP12160 are 32-bit masters. `IoMapTransfer` maps as far as the free entries go and the driver maps the rest;
-`IoFlushAdapterBuffers` and `HalFreeCommonBuffer` give the entries back, and a transfer that finds none free stops the machine with HAL code 9.
+`IoFlushAdapterBuffers` (once for a whole scattered transfer, so it frees every run) and `HalFreeCommonBuffer` give the entries back, and a transfer that finds none free stops the machine with HAL code 9.
 
 ### 4.7 Restart, RTC, environment and console
 
