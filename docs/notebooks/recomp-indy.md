@@ -175,3 +175,19 @@ changed), the passing image with the units behind the six earlier traps taken as
 the address probe's data bus error. It stops in the Newport set-up, on the trap for `Ng1RegisterInit`
 (`shoji: exception 00000024 bfc2bb40 bf46a07c`), whose unit is `differs`. Taking the unit behind each trap as passing in
 turn, the next ones are `Ng1DacInit`, `Ng1CmapInit`, `rex3Clear` and 0xbfc195f4. No boot reaches the PROM menu.
+
+## 2026-12-28: every routine linked boots IRIX to the login screen
+
+With every routine linked, iris took a TLB load exception at 0x97f90a98 (BadVAddr 0x70): the program loaded from disk
+read a zero firmware vector from the ARCS system parameter block, apart from the two handler words at 0x80001014.
+`init_trap_vectors` had left their data cache line dirty, and it was written back over the block the PROM had since stored
+through the uncached alias. It now writes back the 0x60 bytes SGI's routine does.
+
+Every unit taken as passing (diagnostic: 72 are `differs`, 109 `unchecked`), units of 2026-12-27, big-endian,
+`--trap-missing` with three traps left (`sysinit_bfc00624`, `PowerDown`, `halt_baddata`), iris `2311cb13d` (`indy_ip24`,
+a copy of the bench's IRIX 6.5 disk). Little-endian was not run.
+
+- 90 seconds: the graphical console shows "The system is coming up. Automatically reconfiguring the operating system."
+- 900 seconds: the serial console shows `indy-6522 console login:` and the screen the graphical login.
+
+No trap was taken. Nobody logged in, and the PROM menu was not exercised.
