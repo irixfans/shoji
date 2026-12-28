@@ -86,9 +86,11 @@ class Tree(unittest.TestCase):
 
 
 class Lint(Tree):
-    def test_every_committed_family_is_clean(self):
-        for src in LAYOUTS:
-            self.assertEqual(mkoem.lint(REPO / src), [], src)
+    def test_every_committed_answer_set_is_clean(self):
+        sets = sorted(p.parent for p in REPO.glob("ip*/setup*/manifest.toml"))
+        self.assertLessEqual({REPO / s for s in LAYOUTS}, set(sets))
+        for src in sets:
+            self.assertEqual(mkoem.lint(src), [], src)
 
     def test_unknown_answer_file_key(self):
         d = self.copy()
@@ -1019,6 +1021,15 @@ class Assertions(Tree):
     def test_an_installed_adapter_asserts_its_bus_type(self):
         for src, service, bus in (("ip32/setup", "macenet", 0), ("ip27/setup", "ioc3net", 5), ("ip22/setup", "seeq8003", 0), ("ip35/setup-origin350-up", "bcm570x", 5)):
             self.assertEqual(self.built(src)["adapter"], [{"service": service, "bustype": bus}], src)
+
+
+    def test_every_committed_answer_set_gives_its_assertions(self):
+        for src in sorted(p.parent for p in REPO.glob("ip*/setup*/manifest.toml")):
+            man = mkoem.load(src)[1]
+            files = man.get("file", []) + [f for d in man.get("driver", []) for f in mkoem.expand(d)]
+            answers = mkoem.parse_ini((src / "winnt.sif").read_text())
+            tables = [t for t, _ in mkoem.expected(src, files, mkoem.DRIVERS, False)]
+            self.assertEqual("adapter" in tables, "installadapters" in answers.get("network", {}), src)
 
 
 class Scsi(Tree):
