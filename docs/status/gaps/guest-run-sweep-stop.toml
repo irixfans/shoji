@@ -1,0 +1,48 @@
+# The IP35 checks that exercise the HAL's change to who draws on the display, run after it. Same environment as guest-run-sweep.toml.
+
+[defaults]
+jobs = 3
+qos = "normal"
+time = "04:00:00"
+
+[[check]]
+name = "fuel-vpro-setup"
+run = 'tools/bootcheck/checkrow fuel-vpro-setup fuel-vpro-setup'
+cpus = 3
+mem = "4G"
+makes = ["fuel-vpro-setup"]
+
+[[check]]
+name = "fuel-vpro-desktop"
+run = 'tools/bootcheck/checkrow fuel-vpro-setup fuel-vpro-desktop'
+cpus = 3
+mem = "4G"
+needs = ["fuel-vpro-setup"]
+
+[[check]]
+name = "tezro-up-setup"
+run = 'tools/bootcheck/checkrow tezro-up-setup tezro-up-setup'
+cpus = 3
+mem = "8G"
+makes = ["tezro-up-setup"]
+
+[[check]]
+name = "tezro-stop"
+run = 'tools/bootcheck/checkrow tezro-up-setup tezro-stop'
+cpus = 3
+mem = "8G"
+needs = ["tezro-up-setup"]
+
+[[check]]
+name = "onyx350-kona-up-setup"
+run = 'tools/bootcheck/checkrow onyx350-kona-up-setup onyx350-kona-up-setup'
+cpus = 3
+mem = "12G"
+makes = ["onyx350-kona-up-setup"]
+
+[[check]]
+name = "onyx350-kona-desktop"
+run = 'tools/bootcheck/checkrow onyx350-kona-up-setup onyx350-kona-desktop'
+cpus = 3
+mem = "12G"
+needs = ["onyx350-kona-up-setup"]
