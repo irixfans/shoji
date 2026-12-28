@@ -1,5 +1,25 @@
 # Origin PROMs from the decompile-to-Rust pipeline
 
+## 2026-12-28: the monitors get their entry by hand; IP35 flash fits with everything linked
+
+The translated map routine returned through `ra`, which it reads as zero, so both second programs fetched from
+0xc000000010000000 under SGI's CPU PROM. With the entry written by hand, and every unit of the twenty-fifth set
+linked (`--trap-missing`), on QEMU:
+
+| | IP27 | IP35 |
+|---|---|---|
+| Our monitor under SGI's CPU PROM | banner `6.156`, `1 CPUs on 1 nodes found`, driver installation; trap at 0xc000000011c59b1c (no unit) | entered; unaligned load of 0xa8000000020e04a2 at 0xc0000000130cd464, then the handler traps |
+| Our second stream / SGI's | 306901 / 344599 bytes | 567437 / 656023 bytes |
+| Our flash program | does not link: 51200 bytes over, the free stream bytes included | links; prints the `6.210` banner, then nothing for 300 s |
+
+Five IP35 units do not compile and are left out. The IP35 boots are `origin3200`, the IP27's `origin200`.
+
+Where the flash program's bytes go, measured on the previous build's objects: translated routines are 98.5% of it,
+strings 1.2 KB, the runtime under 1 KB. About 46 KB (IP27) and 52 KB (IP35) are 6-instruction addresses of SGI's data.
+Build options on the IP27's: LTO saves 2 KB, GVN hoisting and sinking 7 KB, filling more delay slots 8.5 KB, merging
+identical functions nothing; `-Os` and `-O2` are larger than `-Oz`. `+sym32` does not build. The flash program now runs
+on into the bytes our shorter stream leaves, which is enough for the IP35 and not for the IP27.
+
 ## 2026-12-26: the second program links; SGI's CPU PROM enters ours and stops at its entry
 
 The facts now split both CPU PROMs' second programs into code, data and `.bss`, so `recomp-link --trap-missing` links
