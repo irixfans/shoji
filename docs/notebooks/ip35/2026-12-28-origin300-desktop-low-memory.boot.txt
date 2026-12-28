@@ -1,7 +1,7 @@
 
 devarc: bring-up and diagnostics firmware
 board Origin 300 (IP35), CPU R14000, RAM 256 MiB
-Count clock 315653500 Hz, measured against the Bedrock's real-time counter
+Count clock 315660867 Hz, measured against the Bedrock's real-time counter
 Bedrock at widget 0xa (read from its widget control register)
 head F slot 1: 1077:1216 class 010000
 head F slot 4: 10a9:0003 class ff0000
@@ -46,7 +46,7 @@ executing scsi(0)disk(1)rdisk(0)partition(1)\os\winnt40\osloader.exe
 OS Loader V4.00
 [3;1H
 Press spacebar NOW to invoke Hardware Profile/Last Known Good menu
-[2;1H..[K.[J.........Sindows HAL (IP35): Bedrock 0x2c110049, XBridge 0x2d002049 at widget 14, nasid 0, cpu A, Count 315566507 Hz
+[2;1H..[K.[J.........Sindows HAL (IP35): Bedrock 0x2c110049, XBridge 0x2d002049 at widget 14, nasid 0, cpu A, Count 315631972 Hz
 Microsoft (R) Windows NT (TM) Version 4.0 (Build 1381: Service Pack 1).
 2 System Processors [256 MB Memory] MultiProcessor Kernel
 usbohci: controller at slot 00000005
