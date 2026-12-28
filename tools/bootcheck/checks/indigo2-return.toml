@@ -2,6 +2,10 @@ name = "indigo2-return"
 about = """The Indigo2, from NT to IRIX through the one-image flash. The HPC3's 93CS56 holds a settings table that asks for os_type nt and the CPU-board EEROM's word 0 is 0xfbff, so the little-endian PROM boots NT as indigo2-le-prom-desktop does. After the first logon a Run value's batch file runs `os_type.exe irix /y` (tools/os-type-nt), which has the HAL write os_type irix into the table (OSLoader, offset 52, back to sash, with the PROM's checksum, as word writes to the 93CS56) and restart the CPU with WR_ST. The little-endian PROM starts again, sees irix asked for while it runs little-endian, writes EEROM word 0 as 0x7fff and restarts with LITTLE clear; SGI's IP22 5.3 Rev E PROM comes up, its automatic boot loads sash from the volume header of the published image, as it always does, and IRIX starts 6.5.22 from the published image (IRIX_DISKS, SCSI id 1, a copy-on-write overlay of a read-only file) to its login prompt on the serial console (the table's console is d). OSTYPE.LOG is read from the kept NT disk. Not hardware evidence: iris models the 93CS56, the EEROM and WR_ST, and what a real CPU board does at WR_ST is unknown. The other direction is indigo2-os-type."""
 run = "IRIS=.../iris-dir IP22PROM_PAYLOAD=.../ip22prom-5.3revE.bin IRIX_DISKS=.../dir tools/bootcheck/boot indigo2-return"
 
+# IRIX must come up clean: a login prompt can follow disk reads that returned the wrong data
+[[absent]]
+re = '((ALERT|PANIC): |XFS internal error).*'
+
 # the little-endian PROM read the same table from the 93CS56 and found it valid
 [[marker]]
 re = 'shoji PROM: 93CS56 settings table valid'

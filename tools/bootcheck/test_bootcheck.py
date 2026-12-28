@@ -4543,6 +4543,13 @@ class IndyIrisRunWiringTest(unittest.TestCase):
         self.assertTrue(any("login:" in r for r in res))
         self.assertTrue(any(b["name"] == "ostype" for b in ret["blob"]))
 
+    def test_the_ip22_return_checks_fail_on_a_kernel_alert_on_the_console(self):
+        line = 'ALERT: Filesystem "/": XFS internal error xfs_itobp at line 458'
+        for name in ("indy-return", "indigo2-return"):
+            absent = tomllib.loads((HERE / "checks" / f"{name}.toml").read_text()).get("absent", [])
+            for text in (line, "PANIC: KERNEL FAULT"):
+                self.assertTrue(any(re.search(a["re"], text) for a in absent), (name, text))
+
     def test_the_var_checks_set_a_variable_that_fits_sgis_table_and_one_that_does_not_then_power_cycle_on_the_table_the_run_left(self):
         for needle in ("indy-var) check=indy-le-prom-desktop; ip22_switch=var; ostype_log=1 ;;", "indigo2-var) check=indigo2-le-prom-desktop; ip22_switch=var; ostype_log=1 ;;",
                        "var OSLOADFILENAME nt-wrong >>D:\\OSTYPE.LOG & D:\\os_type.exe var AutoLoad No /y", "DEVARC_STATE_OUT=$out/state",
