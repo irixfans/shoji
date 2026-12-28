@@ -1,4 +1,4 @@
-//! SGI's data in a little-endian CPU's order: the items the facts type are reversed; the rest is left and listed.
+//! SGI's data in a little-endian CPU's order: the items the facts type are reversed, and anything untyped is an error.
 
 use crate::facts::Facts;
 use std::error::Error;
@@ -19,10 +19,12 @@ enum Claim {
 }
 
 /// What a row of C type `ty` says of its bytes; a number is the width of each of its items.
-fn row(ty: &str, at: u64, size: u64, pointer: u64) -> Result<u64, Claim> {
+fn row(ty: &str, at: u64, size: u64, pointer: u64, accessed: bool) -> Result<u64, Claim> {
     let (base, array) = ty.split_once('[').map_or((ty, false), |(base, _)| (base, true));
     let width = match base {
         "char" if array => return Err(Claim::String),
+        // an array of bytes is also what an untraced table is called, unless the code reads it that way
+        "unsigned char" if array && accessed => return Err(Claim::Byte),
         "unsigned char" | "signed char" if array => return Err(Claim::Ambiguous(ARRAY)),
         "char" | "unsigned char" | "signed char" => return Err(Claim::Byte),
         "short" | "unsigned short" => 2,
@@ -41,13 +43,10 @@ pub struct Report {
     pub swapped: usize,
     pub bytes: usize,
     pub string: usize,
-    pub ambiguous: usize,
-    pub unnamed: usize,
-    /// `address length class why` of every run left in SGI's order for want of a fact.
-    pub unswapped: String,
 }
 
-/// Reverses every typed item and sure pointer of `facts.data` in place.
+/// Reverses every typed item and sure pointer of `facts.data` in place. Fails, listing `address size why`, on any run
+/// whose type does not prove its element size; all-zero runs read the same either way.
 pub fn swap(facts: &mut Facts) -> Result<Report, Box<dyn Error>> {
     let low = facts.data.first().ok_or("no data")?.0;
     let high = facts.data.iter().map(|(a, b)| a + b.len() as u64).max().unwrap_or(low);
@@ -59,7 +58,7 @@ pub fn swap(facts: &mut Facts) -> Result<Report, Box<dyn Error>> {
         }
     };
     for r in &facts.rows {
-        match row(&r.ty, r.at, r.size, facts.width) {
+        match row(&r.ty, r.at, r.size, facts.width, r.accessed) {
             Ok(width) => {
                 for at in (r.at..r.at + r.size).step_by(width as usize) {
                     claim(&mut claims, at, width, Claim::Item(at, width));
@@ -86,7 +85,8 @@ pub fn swap(facts: &mut Facts) -> Result<Report, Box<dyn Error>> {
         }
     }
 
-    let mut report = Report { swapped: 0, bytes: 0, string: 0, ambiguous: 0, unnamed: 0, unswapped: String::new() };
+    let mut report = Report { swapped: 0, bytes: 0, string: 0 };
+    let (mut untyped, mut runs) = (String::new(), 0);
     for (start, data) in &mut facts.data {
         let claims = &mut claims[span(*start, data.len() as u64)];
         let mut i = 0;
@@ -107,15 +107,9 @@ pub fn swap(facts: &mut Facts) -> Result<Report, Box<dyn Error>> {
         let mut i = 0;
         while i < claims.len() {
             let len = claims[i..].iter().take_while(|&&c| c == claims[i]).count();
-            let left = match claims[i] {
-                Claim::Unnamed => {
-                    report.unnamed += len;
-                    Some(("unnamed", "no data row"))
-                }
-                Claim::Ambiguous(why) => {
-                    report.ambiguous += len;
-                    Some(("ambiguous", why))
-                }
+            let why = match claims[i] {
+                Claim::Unnamed => Some("no data row"),
+                Claim::Ambiguous(why) => Some(why),
                 Claim::String => {
                     report.string += len;
                     None
@@ -126,11 +120,15 @@ pub fn swap(facts: &mut Facts) -> Result<Report, Box<dyn Error>> {
                 }
                 Claim::Item(..) => None,
             };
-            if let Some((class, why)) = left {
-                writeln!(report.unswapped, "{:#010x}\t{len:#x}\t{class}\t{why}", *start + i as u64)?;
+            if let Some(why) = why.filter(|_| data[i..i + len].iter().any(|&b| b != 0)) {
+                writeln!(untyped, "{:#010x}\t{len:#x}\t{why}", *start + i as u64)?;
+                runs += 1;
             }
             i += len;
         }
+    }
+    if runs != 0 {
+        return Err(format!("little-endian data: {runs} objects have no type that gives their byte order; each needs a fact:\n{untyped}").into());
     }
     Ok(report)
 }

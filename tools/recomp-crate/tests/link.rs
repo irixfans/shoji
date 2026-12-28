@@ -304,6 +304,7 @@ fn data_facts() -> Facts {
         ],
         pointers: vec![(0x8105_4200, 0x8100_2000, true), (0x8105_4204, 0x8100_2000, true), (0x8105_4208, 0x8100_2000, false)],
         functions: vec![(0x8100_0000, "start"), (0x8100_2000, "picked")],
+        rows: vec![(0x8104_9000, 4, "char[4]"), (0x8105_4208, 4, "unsigned int")],
         ..Facts::default()
     }
 }
@@ -320,8 +321,9 @@ fn sgi_data_stays_put_and_its_sure_pointers_follow_the_routines() {
         load_and_run(&out, order, &[(0x8000_2000, 0x4f4b), (0x8000_2004, 7), (0x8000_2008, 7), (0x8000_200c, 1), (0x8000_2010, 0x8106_0000)]);
         let image = fs::read(out.join("firmware.bin")).unwrap();
         assert!(!image.windows(8).any(|w| w == [SGI_CODE; 8]), "SGI's code is in the image");
-        // the unsure pointer is as SGI had it, in both orders
-        assert!(image.windows(4).any(|w| w == 0x8100_2000u32.to_be_bytes()));
+        // the unsure pointer keeps its target, in the CPU's order
+        let unsure = if order == "mips" { 0x8100_2000u32.to_be_bytes() } else { 0x8100_2000u32.to_le_bytes() };
+        assert!(image.windows(4).any(|w| w == unsure));
     }
 }
 
@@ -478,25 +480,23 @@ fn typed_facts() -> Facts {
             (0x8104_900c, 0x0506_0708),
             (0x8104_9010, 0x6162_6300),
             (0x8104_9014, 0x999a_9b9c),
-            (0x8105_4220, 0xaabb_ccdd),
             (0x8105_4224, 0x8100_2000),
             (0x8105_4228, 0x8104_9000),
-            (0x8105_4230, 0x8104_9000),
-            (0x8105_4240, 0x1234_5678),
-            (0x8105_4250, 0xcafe_f00d),
+            (0x8104_9018, 0x0102_0304),
         ],
         pointers: vec![(0x8105_4224, 0x8100_2000, true)],
-        data_pointers: vec![(0x8105_4228, 0x8104_9000, true), (0x8105_4230, 0x8104_9000, false)],
+        data_pointers: vec![(0x8105_4228, 0x8104_9000, true)],
         rows: vec![
             (0x8104_9000, 4, "unsigned int"),
             (0x8104_9004, 4, "unsigned short[2]"),
             (0x8104_9008, 8, "unsigned long long"),
             (0x8104_9010, 4, "char[4]"),
             (0x8104_9014, 1, "unsigned char"),
-            (0x8105_4220, 8, "unsigned char[8]"),
-            // too short for its type
-            (0x8105_4240, 3, "unsigned int"),
+            (0x8104_9015, 1, "char"),
+            (0x8104_9016, 2, "char[2]"),
+            (0x8104_9018, 4, "unsigned char[4]"),
         ],
+        accessed: vec![0x8104_9018],
         functions: vec![(0x8100_0000, "start"), (0x8100_2000, "picked")],
     }
 }
@@ -510,50 +510,41 @@ fn in_image(out: &Path, at: u32, len: usize) -> Vec<u8> {
 }
 
 #[test]
-fn typed_data_is_in_the_cpus_order_and_the_rest_is_listed() {
+fn typed_data_is_in_the_cpus_order() {
     for order in ["mips", "mipsel"] {
         let units = [(0x8100_0000, READS), (0x8100_2000, PICKED)];
         let (out, ok, said) = run_with("order", order, &units, &typed_facts(), &[]);
         assert!(ok, "{said}");
-        // what nothing types keeps SGI's bytes, which a little-endian CPU reads reversed
-        let left = |v: u32| if order == "mips" { v } else { v.swap_bytes() };
-        let want = [
-            0x1122_3344,
-            0x5566_7788,
-            0x0102_0304,
-            0x0506_0708,
-            0x6162_6399,
-            left(0xaabb_ccdd),
-            1,
-            0x8104_9000,
-            left(0x8104_9000),
-            left(0x1234_5678),
-            left(0xcafe_f00d),
-        ];
+        let want = [0x1122_3344, 0x5566_7788, 0x0102_0304, 0x0506_0708, 0x6162_6399, 0, 1, 0x8104_9000, 0, 0, 0];
         let want: Vec<(u32, u32)> = want.iter().enumerate().map(|(i, v)| (0x8000_2000 + 4 * i as u32, *v)).collect();
         load_and_run(&out, order, &want);
         if order == "mips" {
             assert_eq!(in_image(&out, 0x8104_9000, 8), [0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88]);
             assert!(!said.contains("little-endian data"), "{said}");
-            assert!(!out.join("unswapped.tsv").exists());
             continue;
         }
         assert_eq!(in_image(&out, 0x8104_9000, 8), [0x44, 0x33, 0x22, 0x11, 0x66, 0x55, 0x88, 0x77]);
         assert_eq!(in_image(&out, 0x8104_9010, 8), [0x61, 0x62, 0x63, 0, 0x99, 0x9a, 0x9b, 0x9c]);
-        // 4 + 4 + 8 of typed rows, two sure pointers; the region is 0x17170 bytes
-        let unnamed = 0x17170 - 24 - 4 - 1 - 11;
-        let counts = format!("little-endian data: 24 bytes swapped, 1 single bytes, 4 string, 11 ambiguous, {unnamed} unnamed");
-        assert!(said.contains(&counts), "{said}");
-        let list = fs::read_to_string(out.join("unswapped.tsv")).unwrap();
-        for line in [
-            "0x81054220\t0x4\tambiguous\tdeclared an array of bytes",
-            "0x81054230\t0x4\tambiguous\ta pointer the facts are unsure of",
-            "0x81054240\t0x3\tambiguous\tdoes not fit its type",
-            "0x81049015\t0x",
-        ] {
-            assert!(list.contains(line), "{line}: {list}");
-        }
+        // two words, a short pair, a doubleword and two sure pointers
+        assert!(said.contains("little-endian data: 24 bytes swapped, 6 single bytes, 6 string"), "{said}");
     }
+}
+
+#[test]
+fn an_under_typed_table_fails_the_little_endian_link() {
+    let mut facts = typed_facts();
+    // only the first word of a table of rates has a type, and a table of words is called bytes
+    facts.words.extend([(0x8105_4300, 9600), (0x8105_4304, 19200), (0x8105_4308, 38400), (0x8105_4400, 32)]);
+    facts.rows.extend([(0x8105_4300, 4, "unsigned int"), (0x8105_4400, 8, "unsigned char[8]")]);
+    let units = [(0x8100_0000, READS), (0x8100_2000, PICKED)];
+    let (_, ok, said) = run_with("under", "mips", &units, &facts, &[]);
+    assert!(ok, "{said}");
+    let (out, ok, said) = run_with("under", "mipsel", &units, &facts, &[]);
+    assert!(!ok, "{said}");
+    for line in ["0x81054304\t0x", "\tno data row", "0x81054400\t0x8\tdeclared an array of bytes"] {
+        assert!(said.contains(line), "{line}: {said}");
+    }
+    assert!(!out.join("prom.bin").exists() && !out.join("firmware.elf").exists());
 }
 
 #[test]

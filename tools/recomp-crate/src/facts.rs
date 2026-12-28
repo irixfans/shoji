@@ -33,6 +33,8 @@ pub struct Row {
     pub at: u64,
     pub size: u64,
     pub ty: String,
+    /// SGI's code reads it at the width of its type.
+    pub accessed: bool,
 }
 
 pub struct Facts {
@@ -185,7 +187,7 @@ impl Facts {
             let at = hex(&r["address"]["address"])?;
             // an untyped row says nothing about byte order
             if let Some(ty) = r["type"].as_str().filter(|_| in_data(at)) {
-                rows.push(Row { at, size: hex(&r["size"])?, ty: ty.to_string() });
+                rows.push(Row { at, size: hex(&r["size"])?, ty: ty.to_string(), accessed: r["accessed"] == true });
             }
         }
 

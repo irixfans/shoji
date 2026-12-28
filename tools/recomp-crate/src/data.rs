@@ -7,7 +7,7 @@ use std::error::Error;
 use std::fs;
 use std::path::Path;
 
-/// Writes `data.bin`, `regions.toml` and `unswapped.tsv` into `out`. Pointers are swapped and keep their targets.
+/// Writes `data.bin` and `regions.toml` into `out`. Pointers are swapped and keep their targets.
 pub fn write(image: &Image, facts: &Path, segment: &Path, out: &Path) -> Result<order::Report, Box<dyn Error>> {
     let out = crate::scratch_dir(out)?;
     let mut facts = Facts::read(facts, segment, image)?;
@@ -19,6 +19,5 @@ pub fn write(image: &Image, facts: &Path, segment: &Path, out: &Path) -> Result<
     }
     fs::write(out.join("data.bin"), raw)?;
     fs::write(out.join("regions.toml"), regions.join("\n"))?;
-    fs::write(out.join("unswapped.tsv"), &report.unswapped)?;
     Ok(report)
 }

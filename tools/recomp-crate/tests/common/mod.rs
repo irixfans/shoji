@@ -23,6 +23,8 @@ pub struct Facts {
     pub labels: Vec<(u32, &'static str)>,
     /// Typed data rows: (address, size, type)
     pub rows: Vec<(u32, u32, &'static str)>,
+    /// Addresses of rows the facts mark as read at their type's width.
+    pub accessed: Vec<u32>,
     /// Pointers to data: (address, target, sure)
     pub data_pointers: Vec<(u32, u32, bool)>,
 }
@@ -59,7 +61,10 @@ impl Facts {
             .collect();
         // the last variable of SGI's zero-initialised data
         let mut rows = vec![format!(r#"{{{}, "size": "0x4"}}"#, at(0x810f_3160))];
-        rows.extend(self.rows.iter().map(|(a, n, t)| format!(r#"{{{}, "size": "{n:#x}", "type": "{t}"}}"#, at(*a))));
+        rows.extend(self.rows.iter().map(|(a, n, t)| {
+            let accessed = self.accessed.contains(a);
+            format!(r#"{{{}, "size": "{n:#x}", "type": "{t}", "accessed": {accessed}}}"#, at(*a))
+        }));
         let code = format!(r#"{{"data": [{}], "objects": [], "functions": [{}]}}"#, rows.join(","), functions.join(","));
         fs::write(d.join("facts.code.json"), code).unwrap();
         let pointer = |kind: &str, (a, t, sure): &(u32, u32, bool)| {

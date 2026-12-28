@@ -22,11 +22,7 @@ fn main() -> ExitCode {
     };
     match recomp_crate::data::write(image, &facts, &segment, out.as_ref()) {
         Ok(r) => {
-            println!(
-                "recomp-data: {} bytes swapped, {} single bytes, {} string, {} ambiguous, {} unnamed \
-                 (the last two keep SGI's order: unswapped.tsv)",
-                r.swapped, r.bytes, r.string, r.ambiguous, r.unnamed
-            );
+            println!("recomp-data: {} bytes swapped, {} single bytes, {} string", r.swapped, r.bytes, r.string);
             ExitCode::SUCCESS
         }
         Err(e) => {

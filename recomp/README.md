@@ -52,9 +52,10 @@ keeping its cached or uncached alias; those they are not sure of are listed (`un
 
 SGI stored the data big-endian, and translated units read it natively. A little-endian link therefore reverses every
 item a data row types (integers, and arrays of them) and every sure pointer, and leaves strings and single bytes as they
-are. What no row types, or a row only calls an array of bytes, keeps SGI's order and is listed in `OUT/unswapped.tsv`:
-a routine that reads it wider than a byte reads it wrong. The link also refuses a little-endian image whose routines call
-the runtime's `be_read16`/`32`/`64`, which would reverse swapped data a second time. A big-endian image is not changed.
+are, as it does a byte array the facts mark as read that way. It fails when anything else is not zero (no row, a row that only calls it an array of bytes, a pointer the facts
+are unsure of), listing the address, size and reason of each: those need a type in the facts. The link also refuses a
+little-endian image whose routines call the runtime's `be_read16`/`32`/`64`, which would reverse swapped data a second
+time. A big-endian image is not changed.
 
 Sections nothing refers to are discarded and the routines lost that way listed (`discarded`; one inlined into all its
 callers is listed too). The roots are the entry routine, every routine in `hand/routines.tsv`, the routines SGI's
@@ -122,9 +123,10 @@ recomp-data --image o2|ip27|io6|ip35|ip24 --facts IMAGE --segment FILE OUT
 
 - `data.bin`: every data region of the facts, swapped as above, one after another in address order;
 - `regions.toml`: a `[[region]]` per data region, with `address` (a hex string, the virtual address the original has it
-  at), `offset` into `data.bin` and `size`. Every data byte is in a region, swapped or not. SGI's zero-initialised data
-  is in neither;
-- `unswapped.tsv`: what kept SGI's order for want of a fact, as `recomp-link` lists it.
+  at), `offset` into `data.bin` and `size`. Every data byte is in a region. SGI's zero-initialised data
+  is in neither.
+
+It fails on untyped data as the little-endian link does.
 
 Pointers are byte-swapped and not relocated: they still point where SGI's did.
 

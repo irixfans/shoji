@@ -75,7 +75,7 @@ fn facts(d: &Path, segment: &str) {
         .collect();
     let code = format!(
         r#"{{"functions": [{{{}, "size": "0xe0"}}, {{{}, "name": "leaf", "size": "0x40"}}, {{{}, "size": "0x40"}}, {{{}, "size": "0x10"}}],
-            "data": [{{{}, "size": "0x10", "type": "unsigned int[4]"}}, {{{}, "size": "0x10", "type": "void *[2]"}}], "objects": [{{{}, "size": "0x10"}}],
+            "data": [{{{}, "size": "0x10", "type": "unsigned int[4]"}}, {{{}, "size": "0x10", "type": "void *[2]"}}, {{{}, "size": "0x1", "type": "unsigned char"}}], "objects": [{{{}, "size": "0x10"}}],
             "vectors": [{}]}}"#,
         at(START),
         at(LOAD + 0x100),
@@ -85,6 +85,8 @@ fn facts(d: &Path, segment: &str) {
         // a table typed as words, with a sure pointer at its head, and one typed as pointers
         at(LOAD + 0x1000),
         at(LOAD + 0x1010),
+        // the byte that sets the image's sum
+        at(LOAD + 0x1ff0),
         at(LOAD + 0x3000),
         vectors.join(",")
     );

@@ -707,9 +707,7 @@ pub fn link(
         let _ = fs::remove_file(out.join(format!("{stale}.elf")));
         let _ = fs::remove_file(out.join(format!("{stale}.bin")));
     }
-    for stale in ["unswapped.tsv", "traps.tsv"] {
-        let _ = fs::remove_file(out.join(stale));
-    }
+    let _ = fs::remove_file(out.join("traps.tsv"));
     let _ = fs::remove_dir_all(out.join("second"));
     let kind = image_of(&krate)?;
     // the O2 packs what it links; no other image has a packer
@@ -1036,13 +1034,10 @@ fn link_program(
     }
     // SGI's data is big-endian and routines read it natively
     if little {
-        let r = order::swap(&mut facts)?;
-        fs::write(out.join("unswapped.tsv"), &r.unswapped)?;
-        println!(
-            "little-endian data: {} bytes swapped, {} single bytes, {} string, {} ambiguous, {} unnamed \
-             (the last two keep SGI's order: unswapped.tsv)",
-            r.swapped, r.bytes, r.string, r.ambiguous, r.unnamed
-        );
+        let r = order::swap(&mut facts).inspect_err(|_| {
+            let _ = fs::remove_file(&elf);
+        })?;
+        println!("little-endian data: {} bytes swapped, {} single bytes, {} string", r.swapped, r.bytes, r.string);
         if source.reversed_reads > 0 && !options.measure {
             fs::remove_file(&elf)?;
             let n = source.reversed_reads;
