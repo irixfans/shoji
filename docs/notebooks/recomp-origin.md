@@ -281,3 +281,25 @@ with 55 routines dropped printed: the monitor's banner, `NVRAM checksum is incor
 refill exception at 0xc00000001fc158c8, reported by the CPU PROM.
 
 The CPU PROMs run from flash. Built for size with every unit, the IP35's fits; the IP27's is 82200 bytes over.
+
+## 2026-12-28: the linked IP35 flash program gets past its banner
+
+The r25 units, every one taken as passing (diagnostic only), printed the 6.210 banner on `origin3200` and nothing more. A
+breakpoint showed why: the translated `get_cop0` jumps into SGI's table of `dmfc0` stubs by SGI's address, where our image
+has read-only data, so asking for PRId ran data and took a TLB load exception. `get_cop0` is now written by hand.
+
+With it and the r26 units (five do not compile; 102 traps in the flash program, 35 in the second), on QEMU `ba676a4f71b0`,
+serial only:
+
+```
+IP35 PROM SGI Version 6.210  built 02:33:51 PM Aug 26, 2004
+no BaseIO, using random value
+Testing/Initializing memory ...............		DONE
+Copying PROM code to memory ...............
+```
+
+Next stop: `mdir_copy_prom` calls the routine at 0x4980 (the copy loop, which has no translation), and both nodes' first
+processors break in its trap. Its argument is another SGI code address, 0xc00000001fc059c4. The log also has two
+instruction fetch TLB faults at 0xc00000001fe00000, not yet explained. `set_cop0`, `read_fpr_by_index` and
+`set_fp_reg_by_index` jump into SGI's code the same way and are still translated, without their value arguments and
+results.
