@@ -2,6 +2,13 @@
 
 Indy and Indigo2 (IP22/IP24) on iris: HAL, devarc and boot work.
 
+## 2026-12-27, the switch to IRIX and back passes, on a private iris
+
+- **All four switch checks passed, one run each:** `indy-os-type`, `indigo2-os-type`, `indy-return`, `indigo2-return`. The iris was `2311cb13d` plus two fixes that the bench iris does not have (`../status/iris-dependencies.md` findings 1 and 6). IRIX reached its console login: [log](windy/indy-return-20261227.boot.txt). The NT desktop after the switch the other way: [screenshot](windy/indy-os-type-desktop-20261227.png).
+- **Failed first, on the bench's `2311cb13d`:** both `os-type` checks stopped after the switch text, and both `return` checks ended in noise after `Running power-on diagnostics...`.
+- **Failed with the restart fix alone:** both `return` checks, the same way. A power-on switch from the little-endian PROM to IRIX, with no NT, failed too, and a cold big-endian start reached the login. CP0 and memory controller registers matched between the two; iris's physical memory map did not: the low alias was gone.
+- **A first `indy-return` ok was not one.** IRIX reached the login after 23 `XFS internal error` alerts. iris keeps a CHD disk's writes beside its path and reuses them, so every IRIX boot had shared one dirty filesystem. Each run now has its own, and both `return` checks fail on a kernel alert.
+
 ## 2026-12-12, the little-endian PROM sets up Newport's video
 
 - **A cold power-on now shows NT's desktop on iris's screen.** The PROM brings Newport up itself (`ip22/prom/src/newport.rs`, steps traced from the IP24 5.3 Rev B10 image in the newport repository's `platforms/newport/prom-bringup.md`), with the timing records copied out of the user's own IP24 image by `mkflash.py`. On iris `indy/nt` 2311cb13d (features tlbvmap) with 128 + 128 MiB banks it printed `Newport: monitor ID 10, 1280 x 1024 at 60 Hz, 24 planes`, the CI screenshot worked (before, "the display has no video mode yet") and NT reached the logon dialog and the desktop. The desktop differs from the stock-route reference in 11,556 of 1,310,720 pixels (the clock, the Welcome box's active title bar and a focus border). Console: [indy-le-prom-cold-newport-20261212.boot.txt](windy/indy-le-prom-cold-newport-20261212.boot.txt); screenshots: [logon dialog](windy/indy-le-prom-cold-logon-dialog-20261212.png), [desktop](windy/indy-le-prom-cold-desktop-20261212.png). Driven by hand (monitor `ps2` keys), not by `indy-le-prom-desktop`; see below.
