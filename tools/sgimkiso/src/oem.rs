@@ -388,7 +388,7 @@ pub struct Options<'a> {
     pub drivers_dir: &'a Path,
     pub port: &'a str,
     pub bench: bool,
-    /// A CD for a blank disk: TXTSETUP.SIF names the HAL and the stock storage driver, since text mode is not unattended there.
+    /// Setup is answered at the keyboard (a blank disk, or --attended): TXTSETUP.SIF names the HAL, since no answer file does.
     pub interactive: bool,
 }
 
@@ -531,7 +531,7 @@ pub fn build(o: &Options, cd: &Cd) -> Result<Tree, String> {
             o.set.get(src).ok_or(format!("{src} is missing"))?.clone()
         };
         let data = if o.interactive && e.dest == format!("{OEM}CMDLINES.TXT") { without_line(&data, "AUTOLOGN.INF") } else { data };
-        // NT keeps a service's DefaultSettings over the answer file's [Display]; only a blank disk, which has no answer file, needs them
+        // NT keeps a service's DefaultSettings over the answer file's [Display]; only an attended install, with no answer file, needs them
         let data = if !o.interactive && e.dest == format!("{TEXTMODE}TXTSETUP.OEM") { without_line(&data, "DefaultSettings.") } else { data };
         let data = if e.dest.starts_with("MIPS/OEMNAD") && e.dest.ends_with(".INF") { cd_media(&data) } else { data };
         let bus = drivers.iter().find(|d| s(d, "inf").is_some_and(|i| e.dest.eq_ignore_ascii_case(&format!("MIPS/{i}")))).and_then(|d| d.get("bus")?.as_integer());

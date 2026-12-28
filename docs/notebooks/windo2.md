@@ -2,6 +2,28 @@
 
 Windows NT 4.0 on the O2 (IP32): HAL, devarc, little-endian CPU and disk/PCI work.
 
+## 2026-12-27, an attended install from a prepared disk
+
+One run on QEMU `sgi-origami` 11.1.90-21, R5000 module, rebuilt PROM, `sgimkiso --disk nt.raw --attended`, answered by key to the desktop.
+
+- Text mode asked everything, listed C: and D:, and installed to D: with its file system kept: [Welcome](windo2/o2-attended-welcome.png), [partitions](windo2/o2-attended-partitions.png).
+- GUI mode asked for the name, CD key and password: [CD key page](windo2/o2-attended-cd-key.png). The installed system stopped at [Begin Logon](windo2/o2-attended-begin-logon.png) and `AutoAdminLogon` was not set.
+- `checkdisplay` and `checkinstall` (the blank-disk list, 29 of 29) held on the installed disk.
+- The staged `$WIN_NT$.~LS` is still on D: afterwards.
+
+Serial log, the console from power-on:
+
+```
+no NT system on disk: running Setup from the CD
+arcfw: executing scsi(0)cdrom(4)fdisk(0)\mips\setupldr
+boot variables read from the PROM's environment
+arcfw: executing scsi(0)disk(1)rdisk(0)partition(1)\os\winnt40\osloader.exe
+boot variables read from the PROM's environment
+arcfw: executing scsi(0)disk(1)rdisk(0)partition(1)\os\winnt40\osloader.exe
+```
+
+Evidence `shoji-attended-disk-2026-12`. No boot check runs this route.
+
 ## 2026-12-22, the R10000 Count rate without `-icount`, and the first O2 crash dump
 
 Both were run on QEMU with the unmerged flash model change. Evidence `o2-count-rate-2026-12` and `o2-dump-2026-12`.

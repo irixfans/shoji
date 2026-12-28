@@ -30,9 +30,9 @@ The family answer sets (`ipNN/family`) and the INF files they name are compiled 
 |---|---|
 | `\MIPS\TXTSETUP.SIF` | the CD's file with the lines for our display, keyboard and pointer inserted (the logic of `tools/ntsetup/mktxtsetup`, which a test compares byte for byte for every family), each run of added lines marked `; sgimkiso` |
 | `\MIPS\LAYOUT.INF`, `\MIPS\DOSNET.INF` | the CD's files with a line for each of our files (Setup's file lists); the sizes of Microsoft's lines are left as they were, as SGI's CD left them |
-| `\MIPS\SYSTEM` | the SYSTEM hive template Setup copies to the new system, with a service key for each of our display drivers and its `Device0` (`InstalledDisplayDrivers`, `VgaCompatible` and the `Config` values of `txtsetup.oem`, less any `DefaultSettings.*` with `--disk`, where the answer file's `[Display]` sets the mode), added to the hive in place (`src/hive.rs`: new keys in a new bin, subkey lists as `lf` or `ri`, which NT 4.0 reads; it refuses `lh`) |
+| `\MIPS\SYSTEM` | the SYSTEM hive template Setup copies to the new system, with a service key for each of our display drivers and its `Device0` (`InstalledDisplayDrivers`, `VgaCompatible` and the `Config` values of `txtsetup.oem`, less any `DefaultSettings.*` with `--disk` and no `--attended`, where the answer file's `[Display]` sets the mode), added to the hive in place (`src/hive.rs`: new keys in a new bin, subkey lists as `lf` or `ri`, which NT 4.0 reads; it refuses `lh`) |
 | `\MIPS\DISPLAY.INF` | replaces `DISPLAY.IN_`: the cabinet's `display.inf` (`src/cab.rs` reads the cabinet) with a section for each of our display drivers added |
-| `\MIPS\WINNT.SIF` | with `--disk` only: the machine's answer file, our HAL as the OEM computer type, our drivers as OEM entries, unattended text mode and GUI mode |
+| `\MIPS\WINNT.SIF` | with `--disk` and no `--attended`: the machine's answer file, our HAL as the OEM computer type, our drivers as OEM entries, unattended text mode and GUI mode |
 | `\MIPS\*.SYS`, `*.DLL` | our display and keyboard drivers under their own names; no Microsoft name is replaced |
 | `\$OEM$\TEXTMODE` | `TXTSETUP.OEM`, our HAL and the SCSI miniport, with the family's tag file (`windy.tag`, `windo2.tag`, `origint.tag`, `sindows.tag`) and the disk label `SGI Windows NT Drivers` |
 | `\$OEM$` | `CMDLINES.TXT`, INF files and `oemsetup.inf` trees for the drivers installed in GUI mode (serial, network, OpenGL, the Welcome box), each under its own service name; the attended CD leaves out `AUTOLOGN.INF`, the unattended install's logon |
@@ -46,7 +46,7 @@ The image is plain ISO 9660 with the CD's identifiers as they are. The writer la
 
 ## Two kinds of CD
 
-With `--disk` the CD is for the prepared disk below: an answer file that runs text mode unattended and an OEM tree that names the HAL and drivers.
+With `--disk` (and no `--attended`) the CD is for the prepared disk below: an answer file that runs text mode unattended and an OEM tree that names the HAL and drivers.
 Without it the CD is for a blank disk and a user at the keyboard, and it carries no `WINNT.SIF`: any answer file makes GUI mode unattended, and unattended GUI mode stops at once
 ("Internal Setup data structures are corrupted (phase 0)") because text mode, given an answer file with no `[data]`, writes a `$winnt$.inf` without `MsDosInitiated`, a key GUI mode requires (read from `syssetup.dll`); with no answer file it writes `msdosinitiated = "0"` and GUI mode goes on (both seen on the O2).
 `TXTSETUP.SIF` names what the answer file would have named:
@@ -70,6 +70,14 @@ Unattended text mode needs a local source on the disk it installs to: without `$
 and Setup stops with 0x3B (the [probe](../../docs/research/setup-unattended-probe.md), section 5, read from `setupdd.sys`). A real MIPS machine gets it from
 `winnt32 /b` inside a running NT, so a blank disk cannot start unattended. `--disk` writes the disk the way `arcinst` and `winnt` would have left
 it: a 6 MB system partition and a 2 GiB D:, with the CD's `\MIPS` and our OEM tree staged as the local source from the remastered CD. Boot the CD with that disk. The FAT writer is ours and writes plain 8.3 entries: a FAT library that adds long-name entries (even to `.` and `..`) gave NT's file system a directory it refused, and Setup stopped at "unable to copy windo2.dll"; a test runs `fsck.fat` over both partitions.
+
+## An attended prepared disk
+
+```sh
+target/release/sgimkiso --machine ip32 --nt-iso NTWKS40A.iso --drivers BUILT -o nt.iso --disk nt.raw --attended
+```
+
+`--attended` leaves out the answer file, so Setup asks its own questions on the prepared disk: no CD key or blank password comes with it and nobody is logged on by itself (`AUTOLOGN.INF` is left out too). The CD is the blank-disk CD; the disk has the usual layout, with that CD's `\MIPS` and OEM tree staged on D:. No `arcinst` step is needed, and Setup installs to D:, which is already formatted. `--set` changes the answer file, so it is refused with `--attended`.
 
 ## Boot files
 

@@ -131,6 +131,9 @@ bin/sgimkiso --machine FAMILY --nt-iso NTWKS40A.iso --drivers built -o nt.iso --
 `sgimkiso` copies your CD, adds our HAL and drivers and writes a new ISO. Your CD is not changed. `--disk` also writes a 2 GiB disk for an
 unattended install. For a blank disk, leave `--disk` out and run `qemu-img create -f raw nt.raw 2G`.
 
+Add `--attended` to `--disk` for a prepared disk where Setup asks its own questions. It has no answer file, so it brings no CD key and no
+automatic logon. This has been run on the O2 (R5000) only.
+
 ### 2. Start the machine with the CD
 
 Use your machine's command from [Run the ready-made disk](#run-the-ready-made-disk), with the disk and CD changed.
@@ -162,6 +165,15 @@ On the Origins, connect with `telnet 127.0.0.1 4321` and [set the byte order](#s
 
 Unattended: the firmware starts Setup from the CD, and there is nothing to answer. Setup restarts twice; on the Origins, set the byte order
 after each restart. The O2's PROM waits five seconds for Esc first.
+
+Prepared disk with `--attended`: the firmware starts Setup from the CD. There is no `arcinst` step, and the O2 uses the rebuilt PROM.
+
+1. Answer text-mode Setup's screens. The disk already has both partitions. In the partition list, C: is highlighted and is too small: press
+   Down to choose D:, then leave its file system as it is.
+2. Answer GUI-mode Setup as in steps 3 and 4 below.
+3. Setup restarts twice. Once it has finished, take the CD out of the command.
+
+Setup leaves the folder `D:\$WIN_NT$.~LS` on the installed system. You can delete it.
 
 Blank disk:
 

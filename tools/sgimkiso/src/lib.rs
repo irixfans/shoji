@@ -51,12 +51,13 @@ pub struct Args {
     pub manifest: Option<PathBuf>,
     pub sets: Vec<String>,
     pub bench: bool,
+    pub attended: bool,
     pub force: bool,
     pub list: bool,
     pub help: bool,
 }
 
-pub const USAGE: &str = "usage: sgimkiso --machine IPNN --nt-iso NT.iso --drivers DIR -o OUT.iso [--disk OUT.raw] [--boot-files DIR] [--boot-disk OUT.img]
+pub const USAGE: &str = "usage: sgimkiso --machine IPNN --nt-iso NT.iso --drivers DIR -o OUT.iso [--disk OUT.raw [--attended]] [--boot-files DIR] [--boot-disk OUT.img]
        sgimkiso --list
 
 Remasters your own Windows NT 4.0 for MIPS CD into an install CD for one SGI IP family: the CD's files byte for byte, its TXTSETUP.SIF with our HAL, display,
@@ -68,6 +69,7 @@ what suits the machine from the firmware's identifiers; there is nothing to choo
   --drivers    our built files: DIR/hals/ipNN.dll and DIR/drivers/*.sys, *.dll
   -o           the remastered CD
   --disk       also a 2 GiB disk laid out as arcinst leaves it, with the local source staged on D: from the remastered CD
+  --attended   with --disk: no answer file, so Setup asks its own questions (CD key, password and the rest) and nobody is logged on by itself
   --boot-files a directory of built boot files (devarc's flash image or stage, the chain loader's shim and layer): copied to \\SHOJI on the CD
   --boot-disk  with --boot-files, a volume-header disk holding the chain loader (the stock PROM's `boot -f dksc(0,ID,8)shim`), for the Origin machines
   --set S.K=V  a key of the answer file, as UserData.ComputerName=NT1 (repeatable)
@@ -85,6 +87,7 @@ pub fn parse(argv: &[String]) -> Result<Args, String> {
             "--list" => a.list = true,
             "-h" | "--help" => a.help = true,
             "--bench" => a.bench = true,
+            "--attended" => a.attended = true,
             "--force" => a.force = true,
             "--nt-iso" => a.nt_iso = Some(val(x)?.into()),
             "--drivers" => a.drivers = Some(val(x)?.into()),
@@ -106,6 +109,9 @@ pub fn parse(argv: &[String]) -> Result<Args, String> {
     }
     if a.list || a.help {
         return Ok(a);
+    }
+    if a.attended && !a.sets.is_empty() {
+        return Err("--set changes the answer file, which --attended leaves out".into());
     }
     for (flag, missing) in [("--machine", a.machine.is_none()), ("--nt-iso", a.nt_iso.is_none()), ("--drivers", a.drivers.is_none()), ("-o", a.output.is_none())] {
         if missing {
@@ -300,7 +306,7 @@ pub fn run(a: &Args) -> Result<(), String> {
         return Err(format!("{set_dir} has no manifest.toml"));
     }
     apply_sets(&mut set, &a.sets)?;
-    let interactive = a.disk.is_none();
+    let interactive = a.disk.is_none() || a.attended;
     // every build the set asks for must be in DRIVERS before anything is written
     let manifest = oem::manifest(&set)?;
     let missing: Vec<String> = oem::needed_builds(&manifest, &oem::entries_of(&manifest)).into_iter().filter_map(|n| oem::resolve_build(drivers, port, &n).err()).collect();

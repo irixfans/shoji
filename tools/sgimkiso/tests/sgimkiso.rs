@@ -579,6 +579,30 @@ fn only_the_blank_disk_cd_gives_a_display_default_settings() {
 }
 
 #[test]
+fn an_attended_disk_has_no_answer_file_product_key_or_autologon() {
+    let dir = work("attended");
+    let cd = Cd::nt().write(&dir);
+    let disk = dir.join("ip35.disk");
+    let out = build(&dir, "ip35", &cd, &["--disk", disk.to_str().unwrap(), "--attended"]).unwrap();
+    let names: Vec<String> = Iso::open(&out).unwrap().root.files().into_iter().map(|f| f.0).collect();
+    let d = sgimkiso::disk::read_d(&disk).unwrap();
+    for n in names.iter().chain(d.keys()) {
+        assert!(!n.ends_with("WINNT.SIF") && !n.ends_with("AUTOLOGN.INF"), "{n}");
+    }
+    for (n, data) in &d {
+        let text = String::from_utf8_lossy(data).to_uppercase();
+        for bad in ["PRODUCTID", "AUTOADMINLOGON", "AUTOLOGN.INF"] {
+            assert!(!text.contains(bad), "{n} holds {bad}");
+        }
+    }
+    // Setup finds the HAL with nothing to name it but TXTSETUP.SIF
+    assert!(String::from_utf8_lossy(&d["$WIN_NT$.~LS/MIPS/TXTSETUP.SIF"]).contains("sindows.dll, ,hal.dll"));
+    // an answer to a file that is left out would be dropped silently
+    let e = sgimkiso::parse(&["--attended", "--set", "UserData.ComputerName=NT1"].map(String::from)).unwrap_err();
+    assert!(e.contains("--attended"), "{e}");
+}
+
+#[test]
 fn a_machine_name_is_not_a_choice_and_an_ip_family_is_required() {
     let a = |l: &[&str]| sgimkiso::parse(&l.iter().map(|s| s.to_string()).collect::<Vec<_>>());
     let base = ["--nt-iso", "a.iso", "--drivers", "d", "-o", "o.iso"];
