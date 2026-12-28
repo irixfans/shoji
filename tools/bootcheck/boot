@@ -30,6 +30,8 @@
 #          octane-impact-ssi-desktop, octane-impact-mxi-desktop (octane-impact-desktop with an IMPACT SSI or MXI (product=ssi, product=mxi), the two-raster-engine variants: the stage prints the board's product, engine and TRAM counts, which the check pins)
 #          octane-impact-stop (octane-impact-desktop with stopdesk.exe: the hard error bug-checks and the HAL's STOP screen, drawn on the board by mgras's text head, must replace the desktop)
 #          octane-impact-stop-cut (octane-impact-stop with mgras-cut.dll: stopdesk.exe first has the display driver leave a command half-written on the board, and the STOP screen must still draw, the same crop as octane-impact-stop: the HAL resets the board's link and starts it again before it draws)
+#          NAME-net-address-override (NAME-net for indy, indigo2, o2, octane, origin200, origin300, fuel, origin350, tezro and onyx350, with a user NetworkAddress written
+#          on the run's disk copy, which the guest's frames must then carry)
 #          octane2-net, octane2-serial (octane-net and octane-serial on the Octane2, from octane2-vga-setup's disk)
 #          octane2-audio (octane-audio on the Octane2, from octane2-vga-setup's disk)
 #          octane-audio (the Octane with rad1.sys on its onboard RAD1: mplay32 plays a known 48 kHz stereo WAV from D:, QEMU's wav audiodev on the RAD1 records it, and
@@ -503,9 +505,14 @@ install_check() {
   ctr sh -c "cd /o && MTOOLS_SKIP_CHECK=1 && export MTOOLS_SKIP_CHECK && for h in system software; do mcopy -n -i disk/big.img@@$d ::/WINNT/system32/config/\$h \$h.hive; done; mdir -b -i disk/big.img@@$d ::/WINNT/system32/drivers ::/WINNT/system32 >install-files.txt 2>&1; python3 -I /src/tools/bootcheck/installcheck system.hive software.hive install-files.txt $1 $2 $3" | tee "$out/install.txt" || audio_rc=1
   grep -q "installcheck: ok" "$out/install.txt" || audio_rc=1
 }
-# every IPv4 frame from the guest must carry the machine's station address; adds to $failed
+# the user's NetworkAddress override on the run's disk copy, as a user adds it to the adapter's Parameters key
+station_write() {
+  local d; d=$(d_offset)
+  ctr sh -c "export MTOOLS_SKIP_CHECK=1; mcopy -o -i /o/disk/big.img@@$d ::/WINNT/system32/config/system /o/system.hiv && python3 -I /src/tools/bootcheck/bootcheck netaddr /o/system.hiv $station_override && mcopy -o -i /o/disk/big.img@@$d /o/system.hiv ::/WINNT/system32/config/system" >>"$out/bench.log" 2>&1 || { tail -20 "$out/bench.log"; exit 1; }
+}
+# every IPv4 frame from the guest must carry the machine's station address, or the override; adds to $failed
 net_pcap() {
-  "$here/bootcheck" pcap "$out/net.pcap" --guest 198.51.100.2 --host 198.51.100.1 --count 10 --guest-mac "$station_mac" | tee "$out/pcap.txt"
+  "$here/bootcheck" pcap "$out/net.pcap" --guest 198.51.100.2 --host 198.51.100.1 --count 10 --guest-mac "${station_override:-$station_mac}" | tee "$out/pcap.txt"
   [ "${PIPESTATUS[0]}" = 0 ] || failed="$failed --failed pcap"
 }
 # the R10000 module's check is o2-prom-desktop with another module: its own check file, everything else the same
@@ -532,6 +539,12 @@ case $check in indy-r5000-desktop|indigo2-r5000-desktop) check=${check/-r5000/};
 # o2-net-node is o2-net with the bench macenet, which ignores the PROM's eaddr, so only the node's address block can start the adapter
 node_only=""
 case $check in o2-net-node) check=o2-net node_only=1 ;; esac
+# *-net-address-override is its net check with a user NetworkAddress on the run's disk, against its own check file
+station_override=""
+case $check in
+indy-net-address-override|indigo2-net-address-override|o2-net-address-override|octane-net-address-override|origin200-net-address-override|origin300-net-address-override|fuel-net-address-override|origin350-net-address-override|tezro-net-address-override|onyx350-net-address-override)
+  station_override=02:00:00:aa:bb:cc check=${check%-address-override} ;;
+esac
 # o2-prom-dualboot is o2-prom-desktop on the dual image with os_type=nt, after its other runs. The harness picks the byte order (APPROXIMATION, noted in the verdict).
 dualboot=""
 case $check in o2-prom-dualboot)
@@ -613,7 +626,7 @@ case $check in fuel-head-e-isp) check=fuel-prom-desktop; isp_card=1 ;; esac
 # origin300-net and fuel-net are the prom-desktop checks with the IOC3's Ethernet on a tap device and origin350-net's steps
 net_ip35=""
 case $check in origin300-net) check=origin300-prom-desktop; net_ip35=1 ;; fuel-net) check=fuel-prom-desktop; net_ip35=1 ;; esac
-# the station address a net check's machine is given (iris: its default), which the guest's frames must carry
+# the station address a net check's machine is given (iris: its default), which the guest's frames must carry unless the override replaces it
 case $check:$net_ip35 in
 octane-net:*) station_mac=08:00:69:0e:9a:12 ;;
 octane2-net:*) station_mac=08:00:69:0e:9a:13 ;;
@@ -1274,6 +1287,7 @@ ip22_ip32_setup_for() {
 use_setup_disk() {
   [ -z "${DISPLAY_MODE:-}${KONA_DLL:-}${MGRAS_DLL:-}${REF:-}${PUNT:-}" ] || { echo "boot: DISPLAY_MODE, KONA_DLL, MGRAS_DLL, REF and PUNT choose files for a Jazz-made disk; $check keeps what its Setup disk has" >&2; exit 2; }
   setup_disk $setup_check "$hal" "$out/disk" >/dev/null
+  [ -z "$station_override" ] || station_write
 }
 # `ip35_ip30_setup_for CHECK` sets $setup_check as ip27_setup_for does, for an Origin 300 family, Fuel, Octane or Octane2 check. It is empty for a check with no NT
 # disk (origin350-prom-stage). Each Setup check is made on the machine its checks boot: the same board, processors, kernel and keyboard.
@@ -3234,7 +3248,7 @@ if [ $check = indy-net ] || [ $check = indigo2-net ]; then
   echo "guest PING.LOG:"; cat "$out/guest-ping.txt"
   shotargs="$shotargs --blob guest=$out/guest-ping.txt"
   ctr sh -c "MTOOLS_SKIP_CHECK=1 mtype -i /o/disk/big.img@@$(d_offset) ::/IPCONFIG.LOG" >"$out/guest-ipconfig.txt" 2>&1 || :
-  "$here/bootcheck" station --want "$station_mac" --status "$out/serial.log.mon" --ipconfig "$out/guest-ipconfig.txt" || failed="$failed --failed station"
+  "$here/bootcheck" station --want "${station_override:-$station_mac}" --status "$out/serial.log.mon" --ipconfig "$out/guest-ipconfig.txt" || failed="$failed --failed station"
 fi
 if [ $check = indigo2-scsi2-disk ]; then
   # D:\SCSI2.LOG (every drive's listing, the copy's output) and D:\SCSI2.OUT, the file the guest copied off the second bus; the blob names the copy's hash and the original's

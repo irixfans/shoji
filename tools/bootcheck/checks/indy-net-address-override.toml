@@ -1,0 +1,36 @@
+name = "indy-net-address-override"
+about = """indy-net on the same machine and Setup disk, with a user NetworkAddress of 02:00:00:aa:bb:cc written on the run's copy of the disk under the adapter's Parameters key, as a user adds it: iris captures no frames, so the chip's station register and NT's `ipconfig /all` must both show that address. The rest is indy-net's. Not run."""
+run = "IRIS=.../iris-dir tools/bootcheck/boot indy-net-address-override"   # no INSTALLED: the first run makes the disk through indy-setup
+
+[[marker]]
+re = 'shoji PROM \(Indy, little-endian\): handing over to the ARC layer'
+
+# the stage's station address (printed before the HAL's banner), read from the settings block (a block that fails its checksum gives the other line and no address)
+[[marker]]
+re = '\[ip22\] station address [0-9a-f]{2}(:[0-9a-f]{2}){5}'
+
+[[marker]]
+re = 'Windy HAL \(IP24 Indy\): MC rev 3, IOC 1\.3, R4400SC, Count [0-9]+ Hz'
+
+[[marker]]
+re = 'Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381'
+
+[[marker]]
+re = '1 System Processor \['
+
+# the Logon Information dialog: title bar, prompt and user name; the password field is left out because its caret blinks
+[[screen]]
+shot = "logon-dialog"
+crop = [448, 270, 384, 100]
+sha256 = "a8a992a8463d0b01e2ee49e413ce8eb0c7d9e8d398adb5f2917f3b50e9ddabe0"
+
+# the taskbar's Start button
+[[screen]]
+shot = "desktop"
+crop = [0, 997, 58, 27]
+sha256 = "9dd29190eb2986ca434ebd28df85dc8e0c327ed38a2745f28c71b8a2c5619624"
+
+# NT 4.0's ping prints a line per reply and no summary, so ten replies are ten lines
+[[blob]]
+name = "guest"
+re = '(Reply from 192\.168\.0\.1: bytes=32 time[<=]\d+ms TTL=\d+\s+){10}'

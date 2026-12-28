@@ -1,0 +1,20 @@
+name = "origin200-net-address-override"
+about = """origin200-net on the same machine and Setup disk, with a user NetworkAddress of 02:00:00:aa:bb:cc written on the run's copy of the disk under the adapter's Parameters key, as a user adds it: every IPv4 frame from the guest must carry that address, not the machine's. The rest is origin200-net's. Not run."""
+run = "tools/bootcheck/boot origin200-net-address-override"   # no INSTALLED: the first run makes the disk through origin200-setup
+
+[[marker]]
+re = 'board Origin 200 \(IP27\)'
+
+[[marker]]
+re = 'ioc3ser: IOC3 at bus address'
+
+[[marker]]
+re = "ioc3ser: COM1 is the IOC3's port B"
+
+[[blob]]
+name = "com1"
+re = '(Reply from 198\.51\.100\.1: bytes=32 time[<=]\d+ms TTL=64\s+){10}'
+
+[[blob]]
+name = "host"
+re = '10 packets transmitted, 10 received, 0% packet loss'

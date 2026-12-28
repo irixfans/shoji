@@ -610,6 +610,49 @@ class PcapSourceTest(unittest.TestCase):
         self.assertEqual(bc.ip_source_macs(pcap([self.frame(self.H, "0a0000000001")]), "192.0.2.2"), set())
 
 
+class FakeHive:
+    """Just enough of hivex: nodes are (name, children, values) lists."""
+
+    def __init__(self, sets):
+        self.tree = ("root", [(cs, [("Services", [(n, [("Parameters", [], {})] if params else [], {}) for n, params in services], {})], {})
+                              for cs, services in sets.items()], {})
+
+    def root(self):
+        return self.tree
+
+    def node_name(self, n):
+        return n[0]
+
+    def node_children(self, n):
+        return n[1]
+
+    def node_get_child(self, n, name):
+        return next((c for c in n[1] if c[0].lower() == name.lower()), None)
+
+    def node_set_value(self, n, v):
+        n[2][v["key"]] = (v["t"], v["value"])
+
+
+class NetworkAddressTest(unittest.TestCase):
+    def values(self, h, cs, service):
+        services = h.node_get_child(h.node_get_child(h.root(), cs), "Services")
+        params = h.node_get_child(h.node_get_child(services, service), "Parameters")
+        return params and params[2]
+
+    def test_every_control_set_gets_the_string_on_the_adapter_and_not_on_the_driver_service(self):
+        services = [("bcm570x", True), ("bcm570x1", True), ("Tcpip", True)]
+        h = FakeHive({"ControlSet001": services, "ControlSet002": services})
+        self.assertEqual(bc.set_network_address(h, "02:00:00:aa:bb:cc"), ["bcm570x1", "bcm570x1"])
+        want = {"NetworkAddress": (1, "020000AABBCC\0".encode("utf-16le"))}
+        self.assertEqual(self.values(h, "ControlSet001", "bcm570x1"), want)
+        self.assertEqual(self.values(h, "ControlSet002", "bcm570x1"), want)
+        self.assertEqual(self.values(h, "ControlSet001", "bcm570x"), {})
+        self.assertEqual(self.values(h, "ControlSet001", "Tcpip"), {})
+
+    def test_a_hive_with_no_adapter_of_ours_is_reported_by_an_empty_list(self):
+        self.assertEqual(bc.set_network_address(FakeHive({"ControlSet001": [("Tcpip", True)]}), "02:00:00:aa:bb:cc"), [])
+
+
 class StationTest(unittest.TestCase):
     STATUS = "Station MAC : 02:00:00:aa:bb:cc\nGateway MAC : 02:00:de:ad:be:ef\n"
     IPCONFIG = "Ethernet adapter seeq80031:\r\n   Physical Address. . . . . . . . . : 02-00-00-AA-BB-CC\r\n"
@@ -3222,7 +3265,7 @@ class PicBedrockLineTest(unittest.TestCase):
                 for widget in ("0xa", "0xb", "0xc"):
                     line = f"PIC at widget 15, Bedrock at widget {widget} (read from its widget control register), IOC4 console at 0xc3600380"
                     self.assertTrue(bc.re.search(m["re"], line), f"{path.name}: {widget}")
-        self.assertEqual(found, 33)
+        self.assertEqual(found, 36)
 
 
 class Ip35BannerRevisionTest(unittest.TestCase):
@@ -4843,7 +4886,7 @@ class Ip27DispatchTest(unittest.TestCase):
         out = set()
         for f in CHECKS.glob("*.toml"):
             n = f.stem
-            if re.match(r"(origin200|origin2000|onyx2)-", n) and not n.endswith("-setup") and n not in self.REWRITTEN:
+            if re.match(r"(origin200|origin2000|onyx2)-", n) and not n.endswith("-setup") and n not in self.REWRITTEN and not n.endswith("-address-override"):
                 out.add(n)
         return out
 
@@ -5521,7 +5564,7 @@ class Ip22Ip32DispatchTest(unittest.TestCase):
     HAVE = {"indy-setup", "o2-setup", "o2-16-setup", "o2-32-setup"}
 
     def names(self):
-        return {f.stem for f in CHECKS.glob("*.toml") if re.match(r"(o2|indy|indigo2)-", f.stem) and not f.stem.endswith("-setup") and f.stem not in self.REWRITTEN}
+        return {f.stem for f in CHECKS.glob("*.toml") if re.match(r"(o2|indy|indigo2)-", f.stem) and not f.stem.endswith(("-setup", "-address-override")) and f.stem not in self.REWRITTEN}
 
     def run_for(self, check, have=None, answers=True, install_disk=None, provenance=False):
         with tempfile.TemporaryDirectory() as d:
@@ -6183,7 +6226,7 @@ class Ip35Ip30DispatchTest(unittest.TestCase):
 
     def names(self):
         return {f.stem for f in CHECKS.glob("*.toml") if re.match(r"(origin300|origin350|onyx350|tezro|fuel|octane2?)-", f.stem)
-                and not f.stem.endswith("-setup") and f.stem not in self.OUTSIDE}
+                and not f.stem.endswith(("-setup", "-address-override")) and f.stem not in self.OUTSIDE}
 
     def run_for(self, check, repo=None, have=None, install_disk=False, provenance=False, pre=""):
         with tempfile.TemporaryDirectory() as d:
@@ -6776,6 +6819,18 @@ class Ip35Ip30SetupWiringTest(unittest.TestCase):
 
 class NetAddressCheckTest(unittest.TestCase):
     BOOT = (HERE / "boot").read_text()
+    OVERRIDES = ("indy", "indigo2", "o2", "octane", "origin200", "origin300", "fuel", "origin350", "tezro", "onyx350")
+
+    def test_an_override_check_is_its_net_check_under_its_own_name(self):
+        aliased = re.search(r"(?m)^(\S+)\)\n  station_override=\S+ check=\$\{check%-address-override\}", self.BOOT).group(1).split("|")
+        self.assertEqual(sorted(aliased), sorted(f"{m}-net-address-override" for m in self.OVERRIDES))
+        for m in self.OVERRIDES:
+            base, over = (tomllib.loads((CHECKS / f"{m}-net{x}.toml").read_text()) for x in ("", "-address-override"))
+            self.assertEqual(over["name"], f"{m}-net-address-override")
+            self.assertEqual(over["run"], base["run"].replace(f"boot {m}-net", f"boot {m}-net-address-override"))
+            self.assertEqual({k: v for k, v in over.items() if k not in ("name", "about", "run")},
+                             {k: v for k, v in base.items() if k not in ("name", "about", "run")}, m)
+
     def station(self, check, net_ip35=""):
         block = re.search(r"(?ms)^case \$check:\$net_ip35 in\n.*?^esac$", self.BOOT).group(0)
         script = f'check={check} net_ip35={net_ip35}\n{block}\nprintf %s "$station_mac"'
@@ -6797,18 +6852,18 @@ class NetAddressCheckTest(unittest.TestCase):
         self.assertIn('[ -z "$station_mac" ] || [ $port = ip22 ] || net_pcap', self.BOOT)
         self.assertEqual(len(re.findall(r'bootcheck" pcap ', self.BOOT)), 1)
 
-    def test_a_wrong_source_address_fails_the_run(self):
+    def test_a_wrong_source_address_fails_the_run_and_the_override_is_the_one_wanted(self):
         fn = re.search(r"(?ms)^net_pcap\(\) \{\n.*?^\}$", self.BOOT).group(0)
         with tempfile.TemporaryDirectory() as d:
             frames = []
             for i in range(10):
                 for a, b, t, ident in ((2, 1, 8, 1), (1, 2, 0, 1), (1, 2, 8, 7), (2, 1, 0, 7)):
                     f = bytearray(echo_frame((198, 51, 100, a), (198, 51, 100, b), t, ident, i))
-                    f[6:12] = bytes.fromhex("080069123456" if a == 2 else "0a0000000001")
+                    f[6:12] = bytes.fromhex("020000aabbcc" if a == 2 else "0a0000000001")
                     frames.append(bytes(f))
             pathlib.Path(d, "net.pcap").write_bytes(pcap(frames))
-            for station, want in (("08:00:69:12:34:56", ""), ("08:00:69:0e:9a:14", " --failed pcap")):
-                script = f'here={HERE} out={d} failed= station_mac={station}\n{fn}\nnet_pcap >/dev/null\nprintf %s "$failed"'
+            for override, want in (("02:00:00:aa:bb:cc", ""), ("", " --failed pcap")):
+                script = f'here={HERE} out={d} failed= station_mac=08:00:69:0e:9a:14 station_override={override}\n{fn}\nnet_pcap >/dev/null\nprintf %s "$failed"'
                 self.assertEqual(subprocess.run(["bash", "-euc", script], capture_output=True, text=True, check=True).stdout, want)
 
 

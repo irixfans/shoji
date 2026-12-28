@@ -1,0 +1,70 @@
+name = "octane-net-address-override"
+about = """octane-net on the same machine and Setup disk, with a user NetworkAddress of 02:00:00:aa:bb:cc written on the run's copy of the disk under the adapter's Parameters key, as a user adds it: every IPv4 frame from the guest must carry that address, not the machine's. The rest is octane-net's. Not run."""
+run = "tools/bootcheck/boot octane-net-address-override"
+
+[[marker]]
+re = 'entered from the PROM: layer [0-9]+ bytes, RAM 128 MiB from its bank descriptors'
+
+[[marker]]
+re = 'board Octane \(IP30\), CPU R10000, RAM 128 MiB'
+
+[[marker]]
+re = 'Octant HAL \(IP30\): HEART 0x[0-9a-f]{8}, Bridge 0x[0-9a-f]{8} at widget 15, Count [0-9]+ Hz'
+
+[[marker]]
+re = 'Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381'
+
+[[marker]]
+re = '1 System Processor \['
+
+# the serial driver starts before the keyboard driver on this disk. ioc3net.sys reports only to the debugger port, so its start is judged by the pings
+[[marker]]
+re = 'ioc3ser: IOC3 at bus address [0-9a-f]{8}'
+
+[[marker]]
+re = 'ioc3kbd: keyboard reset replies 00aafa02'
+
+[[marker]]
+re = 'ioc3kbd: mouse reset replies 00aafa03'
+
+[[marker]]
+re = 'ioc3kbd: ready'
+
+# the Logon Information dialog: title bar, prompt and user name; the password field is left out because its caret blinks
+# the crops are octane-desktop's, taken before the Setup disk drew with bochsvga.sys: not recorded on this disk
+[[screen]]
+shot = "logon-dialog"
+crop = [208, 128, 384, 100]
+sha256 = "692e111f634c65d09756e8e62c01c075065c08d35816468c06e7484e1a9314db"
+
+# the taskbar's Start button, drawn once the desktop is up
+[[screen]]
+shot = "desktop"
+crop = [0, 572, 58, 28]
+sha256 = "232697a25424cfe697671de9299fdcf3fed99a1cfc219acfec1abfbe691c36df"
+
+# the Begin Logon box, up before Ctrl+Alt+Delete: boot waits for it
+[begin_logon]
+crop = [236, 160, 326, 120]
+sha256 = "ade5cf00b09a91860c14dadae0c317e16b86ff715ce7bb2289f8392a8ec369d2"
+
+[[blob]]
+name = "guest"
+re = '(Reply from 198\.51\.100\.1: bytes=32 time[<=]\d+ms TTL=64\s+){10}'
+
+[[blob]]
+name = "guest1400"
+re = '(Reply from 198\.51\.100\.1: bytes=1400 time[<=]\d+ms TTL=64\s+){10}'
+
+# the adapter's name is the INF's ProductHardware description, which ipconfig /all prints (SGI IOC3 Ethernet)
+[[blob]]
+name = "adapter"
+re = 'Description[ .]*: SGI IOC3 Ethernet\s+IP Address[ .]*: 198\.51\.100\.2'
+
+[[blob]]
+name = "host"
+re = '10 packets transmitted, 10 received, 0% packet loss'
+
+[[blob]]
+name = "host1400"
+re = '10 packets transmitted, 10 received, 0% packet loss'

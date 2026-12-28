@@ -598,6 +598,20 @@ def ip_source_macs(pcap: bytes, ip: str) -> set[str]:
             if len(f) >= 34 and f[12:14] == b"\x08\x00" and f[14] >> 4 == 4 and ".".join(map(str, f[26:30])) == ip}
 
 
+def set_network_address(h, mac: str) -> list[str]:
+    """Sets the user's `NetworkAddress` override on every SGI Ethernet adapter in an open hivex SYSTEM hive; returns the adapters' service names."""
+    value = (mac.replace(":", "").upper() + "\0").encode("utf-16le")
+    done = []
+    for cs in h.node_children(h.root()):
+        if not h.node_name(cs).startswith("ControlSet"):
+            continue
+        for n in h.node_children(h.node_get_child(cs, "Services")):
+            if re.fullmatch(r"(ioc3net|seeq8003|macenet|bcm570x)\d+", h.node_name(n)):
+                h.node_set_value(h.node_get_child(n, "Parameters"), {"key": "NetworkAddress", "t": 1, "value": value})
+                done.append(h.node_name(n))
+    return done
+
+
 def station_problems(want: str, status: str, ipconfig: str) -> list[str]:
     """For iris, which captures no frames: the chip's station register (`seeq status`) and NT's own `ipconfig /all` must both hold `want`."""
     problems = []
@@ -1541,6 +1555,9 @@ def main() -> int:
     p.add_argument("--host", required=True)
     p.add_argument("--count", type=int, required=True, help="answered echoes wanted each way")
     p.add_argument("--guest-mac", help="the station address the machine was configured with: every IPv4 frame from the guest must carry it")
+    na = sub.add_parser("netaddr", help="set NetworkAddress on every SGI Ethernet adapter of an installed NT SYSTEM hive (needs hivex)")
+    na.add_argument("hive", type=pathlib.Path)
+    na.add_argument("mac")
     stn = sub.add_parser("station", help="compare iris's station register and the guest's ipconfig with the address wanted")
     stn.add_argument("--want", required=True)
     stn.add_argument("--status", type=pathlib.Path, required=True, help="a file holding iris's `seeq status`")
@@ -1591,6 +1608,13 @@ def main() -> int:
             bad |= seen != {a.guest_mac.lower()}
         print(f"bootcheck: pcap: {'FAILED' if bad else 'ok'}")
         return 1 if bad else 0
+    if a.cmd == "netaddr":
+        import hivex
+        h = hivex.Hivex(str(a.hive), write=True)
+        done = set_network_address(h, a.mac)
+        h.commit(None)
+        print(f"bootcheck: netaddr: {a.mac} on {', '.join(done) or 'no SGI adapter'}")
+        return 0 if done else 1
     if a.cmd == "station":
         problems = station_problems(a.want, a.status.read_text(errors="replace"), a.ipconfig.read_text(errors="replace"))
         for line in problems:

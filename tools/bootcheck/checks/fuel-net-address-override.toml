@@ -1,0 +1,93 @@
+name = "fuel-net-address-override"
+about = """fuel-net on the same machine and Setup disk, with a user NetworkAddress of 02:00:00:aa:bb:cc written on the run's copy of the disk under the adapter's Parameters key, as a user adds it: every IPv4 frame from the guest must carry that address, not the machine's. The rest is fuel-net's. Not run."""
+run = "IP35PROM_PAYLOAD=.../ip35prom.payload.bin tools/bootcheck/boot fuel-net-address-override"
+
+[[marker]]
+re = 'shim: sector 0 rewritten with the dual-order block and the stub; the mode word is still big-endian'
+
+[[marker]]
+re = 'shim: record and layer written to the flash tail'
+
+[[marker]]
+re = 'shim: mode word bit 15 cleared'
+
+[[marker]]
+re = 'entered from the boot block: record for IP35'
+
+[[marker]]
+re = 'RAM 256 MiB from the PROM.s memory configuration \(its top answers\)'
+
+[[marker]]
+re = 'board Fuel \(IP34\), CPU R14000, RAM 512 MiB'
+
+[[marker]]
+re = 'Sindows HAL \(IP35\): Bedrock 0x2c1100[0-9a-f]{2}, XBridge 0x2d002049 at widget 14, nasid 0, cpu A, Count [0-9]+ Hz'
+
+[[marker]]
+re = 'Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381'
+
+[[marker]]
+re = '1 System Processor \['
+
+[[marker]]
+re = 'ioc3kbd: keyboard reset replies 00aafa02'
+
+[[marker]]
+re = 'ioc3kbd: mouse reset replies 00aafa03'
+
+[[marker]]
+re = 'ioc3kbd: ready'
+
+# the Logon Information dialog, reached by Ctrl+Alt+Delete typed on the IOC3's PS/2 keyboard
+[[screen]]
+shot = "logon-dialog"
+crop = [128, 90, 385, 100]
+sha256 = "3c5d8361c289191c686795e315b61c2d53501e453d8e06947f1aaeb6be94da9c"
+
+# the taskbar's Start button, drawn once Enter has logged on
+[[screen]]
+shot = "desktop"
+crop = [0, 452, 58, 28]
+sha256 = "1c52c4c0c3e44327f5daafacf1457892ed2164d3d9040bec8109c771360df930"
+
+# the Begin Logon box, up before Ctrl+Alt+Delete: boot waits for it
+[begin_logon]
+crop = [160, 125, 320, 110]
+sha256 = "e3c5d1fc2b670a651b33f8b6cd7041f5a32e4f2f22df46966f1d7b4d4926e721"
+
+[[blob]]
+name = "guest"
+re = '(Reply from 198\.51\.100\.1: bytes=32 time[<=]\d+ms TTL=64\s+){10}'
+
+[[blob]]
+name = "guest1400"
+re = '(Reply from 198\.51\.100\.1: bytes=1400 time[<=]\d+ms TTL=64\s+){10}'
+
+# the adapter's name is the INF's ProductHardware description, which ipconfig /all prints
+[[blob]]
+name = "adapter"
+re = 'Description[ .]*: SGI IOC3 Ethernet\s+IP Address[ .]*: 198\.51\.100\.2'
+
+[[blob]]
+name = "host"
+re = '10 packets transmitted, 10 received, 0% packet loss'
+
+[[blob]]
+name = "host1400"
+re = '10 packets transmitted, 10 received, 0% packet loss'
+
+# NDIS maps the IOC3's registers and registers its interrupt on the registry's bus; head F is PCI bus 1 (BusNumber 0 sent both to head E, where no IOC3 is)
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Services\ioc3net1\Parameters'
+name = "BusType"
+value = "dword:00000005"
+
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Services\ioc3net1\Parameters'
+name = "BusNumber"
+value = "dword:00000001"
+
+# winmsd's IRQ report: vector and level are what ioc3net registered. The IOC3's Ethernet INTA is head F input 4, level 5; level 1 is the SuperIO line ioc3ser and ioc3kbd share
+[[fact]]
+section = "winmsd"
+re = '^ioc3net +5 +5 +0x[0-9a-f]+$'

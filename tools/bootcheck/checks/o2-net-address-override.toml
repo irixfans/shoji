@@ -1,0 +1,55 @@
+name = "o2-net-address-override"
+about = """o2-net on the same machine and Setup disk, with a user NetworkAddress of 02:00:00:aa:bb:cc written on the run's copy of the disk under the adapter's Parameters key, as a user adds it: every IPv4 frame from the guest must carry that address, not the machine's. The rest is o2-net's. Not run."""
+run = "tools/bootcheck/boot o2-net-address-override"
+
+[[marker]]
+re = 'Starting up the system'
+
+[[marker]]
+re = 'arcfw: NT ARC layer in the PROM, CPU MIPS-R5000'
+
+[[marker]]
+re = 'scsi\(0\) target 1: '
+
+[[marker]]
+re = 'Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381'
+
+# the Begin Logon box, up before Ctrl+Alt+Delete: boot waits for it
+# measured at 1280 x 1024 on this stack by o2-gdi-scene-8 (the same crop and hash)
+[begin_logon]
+crop = [575, 303, 225, 112]
+sha256 = "01c86b8cf3e3c41ff3612f57f5ce94de13a7dd500a247f2d297c819948d32fe0"
+
+# the Logon Information dialog: title bar, prompt and user name; the password field is left out because its caret blinks
+# measured at 1280 x 1024 on this stack by o2-gdi-scene-8 (the same crop and hash)
+[[screen]]
+shot = "logon-dialog"
+crop = [448, 270, 384, 100]
+sha256 = "a8a992a8463d0b01e2ee49e413ce8eb0c7d9e8d398adb5f2917f3b50e9ddabe0"
+
+# the taskbar's Start button, drawn once the desktop is up
+# measured at 1280 x 1024 on this stack by o2-gdi-scene-8 (the same crop and hash)
+[[screen]]
+shot = "desktop"
+crop = [0, 997, 58, 27]
+sha256 = "9dd29190eb2986ca434ebd28df85dc8e0c327ed38a2745f28c71b8a2c5619624"
+
+[[blob]]
+name = "guest"
+re = '(Reply from 198\.51\.100\.1: bytes=32 time[<=]\d+ms TTL=64\s+){10}'
+
+[[blob]]
+name = "guest1400"
+re = '(Reply from 198\.51\.100\.1: bytes=1400 time[<=]\d+ms TTL=64\s+){10}'
+
+[[blob]]
+name = "adapter"
+re = 'Description[ .]*: SGI MACE Ethernet\s+IP Address[ .]*: 198\.51\.100\.2'
+
+[[blob]]
+name = "host"
+re = '10 packets transmitted, 10 received, 0% packet loss'
+
+[[blob]]
+name = "host1400"
+re = '10 packets transmitted, 10 received, 0% packet loss'
