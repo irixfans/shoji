@@ -1,5 +1,14 @@
 # O2 PROM from the decompile-to-Rust pipeline
 
+## 2026-12-27: the r25 units reach the IRIX console login
+
+Big-endian, `--trap-missing`, on QEMU's O2 without `-icount`. With every unit linked (1428 routines, none left out),
+menu option 1 reaches `o2-6530 console login:`. The menu's item numbers are still missing (`) Start System`).
+
+The passing units, plus `sprintn` (0x8104512c) and 23 more non-passing ones forced in one per trap (1338 routines),
+reach the same login. The units directory was emptied during that run, so steps 13 to 23 used units rebuilt from the
+all-linked crate.
+
 ## 2026-12-26: everything linked reaches the IRIX console login
 
 The newest units (1296 of 1425 pass their check) declare `cache_decode_config` and `run_boot_action` with `u32`, and
