@@ -1,0 +1,347 @@
+#!/usr/bin/env python3
+"""Regenerate the run results on the docs/status pages from the records in docs/status/runs.
+
+usage: statuspages [--check] [--status DIR] [--checks DIR]
+
+  (no option)  rewrite the pages in DIR
+  --check      exit 1 if a page is stale; change nothing
+
+A record is one TOML file per sweep:
+
+  main = "868fad477"                  # shoji revision
+  qemu = "sgi-origami-11.1.90-21"
+  iris = "v2026.12.26"
+  [[run]]
+  check = "fuel-setup"                # a name in tools/bootcheck/checks
+  date = 2026-12-27T12:49:44-07:00    # when it finished, with its zone
+  verdict = "pass"                    # or "fail"
+
+A check's newest run decides its verdict. A features.md row is judged by the checks it names in
+backticks: a `works`, `partial` or `VGA stand-in` state reads `failing` if one of them failed and
+`no current run` if none has a record; the judged state is kept in an HTML comment and comes back
+with a passing record. Prose is never rewritten.
+
+Exit status: 0 fresh or rewritten, 1 stale (--check), 2 refused: a record or page is malformed,
+and nothing is written.
+"""
+import argparse
+import collections
+import datetime
+import os
+import re
+import sys
+import tomllib
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+STATUS = os.path.join(HERE, "..", "..", "docs", "status")
+CHECKS = os.path.join(HERE, "..", "bootcheck", "checks")
+
+# Each machine page and the check-name prefixes that are its machine's.
+PAGES = {
+    "ia64-altix.md": ("altix",),
+    "ip17-crimson.md": ("crimson",),
+    "ip19-challenge-onyx.md": ("challenge", "onyx"),
+    "ip20-indigo.md": ("indigo",),
+    "ip22-indigo2.md": ("indigo2",),
+    "ip22-indy.md": ("indy",),
+    "ip27-onyx2.md": ("onyx2",),
+    "ip27-origin-200.md": ("origin200",),
+    "ip27-origin-2000.md": ("origin2000",),
+    "ip30-octane.md": ("octane", "octane2"),
+    "ip32-o2.md": ("o2",),
+    "ip35-fuel.md": ("fuel",),
+    "ip35-onyx-350.md": ("onyx350",),
+    "ip35-origin-300.md": ("origin300",),
+    "ip35-origin-350.md": ("origin350",),
+    "ip35-tezro.md": ("tezro",),
+    "x86-visual-workstation.md": ("visws",),
+}
+
+PROVEN = ("works", "partial", "VGA stand-in")   # states that claim a pass, so a record decides them
+STATES = (*PROVEN, "blocked", "not started")
+COUNTED = (*STATES, "failing", "no current run")
+NONE = "no current run"
+LAST = "Last run"
+
+BEGIN, END = "<!-- statuspages:begin -->", "<!-- statuspages:end -->"
+DELIMITER = re.compile(r"\|(\s*:?-+:?\s*\|)+")
+MARKED = re.compile(r"(?:failing|no current run) <!-- (.+) -->")
+
+Run = collections.namedtuple("Run", "check date verdict main qemu iris")
+
+
+class Refused(Exception):
+    pass
+
+
+def read_record(path):
+    try:
+        with open(path, "rb") as f:
+            data = tomllib.load(f)
+    except (tomllib.TOMLDecodeError, UnicodeDecodeError) as e:
+        raise Refused(f"{path}: {e}")
+
+    def table(value, keys, where):
+        if not isinstance(value, dict) or set(value) != set(keys):
+            raise Refused(f"{where}: needs exactly the keys {', '.join(keys)}")
+
+    table(data, ("main", "qemu", "iris", "run"), path)
+    revisions = [data[k] for k in ("main", "qemu", "iris")]
+    if not all(isinstance(v, str) and v for v in revisions) or not isinstance(data["run"], list):
+        raise Refused(f"{path}: main, qemu and iris are strings and run is a list of tables")
+    runs, seen = [], set()
+    for n, entry in enumerate(data["run"], 1):
+        where = f"{path}: run {n}"
+        table(entry, ("check", "date", "verdict"), where)
+        check, date, verdict = entry["check"], entry["date"], entry["verdict"]
+        if not isinstance(check, str) or not check or check in seen:
+            raise Refused(f"{where}: check is a name, once per sweep")
+        if not isinstance(date, datetime.datetime) or date.tzinfo is None:
+            raise Refused(f"{where}: {check}: date needs a time and a zone")
+        if verdict not in ("pass", "fail"):
+            raise Refused(f"{where}: {check}: verdict is pass or fail")
+        seen.add(check)
+        runs.append(Run(check, date, verdict, *revisions))
+    return runs
+
+
+def latest_runs(status):
+    directory = os.path.join(status, "runs")
+    latest = {}
+    for name in sorted(os.listdir(directory)):
+        if name.endswith(".toml"):
+            for run in read_record(os.path.join(directory, name)):
+                if run.check not in latest or run.date > latest[run.check].date:
+                    latest[run.check] = run
+    return latest
+
+
+def cells(line):
+    """A table row's cells as written, escapes included."""
+    body = line.strip()[1:]
+    if body.endswith("|") and not body.endswith("\\|"):
+        body = body[:-1]
+    return [c.strip() for c in re.split(r"(?<!\\)\|", body)]
+
+
+def row(values):
+    return "| " + " | ".join(values) + " |"
+
+
+def tables(lines):
+    """Yield (first, end, header) for each markdown table: lines[first:end]."""
+    i = 0
+    while i < len(lines):
+        if lines[i].startswith("|") and i + 1 < len(lines) and DELIMITER.fullmatch(lines[i + 1].strip()):
+            j = i + 2
+            while j < len(lines) and lines[j].startswith("|"):
+                j += 1
+            yield i, j, cells(lines[i])
+            i = j
+        else:
+            i += 1
+
+
+def set_column(lines, first, end, header, name, value, where):
+    """Add or replace the generated column `name`; value(cells) may also edit the other cells."""
+    have = name in header
+    if have and header[-1] != name:
+        raise Refused(f"{where}:{first + 1}: the {name} column is generated and must be last")
+    width = len(header) - have
+    lines[first] = row([*header[:width], name])
+    lines[first + 1] = "|" + "---|" * (width + 1)
+    for i in range(first + 2, end):
+        values = cells(lines[i])
+        if len(values) != len(header):
+            raise Refused(f"{where}:{i + 1}: {len(values)} cells, the header has {len(header)}")
+        values = values[:width]
+        last = value(values, i)
+        lines[i] = row([*values, last])
+
+
+def day(runs):
+    return max(r.date for r in runs).date().isoformat()
+
+
+def names(checks):
+    return ", ".join(f"`{c}`" for c in checks)
+
+
+def judge(cell, latest, known):
+    """(verdict, Last run cell) for the checks a cell of prose names: verdict is pass, fail or None."""
+    named = [n for n in dict.fromkeys(re.findall(r"`([^`]+)`", cell)) if n in known]
+    ran = [latest[n] for n in named if n in latest]
+    failed = [r.check for r in ran if r.verdict == "fail"]
+    if failed:
+        return "fail", f"fail: {names(failed)}"
+    if ran:
+        return "pass", f"pass {len(ran)} of {len(named)} ({day(ran)})"
+    return None, NONE
+
+
+def tally(runs):
+    if not runs:
+        return NONE
+    passed = sum(r.verdict == "pass" for r in runs)
+    return f"{passed} pass, {len(runs) - passed} fail ({day(runs)})"
+
+
+def block(runs, link_failures):
+    if not runs:
+        return f"**Run results** (generated by `tools/statuspages` from [the run records](runs/)): {NONE}."
+    text = f"**Run results** (generated by `tools/statuspages` from [the run records](runs/)): {tally(runs)}, on "
+    parts = []
+    for label, field in (("shoji", "main"), ("QEMU", "qemu"), ("iris", "iris")):
+        parts.append(f"{label} {names(sorted({getattr(r, field) for r in runs}))}")
+    text += "; ".join(parts) + "."
+    failed = sorted(r.check for r in runs if r.verdict == "fail")
+    if failed and link_failures:
+        text += f" Failing: {names(failed)}."
+    return text
+
+
+def set_block(lines, text, after, where):
+    wanted = [BEGIN, text, END]
+    if BEGIN in lines:
+        first = lines.index(BEGIN)
+        if END not in lines[first:]:
+            raise Refused(f"{where}: {BEGIN} without {END}")
+        lines[first:lines.index(END, first) + 1] = wanted
+        return
+    at = after(lines)
+    if at is None:
+        raise Refused(f"{where}: nowhere to put the run results")
+    lines[at:at] = ["", *wanted]
+
+
+def after_overview_link(lines):
+    return next((i + 1 for i, line in enumerate(lines) if line.startswith("[Status overview]")), None)
+
+
+def features_page(lines, latest, known):
+    set_block(lines, block(list(latest.values()), False), after_overview_link, "features.md")
+    counts, section = {}, None
+    found = list(tables(lines))
+    for first, end, header in found:
+        if header[:2] != ["Feature", "State"]:
+            continue
+        section = next((l[3:] for l in reversed(lines[:first]) if l.startswith("## ")), "")
+        count = counts.setdefault(section, collections.Counter())
+
+        def state_and_runs(values, i):
+            marked = MARKED.fullmatch(values[1])
+            state = marked[1] if marked else values[1]
+            if state not in STATES:
+                raise Refused(f"features.md:{i + 1}: unknown state '{values[1]}'")
+            verdict, last = judge(values[2], latest, known)
+            shown = state
+            if state in PROVEN and verdict != "pass":
+                shown = "failing" if verdict == "fail" else NONE
+            values[1] = shown if shown == state else f"{shown} <!-- {state} -->"
+            count[shown] += 1
+            return last
+
+        set_column(lines, first, end, header, LAST, state_and_runs, "features.md")
+
+    glance = [t for t in found if t[2][:2] == ["Machine", "works"]]
+    if len(glance) != 1:
+        raise Refused("features.md: needs one At a glance table (Machine, works, ...)")
+    first, end, header = glance[0]
+    rows = []
+    for i in range(first + 2, end):
+        values = cells(lines[i])
+        # a section's heading is the machine's name followed by its platform
+        found_in = [c for section, c in counts.items() if section.startswith(values[0] + " ")]
+        if len(values) != len(header) or len(found_in) != 1:
+            raise Refused(f"features.md: {values[0]}: no one feature table for this At a glance row, or a wrong cell count")
+        rows.append(row([values[0], *(str(found_in[0][s]) for s in COUNTED), values[-1]]))
+    head = ["Machine", *COUNTED, header[-1]]
+    lines[first:end] = [row(head), "|" + "---|" * len(head), *rows]
+
+
+def machine_runs(page, latest):
+    prefixes = tuple(p + "-" for p in PAGES[page])
+    return [r for name, r in sorted(latest.items()) if name.startswith(prefixes)]
+
+
+def overview_page(lines, latest):
+    """Fill the overview's Last runs column; return the machine pages it lists."""
+    pages = []
+
+    def before_table(lines):
+        return next((first - 1 for first, _, h in tables(lines) if h[:1] == ["Machine"]), None)
+
+    set_block(lines, block(list(latest.values()), False), before_table, "README.md")
+    for first, end, header in list(tables(lines)):
+        if header[:1] != ["Machine"] or "Page" not in header:
+            continue
+        at = header.index("Page")
+
+        def runs(values, i):
+            link = re.search(r"\]\(([^)#]+)\)", values[at])
+            if not link or link[1] not in PAGES:
+                raise Refused(f"README.md:{i + 1}: not a machine page statuspages knows: {values[at]}")
+            pages.append(link[1])
+            return tally(machine_runs(link[1], latest))
+
+        set_column(lines, first, end, header, "Last runs", runs, "README.md")
+    if not pages:
+        raise Refused("README.md: no machine table (Machine, ..., Page)")
+    return pages
+
+
+def machine_page(lines, page, latest, known):
+    set_block(lines, block(machine_runs(page, latest), True), after_overview_link, page)
+    for first, end, header in list(tables(lines)):
+        if "State" in header:
+            set_column(lines, first, end, header, LAST,
+                       lambda values, i: judge(" ".join(values), latest, known)[1], page)
+
+
+def render(status, checks):
+    """{page: (old text, new text)} for every generated page."""
+    latest = latest_runs(status)
+    known = set(latest) | {n[:-len(".toml")] for n in os.listdir(checks) if n.endswith(".toml")}
+    out = {}
+
+    def edit(page, generate):
+        with open(os.path.join(status, page), encoding="utf-8") as f:
+            old = f.read()
+        lines = old.split("\n")
+        result = generate(lines)
+        out[page] = (old, "\n".join(lines))
+        return result
+
+    edit("features.md", lambda lines: features_page(lines, latest, known))
+    for page in edit("README.md", lambda lines: overview_page(lines, latest)):
+        edit(page, lambda lines: machine_page(lines, page, latest, known))
+    return out
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description="Regenerate the run results on the docs/status pages.")
+    parser.add_argument("--check", action="store_true", help="exit 1 if a page is stale, and change nothing")
+    parser.add_argument("--status", default=STATUS, help="the status directory (default: docs/status of this checkout)")
+    parser.add_argument("--checks", default=CHECKS, help="the check files (default: tools/bootcheck/checks)")
+    args = parser.parse_args(argv)
+    try:
+        pages = render(args.status, args.checks)
+    except (Refused, OSError) as e:
+        print(f"statuspages: refused, nothing written:\n{e}", file=sys.stderr)
+        return 2
+    stale = [page for page, (old, new) in pages.items() if old != new]
+    if not stale:
+        print("statuspages: the status pages are up to date")
+        return 0
+    if args.check:
+        print(f"statuspages: stale: {', '.join(stale)}; run tools/statuspages/statuspages", file=sys.stderr)
+        return 1
+    for page in stale:
+        with open(os.path.join(args.status, page), "w", encoding="utf-8") as f:
+            f.write(pages[page][1])
+    print(f"statuspages: rewrote {', '.join(stale)}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
