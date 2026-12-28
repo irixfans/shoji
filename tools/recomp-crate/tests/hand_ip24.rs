@@ -27,6 +27,7 @@ const STAND_INS: &[&str] = &[
     "restore_vectors",
     "delay_us",
     "print_message",
+    "write_back_dcache",
 ];
 
 // translated units with the translator's types: two callees, and a caller of hand-written routines

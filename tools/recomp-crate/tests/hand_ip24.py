@@ -265,7 +265,10 @@ class Routines(unittest.TestCase):
 
 
     def test_the_ram_vectors_are_ours_not_copies_of_sgis_code(self):
-        b = Cpu()
+        b, flushed = Cpu(), []
+        at = b.at["write_back_dcache"]
+        args = (mc.UC_MIPS_REG_4, mc.UC_MIPS_REG_5)
+        b.uc.hook_add(unicorn.UC_HOOK_CODE, lambda uc, *a: flushed.append(tuple(map(uc.reg_read, args))), None, at, at)
         b.call("init_trap_vectors")
         entry = b.at["exception_entry"]
         word = lambda at: int.from_bytes(b.uc.mem_read(at, 4), ORDER)
@@ -275,6 +278,8 @@ class Routines(unittest.TestCase):
             self.assertEqual(((lui & 0xFFFF) << 16) + ((addiu & 0xFFFF) - ((addiu & 0x8000) << 1)) & 0xFFFFFFFF, target)
         self.assertEqual((word(0x1014), word(0x1018)), (entry, entry))
         self.assertEqual({op for op, _, _ in b.ops}, {0x15, 0x10})
+        # or a dirty line holding them is written back over what the PROM stores uncached beside them
+        self.assertEqual(flushed, [(0x80001014, 0x60)])
 
     def test_clock_ram_is_copied_and_then_read_again(self):
         b, reads = Cpu(), []

@@ -38,5 +38,7 @@ With Status.BEV clear the vectors are in RAM. SGI's routine at 0xbfc0edf8 copies
 0x80000000, 0x80000080, 0x80000100 and 0x80000180, clears the words at 0xa8740e7c, 0xa8740e80 and 0xa8740e94, and
 stores its handlers' addresses at 0x80001014 and 0x80001018. Our image does not carry that code, so
 [`init_trap_vectors`](../../../recomp/hand/ip24/r_bfc0edf8.rs) puts a four-instruction jump to `exception_entry` at
-each vector (the cache error one through the uncached alias) and names the entry in both words. `recomp_reset` also
+each vector (the cache error one through the uncached alias) and names the entry in both words. It then writes back
+0x60 bytes from 0x80001014 with SGI's routine at 0xbfc0e14c, as SGI's does: those words share a secondary cache line
+with the ARCS system parameter block at 0x80001000, which the PROM later stores through the uncached alias. `recomp_reset` also
 calls it before SGI's set-up, so a fault is reported however early BEV is cleared.

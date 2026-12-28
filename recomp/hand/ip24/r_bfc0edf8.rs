@@ -1,3 +1,8 @@
+// top level, where the crate generator looks for what to bind
+extern "C" {
+    fn write_back_dcache(address: u32, length: i32);
+}
+
 /// Puts jumps to the runtime's exception entry at the four RAM vectors and names it in the two handler words, as SGI's
 /// copies of its own stubs would: its code is not in this image.
 ///
@@ -28,4 +33,6 @@ pub unsafe extern "C" fn init_trap_vectors() {
         recomp_rt::cache::<0x15>(line);
         recomp_rt::cache::<0x10>(line);
     }
+    // or the dirty line is written back later, over the SPB the PROM stores uncached beside these words
+    write_back_dcache(0x8000_1014, 0x60);
 }

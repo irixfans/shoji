@@ -16,3 +16,4 @@
 0xbfc0ec54	restore_vectors
 0xbfc10ab8	delay_us
 0xbfc3cac0	print_message
+0xbfc0e14c	write_back_dcache
