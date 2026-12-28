@@ -91,15 +91,15 @@ Items by stream and status. Generated from the tables of this directory.
 
 | Stream | done | done_by_host_test | needs_code | needs_guest_run_only | blocked_fact | product_has_none | not_supported | dropped | total |
 |---|---|---|---|---|---|---|---|---|---|
-| [firmware](firmware.md) | 36 | 0 | 32 | 11 | 1 | 1 | 11 | 5 | 97 |
-| [graphics](graphics.md) | 37 | 6 | 6 | 8 | 2 | 0 | 9 | 4 | 72 |
+| [firmware](firmware.md) | 38 | 0 | 38 | 3 | 1 | 1 | 11 | 5 | 97 |
+| [graphics](graphics.md) | 42 | 6 | 7 | 2 | 2 | 0 | 9 | 4 | 72 |
 | [ip22](ip22.md) | 11 | 1 | 2 | 2 | 0 | 2 | 8 | 1 | 27 |
-| [ip27](ip27.md) | 22 | 1 | 1 | 8 | 0 | 0 | 4 | 1 | 37 |
-| [ip30](ip30.md) | 15 | 1 | 0 | 6 | 0 | 1 | 4 | 1 | 28 |
-| [ip32](ip32.md) | 11 | 1 | 5 | 6 | 0 | 4 | 4 | 2 | 33 |
-| [ip35](ip35.md) | 42 | 1 | 4 | 9 | 1 | 1 | 1 | 4 | 63 |
+| [ip27](ip27.md) | 29 | 1 | 1 | 1 | 0 | 0 | 4 | 1 | 37 |
+| [ip30](ip30.md) | 20 | 1 | 0 | 1 | 0 | 1 | 4 | 1 | 28 |
+| [ip32](ip32.md) | 14 | 1 | 5 | 3 | 0 | 4 | 4 | 2 | 33 |
+| [ip35](ip35.md) | 50 | 1 | 5 | 0 | 1 | 1 | 1 | 4 | 63 |
 | this page (TOOL) | 0 | 0 | 7 | 1 | 0 | 0 | 0 | 0 | 8 |
-| **all** | **174** | **11** | **57** | **51** | **4** | **9** | **41** | **18** | **365** |
+| **all** | **204** | **11** | **65** | **13** | **4** | **9** | **41** | **18** | **365** |
 
 | **all** | **77** | **9** | **122** | **72** | **41** | **9** | **12** | **18** | **360** |
 
@@ -107,17 +107,21 @@ Code items (`needs_code`) by size. S is under a day, M is several files in one c
 
 | Stream | S | M | L | total |
 |---|---|---|---|---|
-| [firmware](firmware.md) | 9 | 12 | 11 | 32 |
-| [graphics](graphics.md) | 2 | 3 | 1 | 6 |
+| [firmware](firmware.md) | 15 | 12 | 11 | 38 |
+| [graphics](graphics.md) | 3 | 3 | 1 | 7 |
 | [ip22](ip22.md) | 1 | 0 | 1 | 2 |
 | [ip27](ip27.md) | 1 | 0 | 0 | 1 |
 | [ip30](ip30.md) | 0 | 0 | 0 | 0 |
 | [ip32](ip32.md) | 3 | 2 | 0 | 5 |
-| [ip35](ip35.md) | 3 | 2 | 0 | 5 |
+| [ip35](ip35.md) | 3 | 3 | 0 | 6 |
 | this page (TOOL) | 3 | 4 | 0 | 7 |
-| **all** | **22** | **23** | **13** | **58** |
+| **all** | **29** | **24** | **13** | **66** |
 
 | **all** | **68** | **37** | **17** | **122** |
+
+## Guest-run sweep
+
+The rows that only lacked a guest run were run once from [guest-run-sweep.toml](guest-run-sweep.toml) and [guest-run-sweep-stop.toml](guest-run-sweep-stop.toml) with `tools/checkrun`. A run key names the shoji commit, the QEMU release and the iris tag. No failure was rerun.
 
 ## Cross-cutting items
 
@@ -150,11 +154,11 @@ The verdict is what the one done rule says about the last recorded result of eac
 
 | Stream | pass stands | pass void | old pass | never run | failing | refused by the harness | no verdict | no verdict recorded | not passing | no run record kept | no recorded result | total |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
-| [firmware](firmware.md) | 6 | 8 | 11 | 1 | 9 | 1 | 0 | 0 | 0 | 0 | 0 | 36 |
-| [graphics](graphics.md) | 26 | 2 | 14 | 11 | 4 | 1 | 1 | 0 | 1 | 1 | 0 | 61 |
-| [ip22](ip22.md) | 10 | 4 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 14 |
-| [ip27](ip27.md) | 5 | 14 | 7 | 7 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 33 |
-| [ip30](ip30.md) | 17 | 0 | 1 | 1 | 3 | 0 | 0 | 0 | 0 | 0 | 0 | 22 |
-| [ip32](ip32.md) | 5 | 5 | 0 | 0 | 0 | 1 | 0 | 0 | 0 | 0 | 0 | 11 |
-| [ip35](ip35.md) | 11 | 1 | 5 | 18 | 5 | 3 | 1 | 1 | 0 | 0 | 0 | 45 |
+| [firmware](firmware.md) | 12 | 8 | 11 | 31 | 9 | 1 | 0 | 0 | 0 | 0 | 0 | 36 |
+| [graphics](graphics.md) | 27 | 2 | 14 | 43 | 4 | 1 | 1 | 0 | 1 | 1 | 0 | 61 |
+| [ip22](ip22.md) | 10 | 4 | 0 | 14 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 14 |
+| [ip27](ip27.md) | 5 | 14 | 7 | 26 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 33 |
+| [ip30](ip30.md) | 17 | 0 | 1 | 18 | 3 | 0 | 0 | 0 | 0 | 0 | 0 | 22 |
+| [ip32](ip32.md) | 5 | 5 | 0 | 10 | 0 | 1 | 0 | 0 | 0 | 0 | 0 | 11 |
+| [ip35](ip35.md) | 11 | 2 | 5 | 18 | 5 | 3 | 1 | 1 | 0 | 0 | 0 | 45 |
 | **all** | **80** | **34** | **38** | **38** | **21** | **6** | **2** | **1** | **1** | **1** | **0** | **222** |
