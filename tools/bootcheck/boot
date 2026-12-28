@@ -587,6 +587,9 @@ case $check in origin300-return) check=origin300-prom-desktop; return_check=1; o
 irix_args="" irix_id=1 irix_root=""
 # the kernel's root is the PROM's root variable, dks0d1s0 by default, which on the Fuel is the NT disk
 case $toml in fuel-return|origin350-return|onyx350-return|tezro-return) irix_id=3; irix_root="send:setenv root dks0d3s0;sleep:2;" ;; esac
+# The Fuel's, Tezro's and Onyx 350's PROM defaults to console=g; with no board it sets NoAutoLoad and goes to its menu without the countdown Esc stops
+irix_esc='expect:Starting up the system;raw:\x1b;' irix_esc2='expect:Starting up the system#2;raw:\x1b;'
+case $toml in fuel-return|onyx350-return|tezro-return) irix_esc="" irix_esc2="" ;; esac
 [ -z "$return_check" ] || [ -n "$print_res" ] || irix_args=$(irix_drive ip35 irix0 scsi.0 $irix_id) || exit 2
 # the *-le-prom-desktop checks are their twins' disk and screens reached from our little-endian PROM instead of SGI's: SGI's PROM runs once, for the shim's
 # `reflashcommit`, which writes the whole image and clears the mode word's bit 15 in one run (a reset between would start the processor big-endian on it)
@@ -1834,7 +1837,7 @@ case $check in origin350-prom-stage|origin350-prom-boot|origin350-prom-desktop|o
   pic_prelude="expect:Option?;send:5;sleep:3;send:boot -f $boot install;expect:cold reset;expect:Option?#2;send:5;sleep:3;send:boot -f $boot commit;expect:$last"
   [ -z "$le_ip35" ] || pic_prelude="expect:Option?;send:5;sleep:3;send:boot -f $boot reflashcommit;expect:$last"
   # as the Origin 300's and the Fuel's: the first boot logs on so the Run value's batch restarts NT into the PROM's menu, IRIX boots from its own disk, and the shim's commit brings NT back
-  [ -z "$return_check" ] || { pic_prelude="$pic_prelude;gate:$(gate begin-logon);key:ctrl-alt-delete;gate:$(gate logon-dialog);key:ret;expect:Starting up the system;raw:\x1b;expect:Option?#3;send:5;sleep:3;${irix_root}send:boot -f dksc(0,$irix_id,0)/unix;expect:login:;reset;expect:Starting up the system#2;raw:\x1b;expect:Option?#4;send:5;sleep:3;send:boot -f $boot commit"; export EXPECT_SECS=${EXPECT_SECS:-1800}; }
+  [ -z "$return_check" ] || { pic_prelude="$pic_prelude;gate:$(gate begin-logon);key:ctrl-alt-delete;gate:$(gate logon-dialog);key:ret;${irix_esc}expect:Option?#3;send:5;sleep:3;${irix_root}send:boot -f dksc(0,$irix_id,0)/unix;expect:login:;reset;${irix_esc2}expect:Option?#4;send:5;sleep:3;send:boot -f $boot commit"; export EXPECT_SECS=${EXPECT_SECS:-1800}; }
   DEVARC_SEQ=$seq DEVARC_NVRAM="$out/stores" DEVARC_MACHINE=$machine DEVARC_SMP=$smp DEVARC_MEM=$mem DEVARC_STOP_AFTER=$stop DEVARC_SHOTS=$shots DEVARC_INPUT=$keys \
   DEVARC_PRELUDE=$pic_prelude \
   DEVARC_QEMU_ARGS="$nt_disk -drive if=none,id=b0,file=$out/boot.img,format=raw,snapshot=on -device scsi-hd,bus=scsi.0,scsi-id=2,drive=b0 $irix_args ${BOOT_QEMU_EXTRA:-}" \
@@ -2609,13 +2612,14 @@ elif [ $port = ip35 ] && { [ -n "${usb:-}" ] || [ -n "$audio_ip35" ] || [ $stage
     secs=${SECS:-2400}
   fi
   if [ -n "$vpro_prom" ]; then
+    # With console=d the Fuel's PROM autoboots (its AutoLoad default is Yes), past the menu the run types at
     # The PROM keeps `console` in the base I/O's NVRAM (chips platforms/ip35/prom-environment.md), not in the flash ip35flash seeds, and a new store holds no table: the PROM
     # writes its defaults (console g) on its first run, and a hand-built table must hold every row. So a first run with no V12, whose menu is on the serial line,
     # sets console through the PROM's own monitor, and the V12 run below starts from that store (a PROM run on a new store does not persist its writes unless the flash is bound with it). It runs before proof_stage, whose DEVARC_SCRIPT the runner would otherwise wait on.
     init=$(machine_init)
     rm -rf "$out/stores"
     "$init" --machine "$machine" --boot-prom "$IP35PROM_PAYLOAD" "$out/stores" >"$out/init.log" 2>&1 || { tail -5 "$out/init.log"; exit 1; }
-    DEVARC_NVRAM=$out/stores DEVARC_NVRAM_KEEP=1 DEVARC_PRELUDE='expect:Option?;send:5;expect:>> ;send:setenv console d;expect:>> #2;send:printenv console;expect:>> #3' DEVARC_MACHINE=$machine DEVARC_MEM=$mem DEVARC_SMP=$smp DEVARC_STOP_AFTER=2 DEVARC_QUIT=1 \
+    DEVARC_NVRAM=$out/stores DEVARC_NVRAM_KEEP=1 DEVARC_PRELUDE='expect:Option?;send:5;expect:>> ;send:setenv console d;expect:>> #2;send:printenv AutoLoad;expect:>> #3;send:setenv AutoLoad No;expect:>> #4;send:printenv console;expect:>> #5' DEVARC_MACHINE=$machine DEVARC_MEM=$mem DEVARC_SMP=$smp DEVARC_STOP_AFTER=2 DEVARC_QUIT=1 \
       DEVARC_QEMU_ARGS="-vga none -device VGA,bus=head-e.0,addr=2,romfile=,vgamem_mb=1" \
       python3 "$repo/devarc/run-qemu.py" ip35prom "$QEMU" "$out/node-flash.raw" - "$out/prom-init.log" 600
     [ "$(dd if="$out/stores/nvram0.raw" bs=1 skip=15 count=1 2>/dev/null)" = d ] || { echo "boot: the PROM's first run left the console row of $out/stores/nvram0.raw unset (see $out/prom-init.log)" >&2; exit 1; }
@@ -2637,7 +2641,7 @@ elif [ $port = ip35 ] && { [ -n "${usb:-}" ] || [ -n "$audio_ip35" ] || [ $stage
     if [ -n "$return_check" ]; then
       # the first boot logs on so that the Run value runs os_type.exe, which restarts NT into the PROM's menu
       # the PROM's menu is reached a third time: IRIX boots from its own disk to the login prompt, the machine is reset, and `nt` brings NT back
-      prelude="$prelude;gate:$(gate begin-logon);key:ctrl-alt-delete;gate:$(gate logon-dialog);key:ret;expect:Starting up the system;raw:\x1b;expect:Option?#3;send:5;sleep:3;${irix_root}send:boot -f dksc(0,$irix_id,0)/unix;expect:login:;reset;expect:Starting up the system#2;raw:\x1b;expect:Option?#4;send:5;sleep:3;send:boot -f $commit"
+      prelude="$prelude;gate:$(gate begin-logon);key:ctrl-alt-delete;gate:$(gate logon-dialog);key:ret;${irix_esc}expect:Option?#3;send:5;sleep:3;${irix_root}send:boot -f dksc(0,$irix_id,0)/unix;expect:login:;reset;${irix_esc2}expect:Option?#4;send:5;sleep:3;send:boot -f $commit"
       export EXPECT_SECS=${EXPECT_SECS:-1800}
     fi
     shim_disk="-drive if=none,id=b0,file=$out/boot.img,format=raw,snapshot=on -device scsi-hd,bus=scsi.0,scsi-id=2,drive=b0"
