@@ -142,6 +142,12 @@ over stand-ins and runs them under Unicorn in both byte orders. The O2's `init_t
 four vectors at the runtime's exception entry. A translated routine that declares the facts' name for `recomp_exception`'s address gets that
 entry too.
 
+`hand/hooks.tsv` (caller, callee, module, reason) runs `hand/<module>.rs` after a call a translated routine makes, on
+the little-endian build only. `nt_start` offers the O2's Start System to the NT ARC layer in flash segment `arcfw`
+(`sh devarc/build.sh o2prom OUT`, then `recomp-link ... --append arcfw=OUT/flash-o2prom.bin`): the layer gets the
+console, environment, memory list and disks through the PROM's ARCS calls, and the display from GBE, so it needs
+`console=g`. The layer's tables are its own, built little-endian.
+
 The monitors' entry is `rt/`'s too (the crate's `monitor-entry` feature), for the IO6 and for the IP27's and IP35's
 second programs, with its Rust halves in each image's directory
 ([spec](../docs/research/specs/spec-fw-recomp-entry-io6.md)); `tools/recomp-crate/tests/hand_io6.rs` links and runs

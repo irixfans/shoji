@@ -98,6 +98,13 @@ impl Unit {
         Ok(Unit { hand: false, addr, copies: Vec::new(), text, file, name, aliases })
     }
 
+    fn declares(&self, name: &str) -> bool {
+        self.file.items.iter().any(|i| match i {
+            syn::Item::ForeignMod(b) => b.items.iter().any(|f| matches!(f, syn::ForeignItem::Fn(f) if f.sig.ident == name)),
+            _ => false,
+        })
+    }
+
     fn addresses(&self) -> impl Iterator<Item = u64> + '_ {
         std::iter::once(self.addr).chain(self.copies.iter().copied())
     }
@@ -237,8 +244,31 @@ impl VisitMut for Expand<'_> {
     }
 }
 
-/// The unit's module: its text less what the crate now provides.
-fn module(u: &Unit, set: &BTreeMap<String, &Unit>, shared: &BTreeMap<String, String>) -> String {
+/// `hooks.tsv`: a caller, a routine it calls that takes and returns nothing, and the hand-written module to run after
+/// each such call on a little-endian CPU, with its reason.
+struct Hook {
+    caller: u64,
+    callee: u64,
+    module: String,
+}
+
+fn hooks(dir: &Path) -> Result<Vec<Hook>, Box<dyn Error>> {
+    let list = match fs::read_to_string(dir.join("hooks.tsv")) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+        list => list?,
+    };
+    let lines = list.lines().filter(|l| !l.is_empty() && !l.starts_with('#'));
+    let hex = |s: &str| u64::from_str_radix(s.trim_start_matches("0x"), 16);
+    lines
+        .map(|l| match l.split('\t').collect::<Vec<_>>()[..] {
+            [caller, callee, module, _why] => Ok(Hook { caller: hex(caller)?, callee: hex(callee)?, module: module.to_string() }),
+            _ => Err(format!("hooks.tsv: not caller, callee, module and reason: {l}").into()),
+        })
+        .collect()
+}
+
+/// The unit's module: its text less what the crate now provides. `after` is a callee's name and the hook run after it.
+fn module(u: &Unit, set: &BTreeMap<String, &Unit>, shared: &BTreeMap<String, String>, after: &[(&str, &str)]) -> String {
     let mut cut: Vec<Range<usize>> = u.file.attrs.iter().map(|a| a.span().byte_range()).collect();
     let mut uses = BTreeSet::new();
     let mut types = BTreeSet::new();
@@ -274,7 +304,16 @@ fn module(u: &Unit, set: &BTreeMap<String, &Unit>, shared: &BTreeMap<String, Str
     }
     let mut out = String::new();
     for name in uses {
-        out += &format!("use crate::routines::{name};\n");
+        match after.iter().find(|h| h.0 == name) {
+            Some((_, hook)) => {
+                out += &format!(
+                    "#[cfg(not(target_endian = \"little\"))]\nuse crate::routines::{name};\n\
+                     #[cfg(target_endian = \"little\")]\nunsafe extern \"C\" fn {name}() {{\n    \
+                     crate::routines::{name}();\n    crate::hooks::{hook}::run();\n}}\n"
+                )
+            }
+            None => out += &format!("use crate::routines::{name};\n"),
+        }
     }
     if !types.is_empty() {
         out += &format!("use crate::types::{{{}}};\n", Vec::from_iter(types).join(", "));
@@ -389,6 +428,8 @@ pub fn generate_for(
     let results: BTreeMap<String, serde_json::Value> = serde_json::from_str(results)?;
     let mut report = Report::default();
     let callees = hand.map(callees).transpose()?.unwrap_or_default();
+    let hooks = hand.map(hooks).transpose()?.unwrap_or_default();
+    let hand_dir = hand;
     let hand = hand.map(hand_written).transpose()?.unwrap_or_default();
     let by_hand: BTreeSet<u64> = hand.iter().flat_map(Unit::addresses).collect();
     let mut good = Vec::new();
@@ -560,6 +601,7 @@ pub fn generate_for(
     lib += "#![allow(non_camel_case_types, non_snake_case, non_upper_case_globals)]\n\n\
             pub mod routines;\npub mod types;\n";
     let mut routines = String::new();
+    let mut hooked = BTreeSet::new();
     for (group, members) in groups {
         lib += &format!("pub mod {group};\n");
         fs::create_dir_all(src.join(&group))?;
@@ -571,9 +613,36 @@ pub fn generate_for(
             for (alias, _) in unnamed.iter().filter(|(_, a)| a.addr == u.addr) {
                 routines += &format!("pub use crate::{group}::{m}::{} as {alias};\n", u.name);
             }
-            fs::write(src.join(&group).join(format!("{m}.rs")), module(u, &set, &shared))?;
+            let mut after = Vec::new();
+            for h in hooks.iter().filter(|h| h.caller == u.addr) {
+                let called = good.iter().find(|c| c.addr == h.callee).map(|c| c.name.as_str());
+                let declared = |name: &str| u.declares(name);
+                match called.filter(|n| declared(n)) {
+                    Some(name) => after.push((name, h.module.as_str())),
+                    None => return Err(format!("hooks.tsv: {:#010x} does not call a routine at {:#010x}", h.caller, h.callee).into()),
+                }
+                hooked.insert(h.module.clone());
+            }
+            fs::write(src.join(&group).join(format!("{m}.rs")), module(u, &set, &shared, &after))?;
         }
         fs::write(src.join(format!("{group}.rs")), mods)?;
+    }
+    if let Some(dir) = hand_dir.filter(|_| !hooked.is_empty()) {
+        fs::create_dir_all(src.join("hooks"))?;
+        let mut mods = String::new();
+        for name in &hooked {
+            mods += &format!("pub mod {name};\n");
+            fs::copy(dir.join(format!("{name}.rs")), src.join("hooks").join(format!("{name}.rs")))?;
+        }
+        fs::write(src.join("hooks.rs"), mods)?;
+        lib += "#[cfg(target_endian = \"little\")]\npub mod hooks;\n";
+        // the hooks share their structures with the ARC layer
+        let arcfw = dir.join("../../crates/arcfw").canonicalize()?;
+        let mut text = fs::read_to_string(&manifest)?;
+        text += &format!(
+            "\n[target.'cfg(target_endian = \"little\")'.dependencies]\narcfw = {{ path = {arcfw:?}, default-features = false }}\n"
+        );
+        fs::write(&manifest, text)?;
     }
     if let Some(registers) = registers {
         let text = fs::read_to_string(registers).map_err(|e| format!("{}: {e}", registers.display()))?;

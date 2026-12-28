@@ -332,3 +332,33 @@ fn a_variadic_caller_keeps_its_declaration_of_a_routine_that_takes_its_argument_
     let (ok, errors) = check(&out);
     assert!(ok, "{errors}");
 }
+
+#[test]
+fn a_hook_runs_after_its_callers_call_on_a_little_endian_cpu() {
+    let d = dir("hook");
+    let hand = d.join("recomp/hand");
+    fs::create_dir_all(&hand).unwrap();
+    fs::create_dir_all(d.join("crates/arcfw/src")).unwrap();
+    fs::write(d.join("crates/arcfw/Cargo.toml"), "[package]\nname = \"arcfw\"\nversion = \"0.0.0\"\n").unwrap();
+    fs::write(d.join("crates/arcfw/src/lib.rs"), "#![no_std]\n").unwrap();
+    fs::write(hand.join("routines.tsv"), "").unwrap();
+    fs::write(hand.join("hooks.tsv"), "# comment\n0x81000100\t0x81000000\tafter\twhy\n").unwrap();
+    fs::write(hand.join("after.rs"), "pub unsafe fn run() {}\n").unwrap();
+    let callee = "#[no_mangle]\npub unsafe extern \"C\" fn draw() {}\n";
+    let caller = "extern \"C\" {\n    fn draw();\n}\n#[no_mangle]\npub unsafe extern \"C\" fn start() {\n    draw();\n}\n";
+    fs::write(d.join("units/r_81000000.rs"), callee).unwrap();
+    fs::write(d.join("units/r_81000100.rs"), caller).unwrap();
+    let results = r#"{"0x81000000": {"status": "pass"}, "0x81000100": {"status": "pass"}}"#;
+    let out = d.join("out");
+    generate(&d.join("units"), results, &out, &d.join("rt"), Some(&hand), None, &BTreeSet::new()).unwrap();
+    let unit = fs::read_to_string(out.join("src/g_8100/r_81000100.rs")).unwrap();
+    assert!(unit.contains("#[cfg(not(target_endian = \"little\"))]\nuse crate::routines::draw;"), "{unit}");
+    assert!(unit.contains("crate::routines::draw();\n    crate::hooks::after::run();"), "{unit}");
+    // the host is little-endian, so the hook is what compiles
+    let (ok, err) = check(&out);
+    assert!(ok, "{err}");
+
+    fs::write(hand.join("hooks.tsv"), "0x81000000\t0x81000100\tafter\twhy\n").unwrap();
+    let e = generate(&d.join("units"), results, &out, &d.join("rt"), Some(&hand), None, &BTreeSet::new()).unwrap_err();
+    assert!(e.to_string().contains("does not call"), "{e}");
+}
