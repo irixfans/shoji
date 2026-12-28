@@ -93,13 +93,13 @@ Items by stream and status. Generated from the tables of this directory.
 |---|---|---|---|---|---|---|---|---|---|
 | [firmware](firmware.md) | 45 | 0 | 34 | 3 | 1 | 1 | 11 | 5 | 100 |
 | [graphics](graphics.md) | 43 | 6 | 5 | 3 | 2 | 0 | 9 | 4 | 72 |
-| [ip22](ip22.md) | 13 | 1 | 2 | 1 | 0 | 2 | 8 | 1 | 28 |
-| [ip27](ip27.md) | 33 | 1 | 4 | 1 | 0 | 0 | 4 | 1 | 44 |
-| [ip30](ip30.md) | 20 | 2 | 1 | 1 | 0 | 1 | 4 | 1 | 30 |
-| [ip32](ip32.md) | 20 | 1 | 2 | 1 | 0 | 4 | 4 | 2 | 34 |
-| [ip35](ip35.md) | 54 | 1 | 9 | 0 | 1 | 0 | 1 | 4 | 70 |
-| this page (TOOL) | 1 | 0 | 6 | 1 | 0 | 0 | 0 | 0 | 8 |
-| **all** | **229** | **12** | **63** | **11** | **4** | **8** | **41** | **18** | **386** |
+| [ip22](ip22.md) | 14 | 1 | 1 | 1 | 0 | 2 | 8 | 1 | 28 |
+| [ip27](ip27.md) | 33 | 1 | 3 | 2 | 0 | 0 | 4 | 1 | 44 |
+| [ip30](ip30.md) | 21 | 2 | 0 | 1 | 0 | 1 | 4 | 1 | 30 |
+| [ip32](ip32.md) | 21 | 1 | 1 | 1 | 0 | 4 | 4 | 2 | 34 |
+| [ip35](ip35.md) | 54 | 1 | 8 | 1 | 1 | 0 | 1 | 4 | 70 |
+| this page (TOOL) | 2 | 0 | 4 | 2 | 0 | 0 | 0 | 0 | 8 |
+| **all** | **233** | **12** | **56** | **14** | **4** | **8** | **41** | **18** | **386** |
 
 Code items (`needs_code`) by size. S is under a day, M is several files in one crate or directory, L is a new subsystem.
 
@@ -107,13 +107,13 @@ Code items (`needs_code`) by size. S is under a day, M is several files in one c
 |---|---|---|---|---|
 | [firmware](firmware.md) | 14 | 12 | 11 | 37 |
 | [graphics](graphics.md) | 2 | 3 | 1 | 6 |
-| [ip22](ip22.md) | 1 | 0 | 1 | 2 |
-| [ip27](ip27.md) | 1 | 0 | 0 | 1 |
+| [ip22](ip22.md) | 0 | 0 | 1 | 1 |
+| [ip27](ip27.md) | 0 | 0 | 0 | 0 |
 | [ip30](ip30.md) | 0 | 0 | 0 | 0 |
-| [ip32](ip32.md) | 3 | 2 | 0 | 5 |
-| [ip35](ip35.md) | 3 | 3 | 0 | 6 |
-| this page (TOOL) | 3 | 4 | 0 | 7 |
-| **all** | **27** | **24** | **13** | **64** |
+| [ip32](ip32.md) | 2 | 2 | 0 | 4 |
+| [ip35](ip35.md) | 2 | 3 | 0 | 5 |
+| this page (TOOL) | 2 | 3 | 0 | 5 |
+| **all** | **22** | **23** | **13** | **58** |
 
 ## Guest-run sweep
 
@@ -125,10 +125,10 @@ The rows that only lacked a guest run were run once from [guest-run-sweep.toml](
 |---|---|---|---|---|---|---|---|
 | TOOL-STATUS | all | Run results on the status pages come from the sweep records in `docs/status/runs/`: `tools/statuspages` rewrites the row states and counts in `features.md`, the overview and each machine page, and the build fails while a page is stale. Prose is still written by hand, and the generator does not apply the done rule's void-after-edit clause. Machine items add a record instead of editing states by hand | done | - | tools/statuspages, docs/status | records of the two guest-run sweeps (`shoji-guest-sweep-20261227` in the evidence store) | `tools/statuspages/test_statuspages.py`, `statuspages --check` |
 | TOOL-CAMPAIGN | all | The final rerun of every check on one `main` through `tools/bootslot/bootslot`, after the code items close. It feeds TOOL-STATUS and settles every `needs_guest_run_only` item. A failure gets a confirmed cause before it counts; a STOP 0xA race hit is recorded, never retried | needs_guest_run_only | - | none expected | the one done rule | all 200 checks |
-| TOOL-NETADDR | all | The harness half of the net-address checks: every net check compares the guest's source address with the machine's configured one (`--guest-mac`, `tools/bootcheck/bootcheck:1217`; only the Octane passes it) and a variant sets a user `NetworkAddress` and expects it to win. Machine items: IP22-05, IP27-31, IP30-06, IP32-07, IP35-06 | needs_code | M | tools/bootcheck/boot, tools/bootcheck/bootcheck | `boot:1081,1463` compare IP addresses only | the net checks of every machine |
+| TOOL-NETADDR | all | The harness half of the net-address checks: every net check compares the guest's source address with the machine's configured one (`--guest-mac`, `tools/bootcheck/bootcheck:1217`; only the Octane passes it) and a variant sets a user `NetworkAddress` and expects it to win. Machine items: IP22-05, IP27-31, IP30-06, IP32-07, IP35-06 | needs_guest_run_only | - | tools/bootcheck/boot, tools/bootcheck/bootcheck | Harness and override checks exist. 2026-12-28: 23 of 25 net checks passed; `origin2000-mp2-net` hit D-0040 and `origin350-net` stalled in the chain loader before NT (cause not found); evidence `netaddr`. After those two pass and the IP35 net checks rerun with their later RAM markers | the net checks of every machine |
 | TOOL-PROBE | all | One guest probe disk for the NT 4.0 behaviours the answer sets rely on and nobody has observed: the Display applet's third-party INF dialect; whether a `TXTSETUP.SIF` display entry can write `Device0`; first-boot serial-port protection; the adapter service name under Setup (`ioc3net01`) and the `[Network]` answer keys; `NdisMQueryAdapterResources`. Each result goes in the fact page that names it. No reverse-engineering repository holds these: they are NT behaviour, recorded in `docs/designs/oem-driver-install.md` | needs_code | M | tools/ntsetup/probe, tools/ntsetup/probes, tools/ntsetup/probecheck | second reading of the audit of 2026-12-17; the owners the 2026-12-10 list names | none (the probe disk's own check) |
 | TOOL-OEM | all | OEM disk tooling: a `scsi` class in `tools/ntsetup/mktxtsetup` (`mkoem` has one, line 38) so `ql12160` moves to the OEM CD's `TXTSETUP.SIF`; the recorded update by layout (`tools/ntsetup/update:34`, `LAYOUT_CLASSES = {}`); the checkinstall assertions that are missing (bench Run value, `BusType`, display `Device0`, the O2 Server service-pack level); the Origin 300 autorun-window flake and the winnt32 oracle (`tools/bootcheck/boot:213` still waits for it); apply the decided owner placeholders (OEM disk label, tag files, `ComputerType` strings, one OEM disk per family) | needs_code | M | tools/ntsetup, tools/bootcheck/boot | audit of 2026-12-17 | `test_mkoem.py`, `test_mktxtsetup.py`, `test_checkinstall.py` (host) |
-| TOOL-NDIS | Octane, Indy, Indigo2, Origin 200, Origin 2000, Onyx2, Origin 300, Fuel | Network driver details: a note and a test for a `NetworkAddress` that is absent as against malformed; a bus with more than one one-wire part. `crates/seeq8003/src/enet_cfg.rs:81` already uses `ndis_eth::addr::from_resource_list` | needs_code | S | crates/ndis-eth, drivers/ioc3net, crates/seeq8003 | second reading of the audit of 2026-12-17 | host tests |
+| TOOL-NDIS | Octane, Indy, Indigo2, Origin 200, Origin 2000, Onyx2, Origin 300, Fuel | Network driver details: a note and a test for a `NetworkAddress` that is absent as against malformed; a bus with more than one one-wire part. `crates/seeq8003/src/enet_cfg.rs:81` already uses `ndis_eth::addr::from_resource_list` | done | - | crates/ndis-eth, drivers/ioc3net, crates/seeq8003 | `crates/seeq8003/src/station_tests.rs` (absent falls back, malformed is refused; fails with the length check removed); the note is in `crates/ndis-eth/src/addr.rs`; `crates/ioc3-eth/src/onewire_tests.rs` `finds_the_ethernet_part_among_three_on_the_bus_and_never_sends_skip_rom`; run 2026-12-28, evidence `netaddr` | host tests |
 | TOOL-RATE | all | Manual-page rating rows for the host-test-only proofs (ruling 6): each cache-error handler and each graphics-microcode path names its tests and carries one of the six ratings in QEMU's `docs/devel/sgi-manual-pages.rst`. Not checked in this audit: whether any page already has the row | needs_code | S | docs/system/mips/sgi (QEMU sgi-origami), docs/status | ruling 6 | none |
 | TOOL-GLUE | all | Audit the glue the original list named: workspace members, lock files, `drivers/test.sh`, boot-script case lines, stage-build copies, `test_mkoem` tables. Mostly closed (`crates/ehci`, `usbehci` and `odsy-gl` are workspace members); nobody recorded which lines are | needs_code | S | Cargo.toml, drivers/test.sh, tools/bootcheck/boot | second reading of the audit of 2026-12-17 | `drivers/test.sh` |
 
