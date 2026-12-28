@@ -1,0 +1,23 @@
+main = "1b6fbe41f"
+qemu = "sgi-origami-11.1.90-21"
+iris = "v2026.12.26"
+
+[[run]]
+check = "origin300-prom-desktop"
+date = 2026-12-27T23:03:44-07:00
+verdict = "pass"
+
+[[run]]
+check = "tezro-prom-desktop"
+date = 2026-12-27T23:06:58-07:00
+verdict = "pass"
+
+[[run]]
+check = "tezro-le-prom-desktop"
+date = 2026-12-27T23:07:16-07:00
+verdict = "pass"
+
+[[run]]
+check = "onyx350-prom-desktop"
+date = 2026-12-27T23:08:55-07:00
+verdict = "pass"

@@ -1,0 +1,23 @@
+main = "c250a6182"
+qemu = "sgi-origami-11.1.90-21"
+iris = "v2026.12.26"
+
+[[run]]
+check = "fuel-prom-desktop"
+date = 2026-12-27T23:48:00-07:00
+verdict = "pass"
+
+[[run]]
+check = "origin350-prom-desktop"
+date = 2026-12-27T23:48:49-07:00
+verdict = "pass"
+
+[[run]]
+check = "onyx350-le-prom-desktop"
+date = 2026-12-27T23:54:16-07:00
+verdict = "pass"
+
+[[run]]
+check = "origin350-mp-prom-desktop-server"
+date = 2026-12-28T00:08:43-07:00
+verdict = "pass"

@@ -97,9 +97,9 @@ Items by stream and status. Generated from the tables of this directory.
 | [ip27](ip27.md) | 32 | 1 | 4 | 2 | 0 | 0 | 4 | 1 | 44 |
 | [ip30](ip30.md) | 20 | 2 | 1 | 1 | 0 | 1 | 4 | 1 | 30 |
 | [ip32](ip32.md) | 20 | 1 | 2 | 1 | 0 | 4 | 4 | 2 | 34 |
-| [ip35](ip35.md) | 53 | 1 | 8 | 0 | 1 | 0 | 1 | 4 | 68 |
+| [ip35](ip35.md) | 54 | 1 | 9 | 0 | 1 | 0 | 1 | 4 | 70 |
 | this page (TOOL) | 1 | 0 | 6 | 1 | 0 | 0 | 0 | 0 | 8 |
-| **all** | **226** | **12** | **61** | **13** | **4** | **8** | **41** | **18** | **383** |
+| **all** | **227** | **12** | **62** | **13** | **4** | **8** | **41** | **18** | **385** |
 
 Code items (`needs_code`) by size. S is under a day, M is several files in one crate or directory, L is a new subsystem.
 
