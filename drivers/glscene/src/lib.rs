@@ -200,17 +200,19 @@ impl Api for Opengl32 {
 struct Out {
     buf: [u8; 1280],
     n: usize,
-    /// Start of the line being written.
-    line: usize,
 }
 
 impl Out {
+    /// Only the request's buffer bounds the text: no line is cut. Two bytes stay free for the newline.
+    fn put(&mut self, b: u8) {
+        if self.n < self.buf.len() - 2 {
+            self.buf[self.n] = b;
+            self.n += 1;
+        }
+    }
     fn s(&mut self, t: &str) {
         for b in t.bytes() {
-            if self.n - self.line < 118 {
-                self.buf[self.n] = b;
-                self.n += 1;
-            }
+            self.put(b);
         }
     }
     fn cstr(&mut self, p: *const u8) {
@@ -219,10 +221,7 @@ impl Out {
         }
         let mut i = 0;
         while unsafe { *p.add(i) } != 0 && i < 80 {
-            if self.n - self.line < 118 {
-                self.buf[self.n] = unsafe { *p.add(i) };
-                self.n += 1;
-            }
+            self.put(unsafe { *p.add(i) });
             i += 1;
         }
     }
@@ -238,10 +237,7 @@ impl Out {
             }
         }
         for &c in &d[i..] {
-            if self.n - self.line < 118 {
-                self.buf[self.n] = c;
-                self.n += 1;
-            }
+            self.put(c);
         }
     }
     fn kv(&mut self, k: &str, v: u32) {
@@ -257,14 +253,12 @@ impl Out {
 fn say(_screen: Hdc, o: &mut Out) {
     o.buf[o.n] = b'\n';
     o.n += 1;
-    o.line = o.n;
 }
 
 /// Sends every line in one request: the Indy's HAL keeps its IRQL raised after the first line, which a second request would not survive.
 unsafe fn flush(screen: Hdc, o: &mut Out) {
     ExtEscape(screen, ESC_SAY, o.n as i32, o.buf.as_ptr(), 0, null_mut());
     o.n = 0;
-    o.line = 0;
 }
 
 /// A window with a device pixel format and a GL context on it: (window, device context, context), or None.
@@ -313,7 +307,7 @@ unsafe fn tri_frame(screen: Hdc, hdc: Hdc, mode: u32) -> ([u32; 32], [u32; 32], 
 /// The triangle check: the same Z-buffered, untextured scene in two windows, the first as spans (the software path: the CPU
 /// rasterises) and the second as triangles for the display driver's rendering engine. The host compares the two crops.
 unsafe fn tri_main(screen: Hdc, cx: i32, cy: i32) -> ! {
-    let mut o = Out { buf: [0; 1280], n: 0, line: 0 };
+    let mut o = Out { buf: [0; 1280], n: 0 };
     let (Some(a), Some(b), Some(c)) = (make_window(WIN_X), make_window(WIN_X + TRI_GAP), make_window(WIN_X + 2 * TRI_GAP)) else {
         o.s("gl tri no device pixel format");
         say(screen, &mut o);
@@ -393,7 +387,7 @@ pub unsafe extern "C" fn start() -> ! {
     let hwnd = CreateWindowExA(WS_EX_TOPMOST, b"STATIC\0".as_ptr(), b"\0".as_ptr(), WS_POPUP_VISIBLE, WIN_X, WIN_Y, scene::WIDTH, scene::HEIGHT, null_mut(), null_mut(), null_mut(), null_mut());
     let hdc = GetDC(hwnd);
     Sleep(2_000);
-    let mut o = Out { buf: [0; 1280], n: 0, line: 0 };
+    let mut o = Out { buf: [0; 1280], n: 0 };
 
     // the first device format (not generic, double-buffered, OpenGL): ours, if the display driver offers one
     let mut pfd = [0u8; 40];
