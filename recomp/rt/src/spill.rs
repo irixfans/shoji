@@ -37,7 +37,9 @@ global_asm!(
     "move $25, $31",
     copy_spill!(),
     "move $31, $25",
+    // where we run, not where we are linked: a program may be entered before its own mapping exists
     "dla $25, recomp_spill_then",
+    "daddu $25, $25, $12",
     "jr $25",
     "nop",
     ".set pop",

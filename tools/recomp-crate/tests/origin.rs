@@ -441,13 +441,16 @@ fn a_second_program_copies_the_rest_up_before_its_entry_routine() {
         let spill = linked.section_by_name(section).expect(&said);
         let want: String = spill.data().unwrap().iter().map(|b| format!("{b:02x}")).collect();
         assert!(!want.is_empty(), "{said}");
-        let o = Command::new("python3")
-            .args(["-I", "-c", ENTER])
-            .arg(out.join("second/monitor-with-traps.bin"))
-            .args([SECOND, SECOND + 0x140, start, spill.address()].map(|v| format!("{v:#x}")))
-            .arg(want)
-            .output()
-            .unwrap();
-        assert!(o.status.success(), "{section}: {}\n{said}", String::from_utf8_lossy(&o.stderr));
+        // entered at its linked address, or as the CPU PROM does before the program is mapped: through an unmapped alias
+        for alias in [|a: u64| a, |a: u64| 0xa800_0000_0000_0000 | (a & 0x0fff_ffff)] {
+            let o = Command::new("python3")
+                .args(["-I", "-c", ENTER])
+                .arg(out.join("second/monitor-with-traps.bin"))
+                .args([SECOND, alias(SECOND + 0x140), alias(start), spill.address()].map(|v| format!("{v:#x}")))
+                .arg(&want)
+                .output()
+                .unwrap();
+            assert!(o.status.success(), "{section}: {}\n{said}", String::from_utf8_lossy(&o.stderr));
+        }
     }
 }
