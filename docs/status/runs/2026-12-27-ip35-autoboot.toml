@@ -1,0 +1,23 @@
+main = "be33524d3"
+qemu = "sgi-origami-11.1.90-21"
+iris = "v2026.12.26"
+
+[[run]]
+check = "fuel-return"
+date = 2026-12-27T22:59:01-07:00
+verdict = "pass"
+
+[[run]]
+check = "fuel-vpro-prom-desktop"
+date = 2026-12-27T23:07:09-07:00
+verdict = "pass"
+
+[[run]]
+check = "tezro-return"
+date = 2026-12-27T23:11:21-07:00
+verdict = "pass"
+
+[[run]]
+check = "onyx350-return"
+date = 2026-12-27T23:22:56-07:00
+verdict = "pass"

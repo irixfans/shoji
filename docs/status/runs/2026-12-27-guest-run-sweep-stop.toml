@@ -1,0 +1,33 @@
+main = "8ce7c4f58"
+qemu = "sgi-origami-11.1.90-21"
+iris = "v2026.12.26"
+
+[[run]]
+check = "fuel-vpro-desktop"
+date = 2026-12-27T20:22:48-07:00
+verdict = "pass"
+
+[[run]]
+check = "fuel-vpro-setup"
+date = 2026-12-27T20:09:16-07:00
+verdict = "pass"
+
+[[run]]
+check = "onyx350-kona-desktop"
+date = 2026-12-27T21:08:19-07:00
+verdict = "pass"
+
+[[run]]
+check = "onyx350-kona-up-setup"
+date = 2026-12-27T20:49:49-07:00
+verdict = "pass"
+
+[[run]]
+check = "tezro-stop"
+date = 2026-12-27T20:37:48-07:00
+verdict = "pass"
+
+[[run]]
+check = "tezro-up-setup"
+date = 2026-12-27T20:19:17-07:00
+verdict = "pass"

@@ -1,0 +1,778 @@
+main = "868fad477"
+qemu = "sgi-origami-11.1.90-21"
+iris = "v2026.12.26"
+
+[[run]]
+check = "fuel-le-prom-desktop"
+date = 2026-12-27T14:55:49-07:00
+verdict = "pass"
+
+[[run]]
+check = "fuel-prom-desktop"
+date = 2026-12-27T14:40:48-07:00
+verdict = "pass"
+
+[[run]]
+check = "fuel-return"
+date = 2026-12-27T15:28:57-07:00
+verdict = "fail"
+
+[[run]]
+check = "fuel-setup"
+date = 2026-12-27T12:49:44-07:00
+verdict = "pass"
+
+[[run]]
+check = "fuel-vpro-desktop"
+date = 2026-12-27T15:12:49-07:00
+verdict = "pass"
+
+[[run]]
+check = "fuel-vpro-gdi-scene"
+date = 2026-12-27T15:17:20-07:00
+verdict = "pass"
+
+[[run]]
+check = "fuel-vpro-gl-scene"
+date = 2026-12-27T15:16:20-07:00
+verdict = "pass"
+
+[[run]]
+check = "fuel-vpro-prom-desktop"
+date = 2026-12-27T15:21:25-07:00
+verdict = "fail"
+
+[[run]]
+check = "fuel-vpro-setup"
+date = 2026-12-27T12:54:14-07:00
+verdict = "pass"
+
+[[run]]
+check = "fuel-vpro-stop"
+date = 2026-12-27T15:13:19-07:00
+verdict = "pass"
+
+[[run]]
+check = "fuel-vpro-stop-cut"
+date = 2026-12-27T15:13:19-07:00
+verdict = "pass"
+
+[[run]]
+check = "indigo2-desktop"
+date = 2026-12-27T15:28:57-07:00
+verdict = "pass"
+
+[[run]]
+check = "indigo2-le-prom-desktop"
+date = 2026-12-27T15:40:57-07:00
+verdict = "pass"
+
+[[run]]
+check = "indigo2-os-type"
+date = 2026-12-27T15:42:28-07:00
+verdict = "pass"
+
+[[run]]
+check = "indigo2-poweroff"
+date = 2026-12-27T15:35:27-07:00
+verdict = "pass"
+
+[[run]]
+check = "indigo2-return"
+date = 2026-12-27T16:14:59-07:00
+verdict = "fail"
+
+[[run]]
+check = "indigo2-setup"
+date = 2026-12-27T13:34:46-07:00
+verdict = "pass"
+
+[[run]]
+check = "indy-le-prom-desktop"
+date = 2026-12-27T15:49:28-07:00
+verdict = "pass"
+
+[[run]]
+check = "indy-os-type"
+date = 2026-12-27T15:49:28-07:00
+verdict = "pass"
+
+[[run]]
+check = "indy-poweroff"
+date = 2026-12-27T15:41:27-07:00
+verdict = "pass"
+
+[[run]]
+check = "indy-return"
+date = 2026-12-27T16:21:29-07:00
+verdict = "fail"
+
+[[run]]
+check = "indy-setup"
+date = 2026-12-27T13:34:46-07:00
+verdict = "pass"
+
+[[run]]
+check = "o2-16-setup"
+date = 2026-12-27T13:08:45-07:00
+verdict = "pass"
+
+[[run]]
+check = "o2-32-setup"
+date = 2026-12-27T13:42:46-07:00
+verdict = "pass"
+
+[[run]]
+check = "o2-audio"
+date = 2026-12-27T17:14:02-07:00
+verdict = "pass"
+
+[[run]]
+check = "o2-audio-install"
+date = 2026-12-27T16:51:00-07:00
+verdict = "pass"
+
+[[run]]
+check = "o2-gdi-scene-16"
+date = 2026-12-27T15:57:28-07:00
+verdict = "pass"
+
+[[run]]
+check = "o2-gdi-scene-32"
+date = 2026-12-27T16:06:29-07:00
+verdict = "pass"
+
+[[run]]
+check = "o2-gdi-scene-8"
+date = 2026-12-27T16:40:30-07:00
+verdict = "pass"
+
+[[run]]
+check = "o2-gl-scene"
+date = 2026-12-27T16:11:59-07:00
+verdict = "pass"
+
+[[run]]
+check = "o2-gl-tri"
+date = 2026-12-27T16:12:29-07:00
+verdict = "pass"
+
+[[run]]
+check = "o2-prom-desktop"
+date = 2026-12-27T16:27:30-07:00
+verdict = "pass"
+
+[[run]]
+check = "o2-prom-dualboot"
+date = 2026-12-27T16:27:30-07:00
+verdict = "pass"
+
+[[run]]
+check = "o2-prom-irix"
+date = 2026-12-27T19:26:24-07:00
+verdict = "pass"
+
+[[run]]
+check = "o2-r10000-prom-desktop"
+date = 2026-12-27T16:31:00-07:00
+verdict = "pass"
+
+[[run]]
+check = "o2-serial"
+date = 2026-12-27T16:43:00-07:00
+verdict = "pass"
+
+[[run]]
+check = "o2-server-setup"
+date = 2026-12-27T19:20:53-07:00
+verdict = "pass"
+
+[[run]]
+check = "o2-setup"
+date = 2026-12-27T13:44:46-07:00
+verdict = "pass"
+
+[[run]]
+check = "o2-stop"
+date = 2026-12-27T16:38:30-07:00
+verdict = "pass"
+
+[[run]]
+check = "octane-audio"
+date = 2026-12-27T17:38:34-07:00
+verdict = "pass"
+
+[[run]]
+check = "octane-audio-install"
+date = 2026-12-27T17:30:33-07:00
+verdict = "pass"
+
+[[run]]
+check = "octane-desktop"
+date = 2026-12-27T17:23:33-07:00
+verdict = "pass"
+
+[[run]]
+check = "octane-dump"
+date = 2026-12-27T17:51:38-07:00
+verdict = "pass"
+
+[[run]]
+check = "octane-impact-desktop"
+date = 2026-12-27T16:55:31-07:00
+verdict = "pass"
+
+[[run]]
+check = "octane-impact-gdi-scene"
+date = 2026-12-27T17:03:01-07:00
+verdict = "pass"
+
+[[run]]
+check = "octane-impact-gl-scene"
+date = 2026-12-27T17:02:01-07:00
+verdict = "pass"
+
+[[run]]
+check = "octane-impact-mxi-desktop"
+date = 2026-12-27T16:55:31-07:00
+verdict = "pass"
+
+[[run]]
+check = "octane-impact-ssi-desktop"
+date = 2026-12-27T16:55:31-07:00
+verdict = "pass"
+
+[[run]]
+check = "octane-impact-stop"
+date = 2026-12-27T16:57:01-07:00
+verdict = "pass"
+
+[[run]]
+check = "octane-impact-stop-cut"
+date = 2026-12-27T16:59:31-07:00
+verdict = "pass"
+
+[[run]]
+check = "octane-logon"
+date = 2026-12-27T17:26:03-07:00
+verdict = "pass"
+
+[[run]]
+check = "octane-mp-desktop"
+date = 2026-12-27T17:21:33-07:00
+verdict = "pass"
+
+[[run]]
+check = "octane-net"
+date = 2026-12-27T17:32:04-07:00
+verdict = "pass"
+
+[[run]]
+check = "octane-profile"
+date = 2026-12-27T17:26:03-07:00
+verdict = "pass"
+
+[[run]]
+check = "octane-prom-desktop"
+date = 2026-12-27T17:22:03-07:00
+verdict = "pass"
+
+[[run]]
+check = "octane-prom-memory"
+date = 2026-12-27T17:22:03-07:00
+verdict = "pass"
+
+[[run]]
+check = "octane-restart"
+date = 2026-12-27T17:30:33-07:00
+verdict = "pass"
+
+[[run]]
+check = "octane-serial"
+date = 2026-12-27T17:57:39-07:00
+verdict = "pass"
+
+[[run]]
+check = "octane-setup"
+date = 2026-12-27T14:26:18-07:00
+verdict = "pass"
+
+[[run]]
+check = "octane-stop"
+date = 2026-12-27T17:23:03-07:00
+verdict = "pass"
+
+[[run]]
+check = "octane-vga-mp-setup"
+date = 2026-12-27T17:07:32-07:00
+verdict = "pass"
+
+[[run]]
+check = "octane-vga-setup"
+date = 2026-12-27T17:07:32-07:00
+verdict = "pass"
+
+[[run]]
+check = "octane2-audio"
+date = 2026-12-27T18:08:39-07:00
+verdict = "pass"
+
+[[run]]
+check = "octane2-desktop"
+date = 2026-12-27T17:54:38-07:00
+verdict = "pass"
+
+[[run]]
+check = "octane2-mp-desktop"
+date = 2026-12-27T17:52:38-07:00
+verdict = "pass"
+
+[[run]]
+check = "octane2-net"
+date = 2026-12-27T18:00:39-07:00
+verdict = "pass"
+
+[[run]]
+check = "octane2-prom-desktop"
+date = 2026-12-27T17:54:38-07:00
+verdict = "pass"
+
+[[run]]
+check = "octane2-prom-memory"
+date = 2026-12-27T17:54:38-07:00
+verdict = "pass"
+
+[[run]]
+check = "octane2-serial"
+date = 2026-12-27T18:27:12-07:00
+verdict = "pass"
+
+[[run]]
+check = "octane2-setup"
+date = 2026-12-27T17:08:02-07:00
+verdict = "pass"
+
+[[run]]
+check = "octane2-vga-mp-setup"
+date = 2026-12-27T17:08:32-07:00
+verdict = "pass"
+
+[[run]]
+check = "octane2-vga-setup"
+date = 2026-12-27T17:11:02-07:00
+verdict = "pass"
+
+[[run]]
+check = "octane2-vpro-desktop"
+date = 2026-12-27T17:40:35-07:00
+verdict = "pass"
+
+[[run]]
+check = "octane2-vpro-gdi-scene"
+date = 2026-12-27T17:45:07-07:00
+verdict = "pass"
+
+[[run]]
+check = "octane2-vpro-gl-scene"
+date = 2026-12-27T17:43:37-07:00
+verdict = "fail"
+
+[[run]]
+check = "octane2-vpro-stop"
+date = 2026-12-27T17:41:35-07:00
+verdict = "pass"
+
+[[run]]
+check = "octane2-vpro-stop-cut"
+date = 2026-12-27T17:41:35-07:00
+verdict = "pass"
+
+[[run]]
+check = "onyx2-audio"
+date = 2026-12-27T19:20:53-07:00
+verdict = "pass"
+
+[[run]]
+check = "onyx2-audio-install"
+date = 2026-12-27T19:06:49-07:00
+verdict = "pass"
+
+[[run]]
+check = "onyx2-desktop"
+date = 2026-12-27T18:54:18-07:00
+verdict = "pass"
+
+[[run]]
+check = "onyx2-le-prom-desktop"
+date = 2026-12-27T18:59:49-07:00
+verdict = "pass"
+
+[[run]]
+check = "onyx2-mp-desktop"
+date = 2026-12-27T18:23:11-07:00
+verdict = "pass"
+
+[[run]]
+check = "onyx2-net"
+date = 2026-12-27T19:08:50-07:00
+verdict = "pass"
+
+[[run]]
+check = "onyx2-prom-desktop"
+date = 2026-12-27T18:55:18-07:00
+verdict = "pass"
+
+[[run]]
+check = "onyx2-serial"
+date = 2026-12-27T19:28:25-07:00
+verdict = "pass"
+
+[[run]]
+check = "onyx350-le-prom-desktop"
+date = 2026-12-27T18:18:40-07:00
+verdict = "pass"
+
+[[run]]
+check = "onyx350-prom-desktop"
+date = 2026-12-27T18:12:39-07:00
+verdict = "pass"
+
+[[run]]
+check = "onyx350-return"
+date = 2026-12-27T18:52:18-07:00
+verdict = "fail"
+
+[[run]]
+check = "onyx350-server-setup"
+date = 2026-12-27T21:01:05-07:00
+verdict = "pass"
+
+[[run]]
+check = "onyx350-setup"
+date = 2026-12-27T20:51:35-07:00
+verdict = "pass"
+
+[[run]]
+check = "onyx350-up-setup"
+date = 2026-12-27T17:13:32-07:00
+verdict = "pass"
+
+[[run]]
+check = "onyx350-usb-setup"
+date = 2026-12-27T21:01:35-07:00
+verdict = "pass"
+
+[[run]]
+check = "onyx350-vpro-up-setup"
+date = 2026-12-27T21:02:06-07:00
+verdict = "pass"
+
+[[run]]
+check = "origin200-clock"
+date = 2026-12-27T19:49:58-07:00
+verdict = "pass"
+
+[[run]]
+check = "origin200-gdi-scene"
+date = 2026-12-27T19:39:26-07:00
+verdict = "pass"
+
+[[run]]
+check = "origin200-le-prom-desktop"
+date = 2026-12-27T19:35:56-07:00
+verdict = "pass"
+
+[[run]]
+check = "origin200-mp-le-prom-desktop"
+date = 2026-12-27T18:04:09-07:00
+verdict = "pass"
+
+[[run]]
+check = "origin200-mp-prom-desktop"
+date = 2026-12-27T18:00:09-07:00
+verdict = "pass"
+
+[[run]]
+check = "origin200-mp-setup"
+date = 2026-12-27T17:14:02-07:00
+verdict = "pass"
+
+[[run]]
+check = "origin200-net"
+date = 2026-12-27T18:26:41-07:00
+verdict = "pass"
+
+[[run]]
+check = "origin200-os-type"
+date = 2026-12-27T19:47:57-07:00
+verdict = "pass"
+
+[[run]]
+check = "origin200-prom-desktop"
+date = 2026-12-27T19:33:56-07:00
+verdict = "pass"
+
+[[run]]
+check = "origin200-reflash"
+date = 2026-12-27T19:26:54-07:00
+verdict = "pass"
+
+[[run]]
+check = "origin200-setup"
+date = 2026-12-27T18:11:09-07:00
+verdict = "pass"
+
+[[run]]
+check = "origin200-stop"
+date = 2026-12-27T19:43:57-07:00
+verdict = "pass"
+
+[[run]]
+check = "origin2000-3node-server-desktop"
+date = 2026-12-27T18:26:41-07:00
+verdict = "pass"
+
+[[run]]
+check = "origin2000-4node-server-desktop"
+date = 2026-12-27T18:26:41-07:00
+verdict = "pass"
+
+[[run]]
+check = "origin2000-desktop"
+date = 2026-12-27T18:43:46-07:00
+verdict = "pass"
+
+[[run]]
+check = "origin2000-impact-gdi-scene"
+date = 2026-12-27T18:23:11-07:00
+verdict = "pass"
+
+[[run]]
+check = "origin2000-impact-gl-scene"
+date = 2026-12-27T18:23:41-07:00
+verdict = "pass"
+
+[[run]]
+check = "origin2000-impact-setup"
+date = 2026-12-27T18:11:09-07:00
+verdict = "pass"
+
+[[run]]
+check = "origin2000-impact-stop"
+date = 2026-12-27T18:20:41-07:00
+verdict = "pass"
+
+[[run]]
+check = "origin2000-le-prom-desktop"
+date = 2026-12-27T18:49:48-07:00
+verdict = "pass"
+
+[[run]]
+check = "origin2000-mp2-le-prom-desktop"
+date = 2026-12-27T18:47:46-07:00
+verdict = "pass"
+
+[[run]]
+check = "origin2000-mp2-net"
+date = 2026-12-27T18:44:16-07:00
+verdict = "pass"
+
+[[run]]
+check = "origin2000-mp2-prom-desktop"
+date = 2026-12-27T18:41:15-07:00
+verdict = "pass"
+
+[[run]]
+check = "origin2000-mp2-setup"
+date = 2026-12-27T18:15:40-07:00
+verdict = "pass"
+
+[[run]]
+check = "origin2000-mp4-server-desktop"
+date = 2026-12-27T18:24:41-07:00
+verdict = "pass"
+
+[[run]]
+check = "origin2000-net"
+date = 2026-12-27T19:00:19-07:00
+verdict = "pass"
+
+[[run]]
+check = "origin2000-prom-desktop"
+date = 2026-12-27T18:47:16-07:00
+verdict = "pass"
+
+[[run]]
+check = "origin2000-rad4-gdi-scene"
+date = 2026-12-27T18:49:48-07:00
+verdict = "pass"
+
+[[run]]
+check = "origin2000-rad4-stop"
+date = 2026-12-27T18:48:47-07:00
+verdict = "pass"
+
+[[run]]
+check = "origin2000-rad4km-mp2-server-setup"
+date = 2026-12-27T18:19:10-07:00
+verdict = "pass"
+
+[[run]]
+check = "origin2000-rad4km-mp2-setup"
+date = 2026-12-27T18:35:13-07:00
+verdict = "pass"
+
+[[run]]
+check = "origin2000-rad4km-setup"
+date = 2026-12-27T18:37:44-07:00
+verdict = "pass"
+
+[[run]]
+check = "origin2000-setup"
+date = 2026-12-27T18:37:45-07:00
+verdict = "pass"
+
+[[run]]
+check = "origin300-le-prom-desktop"
+date = 2026-12-27T19:10:20-07:00
+verdict = "pass"
+
+[[run]]
+check = "origin300-le-prom-start"
+date = 2026-12-27T20:14:03-07:00
+verdict = "pass"
+
+[[run]]
+check = "origin300-mp-logon"
+date = 2026-12-27T19:12:50-07:00
+verdict = "pass"
+
+[[run]]
+check = "origin300-os-type"
+date = 2026-12-27T18:53:18-07:00
+verdict = "pass"
+
+[[run]]
+check = "origin300-prom-desktop"
+date = 2026-12-27T19:09:50-07:00
+verdict = "pass"
+
+[[run]]
+check = "origin300-return"
+date = 2026-12-27T19:12:50-07:00
+verdict = "pass"
+
+[[run]]
+check = "origin300-server-setup"
+date = 2026-12-27T20:01:29-07:00
+verdict = "pass"
+
+[[run]]
+check = "origin300-setup"
+date = 2026-12-27T18:37:14-07:00
+verdict = "pass"
+
+[[run]]
+check = "origin300-switch"
+date = 2026-12-27T20:16:33-07:00
+verdict = "pass"
+
+[[run]]
+check = "origin300-usb-setup"
+date = 2026-12-27T18:37:14-07:00
+verdict = "pass"
+
+[[run]]
+check = "origin300-usb-up-setup"
+date = 2026-12-27T20:01:59-07:00
+verdict = "pass"
+
+[[run]]
+check = "origin300-var"
+date = 2026-12-27T19:10:20-07:00
+verdict = "pass"
+
+[[run]]
+check = "origin350-le-prom-desktop"
+date = 2026-12-27T20:00:29-07:00
+verdict = "pass"
+
+[[run]]
+check = "origin350-mp-prom-desktop"
+date = 2026-12-27T19:47:57-07:00
+verdict = "fail"
+
+[[run]]
+check = "origin350-mp-prom-desktop-server"
+date = 2026-12-27T19:25:24-07:00
+verdict = "fail"
+
+[[run]]
+check = "origin350-prom-boot"
+date = 2026-12-27T19:42:57-07:00
+verdict = "pass"
+
+[[run]]
+check = "origin350-prom-desktop"
+date = 2026-12-27T19:48:58-07:00
+verdict = "pass"
+
+[[run]]
+check = "origin350-prom-stage"
+date = 2026-12-27T20:31:04-07:00
+verdict = "fail"
+
+[[run]]
+check = "origin350-return"
+date = 2026-12-27T20:01:59-07:00
+verdict = "pass"
+
+[[run]]
+check = "origin350-server-setup"
+date = 2026-12-27T18:38:15-07:00
+verdict = "pass"
+
+[[run]]
+check = "origin350-setup"
+date = 2026-12-27T19:20:22-07:00
+verdict = "pass"
+
+[[run]]
+check = "origin350-up-setup"
+date = 2026-12-27T19:21:23-07:00
+verdict = "pass"
+
+[[run]]
+check = "rad4-setup"
+date = 2026-12-27T19:21:23-07:00
+verdict = "pass"
+
+[[run]]
+check = "tezro-le-prom-desktop"
+date = 2026-12-27T20:08:01-07:00
+verdict = "pass"
+
+[[run]]
+check = "tezro-prom-desktop"
+date = 2026-12-27T20:07:30-07:00
+verdict = "pass"
+
+[[run]]
+check = "tezro-return"
+date = 2026-12-27T20:45:05-07:00
+verdict = "fail"
+
+[[run]]
+check = "tezro-setup"
+date = 2026-12-27T20:28:34-07:00
+verdict = "pass"
+
+[[run]]
+check = "tezro-two-pic-desktop"
+date = 2026-12-27T20:10:02-07:00
+verdict = "pass"
+
+[[run]]
+check = "tezro-up-setup"
+date = 2026-12-27T19:29:55-07:00
+verdict = "pass"

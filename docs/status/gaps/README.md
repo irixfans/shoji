@@ -98,8 +98,8 @@ Items by stream and status. Generated from the tables of this directory.
 | [ip30](ip30.md) | 20 | 2 | 1 | 1 | 0 | 1 | 4 | 1 | 30 |
 | [ip32](ip32.md) | 20 | 1 | 2 | 1 | 0 | 4 | 4 | 2 | 34 |
 | [ip35](ip35.md) | 53 | 1 | 8 | 0 | 1 | 0 | 1 | 4 | 68 |
-| this page (TOOL) | 0 | 0 | 7 | 1 | 0 | 0 | 0 | 0 | 8 |
-| **all** | **225** | **12** | **62** | **13** | **4** | **8** | **41** | **18** | **383** |
+| this page (TOOL) | 1 | 0 | 6 | 1 | 0 | 0 | 0 | 0 | 8 |
+| **all** | **226** | **12** | **61** | **13** | **4** | **8** | **41** | **18** | **383** |
 
 Code items (`needs_code`) by size. S is under a day, M is several files in one crate or directory, L is a new subsystem.
 
@@ -123,7 +123,7 @@ The rows that only lacked a guest run were run once from [guest-run-sweep.toml](
 
 | Id | Machine | Item | Status | Size | Touches | Evidence | Checks |
 |---|---|---|---|---|---|---|---|
-| TOOL-STATUS | all | The status pages are stale: `docs/status/features.md` and every machine page say "state as of 2026-12-05, `0ff48d68`", and no tool reads them (`grep docs/status tools` finds `tools/build` only). Write one generator: it reads a per-run verdict record (check, `main` revision, QEMU revision, date, verdict; kept in the evidence store) and rewrites the row states and counts in `features.md`, the overview and each machine page, then run it once. Machine items name this item instead of editing pages by hand. `tools/status-site` builds a notebook site and is a model, not the tool | needs_code | M | tools/bootcheck/bootcheck, tools/status-site, docs/status | audit of 2026-12-17: the 2026-12-11 and 12-12 passes are only partly recorded | none (a test that regenerates the pages from a fixed record) |
+| TOOL-STATUS | all | Run results on the status pages come from the sweep records in `docs/status/runs/`: `tools/statuspages` rewrites the row states and counts in `features.md`, the overview and each machine page, and the build fails while a page is stale. Prose is still written by hand, and the generator does not apply the done rule's void-after-edit clause. Machine items add a record instead of editing states by hand | done | - | tools/statuspages, docs/status | records of the two guest-run sweeps (`shoji-guest-sweep-20261227` in the evidence store) | `tools/statuspages/test_statuspages.py`, `statuspages --check` |
 | TOOL-CAMPAIGN | all | The final rerun of every check on one `main` through `tools/bootslot/bootslot`, after the code items close. It feeds TOOL-STATUS and settles every `needs_guest_run_only` item. A failure gets a confirmed cause before it counts; a STOP 0xA race hit is recorded, never retried | needs_guest_run_only | - | none expected | the one done rule | all 200 checks |
 | TOOL-NETADDR | all | The harness half of the net-address checks: every net check compares the guest's source address with the machine's configured one (`--guest-mac`, `tools/bootcheck/bootcheck:1217`; only the Octane passes it) and a variant sets a user `NetworkAddress` and expects it to win. Machine items: IP22-05, IP27-31, IP30-06, IP32-07, IP35-06 | needs_code | M | tools/bootcheck/boot, tools/bootcheck/bootcheck | `boot:1081,1463` compare IP addresses only | the net checks of every machine |
 | TOOL-PROBE | all | One guest probe disk for the NT 4.0 behaviours the answer sets rely on and nobody has observed: the Display applet's third-party INF dialect; whether a `TXTSETUP.SIF` display entry can write `Device0`; first-boot serial-port protection; the adapter service name under Setup (`ioc3net01`) and the `[Network]` answer keys; `NdisMQueryAdapterResources`. Each result goes in the fact page that names it. No reverse-engineering repository holds these: they are NT behaviour, recorded in `docs/designs/oem-driver-install.md` | needs_code | M | tools/ntsetup/probe, tools/ntsetup/probes, tools/ntsetup/probecheck | second reading of the audit of 2026-12-17; the owners the 2026-12-10 list names | none (the probe disk's own check) |
