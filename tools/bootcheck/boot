@@ -133,6 +133,7 @@
 #          origin350-net (the Origin 350 as origin350-prom-desktop with bcm570x.sys in place of the Jazz adapter's driver, on a tap device in a private network
 #          namespace: NT's ping to the host, 32 and 1400 bytes, and the host's ping of the guest; needs QEMU commit `533beeb4c28` and INSTALLED to be a network install)
 #          onyx350-prom-desktop (QEMU `onyx350`, four R16000 and 8 GiB, with the Origin 350's stage and drivers on NT's uniprocessor kernel; the bench Cirrus card is in head 1, since QEMU's USB card has head 0's device 2; needs INSTALLED and QEMU sgi-origami 1adb205c6c4 or later)
+#          onyx350-kona-prom-desktop (onyx350-prom-desktop with the InfiniteReality4 pipe in place of the VGA card, on onyx350-kona-up-setup's disk; a first run without the pipe sets the PROM's console to d)
 #          tezro-two-pic-desktop (the two-PIC Tezro, QEMU `tezro`: widget 15's PIC and a second at widget 11, then as tezro-prom-desktop; needs QEMU commit `533beeb4c28` and INSTALLED)
 #          tezro-mp-prom-desktop (the four-processor Tezro: tezro-two-pic-desktop's board on NT Server's multiprocessor kernel, which tezro-server-setup installed; its [[fact]] tables assert four processors; needs QEMU commit `533beeb4c28`)
 #          tezro-prom-desktop (the one-processor Tezro, QEMU `tezro`, with the Origin 350's stage and drivers; needs QEMU commit `533beeb4c28` and INSTALLED)
@@ -620,6 +621,9 @@ esac
 # row (NVRAM offset 0x0f) defaults to g and moves its menu to the graphics console, so the run first sets it to d in the PROM's own store, the serial line the prelude drives
 vpro_prom=""
 case $check in fuel-vpro-prom-desktop) check=fuel-prom-desktop; vpro_prom=1 ;; esac
+# the same on the Onyx 350 with the InfiniteReality4 pipe
+kona_prom=""
+case $check in onyx350-kona-prom-desktop) check=onyx350-prom-desktop; kona_prom=1 ;; esac
 # fuel-head-e-isp is fuel-prom-desktop with the option card and the disk behind it that fuel-isp-setup installed for
 isp_card=""
 case $check in fuel-head-e-isp) check=fuel-prom-desktop; isp_card=1 ;; esac
@@ -1320,7 +1324,7 @@ ip35_ip30_setup_for() {
   origin350-prom-desktop|origin350-prom-boot|origin350-net|origin350-serial) want=origin350-up-setup ;;
   tezro-prom-desktop|tezro-two-pic-desktop|tezro-net|tezro-serial) want=tezro-up-setup ;;
   tezro-mp-prom-desktop) want=tezro-server-setup ;;
-  onyx350-prom-desktop|onyx350-net|onyx350-serial) want=onyx350-up-setup ;;
+  onyx350-prom-desktop|onyx350-net|onyx350-serial) want=onyx350-up-setup; [ -z "${kona_prom:-}" ] || want=onyx350-kona-up-setup ;;
   # the pipe is the display, so the disk is the one Setup made with kona.sys and kona.dll installed
   onyx350-kona-desktop) want=onyx350-kona-up-setup ;;
   onyx350-kona-stop) want=onyx350-kona-up-setup ;;
@@ -1765,7 +1769,14 @@ case $check in origin350-prom-stage|origin350-prom-boot|origin350-prom-desktop|o
     || { tail -5 "$out/init.log"; exit 1; }
   # as the Origin 300's and the Fuel's: os_type nt in a valid table, or our little-endian PROM takes the way back to IRIX
   [ -z "$le_ip35" ] || "$here/bootcheck" nvram-seed "$out/stores/nvram0.raw" --os-type nt
-  ctr env SHOJI_NATIVE=1 FEATURES=",pic$([ $check != onyx350-usb ] && [ $check != origin350-usb ] && [ $check != tezro-usb ] || echo ,usb-input)" sh /src/devarc/build.sh ip35chain /o/devarc >"$out/devarc-build.log" 2>&1 \
+  if [ -n "$kona_prom" ]; then
+    # the PROM moves its console to a pipe it finds: a first run with no pipe sets console=d in the Timekeeper store, which NVRAM_KEEP hands to the check's run
+    DEVARC_NVRAM=$out/stores DEVARC_NVRAM_KEEP=1 DEVARC_PRELUDE='expect:Option?;send:5;expect:>> ;send:setenv console d;expect:>> #2;send:setenv AutoLoad No;expect:>> #3;send:printenv console;expect:>> #4' \
+      DEVARC_MACHINE=$machine DEVARC_MEM=$mem DEVARC_SMP=$smp DEVARC_STOP_AFTER=2 DEVARC_QUIT=1 \
+      python3 "$repo/devarc/run-qemu.py" ip35prom "$QEMU" "$out/stores/node0-flash.raw" - "$out/prom-init.log" 600 R16000
+    [ "$(dd if="$out/stores/nvram0.raw" bs=1 skip=15 count=1 2>/dev/null)" = d ] || { echo "boot: the PROM's first run left the console row of $out/stores/nvram0.raw unset (see $out/prom-init.log)" >&2; exit 1; }
+  fi
+  ctr env SHOJI_NATIVE=1 FEATURES=",pic$([ $check != onyx350-usb ] && [ $check != origin350-usb ] && [ $check != tezro-usb ] || echo ,usb-input)${kona_prom:+,kona-display}" sh /src/devarc/build.sh ip35chain /o/devarc >"$out/devarc-build.log" 2>&1 \
     || { tail -20 "$out/devarc-build.log"; exit 1; }
   ctr env SHOJI_NATIVE=1 sh /src/chainload/ip35/build.sh /o/chain >"$out/chain-build.log" 2>&1 \
     || { tail -20 "$out/chain-build.log"; exit 1; }
@@ -1792,6 +1803,7 @@ case $check in origin350-prom-stage|origin350-prom-boot|origin350-prom-desktop|o
     last="executing"
     # QEMU's Cirrus CL-GD5446 is the headless console, a bench display in device 2 of $vgabus's head, where the IO9's second connector is (inferred)
     nt_disk="-drive if=none,id=d0,file=$out/disk/big.img,format=raw$nt_snapshot -device scsi-hd,bus=scsi.0,scsi-id=1,drive=d0 -device cirrus-vga,bus=$vgabus,addr=2,romfile= $usb_card"
+    [ -z "$kona_prom" ] || nt_disk="${nt_disk/-device cirrus-vga,bus=$vgabus,addr=2,romfile=/-device sgi-kona,slot=widget-10,product=ir4}"
     stop=2
     [ $check != origin350-prom-boot ] || { shots="5@$("$here/bootcheck" gate "$here/checks/$toml.toml" logon):$out/logon.ppm"; shotargs="--shot logon=$out/logon.ppm"; }
   fi

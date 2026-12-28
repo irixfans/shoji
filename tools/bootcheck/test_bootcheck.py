@@ -3265,7 +3265,7 @@ class PicBedrockLineTest(unittest.TestCase):
                 for widget in ("0xa", "0xb", "0xc"):
                     line = f"PIC at widget 15, Bedrock at widget {widget} (read from its widget control register), IOC4 console at 0xc3600380"
                     self.assertTrue(bc.re.search(m["re"], line), f"{path.name}: {widget}")
-        self.assertEqual(found, 36)
+        self.assertEqual(found, 37)
 
 
 class Ip35BannerRevisionTest(unittest.TestCase):
@@ -6220,7 +6220,7 @@ class Ip35Ip30DispatchTest(unittest.TestCase):
     }
     # boot rewrites these before it dispatches (origin300-desktop and origin300-prom-desktop with a program, octane-desktop with a crash, a profile or a restart,
     # origin300-desktop and origin350-mp-prom-desktop with a crash or a profile); origin300-switch and origin300-le-prom-start have no NT disk and are handled before; the *-le-prom-desktop checks are aliased to their twins
-    OUTSIDE = ("origin300-os-type", "origin300-store", "origin300-return", "fuel-return", "origin350-return", "onyx350-return", "tezro-return", "origin300-switch", "origin300-le-prom-start", "origin300-var", "origin300-le-prom-desktop", "fuel-le-prom-desktop", "fuel-vpro-prom-desktop",
+    OUTSIDE = ("origin300-os-type", "origin300-store", "origin300-return", "fuel-return", "origin350-return", "onyx350-return", "tezro-return", "origin300-switch", "origin300-le-prom-start", "origin300-var", "origin300-le-prom-desktop", "fuel-le-prom-desktop", "fuel-vpro-prom-desktop", "onyx350-kona-prom-desktop",
                "origin350-le-prom-desktop", "tezro-le-prom-desktop", "onyx350-le-prom-desktop", "octane-dump", "octane-profile", "octane-restart",
                "origin300-prom-setup-desktop", "origin300-stop", "origin350-stop", "tezro-stop", "onyx350-stop", "origin300-dump", "origin300-profile", "origin350-dump", "origin350-profile")
 
@@ -6429,7 +6429,7 @@ class Ip35Ip30SetupWiringTest(unittest.TestCase):
         self.assertEqual(self.shell(("setup_src",), "setup_src onyx350-usb-setup"), "ip35/setup-onyx350-usb")
         self.assertIn("-device usb-kbd -device usb-mouse", p["card"], "the stage describes the card, and nothing is plugged into it unless the machine is given a keyboard and a mouse")
         self.assertNotIn("usb-input", self.profile("onyx350-up-setup")["nfeatures"])
-        self.assertIn('FEATURES=",pic$([ $check != onyx350-usb ] && [ $check != origin350-usb ] && [ $check != tezro-usb ] || echo ,usb-input)"', self.BOOT)
+        self.assertIn('FEATURES=",pic$([ $check != onyx350-usb ] && [ $check != origin350-usb ] && [ $check != tezro-usb ] || echo ,usb-input)${kona_prom:+,kona-display}"', self.BOOT)
 
     def test_the_origin_350_usb_card_is_the_nec_card_at_head_0_device_2_ehci_first_and_the_vga_moves_to_head_1(self):
         card = ("-device nec-ehci,bus=pic-pic-head-0.0,addr=2.2,multifunction=on,id=ehci "
@@ -8147,6 +8147,32 @@ class FuelVproPromCheckTest(unittest.TestCase):
         self.assertIn('skip=15 count=1', boot)
         self.assertIn("DEVARC_NVRAM=${vpro_prom:+$out/stores}$nvram DEVARC_PRELUDE=$prelude", boot)
         self.assertIn('os.environ.get("DEVARC_NVRAM_KEEP")', (HERE.parent.parent / "devarc/run-qemu.py").read_text())
+
+
+class Onyx350KonaPromCheckTest(unittest.TestCase):
+    """onyx350-kona-prom-desktop is the stock PROM and the chain loader on the Onyx 350 with the pipe as its only display."""
+    BOOT = (HERE / "boot").read_text()
+
+    def load(self, name):
+        return tomllib.loads((CHECKS / f"{name}.toml").read_text())
+
+    def test_the_check_is_the_shim_lines_then_the_pipe_desktops_markers_screens_and_facts(self):
+        mine, prom, pipe = (self.load(f"onyx350-{n}") for n in ("kona-prom-desktop", "prom-desktop", "kona-desktop"))
+        res = lambda c: [m["re"] for m in c["marker"]]
+        # the shim lines and the board line are the PROM route's, which sees more RAM than the reset-vector stage
+        self.assertEqual(res(mine), res(prom)[:5] + res(pipe)[1:])
+        for table in ("screen", "begin_logon", "fact"):
+            self.assertEqual(mine[table], pipe[table], table)
+
+    def test_the_run_binds_a_store_the_prom_set_console_d_in_and_fits_the_pipe_alone(self):
+        self.assertIn("onyx350-kona-prom-desktop) check=onyx350-prom-desktop; kona_prom=1", self.BOOT)
+        self.assertIn('want=onyx350-up-setup; [ -z "${kona_prom:-}" ] || want=onyx350-kona-up-setup ;;', self.BOOT)
+        first = self.BOOT.split('if [ -n "$kona_prom" ]; then')[1].split("\n  fi\n")[0]
+        # the store goes back to the directory the check's run binds, and is read back; AutoLoad=Y would boot past the menu that run types at
+        for text in ("DEVARC_NVRAM=$out/stores DEVARC_NVRAM_KEEP=1", "send:setenv console d", "send:setenv AutoLoad No", 'if="$out/stores/nvram0.raw" bs=1 skip=15 count=1'):
+            self.assertIn(text, first)
+        self.assertIn("/-device sgi-kona,slot=widget-10,product=ir4}", self.BOOT)
+        self.assertIn("${kona_prom:+,kona-display}", self.BOOT)
 
 
 class Ip35LittleEndianPromChecksTest(unittest.TestCase):
