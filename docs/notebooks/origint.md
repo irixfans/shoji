@@ -11,7 +11,11 @@ Origin 200 and Origin 2000 (IP27): HAL, devarc, Bridge, Crossbow, and Origin-cla
   ![The two-processor Origin 200 desktop, writing the winmsd report](origint/2026-12-28-origin200-mp-prom-desktop-low-memory-desktop.png)
 
 - **Setup** (shoji `435c1938c`, the fix before it was rebased, one run each): `origin200-setup` and `origin2000-setup` ok.
-- **Not shown.** Nothing on hardware. No two-node Origin 2000 boot.
+- **Two nodes** (shoji `612c35ab5`, the same QEMU, one run each): `origin2000-rad4km-mp2-setup` and `origin2000-mp2-prom-desktop` ok, `2 System Processors [256 MB Memory]`, no stall. [serial log](origint/2026-12-28-origin2000-mp2-prom-desktop-low-memory.boot.txt)
+
+  ![The two-node Origin 2000 desktop, running the facts batch file](origint/2026-12-28-origin2000-mp2-prom-desktop-low-memory-desktop.png)
+
+- **Not shown.** Nothing on hardware.
 
 ## 2026-12-05, the Server checks, the restart fix, the add-in IOC3 keyboard route and the desktop proof search on one tree
 

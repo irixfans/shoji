@@ -1,0 +1,13 @@
+main = "612c35ab5"
+qemu = "sgi-origami-11.1.90-21"
+iris = "v2026.12.26"
+
+[[run]]
+check = "origin2000-rad4km-mp2-setup"
+date = 2026-12-28T14:56:23-07:00
+verdict = "pass"
+
+[[run]]
+check = "origin2000-mp2-prom-desktop"
+date = 2026-12-28T15:01:46-07:00
+verdict = "pass"
