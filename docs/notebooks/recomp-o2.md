@@ -1,5 +1,38 @@
 # O2 PROM from the decompile-to-Rust pipeline
 
+## 2026-12-29: the wide-glyph fault fixed; why SCSI times out
+
+Same setup, QEMU sgi-origami 11.1.90-24.
+
+**SCSI.** The translated driver writes the words the AIC-7880 reads in the CPU's order. With `-trace aic7880_dma` the
+chip reads a 4-byte entry of the command block pointer array at bus 0x4107400c, then asks for the 28-byte block at
+0x8c550741, which is 0x4107558c byte-reversed (bus 0x44730741 on the second controller). The monitor shows the CPU's
+little-endian 0x4107558c in that array. SGI's driver does no swapping of its own: it ORs 0x40000000 into the bus
+address, and in QEMU's model that view reverses each 32-bit word of a big-endian PROM's memory into PCI order. The
+rule is the model's, not proven on hardware.
+
+The scatter list, pointer array and command block go through that view; the CDB and the data go through view 0,
+which keeps bytes. The command block mixes bytes and words, and its byte fields land correctly through 0x40000000
+from either byte order, so moving to view 0 would break them. Only the words need storing reversed, as shoji's own
+little-endian driver does. The routines that write them are `init_scb`, the scatter list filler (0x8101a6d4),
+`adp_dma_map`, `Ph_OptimaEnque` and `Ph_OptimaRequestSense`; `Ph_OptimaCmdComplete` reads a status word back. The
+block and the list are cached (KSEG0, written back by hand); the two queue arrays are used through KSEG1.
+
+GBE has the same problem: `fn_8100cb38` stores the tile list at 0xa0d60000 as CPU-order halfwords, and RAM holds
+`d7 00 d8 00` where GBE needs `00 d7 00 d8`. The screen is black.
+
+Not fixed: the generator sees one routine at a time, and these structures are reached through pointers kept in
+memory, so it cannot tell from a store that a device will read it.
+
+**Address error.** SGI's `CrmTpDrawbitmap` reads a wide glyph row with two halfword loads; the translated unit read
+one word, which faults on a halfword address in either byte order. The generator now makes a word read through a
+halfword pointer two loads (`read_halves`). A 600 s boot logged no exception. With the screen black, the drawn glyphs
+were not seen.
+
+**The handler's own fault** is a second translation error: SGI passes `printf` a bit table as the argument after each
+`%R` and `%r` value, and the translated `printf` calls in the fault reports (0x810188cc, 0x81018fe0) lack it, so
+`vprf` reads through address 0. Not fixed: it needs the units retranslated.
+
 ## 2026-12-29: the little-endian PROM fits the flash and reaches its SCSI probe, not NT
 
 The byte reversal of device accesses (the fix for the `ec_mdio_rd` spin below) is now applied at every access the
