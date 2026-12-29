@@ -39,7 +39,7 @@ Counts of the rows per machine by state, generated from the tables below, then t
 |---|---|---|---|---|---|---|---|---|
 | Indy | 7 | 4 | 0 | 0 | 2 | 0 | 6 | No USB; no 24-bit Newport mode; the R5000 does not start |
 | Indigo2 | 7 | 1 | 0 | 0 | 2 | 0 | 5 | The Express board drew nothing from NT on 2026-12-11 and draws on the blank-disk install of 2026-12-22 only; IMPACT is blocked; no USB or Server |
-| O2 | 6 | 3 | 0 | 0 | 1 | 0 | 2 | OpenGL is software and shown on test scenes; the playback check is out of date; no IRIX boot from the release's image; no O2 firmware can ship |
+| O2 | 7 | 5 | 0 | 0 | 1 | 0 | 5 | OpenGL is software and shown on test scenes; the playback check is out of date; no IRIX boot from the release's image; no O2 firmware can ship |
 | Octane and Octane2 | 2 | 6 | 0 | 1 | 6 | 0 | 0 | The Octane's other checks run on a VGA stand-in and one IMPACT SI has run (desktop and STOP); no Setup, network or second processor |
 | Origin 200 | 4 | 8 | 0 | 0 | 1 | 0 | 5 | Everything but the PROM-route desktop passed only on the bring-up stage; RAD4 is a framebuffer; no way back to IRIX; two-processor boots are unreliable |
 | Origin 2000 | 2 | 7 | 0 | 0 | 2 | 1 | 3 | As the Origin 200; two-node boots failed in two of three rounds; three and four nodes not accepted; no way back to IRIX |
@@ -117,11 +117,7 @@ On QEMU `sgi-origami` `0e2174a57e9` from 2026-12-06, and `8d5905327e1` as the te
 | Sound | partial | MACE and AD1843, `maceaud.sys` and `maceaud.dll`. `o2-audio-install` passed 2026-12-19 (the Multimedia applet's Add button installed the driver). `o2-audio` last passed 2026-12-11 and has changed since (a record-while-playing run and mixer lines), so that pass does not count until it is rerun | pass 2 of 2 (2026-12-27) |
 | USB | not started | None recorded | no current run |
 | Setup (unattended install) | works | `o2-16-setup` and `o2-32-setup` passed 2026-12-19 and `o2-server-setup` 2026-12-18, all started from the rebuilt PROM. `o2-setup` (8 bits) passed 2026-12-19 on the bring-up stage. `o2-prom-setup`'s 2026-12-05 pass is void: its answer set changed and it has not been rerun. The HAL stores a lone `0x800` doubleword to CRIME's control register and the model resets the machine, so Setup restarts twice with no help from the harness. Install from the SGI CD on a blank disk: `o2-blank-iso-setup` passed 2026-12-21 and 2026-12-22. | pass 4 of 5 (2026-12-28) |
-<<<<<<< HEAD
-| NT Server | partial | `o2-server-setup` passed 2026-12-18 from the rebuilt PROM (Server CD, `ip32/setup-server`). No Server desktop check. Not required for a one-processor workstation | pass 1 of 1 (2026-12-27) |
-=======
 | NT Server | partial | `o2-server-setup` passed 2026-12-18 from the rebuilt PROM (Server CD, `ip32/setup-server`). No Server desktop check. Not required for a one-processor workstation | pass 1 of 1 (2026-12-28) |
->>>>>>> 474bd9010 (docs/status: record o2-setup and o2-server-setup against installed.toml)
 | STOP screen | works | `o2-stop` passed 2026-12-19 on the PROM route: the blue text screen on the GBE, nothing of the desktop left | pass 1 of 1 (2026-12-27) |
 | Crash dump | no current run <!-- works --> | `o2-dump` 2026-12-22, with 1 GiB: STOP c000021a, dump, restart and `MEMORY.DMP` | no current run |
 | Profile interrupt | no current run <!-- works --> | `o2-profile` passed 2026-12-19 | no current run |
