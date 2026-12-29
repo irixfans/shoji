@@ -32,6 +32,7 @@ INF = "[Version]\nSignature=\"$Windows NT$\"\n[Add]\nCopyFiles=Files\nAddService
 # driver and the display driver in \MIPS
 LAYOUTS = {
     "ip22/setup": ["WINDY.DLL", "WD33C93.SYS", "NEWPORT.SYS", "NEWPORT.DLL"],
+    "ip30/setup": ["OCTANT.DLL", "MGRAS.SYS", "MGRAS.DLL"],
     "ip32/setup": ["WINDO2.DLL", "CRIME.SYS", "CRIME.DLL"],
     "ip27/setup": ["ORIGINT.DLL"], "ip27/setup-vga": ["ORIGINT.DLL", "BOCHSVGA.SYS"], "ip27/setup-vga-mp": ["ORIGINT.DLL", "BOCHSVGA.SYS"], "ip27/setup-mp": ["ORIGINT.DLL"],
     "ip27/setup-rad4": ["ORIGINT.DLL", "RAD4.SYS", "RAD4DISP.DLL"], "ip27/setup-onyx2": ["ORIGINT.DLL", "KONA.SYS", "KONA.DLL"],
@@ -50,6 +51,8 @@ EXTRA = {"ip27/setup-onyx2": ["$OEM$/AUTOLOGN.INF", "$OEM$/CMDLINES.TXT", "MIPS/
          "ip35/setup": ["$OEM$/AUTOLOGN.INF", "$OEM$/CMDLINES.TXT", "$OEM$/KBDPORT.INF", "$OEM$/WELCOME.INF", "MIPS/USBOHCI.SYS"],
          "ip35/setup-server": ["$OEM$/CMDLINES.TXT", "$OEM$/KBDPORT.INF", "$OEM$/WELCOME.INF", "MIPS/USBOHCI.SYS"]}
 IOC3KBD = ["$OEM$/CMDLINES.TXT", "$OEM$/KBDPORT.INF", "MIPS/IOC3KBD.SYS"]
+EXTRA["ip30/setup"] = NET + IOC3KBD + SER["ioc3ser"] + ["$OEM$/$$/SYSTEM32/MGRASGL.DLL", "$OEM$/AUTOLOGN.INF", "$OEM$/OPENGL.INF", "$OEM$/WELCOME.INF", "$OEM$/RAD1/RAD1.DLL",
+                                                     "$OEM$/RAD1/RAD1.SYS", "$OEM$/RAD1/UNATTEND.INF", "MIPS/MGRAS.DLL", "MIPS/MGRAS.SYS"]
 EXTRA.update({d: NET + IOC3KBD + SER["ioc3ser"] for d in LAYOUTS if d.startswith("ip27/") and not d.startswith("ip27/setup-onyx2")})
 for _d in ("ip27/setup", "ip27/setup-vga", "ip27/setup-vga-mp", "ip27/setup-mp", "ip27/setup-mp-server", "ip27/setup-vga-server", "ip27/setup-server"):
     EXTRA[_d] = EXTRA[_d] + ["$OEM$/WELCOME.INF"]
@@ -57,7 +60,7 @@ EXTRA["ip27/setup-rad4"] = NET + IOC3KBD + SER["ioc3ser"] + ["$OEM$/WELCOME.INF"
 EXTRA["ip27/setup-onyx2"] = EXTRA["ip27/setup-onyx2"] + ["$OEM$/KBDPORT.INF", "MIPS/IOC3KBD.SYS"] + SER["ioc3ser"]
 EXTRA["ip27/setup-onyx2"] = EXTRA["ip27/setup-onyx2"] + ["$OEM$/$$/SYSTEM32/KONAGL.DLL", "$OEM$/OPENGL.INF"]
 EXTRA["ip27/setup-onyx2-server"] = EXTRA["ip27/setup-onyx2"]
-TAGS = {"ip22": "WINDY.TAG", "ip27": "ORIGINT.TAG", "ip32": "WINDO2.TAG", "ip35": "SINDOWS.TAG"}
+TAGS = {"ip22": "WINDY.TAG", "ip30": "OCTANT.TAG", "ip27": "ORIGINT.TAG", "ip32": "WINDO2.TAG", "ip35": "SINDOWS.TAG"}
 
 
 def fake_builds(tmp, src):
@@ -89,6 +92,11 @@ class Tree(unittest.TestCase):
 
 
 class Lint(Tree):
+    def test_every_family_has_a_layout_and_a_tag(self):
+        families = set(mkoem.FAMILY_TAGS)
+        self.assertEqual({s.split("/")[0] for s in LAYOUTS}, families)
+        self.assertEqual({f: t.lower() for f, t in TAGS.items()}, mkoem.FAMILY_TAGS)
+
     def test_every_committed_answer_set_is_clean(self):
         sets = sorted(p.parent for p in REPO.glob("ip*/*/manifest.toml"))
         self.assertLessEqual({REPO / s for s in LAYOUTS}, set(sets))
