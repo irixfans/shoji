@@ -1586,9 +1586,9 @@ fn boot() -> ! {
 
     // the display node the HAL draws its console from, when a started board is there
     #[cfg(feature = "vpro")]
-    // the board's text-mode frame comes out of the top of the stage's RAM and is kept in the layout below
+    // the board's text-mode frame stays under 256 MiB and is kept in the layout below: at 0x1f800000 kona's read of it bus-errored
     #[cfg(feature = "vpro")]
-    let mut frames = shadow_refresh::Reserve::new(plat.ram_bytes);
+    let mut frames = shadow_refresh::Reserve::new(plat.ram_bytes.min(RAM_BYTES));
     #[cfg(feature = "vpro")]
     let display = start_vpro().map(|c| (odsy::display::IDENTIFIER, display_words(&c.with_shadow(frames.take(crate::shadow::GEOMETRY)))));
     #[cfg(not(feature = "vpro"))]
@@ -1609,10 +1609,10 @@ fn boot() -> ! {
             arcfw::p!("low memory, pages {:#x} to {:#x}, overlaps the layer's; NT may reuse it\n", lo, hi);
         }
     }
-    // the pipe's text-mode frame comes out of the first 512 MiB, where the tree's 32-bit frame address reaches
+    // the pipe's text-mode frame, under 256 MiB like the others
     #[cfg(all(feature = "pic", feature = "kona-display"))]
     let display = display.or_else(|| {
-        let mut frames = shadow_refresh::Reserve::new(plat.ram_bytes);
+        let mut frames = shadow_refresh::Reserve::new(plat.ram_bytes.min(RAM_BYTES));
         let w = pipe?.with_shadow(crate::shadow::place(&mut st.layout, &mut frames)).words_shadow();
         let mut words = [0u32; DISPLAY_WORDS];
         words[..w.len()].copy_from_slice(&w);

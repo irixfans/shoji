@@ -55,8 +55,8 @@ class FrameIsKept(unittest.TestCase):
         self.assertLess(keep, boot.index("build_tree(st,"))
         self.assertEqual(cfg_before(TREE, "if !crate::shadow::keep_all"), 'feature = "vpro"')
 
-    def test_the_reserve_is_made_where_the_display_is_computed_and_ends_at_the_stages_ram(self):
-        self.assertRegex(TREE, r'#\[cfg\(feature = "vpro"\)\]\n\s*let mut frames = shadow_refresh::Reserve::new\(plat\.ram_bytes\);')
+    def test_the_reserve_is_made_where_the_display_is_computed_and_ends_under_256_mib(self):
+        self.assertRegex(TREE, r'#\[cfg\(feature = "vpro"\)\]\n\s*let mut frames = shadow_refresh::Reserve::new\(plat\.ram_bytes\.min\(RAM_BYTES\)\);')
 
     def test_the_shadow_module_is_built_and_keeps_every_frame_for_this_stage(self):
         self.assertRegex(MAIN, r'cfg\(any\([^\n]*all\(feature = "ip35", feature = "vpro"\)[^\n]*\)\)\]\nmod shadow;')
