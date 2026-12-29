@@ -415,3 +415,18 @@ pub unsafe extern \"C\" fn walk(a: *mut u32, n: i32) {\n    \
     }
     assert_eq!((r.ram_accesses, r.bus_accesses), (3, 7));
 }
+
+#[test]
+fn a_word_read_through_a_halfword_pointer_is_two_halfword_loads() {
+    let unit = "#[no_mangle]\npub unsafe extern \"C\" fn glyph(arg0: *mut u16, b: *mut u32) {\n    \
+let mut p: *mut u16 = core::ptr::null_mut::<u16>();\n    \
+p = arg0;\n    \
+::core::ptr::write_volatile(b, ::core::ptr::read_volatile(p as *mut u32));\n    \
+::core::ptr::write_volatile(b, ::core::ptr::read_volatile(arg0 as *mut u32));\n    \
+::core::ptr::write_volatile(b, ::core::ptr::read_volatile(b as *mut u32));\n}\n";
+    let (out, _) = run("halves", &[(0x8100_0100, "pass", unit)], &[]);
+    let text = fs::read_to_string(out.join("src/g_8100/r_81000100.rs")).unwrap();
+    assert!(text.contains("recomp_rt::read_halves(p as *mut u32)"), "{text}");
+    assert!(text.contains("recomp_rt::read_halves(arg0 as *mut u32)"), "{text}");
+    assert!(text.contains("recomp_rt::bus_read(b as *mut u32)"), "{text}");
+}

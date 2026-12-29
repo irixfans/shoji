@@ -55,6 +55,7 @@ probe! {
     p_bus_read8(p: *const u8) -> u32 = u32::from(rt::bus_read(p));
     p_bus_read16(p: *const u16) -> u32 = u32::from(rt::bus_read(p));
     p_bus_read32(p: *const u32) -> u32 = rt::bus_read(p);
+    p_read_halves(p: *const u32) -> u32 = rt::read_halves(p);
     p_bus_write16(p: *mut u16, v: u32) = rt::bus_write(p, v as u16);
     p_bus_write32(p: *mut u32, v: u32) = rt::bus_write(p, v);
     // unlike p_load64_low and p_store64 in their arguments, or a big-endian build folds the pairs together

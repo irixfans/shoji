@@ -246,6 +246,11 @@ class Bus(unittest.TestCase):
         double = int.from_bytes(bytes.fromhex("0011223344556677"), order)
         self.assertEqual(call("p_bus_load64", 0x80280000, 0)[0], double & 0xFFFFFFFF)
 
+    def test_two_halfword_loads_put_the_first_high_at_a_halfword_address(self):
+        order = "little" if LE else "big"
+        high, low = (int.from_bytes(bytes.fromhex(h), order) for h in ("2233", "4455"))
+        self.assertEqual(call("p_read_halves", 0x80280002)[0], high << 16 | low)
+
 
 if __name__ == "__main__":
     unittest.main()

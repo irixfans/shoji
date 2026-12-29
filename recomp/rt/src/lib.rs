@@ -41,7 +41,7 @@ pub use reset_ip24::reset_entry;
 pub use o32::{call_on_stack, longjmp, restore_fp, run_on_stack, save_fp, setjmp};
 pub use window::{be_read16, be_read32, be_read64, be_read8, Window};
 #[cfg(target_pointer_width = "32")]
-pub use window::{bus_load64, bus_read, bus_store64, bus_write, load64, store64};
+pub use window::{bus_load64, bus_read, bus_store64, bus_write, load64, read_halves, store64};
 #[cfg(target_pointer_width = "64")]
 pub use window::NodeWindow;
 

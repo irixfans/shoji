@@ -492,6 +492,10 @@ impl Vars {
     }
 }
 
+fn is_type(t: &syn::Type, names: &[&str]) -> bool {
+    matches!(t, syn::Type::Path(p) if names.iter().any(|n| p.path.is_ident(n)))
+}
+
 fn ident(e: &syn::Expr) -> Option<String> {
     match e {
         syn::Expr::Path(p) => p.path.get_ident().map(|i| i.to_string()),
@@ -516,6 +520,8 @@ fn constant(e: &syn::Expr) -> Option<u64> {
 #[derive(Default)]
 struct Bus {
     vars: Vars,
+    /// The routine's halfword pointers.
+    halfwords: BTreeSet<String>,
     ram: usize,
     at: Vec<(Range<usize>, &'static str)>,
 }
@@ -523,13 +529,27 @@ struct Bus {
 impl<'a> syn::visit::Visit<'a> for Bus {
     fn visit_item_fn(&mut self, f: &'a syn::ItemFn) {
         self.vars = Vars::of(f);
+        self.halfwords.clear();
         syn::visit::visit_item_fn(self, f);
+    }
+
+    fn visit_pat_type(&mut self, p: &'a syn::PatType) {
+        if let (syn::Pat::Ident(name), syn::Type::Ptr(to)) = (&*p.pat, &*p.ty) {
+            if is_type(&to.elem, &["u16", "i16"]) {
+                self.halfwords.insert(name.ident.to_string());
+            }
+        }
+        syn::visit::visit_pat_type(self, p);
     }
 
     fn visit_expr_call(&mut self, call: &'a syn::ExprCall) {
         if let (syn::Expr::Path(f), Some(at)) = (&*call.func, call.args.first()) {
             let last = f.path.segments.last().map(|s| s.ident.to_string()).unwrap_or_default();
+            // the decompiler joins two halfword loads into one word, which faults or swaps the halves
+            let joined = matches!(at, syn::Expr::Cast(c) if matches!(&*c.ty, syn::Type::Ptr(to) if is_type(&to.elem, &["u32"]))
+                && ident(&c.expr).is_some_and(|n| self.halfwords.contains(&n)));
             let to = match last.as_str() {
+                "read_volatile" if joined => Some("recomp_rt::read_halves"),
                 "read_volatile" => Some("recomp_rt::bus_read"),
                 "write_volatile" => Some("recomp_rt::bus_write"),
                 "load64" => Some("recomp_rt::bus_load64"),
@@ -537,7 +557,7 @@ impl<'a> syn::visit::Visit<'a> for Bus {
                 _ => None,
             };
             if let (Some(to), Some(s)) = (to, f.path.segments.last()) {
-                if self.vars.value(at).ram() {
+                if to != "recomp_rt::read_halves" && self.vars.value(at).ram() {
                     self.ram += 1;
                 } else {
                     self.at.push((f.path.span().byte_range().start..s.ident.span().byte_range().end, to));

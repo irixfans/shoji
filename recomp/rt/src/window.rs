@@ -151,6 +151,14 @@ pub unsafe fn bus_read<T>(p: *const T) -> T {
     bus_order(read_volatile(p), p)
 }
 
+/// SGI's two halfword loads, where a translated routine reads them as one word: the first is the high half.
+#[cfg(target_pointer_width = "32")]
+#[inline]
+pub unsafe fn read_halves(p: *const u32) -> u32 {
+    let half = p.cast::<u16>();
+    u32::from(bus_read(half)) << 16 | u32::from(bus_read(half.add(1)))
+}
+
 /// A translated routine's volatile store.
 #[cfg(target_pointer_width = "32")]
 #[cfg_attr(target_endian = "little", inline(never))]
