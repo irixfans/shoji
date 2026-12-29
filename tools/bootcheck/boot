@@ -518,6 +518,27 @@ station_write() {
   local d; d=$(d_offset)
   ctr sh -c "export MTOOLS_SKIP_CHECK=1; mcopy -o -i /o/disk/big.img@@$d ::/WINNT/system32/config/system /o/system.hiv && python3 -I /src/tools/bootcheck/bootcheck netaddr /o/system.hiv $station_override && mcopy -o -i /o/disk/big.img@@$d /o/system.hiv ::/WINNT/system32/config/system" >>"$out/bench.log" 2>&1 || { tail -20 "$out/bench.log"; exit 1; }
 }
+# QEMU's keystroke path (input, HID, OHCI), through a pipe so the idle polls never reach the disk
+usb_trace_start() {
+  [ -n "$usb_trace" ] || return 0
+  local r w
+  rm -f "$out"/usb-trace.*; mkfifo "$out/usb-trace.fifo"
+  # both ends open here, so a run that dies before QEMU opens the pipe still ends the filter
+  exec {w}<>"$out/usb-trace.fifo" {r}<"$out/usb-trace.fifo"
+  "$here/usbtrace" <&$r >"$out/usb-trace.log" {w}>&- {r}<&- &
+  usb_filter=$! usb_pipe=$w
+  exec {r}<&-
+  trap usb_trace_end EXIT
+  nt_disk="$nt_disk -msg timestamp=on -D $out/usb-trace.fifo -trace events=$here/usbtrace.events"
+}
+# a lost key is only explained by the failed run's own trace; a passing run's says nothing
+usb_trace_end() {
+  local rc=$?
+  exec {usb_pipe}>&-
+  wait "$usb_filter" || echo "boot: the USB trace filter failed" >&2
+  rm -f "$out/usb-trace.fifo"
+  if [ $rc = 0 ]; then rm -f "$out/usb-trace.log"; else gzip -f "$out/usb-trace.log" || :; fi
+}
 # every IPv4 frame from the guest must carry the machine's station address, or the override; adds to $failed
 net_pcap() {
   "$here/bootcheck" pcap "$out/net.pcap" --guest 198.51.100.2 --host 198.51.100.1 --count 10 --guest-mac "${station_override:-$station_mac}" | tee "$out/pcap.txt"
@@ -645,8 +666,8 @@ case $check in onyx350-kona-prom-desktop) check=onyx350-prom-desktop; kona_prom=
 isp_card=""
 case $check in fuel-head-e-isp) check=fuel-prom-desktop; isp_card=1 ;; esac
 # origin300-net and fuel-net are the prom-desktop checks with the IOC3's Ethernet on a tap device and origin350-net's steps
-net_ip35=""
-case $check in origin300-net) check=origin300-prom-desktop; net_ip35=1 ;; fuel-net) check=fuel-prom-desktop; net_ip35=1 ;; esac
+net_ip35="" usb_trace=""
+case $check in origin300-net) check=origin300-prom-desktop; net_ip35=1 usb_trace=1 ;; fuel-net) check=fuel-prom-desktop; net_ip35=1 ;; esac
 # the station address a net check's machine is given (iris: its default), which the guest's frames must carry unless the override replaces it
 case $check:$net_ip35 in
 octane-net:*) station_mac=08:00:69:0e:9a:12 ;;
@@ -2742,6 +2763,7 @@ elif [ $port = ip35 ] && { [ -n "${usb:-}" ] || [ -n "$audio_ip35" ] || [ $stage
     # our little-endian PROM takes the way back to IRIX unless os_type is nt; the table must be valid, or SGI's PROM, which runs first, clears the byte with it
     [ -z "$le_ip35" ] || "$here/bootcheck" nvram-seed "$out/stores/nvram0.raw" --os-type nt
   fi
+  usb_trace_start
   DEVARC_NVRAM=${vpro_prom:+$out/stores}$nvram DEVARC_PRELUDE=$prelude DEVARC_MACHINE=$machine DEVARC_MEM=$mem DEVARC_SMP=$smp DEVARC_SHOTS=$shots DEVARC_INPUT=$keys DEVARC_SEQ=$seq DEVARC_STOP_AFTER=${scene_stop:-2} \
     DEVARC_QEMU_ARGS="$nt_disk $shim_disk ${qemu_extra:-}" \
     "${netns[@]}" python3 "$repo/devarc/run-qemu.py" $runboard "$QEMU" "$flash" - "$out/serial.log" $secs

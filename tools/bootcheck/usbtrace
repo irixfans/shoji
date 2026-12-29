@@ -1,0 +1,6 @@
+#!/usr/bin/awk -f
+# usage: awk -f usbtrace QEMU-LOG   Drops the OHCI polls the device NAKed: one a frame per idle endpoint, nearly all of the log.
+$2 == "usb_ohci_ed_pkt_flags" { held = $0 ORS; next }
+$2 == "usb_ohci_td_pkt_full" && held != "" { held = held $0 ORS; next }
+$2 == "usb_ohci_td_packet_status" { if ($3 != "status=-2") { printf "%s", held; print }; held = ""; next }
+{ print }

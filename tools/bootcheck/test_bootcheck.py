@@ -1,4 +1,5 @@
 import fnmatch
+import gzip
 import hashlib
 import math
 import shutil
@@ -994,6 +995,63 @@ class NetnsVideoTest(unittest.TestCase):
             r = self.netns(d, "false")
             self.assertEqual(r.returncode, 1, r.stderr)
             self.assertFalse((d / "check.mp4").exists())
+
+
+class UsbTraceTest(unittest.TestCase):
+    """origin300-net traces the keystroke path and keeps the trace only of a failed run."""
+
+    BOOT = (HERE / "boot").read_text()
+    # one NAKed poll, then one that completed with a report
+    LOG = """t usb_ohci_ed_pkt_flags fa=1 en=1 idle
+t usb_ohci_td_pkt_full OUT data:  00
+t usb_ohci_td_packet_status status=-2
+t input_event_key_qcode con -1, key qcode a, down 1
+t usb_ohci_ed_pkt_flags fa=1 en=1 done
+t usb_ohci_td_pkt_full OUT data:  00
+t usb_ohci_td_packet_status status=0
+t usb_ohci_td_pkt_full IN data:  00 00 04
+"""
+
+    def run_trace(self, ending, usb_trace="1"):
+        fns = "".join(re.search(rf"^usb_trace_{n}\(\) \{{\n.*?\n\}}\n", self.BOOT, re.M | re.S)[0] for n in ("start", "end"))
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        out = pathlib.Path(tmp.name)
+        script = f'set -eu\nhere={HERE} out={out} usb_trace={usb_trace} nt_disk=-disk\n{fns}usb_trace_start\necho "$nt_disk"\n{ending}\n'
+        r = subprocess.run(["bash", "-c", script], capture_output=True, text=True, timeout=30)
+        return r, out
+
+    def qemu(self, rc):
+        return f"cat >\"$out/usb-trace.fifo\" <<'END'\n{self.LOG}END\nexit {rc}"
+
+    def test_the_qemu_command_line_gets_the_trace_options(self):
+        r, out = self.run_trace("exit 0")
+        self.assertEqual(r.stdout.strip(), f"-disk -msg timestamp=on -D {out}/usb-trace.fifo -trace events={HERE}/usbtrace.events")
+        self.assertLess(self.BOOT.index("\n  usb_trace_start\n"), self.BOOT.index('DEVARC_QEMU_ARGS="$nt_disk $shim_disk'))
+
+    def test_only_the_origin300_net_route_is_traced(self):
+        part = self.BOOT[self.BOOT.index('net_ip35=""'):self.BOOT.index("# the station address a net check")]
+        for check, want in (("origin300-net", "1"), ("fuel-net", ""), ("origin300-serial", ""), ("origin350-net", "")):
+            r = subprocess.run(["bash", "-c", f'check={check}\n{part}\necho "$usb_trace"'], capture_output=True, text=True)
+            self.assertEqual(r.stdout.strip(), want, check)
+        r, out = self.run_trace("exit 1", usb_trace="")
+        self.assertEqual((r.stdout.strip(), list(out.iterdir())), ("-disk", []))
+
+    def test_a_failed_run_keeps_the_trace_compressed_without_the_idle_polls(self):
+        r, out = self.run_trace(self.qemu(3))
+        self.assertEqual(r.returncode, 3, r.stderr)
+        self.assertEqual([p.name for p in out.iterdir()], ["usb-trace.log.gz"])
+        kept = gzip.decompress((out / "usb-trace.log.gz").read_bytes()).decode()
+        lines = self.LOG.splitlines(True)
+        self.assertEqual(kept, "".join(lines[3:]))
+
+    def test_a_passing_run_removes_the_trace(self):
+        r, out = self.run_trace(self.qemu(0))
+        self.assertEqual((r.returncode, list(out.iterdir())), (0, []), r.stderr)
+
+    def test_a_run_that_fails_before_qemu_opens_the_log_still_ends(self):
+        r, _ = self.run_trace("exit 1")
+        self.assertEqual(r.returncode, 1, r.stderr)
 
 
 class BootPreflightTest(unittest.TestCase):

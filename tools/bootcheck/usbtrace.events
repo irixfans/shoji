@@ -1,0 +1,21 @@
+# QEMU's input, HID and OHCI events for a lost keystroke; usbtrace drops the idle polls left over
+input_event_key_qcode
+hid_kbd_queue_full
+hid_kbd_queue_empty
+usb_ohci_ed_pkt_flags
+usb_ohci_td_*
+-usb_ohci_td_nak
+-usb_ohci_td_pkt_hdr
+usb_ohci_iso_*
+usb_ohci_port_*
+usb_ohci_reset
+usb_ohci_start
+usb_ohci_resume
+usb_ohci_stop
+usb_ohci_set_ctl
+usb_ohci_remote_wakeup
+usb_ohci_die
+usb_ohci_hub_*
+usb_hub_*
+usb_port_*
+usb_packet_state_fault
