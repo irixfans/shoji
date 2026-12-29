@@ -17,11 +17,24 @@ pub const RAM_CAP_PAGES: u32 = 256 << 8;
 pub const KSEG0_CAP_PAGES: u32 = 512 << 8;
 const MAX: usize = 24;
 
+/// The most RAM described to NT, wherever it sits. NT sizes its first nonpaged pool from the total, and from 4092 MiB on that is
+/// the pool's whole 128 MiB: with no room to expand, kernel start stops 0x0A.
+pub const NT_RAM_BYTES: u64 = 4080 << 20;
+
 /// The RAM a stage describes: the size a PROM's memory configuration gives (`saved`, in bytes, cut to `limit` and to whole pages) when
 /// the last word of it reads back (`top_answers`), else `fallback`. A size that does not answer is never offered.
 pub fn described_ram(saved: u64, limit: u64, fallback: u64, top_answers: impl FnOnce(u64) -> bool) -> u64 {
     let saved = saved.min(limit) & !0xfff;
     if saved != 0 && top_answers(saved) { saved } else { fallback }
+}
+
+/// The `(first page, pages)` banks in turn until `left` pages are taken, the last one cut to fit; where a bank sits does not count.
+pub fn banks_within(banks: impl Iterator<Item = (u32, u32)>, mut left: u32) -> impl Iterator<Item = (u32, u32)> {
+    banks.map_while(move |(first, pages)| {
+        let taken = pages.min(left);
+        left -= taken;
+        (taken != 0).then_some((first, taken))
+    })
 }
 
 /// MEMORY_DESCRIPTOR: type, base page, page count (4 KiB pages).
@@ -227,6 +240,24 @@ mod tests {
         m.rebuild(0x10_0000, RAM_CAP_PAGES, &FIXED[..3], None, (0, 0));
         let last = m.list().last().unwrap();
         assert_eq!(last.base + last.pages, RAM_CAP_PAGES, "the default cap is unchanged");
+    }
+
+    #[test]
+    fn nts_first_nonpaged_pool_leaves_room_to_expand_at_the_limit() {
+        // the kernel's defaults: 256 KiB, and 32 KiB for each MiB past the first four, up to 128 MiB in all
+        let room = |ram: u64| (128u64 << 20).saturating_sub((256 << 10) + ((ram >> 20) - 4) * (32 << 10));
+        assert_eq!((room(4091 << 20), room(4092 << 20)), (32 << 10, 0), "4091 MiB boots, 4092 stops");
+        assert!(room(NT_RAM_BYTES) >= 256 << 10);
+    }
+
+    #[test]
+    fn banks_are_limited_by_their_sum_and_not_by_where_they_sit() {
+        let mib = |at: u32, size: u32| (at << 8, size << 8);
+        // the Tezro's banks past its first 2560 MiB
+        let tezro = [mib(3072, 512), mib(4096, 512), mib(5120, 512)];
+        let left = (NT_RAM_BYTES >> 12) as u32 - (2560 << 8);
+        assert_eq!(banks_within(tezro.into_iter(), left).collect::<std::vec::Vec<_>>(), [tezro[0], tezro[1], mib(5120, 496)]);
+        assert_eq!(banks_within(tezro.into_iter(), 0).count(), 0);
     }
 
     #[test]

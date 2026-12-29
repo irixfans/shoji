@@ -7,7 +7,7 @@ run = "tools/bootcheck/boot tezro-setup"
 keys = 0
 
 [[marker]]
-re = 'board IP53 \(Tezro\), CPU R16000, RAM 3072 MiB'
+re = 'board IP53 \(Tezro\), CPU R16000, RAM 4080 MiB'
 
 [[marker]]
 re = 'PIC head 0: id 0x3d102049, PCI, bus speed code 0, little-endian'
@@ -44,7 +44,7 @@ re = 'executing scsi\(0\)disk\(1\)rdisk\(0\)partition\(1\)\\os\\winnt40\\osloade
 re = 'Sindows HAL \(IP35\)'
 
 [[marker]]
-re = '2 System Processors \[3072 MB Memory\] MultiProcessor Kernel'
+re = '2 System Processors \[4080 MB Memory\] MultiProcessor Kernel'
 
 [[marker]]
 re = 'ioc4kbd: ready'

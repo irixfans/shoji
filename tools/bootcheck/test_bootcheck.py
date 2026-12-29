@@ -1945,7 +1945,7 @@ class TezroReturnCheckTest(unittest.TestCase):
 shim: record and layer written to the flash tail
 shim: mode word bit 15 cleared
 entered from the boot block: record for IP35, layer 100 bytes
-board IP53 (Tezro), CPU R16000, RAM 3072 MiB
+board IP53 (Tezro), CPU R16000, RAM 4080 MiB
 PIC head 0: id 0x3d102049, PCI, bus speed code 0, little-endian
 PIC head 1: id 0x3d112049, PCI, bus speed code 0, little-endian
 PIC head 2: id 0x3d102049, PCI-X, bus speed code 3, little-endian
@@ -2032,7 +2032,7 @@ class Onyx350ReturnCheckTest(unittest.TestCase):
 shim: record and layer written to the flash tail
 shim: mode word bit 15 cleared
 entered from the boot block: record for IP35, layer 116 bytes
-board IP53 (Onyx 350), CPU R16000, RAM 3584 MiB
+board IP53 (Onyx 350), CPU R16000, RAM 4080 MiB
 PIC head 0: id 0x3d102049, PCI, bus speed code 0, little-endian
 PIC head 1: id 0x3d112049, PCI, bus speed code 0, little-endian
 PIC at widget 15, Bedrock at widget 0xb (read from its widget control register), IOC4 console at 0xc3600380
@@ -2095,7 +2095,7 @@ ioc4kbd: ready
 
     def test_the_boards_markers_are_the_onyx_350s_in_both_the_first_boot_and_the_check(self):
         res = [m["re"] for m in self.check["marker"]]
-        for r in ("board IP53 \\(Onyx 350\\), CPU R16000, RAM 3584 MiB", "PIC head 1 device 2: 1013:00b8 class 030000", "class 0 type 0 key 0 flags 0x0 cfg 116 id 'SGI-IP35_mp'"):
+        for r in ("board IP53 \\(Onyx 350\\), CPU R16000, RAM 4080 MiB", "PIC head 1 device 2: 1013:00b8 class 030000", "class 0 type 0 key 0 flags 0x0 cfg 116 id 'SGI-IP35_mp'"):
             self.assertIn(r, res)
 
     def test_boot_runs_it_as_onyx350_prom_desktop_with_the_return_steps_and_irix_at_scsi_id_3(self):
@@ -3341,7 +3341,7 @@ class TezroTwoPicTest(unittest.TestCase):
 
     def test_each_marker_is_the_one_processor_tezros_or_a_string_the_source_prints(self):
         # tezro-prom-desktop pins the RAM count NT printed on the one-PIC board; this board's has not been measured
-        base = {m["re"].replace(r"\[3072 MB Memory\]", r"\[") for m in bc.tomllib.loads((HERE / "checks" / "tezro-prom-desktop.toml").read_text())["marker"]}
+        base = {m["re"].replace(r"\[4080 MB Memory\]", r"\[") for m in bc.tomllib.loads((HERE / "checks" / "tezro-prom-desktop.toml").read_text())["marker"]}
         repo = HERE.parent.parent
         # marker regex prefix -> (file, the format string or constant the line comes from)
         cited = {
@@ -3459,10 +3459,10 @@ class Ip35BannerRevisionTest(unittest.TestCase):
 
 
 class Ip35MemoryCountTest(unittest.TestCase):
-    # NT's kernel banner count: the stand-alone stage (the Setup checks) and the stock PROM's route both describe the model's banks up to 3.5 GiB
+    # NT's kernel banner count: the stand-alone stage (the Setup checks) and the stock PROM's route both describe the model's banks up to 4080 MB
     NT_MB = {
         "origin300-setup": 512, "origin300-prom-desktop": 512, "fuel-setup": 512, "origin350-setup": 2048,
-        "origin350-prom-desktop": 2048, "tezro-setup": 3072, "tezro-prom-desktop": 3072, "onyx350-setup": 3584,
+        "origin350-prom-desktop": 2048, "tezro-setup": 4080, "tezro-prom-desktop": 4080, "onyx350-setup": 4080,
     }
 
     def test_each_check_pins_the_memory_count_in_nts_kernel_banner(self):

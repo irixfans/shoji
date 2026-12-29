@@ -3,7 +3,7 @@ about = """tezro-vpro-desktop's machine and disk with gdiscene.exe from the benc
 run = "tools/bootcheck/boot tezro-vpro-gdi-scene"
 
 [[marker]]
-re = 'board IP53 \(Tezro\), CPU R16000, RAM 3072 MiB'
+re = 'board IP53 \(Tezro\), CPU R16000, RAM 4080 MiB'
 
 [[marker]]
 re = 'VPro: rev 10, 128 MB, lane [A-Za-z0-9]+; started without microcode or timing tables'

@@ -91,8 +91,6 @@ fn calibrate_count() {
 const RAM_BYTES: u32 = 256 << 20;
 /// What the stage's own pointers reach: the KSEG0 and KSEG1 views cover 512 MiB. RAM past it is described to NT but read through xkphys.
 const KSEG_BYTES: u32 = 512 << 20;
-/// NT has booted with RAM described up to here; up to 4 GiB or past it, it stops 0x0A early in kernel start.
-const NT_RAM_BYTES: u64 = 7 << 29;
 /// Firmware pages: exception block, SPB, the restart blocks (kept for the HAL), then code, data and stack.
 const FIRMWARE_END_PAGE: u32 = RAM_PAGE + 0x60;
 const PERMANENT_PAGES: (u32, u32) = (RAM_PAGE + 2, RAM_PAGE + 4);
@@ -648,11 +646,9 @@ fn describe_ram(plat: &mut Ip35, banks_past_gap: &mut [(u32, u32); 3], saved: u6
     }
     plat.ram_pages = (bytes >> 12) as u32;
     plat.ram_bytes = bytes.min(u64::from(KSEG_BYTES)) as u32;
-    let answering = further.filter(|&(first, pages)| {
-        let top = u64::from(first + pages) << 12;
-        top <= NT_RAM_BYTES && top_answers(top)
-    });
-    for (slot, bank) in banks_past_gap.iter_mut().zip(answering) {
+    let answering = further.filter(|&(first, pages)| top_answers(u64::from(first + pages) << 12));
+    let left = ((NT_RAM_BYTES - bytes) >> 12) as u32;
+    for (slot, bank) in banks_past_gap.iter_mut().zip(banks_within(answering, left)) {
         arcfw::p!("RAM {} MiB more at {} MiB\n", bank.1 >> 8, bank.0 >> 8);
         *slot = bank;
     }

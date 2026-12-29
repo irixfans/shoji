@@ -9,7 +9,7 @@ re = 'shim: code area rewritten with the full image; mode word bit 15 cleared'
 re = 'entered from the boot block: record for IP35'
 
 [[marker]]
-re = 'board IP53 \(Tezro\), CPU R16000, RAM 3072 MiB'
+re = 'board IP53 \(Tezro\), CPU R16000, RAM 4080 MiB'
 
 [[marker]]
 re = 'PIC head 0: id 0x3d102049, PCI, bus speed code 0, little-endian'
@@ -51,9 +51,9 @@ re = 'Sindows HAL \(IP35\): Bedrock 0x[0-9a-f]+, PIC 0x3d102049 at widget 15, na
 [[marker]]
 re = 'Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381'
 
-# NT's own count: 3 of the model's 4 GiB, the banks above 3.5 GiB left out, less the 248 KiB the PROM keeps
+# NT's own count: 4080 of the model's 4096 MB, all the firmware describes, less the 248 KiB the PROM keeps
 [[marker]]
-re = '1 System Processor \[3071 MB Memory\]'
+re = '1 System Processor \[4079 MB Memory\]'
 
 [[marker]]
 re = 'ioc4ser: IOC4 at bus address'

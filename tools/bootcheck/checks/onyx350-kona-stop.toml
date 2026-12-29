@@ -3,7 +3,7 @@ about = """onyx350-kona-desktop's machine and disk with stopdesk.exe (with ack) 
 run = "tools/bootcheck/boot onyx350-kona-stop"
 
 [[marker]]
-re = 'board IP53 \(Onyx 350\), CPU R16000, RAM 3584 MiB'
+re = 'board IP53 \(Onyx 350\), CPU R16000, RAM 4080 MiB'
 
 [[marker]]
 re = 'PIC head 0: id 0x3d102049, PCI, bus speed code 0, little-endian'
