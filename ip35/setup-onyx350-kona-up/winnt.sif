@@ -14,7 +14,7 @@ NoWaitAfterGuiMode = 1
 ComputerType = "SGI Onyx 350 (IP53)", OEM
 
 [MassStorageDrivers]
-"SGI ISP12160 SCSI Controller" = OEM
+"SGI ISP12160 SCSI Controller" = RETAIL
 
 ; the loader runs kona.sys from the driver table's TXTSETUP.SIF entry; this OEM entry is what the installed system runs
 [DisplayDrivers]

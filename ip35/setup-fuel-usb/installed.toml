@@ -18,7 +18,7 @@ type = 1
 drive = "D"
 path = "/WINNT/system32/drivers/i8042prt.sys"
 
-# the system disk is read through our miniport, so Setup must make it a boot-start driver (inferred from the OEM [scsi] form, not yet observed here)
+# the system disk is read through our miniport, so Setup must make it a boot-start driver
 [[service]]
 name = "ql12160"
 start = 0

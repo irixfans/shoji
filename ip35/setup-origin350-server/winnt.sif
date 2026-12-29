@@ -13,7 +13,7 @@ NoWaitAfterTextMode = 1
 ComputerType = "SGI Origin 350 (IP53) Multiprocessor", OEM
 
 [MassStorageDrivers]
-"SGI ISP12160 SCSI Controller" = OEM
+"SGI ISP12160 SCSI Controller" = RETAIL
 
 [UserData]
 FullName = "Probe"

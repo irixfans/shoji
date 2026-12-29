@@ -1,19 +1,12 @@
-; OEM set for text-mode Setup on the Fuel with the USB controller as the input: the HAL under a computer id that selects the uniprocessor kernel, from a computer id without the _mp ending, and the onboard ISP12160 as the SCSI miniport.
+; OEM set for text-mode Setup on the Fuel with the USB controller as the input: the HAL under a computer id that selects the uniprocessor kernel, from a computer id without the _mp ending.
 [Disks]
 d1 = "SGI Windows NT Drivers", \sindows.tag, \
 
 [Defaults]
 computer = SGI_IP35
-scsi = QL12160
 
 [Computer]
 SGI_IP35 = "SGI Fuel (IP34)", SGI_IP35
 
 [Files.computer.SGI_IP35]
 hal = d1, sindows.dll
-
-[scsi]
-QL12160 = "SGI ISP12160 SCSI Controller", ql12160
-
-[Files.scsi.QL12160]
-driver = d1, ql12160.sys, ql12160

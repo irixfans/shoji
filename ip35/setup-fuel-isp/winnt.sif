@@ -15,7 +15,7 @@ ComputerType = "SGI Fuel (IP34)", OEM
 
 ; the ISP1040 option card in head E: the CD's own driver, named so text mode installs it however detection runs beside this section
 [MassStorageDrivers]
-"SGI ISP12160 SCSI Controller" = OEM
+"SGI ISP12160 SCSI Controller" = RETAIL
 "QLogic PCI SCSI Host Adapter" = RETAIL
 
 [UserData]

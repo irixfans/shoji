@@ -18,7 +18,7 @@ and all 16 targets per bus are exposed, interrupt-driven; the HAL's resource lis
 to 16 commands are in flight, 64 KiB transfers, scatter/gather with 32-bit bus addresses, auto request sense. The microcode is
 loaded in `HwInitialize`.
 
-Install: Setup takes it as an OEM SCSI entry, not as a replacement for `ql10wnt.sys`. `ip35/setup-origin350`, `-tezro`, `-onyx350` (each with a `-server` set) and `-fuel` carry `txtsetup.oem` `[scsi]` and `[Files.scsi.QL12160]` lines, and their `winnt.sif` selects it with `[MassStorageDrivers] = OEM`. Text mode copies `ql12160.sys` and makes service `ql12160` under its own name; no Setup run of these sets has happened yet, so the service's start value is expected to be boot (0), not observed.
+Install: Setup takes it under its own name from the CD's `TXTSETUP.SIF`, not as a replacement for `ql10wnt.sys`. The `ip35/setup*` sets for the Fuel, Origin 350, Tezro and Onyx 350 declare it in a `[[driver]]` table (class `scsi`) of `manifest.toml`, which maps the tree's `QL12160` node to it, and their `winnt.sif` names it with `[MassStorageDrivers] = RETAIL` (the entry is in the CD's file, not on an OEM disk).
 
 Build and check the image (kits unpacked in `$W/kits`, this checkout at `/src`):
 

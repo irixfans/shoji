@@ -320,7 +320,7 @@ Where the retail section forms differ from this table, the first probe's read of
 ### 3.6 SCSI miniports
 
 - `txtsetup.oem` `[scsi]`, `[Files.scsi.<id>]` (`driver = d1,file,Key`) and `[Config.<Key>]`; `[MassStorageDrivers] "desc" = OEM` (documented: Q155197 and the Learn pages; the key is required for scsi). The loader prompt is skipped when the answer file names it (observed on the Indy: the SCSI and HAL prompts take the answer; the display prompt does not). On the OEM CD the matching entry goes in `TXTSETUP.SIF` ([section 3.3](#33-the-oem-setup-cd)); `txtsetup.oem` keeps it until that machine's step lands.
-- The Indy's `wd33c93` entry is the working pattern (observed). The IP35 onboard `ql12160` gets the same entry; `origin300-setup` installs on an option-card ISP1040 with stock `ql10wnt`, so the onboard controller has no Setup run yet. [D-0006](../decisions/D-0006-stock-drivers-stay.md) keeps stock `ql10wnt` and `aic78xx` where they work.
+- The Indy's `wd33c93` entry is the working pattern (observed). The IP35 onboard `ql12160` comes from the CD's `TXTSETUP.SIF` instead (a `[[driver]]` table of class `scsi` in `ip35/setup*`, named `RETAIL` by `[MassStorageDrivers]`). [D-0006](../decisions/D-0006-stock-drivers-stay.md) keeps stock `ql10wnt` and `aic78xx` where they work.
 - The Indy's SCSI service is `wd33c93`. The earlier STOP 0x1E whose cause "was not found", which led to the name `wdhpc3`, is not reproduced: the 0x1E seen on 2026-12-11 was stock `Serial` (see the serial rows in section 3.1), which that earlier run may have hit too. Setup on iris ran to a logged-on desktop with `wd33c93` on both the Indy and the Indigo2 (2026-12-11).
 
 ### 3.7 Sound

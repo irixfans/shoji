@@ -14,7 +14,7 @@ NoWaitAfterGuiMode = 1
 ComputerType = "SGI Fuel (IP34)", OEM
 
 [MassStorageDrivers]
-"SGI ISP12160 SCSI Controller" = OEM
+"SGI ISP12160 SCSI Controller" = RETAIL
 
 [DisplayDrivers]
 "SGI VPro (Odyssey)" = OEM

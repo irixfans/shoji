@@ -16,6 +16,9 @@ loader = importlib.machinery.SourceFileLoader("mkoem", str(HERE / "mkoem"))
 mkoem = importlib.util.module_from_spec(importlib.util.spec_from_loader("mkoem", loader))
 loader.exec_module(mkoem)
 XORRISO = shutil.which("xorriso")
+loader = importlib.machinery.SourceFileLoader("mktxtsetup", str(HERE / "mktxtsetup"))
+mktxtsetup = importlib.util.module_from_spec(importlib.util.spec_from_loader("mktxtsetup", loader))
+loader.exec_module(mktxtsetup)
 loader = importlib.machinery.SourceFileLoader("checkinstall", str(HERE / "checkinstall"))
 checkinstall = importlib.util.module_from_spec(importlib.util.spec_from_loader("checkinstall", loader))
 loader.exec_module(checkinstall)
@@ -618,6 +621,21 @@ class Bench(Tree):
 
     def test_the_command_line_takes_the_flag(self):
         self.assertEqual(mkoem.main(["mkoem", "lint", str(REPO / "ip22/setup"), "--bench"]), 0)
+
+
+class Ip35Disk(Tree):
+    def test_ql12160_comes_from_the_cds_txtsetup_sif_and_not_the_oem_disk(self):
+        sets = [p.parent for p in REPO.glob("ip35/setup*/manifest.toml") if "ql12160" in p.read_text()]
+        self.assertIn(REPO / "ip35/setup-fuel", sets)
+        for src in sets:
+            out = self.t / src.name
+            mkoem.build(src, out, fake_builds(self.t, src.relative_to(REPO)))
+            sif = mktxtsetup.make(SYNTH_SIF.encode("latin-1"), (out / "manifest.toml").read_text())
+            for line in (b"ql12160 = *QL12160", b"ql12160 = ql12160.sys,4", b"ql12160.sys = 1,,,,,,_x,4,1"):
+                self.assertIn(line + b"\r\n", sif, src)
+            self.assertTrue((out / "cd/MIPS/QL12160.SYS").is_file(), src)
+            self.assertFalse((out / "textmode/QL12160.SYS").exists(), src)
+            self.assertNotIn("ql12160", (out / "textmode/TXTSETUP.OEM").read_text().lower(), src)
 
 
 @unittest.skipUnless(XORRISO, "needs xorriso")

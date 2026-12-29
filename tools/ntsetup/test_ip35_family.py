@@ -1,4 +1,4 @@
-"""The answer sets of the PIC boards (Origin 350, Tezro, Onyx 350) and the Fuel: lint-clean, the onboard ISP12160 as an OEM SCSI entry, own keyboard names."""
+"""The answer sets of the PIC boards (Origin 350, Tezro, Onyx 350) and the Fuel: lint-clean, the onboard ISP12160 from the CD's TXTSETUP.SIF, own keyboard names."""
 import pathlib
 import re
 import shutil
@@ -45,20 +45,18 @@ class Sets(unittest.TestCase):
             self.assertEqual(mkoem.lint(REPO / d, cd), [], d)
             self.assertNotIn("legacy_standins", mkoem.load(REPO / d)[1], d)
 
-    def test_the_onboard_isp12160_is_an_oem_scsi_entry_under_its_own_name(self):
+    def test_the_onboard_isp12160_is_a_driver_table_under_its_own_name_and_not_an_oem_disk_entry(self):
         for d in DIRS:
             sif, setup = answers(d), oem(d)
             [(desc, how)] = sif["massstoragedrivers"].items()
-            self.assertEqual(how.strip().upper(), "OEM", d)
-            self.assertEqual(mkoem.unquote(desc), "sgi isp12160 scsi controller", d)
-            [(key, value)] = setup["scsi"].items()
-            self.assertEqual([x.strip().strip('"') for x in value.split(",")], ["SGI ISP12160 SCSI Controller", "ql12160"], d)
-            self.assertEqual(setup[f"files.scsi.{key.lower()}"]["driver"], "d1, ql12160.sys, ql12160", d)
-            self.assertEqual(setup["defaults"]["scsi"].lower(), key, d)
-            files = {f["dest"]: f for f in mkoem.load(REPO / d)[1]["file"]}
-            self.assertEqual(files["$OEM$/TEXTMODE/QL12160.SYS"]["source"], "build:ql12160.sys", d)
-            self.assertEqual(files["$OEM$/TEXTMODE/QL12160.SYS"]["installed"], ["D:/WINNT/system32/drivers/ql12160.sys"], d)
-            self.assertFalse([n for n in files if "QL10WNT" in n.upper()], d)
+            self.assertEqual(how.strip().upper(), "RETAIL", d)
+            self.assertNotIn("scsi", setup, d)
+            self.assertNotIn("scsi", setup["defaults"], d)
+            m = mkoem.load(REPO / d)[1]
+            [drv] = [x for x in m["driver"] if x["class"] == "scsi"]
+            self.assertEqual((drv["name"], drv["identifier"], drv["start"]), ("ql12160", "QL12160", 0), d)
+            self.assertEqual(mkoem.unquote(desc), drv["description"].lower(), d)
+            self.assertFalse([f for f in m["file"] if "QL10WNT" in f["dest"] or "QL12160" in f["dest"]], d)
 
     def test_the_computer_id_picks_the_kernel(self):
         for d, (cid, _, _) in DIRS.items():
@@ -86,7 +84,7 @@ class Sets(unittest.TestCase):
         tree = (REPO / "devarc/src/ip35.rs").read_text()
         for d, (_, chip, _) in DIRS.items():
             m = mkoem.load(REPO / d)[1]
-            [drv] = m["driver"]
+            [drv] = [x for x in m["driver"] if x["class"] == "keyboard"]
             self.assertEqual((drv["name"], drv["group"], drv["start"], drv["type"]), (f"{chip}kbd", "Keyboard Port", 1, 1), d)
             self.assertEqual(drv["identifier"], f"SGI-{chip.upper()}-KEYB", d)
             self.assertEqual(drv["pointer_identifier"], f"SGI-{chip.upper()}M", d)
@@ -110,31 +108,30 @@ class Sets(unittest.TestCase):
             for line in (f"{chip}kbd = SGI-{chip.upper()}-KEYB", f'{chip}ptr = "SGI-{chip.upper()}M"', f"{chip}kbd = {chip}kbd.sys,4"):
                 self.assertIn(line, text.splitlines(), d)
 
-    def test_lint_binds_the_answer_files_scsi_description_to_the_entry(self):
+    def test_lint_refuses_an_oem_selection_the_oem_disk_no_longer_has(self):
         with tempfile.TemporaryDirectory() as t:
             d = pathlib.Path(t) / "src"
             shutil.copytree(REPO / "ip35/setup-fuel", d)
             f = d / "winnt.sif"
-            f.write_text(f.read_text().replace("SGI ISP12160 SCSI Controller", "SGI ISP12160"))
-            self.assertTrue(any("'sgi isp12160' = OEM has no [scsi] entry" in p for p in mkoem.lint(d)))
+            f.write_text(f.read_text().replace('Controller" = RETAIL', 'Controller" = OEM'))
+            self.assertTrue(any("'sgi isp12160 scsi controller' = OEM has no [scsi] entry" in p for p in mkoem.lint(d)))
 
 
 class FuelOptionCard(unittest.TestCase):
     D = "ip35/setup-fuel-isp"
 
-    def test_the_set_names_the_cds_ql10wnt_beside_the_oem_miniport_and_expects_its_service(self):
+    def test_the_set_names_the_cds_ql10wnt_beside_our_miniport_and_expects_its_service(self):
         cd = mkoem.Cd(CD_PATHS, SYNTH_SIF)
         self.assertEqual(mkoem.lint(REPO / self.D), [])
         self.assertEqual(mkoem.lint(REPO / self.D, cd), [])
         # the description is the CD's [SCSI] entry for ql10wnt (TXTSETUP.SIF), and RETAIL asks for Microsoft's file by it
         drivers = {mkoem.unquote(k): v.strip().upper() for k, v in answers(self.D)["massstoragedrivers"].items()}
-        self.assertEqual(drivers, {"sgi isp12160 scsi controller": "OEM", "qlogic pci scsi host adapter": "RETAIL"})
+        self.assertEqual(drivers, {"sgi isp12160 scsi controller": "RETAIL", "qlogic pci scsi host adapter": "RETAIL"})
         installed = tomllib.loads((REPO / self.D / "installed.toml").read_text())
         self.assertIn({"name": "ql10wnt", "start": 0, "type": 1}, installed["service"])
-        # no file of ours takes the stock driver's name, and the OEM scsi entry is still only the ISP12160's
+        # no file of ours takes the stock driver's name
         files = {f["dest"] for f in mkoem.load(REPO / self.D)[1]["file"]}
         self.assertFalse([n for n in files if "QL10WNT" in n.upper()])
-        self.assertEqual(oem(self.D)["scsi"], oem("ip35/setup-fuel")["scsi"])
 
     def test_the_isp_setup_check_installs_from_it(self):
         check = tomllib.loads((CHECKS / "fuel-isp-setup.toml").read_text())
@@ -313,7 +310,7 @@ class Origin300Usb(unittest.TestCase):
 
     def test_usbohci_installs_as_its_own_keyboard_service_and_never_as_i8042prt(self):
         m = mkoem.load(REPO / USB)[1]
-        [drv] = m["driver"]
+        [drv] = [x for x in m["driver"] if x["class"] == "keyboard"]
         self.assertEqual((drv["name"], drv["sys"], drv["group"], drv["start"], drv["type"]), ("usbohci", "build:usbohci.sys", "Keyboard Port", 1, 1))
         self.assertEqual((drv["identifier"], drv["pointer_identifier"]), ("SGI-USB-KEYB", "SGI-USBM"))
         self.assertIn('Services\\usbohci","Group",0,"Keyboard Port"', (REPO / USB / "inf/kbdport.inf").read_text())
@@ -356,7 +353,7 @@ class Onyx350Usb(unittest.TestCase):
 
     def test_usbohci_maps_the_stages_usb_nodes_and_ioc4kbd_is_not_installed(self):
         m = mkoem.load(REPO / ONYX_USB)[1]
-        [drv] = m["driver"]
+        [drv] = [x for x in m["driver"] if x["class"] == "keyboard"]
         self.assertEqual((drv["name"], drv["identifier"], drv["pointer_identifier"], drv["group"]), ("usbohci", "SGI-USB-KEYB", "SGI-USBM", "Pointer Port"))
         self.assertFalse([f for f in m["file"] if "IOC4KBD" in f["dest"].upper() or "I8042PRT" in f["dest"].upper()])
         self.assertFalse((REPO / ONYX_USB / "inf/kbdport.inf").exists(), "text mode already gives usbohci the Pointer Port group")
@@ -364,7 +361,7 @@ class Onyx350Usb(unittest.TestCase):
     def test_usbehci_loads_in_a_later_group_than_usbohci_and_before_the_class_drivers(self):
         # the I/O manager starts system drivers by their group's place in ServiceGroupOrder and ignores DependOnService (oem-driver-install.md)
         order = ["Base", "Pointer Port", "Keyboard Port", "Pointer Class", "Keyboard Class"]
-        [drv] = mkoem.load(REPO / ONYX_USB)[1]["driver"]
+        [drv] = [x for x in mkoem.load(REPO / ONYX_USB)[1]["driver"] if x["class"] == "keyboard"]
         group = re.search(r"LoadOrderGroup\s*=\s*(.+)", (REPO / "drivers/usbehci/oemsetup.inf").read_text()).group(1).strip()
         self.assertLess(order.index(drv["group"]), order.index(group))
         self.assertLess(order.index(group), order.index("Pointer Class"))
@@ -414,12 +411,11 @@ class Origin350Usb(unittest.TestCase):
         for f in ("winnt.sif", "txtsetup.oem"):
             self.assertEqual((REPO / ORIGIN_USB / f).read_text().splitlines()[1:], (REPO / "ip35/setup-origin350-up" / f).read_text().splitlines()[1:], f)
         self.assertEqual(oem(ORIGIN_USB)["computer"], oem("ip35/setup-origin350-up")["computer"])
-        self.assertEqual(oem(ORIGIN_USB)["scsi"], oem("ip35/setup-origin350-up")["scsi"])
 
     def test_usbohci_alone_maps_the_stages_usb_nodes_and_neither_the_ps2_driver_nor_usbehci_is_installed(self):
         # usbehci would take the ports from the OpenHCI functions, and no key reaches NT through it on this board (origin350-usb)
         m = mkoem.load(REPO / ORIGIN_USB)[1]
-        [drv] = m["driver"]
+        [drv] = [x for x in m["driver"] if x["class"] == "keyboard"]
         self.assertEqual((drv["name"], drv["identifier"], drv["pointer_identifier"], drv["group"]), ("usbohci", "SGI-USB-KEYB", "SGI-USBM", "Pointer Port"))
         self.assertFalse([f for f in m["file"] if any(n in f["dest"].upper() for n in ("IOC4KBD", "I8042PRT", "USBEHCI"))])
         self.assertNotIn("usbehci", (REPO / ORIGIN_USB / "cmdlines.txt").read_text().lower())
@@ -444,14 +440,13 @@ class TezroUsb(unittest.TestCase):
         self.assertEqual(mkoem.lint(REPO / self.D), [])
         self.assertEqual(mkoem.lint(REPO / self.D, cd), [])
         self.assertEqual((REPO / self.D / "winnt.sif").read_text(), (REPO / "ip35/setup-tezro-up/winnt.sif").read_text())
-        self.assertEqual(oem(self.D)["scsi"], oem("ip35/setup-tezro-up")["scsi"])
         self.assertEqual(oem(self.D)["defaults"]["computer"], "SGI_IP35")
         self.assertIn('"SGI Tezro (IP53)"', (REPO / self.D / "txtsetup.oem").read_text())
 
     def test_usbohci_alone_maps_the_stages_usb_nodes_and_neither_the_ps2_driver_nor_usbehci_is_installed(self):
         # usbehci would take the ports from the OpenHCI functions, and no key reaches NT through it (origin350-usb, tezro-usb)
         m = mkoem.load(REPO / self.D)[1]
-        [drv] = m["driver"]
+        [drv] = [x for x in m["driver"] if x["class"] == "keyboard"]
         self.assertEqual((drv["name"], drv["identifier"], drv["pointer_identifier"], drv["group"]), ("usbohci", "SGI-USB-KEYB", "SGI-USBM", "Pointer Port"))
         self.assertFalse([f for f in m["file"] if any(n in f["dest"].upper() for n in ("IOC4KBD", "I8042PRT", "USBEHCI"))])
         self.assertNotIn("usbehci", (REPO / self.D / "cmdlines.txt").read_text().lower())
@@ -486,12 +481,11 @@ class FuelUsb(unittest.TestCase):
         fuel = REPO / "ip35/setup-fuel"
         for f in ("winnt.sif", "cmdlines.txt"):
             self.assertEqual((REPO / self.D / f).read_text(), (fuel / f).read_text(), f)
-        self.assertEqual(oem(self.D)["scsi"], oem("ip35/setup-fuel")["scsi"])
         self.assertEqual(oem(self.D)["defaults"]["computer"], "SGI_IP35")
 
     def test_usbohci_maps_the_stages_usb_nodes_and_the_ps2_driver_is_not_installed(self):
         m = mkoem.load(REPO / self.D)[1]
-        [drv] = m["driver"]
+        [drv] = [x for x in m["driver"] if x["class"] == "keyboard"]
         self.assertEqual((drv["name"], drv["identifier"], drv["pointer_identifier"], drv["group"]), ("usbohci", "SGI-USB-KEYB", "SGI-USBM", "Keyboard Port"))
         self.assertFalse([f for f in m["file"] if "IOC3KBD" in f["dest"].upper() or "I8042PRT" in f["dest"].upper() or f["source"] == "build:ioc3kbd.sys"])
         self.assertIn('Services\\usbohci","Group",0,"Keyboard Port"', (REPO / self.D / "inf/kbdport.inf").read_text())
@@ -600,7 +594,6 @@ class Kona(unittest.TestCase):
             self.assertIn(line, text.splitlines())
         base = oem("ip35/setup-onyx350-up")
         self.assertEqual(oem(KONA_SET)["files.computer.sgi_ip35"], base["files.computer.sgi_ip35"])
-        self.assertEqual(oem(KONA_SET)["files.scsi.ql12160"], base["files.scsi.ql12160"])
 
 
 class IocNet(unittest.TestCase):
@@ -640,7 +633,7 @@ class Built(Tree):
             out = self.t / d.replace("/", "-")
             mkoem.build(REPO / d, out, builds, cd)
             got = sorted(str(p.relative_to(out / "cd")) for p in (out / "cd").rglob("*") if p.is_file())
-            self.assertIn("$OEM$/TEXTMODE/QL12160.SYS", got, d)
+            self.assertIn("MIPS/QL12160.SYS", got, d)
             self.assertIn("$OEM$/TEXTMODE/SINDOWS.DLL", got, d)
             self.assertIn(f"MIPS/{chip.upper()}KBD.SYS", got, d)
             if chip == "ioc4":
@@ -653,7 +646,7 @@ class Built(Tree):
             for want in ("$OEM$/ICE1724/UNATTEND.INF", "$OEM$/ICE1724/ICE1724.SYS", "$OEM$/ICE1724/ICE1724.DLL"):
                 self.assertEqual(want in got, audio, (d, want))
             merged = tomllib.loads((out / "manifest.toml").read_text())
-            self.assertEqual([x["name"] for x in merged["driver"]], [f"{chip}kbd"], d)
+            self.assertEqual(sorted(x["name"] for x in merged["driver"]), [f"{chip}kbd", "ql12160"], d)
 
 
 class Checks(unittest.TestCase):
@@ -668,7 +661,7 @@ class Checks(unittest.TestCase):
             self.assertIn(r"executing scsi\(0\)cdrom\(4\)fdisk\(0\)\\mips\\setupldr", markers, d)
             self.assertEqual(("install" in check), not server, name)
             self.assertEqual("begin_logon" in check, server, name)
-            kbd = mkoem.load(REPO / d)[1]["driver"][0]["name"]
+            kbd = next(x["name"] for x in mkoem.load(REPO / d)[1]["driver"] if x["class"] == "keyboard")
             self.assertIn(f"{kbd}: ready", markers, d)
             count = 1 if "fuel" in name or "-up-" in name else (4 if server else 2)
             self.assertTrue(any(m.startswith(f"{count} System Processor") for m in markers), name)

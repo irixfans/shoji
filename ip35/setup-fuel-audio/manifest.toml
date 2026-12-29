@@ -13,11 +13,17 @@ dest = "$OEM$/TEXTMODE/SINDOWS.DLL"
 source = "build:hal"
 installed = ["C:/os/winnt40/hal.dll"]
 
-# The onboard ISP12160's miniport, an OEM [scsi] entry: Setup copies it and makes the boot-start service under its own name.
-[[file]]
-dest = "$OEM$/TEXTMODE/QL12160.SYS"
-source = "build:ql12160.sys"
-installed = ["D:/WINNT/system32/drivers/ql12160.sys"]
+# The onboard ISP12160's miniport: text mode loads it from the CD's TXTSETUP.SIF, which maps the tree's QL12160 node to it.
+[[driver]]
+name = "ql12160"
+class = "scsi"
+sys = "build:ql12160.sys"
+routes = ["text"]
+type = 1
+start = 0
+group = "SCSI miniport"
+identifier = "QL12160"
+description = "SGI ISP12160 SCSI Controller"
 
 [[file]]
 dest = "$OEM$/CMDLINES.TXT"
