@@ -6866,6 +6866,8 @@ class NetAddressCheckTest(unittest.TestCase):
 
     def test_a_wrong_source_address_fails_the_run_and_the_override_is_the_one_wanted(self):
         fn = re.search(r"(?ms)^net_pcap\(\) \{\n.*?^\}$", self.BOOT).group(0)
+        # the build image has no uv, which bootcheck's first line starts it with
+        fn = fn.replace('"$here/bootcheck"', f'"{sys.executable}" "$here/bootcheck"')
         with tempfile.TemporaryDirectory() as d:
             frames = []
             for i in range(10):
