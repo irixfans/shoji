@@ -3,7 +3,7 @@
 csdversion = 0x100
 
 # observed on the Origin 300 (same CD, same text-mode route): Setup leaves the stock keyboard service at Start 4 when ours is installed.
-# Not yet seen on the O2.
+# Seen on the O2 too, with this answer set.
 [[service]]
 name = "i8042prt"
 start = 4
