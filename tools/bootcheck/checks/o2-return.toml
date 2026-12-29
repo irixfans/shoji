@@ -1,6 +1,10 @@
 name = "o2-return"
-about = """IRIX still boots by the user's variables after NT has run on the O2. `o2-prom-desktop`'s machine and Setup disk with the dual-order PROM, os_type=nt and AutoLoad=No. The PROM's monitor sets IRIX's four boot variables in a first QEMU with a big-endian module, which the harness sets (an approximation: a real module's mode PROM does). A second one, on that flash with a little-endian module, brings NT to the desktop by `Start System`, and a Run value's batch file reads `SYSTEMPARTITION` and `OSLOADER` back with `os_type.exe var` (NT's own paths), then sets os_type=irix, which restarts into the PROM. The flash is read out of the guest there. A third QEMU starts on it with a big-endian module and the published IRIX image (`o2-uber-1ee192e6`, tools/bootcheck/irix-disk.sh, behind a snapshot overlay) at SCSI id 1. `Start System` alone must bring it to the login prompt."""
+about = """IRIX still boots by the user's variables after NT has run on the O2. `o2-prom-desktop`'s machine and Setup disk with the dual-order PROM, os_type=nt and AutoLoad=No. The first QEMU has a little-endian module: IRIX's four boot variables are typed at the PROM's monitor, `exit` goes back to the menu, `Start System` brings NT to the desktop, and a Run value's batch file reads `SYSTEMPARTITION` and `OSLOADER` back with `os_type.exe var` (NT's own paths), then sets os_type=irix, which restarts into the PROM. The flash is read out of the guest there. A second QEMU starts on it with a big-endian module, which the harness sets (an approximation: a real module's mode PROM does), and the published IRIX image (`o2-uber-1ee192e6`, tools/bootcheck/irix-disk.sh, behind a snapshot overlay) at SCSI id 1. `Start System` alone must bring it to the login prompt."""
 run = "IRIX_DISKS=.../dir tools/bootcheck/boot o2-return"
+
+# every setenv comes back to the monitor's prompt
+[[marker]]
+re = '> setenv OSLoadFilename /unix\s+> exit'
 
 [[marker]]
 re = 'arcfw: NT ARC layer in the PROM, CPU MIPS-R5000'

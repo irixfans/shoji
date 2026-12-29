@@ -2571,14 +2571,10 @@ if [ $port = ip32 ]; then
   esac
   flash=$out/prom.bin
   if [ -n "$irix_vars" ]; then
-    # QEMU keeps no file of the flash, so each run ends by reading it out of the guest. The user's variables are set where IRIX runs, on a big-endian module
+    # QEMU keeps no file of the flash: once the restart into os_type=irix ends at the PROM's notice, it is read out of the guest
     secs=${SECS:-3000}
-    DEVARC_O2_BYTE_ORDER=big DEVARC_QUIT=1 DEVARC_STOP_AFTER=5 DEVARC_UNTIL_LOG="Command Monitor" DEVARC_HMP="pmemsave 0x1fc00000 0x80000 \"$out/prom-user.bin\"" \
-      DEVARC_PRELUDE='expect:Option? ;send:5;expect:> ;send:setenv SystemPartition dksc(0,1,8);expect:> #2;sleep:2;send:setenv OSLoader sash;expect:> #3;sleep:2;send:setenv OSLoadPartition dksc(0,1,0);expect:> #4;sleep:2;send:setenv OSLoadFilename /unix;expect:> #5;sleep:2' \
-      python3 "$repo/devarc/run-qemu.py" o2 "$QEMU_O2" "$flash" - "$out/serial0.log" 900
-    flash=$out/prom-user.bin
-    # the restart into os_type=irix ends at the PROM's notice
-    export DEVARC_PRELUDE='expect:Option? ;send:1' DEVARC_UNTIL_LOG='os_type is "' DEVARC_STOP_AFTER=30 DEVARC_QUIT=1 DEVARC_HMP="pmemsave 0x1fc00000 0x80000 \"$out/prom-after-nt.bin\""
+    export DEVARC_PRELUDE='expect:Option? ;send:5;expect:> ;send:setenv SystemPartition dksc(0,1,8);expect:> #2;sleep:2;send:setenv OSLoader sash;expect:> #3;sleep:2;send:setenv OSLoadPartition dksc(0,1,0);expect:> #4;sleep:2;send:setenv OSLoadFilename /unix;expect:> #5;sleep:2;send:exit;expect:Option? #2;send:1'
+    export DEVARC_UNTIL_LOG='os_type is "' DEVARC_STOP_AFTER=30 DEVARC_QUIT=1 DEVARC_HMP="pmemsave 0x1fc00000 0x80000 \"$out/prom-after-nt.bin\""
   fi
   # the PS/2 trace a `ps2` blob asks for (proof_stage) goes to the emulator; o2-input adds the mouse's events to it
   [ -z "$input_check" ] || qemu_extra="${qemu_extra:-} -trace ps2_write_mouse -trace ps2_mouse_send_packet"
