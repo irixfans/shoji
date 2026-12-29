@@ -383,3 +383,35 @@ pub unsafe extern \"C\" fn poll(a: *mut u32, b: *mut u64) {\n    \
     assert!(text.contains("::core::ptr::read_volatile((::core::ptr::addr_of_mut!(g_81000000)"), "{text}");
     assert!(text.contains("recomp_rt::bus_write(\n"), "{text}");
 }
+
+#[test]
+fn only_an_access_proven_to_be_ram_stays_plain() {
+    let unit = "extern \"C\" {\n    static mut g_81000000: [u32; 4];\n    static mut g_bf390000: u32;\n}\n#[no_mangle]\n\
+pub unsafe extern \"C\" fn walk(a: *mut u32, n: i32) {\n    \
+    let mut table: *mut u32 = core::ptr::null_mut::<u32>();\n    \
+    let mut mixed: *mut u32 = core::ptr::null_mut::<u32>();\n    \
+    let mut taken: *mut u32 = core::ptr::null_mut::<u32>();\n    \
+    let mut at: i32 = 0;\n    \
+    table = ::core::ptr::addr_of_mut!(g_81000000) as *mut u32;\n    \
+    mixed = table;\n    mixed = a;\n    \
+    taken = table;\n    outside(&mut taken);\n    \
+    at = (::core::ptr::addr_of_mut!(g_81000000) as i32) + n * 4;\n    \
+    ::core::ptr::write_volatile(table.offset(n as isize), 1);\n    \
+    ::core::ptr::write_volatile(at as *mut u32, 2);\n    \
+    ::core::ptr::write_volatile(0xa0001020usize as *mut u32, 3);\n    \
+    ::core::ptr::write_volatile((-(0x40c70000 as i32) + 4) as *mut u32, 4);\n    \
+    ::core::ptr::write_volatile(mixed, 5);\n    \
+    ::core::ptr::write_volatile(taken, 6);\n    \
+    ::core::ptr::write_volatile(0xbf390000usize as *mut u32, 7);\n    \
+    ::core::ptr::write_volatile((0xa0000000u32 | n as u32) as *mut u32, 8);\n    \
+    ::core::ptr::write_volatile((0xa0000000usize as *mut u32).offset(n as isize), 9);\n    \
+    ::core::ptr::write_volatile(::core::ptr::addr_of_mut!(g_bf390000), 10);\n}\n";
+    let (out, r) = run("ram", &[(0x8100_0100, "pass", unit)], &[]);
+    let text = fs::read_to_string(out.join("src/g_8100/r_81000100.rs")).unwrap();
+    for (value, ram) in [(1, true), (2, true), (3, true), (4, false), (5, false), (6, false), (7, false), (8, false), (9, false), (10, false)] {
+        let line = text.lines().find(|l| l.ends_with(&format!(", {value});"))).unwrap();
+        assert_eq!(line.contains("core::ptr::write_volatile"), ram, "{line}");
+        assert_eq!(line.contains("recomp_rt::bus_write"), !ram, "{line}");
+    }
+    assert_eq!((r.ram_accesses, r.bus_accesses), (3, 7));
+}

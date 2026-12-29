@@ -46,11 +46,17 @@ pub struct Report {
     /// Aliases with more than one definition; each stays in its own units.
     pub types: Vec<(String, Vec<String>)>,
     pub skipped: Vec<(u64, String)>,
+    /// An O2 crate's accesses proven to be RAM, and those the runtime makes.
+    pub ram_accesses: usize,
+    pub bus_accesses: usize,
 }
 
 impl Report {
     pub fn text(&self) -> String {
         let mut s = format!("included\t{}\n", self.included);
+        if self.ram_accesses + self.bus_accesses > 0 {
+            s += &format!("accesses\tram {}\truntime {}\n", self.ram_accesses, self.bus_accesses);
+        }
         for (name, callers, why) in &self.missing {
             s += &format!("missing\t{name}\t{callers}\t{why}\n");
         }
@@ -267,11 +273,259 @@ fn hooks(dir: &Path) -> Result<Vec<Hook>, Box<dyn Error>> {
         .collect()
 }
 
-/// The accesses of a routine that may reach a device, to be made by the runtime: the O2's registers are big-endian
-/// whichever way the CPU runs.
-struct Bus(Vec<(Range<usize>, &'static str)>);
+/// What a value may address. Only `Object` (from a static's or a local's own address) and `Fixed` (a constant in
+/// RAM's segments, plus constants) are proven to be RAM.
+#[derive(Clone, Copy, PartialEq)]
+enum Class {
+    /// Null, or nothing assigned yet.
+    Nothing,
+    /// A constant too small to be an address.
+    Const,
+    Object,
+    Fixed,
+    Unknown,
+}
+
+impl Class {
+    fn ram(self) -> bool {
+        matches!(self, Class::Object | Class::Fixed)
+    }
+
+    /// What a variable assigned both may address.
+    fn or(self, other: Class) -> Class {
+        match (self, other) {
+            (a, b) if a == b => a,
+            (Class::Nothing, x) | (x, Class::Nothing) => x,
+            (a, b) if a.ram() && b.ram() => Class::Fixed,
+            _ => Class::Unknown,
+        }
+    }
+
+    /// An integer constant's class: KSEG0, and KSEG1 below CRIME, are RAM.
+    fn of(v: u64) -> Class {
+        match v as u32 {
+            0 => Class::Nothing,
+            1..=0xf_ffff => Class::Const,
+            0x8000_0000..=0xb3ff_ffff => Class::Fixed,
+            _ => Class::Unknown,
+        }
+    }
+}
+
+/// One routine's variables. A parameter, anything loaded or returned and a variable whose address is taken are unknown.
+#[derive(Default)]
+struct Vars {
+    class: BTreeMap<String, Class>,
+    assigned: Vec<(String, Option<syn::BinOp>, syn::Expr)>,
+}
+
+impl<'a> syn::visit::Visit<'a> for Vars {
+    fn visit_pat_ident(&mut self, p: &'a syn::PatIdent) {
+        self.class.entry(p.ident.to_string()).or_insert(Class::Nothing);
+    }
+
+    fn visit_fn_arg(&mut self, a: &'a syn::FnArg) {
+        if let syn::FnArg::Typed(a) = a {
+            if let syn::Pat::Ident(p) = &*a.pat {
+                self.class.insert(p.ident.to_string(), Class::Unknown);
+            }
+        }
+    }
+
+    fn visit_local(&mut self, l: &'a syn::Local) {
+        let pat = match &l.pat {
+            syn::Pat::Type(t) => &*t.pat,
+            p => p,
+        };
+        if let (syn::Pat::Ident(p), Some(init)) = (pat, &l.init) {
+            self.assigned.push((p.ident.to_string(), None, (*init.expr).clone()));
+        }
+        syn::visit::visit_local(self, l);
+    }
+
+    fn visit_expr_assign(&mut self, a: &'a syn::ExprAssign) {
+        if let Some(name) = ident(&a.left) {
+            self.assigned.push((name, None, (*a.right).clone()));
+        }
+        syn::visit::visit_expr_assign(self, a);
+    }
+
+    fn visit_expr_binary(&mut self, b: &'a syn::ExprBinary) {
+        use syn::BinOp::*;
+        let compound = matches!(b.op, AddAssign(_) | SubAssign(_) | MulAssign(_) | DivAssign(_) | RemAssign(_)
+            | BitXorAssign(_) | BitAndAssign(_) | BitOrAssign(_) | ShlAssign(_) | ShrAssign(_));
+        if let (true, Some(name)) = (compound, ident(&b.left)) {
+            self.assigned.push((name, Some(b.op), (*b.right).clone()));
+        }
+        syn::visit::visit_expr_binary(self, b);
+    }
+
+    fn visit_expr_reference(&mut self, r: &'a syn::ExprReference) {
+        self.escapes(r.mutability.is_some(), &r.expr);
+        syn::visit::visit_expr_reference(self, r);
+    }
+
+    fn visit_expr_raw_addr(&mut self, r: &'a syn::ExprRawAddr) {
+        self.escapes(matches!(r.mutability, syn::PointerMutability::Mut(_)), &r.expr);
+        syn::visit::visit_expr_raw_addr(self, r);
+    }
+
+    fn visit_macro(&mut self, m: &'a syn::Macro) {
+        if m.path.segments.last().is_some_and(|s| s.ident == "addr_of_mut") {
+            if let Ok(e) = m.parse_body::<syn::Expr>() {
+                self.escapes(true, &e);
+            }
+        }
+    }
+}
+
+impl Vars {
+    /// A pointer to a variable lets anything be written into it.
+    fn escapes(&mut self, mutable: bool, of: &syn::Expr) {
+        if let (true, Some(name)) = (mutable, ident(of)) {
+            // a static is in no map
+            if let Some(c) = self.class.get_mut(&name) {
+                *c = Class::Unknown;
+            }
+        }
+    }
+
+    fn of(routine: &syn::ItemFn) -> Vars {
+        let mut vars = Vars::default();
+        syn::visit::Visit::visit_item_fn(&mut vars, routine);
+        // classes only move up the few steps to Unknown, so this ends
+        loop {
+            let mut changed = false;
+            for (name, op, value) in &vars.assigned {
+                let Some(&old) = vars.class.get(name) else { continue };
+                let new = match op {
+                    None => vars.value(value),
+                    Some(op) => vars.binary(*op, old, value),
+                };
+                if old.or(new) != old {
+                    let new = old.or(new);
+                    vars.class.insert(name.clone(), new);
+                    changed = true;
+                }
+            }
+            if !changed {
+                return vars;
+            }
+        }
+    }
+
+    fn binary(&self, op: syn::BinOp, l: Class, right: &syn::Expr) -> Class {
+        use syn::BinOp::*;
+        use Class::*;
+        let r = self.value(right);
+        match (op, l, r) {
+            (Add(_) | AddAssign(_), Nothing, x) | (Add(_) | AddAssign(_), x, Nothing) => x,
+            // an index into an object stays in it
+            (Add(_) | AddAssign(_), Object, x) | (Add(_) | AddAssign(_), x, Object) if !x.ram() => Object,
+            (Add(_) | AddAssign(_), Fixed, Const) | (Add(_) | AddAssign(_), Const, Fixed) => Fixed,
+            (Add(_) | AddAssign(_) | Sub(_) | SubAssign(_), Const, Const) => Const,
+            (Sub(_) | SubAssign(_), x, Nothing) => x,
+            (Sub(_) | SubAssign(_), Object, x) if !x.ram() => Object,
+            (Sub(_) | SubAssign(_), Fixed, Const) => Fixed,
+            // alignment, and a static's uncached alias
+            (BitAnd(_) | BitAndAssign(_), x, _) if x.ram() && constant(right).is_some_and(|m| m as u32 >= 0xffff_0000) => x,
+            (BitOr(_) | BitOrAssign(_), x, Const | Nothing) if x.ram() => x,
+            (BitOr(_) | BitOrAssign(_), x, _) if x.ram() && constant(right) == Some(0x2000_0000) => x,
+            _ => Unknown,
+        }
+    }
+
+    fn value(&self, e: &syn::Expr) -> Class {
+        use syn::Expr;
+        if let Some(v) = constant(e) {
+            return Class::of(v);
+        }
+        match e {
+            Expr::Paren(e) => self.value(&e.expr),
+            Expr::Group(e) => self.value(&e.expr),
+            Expr::Cast(e) => self.value(&e.expr),
+            Expr::Path(_) => ident(e).and_then(|n| self.class.get(&n).copied()).unwrap_or(Class::Unknown),
+            Expr::Binary(b) => self.binary(b.op, self.value(&b.left), &b.right),
+            Expr::MethodCall(m) => {
+                let on = self.value(&m.receiver);
+                match m.method.to_string().as_str() {
+                    "offset" | "add" | "sub" | "wrapping_offset" | "wrapping_add" | "wrapping_sub" => match on {
+                        Class::Object => Class::Object,
+                        Class::Fixed if m.args.first().is_some_and(|a| constant(a).is_some()) => Class::Fixed,
+                        _ => Class::Unknown,
+                    },
+                    "as_ptr" | "as_mut_ptr" => self.place(&m.receiver),
+                    _ => Class::Unknown,
+                }
+            }
+            Expr::Call(c) if matches!(&*c.func, Expr::Path(f) if f.path.segments.iter().any(|s| s.ident == "null" || s.ident == "null_mut")) => {
+                Class::Nothing
+            }
+            Expr::Macro(m) if m.mac.path.segments.last().is_some_and(|s| s.ident == "addr_of" || s.ident == "addr_of_mut") => {
+                m.mac.parse_body::<Expr>().map_or(Class::Unknown, |e| self.place(&e))
+            }
+            Expr::RawAddr(e) => self.place(&e.expr),
+            Expr::Reference(e) => self.place(&e.expr),
+            _ => Class::Unknown,
+        }
+    }
+
+    /// Where a place is: a local or a static of ours, or through a pointer.
+    fn place(&self, e: &syn::Expr) -> Class {
+        use syn::Expr;
+        match e {
+            Expr::Paren(e) => self.place(&e.expr),
+            Expr::Field(e) => self.place(&e.base),
+            Expr::Index(e) => self.place(&e.expr),
+            Expr::Unary(u) if matches!(u.op, syn::UnOp::Deref(_)) => self.value(&u.expr),
+            Expr::Path(_) => match ident(e) {
+                Some(name) if self.class.contains_key(&name) => Class::Object,
+                // a `g_<address>` static is wherever its name says, a device register included
+                Some(name) => match name.strip_prefix("g_").and_then(|a| u64::from_str_radix(a, 16).ok()) {
+                    Some(a) if Class::of(a) == Class::Fixed => Class::Object,
+                    _ => Class::Unknown,
+                },
+                None => Class::Unknown,
+            },
+            _ => Class::Unknown,
+        }
+    }
+}
+
+fn ident(e: &syn::Expr) -> Option<String> {
+    match e {
+        syn::Expr::Path(p) => p.path.get_ident().map(|i| i.to_string()),
+        _ => None,
+    }
+}
+
+/// An integer constant, through casts and the negation c2rust writes a high address with.
+fn constant(e: &syn::Expr) -> Option<u64> {
+    match e {
+        syn::Expr::Paren(e) => constant(&e.expr),
+        syn::Expr::Group(e) => constant(&e.expr),
+        syn::Expr::Cast(e) => constant(&e.expr),
+        syn::Expr::Unary(u) if matches!(u.op, syn::UnOp::Neg(_)) => constant(&u.expr).map(u64::wrapping_neg),
+        syn::Expr::Lit(syn::ExprLit { lit: syn::Lit::Int(i), .. }) => i.base10_parse().ok(),
+        _ => None,
+    }
+}
+
+/// The accesses that may reach a device, which the runtime makes: the O2's registers are big-endian whichever way the
+/// CPU runs. An access not proven to be RAM is one of them.
+#[derive(Default)]
+struct Bus {
+    vars: Vars,
+    ram: usize,
+    at: Vec<(Range<usize>, &'static str)>,
+}
 
 impl<'a> syn::visit::Visit<'a> for Bus {
+    fn visit_item_fn(&mut self, f: &'a syn::ItemFn) {
+        self.vars = Vars::of(f);
+        syn::visit::visit_item_fn(self, f);
+    }
+
     fn visit_expr_call(&mut self, call: &'a syn::ExprCall) {
         if let (syn::Expr::Path(f), Some(at)) = (&*call.func, call.args.first()) {
             let last = f.path.segments.last().map(|s| s.ident.to_string()).unwrap_or_default();
@@ -282,57 +536,28 @@ impl<'a> syn::visit::Visit<'a> for Bus {
                 "store64" => Some("recomp_rt::bus_store64"),
                 _ => None,
             };
-            if let (Some(to), false, Some(s)) = (to, in_ram(at), f.path.segments.last()) {
-                self.0.push((f.path.span().byte_range().start..s.ident.span().byte_range().end, to));
+            if let (Some(to), Some(s)) = (to, f.path.segments.last()) {
+                if self.vars.value(at).ram() {
+                    self.ram += 1;
+                } else {
+                    self.at.push((f.path.span().byte_range().start..s.ident.span().byte_range().end, to));
+                }
             }
         }
         syn::visit::visit_expr_call(self, call);
     }
 }
 
-/// Whether a pointer is made from a static's or a local's own address, so it cannot name a device.
-fn in_ram(e: &syn::Expr) -> bool {
-    use syn::Expr;
-    match e {
-        Expr::Paren(e) => in_ram(&e.expr),
-        Expr::Group(e) => in_ram(&e.expr),
-        Expr::Cast(e) => in_ram(&e.expr),
-        Expr::Binary(e) => in_ram(&e.left) || in_ram(&e.right),
-        Expr::MethodCall(e) => {
-            let m = e.method.to_string();
-            matches!(m.as_str(), "offset" | "add" | "sub" | "wrapping_offset" | "wrapping_add" | "wrapping_sub")
-                && in_ram(&e.receiver)
-        }
-        Expr::Macro(m) => {
-            let taken = m.mac.path.segments.last().is_some_and(|s| s.ident == "addr_of" || s.ident == "addr_of_mut");
-            taken && m.mac.parse_body::<syn::Ident>().is_ok_and(|i| i.to_string().starts_with("g_"))
-        }
-        Expr::RawAddr(e) => own_place(&e.expr),
-        Expr::Reference(e) => own_place(&e.expr),
-        _ => false,
-    }
-}
-
-fn own_place(e: &syn::Expr) -> bool {
-    use syn::Expr;
-    match e {
-        Expr::Path(_) => true,
-        Expr::Paren(e) => own_place(&e.expr),
-        Expr::Field(e) => own_place(&e.base),
-        Expr::Index(e) => own_place(&e.expr),
-        Expr::Unary(e) => matches!(e.op, syn::UnOp::Deref(_)) && in_ram(&e.expr),
-        _ => false,
-    }
-}
-
-fn on_the_bus(mut text: String) -> Result<String, syn::Error> {
-    let mut bus = Bus(Vec::new());
+/// The text with its device accesses made by the runtime, and how many accesses stayed plain and how many did not.
+fn on_the_bus(mut text: String) -> Result<(String, usize, usize), syn::Error> {
+    let mut bus = Bus::default();
     syn::visit::Visit::visit_file(&mut bus, &syn::parse_file(&text)?);
-    bus.0.sort_by_key(|r| r.0.start);
-    for (at, to) in bus.0.into_iter().rev() {
+    bus.at.sort_by_key(|r| r.0.start);
+    let through = bus.at.len();
+    for (at, to) in bus.at.into_iter().rev() {
         text.replace_range(at, to);
     }
-    Ok(text)
+    Ok((text, bus.ram, through))
 }
 
 /// The unit's module: its text less what the crate now provides. `after` is a callee's name and the hook run after it.
@@ -693,7 +918,10 @@ pub fn generate_for(
             }
             let mut text = module(u, &set, &shared, &after);
             if image.name == "o2" && !u.hand {
-                text = on_the_bus(text).map_err(|e| format!("{m}: {e}"))?;
+                let (bused, ram, through) = on_the_bus(text).map_err(|e| format!("{m}: {e}"))?;
+                text = bused;
+                report.ram_accesses += ram;
+                report.bus_accesses += through;
             }
             fs::write(src.join(&group).join(format!("{m}.rs")), text)?;
         }
