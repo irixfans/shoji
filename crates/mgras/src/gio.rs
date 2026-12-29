@@ -9,6 +9,7 @@ use crate::head::TextHead;
 use crate::layout::Host;
 use crate::packet::packet;
 use crate::start::{MAIN_MODE_RGB, RASTER_STATE};
+use crate::raster::Raster;
 use crate::variant::read_variant;
 
 /// The machine around the board.
@@ -52,6 +53,10 @@ pub enum BringUpError {
     Variant,
     /// The command FIFO stopped draining.
     Fifo(Error),
+    /// The two pixel processors report different revisions.
+    PixelProcessors,
+    /// The RDRAMs are not all of one kind.
+    Rdram,
 }
 
 /// The DCB device control words for devices 3 to 9, at `0x068000 + 4n`.
@@ -110,19 +115,25 @@ const XMAP_DIB: u32 = 0x6_1f00;
 const RE_SELECT: u32 = 0x2_c448;
 
 /// The board's registers by their Indigo2 offset: a word at its own address, a byte or halfword at the other end of the word.
-struct Regs<'b, B: Bus> {
-    b: &'b mut B,
-    base: u64,
+pub(crate) struct Regs<'b, B: Bus> {
+    pub(crate) b: &'b mut B,
+    pub(crate) base: u64,
 }
 
 impl<B: Bus> Regs<'_, B> {
-    fn w32(&mut self, off: u32, v: u32) {
+    pub(crate) fn r32(&mut self, off: u32) -> u32 {
+        self.b.read32(self.base + off as u64)
+    }
+    pub(crate) fn r8(&mut self, off: u32) -> u8 {
+        self.b.read8(self.base + (off ^ 3) as u64)
+    }
+    pub(crate) fn w32(&mut self, off: u32, v: u32) {
         self.b.write32(self.base + off as u64, v);
     }
     fn w16(&mut self, off: u32, v: u16) {
         self.b.write16(self.base + (off ^ 2) as u64, v);
     }
-    fn w8(&mut self, off: u32, v: u8) {
+    pub(crate) fn w8(&mut self, off: u32, v: u8) {
         self.b.write8(self.base + (off ^ 3) as u64, v);
     }
 
@@ -255,7 +266,8 @@ pub fn bring_up<B: Bus>(b: &mut B, fifo: &Fifo, acct: &mut Accounting, timing: &
     b.board_reset();
     *acct = Accounting::new();
     let base = fifo.base;
-    let re_count = read_variant(b, Host::Gio, fifo.lane, base).map_err(|_| BringUpError::Variant)?.re_count;
+    let variant = read_variant(b, Host::Gio, fifo.lane, base).map_err(|_| BringUpError::Variant)?;
+    let re_count = variant.re_count;
     let mut r = Regs { b, base };
     for (n, word) in DCB_CONTROL.into_iter().enumerate() {
         r.w32(0x6_8000 + 4 * (n as u32 + 3), word);
@@ -267,9 +279,15 @@ pub fn bring_up<B: Bus>(b: &mut B, fifo: &Fifo, acct: &mut Accounting, timing: &
         r.w32(fifo.layout().fifo_port, word);
     }
     r.dac();
+    let mut raster = Raster { r: &mut r, fifo, acct };
+    raster.sync_repps(re_count)?;
+    raster.sync_rdrams(re_count)?;
     r.timing(timing);
     r.vc3_tables();
     r.xmap_setup(re_count);
+    let mut raster = Raster { r: &mut r, fifo, acct };
+    raster.calibrate(re_count)?;
+    raster.init_registers(&variant, 1280, 1024)?;
     if re_count == 2 {
         r.w32(RE_SELECT, 4);
     }

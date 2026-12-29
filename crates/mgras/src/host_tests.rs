@@ -214,20 +214,63 @@ fn a_two_engine_board_selects_both_engines_first_and_tells_the_pixel_processors_
     assert_eq!(two, want);
 }
 
-/// An Indigo2 around the board: its registers and a count of the slot resets.
-struct Machine(Bus, u32);
+/// The raster device space behind the command port: what `device_addr` and `device_data` packets leave there.
+#[derive(Default)]
+struct Rdram {
+    header: u32,
+    addr: u32,
+    words: std::collections::BTreeMap<u32, u32>,
+    /// Every packet as (register, value).
+    packets: Vec<(u32, u32)>,
+    /// Writes outside the command port, data port reads and delays.
+    direct: usize,
+    reads: usize,
+    delays: usize,
+}
+
+/// An Indigo2 around the board: its registers, a count of the slot resets and the RDRAMs behind the port.
+struct Machine(Bus, u32, Rdram);
+impl Machine {
+    fn new() -> Machine {
+        Machine(bus(&[(BASE + 0x70000, 2), (BASE + 0x70004, 0)]), 0, Rdram::default())
+    }
+}
 impl Io for Machine {
     fn io_read(&mut self, pa: u64, bytes: u8) -> u64 {
-        self.0.io_read(pa, bytes)
+        let v = self.0.io_read(pa, bytes);
+        match pa.wrapping_sub(BASE) {
+            // the pixel processor revision, and a link in sync
+            0x61d03 => 1,
+            0x61f80 => 0x0001_0101,
+            0x7c574 => {
+                self.2.reads += 1;
+                u64::from(*self.2.words.get(&self.2.addr).unwrap_or(&0))
+            }
+            _ => v,
+        }
     }
     fn io_write(&mut self, pa: u64, bytes: u8, v: u64) {
         assert!(self.1 != 0, "nothing is written before the reset");
+        match pa.wrapping_sub(BASE) {
+            0x70080 => self.2.header = v as u32,
+            0x70084 => {
+                let (reg, v) = (self.2.header >> 8 & 0x3ff, v as u32);
+                self.2.packets.push((reg, v));
+                match reg {
+                    0x15c => self.2.addr = v,
+                    0x15d => drop(self.2.words.insert(self.2.addr, v)),
+                    _ => {}
+                }
+            }
+            _ => self.2.direct += 1,
+        }
         self.0.io_write(pa, bytes, v)
     }
     fn sync(&mut self) {}
 }
 impl Stall for Machine {
     fn stall_us(&mut self, us: u32) {
+        self.2.delays += 1;
         self.0.stall_us(us)
     }
 }
@@ -241,7 +284,7 @@ fn the_bring_up_resets_the_board_times_it_and_leaves_the_raster_state_set() {
     let table: [u8; gio::TIMING_BYTES] = core::array::from_fn(|i| (i / 2) as u8);
     let timing = gio::Timing::new(&table).unwrap();
     assert!(gio::Timing::new(&table[1..]).is_none());
-    let mut m = Machine(bus(&[(BASE + 0x70004, 0)]), 0);
+    let mut m = Machine::new();
     gio::bring_up(&mut m, &gio_fifo(), &mut Accounting::new(), &timing).unwrap();
     let w = m.0 .0.io_writes();
     let at = |off: u64| w.iter().filter(move |&&(pa, ..)| pa == BASE + off).map(|&(_, _, v)| v).collect::<Vec<_>>();
@@ -260,7 +303,7 @@ fn the_bring_up_resets_the_board_times_it_and_leaves_the_raster_state_set() {
     assert_eq!(w.last(), Some(&(BASE + (0x60d88 ^ 3), 1, 3)));
     // the head starts the board again after a driver had it
     static TABLE: [u8; gio::TIMING_BYTES] = [0; gio::TIMING_BYTES];
-    let m = Machine(bus(&[(BASE + 0x70004, 0)]), 0);
+    let m = Machine::new();
     let mut head = gio::GioHead::new(m, BASE, Lane::Through, gio::Timing::new(&TABLE).unwrap(), 1280, 1024).unwrap();
     assert_eq!(head.bus().1, 1);
     head.driver_ran();
@@ -294,7 +337,48 @@ fn the_bring_up_writes_nothing_while_the_display_bus_is_full() {
         }
     }
     static TABLE: [u8; gio::TIMING_BYTES] = [0; gio::TIMING_BYTES];
-    let mut f = Full(Machine(bus(&[(BASE + 0x70004, 0)]), 0), 0);
+    let mut f = Full(Machine::new(), 0);
     gio::bring_up(&mut f, &gio_fifo(), &mut Accounting::new(), &gio::Timing::new(&TABLE).unwrap()).unwrap();
     assert_eq!(f.1, 500_000);
+}
+
+#[test]
+fn the_bring_up_syncs_the_rdrams_calibrates_them_and_sets_every_raster_register() {
+    static TABLE: [u8; gio::TIMING_BYTES] = [0; gio::TIMING_BYTES];
+    let mut m = Machine::new();
+    gio::bring_up(&mut m, &gio_fifo(), &mut Accounting::new(), &gio::Timing::new(&TABLE).unwrap()).unwrap();
+    let p = &m.2.packets;
+    let at = |want: (u32, u32)| p.iter().position(|&x| x == want).unwrap_or_else(|| panic!("{want:#x?} not sent"));
+    // the engine side of the link, the 64 mode writes, each RDRAM's RAS interval, then the calibration and the registers
+    let order = [at((0x15d, 0x7_4140)), at((0x15d, 0x4000_c0c2)), at((0x15c, 0x0000_0018)), at((0x161, 0x4300)), at((0x161, 0x4203))];
+    assert!(order.windows(2).all(|w| w[0] < w[1]), "{order:?}");
+    assert_eq!(p.iter().filter(|&&x| x == (0x15d, 0x4000_c0c2)).count(), 64);
+    // the clear is the one execute, and the screen masks are the screen's
+    assert!(p.contains(&(0x045, 0x18)) && p.contains(&(0x147, 1279)) && p.contains(&(0x148, 1023)));
+    // the calibrated memory word is put back and the mode register left holding a current code
+    assert_eq!(m.2.words[&0x0400_0002], 0);
+    assert_eq!(m.2.words[&0x0000_000c] & 0xff, 0xc2);
+}
+
+#[test]
+fn a_drive_current_word_holds_the_inverted_code_scattered() {
+    use crate::raster::{current_code, current_word};
+    // the fixed word of the RDRAM sync and the kernel's fallback
+    assert_eq!(current_word(0x1a, true), 0x4000_c0c2);
+    assert_eq!(current_word(25, true), 0x0040_c0c2);
+    assert!((0..64).all(|c| current_code(current_word(c, false)) == c));
+}
+
+#[test]
+fn the_rdram_sync_makes_the_kernels_count_of_stores_reads_and_delays() {
+    // gr4 `indigo2-raster-cold-start.md`: the kernel's counts for one and two raster engines
+    for (engines, stores, reads) in [(1, 234, 20), (2, 285, 32)] {
+        let mut m = Machine::new();
+        m.1 = 1;
+        let mut r = gio::Regs { b: &mut m, base: BASE };
+        crate::raster::Raster { r: &mut r, fifo: &gio_fifo(), acct: &mut Accounting::new() }.sync_rdrams(engines).unwrap();
+        assert_eq!(m.2.packets.len() + m.2.direct, stores, "{engines}");
+        assert_eq!(m.2.reads, reads);
+        assert_eq!(m.2.delays, 69);
+    }
 }

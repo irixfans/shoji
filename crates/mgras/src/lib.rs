@@ -15,6 +15,8 @@ pub mod download;
 mod fifo;
 pub mod gdi;
 pub mod gio;
+#[path = "gio_raster.rs"]
+mod raster;
 pub mod head;
 mod ident;
 mod layout;

@@ -32,14 +32,16 @@ On a GIO board the crate sends each packet as two 32-bit stores (header at `0x70
 FIFO level as the low seven bits of `0x70004`, idles on `0x70000` and `0x70104`, and recognises the board by the GIO product word at `+0`.
 
 `gio::bring_up` starts a GIO board from cold for a 1280 x 1024 60 Hz frame with the writes SGI's PROM makes (gr4
-`indigo2-host-startup.md`, `default-video-bringup.md`), and `gio::GioHead` is the text console over it. The video timing tables are not
+`indigo2-host-startup.md`, `default-video-bringup.md`) and the raster back end's cold start as SGI's kernel does it (gr4
+`indigo2-raster-cold-start.md`: PP1 link sync, RDRAM sync, drive-current calibration, raster registers), and `gio::GioHead`
+is the text console over it. The video timing tables are not
 in the tree: the firmware copies them from the user's IP22 5.3 Rev E PROM image in flash into a version 4 display node
 (`Config::words_timing`), after checking their digest.
 
 Tested only on iris's model. Not done or not known, any of which may leave a real board dark or wrong:
 
-- The raster back end's cold start is not written: `MgrasSyncREPPs`, `MgrasSyncPPRDRAMs`, the RDRAM current calibration (`MgrasInitCCR`)
-  and `MgrasInitRSS` (gr4 `indigo2-raster-cold-start.md`).
+- The raster back end's cold start has run on iris's model only, which needs none of it. The model's RDRAMs read back clean at
+  any drive current, so the calibration's choice is untested; two branches of the sync are hand-read in gr4.
 - Whether the board follows the GIO bus's little-endian bit or keeps a big-endian host's lanes (gr4 `devices/hq3/byte-order.md`).
   The crate assumes the first; under the second every word access needs the other half of the doubleword. iris ignores the board's
   endian bits, so a passing boot check says nothing about this.
