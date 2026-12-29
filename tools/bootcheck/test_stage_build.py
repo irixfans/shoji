@@ -91,7 +91,7 @@ class StageBuild(unittest.TestCase):
         r = self.stage("new")
         self.assertEqual(r.returncode, 0, r.stderr)
         for name in ("sccser.sys", "ice1724.sys", "ice1724.dll", "usbehci.sys", "gr2.sys", "gr2.dll", "gr2gl.dll", "konagl.dll", "odsygl.dll", "rad4disp.dll",
-                     "rad4disp-punt.dll", "rad4disp-bench.dll", "newport-bench.dll", "newport-bench.sys", "newptgl-bench.dll", "crime-bench.dll", "crime-bench.sys", "crimegl-bench.dll", "macenet-bench.sys"):
+                     "newport-bench.dll", "newport-bench.sys", "newptgl-bench.dll", "crime-bench.dll", "crime-bench.sys", "crimegl-bench.dll", "macenet-bench.sys"):
             self.assertEqual(self.staged(name), "new", name)
 
     def test_a_failed_os_type_build_stops_the_stage(self):
@@ -129,6 +129,29 @@ class StageBuild(unittest.TestCase):
         self.assertIn("the ip27 HAL build failed, see %s/hal-ip27.log" % self.build, r.stderr)
         self.assertFalse((self.build / "hal-ip35.log").exists(), "an old log was left")
         self.assertFalse((self.build / "drivers.log").exists(), "an old log was left")
+
+
+class StagedSet(unittest.TestCase):
+    """What stage-build copies against what a check installs: the build: names of every manifest, and the files boot takes from BUILD."""
+
+    def test_stage_build_copies_what_the_checks_install_and_nothing_else(self):
+        repo = HERE.parent.parent
+        copies = [l for l in STAGE.read_text().splitlines() if l.lstrip().startswith(("cp ", '"$work/out/'))]
+        staged = {p.rsplit("/", 1)[-1] for l in copies for p in re.findall(r'"\$work/out/([^"$]+)"', l)} - {"hal.dll"}
+        used = {n for f in repo.glob("ip*/*/manifest.toml") for n in re.findall(r'"build:([^"]+)"', f.read_text())} - {"hal"}
+        boot = "\n".join(l for l in (HERE / "boot").read_text().splitlines() if not l.lstrip().startswith("#"))
+        used |= set(re.findall(r"\$BUILD/(?:drivers|tests)/([\w-]+\.(?:sys|dll|exe))", boot))
+        used |= set(re.findall(r"""\bbench=["']?([\w-]+\.exe)""", boot))
+        used |= {f"{n}.exe" for n in re.findall(r"(?:\breport=|\$\{report:-)(\w+)", boot)}
+        used |= {f"{d}-bench.{e}" for d in re.findall(r"bench_display=(\w+)", boot) for e in ("sys", "dll")}
+        used |= {f for pair in re.findall(r"install_check \w+ (\S+\.sys) (\S+\.dll)", boot) for f in pair}
+        self.assertEqual(sorted(used - staged), [], "installed by a check, not staged")
+        self.assertEqual(sorted(staged - used), [], "staged, installed by no check")
+
+    def test_every_hal_a_check_defaults_to_is_built(self):
+        boot = (HERE / "boot").read_text()
+        ports = re.search(r"for port in (.+); do", STAGE.read_text())[1].split()
+        self.assertEqual(set(ports), set(re.findall(r"\$BUILD/hals/(ip\d+)\.dll", boot)))
 
 
 if __name__ == "__main__":
