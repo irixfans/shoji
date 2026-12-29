@@ -1,0 +1,148 @@
+== setenv and NT, little-endian module ==
+...........dks0d1s0: volume header not valid
+Warning: unrecognized volume header type.
+
+
+                         Running power-on diagnostics...
+
+
+SHOJI powered
+
+System Maintenance Menu
+
+1) Start System
+2) Install System Software
+3) Run Diagnostics
+4) Recover System
+5) Enter Command Monitor
+
+
+Option? 5
+Command Monitor.  Type "exit" to return to the menu.
+
+> setenv SystemPartition dksc(0,1,8)
+> setenv OSLoader sash
+> setenv OSLoadPartition dksc(0,1,0)
+> setenv OSLoadFilename /unix
+> exit
+...........
+
+
+                         Running power-on diagnostics...
+
+
+SHOJI powered
+
+System Maintenance Menu
+
+1) Start System
+2) Install System Software
+3) Run Diagnostics
+4) Recover System
+5) Enter Command Monitor
+
+
+Option? 1
+
+
+                           Starting up the system...
+
+dks0d1s10: volume header not valid
+
+
+arcfw: NT ARC layer in the PROM, CPU MIPS-R5000
+arcfw: Count rate 100000000 Hz, from the PROM's private vector 12
+scsi(0) target 1: QEMU QEMU HARDDISK 2048 MiB, 512-byte blocks
+boot variables derived from the NT layout on disk
+arcfw: executing scsi(0)disk(1)rdisk(0)partition(1)\os\winnt40\osloader.exe
+OS Loader V4.00
+
+Press spacebar NOW to invoke Hardware Profile/Last Known Good menu
+............Microsoft (R) Windows NT (TM) Version 4.0 (Build 1381: Service Pack 1).
+
+1 System Processor [1015 MB Memory]
+
+macekbd: keyboard reset replies 00aafa02
+macekbd: keyboard enable replies 0000fa01
+macekbd: mouse reset replies 00aafa03
+macekbd: mouse has a wheel
+macekbd: mouse enable replies 0000fa01
+macekbd: ready
+.................
+
+
+                         Running power-on diagnostics...
+
+
+os_type is "irix" and this machine started in Windows NT mode.
+
+The PROM cannot change the byte order: set the CPU module for IRIX (big-endian) and power the machine off and on.
+
+SHOJI powered
+
+System Maintenance Menu
+
+1) Start System
+2) Install System Software
+3) Run Diagnostics
+4) Recover System
+5) Enter Command Monitor
+
+
+Option? == IRIX ==
+.....
+
+
+                         Running power-on diagnostics...
+
+
+SHOJI powered
+
+System Maintenance Menu
+
+1) Start System
+2) Install System Software
+3) Run Diagnostics
+4) Recover System
+5) Enter Command Monitor
+
+
+Option? 1
+
+
+                           Starting up the system...
+
+IRIX Release 6.5 IP32 Version 07202013 System V
+Copyright 1987-2006 Silicon Graphics, Inc.
+All Rights Reserved.
+
+The system is coming up.
+
+network: WARNING: o2-6530's Internet address is the default.
+Using standalone network mode.
+Warning:  Internet Gateway web server running as root.
+          Use "chkconfig webface_apache off" to disable.
+Starting new eventmond...
+System change detected.
+
+
+o2-6530 console login:
+
+== OSTYPE.LOG, written by NT ==
+var SYSTEMPARTITION is scsi(0)disk(1)rdisk(0)partition(1)
+var OSLOADER is scsi(0)disk(1)rdisk(0)partition(1)\os\winnt40\osloader.exe
+os_type was nt
+os_type set irix, status 00000000
+os_type reads back irix
+restarting
+
+== boot variables in the flash after NT ==
+SystemPartition=dksc(0,1,8)
+OSLoader=sash
+OSLoadPartition=dksc(0,1,0)
+OSLoadFilename=/unix
+nt_SystemPartition=scsi(0)disk(1)rdisk(0)partition(1)
+nt_OSLoader=scsi(0)disk(1)rdisk(0)partition(1)\os\winnt40\osloader.exe
+nt_OSLoadPartition=scsi(0)disk(1)rdisk(0)partition(2)
+nt_OSLoadFilename=\WINNT
+os_type=irix
