@@ -954,6 +954,48 @@ class AudioTest(unittest.TestCase):
         self.assertIn("audio.wav", r.stdout.splitlines()[0])
 
 
+class NetnsVideoTest(unittest.TestCase):
+    """The net checks run in their own user namespace, where podman is refused: a recorded run's video is encoded after it has left."""
+    # unshare stands in for the namespace (netns passes it -Urn sh -c SETUP sh CMD...) and the engine refuses inside it, as podman does
+    UNSHARE = '#!/bin/sh\nshift 5\nINSIDE=1 exec "$@"\n'
+    ENGINE = ('#!/bin/sh\n[ -z "${INSIDE:-}" ] || { echo "Error: permission denied" >&2; exit 125; }\n'
+              '[ "$1" = run ] || exit 0\nfor a; do case $a in *:/v) echo video >"${a%:/v}/out.mp4" ;; esac; done\n')
+    # what run-qemu.py does with a recording: a captured frame, then encode() once the emulator has exited; it ends with the check's status
+    RUNNER = ('import importlib.machinery, importlib.util, sys\n'
+              'loader = importlib.machinery.SourceFileLoader("videorec", sys.argv[1])\n'
+              'v = importlib.util.module_from_spec(importlib.util.spec_from_loader("videorec", loader))\n'
+              'loader.exec_module(v)\n'
+              'c = v.Capture(sys.argv[2] + ".frames", lambda: b"P6 2 2 255\\n" + bytes(12), 2)\n'
+              'c.sample(0.0)\nc.finish(1.0)\n'
+              'rec = object.__new__(v.Recording)\nrec.prefix, rec.extra = sys.argv[2], []\nrec.encode()\n'
+              'sys.exit(3)\n')
+
+    def netns(self, d, *cmd):
+        for name, text in (("unshare", self.UNSHARE), ("engine", self.ENGINE)):
+            (d / name).write_text(text)
+            (d / name).chmod(0o755)
+        env = {**os.environ, "PATH": f"{d}:{os.environ['PATH']}", "CONTAINER_ENGINE": str(d / "engine"), "DEVARC_VIDEO": str(d / "check")}
+        return subprocess.run([str(HERE / "netns"), *cmd], env=env, capture_output=True, text=True)
+
+    def test_a_namespaced_run_gets_its_video_and_keeps_its_exit_status(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            d = pathlib.Path(tmp)
+            r = self.netns(d, sys.executable, "-c", self.RUNNER, str(HERE / "videorec"), str(d / "check"))
+            self.assertEqual(r.returncode, 3, r.stderr)
+            self.assertTrue((d / "check.mp4").exists(), r.stderr)
+            self.assertNotIn("permission denied", r.stderr)
+
+    def test_a_run_that_recorded_nothing_gets_no_video_from_an_earlier_runs_frames(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            d = pathlib.Path(tmp)
+            (d / "check.frames").mkdir()
+            (d / "check.frames" / "index.tsv").write_text("0.000\tf000001.png\n")
+            (d / "check.frames" / "f000001.png").write_bytes(b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\0\2\0\0\0\2" + bytes(9))
+            r = self.netns(d, "false")
+            self.assertEqual(r.returncode, 1, r.stderr)
+            self.assertFalse((d / "check.mp4").exists())
+
+
 class BootPreflightTest(unittest.TestCase):
     def test_a_qemu_without_the_flash_doubleword_reading_stops_the_chain_check_before_it_builds(self):
         with tempfile.TemporaryDirectory() as d:

@@ -590,6 +590,8 @@ class Recording:
 
     def encode(self):
         # the video is evidence, not the verdict: a failed encode is reported and leaves the frames, never fails the boot
+        if os.environ.get("VIDEOREC_DEFER"):  # tools/bootcheck/netns encodes once outside its namespace
+            return
         r = subprocess.run([sys.executable, os.path.abspath(__file__), "encode", self.prefix] + self.extra)
         if r.returncode:
             print(f"videorec: no video for {self.prefix}; rerun `videorec encode {self.prefix}`", file=sys.stderr)

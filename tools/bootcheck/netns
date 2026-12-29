@@ -2,4 +2,13 @@
 # usage: netns CMD...   Runs CMD in a new user and network namespace that holds one tap device, tap0, at 198.51.100.1/24 (and 192.0.2.1/24 for the families whose answer sets still use it):
 # a private host for a guest's network card, with no root and no effect on the host's network. The user is mapped to
 # root inside, so the tap can be made; files stay the caller's.
-exec unshare -Urn sh -c 'ip link set lo up && ip tuntap add dev tap0 mode tap && ip addr add 198.51.100.1/24 dev tap0 && ip addr add 192.0.2.1/24 dev tap0 && ip link set tap0 up && exec "$@"' sh "$@"
+run() { unshare -Urn sh -c 'ip link set lo up && ip tuntap add dev tap0 mode tap && ip addr add 198.51.100.1/24 dev tap0 && ip addr add 192.0.2.1/24 dev tap0 && ip link set tap0 up && exec "$@"' sh "$@"; }
+[ -n "${DEVARC_VIDEO:-}" ] || { run "$@"; exit; }
+# podman is refused in the namespace (it takes the mapped root for real root), so a recording is encoded here, after it
+rm -rf "$DEVARC_VIDEO.frames"  # an earlier run's frames are not this run's video
+rc=0
+VIDEOREC_DEFER=1 run "$@" || rc=$?
+# shellcheck disable=SC2086
+[ ! -d "$DEVARC_VIDEO.frames" ] || "$(dirname "$0")/videorec" encode "$DEVARC_VIDEO" ${DEVARC_VIDEO_ARGS:-} ||
+  echo "netns: no video for $DEVARC_VIDEO; rerun \`videorec encode $DEVARC_VIDEO\`" >&2
+exit $rc

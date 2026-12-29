@@ -440,6 +440,7 @@ chased with a burst of grabs. `videorec encode` then runs once the emulator has 
 x264, VP9 and libass; built on first use, never on the host, no network): constant rate, the run time burned into every frame, the screen scaled into the
 largest size it showed with the last console lines in a strip under it, and the whole console as a subtitle track (the `.srt` is a copy). The encode adds wall time after
 the guest has stopped, never during it. A failed encode is reported and leaves `CHECK.frames/` for `videorec encode PREFIX` to retry; it does not change the check's verdict.
+The net checks run in `netns`'s namespace, where podman is refused, so `netns` encodes after the run has left it.
 `videorec encode PREFIX --dry-run` prints the container command. The video's time is wall time since the emulator started, not guest time.
 
 Cost, measured on `origin300-setup` (QEMU, two processors) with a recorded and an unrecorded run side by side on a host at load 290 on 224 cores: the guest
