@@ -50,7 +50,7 @@ Microsoft called it `unattend.txt`; Setup reads it as `winnt.sif`. `WINNT32.EXE`
 | `[UserData] ProductId`, `FullName`, `OrgName`, `ComputerName` | the CD key page and names | set | observed |
 | `[Display]` `ConfigureAtLogon`, `BitsPerPel`, `XResolution`, `YResolution`, `VRefresh`, `AutoConfirm` | the installed mode | set | observed with our OEM displays (Indy 1280 x 1024 x 8, O2 1024 x 768 x 8); not applied to stock VGA, which stays 640 x 480 x 4 on the Origin 300 |
 | `[Display] InstallDriver`, `InfFile`, `InfOption` | GUI-mode display INF | tried on the Indy, installs nothing unattended | observed |
-| `[Network]` (`InstallAdapters`, `DetectAdapters`, protocol and service sections) | adapters and protocols | absent; no adapter INF of ours | software expectation |
+| `[Network]` (`InstallAdapters`, `DetectAdapters`, protocol and service sections) | adapters and protocols | absent from the `setup*` sets; the Origin family CDs (`ip27/family`, `ip35/family`) set `DetectAdapters = DetectParams` (`DetectCount = 4`), `InstallProtocols` and `JoinWorkgroup` | software expectation |
 | `[LicenseFilePrintData]`, `AdvServerType` | Server only | in `ip35/setup-server` | observed |
 | `[GuiUnattended] DetachedProgram`, `Arguments` | a program run beside GUI mode | never used | the strings are in `SYSSETUP.DLL` (observed) |
 | `FileSystem = ConvertNTFS`, `ExtendOemPartition` | convert or grow the target partition | never used; `SETUPDD.SYS` knows both | unknown on our disks |
