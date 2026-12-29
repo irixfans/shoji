@@ -6,6 +6,7 @@ publish = false
 description = "Assembles translated PROM routines that pass their check into one no_std crate"
 
 [dependencies]
+lz4_flex = { version = "0.11", default-features = false, features = ["safe-encode", "safe-decode"] }
 object = { version = "0.37", default-features = false, features = ["read", "std"] }
 proc-macro2 = { version = "1", features = ["span-locations"] }
 quote = "1"

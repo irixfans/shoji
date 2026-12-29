@@ -61,6 +61,8 @@ pub const DIAG_FLASH: u32 = 0xbfc0_6fd0 + FLASH_SHIFT;
 pub const DIAG_FLASH_END: u32 = 0xbfc0_9120 + FLASH_SHIFT;
 /// The copy stub is written through the uncached alias and run cached.
 pub const STUB_RAM: u32 = 0xa001_0000;
+/// Where a compressed load map is unpacked: DRAM at 8 MB, below every address one loads.
+pub const UNPACK_RAM: u32 = 0xa080_0000;
 pub const STUB_RUN: u32 = 0x8001_0000;
 /// The code range the loader's overlap test protects (SGI's copy loop).
 pub const LOOP_LO: u32 = 0xbfc0_456c;

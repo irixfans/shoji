@@ -3,7 +3,7 @@
 use core::arch::{asm, global_asm};
 
 use crate::hw::*;
-use crate::logic::{Bus, load_map};
+use crate::logic::{Bus, TYPE_OFFSET, TYPE_PACKED, load_map, unpack};
 use crate::regs::*;
 use crate::{mem, memtest, mte};
 
@@ -64,6 +64,9 @@ impl Bus for Mmio {
     }
     fn r32(&mut self, a: u32) -> u32 {
         r32(a)
+    }
+    fn w8(&mut self, a: u32, v: u8) {
+        w8(a, v)
     }
     fn w32(&mut self, a: u32, v: u32) {
         w32(a, v)
@@ -145,6 +148,14 @@ pub extern "C" fn post1_main(reason: u32, firmware: u32, battery: i32) -> u32 {
     let page = sp.wrapping_add(4095) & !4095;
     let stack_lo = page.wrapping_sub(4096) & PHYS_MASK;
     let stack_hi = page & PHYS_MASK;
+    let mut firmware = firmware;
+    // only a little-endian image's load map comes compressed
+    if cfg!(target_endian = "little") && r8(firmware + TYPE_OFFSET) == TYPE_PACKED {
+        if !unpack(&mut Mmio, firmware, UNPACK_RAM) {
+            return 1;
+        }
+        firmware = UNPACK_RAM;
+    }
     let Some(entry) = load_map(&mut Mmio, firmware, stack_lo, stack_hi, || w64(CRIME_MC_CONTROL, 0)) else {
         return 1;
     };

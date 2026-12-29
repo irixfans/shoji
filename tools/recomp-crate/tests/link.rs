@@ -103,6 +103,33 @@ flash = open(sys.argv[1], 'rb').read()
 le = sys.argv[2] == 'mipsel'
 seg = flash[0x200:]
 word = lambda at: struct.unpack_from('>I', seg, at)[0]
+if seg[0x12] == 4:
+    # an LZ4 block holding the load map, as post1 unpacks it
+    size, packed = word(0x40), word(0x44)
+    data, out, i = seg[0x48:0x48 + packed], bytearray(), 0
+    def more(n):
+        global i
+        if n == 15:
+            while True:
+                i += 1
+                n += data[i - 1]
+                if data[i - 1] != 255:
+                    break
+        return n
+    while i < len(data):
+        token = data[i]
+        i += 1
+        n = more(token >> 4)
+        out += data[i:i + n]
+        i += n
+        if i == len(data):
+            break
+        back = data[i] | data[i + 1] << 8
+        i += 2
+        for _ in range(more(token & 15) + 4):
+            out.append(out[-back])
+    assert len(out) == size, (len(out), size)
+    seg = bytes(out)
 uc = unicorn.Uc(unicorn.UC_ARCH_MIPS, unicorn.UC_MODE_MIPS32 | (unicorn.UC_MODE_LITTLE_ENDIAN if le else unicorn.UC_MODE_BIG_ENDIAN))
 uc.mem_map(0, 0x2000000)
 # RAM powers up with anything in it
@@ -157,7 +184,10 @@ fn links_packs_and_runs_from_the_entry_in_both_byte_orders() {
         assert!(ok, "{said}");
         assert!(said.contains("unresolved: 0 code, 0 data"), "{said}");
         let flash = fs::read(out.join("prom.bin")).unwrap();
-        let bin = fs::read(out.join("firmware.bin")).unwrap();
+        // a little-endian image carries the load map compressed, which post1 knows by the segment's type
+        let carried = if order == "mips" { "firmware.bin" } else { "firmware.lz4.bin" };
+        assert_eq!(flash[0x212], if order == "mips" { 3 } else { 4 });
+        let bin = fs::read(out.join(carried)).unwrap();
         let mut packed = flash[0x200..0x200 + bin.len()].to_vec();
         // all the packer changes: the header's balance word and the last word
         packed[0x3c..0x40].copy_from_slice(&bin[0x3c..0x40]);
@@ -440,6 +470,10 @@ fn what_does_not_fit_under_sgi_data_goes_above_its_zero_filled_data() {
     let (out, ok, said) = run("nofit", "mips", &units);
     assert!(!ok && said.contains("bytes past 0x81100000"), "{said}");
     assert!(!out.join("firmware.bin").exists() && !out.join("prom.bin").exists());
+    // the little-endian layout has room past the megabyte
+    let (out, ok, said) = run("fits", "mipsel", &units);
+    assert!(ok, "{said}");
+    load_and_run(&out, "mipsel", &[(0x8000_2000, 4)]);
 }
 
 // one item of each kind, read natively, as translated code reads them

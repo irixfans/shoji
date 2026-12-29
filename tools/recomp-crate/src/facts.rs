@@ -12,6 +12,8 @@ use std::path::Path;
 
 /// The end of the megabyte the PROM describes to loaded programs as FirmwarePermanent.
 pub const PERMANENT_END: u64 = 0x8110_0000;
+/// A little-endian O2 image's reversing accessors need more, taken from the PROM's FirmwareTemporary pages.
+pub const PERMANENT_END_LE: u64 = 0x8114_0000;
 /// Past what an Origin PROM's variables reach above its load address.
 const ORIGIN_SPAN: u64 = 0x100_0000;
 

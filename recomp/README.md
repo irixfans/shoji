@@ -67,6 +67,11 @@ constant in KSEG0 or in KSEG1 below CRIME plus constants. A parameter, anything 
 whose address is taken are not proven, so their accesses go through the runtime. `report.tsv`'s `accesses` line
 counts both.
 
+A little-endian image needs two more things. Its load map is LZ4-compressed in the flash (`OUT/firmware.lz4.bin`, a
+segment of type 4) and `post1` unpacks it at 8 MB before loading it. Our code may reach 0x81140000 rather than
+0x81100000, into pages the PROM lists as FirmwareTemporary, which the NT ARC layer keeps from NT. DMA memory is not handled: the
+translated drivers write structures in RAM that the SCSI chip and GBE read big-endian.
+
 Sections nothing refers to are discarded and the routines lost that way listed (`discarded`; one inlined into all its
 callers is listed too). The roots are the entry routine, every routine in `hand/routines.tsv`, the routines SGI's
 pointers name and the runtime's `exception_entry`. It writes no image when there is no entry routine; when a name is

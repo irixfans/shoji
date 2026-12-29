@@ -1,7 +1,7 @@
 //! Bank classification, bank-control values and the load-map copy; the
 //! whole-segment scenarios under Unicorn cover the rest.
 
-use post1::logic::{Bank, Bus, PROBES, bank_control, classify, load_map, probe_pattern, refused};
+use post1::logic::{Bank, Bus, PROBES, bank_control, classify, load_map, probe_pattern, refused, unpack};
 
 const STACK_LO: u32 = 0;
 const STACK_HI: u32 = 0x1000;
@@ -71,6 +71,9 @@ impl Bus for Ram {
     }
     fn r32(&mut self, a: u32) -> u32 {
         u32::from_be_bytes(self.bytes[a as usize..a as usize + 4].try_into().unwrap())
+    }
+    fn w8(&mut self, a: u32, v: u8) {
+        self.bytes[a as usize] = v;
     }
     fn w32(&mut self, a: u32, v: u32) {
         self.writes.push((a, v));
@@ -151,4 +154,31 @@ fn an_unaligned_chunk_is_refused_before_it_is_copied() {
     let (got, ram, _) = run(img);
     assert_eq!(got, None);
     assert!(ram.writes.is_empty());
+}
+
+/// A packed segment at 0 holding `block`, unpacked to 0x400; `None` when it is refused.
+fn unpacked(len: u32, block: &[u8]) -> Option<Vec<u8>> {
+    let mut bytes = vec![0; 0x40];
+    bytes.extend(len.to_be_bytes());
+    bytes.extend((block.len() as u32).to_be_bytes());
+    bytes.extend(block);
+    bytes.resize(0x800, 0);
+    let mut ram = Ram { bytes, writes: Vec::new() };
+    unpack(&mut ram, 0, 0x400).then(|| ram.bytes[0x400..0x400 + len as usize].to_vec())
+}
+
+#[test]
+fn an_lz4_block_unpacks_literals_and_overlapping_matches() {
+    // "ab", then 4 + 15 + 3 bytes from 2 back, then the last literals "xyz"
+    let block = [0x2f, b'a', b'b', 2, 0, 3, 0x30, b'x', b'y', b'z'];
+    let want = [&b"ab"[..], &b"ab".repeat(11), b"xyz"].concat();
+    assert_eq!(unpacked(27, &block), Some(want));
+}
+
+#[test]
+fn a_packed_segment_that_does_not_match_its_lengths_is_refused() {
+    assert_eq!(unpacked(3, &[0x20, b'a', b'b']), None);
+    assert_eq!(unpacked(1, &[0x20, b'a', b'b']), None);
+    // a match reaching back past the start
+    assert_eq!(unpacked(8, &[0x10, b'a', 2, 0]), None);
 }

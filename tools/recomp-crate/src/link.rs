@@ -1,7 +1,7 @@
 //! A generated crate into an image: our code where SGI's was, SGI's data where SGI had it. The O2's `firmware`
 //! segment puts what does not fit above SGI's zero-initialised data; an Origin PROM's is a flat copy of its segment.
 
-use crate::facts::{Facts, PERMANENT_END};
+use crate::facts::{Facts, PERMANENT_END, PERMANENT_END_LE};
 use crate::images::{Image as Prom, Layout};
 use crate::order;
 use object::{Object, ObjectSection, ObjectSymbol, SectionFlags, SectionKind};
@@ -495,6 +495,28 @@ fn compose(image: &Image, facts: &Facts, m: &Memory) -> Result<Vec<u8>, Box<dyn 
     Ok(seg)
 }
 
+/// A load map as a segment of type 4: the header, the map's length, the length of its LZ4 block, the block.
+fn compressed(mut map: Vec<u8>) -> Result<Vec<u8>, Box<dyn Error>> {
+    let mut seg = map.get(..0x40).ok_or("no header")?.to_vec();
+    seg[0x12] = 4;
+    // post1 checks the unpacked map's sum, which the packer only gives a segment it sees
+    let balance = |b: &[u8]| b.as_chunks::<4>().0.iter().fold(0u32, |s, w| s.wrapping_sub(u32::from_be_bytes(*w)));
+    let header = balance(&map[..0x40]);
+    map[0x3c..0x40].copy_from_slice(&header.to_be_bytes());
+    let last = map.len() - 4;
+    let body = balance(&map[0x40..]);
+    map[last..].copy_from_slice(&body.to_be_bytes());
+    let block = lz4_flex::block::compress(&map);
+    seg.extend((map.len() as u32).to_be_bytes());
+    seg.extend((block.len() as u32).to_be_bytes());
+    seg.extend(block);
+    // the last word is the packer's, for the body sum
+    seg.resize(seg.len().next_multiple_of(4) + 4, 0);
+    let total = (seg.len() as u32).to_be_bytes();
+    seg[12..16].copy_from_slice(&total);
+    Ok(seg)
+}
+
 /// Everything of ours from the load address in one run, to be measured: no image comes of it.
 fn flat_script(load: u64, data_end: u64, symbols: &[(String, u64)]) -> String {
     let defined: String = symbols.iter().map(|(n, a)| format!("{n} = {a:#x};\n")).collect();
@@ -703,7 +725,8 @@ pub fn link(
     if options.measure && options.trap_missing {
         return Err("--measure writes no image, so there is nothing for --trap-missing to mark".into());
     }
-    for stale in ["firmware", "prom", "monitor", "firmware-with-traps", "prom-with-traps", "monitor-with-traps"] {
+    let stale = ["firmware", "firmware.lz4", "prom", "monitor", "firmware-with-traps", "firmware-with-traps.lz4", "prom-with-traps", "monitor-with-traps"];
+    for stale in stale {
         let _ = fs::remove_file(out.join(format!("{stale}.elf")));
         let _ = fs::remove_file(out.join(format!("{stale}.bin")));
     }
@@ -1086,14 +1109,19 @@ fn link_program(
     };
     let image = image(&bytes, &memory)?;
     let high = memory.high;
+    let permanent_end = if little { PERMANENT_END_LE } else { PERMANENT_END };
     println!("code, read-only data and data at {load:#010x}: {:#x} of {:#x} bytes", image.low.len(), low_end - load);
-    println!("code and data at {high:#010x}: {:#x} bytes, .bss {:#x}, of {:#x}", image.high.len(), image.bss, PERMANENT_END - high);
+    println!("code and data at {high:#010x}: {:#x} bytes, .bss {:#x}, of {:#x}", image.high.len(), image.bss, permanent_end - high);
 
     let seg = compose(&image, &facts, &memory)?;
     let bin = out.join(format!("firmware{mark}.bin"));
     fs::write(&bin, &seg)?;
+    // the flash is too small for a little-endian load map, which post1 unpacks
+    let carried = if little { out.join(format!("firmware{mark}.lz4.bin")) } else { bin.clone() };
+    let seg = if little { compressed(seg)? } else { seg };
+    fs::write(&carried, &seg)?;
     let mut replace = OsString::from("firmware=");
-    replace.push(&bin);
+    replace.push(&carried);
     let pack = |to: &Path, extra: &[&str]| {
         run(Command::new("python3")
             .arg("-I")
@@ -1109,19 +1137,21 @@ fn link_program(
     if let Ok(flash) = &flash {
         println!("firmware segment {:#x} bytes; {flash}", seg.len());
     }
-    let over = image.end.saturating_sub(PERMANENT_END);
+    let over = image.end.saturating_sub(permanent_end);
     if options.measure {
         fs::remove_file(&elf)?;
         fs::remove_file(&bin)?;
+        let _ = fs::remove_file(&carried);
         flash?;
-        println!("memory: {over:#x} bytes past {PERMANENT_END:#010x}");
+        println!("memory: {over:#x} bytes past {permanent_end:#010x}");
         println!("measured: no image written");
         return Ok(());
     }
     if over > 0 {
         fs::remove_file(&elf)?;
         fs::remove_file(&bin)?;
-        return Err(format!("does not fit: {over:#x} bytes past {PERMANENT_END:#010x}; no image written").into());
+        let _ = fs::remove_file(&carried);
+        return Err(format!("does not fit: {over:#x} bytes past {permanent_end:#010x}; no image written").into());
     }
     flash?;
     print!("{}", String::from_utf8_lossy(&pack(&out.join(format!("prom{mark}.bin")), &[])?));
