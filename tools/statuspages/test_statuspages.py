@@ -159,6 +159,17 @@ class StatusPages(unittest.TestCase):
                 self.assertIn("a.toml", p.stderr)
                 self.assertEqual(self.tree.read("features.md"), FEATURES)
 
+    def test_a_page_left_in_a_merge_conflict_is_refused(self):
+        self.regenerate()
+        for name in ("README.md", "ip17-crimson.md"):
+            with self.subTest(name):
+                good = self.tree.read(name)
+                self.tree.write(name, good.replace("\n", "\n<<<<<<< HEAD\nours\n=======\ntheirs\n>>>>>>> 1234567 (x)\n", 1))
+                p = self.tree.run("--check")
+                self.assertEqual(p.returncode, 2, p.stderr)
+                self.assertIn(name, p.stderr)
+                self.tree.write(name, good)
+
     def test_an_unknown_row_state_is_refused(self):
         self.tree.write("features.md", FEATURES.replace("| Disk | works |", "| Disk | fine |"))
         p = self.tree.run()

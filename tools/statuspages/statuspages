@@ -301,6 +301,12 @@ def machine_page(lines, page, latest, known):
 def render(status, checks):
     """{page: (old text, new text)} for every generated page."""
     latest = latest_runs(status)
+    # a page still in a merge conflict may hide the machine table that lists the others
+    for name in sorted(os.listdir(status)):
+        if name.endswith(".md"):
+            with open(os.path.join(status, name), encoding="utf-8") as f:
+                if re.search(r"^(<{7} |={7}$|>{7} )", f.read(), re.M):
+                    raise Refused(f"{name}: merge conflict markers")
     known = set(latest) | {n[:-len(".toml")] for n in os.listdir(checks) if n.endswith(".toml")}
     out = {}
 
