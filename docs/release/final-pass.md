@@ -39,7 +39,7 @@ Every row's log and its scheduler id are in the evidence store under `shoji-fina
 - `onyx350-vpro-iso-setup` (no row) logged on and wrote its facts, and the VPro's screen stayed black. The cause is not found.
 - `origin350-le-prom-desktop` (no row) rewrites the boot flash before it boots, and on -21 that can take about ten minutes,
   the whole of the old console wait. The wait now runs from the last flash write, so a slow host no longer fails it; not yet
-  seen on a rewrite that long. sgi-origami `3dd7854ecaca`, not yet released, writes the flash in under a minute.
+  seen on a rewrite that long. sgi-origami `3dd7854ecaca`, in release 11.1.90-22 and later, writes the flash in under a minute.
 
 ## Indy
 
