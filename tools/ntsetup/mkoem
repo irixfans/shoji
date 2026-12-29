@@ -105,6 +105,8 @@ def network_sections(answers):
         if sec in answers:
             names.add(sec)
             names |= {unquote(v.split(",")[0]).lower() for v in answers[sec].values()}
+    # DetectAdapters names the search's settings; its values name no further sections
+    names.add(unquote(answers.get("network", {}).get("detectadapters")).lower())
     return names
 
 

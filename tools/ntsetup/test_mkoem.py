@@ -90,7 +90,7 @@ class Tree(unittest.TestCase):
 
 class Lint(Tree):
     def test_every_committed_answer_set_is_clean(self):
-        sets = sorted(p.parent for p in REPO.glob("ip*/setup*/manifest.toml"))
+        sets = sorted(p.parent for p in REPO.glob("ip*/*/manifest.toml"))
         self.assertLessEqual({REPO / s for s in LAYOUTS}, set(sets))
         for src in sets:
             self.assertEqual(mkoem.lint(src), [], src)
@@ -208,6 +208,14 @@ class Lint(Tree):
         self.assertEqual(mkoem.lint(d), [])
         self.edit(d, "winnt.sif", "[ProtocolsSection]", "[Stray]\nKey = 1\n\n[ProtocolsSection]")
         self.assertEqual(mkoem.lint(d), ["winnt.sif: section [stray] is not in the key list"])
+
+    def test_the_adapter_search_section_is_free_and_an_unnamed_one_is_not(self):
+        for src in ("ip27/family", "ip35/family"):
+            d = self.copy(src)
+            self.assertEqual(mkoem.lint(d), [], src)
+            self.edit(d, "winnt.sif", "[ProtocolsSection]", "[Stray]\nKey = 1\n\n[ProtocolsSection]")
+            self.assertEqual(mkoem.lint(d), ["winnt.sif: section [stray] is not in the key list"], src)
+            shutil.rmtree(d)
 
     def test_an_adapter_inf_under_net_needs_no_cmdlines(self):
         d = self.copy("ip27/setup-mp")
@@ -654,7 +662,6 @@ class Ip35Disk(Tree):
             self.assertNotIn("ql12160", (out / "textmode/TXTSETUP.OEM").read_text().lower(), src)
 
     def test_the_family_cd_takes_ql12160_from_its_driver_table_and_not_the_oem_disk(self):
-        # sgimkiso builds this set; mkoem's lint does not know its [DetectParams], so read the manifest itself
         src = REPO / "ip35/family"
         text = (src / "manifest.toml").read_text()
         m = mkoem.load(src)[1]
