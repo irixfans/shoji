@@ -57,7 +57,7 @@ for a keyboard that binds later. A keyboard that STALLs the report is not asked 
 
 **Hot-plug.** The poll reads each root port's connection-change bit (no root hub interrupt is enabled: the poll runs every 15 ms for the keyboards' reports anyway, so the check is a few register reads and an interrupt would save none of it) and, every second by the controller's frame counter (not by poll count, which interrupts raise), asks
 the hubs on the bus. Either marks the controller and queues one system work item, because a rescan blocks for descriptor
-reads and port resets. While a controller is marked the poll leaves it alone; the work item runs `Hid::rescan`, then clears
+reads and port resets. While a controller is marked the poll only acknowledges its done queue; the work item runs `Hid::rescan`, then clears
 the mark. A removed keyboard's held keys are released on the next poll. A bus holds 16 devices and a controller 4 HID interfaces.
 
 **Unload.** `DriverUnload` is set. The I/O manager calls it only once no file object is open on either port device, and `kbdclass.sys` and `mouclass.sys` hold one each while they run, so in practice it never runs under a logged-on NT (a software expectation from the DDK's unload pending flag; no check unloads a driver, so not run). If it runs it cancels the

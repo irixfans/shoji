@@ -153,8 +153,8 @@ struct Controller {
     regs: *mut u8,
     mapped: bool,
     /// The work item has something to do: the poll set `ports` and `leds` first, and the work item owns
-    /// `hc`, `bus` and `hid` until it clears this; the poll leaves the controller alone meanwhile. Read
-    /// and written volatile.
+    /// `hc`, `bus` and `hid` until it clears this; meanwhile the poll only acknowledges its done queue.
+    /// Read and written volatile.
     rescan: bool,
     /// A port changed or a hub is due a look, as opposed to only a keyboard's LEDs to send.
     ports: bool,
@@ -519,6 +519,10 @@ impl Chip for Usb {
         let mut queue = false;
         for c in g().ctl.iter_mut() {
             if flag(&c.rescan) {
+                // an errored TD raises WDH; left set, the unmask after this poll refires at once
+                if let Some(hc) = c.hc.as_mut() {
+                    hc.irq_ack();
+                }
                 queue = true;
                 continue;
             }
@@ -736,6 +740,32 @@ mod tests {
     fn an_unset_interrupt_line_keeps_the_controller_polled() {
         assert_eq!(irq_source_of(1, 0x0000_0100), None);
         assert_eq!(irq_source_of(1, 0x0000_01ff), None);
+    }
+
+    // the kernel calls `events` links against
+    #[no_mangle]
+    extern "C" fn ExQueueWorkItem(_item: *mut core::ffi::c_void, _queue: u32) {}
+    #[no_mangle]
+    extern "C" fn KeStallExecutionProcessor(_us: u32) {}
+    #[no_mangle]
+    extern "C" fn HalDisplayString(_s: *const u8) {}
+
+    #[test]
+    fn the_poll_acknowledges_the_done_queue_of_a_controller_waiting_for_its_rescan() {
+        use ps2port::Chip;
+        const STATUS: usize = 3;
+        const WDH: u32 = 1 << 1;
+        const SF: u32 = 1 << 2;
+        // plain memory for registers: HcInterruptStatus keeps the value last written to it
+        let mut regs = [0u32; 64];
+        let p = regs.as_mut_ptr();
+        unsafe { p.add(STATUS).write_volatile(WDH | SF) };
+        let pool = super::NtPool { va: core::ptr::null_mut(), bus: 0, adapter: core::ptr::null_mut(), len: 0, logical: 0 };
+        let c = &mut super::g().ctl[0];
+        c.hc = Some(super::Ohci::new(super::Mapped(p.cast()), pool));
+        c.rescan = true;
+        unsafe { super::Usb::events(&mut |_| {}, &mut |_| {}) };
+        assert_eq!(unsafe { p.add(STATUS).read_volatile() }, WDH, "a 1 to WritebackDoneHead and nothing else");
     }
 
     #[test]
