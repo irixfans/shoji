@@ -2711,7 +2711,7 @@ class OsTypeCheckTest(unittest.TestCase):
         line = [l for l in boot.splitlines() if "DEVARC_STOP_DUMP" in l and l.startswith("origin200*")]
         self.assertEqual(len(line), 1)
         self.assertIn('[ -n "$dump_check$stop_check" ] ||', line[0])
-        self.assertIn("*-stop|*-stop7b|*-stop-cut) ;;", line[0])
+        self.assertIn("*-stop|*-stop-cut) ;;", line[0])
         self.assertIn('DEVARC_STOP_DUMP="$out/stop-ram.raw"', line[0])
 
     def test_the_octane_checks_that_can_bug_check_keep_the_ram(self):

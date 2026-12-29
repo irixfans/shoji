@@ -795,7 +795,7 @@ export CTR_MOUNTS="-v $out:/o"
 # A bug check on the Origin and Onyx2 boards ends the run and leaves the guest's RAM in $out/stop-ram.raw (the faulting thread's stack is in it), because a
 # rare STOP 0xA or 0x3B is otherwise gone with the rerun. The checks that raise a STOP on purpose keep their own flow.
 case $check in
-origin200*|origin2000*|onyx2*|rad4-*|octane-mp-desktop|octane-vga-mp-setup|octane2-mp-desktop|octane2-vga-mp-setup|octane-setup|octane-impact-*|octane2-setup|octane2-vpro-*|origin300-*|origin350-*|tezro-*|onyx350-*|fuel-*) [ -n "$dump_check$stop_check" ] || case $check in *-stop|*-stop7b|*-stop-cut) ;; *) export DEVARC_STOP_DUMP="$out/stop-ram.raw" ;; esac ;;
+origin200*|origin2000*|onyx2*|rad4-*|octane-mp-desktop|octane-vga-mp-setup|octane2-mp-desktop|octane2-vga-mp-setup|octane-setup|octane-impact-*|octane2-setup|octane2-vpro-*|origin300-*|origin350-*|tezro-*|onyx350-*|fuel-*) [ -n "$dump_check$stop_check" ] || case $check in *-stop|*-stop-cut) ;; *) export DEVARC_STOP_DUMP="$out/stop-ram.raw" ;; esac ;;
 esac
 
 # dualnet: the batch the CD's bench INF starts at logon, DHCP on both adapters of the copied disk, and the two networks' QEMU arguments
@@ -871,7 +871,7 @@ setup_src() {
   o2-16-setup) echo ip32/setup-16 ;;
   o2-32-setup) echo ip32/setup-32 ;;
   o2-server-setup) echo ip32/setup-server ;;
-  indy-setup|indy-le-prom-setup) echo ip22/setup ;;
+  indy-setup) echo ip22/setup ;;
   indigo2-setup) echo ip22/setup-indigo2 ;;
   indigo2-express-setup) echo ip22/setup-indigo2-express ;;
   *) echo "boot: $1 is not a Setup check" >&2; return 1 ;;
@@ -1006,7 +1006,7 @@ setup_profile() {
   o2-setup|o2-16-setup|o2-32-setup|o2-server-setup)
     port=ip32 board=o2 machine=o2 ssmp=1 smem="" isp="-drive if=none,id=d0,format=raw -device scsi-hd,bus=aic0.0,scsi-id=1,drive=d0" scsi="-device scsi-cd,bus=aic0.0,scsi-id=4,drive=c0"
     card="" extra="${BOOT_QEMU_EXTRA-}" ;;
-  indy-setup|indy-le-prom-setup) port=ip22 board=ip22 machine=indy_ip24 nfeatures=",newport" ssmp=1 smem="" scsi="cdrom scsi id 4" ;;
+  indy-setup) port=ip22 board=ip22 machine=indy_ip24 nfeatures=",newport" ssmp=1 smem="" scsi="cdrom scsi id 4" ;;
   indigo2-setup) port=ip22 board=ip22 machine=indigo2_ip22 nfeatures=",newport,indigo2" ssmp=1 smem="" scsi="cdrom scsi id 4" ;;
   # the Express board (iris's [graphics] board = "xz", run-iris.py's DEVARC_GRAPHICS) in the Indigo2's graphics slot, the stage's SGI-GR2 display node
   indigo2-express-setup) port=ip22 board=ip22 machine=indigo2_ip22 nfeatures=",gr2,indigo2" ssmp=1 smem="" scsi="cdrom scsi id 4" ;;
@@ -1015,7 +1015,7 @@ setup_profile() {
   esac
   stage=$board$nfeatures
   case $1 in origin200-prom-setup|origin200-rad4-prom-setup) stage=ip27,chain ;; origin300-prom-setup) stage=ip35,chain$nfeatures ;; esac
-  case $1 in o2-setup|o2-16-setup|o2-32-setup|o2-server-setup) stage=o2prom ;; indy-setup|indy-le-prom-setup|indigo2-setup) stage=ip22,chain$nfeatures ;; esac
+  case $1 in o2-setup|o2-16-setup|o2-32-setup|o2-server-setup) stage=o2prom ;; indy-setup|indigo2-setup) stage=ip22,chain$nfeatures ;; esac
   printf '%s=%q\n' port "$port" board "$board" machine "$machine" nfeatures "$nfeatures" ssmp "$ssmp" smem "$smem" isp "$isp" scsi "$scsi" card "$card" extra "$extra" stage "$stage"
 }
 # the machine's own HAL when the caller names none
@@ -1044,7 +1044,6 @@ iso_family() {
   case ${1%-iso-setup} in
   indy|indigo2|indigo2-express|indigo2-impact) echo ip22 ;;
   origin200|origin200-mp|rad4|origin2000|origin2000-mp2|origin2000-impact|onyx2) echo ip27 ;;
-  octane|octane2) echo ip30 ;;
   o2) echo ip32 ;;
   origin300|origin300-dualnet|fuel|fuel-vpro|origin350|tezro|tezro-vpro|onyx350|onyx350-vpro|onyx350-kona) echo ip35 ;;
   *) echo "boot: $1 is not a machine with an install CD" >&2; return 1 ;;
@@ -1056,7 +1055,6 @@ iso_displays() {
   ip22) echo newport gr2 mgras ;;
   ip32) echo crime ;;
   ip27) echo rad4:rad4disp mgras kona ;;
-  ip30) echo mgras odsy ;;
   ip35) echo odsy kona ;;
   esac
 }
@@ -1115,7 +1113,7 @@ setup_inputs() {
   esac
   # the shim SGI's PROM boots and the disk tool that lays it out are inputs too: a different shim is a different run
   case $1 in origin200-prom-setup|origin200-rad4-prom-setup) trees=(--tree chainload/ip27); extra=$(cd "$repo" && sha256sum tools/vhdisk/vhdisk) || return 1 ;; origin300-prom-setup) trees=(--tree chainload/ip35); extra=$(cd "$repo" && sha256sum tools/vhdisk/vhdisk tools/bootcheck/ip35flash) || return 1 ;; esac
-  case ${1/-iso-setup/-setup} in indy-setup|indy-le-prom-setup|indigo2-setup) trees=(--tree ip22/prom); extra=$(cd "$repo" && sha256sum tools/pack/ip22dual.py tools/pack/layerslot.py) || return 1 ;; esac
+  case ${1/-iso-setup/-setup} in indy-setup|indigo2-setup) trees=(--tree ip22/prom); extra=$(cd "$repo" && sha256sum tools/pack/ip22dual.py tools/pack/layerslot.py) || return 1 ;; esac
   case ${1/-iso-setup/-setup} in o2-setup|o2-16-setup|o2-32-setup|o2-server-setup) trees=(--tree ip32/prom --tree ip32/toolchain); extra=$(cd "$repo" && sha256sum tools/bootcheck/o2prom-image.sh) || return 1 ;;
   esac
   h=$(python3 -I "$repo/tools/ntsetup/setupcache" stage "$repo" "$stage" "${trees[@]}") || return 1
@@ -1944,7 +1942,7 @@ case $check in origin350-prom-stage|origin350-prom-boot|origin350-prom-desktop|o
   exit $audio_rc ;;
 esac
 
-if [ $check = indy-setup ] || [ $check = indy-iso-setup ] || [ $check = indy-le-prom-setup ] || [ $check = indigo2-setup ] || [ $check = indigo2-iso-setup ] || [ $check = indigo2-express-setup ] || [ $check = indigo2-express-iso-setup ] || [ $check = indigo2-impact-iso-setup ]; then
+if [ $check = indy-setup ] || [ $check = indy-iso-setup ] || [ $check = indigo2-setup ] || [ $check = indigo2-iso-setup ] || [ $check = indigo2-express-setup ] || [ $check = indigo2-express-iso-setup ] || [ $check = indigo2-impact-iso-setup ]; then
   [ -z "$print_res" ] || { eval "$(setup_profile $check)"; print_resources "$ssmp" "$smem"; }
   # run on its own, the check keeps its disk for the checks that boot it: setup_disk runs it again, with SETUP_INNER set
   [ -n "${SETUP_INNER:-}" ] || [ -n "$blank" ] || { exec {check_lock}>&-; setup_disk --rebuild "$check" "${2:-}" >/dev/null; exit; }

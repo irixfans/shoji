@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""The check files against boot's cases (python3 -m unittest test_boot_cases). bash prints the script back
+"""boot's case arms against the check files (python3 -m unittest test_boot_cases). bash prints the script back
 (`declare -f`), so comments and quoting are gone and each arm's patterns are one line."""
+import fnmatch
 import pathlib
 import re
 import subprocess
@@ -11,6 +12,8 @@ import unittest
 HERE = pathlib.Path(__file__).resolve().parent
 BOOT = (HERE / "boot").read_text()
 CHECKS = {p.stem: tomllib.loads(p.read_text()) for p in (HERE / "checks").glob("*.toml")}
+# names boot takes that have no check file of their own
+ALIASES = {"indy-rom-desktop", "indy-rom-blank-iso-setup", "indy-le-prom-setup"}
 # o2-prom-dualboot's other runs: boot reads their check files itself
 HALVES = {f"o2-prom-dualboot-{h}" for h in re.search(r"for half in (.+); do", BOOT)[1].split()}
 BY_BOOT = {n for n, c in CHECKS.items() if "tools/bootcheck/boot " in c["run"]} - HALVES
@@ -49,6 +52,35 @@ def arms():
 
 
 ARMS = arms()
+
+
+def names():
+    """Every name a case on a check's name can be asked about: a blank-disk check becomes its iso check, and that its Setup."""
+    out = set(CHECKS) | ALIASES
+    out |= {n.replace("-blank-iso", "-iso") for n in out}
+    return out | {n.replace("-iso-setup", "-setup") for n in out}
+
+
+class Arms(unittest.TestCase):
+    def test_every_pattern_matches_a_check(self):
+        known = names()
+        iso = {n.removesuffix("-iso-setup") for n in known if n.endswith("-iso-setup")}
+        universes = {"$check": known, "$1": known, "$toml": known, "${1/-iso-setup/-setup}": known, "${1%-iso-setup}": iso}
+        dead = sorted({(subject, p.strip('"')) for subject, _, _, patterns, _ in ARMS if subject in universes
+                       for p in patterns if p != "*" and not p.startswith("--")
+                       if not fnmatch.filter(universes[subject], p.strip('"'))})
+        self.assertEqual(dead, [])
+
+    def test_the_family_arms_are_the_families_iso_family_gives(self):
+        given = {m for _, f, _, _, body in ARMS if f == "iso_family" for line in body for m in re.findall(r"^echo (ip\d+)", line)}
+        taken = {p for subject, _, _, patterns, _ in ARMS if subject == '$(iso_family "$1")' for p in patterns}
+        self.assertEqual(taken - given, set())
+
+    def test_a_rewritten_alias_is_named_once(self):
+        self.assertEqual(sum("indy-le-prom-setup" in patterns for _, _, _, patterns, _ in ARMS), 1)
+
+    def test_every_installed_manifest_belongs_to_a_check(self):
+        self.assertEqual({p.stem for p in (HERE / "installed").glob("*.toml")} - set(CHECKS), set())
 
 
 class Checks(unittest.TestCase):
