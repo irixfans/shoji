@@ -139,6 +139,11 @@ PRODUCT = "\\ControlSet001\\Control\\ProductOptions"
 class ServerAnswerDirs(unittest.TestCase):
     """The Origin 200 and 2000 Server installs must be told apart from a Workstation install by the disk they leave."""
 
+    def test_an_o2_server_disk_without_service_pack_1_fails(self):
+        manifest = checkinstall.merge([tomllib.loads((HERE / "../../ip32/setup-server/installed.toml").read_text())])
+        hives = {("system", "\\ControlSet001\\Control\\Windows"): {"CSDVersion": "dword:00000000"}}
+        self.assertEqual(len([t for ok, t in run({}, hives, manifest) if not ok and "CSDVersion" in t]), 1)
+
     def disk_hives(self, product):
         return {("system", PRODUCT): {"ProductType": product},
                 ("system", "\\ControlSet001\\Services\\i8042prt"): {"Start": "dword:00000001", "Type": "dword:00000001"},
