@@ -100,7 +100,8 @@ class Variants(unittest.TestCase):
 
     def test_depth_variants_keep_ip32_setups_installed_checks(self):
         for name in ("setup-16", "setup-32"):
-            self.assertEqual((IP32 / name / "installed.toml").read_bytes(), (HERE / "installed.toml").read_bytes())
+            # the expectations, not the comments: those say which disks they were seen on
+            self.assertEqual(tomllib.loads((IP32 / name / "installed.toml").read_text()), tomllib.loads((HERE / "installed.toml").read_text()))
 
 
 class Server(unittest.TestCase):
