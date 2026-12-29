@@ -21,6 +21,10 @@ Indy and Indigo2 (IP22/IP24) on iris: HAL, devarc and boot work.
 - **Failed first, on iris `indy/nt` `fa6b8c3ad`:** both `os-type` checks took a data bus error in the little-endian PROM's EEPROM read after the restart (`Cause 0000001c`). Both `return` checks passed.
 - **Why:** that branch ends the run batch on a change of byte order only without `lightning`, which the release builds with. A unit test under `lightning` fetched an instruction in the old order. `v2026.12.28` takes the cold reset only in the new order's interpreter and needed no fix.
 
+## 2026-12-28, serial passes on the release's iris
+
+- `indy-serial` and `indigo2-serial` passed, one run each, on shoji `97c2dfbe6` and iris `v2026.12.28` as the release build made it. Until now they had run on `2311cb13d` only. Indy [log](windy/indy-serial-20261228.boot.txt), [screenshot](windy/indy-serial-desktop-20261228.png).
+
 ## 2026-12-12, the little-endian PROM sets up Newport's video
 
 - **A cold power-on now shows NT's desktop on iris's screen.** The PROM brings Newport up itself (`ip22/prom/src/newport.rs`, steps traced from the IP24 5.3 Rev B10 image in the newport repository's `platforms/newport/prom-bringup.md`), with the timing records copied out of the user's own IP24 image by `mkflash.py`. On iris `indy/nt` 2311cb13d (features tlbvmap) with 128 + 128 MiB banks it printed `Newport: monitor ID 10, 1280 x 1024 at 60 Hz, 24 planes`, the CI screenshot worked (before, "the display has no video mode yet") and NT reached the logon dialog and the desktop. The desktop differs from the stock-route reference in 11,556 of 1,310,720 pixels (the clock, the Welcome box's active title bar and a focus border). Console: [indy-le-prom-cold-newport-20261212.boot.txt](windy/indy-le-prom-cold-newport-20261212.boot.txt); screenshots: [logon dialog](windy/indy-le-prom-cold-logon-dialog-20261212.png), [desktop](windy/indy-le-prom-cold-desktop-20261212.png). Driven by hand (monitor `ps2` keys), not by `indy-le-prom-desktop`; see below.

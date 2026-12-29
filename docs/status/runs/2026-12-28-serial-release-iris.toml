@@ -1,0 +1,13 @@
+main = "97c2dfbe6"
+qemu = "sgi-origami-11.1.90-21"
+iris = "v2026.12.28"
+
+[[run]]
+check = "indy-serial"
+date = 2026-12-28T19:47:09-07:00
+verdict = "pass"
+
+[[run]]
+check = "indigo2-serial"
+date = 2026-12-28T19:47:29-07:00
+verdict = "pass"
