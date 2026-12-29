@@ -1,0 +1,58 @@
+main = "a8d5706fc"
+qemu = "sgi-origami-11.1.90-21"
+iris = "v2026.12.26"
+
+[[run]]
+check = "origin300-net"
+date = 2026-12-28T21:24:12-07:00
+verdict = "fail"
+
+[[run]]
+check = "fuel-net"
+date = 2026-12-28T21:37:59-07:00
+verdict = "pass"
+
+[[run]]
+check = "origin350-net"
+date = 2026-12-28T21:54:31-07:00
+verdict = "pass"
+
+[[run]]
+check = "tezro-net"
+date = 2026-12-28T22:01:01-07:00
+verdict = "pass"
+
+[[run]]
+check = "onyx350-net"
+date = 2026-12-28T22:36:34-07:00
+verdict = "pass"
+
+[[run]]
+check = "origin300-net-address-override"
+date = 2026-12-28T21:20:10-07:00
+verdict = "fail"
+
+[[run]]
+check = "fuel-net-address-override"
+date = 2026-12-28T21:38:35-07:00
+verdict = "pass"
+
+[[run]]
+check = "origin350-net-address-override"
+date = 2026-12-28T21:54:11-07:00
+verdict = "pass"
+
+[[run]]
+check = "tezro-net-address-override"
+date = 2026-12-28T22:01:13-07:00
+verdict = "pass"
+
+[[run]]
+check = "onyx350-net-address-override"
+date = 2026-12-28T22:36:43-07:00
+verdict = "pass"
+
+[[run]]
+check = "origin2000-mp2-net"
+date = 2026-12-28T21:38:12-07:00
+verdict = "fail"
