@@ -3,7 +3,7 @@
 # directory build-firmware fills; `to` is the path in the archive.
 
 # the QEMU sgi-origami release the guides name
-qemu = "11.1.90-21"
+qemu = "11.1.90-24"
 
 # the size of an IP35 machine's settings store
 nvram0-bytes = 32768
