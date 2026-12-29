@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Regenerate the run results on the docs/status pages from the records in docs/status/runs.
 
-usage: statuspages [--check] [--status DIR] [--checks DIR]
+usage: statuspages [--check] [--status DIR] [--checks DIR] [--release-dir DIR]
 
   (no option)  rewrite the pages in DIR
   --check      exit 1 if a page is stale; change nothing
@@ -16,7 +16,8 @@ A record is one TOML file per sweep:
   date = 2026-12-27T12:49:44-07:00    # when it finished, with its zone
   verdict = "pass"                    # or "fail"
 
-A check's newest run decides its verdict. A features.md row is judged by the checks it names in
+A check's newest run decides its verdict, unless its newest run on the release's pinned iris and
+QEMU failed: that failure then stands. A features.md row is judged by the checks it names in
 backticks: a `works`, `partial` or `VGA stand-in` state reads `failing` if one of them failed and
 `no current run` if none has a record; the judged state is kept in an HTML comment and comes back
 with a passing record. Prose is never rewritten.
@@ -35,6 +36,7 @@ import tomllib
 HERE = os.path.dirname(os.path.abspath(__file__))
 STATUS = os.path.join(HERE, "..", "..", "docs", "status")
 CHECKS = os.path.join(HERE, "..", "bootcheck", "checks")
+RELEASE = os.path.join(HERE, "..", "release")
 
 # Each machine page and the check-name prefixes that are its machine's.
 PAGES = {
@@ -67,7 +69,8 @@ BEGIN, END = "<!-- statuspages:begin -->", "<!-- statuspages:end -->"
 DELIMITER = re.compile(r"\|(\s*:?-+:?\s*\|)+")
 MARKED = re.compile(r"(?:failing|no current run) <!-- (.+) -->")
 
-Run = collections.namedtuple("Run", "check date verdict main qemu iris")
+# release: set on a failure of the release build, to say so on the pages
+Run = collections.namedtuple("Run", "check date verdict main qemu iris release", defaults=("",))
 
 
 class Refused(Exception):
@@ -105,14 +108,31 @@ def read_record(path):
     return runs
 
 
-def latest_runs(status):
+def release_build(release):
+    """(QEMU, iris tag, iris sha) the release pins."""
+    with open(os.path.join(release, "iris.toml"), "rb") as f:
+        pin = tomllib.load(f)["branch"][0]
+    with open(os.path.join(release, "release.toml"), "rb") as f:
+        qemu = "sgi-origami-" + tomllib.load(f)["qemu"]
+    return qemu, pin["ref"].removeprefix("refs/tags/"), pin["sha"]
+
+
+def latest_runs(status, release):
     directory = os.path.join(status, "runs")
-    latest = {}
+    qemu, tag, sha = release_build(release)
+    latest, released = {}, {}
     for name in sorted(os.listdir(directory)):
         if name.endswith(".toml"):
             for run in read_record(os.path.join(directory, name)):
-                if run.check not in latest or run.date > latest[run.check].date:
-                    latest[run.check] = run
+                newest = [latest]
+                if run.qemu == qemu and (run.iris == tag or len(run.iris) >= 7 and sha.startswith(run.iris)):
+                    newest.append(released)
+                for found in newest:
+                    if run.check not in found or run.date > found[run.check].date:
+                        found[run.check] = run
+    for check, run in released.items():
+        if run.verdict == "fail":
+            latest[check] = run._replace(release=f"release build, iris `{tag}`")
     return latest
 
 
@@ -167,13 +187,17 @@ def names(checks):
     return ", ".join(f"`{c}`" for c in checks)
 
 
+def failures(runs):
+    return ", ".join(f"`{r.check}`" + (f" ({r.release})" if r.release else "") for r in runs)
+
+
 def judge(cell, latest, known):
     """(verdict, Last run cell) for the checks a cell of prose names: verdict is pass, fail or None."""
     named = [n for n in dict.fromkeys(re.findall(r"`([^`]+)`", cell)) if n in known]
     ran = [latest[n] for n in named if n in latest]
-    failed = [r.check for r in ran if r.verdict == "fail"]
+    failed = [r for r in ran if r.verdict == "fail"]
     if failed:
-        return "fail", f"fail: {names(failed)}"
+        return "fail", f"fail: {failures(failed)}"
     if ran:
         return "pass", f"pass {len(ran)} of {len(named)} ({day(ran)})"
     return None, NONE
@@ -194,9 +218,9 @@ def block(runs, link_failures):
     for label, field in (("shoji", "main"), ("QEMU", "qemu"), ("iris", "iris")):
         parts.append(f"{label} {names(sorted({getattr(r, field) for r in runs}))}")
     text += "; ".join(parts) + "."
-    failed = sorted(r.check for r in runs if r.verdict == "fail")
+    failed = sorted(r for r in runs if r.verdict == "fail")
     if failed and link_failures:
-        text += f" Failing: {names(failed)}."
+        text += f" Failing: {failures(failed)}."
     return text
 
 
@@ -298,9 +322,9 @@ def machine_page(lines, page, latest, known):
                        lambda values, i: judge(" ".join(values), latest, known)[1], page)
 
 
-def render(status, checks):
+def render(status, checks, release):
     """{page: (old text, new text)} for every generated page."""
-    latest = latest_runs(status)
+    latest = latest_runs(status, release)
     # a page still in a merge conflict may hide the machine table that lists the others
     for name in sorted(os.listdir(status)):
         if name.endswith(".md"):
@@ -329,9 +353,10 @@ def main(argv=None):
     parser.add_argument("--check", action="store_true", help="exit 1 if a page is stale, and change nothing")
     parser.add_argument("--status", default=STATUS, help="the status directory (default: docs/status of this checkout)")
     parser.add_argument("--checks", default=CHECKS, help="the check files (default: tools/bootcheck/checks)")
+    parser.add_argument("--release-dir", default=RELEASE, help="the release's pins (default: tools/release)")
     args = parser.parse_args(argv)
     try:
-        pages = render(args.status, args.checks)
+        pages = render(args.status, args.checks, args.release_dir)
     except (Refused, OSError) as e:
         print(f"statuspages: refused, nothing written:\n{e}", file=sys.stderr)
         return 2

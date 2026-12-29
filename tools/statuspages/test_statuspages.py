@@ -64,12 +64,29 @@ INDY = """# Indy
 | USB | none | None |
 """
 
+SHA = "0123456789abcdef0123456789abcdef01234567"
+
+
+def record(iris, day, verdict, qemu="sgi-origami-1"):
+    return f'''main = "bbbbbbbbb"
+qemu = "{qemu}"
+iris = "{iris}"
+
+[[run]]
+check = "indy-desktop"
+date = 2026-12-{day:02}T12:00:00-07:00
+verdict = "{verdict}"
+'''
+
 
 class Tree:
     def __init__(self, root):
         self.root = root
         os.mkdir(os.path.join(root, "runs"))
         os.mkdir(os.path.join(root, "checks"))
+        os.mkdir(os.path.join(root, "release"))
+        self.write("release/iris.toml", f'[[branch]]\nref = "refs/tags/v1"\nsha = "{SHA}"\n')
+        self.write("release/release.toml", 'qemu = "1"\n')
         self.write("runs/a.toml", RECORD)
         self.write("checks/indy-serial.toml", "")
         self.write("features.md", FEATURES)
@@ -87,7 +104,8 @@ class Tree:
 
     def run(self, *args):
         return subprocess.run(
-            [sys.executable, "-I", TOOL, "--status", self.root, "--checks", os.path.join(self.root, "checks"), *args],
+            [sys.executable, "-I", TOOL, "--status", self.root, "--checks", os.path.join(self.root, "checks"),
+             "--release-dir", os.path.join(self.root, "release"), *args],
             capture_output=True, text=True,
         )
 
@@ -133,6 +151,26 @@ class StatusPages(unittest.TestCase):
         self.regenerate()
         features = self.tree.read("features.md").split("\n")
         self.assertIn("| Switch | partial | `indy-return` and `indy-desktop` | pass 2 of 2 (2026-12-02) |", features)
+
+    def assert_release_failure(self):
+        self.regenerate()
+        failed = "`indy-desktop` (release build, iris `v1`)"
+        features = self.tree.read("features.md").split("\n")
+        self.assertIn(f"| Disk | failing <!-- works --> | `indy-desktop` 2026-11-01 | fail: {failed} |", features)
+        indy = self.tree.read("ip22-indy.md")
+        self.assertIn(f"Failing: {failed}, `indy-return`.", indy)
+        self.assertIn(f"| Disk | `wd` | Works (`indy-desktop`) | fail: {failed} |", indy)
+
+    def test_a_newer_bench_pass_does_not_hide_a_release_failure(self):
+        self.tree.write("runs/b.toml", record("v1", 2, "fail"))
+        self.tree.write("runs/c.toml", record(SHA[:9], 3, "pass", qemu="q-1"))
+        self.assert_release_failure()
+
+    def test_the_newest_release_run_decides_the_release_verdict(self):
+        self.tree.write("runs/b.toml", record("v1", 2, "pass"))
+        self.tree.write("runs/c.toml", record(SHA[:7], 3, "fail"))
+        self.tree.write("runs/d.toml", record("i-2", 4, "pass"))
+        self.assert_release_failure()
 
     def test_check_reports_stale_pages_and_changes_nothing(self):
         p = self.tree.run("--check")
