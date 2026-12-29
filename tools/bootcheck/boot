@@ -395,8 +395,8 @@ setup_dir() {
 }
 
 out=$WORK/boot/$check
-# a screen an earlier run left must not satisfy this run's check; the kept disks and stores stay
-clear_screens() { rm -f "$1"/*.ppm "$1"/*.png "$1"/devarc/*.ppm "$1"/devarc/*.png; }
+# a screen or host ping log an earlier run left must not satisfy this run's check; the kept disks and stores stay
+clear_screens() { rm -f "$1"/*.ppm "$1"/*.png "$1"/devarc/*.ppm "$1"/devarc/*.png "$1"/ping-in*.txt; }
 if [ -z "$print_res" ]; then
   # two runs of one check under one WORK share $out; the second would delete the first's screens
   mkdir -p "$out"

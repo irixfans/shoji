@@ -6120,7 +6120,7 @@ class BootFunctionTest(unittest.TestCase):
         text = (HERE / "boot").read_text()
         fn = re.search(r"^clear_screens\(\) \{.*?\}\n", text, re.S | re.M).group(0)
         out = self.dir / "out"
-        for f in ("logon.ppm", "desktop.png", "devarc/gate.ppm", "disk/big.img", "serial.log", "disk/keep.png"):
+        for f in ("logon.ppm", "desktop.png", "devarc/gate.ppm", "ping-in.txt", "ping-in-1400.txt", "disk/big.img", "serial.log", "disk/keep.png"):
             (out / f).parent.mkdir(parents=True, exist_ok=True)
             (out / f).write_bytes(b"x")
         r = subprocess.run(["bash", "-c", f"set -eu\n{fn}\nclear_screens {out}"], capture_output=True, text=True)
