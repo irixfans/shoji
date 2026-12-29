@@ -1,6 +1,7 @@
 //! Offers Start System to the NT ARC layer in flash segment `arcfw`, serving it from the PROM's own ARCS calls.
 //! Little-endian only, so everything the PROM and the layer exchange is in the CPU's order.
 
+use arcfw::env::stored_name;
 use arcfw::memdesc::Desc;
 use arcfw::o2scsi;
 use arcfw::promsvc::{DiskInfo, DisplayInfo, Services, LOAD_ADDRESS, MAGIC, VERSION};
@@ -30,7 +31,6 @@ const READ_STATUS: usize = 26;
 const WRITE: usize = 27;
 const SEEK: usize = 28;
 const GETENV: usize = 30;
-const SETENV: usize = 31;
 const FLUSH: usize = 34;
 
 const CONTROLLER_CLASS: u32 = 5;
@@ -81,13 +81,26 @@ extern "C" fn console_is_display() -> u32 {
     u32::from(!out.is_null() && unsafe { *out } == b'g')
 }
 
+/// Calls `f` with the name the PROM keeps `name` under: NT's boot paths stay apart from the ones IRIX boots from.
+fn stored<R>(name: *const u8, f: impl FnOnce(*const u8) -> R) -> R {
+    let plain = unsafe { core::ffi::CStr::from_ptr(name.cast()) }.to_bytes();
+    let kept = stored_name(plain);
+    if kept == plain {
+        return f(name);
+    }
+    let mut own = [0u8; 24];
+    own[..kept.len()].copy_from_slice(kept);
+    f(own.as_ptr())
+}
+
 extern "C" fn getenv(name: *const u8) -> *const u8 {
-    unsafe { entry::<extern "C" fn(*const u8) -> *const u8>(GETENV)(name) }
+    stored(name, |name| unsafe { entry::<extern "C" fn(*const u8) -> *const u8>(GETENV)(name) })
 }
 
 extern "C" fn env_count() -> u32 {
     let mut used = 0;
     for name in NAMES {
+        let name = stored_name(name);
         let mut cname = [0u8; 24];
         cname[..name.len()].copy_from_slice(name);
         let mut value = getenv(cname.as_ptr());
@@ -117,7 +130,8 @@ extern "C" fn env_entry(i: u32) -> *const u8 {
 }
 
 extern "C" fn setenv(name: *const u8, value: *const u8) -> u32 {
-    unsafe { entry::<extern "C" fn(*const u8, *const u8) -> u32>(SETENV)(name, value) }
+    // mode 2 keeps a name SGI's segment does not know, which the PROM's SetEnvironmentVariable holds in RAM only
+    stored(name, |name| unsafe { crate::routines::_setenv(name as *mut i8, value as *mut i8, 2) as u32 })
 }
 
 /// `dksc(C,T,10)`, the whole volume, which the PROM opens without an SGI volume header.

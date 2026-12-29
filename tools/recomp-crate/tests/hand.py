@@ -476,5 +476,66 @@ class Jumps(unittest.TestCase):
         self.assertEqual(call(machine(), "jumps"), 7)
 
 
+@unittest.skipUnless(LE, "NT starts on a little-endian CPU only")
+class NtVariables(unittest.TestCase):
+    """The layer's services keep NT's boot paths under their own names, beside the ones IRIX boots from."""
+
+    VECTOR, STUB, TEXT, SERVICES = 0x80600000, 0x80601000, 0x80602000, 0x80200600
+    GETENV, SETENV = 8, 11
+
+    def setUp(self):
+        uc = self.uc = machine()
+        for page, size in ((0x16000000, 0x40000), (0x1FC00000, 0x80000)):
+            uc.mem_map(page, size)
+        uc.mem_write(0x1603000C, struct.pack(">I", 0x100000))
+        # a segment `arcfw` whose layer keeps the services pointer: lui t0,0x8020; sw a0,0x600(t0); jr ra; nop
+        body = struct.pack(E + "4I", 0x3C088020, 0xAD040600, 0x03E00008, 0)
+        head = [0, 0, int.from_bytes(b"SHDR", "big"), 0x40 + len(body), 0, int.from_bytes(b"arcf", "big"), int.from_bytes(b"w\0", "big") << 16] + [0] * 9
+        head[15] = -sum(head) & 0xFFFFFFFF
+        uc.mem_write(0x1FC00000, struct.pack(">16I", *head) + body)
+        self.asked = []
+        for n in range(35):
+            poke(uc, self.STUB + 8 * n, 0x03E00008, 0)
+            poke(uc, self.VECTOR + 4 * n, self.STUB + 8 * n)
+        poke(uc, 0x80001020, self.VECTOR)
+
+        def getenv(uc, pc, *_):
+            if pc & 0x1FFFFFFF == (self.STUB + 8 * 30) & 0x1FFFFFFF:
+                name = self.string(get(uc, 4))
+                self.asked.append(name)
+                uc.mem_write(self.TEXT & 0x1FFFFFFF, b"v-" + name + b"\0")
+                put(uc, 2, self.TEXT)
+
+        uc.hook_add(unicorn.UC_HOOK_CODE, getenv)
+        call(uc, "start_system", count=100000)
+        # the structure is on run()'s stack, which the next call reuses
+        self.services = words(uc, words(uc, self.SERVICES), 12)
+
+    def string(self, at):
+        return bytes(self.uc.mem_read(at & 0x1FFFFFFF, 64)).split(b"\0")[0]
+
+    def service(self, n, *args):
+        for i, a in enumerate(args):
+            if isinstance(a, bytes):
+                at = 0x80603000 + 64 * i
+                self.uc.mem_write(at & 0x1FFFFFFF, a + b"\0")
+                a = at
+            put(self.uc, 4 + i, a)
+        put(self.uc, 29, 0x80400000)
+        put(self.uc, 31, 0x80500000)
+        self.uc.emu_start(ext(self.services[n]), ext(0x80500000), count=100000)
+        return get(self.uc, 2)
+
+    def test_the_layer_reads_and_keeps_nt_s_boot_paths_apart(self):
+        for name, stored in ((b"OSLoader", b"nt_OSLoader"), (b"SystemPartition", b"nt_SystemPartition"), (b"console", b"console")):
+            self.assertEqual(self.string(self.service(self.GETENV, name)), b"v-" + stored)
+            self.assertEqual(self.service(self.SETENV, name, b"x"), 0)
+            # mode 2 keeps a name SGI's segment does not know
+            self.assertEqual((words(self.uc, 0x80200408), bytes(self.uc.mem_read(0x20040C, 24)).split(b"\0")[0]), (2, stored))
+        listed = [self.string(self.service(10, i)).split(b"=")[0] for i in range(self.service(9))]
+        nt = [b"nt_" + n for n in (b"SystemPartition", b"OSLoader", b"OSLoadPartition", b"OSLoadFilename", b"OSLoadOptions")]
+        self.assertEqual([n for n in listed if n.startswith((b"nt_", b"OS", b"System"))], nt)
+
+
 if __name__ == "__main__":
     unittest.main()

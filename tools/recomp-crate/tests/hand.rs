@@ -24,7 +24,7 @@ macro_rules! mark {
 // 0x80200000 up is scratch that hand.py reads
 const STANDINS: &[(u32, &str)] = &[
     // more than fits under SGI's data, so that some of the image is above its zero-filled data
-    (0x8100_7000, r#"static T: [u8; 0x46000] = [1; 0x46000];
+    (0x8100_7000, r#"static T: [u8; 0x42000] = [1; 0x42000];
 #[inline(never)]
 #[no_mangle]
 pub unsafe extern "C" fn table_low() -> u32 {
@@ -74,10 +74,15 @@ pub unsafe extern "C" fn dispatch_interrupts() {
     (0x8100_4000, r#"extern "C" {
     fn fn_810464c0(a0: *mut u32) -> u64;
     fn fn_810464fc(a0: *mut core::ffi::c_void, a1: i32);
+    fn start_system();
 }
 #[inline(never)]
 #[no_mangle]
 pub unsafe extern "C" fn jumps() -> i32 {
+    // never true: it only keeps Start System's caller linked for hand.py
+    if core::ptr::read_volatile(0x8020_0700 as *const u32) == 1 {
+        start_system();
+    }
     let got = fn_810464c0(0x8020_0100 as *mut u32) as i32;
     if got == 0 {
         fn_810464fc(0x8020_0100usize as *mut core::ffi::c_void, 7);
@@ -130,6 +135,24 @@ pub unsafe extern "C" fn action_caller(action: u32) {
 #[no_mangle]
 pub unsafe extern "C" fn stack_caller(f: Option<unsafe extern "C" fn() -> i32>, top: *mut u8) -> i32 {
     call_on_fresh_stack(1, 2, 3, f, top)
+}
+"#),
+    // Start System's offer to NT: the drawing it hooks, its caller, and the PROM's variable setter logging its call
+    (0x8104_5900, "#[no_mangle]\npub unsafe extern \"C\" fn draw_start() {}\n"),
+    (0x8104_5a20, r#"extern "C" {
+    fn draw_start();
+}
+#[inline(never)]
+#[no_mangle]
+pub unsafe extern "C" fn start_system() {
+    draw_start();
+}
+"#),
+    (0x8100_a560, r#"#[no_mangle]
+pub unsafe extern "C" fn _setenv(name: *mut i8, value: *mut i8, mode: i32) -> i32 {
+    core::ptr::write_volatile(0x8020_0400 as *mut [u32; 3], [name as u32, value as u32, mode as u32]);
+    core::ptr::write_volatile(0x8020_040c as *mut [u8; 24], *(name as *const [u8; 24]));
+    0
 }
 "#),
     // the menu actions' callees
