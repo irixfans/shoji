@@ -1,0 +1,13 @@
+main = "a1cb15a71"
+qemu = "sgi-origami-11.1.90-24"
+iris = "2311cb13d"
+
+[[run]]
+check = "origin2000-return"
+date = 2026-12-29T01:27:18-07:00
+verdict = "pass"
+
+[[run]]
+check = "onyx2-return"
+date = 2026-12-29T01:28:00-07:00
+verdict = "pass"

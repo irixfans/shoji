@@ -2,6 +2,18 @@
 
 Origin 200 and Origin 2000 (IP27): HAL, devarc, Bridge, Crossbow, and Origin-class feasibility notes.
 
+## 2026-12-29, IRIX starts by the user's variables after NT on the Origin 2000 and Onyx2
+
+- **Change.** `origin2000-return` and `onyx2-return` were refused because they were written for a switch in place, which needs a flash both byte orders can start. They now take `origin200-return`'s steps on `origin2000-prom-desktop`'s and `onyx2-prom-desktop`'s machine, disk and route.
+- **Run** (shoji `a1cb15a71`, the check change on main `e6e4546b0` before it was rebased; QEMU 11.1.90-24, `bd78d032e02e`; one run each, on Setup disks made in the same runs): both ok. NT reached the desktop and read back its own `SYSTEMPARTITION` and `OSLOADER`. The BaseIO's table still held `sash`, `dksc(0,1,8)`, `dksc(0,1,0)`, `/unix` and `auto` under a valid checksum, and `Start System` alone brought IRIX 6.5 to its login prompt. Serial logs: [Origin 2000](origint/2026-12-29-origin2000-return.boot.txt), [Onyx2](origint/2026-12-29-onyx2-return.boot.txt)
+
+  ![The Origin 2000 desktop, with the batch file reading NT's variables](origint/2026-12-29-origin2000-return-desktop.png)
+
+  ![The Onyx2 desktop, with the batch file reading NT's variables](origint/2026-12-29-onyx2-return-desktop.png)
+
+- **PROM warnings.** At the second start SGI's PROM reports the card that is no longer fitted: the RAD4-KM's carrier in `io2` on the Origin 2000, the VGA card in `io1` on the Onyx2.
+- **Not shown.** A switch in place, as on the Origin 200: IRIX starts in a second QEMU with a fresh node flash. Two nodes. Anything on hardware.
+
 ## 2026-12-28, booting NT leaves the variables IRIX boots from alone
 
 - **What was wrong.** The stage stored NT's `SystemPartition`, `OSLoader`, `OSLoadPartition`, `OSLoadFilename` and `OSLoadOptions` in SGI's table, whose fields of those names IRIX boots from. The table has no room for a second set.
@@ -11,7 +23,7 @@ Origin 200 and Origin 2000 (IP27): HAL, devarc, Bridge, Crossbow, and Origin-cla
   ![The Origin 200 desktop, with the batch file reading NT's variables](origint/2026-12-28-origin200-return-desktop.png)
 
 - **What the check does not do.** IRIX starts in a second QEMU with SGI's PROM in a fresh node flash and the Timekeeper NVRAM NT left. No switch through `os_type` is run.
-- **Not shown.** Nothing on hardware. The Origin 2000 and Onyx2 use the same stage and HAL code, but `origin2000-return`, `origin2000-mp2-return` and `onyx2-return` are refused by `boot`. A table an earlier build overwrote keeps NT's paths until the user sets the variables again.
+- **Not shown.** Nothing on hardware. The Origin 2000 and Onyx2 use the same stage and HAL code; they ran the next day (the entry above). A table an earlier build overwrote keeps NT's paths until the user sets the variables again.
 
 ## 2026-12-28, Origin 200 and 2000 keep the low 128 KiB from NT
 
