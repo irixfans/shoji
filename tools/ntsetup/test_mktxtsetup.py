@@ -52,6 +52,14 @@ class Cli(unittest.TestCase):
         self.assertIn(b'ioc2ptr = "Mouse Port Mouse",files.i8042,i8042prt\r\n', out)
         self.assertNotIn(b"ioc2kbd.sys", out)
 
+    def test_a_scsi_miniport_of_ours_gets_its_map_load_list_and_source_file_lines(self):
+        (self.t / "m.toml").write_text('[[scsimap]]\nname = "ql12160"\nsys = "build:ql12160.sys"\nidentifier = "QL12160"\ndescription = "SGI ISP12160 SCSI Controller"\n')
+        self.assertEqual(self.run_cli(), 0)
+        out = (self.t / "out.sif").read_bytes()
+        self.assertTrue(sifedit.added_only(SIF.encode("latin-1"), out))
+        for line in (b"ql12160 = *QL12160", b"ql12160 = ql12160.sys,4", b'ql12160 = "SGI ISP12160 SCSI Controller"', b"ql12160.sys = 1,,,,,,_x,4,1"):
+            self.assertIn(line + b"\r\n", out)
+
     def test_a_stock_map_with_no_retail_entry_fails_and_writes_nothing(self):
         (self.t / "m.toml").write_text('[[driver]]\nname = "ioc2kbd"\nclass = "keyboard"\nroutes = ["text"]\nstock = "kbdhid"\nidentifier = "SGI-IOC2-KEYB"\n'
                                        'pointer_identifier = "SGI-IOC2M"\npointer_key = "ioc2ptr"\n')
