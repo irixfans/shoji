@@ -52,6 +52,13 @@ probe! {
 
 #[cfg(target_pointer_width = "32")]
 probe! {
+    p_bus_read8(p: *const u8) -> u32 = u32::from(rt::bus_read(p));
+    p_bus_read16(p: *const u16) -> u32 = u32::from(rt::bus_read(p));
+    p_bus_read32(p: *const u32) -> u32 = rt::bus_read(p);
+    p_bus_write32(p: *mut u32, v: u32) = rt::bus_write(p, v);
+    // unlike p_load64_low and p_store64 in their arguments, or a big-endian build folds the pairs together
+    p_bus_load64(p: *const u64, shift: u32) -> u32 = (rt::bus_load64(p) >> shift) as u32;
+    p_bus_store64(p: *mut u64, low: u32, high: u32) = rt::bus_store64(p, u64::from(high) << 32 | u64::from(low));
     p_load64_low(p: *const u64) -> u32 = rt::load64(p) as u32;
     p_store64(p: *mut u64, high: u32, low: u32) = rt::store64(p, u64::from(high) << 32 | u64::from(low));
     p_setjmp_twice(buf: *mut u32) -> i32 = setjmp_twice(buf);

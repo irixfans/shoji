@@ -104,14 +104,16 @@ class ExceptionEntry(unittest.TestCase):
         self.assertEqual((uc.reg_read(mc.UC_MIPS_REG_HI), uc.reg_read(mc.UC_MIPS_REG_LO)), (0x1234, 0x5678))
 
 
-def call(name, *args):
+def call(name, *args, at=0x280000):
     """Runs one probe function on a MIPS IV core over 8 device bytes 00112233 44556677; returns (v0, the 16 bytes there)."""
     uc = unicorn.Uc(unicorn.UC_ARCH_MIPS, unicorn.UC_MODE_MIPS64 | (unicorn.UC_MODE_LITTLE_ENDIAN if LE else unicorn.UC_MODE_BIG_ENDIAN))
     uc.ctl_set_cpu_model(mc.UC_CPU_MIPS64_VR5432)
     uc.mem_map(0, 0x400000)
     for v, data in segments():
         uc.mem_write(v & 0x1FFFFFFF, data)
-    uc.mem_write(0x280000, bytes.fromhex("0011223344556677"))
+    if at >= 0x400000:
+        uc.mem_map(at, 0x1000)
+    uc.mem_write(at, bytes.fromhex("0011223344556677"))
     ext = lambda v: v | 0xFFFFFFFF00000000 if v >> 31 == 1 else v  # o32 and addresses; a doubleword passes as is
     for n, v in enumerate(args):
         uc.reg_write(mc.UC_MIPS_REG_0 + 4 + n, ext(v))
@@ -119,7 +121,7 @@ def call(name, *args):
     uc.reg_write(mc.UC_MIPS_REG_31, ext(0x80310000))
     uc.reg_write(mc.UC_MIPS_REG_CP0_STATUS, 2)
     uc.emu_start(ext(symbols()[name] & 0xFFFFFFFF), ext(0x80310000), count=200)
-    return uc.reg_read(mc.UC_MIPS_REG_0 + 2) & 0xFFFFFFFF, bytes(uc.mem_read(0x280000, 16))
+    return uc.reg_read(mc.UC_MIPS_REG_0 + 2) & 0xFFFFFFFF, bytes(uc.mem_read(at, 16))
 
 
 @unittest.skipIf(WIDE, "the O2 firmware's stack routines are o32")
@@ -216,6 +218,30 @@ class Windows(unittest.TestCase):
             with self.subTest(name):
                 accesses = [i.split()[0] for i in body(name) if i.split()[0] in ("lw", "sw", "ld", "sd", "lwl", "lwr", "swl", "swr") and "(sp)" not in i]
                 self.assertEqual(accesses, [op])
+
+
+@unittest.skipIf(WIDE, "the O2's translated routines are o32")
+class Bus(unittest.TestCase):
+    """A translated access to a device sees SGI's big-endian value; one to RAM stays in the CPU's order."""
+
+    CRIME = 0xB4000000
+
+    def test_a_device_reads_and_writes_big_endian(self):
+        for name, off, want in [("p_bus_read8", 1, 0x11), ("p_bus_read16", 2, 0x2233), ("p_bus_read32", 4, 0x44556677)]:
+            with self.subTest(name):
+                self.assertEqual(call(name, self.CRIME + off, at=0x14000000)[0], want)
+        for shift, want in [(32, 0x00112233), (0, 0x44556677)]:
+            self.assertEqual(call("p_bus_load64", self.CRIME, shift, at=0x14000000)[0], want)
+        for name, args, want in [("p_bus_write32", (0x89ABCDEF,), "89abcdef00000000"), ("p_bus_store64", (0x89ABCDEF, 0x01234567), "0123456789abcdef")]:
+            with self.subTest(name):
+                self.assertEqual(call(name, self.CRIME + 8, *args, at=0x14000000)[1][8:].hex(), want)
+
+    def test_ram_keeps_the_cpu_s_order(self):
+        order = "little" if LE else "big"
+        word = int.from_bytes(bytes.fromhex("44556677"), order)
+        self.assertEqual(call("p_bus_read32", 0x80280004)[0], word)
+        double = int.from_bytes(bytes.fromhex("0011223344556677"), order)
+        self.assertEqual(call("p_bus_load64", 0x80280000, 0)[0], double & 0xFFFFFFFF)
 
 
 if __name__ == "__main__":

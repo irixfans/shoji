@@ -40,8 +40,9 @@ pub unsafe extern "C" fn table_high() -> u32 {
 "#),
     (0x8100_1000, r#"#[no_mangle]
 pub unsafe extern "C" fn early_init(a0: i32, a1: i32) {
-    core::ptr::write_volatile(0x8020_0000 as *mut i32, a0);
-    core::ptr::write_volatile(0x8020_0004 as *mut i32, a1);
+    // not volatile: Unicorn stops early in the runtime's call when the test single-steps into this one
+    core::ptr::write(0x8020_0000 as *mut i32, a0);
+    core::ptr::write(0x8020_0004 as *mut i32, a1);
 }
 "#),
     // reached by the name callees.tsv gives this address

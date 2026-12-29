@@ -267,6 +267,21 @@ fn hooks(dir: &Path) -> Result<Vec<Hook>, Box<dyn Error>> {
         .collect()
 }
 
+/// The O2's device registers are big-endian whichever way the CPU runs, so the runtime makes a routine's accesses.
+fn on_the_bus(mut text: String) -> String {
+    for (from, to) in [
+        ("::core::ptr::read_volatile", "recomp_rt::bus_read"),
+        ("::core::ptr::write_volatile", "recomp_rt::bus_write"),
+        ("core::ptr::read_volatile", "recomp_rt::bus_read"),
+        ("core::ptr::write_volatile", "recomp_rt::bus_write"),
+        ("recomp_rt::load64", "recomp_rt::bus_load64"),
+        ("recomp_rt::store64", "recomp_rt::bus_store64"),
+    ] {
+        text = text.replace(from, to);
+    }
+    text
+}
+
 /// The unit's module: its text less what the crate now provides. `after` is a callee's name and the hook run after it.
 fn module(u: &Unit, set: &BTreeMap<String, &Unit>, shared: &BTreeMap<String, String>, after: &[(&str, &str)]) -> String {
     let mut cut: Vec<Range<usize>> = u.file.attrs.iter().map(|a| a.span().byte_range()).collect();
@@ -623,7 +638,11 @@ pub fn generate_for(
                 }
                 hooked.insert(h.module.clone());
             }
-            fs::write(src.join(&group).join(format!("{m}.rs")), module(u, &set, &shared, &after))?;
+            let mut text = module(u, &set, &shared, &after);
+            if image.name == "o2" && !u.hand {
+                text = on_the_bus(text);
+            }
+            fs::write(src.join(&group).join(format!("{m}.rs")), text)?;
         }
         fs::write(src.join(format!("{group}.rs")), mods)?;
     }

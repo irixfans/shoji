@@ -111,6 +111,59 @@ unsafe fn store64(p: *mut u64, v: u64) {
     write_volatile(p, v)
 }
 
+// Translated routines reach devices through plain pointers. Devices are big-endian, so a little-endian CPU reverses
+// what it moves between CRIME and the flash (uncached); RAM holds the CPU's own order.
+#[cfg(target_pointer_width = "32")]
+#[inline(always)]
+fn on_device(address: usize) -> bool {
+    cfg!(target_endian = "little") && (0xb400_0000..0xbfc0_0000).contains(&address)
+}
+
+#[cfg(target_pointer_width = "32")]
+#[inline(always)]
+unsafe fn bus_order<T>(mut v: T, address: *const T) -> T {
+    let size = core::mem::size_of::<T>();
+    // one register's width; an array or a structure has a smaller alignment than size
+    if on_device(address as usize) && size == core::mem::align_of::<T>() {
+        let p = core::ptr::addr_of_mut!(v);
+        match size {
+            2 => *p.cast::<u16>() = (*p.cast::<u16>()).swap_bytes(),
+            4 => *p.cast::<u32>() = (*p.cast::<u32>()).swap_bytes(),
+            8 => *p.cast::<u64>() = (*p.cast::<u64>()).swap_bytes(),
+            _ => {}
+        }
+    }
+    v
+}
+
+/// A translated routine's volatile load.
+#[cfg(target_pointer_width = "32")]
+#[cfg_attr(target_endian = "little", inline(never))]
+#[cfg_attr(target_endian = "big", inline(always))]
+pub unsafe fn bus_read<T>(p: *const T) -> T {
+    bus_order(read_volatile(p), p)
+}
+
+/// A translated routine's volatile store.
+#[cfg(target_pointer_width = "32")]
+#[cfg_attr(target_endian = "little", inline(never))]
+#[cfg_attr(target_endian = "big", inline(always))]
+pub unsafe fn bus_write<T>(p: *mut T, v: T) {
+    write_volatile(p, bus_order(v, p))
+}
+
+/// A translated routine's doubleword load.
+#[cfg(target_pointer_width = "32")]
+pub unsafe fn bus_load64(p: *const u64) -> u64 {
+    bus_order(load64(p), p)
+}
+
+/// A translated routine's doubleword store.
+#[cfg(target_pointer_width = "32")]
+pub unsafe fn bus_store64(p: *mut u64, v: u64) {
+    store64(p, bus_order(v, p))
+}
+
 // o32 splits a 64-bit volatile into two word accesses, which these devices refuse.
 /// One doubleword load, in the CPU's byte order.
 #[cfg(target_pointer_width = "32")]

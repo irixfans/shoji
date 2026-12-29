@@ -362,3 +362,14 @@ fn a_hook_runs_after_its_callers_call_on_a_little_endian_cpu() {
     let e = generate(&d.join("units"), results, &out, &d.join("rt"), Some(&hand), None, &BTreeSet::new()).unwrap_err();
     assert!(e.to_string().contains("does not call"), "{e}");
 }
+
+#[test]
+fn a_translated_device_access_goes_through_the_runtime() {
+    let unit = "#[no_mangle]\npub unsafe extern \"C\" fn poll(a: *mut u32, b: *mut u64) {\n    \
+                ::core::ptr::write_volatile(a, ::core::ptr::read_volatile(a));\n    \
+                recomp_rt::store64(b, recomp_rt::load64(b));\n}\n";
+    let (out, _) = run("bus", &[(0x8100_0000, "pass", unit)], &[]);
+    let text = fs::read_to_string(out.join("src/g_8100/r_81000000.rs")).unwrap();
+    assert!(text.contains("recomp_rt::bus_write(a, recomp_rt::bus_read(a));"), "{text}");
+    assert!(text.contains("recomp_rt::bus_store64(b, recomp_rt::bus_load64(b));"), "{text}");
+}
