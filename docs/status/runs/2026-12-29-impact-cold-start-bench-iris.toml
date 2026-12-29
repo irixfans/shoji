@@ -1,0 +1,8 @@
+main = "9f03a682e"
+qemu = "sgi-origami-11.1.90-21"
+iris = "2311cb13d"
+
+[[run]]
+check = "indigo2-impact-blank-iso-setup"
+date = 2026-12-29T00:21:58-07:00
+verdict = "pass"
