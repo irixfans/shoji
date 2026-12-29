@@ -4,8 +4,8 @@ repo = "https://github.com/irixfans/iris"
 
 [[branch]]
 name = "indy-little-endian"
-ref = "refs/tags/v2026.12.28"
-sha = "6261c29f0b645a6293df34a3b78c7bfaf8f1e3fe"
+ref = "refs/tags/v2026.12.29"
+sha = "402f7f4c60fb822a40ba3052e3dbf0b26bb8fd9e"
 
 [build]
 image = "docker.io/library/rust:1-trixie"

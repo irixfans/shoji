@@ -1,0 +1,23 @@
+main = "52e24bf1a"
+qemu = "sgi-origami-11.1.90-24"
+iris = "v2026.12.29"
+
+[[run]]
+check = "indigo2-impact-blank-iso-setup"
+date = 2026-12-29T17:55:50-07:00
+verdict = "pass"
+
+[[run]]
+check = "indigo2-os-type"
+date = 2026-12-29T18:10:39-07:00
+verdict = "pass"
+
+[[run]]
+check = "indy-os-type"
+date = 2026-12-29T18:11:01-07:00
+verdict = "pass"
+
+[[run]]
+check = "indy-return"
+date = 2026-12-29T18:41:43-07:00
+verdict = "pass"
