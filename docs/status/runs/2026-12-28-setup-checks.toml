@@ -1,0 +1,58 @@
+main = "d5845f83e"
+qemu = "sgi-origami-11.1.90-21"
+iris = "2311cb13d"
+
+[[run]]
+check = "fuel-vpro-setup"
+date = 2026-12-28T18:11:54-07:00
+verdict = "pass"
+
+[[run]]
+check = "indigo2-express-setup"
+date = 2026-12-28T17:32:35-07:00
+verdict = "pass"
+
+[[run]]
+check = "indigo2-setup"
+date = 2026-12-28T17:30:37-07:00
+verdict = "pass"
+
+[[run]]
+check = "indy-setup"
+date = 2026-12-28T17:24:02-07:00
+verdict = "pass"
+
+[[run]]
+check = "octane-setup"
+date = 2026-12-28T17:20:20-07:00
+verdict = "pass"
+
+[[run]]
+check = "octane-vga-setup"
+date = 2026-12-28T17:55:23-07:00
+verdict = "pass"
+
+[[run]]
+check = "octane2-setup"
+date = 2026-12-28T17:34:58-07:00
+verdict = "pass"
+
+[[run]]
+check = "onyx2-setup"
+date = 2026-12-28T18:09:53-07:00
+verdict = "pass"
+
+[[run]]
+check = "onyx350-kona-up-setup"
+date = 2026-12-28T19:35:34-07:00
+verdict = "pass"
+
+[[run]]
+check = "origin200-setup"
+date = 2026-12-28T17:41:54-07:00
+verdict = "pass"
+
+[[run]]
+check = "origin2000-impact-setup"
+date = 2026-12-28T18:10:01-07:00
+verdict = "pass"
