@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""The cargo workspaces against the tree: members and lock files
+"""The cargo workspaces against the tree: members, lock files and drivers/test.sh
 (python3 -I tools/toolchain/test_workspaces.py). Reads manifests only, so it needs no cargo and no network."""
 import os
 import pathlib
+import re
 import subprocess
 import tomllib
 import unittest
@@ -114,6 +115,17 @@ class LockFiles(unittest.TestCase):
                 got = {p["name"]: {d.split()[0] for d in p.get("dependencies", [])} for p in locked if "source" not in p}
                 want = {PACKAGES[d]["package"]["name"]: names for d, names in resolve(os.path.dirname(lock) or ".").items()}
                 self.assertEqual(got, want)
+
+
+class DriverTests(unittest.TestCase):
+    def test_every_driver_with_host_tests_is_run(self):
+        named = set(re.findall(r"-p (\S+)", (REPO / "drivers/test.sh").read_text()))
+        have = {PACKAGES[os.path.dirname(os.path.dirname(f))]["package"]["name"] for f in tracked("drivers/*.rs")
+                if re.search(r"^\s*#\[test\]", (REPO / f).read_text(), re.M)}
+        # newport-drv's tests need the DDK headers: port-core's parity test includes them, run by the driver's own build
+        self.assertIn("-p port-core --features nt", (REPO / "drivers/newport/build.sh").read_text())
+        self.assertIn('#[path = "../../../drivers/newport/src/modes.rs"]', (REPO / "crates/port-core/tests/newport_parity.rs").read_text())
+        self.assertEqual(have - named, {"newport-drv"})
 
 
 if __name__ == "__main__":
