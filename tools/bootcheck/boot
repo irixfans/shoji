@@ -1629,7 +1629,14 @@ case $check in o2-setup|o2-iso-setup|o2-16-setup|o2-32-setup|o2-server-setup)
   "$here/bootcheck" verify "$here/checks/$toml.toml" --log "$out/serial.log" $shotargs
   # the installed system runs the OEM display entry, not the CD's framebuf.dll
   ctr sh /src/tools/ntsetup/checkdisplay /o/media/disk.raw crime || exit 1
-  [ -z "$blank" ] || ctr python3 /src/tools/ntsetup/checkinstall /o/media/disk.raw "/src/tools/bootcheck/installed/$toml.toml" /o/media/oem/manifest.toml || exit 1
+  if [ -n "$blank" ]; then
+    ctr python3 /src/tools/ntsetup/checkinstall /o/media/disk.raw "/src/tools/bootcheck/installed/$toml.toml" /o/media/oem/manifest.toml || exit 1
+  else
+    # setup_src, not setup_dir: setup_dir names no O2 answer set
+    oemset=$(setup_src $check)
+    [ ! -f "$repo/$oemset/installed.toml" ] || ctr python3 /src/tools/ntsetup/checkinstall /o/media/disk.raw "/src/$oemset/installed.toml" /o/media/oem/manifest.toml \
+      $([ ! -f "$here/installed/$check.toml" ] || echo "/src/tools/bootcheck/installed/$check.toml") || exit 1
+  fi
   exit ;;
 esac
 

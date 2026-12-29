@@ -2380,6 +2380,15 @@ class O2PromRouteTest(unittest.TestCase):
         self.assertIn("o2prom_image", block.split("else", 1)[1])
         self.assertEqual(self.BOOT.count("build.sh o2 /o/devarc"), 1)
 
+    def test_every_setup_check_runs_checkinstall_on_its_answer_sets_assertions(self):
+        tail = self.BOOT[self.BOOT.index("  # the installed system runs the OEM display entry, not the CD's framebuf.dll\n  ctr sh /src/tools/ntsetup/checkdisplay /o/media/disk.raw crime"):]
+        funcs = boot_funcs("iso_family", "setup_src")
+        for name, src in (("o2-setup", "ip32/setup"), ("o2-16-setup", "ip32/setup-16"), ("o2-32-setup", "ip32/setup-32"),
+                          ("o2-server-setup", "ip32/setup-server"), ("o2-iso-setup", "ip32/family")):
+            r = subprocess.run(["bash", "-c", f'{funcs}ctr() {{ echo "$@"; }}\nrepo={HERE.parent.parent} here={HERE} check={name} blank=\n{tail[:tail.index("  exit ;;")]}'],
+                               capture_output=True, text=True)
+            self.assertIn(f"checkinstall /o/media/disk.raw /src/{src}/installed.toml /o/media/oem/manifest.toml", r.stdout, name + r.stderr)
+
     def test_the_checks_expect_the_proms_start_up_and_none_of_the_stages(self):
         for name in self.DESKTOP + self.SETUP:
             with self.subTest(name):
