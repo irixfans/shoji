@@ -179,6 +179,36 @@ class MachineInitTest(unittest.TestCase):
         self.assertEqual(self.tool_for("tools/sgi/qemu-sgi-machine-init"), "tools/sgi/qemu-sgi-machine-init")
 
 
+class GuestIpconfigTest(unittest.TestCase):
+    """The adapter blob reads what the typed `ipconfig /all > d:\\ipconfig.txt` wrote, not FACTS.TXT's copy elsewhere on the disk."""
+
+    TEXT = "Description . . . : SGI IOC3 Ethernet\r\n   IP Address. . . . : 198.51.100.2\r\n"
+
+    def readback(self, written):
+        fn = re.search(r"^guest_ipconfig\(\) \{\n.*?\n\}\n", (HERE / "boot").read_text(), re.M | re.S)[0]
+        with tempfile.TemporaryDirectory() as d:
+            out = pathlib.Path(d)
+            (out / "disk").mkdir()
+            (out / "disk/big.img").write_text(self.TEXT)  # FACTS.TXT's copy
+            if written:
+                (out / "ipconfig.txt").write_text(self.TEXT)
+            stubs = 'd_offset() { echo 0; }\nctr() { case "$3" in *::/ipconfig.txt) cat "$out/ipconfig.txt";; *) return 1;; esac; }\n'
+            subprocess.run(["bash", "-c", f"{stubs}{fn}guest_ipconfig 'SGI IOC3 Ethernet'"], env={**os.environ, "out": d}, check=True)
+            return (out / "guest-ipconfig.txt").read_text()
+
+    def test_a_command_that_never_ran_leaves_nothing_to_match(self):
+        self.assertEqual(self.readback(written=False), "")
+
+    def test_the_commands_file_is_what_the_blob_matches(self):
+        blob = tomllib.loads((CHECKS / "origin300-net.toml").read_text())["blob"]
+        adapter = next(b["re"] for b in blob if b["name"] == "adapter")
+        self.assertRegex(self.readback(written=True), adapter)
+
+    def test_no_check_greps_the_whole_disk_for_the_adapter(self):
+        for line in (HERE / "boot").read_text().splitlines():
+            self.assertFalse("IP Address" in line and "big.img" in line, line)
+
+
 class KnownRaceTest(unittest.TestCase):
     STOP = ("*** STOP: 0x0000000A (0x00000000,0x00000002,0x00000000,0x{pc:08X})\r\n"
             "IRQL_NOT_LESS_OR_EQUAL*** {pc:08X} has base at {base:08X} - ntoskrnl.exe\r\n")

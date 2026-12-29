@@ -449,6 +449,11 @@ with open(sys.argv[1], "rb") as f:
 print(start * 512)
 PY
 }
+# NT's `ipconfig /all > d:\ipconfig.txt` only: the whole disk also holds FACTS.TXT's ipconfig, which passed a command never typed right.
+guest_ipconfig() {
+  ctr sh -c "MTOOLS_SKIP_CHECK=1 mtype -i /o/disk/big.img@@$(d_offset) ::/ipconfig.txt" 2>>"$out/bench.log" |
+    LC_ALL=C grep -a -o -e "Description[ .]*: $1" -e 'IP Address[ .]*: 198\.51\.100\.2' >"$out/guest-ipconfig.txt" || :
+}
 # Puts files (container paths) on D: of the run's disk copy. A Setup disk's bench INF made the Run value that starts D:\BENCH.BAT, so no registry is edited.
 bench_put() {
   ctr sh -c "MTOOLS_SKIP_CHECK=1 mcopy -o -i /o/disk/big.img@@$(d_offset) $* ::/" >>"$out/bench.log" 2>&1 || { tail -20 "$out/bench.log"; exit 1; }
@@ -1901,7 +1906,7 @@ case $check in origin350-prom-stage|origin350-prom-boot|origin350-prom-desktop|o
   if [ -n "$net_check" ]; then
     LC_ALL=C grep -a -o 'Reply from 198\.51\.100\.1: bytes=32 time[<=][0-9]*ms TTL=[0-9]*' "$out/disk/big.img" >"$out/guest-ping.txt" || :
     LC_ALL=C grep -a -o 'Reply from 198\.51\.100\.1: bytes=1400 time[<=][0-9]*ms TTL=[0-9]*' "$out/disk/big.img" >"$out/guest-ping1400.txt" || :
-    LC_ALL=C grep -a -o -e 'Description[ .]*: Broadcom BCM5701 Gigabit Ethernet' -e 'IP Address[ .]*: 198\.51\.100\.2' "$out/disk/big.img" >"$out/guest-ipconfig.txt" || :
+    guest_ipconfig 'Broadcom BCM5701 Gigabit Ethernet'
   fi
   audio_rc=0
   if [ -n "$audio_check" ]; then
@@ -2472,7 +2477,7 @@ if [ $port = ip32 ]; then
       "$here/netns" python3 "$repo/devarc/run-qemu.py" o2 "$QEMU_O2" "$flash" - "$out/serial.log" $secs
     LC_ALL=C grep -a -o 'Reply from 198\.51\.100\.1: bytes=32 time[<=][0-9]*ms TTL=[0-9]*' "$out/disk/big.img" >"$out/guest-ping.txt" || :
     LC_ALL=C grep -a -o 'Reply from 198\.51\.100\.1: bytes=1400 time[<=][0-9]*ms TTL=[0-9]*' "$out/disk/big.img" >"$out/guest-ping1400.txt" || :
-    LC_ALL=C grep -a -o -e 'Description[ .]*: SGI MACE Ethernet' -e 'IP Address[ .]*: 198\.51\.100\.2' "$out/disk/big.img" >"$out/guest-ipconfig.txt" || :
+    guest_ipconfig 'SGI MACE Ethernet'
     shotargs="--shot logon-dialog=$out/logon-dialog.ppm --shot desktop=$out/desktop.ppm --blob guest=$out/guest-ping.txt --blob adapter=$out/guest-ipconfig.txt --blob guest1400=$out/guest-ping1400.txt --blob host=$out/ping-in.txt --blob host1400=$out/ping-in-1400.txt"
   elif [ $check = o2-serial ]; then
     # COM1 is the MACE's second UART, the second -serial backend: a host socket. The peer logs what NT writes and sends the pattern back
@@ -3296,7 +3301,7 @@ if { [ $port = ip30 ] && [ "$serial" = net ]; } || [ -n "$net_ip35" ]; then
   net=198.51.100; net_re=${net//./\\.}
   LC_ALL=C grep -a -o "Reply from $net_re\\.1: bytes=32 time[<=][0-9]*ms TTL=[0-9]*" "$out/disk/big.img" >"$out/guest-ping.txt" || :
   LC_ALL=C grep -a -o "Reply from $net_re\\.1: bytes=1400 time[<=][0-9]*ms TTL=[0-9]*" "$out/disk/big.img" >"$out/guest-ping1400.txt" || :
-  LC_ALL=C grep -a -o -e 'Description[ .]*: SGI IOC3 Ethernet' -e "IP Address[ .]*: $net_re\\.2" "$out/disk/big.img" >"$out/guest-ipconfig.txt" || :
+  guest_ipconfig 'SGI IOC3 Ethernet'
 fi
 # the Indy's and Indigo2's address is checked below; every other net check's is on the wire
 [ -z "$station_mac" ] || [ $port = ip22 ] || net_pcap
