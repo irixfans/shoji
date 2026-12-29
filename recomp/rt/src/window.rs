@@ -116,7 +116,8 @@ unsafe fn store64(p: *mut u64, v: u64) {
 #[cfg(target_pointer_width = "32")]
 #[inline(always)]
 fn on_device(address: usize) -> bool {
-    cfg!(target_endian = "little") && (0xb400_0000..0xbfc0_0000).contains(&address)
+    // MACE's PCI I/O window places bytes straight
+    cfg!(target_endian = "little") && (0xb400_0000..0xbfc0_0000).contains(&address) && !(0xb800_0000..0xba00_0000).contains(&address)
 }
 
 #[cfg(target_pointer_width = "32")]

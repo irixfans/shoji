@@ -364,12 +364,22 @@ fn a_hook_runs_after_its_callers_call_on_a_little_endian_cpu() {
 }
 
 #[test]
-fn a_translated_device_access_goes_through_the_runtime() {
-    let unit = "#[no_mangle]\npub unsafe extern \"C\" fn poll(a: *mut u32, b: *mut u64) {\n    \
-                ::core::ptr::write_volatile(a, ::core::ptr::read_volatile(a));\n    \
-                recomp_rt::store64(b, recomp_rt::load64(b));\n}\n";
-    let (out, _) = run("bus", &[(0x8100_0000, "pass", unit)], &[]);
-    let text = fs::read_to_string(out.join("src/g_8100/r_81000000.rs")).unwrap();
-    assert!(text.contains("recomp_rt::bus_write(a, recomp_rt::bus_read(a));"), "{text}");
+fn a_translated_access_that_may_reach_a_device_goes_through_the_runtime() {
+    let unit = "extern \"C\" {\n    static mut g_81000000: *mut u32;\n}\n#[no_mangle]\n\
+pub unsafe extern \"C\" fn poll(a: *mut u32, b: *mut u64) {\n    \
+    let mut frame = [0u32; 2];\n    \
+    ::core::ptr::write_volatile(a, core::ptr::read_volatile::<u32>(a));\n    \
+    recomp_rt::store64(b, recomp_rt::load64(b));\n    \
+    ::core::ptr::write_volatile((&raw mut frame as *mut u32).offset(1), 0);\n    \
+    ::core::ptr::write_volatile(\n        \
+        ::core::ptr::read_volatile((::core::ptr::addr_of_mut!(g_81000000) as usize) as *mut u32)\n            \
+        .wrapping_add(8) as *mut u32,\n        1,\n    );\n}\n";
+    let (out, _) = run("bus", &[(0x8100_0100, "pass", unit)], &[]);
+    let text = fs::read_to_string(out.join("src/g_8100/r_81000100.rs")).unwrap();
+    assert!(text.contains("recomp_rt::bus_write(a, recomp_rt::bus_read::<u32>(a));"), "{text}");
     assert!(text.contains("recomp_rt::bus_store64(b, recomp_rt::bus_load64(b));"), "{text}");
+    // a local and a static are RAM; a pointer read from a static may name a device
+    assert!(text.contains("::core::ptr::write_volatile((&raw mut frame"), "{text}");
+    assert!(text.contains("::core::ptr::read_volatile((::core::ptr::addr_of_mut!(g_81000000)"), "{text}");
+    assert!(text.contains("recomp_rt::bus_write(\n"), "{text}");
 }

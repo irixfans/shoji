@@ -58,8 +58,8 @@ little-endian image whose routines call the runtime's `be_read16`/`32`/`64`, whi
 time. A big-endian image is not changed.
 
 An O2 crate's translated routines load and store through the runtime (`bus_read`, `bus_write`, `bus_load64`,
-`bus_store64`). On a little-endian CPU those reverse a value moved between CRIME and the flash (0xb4000000 to
-0xbfc00000), so a routine sees a device register as SGI's big-endian CPU did, at the same address and width. RAM and
+`bus_store64`), except where the pointer is made from a static's or a local's own address, which is RAM. On a little-endian CPU those reverse a value moved between CRIME and the flash (0xb4000000 to
+0xbfc00000, but not MACE's PCI I/O window at 0xb8000000), so a routine sees a device register as SGI's big-endian CPU did, at the same address and width. RAM and
 the flash are read as they are.
 
 Sections nothing refers to are discarded and the routines lost that way listed (`discarded`; one inlined into all its

@@ -232,12 +232,15 @@ class Bus(unittest.TestCase):
                 self.assertEqual(call(name, self.CRIME + off, at=0x14000000)[0], want)
         for shift, want in [(32, 0x00112233), (0, 0x44556677)]:
             self.assertEqual(call("p_bus_load64", self.CRIME, shift, at=0x14000000)[0], want)
-        for name, args, want in [("p_bus_write32", (0x89ABCDEF,), "89abcdef00000000"), ("p_bus_store64", (0x89ABCDEF, 0x01234567), "0123456789abcdef")]:
+        for name, args, want in [("p_bus_write16", (0xABCD,), "abcd000000000000"), ("p_bus_write32", (0x89ABCDEF,), "89abcdef00000000"),
+                                 ("p_bus_store64", (0x89ABCDEF, 0x01234567), "0123456789abcdef")]:
             with self.subTest(name):
                 self.assertEqual(call(name, self.CRIME + 8, *args, at=0x14000000)[1][8:].hex(), want)
 
-    def test_ram_keeps_the_cpu_s_order(self):
+    def test_ram_and_the_pci_i_o_window_keep_the_cpu_s_order(self):
         order = "little" if LE else "big"
+        ports = int.from_bytes(bytes.fromhex("44556677"), order)
+        self.assertEqual(call("p_bus_read32", 0xB8000004, at=0x18000000)[0], ports)
         word = int.from_bytes(bytes.fromhex("44556677"), order)
         self.assertEqual(call("p_bus_read32", 0x80280004)[0], word)
         double = int.from_bytes(bytes.fromhex("0011223344556677"), order)

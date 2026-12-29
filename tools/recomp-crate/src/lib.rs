@@ -267,19 +267,72 @@ fn hooks(dir: &Path) -> Result<Vec<Hook>, Box<dyn Error>> {
         .collect()
 }
 
-/// The O2's device registers are big-endian whichever way the CPU runs, so the runtime makes a routine's accesses.
-fn on_the_bus(mut text: String) -> String {
-    for (from, to) in [
-        ("::core::ptr::read_volatile", "recomp_rt::bus_read"),
-        ("::core::ptr::write_volatile", "recomp_rt::bus_write"),
-        ("core::ptr::read_volatile", "recomp_rt::bus_read"),
-        ("core::ptr::write_volatile", "recomp_rt::bus_write"),
-        ("recomp_rt::load64", "recomp_rt::bus_load64"),
-        ("recomp_rt::store64", "recomp_rt::bus_store64"),
-    ] {
-        text = text.replace(from, to);
+/// The accesses of a routine that may reach a device, to be made by the runtime: the O2's registers are big-endian
+/// whichever way the CPU runs.
+struct Bus(Vec<(Range<usize>, &'static str)>);
+
+impl<'a> syn::visit::Visit<'a> for Bus {
+    fn visit_expr_call(&mut self, call: &'a syn::ExprCall) {
+        if let (syn::Expr::Path(f), Some(at)) = (&*call.func, call.args.first()) {
+            let last = f.path.segments.last().map(|s| s.ident.to_string()).unwrap_or_default();
+            let to = match last.as_str() {
+                "read_volatile" => Some("recomp_rt::bus_read"),
+                "write_volatile" => Some("recomp_rt::bus_write"),
+                "load64" => Some("recomp_rt::bus_load64"),
+                "store64" => Some("recomp_rt::bus_store64"),
+                _ => None,
+            };
+            if let (Some(to), false, Some(s)) = (to, in_ram(at), f.path.segments.last()) {
+                self.0.push((f.path.span().byte_range().start..s.ident.span().byte_range().end, to));
+            }
+        }
+        syn::visit::visit_expr_call(self, call);
     }
-    text
+}
+
+/// Whether a pointer is made from a static's or a local's own address, so it cannot name a device.
+fn in_ram(e: &syn::Expr) -> bool {
+    use syn::Expr;
+    match e {
+        Expr::Paren(e) => in_ram(&e.expr),
+        Expr::Group(e) => in_ram(&e.expr),
+        Expr::Cast(e) => in_ram(&e.expr),
+        Expr::Binary(e) => in_ram(&e.left) || in_ram(&e.right),
+        Expr::MethodCall(e) => {
+            let m = e.method.to_string();
+            matches!(m.as_str(), "offset" | "add" | "sub" | "wrapping_offset" | "wrapping_add" | "wrapping_sub")
+                && in_ram(&e.receiver)
+        }
+        Expr::Macro(m) => {
+            let taken = m.mac.path.segments.last().is_some_and(|s| s.ident == "addr_of" || s.ident == "addr_of_mut");
+            taken && m.mac.parse_body::<syn::Ident>().is_ok_and(|i| i.to_string().starts_with("g_"))
+        }
+        Expr::RawAddr(e) => own_place(&e.expr),
+        Expr::Reference(e) => own_place(&e.expr),
+        _ => false,
+    }
+}
+
+fn own_place(e: &syn::Expr) -> bool {
+    use syn::Expr;
+    match e {
+        Expr::Path(_) => true,
+        Expr::Paren(e) => own_place(&e.expr),
+        Expr::Field(e) => own_place(&e.base),
+        Expr::Index(e) => own_place(&e.expr),
+        Expr::Unary(e) => matches!(e.op, syn::UnOp::Deref(_)) && in_ram(&e.expr),
+        _ => false,
+    }
+}
+
+fn on_the_bus(mut text: String) -> Result<String, syn::Error> {
+    let mut bus = Bus(Vec::new());
+    syn::visit::Visit::visit_file(&mut bus, &syn::parse_file(&text)?);
+    bus.0.sort_by_key(|r| r.0.start);
+    for (at, to) in bus.0.into_iter().rev() {
+        text.replace_range(at, to);
+    }
+    Ok(text)
 }
 
 /// The unit's module: its text less what the crate now provides. `after` is a callee's name and the hook run after it.
@@ -640,7 +693,7 @@ pub fn generate_for(
             }
             let mut text = module(u, &set, &shared, &after);
             if image.name == "o2" && !u.hand {
-                text = on_the_bus(text);
+                text = on_the_bus(text).map_err(|e| format!("{m}: {e}"))?;
             }
             fs::write(src.join(&group).join(format!("{m}.rs")), text)?;
         }
