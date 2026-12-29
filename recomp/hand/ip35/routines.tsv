@@ -8,6 +8,10 @@
 0xc00000001fc02ffc	clear_scache	it may not touch a stack
 0xc00000001fc030e8	claim_dcache_lines	it returns through a register and may not touch a stack
 0xc00000001fc03c40	get_cop0	it jumps into SGI's code by register number, which its translation does with SGI's address
+0xc00000001fc03d68	set_cop0	it jumps into SGI's code by register number, which its translation does with SGI's address
+0xc00000001fc03e90	read_fpr_by_index	it jumps into SGI's code by register number, which its translation does with SGI's address
+0xc00000001fc03fb8	set_fp_reg_by_index	it jumps into SGI's code by register number, which its translation does with SGI's address
+0xc00000001fc04980	prom_copy_window_loop	it fills the instruction cache by hand and returns into another alias of its caller
 0xc00000001fc05b30	write_window_entry	it writes from the uncached alias, which its translation drops
 0xc00000001fc05b80	read_entry_hi	it reads from the uncached alias, which its translation drops
 0xc00000001fc05bc4	read_entry_lo	it reads from the uncached alias, which its translation drops

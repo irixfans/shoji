@@ -66,6 +66,10 @@ const IP35_ROUTINES: &[&str] = &[
     "drop_fault_return",
     "cache_init_mark_deadbeef",
     "get_cop0",
+    "set_cop0",
+    "read_fpr_by_index",
+    "set_fp_reg_by_index",
+    "prom_copy_window_loop",
 ];
 
 // the pattern tables are SGI's data; hand_ip27.py puts its own there

@@ -53,11 +53,34 @@ call it.
 - The lamp patterns, the FPU test, the agreement between processors and the cache tests are left out, as are the other
   flags SGI keeps in floating-point registers. Every processor runs the entry.
 
-## CP0 register by number (0x3c40)
+## CP0 and FP registers by number (0x3c40, 0x3d68, 0x3e90, 0x3fb8)
 
-Takes a CP0 register number, 0 to 31, and returns that register read with a 64-bit move. SGI finds its own address and
-jumps into a table of 32 two-instruction stubs that follows, one per register. The setter (0x3d68) and the two FPU
-accessors by number (0x3e90, 0x3fb8) have the same shape.
+Four routines take a register number, 0 to 31, and move that register with a 64-bit move. SGI finds its own address and
+jumps into a table of 32 two-instruction stubs that follows, one per register, with no bound on the number.
 
-Ours matches on the number and reads 0 past 31. Only this one is written by hand: the facts give no prototype for the
-other three, and their translated callers pass no value and take no result.
+| Offset | Takes | Does |
+|---|---|---|
+| 0x3c40 | a number | returns that CP0 register |
+| 0x3d68 | a number and a value | writes the value to that CP0 register |
+| 0x3e90 | a number | returns that floating-point register |
+| 0x3fb8 | a number and a value | writes the value to that floating-point register |
+
+Ours match on the number; past 31 a read gives 0 and a write does nothing. The facts give the last three no prototype,
+so their translated callers pass no value and take no result. Until the facts have it, a caller of 0x3d68 does not
+compile against ours.
+
+## Code pinned in the instruction cache (0x4980)
+
+Takes the address just past a stretch of code that starts where its caller resumes, at most 16 KB. It keeps its state
+in $f6 (bit 1 loading, bit 2 loaded, bit 3 a cache compare failed, bit 4 switched off, bits 5 and 6 which way to go
+next) and, in $f7, the argument or the last caller. The callers ignore the state it returns.
+
+When it loads, it first pins itself and continues from the cached unmapped alias (0x98...), then, for each doubleword
+of the caller's code: puts it in one secondary cache line with cache operations, runs a jump placed there so the
+processor refills and predecodes the line, and stores what the instruction cache then holds at the index of the target
+address. It tags those lines and returns into the cached alias of its caller, which from then on fetches nothing from
+the flash or the secondary cache. With bit 4 set it only returns the state.
+
+[Ours](../../../recomp/hand/ip35/r_c00000001fc04980.rs) always does the last: it returns $f6 and changes nothing. The
+caller runs from the flash through the caches. QEMU models no caches. On hardware this is not enough: two of the
+callers (0x3464, 0x36b0) write test patterns into the secondary cache while they run, so their code has to be pinned.
