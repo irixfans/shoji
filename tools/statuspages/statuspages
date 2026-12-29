@@ -16,8 +16,8 @@ A record is one TOML file per sweep:
   date = 2026-12-27T12:49:44-07:00    # when it finished, with its zone
   verdict = "pass"                    # or "fail"
 
-A check's newest run decides its verdict, unless its newest run on the release's pinned iris and
-QEMU failed: that failure then stands. A features.md row is judged by the checks it names in
+A check's newest run decides its verdict, unless its newest run on the release's pinned build failed
+(iris for the Indy and Indigo2, QEMU for the rest): that failure then stands. A features.md row is judged by the checks it names in
 backticks: a `works`, `partial` or `VGA stand-in` state reads `failing` if one of them failed and
 `no current run` if none has a record; the judged state is kept in an HTML comment and comes back
 with a passing record. Prose is never rewritten.
@@ -37,6 +37,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 STATUS = os.path.join(HERE, "..", "..", "docs", "status")
 CHECKS = os.path.join(HERE, "..", "bootcheck", "checks")
 RELEASE = os.path.join(HERE, "..", "release")
+IRIS_MACHINES = ("indy", "indigo2")
 
 # Each machine page and the check-name prefixes that are its machine's.
 PAGES = {
@@ -125,7 +126,9 @@ def latest_runs(status, release):
         if name.endswith(".toml"):
             for run in read_record(os.path.join(directory, name)):
                 newest = [latest]
-                if run.qemu == qemu and (run.iris == tag or len(run.iris) >= 7 and sha.startswith(run.iris)):
+                on_iris = run.iris == tag or len(run.iris) >= 7 and sha.startswith(run.iris)
+                # the Indy and Indigo2 run on iris, every other machine on QEMU: only that pin decides
+                if on_iris if run.check.startswith(IRIS_MACHINES) else run.qemu == qemu:
                     newest.append(released)
                 for found in newest:
                     if run.check not in found or run.date > found[run.check].date:

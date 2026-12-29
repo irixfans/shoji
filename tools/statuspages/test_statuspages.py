@@ -163,8 +163,14 @@ class StatusPages(unittest.TestCase):
 
     def test_a_newer_bench_pass_does_not_hide_a_release_failure(self):
         self.tree.write("runs/b.toml", record("v1", 2, "fail"))
-        self.tree.write("runs/c.toml", record(SHA[:9], 3, "pass", qemu="q-1"))
+        self.tree.write("runs/c.toml", record("i-2", 3, "pass"))
         self.assert_release_failure()
+
+    def test_an_iris_machines_release_run_is_matched_by_iris_alone(self):
+        self.tree.write("runs/b.toml", record(SHA[:9], 2, "fail", qemu="q-old"))
+        self.tree.write("runs/c.toml", record("i-2", 3, "pass"))
+        self.regenerate()
+        self.assertIn("`indy-desktop` (release build, iris `v1`)", self.tree.read("ip22-indy.md"))
 
     def test_the_newest_release_run_decides_the_release_verdict(self):
         self.tree.write("runs/b.toml", record("v1", 2, "pass"))
