@@ -1,6 +1,47 @@
 name = "origin2000-return"
-about = """Refused by tools/bootcheck/boot until it has what it needs. It would boot a one-node Origin 2000 (deskside topology, io6g BaseIO with SGI's base I/O PROM, a PsiTech RAD4-KM in the PCI carrier in XIO slot 2) from the disk origin2000-rad4km-setup made, from a cold power-on through the little-endian PROM rebuild as the node's own flash (origin2000-le-prom-desktop's route), and bring it back to SGI's PROM: NT logs on, a Run value starts a batch file that runs `os_type.exe irix /y /stage` (tools/os-type-nt), the HAL stores os_type=irix and restarts, and the PROM's early check takes the way back. The node's sector 0 is read into RAM, checked, erased and programmed back with the mode word's bit 15 set and the record's adjust byte flipped, and the node is cold-reset. SGI's big-endian PROM must then reach its menu on node 0's console, and the published IRIX image (`ip27-uber-b5fa25dc`, attached by `tools/bootcheck/irix-disk.sh` behind a snapshot overlay) must boot from it to a login prompt. The way back is host-tested (`ip27/prom/src/ostype_le.rs`), and two things stop the run. The little-endian PROM does not get past the TLB test (FW-IP27-04). And the flash the little-endian image makes holds little-endian code in every sector, so a big-endian start after the way back has nothing to run: only a dual-order image carries both halves, and the IP27's does not fit and has no little-endian start code (FW-X03). No run exists, and the markers are what `origin2000-le-prom-desktop` shows on the way up, kept so the file has a shape."""
+about = """IRIX still boots by the user's variables after NT has run on a one-node Origin 2000: `origin2000-prom-desktop`'s machine, Setup disk and route, with origin200-return's steps. The variables are set at the monitor of SGI's base I/O PROM on the io6g BaseIO. NT must read its own `SYSTEMPARTITION` and `OSLOADER` back, `bootcheck nvram` must find the user's five boot fields under a valid checksum, and a second QEMU of the same machine on that Timekeeper file, with SGI's PROM in a fresh node flash (an approximation: nothing on this route puts the boot block's sector back), must bring the published IRIX image (`ip27-uber-b5fa25dc`) to its login prompt from `Start System` alone. The RAD4-KM is not fitted for IRIX."""
 run = "IP27PROM_PAYLOAD=.../ip27prom.payload.bin IO6_PROM=.../io6prom.img QEMU=.../qemu-system-mips64 IRIX_DISKS=.../dir tools/bootcheck/boot origin2000-return"
 
 [[marker]]
+re = 'shim: mode word bit 15 cleared'
+
+[[marker]]
+re = 'entered from the boot block: record for IP27'
+
+[[marker]]
 re = 'board Origin 2000 \(IP27\)'
+
+[[marker]]
+re = 'boot variables derived from the NT layout on disk'
+
+[[marker]]
+re = 'Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381'
+
+[[marker]]
+re = '== IRIX =='
+
+[[marker]]
+re = 'IRIX Release 6\.5'
+
+[[marker]]
+re = 'login:'
+
+# NT reads its own paths, not the PROM's `dksc(0,1,8)` and `sash`
+[[blob]]
+name = "ostype"
+re = 'var SYSTEMPARTITION is scsi\(0\)disk\(1\)rdisk\(0\)partition\(1\)\s+var OSLOADER is scsi\(0\)disk\(1\)rdisk\(0\)partition\(1\)\\os\\winnt40\\osloader\.exe'
+
+# measured by origin2000-prom-desktop (the same crops and hashes)
+[[screen]]
+shot = "logon-dialog"
+crop = [448, 268, 384, 100]
+sha256 = "bb2a62d51cde972a71fbc79cc7b9c908a56f31ba2b8169fbc3ad6938762d211a"
+
+[[screen]]
+shot = "desktop"
+crop = [0, 996, 58, 28]
+sha256 = "395b7826dfa144fd467ef764dd1e36fbeb36130690a04df00bcfeb1937749cdf"
+
+[begin_logon]
+crop = [480, 302, 320, 116]
+sha256 = "54e9ac4a3617d203b62ddc1d7cb05288e8b787cd382e1269156878be158c0890"

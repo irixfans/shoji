@@ -2530,10 +2530,18 @@ class OsTypeCheckTest(unittest.TestCase):
         self.assertFalse([line for line in again if "setenv" in line])
         # exported, AutoLoad=No would reach the o2-setup run that makes the disk, which then waits at the PROM's menu
         self.assertNotIn("export ", [line for line in boot.splitlines() if line.startswith("o2-return)")][0])
-        for name in ("origin200-return", "o2-return"):
+        for name in ("origin200-return", "origin2000-return", "onyx2-return", "o2-return"):
             check = bc.tomllib.loads((HERE / "checks" / f"{name}.toml").read_text())
             res = [m["re"] for m in check["marker"]]
             self.assertLess(res.index("== IRIX =="), res.index("login:"))
+
+    def test_the_origin_returns_boot_their_own_machine_and_irix_keeps_the_onyx2_pipe(self):
+        boot = (HERE / "boot").read_text()
+        part = boot[boot.index('irix_vars="" irix_disk_args=""'):boot.index("# The Indy's and Indigo2's switch checks")]
+        for name, desktop, pipe in (("origin200", "origin200-prom-desktop", ""), ("origin2000", "origin2000-prom-desktop", ""), ("onyx2", "onyx2-prom-desktop", " -device sgi-kona,slot=io3,product=ir3")):
+            script = f'irix_drive() {{ echo "$*"; }}\ncheck={name}-return print_res=\n{part}\necho "$check|$irix_vars|$irix_disk_args"'
+            r = subprocess.run(["bash", "-c", script], capture_output=True, text=True)
+            self.assertEqual(r.stdout.strip(), f"{desktop}|ip27|ip27 irix0 scsi.0 1{pipe}", r.stderr)
 
     def test_the_clock_check_sets_the_date_from_the_one_date_it_checks_the_marker_for(self):
         boot = (HERE / "boot").read_text()
@@ -4900,7 +4908,7 @@ class Ip27DispatchTest(unittest.TestCase):
         "origin200-le-prom-desktop": "rad4-setup", "origin200-mp-le-prom-desktop": "origin200-mp-setup", "origin2000-le-prom-desktop": "origin2000-rad4km-setup",
         "origin2000-mp2-le-prom-desktop": "origin2000-rad4km-mp2-setup", "onyx2-le-prom-desktop": "origin2000-setup",
     }
-    REWRITTEN = ("origin200-os-type", "origin200-return", "origin200-clock", "origin200-dump", "origin200-mp-dump", "origin200-profile", "origin200-mp-profile", "origin200-reflash",
+    REWRITTEN = ("origin200-os-type", "origin200-return", "origin2000-return", "onyx2-return", "origin200-clock", "origin200-dump", "origin200-mp-dump", "origin200-profile", "origin200-mp-profile", "origin200-reflash",
                  "origin2000-dump", "origin2000-mp2-dump", "origin2000-profile", "origin200-prom-setup-desktop")
 
     def names(self):

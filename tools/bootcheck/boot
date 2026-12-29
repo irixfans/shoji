@@ -78,7 +78,7 @@
 #          origin300-var (origin300-prom-desktop's disk and route; after logon a Run value's batch file runs os_type.exe var COUNTDOWN 7 /y, which sets the variable and restarts NT, and the stage's flash log must give it back to the second boot; needs QEMU and IP35PROM_PAYLOAD as origin300-prom-desktop does)
 #          o2-sgi-prom-irix (SGI's own PROM 4.18, packed from PROM_UNPACK, to the IRIX login prompt: the boot routine calls are recorded from, with BOOT_QEMU_EXTRA adding the recorder's -plugin; needs QEMU_O2 and IRIX_DISKS)
 #          o2-prom-irix (the dual-order PROM with os_type=irix on a harness-set big-endian module boots IRIX from the published O2 image (IRIX_DISKS) to its login prompt; needs QEMU_O2)
-#          origin200-return, o2-return (origin200-prom-desktop and o2-prom-desktop with IRIX's boot variables set at the PROM's monitor first and a batch file that reads NT's back with os_type.exe var; a second QEMU
+#          origin200-return, origin2000-return, onyx2-return, o2-return (their *-prom-desktop checks with IRIX's boot variables set at the PROM's monitor first and a batch file that reads NT's back with os_type.exe var; a second QEMU
 #          on the variable store NT left then boots the published IRIX image (IRIX_DISKS, SCSI id 1) to login: from the PROM's Start System, with nothing set again; need what those checks need and IRIX_DISKS)
 #          origin200-os-type, origin300-os-type (NT's switch tool, os_type.exe, sets os_type=irix through the HAL, started after logon from a Run value (origin200-desktop's Setup disk: the bench INF's, BENCH.BAT;
 #          origin300-desktop's: the hive's); its log on D: is read after the run); the run starts with the Timekeeper store's byte at nt, in a file the run keeps, and ends a minute after the second logon; the byte at 0x7c00
@@ -331,7 +331,7 @@
 #                   ,slow-start: the Origin 300 stage's boot processor waits 4 s before it clears its data, so the other processor reads the previous boot's SPB
 #   TLB_TRACE=1  (Origin checks) also records QEMU's mips_tlb_write for indices below 8 in $WORK/boot/CHECK/tlb-low.log
 #                and runs `bootcheck tlb` on it (TLB_WIRED, default 5, is the Wired the HAL's budget names)
-#   IRIX_DISKS  (origin300-return, fuel-return, origin350-return, onyx350-return, tezro-return, indy-return, origin200-return, o2-return, o2-prom-irix, o2-sgi-prom-irix) the directory holding the published IRIX images, attached behind a snapshot overlay, so the image is never written (tools/bootcheck/irix-disk.sh): NAME.chd,
+#   IRIX_DISKS  (origin300-return, fuel-return, origin350-return, onyx350-return, tezro-return, indy-return, origin200-return, origin2000-return, onyx2-return, o2-return, o2-prom-irix, o2-sgi-prom-irix) the directory holding the published IRIX images, attached behind a snapshot overlay, so the image is never written (tools/bootcheck/irix-disk.sh): NAME.chd,
 #               o2-uber-1ee192e6 for the O2, ip35-uber-48e7ad79 for the Origin 300 and the Fuel
 #   AUDIO_CD=1  (the Origin and Origin 300 family audio checks) boot MACHINE-iso-setup's disk, so the audio driver is the family CD's
 #   PROM_OS_TYPE  (the O2 PROM checks) the os_type seeded into the ship image, nt by default; o2-prom-dualboot sets it for each half
@@ -586,7 +586,10 @@ ostype_log="" bench_run=""
 # IRIX's boot variables across an NT boot: the user's are set at the PROM's monitor, NT runs, and a second QEMU on the same variable store starts IRIX by them
 irix_vars="" irix_disk_args=""
 case $check in
-origin200-return) check=origin200-prom-desktop irix_vars=ip27 ostype_log=1; [ -n "$print_res" ] || irix_disk_args=$(irix_drive ip27 irix0 scsi.0 1) || exit 2 ;;
+origin200-return|origin2000-return|onyx2-return) check=${check%-return}-prom-desktop irix_vars=ip27 ostype_log=1
+  [ -n "$print_res" ] || irix_disk_args=$(irix_drive ip27 irix0 scsi.0 1) || exit 2
+  # IRIX finds the Onyx2's pipe where NT did
+  [ $check != onyx2-prom-desktop ] || irix_disk_args="$irix_disk_args -device sgi-kona,slot=io3,product=ir3" ;;
 o2-return) check=o2-prom-desktop irix_vars=o2 ostype_log=1 PROM_DUAL=1 PROM_OS_TYPE=nt PROM_AUTOLOAD=No # not exported: o2-setup, run for the disk, must start by itself
   [ -n "$print_res" ] || irix_disk_args=$(irix_drive o2 irix0 aic0.0 1) || exit 2 ;;
 esac
@@ -1195,7 +1198,7 @@ ip27_setup_for() {
   origin2000-mp2-net) want=origin2000-mp2-setup ;;
   origin2000-audio-install) want=origin2000-rad4km-setup ;;
   # the way back leaves each node's flash set to start big-endian, so the image must hold SGI's half as well as ours
-  origin2000-return|origin2000-mp2-return|onyx2-return) why="a flash image both byte orders can start (the IP27 dual image does not fit and has no little-endian start code, FW-X03) and a little-endian PROM that gets past the TLB test (FW-IP27-04): the way back rewrites sector 0 of every node's flash, and a little-endian-only flash leaves the big-endian start nothing to run" ;;
+  origin2000-mp2-return) why="a flash image both byte orders can start (the IP27 dual image does not fit and has no little-endian start code, FW-X03) and a little-endian PROM that gets past the TLB test (FW-IP27-04): the way back rewrites sector 0 of every node's flash, and a little-endian-only flash leaves the big-endian start nothing to run" ;;
   origin200-audio|origin2000-audio|origin2000-audio-bus1|onyx2-audio)
     [ -n "${INSTALL_DISK:-}" ] || why="the audio driver installed through the Multimedia applet's driver disk: run ${1%-audio*}-audio-install, then INSTALL_DISK=its disk/big.img" ;;
   *) echo "boot: $1 is not an Origin 200, Origin 2000 or Onyx2 check" >&2; return 2 ;;
@@ -3066,7 +3069,7 @@ elif [ $port = ip27 ]; then
     nodes=""; [ $check != origin2000-mp2-prom-desktop ] || nodes=" 2"
     # the Onyx2's PROM lists its pipe in the configuration list, which the monitor's hinv reads: both forms before the install, while the PROM is the only firmware up
     hinv=""; [ $check != onyx2-prom-desktop ] || hinv="expect:>> ;send:hinv;expect:>> #2;send:hinv -v;expect:>> #3;"
-    # origin200-return types there too: what IRIX is to boot by, two values that are not the table's defaults
+    # the *-return checks type there too: what IRIX is to boot by, two values that are not the table's defaults
     [ -z "$irix_vars" ] || { secs=${SECS:-3000} STOP_AFTER=120 hinv="expect:>> ;send:setenv OSLoadFilename /unix;expect:>> #2;send:setenv OSLoadOptions auto;expect:>> #3;"; }
     DEVARC_PRELUDE="expect:Option?;send:5;sleep:3;${hinv}send:boot -f $boot install$nodes;expect:cold reset;expect:Option?#2;send:5;sleep:3;send:boot -f $boot commit$nodes" \
     DEVARC_MACHINE=${machine:-origin200} DEVARC_MEM=$mem DEVARC_SMP=$smp \
