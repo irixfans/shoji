@@ -1,15 +1,6 @@
-; OEM set for text-mode Setup on the IP35 family: the ISP12160 miniport and every display board the family can have. The HAL comes from the CD's TXTSETUP.SIF, which Setup matches on the firmware's identifier.
+; OEM set for text-mode Setup on the IP35 family: every display board the family can have. The HAL comes from the CD's TXTSETUP.SIF, which Setup matches on the firmware's identifier.
 [Disks]
 d1 = "SGI Windows NT Drivers", \sindows.tag, \
-
-[Defaults]
-scsi = QL12160
-
-[scsi]
-QL12160 = "SGI ISP12160 SCSI Controller", ql12160
-
-[Files.scsi.QL12160]
-driver = d1, ql12160.sys, ql12160
 
 [Display]
 ODSY = "SGI VPro display adapter"

@@ -235,7 +235,7 @@ fn lint_driver(d: &Table) -> Vec<String> {
     if sif::routes(d).contains(&"text") && !stock {
         match s(d, "class") {
             Some("keyboard") => bad.extend(["identifier", "pointer_identifier", "pointer_key", "description", "pointer_description"].iter().filter(|k| s(d, k).is_none_or(str::is_empty)).map(|k| format!("driver {n}: a text-mode keyboard driver needs {k}"))),
-            Some("display") => bad.extend(["identifier", "description"].iter().filter(|k| s(d, k).is_none_or(str::is_empty)).map(|k| format!("driver {n}: a text-mode display driver needs {k}"))),
+            Some(c @ ("display" | "scsi")) => bad.extend(["identifier", "description"].iter().filter(|k| s(d, k).is_none_or(str::is_empty)).map(|k| format!("driver {n}: a text-mode {c} driver needs {k}"))),
             Some("net") => {
                 bad.extend(["inf", "cdinf"].iter().filter(|k| s(d, k).is_none_or(str::is_empty)).map(|k| format!("driver {n}: a text-mode net driver needs {k}")));
                 if s(d, "inf").is_some_and(|i| !(i.len() == 12 && i.starts_with("oemnad") && i.ends_with(".inf"))) {
@@ -245,7 +245,7 @@ fn lint_driver(d: &Table) -> Vec<String> {
                     bad.push(format!("driver {n}: cdinf is a file under drivers/, so drv:PATH"));
                 }
             }
-            c => bad.push(format!("driver {n}: class {c:?} has no text-mode entry here (only keyboard, display, net)")),
+            c => bad.push(format!("driver {n}: class {c:?} has no text-mode entry here (only keyboard, display, net, scsi)")),
         }
     }
     for k in ["sys", "dll"] {

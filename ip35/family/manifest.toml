@@ -133,14 +133,8 @@ dest = "$OEM$/KONA/KONAGL.DLL"
 source = "build:konagl.dll"
 installed = ["D:/WINNT/system32/konagl.dll"]
 
-# The onboard ISP12160 (Fuel, Origin 350, Tezro, Onyx 350), an OEM [scsi] entry for the unattended route. The Origin 300's option card is an ISP1040, which the CD's own ql10wnt serves.
-[[file]]
-dest = "$OEM$/TEXTMODE/QL12160.SYS"
-source = "build:ql12160.sys"
-installed = ["D:/WINNT/system32/drivers/ql12160.sys"]
-
 # Setup matches the firmware's system identifier against [Map.Computer] and installs the kernel the computer id's suffix names: the stage reports SGI-IP35 for one
-# processor and SGI-IP35_mp for more, so the uniprocessor and multiprocessor kernels follow the machine. The storage miniport is mapped by the identifier the tree gives it.
+# processor and SGI-IP35_mp for more, so the uniprocessor and multiprocessor kernels follow the machine.
 [[hal]]
 name = "sgi_ip35_up"
 file = "sindows.dll"
@@ -157,9 +151,16 @@ identifier = "SGI-IP35_mp"
 description = "SGI Origin 300 family (IP35), multiprocessor"
 installed = ["C:/os/winnt40/hal.dll"]
 
-[[scsimap]]
+# The onboard ISP12160 (Fuel, Origin 350, Tezro, Onyx 350): text mode loads it from the CD's TXTSETUP.SIF, which maps the tree's QL12160 node to it.
+# The Origin 300's option card is an ISP1040, which the CD's own ql10wnt serves.
+[[driver]]
 name = "ql12160"
+class = "scsi"
 sys = "build:ql12160.sys"
+routes = ["text"]
+type = 1
+start = 0
+group = "SCSI miniport"
 identifier = "QL12160"
 description = "SGI ISP12160 SCSI Controller"
 

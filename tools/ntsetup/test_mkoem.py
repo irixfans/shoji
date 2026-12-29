@@ -637,6 +637,22 @@ class Ip35Disk(Tree):
             self.assertFalse((out / "textmode/QL12160.SYS").exists(), src)
             self.assertNotIn("ql12160", (out / "textmode/TXTSETUP.OEM").read_text().lower(), src)
 
+    def test_the_family_cd_takes_ql12160_from_its_driver_table_and_not_the_oem_disk(self):
+        # sgimkiso builds this set; mkoem's lint does not know its [DetectParams], so read the manifest itself
+        src = REPO / "ip35/family"
+        text = (src / "manifest.toml").read_text()
+        m = mkoem.load(src)[1]
+        files = [f for d in m["driver"] for f in mkoem.expand(d)] + m["file"]
+        dests = {f["dest"] for f in files}
+        self.assertIn("MIPS/QL12160.SYS", dests)
+        self.assertNotIn("$OEM$/TEXTMODE/QL12160.SYS", dests)
+        self.assertNotIn("ql12160", (src / "txtsetup.oem").read_text().lower())
+        # checkinstall's hash assertion for the installed miniport comes from this
+        self.assertIn(["D:/WINNT/system32/drivers/ql12160.sys"], [f.get("installed") for f in files])
+        sif = mktxtsetup.make(SYNTH_SIF.encode("latin-1"), text)
+        for line in (b"ql12160 = *QL12160", b"ql12160 = ql12160.sys,4", b"ql12160.sys = 1,,,,,,_x,4,1"):
+            self.assertIn(line + b"\r\n", sif)
+
 
 @unittest.skipUnless(XORRISO, "needs xorriso")
 class Overlay(Tree):
