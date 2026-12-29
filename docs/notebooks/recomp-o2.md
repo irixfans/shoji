@@ -1,5 +1,33 @@
 # O2 PROM from the decompile-to-Rust pipeline
 
+## 2026-12-29: the little-endian PROM fits the flash and reaches its SCSI probe, not NT
+
+The byte reversal of device accesses (the fix for the `ec_mdio_rd` spin below) is now applied at every access the
+generator cannot prove to be RAM: 9,037 sites, against 5,045 proven RAM. Little-endian, 1428 routines, `-Oz`:
+
+| Image | Flash, of 0x80000 |
+| --- | --- |
+| no reversal | 0x7c800 |
+| reversal at every site | 0x92200 |
+| reversal except proven RAM | 0x8d800 |
+| the same, load map LZ4-packed, RAM layout up to 0x81140000 | 0x60400 |
+
+Booted on QEMU sgi-origami 11.1.90-24, R5000 started little-endian, with an installed NT disk and `console=g`
+`AutoLoad=Yes`, for 600 s: the packed image unpacks and runs, the serial line shows only
+`SCSI command timed out on (0,1..4)` and `(1,1..15)` with `intstat 0x0`, and the screen is black with a mouse
+cursor. NT is neither offered nor booted. No boot check was run.
+
+The first exception is an address error on a 32-bit load from 0x8105ddaa, at 0x810066f8, reached from
+`font_draw_char` -> `CrmTpDrawbitmap` (the path for glyphs 17 to 32 pixels wide). The handler then faults on
+address 0 and the PROM loops in `mp_show_fault`. The cause is not determined.
+
+Not proven: the SCSI timeouts may come from the translated driver writing its DMA command blocks to RAM in the
+CPU's order, where the controller reads them big-endian, as shoji's own little-endian PROM driver does by hand.
+The GBE tile list would have the same problem. The reversal does not cover memory a device reads.
+
+A traced boot (`tools/recomp-devtrace`) reached 8 device access sites in the image, none left plain. That covers
+only the paths one short boot ran.
+
 ## 2026-12-28: the typed little-endian link boots as far as the ethernet PHY probe
 
 The facts of chips 7c8dd8e4 type every datum: the little-endian link passes with nothing forced or copied unswapped
