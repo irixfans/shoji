@@ -67,5 +67,5 @@ REG_MULTI_SZ = 0x00010000
 REG_DWORD = 0x00010001
 Provider = "shoji"
 Mfg = "SGI"
-DiskId = "SGI IMPACT graphics driver disk"
+DiskId = "SGI Windows NT Drivers"
 mgrasDesc = "SGI IMPACT graphics"

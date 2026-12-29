@@ -357,7 +357,7 @@ finish_InstallOption = +
     String2 = "Please enter the full path to the SGI VPro Display driver files.  Then choose Continue."
 
 [Source Media Descriptions]
-    1  = "SGI VPro drivers"  , TAGFILE = sgiodsy
+    1  = "SGI Windows NT Drivers"  , TAGFILE = sgiodsy
 
 [Files-DisplayDLLs]
 odsy = 1,odsy.dll , SIZE=999

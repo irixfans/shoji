@@ -16,7 +16,7 @@ reports and the entry's description (TEXT_FIELDS below lists them). A keyboard `
 `pointer_identifier` and `pointer_key` onto Microsoft's own entries for that service (copied from the CD's TXTSETUP.SIF; `stock_key` and `stock_pointer_key`
 name the retail line when several use it): no file, service or [Extenders.Load] line of ours, and no [[service]] in the built manifest. `build:NAME` is found with --build, else under DIR/{drivers,hals,tests}.
 Every txtsetup.oem has one [Disks] entry labelled OEM_DISK_LABEL with its family's tag file (FAMILY_TAGS; build puts the tag file in TEXTMODE), and every
-ComputerType is an SGI product name and board. Microsoft's files are never replaced: lint fails on a destination or a name the CD already has, except the one extended TXTSETUP.SIF. The top-level
+ComputerType is an SGI product name and board; a driver INF asks for the same disk label. Microsoft's files are never replaced: lint fails on a destination or a name the CD already has, except the one extended TXTSETUP.SIF. The top-level
 A manifest's old `legacy_standins` list is refused: no machine lays a driver of ours over a Microsoft file any more.
 OUT gets cd/ (laid over the CD root), textmode/ ($OEM$\\TEXTMODE), ls/ (the rest of $OEM$, staged beside it in the local source) and manifest.toml with each
 file's SHA-256, each driver's table, the services it expects and the registry values `expected` below derives. Needs xorriso for the CD checks."""
@@ -183,6 +183,18 @@ def lint_stock(d):
     return bad
 
 
+def inf_disk_labels(text):
+    """The disk label of each source-disk line in a driver INF, with a %name% read from [Strings]."""
+    ini = parse_ini(text)
+    out = []
+    for name, sec in ini.items():
+        if name == "source media descriptions" or name.startswith("sourcedisksnames"):
+            for v in sec.values():
+                label = unquote(v.split(",")[0])
+                out.append(unquote(ini.get("strings", {}).get(label.strip("%").lower())) if label.startswith("%") else label)
+    return out
+
+
 def lint_driver(d, drivers_dir):
     n = d.get("name", "?")
     if d.get("stock"):
@@ -226,11 +238,13 @@ def lint_driver(d, drivers_dir):
         if path is None or not path.is_file():
             bad.append(f"driver {n}: {f} is not a file under drivers/")
         elif path.suffix.lower() == ".inf":
-            text = path.read_text(errors="replace").lower()
+            text_cased = path.read_text(errors="replace")
+            text = text_cased.lower()
             if f"{n}.sys" not in text:
                 bad.append(f"driver {n}: {f} does not name the file {n}.sys")
             if not re.search(rf"(?<![\w.]){re.escape(n)}(?![\w.])", text):
                 bad.append(f"driver {n}: {f} does not name the service {n}")
+            bad += [f"driver {n}: {f} asks for the disk {x!r}, not {OEM_DISK_LABEL!r}" for x in inf_disk_labels(text_cased) if x != OEM_DISK_LABEL]
     return bad
 
 

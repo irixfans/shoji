@@ -632,7 +632,7 @@ term = +
     exit
 
 [Source Media Descriptions]
-    1 = "SGI BCM5701 Ethernet driver disk" , TAGFILE = bcm570x.sys
+    1 = "SGI Windows NT Drivers" , TAGFILE = bcm570x.sys
 
 [Files-bcm570x]
     1, bcm570x.sys, SIZE=32768

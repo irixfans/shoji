@@ -632,7 +632,7 @@ term = +
     exit
 
 [Source Media Descriptions]
-    1 = "SGI Seeq 8003 Ethernet driver disk" , TAGFILE = seeq8003.sys
+    1 = "SGI Windows NT Drivers" , TAGFILE = seeq8003.sys
 
 [Files-seeq8003]
     1, seeq8003.sys, SIZE=24576

@@ -76,5 +76,5 @@ REG_DWORD    = 0x00010001
 
 Provider     = "shoji"
 SGI          = "Silicon Graphics"
-DiskId       = "SGI Newport (Indy) display driver disk"
+DiskId       = "SGI Windows NT Drivers"
 NEWPORT_DESC = "SGI Newport (Indy)"

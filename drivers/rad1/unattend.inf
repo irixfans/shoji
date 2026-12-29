@@ -19,7 +19,7 @@ rad1.sys
 rad1.dll
 
 [SourceDisksNames]
-1 = "SGI audio drivers",,0
+1 = "SGI Windows NT Drivers",,0
 
 [SourceDisksFiles]
 rad1.sys = 1

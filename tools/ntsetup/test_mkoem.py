@@ -111,6 +111,22 @@ class Lint(Tree):
         self.edit(d, "txtsetup.oem", "SGI Windows NT Drivers", "SGI Origin 300 support disk")
         self.assertIn("txtsetup.oem: the disk is labelled 'SGI Origin 300 support disk', not 'SGI Windows NT Drivers'", mkoem.lint(d))
 
+    def test_every_driver_inf_asks_for_the_one_oem_disk(self):
+        infs = sorted(REPO.glob("drivers/*/*.inf"))
+        labels = {str(p.relative_to(REPO)): mkoem.inf_disk_labels(p.read_text(errors="replace")) for p in infs}
+        self.assertGreater(len([v for v in labels.values() if v]), 30)
+        self.assertEqual({p: v for p, v in labels.items() if set(v) - {mkoem.OEM_DISK_LABEL}}, {})
+
+    def test_a_driver_inf_with_another_disk_label_is_refused(self):
+        drivers = self.t / "drivers"
+        shutil.copytree(REPO / "drivers/ioc3net", drivers / "ioc3net")
+        inf = drivers / "ioc3net/oemsetup.inf"
+        inf.write_text(inf.read_text().replace(mkoem.OEM_DISK_LABEL, "SGI IOC3 Ethernet driver disk"))
+        d = {"name": "ioc3net", "class": "net", "sys": "build:ioc3net.sys", "routes": ["unattended"], "type": 1, "start": 3, "group": "NDIS",
+             "files": ["drv:ioc3net/oemsetup.inf"]}
+        self.assertEqual(mkoem.lint_driver(d, drivers),
+                         ["driver ioc3net: drv:ioc3net/oemsetup.inf asks for the disk 'SGI IOC3 Ethernet driver disk', not 'SGI Windows NT Drivers'"])
+
     def test_two_adapters_of_one_kind_name_both_parameter_sections(self):
         a = mkoem.parse_ini("[Network]\nInstallAdapters = A\n[A]\nioc3net = one, \\d\nioc3net = two, \\d\n")
         self.assertLessEqual({"one", "two"}, mkoem.network_sections(a))

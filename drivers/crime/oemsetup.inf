@@ -76,5 +76,5 @@ REG_DWORD    = 0x00010001
 
 Provider     = "shoji"
 SGI          = "Silicon Graphics"
-DiskId       = "SGI O2 CRIME (GBE) display driver disk"
+DiskId       = "SGI Windows NT Drivers"
 CRIME_DESC = "SGI O2 CRIME (GBE)"

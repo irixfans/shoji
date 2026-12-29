@@ -19,7 +19,7 @@ maceaud.sys
 maceaud.dll
 
 [SourceDisksNames]
-1 = "SGI audio drivers",,0
+1 = "SGI Windows NT Drivers",,0
 
 [SourceDisksFiles]
 maceaud.sys = 1

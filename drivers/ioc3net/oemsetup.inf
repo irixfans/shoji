@@ -687,7 +687,7 @@ term = +
     exit
 
 [Source Media Descriptions]
-    1 = "SGI IOC3 Ethernet driver disk" , TAGFILE = ioc3net.sys
+    1 = "SGI Windows NT Drivers" , TAGFILE = ioc3net.sys
 
 [Files-ioc3net]
     1, ioc3net.sys, SIZE=32768

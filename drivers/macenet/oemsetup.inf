@@ -632,7 +632,7 @@ term = +
     exit
 
 [Source Media Descriptions]
-    1 = "SGI O2 MACE Ethernet driver disk" , TAGFILE = macenet.sys
+    1 = "SGI Windows NT Drivers" , TAGFILE = macenet.sys
 
 [Files-macenet]
     1, macenet.sys, SIZE=32768

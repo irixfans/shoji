@@ -44,7 +44,7 @@ kona.dll
 konagl.dll
 
 [SourceDisksNames]
-1 = "InfiniteReality driver disk",,0
+1 = "SGI Windows NT Drivers",,0
 
 [SourceDisksFiles]
 kona.sys   = 1

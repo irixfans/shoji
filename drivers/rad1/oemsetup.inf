@@ -2,7 +2,7 @@
 ; The line names the user-mode driver DLL and the types it serves (wave out and in, aux and the mixer, in place of mmdrv.dll); the section of
 ; the same name lists the kernel driver, which the applet copies to system32\drivers. The DLL creates the driver's service when it is sent DRV_INSTALL and deletes it on DRV_REMOVE.
 [Source Media Descriptions]
-    1 = "SGI audio drivers" , TAGFILE = sgiaudio
+    1 = "SGI Windows NT Drivers" , TAGFILE = sgiaudio
 
 [Installable.Drivers]
 rad1 = 1:rad1.dll, "wave,aux,mixer", "SGI RAD1 audio (Octane, Origin 2000 MediaIO, PCI board)", , ,
