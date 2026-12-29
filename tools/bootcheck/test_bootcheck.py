@@ -6864,7 +6864,8 @@ class NetAddressCheckTest(unittest.TestCase):
             pathlib.Path(d, "net.pcap").write_bytes(pcap(frames))
             for override, want in (("02:00:00:aa:bb:cc", ""), ("", " --failed pcap")):
                 script = f'here={HERE} out={d} failed= station_mac=08:00:69:0e:9a:14 station_override={override}\n{fn}\nnet_pcap >/dev/null\nprintf %s "$failed"'
-                self.assertEqual(subprocess.run(["bash", "-euc", script], capture_output=True, text=True, check=True).stdout, want)
+                r = subprocess.run(["bash", "-euc", script], capture_output=True, text=True, check=True)
+                self.assertEqual(r.stdout, want, r.stderr + pathlib.Path(d, "pcap.txt").read_text())
 
 
 class O2SceneEndTest(unittest.TestCase):
