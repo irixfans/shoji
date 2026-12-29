@@ -1,0 +1,23 @@
+main = "0244b9f40"
+qemu = "sgi-origami-11.1.90-21"
+iris = "indy/nt fa6b8c3ad"
+
+[[run]]
+check = "indy-os-type"
+date = 2026-12-28T06:57:03-07:00
+verdict = "fail"
+
+[[run]]
+check = "indy-return"
+date = 2026-12-28T06:58:28-07:00
+verdict = "pass"
+
+[[run]]
+check = "indigo2-os-type"
+date = 2026-12-28T06:59:57-07:00
+verdict = "fail"
+
+[[run]]
+check = "indigo2-return"
+date = 2026-12-28T07:04:22-07:00
+verdict = "pass"

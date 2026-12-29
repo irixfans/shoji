@@ -41,7 +41,7 @@ The O2 link step ([recomp](../recomp/README.md)) now places SGI's data and rewri
 
 ## iris
 
-The Indy and Indigo2 run on iris branch `indy/nt`, which is not in iris's main branch. [The review of the changes NT depends on](status/iris-dependencies.md) (2026-12-20) keeps most of them as model fixes, found one real bug (a cold reset that changes byte order did not take effect for the rest of its batch; the fix is three lines), dropped the PROM patch that only served our own code, and judged the low-memory alias unneeded. The preview's Indy runs on a tagged build of our iris fork, with no upstream merge needed ([the release plan](release/plan.md#emulators)).
+The Indy and Indigo2 run on the iris fork tag the release pins (`tools/release/iris.toml`), not on iris's main branch. [The review of the changes NT depends on](status/iris-dependencies.md) (2026-12-20) keeps most of them as model fixes, found one real bug (a cold reset that changes byte order did not take effect for the rest of its batch; the fix is three lines), dropped the PROM patch that only served our own code, and judged the low-memory alias unneeded. The preview's Indy runs on a tagged build of our iris fork, with no upstream merge needed ([the release plan](release/plan.md#emulators)).
 
 ## QEMU
 
