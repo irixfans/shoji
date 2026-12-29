@@ -102,7 +102,7 @@ in_tooling() {
   (cd /src/ip27 && python3 -m unittest test_setup_dirs)
   (cd /src/ip27/setup-onyx2 && python3 -m unittest)
   (cd /src/ip27/setup && python3 -m unittest)
-  (cd /src/tools/bootcheck && python3 -m unittest test_bootcheck test_o2play test_videorec test_stage_build test_memwatch test_serialtest test_reflashimage test_audiochain test_runchecks test_checkrow)
+  (cd /src/tools/bootcheck && python3 -m unittest test_bootcheck test_o2play test_videorec test_stage_build test_memwatch test_serialtest test_reflashimage test_audiochain test_runchecks test_checkrow test_boot_cases)
   (cd /src/tools/bootcheck/envtest && CARGO_TARGET_DIR=/w/target-envtest cargo test --offline)
   (cd /src/tools/os-type-nt && CARGO_TARGET_DIR=/w/target-os-type cargo test --offline)
   (cd /src/ip22/prom/tools && python3 -m unittest test_ostype test_handover test_mkflash test_mcinit test_newport test_env test_functions_reve test_genrebuild test_lecensus test_revemap test_reveport test_checkreve)
