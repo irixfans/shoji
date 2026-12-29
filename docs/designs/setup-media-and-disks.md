@@ -556,12 +556,12 @@ Decided items are in the header and in the [decision records](../decisions/READM
 2. **Media delivery.** The private overlay CD as the supported route now and the OEM-only merged form later (lean), or the merged form first. This is the deferred media-redistribution ruling ([D-0014](../decisions/D-0014-setup-and-test-policy.md)).
 3. **The interactive HAL choice screen.** Build the floppy stand-ins (an `fdisk(0)` node and a `floppy.sys` replacement) so the shipped OEM-disk experience works, or keep
    preinstall as the only route and treat the screen as documented history. Setup is tested unattended only ([D-0014](../decisions/D-0014-setup-and-test-policy.md)), so this is about product authenticity, not tests.
-4. **One OEM disk or one per family.** Replan says one set per family; a single image for all boards would be the authentic "one SGI support disk" and needs the size measured.
+4. **One OEM disk or one per family.** Ruled 2026-12-10: one per family ([ruling 1](oem-driver-install.md#rulings-of-2026-12-10)).
 5. **Where NT's boot set lives** on the Origin, IP35 and Indy: file on the NT system partition (lean), a second NVRAM or flash record, or the Indy's two-byte pointer. Needs the IP27 free-NVRAM fact.
 6. **The O2's channel.** Decided: extend the sdz-mods emulator (authentic-firmware section 11.8). Still the owner's: whether the serial link of that section is the target (lean) with the
    reset-pulse code as the no-cable fallback, and whether to write to sdz-mods asking for permission and offering the protocol upstream.
 7. **Real-hardware media.** Whether a user burning the private overlay to a CD-R and writing the staged disk with `dd` is an acceptable product story, or Setup must stage its own local source.
-8. **Names.** The OEM disk's label, tag file names and `ComputerType` display strings are placeholders.
+8. **Names.** Ruled 2026-12-10: the OEM disk's label, the tag files and the `ComputerType` strings ([rulings 1 and 2](oem-driver-install.md#rulings-of-2026-12-10)).
 9. **Which checks block a merge.** `origin200-setup` runs nightly as the replan says; which of the other setup and dual-boot checks are required before landing.
 
 ## Sources

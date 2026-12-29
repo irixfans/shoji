@@ -1,0 +1,28 @@
+main = "673d7e0d"
+qemu = "sgi-origami-11.1.90-24"
+iris = "2311cb13d"
+
+[[run]]
+check = "octane-setup"
+date = 2026-12-29T15:24:07-07:00
+verdict = "pass"
+
+[[run]]
+check = "origin200-setup"
+date = 2026-12-29T15:24:11-07:00
+verdict = "pass"
+
+[[run]]
+check = "indy-setup"
+date = 2026-12-29T15:29:16-07:00
+verdict = "pass"
+
+[[run]]
+check = "o2-setup"
+date = 2026-12-29T15:39:19-07:00
+verdict = "pass"
+
+[[run]]
+check = "fuel-iso-setup"
+date = 2026-12-29T15:42:03-07:00
+verdict = "pass"
