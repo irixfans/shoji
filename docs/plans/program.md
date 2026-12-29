@@ -179,7 +179,7 @@ Outside blockers: the requests above; a QEMU lane option for the IP27 flash (`sw
 
 | ID | Item | Size | Depends | Overlap |
 |---|---|---|---|---|
-| E1 | Describe all memory: done up to 3.5 GiB, behind the PROM and in the stand-alone stage; left is the RAM above 3.5 GiB (IP35-83) | S-M | none | stage (`ip35.rs`) |
+| E1 | Describe all memory: done up to 4080 MiB in all, behind the PROM and in the stand-alone stage; left is the RAM past that, which needs NT's `NonPagedPoolSize` set (IP35-86) | S-M | none | stage (`ip35.rs`) |
 | E2 | IOC3 Ethernet on the Origin 300 and Fuel: the HAL assigns slots and sets swap for the IOC3 head (bus 1); `origin300-net`, `fuel-net` | M | none (station address: step 7) | hal, net lane, stage; new checks |
 | E3 | BCM5701 on the Tezro and Onyx 350: `tezro-net`, `onyx350-net`, 20 pings each way | S | the Tezro model's TI bridge and PIC levels (QEMU side) | none (new checks) |
 | E4 | Serial data checks (4 KiB both ways at 9600 and 115200, `fc` clean): `origin300-serial`, `fuel-serial`, `tezro-serial`; `origin350-serial` is done (ok twice, 2026-12-06) | S each | none | none |

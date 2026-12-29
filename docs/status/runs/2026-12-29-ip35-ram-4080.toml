@@ -1,0 +1,74 @@
+# the commit that ran, before the branch was rebased
+main = "5e8b6cf36"
+qemu = "sgi-origami-11.1.90-24"
+iris = "2311cb13d"
+
+[[run]]
+check = "tezro-setup"
+date = 2026-12-29T15:35:41-07:00
+verdict = "pass"
+
+[[run]]
+check = "tezro-up-setup"
+date = 2026-12-29T15:36:18-07:00
+verdict = "pass"
+
+[[run]]
+check = "tezro-prom-desktop"
+date = 2026-12-29T15:39:45-07:00
+verdict = "pass"
+
+[[run]]
+check = "onyx350-setup"
+date = 2026-12-29T15:35:36-07:00
+verdict = "pass"
+
+[[run]]
+check = "onyx350-up-setup"
+date = 2026-12-29T15:36:38-07:00
+verdict = "pass"
+
+[[run]]
+check = "onyx350-prom-desktop"
+date = 2026-12-29T15:41:28-07:00
+verdict = "pass"
+
+[[run]]
+check = "tezro-audio-up-setup"
+date = 2026-12-29T15:35:34-07:00
+verdict = "pass"
+
+[[run]]
+check = "tezro-net"
+date = 2026-12-29T15:39:56-07:00
+verdict = "pass"
+
+[[run]]
+check = "tezro-vpro-up-setup"
+date = 2026-12-29T15:37:18-07:00
+verdict = "pass"
+
+[[run]]
+check = "tezro-vpro-desktop"
+date = 2026-12-29T15:39:34-07:00
+verdict = "pass"
+
+[[run]]
+check = "onyx350-kona-up-setup"
+date = 2026-12-29T15:43:29-07:00
+verdict = "pass"
+
+[[run]]
+check = "onyx350-kona-prom-desktop"
+date = 2026-12-29T15:50:06-07:00
+verdict = "pass"
+
+[[run]]
+check = "origin300-setup"
+date = 2026-12-29T15:35:43-07:00
+verdict = "pass"
+
+[[run]]
+check = "tezro-le-prom-desktop"
+date = 2026-12-29T15:39:36-07:00
+verdict = "pass"

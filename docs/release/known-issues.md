@@ -47,7 +47,7 @@
 - Network, serial, USB and sound fail in some runs, mostly on the Onyx 350.
 - Desktop drawing tests pass on the Fuel and Tezro VPro boards. OpenGL runs on the processor, not on the board.
 - No sound recording, and no sound at all on the Origin 300.
-- The firmware describes at most 3.5 GiB of memory to NT: a Tezro with 4 GiB shows 3072 MB, an Onyx 350 with 8 GiB 3584 MB. With more, NT stops with STOP 0x0000000A and the cause is not known.
+- NT gets at most 4080 MB of memory: a Tezro with 4 GiB and an Onyx 350 with 8 GiB both show that. NT 4.0 sizes its nonpaged pool from the total and stops with STOP 0x0000000A from 4092 MB on.
 - The Onyx 350 does not always reach the desktop. Restart.
 - A four-processor install on the Tezro or Onyx 350 has hung or stopped with STOP 0x3B. Install with `-smp 1`.
 - In the last test run the Onyx 350's VPro install left the screen black.

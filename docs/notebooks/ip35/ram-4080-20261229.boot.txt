@@ -1,0 +1,61 @@
+# onyx350-setup, limit lifted
+RAM 8192 MiB from the banks sized (its top answers)
+board IP53 (Onyx 350), CPU R16000, RAM 8192 MiB
+*** STOP: 0x0000000A (0x00000000,0x00000006,0x00000000,0x8012A8E4)
+# tezro-up-setup, limit lifted
+RAM 2560 MiB from the banks sized (its top answers)
+RAM 512 MiB more at 3072 MiB
+RAM 512 MiB more at 4096 MiB
+RAM 512 MiB more at 5120 MiB
+board IP53 (Tezro), CPU R16000, RAM 4096 MiB
+*** STOP: 0x0000000A (0x00000000,0x00000006,0x00000000,0x8012A8E4)
+# onyx350-setup, limit 4092 MiB
+RAM 4092 MiB from the banks sized (its top answers)
+board IP53 (Onyx 350), CPU R16000, RAM 4092 MiB
+*** STOP: 0x0000000A (0x00000000,0x00000006,0x00000000,0x8012A8E4)
+# onyx350-setup, limit 4091 MiB
+RAM 4091 MiB from the banks sized (its top answers)
+board IP53 (Onyx 350), CPU R16000, RAM 4091 MiB
+2 System Processors [4091 MB Memory] MultiProcessor Kernel
+# onyx350-prom-desktop, limit lifted, disk as Setup left it
+RAM 8192 MiB from the PROM's memory configuration (its top answers)
+board IP53 (Onyx 350), CPU R16000, RAM 8192 MiB
+*** STOP: 0x0000000A (0x00000000,0x00000006,0x00000000,0x8016D150)
+# onyx350-prom-desktop, limit lifted, NonPagedPoolSize 0x3000000
+RAM 8192 MiB from the PROM's memory configuration (its top answers)
+board IP53 (Onyx 350), CPU R16000, RAM 8192 MiB
+1 System Processor [8192 MB Memory] 
+# tezro-setup, the fix
+RAM 2560 MiB from the banks sized (its top answers)
+RAM 512 MiB more at 3072 MiB
+RAM 512 MiB more at 4096 MiB
+RAM 496 MiB more at 5120 MiB
+board IP53 (Tezro), CPU R16000, RAM 4080 MiB
+2 System Processors [4080 MB Memory] MultiProcessor Kernel
+# tezro-prom-desktop, the fix
+RAM 2560 MiB from the PROM's memory configuration (its top answers)
+RAM 512 MiB more at 3072 MiB
+RAM 512 MiB more at 4096 MiB
+RAM 496 MiB more at 5120 MiB
+board IP53 (Tezro), CPU R16000, RAM 4080 MiB
+1 System Processor [4080 MB Memory] 
+# tezro-le-prom-desktop, the fix
+RAM 2560 MiB from the PROM's memory configuration (its top answers)
+RAM 512 MiB more at 3072 MiB
+RAM 512 MiB more at 4096 MiB
+RAM 496 MiB more at 5120 MiB
+board IP53 (Tezro), CPU R16000, RAM 4080 MiB
+1 System Processor [4079 MB Memory] 
+# onyx350-setup, the fix
+RAM 4080 MiB from the banks sized (its top answers)
+board IP53 (Onyx 350), CPU R16000, RAM 4080 MiB
+2 System Processors [4080 MB Memory] MultiProcessor Kernel
+# onyx350-prom-desktop, the fix
+RAM 4080 MiB from the PROM's memory configuration (its top answers)
+board IP53 (Onyx 350), CPU R16000, RAM 4080 MiB
+1 System Processor [4080 MB Memory] 
+# origin300-setup, the fix
+RAM 256 MiB from the banks sized (its top answers)
+RAM 256 MiB more at 1024 MiB
+board Origin 300 (IP35), CPU R14000, RAM 512 MiB
+2 System Processors [512 MB Memory] MultiProcessor Kernel
