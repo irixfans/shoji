@@ -1,0 +1,9 @@
+# the commit of the tree that ran, before the branch was rebased
+main = "66f5f3080"
+qemu = "sgi-origami-11.1.90-21"
+iris = "v2026.12.26"
+
+[[run]]
+check = "onyx350-kona-up-setup"
+date = 2026-12-28T22:11:49-07:00
+verdict = "pass"

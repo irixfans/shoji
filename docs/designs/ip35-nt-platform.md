@@ -195,8 +195,8 @@ accesses, plus 32-bit reads of the real-time counter halves (**observed**). The 
 NT's three memory rules hold on every IP35 machine (**inferred** from the rows above): RAM at physical 0 and 6 MiB, and
 loader structures below 512 MiB, all inside bank 0. KSEG0 reaches the first 512 MiB, which is all of bank 0 on the
 Origin 300 and Fuel and half of it on the IP53 machines. Banks above 512 MiB can only be mapped through PTEs; whether
-NT 4.0 MIPS uses memory above KSEG0's reach is **unknown** and untested on any of our ports. Stage 1 describes bank 0 only
-(256 MiB on the Origin 300), and a later test adds bank 1.
+NT 4.0 MIPS uses memory above KSEG0's reach is **unknown** and untested on any of our ports. The stand-alone stage runs from bank 0, then sizes all eight banks and
+describes them up to 3.5 GiB (NT has run with that much; see the program plan).
 
 KSEG0 cache algorithm: the stock PROM leaves Config K0 = 5, coherent exclusive on write (**observed**, flash words), and
 the kernel copies K0 into every PTE (**observed**, NT kernel). devarc writes the same value. Whether the Bedrock accepts

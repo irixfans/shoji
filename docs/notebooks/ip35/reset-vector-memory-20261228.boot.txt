@@ -1,0 +1,34 @@
+# origin300-setup, shoji 1c63f667a, QEMU sgi-origami-11.1.90-21, one run: the stage's memory lines and NT's banner
+RAM 256 MiB from the banks sized (its top answers)
+RAM 256 MiB more at 1024 MiB
+board Origin 300 (IP35), CPU R14000, RAM 512 MiB
+2 System Processors [512 MB Memory] MultiProcessor Kernel
+bootcheck: origin300-setup: ok
+
+# fuel-setup, shoji 1c63f667a, QEMU sgi-origami-11.1.90-21, one run: the stage's memory lines and NT's banner
+RAM 256 MiB from the banks sized (its top answers)
+RAM 256 MiB more at 1024 MiB
+board Fuel (IP34), CPU R14000, RAM 512 MiB
+1 System Processor [512 MB Memory] MultiProcessor Kernel
+1 System Processor [512 MB Memory] 
+bootcheck: fuel-setup: ok
+
+# origin350-setup, shoji 1c63f667a, QEMU sgi-origami-11.1.90-21, one run: the stage's memory lines and NT's banner
+RAM 2048 MiB from the banks sized (its top answers)
+board IP53 (Origin 350 or Onyx 350), CPU R16000, RAM 2048 MiB
+2 System Processors [2048 MB Memory] MultiProcessor Kernel
+bootcheck: origin350-setup: ok
+
+# tezro-setup, shoji 1c63f667a, QEMU sgi-origami-11.1.90-21, one run: the stage's memory lines and NT's banner
+RAM 2560 MiB from the banks sized (its top answers)
+RAM 512 MiB more at 3072 MiB
+board IP53 (Tezro), CPU R16000, RAM 3072 MiB
+2 System Processors [3072 MB Memory] MultiProcessor Kernel
+bootcheck: tezro-setup: ok
+
+# onyx350-setup, shoji 1c63f667a, QEMU sgi-origami-11.1.90-21, one run: the stage's memory lines and NT's banner
+RAM 3584 MiB from the banks sized (its top answers)
+board IP53 (Onyx 350), CPU R16000, RAM 3584 MiB
+2 System Processors [3584 MB Memory] MultiProcessor Kernel
+bootcheck: onyx350-setup: ok
+

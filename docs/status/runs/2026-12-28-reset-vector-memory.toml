@@ -1,0 +1,79 @@
+# the commit that ran, before the branch was rebased
+main = "1c63f667a"
+qemu = "sgi-origami-11.1.90-21"
+iris = "v2026.12.26"
+
+[[run]]
+check = "origin300-setup"
+date = 2026-12-28T17:02:51-07:00
+verdict = "pass"
+
+[[run]]
+check = "fuel-setup"
+date = 2026-12-28T17:02:41-07:00
+verdict = "pass"
+
+[[run]]
+check = "origin350-setup"
+date = 2026-12-28T17:03:20-07:00
+verdict = "pass"
+
+[[run]]
+check = "tezro-setup"
+date = 2026-12-28T17:05:40-07:00
+verdict = "pass"
+
+[[run]]
+check = "onyx350-setup"
+date = 2026-12-28T17:06:17-07:00
+verdict = "pass"
+
+[[run]]
+check = "origin300-iso-setup"
+date = 2026-12-28T17:23:11-07:00
+verdict = "pass"
+
+[[run]]
+check = "fuel-iso-setup"
+date = 2026-12-28T17:24:18-07:00
+verdict = "pass"
+
+[[run]]
+check = "origin350-iso-setup"
+date = 2026-12-28T17:28:05-07:00
+verdict = "pass"
+
+[[run]]
+check = "onyx350-iso-setup"
+date = 2026-12-28T19:03:35-07:00
+verdict = "pass"
+
+[[run]]
+check = "origin300-dualnet-iso-setup"
+date = 2026-12-28T17:25:00-07:00
+verdict = "pass"
+
+[[run]]
+check = "origin300-blank-iso-setup"
+date = 2026-12-28T17:28:29-07:00
+verdict = "pass"
+
+[[run]]
+check = "fuel-vpro-setup"
+date = 2026-12-28T17:25:04-07:00
+verdict = "pass"
+
+[[run]]
+check = "origin300-desktop"
+date = 2026-12-28T17:27:30-07:00
+verdict = "pass"
+
+[[run]]
+check = "origin300-dump"
+date = 2026-12-28T18:18:01-07:00
+verdict = "pass"
+
+[[run]]
+check = "onyx350-kona-up-setup"
+date = 2026-12-28T18:54:31-07:00
+verdict = "fail"
