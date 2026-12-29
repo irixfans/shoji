@@ -8,8 +8,6 @@ npm test                     # link rewriting
 npx playwright test          # pages, links, phone width; needs Playwright's browsers
 ```
 
-`npm run build:splash` writes only the coming-soon page, which is what the `site` workflow deploys until launch.
-
 A broken link or anchor in the rendered docs fails the build. `npm run build -- --release` also fails while the docs still say "to be filled in".
 
 - `downloads.json`: an entry with `"url": null` shows as not posted yet. Fill in URL, size and SHA-256 when a release is cut.

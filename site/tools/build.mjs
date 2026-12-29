@@ -1,5 +1,4 @@
 // Assembles dist/. `--release` also fails on text the release still has to fill in.
-// `--splash` builds only the coming-soon page, with no links into the site or the source.
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
@@ -10,7 +9,6 @@ const site = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const root = path.dirname(site);
 const dist = process.env.SITE_DIST || path.join(site, "dist");
 const release = process.argv.includes("--release");
-const splash = process.argv.includes("--splash");
 
 function gitHead() {
   try {
@@ -90,7 +88,7 @@ function page(url, { title, description, body, home = false }) {
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>${splash ? "shoji: coming soon" : home ? "shoji: Windows NT 4.0 on SGI machines" : `${escape(title)} - shoji`}</title>
+<title>${home ? "shoji: Windows NT 4.0 on SGI machines" : `${escape(title)} - shoji`}</title>
 <meta name="description" content="${escape(description)}">
 <link rel="icon" href="/favicon.ico" sizes="32x32">
 <link rel="icon" type="image/png" sizes="16x16" href="/icons/favicon-16.png">
@@ -98,17 +96,18 @@ function page(url, { title, description, body, home = false }) {
 <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
 <link rel="stylesheet" href="/style.css">
 </head>
-<body${home ? ` class="${splash ? "home splash" : "home"}"` : ""}>
-${splash ? "" : `<header class="top">${brand}<nav aria-label="Site"><ul>${nav}</ul></nav></header>\n`}<main>
+<body${home ? ` class="home"` : ""}>
+<header class="top">${brand}<nav aria-label="Site"><ul>${nav}</ul></nav></header>
+<main>
 ${body}
 </main>
 <footer>
-${splash ? "" : `<ul class="buttons">${buttons}</ul>
+<ul class="buttons">${buttons}</ul>
 <p><img class="lockup" src="/art/flag-lockup.png" alt="shoji powered" width="278" height="80"></p>
-`}<p>part of <a href="https://irix.fans">irix.fans</a></p>
-${splash ? "" : `<p>Not affiliated with Silicon Graphics, its successors or Microsoft. Windows NT and SGI names are trademarks of their owners.</p>
+<p>part of <a href="https://irix.fans">irix.fans</a></p>
+<p>Not affiliated with Silicon Graphics, its successors or Microsoft. Windows NT and SGI names are trademarks of their owners.</p>
 <p>Built from <code>${commit.slice(0, 12)}</code></p>
-`}</footer>
+</footer>
 </body>
 </html>
 `,
@@ -168,16 +167,6 @@ const fill = (name, values = {}) =>
     if (!(key in values)) throw new Error(`${name}.html: unknown {{${key}}}`);
     return values[key];
   });
-
-if (splash) {
-  const description = "Windows NT 4.0 on SGI MIPS. Coming soon.";
-  // every unknown address is the splash too, served with a 404
-  for (const url of ["/", "/404.html"]) page(url, { home: true, description, body: fill("splash") });
-  copyShared();
-  for (const file of ["badge.png", "hero-indy.webp"]) copy(path.join(site, "src/art", file), `art/${file}`);
-  console.log(`built ${dist}, splash only, from ${commit.slice(0, 12)}`);
-  process.exit(0);
-}
 
 page("/", {
   home: true,

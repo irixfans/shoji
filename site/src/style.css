@@ -44,8 +44,6 @@ pre code{overflow-wrap:normal}
 .home .top{background:linear-gradient(var(--prom-top),#a5c4f2)}
 /* 2px dithered top edge from the SGI PROM framebuffer */
 .home::before{content:"";display:block;height:2px;background:repeating-conic-gradient(rgba(20,24,52,.42) 0 25%,var(--prom-top) 0 50%) 0 0/4px 2px}
-/* the splash is shorter than a window: carry the footer colour to the bottom */
-.splash{background:var(--prom-d)}
 
 section,.hero,.docpage{padding:40px max(16px,calc((100% - 1100px)/2)) 56px}
 .sheet>h2:first-child,.sheet>div>h2:first-child{margin-top:0}
@@ -53,7 +51,6 @@ section,.hero,.docpage{padding:40px max(16px,calc((100% - 1100px)/2)) 56px}
 
 /* the PROM's welcome screen: O2/Octane sky-to-indigo ramp and hard purple drop shadow */
 .hero{position:relative;overflow:hidden;display:grid;grid-template-columns:minmax(0,1fr);gap:24px;align-items:center;padding-top:16px;background:linear-gradient(#a5c4f2,var(--prom-d));color:#fff}
-.splash .hero{padding-top:40px;background:linear-gradient(var(--prom-top),var(--prom-d))}
 .hero>*{position:relative}
 .welcome{margin:0;font:700 clamp(20px,3vw,30px)/1 var(--text);letter-spacing:.48em;color:var(--prom-purple);text-shadow:.15em .15em 0 var(--prom-shadow)}
 .hero h1{margin:14px 0 8px;text-shadow:none}

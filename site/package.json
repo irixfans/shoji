@@ -7,7 +7,6 @@
   },
   "scripts": {
     "build": "node tools/build.mjs",
-    "build:splash": "node tools/build.mjs --splash",
     "test": "node --test tools/*.test.mjs",
     "test:e2e": "playwright test"
   },
