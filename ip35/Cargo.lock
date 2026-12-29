@@ -99,6 +99,10 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0e9c71c2167ca323c882b99918929403426e2373ea17242ff5653e0d5e1058be"
 
 [[package]]
+name = "file-core"
+version = "0.0.0"
+
+[[package]]
 name = "gdi-core"
 version = "0.0.0"
 dependencies = [
@@ -122,6 +126,7 @@ dependencies = [
  "hal-display",
  "ioc3",
  "ioc4",
+ "kona",
  "m48t35",
  "mips-cpu",
  "mmio",
@@ -167,6 +172,22 @@ checksum = "413ee7dfc52ee1a4949ceeb7dbc8a33f2d6c088194d9f922fb8318faf1f01186"
 dependencies = [
  "either",
 ]
+
+[[package]]
+name = "kona"
+version = "0.0.0"
+dependencies = [
+ "cmd-core",
+ "gdi-core",
+ "hal-display",
+ "kona-defs",
+ "mmio",
+ "shadow-refresh",
+]
+
+[[package]]
+name = "kona-defs"
+version = "0.0.0"
 
 [[package]]
 name = "libc"
@@ -242,6 +263,7 @@ name = "odsy"
 version = "0.0.0"
 dependencies = [
  "cmd-core",
+ "file-core",
  "gdi-core",
  "hal-display",
  "mmio",
