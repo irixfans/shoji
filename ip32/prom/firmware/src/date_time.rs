@@ -305,7 +305,7 @@ pub fn date_command(argc: u32, argv: u32, _env: u32, _table: u32) -> u32 {
     match argc {
         1 => {}
         2 => {
-            let text = ext::r32(argv + 4);
+            let text = ext::argument(argv + 4);
             if ext::str_is(text, SWITCH_DECIMAL) {
                 let t = ext::get_time();
                 let field = |o: u32| ext::r16(t + o);
@@ -358,8 +358,8 @@ mod ext {
     pub fn w16(a: u32, v: u16) {
         unsafe { core::ptr::write_volatile(a as usize as *mut u16, crate::be::Be::be(v)) }
     }
-    pub fn r32(a: u32) -> u32 {
-        crate::hw::r32(a)
+    pub fn argument(a: u32) -> u32 {
+        crate::libc_string_mem::ram::lw_native(a)
     }
     pub fn get_time() -> u32 {
         crate::arcs_io::GetTime()
@@ -504,7 +504,7 @@ pub mod ext {
         w8(a, (v >> 8) as u8);
         w8(a + 1, v as u8);
     }
-    pub fn r32(a: u32) -> u32 {
+    pub fn argument(a: u32) -> u32 {
         (0..4).fold(0, |acc, i| acc << 8 | u32::from(r8(a + i)))
     }
     /// GetTime: reads the clock into its structure and returns the structure's address.

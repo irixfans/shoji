@@ -35,6 +35,10 @@ mod target {
     pub fn r32(a: u32) -> u32 {
         crate::be::Be::be(unsafe { read_volatile(a as *const u32) })
     }
+    /// A word in the CPU's own order, as a string table holds its pointers and count.
+    pub fn r32_native(a: u32) -> u32 {
+        unsafe { read_volatile(a as *const u32) }
+    }
     pub fn w8(a: u32, v: u32) {
         unsafe { write_volatile(a as *mut u8, v as u8) }
     }

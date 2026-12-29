@@ -3,7 +3,8 @@
 //! free-storage pointer at 1128 and the entry count at 1132. Strings are
 //! appended; a full storage is compacted through a scratch table.
 
-use crate::libc_string_mem::ram::{console_message, lbu, lw, sb, sw, Scratch};
+// The words are in the CPU's order: the monitor's commands and invoked programs read them as plain pointers.
+use crate::libc_string_mem::ram::{console_message, lbu, lw_native as lw, sb, sw_native as sw, Scratch};
 use crate::libc_string_mem::{strcat, strcpy, strlen_046cc4, strncasecmp, strncpy};
 
 pub const STRING_TABLE_SIZE: usize = 1136;
@@ -248,6 +249,22 @@ mod tests {
             other => panic!("{other}"),
         };
         (r, 0)
+    }
+
+    #[test]
+    fn a_little_endian_cpu_reads_the_slots_and_count_as_plain_words() {
+        use crate::libc_string_mem::ram::{lw_native, peek, poke, set_little_cpu};
+        let (words, t) = (0x4000u32, 0x5000u32);
+        crate::libc_string_mem::ram::reset();
+        set_little_cpu(true);
+        poke(words, b"setenv\0OSLoader\0");
+        strtab_init(t as usize as *mut u8);
+        assert_eq!(strtab_delete(p(words), t as usize as *mut u8), 0);
+        assert_eq!(strtab_delete(p(words + 7), t as usize as *mut u8), 0);
+        let read = [0, 4, 8, COUNT].map(|at| lw_native(t + at));
+        set_little_cpu(false);
+        assert_eq!(read, [t + STORAGE, t + STORAGE + 7, 0, 2]);
+        assert_eq!(peek(read[1], 9), b"OSLoader\0");
     }
 
     #[test]

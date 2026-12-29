@@ -96,6 +96,9 @@ pub fn r16(a: u32) -> u32 {
 pub fn r32(a: u32) -> u32 {
     with(|w| (0..4).fold(0, |v, i| v << 8 | u32::from(byte(w, a + i))))
 }
+pub fn r32_native(a: u32) -> u32 {
+    r32(a)
+}
 pub fn w8(a: u32, v: u32) {
     with(|w| set_byte(w, a, v as u8))
 }

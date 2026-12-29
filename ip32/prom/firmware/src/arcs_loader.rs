@@ -215,13 +215,13 @@ pub extern "C" fn arcs_loader_fn_014928(path: u32, entry: u32) -> u32 {
 /// Put each string of the zero-ended list at `list` into the table; false when one does not fit.
 fn fill_table(table: u32, list: u32) -> bool {
     let mut at = list;
-    let mut text = r32(at);
+    let mut text = r32_native(at);
     while text != 0 {
         at += 4;
         if strtab_delete(text, table) != 0 {
             return false;
         }
-        text = r32(at);
+        text = r32_native(at);
     }
     true
 }
@@ -657,7 +657,7 @@ pub fn loadit(path: u32, out: u32, table: u32, top: u32) -> u32 {
     let attempt = static_buffer(&PATH_BUFFER);
     let mut tried = 0;
     while tried < count {
-        strncpy(attempt, r32(list + 4 * tried), PATH_BYTES);
+        strncpy(attempt, r32_native(list + 4 * tried), PATH_BYTES);
         strncat(attempt, path, PATH_BYTES);
         let rc = loadbin(attempt, out, top);
         if rc == 0 {
@@ -684,7 +684,7 @@ pub fn loadit(path: u32, out: u32, table: u32, top: u32) -> u32 {
 pub fn arcs_loader_fn_015b08(entry: u32, stack: u32, arguments: u32, environment: u32) -> u32 {
     idle_poll();
     set_restart_flags(8);
-    run_program(r32(arguments + TABLE_COUNT), arguments, environment, entry, stack);
+    run_program(r32_native(arguments + TABLE_COUNT), arguments, environment, entry, stack);
     close_stale_descriptors();
     0
 }

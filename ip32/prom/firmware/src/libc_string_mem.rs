@@ -455,6 +455,15 @@ pub mod ram {
         pub fn sw(a: u32, v: u32) {
             unsafe { core::ptr::write_volatile(a as usize as *mut u32, crate::be::Be::be(v)) }
         }
+        /// A word in the CPU's own order, for memory only the firmware reads.
+        #[inline(always)]
+        pub fn lw_native(a: u32) -> u32 {
+            unsafe { core::ptr::read_volatile(a as usize as *const u32) }
+        }
+        #[inline(always)]
+        pub fn sw_native(a: u32, v: u32) {
+            unsafe { core::ptr::write_volatile(a as usize as *mut u32, v) }
+        }
         /// Host tests only: keeps the routine's own stores out of the log a caller's recorded vectors compare.
         pub struct Quiet;
         impl Quiet {
@@ -573,6 +582,21 @@ pub mod ram {
         pub fn sw(a: u32, v: u32) {
             poke(a, &v.to_be_bytes());
             SIM.with(|s| s.borrow_mut().stores.push((4, a, v)));
+        }
+        thread_local!(static LITTLE_CPU: Cell<bool> = const { Cell::new(false) });
+
+        /// The byte order `lw_native` and `sw_native` model; big-endian unless a test asks.
+        pub fn set_little_cpu(on: bool) {
+            LITTLE_CPU.with(|l| l.set(on));
+        }
+        fn native(v: u32) -> u32 {
+            if LITTLE_CPU.with(|l| l.get()) { v.swap_bytes() } else { v }
+        }
+        pub fn lw_native(a: u32) -> u32 {
+            native(lw(a))
+        }
+        pub fn sw_native(a: u32, v: u32) {
+            sw(a, native(v));
         }
         thread_local!(static TRACE_MEM: Cell<bool> = const { Cell::new(false) });
 

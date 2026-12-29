@@ -835,7 +835,7 @@ pub fn monitor_command_loop(table: u32, prompt: *const u8, run_programs: u32, fa
         if entry.is_null() {
             if run_programs != 0 {
                 crate::env_core::setenv_normal(text::KERNNAME.as_ptr(), name);
-                let stored = lw(words_at as usize as u32 + STRTAB_COUNT as u32);
+                let stored = crate::libc_string_mem::ram::lw_native(words_at as usize as u32 + STRTAB_COUNT as u32);
                 let code = crate::arcs_loader::warning(name as usize as u32, stored, argv as usize as u32, env_table());
                 if code != 0 && code == ERR_NO_SUCH_FILE {
                     let reason = crate::libc_errno_strings::libc_errno_strings_fn_046550(code as i32);
