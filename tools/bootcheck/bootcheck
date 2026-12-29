@@ -549,7 +549,11 @@ def verify(check: dict, log: pathlib.Path, shots: dict[str, pathlib.Path], blobs
         if name not in (blobs or {}):
             problems.append(f"no blob named {name}")
             continue
-        data = blobs[name].read_bytes()[b.get("offset", 0):]
+        try:
+            data = blobs[name].read_bytes()[b.get("offset", 0):]
+        except OSError as e:  # a run that ended early (a STOP screen) never ran the step that writes it
+            problems.append(f"blob {name}: {e}")
+            continue
         if "sha256" in b:
             got = hashlib.sha256(data[:b["length"]]).hexdigest()
             if len(data) < b["length"] or got != b["sha256"]:

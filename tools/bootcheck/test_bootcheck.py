@@ -579,6 +579,17 @@ class BlobTest(unittest.TestCase):
     def test_a_short_blob_fails(self):
         self.assertEqual(len(self.run_blob(b"AA", dict(offset=0, length=4, sha256=hashlib.sha256(b"AA").hexdigest()))), 1)
 
+    def test_a_file_the_run_never_wrote_fails_the_check(self):
+        with tempfile.TemporaryDirectory() as d:
+            log = pathlib.Path(d) / "log"
+            log.write_bytes(b"")
+            check = {"name": "t", "blob": [{"name": "host", "re": "0% packet loss"}, {"name": "host1400", "re": "0% packet loss"}]}
+            missing = {n: pathlib.Path(d) / f"{n}.txt" for n in ("host", "host1400")}
+            problems = bc.verify(check, log, {}, missing)
+        self.assertEqual(len(problems), 2, problems)
+        self.assertRegex(problems[0], r"^blob host: .*No such file.*host\.txt")
+        self.assertRegex(problems[1], r"^blob host1400: .*No such file.*host1400\.txt")
+
     def test_text_after_the_offset_matches_a_pattern(self):
         self.assertEqual(self.run_blob(b"no match here, FC: no differences encountered\r\n", dict(offset=4, re=r"no differences")), [])
         self.assertEqual(len(self.run_blob(b"differences at 0x10", dict(offset=0, re=r"no differences"))), 1)
