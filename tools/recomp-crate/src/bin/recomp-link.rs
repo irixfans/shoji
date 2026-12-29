@@ -1,4 +1,4 @@
-//! `recomp-link CRATE TARGET.json OUT [PROM.json] --facts IMAGE --segment FILE [--measure | --trap-missing] [PACK_ARGS...]`: link a crate
+//! `recomp-link CRATE TARGET.json OUT [PROM.json] --facts IMAGE --segment FILE [--measure | --trap-missing] [--trace-devices] [PACK_ARGS...]`: link a crate
 //! and SGI's data into an O2 firmware segment, packed into OUT/prom.bin, or measure an Origin PROM's (no PROM.json).
 //! recomp/README.md says what each input is.
 
@@ -18,14 +18,15 @@ fn main() -> ExitCode {
     let (facts, segment) = (option(&mut args, "--facts"), option(&mut args, "--segment"));
     let flag = |name: &str| args.iter().any(|a| a == name);
     let (measure, trap_missing) = (flag("--measure"), flag("--trap-missing"));
-    args.retain(|a| a != "--measure" && a != "--trap-missing");
+    let trace_devices = flag("--trace-devices");
+    args.retain(|a| a != "--measure" && a != "--trap-missing" && a != "--trace-devices");
     let ([krate, target, out, rest @ ..], Some(facts), Some(segment)) = (args.as_slice(), facts, segment) else {
-        eprintln!("usage: recomp-link CRATE TARGET.json OUT [PROM.json] --facts IMAGE --segment FILE [--measure | --trap-missing] [PACK_ARGS...]");
+        eprintln!("usage: recomp-link CRATE TARGET.json OUT [PROM.json] --facts IMAGE --segment FILE [--measure | --trap-missing] [--trace-devices] [PACK_ARGS...]");
         return ExitCode::from(2);
     };
     let path = PathBuf::from;
     let (prom, pack_args) = rest.split_first().map_or((None, rest), |(p, more)| (Some(path(p)), more));
-    let options = Options { facts, segment, measure, trap_missing };
+    let options = Options { facts, segment, measure, trap_missing, trace_devices };
     match link(&path(krate), &path(target), &path(out), prom.as_deref(), &options, pack_args) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {

@@ -33,6 +33,8 @@ pub struct Options {
     pub measure: bool,
     /// Developer only: each missing routine is a `break` and the image is `prom-with-traps.bin`.
     pub trap_missing: bool,
+    /// Developer only: the runtime's device accessors stay out of line, for `tools/recomp-devtrace`.
+    pub trace_devices: bool,
 }
 
 /// What the crate's source says: the names it declares but does not define, with how many routines declare each,
@@ -299,6 +301,7 @@ fn build(
     pointed: &BTreeSet<String>,
     target: &Path,
     out: &Path,
+    trace_devices: bool,
 ) -> Result<Vec<PathBuf>, Box<dyn Error>> {
     let image = out.join("image");
     fs::create_dir_all(image.join("src"))?;
@@ -326,7 +329,7 @@ fn build(
         .args(["-Zbuild-std=core,compiler_builtins", "-Zjson-target-spec"])
         // smaller, and panics carry no source paths: nothing prints them
         .arg("-Zbuild-std-features=compiler-builtins-mem,optimize_for_size")
-        .env("RUSTFLAGS", "-Zlocation-detail=none")
+        .env("RUSTFLAGS", if trace_devices { "-Zlocation-detail=none --cfg recomp_trace" } else { "-Zlocation-detail=none" })
         .current_dir(&image)
         .env("CARGO_TARGET_DIR", out.join("target"));
     let messages = run(&mut cargo)?;
@@ -949,7 +952,7 @@ fn link_program(
     }
 
     let package = kind.krate();
-    let rlibs = build(&krate, &package, &hand, &pointed, target, out)?;
+    let rlibs = build(&krate, &package, &hand, &pointed, target, out, options.trace_devices)?;
     let library = format!("lib{}-", package.replace('-', "_"));
     let sysroot = String::from_utf8(run(Command::new("rustc").args(["--print", "sysroot"]))?)?;
     let tools = Path::new(sysroot.trim()).join("lib/rustlib/x86_64-unknown-linux-gnu/bin");

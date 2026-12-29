@@ -22,14 +22,17 @@ impl Window {
         read_volatile(self.ptr(off))
     }
 
+    #[cfg_attr(recomp_trace, inline(never))]
     pub unsafe fn read16(self, off: u32) -> u16 {
         u16::from_be(read_volatile(self.ptr(off)))
     }
 
+    #[cfg_attr(recomp_trace, inline(never))]
     pub unsafe fn read32(self, off: u32) -> u32 {
         u32::from_be(read_volatile(self.ptr(off)))
     }
 
+    #[cfg_attr(recomp_trace, inline(never))]
     pub unsafe fn read64(self, off: u32) -> u64 {
         u64::from_be(load64(self.ptr(off)))
     }
@@ -38,14 +41,17 @@ impl Window {
         write_volatile(self.ptr(off), v)
     }
 
+    #[cfg_attr(recomp_trace, inline(never))]
     pub unsafe fn write16(self, off: u32, v: u16) {
         write_volatile(self.ptr(off), v.to_be())
     }
 
+    #[cfg_attr(recomp_trace, inline(never))]
     pub unsafe fn write32(self, off: u32, v: u32) {
         write_volatile(self.ptr(off), v.to_be())
     }
 
+    #[cfg_attr(recomp_trace, inline(never))]
     pub unsafe fn write64(self, off: u32, v: u64) {
         store64(self.ptr(off), v.to_be())
     }
@@ -155,12 +161,14 @@ pub unsafe fn bus_write<T>(p: *mut T, v: T) {
 
 /// A translated routine's doubleword load.
 #[cfg(target_pointer_width = "32")]
+#[cfg_attr(recomp_trace, inline(never))]
 pub unsafe fn bus_load64(p: *const u64) -> u64 {
     bus_order(load64(p), p)
 }
 
 /// A translated routine's doubleword store.
 #[cfg(target_pointer_width = "32")]
+#[cfg_attr(recomp_trace, inline(never))]
 pub unsafe fn bus_store64(p: *mut u64, v: u64) {
     store64(p, bus_order(v, p))
 }

@@ -31,7 +31,7 @@ return as much as C's is exported as `sgi_<name>`, which rustc accepts; its call
 `firmware` segment and packs it with [`pack.py`](../tools/pack/pack.py) into `OUT/prom.bin`:
 
 ```sh
-recomp-link CRATE ip32/targets/TARGET.json OUT PROM.json --facts IMAGE --segment FILE [--measure | --trap-missing] [PACK_ARGS...]
+recomp-link CRATE ip32/targets/TARGET.json OUT PROM.json --facts IMAGE --segment FILE [--measure | --trap-missing] [--trace-devices] [PACK_ARGS...]
 ```
 
 `IMAGE` is the path of the reverse-engineering repository's `ip32prom-4.18.image.{prom,code,pointers}.json` without
@@ -66,6 +66,9 @@ The generator decides per access. It is RAM when the pointer comes from the rout
 constant in KSEG0 or in KSEG1 below CRIME plus constants. A parameter, anything loaded or returned, and a variable
 whose address is taken are not proven, so their accesses go through the runtime. `report.tsv`'s `accesses` line
 counts both.
+
+[`tools/recomp-devtrace`](../tools/recomp-devtrace) checks that against a boot: every device access of a translated
+routine must be made by an accessor. A miss is a bug in the analysis; no site is listed by hand.
 
 A little-endian image needs two more things. Its load map is LZ4-compressed in the flash (`OUT/firmware.lz4.bin`, a
 segment of type 4) and `post1` unpacks it at 8 MB before loading it. Our code may reach 0x81140000 rather than

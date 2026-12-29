@@ -14,3 +14,7 @@ ip35-reset = []
 ip24-reset = []
 # an Origin monitor's entry, which names the routines an IO6, IP27 or IP35 crate gives it
 monitor-entry = []
+
+[lints.rust]
+# keeps the device accessors out of line, so tools/recomp-devtrace can tell them from a routine's code
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(recomp_trace)"] }
