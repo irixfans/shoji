@@ -133,8 +133,9 @@ recomp-link CRATE ip22/prom/targets/TARGET.json OUT --facts IMAGE --segment FILE
 
 `IMAGE` is `ip24prom-5.3revb10.bin` under the facts' `ip22/generated` and `FILE` your own 512 KiB image. The image is flat
 at 0xbfc00000, with pointers SGI stored through the cached window at 0x9fc00000 kept there; `.bss` is at 0xa8720000, and
-the exception vectors are the slots from 0x200 up. It needs data regions in the facts, which chips does not record for
-this PROM yet, so it writes no image from the stock facts ([notebook](../docs/notebooks/recomp-indy.md)).
+the exception vectors are the slots from 0x200 up. A little-endian image is written in the flash's word order, each
+word's bytes reversed; chips' facts do not yet type enough of this PROM's data to link one
+([notebook](../docs/notebooks/recomp-indy.md)).
 
 `recomp-data` writes SGI's data alone, for a checker that runs SGI's code at its own addresses over little-endian data:
 

@@ -110,12 +110,11 @@ fn an_indy_crate_links_into_a_flat_image_in_both_byte_orders() {
         assert!(said.contains("unresolved: 0 code, 0 data"), "{said}");
         let prom = fs::read(d.join("out/prom.bin")).unwrap();
         assert_eq!(prom.len(), 0x2000);
+        // the flash holds bus words, most significant byte first, whichever order the CPU runs
+        let word = |at: usize| u32::from_be_bytes(prom[at..at + 4].try_into().unwrap());
+        let cpu: Vec<u8> = (0..prom.len()).map(|a| prom[if order == "mips" { a } else { a ^ 3 }]).collect();
         // nothing prints a panic, so the flash does not carry where it was
-        assert!(!prom.windows(3).any(|w| w == b".rs"), "{said}");
-        let word = |at: usize| {
-            let w: [u8; 4] = prom[at..at + 4].try_into().unwrap();
-            if order == "mips" { u32::from_be_bytes(w) } else { u32::from_le_bytes(w) }
-        };
+        assert!(!cpu.windows(3).any(|w| w == b".rs"), "{said}");
         // our `leaf`, still through the cached window
         let leaf = word(0x1000);
         assert!((CACHED + 0x3c0..CACHED + 0x1000).contains(&leaf), "{leaf:#x}\n{said}");

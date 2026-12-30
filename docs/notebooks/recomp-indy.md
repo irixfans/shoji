@@ -191,3 +191,33 @@ a copy of the bench's IRIX 6.5 disk). Little-endian was not run.
 - 900 seconds: the serial console shows `indy-6522 console login:` and the screen the graphical login.
 
 No trap was taken. Nobody logged in, and the PROM menu was not exercised.
+
+## 2026-12-29: little-endian stops on untyped data; the flash word order was wrong too
+
+Units of 2026-12-29, every one taken as passing (diagnostic: 67 are `differs`, 109 `unchecked`), facts of chips
+`7b48c08f9`, iris `402f7f4c` (v2026.12.29, `indy_ip24`, two 128 MiB banks, a copy of the bench's IRIX disk). The
+big-endian link of the same units boots IRIX to `indy-6522 console login:` within 180 seconds.
+
+**The little-endian link writes no image.** 994 objects of SGI's data have no type that gives their byte order: 726 in no
+data row (141,710 bytes), 107 declared only as byte arrays (16,832), 161 words the facts are unsure are pointers
+(1,072). These need facts. The boots below used a scratch `recomp-link` that copied them unswapped; none is committed.
+
+**The image was in the CPU's word order.** The flash holds bus words, most significant byte first, whichever order the
+CPU runs (`ip22/prom/tools/mkflash.py` reverses our own PROM's for this). The first boot ran byte-reversed
+instructions: EPC 0xbfbfc430, then the CPU sat at the vector 0xbfc00380 with nothing on the console. `recomp-link` now
+reverses each word of a little-endian `ip24` image.
+
+With that, the next stops are the untyped data:
+
+- `shoji: exception 0000000c bfc40ddc 107574bc`: `sprintf` stores through the pointer at 0xbfc7eee0 (in no data row),
+  SGI's bytes `a8 74 75 10`, read as 0x107574a8.
+- With untyped words that look like KSEG0 or KSEG1 addresses also reversed (a guess, to see past it):
+  `shoji: exception 8000000c bfc3c6d4 500074a8`, `pon_morediags` storing through the pointer at 0xbfc6dc40, bytes
+  `a8 74 00 50`.
+
+Not reached, so not changed:
+
+- Translated routines still use SGI's big-endian device addresses. A little-endian CPU has each MC register 4 bytes
+  away, and HPC3 byte and halfword registers in the other lane (chips `platforms/ip22/reset-byte-order.md`, section 6).
+  Constants in 37 routines name the MC and in 67 the HPC3 window. Some ran during set-up; their effect was not checked.
+- Nothing offers NT: `hand/ip24` has no hook like the O2's `nt_start`, and the image carries no ARC layer.

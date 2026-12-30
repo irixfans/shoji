@@ -1099,7 +1099,11 @@ fn link_program(
             println!("measured: no image written");
             return Ok(());
         }
-        let image = origin_image(&bytes, &facts, load)?;
+        let mut image = origin_image(&bytes, &facts, load)?;
+        // the Indy's flash holds bus words, most significant byte first, even for a little-endian CPU
+        if little && kind.name == "ip24" {
+            image.as_chunks_mut::<4>().0.iter_mut().for_each(|word| word.reverse());
+        }
         // the base I/O monitor is an ELF, which tools/pack/baseio.py puts into its card image
         let stem = if image.starts_with(b"\x7fELF") { "monitor" } else { "prom" };
         let to = out.join(format!("{stem}{mark}.bin"));
