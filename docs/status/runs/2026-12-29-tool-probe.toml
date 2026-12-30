@@ -1,0 +1,8 @@
+main = "97211570"
+qemu = "sgi-origami-11.1.90-24"
+iris = "2311cb13d"
+
+[[run]]
+check = "tool-probe"
+date = 2026-12-29T23:14:59-07:00
+verdict = "pass"
