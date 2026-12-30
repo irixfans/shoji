@@ -972,6 +972,9 @@ fn link_program(
         unsure.clone().count(),
         absent.values().sum::<usize>()
     );
+    if facts.into_routines > 0 {
+        println!("pointers into a routine: {} kept at SGI's address", facts.into_routines);
+    }
     for p in unsure {
         println!("unsure\t{:#010x}\t{:#010x}\t{}", p.at, p.target, p.why);
     }

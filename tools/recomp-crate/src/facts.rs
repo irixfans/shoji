@@ -89,6 +89,8 @@ pub struct Facts {
     pub rows: Vec<Row>,
     /// Every pointer stored in them, to routines or to data: (address, sure).
     pub words: Vec<(u64, bool)>,
+    /// Sure pointers into a routine's middle, where our code has no address for them: they stay SGI's.
+    pub into_routines: usize,
     /// The bytes of one pointer.
     pub width: u64,
     /// The segment's load and entry addresses, where the facts give them.
@@ -217,7 +219,7 @@ impl Facts {
         }
 
         let width = image.width;
-        let (mut pointers, mut words) = (Vec::new(), Vec::new());
+        let (mut pointers, mut words, mut into_routines) = (Vec::new(), Vec::new(), 0);
         for p in list(&json(prefix, "pointers")?)? {
             if p["segment"] != name {
                 continue;
@@ -233,6 +235,7 @@ impl Facts {
             }
             let sure = p["sure"].as_bool().ok_or("facts: a pointer without sure")?;
             words.push((at, sure));
+            into_routines += usize::from(sure && p["target_kind"] == "label");
             if !routine {
                 continue;
             }
@@ -247,7 +250,7 @@ impl Facts {
             });
         }
         let sum = bytes.iter().fold(0u8, |s, b| s.wrapping_add(*b));
-        Ok(Facts { code: code_regions, vectors, links, ram_end, length: bytes.len(), sum, data, bss_end, named: covered.len(), routines, labels, pointers, rows, words, width, load, entry })
+        Ok(Facts { code: code_regions, vectors, links, ram_end, length: bytes.len(), sum, data, bss_end, named: covered.len(), routines, labels, pointers, rows, words, into_routines, width, load, entry })
     }
 }
 

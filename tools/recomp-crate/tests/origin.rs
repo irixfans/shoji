@@ -47,6 +47,7 @@ fn facts(d: &Path, segment: &str) {
     let mut seg = vec![0u8; 0x2000];
     seg[8] = 0x0c;
     seg[0x1000..0x1008].copy_from_slice(&(LOAD + 0x100).to_be_bytes());
+    seg[0x1008..0x1010].copy_from_slice(&(LOAD + 0x110).to_be_bytes());
     let sum = seg.iter().fold(0u8, |s, b| s.wrapping_add(*b));
     seg[0x1ff0] = seg[0x1ff0].wrapping_add(0x5au8.wrapping_sub(sum));
     fs::write(d.join("sgi.bin"), &seg).unwrap();
@@ -92,9 +93,13 @@ fn facts(d: &Path, segment: &str) {
     );
     fs::write(d.join("facts.code.json"), code).unwrap();
     let pointer = format!(
-        r#"[{{"segment": "{segment}", "address": "{:#x}", "width": 8, "target": "{:#x}", "target_kind": "routine", "target_row": "{:#x}", "sure": true, "why": "test"}}]"#,
+        r#"[{{"segment": "{segment}", "address": "{:#x}", "width": 8, "target": "{:#x}", "target_kind": "routine", "target_row": "{:#x}", "sure": true, "why": "test"}},
+            {{"segment": "{segment}", "address": "{:#x}", "width": 8, "target": "{:#x}", "target_kind": "label", "target_row": "{:#x}", "sure": true, "why": "test"}}]"#,
         LOAD + 0x1000,
         LOAD + 0x100,
+        LOAD + 0x100,
+        LOAD + 0x1008,
+        LOAD + 0x110,
         LOAD + 0x100
     );
     fs::write(d.join("facts.pointers.json"), pointer).unwrap();
@@ -190,6 +195,11 @@ fn an_origin_image_is_sgis_data_our_code_and_jumps_in_the_vector_slots() {
         let pointer: [u8; 8] = prom[0x1000..0x1008].try_into().unwrap();
         let leaf = if order == "mips64" { u64::from_be_bytes(pointer) } else { u64::from_le_bytes(pointer) };
         assert!(leaf != LOAD + 0x100 && (LOAD + 0x20..LOAD + 0x140).contains(&leaf), "{leaf:#x}\n{said}");
+        // a pointer into `leaf`'s middle has no address of ours, and the link says it kept SGI's
+        let label: [u8; 8] = prom[0x1008..0x1010].try_into().unwrap();
+        let label = if order == "mips64" { u64::from_be_bytes(label) } else { u64::from_le_bytes(label) };
+        assert_eq!(label, LOAD + 0x110);
+        assert!(said.contains("pointers into a routine: 1 kept at SGI's address"), "{said}");
         // each slot jumps (or links, as SGI's did) to a routine of ours, the missing one's trap included
         for slot in 0..3 {
             let (j, delay) = (word(&prom, order, 8 * slot), word(&prom, order, 8 * slot + 4));
