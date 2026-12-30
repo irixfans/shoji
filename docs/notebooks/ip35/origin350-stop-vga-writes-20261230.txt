@@ -1,0 +1,17 @@
+# Writes to the VGA card's ports inside the HAL's font load, PORT=VALUE in hex, from QEMU's vga_cirrus_write_io trace. origin350-stop, 2026-12-30, QEMU sgi-origami-11.1.90-24.
+# The load starts after 3cf=02 (its font bytes are memory writes, not traced) and ends at the next 3c4=02.
+
+# HAL without the raise, stopdesk.exe busy, firmware with the RAM trim: failed
+3c4=02 3c5=04 3c4=04 3c5=07 3ce=05 3cf=00 3ce=06 3cf=04 3ce=04 3cf=02 3c5=01 3c5=02 3c5=04 3c5=08 3c5=01 3c5=02 3c5=04 3c4=02 3c5=03 3c4=04 3c5=02 3ce=05 3cf=10 3ce=06 3cf=0e 3ce=04 3cf=00
+
+# HAL without the raise, stopdesk.exe busy, firmware without the RAM trim: failed
+3c4=02 3c5=04 3c4=04 3c5=07 3ce=05 3cf=00 3ce=06 3cf=04 3ce=04 3cf=02 3c4=02 3c5=03 3c4=04 3c5=02 3ce=05 3cf=10 3ce=06 3cf=0e 3ce=04 3cf=00 3c5=01 3c5=02 3c5=04 3c5=08 3c5=01 3c5=02 3c5=04 3c5=08 3c5=01 3c5=02 3c5=04 3c5=08 3c5=01 3c5=02 3c5=04
+
+# HAL without the raise, plain: ok
+3c4=02 3c5=04 3c4=04 3c5=07 3ce=05 3cf=00 3ce=06 3cf=04 3ce=04 3cf=02 3c4=02 3c5=03 3c4=04 3c5=02 3ce=05 3cf=10 3ce=06 3cf=0e 3ce=04 3cf=00
+
+# HAL with the raise, stopdesk.exe busy: ok
+3c4=02 3c5=04 3c4=04 3c5=07 3ce=05 3cf=00 3ce=06 3cf=04 3ce=04 3cf=02 3c4=02 3c5=03 3c4=04 3c5=02 3ce=05 3cf=10 3ce=06 3cf=0e 3ce=04 3cf=00
+
+# HAL with the raise, stopdesk.exe busy: ok
+3c4=02 3c5=04 3c4=04 3c5=07 3ce=05 3cf=00 3ce=06 3cf=04 3ce=04 3cf=02 3c4=02 3c5=03 3c4=04 3c5=02 3ce=05 3cf=10 3ce=06 3cf=0e 3ce=04 3cf=00

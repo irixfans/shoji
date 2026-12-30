@@ -1,0 +1,30 @@
+# origin350-dump, 2026-12-30, shoji 6219eed4d, QEMU sgi-origami-11.1.90-24: STOP 0xA before the check raised its own STOP. No dump was written.
+2 System Processors [2044 MB Memory] MultiProcessor Kernel
+.........bcm570x: DriverEntry
+bcm570x: initialize
+bcm570x: BCM5701 at bus address 00020000
+bcm570x: ring block at bus address 845af000
+bcm570x: station address high 00000800
+bcm570x: station address low 69123456
+bcm570x: PHY id 00206110
+bcm570x: boot code handshake 00000001
+bcm570x: up, bus level 00000004
+bcm570x: register miniport status 00000000
+
+*** STOP: 0x0000000A (0x00000000,0x00000002,0x00000000,0x801896CC)
+IRQL_NOT_LESS_OR_EQUAL*** 801896CC has base at 800E0000 - ntoskrnl.exe
+
+Machine State at Call to Bug Check PC : 801B8460 PSR : A000FC81
+AT :C0000000  V0 :D0000006  V1 :       0  A0 :       A
+A1 :       0  A2 :       2  A3 :       0  T0 :       0
+T1 :801896CC  T2 :       0  T3 :80000000  T4 :       1
+T5 :       0  T6 :       1  T7 :84583E00  T8 :       0
+S7 :       0  S8 :ED2987B8  GP :801D7A98  SP :ED2987B8
+RA :801B8460  LO :       0  HI :       0  FSR:       0
+Callee-Sp Return-Ra  Dll Base - Name
+ ED2987B8 801B8460 : 800E0000 - ntoskrnl.exe
+ ED2987B8 801B8464 : 800E0000 - ntoskrnl.exe
+ ED2987B8 801B8464 : 800E0000 - ntoskrnl.exe
+
+IRQL : 8, DPC Active : FALSE, SYSVER 0xf0000565
+Processor Id 15.65, Icache : 32768, Dcache : 32768

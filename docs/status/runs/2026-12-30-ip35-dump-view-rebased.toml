@@ -1,0 +1,18 @@
+main = "53547bd80"
+qemu = "sgi-origami-11.1.90-24"
+iris = "2311cb13d"
+
+[[run]]
+check = "tezro-profile"
+date = 2026-12-30T12:44:28-07:00
+verdict = "pass"
+
+[[run]]
+check = "onyx350-profile"
+date = 2026-12-30T12:47:31-07:00
+verdict = "pass"
+
+[[run]]
+check = "origin350-dump"
+date = 2026-12-30T13:13:05-07:00
+verdict = "fail"

@@ -1,0 +1,18 @@
+main = "6219eed4d"
+qemu = "sgi-origami-11.1.90-24"
+iris = "2311cb13d"
+
+[[run]]
+check = "origin350-stop"
+date = 2026-12-30T10:56:07-07:00
+verdict = "pass"
+
+[[run]]
+check = "tezro-vpro-blank-iso-setup"
+date = 2026-12-30T11:00:05-07:00
+verdict = "pass"
+
+[[run]]
+check = "origin350-dump"
+date = 2026-12-30T11:21:54-07:00
+verdict = "fail"
