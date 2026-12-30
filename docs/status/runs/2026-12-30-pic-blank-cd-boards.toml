@@ -1,0 +1,23 @@
+main = "af70158fd"
+qemu = "sgi-origami-11.1.90-24"
+iris = "2311cb13d"
+
+[[run]]
+check = "tezro-vpro-blank-iso-setup"
+date = 2026-12-30T06:13:39-07:00
+verdict = "pass"
+
+[[run]]
+check = "onyx350-kona-blank-iso-setup"
+date = 2026-12-30T06:20:11-07:00
+verdict = "pass"
+
+[[run]]
+check = "onyx350-vpro-blank-iso-setup"
+date = 2026-12-30T06:32:06-07:00
+verdict = "pass"
+
+[[run]]
+check = "origin300-blank-iso-setup"
+date = 2026-12-30T06:38:37-07:00
+verdict = "pass"

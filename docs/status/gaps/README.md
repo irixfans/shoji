@@ -97,9 +97,9 @@ Items by stream and status. Generated from the tables of this directory.
 | [ip27](ip27.md) | 35 | 1 | 1 | 2 | 0 | 0 | 4 | 1 | 44 |
 | [ip30](ip30.md) | 21 | 2 | 0 | 1 | 0 | 1 | 4 | 1 | 30 |
 | [ip32](ip32.md) | 21 | 1 | 1 | 1 | 0 | 4 | 4 | 2 | 34 |
-| [ip35](ip35.md) | 57 | 1 | 7 | 1 | 1 | 0 | 2 | 4 | 73 |
+| [ip35](ip35.md) | 58 | 1 | 6 | 1 | 1 | 0 | 2 | 4 | 73 |
 | this page (TOOL) | 5 | 0 | 1 | 2 | 0 | 0 | 0 | 0 | 8 |
-| **all** | **248** | **12** | **42** | **14** | **6** | **8** | **42** | **18** | **390** |
+| **all** | **249** | **12** | **41** | **14** | **6** | **8** | **42** | **18** | **390** |
 
 Code items (`needs_code`) by size. S is under a day, M is several files in one crate or directory, L is a new subsystem.
 
@@ -111,9 +111,9 @@ Code items (`needs_code`) by size. S is under a day, M is several files in one c
 | [ip27](ip27.md) | 0 | 0 | 0 | 0 |
 | [ip30](ip30.md) | 0 | 0 | 0 | 0 |
 | [ip32](ip32.md) | 0 | 1 | 0 | 1 |
-| [ip35](ip35.md) | 4 | 3 | 0 | 7 |
+| [ip35](ip35.md) | 3 | 3 | 0 | 6 |
 | this page (TOOL) | 0 | 1 | 0 | 1 |
-| **all** | **15** | **14** | **12** | **41** |
+| **all** | **14** | **14** | **12** | **40** |
 
 ## Guest-run sweep
 

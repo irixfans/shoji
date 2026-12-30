@@ -1,0 +1,18 @@
+main = "1603d2d82"
+qemu = "sgi-origami-11.1.90-24"
+iris = "2311cb13d"
+
+[[run]]
+check = "origin350-blank-iso-setup"
+date = 2026-12-30T05:00:03-07:00
+verdict = "pass"
+
+[[run]]
+check = "onyx350-blank-iso-setup"
+date = 2026-12-30T05:28:17-07:00
+verdict = "pass"
+
+[[run]]
+check = "tezro-blank-iso-setup"
+date = 2026-12-30T05:47:28-07:00
+verdict = "pass"

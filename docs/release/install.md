@@ -118,7 +118,7 @@ There are two ways through Setup:
 | O2 | Yes | Yes, with `firmware/devarc/flash-o2.bin` |
 | Origin 200 and 2000 | Yes | Yes |
 | Origin 300 and Fuel | Yes | Yes |
-| Origin 350, Tezro, Onyx 350 | Yes | Not tested |
+| Origin 350, Tezro, Onyx 350 | Yes | Yes |
 
 ### 1. Make the install CD
 

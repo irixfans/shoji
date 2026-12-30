@@ -1,0 +1,317 @@
+devarc: bring-up and diagnostics firmware
+RAM 4080 MiB from the banks sized (its top answers)
+board IP53 (Onyx 350), CPU R16000, RAM 4080 MiB
+Count clock 504993001 Hz, measured against the Bedrock's real-time counter
+PIC head 0: id 0x3d102049, PCI, bus speed code 0, little-endian
+PIC head 1: id 0x3d112049, PCI, bus speed code 0, little-endian
+PIC at widget 15, Bedrock at widget 0xb (read from its widget control register), IOC4 console at 0xc3600380
+PIC head 0 device 1: 10a9:100a class 0b4000
+PIC head 0 device 2: 1033:0035 class 0c0310
+PIC head 0 device 3: 1077:1216 class 010000
+PIC head 0 device 4: 14e4:1645 class 020000
+scsi(0) target 1: QEMU    QEMU HARDDISK   2.5+ 2048 MiB, 512-byte blocks
+scsi(0) target 4: QEMU    QEMU CD-ROM     2.5+ 579 MiB, 2048-byte blocks
+InfiniteReality4 pipe at widget 10: crossbar word 0x3d100001, 4 credits, revision 0, lane rule Reversed, SYS_END true, 262144 map RAM entries, board kind 6
+text-mode frame at 0xf800000, 8 MiB kept
+no partition on the disk: running ARCINST from the CD
+  Arc Installation Program Version 4.00
+  Copyright (c) 1991-1996 Microsoft Corporation          Configure Partitions
+          Exit
+Configure Partitions
+          Create System Partition
+          Delete Partition
+          Make Existing Partition into System Partition
+          Exit
+Create System Partition
+ Enter size in MB (1-2048): 6
+ Partition successfully created.
+ Press any key to continue...
+ Formatting scsi(0)disk(1)rdisk(0)partition(1)
+ ... 100 percent formatted.
+ Partition formatted successfully.
+ Press any key to continue...
+          Create System Partition
+          Delete Partition
+          Make Existing Partition into System Partition
+          Exit
+Create System Partition
+  Arc Installation Program Version 4.00
+  Copyright (c) 1991-1996 Microsoft Corporation          Configure Partitions
+          Exit
+Configure Partitions
+[arc] ARCINST returned 0
+no NT system on disk: running Setup from the CD
+SPB at 0x1000, vector 35 entries at 0x1800, restart block 0xa0003000
+memory descriptors:
+  type 0 ExceptionBlock       base 0x00000000 size 0x1000 (4 KiB)
+  type 1 SystemParameterBlock base 0x00001000 size 0x1000 (4 KiB)
+  type 6 FirmwarePermanent    base 0x00002000 size 0x1e000 (120 KiB)
+  type 5 FirmwareTemporary    base 0x00020000 size 0x40000 (256 KiB)
+  type 2 FreeMemory           base 0x00060000 size 0x5a0000 (5760 KiB)
+  type 4 LoadedProgram        base 0x00600000 size 0xd000 (52 KiB)
+  type 2 FreeMemory           base 0x0060d000 size 0xf1f3000 (247756 KiB)
+  type 6 FirmwarePermanent    base 0x0f800000 size 0x800000 (8192 KiB)
+  type 2 FreeMemory           base 0x10000000 size 0x10000000 (262144 KiB)
+  type 6 FirmwarePermanent    base 0x20000000 size 0x1000 (4 KiB)
+  type 2 FreeMemory           base 0x20001000 size 0xdefff000 (3653628 KiB)
+configuration tree:
+  class 0 type 0 key 0 flags 0x0 cfg 116 id 'SGI-IP35_mp'
+    class 1 type 1 key 0 flags 0x0 cfg 0 id 'MIPS-R16000'
+      class 2 type 3 key 17170435 flags 0x0 cfg 0 id ''
+      class 2 type 4 key 17104899 flags 0x0 cfg 0 id ''
+      class 1 type 2 key 0 flags 0x0 cfg 0 id 'MIPS-R16000FPC'
+    class 1 type 1 key 1 flags 0x0 cfg 0 id 'MIPS-R16000'
+      class 2 type 3 key 17170435 flags 0x0 cfg 0 id ''
+      class 2 type 4 key 17104899 flags 0x0 cfg 0 id ''
+      class 1 type 2 key 1 flags 0x0 cfg 0 id 'MIPS-R16000FPC'
+    class 1 type 1 key 2 flags 0x0 cfg 0 id 'MIPS-R16000'
+      class 2 type 3 key 17170435 flags 0x0 cfg 0 id ''
+      class 2 type 4 key 17104899 flags 0x0 cfg 0 id ''
+      class 1 type 2 key 2 flags 0x0 cfg 0 id 'MIPS-R16000FPC'
+    class 1 type 1 key 3 flags 0x0 cfg 0 id 'MIPS-R16000'
+      class 2 type 3 key 17170435 flags 0x0 cfg 0 id ''
+      class 2 type 4 key 17104899 flags 0x0 cfg 0 id ''
+      class 1 type 2 key 3 flags 0x0 cfg 0 id 'MIPS-R16000FPC'
+    class 3 type 12 key 0 flags 0x0 cfg 0 id 'IOC4'
+      class 4 type 19 key 0 flags 0x50 cfg 72 id 'SGI-KONA'
+      class 4 type 22 key 0 flags 0x20 cfg 0 id 'IOC4-PS2'
+        class 5 type 32 key 0 flags 0x20 cfg 0 id 'SGI-IOC4-KEYB'
+      class 4 type 21 key 0 flags 0x20 cfg 0 id 'IOC4-PS2'
+        class 5 type 31 key 0 flags 0x20 cfg 0 id 'SGI-IOC4M'
+    class 3 type 12 key 0 flags 0x0 cfg 0 id 'PCI'
+      class 4 type 17 key 0 flags 0x60 cfg 40 id 'IOC4-UART'
+    class 3 type 10 key 0 flags 0x0 cfg 0 id 'QL12160'
+      class 4 type 13 key 1 flags 0x0 cfg 0 id ''
+        class 5 type 25 key 0 flags 0x60 cfg 0 id 'QEMU    QEMU HARDDISK   2.5+'
+      class 4 type 15 key 4 flags 0x0 cfg 0 id ''
+        class 5 type 26 key 0 flags 0x26 cfg 0 id 'QEMU    QEMU CD-ROM     2.5+'
+executing scsi(0)cdrom(4)fdisk(0)\mips\setupldr
+
+ Windows NT Setup
+
+  Setup is loading files (Windows NT Executive)...
+Setup is loading files (Hardware Abstraction Layer)...
+Setup is loading files (Windows NT Configuration Data)...
+Setup is loading files (Setup Font)...
+Setup is loading files (Locale-Specific Data)...
+Setup is loading files (Locale-Specific Data)...
+Setup is loading files (Locale-Specific Data)...
+Setup is loading files (Windows NT Setup)...
+Setup is loading files (Windows NT Setup)...
+Setup is loading files (PCMCIA Support)...
+Setup is loading files (noname)...
+Setup is loading files (noname)...
+Setup is loading files (noname)...
+Setup is loading files (SCSI Port Driver)...
+Setup is loading files (SGI ISP12160 SCSI Controller)...
+Setup is loading files (ESDI/IDE Hard Disk)...
+Setup is loading files (Windows NT File System (NTFS))...
+Setup is loading files (Video Driver)...
+Setup is loading files (Video Driver)...
+Setup is loading files (Floppy Disk Driver)...
+Setup is loading files (SCSI CD-ROM)...
+Setup is loading files (SCSI CD-ROM)...
+Setup is loading files (SCSI Disk)...
+Setup is loading files (SCSI Floppy Disk)...
+Setup is loading files (Keyboard Driver)...
+Setup is loading files (Keyboard Driver)...
+Setup is loading files (FAT File System)...
+Setup is loading files (CD-ROM File System)...                                Sindows HAL (IP35): Bedrock 0x2c110049, PIC 0x3d102049 at widget 15, nasid 0, cpu A, Count 505089641 Hz
+Microsoft (R) Windows NT (TM) Version 4.0 (Build 1381).
+2 System Processors [4072 MB Memory] MultiProcessor Kernel
+ioc3kbd: no IOC3
+ioc4kbd: IOC4 at bus address 10000000
+ioc4kbd: keyboard reset replies 00aafa02
+ioc4kbd: keyboard enable replies 0000fa01
+ioc4kbd: mouse reset replies 00aafa03
+ioc4kbd: mouse enable replies 0000fa01
+ioc4kbd: ready
+usbohci: EHCI function at slot 00000042
+usbohci: EHCI leaves the ports to the OpenHCI controllers
+usbohci: controller at slot 00000002
+usbohci: bus address 10608000
+usbohci: pool at bus address 97f99000
+usbohci: root hub ports 00000002
+usbohci: devices on the bus 00000000
+usbohci: HID boot interfaces 00000000
+usbohci: controller at slot 00000022
+usbohci: bus address 10609000
+usbohci: pool at bus address 97f98000
+usbohci: root hub ports 00000002
+usbohci: devices on the bus 00000000
+usbohci: HID boot interfaces 00000000
+usbohci: ready
+kona.sys: board InfiniteReality4 (board set 6)
+kona.sys: firmware file arm1.u not found, the pipe keeps its textport
+kona.sys: pipe at widget 10 attached, 1280x1024x32
+
+devarc: bring-up and diagnostics firmware
+RAM 4080 MiB from the banks sized (its top answers)
+board IP53 (Onyx 350), CPU R16000, RAM 4080 MiB
+Count clock 504922031 Hz, measured against the Bedrock's real-time counter
+PIC head 0: id 0x3d102049, PCI, bus speed code 0, little-endian
+PIC head 1: id 0x3d112049, PCI, bus speed code 0, little-endian
+PIC at widget 15, Bedrock at widget 0xb (read from its widget control register), IOC4 console at 0xc3600380
+PIC head 0 device 1: 10a9:100a class 0b4000
+PIC head 0 device 2: 1033:0035 class 0c0310
+PIC head 0 device 3: 1077:1216 class 010000
+PIC head 0 device 4: 14e4:1645 class 020000
+scsi(0) target 1: QEMU    QEMU HARDDISK   2.5+ 2048 MiB, 512-byte blocks
+scsi(0) target 4: QEMU    QEMU CD-ROM     2.5+ 579 MiB, 2048-byte blocks
+InfiniteReality4 pipe at widget 10: crossbar word 0x3d100001, 4 credits, revision 0, lane rule Reversed, SYS_END true, 262144 map RAM entries, board kind 6
+text-mode frame at 0xf800000, 8 MiB kept
+boot variables derived from the NT layout on disk
+SPB at 0x1000, vector 35 entries at 0x1800, restart block 0xa0003000
+memory descriptors:
+  type 0 ExceptionBlock       base 0x00000000 size 0x1000 (4 KiB)
+  type 1 SystemParameterBlock base 0x00001000 size 0x1000 (4 KiB)
+  type 6 FirmwarePermanent    base 0x00002000 size 0x1e000 (120 KiB)
+  type 5 FirmwareTemporary    base 0x00020000 size 0x40000 (256 KiB)
+  type 2 FreeMemory           base 0x00060000 size 0xf7a0000 (253568 KiB)
+  type 6 FirmwarePermanent    base 0x0f800000 size 0x800000 (8192 KiB)
+  type 2 FreeMemory           base 0x10000000 size 0x10000000 (262144 KiB)
+  type 6 FirmwarePermanent    base 0x20000000 size 0x1000 (4 KiB)
+  type 2 FreeMemory           base 0x20001000 size 0xdefff000 (3653628 KiB)
+configuration tree:
+  class 0 type 0 key 0 flags 0x0 cfg 116 id 'SGI-IP35_mp'
+    class 1 type 1 key 0 flags 0x0 cfg 0 id 'MIPS-R16000'
+      class 2 type 3 key 17170435 flags 0x0 cfg 0 id ''
+      class 2 type 4 key 17104899 flags 0x0 cfg 0 id ''
+      class 1 type 2 key 0 flags 0x0 cfg 0 id 'MIPS-R16000FPC'
+    class 1 type 1 key 1 flags 0x0 cfg 0 id 'MIPS-R16000'
+      class 2 type 3 key 17170435 flags 0x0 cfg 0 id ''
+      class 2 type 4 key 17104899 flags 0x0 cfg 0 id ''
+      class 1 type 2 key 1 flags 0x0 cfg 0 id 'MIPS-R16000FPC'
+    class 1 type 1 key 2 flags 0x0 cfg 0 id 'MIPS-R16000'
+      class 2 type 3 key 17170435 flags 0x0 cfg 0 id ''
+      class 2 type 4 key 17104899 flags 0x0 cfg 0 id ''
+      class 1 type 2 key 2 flags 0x0 cfg 0 id 'MIPS-R16000FPC'
+    class 1 type 1 key 3 flags 0x0 cfg 0 id 'MIPS-R16000'
+      class 2 type 3 key 17170435 flags 0x0 cfg 0 id ''
+      class 2 type 4 key 17104899 flags 0x0 cfg 0 id ''
+      class 1 type 2 key 3 flags 0x0 cfg 0 id 'MIPS-R16000FPC'
+    class 3 type 12 key 0 flags 0x0 cfg 0 id 'IOC4'
+      class 4 type 19 key 0 flags 0x50 cfg 72 id 'SGI-KONA'
+      class 4 type 22 key 0 flags 0x20 cfg 0 id 'IOC4-PS2'
+        class 5 type 32 key 0 flags 0x20 cfg 0 id 'SGI-IOC4-KEYB'
+      class 4 type 21 key 0 flags 0x20 cfg 0 id 'IOC4-PS2'
+        class 5 type 31 key 0 flags 0x20 cfg 0 id 'SGI-IOC4M'
+    class 3 type 12 key 0 flags 0x0 cfg 0 id 'PCI'
+      class 4 type 17 key 0 flags 0x60 cfg 40 id 'IOC4-UART'
+    class 3 type 10 key 0 flags 0x0 cfg 0 id 'QL12160'
+      class 4 type 13 key 1 flags 0x0 cfg 0 id ''
+        class 5 type 25 key 0 flags 0x60 cfg 0 id 'QEMU    QEMU HARDDISK   2.5+'
+      class 4 type 15 key 4 flags 0x0 cfg 0 id ''
+        class 5 type 26 key 0 flags 0x26 cfg 0 id 'QEMU    QEMU CD-ROM     2.5+'
+executing scsi(0)disk(1)rdisk(0)partition(1)\os\winnt40\osloader.exe
+OS Loader V4.00
+
+Press spacebar NOW to invoke Hardware Profile/Last Known Good menu
+............Sindows HAL (IP35): Bedrock 0x2c110049, PIC 0x3d102049 at widget 15, nasid 0, cpu A, Count 504951146 Hz
+Microsoft (R) Windows NT (TM) Version 4.0 (Build 1381: Service Pack 1).
+2 System Processors [4072 MB Memory] MultiProcessor Kernel
+ioc4kbd: IOC4 at bus address 10000000
+ioc4kbd: keyboard reset replies 00aafa02
+ioc4kbd: keyboard enable replies 0000fa01
+ioc4kbd: mouse reset replies 00aafa03
+ioc4kbd: mouse enable replies 0000fa01
+ioc4kbd: ready
+kona.sys: board InfiniteReality4 (board set 6)
+kona.sys: firmware file arm1.u not found, the pipe keeps its textport
+kona.sys: pipe at widget 10 attached, 1280x1024x32
+......bcm570x: DriverEntry
+bcm570x: initialize
+bcm570x: BCM5701 at bus address 00020000
+bcm570x: ring block at bus address 97ed4000
+bcm570x: station address high 00000800
+bcm570x: station address low 69e10000
+bcm570x: PHY id 00206110
+bcm570x: boot code handshake 00000001
+bcm570x: up, bus level 00000004
+bcm570x: register miniport status 00000000
+
+devarc: bring-up and diagnostics firmware
+RAM 4080 MiB from the banks sized (its top answers)
+board IP53 (Onyx 350), CPU R16000, RAM 4080 MiB
+Count clock 505006998 Hz, measured against the Bedrock's real-time counter
+PIC head 0: id 0x3d102049, PCI, bus speed code 0, little-endian
+PIC head 1: id 0x3d112049, PCI, bus speed code 0, little-endian
+PIC at widget 15, Bedrock at widget 0xb (read from its widget control register), IOC4 console at 0xc3600380
+PIC head 0 device 1: 10a9:100a class 0b4000
+PIC head 0 device 2: 1033:0035 class 0c0310
+PIC head 0 device 3: 1077:1216 class 010000
+PIC head 0 device 4: 14e4:1645 class 020000
+scsi(0) target 1: QEMU    QEMU HARDDISK   2.5+ 2048 MiB, 512-byte blocks
+scsi(0) target 4: QEMU    QEMU CD-ROM     2.5+ 579 MiB, 2048-byte blocks
+InfiniteReality4 pipe at widget 10: crossbar word 0x3d100001, 4 credits, revision 0, lane rule Reversed, SYS_END true, 262144 map RAM entries, board kind 6
+text-mode frame at 0xf800000, 8 MiB kept
+boot variables derived from the NT layout on disk
+SPB at 0x1000, vector 35 entries at 0x1800, restart block 0xa0003000
+memory descriptors:
+  type 0 ExceptionBlock       base 0x00000000 size 0x1000 (4 KiB)
+  type 1 SystemParameterBlock base 0x00001000 size 0x1000 (4 KiB)
+  type 6 FirmwarePermanent    base 0x00002000 size 0x1e000 (120 KiB)
+  type 5 FirmwareTemporary    base 0x00020000 size 0x40000 (256 KiB)
+  type 2 FreeMemory           base 0x00060000 size 0xf7a0000 (253568 KiB)
+  type 6 FirmwarePermanent    base 0x0f800000 size 0x800000 (8192 KiB)
+  type 2 FreeMemory           base 0x10000000 size 0x10000000 (262144 KiB)
+  type 6 FirmwarePermanent    base 0x20000000 size 0x1000 (4 KiB)
+  type 2 FreeMemory           base 0x20001000 size 0xdefff000 (3653628 KiB)
+configuration tree:
+  class 0 type 0 key 0 flags 0x0 cfg 116 id 'SGI-IP35_mp'
+    class 1 type 1 key 0 flags 0x0 cfg 0 id 'MIPS-R16000'
+      class 2 type 3 key 17170435 flags 0x0 cfg 0 id ''
+      class 2 type 4 key 17104899 flags 0x0 cfg 0 id ''
+      class 1 type 2 key 0 flags 0x0 cfg 0 id 'MIPS-R16000FPC'
+    class 1 type 1 key 1 flags 0x0 cfg 0 id 'MIPS-R16000'
+      class 2 type 3 key 17170435 flags 0x0 cfg 0 id ''
+      class 2 type 4 key 17104899 flags 0x0 cfg 0 id ''
+      class 1 type 2 key 1 flags 0x0 cfg 0 id 'MIPS-R16000FPC'
+    class 1 type 1 key 2 flags 0x0 cfg 0 id 'MIPS-R16000'
+      class 2 type 3 key 17170435 flags 0x0 cfg 0 id ''
+      class 2 type 4 key 17104899 flags 0x0 cfg 0 id ''
+      class 1 type 2 key 2 flags 0x0 cfg 0 id 'MIPS-R16000FPC'
+    class 1 type 1 key 3 flags 0x0 cfg 0 id 'MIPS-R16000'
+      class 2 type 3 key 17170435 flags 0x0 cfg 0 id ''
+      class 2 type 4 key 17104899 flags 0x0 cfg 0 id ''
+      class 1 type 2 key 3 flags 0x0 cfg 0 id 'MIPS-R16000FPC'
+    class 3 type 12 key 0 flags 0x0 cfg 0 id 'IOC4'
+      class 4 type 19 key 0 flags 0x50 cfg 72 id 'SGI-KONA'
+      class 4 type 22 key 0 flags 0x20 cfg 0 id 'IOC4-PS2'
+        class 5 type 32 key 0 flags 0x20 cfg 0 id 'SGI-IOC4-KEYB'
+      class 4 type 21 key 0 flags 0x20 cfg 0 id 'IOC4-PS2'
+        class 5 type 31 key 0 flags 0x20 cfg 0 id 'SGI-IOC4M'
+    class 3 type 12 key 0 flags 0x0 cfg 0 id 'PCI'
+      class 4 type 17 key 0 flags 0x60 cfg 40 id 'IOC4-UART'
+    class 3 type 10 key 0 flags 0x0 cfg 0 id 'QL12160'
+      class 4 type 13 key 1 flags 0x0 cfg 0 id ''
+        class 5 type 25 key 0 flags 0x60 cfg 0 id 'QEMU    QEMU HARDDISK   2.5+'
+      class 4 type 15 key 4 flags 0x0 cfg 0 id ''
+        class 5 type 26 key 0 flags 0x26 cfg 0 id 'QEMU    QEMU CD-ROM     2.5+'
+executing scsi(0)disk(1)rdisk(0)partition(1)\os\winnt40\osloader.exe
+OS Loader V4.00
+
+Press spacebar NOW to invoke Hardware Profile/Last Known Good menu
+............Sindows HAL (IP35): Bedrock 0x2c110049, PIC 0x3d102049 at widget 15, nasid 0, cpu A, Count 505028890 Hz
+Microsoft (R) Windows NT (TM) Version 4.0 (Build 1381: Service Pack 1).
+2 System Processors [4072 MB Memory] MultiProcessor Kernel
+ice1724: no ICE1724 on any PCI bus
+ioc4kbd: IOC4 at bus address 10000000
+ioc4kbd: keyboard reset replies 00aafa02
+ioc4kbd: keyboard enable replies 0000fa01
+ioc4kbd: mouse reset replies 00aafa03
+ioc4kbd: mouse enable replies 0000fa01
+ioc4kbd: ready
+kona.sys: board InfiniteReality4 (board set 6)
+kona.sys: firmware file arm1.u not found, the pipe keeps its textport
+kona.sys: pipe at widget 10 attached, 1280x1024x32
+......bcm570x: DriverEntry
+bcm570x: initialize
+bcm570x: BCM5701 at bus address 00020000
+bcm570x: ring block at bus address 97f29000
+bcm570x: station address high 00000800
+bcm570x: station address low 69e10000
+bcm570x: PHY id 00206110
+bcm570x: boot code handshake 00000001
+bcm570x: up, bus level 00000004
+bcm570x: register miniport status 00000000
