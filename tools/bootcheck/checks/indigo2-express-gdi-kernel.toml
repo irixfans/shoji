@@ -1,6 +1,6 @@
 name = "indigo2-express-gdi-kernel"
-about = """indigo2-express-gdi with the console pair of the IRIX kernel in EXPRESS_FILES, which has no RECTCOPY: the same scene and bar hashes, with every screen copy pushed from the mirror."""
-run = "IRIS=.../iris-dir EXPRESS_FILES=.../vh-dir tools/bootcheck/boot indigo2-express-gdi-kernel"
+about = """indigo2-express-gdi with the console pair of the IRIX kernel in EXPRESS_KERNEL_FILES, which has no RECTCOPY: the same scene and bar hashes, with every screen copy pushed from the mirror."""
+run = "IRIS=.../iris-dir EXPRESS_KERNEL_FILES=.../vh-dir tools/bootcheck/boot indigo2-express-gdi-kernel"
 
 # the HAL's text head says on serial why it did not start (files, lane, probe, screen, timing, a stopped FIFO); none of those may show
 [[absent]]

@@ -4864,6 +4864,14 @@ class IndyIrisRunWiringTest(unittest.TestCase):
                 self.assertEqual(self.express_files(SHOJI_BENCH=bench, EXPRESS_FILES=other).returncode, 2)
             self.assertEqual(self.express_files(SHOJI_BENCH=bench, EXPRESS_FILES="").returncode, 2)
 
+    def test_the_kernel_pair_check_reads_the_benchs_kernel_pair_whatever_the_env_file_names(self):
+        arm = re.search(r"^indigo2-express-gdi-kernel\) check=.*?;;\n", self.BOOT, re.S | re.M).group(0)
+        script = 'case indigo2-express-gdi-kernel in\n' + arm + 'esac; printenv EXPRESS_FILES'
+        for env, want in (({}, "/bench/ip22/express-files-kernel"), ({"EXPRESS_KERNEL_FILES": "/other"}, "/other")):
+            base = {"PATH": os.environ["PATH"], "SHOJI_BENCH": "/bench", "EXPRESS_FILES": "/bench/ip22/express-files"}
+            r = subprocess.run(["bash", "-c", script], env={**base, **env}, capture_output=True, text=True)
+            self.assertEqual(r.stdout.strip(), want, r.stderr)
+
     def test_the_express_desktop_boots_the_express_setup_disk_on_iris_with_the_xz_board(self):
         self.assertIn("indigo2-express-desktop|indigo2-express-gdi|indigo2-express-gl-scene|indigo2-express-stop|indigo2-express-poweroff) want=indigo2-express-setup ;;", self.BOOT)
         self.assertRegex(self.BOOT, r"(?m)^indigo2-express-desktop\|indigo2-express-gdi\|indigo2-express-gl-scene\|indigo2-express-stop\|indigo2-express-poweroff\) port=ip22 features=\",gr2,indigo2\" iris_machine=indigo2_ip22 express=1")

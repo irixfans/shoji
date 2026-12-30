@@ -555,8 +555,9 @@ case $check in *-blank-iso-setup) blank=1 check=${check/-blank-iso/-iso}; mkdir 
 ip22_rom=""
 case $check in
 indy-rom-desktop) ip22_rom=1 check=indy-le-prom-desktop toml=indy-le-prom-desktop ;;
-# the GDI scene on the kernel's console pair (EXPRESS_FILES names it), which has no screen copy
-indigo2-express-gdi-kernel) check=indigo2-express-gdi toml=indigo2-express-gdi-kernel ;;
+# the GDI scene on the kernel's console pair, which has no screen copy; not EXPRESS_FILES, which bench env files point at the PROM's
+indigo2-express-gdi-kernel) check=indigo2-express-gdi toml=indigo2-express-gdi-kernel
+  export EXPRESS_FILES=${EXPRESS_KERNEL_FILES:-${SHOJI_BENCH:+$SHOJI_BENCH/ip22/express-files-kernel}} ;;
 # attended only: an unattended Setup check reruns itself through setup_disk, which would start the other flash
 indy-rom-iso-setup) [ -z "$blank" ] || { ip22_rom=1 check=indy-iso-setup toml=indy-blank-iso-setup; mkdir -p "$WORK/ctr-$check/home"; } ;;
 esac
