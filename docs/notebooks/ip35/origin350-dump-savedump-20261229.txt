@@ -1,0 +1,20 @@
+Each dumped page against the guest's RAM, saved as the dump began (A: 2048 MiB described; B: 786 pages less).
+
+A, D:\pagefile.sys as "Physical memory dump complete." was printed
+  signature PAGEDUMP, bug check 0xc000021a, 524049 pages listed, 2146508800 bytes wanted
+  runs (first page, pages): 0x0 0x2, 0x0 0x2, 0x20 0x62, 0x84 0x38c, 0x4e0 0x1fb20, 0x20001 0x5ffff
+  same 524040, different 9, missing 0
+A, E:\MEMORY.DMP after the second boot
+  signature PAGEPAGE, 524049 pages listed, 2143289344 bytes
+  same 523254, different 9 (the same pages), missing 786 (0x7fcee to 0x7ffff)
+  against the pagefile above: bytes 4 to 7 of the header differ, nothing else
+A, D:\pagefile.sys after the second boot
+  against the pagefile above: bytes 4 to 7 of the header differ, nothing else
+
+B, E:\MEMORY.DMP after the second boot
+  signature PAGEDUMP, 523263 pages listed, 2143289344 bytes wanted and found
+  same 523254, different 9, missing 0
+  against the pagefile as the dump completed: identical
+
+Pages that differ, A: 0x683 0x464b 0x464c 0x464e 0x464f 0x4651 0x4652 0x7ae6 0x8ccd
+Pages that differ, B: 0x683 0x462b 0x462c 0x462e 0x462f 0x4631 0x4632 0x7e54 0x8ca3
