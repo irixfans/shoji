@@ -1,0 +1,17 @@
+RAM 2048 MiB from the PROM's memory configuration (its top answers)
+board IP53 (Origin 350 or Onyx 350), CPU R16000, RAM 2048 MiB
+executing scsi(0)disk(1)rdisk(0)partition(1)\os\winnt40\osloader.exe
+Sindows HAL (IP35): Bedrock 0x2c110049, PIC 0x3d102049 at widget 15, nasid 0, cpu A, Count 442003786 Hz
+Microsoft (R) Windows NT (TM) Version 4.0 (Build 1381: Service Pack 1).
+2 System Processors [2044 MB Memory] MultiProcessor Kernel
+ioc4kbd: ready
+STOP: c000021a {Fatal System Error}
+Beginning dump of physical memory
+Physical memory dump complete.  Contact your system administrator or
+RAM 2048 MiB from the PROM's memory configuration (its top answers)
+board IP53 (Origin 350 or Onyx 350), CPU R16000, RAM 2048 MiB
+executing scsi(0)disk(1)rdisk(0)partition(1)\os\winnt40\osloader.exe
+Sindows HAL (IP35): Bedrock 0x2c110049, PIC 0x3d102049 at widget 15, nasid 0, cpu A, Count 441859725 Hz
+Microsoft (R) Windows NT (TM) Version 4.0 (Build 1381: Service Pack 1).
+2 System Processors [2044 MB Memory] MultiProcessor Kernel
+ioc4kbd: ready

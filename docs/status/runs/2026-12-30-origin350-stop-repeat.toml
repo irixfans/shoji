@@ -1,0 +1,8 @@
+main = "7eb0c2284"
+qemu = "sgi-origami-11.1.90-24"
+iris = "2311cb13d"
+
+[[run]]
+check = "origin350-stop"
+date = 2026-12-30T04:52:54-07:00
+verdict = "pass"
