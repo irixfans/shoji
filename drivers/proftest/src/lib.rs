@@ -15,6 +15,7 @@ extern "C" {
     fn Sleep(ms: u32);
     fn GetCommandLineA() -> *const u8;
     fn SetThreadAffinityMask(thread: Handle, mask: u32) -> u32;
+    fn SetThreadPriority(thread: Handle, priority: i32) -> i32;
     fn ExitProcess(code: u32) -> !;
     fn CreateFileA(name: *const u8, access: u32, share: u32, security: *mut c_void, disposition: u32, flags: u32, template: Handle) -> Handle;
     fn WriteFile(h: Handle, data: *const u8, len: u32, written: *mut u32, overlapped: *mut c_void) -> i32;
@@ -46,6 +47,7 @@ const FLOOR_INTERVAL: u32 = 1_000;
 const SE_SYSTEM_PROFILE_PRIVILEGE: u32 = 11;
 /// `GetCurrentThread()`: the pseudo handle -2.
 const CURRENT_THREAD: Handle = -2isize as Handle;
+const THREAD_PRIORITY_HIGHEST: i32 = 2;
 const GENERIC_WRITE: u32 = 0x4000_0000;
 const CREATE_ALWAYS: u32 = 2;
 const PATCOPY: u32 = 0x00F0_0021;
@@ -179,6 +181,8 @@ pub unsafe extern "C" fn start() -> ! {
         let st = NtSetIntervalProfile(FLOOR_INTERVAL, 0);
         r.text(b"PROFTEST: interval status ").hex(st as u32).line();
     }
+    // the logon's facts batch may still be running winmsd, which took processor 1 from the loop at the default priority
+    SetThreadPriority(CURRENT_THREAD, THREAD_PRIORITY_HIGHEST);
     let base = (spin as *const () as usize & !0xfff) as *const u8;
     phase(&mut r, 0, base);
     phase(&mut r, 1, base);
