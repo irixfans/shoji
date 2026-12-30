@@ -1,5 +1,33 @@
 # O2 PROM from the decompile-to-Rust pipeline
 
+## 2026-12-30: the chime plays; the little-endian PROM does not read the flash environment
+
+Units r33, facts of chips 7c8dd8e4, QEMU sgi-origami 11.1.90-24, `-trace mace_audio_write`.
+
+**The chime hang** was not the DMA. Every codec write reached QEMU with a zero value (`0x340000`, `0x380000`, ...), so
+the DAC was never enabled, and the write pointer stayed at `0xff0` (197,723 more writes of it in a 420 s boot). The
+unit for `write_codec_reg` (0x81001878) takes the low half of its `u32` parameter at byte offset 2, its big-endian
+place. The decompiler does the same in 0x81020d88, 0x81020e08, 0x81022d00, 0x81031ab8 and 0x8103dc90. `recomp-crate`
+now takes such a piece from the other end on a little-endian CPU. With that the chime plays to its end and the PROM
+goes on. The big-endian image is byte for byte the same as without the change, and reaches its System Maintenance Menu.
+
+**A facts error left in the sound.** The codec's default table at 0x81054330 is read as 32 halfwords, but the facts
+type it `unsigned int[15]` and a word, so the little-endian link swaps each pair. The codec writes differ from the
+big-endian boot's: register 0x1c gets `0x0000` then `0x3800` for `0x4400` then `0x7c00`, register 8 gets `0x8888` for
+`0x8800`, and register 0x1a gets `0x05d5` for `0x0595`. The fix is the facts' type.
+
+**Where it stops now.** After the chime the PROM waits in the keyboard read, under `run_boot_action`, `startup`,
+`getchar` and the ARC `Read`; the screen is black but for the cursor and a few stray pixels. The SCSI timeouts and
+the GBE tile list are the DMA byte order of the 2026-12-29 entry. That the wait is SGI's prompt after a failed
+autoboot is inferred, not seen.
+
+**The environment is not read.** An image packed with `console=d` `AutoLoad=No` behaves as `console=g`: its RAM holds
+`console=g` and `AutoLoad=Yes`, where the big-endian boot's holds what was packed. The flash segment headers are
+big-endian (`SHDR`, the lengths), and translated routines read flash as it is, so 0x81025614 compares the magic word
+`0x52444853` with `0x53484452` and finds no segment. This reading of the unit is the cause as far as the code shows;
+no fix was tried. Reversing all wide flash reads would scramble strings copied a word at a time, so it needs a
+decision on which reads are fields. Not fixed.
+
 ## 2026-12-30: the little-endian image moves to 0x81300000 and reaches the chime
 
 Units r33 (r34 carries a dropped commit), facts of chips 7c8dd8e4, QEMU sgi-origami 11.1.90-24, `--trap-missing`,
