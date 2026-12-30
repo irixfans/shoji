@@ -34,7 +34,7 @@ class OemSetup(unittest.TestCase):
         self.s = parse((HERE / "oemsetup.inf").read_text())
 
     def refs(self, section, key):
-        return [n.strip() for n in keyed(self.s[section]).get(key, "").split(",") if n.strip()]
+        return [n.strip() for n in keyed(self.s.get(section, [])).get(key, "").split(",") if n.strip()]
 
     def test_install_sections_exist(self):
         for sec in ("kona", "defaultinstall"):
@@ -45,6 +45,10 @@ class OemSetup(unittest.TestCase):
                     self.assertIn(n.lower(), self.s, n)
             svc = self.s[sec + ".services"][0].split("=", 1)[1].split(",")
             self.assertIn(svc[2].strip().lower(), self.s)
+
+    def test_the_applet_adds_the_device_values_from_software_settings(self):
+        self.assertEqual(self.refs("kona.softwaresettings", "addreg"), ["Kona.Device"])
+        self.assertNotIn("Kona.Device", self.refs("kona", "addreg"))
 
     def test_every_copied_file_is_on_the_disk_list(self):
         listed = set(keyed(self.s["sourcedisksfiles"]))

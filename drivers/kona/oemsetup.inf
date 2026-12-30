@@ -16,7 +16,11 @@ Provider  = %Provider%
 
 [Kona]
 CopyFiles = Kona.Sys, Kona.Dll, Kona.Icd
-AddReg    = Kona.Device, OpenGLDrivers
+AddReg    = OpenGLDrivers
+
+; the Display applet's split install form, as in the CD's display.inf
+[Kona.SoftwareSettings]
+AddReg = Kona.Device
 
 [Kona.Services]
 AddService = kona, 0x00000002, Kona.Service

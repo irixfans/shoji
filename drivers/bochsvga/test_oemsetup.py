@@ -48,7 +48,7 @@ class Inf(unittest.TestCase):
         self.assertIn("HKR,,InstalledDisplayDrivers,%REG_MULTI_SZ%,framebuf", lines)
         self.assertIn("HKR,,VgaCompatible,%REG_DWORD%,0", lines)
 
-    def test_every_display_inf_keeps_addservice_out_of_the_install_section(self):
+    def test_every_display_inf_has_the_split_install_sections(self):
         # the NT 4.0 Display applet refused a driver whose AddService sat in the install section
         for path in sorted(HERE.parent.glob("*/oemsetup.inf")):
             inf = parse(path.read_text(errors="replace"))
@@ -57,6 +57,7 @@ class Inf(unittest.TestCase):
                     with self.subTest(inf=path.parent.name, model=model):
                         self.assertNotIn("addservice", kv(inf[model]))
                         self.assertIn("addservice", kv(inf[model + ".services"]))
+                        self.assertIn("addreg", kv(inf.get(model + ".softwaresettings", [])))
 
     def test_it_copies_only_our_miniport_and_no_microsoft_file(self):
         self.assertEqual(self.inf["bochsvga.miniport"], ["bochsvga.sys"])
