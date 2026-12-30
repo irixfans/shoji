@@ -581,11 +581,43 @@ fn on_the_bus(mut text: String, ram: &'static [Range<u32>]) -> Result<(String, u
     Ok((text, bus.ram, through))
 }
 
-/// Where the decompiler reads a piece of a scalar by its big-endian offset: (offset argument, the offset on each CPU).
-#[derive(Default)]
-struct Pieces {
+/// The RAM words the units store or load whole at a constant address, by physical address.
+struct Words {
+    ram: &'static [Range<u32>],
+    at: BTreeSet<u64>,
+}
+
+impl<'a> syn::visit::Visit<'a> for Words {
+    fn visit_expr_cast(&mut self, c: &'a syn::ExprCast) {
+        if let syn::Type::Ptr(to) = &*c.ty {
+            let fixed = constant(&c.expr).filter(|&a| Class::of(a, self.ram) == Class::Fixed);
+            if let (Some(4), Some(a)) = (width(&to.elem), fixed) {
+                self.at.insert(a & 0x1fff_ffff);
+            }
+        }
+        syn::visit::visit_expr_cast(self, c);
+    }
+}
+
+/// Where the decompiler reads a piece of a scalar by its big-endian place: the text, and what each CPU has there.
+struct Pieces<'w> {
+    words: &'w BTreeSet<u64>,
     widths: BTreeMap<String, u64>,
-    at: Vec<(Range<usize>, u64, u64)>,
+    bytes: BTreeSet<String>,
+    at: Vec<(Range<usize>, String, String)>,
+}
+
+/// `base.offset(n)` and the constant a statement stores there.
+fn byte_store(s: &syn::Stmt) -> Option<(String, &syn::Expr, u64, u64)> {
+    let syn::Stmt::Expr(syn::Expr::Call(call), _) = s else { return None };
+    let syn::Expr::Path(f) = &*call.func else { return None };
+    let (Some(syn::Expr::MethodCall(m)), Some(value)) = (call.args.first(), call.args.get(1)) else { return None };
+    let store = &f.path.segments.last()?.ident;
+    if (store != "write_volatile" && store != "bus_write") || m.method != "offset" {
+        return None;
+    }
+    let offset = m.args.first()?;
+    Some((ident(&m.receiver)?, offset, constant(offset)?, constant(value)?))
 }
 
 fn width(t: &syn::Type) -> Option<u64> {
@@ -594,15 +626,36 @@ fn width(t: &syn::Type) -> Option<u64> {
         .find_map(|(w, names)| is_type(t, &names).then_some(w))
 }
 
-impl<'a> syn::visit::Visit<'a> for Pieces {
+impl<'a> syn::visit::Visit<'a> for Pieces<'_> {
     fn visit_item_fn(&mut self, f: &'a syn::ItemFn) {
         self.widths.clear();
+        self.bytes.clear();
         syn::visit::visit_item_fn(self, f);
+    }
+
+    /// A word of three zero bytes and a value is SGI's one word store, split by the decompiler.
+    fn visit_block(&mut self, b: &'a syn::Block) {
+        for four in b.stmts.windows(4) {
+            let Some(s) = four.iter().map(byte_store).collect::<Option<Vec<_>>>() else { continue };
+            let (base, first) = (&s[0].0, s[0].2);
+            let run = s.iter().zip(0..).all(|(x, i)| x.0 == *base && x.2 == first + i && (x.3 == 0) == (i < 3));
+            if run && first % 4 == 0 && self.bytes.contains(base) {
+                for (x, i) in s.iter().zip(0..) {
+                    self.at.push((x.1.span().byte_range(), (first + i).to_string(), (first + 3 - i).to_string()));
+                }
+            }
+        }
+        syn::visit::visit_block(self, b);
     }
 
     fn visit_pat_type(&mut self, p: &'a syn::PatType) {
         if let (syn::Pat::Ident(name), Some(w)) = (&*p.pat, width(&p.ty)) {
             self.widths.insert(name.ident.to_string(), w);
+        }
+        if let (syn::Pat::Ident(name), syn::Type::Ptr(to)) = (&*p.pat, &*p.ty) {
+            if width(&to.elem) == Some(1) {
+                self.bytes.insert(name.ident.to_string());
+            }
         }
         syn::visit::visit_pat_type(self, p);
     }
@@ -621,21 +674,39 @@ impl<'a> syn::visit::Visit<'a> for Pieces {
             };
             if let (true, Some(&whole), Some(size), Some(arg)) = (m.method == "offset", whole, width(&to.elem), m.args.first()) {
                 if let Some(big) = constant(arg).filter(|big| big + size <= whole) {
-                    self.at.push((arg.span().byte_range(), big, whole - size - big));
+                    self.at.push((arg.span().byte_range(), big.to_string(), (whole - size - big).to_string()));
                 }
             }
         }
         syn::visit::visit_expr_cast(self, c);
     }
+
+    /// A byte or halfword loaded or stored at a constant address inside a word global.
+    fn visit_expr_call(&mut self, call: &'a syn::ExprCall) {
+        let access = matches!(&*call.func, syn::Expr::Path(f) if f.path.segments.last().is_some_and(|s| s.ident == "read_volatile" || s.ident == "write_volatile"));
+        if let (true, Some(syn::Expr::Cast(c))) = (access, call.args.first()) {
+            if let syn::Type::Ptr(to) = &*c.ty {
+                if let (Some(size @ (1 | 2)), Some(a)) = (width(&to.elem), constant(&c.expr)) {
+                    if self.words.contains(&(a & 0x1fff_fffc)) {
+                        let little = (a & !3) + (4 - size - (a & 3));
+                        self.at.push((c.expr.span().byte_range(), format!("{a:#x}usize"), format!("{little:#x}usize")));
+                    }
+                }
+            }
+        }
+        syn::visit::visit_expr_call(self, call);
+    }
 }
 
 /// The text with each such piece taken from the other end of its scalar on a little-endian CPU.
-fn pieces(mut text: String) -> Result<String, syn::Error> {
-    let mut pieces = Pieces::default();
+fn pieces(mut text: String, words: &BTreeSet<u64>) -> Result<String, syn::Error> {
+    let mut pieces = Pieces { words, widths: BTreeMap::new(), bytes: BTreeSet::new(), at: Vec::new() };
     syn::visit::Visit::visit_file(&mut pieces, &syn::parse_file(&text)?);
     pieces.at.sort_by_key(|r| r.0.start);
     for (at, big, little) in pieces.at.into_iter().rev() {
-        text.replace_range(at, &format!("if cfg!(target_endian = \"little\") {{ {little} }} else {{ {big} }}"));
+        let either = format!("if cfg!(target_endian = \"little\") {{ {little} }} else {{ {big} }}");
+        // an address is cast where it stands, which needs the parentheses
+        text.replace_range(at, &if big.ends_with("usize") { format!("({either})") } else { either });
     }
     Ok(text)
 }
@@ -975,6 +1046,10 @@ pub fn generate_for(
     // names keep the case the facts and C gave them; everything else is for the checks to count
     lib += "#![allow(non_camel_case_types, non_snake_case, non_upper_case_globals)]\n\n\
             pub mod routines;\npub mod types;\n";
+    let mut words = Words { ram: image.bus_ram, at: BTreeSet::new() };
+    for u in &good {
+        syn::visit::Visit::visit_file(&mut words, &u.file);
+    }
     let mut routines = String::new();
     let mut hooked = BTreeSet::new();
     for (group, members) in groups {
@@ -999,14 +1074,15 @@ pub fn generate_for(
                 hooked.insert(h.module.clone());
             }
             let mut text = module(u, &set, &shared, &after);
-            if !u.hand {
-                text = pieces(text).map_err(|e| format!("{m}: {e}"))?;
-            }
             if !image.bus_ram.is_empty() && !u.hand {
                 let (bused, ram, through) = on_the_bus(text, image.bus_ram).map_err(|e| format!("{m}: {e}"))?;
                 text = bused;
                 report.ram_accesses += ram;
                 report.bus_accesses += through;
+            }
+            // after the bus pass, which classes an access by its plain address
+            if !u.hand {
+                text = pieces(text, &words.at).map_err(|e| format!("{m}: {e}"))?;
             }
             fs::write(src.join(&group).join(format!("{m}.rs")), text)?;
         }

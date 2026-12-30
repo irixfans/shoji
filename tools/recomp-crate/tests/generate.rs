@@ -466,3 +466,45 @@ fn a_piece_of_a_scalar_is_found_at_the_other_end_on_a_little_endian_cpu() {
     let (ok, err) = check(&out);
     assert!(ok, "{err}");
 }
+
+#[test]
+fn a_byte_of_a_word_global_is_read_from_the_other_end_on_a_little_endian_cpu() {
+    let writer = "#[no_mangle]\npub unsafe extern \"C\" fn put(v: u32) {\n    \
+::core::ptr::write_volatile(0xa8720004usize as *mut u32, v);\n}\n";
+    let reader = "#[no_mangle]\npub unsafe extern \"C\" fn get() -> u8 {\n    \
+::core::ptr::read_volatile::<u8>(0xa8720007usize as *mut u8)\n        \
++ ::core::ptr::read_volatile::<u8>(0xa8720009usize as *mut u8)\n}\n";
+    // the decompiler casts an address through a byte pointer on the way to a word one
+    let base = "#[no_mangle]\npub unsafe extern \"C\" fn base() -> *mut u32 {\n    0xa8720004u32 as *mut u8 as *mut u32\n}\n";
+    let d = dir("word-byte");
+    fs::write(d.join("units/r_bfc00600.rs"), base).unwrap();
+    fs::write(d.join("units/r_bfc00400.rs"), writer).unwrap();
+    fs::write(d.join("units/r_bfc00500.rs"), reader).unwrap();
+    let results = r#"{"0xbfc00400": {"status": "pass"}, "0xbfc00500": {"status": "pass"}, "0xbfc00600": {"status": "pass"}}"#;
+    let out = d.join("crate");
+    let rt = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../recomp/rt");
+    let image = &recomp_crate::images::IP24;
+    recomp_crate::generate_for(image, &d.join("units"), results, &out, &rt, None, None, &BTreeSet::new()).unwrap();
+    let text = fs::read_to_string(out.join("src/g_bfc0/r_bfc00500.rs")).unwrap();
+    assert!(text.contains("(if cfg!(target_endian = \"little\") { 0xa8720004usize } else { 0xa8720007usize }) as *mut u8"), "{text}");
+    let base = fs::read_to_string(out.join("src/g_bfc0/r_bfc00600.rs")).unwrap();
+    assert!(base.contains("0xa8720004u32 as *mut u8") && !base.contains("cfg!"), "{base}");
+    // nothing stores a word there, so it is a byte of its own
+    assert!(text.contains("(0xa8720009usize as *mut u8)"), "{text}");
+}
+
+#[test]
+fn a_word_the_decompiler_stores_as_bytes_keeps_its_value_on_a_little_endian_cpu() {
+    let stores = |name: &str, ty: &str, values: [u32; 4]| {
+        let body: String = (8..12).zip(values).map(|(at, v)| format!("    ::core::ptr::write_volatile(p.offset({at}i32 as isize), {v});\n")).collect();
+        format!("#[no_mangle]\npub unsafe extern \"C\" fn {name}(mut p: *mut {ty}) {{\n{body}}}\n")
+    };
+    let word = stores("count", "u8", [0, 0, 0, 3]);
+    let bytes = stores("name", "u8", [83, 71, 73, 0]);
+    let words = stores("table", "u32", [0, 0, 0, 3]);
+    let (out, _) = run("split-word", &[(0x8100_0100, "pass", &word), (0x8100_0200, "pass", &bytes), (0x8100_0300, "pass", &words)], &[]);
+    let read = |a: &str| fs::read_to_string(out.join(format!("src/g_8100/r_{a}.rs"))).unwrap();
+    assert!(read("81000100").contains("p.offset(if cfg!(target_endian = \"little\") { 11 } else { 8 }), 0)"), "{}", read("81000100"));
+    assert!(read("81000100").contains("p.offset(if cfg!(target_endian = \"little\") { 8 } else { 11 }), 3)"), "{}", read("81000100"));
+    assert!(!read("81000200").contains("cfg!") && !read("81000300").contains("cfg!"));
+}
