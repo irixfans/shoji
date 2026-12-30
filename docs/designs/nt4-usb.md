@@ -29,9 +29,9 @@ That is how EHCI, UHCI or a different class driver slot in later without touchin
 | `crates/ohci` | controller reset and hand-off, lists, control and interrupt transfers, root hub | a software OpenHCI written from the specification (`ohci/src/sim.rs`), over the simulated topology |
 | `crates/usb` | `Setup`, descriptor parsing, `Bus::scan_root` (debounce, reset, address, configure, hub walk) | `usb::sim`: a root hub, keyboard, mouse and hubs, at transfer level |
 | `crates/usbhid` | boot protocol binding, keyboard and mouse report parsing, HID usage to set 1 | report tables, and end to end through the controller simulation |
-| `crates/ehci` | EHCI controller for the NEC uPD720101's high speed function: legacy hand-off, schedules, control and interrupt transfers, split transactions | a software EHCI in the crate's tests; never run on a guest |
+| `crates/ehci` | EHCI controller for the NEC uPD720101's high speed function: legacy hand-off, schedules, control and interrupt transfers, split transactions | a software EHCI in the crate's tests, and `onyx350-usb` on QEMU |
 | `drivers/usbohci` | `usbohci.sys`: finds the controller, maps it, builds the pool, runs the bus walk, feeds `ps2port` | boot check `origin300-usb` (refused until the stage names the USB nodes) |
-| `drivers/usbehci` | `usbehci.sys`: the same for the EHCI function; must start after `usbohci.sys` | boot check `onyx350-usb` (the NEC card's BAR size 256 B, HCCPARAMS `0x0000e806` and a clear configure flag are the model's, rated inferred; never run on a guest) |
+| `drivers/usbehci` | `usbehci.sys`: the same for the EHCI function; must start after `usbohci.sys` | boot check `onyx350-usb` (the NEC card's BAR size 256 B, HCCPARAMS `0x0000e806` and a clear configure flag are the model's, rated inferred) |
 
 ## 2. Binary names (ruling 2: device name in 8.3 form; the owner named `usbohci.sys` on 2026-11-26)
 
@@ -100,7 +100,7 @@ desktop over it.
 ## 8. Later
 
 UHCI behind the same `HostController` trait; bulk transfers in `ohci` and `ehci` (ED and list code exists for the control list and carries over);
-mass storage; several OpenHCI controllers' sharing of one hub walk. EHCI and hot-plug are built (section 3 and `crates/ehci`), not run in a guest.
+mass storage; several OpenHCI controllers' sharing of one hub walk. Hot-plug is built (section 3), not run in a guest.
 
 ## 9. What reverse engineering answered, and what is still open
 
@@ -210,6 +210,6 @@ From `chips` `platforms/ip35/usb-ohci.md` and `software/kernel/ip35/usb-ohci-dri
 ## 11. Status
 
 2026-11-25: `origin300-usb` passes on QEMU's `origin300` (see the [IP35 notebook](../notebooks/ip35.md#2026-11-25)), and again after the specification check of section 10 (four fixes, IRIX's start-up adopted in part). 43 host tests pass.
-Built since, host-tested and not run in a guest: key repeat, LEDs, the wheel, hot-plug, EHCI and `usbehci.sys`.
+Built since, host-tested and not run in a guest: key repeat, LEDs, the wheel and hot-plug. EHCI and `usbehci.sys` pass `onyx350-usb` on QEMU (2026-12-30).
 Open: the interrupt route and DMA swap settings (section 9), real hardware (never run), bulk and mass
 storage, UHCI, the Fuel and Tezro. The `ioc3kbd.sys` image is no longer byte-identical after the `ps2port` change; `origin200-desktop` passes with it.

@@ -1,0 +1,13 @@
+main = "4a6c98fbe"
+qemu = "sgi-origami-11.1.90-24"
+iris = "2311cb13d"
+
+[[run]]
+check = "onyx350-usb-setup"
+date = 2026-12-30T11:55:06-07:00
+verdict = "pass"
+
+[[run]]
+check = "onyx350-usb"
+date = 2026-12-30T12:04:35-07:00
+verdict = "pass"
