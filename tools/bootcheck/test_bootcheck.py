@@ -3253,12 +3253,15 @@ class Ip35CrashChecksTest(unittest.TestCase):
 
     def test_the_dump_checks_read_the_same_header_and_the_ram_size_off_the_kept_disk(self):
         ref = bc.tomllib.loads((HERE / "checks" / "origin200-dump.toml").read_text())["blob"]
-        for name in ("origin300-dump", "origin350-dump"):
+        for name in ("origin300-dump", "origin350-dump", "fuel-dump"):
             blobs = bc.tomllib.loads((HERE / "checks" / f"{name}.toml").read_text())["blob"]
             self.assertEqual([b for b in blobs if "sha256" in b], [b for b in ref if "sha256" in b], name)
             (size,) = [b["re"] for b in blobs if b["name"] == "dump-dir"]
             # the Origin 350's header lists 2 GiB less the stage's pages (the 208, 30 low, 2 at 0x82000, 1 at 512 MiB), with pages 0 and 1 twice
-            want = 512 * 1024 * 1024 - 28 * 4096 + 4096 if name == "origin300-dump" else 2 * 1024 * 1024 * 1024 - (self.firmware_pages() + 33 - 2) * 4096 + 4096
+            want = {"origin300-dump": 512 * 1024 * 1024 - 28 * 4096 + 4096,
+                    # the same without the page at 512 MiB, where the Fuel has no RAM
+                    "fuel-dump": 512 * 1024 * 1024 - (self.firmware_pages() + 32 - 2) * 4096 + 4096,
+                    "origin350-dump": 2 * 1024 * 1024 * 1024 - (self.firmware_pages() + 33 - 2) * 4096 + 4096}[name]
             self.assertIn(f"{want} ", size, "NT's memory less the stage's pages it leaves out, and the 4 KiB header")
 
     @unittest.skipUnless(shutil.which("mformat") and shutil.which("mdir"), "needs mtools")
@@ -3295,13 +3298,18 @@ class Ip35CrashChecksTest(unittest.TestCase):
                 self.assertEqual(not bc.verify(dict(name="t", marker=[], blob=[blob]), f, {}, {"irq": f}), ok)
 
     def test_every_new_check_compiles_and_has_the_gates_boot_waits_for(self):
-        for name in ("origin300-dump", "origin300-profile", "origin350-dump", "origin350-profile"):
+        for name in ("origin300-dump", "origin300-profile", "origin350-dump", "origin350-profile", "fuel-dump", "fuel-profile", "tezro-profile", "onyx350-profile"):
             check = bc.tomllib.loads((HERE / "checks" / f"{name}.toml").read_text())
             for m in check["marker"]:
                 bc.re.compile(m["re"])
             self.assertEqual(check["run"], f"tools/bootcheck/boot {name}")
             self.assertEqual([s["shot"] for s in check["screen"]], ["logon-dialog"], name)
             self.assertIn("crop", check["begin_logon"], name)
+
+    def test_the_one_processor_profile_checks_ask_what_the_one_processor_origin200_check_asks(self):
+        ref = bc.tomllib.loads((HERE / "checks" / "origin200-profile.toml").read_text())["blob"]
+        for name in ("fuel-profile", "tezro-profile", "onyx350-profile"):
+            self.assertEqual(bc.tomllib.loads((HERE / "checks" / f"{name}.toml").read_text())["blob"], ref, name)
 
     def bench_case(self):
         """The bench-program `case $check in` block of boot, as its lines."""
@@ -3319,22 +3327,31 @@ class Ip35CrashChecksTest(unittest.TestCase):
                 r = subprocess.run(["bash", "-c", f'check=origin300-desktop bench=; {env}\n{block}\nprintf "%s" "$bench"'], capture_output=True, text=True)
                 self.assertEqual((r.returncode, r.stdout), (0, want), r.stderr)
 
+    def test_the_bench_program_of_the_fuels_dump_and_profile_is_the_one_the_check_needs(self):
+        block = "\n".join(self.bench_case())
+        for env, want in (("dump_check=1", "stopdesk.exe"), ("profile_check=1", "proftest.exe"), ("", "")):
+            r = subprocess.run(["bash", "-c", f'check=fuel-prom-desktop bench=; {env}\n{block}\nprintf "%s" "$bench"'], capture_output=True, text=True)
+            self.assertEqual((r.returncode, r.stdout), (0, want), r.stderr)
+
     def test_no_label_of_the_bench_case_is_there_twice(self):
         labels = [t for l in self.bench_case() if (m := re.match(r"    ([A-Za-z0-9_*|-]+)\)", l)) for t in m.group(1).split("|")]
         self.assertEqual([t for t in set(labels) if labels.count(t) > 1], [], "bash takes the first match, so the second arm never runs")
 
     def test_boot_wires_them_to_the_desktop_checks_and_ends_the_profile_run_at_the_bar(self):
         text = (HERE / "boot").read_text()
-        for line in ("origin300-dump) check=origin300-desktop; dump_check=1; export SETUP_CRASHDUMP=1",
+        for line in ("fuel-dump) check=fuel-prom-desktop; dump_check=1; export SETUP_CRASHDUMP=1",
+                     "fuel-profile|tezro-profile|onyx350-profile) check=${check%-profile}-prom-desktop; profile_check=1",
+                     "origin300-dump) check=origin300-desktop; dump_check=1; export SETUP_CRASHDUMP=1",
                      "origin300-profile) check=origin300-desktop; profile_check=1",
                      "origin350-dump) check=origin350-mp-prom-desktop; dump_check=1; export SETUP_CRASHDUMP=1 SETUP_DISK_GIB=3; dump_disk=1",
                      "origin350-profile) check=origin350-mp-prom-desktop; profile_check=1",
                      "origin300-desktop) [ -z \"$stop_check$dump_check$profile_check\" ] || { bench=stopdesk.exe",
                      "[ -z \"$dump_check$profile_check\" ] || crash_bench_put"):
             self.assertIn(line, text)
+        self.assertIn('if [ -z "$var_check$dump_check$profile_check" ]; then\n    shots="$shots,8@$(gate desktop)', text, "the Fuel's gate on that screen")
         self.assertIn('[ -n "$dump_check$profile_check" ] || shots="$shots,8@$(gate desktop)', text, "the Origin 350's gate on a desktop screen these checks do not have")
         # 640 x 480, the Setup disk's stock vga.sys: the bar is 124 right and 39 up from the corner; the dump's disk is no snapshot
-        self.assertEqual(text.count("crash_run_env 640 480"), 2)
+        self.assertEqual(text.count("crash_run_env 640 480"), 3)
         self.assertIn('[ -z "$ostype_log$facts$clock_check$dump_check$profile_check" ] || nt_snapshot=', text)
         self.assertEqual(len([l for l in text.splitlines() if l.strip() == "crash_blobs"]), 2, "after the Origin 300's run and before the Origin 350's verify")
 
@@ -6428,7 +6445,7 @@ class Ip35Ip30DispatchTest(unittest.TestCase):
     # origin300-desktop and origin350-mp-prom-desktop with a crash or a profile); origin300-switch and origin300-le-prom-start have no NT disk and are handled before; the *-le-prom-desktop checks are aliased to their twins
     OUTSIDE = ("origin300-os-type", "origin300-store", "origin300-return", "fuel-return", "origin350-return", "onyx350-return", "tezro-return", "origin300-switch", "origin300-le-prom-start", "origin300-var", "origin300-le-prom-desktop", "fuel-le-prom-desktop", "fuel-vpro-prom-desktop", "onyx350-kona-prom-desktop",
                "origin350-le-prom-desktop", "tezro-le-prom-desktop", "onyx350-le-prom-desktop", "octane-dump", "octane-profile", "octane-restart",
-               "origin300-prom-setup-desktop", "origin300-stop", "origin350-stop", "tezro-stop", "onyx350-stop", "origin300-dump", "origin300-profile", "origin350-dump", "origin350-profile")
+               "origin300-prom-setup-desktop", "origin300-stop", "origin350-stop", "tezro-stop", "onyx350-stop", "origin300-dump", "origin300-profile", "origin350-dump", "origin350-profile", "fuel-dump", "fuel-profile", "tezro-profile", "onyx350-profile")
 
     def names(self):
         return {f.stem for f in CHECKS.glob("*.toml") if re.match(r"(origin300|origin350|onyx350|tezro|fuel|octane2?)-", f.stem)

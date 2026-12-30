@@ -101,6 +101,9 @@
 #          origin300-dump, origin350-dump, origin300-profile, origin350-profile (origin200-dump's and origin200-profile's on origin300-desktop's machine and origin350-mp-prom-desktop's: the dump's Setup disk is
 #          made with bench/dumpon.inf as origin200-dump's is, so it is a disk of its own; needs BUILD/tests/stopdesk.exe and proftest.exe; the Origin 350's restart goes back through the stock PROM,
 #          and its dump of 2 GiB takes a 3 GiB disk for the pagefile and a second one, E:, for MEMORY.DMP)
+#          fuel-dump, fuel-profile (the same on fuel-prom-desktop's machine: one processor, the dump written through the onboard ISP12160 by ql12160.sys, the restart from the flash;
+#          the dump's Setup disk is fuel-setup's made with bench/dumpon.inf)
+#          tezro-profile, onyx350-profile (the same program on tezro-prom-desktop's and onyx350-prom-desktop's machines and disks, NT's uniprocessor kernel)
 #          indy-dump, indigo2-dump (indy-desktop's and indigo2-desktop's machines on a Setup disk made with bench/dumpon.inf and stopdesk.exe (no `ack`) from the bench INF's Run value, as origin200-dump:
 #          the hard error bug-checks a minute after logon, the dump is written through the HAL's crash dump registers, NT restarts, and the second boot's session manager copies the pagefile to
 #          D:\WINNT\MEMORY.DMP, whose size and header the host reads from the kept disk; needs BUILD/tests/stopdesk.exe)
@@ -720,6 +723,8 @@ origin300-profile) check=origin300-desktop; profile_check=1 ;;
 # 2 GiB of RAM: the pagefile needs a 3 GiB disk, and MEMORY.DMP then goes to E:, a second disk
 origin350-dump) check=origin350-mp-prom-desktop; dump_check=1; export SETUP_CRASHDUMP=1 SETUP_DISK_GIB=3; dump_disk=1 DUMP_AFTER=${DUMP_AFTER:-1500} ;;
 origin350-profile) check=origin350-mp-prom-desktop; profile_check=1 ;;
+fuel-dump) check=fuel-prom-desktop; dump_check=1; export SETUP_CRASHDUMP=1 ;;
+fuel-profile|tezro-profile|onyx350-profile) check=${check%-profile}-prom-desktop; profile_check=1 ;;
 # a 1 GiB MEMORY.DMP does not fit beside the pagefile on the usual 2 GiB disk
 o2-dump) check=o2-prom-desktop; dump_check=1; export SETUP_CRASHDUMP=1 SETUP_DISK_GIB=3 ;;
 o2-profile) check=o2-prom-desktop; profile_check=1 ;;
@@ -1883,13 +1888,13 @@ case $check in origin350-prom-stage|origin350-prom-boot|origin350-prom-desktop|o
     shotargs="--shot logon-dialog=$out/logon-dialog.ppm"
     crash_run_env 640 480
     stop=$crash_stop_after
+    # the processor whose mask takes a device's level, and each processor's interrupt lines as QEMU's Bedrock drives them
+    [ -z "$profile_check" ] || { rm -f "$out/irq-trace.txt"; nt_disk="$nt_disk -D $out/irq-trace.txt -trace sgi_bedrock_pi_mask_write -trace sgi_bedrock_irq_drive"; shotargs="$shotargs --blob irq=$out/irq-trace.txt"; }
   fi
   netns=() seq=""
   if [ -n "$net_check" ]; then
     # the keys and the host's pings follow the screens through the script's gates; the disk is not a snapshot, so that the guest's
     # output on D: reaches the image, and the machine's Ethernet is a tap device in a private network namespace (the host is 198.51.100.1)
-    # the processor whose mask takes a device's level, and each processor's interrupt lines as QEMU's Bedrock drives them
-    [ -z "$profile_check" ] || { rm -f "$out/irq-trace.txt"; nt_disk="$nt_disk -D $out/irq-trace.txt -trace sgi_bedrock_pi_mask_write -trace sgi_bedrock_irq_drive"; shotargs="$shotargs --blob irq=$out/irq-trace.txt"; }
     shots="" keys="" secs=${SECS:-2400}
     shotargs="--shot logon-dialog=$out/logon-dialog.ppm --shot desktop=$out/desktop.ppm --blob guest=$out/guest-ping.txt --blob adapter=$out/guest-ipconfig.txt --blob guest1400=$out/guest-ping1400.txt --blob host=$out/ping-in.txt --blob host1400=$out/ping-in-1400.txt"
     nt_disk="${nt_disk/format=raw,snapshot=on/format=raw} -machine mac=$station_mac -nic tap,id=n0,ifname=tap0,script=,downscript= -object filter-dump,id=fd,netdev=n0,file=$out/net.pcap"
@@ -2423,7 +2428,8 @@ elif [ -n "$setup_check" ]; then
       bench_batch "$out/BENCH.BAT" 'D:\SERIAL.BAT'; batch=1; files="/o/PAT.BIN /o/SERIAL.BAT" ;;
     # the batch file finds COM1 itself (ioc3ser's SERIALCOMM entry); the host peer is on the IOC3's port B
     origin300-prom-desktop|fuel-prom-desktop) [ -z "$serial_ip35" ] || { "$here/serialtest" pattern "$out" >/dev/null; "$here/serialtest" batch "$out"
-      bench_batch "$out/BENCH.BAT" 'D:\SERIAL.BAT'; batch=1; files="/o/PAT.BIN /o/SERIAL.BAT"; } ;;
+      bench_batch "$out/BENCH.BAT" 'D:\SERIAL.BAT'; batch=1; files="/o/PAT.BIN /o/SERIAL.BAT"; }
+      [ -z "$dump_check" ] || bench=stopdesk.exe; [ -z "$profile_check" ] || bench=proftest.exe ;;
     # the RAD1 is installed by Setup (rad1/unattend.inf): D: needs only the tone and audiotool, and the wave-in input is fed from record_input
     octane-audio|octane2-audio) cp "$BUILD/tests/audiotool.exe" "$out/"; "$here/bootcheck" audio-make "$here/checks/$toml.toml" "$out/tone.wav"
       files="/o/tone.wav /o/audiotool.exe"; record_input ;;
@@ -2650,8 +2656,8 @@ elif [ $port = ip35 ] && { [ -n "${usb:-}" ] || [ -n "$audio_ip35" ] || [ $stage
   shots="120:$out/logon.ppm,6@$(gate logon-dialog):$out/logon-dialog.ppm"
   keys="5@$(gate begin-logon):sendkey ctrl-alt-delete|7@$(gate logon-dialog):sendkey ret"
   seq="" shotargs="--shot logon-dialog=$out/logon-dialog.ppm"
-  # origin300-var has no desktop crop for its 640 x 480 disk and does not click Next Tip
-  if [ -z "$var_check" ]; then
+  # origin300-var has no desktop crop for its 640 x 480 disk and does not click Next Tip; the dump and profile checks have no desktop screen
+  if [ -z "$var_check$dump_check$profile_check" ]; then
     shots="$shots,8@$(gate desktop):$out/desktop.ppm"
     # measured on QEMU's usb-mouse: 285 counts right and 157 up from the corner put the pointer on Next Tip (NT's acceleration, inferred)
     seq="5@$(gate desktop):mouse_move -3000 3000|3:mouse_move 285 0|2:mouse_move 0 -157|2:mouse_button 1|1:mouse_button 0|3:screendump $out/next-tip.ppm"
@@ -2700,6 +2706,14 @@ elif [ $port = ip35 ] && { [ -n "${usb:-}" ] || [ -n "$audio_ip35" ] || [ $stage
     seq=$("$here/serialtest" seq "$here/tezro-audio.script" "$out" "$here/checks/$toml.toml")
     shotargs="--shot logon-dialog=$out/logon-dialog.ppm --shot desktop=$out/desktop.ppm"
     export DEVARC_QUIT=1
+  fi
+  if [ -n "$dump_check$profile_check" ]; then
+    # as origin300-dump and origin300-profile
+    secs=${SECS:-3000} seq=""
+    shots="6@$(gate logon-dialog):$out/logon-dialog.ppm"
+    shotargs="--shot logon-dialog=$out/logon-dialog.ppm"
+    crash_run_env 640 480
+    scene_stop=$crash_stop_after
   fi
   if [ $check = fuel-vpro-stop ] || [ $check = fuel-vpro-stop-cut ] || [ $check = tezro-vpro-stop ] || [ $check = onyx350-kona-stop ]; then
     # as octane2-vpro-stop: the bar's screen is saved, Ctrl lets stopdesk.exe raise its hard error, and the HAL's STOP screen, drawn on the

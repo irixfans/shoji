@@ -1,0 +1,94 @@
+name = "fuel-dump"
+about = """`origin300-dump` on the Fuel: `fuel-prom-desktop`'s machine (one R14000, 512 MiB, SGI's stock PROM and the chain loader), on a disk fuel-setup made with bench/dumpon.inf. A minute after logon stopdesk.exe raises a hard error and the kernel bug-checks (STOP c000021a). The dump goes to the pagefile through the onboard ISP12160: ql12160.sys as the dump's miniport, with map registers from the HAL's HalAllocateCrashDumpRegisters. NT restarts from the flash and the second boot copies the pagefile to MEMORY.DMP, whose size and header the host reads from the kept disk."""
+run = "tools/bootcheck/boot fuel-dump"
+
+[[marker]]
+re = 'shim: sector 0 rewritten with the dual-order block and the stub; the mode word is still big-endian'
+
+[[marker]]
+re = 'shim: record and layer written to the flash tail'
+
+[[marker]]
+re = 'shim: mode word bit 15 cleared'
+
+[[marker]]
+re = 'entered from the boot block: record for IP35'
+
+[[marker]]
+re = 'RAM 256 MiB from the PROM.s memory configuration \(its top answers\)'
+
+[[marker]]
+re = 'board Fuel \(IP34\), CPU R14000, RAM 512 MiB'
+
+[[marker]]
+re = 'Sindows HAL \(IP35\): Bedrock 0x2c1100[0-9a-f]{2}, XBridge 0x2d002049 at widget 14, nasid 0, cpu A, Count [0-9]+ Hz'
+
+[[marker]]
+re = 'Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381'
+
+[[marker]]
+re = '1 System Processor \['
+
+[[marker]]
+re = 'ioc3kbd: keyboard reset replies 00aafa02'
+
+[[marker]]
+re = 'ioc3kbd: mouse reset replies 00aafa03'
+
+[[marker]]
+re = 'ioc3kbd: ready'
+
+# the hard error stopdesk.exe raises, then the dump
+[[marker]]
+re = 'STOP: c000021a \{Fatal System Error\}'
+
+[[marker]]
+re = 'Beginning dump of physical memory'
+
+[[marker]]
+re = 'Dumping physical memory to disk:\s+100'
+
+[[marker]]
+re = 'Physical memory dump complete\.'
+
+# NT restarted on its own and booted again
+[[marker]]
+re = 'Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381'
+
+[[marker]]
+re = '1 System Processor \['
+
+# the Logon Information dialog of the first boot, as fuel-prom-desktop's
+[[screen]]
+shot = "logon-dialog"
+crop = [128, 90, 385, 100]
+sha256 = "3c5d8361c289191c686795e315b61c2d53501e453d8e06947f1aaeb6be94da9c"
+
+# the Begin Logon box, up before Ctrl+Alt+Delete: boot waits for it
+[begin_logon]
+crop = [160, 125, 320, 110]
+sha256 = "e3c5d1fc2b670a651b33f8b6cd7041f5a32e4f2f22df46966f1d7b4d4926e721"
+
+# MEMORY.DMP, read from the kept disk: the directory entry (512 MiB less the 240 pages the stage keeps, with pages 0 and 1 listed twice, and the 4 KiB header), then
+# the header's signature "PAGEDUMP", machine type (0x166, MIPS R4000) and bug check code (0xc000021a), all little-endian
+[[blob]]
+name = "dump-dir"
+re = 'MEMORY\s+DMP\s+535900160 '
+
+[[blob]]
+name = "dump-head"
+offset = 0
+length = 8
+sha256 = "7776865f82c857a4ecf938fd55e825f9ada5aeab948fbb13160e814064c2de33"
+
+[[blob]]
+name = "dump-head"
+offset = 32
+length = 4
+sha256 = "5ab92a0c9c3751276a4be7bf9ea30323fa7d0f084aa5cd2488b7d53cc8550728"
+
+[[blob]]
+name = "dump-head"
+offset = 40
+length = 4
+sha256 = "914691dd31d162e64f59012ec48fad974f12dbb820f2a37ba61dcaf6f538f2d8"

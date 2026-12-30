@@ -1,0 +1,77 @@
+name = "fuel-profile"
+about = """`origin200-profile` on the Fuel: `fuel-prom-desktop`'s machine (one R14000, 512 MiB, SGI's stock PROM and the chain loader) and disk. After logon `proftest.exe` profiles its own busy loop for two seconds and writes the hits to proftest.txt on D:, which the host reads once the program's white bar shows. The IP35 HAL runs the profile interrupt on the processor's Compare, so the 1 ms default interval gives about 2000 hits; the check wants at least 1000, and none after the stop."""
+run = "tools/bootcheck/boot fuel-profile"
+
+[[marker]]
+re = 'shim: sector 0 rewritten with the dual-order block and the stub; the mode word is still big-endian'
+
+[[marker]]
+re = 'shim: record and layer written to the flash tail'
+
+[[marker]]
+re = 'shim: mode word bit 15 cleared'
+
+[[marker]]
+re = 'entered from the boot block: record for IP35'
+
+[[marker]]
+re = 'RAM 256 MiB from the PROM.s memory configuration \(its top answers\)'
+
+[[marker]]
+re = 'board Fuel \(IP34\), CPU R14000, RAM 512 MiB'
+
+[[marker]]
+re = 'Sindows HAL \(IP35\): Bedrock 0x2c1100[0-9a-f]{2}, XBridge 0x2d002049 at widget 14, nasid 0, cpu A, Count [0-9]+ Hz'
+
+[[marker]]
+re = 'Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381'
+
+[[marker]]
+re = '1 System Processor \['
+
+[[marker]]
+re = 'ioc3kbd: keyboard reset replies 00aafa02'
+
+[[marker]]
+re = 'ioc3kbd: mouse reset replies 00aafa03'
+
+[[marker]]
+re = 'ioc3kbd: ready'
+
+# the Logon Information dialog of the first boot, as fuel-prom-desktop's
+[[screen]]
+shot = "logon-dialog"
+crop = [128, 90, 385, 100]
+sha256 = "3c5d8361c289191c686795e315b61c2d53501e453d8e06947f1aaeb6be94da9c"
+
+# the Begin Logon box, up before Ctrl+Alt+Delete: boot waits for it
+[begin_logon]
+crop = [160, 125, 320, 110]
+sha256 = "e3c5d1fc2b670a651b33f8b6cd7041f5a32e4f2f22df46966f1d7b4d4926e721"
+
+# proftest.txt on D:, read from the kept disk: every call answered, at least 1000 hits (a 1 ms interval over two seconds gives about 2000, so
+# this also tests the interval's units) and none after the stop
+
+[[blob]]
+name = "proftest"
+re = 'PROFTEST: create status 00000000'
+
+[[blob]]
+name = "proftest"
+re = 'PROFTEST: start status 00000000'
+
+[[blob]]
+name = "proftest"
+re = 'PROFTEST: stop status 00000000'
+
+[[blob]]
+name = "proftest"
+re = 'PROFTEST: hits [1-9][0-9]{3,}'
+
+[[blob]]
+name = "proftest"
+re = 'PROFTEST: no hits after stop'
+
+[[blob]]
+name = "proftest"
+re = 'PROFTEST: done'
