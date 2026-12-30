@@ -62,7 +62,7 @@ The microcode is one pair for all of them: IRIX 6.5's `usr/gfx/ucode` holds one 
 | FIFO flow | depth 63; the count is status bits 12:6; the kernel waits for count below 35 and raises `fifo_full` to `min(count+1, 63)`; overflow (status bit 5) is fatal | depth: software expectation; fields: established; the `>=` rule: inferred | host contract 1 |
 | Finish flags | three, set by microcode, cleared by storing 0 to `fin1` (`+0x6a048`), `fin2` (`+0x6a04c`), `finish3` (`+0x6b000`); host stores 0, queues a command, polls the status bit | established (kernel, X server, diagnostic) | host contract 1 |
 | Tokens | a store's address is the command: slot = offset bits 10:2, attribute shape = bits 15:12 and 16; operand words follow to the same or the data port (`+0x4077c`) | established [binary]; roles inferred | pipeline |
-| Console set | `INIT` (slot 401), `COLOR` (402), `PNT2I` (404), `RECTI2D` (405), `CMOV2I` (406), `LINE2I` (407), `DRAWCHAR` (408), `RECTCOPY` (409); operand layouts read from the PROM routines | established [binary]; `RECTCOPY` y runs from the bottom (`1024 - y - height`) | pipeline |
+| Console set | `INIT` (slot 401), `COLOR` (402), `PNT2I` (404), `RECTI2D` (405), `CMOV2I` (406), `LINE2I` (407), `DRAWCHAR` (408), `RECTCOPY` (409); operand layouts read from the PROM routines | established [binary]; `RECTCOPY` y is the top row counted down (gr2 4ce69fde3e67), fills count from the bottom | pipeline |
 | Full image | `hq2.bin` has words for slots 401 to 408 but none for 403 (`FINISH`) or 409 (`RECTCOPY`); the full GE7 routines behind 401 to 408 were read structurally only | HQ2 side established; GE7 side inferred | pipeline, microcode, hq2-slot-table |
 | X and GL tokens | 131 GL token addresses with operand counts (lower bounds), about 30 X server tokens unnamed, operand layouts mostly undecoded | established for offsets; operand meaning inferred or unknown | pipeline |
 | Probe | revision below 4: board revision `~port0 & 0xf`; monitor code from `port1` bit 0 and `port2` bits 1:0; revision 4 and up: monitor code `port0 >> 4`, depth `port1` bit 4, Z `port1` bit 5 | established (kernel decode) | clock page |
@@ -179,7 +179,7 @@ A VideoPort miniport under stock `videoprt.sys`, like `newport.sys`: imports fro
 | Call | D1 (console set) | D2 (full pair, after GR2-3) | Punt |
 |---|---|---|---|
 | `DrvBitBlt` solid fill, pattern fill of one colour | `COLOR` then `RECTI2D x1, y1, x2, y2` (4 words after the token) | the X server's solid-rectangle token | `EngBitBlt` on the mirror, then the push |
-| `DrvBitBlt`, `DrvCopyBits` screen to screen | `RECTCOPY` (eight words, y from the bottom), only if the console image carries it (the full image does not) | the X server's rectangle copy (slots 331, 332, 337, 340) | the push |
+| `DrvBitBlt`, `DrvCopyBits` screen to screen | `RECTCOPY` (eight words, y the top row counted down), when the loaded pair has it: the PROM's does, the kernel's and the full image do not | the X server's rectangle copy (slots 331, 332, 337, 340) | the push |
 | `DrvBitBlt`, `DrvCopyBits` host to screen | none | image draw, slot 342 (6 or 22 operands) or pixel DMA | the push as runs of one colour |
 | `DrvTextOut` | `COLOR`, `CMOV2I`, `DRAWCHAR` in strips of 18 rows and at most 32 pixels wide; 25 words a strip | the same, or the X server's glyph tokens | the push of the text rectangle |
 | `DrvStrokePath`, `DrvPaint` | `LINE2I` for one-pixel lines (the PROM never sends it, so its effect is inferred from its routine); `RECTI2D` for rectangles | the X server's line tokens | `EngStrokePath` on the mirror, then the push |
@@ -187,9 +187,9 @@ A VideoPort miniport under stock `videoprt.sys`, like `newport.sys`: imports fro
 | `DrvSetPalette` | CLUT writes | same | none |
 | `DrvRealizeBrush` | engine brush | engine brush | engine brush |
 
-`DrvStretchBlt` and `DrvPlgBlt` are not hooked. The console tokens count y from the bottom: `RECTCOPY` flips by 1024, NetBSD's grtwo flips `RECTI2D` and `CMOV2I` ("gr2 sees coordinate 0,0 as the lower left corner"), `DRAWCHAR` sends its rows bottom first, and the IRIX text port and the PROM add 256 to y only for the flat panel, which is the top 768 rows of a 1024-row space. A picture of `height` lines is therefore the bottom `height` rows and line `y` from the top is row `height - 1 - y` (inferred; `gr2::token::recti2d_top` is the one place that flips). `DRAWCHAR` is built: the width on the token, then count, halfwords a row, two offsets, advance and 0, and 18 row words, bottom row first, leftmost pixel in bit 15 (operands established from the PROM routine and the kernel's text port, bit order inferred from the PROM banner; gr2 `60e7086`, `54ad800`). The host test per token compares the board model's picture and the token stream for a rectangle at each corner and for glyphs of several sizes.
+`DrvStretchBlt` and `DrvPlgBlt` are not hooked. The console fill and glyph tokens count y from the bottom, `RECTCOPY` from the top of the 1024-line space: NetBSD's grtwo flips `RECTI2D` and `CMOV2I` ("gr2 sees coordinate 0,0 as the lower left corner"), `DRAWCHAR` sends its rows bottom first, and the IRIX text port and the PROM add 256 to y only for the flat panel, which is the top 768 rows of a 1024-row space. A picture of `height` lines is therefore the bottom `height` rows and line `y` from the top is row `height - 1 - y` (inferred; `gr2::token::recti2d_top` is the one place that flips). `DRAWCHAR` is built: the width on the token, then count, halfwords a row, two offsets, advance and 0, and 18 row words, bottom row first, leftmost pixel in bit 15 (operands established from the PROM routine and the kernel's text port, bit order inferred from the PROM banner; gr2 `60e7086`, `54ad800`). The host test per token compares the board model's picture and the token stream for a rectangle at each corner and for glyphs of several sizes.
 
-The console image carries `RECTCOPY` and the full image does not, so D1 can scroll and copy, and D2 can copy only through the X tokens. That is why D1 is its own stage.
+The PROM's console pair carries `RECTCOPY` and the kernel's and the full image do not, so D1 can scroll and copy, and D2 can copy only through the X tokens. That is why D1 is its own stage.
 
 ### 7.2 The push
 
@@ -259,7 +259,7 @@ The HAL owns the screen before the driver loads and after a bug check. Two facts
 
 - **The text head's `reset` is the full text start of section 5.1.** `hal_display::Head::reset` for Express releases the graphics reset, restarts the clock, re-runs the back-end init, reloads the console microcode from the kept copy, sends `INIT`, sets the two text colours in the palette and clears to blue. The same code serves the first boot text and a STOP over a running desktop, so the check for one covers the other. The HAL reaches the MC (`crates/mc`) for the reset and holds the data the node describes (route A).
 - **`HwResetHw` only marks the shared block dead and returns.** The DLL and the miniport share one non-paged block, made by the miniport and passed to the DLL by a private IOCTL at `DrvEnablePDEV` (the same block `gdi-core` lists as not done). It holds the state word, the command in flight and the words owed. The HAL needs none of it, because the reset empties the FIFO.
-- **`copy_up` returns `Ok(false)`.** The console image can copy but the head does not rely on it; the console repaints rows from its cell store.
+- **`copy_up` returns `Ok(false)`.** The head does not use `RECTCOPY`; the console repaints rows from its cell store.
 - **Cost.** A graphics reset blanks the screen for the clock restart and the CLUT clear (7,936 entries, about 24,000 byte writes), once per bug check; the kernel pays the same at start. Measured by the recording backend, not by time.
 - **Risks.** The MC register write at bug-check time (the HAL owns the MC and does it without a lock, as it does other register stores); whether the clock restart on revision 4 and up behaves as on the Indigo (GR2-2); that all text state is rewritten (host contract 6, established as what shipped software rewrites).
 
@@ -326,7 +326,7 @@ Check names follow [D-0037](../decisions/D-0037-graphics-driver-names.md): `<mac
 - Loader: the recording backend sees exactly the stores and reads of section 3.2, in order, with the count of section 5.1 pinned, and a deliberate read-back mismatch fails the load.
 - Bring-up: the sequence of section 5.1 against a recorded known sequence, for both revision classes.
 - Lane probe: each lane rule and a stuck register, as Newport's mode set is tested.
-- Token encoders: one test per token against the operand lists of the pipeline page, and the y flip of `RECTCOPY`.
+- Token encoders: one test per token against the operand lists of the pipeline page, and the y of `RECTCOPY`.
 - Flow control: a model FIFO that drains at a set rate; the replay never exceeds 63, never splits a record, and gives up in bounded time.
 - Stream: round trip, validator rejects each class of bad record, per-clip-rectangle replay stores the scissor first.
 - Push: for random mirrors, the runs the push emits rebuild the mirror exactly.

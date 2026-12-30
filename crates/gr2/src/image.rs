@@ -1,6 +1,7 @@
 //! The checker for the user's microcode files: structure, exact length, per-record checksum, and for the
 //! full images the SHA-256 and release. Nothing from an image that fails reaches the board.
 use file_core::sha256::{sha256, DIGEST_LEN};
+use crate::token::RECTCOPY_SLOT;
 use gr2_defs::hq2;
 
 pub const CONSTS_OFF: usize = 0xfc;
@@ -194,6 +195,11 @@ impl<'a> Image<'a> {
             *w = be32(self.data, p + 4 + 4 * k);
         }
         Record { addr: be16(self.data, p), words }
+    }
+
+    /// Whether an HQ2 image carries the copy routine.
+    pub fn has_copy(&self) -> bool {
+        self.records().any(|r| r.addr as u32 == RECTCOPY_SLOT)
     }
 
     pub fn records(&self) -> impl Iterator<Item = Record> + '_ {

@@ -33,13 +33,15 @@ pub const WAIT: Wait = Wait { polls: 100_000, stall_us: 1 };
 pub struct Fifo {
     pub space: Space,
     pub wait: Wait,
+    /// Where a command's operands after the first go: the loaded pair's data port.
+    pub port: u64,
     /// Words stored and the open command, for a STOP block to embed; `dead` once a wait ran out.
     pub acct: Accounting,
 }
 
 impl Fifo {
     pub const fn new(base: u64) -> Self {
-        Fifo { space: Space { base, reads: 0 }, wait: WAIT, acct: Accounting::new() }
+        Fifo { space: Space { base, reads: 0 }, wait: WAIT, port: DATA_PORT, acct: Accounting::new() }
     }
 
     /// Sends closed commands. Each burst is at most the room the last poll saw, and a command is never split.
@@ -80,7 +82,7 @@ impl Fifo {
     fn store<B: Io>(&mut self, b: &mut B, c: &Cmd) {
         let n = c.len();
         for (i, &w) in c.words().iter().enumerate() {
-            let pa = self.space.base + if i == 0 { c.addr() } else { DATA_PORT };
+            let pa = self.space.base + if i == 0 { c.addr() } else { self.port };
             b.write32(pa, w);
             self.acct.sent += 1;
             if i == 0 {

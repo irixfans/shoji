@@ -1,5 +1,6 @@
 //! The HQ2 and GE7 microcode loaders, in the order and with the read-back the shipped loaders use.
 use crate::image::{Image, Kind};
+use crate::token::RECTCOPY_SLOT;
 use crate::Window;
 use gr2_defs::{ge7, hq2};
 use mmio::Io;
@@ -34,6 +35,13 @@ fn check<B: Io>(win: &Window, b: &mut B, off: u64, want: u32, mask: u32) -> Resu
     Ok(())
 }
 
+const COPY_UCODE: u64 = hq2::ucode_store::OFFSET + 4 * RECTCOPY_SLOT as u64;
+
+/// Whether the loaded HQ2 image has the copy routine.
+pub fn has_copy<B: Io>(win: &Window, b: &mut B) -> bool {
+    win.rd(b, COPY_UCODE) != 0
+}
+
 /// The sixteen jump-table words, then each record's word at `+0x60000 + 4 * address`, each read back whole.
 pub fn load_hq2<B: Io>(win: &Window, b: &mut B, img: &Image<'_>) -> Result<(), Error> {
     if img.kind != Kind::Hq2 {
@@ -48,6 +56,11 @@ pub fn load_hq2<B: Io>(win: &Window, b: &mut B, img: &Image<'_>) -> Result<(), E
         let off = hq2::ucode_store::OFFSET + 4 * r.addr as u64;
         win.wr(b, off, r.words[0]);
         check(win, b, off, r.words[0], u32::MAX)?;
+    }
+    // an earlier image's copy routine would answer [`has_copy`] for this one
+    if !img.has_copy() {
+        win.wr(b, COPY_UCODE, 0);
+        check(win, b, COPY_UCODE, 0, u32::MAX)?;
     }
     Ok(())
 }
@@ -132,6 +145,7 @@ mod tests {
     use std::vec::Vec;
 
     const WIN: Window = Window { base: 0, lane: Lane::Through };
+    const COPY_WORD: u64 = 0x60000 + 4 * 409;
 
     #[derive(Default)]
     struct Rig {
@@ -151,6 +165,19 @@ mod tests {
         fn sync(&mut self) {}
     }
 
+    /// The PROM's own console may have run first: its copy routine's word must not survive the kernel pair's load.
+    #[test]
+    fn a_load_without_the_copy_slot_clears_it() {
+        let raw = build(Kind::Hq2, &hq2_recs());
+        let mut r = Rig::default();
+        r.b.store(COPY_WORD, 0x6275);
+        load_hq2(&WIN, &mut r, &Image::parse(Kind::Hq2, &raw).unwrap()).unwrap();
+        assert!(!has_copy(&WIN, &mut r));
+        let raw = build(Kind::Hq2, &[(409, [0x6275, 0, 0, 0, 0])]);
+        load_hq2(&WIN, &mut r, &Image::parse(Kind::Hq2, &raw).unwrap()).unwrap();
+        assert!(has_copy(&WIN, &mut r));
+    }
+
     #[test]
     fn hq2_loads_the_table_then_each_record_and_reads_each_word_back() {
         let raw = build(Kind::Hq2, &hq2_recs());
@@ -166,6 +193,7 @@ mod tests {
             want.push((true, 0x60000 + 4 * a as u64, w[0]));
             want.push((false, 0x60000 + 4 * a as u64, 0));
         }
+        want.extend([(true, COPY_WORD, 0), (false, COPY_WORD, 0)]);
         assert_eq!(r.log, want);
     }
 

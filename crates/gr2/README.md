@@ -34,18 +34,21 @@ Design: [graphics-gr2](../../docs/designs/graphics-gr2.md), step 1 and the conso
   halfword a row with the leftmost pixel in bit 15, strips of 18 rows with one `CMOV2I` each; the token is transparent). The
   console tokens count y from the bottom, so `RECTI2D` and `CMOV2I` take `height - 1 - y` (`token::recti2d_top`; inferred, see
   the commit that settled it). A cell cut off by the picture's last line keeps its clipped box and draws no glyph. `copy_up` reports
-  false (no `RECTCOPY` in the kernel's console microcode).
+  false (the text head does not use `RECTCOPY`).
 - `display`: the firmware stage's display-node configuration (`SGI-GR2`, one window, width and height) parsed from the registry's
   resource descriptor. `loader`: `IOCTL_CHECK_UCODE`, the miniport's check of the user's `hq2.bin` and `ge7.bin` against the
   full pair (IRIX 6.5's).
 - `token`: `color` (slot 402), `recti2d` (slot 405), `cmov2i` (406) and `drawchar` (408, 25 words) as a command, the token's address and its operand words; the first word goes to the
-  slot, the rest to the data port at `+0x4077c`. `fifo`: `Fifo::send` polls the status word's count (bits 12:6, depth 63, overflow reads as no
+  slot, the rest to the data port: `+0x4077c` with the kernel's console pair, `+0x40000` (slot 0, as the PROM's routines send them)
+  with the PROM's. `rectcopy` (409) is the PROM pair's screen copy (gr2 `platforms/express/pipeline.md` at 4ce69fde3e67). `fifo`: `Fifo::send` polls the status word's count (bits 12:6, depth 63, overflow reads as no
   room), bursts whole commands in what fits and gives up after a bounded wait, marking the board dead (`cmd-core`'s accounting).
 - `gdi`: `Chip` is the display DLL's head (`gdi_core::Chip`). `push` writes a dirty rectangle of the 8-bit mirror as runs of one colour, each
   `COLOR` plus `RECTI2D` (5 words), a run merged downward while the next row repeats it exactly. `fill` takes a solid fill as the same pair
   and declines a colour over 255. `glyphs` is one `COLOR`, then `CMOV2I` and `DRAWCHAR` for each strip of 32 columns by 18 rows of
   each glyph (the mirror already holds the text, so an opaque background is the platform's own fill); a colour over 255 or a
-  glyph not wholly on the screen is declined and the platform pushes the rest. Copy is declined. y is sent from the bottom
+  glyph not wholly on the screen is declined and the platform pushes the rest. A screen copy is `RECTCOPY`, one token for each pass of 4864 / ((width + 3) / 4) lines, y the top row counted down in
+  the 1024-line space, when the HQ2 microstore word of slot 409 is not zero (`load::has_copy`; the loader zeroes it for an image
+  without the routine); else it is declined and pushed. y is sent from the bottom
   (`recti2d_top`): **inferred**.
 - The tests run a board model that executes the two tokens into a framebuffer and print the step 3 baseline, stores per scene
   (`cargo test -p gr2 -- --nocapture the_baseline`): 5 words for a solid screen, 5 a run in general, so a checkerboard costs 5 per pixel.
@@ -61,7 +64,7 @@ Clock bytes, VC1 timing images and the microcode come from the user's media thro
 - Which byte lane the byte ports answer on from a little-endian CPU is unknown (request GR2-9); the probe finds it
   at run time instead of assuming it. A word store to a port is not a neutral fallback: iris's colour table port takes a
   word as a whole packed entry and its VC1 takes a half-word as the register value, so the narrow accesses come first.
-- The text head has no scroll by copy on the kernel's console pair.
+- The text head does not scroll by copy. Whether the PROM's pair also takes data at `+0x4077c` is unknown.
 - The cursor's plane order (plane A is colour 0x1c01, plane B 0x1c02) is inferred. Its y register is the kernel's rule, the pointer's
   line in the picture (`cursor::Picture::line`: `max(0, y + height - 1024)`, or `max(0, y)` for the flat panel) less the hot spot plus the
   timing file's adjustment; that the pointer's y is top-origin in a 1024-line space, with a short CRT picture in the bottom rows, is a

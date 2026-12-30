@@ -7,15 +7,27 @@ pub const COLOR_SLOT: u32 = 402;
 pub const RECTI2D_SLOT: u32 = 405;
 pub const CMOV2I_SLOT: u32 = 406;
 pub const DRAWCHAR_SLOT: u32 = 408;
+/// Only the PROM's console pair has this one.
+pub const RECTCOPY_SLOT: u32 = 409;
 
 /// A slot's address inside the board window.
 pub const fn slot_addr(slot: u32) -> u64 {
     fifo_window::OFFSET + slot as u64 * 4
 }
 
-/// The kernel image's and the X server's data port (slot 479). The PROM image's is slot 0, which the
-/// start does not use.
+/// The kernel image's and the X server's data port (slot 479).
 pub const DATA_PORT: u64 = fifo_window::OFFSET + 0x77c;
+/// The data port the PROM's own routines use (slot 0).
+pub const PROM_DATA_PORT: u64 = fifo_window::OFFSET;
+
+/// The data port for the loaded pair, told apart by its copy routine.
+pub const fn data_port(copy: bool) -> u64 {
+    if copy {
+        PROM_DATA_PORT
+    } else {
+        DATA_PORT
+    }
+}
 
 /// The longest command encoded here, in words: a `DRAWCHAR` strip, the width then six header words and 18 row words.
 pub const MAX_WORDS: usize = 25;
@@ -101,6 +113,17 @@ pub fn drawchar(width: u32, rows: &[u32]) -> Option<Cmd> {
     (w[0], w[1], w[2]) = (width, rows.len() as u32, if wide { 2 } else { 1 });
     w[7..7 + rows.len()].copy_from_slice(rows);
     Some(Cmd { addr: slot_addr(DRAWCHAR_SLOT), n: MAX_WORDS as u8, w })
+}
+
+/// Words of one `RECTCOPY` pass: the board copies this many lines of `width` pixels at a time.
+pub const fn copy_lines(width: u16) -> u16 {
+    (4864 / ((width as u32 + 3) >> 2)) as u16
+}
+
+/// `RECTCOPY`: the `w` by `h` rectangle at (`sx`, `sy`) to (`dx`, `dy`), y the top row counted down in the 1024-line space
+/// (gr2 `platforms/express/pipeline.md` at 4ce69fde3e67). `w` is at least 1 and `h` at most [`copy_lines`].
+pub const fn rectcopy(sx: u16, sy: u16, w: u16, h: u16, dx: u16, dy: u16) -> Cmd {
+    Cmd::new(RECTCOPY_SLOT, &[(w as u32 + 3) >> 2, copy_lines(w) as u32, sx as u32, sy as u32, w as u32, h as u32, dx as u32, dy as u32])
 }
 
 #[cfg(test)]

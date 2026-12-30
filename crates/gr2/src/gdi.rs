@@ -1,12 +1,13 @@
 //! The Express board as a display driver DLL's head on the console microcode set: a solid fill is `COLOR` then
-//! `RECTI2D`, a text run is `CMOV2I` and `DRAWCHAR` per glyph strip, and every other call is declined and pushed from
-//! the mirror as runs. The board counts y from the bottom ([`recti2d_top`]); no copy until the console `RECTCOPY` is
-//! known. The pointer is VC1's hardware cursor ([`cursor`]), not the FIFO.
+//! `RECTI2D`, a text run is `CMOV2I` and `DRAWCHAR` per glyph strip, a screen copy is `RECTCOPY` where the loaded pair has
+//! it, and every other call is declined and pushed from the mirror as runs. Fills count y from the bottom
+//! ([`recti2d_top`]), `RECTCOPY` from the top. The pointer is VC1's hardware cursor ([`cursor`]), not the FIFO.
 use crate::cursor::{self, Adjust, Picture, GLYPH_WORDS};
 use crate::fifo::Fifo;
+use crate::load::has_copy;
 use crate::probe::{attach, Board, ProbeError};
 use crate::timing::Rate;
-use crate::token::{cmov2i, color, drawchar, recti2d_top, Cmd, STRIP_ROWS, STRIP_WIDTH};
+use crate::token::{cmov2i, color, copy_lines, data_port, drawchar, rectcopy, recti2d_top, Cmd, STRIP_ROWS, STRIP_WIDTH};
 use crate::Window;
 use cmd_core::{Error, Stall};
 use gdi_core::{Chip as GdiChip, Glyph, Mirror, Point, Pointer, Rect};
@@ -54,6 +55,8 @@ pub struct Chip<B> {
     pub b: B,
     pub fifo: Fifo,
     screen: Rect,
+    /// The loaded pair has `RECTCOPY`.
+    copy: bool,
     /// The first failed send; the board is dead after it.
     fault: Option<Error>,
     mark: (u64, u32),
@@ -83,13 +86,16 @@ impl PointerState {
 }
 
 impl<B: Io + Stall> Chip<B> {
-    /// The console token set is the same pair on every board the probe accepts, so nothing here depends on the revision.
-    pub fn new(b: B, win: Window, board: &Board) -> Self {
+    /// Which console pair is loaded is read from the board; nothing else here depends on the board's revision.
+    pub fn new(mut b: B, win: Window, board: &Board) -> Self {
         let screen = Rect::new(0, 0, board.width as i32, board.height as i32);
         // the text start put the cursor frame table in on a wide screen; the narrow one is not modelled (unknown)
         let adjust = Rate::for_monitor(board.monitor).filter(|_| board.width > 1025).map(Rate::cursor_adjust);
         let pointer = PointerState { frame: cursor::FRAME_CURSOR, ..PointerState::NONE };
-        Chip { b, fifo: Fifo::new(win.base), screen, fault: None, mark: (0, 0), batch: [Cmd::NONE; BATCH], queued: 0, win, adjust, picture: Picture { height: board.height, panel: false }, pointer }
+        let copy = has_copy(&win, &mut b);
+        let mut fifo = Fifo::new(win.base);
+        fifo.port = data_port(copy);
+        Chip { b, fifo, screen, copy, fault: None, mark: (0, 0), batch: [Cmd::NONE; BATCH], queued: 0, win, adjust, picture: Picture { height: board.height, panel: false }, pointer }
     }
 
     /// Reads the board at `win` without storing to it, then takes it: the HAL or the miniport started it already.
@@ -239,6 +245,28 @@ impl<B: Io + Stall> GdiChip for Chip<B> {
         }
         let Some(r) = r.intersect(&self.screen) else { return true };
         self.run(pixel as u8, r.left, r.top, r.right - 1, r.bottom - 1);
+        self.flush();
+        self.fault.is_none()
+    }
+
+    /// One token a pass; the rectangles do not overlap, so their order does not matter.
+    fn copy(&mut self, src: Point, dst: Rect) -> bool {
+        if !self.copy || self.fault.is_some() {
+            return false;
+        }
+        let Some(r) = dst.intersect(&self.screen) else { return true };
+        let (sx, sy) = (src.x + r.left - dst.left, src.y + r.top - dst.top);
+        let (w, h) = (r.right - r.left, r.bottom - r.top);
+        if sx < 0 || sy < 0 || sx + w > self.screen.right || sy + h > self.screen.bottom {
+            return false;
+        }
+        // a short picture is the bottom rows of the 1024-line space
+        let top = 1024 - self.screen.bottom;
+        let pass = copy_lines(w as u16) as i32;
+        for at in (0..h).step_by(pass as usize) {
+            let n = pass.min(h - at);
+            self.queue(rectcopy(sx as u16, (top + sy + at) as u16, w as u16, n as u16, r.left as u16, (top + r.top + at) as u16));
+        }
         self.flush();
         self.fault.is_none()
     }

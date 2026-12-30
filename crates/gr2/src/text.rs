@@ -6,7 +6,7 @@ use crate::bringup::{text_start, Bus, Data};
 use crate::fifo::Fifo;
 use crate::palette;
 use crate::probe::Board;
-use crate::token::{cmov2i, color, drawchar, recti2d_top, Cmd, STRIP_ROWS};
+use crate::token::{cmov2i, color, data_port, drawchar, recti2d_top, Cmd, STRIP_ROWS};
 use crate::Window;
 use hal_display::{Fault, Head, Rgb};
 
@@ -25,11 +25,18 @@ pub struct TextHead<'a, B: Bus> {
     queued: usize,
 }
 
+fn fifo(win: &Window, data: &Data<'_>) -> Fifo {
+    let mut f = Fifo::new(win.base);
+    f.port = data_port(data.hq2.has_copy());
+    f
+}
+
 impl<'a, B: Bus> TextHead<'a, B> {
     /// `win` is the window where `bus` reaches the board, with the lane rule the probe found; `board` is what `probe`
     /// returned and `data` the user's timing file and console images ([`text_start`]).
     pub fn new(bus: B, win: Window, board: Board, data: Data<'a>) -> Self {
-        TextHead { bus, win, board, data, fifo: Fifo::new(win.base), batch: [Cmd::NONE; BATCH], queued: 0 }
+        let fifo = fifo(&win, &data);
+        TextHead { bus, win, board, data, fifo, batch: [Cmd::NONE; BATCH], queued: 0 }
     }
 
     #[cfg(test)]
@@ -92,7 +99,7 @@ impl<B: Bus> Head for TextHead<'_, B> {
             Fault
         })?;
         // a reset empties the FIFO, so the writer's dead mark and counts start over
-        self.fifo = Fifo::new(self.win.base);
+        self.fifo = fifo(&self.win, &self.data);
         self.queued = 0;
         self.set_colour(BACK, back)?;
         self.set_colour(FORE, fore)?;
@@ -131,7 +138,7 @@ impl<B: Bus> Head for TextHead<'_, B> {
         self.flush()
     }
 
-    /// The kernel console image has no `RECTCOPY`, and the console repaints its rows from its cells.
+    /// The kernel console pair has no `RECTCOPY`, and the console repaints its rows from its cells.
     fn copy_up(&mut self, _y: u32, _w: u32, _h: u32, _by: u32) -> Result<bool, Fault> {
         Ok(false)
     }
@@ -183,6 +190,8 @@ mod tests {
         /// Every `DRAWCHAR` as its 25 words, with the position it drew at.
         chars: Vec<((u32, u32), Vec<u32>)>,
         notes: Vec<std::string::String>,
+        /// Where data words were stored.
+        ports: std::collections::BTreeSet<u64>,
     }
 
     impl Rig {
@@ -192,7 +201,7 @@ mod tests {
         }
 
         fn new() -> Self {
-            Rig { store: Store::default(), fb: std::vec![7; W * H], colour: 0, pending: (0, Vec::new()), at: (0, 0), count: 0, stuck: None, overflowed: false, stores: 0, addr: [0; 2], rgb: Vec::new(), clut: BTreeMap::new(), resets: 0, boxes: Vec::new(), chars: Vec::new(), notes: Vec::new() }
+            Rig { store: Store::default(), fb: std::vec![7; W * H], colour: 0, pending: (0, Vec::new()), at: (0, 0), count: 0, stuck: None, overflowed: false, stores: 0, addr: [0; 2], rgb: Vec::new(), clut: BTreeMap::new(), resets: 0, boxes: Vec::new(), chars: Vec::new(), notes: Vec::new(), ports: Default::default() }
         }
     }
 
@@ -232,7 +241,10 @@ mod tests {
                     match p {
                         COLOR_AT => self.colour = v as u8,
                         RECT_AT | CMOV_AT | CHAR_AT => self.pending = (p, std::vec![v]),
-                        DATA_AT => self.pending.1.push(v),
+                        DATA_AT | FIFO => {
+                            self.ports.insert(p);
+                            self.pending.1.push(v);
+                        }
                         _ => {}
                     }
                     let (kind, q) = (self.pending.0, self.pending.1.clone());
@@ -311,6 +323,21 @@ mod tests {
             assert!(rig.fb.iter().all(|&p| p == 0), "cleared to the background colour");
             assert!(!rig.overflowed);
             assert_eq!(h.size(), (W as u32, H as u32));
+        }
+    }
+
+    #[test]
+    fn data_words_go_to_the_port_the_loaded_image_reads() {
+        let gr = build(Kind::Ge7, &ge7_recs());
+        let ge = Image::parse(Kind::Ge7, &gr).unwrap();
+        for (copy, port) in [(None, DATA_AT), (Some((409, [0x6275, 0, 0, 0, 0])), FIFO)] {
+            let mut recs = hq2_recs().to_vec();
+            recs.extend(copy);
+            let hr = build(Kind::Hq2, &recs);
+            let hq = Image::parse(Kind::Hq2, &hr).unwrap();
+            let mut h = head(Rig::new(), &hq, &ge, &CLOCK7_60, 4);
+            h.reset(BLUE, WHITE).unwrap();
+            assert_eq!(h.bus.ports.iter().copied().collect::<Vec<_>>(), [port]);
         }
     }
 

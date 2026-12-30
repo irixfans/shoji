@@ -6,6 +6,7 @@ use crate::image::Image;
 use crate::load;
 use crate::probe::{xmap5_chip, Board, Unsupported};
 use crate::timing::Rate;
+use crate::token::data_port;
 use crate::Window;
 use cmd_core::{Stall, Wait};
 use gr2_defs::{bt457, clock, ge7, hq2, vc1_express as vc1, xmap5};
@@ -49,6 +50,8 @@ pub enum Op {
     LatchPulse,
     /// A word store at a window offset; the same value in both byte orders.
     Word(u64, Val),
+    /// A token's further operand, to the loaded pair's data port.
+    Data(Val),
     /// A byte-port store, and a half-word-port store.
     Port(u64, Val),
     Port16(u64, Val),
@@ -121,7 +124,6 @@ const FIFO: u64 = hq2::fifo_window::OFFSET;
 const INIT: u64 = FIFO + 0x644;
 const COLOR: u64 = FIFO + 0x648;
 const SBOXFI: u64 = FIFO + 0x654;
-const DATA_PORT: u64 = FIFO + 0x77c;
 pub(crate) const XMAP_STATUS: u64 = xmap5_chip(0) + xmap5::fifostatus::OFFSET;
 pub(crate) const CLUT: u64 = XMAP_ALL + xmap5::clut::OFFSET;
 pub(crate) const ADDRLO: u64 = XMAP_ALL + xmap5::addrlo::OFFSET;
@@ -216,9 +218,9 @@ pub const START_TAIL: &[Op] = &[
     Delay(9),
     Word(COLOR, Lit(0)),
     Word(SBOXFI, Lit(0)),
-    Word(DATA_PORT, Lit(0)),
-    Word(DATA_PORT, Val::WidthM1),
-    Word(DATA_PORT, Val::HeightM1),
+    Data(Lit(0)),
+    Data(Val::WidthM1),
+    Data(Val::HeightM1),
     WaitPort { off: XMAP_STATUS, mask: 1, want: 0, polls: 10_000, stall_us: 1 },
     Repeat(1, UNBLANK),
     Word(ge7::ucode_ready::OFFSET, Lit(1)),
@@ -283,6 +285,7 @@ impl Run<'_> {
                 Reset => b.graphics_reset(),
                 LatchPulse => b.retrace_latch_pulse(),
                 Word(off, v) => win.wr(b, off, val(v, board, self.data)),
+                Data(v) => win.wr(b, data_port(self.data.hq2.has_copy()), val(v, board, self.data)),
                 Port(off, v) => win.port_wr(b, off, val(v, board, self.data) as u8),
                 Port16(off, v) => win.port16_wr(b, off, val(v, board, self.data) as u16),
                 PortBytes(off, bytes) => bytes.iter().for_each(|&x| win.port_wr(b, off, x)),

@@ -3,7 +3,7 @@
 use crate::fifo::Fifo;
 use crate::gdi::Chip;
 use crate::probe::Board;
-use crate::token::{color, recti2d, slot_addr, DATA_PORT};
+use crate::token::{color, rectcopy, recti2d, slot_addr, DATA_PORT, PROM_DATA_PORT};
 use crate::Window;
 use cmd_core::{Error, Stall, Wait};
 use gdi_core::{Chip as _, Glyph, Mirror, Point, Rect};
@@ -19,6 +19,9 @@ const COLOR: u64 = FIFO + 0x648;
 const RECT: u64 = FIFO + 0x654;
 const CMOV: u64 = FIFO + 0x658;
 const CHAR: u64 = FIFO + 0x660;
+const COPY: u64 = FIFO + 0x664;
+/// The HQ2 microstore word of slot 409.
+const COPY_WORD: u64 = 0x60000 + 4 * 409;
 
 /// A board that answers the status count, runs `COLOR`, `RECTI2D`, `CMOV2I` and `DRAWCHAR` into a `w` by `h` framebuffer
 /// (y from the bottom, as the board counts it) and logs every FIFO store. Each status read reports the queued words and then drains `drain` of them.
@@ -87,8 +90,8 @@ impl Io for Rig {
         self.overflowed |= self.count > 63;
         match pa {
             COLOR => self.colour = v as u8,
-            RECT | CMOV | CHAR => self.pending = (pa, vec![v]),
-            DATA_PORT => self.pending.1.push(v),
+            RECT | CMOV | CHAR | COPY => self.pending = (pa, vec![v]),
+            DATA_PORT | PROM_DATA_PORT => self.pending.1.push(v),
             _ => {}
         }
         let (kind, q) = (self.pending.0, self.pending.1.clone());
@@ -99,6 +102,16 @@ impl Io for Rig {
                 }
             }
             (CMOV, 2) => self.at = (q[0], q[1]),
+            (COPY, 8) => {
+                // y is the top row, counted down in a 1024-line space whose bottom is the picture's
+                let (sx, sy, w, h, dx, dy) = (q[2] as usize, q[3] as usize, q[4] as usize, q[5] as usize, q[6] as usize, q[7] as usize);
+                assert!(h <= q[1] as usize && q[0] == (q[4] + 3) >> 2, "one pass a token");
+                let top = 1024 - self.h;
+                for row in 0..h {
+                    let from = (sy - top + row) * self.w + sx;
+                    self.fb.copy_within(from..from + w, (dy - top + row) * self.w + dx);
+                }
+            }
             (CHAR, 25) => {
                 for i in 0..q[1] {
                     for c in 0..q[0] {
@@ -485,7 +498,8 @@ fn an_all_punting_platform_pushes_the_mirror_as_ordered_fifo_runs() {
         _ => None,
     }).collect();
     assert_eq!(writes, want);
-    assert!(matches!(p.chip.b.0.ops[0], Op::IoRead { pa: STATUS, bytes: 4 }), "the first access waits on the FIFO count");
+    // the microstore read that picks the console pair, then the FIFO count before any store
+    assert!(matches!(p.chip.b.0.ops[..2], [Op::IoRead { pa: COPY_WORD, bytes: 4 }, Op::IoRead { pa: STATUS, bytes: 4 }]));
     assert_eq!((p.stats.hw_fills, p.stats.hw_copies, p.stats.hw_text_runs, p.stats.pushes), (0, 0, 0, 3));
     assert_eq!(p.chip.bus().0, 30);
     assert!(p.chip.fault().is_none());
@@ -631,4 +645,46 @@ fn a_short_screens_pointer_is_placed_by_its_line_in_the_bottom_rows_of_the_1024_
     c.b.ev.clear();
     c.move_pointer(Some(Point { x: 100, y: 100 }));
     assert_eq!(vc1_regs(&c), [(0x22, 100), (0x24, 35)], "above the picture it stays on the first line");
+}
+
+/// A chip on a board whose loaded HQ2 image has the copy slot, as the PROM's pair does.
+fn copying(mut rig: Rig) -> Chip<Rig> {
+    rig.mem.insert(COPY_WORD, 0x6275);
+    chip(rig)
+}
+
+#[test]
+fn rectcopy_is_the_line_width_then_the_pass_budget_and_the_two_rectangles() {
+    let c = rectcopy(1, 2, 10, 3, 4, 5);
+    assert_eq!((c.addr(), c.words()), (COPY, &[3u32, 1621, 1, 2, 10, 3, 4, 5][..]));
+}
+
+#[test]
+fn a_copy_moves_the_pixels_on_a_board_with_the_copy_slot_and_takes_data_on_slot_0() {
+    let pix: Vec<u8> = (0..64 * 48).map(|i| (i % 251) as u8).collect();
+    let mut rig = Rig::new(64, 48);
+    rig.fb.copy_from_slice(&pix);
+    let mut c = copying(rig);
+    assert!(c.copy(Point { x: 1, y: 2 }, Rect::new(30, 20, 40, 25)));
+    for y in 0..5 {
+        assert_eq!(c.b.fb[(20 + y) * 64 + 30..][..10], pix[(2 + y) * 64 + 1..][..10]);
+    }
+    // the 48-line picture is the bottom of the 1024-line space
+    assert_eq!(c.b.log[0], (COPY, 3));
+    assert_eq!(c.b.log[1..], [1621, 1, 978, 10, 5, 30, 996].map(|w| (PROM_DATA_PORT, w)));
+}
+
+#[test]
+fn a_copy_taller_than_a_pass_goes_as_one_token_a_pass() {
+    let mut c = copying(Rig::new(1280, 1024));
+    assert!(c.copy(Point { x: 0, y: 0 }, Rect::new(0, 500, 1280, 540)));
+    let tokens: Vec<(u32, u32, u32)> = c.b.log.chunks(8).map(|t| (t[3].1, t[5].1, t[7].1)).collect();
+    assert_eq!(tokens, [(0, 15, 500), (15, 15, 515), (30, 10, 530)]);
+}
+
+#[test]
+fn a_board_without_the_copy_slot_declines_a_copy_and_stores_nothing() {
+    let mut c = chip(Rig::new(64, 48));
+    assert!(!c.copy(Point { x: 0, y: 0 }, Rect::new(8, 8, 16, 16)));
+    assert_eq!(c.stores(), 0);
 }
