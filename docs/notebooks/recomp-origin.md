@@ -1,5 +1,52 @@
 # Origin PROMs from the decompile-to-Rust pipeline
 
+## 2026-12-29: the IP35 stops on three faults of the translation
+
+The thirtieth set of units, every one taken as passing (diagnostic only), link facts as for the twenty-sixth set,
+`recomp-link --trap-missing`, QEMU 11.1.90-24 (`bd78d032e02e`), `-M origin3200 -m 1G -bios`, serial only. SGI's image
+under the same command reaches the System Maintenance Menu.
+
+```
+IP35 PROM SGI Version 6.210  built 02:33:51 PM Aug 26, 2004
+no BaseIO, using random value
+Testing/Initializing memory ...............		DONE
+Copying PROM code to memory ...............		DONE
+```
+
+Then the processors break in the trap for `cache_test_stag`. SGI's prints `using BaseIO nic` at the second line. One of
+three runs also printed `xbow_sanity`, `pcibus_sanity` and `serial_pio` failures, which were not followed up.
+
+Three faults, none of them in a routine to write by hand. All are also in the thirty-second set.
+
+1. A call through a data word keeps its type when Ghidra breaks the line between the callee and its arguments, so
+   `(*data_c00000001fd67c60[0xe])\n    (...)` does not compile. The pipeline adds `(code *)` only where `)(` is
+   adjacent (`called_data` in `tools/recomp/pipeline/src/unit.rs` of sgi-retools). 86 IP35 routines fail with `called
+   object type`, at least 79 of them at such a break, among them `cache_test_stag` (0x36f28), the other cache tests and
+   `gunzip` (0x2f974). With the cast added at those places, a copy of the `cache_test_stag` unit's C passes `gcc -fsyntax-only`.
+2. Arguments on the stack are dropped. The L1 message builder at 0x63e78 takes eight in registers and more on the
+   stack, and the facts give it only the eight. SGI's routine at 0x1ce6c stores its third and fourth arguments at `4($sp)`
+   and `0x14($sp)` before the call; our unit passes neither. Its EEPROM reads fail where SGI's succeed, so the board's
+   serial number stays empty and the PROM prints `no BaseIO`. 28 routines call the builder.
+3. `TagLo` is read with `dmfc0`. The unit's C declares it 64 bits wide, so a tag with bit 31 set reads sign-extended.
+   In the secondary cache tag test at 0x3464 the pattern read back `0xffffffffaaaa88aa` for `0xaaaaa88aa`. SGI reads it
+   with `mfc0` and zero-extends. 0x36b0 does the same.
+
+To see what comes next, stand-ins returning 0 replaced the cache tests, 0x3464 and 0x36b0 in a copy of the units
+(diagnostic only). The boot then reached:
+
+```
+Discovering local IO ......................		DONE
+DIAG hub_local_link HUB on Nodeboard in SLOT 001c04 failed test run by CPU 0.
+Discovering NUMAlink connectivity .........		discover_object: vector read 0x0 LRI failed: Hardware error
+...
+Loading BASEIO prom .......................
+```
+
+and broke in the trap for `gunzip` (fault 1). The hub link failures, a `Local (null) entering slave loop` line and two
+instruction fetches from data at 0xc00000001fc9c800 are not explained; they were seen only behind the stand-ins.
+
+`report_cpu_mhz` and `exec_im` still do not compile, for want of a prototype for `set_cop0` in the facts.
+
 ## 2026-12-28: the monitors get their entry by hand; IP35 flash fits with everything linked
 
 The translated map routine returned through `ra`, which it reads as zero, so both second programs fetched from
