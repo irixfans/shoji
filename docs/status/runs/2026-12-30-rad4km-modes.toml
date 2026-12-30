@@ -1,0 +1,13 @@
+main = "ac355afe"
+qemu = "sgi-origami-11.1.90-24"
+iris = "2311cb13d"
+
+[[run]]
+check = "origin2000-rad4km-setup"
+date = 2026-12-30T13:40:00-07:00
+verdict = "pass"
+
+[[run]]
+check = "origin2000-rad4-modes"
+date = 2026-12-30T13:49:28-07:00
+verdict = "pass"
