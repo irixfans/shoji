@@ -355,6 +355,23 @@ fn first_boot_finds_the_nt_layout_and_keeps_it_in_the_store() {
     assert_eq!(st.env.get(b"OSLOADFILENAME"), Some(&b"\\X"[..]));
 }
 
+/// `convert D: /fs:ntfs`, or Setup's own choice of NTFS: osloader reads the volume itself, so the firmware only has to name the partition.
+#[test]
+fn first_boot_takes_an_ntfs_volume_when_no_fat_volume_holds_nt() {
+    let sys = mkfat(16, 5000, 2, false, &[("\\os\\winnt40\\osloader.exe", &program())]);
+    let mut ntfs = std::vec![0u8; 5000 * 512];
+    ntfs[3..11].copy_from_slice(b"NTFS    ");
+    ntfs[510..512].copy_from_slice(b"\x55\xaa");
+    let (mut st, mut p) = machine_on(mkdisk(&[&sys, &ntfs]), mkiso(&[]));
+    assert!(st.derive_boot(&mut p, &mut Volatile));
+    assert_eq!(st.env.get(b"OSLOADER"), Some(LOADER));
+    assert_eq!(st.env.get(b"OSLOADPARTITION"), Some(&b"scsi(0)disk(1)rdisk(0)partition(2)"[..]));
+    assert_eq!(st.env.get(b"OSLOADFILENAME"), Some(&b"\\WINNT"[..]));
+    // an empty data volume is no NT system
+    let (mut st, mut p) = machine_on(mkdisk(&[&sys, &mkfat(16, 5000, 2, false, &[])]), mkiso(&[]));
+    assert!(!st.derive_boot(&mut p, &mut Volatile));
+}
+
 /// A store that records what it is asked to keep.
 #[derive(Default)]
 struct Kept(Vec<(Vec<u8>, Vec<u8>)>);

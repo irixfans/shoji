@@ -613,7 +613,8 @@ impl Stage {
             return false;
         }
         let Some((sys_disk, sys_part)) = self.find_file(p, b"\\os\\winnt40\\osloader.exe", None) else { return false };
-        let Some((os_disk, os_part)) = self.find_file(p, b"\\WINNT\\system32\\ntoskrnl.exe", Some(sys_disk)) else { return false };
+        let on_fat = self.find_file(p, b"\\WINNT\\system32\\ntoskrnl.exe", Some(sys_disk));
+        let Some((os_disk, os_part)) = on_fat.or_else(|| self.find_ntfs(p, sys_disk)) else { return false };
         let (mut sys, mut os) = (Buf::<96>::new(), Buf::<96>::new());
         if !self.tree.disk_path(sys_disk, &mut sys) || !self.tree.disk_path(os_disk, &mut os) {
             return false;
@@ -707,6 +708,24 @@ impl Stage {
     pub fn forget_volumes(&mut self) {
         self.fats = [const { NO_FAT }; MAX_VOLS];
         self.next_fat = 0;
+    }
+
+    /// The first NTFS partition, trying `prefer`'s disk first. No NTFS reader here, so whether it holds NT is for osloader to find out.
+    fn find_ntfs(&mut self, p: &mut dyn Platform, prefer: usize) -> Option<(usize, u32)> {
+        for d in core::iter::once(prefer).chain((0..p.ndisks()).filter(|&d| d != prefer)) {
+            if p.disk(d).sector_size() != 512 {
+                continue;
+            }
+            let Ok(parts) = disk::mbr_partitions(p.disk(d), &mut self.scratch) else { continue };
+            for (i, ext) in parts.iter().enumerate() {
+                let Some(ext) = ext else { continue };
+                let mut oem = [0u8; 8];
+                if disk::read_bytes(p.disk(d), ext.start + 3, &mut oem, &mut self.scratch) == Ok(8) && &oem == b"NTFS    " {
+                    return Some((d, i as u32 + 1));
+                }
+            }
+        }
+        None
     }
 
     /// The first (disk, partition) holding `path`, trying `prefer`'s disk first.
