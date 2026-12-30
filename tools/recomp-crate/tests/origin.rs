@@ -382,6 +382,8 @@ fn a_cpu_proms_second_program_is_linked_and_compressed_into_it() {
     for image in [&IP27, &IP35] {
         let (out, said) = second("second", image, 0, false);
         let elf = fs::read(out.join("second/monitor-with-traps.bin")).unwrap();
+        // the best codec, not only one that fits SGI's room: the flash program runs on into what it saves
+        assert!(said.contains("(zlib 9)"), "{said}");
         // and the spill's first word and the trap word, which a RAM program carries above its .bss
         assert_eq!(elf.len(), 0x1014);
         // the entry jumps to our routine

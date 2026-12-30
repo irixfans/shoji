@@ -1,5 +1,34 @@
 # Origin PROMs from the decompile-to-Rust pipeline
 
+## 2026-12-30: the flash program fits again; two more faults of the translation
+
+Units built from sgi-retools `bdb0dbc` (the call cast above is fixed), every one taken as passing (diagnostic only), link
+facts at its chips pin `62906f8b0`, QEMU 11.1.90-24 (`bd78d032e02e`), `-M origin3200 -m 1G -bios`, serial only.
+
+With the calls through data words compiling, the cache tests among them,, the flash program no longer fitted: 3872 bytes over. Link time
+optimization takes that to 2640 over, and compressing our second program with zlib level 9 instead of `gzip -6` leaves it
+574783 -> 570477 bytes, 4306 more for the flash program. It links with 1216 bytes to spare, so the next units that start
+compiling can overflow it again.
+
+The boot prints the banner and runs on to `Copying PROM code to memory ... DONE`, then all
+eight processors loop in the exception handler after a jump to address 0. Two causes, in the order met:
+
+1. Two entries are missing from the facts. 0x33dc and 0x3400 are each the delay slot of the `jr ra` before them, and each
+   is a `TagLo` write that falls into the next routine. The data words at 0xc00000001fd67d70 and 0xc00000001fd67d00 point
+   at them, the code map has no routine there and the pointer list has neither word, so the link keeps SGI's address. In
+   our image 0x3400 is in the middle of `cache_test_sdata`; its epilogue then returns through a stack it never filled.
+2. With both entries added to a scratch copy of the facts as empty stand-ins, `cache_test_stag` (0x36f28) calls table
+   entry 0 at 0xc00000001fd67d08 with no arguments. SGI's sets `a0` = 0 and `a1` before that `jalr` (0x37030 to 0x3703c).
+   The callee gets its own address in `a0` and takes an address error on a `cache` instruction in 0x3424.
+
+Behind empty stand-ins for 0x36f28, 0x36824, 0x3464 and 0x36b0 as well (diagnostic only), the boot runs IO discovery,
+reports `bridge_sanity` and `io_config_space` failures that SGI's PROM was not compared for, and stops on the traps for
+`pod_mode_prep_tail` and `gunzip`. `gunzip` has no unit: c2rust transmutes a code pointer to `int` at
+`(int)pcVar7 + 1` (E0512). Dropped stack arguments (`no BaseIO`) and `TagLo` read with `dmfc0` (0x3424) are still there.
+
+The per-routine check was not completed on these units. It does not build against today's `recomp/rt` ("instruction
+requires a CPU feature not currently enabled"), and the run against the runtime of `dbc4768b` was cut off at 50 minutes.
+
 ## 2026-12-29: the IP35 stops on three faults of the translation
 
 The thirtieth set of units, every one taken as passing (diagnostic only), link facts as for the twenty-sixth set,

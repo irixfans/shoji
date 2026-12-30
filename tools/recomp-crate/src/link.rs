@@ -294,6 +294,8 @@ fn run(cmd: &mut Command) -> Result<Vec<u8>, Box<dyn Error>> {
 }
 
 /// Builds the crate and what it depends on; returns every rlib.
+// `lto` is for n64 only: an o32 link with it loses the FPU features the runtime needs
+#[allow(clippy::too_many_arguments)]
 fn build(
     krate: &Path,
     package: &str,
@@ -301,6 +303,7 @@ fn build(
     pointed: &BTreeSet<String>,
     target: &Path,
     out: &Path,
+    lto: bool,
     rustflags: &[&str],
 ) -> Result<Vec<PathBuf>, Box<dyn Error>> {
     let image = out.join("image");
@@ -310,7 +313,7 @@ fn build(
         format!(
             "[package]\nname = \"recomp-image\"\nversion = \"0.0.0\"\nedition = \"2021\"\npublish = false\n\n\
              [dependencies]\n{package} = {{ path = {krate:?} }}\n\n[workspace]\n\n\
-             [profile.release]\npanic = \"abort\"\nopt-level = \"z\"\ncodegen-units = 1\n"
+             [profile.release]\npanic = \"abort\"\nopt-level = \"z\"\ncodegen-units = 1\nlto = {lto}\n"
         ),
     )?;
     let lib = package.replace('-', "_");
@@ -832,13 +835,12 @@ fn link_second(
 ) -> Result<Option<Packed>, Box<dyn Error>> {
     let second = out.join("second");
     fs::create_dir_all(&second)?;
-    let baseio = |command: &str, files: [&Path; 3]| {
+    let baseio = |command: &str, args: &[&Path]| {
         let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../pack/baseio.py");
-        let files = files.into_iter().filter(|f| !f.as_os_str().is_empty());
-        run(Command::new("python3").arg("-I").arg(script).arg(command).args(files))
+        run(Command::new("python3").arg("-I").arg(script).arg(command).args(args))
     };
     let sgi = second.join("sgi.elf");
-    baseio("extract", [&options.segment, &sgi, Path::new("")])?;
+    baseio("extract", &[&options.segment, &sgi])?;
     println!("second program ({}):", kind.segment);
     let ours = Options { facts: options.facts.clone(), segment: sgi, ..*options };
     link_program(kind, krate, target, &second, None, &ours, &[], None)?;
@@ -847,7 +849,9 @@ fn link_second(
     }
     let mark = if options.trap_missing { "-with-traps" } else { "" };
     let packed = second.join("segment.bin");
-    let report = baseio("embed", [&options.segment, &second.join(format!("monitor{mark}.bin")), &packed])?;
+    // the smallest stream leaves the flash program the most room
+    let monitor = second.join(format!("monitor{mark}.bin"));
+    let report = baseio("embed", &["--codec".as_ref(), "zlib9".as_ref(), &options.segment, &monitor, &packed])?;
     let report = String::from_utf8_lossy(&report);
     print!("{report}");
     let hex = |v: &str| u64::from_str_radix(v.trim().trim_start_matches("0x"), 16).ok();
@@ -1033,7 +1037,7 @@ fn link_program(
     if ram.is_some() {
         flags.push("-Ctarget-feature=+long-calls");
     }
-    let rlibs = build(&krate, &package, &hand, &pointed, target, out, &flags)?;
+    let rlibs = build(&krate, &package, &hand, &pointed, target, out, kind.width == 8, &flags)?;
     let library = format!("lib{}-", package.replace('-', "_"));
     let sysroot = String::from_utf8(run(Command::new("rustc").args(["--print", "sysroot"]))?)?;
     let tools = Path::new(sysroot.trim()).join("lib/rustlib/x86_64-unknown-linux-gnu/bin");
