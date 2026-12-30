@@ -111,8 +111,8 @@ def main(argv):
         with open(a.out, "w", encoding="latin-1", newline="") as fh:
             fh.write(extend(text, parse_add(open(a.add, encoding="latin-1").read())))
     elif a.cmd == "retag":
-        data = open(a.file, "rb").read()
-        open(a.file, "wb").write(retag(data, a.old.encode(), a.new.encode()))
+        data = retag(open(a.file, "rb").read(), a.old.encode(), a.new.encode())
+        open(a.file, "wb").write(data)
     elif a.cmd == "phases":
         print("\n".join(phase_lines(open(a.log, errors="replace").read(), a.needle)))
     elif a.cmd == "driverlines":

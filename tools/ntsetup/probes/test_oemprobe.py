@@ -93,6 +93,16 @@ class Retag(unittest.TestCase):
                 oemprobe.retag(data, b"abc", b"abd")
 
 
+class RetagFile(unittest.TestCase):
+    def test_a_refused_retag_leaves_the_file_alone(self):
+        with tempfile.TemporaryDirectory() as d:
+            f = pathlib.Path(d) / "flash.bin"
+            f.write_bytes(b"no such text")
+            r = subprocess.run([sys.executable, "-I", str(HERE / "oemprobe.py"), "retag", str(f), "S3", "XY"], capture_output=True)
+            self.assertNotEqual(r.returncode, 0)
+            self.assertEqual(f.read_bytes(), b"no such text")
+
+
 class Phases(unittest.TestCase):
     OS = "executing scsi(0)disk(1)rdisk(0)partition(1)\\os\\winnt40\\osloader.exe"
     LOG = f"k: text\nboot\n{OS}\nk: gui\nk: gui2\nk: gui3\n{OS}\nnothing\n"
