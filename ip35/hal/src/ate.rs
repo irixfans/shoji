@@ -26,6 +26,8 @@ struct Run {
 pub struct Table {
     entries: u32,
     used: [u64; MAX_ENTRIES / 64],
+    /// What was in use when the crash dump began.
+    before_dump: [u64; MAX_ENTRIES / 64],
     runs: [Run; MAX_ENTRIES],
 }
 
@@ -41,7 +43,7 @@ pub struct Mapping {
 
 impl Table {
     pub const fn new(entries: u32) -> Table {
-        Table { entries, used: [0; MAX_ENTRIES / 64], runs: [Run { phys: 0, pages: 0 }; MAX_ENTRIES] }
+        Table { entries, used: [0; MAX_ENTRIES / 64], before_dump: [0; MAX_ENTRIES / 64], runs: [Run { phys: 0, pages: 0 }; MAX_ENTRIES] }
     }
 
     /// Sets how many entries the board's table holds.
@@ -100,12 +102,29 @@ impl Table {
         Some((first, pages))
     }
 
+    /// The crash dump starts: the entries in use are other masters', which may still be running, and stay.
+    pub fn begin_dump(&mut self) {
+        self.before_dump = self.used;
+    }
+
+    /// Frees every run the dump mapped. It makes one transfer at a time, and its flush names no address (diskdump.sys passes 0 for 0 bytes).
+    pub fn unmap_dump(&mut self, mut freed: impl FnMut(u32, u32)) {
+        for first in 0..MAX_ENTRIES as u32 {
+            let run = self.runs[first as usize];
+            if run.pages != 0 && self.before_dump[first as usize / 64] >> (first % 64) & 1 == 0 {
+                self.runs[first as usize].pages = 0;
+                (first..first + run.pages as u32).for_each(|i| self.set(i, false));
+                freed(first, run.pages as u32);
+            }
+        }
+    }
+
     /// Frees every run mapped for `len` bytes at `va`, giving `freed` the entries of each: NT maps a scattered transfer run by
     /// run and flushes it once.
-    pub fn unmap_transfer(&mut self, m: &Mdl, va: u32, len: u32, crash_dump: bool, mut freed: impl FnMut(u32, u32)) {
+    pub fn unmap_transfer(&mut self, m: &Mdl, va: u32, len: u32, mut freed: impl FnMut(u32, u32)) {
         let mut at = 0;
         while at < len {
-            let Some((phys, n)) = transfer_run(m, va + at, len - at, crash_dump) else { break };
+            let Some((phys, n)) = transfer_run(m, va + at, len - at, false) else { break };
             let mut off = 0;
             while off < n {
                 let p = phys + off as u64;
@@ -198,9 +217,23 @@ mod tests {
             at += n;
         }
         let mut freed = 0;
-        t.unmap_transfer(&m, va, len, false, |_, n| freed += n);
+        t.unmap_transfer(&m, va, len, |_, n| freed += n);
         assert_eq!(freed, 40);
         assert_eq!(t.find(64), Some(0));
+    }
+
+    #[test]
+    fn a_dump_past_the_direct_window_never_runs_out_of_entries_and_leaves_the_live_ones() {
+        let mut t = Table::new(1024);
+        let live = t.map(0x1_0000_0000, 3 * 4096).unwrap();
+        t.begin_dump();
+        for i in 0..1000 {
+            assert_eq!(t.map(0x1_0000_0c00 + i * 0x8000, 0x8000).map(|m| (m.first, m.bytes)), Some((3, 0x8000)), "write {i}");
+            let mut freed = std::vec::Vec::new();
+            t.unmap_dump(|first, pages| freed.push((first, pages)));
+            assert_eq!(freed, [(3, 9)]);
+        }
+        assert_eq!(t.unmap(0x1_0000_0000), Some((live.first, live.pages)));
     }
 
     #[test]

@@ -749,7 +749,12 @@ pub unsafe extern "C" fn IoFlushAdapterBuffers(_adapter: *mut c_void, mdl: *mut 
     let view = dma::Mdl { start_va: m.StartVa as u32, byte_offset: m.ByteOffset, byte_count: m.ByteCount, pages: mdl_pages(mdl) };
     let s = st();
     let _lock = ATE_LOCK.enter(hal_display::lock::SPINS);
-    (*(&raw mut ATES)).unmap_transfer(&view, va as u32, len, CRASH_DUMP, |first, pages| at_high(|| ate::clear(&mut Mmio, &s.platform, first, pages)));
+    let clear = |first, pages| at_high(|| ate::clear(&mut Mmio, &s.platform, first, pages));
+    if CRASH_DUMP {
+        (*(&raw mut ATES)).unmap_dump(clear);
+    } else {
+        (*(&raw mut ATES)).unmap_transfer(&view, va as u32, len, clear);
+    }
     TRUE
 }
 
@@ -787,11 +792,12 @@ pub unsafe extern "C" fn IoMapTransfer(adapter: *mut c_void, mdl: *mut _MDL, _ba
 /// Set when the crash dump path starts (its first call is for its registers): only a dump may map outside its MDL.
 static mut CRASH_DUMP: bool = false;
 
-/// The dump path's map registers: a non-NULL base within what the adapter reported, or NULL and zero. The direct map
-/// holds no state, so this takes no lock and touches nothing a frozen processor could hold.
+/// The dump path's map registers: a non-NULL base within what the adapter reported, or NULL and zero. It takes no lock, which a
+/// frozen processor could hold.
 #[no_mangle]
 pub unsafe extern "C" fn HalAllocateCrashDumpRegisters(adapter: *mut c_void, registers: *mut u32) -> *mut c_void {
     CRASH_DUMP = true;
+    (*(&raw mut ATES)).begin_dump();
     let a = adapter.cast::<dma::Adapter>();
     if !a.is_null() {
         if let Some(n) = dma::crash_dump_registers(&*a, *registers) {
