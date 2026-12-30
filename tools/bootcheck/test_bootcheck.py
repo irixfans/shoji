@@ -4871,7 +4871,7 @@ class IndyIrisRunWiringTest(unittest.TestCase):
         self.assertIn("    DEVARC_GRAPHICS=$(express_board) || exit 2; export DEVARC_GRAPHICS\n", self.BOOT)
         self.assertIn("indigo2-express*) nfeatures=\",gr2,indigo2\"", self.BOOT)
         self.assertIn('checkdisplay /o/media/disk.raw $display', self.BOOT)
-        for name in ("indigo2-express-setup", "indigo2-express-desktop", "indigo2-express-gdi", "indigo2-express-gl-scene", "indigo2-express-stop", "indigo2-express-poweroff"):
+        for name in ("indigo2-express-setup", "indigo2-express-desktop", "indigo2-express-gdi", "indigo2-express-gdi-kernel", "indigo2-express-gl-scene", "indigo2-express-stop", "indigo2-express-poweroff"):
             self.assertTrue((HERE / "checks" / f"{name}.toml").is_file())
 
 
@@ -5717,7 +5717,7 @@ class Ip22Ip32DispatchTest(unittest.TestCase):
         "indy-desktop": "indy-setup", "indy-prom-desktop": "indy-setup", "indy-le-prom-desktop": "indy-setup", "indy-os-type": "indy-setup", "indy-return": "indy-setup", "indy-var": "indy-setup", "indigo2-var": "indigo2-setup", "indy-serial": "indy-setup", "indy-restart": "indy-setup", "indy-gdi-scene": "indy-setup",
         "indy-gl-scene": "indy-setup", "indy-stop": "indy-setup", "indy-audio-install": "indy-setup",
         "indigo2-desktop": "indigo2-setup", "indigo2-prom-desktop": "indigo2-setup", "indigo2-le-prom-desktop": "indigo2-setup", "indigo2-os-type": "indigo2-setup", "indigo2-return": "indigo2-setup", "indigo2-express-desktop": "indigo2-express-setup",
-        "indigo2-express-gdi": "indigo2-express-setup", "indigo2-express-gl-scene": "indigo2-express-setup", "indigo2-express-stop": "indigo2-express-setup", "indigo2-express-poweroff": "indigo2-express-setup",
+        "indigo2-express-gdi": "indigo2-express-setup", "indigo2-express-gdi-kernel": "indigo2-express-setup", "indigo2-express-gl-scene": "indigo2-express-setup", "indigo2-express-stop": "indigo2-express-setup", "indigo2-express-poweroff": "indigo2-express-setup",
         "indy-net": "indy-setup", "indigo2-net": "indigo2-setup", "indigo2-serial": "indigo2-setup",
         "indigo2-gdi": "indigo2-setup", "indigo2-stop": "indigo2-setup", "indigo2-audio-install": "indigo2-setup",
         "indigo2-restart": "indigo2-setup", "indigo2-gl-scene": "indigo2-setup", "indigo2-scsi2-disk": "indigo2-setup",

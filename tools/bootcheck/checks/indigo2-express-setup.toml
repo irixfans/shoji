@@ -14,7 +14,7 @@ re = 'board Indigo2 \(IP22\), CPU R4400'
 
 # the stub staged the user's console pair (3,552 and 9,142 bytes, the kernel's) and both timing files for the HAL's text head
 [[marker]]
-re = '\[ip22\] Express files staged: console 3552\+9142 bytes, timing 2176\+2176 bytes'
+re = '\[ip22\] Express files staged: console (3552\+9142|3762\+10286) bytes, timing 2176\+2176 bytes'
 
 [[marker]]
 re = 'no NT system on disk: running Setup from the CD'

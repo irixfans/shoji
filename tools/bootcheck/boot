@@ -555,6 +555,8 @@ case $check in *-blank-iso-setup) blank=1 check=${check/-blank-iso/-iso}; mkdir 
 ip22_rom=""
 case $check in
 indy-rom-desktop) ip22_rom=1 check=indy-le-prom-desktop toml=indy-le-prom-desktop ;;
+# the GDI scene on the kernel's console pair (EXPRESS_FILES names it), which has no screen copy
+indigo2-express-gdi-kernel) check=indigo2-express-gdi toml=indigo2-express-gdi-kernel ;;
 # attended only: an unattended Setup check reruns itself through setup_disk, which would start the other flash
 indy-rom-iso-setup) [ -z "$blank" ] || { ip22_rom=1 check=indy-iso-setup toml=indy-blank-iso-setup; mkdir -p "$WORK/ctr-$check/home"; } ;;
 esac
@@ -1298,6 +1300,7 @@ ip22_ip32_setup_for() {
   indy-desktop|indy-prom-desktop|indy-le-prom-desktop|indy-os-type|indy-return|indy-var|indy-serial|indy-net|indy-restart|indy-poweroff|indy-gdi-scene|indy-gl-scene|indy-stop|indy-audio-install) want=indy-setup ;;
   indigo2-desktop|indigo2-prom-desktop|indigo2-le-prom-desktop|indigo2-os-type|indigo2-return|indigo2-var|indigo2-net|indigo2-serial|indigo2-restart|indigo2-poweroff|indigo2-gdi|indigo2-gl-scene|indigo2-stop|indigo2-audio-install|indigo2-scsi2-disk) want=indigo2-setup ;;
   indigo2-express-desktop|indigo2-express-gdi|indigo2-express-gl-scene|indigo2-express-stop|indigo2-express-poweroff) want=indigo2-express-setup ;;
+  indigo2-express-gdi-kernel) want=indigo2-express-setup ;;
   o2-desktop|o2-prom-desktop|o2-audio-install|o2-gdi-scene-8|o2-stop|o2-poweroff|o2-net|o2-serial) want=o2-setup ;;
   o2-gdi-scene-16) want=o2-16-setup ;;
   o2-gdi-scene-32|o2-gl-scene|o2-gl-tri) want=o2-32-setup ;;

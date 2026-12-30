@@ -14,7 +14,7 @@ re = 'board Indigo2 \(IP22\), CPU R4400'
 
 # the PROM staged the user's console pair and both timing files from its flash for the HAL's text head, and the head says on serial why it did not start
 [[marker]]
-re = '\[ip22\] Express files staged: console 3552\+9142 bytes, timing 2176\+2176 bytes'
+re = '\[ip22\] Express files staged: console (3552\+9142|3762\+10286) bytes, timing 2176\+2176 bytes'
 
 [[absent]]
 re = '\[ip22\] Express (board refused|text start failed|FIFO stopped|colour table write failed)'

@@ -1,0 +1,64 @@
+name = "indigo2-express-gdi-kernel"
+about = """indigo2-express-gdi with the console pair of the IRIX kernel in EXPRESS_FILES, which has no RECTCOPY: the same scene and bar hashes, with every screen copy pushed from the mirror."""
+run = "IRIS=.../iris-dir EXPRESS_FILES=.../vh-dir tools/bootcheck/boot indigo2-express-gdi-kernel"
+
+# the HAL's text head says on serial why it did not start (files, lane, probe, screen, timing, a stopped FIFO); none of those may show
+[[absent]]
+re = '\[ip22\] Express (board refused|text start failed|FIFO stopped|colour table write failed)'
+
+[[marker]]
+re = 'shoji PROM \(Indigo2, little-endian\): handing over to the ARC layer'
+
+[[marker]]
+re = 'board Indigo2 \(IP22\), CPU R4400'
+
+[[marker]]
+re = '\[ip22\] Express files staged: console 3552\+9142 bytes, timing 2176\+2176 bytes'
+
+[[marker]]
+re = 'Windigo2 HAL \(IP22 Indigo2\): MC rev [0-9]+, IOC [0-9.]+, R4400SC, Count [0-9]+ Hz'
+
+[[marker]]
+re = 'Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381'
+
+[[marker]]
+re = '1 System Processor \['
+
+# the kernel pair has no copy routine: no copy reaches the board
+[[marker]]
+re = 'gdi copies bus_writes=[0-9]+ bus_reads=[0-9]+ hw_fills=0 hw_copies=0 '
+
+# the driver's start-up note, which the program prints with the counters: the board revision and the planes the revision register gives (0 where it does not)
+[[marker]]
+re = 'gdi pointer shapes=\d+ moves=\d+ declined=\d+ board_rev=\d+ planes=\d+'
+
+# the Logon Information dialog: title bar, prompt and user name; the password field is left out because its caret blinks
+[[screen]]
+shot = "logon-dialog"
+crop = [448, 270, 384, 100]
+sha256 = "a8a992a8463d0b01e2ee49e413ce8eb0c7d9e8d398adb5f2917f3b50e9ddabe0"
+
+# the taskbar's Start button
+[[screen]]
+shot = "desktop"
+crop = [0, 997, 58, 27]
+sha256 = "9dd29190eb2986ca434ebd28df85dc8e0c327ed38a2745f28c71b8a2c5619624"
+
+# the scene area, above the taskbar and the done bar: the pixels framebuf.dll draws for the same calls
+[[screen]]
+shot = "scene"
+crop = [0, 0, 1280, 984]
+sha256 = "0c74504a7dfc7fc54c70a19e10847d55446f8375d2f5dba7e406bb29b6e0a91c"
+
+# the bars gdiscene.exe draws once the pointer has settled at (400, 300) and then at (1000, 700); each shot is taken when its bar shows
+# (the first entry of a shot is the one the run waits for)
+[[screen]]
+shot = "cursor1"
+crop = [1036, 985, 100, 10]
+sha256 = "180ffa3fd97ca1f2514c490571952011cf5a1f587d74534ab637b1c98c88b5ac"
+
+[[screen]]
+shot = "cursor2"
+crop = [916, 985, 100, 10]
+sha256 = "297a1eac0399dabd933c60adb58a906cfb70e29d94086283ffb4715979129b02"
+
