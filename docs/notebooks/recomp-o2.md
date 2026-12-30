@@ -1,5 +1,35 @@
 # O2 PROM from the decompile-to-Rust pipeline
 
+## 2026-12-29: rebuilt units print SGI's menu; the little-endian PROM overwrites itself
+
+Units from sgi-retools 4194706 (main's 00e3569, which fixes the dropped `%R` argument, signedness, narrow casts,
+unprototyped calls and the lost volatile loads, and three later commits, among them the Ghidra fix for the aliased
+buffer below). Facts of chips 7c8dd8e4 for the link, shoji 65605f12a, QEMU sgi-origami 11.1.90-24, `--trap-missing`.
+All 1428 routines are linked whatever the per-routine check says (757 pass, 525 with recorded calls, 18 as far as
+neither returns, 58 differ, 67 unchecked); all compile, and the one trap is `halt_baddata`.
+
+**Big-endian**, `console=d`, `AutoLoad=No`. The serial log is byte for byte SGI's 4.18 with the same settings, both
+through the monitor's `help`, `version`, `printenv`, `hinv -v` and `ls dksc(0,1,8)` and through menu option 1 to
+`o2-6530 console login:`. The item numbers are back. The report for `g -w 0x80000001` names the Status and Cause bits
+as SGI's does; the registers and addresses differ, and SGI's fault is in a delay slot.
+
+**Little-endian** does not reach NT. The SCSI commands time out as before, and then the PROM takes a TLB load fault at
+0x81102170, in `memcpy`, over and over. Its own code has been overwritten. The image has code up to 0x811091c0, and
+SGI's code uses RAM from 0x81100000 at fixed addresses: `init_free_list` (0x81002b30) starts a list at 0xa1100000,
+and `play_hello_tune` (0x81000994) copies audio to 0xa1101000, 0xff0 bytes at a time. At the fault, RAM differs from
+the image in 4 bytes at 0x81100000 and in 0x81101000 to 0x81101fef. So the link's limit of 0x81140000 is wrong; the
+translation is not at fault. Not fixed: 0x151c0 bytes of code and data and 0x2b6c of `.bss` must go where only 0xc000
+fit below 0x81100000.
+
+To see past it, one run returned from `play_hello_tune` at once under gdb. The PROM then polls the keyboard
+(`_scandevs`, `_kbdread`, `kbdgetc`, `kbd_poll_input`, under the ARC `Read`); NT is not offered within 420 s, the serial
+line shows nothing more, and the screen was black in the unmodified runs. The check reports `_kbdread` (0x8101ed84)
+and `kbdgetc` (0x8101ef3c) as differing in calls; whether that matters here is not determined.
+
+No workaround of ours goes. An O2 crate has no variadic declaration that links by symbol, but the IP27, IO6 and IP35
+units of the same build have 1046, 581 and 1476. `read_halves` stays. The unit for 0x81004dac now keeps the three
+reads that `drain_write_buffers` is hand-written for; removing that is a separate change.
+
 ## 2026-12-29: why the menu has no item numbers
 
 Big-endian, the r25 units all linked (1428 routines, one `halt_baddata` trap), `console=d`, `AutoLoad=No`, QEMU

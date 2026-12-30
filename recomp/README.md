@@ -75,7 +75,8 @@ routine must be made by an accessor. A miss is a bug in the analysis; no site is
 
 A little-endian image needs two more things. Its load map is LZ4-compressed in the flash (`OUT/firmware.lz4.bin`, a
 segment of type 4) and `post1` unpacks it at 8 MB before loading it. Our code may reach 0x81140000 rather than
-0x81100000, into pages the PROM lists as FirmwareTemporary, which the NT ARC layer keeps from NT. DMA memory is not handled. The SCSI
+0x81100000, into pages the PROM lists as FirmwareTemporary, which the NT ARC layer keeps from NT. That does not work: SGI's code writes buffers there from
+0x81100000, over our code ([notebook](../docs/notebooks/recomp-o2.md)). DMA memory is not handled. The SCSI
 chip fetches its command blocks, scatter list and queue arrays through the bus view at 0x40000000, which in QEMU's O2
 reverses each 32-bit word, and GBE reads its tile list big-endian; the translated routines write both in the CPU's
 order.
