@@ -6,7 +6,7 @@ The PsiTech RAD4 display card: the mode table (13 modes, 32 bits a pixel, the pi
 
 **Mode 9 stays refused.** Its record (PLL bytes `0xac`, `0x1c`) gives 64.23 MHz with range code 2, which the data sheet starts at 65 MHz, while code 1 ends at 64 MHz. The data sheet states no VCO window, tolerance or lock behaviour, the shipped driver writes the bytes with no range check and waits for no lock, and no start-up path selects the mode (only `rad4setres 9` or an EEPROM record already holding index 9 does), so whether the PLL locks there is unknown (psitech 22e2de0, `devices/rad4/modes.md`). The mode is listed again when a source settles it.
 
-**Observed.** On QEMU's Origin 200, the desktop runs at 1280x1024 and 32 bits a pixel, drawn straight into BAR2 through a Hub big window (2026-11-24 notebook). The other 12 modes have not been run. The Origin 2000 carrier has not been run.
+**Observed.** On QEMU's Origin 200, the desktop runs at 1280x1024 and 32 bits a pixel, drawn straight into BAR2 through a Hub big window (2026-11-24 notebook). All 12 offered modes ran on 2026-12-30 (`origin200-rad4-modes`: each set from NT, read back and scanned out at its size). The Origin 2000 carrier has run only the boot mode's checks.
 
 **Unsure.**
 - BAR sizes on a real card are unknown. The model's sizes are an approximation.

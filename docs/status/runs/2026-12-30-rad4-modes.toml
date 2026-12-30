@@ -1,0 +1,8 @@
+main = "5f5e15ef"
+qemu = "sgi-origami-11.1.90-24"
+iris = "2311cb13d"
+
+[[run]]
+check = "origin200-rad4-modes"
+date = 2026-12-30T12:58:07-07:00
+verdict = "pass"
