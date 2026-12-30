@@ -476,6 +476,16 @@ class Jumps(unittest.TestCase):
         self.assertEqual(call(machine(), "jumps"), 7)
 
 
+class Reserved(unittest.TestCase):
+    def test_a_little_endian_image_above_the_megabyte_is_listed_firmware_permanent(self):
+        uc = machine()
+        call(uc, "init_chain")
+        start, end = (SYM[n] & 0x1FFFFFFF for n in ("recomp_high_start", "recomp_bss_end"))
+        # FirmwarePermanent is type 7; a big-endian image stays inside what SGI's PROM lists so already
+        want = [start, (end - start + 0xFFF) >> 12, 7] if LE else [0, 0, 0]
+        self.assertEqual(words(uc, 0x80200500, 3), want)
+
+
 @unittest.skipUnless(LE, "NT starts on a little-endian CPU only")
 class NtVariables(unittest.TestCase):
     """The layer's services keep NT's boot paths under their own names, beside the ones IRIX boots from."""

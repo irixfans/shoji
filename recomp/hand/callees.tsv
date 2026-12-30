@@ -7,3 +7,4 @@
 0x81000768	reboot_machine
 0x81000994	boot_tune
 0x81039ac0	run_startup
+0x81016568	split_descriptor

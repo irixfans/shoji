@@ -12,8 +12,23 @@ use std::path::Path;
 
 /// The end of the megabyte the PROM describes to loaded programs as FirmwarePermanent.
 pub const PERMANENT_END: u64 = 0x8110_0000;
-/// A little-endian O2 image's reversing accessors need more, taken from the PROM's FirmwareTemporary pages.
-pub const PERMANENT_END_LE: u64 = 0x8114_0000;
+/// Where what a little-endian O2 image cannot fit below goes: the reversing accessors make it bigger.
+pub const LE_HIGH: Range<u64> = 0x8130_0000..0x8138_0000;
+/// O2 RAM that SGI's PROM, sash or IRIX writes, watched on QEMU (docs/notebooks/recomp-o2.md), and where the ARC
+/// layer is linked (devarc/link-o2prom.ld).
+const O2_WRITTEN: [(Range<u64>, &str); 6] = [
+    (0x8000_0000..0x80d5_0000, "free memory, which programs load into"),
+    (0x80d5_0000..0x8100_0000, "the frame buffer and its tile list"),
+    (0x8110_0000..0x8125_0000, "the DMA tile pool"),
+    (0x813f_0000..0x8140_0000, "the PROM's stack"),
+    (0x8140_0000..0x8170_0000, "the chime's buffers and the NT ARC layer"),
+    (0x8170_0000..0x9000_0000, "free memory, which programs load into"),
+];
+
+/// What of `O2_WRITTEN` the span touches.
+pub fn written(span: &Range<u64>) -> Option<&'static str> {
+    O2_WRITTEN.iter().find(|(r, _)| span.start < r.end && r.start < span.end).map(|(_, what)| *what)
+}
 /// Past what an Origin PROM's variables reach above its load address.
 const ORIGIN_SPAN: u64 = 0x100_0000;
 
@@ -225,5 +240,18 @@ impl Facts {
         }
         let sum = bytes.iter().fold(0u8, |s, b| s.wrapping_add(*b));
         Ok(Facts { code: code_regions, vectors, links, ram_end, length: bytes.len(), sum, data, bss_end, named: covered.len(), routines, labels, pointers, rows, words, width, load, entry })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_span_over_ram_that_is_written_is_named() {
+        // the little-endian layout that overwrote itself
+        assert_eq!(written(&(0x810f_4000..0x8111_3000)), Some("the DMA tile pool"));
+        assert_eq!(written(&(0x810f_4000..PERMANENT_END)), None);
+        assert_eq!(written(&LE_HIGH), None);
     }
 }

@@ -75,13 +75,15 @@ pub unsafe extern "C" fn dispatch_interrupts() {
     fn fn_810464c0(a0: *mut u32) -> u64;
     fn fn_810464fc(a0: *mut core::ffi::c_void, a1: i32);
     fn start_system();
+    fn init_chain();
 }
 #[inline(never)]
 #[no_mangle]
 pub unsafe extern "C" fn jumps() -> i32 {
-    // never true: it only keeps Start System's caller linked for hand.py
+    // never true: it only keeps Start System's caller and the init chain linked for hand.py
     if core::ptr::read_volatile(0x8020_0700 as *const u32) == 1 {
         start_system();
+        init_chain();
     }
     let got = fn_810464c0(0x8020_0100 as *mut u32) as i32;
     if got == 0 {
@@ -153,6 +155,23 @@ pub unsafe extern "C" fn _setenv(name: *mut i8, value: *mut i8, mode: i32) -> i3
     core::ptr::write_volatile(0x8020_0400 as *mut [u32; 3], [name as u32, value as u32, mode as u32]);
     core::ptr::write_volatile(0x8020_040c as *mut [u8; 24], *(name as *const [u8; 24]));
     0
+}
+"#),
+    // the init chain's call that writes the firmware's memory descriptors, and the routine that adds one
+    (0x8100_0498, r#"extern "C" {
+    fn firmware_descriptors();
+}
+#[inline(never)]
+#[no_mangle]
+pub unsafe extern "C" fn init_chain() {
+    firmware_descriptors();
+}
+"#),
+    (0x8100_3ebc, "#[no_mangle]\npub unsafe extern \"C\" fn firmware_descriptors() {\n    core::ptr::write_volatile(0x8020_050c as *mut u32, 1);\n}\n"),
+    (0x8101_6568, r#"#[no_mangle]
+pub unsafe extern "C" fn translated_split(address: u32, pages: i32, kind: u32) -> *mut u32 {
+    core::ptr::write_volatile(0x8020_0500 as *mut [u32; 3], [address, pages as u32, kind]);
+    core::ptr::null_mut()
 }
 "#),
     // the menu actions' callees

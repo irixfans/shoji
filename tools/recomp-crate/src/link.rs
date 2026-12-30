@@ -1,7 +1,7 @@
 //! A generated crate into an image: our code where SGI's was, SGI's data where SGI had it. The O2's `firmware`
 //! segment puts what does not fit above SGI's zero-initialised data; an Origin PROM's is a flat copy of its segment.
 
-use crate::facts::{Facts, PERMANENT_END, PERMANENT_END_LE};
+use crate::facts::{written, Facts, LE_HIGH, PERMANENT_END};
 use crate::images::{Image as Prom, Layout};
 use crate::order;
 use object::{Object, ObjectSection, ObjectSymbol, SectionFlags, SectionKind};
@@ -387,7 +387,7 @@ struct Memory {
     load: u64,
     /// SGI's data starts here, so what is loaded below must end here.
     low_end: u64,
-    /// The first page above SGI's zero-initialised data.
+    /// The first page above SGI's zero-initialised data, or `LE_HIGH`.
     high: u64,
     /// SGI's data ends here; the entry routine clears from it.
     data_end: u64,
@@ -425,6 +425,7 @@ fn script(m: &Memory, entry: &str, symbols: &[(String, u64)], traps: &[String]) 
          .bss ALIGN(16) (NOLOAD) : {{ *(.bss .bss.* .sbss .sbss.* COMMON) }} > high\n\
          /DISCARD/ : {{ *(.reginfo .MIPS.abiflags .pdr .gnu.attributes .mdebug.* .comment .eh_frame) }}\n\
          }}\n\
+         recomp_bss_end = ADDR(.bss) + SIZEOF(.bss);\n\
          recomp_image_end = {data_end:#x};\n\
          {defined}\
          ASSERT({entry} == ADDR(.text), \"the entry routine is not first\")\n",
@@ -822,7 +823,13 @@ fn link_program(
     };
     let low_end = facts.data[0].0;
     let data_end = facts.data.iter().map(|(a, b)| a + b.len() as u64).max().unwrap_or(low_end);
-    let memory = Memory { load, low_end, high: facts.bss_end.next_multiple_of(0x1000), data_end };
+    let spec: serde_json::Value = serde_json::from_str(&fs::read_to_string(target)?)?;
+    let little_o2 = kind.layout == Layout::O2 && spec["llvm-target"].as_str().is_some_and(|t| t.starts_with("mipsel"));
+    let (high, permanent_end) = match little_o2 {
+        true => (LE_HIGH.start, LE_HIGH.end),
+        false => (facts.bss_end.next_multiple_of(0x1000), PERMANENT_END),
+    };
+    let memory = Memory { load, low_end, high, data_end };
     let size: usize = facts.data.iter().map(|d| d.1.len()).sum();
     println!(
         "SGI data: {size:#x} bytes at {low_end:#010x}..{data_end:#010x}, {:#x} of them in no data row (copied: their region is data)",
@@ -1115,8 +1122,6 @@ fn link_program(
         return Ok(());
     };
     let image = image(&bytes, &memory)?;
-    let high = memory.high;
-    let permanent_end = if little { PERMANENT_END_LE } else { PERMANENT_END };
     println!("code, read-only data and data at {load:#010x}: {:#x} of {:#x} bytes", image.low.len(), low_end - load);
     println!("code and data at {high:#010x}: {:#x} bytes, .bss {:#x}, of {:#x}", image.high.len(), image.bss, permanent_end - high);
 
@@ -1159,6 +1164,15 @@ fn link_program(
         fs::remove_file(&bin)?;
         let _ = fs::remove_file(&carried);
         return Err(format!("does not fit: {over:#x} bytes past {permanent_end:#010x}; no image written").into());
+    }
+    for span in [load..load + image.low.len() as u64, high..image.end] {
+        if let Some(what) = written(&span).filter(|_| !span.is_empty()) {
+            fs::remove_file(&elf)?;
+            fs::remove_file(&bin)?;
+            let _ = fs::remove_file(&carried);
+            let (start, end) = (span.start, span.end);
+            return Err(format!("{start:#010x}..{end:#010x} of the image is in {what}; no image written").into());
+        }
     }
     flash?;
     print!("{}", String::from_utf8_lossy(&pack(&out.join(format!("prom{mark}.bin")), &[])?));

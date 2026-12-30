@@ -44,7 +44,12 @@ with `--replace sloader=... --replace post1=...`.
 | `0x81000000` to `0x81048e70` | SGI's header, the entry routine, our code, read-only data and data | where SGI's code was, none of which the image carries |
 | `0x81048e70` to `0x8105ffe0` | SGI's read-only data and data, whole, at SGI's addresses | the facts call both regions data and put no routine in them |
 | `0x8105ffe0` to `0x810f3164` | SGI's zero-initialised data and heap | the last variable the facts name ends at `0x810f3164`, and no address SGI's code builds lies between there and `0x81100000` |
-| `0x810f4000` to `0x81100000` | what of ours did not fit below, then our `.bss` | the end of the megabyte the PROM lists as FirmwarePermanent |
+| `0x810f4000` to `0x81100000` | big-endian: what of ours did not fit below, then our `.bss` | the end of the megabyte the PROM lists as FirmwarePermanent |
+| `0x81300000` to `0x81380000` | little-endian: the same | between SGI's DMA tiles, which end at `0x81250000`, and its stack, seen down to `0x813fa000`; `reserve_image` adds it to the PROM's memory list as FirmwarePermanent |
+
+SGI's code writes RAM its symbols do not name: the frame buffer below `0x81000000`, the DMA tile pool from `0x81100000`,
+the stack below `0x81400000`, the chime's buffers above it. `recomp-link` holds these ranges and writes no image that
+overlaps one ([how they were found](../docs/notebooks/recomp-o2.md)).
 
 Bytes of SGI's text region are never read. The data regions are copied whole, including bytes no data row names. A
 `g_<address>` is that address. Every pointer in the data that the facts are sure of is rewritten to the new routine,
@@ -74,9 +79,8 @@ little-endian CPU, swaps the halves. A word read through a halfword pointer beco
 routine must be made by an accessor. A miss is a bug in the analysis; no site is listed by hand.
 
 A little-endian image needs two more things. Its load map is LZ4-compressed in the flash (`OUT/firmware.lz4.bin`, a
-segment of type 4) and `post1` unpacks it at 8 MB before loading it. Our code may reach 0x81140000 rather than
-0x81100000, into pages the PROM lists as FirmwareTemporary, which the NT ARC layer keeps from NT. That does not work: SGI's code writes buffers there from
-0x81100000, over our code ([notebook](../docs/notebooks/recomp-o2.md)). DMA memory is not handled. The SCSI
+segment of type 4) and `post1` unpacks it at 8 MB before loading it. It is bigger, so it takes the second window in the
+table above. DMA memory is not handled. The SCSI
 chip fetches its command blocks, scatter list and queue arrays through the bus view at 0x40000000, which in QEMU's O2
 reverses each 32-bit word, and GBE reads its tile list big-endian; the translated routines write both in the CPU's
 order.
@@ -87,7 +91,7 @@ pointers name and the runtime's `exception_entry`. It writes no image when there
 unresolved (listed with the number of routines that declare it or pointers that name it); when a routine has an integer
 constant that points into SGI's code (`sgi-code`, which for an Origin PROM includes a hand-written routine's physical and
 cached kseg0 addresses); when the ELF has a MIPS release 2 opcode; or when the result does not
-fit below `0x81100000` or in the 512 KiB flash.
+fit its window or the 512 KiB flash, or overlaps RAM that is written.
 
 Only the firmware segment's routines are linked, with whatever they call. Routines of the flash's other segments (the
 first stage's loaders) are listed as `not-linked`, and what they lack does not count.

@@ -1,2 +1,3 @@
 # caller	callee it makes	module run after that call, little-endian	reason
 0x81045a20	0x81045900	nt_start	Start System offers the boot to NT where it has drawn its message and not yet loaded
+0x81000498	0x81003ebc	reserve_image	the firmware's memory descriptors: ours above the megabyte is taken from no loaded program

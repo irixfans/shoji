@@ -462,7 +462,9 @@ fn what_does_not_fit_under_sgi_data_goes_above_its_zero_filled_data() {
         let units = [(0x8100_0000, TWO_TABLES), (0x8100_1000, &big), (0x8100_2000, &small)];
         let (out, ok, said) = run("spill", order, &units);
         assert!(ok, "{said}");
-        assert!(said.contains("code and data at 0x810f4000: 0x"), "{said}");
+        // a little-endian image is bigger, and goes where nothing writes instead
+        let high = if order == "mips" { "0x810f4000" } else { "0x81300000" };
+        assert!(said.contains(&format!("code and data at {high}: 0x")), "{said}");
         load_and_run(&out, order, &[(0x8000_2000, 4)]);
     }
     let (big, small) = (table("big", 0x46000), table("small", 0xc000));
@@ -470,7 +472,7 @@ fn what_does_not_fit_under_sgi_data_goes_above_its_zero_filled_data() {
     let (out, ok, said) = run("nofit", "mips", &units);
     assert!(!ok && said.contains("bytes past 0x81100000"), "{said}");
     assert!(!out.join("firmware.bin").exists() && !out.join("prom.bin").exists());
-    // the little-endian layout has room past the megabyte
+    // the little-endian window is bigger than what is left of the megabyte
     let (out, ok, said) = run("fits", "mipsel", &units);
     assert!(ok, "{said}");
     load_and_run(&out, "mipsel", &[(0x8000_2000, 4)]);
