@@ -55,7 +55,7 @@ re = 'Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381'
 
 # NT's own count: the model's 2 GiB
 [[marker]]
-re = '1 System Processor \[2048 MB Memory\]'
+re = '1 System Processor \[2044 MB Memory\]'
 
 # the first boot logs on and the Run value's batch file finds no marker file: os_type.exe sets os_type and OSMODE (the stage's page) and restarts.
 # Its lines are in D:\OSTYPE.LOG, read after the run; the second boot's batch file leaves the machine alone, so the log ends at the restart
@@ -100,7 +100,7 @@ re = 'Sindows HAL \(IP35\): Bedrock 0x[0-9a-f]+, PIC 0x3d102049 at widget 15, na
 re = 'Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381'
 
 [[marker]]
-re = '1 System Processor \[2048 MB Memory\]'
+re = '1 System Processor \[2044 MB Memory\]'
 
 # the second boot: the drivers come up, and the batch file finds its marker file and leaves the machine alone, so the logon below is reached
 [[marker]]

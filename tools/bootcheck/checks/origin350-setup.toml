@@ -45,7 +45,7 @@ re = 'Sindows HAL \(IP35\)'
 
 # NT's own count of the RAM it was given: the 2 GiB the stand-alone stage sized and described
 [[marker]]
-re = '2 System Processors \[2048 MB Memory\] MultiProcessor Kernel'
+re = '2 System Processors \[2044 MB Memory\] MultiProcessor Kernel'
 
 [[marker]]
 re = 'ioc4kbd: ready'

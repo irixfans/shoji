@@ -39,7 +39,7 @@ re = 'executing scsi\(0\)disk\(1\)rdisk\(0\)partition\(1\)\\os\\winnt40\\osloade
 re = 'Sindows HAL \(IP35\)'
 
 [[marker]]
-re = '2 System Processors \[4080 MB Memory\] MultiProcessor Kernel'
+re = '2 System Processors \[4076 MB Memory\] MultiProcessor Kernel'
 
 [[marker]]
 re = 'ioc4kbd: ready'
@@ -52,7 +52,7 @@ re = 'executing scsi\(0\)disk\(1\)rdisk\(0\)partition\(1\)\\os\\winnt40\\osloade
 re = 'Sindows HAL \(IP35\)'
 
 [[marker]]
-re = '2 System Processors \[4080 MB Memory\] MultiProcessor Kernel'
+re = '2 System Processors \[4076 MB Memory\] MultiProcessor Kernel'
 
 [[marker]]
 re = 'ioc4kbd: ready'

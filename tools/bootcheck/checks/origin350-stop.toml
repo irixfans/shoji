@@ -55,7 +55,7 @@ re = 'Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381'
 
 # NT's own count: the model's 2 GiB
 [[marker]]
-re = '1 System Processor \[2048 MB Memory\]'
+re = '1 System Processor \[2044 MB Memory\]'
 
 [[marker]]
 re = 'ioc4ser: IOC4 at bus address'

@@ -21,6 +21,12 @@ const MAX: usize = 24;
 /// the pool's whole 128 MiB: with no room to expand, kernel start stops 0x0A.
 pub const NT_RAM_BYTES: u64 = 4080 << 20;
 
+/// The largest dump taken to fit the one view NT's savedump.exe tries first. The real limit is its largest free address range, which
+/// what else is loaded there can shrink; 1 GiB is the size a check has seen it copy whole.
+const DUMP_ONE_VIEW_PAGES: u32 = 1 << 18;
+/// The views, 4 MiB each, savedump.exe copies a larger dump in.
+const DUMP_VIEW_PAGES: u32 = 1 << 10;
+
 /// The RAM a stage describes: the size a PROM's memory configuration gives (`saved`, in bytes, cut to `limit` and to whole pages) when
 /// the last word of it reads back (`top_answers`), else `fallback`. A size that does not answer is never offered.
 pub fn described_ram(saved: u64, limit: u64, fallback: u64, top_answers: impl FnOnce(u64) -> bool) -> u64 {
@@ -124,6 +130,19 @@ impl MemMap {
     /// Free RAM on one more node, as `(first page, pages)`: described after `rebuild`'s blocks, so it follows `extra`.
     pub fn add_extra(&mut self, extra: (u32, u32)) {
         self.push(FREE_MEMORY, extra.0, extra.0 + extra.1);
+    }
+
+    /// Drops the pages at the top of RAM that would leave a dump too large for `DUMP_ONE_VIEW_PAGES` with a partial last view: NT's
+    /// savedump.exe loses that view and the dump's signature. Call it once the list is complete.
+    pub fn fill_last_dump_view(&mut self) {
+        // NT lists all but firmware-permanent pages, with pages 0 and 1 twice, and puts a header page before them
+        let dump = self.list().iter().filter(|d| d.typ != FIRMWARE_PERMANENT).map(|d| d.pages).sum::<u32>() + 3;
+        let over = dump % DUMP_VIEW_PAGES;
+        if dump > DUMP_ONE_VIEW_PAGES && over != 0 {
+            if let Some(d) = self.list[..self.n].iter_mut().rev().find(|d| d.typ == FREE_MEMORY && d.pages > over) {
+                d.pages -= over;
+            }
+        }
     }
 
     /// Free memory, parted at the KSEG0 boundary by a kept page: NT's loader joins adjacent free blocks, and the kernel puts its
@@ -352,5 +371,41 @@ mod tests {
             k += 1;
         }
         assert_eq!(k, m.list().len());
+    }
+
+    /// NT's dump of a list, in pages: what it takes, pages 0 and 1 once more, and the header.
+    fn dump(m: &MemMap) -> u32 {
+        m.list().iter().filter(|d| d.typ != FIRMWARE_PERMANENT).map(|d| d.pages).sum::<u32>() + 3
+    }
+
+    fn whole_views(ram: u32, kept: u32, extra: (u32, u32)) -> MemMap {
+        let mut m = MemMap::new();
+        m.rebuild(ram, ram, &[(0, 1, EXCEPTION_BLOCK), (1, 2, SYSTEM_PARAMETER_BLOCK), (2, 2 + kept, FIRMWARE_PERMANENT)], None, extra);
+        m.fill_last_dump_view();
+        m
+    }
+
+    #[test]
+    fn a_dump_too_large_for_one_view_ends_on_a_whole_four_mib_view() {
+        // the Origin 350 through SGI's PROM: 2 GiB less 240 pages and the one at 512 MiB, whose dump came out 786 pages short
+        let m = whole_views(512 << 10, 240, (0, 0));
+        assert_eq!(dump(&m), 511 << 10);
+        let last = m.list().last().unwrap();
+        assert_eq!((last.typ, last.base + last.pages), (FREE_MEMORY, (512 << 10) - 786));
+        // 4080 MiB in two blocks: only the last one shrinks
+        let m = whole_views(2560 << 8, 30, (3 << 18, 1520 << 8));
+        assert_eq!(dump(&m), 1019 << 10);
+        assert_eq!(m.list()[m.list().len() - 2].base + m.list()[m.list().len() - 2].pages, 2560 << 8);
+    }
+
+    #[test]
+    fn a_dump_that_fits_one_view_or_already_ends_on_a_whole_one_keeps_every_page() {
+        for (pages, left) in [((256 << 10) - 1, (256 << 10) - 1), (256 << 10, 256 << 10), ((256 << 10) + 1, 256 << 10), (257 << 10, 257 << 10)] {
+            // two pages kept here and one at 512 MiB make the dump as long as the RAM
+            assert_eq!(dump(&whole_views(pages, 2, (0, 0))), left, "{pages} pages");
+        }
+        for ram in [128u32 << 8, 256 << 8, 512 << 8, 1024 << 8] {
+            assert_eq!(whole_views(ram, 30, (0, 0)).list().last().map(|d| d.base + d.pages), Some(ram));
+        }
     }
 }

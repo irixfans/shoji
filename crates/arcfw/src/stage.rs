@@ -266,6 +266,7 @@ impl Stage {
         for &more in &self.more_ram {
             self.mem.add_extra(more);
         }
+        self.mem.fill_last_dump_view();
     }
 
     // ---- files

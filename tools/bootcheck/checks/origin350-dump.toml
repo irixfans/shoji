@@ -1,5 +1,5 @@
 name = "origin350-dump"
-about = """Origin 350 (QEMU origin350, four processors of which NT's Workstation kernel starts two; `origin350-mp-prom-desktop`'s machine, reached through SGI's stock IP35 PROM and the chain loader, on the disk origin350-setup made), the Setup run made with bench/dumpon.inf, which switches the crash dump and the automatic restart on from cmdlines (no hive is edited, so it is a disk of its own), and stopdesk.exe (no `ack`) started by the bench INF's Run value. A minute after logon the program raises a hard error and the kernel bug-checks (STOP c000021a). The kernel writes its dump to the pagefile through the disk dump driver, which takes map registers from the HAL's HalAllocateCrashDumpRegisters with the other processor frozen and maps them with IoMapTransfer; NT restarts, the node reset takes the machine back through the PROM and the chain loader, and on the second boot the session manager copies the pagefile to MEMORY.DMP in the system root. NT has all 2048 MB of the machine (QEMU takes no other size), so Setup runs on a 3 GiB disk, where its pagefile is 2060 MiB, and MEMORY.DMP goes to E:, an empty volume on a second disk (BENCH.BAT imports the DumpFile value before the hard error). The run keeps both disks: the host reads MEMORY.DMP's directory entry and the header's signature, machine type and bug check code from E:. The wanted size is what the header NT wrote lists: the 2 GiB less the stage's 241 firmware-permanent pages (pages 0 and 1 listed twice), plus the 4 KiB header. The HAL's blue-screen text reaches the console UART, so the dump's progress lines are read from the serial log. The screen is the Setup disk's stock vga.sys at 640 x 480; the two crops were taken from a run of this check's machine. Fails: the pagefile holds the whole dump, but NT's savedump.exe copies one this large in 4 MiB views and loses the last, partial one and the signature it writes after it, so the copy stops at 2143289344 bytes and starts PAGEPAGE (IP35-85)."""
+about = """Origin 350 (QEMU origin350, four processors of which NT's Workstation kernel starts two; `origin350-mp-prom-desktop`'s machine, reached through SGI's stock IP35 PROM and the chain loader, on the disk origin350-setup made), the Setup run made with bench/dumpon.inf, which switches the crash dump and the automatic restart on from cmdlines (no hive is edited, so it is a disk of its own), and stopdesk.exe (no `ack`) started by the bench INF's Run value. A minute after logon the program raises a hard error and the kernel bug-checks (STOP c000021a). The kernel writes its dump to the pagefile through the disk dump driver, which takes map registers from the HAL's HalAllocateCrashDumpRegisters with the other processor frozen and maps them with IoMapTransfer; NT restarts, the node reset takes the machine back through the PROM and the chain loader, and on the second boot the session manager copies the pagefile to MEMORY.DMP in the system root. The machine has 2048 MB (QEMU takes no other size), so Setup runs on a 3 GiB disk, where its pagefile is 2060 MiB, and MEMORY.DMP goes to E:, an empty volume on a second disk (BENCH.BAT imports the DumpFile value before the hard error). The run keeps both disks: the host reads MEMORY.DMP's directory entry and the header's signature, machine type and bug check code from E:. The firmware keeps back the 786 pages that would leave a partial last 4 MiB view, which NT's savedump.exe loses with the signature (IP35-85), so the header lists 523263 pages (0 and 1 twice) and the file is 511 views of 4 MiB with it. The HAL's blue-screen text reaches the console UART, so the dump's progress lines are read from the serial log. The screen is the Setup disk's stock vga.sys at 640 x 480; the two crops were taken from a run of this check's machine."""
 run = "tools/bootcheck/boot origin350-dump"
 
 [[marker]]
@@ -57,11 +57,11 @@ sha256 = "6335e6b32be23a3a4383a684867002d965cc3516e84744b2a92f2a778c016a58"
 crop = [160, 125, 320, 110]
 sha256 = "e3c5d1fc2b670a651b33f8b6cd7041f5a32e4f2f22df46966f1d7b4d4926e721"
 
-# MEMORY.DMP on E:: the directory entry (524049 pages and the 4 KiB header), then the header's signature "PAGEDUMP", its
-# machine type (0x166, MIPS R4000) and bug check code (0xc000021a), all little-endian
+# MEMORY.DMP on E:: the directory entry (523263 pages and the 4 KiB header), then the header's signature "PAGEDUMP", its
+# machine type (0x166, MIPS R4000), bug check code (0xc000021a) and page count, all little-endian; the count is there because a copy cut short has the same size
 [[blob]]
 name = "dump-dir"
-re = 'MEMORY\s+DMP\s+2146508800 '
+re = 'MEMORY\s+DMP\s+2143289344 '
 
 [[blob]]
 name = "dump-head"
@@ -80,3 +80,9 @@ name = "dump-head"
 offset = 40
 length = 4
 sha256 = "914691dd31d162e64f59012ec48fad974f12dbb820f2a37ba61dcaf6f538f2d8"
+
+[[blob]]
+name = "dump-head"
+offset = 104
+length = 4
+sha256 = "d02e6235a47e000db4923d1e4c9f0b88f127ddf3ec623ec1450a694b5ff85c94"

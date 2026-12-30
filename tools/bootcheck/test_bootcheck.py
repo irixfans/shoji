@@ -1861,7 +1861,7 @@ class 3 type 12 key 0 flags 0x0 cfg 0 id 'IOC4'
 executing scsi(0)disk(1)rdisk(0)partition(1)\\os\\winnt40\\osloader.exe
 Sindows HAL (IP35): Bedrock 0x2c11006c, PIC 0x3d102049 at widget 15, nasid 0, cpu A, Count 200000000 Hz
 Microsoft (R) Windows NT (TM) Version 4.0 (Build 1381
-1 System Processor [2048 MB Memory] Uniprocessor Kernel
+1 System Processor [2044 MB Memory] Uniprocessor Kernel
 HAL: OSMODE irix: restarting in IRIX
 HAL: return to IRIX: rewriting sector 0 from the stock copy
 HAL: return to IRIX: sector 0 rewritten, big-endian, block kept; resetting the node
@@ -1873,7 +1873,7 @@ shim: mode word bit 15 cleared
 entered from the boot block: record for IP35, layer 100 bytes
 Sindows HAL (IP35): Bedrock 0x2c11006c, PIC 0x3d102049 at widget 15, nasid 0, cpu A, Count 200000000 Hz
 Microsoft (R) Windows NT (TM) Version 4.0 (Build 1381
-1 System Processor [2048 MB Memory] Uniprocessor Kernel
+1 System Processor [2044 MB Memory] Uniprocessor Kernel
 ioc4ser: IOC4 at bus address 1
 ioc4ser: loopback at 9600 bytes ok 00000100
 ioc4ser: loopback at 115200 bytes ok 00000100
@@ -3306,14 +3306,20 @@ class Ip35CrashChecksTest(unittest.TestCase):
         ref = bc.tomllib.loads((HERE / "checks" / "origin200-dump.toml").read_text())["blob"]
         for name in ("origin300-dump", "origin350-dump", "fuel-dump"):
             blobs = bc.tomllib.loads((HERE / "checks" / f"{name}.toml").read_text())["blob"]
-            self.assertEqual([b for b in blobs if "sha256" in b], [b for b in ref if "sha256" in b], name)
+            self.assertEqual([b for b in blobs if "sha256" in b and b["offset"] != 104], [b for b in ref if "sha256" in b], name)
             (size,) = [b["re"] for b in blobs if b["name"] == "dump-dir"]
-            # the Origin 350's header lists 2 GiB less the stage's pages (the 208, 30 low, 2 at 0x82000, 1 at 512 MiB), with pages 0 and 1 twice
+            # the Origin 350's header lists 2 GiB less the stage's pages (the 208, 30 low, 2 at 0x82000, 1 at 512 MiB), with pages 0 and 1 twice,
+            # and less the 786 that would leave a partial last 4 MiB
             want = {"origin300-dump": 512 * 1024 * 1024 - 28 * 4096 + 4096,
                     # the same without the page at 512 MiB, where the Fuel has no RAM
                     "fuel-dump": 512 * 1024 * 1024 - (self.firmware_pages() + 32 - 2) * 4096 + 4096,
                     "origin350-dump": 2 * 1024 * 1024 * 1024 - (self.firmware_pages() + 33 - 2) * 4096 + 4096}[name]
+            want = want // (4 << 20) * (4 << 20) if want > 1 << 30 else want
             self.assertIn(f"{want} ", size, "NT's memory less the stage's pages it leaves out, and the 4 KiB header")
+            if name == "origin350-dump":
+                # a copy that lost its last view has the wanted size too, so the count in the header is pinned
+                (count,) = [b["sha256"] for b in blobs if b.get("offset") == 104]
+                self.assertEqual(count, hashlib.sha256((want // 4096 - 1).to_bytes(4, "little")).hexdigest())
 
     @unittest.skipUnless(shutil.which("mformat") and shutil.which("mdir"), "needs mtools")
     def test_the_dump_disk_is_one_empty_logical_volume_at_sector_64(self):
@@ -3438,7 +3444,7 @@ class TezroTwoPicTest(unittest.TestCase):
 
     def test_each_marker_is_the_one_processor_tezros_or_a_string_the_source_prints(self):
         # tezro-prom-desktop pins the RAM count NT printed on the one-PIC board; this board's has not been measured
-        base = {m["re"].replace(r"\[4080 MB Memory\]", r"\[") for m in bc.tomllib.loads((HERE / "checks" / "tezro-prom-desktop.toml").read_text())["marker"]}
+        base = {m["re"].replace(r"\[4076 MB Memory\]", r"\[") for m in bc.tomllib.loads((HERE / "checks" / "tezro-prom-desktop.toml").read_text())["marker"]}
         repo = HERE.parent.parent
         # marker regex prefix -> (file, the format string or constant the line comes from)
         cited = {
@@ -3556,10 +3562,11 @@ class Ip35BannerRevisionTest(unittest.TestCase):
 
 
 class Ip35MemoryCountTest(unittest.TestCase):
-    # NT's kernel banner count: the stand-alone stage (the Setup checks) and the stock PROM's route both describe the model's banks up to 4080 MB
+    # NT's kernel banner count: the stand-alone stage (the Setup checks) and the stock PROM's route both describe the model's banks up to 4080 MB,
+    # and past 1 GiB keep back what would leave a crash dump a partial last 4 MiB
     NT_MB = {
-        "origin300-setup": 512, "origin300-prom-desktop": 512, "fuel-setup": 512, "origin350-setup": 2048,
-        "origin350-prom-desktop": 2048, "tezro-setup": 4080, "tezro-prom-desktop": 4080, "onyx350-setup": 4080,
+        "origin300-setup": 512, "origin300-prom-desktop": 512, "fuel-setup": 512, "origin350-setup": 2044,
+        "origin350-prom-desktop": 2044, "tezro-setup": 4076, "tezro-prom-desktop": 4076, "onyx350-setup": 4076,
     }
 
     def test_each_check_pins_the_memory_count_in_nts_kernel_banner(self):
@@ -8476,8 +8483,8 @@ class Ip35LittleEndianPromChecksTest(unittest.TestCase):
                 self.assertEqual(res[:3], ["shim: sector 0 rewritten with the dual-order block and the stub; the mode word is still big-endian", "shim: record and layer written to the flash tail", "shim: mode word bit 15 cleared"])
                 # the shim's disk carries the whole image and the saved code area, 8 MiB to the twin's 4
                 disk = [r.replace(" 4 MiB,", " 8 MiB,") if r.startswith("scsi\\(0\\) target 2:") else r for r in res[3:]]
-                # the running PROM keeps its 248 KiB of low memory from NT
-                disk = [re.sub(r"\[(\d+) MB Memory", lambda m: f"[{int(m[1]) - 1} MB Memory", r) for r in disk]
+                # the running PROM keeps its 248 KiB of low memory from NT; past 1 GiB both counts end on the same whole 4 MiB
+                disk = [re.sub(r"\[(\d+) MB Memory", lambda m: f"[{int(m[1]) - (int(m[1]) <= 1024)} MB Memory", r) for r in disk]
                 # the layer's own line: it gives the PROM its exception vectors back before NT's loader
                 self.assertIn('vectors: the PROM.s words back, BEV on', [m["re"] for m in c["marker"]])
                 self.assertEqual([m["re"] for m in c["marker"] if m["re"] != 'vectors: the PROM.s words back, BEV on'], ["shim: code area rewritten with the full image; mode word bit 15 cleared"] + disk)

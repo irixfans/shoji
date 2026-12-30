@@ -53,9 +53,9 @@ re = 'Sindows HAL \(IP35\): Bedrock 0x[0-9a-f]+, PIC 0x3d102049 at widget 15, na
 [[marker]]
 re = 'Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381'
 
-# NT's own count: 4080 of the model's 4096 MB, all the firmware describes
+# NT's own count: the firmware describes 4080 of the model's 4096 MB, less what would leave a crash dump a partial last 4 MiB
 [[marker]]
-re = '1 System Processor \[4080 MB Memory\]'
+re = '1 System Processor \[4076 MB Memory\]'
 
 [[marker]]
 re = 'ioc4ser: IOC4 at bus address'
