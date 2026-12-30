@@ -19,6 +19,7 @@ Wine (`tools/toolchain/driver-objs.sh`). Stock Microsoft drivers stay wherever t
 | `gr2-gl` | `gr2gl.dll` | Express OpenGL: `gl-core` with its CPU rasteriser, each frame sent to `gr2.dll` ([README](gr2-gl/README.md)) | OpenGL installable client driver (user-mode DLL) |
 | `glscene` | `glscene.exe` | the fixed OpenGL scene `indy-gl-scene` and `o2-gl-scene` draw and check ([README](glscene/README.md)) | Win32 test program |
 | `gdiscene` | `gdiscene.exe` | the fixed GDI scene `indy-gdi-scene` draws and counts ([README](gdiscene/README.md)) | Win32 test program |
+| `rad4modes` | `rad4modes.exe` | `origin200-rad4-modes`: sets every display mode NT lists for the RAD4, reads each back and draws a pattern the check hashes ([README](rad4modes/README.md)) | Win32 test program |
 | `proftest` | `proftest.exe` | profiles its own process for `origin200-profile`, `origin300-profile` and `origin350-profile` ([README](proftest/README.md)) | Win32 test program |
 | `mptest` | `mptest.exe` | runs pinned work on each processor and reports each one's time and interrupts for `octane-mp-desktop` ([README](mptest/README.md)) | Win32 test program |
 | `highmem` | `highmem.exe` | the O2's proof that DMA reaches RAM above 256 MiB, for `o2-highmem` ([README](highmem/README.md)) | Win32 test program |
