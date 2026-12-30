@@ -455,3 +455,14 @@ p = arg0;\n    \
     assert!(text.contains("recomp_rt::read_halves(arg0 as *mut u32)"), "{text}");
     assert!(text.contains("recomp_rt::bus_read(b as *mut u32)"), "{text}");
 }
+
+#[test]
+fn a_piece_of_a_scalar_is_found_at_the_other_end_on_a_little_endian_cpu() {
+    let unit = "#[no_mangle]\npub unsafe extern \"C\" fn low(mut arg1: u32) -> u16 {\n    \
+::core::ptr::read_volatile((&raw mut arg1 as *mut i8).offset(2i32 as isize) as *mut u16)\n}\n";
+    let (out, _) = run("piece", &[(0x8100_0100, "pass", unit)], &[]);
+    let text = fs::read_to_string(out.join("src/g_8100/r_81000100.rs")).unwrap();
+    assert!(text.contains(".offset(if cfg!(target_endian = \"little\") { 0 } else { 2 }) as *mut u16"), "{text}");
+    let (ok, err) = check(&out);
+    assert!(ok, "{err}");
+}

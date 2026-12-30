@@ -581,6 +581,65 @@ fn on_the_bus(mut text: String, ram: &'static [Range<u32>]) -> Result<(String, u
     Ok((text, bus.ram, through))
 }
 
+/// Where the decompiler reads a piece of a scalar by its big-endian offset: (offset argument, the offset on each CPU).
+#[derive(Default)]
+struct Pieces {
+    widths: BTreeMap<String, u64>,
+    at: Vec<(Range<usize>, u64, u64)>,
+}
+
+fn width(t: &syn::Type) -> Option<u64> {
+    [(1, ["u8", "i8"]), (2, ["u16", "i16"]), (4, ["u32", "i32"]), (8, ["u64", "i64"])]
+        .into_iter()
+        .find_map(|(w, names)| is_type(t, &names).then_some(w))
+}
+
+impl<'a> syn::visit::Visit<'a> for Pieces {
+    fn visit_item_fn(&mut self, f: &'a syn::ItemFn) {
+        self.widths.clear();
+        syn::visit::visit_item_fn(self, f);
+    }
+
+    fn visit_pat_type(&mut self, p: &'a syn::PatType) {
+        if let (syn::Pat::Ident(name), Some(w)) = (&*p.pat, width(&p.ty)) {
+            self.widths.insert(name.ident.to_string(), w);
+        }
+        syn::visit::visit_pat_type(self, p);
+    }
+
+    fn visit_expr_cast(&mut self, c: &'a syn::ExprCast) {
+        if let (syn::Type::Ptr(to), syn::Expr::MethodCall(m)) = (&*c.ty, &*c.expr) {
+            let whole = match &*m.receiver {
+                syn::Expr::Paren(p) => match &*p.expr {
+                    syn::Expr::Cast(bytes) => match &*bytes.expr {
+                        syn::Expr::RawAddr(a) => ident(&a.expr).and_then(|n| self.widths.get(&n)),
+                        _ => None,
+                    },
+                    _ => None,
+                },
+                _ => None,
+            };
+            if let (true, Some(&whole), Some(size), Some(arg)) = (m.method == "offset", whole, width(&to.elem), m.args.first()) {
+                if let Some(big) = constant(arg).filter(|big| big + size <= whole) {
+                    self.at.push((arg.span().byte_range(), big, whole - size - big));
+                }
+            }
+        }
+        syn::visit::visit_expr_cast(self, c);
+    }
+}
+
+/// The text with each such piece taken from the other end of its scalar on a little-endian CPU.
+fn pieces(mut text: String) -> Result<String, syn::Error> {
+    let mut pieces = Pieces::default();
+    syn::visit::Visit::visit_file(&mut pieces, &syn::parse_file(&text)?);
+    pieces.at.sort_by_key(|r| r.0.start);
+    for (at, big, little) in pieces.at.into_iter().rev() {
+        text.replace_range(at, &format!("if cfg!(target_endian = \"little\") {{ {little} }} else {{ {big} }}"));
+    }
+    Ok(text)
+}
+
 /// The unit's module: its text less what the crate now provides. `after` is a callee's name and the hook run after it.
 fn module(u: &Unit, set: &BTreeMap<String, &Unit>, shared: &BTreeMap<String, String>, after: &[(&str, &str)]) -> String {
     let mut cut: Vec<Range<usize>> = u.file.attrs.iter().map(|a| a.span().byte_range()).collect();
@@ -940,6 +999,9 @@ pub fn generate_for(
                 hooked.insert(h.module.clone());
             }
             let mut text = module(u, &set, &shared, &after);
+            if !u.hand {
+                text = pieces(text).map_err(|e| format!("{m}: {e}"))?;
+            }
             if !image.bus_ram.is_empty() && !u.hand {
                 let (bused, ram, through) = on_the_bus(text, image.bus_ram).map_err(|e| format!("{m}: {e}"))?;
                 text = bused;

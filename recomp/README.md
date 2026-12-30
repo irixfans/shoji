@@ -80,6 +80,9 @@ counts both.
 The decompiler also joins two adjacent halfword loads into one word load, which faults at a halfword address and, on a
 little-endian CPU, swaps the halves. A word read through a halfword pointer becomes `read_halves`, the two loads again.
 
+The decompiler reads part of a scalar (the low half of a `u32` parameter) at its big-endian offset. In every image's
+crate a little-endian CPU takes it from the other end.
+
 [`tools/recomp-devtrace`](../tools/recomp-devtrace) checks that against a boot: every device access of a translated
 routine must be made by an accessor. A miss is a bug in the analysis; no site is listed by hand.
 
