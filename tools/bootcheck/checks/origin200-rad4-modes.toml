@@ -1,0 +1,183 @@
+name = "origin200-rad4-modes"
+about = """Origin 200 (QEMU origin200), origin200-desktop's machine on the disk rad4-setup made, plus rad4modes.exe from the bench INF's Run value. It reads the modes rad4disp.dll lists, asks for 1024 x 768 at 60 Hz (the RAD4's mode 9, which the driver does not list: NT 4.0 answers success and sets the listed 70 Hz mode, so mode 9 is never programmed), then sets each of the 12 listed modes, the one NT booted in last, reads it back from the screen DC and draws a fixed pattern whose corner square names the step. The host saves each screen: its size must be the mode's and its pixels, but for the bottom 40 lines, the pattern's. The hashes are computed from the pattern's definition (test_bootcheck.py), not recorded from a run."""
+run = "tools/bootcheck/boot origin200-rad4-modes"
+
+[[marker]]
+re = 'board Origin 200 \(IP27\)'
+
+[[marker]]
+re = 'OrigiNT HAL \(IP27\): Hub 0x1c10106d, Bridge 0x4c00206d at widget 8, nasid 0, cpu A, Count [0-9]+ Hz'
+
+[[marker]]
+re = 'Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381'
+
+[[marker]]
+re = '1 System Processor \['
+
+[[marker]]
+re = 'ioc3kbd: keyboard reset replies 00aafa02'
+
+[[marker]]
+re = 'ioc3kbd: mouse reset replies 00aafa03'
+
+[[marker]]
+re = 'ioc3kbd: ready'
+
+# the Logon Information dialog: title bar, prompt and user name; the password field is left out because its caret blinks
+[[screen]]
+shot = "logon-dialog"
+crop = [448, 268, 384, 100]
+sha256 = "bb2a62d51cde972a71fbc79cc7b9c908a56f31ba2b8169fbc3ad6938762d211a"
+
+# the taskbar's Start button, drawn once the desktop is up
+[[screen]]
+shot = "desktop"
+crop = [0, 996, 58, 28]
+sha256 = "395b7826dfa144fd467ef764dd1e36fbeb36130690a04df00bcfeb1937749cdf"
+
+# the Begin Logon box, up before Ctrl+Alt+Delete: boot waits for it
+[begin_logon]
+crop = [480, 302, 320, 116]
+sha256 = "54e9ac4a3617d203b62ddc1d7cb05288e8b787cd382e1269156878be158c0890"
+
+# D:\RAD4MODE.TXT whole: the listed modes, what NT did with the request for mode 9 and each mode's answer and read-back
+[[blob]]
+name = "modes"
+re = '\Alisted 1280x1024x32@60\r\nlisted 1280x1024x32@72\r\nlisted 1600x1200x32@60\r\nlisted 1600x1200x32@72\r\nlisted 2048x1000x32@60\r\nlisted 1200x1600x32@76\r\nlisted 1600x1200x32@79\r\nlisted 640x480x32@72\r\nlisted 800x600x32@56\r\nlisted 1024x768x32@70\r\nlisted 1920x1080x32@75\r\nlisted 1024x1024x32@60\r\nunlisted 1024x768x32@60 result=0 now=1024x768x32@70\r\nset 1280x1024x32@72 result=0 now=1280x1024x32@72\r\nset 1600x1200x32@60 result=0 now=1600x1200x32@60\r\nset 1600x1200x32@72 result=0 now=1600x1200x32@72\r\nset 2048x1000x32@60 result=0 now=2048x1000x32@60\r\nset 1200x1600x32@76 result=0 now=1200x1600x32@76\r\nset 1600x1200x32@79 result=0 now=1600x1200x32@79\r\nset 640x480x32@72 result=0 now=640x480x32@72\r\nset 800x600x32@56 result=0 now=800x600x32@56\r\nset 1024x768x32@70 result=0 now=1024x768x32@70\r\nset 1920x1080x32@75 result=0 now=1920x1080x32@75\r\nset 1024x1024x32@60 result=0 now=1024x1024x32@60\r\nset 1280x1024x32@60 result=0 now=1280x1024x32@60\r\ndone\r\n\Z'
+
+# each saved screen's size, the scanout's
+[[blob]]
+name = "sizes"
+re = '\A1 1280x1024\n2 1600x1200\n3 1600x1200\n4 2048x1000\n5 1200x1600\n6 1600x1200\n7 640x480\n8 800x600\n9 1024x768\n10 1920x1080\n11 1024x1024\n12 1280x1024\n\Z'
+
+# step 1: 1280 x 1024 at 72 Hz
+[[screen]]
+shot = "marker-1"
+crop = [0, 0, 64, 64]
+sha256 = "0386fddac9259c45d499a04a0e8dc161c929a47a341b486835a19e0b316aa34f"
+
+[[screen]]
+shot = "mode-1"
+crop = [0, 0, 1280, 984]
+sha256 = "3ae789433b5c89635ba3b6873a116cb2b4287783b6b69ad029e6425e70fb49bb"
+
+# step 2: 1600 x 1200 at 60 Hz
+[[screen]]
+shot = "marker-2"
+crop = [0, 0, 64, 64]
+sha256 = "baf4d13837647584e093a5895f6f2c466e549f795b2ba600d6f8fc28fc7a5652"
+
+[[screen]]
+shot = "mode-2"
+crop = [0, 0, 1600, 1160]
+sha256 = "a5e98595d58a921934a9ee92fe849398f6b6157c6c4e35425a03075a9cc07ea8"
+
+# step 3: 1600 x 1200 at 72 Hz
+[[screen]]
+shot = "marker-3"
+crop = [0, 0, 64, 64]
+sha256 = "e5e7395fd98b8c6869542e23febbc3772445c1a041a8fe54b60e97f371948144"
+
+[[screen]]
+shot = "mode-3"
+crop = [0, 0, 1600, 1160]
+sha256 = "bf76077f0f2b3dcabc3dc4ecab2fab3ba7f98aeef747b79c6ff16f3dcd6e20cb"
+
+# step 4: 2048 x 1000 at 60 Hz
+[[screen]]
+shot = "marker-4"
+crop = [0, 0, 64, 64]
+sha256 = "dd38ff9f832f1a822e9e06973c8932beae7e7e57df25c55f865d92aa6ded63c1"
+
+[[screen]]
+shot = "mode-4"
+crop = [0, 0, 2048, 960]
+sha256 = "003d28ef0d4e528b56127b614019206f8edc4b271929f1ae414bc49e09cdb315"
+
+# step 5: 1200 x 1600 at 76 Hz
+[[screen]]
+shot = "marker-5"
+crop = [0, 0, 64, 64]
+sha256 = "9b5d112fec17bfccafc7f203f93ff7b5d40bee885c589f3e10f7f743e80e701b"
+
+[[screen]]
+shot = "mode-5"
+crop = [0, 0, 1200, 1560]
+sha256 = "2250882364ef9748a54fc56f488bc6e9ac91199d482ed3235687011eb3c8a5ac"
+
+# step 6: 1600 x 1200 at 79 Hz
+[[screen]]
+shot = "marker-6"
+crop = [0, 0, 64, 64]
+sha256 = "43a54839558fc72852e49825ccb20cc318c587cb885b9ae7b9680654e82e7546"
+
+[[screen]]
+shot = "mode-6"
+crop = [0, 0, 1600, 1160]
+sha256 = "5866baa2284a1814dbb0e4722e982afb627fa932f9369fd7782c26dac657c9c3"
+
+# step 7: 640 x 480 at 72 Hz
+[[screen]]
+shot = "marker-7"
+crop = [0, 0, 64, 64]
+sha256 = "1df556a460af2e14cf21ae3e7c22118a6cb989dfeec3bd8e917193772056bba2"
+
+[[screen]]
+shot = "mode-7"
+crop = [0, 0, 640, 440]
+sha256 = "cddf8a1bda294584ec76d21911b94e711c8eafa972f976a7d06306a8960944ce"
+
+# step 8: 800 x 600 at 56 Hz
+[[screen]]
+shot = "marker-8"
+crop = [0, 0, 64, 64]
+sha256 = "85d32e8868375eb6b2e4d94730ba3f86cd71ab0db7b88530f2be791f48c34959"
+
+[[screen]]
+shot = "mode-8"
+crop = [0, 0, 800, 560]
+sha256 = "a3c6fef00c7c1cb7636ee7d5c5c19ca4d2354bb88ae28996bca0a257d1fb2a1b"
+
+# step 9: 1024 x 768 at 70 Hz
+[[screen]]
+shot = "marker-9"
+crop = [0, 0, 64, 64]
+sha256 = "4f85edc62a389f55bebe4321d53311f0b0140b0cb9750ba30dfb1f5d915c5ecc"
+
+[[screen]]
+shot = "mode-9"
+crop = [0, 0, 1024, 728]
+sha256 = "cc95043e85a6a90c2def876c9d93f185c210d8dfebbf73f36138f360d2db87b0"
+
+# step 10: 1920 x 1080 at 75 Hz
+[[screen]]
+shot = "marker-10"
+crop = [0, 0, 64, 64]
+sha256 = "46eb1d399d75d52fe8866238ac3bf11c605abbcd01df96857bfa621fb8cbe125"
+
+[[screen]]
+shot = "mode-10"
+crop = [0, 0, 1920, 1040]
+sha256 = "f9b1b5dfc90cf1ed5096195d3bea55716a76c7b2b05eb0535ff1ea5a01381fd9"
+
+# step 11: 1024 x 1024 at 60 Hz
+[[screen]]
+shot = "marker-11"
+crop = [0, 0, 64, 64]
+sha256 = "a1a400a794ec8bfc3e7f1ecf2676828c76de0325508ad9e8a250009f9cac09a8"
+
+[[screen]]
+shot = "mode-11"
+crop = [0, 0, 1024, 984]
+sha256 = "528d61e5b61bf4bd9befde4a910d3c973d1a58dbf9fb459d59cf707f363684c6"
+
+# step 12: 1280 x 1024 at 60 Hz
+[[screen]]
+shot = "marker-12"
+crop = [0, 0, 64, 64]
+sha256 = "7f91217c8fdc9f3f656fe273f1047a09a174e0cf3a59f6439f6309ac01ea3d0d"
+
+[[screen]]
+shot = "mode-12"
+crop = [0, 0, 1280, 984]
+sha256 = "81fe04580a2b7af0f6ebb4a3ffb880a455a1c56c588567a4c01eb72528648fe1"

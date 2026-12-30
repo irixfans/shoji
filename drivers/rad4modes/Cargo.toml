@@ -1,0 +1,8 @@
+[package]
+name = "rad4modes-app"
+version = "0.0.0"
+edition = "2021"
+description = "rad4modes.exe: a Win32 test program that sets each display mode the driver reports, draws a pattern in it and logs what NT answered"
+
+[lib]
+crate-type = ["rlib"]

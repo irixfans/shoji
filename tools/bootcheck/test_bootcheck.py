@@ -2349,9 +2349,58 @@ class SceneBenchRunTest(unittest.TestCase):
 
     def test_boot_keeps_the_disk_and_reads_the_note_for_both_checks(self):
         boot = (HERE / "boot").read_text()
-        self.assertIn("origin200-gdi-scene|origin2000-rad4-gdi-scene|*-impact-gdi-scene|*-impact-gl-scene|onyx2-kona-gl-scene|octane2-vpro-gdi-scene|octane2-vpro-gl-scene|fuel-vpro-gdi-scene|fuel-vpro-gl-scene)\n        bench_run=1; export DISK_SNAPSHOT=off; nt_snapshot=\n", boot)  # the Octane's launch reads nt_snapshot, the Origin's DISK_SNAPSHOT
+        self.assertIn("origin200-gdi-scene|origin2000-rad4-gdi-scene|*-impact-gdi-scene|*-impact-gl-scene|onyx2-kona-gl-scene|octane2-vpro-gdi-scene|octane2-vpro-gl-scene|fuel-vpro-gdi-scene|fuel-vpro-gl-scene|origin200-rad4-modes)\n        bench_run=1; export DISK_SNAPSHOT=off; nt_snapshot=\n", boot)  # the Octane's launch reads nt_snapshot, the Origin's DISK_SNAPSHOT
         self.assertIn("--blob benchrun=$out/benchrun.log", boot)
         self.assertIn("'echo started>>D:\\BENCHRUN.LOG'", boot)
+
+
+class Rad4ModesCheckTest(unittest.TestCase):
+    """origin200-rad4-modes' log and screen hashes follow from the RAD4's mode table and the pattern rad4modes.exe draws."""
+    BOOT = (HERE / "boot").read_text()
+    CHECK = bc.tomllib.loads((HERE / "checks" / "origin200-rad4-modes.toml").read_text())
+
+    def modes(self):
+        """(width, height, hz) of the offered modes in the order the program sets them: the boot mode last."""
+        src = (HERE.parent.parent / "crates/rad4/src/lib.rs").read_text()
+        table = [tuple(map(int, m)) for m in re.findall(r"^    m\((\d+), (\d+), (\d+),", src, re.M)]
+        self.assertEqual(len(table), 13)
+        offered = table[:9] + table[10:]
+        self.assertEqual(table[9], (1024, 768, 60))
+        return offered[1:] + offered[:1]
+
+    def log(self):
+        line = lambda m: "%dx%dx32@%d" % m
+        steps = self.modes()
+        return "".join(f"{l}\r\n" for l in [f"listed {line(m)}" for m in steps[-1:] + steps[:-1]]
+                       + ["unlisted 1024x768x32@60 result=0 now=1024x768x32@70"]
+                       + [f"set {line(m)} result=0 now={line(m)}" for m in steps] + ["done"])
+
+    def test_the_log_is_the_offered_modes_set_and_mode_9_never(self):
+        (blob,) = [b for b in self.CHECK["blob"] if b["name"] == "modes"]
+        good = self.log()
+        self.assertTrue(re.search(blob["re"], good))
+        for bad in (good.replace("now=1024x768x32@70", "now=1024x768x32@60"), good.replace("now=640x480x32@72", "now=800x600x32@56"), good.replace("done\r\n", "")):
+            self.assertFalse(re.search(blob["re"], bad))
+
+    def test_each_screen_hash_is_the_patterns_and_each_size_the_modes(self):
+        screens = {s["shot"]: s for s in self.CHECK["screen"]}
+        sizes = ""
+        for step, (w, h, _) in enumerate(self.modes(), 1):
+            mark = bytes((step * 20, 0, 255)) * 64
+            self.assertEqual(screens[f"marker-{step}"]["sha256"], hashlib.sha256(mark * 64).hexdigest())
+            plain = b"".join(b"\xff\xff\xff" if x % 64 < 16 else b"\x40\x40\x40" for x in range(w))
+            rows = [b"\x00\xff\x00" * w if y >= 32 and (y - 32) % 64 < 8 else plain for y in range(h - 40)]
+            rows[:64] = [mark + r[len(mark):] for r in rows[:64]]
+            self.assertEqual(screens[f"mode-{step}"]["crop"], [0, 0, w, h - 40])
+            self.assertEqual(screens[f"mode-{step}"]["sha256"], hashlib.sha256(b"".join(rows)).hexdigest(), step)
+            sizes += f"{step} {w}x{h}\n"
+        (blob,) = [b for b in self.CHECK["blob"] if b["name"] == "sizes"]
+        self.assertTrue(re.search(blob["re"], sizes))
+
+    def test_boot_holds_each_mode_for_the_host_and_reads_the_log_off_the_disk(self):
+        for piece in ("origin200-rad4-modes) bench=rad4modes.exe ;;", "gate $(gate marker-$i) 600|wait 3|shot $out/mode-$i.ppm|key ctrl",
+                      "::/RAD4MODE.TXT", "--blob modes=$out/rad4mode.txt --blob sizes=$out/sizes.txt"):
+            self.assertIn(piece, self.BOOT)
 
 
 class OctaneImpactVariantChecksTest(unittest.TestCase):
@@ -5083,7 +5132,7 @@ class Ip27DispatchTest(unittest.TestCase):
     FUNCS = boot_funcs("iso_family", "setup_src", "ip27_setup_for")
     # check -> the Setup check it boots; every other Origin 200, 2000 and Onyx2 check is refused. os-type, dump and profile are origin200-desktop under boot's rewrite; origin200-reflash needs no disk and exits before ip27_setup_for
     MAPPED = {
-        "origin200-desktop": "rad4-setup", "origin200-prom-desktop": "rad4-setup", "origin200-gdi-scene": "rad4-setup", "origin200-stop": "rad4-setup",
+        "origin200-desktop": "rad4-setup", "origin200-prom-desktop": "rad4-setup", "origin200-gdi-scene": "rad4-setup", "origin200-rad4-modes": "rad4-setup", "origin200-stop": "rad4-setup",
         "origin200-mp-desktop": "origin200-mp-setup", "origin200-mp-prom-desktop": "origin200-mp-setup",
         "onyx2-desktop": "origin2000-setup", "onyx2-prom-desktop": "origin2000-setup", "onyx2-mp-desktop": "origin2000-mp2-setup",
         "onyx2-kona-desktop": "onyx2-setup", "onyx2-kona-gdi-scene": "onyx2-setup", "onyx2-kona-gl-scene": "onyx2-setup", "onyx2-kona-stop": "onyx2-setup",
@@ -5452,6 +5501,7 @@ class SetupDiskBranchTest(unittest.TestCase):
                 # the gdi scene checks note the Run value's start in D:\BENCHRUN.LOG, which the check reads, and `start` the program so the batch's console closes
                 ("origin200-gdi-scene", "rad4-setup", b"echo started>>D:\\BENCHRUN.LOG\r\nstart D:\\gdiscene.exe", "/o/gdiscene.exe"),
                 ("origin2000-rad4-gdi-scene", "origin2000-rad4km-setup", b"echo started>>D:\\BENCHRUN.LOG\r\nstart D:\\gdiscene.exe", "/o/gdiscene.exe"),
+                ("origin200-rad4-modes", "rad4-setup", b"echo started>>D:\\BENCHRUN.LOG\r\nstart D:\\rad4modes.exe", "/o/rad4modes.exe"),
                 ("onyx2-kona-gdi-scene", "onyx2-setup", b"start D:\\gdiscene.exe", "/o/gdiscene.exe"),
                 ("onyx2-kona-gl-scene", "onyx2-setup", b"echo started>>D:\\BENCHRUN.LOG\r\nD:\\glscene.exe\r\necho returned>>D:\\BENCHRUN.LOG", "/o/konagl.dll /o/glscene.exe"),
                 ("onyx2-kona-stop", "onyx2-setup", b"D:\\stopdesk.exe ack", "/o/stopdesk.exe"),
