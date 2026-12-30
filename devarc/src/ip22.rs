@@ -1,7 +1,5 @@
-//! Indy (IP24) or Indigo2 (IP22) on iris, little-endian, entered by the stock PROM's hand-off: the PROM runs a small
-//! big-endian stub (`chainload/ip22`) that stages this image at physical 0x20000, moves a RAM bank to
-//! physical 0 and has the PROM's own byte-order routine restart the CPU little-endian into it. With `chain` it is entered
-//! instead from the little-endian PROM rebuild (`ip22/prom`), which stages it at 0x411000 and describes RAM in a saved record. The
+//! Indy (IP24) or Indigo2 (IP22) on iris, little-endian, entered from the little-endian PROM rebuild (`ip22/prom`),
+//! which stages this image at physical 0x411000 and describes RAM in a saved record. The
 //! console is the Z85C30 channel B, polled. Disks are found by probing the WD33C93A behind the HPC3
 //! and read through its DMA channel, by the same controller code the NT miniport uses.
 //!
@@ -33,9 +31,7 @@ mod nvram;
 #[path = "../../ip22/hal/src/nodes.rs"]
 mod nodes;
 
-// The stub and the PROM hook share these values with the layer.
-#[cfg(feature = "ramdisk")]
-use chainload::ip22::RAMDISK_PHYS;
+// The PROM shares these values with the layer.
 use chainload::ip22::{EXPRESS_PAGES, EXPRESS_PHYS, HANDOFF_MAGIC, HANDOFF_PHYS as RESTART_PHYS, LAYER_ENTRY, LAYER_STACK, LAYER_STATUS, SEED_PHYS, SEED_SIZE};
 #[cfg(feature = "gr2")]
 use chainload::ip22::express_files;
@@ -44,17 +40,8 @@ use chainload::ip22::express_files;
 const NAME: &str = "Indy (IP24)";
 #[cfg(feature = "indigo2")]
 const NAME: &str = "Indigo2 (IP22)";
-/// Banks 0 and 1 of 128 MiB, base-0 bank first, as the stub's MEMCFG leaves them.
-#[cfg(not(feature = "chain"))]
-const RAM_BYTES: u32 = 256 << 20;
-#[cfg(not(feature = "chain"))]
-fn ram_bytes() -> u32 {
-    RAM_BYTES
-}
 /// With the PROM's hand-over the size is the saved record's: the banks the PROM placed from physical 0.
-#[cfg(feature = "chain")]
 static RAM_TOTAL: Global<u32> = Global::new(0);
-#[cfg(feature = "chain")]
 fn ram_bytes() -> u32 {
     *RAM_TOTAL.m()
 }
@@ -65,7 +52,7 @@ fn count_hz() -> u32 {
 }
 /// The layer's image, stacks and the pages below stay out of NT's free memory: a restart re-enters
 /// the layer, and the HAL reads them.
-/// With the Express node, the area where the stub stages the user's console microcode and timing files stays too.
+/// With the Express node, the area where the PROM stages the user's console microcode and timing files stays too.
 const PERMANENT_PAGES: (u32, u32) = (0x20, if cfg!(feature = "gr2") { (EXPRESS_PHYS >> 12) + EXPRESS_PAGES } else { 0x64 });
 /// The display miniport's shadow frame (1280x1024, one byte a pixel), kept out of NT's free memory.
 /// `MmMapVideoDisplay` maps in 1 MiB TLB pages and rounds the base down to one, so the shadow
@@ -130,7 +117,7 @@ fn sc_bytes() -> u32 {
     }
     *size
 }
-/// The environment's NT block, and the seed text the stub stages from the volume-header disk.
+/// The environment's NT block, and the seed page the PROM hands over.
 const BOOT_VARS_PHYS: u32 = RESTART_PHYS + 0x1000;
 const BOOT_VARS_SIZE: u32 = 0x1000;
 
@@ -258,7 +245,6 @@ fn install_vectors() {
 }
 
 /// Behind the little-endian PROM its vectors go back before NT's loader runs, as they are when IRIX's kernel starts.
-#[cfg(feature = "chain")]
 fn restore_vectors() {
     arcfw::p!("{}", if fw::return_vectors() { "vectors: the PROM's words back, BEV on\n" } else { "vectors: the PROM's did not come back\n" });
 }
@@ -729,12 +715,6 @@ impl Platform for Ip22 {
         self.ndisks
     }
     fn disk(&mut self, i: usize) -> &mut dyn Disk {
-        #[cfg(feature = "ramdisk")]
-        {
-            let _ = i;
-            return crate::ramdisk::disk();
-        }
-        #[cfg(not(feature = "ramdisk"))]
         self.disks[i].as_mut().expect("a probed disk")
     }
     fn ram_map(&mut self) -> RamMap {
@@ -769,7 +749,6 @@ fn trim(id: &[u8]) -> &str {
 }
 
 /// The saved-data record the PROM wrote, read a byte at a time, and the RAM it describes from physical 0.
-#[cfg(feature = "chain")]
 fn chained_ram() -> Option<u32> {
     let base = 0xa000_0000 | chainload::ip22::RECORD_PHYS;
     static COPY: Global<[u8; chainload::saved::MAX]> = Global::new([0; chainload::saved::MAX]);
@@ -807,7 +786,6 @@ fn boot() -> ! {
     scc_cmd(5, 0x68); // 8 bits, transmitter on
     scc_cmd(3, 0xc1); // 8 bits, receiver on: arcinst's menus read the console
     fw::set_hooks(DevServices::for_platform(PLAT.m()), nv_store());
-    #[cfg(feature = "chain")]
     match chained_ram() {
         Some(total) => *RAM_TOTAL.m() = total,
         None => loop {},
@@ -845,8 +823,7 @@ fn boot() -> ! {
         if ctl(port).init().is_err() {
             arcfw::p!("the WD33C93A of port {} did not reset\n", port);
         }
-        let targets = if cfg!(feature = "ramdisk") { 0..0 } else { 0..7u8 };
-        for target in targets {
+        for target in 0..7u8 {
             SCRATCH.m()[..36].fill(0xee);
             if !scsi(port, target, &[0x12, 0, 0, 0, 36, 0], Dir::In, buf, 36) {
                 continue;
@@ -890,16 +867,6 @@ fn boot() -> ! {
             n += 1;
         }
     }
-    #[cfg(feature = "ramdisk")]
-    match crate::ramdisk::init(RAMDISK_PHYS, ram_bytes()) {
-        Some(d) => {
-            arcfw::p!("RAM disk at {:#x}: {} KiB\n", RAMDISK_PHYS, d.len() / 1024);
-            // the SCSI id of the bench disk NT's own miniport reads, so the ARC names match the stage's
-            found[0] = (0, 2, 0, crate::ramdisk::ID, (d.len() / 512 - 1) as u32, 512);
-            n = 1;
-        }
-        None => arcfw::p!("no RAM disk at {:#x} (no MBR signature)\n", RAMDISK_PHYS),
-    }
     plat.ndisks = n;
 
     let st = fw::stage();
@@ -916,16 +883,11 @@ fn boot() -> ! {
     keep((2, PERMANENT_PAGES.0, FIRMWARE_TEMPORARY));
     keep((PERMANENT_PAGES.0, PERMANENT_PAGES.1, FIRMWARE_PERMANENT));
     // the layer itself, staged by the PROM, is firmware NT calls into
-    #[cfg(feature = "chain")]
     keep((chainload::ip22::STAGING_PAGES.0, chainload::ip22::STAGING_PAGES.1, FIRMWARE_PERMANENT));
     if shadow_pages != 0 {
         keep((top - shadow_pages, top, FIRMWARE_PERMANENT));
     }
     st.layout = Layout { ram_pages: fw::plat().ram_map().ram_pages, ram_cap_pages: RAM_CAP_PAGES, fixed, nfixed, extra: (0, 0) };
-    #[cfg(feature = "ramdisk")]
-    if n != 0 {
-        crate::ramdisk::reserve(&mut st.layout, RAMDISK_PHYS);
-    }
     #[cfg(feature = "impact-gio")]
     let impact = find_impact().map(|c| c.with_shadow(crate::shadow::place(&mut st.layout, &mut shadow_refresh::Reserve::new(ram_bytes()))));
     let mac = nvram::station_address(&settings_block());
@@ -942,7 +904,7 @@ fn boot() -> ! {
         impact,
     );
 
-    // the environment: the NT block that survives a restart, else the seed the stub staged
+    // the environment: the NT block that survives a restart, else the seed page
     let nv = nv_store();
     if !nv_restore(&mut st.env) {
         let seed = unsafe { core::slice::from_raw_parts(kseg1(SEED_PHYS) as *const u8, SEED_SIZE as usize) };
@@ -965,7 +927,7 @@ fn boot() -> ! {
     }
     st.runtime_defaults("multi(0)key(0)keyboard(0)console(0)", "multi(0)video(0)monitor(0)console(0)");
     nv.save(&st.env, b"", b"");
-    // the restart marker the PROM hook looks for after a WR_ST
+    // the restart marker the PROM looks for after a WR_ST
     let m = kseg1(RESTART_PHYS) as *mut u32;
     for (i, w) in [HANDOFF_MAGIC, LAYER_ENTRY, 0, 0, 0, LAYER_STACK, LAYER_STATUS, 0, hid].iter().enumerate() {
         unsafe { write_volatile(m.add(i), *w) };
@@ -984,7 +946,6 @@ fn boot() -> ! {
         loop {}
     }
     arcfw::p!("executing {}\n", core::str::from_utf8(path).unwrap_or("?"));
-    #[cfg(feature = "chain")]
     restore_vectors();
     let r = fw::boot(path);
     arcfw::p!("[arc] Execute returned {}; halted\n", r);
@@ -1091,7 +1052,7 @@ fn build_tree(
             t.add(Some(bus), CONTROLLER, DISPLAY_CONTROLLER, CONSOLE_OUT | OUTPUT, key as u32, id, &disp[..d]).expect("tree");
         }
     }
-    // The Express board in the graphics slot: its window, the screen the stage expects and where the stub staged the user's
+    // The Express board in the graphics slot: its window, the screen the stage expects and where the PROM staged the user's
     // console microcode and timing files (absent ones read as zero), for the HAL's text head and gr2.sys, and the shadow frame
     // gr2.sys hands Setup's text mode.
     #[cfg(feature = "gr2")]

@@ -408,9 +408,8 @@ in_devarc() {
   FEATURES=,vpro sh /src/devarc/build.sh ip30chain /w/out/devarc-ip30chain-vpro
   FEATURES=,impact sh /src/devarc/build.sh ip30chain /w/out/devarc-ip30chain-impact
   sh /src/chainload/ip35/build.sh /w/out/chainload-ip35
-  FEATURES=,newport sh /src/devarc/build.sh ip22 /w/out/devarc-ip22
-  FEATURES=,newport,indigo2 sh /src/devarc/build.sh ip22 /w/out/devarc-ip22-indigo2
   FEATURES=,newport sh /src/devarc/build.sh ip22chain /w/out/devarc-ip22chain
+  FEATURES=,newport,indigo2 sh /src/devarc/build.sh ip22chain /w/out/devarc-ip22chain-indigo2
   FEATURES=,newport sh /src/devarc/build.sh ip22rom /w/out/devarc-ip22rom
   FEATURES=,gr2,indigo2 sh /src/devarc/build.sh ip22chain /w/out/devarc-ip22chain-indigo2-gr2
   FEATURES=,impact-gio,indigo2 sh /src/devarc/build.sh ip22chain /w/out/devarc-ip22chain-indigo2-impact
@@ -439,9 +438,6 @@ in_devarc() {
     echo "devarc: IP22PROM_PAYLOAD not set, the Indigo2's one-image flash skips"
   fi
   (cd /src/tools/pack && IP24UNPACK_ELF=/w/out/ip24unpack/ip24unpack.elf python3 -m unittest test_ip22dual)
-  FEATURES=,gr2,indigo2 sh /src/devarc/build.sh ip22 /w/out/devarc-ip22-indigo2-gr2
-  FEATURES=,impact-gio,indigo2 sh /src/devarc/build.sh ip22 /w/out/devarc-ip22-indigo2-impact
-  FEATURES=,newport,ramdisk sh /src/devarc/build.sh ip22 /w/out/devarc-ip22-ram
   sh /src/devarc/build.sh o2 /w/out/devarc-o2
   FEATURES=,ramdisk sh /src/devarc/build.sh o2 /w/out/devarc-o2-ram
   sh /src/devarc/build.sh o2prom /w/out/devarc-o2prom

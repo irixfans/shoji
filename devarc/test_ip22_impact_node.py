@@ -52,7 +52,7 @@ class ImpactNodeTests(unittest.TestCase):
         self.assertRegex(MAIN, r'cfg\(any\(feature = "ip27", [^\n]*all\(feature = "ip22", feature = "impact-gio"\)\)\)\]\nmod shadow;')
 
     def test_the_build_makes_the_stage_with_it_and_runs_this_test(self):
-        self.assertIn("FEATURES=,impact-gio,indigo2 sh /src/devarc/build.sh ip22 ", BUILD)
+        self.assertIn("FEATURES=,impact-gio,indigo2 sh /src/devarc/build.sh ip22chain ", BUILD)
         self.assertIn("test_ip22_impact_node", BUILD)
 
 

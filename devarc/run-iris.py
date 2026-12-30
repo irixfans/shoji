@@ -20,7 +20,7 @@ after the start instead, and two of them are the script's own: `wait N` sleeps N
 driven by the clock. DEVARC_DISK names a raw disk
 attached at SCSI id 2 (copy-on-write), the boot device the layer's tree describes, DEVARC_CDROM an ISO at id 4, and DEVARC_DISK_PORT1 a
 raw disk (copy-on-write) at id 2 of the Indigo2's second SCSI port.
-DEVARC_GRAPHICS names iris's graphics board (`xz` for the Express board, which needs the user's console files in the volume header: ip22/run-iris.sh's EXPRESS_FILES; `solidimpact`, `highimpact` or `maximpact` for an IMPACT board in the Indigo2's graphics slot, which needs the stage built with `impact-gio,indigo2`)
+DEVARC_GRAPHICS names iris's graphics board (`xz` for the Express board, which needs the user's console files packed into the flash (tools/pack/ip22dual.py --express); `solidimpact`, `highimpact` or `maximpact` for an IMPACT board in the Indigo2's graphics slot, which needs the stage built with `impact-gio,indigo2`)
 and DEVARC_SERIAL_A a Unix socket path for SCC channel A (channel B is the console). DEVARC_AUDIO names a file for the frames iris's HAL2 plays (an iris with IRIS_AUDIO_DUMP). DEVARC_SHOT names a PNG: the run then has Newport (headless off, iris --ci) and the screen is
 saved there at the end. The layer needs the `newport` feature for the HAL to draw on it.
 DEVARC_CPU=r5000 runs iris's R5000 (180 MHz, Count at 90 MHz) in place of the machine's default R4400.

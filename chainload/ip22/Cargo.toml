@@ -4,20 +4,12 @@ version = "0.0.0"
 edition = "2024"
 publish = false
 
-# stub: the big-endian program the stock PROM loads from a volume header. No check starts it: SGI's PROM flips a
-# little-endian start back, and the hook that would stop that was a patch of SGI's PROM. The Indy's board part of the chain loader.
-[[bin]]
-name = "stub"
-path = "src/stub.rs"
-
 # nt: the program `OSLoader=nt` names in the one-image flash: it only flips the CPU to little-endian.
 [[bin]]
 name = "nt"
 path = "src/nt.rs"
 
 [features]
-# devarc's RAM-disk mode: stage the `ramdisk` image. Without it the stub stages the environment seed `ntenv` and the stage reads its disk.
-ramdisk = []
 # The Indigo2's PROM (IP22 5.3 Rev E): its flip routine's address.
 indigo2 = ["chainload/indigo2"]
 

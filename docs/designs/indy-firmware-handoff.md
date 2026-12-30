@@ -4,7 +4,10 @@ Firmware route (owner direction 2026-11-26): this is the pattern the other machi
 ([chain-load](chain-load.md)) generalises. The hook is the image of a modified PROM chip (amended ruling 11 allows a programmed
 chip), and iris loads that image as its PROM. The rest of this note is written as the patch-at-load form it was built in.
 
-Status: the hook and its loader option are built and tested on iris, and the product ARC stage
+The hook, the stub and the layer's stage build described here are removed; the Indy and Indigo2 start from the little-endian PROM
+(`ip22/prom`). The rest is the record of that route.
+
+Status: the hook and its loader option were built and tested on iris, and the product ARC stage
 ([devarc](../../devarc/README.md)) starts the Indy behind it with devarc absent. The Indy half of
 the product ARC stage's acceptance is met on iris (10 of 10 boots, a restart from NT's Start menu back to logon, a boot variable set by
 NT surviving it; [acceptance](#acceptance-of-the-arc-stage-on-the-indy)). Nothing here has run on hardware. This note is
@@ -19,7 +22,7 @@ a result of the iris model.
 | `prom_patch` option (`--prom-patch`), hash-pinned | iris `spike/indy-prom-hook` (`src/dev/prom_patch.rs`) | built, 6 unit tests; no longer used: `devarc/run-iris.py` loads the chip image below as the ordinary `prom` |
 | The hook and its patch file | `chainload/ip22/src/hook.rs`, `chainload/ip22/mkpatch.sh` | built, 5 host tests under Unicorn (`chainload/ip22/test_hook.py`, run by `tools/build check`) |
 | The chip image | `chainload/ip22/mkchip.py` | built, 5 host tests on synthetic images; writes the patched image from the user's PROM after a SHA-256 check. Whether the stock PROM tests a checksum and which flash part holds the image are unknown |
-| Big-endian stub and layer | `chainload/ip22/src/stub.rs` (on the shared [chainload crate](../../crates/chainload/README.md)), `devarc/src/board/ip22.rs` | devarc: development only, replaced by D |
+| Big-endian stub and layer | `chainload/ip22/src/stub.rs`, `devarc/src/board/ip22.rs` | removed |
 
 The option takes a file of `offset word` lines headed by `prom-blake3 <hash>`. iris refuses any PROM image
 that hashes differently, before storing a word, so a patch cannot land on the wrong PROM. The patch for the

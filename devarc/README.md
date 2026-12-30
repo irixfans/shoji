@@ -20,11 +20,10 @@ ARC 1.2 types, the environment and its stores, and the ECOFF loader. This direct
 per machine: reset or hand-off, the console, the disks found by probing and the tree built from what
 was found.
 
-The RAM-disk mode (feature `ramdisk`, boards `o2`, `ip27` and `ip22`) is the old loader's way of booting: the disk is an MBR image the emulator
+The RAM-disk mode (feature `ramdisk`, boards `o2` and `ip27`) is the old loader's way of booting: the disk is an MBR image the emulator
 puts in RAM (`mkdisk.sh` makes it, `run-qemu.py` loads it), read by the library's `RamDisk`, and the stage drives no controller. The tree
 still names the disk as the bench disk NT's own miniport reads (`scsi(0)disk(1)rdisk(0)`, the Indy's at id 2), so NT's ARC names match
-the controller-reading build. The image lands at physical 0xdfc000 on the O2 and 0x4000000 on the Origin and the Indy (the stub stages it
-there when `chainload/ip22` is built with `ramdisk`), and the memory list keeps it out of NT's free memory. Use it to start a HAL before a controller driver exists, or to tell a stage driver fault from the rest.
+the controller-reading build. The image lands at physical 0xdfc000 on the O2 and 0x4000000 on the Origin, and the memory list keeps it out of NT's free memory. Use it to start a HAL before a controller driver exists, or to tell a stage driver fault from the rest.
 
 | Feature | Machine | How it starts (reset-vector rows are the bring-up tool's) |
 |---|---|---|
@@ -37,9 +36,8 @@ there when `chainload/ip22` is built with `ramdisk`), and the memory list keeps 
 | `o2prom` | O2 (IP32) on QEMU, as a segment of the little-endian rebuild of SGI's PROM (`ip32/prom`, build option `arcfw`): the library inside the PROM, the O2's final route. Not a bring-up tool: it is built here for the startup, linker script and target it shares, and moves out when the PROM's build makes it itself | the PROM's Start System copies the segment to RAM and calls it; the PROM has done the hardware set-up |
 | `ip35` with `chain` and `irix` (every `ip35chain` build, the Fuel's and the PIC machines' too) | the IP35 family on QEMU, behind SGI's stock PROM | the way back to IRIX is part of the layer: a firmware menu where the stage would otherwise stop (nothing to boot, AutoLoad off, a loader that returned) and `OSMODE=irix` at an ARC `Restart` or `Reboot`. See the Origin 300 entry below |
 | `ip27` with `chain` (build `ip27chain`) | Origin 200 on QEMU, behind SGI's stock PROM | the chain loader's shim stages this image in RAM and the node flash's dual-order boot block jumps to it after the little-endian restart; it takes the saved record, installs its exception vectors in RAM and restores the Hub's memory configuration. [chain-load](../docs/designs/chain-load.md) |
-| `ip22` with `chain` (build `ip22chain`) | Indy (IP24) and Indigo2 (IP22), behind the little-endian PROM rebuild (`ip22/prom`, feature `nt-handover`) | the PROM's reset path places the RAM banks at physical 0, writes the saved-data record from the banks and enters this layer at `0xa0411000`, linked in RAM (`link-ip27-chain.ld`). The layer takes its RAM size from the record, keeps the staged image out of NT's free memory and reads the pages the PROM prepared (host id, no environment seed, no Express files). It needs the memory controller already configured: see [the PROM's README](../ip22/prom/README.md#the-little-endian-build) |
+| `ip22` (build `ip22chain`) | Indy (IP24) and Indigo2 (IP22), behind the little-endian PROM rebuild (`ip22/prom`, feature `nt-handover`) | the PROM's reset path places the RAM banks at physical 0, writes the saved-data record from the banks and enters this layer at `0xa0411000`, linked in RAM (`link-ip27-chain.ld`). The layer takes its RAM size from the record, keeps the staged image out of NT's free memory and reads the pages the PROM prepared (host id, no environment seed, no Express files). It needs the memory controller already configured: see [the PROM's README](../ip22/prom/README.md#the-little-endian-build) |
 | `ip22rom` (a flash image, not a `ip22` feature) | Indy (IP24) on iris, as the machine's whole PROM | [`ip22/prom`'s little-endian reset path](../ip22/prom/README.md#the-little-endian-build), written by us, brings up the memory controller and Newport, then enters the `ip22chain` layer. The flash holds no SGI code or data: the video timing table is our own (`ip22/prom/tools/mkflash.py`). An R4000 or R4400 that starts big-endian is switched by the flash itself: it rewrites the CPU-config EEPROM's byte-order bits and restarts with `WR_ST` |
-| `ip22` | Indy (IP24) on iris | the stub route, behind SGI's stock PROM: no check starts it. SGI's PROM flips a little-endian start back, so the route needed a PROM with a hook written into it; see [the iris dependencies](../docs/status/iris-dependencies.md#findings). The stub and this build stay for the Express board's staging until the little-endian PROM stages those files |
 
 ## What each front-end does
 
@@ -136,29 +134,22 @@ sh devarc/build.sh ip27 OUT                    # FEATURES=,origin2000 for the Or
 sh devarc/build.sh ip35 OUT                    # the Origin 300
 sh devarc/build.sh ip30 OUT                    # the Octane and Octane2
 sh devarc/build.sh ip30chain OUT               # layer-ip30.bin, entered from the little-endian PROM
-FEATURES=,newport sh devarc/build.sh ip22 OUT  # layer-ip22.bin and stub.elf
 FEATURES=,newport sh devarc/build.sh ip22chain OUT  # layer-ip22.bin linked for the little-endian PROM's hand-over
 FEATURES=,newport sh devarc/build.sh ip22rom OUT    # flash-ip22rom.bin, the Indy's whole PROM image for iris
 sh devarc/build.sh o2 OUT                      # flash-o2.bin, bring-up and diagnostics only; needs QEMU's AIC-7880 embedded-CDB fix
 ```
 
 `tools/bootcheck/boot` runs every desktop check with devarc: it reads the Jazz-made install's `big.img` through the emulated ISP1040,
-ISP12160, WD33C93A or AIC-7880. `RAMDISK=1` runs the o2, ip27 and ip22 checks in the RAM-disk mode instead (`FEATURES=,ramdisk`;
+ISP12160, WD33C93A or AIC-7880. `RAMDISK=1` runs the o2 and ip27 checks in the RAM-disk mode instead (`FEATURES=,ramdisk`;
 `o2-ntdll` is the check of that mode). `sh devarc/mkdisk.sh OUT NTWKS40A.iso [INSTALLED.raw]` makes the RAM disk,
 `devarc/run-qemu.py` and `devarc/run-iris.py` run the machines.
 
 When `run-qemu.py` stops on a failed prelude step (`the console never showed ...`), it keeps the console log, `.regs` dump, flash and NVRAM stores and `host.txt` (host, load average, Slurm job and the node's jobs) in `serial.log.failed-TIMESTAMP/` beside the log; the check's next run does not overwrite it. Host test: `python3 -m unittest test_failed_run`.
 
-The `ip22` build (the stub route) is a RAM image: `layer-ip22.bin` (linked at physical 0x20000) and `stub.elf` (the big-endian program SGI's PROM loads). No check starts it
-any more. The stub reads `layer` and `ntenv` (or `ramdisk`) through the PROM, turns them into little-endian images (memory is doubleword-invariant, so each doubleword's
-words trade places as well as their bytes) in a bank the PROM mapped above 0x10000000, writes MEMCFG so that bank sits at physical 0 and calls the PROM's flip routine, which
-restarts the CPU little-endian. SGI's reset path then sees a little-endian CPU and flips it back: nothing of ours runs between the restart and that flip, so the route
-needed the PROM's reset path rewritten (a 25-word hook in a reprogrammed chip). `run-iris.py` no longer builds that image: it refuses a run without the one-image flash.
-[The hand-off note](../docs/designs/indy-firmware-handoff.md) records the route and says what a product ARC stage must provide.
 An Express board (build with `gr2`) also needs the user's console microcode and timing files, which the HAL's text head reads before any driver
-exists. The stub stages up to four optional volume-header files into seven firmware-permanent pages at physical `0x64000`: `gr2hq2` and `gr2ge7` (the
+exists, in seven firmware-permanent pages at physical `0x64000`: `gr2hq2` and `gr2ge7` (the
 console pair, the PROM's or the kernel's, cut out as the gr2 repository's `console-microcode-ip22.md` describes) and `gr2t60` and `gr2t72` (the two 2,176-byte
-VC1 timing files). A disk without them boots as before and the head stays dark. The little-endian PROM stages them from its own flash: `tools/pack/ip22dual.py --express DIR` puts the four files in a second slot after the layer's, and the PROM copies them to the same pages and writes the descriptor before it enters the layer, so an Express machine needs no volume-header file.
+VC1 timing files). A machine without them boots as before and the head stays dark. The little-endian PROM stages them from its own flash: `tools/pack/ip22dual.py --express DIR` puts the four files in a second slot after the layer's, and the PROM copies them to the same pages and writes the descriptor before it enters the layer, so an Express machine needs no volume-header file.
 
 ## Divergences from SGI's firmware and from real hardware
 
@@ -173,7 +164,7 @@ Rated as in the replan: established, observed, software expectation, inferred, a
 | The PROM route of the Origins and the IP35 family (feature `nt-handover` of the little-endian PROM rebuilds, [authentic-firmware section 1.3](../docs/designs/authentic-firmware.md#13-the-rebuilt-proms-own-hand-over-ip27-and-ip35)) does not use the guarded RAM sizing above: it decodes the memory configuration the PROM programmed, as the chain loader does, and leaves the other processors in the PROM's launch loop for the HAL to launch, instead of the stage's park-and-release. The layer, record and staging are the chain loader's. IP35's launch blocks are chips' reading of the stock PROM. Both PROMs read the layer from a slot the packer writes into their image (IP35: after the payload, which assumes the flash beyond it is free; IP27: the idle flash of the compressed image, named by a table beside the unpacker; [authentic-firmware section 1.3](../docs/designs/authentic-firmware.md#13-the-rebuilt-proms-own-hand-over-ip27-and-ip35)) | inferred (IP35 launch, IP35 free flash) |
 | The Indy's secondary cache is the iris model's 1 MiB, not decoded from the CPU-config EEPROM word 17 | approximation |
 | Every Indy and Indigo2 check, Setup included, starts from the little-endian PROM (`tools/bootcheck/boot`); the stub route behind SGI's patched PROM is retired, and the little-endian PROM stages the Express board's files from its flash | not a divergence: the route each check takes |
-| The Indy stage on the stub route assumes two 128 MiB banks (256 MiB). The PROM route (`ip22chain`) does not: the memory list takes the banks' total from the PROM's record, as packed from physical 0 below the devices at `0x1f000000`; a bank the placement moves above them is not offered, because the stage reaches RAM through KSEG1 only | approximation (stub route); inferred (PROM route) |
+| The memory list takes the banks' total from the PROM's record, as packed from physical 0 below the devices at `0x1f000000`; a bank the placement moves above them is not offered, because the stage reaches RAM through KSEG1 only | inferred |
 | The Origin tree lists its one display controller by the board's own identifier (`SGI-RAD4`, `SGI-KONA` or `SGI-MGRAS`), and the Indy's comes from the `newport` feature; neither is probed | approximation |
 | The Origin NVRAM's `COUNTDOWN`, `FWSEARCHPATH`, `LASTKNOWNGOOD` and `LOADIDENTIFIER` have no field and stay in RAM, and NT's other variables sit in SGI's own NVRAM fields (the IP35 keeps all of them in a RAM page). On the IP35 `COUNTDOWN` and `FWSEARCHPATH` are also written to NT's own log (`crates/arcfw/src/flashlog.rs`) in the last two 64 KiB sectors of the boot flash's first position, and the stage reads it back at start; the pair's placement and the little-endian write lane are inferred, and the check restarts the node rather than cutting power. The IP27 has no free sector pair (SGI's own variable log fills sectors 14 and 15), so it writes none | approximation |
 | The Octane stage reads the PROM's environment (the DS1687 NVRAM, layout revision 7, and the flash PDS) and writes nothing back: `HalSetEnvironmentVariable` is the writer, so what Setup sets is read at the next start. The little-endian PROM's hand-over record still carries an empty environment, because the hand-over text is one copy in every port; the layer reads the two stores itself, in both the stage and `ip30chain` builds. The DS1687's byte lanes and the flash window's byte order are the HAL's assumptions (a wrong one reads as an invalid store and no variables); the PROM's alternate-bank PDS base is not applied. The `ip30chain` build leaves the NVRAM alone: the little-endian PROM reinitialises a store it rejects (`ip30/prom/src/nvram.rs`), and the layer reports one it still finds invalid. Only the stage writes an empty store itself | inferred |

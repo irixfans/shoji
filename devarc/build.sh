@@ -6,9 +6,8 @@
 #                          loader's shim or the little-endian PROM's hand-over stages
 #   ip22rom                flash-ip22rom.bin, the whole Indy flash image for iris: ip22/prom's little-endian reset path, the ip22chain
 #                          layer and our own video timing. Nothing of SGI's goes in.
-#   ip22                   layer-ip22.bin (the RAM image) and stub.elf (the big-endian program SGI's PROM loads; no check starts it)
 #   o2prom                 flash-o2prom.bin, the O2 PROM's ARC segment, linked for RAM
-# FEATURES adds Cargo features, with a leading comma (for example FEATURES=,ramdisk; ip22 with FEATURES=,indigo2 builds the Indigo2's stub and name). CONTAINER_ENGINE picks podman or a
+# FEATURES adds Cargo features, with a leading comma (for example FEATURES=,ramdisk; ip22chain with FEATURES=,indigo2 builds the Indigo2's name). CONTAINER_ENGINE picks podman or a
 # wrapper around it; with SHOJI_NATIVE set (the image, CI) it runs in place.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
@@ -32,7 +31,6 @@ fi
 cd "$here"
 export CARGO_TARGET_DIR=$out/target
 tgt=mipsel-devarc-none
-[ "$board" = ip22 ] && tgt=mipsel-devarc3-none
 [ "$board" = ip22chain ] && tgt=mipsel-devarc3-none
 feat=$board
 [ "$board" = ip27chain ] && feat=ip27,chain
@@ -65,16 +63,6 @@ elif [ "$board" = ip35chain ]; then
   # NT calls the way back to IRIX after it has taken the stage's temporary pages
   [ -z "${DEVARC_MAP:-}" ] || python3 -I "$here/check-switch.py" "$out/devarc-$board.elf" "$DEVARC_MAP"
   ls -l "$out/layer-ip35.bin"
-elif [ "$board" = ip22 ]; then
-  "$bin"/llvm-objcopy -O binary --only-section=.text* --only-section=.rodata* "$out/devarc-$board.elf" "$out/layer-ip22.bin"
-  sh "$here/scan-isa.sh" "$bin"/llvm-objdump "$out/devarc-$board.elf" mips3
-  stubfeat=""
-  case "${FEATURES:-}" in *ramdisk*) stubfeat=ramdisk ;; esac
-  case ",${FEATURES:-}," in *,indigo2,*) stubfeat=${stubfeat:+$stubfeat,}indigo2 ;; esac
-  (cd "$here/../chainload/ip22" && CARGO_TARGET_DIR=$out/stub-target cargo build --release ${stubfeat:+--features $stubfeat})
-  st=$out/stub-target/mips-chainload/release
-  cp "$st/stub" "$out/stub.elf"
-  ls -l "$out/layer-ip22.bin" "$out/stub.elf"
 else
   "$bin"/llvm-objcopy -O binary --only-section=.text* --only-section=.rodata* --only-section=.ramtext "$out/devarc-$board.elf" "$out/flash-$board.bin"
   # QEMU's IP27 node flash reads a little-endian CPU each doubleword unchanged (see flash-lane.py)

@@ -264,7 +264,7 @@
 #          o2-gl-scene and o2-gl-tri boot) and o2-server-setup (the Server CD with ip32/setup-server's answer set); every O2 Setup check starts from the rebuilt PROM, whose layer finds no NT disk and runs setupldr from the CD
 #          indigo2-setup (indy-setup on iris's indigo2_ip22, with ip22/setup-indigo2's answer set; indigo2-desktop boots its disk, through the little-endian PROM as indy-setup does)
 #          indigo2-express-setup (indigo2-setup with iris's Express board, graphics.board = "xz", and ip22/setup-indigo2-express's answer set: gr2.sys and gr2.dll are the display; EXPRESS_FILES names the directory
-#                irixfw cut from the user's IRIX media (gr2hq2, gr2ge7, gr2t60, gr2t72), which the volume header carries for the HAL's text head; indigo2-express-desktop boots its disk, and
+#                irixfw cut from the user's IRIX media (gr2hq2, gr2ge7, gr2t60, gr2t72), which the flash carries for the HAL's text head; indigo2-express-desktop boots its disk, and
 #                indigo2-express-gdi and indigo2-express-stop boot it with gdiscene.exe and stopdesk.exe over gr2's bench display driver, and indigo2-express-gl-scene with glscene.exe and gr2gl-bench.dll beside it on D:; not run)
 #          indy-setup (NT Setup itself on the Indy, unattended: setupldr from iris's CD, text mode, GUI mode, two restarts, the installed system
 #          logged on and the facts stage, through devarc, and ntsetup/checkdisplay on the kept disk; needs an iris with the unaligned-access BadVAddr fix, branch indy/nt)
@@ -1117,7 +1117,7 @@ setup_inputs() {
   done
   profile=$(setup_profile "$1") || return 1
   stage=$(eval "$profile"; echo "$stage")
-  # the user's Express files are in the volume header of every run, so a different set is a different disk
+  # the user's Express files are in the flash of every run, so a different set is a different disk
   [ "$1" != indigo2-express-setup ] || { express_files "$1" || return 1; extra=$(cd "$EXPRESS_FILES" && sha256sum gr2hq2 gr2ge7 gr2t60 gr2t72) || return 1; extra="$extra"$'\n'"board $(express_board)" || return 1; }
   # the user's microcode is in the installed system of every run that stages it, so a different set is a different disk
   case $1 in octane-setup|origin2000-impact-setup)
@@ -1259,7 +1259,7 @@ ip27_setup_for() {
   setup_check=$want
 }
 # The Express board's console microcode and timing files are the user's, cut from their IRIX media by `tools/ntsetup/irixfw MEDIA OUT VH`: EXPRESS_FILES is that VH
-# directory, and run-iris.sh puts what it holds in the volume header. Fails (and says so) when one of the four is missing, since the text head would stay dark.
+# directory, and the one-image flash carries what it holds. Fails (and says so) when one of the four is missing, since the text head would stay dark.
 # Unset, EXPRESS_FILES is the test bench's ip22/express-files when SHOJI_BENCH names one (as tools/build defaults the PROM payloads); set to nothing it is refused.
 express_files() {
   local f bench=${SHOJI_BENCH:+$SHOJI_BENCH/ip22/express-files}
@@ -2019,8 +2019,8 @@ if [ $check = indy-setup ] || [ $check = indy-iso-setup ] || [ $check = indigo2-
   [ -z "${RELEASE_DISK:-}" ] || { DEVARC_SCRIPT="$DEVARC_SCRIPT|$(release_shutdown)|shot $out/shutdown.png"; export IRIS_EXIT_ON_POWEROFF=0; }
   fi
   export DEVARC_SCRIPT
-  DEVARC_IRIS_MACHINE=$machine DEVARC_KEEP_DISK=1 DEVARC_RAM=0 DEVARC_OUT=$out/devarc DISK=$out/disk DEVARC_CDROM=$out/media/setup.iso DEVARC_SHOT=$out/logon.png DEVARC_AFTER=1 DEVARC_MON="wait 1${gr2_trace:+;gr2 trace $gr2_trace hq,cpu}" \
-    sh "$repo/ip22/run-iris.sh" "$BUILD/hals/ip22.dll" "$out/serial.log" $secs
+  DEVARC_IRIS_MACHINE=$machine DEVARC_KEEP_DISK=1 DEVARC_OUT=$out/devarc DISK=$out/disk DEVARC_CDROM=$out/media/setup.iso DEVARC_SHOT=$out/logon.png DEVARC_AFTER=1 DEVARC_MON="wait 1${gr2_trace:+;gr2 trace $gr2_trace hq,cpu}" \
+    sh "$repo/ip22/run-iris.sh" "$out/serial.log" $secs
   # shellcheck disable=SC2086
   "$here/bootcheck" verify "$here/checks/$toml.toml" --log "$out/serial.log" $shotargs
   # the installed system runs the OEM display entry, not the CD's framebuf.dll
@@ -3298,16 +3298,16 @@ else
   fi
   proof_stage
   [ -z "${express:-}" ] || { DEVARC_GRAPHICS=$(express_board) || exit 2; export DEVARC_GRAPHICS; }
-  DEVARC_IRIS_MACHINE=${iris_machine:-indy_ip24} DEVARC_RAM=$ramdisk DEVARC_OUT=$out/devarc DISK=$out/disk DEVARC_SHOT=$out/logon.png DEVARC_AFTER=$after DEVARC_MON="$keys" DEVARC_UNTIL="$until" \
-    sh "$repo/ip22/run-iris.sh" "$out/hal.dll" "$out/serial.log" $secs
+  DEVARC_IRIS_MACHINE=${iris_machine:-indy_ip24} DEVARC_OUT=$out/devarc DISK=$out/disk DEVARC_SHOT=$out/logon.png DEVARC_AFTER=$after DEVARC_MON="$keys" DEVARC_UNTIL="$until" \
+    sh "$repo/ip22/run-iris.sh" "$out/serial.log" $secs
   if [ "$ip22_switch" = var ]; then
     # the power cycle: a new iris that starts from the table the first one left, with empty RAM, so NT's block is gone and AutoLoad can only come from SGI's store
     echo "== power cycle ==" >>"$out/serial.log"
     seed=$out/nvram-seed.bin board=indy seed_env=DEVARC_NVRAM_SEED
     if [ "${iris_machine:-}" = indigo2_ip22 ]; then seed=$out/nveeprom-seed.bin board=indigo2 seed_env=DEVARC_NVEEPROM_SEED; fi
     env "$seed_env=$out/state/$(basename "$seed" | sed 's/-seed//')" DEVARC_STATE_OUT=$out/state2 DEVARC_KEEP_DISK= DEVARC_SHOT=$out/power-cycle.png DEVARC_MON= DEVARC_AFTER=60 \
-      DEVARC_IRIS_MACHINE=${iris_machine:-indy_ip24} DEVARC_RAM=$ramdisk DEVARC_OUT=$out/devarc DISK=$out/disk DEVARC_UNTIL="$until" \
-      sh "$repo/ip22/run-iris.sh" "$out/hal.dll" "$out/serial2.log" 600
+      DEVARC_IRIS_MACHINE=${iris_machine:-indy_ip24} DEVARC_OUT=$out/devarc DISK=$out/disk DEVARC_UNTIL="$until" \
+      sh "$repo/ip22/run-iris.sh" "$out/serial2.log" 600
     cat "$out/serial2.log" >>"$out/serial.log"
     final=$out/state2/$(basename "$seed" | sed 's/-seed//')
     "$here/bootcheck" ip22-table "$seed" "$final" --board $board --set 178=N >"$out/table.txt" || table_failed=1

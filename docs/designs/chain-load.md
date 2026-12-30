@@ -156,7 +156,7 @@ The aim is that no step leaves a node that cannot boot, except an erase of the s
 
 ## 6. The Indy
 
-The Indy's stub and hook are the first chain loader and are unchanged in behaviour: [indy-firmware-handoff](indy-firmware-handoff.md) is their record. They moved into `chainload/ip22` and onto the shared crate: the ARCS client trait and the staging (`load`, `sibling_path`) replace the stub's own copies, and the constants the stub, the hook and the layer share are `chainload::ip22`. The PROM patch file built from the hook is byte for byte the one before the move (`prom-patch.txt`, sha256 `2a6a74dc...`), the hook's host tests run on it, and `indy-desktop` is the proof that the stub still works. The iris model of the real EEROM write and `WR_ST` is someone else's work; no iris code is touched here.
+The Indy's stub and PROM hook were the first chain loader; [indy-firmware-handoff](indy-firmware-handoff.md) is their record. Both are removed: the Indy and Indigo2 start from the little-endian PROM (`ip22/prom`). `chainload::ip22` keeps what that PROM and the layer share.
 
 ## 7. Risks and unknowns
 

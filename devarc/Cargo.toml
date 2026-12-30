@@ -31,8 +31,8 @@ o2 = []
 # The O2's ARC layer inside the PROM image (ip32/prom, option arcfw): the PROM did the hardware set-up and serves console, disks and environment.
 # ndis-eth checks the PROM's `eaddr` before it becomes the network node's station address.
 o2prom = ["dep:ndis-eth"]
-# The Indy (IP24) on iris, behind SGI's PROM and a big-endian stub (stub/). Build for MIPS III.
-ip22 = ["dep:hpc3", "dep:wd33c93", "dep:mmio", "dep:chainload", "dep:mc", "dep:z85c30", "dep:ds1386"]
+# The Indy (IP24) and Indigo2 (IP22), entered from the little-endian PROM. Build for MIPS III.
+ip22 = ["chain", "dep:hpc3", "dep:wd33c93", "dep:mmio", "dep:chainload", "dep:mc", "dep:z85c30", "dep:ds1386"]
 # With ip22: the Indigo2 (IP22) instead of the Indy: its name.
 indigo2 = []
 # With ip22: a display controller node for the Newport the iris run has (not headless).
@@ -52,7 +52,7 @@ origin2000 = []
 # With ip27 and origin2000, or ip35 and pic (the Onyx 350's widget 10): an InfiniteReality pipe is the NT display, in a display controller node for kona.sys.
 # Without it the pipe is found and left unclaimed, and a VGA fixture is the display.
 kona-display = ["dep:shadow-refresh"]
-# With o2, ip27 or ip22: the disk is the MBR image the emulator put in RAM, not a controller the stage drives.
+# With o2 or ip27: the disk is the MBR image the emulator put in RAM, not a controller the stage drives.
 ramdisk = []
 # With ip35: a parked processor waits 8 s of Count time (315 MHz) before it marks its restart block ready, to reproduce NT's call finding no processor parked.
 park-delay = []

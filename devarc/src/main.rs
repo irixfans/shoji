@@ -18,8 +18,8 @@ compile_error!("the impact and vpro boards are exclusive");
 
 #[cfg(not(any(feature = "ip27", feature = "ip22", feature = "ip35", feature = "ip30", feature = "o2", feature = "o2prom")))]
 compile_error!("select a machine feature: ip27, ip22, ip35, ip30, o2 or o2prom");
-#[cfg(all(feature = "ramdisk", not(any(feature = "o2", feature = "ip27", feature = "ip22"))))]
-compile_error!("the RAM-disk mode is for the o2, ip27 and ip22 boards");
+#[cfg(all(feature = "ramdisk", not(any(feature = "o2", feature = "ip27"))))]
+compile_error!("the RAM-disk mode is for the o2 and ip27 boards");
 #[cfg(all(feature = "irix", not(feature = "ip35")))]
 compile_error!("the way back to IRIX is the IP35 family's: build it with ip35");
 #[cfg(all(feature = "ramdisk", feature = "chain"))]

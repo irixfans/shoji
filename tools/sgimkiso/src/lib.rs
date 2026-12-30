@@ -26,7 +26,7 @@ pub const FAMILIES: [(&str, &str, &str); 5] = [
 ];
 /// Boot files by port, as devarc/build.sh and chainload/*/build.sh name them, and their 8.3 names on the CD.
 const BOOT: [(&str, &[(&str, &str)]); 4] = [
-    ("ip22", &[("stub.elf", "STUB.ELF"), ("layer-ip22.bin", "LAYER22.BIN"), ("flash-ip24.bin", "IP24.BIN"), ("flash-ip22.bin", "IP22.BIN")]),
+    ("ip22", &[("flash-ip24.bin", "IP24.BIN"), ("flash-ip22.bin", "IP22.BIN")]),
     ("ip27", &[("flash-ip27.bin", "IP27.BIN"), ("shim.elf", "SHIM.ELF"), ("layer-ip27.bin", "LAYER27.BIN")]),
     ("ip32", &[("prom.bin", "O2.BIN")]),
     ("ip35", &[("flash-ip35.bin", "IP35.BIN"), ("shim.elf", "SHIM.ELF"), ("layer-ip35.bin", "LAYER35.BIN")]),

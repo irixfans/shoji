@@ -5,8 +5,8 @@ device operation the HAL needs: CACHE operations, coprocessor 0 and the TLB, and
 address. Two backends implement it. The hardware backend uses KSEG1 accesses and MIPS assembly and builds for
 MIPS targets only. The recording backend (feature `rec`) runs under host tests and enforces the byte-lane rules.
 
-The crate also has `lanes`, how doubleword-invariant main memory looks to little-endian code for the big-endian stub that
-writes what that code reads (it is also compiled into the stub), the memory map, the timer calibration against the IOC's 8254, and window adapters that let
+The crate also has `lanes`, the MC registers as the big-endian boot program (`chainload/ip22`, which compiles the file in)
+reaches them, the memory map, the timer calibration against the IOC's 8254, and window adapters that let
 the chip crates (`hpc3`, `newport`, `mc`, `ioc2`, `ds1386`) see a `mmio::Block`.
 
 **Hardware.** Indy (IP24) and Indigo2 (IP22), R4000-class CPU. The crate does not state chip revisions.

@@ -88,7 +88,7 @@ Setup starts from the CD because the machine's firmware finds no NT system on th
 | O2 | `prom.bin` (the rebuilt little-endian PROM with the NT layer in its image, `tools/bootcheck/o2prom-image.sh`) | QEMU runs it as the machine's flash |
 | Origin 200, Origin 2000 and the IP35 machines | `flash-ip27.bin`, `flash-ip35.bin` (`devarc/build.sh`) | QEMU runs it as the firmware (`-bios`) |
 | Origin 200, Origin 2000, the IP35 machines on SGI's stock PROM | `shim.elf`, `layer-ip27.bin` or `layer-ip35.bin` (the chain loader) | `--boot-disk BOOT.img` puts them in a volume-header disk; `boot -f dksc(0,ID,8)shim install` then `commit` |
-| Indy, Indigo2 | `stub.elf`, `layer-ip22.bin` (iris's stage) or `flash-ip24.bin` (the little-endian PROM image, made from the user's own IP24 image by `tools/pack/ip22dual.py`) | iris |
+| Indy, Indigo2 | `flash-ip24.bin` (the little-endian PROM image, made from the user's own IP24 image by `tools/pack/ip22dual.py`) | iris |
 
 Each file present is copied to `\SHOJI` under an 8.3 name; a missing one is a warning. The SGI PROM image is the user's and never ours.
 

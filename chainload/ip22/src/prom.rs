@@ -9,7 +9,7 @@ const SPB: u32 = 0x8000_1000;
 /// The PROM's 32-bit ARCS firmware vector: slot numbers are the ARCS ones.
 pub struct Arcs32;
 
-pub fn slot(n: u32) -> usize {
+fn slot(n: u32) -> usize {
     unsafe { read_volatile((read_volatile((SPB + 0x20) as *const u32) + 4 * n) as *const u32) as usize }
 }
 

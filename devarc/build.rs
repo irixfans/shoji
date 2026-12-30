@@ -11,10 +11,8 @@ fn main() {
         "link-ip27.ld"
     } else if std::env::var_os("CARGO_FEATURE_O2").is_some() {
         "link-o2.ld"
-    } else if std::env::var_os("CARGO_FEATURE_O2PROM").is_some() {
-        "link-o2prom.ld"
     } else {
-        "link-ip22.ld"
+        "link-o2prom.ld"
     };
     println!("cargo:rustc-link-arg-bins=-T{dir}/{ld}");
     // the closure check (devarc/check-switch.py) reads the way back to IRIX through the relocations and the link map
@@ -27,7 +25,6 @@ fn main() {
     println!("cargo:rerun-if-changed=link-ip27-ram.ld");
     println!("cargo:rerun-if-changed=link-ip27-chain.ld");
     println!("cargo:rerun-if-changed=link-origin-chain.ld");
-    println!("cargo:rerun-if-changed=link-ip22.ld");
     println!("cargo:rerun-if-changed=link-o2.ld");
     println!("cargo:rerun-if-changed=link-o2prom.ld");
 }

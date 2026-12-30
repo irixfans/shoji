@@ -36,11 +36,8 @@ The image is `hal.dll`; install it as `halwindy.dll` and name it with `HAL=` in 
 ## Running on iris
 
 `run-iris.sh` boots our little-endian PROM (the one-image flash, `DEVARC_LE_FLASH`), the devarc layer, NT's `osloader` and kernel on iris's
-R4400SC Indy (iris branch `indy/nt`) with the HAL you name as `\os\winnt40\hal.dll` in the
-RAM disk. Build the layer with `devarc/build.sh ip22 OUT`, the RAM disk with `devarc/mkdisk.sh`
-(it needs the NT 4.0 CD and a raw image of an installed MIPS disk), then
-`TMPDIR=... IRIS=... DEVARC_OUT=OUT DEVARC_LE_FLASH=FLASH RAMDISK=DIR ip22/run-iris.sh hal.dll console.log`. The console
-shows the HAL banner, the kernel's version line and `STOP: 0x0000007B` (no boot device driver).
+R4400SC Indy (iris branch `indy/nt`) from the disk in `DISK/big.img`. Build the layer with `devarc/build.sh ip22chain OUT`, then
+`TMPDIR=... IRIS=... DEVARC_OUT=OUT DEVARC_LE_FLASH=FLASH DISK=DIR ip22/run-iris.sh console.log`.
 
 To boot from a disk, `ip27/guest/bigdisk.sh` once built one (`MINIPORT=wd33c93
 MINIPORT_SYS=wd33c93.sys`, an installed NT 4.0 MIPS disk, the CD and the HAL); it is gone from the tree, and the Setup-built disks of
@@ -105,7 +102,7 @@ mappable bit 0 raises a spurious 8254 interrupt:
 ```sh
 DEVARC_AT="selftest: ready" DEVARC_UNTIL="STOP: 0x0000007B" \
 DEVARC_MON="ioc raise 0 1;ioc raise 0 3;ioc raise 1 1;ioc raise 1 5;ioc raise map 4;ioc raise map 0" \
-  ip22/run-iris.sh hal.dll console.log
+  ip22/run-iris.sh console.log
 ```
 
 Expect `irq vector 0x21 irql 3`, `0x23` 3, `0x29` 4, `0x2d` 4, `0x34` 3, `irq 8254 spurious, total 1`,
