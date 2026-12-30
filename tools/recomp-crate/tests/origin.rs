@@ -1,6 +1,6 @@
 //! `recomp-link` measuring an Origin PROM's crate. Runs in the toolchain image: it builds for MIPS64.
 
-use recomp_crate::images::{Image, IP27, IP35};
+use recomp_crate::images::{Image, IO6, IP27, IP35};
 use object::{Object, ObjectSection};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeSet;
@@ -173,6 +173,34 @@ fn an_origin_image_with_missing_routines_is_refused() {
         let (out, ok, said) = run(image, "mips64", &[]);
         assert!(!ok && said.contains("no image written"), "{said}");
         assert!(!out.join("prom.bin").exists());
+    }
+}
+
+// cargo records the flags each unit was built with
+fn fingerprints(dir: &Path, into: &mut String) {
+    for entry in fs::read_dir(dir).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            fingerprints(&path, into);
+        } else if path.to_string_lossy().contains("fingerprint") && path.extension().is_some_and(|x| x == "json") {
+            into.push_str(&fs::read_to_string(&path).unwrap());
+        }
+    }
+}
+
+#[test]
+fn only_the_cpu_proms_search_further_for_delay_slot_instructions() {
+    for (image, wanted) in [(&IP27, true), (&IP35, true), (&IO6, false)] {
+        // options no other test passes, so a build directory of its own
+        let (out, ok, said) = run(image, "mips64", &["--trap-missing", "--trace-devices"]);
+        assert!(ok, "{said}");
+        let mut records = String::new();
+        fingerprints(&out.join("target/mips64-r10000-none"), &mut records);
+        assert!(records.contains("-Zlocation-detail=none"), "{}: no record of the build's flags", image.name);
+        for search in ["forward", "succbb"] {
+            let flag = format!("-disable-mips-df-{search}-search=false");
+            assert_eq!(records.contains(&flag), wanted, "{} {flag}", image.name);
+        }
     }
 }
 

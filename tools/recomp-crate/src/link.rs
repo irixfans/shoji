@@ -295,6 +295,14 @@ fn run(cmd: &mut Command) -> Result<Vec<u8>, Box<dyn Error>> {
     Ok(out.stdout)
 }
 
+/// The CPU PROMs' flash programs are short of room: let the code generator look further to fill delay slots.
+fn codegen_flags(image: &Prom) -> &'static [&'static str] {
+    match image.name {
+        "ip27" | "ip35" => &["-Cllvm-args=-disable-mips-df-forward-search=false", "-Cllvm-args=-disable-mips-df-succbb-search=false"],
+        _ => &[],
+    }
+}
+
 /// Builds the crate and what it depends on; returns every rlib.
 // `lto` is for n64 only: an o32 link with it loses the FPU features the runtime needs
 #[allow(clippy::too_many_arguments)]
@@ -1053,6 +1061,7 @@ fn link_program(
     let ram_routines: Vec<&String> = translated.iter().filter(|n| !slots.iter().any(|s| s.2 == **n)).collect();
     let ram = packed_at.as_ref().map(|at| (at, ram_routines.as_slice()));
     let mut flags = vec!["-Zlocation-detail=none"];
+    flags.extend(codegen_flags(kind));
     if options.trace_devices {
         flags.push("--cfg recomp_trace");
     }
