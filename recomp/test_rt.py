@@ -214,10 +214,28 @@ class Windows(unittest.TestCase):
 
     def test_a_doubleword_is_one_access(self):
         pointers = [] if WIDE else [("p_load64_low", "ld"), ("p_store64", "sd")]
-        for name, op in [("p_read64_low", "ld"), ("p_write64", "sd")] + pointers:
+        for name, op in [("p_read64_low", "ld"), ("p_write64", "sd"), ("p_mem_read64_low", "ld"), ("p_mem_write64", "sd")] + pointers:
             with self.subTest(name):
                 accesses = [i.split()[0] for i in body(name) if i.split()[0] in ("lw", "sw", "ld", "sd", "lwl", "lwr", "swl", "swr") and "(sp)" not in i]
                 self.assertEqual(accesses, [op])
+
+
+class DeviceMemory(unittest.TestCase):
+    """rt::bus reaches a big-endian image through a plain pointer, the same in both byte orders."""
+
+    AT = 0x80280000
+
+    def test_reads(self):
+        for name, off, want in [("p_mem_read8", 1, 0x11), ("p_mem_read16", 2, 0x2233), ("p_mem_read32", 4, 0x44556677),
+                                ("p_mem_read64_high", -8, 0x00112233), ("p_mem_read64_low", -8, 0x44556677)]:
+            with self.subTest(name):
+                self.assertEqual(call(name, self.AT + off)[0], want)
+
+    def test_writes(self):
+        for name, off, args, want in [("p_mem_write8", 8, (0xAB,), "ab00000000000000"), ("p_mem_write16", 8, (0xABCD,), "abcd000000000000"),
+                                      ("p_mem_write32", 8, (0x89ABCDEF,), "89abcdef00000000"), ("p_mem_write64", 0, (0x01234567, 0x89ABCDEF), "0123456789abcdef")]:
+            with self.subTest(name):
+                self.assertEqual(call(name, self.AT + off, *args)[1][8:].hex(), want)
 
 
 @unittest.skipIf(WIDE, "the O2's translated routines are o32")

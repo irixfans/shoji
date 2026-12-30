@@ -5,6 +5,7 @@
 #![allow(clippy::missing_safety_doc)]
 #![feature(asm_experimental_arch)]
 
+pub mod bus;
 #[cfg(all(any(feature = "ip27-reset", feature = "ip35-reset"), target_pointer_width = "64"))]
 mod cache;
 mod entry;

@@ -50,6 +50,19 @@ probe! {
     p_be_read32(off: u32) -> u32 = rt::be_read32(DEVICE + off as usize);
 }
 
+probe! {
+    p_mem_read8(p: *const u8) -> u32 = u32::from(rt::bus::read8(p));
+    p_mem_read16(p: *const u16) -> u32 = u32::from(rt::bus::read16(p));
+    p_mem_read32(p: *const u32) -> u32 = rt::bus::read32(p);
+    // one doubleword on, or a big-endian build folds these into p_load64_low and p_store64
+    p_mem_read64_high(p: *const u64) -> u32 = (rt::bus::read64(p.add(1)) >> 32) as u32;
+    p_mem_read64_low(p: *const u64) -> u32 = rt::bus::read64(p.add(1)) as u32;
+    p_mem_write8(p: *mut u8, v: u32) = rt::bus::write8(p, v as u8);
+    p_mem_write16(p: *mut u16, v: u32) = rt::bus::write16(p, v as u16);
+    p_mem_write32(p: *mut u32, v: u32) = rt::bus::write32(p, v);
+    p_mem_write64(p: *mut u64, high: u32, low: u32) = rt::bus::write64(p.add(1), u64::from(high) << 32 | u64::from(low));
+}
+
 #[cfg(target_pointer_width = "32")]
 probe! {
     p_bus_read8(p: *const u8) -> u32 = u32::from(rt::bus_read(p));
