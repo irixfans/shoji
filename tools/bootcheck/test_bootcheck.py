@@ -8744,8 +8744,8 @@ class Indigo2BlankChecksTest(unittest.TestCase):
 
 
 class PicBlankChecksTest(unittest.TestCase):
-    """The Origin 350, Tezro and Onyx 350 install from the SGI CD on a blank disk, on the bench card."""
-    NAMES = [f"{m}-blank-iso-setup" for m in ("origin350", "tezro", "onyx350")]
+    """The Origin 350, Tezro and Onyx 350 install from the SGI CD on a blank disk, on the bench card and on each display board they take."""
+    NAMES = [f"{m}-blank-iso-setup" for m in ("origin350", "tezro", "tezro-vpro", "onyx350", "onyx350-vpro", "onyx350-kona")]
 
     def test_each_check_is_answered_to_the_desktop_and_wants_the_bcm5701_installed(self):
         for name in self.NAMES:
