@@ -18,3 +18,4 @@
 0xbfc3cac0	print_message
 0xbfc0e14c	write_back_dcache
 0xbfc10c14	split_descriptor
+0xbfc3bb74	prom_panic

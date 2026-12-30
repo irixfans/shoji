@@ -146,6 +146,18 @@ fn bus_address<T>(p: *const T) -> *const T {
     (address ^ flip) as *const T
 }
 
+/// SGI sets up HPC3 DMA for a big-endian CPU. A little-endian Indy's descriptors (GIO_MISC) and SCSI data (channel
+/// control) are in its own order, so bit 1 of those words stays set.
+#[cfg(target_pointer_width = "32")]
+#[inline(always)]
+unsafe fn dma_order<T>(mut v: T, address: *const T) -> T {
+    let hpc3 = matches!(address as usize & 0x1fff_ffff, 0x1fbb_0004 | 0x1fb9_1004 | 0x1fb9_3004);
+    if cfg!(all(target_endian = "little", feature = "ip24")) && core::mem::size_of::<T>() == 4 && hpc3 {
+        *core::ptr::addr_of_mut!(v).cast::<u32>() |= 2;
+    }
+    v
+}
+
 #[cfg(target_pointer_width = "32")]
 #[inline(always)]
 unsafe fn bus_order<T>(mut v: T, address: *const T) -> T {
@@ -184,7 +196,7 @@ pub unsafe fn read_halves(p: *const u32) -> u32 {
 #[cfg_attr(target_endian = "little", inline(never))]
 #[cfg_attr(target_endian = "big", inline(always))]
 pub unsafe fn bus_write<T>(p: *mut T, v: T) {
-    write_volatile(bus_address(p).cast_mut(), bus_order(v, p))
+    write_volatile(bus_address(p).cast_mut(), bus_order(dma_order(v, p), p))
 }
 
 /// A translated routine's doubleword load.

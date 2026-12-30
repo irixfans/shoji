@@ -14,3 +14,5 @@
 0xbfc110b0	read_clock_ram	its translation drops the second round of reads
 0xbfc0edf8	init_trap_vectors	it copies SGI's code to the RAM vectors
 0xbfc30fc0	probe_address	its translation drops the probing load
+0xbfc2feac	flush_scsi_dma	its translation stores a descriptor halfword, which is another half for a little-endian CPU
+0xbfc30088	map_scsi_dma	its translation stores descriptor bytes and halfwords, which sit elsewhere for a little-endian CPU

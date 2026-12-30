@@ -1,6 +1,6 @@
 # Indy (IP24) PROM 5.3 Rev B10: routines written by hand
 
-What the jump buffer, address probe, serial console, cache, EEPROM, clock RAM and start-up tune routines in [`recomp/hand/ip24`](../../../recomp/hand/ip24) implement. The reset
+What the jump buffer, address probe, serial console, cache, EEPROM, clock RAM, start-up tune and SCSI DMA routines in [`recomp/hand/ip24`](../../../recomp/hand/ip24) implement. The reset
 entry has [its own spec](spec-fw-recomp-reset-ip24.md). Addresses are the flash window at 0xbfc00000. Behaviour is
 **established** by reading the PROM unless marked; ours run under Unicorn.
 
@@ -146,3 +146,23 @@ words from 0xbfbe0100 + 4 * offset, then reads the same words again and discards
 last one copied. A count of 0 or less stores only the 0.
 It returns the address the second round ended at, 0xbfbe0000 + 4 * (offset + count): SGI's code adds that round's 0x100
 in the load. With no count it returns 0xbfbe0100 + 4 * offset. What the second round of reads is for is **not established**.
+
+## SCSI DMA chain (0xbfc30088, 0xbfc2feac)
+
+A channel's state is six words or more: +4 the channel number, +8 the descriptor a flushed transfer goes on from, +0xc the
+table's size in descriptors, +0x10 its physical address, +0x14 the address the CPU writes it through. A descriptor is 16
+bytes, three words the HPC3 reads: buffer, then the end-of-chain flag (bit 31) with the byte count (bits 13:0), then the
+next descriptor's physical address. SGI stores the flag as a byte and the count as a halfword, which name those bits only
+for a big-endian CPU; ours store whole words and keep the other bits.
+
+Map (channel, buffer, length): a buffer off a word boundary maps nothing and returns 0. Else one descriptor runs to the
+first page boundary if the buffer starts off one, then one to a page, for as many as the table's size allows, then one
+with the end flag and no count. It returns the bytes mapped, and writes the chain back from the data cache (0xbfc0e14c)
+when the word at 0xa87c7af0 is not 0.
+
+Flush (channel, into memory, left): the channel's control register is the first word of its entry in the table at
+0x9fc7b418, 0x2c bytes an entry. With `into memory` or `left` 0 it writes 0 there. Else it sets flush and the
+active-bit mask (0x28) and reads up to 512 times for the active bit (0x10) to clear, panicking if it does not. With
+`left` not 0 it then finds where the transfer stopped from the current descriptor on (a first descriptor no longer than
+`left` is passed over, then one for each further 4 KiB), takes `left`'s low 12 bits off that count and adds them to its
+buffer address, and records that descriptor as the one to go on from.

@@ -69,7 +69,9 @@ register as SGI's big-endian CPU did, at the same address and width. RAM and the
 
 An Indy (`ip24`) crate's accesses go the same way, with the other rule. Its registers hold the same values in either
 order, so a little-endian CPU changes the address: an MC word is four bytes lower, and an HPC3 byte or halfword is in the
-other lane of its word (chips `platforms/ip22/reset-byte-order.md`, section 6). GIO slots are left alone.
+other lane of its word (chips `platforms/ip22/reset-byte-order.md`, section 6). GIO slots are left alone. SGI sets the
+HPC3 up for big-endian DMA, so a little-endian store also keeps bit 1 set in `GIO_MISC` (descriptor order) and the two
+SCSI channels' control registers (data order; chips `devices/hpc3/byte-order.md`). Ethernet and audio are not covered.
 
 The generator decides per access. It is RAM when the pointer comes from the routine's own locals or a static, or from a
 constant in KSEG0 or KSEG1 below the machine's devices (CRIME; on the Indy, the GIO slots at physical 0x1f000000) plus

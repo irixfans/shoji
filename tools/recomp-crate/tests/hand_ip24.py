@@ -42,6 +42,8 @@ class Board:
         uc.mem_map(0, 0x2000)
         uc.mmio_map(MC, 0x3000, self.mc_read, None, self.mc_write, None)
         uc.mmio_map(HPC, 0x1000, lambda *a: 0, None, lambda *a: None, None)
+        for channel in (0x1FB91000, 0x1FB93000):
+            uc.mmio_map(channel, 0x1000, lambda *a: 0, None, lambda *a: None, None)
         uc.mmio_map(0x1FBD9000, 0x1000, self.io_read, None, self.io_write, None)
         uc.mmio_map(WINDOW, 0x10000000, self.win_read, None, self.win_write, None)
         with open(ELF, "rb") as f:
@@ -162,7 +164,7 @@ class Indy(unittest.TestCase):
 class Devices(unittest.TestCase):
     def test_sgis_addresses_reach_the_register_in_the_cpu_s_byte_order(self):
         b, stores = Cpu(), []
-        for base in (MC, 0x1FBD9000):
+        for base in (MC, HPC, 0x1FB91000, 0x1FB93000, 0x1FBD9000):
             b.uc.hook_add(unicorn.UC_HOOK_MEM_WRITE, lambda uc, kind, at, size, value, _: stores.append((at, size, value)),
                           None, base, base + 0xFFF)
         b.call("poke_devices", 0xBFA000FC)
@@ -172,6 +174,9 @@ class Devices(unittest.TestCase):
             # MC registers four down, the HPC3's bytes and halfwords in the other lane, its words where they were
             want = [(0x1FA000D0, 4, 0x11223344), (0x1FBD9830, 1, 0x55), (0x1FBD9810, 2, 0x6677), (0x1FBD9858, 4, 0x8899AABB),
                     (0x1FA000F8, 4, 0xCCDDEEFF)]
+        # a little-endian CPU's DMA descriptors (GIO_MISC bit 1) and SCSI data (channel bit 1) are in its own order
+        order = 0 if BIG else 2
+        want += [(0x1FBB0004, 4, 0x1 | order), (0x1FB91004, 4, 0x10 | order), (0x1FB93004, 4, 0x40 | order)]
         self.assertEqual(stores, want)
 
 
@@ -483,6 +488,55 @@ class Probe(unittest.TestCase):
         for width in (1, 2, 4):
             self.assertEqual(self.probe(width, False), 0, width)
         self.assertEqual(self.probe(4, True), 1)
+
+
+class ScsiDma(unittest.TestCase):
+    """HPC3 SCSI descriptors: three words, the second the end flag (31) and the count (13:0), in either byte order."""
+    STATE, TABLE, CONTROL = 0x88001000, 0x88002000, 0x1FB91004
+
+    def board(self):
+        b = Cpu()
+        self.put(b, self.STATE, 0, 0, 0, 64, 0x08002000, self.TABLE)
+        self.put(b, 0x087C7AF0, 0)
+        for n in range(8):
+            # the bits the routines keep
+            self.put(b, self.TABLE + 16 * n, 0, 0x40008000, 0, 0)
+        return b
+
+    def put(self, b, at, *words):
+        b.uc.mem_write(at & 0x1FFFFFFF, b"".join(w.to_bytes(4, ORDER) for w in words))
+
+    def get(self, b, at, n):
+        data = b.uc.mem_read(at & 0x1FFFFFFF, 4 * n)
+        return [int.from_bytes(data[4 * i:4 * i + 4], ORDER) for i in range(n)]
+
+    def chain(self, b, n):
+        return [self.get(b, self.TABLE + 16 * i, 3) for i in range(n)]
+
+    def test_a_buffer_is_split_at_page_boundaries_and_the_chain_ended(self):
+        b = self.board()
+        self.assertEqual(b.call("map_scsi_dma", self.STATE, 0x88010F00, 0x2000), 0x2000)
+        self.assertEqual(self.chain(b, 4), [[0x08010F00, 0x40008100, 0x08002010], [0x08011000, 0x40009000, 0x08002020],
+                                            [0x08012000, 0x40008F00, 0x08002030], [0, 0xC0008000, 0]])
+
+    def test_a_short_table_and_an_odd_buffer(self):
+        b = self.board()
+        self.put(b, self.STATE + 12, 2)
+        self.assertEqual(b.call("map_scsi_dma", self.STATE, 0x88010F00, 0x3000), 0x1100)
+        self.assertEqual([d[1] & 0x80003FFF for d in self.chain(b, 3)], [0x100, 0x1000, 0x80000000])
+        self.assertEqual(b.call("map_scsi_dma", self.STATE, 0x88010002, 8), 0)
+
+    def test_a_partial_read_moves_the_chain_on_by_what_arrived(self):
+        b = self.board()
+        stored = []
+        b.uc.hook_add(unicorn.UC_HOOK_MEM_WRITE, lambda uc, kind, at, size, v, _: stored.append((at, v)), None, 0x1FB91000, 0x1FB91FFF)
+        # SGI's channel table, in the flash
+        self.put(b, 0x1FC7B418, 0xBFB91004)
+        self.assertEqual(b.call("map_scsi_dma", self.STATE, 0x88010000, 0x3000), 0x3000)
+        self.assertEqual(b.call("flush_scsi_dma", self.STATE, 1, 0x1800), 0)
+        self.assertEqual(stored, [(self.CONTROL, 0x28 | (0 if BIG else 2))])
+        self.assertEqual(self.chain(b, 2)[1], [0x08011800, 0x40008800, 0x08002020])
+        self.assertEqual(self.get(b, self.STATE + 8, 1), [1])
 
 
 HAL2, SAMPLES, CURSOR = 0x1FBD8000, 0x08800010, 0x08740008

@@ -8,7 +8,7 @@ use std::fs;
 use std::path::PathBuf;
 use std::process::Command;
 
-const ROUTINES: &[&str] = &["reset_entry", "recomp_reset", "recomp_exception", "setjmp", "longjmp", "setup_serial_console", "record_cache_sizes", "size_secondary_cache", "read_cpu_eeprom", "flush_secondary_range", "play_startup_tune", "read_clock_ram", "uncache_kseg0", "init_trap_vectors", "probe_address"];
+const ROUTINES: &[&str] = &["reset_entry", "recomp_reset", "recomp_exception", "setjmp", "longjmp", "setup_serial_console", "record_cache_sizes", "size_secondary_cache", "read_cpu_eeprom", "flush_secondary_range", "play_startup_tune", "read_clock_ram", "uncache_kseg0", "init_trap_vectors", "probe_address", "map_scsi_dma", "flush_scsi_dma"];
 
 // the translated routines the hand-written ones call; hand_ip24.py sees the calls
 const STAND_INS: &[&str] = &[
@@ -28,6 +28,7 @@ const STAND_INS: &[&str] = &[
     "delay_us",
     "print_message",
     "write_back_dcache",
+    "prom_panic",
 ];
 
 // SGI's big-endian addresses for MC registers and HPC3 byte, halfword and word registers, one of them a parameter
@@ -38,6 +39,10 @@ pub unsafe extern "C" fn poke_devices(a0: *mut u32) {
     ::core::ptr::write_volatile(0xbfbd9812usize as *mut u16, 0x6677);
     ::core::ptr::write_volatile(0x9fbd9858usize as *mut u32, 0x8899aabb);
     ::core::ptr::write_volatile(a0, 0xccddeeff);
+    // HPC3 GIO_MISC and both SCSI channels' control, as SGI sets them up for a big-endian CPU
+    ::core::ptr::write_volatile(0xbfbb0004usize as *mut u32, 0x1);
+    ::core::ptr::write_volatile(0xbfb91004usize as *mut u32, 0x10);
+    ::core::ptr::write_volatile(0xbfb93004usize as *mut u32, 0x40);
 }
 "#;
 
