@@ -2,6 +2,20 @@
 
 Origin 200 and Origin 2000 (IP27): HAL, devarc, Bridge, Crossbow, and Origin-class feasibility notes.
 
+## 2026-12-29, the one-processor starts were one processor left big-endian
+
+- **Symptom.** `processor 1 not started: its restart block is not ready (status 0x0)`, now and then, on the bring-up stage.
+- **Cause.** After a guest restart QEMU stops each processor on its own thread, and a stop leaves it big-endian. The run script saw processor 0 big-endian and set `little`. When that landed after processor 0's last stop and before processor 1's, only processor 0 kept it. The property reads the first processor, so the script went on. Processor 1 ran the little-endian reset code big-endian and never reached its restart block.
+- **Seen.** QEMU `bd78d032e02e` with a trace of the stops and its fix switched off, on a stage whose flash says big-endian, as before `33cacb537`: one of three `origin2000-mp2-setup` runs failed at the second restart. The set came 6 ms before processor 1's stop. `Config0` was `0x6c112785` on processor 0 and `0x6c11a785` (bit 15 set, big-endian) on processor 1, at `0xbfc0043c` in the reset code. [Trace, registers and restart blocks](origint/2026-12-29-origin2000-launch-byte-order.txt)
+- **Forced.** With processor 1's stops held 3 s, both restarts started one processor. With QEMU's fix on, the same hold started both processors each time and the check passed.
+- **Already fixed, twice.** QEMU holds a value set while the start is owed (`bc2bce7ba001`, `e8ae692b4220`), and since `33cacb537` the flash's mode word brings every processor back little-endian. On that stage the same 3 s hold passes with QEMU's fix off as well.
+- **On main** (`3f9ae958c`, QEMU 11.1.90-24, one run each): `origin2000-setup`, `origin2000-mp2-setup` and `origin200-mp-setup` ok, both processors started in all three boots of each two-processor Setup.
+
+  ![The desktop of the two-node Setup run](origint/2026-12-29-origin2000-mp2-setup-desktop.png)
+
+- **Inferred.** The failures of 2026-12-18 to 2026-12-23 kept no registers. They ran QEMU without the fix and a stage that needed the script's set.
+- **Not covered.** Starts through SGI's PROM, where the script sets no order.
+
 ## 2026-12-29, IRIX starts by the user's variables after NT on the Origin 2000 and Onyx2
 
 - **Change.** `origin2000-return` and `onyx2-return` were refused because they were written for a switch in place, which needs a flash both byte orders can start. They now take `origin200-return`'s steps on `origin2000-prom-desktop`'s and `onyx2-prom-desktop`'s machine, disk and route.

@@ -54,7 +54,7 @@ The CD work of the same day gave the IP27 and IP35 CDs no audio driver, on the b
 - **Forced.** With the start held 2 s and the harness pausing 3 s after the set, the run failed with the processors running big-endian
   from the reset vector.
 - **Fix.** In QEMU (`hw/mips/sgi`): a value set while the start is owed is applied after it. The same forced pair then passed Setup.
-  The bench QEMU does not have it yet, so runs can still stop this way.
+  The bench QEMU has it since 11.1.90-21. `origin2000-setup` passed on 11.1.90-24 on 2026-12-29 with the order set at both restarts.
 
 ## 2026-12-22, c_1252.nls "missing or corrupt" was the stage giving up on a disk read
 

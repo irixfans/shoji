@@ -1,0 +1,18 @@
+main = "3f9ae958c"
+qemu = "sgi-origami-11.1.90-24"
+iris = "2311cb13d"
+
+[[run]]
+check = "origin2000-setup"
+date = 2026-12-29T16:44:07-07:00
+verdict = "pass"
+
+[[run]]
+check = "origin2000-mp2-setup"
+date = 2026-12-29T17:31:54-07:00
+verdict = "pass"
+
+[[run]]
+check = "origin200-mp-setup"
+date = 2026-12-29T17:31:54-07:00
+verdict = "pass"
