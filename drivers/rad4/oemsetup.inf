@@ -19,7 +19,11 @@ rad4.Display = 11
 
 [rad4]
 CopyFiles = rad4.Miniport, rad4.Display
-AddReg = rad4.SoftwareSettings
+
+[rad4.SoftwareSettings]
+AddReg = rad4_SoftwareDeviceSettings
+
+[rad4.Services]
 AddService = rad4, 0x00000002, rad4_Service_Inst, rad4_EventLog_Inst
 
 [rad4.Miniport]
@@ -42,7 +46,7 @@ AddReg = rad4_EventLog_AddReg
 HKR,,EventMessageFile,0x00020000,"%SystemRoot%\System32\IoLogMsg.dll;%SystemRoot%\System32\drivers\rad4.sys"
 HKR,,TypesSupported,0x00010001,7
 
-[rad4.SoftwareSettings]
+[rad4_SoftwareDeviceSettings]
 HKR,,InstalledDisplayDrivers,%REG_MULTI_SZ%,rad4disp
 HKR,,VgaCompatible,%REG_DWORD%,0
 

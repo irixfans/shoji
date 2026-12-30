@@ -1,7 +1,7 @@
 ; Display driver disk for QEMU's VGA card, an EMULATED device that no SGI machine has. NT 4.0's Display applet reads it: Display, Settings,
 ; Display Type, Change, Have Disk, then this directory. The card draws under the CD's own framebuf.dll, which this INF does not copy.
-; The signature is the one third-party NT 4.0 display drivers ship (the QEMU std-vga miniport's vidmini.inf is the same device's):
-; a software expectation. Not yet run on a guest.
+; The applet installs from [<section>.Services] and [<section>.SoftwareSettings], as Microsoft's display.inf does, and refuses a
+; driver whose AddService sits in the install section.
 [Version]
 Signature="$WINDOWS NT$"
 Provider=%Provider%
@@ -20,7 +20,11 @@ bochsvga.Miniport = 12
 
 [bochsvga]
 CopyFiles = bochsvga.Miniport
-AddReg = bochsvga.SoftwareSettings
+
+[bochsvga.SoftwareSettings]
+AddReg = bochsvga_SoftwareDeviceSettings
+
+[bochsvga.Services]
 AddService = bochsvga, 0x00000002, bochsvga_Service_Inst, bochsvga_EventLog_Inst
 
 [bochsvga.Miniport]
@@ -40,7 +44,7 @@ AddReg = bochsvga_EventLog_AddReg
 HKR,,EventMessageFile,0x00020000,"%SystemRoot%\System32\IoLogMsg.dll;%SystemRoot%\System32\drivers\bochsvga.sys"
 HKR,,TypesSupported,0x00010001,7
 
-[bochsvga.SoftwareSettings]
+[bochsvga_SoftwareDeviceSettings]
 HKR,,InstalledDisplayDrivers,%REG_MULTI_SZ%,framebuf
 HKR,,VgaCompatible,%REG_DWORD%,0
 

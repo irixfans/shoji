@@ -20,7 +20,12 @@ Files-DisplayOpenGLDrivers = 11
 
 [mgras]
 CopyFiles = mgras.Miniport, mgras.Display, Files-DisplayOpenGLDrivers
-AddReg = mgras.SoftwareSettings, OpenGLDrivers
+AddReg = OpenGLDrivers
+
+[mgras.SoftwareSettings]
+AddReg = mgras_SoftwareDeviceSettings
+
+[mgras.Services]
 AddService = mgras, 0x00000002, mgras_Service_Inst, mgras_EventLog_Inst
 
 [mgras.Miniport]
@@ -43,7 +48,7 @@ AddReg = mgras_EventLog_AddReg
 HKR,,EventMessageFile,0x00020000,"%SystemRoot%\System32\IoLogMsg.dll;%SystemRoot%\System32\drivers\mgras.sys"
 HKR,,TypesSupported,0x00010001,7
 
-[mgras.SoftwareSettings]
+[mgras_SoftwareDeviceSettings]
 HKR,,InstalledDisplayDrivers,%REG_MULTI_SZ%,mgras
 HKR,,VgaCompatible,%REG_DWORD%,0
 ; opengl32 finds the ICD by this value: <display driver name> = <ICD name>, under the OpenGLDrivers key.

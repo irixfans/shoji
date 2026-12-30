@@ -38,14 +38,25 @@ class Inf(unittest.TestCase):
         self.assertEqual(v["signature"].lower(), '"$windows nt$"')
 
     def test_the_service_is_ours_a_system_start_video_driver(self):
-        self.assertEqual(kv(self.inf["bochsvga"])["addservice"].split(",")[0].strip(), "bochsvga")
+        self.assertEqual(kv(self.inf["bochsvga.services"])["addservice"].split(",")[0].strip(), "bochsvga")
         s = kv(self.inf["bochsvga_service_inst"])
         self.assertEqual((s["servicetype"], s["starttype"], s["loadordergroup"], s["servicebinary"]), ("1", "1", "Video", r"%12%\bochsvga.sys"))
 
     def test_the_device_key_names_the_stock_frame_buffer_dll_and_is_not_vga_compatible(self):
-        lines = self.inf["bochsvga.softwaresettings"]
+        self.assertEqual(kv(self.inf["bochsvga.softwaresettings"]), {"addreg": "bochsvga_SoftwareDeviceSettings"})
+        lines = self.inf["bochsvga_softwaredevicesettings"]
         self.assertIn("HKR,,InstalledDisplayDrivers,%REG_MULTI_SZ%,framebuf", lines)
         self.assertIn("HKR,,VgaCompatible,%REG_DWORD%,0", lines)
+
+    def test_every_display_inf_keeps_addservice_out_of_the_install_section(self):
+        # the NT 4.0 Display applet refused a driver whose AddService sat in the install section
+        for path in sorted(HERE.parent.glob("*/oemsetup.inf")):
+            inf = parse(path.read_text(errors="replace"))
+            if kv(inf.get("version", [])).get("class", "").lower() == "display":
+                for model in (l.partition("=")[2].split(",")[0].strip().lower() for s, body in inf.items() if s.endswith(".mfg") for l in body):
+                    with self.subTest(inf=path.parent.name, model=model):
+                        self.assertNotIn("addservice", kv(inf[model]))
+                        self.assertIn("addservice", kv(inf[model + ".services"]))
 
     def test_it_copies_only_our_miniport_and_no_microsoft_file(self):
         self.assertEqual(self.inf["bochsvga.miniport"], ["bochsvga.sys"])

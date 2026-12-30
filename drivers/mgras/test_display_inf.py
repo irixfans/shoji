@@ -58,7 +58,7 @@ class DisplayInf(unittest.TestCase):
 
     def test_service_is_a_system_start_video_miniport_of_its_own_name(self):
         for head, svc, dll, icd, inf in self.heads():
-            install = kv(inf[svc])
+            install = kv(inf[f"{svc}.services"])
             self.assertEqual(install["addservice"].split(",")[0].strip(), svc)
             s = kv(inf[f"{svc}_service_inst"])
             self.assertEqual((s["servicetype"], s["starttype"], s["loadordergroup"]), ("1", "1", "Video"))
@@ -66,7 +66,8 @@ class DisplayInf(unittest.TestCase):
 
     def test_device_key_names_our_display_dll_and_no_vga(self):
         for head, svc, dll, icd, inf in self.heads():
-            lines = inf[f"{svc}.softwaresettings"]
+            self.assertEqual(kv(inf[f"{svc}.softwaresettings"]), {"addreg": f"{svc}_SoftwareDeviceSettings"})
+            lines = inf[f"{svc}_softwaredevicesettings"]
             self.assertIn(f"HKR,,InstalledDisplayDrivers,%REG_MULTI_SZ%,{dll}", lines)
             self.assertIn("HKR,,VgaCompatible,%REG_DWORD%,0", lines)
 
@@ -104,7 +105,7 @@ class DisplayInf(unittest.TestCase):
 
     def test_every_section_the_install_names_exists(self):
         for head, svc, dll, icd, inf in self.heads():
-            for k, v in kv(inf[svc]).items():
+            for k, v in (p for sec in (svc, f"{svc}.softwaresettings", f"{svc}.services") for p in kv(inf[sec]).items()):
                 if k == "addservice":
                     refs = [x.strip() for x in v.split(",")[2:]]
                 else:
