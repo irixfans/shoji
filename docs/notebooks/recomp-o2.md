@@ -1,5 +1,48 @@
 # O2 PROM from the decompile-to-Rust pipeline
 
+## 2026-12-30: the little-endian image moves to 0x81300000 and reaches the chime
+
+Units r33 (r34 carries a dropped commit), facts of chips 7c8dd8e4, QEMU sgi-origami 11.1.90-24, `--trap-missing`,
+all 1428 routines linked in both orders with one trap.
+
+**What writes RAM.** A QEMU plugin recorded the writers of each page while SGI's big-endian 4.18 took a serial monitor
+session (`hinv`, `ls`, `ping`, `boot -f bootp()`, diagnostics), a graphics session, and twice the boot through sash to
+the IRIX login. Above `0x81100000`, past the entry routine's clear, it saw:
+
+| Range | Written by |
+| --- | --- |
+| `0x81100000` to `0x81250000` | the DMA tile pool: ethernet, the audio copy; diagnostics touch each tile's first word |
+| `0x813fa000` to `0x81400000` | the PROM's stack (lowest stack pointer seen `0x813fad10`) |
+| `0x81400000` to `0x814cf000` | the chime's buffers |
+
+Below the PROM the frame buffer and its tile list are at `0x80d60000` to `0x80eef000`, and sash loads near
+`0x8ff80000`. Nothing else wrote `0x81250000` to `0x813fa000`. NT's loader, NT Setup and the ARC layer were not
+watched; the layer's addresses are those of `devarc/link-o2prom.ld`.
+
+**Layout.** Big-endian is unchanged: 0x5690 bytes and 0x209c of `.bss` at `0x810f4000`, of 0xc000. Little-endian puts
+0x151c0 bytes and 0x2b6c of `.bss` at `0x81300000`, in a window to `0x81380000`. `reserve_image` runs after
+`0x81003ebc` and splits those pages off the PROM's memory list as FirmwarePermanent. `recomp-link` refuses an image
+that overlaps a written range.
+
+**Big-endian**, the serial monitor dialogue of 2026-12-29 and menu option 1: the serial log is byte for byte SGI's to
+`o2-6530 console login:`.
+
+**Little-endian**, R5000 started little-endian, 600 s, once with `console=g` `AutoLoad=Yes` and once with `console=d`
+`AutoLoad=No`. There is no TLB fault. A RAM dump of the `console=g` run has our code and read-only data as linked,
+but for one byte of a string the PROM itself fills in (`ICS1890-0` reads `ICS1890-3`), and the memory list reads:
+
+```
+type 6 0x01100000..0x01300000
+type 7 0x01300000..0x01318000
+type 6 0x01318000..0x01400000
+```
+
+Both runs print the same serial lines, `SCSI command timed out on (0, 1)` to `(0, 4)` and `(1, 1)` to `(1, 15)`, and
+then nothing. No monitor prompt or NT appears, and the screen is black with a mouse cursor. At the end of both, the
+PROM is in `play_hello_tune`'s loop: it copied the first 0xff0 bytes and has copied no more, because the ring read
+pointer it computes does not advance. Whether the audio DMA is not running or the register is misread in this byte
+order is not determined.
+
 ## 2026-12-29: rebuilt units print SGI's menu; the little-endian PROM overwrites itself
 
 Units from sgi-retools 4194706 (main's 00e3569, which fixes the dropped `%R` argument, signedness, narrow casts,
