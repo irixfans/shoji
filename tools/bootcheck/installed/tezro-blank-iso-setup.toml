@@ -1,0 +1,45 @@
+# What an attended install from the SGI CD leaves. The board's input is the IOC4's PS/2 ports and its Ethernet a BCM5701, so the other keyboard drivers and the IOC3 adapter stay out;
+# the OpenGL drivers of the family's boards, the adapter chosen on Setup's network page and the audio driver are installed.
+not_installed = ["ioc3kbd", "ioc3net", "usbohci"]
+
+[[value]]
+hive = "software"
+key = "\\Microsoft\\Windows NT\\CurrentVersion\\OpenGLDrivers"
+name = "odsy"
+expect = "odsygl"
+
+[[value]]
+hive = "software"
+key = "\\Microsoft\\Windows NT\\CurrentVersion\\OpenGLDrivers"
+name = "kona"
+expect = "konagl"
+
+[[service]]
+name = "bcm570x"
+start = 2
+type = 1
+group = "NDIS"
+
+[[service]]
+name = "bcm570x1"
+start = 3
+type = 4
+
+[[value]]
+hive = "software"
+key = "\\Microsoft\\Windows NT\\CurrentVersion\\NetworkCards\\1"
+name = "ProductName"
+expect = "bcm570x"
+
+# the family's audio driver, installed whether or not the board is fitted
+[[service]]
+name = "ice1724"
+start = 1
+type = 1
+group = "Base"
+
+[[value]]
+hive = "software"
+key = "\\Microsoft\\Windows NT\\CurrentVersion\\Drivers32"
+name = "wave"
+expect = "ice1724.dll"

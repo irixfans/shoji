@@ -8743,6 +8743,22 @@ class Indigo2BlankChecksTest(unittest.TestCase):
         self.assertIn("express_dir=$EXPRESS_FILES", IndyBlankCheckTest.BRANCH)
 
 
+class PicBlankChecksTest(unittest.TestCase):
+    """The Origin 350, Tezro and Onyx 350 install from the SGI CD on a blank disk, on the bench card."""
+    NAMES = [f"{m}-blank-iso-setup" for m in ("origin350", "tezro", "onyx350")]
+
+    def test_each_check_is_answered_to_the_desktop_and_wants_the_bcm5701_installed(self):
+        for name in self.NAMES:
+            with self.subTest(check=name):
+                check = tomllib.loads((CHECKS / f"{name}.toml").read_text())
+                names = [a["name"] for a in check["answer"]]
+                self.assertEqual(names[-3:], ["begin-logon", "logon-dialog", "desktop"])
+                self.assertLessEqual({s["shot"] for s in check["screen"]}, set(names))
+                self.assertEqual(len(names), len({a["sha256"] for a in check["answer"]}))
+                installed = tomllib.loads((HERE / f"installed/{name}.toml").read_text())
+                self.assertIn("bcm570x", [s["name"] for s in installed["service"]])
+
+
 class EngineRunTest(unittest.TestCase):
     """origamirun against a stand-in `origami` that records its arguments and whose screenshot is a 2 x 1 PPM."""
 

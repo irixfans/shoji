@@ -1,0 +1,313 @@
+name = "onyx350-blank-iso-setup"
+about = """The SGI CD (tools/sgimkiso) on a blank 2 GiB disk, answered at the keyboard with no answer file, on an Onyx 350 (QEMU onyx350, 4 processors) with the bench Cirrus card as the display. The stage finds no partition and runs ARCINST from the CD (the check types its menus on the serial console), then starts setupldr. Text mode must choose the multiprocessor computer type, our HAL, the ISP12160 miniport and the IOC4 keyboard and pointer by itself; GUI mode's network page must find the BCM5701 and take a DHCP lease. checkdisplay and checkinstall then read the kept disk."""
+run = "tools/bootcheck/boot onyx350-blank-iso-setup"
+
+[[marker]]
+re = 'board IP53 \(Onyx 350\), CPU R16000, RAM 4080 MiB'
+
+[[marker]]
+re = 'PIC head 0 device 3: 1077:1216 class 010000'
+
+[[marker]]
+re = 'no partition on the disk: running ARCINST from the CD'
+
+[[marker]]
+re = 'Partition formatted successfully'
+
+[[marker]]
+re = '\[arc\] ARCINST returned 0'
+
+[[marker]]
+re = 'no NT system on disk: running Setup from the CD'
+
+[[marker]]
+re = 'executing scsi\(0\)cdrom\(4\)fdisk\(0\)\\mips\\setupldr'
+
+# no answer file and no floppy: setupldr loads the HAL the firmware's identifier maps to in TXTSETUP.SIF
+[[marker]]
+re = 'Setup is loading files \(Hardware Abstraction Layer\)'
+
+# text mode's kernel
+[[marker]]
+re = 'Sindows HAL \(IP35\): Bedrock 0x[0-9a-f]+, PIC 0x3d102049 at widget 15, nasid 0, cpu A, Count [0-9]+ Hz'
+
+# after text mode's restart: the boot variables Setup wrote lead to the osloader it installed (GUI mode)
+[[marker]]
+re = 'executing scsi\(0\)disk\(1\)rdisk\(0\)partition\(1\)\\os\\winnt40\\osloader\.exe'
+
+[[marker]]
+re = 'Sindows HAL \(IP35\)'
+
+[[marker]]
+re = '2 System Processors \[4080 MB Memory\] MultiProcessor Kernel'
+
+[[marker]]
+re = 'ioc4kbd: ready'
+
+# after GUI mode's restart: the installed system
+[[marker]]
+re = 'executing scsi\(0\)disk\(1\)rdisk\(0\)partition\(1\)\\os\\winnt40\\osloader\.exe'
+
+[[marker]]
+re = 'Sindows HAL \(IP35\)'
+
+[[marker]]
+re = '2 System Processors \[4080 MB Memory\] MultiProcessor Kernel'
+
+[[marker]]
+re = 'ioc4kbd: ready'
+
+[[marker]]
+re = 'bcm570x: up'
+
+# Setup's Welcome screen: Enter sets up NT
+[[answer]]
+name = "welcome"
+crop = [0, 0, 640, 200]
+sha256 = "187647942b27a7a7a5a8ba916cc380315e3d01d345256c82bb73dab47dbb113f"
+keys = ["ret"]
+
+# the mass storage list: the ISP12160 the stage reports was recognised without a driver disk
+[[answer]]
+name = "scsi"
+crop = [0, 0, 640, 200]
+sha256 = "294e577cb378824f17e7273acdd931c612ef8e1dcad6d46a9cc492f29a0c89d3"
+keys = ["ret"]
+
+# the licence agreement: Page Down until the footer offers F8 (keys that arrive during a repaint are dropped, so a press repeats until the page shows), F8 agrees
+[[answer]]
+name = "licence"
+crop = [0, 0, 640, 200]
+sha256 = "9e46915cf692517e5270a70a120e3513ba803c138bdbfe151ea7771816c29b15"
+until = { key = "pgdn", crop = [0, 380, 640, 16], sha256 = "95690191c09c6b5ed9dbbd27ea5db59850116c81af7e342d1d57f1d8258f80e5", max = 40 }
+keys = ["f8"]
+
+# the hardware list Setup made from what the firmware reports (computer, display, keyboard, pointer): "The above list matches" is the default
+[[answer]]
+name = "hardware"
+crop = [0, 0, 640, 200]
+sha256 = "2b6b95b333ef56aab03e173ac35db2a6724149cd690aa915333efc462b0d471f"
+keys = ["ret"]
+
+# the partition list: arcinst's 6 MB C: and the unpartitioned rest; Down and Enter make D: from it
+[[answer]]
+name = "partitions"
+crop = [0, 0, 640, 200]
+sha256 = "d086b712e173f79b5da150abf696818e03fa670ec415fb381b54781a4d68bc78"
+keys = ["down", "ret"]
+
+# the file system choice for the new partition (FAT is the default)
+[[answer]]
+name = "format"
+crop = [0, 0, 640, 200]
+sha256 = "b46c24ebaaf7efc8d6d117e57848a6d3feee14072329a300bd269a07a4e8bf5a"
+keys = ["ret"]
+
+# the install directory, \\WINNT
+[[answer]]
+name = "directory"
+crop = [0, 0, 640, 200]
+sha256 = "a44d028ac2b80832533e522a635a4204028f71d86584f827e34eb1a071ded141"
+keys = ["ret"]
+
+# the exhaustive disk examination: Esc skips it
+[[answer]]
+name = "exam"
+crop = [0, 0, 640, 200]
+sha256 = "bc26a40640fa04babeca44ea0e47ce52f42f12cae74c5739ec3bde0311f0f24b"
+keys = ["esc"]
+
+# the end of text mode, after the files are copied: Enter restarts
+[[answer]]
+name = "restart"
+crop = [0, 0, 640, 200]
+sha256 = "2f37d8a8f5831e0e2c583aab1f6b20d149e2e5e8f99f54b8374f9f5796f8adc9"
+keys = ["ret"]
+wait = 60
+
+# GUI mode, answered as a user would. The crops are the page's heading and first lines (the pointer rests below them), measured at 640 x 480 on this stack.
+[[answer]]
+name = "gui-welcome"
+crop = [225, 95, 300, 95]
+sha256 = "4b01491e8f110d04e7ef82d7d7af7051324810a6a42f50ee89955066d2fc2fb1"
+keys = ["ret"]
+
+[[answer]]
+name = "setup-options"
+crop = [225, 95, 300, 95]
+sha256 = "19b76bfb80ab4950ab03ef11fc3ce390becaf5b8c75c24aea2c28b541294535e"
+keys = ["ret"]
+
+[[answer]]
+name = "name-org"
+crop = [225, 95, 300, 95]
+sha256 = "f0a03e45c4ba520d4deaeb0195f5f07063995a799f72174048a090f100f7dc67"
+keys = ["shift-p", "r", "o", "b", "e", "tab", "shift-p", "r", "o", "b", "e", "ret"]
+
+# a CD key Setup accepts: 3 digits, then 7 digits summing to a multiple of 7. The first box does not pass focus on after its third digit, so Tab does.
+[[answer]]
+name = "cd-key"
+crop = [225, 95, 300, 95]
+sha256 = "3002f7b65500879e22f2ad30571409911bd6a7f3409b9f5482257028c0cad39e"
+keys = ["1*3", "tab", "1*7", "ret"]
+
+[[answer]]
+name = "computer-name"
+crop = [225, 95, 300, 95]
+sha256 = "fe2a4041d995b9b3b6b9fcab0472fd2a8bee1772160595c1314aedf09c532e04"
+keys = ["shift-p", "shift-r", "shift-o", "shift-b", "shift-e", "ret"]
+
+# a blank Administrator password
+[[answer]]
+name = "admin-password"
+crop = [225, 95, 300, 95]
+sha256 = "ba1cd18d31c9f26d324859e71bb55fac269a8fec9e2ab63711caf574583d7d5b"
+keys = ["ret"]
+
+# "No, do not create an emergency repair disk": Down picks it
+[[answer]]
+name = "repair-disk"
+crop = [225, 95, 300, 95]
+sha256 = "9f9cae5def55f06d67f29d918f1305e0da8f1ca39514cf115ad2f39264613b06"
+keys = ["down", "ret"]
+
+[[answer]]
+name = "components"
+crop = [225, 95, 300, 95]
+sha256 = "b3b8646c6b3e82442befaae5e31386daff2a33073a18ebe01dec58182b1deba4"
+keys = ["ret"]
+
+[[answer]]
+name = "network-ready"
+crop = [225, 95, 300, 95]
+sha256 = "05163fb9fe07f116faef71667485954689bd46aac9b92c6ed69daf6444cfe3c8"
+keys = ["ret"]
+
+# the page's radio buttons: a click on "Do not connect" (84 left and 75 up from the screen centre, where the pointer rests) and Down back to "participate"
+# give the page the keyboard when Setup's "preparing" box has left another window active, as a user's click does
+[[answer]]
+name = "network-choice"
+crop = [225, 95, 300, 95]
+sha256 = "5fdd55acc8d3599ad793777671ceb0762bcd431a54a73ad98b896e0a79fd793f"
+click = [-84, -75]
+keys = ["down", "ret"]
+
+[[answer]]
+name = "network-adapter-search"
+crop = [225, 105, 310, 70]
+sha256 = "5ce0eec860aa43e623dd3b79185de938e573453f2fda148396e8069925638113"
+keys = ["tab", "ret"]
+
+# Setup's search finds our adapter (the CD tells it the PCI IDs) and lists it
+[[answer]]
+name = "network-adapter-found"
+crop = [225, 185, 310, 45]
+sha256 = "d1e1dd7fde9241ddfdca6b0610a43ddf74260fcf95b48bd5e5c5233f0cb86c35"
+keys = ["ret"]
+
+[[answer]]
+name = "network-protocols"
+crop = [225, 105, 310, 30]
+sha256 = "331ce4bfaaf3a8baa5c30356bc34ef238f00c62dfcc22352065725419d841a8a"
+keys = ["ret"]
+
+[[answer]]
+name = "network-ready-to-install"
+crop = [225, 105, 310, 70]
+sha256 = "d5ecbb86ed7a1d950b1475c282a4cc3e96f6b56638aef83244cbc6de6a8b9cd4"
+keys = ["ret"]
+
+[[answer]]
+name = "network-dhcp"
+crop = [125, 200, 400, 20]
+sha256 = "c3a3587f295629d50c63ea25564bbe3123bf7bd33398abc168f41ae051781cb8"
+keys = ["y"]
+
+[[answer]]
+name = "network-start"
+crop = [225, 105, 310, 30]
+sha256 = "108fabc49e5d0d871a536c7ed3ad5d316502a8cb2d4d680c6e09b08712656991"
+keys = ["ret"]
+
+[[answer]]
+name = "network-workgroup"
+crop = [225, 105, 310, 60]
+sha256 = "48551a98957316903dc80cd5e9b643b40a1dd3a1f1d558e7357c37d6488c1ea0"
+keys = ["ret"]
+
+[[answer]]
+name = "finish"
+crop = [225, 95, 300, 95]
+sha256 = "2441cfc92bb73bf75d48e6b8161ea18a84210bf393338cc4c0ece8d6fb5ccde3"
+keys = ["ret"]
+
+# the time zone defaults to Greenwich; Enter closes the box
+[[answer]]
+name = "time-zone"
+crop = [0, 0, 400, 60]
+sha256 = "46a8ffd7929e071fb344d4e0414c67c17bb31f88b70664cde3b36bfad1d44907"
+keys = ["ret"]
+
+# Setup's own detection of the display adapter: the bench card, which none of our miniports claims, so it names the stock VGA driver
+[[answer]]
+name = "detected-display"
+crop = [85, 110, 305, 100]
+sha256 = "7cc451e468c5531f10cc2ddb81c6328721639d6a288ab2f39f580b1bc5e2f193"
+keys = ["ret"]
+
+[[answer]]
+name = "display-properties"
+crop = [25, 25, 400, 40]
+sha256 = "94a2f73838ff1f2278316b0f36f0aca88db30a2f55733c35d1d516fe768dd5ed"
+keys = ["ret"]
+
+# the end of GUI mode, after the file copy from the CD: Enter restarts
+[[answer]]
+name = "install-done"
+crop = [137, 143, 365, 80]
+sha256 = "e6d68db0dd840df31670108a716037c3a39e6fbe21ca285ce3a8d25884bc5e5e"
+keys = ["ret"]
+within = 2400
+
+[[answer]]
+name = "begin-logon"
+crop = [155, 120, 330, 60]
+sha256 = "dea638f86389f7bb3527ddf46e651b4fb68ef84ffa5490fec45a614f5fe99eff"
+keys = ["ctrl-alt-delete"]
+within = 1500
+
+# the Administrator's blank password: Enter logs on
+[[answer]]
+name = "logon-dialog"
+crop = [128, 88, 385, 100]
+sha256 = "9d11d5e0a225927937ba0447d5056a5526e249cc4fe48efd332c5f94fb0eabe4"
+keys = ["ret"]
+
+# the desktop: its icon column
+[[answer]]
+name = "desktop"
+crop = [0, 0, 80, 440]
+sha256 = "ad78a451d8927511ebceffce34185159a13cc8aabd52708dbd8cd810a6c2818b"
+within = 600
+wait = 20
+
+# the claims: the hardware list (Setup chose our computer type, keyboard and pointer by the firmware's identifiers), the partition list, and the desktop
+[[screen]]
+shot = "hardware"
+crop = [0, 0, 640, 200]
+sha256 = "2b6b95b333ef56aab03e173ac35db2a6724149cd690aa915333efc462b0d471f"
+
+[[screen]]
+shot = "partitions"
+crop = [0, 0, 640, 200]
+sha256 = "d086b712e173f79b5da150abf696818e03fa670ec415fb381b54781a4d68bc78"
+
+[[screen]]
+shot = "restart"
+crop = [0, 0, 640, 200]
+sha256 = "2f37d8a8f5831e0e2c583aab1f6b20d149e2e5e8f99f54b8374f9f5796f8adc9"
+
+[[screen]]
+shot = "desktop"
+crop = [0, 0, 80, 440]
+sha256 = "ad78a451d8927511ebceffce34185159a13cc8aabd52708dbd8cd810a6c2818b"
