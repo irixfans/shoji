@@ -1,5 +1,29 @@
 # Origin PROMs from the decompile-to-Rust pipeline
 
+## 2026-12-30: facts that list pointers into routines
+
+Facts of chips `4bb02eb7550c`: words that aim inside a routine are now "label" pointer rows, and the delay slots at
+0x33dc and 0x3400 are entries. Units from sgi-retools `357f239`, every one taken as passing (diagnostic only),
+`recomp-link --trap-missing`, QEMU 11.1.90-24 (`bd78d032e02e`), `-M origin3200 -m 1G -bios`, serial only.
+
+The link keeps SGI's address in a label word: 1266 in the flash program and 1694 in the second. A translated routine has
+no address for a point in its middle, so the link only counts them. The sure ones lie in 88 routines. In 84 of them the
+decompiler made a `switch`, which does not read the table. The formatter at 0x3ee40 has no `switch` (368 words from
+0xc00000001fc6d830): its unit calls the word as a function and would land in other code. 0x194cc and 0x3ded4 have no
+decompiled C, and one more routine has no unit. The boots below did not reach a failure traced to any of them.
+
+The pipeline cannot take these facts as they are: its map reader and the Ghidra export both refuse the two new entries,
+which overlap the delay slot of the routine before. These units were built from a scratch copy of the facts without the
+two entries; the link used the real ones.
+
+So the two words at 0xc00000001fd67d00 and 0xc00000001fd67d70 now go to the traps, and the boot stops in the trap for
+0x3400 after `Copying PROM code to memory ... DONE`. With empty stand-ins for 0x33dc and 0x3400 it faults in 0x3424, on
+the arguments dropped at `cache_test_stag`'s call through the table. With 0x36f28, 0x36824, 0x3464 and 0x36b0 stood in
+too (diagnostic only), it reaches `Loading BASEIO prom` and the traps for `gunzip` and `pod_mode_prep_tail`, as before.
+The wait for peers is silent for longer than a minute, so a shorter idle limit cuts the boot off there.
+
+`recomp-data --image ip24` with these facts finds no untyped object (73260 bytes swapped).
+
 ## 2026-12-30: the flash program fits again; two more faults of the translation
 
 Units built from sgi-retools `bdb0dbc` (the call cast above is fixed), every one taken as passing (diagnostic only), link
