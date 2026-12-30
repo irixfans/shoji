@@ -43,21 +43,7 @@ pointer_description = "SGI IOC3 pointer"
 dest = "$OEM$/KBDPORT.INF"
 source = "inf/kbdport.inf"
 
-# The Origin 300's own input: the IO-8's OpenHCI controller, which the stage describes as SGI-USB-KEYB and SGI-USBM.
-[[driver]]
-name = "usbohci"
-class = "keyboard"
-sys = "build:usbohci.sys"
-routes = ["text"]
-type = 1
-start = 1
-group = "Keyboard Port"
-identifier = "SGI-USB-KEYB"
-description = "SGI USB keyboard"
-pointer_identifier = "SGI-USBM"
-pointer_key = "usbptr"
-pointer_description = "SGI USB pointer"
-
+# Before usbohci: text mode loads the keyboard drivers in this order and NT reads only the first one's port, and an Onyx 350's USB card has no keyboard on it.
 [[driver]]
 name = "ioc4kbd"
 class = "keyboard"
@@ -75,6 +61,21 @@ pointer_description = "SGI IOC4 pointer"
 [[file]]
 dest = "$OEM$/KBDPORT4.INF"
 source = "inf/kbdport4.inf"
+
+# The Origin 300's own input: the IO-8's OpenHCI controller, which the stage describes as SGI-USB-KEYB and SGI-USBM.
+[[driver]]
+name = "usbohci"
+class = "keyboard"
+sys = "build:usbohci.sys"
+routes = ["text"]
+type = 1
+start = 1
+group = "Keyboard Port"
+identifier = "SGI-USB-KEYB"
+description = "SGI USB keyboard"
+pointer_identifier = "SGI-USBM"
+pointer_key = "usbptr"
+pointer_description = "SGI USB pointer"
 
 # Every graphics board the family can have: VPro and InfiniteReality. All are registered; each miniport's own search finds its board, or none and the CD's vga.sys
 # (a tree naming a PCI card `S3` is served by it). Text mode's txtsetup.oem entries copy them, cmdlines.txt's INFs make the services.

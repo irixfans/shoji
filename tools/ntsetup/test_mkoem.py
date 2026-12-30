@@ -684,6 +684,12 @@ class Ip35Disk(Tree):
         for line in (b"ql12160 = *QL12160", b"ql12160 = ql12160.sys,4", b"ql12160.sys = 1,,,,,,_x,4,1"):
             self.assertIn(line + b"\r\n", sif)
 
+    def test_the_ip35_cd_loads_the_ps2_keyboards_before_usb(self):
+        # text mode loads all three in this order and NT reads only the first one's port, which a USB card with no keyboard would take
+        sif = mktxtsetup.make(SYNTH_SIF.encode("latin-1"), (REPO / "ip35/family/manifest.toml").read_text())
+        at = [sif.index(f"{n} = {n}.sys".encode()) for n in ("ioc3kbd", "ioc4kbd", "usbohci")]
+        self.assertEqual(at, sorted(at))
+
 
 @unittest.skipUnless(XORRISO, "needs xorriso")
 class Overlay(Tree):
