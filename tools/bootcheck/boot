@@ -1888,6 +1888,8 @@ case $check in origin350-prom-stage|origin350-prom-boot|origin350-prom-desktop|o
   if [ -n "$net_check" ]; then
     # the keys and the host's pings follow the screens through the script's gates; the disk is not a snapshot, so that the guest's
     # output on D: reaches the image, and the machine's Ethernet is a tap device in a private network namespace (the host is 198.51.100.1)
+    # the processor whose mask takes a device's level, and each processor's interrupt lines as QEMU's Bedrock drives them
+    [ -z "$profile_check" ] || { rm -f "$out/irq-trace.txt"; nt_disk="$nt_disk -D $out/irq-trace.txt -trace sgi_bedrock_pi_mask_write -trace sgi_bedrock_irq_drive"; shotargs="$shotargs --blob irq=$out/irq-trace.txt"; }
     shots="" keys="" secs=${SECS:-2400}
     shotargs="--shot logon-dialog=$out/logon-dialog.ppm --shot desktop=$out/desktop.ppm --blob guest=$out/guest-ping.txt --blob adapter=$out/guest-ipconfig.txt --blob guest1400=$out/guest-ping1400.txt --blob host=$out/ping-in.txt --blob host1400=$out/ping-in-1400.txt"
     nt_disk="${nt_disk/format=raw,snapshot=on/format=raw} -machine mac=$station_mac -nic tap,id=n0,ifname=tap0,script=,downscript= -object filter-dump,id=fd,netdev=n0,file=$out/net.pcap"

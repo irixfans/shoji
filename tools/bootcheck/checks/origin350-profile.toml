@@ -1,5 +1,5 @@
 name = "origin350-profile"
-about = """Origin 350 (QEMU origin350, four processors of which NT's Workstation kernel starts two; `origin350-mp-prom-desktop`'s machine, reached through SGI's stock IP35 PROM and the chain loader, on the disk origin350-setup made), and the profile interrupt: `proftest.exe`, a Win32 program of ours on D:, started by the bench INF's Run value, runs after logon. It creates a profile on its own process over the two code pages around a busy loop (ProfileTime, 16-byte buckets, every active processor), starts it, spins for two seconds, stops it and writes the sum of the buckets to proftest.txt on D:, then draws a white bar above the taskbar. The IP35 HAL runs the profile interrupt on each processor's Compare, which it shares with the clock, so the program must take about 2000 hits at the 1 ms default interval, and the check wants at least 1000. The program then spins a tenth of a second more, and the buckets must not have changed. The run ends once the bar shows, and the host reads the file from the kept disk. A pass shows the model's Compare and the HAL's interval units agreeing, not the hardware's timing: the 100 us floor stays unmeasured (IP35-12). The screen is the Setup disk's stock vga.sys at 640 x 480; the two crops were taken from a run of this check's machine."""
+about = """Origin 350 (QEMU origin350, four processors of which NT's Workstation kernel starts two; `origin350-mp-prom-desktop`'s machine, reached through SGI's stock IP35 PROM and the chain loader, on the disk origin350-setup made), and the profile interrupt: `proftest.exe`, a Win32 program of ours on D:, started by the bench INF's Run value, runs after logon. It creates a profile on its own process over the two code pages around a busy loop (ProfileTime, 16-byte buckets, every active processor), starts it, spins for two seconds, stops it and writes the sum of the buckets to proftest.txt on D:, then draws a white bar above the taskbar. The IP35 HAL runs the profile interrupt on each processor's Compare, which it shares with the clock, so the program must take about 2000 hits at the 1 ms default interval, and the check wants at least 1000. The program then spins a tenth of a second more, and the buckets must not have changed. The run ends once the bar shows, and the host reads the file from the kept disk. QEMU's Bedrock also traces its interrupt masks and lines, and the check wants the IOC4's interrupt enabled and taken on NT's processor 1. A pass shows the model's Compare and the HAL's interval units agreeing, not the hardware's timing: the 100 us floor stays unmeasured (IP35-12). The screen is the Setup disk's stock vga.sys at 640 x 480; the two crops were taken from a run of this check's machine."""
 run = "tools/bootcheck/boot origin350-profile"
 
 [[marker]]
@@ -80,3 +80,9 @@ re = 'PROFTEST: cpu 1 no hits after stop'
 [[blob]]
 name = "proftest"
 re = 'PROFTEST: done'
+
+# QEMU's trace: the HAL gives the IOC4's level (16) to NT's processor 1, slot B of the first interface, whose device line (5) then goes up
+# and comes down once ioc4ser.sys has served its loopback
+[[blob]]
+name = "irq"
+re = 'pi0 mask 0xb8 <- 0x10000 by cpu 2\n[\s\S]*?processor line 5 driven 1\n[\s\S]*?processor line 5 driven 0\n'

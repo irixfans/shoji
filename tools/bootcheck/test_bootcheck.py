@@ -3277,7 +3277,22 @@ class Ip35CrashChecksTest(unittest.TestCase):
     def test_the_profile_checks_ask_what_the_two_processor_origin200_check_asks(self):
         ref = bc.tomllib.loads((HERE / "checks" / "origin200-mp-profile.toml").read_text())["blob"]
         for name in ("origin300-profile", "origin350-profile"):
-            self.assertEqual(bc.tomllib.loads((HERE / "checks" / f"{name}.toml").read_text())["blob"], ref, name)
+            blobs = bc.tomllib.loads((HERE / "checks" / f"{name}.toml").read_text())["blob"]
+            self.assertEqual([b for b in blobs if b["name"] == "proftest"], ref, name)
+
+    def test_the_origin350_profile_wants_a_device_interrupt_taken_on_the_second_processor(self):
+        check = bc.tomllib.loads((HERE / "checks" / "origin350-profile.toml").read_text())
+        (blob,) = [b for b in check["blob"] if b["name"] == "irq"]
+        mask, line = "sgi_bedrock_pi_mask_write pi0 mask 0x{} <- 0x{} by cpu {}\n".format, "sgi_bedrock_irq_drive processor line {} driven {}\n".format
+        disk = mask("a8", "40000", 0) + line(0, 1) + line(0, 0)
+        prom = mask("b8", "8000000000000000", 2) + line(5, 1) + line(5, 0) + mask("b8", "0", 2)
+        spread = prom + disk + mask("b8", "10000", 2) + line(0, 1) + line(5, 1) + line(5, 1) + line(0, 0) + line(5, 0)
+        for trace, ok in ((spread, True), (prom + disk + mask("a8", "50000", 0) + line(0, 1) + line(0, 0), False),
+                          (prom + disk + mask("b8", "10000", 2) + line(0, 1), False), (spread.removesuffix(line(5, 0)), False)):
+            with self.subTest(trace), tempfile.TemporaryDirectory() as d:
+                f = pathlib.Path(d) / "irq"
+                f.write_text(trace)
+                self.assertEqual(not bc.verify(dict(name="t", marker=[], blob=[blob]), f, {}, {"irq": f}), ok)
 
     def test_every_new_check_compiles_and_has_the_gates_boot_waits_for(self):
         for name in ("origin300-dump", "origin300-profile", "origin350-dump", "origin350-profile"):
