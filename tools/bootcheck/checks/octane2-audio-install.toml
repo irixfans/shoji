@@ -1,0 +1,61 @@
+name = "octane2-audio-install"
+about = """The Octane2 as `octane-audio-install`: an R12000, 256 MiB, the disk octane2-vga-setup made, and on D: the files of an OEM driver disk (oemsetup.inf, rad1.sys, rad1.dll and the tag file sgiaudio) beside the test signal. After logon the script opens the Multimedia applet (control mmsys.cpl), takes its Devices tab, Add, Unlisted or Updated Driver, the root of D: and the SGI driver. installcheck then reads the SYSTEM and SOFTWARE hives and the files out of the disk image. Setup's rad1/unattend.inf has already written the same service, Drivers32 values and files, so installcheck passes on the disk before the guest boots and does not show that the applet installed anything. Running tools/bootcheck/boot octane2-audio with INSTALL_DISK set to this check disk/big.img boots that disk and runs the whole audio check on it."""
+run = "tools/bootcheck/boot octane2-audio-install"
+
+[[marker]]
+re = 'entered from the PROM: layer [0-9]+ bytes, RAM 256 MiB from its bank descriptors'
+
+[[marker]]
+re = 'board Octane \(IP30\), CPU R12000, RAM 255 MiB'
+
+[[marker]]
+re = 'Octant HAL \(IP30\): HEART 0x[0-9a-f]{8}, Bridge 0x[0-9a-f]{8} at widget 15, Count [0-9]+ Hz'
+
+[[marker]]
+re = 'Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381'
+
+[[marker]]
+re = '1 System Processor \['
+
+[[marker]]
+re = 'ioc3kbd: keyboard reset replies 00aafa02'
+
+[[marker]]
+re = 'ioc3kbd: mouse reset replies 00aafa03'
+
+[[marker]]
+re = 'ioc3kbd: ready'
+
+# the Logon Information dialog: title bar, prompt and user name; the password field is left out because its caret blinks
+[[screen]]
+shot = "logon-dialog"
+crop = [208, 128, 384, 100]
+sha256 = "692e111f634c65d09756e8e62c01c075065c08d35816468c06e7484e1a9314db"
+
+# the taskbar's Start button, drawn once the desktop is up
+[[screen]]
+shot = "desktop"
+crop = [0, 572, 58, 28]
+sha256 = "232697a25424cfe697671de9299fdcf3fed99a1cfc219acfec1abfbe691c36df"
+
+# the Begin Logon box, up before Ctrl+Alt+Delete: boot waits for it
+[begin_logon]
+crop = [236, 160, 326, 120]
+sha256 = "ade5cf00b09a91860c14dadae0c317e16b86ff715ce7bb2289f8392a8ec369d2"
+
+# the signal and what the capture must show of it. QEMU's RAD1 plays the frames it reads unchanged (the first run measured gain 1.0000, no offset,
+# a residual of 1.5e-5), so the bounds are tight; the O2's codec model interpolates and needs wider ones
+[audio]
+rate = 48000
+left_hz = 1000
+right_hz = 2000
+seconds = 2.0
+lead = 2400
+click = 8
+amplitude = 16384
+margin = 100
+gain = [0.999, 1.001]
+offset = [-0.01, 0.01]
+residual_max = 1e-4
+tone_share = 0.999
+length = [-0.5, 0.5]

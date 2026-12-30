@@ -1172,7 +1172,7 @@ class OctanePromRouteTest(unittest.TestCase):
 
     CHECKS = ("octane-audio-install", "octane-audio", "octane-desktop", "octane-dump", "octane-impact-desktop", "octane-impact-gdi-scene",
               "octane-impact-gl-scene", "octane-impact-mxi-desktop", "octane-impact-ssi-desktop", "octane-impact-stop", "octane-impact-stop-cut", "octane-logon", "octane-mp-desktop", "octane-net", "octane-profile",
-              "octane-restart", "octane-serial", "octane-stop", "octane2-audio", "octane2-desktop", "octane2-mp-desktop",
+              "octane-restart", "octane-serial", "octane-stop", "octane2-audio", "octane2-audio-install", "octane2-desktop", "octane2-mp-desktop",
               "octane2-vpro-desktop", "octane2-vpro-gdi-scene", "octane2-vpro-gl-scene", "octane2-vpro-stop", "octane2-vpro-stop-cut",
               "octane2-net", "octane2-serial",
               "octane-vga-setup", "octane2-vga-setup", "octane-vga-mp-setup")
@@ -6489,7 +6489,7 @@ class Ip35Ip30DispatchTest(unittest.TestCase):
         "fuel-vpro-gdi-scene": "fuel-vpro-setup", "fuel-vpro-gl-scene": "fuel-vpro-setup",
         "tezro-vpro-desktop": "tezro-vpro-up-setup", "tezro-vpro-gdi-scene": "tezro-vpro-up-setup", "tezro-vpro-stop": "tezro-vpro-up-setup",
         "octane-desktop": "octane-vga-setup", "octane-prom-desktop": "octane-vga-setup", "octane-logon": "octane-vga-setup", "octane-audio-install": "octane-vga-setup",
-        "octane-audio": "octane-vga-setup", "octane2-audio": "octane2-vga-setup", "octane-stop": "octane-vga-setup",
+        "octane-audio": "octane-vga-setup", "octane2-audio": "octane2-vga-setup", "octane2-audio-install": "octane2-vga-setup", "octane-stop": "octane-vga-setup",
         "octane2-desktop": "octane2-vga-setup", "octane2-prom-desktop": "octane2-vga-setup",
         "octane-impact-desktop": "octane-setup", "octane-impact-stop": "octane-setup", "octane-impact-stop-cut": "octane-setup",
         "octane-impact-ssi-desktop": "octane-setup", "octane-impact-mxi-desktop": "octane-setup",
@@ -6636,6 +6636,12 @@ class Ip35Ip30DispatchTest(unittest.TestCase):
     def test_the_octane_audio_checks_boot_the_setup_disk_and_stage_the_tone_and_audiotool(self):
         self.assertIn("octane-audio|octane2-audio) cp \"$BUILD/tests/audiotool.exe\"", self.BOOT)
         self.assertIn('files="/o/tone.wav /o/audiotool.exe"; record_input', self.BOOT)
+
+    def test_the_octane2_audio_install_check_leaves_a_disk_octane2_audio_can_boot(self):
+        self.assertRegex(self.BOOT, r"octane2-audio-install\|[^)]*\) audio_install_disk rad1")
+        self.assertRegex(self.BOOT, r"octane2-audio-install\) port=ip30 machine=octane2 mem=256M .* audio=1 install=1")
+        # INSTALL_DISK boots must still feed the wave-in input
+        self.assertRegex(self.BOOT, r"case \$check in [^\n]*\|octane2-audio[|)][^\n]*record_input ;; esac")
 
     def test_a_check_of_another_family_is_not_dispatched(self):
         r = self.run_for("origin200-desktop")
@@ -8342,7 +8348,7 @@ class OriginRecordTest(unittest.TestCase):
         self.assertNotIn("r e c spc 4 4 1 0 0", " ".join(c.split()[1] for c in self.seq("origin2000-audio.script", "origin2000-audio") if c.startswith("sendkey")))
 
     def test_boot_feeds_the_input_and_compares_the_recording_in_the_origin_branch(self):
-        self.assertIn("case $check in o2-audio|octane-audio|origin2000-audio|onyx2-audio|origin2000-audio-bus1|origin200-audio) record_input ;; esac", self.BOOT)
+        self.assertIn("case $check in o2-audio|octane-audio|octane2-audio|origin2000-audio|onyx2-audio|origin2000-audio-bus1|origin200-audio) record_input ;; esac", self.BOOT)
         self.assertIn("out.frequency=44100,out.channels=2$inwav -global $audio_global", self.BOOT)
         self.assertRegex(self.BOOT, r'bootcheck" audio "\$here/checks/\$toml.toml" "\$out/audio.wav" >"\$out/audio.txt" \|\| audio_rc=1\n\s+cat "\$out/audio.txt"\n\s+record_check\n\s+fi\n\s+audiotool_log')
 

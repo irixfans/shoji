@@ -33,7 +33,7 @@
 #          NAME-net-address-override (NAME-net for indy, indigo2, o2, octane, origin200, origin300, fuel, origin350, tezro and onyx350, with a user NetworkAddress written
 #          on the run's disk copy, which the guest's frames must then carry)
 #          octane2-net, octane2-serial (octane-net and octane-serial on the Octane2, from octane2-vga-setup's disk)
-#          octane2-audio (octane-audio on the Octane2, from octane2-vga-setup's disk)
+#          octane2-audio, octane2-audio-install (octane-audio and octane-audio-install on the Octane2, from octane2-vga-setup's disk)
 #          octane-audio (the Octane with rad1.sys on its onboard RAD1: mplay32 plays a known 48 kHz stereo WAV from D:, QEMU's wav audiodev on the RAD1 records it, and
 #          the capture is compared with the source as o2-audio does)
 #          octane-net (octane-desktop with ioc3net.sys on the onboard IOC3's Ethernet, on a tap device in a private network namespace: NT's ping and the host's ping each get ten replies, as origin350-net)
@@ -1362,7 +1362,7 @@ ip35_ip30_setup_for() {
   fuel-prom-desktop) want=fuel-setup; [ -z "${isp_card:-}" ] || want=fuel-isp-setup; [ -z "${audio_ip35:-}" ] || want=fuel-audio-setup; [ -z "${usb_fuel:-}" ] || want=fuel-usb-setup; [ -z "${vpro_prom:-}" ] || want=fuel-vpro-setup ;;
   fuel-head-e-isp) want=fuel-isp-setup ;;
   octane-desktop|octane-prom-desktop|octane-prom-memory|octane-logon|octane-stop|octane-audio|octane-audio-install|octane-net|octane-serial) want=octane-vga-setup ;;
-  octane2-desktop|octane2-prom-desktop|octane2-prom-memory|octane2-audio|octane2-net|octane2-serial) want=octane2-vga-setup ;;
+  octane2-desktop|octane2-prom-desktop|octane2-prom-memory|octane2-audio|octane2-audio-install|octane2-net|octane2-serial) want=octane2-vga-setup ;;
   octane-impact-desktop|octane-impact-ssi-desktop|octane-impact-mxi-desktop|octane-impact-gdi-scene|octane-impact-gl-scene|octane-impact-stop|octane-impact-stop-cut) want=octane-setup ;;
   octane2-vpro-desktop|octane2-vpro-gdi-scene|octane2-vpro-gl-scene|octane2-vpro-stop|octane2-vpro-stop-cut) want=octane2-setup ;;
   octane-mp-desktop) want=octane-vga-mp-setup ;;
@@ -2145,6 +2145,8 @@ octane-audio-install) port=ip30 machine=octane mem=128M secs=${SECS:-2400} displ
   qemu_extra="-device VGA,bus=pci,addr=5,romfile=" ;;
 octane2-audio) port=ip30 machine=octane2 mem=256M secs=${SECS:-2400} display=1 desktop=1 audio=1
   qemu_extra="-device VGA,bus=pci,addr=5,romfile=" ;;
+octane2-audio-install) port=ip30 machine=octane2 mem=256M secs=${SECS:-2400} display=1 desktop=1 audio=1 install=1
+  qemu_extra="-device VGA,bus=pci,addr=5,romfile=" ;;
 # the machine's own Ethernet (the IOC3's) on a tap device, and the IOC3's port B on a host socket
 octane-net) port=ip30 machine=octane mem=128M secs=${SECS:-2400} serial=net
   qemu_extra="-device VGA,bus=pci,addr=5,romfile= -nic tap,id=n0,ifname=tap0,script=,downscript= -object filter-dump,id=fd,netdev=n0,file=$out/net.pcap" ;;
@@ -2351,7 +2353,7 @@ if [ -n "${INSTALL_DISK:-}" ]; then
   # the disk a driver install check left: boot it as it is, with its provenance, and no hand-made registry or files
   mkdir -p "$out/disk"; cp --sparse=always "$INSTALL_DISK" "$out/disk/big.img"
   if [ -f "${INSTALL_DISK%/*}/provenance.toml" ]; then cp "${INSTALL_DISK%/*}/provenance.toml" "$out/disk/"; export BOOTCHECK_PROVENANCE="$out/disk/provenance.toml"; fi
-  case $check in o2-audio|octane-audio|origin2000-audio|onyx2-audio|origin2000-audio-bus1|origin200-audio) record_input ;; esac
+  case $check in o2-audio|octane-audio|octane2-audio|origin2000-audio|onyx2-audio|origin2000-audio-bus1|origin200-audio) record_input ;; esac
 elif [ -n "$setup_check" ]; then
   use_setup_disk
   # the bench INF's Run value starts D:\BENCH.BAT after logon, so a test program needs no registry edit. dump: stopdesk.exe, which raises its hard error a minute
@@ -2423,7 +2425,7 @@ elif [ -n "$setup_check" ]; then
     # no driver is installed here: D: holds an OEM driver disk (oemsetup.inf, the files, a tag file) for the Multimedia applet's Add button
     o2-audio-install) audio_install_disk maceaud; files=$audio_files ;;
     indy-audio-install|indigo2-audio-install) audio_install_disk hal2; files=$audio_files ;;
-    octane-audio-install|origin200-audio-install|origin2000-audio-install|onyx2-audio-install) audio_install_disk rad1; files=$audio_files ;;
+    octane2-audio-install|octane-audio-install|origin200-audio-install|origin2000-audio-install|onyx2-audio-install) audio_install_disk rad1; files=$audio_files ;;
     # work pinned to each processor in turn; the program writes D:\MPTEST.TXT, which the host waits for and reads off the kept disk
     octane-mp-desktop|octane2-mp-desktop) bench=mptest.exe ;;
     # the batch file finds COM1 itself and starts from the bench INF's Run value, as origin2000-serial's; the host peer is on the IOC3's port B
