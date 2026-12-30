@@ -514,4 +514,7 @@ Each entry is one run or one fix, oldest first. Times are the evidence folders' 
   the new pair failed only because the check file still named the kernel pair's
   file sizes. Boot log:
   [indigo2-express-copy-20261229.boot.txt](windy/indigo2-express-copy-20261229.boot.txt).
-  Scene: [indigo2-express-copy-20261229.png](windy/indigo2-express-copy-20261229.png).
+  Scene: [indigo2-express-copy-20261229.png](windy/indigo2-express-copy-20261229.png). With the test
+  bench holding the PROM's pair, `indigo2-express-gdi`, `-gdi-kernel`,
+  `-desktop`, `-poweroff` and `-blank-iso-setup` (39 of 39 install assertions)
+  passed.
