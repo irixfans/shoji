@@ -1,0 +1,163 @@
+main = "9e9a4c82d"
+qemu = "sgi-origami-11.1.90-24"
+iris = "2311cb13d"
+
+[[run]]
+check = "fuel-usb-setup"
+date = 2026-12-30T07:12:28-07:00
+verdict = "pass"
+
+[[run]]
+check = "fuel-audio-setup"
+date = 2026-12-30T07:13:42-07:00
+verdict = "pass"
+
+[[run]]
+check = "fuel-vpro-setup"
+date = 2026-12-30T07:13:58-07:00
+verdict = "pass"
+
+[[run]]
+check = "origin350-setup"
+date = 2026-12-30T07:15:12-07:00
+verdict = "pass"
+
+[[run]]
+check = "origin350-up-setup"
+date = 2026-12-30T07:21:49-07:00
+verdict = "pass"
+
+[[run]]
+check = "origin350-audio-up-setup"
+date = 2026-12-30T07:25:18-07:00
+verdict = "pass"
+
+[[run]]
+check = "origin350-server-setup"
+date = 2026-12-30T07:26:29-07:00
+verdict = "pass"
+
+[[run]]
+check = "origin350-usb-setup"
+date = 2026-12-30T07:27:26-07:00
+verdict = "pass"
+
+[[run]]
+check = "onyx350-setup"
+date = 2026-12-30T07:30:36-07:00
+verdict = "pass"
+
+[[run]]
+check = "onyx350-up-setup"
+date = 2026-12-30T07:48:35-07:00
+verdict = "pass"
+
+[[run]]
+check = "onyx350-audio-up-setup"
+date = 2026-12-30T07:51:39-07:00
+verdict = "pass"
+
+[[run]]
+check = "onyx350-server-setup"
+date = 2026-12-30T07:52:25-07:00
+verdict = "pass"
+
+[[run]]
+check = "onyx350-usb-setup"
+date = 2026-12-30T08:00:26-07:00
+verdict = "pass"
+
+[[run]]
+check = "onyx350-kona-up-setup"
+date = 2026-12-30T08:00:39-07:00
+verdict = "pass"
+
+[[run]]
+check = "onyx350-vpro-up-setup"
+date = 2026-12-30T08:01:05-07:00
+verdict = "pass"
+
+[[run]]
+check = "tezro-setup"
+date = 2026-12-30T08:01:52-07:00
+verdict = "pass"
+
+[[run]]
+check = "tezro-up-setup"
+date = 2026-12-30T08:02:05-07:00
+verdict = "pass"
+
+[[run]]
+check = "tezro-audio-up-setup"
+date = 2026-12-30T08:53:43-07:00
+verdict = "pass"
+
+[[run]]
+check = "tezro-server-setup"
+date = 2026-12-30T08:54:36-07:00
+verdict = "pass"
+
+[[run]]
+check = "tezro-usb-setup"
+date = 2026-12-30T09:07:11-07:00
+verdict = "pass"
+
+[[run]]
+check = "tezro-vpro-up-setup"
+date = 2026-12-30T09:07:31-07:00
+verdict = "pass"
+
+[[run]]
+check = "origin300-iso-setup"
+date = 2026-12-30T09:08:57-07:00
+verdict = "pass"
+
+[[run]]
+check = "origin300-blank-iso-setup"
+date = 2026-12-30T09:10:42-07:00
+verdict = "pass"
+
+[[run]]
+check = "origin300-dualnet-iso-setup"
+date = 2026-12-30T09:09:30-07:00
+verdict = "pass"
+
+[[run]]
+check = "fuel-vpro-iso-setup"
+date = 2026-12-30T09:21:08-07:00
+verdict = "pass"
+
+[[run]]
+check = "fuel-vpro-blank-iso-setup"
+date = 2026-12-30T09:29:14-07:00
+verdict = "pass"
+
+[[run]]
+check = "origin350-iso-setup"
+date = 2026-12-30T09:33:30-07:00
+verdict = "pass"
+
+[[run]]
+check = "tezro-iso-setup"
+date = 2026-12-30T09:35:45-07:00
+verdict = "pass"
+
+[[run]]
+check = "tezro-vpro-iso-setup"
+date = 2026-12-30T09:39:32-07:00
+verdict = "pass"
+
+[[run]]
+check = "onyx350-iso-setup"
+date = 2026-12-30T09:39:31-07:00
+verdict = "pass"
+
+[[run]]
+check = "onyx350-vpro-iso-setup"
+date = 2026-12-30T09:41:05-07:00
+verdict = "pass"
+
+[[run]]
+check = "onyx350-kona-iso-setup"
+date = 2026-12-30T09:42:47-07:00
+verdict = "pass"
