@@ -303,3 +303,39 @@ The NT layer (`ip22chain`, 78,360 bytes) and its record page (512) fit the last 
 the layer alone would give 49,765 bytes, which nothing needs yet. With the `COMPONENT` words swapped as above, the
 little-endian image reaches the PROM's menu; the big-endian link, which packs nothing, boots IRIX to
 `indy-6522 console login:`. No slot was attached to either image, so the layer has not run from one.
+
+## 2026-12-30: NT boots from the translated little-endian image
+
+Units of `r35`, every one taken as passing (`--trap-missing`; three routines trap and were not reached), facts of chips
+`81d9b0a4b874`, which types all of the PROM's data: `recomp-link` accepts the little-endian image with no scratch copy
+of the data. 0xbfc7c2cc is still marked unsure. iris `402f7f4c` (v2026.12.29), `indy_ip24`, 256 MiB, EEROM word 0
+0xfbff, a copy of the disk the Indy's Setup check made, the layer in its slot (`recomp-link --layer`, 0x136a4 bytes at
+0xbfc33e00).
+
+The stops on the way, in order:
+
+- The disk read hung in `doscsi`. SGI sets the HPC3 up for big-endian DMA (the channel reported big-endian
+  descriptors), and then the chain builder stored its flags and count as a byte and a halfword at big-endian offsets.
+- The PROM reached its menu and never autobooted: `pon_morediags` returned 0x200, the SCSI self-test. Every inquiry
+  went to id 0, the host, because the test loads a number's low byte at offset 3 of the word that holds it.
+- With that fixed, ids 1 and 3 to 7 still failed with "command timeout": the driver's 3 selection retries were stored
+  as the bytes 0 0 0 3 and read back as 0x03000000.
+
+Then the PROM autoboots, `nt_start` enters the layer (`entered from the PROM: layer 78756 bytes, RAM 256 MiB from its
+banks`), the loader runs `Windy HAL (IP24 Indy)` and NT 4.0 SP1 comes up to the logon dialog, and after logon to the
+desktop. The guest's own report gives `System: SGI-IP22`, `MIPS-R4400`, 1 processor, newport at 1280 x 1024 x 256.
+`bootcheck verify` of `indy-desktop` passes on that run once its marker for `ip22/prom`'s hand-over line is removed.
+The run was driven by hand-built steps, not by a check in `tools/bootcheck`, so nothing keeps it working.
+
+![the desktop](recomp-indy/le-nt-desktop-20261230.png)
+
+The big-endian image of the same units boots IRIX to `indy-6522 console login:`.
+
+Seen and not fixed:
+
+- The graphical menu ignores the keyboard. The translation of the keyboard and mouse strategy routine (0xbfc20e84)
+  lost SGI's jump table on the function code, and the check rates it `differs`; the driver then sends Set LEDs without
+  end. Autoboot does not pass through the menu.
+- The two new rules for big-endian byte places see only constant addresses and literal stores. A pointer built at run
+  time that reads part of a word is still wrong on a little-endian CPU.
+- Not listened to: the boot sounds, some of whose ranges chips now types as bytes. Not run: hardware, QEMU.
