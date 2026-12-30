@@ -52,6 +52,21 @@ def build(out: pathlib.Path, label: str = "FUELISP", name: str = "FUELINTX.TXT",
         out.write_bytes(bytes(mbr) + bytes((START - 1) * 512) + body + part.read_bytes())
 
 
+def blank(out: pathlib.Path, gib: int) -> None:
+    """An empty FAT16 logical drive on a sparse gib GiB disk (64 KiB clusters), for a file the system volume cannot hold."""
+    sectors, first = gib * 2097152, START + START
+    entry = lambda typ, size: struct.pack("<B3sB3sII", 0, b"\xfe\xff\xff", typ, b"\xfe\xff\xff", START, size)
+    with out.open("wb") as f:
+        f.truncate(sectors * 512)
+        for at, sig, table in ((0, 0x504D5544, entry(0x05, sectors - START)), (START * 512, 0, entry(0x06, sectors - first))):
+            sector = bytearray(512)
+            sector[0x1B8:0x1BC], sector[446:462], sector[510:] = struct.pack("<I", sig), table, b"\x55\xaa"
+            f.seek(at)
+            f.write(sector)
+    subprocess.run(["mformat", "-i", f"{out}@@{first * 512}", "-T", str(sectors - first), "-h", "64", "-s", "32", "-H", str(first), "-c", "128", "-v", "DUMP", "::"],
+                   check=True, env={"MTOOLS_SKIP_CHECK": "1", "PATH": "/usr/bin:/bin"})
+
+
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("out", type=pathlib.Path)
@@ -61,7 +76,11 @@ if __name__ == "__main__":
     ap.add_argument("--signature", type=lambda s: int(s, 16), default=0x31534946)
     ap.add_argument("--logical", action="store_true")
     ap.add_argument("--copy", type=pathlib.Path)
+    ap.add_argument("--blank-gib", type=int, default=0, help="an empty logical volume of this size instead")
     a = ap.parse_args()
+    if a.blank_gib:
+        blank(a.out, a.blank_gib)
+        raise SystemExit
     data = pattern(a.bytes) if a.bytes else b"fuel head E option card\r\n"
     build(a.out, a.label, a.file, data, a.signature, a.logical)
     if a.copy:

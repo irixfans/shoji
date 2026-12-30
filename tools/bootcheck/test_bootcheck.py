@@ -3257,8 +3257,22 @@ class Ip35CrashChecksTest(unittest.TestCase):
             blobs = bc.tomllib.loads((HERE / "checks" / f"{name}.toml").read_text())["blob"]
             self.assertEqual([b for b in blobs if "sha256" in b], [b for b in ref if "sha256" in b], name)
             (size,) = [b["re"] for b in blobs if b["name"] == "dump-dir"]
-            want = 512 * 1024 * 1024 - 28 * 4096 + 4096 if name == "origin300-dump" else 256 * 1024 * 1024 + 4096 - self.firmware_pages() * 4096
+            # the Origin 350's header lists 2 GiB less the stage's pages (the 208, 30 low, 2 at 0x82000, 1 at 512 MiB), with pages 0 and 1 twice
+            want = 512 * 1024 * 1024 - 28 * 4096 + 4096 if name == "origin300-dump" else 2 * 1024 * 1024 * 1024 - (self.firmware_pages() + 33 - 2) * 4096 + 4096
             self.assertIn(f"{want} ", size, "NT's memory less the stage's pages it leaves out, and the 4 KiB header")
+
+    @unittest.skipUnless(shutil.which("mformat") and shutil.which("mdir"), "needs mtools")
+    def test_the_dump_disk_is_one_empty_logical_volume_at_sector_64(self):
+        loader = importlib.machinery.SourceFileLoader("ispdisk", str(HERE / "ispdisk"))
+        mod = importlib.util.module_from_spec(importlib.util.spec_from_loader("ispdisk", loader))
+        loader.exec_module(mod)
+        with tempfile.TemporaryDirectory() as d:
+            disk = pathlib.Path(d) / "dump.img"
+            mod.blank(disk, 3)
+            mbr = disk.read_bytes()[:512]
+            self.assertEqual((mbr[450], disk.stat().st_size), (0x05, 3 << 30), "an extended partition, so E: and not a letter ahead of D:")
+            r = subprocess.run(["mdir", "-i", f"{disk}@@32768", "::/"], capture_output=True, text=True, env={"MTOOLS_SKIP_CHECK": "1", "PATH": "/usr/bin:/bin"})
+            self.assertEqual(r.returncode, 0, r.stderr)
 
     def test_the_profile_checks_ask_what_the_two_processor_origin200_check_asks(self):
         ref = bc.tomllib.loads((HERE / "checks" / "origin200-mp-profile.toml").read_text())["blob"]
@@ -3298,7 +3312,7 @@ class Ip35CrashChecksTest(unittest.TestCase):
         text = (HERE / "boot").read_text()
         for line in ("origin300-dump) check=origin300-desktop; dump_check=1; export SETUP_CRASHDUMP=1",
                      "origin300-profile) check=origin300-desktop; profile_check=1",
-                     "origin350-dump) check=origin350-mp-prom-desktop; dump_check=1; export SETUP_CRASHDUMP=1",
+                     "origin350-dump) check=origin350-mp-prom-desktop; dump_check=1; export SETUP_CRASHDUMP=1 SETUP_DISK_GIB=3; dump_disk=1",
                      "origin350-profile) check=origin350-mp-prom-desktop; profile_check=1",
                      "origin300-desktop) [ -z \"$stop_check$dump_check$profile_check\" ] || { bench=stopdesk.exe",
                      "[ -z \"$dump_check$profile_check\" ] || crash_bench_put"):

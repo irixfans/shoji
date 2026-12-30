@@ -99,7 +99,8 @@
 #          o2-highmem (o2-profile with highmem.exe in place of proftest.exe: uncached reads into 640 MiB, compared; needs BUILD/tests/highmem.exe)
 #          octane-restart (octane-desktop, then Ctrl+Esc, U, Alt+R and Return from the desktop: NT restarts through HalReturnToFirmware, HEART's reset bit brings the stage and NT back to logon and the desktop a second time)
 #          origin300-dump, origin350-dump, origin300-profile, origin350-profile (origin200-dump's and origin200-profile's on origin300-desktop's machine and origin350-mp-prom-desktop's: the dump's Setup disk is
-#          made with bench/dumpon.inf as origin200-dump's is, so it is a disk of its own; needs BUILD/tests/stopdesk.exe and proftest.exe; the Origin 350's restart goes back through the stock PROM)
+#          made with bench/dumpon.inf as origin200-dump's is, so it is a disk of its own; needs BUILD/tests/stopdesk.exe and proftest.exe; the Origin 350's restart goes back through the stock PROM,
+#          and its dump of 2 GiB takes a 3 GiB disk for the pagefile and a second one, E:, for MEMORY.DMP)
 #          indy-dump, indigo2-dump (indy-desktop's and indigo2-desktop's machines on a Setup disk made with bench/dumpon.inf and stopdesk.exe (no `ack`) from the bench INF's Run value, as origin200-dump:
 #          the hard error bug-checks a minute after logon, the dump is written through the HAL's crash dump registers, NT restarts, and the second boot's session manager copies the pagefile to
 #          D:\WINNT\MEMORY.DMP, whose size and header the host reads from the kept disk; needs BUILD/tests/stopdesk.exe)
@@ -702,7 +703,7 @@ esac
 dualnet=""
 case $check in origin300-dualnet) check=origin300-desktop; dualnet=1 ;; esac
 # the dump check is origin200-desktop with a crash and a second boot, the profile check one with a profiling program; the Indy and Indigo2 have both on their desktop checks
-dump_check="" profile_check="" profile_arg=""
+dump_check="" dump_disk="" profile_check="" profile_arg=""
 case $check in
 origin200-dump|indy-dump|indigo2-dump) check=${check%-dump}-desktop; dump_check=1; export SETUP_CRASHDUMP=1 ;;
 origin200-mp-dump) check=origin200-mp-desktop; dump_check=1; export SETUP_CRASHDUMP=1 ;;
@@ -716,7 +717,8 @@ octane-dump) check=octane-desktop; dump_check=1; export SETUP_CRASHDUMP=1 ;;
 octane-profile) check=octane-desktop; profile_check=1 ;;
 origin300-dump) check=origin300-desktop; dump_check=1; export SETUP_CRASHDUMP=1 ;;
 origin300-profile) check=origin300-desktop; profile_check=1 ;;
-origin350-dump) check=origin350-mp-prom-desktop; dump_check=1; export SETUP_CRASHDUMP=1 ;;
+# 2 GiB of RAM: the pagefile needs a 3 GiB disk, and MEMORY.DMP then goes to E:, a second disk
+origin350-dump) check=origin350-mp-prom-desktop; dump_check=1; export SETUP_CRASHDUMP=1 SETUP_DISK_GIB=3; dump_disk=1 DUMP_AFTER=${DUMP_AFTER:-1500} ;;
 origin350-profile) check=origin350-mp-prom-desktop; profile_check=1 ;;
 # a 1 GiB MEMORY.DMP does not fit beside the pagefile on the usual 2 GiB disk
 o2-dump) check=o2-prom-desktop; dump_check=1; export SETUP_CRASHDUMP=1 SETUP_DISK_GIB=3 ;;
@@ -750,7 +752,14 @@ bench_batch() { local f=$1; shift; { printf '%s\r\n' '@echo off' "$@"; } >"$f"; 
 # The dump check's stopdesk.exe or the profile check's proftest.exe, started from BENCH.BAT, on D: of the run's disk
 crash_bench_put() {
   local exe=stopdesk.exe; [ -z "$profile_check" ] || exe=${report:-proftest}.exe
-  bench_batch "$out/BENCH.BAT" "D:\\$exe"
+  local reg=()
+  if [ -n "$dump_disk" ]; then
+    printf '%s\r\n' REGEDIT4 '' '[HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Control\CrashControl]' '"DumpFile"="E:\\MEMORY.DMP"' '' >"$out/DUMPFILE.REG"
+    ctr python3 -I /src/tools/bootcheck/ispdisk /o/dump.img --blank-gib 3 || exit 1
+    bench_put /o/DUMPFILE.REG
+    reg=('regedit /s D:\DUMPFILE.REG')
+  fi
+  bench_batch "$out/BENCH.BAT" "${reg[@]}" "D:\\$exe"
   cp "$BUILD/tests/$exe" "$out/"
   bench_put /o/BENCH.BAT /o/$exe
 }
@@ -771,7 +780,10 @@ crash_run_env() {
 # What the host reads off the kept disk after a dump or profile run: the dump's directory entry and first page, or the profile program's report. Adds the blobs to shotargs.
 crash_blobs() {
   if [ -n "$dump_check" ]; then
-    ctr sh -c "export MTOOLS_SKIP_CHECK=1; mdir -i /o/disk/big.img@@$(d_offset) ::/WINNT/MEMORY.DMP >/o/dump-dir.txt 2>&1; mcopy -n -i /o/disk/big.img@@$(d_offset) ::/WINNT/MEMORY.DMP - 2>/dev/null | head -c 4096 >/o/dump-head.bin" || :
+    local dmp="/o/disk/big.img@@$(d_offset) ::/WINNT/MEMORY.DMP"
+    # ispdisk's logical drive starts at sector 64
+    [ -z "$dump_disk" ] || dmp="/o/dump.img@@32768 ::/MEMORY.DMP"
+    ctr sh -c "export MTOOLS_SKIP_CHECK=1; mdir -i $dmp >/o/dump-dir.txt 2>&1; mcopy -n -i $dmp - 2>/dev/null | head -c 4096 >/o/dump-head.bin" || :
     shotargs="$shotargs --blob dump-dir=$out/dump-dir.txt --blob dump-head=$out/dump-head.bin"
   fi
   if [ -n "$profile_check" ]; then
@@ -1851,6 +1863,7 @@ case $check in origin350-prom-stage|origin350-prom-boot|origin350-prom-desktop|o
     # QEMU's Cirrus CL-GD5446 is the headless console, a bench display in device 2 of $vgabus's head, where the IO9's second connector is (inferred)
     nt_disk="-drive if=none,id=d0,file=$out/disk/big.img,format=raw$nt_snapshot -device scsi-hd,bus=scsi.0,scsi-id=1,drive=d0 -device cirrus-vga,bus=$vgabus,addr=2,romfile= $usb_card"
     [ -z "$kona_prom" ] || nt_disk="${nt_disk/-device cirrus-vga,bus=$vgabus,addr=2,romfile=/-device sgi-kona,slot=widget-10,product=ir4}"
+    [ -z "$dump_disk" ] || nt_disk="$nt_disk -drive if=none,id=dmp,file=$out/dump.img,format=raw -device scsi-hd,bus=scsi.0,scsi-id=3,drive=dmp"
     stop=2
     [ $check != origin350-prom-boot ] || { shots="5@$("$here/bootcheck" gate "$here/checks/$toml.toml" logon):$out/logon.ppm"; shotargs="--shot logon=$out/logon.ppm"; }
   fi
