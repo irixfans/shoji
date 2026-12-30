@@ -366,7 +366,12 @@ impl State {
                 }
                 assert_eq!(link & 6, LINK_QH, "the periodic list holds something that is not a queue head");
                 let qh = link & !0x1f;
-                if self.rd(qh + 8) & 0xff & (1 << uframe) != 0 {
+                let info2 = self.rd(qh + 8);
+                // EHCI 1.0 3.6.2 and 4.10.7: either field zero in a periodic queue head is undefined, halted or not
+                if (info2 & 0xff == 0 || info2 >> 30 == 0) && !self.problems.iter().any(|p| p.starts_with("periodic queue head")) {
+                    self.problems.push(std::format!("periodic queue head at {qh:#x} has no S-mask or multiplier: {info2:#x}"));
+                }
+                if info2 & 0xff & (1 << uframe) != 0 {
                     self.visit(qh, true);
                 }
                 link = self.rd(qh);

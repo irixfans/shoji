@@ -268,9 +268,11 @@ impl<B: Block, P: Pool> Ehci<B, P> {
         for i in 0..FRAME_LIST_ENTRIES {
             self.pool.write32(FRAME_LIST + 4 * i, sentinel);
         }
-        // both heads are halted queues that never run a transaction: S-mask 0 keeps the periodic one out of
-        // every microframe, the H bit marks the async one as the head of the reclamation list
+        // both heads are halted queues, so neither runs a transaction; the H bit marks the async one as the head of
+        // the reclamation list. A periodic queue head needs an S-mask and a multiplier all the same (EHCI 1.0 4.10.7, 3.6.2)
         self.pool.write32(SENTINEL_QH + QH_NEXT, LINK_T);
+        self.pool.write32(SENTINEL_QH + QH_INFO1, QH_HIGH_SPEED);
+        self.pool.write32(SENTINEL_QH + QH_INFO2, 1 << 30 | 0x01);
         self.pool.write32(SENTINEL_QH + QH_OV_NEXT, LINK_T);
         self.pool.write32(SENTINEL_QH + QH_OV_ALT, LINK_T);
         self.pool.write32(SENTINEL_QH + QH_OV_TOKEN, QTD_HALT);
