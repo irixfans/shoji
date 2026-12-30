@@ -86,4 +86,13 @@ mod tests {
             assert!(raise < f.find(step).unwrap(), "{step} runs before the raise, where the driver's thread can still store to the board");
         }
     }
+
+    #[test]
+    fn the_vga_card_is_taken_back_and_written_above_every_driver_thread() {
+        let src = include_str!("exports.rs");
+        let f = &src[src.find("fn display_on_vga").unwrap()..];
+        let f = &f[..f.find("\n}\n").unwrap()];
+        let raise = f.find("let _raised = Raised::new(").expect("the font is loaded at the caller's IRQL");
+        assert!(raise < f.find("t.reclaim(font)").unwrap() && raise < f.find("t.write(text)").unwrap());
+    }
 }

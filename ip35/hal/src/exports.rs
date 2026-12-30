@@ -1472,6 +1472,8 @@ unsafe fn display_on_vga(state: &mut State, text: &[u8]) {
         state.hal_owns_display = true;
     }
     if let (Some(font), Vga::Ready(t)) = (state.vga_font.as_ref(), &mut state.vga) {
+        // a print at the caller's level lets the display driver's thread in part way through the font load, and its writes land on our registers
+        let _raised = Raised::new(|level| KeSwapIrql(level), IRQL_HIGH, false, text);
         if !state.hal_owns_display {
             // bench drivers print through HalDisplayString while Win32 starts; retaking the card then rewrites registers vga.sys is part way through
             if !vga::is_stop_text(text) {
