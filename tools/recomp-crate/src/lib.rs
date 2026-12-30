@@ -959,7 +959,10 @@ pub fn generate_for(
         }
         fs::write(src.join("hooks.rs"), mods)?;
         lib += "#[cfg(target_endian = \"little\")]\npub mod hooks;\n";
-        // the hooks share their structures with the ARC layer
+    }
+    // the O2's hooks share their structures with the ARC layer
+    if image.name == "o2" && !hooked.is_empty() {
+        let dir = hand_dir.unwrap_or(Path::new("."));
         let arcfw = dir.join("../../crates/arcfw").canonicalize()?;
         let mut text = fs::read_to_string(&manifest)?;
         text += &format!(

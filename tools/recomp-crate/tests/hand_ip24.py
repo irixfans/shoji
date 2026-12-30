@@ -1,11 +1,17 @@
 """Run by hand_ip24.rs on the linked image (ELF, ORDER): the reset entry and the exception handler against the Indy's
 reset spec, with a stand-in memory controller holding one 16 MiB bank. The model is ours, not the part."""
 import os
+import pathlib
 import subprocess
+import sys
 import unittest
 
 import unicorn
 from unicorn import mips_const as mc
+
+# the packer whose slot the NT hook reads
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[3] / "tools/pack"))
+import layerslot  # noqa: E402
 
 ELF = os.environ["ELF"]
 BIG = os.environ["ORDER"] == "mips"
@@ -146,6 +152,61 @@ class Devices(unittest.TestCase):
             want = [(0x1FA000D0, 4, 0x11223344), (0x1FBD9830, 1, 0x55), (0x1FBD9810, 2, 0x6677), (0x1FBD9858, 4, 0x8899AABB),
                     (0x1FA000F8, 4, 0xCCDDEEFF)]
         self.assertEqual(stores, want)
+
+
+class Start(unittest.TestCase):
+    """Start System's offer to NT: the ARC layer in a flash slot, entered with the banks moved to physical 0."""
+    VECTOR, FLUSH, SLOT = 0x88000800, 0xBFC7FE00, 0x60000
+    ENTRY, LAYER = 0xA0411000, bytes(range(256)) * 3
+
+    def board(self, slot=True, bank0=0x2320):
+        b, log = Cpu(), []
+        put = lambda at, v: b.uc.mem_write(at, v.to_bytes(4, ORDER))
+        put(0x1020, self.VECTOR)
+        put(self.VECTOR - 0x80000000 + 4 * 34, self.FLUSH)
+        b.uc.mem_write(self.FLUSH - 0xA0000000, (0x03E00008).to_bytes(4, ORDER) + bytes(4))
+        b.uc.hook_add(unicorn.UC_HOOK_CODE, lambda *a: log.append("flush"), None, self.FLUSH, self.FLUSH)
+        if slot:
+            data = layerslot.blob("ip22", self.LAYER)
+            b.uc.mem_write(ROM + self.SLOT, layerslot.table([(self.SLOT + 0x100, len(data))]))
+            b.uc.mem_write(ROM + self.SLOT + 0x100, data)
+        # one 16 MiB bank where SGI's PROM puts it, the others off
+        b.regs.update({MEMCFG0: bank0 << 16, MEMCFG1: 0})
+        b.uc.reg_write(mc.UC_MIPS_REG_29, 0xA87FE000)
+        b.uc.reg_write(mc.UC_MIPS_REG_31, self.FLUSH + 0x100)
+        entered = b.run(b.at["autoboot"] | 0xBFC00000, self.ENTRY, 3_000_000) if slot and not BIG and bank0 == 0x2320 else None
+        if entered is None:
+            self.assertTrue(b.run(b.at["autoboot"] | 0xBFC00000, self.FLUSH + 0x100, 3_000_000), b.out)
+        return b, log, entered
+
+    def test_autoboot_goes_on_without_a_layer_or_on_a_big_endian_cpu(self):
+        for slot in (False,) + ((True,) if BIG else ()):
+            b, log, _ = self.board(slot)
+            self.assertEqual((b.uc.reg_read(mc.UC_MIPS_REG_2), b.regs[MEMCFG0], log, b.out), (1, 0x2320 << 16, [], b""))
+
+    @unittest.skipIf(BIG, "the offer is the little-endian build's")
+    def test_banks_that_are_not_where_sgi_s_prom_puts_them_are_left_alone(self):
+        b, log, _ = self.board(bank0=0x2300)
+        self.assertEqual((b.regs[MEMCFG0], log), (0x2300 << 16, []))
+        self.assertIn(b"staying with the PROM", bytes(b.out))
+
+    @unittest.skipIf(BIG, "the offer is the little-endian build's")
+    def test_the_layer_is_entered_with_the_banks_at_zero_and_its_record(self):
+        b, log, entered = self.board()
+        self.assertTrue(entered, b.out)
+        self.assertEqual(log, ["flush"])
+        self.assertEqual((b.regs[MEMCFG0], b.regs[MEMCFG1]), (0x2300 << 16, 0))
+        self.assertEqual(b.uc.reg_read(mc.UC_MIPS_REG_4), 0xA0410000)
+        # written where the move takes them from: physical 0x411000 is offset 0x411000 of bank 0
+        self.assertEqual(bytes(b.uc.mem_read(RAM + 0x411000, len(self.LAYER))), self.LAYER)
+        rec = bytes(b.uc.mem_read(RAM + 0x410000, 0x100))
+        self.assertEqual((rec[:6], rec[8:12], rec[16:20]), (b"NTCL\x01\x16", (0xA0411000).to_bytes(4, "big"), (0x411000).to_bytes(4, "big")))
+        # one range: 16 MiB of free memory from page 0
+        self.assertEqual(rec[28:40], bytes([7, 0, 0, 0]) + (0).to_bytes(4, "big") + (0x1000).to_bytes(4, "big"))
+        # the pages the layer reads at entry: the marker, host id 0 and no environment seed
+        self.assertEqual(int.from_bytes(b.uc.mem_read(RAM + 0x60000, 4), ORDER), 0x1E11F00D)
+        self.assertEqual(bytes(b.uc.mem_read(RAM + 0x60004, 32)), bytes(32))
+        self.assertEqual(bytes(b.uc.mem_read(RAM + 0x62000, 0x1C00)), bytes(0x1C00))
 
 
 SIZES = 0x087C7AD8

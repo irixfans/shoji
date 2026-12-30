@@ -14,6 +14,8 @@ mod spill;
 mod fault;
 #[cfg(all(feature = "monitor-entry", target_pointer_width = "64"))]
 mod monitor;
+#[cfg(all(feature = "ip24-reset", target_pointer_width = "32", target_endian = "little"))]
+pub mod nt_ip24;
 #[cfg(target_pointer_width = "32")]
 mod o32;
 #[cfg(all(any(feature = "ip27-reset", feature = "ip35-reset"), target_pointer_width = "64"))]

@@ -182,6 +182,12 @@ the little-endian build only. `nt_start` offers the O2's Start System to the NT 
 console, environment, memory list and disks through the PROM's ARCS calls, and the display from GBE, so it needs
 `console=g`. The layer's tables are its own, built little-endian.
 
+The Indy's `nt_start` follows `autoboot`'s message, so it covers Start System and the power-on countdown. It takes the
+layer devarc builds for our little-endian Indy PROM (`sh devarc/build.sh ip22chain OUT`) from a flash slot, as
+[`tools/pack/layerslot.py`](../tools/pack/layerslot.py) lays one out, with the table at any 256-byte boundary. It moves
+the RAM banks from 0x08000000, where SGI's PROM puts them, to physical 0 and enters the layer; with no slot it returns.
+Nothing packs a slot into a translated image yet, and it has run only under Unicorn.
+
 The monitors' entry is `rt/`'s too (the crate's `monitor-entry` feature), for the IO6 and for the IP27's and IP35's
 second programs, with its Rust halves in each image's directory
 ([spec](../docs/research/specs/spec-fw-recomp-entry-io6.md)); `tools/recomp-crate/tests/hand_io6.rs` links and runs

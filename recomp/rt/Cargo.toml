@@ -19,4 +19,4 @@ monitor-entry = []
 
 [lints.rust]
 # keeps the device accessors out of line, so tools/recomp-devtrace can tell them from a routine's code
-unexpected_cfgs = { level = "warn", check-cfg = ["cfg(recomp_trace)"] }
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(recomp_trace)", "cfg(feature, values(\"nt-handover\"))"] }

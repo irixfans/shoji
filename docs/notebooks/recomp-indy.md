@@ -241,3 +241,15 @@ The every-unit little-endian image had next to no room: routing only the constan
 bytes over. So the next step for that image is flash space, not a cheaper accessor. GIO slots are not routed; whether
 REX3 needs it for byte accesses is not known. `recomp-devtrace` is a QEMU plugin, so it could not check this boot.
 
+## 2026-12-30: an NT start hook
+
+`hand/ip24/nt_start.rs` runs after the call `autoboot` makes once its message is drawn (0xbfc3e884). It finds a layer
+slot, writes the layer and its saved record where bank 0 will be at physical 0x410000, moves every bank down by
+0x08000000 and enters `ip22chain`, reusing our little-endian PROM's hand-over (`ip22/prom/src/handover.rs`).
+`tests/hand_ip24.py` checks it under Unicorn: with no slot, on a big-endian CPU, with banks elsewhere, and a whole
+hand-over from a slot `layerslot.py` built.
+
+Not run on iris: no tool packs a slot into the translated image, the little-endian image still needs data types, and
+the every-unit image has no flash to spare for a layer. Whether the layer comes up on a machine SGI's PROM set up
+(Newport, SCSI, caches) is not known.
+

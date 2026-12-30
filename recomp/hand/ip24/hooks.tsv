@@ -1,0 +1,2 @@
+# caller	callee it makes	module run after that call, little-endian	reason
+0xbfc3fd30	0xbfc3e884	nt_start	autoboot offers the boot to NT where it has drawn its message and not yet loaded

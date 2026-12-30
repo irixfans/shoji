@@ -840,7 +840,8 @@ pub fn banks(words: [u16; 4], mut out: impl FnMut(u32, u32)) {
     }
 }
 
-#[cfg(not(test))]
+// only the PROM's own build: the translated Indy PROM takes the part above and brings its own board
+#[cfg(all(not(test), feature = "nt-handover"))]
 mod board {
     use super::*;
     use crate::le;
@@ -889,7 +890,7 @@ mod board {
     }
 }
 
-#[cfg(not(test))]
+#[cfg(all(not(test), feature = "nt-handover"))]
 pub use board::enter_layer;
 
 /// The record's board number, `chainload::saved::Board::Ip22`.
