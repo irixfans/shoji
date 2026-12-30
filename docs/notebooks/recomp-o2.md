@@ -1,5 +1,32 @@
 # O2 PROM from the decompile-to-Rust pipeline
 
+## 2026-12-30: the black screen is the tile list
+
+Units r33, facts of chips 7c8dd8e4, QEMU sgi-origami 11.1.90-24, the installed NT disk, `console=g` `AutoLoad=Yes`.
+
+**The black screen** is the GBE tile list and nothing else. 0x8100cb38 stores 24 halfword entries, tiles 0x00d7 to
+0x00ee, at 0xa0d60000 in the CPU's order; GBE reads them big-endian. With the little-endian PROM waiting and the screen
+black ([shot](recomp-o2/le-black-20261230.png)), the bytes of each halfword of the list were swapped over QEMU's gdb
+stub. The whole screen then appeared, with no other change ([shot](recomp-o2/le-tile-list-swapped-20261230.png)). The
+swap was for this test only.
+
+**What it waits for** is a key. The screen reads `Unable to boot; press any key to continue:`, and the PC is in the
+keyboard poll (0x8101ef3c).
+
+Two differences from SGI remain. The big-endian image of the same units draws a screen
+([shot](recomp-o2/be-autoboot-20261230.png)) identical, pixel for pixel, to SGI's 4.18 with the same settings.
+
+- SGI prints four lines about `/sash` before the prompt, and the little-endian PROM prints none. Its RAM holds
+  `OSLoader=` and `SystemPartition=` empty, where the big-endian one holds `OSLoader=sash`. That fits the unread flash
+  environment below; that it is the whole cause is not proven.
+- The `Continue` button's label is broken. The facts type the font bitmaps at 0x8105cffc, 0x8105d08c and 0x8105e2e4 as
+  glyph records (`unsigned char[4]`, `unsigned short[2]`), so the little-endian link leaves some of their halfwords
+  unswapped. The bitmap the console text uses, at 0x8105b970, is typed `unsigned short[2126]` and matches in both
+  images. The fix is the facts' types.
+
+r35 and r36 were not used: r35's O2 units have none for 0x81003ebc, which `hooks.tsv` names, and against this tree r36
+leaves 79 routines out.
+
 ## 2026-12-30: the chime plays; the little-endian PROM does not read the flash environment
 
 Units r33, facts of chips 7c8dd8e4, QEMU sgi-origami 11.1.90-24, `-trace mace_audio_write`.
