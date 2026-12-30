@@ -1,0 +1,9 @@
+# the commit that ran, before the branch was rebased; only the check's file size was wrong
+main = "f2f652b3b"
+qemu = "sgi-origami-11.1.90-24"
+iris = "2311cb13d"
+
+[[run]]
+check = "fuel-dump"
+date = 2026-12-30T08:42:22-07:00
+verdict = "fail"

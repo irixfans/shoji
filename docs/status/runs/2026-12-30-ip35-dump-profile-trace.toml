@@ -1,0 +1,9 @@
+# the commit that ran, before the branch was rebased; the bench's own winmsd took processor 1 from the program
+main = "2fcd9f8ec"
+qemu = "sgi-origami-11.1.90-24"
+iris = "2311cb13d"
+
+[[run]]
+check = "origin350-profile"
+date = 2026-12-30T08:31:22-07:00
+verdict = "fail"

@@ -477,7 +477,8 @@ the reader's own interface, so IPIs and interrupt masks go through the node-name
 processor and is written on each. Device interrupts are enabled for the first processor only.
 
 **Done on the Origin 350** (QEMU, not hardware): four processors under NT 4.0 Server (`origin350-mp-prom-desktop-server`) and two under Workstation, its licence limit
-([Origin 350 status](../status/ip35-origin-350.md)). The Onyx 350's four-processor check has not been run.
+([Origin 350 status](../status/ip35-origin-350.md)). Device interrupts are spread over the two processors of the first interface: the disk's and the Ethernet's
+stay on processor 0 and the IOC4's goes to processor 1 (`origin350-profile`). The Onyx 350's four-processor check has not been run.
 
 OrigiNT's design, with the Bedrock's four CPU slots per node. The `origin300` machine needs at least two CPUs and
 `origin350` four (observed, IP35 spike), so every stage parks the others from the start: devarc reads the Bedrock CPU

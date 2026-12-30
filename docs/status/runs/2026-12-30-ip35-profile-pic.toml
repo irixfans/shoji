@@ -1,0 +1,14 @@
+# ran on the branch; an earlier run of each on 9c8a78ab5, before the check named the RAM size, also passed
+main = "f94949418"
+qemu = "sgi-origami-11.1.90-24"
+iris = "2311cb13d"
+
+[[run]]
+check = "tezro-profile"
+date = 2026-12-30T10:13:05-07:00
+verdict = "pass"
+
+[[run]]
+check = "onyx350-profile"
+date = 2026-12-30T10:18:02-07:00
+verdict = "pass"

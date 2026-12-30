@@ -1,0 +1,61 @@
+== origin300-dump
+board Origin 300 (IP35), CPU R14000, RAM 512 MiB
+Sindows HAL (IP35): Bedrock 0x2c110049, XBridge 0x2d002049 at widget 14, nasid 0, cpu A, Count 315542979 Hz
+2 System Processors [512 MB Memory] MultiProcessor Kernel
+usbohci: ready
+STOP: c000021a {Fatal System Error}
+Beginning dump of physical memory
+Dumping physical memory to disk: 100
+Physical memory dump complete.
+board Origin 300 (IP35), CPU R14000, RAM 512 MiB
+Sindows HAL (IP35): Bedrock 0x2c110049, XBridge 0x2d002049 at widget 14, nasid 0, cpu A, Count 315574546 Hz
+2 System Processors [512 MB Memory] MultiProcessor Kernel
+usbohci: ready
+MEMORY   DMP  536760320 2026-12-30  14:59 
+== fuel-dump
+board Fuel (IP34), CPU R14000, RAM 512 MiB
+Sindows HAL (IP35): Bedrock 0x2c110049, XBridge 0x2d002049 at widget 14, nasid 0, cpu A, Count 315621009 Hz
+1 System Processor [512 MB Memory] 
+ioc3kbd: ready
+STOP: c000021a {Fatal System Error}
+Beginning dump of physical memory
+Dumping physical memory to disk: 100
+Physical memory dump complete.
+board Fuel (IP34), CPU R14000, RAM 512 MiB
+Sindows HAL (IP35): Bedrock 0x2c110049, XBridge 0x2d002049 at widget 14, nasid 0, cpu A, Count 315608539 Hz
+1 System Processor [512 MB Memory] 
+ioc3kbd: ready
+MEMORY   DMP  535900160 2026-12-30  15:51 
+== fuel-profile, proftest.txt
+PROFTEST: hits 1914
+PROFTEST: no hits after stop
+== origin300-profile, proftest.txt
+PROFTEST: hits 1990
+PROFTEST: no hits after stop
+PROFTEST: cpu 1 hits 1983
+PROFTEST: cpu 1 no hits after stop
+== origin350-profile, proftest.txt
+PROFTEST: hits 1970
+PROFTEST: no hits after stop
+PROFTEST: cpu 1 hits 1977
+PROFTEST: cpu 1 no hits after stop
+== tezro-profile, proftest.txt
+PROFTEST: hits 1972
+PROFTEST: no hits after stop
+== onyx350-profile, proftest.txt
+PROFTEST: hits 1878
+PROFTEST: no hits after stop
+== origin350-profile beside winmsd, proftest at normal priority (failed)
+PROFTEST: hits 1464
+PROFTEST: cpu 1 hits 73
+== control: four batch loops beside it, normal priority, then highest
+PROFTEST: hits 164
+PROFTEST: cpu 1 hits 29
+PROFTEST: hits 1962
+PROFTEST: cpu 1 hits 1417
+== origin350-profile, QEMU's trace: NT's processor 1 (QEMU's cpu 2) takes the IOC4's level
+sgi_bedrock_pi_mask_write pi0 mask 0xb8 <- 0x10000 by cpu 2
+sgi_bedrock_irq_drive processor line 5 driven 1
+sgi_bedrock_irq_drive processor line 5 driven 1
+sgi_bedrock_irq_drive processor line 5 driven 1
+sgi_bedrock_irq_drive processor line 5 driven 0

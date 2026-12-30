@@ -1,0 +1,24 @@
+# the commit that ran, before the branch was rebased
+main = "9c8a78ab5"
+qemu = "sgi-origami-11.1.90-24"
+iris = "2311cb13d"
+
+[[run]]
+check = "fuel-dump"
+date = 2026-12-30T09:00:14-07:00
+verdict = "pass"
+
+[[run]]
+check = "origin350-profile"
+date = 2026-12-30T09:10:38-07:00
+verdict = "pass"
+
+[[run]]
+check = "fuel-profile"
+date = 2026-12-30T09:26:44-07:00
+verdict = "pass"
+
+[[run]]
+check = "origin300-profile"
+date = 2026-12-30T09:34:46-07:00
+verdict = "pass"
