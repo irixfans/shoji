@@ -2,6 +2,7 @@
 """The ARC layer's slot in a CPU PROM image, for the PROM's own NT hand-over (ip27/prom, ip35/prom, ip30/prom and ip22/prom, src/handover.rs).
 
     layerslot.py attach ip35|ip30|ip22 IMAGE LAYER OUT [--at OFFSET]
+    layerslot.py region ip22 LAYER OFFSET     (to stdout, for recomp-link's Indy image)
 
 The slot is a table of the flash pieces that hold, in order, a record page (SLOT_PAGE bytes) and the layer. The PROM reads the
 table at a fixed offset, so the pieces can sit in whatever flash the image leaves idle. Table bytes are big-endian and sum to
@@ -67,6 +68,12 @@ def table(pieces):
     return t[:7] + bytes([(-sum(t)) & 0xFF]) + t[8:]
 
 
+def region(board, layer, at):
+    """A table and, 256 bytes on, the blob it names: what goes at flash offset `at` in a PROM that looks for the table."""
+    data = blob(board, layer)
+    return table([(at + 0x100, len(data))]).ljust(0x100, b"\xff") + data
+
+
 def read(image, at):
     """The slot's contents (record page and layer) from `image` through the table at `at`, or None: the PROM's reader, in Python."""
     t = image[at:at + HEADER]
@@ -103,6 +110,9 @@ def attach_tail(image, board, layer, at):
 
 def main(argv):
     args = list(argv[1:])
+    if len(args) == 4 and args[0] == "region" and args[1] in BOARD:
+        sys.stdout.buffer.write(region(args[1], Path(args[2]).read_bytes(), int(args[3], 0)))
+        return 0
     at = None
     if "--at" in args:
         i = args.index("--at")

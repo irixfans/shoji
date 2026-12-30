@@ -44,6 +44,12 @@ class Slot(unittest.TestCase):
         self.assertEqual(rust_const(common, "READ_MAX"), layerslot.SLOT_PAGE)
         self.assertEqual(rust_const(common, "SLOT_PIECES"), layerslot.MAX_PIECES)
 
+    def test_a_region_is_a_table_and_after_it_the_blob_it_names(self):
+        layer = bytes(range(256)) * 20
+        out = layerslot.region("ip22", layer, 0x41300)
+        self.assertEqual(out[0x100:], layerslot.blob("ip22", layer))
+        self.assertEqual(layerslot.read(b"\xff" * 0x41300 + out, 0x41300), layerslot.blob("ip22", layer))
+
     def test_the_record_page_is_a_whole_record_the_proms_reader_accepts(self):
         layer = bytes(range(256)) * 20
         page = layerslot.record_page("ip35", layer)

@@ -35,6 +35,8 @@ pub struct Options {
     pub trap_missing: bool,
     /// Developer only: the runtime's device accessors stay out of line, for `tools/recomp-devtrace`.
     pub trace_devices: bool,
+    /// The ARC layer a little-endian Indy image carries in a flash slot for `nt_start`.
+    pub layer: Option<PathBuf>,
 }
 
 /// What the crate's source says: the names it declares but does not define, with how many routines declare each,
@@ -661,8 +663,8 @@ fn free_run(facts: &Facts, load: u64, used: &[Range<usize>]) -> Range<usize> {
 }
 
 /// The flat image: SGI's data, our sections over its code, and the sum SGI's had. An ELF of SGI's takes our sizes.
-/// Code linked into RAM (`.ram`) is carried packed in what the code regions have left.
-fn origin_image(elf: &[u8], facts: &Facts, load: u64) -> Result<Vec<u8>, Box<dyn Error>> {
+/// Code linked into RAM (`.ram`) is carried packed in what the code regions have left, and `layer` in a slot after it.
+fn origin_image(elf: &[u8], facts: &Facts, load: u64, layer: Option<&Path>) -> Result<Vec<u8>, Box<dyn Error>> {
     let obj = object::File::parse(elf)?;
     let mut out = vec![0u8; facts.length];
     for (at, bytes) in &facts.data {
@@ -738,6 +740,20 @@ fn origin_image(elf: &[u8], facts: &Facts, load: u64) -> Result<Vec<u8>, Box<dyn
             free.len(),
             load + free.start as u64
         );
+    }
+    if let Some(layer) = layer {
+        let free = free_run(facts, load, &used);
+        // `nt_start` looks for the table every 256 bytes
+        let at = free.start.next_multiple_of(0x100);
+        let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../pack/layerslot.py");
+        let region = run(Command::new("python3").arg("-I").arg(script).args(["region", "ip22"]).arg(layer).arg(at.to_string()))?;
+        if at + region.len() > free.end {
+            let (n, left) = (region.len(), free.end.saturating_sub(at));
+            return Err(format!("the layer slot does not fit: {n:#x} bytes, the largest free run holds {left:#x}; no image written").into());
+        }
+        out[at..at + region.len()].copy_from_slice(&region);
+        used.push(at..at + region.len());
+        println!("layer slot: {:#x} bytes at {:#010x}", region.len(), load + at as u64);
     }
     // the highest code byte that nothing of ours or SGI's data holds
     let code = facts.code.iter().flat_map(|r| (r.start - load) as usize..(r.end - load) as usize);
@@ -843,7 +859,7 @@ fn link_second(
     let sgi = second.join("sgi.elf");
     baseio("extract", &[&options.segment, &sgi])?;
     println!("second program ({}):", kind.segment);
-    let ours = Options { facts: options.facts.clone(), segment: sgi, ..*options };
+    let ours = Options { facts: options.facts.clone(), segment: sgi, layer: None, ..*options };
     link_program(kind, krate, target, &second, None, &ours, &[], None)?;
     if options.measure {
         return Ok(None);
@@ -892,6 +908,9 @@ fn link_program(
     let spec: serde_json::Value = serde_json::from_str(&fs::read_to_string(target)?)?;
     let mipsel = spec["llvm-target"].as_str().is_some_and(|t| t.starts_with("mipsel"));
     let little_o2 = kind.layout == Layout::O2 && mipsel;
+    if options.layer.is_some() && !(kind.name == "ip24" && mipsel) {
+        return Err("--layer is for a little-endian Indy image; no image written".into());
+    }
     let packed_at = kind.packed.clone().filter(|_| mipsel && !options.measure);
     let (high, permanent_end) = match little_o2 {
         true => (LE_HIGH.start, LE_HIGH.end),
@@ -1201,7 +1220,7 @@ fn link_program(
                 }
             }
         }
-        let mut image = origin_image(&bytes, &facts, load)?;
+        let mut image = origin_image(&bytes, &facts, load, options.layer.as_deref())?;
         // the Indy's flash holds bus words, most significant byte first, even for a little-endian CPU
         if little && kind.name == "ip24" {
             image.as_chunks_mut::<4>().0.iter_mut().for_each(|word| word.reverse());

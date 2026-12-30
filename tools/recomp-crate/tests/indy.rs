@@ -122,18 +122,26 @@ fn an_indy_crate_links_into_a_flat_image_in_both_byte_orders() {
         recomp_crate::generate_for(image, &d.join("units"), &results, &d.join("crate"), &root.join("recomp/rt"), Some(&d.join("hand")), None, &BTreeSet::new())
             .unwrap();
         facts(&d);
-        let o = Command::new(env!("CARGO_BIN_EXE_recomp-link"))
-            .arg(d.join("crate"))
-            .arg(root.join(format!("ip22/prom/targets/{order}-r4000-none.json")))
-            .arg(d.join("out"))
-            .arg("--facts")
-            .arg(d.join("facts"))
-            .arg("--segment")
-            .arg(d.join("sgi.bin"))
-            .output()
-            .unwrap();
-        let said = String::from_utf8_lossy(&o.stdout).into_owned() + &String::from_utf8_lossy(&o.stderr);
-        assert!(o.status.success(), "{said}");
+        let layer: Vec<u8> = (0..0x800u32).map(|i| (i % 251) as u8).collect();
+        fs::write(d.join("layer.bin"), &layer).unwrap();
+        let link = |extra: &[&str]| {
+            let o = Command::new(env!("CARGO_BIN_EXE_recomp-link"))
+                .arg(d.join("crate"))
+                .arg(root.join(format!("ip22/prom/targets/{order}-r4000-none.json")))
+                .arg(d.join("out"))
+                .arg("--facts")
+                .arg(d.join("facts"))
+                .arg("--segment")
+                .arg(d.join("sgi.bin"))
+                .args(extra)
+                .current_dir(&d)
+                .output()
+                .unwrap();
+            (o.status.success(), String::from_utf8_lossy(&o.stdout).into_owned() + &String::from_utf8_lossy(&o.stderr))
+        };
+        // only a little-endian image has the hook that enters a layer
+        let (ok, said) = if order == "mips" { link(&[]) } else { link(&["--layer", "layer.bin"]) };
+        assert!(ok, "{said}");
         assert!(said.contains(".bss from 0xa8720000"), "{said}");
         assert!(said.contains("pointers: 1 rewritten, 0 unsure, 0 to missing routines"), "{said}");
         assert!(said.contains("unresolved: 0 code, 0 data"), "{said}");
@@ -177,6 +185,26 @@ fn an_indy_crate_links_into_a_flat_image_in_both_byte_orders() {
                     }
                 }
             }
+        }
+        if order == "mips" {
+            let (ok, said) = link(&["--layer", "layer.bin"]);
+            assert!(!ok && said.contains("little-endian Indy"), "{said}");
+            assert!(!d.join("out/prom.bin").exists(), "{said}");
+        } else {
+            // the slot nt_start looks for: a table on a 256-byte boundary naming the record page and the layer
+            let table = (0..cpu.len()).step_by(0x100).find(|&at| cpu[at..].starts_with(b"NTLS")).unwrap_or_else(|| panic!("no slot\n{said}"));
+            let be = |at: usize| u32::from_be_bytes(cpu[at..][..4].try_into().unwrap()) as usize;
+            assert_eq!(cpu[table + 5], 1);
+            let (from, len) = (be(table + 8), be(table + 12));
+            assert_eq!(len, 0x200 + layer.len());
+            assert_eq!(&cpu[from + 0x200..from + len], layer);
+            // the image keeps SGI's sum with the slot in it
+            let sum = |b: &[u8]| b.iter().fold(0u8, |s, b| s.wrapping_add(*b));
+            assert_eq!(sum(&prom), sum(&fs::read(d.join("sgi.bin")).unwrap()), "{said}");
+            fs::write(d.join("layer.bin"), vec![1u8; DATA as usize]).unwrap();
+            let (ok, said) = link(&["--layer", "layer.bin"]);
+            assert!(!ok && said.contains("the layer slot does not fit"), "{said}");
+            assert!(!d.join("out/prom.bin").exists(), "{said}");
         }
         for slot in [0, 0x380] {
             let (j, delay) = (word(slot), word(slot + 4));

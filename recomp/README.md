@@ -141,13 +141,17 @@ image also needs `tools/pack/ip27le.py`, which has not been tried on one.
 The Indy's crate (`ip24`) links the same way:
 
 ```sh
-recomp-link CRATE ip22/prom/targets/TARGET.json OUT --facts IMAGE --segment FILE [--measure | --trap-missing]
+recomp-link CRATE ip22/prom/targets/TARGET.json OUT --facts IMAGE --segment FILE [--measure | --trap-missing] [--layer FILE]
 ```
+
+`--layer` puts the NT ARC layer (`sh devarc/build.sh ip22chain OUT`, `OUT/layer-ip22.bin`) in a flash slot of a
+little-endian image: a table on a 256-byte boundary and after it the record page and the layer, as
+[`tools/pack/layerslot.py`](../tools/pack/layerslot.py) lays them out, in the largest free run left.
 
 `IMAGE` is `ip24prom-5.3revb10.bin` under the facts' `ip22/generated` and `FILE` your own 512 KiB image. The image is flat
 at 0xbfc00000, with pointers SGI stored through the cached window at 0x9fc00000 kept there; `.bss` is at 0xa8720000, and
 the exception vectors are the slots from 0x200 up. A little-endian image is written in the flash's word order, each
-word's bytes reversed; chips' facts do not yet type enough of this PROM's data to link one
+word's bytes reversed; linking one needs chips' facts from commit 81d9b0a4b874 or later
 ([notebook](../docs/notebooks/recomp-indy.md)).
 
 A little-endian Indy image does not fit with its code in place. Its translated routines, but those a vector slot jumps
@@ -202,8 +206,7 @@ The Indy's `nt_start` follows `autoboot`'s message, so it covers Start System an
 layer devarc builds for our little-endian Indy PROM (`sh devarc/build.sh ip22chain OUT`) from a flash slot, as
 [`tools/pack/layerslot.py`](../tools/pack/layerslot.py) lays one out, with the table at any 256-byte boundary. It moves
 the RAM banks from 0x08000000, where SGI's PROM puts them, to physical 0 and enters the layer; with no slot it returns.
-Nothing packs a slot into a translated image yet, and it has run only under Unicorn. A little-endian image has 30,888
-contiguous bytes of flash free, less than the layer's 78,756.
+`recomp-link --layer` packs the slot ([notebook](../docs/notebooks/recomp-indy.md)).
 
 The monitors' entry is `rt/`'s too (the crate's `monitor-entry` feature), for the IO6 and for the IP27's and IP35's
 second programs, with its Rust halves in each image's directory
