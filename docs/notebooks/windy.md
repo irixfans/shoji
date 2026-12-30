@@ -500,3 +500,18 @@ Each entry is one run or one fix, oldest first. Times are the evidence folders' 
   - *Byte order.* A big-endian start on an R4000 or R4400 now rewrites the CPU-config EEPROM and resets through `WR_ST`, so nothing is typed at SGI's PROM first. Serial log of a start from EEROM word 0 0x7fff: [indy-rom-byte-order-switch-20261224.boot.txt](windy/indy-rom-byte-order-switch-20261224.boot.txt). An R5000 is not switched: iris starts every R5000 big-endian, so the sequence could not be checked.
   - *`indy-setup`.* The run that failed after its restart was cut off by the bootcheck: a later stage had lowered the whole run's time budget from 4200 s to 1800 s while Setup was still working. With that fixed, the next run stopped in text mode with `0x4, 0xc000000d` at a load average over 300 ([serial log](windy/indy-setup-video-init-failure-20261223.boot.txt)): `newport.sys` gave a busy engine 100,000 polls, which is no measure of time. One run with iris pinned to one CPU did not repeat it, so that iris's draw thread was held off is inferred. It now stalls between polls for up to a second.
   - *Result.* `indy-setup` passed with 13 of 13 install assertions, and `indy-rom-desktop` passed on its disk.
+- **2026-12-29, the Express screen copy.** `gr2.dll` now sends the console
+  microcode's `RECTCOPY` when the loaded pair has it: the PROM's pair, which
+  `irixfw` cuts from the 6.5 media's `ide.IP22`. With the IRIX kernel's pair it
+  declines every copy, as before. On iris `v2026.12.29`, `indigo2-express-gdi`
+  and `indigo2-express-gdi-kernel` drew the same scene and bar hashes, those
+  `framebuf.dll` gives. The scene's 1,000 screen copies went 986 to the board
+  and 14 (overlapping) to the mirror with 11,133 FIFO stores, against 226,570
+  stores with none on the board for the kernel pair. `indigo2-express-stop` and
+  `indigo2-express-gl-scene` passed on the PROM pair's disk. The driver sends the
+  PROM pair's operands to slot 0, as the PROM does; whether that pair also takes
+  them at slot 479 is unknown, as is the copy on hardware. The first install on
+  the new pair failed only because the check file still named the kernel pair's
+  file sizes. Boot log:
+  [indigo2-express-copy-20261229.boot.txt](windy/indigo2-express-copy-20261229.boot.txt).
+  Scene: [indigo2-express-copy-20261229.png](windy/indigo2-express-copy-20261229.png).
