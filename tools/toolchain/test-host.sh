@@ -9,9 +9,12 @@ src=${SHOJI_SRC:-/src} w=${SHOJI_W:-/w}
 shared_target $w/target-host "$src/$port/Cargo.lock" debug ""
 # copied only once this build holds the target's lock, so the files are newer than any earlier build's output in it
 rm -rf $w/t $w/crates
-cp -r $src/crates $w/crates
-cp -r $src/$port $w/t
-# a worktree's .git file dangles once the worktree is removed, and the work dir can then not be released
-rm -rf $w/t/.git
+cp -r --sparse=always $src/crates $w/crates
+mkdir $w/t
+# no .git (a worktree's dangles once it is removed), no scratch or build output; an NFS checkout hides holes from cp
+for f in "$src/$port"/* "$src/$port"/.[!.]*; do
+  case ${f##*/} in .git | .scratch | target | out) continue ;; esac
+  [ ! -e "$f" ] || cp -r --sparse=always "$f" $w/t/
+done
 cd $w/t
 exec cargo test "$@"
