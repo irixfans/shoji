@@ -34,12 +34,15 @@ pub unsafe extern "C" fn start() {
 }
 "#;
 
-const LEAF: &str = r#"#[no_mangle]
-pub unsafe extern "C" fn leaf(a0: u32) -> u32 {
-    // a division, so that the image has a panic in it
-    1000 / core::ptr::read_volatile(&a0)
+// enough varied stores that a fast LZ4 packer and a high-compression one give different blocks
+fn leaf_unit() -> String {
+    let stores: String = (1u32..64)
+        .map(|i| format!("    core::ptr::write_volatile((0xa874_0000u32 + {}) as *mut u32, {:#x});\n", 4 * (i * 7 % 64), i.wrapping_mul(0x9e37_79b9)))
+        .collect();
+    format!(
+        "#[no_mangle]\npub unsafe extern \"C\" fn leaf(a0: u32) -> u32 {{\n{stores}    // a division, so that the image has a panic in it\n    1000 / core::ptr::read_volatile(&a0)\n}}\n"
+    )
 }
-"#;
 
 const MAIN: &str = r#"extern "C" {
     fn start();
@@ -103,7 +106,7 @@ fn an_indy_crate_links_into_a_flat_image_in_both_byte_orders() {
         fs::create_dir_all(d.join("units")).unwrap();
         fs::create_dir_all(d.join("hand")).unwrap();
         let mut results = Vec::new();
-        for (addr, text) in [(START, ENTRY), (LEAF_AT, LEAF)] {
+        for (addr, text) in [(START, ENTRY.to_string()), (LEAF_AT, leaf_unit())] {
             fs::write(d.join(format!("units/r_{addr:08x}.rs")), text).unwrap();
             results.push(format!(r#""{addr:#x}": {{"status": "pass"}}"#));
         }
@@ -158,6 +161,11 @@ fn an_indy_crate_links_into_a_flat_image_in_both_byte_orders() {
             let code = lz4_flex::block::decompress(&cpu[from..from + at("packed") as usize], at("len") as usize).unwrap();
             let linked = elf.section_by_name(".ram").unwrap().data().unwrap();
             assert_eq!(code, linked);
+            // the flash has no room for a fast packer's block beside the NT layer
+            let high = lz4::block::CompressionMode::HIGHCOMPRESSION(12);
+            let best = lz4::block::compress(linked, Some(high), false).unwrap();
+            assert_eq!(&cpu[from..from + at("packed") as usize], best);
+            assert_ne!(best, lz4_flex::block::compress(linked), "the code no longer tells the packers apart");
             // `jal` cannot leave its 256 MB: none may stand for a call between the flash and RAM
             for section in elf.sections().filter(|s| s.name().is_ok_and(|n| n == ".ram" || n.starts_with(".code"))) {
                 for (i, w) in section.data().unwrap().as_chunks::<4>().0.iter().enumerate() {

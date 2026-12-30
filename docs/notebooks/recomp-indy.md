@@ -278,3 +278,28 @@ Then, on the same iris with a copy of the bench's IRIX disk, `--trap-missing` im
   on serial. The screen shows an empty dialog frame. The stack reads `_init_stdio`, `panic`, `getack_andexit`,
   `getchar`: the console did not open and the PROM waits for a key. Why it did not open is not known. iris logs three
   bus errors at 0x1f46a078 from `probe_address`.
+
+## 2026-12-30: why the little-endian console does not open
+
+Units of `r35`, facts of chips `a2280ab21`, iris `402f7f4c` (v2026.12.29), untyped data copied unswapped by a scratch
+`recomp-link` (not committed). `_init_stdio` opens `keyboard()`, `video()` and then `serial(0)`; each attempt fails in
+`walk` (0xbfc346e4) with 13, because the component search at 0xbfc344e4 finds nothing: the ARCS `COMPONENT` templates
+the keyboard, pointer, serial, network, SCSI and monitor nodes are built from hold their class and type byte-reversed.
+The facts declare those words as byte arrays (0xbfc77b78 to 0xbfc78057, 16 of the 64 untyped objects), so the link has
+no byte order for them. With those 16 alone swapped by word (diagnostic), the console opens and the screen shows the
+PROM's menu. The link still refuses the image: the types are a change to the facts.
+
+## 2026-12-30: high compression makes room for the NT layer
+
+Same units and iris. Packed code, little-endian, and the largest free run it leaves:
+
+| Packing | Packed bytes | Free run |
+|---|---|---|
+| `opt-level = "z"`, `lz4_flex` (before) | 238,607 | 31,057 |
+| `opt-level = "s"`, `lz4_flex` | 245,165 | 28,995 |
+| `opt-level = "z"`, LZ4 high compression, level 12 | 176,381 | 93,683 |
+
+The NT layer (`ip22chain`, 78,360 bytes) and its record page (512) fit the last run uncompressed. High compression of
+the layer alone would give 49,765 bytes, which nothing needs yet. With the `COMPONENT` words swapped as above, the
+little-endian image reaches the PROM's menu; the big-endian link, which packs nothing, boots IRIX to
+`indy-6522 console login:`. No slot was attached to either image, so the layer has not run from one.

@@ -713,7 +713,8 @@ fn origin_image(elf: &[u8], facts: &Facts, load: u64) -> Result<Vec<u8>, Box<dyn
     if let Some((to, code)) = unpacked {
         // the words the runtime's `packed::unpack` reads
         let header = (symbol("recomp_packed")? - load) as usize;
-        let block = lz4_flex::block::compress(&code);
+        // high compression: the fast packer's block leaves no room for the NT layer
+        let block = lz4::block::compress(&code, Some(lz4::block::CompressionMode::HIGHCOMPRESSION(12)), false)?;
         // the reset path loads it by words
         let run = free_run(facts, load, &used);
         let at = run.start.next_multiple_of(4);
