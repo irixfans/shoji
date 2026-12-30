@@ -519,6 +519,11 @@ install_check() {
   ctr sh -c "cd /o && MTOOLS_SKIP_CHECK=1 && export MTOOLS_SKIP_CHECK && for h in system software; do mcopy -n -i disk/big.img@@$d ::/WINNT/system32/config/\$h \$h.hive; done; mdir -b -i disk/big.img@@$d ::/WINNT/system32/drivers ::/WINNT/system32 >install-files.txt 2>&1; python3 -I /src/tools/bootcheck/installcheck system.hive software.hive install-files.txt $1 $2 $3" | tee "$out/install.txt" || audio_rc=1
   grep -q "installcheck: ok" "$out/install.txt" || audio_rc=1
 }
+# `driver_remove SERVICE KERNEL.sys DLL` uninstalls what Setup put on the run's disk copy: with it there the applet answers "Driver Exists" and copies nothing from D:
+driver_remove() {
+  local d; d=$(d_offset)
+  ctr sh -c "export MTOOLS_SKIP_CHECK=1 && cd /o && for h in system software; do mcopy -o -n -i disk/big.img@@$d ::/WINNT/system32/config/\$h \$h.hive || exit 1; done && python3 -I /src/tools/bootcheck/installcheck --remove system.hive software.hive $1 $3 && for h in system software; do mcopy -o -i disk/big.img@@$d \$h.hive ::/WINNT/system32/config/\$h || exit 1; done && mren -i disk/big.img@@$d ::/WINNT/system32/drivers/$2 $1-sys.old && mren -i disk/big.img@@$d ::/WINNT/system32/$3 $1-dll.old" >>"$out/bench.log" 2>&1 || { tail -20 "$out/bench.log"; exit 1; }
+}
 # the user's NetworkAddress override on the run's disk copy, as a user adds it to the adapter's Parameters key
 station_write() {
   local d; d=$(d_offset)
@@ -2476,6 +2481,7 @@ elif [ -n "$setup_check" ]; then
       [ "$bench" != highmem.exe ] || { python3 -I -c 'import struct,sys;sys.stdout.buffer.write(struct.pack("<8388608I",*(((i*0x9E3779B1)&0xffffffff)^0x5A5A0000 for i in range(8388608))))' >"$out/highmem.bin"; files="$files /o/highmem.bin"; }
     fi
   fi
+  case $check in octane-audio-install|octane2-audio-install) driver_remove rad1 rad1.sys rad1.dll ;; esac
   [ -z "$files$batch" ] || bench_put ${batch:+/o/BENCH.BAT} $files
   if [ -n "${bench_display:-}" ]; then
     # the counters come from the display driver's test hooks, which the ship build leaves out: the bench pair goes over the installed files under their names

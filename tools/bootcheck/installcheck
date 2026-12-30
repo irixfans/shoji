@@ -4,6 +4,7 @@
 Reads the SYSTEM and SOFTWARE hives and a listing of system32 and system32\\drivers (mdir -b) out of a disk image and says whether a driver
 install through the Multimedia applet left what the hand-edited audio checks make: the kernel driver's service key with a kernel-driver type, the
 audio DLL named by a `wave`, an `aux` and a `mixer` value of Drivers32 and both files in place. Prints what it found, one line each, and `installcheck: ok` or `FAILED`.
+`installcheck --remove SYSTEM.hive SOFTWARE.hive SERVICE DLL` instead deletes the service key and the Drivers32 values naming DLL from the hives.
 Run with python3 -I in the toolchain image, which has hivex."""
 import sys
 
@@ -54,9 +55,31 @@ def check(svc, d32, names, service, kernel, dll):
     return out, problems
 
 
+def remove(system, software, service, dll):
+    """Undoes an install in both hives, open for writing: the service key in every control set and the Drivers32 values that name dll."""
+    for cs in ("ControlSet001", "ControlSet002"):
+        node = find(system, [cs, "Services", service])
+        if node is not None:
+            system.node_delete_child(node)
+    d32 = find(software, ["Microsoft", "Windows NT", "CurrentVersion", "Drivers32"])
+    keep = []
+    for v in software.node_values(d32):
+        t, b = software.value_value(v)
+        if text(b).strip().lower() != dll.lower():
+            keep.append({"key": software.value_key(v), "t": t, "value": b})
+    software.node_set_values(d32, keep)
+
+
 def main(argv):
     import hivex
 
+    if argv[0] == "--remove":
+        system, software, service, dll = argv[1:]
+        h, h2 = hivex.Hivex(system, write=True), hivex.Hivex(software, write=True)
+        remove(h, h2, service, dll)
+        h.commit(None)
+        h2.commit(None)
+        return 0
     system, software, listing, service, kernel, dll = argv
     h = hivex.Hivex(system)
     svc = None

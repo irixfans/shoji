@@ -1512,6 +1512,68 @@ class InstallCheckTest(unittest.TestCase):
         self.assertEqual(len(problems), 3, problems)
 
 
+class PreinstalledDriverRemovalTest(unittest.TestCase):
+    """Setup installs rad1 on every Octane disk, so the Octanes' audio-install checks take it off the run's copy first."""
+    BOOT = (HERE / "boot").read_text()
+
+    def removed_for(self, check):
+        line = re.search(r"^  case \$check in [^\n]*\) driver_remove [^\n]*;; esac$", self.BOOT, re.M)
+        self.assertIsNotNone(line)
+        r = subprocess.run(["bash", "-c", f"driver_remove() {{ echo \"$@\"; }}\ncheck={check}\n{line.group(0)}"], capture_output=True, text=True)
+        return r.stdout.strip()
+
+    def test_only_the_octanes_audio_install_checks_remove_it(self):
+        for check, want in (("octane-audio-install", "rad1 rad1.sys rad1.dll"), ("octane2-audio-install", "rad1 rad1.sys rad1.dll"),
+                            ("octane-audio", ""), ("octane2-audio", ""), ("origin200-audio-install", "")):
+            with self.subTest(check):
+                self.assertEqual(self.removed_for(check), want)
+
+    def test_both_files_are_renamed_away_and_the_edited_hives_written_back(self):
+        script = 'out=/nowhere\nd_offset() { echo 512; }\nctr() { echo "$3"; }\n' + boot_funcs("driver_remove") + "driver_remove rad1 rad1.sys rad1.dll\n"
+        with tempfile.TemporaryDirectory() as d:
+            r = subprocess.run(["bash", "-c", script.replace("out=/nowhere", f"out={d}")], capture_output=True, text=True)
+            sent = (pathlib.Path(d) / "bench.log").read_text()
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("installcheck --remove system.hive software.hive rad1 rad1.dll", sent)
+        self.assertIn("mcopy -o -i disk/big.img@@512 $h.hive ::/WINNT/system32/config/$h", sent)
+        self.assertIn("mren -i disk/big.img@@512 ::/WINNT/system32/drivers/rad1.sys rad1-sys.old", sent)
+        self.assertIn("mren -i disk/big.img@@512 ::/WINNT/system32/rad1.dll rad1-dll.old", sent)
+
+    def test_the_service_and_only_the_values_naming_the_dll_are_removed(self):
+        class Hive:
+            def __init__(self, tree):
+                self.tree = tree
+
+            def root(self):
+                return self.tree
+
+            def node_get_child(self, n, name):
+                return n.get(name)
+
+            def node_delete_child(self, n):
+                for parent in self.tree.values():
+                    if parent.get("Services", {}).get("rad1") is n:
+                        del parent["Services"]["rad1"]
+
+            def node_values(self, n):
+                return list(n["values"])
+
+            def value_key(self, v):
+                return v[0]
+
+            def value_value(self, v):
+                return 1, v[1].encode("utf-16-le")
+
+            def node_set_values(self, n, values):
+                n["values"] = [(v["key"], v["value"].decode("utf-16-le")) for v in values]
+
+        system = Hive({cs: {"Services": {"rad1": {"v": 1}, "other": {}}} for cs in ("ControlSet001", "ControlSet002")})
+        d32 = {"values": [("wave", "rad1.dll"), ("aux1", "RAD1.DLL "), ("midi", "mmdrv.dll")]}
+        ic.remove(system, Hive({"Microsoft": {"Windows NT": {"CurrentVersion": {"Drivers32": d32}}}}), "rad1", "rad1.dll")
+        self.assertEqual(system.tree, {cs: {"Services": {"other": {}}} for cs in ("ControlSet001", "ControlSet002")})
+        self.assertEqual(d32["values"], [("midi", "mmdrv.dll")])
+
+
 class O2AudioInstallCheckTest(unittest.TestCase):
     TOML = HERE / "checks" / "o2-audio-install.toml"
     BOOT = (HERE / "boot").read_text()
