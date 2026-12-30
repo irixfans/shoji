@@ -221,3 +221,23 @@ Not reached, so not changed:
   away, and HPC3 byte and halfword registers in the other lane (chips `platforms/ip22/reset-byte-order.md`, section 6).
   Constants in 37 routines name the MC and in 67 the HPC3 window. Some ran during set-up; their effect was not checked.
 - Nothing offers NT: `hand/ip24` has no hook like the O2's `nt_start`, and the image carries no ARC layer.
+
+## 2026-12-30: little-endian device addresses; the console speaks, and every unit no longer fits
+
+`recomp-crate` now routes an `ip24` crate's unproven accesses through the runtime, as for the O2, and a little-endian
+CPU gets the MC word four bytes down and the HPC3 byte or halfword in the other lane (3231 accesses proven RAM, 9836
+routed). Units of the rebuild of 2026-12-29 evening (`r34`), facts of chips `610d2b270` (466 untyped objects), iris
+built from `v2026.12.29` (`402f7f4c`), a scratch `recomp-link` that copies untyped data unswapped (not committed), and
+the NT start hook (a separate change) linked in.
+
+| Image, `--trap-missing` | Result |
+|---|---|
+| little, passing units only, routed | serial: `shoji: exception 00000024 bfc34928 00000000`, the trap for 0xbfc43484, where the big-endian passing-only image stopped on 2026-12-27; iris logs no MC CPU error |
+| little, every unit, not routed | nothing on serial; graphics draws the menu frame, then the CPU is in `doscsi` after 60 seconds; iris logs 36 MC CPU errors |
+| little, every unit, routed | does not link: `.code3` is 73340 bytes over |
+| big, every unit, routed | IRIX to `indy-6522 console login:` |
+
+The every-unit little-endian image had next to no room: routing only the constant device addresses was already 1700
+bytes over. So the next step for that image is flash space, not a cheaper accessor. GIO slots are not routed; whether
+REX3 needs it for byte accesses is not known. `recomp-devtrace` is a QEMU plugin, so it could not check this boot.
+

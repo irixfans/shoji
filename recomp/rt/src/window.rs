@@ -117,13 +117,33 @@ unsafe fn store64(p: *mut u64, v: u64) {
     write_volatile(p, v)
 }
 
-// Translated routines reach devices through plain pointers. Devices are big-endian, so a little-endian CPU reverses
-// what it moves between CRIME and the flash (uncached); RAM holds the CPU's own order.
+// Translated routines reach devices through plain pointers. The O2's devices are big-endian, so a little-endian CPU
+// reverses what it moves between CRIME and the flash (uncached); RAM holds the CPU's own order.
 #[cfg(target_pointer_width = "32")]
 #[inline(always)]
 fn on_device(address: usize) -> bool {
     // MACE's PCI I/O window places bytes straight
-    cfg!(target_endian = "little") && (0xb400_0000..0xbfc0_0000).contains(&address) && !(0xb800_0000..0xba00_0000).contains(&address)
+    cfg!(all(target_endian = "little", not(feature = "ip24")))
+        && (0xb400_0000..0xbfc0_0000).contains(&address)
+        && !(0xb800_0000..0xba00_0000).contains(&address)
+}
+
+/// Where a little-endian Indy reaches the register SGI's big-endian code addressed. Its values are unchanged; the MC's
+/// words answer four bytes lower, and the HPC3's bytes and halfwords sit in the other lane.
+#[cfg(target_pointer_width = "32")]
+#[inline(always)]
+fn bus_address<T>(p: *const T) -> *const T {
+    let (address, size) = (p as usize, core::mem::size_of::<T>());
+    let kernel = (0x8000_0000..0xc000_0000).contains(&address) && size == core::mem::align_of::<T>();
+    if !cfg!(all(target_endian = "little", feature = "ip24")) || !kernel {
+        return p;
+    }
+    let flip = match (address & 0x1fff_ffff, size) {
+        (0x1fa0_0000..0x1fa2_0000, 4) => 4,
+        (0x1fb0_0000..0x1fc0_0000, 1 | 2) => 4 - size,
+        _ => 0,
+    };
+    (address ^ flip) as *const T
 }
 
 #[cfg(target_pointer_width = "32")]
@@ -148,7 +168,7 @@ unsafe fn bus_order<T>(mut v: T, address: *const T) -> T {
 #[cfg_attr(target_endian = "little", inline(never))]
 #[cfg_attr(target_endian = "big", inline(always))]
 pub unsafe fn bus_read<T>(p: *const T) -> T {
-    bus_order(read_volatile(p), p)
+    bus_order(read_volatile(bus_address(p)), p)
 }
 
 /// SGI's two halfword loads, where a translated routine reads them as one word: the first is the high half.
@@ -164,7 +184,7 @@ pub unsafe fn read_halves(p: *const u32) -> u32 {
 #[cfg_attr(target_endian = "little", inline(never))]
 #[cfg_attr(target_endian = "big", inline(always))]
 pub unsafe fn bus_write<T>(p: *mut T, v: T) {
-    write_volatile(p, bus_order(v, p))
+    write_volatile(bus_address(p).cast_mut(), bus_order(v, p))
 }
 
 /// A translated routine's doubleword load.

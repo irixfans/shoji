@@ -132,6 +132,22 @@ class Indy(unittest.TestCase):
         self.assertRegex(bytes(b.out).decode(), r"^\nshoji: exception [0-9a-f]{8} [0-9a-f]{8} [0-9a-f]{8}\n$")
 
 
+class Devices(unittest.TestCase):
+    def test_sgis_addresses_reach_the_register_in_the_cpu_s_byte_order(self):
+        b, stores = Cpu(), []
+        for base in (MC, 0x1FBD9000):
+            b.uc.hook_add(unicorn.UC_HOOK_MEM_WRITE, lambda uc, kind, at, size, value, _: stores.append((at, size, value)),
+                          None, base, base + 0xFFF)
+        b.call("poke_devices", 0xBFA000FC)
+        want = [(0x1FA000D4, 4, 0x11223344), (0x1FBD9833, 1, 0x55), (0x1FBD9812, 2, 0x6677), (0x1FBD9858, 4, 0x8899AABB),
+                (0x1FA000FC, 4, 0xCCDDEEFF)]
+        if not BIG:
+            # MC registers four down, the HPC3's bytes and halfwords in the other lane, its words where they were
+            want = [(0x1FA000D0, 4, 0x11223344), (0x1FBD9830, 1, 0x55), (0x1FBD9810, 2, 0x6677), (0x1FBD9858, 4, 0x8899AABB),
+                    (0x1FA000F8, 4, 0xCCDDEEFF)]
+        self.assertEqual(stores, want)
+
+
 SIZES = 0x087C7AD8
 CONFIG, PRID, TAGLO, TAGHI = 16, 15, 28, 29
 CACHED_ALIAS = 0x9FC00000

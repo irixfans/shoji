@@ -46,7 +46,7 @@ pub struct Report {
     /// Aliases with more than one definition; each stays in its own units.
     pub types: Vec<(String, Vec<String>)>,
     pub skipped: Vec<(u64, String)>,
-    /// An O2 crate's accesses proven to be RAM, and those the runtime makes.
+    /// An O2 or Indy crate's accesses proven to be RAM, and those the runtime makes.
     pub ram_accesses: usize,
     pub bus_accesses: usize,
 }
@@ -274,7 +274,7 @@ fn hooks(dir: &Path) -> Result<Vec<Hook>, Box<dyn Error>> {
 }
 
 /// What a value may address. Only `Object` (from a static's or a local's own address) and `Fixed` (a constant in
-/// RAM's segments, plus constants) are proven to be RAM.
+/// the image's RAM, plus constants) are proven to be RAM.
 #[derive(Clone, Copy, PartialEq)]
 enum Class {
     /// Null, or nothing assigned yet.
@@ -301,12 +301,12 @@ impl Class {
         }
     }
 
-    /// An integer constant's class: KSEG0, and KSEG1 below CRIME, are RAM.
-    fn of(v: u64) -> Class {
+    /// An integer constant's class, `ram` being the image's.
+    fn of(v: u64, ram: &[Range<u32>]) -> Class {
         match v as u32 {
             0 => Class::Nothing,
             1..=0xf_ffff => Class::Const,
-            0x8000_0000..=0xb3ff_ffff => Class::Fixed,
+            v if ram.iter().any(|r| r.contains(&v)) => Class::Fixed,
             _ => Class::Unknown,
         }
     }
@@ -315,6 +315,7 @@ impl Class {
 /// One routine's variables. A parameter, anything loaded or returned and a variable whose address is taken are unknown.
 #[derive(Default)]
 struct Vars {
+    ram: &'static [Range<u32>],
     class: BTreeMap<String, Class>,
     assigned: Vec<(String, Option<syn::BinOp>, syn::Expr)>,
 }
@@ -390,8 +391,8 @@ impl Vars {
         }
     }
 
-    fn of(routine: &syn::ItemFn) -> Vars {
-        let mut vars = Vars::default();
+    fn of(routine: &syn::ItemFn, ram: &'static [Range<u32>]) -> Vars {
+        let mut vars = Vars { ram, ..Vars::default() };
         syn::visit::Visit::visit_item_fn(&mut vars, routine);
         // classes only move up the few steps to Unknown, so this ends
         loop {
@@ -438,7 +439,7 @@ impl Vars {
     fn value(&self, e: &syn::Expr) -> Class {
         use syn::Expr;
         if let Some(v) = constant(e) {
-            return Class::of(v);
+            return Class::of(v, self.ram);
         }
         match e {
             Expr::Paren(e) => self.value(&e.expr),
@@ -482,7 +483,7 @@ impl Vars {
                 Some(name) if self.class.contains_key(&name) => Class::Object,
                 // a `g_<address>` static is wherever its name says, a device register included
                 Some(name) => match name.strip_prefix("g_").and_then(|a| u64::from_str_radix(a, 16).ok()) {
-                    Some(a) if Class::of(a) == Class::Fixed => Class::Object,
+                    Some(a) if Class::of(a, self.ram) == Class::Fixed => Class::Object,
                     _ => Class::Unknown,
                 },
                 None => Class::Unknown,
@@ -515,8 +516,8 @@ fn constant(e: &syn::Expr) -> Option<u64> {
     }
 }
 
-/// The accesses that may reach a device, which the runtime makes: the O2's registers are big-endian whichever way the
-/// CPU runs. An access not proven to be RAM is one of them.
+/// The accesses that may reach a device, which the runtime makes: SGI wrote them for a big-endian CPU. An access not
+/// proven to be RAM is one of them.
 #[derive(Default)]
 struct Bus {
     vars: Vars,
@@ -528,7 +529,7 @@ struct Bus {
 
 impl<'a> syn::visit::Visit<'a> for Bus {
     fn visit_item_fn(&mut self, f: &'a syn::ItemFn) {
-        self.vars = Vars::of(f);
+        self.vars = Vars::of(f, self.vars.ram);
         self.halfwords.clear();
         syn::visit::visit_item_fn(self, f);
     }
@@ -569,8 +570,8 @@ impl<'a> syn::visit::Visit<'a> for Bus {
 }
 
 /// The text with its device accesses made by the runtime, and how many accesses stayed plain and how many did not.
-fn on_the_bus(mut text: String) -> Result<(String, usize, usize), syn::Error> {
-    let mut bus = Bus::default();
+fn on_the_bus(mut text: String, ram: &'static [Range<u32>]) -> Result<(String, usize, usize), syn::Error> {
+    let mut bus = Bus { vars: Vars { ram, ..Vars::default() }, ..Bus::default() };
     syn::visit::Visit::visit_file(&mut bus, &syn::parse_file(&text)?);
     bus.at.sort_by_key(|r| r.0.start);
     let through = bus.at.len();
@@ -884,8 +885,10 @@ pub fn generate_for(
         "ip35" => Some("ip35-reset"),
         _ => Some("ip27-reset"),
     };
-    let wanted: Vec<String> =
-        reset.into_iter().chain(listed("monitor_entry").then_some("monitor-entry")).map(|f| format!("\"{f}\"")).collect();
+    // whose device addresses the runtime's bus accesses translate
+    let board = (image.name == "ip24").then_some("ip24");
+    let wanted = board.into_iter().chain(reset).chain(listed("monitor_entry").then_some("monitor-entry"));
+    let wanted: Vec<String> = wanted.map(|f| format!("\"{f}\"")).collect();
     let asked = if wanted.is_empty() { String::new() } else { format!(", features = [{}]", wanted.join(", ")) };
     fs::write(
         &manifest,
@@ -937,8 +940,8 @@ pub fn generate_for(
                 hooked.insert(h.module.clone());
             }
             let mut text = module(u, &set, &shared, &after);
-            if image.name == "o2" && !u.hand {
-                let (bused, ram, through) = on_the_bus(text).map_err(|e| format!("{m}: {e}"))?;
+            if !image.bus_ram.is_empty() && !u.hand {
+                let (bused, ram, through) = on_the_bus(text, image.bus_ram).map_err(|e| format!("{m}: {e}"))?;
                 text = bused;
                 report.ram_accesses += ram;
                 report.bus_accesses += through;

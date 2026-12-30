@@ -67,8 +67,13 @@ An O2 crate's translated routines load and store through the runtime (`bus_read`
 CRIME and the flash (0xb4000000 to 0xbfc00000, but not MACE's PCI I/O window at 0xb8000000), so a routine sees a device
 register as SGI's big-endian CPU did, at the same address and width. RAM and the flash are read as they are.
 
+An Indy (`ip24`) crate's accesses go the same way, with the other rule. Its registers hold the same values in either
+order, so a little-endian CPU changes the address: an MC word is four bytes lower, and an HPC3 byte or halfword is in the
+other lane of its word (chips `platforms/ip22/reset-byte-order.md`, section 6). GIO slots are left alone.
+
 The generator decides per access. It is RAM when the pointer comes from the routine's own locals or a static, or from a
-constant in KSEG0 or in KSEG1 below CRIME plus constants. A parameter, anything loaded or returned, and a variable
+constant in KSEG0 or KSEG1 below the machine's devices (CRIME; on the Indy, the GIO slots at physical 0x1f000000) plus
+constants. A parameter, anything loaded or returned, and a variable
 whose address is taken are not proven, so their accesses go through the runtime. `report.tsv`'s `accesses` line
 counts both.
 

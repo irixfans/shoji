@@ -2,7 +2,7 @@ use recomp_crate::images::IP27;
 use recomp_crate::{generate, generate_for, Report};
 use std::collections::BTreeSet;
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 fn dir(name: &str) -> PathBuf {
@@ -414,6 +414,31 @@ pub unsafe extern \"C\" fn walk(a: *mut u32, n: i32) {\n    \
         assert_eq!(line.contains("recomp_rt::bus_write"), !ram, "{line}");
     }
     assert_eq!((r.ram_accesses, r.bus_accesses), (3, 7));
+}
+
+#[test]
+fn an_indy_crate_sends_its_device_accesses_to_the_runtime_too() {
+    let unit = "#[no_mangle]\npub unsafe extern \"C\" fn poll(a: *mut u32) {\n    \
+::core::ptr::write_volatile(0xa8720000usize as *mut u32, 1);\n    \
+::core::ptr::write_volatile(0xbfbd9833usize as *mut u8, 2);\n    \
+::core::ptr::write_volatile(0x9fa00004usize as *mut u32, 3);\n    \
+::core::ptr::write_volatile(a, 4);\n}\n";
+    let d = dir("indy-bus");
+    fs::create_dir_all(d.join("units")).unwrap();
+    fs::write(d.join("units/r_bfc00400.rs"), unit).unwrap();
+    let results = r#"{"0xbfc00400": {"status": "pass"}}"#;
+    let out = d.join("crate");
+    let rt = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../recomp/rt");
+    let image = &recomp_crate::images::IP24;
+    let r = recomp_crate::generate_for(image, &d.join("units"), results, &out, &rt, None, None, &BTreeSet::new()).unwrap();
+    let text = fs::read_to_string(out.join("src/g_bfc0/r_bfc00400.rs")).unwrap();
+    for (value, ram) in [(1, true), (2, false), (3, false), (4, false)] {
+        let line = text.lines().find(|l| l.ends_with(&format!(", {value});"))).unwrap();
+        assert_eq!(line.contains("recomp_rt::bus_write"), !ram, "{line}");
+    }
+    assert_eq!((r.ram_accesses, r.bus_accesses), (1, 3));
+    // and the runtime takes the Indy's addresses for them, not the O2's byte order
+    assert!(fs::read_to_string(out.join("Cargo.toml")).unwrap().contains("features = [\"ip24\"]"));
 }
 
 #[test]

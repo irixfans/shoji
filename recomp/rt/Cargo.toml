@@ -6,6 +6,8 @@ publish = false
 description = "The machine-level code of the generated PROM crates: one privileged instruction per function and the exception entry"
 
 [features]
+# the Indy's bus accesses, rather than the O2's
+ip24 = []
 # the IP27's reset entry, which names the routines an IP27 crate gives it
 ip27-reset = []
 # the IP35's
