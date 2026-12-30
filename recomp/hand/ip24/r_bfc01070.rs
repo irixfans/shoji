@@ -21,6 +21,8 @@ pub unsafe extern "C" fn recomp_reset() -> ! {
         core::ptr::write_volatile(word, 0);
         word = word.add(1);
     }
+    // the translated routines of a packed image are not there before this, and the set-up below calls some
+    recomp_rt::packed::unpack();
     // SGI's main routine clears Status.BEV before it is sure to install these, and a trap before then would be lost
     init_trap_vectors();
     setup_peripheral_bus();

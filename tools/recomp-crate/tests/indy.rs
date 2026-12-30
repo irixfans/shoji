@@ -1,6 +1,7 @@
 //! `recomp-link` on an Indy (IP24) crate: a flat 32-bit image whose facts give no load address. Runs in the toolchain
 //! image: it builds for MIPS III.
 
+use object::{Object, ObjectSection, ObjectSymbol};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeSet;
 use std::fs;
@@ -9,19 +10,26 @@ use std::process::Command;
 
 const LOAD: u32 = 0xbfc0_0000;
 const CACHED: u32 = 0x9fc0_0000;
-const START: u32 = LOAD + 0x3c0;
+const RESET_AT: u32 = LOAD + 0x3c0;
+const MAIN_AT: u32 = LOAD + 0x400;
+const START: u32 = LOAD + 0x440;
 const LEAF_AT: u32 = LOAD + 0x500;
 const HANDLER_AT: u32 = LOAD + 0x600;
+// where SGI's data starts and the segment ends: the reset path's memory set-up needs the room
+const DATA: u32 = 0x6000;
+const BYTES: u32 = 0x8000;
+// where a little-endian image's translated code is unpacked to
+const RAM: u32 = 0x8868_0000;
 
 // names SGI's RAM, and its image's data through the cached window
 const ENTRY: &str = r#"extern "C" {
     fn leaf(a0: u32) -> u32;
     static mut g_a8740000: u32;
-    static g_9fc01010: u32;
+    static g_9fc06010: u32;
 }
 #[no_mangle]
 pub unsafe extern "C" fn start() {
-    let v = core::ptr::read_volatile(core::ptr::addr_of!(g_9fc01010));
+    let v = core::ptr::read_volatile(core::ptr::addr_of!(g_9fc06010));
     core::ptr::write_volatile(core::ptr::addr_of_mut!(g_a8740000), leaf(v));
 }
 "#;
@@ -30,6 +38,19 @@ const LEAF: &str = r#"#[no_mangle]
 pub unsafe extern "C" fn leaf(a0: u32) -> u32 {
     // a division, so that the image has a panic in it
     1000 / core::ptr::read_volatile(&a0)
+}
+"#;
+
+const MAIN: &str = r#"extern "C" {
+    fn start();
+}
+#[no_mangle]
+pub unsafe extern "C" fn recomp_reset() -> ! {
+    recomp_rt::packed::unpack();
+    start();
+    loop {
+        recomp_rt::nop();
+    }
 }
 "#;
 
@@ -43,14 +64,14 @@ pub unsafe extern "C" fn recomp_exception(_frame: &mut recomp_rt::Frame) {
 
 /// Vector slots, code, then data holding a pointer to `leaf` through the cached window.
 fn facts(d: &Path) {
-    let mut seg = vec![0u8; 0x2000];
-    seg[0x1000..0x1004].copy_from_slice(&(CACHED + 0x500).to_be_bytes());
+    let mut seg = vec![0u8; BYTES as usize];
+    seg[DATA as usize..][..4].copy_from_slice(&(CACHED + 0x500).to_be_bytes());
     fs::write(d.join("sgi.bin"), &seg).unwrap();
     let sha: String = Sha256::digest(&seg).iter().map(|b| format!("{b:02x}")).collect();
     let region = |kind: &str, at: u32, len: u32| {
         format!(r#"{{"kind": "{kind}", "address": "{:#x}", "length": "{len:#x}", "offset": "{at:#x}"}}"#, LOAD + at)
     };
-    let regions = [region("vectors", 0, 0x3c0), region("code", 0x3c0, 0xc40), region("data", 0x1000, 0x1000)];
+    let regions = [region("vectors", 0, 0x3c0), region("code", 0x3c0, DATA - 0x3c0), region("data", DATA, BYTES - DATA)];
     let prom = format!(
         r#"{{"segments": [{{"name": "image", "load": null, "entry": null, "sha256": "{sha}", "regions": [{}]}}]}}"#,
         regions.join(",")
@@ -58,8 +79,8 @@ fn facts(d: &Path) {
     fs::write(d.join("facts.prom.json"), prom).unwrap();
     let at = |a: u32| format!(r#""address": {{"segment": "image", "address": "{a:#x}"}}"#);
     let functions: Vec<String> =
-        [START, LEAF_AT, HANDLER_AT].iter().map(|a| format!(r#"{{{}, "size": "0x40"}}"#, at(*a))).collect();
-    let vectors: Vec<String> = [(0, START), (0x380, HANDLER_AT)]
+        [RESET_AT, MAIN_AT, START, LEAF_AT, HANDLER_AT].iter().map(|a| format!(r#"{{{}, "size": "0x40"}}"#, at(*a))).collect();
+    let vectors: Vec<String> = [(0, RESET_AT), (0x380, HANDLER_AT)]
         .iter()
         .map(|(slot, t)| format!(r#"{{{}, "size": "0x8", "target": "{t:#x}"}}"#, at(LOAD + slot)))
         .collect();
@@ -67,7 +88,7 @@ fn facts(d: &Path) {
     fs::write(d.join("facts.code.json"), code).unwrap();
     let pointer = format!(
         r#"[{{"segment": "image", "address": "{:#x}", "width": 4, "target": "{:#x}", "target_kind": "routine", "target_row": "{LEAF_AT:#x}", "sure": true, "why": "test"}}]"#,
-        LOAD + 0x1000,
+        LOAD + DATA,
         CACHED + 0x500
     );
     fs::write(d.join("facts.pointers.json"), pointer).unwrap();
@@ -86,8 +107,13 @@ fn an_indy_crate_links_into_a_flat_image_in_both_byte_orders() {
             fs::write(d.join(format!("units/r_{addr:08x}.rs")), text).unwrap();
             results.push(format!(r#""{addr:#x}": {{"status": "pass"}}"#));
         }
-        fs::write(d.join("hand/routines.tsv"), format!("{HANDLER_AT:#x}\trecomp_exception\ttest\n")).unwrap();
-        fs::write(d.join(format!("hand/r_{HANDLER_AT:08x}.rs")), HANDLER).unwrap();
+        let hand = [(RESET_AT, "reset_entry", "pub use recomp_rt::reset_entry;\n"), (MAIN_AT, "recomp_reset", MAIN), (HANDLER_AT, "recomp_exception", HANDLER)];
+        let list: String = hand.iter().map(|(at, name, _)| format!("{at:#x}\t{name}\ttest\n")).collect();
+        fs::write(d.join("hand/routines.tsv"), list).unwrap();
+        fs::write(d.join("hand/callees.tsv"), format!("{START:#x}\tstart\n")).unwrap();
+        for (at, _, text) in hand {
+            fs::write(d.join(format!("hand/r_{at:08x}.rs")), text).unwrap();
+        }
         let results = format!("{{{}}}", results.join(","));
         let image = &recomp_crate::images::IP24;
         recomp_crate::generate_for(image, &d.join("units"), &results, &d.join("crate"), &root.join("recomp/rt"), Some(&d.join("hand")), None, &BTreeSet::new())
@@ -109,19 +135,45 @@ fn an_indy_crate_links_into_a_flat_image_in_both_byte_orders() {
         assert!(said.contains("pointers: 1 rewritten, 0 unsure, 0 to missing routines"), "{said}");
         assert!(said.contains("unresolved: 0 code, 0 data"), "{said}");
         let prom = fs::read(d.join("out/prom.bin")).unwrap();
-        assert_eq!(prom.len(), 0x2000);
+        assert_eq!(prom.len(), BYTES as usize);
         // the flash holds bus words, most significant byte first, whichever order the CPU runs
-        let word = |at: usize| u32::from_be_bytes(prom[at..at + 4].try_into().unwrap());
+        let word = |at: u32| u32::from_be_bytes(prom[at as usize..][..4].try_into().unwrap());
         let cpu: Vec<u8> = (0..prom.len()).map(|a| prom[if order == "mips" { a } else { a ^ 3 }]).collect();
         // nothing prints a panic, so the flash does not carry where it was
         assert!(!cpu.windows(3).any(|w| w == b".rs"), "{said}");
-        // our `leaf`, still through the cached window
-        let leaf = word(0x1000);
-        assert!((CACHED + 0x3c0..CACHED + 0x1000).contains(&leaf), "{leaf:#x}\n{said}");
+        let elf = fs::read(d.join("out/firmware.elf")).unwrap();
+        let elf = object::File::parse(&*elf).unwrap();
+        let symbol = |name: &str| elf.symbols().find(|s| s.name() == Ok(name)).unwrap_or_else(|| panic!("no {name}\n{said}")).address() as u32;
+        // our `leaf`: in a big-endian image still in the flash and through the cached window, else in RAM
+        let leaf = word(DATA);
+        let at = |name: &str| word(symbol("recomp_packed") - LOAD + 4 * ["block", "packed", "to", "len"].iter().position(|n| *n == name).unwrap() as u32);
+        if order == "mips" {
+            assert!((CACHED + 0x3c0..CACHED + DATA).contains(&leaf), "{leaf:#x}\n{said}");
+            assert_eq!(at("len"), 0, "{said}");
+        } else {
+            assert_eq!(leaf, symbol("leaf"), "{said}");
+            assert!((RAM..RAM + at("len")).contains(&leaf) && (RAM..RAM + at("len")).contains(&symbol("start")), "{said}");
+            assert_eq!(at("to"), RAM);
+            let from = (at("block") - LOAD) as usize;
+            let code = lz4_flex::block::decompress(&cpu[from..from + at("packed") as usize], at("len") as usize).unwrap();
+            let linked = elf.section_by_name(".ram").unwrap().data().unwrap();
+            assert_eq!(code, linked);
+            // `jal` cannot leave its 256 MB: none may stand for a call between the flash and RAM
+            for section in elf.sections().filter(|s| s.name().is_ok_and(|n| n == ".ram" || n.starts_with(".code"))) {
+                for (i, w) in section.data().unwrap().as_chunks::<4>().0.iter().enumerate() {
+                    let (pc, w) = (section.address() as u32 + 4 * i as u32, u32::from_le_bytes(*w));
+                    if matches!(w >> 26, 2 | 3) {
+                        let to = (pc + 4) & 0xf000_0000 | (w & 0x3ff_ffff) << 2;
+                        let ram = (RAM..RAM + at("len")).contains(&pc);
+                        assert_eq!((RAM..RAM + at("len")).contains(&to), ram, "{pc:#x} jumps to {to:#x}\n{said}");
+                    }
+                }
+            }
+        }
         for slot in [0, 0x380] {
             let (j, delay) = (word(slot), word(slot + 4));
             let at = (j & 0x3ff_ffff) * 4 - (LOAD & 0xfff_ffff);
-            assert!(j >> 26 == 2 && delay == 0 && (0x3c0..0x1000).contains(&at), "{j:#x}\n{said}");
+            assert!(j >> 26 == 2 && delay == 0 && (0x3c0..DATA).contains(&at), "{j:#x}\n{said}");
         }
         assert_ne!(word(0), word(0x380));
     }

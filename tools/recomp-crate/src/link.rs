@@ -1,7 +1,7 @@
 //! A generated crate into an image: our code where SGI's was, SGI's data where SGI had it. The O2's `firmware`
 //! segment puts what does not fit above SGI's zero-initialised data; an Origin PROM's is a flat copy of its segment.
 
-use crate::facts::{written, Facts, LE_HIGH, PERMANENT_END};
+use crate::facts::{written, Facts, IP24_WRITTEN, LE_HIGH, O2_WRITTEN, PERMANENT_END};
 use crate::images::{Image as Prom, Layout};
 use crate::order;
 use object::{Object, ObjectSection, ObjectSymbol, SectionFlags, SectionKind};
@@ -301,7 +301,7 @@ fn build(
     pointed: &BTreeSet<String>,
     target: &Path,
     out: &Path,
-    trace_devices: bool,
+    rustflags: &[&str],
 ) -> Result<Vec<PathBuf>, Box<dyn Error>> {
     let image = out.join("image");
     fs::create_dir_all(image.join("src"))?;
@@ -329,7 +329,7 @@ fn build(
         .args(["-Zbuild-std=core,compiler_builtins", "-Zjson-target-spec"])
         // smaller, and panics carry no source paths: nothing prints them
         .arg("-Zbuild-std-features=compiler-builtins-mem,optimize_for_size")
-        .env("RUSTFLAGS", if trace_devices { "-Zlocation-detail=none --cfg recomp_trace" } else { "-Zlocation-detail=none" })
+        .env("RUSTFLAGS", rustflags.join(" "))
         .current_dir(&image)
         .env("CARGO_TARGET_DIR", out.join("target"));
     let messages = run(&mut cargo)?;
@@ -557,11 +557,18 @@ fn flat_image_script(
     data_end: u64,
     symbols: &[(String, u64)],
     traps: &[String],
+    ram: Option<(&Range<u64>, &[&String])>,
 ) -> String {
     let defined: String = symbols.iter().map(|(n, a)| format!("{n} = {a:#x};\n")).collect();
     let length = if spill { 0x20_0000 } else { bss.end - bss.start };
     let mut memory = format!("bss (rwx) : ORIGIN = {:#x}, LENGTH = {length:#x}\n", bss.start);
     let (mut sections, mut constants) = (String::new(), String::new());
+    // ahead of the flash regions, which would take these routines too
+    if let Some((at, routines)) = ram {
+        memory += &format!("ram (rx) : ORIGIN = {:#x}, LENGTH = {:#x}\n", at.start, at.end - at.start);
+        let inputs: String = routines.iter().map(|n| format!("*(.text.{n}) ")).collect();
+        sections += &format!(".ram : {{ {inputs}}} > ram\n");
+    }
     for (i, r) in regions.iter().enumerate() {
         // an entry's jump takes the head of its region
         let start = slots.iter().filter(|s| s.0 == r.start).map(|_| r.start + 8).next().unwrap_or(r.start);
@@ -630,7 +637,28 @@ fn elf_memory(data: &[u8]) -> Option<u64> {
     field(field(0x20)? + 0x28)
 }
 
+/// The longest run of code bytes that nothing holds yet.
+fn free_run(facts: &Facts, load: u64, used: &[Range<usize>]) -> Range<usize> {
+    let mut free = vec![false; facts.length];
+    for r in &facts.code {
+        free[(r.start - load) as usize..(r.end - load) as usize].fill(true);
+    }
+    for r in used {
+        free[r.clone()].fill(false);
+    }
+    let (mut best, mut start) = (0..0, 0);
+    for (at, free) in free.iter().enumerate() {
+        if !free {
+            start = at + 1;
+        } else if at + 1 - start > best.len() {
+            best = start..at + 1;
+        }
+    }
+    best
+}
+
 /// The flat image: SGI's data, our sections over its code, and the sum SGI's had. An ELF of SGI's takes our sizes.
+/// Code linked into RAM (`.ram`) is carried packed in what the code regions have left.
 fn origin_image(elf: &[u8], facts: &Facts, load: u64) -> Result<Vec<u8>, Box<dyn Error>> {
     let obj = object::File::parse(elf)?;
     let mut out = vec![0u8; facts.length];
@@ -641,6 +669,7 @@ fn origin_image(elf: &[u8], facts: &Facts, load: u64) -> Result<Vec<u8>, Box<dyn
         obj.symbols().find(|s| s.name() == Ok(name)).map(|s| s.address()).ok_or_else(|| format!("no symbol {name}"))
     };
     let (mut used, mut ram) = (Vec::new(), 0);
+    let mut unpacked = None;
     for section in obj.sections() {
         let SectionFlags::Elf { sh_flags } = section.flags() else { continue };
         if sh_flags & u64::from(object::elf::SHF_ALLOC) == 0 || section.size() == 0 {
@@ -649,6 +678,10 @@ fn origin_image(elf: &[u8], facts: &Facts, load: u64) -> Result<Vec<u8>, Box<dyn
         if section.kind() == SectionKind::UninitializedData {
             // the exception stack is not above the image
             ram = ram.max((section.address() + section.size()).saturating_sub(load));
+            continue;
+        }
+        if section.name()? == ".ram" {
+            unpacked = Some((section.address(), section.data()?.to_vec()));
             continue;
         }
         // what runs above `.bss` is in the file where the entry copies it from
@@ -673,6 +706,34 @@ fn origin_image(elf: &[u8], facts: &Facts, load: u64) -> Result<Vec<u8>, Box<dyn
         out[header + 0x20..header + 0x28].copy_from_slice(&length.to_be_bytes());
         out[header + 0x28..header + 0x30].copy_from_slice(&memory.to_be_bytes());
         return Ok(out);
+    }
+    if let Some((to, code)) = unpacked {
+        // the words the runtime's `packed::unpack` reads
+        let header = (symbol("recomp_packed")? - load) as usize;
+        let block = lz4_flex::block::compress(&code);
+        // the reset path loads it by words
+        let run = free_run(facts, load, &used);
+        let at = run.start.next_multiple_of(4);
+        if at + block.len() > run.end {
+            let (n, left) = (block.len(), run.end.saturating_sub(at));
+            return Err(format!("the packed code does not fit: {n:#x} bytes, the largest free run is {left:#x}; no image written").into());
+        }
+        out[at..at + block.len()].copy_from_slice(&block);
+        used.push(at..at + block.len());
+        let words = [load + at as u64, block.len() as u64, to, code.len() as u64];
+        for (i, word) in words.into_iter().enumerate() {
+            let word = word as u32;
+            out[header + 4 * i..][..4].copy_from_slice(&if obj.is_little_endian() { word.to_le_bytes() } else { word.to_be_bytes() });
+        }
+        let free = free_run(facts, load, &used);
+        println!(
+            "packed: {:#x} bytes of code for {to:#010x}, {:#x} in the flash at {:#010x}; largest free run left {:#x} bytes at {:#010x}",
+            code.len(),
+            block.len(),
+            load + at as u64,
+            free.len(),
+            load + free.start as u64
+        );
     }
     // the highest code byte that nothing of ours or SGI's data holds
     let code = facts.code.iter().flat_map(|r| (r.start - load) as usize..(r.end - load) as usize);
@@ -824,7 +885,9 @@ fn link_program(
     let low_end = facts.data[0].0;
     let data_end = facts.data.iter().map(|(a, b)| a + b.len() as u64).max().unwrap_or(low_end);
     let spec: serde_json::Value = serde_json::from_str(&fs::read_to_string(target)?)?;
-    let little_o2 = kind.layout == Layout::O2 && spec["llvm-target"].as_str().is_some_and(|t| t.starts_with("mipsel"));
+    let mipsel = spec["llvm-target"].as_str().is_some_and(|t| t.starts_with("mipsel"));
+    let little_o2 = kind.layout == Layout::O2 && mipsel;
+    let packed_at = kind.packed.clone().filter(|_| mipsel && !options.measure);
     let (high, permanent_end) = match little_o2 {
         true => (LE_HIGH.start, LE_HIGH.end),
         false => (facts.bss_end.next_multiple_of(0x1000), PERMANENT_END),
@@ -938,9 +1001,9 @@ fn link_program(
         slots.push((at, facts.links.contains(&at), name));
     }
     // a RAM program with no entry of ours gets the runtime's, which copies the spill up and goes on to SGI's
-    let ram = facts.data[0].1.starts_with(b"\x7fELF");
+    let spill = facts.data[0].1.starts_with(b"\x7fELF");
     let mut then = None;
-    if ram && !hand.iter().any(|n| n == "monitor_entry") {
+    if spill && !hand.iter().any(|n| n == "monitor_entry") {
         if let Some(slot) = slots.iter_mut().find(|s| Some(s.0) == entry_slot) {
             then = Some(std::mem::replace(&mut slot.2, "recomp_spill_entry".to_string()));
             vectored.push(slot.2.clone());
@@ -959,7 +1022,18 @@ fn link_program(
     }
 
     let package = kind.krate();
-    let rlibs = build(&krate, &package, &hand, &pointed, target, out, options.trace_devices)?;
+    // a vector slot's `j` cannot leave the flash, so what it names stays
+    let ram_routines: Vec<&String> = translated.iter().filter(|n| !slots.iter().any(|s| s.2 == **n)).collect();
+    let ram = packed_at.as_ref().map(|at| (at, ram_routines.as_slice()));
+    let mut flags = vec!["-Zlocation-detail=none"];
+    if options.trace_devices {
+        flags.push("--cfg recomp_trace");
+    }
+    // `jal` cannot reach from the flash to RAM or back
+    if ram.is_some() {
+        flags.push("-Ctarget-feature=+long-calls");
+    }
+    let rlibs = build(&krate, &package, &hand, &pointed, target, out, &flags)?;
     let library = format!("lib{}-", package.replace('-', "_"));
     let sysroot = String::from_utf8(run(Command::new("rustc").args(["--print", "sysroot"]))?)?;
     let tools = Path::new(sysroot.trim()).join("lib/rustlib/x86_64-unknown-linux-gnu/bin");
@@ -1047,7 +1121,7 @@ fn link_program(
             let above = facts.bss_end.max(facts.ram_end).max(used).next_multiple_of(0x1000);
             let bss = kind.bss.clone().unwrap_or(above..above + 0x10_0000);
             println!(".bss from {:#010x}", bss.start);
-            flat_image_script(&code, &slots, kind.exception_ram, bss, kind.bss.is_some() || ram, ram, data_end, &symbols, &traps)
+            flat_image_script(&code, &slots, kind.exception_ram, bss, kind.bss.is_some() || spill, spill, data_end, &symbols, &traps, ram)
         }
         _ => flat_script(load, data_end, &symbols),
     };
@@ -1089,6 +1163,8 @@ fn link_program(
         if target != Some((old & !uncached).wrapping_sub(window)) {
             return Err(format!("the word at {at:#010x} is {old:#010x}, not the pointer the facts give").into());
         }
+        // a routine in RAM has no flash window: SGI's pointer through it becomes a plain cached one
+        let window = if packed_at.as_ref().is_some_and(|r| r.contains(&new)) { 0 } else { window };
         let new = new.wrapping_add(window) | (old & uncached);
         let bytes = if little { new.to_le_bytes() } else { new.to_be_bytes() };
         word.copy_from_slice(if little { &bytes[..width] } else { &bytes[8 - width..] });
@@ -1105,6 +1181,17 @@ fn link_program(
             fs::remove_file(&elf)?;
             println!("measured: no image written");
             return Ok(());
+        }
+        // the Indy's RAM of ours: the unpacked code and `.bss`
+        if kind.name == "ip24" {
+            let bss = (linked["recomp_bss_start"], linked["recomp_bss_end"]);
+            let code = obj.section_by_name(".ram").map(|s| (s.address(), s.address() + s.size()));
+            for (start, end) in code.into_iter().chain([bss]).filter(|(a, b)| a < b) {
+                if let Some(what) = written(&IP24_WRITTEN, &(start & 0x1fff_ffff..end & 0x1fff_ffff)) {
+                    fs::remove_file(&elf)?;
+                    return Err(format!("{start:#010x}..{end:#010x} of the image is in {what}; no image written").into());
+                }
+            }
         }
         let mut image = origin_image(&bytes, &facts, load)?;
         // the Indy's flash holds bus words, most significant byte first, even for a little-endian CPU
@@ -1166,7 +1253,7 @@ fn link_program(
         return Err(format!("does not fit: {over:#x} bytes past {permanent_end:#010x}; no image written").into());
     }
     for span in [load..load + image.low.len() as u64, high..image.end] {
-        if let Some(what) = written(&span).filter(|_| !span.is_empty()) {
+        if let Some(what) = written(&O2_WRITTEN, &span).filter(|_| !span.is_empty()) {
             fs::remove_file(&elf)?;
             fs::remove_file(&bin)?;
             let _ = fs::remove_file(&carried);

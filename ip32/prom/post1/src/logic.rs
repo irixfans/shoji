@@ -56,13 +56,7 @@ pub fn refused(addr: u32, len: u32, prev_end: u32, stack_lo: u32, stack_hi: u32)
     end < (LOOP_LO & PHYS_MASK) && (LOOP_HI & PHYS_MASK) < start
 }
 
-/// Memory as the load-map copy sees it.
-pub trait Bus {
-    fn r8(&mut self, a: u32) -> u8;
-    fn r32(&mut self, a: u32) -> u32;
-    fn w8(&mut self, a: u32, v: u8);
-    fn w32(&mut self, a: u32, v: u32);
-}
+pub use crate::lz4::Bus;
 
 pub const TYPE_OFFSET: u32 = 0x12;
 pub const TYPE_LOAD_MAP: u8 = 3;
@@ -74,53 +68,9 @@ pub const TYPE_PACKED: u8 = 4;
 /// Unpack a `TYPE_PACKED` segment to `dst`; false when the block does not give what the lengths say.
 pub fn unpack(b: &mut impl Bus, seg: u32, dst: u32) -> bool {
     let len = b.r32(seg + FIRST_RECORD);
-    let mut src = seg + FIRST_RECORD + 8;
+    let src = seg + FIRST_RECORD + 8;
     let end = src + b.r32(seg + FIRST_RECORD + 4);
-    let mut out = 0;
-    while src < end {
-        let token = u32::from(b.r8(src));
-        src += 1;
-        let literals = length(b, &mut src, end, token >> 4);
-        if literals > end - src || literals > len - out {
-            return false;
-        }
-        for _ in 0..literals {
-            let v = b.r8(src);
-            b.w8(dst + out, v);
-            (src, out) = (src + 1, out + 1);
-        }
-        // the last sequence is literals only
-        if src == end {
-            break;
-        }
-        if end - src < 2 {
-            return false;
-        }
-        let back = u32::from(b.r8(src)) | u32::from(b.r8(src + 1)) << 8;
-        src += 2;
-        let run = length(b, &mut src, end, token & 15) + 4;
-        if back == 0 || back > out || run > len - out {
-            return false;
-        }
-        for _ in 0..run {
-            let v = b.r8(dst + out - back);
-            b.w8(dst + out, v);
-            out += 1;
-        }
-    }
-    out == len
-}
-
-/// An LZ4 length: 15 in the token goes on in bytes, up to the first that is not 255.
-fn length(b: &mut impl Bus, src: &mut u32, end: u32, mut n: u32) -> u32 {
-    let mut more = n == 15;
-    while more && *src < end {
-        let v = b.r8(*src);
-        *src += 1;
-        n += u32::from(v);
-        more = v == 255;
-    }
-    n
+    crate::lz4::block(b, src, end, dst, len)
 }
 
 /// Copy the firmware's load map to RAM; the entry address, or `None` when the

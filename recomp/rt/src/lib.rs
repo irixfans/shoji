@@ -22,6 +22,8 @@ mod o32;
 mod reset;
 #[cfg(all(feature = "ip24-reset", target_pointer_width = "32"))]
 mod reset_ip24;
+#[cfg(all(feature = "ip24-reset", target_pointer_width = "32"))]
+pub mod packed;
 #[cfg(target_pointer_width = "64")]
 mod sn;
 mod window;

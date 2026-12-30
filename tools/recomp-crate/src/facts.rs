@@ -16,7 +16,7 @@ pub const PERMANENT_END: u64 = 0x8110_0000;
 pub const LE_HIGH: Range<u64> = 0x8130_0000..0x8138_0000;
 /// O2 RAM that SGI's PROM, sash or IRIX writes, watched on QEMU (docs/notebooks/recomp-o2.md), and where the ARC
 /// layer is linked (devarc/link-o2prom.ld).
-const O2_WRITTEN: [(Range<u64>, &str); 6] = [
+pub const O2_WRITTEN: [(Range<u64>, &str); 6] = [
     (0x8000_0000..0x80d5_0000, "free memory, which programs load into"),
     (0x80d5_0000..0x8100_0000, "the frame buffer and its tile list"),
     (0x8110_0000..0x8125_0000, "the DMA tile pool"),
@@ -25,9 +25,17 @@ const O2_WRITTEN: [(Range<u64>, &str); 6] = [
     (0x8170_0000..0x9000_0000, "free memory, which programs load into"),
 ];
 
-/// What of `O2_WRITTEN` the span touches.
-pub fn written(span: &Range<u64>) -> Option<&'static str> {
-    O2_WRITTEN.iter().find(|(r, _)| span.start < r.end && r.start < span.end).map(|(_, what)| *what)
+/// Indy RAM, by physical address, around what SGI's PROM leaves alone from its memory clear until it loads a program,
+/// watched on iris (docs/notebooks/recomp-indy.md).
+pub const IP24_WRITTEN: [(Range<u64>, &str); 3] = [
+    (0..0x0868_0000, "free memory, which programs load into"),
+    (0x0874_0000..0x0880_0000, "SGI's PROM's data and stack"),
+    (0x0880_0000..0x2000_0000, "free memory, which programs load into"),
+];
+
+/// What of `ranges` the span touches.
+pub fn written(ranges: &[(Range<u64>, &'static str)], span: &Range<u64>) -> Option<&'static str> {
+    ranges.iter().find(|(r, _)| span.start < r.end && r.start < span.end).map(|(_, what)| *what)
 }
 /// Past what an Origin PROM's variables reach above its load address.
 const ORIGIN_SPAN: u64 = 0x100_0000;
@@ -250,8 +258,11 @@ mod tests {
     #[test]
     fn a_span_over_ram_that_is_written_is_named() {
         // the little-endian layout that overwrote itself
-        assert_eq!(written(&(0x810f_4000..0x8111_3000)), Some("the DMA tile pool"));
-        assert_eq!(written(&(0x810f_4000..PERMANENT_END)), None);
-        assert_eq!(written(&LE_HIGH), None);
+        assert_eq!(written(&O2_WRITTEN, &(0x810f_4000..0x8111_3000)), Some("the DMA tile pool"));
+        assert_eq!(written(&O2_WRITTEN, &(0x810f_4000..PERMANENT_END)), None);
+        assert_eq!(written(&O2_WRITTEN, &LE_HIGH), None);
+        // the Indy's unpacked code and `.bss`, and a `.bss` grown into SGI's data
+        assert_eq!(written(&IP24_WRITTEN, &(0x0868_0000..0x0873_e000)), None);
+        assert_eq!(written(&IP24_WRITTEN, &(0x0872_0000..0x0874_1000)), Some("SGI's PROM's data and stack"));
     }
 }

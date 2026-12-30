@@ -24,7 +24,9 @@ flash window at 0xbfc00000.
   (`ip22/prom/src/mcinit.rs`, its registers moved 4 bytes and the `little` bit cleared for a big-endian CPU). Until the
   memory is up only leaf functions run, called from the reset entry. A refusal prints its reason and stops.
 - sp = 0xa87fefd0, and `recomp_reset`: it clears `.bss` (0xa8720000 up), calls SGI's translated set-up routines of step 4
-  as taking no arguments, stores the marker of step 7 and calls the main routine.
+  as taking no arguments, stores the marker of step 7 and calls the main routine. In an image whose routines are packed
+  ([recomp](../../../recomp/README.md)) they are unpacked first, before the trap vectors are installed, through the uncached alias;
+  a block that does not unpack to its length takes a breakpoint exception, which is reported as below.
 - The path tests are left out.
 
 ## Exceptions

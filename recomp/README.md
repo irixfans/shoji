@@ -150,6 +150,19 @@ the exception vectors are the slots from 0x200 up. A little-endian image is writ
 word's bytes reversed; chips' facts do not yet type enough of this PROM's data to link one
 ([notebook](../docs/notebooks/recomp-indy.md)).
 
+A little-endian Indy image does not fit with its code in place. Its translated routines, but those a vector slot jumps
+to, are linked at 0x88680000 and carried LZ4-compressed in the flash's free code bytes; the runtime's
+`packed::unpack` puts them there before `recomp_reset` calls any. A `jal` cannot leave its 256 MB, so this link is built
+with long calls. The link prints the largest free run left, and `reserve_image` (in `hand/ip24/hooks.tsv`) splits
+0x08680000 to 0x08740000 off the PROM's memory list as FirmwarePermanent. A big-endian image runs from the flash.
+
+| Where in RAM (physical) | What | Why it is ours to use |
+|---|---|---|
+| `0x08680000` to `0x08720000` | the unpacked routines | nothing wrote it from SGI's PROM's memory clear to the program it loads |
+| `0x08720000` to `0x0873e000` | our `.bss`, both byte orders | the same |
+
+The link holds the ranges around these and writes no image that reaches into them.
+
 `recomp-data` writes SGI's data alone, for a checker that runs SGI's code at its own addresses over little-endian data:
 
 ```sh
@@ -189,7 +202,8 @@ The Indy's `nt_start` follows `autoboot`'s message, so it covers Start System an
 layer devarc builds for our little-endian Indy PROM (`sh devarc/build.sh ip22chain OUT`) from a flash slot, as
 [`tools/pack/layerslot.py`](../tools/pack/layerslot.py) lays one out, with the table at any 256-byte boundary. It moves
 the RAM banks from 0x08000000, where SGI's PROM puts them, to physical 0 and enters the layer; with no slot it returns.
-Nothing packs a slot into a translated image yet, and it has run only under Unicorn.
+Nothing packs a slot into a translated image yet, and it has run only under Unicorn. A little-endian image has 30,888
+contiguous bytes of flash free, less than the layer's 78,756.
 
 The monitors' entry is `rt/`'s too (the crate's `monitor-entry` feature), for the IO6 and for the IP27's and IP35's
 second programs, with its Rust halves in each image's directory

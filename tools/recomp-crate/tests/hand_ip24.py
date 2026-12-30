@@ -123,6 +123,27 @@ class Indy(unittest.TestCase):
         self.assertEqual(bytes(b.uc.mem_read(BSS & 0x1FFFFFFF, end - BSS)), bytes(end - BSS))
         self.assertEqual(int.from_bytes(b.uc.mem_read(0x087C7AD0, 4), ORDER), 0xFEEDDEAD)
 
+    def test_reset_unpacks_the_code_named_for_it_before_sgi_s_set_up(self):
+        b, at, block = Board(), 0x70000, b"\x2fab\x02\x00\x030xyz"
+        want = b"ab" + b"ab" * 11 + b"xyz"
+        b.uc.mem_write(ROM + at, block)
+        words = (0xBFC00000 + at, len(block), 0x88680000, len(want))
+        b.uc.mem_write(b.at["recomp_packed"] & 0x1FFFFFFF, b"".join(w.to_bytes(4, ORDER) for w in words))
+        found = []
+        b.uc.hook_add(unicorn.UC_HOOK_CODE, lambda uc, *a: found.append(bytes(uc.mem_read(0x08680000, len(want)))),
+                      None, b.at["init_trap_vectors"], b.at["init_trap_vectors"])
+        self.assertTrue(b.run(b.at["reset_entry"], b.at["prom_main"]), b.out)
+        self.assertEqual(found, [want])
+
+    def test_a_little_endian_image_takes_its_ram_out_of_sgi_s_memory_list(self):
+        b, end = Board(), 0x800
+        b.uc.reg_write(mc.UC_MIPS_REG_29, 0xA87FE000)
+        b.uc.reg_write(mc.UC_MIPS_REG_31, 0x80000000 + end)
+        self.assertTrue(b.run(b.at["fn_bfc02470"], 0x80000000 + end, 100_000), b.out)
+        args = [int.from_bytes(b.uc.mem_read(at, 4), ORDER) for at in (0x20, 0x24, 0x28)]
+        # FirmwarePermanent, from the first unpacked page up to SGI's own data; a big-endian image has nothing there
+        self.assertEqual(args, [0, 0, 0] if BIG else [0x08680000, 0xC0, 7])
+
     def test_a_fault_is_reported_once_bev_is_clear(self):
         b = Board()
         self.assertTrue(b.run(b.at["reset_entry"], b.at["prom_main"]), b.out)

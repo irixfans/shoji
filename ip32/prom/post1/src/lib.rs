@@ -7,6 +7,7 @@
 #![cfg_attr(target_arch = "mips", feature(asm_experimental_arch))]
 
 pub mod logic;
+mod lz4;
 pub mod regs;
 
 #[cfg(target_arch = "mips")]

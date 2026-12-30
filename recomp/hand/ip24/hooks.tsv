@@ -1,2 +1,4 @@
 # caller	callee it makes	module run after that call, little-endian	reason
 0xbfc3fd30	0xbfc3e884	nt_start	autoboot offers the boot to NT where it has drawn its message and not yet loaded
+0xbfc02470	0xbfc02808	reserve_image	the memory descriptors are built: ours are taken from no loaded program
+0xbfc0276c	0xbfc02808	reserve_image	the same, on the other path that builds them

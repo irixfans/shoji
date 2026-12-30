@@ -253,3 +253,28 @@ Not run on iris: no tool packs a slot into the translated image, the little-endi
 the every-unit image has no flash to spare for a layer. Whether the layer comes up on a machine SGI's PROM set up
 (Newport, SCSI, caches) is not known.
 
+
+## 2026-12-30: the little-endian image fits, with its code unpacked into RAM
+
+**Which RAM is free.** iris `402f7f4c` (v2026.12.29), `indy_ip24`, 256 MiB, big-endian, SGI's 5.3 PROM. At its first
+entry to the main routine (PC 0xbfc31244) physical 0x08600000 to 0x08740000 was all zero. The range was then filled
+with a pattern and sampled: unchanged through the menu countdown and autoboot until 28 s, and every one of its 320
+pages overwritten by the IRIX kernel by 32 s. Not watched: the PROM menu, the command monitor, diagnostics, sash on
+its own, or hardware. SGI's PROM lists 0x08740000 up as temporary. `reserve_image` takes 0x08680000 to 0x08740000 off
+the memory list, which also covers our `.bss` at 0x08720000, listed free until now.
+
+**Sizes**, every unit of the 2026-12-29 rebuild (`r35`) taken as passing, facts of chips `1e8e807aa15a` (64 untyped
+objects), with the NT start hook: 0x6d52c bytes of code at 0x88680000, 0x3a4b8 packed at 0xbfc08b34. The largest free
+run left is 0x78a8 (30,888) bytes at 0xbfc42fec. The NT layer is 78,756 bytes, so it has no room.
+
+**The first boot** reported `exception 0000000c 887fef1c ffffef4c`. The hand-written `init_trap_vectors` calls
+`write_back_dcache`, which was one of the packed routines, and `recomp_reset` unpacked after it: the CPU ran through
+empty RAM into the stack. `recomp_reset` now unpacks first.
+
+Then, on the same iris with a copy of the bench's IRIX disk, `--trap-missing` images:
+
+- Big-endian: IRIX to `indy-6522 console login:`.
+- Little-endian, with a scratch `recomp-link` that copies untyped data unswapped (not committed): no trap and nothing
+  on serial. The screen shows an empty dialog frame. The stack reads `_init_stdio`, `panic`, `getack_andexit`,
+  `getchar`: the console did not open and the PROM waits for a key. Why it did not open is not known. iris logs three
+  bus errors at 0x1f46a078 from `probe_address`.

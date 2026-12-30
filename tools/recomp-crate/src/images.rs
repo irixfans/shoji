@@ -38,6 +38,8 @@ pub struct Image {
     /// Kernel segments that are RAM, where devices need the runtime to reach them: an access proven to lie in one stays
     /// plain and any other goes through `recomp_rt::bus_*`. Empty when the accesses are left alone.
     pub bus_ram: &'static [Range<u32>],
+    /// Where a little-endian image's translated code is unpacked to from the flash, when it does not fit in place.
+    pub packed: Option<Range<u64>>,
 }
 
 #[allow(clippy::single_range_in_vec_init)]
@@ -56,6 +58,7 @@ pub const O2: Image = Image {
     exception_ram: None,
     // below CRIME
     bus_ram: &[0x8000_0000..0xb400_0000],
+    packed: None,
 };
 
 const ORIGIN_TARGETS: [&str; 2] = ["ip27/prom/targets/mips64-r10000-none.json", "ip27/prom/targets/mips64el-r10000-none.json"];
@@ -77,6 +80,7 @@ pub const IP27: Image = Image {
     exceptions: 0x100,
     exception_ram: ORIGIN_EXCEPTION_RAM,
     bus_ram: &[],
+    packed: None,
 };
 
 pub const IO6: Image = Image { name: "io6", segment: "io6prom", hand: "hand/io6", alias: None, exception_ram: None, ..IP27 };
@@ -100,6 +104,8 @@ pub const IP24: Image = Image {
     exception_ram: None,
     // KSEG0 and KSEG1 below the GIO slots, the MC and the HPC3
     bus_ram: &[0x8000_0000..0x9f00_0000, 0xa000_0000..0xbf00_0000],
+    // cached, below our `.bss` (docs/notebooks/recomp-indy.md)
+    packed: Some(0x8868_0000..0x8872_0000),
 };
 
 impl Image {
