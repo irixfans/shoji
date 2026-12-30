@@ -520,6 +520,14 @@ mem = "4G"
 needs = ["octane2-vga-setup"]
 
 [[check]]
+name = "octane2-audio-install"
+run = 'tools/bootcheck/checkrow octane2-vga-setup octane2-audio-install'
+cpus = 3
+mem = "4G"
+needs = ["octane2-vga-setup"]
+makes = ["octane2-audio-install"]
+
+[[check]]
 name = "octane2-net"
 run = 'tools/bootcheck/checkrow octane2-vga-setup octane2-net'
 cpus = 3
