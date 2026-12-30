@@ -1,5 +1,5 @@
 name = "o2-serial"
-about = """Boots the disk `o2-setup` made, with maceser installed by Setup (an INF run from cmdlines.txt) and SERIAL.BAT started from the bench INF's Run value. Older description, from a Jazz-made disk: O2 (QEMU o2, R5000 module, little-endian CPU, 1 GiB) from the little-endian PROM with the NT ARC layer in its image (PROM_UNPACK; else devarc), a Jazz-made disk, stock aic78xx.sys, crime.sys with crime.dll, macekbd.sys, and maceser.sys in serial.sys's place on the MACE's second UART (COM1), which is QEMU's second -serial backend (ip32.rst, "Storage, network and serial"; mace.rst, "Serial ports") on a host socket; the first UART stays the HAL's console. SERIAL.BAT starts from the Run key at logon: NT's own mode and copy move a 4 KiB pattern file to the host at 9600 and at 115200 baud, the host sends it back at each rate, NT stores it and copies it to the host again, and fc compares each copy with the original. Before that the batch writes FACTS.TXT again, so the [[fact]] tables see what maceser left under its service key once the traffic is over: its load-time loopback result and whether the port took input by interrupt or fell back to polling. The batch ends by turning its window green, which the check waits for. The model's UARTs are QEMU's 16550A on a 1.8432 MHz clock (mace.rst calls that an approximation), so the divisors are 12 and 1 and QEMU's trace shows the rate NT set."""
+about = """Boots the disk `o2-setup` made, with maceser installed by Setup (an INF run from cmdlines.txt) and SERIAL.BAT started from the bench INF's Run value. Older description, from a Jazz-made disk: O2 (QEMU o2, R5000 module, little-endian CPU, 1 GiB) from the little-endian PROM with the NT ARC layer in its image (PROM_UNPACK; else devarc), a Jazz-made disk, stock aic78xx.sys, crime.sys with crime.dll, macekbd.sys, and maceser.sys in serial.sys's place on the MACE's second UART (COM1), which is QEMU's second -serial backend (ip32.rst, "Storage, network and serial"; mace.rst, "Serial ports") on a host socket; the first UART stays the HAL's console. SERIAL.BAT starts from the Run key at logon: NT's own mode and copy move a 4 KiB pattern file to the host at 9600 and at 115200 baud, the host sends it back at each rate, NT stores it and copies it to the host again, and fc compares each copy with the original. Stock serial.sys stays enabled, and this boot's System log must show it refusing maceser's port as already claimed. Before that the batch writes FACTS.TXT again, so the [[fact]] tables see what maceser left under its service key once the traffic is over: its load-time loopback result and whether the port took input by interrupt or fell back to polling. The batch ends by turning its window green, which the check waits for. The model's UARTs are QEMU's 16550A on a 1.8432 MHz clock (mace.rst calls that an approximation), so the divisors are 12 and 1 and QEMU's trace shows the rate NT set."""
 run = "PROM_UNPACK=... QEMU_O2=.../qemu-system-mips64 tools/bootcheck/boot o2-serial"
 
 [[marker]]
@@ -103,3 +103,23 @@ value = "9600 ok 256 bad 0, 115200 ok 256 bad 0"
 key = 'HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Services\maceser'
 name = "Delivery"
 value = "interrupt"
+
+# stock Serial is still enabled (the INF's DisableStockSerial section is not run), so what keeps it off the port is the resource claim
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Services\Serial'
+name = "Start"
+value = "dword:00000002"
+
+# this boot's System log (boot deletes the Setup run's). Serial 11: "The hardware resources for COM2 are already in use by another device",
+# about the second UART. 21 is the kernel's IO port conflict between Serial and the driver that holds the range.
+[[event]]
+source = "Serial"
+id = 11
+string = "COM2"
+address = 0x1f398000
+
+[[event]]
+source = "Serial"
+id = 21
+string = "maceser"
+address = 0x1f398000

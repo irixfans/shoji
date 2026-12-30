@@ -2448,6 +2448,8 @@ elif [ -n "$setup_check" ]; then
       files="/o/tone.wav /o/audiotool.exe"; record_input; } ;;
     # the O2's batch finds COM1 itself (maceser's SERIALCOMM entry); the host peer is on the MACE's second UART
     o2-serial) "$here/serialtest" pattern "$out" >/dev/null; "$here/serialtest" batch "$out"
+      # the Setup run's System log holds the same serial events: without it gone, the [[event]] tables could pass on an earlier boot's
+      "$here/bootcheck" unlink "$out/disk/big.img" /WINNT/system32/config/SysEvent.Evt
       # The facts the logon wrote predate the traffic, so maceser's delivery mode could still change: once that run is over, write them again
       # (the batch has run for minutes by now, so the logon's FACTS.TXT is not the Setup disk's old one). `color` turns the window green and
       # the ping holds it open: the screen the run waits for.

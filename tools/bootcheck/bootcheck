@@ -31,7 +31,7 @@ must add up to at most `sum_max`. A named blob is bytes a host
 captured from a guest port: `offset` and `length` with the `sha256` of that range, or a `re` the blob's text
 must match after `offset`. Images are PPM (QEMU's
 screendump) or PNG (iris). `hash` prints the digest to put in a check file. `proof` prints the script that waits for the desktop and then for the guest's FACTS.TXT on `--disk` (see `facts_script`); the `[[fact]]` tables
-of the check match that file (see `facts_problems`). `facts` prints that file off a disk image (see `read_facts`). `tlb` checks the HAL's wired TLB
+of the check match that file (see `facts_problems`), and `[[event]]` tables match records of the guest's System log on the same disk (see `events_problems`). `facts` prints that file off a disk image (see `read_facts`). `tlb` checks the HAL's wired TLB
 entries against a QEMU `mips_tlb_write` trace of the low indices (see `tlb_problems`). `nvram` reads an Origin Timekeeper image a run left
 and checks the table's checksum and the `os_type` byte (see `nvram_problems`); `nvram-seed` writes a valid table with that byte into one. `audio-make` writes the test WAV the
 `[audio]` table of a check file describes and `audio` compares the WAV an emulator's audio backend captured with it (see
@@ -203,7 +203,7 @@ def nt_partition_offset(f) -> int:
 
 
 class FatVolume:
-    """A FAT12, FAT16 or FAT32 volume at byte `base` of the open file F, read-only but for unlink_root, for 8.3 names (a long name's directory entries are skipped).
+    """A FAT12, FAT16 or FAT32 volume at byte `base` of the open file F, read-only but for unlink, for 8.3 names (a long name's directory entries are skipped).
     The guest may be writing the volume as it is read, so a torn chain or table gives an error or a short file, never a hang."""
 
     def __init__(self, f, base: int):
@@ -280,43 +280,61 @@ class FatVolume:
                 return None
         return None
 
-    def unlink_root(self, name: str) -> bool:
-        """Marks the root directory entry NAME (8.3, any case) deleted and leaves the FAT alone, so a torn chain is never followed (mtools' mdel
+    def unlink(self, path: str) -> bool:
+        """Marks the directory entry of PATH (8.3 names, any case) deleted and leaves the FAT alone, so a torn chain is never followed (mtools' mdel
         walks it, and frees cluster 0 where it ends in a free entry, which clears the media byte in FAT entry 0). False when there is no such file."""
         if self.kind == 32:
             raise ValueError("FAT32 root directories are not supported")
-        at = self.base + self.root_start * self.bps
-        raw = self.sectors(self.root_start, self.data_start - self.root_start)
-        for i in range(0, len(raw) - 31, 32):
-            e = raw[i:i + 32]
-            if e[0] == 0:
+        *dirs, name = [p.upper() for p in path.split("/") if p]
+        cluster = None
+        for part in dirs:
+            cluster = next((c for n, a, c, _ in self.entries(cluster) if n.upper() == part and a & 0x10), 0)
+            if not cluster:
                 return False
-            if e[0] == 0xe5 or e[11] == 0x0f or e[11] & 0x18:
-                continue
-            stem, ext = e[0:8].decode("latin-1").rstrip(), e[8:11].decode("latin-1").rstrip()
-            if (stem + ("." + ext if ext else "")).upper() == name.upper():
-                self.f.seek(at + i)
-                self.f.write(b"\xe5")
-                return True
+        # the directory's sector runs, as (first sector, count)
+        runs, c = [(self.root_start, self.data_start - self.root_start)], cluster
+        if cluster is not None:
+            runs = []
+            while c is not None and len(runs) <= self.clusters:
+                runs.append((self.data_start + (c - 2) * self.spc, self.spc))
+                c = self.next(c)
+        for first, count in runs:
+            raw = self.sectors(first, count)
+            for i in range(0, len(raw) - 31, 32):
+                e = raw[i:i + 32]
+                if e[0] == 0:
+                    return False
+                if e[0] == 0xe5 or e[11] == 0x0f or e[11] & 0x18:
+                    continue
+                stem, ext = e[0:8].decode("latin-1").rstrip(), e[8:11].decode("latin-1").rstrip()
+                if (stem + ("." + ext if ext else "")).upper() == name:
+                    self.f.seek(self.base + first * self.bps + i)
+                    self.f.write(b"\xe5")
+                    return True
         return False
 
 
 def unlink_files(image, names):
-    """Deletes the root files NAMES from the NT partition of the raw disk IMAGE, as FatVolume.unlink_root does; the ones that are not there are skipped."""
+    """Deletes the files at the paths NAMES from the NT partition of the raw disk IMAGE, as FatVolume.unlink does; the ones that are not there are skipped."""
     with open(image, "r+b") as f:
         vol = FatVolume(f, nt_partition_offset(f))
         for name in names:
-            vol.unlink_root(name.lstrip("/"))
+            vol.unlink(name)
+
+
+def read_bytes(image, path):
+    """PATH in the NT partition of the raw disk IMAGE, or None when it is not there or the disk cannot be read as it is."""
+    try:
+        with open(image, "rb") as f:
+            return FatVolume(f, nt_partition_offset(f)).read(path)
+    except (OSError, ValueError, struct.error, IndexError):
+        return None
 
 
 def read_file(image, path):
     """The text of PATH in the NT partition of the raw disk IMAGE, or None when the file is not there or the disk cannot be read as it is:
     NULs a Unicode writer would leave are dropped, and CRs."""
-    try:
-        with open(image, "rb") as f:
-            data = FatVolume(f, nt_partition_offset(f)).read(path)
-    except (OSError, ValueError, struct.error, IndexError):
-        return None
+    data = read_bytes(image, path)
     return None if data is None else data.decode("latin-1").replace("\0", "").replace("\r", "")
 
 
@@ -403,6 +421,38 @@ def facts_problems(check: dict, text: str) -> list[str]:
     return problems
 
 
+EVENT_LOG = "/WINNT/system32/config/SysEvent.Evt"
+
+
+def event_records(data: bytes):
+    """(source, event id, insertion strings, data words) of each record in an NT event log, found by its LfLe signature."""
+    out, at = [], 0
+    while (at := data.find(b"LfLe", at) + 4) >= 4:
+        start = at - 8
+        if start < 0:
+            continue
+        size, = struct.unpack_from("<I", data, start)
+        if size < 56 or start + size > len(data):
+            continue
+        rec = data[start:start + size]
+        event, count, strings, length, where = struct.unpack_from("<I2xH8xI8xII", rec, 20)
+        source = rec[56:].decode("utf-16-le", "replace").split("\0")[0]
+        text = rec[strings:].decode("utf-16-le", "replace").split("\0")[:count]
+        words = struct.unpack_from(f"<{len(rec[where:where + length]) // 4}I", rec, where)
+        out.append((source, event & 0xFFFF, text, words))
+    return out
+
+
+def events_problems(check: dict, data: bytes) -> list[str]:
+    """What the System log does not hold that the check's `[[event]]` tables want: a record from `source` with `id`, `string` among its
+    insertion strings and `address` in the first dump word of the driver's error-log packet (where serial.sys and the kernel put a port)."""
+    records = event_records(data)
+    return [f"event: no {e['source']} event {e['id']} for {e['string']} at {e['address']:#x} in {EVENT_LOG}"
+            for e in check.get("event", [])
+            if not any(source == e["source"] and i == e["id"] and e["string"] in text and words[10:11] == (e["address"],)
+                       for source, i, text, words in records)]
+
+
 def wait_facts(image, until: float, sleep, clock, grace: float = 120) -> bool:
     """Polls IMAGE (a disk the guest writes straight to) until FACTS.TXT is whole (`FACTS_END`), then up to `grace` seconds more for winmsd's
     report after it. False if `until` came first."""
@@ -463,9 +513,9 @@ def known_nt_race(text: str) -> str | None:
 
 
 def verify(check: dict, log: pathlib.Path, shots: dict[str, pathlib.Path], blobs: dict[str, pathlib.Path] | None = None,
-           proof: bool = False, keys: pathlib.Path | None = None, facts: str | None = None) -> list[str]:
+           proof: bool = False, keys: pathlib.Path | None = None, facts: str | None = None, events: bytes | None = None) -> list[str]:
     """Problems found, empty if the boot matches. `[[differs]]` is checked only when PROOF (the click stage ran), and the `[[fact]]`
-    tables only when FACTS (the text of the guest's FACTS.TXT) is given.
+    tables only when FACTS (the text of the guest's FACTS.TXT) is given, the `[[event]]` tables only when EVENTS (the guest's System log) is.
     A check with `[install] keys = N` needs the key log (devarc's `.keys` file) and fails unless it holds N install-phase keys."""
     problems = []
     if "install" in check:
@@ -511,6 +561,8 @@ def verify(check: dict, log: pathlib.Path, shots: dict[str, pathlib.Path], blobs
             problems.append(f"screen {name} crop {s['crop']}: hash {got}, check file has {', '.join(want)}")
     if facts is not None:
         problems += facts_problems(check, facts)
+    if events is not None:
+        problems += events_problems(check, events)
     for sim in check.get("similar", []):
         if sim["shot"] not in shots:
             problems.append(f"no screenshot named {sim['shot']}")
@@ -1514,7 +1566,7 @@ def main() -> int:
     an.add_argument("ext", nargs="?", default="ppm", choices=["ppm", "png"])
     fa = sub.add_parser("facts", help="print the FACTS.TXT the guest wrote to a raw disk image")
     fa.add_argument("image", type=pathlib.Path)
-    ul = sub.add_parser("unlink", help="delete root files from the NT partition of a raw disk image without following their FAT chains")
+    ul = sub.add_parser("unlink", help="delete files from the NT partition of a raw disk image without following their FAT chains")
     ul.add_argument("image", type=pathlib.Path)
     ul.add_argument("names", nargs="+")
     g = sub.add_parser("gate", help="print a check's screen as X+Y+W+H+SHA256, the form run-qemu.py waits for")
@@ -1750,12 +1802,15 @@ def main() -> int:
         name, _, path = s.partition("=")
         shots[name] = pathlib.Path(path)
     blobs = {n: pathlib.Path(p) for n, _, p in (b.partition("=") for b in a.blob)}
-    facts = None
+    facts = events = None
     if a.facts_disk:
         facts = read_facts(a.facts_disk)
         if facts is not None:
             (a.log.parent / "facts.txt").write_text(facts)
-    problems = verify(check, a.log, shots, blobs, a.proof, a.keys, facts) + [f"{n} check FAILED (see its lines above)" for n in a.failed]
+        if check.get("event"):
+            events = read_bytes(a.facts_disk, EVENT_LOG) or b""
+            (a.log.parent / "SysEvent.Evt").write_bytes(events)
+    problems = verify(check, a.log, shots, blobs, a.proof, a.keys, facts, events) + [f"{n} check FAILED (see its lines above)" for n in a.failed]
     if a.facts_disk and facts is None:
         problems.append(f"no FACTS.TXT on {a.facts_disk}: the guest's logon batch did not write one")
     recorded = True

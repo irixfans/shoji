@@ -4362,7 +4362,8 @@ class O2SerialTest(unittest.TestCase):
 
     EXPORT = (
         "==== registry\nREGEDIT4\n\n[HKEY_LOCAL_MACHINE\\SYSTEM\\CurrentControlSet\\Services\\maceser]\n"
-        '"Start"=dword:00000001\n"Loopback"="%s"\n"Delivery"="%s"\n==== end\n')
+        '"Start"=dword:00000001\n"Loopback"="%s"\n"Delivery"="%s"\n'
+        '\n[HKEY_LOCAL_MACHINE\\SYSTEM\\CurrentControlSet\\Services\\Serial]\n"Start"=dword:00000002\n==== end\n')
 
     def test_the_facts_hold_maceser_s_loopback_result_and_delivery_mode(self):
         check = self.toml("o2-serial")
@@ -4377,6 +4378,42 @@ class O2SerialTest(unittest.TestCase):
         self.assertIn("Loopback", bad[0])
         self.assertEqual(len(bc.facts_problems(check, self.EXPORT % ("9600 ok 256 bad 0, 115200 ok 256 bad 0", "unknown"))), 1)
         self.assertIn("no value 'Delivery'", bc.facts_problems(check, good.replace('"Delivery"', '"Other"'))[0])
+
+    @staticmethod
+    def event(source, event, strings, address):
+        """An .Evt record laid out as NT 4.0 writes a driver's: 56 bytes, the names, the strings, the error-log packet."""
+        wide = lambda items: "".join(s + "\0" for s in items).encode("utf-16-le")
+        names, text = wide([source, "HOST"]), wide(strings)
+        packet = struct.pack("<12I", 0, 0, 0, event, 0, 0, 0, 0, 0, 0, address, 0)
+        at = 56 + len(names)
+        size = at + len(text) + len(packet) + 4
+        head = struct.pack("<I4sIIIIHHHHIIIIII", size, b"LfLe", 1, 0, 0, event, 1, len(strings), 0, 0, 0, at, 0, 0, len(packet), at + len(text))
+        return head + names + text + packet + struct.pack("<I", size)
+
+    def test_the_system_log_must_show_stock_serial_refusing_maceser_s_port(self):
+        check = self.toml("o2-serial")
+        # the records of an O2 boot with maceser installed: stock Serial's "already in use" for COM2 and the kernel's conflict with maceser
+        in_use = self.event("Serial", 0xc006000b, ["", "COM2"], 0x1f398000)
+        conflict = self.event("Serial", 0xc0040015, ["", "maceser", ".Translated"], 0x1f398000)
+        other = self.event("Serial", 0xc0060008, [""], 0x1f390000)
+        self.assertEqual(bc.events_problems(check, b"\0" * 48 + other + in_use + conflict), [])
+        # stock Serial took the port: it logs neither
+        self.assertEqual(len(bc.events_problems(check, b"\0" * 48 + other)), 2)
+        self.assertEqual(len(bc.events_problems(check, b"")), 2)
+        # a refusal of the other UART says nothing about maceser's
+        [bad] = bc.events_problems(check, conflict + self.event("Serial", 0xc006000b, ["", "COM2"], 0x1f390000))
+        self.assertIn("event 11", bad)
+
+    def test_stock_serial_is_enabled_so_the_claim_is_what_stops_it(self):
+        check = self.toml("o2-serial")
+        export = self.EXPORT % ("9600 ok 256 bad 0, 115200 ok 256 bad 0", "interrupt")
+        [bad] = bc.facts_problems(check, export.replace('Serial]\n"Start"=dword:00000002', 'Serial]\n"Start"=dword:00000004'))
+        self.assertIn("Services\\Serial", bad)
+
+    def test_the_run_drops_the_setup_disk_s_system_log_before_it_boots(self):
+        start = self.BOOT.index("o2-serial) \"$here/serialtest\" pattern")
+        branch = self.BOOT[start:self.BOOT.index(";;", start)]
+        self.assertIn('"$here/bootcheck" unlink "$out/disk/big.img" /WINNT/system32/config/SysEvent.Evt', branch)
 
     def test_the_batch_writes_the_facts_again_after_the_traffic_and_the_run_reads_them(self):
         start = self.BOOT.index("o2-serial) \"$here/serialtest\" pattern")
@@ -7801,6 +7838,17 @@ class FatTest(unittest.TestCase):
         self.assertEqual(self.read("/KEEP.TXT"), b"kept\r\n")
         self.assertEqual(self.fat_bytes(), before)
         self.assertEqual(before[:4], bytes.fromhex("f8ffffff"))
+
+    def test_unlink_deletes_a_file_in_a_subdirectory_and_only_that_one(self):
+        fat = Fat16()
+        fat.mkdir("/WINNT")
+        fat.mkdir("/WINNT/CONFIG")
+        fat.put("/WINNT/CONFIG/SYSEVENT.EVT", b"old")
+        fat.put("/SYSEVENT.EVT", b"root's")
+        nt_disk(self.disk, fat)
+        bc.unlink_files(self.disk, ["/WINNT/config/SysEvent.Evt", "/WINNT/none/SysEvent.Evt"])
+        self.assertIsNone(bc.read_bytes(self.disk, "/WINNT/CONFIG/SYSEVENT.EVT"))
+        self.assertEqual(bc.read_bytes(self.disk, "/SYSEVENT.EVT"), b"root's")
 
     def test_mdel_of_that_file_clears_the_media_byte_of_fat_entry_0_which_fastfat_then_refuses(self):
         if not shutil.which("mdel"):
