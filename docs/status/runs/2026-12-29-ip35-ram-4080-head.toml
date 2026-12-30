@@ -1,0 +1,38 @@
+main = "eaa456d22"
+qemu = "sgi-origami-11.1.90-24"
+iris = "v2026.12.26"
+
+[[run]]
+check = "tezro-setup"
+date = 2026-12-29T16:54:48-07:00
+verdict = "pass"
+
+[[run]]
+check = "onyx350-setup"
+date = 2026-12-29T16:54:50-07:00
+verdict = "pass"
+
+[[run]]
+check = "origin300-setup"
+date = 2026-12-29T17:05:22-07:00
+verdict = "pass"
+
+[[run]]
+check = "tezro-up-setup"
+date = 2026-12-29T17:08:50-07:00
+verdict = "pass"
+
+[[run]]
+check = "tezro-prom-desktop"
+date = 2026-12-29T17:12:24-07:00
+verdict = "pass"
+
+[[run]]
+check = "onyx350-kona-up-setup"
+date = 2026-12-29T17:15:11-07:00
+verdict = "pass"
+
+[[run]]
+check = "onyx350-kona-prom-desktop"
+date = 2026-12-29T17:20:31-07:00
+verdict = "pass"
