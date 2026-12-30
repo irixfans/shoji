@@ -1,0 +1,18 @@
+main = "6460b7b0a"
+qemu = "sgi-origami-11.1.90-24"
+iris = "2311cb13d"
+
+[[run]]
+check = "origin300-stop"
+date = 2026-12-30T15:04:23-07:00
+verdict = "pass"
+
+[[run]]
+check = "tezro-stop"
+date = 2026-12-30T15:05:14-07:00
+verdict = "pass"
+
+[[run]]
+check = "onyx350-stop"
+date = 2026-12-30T15:07:24-07:00
+verdict = "pass"
