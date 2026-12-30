@@ -40,6 +40,11 @@ EXPRESS_IMAGES = [
     ("gr2hq2", b"\x96\x5e", 3552, "71842d493447797ca17fb7a2a87b0476251eada21fd277a08b8131e2ffcf2f22"),
     ("gr2ge7", b"\x96\x6e", 9142, "913f8480dd977c44f075fe34c241de41c8992daeadf89d32f83d1ed643a136fa"),
 ]
+# the PROM's console pair, which adds the screen copy; the 6.5 standalone diagnostics ide.IP22 carry it (same page)
+EXPRESS_PROM_IMAGES = [
+    ("gr2hq2", b"\x96\x5e", 3762, "51ee313776cc6fea646c24e7c3e934ba50f1fd8794dbcaa21d3d0b007558482c"),
+    ("gr2ge7", b"\x96\x6e", 10286, "0867b4cb28a4aa9984320dc73317208b805b425f0c19a77fe116e5bb6a94f1d9"),
+]
 # usr/gfx/ucode/GR2/vof/60hz.u and 72hz.u, 2176 bytes each (the same gr2 repo's references/binaries.md)
 EXPRESS_TIMING = [
     ("gr2t60", "60hz.u", "db48eeccd7e72ceeefe6ab43b72b92ba67c3369ef552d96e805571a0242e67a9"),
@@ -188,13 +193,22 @@ def all_files(root, name, under=None):
     return first + [p for p in rest if p not in first]
 
 
-def express(media, vh, report, images=EXPRESS_IMAGES, timing=EXPRESS_TIMING):
+def console_pair(paths, images):
+    """(name, bytes or None) for each of `images`, each cut from any of `paths`."""
+    return [(name, next((d for d in (window(p, size, digest, magic=magic) for p in paths) if d), None)) for name, magic, size, digest in images]
+
+
+def express(media, vh, report, images=EXPRESS_IMAGES, timing=EXPRESS_TIMING, prom=EXPRESS_PROM_IMAGES):
     """The Express console pair and the two timing files, each written to `vh` under its volume-header name only when its
-    SHA-256 is the one the gr2 repository records: the driver archive's own images are the user's, and a changed build is not ours to guess at."""
+    SHA-256 is the one the gr2 repository records: the media's images are the user's, and a changed build is not ours to guess at.
+    The PROM's pair is taken when both halves are there, else the kernel's."""
     os.makedirs(vh, exist_ok=True)
-    archives = all_files(media, "gr2.a", "usr/cpu/sysgen/IP22boot")
-    for name, magic, size, digest in images:
-        data = next((d for d in (window(a, size, digest, magic=magic) for a in archives) if d), None)
+    pair = console_pair(all_files(media, "ide.IP22", "sbin/stand"), prom)
+    if not all(data for _, data in pair):
+        report.append("note: no screen copy (ide.IP22 with the PROM's console pair not found)")
+        archives = all_files(media, "gr2.a", "usr/cpu/sysgen/IP22boot")
+        pair = console_pair(archives, images)
+    for name, data in pair:
         if data:
             write(os.path.join(vh, name), data, name, report)
         else:

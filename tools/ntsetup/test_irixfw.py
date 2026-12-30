@@ -1,6 +1,7 @@
 import hashlib
 import importlib.machinery
 import importlib.util
+import os
 import pathlib
 import tempfile
 import unittest
@@ -190,3 +191,42 @@ class Express(unittest.TestCase):
         self.assertIn("missing gr2t60 (not the file the gr2 repository records)", rep)
         self.assertIn("missing gr2t72", rep)
         self.assertIn("missing gr2hq2 (the console image in gr2.a, no gr2.a found)", rep)
+
+
+# the PROM's pair, as the standalone diagnostics carry it
+PHQ = b"\x96\x5e" + bytes((i * 5 + 1) & 255 for i in range(3760))
+PGE = b"\x96\x6e" + bytes((i * 9 + 4) & 255 for i in range(10284))
+PROM = [("gr2hq2", b"\x96\x5e", len(PHQ), sha(PHQ)), ("gr2ge7", b"\x96\x6e", len(PGE), sha(PGE))]
+
+
+class ExpressPromPair(unittest.TestCase):
+    def cut(self, ide):
+        with tempfile.TemporaryDirectory() as m, tempfile.TemporaryDirectory() as o:
+            express_media(m)
+            put(m, "sbin/stand/ide.IP22", b"\x7fELF" + b"\xaa" * 1020 + ide)
+            rep = []
+            irixfw.express(m, o, rep, IMAGES, TIMING, PROM)
+            return rep, (pathlib.Path(o, "gr2hq2").read_bytes(), pathlib.Path(o, "gr2ge7").read_bytes())
+
+    def test_the_pair_with_the_screen_copy_is_cut_from_the_diagnostics(self):
+        _, pair = self.cut(PHQ + b"\x00" * 2 + PGE)
+        self.assertEqual(pair, (PHQ, PGE))
+
+    def test_half_a_prom_pair_leaves_the_kernel_pair_whole(self):
+        rep, pair = self.cut(PHQ)
+        self.assertEqual(pair, (HQ, GE))
+        self.assertIn("note: no screen copy (ide.IP22 with the PROM's console pair not found)", rep)
+
+
+MEDIA = os.environ.get("IRIX_MEDIA")
+
+
+# set IRIX_MEDIA to run this against SGI's own file
+@unittest.skipUnless(MEDIA, "needs IRIX_MEDIA, an unpacked IRIX 6.5 media tree")
+class HeldMedia(unittest.TestCase):
+    def test_the_prom_pair_is_cut_from_the_held_diagnostics(self):
+        with tempfile.TemporaryDirectory() as o:
+            rep = []
+            irixfw.express(MEDIA, o, rep)
+            self.assertEqual([(pathlib.Path(o, n).stat().st_size, sha(pathlib.Path(o, n).read_bytes())) for n, *_ in irixfw.EXPRESS_PROM_IMAGES],
+                             [(size, digest) for _, _, size, digest in irixfw.EXPRESS_PROM_IMAGES], rep)
