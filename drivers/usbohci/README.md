@@ -17,8 +17,7 @@ does not have. Installing it as its own `usbohci` service is the OEM driver inst
 
 **EHCI hand-off.** NEC's uPD720101 is two OpenHCI functions and one EHCI function (`chips` `devices/upd720101`: ids 1033:0035 and
 1033:00e0, INTA, INTB and INTC, EHCI sees every port and the OpenHCI cores take ports 1, 3, 5 and 2, 4). While an EHCI's CONFIGFLAG
-is set it owns the ports (EHCI 0.95 as `include/linux/usb/ehci_def.h`: software expectation, the specification is not in the
-Library). Whether the stock PROM sets the flag is unknown, so the driver clears it when set, stopping a running controller first,
+is set it owns the ports (EHCI 1.0 section 4.2.1, p. 55). Whether the stock PROM sets the flag is unknown, so the driver clears it when set, stopping a running controller first,
 and leaves a clear flag alone. The register window is read from CAPLENGTH.
 
 **Hardware.** The Origin 300 IO-8's Lucent OpenHCI (11c1:5802, head F device 5, PCI bus 1 for NT). Whether it serves the
@@ -52,8 +51,8 @@ is scanned and every controller's bus is bound.
 **Repeat and LEDs.** A USB keyboard does not repeat a held key, so `usbhid` does: the newest key pressed (not a modifier)
 repeats after the delay the class driver set (default 250 ms) at its rate (default 30 per second), at most once per poll,
 timed by the controller's frame counter. The lock LEDs go to each keyboard as a HID SET_REPORT output report (Num Lock bit 0, Caps
-Lock bit 1, Scroll Lock bit 2, as Linux's `usbkbd.c`), sent by the work item because the transfer blocks, once per change and again
-for a keyboard that binds later. A keyboard that STALLs the report is not asked again; one that does not answer or garbles it is asked up to three times. Software expectation: the HID specification is not in the Library.
+Lock bit 1, Scroll Lock bit 2), sent by the work item because the transfer blocks, once per change and again
+for a keyboard that binds later. A keyboard that STALLs the report is not asked again; one that does not answer or garbles it is asked up to three times. The request and the bit order are HID 1.11's (7.2.2, p. 52; appendix B.1, p. 60).
 
 **Hot-plug.** The poll reads each root port's connection-change bit (no root hub interrupt is enabled: the poll runs every 15 ms for the keyboards' reports anyway, so the check is a few register reads and an interrupt would save none of it) and, every second by the controller's frame counter (not by poll count, which interrupts raise), asks
 the hubs on the bus. Either marks the controller and queues one system work item, because a rescan blocks for descriptor

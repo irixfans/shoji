@@ -458,9 +458,7 @@ impl State {
             return;
         }
         let (next, alt) = (self.rd(qh + 0x10), self.rd(qh + 0x14));
-        if short && alt & LINK_T != 0 {
-            self.problems.push("short packet with no alternate qTD: what the controller does then is not known".into());
-        }
+        // a short packet with no alternate goes on with the next pointer (EHCI 1.0 4.10.2)
         let follow = if short && alt & LINK_T == 0 { alt } else { next };
         self.advance_queue(qh, follow, info1);
     }

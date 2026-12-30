@@ -1,5 +1,5 @@
-//! EHCI 0.95 register and descriptor fields as Linux's `include/linux/usb/ehci_def.h` and
-//! `drivers/usb/host/ehci.h` have them (a software expectation: the EHCI specification is not in the Library).
+//! EHCI register and descriptor fields, taken from Linux's `include/linux/usb/ehci_def.h` and
+//! `drivers/usb/host/ehci.h` and checked against the EHCI 1.0 specification, chapters 2 and 3.
 //! Operational registers are offsets from CAPLENGTH.
 #![allow(dead_code)] // a register map lists what the part has, not only what the driver uses
 

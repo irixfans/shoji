@@ -26,12 +26,13 @@ test modes, 64-bit buffer addresses (the segment is written 0 and the pool must 
 **Legacy support on the NEC part.** `take_from_bios` follows Linux's `ehci_bios_handoff` (`pci-quirks.c`, `db2ddb87`): the OS semaphore is set only when the BIOS one is, the BIOS one is cleared by force after a second, USBLEGCTLSTS is always zeroed, and CONFIGFLAG is cleared only when the firmware held the controller. On this part the path is the "not held" one: USBLEGSUP resets with the BIOS bit clear, and the IP35 PROM's USB stack is OHCI-only (strings of the I/O PROM image, `chips` `devices/upd720101`, inferred), so it never takes the EHCI. The one difference from Linux is the write width: Linux writes the semaphore bytes alone, while NT 4.0's `HalSetBusData` writes from offset 0, so a dword is changed by read-modify-write and a BIOS that cleared its bit between the read and the write would have it set again. That cannot happen here with the bit clear. Host test `the_necs_hccparams_name_the_legacy_capability_at_e8_and_a_clear_configure_flag_stays_clear`.
 
 **Unknown.** Whether the stock SGI PROM sets CONFIGFLAG or holds the controller through the legacy support capability (the strings say no; no code was read);
-the NEC part's EHCI revision (0.95 or 1.0); short-packet handling when a qTD's alternate pointer is terminate (the rings
-and the control data stage always name an alternate). Not run on hardware or in a guest.
+the NEC part's EHCI revision (0.95 or 1.0). Not run on hardware or in a guest.
 
-**Sources.** Registers and descriptors are EHCI 0.95 as Linux's `include/linux/usb/ehci_def.h` and
+**Sources.** Intel's EHCI 1.0 specification (Library, `datasheets/intel-ehci-specification-1.0.pdf`): every register, descriptor
+and rule the crate relies on was read against it, with the page, in the
+[design](../../docs/designs/nt4-usb.md#the-ehci-side). The code was first written from Linux's `include/linux/usb/ehci_def.h` and
 `drivers/usb/host/ehci.h` have them, and the schedule, reset and hand-off behaviour is `ehci-hcd.c`, `ehci-hub.c`, `ehci-q.c`,
-`ehci-sched.c` and `pci-quirks.c` (all software expectation: the EHCI specification is not in the Library). The NEC
+`ehci-sched.c` and `pci-quirks.c` (software expectation where the specification is silent). The NEC
 part's structure (two companions, EHCI sees every port, ids and class codes) is the `chips` page, e6d0131f. The
 transaction translator fields are USB 2.0 section 11.14 through `usb`.
 

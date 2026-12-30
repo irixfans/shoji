@@ -211,7 +211,7 @@ impl<B: Block, P: Pool> Ehci<B, P> {
     }
 
     /// Resets the controller, points it at the schedules in the pool, runs it and sets CONFIGFLAG so it owns the
-    /// root ports (EHCI 0.95 4.1 and Linux's `ehci_reset` and `ehci_run`). Interrupts stay off. Ports are left
+    /// root ports (EHCI 1.0 4.1 and Linux's `ehci_reset` and `ehci_run`). Interrupts stay off. Ports are left
     /// unpowered until `scan_root` when HCSPARAMS says they can be.
     pub fn init(&mut self) -> Result<(), InitError> {
         let cap = self.regs.read32(CAP_LENGTH_VERSION);
@@ -443,7 +443,7 @@ impl<B: Block, P: Pool> Ehci<B, P> {
     }
 
     /// Takes a queue head out of the async list and rings the doorbell, so the controller is known to hold no
-    /// reference to it when this returns (EHCI 0.95 4.8.2, Linux's `start_iaa_cycle`).
+    /// reference to it when this returns (EHCI 1.0 4.8.2, Linux's `start_iaa_cycle`).
     fn unlink_async(&mut self, qh: u32) {
         let next = self.pool.read32(qh + QH_NEXT);
         let mut prev = ASYNC_HEAD_QH;
@@ -648,7 +648,7 @@ impl<B: Block, P: Pool> HostController for Ehci<B, P> {
             self.hand_off(port);
             return Err(Error::Unsupported);
         }
-        // the reset bit and a disabled port in one write (EHCI 0.95 2.3.9, as Linux's ehci_hub_control)
+        // the reset bit and a disabled port in one write (EHCI 1.0 2.3.9, as Linux's ehci_hub_control)
         self.port_write(port, v & !PORT_PE, PORT_RESET);
         self.regs.stall_us(PORT_RESET_MS * 1000);
         let v = self.port_reg(port);

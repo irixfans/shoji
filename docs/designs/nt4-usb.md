@@ -15,7 +15,7 @@ general USB stack in Rust, with the Origin 300's keyboard and mouse as its first
         +-- usbhid   boot keyboard and mouse: reports to scan code set 1 events and buttons
         +-- usb      descriptors, standard and hub requests, the bus walk, hubs behind hubs
         +-- ohci     OpenHCI 1.0a: registers, HCCA, EDs and TDs, root hub, one pool of DMA memory
-  usbehci.sys  ----- the same, over ehci: EHCI 0.95 for the NEC card's high speed function, full and low speed devices left to its OpenHCI companions
+  usbehci.sys  ----- the same, over ehci: EHCI 1.0 for the NEC card's high speed function, full and low speed devices left to its OpenHCI companions
         +-- ehci     queue heads and qTDs, split transactions behind a high speed hub, the legacy hand-off
 ```
 
@@ -163,11 +163,38 @@ Page numbers below are the documents' printed ones (HID 1.11's are its own, ten 
 | Boot keyboard report: modifier byte (usages 0xe0 to 0xe7 in bits 0 to 7), a reserved byte, six key usages; ErrorRollOver (usage 1) fills every array slot when too many keys are down; order within a report means nothing | appendix B.1, pp. 59-60; appendix C, pp. 62-63 | Right |
 | Boot mouse report: byte 0 buttons 1 to 3 in bits 0 to 2, byte 1 X, byte 2 Y, signed and relative, optional further bytes | appendix B.2, p. 61 | Right. The table there says bits 4 to 7 are device specific; the descriptor above it makes bits 3 to 7 constant, and the driver masks with 7 either way |
 | Button 1 is the primary (left), 2 the secondary (right), 3 the tertiary (middle) | HID Usage Tables table 14, p. 67 | Right |
+| Lock LEDs: SET_REPORT is 0x09, bmRequestType 0x21, report type 2 (output) in the high byte of wValue, report id 0 in the low, interface in wIndex; one byte, Num Lock bit 0, Caps Lock bit 1, Scroll Lock bit 2, absolute | HID 1.11 7.2.1 and 7.2.2, pp. 51-52; appendix B.1, p. 60 | Right |
 | Positive Y means down | not stated in HID 1.11 or the usage tables | Convention of real mice; the clicks in `origin300-usb` land on their targets. **Unverified in text** |
 | Keyboard usages 0x04 to 0x65 and the modifiers | usage tables table 12, pp. 53-58 | Each of the 97 entries names the key the table gives that usage. The tables give no scan codes: set 1 codes were compared with the usage-to-key table of Linux `drivers/hid/hid-input.c` (Library root `linux`, `db2ddb87`) and `xtkbd.c`, whose key codes up to 0x58 are the set 1 codes: all agree, and the usages whose Linux key code is above 88 are exactly the ones we send with the 0xe0 prefix. Pause (0x48) has a multi-byte sequence and no entry |
 
 Not covered by any of the four texts: the OpenHCI side (read earlier), and the interrupt IN buffer size: the driver reads at most 8 bytes per report, which fits the boot reports
 (a boot keyboard's must not exceed 8, HID 1.11 appendix B, p. 59) and a low-speed endpoint (8 bytes, USB 2.0 5.7.3, p. 48) but would overrun a full-speed mouse with a longer report.
+
+### The EHCI side
+
+`crates/ehci` was written from Linux's headers and driver. Intel's Enhanced Host Controller Interface Specification for USB, revision 1.0 (12 March 2002), is in the
+Library as `library/cache/datasheets/intel-ehci-specification-1.0.pdf` (sha256 `dc76e778...3329c5e1`), and on 2026-12-30 the crate was read against it. Pages are the printed ones, ten less than the PDF's.
+
+| Fact the code relies on | Text | Result |
+|---|---|---|
+| Every queue head in the periodic list has a non-zero S-mask, and every queue head a non-zero multiplier; a zero gives undefined results | 3.6.2, pp. 48-49; 4.10.7, p. 88 | **Wrong**: the halted queue head the whole frame list leads to had zeros in both. It now has S-mask 0x01 and multiplier 1, and the simulation reports one without |
+| CAPLENGTH byte 0, HCIVERSION bits 31..16, N_PORTS 3..0, PPC bit 4, 64-bit flag bit 0, EECP bits 15..8 and at least 0x40 | 2.2.1 to 2.2.4, pp. 13-16 | Right |
+| Operational offsets 0x00 to 0x18, 0x40 and 0x44 + 4 x (port - 1); every USBCMD, USBSTS and PORTSC bit in `regs.rs` | 2.3, pp. 17-30 | Right |
+| HCRESET only while halted; a controller halts within 16 microframes of Run going to 0 | 2.3.1, p. 20 | Right (waits 16 ms) |
+| Start-up: segment, interrupts, frame list, run, CONFIGFLAG last; the schedules may be on before the first port is reset | 4.1, pp. 53-54; 2.3.8, p. 25 | Right |
+| Port reset: write reset 1 and enable 0 together, hold for the USB reset time, write 0, wait up to 2 ms; enabled afterwards means high speed | 2.3.9, p. 28 | Right |
+| Line status K on a connected, disabled port is a low speed device: release it without a reset. A port still disabled after reset is full speed: release it | 2.3.9, p. 28; 4.2.2, p. 56 | Right |
+| Setting CONFIGFLAG takes every port, clearing it gives them all back; a released port returns to the EHCI on disconnect | 4.2.1 and 4.2.2, pp. 55-56 | Right |
+| Port power is stable within 20 ms | 2.3.9, p. 26 | Right |
+| qTD token and queue head fields; the C flag only for a full or low speed control endpoint; error count not 0 for one; no NAK reload on an interrupt endpoint | 3.5.3, pp. 42-44; 3.6.2, pp. 47-49; 4.10.3, p. 83 | Right |
+| A split interrupt with S-mask 0x01 completes in microframes 2 to 4, C-mask 0x1c | 4.12.2.1, pp. 92-94 | Right: the specification's own example |
+| A short packet takes the alternate pointer, or the next pointer when the alternate is terminated; an inactive qTD is not taken into the overlay | 4.10.2, p. 81 | Right. The driver also handles a controller that does take it, as Linux does |
+| Unlink, ring the doorbell, wait for the status bit, acknowledge it before the next ring | 4.8.2, pp. 72-73 | Right |
+| FRINDEX bits 13..3 count frames | 2.3.4, pp. 23-24 | Right |
+
+Three places differ from the text and are left as Linux has them. A control transfer that times out is unlinked while still active, where 4.8.2 (p. 72) deactivates it first; the doorbell still
+keeps its memory from being reused early. The OS semaphore is set only when the BIOS one is, where 5.1 (p. 122) has the OS always set it; on the NEC part the BIOS one resets clear.
+The asynchronous list's halted head keeps a zero multiplier, which 4.10.3 (p. 82) lets a controller ignore on that list.
 
 ### What reverse engineering says IRIX does, and what the stack does now
 

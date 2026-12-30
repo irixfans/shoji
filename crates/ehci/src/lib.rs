@@ -4,9 +4,8 @@
 //! other device to a companion with the port-owner bit; [`release_ports`] only clears the flag, for a driver that
 //! has no EHCI driver of its own.
 //!
-//! Registers and descriptors: EHCI 0.95 as Linux's `ehci_def.h` and `ehci.h` have them (a software expectation;
-//! the specification is not in the Library). CAPLENGTH is byte 0 of the capability block and gives the
-//! operational block's offset.
+//! Registers and descriptors: Linux's `ehci_def.h` and `ehci.h`, checked against the EHCI 1.0 specification.
+//! CAPLENGTH is byte 0 of the capability block and gives the operational block's offset.
 #![no_std]
 
 #[cfg(test)]
