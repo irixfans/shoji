@@ -1,0 +1,13 @@
+main = "0c41c61de"
+qemu = "sgi-origami-11.1.90-24"
+iris = "2311cb13d"
+
+[[run]]
+check = "origin350-server-setup"
+date = 2026-12-30T01:53:56-07:00
+verdict = "pass"
+
+[[run]]
+check = "origin350-mp-prom-desktop-server"
+date = 2026-12-30T02:08:08-07:00
+verdict = "pass"
