@@ -1,18 +1,21 @@
 #!/usr/bin/env python3
-"""Regenerate the summary table in docs/status/gaps/README.md from the gap tables.
+"""Regenerate the summary tables in docs/status/gaps/README.md from the gap tables.
 
 usage: gapsummary [--check] [--gaps DIR]
 
-  (no option)  rewrite the summary table in DIR/README.md
-  --check      exit 1 if that table is stale; change nothing
+  (no option)  rewrite the summary and size tables in DIR/README.md
+  --check      exit 1 if either table is stale; change nothing
 
 A gap row is a data row of a markdown table whose header has an `Id` cell and a `Status`
 cell. The other tables (checks, ladders, facts) have no Id column and are not counted. Each
 stream file counts its own rows; README.md's gap table counts as "this page (TOOL)". A status
 must be a column of the summary table, and a row must have as many cells as its header.
+The size table (Stream, S, M, L, total) counts `needs_code` rows by their `Size` cell; a row
+whose size is not one of its columns, such as `-`, is not counted in it.
 
 Exit status: 0 fresh or rewritten, 1 stale (--check), 2 refused: a row or file is malformed,
-or a status has no column. Refused rows are listed on stderr and nothing is written.
+a status has no column or the size table is missing. Refused rows are listed on stderr and nothing
+is written.
 """
 import argparse
 import collections
@@ -35,6 +38,8 @@ STREAMS = [
     ("this page (TOOL)", "README.md"),
 ]
 THIS_PAGE = "README.md"
+
+SIZES = {"S", "M", "L"}
 
 DELIMITER = re.compile(r"\|(\s*:?-+:?\s*\|)+")
 
@@ -75,12 +80,21 @@ def summary(lines):
     raise Refused("no summary table (a header from Stream to total)")
 
 
+def size_table(lines):
+    """The size table's block and its size columns: the header is Stream, sizes, total."""
+    for first, end, header, _ in tables(lines):
+        if header[:1] == ["Stream"] and header[-1:] == ["total"] and set(header[1:-1]) <= SIZES:
+            return first, end, header[1:-1]
+    raise Refused("no size table (a header from Stream to total naming S, M, L)")
+
+
 def gap_rows(name, lines, statuses, refused):
     found = []
     for _, _, header, rows in tables(lines):
         if "Id" not in header or "Status" not in header:
             continue
         id_at, status_at = header.index("Id"), header.index("Status")
+        size_at = header.index("Size") if "Size" in header else None
         for num, row in rows:
             where = f"{name}:{num}"
             if len(row) != len(header):
@@ -88,15 +102,17 @@ def gap_rows(name, lines, statuses, refused):
             elif row[status_at] not in statuses:
                 refused.append(f"{where}: {row[id_at]}: status '{row[status_at]}' is not a column of the summary table")
             else:
-                found.append((row[id_at], name, row[status_at]))
+                size = None if size_at is None else row[size_at]
+                found.append((row[id_at], name, row[status_at], size))
     return found
 
 
 def count(gaps_dir):
-    """Return (summary block, {file: {status: count}}); raise Refused listing every bad row."""
+    """Return (README lines, [(table name, first, end, fresh block)]); raise Refused listing every bad row."""
     with open(os.path.join(gaps_dir, THIS_PAGE), encoding="utf-8") as f:
         readme = f.read().split("\n")
     first, end, statuses = summary(readme)
+    size_first, size_end, sizes = size_table(readme)
     streams = {name for _, name in STREAMS}
     refused = []
     rows = []
@@ -116,9 +132,15 @@ def count(gaps_dir):
     if refused:
         raise Refused("\n".join(refused))
     counts = {name: collections.Counter() for _, name in STREAMS}
-    for _, name, status in rows:
+    size_counts = {name: collections.Counter() for _, name in STREAMS}
+    for _, name, status, size in rows:
         counts[name][status] += 1
-    return first, end, statuses, counts, readme
+        if status == "needs_code":
+            size_counts[name][size] += 1
+    return readme, [
+        ("summary table", first, end, render(statuses, counts)),
+        ("code-item size table", size_first, size_end, render(sizes, size_counts)),
+    ]
 
 
 def render(statuses, counts):
@@ -136,26 +158,34 @@ def render(statuses, counts):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description="Regenerate the gap summary table in docs/status/gaps/README.md.")
-    parser.add_argument("--check", action="store_true", help="exit 1 if the table is stale, and change nothing")
+    parser = argparse.ArgumentParser(description="Regenerate the gap summary tables in docs/status/gaps/README.md.")
+    parser.add_argument("--check", action="store_true", help="exit 1 if a table is stale, and change nothing")
     parser.add_argument("--gaps", default=GAPS, help="the gap directory (default: docs/status/gaps of this checkout)")
     args = parser.parse_args(argv)
     try:
-        first, end, statuses, counts, readme = count(args.gaps)
+        readme, blocks = count(args.gaps)
     except (Refused, OSError) as e:
         print(f"gapsummary: refused, nothing written:\n{e}", file=sys.stderr)
         return 2
-    fresh = render(statuses, counts)
-    if readme[first:end] == fresh:
-        print("gapsummary: summary table is up to date")
+    stale = []
+    for table, first, end, fresh in blocks:
+        if readme[first:end] == fresh:
+            print(f"gapsummary: {table} is up to date")
+        else:
+            stale.append((table, first, end, fresh))
+    if not stale:
         return 0
     if args.check:
-        print("gapsummary: the summary table in README.md is stale; run tools/gapsummary/gapsummary", file=sys.stderr)
+        for table, *_ in stale:
+            print(f"gapsummary: the {table} in README.md is stale; run tools/gapsummary/gapsummary", file=sys.stderr)
         return 1
-    readme[first:end] = fresh
+    # Bottom up, so a block that changes length does not move the ones still to be replaced.
+    for _, first, end, fresh in sorted(stale, key=lambda b: b[1], reverse=True):
+        readme[first:end] = fresh
     with open(os.path.join(args.gaps, THIS_PAGE), "w", encoding="utf-8") as f:
         f.write("\n".join(readme))
-    print("gapsummary: rewrote the summary table in README.md")
+    for table, *_ in stale:
+        print(f"gapsummary: rewrote the {table} in README.md")
     return 0
 
 

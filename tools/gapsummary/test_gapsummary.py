@@ -10,6 +10,7 @@ GAPSUMMARY = os.path.join(HERE, "gapsummary")
 STREAM_FILES = ["firmware.md", "graphics.md", "ip22.md", "ip27.md", "ip30.md", "ip32.md", "ip35.md"]
 
 SUMMARY_HEADER = "| Stream | done | needs_code | blocked_fact | total |"
+SIZE_HEADER = "| Stream | S | M | L | total |"
 GAP_HEADER = "| Id | Machine | Item | Status | Size |"
 GAP_DELIM = "|---|---|---|---|---|"
 
@@ -32,8 +33,12 @@ def readme(*tables):
     return "\n".join(["# Gap list", "", "## Summary", "", *tables]) + "\n"
 
 
+def size_table():
+    return [SIZE_HEADER, "|---|---|---|---|---|", "| [firmware](firmware.md) | 0 | 0 | 0 | 0 |"]
+
+
 def stream_summary():
-    return [SUMMARY_HEADER, "|---|---|---|---|---|", "| [firmware](firmware.md) | 0 | 0 | 0 | 0 |"]
+    return [SUMMARY_HEADER, "|---|---|---|---|---|", "| [firmware](firmware.md) | 0 | 0 | 0 | 0 |", "", *size_table()]
 
 
 class Tree:
@@ -131,6 +136,46 @@ class GapSummary(unittest.TestCase):
         self.assertEqual(self.tree.run().returncode, 0)
         self.assertEqual(self.tree.run("--check").returncode, 0)
         self.assertIn("| [graphics](graphics.md) | 0 | 0 | 1 | 1 |", self.tree.read("README.md").split("\n"))
+
+    def test_rewrites_a_stale_size_table_from_needs_code_rows(self):
+        self.tree.write("ip35.md", gap_table(
+            "| IP35-1 | a | x | needs_code | S |",
+            "| IP35-2 | a | x | needs_code | L |",
+            "| IP35-3 | a | x | needs_code | L |",
+            "| IP35-4 | a | x | done | M |",
+        ))
+        self.assertEqual(self.tree.run().returncode, 0)
+        table = self.tree.read("README.md").split("\n")
+        self.assertIn("| [ip35](ip35.md) | 1 | 0 | 2 | 3 |", table)
+        self.assertIn("| **all** | **1** | **0** | **2** | **3** |", table)
+
+    def test_does_not_count_a_size_the_table_has_no_column_for(self):
+        self.tree.write("ip30.md", gap_table(
+            "| IP30-1 | a | x | needs_code | - |",
+            "| IP30-2 | a | x | needs_code | M |",
+        ))
+        p = self.tree.run()
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertIn("| [ip30](ip30.md) | 0 | 1 | 0 | 1 |", self.tree.read("README.md").split("\n"))
+
+    def test_check_fails_on_a_stale_size_table(self):
+        self.tree.write("graphics.md", gap_table("| GFX-1 | a | x | needs_code | S |"))
+        self.assertEqual(self.tree.run().returncode, 0)
+        self.tree.write("graphics.md", gap_table("| GFX-1 | a | x | needs_code | M |"))
+        before = self.tree.read("README.md")
+        p = self.tree.run("--check")
+        self.assertEqual(p.returncode, 1)
+        self.assertIn("size table", p.stderr)
+        self.assertEqual(self.tree.read("README.md"), before)
+
+    def test_refuses_a_readme_without_the_size_table(self):
+        summary = stream_summary()[:3]
+        self.tree.write("README.md", readme(*summary))
+        before = self.tree.read("README.md")
+        p = self.tree.run()
+        self.assertEqual(p.returncode, 2)
+        self.assertIn("no size table", p.stderr)
+        self.assertEqual(self.tree.read("README.md"), before)
 
 
 if __name__ == "__main__":
