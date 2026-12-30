@@ -59,7 +59,29 @@ So the single-threaded stop is a QEMU scheduling artefact exposing a start-up or
 
 The same image was read for the interrupt state. Both processors' request summaries are empty, and processor 1 was frozen at IRQL 1 with the priority 19 thread still in Standby. A dispatch interrupt that had arrived would have been taken at once at that IRQL. So either the kernel did not request one, or it had not reached processor 1 when the freeze request did and both were read together. The second would be a host scheduling delay or a lost interrupt line; the image cannot separate them. Reading the IP35 HAL and QEMU's Bedrock model found no way to lose one: the request is written before the line is raised, and the line is cleared before the request is read. **Unverified**: no traced hit exists. No HAL change.
 
+## Update 2026-12-29: the ready-made Tezro disk
+
+The release check of the shoji 0.1.3 Tezro disk stopped before the logon box, on the install guide's command (four R16000, 4 GiB, the stand-alone stage, multi-threaded TCG, QEMU `sgi-origami-11.1.90-24`). The same disk, firmware and command were then booted until two more stops had saved their registers and RAM (evidence `tezro-stop3b-20261229`).
+
+| Boots of the disk | Finished | Reached the desktop | STOP 0x3B | RAM saved |
+|---|---|---|---|---|
+| The release check | 1 | 0 | 1 | no |
+| The guide's command, unchanged | 14 | 13 | 1 | yes |
+| The same with a QEMU timing plugin | 26 | 25 | 1 | yes |
+| Total | 41 | 38 | 3 | |
+
+About 7 percent, on a host with a load average of 155 to 185 on 224 processors. Three stops are too few for a precise rate, and another host may differ.
+
+- Observed, in both images: the trap frame's PC is `0xDE0167F8`, `SetFMouseMoved+0x4c` in `win32k.sys` by the CD's symbols, and the routine's code matches the CD's file. The exception record is a read of address 4 on winlogon's thread. The null global is `grpdeskRitInput`, which `RawInputThread` had not set yet.
+- Observed, in the traced stop: the interprocessor interrupt went out 0.06 ms after winlogon signalled the raw input thread, processor 1 took it after 268 ms, and winlogon read the global after 6.3 ms. In the 22 passing boots traced the same way the thread was awake within 0.75 ms. So the interrupt was late, not lost.
+- Observed, against the wording above: processor 1 was not idle. In both images it was in NT's zero-page thread, which calls `HalZeroPage`. In three more traced boots some of those pages took up to hundreds of milliseconds, nearly all of them pages the host had to supply on first touch.
+- **Inferred**: such a page held processor 1 in the traced stop. Whether writing all RAM before NT starts would lower the rate is **unverified**.
+- The release check's own stop is the same fault by **inference**: it kept no RAM, but processor 0's stack pointer and fault address are those of the unchanged-command stop above.
+
+The decision stands: the race is NT's, and the disk ships with the stop as a known issue.
+
 ## Links
 
 - [origint notebook 2026-11-25](../notebooks/origint.md)
+- Evidence `tezro-stop3b-20261229` (two RAM images, registers, timing traces, readers, README) in the evidence store
 - Evidence `stop3b-origin300-20261218` (RAM image, console, reader script, README) in the evidence store
