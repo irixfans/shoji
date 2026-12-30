@@ -2349,15 +2349,15 @@ class SceneBenchRunTest(unittest.TestCase):
 
     def test_boot_keeps_the_disk_and_reads_the_note_for_both_checks(self):
         boot = (HERE / "boot").read_text()
-        self.assertIn("origin200-gdi-scene|origin2000-rad4-gdi-scene|*-impact-gdi-scene|*-impact-gl-scene|onyx2-kona-gl-scene|octane2-vpro-gdi-scene|octane2-vpro-gl-scene|fuel-vpro-gdi-scene|fuel-vpro-gl-scene|origin200-rad4-modes)\n        bench_run=1; export DISK_SNAPSHOT=off; nt_snapshot=\n", boot)  # the Octane's launch reads nt_snapshot, the Origin's DISK_SNAPSHOT
+        self.assertIn("origin200-gdi-scene|origin2000-rad4-gdi-scene|*-impact-gdi-scene|*-impact-gl-scene|onyx2-kona-gl-scene|octane2-vpro-gdi-scene|octane2-vpro-gl-scene|fuel-vpro-gdi-scene|fuel-vpro-gl-scene|origin200-rad4-modes|origin2000-rad4-modes)\n        bench_run=1; export DISK_SNAPSHOT=off; nt_snapshot=\n", boot)  # the Octane's launch reads nt_snapshot, the Origin's DISK_SNAPSHOT
         self.assertIn("--blob benchrun=$out/benchrun.log", boot)
         self.assertIn("'echo started>>D:\\BENCHRUN.LOG'", boot)
 
 
 class Rad4ModesCheckTest(unittest.TestCase):
-    """origin200-rad4-modes' log and screen hashes follow from the RAD4's mode table and the pattern rad4modes.exe draws."""
+    """The RAD4 mode checks' log and screen hashes follow from the RAD4's mode table and the pattern rad4modes.exe draws."""
     BOOT = (HERE / "boot").read_text()
-    CHECK = bc.tomllib.loads((HERE / "checks" / "origin200-rad4-modes.toml").read_text())
+    CHECKS = [bc.tomllib.loads((HERE / "checks" / f"{m}-rad4-modes.toml").read_text()) for m in ("origin200", "origin2000")]
 
     def modes(self):
         """(width, height, hz) of the offered modes in the order the program sets them: the boot mode last."""
@@ -2376,29 +2376,31 @@ class Rad4ModesCheckTest(unittest.TestCase):
                        + [f"set {line(m)} result=0 now={line(m)}" for m in steps] + ["done"])
 
     def test_the_log_is_the_offered_modes_set_and_mode_9_never(self):
-        (blob,) = [b for b in self.CHECK["blob"] if b["name"] == "modes"]
         good = self.log()
-        self.assertTrue(re.search(blob["re"], good))
-        for bad in (good.replace("now=1024x768x32@70", "now=1024x768x32@60"), good.replace("now=640x480x32@72", "now=800x600x32@56"), good.replace("done\r\n", "")):
-            self.assertFalse(re.search(blob["re"], bad))
+        for check in self.CHECKS:
+            (blob,) = [b for b in check["blob"] if b["name"] == "modes"]
+            self.assertTrue(re.search(blob["re"], good))
+            for bad in (good.replace("now=1024x768x32@70", "now=1024x768x32@60"), good.replace("now=640x480x32@72", "now=800x600x32@56"), good.replace("done\r\n", "")):
+                self.assertFalse(re.search(blob["re"], bad))
 
     def test_each_screen_hash_is_the_patterns_and_each_size_the_modes(self):
-        screens = {s["shot"]: s for s in self.CHECK["screen"]}
-        sizes = ""
-        for step, (w, h, _) in enumerate(self.modes(), 1):
-            mark = bytes((step * 20, 0, 255)) * 64
-            self.assertEqual(screens[f"marker-{step}"]["sha256"], hashlib.sha256(mark * 64).hexdigest())
-            plain = b"".join(b"\xff\xff\xff" if x % 64 < 16 else b"\x40\x40\x40" for x in range(w))
-            rows = [b"\x00\xff\x00" * w if y >= 32 and (y - 32) % 64 < 8 else plain for y in range(h - 40)]
-            rows[:64] = [mark + r[len(mark):] for r in rows[:64]]
-            self.assertEqual(screens[f"mode-{step}"]["crop"], [0, 0, w, h - 40])
-            self.assertEqual(screens[f"mode-{step}"]["sha256"], hashlib.sha256(b"".join(rows)).hexdigest(), step)
-            sizes += f"{step} {w}x{h}\n"
-        (blob,) = [b for b in self.CHECK["blob"] if b["name"] == "sizes"]
-        self.assertTrue(re.search(blob["re"], sizes))
+        for check in self.CHECKS:
+            screens = {s["shot"]: s for s in check["screen"]}
+            sizes = ""
+            for step, (w, h, _) in enumerate(self.modes(), 1):
+                mark = bytes((step * 20, 0, 255)) * 64
+                self.assertEqual(screens[f"marker-{step}"]["sha256"], hashlib.sha256(mark * 64).hexdigest())
+                plain = b"".join(b"\xff\xff\xff" if x % 64 < 16 else b"\x40\x40\x40" for x in range(w))
+                rows = [b"\x00\xff\x00" * w if y >= 32 and (y - 32) % 64 < 8 else plain for y in range(h - 40)]
+                rows[:64] = [mark + r[len(mark):] for r in rows[:64]]
+                self.assertEqual(screens[f"mode-{step}"]["crop"], [0, 0, w, h - 40])
+                self.assertEqual(screens[f"mode-{step}"]["sha256"], hashlib.sha256(b"".join(rows)).hexdigest(), step)
+                sizes += f"{step} {w}x{h}\n"
+            (blob,) = [b for b in check["blob"] if b["name"] == "sizes"]
+            self.assertTrue(re.search(blob["re"], sizes))
 
     def test_boot_holds_each_mode_for_the_host_and_reads_the_log_off_the_disk(self):
-        for piece in ("origin200-rad4-modes) bench=rad4modes.exe ;;", "gate $(gate marker-$i) 600|wait 3|shot $out/mode-$i.ppm|key ctrl",
+        for piece in ("origin200-rad4-modes|origin2000-rad4-modes) bench=rad4modes.exe ;;", "gate $(gate marker-$i) 600|wait 3|shot $out/mode-$i.ppm|key ctrl",
                       "::/RAD4MODE.TXT", "--blob modes=$out/rad4mode.txt --blob sizes=$out/sizes.txt"):
             self.assertIn(piece, self.BOOT)
 
@@ -5138,7 +5140,7 @@ class Ip27DispatchTest(unittest.TestCase):
         "onyx2-kona-desktop": "onyx2-setup", "onyx2-kona-gdi-scene": "onyx2-setup", "onyx2-kona-gl-scene": "onyx2-setup", "onyx2-kona-stop": "onyx2-setup",
         "onyx2-server-desktop": "onyx2-server-setup",
         "origin200-server-desktop": "rad4-server-setup",
-        "origin2000-desktop": "origin2000-rad4km-setup", "origin2000-prom-desktop": "origin2000-rad4km-setup", "origin2000-rad4-gdi-scene": "origin2000-rad4km-setup", "origin2000-rad4-stop": "origin2000-rad4km-setup",
+        "origin2000-desktop": "origin2000-rad4km-setup", "origin2000-prom-desktop": "origin2000-rad4km-setup", "origin2000-rad4-gdi-scene": "origin2000-rad4km-setup", "origin2000-rad4-modes": "origin2000-rad4km-setup", "origin2000-rad4-stop": "origin2000-rad4km-setup",
         "origin2000-server-desktop": "origin2000-rad4km-server-setup",
         "origin2000-mp2-desktop": "origin2000-rad4km-mp2-setup", "origin2000-mp2-prom-desktop": "origin2000-rad4km-mp2-setup", "origin2000-mp4-desktop": "origin2000-rad4km-mp2-setup",
         "origin2000-mp4-server-desktop": "origin2000-rad4km-mp2-server-setup",
@@ -5502,6 +5504,7 @@ class SetupDiskBranchTest(unittest.TestCase):
                 ("origin200-gdi-scene", "rad4-setup", b"echo started>>D:\\BENCHRUN.LOG\r\nstart D:\\gdiscene.exe", "/o/gdiscene.exe"),
                 ("origin2000-rad4-gdi-scene", "origin2000-rad4km-setup", b"echo started>>D:\\BENCHRUN.LOG\r\nstart D:\\gdiscene.exe", "/o/gdiscene.exe"),
                 ("origin200-rad4-modes", "rad4-setup", b"echo started>>D:\\BENCHRUN.LOG\r\nstart D:\\rad4modes.exe", "/o/rad4modes.exe"),
+                ("origin2000-rad4-modes", "origin2000-rad4km-setup", b"echo started>>D:\\BENCHRUN.LOG\r\nstart D:\\rad4modes.exe", "/o/rad4modes.exe"),
                 ("onyx2-kona-gdi-scene", "onyx2-setup", b"start D:\\gdiscene.exe", "/o/gdiscene.exe"),
                 ("onyx2-kona-gl-scene", "onyx2-setup", b"echo started>>D:\\BENCHRUN.LOG\r\nD:\\glscene.exe\r\necho returned>>D:\\BENCHRUN.LOG", "/o/konagl.dll /o/glscene.exe"),
                 ("onyx2-kona-stop", "onyx2-setup", b"D:\\stopdesk.exe ack", "/o/stopdesk.exe"),

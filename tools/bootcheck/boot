@@ -59,6 +59,7 @@
 #          origin2000-impact-stop-cut (origin2000-impact-stop with mgras-cut.dll, as octane-impact-stop-cut)
 #          origin200-stop, origin2000-rad4-stop (origin200-gdi-scene's and origin2000-rad4-gdi-scene's machines with stopdesk.exe in place of gdiscene.exe: the HAL's STOP screen, drawn through the RAD4's BAR2, must replace the desktop with plain blue; not run)
 #          origin200-rad4-modes (origin200-desktop's machine and disk with rad4modes.exe from the bench INF's Run value: every mode the driver lists is set and its screen saved, and mode 9 is never set)
+#          origin2000-rad4-modes (the same on origin2000-rad4-gdi-scene's machine and disk, with the RAD4-KM in the PCI carrier)
 #          octane2-vpro-stop-cut (octane2-vpro-stop with odsy-cut.dll: stopdesk.exe first has the display driver leave a command half-written on the board, and the STOP screen must still draw, the same crop as octane2-vpro-stop)
 #          octane2-vpro-gdi-scene (octane2-vpro-desktop with gdiscene.exe from the Run key, the same facts; ODSY_DLL=odsy-punt is the reference run)
 #          octane2-vpro-gl-scene (octane2-vpro-gdi-scene's machine with glscene.exe and odsygl-bench.dll beside it on D:, as fuel-vpro-gl-scene: the CPU rasterises and the V12 draws the span stream as quads and pixel pushes; no microcode runs, so no board triangles)
@@ -1232,7 +1233,7 @@ ip27_setup_for() {
   onyx2-kona-desktop|onyx2-kona-gdi-scene|onyx2-kona-gl-scene|onyx2-kona-stop) want=onyx2-setup ;;
   onyx2-server-desktop) want=onyx2-server-setup ;;
   origin200-server-desktop) want=rad4-server-setup ;;
-  origin2000-desktop|origin2000-prom-desktop|origin2000-le-prom-desktop|origin2000-rad4-gdi-scene|origin2000-rad4-stop) want=origin2000-rad4km-setup ;;
+  origin2000-desktop|origin2000-prom-desktop|origin2000-le-prom-desktop|origin2000-rad4-gdi-scene|origin2000-rad4-modes|origin2000-rad4-stop) want=origin2000-rad4km-setup ;;
   origin2000-server-desktop) want=origin2000-rad4km-server-setup ;;
   origin2000-mp2-desktop|origin2000-mp2-prom-desktop|origin2000-mp2-le-prom-desktop|origin2000-mp4-desktop) want=origin2000-rad4km-mp2-setup ;;
   origin2000-mp4-server-desktop|origin2000-3node-server-desktop|origin2000-4node-server-desktop) want=origin2000-rad4km-mp2-server-setup ;;
@@ -2054,7 +2055,7 @@ origin200-desktop|origin200-server-desktop|origin200-prom-desktop|origin200-le-p
 origin2000-prom-desktop|origin2000-le-prom-desktop) : "${IO6_PROM:?}"; port=ip27 features=",bridge-le,display5,origin2000"; qemu_extra="$o2k_rad4km"; display=rad4 wired=6
   machine=origin2000-deskside,nodes=1,baseio-preset=io6g,io-prom=$IO6_PROM ;;
 origin200-mp-desktop|origin200-mp-prom-desktop|origin200-mp-le-prom-desktop) port=ip27 features=",bridge-le,display5"; qemu_extra="-device VGA,romfile=,addr=5"; mp=1 smp=2 ;;
-origin2000-desktop|origin2000-server-desktop|origin2000-rad4-gdi-scene|origin2000-rad4-stop) port=ip27 features=",bridge-le,display5,origin2000"; qemu_extra="$o2k_rad4km"; display=rad4 wired=6
+origin2000-desktop|origin2000-server-desktop|origin2000-rad4-gdi-scene|origin2000-rad4-modes|origin2000-rad4-stop) port=ip27 features=",bridge-le,display5,origin2000"; qemu_extra="$o2k_rad4km"; display=rad4 wired=6
   machine=origin2000-deskside,nodes=1,baseio-preset=io6g ;;
 # the Onyx2 rack, one node: the BaseIO-G in IO1 as the Origin 2000's, and the InfiniteReality pipe in IO3 (widget 15) that the machine always fits
 onyx2-desktop) port=ip27 features=",bridge-le,display5,origin2000"; qemu_extra="-device VGA,romfile=,addr=5 -device sgi-kona,slot=io3,product=ir3"; display=""
@@ -2383,7 +2384,7 @@ elif [ -n "$setup_check" ]; then
     origin300-desktop) [ -z "$stop_check$dump_check$profile_check" ] || { bench=stopdesk.exe; [ -z "$profile_check" ] || bench=proftest.exe; } ;;
     indy-desktop|indigo2-desktop) [ -z "$dump_check$profile_check" ] || { bench=stopdesk.exe; [ -z "$profile_check" ] || bench="proftest.exe${profile_arg:+ $profile_arg}"; } ;;
     origin200-gdi-scene|origin2000-rad4-gdi-scene) bench=gdiscene.exe ;;
-    origin200-rad4-modes) bench=rad4modes.exe ;;
+    origin200-rad4-modes|origin2000-rad4-modes) bench=rad4modes.exe ;;
     # KONA: the counts come from the bench pair, kona-bench.sys and kona-bench.dll, as IMPACT's do
     onyx2-kona-gdi-scene) bench=gdiscene.exe; bench_display=kona ;;
     # the pipe's OpenGL: the bench ICD, which has the test hooks, beside glscene.exe on D: where opengl32 finds it before the installed konagl.dll
@@ -2459,7 +2460,7 @@ elif [ -n "$setup_check" ]; then
       case $check in
       # the batch notes that the Run value started it and (for the programs the batch waits for) that the program came back, in D:\BENCHRUN.LOG, which the check reads off the kept disk: a scene that never shows
       # is then either a batch that never ran or a program that ran and did not draw
-      tezro-vpro-gdi-scene|origin200-gdi-scene|origin2000-rad4-gdi-scene|*-impact-gdi-scene|*-impact-gl-scene|onyx2-kona-gl-scene|octane2-vpro-gdi-scene|octane2-vpro-gl-scene|fuel-vpro-gdi-scene|fuel-vpro-gl-scene|origin200-rad4-modes)
+      tezro-vpro-gdi-scene|origin200-gdi-scene|origin2000-rad4-gdi-scene|*-impact-gdi-scene|*-impact-gl-scene|onyx2-kona-gl-scene|octane2-vpro-gdi-scene|octane2-vpro-gl-scene|fuel-vpro-gdi-scene|fuel-vpro-gl-scene|origin200-rad4-modes|origin2000-rad4-modes)
         bench_run=1; export DISK_SNAPSHOT=off; nt_snapshot=
         case $check in
         *-gdi-scene|*-rad4-modes) bench_batch "$out/BENCH.BAT" 'echo started>>D:\BENCHRUN.LOG' "${launch}D:\\${bench}" ;;
@@ -3090,7 +3091,7 @@ elif [ $port = ip27 ]; then
     qemu_extra="$qemu_extra -D $out/bar2.fifo"
     keys="$keys|151.5@$(gate logon-dialog):trace-event memory_region_ops_read on|151.6@$(gate logon-dialog):trace-event memory_region_ops_write on" ;;
   esac
-  if [ $check = origin200-rad4-modes ]; then
+  if [ ${check#*-} = rad4-modes ]; then
     # rad4modes.exe holds each mode's screen, a square in its corner naming the step, until the host has saved it and pressed Ctrl
     secs=${SECS:-3600} STOP_AFTER=60
     script=
@@ -3399,7 +3400,7 @@ if [ -n "$bench_run" ]; then
   echo "guest BENCHRUN.LOG:"; cat "$out/benchrun.log"
   shotargs="$shotargs --blob benchrun=$out/benchrun.log"
 fi
-if [ $check = origin200-rad4-modes ]; then
+if [ ${check#*-} = rad4-modes ]; then
   ctr sh -c "MTOOLS_SKIP_CHECK=1 mtype -i /o/disk/big.img@@$(d_offset) ::/RAD4MODE.TXT" >"$out/rad4mode.txt" 2>&1 || :
   echo "guest RAD4MODE.TXT:"; cat "$out/rad4mode.txt"
   # the size of each saved screen is the scanout's, which a crop alone does not show
