@@ -8,6 +8,8 @@ description = "The bring-up and diagnostics firmware for one machine: ip27 is th
 [features]
 # Exactly one machine.
 ip27 = ["dep:m48t35", "dep:mmio", "dep:bridge", "dep:hub", "dep:rad4", "dep:kona", "dep:cmd-core", "dep:mgras", "dep:shadow-refresh"]
+# With ip27: name QEMU's VGA card SGI-PROBE-VGA, for tools/ntsetup/probes/behaviour's own TXTSETUP.SIF display entry.
+probe-vga-id = []
 # The Origin 300 (IP35, IO-8 on XBridge head F, option slots on head E) on QEMU.
 ip35 = ["dep:m48t35", "dep:mmio", "dep:bedrock", "dep:chainload"]
 # With ip35: the Fuel (IP34) instead of the Origin 300: its name and platform block board kind, and its disk through the onboard ISP12160.

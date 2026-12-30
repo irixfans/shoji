@@ -1,0 +1,10 @@
+; a display entry of our own for the Origin 200 stage built with probe-vga-id (vga.sys drives the card), plus a [Config] section in the
+; form txtsetup.oem uses under its driver key (a service the CD's hive already holds, disabled), to see whether text mode reads it from TXTSETUP.SIF.
+[Map.Display]
+xy = *SGI-PROBE-VGA
+[Display.Load]
+xy = vga.sys
+[Display]
+xy = "SGI probe display",files.video,cirrus
+[Config.cirrus]
+value = Device0,SgiProbe,REG_DWORD,1

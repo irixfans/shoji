@@ -75,6 +75,69 @@ class OemVerdicts(unittest.TestCase):
         self.assertEqual(v["prbq.sys is on the disk"], ("no", "on neither volume"))
 
 
+class Behaviour(unittest.TestCase):
+    SVC = "\\ControlSet001\\Services"
+
+    def run_(self, hive=None, keys=None, files=None, events=()):
+        read = lambda d, p: (files or {}).get((d, p))
+        out = probecheck.behaviour_verdicts(read, lambda n, k: (hive or {}).get(k, {}), lambda n, k: (keys or {}).get(k, []), list(events))
+        return {q: (v, ev) for q, v, ev in out}
+
+    @staticmethod
+    def record(source, event_id, *strings, computer="PROBE"):
+        z = lambda t: t.encode("utf-16-le") + b"\0\0"
+        head = z(source) + z(computer)
+        body = b"".join(z(t) for t in strings)
+        size = 56 + len(head) + len(body) + 4
+        fixed = struct.pack("<I4sIIIIHHHHIIIIII", size, b"LfLe", 1, 0, 0, 0xC0060000 | event_id, 1, len(strings), 0, 0, 0,
+                            56 + len(head), 0, 0, 0, 0)
+        return fixed + head + body + struct.pack("<I", size)
+
+    def test_event_records_give_source_id_and_strings(self):
+        data = b"\0" * 48 + self.record("Serial", 11, "", "COM2") + self.record("EventLog", 6005)
+        self.assertEqual(probecheck.event_records(data), [("Serial", 11, ["", "COM2"]), ("EventLog", 6005, [])])
+
+    def test_adapter_service_is_the_numbered_one(self):
+        v = self.run_(keys={self.SVC: ["ioc3net", "ioc3net1", "Serial"]},
+                      hive={self.SVC + "\\ioc3net1\\Parameters": {"BusType": "dword:00000005"}})
+        self.assertEqual(v["Setup names the adapter's service"], ("yes", "ioc3net1; BusType=dword:00000005"))
+
+    def test_network_keys_answered_is_the_adapters_address(self):
+        key = self.SVC + "\\ioc3net1\\Parameters\\Tcpip"
+        keys = {self.SVC: ["ioc3net1"]}
+        v = self.run_(keys=keys, hive={key: {"IPAddress": ["198.51.100.2"], "EnableDHCP": "dword:00000000"}})
+        self.assertEqual(v["the answer file's [Network] keys bound TCP/IP to the adapter"][0], "yes")
+        v = self.run_(keys=keys, hive={key: {"IPAddress": ["0.0.0.0"], "EnableDHCP": "dword:00000001"}})
+        self.assertEqual(v["the answer file's [Network] keys bound TCP/IP to the adapter"][0], "no")
+
+    def test_device0_from_the_sif_needs_the_marker(self):
+        q = "a TXTSETUP.SIF [Config] section writes the display's Device0"
+        v = self.run_(keys={self.SVC: ["cirrus"]}, hive={self.SVC + "\\cirrus": {"Start": "dword:00000001"}})
+        self.assertEqual(v[q], ("no", "service cirrus exists, Start dword:00000001, Device0 values none"))
+        self.assertEqual(self.run_()[q], ("no", "service cirrus is absent, Start None, Device0 values none"))
+        v = self.run_(keys={self.SVC: ["cirrus"]}, hive={self.SVC + "\\cirrus\\Device0": {"SgiProbe": "dword:00000001"}})
+        self.assertEqual(v[q][0], "yes")
+
+    def test_resource_query_status_is_quoted(self):
+        hive = {self.SVC + "\\ioc3net1\\Parameters": {"ProbeResourceStatus": "dword:c00000bb", "ProbeResourceLength": "dword:00000000"}}
+        v = self.run_(keys={self.SVC: ["ioc3net1"]}, hive=hive)
+        self.assertEqual(v["NdisMQueryAdapterResources gives the PCI adapter a resource list"], ("no", "status dword:c00000bb, length dword:00000000"))
+        self.assertEqual(self.run_()["NdisMQueryAdapterResources gives the PCI adapter a resource list"], ("no", "not recorded"))
+
+    def test_serial_events_separate_the_claimed_port_from_the_debuggers(self):
+        v = self.run_(events=[("Serial", 1, ["", "COM1"]), ("Serial", 11, ["", "COM2"])])
+        self.assertEqual(v["stock Serial skips a port already claimed"], ("yes", "event 11 for COM2"))
+        self.assertEqual(v["stock Serial skips the debugger's port"], ("yes", "event 1 for COM1"))
+        self.assertEqual(self.run_()["stock Serial skips a port already claimed"][0], "no")
+
+    def test_the_display_applet_install_is_read_from_the_service_and_the_file(self):
+        q = "the Display applet installs our INF"
+        hive = {self.SVC + "\\bochsvga\\Device0": {"InstalledDisplayDrivers": ["framebuf"]}}
+        files = {("D", "/WINNT/system32/drivers/bochsvga.sys"): b"x"}
+        self.assertEqual(self.run_(hive=hive, files=files)[q][0], "yes")
+        self.assertEqual(self.run_(hive=hive)[q][0], "no")
+
+
 class CompareCds(unittest.TestCase):
     SRC = {"/MIPS/I8042PRT.SYS": (36272, "aa"), "/MIPS/TXTSETUP.SIF": (100, "bb"), "/MIPS/HAL.DLL": (5, "cc")}
 

@@ -26,6 +26,8 @@
 #   q-oem             probe Q: the control, plus a txtsetup.oem computer entry with a driver = line and [Config] lines for Group, Start and Type
 #   q-oem-bare        q-oem without the [Config] lines: the service Setup makes from the driver line alone
 #   q-keys            probe Q: the control, plus a [KeysToAdd] line and a [Values.*] section for a new service in the extended TXTSETUP.SIF
+#   behaviour         probes/behaviour (Origin 200): the adapter's service name and [Network] keys, NdisMQueryAdapterResources, a TXTSETUP.SIF [Config] for
+#                     Device0, stock Serial beside our ports, and the Display applet's INF form
 #   oem-cd            the oem-kbd-extender CD, built from a manifest with a [[driver]] table (probes/oem-cd.manifest.toml) by mkoem, mktxtsetup and mkiso.sh, which
 #                     checks it against Microsoft's CD; checkinstall then reads the disk against the built manifest. No stand-in, no hand-edited file
 # Environment as `boot` (absolute paths): WORK, BUILD (hals/ip35.dll, drivers/ioc3kbd.sys), QEMU, NT_KITS; SECS (default 1800); VIDEO=0 turns the
@@ -33,6 +35,7 @@
 set -eu
 name=$1; snapshot=${2:-}
 here=$(cd "$(dirname "$0")" && pwd)
+[ "$name" != behaviour ] || exec "$here/probes/behaviour"
 repo=$(cd "$here/../.." && pwd)
 bc=$repo/tools/bootcheck
 : "${WORK:?}" "${BUILD:?}" "${NT_KITS:?}" "${QEMU:?}"

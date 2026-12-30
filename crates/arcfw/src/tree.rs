@@ -211,10 +211,15 @@ impl Tree {
     /// A display card other than the RAD4, named for the stock `[Map.Display]` entry that loads `vga.sys` ("S3"): text-mode Setup
     /// stops at a menu for a display it cannot identify. Returns the node's index.
     pub fn add_vga_display(&mut self, sys: usize) -> Option<usize> {
+        self.add_vga_card(sys, "S3")
+    }
+
+    /// The same node under `id`, which a probe's own `[Map.Display]` line names.
+    pub fn add_vga_card(&mut self, sys: usize, id: &str) -> Option<usize> {
         let mut data = [0u8; 48];
         let n = resource_list(&mut data, &[], &[1, 800, 600, 16]);
         let bus = self.add(Some(sys), ADAPTER, MULTI_ADAPTER, 0, 0, "IP27-Internal Bus", &[])?;
-        self.add(Some(bus), CONTROLLER, DISPLAY_CONTROLLER, OUTPUT, 0, "S3", &data[..n])
+        self.add(Some(bus), CONTROLLER, DISPLAY_CONTROLLER, OUTPUT, 0, id, &data[..n])
     }
 
     /// Mark component `i` as the block device `disk` (a peripheral Open can read).

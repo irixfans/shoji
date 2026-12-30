@@ -1344,7 +1344,7 @@ fn build_tree(st: &mut arcfw::stage::Stage, found: &[(usize, u32, u8, [u8; 28], 
         // Setup picks the loader's display driver by [Map.Display]; the ip27/setup-rad4* tables map this identifier to rad4.sys.
         t.add_display(Some(if bus == 1 { pci1.unwrap_or(pci) } else { pci }), rad4::display::IDENTIFIER, &disp[..d]).expect("tree");
     } else if slots.iter().any(|s| s.present && s.class >> 16 == 3) {
-        t.add_vga_display(sys).expect("tree");
+        t.add_vga_card(sys, if cfg!(feature = "probe-vga-id") { "SGI-PROBE-VGA" } else { "S3" }).expect("tree");
     }
     let mut card_node = [usize::MAX; 2];
     for (i, f) in found.iter().enumerate() {

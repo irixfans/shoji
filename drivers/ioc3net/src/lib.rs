@@ -328,6 +328,37 @@ unsafe fn registry_dword(cfg: nd::NDIS_HANDLE, name: &[u8]) -> Option<u32> {
     v
 }
 
+/// Writes what `NdisMQueryAdapterResources` returns into the adapter's Parameters, for tools/ntsetup/probecheck.
+#[cfg(feature = "resource-probe")]
+unsafe fn record_resources(cfg: nd::NDIS_HANDLE) {
+    let mut buf = [0u32; 64];
+    let mut len = size_of::<[u32; 64]>() as u32;
+    let mut queried: nd::NDIS_STATUS = OK;
+    nd::NdisMQueryAdapterResources(&mut queried, cfg, buf.as_mut_ptr().cast(), &mut len);
+    let mut st: nd::NDIS_STATUS = OK;
+    let mut h: nd::NDIS_HANDLE = ptr::null_mut();
+    nd::NdisOpenConfiguration(&mut st, &mut h, cfg);
+    if st != OK {
+        return;
+    }
+    let values: [(&[u8], u32); 2] = [(b"ProbeResourceStatus", queried as u32), (b"ProbeResourceLength", if queried == OK { len } else { 0 })];
+    for (name, value) in values {
+        let mut wide = [0u16; 24];
+        for (w, &b) in wide.iter_mut().zip(name) {
+            *w = b as u16;
+        }
+        let mut key: nd::NDIS_STRING = core::mem::zeroed();
+        key.Length = 2 * name.len() as u16;
+        key.MaximumLength = key.Length;
+        key.Buffer = wide.as_mut_ptr().cast();
+        let mut param: nd::NDIS_CONFIGURATION_PARAMETER = core::mem::zeroed();
+        param.ParameterType = nd::_NDIS_PARAMETER_TYPE_NdisParameterInteger;
+        param.ParameterData.IntegerData = value;
+        nd::NdisWriteConfiguration(&mut st, h, &mut key, &mut param);
+    }
+    nd::NdisCloseConfiguration(h);
+}
+
 /// The IOC3 on the adapter's PCI bus: `SlotNumber`'s if the registry has one, else the first no other instance drives.
 unsafe fn find_ioc3(cfg: nd::NDIS_HANDLE) -> Option<ioc3_eth::scan::Found> {
     // absent is bus 0, as NDIS takes it
@@ -375,6 +406,8 @@ unsafe extern "C" fn mp_initialize(
     };
     let ctx = (*addr_of_mut!(ADAPTERS))[index].as_mut_ptr() as nd::NDIS_HANDLE;
     nd::NdisMSetAttributes(handle, ctx, 1, nd::_NDIS_INTERFACE_TYPE_NdisInterfacePci);
+    #[cfg(feature = "resource-probe")]
+    record_resources(cfg);
 
     let Some(found) = find_ioc3(cfg) else {
         dbg(NAME, "no IOC3");

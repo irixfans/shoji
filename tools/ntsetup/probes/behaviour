@@ -1,0 +1,64 @@
+#!/bin/bash
+# usage: probe behaviour   NT 4.0 behaviours the answer sets rely on, on one Origin 200 disk: Setup with probe inputs, then the Display applet by key
+# on the installed system, then probecheck --behaviour. Environment as tools/ntsetup/probe (WORK, BUILD, QEMU, NT_KITS); builds ioc3net-probe.sys into BUILD/drivers.
+set -eu
+here=$(cd "$(dirname "$0")" && pwd)
+repo=$(cd "$here/../../.." && pwd)
+bc=$repo/tools/bootcheck
+: "${WORK:?}" "${BUILD:?}" "${NT_KITS:?}" "${QEMU:?}"
+out=$WORK/probe/behaviour
+rm -rf "$out"; mkdir -p "$out/setup" "$out/media" "$out/lstree" "$WORK/tmp" "$WORK/ctr-behaviour/home"
+export TOOLCHAIN_IMAGE=${TOOLCHAIN_IMAGE:-localhost/shoji-kits} CTR_MOUNTS="-v $out:/o"
+ctr() { env -u TMPDIR "$repo/tools/toolchain/ctr" "$WORK/ctr-behaviour" "$@"; }
+nt_cd=$NT_KITS/ftp.zx.net.nz/Media/Microsoft/NTWKS40A.iso
+toml=$bc/checks/origin200-setup.toml
+gate() { "$bc/bootcheck" gate "$toml" "$1"; }
+video() { if [ "${VIDEO:-1}" != 0 ]; then export DEVARC_VIDEO="$out/$1" DEVARC_VIDEO_FPS=1; fi; }
+
+ctr env SHOJI_NATIVE=1 FEATURES=",probe-vga-id" sh /src/devarc/build.sh ip27 /o/devarc >"$out/devarc-build.log" 2>&1 || { tail -20 "$out/devarc-build.log"; exit 1; }
+
+# stage-build stages only what checks install, so the probe driver is built here
+ctr env SHOJI_NATIVE=1 sh -c 'ln -sfn /opt/nt/kits /w/kits; ln -sfn /opt/nt/nt4 /w/nt4; sh /src/drivers/ioc3net/build.sh' >"$out/ioc3net-build.log" 2>&1 \
+  || { tail -20 "$out/ioc3net-build.log"; exit 1; }
+command cp "$WORK/ctr-behaviour/out/ioc3net-probe.sys" "$BUILD/drivers/"
+
+# ip27/setup with the probe build of ioc3net and a TXTSETUP.SIF display entry of our own, under an identifier the stage is renamed to report
+cp -R "$repo/ip27/setup"/. "$out/setup/"
+python3 -I "$here/oemprobe.py" driverlines "$repo/ip27/setup/manifest.toml" "$out/drivers.add"
+cat "$out/drivers.add" "$here/ext-display-config.add" >"$out/ext.add"
+xorriso -osirrox on -indev "$nt_cd" -extract /MIPS/TXTSETUP.SIF "$out/txtsetup.cd" >/dev/null 2>&1; chmod u+w "$out/txtsetup.cd"
+python3 -I "$here/oemprobe.py" extend "$out/txtsetup.cd" "$out/ext.add" "$out/setup/txtsetup.sif"
+python3 -I "$here/oemprobe.py" manifest "$repo/ip27/setup/manifest.toml" "$out/setup/manifest.toml" --no-driver \
+  --drop '$OEM$/NET/IOC3NET/IOC3NET.SYS' --add '$OEM$/NET/IOC3NET/IOC3NET.SYS=build:ioc3net-probe.sys' \
+  --add MIPS/TXTSETUP.SIF=txtsetup.sif --add MIPS/IOC3KBD.SYS=build:ioc3kbd.sys
+# an OEM tree of its own makes prepare skip the CD check a hand-edited TXTSETUP.SIF cannot pass
+NT_CD=$nt_cd HAL=$BUILD/hals/ip27.dll SETUP=$out/setup OEM_TREE_CD=$out/lstree "$here/../prepare" "$out/media" >"$out/prepare.log" 2>&1 \
+  || { tail -20 "$out/prepare.log"; exit 1; }
+
+export TMPDIR=$WORK/tmp
+disk="-drive if=none,id=d0,file=$out/media/disk.raw,format=raw -device scsi-hd,bus=scsi.0,scsi-id=1,drive=d0 -device VGA,romfile=,addr=5"
+cd="-drive if=none,id=c0,file=$out/media/setup.iso,media=cdrom,readonly=on -device scsi-cd,bus=scsi.0,scsi-id=4,drive=c0"
+boot_ip27() { # LOG SECONDS QEMU-ARGS
+  DEVARC_MACHINE=origin200 DEVARC_MEM=128M DEVARC_SMP=1 DEVARC_STOP_AFTER=5 DEVARC_QUIT=1 DEVARC_QEMU_ARGS="$3" \
+    python3 "$repo/devarc/run-qemu.py" ip27 "$QEMU" "$out/devarc/flash-ip27.bin" - "$out/$1" "$2"
+}
+video setup
+DEVARC_SHOTS="100@$(gate install-done):$out/install-done.ppm,563@$(gate desktop):$out/desktop.ppm" \
+  DEVARC_INPUT="100@$(gate install-done):sendkey ret|560@$(gate begin-logon):sendkey ctrl-alt-delete|562@$(gate logon-dialog):sendkey ret" \
+  boot_ip27 setup.log "${SECS:-1800}" "$disk $cd"
+
+# the Display applet's Have Disk route, with the INF drivers/bochsvga ships, from D:\DISP
+printf 'drive d: file="%s" offset=%s\n' "$out/media/disk.raw" $((12320 * 512)) >"$out/mtoolsrc"
+export MTOOLSRC=$out/mtoolsrc MTOOLS_SKIP_CHECK=1
+# DISP\OLD is the same INF with AddReg and AddService left in the install section, the form the applet is expected to refuse
+mmd d:/DISP d:/DISP/OLD
+sed 's/$/\r/' "$repo/drivers/bochsvga/oemsetup.inf" >"$out/oemsetup.inf"
+mcopy "$out/oemsetup.inf" "$BUILD/drivers/bochsvga.sys" d:/DISP/
+sed '/^\[bochsvga\.\(SoftwareSettings\|Services\)\]/d' "$out/oemsetup.inf" >"$out/old.inf"
+mcopy "$out/old.inf" d:/DISP/OLD/oemsetup.inf
+mcopy "$BUILD/drivers/bochsvga.sys" d:/DISP/OLD/
+video applet
+DEVARC_SCRIPT=$(sed "s,@OUT@,$out,g;s,@BEGIN@,$(gate begin-logon),;s,@LOGON@,$(gate logon-dialog),;s,@DESKTOP@,$(gate desktop)," "$here/behaviour.script" \
+  | grep -v "^#" | tr "\n" "|") boot_ip27 applet.log "${SECS:-1800}" "$disk"
+
+ctr sh -c 'python3 -I /src/tools/ntsetup/probecheck --behaviour /o/media/disk.raw /o/disk-files' | tee "$out/verdicts.txt"

@@ -1,0 +1,58 @@
+# Second boot of the probe disk: log on, then install the display INF twice through the applet's Have Disk (probe behaviour fills the @..@).
+gate @BEGIN@ 900
+key ctrl-alt-delete
+gate @LOGON@ 60
+key ret
+gate @DESKTOP@ 600
+wait 30
+key ctrl-esc
+wait 3
+key r
+wait 3
+type control desk.cpl,,3
+key ret
+wait 25
+key tab
+key tab
+key tab
+key tab
+key tab
+key spc
+wait 15
+# Change, Have Disk, the directory, the model, then Yes to the third-party warning
+key alt-c
+wait 20
+key alt-h
+wait 8
+type d:\disp\old
+key ret
+wait 20
+key ret
+wait 20
+key y
+wait 30
+shot @OUT@/applet-old.ppm
+key ret
+wait 10
+key alt-c
+wait 20
+key alt-h
+wait 8
+type d:\disp
+key ret
+wait 20
+key ret
+wait 20
+key y
+wait 30
+shot @OUT@/applet-new.ppm
+# close both dialogs without restarting, and give the lazy writer time to flush the hive
+key ret
+wait 10
+key esc
+wait 10
+key esc
+wait 15
+shot @OUT@/applet-end.ppm
+key n
+wait 90

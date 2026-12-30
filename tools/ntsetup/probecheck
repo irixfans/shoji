@@ -3,6 +3,8 @@
 verdict line per question: what Setup copied, what cmdlines.txt ran and what it left in the registry. Host side, a stopped guest.
 Needs mtools, and hivexsh for the registry lines. OUTDIR gets the listings and the files the lines quote.
 With --snapshot it reads a disk stopped part-way through Setup instead: both listings, and which files hold answer-file text.
+       probecheck --behaviour DISK.raw [OUTDIR]   Reads a disk the `behaviour` probe made and prints one verdict line per NT behaviour it asks
+about, from the SYSTEM hive and the system event log.
        probecheck --cd NT.iso [OUTDIR]   Reads the user's NT 4.0 Workstation MIPS CD and prints one verdict line per question about its
 TXTSETUP.SIF, DOSNET.INF, UNATTEND.TXT and driver INFs. Read-only: the files are extracted to a scratch directory under $TMPDIR (else OUTDIR)
 and gone when it ends; only the lines (section names and short quotes) are kept. Needs xorriso.
@@ -370,9 +372,92 @@ def cd_main(iso, work):
     return 0
 
 
+def event_records(data):
+    """(source, event id, insertion strings) of each record in an NT event log (.Evt), found by its LfLe signature."""
+    out, at = [], 0
+    while (at := data.find(b"LfLe", at) + 4) >= 4:
+        start = at - 8
+        if start < 0:
+            continue
+        size, = struct.unpack_from("<I", data, start)
+        if size < 56 or start + size > len(data):
+            continue
+        rec = data[start:start + size]
+        event, _, count = struct.unpack_from("<IHH", rec, 20)
+        where, = struct.unpack_from("<I", rec, 36)
+
+        def wide(off):
+            end = off
+            while end + 1 < len(rec) and rec[end:end + 2] != b"\0\0":
+                end += 2
+            return rec[off:end].decode("utf-16-le", "replace"), end + 2
+
+        strings = []
+        source, _ = wide(56)
+        for _ in range(count):
+            text_, where = wide(where)
+            strings.append(text_)
+        out.append((source, event & 0xFFFF, strings))
+    return out
+
+
+# message ids of the CD's MIPS serial.sys
+SERIAL_DEBUGGER, SERIAL_IN_USE = 1, 11
+
+
+def behaviour_verdicts(read, hive, keys, events):
+    """(question, yes/no, evidence) lines for the `behaviour` probe's disk."""
+    out = []
+
+    def add(q, ok, ev):
+        out.append((q, "yes" if ok else "no", ev))
+
+    svc = "\\ControlSet001\\Services"
+    names = keys("system", svc)
+    adapters = [n for n in names if re.fullmatch(r"ioc3net\d+", n, re.I)]
+    first = f"{svc}\\{adapters[0]}\\Parameters" if adapters else None
+    params = hive("system", first) if first else {}
+    add("Setup names the adapter's service", adapters, f"{', '.join(adapters)}; BusType={params.get('BusType')}" if adapters else "no numbered service")
+    tcp = hive("system", first + "\\Tcpip") if first else {}
+    add("the answer file's [Network] keys bound TCP/IP to the adapter",
+        tcp.get("IPAddress") == ["198.51.100.2"] and tcp.get("EnableDHCP") == "dword:00000000",
+        f"IPAddress={tcp.get('IPAddress')}, EnableDHCP={tcp.get('EnableDHCP')}")
+    status, length = params.get("ProbeResourceStatus"), params.get("ProbeResourceLength")
+    add("NdisMQueryAdapterResources gives the PCI adapter a resource list", status == "dword:00000000",
+        f"status {status}, length {length}" if status else "not recorded")
+    cirrus = "cirrus" in (n.lower() for n in names)
+    start = hive("system", svc + "\\cirrus").get("Start")
+    device0 = hive("system", svc + "\\cirrus\\Device0")
+    add("a TXTSETUP.SIF [Config] section writes the display's Device0", device0.get("SgiProbe") == "dword:00000001",
+        f"service cirrus {'exists' if cirrus else 'is absent'}, Start {start}, Device0 values {device0 or 'none'}")
+    for q, event in (("stock Serial skips a port already claimed", SERIAL_IN_USE), ("stock Serial skips the debugger's port", SERIAL_DEBUGGER)):
+        hits = [s[-1] for source, i, s in events if source == "Serial" and i == event and s]
+        add(q, hits, f"event {event} for {', '.join(sorted(set(hits)))}" if hits else f"no event {event}")
+    values = hive("system", svc + "\\bochsvga\\Device0")
+    on_disk = read("D", "/WINNT/system32/drivers/bochsvga.sys") is not None
+    add("the Display applet installs our INF", values.get("InstalledDisplayDrivers") == ["framebuf"] and on_disk,
+        f"bochsvga Device0 InstalledDisplayDrivers={values.get('InstalledDisplayDrivers')}, bochsvga.sys {'present' if on_disk else 'absent'}")
+    return out
+
+
+def behaviour_main(path, work):
+    disk = Disk(path)
+    work.mkdir(parents=True, exist_ok=True)
+    hive, keys = hive_reader(disk, work)
+    log = disk.cat("D", "/WINNT/system32/config/SysEvent.Evt") or b""
+    events = event_records(log)
+    (work / "sysevent.txt").write_text("".join(f"{source} {i} {strings}\n" for source, i, strings in events))
+    lines = [f"probe: {q}: {v} ({ev})" for q, v, ev in behaviour_verdicts(disk.cat, hive, keys, events)]
+    (work / "verdicts.txt").write_text("\n".join(lines) + "\n")
+    print("\n".join(lines))
+    return 0
+
+
 def main(argv):
     if argv[1] == "--compare":
         return compare_main(argv[2], argv[3], pathlib.Path(argv[4] if len(argv) > 4 else "."))
+    if argv[1] == "--behaviour":
+        return behaviour_main(argv[2], pathlib.Path(argv[3] if len(argv) > 3 else "."))
     if argv[1] == "--cd":
         return cd_main(argv[2], pathlib.Path(argv[3] if len(argv) > 3 else "."))
     snapshot = argv[1] == "--snapshot"
