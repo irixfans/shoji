@@ -111,9 +111,9 @@ Code items (`needs_code`) by size. S is under a day, M is several files in one c
 | [ip27](ip27.md) | 0 | 0 | 0 | 0 |
 | [ip30](ip30.md) | 0 | 0 | 0 | 0 |
 | [ip32](ip32.md) | 0 | 1 | 0 | 1 |
-| [ip35](ip35.md) | 6 | 3 | 0 | 9 |
+| [ip35](ip35.md) | 5 | 4 | 0 | 9 |
 | this page (TOOL) | 1 | 2 | 0 | 3 |
-| **all** | **18** | **15** | **12** | **45** |
+| **all** | **17** | **16** | **12** | **45** |
 
 ## Guest-run sweep
 

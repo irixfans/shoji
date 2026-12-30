@@ -9,7 +9,7 @@ It is a PCI miniport: it gives ScsiPort the chip's ids (`1077:1216`) and two acc
 ranges, the bus and the interrupt. The register file is the memory range. `HwFindAdapter` reads no configuration space: the crash dump reruns it with
 the ranges ScsiPort saved, and in a dump `ScsiPortGetBusData` always returns 0 (the stock `diskdump.sys` export is `return 0`, read from the Origin 350 disk's
 copy), so an earlier version that found the chip by reading its header found nothing there and the dump stopped after "Beginning dump of physical memory".
-It was an Internal-bus miniport then (`origin350-dump`, IP35-13). The change has not been run on a guest yet.
+It was an Internal-bus miniport then (IP35-13). With the change `origin350-dump` writes its dump (2026-12-29).
 A dump's ScsiPort has one fixed 8 KiB buffer for the SRB extension (none here) and the uncached extension, and `ScsiPortGetUncachedExtension` there returns NULL for
 a larger ask (`diskdump.sys` at `0x2fd8`; the room is `0x2000 - align8(align8(SrbExtensionSize) + 0x12)` = 8168 bytes, set up at `0x2174`-`0x2188`). The rings of 64 entries each
 way asked for 8256, so the dump stopped after "Beginning dump of physical memory" again; the response ring is now 32 entries (at most 16 commands plus a marker per bus are
