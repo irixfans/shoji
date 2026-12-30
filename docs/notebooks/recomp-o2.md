@@ -1,5 +1,21 @@
 # O2 PROM from the decompile-to-Rust pipeline
 
+## 2026-12-29: why the menu has no item numbers
+
+Big-endian, the r25 units all linked (1428 routines, one `halt_baddata` trap), `console=d`, `AutoLoad=No`, QEMU
+sgi-origami 11.1.90-24. On the serial line SGI's PROM prints `1) Start System\r\n`; ours prints `\n\r) Start System\r\n`,
+and so on for all five items.
+
+The fault is in the unit for 0x8104584c, which `display_menu` calls to print: it formats into a 128-byte buffer and
+writes it out a line at a time. SGI's loop (0x81045894 to 0x810458c0) keeps the current character in `v0`. The unit, and
+Ghidra's C before it, keep it in the buffer's first byte, so each step copies the next character over the item number,
+and the last one copied is the newline. The per-routine check reports the unit (`differs`: a call to 0x8104590c that SGI
+does not make), but the boot links every unit, passing or not.
+
+A relink with a copy of that unit, the character held in a local, prints the menu byte for byte as SGI's does. The copy
+was only for this test; the fix belongs in the decompiler, and the pipeline is unchanged. `sprintn`, suspected on
+2026-12-26, is not the cause: the unit's logic matches SGI's instructions.
+
 ## 2026-12-29: the wide-glyph fault fixed; why SCSI times out
 
 Same setup, QEMU sgi-origami 11.1.90-24.
