@@ -1,0 +1,20 @@
+# origin/main db3170f7a plus the branch adding the IRIX checks, images built with sgi-retools 18f126e.
+# The images are diagnostic: 180 of 1191 units differ or are unchecked and are taken as passing; 1 routine traps.
+main = "db3170f7a"
+qemu = "sgi-origami-11.1.90-24"
+iris = "v2026.12.29"
+
+[[run]]
+check = "indy-translated-irix"
+date = 2026-12-31T08:07:31-07:00
+verdict = "pass"
+
+[[run]]
+check = "indy-setup"
+date = 2026-12-31T08:35:28-07:00
+verdict = "pass"
+
+[[run]]
+check = "indy-translated-desktop"
+date = 2026-12-31T08:41:46-07:00
+verdict = "pass"

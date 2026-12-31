@@ -1,5 +1,23 @@
 # The Indy PROM from the decompile-to-Rust pipeline
 
+## 2026-12-31: the Indy pin moves to sgi-retools 18f126e
+
+`tools/recomp-image/pins` now names sgi-retools `18f126e`, where `sysinit` and `Halt` compile; chips stays
+`81d9b0a4b874`. Both Indy checks of the translated image passed once on images built from it, iris `v2026.12.29`. The
+images are diagnostic, not verified PROMs: of 1,191 units 62 differ and 118 are unchecked, all 180 taken as passing, and
+only `halt_baddata` traps. Two
+little-endian builds into separate directories gave the same bytes.
+
+- `indy-translated-irix`, sha256 `26e043901f080b77dec3ebfff6457fe73c981c4b79c52790fed5caf2e7841116`:
+  [serial](recomp-indy/pin-18f126e-irix-20261231.boot.txt).
+- `indy-translated-desktop`, sha256 `d1b9b6f26e152d5ec0d3d356c7d41aa060aeff8146767fc6d05da3b1002e8577`, on a Setup disk
+  made in the same run: [serial](recomp-indy/pin-18f126e-desktop-20261231.boot.txt).
+
+![the desktop](recomp-indy/pin-18f126e-desktop-20261231.png)
+
+With `AutoLoad=N`, serial or graphics console, this image stops with the fault of the entry below,
+`exception 0000000c bfc13a18 087fefec`. The PROM menu is still not reached.
+
 ## 2026-12-31: a stored check for IRIX on the big-endian image
 
 `build-image ip24` now takes `--big-endian`, and `indy-translated-irix` passed once on iris `v2026.12.29`. The image,

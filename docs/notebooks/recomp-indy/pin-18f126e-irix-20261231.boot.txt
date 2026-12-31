@@ -1,0 +1,28 @@
+
+
+
+                         Running power-on diagnostics...
+
+
+
+                           Starting up the system...
+
+               To perform system maintenance instead, press <Esc>
+IRIX Release 6.5 IP22 Version 10070055 System V
+Copyright 1987-2003 Silicon Graphics, Inc.
+All Rights Reserved.
+
+The system is coming up.
+
+Automatically reconfiguring the operating system.
+
+Reboot to start using the reconfigured kernel.
+network: WARNING: indy-6522's Internet address is the default.
+Using standalone network mode.
+UX:mv: ERROR: /etc/resolv.conf - No such file or directory
+Warning:  Internet Gateway web server running as root.
+          Use "chkconfig webface_apache off" to disable.
+
+
+
+indy-6522 console login: 
