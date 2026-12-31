@@ -48,6 +48,16 @@ class StopDump(unittest.TestCase):
         self.assertEqual(self.sent, ['pmemsave 0 268435456 "/o/stop-ram.raw"',
                                      'pmemsave 4294967296 134217728 "/o/stop-ram.raw.node1"'])
 
+    def test_a_screen_that_never_shows_saves_both_nodes_ram_once(self):
+        self.watch(size=1 << 28)
+        run_qemu.STOP_WATCH["machine"] = "origin2000-deskside,nodes=2"
+        self.addCleanup(setattr, run_qemu, "wait_screen", run_qemu.wait_screen)
+        run_qemu.wait_screen = lambda *a: False
+        run_qemu.wait_gate("mon", "ip27", "0+0+1+1+x", 0, "/o/gate.ppm")
+        run_qemu.wait_gate("mon", "ip27", "0+0+1+1+x", 0, "/o/gate.ppm")
+        self.assertEqual(self.sent, ['pmemsave 0 268435456 "/o/stop-ram.raw"',
+                                     'pmemsave 4294967296 134217728 "/o/stop-ram.raw.node1"'])
+
     def test_a_stop_line_split_across_two_reads_is_still_seen(self):
         self.watch()
         self.write(b"..*** ST")
