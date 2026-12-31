@@ -1,0 +1,24 @@
+# the commit that ran, before the branch was rebased
+main = "949f406f5"
+qemu = "sgi-origami-11.1.90-24"
+iris = "2311cb13d"
+
+[[run]]
+check = "onyx2-le-prom-desktop"
+date = 2026-12-31T09:11:19-07:00
+verdict = "pass"
+
+[[run]]
+check = "origin2000-le-prom-desktop"
+date = 2026-12-31T09:12:02-07:00
+verdict = "pass"
+
+[[run]]
+check = "origin2000-mp2-le-prom-desktop"
+date = 2026-12-31T09:14:36-07:00
+verdict = "pass"
+
+[[run]]
+check = "origin200-mp-le-prom-desktop"
+date = 2026-12-31T09:18:04-07:00
+verdict = "pass"
