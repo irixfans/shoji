@@ -17,7 +17,7 @@ Last checked against the notebooks on 2026-12-03 ([entry](../notebooks/ip35.md))
 
   ![System Properties on the Onyx 350 model](../notebooks/ip35/2026-12-03-onyx350-prom-desktop-sysdm.png)
 
-- **Memory.** QEMU starts the board with 8 GiB. NT reports 4076 MB (`onyx350-setup`, 2026-12-30): the firmware describes 4080, because with 4092 MB or more NT's default nonpaged pool size stops it (IP35-83), less what would cost a crash dump its end (IP35-85). One boot with the registry's `NonPagedPoolSize` set by hand reached the desktop with all 8192 MB; that is not shipped (IP35-86).
+- **Memory.** QEMU starts the board with 8 GiB. NT reports 4080 MB (`onyx350-setup`, 2026-12-29): the firmware describes 4080, because with 4092 MB or more NT's default nonpaged pool size stops it (IP35-83). One boot with the registry's `NonPagedPoolSize` set by hand reached the desktop with all 8192 MB; that is not shipped (IP35-86).
 - **NT Setup from the SGI CD on a blank disk, answered by key** (2026-12-30): `onyx350-blank-iso-setup` on the bench VGA card, and `onyx350-vpro-blank-iso-setup` and `onyx350-kona-blank-iso-setup` with the board as the only display. Before that day's fix Setup took no key, because the USB card's driver loaded ahead of the PS/2 keyboard's ([entry](../notebooks/ip35.md)).
 - **The Origin 350 did not regress** on the same build: `origin350-prom-desktop` and `origin350-mp-prom-desktop` both passed.
 - **The Origin 350's own checks** (four processors, network, four-processor Server) pass on `main`; see its [status page](ip35-origin-350.md).

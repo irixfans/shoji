@@ -1,0 +1,22 @@
+# tezro-prom-desktop
+RAM 2560 MiB from the PROM's memory configuration (its top answers)
+RAM 512 MiB more at 3072 MiB
+RAM 512 MiB more at 4096 MiB
+RAM 496 MiB more at 5120 MiB
+board IP53 (Tezro), CPU R16000, RAM 4080 MiB
+1 System Processor [4080 MB Memory]
+ioc4kbd: ready
+# origin350-dump
+RAM 2048 MiB from the PROM's memory configuration (its top answers)
+board IP53 (Origin 350 or Onyx 350), CPU R16000, RAM 2048 MiB
+2 System Processors [2044 MB Memory] MultiProcessor Kernel
+ioc4kbd: ready
+STOP: c000021a {Fatal System Error}
+Beginning dump of physical memory
+Physical memory dump complete.  Contact your system administrator or
+RAM 2048 MiB from the PROM's memory configuration (its top answers)
+board IP53 (Origin 350 or Onyx 350), CPU R16000, RAM 2048 MiB
+2 System Processors [2044 MB Memory] MultiProcessor Kernel
+ioc4kbd: ready
+# origin350-dump, MEMORY.DMP on the kept disk
+MEMORY   DMP  2143289344 2026-12-31   3:05

@@ -196,9 +196,10 @@ NT's three memory rules hold on every IP35 machine (**inferred** from the rows a
 loader structures below 512 MiB, all inside bank 0. KSEG0 reaches the first 512 MiB, which is all of bank 0 on the
 Origin 300 and Fuel and half of it on the IP53 machines. Banks above 512 MiB can only be mapped through PTEs; whether
 NT 4.0 MIPS uses memory above KSEG0's reach is **unknown** and untested on any of our ports. The stand-alone stage runs from bank 0, then sizes all eight banks and
-describes them up to 4080 MiB in all, wherever they sit; from 4092 MiB on NT's own nonpaged pool sizing stops it. Past 1 GiB it leaves out
-up to 4 MiB at the top, so that a crash dump has no partial last 4 MiB, which NT's `savedump.exe` would lose. A dump of 2 GiB or more never
-reaches `savedump.exe`, because NT's kernel refuses it (**observed**, notebook, 2026-12-30).
+describes them up to 4080 MiB in all, wherever they sit; from 4092 MiB on NT's own nonpaged pool sizing stops it. When the
+crash dump would be between 1 and 2 GiB it leaves out up to 4 MiB at the top, so that the dump has no partial last 4 MiB, which NT's
+`savedump.exe` would lose. A dump of 2 GiB or more never reaches `savedump.exe`, because NT's kernel refuses it (**observed**, notebook,
+2026-12-30), so nothing is left out for one.
 
 KSEG0 cache algorithm: the stock PROM leaves Config K0 = 5, coherent exclusive on write (**observed**, flash words), and
 the kernel copies K0 into every PTE (**observed**, NT kernel). devarc writes the same value. Whether the Bedrock accepts

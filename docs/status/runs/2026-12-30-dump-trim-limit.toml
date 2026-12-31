@@ -1,0 +1,13 @@
+main = "6990bb088"
+qemu = "sgi-origami-11.1.90-24"
+iris = "2311cb13d"
+
+[[run]]
+check = "tezro-prom-desktop"
+date = 2026-12-30T19:54:34-07:00
+verdict = "pass"
+
+[[run]]
+check = "origin350-dump"
+date = 2026-12-30T20:48:09-07:00
+verdict = "pass"
