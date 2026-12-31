@@ -1054,6 +1054,30 @@ t usb_ohci_td_pkt_full IN data:  00 00 04
         self.assertEqual(r.returncode, 1, r.stderr)
 
 
+class NetEvidenceTest(unittest.TestCase):
+    """A net check keeps NT's whole ping output and the keys it sent, however the run ends."""
+
+    BOOT = (HERE / "boot").read_text()
+
+    def test_a_run_that_dies_keeps_the_whole_ping_files_and_its_status(self):
+        fns = "".join(re.search(rf"^{n}\(\) \{{(?:.*?\n\}}|[^\n]*\}})\n", self.BOOT, re.M | re.S)[0]
+                      for n in ("keylog_start", "ping_evidence_start", "ping_evidence"))
+        with tempfile.TemporaryDirectory() as d:
+            # the guest's D: holds only the first ping's output
+            stubs = 'ctr() { case "$3" in *::/ping.txt*) echo "Request timed out." >"$out/ping.txt" ;; *) return 1 ;; esac; }\nd_offset() { echo 0; }\n'
+            script = f'set -eu\nout={d}\n{stubs}{fns}ping_evidence_start\necho "$DEVARC_KEYLOG"\nexit 3\n'
+            r = subprocess.run(["bash", "-c", script], capture_output=True, text=True)
+            self.assertEqual(r.returncode, 3, r.stderr)
+            self.assertEqual(r.stdout.splitlines(), [f"{d}/keys.log", "guest ping.txt:", "Request timed out.", "guest ping1400.txt: not on D:", f"keys sent: {d}/keys.log"])
+
+    def test_every_qemu_net_route_starts_the_evidence(self):
+        for script in ("origin350-net", "o2-net", "octane-net"):
+            for m in re.finditer(rf'serialtest" seq "\$here/{script}\.script"', self.BOOT):
+                block = self.BOOT[self.BOOT.rfind(" then\n", 0, m.start()):self.BOOT.find("run-qemu.py", m.start())]
+                self.assertIn("ping_evidence_start", block, script)
+        self.assertIn('keylog_start\n    QEMU_EXTRA="$qemu_extra" DEVARC_MACHINE=${machine:-origin200},mac=$station_mac', self.BOOT)
+
+
 class BootPreflightTest(unittest.TestCase):
     def test_a_qemu_without_the_flash_doubleword_reading_stops_the_chain_check_before_it_builds(self):
         with tempfile.TemporaryDirectory() as d:

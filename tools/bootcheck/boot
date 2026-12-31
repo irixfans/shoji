@@ -406,7 +406,7 @@ setup_dir() {
 
 out=$WORK/boot/$check
 # a screen or host ping log an earlier run left must not satisfy this run's check; the kept disks and stores stay
-clear_screens() { rm -f "$1"/*.ppm "$1"/*.png "$1"/devarc/*.ppm "$1"/devarc/*.png "$1"/ping-in*.txt; }
+clear_screens() { rm -f "$1"/*.ppm "$1"/*.png "$1"/devarc/*.ppm "$1"/devarc/*.png "$1"/ping*.txt "$1"/keys.log; }
 if [ -z "$print_res" ]; then
   # two runs of one check under one WORK share $out; the second would delete the first's screens
   mkdir -p "$out"
@@ -549,13 +549,30 @@ usb_trace_start() {
 # a lost key is only explained by the failed run's own trace; a passing run's says nothing
 usb_trace_end() {
   local rc=$?
+  [ -z "${pings_pending:-}" ] || ping_evidence
   exec {usb_pipe}>&-
   wait "$usb_filter" || echo "boot: the USB trace filter failed" >&2
   rm -f "$out/usb-trace.fifo"
   if [ $rc = 0 ]; then rm -f "$out/usb-trace.log"; else gzip -f "$out/usb-trace.log" || :; fi
 }
+# the keys a check sends through QEMU's monitor (iris has no key log): a lost one shows only here
+keylog_start() { : >|"$out/keys.log"; export DEVARC_KEYLOG=$out/keys.log; }
+# for a net check that pings into files on D:; the trap covers a run that dies before the verdict
+ping_evidence_start() { keylog_start; pings_pending=1; trap ping_evidence EXIT; }
+# NT's whole ping output, pass or fail: the reply lines the check greps say nothing about why one is missing
+ping_evidence() {
+  [ -n "${pings_pending:-}" ] || return 0
+  pings_pending=""
+  local f
+  for f in ping ping1400; do
+    ctr sh -c "MTOOLS_SKIP_CHECK=1 mcopy -n -i /o/disk/big.img@@$(d_offset) ::/$f.txt /o/$f.txt" >>"$out/bench.log" 2>&1 || :
+    if [ -f "$out/$f.txt" ]; then echo "guest $f.txt:"; cat "$out/$f.txt"; else echo "guest $f.txt: not on D:"; fi
+  done
+  echo "keys sent: $out/keys.log"
+}
 # every IPv4 frame from the guest must carry the machine's station address, or the override; adds to $failed
 net_pcap() {
+  [ -z "${pings_pending:-}" ] || ping_evidence
   "$here/bootcheck" pcap "$out/net.pcap" --guest 198.51.100.2 --host 198.51.100.1 --count 10 --guest-mac "${station_override:-$station_mac}" | tee "$out/pcap.txt"
   [ "${PIPESTATUS[0]}" = 0 ] || failed="$failed --failed pcap"
 }
@@ -1918,6 +1935,7 @@ case $check in origin350-prom-stage|origin350-prom-boot|origin350-prom-desktop|o
     rm -f "$out/net.pcap"
     seq=$("$here/serialtest" seq "$here/origin350-net.script" "$out" "$here/checks/$toml.toml")
     netns=("$here/netns")
+    ping_evidence_start
   fi
   audio_check=""
   if [ $check = tezro-audio ] || [ $check = origin350-audio ] || [ $check = onyx350-audio ]; then
@@ -2543,6 +2561,7 @@ if [ $port = ip32 ]; then
     secs=${SECS:-1500}
     rm -f "$out/net.pcap"
     flash=$out/prom.bin
+    ping_evidence_start
     DEVARC_STOP_AFTER=300 DEVARC_SEQ=$("$here/serialtest" seq "$here/o2-net.script" "$out" "$here/checks/$toml.toml") \
     DEVARC_QEMU_ARGS="-drive if=none,id=d0,file=$out/disk/big.img,format=raw -device scsi-hd,bus=aic0.0,scsi-id=1,drive=d0 -machine mac=$station_mac -nic tap,id=n0,ifname=tap0,script=,downscript= -object filter-dump,id=fd,netdev=n0,file=$out/net.pcap ${BOOT_QEMU_EXTRA-}" \
       "$here/netns" python3 "$repo/devarc/run-qemu.py" o2 "$QEMU_O2" "$flash" - "$out/serial.log" $secs
@@ -2705,6 +2724,7 @@ elif [ $port = ip35 ] && { [ -n "${usb:-}" ] || [ -n "$audio_ip35" ] || [ $stage
     shotargs="--shot logon-dialog=$out/logon-dialog.ppm --shot desktop=$out/desktop.ppm --blob guest=$out/guest-ping.txt --blob adapter=$out/guest-ipconfig.txt --blob guest1400=$out/guest-ping1400.txt --blob host=$out/ping-in.txt --blob host1400=$out/ping-in-1400.txt"
     netns=("$here/netns")
     rm -f "$out/net.pcap"
+    ping_evidence_start
     # the facts stage would end the run at the desktop, before the pings: FACTS.TXT is read after them, and the Setup run's copy goes first so the run's own logon wrote it
     proof=""
     [ -z "$facts" ] || { "$here/bootcheck" unlink "$out/disk/big.img" /FACTS.TXT /FACTS.NEW; shotargs="$shotargs --facts-disk $out/disk/big.img"; }
@@ -2919,6 +2939,7 @@ elif [ $port = ip30 ] && [ -n "${serial:-}" ]; then
   octane_disk="-vga none -drive if=none,id=d0,file=$out/disk/big.img,format=raw -device scsi-hd,bus=scsi.0,scsi-id=1,drive=d0"
   if [ "$serial" = net ]; then
     rm -f "$out/net.pcap"
+    ping_evidence_start
     DEVARC_MACHINE=$machine,mac=$station_mac DEVARC_MEM=$mem DEVARC_STOP_AFTER=5 DEVARC_SEQ=$("$here/serialtest" seq "$here/octane-net.script" "$out" "$here/checks/$toml.toml") \
       DEVARC_QEMU_ARGS="$octane_disk $qemu_extra" \
       "$here/netns" python3 "$repo/devarc/run-qemu.py" ip30 "$QEMU" "$out/devarc/flash-ip30.bin" - "$out/serial.log" $secs
@@ -3050,6 +3071,7 @@ elif [ $port = ip27 ]; then
     audiotool_log
   elif [ "$serial" = net ]; then
     rm -f "$out/net.pcap"
+    keylog_start
     QEMU_EXTRA="$qemu_extra" DEVARC_MACHINE=${machine:-origin200},mac=$station_mac DEVARC_MEM=$mem DEVARC_SMP=$smp \
       "$here/netns" "$here/serialtest" run "$here/${net_script:-net.script}" "$out" "$QEMU" "$out/devarc/flash-ip27.bin" "$out/disk" "$out/serial.log" $secs
     shotargs="--shot cmd=$out/cmd.ppm --shot done=$out/done.ppm --blob com1=$out/b.rx --blob host=$out/ping-in.txt"
