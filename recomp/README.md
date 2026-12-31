@@ -1,5 +1,23 @@
 # recomp: the generated PROM crates and their runtime
 
+## The translated Indy PROM in one command
+
+```sh
+export SGI_RETOOLS_DIR=/path/to/sgi-retools CHIPS_DIR=/path/to/chips
+tools/bootslot/bootslot tools/recomp-image/build-image ip24 --diagnostic -w DIR /path/to/ip24prom-5.3revB10.bin
+```
+
+It runs sgi-retools' pipeline on your own 5.3 Rev B10 image (or `IP24PROM_PAYLOAD`), links the crate with the NT ARC layer
+and prints the flash image, `DIR/ip24-translated.bin`, and its sha256. Both repositories are read at the commits in
+[`tools/recomp-image/pins`](../tools/recomp-image/pins), so their checkouts' state does not matter; shoji's own tree is
+used as it is. `DIR` must be new and outside any git tree, and holds SGI code. It needs git, python3, podman and the
+`localhost/shoji-toolchain` image (`tools/build image`); the first run also builds sgi-retools' images, Ghidra among them.
+
+`--diagnostic` takes every unit as passing the check and turns each missing routine into a trap, and the command says
+how many and which. No image without it links today. The check runs without recorded calls, which are not committed.
+`SHOJI_REPRODUCE=NEWDIR python3 -m unittest test_reproducible`, in `tools/recomp-image` under `bootslot`, builds twice
+and compares.
+
 The crates the [decompile-to-Rust pipeline](../tools/recomp/README.md) generates, for the O2 PROM (IP32, R5000 to R10000) and
 the Origin CPU and base-I/O PROMs (IP27, then IP35; R10000) and the Indy PROM (IP24; R4x00, 32-bit). None is generated yet.
 
@@ -155,7 +173,8 @@ recomp-link CRATE ip22/prom/targets/TARGET.json OUT --facts IMAGE --segment FILE
 `--layer` puts the NT ARC layer (`sh devarc/build.sh ip22chain OUT`, `OUT/layer-ip22.bin`) in a flash slot of a
 little-endian image: a table on a 256-byte boundary and after it the record page and the layer, as
 [`tools/pack/layerslot.py`](../tools/pack/layerslot.py) lays them out, in the largest free run left. The boot check
-`indy-translated-desktop` boots such an image, named by `IP24_TRANSLATED_IMAGE`, to the NT desktop.
+`indy-translated-desktop` boots such an image, named by `IP24_TRANSLATED_IMAGE`, to the NT desktop;
+[`build-image`](#the-translated-indy-prom-in-one-command) makes one.
 
 `IMAGE` is `ip24prom-5.3revb10.bin` under the facts' `ip22/generated` and `FILE` your own 512 KiB image. The image is flat
 at 0xbfc00000, with pointers SGI stored through the cached window at 0x9fc00000 kept there; `.bss` is at 0xa8720000, and

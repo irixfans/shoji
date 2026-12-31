@@ -1,6 +1,6 @@
 name = "indy-translated-desktop"
-about = """The Indy (iris indy_ip24, R4400SC) started from the little-endian PROM translated from SGI's IP24 5.3 Rev B10 (the image `recomp-link --image ip24 --layer` writes, recomp/README.md), which holds SGI data and so comes from `IP24_TRANSLATED_IMAGE`, never from the repository. Its `nt_start` enters the ARC layer after autoboot's message, and NT boots the disk the Indy's Setup check made (kept and booted as Setup left it) to the logon dialog, the desktop and the guest's own System Properties and winmsd facts: `indy-desktop`'s screens and facts."""
-run = "IRIS=.../iris-dir IP24PROM_PAYLOAD=.../ip24prom-5.3revB10.bin IP24_TRANSLATED_IMAGE=.../prom.bin tools/bootcheck/boot indy-translated-desktop"
+about = """The Indy (iris indy_ip24, R4400SC) started from the little-endian PROM translated from SGI's IP24 5.3 Rev B10 (the image `tools/recomp-image/build-image` writes, recomp/README.md), which holds SGI data and so comes from `IP24_TRANSLATED_IMAGE`, never from the repository. Its `nt_start` enters the ARC layer after autoboot's message, and NT boots the disk the Indy's Setup check made (kept and booted as Setup left it) to the logon dialog, the desktop and the guest's own System Properties and winmsd facts: `indy-desktop`'s screens and facts."""
+run = "IRIS=.../iris-dir IP24PROM_PAYLOAD=.../ip24prom-5.3revB10.bin IP24_TRANSLATED_IMAGE=.../ip24-translated.bin tools/bootcheck/boot indy-translated-desktop"
 
 # the translated PROM's nt_start entering the layer from its slot, in place of ip22/prom's hand-over line
 [[marker]]

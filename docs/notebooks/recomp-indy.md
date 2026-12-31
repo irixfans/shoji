@@ -351,3 +351,24 @@ bench had another key, so `indy-setup` ran first and passed, on a private disk d
 [Serial log](recomp-indy/indy-translated-desktop-20261230.boot.txt).
 
 ![the desktop](recomp-indy/indy-translated-desktop-20261230.png)
+
+## 2026-12-30: one command builds the image from a stock PROM
+
+[`tools/recomp-image/build-image`](../../recomp/README.md#the-translated-indy-prom-in-one-command) runs the pipeline and
+the link itself: sgi-retools `48c3b1507756`, chips `81d9b0a4b874` for both the units and the link, `--diagnostic`. Of
+1188 units, 994 pass the check without recorded calls, 17 pass as far as neither returns, 59 differ and 118 are
+unchecked; all are taken as passing, and `sysinit_bfc00624`, `PowerDown` and `halt_baddata` trap.
+
+Two builds into separate directories with `SHOJI_CACHE=off` gave the same 524,288 bytes, sha256
+`8c184aebf55bf6c8c8b7d2a7542e9d22cc435651861bed1e0d19442d34ad28e1` (`test_reproducible`, 53 minutes for both). An
+earlier build with sgi-retools `a3798f4` also passed the check below.
+
+`indy-translated-desktop` passed on that image, iris `v2026.12.29`, from a Setup disk made in the same run.
+[Serial log](recomp-indy/build-image-20261230.boot.txt).
+
+![the desktop](recomp-indy/build-image-desktop-20261230.png)
+
+The PROM's System Maintenance menu was not reached, so Start System from it is untested. The keyboard routine
+0xbfc20e84 passes the check with this sgi-retools. With `AutoLoad=N` in battery RAM, serial or graphics console, the
+PROM stops on the trap for `sysinit_bfc00624` (`shoji: exception 00000024 bfc094e8 bf46a07c`). With `AutoLoad=Y` and a
+graphics console, Escapes sent during "Starting up the system..." did not stop NT from starting; why was not found.

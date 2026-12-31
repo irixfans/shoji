@@ -94,6 +94,7 @@ in_tooling() {
   (cd /src/tools/release && python3 -m unittest test_release test_build_iris test_disks)
   (cd /src/tools/gapsummary && python3 -m unittest test_gapsummary)
   (cd /src/tools/recomp-devtrace && python3 -m unittest test_check)
+  (cd /src/tools/recomp-image && python3 -m unittest test_build_image)
   (cd /src/tools/statuspages && python3 -m unittest test_statuspages && ./statuspages --check)
   (cd /src/tools/ntsetup && python3 -m unittest test_devrefresh test_oemtree test_clonename test_probecheck test_checkinstall test_sifedit test_mktxtsetup test_mkoem test_setupcache test_update test_irixfw test_ip35_family test_audio_unattend test_ip22_family)
   (cd /src/tools/ntsetup/probes && python3 -m unittest test_oemprobe)

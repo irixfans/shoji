@@ -32,7 +32,7 @@ An env file is lab state, not source: it names this host's paths and pins QEMU b
 | `SHOJI_RUNS_DIR` | the directory the run tool keeps its runs in | the captures that need the run tool | every env |
 | `SHOJI_RUN_TOOL` | the run tool's executable | the captures that need the run tool | the person's shell |
 | `SHOJI_SCRATCH` | a directory for bulk data: it holds `tmp` (the default work directory of `tools/build`) and `cache` (the shared build cache, in `cache/shoji`) | `tools/build`, `tools/buildcache`, `tools/o2play` (its image cache) | every env |
-| `IP24_TRANSLATED_IMAGE` | the Indy PROM translated from SGI's, the flash image `recomp-link --image ip24 --layer` writes ([recomp](../../recomp/README.md)). It holds SGI data | `indy-translated-desktop` | `ip22` |
+| `IP24_TRANSLATED_IMAGE` | the Indy PROM translated from SGI's, the flash image [`tools/recomp-image/build-image`](../../recomp/README.md#the-translated-indy-prom-in-one-command) writes from your stock image (`DIR/ip24-translated.bin`). It holds SGI data | `indy-translated-desktop` | `ip22` |
 | `IRIX_DIST_URL` | the base URL the published IRIX images are downloaded from (`BASE/RELEASE/NAME.chd`) | `tools/bootcheck/fetch-irix-disk` | every env |
 | `BOOTSLOT_PARTITION`, `BOOTSLOT_QOS` | the Slurm partition and QOS `tools/bootslot/bootslot` submits to; unset, the cluster's defaults apply | `tools/bootslot/bootslot` | every env |
 
