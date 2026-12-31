@@ -58,12 +58,16 @@ leaves 79 routines out.
 
 ## 2026-12-31: the translated little-endian PROM starts NT to the desktop
 
-Units from sgi-retools a0fb5f6 and chips 0b9cb971d521 (1429 routines), linked little-endian with `console=g` and
-`AutoLoad=Yes`, on QEMU `sgi-origami-11.1.90-24`. Check `o2-translated-desktop` passes (one run, after `o2-setup` on the
-same HAL and drivers): SGI's autoboot reports no volume header on NT's disk, Start System's `nt_start` hook enters the
-ARC layer, and NT reaches the logon dialog and the desktop. The guest's own facts read `SGI-IP32`, `MIPS-R5000`,
-`Windo2 HAL (IP32)`, build 1381 Service Pack 1 and, in winmsd, 1,048,576 KB of physical memory. Big-endian from the same
-units still matches SGI's serial output to the IRIX login. Log: [serial](recomp-o2/le-nt-desktop-20261231.boot.txt).
+Units from sgi-retools a0fb5f6 and chips 0b9cb971d521, linked little-endian with `console=g` and `AutoLoad=Yes`, on QEMU
+`sgi-origami-11.1.90-24`. The image was not built from passing units only: every unit was marked passing for the link.
+Its 1,432 routines are 1,413 translated and 19 hand-written. Of the translated ones 759 pass the per-routine check, 527
+pass with recorded calls, 17 pass as far as neither returns, 41 differ and 69 are unchecked. The one trap stub is
+`halt_baddata` (0x81048d18 in the link), called by the unchecked routine `init_caches` (0x81006b0c). An image from
+passing units alone was not booted. Check `o2-translated-desktop` passes (one run, after `o2-setup` on the same HAL and
+drivers): SGI's autoboot reports no volume header on NT's disk, Start System's `nt_start` hook enters the ARC layer, and
+NT reaches the logon dialog and the desktop. The guest's own facts read `SGI-IP32`, `MIPS-R5000`, `Windo2 HAL (IP32)`,
+build 1381 Service Pack 1 and, in winmsd, 1,048,576 KB of physical memory. Big-endian from the same units still matches
+SGI's serial output to the IRIX login. Log: [serial](recomp-o2/le-nt-desktop-20261231.boot.txt).
 
 ![Windows NT desktop from the translated little-endian O2 PROM](recomp-o2/le-nt-desktop-20261231.png)
 
