@@ -880,6 +880,9 @@ case $check in
 origin200*|origin2000*|onyx2*|rad4-*|octane-mp-desktop|octane-vga-mp-setup|octane2-mp-desktop|octane2-vga-mp-setup|octane-setup|octane-impact-*|octane2-setup|octane2-vpro-*|origin300-*|origin350-*|tezro-*|onyx350-*|fuel-*) [ -n "$dump_check$stop_check" ] || case $check in *-stop|*-stop-cut) ;; *) export DEVARC_STOP_DUMP="$out/stop-ram.raw" ;; esac ;;
 esac
 
+# the Tezro reaches the desktop in half the time with the host's huge pages off for QEMU (measured on this machine only)
+case $check in tezro-*) export DEVARC_NO_THP=1 ;; esac
+
 # dualnet: the batch the CD's bench INF starts at logon, DHCP on both adapters of the copied disk, and the two networks' QEMU arguments
 dualnet_prep() {
   local n
