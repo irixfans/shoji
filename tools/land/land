@@ -1,0 +1,220 @@
+#!/usr/bin/env python3
+"""Rebase a finished branch onto origin/main, run the publishing gates and push it.
+
+usage: land BRANCH_OR_REV [--dry-run]
+
+Run from a clean shoji worktree; the branch itself is not moved. A rebase conflict is
+resolved only when it is confined to what statuspages and gapsummary generate. See README.md.
+
+Exit status: 0 landed (or would land, with --dry-run), 1 refused and nothing pushed unless
+the message says otherwise, 2 usage.
+"""
+import argparse
+import os
+import re
+import runpy
+import subprocess
+import sys
+import tempfile
+
+GENERATORS = ("tools/gapsummary/gapsummary", "tools/statuspages/statuspages")
+GAPS = "docs/status/gaps/README.md"
+TERMS = "~/.config/shoji/private-terms"
+TRAILER = re.compile(r"^(co-authored-by|signed-off-by):", re.I | re.M)
+
+
+class Refused(Exception):
+    pass
+
+
+def run(*cmd, env=None):
+    return subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                          env=dict(os.environ, **(env or {})))
+
+
+def git(*args):
+    p = run("git", *args)
+    if p.returncode:
+        raise Refused(f"git {' '.join(args)}: {p.stderr.strip()}")
+    return p.stdout
+
+
+def rebasing():
+    return os.path.isdir(git("rev-parse", "--git-path", "rebase-merge").strip())
+
+
+def generated_page(path, pages):
+    folder, name = os.path.split(path)
+    return path == GAPS or folder == "docs/status" and (name in ("README.md", "features.md") or name in pages)
+
+
+def strip(path, text, sp, gs):
+    """The page with everything the generators write blanked, so only hand-written text can conflict."""
+    lines = text.split("\n")
+    if sp["BEGIN"] in lines and sp["END"] in lines:
+        del lines[lines.index(sp["BEGIN"]) + 1:lines.index(sp["END"])]
+    if path == GAPS:
+        # only gapsummary's two tables: the page has hand-written ones of the same shape
+        for find in (gs["size_table"], gs["summary"]):
+            first, end, _ = find(lines)
+            del lines[first + 2:end]
+        return "\n".join(lines)
+    for first, end, header in reversed(list(sp["tables"](lines))):
+        glance = header[:2] == ["Machine", "works"]
+        last = header[-1] in ("Last run", "Last runs")
+        feature = header[:2] == ["Feature", "State"]
+        if not (glance or last or feature):
+            continue
+        for i in range(first + 2, end):
+            values = sp["cells"](lines[i])
+            if len(values) != len(header):
+                continue
+            if glance:
+                values[1:-1] = ["0"] * (len(values) - 2)
+            if last:
+                values[-1] = ""
+            if feature:
+                values[1] = sp["MARKED"].sub(r"\1", values[1])
+            lines[i] = sp["row"](values)
+    return "\n".join(lines)
+
+
+def merge_page(path, sp, gs):
+    """The page merged without its generated parts, or None if hand-written text conflicts."""
+    with tempfile.TemporaryDirectory() as tmp:
+        sides = []
+        for stage in (2, 1, 3):  # upstream, base, branch
+            p = run("git", "show", f":{stage}:{path}")
+            if p.returncode:
+                return None
+            sides.append(os.path.join(tmp, str(stage)))
+            with open(sides[-1], "w", encoding="utf-8") as f:
+                f.write(strip(path, p.stdout, sp, gs))
+        p = run("git", "merge-file", "-p", *sides)
+        return p.stdout if p.returncode == 0 else None
+
+
+def resolve(conflicts):
+    gs, sp = (runpy.run_path(tool) for tool in GENERATORS)
+    merged = {p: merge_page(p, sp, gs) if generated_page(p, sp["PAGES"]) else None for p in conflicts}
+    bad = [p for p, text in merged.items() if text is None]
+    if bad:
+        raise Refused(f"rebase conflict to resolve by hand: {', '.join(bad)}")
+    for path, text in merged.items():
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(text)
+    for tool in GENERATORS:
+        p = run(sys.executable, tool)
+        if p.returncode:
+            raise Refused(f"{tool} failed while resolving {', '.join(conflicts)}:\n{p.stderr.strip()}")
+    git("add", "docs/status")
+    marked = run("git", "grep", "--cached", "-lE", "^(<{7}|>{7}) ").stdout.split()
+    if marked:
+        raise Refused(f"conflict markers remain in: {', '.join(marked)}")
+
+
+def rebase():
+    # updateRefs would move the caller's branches along with the temporary one
+    config = ("-c", "rebase.updateRefs=false", "-c", "rerere.enabled=false")
+    p = run("git", *config, "rebase", "--committer-date-is-author-date", "origin/main")
+    while p.returncode:
+        conflicts = git("diff", "--name-only", "--diff-filter=U").split() if rebasing() else []
+        if not conflicts:
+            raise Refused(f"rebase failed: {p.stderr.strip()}")
+        resolve(conflicts)
+        p = run("git", *config, "rebase", "--continue", env={"GIT_EDITOR": "true"})
+
+
+def check_commits():
+    log = git("log", "--date=raw", "--format=%h%x00%ad%x00%cd%x00%B%x01", "origin/main..HEAD")
+    commits = [rec.strip("\n").split("\0", 3) for rec in log.split("\x01") if rec.strip("\n")]
+    if not commits:
+        raise Refused("nothing to land: no commits beyond origin/main")
+    for sha, authored, committed, message in commits:
+        if authored != committed:
+            raise Refused(f"{sha}: committer date differs from author date")
+        if TRAILER.search(message):
+            raise Refused(f"{sha}: has a Co-Authored-By or Signed-off-by trailer")
+
+
+def gates(terms):
+    for tool in reversed(GENERATORS):
+        p = run(sys.executable, tool, "--check")
+        if p.returncode:
+            raise Refused(f"{tool} --check failed (regenerate, amend and land again):\n{p.stderr.strip()}")
+    p = run(sys.executable, "tools/leakcheck/leakcheck", "--range", "origin/main..HEAD",
+            env={"SHOJI_LEAK_TERMS": terms})
+    if p.returncode == 1:
+        raise Refused(f"leakcheck:\n{p.stdout.strip()}\n{p.stderr.strip()}")
+    if p.returncode:
+        # its error text can quote a pattern from the private list
+        raise Refused(f"leakcheck exited {p.returncode}; run it by hand")
+
+
+def remote_main():
+    return git("ls-remote", "origin", "refs/heads/main").split("\t")[0]
+
+
+def push(base):
+    """True if landed, False if main moved first."""
+    head = git("rev-parse", "HEAD").strip()
+    if run("git", "merge-base", "--is-ancestor", base, head).returncode:
+        raise Refused("HEAD is not a fast-forward of origin/main")
+    p = run("git", "push", f"--force-with-lease=main:{base}", "origin", "HEAD:refs/heads/main")
+    git("fetch", "origin", "+refs/heads/main:refs/remotes/origin/main")
+    now = remote_main()
+    if p.returncode:
+        if now == base:
+            raise Refused(f"push failed: {p.stderr.strip()}")
+        return False
+    if now != head:
+        raise Refused(f"pushed {head}, but main is now {now}: check that it contains the push")
+    print(f"land: main is now {head}")
+    return True
+
+
+def land(rev, terms, dry_run):
+    for attempt in (1, 2):
+        git("fetch", "origin", "+refs/heads/main:refs/remotes/origin/main")
+        base = git("rev-parse", "origin/main").strip()
+        git("checkout", "-q", "--detach", rev)
+        rebase()
+        check_commits()
+        gates(terms)
+        if dry_run:
+            print(f"land: dry run, would push {git('rev-parse', 'HEAD').strip()} onto {base}")
+            return
+        if push(base):
+            return
+        print(f"land: main moved during attempt {attempt}", file=sys.stderr)
+    raise Refused("main moved twice while landing; run land again")
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description="Rebase a finished branch onto origin/main, gate it and push it.")
+    parser.add_argument("rev", metavar="BRANCH_OR_REV")
+    parser.add_argument("--dry-run", action="store_true", help="do everything but the push")
+    args = parser.parse_intermixed_args(argv)
+    try:
+        os.chdir(git("rev-parse", "--show-toplevel").strip())
+        terms = os.path.expanduser(os.environ.get("SHOJI_LEAK_TERMS") or TERMS)
+        if not os.path.isfile(terms):
+            raise Refused(f"no private term list at {terms}; set SHOJI_LEAK_TERMS")
+        if rebasing() or git("status", "--porcelain", "--untracked-files=no").strip():
+            raise Refused("the worktree has a rebase in progress or uncommitted changes")
+        rev = git("rev-parse", "--verify", f"{args.rev}^{{commit}}").strip()
+        start = run("git", "symbolic-ref", "-q", "--short", "HEAD").stdout.strip() or git("rev-parse", "HEAD").strip()
+        try:
+            land(rev, terms, args.dry_run)
+        finally:
+            if rebasing():
+                git("rebase", "--abort")
+            git("checkout", "-q", "-f", start)
+    except (Refused, OSError) as e:
+        print(f"land: {e}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

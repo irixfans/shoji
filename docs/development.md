@@ -59,6 +59,8 @@ NT_KITS=/path/to/mirror tools/build images   # HAL, driver and spike images, wit
 tools/build all                        # both; `tools/build --help` lists the single steps
 ```
 
+[`tools/land/land`](../tools/land/README.md) rebases, gates and pushes a finished branch.
+
 A landing runs `tools/build -w DIR $(tools/landing-steps/landing-steps
 origin/main)`: the steps of `check`, with each PROM step (`ip27prom`,
 `io6prom`, `ip30prom`, `ip35prom`, `ip24prom`) left out unless the change
