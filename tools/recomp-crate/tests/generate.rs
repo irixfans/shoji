@@ -84,8 +84,10 @@ fn a_call_that_passes_a_units_own_structure_links_by_symbol() {
     );
     let (out, r) = run("structs", &[(0x8100_0000, "pass", &callee), (0x8101_0000, "pass", &caller)], &[]);
     assert!(r.signatures.is_empty(), "{:?}", r.signatures);
+    // recomp-link reads this name to keep a callee from another flash segment
+    assert!(fs::read_to_string(out.join("src/g_8101/r_81010000.rs")).unwrap().contains("crate::routines::take"));
     let (ok, err) = check(&out);
-    assert!(ok, "{err}");
+    assert!(ok && !err.contains("unused import"), "{err}");
 }
 
 #[test]

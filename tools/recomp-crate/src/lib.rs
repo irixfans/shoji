@@ -772,8 +772,9 @@ fn module(u: &Unit, set: &BTreeMap<String, &Unit>, shared: &BTreeMap<String, Str
             None => out += &format!("use crate::routines::{name};\n"),
         }
     }
+    // a comment, because importing a function as `_` is an unused import and recomp-link only reads the name
     for name in imports {
-        out += &format!("use crate::routines::{name} as _;\n");
+        out += &format!("// links crate::routines::{name}\n");
     }
     if !types.is_empty() {
         out += &format!("use crate::types::{{{}}};\n", Vec::from_iter(types).join(", "));
