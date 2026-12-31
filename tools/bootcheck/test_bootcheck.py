@@ -5334,7 +5334,7 @@ class Ip27DispatchTest(unittest.TestCase):
         "origin2000-mp2-le-prom-desktop": "origin2000-rad4km-mp2-setup", "onyx2-le-prom-desktop": "origin2000-setup",
     }
     REWRITTEN = ("origin200-os-type", "origin200-return", "origin2000-return", "onyx2-return", "origin200-clock", "origin200-dump", "origin200-mp-dump", "origin200-profile", "origin200-mp-profile", "origin200-reflash",
-                 "origin2000-dump", "origin2000-mp2-dump", "origin2000-profile", "origin200-prom-setup-desktop")
+                 "origin2000-dump", "origin2000-mp2-dump", "origin2000-profile", "origin200-prom-setup-desktop", "origin200-ntfs-dump", "origin2000-ntfs-dump")
 
     def names(self):
         out = set()
@@ -5638,13 +5638,13 @@ class SetupDiskBranchTest(unittest.TestCase):
     """The one branch of boot that makes a check's disk for the Origin 200, Origin 2000, Onyx2, O2, Indy and Indigo2 families: a copy of its Setup check's disk, nothing written over it but the files put on D:."""
     BOOT = (HERE / "boot").read_text()
     BRANCH = re.search(r'^elif \[ -n "\$setup_check" \]; then\n.*?(?=^else$)', BOOT, re.S | re.M).group(0)
-    FUNCS = boot_funcs("bench_batch", "ostype_batch", "use_setup_disk")
+    FUNCS = boot_funcs("bench_batch", "ostype_batch", "ntfs_dump_batch", "use_setup_disk")
 
-    def run_branch(self, check, setup, dump="", profile="", os_type="", ret="", var="", **env):
+    def run_branch(self, check, setup, dump="", ntfs="", profile="", os_type="", ret="", var="", **env):
         with tempfile.TemporaryDirectory() as d:
             d = pathlib.Path(d)
             (d / "out").mkdir()
-            pre = (f'check={check} out={d}/out hal=/h.dll setup_check={setup} dump_check={dump} profile_check={profile} os_type_check={os_type} return_check={ret} var_check={var} ostype_log={os_type or ret or var} BUILD=/b\n'
+            pre = (f'check={check} out={d}/out hal=/h.dll setup_check={setup} dump_check={dump} dump_ntfs={ntfs} profile_check={profile} os_type_check={os_type} return_check={ret} var_check={var} ostype_log={os_type or ret or var} BUILD=/b\n'
                    f'ctr() {{ echo "ctr $*" >>{d}/log; }}\ncp() {{ case "$1" in /b/*) echo "cp $1" >>{d}/log ;; *) command cp "$@" ;; esac; }}\n'
                    f'd_offset() {{ echo 12320; }}\nbench_put() {{ echo "bench_put $*" >>{d}/log; }}\n'
                    f'audio_install_disk() {{ echo "audio_install_disk $1" >>{d}/log; audio_files="/o/oemsetup.inf /o/$1.sys /o/$1.dll"; }}\n'
@@ -5820,6 +5820,23 @@ class SetupDiskBranchTest(unittest.TestCase):
                 self.assertEqual((r.returncode, bat), (0, b"@echo off\r\nD:\\proftest.exe\r\n"), r.stderr)
                 self.assertIn("bench_put /o/BENCH.BAT /o/proftest.exe", log)
                 self.assertEqual([l for l in log if l.startswith("ctr")], [])
+
+    def test_an_ntfs_dump_check_converts_d_then_moves_the_pagefile_then_crashes_one_step_a_logon(self):
+        r, log, bat, _, _ = self.run_branch("indy-desktop", "indy-setup", dump="1", ntfs="272")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        steps = [bat.index(s) for s in (b"convert D: /fs:ntfs", b"D:\\pageholes.exe\r\n", b":gaps", b"D:\\pageholes.exe 272\r\n", b":dump", b"D:\\stopdesk.exe\r\n")]
+        self.assertEqual(steps, sorted(steps))
+        self.assertIn("bench_put /o/BENCH.BAT /o/stopdesk.exe /o/pageholes.exe", log)
+
+    def test_each_ntfs_dump_check_wants_a_piece_of_the_pagefile_that_ends_inside_a_page(self):
+        files = sorted(CHECKS.glob("*-ntfs-dump.toml"))
+        self.assertEqual(len(files), 6)
+        for f in files:
+            with self.subTest(f.stem):
+                want = [b["re"] for b in bc.tomllib.loads(f.read_text())["blob"] if b["name"] == "dump-dir"]
+                good = "512-byte clusters\npage2.sys 285212672 bytes, the dump in 32 pieces, 31 of them end inside a page\n"
+                self.assertTrue(all(re.search(r, good) for r in want[:2]))
+                self.assertFalse(re.search(want[1], good.replace("31 of", "0 of")))
 
     def test_an_audio_install_check_puts_its_driver_disk_on_d_and_no_batch_file(self):
         for check, setup, driver in (("o2-audio-install", "o2-setup", "maceaud"), ("indy-audio-install", "indy-setup", "hal2"),
@@ -6015,7 +6032,7 @@ class Ip22Ip32DispatchTest(unittest.TestCase):
         "o2-net": "o2-setup", "o2-serial": "o2-setup", "o2-poweroff": "o2-setup",
     }
     # boot rewrites these to o2-prom-desktop before it dispatches; the dualboot halves are verified by the dualboot run and never booted on their own
-    REWRITTEN = ("indy-r5000-desktop", "indigo2-r5000-desktop", "indigo2-desktop-384m", "o2-r10000-prom-desktop", "o2-net-node", "o2-input", "o2-prom-dualboot", "o2-prom-dualboot-irix-half", "o2-prom-dualboot-mismatch", "o2-prom-dualboot-mismatch-autoload", "o2-prom-irix", "o2-return", "o2-sgi-prom-irix", "indy-dump", "indy-profile", "indy-profile-floor", "indigo2-dump", "indigo2-profile", "o2-dump", "o2-profile", "o2-highmem")
+    REWRITTEN = ("indy-r5000-desktop", "indigo2-r5000-desktop", "indigo2-desktop-384m", "o2-r10000-prom-desktop", "o2-net-node", "o2-input", "o2-prom-dualboot", "o2-prom-dualboot-irix-half", "o2-prom-dualboot-mismatch", "o2-prom-dualboot-mismatch-autoload", "o2-prom-irix", "o2-return", "o2-sgi-prom-irix", "indy-dump", "indy-profile", "indy-profile-floor", "indigo2-dump", "indigo2-profile", "o2-dump", "o2-profile", "o2-highmem", "indy-ntfs-dump", "indigo2-ntfs-dump", "o2-ntfs-dump")
     # the Setup checks that exist on the repository: indigo2-setup has no check file yet
     HAVE = {"indy-setup", "o2-setup", "o2-16-setup", "o2-32-setup"}
 
@@ -6677,7 +6694,7 @@ class Ip35Ip30DispatchTest(unittest.TestCase):
     # boot rewrites these before it dispatches (origin300-desktop and origin300-prom-desktop with a program, octane-desktop with a crash, a profile or a restart,
     # origin300-desktop and origin350-mp-prom-desktop with a crash or a profile); origin300-switch and origin300-le-prom-start have no NT disk and are handled before; the *-le-prom-desktop checks are aliased to their twins
     OUTSIDE = ("origin300-os-type", "origin300-store", "origin300-return", "fuel-return", "origin350-return", "onyx350-return", "tezro-return", "origin300-switch", "origin300-le-prom-start", "origin300-var", "origin300-le-prom-desktop", "fuel-le-prom-desktop", "fuel-vpro-prom-desktop", "onyx350-kona-prom-desktop",
-               "origin350-le-prom-desktop", "tezro-le-prom-desktop", "onyx350-le-prom-desktop", "octane-dump", "octane-profile", "octane-restart",
+               "origin350-le-prom-desktop", "tezro-le-prom-desktop", "onyx350-le-prom-desktop", "octane-dump", "octane-ntfs-dump", "octane-profile", "octane-restart",
                "origin300-prom-setup-desktop", "origin300-stop", "origin350-stop", "tezro-stop", "onyx350-stop", "origin300-dump", "origin300-profile", "origin350-dump", "origin350-profile", "fuel-dump", "fuel-profile", "tezro-profile", "onyx350-profile")
 
     def names(self):

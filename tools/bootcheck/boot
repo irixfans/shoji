@@ -109,6 +109,9 @@
 #          indy-dump, indigo2-dump (indy-desktop's and indigo2-desktop's machines on a Setup disk made with bench/dumpon.inf and stopdesk.exe (no `ack`) from the bench INF's Run value, as origin200-dump:
 #          the hard error bug-checks a minute after logon, the dump is written through the HAL's crash dump registers, NT restarts, and the second boot's session manager copies the pagefile to
 #          D:\WINNT\MEMORY.DMP, whose size and header the host reads from the kept disk; needs BUILD/tests/stopdesk.exe)
+#          MACHINE-ntfs-dump, for indy, indigo2, origin200, origin2000, octane and o2 (MACHINE-dump with D: converted to NTFS by NT's convert.exe, which makes 512-byte
+#          clusters, and the pagefile in pieces that end inside a page, so the dump has writes that start inside one: the first logon converts, the second
+#          runs pageholes.exe and the third crashes; the O2 has 256 MiB; needs BUILD/tests/stopdesk.exe and pageholes.exe)
 #          indy-profile, indigo2-profile (the same machines and desktop disk with proftest.exe in BENCH.BAT, as origin200-profile; needs BUILD/tests/proftest.exe)
 #          indy-profile-floor (indy-profile with `floor` on proftest.exe's command line: the profile runs at the HAL's 100 us floor, not the 1 ms default)
 #          origin300-switch (the Origin 300, no NT disk: the shim's install keeps a stock copy of sector 0 in the flash tail, `roundtrip` commits and switches back to IRIX from it, SGI's PROM
@@ -746,7 +749,14 @@ esac
 dualnet=""
 case $check in origin300-dualnet) check=origin300-desktop; dualnet=1 ;; esac
 # the dump check is origin200-desktop with a crash and a second boot, the profile check one with a profiling program; the Indy and Indigo2 have both on their desktop checks
-dump_check="" dump_disk="" profile_check="" profile_arg=""
+dump_check="" dump_disk="" dump_ntfs="" profile_check="" profile_arg=""
+# the pagefile's size in MiB, a little over the machine's RAM; two more boots than the plain dump check
+case $check in
+indy-ntfs-dump|indigo2-ntfs-dump) dump_ntfs=272 ;;
+origin200-ntfs-dump|origin2000-ntfs-dump|octane-ntfs-dump) dump_ntfs=144 ;;
+o2-ntfs-dump) dump_ntfs=272 qemu_extra="-m 256M" ;;
+esac
+[ -z "$dump_ntfs" ] || { check=${check%-ntfs-dump}-dump; SECS=${SECS:-6000}; }
 case $check in
 origin200-dump|indy-dump|indigo2-dump) check=${check%-dump}-desktop; dump_check=1; export SETUP_CRASHDUMP=1 ;;
 origin200-mp-dump) check=origin200-mp-desktop; dump_check=1; export SETUP_CRASHDUMP=1 ;;
@@ -808,6 +818,13 @@ crash_bench_put() {
   cp "$BUILD/tests/$exe" "$out/"
   bench_put /o/BENCH.BAT /o/$exe
 }
+# BENCH.BAT for a *-ntfs-dump check: each logon does the next step
+ntfs_dump_batch() {
+  bench_batch "$out/BENCH.BAT" 'if exist D:\GAPS.OK goto dump' 'if exist D:\CONVERT.LOG goto gaps' \
+    'echo y|convert D: /fs:ntfs >D:\CONVERT.LOG' 'D:\pageholes.exe' 'goto end' \
+    ':gaps' 'echo done>D:\GAPS.OK' "D:\\pageholes.exe $dump_ntfs" 'goto end' \
+    ':dump' 'del D:\FILL.DAT' 'attrib -r -s -h D:\pagefile.sys' 'del D:\pagefile.sys' 'D:\stopdesk.exe' ':end'
+}
 # The run's end for a dump or profile check on a W x H screen. Dump: the run follows the dump's last line, then `crash_stop_after` seconds, in which the second boot copies it.
 # Profile: the program's white bar (100 x 10, 124 right and 39 up from the corner) is waited for. Sets crash_stop_after and exports what run-qemu.py reads.
 crash_run_env() {
@@ -824,7 +841,11 @@ crash_run_env() {
 }
 # What the host reads off the kept disk after a dump or profile run: the dump's directory entry and first page, or the profile program's report. Adds the blobs to shotargs.
 crash_blobs() {
-  if [ -n "$dump_check" ]; then
+  if [ -n "$dump_ntfs" ]; then
+    python3 -I "$here/ntfsread" "$out/disk/big.img" "$(d_offset)" page2.sys MEMORY.DMP "$out/dump-head.bin" >"$out/dump-dir.txt"
+    cat "$out/dump-dir.txt"
+    shotargs="$shotargs --blob dump-dir=$out/dump-dir.txt --blob dump-head=$out/dump-head.bin"
+  elif [ -n "$dump_check" ]; then
     local dmp="/o/disk/big.img@@$(d_offset) ::/WINNT/MEMORY.DMP"
     # ispdisk's logical drive starts at sector 64
     [ -z "$dump_disk" ] || dmp="/o/dump.img@@32768 ::/MEMORY.DMP"
@@ -2520,6 +2541,7 @@ elif [ -n "$setup_check" ]; then
       esac
       batch=1
       cp "$BUILD/tests/${bench%% *}" "$out/"; files="$files /o/${bench%% *}"
+      [ -z "$dump_ntfs" ] || { ntfs_dump_batch; cp "$BUILD/tests/pageholes.exe" "$out/"; files="$files /o/pageholes.exe"; }
       # highmem.exe compares what it reads with this pattern, so the host writes it
       [ "$bench" != highmem.exe ] || { python3 -I -c 'import struct,sys;sys.stdout.buffer.write(struct.pack("<8388608I",*(((i*0x9E3779B1)&0xffffffff)^0x5A5A0000 for i in range(8388608))))' >"$out/highmem.bin"; files="$files /o/highmem.bin"; }
     fi
@@ -2646,6 +2668,7 @@ if [ $port = ip32 ]; then
     fi
     if [ -n "$dump_check" ]; then
       # the run ends DUMP_AFTER seconds after the dump's last line: the restart, the second boot and its session manager copying the pagefile (all of RAM) to MEMORY.DMP
+      [ -z "$dump_ntfs" ] || keys="$keys|154@$(gate begin-logon):sendkey ctrl-alt-delete|156@$(gate logon-dialog):sendkey ret|158@$(gate begin-logon):sendkey ctrl-alt-delete|160@$(gate logon-dialog):sendkey ret"
       export DEVARC_UNTIL_LOG="Physical memory dump complete" DEVARC_QUIT=1 DEVARC_STOP_AFTER=${DUMP_AFTER:-1200}
     fi
     if [ -n "$profile_check" ]; then
@@ -3002,6 +3025,7 @@ elif [ $port = ip30 ] && [ -n "${desktop:-}" ]; then
     secs=${SECS:-3000} nt_snapshot=
     shots="120:$out/logon.ppm,151@$(gate logon-dialog):$out/logon-dialog.ppm"
     shotargs="--shot logon-dialog=$out/logon-dialog.ppm"
+    [ -z "$dump_ntfs" ] || keys="$keys|154@$(gate begin-logon):sendkey ctrl-alt-delete|156@$(gate logon-dialog):sendkey ret|158@$(gate begin-logon):sendkey ctrl-alt-delete|160@$(gate logon-dialog):sendkey ret"
     export DEVARC_UNTIL_LOG="Physical memory dump complete" DEVARC_QUIT=1 STOP_AFTER=${DUMP_AFTER:-600}
   fi
   if [ -n "$profile_check" ]; then
@@ -3161,6 +3185,7 @@ elif [ $port = ip27 ]; then
     # DUMP_AFTER seconds later the second boot's session manager has copied the dump. The disk is kept (no snapshot), to read MEMORY.DMP from it; there is no desktop screen.
     secs=${SECS:-3000}
     shotargs="--shot logon-dialog=$out/logon-dialog.ppm"
+    [ -z "$dump_ntfs" ] || keys="$keys|154@$(gate begin-logon):sendkey ctrl-alt-delete|156@$(gate logon-dialog):sendkey ret|158@$(gate begin-logon):sendkey ctrl-alt-delete|160@$(gate logon-dialog):sendkey ret"
     export DEVARC_UNTIL_LOG="Physical memory dump complete" DEVARC_QUIT=1 DISK_SNAPSHOT=off STOP_AFTER=${DUMP_AFTER:-600}
   fi
   if [ -n "$profile_check" ]; then
@@ -3332,7 +3357,8 @@ else
     secs=${SECS:-3000}
     gate() { "$here/bootcheck" gate "$here/checks/$toml.toml" "$1"; }
     keys="$cad;wait 12;shot $out/logon-dialog.png;ps2 enter"
-    DEVARC_SCRIPT="gate $(gate begin-logon) $secs|wait 900"; export DEVARC_SCRIPT DEVARC_KEEP_DISK=1
+    logon="gate $(gate begin-logon) $secs|key ctrl-alt-delete|gate $(gate logon-dialog) $secs|key ret|"
+    DEVARC_SCRIPT="${dump_ntfs:+$logon$logon}gate $(gate begin-logon) $secs|wait 900"; export DEVARC_SCRIPT DEVARC_KEEP_DISK=1
     shotargs="--shot logon-dialog=$out/logon-dialog.png"
   fi
   if [ -n "$profile_check" ]; then

@@ -1,0 +1,8 @@
+[package]
+name = "pageholes-app"
+version = "0.0.0"
+edition = "2021"
+description = "pageholes.exe: a Win32 test program that leaves an NTFS volume only gaps of an odd number of 512-byte clusters, so NT's next pagefile has pieces that end inside a page"
+
+[lib]
+crate-type = ["rlib"]

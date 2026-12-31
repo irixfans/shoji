@@ -1,0 +1,120 @@
+#!/usr/bin/env python3
+"""usage: ntfsread DISK OFFSET PAGEFILE DUMP HEAD   Reads the NTFS volume at byte OFFSET of DISK for the *-ntfs-dump checks and prints its cluster size, how
+many pieces of PAGEFILE that hold DUMP end inside a page (each makes NT write the rest of that page from its middle) and DUMP's size. DUMP's first
+4 KiB go to HEAD. Both files are in the root or anywhere else: names are looked up in the file table, not in directories."""
+import struct
+import sys
+
+PAGE = 4096
+
+
+class Volume:
+    def __init__(self, f, base):
+        self.f, self.base = f, base
+        boot = self.at(0, 512)
+        if boot[3:11] != b"NTFS    ":
+            raise ValueError("no NTFS volume there")
+        self.cluster = struct.unpack_from("<H", boot, 11)[0] * boot[13]
+        per = struct.unpack_from("<b", boot, 64)[0]
+        self.record = per * self.cluster if per > 0 else 1 << -per
+        mft = struct.unpack_from("<Q", boot, 48)[0]
+        table = self.at(mft * self.cluster, self.record)
+        self.files, self.data = {}, {}
+        # record 0 is the file table's own
+        runs = next(v[2] for v in self.attributes(self.fixed(table)) if v[0] == "data")
+        n = 0
+        for lcn, count in runs:
+            for off in range(0, count * self.cluster, self.record):
+                self.take(n, self.fixed(self.at(lcn * self.cluster + off, self.record)))
+                n += 1
+
+    def at(self, off, n):
+        self.f.seek(self.base + off)
+        return self.f.read(n)
+
+    def fixed(self, rec):
+        """The record with its sectors' last words put back, or None for no file."""
+        if rec[:4] != b"FILE":
+            return None
+        rec = bytearray(rec)
+        first, count = struct.unpack_from("<HH", rec, 4)
+        for i in range(1, count):
+            rec[i * 512 - 2:i * 512] = rec[first + 2 * i:first + 2 * i + 2]
+        return bytes(rec)
+
+    def attributes(self, rec):
+        """(\"name\", name) and (\"data\", (first cluster of the file, size), runs) of a record in use."""
+        if rec is None or not struct.unpack_from("<H", rec, 22)[0] & 1:
+            return
+        p = struct.unpack_from("<H", rec, 20)[0]
+        while (kind := struct.unpack_from("<I", rec, p)[0]) != 0xFFFFFFFF:
+            size, outside, name = struct.unpack_from("<IBB", rec, p + 4)
+            if kind == 0x30:
+                v = p + struct.unpack_from("<H", rec, p + 20)[0]
+                yield "name", rec[v + 66:v + 66 + 2 * rec[v + 64]].decode("utf-16-le"), None
+            elif kind == 0x80 and outside and not name:
+                first, = struct.unpack_from("<Q", rec, p + 16)
+                q, lcn, runs = p + struct.unpack_from("<H", rec, p + 32)[0], 0, []
+                while rec[q]:
+                    a, b = rec[q] & 15, rec[q] >> 4
+                    lcn += int.from_bytes(rec[q + 1 + a:q + 1 + a + b], "little", signed=True)
+                    runs.append((lcn, int.from_bytes(rec[q + 1:q + 1 + a], "little")))
+                    q += 1 + a + b
+                yield "data", (first, struct.unpack_from("<Q", rec, p + 48)[0]), runs
+            p += size
+
+    def take(self, n, rec):
+        # a file with many runs goes on in further records, which name the first
+        for kind, value, runs in self.attributes(rec):
+            if kind == "name":
+                self.files[value.lower()] = n
+            else:
+                self.data.setdefault(struct.unpack_from("<Q", rec, 32)[0] & 0xFFFFFFFFFFFF or n, []).append((value, runs))
+
+    def file(self, name):
+        """(size, runs) of a file with clusters, or None."""
+        parts = sorted(self.data.get(self.files.get(name.lower()), []))
+        return (parts[0][0][1], [r for _, runs in parts for r in runs]) if parts else None
+
+
+def inside_a_page(runs, cluster, size):
+    """(pieces that hold the first `size` bytes, how many of them stop short of `size` and inside a page)"""
+    at = pieces = split = 0
+    for _, count in runs:
+        if at >= size:
+            break
+        at += count * cluster
+        pieces += 1
+        split += at < size and at % PAGE != 0
+    return pieces, split
+
+
+def report(f, base, pagefile, dump):
+    """The report's lines and the dump's first page."""
+    v = Volume(f, base)
+    lines, head = [f"{v.cluster}-byte clusters"], b""
+    page, got = v.file(pagefile), v.file(dump)
+    if page:
+        pieces, split = inside_a_page(page[1], v.cluster, got[0] if got else page[0])
+        lines.append(f"{pagefile} {page[0]} bytes, the dump in {pieces} pieces, {split} of them end inside a page")
+    else:
+        lines.append(f"no {pagefile}")
+    if got:
+        head = b"".join(v.at(lcn * v.cluster, min(count * v.cluster, PAGE)) for lcn, count in got[1][:PAGE // 512])[:PAGE]
+        lines.append(f"{dump} {got[0]} bytes")
+    else:
+        lines.append(f"no {dump}")
+    return lines, head
+
+
+if __name__ == "__main__":
+    if len(sys.argv) != 6:
+        sys.exit(__doc__)
+    with open(sys.argv[1], "rb") as disk:
+        try:
+            lines, head = report(disk, int(sys.argv[2]), sys.argv[3], sys.argv[4])
+        except ValueError as e:
+            lines, head = [str(e)], b""
+    print("\n".join(lines))
+    with open(sys.argv[5], "wb") as f:
+        f.write(head)
