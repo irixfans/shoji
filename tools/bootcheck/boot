@@ -225,7 +225,7 @@
 #          origin200-net (the Origin 200 on the disk origin200-setup made, whose answer set binds ioc3net.sys to TCP/IP at 198.51.100.2/24 and installs ioc3ser.sys as COM1, on a tap device in a
 #          private network namespace: ping both ways, 10 echoes each, the guest's output on COM1; not run)
 #          origin2000-net (origin200-net's test on the one-node Origin 2000 and the disk origin2000-setup made: the BaseIO-G's IOC3 under ioc3net.sys and ioc3ser.sys, QEMU's VGA card in the BaseIO's slot 5; not run)
-#          origin2000-mp2-net (origin2000-net on two nodes and the disk origin2000-mp2-setup made, NT's multiprocessor kernel: the BaseIO's interrupts reach the Hub of node 0 while the second node's processor runs; net-mp2.script is net.script 150 s later; not run)
+#          origin2000-mp2-net (origin2000-net on two nodes and the disk origin2000-mp2-setup made, NT's multiprocessor kernel: the BaseIO's interrupts reach the Hub of node 0 while the second node's processor runs; not run)
 #          origin200-serial (the Origin 200 on origin200-setup's disk with ioc3ser.sys: a pattern file, put on D: by the run, moved over COM1 both ways, by NT's mode and copy; not run)
 #          origin2000-serial (the one-node Origin 2000 the same way on origin2000-setup's disk, on the BaseIO-G's IOC3: port B is COM1; SERIAL.BAT runs from the bench INF's Run value; not run)
 #          origin200-audio-install, origin2000-audio-install (the Origin 200 on origin200-setup's disk and the one-node Origin 2000 on origin2000-rad4km-setup's, each with rad1.sys's OEM driver disk on D:: the
@@ -2126,7 +2126,7 @@ onyx2-mp-desktop) port=ip27 features=",bridge-le,display5,origin2000"; qemu_extr
 onyx2-prom-desktop|onyx2-le-prom-desktop) : "${IO6_PROM:?}"; port=ip27 features=",bridge-le,display5,origin2000"; qemu_extra="-device VGA,romfile=,addr=5 -device sgi-kona,slot=io3,product=ir3"; display=""
   machine=onyx2-rack,nodes=1,io-prom=$IO6_PROM ;;
 # the Origin 2000's net and serial wiring on the Onyx2's machine
-onyx2-net) port=ip27 features=",bridge-le,display5,origin2000"; qemu_extra="-device VGA,romfile=,addr=5 -device sgi-kona,slot=io3,product=ir3 -nic tap,id=n0,ifname=tap0,script=,downscript= -object filter-dump,id=fd,netdev=n0,file=$out/net.pcap"; serial=net secs=${SECS:-900}
+onyx2-net) port=ip27 features=",bridge-le,display5,origin2000"; qemu_extra="-device VGA,romfile=,addr=5 -device sgi-kona,slot=io3,product=ir3 -nic tap,id=n0,ifname=tap0,script=,downscript= -object filter-dump,id=fd,netdev=n0,file=$out/net.pcap"; serial=net secs=${SECS:-1500}
   machine=onyx2-rack,nodes=1 ;;
 onyx2-serial) port=ip27 features=",bridge-le,display5,origin2000"; qemu_extra="-device VGA,romfile=,addr=5 -device sgi-kona,slot=io3,product=ir3"; serial=peer secs=${SECS:-4000}
   machine=onyx2-rack,nodes=1 ;;
@@ -2158,12 +2158,12 @@ origin2000-4node-server-desktop) port=ip27 features=",bridge-le,display5,origin2
   machine=origin2000-deskside,nodes=4,baseio-preset=io6g mp=1 smp=4 mem=512M ;;
 origin2000-mp2-prom-desktop|origin2000-mp2-le-prom-desktop) : "${IO6_PROM:?}"; port=ip27 features=",bridge-le,display5,origin2000"; qemu_extra="$o2k_rad4km"; display=rad4 wired=6
   machine=origin2000-deskside,nodes=2,baseio-preset=io6g,io-prom=$IO6_PROM mp=1 smp=2 mem=256M ;;
-origin200-net) port=ip27 features=",bridge-le,display5"; qemu_extra="-device VGA,romfile=,addr=5 -nic tap,id=n0,ifname=tap0,script=,downscript= -object filter-dump,id=fd,netdev=n0,file=$out/net.pcap"; serial=net secs=${SECS:-900} ;;
-origin2000-net) port=ip27 features=",bridge-le,display5,origin2000"; qemu_extra="-device VGA,romfile=,addr=5 -nic tap,id=n0,ifname=tap0,script=,downscript= -object filter-dump,id=fd,netdev=n0,file=$out/net.pcap"; serial=net secs=${SECS:-900}
+origin200-net) port=ip27 features=",bridge-le,display5"; qemu_extra="-device VGA,romfile=,addr=5 -nic tap,id=n0,ifname=tap0,script=,downscript= -object filter-dump,id=fd,netdev=n0,file=$out/net.pcap"; serial=net secs=${SECS:-1500} ;;
+origin2000-net) port=ip27 features=",bridge-le,display5,origin2000"; qemu_extra="-device VGA,romfile=,addr=5 -nic tap,id=n0,ifname=tap0,script=,downscript= -object filter-dump,id=fd,netdev=n0,file=$out/net.pcap"; serial=net secs=${SECS:-1500}
   machine=origin2000-deskside,nodes=1,baseio-preset=io6g ;;
-origin2000-mp2-net) port=ip27 features=",bridge-le,display5,origin2000"; qemu_extra="-device VGA,romfile=,addr=5 -nic tap,id=n0,ifname=tap0,script=,downscript= -object filter-dump,id=fd,netdev=n0,file=$out/net.pcap"; serial=net secs=${SECS:-1500} net_script=net-mp2.script
+origin2000-mp2-net) port=ip27 features=",bridge-le,display5,origin2000"; qemu_extra="-device VGA,romfile=,addr=5 -nic tap,id=n0,ifname=tap0,script=,downscript= -object filter-dump,id=fd,netdev=n0,file=$out/net.pcap"; serial=net secs=${SECS:-1500}
   machine=origin2000-deskside,nodes=2,baseio-preset=io6g smp=2 mem=256M ;;
-origin200-serial) port=ip27 features=",bridge-le,display5"; qemu_extra="-device VGA,romfile=,addr=5"; serial=1 secs=740 ;;
+origin200-serial) port=ip27 features=",bridge-le,display5"; qemu_extra="-device VGA,romfile=,addr=5"; serial=1 secs=${SECS:-1500} ;;
 origin2000-serial) port=ip27 features=",bridge-le,display5,origin2000"; qemu_extra="-device VGA,romfile=,addr=5"; serial=peer secs=${SECS:-4000}
   machine=origin2000-deskside,nodes=1,baseio-preset=io6g ;;
 octane-stop) port=ip30 machine=octane mem=128M secs=${SECS:-1800} display=1 desktop=1
@@ -3106,7 +3106,7 @@ elif [ $port = ip27 ]; then
     rm -f "$out/net.pcap"
     keylog_start
     QEMU_EXTRA="$qemu_extra" DEVARC_MACHINE=${machine:-origin200},mac=$station_mac DEVARC_MEM=$mem DEVARC_SMP=$smp \
-      "$here/netns" "$here/serialtest" run "$here/${net_script:-net.script}" "$out" "$QEMU" "$out/devarc/flash-ip27.bin" "$out/disk" "$out/serial.log" $secs
+      "$here/netns" "$here/serialtest" run "$here/net.script" "$out" "$here/checks/$toml.toml" "$QEMU" "$out/devarc/flash-ip27.bin" "$out/disk" "$out/serial.log" $secs
     shotargs="--shot cmd=$out/cmd.ppm --shot done=$out/done.ppm --blob com1=$out/b.rx --blob host=$out/ping-in.txt"
   elif [ "$serial" = peer ]; then
     # like origin350-serial, but the commands are a batch file from the Run key (typed ones lost keys on a loaded host); the peer on
@@ -3126,7 +3126,7 @@ elif [ $port = ip27 ]; then
   elif [ -n "$serial" ]; then
     # only the divisor and pre-divider writes of the IOC3's UARTs are traced: the data would run to megabytes
     QEMU_EXTRA="$qemu_extra -trace sgi_ioc3_serial_write,file=$out/trace.txt" DEVARC_MACHINE=${machine:-origin200} DEVARC_MEM=$mem DEVARC_SMP=$smp \
-      "$here/serialtest" run "$here/serial.script" "$out" "$QEMU" "$out/devarc/flash-ip27.bin" "$out/disk" "$out/serial.log" $secs
+      "$here/serialtest" run "$here/serial.script" "$out" "$here/checks/$toml.toml" "$QEMU" "$out/devarc/flash-ip27.bin" "$out/disk" "$out/serial.log" $secs
     shotargs="--blob com1=$out/b.rx --blob trace=$out/trace.txt"
   else
   secs=${SECS:-900}

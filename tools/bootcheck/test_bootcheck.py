@@ -1715,6 +1715,20 @@ class OriginAudioInstallCheckTest(unittest.TestCase):
         self.assertIn("install_check rad1 rad1.sys rad1.dll", branch[:branch.index('elif [ "$serial" = net ]')])
 
 
+class SerialtestRunTest(unittest.TestCase):
+    # origin200-net and origin200-serial typed into the Begin Logon box when a slower PROM start left NT 100 s behind the script's fixed times.
+    def test_the_scripts_wait_for_begin_logon_and_keep_their_spacing(self):
+        for script, check in (("net", "origin200-net"), ("net", "origin2000-net"), ("net", "origin2000-mp2-net"), ("net", "onyx2-net"), ("serial", "origin200-serial")):
+            with self.subTest(check):
+                steps, sends = st.gated(HERE / f"{script}.script", pathlib.Path("/o"), str(HERE / "checks" / f"{check}.toml"))
+                first, second, *rest = steps.split("|")
+                self.assertRegex(first, r"^5@\d+\+\d+\+\d+\+\d+\+[0-9a-f]{64}:sendkey ctrl-alt-delete$")
+                self.assertEqual(second, "23.0:sendkey ret")
+                due = "host /o/send0.due true" if script == "serial" else "host /o/ping-in.txt ping -c 10 -i 1 -W 3 198.51.100.2"
+                self.assertEqual(sum(s.endswith(due) for s in rest), 1)
+                self.assertEqual([n for _, n in sends], ["@OUT@/PATZ_PAD.BIN"] if script == "serial" else [])
+
+
 class OriginSerialCheckTest(unittest.TestCase):
     BOOT = (HERE / "boot").read_text()
 

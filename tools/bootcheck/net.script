@@ -1,4 +1,4 @@
-# Keystrokes and host commands for the origin200-net check, seconds from the run's start (see serialtest).
+# Keystrokes and host commands for the origin200-net check, in seconds: the first waits for the Begin Logon box, the rest keep their distance from it (see serialtest).
 # Log on, open a command window, then ping both ways: the guest's output goes to COM1 (the IOC3's port B).
 245 key ctrl-alt-delete
 268 key ret

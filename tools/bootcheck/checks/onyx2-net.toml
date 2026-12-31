@@ -24,3 +24,8 @@ re = '(Reply from 198\.51\.100\.1: bytes=32 time[<=]\d+ms TTL=64\s+){10}'
 [[blob]]
 name = "host"
 re = '10 packets transmitted, 10 received, 0% packet loss'
+
+# the Begin Logon box, up before Ctrl+Alt+Delete: the script's clock starts when it shows
+[begin_logon]
+crop = [236, 160, 326, 120]
+sha256 = "ade5cf00b09a91860c14dadae0c317e16b86ff715ce7bb2289f8392a8ec369d2"
