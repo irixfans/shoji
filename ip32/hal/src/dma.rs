@@ -1,6 +1,6 @@
 //! Scatter/gather runs for a bus master that sees RAM through the DMA view (design 3.7), and the
 //! adapter object and crash dump mapping that go with them.
-use crate::cache::Geometry;
+use crate::cache::{self, Geometry, IoBuf};
 use crate::Backend;
 
 pub use hal_common::dma::{map_registers, map_run, Mdl, PAGE};
@@ -56,14 +56,11 @@ pub fn map(m: &Mdl, va: u32, want: u32, dump: bool) -> Option<Run> {
     (dump && want != 0 && end - KSEG0 as u64 <= DMA_LIMIT).then_some(Run { phys, len: want, in_mdl: false })
 }
 
-/// The buffer address an `IoMapTransfer` means. diskdump.sys passes the MDL's `StartVa` for its sense buffer, which
-/// starts inside that page.
-pub fn buffer_va(m: &Mdl, va: u32, dump: bool) -> u32 {
-    if dump && va == m.start_va {
-        m.start_va + m.byte_offset
-    } else {
-        va
-    }
+/// The MDL as the crash dump path means it: diskdump.sys names bytes as `StartVa` plus those already done and leaves the
+/// offset out, so the buffer starts at `StartVa`. Its sense buffer starts inside that page.
+pub fn view(m: Mdl<'_>, dump: bool) -> Mdl<'_> {
+    let start_va = if dump { m.start_va.wrapping_sub(m.byte_offset) } else { m.start_va };
+    Mdl { start_va, ..m }
 }
 
 /// Map registers granted to the dump path: what it asked for held to what the adapter reported, none
@@ -76,6 +73,16 @@ pub fn dump_registers(adapter: Option<&Adapter>, wanted: u32) -> u32 {
 /// KSEG0 needs no translation, so a hit operation on the address itself reaches the lines.
 pub fn flush_kseg0<B: Backend>(b: &mut B, g: &Geometry, va: u32, len: u32) {
     crate::cache::flush_kseg0(b, g, va, len)
+}
+
+/// Cache work for `length` bytes at `va` inside the MDL's buffer.
+pub fn flush_mdl<B: Backend>(b: &mut B, g: &Geometry, m: &Mdl, va: u32, length: u32, code: bool, read: bool, dma: bool) {
+    let buffer = m.start_va.wrapping_add(m.byte_offset);
+    let from_start = va.wrapping_sub(buffer) + m.byte_offset;
+    let first = from_start / PAGE;
+    let start_va = (buffer & !(PAGE - 1)).wrapping_add(first * PAGE);
+    let buf = IoBuf { start_va, byte_offset: from_start % PAGE, byte_count: length, pages: &m.pages[first as usize..], code };
+    cache::flush_io_buffers(b, g, &buf, read, dma);
 }
 
 #[cfg(test)]
@@ -134,10 +141,8 @@ mod tests {
     fn a_dump_naming_a_buffer_by_its_page_maps_the_buffer() {
         // diskdump.sys's sense buffer, 0xe8 bytes into its page
         let m = Mdl { start_va: 0xa370_f000, byte_offset: 0xe8, byte_count: 0x12, pages: &[0x370f] };
-        let va = buffer_va(&m, 0xa370_f000, true);
-        assert_eq!(map(&m, va, 0x12, true), Some(Run { phys: 0x0370_f0e8, len: 0x12, in_mdl: true }));
-        assert_eq!(buffer_va(&m, 0xa370_f000, false), 0xa370_f000, "outside a dump that is an overrun");
-        assert_eq!(buffer_va(&m, 0xa370_f010, true), 0xa370_f010, "only the page's own address");
+        let v = view(m, true);
+        assert_eq!(map(&v, 0xa370_f000, 0x12, true), Some(Run { phys: 0x0370_f0e8, len: 0x12, in_mdl: true }));
     }
 
     #[test]
@@ -188,5 +193,42 @@ mod tests {
         flush_kseg0(&mut r, &g, 0x80a3_b010, 0x50);
         let want = [0x80a3_b000u32, 0x80a3_b020, 0x80a3_b040];
         assert_eq!(r.cache_ops(), want.map(|a| (HIT_WRITEBACK_INVALIDATE_D, a)));
+    }
+
+    /// The cache lines `flush_mdl` hits for `len` bytes at `va`.
+    fn flushed(m: &Mdl, va: u32, len: u32) -> std::vec::Vec<u32> {
+        let mut r = Recorder::new();
+        flush_mdl(&mut r, &Geometry::R5000, m, va, len, false, false, true);
+        r.cache_ops().iter().map(|&(_, a)| a).collect()
+    }
+
+    fn lines(from: u32, to: u32) -> std::vec::Vec<u32> {
+        (from..to).step_by(0x20).collect()
+    }
+
+    #[test]
+    fn a_dump_flushes_a_write_that_starts_inside_a_page_where_the_buffer_is() {
+        // diskdump.sys's write after a pagefile piece that ends inside a page: StartVa already has the offset in it
+        let v = view(Mdl { start_va: 0x0040_0c00, byte_offset: 0xc00, byte_count: 0x1400, pages: &[0x100, 0x205] }, true);
+        assert_eq!(map(&v, 0x0040_0c00, 0x1400, true), Some(Run { phys: 0x10_0c00, len: 0x400, in_mdl: true }));
+        assert_eq!(flushed(&v, 0x0040_0c00, 0x400), lines(0xfffe_0c00, 0xfffe_1000), "IoMapTransfer");
+        // the next run, named as StartVa plus what is done
+        assert_eq!(map(&v, 0x0040_1000, 0x1000, true), Some(Run { phys: 0x20_5000, len: 0x1000, in_mdl: true }));
+        assert_eq!(flushed(&v, 0x0040_1000, 0x1000), lines(0xfffe_1000, 0xfffe_2000));
+        // HalFlushIoBuffers takes the whole buffer
+        assert_eq!(flushed(&v, v.start_va + v.byte_offset, v.byte_count), lines(0xfffe_0c00, 0xfffe_2000));
+    }
+
+    #[test]
+    fn a_dump_flushes_its_sense_buffer_where_it_is_though_named_by_its_page() {
+        let v = view(Mdl { start_va: 0x0040_0000, byte_offset: 0xe0, byte_count: 0x20, pages: &[0x100] }, true);
+        assert_eq!(flushed(&v, 0x0040_0000, 0x20), lines(0xfffe_00e0, 0xfffe_0100));
+    }
+
+    #[test]
+    fn outside_a_dump_a_flush_inside_a_page_starts_at_that_address() {
+        let v = view(mdl(0xc00, 0x1400, &[0x100, 0x205]), false);
+        assert_eq!(flushed(&v, 0x0040_0c00, 0x400), lines(0xfffe_0c00, 0xfffe_1000));
+        assert_eq!(flushed(&v, 0x0040_1800, 0x100), lines(0xfffe_1800, 0xfffe_1900));
     }
 }

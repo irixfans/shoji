@@ -1,6 +1,6 @@
 //! The 69 names the kernel imports from the HAL: thin wrappers over the logic modules. What
 //! panic stops the machine with `STUB_BUGCHECK`.
-use crate::cache::{self, Geometry, IoBuf};
+use crate::cache::{self, Geometry};
 use crate::nt::*;
 use arcfw::o2cpu;
 use crate::{banner, bus, clock, cpu, dma, ds2502, env, irq, kd, pci, poweroff, reset, rtc, serial};
@@ -221,25 +221,22 @@ unsafe fn mdl_pages<'a>(mdl: *const _MDL) -> &'a [u32] {
     core::slice::from_raw_parts((mdl as *const u32).add(core::mem::size_of::<_MDL>() / 4), n)
 }
 
+unsafe fn mdl_view<'a>(mdl: *const _MDL) -> dma::Mdl<'a> {
+    let m = &*mdl;
+    let view = dma::Mdl { start_va: m.StartVa as u32, byte_offset: m.ByteOffset, byte_count: m.ByteCount, pages: mdl_pages(mdl) };
+    dma::view(view, CRASH_DUMP)
+}
+
 /// Cache work for `length` bytes at `va` inside the MDL's buffer.
 unsafe fn flush_range(mdl: *const _MDL, va: u32, length: u32, read: bool, dma: bool) {
-    let m = &*mdl;
-    let first = (((va & !4095) - (m.StartVa as u32 & !4095)) / 4096) as usize;
-    let pages = mdl_pages(mdl);
-    let buf = IoBuf {
-        start_va: va,
-        byte_offset: va & 4095,
-        byte_count: length,
-        pages: &pages[first..],
-        code: m.MdlFlags & MDL_IO_PAGE_READ != 0,
-    };
-    cache::flush_io_buffers(&mut Mmio, &geometry(), &buf, read, dma);
+    let code = (*mdl).MdlFlags & MDL_IO_PAGE_READ != 0;
+    dma::flush_mdl(&mut Mmio, &geometry(), &mdl_view(mdl), va, length, code, read, dma);
 }
 
 #[no_mangle]
 pub unsafe extern "C" fn HalFlushIoBuffers(mdl: *mut _MDL, read: u8, dma: u8) {
-    let m = &*mdl;
-    flush_range(mdl, m.StartVa as u32 + m.ByteOffset, m.ByteCount, read != 0, dma != 0);
+    let v = mdl_view(mdl);
+    flush_range(mdl, v.start_va.wrapping_add(v.byte_offset), v.byte_count, read != 0, dma != 0);
 }
 
 // ---- DMA and bus ----
@@ -317,9 +314,7 @@ const DMA_RANGE_BUGCHECK: u32 = 0x5749_4e44;
 #[no_mangle]
 pub unsafe extern "C" fn IoMapTransfer(_adapter: *mut c_void, mdl: *mut _MDL, _base: *mut c_void, current_va: u32, length: *mut u32, write_to_device: u8) -> LargeInt {
     let m = &*mdl;
-    let view = dma::Mdl { start_va: m.StartVa as u32, byte_offset: m.ByteOffset, byte_count: m.ByteCount, pages: mdl_pages(mdl) };
-    let current_va = dma::buffer_va(&view, current_va, CRASH_DUMP);
-    let Some(r) = dma::map(&view, current_va, *length, CRASH_DUMP) else {
+    let Some(r) = dma::map(&mdl_view(mdl), current_va, *length, CRASH_DUMP) else {
         bug_check(DMA_RANGE_BUGCHECK, current_va, *length, m.StartVa as u32, m.ByteCount)
     };
     trace!("map_transfer va={:#x} len={:#x} -> {:#x}+{:#x} w={}", current_va, *length, r.phys, r.len, write_to_device);
