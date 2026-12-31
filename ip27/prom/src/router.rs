@@ -5913,8 +5913,9 @@ pub unsafe extern "C" fn find_port_to_matching_router(blk: u64, a: u64, b: u64) 
 pub unsafe extern "C" fn connect_hub_port(rec: u64, p: u64) -> i64 {
     unsafe {
         let mut slot = MaybeUninit::<[u64; 3]>::uninit();
-        let sp = slot.as_mut_ptr() as u64;
-        wr64(sp, 0);
+        let at = slot.as_mut_ptr() as *mut u64; // the finders store pointers here in the CPU's order
+        let sp = at as u64;
+        at.write_volatile(0);
         let nasid = rd16(rec + 2) as i16 as i64 as u64;
         if names::find_node_board_entry(nasid, rd64(rec + 32), sp + 8, sp + 16) != 0 {
             names::console_printf(g!(-31200) + 24072, rd16(rec + 2) as i16 as i64);
@@ -5930,14 +5931,14 @@ pub unsafe extern "C" fn connect_hub_port(rec: u64, p: u64) -> i64 {
                         return -1;
                     }
                 }
-                found = rd64(sp);
+                found = at.read_volatile();
             }
             1 => {
                 if lw(p + 4) < 0 {
                     return 0;
                 }
                 found = names::find_node_board(rd16(p + 2) as i16 as i64 as u64, 17, rd64(p + 32));
-                wr64(sp, found);
+                at.write_volatile(found);
             }
             _ => found = 0,
         }
@@ -5945,7 +5946,7 @@ pub unsafe extern "C" fn connect_hub_port(rec: u64, p: u64) -> i64 {
             names::console_printf(g!(-31200) + 24192, rd16(rec + 2) as i16 as i64, rd16(rec + 16) as i16 as i64);
             return -1;
         }
-        let board = rd64(sp + 16);
+        let board = at.add(2).read_volatile();
         wr16(board + 60, rd16(found + 32));
         wr32(board + 64, found as u32);
         if rd8(rec + 19) & 2 != 0 {

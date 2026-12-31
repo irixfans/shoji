@@ -37,6 +37,18 @@ class FrameTables(unittest.TestCase):
                 at = text.index(f"unsafe fn {name}(")
                 self.assertIn('"# leasm: swap"', text[at:text.index("\n}\n", at)])
 
+    def test_board_tables_are_read_in_sgis_order(self):
+        """The board and topology records are in SGI's order: a plain halfword, word or doubleword load reads them reversed."""
+        plain = re.compile(r"read_volatile\(\(?(?:rec|addr)\b[^;]*as \*const i16\) as|\{ \*\(a as \*const u(?:16|32|64)\) \}")
+        for path in ("klconfig.rs", "unknown.rs"):
+            with self.subTest(path):
+                self.assertEqual([line.strip() for line in (SRCS / path).read_text().splitlines() if plain.search(line) and "cell" not in line], [])
+
+    def test_the_board_finders_pointers_are_read_back_as_stored(self):
+        """find_node_board_entry and its kin store the pointers in the CPU's order."""
+        self.assertNotRegex(body(SRCS / "router.rs", "connect_hub_port"), r"[rw][dr]64\(sp")
+        self.assertNotIn("m64(board", (SRCS / "unknown.rs").read_text())
+
 
 if __name__ == "__main__":
     unittest.main()

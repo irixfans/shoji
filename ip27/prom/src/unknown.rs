@@ -5,7 +5,7 @@
 use crate::names;
 use core::arch::{asm, naked_asm};
 use core::mem::MaybeUninit;
-use crate::hw::{rd16, rd32, rd64, rd8, wr16, wr32, wr64, wr8};
+use crate::hw::{cell16, cell32, cell64, rd16, rd32, rd64, rd8, wr16, wr32, wr64, wr8};
 
 // Slots used below, each a base address into SGI's flash string pool or tables.
 macro_rules! pool_a { ($o:expr) => { gp_ld!(-32552) + $o }; } // 0x65fe8: "rsw" at +26144, "ver" at +26040
@@ -1406,15 +1406,15 @@ pub unsafe extern "C" fn enable_symbol_lookup() -> u64 {
     }
 }
 
-/// Plain loads of the PROM's klconfig data (ordinary memory, no device): the compiler may place them freely.
+/// Plain loads of the PROM's klconfig data (ordinary memory, no device), in SGI's order: the compiler may place them freely.
 #[inline(always)]
 unsafe fn m8(a: u64) -> u8 { unsafe { *(a as *const u8) } }
 #[inline(always)]
-unsafe fn m16(a: u64) -> u16 { unsafe { *(a as *const u16) } }
+unsafe fn m16(a: u64) -> u16 { cell16(unsafe { *(a as *const u16) }) }
 #[inline(always)]
-unsafe fn m32(a: u64) -> u32 { unsafe { *(a as *const u32) } }
+unsafe fn m32(a: u64) -> u32 { cell32(unsafe { *(a as *const u32) }) }
 #[inline(always)]
-unsafe fn m64(a: u64) -> u64 { unsafe { *(a as *const u64) } }
+unsafe fn m64(a: u64) -> u64 { cell64(unsafe { *(a as *const u64) }) }
 
 const LOW40: u64 = 0xff_ffff_ffff;
 
@@ -1497,7 +1497,7 @@ pub unsafe extern "C" fn find_partition_router_entry(blk: u64, nic: u64, board: 
         while i < count {
             if m8(e + 32) == 1 && (part == m8(e + 40) as u64 || part == u64::MAX) && m32(e + 36) & 0x8000_0000 == 0 {
                 if names::find_node_router_entry(m16(e + 34) as i16 as i64 as u64, nic as u64, board as u64, entry as u64) == 0 {
-                    let b = m64(board as u64);
+                    let b = *board;
                     if b != 0 && (m8(b + 9) & 4 != 0) == (odd != 0) {
                         return 0;
                     }

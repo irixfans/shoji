@@ -6,7 +6,7 @@ use crate::names;
 use core::arch::{asm, naked_asm};
 use core::mem::MaybeUninit;
 use core::ptr::addr_of_mut;
-use crate::hw::{rd16, rd32, rd64, rd8, wr16, wr32, wr64, wr8};
+use crate::hw::{cell16, rd16, rd32, rd64, rd8, wr16, wr32, wr64, wr8};
 
 /// `ld` from SGI's global-pointer table, which holds every register address and tag the PROM uses.
 macro_rules! got {
@@ -1161,7 +1161,7 @@ pub unsafe extern "C" fn clear_slot(rec: u64, i: u64) {
 #[unsafe(link_section = ".text.ovf.fn_3ed94")]
 pub unsafe extern "C" fn new_board_entry(base: u64, rec: u64, slot: u64, ty: u64) -> u64 {
     unsafe {
-        let node = core::ptr::read_volatile((rec + 32) as *const i16) as i64 as u64;
+        let node = rd16s(rec + 32);
         let e = names::add_board_entry(node, rec);
         if e == 0 {
             names::console_printf(MSG_NO_ENTRY_A, node);
@@ -1201,7 +1201,7 @@ pub unsafe extern "C" fn new_board_entry(base: u64, rec: u64, slot: u64, ty: u64
 #[unsafe(link_section = ".text.ovf.fn_3f1a8")]
 pub unsafe extern "C" fn new_board_entry_pair(base: u64, rec: u64, slot: u64) -> u64 {
     unsafe {
-        let node = core::ptr::read_volatile((rec + 32) as *const i16) as i64 as u64;
+        let node = rd16s(rec + 32);
         let e = names::add_board_entry(node, rec);
         if e == 0 {
             names::console_printf(MSG_NO_ENTRY_B, node);
@@ -1229,7 +1229,7 @@ pub unsafe extern "C" fn new_board_entry_pair(base: u64, rec: u64, slot: u64) ->
         wr8(e + 24, slot as u8);
         let id = rd32(base.wrapping_add(((slot as u32) << 12) as i32 as i64 as u64).wrapping_add(IO_ID));
         wr8(e + 3, id as u8);
-        let n = |at: u64| core::ptr::read_volatile((rec + at) as *const i16) as u16;
+        let n = |at: u64| rd16s(rec + at) as u16;
         crate::hw::wr16(e + 76, 0);
         wr32(e + 100, !0);
         wr8(e + 96, 0);
@@ -1652,7 +1652,7 @@ pub unsafe extern "C" fn find_in_list(head: u64, kind: u64) -> u64 {
 pub unsafe extern "C" fn append_to_list(nasid: u64, rec: u64) -> u64 {
     unsafe {
         let nasid = if core::ptr::read_volatile((rec + 4) as *const u8) == 2 {
-            core::ptr::read_volatile((rec + 150) as *const i16) as i64 as u64
+            rd16s(rec + 150)
         } else {
             nasid
         };
@@ -4694,7 +4694,7 @@ pub unsafe extern "C" fn find_board_by_id(rec: u64, id: u64) -> u64 {
 /// A halfword read sign-extended, as SGI's `lh` does.
 #[inline(always)]
 unsafe fn rd16s(addr: u64) -> u64 {
-    unsafe { core::ptr::read_volatile(addr as *const i16) as i64 as u64 }
+    unsafe { cell16(core::ptr::read_volatile(addr as *const u16)) as i16 as i64 as u64 }
 }
 
 /// 0x41e5c: `(hay, needle)`: the first address from `hay` where `needle` occurs, or 0.
