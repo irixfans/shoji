@@ -345,9 +345,13 @@ fn build(
         .env("RUSTFLAGS", rustflags.join(" "))
         .current_dir(&image)
         .env("CARGO_TARGET_DIR", out.join("target"));
-    let messages = run(&mut cargo)?;
+    Ok(rlibs(&run(&mut cargo)?))
+}
+
+/// The rlibs that cargo's JSON messages name, in link order.
+fn rlibs(messages: &[u8]) -> Vec<PathBuf> {
     let mut rlibs = Vec::new();
-    for line in String::from_utf8_lossy(&messages).lines() {
+    for line in String::from_utf8_lossy(messages).lines() {
         let Ok(m) = serde_json::from_str::<serde_json::Value>(line) else { continue };
         for f in m["filenames"].as_array().into_iter().flatten().filter_map(|f| f.as_str()) {
             if f.ends_with(".rlib") {
@@ -355,7 +359,9 @@ fn build(
             }
         }
     }
-    Ok(rlibs)
+    // cargo lists them as they finish, which varies; lld needs no dependency order, so any fixed one does
+    rlibs.sort();
+    rlibs
 }
 
 fn defined(object: &Path) -> Result<BTreeSet<String>, Box<dyn Error>> {
@@ -1303,4 +1309,16 @@ fn link_program(
         write_traps(out, &traps, &linked)?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn link_order_does_not_follow_the_order_cargo_finishes() {
+        let lib = |n: &str| format!(r#"{{"reason":"compiler-artifact","filenames":["/t/deps/lib{n}.rlib"]}}"#);
+        let (a, b) = (lib("a-1"), lib("b-2"));
+        assert_eq!(rlibs(format!("{a}\n{b}\n").as_bytes()), rlibs(format!("{b}\n{a}\n").as_bytes()));
+    }
 }
