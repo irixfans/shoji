@@ -18,7 +18,7 @@ So it also writes two strings under `Services\maceser` for the facts file: `Loop
 and `Delivery` (`interrupt` or `polling`) when the port is armed. A port that falls back to polling after the three ticks changes `Delivery` to
 `polling after the interrupt gave up` at the next close of a handle, because the timer's deferred routine cannot write the registry.
 
-Install: [`oemsetup.inf`](oemsetup.inf) is the setupapi form run from `cmdlines.txt` (`rundll32 setupapi,InstallHinfSection DefaultInstall 128 <path>\oemsetup.inf`). It copies `maceser.sys` to `system32\drivers` and makes the service `maceser` (system start, group Base: the shape of `tools/ntsetup/probes/tree-svc-addservice`, observed to load at boot) beside stock Serial. The `DisableStockSerial` section sets `Services\Serial\Start = 4`; it is not part of `DefaultInstall` and waits for probe D's outcome.
+Install: [`oemsetup.inf`](oemsetup.inf) is the setupapi form run from `cmdlines.txt` (`rundll32 setupapi,InstallHinfSection DefaultInstall 128 <path>\oemsetup.inf`). It copies `maceser.sys` to `system32\drivers` and makes the service `maceser` (system start, group Base: the shape of `tools/ntsetup/probes/tree-svc-addservice`, observed to load at boot) beside stock Serial. The `DisableStockSerial` section sets `Services\Serial\Start = 4`; it is not part of `DefaultInstall`: `o2-serial` (2026-12-30) showed stock `Serial`, left enabled, log a resource conflict on `maceser`'s UART and leave it alone, so the section is not needed for that port.
 
 Build and check the image (kits unpacked in `$W/kits` by `tools/toolchain/extract.sh`, this checkout mounted at `/src`):
 

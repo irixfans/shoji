@@ -1,0 +1,13 @@
+main = "00e76168"
+qemu = "sgi-origami-11.1.90-24"
+iris = "2311cb13d"
+
+[[run]]
+check = "o2-setup"
+date = 2026-12-30T17:32:06-07:00
+verdict = "pass"
+
+[[run]]
+check = "o2-serial"
+date = 2026-12-30T17:32:06-07:00
+verdict = "pass"
