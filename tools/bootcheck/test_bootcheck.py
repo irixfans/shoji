@@ -2238,7 +2238,7 @@ PIC head 0 device 3: 1077:1216 class 010000
 PIC head 0 device 4: 14e4:1645 class 020000
 PIC head 1 device 2: 1013:00b8 class 030000
 scsi(0) target 2: Fake disk 4 MiB, 512-byte blocks
-class 0 type 0 key 0 flags 0x0 cfg 116 id 'SGI-IP35_mp'
+class 0 type 0 key 0 flags 0x0 cfg 124 id 'SGI-IP35_mp'
 class 3 type 12 key 0 flags 0x0 cfg 0 id 'IOC4'
 executing scsi(0)disk(1)rdisk(0)partition(1)\\os\\winnt40\\osloader.exe
 Sindows HAL (IP35): Bedrock 0x2c11006c, PIC 0x3d102049 at widget 15, nasid 0, cpu A, Count 200000000 Hz
@@ -2292,7 +2292,7 @@ ioc4kbd: ready
 
     def test_the_boards_markers_are_the_onyx_350s_in_both_the_first_boot_and_the_check(self):
         res = [m["re"] for m in self.check["marker"]]
-        for r in ("board IP53 \\(Onyx 350\\), CPU R16000, RAM 4080 MiB", "PIC head 1 device 2: 1013:00b8 class 030000", "class 0 type 0 key 0 flags 0x0 cfg 116 id 'SGI-IP35_mp'"):
+        for r in ("board IP53 \\(Onyx 350\\), CPU R16000, RAM 4080 MiB", "PIC head 1 device 2: 1013:00b8 class 030000", "class 0 type 0 key 0 flags 0x0 cfg 124 id 'SGI-IP35_mp'"):
             self.assertIn(r, res)
 
     def test_boot_runs_it_as_onyx350_prom_desktop_with_the_return_steps_and_irix_at_scsi_id_3(self):
@@ -3650,7 +3650,7 @@ class TezroTwoPicTest(unittest.TestCase):
             "second PIC at widget 11": ("devarc/src/ip53.rs", '"second PIC at widget {}: PCI buses 2 and 3\\n"'),
             "PCI2050 at head 0 device 2": ("devarc/src/ip53.rs", '"PCI2050 at head 0 device {}, bus {} device {}: {:04x}:{:04x}\\n"'),
             # version 7 (a second PIC and the bridge) is 25 words with the HAL's: 100 bytes
-            "class 0 type 0 key 0 flags 0x0 cfg 100": ("devarc/src/ip35.rs", "fn platform_config(slots: u32, io_slots: u32) -> ([u8; 4 * (9 + pic::block::WORDS_4)], usize)"),
+            "class 0 type 0 key 0 flags 0x0 cfg 100": ("devarc/src/ip35.rs", "fn platform_config(slots: u32, io_slots: u32) -> ([u8; 4 * (11 + pic::block::WORDS_4)], usize)"),
         }
         for m in self.check["marker"]:
             r = m["re"]
@@ -3759,11 +3759,11 @@ class Ip35BannerRevisionTest(unittest.TestCase):
 
 
 class Ip35MemoryCountTest(unittest.TestCase):
-    # NT's kernel banner count: the stand-alone stage (the Setup checks) and the stock PROM's route both describe the model's banks up to 4080 MB,
-    # and keep back what would leave a crash dump of 1 to 2 GiB a partial last 4 MiB
+    # NT's kernel banner count: the stand-alone stage (the Setup checks) and the stock PROM's route both describe the model's banks up to 4080 MB
+    # (the IP35 HAL adds an Onyx 350's up to 8188), and keep back what would leave a crash dump of 1 to 2 GiB a partial last 4 MiB
     NT_MB = {
         "origin300-setup": 512, "origin300-prom-desktop": 512, "fuel-setup": 512, "origin350-setup": 2044,
-        "origin350-prom-desktop": 2044, "tezro-setup": 4080, "tezro-prom-desktop": 4080, "onyx350-setup": 4080,
+        "origin350-prom-desktop": 2044, "tezro-setup": 4080, "tezro-prom-desktop": 4080, "onyx350-setup": 8188,
     }
 
     def test_each_check_pins_the_memory_count_in_nts_kernel_banner(self):
@@ -3922,12 +3922,12 @@ class Onyx350VgaTest(unittest.TestCase):
     OWN = ("onyx350-prom-desktop", "onyx350-return", "onyx350-stop", "onyx350-serial", "onyx350-usb", "onyx350-audio")
 
     def test_every_onyx350_check_names_the_cirrus_card_and_the_four_processor_node(self):
-        # 2026-12-18 onyx350-serial and onyx350-usb runs: serial.log prints 1013:00b8 and cfg 116, never 1234:1111, cfg 76 or a UART clock line
+        # 2026-12-18 onyx350-serial and onyx350-usb runs: serial.log prints 1013:00b8 and cfg 124, never 1234:1111, cfg 76 or a UART clock line
         for name in self.OWN:
             text = (HERE / "checks" / f"{name}.toml").read_text()
             res = [m["re"] for m in bc.tomllib.loads(text)["marker"]]
             self.assertIn("PIC head 1 device 2: 1013:00b8 class 030000", res, name)
-            self.assertIn("class 0 type 0 key 0 flags 0x0 cfg 116 id 'SGI-IP35_mp'", res, name)
+            self.assertIn("class 0 type 0 key 0 flags 0x0 cfg 124 id 'SGI-IP35_mp'", res, name)
             for stale in ("1234:1111", "cfg 76", "UART clock Hz"):
                 self.assertNotIn(stale, text, name)
 
@@ -4756,7 +4756,7 @@ class Ip35NetCheckFilesTest(unittest.TestCase):
     def test_the_onyx_350_names_its_cirrus_bench_card_and_the_stage_config_size(self):
         net = [m["re"] for m in self.toml("onyx350-net")["marker"]]
         self.assertIn("PIC head 1 device 2: 1013:00b8 class 030000", net)
-        self.assertIn("class 0 type 0 key 0 flags 0x0 cfg 116 id 'SGI-IP35_mp'", net)
+        self.assertIn("class 0 type 0 key 0 flags 0x0 cfg 124 id 'SGI-IP35_mp'", net)
 
 
 class SetupInputsOnTheRepoTest(unittest.TestCase):

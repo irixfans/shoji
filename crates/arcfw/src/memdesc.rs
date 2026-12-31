@@ -20,6 +20,28 @@ const MAX: usize = 24;
 /// The most RAM described to NT, wherever it sits. NT sizes its first nonpaged pool from the total, and from 4092 MiB on that is
 /// the pool's whole 128 MiB: with no room to expand, kernel start stops 0x0A.
 pub const NT_RAM_BYTES: u64 = 4080 << 20;
+/// The most NT is given once the HAL has bounded that pool: at 8192 MiB `kernel32.dll`'s 32-bit byte counts read 0.
+pub const NT_RAM_GROWN_BYTES: u64 = 8188 << 20;
+
+/// `(end page, pages)` of the RAM left out after the run [`NT_RAM_BYTES`] cut short (`saved` from zero, else one of `banks`).
+/// None below 8176 MiB in all: programs count modulo 4 GiB and would see less than the 4080 MiB they had.
+pub fn ram_following(saved: u64, described: u64, banks: impl Iterator<Item = (u32, u32)>) -> (u32, u32) {
+    let limit = (NT_RAM_BYTES >> 12) as u32;
+    let most = ((NT_RAM_GROWN_BYTES - NT_RAM_BYTES) >> 12) as u32;
+    let least = ((4096u64 << 20) >> 12) as u32;
+    let follow = |end: u32, pages: u64| if pages >= u64::from(least) { (end, pages.min(u64::from(most)) as u32) } else { (0, 0) };
+    if described == NT_RAM_BYTES && saved >> 12 > u64::from(limit) {
+        return follow(limit, (saved >> 12) - u64::from(limit));
+    }
+    let mut left = limit - (described >> 12) as u32;
+    for (first, pages) in banks {
+        if pages > left {
+            return if left == 0 { (0, 0) } else { follow(first + left, u64::from(pages - left)) };
+        }
+        left -= pages;
+    }
+    (0, 0)
+}
 
 /// The largest dump taken to fit the one view NT's savedump.exe tries first. The real limit is its largest free address range, which
 /// what else is loaded there can shrink; 1 GiB is the size a check has seen it copy whole.
@@ -203,6 +225,29 @@ mod tests {
     use super::*;
 
     const FIXED: &[(u32, u32, u32)] = &[(0, 1, EXCEPTION_BLOCK), (1, 2, SYSTEM_PARAMETER_BLOCK), (2, 0x60, FIRMWARE_TEMPORARY), (0x7f00, 0x8000, FIRMWARE_PERMANENT)];
+
+    #[test]
+    fn the_ram_past_the_limit_follows_the_run_it_cut_up_to_the_grown_limit() {
+        const LIMIT: u32 = 4080 << 8;
+        let none = core::iter::empty::<(u32, u32)>;
+        // an Onyx 350's 8 GiB from zero, then more than the grown limit
+        assert_eq!(ram_following(8 << 30, NT_RAM_BYTES, none()), (LIMIT, 4108 << 8));
+        assert_eq!(ram_following(16 << 30, NT_RAM_BYTES, none()), (LIMIT, 4108 << 8));
+        // programs count modulo 4 GiB: from 8176 MiB they see at least the 4080 they had, below it less
+        assert_eq!(ram_following(8176 << 20, NT_RAM_BYTES, none()), (LIMIT, 4096 << 8));
+        assert_eq!(ram_following(8175 << 20, NT_RAM_BYTES, none()), (0, 0));
+        assert_eq!(ram_following(6 << 30, NT_RAM_BYTES, none()), (0, 0));
+        // 8 GiB with a bank past a gap: it is cut
+        assert_eq!(ram_following(2 << 30, 2 << 30, [(4 << 18, 6 << 18)].into_iter()), ((4 << 18) + (2032 << 8), 4108 << 8));
+        // a Tezro's 4 GiB has 16 MiB left, and 4096 MiB reads as 0
+        assert_eq!(ram_following(2 << 30, 2 << 30, [(4 << 18, 1 << 18), (5 << 18, 1 << 18)].into_iter()), (0, 0));
+        assert_eq!(ram_following(4 << 30, NT_RAM_BYTES, none()), (0, 0));
+        // nothing was cut: less RAM than the limit, a fallback for a size that did not answer, a limit at a bank's end
+        assert_eq!(ram_following(2 << 30, 2 << 30, none()), (0, 0));
+        assert_eq!(ram_following(8 << 30, 256 << 20, none()), (0, 0));
+        assert_eq!(ram_following(NT_RAM_BYTES, NT_RAM_BYTES, none()), (0, 0));
+        assert_eq!(ram_following(2 << 30, 2 << 30, [(4 << 18, 2032 << 8), (8 << 18, 1 << 18)].into_iter()), (0, 0));
+    }
 
     #[test]
     fn every_slices_copy_of_the_cache_error_pointer_is_kept_from_nt() {

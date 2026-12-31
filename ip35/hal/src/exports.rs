@@ -8,7 +8,7 @@ use crate::nt::*;
 use bridge::pci::{self, IoPacker, MemPacker, SmallWindow, Windows};
 use crate::irq::MAX_CPUS;
 use crate::platform::Platform;
-use crate::{ate, bootvars, clock, console, dma, entry, graphics, irix, irq, isa, reset, rtc, smp, vga};
+use crate::{ate, bootvars, clock, console, dma, entry, graphics, irix, irq, isa, ramgrow, reset, rtc, smp, vga};
 use arcfw::env::Env;
 use mips_cpu::wired;
 use core::ffi::c_void;
@@ -92,6 +92,8 @@ pub struct State {
     reset_display: *mut c_void,
     /// What the stage published beyond the platform words: its environment page and its way back to IRIX.
     stage_words: Option<bootvars::StageWords>,
+    /// The hive's `NonPagedPoolSize` data phase 0 set, to put back to 0.
+    pool_set: Option<*mut u32>,
     /// The VPro board the loader's display node names: its widget 16 MiB page is the HAL's second wired entry.
     vpro: Option<odsy::display::Config>,
     /// The boot text on the VPro or the InfiniteReality pipe, when the loader gave a font.
@@ -342,6 +344,10 @@ pub unsafe extern "C" fn HalInitSystem(phase: u32, loader_block: *mut c_void) ->
         // Phase 1: the memory manager is up, so the wired range can be reserved; then the clock starts.
         // IP7 reaches the CPU once the kernel lowers IRQL.
         let s = st();
+        // the kernel has read it by now, and the hive it keeps must not
+        if let Some(value) = s.pool_set.take() {
+            value.write(0);
+        }
         // every processor runs phase 1: the first reserves the range, each writes its own entry
         if s.small.is_none() {
             let widget = bedrock::widget_base(s.platform.bridge_widget);
@@ -424,6 +430,7 @@ pub unsafe extern "C" fn HalInitSystem(phase: u32, loader_block: *mut c_void) ->
                 clock_bar: ph.uart.map(console::Uart::bar0),
                 reset_display: core::ptr::null_mut(),
                 stage_words: system_data(loader_block).and_then(bootvars::StageWords::from_resource_list),
+                pool_set: None,
                 vpro: display_config(loader_block as u32, &ph.platform),
                 screen,
                 vga_font,
@@ -431,6 +438,7 @@ pub unsafe extern "C" fn HalInitSystem(phase: u32, loader_block: *mut c_void) ->
                 hal_owns_display: true,
                 stop_on_l1: false,
             });
+            st().pool_set = grow_memory(loader_block);
             // UART only: the screen belongs to NT's own boot text, and the checks read the banner from the UART log.
             let line = crate::banner::format(&ph.banner);
             if let Some(u) = ph.uart {
@@ -444,6 +452,21 @@ pub unsafe extern "C" fn HalInitSystem(phase: u32, loader_block: *mut c_void) ->
         }
     }
     TRUE
+}
+
+/// Adds the RAM the stage left out to the loader's memory list (`ramgrow`); the hive value to put back in phase 1.
+unsafe fn grow_memory(loader_block: *mut c_void) -> Option<*mut u32> {
+    let block = loader_block as usize;
+    let more = st().stage_words?.more_ram?;
+    // text-mode Setup's hive has no value to set
+    if *((block + LOADER_SETUP_BLOCK) as *const usize) != 0 {
+        return None;
+    }
+    let base = *((block + LOADER_REGISTRY_BASE) as *const *mut u8);
+    let length = *((block + LOADER_REGISTRY_LENGTH) as *const u32) as usize;
+    let hive = core::slice::from_raw_parts_mut(base, length);
+    let value = ramgrow::grow((block + LOADER_MEMORY_LIST) as *const ramgrow::Link, hive, more)??;
+    Some(base.add(value).cast())
 }
 
 /// The VPro board the loader's display controller node names, whether or not the loader gave a font.

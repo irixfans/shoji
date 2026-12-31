@@ -369,7 +369,7 @@ mod tests {
     #[test]
     fn the_stages_service_is_taken_on_every_board_that_has_one() {
         use crate::bootvars::StageWords;
-        let w = |e| Some(StageWords { page: (0x3000, 0x1000), irix_entry: e });
+        let w = |e| Some(StageWords { page: (0x3000, 0x1000), irix_entry: e, more_ram: None });
         assert_eq!(service_entry(w(0xa045_0100)), Some(0xa045_0100));
         assert_eq!(service_entry(w(0)), None, "a stage built without the way back");
         assert_eq!(service_entry(None), None, "no stage words at all");

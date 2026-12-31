@@ -48,9 +48,10 @@
 - Network, serial, USB and sound fail in some runs, mostly on the Onyx 350.
 - Desktop drawing tests pass on the Fuel and Tezro VPro boards. OpenGL runs on the processor, not on the board.
 - No sound recording, and no sound at all on the Origin 300.
-- NT gets at most 4080 MB of memory: a Tezro with 4 GiB and an Onyx 350 with 8 GiB both show that. NT 4.0 sizes its nonpaged pool from the total and stops with STOP 0x0000000A from 4092 MB on.
+- A Tezro with 4 GiB shows 4080 MB. NT 4.0 sizes its nonpaged pool from the total and stops with STOP 0x0000000A from 4092 MB on.
+- An Onyx 350 with 8 GiB shows 8188 MB in NT's boot line, or 8180 MB where the display takes 8 MB for its frame. Programs count memory in 32 bits and see 4092 MB, so a machine with less than about 8176 MB to give stays at 4080 MB. An Origin 350 or Tezro above 4 GiB follows the same rule, and neither has been run. It also takes a registry that leaves `NonPagedPoolSize` at 0 or sets it between 256 KB and 96 MB; text-mode Setup stays at 4080 MB. Setup made an 8 MB pagefile on the Onyx 350; set its size by hand. What a crash dump, and the dump's pagefile check, do at this size is unknown: not run.
 - An Origin 350 with 2 GiB shows 2044 MB. NT's `savedump.exe` cuts off a large crash dump that does not end on a whole 4 MB, so the firmware keeps back up to 4 MB when the dump would be between 1 and 2 GiB.
-- A Tezro or Onyx 350 leaves no `MEMORY.DMP` after a STOP. NT 4.0 cannot copy a crash dump of 2 GiB or more out of the pagefile.
+- A Tezro or Onyx 350 with 4080 MB leaves no `MEMORY.DMP` after a STOP. NT 4.0 cannot copy a crash dump of 2 GiB or more out of the pagefile.
 - The Onyx 350 does not always reach the desktop. Restart.
 - A four-processor install on the Tezro or Onyx 350 has hung or stopped with STOP 0x3B. Install with `-smp 1`.
 - In the last test run the Onyx 350's VPro install left the screen black.

@@ -646,11 +646,19 @@ fn describe_ram(plat: &mut Ip35, banks_past_gap: &mut [(u32, u32); 3], saved: u6
     }
     plat.ram_pages = (bytes >> 12) as u32;
     plat.ram_bytes = bytes.min(u64::from(KSEG_BYTES)) as u32;
-    let answering = further.filter(|&(first, pages)| top_answers(u64::from(first + pages) << 12));
+    let mut answering = [(0u32, 0u32); 3];
+    for (slot, bank) in answering.iter_mut().zip(further.filter(|&(first, pages)| top_answers(u64::from(first + pages) << 12))) {
+        *slot = bank;
+    }
     let left = ((NT_RAM_BYTES - bytes) >> 12) as u32;
-    for (slot, bank) in banks_past_gap.iter_mut().zip(banks_within(answering, left)) {
+    for (slot, bank) in banks_past_gap.iter_mut().zip(banks_within(answering.into_iter(), left)) {
         arcfw::p!("RAM {} MiB more at {} MiB\n", bank.1 >> 8, bank.0 >> 8);
         *slot = bank;
+    }
+    let (end, pages) = ram_following(saved, bytes, answering.into_iter());
+    if pages != 0 && top_answers(u64::from(end + pages) << 12) {
+        plat.ram_following = (end, pages);
+        arcfw::p!("RAM {} MiB more for the HAL to add\n", pages >> 8);
     }
 }
 
@@ -1022,6 +1030,8 @@ struct Ip35 {
     /// The RAM the stage's own pointers reach (KSEG0 and KSEG1), and every page NT is offered.
     ram_bytes: u32,
     ram_pages: u32,
+    /// `(end page, pages)` of RAM left out past the last described one, for the HAL (`ram_following`).
+    ram_following: (u32, u32),
     disks: [Dev; 8],
     ndisks: usize,
     /// An IOC3 card (a Cad Duo) and a display card sit in head E's slots: the tree names their devices for Setup.
@@ -1076,7 +1086,7 @@ impl Disk for Dev {
     }
 }
 
-static PLAT: Global<Ip35> = Global::new(Ip35 { last: 0, ticks: 0, ram_bytes: 0, ram_pages: 0, disks: [const { Dev::Absent }; 8], ndisks: 0, cad_duo: false, vga: None, ohci: false });
+static PLAT: Global<Ip35> = Global::new(Ip35 { last: 0, ticks: 0, ram_bytes: 0, ram_pages: 0, ram_following: (0, 0), disks: [const { Dev::Absent }; 8], ndisks: 0, cad_duo: false, vga: None, ohci: false });
 static STORE: Global<Option<NvAndPage<'static, Nvram>>> = Global::new(None);
 
 fn store() -> &'static mut NvAndPage<'static, Nvram> {
@@ -1206,10 +1216,10 @@ fn cache_keys() -> (u32, u32) {
 /// of the two heads' slots holding a card, and last the HAL's three words: the environment page's physical address and size and
 /// the KSEG1 address of the way back to IRIX (zero when this build has none).
 #[cfg(not(feature = "pic"))]
-fn platform_config(slots: u32, io_slots: u32) -> ([u8; 80], usize) {
+fn platform_config(slots: u32, io_slots: u32) -> ([u8; 88], usize) {
     let (page, entry) = hal_words();
     let words: [u32; 20] = [0x0002_0001, 1, 0x0000_0005, 56, 0, 0, 4, BOARD_KIND, 14, 15, bedrock_widget(), 0, 1, IOC3_PIN, IOC3_DEV, slots, io_slots, page, ENV_BYTES, entry];
-    let mut b = [0u8; 80];
+    let mut b = [0u8; 88];
     for (i, w) in words.iter().enumerate() {
         b[4 * i..4 * i + 4].copy_from_slice(&w.to_le_bytes());
     }
@@ -1218,7 +1228,7 @@ fn platform_config(slots: u32, io_slots: u32) -> ([u8; 80], usize) {
 
 /// The PIC machines' block (`pic::block`): version 5 for one PIC, version 6 with a Tezro's second one, version 7 with its PCI-to-PCI bridge, version 8 with the functions that answered, then the HAL's three words.
 #[cfg(feature = "pic")]
-fn platform_config(slots: u32, io_slots: u32) -> ([u8; 4 * (9 + pic::block::WORDS_4)], usize) {
+fn platform_config(slots: u32, io_slots: u32) -> ([u8; 4 * (11 + pic::block::WORDS_4)], usize) {
     let (page, entry) = hal_words();
     let block = pic::block::Block {
         widget: pic::WIDGET,
@@ -1237,7 +1247,7 @@ fn platform_config(slots: u32, io_slots: u32) -> ([u8; 4 * (9 + pic::block::WORD
     words[..6].copy_from_slice(&[0x0002_0001, 1, 0x0000_0005, 4 * (n as u32 + 3), 0, 0]);
     words[6..6 + n].copy_from_slice(&w[..n]);
     words[6 + n..9 + n].copy_from_slice(&[page, ENV_BYTES, entry]);
-    let mut b = [0u8; 4 * (9 + pic::block::WORDS_4)];
+    let mut b = [0u8; 4 * (11 + pic::block::WORDS_4)];
     for (i, w) in words[..9 + n].iter().enumerate() {
         b[4 * i..4 * i + 4].copy_from_slice(&w.to_le_bytes());
     }
@@ -1619,7 +1629,7 @@ fn boot() -> ! {
         pr("a text-mode frame does not fit the memory list\n");
         loop {}
     }
-    build_tree(st, &found[..nfound], mask, io_mask, plat.cad_duo, plat.vga, plat.ohci, display);
+    build_tree(st, &found[..nfound], mask, io_mask, plat.ram_following, plat.cad_duo, plat.vga, plat.ohci, display);
 
     // the PROM's rows come from the base I/O NVRAM; the page holds the rest, and is where NT's HAL reads them back
     let (ci, co) = ("multi(0)key(0)keyboard(0)console(0)", "multi(0)video(0)monitor(0)console(0)");
@@ -1664,10 +1674,18 @@ fn boot() -> ! {
 
 /// The configuration tree, from what probing found. Without a `PCI` node NT's scsiport never asks a
 /// PCI miniport for its adapter.
-fn build_tree(st: &mut arcfw::stage::Stage, found: &[(usize, u32, u8, [u8; 28], u32, u32)], slot_mask: u32, io_mask: u32, cad_duo: bool, vga: Option<(u16, u16)>, ohci: bool, display: Option<(&str, ([u32; DISPLAY_WORDS], usize))>) {
+fn build_tree(st: &mut arcfw::stage::Stage, found: &[(usize, u32, u8, [u8; 28], u32, u32)], slot_mask: u32, io_mask: u32, following: (u32, u32), cad_duo: bool, vga: Option<(u16, u16)>, ohci: bool, display: Option<(&str, ([u32; DISPLAY_WORDS], usize))>) {
     let t = &mut st.tree;
     t.assert_empty();
-    let (cfg, cfg_len) = platform_config(slot_mask, io_mask);
+    let (mut cfg, mut cfg_len) = platform_config(slot_mask, io_mask);
+    // two more words for the HAL: where the described RAM ends and the pages after it
+    if following.1 != 0 {
+        for w in [following.0, following.1] {
+            cfg[cfg_len..cfg_len + 4].copy_from_slice(&w.to_le_bytes());
+            cfg_len += 4;
+        }
+        cfg[12..16].copy_from_slice(&(cfg_len as u32 - 24).to_le_bytes());
+    }
     let cfg = &cfg[..cfg_len];
     let (ic, dc) = cache_keys();
     let (name, fpu) = match cpu_name() {

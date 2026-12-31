@@ -70,8 +70,12 @@ pub struct ConfigNode {
     pub data: *mut u8,
 }
 
-/// `LoaderBlock->ConfigurationRoot`.
+/// `LoaderBlock->MemoryDescriptorListHead`, `RegistryLength`, `RegistryBase`, `ConfigurationRoot` and `SetupLoaderBlock`.
+pub const LOADER_MEMORY_LIST: usize = 0x08;
+pub const LOADER_REGISTRY_LENGTH: usize = 0x28;
+pub const LOADER_REGISTRY_BASE: usize = 0x2c;
 pub const LOADER_CONFIGURATION_ROOT: usize = 0x30;
+pub const LOADER_SETUP_BLOCK: usize = 0x54;
 
 #[cfg(target_pointer_width = "32")]
 const _: () = assert!(core::mem::size_of::<ConfigNode>() == 4 * 3 + 0x24 + 4);

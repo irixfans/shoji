@@ -196,7 +196,11 @@ NT's three memory rules hold on every IP35 machine (**inferred** from the rows a
 loader structures below 512 MiB, all inside bank 0. KSEG0 reaches the first 512 MiB, which is all of bank 0 on the
 Origin 300 and Fuel and half of it on the IP53 machines. Banks above 512 MiB can only be mapped through PTEs; whether
 NT 4.0 MIPS uses memory above KSEG0's reach is **unknown** and untested on any of our ports. The stand-alone stage runs from bank 0, then sizes all eight banks and
-describes them up to 4080 MiB in all, wherever they sit; from 4092 MiB on NT's own nonpaged pool sizing stops it. When the
+describes them up to 4080 MiB in all, wherever they sit; from 4092 MiB on NT's own nonpaged pool sizing stops it. On a machine
+with 8176 MiB or more to give it also names the RAM that follows, up to 8188 MiB in all, on the system node. In phase 0 the HAL, before
+the kernel reads `NonPagedPoolSize` from the loaded hive's current control set (`Select\Current`), sets 48 MiB over a 0 and adds
+those pages to the loader's last free descriptor; phase 1 puts the 0 back. It adds nothing in text-mode Setup, without the value,
+or with a user's own value outside 256 KiB to 96 MiB (`ip35/hal/src/ramgrow.rs`). When the
 crash dump would be between 1 and 2 GiB it leaves out up to 4 MiB at the top, so that the dump has no partial last 4 MiB, which NT's
 `savedump.exe` would lose. A dump of 2 GiB or more never reaches `savedump.exe`, because NT's kernel refuses it (**observed**, notebook,
 2026-12-30), so nothing is left out for one.
@@ -795,7 +799,7 @@ Loops and caps are OrigiNT's. Milestone 4 runs before 5 and 6, and milestone 8's
 | 3 | XBridge configuration cycles and register offsets for a little-endian system (X4, X6), and 64-bit slot DMA (X5) | unknown / inferred | config reads, HAL init, head E DMA | read Tables 117, 120 to 123 and 128 to 132 as images; milestone 4 |
 | 4 | The generic kernel path on R14000 and R16000: FrameMask on silicon, the exception-table slot, `lw` sign extension in `KeFillEntryTb` | unknown | wrong physical addresses or a mishandled exception | milestone 3; R14000 or R16000 documentation |
 | 5 | Whether head E accepts option cards in the model | observed: accepted (ip35 notebook); the interrupts are commit `2b494d60f2a` | none for stage 1 | Q4 |
-| 6 | NT 4.0 MIPS above 512 MiB of RAM | observed on the model: it uses up to 4091 MiB given a free block ending below 512 MiB, RAM past physical 4 GiB included; from 4092 MiB in all its default nonpaged pool size stops it 0x0A, and with `NonPagedPoolSize` set it ran with 8 GiB | the Onyx 350 loses the RAM past 4080 MiB | none for the cause; IP35-86 for the rest |
+| 6 | NT 4.0 MIPS above 512 MiB of RAM | observed on the model: it uses up to 4091 MiB given a free block ending below 512 MiB, RAM past physical 4 GiB included; from 4092 MiB in all its default nonpaged pool size stops it 0x0A, and with `NonPagedPoolSize` set it ran with 8 GiB | the Onyx 350 loses the RAM past 4080 MiB unless the HAL bounds the pool | none; done in IP35-86 |
 | 7 | ISP12160 microcode for hardware: QLogic's public image (10.04.42) is a later build than IRIX's and has not run on an IO9's chip | settled by the owner (decision 3); that it runs on silicon is expected, not observed | the miniport works on the model whatever the image; on hardware only if the public build runs | a run on an Origin 350; the licence notice carried with the driver |
 | 8 | Bedrock entry widget on a real Origin 350 | unknown | interrupts and DMA aimed at the wrong widget on hardware | a published Origin 350 PROM trace or inventory |
 | 9 | IP35 PROM boot-variable layout: the IP27's NVRAM table, revision 4 (observed on the model; see os-type section 11) | observed | variables live in a file, not where the PROM keeps them | settled on the model; real boards unread |

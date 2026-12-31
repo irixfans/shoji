@@ -26,6 +26,7 @@ pub mod graphics;
 pub mod isa;
 pub mod vga;
 pub mod stage_nodes;
+pub mod ramgrow;
 
 #[cfg(target_os = "none")]
 mod entry;

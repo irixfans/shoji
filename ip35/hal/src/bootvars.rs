@@ -16,11 +16,13 @@ pub const KSEG1: u32 = 0xa000_0000;
 const RAM_LIMIT: u32 = 256 << 20;
 
 /// The words the stage appends to the platform block after the ones `Platform` reads: the page's physical address and size,
-/// and the KSEG1 address of its return-to-IRIX service (zero: the stage has none).
+/// the KSEG1 address of its return-to-IRIX service (zero: the stage has none), then the RAM it left out, if any.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct StageWords {
     pub page: (u32, u32),
     pub irix_entry: u32,
+    /// `(end page, pages)` of RAM the stage left out past its last described one (`arcfw::memdesc::ram_following`).
+    pub more_ram: Option<(u32, u32)>,
 }
 
 impl StageWords {
@@ -41,12 +43,14 @@ impl StageWords {
             _ => return None,
         };
         let (phys, size, entry) = (word(6 + at)?, word(7 + at)?, word(8 + at)?);
-        (word(3)? as usize >= 4 * (at + 3)
+        let size_words = word(3)? as usize / 4;
+        let more_ram = if size_words >= at + 5 { Some((word(9 + at)?, word(10 + at)?)) } else { None };
+        (size_words >= at + 3
             && phys % 4 == 0
             && size >= 16
             && phys.checked_add(size)? <= RAM_LIMIT
             && (entry == 0 || (entry % 4 == 0 && (KSEG1..KSEG1 + (512 << 20)).contains(&entry))))
-        .then_some(StageWords { page: (phys, size), irix_entry: entry })
+        .then_some(StageWords { page: (phys, size), irix_entry: entry, more_ram })
     }
 }
 
@@ -158,17 +162,17 @@ mod tests {
     fn the_words_come_after_the_platform_block_of_either_version() {
         // what devarc's Origin 300 and PIC builds publish: header, platform words, page, size, entry
         let d = list(&[0x0002_0001, 1, 5, 56, 0, 0, 4, 3, 14, 15, 0xa, 0, 1, 0, 4, 0x02, 0x32, 0x3000, 0x1000, 0xa041_1100]);
-        assert_eq!(StageWords::from_resource_list(&d), Some(StageWords { page: (0x3000, 0x1000), irix_entry: 0xa041_1100 }));
+        assert_eq!(StageWords::from_resource_list(&d), Some(StageWords { page: (0x3000, 0x1000), irix_entry: 0xa041_1100, more_ram: None }));
         assert_eq!(crate::platform::Platform::from_resource_list(&d).map(|p| p.io_present), Some(0x32), "the platform words read as before");
         let p = list(&[0x0002_0001, 1, 5, 52, 0, 0, 5, 6, 15, 0xa, 0, 1, 0, 1, 0x1a, 0, 0x3000, 0x1000, 0]);
-        assert_eq!(StageWords::from_resource_list(&p), Some(StageWords { page: (0x3000, 0x1000), irix_entry: 0 }));
+        assert_eq!(StageWords::from_resource_list(&p), Some(StageWords { page: (0x3000, 0x1000), irix_entry: 0, more_ram: None }));
         assert_eq!(crate::platform::Platform::from_resource_list(&p).map(|p| p.board), Some(crate::platform::Board::Origin350));
         // a Tezro with its PCI2050 publishes version 7; without its words text mode finds no SYSTEMPARTITION
         let t = list(&[0x0002_0001, 1, 5, 76, 0, 0, 7, 6, 15, 0xa, 0, 1, 0, 1, 0x1a, 0, 0, 0, 0, 2, 16, 0x04, 0x3000, 0x1000, 0xa041_1100]);
-        assert_eq!(StageWords::from_resource_list(&t), Some(StageWords { page: (0x3000, 0x1000), irix_entry: 0xa041_1100 }));
+        assert_eq!(StageWords::from_resource_list(&t), Some(StageWords { page: (0x3000, 0x1000), irix_entry: 0xa041_1100, more_ram: None }));
         // the function masks add four words to the block, and the stage's words follow them
         let o = list(&[0x0002_0001, 1, 5, 96, 0, 0, 8, 6, 15, 0xa, 0, 1, 0, 1, 0x1a, 0, 0, 0, 0, 0, 0, 0, 0x06, 0, 0, 0, 0x3000, 0x1000, 0xa041_1100]);
-        assert_eq!(StageWords::from_resource_list(&o), Some(StageWords { page: (0x3000, 0x1000), irix_entry: 0xa041_1100 }));
+        assert_eq!(StageWords::from_resource_list(&o), Some(StageWords { page: (0x3000, 0x1000), irix_entry: 0xa041_1100, more_ram: None }));
     }
 
     #[test]
@@ -189,6 +193,15 @@ mod tests {
         assert_eq!(with(0x0fff_f000, 0x2000, 0), None, "a page past the KSEG1 window");
         assert_eq!(with(0x3000, 0x1000, 0x8041_1100), None, "an entry in KSEG0");
         assert_eq!(with(0x3000, 0x1000, 0xa041_1102), None, "an unaligned entry");
+    }
+
+    #[test]
+    fn the_ram_left_out_follows_the_three_words_when_the_stage_names_it() {
+        let d = list(&[0x0002_0001, 1, 5, 64, 0, 0, 4, 3, 14, 15, 0xa, 0, 1, 0, 4, 0x02, 0x32, 0x3000, 0x1000, 0, 0xf_f000, 0x10_0c00]);
+        assert_eq!(StageWords::from_resource_list(&d).and_then(|w| w.more_ram), Some((0xf_f000, 0x10_0c00)));
+        assert_eq!(crate::platform::Platform::from_resource_list(&d).map(|p| p.io_present), Some(0x32));
+        let p = list(&[0x0002_0001, 1, 5, 60, 0, 0, 5, 6, 15, 0xa, 0, 1, 0, 1, 0x1a, 0, 0x3000, 0x1000, 0, 0xf_f000, 0x10_0c00]);
+        assert_eq!(StageWords::from_resource_list(&p).and_then(|w| w.more_ram), Some((0xf_f000, 0x10_0c00)));
     }
 
     #[test]
