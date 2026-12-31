@@ -3,6 +3,7 @@
 # Every unit was taken as passing: 110 of the 1413 translated routines differ or are unchecked.
 main = "db3170f7a"
 qemu = "sgi-origami-11.1.90-24"
+iris = "2311cb13d"
 
 [[run]]
 check = "o2-setup"
