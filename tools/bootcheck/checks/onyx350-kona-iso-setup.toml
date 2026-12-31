@@ -49,7 +49,7 @@ re = 'executing scsi\(0\)disk\(1\)rdisk\(0\)partition\(1\)\\os\\winnt40\\osloade
 [[marker]]
 re = 'Sindows HAL \(IP35\)'
 
-# NT's own count of the RAM it was given: what the stand-alone stage described of its 4080 MB
+# NT's own count of the RAM it was given: the 4080 MB the stand-alone stage sized and described
 [[marker]]
 re = '2 System Processors \[[^]]*\] MultiProcessor Kernel'
 

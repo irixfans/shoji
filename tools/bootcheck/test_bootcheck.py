@@ -3531,7 +3531,7 @@ class TezroTwoPicTest(unittest.TestCase):
 
     def test_each_marker_is_the_one_processor_tezros_or_a_string_the_source_prints(self):
         # tezro-prom-desktop pins the RAM count NT printed on the one-PIC board; this board's has not been measured
-        base = {m["re"].replace(r"\[4076 MB Memory\]", r"\[") for m in bc.tomllib.loads((HERE / "checks" / "tezro-prom-desktop.toml").read_text())["marker"]}
+        base = {m["re"].replace(r"\[4080 MB Memory\]", r"\[") for m in bc.tomllib.loads((HERE / "checks" / "tezro-prom-desktop.toml").read_text())["marker"]}
         repo = HERE.parent.parent
         # marker regex prefix -> (file, the format string or constant the line comes from)
         cited = {
@@ -3650,10 +3650,10 @@ class Ip35BannerRevisionTest(unittest.TestCase):
 
 class Ip35MemoryCountTest(unittest.TestCase):
     # NT's kernel banner count: the stand-alone stage (the Setup checks) and the stock PROM's route both describe the model's banks up to 4080 MB,
-    # and past 1 GiB keep back what would leave a crash dump a partial last 4 MiB
+    # and keep back what would leave a crash dump of 1 to 2 GiB a partial last 4 MiB
     NT_MB = {
         "origin300-setup": 512, "origin300-prom-desktop": 512, "fuel-setup": 512, "origin350-setup": 2044,
-        "origin350-prom-desktop": 2044, "tezro-setup": 4076, "tezro-prom-desktop": 4076, "onyx350-setup": 4076,
+        "origin350-prom-desktop": 2044, "tezro-setup": 4080, "tezro-prom-desktop": 4080, "onyx350-setup": 4080,
     }
 
     def test_each_check_pins_the_memory_count_in_nts_kernel_banner(self):
@@ -8639,8 +8639,8 @@ class Ip35LittleEndianPromChecksTest(unittest.TestCase):
                 self.assertEqual(res[:3], ["shim: sector 0 rewritten with the dual-order block and the stub; the mode word is still big-endian", "shim: record and layer written to the flash tail", "shim: mode word bit 15 cleared"])
                 # the shim's disk carries the whole image and the saved code area, 8 MiB to the twin's 4
                 disk = [r.replace(" 4 MiB,", " 8 MiB,") if r.startswith("scsi\\(0\\) target 2:") else r for r in res[3:]]
-                # the running PROM keeps its 248 KiB of low memory from NT; past 1 GiB both counts end on the same whole 4 MiB
-                disk = [re.sub(r"\[(\d+) MB Memory", lambda m: f"[{int(m[1]) - (int(m[1]) <= 1024)} MB Memory", r) for r in disk]
+                # the running PROM keeps its 248 KiB of low memory from NT; a dump from 1 to 2 GiB makes both counts end on the same whole 4 MiB
+                disk = [re.sub(r"\[(\d+) MB Memory", lambda m: f"[{int(m[1]) - (not 1024 < int(m[1]) < 2048)} MB Memory", r) for r in disk]
                 # the layer's own line: it gives the PROM its exception vectors back before NT's loader
                 self.assertIn('vectors: the PROM.s words back, BEV on', [m["re"] for m in c["marker"]])
                 self.assertEqual([m["re"] for m in c["marker"] if m["re"] != 'vectors: the PROM.s words back, BEV on'], ["shim: code area rewritten with the full image; mode word bit 15 cleared"] + disk)

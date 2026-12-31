@@ -26,6 +26,8 @@ pub const NT_RAM_BYTES: u64 = 4080 << 20;
 const DUMP_ONE_VIEW_PAGES: u32 = 1 << 18;
 /// The views, 4 MiB each, savedump.exe copies a larger dump in.
 const DUMP_VIEW_PAGES: u32 = 1 << 10;
+/// The largest dump NT 4.0 can save, 0x7FFFF000 bytes: its kernel refuses a section of 2 GiB for savedump.exe.
+const DUMP_MAX_PAGES: u32 = (1 << 19) - 1;
 
 /// The RAM a stage describes: the size a PROM's memory configuration gives (`saved`, in bytes, cut to `limit` and to whole pages) when
 /// the last word of it reads back (`top_answers`), else `fallback`. A size that does not answer is never offered.
@@ -133,12 +135,13 @@ impl MemMap {
     }
 
     /// Drops the pages at the top of RAM that would leave a dump too large for `DUMP_ONE_VIEW_PAGES` with a partial last view: NT's
-    /// savedump.exe loses that view and the dump's signature. Call it once the list is complete.
+    /// savedump.exe loses that view and the dump's signature. A dump that 4 MiB less would not bring under NT's limit keeps every
+    /// page. Call it once the list is complete.
     pub fn fill_last_dump_view(&mut self) {
         // NT lists all but firmware-permanent pages, with pages 0 and 1 twice, and puts a header page before them
         let dump = self.list().iter().filter(|d| d.typ != FIRMWARE_PERMANENT).map(|d| d.pages).sum::<u32>() + 3;
-        let over = dump % DUMP_VIEW_PAGES;
-        if dump > DUMP_ONE_VIEW_PAGES && over != 0 {
+        let over = dump - dump.min(DUMP_MAX_PAGES) / DUMP_VIEW_PAGES * DUMP_VIEW_PAGES;
+        if dump > DUMP_ONE_VIEW_PAGES && (1..=DUMP_VIEW_PAGES).contains(&over) {
             if let Some(d) = self.list[..self.n].iter_mut().rev().find(|d| d.typ == FREE_MEMORY && d.pages > over) {
                 d.pages -= over;
             }
@@ -392,10 +395,20 @@ mod tests {
         assert_eq!(dump(&m), 511 << 10);
         let last = m.list().last().unwrap();
         assert_eq!((last.typ, last.base + last.pages), (FREE_MEMORY, (512 << 10) - 786));
-        // 4080 MiB in two blocks: only the last one shrinks
-        let m = whole_views(2560 << 8, 30, (3 << 18, 1520 << 8));
-        assert_eq!(dump(&m), 1019 << 10);
-        assert_eq!(m.list()[m.list().len() - 2].base + m.list()[m.list().len() - 2].pages, 2560 << 8);
+        // 1536 MiB in two blocks: only the last one shrinks
+        let m = whole_views(1024 << 8, 30, (3 << 18, 512 << 8));
+        assert_eq!(dump(&m), 383 << 10);
+        assert_eq!(m.list()[m.list().len() - 2].base + m.list()[m.list().len() - 2].pages, 1024 << 8);
+    }
+
+    #[test]
+    fn only_a_dump_nt_can_save_costs_pages() {
+        const TWO_GIB: u32 = 1 << 19;
+        const SAVED: u32 = TWO_GIB - 1024;
+        // dumps of 0x7FFFF000 and 0x80000000 bytes come under 2 GiB for 4 MiB or less; one page more, or a Tezro's 4080 MiB, does not
+        for (pages, left) in [(TWO_GIB - 1, SAVED), (TWO_GIB, SAVED), (TWO_GIB + 1, TWO_GIB + 1), (TWO_GIB + 1023, TWO_GIB + 1023), (4080 << 8, 4080 << 8), ((4080 << 8) - 1, (4080 << 8) - 1)] {
+            assert_eq!(dump(&whole_views(pages, 2, (0, 0))), left, "{pages} pages");
+        }
     }
 
     #[test]
