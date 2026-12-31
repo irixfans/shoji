@@ -3,7 +3,7 @@
 //! field for (`LASTKNOWNGOOD`, `LOADIDENTIFIER`) live in RAM until restart; the stage derives the paths from the disk at each start.
 use m48t35::Lanes;
 use mmio::Io;
-use arcfw::env::{ByteMem, Env, Ip27Nvram, Store};
+use arcfw::env::{ByteMem, Env, Ip27Nvram, Store, IRIX_BOOT_ROWS};
 use arcfw::ostype;
 
 pub const ESUCCESS: u32 = 0;
@@ -37,12 +37,29 @@ pub fn store_byte<B: Io>(b: &mut B, nvram: u64, off: u32, v: u8) {
     table(b, nvram).store_byte(off, v)
 }
 
+/// Runs `f`, which is [`get`] or [`set`], through `high` with every interrupt off, telling it whether the PROM's checksum holds. The
+/// checksum is about 32,000 byte-bus reads, so it is taken before `high`.
+pub fn with_table<B: Io>(b: &mut B, nvram: u64, high: impl FnOnce(&mut dyn FnMut() -> u32) -> u32, mut f: impl FnMut(&mut B, bool) -> u32) -> u32 {
+    let checked = table(b, nvram).valid();
+    high(&mut || f(b, checked))
+}
+
+/// The table's variables into `env`. A table that failed its check is checked again, as another processor may have been writing it, and
+/// started over if it is bad.
+fn load<B: Io>(b: &mut B, nvram: u64, checked: bool, env: &mut Env) {
+    if checked {
+        table(b, nvram).load_rows(env, IRIX_BOOT_ROWS);
+    } else {
+        table(b, nvram).load(env);
+    }
+}
+
 /// Copy `name`'s value and a NUL into `out`; a value that does not fit is cut and gets `ENOMEM`.
-pub fn get<B: Io>(b: &mut B, nvram: u64, env: &mut Env, name: &[u8], out: &mut [u8]) -> u32 {
+pub fn get<B: Io>(b: &mut B, nvram: u64, checked: bool, env: &mut Env, name: &[u8], out: &mut [u8]) -> u32 {
     if ostype::is_name(name) {
         return ostype::read(&mut table(b, nvram), out);
     }
-    table(b, nvram).load(env);
+    load(b, nvram, checked, env);
     let Some(v) = env.get(name) else { return ENOENT };
     copy_out(v, out)
 }
@@ -68,22 +85,22 @@ pub fn eaddr(addr: Option<[u8; 6]>, out: &mut [u8]) -> u32 {
     }
 }
 
-pub fn set<B: Io>(b: &mut B, nvram: u64, env: &mut Env, name: &[u8], value: &[u8]) -> u32 {
+pub fn set<B: Io>(b: &mut B, nvram: u64, checked: bool, env: &mut Env, name: &[u8], value: &[u8]) -> u32 {
     if ostype::is_name(name) {
         return ostype::write(&mut table(b, nvram), value);
     }
-    let mut store = table(b, nvram);
-    store.load(env); // starts a store that is not valid, as the PROM does, before the checksum is updated in place
+    load(b, nvram, checked, env); // starts a store that is not valid, as the PROM does, before the checksum is updated in place
     if name.is_empty() || name.contains(&b'=') || !env.set(name, value) {
         return ENOMEM;
     }
-    store.save(env, name, value);
+    table(b, nvram).save(env, name, value);
     ESUCCESS
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::cell::Cell;
     use std::vec::Vec;
 
     /// A byte-addressed NVRAM for the host: reads and writes land in a vector at `BASE`.
@@ -101,14 +118,14 @@ mod tests {
 
     fn get_s(r: &mut Ram, env: &mut Env, name: &[u8]) -> (u32, Vec<u8>) {
         let mut out = [0xaau8; 140];
-        let s = get(r, BASE, env, name, &mut out);
+        let s = get(r, BASE, false, env, name, &mut out);
         (s, out.iter().take_while(|&&c| c != 0xaa && c != 0).copied().collect())
     }
 
     #[test]
     fn a_variable_set_is_there_for_the_next_boot() {
         let mut r = Ram(std::vec![0; 0x8000]);
-        assert_eq!(set(&mut r, BASE, &mut Env::new(), b"TimeZone", b"EST5EDT"), ESUCCESS);
+        assert_eq!(set(&mut r, BASE, false, &mut Env::new(), b"TimeZone", b"EST5EDT"), ESUCCESS);
         // a fresh RAM copy, as after a restart: the NVRAM still has it, under any spelling
         assert_eq!(get_s(&mut r, &mut Env::new(), b"timezone"), (ESUCCESS, b"EST5EDT".to_vec()));
         let mut stage = Env::new();
@@ -125,16 +142,48 @@ mod tests {
         let mut env = Env::new();
         env.set(b"SYSTEMPARTITION", b"scsi(0)disk(1)rdisk(0)partition(1)");
         assert_eq!(get_s(&mut r, &mut env, b"SystemPartition"), (ESUCCESS, b"scsi(0)disk(1)rdisk(0)partition(1)".to_vec()));
-        assert_eq!(set(&mut r, BASE, &mut env, b"OSLOADOPTIONS", b"/SOS"), ESUCCESS);
+        assert_eq!(set(&mut r, BASE, false, &mut env, b"OSLOADOPTIONS", b"/SOS"), ESUCCESS);
         assert_eq!(get_s(&mut r, &mut env, b"OSLOADOPTIONS"), (ESUCCESS, b"/SOS".to_vec()));
         assert!(r.0 == before);
+    }
+
+    /// Counts the byte-bus reads made while `high` is set, as they are with every interrupt off.
+    struct Counted<'a>(Ram, &'a Cell<bool>, usize);
+    impl Io for Counted<'_> {
+        fn io_read(&mut self, pa: u64, bytes: u8) -> u64 {
+            self.2 += self.1.get() as usize;
+            self.0.io_read(pa, bytes)
+        }
+        fn io_write(&mut self, pa: u64, bytes: u8, v: u64) {
+            self.0.io_write(pa, bytes, v)
+        }
+        fn sync(&mut self) {}
+    }
+
+    #[test]
+    fn the_checksum_is_not_read_with_interrupts_off() {
+        let masked = Cell::new(false);
+        let mut r = Counted(Ram(std::vec![0; 0x8000]), &masked, 0);
+        Ip27Nvram { m: Prom(&mut r.0) }.reinit();
+        let mut env = Env::new();
+        let mut out = [0u8; 16];
+        let high = |f: &mut dyn FnMut() -> u32| {
+            masked.set(true);
+            let s = f();
+            masked.set(false);
+            s
+        };
+        assert_eq!(with_table(&mut r, BASE, high, |b, ok| get(b, BASE, ok, &mut env, b"TimeZone", &mut out)), ESUCCESS);
+        assert_eq!(with_table(&mut r, BASE, high, |b, ok| set(b, BASE, ok, &mut env, b"TimeZone", b"EST5EDT")), ESUCCESS);
+        assert!(r.2 > 0 && r.2 < 2048, "{} reads", r.2);
+        assert!(valid(&mut r.0));
     }
 
     #[test]
     fn a_name_the_prom_has_no_field_for_is_kept_for_this_boot_only() {
         let mut r = Ram(std::vec![0; 0x8000]);
         let mut env = Env::new();
-        assert_eq!(set(&mut r, BASE, &mut env, b"LASTKNOWNGOOD", b"True"), ESUCCESS);
+        assert_eq!(set(&mut r, BASE, false, &mut env, b"LASTKNOWNGOOD", b"True"), ESUCCESS);
         assert_eq!(get_s(&mut r, &mut env, b"LASTKNOWNGOOD"), (ESUCCESS, b"True".to_vec()));
         assert_eq!(get_s(&mut r, &mut Env::new(), b"LASTKNOWNGOOD").0, ENOENT);
     }
@@ -156,11 +205,11 @@ mod tests {
         let mut r = Ram(std::vec![0; 0x8000]);
         let mut env = Env::new();
         assert_eq!(get_s(&mut r, &mut env, b"NOSUCH").0, ENOENT);
-        set(&mut r, BASE, &mut env, b"OSLOADFILENAME", b"\\WINNT");
+        set(&mut r, BASE, false, &mut env, b"OSLOADFILENAME", b"\\WINNT");
         let mut out = [0xffu8; 4];
-        assert_eq!(get(&mut r, BASE, &mut env, b"OSLOADFILENAME", &mut out), ENOMEM);
+        assert_eq!(get(&mut r, BASE, false, &mut env, b"OSLOADFILENAME", &mut out), ENOMEM);
         assert_eq!(out, *b"\\WI\0");
-        assert_eq!(set(&mut r, BASE, &mut env, b"A=B", b"1"), ENOMEM);
+        assert_eq!(set(&mut r, BASE, false, &mut env, b"A=B", b"1"), ENOMEM);
     }
 
     /// The table as the big-endian PROM reads it: logical offset `n` is the window's byte `n ^ XOR`, where the model's byte bus puts it.
@@ -189,7 +238,7 @@ mod tests {
         prom.reinit();
         let mut env = Env::new();
         assert_eq!(get_s(&mut r, &mut env, b"root"), (ESUCCESS, b"dks0d1s0".to_vec()), "the PROM's own default");
-        assert_eq!(set(&mut r, BASE, &mut env, b"ROOT", b"x"), ESUCCESS);
+        assert_eq!(set(&mut r, BASE, false, &mut env, b"ROOT", b"x"), ESUCCESS);
         assert!(valid(&mut r), "the PROM's checksum rule still holds");
         assert_eq!(byte(&mut r, 0x3a6), b'x');
     }
@@ -198,11 +247,11 @@ mod tests {
     fn os_type_set_from_nt_is_one_byte_at_0x7c00_under_the_checksum_the_prom_checks() {
         let mut r = Ram(std::vec![0; 0x8000]);
         let mut env = Env::new();
-        assert_eq!(set(&mut r, BASE, &mut env, b"OS_TYPE", b"nt"), ESUCCESS);
+        assert_eq!(set(&mut r, BASE, false, &mut env, b"OS_TYPE", b"nt"), ESUCCESS);
         assert_eq!(byte(&mut r, 0x7c00), 1);
         assert!(valid(&mut r));
         assert_eq!(get_s(&mut r, &mut Env::new(), b"os_type"), (ESUCCESS, b"nt".to_vec()));
-        assert_eq!(set(&mut r, BASE, &mut env, b"os_type", b"irix"), ESUCCESS);
+        assert_eq!(set(&mut r, BASE, false, &mut env, b"os_type", b"irix"), ESUCCESS);
         assert_eq!(byte(&mut r, 0x7c00), 0);
         assert!(valid(&mut r));
         assert_eq!(get_s(&mut r, &mut Env::new(), b"OS_TYPE"), (ESUCCESS, b"irix".to_vec()));
@@ -213,9 +262,9 @@ mod tests {
     fn a_refused_os_type_value_changes_nothing() {
         let mut r = Ram(std::vec![0; 0x8000]);
         let mut env = Env::new();
-        set(&mut r, BASE, &mut env, b"os_type", b"nt");
+        set(&mut r, BASE, false, &mut env, b"os_type", b"nt");
         let before = r.0.clone();
-        assert_eq!(set(&mut r, BASE, &mut env, b"os_type", b"linux"), EINVAL);
+        assert_eq!(set(&mut r, BASE, false, &mut env, b"os_type", b"linux"), EINVAL);
         assert_eq!(r.0, before);
     }
 
@@ -223,8 +272,8 @@ mod tests {
     fn a_boot_variable_set_after_os_type_keeps_the_byte_and_the_checksum() {
         let mut r = Ram(std::vec![0; 0x8000]);
         let mut env = Env::new();
-        set(&mut r, BASE, &mut env, b"os_type", b"nt");
-        assert_eq!(set(&mut r, BASE, &mut env, b"TimeZone", b"EST5EDT"), ESUCCESS);
+        set(&mut r, BASE, false, &mut env, b"os_type", b"nt");
+        assert_eq!(set(&mut r, BASE, false, &mut env, b"TimeZone", b"EST5EDT"), ESUCCESS);
         assert_eq!(byte(&mut r, 0x7c00), 1);
         assert!(valid(&mut r));
     }

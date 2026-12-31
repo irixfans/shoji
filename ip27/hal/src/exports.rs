@@ -1211,7 +1211,8 @@ pub unsafe extern "C" fn HalGetEnvironmentVariable(name: *const u8, length: u16,
         trace!("HAL: get variable eaddr -> {:?}\n", a);
         return bootvars::eaddr(a, out);
     }
-    let r = at_high(|| bootvars::get(&mut Mmio, bar0 + rtc::NVRAM, &mut *(&raw mut BOOT_ENV), cstr(name), out));
+    let nvram = bar0 + rtc::NVRAM;
+    let r = bootvars::with_table(&mut Mmio, nvram, |f| at_high(f), |b, ok| bootvars::get(b, nvram, ok, &mut *(&raw mut BOOT_ENV), cstr(name), out));
     trace!("HAL: get variable {:?} -> {}\n", core::str::from_utf8(cstr(name)), r);
     r
 }
@@ -1219,7 +1220,8 @@ pub unsafe extern "C" fn HalGetEnvironmentVariable(name: *const u8, length: u16,
 #[no_mangle]
 pub unsafe extern "C" fn HalSetEnvironmentVariable(name: *const u8, value: *const u8) -> u32 {
     let Some(bar0) = st().ioc3_bar else { return bootvars::EIO };
-    let r = at_high(|| bootvars::set(&mut Mmio, bar0 + rtc::NVRAM, &mut *(&raw mut BOOT_ENV), cstr(name), cstr(value)));
+    let nvram = bar0 + rtc::NVRAM;
+    let r = bootvars::with_table(&mut Mmio, nvram, |f| at_high(f), |b, ok| bootvars::set(b, nvram, ok, &mut *(&raw mut BOOT_ENV), cstr(name), cstr(value)));
     trace!("HAL: set variable {:?} = {:?} -> {}\n", core::str::from_utf8(cstr(name)), core::str::from_utf8(cstr(value)), r);
     r
 }
