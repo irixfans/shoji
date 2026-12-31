@@ -505,7 +505,7 @@ def ip35prom_accel(extra):
 
 
 # the stage firmware boards whose console takes a prelude (arcinst's menus on a blank disk)
-STAGE_PRELUDE_BOARDS = ("o2", "ip27", "ip35")
+STAGE_PRELUDE_BOARDS = ("o2", "ip27", "ip35", "ip30prom")
 
 
 def console_args(board, d, log, send=None):

@@ -1,0 +1,15 @@
+name = "octane-sgi-prom-irix"
+about = """SGI's own Octane PROM 4.17 boots the published Octane IRIX image (IRIX_DISKS, SCSI id 1) from the System Maintenance Menu to its login prompt on the serial console: the boot the PROM rebuild's routine calls are recorded from. IP30PROM_PAYLOAD is the PROM, so another image of it boots the same way."""
+run = "tools/bootcheck/boot octane-sgi-prom-irix"
+
+[[marker]]
+re = 'Running power-on diagnostics'
+
+[[marker]]
+re = 'System Maintenance Menu'
+
+[[marker]]
+re = 'IRIX Release 6\.5 IP30'
+
+[[marker]]
+re = 'login:'

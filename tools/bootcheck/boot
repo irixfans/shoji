@@ -79,6 +79,7 @@
 #          origin300-return (origin300-prom-desktop, and back: after logon a Run value's batch file runs os_type.exe, which sets OSMODE=irix and restarts NT, the HAL rewrites the flash and SGI's PROM reaches its menu, `nt` returns to the desktop; needs QEMU and IP35PROM_PAYLOAD as origin300-switch does; the PROM's menu then boots IRIX from the published image (IRIX_DISKS) to its login prompt before `nt`)
 #          origin300-var (origin300-prom-desktop's disk and route; after logon a Run value's batch file runs os_type.exe var COUNTDOWN 7 /y, which sets the variable and restarts NT, and the stage's flash log must give it back to the second boot; needs QEMU and IP35PROM_PAYLOAD as origin300-prom-desktop does)
 #          o2-sgi-prom-irix (SGI's own PROM 4.18, packed from PROM_UNPACK, to the IRIX login prompt: the boot routine calls are recorded from, with BOOT_QEMU_EXTRA adding the recorder's -plugin; needs QEMU_O2 and IRIX_DISKS)
+#          octane-sgi-prom-irix (SGI's own Octane PROM, IP30PROM_PAYLOAD, to the IRIX login prompt: the boot routine calls are recorded from, with BOOT_QEMU_EXTRA adding the recorder's -plugin; needs QEMU and IRIX_DISKS)
 #          o2-prom-irix (the dual-order PROM with os_type=irix on a harness-set big-endian module boots IRIX from the published O2 image (IRIX_DISKS) to its login prompt; needs QEMU_O2)
 #          origin200-return, origin2000-return, onyx2-return, o2-return (their *-prom-desktop checks with IRIX's boot variables set at the PROM's monitor first and a batch file that reads NT's back with os_type.exe var; a second QEMU
 #          on the variable store NT left then boots the published IRIX image (IRIX_DISKS, SCSI id 1) to login: from the PROM's Start System, with nothing set again; need what those checks need and IRIX_DISKS)
@@ -344,7 +345,7 @@
 #                   ,slow-start: the Origin 300 stage's boot processor waits 4 s before it clears its data, so the other processor reads the previous boot's SPB
 #   TLB_TRACE=1  (Origin checks) also records QEMU's mips_tlb_write for indices below 8 in $WORK/boot/CHECK/tlb-low.log
 #                and runs `bootcheck tlb` on it (TLB_WIRED, default 5, is the Wired the HAL's budget names)
-#   IRIX_DISKS  (origin300-return, fuel-return, origin350-return, onyx350-return, tezro-return, indy-return, origin200-return, origin2000-return, onyx2-return, o2-return, o2-prom-irix, o2-sgi-prom-irix) the directory holding the published IRIX images, attached behind a snapshot overlay, so the image is never written (tools/bootcheck/irix-disk.sh): NAME.chd,
+#   IRIX_DISKS  (origin300-return, fuel-return, origin350-return, onyx350-return, tezro-return, indy-return, origin200-return, origin2000-return, onyx2-return, o2-return, o2-prom-irix, o2-sgi-prom-irix, octane-sgi-prom-irix) the directory holding the published IRIX images, attached behind a snapshot overlay, so the image is never written (tools/bootcheck/irix-disk.sh): NAME.chd,
 #               o2-uber-1ee192e6 for the O2, ip35-uber-48e7ad79 for the Origin 300 and the Fuel
 #   AUDIO_CD=1  (the Origin and Origin 300 family audio checks) boot MACHINE-iso-setup's disk, so the audio driver is the family CD's
 #   PROM_OS_TYPE  (the O2 PROM checks) the os_type seeded into the ship image, nt by default; o2-prom-dualboot sets it for each half
@@ -1764,6 +1765,19 @@ case $check in o2-sgi-prom-irix)
   DEVARC_O2_BYTE_ORDER=big DEVARC_QUIT=1 DEVARC_STOP_AFTER=15 DEVARC_UNTIL_LOG="login:" EXPECT_SECS=${EXPECT_SECS:-1800} \
     DEVARC_PRELUDE=$o2irix_prelude DEVARC_QEMU_ARGS="$irix_args -icount shift=5,sleep=off ${BOOT_QEMU_EXTRA:-}" \
     python3 "$repo/devarc/run-qemu.py" o2 "$QEMU_O2" "$out/prom.bin" - "$out/serial.log" ${SECS:-3600}
+  "$here/bootcheck" verify "$here/checks/$toml.toml" --log "$out/serial.log"
+  exit ;;
+esac
+
+case $check in octane-sgi-prom-irix)
+  [ -z "$print_res" ] || print_resources 1 512M
+  : "${QEMU:?}" "${IP30PROM_PAYLOAD:?}"
+  irix_args=$(irix_drive ip30 irix0 scsi.0 1) || exit 2
+  export TMPDIR=$WORK/tmp; mkdir -p "$TMPDIR"
+  rm -f "$out/serial.log"
+  DEVARC_MACHINE=octane,graphics=off DEVARC_MEM=512M DEVARC_QUIT=1 DEVARC_STOP_AFTER=15 DEVARC_UNTIL_LOG="login:" EXPECT_SECS=${EXPECT_SECS:-900} \
+    DEVARC_PRELUDE='expect:Option? ;sleep:2;send:1' DEVARC_QEMU_ARGS="$irix_args ${BOOT_QEMU_EXTRA-}" \
+    python3 "$repo/devarc/run-qemu.py" ip30prom "$QEMU" "$IP30PROM_PAYLOAD" - "$out/serial.log" ${SECS:-1800}
   "$here/bootcheck" verify "$here/checks/$toml.toml" --log "$out/serial.log"
   exit ;;
 esac

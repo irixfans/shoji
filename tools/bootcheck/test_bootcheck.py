@@ -6706,8 +6706,8 @@ class Ip35Ip30DispatchTest(unittest.TestCase):
         "origin350-prom-stage": "",
     }
     # boot rewrites these before it dispatches (origin300-desktop and origin300-prom-desktop with a program, octane-desktop with a crash, a profile or a restart,
-    # origin300-desktop and origin350-mp-prom-desktop with a crash or a profile); origin300-switch and origin300-le-prom-start have no NT disk and are handled before; the *-le-prom-desktop checks are aliased to their twins
-    OUTSIDE = ("origin300-os-type", "origin300-store", "origin300-return", "fuel-return", "origin350-return", "onyx350-return", "tezro-return", "origin300-switch", "origin300-le-prom-start", "origin300-var", "origin300-le-prom-desktop", "fuel-le-prom-desktop", "fuel-vpro-prom-desktop", "onyx350-kona-prom-desktop",
+    # origin300-desktop and origin350-mp-prom-desktop with a crash or a profile); origin300-switch, origin300-le-prom-start and octane-sgi-prom-irix have no NT disk and are handled before; the *-le-prom-desktop checks are aliased to their twins
+    OUTSIDE = ("octane-sgi-prom-irix", "origin300-os-type", "origin300-store", "origin300-return", "fuel-return", "origin350-return", "onyx350-return", "tezro-return", "origin300-switch", "origin300-le-prom-start", "origin300-var", "origin300-le-prom-desktop", "fuel-le-prom-desktop", "fuel-vpro-prom-desktop", "onyx350-kona-prom-desktop",
                "origin350-le-prom-desktop", "tezro-le-prom-desktop", "onyx350-le-prom-desktop", "octane-dump", "octane-ntfs-dump", "octane-profile", "octane-restart",
                "origin300-prom-setup-desktop", "origin300-stop", "origin350-stop", "tezro-stop", "onyx350-stop", "origin300-dump", "origin300-profile", "origin350-dump", "origin350-profile", "fuel-dump", "fuel-profile", "tezro-profile", "onyx350-profile")
 
