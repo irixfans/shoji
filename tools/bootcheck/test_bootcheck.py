@@ -1163,6 +1163,7 @@ class BootConcurrentTest(unittest.TestCase):
         manifest = (HERE.parent.parent / "ip27").glob("setup*/manifest.toml")
         for name in {n for m in manifest for n in re.findall(r'"build:([^"]+)"', m.read_text())} - {"hal"}:
             (d / "drivers" / name).write_bytes(b"")
+        self.env["STAGE"] = "devarc"  # needs no PROM
         first = self.start(setup)
         err = d / "dependent.err"
         second = None
@@ -4819,6 +4820,18 @@ class SetupInputsOnTheRepoTest(unittest.TestCase):
                 self.assertIn(f"build:hal {hal}", lines)
                 self.assertTrue(any(l.startswith("stage ") for l in lines))
 
+    def test_an_origin_setup_keys_on_every_tool_that_makes_its_prom(self):
+        tools, todo = set(), ["ip27le", "leasm"]
+        while todo:
+            if (t := todo.pop()) not in tools:
+                tools.add(t)
+                found = re.findall(r"(?m)^import (\w+)", (HERE.parent / f"pack/{t}.py").read_text())
+                todo += [m for m in found if (HERE.parent / f"pack/{m}.py").exists()]
+        lines = self.inputs("origin200-setup").stdout.splitlines()
+        for t in sorted(tools):
+            with self.subTest(t):
+                self.assertTrue([l for l in lines if l.endswith(f"tools/pack/{t}.py")])
+
     def test_an_iso_check_keys_on_the_sgimkiso_tool_and_its_familys_answer_set_not_its_machines(self):
         for iso, plain in self.ISO.items():
             with self.subTest(iso):
@@ -7282,7 +7295,7 @@ class Ip35Ip30SetupWiringTest(unittest.TestCase):
     def test_an_octane_setup_run_seeds_the_system_partition_in_the_flash_pds_and_takes_extra_qemu_arguments(self):
         # the stage cannot write the PDS, and Setup stops at "No valid system partitions" without SystemPartition there
         self.assertIn("DEVARC_IP30_PDS=$([ $board != ip30 ] || echo 'SystemPartition=scsi(0)disk(1)rdisk(0)partition(1)')", self.BOOT)
-        self.assertIn("-device scsi-cd,$scsi,scsi-id=4,drive=c0 $card $shim_disk $iso_nics ${BOOT_QEMU_EXTRA:-}", self.BOOT)
+        self.assertIn("-device scsi-cd,$scsi,scsi-id=4,drive=c0 $card $shim_disk $iso_nics $qemu_extra ${BOOT_QEMU_EXTRA:-}", self.BOOT)
 
     def test_the_octane_stop_check_boots_octane_desktops_machine_and_ends_on_the_hals_stop_line(self):
         port, machine, mem, serial, extra = self.octane_profile("octane-stop")
@@ -8859,23 +8872,59 @@ class Ip27LittleEndianPromChecksTest(unittest.TestCase):
         for mine in self.TWINS:
             self.assertRegex(self.BOOT, rf"(?m)^case \$check in [^\n]*\b{mine}\b[^\n]*\) stage=le ;; esac$")
         for want in ("ip27/prom/build.sh --order le --features nt-handover /o/prom", 'freelink.py" image ip27', 'freelink.py" check ip27', 'ip27le.py" image ', 'ip27le.py" check ',
-                     'run-qemu.py" ip27le "$QEMU" "$out/devarc/flash-ip27le.bin"'):
+                     "ip27_flash=$out/devarc/flash-ip27le.bin", "export IP27_BOARD=ip27le", 'run.sh" "$QEMU" "$ip27_flash"'):
             self.assertIn(want, self.BOOT)
+        self.assertIn('run-qemu.py" "${IP27_BOARD:-ip27}"', (HERE.parent.parent / "ip27/guest/run.sh").read_text())
+
+    def stage(self, port, **env):
+        """What `boot` picks before the lists that name the chain loader's checks."""
+        block = self.BOOT[self.BOOT.index("stage=${STAGE:-devarc}\n"):self.BOOT.index("ramdisk=${RAMDISK:-0}")]
+        return subprocess.run(["bash", "-c", f"port={port}\n{block}\necho $stage"], capture_output=True, text=True, env={"PATH": "/usr/bin:/bin", **env}).stdout.strip()
+
+    def test_every_other_origin_check_takes_the_route_too_unless_the_bench_stage_is_named(self):
+        self.assertEqual([self.stage("ip27"), self.stage("ip27", STAGE="devarc"), self.stage("ip35")], ["le", "devarc", "devarc"])
 
     def test_the_origin_200_checks_set_the_origin_200_record_and_no_other_does(self):
         # QEMU patches the Origin 200's machine type into an unbound flash only; the node's own flash needs it set when the image is made
         self.assertRegex(self.BOOT, r'ip27le.py" image [^\n]*\$o200_record')
         self.assertRegex(self.BOOT, r'ip27le.py" check [^\n]*\$o200_record')
         # `origin200*` also matched the Origin 2000's checks, whose PROM then named its board MotherBoard
-        line = re.search(r'(?m)^  o200_record="".*$', self.BOOT).group(0)
-        for check, want in (("origin200-mp-le-prom-desktop", "--origin200"), ("origin2000-le-prom-desktop", ""), ("origin2000-mp2-le-prom-desktop", ""), ("onyx2-le-prom-desktop", "")):
-            with self.subTest(check):
-                got = subprocess.run(["bash", "-c", f"check={check}; {line.strip()}; printf %s \"$o200_record\""], capture_output=True, text=True, check=True).stdout
+        line = re.search(r'(?m)^  local (o200_record="".*)$', self.BOOT).group(1)
+        for machine, want in (("", "--origin200"), ("origin200", "--origin200"), ("origin2000-deskside,nodes=1,baseio-preset=io6g", ""), ("onyx2-rack,nodes=1", "")):
+            with self.subTest(machine):
+                got = subprocess.run(["bash", "-c", f"machine={machine}; {line}; printf %s \"$o200_record\""], capture_output=True, text=True, check=True).stdout
                 self.assertEqual(got, want)
 
-    def test_the_two_node_check_gives_node_1_a_flash_of_its_own(self):
-        self.assertIn("node1-flash=flash1", self.BOOT)
-        self.assertIn("node-name=flash1", self.BOOT)
+    def test_setup_and_its_restarts_run_from_the_little_endian_prom(self):
+        build = self.BOOT[self.BOOT.index('  if [ -n "$chain_setup" ]; then\n    chain_setup_image'):]
+        build = build[:build.index("\n  fi\n") + 6]
+        stubs = "chain_setup_image() { echo chain; }; octane_prom_flash() { echo octane; }; ip27_le_flash() { echo le; }; ctr() { echo stage; }; tail() { :; }; out=/nonexistent;"
+        for want, env in (("le", "board=ip27"), ("stage", "board=ip27 STAGE=devarc"), ("stage", "board=ip27 blank=1"), ("chain", "board=ip27 chain_setup=1"), ("stage", "board=ip35")):
+            with self.subTest(env):
+                r = subprocess.run(["bash", "-c", f'{stubs} nfeatures= blank= chain_setup= ip27_flash= {env}\n{build.replace(">" + chr(34) + "$out/devarc-build.log" + chr(34) + " 2>&1", "")}\necho "flash=$ip27_flash"'],
+                                   capture_output=True, text=True)
+                self.assertEqual(r.stdout.split("\n")[:2], [want, "flash=/nonexistent/devarc/flash-ip27le.bin" if want == "le" else "flash="], r.stderr)
+
+    def test_each_node_gets_a_flash_of_its_own(self):
+        block = self.BOOT[self.BOOT.index("ip27_le_machine() {"):self.BOOT.index("# `indy_le_flash` builds")] + "ip27_le_machine"
+        for machine, others in (("", 0), ("origin2000-deskside,nodes=1,baseio-preset=io6g", 0), ("origin2000-deskside,nodes=2,baseio-preset=io6g", 1), ("origin2000-deskside,nodes=4,baseio-preset=io6g", 3)):
+            with self.subTest(machine), tempfile.TemporaryDirectory() as d:
+                (pathlib.Path(d) / "f").write_bytes(b"flash")
+                r = subprocess.run(["bash", "-euc", f"machine={machine} qemu_extra= IO6_PROM=io6 out={d} ip27_flash={d}/f\n{block}\necho $machine; echo $qemu_extra"], capture_output=True, text=True)
+                self.assertEqual(r.returncode, 0, r.stderr)
+                m, extra = r.stdout.splitlines()
+                self.assertEqual(re.findall(r"node(\d)-flash=flash(\d)", m), [(str(n), str(n)) for n in range(1, others + 1)])
+                self.assertEqual(extra.count("-blockdev"), others)
+                self.assertEqual([f.stat().st_size for f in pathlib.Path(d).glob("flash*.raw")], [1 << 20] * others)
+
+    def test_every_machine_but_the_origin_200_gets_the_base_io_prom(self):
+        # `origin200*` also matched the Origin 2000's machines, which ran with no base I/O PROM
+        line = re.search(r"(?m)^  (case \$machine in [^\n]*io-prom=\$\{IO6_PROM.*)$", self.BOOT).group(1)
+        for machine, want in (("", ""), ("origin200", "origin200"), ("origin200,nodes=2", "origin200,nodes=2"), ("onyx2-rack,nodes=1,io-prom=mine", "onyx2-rack,nodes=1,io-prom=mine"),
+                              ("origin2000-deskside,nodes=1", "origin2000-deskside,nodes=1,io-prom=io6"), ("onyx2-rack,nodes=1", "onyx2-rack,nodes=1,io-prom=io6")):
+            with self.subTest(machine):
+                got = subprocess.run(["bash", "-c", f"machine={machine} IO6_PROM=io6; {line}; printf %s \"$machine\""], capture_output=True, text=True, check=True).stdout
+                self.assertEqual(got, want)
 
 
 class CheckTextRunStateTest(unittest.TestCase):

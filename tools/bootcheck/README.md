@@ -304,6 +304,8 @@ recorded from main are in `docs/notebooks/shared/bootcheck/`.
 
 ## Origin 200, Origin 2000 and Onyx2 disks
 
+These checks and the Setups that make their disks start from the little-endian PROM rebuild (`ip27/prom`, `nt-handover`) in every node's flash, as the `*-le-prom-desktop` checks do; the Setup disk's key covers the PROM. `STAGE=devarc` starts the reset-vector stage instead, a bench path for telling a PROM fault from a stage one. The `*-prom-desktop` checks go through SGI's stock PROM and the chain loader, and a Setup onto a blank disk (`*-blank-iso-setup`) still starts from the stage.
+
 None of these checks takes `INSTALLED`, a refresh or `bigdisk.sh` any more. `ip27_setup_for` in `boot` names the Setup check whose disk a check boots, and `boot` copies that disk as Setup left it (the disk's key covers the HAL and the drivers Setup installed). A test program starts from the bench INF's Run value (`D:\BENCH.BAT`, written by the check). No check edits the registry: the dump check's Setup disk is made with an INF that switches the crash dump on (`SETUP_CRASHDUMP=1`, `tools/ntsetup/bench/dumpon.inf`), so it has a key of its own.
 
 | Check | Setup check whose disk it boots |

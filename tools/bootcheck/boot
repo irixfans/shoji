@@ -238,7 +238,7 @@
 #          origin200-audio and origin2000-audio boot through SGI's PROM (STAGE=devarc: the bring-up stage), and AUDIO_CD=1 boots the family CD's disk instead.
 #          rad4-setup (origin200-setup with a RAD4 as the display instead of QEMU's VGA, from ip27/setup-rad4, at 1280 x 1024 x 32)
 #          origin200-setup, origin200-mp-setup, origin2000-setup, origin2000-mp2-setup (NT Setup itself on the Origin 200 and on the one-node and two-node Origin 2000, unattended: text mode,
-#          GUI mode and the first boot of what it installed to the desktop and the facts stage, through devarc; needs no
+#          GUI mode and the first boot of what it installed to the desktop and the facts stage, from the little-endian PROM; needs no
 #          INSTALLED, and takes its own CD copy and disk from tools/ntsetup/prepare)
 #          origin200-server-setup, origin2000-server-setup, origin2000-mp2-server-setup (those three Setup checks from the NT 4.0 Server CD with ip27/setup-server,
 #          setup-vga-server and setup-mp-server; checkinstall then requires ProductType ServerNT), origin200-server-desktop, origin2000-server-desktop and
@@ -331,6 +331,8 @@
 #              A disk without a passing, recorded provenance for its key is refused. A new disk removes every check's superseded disks under the cache root (setupcache prune).
 #   BOOT_QEMU_EXTRA, SECS  extra QEMU arguments; the run length in seconds
 #   STAGE  devarc (the default): the bring-up firmware, which reads the NT disk through the ISP1040, ISP12160, WD33C93A or AIC-7880.
+#          le (the default of the Origin 200, Origin 2000 and Onyx2 checks and their Setups): the little-endian PROM rebuild is each node's flash and hands over to the ARC layer in
+#          it; needs IP27PROM_PAYLOAD and, but for the Origin 200, IO6_PROM. STAGE=devarc starts these from the reset vector instead, a bench path with Setup disks of its own.
 #          chain (origin200-prom-desktop, origin2000-prom-desktop, onyx2-prom-desktop, origin200-mp-prom-desktop, origin2000-mp2-prom-desktop, origin300-prom-desktop, fuel-prom-desktop): SGI's stock PROM, then the chain loader: the PROM boots the shim from a volume-header
 #          disk at SCSI id 2, which writes the dual-order boot block into the node flash, clears the mode word's bit 15 and
 #          cold-resets, and the little-endian stage starts from the flash. Needs IP27PROM_PAYLOAD, the stock 6.156 payload, and for the
@@ -359,8 +361,8 @@
 #   IP32_TRANSLATED_IMAGE  (o2-translated-desktop) the translated O2 flash image, from tools/recomp-image/build-image
 #   IP32_TRANSLATED_BE_IMAGE  (o2-translated-irix) the same, built with --big-endian
 #   IP24PROM_PAYLOAD, IP22PROM_PAYLOAD  (every Indy and Indigo2 check) the user's stock PROM image, which the one-image flash carries compressed behind the little-endian PROM
-#   IP27PROM_PAYLOAD  (STAGE=chain) SGI's CPU PROM 6.156 payload, `-bios` of the Origin 200 (promkit's ip27prom.payload.bin)
-#   IO6_PROM  (origin2000-prom-desktop, onyx2-prom-desktop, origin2000-mp2-prom-desktop) SGI's base I/O PROM, the machine's io-prom (promkit's io6prom.img)
+#   IP27PROM_PAYLOAD  (STAGE=chain or le) SGI's CPU PROM 6.156 payload, `-bios` of the Origin 200 (promkit's ip27prom.payload.bin)
+#   IO6_PROM  (every Origin 2000 and Onyx2 check, unless STAGE=devarc) SGI's base I/O PROM, the machine's io-prom (promkit's io6prom.img)
 #   NT_KITS    the software mirror, for the NT CD at /mirror/ftp.zx.net.nz/Media/Microsoft/NTWKS40A.iso
 # Runs the existing launchers (devarc/build.sh, devarc/run-qemu.py, ip27/guest/run.sh, ip22/run-iris.sh)
 # in the toolchain image where they need it. Leave TMPDIR unset for them: it makes wine segfault.
@@ -1208,6 +1210,10 @@ setup_inputs() {
   case ${1/-iso-setup/-setup} in indy-setup|indigo2-setup) trees=(--tree ip22/prom); extra=$(cd "$repo" && sha256sum tools/pack/ip22dual.py tools/pack/layerslot.py) || return 1 ;; esac
   case ${1/-iso-setup/-setup} in o2-setup|o2-16-setup|o2-32-setup|o2-server-setup) trees=(--tree ip32/prom --tree ip32/toolchain); extra=$(cd "$repo" && sha256sum tools/bootcheck/o2prom-image.sh) || return 1 ;;
   esac
+  # the PROM each IP27 Setup run starts from, unless STAGE names the bench stage
+  case ${STAGE:-}$1 in *-prom-setup|*-blank-iso-setup) ;; origin200*-setup|origin2000*-setup|onyx2-*setup|rad4-*setup)
+    trees=(--tree ip27/prom); extra="$extra"$'\n'"$(cd "$repo" && sha256sum tools/pack/{ip27le,freelink,layerslot,datamap,overlay,baseio,leasm}.py)" || return 1 ;;
+  esac
   h=$(python3 -I "$repo/tools/ntsetup/setupcache" stage "$repo" "$stage" "${trees[@]}") || return 1
   printf '%s\n' "recipe 2" "cd $iso_hash" "$files" "${built%$'\n'}" "profile" "$profile" "stage $stage $h"
   [ -z "$extra" ] || printf '%s\n' "$extra"
@@ -1511,6 +1517,37 @@ octane_prom_flash() {
   python3 "$repo/ip30/prom/tools/mkflash.py" "$out/prom/ip30prom-le.elf" "$out/devarc-chain/layer-ip30.bin" "$out/devarc/flash-ip30.bin"
 }
 
+# `ip27_le_flash` builds the flash an Origin 200, Origin 2000 or Onyx2 starts from: $out/devarc/flash-ip27le.bin, for $machine and the layer features $nfeatures.
+ip27_le_flash() {
+  # PROM-direct: the little-endian PROM rebuild (nt-handover) is the node's own flash with the ARC layer in its slot, and no shim runs. The image is
+  # stored for QEMU's doubleword reading of the node flash (commit `26d07c743ec`), the layer is the one the chain checks stage, and QEMU takes the mode word from the flash.
+  : "${IP27PROM_PAYLOAD:?}" "${QEMU:?}"
+  grep -qa 'cpu%u\.flash\.le%u' "$QEMU" || { echo "boot: $QEMU lacks QEMU commit 26d07c743ec (a little-endian CPU's doubleword reading of the node flash), which $check needs" >&2; exit 2; }
+  ctr env SHOJI_NATIVE=1 FEATURES="$nfeatures" sh /src/devarc/build.sh ip27chain /o/devarc >"$out/devarc-build.log" 2>&1 \
+    || { tail -20 "$out/devarc-build.log"; exit 1; }
+  ctr env SHOJI_NATIVE=1 sh /src/ip27/prom/build.sh --order le --features nt-handover /o/prom >"$out/prom-build.log" 2>&1 \
+    || { tail -20 "$out/prom-build.log"; exit 1; }
+  python3 -I "$repo/tools/pack/freelink.py" image ip27 "$IP27PROM_PAYLOAD" "$out/prom/ip27prom-le.elf" "$out/prom/ip27.le.img" "$out/prom/ip27.le.map" || exit 1
+  python3 -I "$repo/tools/pack/freelink.py" check ip27 "$IP27PROM_PAYLOAD" "$out/prom/ip27.le.img" "$out/prom/ip27.le.map" "$out/prom/ip27prom-le.elf" || exit 1
+  # QEMU patches the Origin 200's machine type into an unbound flash only, so the node's own flash carries it
+  local o200_record=""; case ${machine:-origin200} in origin200|origin200,*) o200_record=--origin200 ;; esac
+  python3 -I "$repo/tools/pack/ip27le.py" image "$out/prom/ip27.le.img" "$out/devarc/layer-ip27.bin" "$out/devarc/flash-ip27le.bin" $o200_record || exit 1
+  python3 -I "$repo/tools/pack/ip27le.py" check "$out/devarc/flash-ip27le.bin" "$out/prom/ip27.le.img" "$out/devarc/layer-ip27.bin" $o200_record || exit 1
+}
+
+# `ip27_le_machine` gives $machine its base I/O PROM and each node after the first a flash file of its own ($qemu_extra attaches them).
+ip27_le_machine() {
+  local n nodes
+  # the PROM loads its monitor from the base I/O board's own PROM
+  case $machine in ""|origin200|origin200,*|*io-prom=*) ;; *) machine=$machine,io-prom=${IO6_PROM:?} ;; esac
+  # cold power-on from the flash: every node's flash holds the image, and each later node's is a file of its own
+  case $machine in *nodes=[234]*) nodes=${machine#*nodes=} nodes=${nodes%%,*} ;; *) nodes=1 ;; esac
+  for ((n = 1; n < nodes; n++)); do
+    python3 -I -c 'import sys; d = open(sys.argv[1], "rb").read(); open(sys.argv[2], "wb").write(d.ljust(1 << 20, b"\xff"))' "$ip27_flash" "$out/flash$n.raw"
+    machine="$machine,node$n-flash=flash$n" qemu_extra="$qemu_extra -blockdev driver=file,filename=$out/flash$n.raw,node-name=flash$n"
+  done
+}
+
 # `indy_le_flash` builds the Indy's one-image flash: the little-endian PROM linked for its half, the unpacker, and the image that holds them, the layer in
 # $out/devarc-chain (ip22chain, built by the caller) and SGI's PROM (ip22dual.py). It sets DEVARC_LE_FLASH to $out/devarc/flash-ip24.bin.
 indy_le_flash() {
@@ -1624,11 +1661,14 @@ case $check in origin200-setup|origin200-mp-setup|rad4-setup|onyx2-setup|origin2
   oemset=$(setup_dir $check) hal=${2:-$(setup_default_hal $check)}
   # the display miniports and DLLs and the keyboard driver are the manifest's build: names, found in BUILD/drivers
   # the Octane's Setup starts from the little-endian PROM, as its other checks do; OCTANE_STAGE=1 starts the reset-vector stage instead
-  chain_setup=""; case $check in origin200-prom-setup|origin200-rad4-prom-setup|origin300-prom-setup) chain_setup=1 ;; esac
+  ip27_flash="" chain_setup=""; case $check in origin200-prom-setup|origin200-rad4-prom-setup|origin300-prom-setup) chain_setup=1 ;; esac
   if [ -n "$chain_setup" ]; then
     chain_setup_image
   elif [ $board = ip30 ] && [ -z "${OCTANE_STAGE:-}" ]; then
     octane_prom_flash
+  elif [ $board = ip27 ] && [ -z "$blank${STAGE:-}" ]; then
+    # Setup's restarts come back through the little-endian PROM; STAGE=devarc starts the reset-vector stage instead
+    ip27_le_flash; ip27_flash=$out/devarc/flash-ip27le.bin
   else
     ctr env SHOJI_NATIVE=1 FEATURES="$nfeatures" sh /src/devarc/build.sh $board /o/devarc >"$out/devarc-build.log" 2>&1 \
       || { tail -20 "$out/devarc-build.log"; exit 1; }
@@ -1674,10 +1714,12 @@ case $check in origin200-setup|origin200-mp-setup|rad4-setup|onyx2-setup|origin2
   iso_nics=""
   [[ $check != *-iso-setup ]] || iso_nics="-nic user"
   [ $check != origin300-dualnet-iso-setup ] || iso_nics="-nic user -nic user"
+  qemu_extra=""
+  [ -z "$ip27_flash" ] || { runboard=ip27le flash=$ip27_flash; ip27_le_machine; }
   [ -z "$chain_setup" ] || chain_setup_run
   [ -z "$blank" ] || { prelude=$arcinst_prelude; export DEVARC_SCRIPT=$proof_script DEVARC_QUIT=1; }
   DEVARC_NVRAM=$nvram DEVARC_PRELUDE=$prelude DEVARC_MACHINE=$machine DEVARC_MEM=$smem DEVARC_SMP=$ssmp DEVARC_IP30_PFLASH=$([ $board != ip30 ] || echo 1) DEVARC_IP30_PDS=$([ $board != ip30 ] || echo 'SystemPartition=scsi(0)disk(1)rdisk(0)partition(1)') DEVARC_SHOTS=$shots DEVARC_INPUT=$keys DEVARC_STOP_AFTER=5 \
-    DEVARC_QEMU_ARGS="$isp -drive if=none,id=d0,file=$out/media/disk.raw,format=raw -device scsi-hd,$scsi,scsi-id=1,drive=d0 -drive if=none,id=c0,file=$out/media/setup.iso,media=cdrom,readonly=on -device scsi-cd,$scsi,scsi-id=4,drive=c0 $card $shim_disk $iso_nics ${BOOT_QEMU_EXTRA:-}" \
+    DEVARC_QEMU_ARGS="$isp -drive if=none,id=d0,file=$out/media/disk.raw,format=raw -device scsi-hd,$scsi,scsi-id=1,drive=d0 -drive if=none,id=c0,file=$out/media/setup.iso,media=cdrom,readonly=on -device scsi-cd,$scsi,scsi-id=4,drive=c0 $card $shim_disk $iso_nics $qemu_extra ${BOOT_QEMU_EXTRA:-}" \
     python3 "$repo/devarc/run-qemu.py" $runboard "$QEMU" "$flash" - "$out/serial.log" $secs
   # shellcheck disable=SC2086
   "$here/bootcheck" verify "$here/checks/$toml.toml" --log "$out/serial.log" --keys "$out/keys.log" $shotargs
@@ -2364,8 +2406,8 @@ if [ -n "$os_type_check$clock_check" ] || [ "$irix_vars" = ip27 ]; then
   else init_args=(--machine origin200,nodes=1 --boot-prom "${IP27PROM_PAYLOAD:?}"); fi
   rm -rf "$out/stores"
   "$init" "${init_args[@]}" "$out/stores" >"$out/init.log" 2>&1 || { tail -5 "$out/init.log"; exit 1; }
-  # the Origin 200's stage starts the table itself (and leaves the byte alone); the Origin 300's stage never reads the NVRAM, so its seed is a valid table
-  seed=(); [ $port = ip35 ] || seed=(--bare)
+  # SGI's PROM and the Origin 200's stage start the table themselves (and leave the byte alone); our PROM and the Origin 300's stage are given a valid one
+  seed=(); [ $port = ip35 ] || { [ "$irix_vars" != ip27 ] && [ "${STAGE:-}" != devarc ]; } || seed=(--bare)
   "$here/bootcheck" nvram-seed "$out/stores/nvram0.raw" --os-type nt "${seed[@]}"
   nvram_args="-blockdev driver=file,filename=$out/stores/nvram0.raw,node-name=nvram0 -blockdev driver=file,filename=$out/stores/nvram0-clock.raw,node-name=nvram0-clock -machine nvram0=nvram0,nvram0-clock=nvram0-clock"
   qemu_extra="$qemu_extra $nvram_args"
@@ -2378,6 +2420,8 @@ hal=${2:-$BUILD/hals/$port.dll}
 board=ip27; [ $port = ip22 ] && board=ip22; [ $port = ip32 ] && board=o2; [ $port = ip35 ] && board=ip35; [ $port = ip30 ] && board=ip30
 cp "$hal" "$out/hal.dll"
 stage=${STAGE:-devarc}
+# the Origin 200, Origin 2000 and Onyx2 checks start from the little-endian PROM rebuild; STAGE=devarc starts the reset-vector stage instead, a bench path
+[ $port != ip27 ] || stage=${STAGE:-le}
 ramdisk=${RAMDISK:-0}
 # ip27/guest/run.sh and so serialtest take the RAM disk from here: "-" for none
 export DEVARC_RAMDISK=$([ $ramdisk = 0 ] && echo - || echo "$out/disk/ramdisk.img")
@@ -2431,21 +2475,9 @@ elif [ $stage = chain ]; then
   fi
   mkdir -p "$out/devarc"
 elif [ $stage = le ]; then
-  # PROM-direct: the little-endian PROM rebuild (nt-handover) is the node's own flash with the ARC layer in its slot, and no shim runs. The image is
-  # stored for QEMU's doubleword reading of the node flash (commit `26d07c743ec`), the layer is the one the chain checks stage, and QEMU takes the mode word from the flash.
-  : "${IP27PROM_PAYLOAD:?}" "${QEMU:?}"
-  grep -qa 'cpu%u\.flash\.le%u' "$QEMU" || { echo "boot: $QEMU lacks QEMU commit 26d07c743ec (a little-endian CPU's doubleword reading of the node flash), which $check needs" >&2; exit 2; }
-  nfeatures=""; case $check in origin2000*|onyx2-*) nfeatures=",origin2000" ;; esac
-  ctr env SHOJI_NATIVE=1 FEATURES="$nfeatures" sh /src/devarc/build.sh ip27chain /o/devarc >"$out/devarc-build.log" 2>&1 \
-    || { tail -20 "$out/devarc-build.log"; exit 1; }
-  ctr env SHOJI_NATIVE=1 sh /src/ip27/prom/build.sh --order le --features nt-handover /o/prom >"$out/prom-build.log" 2>&1 \
-    || { tail -20 "$out/prom-build.log"; exit 1; }
-  python3 -I "$repo/tools/pack/freelink.py" image ip27 "$IP27PROM_PAYLOAD" "$out/prom/ip27prom-le.elf" "$out/prom/ip27.le.img" "$out/prom/ip27.le.map" || exit 1
-  python3 -I "$repo/tools/pack/freelink.py" check ip27 "$IP27PROM_PAYLOAD" "$out/prom/ip27.le.img" "$out/prom/ip27.le.map" "$out/prom/ip27prom-le.elf" || exit 1
-  # QEMU patches the Origin 200's machine type into an unbound flash only, so the node's own flash carries it
-  o200_record=""; case $check in origin200-*) o200_record=--origin200 ;; esac
-  python3 -I "$repo/tools/pack/ip27le.py" image "$out/prom/ip27.le.img" "$out/devarc/layer-ip27.bin" "$out/devarc/flash-ip27le.bin" $o200_record || exit 1
-  python3 -I "$repo/tools/pack/ip27le.py" check "$out/devarc/flash-ip27le.bin" "$out/prom/ip27.le.img" "$out/devarc/layer-ip27.bin" $o200_record || exit 1
+  nfeatures=""; case $check in onyx2-kona-*|onyx2-server-desktop) nfeatures=",origin2000,kona-display" ;; origin2000*|onyx2-*) nfeatures=",origin2000" ;; esac
+  nfeatures="$nfeatures${STAGE_FEATURES:-}"
+  ip27_le_flash
 else
   nfeatures=""; case $check in onyx350-kona-desktop) nfeatures=",pic,kona-display" ;; onyx350-kona-stop) nfeatures=",pic,kona-display" ;; fuel-vpro-desktop|fuel-vpro-gdi-scene|fuel-vpro-gl-scene|fuel-vpro-stop|fuel-vpro-stop-cut) nfeatures=",fuel,vpro" ;; tezro-vpro-*) nfeatures=",pic,vpro" ;; origin2000*|onyx2-desktop|onyx2-mp-desktop|onyx2-net|onyx2-serial|onyx2-audio*) nfeatures=",origin2000" ;; onyx2-kona-*|onyx2-server-desktop) nfeatures=",origin2000,kona-display" ;; indy*) nfeatures=",newport" ;; indigo2-express*) nfeatures=",gr2,indigo2" ;; indigo2*) nfeatures=",newport,indigo2" ;; octane2-vpro-desktop|octane2-vpro-gdi-scene|octane2-vpro-gl-scene|octane2-vpro-stop|octane2-vpro-stop-cut) nfeatures=",vpro" ;; octane-impact-*) nfeatures=",impact" ;; esac
   nfeatures="$nfeatures${STAGE_FEATURES:-}"
@@ -3121,6 +3153,12 @@ elif [ $port = ip30 ]; then
     python3 "$repo/devarc/run-qemu.py" ip30 "$QEMU" "$out/devarc/flash-ip30.bin" - "$out/serial.log" $secs
   shotargs=${display:+--shot logon=$out/logon.ppm}
 elif [ $port = ip27 ]; then
+  ip27_flash=$out/devarc/flash-ip27.bin
+  if [ $stage = le ]; then
+    ip27_flash=$out/devarc/flash-ip27le.bin
+    export IP27_BOARD=ip27le
+    ip27_le_machine
+  fi
   # The Begin Logon box appears after 150 s, much later on a busy host, so each step waits for the screen it needs
   # (a gate, see devarc/run-qemu.py) and the run ends once the desktop shows; SECS only caps it.
   if [ -n "${TLB_TRACE:-}" ]; then
@@ -3149,7 +3187,7 @@ elif [ $port = ip27 ]; then
         python3 "$repo/devarc/run-qemu.py" ip27prom "$QEMU" "$IP27PROM_PAYLOAD" - "$out/serial.log" $secs
     else
       DISK_SNAPSHOT=off QEMU_EXTRA="$audio_qemu" DEVARC_MACHINE=$machine DEVARC_MEM=$mem DEVARC_SMP=$smp DEVARC_STOP_AFTER=20 DEVARC_QUIT=1 DEVARC_SEQ=$seq \
-        sh "$repo/ip27/guest/run.sh" "$QEMU" "$out/devarc/flash-ip27.bin" "$out/disk" "$out/serial.log" $secs
+        sh "$repo/ip27/guest/run.sh" "$QEMU" "$ip27_flash" "$out/disk" "$out/serial.log" $secs
     fi
     shotargs="--shot logon-dialog=$out/logon-dialog.ppm --shot desktop=$out/desktop.ppm"
     audio_rc=0
@@ -3165,7 +3203,7 @@ elif [ $port = ip27 ]; then
     rm -f "$out/net.pcap"
     keylog_start
     QEMU_EXTRA="$qemu_extra" DEVARC_MACHINE=${machine:-origin200},mac=$station_mac DEVARC_MEM=$mem DEVARC_SMP=$smp \
-      "$here/netns" "$here/serialtest" run "$here/net.script" "$out" "$here/checks/$toml.toml" "$QEMU" "$out/devarc/flash-ip27.bin" "$out/disk" "$out/serial.log" $secs
+      "$here/netns" "$here/serialtest" run "$here/net.script" "$out" "$here/checks/$toml.toml" "$QEMU" "$ip27_flash" "$out/disk" "$out/serial.log" $secs
     shotargs="--shot cmd=$out/cmd.ppm --shot done=$out/done.ppm --blob com1=$out/b.rx --blob host=$out/ping-in.txt"
   elif [ "$serial" = peer ]; then
     # like origin350-serial, but the commands are a batch file from the Run key (typed ones lost keys on a loaded host); the peer on
@@ -3179,16 +3217,16 @@ elif [ $port = ip27 ]; then
     peer=$!
     QEMU_EXTRA="$qemu_extra -chardev socket,id=sb,path=$out/b.sock,server=on,wait=off -trace sgi_ioc3_serial_write,file=$out/trace.txt" DEVARC_SERIAL_B=chardev:sb \
       DEVARC_MACHINE=${machine:-origin200} DEVARC_MEM=$mem DEVARC_SMP=$smp DEVARC_SHOTS=$shots DEVARC_INPUT=$keys DEVARC_STOP_AFTER=5 \
-      sh "$repo/ip27/guest/run.sh" "$QEMU" "$out/devarc/flash-ip27.bin" "$out/disk" "$out/serial.log" $secs
+      sh "$repo/ip27/guest/run.sh" "$QEMU" "$ip27_flash" "$out/disk" "$out/serial.log" $secs
     kill "$peer" 2>/dev/null || :; wait "$peer" 2>/dev/null || :
     shotargs="--shot logon-dialog=$out/logon-dialog.ppm --shot desktop=$out/desktop.ppm --shot cmd=$out/cmd.ppm --shot done=$out/done.ppm --blob com1=$out/b.rx --blob trace=$out/trace.txt"
   elif [ -n "$serial" ]; then
     # only the divisor and pre-divider writes of the IOC3's UARTs are traced: the data would run to megabytes
     QEMU_EXTRA="$qemu_extra -trace sgi_ioc3_serial_write,file=$out/trace.txt" DEVARC_MACHINE=${machine:-origin200} DEVARC_MEM=$mem DEVARC_SMP=$smp \
-      "$here/serialtest" run "$here/serial.script" "$out" "$here/checks/$toml.toml" "$QEMU" "$out/devarc/flash-ip27.bin" "$out/disk" "$out/serial.log" $secs
+      "$here/serialtest" run "$here/serial.script" "$out" "$here/checks/$toml.toml" "$QEMU" "$ip27_flash" "$out/disk" "$out/serial.log" $secs
     shotargs="--blob com1=$out/b.rx --blob trace=$out/trace.txt"
   else
-  secs=${SECS:-900}
+  secs=${SECS:-1500}
   # the os_type check has no screens of its own: its keys wait for origin200-desktop's
   gate_toml=$toml; [ -z "$os_type_check$clock_check" ] || gate_toml=origin200-desktop
   gate() { "$here/bootcheck" gate "$here/checks/$gate_toml.toml" "$1"; }
@@ -3295,22 +3333,10 @@ elif [ $port = ip27 ]; then
         python3 "$repo/devarc/run-qemu.py" ip27prom "$QEMU" "$IP27PROM_PAYLOAD" - "$out/serial2.log" $secs
       cat "$out/serial2.log" >>"$out/serial.log"
     fi
-  elif [ $stage = le ]; then
-    # cold power-on from the flash: every node's flash holds the image, and node 1's is a file of its own
-    secs=${SECS:-1500}
-    mach=${machine:-origin200} node1=""
-    if [ $check = origin2000-mp2-le-prom-desktop ]; then
-      python3 -I -c 'import sys; d = open(sys.argv[1], "rb").read(); open(sys.argv[2], "wb").write(d.ljust(1 << 20, b"\xff"))' "$out/devarc/flash-ip27le.bin" "$out/flash1.raw"
-      mach="$mach,node1-flash=flash1" node1="-blockdev driver=file,filename=$out/flash1.raw,node-name=flash1"
-    fi
-    DEVARC_MACHINE=$mach DEVARC_MEM=$mem DEVARC_SMP=$smp \
-    DEVARC_SHOTS=$shots DEVARC_INPUT=$keys DEVARC_STOP_AFTER=5 \
-    DEVARC_QEMU_ARGS="-drive if=none,id=d0,file=$out/disk/big.img,format=raw$nt_snapshot -device scsi-hd,bus=scsi.0,scsi-id=1,drive=d0 $node1 $qemu_extra" \
-      python3 "$repo/devarc/run-qemu.py" ip27le "$QEMU" "$out/devarc/flash-ip27le.bin" - "$out/serial.log" $secs
   else
   QEMU_EXTRA="$qemu_extra" DEVARC_MACHINE=${machine:-origin200} DEVARC_MEM=$mem DEVARC_SMP=$smp \
     DEVARC_SHOTS=$shots DEVARC_INPUT=$keys DEVARC_STOP_AFTER=${STOP_AFTER:-5} \
-    sh "$repo/ip27/guest/run.sh" "$QEMU" "$out/devarc/flash-ip27.bin" "$out/disk" "$out/serial.log" $secs
+    sh "$repo/ip27/guest/run.sh" "$QEMU" "$ip27_flash" "$out/disk" "$out/serial.log" $secs
   fi
   fi
 else
