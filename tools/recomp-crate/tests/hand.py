@@ -486,9 +486,8 @@ class Reserved(unittest.TestCase):
         self.assertEqual(words(uc, 0x80200500, 3), want)
 
 
-@unittest.skipUnless(LE, "NT starts on a little-endian CPU only")
-class NtVariables(unittest.TestCase):
-    """The layer's services keep NT's boot paths under their own names, beside the ones IRIX boots from."""
+class NtServices(unittest.TestCase):
+    """The hook, run up to the layer, which keeps the services it was given."""
 
     VECTOR, STUB, TEXT, SERVICES = 0x80600000, 0x80601000, 0x80602000, 0x80200600
     GETENV, SETENV = 8, 11
@@ -519,7 +518,7 @@ class NtVariables(unittest.TestCase):
         uc.hook_add(unicorn.UC_HOOK_CODE, getenv)
         call(uc, "start_system", count=100000)
         # the structure is on run()'s stack, which the next call reuses
-        self.services = words(uc, words(uc, self.SERVICES), 12)
+        self.services = words(uc, words(uc, self.SERVICES), 16)
 
     def string(self, at):
         return bytes(self.uc.mem_read(at & 0x1FFFFFFF, 64)).split(b"\0")[0]
@@ -536,6 +535,11 @@ class NtVariables(unittest.TestCase):
         self.uc.emu_start(ext(self.services[n]), ext(0x80500000), count=100000)
         return get(self.uc, 2)
 
+
+@unittest.skipUnless(LE, "NT starts on a little-endian CPU only")
+class NtVariables(NtServices):
+    """The layer's services keep NT's boot paths under their own names, beside the ones IRIX boots from."""
+
     def test_the_layer_reads_and_keeps_nt_s_boot_paths_apart(self):
         for name, stored in ((b"OSLoader", b"nt_OSLoader"), (b"SystemPartition", b"nt_SystemPartition"), (b"console", b"console")):
             self.assertEqual(self.string(self.service(self.GETENV, name)), b"v-" + stored)
@@ -545,6 +549,44 @@ class NtVariables(unittest.TestCase):
         listed = [self.string(self.service(10, i)).split(b"=")[0] for i in range(self.service(9))]
         nt = [b"nt_" + n for n in (b"SystemPartition", b"OSLoader", b"OSLoadPartition", b"OSLoadFilename", b"OSLoadOptions")]
         self.assertEqual([n for n in listed if n.startswith((b"nt_", b"OS", b"System"))], nt)
+
+
+@unittest.skipUnless(LE, "NT starts on a little-endian CPU only")
+class NtDisks(NtServices):
+    """Disks are read with the driver's own READ(10): the PROM's read path refuses one without an SGI volume header."""
+
+    DISK, ADAPTER, UNIT, INFO = 0x80610000, 0x80611000, 0x80620000, 0x80630000
+    DISK_COUNT, DISK_INFO, DISK_READ = 12, 13, 14
+
+    def test_a_disk_is_opened_once_sized_by_the_drive_and_read_by_its_unit(self):
+        uc, opened = self.uc, []
+        poke(uc, self.DISK, 5, 0xF, 0, 0, 1)
+        poke(uc, self.ADAPTER + 0x10, 0)
+        poke(uc, 0x8106EF04, self.UNIT)
+        poke(uc, self.UNIT + 0x31C, 2048)
+
+        def arcs(uc, pc, *_):
+            # each stub's first instruction only, not its delay slot
+            n, slot = divmod((pc & 0x1FFFFFFF) - (self.STUB & 0x1FFFFFFF), 8)
+            if slot:
+                return
+            if n == 9:
+                put(uc, 2, 0)
+            elif n == 10:
+                put(uc, 2, self.DISK if get(uc, 4) == 0 else 0)
+            elif n == 11:
+                put(uc, 2, self.ADAPTER)
+            elif n == 23:
+                opened.append(self.string(get(uc, 4)))
+                put(uc, 2, 0)
+
+        uc.hook_add(unicorn.UC_HOOK_CODE, arcs, begin=ext(self.STUB), end=ext(self.STUB + 8 * 35))
+        self.assertEqual([self.service(self.DISK_COUNT), self.service(self.DISK_COUNT)], [1, 1])
+        self.assertEqual(opened, [b"dksc(0,1,10)"])
+        self.assertEqual(self.service(self.DISK_INFO, 0, self.INFO), 0)
+        self.assertEqual(words(uc, self.INFO, 6), [0, 1, 0, self.UNIT, 2048, 0x1234])
+        self.assertEqual(self.service(self.DISK_READ, self.UNIT, 16, 0x80640000, 3), 0)
+        self.assertEqual(words(uc, 0x80200420, 5), [self.UNIT, 0x80640000, 16, 3, 0x8105B5B8])
 
 
 if __name__ == "__main__":

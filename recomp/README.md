@@ -229,7 +229,8 @@ entry too.
 the little-endian build only. `nt_start` offers the O2's Start System to the NT ARC layer in flash segment `arcfw`
 (`sh devarc/build.sh o2prom OUT`, then `recomp-link ... --append arcfw=OUT/flash-o2prom.bin`): the layer gets the
 console, environment, memory list and disks through the PROM's ARCS calls, and the display from GBE, so it needs
-`console=g`. The layer's tables are its own, built little-endian.
+`console=g`. It reads disks with the SCSI routine under `dksc`, which itself refuses a disk with no SGI volume header.
+The layer's tables are its own, built little-endian.
 
 The Indy's `nt_start` follows `autoboot`'s message, so it covers Start System and the power-on countdown. It takes the
 layer devarc builds for our little-endian Indy PROM (`sh devarc/build.sh ip22chain OUT`) from a flash slot, as

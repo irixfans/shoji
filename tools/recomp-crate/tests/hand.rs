@@ -157,6 +157,14 @@ pub unsafe extern "C" fn _setenv(name: *mut i8, value: *mut i8, mode: i32) -> i3
     0
 }
 "#),
+    // the SCSI driver's transfer, which logs its arguments, and READ CAPACITY
+    (0x8102_8c0c, r#"#[no_mangle]
+pub unsafe extern "C" fn fn_81028c0c(unit: *mut core::ffi::c_void, buf: u32, lba: u32, blocks: i32, cdb: *mut u8) -> u32 {
+    core::ptr::write_volatile(0x8020_0420 as *mut [u32; 5], [unit as u32, buf, lba, blocks as u32, cdb as u32]);
+    1
+}
+"#),
+    (0x8102_992c, "#[no_mangle]\npub unsafe extern \"C\" fn fn_8102992c(_unit: *mut core::ffi::c_void) -> u32 {\n    0x1234\n}\n"),
     // the init chain's call that writes the firmware's memory descriptors, and the routine that adds one
     (0x8100_0498, r#"extern "C" {
     fn firmware_descriptors();

@@ -16,6 +16,9 @@ const HEADER: u32 = 0x40;
 const GBE: u32 = 0xb600_0000;
 const MACE_PCI: u32 = 0xbf08_0000;
 const HCNTRL: u32 = 0x87;
+/// The SCSI driver's unit pointers, 16 targets a controller, and a unit's block size.
+const UNIT_SLOTS: u32 = 0x8106_ef00;
+const U_BLOCK_SIZE: u32 = 0x31c;
 
 /// ARCS firmware vector entries.
 const ENTRIES: usize = 35;
@@ -25,7 +28,6 @@ const GET_CHILD: usize = 10;
 const GET_PARENT: usize = 11;
 const GET_MEMORY: usize = 18;
 const OPEN: usize = 23;
-const CLOSE: usize = 24;
 const READ: usize = 25;
 const READ_STATUS: usize = 26;
 const WRITE: usize = 27;
@@ -49,6 +51,7 @@ static mut VECTOR: [u32; ENTRIES] = [0; ENTRIES];
 static mut ENV: [[u8; 160]; NAMES.len()] = [[0; 160]; NAMES.len()];
 static mut ENV_USED: usize = 0;
 static mut FOUND: [Option<DiskInfo>; DISKS] = [None; DISKS];
+static mut SCANNED: bool = false;
 
 unsafe fn word(pos: u32) -> u32 {
     read_volatile(pos as *const u32)
@@ -134,7 +137,7 @@ extern "C" fn setenv(name: *const u8, value: *const u8) -> u32 {
     stored(name, |name| unsafe { crate::routines::_setenv(name as *mut i8, value as *mut i8, 2) as u32 })
 }
 
-/// `dksc(C,T,10)`, the whole volume, which the PROM opens without an SGI volume header.
+/// `dksc(C,T,10)`, the whole volume.
 fn path(controller: u32, target: u32) -> [u8; 16] {
     let mut p = *b"dksc(0,0,10)\0\0\0\0";
     p[5] = b'0' + controller as u8 % 10;
@@ -142,45 +145,27 @@ fn path(controller: u32, target: u32) -> [u8; 16] {
     p
 }
 
-extern "C" fn disk_read(unit: u32, lba: u32, buf: *mut u8, blocks: u32) -> u32 {
-    let name = path(unit >> 8, unit & 0xff);
+/// The driver's unit for a disk, which its open leaves in a slot table; 0 when nothing answers.
+unsafe fn open_unit(controller: u32, target: u32) -> u32 {
     let mut fd = 0u32;
-    unsafe {
-        let open = entry::<extern "C" fn(*const u8, u32, *mut u32) -> u32>(OPEN);
-        if open(name.as_ptr(), 0, &mut fd) != 0 {
-            return 1;
-        }
-        let pos = u64::from(lba) * 512;
-        // the PROM's offset is the high word, then the low one, in either byte order
-        let mut offset = [(pos >> 32) as u32, pos as u32];
-        let (bytes, mut got) = (blocks * 512, 0u32);
-        let mut rc = entry::<extern "C" fn(u32, *mut u32, u32) -> u32>(SEEK)(fd, offset.as_mut_ptr(), 0);
-        if rc == 0 {
-            rc = entry::<extern "C" fn(u32, *mut u8, u32, *mut u32) -> u32>(READ)(fd, buf, bytes, &mut got);
-        }
-        entry::<extern "C" fn(u32) -> u32>(CLOSE)(fd);
-        u32::from(rc != 0 || got != bytes)
-    }
-}
-
-/// The size in 512-byte blocks, from what the medium itself says: ARCS has no capacity call.
-fn capacity(unit: u32, cd: bool) -> u32 {
-    #[repr(align(128))]
-    struct Sector([u8; 512]);
-    let mut s = Sector([0; 512]);
-    let le = |b: &[u8]| u32::from_le_bytes([b[0], b[1], b[2], b[3]]);
-    if cd {
-        // the ISO 9660 volume size, in 2048-byte sectors
-        let ok = disk_read(unit, 64, s.0.as_mut_ptr(), 1) == 0 && &s.0[1..6] == b"CD001";
-        return if ok { le(&s.0[80..]) * 4 } else { 0 };
-    }
-    if disk_read(unit, 0, s.0.as_mut_ptr(), 1) != 0 {
+    let open = entry::<extern "C" fn(*const u8, u32, *mut u32) -> u32>(OPEN);
+    if open(path(controller, target).as_ptr(), 0, &mut fd) != 0 {
         return 0;
     }
-    let end = |i: usize| le(&s.0[446 + 16 * i + 8..]).saturating_add(le(&s.0[446 + 16 * i + 12..]));
-    let used = if s.0[510..] == [0x55, 0xaa] { (0..4).map(end).max().unwrap_or(0) } else { 0 };
-    // a blank disk says nothing: offer what an MBR can address
-    if used == 0 { 0x7fff_ffff } else { used }
+    word(UNIT_SLOTS + controller * 0x40 + target * 4)
+}
+
+extern "C" {
+    static g_8105b5b8: u8;
+}
+
+// the PROM's read path refuses a disk without an SGI volume header, so this is its READ(10) underneath
+extern "C" fn disk_read(unit: u32, lba: u32, buf: *mut u8, blocks: u32) -> u32 {
+    let ok = unsafe {
+        let cdb = core::ptr::addr_of!(g_8105b5b8) as *mut _;
+        crate::routines::fn_81028c0c(unit as *mut core::ffi::c_void, buf as u32, lba, blocks as i32, cdb)
+    };
+    u32::from(ok == 0)
 }
 
 unsafe fn scan(mut node: u32, count: &mut usize) {
@@ -193,10 +178,12 @@ unsafe fn scan(mut node: u32, count: &mut usize) {
             let controller = word(entry::<extern "C" fn(u32) -> u32>(GET_PARENT)(node) + 0x10);
             let target = word(node + 0x10);
             let cd = kind == CDROM_CONTROLLER;
-            let unit = controller << 8 | target;
-            let blocks = capacity(unit, cd);
-            if blocks != 0 {
-                let mut info = DiskInfo { controller, target, kind: if cd { 5 } else { 0 }, unit, block_size: 512, blocks, id: [0; 40] };
+            let unit = open_unit(controller, target);
+            // u32::MAX: READ CAPACITY failed
+            let blocks = if unit == 0 { u32::MAX } else { crate::routines::fn_8102992c(unit as *mut core::ffi::c_void) };
+            if blocks != u32::MAX {
+                let block_size = word(unit + U_BLOCK_SIZE);
+                let mut info = DiskInfo { controller, target, kind: if cd { 5 } else { 0 }, unit, block_size, blocks, id: [0; 40] };
                 let (len, ident) = (word(node + 0x1c).min(39) as usize, word(node + 0x20));
                 for (i, b) in info.id.iter_mut().enumerate().take(len) {
                     *b = read_volatile((ident + i as u32) as *const u8);
@@ -211,9 +198,15 @@ unsafe fn scan(mut node: u32, count: &mut usize) {
 }
 
 extern "C" fn disk_count() -> u32 {
-    let mut count = 0;
-    unsafe { scan(entry::<extern "C" fn(u32) -> u32>(GET_CHILD)(0), &mut count) };
-    count as u32
+    unsafe {
+        // each disk is opened once, and stays open
+        if !read_volatile(addr_of_mut!(SCANNED)) {
+            write_volatile(addr_of_mut!(SCANNED), true);
+            let mut count = 0;
+            scan(entry::<extern "C" fn(u32) -> u32>(GET_CHILD)(0), &mut count);
+        }
+        FOUND.iter().flatten().count() as u32
+    }
 }
 
 extern "C" fn disk_info(i: u32, out: *mut DiskInfo) -> u32 {
