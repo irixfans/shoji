@@ -24,6 +24,8 @@ IMAGES = {
              "rev": "5.3 Rev B10", "pipeline": "ip24", "facts": "ip22", "registers": None},
     "ip32": {"stock": "ip32prom-4.18.image", "variable": "IP32PROM_IMAGE", "what": "your stock O2 PROM 4.18 image",
              "rev": "4.18", "pipeline": "o2", "facts": "ip32", "registers": ("CRIME_DIR", "crime")},
+    "ip30": {"stock": "ip30prom-4.17.bin", "variable": "IP30PROM_PAYLOAD", "what": "your stock Octane PROM 4.17 image",
+             "rev": "4.17", "pipeline": "ip30", "facts": "ip30", "registers": None},
 }
 
 
@@ -95,6 +97,8 @@ def main():
     if sha256(stock) != pin["stock-sha256"]:
         sys.exit(f"build-image: {stock} has sha256 {sha256(stock)}, not the {image['rev']} image's {pin['stock-sha256']}")
     for name, directory in clones:
+        if name not in pin:
+            sys.exit(f"build-image: no {name} commit is pinned for {args.image} in {HERE / 'pins'}")
         if subprocess.run(["git", "-C", directory, "cat-file", "-e", pin[name] + "^{commit}"]).returncode:
             sys.exit(f"build-image: {directory} lacks {name} commit {pin[name]}; fetch it")
 

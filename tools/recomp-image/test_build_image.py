@@ -1,11 +1,13 @@
 import hashlib
 import importlib.util
+import os
 import pathlib
 import re
 import subprocess
 import sys
 import tempfile
 import unittest
+import unittest.mock
 from importlib.machinery import SourceFileLoader
 
 HERE = pathlib.Path(__file__).parent
@@ -28,6 +30,7 @@ class Inputs(unittest.TestCase):
             for image, args, env, name in [
                 ("ip24", [], {}, "IP24PROM_PAYLOAD"),
                 ("ip32", [], {}, "IP32PROM_IMAGE"),
+                ("ip30", [], {}, "IP30PROM_PAYLOAD"),
                 ("ip32", [str(stock)], {}, "SGI_RETOOLS_DIR"),
                 ("ip32", [str(stock)], {"SGI_RETOOLS_DIR": tmp}, "CHIPS_DIR"),
                 ("ip32", [str(stock)], both, "CRIME_DIR"),
@@ -41,9 +44,20 @@ class Inputs(unittest.TestCase):
             stock = pathlib.Path(tmp, "stock.bin")
             stock.write_bytes(b"x")
             env = {"SGI_RETOOLS_DIR": tmp, "CHIPS_DIR": tmp, "CRIME_DIR": tmp}
-            for image in ("ip24", "ip32"):
+            for image in ("ip24", "ip32", "ip30"):
                 r = run(image, "-w", f"{tmp}/w", str(stock), env=env)
                 self.assertIn(hashlib.sha256(b"x").hexdigest(), r.stderr)
+
+    def test_refuses_an_image_whose_repositories_are_not_pinned(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            stock = pathlib.Path(tmp, "stock.bin")
+            stock.write_bytes(b"x")
+            env = {"SGI_RETOOLS_DIR": tmp, "CHIPS_DIR": tmp}
+            argv = ["build-image", "ip30", "-w", f"{tmp}/w", str(stock)]
+            pinned = {"stock-sha256": hashlib.sha256(b"x").hexdigest()}
+            with unittest.mock.patch.object(tool, "pins", return_value=pinned), unittest.mock.patch.object(sys, "argv", argv):
+                with unittest.mock.patch.dict(os.environ, env), self.assertRaisesRegex(SystemExit, "no sgi-retools commit is pinned"):
+                    tool.main()
 
     def test_builds_only_the_o2_big_endian(self):
         with tempfile.TemporaryDirectory() as tmp:

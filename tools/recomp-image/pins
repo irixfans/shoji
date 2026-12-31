@@ -8,3 +8,5 @@ ip32-crime f51b5a88a46930bb737d934cbd0ef0d259d996f2
 ip24-stock-sha256 333a0b2e39bb828a28a758b6f633ae7290030129dc747297a1be68dc317b86ae
 # SGI's IP32 PROM 4.18, the 431,872 byte installer image the facts describe (ip32prom.image).
 ip32-stock-sha256 11230c353cb14fcc50ede286df228e169e32fc9e5a2206276ae29c259fafb23c
+# SGI's IP30 PROM 4.17, the 879,312 byte image the facts describe.
+ip30-stock-sha256 ee4722ca6f9b821ffadf156346c4d69bf5be71fc4b911cee75e36a1f51a49972
