@@ -121,6 +121,9 @@ pub unsafe extern "C" fn copy_cache_ops(count: i32) {
     (0x8100_5500, "#[no_mangle]\npub unsafe extern \"C\" fn dcache_tag_match() {}\n"),
     (0x8100_5700, "#[no_mangle]\npub unsafe extern \"C\" fn cache_tag_match_sc() {}\n"),
     (0x8100_5800, "#[no_mangle]\npub unsafe extern \"C\" fn cache_op_noop() {}\n"),
+    (0x8100_6a4c, "#[no_mangle]\npub unsafe extern \"C\" fn icache_invalidate_aliases(_a: u32) {}\n"),
+    (0x8100_6aac, "#[no_mangle]\npub unsafe extern \"C\" fn dcache_flush_aliases(_a: u32) {}\n"),
+    (0x8100_6e24, "#[no_mangle]\npub unsafe extern \"C\" fn dcache_holds_addr(_a: u32) -> i32 {\n    0\n}\n"),
     // a translated caller of the menu actions, with the type the translator gives it
     (0x8100_0370, r#"extern "C" {
     fn run_boot_action(action: u32);
