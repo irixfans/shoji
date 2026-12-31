@@ -56,6 +56,23 @@ Two differences from SGI remain. The big-endian image of the same units draws a 
 r35 and r36 were not used: r35's O2 units have none for 0x81003ebc, which `hooks.tsv` names, and against this tree r36
 leaves 79 routines out.
 
+## 2026-12-31: one command builds the image from a stock PROM
+
+[`tools/recomp-image/build-image ip32`](../../recomp/README.md#the-translated-o2-prom-in-one-command) runs the pipeline
+and the link itself: sgi-retools `a0fb5f684973`, chips `0b9cb971d521` for both the units and the link, crime
+`f51b5a88a469`, `--diagnostic`. Of 1,429 units, 1,260 pass the check without recorded calls, 21 pass as far as neither
+returns, 41 differ and 107 are unchecked; all are taken as passing, and `halt_baddata` traps.
+
+Two builds into separate directories with `SHOJI_CACHE=off` gave the same 524,288 bytes, sha256
+`ee25e84b03de7bace05b43d44b4804bd8ea4a4ffaac364968bfe2f189e79c892`, the image of the run below that first reached the
+desktop. `o2-translated-desktop` passed on it once, QEMU `sgi-origami-11.1.90-24`, after `o2-setup` in the same run.
+[Serial log](recomp-o2/build-image-20261231.boot.txt).
+
+![the desktop](recomp-o2/build-image-desktop-20261231.png)
+
+`--big-endian` gave `d6f960068aec59188f41125f0dc08288dd9355698e4c4eb7de424b7491182262`, also twice. With no disk it
+draws SGI's `Unable to boot; press any key to continue:`. Nothing else was tried on it.
+
 ## 2026-12-31: the translated little-endian PROM starts NT to the desktop
 
 Units from sgi-retools a0fb5f6 and chips 0b9cb971d521, linked little-endian with `console=g` and `AutoLoad=Yes`, on QEMU
