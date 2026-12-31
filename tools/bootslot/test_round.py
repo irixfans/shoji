@@ -7,7 +7,7 @@ FAKE_SRUN = "#!/bin/bash\nexit 99\n"
 FAKE_SBATCH = """#!/bin/bash
 script=$(cat)
 case $script in *"$SBATCH_FAIL"*) [ -z "$SBATCH_FAIL" ] || { echo "sbatch: error: Batch job submission failed" >&2; exit 1; } ;; esac
-n=$(( $(cat "$SB_DIR/count" 2>/dev/null || echo 99) + 1 )); echo $n >"$SB_DIR/count"
+n=$(( $(cat "$SB_DIR/count" 2>/dev/null || echo 99) + 1 )); echo $n >"$SB_DIR/count"; echo "sub $n" >>"$SB_DIR/events"
 printf '%s\\n' "$@" >"$SB_DIR/$n.args"; printf '%s\\n' "$script" >"$SB_DIR/$n.script"
 echo $n
 """
@@ -16,12 +16,15 @@ prev=
 for a in "$@"; do case $a in --name=*) name=${a#--name=} ;; --jobs=*) job=${a#--jobs=} ;; esac; [ "$prev" != -S ] || since=$a; prev=$a; done
 for f in "$SACCT_DIR"/*; do
   [ -f "$f" ] || continue
+  [ -z "$job" ] || [ "${f##*/}" = "$job" ] || continue  # a poll of one job advances only that job's rows
   row=$(head -1 "$f"); [ "$(wc -l <"$f")" -le 1 ] || sed -i 1d "$f"
+  [ "$row" != FAIL ] || { echo "sacct: error: unreachable" >&2; exit 1; }
   IFS='|' read -r id n _ _ _ _ start <<<"$row"
   [[ $since == [0-9]* ]] || since=0  # a relative time such as now-2days reaches back past every row
   [[ $start != [0-9]* || -n $job || ! $start < $since ]] || continue
   [ -z "$name" ] || [ "$n" = "$name" ] || continue
   [ -z "$job" ] || [ "$id" = "$job" ] || continue
+  [ -z "$job" ] || [[ $row != *"|COMPLETED|"* ]] || echo "end $job" >>"$SB_DIR/events"
   printf '%s\\n' "$row"
 done
 """
@@ -77,6 +80,45 @@ class RoundTest(unittest.TestCase):
 
     def submitted(self):
         return sorted(f for f in os.listdir(self.sb) if f.endswith(".script"))
+
+    def peak(self):
+        """The most jobs that were submitted and not yet seen ended at once."""
+        live = peak = 0
+        with open(os.path.join(self.sb, "events")) as f:
+            for line in f:
+                live += 1 if line.startswith("sub ") else -1
+                peak = max(peak, live)
+        return peak
+
+    def test_max_jobs_holds_the_rest_back_until_one_ends(self):
+        checks = "abcde"
+        self.jobs(*((n, [row(n, c, "RUNNING", "00:05:00", "0:0"), row(n, c, "COMPLETED", "00:10:00", "0:0")]) for n, c in enumerate(checks, 100)))
+        rc, out, err = self.round(*checks, extra=("--max-jobs", "2"))
+        self.assertEqual(rc, 0, err)
+        self.assertEqual(len(self.submitted()), 5, err)
+        self.assertEqual(self.peak(), 2)
+        for check in checks:
+            self.assertRegex(out, rf"(?m)^{check}: ended normally: ")
+
+    def test_without_max_jobs_every_check_is_submitted_at_once(self):
+        checks = "abcde"
+        self.jobs(*((n, [row(n, c, "COMPLETED", "00:10:00", "0:0")]) for n, c in enumerate(checks, 100)))
+        rc, out, err = self.round(*checks)
+        self.assertEqual(rc, 0, err)
+        self.assertEqual(self.peak(), 5)
+
+    def test_max_jobs_keeps_the_slot_of_a_job_whose_end_is_unknown(self):
+        done = row(100, "a", "COMPLETED", "00:10:00", "0:0")
+        # not in accounting yet, then sacct failing
+        self.jobs((100, ["\n", "FAIL\n", done]), (101, [row(101, "b", "COMPLETED", "00:10:00", "0:0")]))
+        rc, out, err = self.round("a", "b", extra=("--max-jobs", "1"))
+        self.assertEqual(rc, 0, err)
+        self.assertEqual(self.peak(), 1)
+        self.assertIn("sacct failed", err)
+
+    def test_max_jobs_below_one_is_refused(self):
+        rc, out, err = self.round("a", extra=("--max-jobs", "0"))
+        self.assertEqual(rc, 2, err)
 
     def test_each_check_is_submitted_detached_once_with_its_own_log(self):
         self.jobs((100, [row(100, "a", "COMPLETED", "00:10:00", "0:0")]), (101, [row(101, "b", "FAILED", "00:07:51", "1:0")]))
