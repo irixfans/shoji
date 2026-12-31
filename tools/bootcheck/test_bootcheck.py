@@ -8814,7 +8814,12 @@ class Ip27LittleEndianPromChecksTest(unittest.TestCase):
         # QEMU patches the Origin 200's machine type into an unbound flash only; the node's own flash needs it set when the image is made
         self.assertRegex(self.BOOT, r'ip27le.py" image [^\n]*\$o200_record')
         self.assertRegex(self.BOOT, r'ip27le.py" check [^\n]*\$o200_record')
-        self.assertRegex(self.BOOT, r"(?m)^  o200_record=\"\"; case \$check in origin200\*\) o200_record=--origin200 ;; esac$")
+        # `origin200*` also matched the Origin 2000's checks, whose PROM then named its board MotherBoard
+        line = re.search(r'(?m)^  o200_record="".*$', self.BOOT).group(0)
+        for check, want in (("origin200-mp-le-prom-desktop", "--origin200"), ("origin2000-le-prom-desktop", ""), ("origin2000-mp2-le-prom-desktop", ""), ("onyx2-le-prom-desktop", "")):
+            with self.subTest(check):
+                got = subprocess.run(["bash", "-c", f"check={check}; {line.strip()}; printf %s \"$o200_record\""], capture_output=True, text=True, check=True).stdout
+                self.assertEqual(got, want)
 
     def test_the_two_node_check_gives_node_1_a_flash_of_its_own(self):
         self.assertIn("node1-flash=flash1", self.BOOT)

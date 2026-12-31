@@ -2384,7 +2384,7 @@ elif [ $stage = le ]; then
   python3 -I "$repo/tools/pack/freelink.py" image ip27 "$IP27PROM_PAYLOAD" "$out/prom/ip27prom-le.elf" "$out/prom/ip27.le.img" "$out/prom/ip27.le.map" || exit 1
   python3 -I "$repo/tools/pack/freelink.py" check ip27 "$IP27PROM_PAYLOAD" "$out/prom/ip27.le.img" "$out/prom/ip27.le.map" "$out/prom/ip27prom-le.elf" || exit 1
   # QEMU patches the Origin 200's machine type into an unbound flash only, so the node's own flash carries it
-  o200_record=""; case $check in origin200*) o200_record=--origin200 ;; esac
+  o200_record=""; case $check in origin200-*) o200_record=--origin200 ;; esac
   python3 -I "$repo/tools/pack/ip27le.py" image "$out/prom/ip27.le.img" "$out/devarc/layer-ip27.bin" "$out/devarc/flash-ip27le.bin" $o200_record || exit 1
   python3 -I "$repo/tools/pack/ip27le.py" check "$out/devarc/flash-ip27le.bin" "$out/prom/ip27.le.img" "$out/devarc/layer-ip27.bin" $o200_record || exit 1
 else
