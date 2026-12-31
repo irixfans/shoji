@@ -334,7 +334,8 @@ pub unsafe extern "C" fn IoMapTransfer(_adapter: *mut c_void, mdl: *mut _MDL, _b
 pub unsafe extern "C" fn IoFlushAdapterBuffers(_adapter: *mut c_void, mdl: *mut _MDL, _base: *mut c_void, current_va: u32, length: u32, write_to_device: u8) -> u8 {
     // diskdump.sys flushes address 0, length 0 after a command that mapped nothing
     if length != 0 {
-        flush_range(mdl, current_va, length, write_to_device == 0, true);
+        let code = (*mdl).MdlFlags & MDL_IO_PAGE_READ != 0;
+        dma::flush_adapter(&mut Mmio, &geometry(), &mdl_view(mdl), current_va, length, code, write_to_device == 0, CRASH_DUMP);
     }
     TRUE
 }

@@ -85,6 +85,14 @@ pub fn flush_mdl<B: Backend>(b: &mut B, g: &Geometry, m: &Mdl, va: u32, length: 
     cache::flush_io_buffers(b, g, &buf, read, dma);
 }
 
+/// `IoFlushAdapterBuffers`' cache work: as `IoMapTransfer` chose, by address for memory the MDL does not describe.
+pub fn flush_adapter<B: Backend>(b: &mut B, g: &Geometry, m: &Mdl, va: u32, length: u32, code: bool, read: bool, dump: bool) {
+    match map(m, va, length, dump) {
+        Some(Run { in_mdl: false, .. }) => flush_kseg0(b, g, va, length),
+        _ => flush_mdl(b, g, m, va, length, code, read, true),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -230,5 +238,13 @@ mod tests {
         let v = view(mdl(0xc00, 0x1400, &[0x100, 0x205]), false);
         assert_eq!(flushed(&v, 0x0040_0c00, 0x400), lines(0xfffe_0c00, 0xfffe_1000));
         assert_eq!(flushed(&v, 0x0040_1800, 0x100), lines(0xfffe_1800, 0xfffe_1900));
+    }
+
+    #[test]
+    fn a_dump_completes_a_transfer_its_mdl_does_not_describe_by_its_address() {
+        let m = mdl(0x8, 0x12, &[0x100]);
+        let mut r = Recorder::new();
+        flush_adapter(&mut r, &Geometry::R5000, &view(m, true), 0x80a3_b010, 0x50, false, true, true);
+        assert_eq!(r.cache_ops().iter().map(|&(_, a)| a).collect::<std::vec::Vec<_>>(), lines(0x80a3_b000, 0x80a3_b060));
     }
 }
