@@ -1,5 +1,34 @@
 # O2 PROM from the decompile-to-Rust pipeline
 
+## 2026-12-30: with the device structures through the bus accessors, the little-endian PROM draws its menu
+
+Units from sgi-retools 9f50f24 (chips 0379ecc13837), built by `tools/recomp/run-image.sh` with `recomp/project.toml`'s
+`[device_memory]` table; facts of the same chips commit for the link; QEMU sgi-origami 11.1.90-24; `--trap-missing`,
+all 1428 routines linked in both orders with one trap.
+
+**Two link fixes** were needed: each unit defines its own structures, so calls passing them link by symbol, and the tile
+list is now a data symbol in RAM below the PROM.
+
+**One fact is wrong.** 0x810493d0 is typed `unsigned char`, but holds the two-character string at the head of four
+bytes, so the little-endian link fails on 0x810493d1 to 0x810493d3. These boots used a scratch copy of the facts with
+`char[4]` there. The fix is the fact.
+
+**Big-endian**, the serial monitor dialogue and menu option 1: the serial log is byte for byte SGI's 4.18 to
+`o2-6530 console login:`.
+
+**Little-endian**, `console=g` `AutoLoad=Yes`, the installed NT disk, 600 s: the screen shows the System Maintenance
+Menu ([shot](recomp-o2/le-menu-20261230.png)), so GBE reads the tile list. NT is not booted:
+
+- Every SCSI command times out, `(0, 1)` to `(1, 15)`. `Ph_OptimaEnque` (0x8101d700) stores the SCB's address through
+  a pointer loaded from the adapter state, and that store is plain: RAM holds the array at 0x8107400c in the CPU's
+  order, which the aic7880 reads as another address.
+- The flash segment checksum (0x81025594, 0x81025614) sums words through `uint *` copies of the header pointer, which
+  are plain too. RAM holds no `AutoLoad=`, and an image packed with `console=d` comes up as `console=g`, so the
+  environment is still not read. That the checksum is the cause is read from the units, not traced.
+
+The completion queue scan (0x810245d0) also reads bytes plainly; only the value is used, so the order does not matter.
+Both gaps are the pipeline's, and no unit was edited.
+
 ## 2026-12-30: the black screen is the tile list
 
 Units r33, facts of chips 7c8dd8e4, QEMU sgi-origami 11.1.90-24, the installed NT disk, `console=g` `AutoLoad=Yes`.

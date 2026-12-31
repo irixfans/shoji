@@ -95,10 +95,10 @@ routine must be made by an accessor. A miss is a bug in the analysis; no site is
 
 A little-endian image needs two more things. Its load map is LZ4-compressed in the flash (`OUT/firmware.lz4.bin`, a
 segment of type 4) and `post1` unpacks it at 8 MB before loading it. It is bigger, so it takes the second window in the
-table above. DMA memory is not handled. The SCSI
-chip fetches its command blocks, scatter list and queue arrays through the bus view at 0x40000000, which in QEMU's O2
-reverses each 32-bit word, and GBE reads its tile list big-endian; the translated routines write both in the CPU's
-order.
+table above. What devices read by DMA (the SCSI chip's
+command blocks, scatter lists and queue arrays, GBE's tile list) and the flash segment headers are big-endian.
+`recomp/project.toml` lists those structures under `[device_memory]`, so the units reach them through `recomp_rt::bus`.
+An access through a plain pointer copied out of one is the pipeline's to cover.
 
 Sections nothing refers to are discarded and the routines lost that way listed (`discarded`; one inlined into all its
 callers is listed too). The roots are the entry routine, every routine in `hand/routines.tsv`, the routines SGI's
