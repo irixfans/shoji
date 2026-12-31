@@ -91,7 +91,7 @@ Items by stream and status. Generated from the tables of this directory.
 
 | Stream | done | done_by_host_test | needs_code | needs_guest_run_only | blocked_fact | product_has_none | not_supported | dropped | total |
 |---|---|---|---|---|---|---|---|---|---|
-| [firmware](firmware.md) | 51 | 0 | 29 | 3 | 1 | 1 | 11 | 5 | 101 |
+| [firmware](firmware.md) | 57 | 0 | 23 | 3 | 1 | 1 | 11 | 5 | 101 |
 | [graphics](graphics.md) | 47 | 6 | 1 | 2 | 4 | 0 | 9 | 4 | 73 |
 | [ip22](ip22.md) | 15 | 1 | 2 | 0 | 0 | 2 | 8 | 1 | 29 |
 | [ip27](ip27.md) | 36 | 1 | 1 | 1 | 0 | 0 | 4 | 1 | 44 |
@@ -99,13 +99,13 @@ Items by stream and status. Generated from the tables of this directory.
 | [ip32](ip32.md) | 23 | 1 | 0 | 0 | 0 | 4 | 4 | 2 | 34 |
 | [ip35](ip35.md) | 65 | 1 | 2 | 0 | 1 | 0 | 2 | 4 | 75 |
 | this page (TOOL) | 5 | 0 | 1 | 2 | 0 | 0 | 0 | 0 | 8 |
-| **all** | **264** | **12** | **36** | **8** | **6** | **8** | **42** | **18** | **394** |
+| **all** | **270** | **12** | **30** | **8** | **6** | **8** | **42** | **18** | **394** |
 
 Code items (`needs_code`) by size. S is under a day, M is several files in one crate or directory, L is a new subsystem.
 
 | Stream | S | M | L | total |
 |---|---|---|---|---|
-| [firmware](firmware.md) | 11 | 7 | 11 | 29 |
+| [firmware](firmware.md) | 6 | 6 | 11 | 23 |
 | [graphics](graphics.md) | 0 | 1 | 0 | 1 |
 | [ip22](ip22.md) | 1 | 0 | 1 | 2 |
 | [ip27](ip27.md) | 0 | 0 | 0 | 0 |
@@ -113,7 +113,7 @@ Code items (`needs_code`) by size. S is under a day, M is several files in one c
 | [ip32](ip32.md) | 0 | 0 | 0 | 0 |
 | [ip35](ip35.md) | 1 | 1 | 0 | 2 |
 | this page (TOOL) | 0 | 1 | 0 | 1 |
-| **all** | **13** | **10** | **12** | **35** |
+| **all** | **8** | **9** | **12** | **29** |
 
 ## Guest-run sweep
 

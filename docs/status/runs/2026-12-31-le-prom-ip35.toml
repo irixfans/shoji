@@ -1,0 +1,33 @@
+main = "eae8822fe"
+qemu = "sgi-origami-11.1.90-24"
+iris = "2311cb13d"
+
+[[run]]
+check = "origin300-le-prom-desktop"
+date = 2026-12-31T03:20:15-07:00
+verdict = "pass"
+
+[[run]]
+check = "fuel-le-prom-desktop"
+date = 2026-12-31T03:20:21-07:00
+verdict = "pass"
+
+[[run]]
+check = "origin350-le-prom-desktop"
+date = 2026-12-31T03:20:46-07:00
+verdict = "pass"
+
+[[run]]
+check = "tezro-le-prom-desktop"
+date = 2026-12-31T03:36:37-07:00
+verdict = "pass"
+
+[[run]]
+check = "onyx350-le-prom-desktop"
+date = 2026-12-31T03:38:11-07:00
+verdict = "pass"
+
+[[run]]
+check = "onyx350-prom-desktop"
+date = 2026-12-31T03:44:49-07:00
+verdict = "pass"
