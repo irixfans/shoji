@@ -117,6 +117,19 @@ class Embed(unittest.TestCase):
         self.assertEqual(stream[:10], stock[:10])
         self.assertEqual(zlib.decompress(stream, 31), image)
 
+    def test_deflate_data_made_elsewhere_is_wrapped_in_sgis_header(self):
+        image = bytearray(elf(11))
+        p, _ = payload(bytes(image))
+        image[0x500:0x2000] = bytes(0x1B00)
+        z = zlib.compressobj(1, zlib.DEFLATED, -15)
+        data = z.compress(bytes(image)) + z.flush()
+        out, report = baseio.embed(p, bytes(image), deflated=data)
+        _, _, stream, body = baseio.segment(out, HEADER_AT)
+        self.assertEqual((body, stream[10:-8]), (bytes(image), data))
+        self.assertIn("given", report)
+        with self.assertRaisesRegex(SystemExit, "does not inflate"):
+            baseio.embed(p, bytes(image), deflated=zlib.compress(b"other", wbits=-15))
+
     def test_a_padded_stream_keeps_sgis_stored_length_and_the_byte_sum(self):
         image = bytearray(elf(9))
         p, _ = payload(bytes(image))

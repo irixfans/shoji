@@ -919,11 +919,16 @@ fn link_second(
     }
     let mark = if options.trap_missing { "-with-traps" } else { "" };
     let packed = second.join("segment.bin");
-    // the smallest stream leaves the flash program the most room
     let monitor = second.join(format!("monitor{mark}.bin"));
-    let report = baseio("embed", &["--codec".as_ref(), "zlib9".as_ref(), &options.segment, &monitor, &packed])?;
+    // the smallest stream leaves the flash program the most room
+    let deflated = second.join("monitor.deflate");
+    let mut stream = Vec::new();
+    zopfli::compress(zopfli::Options::default(), zopfli::Format::Deflate, &fs::read(&monitor)?[..], &mut stream)?;
+    fs::write(&deflated, stream)?;
+    let report = baseio("embed", &["--deflated".as_ref(), &deflated, &options.segment, &monitor, &packed])?;
     let report = String::from_utf8_lossy(&report);
-    print!("{report}");
+    // baseio.py only knows that it was handed the stream
+    print!("{}", report.replace("(given)", "(zopfli)"));
     let hex = |v: &str| u64::from_str_radix(v.trim().trim_start_matches("0x"), 16).ok();
     let free = report.split_once(", free ").and_then(|(_, r)| r.split_once('-')).and_then(|(a, b)| Some(hex(a)?..hex(b)?));
     Ok(Some(Packed { segment: fs::read(packed)?, free }))

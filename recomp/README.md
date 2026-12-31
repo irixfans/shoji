@@ -175,7 +175,7 @@ entry gets the runtime's, which does that and goes on to SGI's); `tools/pack/bas
 An IP27 or IP35 CPU PROM also carries a second program, the base I/O monitor it runs from RAM when no base I/O card
 answers. Where the facts split its segment (`<segment>-elf`, with a region of kind `zero` for `.bss`), `recomp-link`
 links that program from the same crate into `OUT/second/monitor.bin`, at SGI's load address and with its own data,
-traps and hand-written entry, and puts it into the flash compressed with [`baseio.py`](../tools/pack/baseio.py), which rewrites the
+traps and hand-written entry, and puts it into the flash compressed with zopfli by [`baseio.py`](../tools/pack/baseio.py), which rewrites the
 container's lengths and sums. A stream longer than SGI's is refused. Facts without the split keep SGI's program.
 Ours compresses shorter than SGI's, and the flash program's code and constants that SGI's code regions cannot hold go on
 into the bytes it leaves, which the PROM sums with the rest and runs from flash. The `ip27`, `ip35` and `ip24` crates are

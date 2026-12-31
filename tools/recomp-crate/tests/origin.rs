@@ -461,7 +461,13 @@ fn a_cpu_proms_second_program_is_linked_and_compressed_into_it() {
         let (out, said) = second("second", image, 0, false);
         let elf = fs::read(out.join("second/monitor-with-traps.bin")).unwrap();
         // the best codec, not only one that fits SGI's room: the flash program runs on into what it saves
-        assert!(said.contains("(zlib 9)"), "{said}");
+        assert!(said.contains("(zopfli)"), "{said}");
+        let ours = fs::metadata(out.join("second/monitor.deflate")).unwrap().len();
+        let level9 = "import sys, zlib; z = zlib.compressobj(9, 8, -15); \
+                      print(len(z.compress(open(sys.argv[1], 'rb').read()) + z.flush()))";
+        let o = Command::new("python3").args(["-I", "-c", level9]).arg(out.join("second/monitor-with-traps.bin")).output().unwrap();
+        let theirs: u64 = String::from_utf8_lossy(&o.stdout).trim().parse().unwrap();
+        assert!(ours < theirs, "{ours} {theirs}");
         // and the spill's first word and the trap word, which a RAM program carries above its .bss
         assert_eq!(elf.len(), 0x1014);
         // the entry jumps to our routine

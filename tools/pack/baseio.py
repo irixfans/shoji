@@ -3,8 +3,9 @@
 
     baseio.py info PAYLOAD                 where the container is, what is in it, and whether gzip -6 reproduces it
     baseio.py extract PAYLOAD OUT.elf      write the monitor's image
-    baseio.py embed [--codec gzip6|gzip7|gzip9|zlib9|gzip7p|gzip9p|zlib9p] PAYLOAD NEW.elf OUT
-                                           PAYLOAD with its monitor replaced by NEW.elf, compressed the way SGI's was
+    baseio.py embed [--codec gzip6|gzip7|gzip9|zlib9|gzip7p|gzip9p|zlib9p | --deflated FILE] PAYLOAD NEW.elf OUT
+                                           PAYLOAD with its monitor replaced by NEW.elf, compressed the way SGI's was, or
+                                           with FILE's raw deflate data of NEW.elf
     baseio.py card-info IMG                the same for io6prom.img, the image on the Origin 2000's base I/O card
     baseio.py card-extract IMG OUT.elf
     baseio.py card-embed IMG NEW.elf OUT
@@ -137,11 +138,22 @@ def rewrite_header(out, h, f, elf, stream):
     struct.pack_into(SEG_FIELDS, out, h + SEG + 0x10, *f)
 
 
-def embed(payload, new_elf, codec=None):
+def given(stock_stream, elf, deflated):
+    """A stream for `elf` around deflate data compressed elsewhere."""
+    stream = stock_stream[:10] + deflated + struct.pack("<II", zlib.crc32(elf), len(elf) & 0xFFFFFFFF)
+    try:
+        if zlib.decompress(stream, 31) != elf:
+            raise zlib.error("other data")
+    except zlib.error as e:
+        raise SystemExit("baseio: the given deflate data does not inflate to the image: %s" % e)
+    return stream
+
+
+def embed(payload, new_elf, codec=None, deflated=None):
     """The payload with the monitor replaced, and a report line."""
     h = header_at(payload)
     f, at, stream, _ = segment(payload, h)
-    new, codec = smallest_stream(stream, new_elf, codec)
+    new, codec = (given(stream, new_elf, deflated), "given") if deflated is not None else smallest_stream(stream, new_elf, codec)
     if len(new) > len(stream):
         raise SystemExit("baseio: the new stream is %d bytes (%s), SGI's room is %d" % (len(new), codec, len(stream)))
     out = bytearray(payload)
@@ -205,9 +217,13 @@ def main(argv):
     elif cmd == "extract" and len(argv) == 4:
         buf = Path(argv[2]).read_bytes()
         Path(argv[3]).write_bytes(segment(buf, header_at(buf))[3])
-    elif cmd == "embed" and len(argv) in (5, 7) and (len(argv) == 5 or argv[2] == "--codec" and argv[3] in CODECS):
-        codec, args = (argv[3], argv[4:]) if len(argv) == 7 else (None, argv[2:])
-        out, report = embed(Path(args[0]).read_bytes(), Path(args[1]).read_bytes(), codec)
+    elif cmd == "embed" and len(argv) in (5, 7) and (len(argv) == 5 or argv[2] == "--codec" and argv[3] in CODECS
+                                                    or argv[2] == "--deflated"):
+        codec = deflated = None
+        if len(argv) == 7:
+            codec, deflated = (argv[3], None) if argv[2] == "--codec" else (None, Path(argv[3]).read_bytes())
+        args = argv[-3:]
+        out, report = embed(Path(args[0]).read_bytes(), Path(args[1]).read_bytes(), codec, deflated)
         Path(args[2]).write_bytes(out)
         print("baseio: " + report)
     elif cmd == "card-info" and len(argv) == 3:
