@@ -12,7 +12,7 @@ the Origin CPU and base-I/O PROMs (IP27, then IP35; R10000) and the Indy PROM (I
 | `build.sh` | builds the probe for both byte orders of MIPS IV o32 and n64 and runs the test |
 
 Build and test with `tools/build recomp`. The step also runs [`tools/recomp-lint`](../tools/recomp-lint) over this directory,
-which fails on `asm!` outside `rt/`, a register name, an address used as a name or a function pointer, or a `goto` state machine. The step also runs clippy with warnings as errors, on the lint and on the runtime for each target.
+which fails on `asm!` outside `rt/`, a register name, an address used as a name or a function pointer, a call through a fixed address, or a `goto` state machine. The step also runs clippy with warnings as errors, on the lint and on the runtime for each target.
 
 [`tools/recomp-crate`](../tools/recomp-crate) assembles translated routines (one `r_<addr>.rs` each) that pass the
 per-routine check into one PROM's crate (`--image o2`, the default, `ip27`, `io6`, `ip35` or `ip24`), outside any checkout because they are decompiled SGI code. A callee in the set is

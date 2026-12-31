@@ -15,7 +15,7 @@ pub fn lint(source: &str, runtime: bool) -> Result<Vec<Finding>, String> {
     let file: syn::File = syn::parse2(tokens.clone()).map_err(|e| format!("{e}"))?;
     let mut found = Vec::new();
     idents(tokens, runtime, &mut found);
-    Tree(&mut found).visit_file(&file);
+    Tree(&mut found, Vec::new()).visit_file(&file);
     found.sort_unstable();
     Ok(found)
 }
@@ -33,7 +33,7 @@ fn idents(tokens: TokenStream, runtime: bool, found: &mut Vec<Finding>) {
                 let n = i.to_string();
                 let rule = match n.as_str() {
                     "asm" | "naked_asm" | "global_asm" if !runtime => "asm",
-                    "current_block" => "state machine",
+                    _ if relooper(&n) => "state machine",
                     _ if register(&n) => "register name",
                     // a working name until the rewrite step gives it one of ours; counted apart from addresses
                     _ if n.strip_prefix("fn_").is_some_and(hex) => "unnamed routine",
@@ -47,10 +47,27 @@ fn idents(tokens: TokenStream, runtime: bool, found: &mut Vec<Finding>) {
     }
 }
 
+/// c2rust's goto dispatch variable, `current_block` or `current_block_<n>`.
+fn relooper(name: &str) -> bool {
+    name.strip_prefix("current_block").is_some_and(|n| n.is_empty() || n.strip_prefix('_').is_some_and(|d| d.parse::<u32>().is_ok()))
+}
+
 fn register(name: &str) -> bool {
     // Ghidra's names for registers and stack slots it could not turn into variables, with `_hi` and `_lo` halves
     if name.starts_with("unaff_") || name.starts_with("extraout_") || name.starts_with("in_stack_") {
         return true;
+    }
+    // Ghidra numbers further variables of one name `_00`, `_01`
+    let name = match name.rsplit_once('_') {
+        Some((base, d)) if d.len() == 2 && d.bytes().all(|b| b.is_ascii_digit()) => base,
+        _ => name,
+    };
+    // the FP and special registers only as Ghidra's inputs: `f0` or `hi` alone may be a variable
+    if let Some(r) = name.strip_prefix("in_") {
+        let fp = r.strip_prefix('f').is_some_and(|d| d.parse::<u8>().is_ok_and(|d| d < 32));
+        if fp || matches!(r, "fp" | "hi" | "lo" | "fcsr" | "fir") || r.starts_with("register_") {
+            return true;
+        }
     }
     let n = name.strip_prefix("in_").map_or(name, |r| r.trim_end_matches("_hi").trim_end_matches("_lo"));
     if matches!(n, "zero" | "at" | "gp" | "sp" | "ra") {
@@ -70,11 +87,46 @@ fn address_name(name: &str) -> bool {
     let n = name.trim_start_matches('_');
     // Ghidra's data labels, and its `<type>Ram<address>` globals
     ["DAT_", "PTR_"].iter().any(|p| n.starts_with(p))
+        || n.strip_prefix("LAB_").is_some_and(hex)
         || ["FUN_", "func_0x"].iter().any(|p| n.strip_prefix(p).is_some_and(hex))
         || n.split_once("Ram").is_some_and(|(kind, at)| !kind.is_empty() && kind.bytes().all(|b| b.is_ascii_lowercase()) && hex(at))
 }
 
-struct Tree<'a>(&'a mut Vec<Finding>);
+/// The findings, and the current function's locals set to a fixed address.
+struct Tree<'a>(&'a mut Vec<Finding>, Locals);
+
+type Locals = Vec<(syn::Ident, syn::LitInt)>;
+
+/// The number in `n as *mut _`; a null pointer is no address, and a function cast is reported wherever it is.
+fn fixed(c: &syn::ExprCast) -> Option<&syn::LitInt> {
+    integer(&c.expr).filter(|n| matches!(*c.ty, syn::Type::Ptr(_)) && !function(&c.ty) && n.base10_digits() != "0")
+}
+
+struct Assigned(Locals);
+
+impl<'ast> Visit<'ast> for Assigned {
+    fn visit_expr_assign(&mut self, a: &'ast syn::ExprAssign) {
+        if let (syn::Expr::Path(p), syn::Expr::Cast(c)) = (&*a.left, &*a.right) {
+            if let (Some(name), Some(n)) = (p.path.get_ident(), fixed(c)) {
+                self.0.push((name.clone(), n.clone()));
+            }
+        }
+        visit::visit_expr_assign(self, a);
+    }
+
+    fn visit_local(&mut self, l: &'ast syn::Local) {
+        let mut pat = &l.pat;
+        if let syn::Pat::Type(t) = pat {
+            pat = &t.pat;
+        }
+        if let (syn::Pat::Ident(p), Some(syn::Expr::Cast(c))) = (pat, l.init.as_ref().map(|i| &*i.expr)) {
+            if let Some(n) = fixed(c) {
+                self.0.push((p.ident.clone(), n.clone()));
+            }
+        }
+        visit::visit_local(self, l);
+    }
+}
 
 fn integer(e: &syn::Expr) -> Option<&syn::LitInt> {
     match e {
@@ -90,6 +142,38 @@ fn target(e: &syn::Expr) -> Option<&syn::LitInt> {
     match e {
         syn::Expr::Unary(syn::ExprUnary { op: syn::UnOp::Deref(_), expr, .. }) => integer(expr),
         _ => integer(e),
+    }
+}
+
+/// Integers cast to pointers in a call target: the call goes through a fixed address. Nested calls report their own.
+struct Fixed<'a>(&'a mut Vec<Finding>, &'a Locals);
+
+impl<'ast> Visit<'ast> for Fixed<'_> {
+    fn visit_expr_cast(&mut self, c: &'ast syn::ExprCast) {
+        match fixed(c) {
+            Some(n) => self.0.push((line(n.span()), "raw address", n.token().to_string())),
+            None => visit::visit_expr_cast(self, c),
+        }
+    }
+
+    fn visit_expr_path(&mut self, p: &'ast syn::ExprPath) {
+        for (_, n) in self.1.iter().filter(|(name, _)| p.path.is_ident(name)) {
+            self.0.push((line(n.span()), "raw address", n.token().to_string()));
+        }
+    }
+
+    fn visit_expr_call(&mut self, c: &'ast syn::ExprCall) {
+        if callee(c).is_some_and(|name| name != "transmute") {
+            visit::visit_expr_call(self, c);
+        }
+    }
+}
+
+/// The name a call is made by, when it is made by name.
+fn callee(c: &syn::ExprCall) -> Option<&syn::Ident> {
+    match &*c.func {
+        syn::Expr::Path(p) => p.path.segments.last().map(|s| &s.ident),
+        _ => None,
     }
 }
 
@@ -140,6 +224,14 @@ impl<'ast> Visit<'ast> for Sets<'_> {
 }
 
 impl<'ast> Visit<'ast> for Tree<'_> {
+    fn visit_item_fn(&mut self, f: &'ast syn::ItemFn) {
+        let mut assigned = Assigned(Vec::new());
+        assigned.visit_block(&f.block);
+        let outer = std::mem::replace(&mut self.1, assigned.0);
+        visit::visit_item_fn(self, f);
+        self.1 = outer;
+    }
+
     fn visit_expr_loop(&mut self, l: &'ast syn::ExprLoop) {
         Dispatch(self.0, &l.body).visit_block(&l.body);
         visit::visit_expr_loop(self, l);
@@ -160,12 +252,17 @@ impl<'ast> Visit<'ast> for Tree<'_> {
     }
 
     fn visit_expr_call(&mut self, c: &'ast syn::ExprCall) {
-        if let syn::Expr::Path(p) = &*c.func {
-            if p.path.segments.last().is_some_and(|s| s.ident == "transmute") {
-                if let Some(n) = c.args.first().and_then(target) {
-                    self.0.push((line(n.span()), "raw address", n.token().to_string()));
+        match callee(c) {
+            Some(name) if name == "transmute" => {
+                if let Some(a) = c.args.first() {
+                    match target(a) {
+                        Some(n) => self.0.push((line(n.span()), "raw address", n.token().to_string())),
+                        None => Fixed(self.0, &self.1).visit_expr(a),
+                    }
                 }
             }
+            Some(_) => {}
+            None => Fixed(self.0, &self.1).visit_expr(&c.func),
         }
         visit::visit_expr_call(self, c);
     }
@@ -248,6 +345,49 @@ fn f() -> &'static str { "asm!" }"#, false), [""; 0]);
         assert_eq!(rules("fn f() { let mut n = 0; loop { match read() { 0 => n = 1, _ => break } } }", false), [""; 0]);
         // input the loop reads, then reuses as a counter
         assert_eq!(rules("fn f(mut c: i32) { loop { c = read(); match c { 0 => c = 0, _ => break } } }", false), [""; 0]);
+    }
+
+    #[test]
+    fn forms_the_decompiled_units_use() {
+        // Ghidra numbers further variables of one name, and names the FP and special registers it reads
+        for name in ["a0_00", "v1_01", "in_f0", "in_f12", "in_fp", "in_hi", "in_fcsr", "in_fir", "in_register_00001040"] {
+            assert_eq!(rules(&format!("fn f() {{ let x = {name}; }}"), false), ["register name"], "{name}");
+        }
+        assert_eq!(rules("fn f(in_cksum: u8, f0: u8, r12: u8, a0_0: u8, in_fill: u8, buf_00: u8) {}", false), [""; 0]);
+        assert_eq!(rules("fn f() { let mut current_block_34: u64; }", false), ["state machine"]);
+        assert_eq!(rules("fn f() { '_LAB_bfc011c4: loop { break '_LAB_bfc011c4; } }", false), ["raw address"]);
+    }
+
+    #[test]
+    fn calls_through_a_pointer_at_a_fixed_address() {
+        for src in [
+            "fn f() { transmute::<isize, fn()>(core::ptr::read_volatile::<u32>(0x9fc00400usize as *mut u32) as isize)(); }",
+            "fn f(i: i32) { transmute::<*mut c_void, fn()>(Some(read((0x9fc00400u32 as *mut u32 as i32 + i * 4) as *mut Option<fn()>).expect(\"x\")))(); }",
+            "fn f() { (*(0x9fc00400usize as *mut Option<unsafe extern \"C\" fn()>)).expect(\"x\")(); }",
+        ] {
+            assert_eq!(lint(src, false).unwrap().len(), 1, "{src}");
+            assert_eq!(rules(src, false), ["raw address"], "{src}");
+        }
+        for src in [
+            "fn f(p: i32) { transmute::<*mut c_void, fn()>(Some(read((p + 8) as *mut Option<fn()>).expect(\"x\")))(); }",
+            "fn f() { transmute::<isize, fn()>(read((addr_of_mut!(g_8100) as usize - 4096) as *mut u32) as isize)(); }",
+            "fn f() { (*(0 as *mut Option<fn()>)).expect(\"x\")(); }",
+            "fn f() { g(0x9fc00400usize as *mut u32); }",
+        ] {
+            assert_eq!(rules(src, false), [""; 0], "{src}");
+        }
+    }
+
+    #[test]
+    fn a_table_walked_from_a_fixed_address_and_called() {
+        let src = "fn f() {\n let mut p: *mut u32;\n p = 0xa0005b60u32 as *mut c_void as *mut u32;\n transmute::<u32, fn()>(read_volatile(p))();\n}";
+        assert_eq!(lint(src, false).unwrap(), [(3, "raw address", "0xa0005b60u32".to_string())]);
+        for src in [
+            "fn f() { let p = 0xa0005b60u32 as *mut u32; write(p); }",
+            "fn f() { let p = 0xa0005b60u32 as *mut u32; } fn g(p: u32) { transmute::<u32, fn()>(p)(); }",
+        ] {
+            assert_eq!(rules(src, false), [""; 0], "{src}");
+        }
     }
 
     #[test]
