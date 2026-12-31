@@ -60,11 +60,11 @@ sha256 = "bb2a62d51cde972a71fbc79cc7b9c908a56f31ba2b8169fbc3ad6938762d211a"
 crop = [480, 302, 320, 116]
 sha256 = "54e9ac4a3617d203b62ddc1d7cb05288e8b787cd382e1269156878be158c0890"
 
-# MEMORY.DMP, read from the kept disk: the directory entry ((65476 pages of both nodes and the 4 KiB header) x 4 KiB), then the header's
+# MEMORY.DMP, read from the kept disk: the directory entry ((65424 pages of both nodes and the 4 KiB header) x 4 KiB), then the header's
 # signature "PAGEDUMP", its machine type (0x166, MIPS R4000), processor count (2) and bug check code (0xc000021a), all little-endian
 [[blob]]
 name = "dump-dir"
-re = 'MEMORY\s+DMP\s+268193792 '
+re = 'MEMORY\s+DMP\s+267980800 '
 
 [[blob]]
 name = "dump-head"
@@ -90,9 +90,9 @@ offset = 40
 length = 4
 sha256 = "914691dd31d162e64f59012ec48fad974f12dbb820f2a37ba61dcaf6f538f2d8"
 
-# the header's fourth memory run, little-endian: base page 0x100020 (node 1's RAM at 4 GiB, less the low 128 KiB NT does not get) and 0x7fe0 pages, so the dump holds node 1
+# the header's sixth memory run, little-endian: base page 0x100019 (node 1's RAM at 4 GiB, less the low 100 KiB NT does not get) and 0x7fe7 pages, so the dump holds node 1
 [[blob]]
 name = "dump-head"
-offset = 132
+offset = 148
 length = 8
-sha256 = "347b40d8339bf32cbecc384461e9000de51be3eda82112122d5f827cd05e3a49"
+sha256 = "f15bfcaebd18e593a7b461161f4d4a5c3903695843b16d38b864a7399a78f9d9"

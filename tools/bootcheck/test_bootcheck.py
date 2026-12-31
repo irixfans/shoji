@@ -3154,10 +3154,10 @@ RAD4 in slot 0 of the Bridge at widget 12: 1280x1024
         hashed = [b for b in check["blob"] if "sha256" in b]
         self.assertEqual(hashed[:4], [b for b in mp["blob"] if "sha256" in b], "the same header: PAGEDUMP, 0x166, two processors, c000021a")
         (node1,) = hashed[4:]
-        self.assertEqual((node1["offset"], node1["length"]), (0x84, 8), "the fourth memory run of the header's physical memory block (at 0x64)")
-        self.assertEqual(node1["sha256"], hashlib.sha256(struct.pack("<II", 0x100020, 0x7fe0)).hexdigest(), "node 1: base page 4 GiB >> 12, 128 MiB, both less the low 128 KiB")
+        self.assertEqual((node1["offset"], node1["length"]), (0x94, 8), "the sixth memory run of the header's physical memory block (at 0x64)")
+        self.assertEqual(node1["sha256"], hashlib.sha256(struct.pack("<II", 0x100019, 0x7fe7)).hexdigest(), "node 1: base page 4 GiB >> 12, 128 MiB, both less the low 100 KiB")
         (size,) = [b["re"] for b in check["blob"] if b["name"] == "dump-dir"]
-        self.assertIn(str((2 * 0x7fe0 + 2 * 2 + 1) * 4096), size, "each node less its low 128 KiB, the vectors' two pages listed twice and the header page")
+        self.assertIn(str((2 * 0x7fe7 - 0x40 + 2 + 1) * 4096), size, "each node less its low 100 KiB, node 0 less the switch region too, the vectors' two pages listed twice and the header page")
 
     def test_boot_wires_the_origin_2000_dump_and_profile_checks_to_the_carrier_desktops(self):
         text = (HERE / "boot").read_text()

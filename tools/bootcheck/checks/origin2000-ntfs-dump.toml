@@ -71,7 +71,7 @@ sha256 = "bb2a62d51cde972a71fbc79cc7b9c908a56f31ba2b8169fbc3ad6938762d211a"
 crop = [480, 302, 320, 116]
 sha256 = "54e9ac4a3617d203b62ddc1d7cb05288e8b787cd382e1269156878be158c0890"
 
-# from the kept disk: the volume, the pagefile and MEMORY.DMP's size ((32740 pages and the 4 KiB header) x 4 KiB), then the header's
+# from the kept disk: the volume, the pagefile and MEMORY.DMP's size ((32681 pages and the 4 KiB header) x 4 KiB), then the header's
 # signature "PAGEDUMP", its machine type (0x166, MIPS R4000) and bug check code (0xc000021a), all little-endian
 [[blob]]
 name = "dump-dir"
@@ -83,7 +83,7 @@ re = 'page2\.sys [0-9]+ bytes, the dump in [0-9]+ pieces, [1-9][0-9]* of them en
 
 [[blob]]
 name = "dump-dir"
-re = 'MEMORY\.DMP 134107136 bytes'
+re = 'MEMORY\.DMP 133865472 bytes'
 
 [[blob]]
 name = "dump-head"
