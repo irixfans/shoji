@@ -7,6 +7,8 @@ use std::fmt::Write;
 const UNSURE: &str = "a pointer the facts are unsure of";
 const ARRAY: &str = "declared an array of bytes";
 const DISAGREE: &str = "rows disagree";
+/// The field widths of a 32-bit ARC `COMPONENT`, whose layout the facts name but do not give.
+const COMPONENT: [u64; 10] = [4, 4, 4, 2, 2, 4, 4, 4, 4, 4];
 
 #[derive(Clone, Copy, PartialEq)]
 enum Claim {
@@ -28,7 +30,8 @@ fn row(ty: &str, at: u64, size: u64, pointer: u64, accessed: bool) -> Result<u64
         "unsigned char" | "signed char" if array => return Err(Claim::Ambiguous(ARRAY)),
         "char" | "unsigned char" | "signed char" => return Err(Claim::Byte),
         "short" | "unsigned short" => 2,
-        "int" | "unsigned int" | "long" | "unsigned long" => 4,
+        // the O2's tune voices are eight 32-bit words
+        "int" | "unsigned int" | "long" | "unsigned long" | "struct tune_voice" => 4,
         "long long" | "unsigned long long" => 8,
         _ if base.ends_with('*') => pointer,
         _ => return Err(Claim::Ambiguous("a type this tool does not know")),
@@ -58,6 +61,14 @@ pub fn swap(facts: &mut Facts) -> Result<Report, Box<dyn Error>> {
         }
     };
     for r in &facts.rows {
+        if r.ty == "COMPONENT" && facts.width == 4 && r.size == COMPONENT.iter().sum::<u64>() {
+            let mut at = r.at;
+            for width in COMPONENT {
+                claim(&mut claims, at, width, Claim::Item(at, width));
+                at += width;
+            }
+            continue;
+        }
         match row(&r.ty, r.at, r.size, facts.width, r.accessed) {
             Ok(width) => {
                 for at in (r.at..r.at + r.size).step_by(width as usize) {

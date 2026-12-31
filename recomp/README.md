@@ -77,8 +77,9 @@ Bytes of SGI's text region are never read. The data regions are copied whole, in
 keeping its cached or uncached alias; those they are not sure of are listed (`unsure`) and left alone.
 
 SGI stored the data big-endian, and translated units read it natively. A little-endian link therefore reverses every
-item a data row types (integers, and arrays of them) and every sure pointer, and leaves strings and single bytes as they
-are, as it does a byte array the facts mark as read that way. It fails when anything else is not zero (no row, a row that only calls it an array of bytes, a pointer the facts
+item a data row types (integers, arrays of them, the ARC `COMPONENT` and the tune voices) and every sure pointer, and
+leaves strings and single bytes as they are, as it does a byte array the facts mark as read that way. It fails when
+anything else is not zero (no row, a row that only calls it an array of bytes, a pointer the facts
 are unsure of), listing the address, size and reason of each: those need a type in the facts. The link also refuses a
 little-endian image whose routines call the runtime's `be_read16`/`32`/`64`, which would reverse swapped data a second
 time. A big-endian image is not changed.
