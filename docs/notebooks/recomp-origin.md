@@ -1,5 +1,88 @@
 # Origin PROMs from the decompile-to-Rust pipeline
 
+## 2026-12-31: the IP35 flash program stops at the cache tests; our monitor reaches the inventory
+
+Units of sgi-retools `0700831` with their check results (3926 of 4672 pass), linked with chips `4bb02eb7550c`
+(units built from `0379ecc13`, which lacks the two entries below), QEMU 11.1.90-24 (`bd78d032e02e`), `-bios` alone,
+`-M origin300 -smp 2 -m 512M` and `-M origin3200 -m 1G`, serial only, so no screenshots. No check run of IRIX or NT:
+there is no menu yet. SGI's image on `origin300` passes all diagnostics and reaches the System Maintenance Menu.
+
+The chips entries 0x33dc and 0x3400 are in [`recomp/hand/ip35`](../../recomp/hand/ip35) now
+([spec](../research/specs/spec-fw-recomp-reset-ip35.md#secondary-cache-tag-stores-0x33dc-0x3400)): without them the data
+words kept SGI's addresses and the first boot took a TLB load exception at our 0x3410, in the middle of
+`cache_test_sdata`. So are the second program's copies of `setjmp`, `longjmp`, `setfault` and `restorefault`; the
+monitor stopped in the trap for its `setfault` without them.
+
+### Boot results
+
+Passing units only (162 traps in the flash program, 500 in the second): the L1 prints `entering console mode`, nothing
+follows, and both processors break in the trap for `run_prom_main` (0x698dc, "differs").
+
+Every unit taken as passing (24 and 24 traps; 7 flash routines do not compile):
+
+```
+IP35 PROM SGI Version 6.210  built 02:33:51 PM Aug 26, 2004
+no BaseIO, using random value
+Testing/Initializing memory ...............		DONE
+Copying PROM code to memory ...............		DONE
+```
+
+then an address error at the secondary tag read (0x3424), BadVAddr 0x680000001fc32030. That is the fault of
+2026-12-30: `cache_test_stag` (0x36f28) calls the table entry at 0x167d08 with no arguments, where SGI's sets `a0` = 0,
+`a1` and `a2` (0x37034 to 0x37040), and the callee passes its own address on.
+
+### What comes after (diagnostic only, not boot results)
+
+Routines emptied to `return 0` in a scratch copy of the units, one at a time:
+
+| Stop | Cause | Stood in |
+|---|---|---|
+| address error at 0x3424, then in 0x3654 | dropped or wrong arguments in `cache_test_stag` (0x36f28) and `cache_test_sdata` (0x36824) | 0x36f28, 0x36824 |
+| `SECONDARY CACHE TAG FAILURE`, TagHi read `ffffffff`, expected `0000000a` | the unit of 0x3464 reads TagLo with `dmfc0` and keeps the sign extension; SGI's reads `mfc0` and zero-extends (0x3520 to 0x3538). The unit of 0x3424 does the same. Both "pass" | 0x3464 |
+| `Loading BASEIO prom`, traps for `gunzip` (0x2f974) and `pod_mode_prep_tail` (0x14b4) | no units | |
+
+Without `gunzip` our flash program cannot unpack the monitor, so the monitor was booted under SGI's CPU PROM
+(`OUT/second/segment.bin`), with the same units:
+
+| Stop | Cause | Stood in |
+|---|---|---|
+| address error in `bcopy` (0xc0000000130e5e74), BadVAddr 0xa8000000020e04a2 | plain `ld` from an unaligned source ("differs"; seen 2026-12-28) | `core::ptr::copy` |
+| caught by the diagnostics: `enet_phy_reg` takes an exception | `diag_enet_loop` has no unit | |
+| `scsi_ram` mailbox and `scsi_dma` "semaphore locked" failures; SGI's passes | not traced | |
+| `General Exception`, in the trap for `sn0_dump_diag` | no unit | returned from it with gdb |
+| trap for `EnterInteractiveMode`, the menu | no unit | |
+
+```
+BASEIO PROM Monitor SGI Version 6.210  built 02:30:38 PM Aug 26, 2004 (BE64)
+2 CPUs on 1 nodes found.
+
+NVRAM checksum is incorrect: reinitializing.
+Automatic update of PROM environment disabled
+Installing PROM Device drivers ............
+...
+Base I/O Ethernet set to /dev/ethernet/ef0
+...
+Initializing PROM Device drivers ..........             DONE
+Checking hardware inventory ...............
+WARNING: hardware inventory is invalid.  Reinitializing...
+Writing 3 records... DONE
+Updated new configuration. Wrote 3 records.
+```
+
+Returning from the last trap leaves the console silent, so nothing past the menu was reached.
+
+Why the missing routines have no unit:
+
+| Routine | Offset or address | Why |
+|---|---|---|
+| `gunzip` | 0x2f974 | rustc E0512, a transmute between types of different sizes |
+| `pod_mode_prep_tail` | 0x14b4 | not in the decompiler's list |
+| `diag_enet_loop` | 0xc0000000130bccf4 | the C uses an undeclared `_local_a08` |
+| `sn0_dump_diag` | 0xc0000000130d6af0 | the decompiler fails on overlapping instructions at 0xc0000000130d6edc |
+| `EnterInteractiveMode` | 0xc000000013000290 | the C calls `func_0xc000000013000390`, which the facts give no routine |
+
+On `origin3200` the stand-in run also took a reserved instruction exception at 0xc00000001fcd0004, in data; not traced.
+
 ## 2026-12-30: facts that list pointers into routines
 
 Facts of chips `4bb02eb7550c`: words that aim inside a routine are now "label" pointer rows, and the delay slots at
