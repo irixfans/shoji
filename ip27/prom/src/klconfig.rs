@@ -3455,7 +3455,7 @@ pub unsafe extern "C" fn build_node_board(base: u64, _unused: u64, nasid: u64) -
         let name = pool + if rd32(got!(-30880)) != 0 { 376 } else { 392 };
         let mut buf = MaybeUninit::<u64>::uninit();
         names::env_lookup(node, name, buf.as_mut_ptr() as u64, pool + 1320, 0);
-        wr16(rec + 14, (names::parse_decimal(sp_at!(0)) as u64) as u16);
+        wr16(rec + 14, (names::parse_decimal(buf.as_mut_ptr() as u64) as u64) as u16);
         names::cpu_component(base, rec, 0, 1);
         names::cpu_component(base, rec, 1, 1);
         names::hub_component(base, rec, 2);

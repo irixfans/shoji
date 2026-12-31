@@ -1665,13 +1665,8 @@ pub unsafe extern "C" fn set_xbox_nasid_variable(nasid: u64, id: u64) -> u64 {
 
     unsafe {
         let mut text = MaybeUninit::<u64>::uninit();
-        let sp0 = || {
-            let r: u64;
-            asm!("daddiu {r}, $sp, 0", r = out(reg) r, options(nomem, nostack, preserves_flags));
-            r
-        };
         names::format_string(text.as_mut_ptr() as u64, g!(-31216) + 368, id);
-        names::set_variable(nasid, g!(-31200) + 27888, sp0(), 0)
+        names::set_variable(nasid, g!(-31200) + 27888, text.as_mut_ptr() as u64, 0)
     }
 }
 

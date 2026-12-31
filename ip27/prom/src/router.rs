@@ -4801,11 +4801,17 @@ fn recq(blk: u64, i: i64) -> u64 {
     opaque(ent(blk, i))
 }
 
-/// An address in the frame, formed from sp where it is used: a pointer the compiler held across calls would take a spill slot below the queues.
+/// An address in the frame. The big-endian build forms it from sp where it is used, as SGI's does; the little-endian build has spill slots below the frame, so it starts from `$fp`.
 macro_rules! spx {
-    ($off:expr) => {{
-        let r: u64;
-        unsafe { asm!("daddiu {r}, $sp, {o}", r = out(reg) r, o = const $off, options(nomem, nostack, preserves_flags)) };
+    ($fp:expr, $off:expr) => {{
+        #[cfg(target_endian = "big")]
+        let r: u64 = {
+            let r: u64;
+            unsafe { asm!("daddiu {r}, $sp, {o}", r = out(reg) r, o = const $off, options(nomem, nostack, preserves_flags)) };
+            r
+        };
+        #[cfg(target_endian = "little")]
+        let r = $fp as u64 + $off;
         r
     }};
 }
@@ -4828,10 +4834,10 @@ pub unsafe extern "C" fn assign_meta_ports(blk: u64, hub: u64, ptype: u64, mptyp
         let st = addr_of_mut!((*fp).state) as *mut u64;
         asm!("/* {0} */", in(reg) fp, options(nostack));
         let start = lh(recq(blk, hub as i64) + 48);
-        names::reset_walk_marks_and_queue(blk, spx!(0), start as u64);
-        names::queue_clear(spx!(4104));
+        names::reset_walk_marks_and_queue(blk, spx!(fp, 0), start as u64);
+        names::queue_clear(spx!(fp, 4104));
         for i in 0..16 {
-            ((spx!(8208) as *mut u64).add(i)).write_volatile(0);
+            ((spx!(fp, 8208) as *mut u64).add(i)).write_volatile(0);
         }
         if lh(recq(blk, start) + 34) == -1 {
             wr16(recq(blk, start) + 34, 0);
@@ -4840,10 +4846,10 @@ pub unsafe extern "C" fn assign_meta_ports(blk: u64, hub: u64, ptype: u64, mptyp
         keep(st.add(4), mask);
         let mut next = 0u64;
         loop {
-            if names::queue_is_empty(spx!(0)) != 0 && names::queue_is_empty(spx!(4104)) != 0 {
+            if names::queue_is_empty(spx!(fp, 0)) != 0 && names::queue_is_empty(spx!(fp, 4104)) != 0 {
                 return 0;
             }
-            let q = if names::queue_is_empty(spx!(0)) == 0 { spx!(0) } else { spx!(4104) };
+            let q = if names::queue_is_empty(spx!(fp, 0)) == 0 { spx!(fp, 0) } else { spx!(fp, 4104) };
             keep(st.add(1), names::queue_pop(q) as u64);
             let rec = recq(blk, st.add(1).read_volatile() as i64);
             let flags = rd16(rec + 38) as u64;
@@ -4906,12 +4912,12 @@ pub unsafe extern "C" fn assign_meta_ports(blk: u64, hub: u64, ptype: u64, mptyp
                 meta = rd16(rec + 38) as u64 & 1;
             }
             if meta == 0 {
-                if names::bit_clear(lh(rec + 34) as u64, spx!(8208)) == 0 {
+                if names::bit_clear(lh(rec + 34) as u64, spx!(fp, 8208)) == 0 {
                     names::console_printf(g!(-32624) + 28856);
                     return -1;
                 }
                 let id = lh(rec + 34) as u64;
-                let w = (spx!(8208) as *mut u64).add(opaque(id >> 6) as usize);
+                let w = (spx!(fp, 8208) as *mut u64).add(opaque(id >> 6) as usize);
                 w.write(w.read() | 1u64 << (id & 63));
             }
             let mut s = rec;
@@ -4947,7 +4953,7 @@ pub unsafe extern "C" fn assign_meta_ports(blk: u64, hub: u64, ptype: u64, mptyp
                     if st.add(3).read_volatile() == 0 {
                         let nf = st.add(2).read_volatile() | (rd16(nb + 38) as u64 & 0xff0f | 0x10) & 0xf0ff;
                         wr16(nb + 38, nf as u16);
-                        names::queue_push(if nf & 1 == 0 { spx!(0) } else { spx!(4104) }, lh(s + 144) as u64);
+                        names::queue_push(if nf & 1 == 0 { spx!(fp, 0) } else { spx!(fp, 4104) }, lh(s + 144) as u64);
                     }
                 }
                 s -= 16;
