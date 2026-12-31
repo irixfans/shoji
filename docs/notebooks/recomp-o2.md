@@ -1,5 +1,14 @@
 # O2 PROM from the decompile-to-Rust pipeline
 
+## 2026-12-31: a stored check for IRIX on the big-endian image
+
+`o2-translated-irix` passed once, QEMU `sgi-origami-11.1.90-24`. The image is `build-image ip32 --big-endian --diagnostic`,
+sha256 `d6f960068aec59188f41125f0dc08288dd9355698e4c4eb7de424b7491182262`, the bytes of the build below. It is not a
+verified PROM: of 1,429 units 41 differ and 107 are unchecked, all 148 taken as passing, and `halt_baddata` traps. The
+check sets `console=d` and `AutoLoad=No` in a copy, types IRIX's boot variables at the command monitor and boots sash
+from the bench's IRIX 6.5.30 disk to `o2-6530 console login:`, with no panic line.
+[Serial log](recomp-o2/be-irix-20261231.boot.txt). Nobody logged in.
+
 ## 2026-12-30: with the device structures through the bus accessors, the little-endian PROM draws its menu
 
 Units from sgi-retools 9f50f24 (chips 0379ecc13837), built by `tools/recomp/run-image.sh` with `recomp/project.toml`'s

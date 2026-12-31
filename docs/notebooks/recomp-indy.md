@@ -1,5 +1,30 @@
 # The Indy PROM from the decompile-to-Rust pipeline
 
+## 2026-12-31: a stored check for IRIX on the big-endian image
+
+`build-image ip24` now takes `--big-endian`, and `indy-translated-irix` passed once on iris `v2026.12.29`. The image,
+sha256 `55e00d83a07413edc3305bc5031273f903e3f870c9f7816f4da02dcec66714e8`, is diagnostic, not a verified PROM: of 1,188
+units 59 differ and 118 are unchecked, all 177 taken as passing, and `sysinit_bfc00624`, `PowerDown` and `halt_baddata`
+trap. With `AutoLoad=Y` and `console=d` in battery RAM it boots IRIX 6.5.22 from a copy of the bench's disk to
+`indy-6522 console login:`. [Serial log](recomp-indy/be-irix-20261231.boot.txt). Nobody logged in, and the PROM menu is
+not part of the check.
+
+## 2026-12-31: the PROM menu with newer units stops before it is drawn
+
+A diagnostic run, not a check, and no pin moved. Units of sgi-retools `a321c57` with chips `0379ecc13837`, every one taken
+as passing (68 differ, 109 unchecked), linked big-endian with `--trap-missing`. All compile and only `halt_baddata` traps:
+`sysinit` and `Halt` are no longer missing. With `AutoLoad=Y` this image boots IRIX to the login prompt.
+
+With `AutoLoad=N`, on a serial or a graphics console, it prints `Running power-on diagnostics...` and then
+`shoji: exception 0000000c bfc13a18 087fefec`. SGI's PROM with the same battery RAM shows its menu, answers `help`,
+`hinv`, `printenv`, `version` and `ls` at the command monitor, and boots IRIX from Start System.
+
+The fault is a store in the unit for 0xbfc009d4 (`differs`), called from the unit for 0xbfc00828. It builds a stack
+address from its own return address, which the translation takes as 0, so the store goes to 0x087fefec instead of
+KSEG1. The unit also cannot move the stack pointer, and the unit for 0xbfc00624 takes its return address as 0 too.
+With a scratch copy of 0xbfc009d4 given the return address 0xbfc00000, the next fault is a jump to address 0
+(`exception 00000008 00000000 00000000`); its cause was not found. The menu was not reached.
+
 ## 2026-12-26: a missing routine's trap is reported after BEV is clear
 
 SGI's RAM vector set-up (0xbfc0edf8) passes its check but copies vector code from flash addresses where our image has

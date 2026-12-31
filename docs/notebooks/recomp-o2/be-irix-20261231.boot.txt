@@ -1,0 +1,45 @@
+
+
+
+                         Running power-on diagnostics...
+
+
+
+System Maintenance Menu
+
+1) Start System
+2) Install System Software
+3) Run Diagnostics
+4) Recover System
+5) Enter Command Monitor
+
+Option? 5
+Command Monitor.  Type "exit" to return to the menu.
+> setenv SystemPartition dksc(0,1,8)
+> setenv OSLoader sash
+> setenv OSLoadPartition dksc(0,1,0)
+> setenv OSLoadFilename /unix
+> ls dksc(0,1,8)
+dksc(0,1,8):
+ide  sash
+> boot
+136992+22896+3248+341792+49584d+4620+6880 entry: 0x8ffa5e50
+Standalone Shell SGI Version 6.5 ARCS   Jul 20, 2006 (32 Bit)
+sash: boot -f dksc(0,1,0)/unix
+3900140+455252 entry: 0x80012310
+IRIX Release 6.5 IP32 Version 07202013 System V
+Copyright 1987-2006 Silicon Graphics, Inc.
+All Rights Reserved.
+
+The system is coming up.
+
+network: WARNING: o2-6530's Internet address is the default.
+Using standalone network mode.
+Warning:  Internet Gateway web server running as root.
+          Use "chkconfig webface_apache off" to disable.
+Starting new eventmond...
+System change detected.
+
+
+
+o2-6530 console login: 

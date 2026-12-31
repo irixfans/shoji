@@ -1,0 +1,10 @@
+# origin/main db3170f7a plus the branch adding the check.
+# The image is diagnostic: 148 of 1429 units differ or are unchecked and are taken as passing.
+main = "db3170f7a"
+qemu = "sgi-origami-11.1.90-24"
+iris = "v2026.12.29"
+
+[[run]]
+check = "o2-translated-irix"
+date = 2026-12-31T06:33:34-07:00
+verdict = "pass"
