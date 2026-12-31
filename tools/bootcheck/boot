@@ -172,7 +172,8 @@
 #          indigo2-serial (indy-serial on iris's indigo2_ip22 with ip22/setup-indigo2's answer set, whose tree lists the SCC's channels as the Indy's; not run)
 #          indigo2-gdi, indigo2-gl-scene, indigo2-restart, indigo2-stop, indigo2-audio-install (indy-gdi-scene, indy-gl-scene, indy-restart, indy-stop and indy-audio-install on iris's indigo2_ip22, on indigo2-setup's disk; not run)
 #          indigo2-sound (indy-audio on the disk indigo2-audio-install made: INSTALL_DISK=its disk/big.img; not run)
-#          indigo2-desktop-384m (indigo2-desktop with banks of 64, 64, 128 and 128 MiB on indigo2-setup's disk; winmsd and the layer must report 384 MiB)
+#          indigo2-desktop-384m (indigo2-desktop with banks of 64, 64, 128 and 128 MiB on indigo2-setup's disk; winmsd and the layer must report 384 MiB),
+#          indigo2-desktop-384m-3banks (the same with three banks of 128 MiB; needs an iris that keeps the PROM's parked bank sizes)
 #          indigo2-scsi2-disk (indigo2-desktop's machine and disk with a 16 MiB FAT disk (volume IP22SCSI2, one 1 MiB file) on the HPC3's second SCSI port, iris's [scsi.18]: the stage lists it
 #          under the second adapter and reads its sector 0, and NT's wd33c93.sys copies the file to D: from the second bus, which the host compares with the original)
 #          indy-net, indigo2-net (the Indy, or the Indigo2 on iris's indigo2_ip22, as indy-desktop with seeq8003.sys from their Setup's [Network] section: NT's ping
@@ -619,7 +620,8 @@ case $check in o2-r10000-prom-desktop) check=o2-prom-desktop; export DEVARC_O2_M
 # the R5000 variants are the desktop checks on iris's R5000 (Count at 90 MHz): their own check files (the part's names and rate), the same machine and Setup disk
 case $check in indy-r5000-desktop|indigo2-r5000-desktop) check=${check/-r5000/}; export DEVARC_CPU=r5000 ;; esac
 # the large-memory check is indigo2-desktop with 384 MiB; its 128 MiB banks are 2 and 3, as iris cuts bank 2 to 64 MiB when banks 0 and 1 are placed first
-case $check in indigo2-desktop-384m) check=indigo2-desktop; export DEVARC_BANKS=64,64,128,128 ;; esac
+case $check in indigo2-desktop-384m) check=indigo2-desktop; export DEVARC_BANKS=64,64,128,128 ;;
+  indigo2-desktop-384m-3banks) check=indigo2-desktop; export DEVARC_BANKS=128,128,128 ;; esac
 # o2-net-node is o2-net with the bench macenet, which ignores the PROM's eaddr, so only the node's address block can start the adapter
 node_only=""
 case $check in o2-net-node) check=o2-net node_only=1 ;; esac

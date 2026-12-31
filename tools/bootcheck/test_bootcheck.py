@@ -1259,7 +1259,7 @@ class Ip22PromRouteTest(unittest.TestCase):
 
     INDY = ("indy-audio-install", "indy-audio", "indy-desktop", "indy-dump", "indy-gdi-scene", "indy-gl-scene", "indy-net", "indy-poweroff", "indy-profile",
             "indy-profile-floor", "indy-r5000-desktop", "indy-restart", "indy-serial", "indy-stop")
-    INDIGO2 = ("indigo2-audio-install", "indigo2-desktop", "indigo2-desktop-384m", "indigo2-dump", "indigo2-gdi", "indigo2-gl-scene", "indigo2-net", "indigo2-poweroff", "indigo2-profile",
+    INDIGO2 = ("indigo2-audio-install", "indigo2-desktop", "indigo2-desktop-384m", "indigo2-desktop-384m-3banks", "indigo2-dump", "indigo2-gdi", "indigo2-gl-scene", "indigo2-net", "indigo2-poweroff", "indigo2-profile",
                "indigo2-r5000-desktop", "indigo2-restart", "indigo2-scsi2-disk", "indigo2-serial", "indigo2-sound", "indigo2-stop")
 
     def builds(self, check, **env):
@@ -6093,7 +6093,7 @@ class Ip22Ip32DispatchTest(unittest.TestCase):
         "o2-net": "o2-setup", "o2-serial": "o2-setup", "o2-poweroff": "o2-setup",
     }
     # boot rewrites these to o2-prom-desktop before it dispatches; the dualboot halves are verified by the dualboot run and never booted on their own
-    REWRITTEN = ("indy-r5000-desktop", "indigo2-r5000-desktop", "indigo2-desktop-384m", "o2-r10000-prom-desktop", "o2-net-node", "o2-input", "o2-prom-dualboot", "o2-prom-dualboot-irix-half", "o2-prom-dualboot-mismatch", "o2-prom-dualboot-mismatch-autoload", "o2-prom-irix", "o2-return", "o2-sgi-prom-irix", "indy-translated-irix", "o2-translated-irix", "indy-dump", "indy-profile", "indy-profile-floor", "indigo2-dump", "indigo2-profile", "o2-dump", "o2-profile", "o2-highmem", "indy-ntfs-dump", "indigo2-ntfs-dump", "o2-ntfs-dump")
+    REWRITTEN = ("indy-r5000-desktop", "indigo2-r5000-desktop", "indigo2-desktop-384m", "indigo2-desktop-384m-3banks", "o2-r10000-prom-desktop", "o2-net-node", "o2-input", "o2-prom-dualboot", "o2-prom-dualboot-irix-half", "o2-prom-dualboot-mismatch", "o2-prom-dualboot-mismatch-autoload", "o2-prom-irix", "o2-return", "o2-sgi-prom-irix", "indy-translated-irix", "o2-translated-irix", "indy-dump", "indy-profile", "indy-profile-floor", "indigo2-dump", "indigo2-profile", "o2-dump", "o2-profile", "o2-highmem", "indy-ntfs-dump", "indigo2-ntfs-dump", "o2-ntfs-dump")
     # the Setup checks that exist on the repository: indigo2-setup has no check file yet
     HAVE = {"indy-setup", "o2-setup", "o2-16-setup", "o2-32-setup"}
 
@@ -7693,16 +7693,21 @@ class Ip22SecondScsiDiskTest(unittest.TestCase):
 class Ip22LargeMemoryTest(unittest.TestCase):
     def test_the_check_wants_the_sum_of_the_banks_boot_gives_it_and_setup_runs_without_them(self):
         boot = (HERE / "boot").read_text()
-        banks = re.search(r"indigo2-desktop-384m\) check=indigo2-desktop; export DEVARC_BANKS=([0-9,]+)", boot)[1]
+        for check in ("indigo2-desktop-384m", "indigo2-desktop-384m-3banks"):
+            with self.subTest(check):
+                self.wants_the_sum(boot, check)
+        self.assertIn("-u DEVARC_BANKS SETUP_INNER=1", boot)
+
+    def wants_the_sum(self, boot, check):
+        banks = re.search(check + r"\) check=indigo2-desktop; export DEVARC_BANKS=([0-9,]+)", boot)[1]
         mib = sum(int(b) for b in banks.split(","))
         self.assertTrue(256 < mib <= 384, banks)
-        c = bc.tomllib.loads((HERE / "checks" / "indigo2-desktop-384m.toml").read_text())
+        c = bc.tomllib.loads((HERE / "checks" / f"{check}.toml").read_text())
         self.assertIn(f"board Indigo2 \\(IP22\\), CPU R4400, RAM {mib} MiB", [m["re"] for m in c["marker"]])
         report = f"==== winmsd\nPhysical Memory (K)\n   Total: {mib * 1024:,}\n==== end\n"
         ram = {"fact": [f for f in c["fact"] if f.get("section") == "winmsd"]}
         self.assertEqual(bc.facts_problems(ram, report), [])
         self.assertTrue(bc.facts_problems(ram, report.replace(f"{mib * 1024:,}", "262,144")))
-        self.assertIn("-u DEVARC_BANKS SETUP_INNER=1", boot)
 
 
 class Ip22CpuVariantTest(unittest.TestCase):
