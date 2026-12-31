@@ -1111,7 +1111,9 @@ fn link_program(
             let aliased = kind.width == 4 && kind.alias.is_some_and(|x| a.checked_sub(x).is_some_and(|o| sgi.contains(&(load + o)) && !is_code(load + o)));
             aliased || kind.ram.as_ref().is_some_and(|r| r.contains(&a))
         };
-        let at = data_address(n).filter(|a| (sgi.contains(a) && !is_code(*a)) || uncached(*a) || flat(*a));
+        // the O2's RAM below the PROM, where SGI's code keeps the frame buffer's tile list
+        let below = |a: u64| kind.layout == Layout::O2 && (0x8000_0000 + UNCACHED..load + UNCACHED).contains(&a);
+        let at = data_address(n).filter(|a| (sgi.contains(a) && !is_code(*a)) || uncached(*a) || flat(*a) || below(*a));
         symbols.extend(at.map(|a| (n.clone(), a)));
         at.is_none()
     });

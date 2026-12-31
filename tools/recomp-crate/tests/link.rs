@@ -197,6 +197,33 @@ fn links_packs_and_runs_from_the_entry_in_both_byte_orders() {
     }
 }
 
+// units give one structure a type each, so the generator leaves such a call to the linker; and SGI's units name
+// RAM below the PROM through its uncached alias (the GBE tile list)
+#[test]
+fn a_call_left_to_the_linker_and_ram_below_the_prom_resolve() {
+    const NODE: &str = "#[repr(C)]\npub struct node {\n    pub word: u32,\n}\n";
+    let entry = format!(
+        r#"extern "C" {{
+    fn leaf(a0: *mut node) -> u32;
+    static mut g_a0d60000: u32;
+}}
+{NODE}#[no_mangle]
+pub unsafe extern "C" fn start() {{
+    let mut n = node {{ word: 41 }};
+    core::ptr::write_volatile(core::ptr::addr_of_mut!(g_a0d60000), leaf(&mut n));
+    core::ptr::write_volatile(0x80002000u32 as *mut u32, core::ptr::read_volatile(core::ptr::addr_of!(g_a0d60000)));
+    loop {{}}
+}}
+"#
+    );
+    let leaf = format!(
+        "{NODE}#[inline(never)]\n#[no_mangle]\npub unsafe extern \"C\" fn leaf(a0: *mut node) -> u32 {{\n    core::ptr::read_volatile(&(*a0).word) + 1\n}}\n"
+    );
+    let (_, ok, said) = run("by-symbol", "mips", &[(0x8100_0000, &entry), (0x80ff_0000, &leaf)]);
+    assert!(ok, "{said}");
+    assert!(said.contains("unresolved: 0 code, 0 data"), "{said}");
+}
+
 #[test]
 fn unresolved_names_are_listed_with_their_callers_and_nothing_is_written() {
     let entry = r#"extern "C" {
