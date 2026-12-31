@@ -163,7 +163,7 @@ extern "C" {
 extern "C" fn disk_read(unit: u32, lba: u32, buf: *mut u8, blocks: u32) -> u32 {
     let ok = unsafe {
         let cdb = core::ptr::addr_of!(g_8105b5b8) as *mut _;
-        crate::routines::fn_81028c0c(unit as *mut core::ffi::c_void, buf as u32, lba, blocks as i32, cdb)
+        crate::routines::disk_transfer(unit as *mut core::ffi::c_void, buf as u32, lba, blocks as i32, cdb)
     };
     u32::from(ok == 0)
 }
@@ -180,7 +180,7 @@ unsafe fn scan(mut node: u32, count: &mut usize) {
             let cd = kind == CDROM_CONTROLLER;
             let unit = open_unit(controller, target);
             // u32::MAX: READ CAPACITY failed
-            let blocks = if unit == 0 { u32::MAX } else { crate::routines::fn_8102992c(unit as *mut core::ffi::c_void) };
+            let blocks = if unit == 0 { u32::MAX } else { crate::routines::read_capacity(unit as *mut core::ffi::c_void) };
             if blocks != u32::MAX {
                 let block_size = word(unit + U_BLOCK_SIZE);
                 let mut info = DiskInfo { controller, target, kind: if cd { 5 } else { 0 }, unit, block_size, blocks, id: [0; 40] };

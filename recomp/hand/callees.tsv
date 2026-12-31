@@ -8,3 +8,5 @@
 0x81000994	boot_tune
 0x81039ac0	run_startup
 0x81016568	split_descriptor
+0x81028c0c	disk_transfer
+0x8102992c	read_capacity
