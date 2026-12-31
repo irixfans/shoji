@@ -1,0 +1,13 @@
+main = "6ddce301d"
+qemu = "sgi-origami-11.1.90-24"
+iris = "2311cb13d"
+
+[[run]]
+check = "origin300-setup"
+date = 2026-12-31T09:52:08-07:00
+verdict = "pass"
+
+[[run]]
+check = "tezro-setup"
+date = 2026-12-31T09:52:11-07:00
+verdict = "pass"

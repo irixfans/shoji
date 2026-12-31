@@ -80,8 +80,24 @@ About 7 percent, on a host with a load average of 155 to 185 on 224 processors. 
 
 The decision stands: the race is NT's, and the disk ships with the stop as a known issue.
 
+## Update 2026-12-31: the host's huge pages
+
+QEMU asks the host for transparent huge pages on guest RAM, and a host short of free 2 MiB pages compacts memory while the guest processor waits. The 0.1.3 Tezro disk was booted 80 times with the guide's machine, alternating, one job each and at most eight at once (evidence `ip35-host-huge-pages-20261231`).
+
+| Huge pages for QEMU | Finished | Reached the desktop | STOP 0x3B | Median time to the desktop |
+|---|---|---|---|---|
+| On, as QEMU asks | 40 | 35 | 5 | 83 s |
+| Off | 40 | 40 | 0 | 42 s |
+
+- Observed: all five saved RAM images hold the exception record above, a read of address 4 at `0xDE0167F8`.
+- The difference in stops is suggestive only: Fisher's exact test, two-sided, gives p = 0.055.
+- **Inferred**: huge pages caused the slow first-touch pages of the 2026-12-29 update. No stop has been traced with them off.
+
+The decision stands. The Tezro checks turn huge pages off for QEMU; the race is still there.
+
 ## Links
 
 - [origint notebook 2026-11-25](../notebooks/origint.md)
+- Evidence `ip35-host-huge-pages-20261231` (five RAM images, consoles, tally, scripts, README) in the evidence store
 - Evidence `tezro-stop3b-20261229` (two RAM images, registers, timing traces, readers, README) in the evidence store
 - Evidence `stop3b-origin300-20261218` (RAM image, console, reader script, README) in the evidence store

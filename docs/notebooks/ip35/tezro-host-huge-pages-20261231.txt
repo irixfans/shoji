@@ -1,0 +1,87 @@
+Boots of the shoji 0.1.3 Tezro disk, 2026-12-31. thp: huge pages as QEMU asks; nothp: off. secs: start to the desktop, or to the stop.
+time 1 thp ok rc=0 secs=78.9 start=08:58:05 load=176.13
+time 2 nothp ok rc=0 secs=45.1 start=08:58:15 load=175.86
+time 3 thp ok rc=0 secs=83.4 start=08:59:05 load=176.69
+time 4 nothp ok rc=0 secs=44.9 start=08:59:25 load=182.94
+time 5 thp ok rc=0 secs=88.4 start=09:00:30 load=172.03
+time 6 nothp ok rc=0 secs=57.3 start=09:00:30 load=172.03
+rate 1 thp ok rc=0 secs=95.2 start=09:03:50 load=180.07 THP_enabled:1
+rate 2 nothp ok rc=0 secs=66.9 start=09:03:50 load=180.07 THP_enabled:0
+rate 3 thp ok rc=0 secs=104.7 start=09:04:00 load=170.45 THP_enabled:1
+rate 4 nothp ok rc=0 secs=41.9 start=09:07:50 load=165.15 THP_enabled:0
+rate 5 thp STOP 0x0000003B rc=0 secs=47.0 start=09:07:50 load=165.15 THP_enabled:1
+rate 6 nothp ok rc=0 secs=45.8 start=09:08:35 load=182.24 THP_enabled:0
+rate 7 thp ok rc=0 secs=83.7 start=09:11:35 load=184.71 THP_enabled:1
+rate 8 nothp ok rc=0 secs=51.2 start=09:11:55 load=177.29 THP_enabled:0
+rate 9 thp ok rc=0 secs=94.8 start=09:12:21 load=176.45 THP_enabled:1
+rate 10 nothp ok rc=0 secs=45.0 start=09:12:25 load=179.77 THP_enabled:0
+rate 11 thp ok rc=0 secs=86.3 start=09:12:25 load=179.77 THP_enabled:1
+rate 12 nothp ok rc=0 secs=54.3 start=09:12:35 load=187.26 THP_enabled:0
+rate 13 thp ok rc=0 secs=71.0 start=09:13:00 load=203.75 THP_enabled:1
+rate 14 nothp ok rc=0 secs=41.9 start=09:13:10 load=200.82 THP_enabled:0
+rate 15 thp ok rc=0 secs=90.9 start=09:13:15 load=206.12 THP_enabled:1
+rate 16 nothp ok rc=0 secs=42.1 start=09:13:40 load=216.97 THP_enabled:0
+rate 17 thp ok rc=0 secs=89.4 start=09:14:00 load=215.91 THP_enabled:1
+rate 18 nothp ok rc=0 secs=39.5 start=09:14:00 load=215.91 THP_enabled:0
+rate 19 thp ok rc=0 secs=83.7 start=09:14:00 load=215.91 THP_enabled:1
+rate 20 nothp ok rc=0 secs=39.0 start=09:14:10 load=211.06 THP_enabled:0
+rate 21 thp ok rc=0 secs=150.9 start=09:14:10 load=211.06 THP_enabled:1
+rate 22 nothp ok rc=0 secs=39.0 start=09:14:16 load=210.73 THP_enabled:0
+rate 23 thp ok rc=0 secs=141.7 start=09:14:25 load=216.80 THP_enabled:1
+rate 24 nothp ok rc=0 secs=45.2 start=09:14:40 load=221.37 THP_enabled:0
+rate 25 thp ok rc=0 secs=115.3 start=09:14:50 load=217.43 THP_enabled:1
+rate 26 nothp ok rc=0 secs=42.3 start=09:14:55 load=222.52 THP_enabled:0
+rate 27 thp STOP 0x0000003B rc=0 secs=54.5 start=09:15:05 load=223.88 THP_enabled:1
+rate 28 nothp ok rc=0 secs=45.4 start=09:15:25 load=227.21 THP_enabled:0
+rate 29 thp ok rc=0 secs=105.9 start=09:15:30 load=226.79 THP_enabled:1
+rate 30 nothp ok rc=0 secs=42.6 start=09:15:40 load=227.82 THP_enabled:0
+rate 31 thp ok rc=0 secs=98.6 start=09:16:10 load=220.27 THP_enabled:1
+rate 32 nothp ok rc=0 secs=39.1 start=09:16:16 load=222.33 THP_enabled:0
+rate 33 thp ok rc=0 secs=74.2 start=09:16:25 load=217.21 THP_enabled:1
+rate 34 nothp ok rc=0 secs=48.2 start=09:16:45 load=215.36 THP_enabled:0
+rate 35 thp STOP 0x0000003B rc=0 secs=42.9 start=09:16:56 load=212.71 THP_enabled:1
+rate 36 nothp ok rc=0 secs=42.0 start=09:16:56 load=212.71 THP_enabled:0
+rate 37 thp ok rc=0 secs=70.3 start=09:16:56 load=212.71 THP_enabled:1
+rate 38 nothp ok rc=0 secs=45.0 start=09:17:21 load=205.18 THP_enabled:0
+rate 39 thp ok rc=0 secs=68.8 start=09:17:35 load=202.04 THP_enabled:1
+rate 40 nothp ok rc=0 secs=38.8 start=09:17:45 load=200.29 THP_enabled:0
+rate 41 thp ok rc=0 secs=82.8 start=09:17:50 load=199.87 THP_enabled:1
+rate 42 nothp ok rc=0 secs=48.2 start=09:18:01 load=187.46 THP_enabled:0
+rate 43 thp ok rc=0 secs=79.7 start=09:18:01 load=187.46 THP_enabled:1
+rate 44 nothp ok rc=0 secs=38.8 start=09:18:06 load=185.42 THP_enabled:0
+rate 45 thp ok rc=0 secs=77.0 start=09:18:10 load=188.19 THP_enabled:1
+rate 46 nothp ok rc=0 secs=42.0 start=09:18:10 load=188.19 THP_enabled:0
+rate 47 thp STOP 0x0000003B rc=0 secs=48.0 start=09:18:25 load=181.50 THP_enabled:1
+rate 48 nothp ok rc=0 secs=38.9 start=09:18:45 load=185.51 THP_enabled:0
+rate 49 thp ok rc=0 secs=67.4 start=09:18:51 load=186.03 THP_enabled:1
+rate 50 nothp ok rc=0 secs=38.8 start=09:19:01 load=184.08 THP_enabled:0
+rate 51 thp ok rc=0 secs=64.4 start=09:19:01 load=184.08 THP_enabled:1
+rate 52 nothp ok rc=0 secs=42.0 start=09:19:16 load=190.92 THP_enabled:0
+rate 53 thp ok rc=0 secs=57.7 start=09:19:26 load=195.93 THP_enabled:1
+rate 54 nothp ok rc=0 secs=38.9 start=09:19:25 load=195.93 THP_enabled:0
+rate 55 thp ok rc=0 secs=83.2 start=09:19:26 load=195.93 THP_enabled:1
+rate 56 nothp ok rc=0 secs=41.9 start=09:19:30 load=194.17 THP_enabled:0
+rate 57 thp STOP 0x0000003B rc=0 secs=36.1 start=09:19:40 load=187.20 THP_enabled:1
+rate 58 nothp ok rc=0 secs=39.0 start=09:20:00 load=181.58 THP_enabled:0
+rate 59 thp ok rc=0 secs=57.8 start=09:20:16 load=179.69 THP_enabled:1
+rate 60 nothp ok rc=0 secs=38.7 start=09:20:20 load=182.75 THP_enabled:0
+rate 61 thp ok rc=0 secs=67.6 start=09:20:26 load=179.49 THP_enabled:1
+rate 62 nothp ok rc=0 secs=38.8 start=09:20:26 load=179.49 THP_enabled:0
+rate 63 thp ok rc=0 secs=82.8 start=09:20:26 load=179.49 THP_enabled:1
+rate 64 nothp ok rc=0 secs=38.7 start=09:20:40 load=182.44 THP_enabled:0
+rate 65 thp ok rc=0 secs=60.7 start=09:21:00 load=176.45 THP_enabled:1
+rate 66 nothp ok rc=0 secs=38.8 start=09:21:05 load=179.14 THP_enabled:0
+rate 67 thp ok rc=0 secs=64.4 start=09:21:20 load=175.25 THP_enabled:1
+rate 68 nothp ok rc=0 secs=38.8 start=09:21:35 load=170.52 THP_enabled:0
+rate 69 thp ok rc=0 secs=76.7 start=09:21:50 load=164.73 THP_enabled:1
+rate 70 nothp ok rc=0 secs=38.9 start=09:21:50 load=164.73 THP_enabled:0
+rate 71 thp ok rc=0 secs=84.7 start=09:21:51 load=164.73 THP_enabled:1
+rate 72 nothp ok rc=0 secs=51.5 start=09:22:01 load=164.70 THP_enabled:0
+rate 73 thp ok rc=0 secs=77.7 start=09:22:05 load=165.52 THP_enabled:1
+rate 74 nothp ok rc=0 secs=38.9 start=09:22:16 load=166.12 THP_enabled:0
+rate 75 thp ok rc=0 secs=101.7 start=09:22:16 load=166.12 THP_enabled:1
+rate 76 nothp ok rc=0 secs=42.3 start=09:22:26 load=163.71 THP_enabled:0
+rate 77 thp ok rc=0 secs=81.6 start=09:22:31 load=165.42 THP_enabled:1
+rate 78 nothp ok rc=0 secs=57.3 start=09:22:56 load=167.66 THP_enabled:0
+rate 79 thp ok rc=0 secs=64.6 start=09:23:26 load=174.58 THP_enabled:1
+rate 80 nothp ok rc=0 secs=38.8 start=09:23:55 load=173.13 THP_enabled:0
