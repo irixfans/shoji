@@ -103,6 +103,21 @@ not in this repository. `extract.sh` lists the kit paths it expects under the
 `no_std` Rust driver (`rustdrv.sys`, in `tools/toolchain/rust-driver`). Both load and run on NT 4.0 for MIPS under
 QEMU's `magnum` machine.
 
+## What proves a change
+
+shoji is done for a machine when NT installs and reaches the desktop from shoji's own PROM, HAL and drivers on
+emulated SGI hardware, and other people can install it from a published release. Only work that moves a machine
+toward that is gated:
+
+- CI runs `tools/build check` on every push.
+- A change to a PROM, HAL or driver lands after one guest boot on each machine it affects, and an independent review.
+  Docs, tooling and status changes need neither.
+- A release is one install and one boot to the desktop per machine, from the published build. Status pages and run
+  records are regenerated then, not on every branch.
+
+Each machine boots with the display, disk and network boards SGI sold for it. A generic PC card such as `cirrus-vga`
+is for bring-up, or for a machine with no SGI board route; QEMU's emulator-only `-device VGA` is not used.
+
 ## Licence
 
 BSD 3-Clause. See [LICENSE](../LICENSE).
