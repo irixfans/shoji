@@ -8793,7 +8793,7 @@ class Ip27LittleEndianPromChecksTest(unittest.TestCase):
 class CheckTextRunStateTest(unittest.TestCase):
     # These said "Never run" or "Not run" after the status pages recorded passes (octane-prom-desktop 2026-12-11, the Origin 300 pair on an earlier disk).
     def test_a_check_that_has_passed_does_not_say_it_never_ran(self):
-        le = [f"{m}-le-prom-desktop" for m in ("origin300", "fuel", "origin350", "tezro", "onyx350")]
+        le = [f"{m}-le-prom-desktop" for m in ("origin300", "fuel", "origin350", "tezro", "onyx350", "origin200", "origin200-mp", "origin2000", "origin2000-mp2", "onyx2")]
         for check in ("octane-prom-desktop", "octane2-prom-desktop", "origin300-prom-desktop", "origin300-return", *le):
             with self.subTest(check):
                 about = tomllib.loads((CHECKS / f"{check}.toml").read_text())["about"]

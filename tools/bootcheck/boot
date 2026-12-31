@@ -193,7 +193,7 @@
 #          blue STOP screen must replace the desktop and the pointer; needs BUILD/drivers/crime.sys, crime.dll and BUILD/tests/stopdesk.exe; from the rebuilt PROM)
 #          origin200-le-prom-desktop, origin200-mp-le-prom-desktop, origin2000-le-prom-desktop, origin2000-mp2-le-prom-desktop, onyx2-le-prom-desktop (each its *-prom-desktop twin's disk and screens from the
 #          little-endian IP27 PROM rebuild (ip27/prom, nt-handover) as the node's own flash: tools/pack/ip27le.py makes the flash and run-qemu.py ip27le binds it, so no shim runs;
-#          needs IP27PROM_PAYLOAD, QEMU with commit `26d07c743ec` and IO6_PROM for the Origin 2000 and Onyx2; stops at the TLB test until FW-IP27-04 is done)
+#          needs IP27PROM_PAYLOAD, QEMU with commit `26d07c743ec` and IO6_PROM for the Origin 2000 and Onyx2)
 #          indy-le-prom-desktop (the Indy's desktop reached through the little-endian Indy PROM rebuild (ip22/prom, nt-handover) and devarc's ip22chain layer:
 #          tools/pack/ip22dual.py makes the one-image flash, SGI's PROM (IP24PROM_PAYLOAD) compressed behind the little-endian PROM, whose Config.BE test at the
 #          reset vector takes the CPU to the little-endian half; iris leaves the MC's banks empty at reset and the PROM brings the controller up, and then
@@ -1282,7 +1282,7 @@ ip27_setup_for() {
   origin2000-mp2-net) want=origin2000-mp2-setup ;;
   origin2000-audio-install) want=origin2000-rad4km-setup ;;
   # the way back leaves each node's flash set to start big-endian, so the image must hold SGI's half as well as ours
-  origin2000-mp2-return) why="a flash image both byte orders can start (the IP27 dual image does not fit and has no little-endian start code, FW-X03) and a little-endian PROM that gets past the TLB test (FW-IP27-04): the way back rewrites sector 0 of every node's flash, and a little-endian-only flash leaves the big-endian start nothing to run" ;;
+  origin2000-mp2-return) why="a flash image both byte orders can start (the IP27 dual image does not fit and has no little-endian start code, FW-X03): the way back rewrites sector 0 of every node's flash, and a little-endian-only flash leaves the big-endian start nothing to run" ;;
   origin200-audio|origin2000-audio|origin2000-audio-bus1|onyx2-audio)
     [ -n "${INSTALL_DISK:-}" ] || why="the audio driver installed through the Multimedia applet's driver disk: run ${1%-audio*}-audio-install, then INSTALL_DISK=its disk/big.img" ;;
   *) echo "boot: $1 is not an Origin 200, Origin 2000 or Onyx2 check" >&2; return 2 ;;
