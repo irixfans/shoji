@@ -3,6 +3,7 @@
 
     o2flash.py check IMAGE [--stock STOCK]    each route's verdict; exit status 1 when the image itself is bad
     o2flash.py hex IMAGE OUT.hex --stock STOCK   Intel HEX for the stock first stage's serial recovery loader
+    o2flash.py env IMAGE OUT --env NAME=VALUE... the image with its variables replaced by the defaults and these
 
 STOCK is the stock image the target holds: SGI's `ip32prom.image` (with its 0x100-byte `PROM` header) or a raw
 flash dump. The procedure is docs/designs/o2-flash-install.md. The routes:
@@ -44,6 +45,16 @@ def programmed_end(flash):
     """The first page boundary after the last byte that is not erased."""
     n = len(flash.rstrip(bytes([pack.FILL])))
     return pack.align_up(n, PAGE)
+
+
+def with_env(image, seeds):
+    """`image` with its env slot rewritten as the PROM writes it: the factory defaults, `seeds` over them."""
+    at = dualpack.find_segment(image, "env")
+    post1 = dualpack.find_segment(image, "post1")
+    if at is None or post1 is None:
+        raise SystemExit("o2flash: no env segment before post1 in the image")
+    seg = pack.env_segment(*pack.load_env_record(pathlib.Path(pack.__file__).with_name("env-record.json")), seeds)
+    return image[:at] + seg + bytes([pack.FILL]) * (post1 - at - len(seg)) + image[post1:]
 
 
 def env_variables(image):
@@ -136,7 +147,14 @@ def main():
     h.add_argument("image", type=pathlib.Path)
     h.add_argument("out", type=pathlib.Path)
     h.add_argument("--stock", type=pathlib.Path, required=True)
+    e = sub.add_parser("env")
+    e.add_argument("image", type=pathlib.Path)
+    e.add_argument("out", type=pathlib.Path)
+    e.add_argument("--env", action="append", required=True, metavar="NAME=VALUE")
     a = ap.parse_args()
+    if a.cmd == "env":
+        a.out.write_bytes(with_env(a.image.read_bytes(), dict(v.split("=", 1) for v in a.env)))
+        return
     image = a.image.read_bytes()
     stock = stock_flash(a.stock.read_bytes()) if a.stock else None
     if a.cmd == "check":

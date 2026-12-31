@@ -112,6 +112,22 @@ class Check(unittest.TestCase):
             o2flash.stock_flash(boxed + b"\0")
 
 
+class Env(unittest.TestCase):
+    def test_seeds_the_defaults_into_the_env_slot_and_nothing_else(self):
+        image = flash()
+        got = o2flash.with_env(image, {"console": "d", "AutoLoad": "No"})
+        self.assertEqual(o2flash.env_variables(got)[:2], ["AutoLoad=No", "console=d"])
+        pack.check_segment("env", got[0x4000:0x4000 + pack.ENV_LENGTH])
+        self.assertEqual(got[0x4000 + pack.ENV_LENGTH:0x4400], bytes([pack.FILL]) * (0x400 - pack.ENV_LENGTH))
+        self.assertEqual((got[:0x4000], got[0x4400:]), (image[:0x4000], image[0x4400:]))
+
+    def test_refuses_an_image_without_an_env_segment(self):
+        img = bytearray(flash())
+        img[0x4000:0x4400] = bytes([pack.FILL]) * 0x400
+        with self.assertRaisesRegex(SystemExit, "no env segment"):
+            o2flash.with_env(bytes(img), {})
+
+
 class Hex(unittest.TestCase):
     def installed(self, image, stock):
         return run_loader(o2flash.intel_hex(image, stock), stock)
