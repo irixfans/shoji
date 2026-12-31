@@ -1094,7 +1094,8 @@ fn link_program(
 
     // a declared name is a routine nobody translated, even one a library happens to have (memcpy)
     let mut missing = undefined(&all)?;
-    missing.extend(source.declared.keys().cloned());
+    // a name the crate has a routine for was declared to be linked by symbol
+    missing.extend(source.declared.keys().filter(|d| !names.values().any(|n| n == *d)).cloned());
     missing.retain(|n| !crate::PROVIDED.contains(&n.as_str()));
     // translated code knows the handler's address by the facts' name, and means the entry that SGI's code had there
     let handler = names.iter().find(|(_, n)| *n == "recomp_exception").and_then(|(a, _)| sgi_names.get(a));

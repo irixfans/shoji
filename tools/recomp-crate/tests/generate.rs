@@ -76,6 +76,19 @@ fn callees_in_the_set_are_imported_and_the_rest_listed() {
 }
 
 #[test]
+fn a_call_that_passes_a_units_own_structure_links_by_symbol() {
+    let def = "#[repr(C)]\npub struct node {\n    pub word: u32,\n}\n";
+    let callee = format!("{def}#[no_mangle]\npub unsafe extern \"C\" fn take(a0: *mut node) -> i32 {{\n    0\n}}\n");
+    let caller = format!(
+        "extern \"C\" {{\n    fn take(a0: *mut node) -> i32;\n}}\n{def}#[no_mangle]\npub unsafe extern \"C\" fn use_it(a0: *mut node) -> i32 {{\n    take(a0)\n}}\n"
+    );
+    let (out, r) = run("structs", &[(0x8100_0000, "pass", &callee), (0x8101_0000, "pass", &caller)], &[]);
+    assert!(r.signatures.is_empty(), "{:?}", r.signatures);
+    let (ok, err) = check(&out);
+    assert!(ok, "{err}");
+}
+
+#[test]
 fn a_routine_that_fails_or_is_skipped_stays_declared() {
     let (out, r) = run("skip", &[(0x8100_0000, "differs", LEAF), (0x8101_0000, "pass", CALLER)], &[]);
     assert_eq!(r.included, 1);

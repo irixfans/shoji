@@ -715,7 +715,13 @@ fn pieces(mut text: String, words: &BTreeSet<u64>) -> Result<String, syn::Error>
 fn module(u: &Unit, set: &BTreeMap<String, &Unit>, shared: &BTreeMap<String, String>, after: &[(&str, &str)]) -> String {
     let mut cut: Vec<Range<usize>> = u.file.attrs.iter().map(|a| a.span().byte_range()).collect();
     let mut uses = BTreeSet::new();
+    let mut imports = BTreeSet::new();
     let mut types = BTreeSet::new();
+    let own: BTreeSet<String> = u.file.items.iter().filter_map(|i| match i {
+        syn::Item::Struct(s) => Some(s.ident.to_string()),
+        syn::Item::Union(s) => Some(s.ident.to_string()),
+        _ => None,
+    }).collect();
     for item in &u.file.items {
         match item {
             syn::Item::Type(t) if shared.contains_key(&t.ident.to_string()) => {
@@ -729,7 +735,14 @@ fn module(u: &Unit, set: &BTreeMap<String, &Unit>, shared: &BTreeMap<String, Str
                         let name = f.sig.ident.to_string();
                         // a variadic declaration of a routine taking its argument registers by name links by symbol
                         let by_symbol = |c: &&Unit| f.sig.variadic.is_some() && c.name == name && name != u.name && !c.variadic();
-                        if set.get(&name).is_some_and(|c| !by_symbol(c)) {
+                        // another module's structure of the same name is another type to rustc
+                        let structs = u.signature(&f.sig).split(|c: char| !c.is_alphanumeric() && c != '_').any(|w| own.contains(w));
+                        let linked = structs && name != u.name && set.get(&name).is_some_and(|c| c.name == name);
+                        if linked {
+                            // recomp-link follows `crate::routines::` to what another segment holds
+                            imports.insert(name.clone());
+                        }
+                        if set.get(&name).is_some_and(|c| !by_symbol(c) && !linked) {
                             if name != u.name {
                                 uses.insert(name);
                             }
@@ -758,6 +771,9 @@ fn module(u: &Unit, set: &BTreeMap<String, &Unit>, shared: &BTreeMap<String, Str
             }
             None => out += &format!("use crate::routines::{name};\n"),
         }
+    }
+    for name in imports {
+        out += &format!("use crate::routines::{name} as _;\n");
     }
     if !types.is_empty() {
         out += &format!("use crate::types::{{{}}};\n", Vec::from_iter(types).join(", "));
