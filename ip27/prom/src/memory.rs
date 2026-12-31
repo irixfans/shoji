@@ -5,7 +5,7 @@
 use crate::names;
 use core::arch::{asm, naked_asm};
 use core::mem::MaybeUninit;
-use crate::hw::{rd16, rd32, rd64, rd8, wr16, wr32, wr64, wr8};
+use crate::hw::{cell64, rd16, rd32, rd64, rd8, wr16, wr32, wr64, wr8};
 
 /// Runs `$call`; a negative result leaves the labelled block with -1.
 macro_rules! check {
@@ -221,7 +221,7 @@ unsafe fn verify_alternating_body(fault: *mut u64, lim: &mut Limits, start: u64,
             let len = limit - cur;
             let mut p = cur;
             loop {
-                p = scan_alternating(p, limit, even, odd, mask, fault);
+                p = scan_alternating(p, limit, cell64(even), cell64(odd), cell64(mask), fault);
                 if p >= limit {
                     break;
                 }
@@ -259,7 +259,7 @@ unsafe fn fill_alternating_body(fault: *mut u64, start: u64, end: u64, even: u64
         while cur < end {
             let limit = block_end(cur, end);
             let len = limit - cur;
-            store_alternating(cur, limit, even, odd, fault);
+            store_alternating(cur, limit, cell64(even), cell64(odd), fault);
             cur += ((len + 31) >> 5) << 5;
             if names::poll_link((&raw mut deadline as u64)) != 0 {
                 return -1;
@@ -437,13 +437,13 @@ unsafe fn store_series(mut p: u64, limit: u64, mut pat: u64, step: u64, bits: u6
     }
 }
 
-/// 34 instructions per 32 bytes. Returns the first bad group (or `limit`).
+/// 34 instructions per 32 bytes. Returns the first bad group (or `limit`). The values are in memory order, so the loop reverses nothing.
 #[inline(always)]
 unsafe fn scan_alternating(mut p: u64, limit: u64, even: u64, odd: u64, mask: u64, fault: *mut u64) -> u64 {
     unsafe {
         asm!(
             ".set push", ".set noreorder",
-            "# leasm: swap", "# leasm: cpu {f}",
+            "# leasm: raw",
             "1:",
             "sd {p}, 0({f})",
             "ld {w}, 0({p})",
@@ -492,13 +492,13 @@ unsafe fn scan_alternating(mut p: u64, limit: u64, even: u64, odd: u64, mask: u6
     }
 }
 
-/// 14 instructions per 32 bytes.
+/// 14 instructions per 32 bytes, the values in memory order.
 #[inline(always)]
 unsafe fn store_alternating(mut p: u64, limit: u64, even: u64, odd: u64, fault: *mut u64) -> u64 {
     unsafe {
         asm!(
             ".set push", ".set noreorder",
-            "# leasm: swap", "# leasm: cpu {f}",
+            "# leasm: raw",
             "1:",
             "sd {p}, 0({f})",
             "sd {even}, 0({p})",
@@ -729,6 +729,7 @@ pub unsafe extern "C" fn copy_blocks(src: *const u8, dst: *mut u8, len: u64) {
         ".set push",
         ".set noreorder",
         ".set noat",
+        "# leasm: raw", // a copy keeps the order of what it moves
         "beqz $a2, 2f",
         "nop",
         "daddiu $a2, $a2, 63",

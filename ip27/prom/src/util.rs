@@ -103,6 +103,7 @@ pub unsafe extern "C" fn block_byte_sum(block: *const u64) -> u64 {
         ".set push",
         ".set noreorder",
         ".set noat",
+        "# leasm: raw", // a sum of bytes has no order
         "lui $a2, 0x00ff",
         "li $a3, 128", // doublewords left
         "ori $a2, $a2, 0x00ff",
