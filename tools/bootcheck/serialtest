@@ -48,6 +48,15 @@ KEY_GAP = 0.7  # seconds between typed characters
 POLL = 0.02  # the peer's socket poll, so padding follows the guest closely
 
 
+def connect_unix(c, path):
+    """Connect to a Unix socket whose path may be longer than the 107 bytes an address holds."""
+    d = os.open(path.parent, os.O_PATH)
+    try:
+        c.connect(f"/proc/self/fd/{d}/{path.name}")
+    finally:
+        os.close(d)
+
+
 def pattern() -> bytes:
     """64 lines of 62 printable characters and a CR LF, so ASCII-mode copying leaves them alone."""
     return b"".join(
@@ -221,7 +230,7 @@ def peer(out, secs, delay=6.0, name="b"):
             if c is None:
                 try:
                     c = socket.socket(socket.AF_UNIX)
-                    c.connect(str(sock))
+                    connect_unix(c, sock)
                     c.settimeout(POLL)
                 except OSError:
                     c.close()

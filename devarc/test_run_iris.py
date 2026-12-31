@@ -29,6 +29,49 @@ def config(**env):
     return tomllib.loads(config_text(env))
 
 
+# Binds the sockets the configuration names, as iris does, and answers the CI requests.
+FAKE_IRIS = f"""#!{sys.executable}
+import json, pathlib, socket, sys, threading, time, tomllib
+cfg = tomllib.load(open(sys.argv[sys.argv.index("--config") + 1], "rb"))
+def serve(path, reply):
+    s = socket.socket(socket.AF_UNIX)
+    s.bind(path)
+    s.listen()
+    def run():
+        held = []
+        while True:
+            c = s.accept()[0]
+            held.append(c)
+            if reply:
+                path = json.loads(c.recv(4096)).get("args", {{}}).get("path")
+                if path:
+                    pathlib.Path(path).write_bytes(b"P6 1 1 255 rgb")
+                c.sendall(reply)
+    threading.Thread(target=run, daemon=True).start()
+serve(cfg["serial_socket_a"], b"")
+serve(cfg["serial_socket_b"], b"")
+serve(cfg["ci_socket"], b"ok\\n")
+monitor = socket.create_server(("127.0.0.1", int(sys.argv[sys.argv.index("--monitor-port") + 1])))
+time.sleep(60)
+"""
+
+
+class LongWorkPath(unittest.TestCase):
+    def test_a_work_directory_past_the_socket_path_limit_still_runs(self):
+        with tempfile.TemporaryDirectory() as base:
+            work = pathlib.Path(base) / ("w" * 120)
+            work.mkdir()
+            fake = work / "iris"
+            fake.write_text(FAKE_IRIS)
+            fake.chmod(0o755)
+            env = {"PATH": os.environ["PATH"], "TMPDIR": str(work), "DEVARC_LE_FLASH": "/f/flash.bin",
+                   "DEVARC_SHOT": str(work / "s.png"), "DEVARC_SERIAL_A": str(work / "a.sock"),
+                   "DEVARC_MON": "wait 0", "DEVARC_SCRIPT": f"shot {work}/t.png"}
+            run = subprocess.run([sys.executable, str(HERE / "run-iris.py"), str(fake), "o", "vh", str(work / "serial.log"), "1"],
+                                 env=env, capture_output=True, text=True, timeout=50)
+        self.assertEqual((run.returncode, run.stdout.split()), (0, ["ok"]), run.stderr)
+
+
 class MonitorPort(unittest.TestCase):
     def test_a_port_someone_else_listens_on_is_never_chosen(self):
         # iris runs on with no monitor when the port is taken, and the keys then go to the other listener

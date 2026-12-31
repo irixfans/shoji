@@ -260,12 +260,12 @@ def config_text(env, out, vh, log, sock, ci_sock):
     # DEVARC_GRAPHICS=xz puts iris's Express board in the graphics slot; DEVARC_SERIAL_A=PATH serves SCC channel A on a Unix socket
     if env.get("DEVARC_GRAPHICS"):
         extra += GRAPHICS.format(board=env["DEVARC_GRAPHICS"])
-    serial_a = f'serial_socket_a = "{os.path.abspath(env["DEVARC_SERIAL_A"])}"\n' if env.get("DEVARC_SERIAL_A") else ""
+    serial_a = f'serial_socket_a = "{env["DEVARC_SERIAL_A"]}"\n' if env.get("DEVARC_SERIAL_A") else ""
     screen = env.get("DEVARC_SHOT") or env.get("DEVARC_VIDEO")
     flash = env.get("DEVARC_LE_FLASH")
     if not flash:
         sys.exit("run-iris: DEVARC_LE_FLASH, the one-image flash, is needed: SGI's stock PROM flips a little-endian start back, so no run boots it to NT")
-    boot = LE_BOOT.format(flash=os.path.abspath(flash), nvram=f"{os.path.dirname(sock)}/nvram.bin")
+    boot = LE_BOOT.format(flash=os.path.abspath(flash), nvram=os.path.join(os.path.dirname(sock), "nvram.bin"))
     return CONFIG.format(banks=env.get("DEVARC_BANKS", "128, 128"), sock=sock, log=log, extra=extra, serial_a=serial_a, boot=boot, headless="false" if screen else "true",
                          ci=CI.format(sock=ci_sock) if screen else "", noaudio="" if audio else "no_audio = true\n")
 
@@ -315,14 +315,19 @@ def main():
     iris, out, vh, log = (os.path.abspath(a) for a in sys.argv[1:5])
     secs = float(sys.argv[5]) if len(sys.argv) > 5 else 120
     with tempfile.TemporaryDirectory(dir=os.environ.get("TMPDIR")) as d:
-        sock = f"{d}/ser"
+        # a Unix socket path holds 107 bytes: iris binds names relative to its cwd, and we connect through a descriptor for it
+        near = f"/proc/self/fd/{os.open(d, os.O_PATH)}"
+        sock, ci = f"{near}/ser", f"{near}/ci"
         cfg = f"{d}/iris.toml"
         if os.path.exists(log):
             os.unlink(log)
         shot = os.environ.get("DEVARC_SHOT")
         video = os.environ.get("DEVARC_VIDEO")
         audio = os.environ.get("DEVARC_AUDIO")
-        open(cfg, "w").write(config_text(own_irix_disk(os.environ, d), out, vh, log, sock, f"{d}/ci"))
+        settings = own_irix_disk(os.environ, d)
+        if settings.get("DEVARC_SERIAL_A"):
+            settings = {**settings, "DEVARC_SERIAL_A": os.path.relpath(settings["DEVARC_SERIAL_A"], d)}
+        open(cfg, "w").write(config_text(settings, out, vh, log, "ser", "ci"))
         write_le_eerom(f"{d}/nvram.bin.cpu-eerom", int(os.environ.get("DEVARC_EEROM_WORD0", "0xfbff"), 16))
         if os.environ.get("DEVARC_NVRAM_SEED"):
             shutil.copyfile(os.environ["DEVARC_NVRAM_SEED"], f"{d}/nvram.bin")
@@ -357,8 +362,8 @@ def main():
                     break
                 time.sleep(0.1)
             if shot or video:  # --ci parks the CPU until told to start
-                ci_call(f"{d}/ci", {"cmd": "start"})
-            rec = videorec().start("ci", f"{d}/ci", log) if video else None
+                ci_call(ci, {"cmd": "start"})
+            rec = videorec().start("ci", ci, log) if video else None
             c = socket.socket(socket.AF_UNIX)
             c.connect(sock)
             c.settimeout(0.5)
@@ -397,7 +402,7 @@ def main():
                                 pass
                         continue
                     if cmd.startswith("shot "):
-                        print(ci_call(f"{d}/ci", {"cmd": "screenshot", "args": {"path": os.path.abspath(cmd[5:])}}))
+                        print(ci_call(ci, {"cmd": "screenshot", "args": {"path": os.path.abspath(cmd[5:])}}))
                         continue
                     m.sendall(cmd.encode() + b"\n")
                     time.sleep(1)
@@ -407,7 +412,7 @@ def main():
                         pass
                 if os.environ.get("DEVARC_SCRIPT"):
                     bc = bootcheck()
-                    bc.run_script(os.environ["DEVARC_SCRIPT"], Console(m, d), end, log + ".failed.png")
+                    bc.run_script(os.environ["DEVARC_SCRIPT"], Console(m, near), end, log + ".failed.png")
                 until = os.environ.get("DEVARC_UNTIL", "").encode()
                 # the log file is the record: the socket may have been dropped while nobody read it
                 def wait_until():
@@ -429,18 +434,18 @@ def main():
                     # what the guest was doing when the supply stayed on
                     for req in ({"cmd": "status"}, {"cmd": "screenshot", "args": {"path": os.path.abspath(log + ".failed.png")}}):
                         try:
-                            print(ci_call(f"{d}/ci", req))
+                            print(ci_call(ci, req))
                         except OSError as e:
                             print(f"run-iris: {req['cmd']}: {e}")
                     sys.exit("run-iris: iris never noted a power-off from the guest")
             elif shot:
-                print(ci_call(f"{d}/ci", {"cmd": "screenshot", "args": {"path": os.path.abspath(shot)}}))
+                print(ci_call(ci, {"cmd": "screenshot", "args": {"path": os.path.abspath(shot)}}))
         finally:
             if rec:
                 rec.stop()  # while iris still answers, so the video ends on the last screen
             if os.environ.get("DEVARC_STATE_OUT"):
                 # iris writes the battery RAM and the 93CS56 to their files only on request or when it stops, and we kill it
-                for ask in (lambda: ci_call(f"{d}/ci", {"cmd": "rtc-save"}), lambda: connect_monitor(p, mport).sendall(b"nveeprom save\n")):
+                for ask in (lambda: ci_call(ci, {"cmd": "rtc-save"}), lambda: connect_monitor(p, mport).sendall(b"nveeprom save\n")):
                     try:
                         ask()
                     except (OSError, SystemExit):
