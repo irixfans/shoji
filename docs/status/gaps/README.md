@@ -106,14 +106,14 @@ Code items (`needs_code`) by size. S is under a day, M is several files in one c
 | Stream | S | M | L | total |
 |---|---|---|---|---|
 | [firmware](firmware.md) | 6 | 6 | 11 | 23 |
-| [graphics](graphics.md) | 0 | 1 | 0 | 1 |
+| [graphics](graphics.md) | 0 | 0 | 1 | 1 |
 | [ip22](ip22.md) | 1 | 0 | 1 | 2 |
 | [ip27](ip27.md) | 0 | 0 | 0 | 0 |
 | [ip30](ip30.md) | 0 | 0 | 0 | 0 |
 | [ip32](ip32.md) | 0 | 0 | 0 | 0 |
 | [ip35](ip35.md) | 0 | 1 | 0 | 1 |
 | this page (TOOL) | 0 | 1 | 0 | 1 |
-| **all** | **7** | **9** | **12** | **28** |
+| **all** | **7** | **8** | **13** | **28** |
 
 ## Guest-run sweep
 

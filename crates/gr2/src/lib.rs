@@ -21,6 +21,7 @@ pub mod palette;
 pub mod probe;
 pub mod refresh;
 pub mod start;
+pub mod stream;
 pub mod text;
 pub mod timing;
 pub mod token;

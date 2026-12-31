@@ -18,6 +18,9 @@ Design: [graphics-gr2](../../docs/designs/graphics-gr2.md), step 1 and the conso
   PROM's, with it) by SHA-256.
 - `load`: `load_hq2` and `load_ge7` store and read back as the vendor loaders do. The GE7 verify walk applies the
   `0x7f` and `0x03dfffff` masks.
+- `stream`: the recorded-store stream of the `TOKENS` escape ([design 8.3](../../docs/designs/graphics-gr2.md)): each record is checked against the slots
+  with a word in the 6.5 `hq2.bin`, and `gdi`'s head replays a good stream through the FIFO writer only while the full microcode runs. Nothing starts
+  the full microcode or records a stream yet, so no board has run it.
 - `bringup`: the text-mode start as an ordered list of ops, executed by `text_start` on a `Bus` (the window plus the MC reset and
   the INT2 latch pulse, which the HAL supplies because they differ by host). Boards below revision 4 and from 4 up differ in the
   clock load (a 56-bit serial store, LSB first) and the display-ID tables; both are ops. Tests record the sequence against the one

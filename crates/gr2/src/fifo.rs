@@ -58,16 +58,7 @@ impl Fifo {
         }
         let mut at = 0;
         while at < cmds.len() {
-            let need = cmds[at].len() as u32;
-            let space = &mut self.space;
-            let room = match self.wait.run(b, |b| Some(space.free(b)).filter(|&f| f >= need)) {
-                Ok(f) => f as usize,
-                Err(_) => {
-                    self.acct.dead = 1;
-                    return Err(Error::Timeout);
-                }
-            };
-            let mut left = room;
+            let mut left = self.room(b, cmds[at].len())?;
             while at < cmds.len() && cmds[at].len() <= left {
                 left -= cmds[at].len();
                 self.store(b, &cmds[at]);
@@ -77,6 +68,31 @@ impl Fifo {
             self.acct.burst_open = 0;
         }
         Ok(())
+    }
+
+    /// Stores a recorded run of at most the FIFO's depth, every word to `addr`, once there is room for all of it.
+    pub fn send_run<B: Io + Stall>(&mut self, b: &mut B, addr: u64, words: &[u32]) -> Result<(), Error> {
+        if self.acct.is_dead() {
+            return Err(Error::Dead);
+        }
+        self.room(b, words.len())?;
+        for &w in words {
+            b.write32(self.space.base + addr, w);
+            self.acct.sent += 1;
+        }
+        b.sync();
+        Ok(())
+    }
+
+    fn room<B: Io + Stall>(&mut self, b: &mut B, need: usize) -> Result<usize, Error> {
+        let space = &mut self.space;
+        match self.wait.run(b, |b| Some(space.free(b)).filter(|&f| f >= need as u32)) {
+            Ok(f) => Ok(f as usize),
+            Err(_) => {
+                self.acct.dead = 1;
+                Err(Error::Timeout)
+            }
+        }
     }
 
     fn store<B: Io>(&mut self, b: &mut B, c: &Cmd) {

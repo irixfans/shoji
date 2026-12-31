@@ -688,3 +688,51 @@ fn a_board_without_the_copy_slot_declines_a_copy_and_stores_nothing() {
     assert!(!c.copy(Point { x: 0, y: 0 }, Rect::new(8, 8, 16, 16)));
     assert_eq!(c.stores(), 0);
 }
+
+/// A record header: `n` operands for the FIFO address `addr`.
+const fn record(addr: u64, n: u32) -> u32 {
+    ((addr - FIFO) / 4) as u32 | n << 15
+}
+
+/// The shared word that says which microcode runs.
+const STATE: u64 = 0x1fffc;
+
+#[test]
+fn a_recorded_stream_is_replayed_to_its_addresses_without_overrunning_the_fifo() {
+    let mut rig = Rig::new(64, 48);
+    rig.mem.insert(STATE, 2);
+    rig.drain = 5;
+    // a colour clear (token, then the data port) and then vertices
+    let mut words = vec![record(0x42410, 1), 9, record(0x4277c, 3), 1, 2, 3];
+    let mut want = vec![(0x42410, 9), (0x4277c, 1), (0x4277c, 2), (0x4277c, 3)];
+    for i in 0..40 {
+        words.extend([record(0x4498c, 3), i, i + 1, i + 2]);
+        want.extend([(0x4498c, i), (0x4498c, i + 1), (0x4498c, i + 2)]);
+    }
+    let mut c = chip(rig);
+    assert!(c.gl_tokens(&words));
+    assert_eq!(c.b.log, want);
+    assert!(!c.b.overflowed);
+}
+
+#[test]
+fn a_bad_stream_or_a_console_board_stores_nothing() {
+    let good = [record(0x42410, 1), 9];
+    let mut rig = Rig::new(64, 48);
+    rig.mem.insert(STATE, 1);
+    let mut c = chip(rig);
+    assert!(!c.gl_tokens(&good), "console microcode");
+    c.b.mem.insert(STATE, 2);
+    for (bad, why) in [
+        (&[record(0x4018c, 1), 0][..], "slot 99 without a vertex form"),
+        (&[record(0x4064c, 1), 0], "slot 403 has no word"),
+        (&[record(0x42410, 2), 9], "short"),
+        (&[record(0x42410, 0)], "no operands"),
+        (&[record(0x42410, 1) | 1 << 21, 9], "another kind"),
+    ] {
+        let words = [&good[..], bad].concat();
+        assert!(!c.gl_tokens(&words), "{why}");
+    }
+    assert_eq!(c.b.stores(), 0);
+    assert!(c.gl_tokens(&good));
+}

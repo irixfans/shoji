@@ -6,11 +6,14 @@ use crate::cursor::{self, Adjust, Picture, GLYPH_WORDS};
 use crate::fifo::Fifo;
 use crate::load::has_copy;
 use crate::probe::{attach, Board, ProbeError};
+use crate::start::STATE_FULL;
+use crate::stream;
 use crate::timing::Rate;
 use crate::token::{cmov2i, color, copy_lines, data_port, drawchar, rectcopy, recti2d_top, Cmd, STRIP_ROWS, STRIP_WIDTH};
 use crate::Window;
 use cmd_core::{Error, Stall};
 use gdi_core::{Chip as GdiChip, Glyph, Mirror, Point, Pointer, Rect};
+use gr2_defs::ge7;
 use crate::Lane;
 use mmio::Io;
 
@@ -288,6 +291,21 @@ impl<B: Io + Stall> GdiChip for Chip<B> {
         }
         self.flush();
         ok && self.fault.is_none()
+    }
+
+    /// A recorded stream, replayed only onto the full microcode and only when every record is good.
+    fn gl_tokens(&mut self, mut words: &[u32]) -> bool {
+        if self.fault.is_some() || self.win.rd(&mut self.b, ge7::ucode_ready::OFFSET) != STATE_FULL || !stream::valid(words) {
+            return false;
+        }
+        while let Some((addr, operands, rest)) = stream::split(words) {
+            if let Err(e) = self.fifo.send_run(&mut self.b, addr, operands) {
+                self.fault = Some(e);
+                return false;
+            }
+            words = rest;
+        }
+        true
     }
 
     fn glyph_accel(&self) -> bool {

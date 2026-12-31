@@ -291,7 +291,7 @@ impl<C: Chip> Platform<C> {
     }
 
     /// The `TOKENS` escape: `body` is little-endian words, which go to the chip as a context's run. A body that is not whole words or is over
-    /// `MAX_TOKEN_WORDS` is refused untouched, so a board never sees half a command from a bad caller.
+    /// `MAX_TOKEN_WORDS` is refused untouched, so a bad length stores nothing. Whether a run holds whole commands is the chip's check.
     pub fn gl_tokens(&mut self, ctx: u32, body: &[u8]) -> i32 {
         use crate::glesc::wire;
         let n = body.len() / 4;
