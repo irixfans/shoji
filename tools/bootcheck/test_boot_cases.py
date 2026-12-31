@@ -2,6 +2,7 @@
 """boot's case arms against the check files (python3 -m unittest test_boot_cases). bash prints the script back
 (`declare -f`), so comments and quoting are gone and each arm's patterns are one line."""
 import fnmatch
+import os
 import pathlib
 import re
 import subprocess
@@ -110,6 +111,14 @@ class Checks(unittest.TestCase):
             table = {p for s, f, _, patterns, _ in ARMS if f == function and s == "$1" for p in patterns}
             missing = sorted(n for n, final in routed.items() if final.startswith(prefixes) and final not in table | listed)
             self.assertEqual(missing, [], function)
+
+
+class HugePages(unittest.TestCase):
+    def test_boot_turns_them_off_for_qemu_on_every_machine_but_the_origin_300(self):
+        env = {k: v for k, v in os.environ.items() if k != "DEVARC_NO_THP"}
+        for check, off in (("o2-desktop", True), ("origin200-desktop", True), ("tezro-setup", True), ("octane-desktop", True), ("origin300-desktop", False)):
+            trace = subprocess.run(["bash", "-x", str(HERE / "boot"), "--print-resources", check], env=env, capture_output=True, text=True, check=True).stderr
+            self.assertEqual("export DEVARC_NO_THP=1" in trace, off, check)
 
 
 if __name__ == "__main__":

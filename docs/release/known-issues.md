@@ -3,7 +3,7 @@
 ## All machines
 
 - STOP 0x0000000A on a machine with two or more processors, while Setup builds the disk. It hit 3 of 29 multiprocessor installs in the last test run. It is a fault in NT 4.0 itself. Start the install again.
-- The same STOP 0x0000000A can stop a ready-made disk on a two-processor machine as it starts, at the logon dialog or just after logon. It stopped the Origin 300 disk in both of its 0.1.2 test boots. Restart the emulator; the disk is not damaged.
+- The same STOP 0x0000000A can stop a ready-made disk on a two-processor machine as it starts, at the logon dialog or just after logon. It stopped the Origin 300 disk in both of its 0.1.2 test boots, and 5 of 25 boots of the 0.1.3 disk with the host's transparent huge pages off for QEMU, against 0 of 25 with them on. Restart the emulator; the disk is not damaged.
 - STOP 0x0000003B while a two-processor machine starts. It is a fault in NT's `win32k.sys`, common with a single-threaded emulator. Restart.
 - The same STOP 0x0000003B can stop the ready-made Tezro disk before the logon box. On a busy host it hit 5 of 40 test boots, and none of 40 with the host's transparent huge pages turned off for QEMU. That is too few boots to call it a cure. We think huge pages let the host hold up a processor while it finds memory, but no stop has been traced that way. Other hosts may differ. Restart the emulator.
 - Setup can stall on a busy host. Click the Setup window. On the licence page, press Page Down again until F8 is offered.
