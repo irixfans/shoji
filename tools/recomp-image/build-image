@@ -58,7 +58,7 @@ def main():
     parser.add_argument("-w", "--work", required=True, type=pathlib.Path)
     parser.add_argument("--diagnostic", action="store_true",
                         help="take every unit as passing the check and trap on missing routines; the image is not a verified PROM")
-    args = parser.parse_args()
+    args = parser.parse_intermixed_args()
     pin = pins()
     stock = pathlib.Path(args.stock or variable("IP24PROM_PAYLOAD", "your stock 512 KiB Indy PROM image, or give it as an argument"))
     retools = variable("SGI_RETOOLS_DIR", "a clone of sgi-retools")
