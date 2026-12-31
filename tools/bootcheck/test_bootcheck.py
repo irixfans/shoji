@@ -1327,6 +1327,31 @@ class OctaneLogonCropTest(unittest.TestCase):
             self.assertTrue(x >= 324 or x + w <= 276 or y >= 253 or y + h <= 202, s["crop"])
 
 
+class IndyTranslatedDesktopTest(unittest.TestCase):
+    """indy-translated-desktop boots the user's translated Indy image and proves what indy-desktop proves."""
+    BOOT = (HERE / "boot").read_text()
+
+    def test_it_proves_the_screens_and_guest_facts_indy_desktop_does(self):
+        check, desktop = (bc.tomllib.loads((CHECKS / f"indy-{n}.toml").read_text()) for n in ("translated-desktop", "desktop"))
+        self.assertEqual((check["screen"], check["fact"]), (desktop["screen"], desktop["fact"]))
+        res = [m["re"] for m in check["marker"]]
+        self.assertTrue(any(r.startswith("entered from the PROM: layer") for r in res))
+        self.assertFalse(any("handing over to the ARC layer" in r for r in res), "ip22/prom's line; the translated PROM has none")
+
+    def test_without_the_image_it_is_refused_and_sizing_still_works(self):
+        with tempfile.TemporaryDirectory() as d:
+            env = dict(PATH="/usr/bin:/bin", WORK=f"{d}/w", BUILD=d, NT_KITS=d)
+            for image in ({}, {"IP24_TRANSLATED_IMAGE": f"{d}/absent.bin"}):
+                r = subprocess.run(["bash", str(HERE / "boot"), "indy-translated-desktop"], env={**env, **image}, capture_output=True, text=True)
+                self.assertEqual(r.returncode, 2, r.stderr)
+                self.assertIn("IP24_TRANSLATED_IMAGE", r.stderr)
+            r = subprocess.run(["bash", str(HERE / "boot"), "--print-resources", "indy-translated-desktop"], env=env, capture_output=True, text=True)
+            self.assertEqual(r.returncode, 0, r.stderr)
+
+    def test_the_image_is_the_flash_iris_starts(self):
+        self.assertIn('cp "$ip22_image" "$out/devarc/flash-ip24.bin"', self.BOOT)
+
+
 class BootResourcesTest(unittest.TestCase):
     """boot --print-resources sizes a Slurm job without any input a real run needs and without touching the work directory."""
 
@@ -5927,7 +5952,7 @@ class Ip22Ip32DispatchTest(unittest.TestCase):
     BOOT = (HERE / "boot").read_text()
     FUNCS = boot_funcs("setup_src", "express_files", "ip22_ip32_setup_for")
     MAPPED = {
-        "indy-desktop": "indy-setup", "indy-prom-desktop": "indy-setup", "indy-le-prom-desktop": "indy-setup", "indy-os-type": "indy-setup", "indy-return": "indy-setup", "indy-var": "indy-setup", "indigo2-var": "indigo2-setup", "indy-serial": "indy-setup", "indy-restart": "indy-setup", "indy-gdi-scene": "indy-setup",
+        "indy-desktop": "indy-setup", "indy-prom-desktop": "indy-setup", "indy-le-prom-desktop": "indy-setup", "indy-translated-desktop": "indy-setup", "indy-os-type": "indy-setup", "indy-return": "indy-setup", "indy-var": "indy-setup", "indigo2-var": "indigo2-setup", "indy-serial": "indy-setup", "indy-restart": "indy-setup", "indy-gdi-scene": "indy-setup",
         "indy-gl-scene": "indy-setup", "indy-stop": "indy-setup", "indy-audio-install": "indy-setup",
         "indigo2-desktop": "indigo2-setup", "indigo2-prom-desktop": "indigo2-setup", "indigo2-le-prom-desktop": "indigo2-setup", "indigo2-os-type": "indigo2-setup", "indigo2-return": "indigo2-setup", "indigo2-express-desktop": "indigo2-express-setup",
         "indigo2-express-gdi": "indigo2-express-setup", "indigo2-express-gdi-kernel": "indigo2-express-setup", "indigo2-express-gl-scene": "indigo2-express-setup", "indigo2-express-stop": "indigo2-express-setup", "indigo2-express-poweroff": "indigo2-express-setup",
