@@ -339,3 +339,15 @@ Seen and not fixed:
 - The two new rules for big-endian byte places see only constant addresses and literal stores. A pointer built at run
   time that reads part of a word is still wrong on a little-endian CPU.
 - Not listened to: the boot sounds, some of whose ranges chips now types as bytes. Not run: hardware, QEMU.
+
+## 2026-12-30: a boot check for the translated image
+
+`indy-translated-desktop` passed once on iris `v2026.12.29`. It takes the image from `IP24_TRANSLATED_IMAGE`. This one
+was built fresh: units of `r35` taken as passing, facts of chips `81d9b0a4b874`, `--trap-missing` (three routines
+trap), and `ip22chain` with `FEATURES=,newport` through `--layer`. Its screens and guest facts are `indy-desktop`'s:
+identifier `SGI-IP22`, `MIPS-R4400`, 1 processor, build 1381, Service Pack 1, uniprocessor. The kept Setup disk on the
+bench had another key, so `indy-setup` ran first and passed, on a private disk directory.
+
+[Serial log](recomp-indy/indy-translated-desktop-20261230.boot.txt).
+
+![the desktop](recomp-indy/indy-translated-desktop-20261230.png)

@@ -151,7 +151,8 @@ recomp-link CRATE ip22/prom/targets/TARGET.json OUT --facts IMAGE --segment FILE
 
 `--layer` puts the NT ARC layer (`sh devarc/build.sh ip22chain OUT`, `OUT/layer-ip22.bin`) in a flash slot of a
 little-endian image: a table on a 256-byte boundary and after it the record page and the layer, as
-[`tools/pack/layerslot.py`](../tools/pack/layerslot.py) lays them out, in the largest free run left.
+[`tools/pack/layerslot.py`](../tools/pack/layerslot.py) lays them out, in the largest free run left. The boot check
+`indy-translated-desktop` boots such an image, named by `IP24_TRANSLATED_IMAGE`, to the NT desktop.
 
 `IMAGE` is `ip24prom-5.3revb10.bin` under the facts' `ip22/generated` and `FILE` your own 512 KiB image. The image is flat
 at 0xbfc00000, with pointers SGI stored through the cached window at 0x9fc00000 kept there; `.bss` is at 0xa8720000, and
