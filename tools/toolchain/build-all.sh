@@ -113,7 +113,7 @@ in_tooling() {
   (cd /src/ip30/setup && python3 -m unittest)
   (cd /src/ip32/setup && python3 -m unittest)
   (cd /src/ip32/smoke && python3 -m unittest)
-  (cd /src/devarc && python3 -m unittest test_o2_cache_keys test_o2_serial_nodes test_o2_net_node test_o2prom_clock test_o2_byte_order test_o2_cold_reset test_o2_scsi test_flash_lane test_flash_conf test_isp_wait test_ip27_park test_ip30_park test_ip35_park test_prelude test_console_log test_stop_dump test_launch_capture test_run_iris)
+  (cd /src/devarc && python3 -m unittest test_o2_cache_keys test_o2_serial_nodes test_o2_net_node test_o2prom_clock test_o2_byte_order test_o2_cold_reset test_o2_scsi test_flash_lane test_flash_conf test_isp_wait test_ip27_park test_ip30_park test_ip35_park test_prelude test_console_log test_stop_dump test_launch_capture test_no_thp test_run_iris)
   for d in crime kona odsy; do (cd /src/drivers/$d && python3 -m unittest test_oemsetup); done
   (cd /src/drivers/crime && python3 -m unittest test_ship)
   (cd /src/drivers/mgras && python3 -m unittest test_display_inf)

@@ -40,6 +40,8 @@ DEVARC_INPUT="SECONDS:COMMAND|..." sends monitor commands (keys, mouse) at those
 DEVARC_STOP_AFTER=N the run ends N seconds after its last event instead of at SECONDS.
 DEVARC_UNTIL_LOG=TEXT ends the run once the console log shows TEXT (SECS still caps it), DEVARC_STOP_AFTER seconds later.
 DEVARC_QUIT=1 asks QEMU to quit through the monitor at the end, so its files are closed cleanly, before the kill.
+DEVARC_NO_THP=1 turns transparent huge pages off for QEMU. QEMU asks for them, and a host short of free 2 MiB pages can then stall
+a guest processor each time it touches new memory.
 DEVARC_EXPECT_EXIT=FILE: after the script, waits for QEMU to quit by itself (a guest power-off asks it to) until the run's time is up, and writes
 what happened to FILE (see wait_exit) for a check's blob. Nothing is sent to the monitor once QEMU has gone.
 DEVARC_STOP_DUMP=FILE ends the run at the first "*** STOP:" the console shows and saves the guest's RAM (physical 0 up to DEVARC_MEM, at
@@ -59,6 +61,7 @@ DEVARC_SCRIPT="STEP|STEP|..." runs after the timed events: the steps `bootcheck 
 tools/bootcheck/bootcheck), which wait for screens, send keys, type text and save screendumps. If one never finishes the
 screen is saved in SERIAL.LOG.failed.ppm.
 """
+import ctypes
 import glob
 import hashlib
 import importlib.machinery
@@ -546,6 +549,21 @@ def o2_timer(qemu, extra):
     return ",timer-cpu-time=on" if "timer-cpu-time=" in props else ""
 
 
+PR_SET_THP_DISABLE = 41
+
+
+def start_qemu(cmd, **kw):
+    """Starts QEMU, with transparent huge pages off for it when DEVARC_NO_THP is set (exec keeps the setting)."""
+    if os.environ.get("DEVARC_NO_THP"):
+        libc = ctypes.CDLL(None, use_errno=True)
+
+        def thp_off():
+            if libc.prctl(PR_SET_THP_DISABLE, 1, 0, 0, 0):
+                raise OSError(ctypes.get_errno(), "prctl(PR_SET_THP_DISABLE)")
+        kw["preexec_fn"] = thp_off
+    return subprocess.Popen(cmd, stdin=subprocess.DEVNULL, **kw)
+
+
 def main():
     board, qemu, flash, disk, log = sys.argv[1:6]
     secs = float(sys.argv[6]) if len(sys.argv) > 6 else 60
@@ -629,7 +647,7 @@ def main():
         LAUNCH_WATCH.clear()
         if board.startswith("ip27"):
             LAUNCH_WATCH.update(log=log, pos=0)
-        p = subprocess.Popen(cmd, stdin=subprocess.DEVNULL)
+        p = start_qemu(cmd)
         hosts = []
         failed = False
         rec = videorec().start("qmp", f"{d}/qmp", log) if os.environ.get("DEVARC_VIDEO") else None
