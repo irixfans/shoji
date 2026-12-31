@@ -168,6 +168,9 @@ pub fn map_crash_dump(m: &Mdl, va: u32, want: u32, direct_reg: u32, first_entry:
 }
 
 fn map_with(m: &Mdl, va: u32, want: u32, direct_reg: u32, first_entry: u32, entries: u32, dump: bool) -> Option<Mapped> {
+    // diskdump.sys passes `StartVa` plus the bytes already mapped and leaves the MDL's offset out
+    let start_va = if dump { m.start_va.wrapping_sub(m.byte_offset) } else { m.start_va };
+    let m = &Mdl { start_va, ..*m };
     let in_mdl = map_run(m, va, want);
     let (phys, run) = in_mdl.or_else(|| unmapped_run(va, want).filter(|_| dump))?;
     if let (Some(l), Some(_)) = (logical(phys, direct_reg), logical(phys + run as u64 - 1, direct_reg)) {
@@ -280,6 +283,23 @@ mod tests {
         let m = mdl(0x8, 0x12, &[0x100]);
         let got = map_crash_dump(&m, 0x80a3_b000, 0x12, 0, 0, 0).unwrap();
         assert_eq!(got, Mapped { pci: 0x80a3_b000, len: 0x12, entries: None, pages: 0 });
+    }
+
+    #[test]
+    fn a_dump_counts_from_the_mdls_start_whatever_its_offset() {
+        // the write NT made after a piece of the pagefile that ends inside a page: its MDL's StartVa has the offset in it already
+        let pages: [u32; 8] = core::array::from_fn(|i| 0x216f + i as u32);
+        let m = Mdl { start_va: 0x0208_1c00, byte_offset: 0xc00, byte_count: 0x7400, pages: &pages };
+        let got = map_crash_dump(&m, 0x0208_1c00, 0x7400, 0, 0, 0).unwrap();
+        assert_eq!(got, Mapped { pci: 0x8216_fc00, len: 0x7400, entries: None, pages: 0 });
+        assert_eq!(map(&m, 0x0208_1000, 0x7400, 0, 0, 0), None, "outside a dump that is before the buffer");
+        // the same on node 1, through two reserved entries at a time
+        let pages: [u32; 8] = core::array::from_fn(|i| 0x10_0004 + i as u32);
+        let m = Mdl { pages: &pages, ..m };
+        let got = map_crash_dump(&m, 0x0208_1c00, 0x7400, 0, 3, 2).unwrap();
+        assert_eq!(got, Mapped { pci: bridge::translated_pci(3, 0xc00), len: 0x1400, entries: Some((3, 0)), pages: 2 });
+        let got = map_crash_dump(&m, 0x0208_3000, 0x6000, 0, 3, 2).unwrap();
+        assert_eq!(got, Mapped { pci: bridge::translated_pci(3, 0), len: 0x2000, entries: Some((3, 2)), pages: 2 });
     }
 
     #[test]
