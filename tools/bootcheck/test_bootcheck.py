@@ -1424,6 +1424,30 @@ class O2TranslatedIrixTest(unittest.TestCase):
         self.assertIn('o2flash.py" env "$IP32_TRANSLATED_BE_IMAGE" "$out/prom.bin" --env console=d --env AutoLoad=No', self.BOOT)
 
 
+class IndyTranslatedIrixTest(unittest.TestCase):
+    """indy-translated-irix boots the user's big-endian translated image to IRIX's login."""
+    BOOT = (HERE / "boot").read_text()
+
+    def test_it_proves_irix_reaches_its_login_cleanly(self):
+        c = bc.tomllib.loads((CHECKS / "indy-translated-irix.toml").read_text())
+        self.assertEqual([m["re"] for m in c["marker"]], [r"IRIX Release 6\.5 IP22", "console login:"])
+        self.assertEqual([a["re"] for a in c["absent"]], [r"((ALERT|PANIC): |XFS internal error).*", r"shoji: exception"])
+
+    def test_without_the_image_it_is_refused_and_sizing_still_works(self):
+        with tempfile.TemporaryDirectory() as d:
+            env = dict(PATH="/usr/bin:/bin", WORK=f"{d}/w", BUILD=d, NT_KITS=d, IRIS="/nonexistent")
+            for image in ({}, {"IP24_TRANSLATED_BE_IMAGE": f"{d}/absent.bin"}):
+                r = subprocess.run(["bash", str(HERE / "boot"), "indy-translated-irix"], env={**env, **image}, capture_output=True, text=True)
+                self.assertEqual(r.returncode, 2, r.stderr)
+                self.assertIn("IP24_TRANSLATED_BE_IMAGE", r.stderr)
+            r = subprocess.run(["bash", str(HERE / "boot"), "--print-resources", "indy-translated-irix"], env=env, capture_output=True, text=True)
+            self.assertEqual((r.returncode, r.stdout), (0, "1 256\n"), r.stderr)
+
+    def test_iris_starts_the_image_big_endian_with_irix_asked_for(self):
+        self.assertIn('indy-nvram-seed "$out/nvram-seed.bin" --os-type irix', self.BOOT)
+        self.assertIn('DEVARC_LE_FLASH=$IP24_TRANSLATED_BE_IMAGE DEVARC_EEROM_WORD0=0x7fff', self.BOOT)
+
+
 class BootResourcesTest(unittest.TestCase):
     """boot --print-resources sizes a Slurm job without any input a real run needs and without touching the work directory."""
 
@@ -6069,7 +6093,7 @@ class Ip22Ip32DispatchTest(unittest.TestCase):
         "o2-net": "o2-setup", "o2-serial": "o2-setup", "o2-poweroff": "o2-setup",
     }
     # boot rewrites these to o2-prom-desktop before it dispatches; the dualboot halves are verified by the dualboot run and never booted on their own
-    REWRITTEN = ("indy-r5000-desktop", "indigo2-r5000-desktop", "indigo2-desktop-384m", "o2-r10000-prom-desktop", "o2-net-node", "o2-input", "o2-prom-dualboot", "o2-prom-dualboot-irix-half", "o2-prom-dualboot-mismatch", "o2-prom-dualboot-mismatch-autoload", "o2-prom-irix", "o2-return", "o2-sgi-prom-irix", "o2-translated-irix", "indy-dump", "indy-profile", "indy-profile-floor", "indigo2-dump", "indigo2-profile", "o2-dump", "o2-profile", "o2-highmem", "indy-ntfs-dump", "indigo2-ntfs-dump", "o2-ntfs-dump")
+    REWRITTEN = ("indy-r5000-desktop", "indigo2-r5000-desktop", "indigo2-desktop-384m", "o2-r10000-prom-desktop", "o2-net-node", "o2-input", "o2-prom-dualboot", "o2-prom-dualboot-irix-half", "o2-prom-dualboot-mismatch", "o2-prom-dualboot-mismatch-autoload", "o2-prom-irix", "o2-return", "o2-sgi-prom-irix", "indy-translated-irix", "o2-translated-irix", "indy-dump", "indy-profile", "indy-profile-floor", "indigo2-dump", "indigo2-profile", "o2-dump", "o2-profile", "o2-highmem", "indy-ntfs-dump", "indigo2-ntfs-dump", "o2-ntfs-dump")
     # the Setup checks that exist on the repository: indigo2-setup has no check file yet
     HAVE = {"indy-setup", "o2-setup", "o2-16-setup", "o2-32-setup"}
 

@@ -207,6 +207,7 @@
 #          origin200-prom-setup-desktop, origin300-prom-setup-desktop (origin200-prom-desktop and origin300-prom-desktop on the disk those Setup checks made, in place of the devarc-route Setup disk)
 #          indy-rom-desktop, indy-rom-blank-iso-setup (indy-le-prom-desktop and indy-blank-iso-setup started from devarc's ip22rom flash,
 #          which holds nothing of SGI's; their own check files' screens and markers. The desktop's Setup disk is the one indy-setup made)
+#          indy-translated-irix (the big-endian Indy PROM translated from SGI's, IP24_TRANSLATED_BE_IMAGE, boots IRIX on iris from the published Indy image (IRIX_DISKS) to its login prompt; needs IRIS)
 #          indy-translated-desktop (indy-le-prom-desktop's machine and Setup disk, started from the Indy PROM translated from SGI's, IP24_TRANSLATED_IMAGE: the image
 #          tools/recomp-image/build-image writes. It holds SGI data, so no run builds it here and it is never committed)
 #          o2-translated-irix (the big-endian O2 PROM translated from SGI's, IP32_TRANSLATED_BE_IMAGE, boots IRIX from the published O2 image (IRIX_DISKS) to its login prompt; needs QEMU_O2)
@@ -346,13 +347,14 @@
 #                   ,slow-start: the Origin 300 stage's boot processor waits 4 s before it clears its data, so the other processor reads the previous boot's SPB
 #   TLB_TRACE=1  (Origin checks) also records QEMU's mips_tlb_write for indices below 8 in $WORK/boot/CHECK/tlb-low.log
 #                and runs `bootcheck tlb` on it (TLB_WIRED, default 5, is the Wired the HAL's budget names)
-#   IRIX_DISKS  (origin300-return, fuel-return, origin350-return, onyx350-return, tezro-return, indy-return, origin200-return, origin2000-return, onyx2-return, o2-return, o2-prom-irix, o2-sgi-prom-irix, octane-sgi-prom-irix, o2-translated-irix) the directory holding the published IRIX images, attached behind a snapshot overlay, so the image is never written (tools/bootcheck/irix-disk.sh): NAME.chd,
+#   IRIX_DISKS  (origin300-return, fuel-return, origin350-return, onyx350-return, tezro-return, indy-return, origin200-return, origin2000-return, onyx2-return, o2-return, o2-prom-irix, o2-sgi-prom-irix, octane-sgi-prom-irix, o2-translated-irix, indy-translated-irix) the directory holding the published IRIX images, attached behind a snapshot overlay, so the image is never written (tools/bootcheck/irix-disk.sh): NAME.chd,
 #               o2-uber-1ee192e6 for the O2, ip35-uber-48e7ad79 for the Origin 300 and the Fuel
 #   AUDIO_CD=1  (the Origin and Origin 300 family audio checks) boot MACHINE-iso-setup's disk, so the audio driver is the family CD's
 #   PROM_OS_TYPE  (the O2 PROM checks) the os_type seeded into the ship image, nt by default; o2-prom-dualboot sets it for each half
 #   PROM_DUAL  (o2-prom-desktop, o2-r10000-prom-desktop) 1: the dual-order image, the big-endian and little-endian rebuilds in one flash (the little-endian CPU boots its half)
 #   IP35PROM_PAYLOAD  (origin300-prom-desktop, fuel-prom-desktop) SGI's IP35 CPU PROM 6.210 payload (promkit's ip35prom.payload.bin), seeded into the node's flash
 #   IP24_TRANSLATED_IMAGE  (indy-translated-desktop) the translated Indy flash image, from tools/recomp-image/build-image
+#   IP24_TRANSLATED_BE_IMAGE  (indy-translated-irix) the same Indy image built with --big-endian
 #   IP32_TRANSLATED_IMAGE  (o2-translated-desktop) the translated O2 flash image, from tools/recomp-image/build-image
 #   IP32_TRANSLATED_BE_IMAGE  (o2-translated-irix) the same, built with --big-endian
 #   IP24PROM_PAYLOAD, IP22PROM_PAYLOAD  (every Indy and Indigo2 check) the user's stock PROM image, which the one-image flash carries compressed behind the little-endian PROM
@@ -1783,6 +1785,23 @@ case $check in octane-sgi-prom-irix)
   DEVARC_MACHINE=octane,graphics=off DEVARC_MEM=512M DEVARC_QUIT=1 DEVARC_STOP_AFTER=15 DEVARC_UNTIL_LOG="login:" EXPECT_SECS=${EXPECT_SECS:-900} \
     DEVARC_PRELUDE='expect:Option? ;sleep:2;send:1' DEVARC_QEMU_ARGS="$irix_args ${BOOT_QEMU_EXTRA-}" \
     python3 "$repo/devarc/run-qemu.py" ip30prom "$QEMU" "$IP30PROM_PAYLOAD" - "$out/serial.log" ${SECS:-1800}
+  "$here/bootcheck" verify "$here/checks/$toml.toml" --log "$out/serial.log"
+  exit ;;
+esac
+
+case $check in indy-translated-irix)
+  [ -z "$print_res" ] || print_resources 1 256M
+  : "${IRIS:?}"
+  [ -f "${IP24_TRANSLATED_BE_IMAGE:-}" ] ||
+    { echo "boot: indy-translated-irix boots the big-endian translated Indy flash image IP24_TRANSLATED_BE_IMAGE names (tools/recomp-image/build-image ip24 --big-endian); unset or not a file" >&2; exit 2; }
+  irix_disk=$(irix_image indy) || exit 2
+  sha256sum "$IP24_TRANSLATED_BE_IMAGE"
+  # a table that asks for irix on the serial console; the CPU-board EEROM word says big-endian
+  "$here/bootcheck" indy-nvram-seed "$out/nvram-seed.bin" --os-type irix
+  export TMPDIR=$WORK/tmp; mkdir -p "$TMPDIR"
+  rm -f "$out/serial.log"
+  DEVARC_LE_FLASH=$IP24_TRANSLATED_BE_IMAGE DEVARC_EEROM_WORD0=0x7fff DEVARC_NVRAM_SEED=$out/nvram-seed.bin DEVARC_IRIX_DISK=$irix_disk \
+    DEVARC_AT="console login:" uv run --script "$repo/devarc/run-iris.py" "$IRIS/iris" "$out" /dev/null "$out/serial.log" ${SECS:-1800}
   "$here/bootcheck" verify "$here/checks/$toml.toml" --log "$out/serial.log"
   exit ;;
 esac
