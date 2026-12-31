@@ -3813,7 +3813,7 @@ unsafe extern "C" fn main_body() -> ! {
                 cs!(names::console_printf, S_DBG_SWITCHES);
             }
             if ld64!(V_LVL) != 0 {
-                let p = rd64(fr!(F_TBL_LEVEL) + (ld64!(V_LVL) << 3));
+                let p = core::ptr::read_volatile((fr!(F_TBL_LEVEL) + (ld64!(V_LVL) << 3)) as *const u64);
                 cs!(names::console_printf, S_DIAG_LEVEL, p, ld64!(V_LVL));
             }
             let f = c!(names::get_f0);
@@ -3821,7 +3821,7 @@ unsafe extern "C" fn main_body() -> ! {
                 cs!(names::console_printf, S_INFO_VERBOSE);
             }
             if ld64!(V_LVL2) != 0 {
-                let p = rd64(fr!(F_TBL_STOP) + (ld64!(V_LVL2) << 3));
+                let p = core::ptr::read_volatile((fr!(F_TBL_STOP) + (ld64!(V_LVL2) << 3)) as *const u64);
                 cs!(names::console_printf, S_STOP_AT, p, ld64!(V_LVL2));
             }
             let f = c!(names::get_f0);
