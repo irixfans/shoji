@@ -14,9 +14,14 @@ used as it is. `DIR` must be new and outside any git tree, and holds SGI code. I
 `localhost/shoji-toolchain` image (`tools/build image`); the first run also builds sgi-retools' images, Ghidra among them.
 
 `--diagnostic` takes every unit as passing the check and turns each missing routine into a trap, and the command says
-how many and which. No image without it links today. The check runs without recorded calls, which are not committed.
+how many and which. No image without it links today.
 `SHOJI_REPRODUCE=NEWDIR python3 -m unittest test_reproducible`, in `tools/recomp-image` under `bootslot`, builds twice
 and compares.
+
+The check can also replay calls recorded from real boots with sgi-retools' recorder
+(`tools/recomp/record`). They hold SGI data, so none are committed, and
+without them more units are unproven. `--calls DIR` gives it every `*.jsonl` in `DIR`, which holds one image's
+recordings, and the command prints each file's sha256: a build's inputs include them.
 
 ## The translated O2 PROM in one command
 

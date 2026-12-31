@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""usage: build-image ip24|ip32 [--diagnostic] [--big-endian] -w WORK [STOCK]
+"""usage: build-image ip24|ip32 [--diagnostic] [--big-endian] [--calls DIR] -w WORK [STOCK]
 
 Builds the little-endian translated Indy (ip24) or O2 (ip32) PROM from your own stock image, STOCK or $IP24PROM_PAYLOAD
 (ip24) or $IP32PROM_IMAGE (ip32), and prints its path and sha256. --big-endian builds the O2's big-endian image instead.
 SGI_RETOOLS_DIR and CHIPS_DIR, and for the O2 CRIME_DIR, are clones of sgi-retools, chips and crime that hold the
 commits in ./pins; only committed files are read from them. WORK is a new directory outside any git tree; it ends up
-holding SGI code."""
+holding SGI code. --calls DIR gives the check the calls sgi-record recorded from this image's boots, every *.jsonl in
+DIR; they hold SGI data and are not committed."""
 import argparse
 import hashlib
 import json
@@ -53,6 +54,16 @@ def link_args(diagnostic):
     return ["--trap-missing"] if diagnostic else []
 
 
+def recorded_calls(directory, out):
+    """Joins the recordings into the one file the check takes and returns each one's sha256."""
+    files = sorted(directory.glob("*.jsonl"))
+    if not files:
+        sys.exit(f"build-image: no *.jsonl recorded calls in {directory}")
+    contents = [path.read_bytes() for path in files]
+    out.write_bytes(b"".join(data if data.endswith(b"\n") else data + b"\n" for data in contents))
+    return [(hashlib.sha256(data).hexdigest(), path) for data, path in zip(contents, files)]
+
+
 def git(directory, *args):
     return subprocess.run(["git", "-C", directory, *args], check=True, stdout=subprocess.PIPE).stdout
 
@@ -69,6 +80,7 @@ def main():
     parser.add_argument("--diagnostic", action="store_true",
                         help="take every unit as passing the check and trap on missing routines; the image is not a verified PROM")
     parser.add_argument("--big-endian", action="store_true", help="the O2's big-endian image, with SGI's Start System")
+    parser.add_argument("--calls", type=pathlib.Path, metavar="DIR", help="recorded calls for the check, every *.jsonl in DIR")
     args = parser.parse_intermixed_args()
     if args.big_endian and args.image != "ip32":
         parser.error("--big-endian is for ip32")
@@ -111,7 +123,12 @@ def main():
     env = dict(os.environ, PATH=f"{work}/bin:{os.environ['PATH']}", RE_ENGINE="podman", CHIPS=chips, IMAGES=str(work / "in"),
                REGISTERS=registers, PROJECT=str(work / "in/project.toml"), RUNTIME=str(work / "in/rt/lib.rs"),
                JOBS=str(len(os.sched_getaffinity(0))), RECOMP_CACHE=str(work / "cargo"), RECOMP_ROOT=str(work))
+    # only what --calls names, so that the inputs printed below are all of them
     env.pop("CALLS", None)
+    used = []
+    if args.calls:
+        used = recorded_calls(args.calls, work / "in/calls.jsonl")
+        env["CALLS"] = str(work / "in/calls.jsonl")
     subprocess.run([work / "retools/tools/recomp/run-image.sh", image["pipeline"], work / "units"], env=env, check=True)
 
     results = json.loads((work / "units/out/check/results.json").read_text())
@@ -131,6 +148,10 @@ def main():
         print(f"DIAGNOSTIC image, not a verified PROM: {unproven} of {len(results)} units did not pass the check and are "
               "taken as passing; these missing routines trap:")
         print((work / "link/traps.tsv").read_text(), end="")
+    for calls_digest, path in used:
+        print(f"recorded calls: {calls_digest}  {path}")
+    if not used:
+        print("recorded calls: none")
     print(f"{digest}  {out}")
 
 

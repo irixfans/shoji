@@ -58,6 +58,25 @@ class Inputs(unittest.TestCase):
                 tool.new_work(pathlib.Path(tmp))
 
 
+class Calls(unittest.TestCase):
+    def test_joins_every_recording_in_name_order_and_names_each(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            given = pathlib.Path(tmp, "given")
+            given.mkdir()
+            (given / "b.jsonl").write_text('{"b":1}\n')
+            (given / "a.jsonl").write_text('{"a":1}')
+            (given / "notes.txt").write_text("not a recording")
+            used = tool.recorded_calls(given, pathlib.Path(tmp, "calls.jsonl"))
+            self.assertEqual(pathlib.Path(tmp, "calls.jsonl").read_text(), '{"a":1}\n{"b":1}\n')
+            self.assertEqual(used, [(hashlib.sha256(b'{"a":1}').hexdigest(), given / "a.jsonl"),
+                                    (hashlib.sha256(b'{"b":1}\n').hexdigest(), given / "b.jsonl")])
+
+    def test_refuses_a_directory_without_recordings(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            with self.assertRaisesRegex(SystemExit, "no \\*.jsonl"):
+                tool.recorded_calls(pathlib.Path(tmp), pathlib.Path(tmp, "calls"))
+
+
 class Diagnostic(unittest.TestCase):
     results = {"0x1": {"status": "differs", "cause": "x"}, "0x2": {"status": "pass"}}
 
