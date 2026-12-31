@@ -1,0 +1,8 @@
+main = "e4642fe51"
+qemu = "sgi-origami-11.1.90-24"
+iris = "2311cb13d"
+
+[[run]]
+check = "origin350-net-address-override"
+date = 2026-12-30T22:02:00-07:00
+verdict = "pass"
