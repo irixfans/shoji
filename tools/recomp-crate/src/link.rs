@@ -287,6 +287,43 @@ fn keep_list(krate: &str, hand: &[String], pointed: &BTreeSet<String>) -> String
     )
 }
 
+/// The input sections a link map lists, by name, with their sizes rounded to their alignment; and `.recomp_keep`'s size.
+fn map_sections(map: &str) -> (BTreeMap<String, u64>, u64) {
+    let (mut routines, mut kept) = (BTreeMap::new(), 0);
+    for line in map.lines() {
+        let f: Vec<&str> = line.split_whitespace().collect();
+        let [_, _, size, align, input] = f[..] else { continue };
+        let Some((_, section)) = input.strip_suffix(')').and_then(|i| i.rsplit_once(":(")) else { continue };
+        let (Ok(size), Ok(align)) = (u64::from_str_radix(size, 16), align.parse::<u64>()) else { continue };
+        let size = size.next_multiple_of(align.max(1));
+        if section == ".recomp_keep" {
+            kept += size;
+        } else if section.starts_with(".text.") {
+            *routines.entry(section.to_string()).or_insert(0) += size;
+        }
+    }
+    (routines, kept)
+}
+
+/// First fit, largest first: lld alone moves everything after the first routine that overflows a region to the next one.
+fn pack(room: &[u64], routines: &BTreeMap<String, u64>) -> Vec<Vec<String>> {
+    let mut room = room.to_vec();
+    let mut placed = vec![Vec::new(); room.len()];
+    let mut order: Vec<(&String, &u64)> = routines.iter().collect();
+    order.sort_by_key(|(name, size)| (std::cmp::Reverse(**size), *name));
+    for (name, size) in order {
+        // the entry is listed ahead of them all
+        if [".text.monitor_entry", ".text.spill_entry"].contains(&name.as_str()) {
+            continue;
+        }
+        if let Some(i) = room.iter().position(|r| r >= size) {
+            room[i] -= size;
+            placed[i].push(name.clone());
+        }
+    }
+    placed
+}
+
 fn run(cmd: &mut Command) -> Result<Vec<u8>, Box<dyn Error>> {
     let out = cmd.stderr(Stdio::inherit()).output()?;
     if !out.status.success() {
@@ -577,6 +614,7 @@ fn flat_image_script(
     symbols: &[(String, u64)],
     traps: &[String],
     ram: Option<(&Range<u64>, &[&String])>,
+    placed: &[Vec<String>],
 ) -> String {
     let defined: String = symbols.iter().map(|(n, a)| format!("{n} = {a:#x};\n")).collect();
     let length = if spill { 0x20_0000 } else { bss.end - bss.start };
@@ -594,7 +632,8 @@ fn flat_image_script(
         memory += &format!("code{i} (rx) : ORIGIN = {start:#x}, LENGTH = {:#x}\n", r.end - start);
         // the entry copies the rest up, so it is never among the rest itself
         let first = if i == 0 { "*(.text.monitor_entry .text.spill_entry) " } else { "" };
-        sections += &format!(".code{i} : {{ {first}*(.text .text.*) }} > code{i}\n");
+        let listed: String = placed.get(i).into_iter().flatten().map(|n| format!("*({n}) ")).collect();
+        sections += &format!(".code{i} : {{ {first}{listed}*(.text .text.*) }} > code{i}\n");
         // apart from the code, so that the release 2 scan reads instructions only
         let keep = if i == 0 { "KEEP(*(.recomp_keep)) " } else { "" };
         constants += &format!(".data{i} : {{ {keep}*(.rodata .rodata.* .data .data.* .got .got.* .sdata .sdata.*) }} > code{i}\n");
@@ -1158,7 +1197,10 @@ fn link_program(
         return Err(format!("{m} unresolved symbols and {c} constants into SGI's code; no image written").into());
     }
 
+    let alias = entry_name.map(|n| format!("{n} = exception_entry;\n")).unwrap_or_default();
     let ld = out.join("link.ld");
+    // a CPU PROM's flash program has no room to lose to lld's placement
+    let repack = kind.width == 8 && !spill && !options.measure;
     let text = match (kind.layout, entry) {
         (Layout::O2, Some(entry)) => script(&memory, entry, &symbols, &traps),
         (Layout::Flat, _) if !options.measure => {
@@ -1168,11 +1210,33 @@ fn link_program(
             let above = facts.bss_end.max(facts.ram_end).max(used).next_multiple_of(0x1000);
             let bss = kind.bss.clone().unwrap_or(above..above + 0x10_0000);
             println!(".bss from {:#010x}", bss.start);
-            flat_image_script(&code, &slots, kind.exception_ram, bss, kind.bss.is_some() || spill, spill, data_end, &symbols, &traps, ram)
+            let script = |code: &[Range<u64>], placed: &[Vec<String>]| {
+                flat_image_script(code, &slots, kind.exception_ram, bss.clone(), kind.bss.is_some() || spill, spill, data_end,
+                                  &symbols, &traps, ram, placed)
+            };
+            let mut placed = Vec::new();
+            if repack && code.len() > 1 {
+                // a first link with room to spare says which routines are live and how big they are
+                let mut roomy = code.clone();
+                if let Some(last) = roomy.last_mut() {
+                    last.end += 0x10_0000;
+                }
+                let (probe, map) = (out.join("probe.ld"), out.join("probe.map"));
+                fs::write(&probe, script(&roomy, &[]) + &alias)?;
+                run(lld().args(["--gc-sections", "--enable-non-contiguous-regions", "--no-check-sections", "-T"]).arg(&probe)
+                    .arg("-Map").arg(&map).arg("-o").arg(out.join("probe.elf")).arg(&all))?;
+                let (routines, kept) = map_sections(&fs::read_to_string(&map)?);
+                let room: Vec<u64> = code.iter().enumerate().map(|(i, r)| {
+                    let start = slots.iter().filter(|s| s.0 == r.start).map(|_| 8).next().unwrap_or(0);
+                    (r.end - r.start - start).saturating_sub(if i == 0 { kept.next_multiple_of(16) } else { 0 })
+                }).collect();
+                placed = pack(&room, &routines);
+                fs::remove_file(out.join("probe.elf"))?;
+            }
+            script(&code, &placed)
         }
         _ => flat_script(load, data_end, &symbols),
     };
-    let alias = entry_name.map(|n| format!("{n} = exception_entry;\n")).unwrap_or_default();
     let then = then.map(|n| format!("recomp_spill_then = {n};\n")).unwrap_or_default();
     fs::write(&ld, text + &alias + &then)?;
     let elf = out.join(format!("firmware{mark}.elf"));
@@ -1320,10 +1384,49 @@ fn link_program(
 mod tests {
     use super::*;
 
+    // code0's catch-all matches every routine, ahead of the later regions' own lists
+    #[test]
+    fn routines_land_in_the_region_they_were_packed_into() {
+        let d = std::env::temp_dir().join(format!("recomp-packed-{}", std::process::id()));
+        fs::create_dir_all(&d).unwrap();
+        // b first, which lld alone would put in the first region
+        let asm = [("b", 0x80), ("a", 0xc0), ("c", 0x40)]
+            .map(|(n, size)| format!(".section .text.{n},\\\"ax\\\"\\n.globl {n}\\n{n}: .zero {size}\\n"));
+        fs::write(d.join("t.rs"), format!("core::arch::global_asm!(\"{}\");", asm.concat())).unwrap();
+        run(Command::new("rustc").args(["--crate-type=lib", "--emit=obj", "-o"]).arg(d.join("t.o")).arg(d.join("t.rs"))).unwrap();
+        let routines = BTreeMap::from([("a", 0xc0), ("b", 0x80), ("c", 0x40)].map(|(n, s)| (format!(".text.{n}"), s)));
+        let regions = [0x1000..0x1100, 0x2000..0x2100];
+        let placed = pack(&[0x100, 0x100], &routines);
+        let script = flat_image_script(&regions, &[], None, 0x10000..0x11000, false, false, 0x3000, &[], &[], None, &placed);
+        fs::write(d.join("t.ld"), script).unwrap();
+        let sysroot = String::from_utf8(run(Command::new("rustc").args(["--print", "sysroot"])).unwrap()).unwrap();
+        let lld = Path::new(sysroot.trim()).join("lib/rustlib/x86_64-unknown-linux-gnu/bin/rust-lld");
+        run(Command::new(lld).args(["-flavor", "gnu", "--enable-non-contiguous-regions", "-T"]).arg(d.join("t.ld"))
+            .arg("-o").arg(d.join("t.elf")).arg(d.join("t.o"))).unwrap();
+        let bytes = fs::read(d.join("t.elf")).unwrap();
+        let obj = object::File::parse(&*bytes).unwrap();
+        let at = |name: &str| obj.symbols().find(|s| s.name() == Ok(name)).unwrap().address();
+        let landed = [at("a"), at("b"), at("c")];
+        fs::remove_dir_all(&d).unwrap();
+        assert!(regions[0].contains(&landed[0]) && regions[1].contains(&landed[1]) && regions[0].contains(&landed[2]), "{landed:x?}");
+    }
+
     #[test]
     fn link_order_does_not_follow_the_order_cargo_finishes() {
         let lib = |n: &str| format!(r#"{{"reason":"compiler-artifact","filenames":["/t/deps/lib{n}.rlib"]}}"#);
         let (a, b) = (lib("a-1"), lib("b-2"));
         assert_eq!(rlibs(format!("{a}\n{b}\n").as_bytes()), rlibs(format!("{b}\n{a}\n").as_bytes()));
+    }
+
+    #[test]
+    fn packs_the_largest_routines_first_into_the_first_region_with_room() {
+        let line = |size: &str, name: &str| format!("c000 c000 {size} 8         /w/all.o:({name})\n");
+        let map = [line("20", ".text.small"), line("60", ".text.big"), line("44", ".text.middle"), line("10", ".text.tiny"),
+                   line("18", ".recomp_keep"), line("100", ".rodata.x")].concat();
+        let (routines, kept) = map_sections(&map);
+        assert_eq!(kept, 0x18);
+        // 0x44 bytes take 0x48 at 8-byte alignment; lld alone would stop at the first that does not fit
+        assert_eq!(pack(&[0x80, 0x68], &routines), [vec!["big".to_string(), "small".into()], vec!["middle".into(), "tiny".into()]]
+            .map(|r| r.iter().map(|n| format!(".text.{n}")).collect::<Vec<_>>()));
     }
 }

@@ -42,8 +42,8 @@ pub unsafe extern "C" fn handler() {
 
 const START: u64 = LOAD + 0x20;
 
-/// Vector slots, then code, data, code and data; a pointer to `leaf` in the first data.
-fn facts(d: &Path, segment: &str) {
+/// Vector slots, then code, data, code of `code2` bytes and data; a pointer to `leaf` in the first data.
+fn facts(d: &Path, segment: &str, code2: u64) {
     let mut seg = vec![0u8; 0x2000];
     seg[8] = 0x0c;
     seg[0x1000..0x1008].copy_from_slice(&(LOAD + 0x100).to_be_bytes());
@@ -59,8 +59,8 @@ fn facts(d: &Path, segment: &str) {
         region("vectors", 0, 0x20),
         region("code", 0x20, 0x120),
         region("data", 0x140, 0x16c0),
-        region("code", 0x1800, 0x100),
-        region("data", 0x1900, 0x700),
+        region("code", 0x1800, code2),
+        region("data", 0x1800 + code2, 0x800 - code2),
     ];
     let prom = format!(
         r#"{{"segments": [{{"name": "{segment}", "load": "{LOAD:#x}", "entry": "{LOAD:#x}", "sha256": "{sha}", "regions": [{}]}}]}}"#,
@@ -75,11 +75,12 @@ fn facts(d: &Path, segment: &str) {
         .map(|(n, t)| format!(r#"{{{}, "size": "0x8", "target": "{t:#x}"}}"#, at(LOAD + 8 * n as u64)))
         .collect();
     let code = format!(
-        r#"{{"functions": [{{{}, "size": "0xe0"}}, {{{}, "name": "leaf", "size": "0x40"}}, {{{}, "size": "0x40"}}, {{{}, "size": "0x10"}}],
+        r#"{{"functions": [{{{}, "size": "0xe0"}}, {{{}, "name": "leaf", "size": "0x40"}}, {{{}, "name": "general_exception", "size": "0x40"}}, {{{}, "size": "0x10"}}],
             "data": [{{{}, "size": "0x10", "type": "unsigned int[4]"}}, {{{}, "size": "0x10", "type": "void *[2]"}}, {{{}, "size": "0x1", "type": "unsigned char"}}], "objects": [{{{}, "size": "0x10"}}],
             "vectors": [{}]}}"#,
         at(START),
         at(LOAD + 0x100),
+        // what the facts call the exception entry SGI had here
         at(LOAD + 0x1800),
         // a routine the facts give no name
         at(LOAD + 0x1880),
@@ -106,13 +107,13 @@ fn facts(d: &Path, segment: &str) {
 }
 
 fn run(image: &Image, order: &str, options: &[&str]) -> (PathBuf, bool, String) {
-    build(image, order, options, ENTRY, false)
+    build(image, order, options, ENTRY, None)
 }
 
-/// `by_hand` lists the vector handler as written by hand.
-fn build(image: &Image, order: &str, options: &[&str], entry: &str, by_hand: bool) -> (PathBuf, bool, String) {
+/// `by_hand` is the vector handler's name and text, listed as written by hand.
+fn build(image: &Image, order: &str, options: &[&str], entry: &str, by_hand: Option<(&str, &str)>) -> (PathBuf, bool, String) {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let suffix = if by_hand { "-hand" } else { "" };
+    let suffix = by_hand.map_or_else(String::new, |(name, _)| format!("-{name}"));
     let d = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("origin-{}-{order}-{}{suffix}", image.name, options.concat()));
     let _ = fs::remove_dir_all(&d);
     fs::create_dir_all(d.join("units")).unwrap();
@@ -122,16 +123,18 @@ fn build(image: &Image, order: &str, options: &[&str], entry: &str, by_hand: boo
         results.push(format!(r#""{addr:#x}": {{"status": "pass"}}"#));
     }
     let results = format!("{{{}}}", results.join(","));
-    let hand = by_hand.then(|| {
+    let hand = by_hand.map(|(name, text)| {
         let hand = d.join("hand");
         fs::create_dir_all(&hand).unwrap();
-        fs::write(hand.join("routines.tsv"), format!("{:#x}\thandler\ttest\n", LOAD + 0x1800)).unwrap();
-        fs::write(hand.join(format!("r_{:016x}.rs", LOAD + 0x1800)), HANDLER).unwrap();
+        fs::write(hand.join("routines.tsv"), format!("{:#x}\t{name}\ttest\n", LOAD + 0x1800)).unwrap();
+        fs::write(hand.join(format!("r_{:016x}.rs", LOAD + 0x1800)), text).unwrap();
         hand
     });
     let (units, krate, rt) = (d.join("units"), d.join("crate"), root.join("recomp/rt"));
     recomp_crate::generate_for(image, &units, &results, &krate, &rt, hand.as_deref(), None, &BTreeSet::new()).unwrap();
-    facts(&d, image.segment);
+    // a hand-written handler, or the runtime's exception entry, needs more room than the other routines
+    let code2 = if by_hand.is_some() { 0x300 } else { 0x100 };
+    facts(&d, image.segment, code2);
     let o = Command::new(env!("CARGO_BIN_EXE_recomp-link"))
         .arg(d.join("crate"))
         .arg(root.join(format!("ip27/prom/targets/{order}-r10000-none.json")))
@@ -247,11 +250,48 @@ fn a_hand_written_routines_address_built_in_a_register_is_refused() {
     let write = |v: &&str| format!("    core::ptr::write_volatile(0xffffffff80002020u64 as *mut u64, {v}u64);\n");
     let writes: String = values.iter().map(write).collect();
     let entry = ENTRY.replace("    gone();\n", &format!("    gone();\n{writes}"));
-    let (_, ok, said) = build(&IP27, "mips64", &["--measure"], &entry, true);
+    let (_, ok, said) = build(&IP27, "mips64", &["--measure"], &entry, Some(("handler", HANDLER)));
     assert!(ok, "{said}");
     for value in values {
         assert!(said.contains(&format!("sgi-code\t{value}")), "{value}: {said}");
     }
+}
+
+// SGI's code takes the handler's address under the facts' name: both the sizing link and the image's need that name
+#[test]
+fn a_flash_program_may_take_the_handlers_address_by_the_facts_name() {
+    let handler = "#[no_mangle]\npub unsafe extern \"C\" fn recomp_exception(_frame: &mut recomp_rt::Frame) {}\n";
+    let entry = ENTRY
+        .replace("    fn gone();\n", "    fn gone();\n    fn general_exception();\n")
+        .replace("    gone();\n    core", "    gone();\n    core::ptr::write_volatile(0xffffffff80002020u64 as *mut u64, general_exception as usize as u64);\n    core");
+    let (out, ok, said) = build(&IP27, "mips64", &["--trap-missing"], &entry, Some(("recomp_exception", handler)));
+    assert!(ok, "{said}");
+    assert_eq!(symbol(&out, "general_exception"), symbol(&out, "exception_entry"), "{said}");
+}
+
+/// A symbol's address in the image linked with traps.
+fn symbol(out: &Path, name: &str) -> u64 {
+    let linked = fs::read(out.join("firmware-with-traps.elf")).unwrap();
+    let linked = object::File::parse(&*linked).unwrap();
+    let found = linked.symbols().find(|s| object::ObjectSymbol::name(s) == Ok(name)).unwrap_or_else(|| panic!("no {name}"));
+    object::ObjectSymbol::address(&found)
+}
+
+// left to itself lld moves the routine it reads last, here the largest, out of the first code region
+#[test]
+fn a_flash_programs_largest_routine_is_placed_first() {
+    let stores = |at: u64, count: u32| -> String {
+        (0..count).map(|n| format!("    core::ptr::write_volatile({at:#x}u64 as *mut u64, {n});\n")).collect()
+    };
+    // a hand-written handler is read first, and the entry last
+    let handler = HANDLER.replace("    core::ptr::write_volatile(0xffffffff80002018u64 as *mut u64, 7);\n", &stores(0xffff_ffff_8000_2018, 20));
+    let entry = ENTRY.replace("    gone();\n", &format!("    gone();\n{}", stores(0xffff_ffff_8000_2060, 6)));
+    let (out, ok, said) = build(&IP27, "mips64", &["--trap-missing"], &entry, Some(("handler", &handler)));
+    assert!(ok, "{said}");
+    let first = START..LOAD + 0x140;
+    assert!(first.contains(&symbol(&out, "start")), "{:#x}\n{said}", symbol(&out, "start"));
+    // and they do not all fit there
+    assert!(!first.contains(&symbol(&out, "handler")), "{said}");
 }
 
 /// Where the second program loads.
@@ -384,7 +424,7 @@ fn second_and_flash(name: &str, image: &Image, writes: usize, by_hand: bool, fla
             hand
         });
         recomp_crate::generate_for(image, &units, &results, &krate, &rt, hand.as_deref(), None, &BTreeSet::new()).unwrap();
-        facts(&d, image.segment);
+        facts(&d, image.segment, 0x100);
         second_facts(&d, image.segment);
         let o = Command::new(env!("CARGO_BIN_EXE_recomp-link"))
             .arg(&krate)
