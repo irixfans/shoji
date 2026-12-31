@@ -1,5 +1,6 @@
 # the commit that ran, before the branch was rebased
 main = "949f406f5"
+# the NT HAL and drivers in these runs were built before 7fb2d5f6b (crash-dump mapping); the PROM and checks match main
 qemu = "sgi-origami-11.1.90-24"
 iris = "2311cb13d"
 
