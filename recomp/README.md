@@ -24,6 +24,9 @@ leaving out what does not compile, then runs `recomp-lint` and clippy over what 
 `check` line per rule (`asm`, `raw address`, `unnamed routine`, `register name`, `state machine`, `clippy`, which includes rustc's warnings) and
 `findings.tsv` lists every finding; `--strict` fails on any.
 
+Units define the structures they use, so to rustc two units' `struct node` are two types. A call whose declaration
+names one keeps the declaration and links by symbol.
+
 A translated routine under a runtime symbol's name (`memset`, `memcpy`, `strlen` and the like) that does not take and
 return as much as C's is exported as `sgi_<name>`, which rustc accepts; its callers follow.
 
@@ -52,7 +55,7 @@ the stack below `0x81400000`, the chime's buffers above it. `recomp-link` holds 
 overlaps one ([how they were found](../docs/notebooks/recomp-o2.md)).
 
 Bytes of SGI's text region are never read. The data regions are copied whole, including bytes no data row names. A
-`g_<address>` is that address. Every pointer in the data that the facts are sure of is rewritten to the new routine,
+`g_<address>` is that address, and on the O2 one in RAM below the PROM is that RAM (the GBE tile list). Every pointer in the data that the facts are sure of is rewritten to the new routine,
 keeping its cached or uncached alias; those they are not sure of are listed (`unsure`) and left alone.
 
 SGI stored the data big-endian, and translated units read it natively. A little-endian link therefore reverses every
