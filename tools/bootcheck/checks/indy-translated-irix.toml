@@ -1,12 +1,12 @@
 name = "indy-translated-irix"
-about = """The Indy (iris indy_ip24, R4400SC, big-endian) started from the big-endian PROM translated from SGI's IP24 5.3 Rev B10, which holds SGI data and so comes from `IP24_TRANSLATED_BE_IMAGE` (`tools/recomp-image/build-image ip24 --big-endian`, recomp/README.md; the recorded run's image is diagnostic: every translated routine taken as passing, those that differ from SGI's or are unchecked too), never from the repository. The battery RAM asks for irix on the serial console, the PROM's automatic boot loads sash from the published Indy IRIX 6.5.22 image (IRIX_DISKS, SCSI id 1, a copy-on-write overlay) and IRIX reaches its serial login prompt."""
+about = """The Indy (iris indy_ip24, R4400SC, big-endian) started from the big-endian PROM translated from SGI's IP24 5.3 Rev B10, which holds SGI data and so comes from `IP24_TRANSLATED_BE_IMAGE` (`tools/recomp-image/build-image ip24 --big-endian`, recomp/README.md; the recorded run's image is diagnostic: every translated routine taken as passing, those that differ from SGI's or are unchecked too), never from the repository. The check trusts `IP24_TRANSLATED_BE_IMAGE`: a stock or dual-order PROM named there passes too, so a run record gives the image's sha256. The battery RAM asks for irix on the serial console, the PROM's automatic boot loads sash from the published Indy IRIX 6.5.22 image (IRIX_DISKS, SCSI id 1, a copy-on-write overlay) and IRIX reaches its serial login prompt."""
 run = "IRIS=.../iris-dir IP24_TRANSLATED_BE_IMAGE=.../ip24-translated-be.bin IRIX_DISKS=.../dir tools/bootcheck/boot indy-translated-irix"
 
 # IRIX must come up clean: a login prompt can follow disk reads that returned the wrong data
 [[absent]]
 re = '((ALERT|PANIC): |XFS internal error).*'
 
-# the translated PROM's report of a trap into a missing routine
+# the translated PROM's report of a trap or fault
 [[absent]]
 re = 'shoji: exception'
 

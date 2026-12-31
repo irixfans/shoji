@@ -1408,7 +1408,7 @@ class O2TranslatedIrixTest(unittest.TestCase):
     def test_it_proves_irix_reaches_its_login_cleanly(self):
         c = bc.tomllib.loads((CHECKS / "o2-translated-irix.toml").read_text())
         self.assertEqual([m["re"] for m in c["marker"]][-2:], [r"IRIX Release 6\.5 IP32", "console login:"])
-        self.assertEqual([a["re"] for a in c["absent"]], [r"((ALERT|PANIC): |XFS internal error).*"])
+        self.assertEqual([a["re"] for a in c["absent"]], [r"((ALERT|PANIC): |XFS internal error).*", r"shoji: exception"])
 
     def test_without_the_image_it_is_refused_and_sizing_still_works(self):
         with tempfile.TemporaryDirectory() as d:

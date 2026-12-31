@@ -3,7 +3,8 @@
 ## 2026-12-31: the Indy pin moves to sgi-retools 18f126e
 
 `tools/recomp-image/pins` now names sgi-retools `18f126e`, where `sysinit` and `Halt` compile; chips stays
-`81d9b0a4b874`. Both Indy checks of the translated image passed once on images built from it, iris `v2026.12.29`. The
+`81d9b0a4b874`. `PowerDown` in the entries below is what the facts call the routine at 0xbfc005ec, which the firmware vector's Halt
+entry points at: `Halt` here is the same routine. Both Indy checks of the translated image passed once on images built from it, iris `v2026.12.29`. The
 images are diagnostic, not verified PROMs: of 1,191 units 62 differ and 118 are unchecked, all 180 taken as passing, and
 only `halt_baddata` traps. Two
 little-endian builds into separate directories gave the same bytes.

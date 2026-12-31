@@ -1,5 +1,7 @@
 # origin/main db3170f7a plus the branch adding the check.
 # The image is diagnostic: 148 of 1429 units differ or are unchecked and are taken as passing.
+# Image as built: sha256 d6f960068aec59188f41125f0dc08288dd9355698e4c4eb7de424b7491182262
+# Booted (the check's copy, variables set): sha256 9e0ab6d9fd743abf59379e170b2251654310aedf0b28c67caea5bb5120d771a4
 main = "db3170f7a"
 qemu = "sgi-origami-11.1.90-24"
 iris = "v2026.12.29"
