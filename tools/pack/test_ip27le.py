@@ -98,6 +98,18 @@ class Ip27Le(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, "reserved range holds"):
             ip27le.flash_image(le_image(), bytes(ip27le.RESERVE[1] - ip27le.LAYER_AT))
 
+    def test_fits_judges_a_layer_file_by_itself(self):
+        import tempfile
+        room = ip27le.RESERVE[1] - ip27le.LAYER_AT - ip27le.layerslot.SLOT_PAGE
+        with tempfile.NamedTemporaryFile() as f:
+            f.write(bytes(room))
+            f.flush()
+            self.assertEqual(ip27le.main(["fits", f.name]), 0)
+            f.write(b"\0")
+            f.flush()
+            with self.assertRaisesRegex(SystemExit, "reserved range holds"):
+                ip27le.main(["fits", f.name])
+
 
 if __name__ == "__main__":
     unittest.main()

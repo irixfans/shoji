@@ -4,6 +4,7 @@ ARC layer in its slot, the mode word set little-endian, stored for the way a lit
 
     ip27le.py image LE_IMAGE.bin LAYER.bin OUT [--lane pairs|words|bytes] [--origin200]
     ip27le.py check FLASH LE_IMAGE.bin LAYER.bin [--lane pairs|words|bytes] [--origin200]
+    ip27le.py fits LAYER.bin        fails unless the layer and its record page fit their range
 
 What a little-endian CPU reads from a flash word is not known for the real part (chips platforms/ip27/dual-boot.md does not exist yet;
 `crates/nodeflash` names the readings). `--lane` says which reading the image is stored for, `pairs` being QEMU's IP27 model (commit `26d07c743ec`):
@@ -64,15 +65,21 @@ def sum_length(image):
     return end - start
 
 
+def slot_blob(layer):
+    """The record page and the layer, refused when the reserved range cannot hold them."""
+    data = layerslot.blob("ip27", layer)
+    if len(data) > RESERVE[1] - LAYER_AT:
+        raise SystemExit("ip27le: the layer and its record page are %d bytes, the reserved range holds %d" % (len(data), RESERVE[1] - LAYER_AT))
+    return data
+
+
 def flash_image(le_image, layer, lane="pairs", origin200=False):
     if len(le_image) > FLASH_END:
         raise SystemExit("ip27le: the image is %d bytes, the code area %d" % (len(le_image), FLASH_END))
     img = bytearray(le_image) + b"\xff" * (FLASH_END - len(le_image))
     if any(b not in (0, 0xFF) for b in img[RESERVE[0]:RESERVE[1]]):
         raise SystemExit("ip27le: the image has code in the range reserved for the layer")
-    data = layerslot.blob("ip27", layer)
-    if len(data) > RESERVE[1] - LAYER_AT:
-        raise SystemExit("ip27le: the layer and its record page are %d bytes, the reserved range holds %d" % (len(data), RESERVE[1] - LAYER_AT))
+    data = slot_blob(layer)
     img[RESERVE[0]:RESERVE[1]] = b"\xff" * (RESERVE[1] - RESERVE[0])
     img[LAYER_AT:LAYER_AT + len(data)] = data
     img[SLOT_TABLE:SLOT_TABLE + layerslot.TABLE_BYTES] = b"\xff" * layerslot.TABLE_BYTES
@@ -114,7 +121,7 @@ def check(flash, le_image, layer, lane="pairs", origin200=False):
 
 def main(argv):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("cmd", choices=("image", "check"))
+    ap.add_argument("cmd", choices=("image", "check", "fits"))
     ap.add_argument("files", nargs="+")
     ap.add_argument("--lane", choices=sorted(BLOCK), default="pairs")
     ap.add_argument("--origin200", action="store_true", help="set the Origin 200's machine type and flash cycles in the record")
@@ -132,6 +139,10 @@ def main(argv):
         if not errs:
             print("ip27le: ok")
         return 1 if errs else 0
+    if a.cmd == "fits" and len(a.files) == 1:
+        n = len(slot_blob(Path(a.files[0]).read_bytes()))
+        print("ip27le: the layer and its record page are %d of %d bytes" % (n, RESERVE[1] - LAYER_AT))
+        return 0
     ap.error("wrong number of files")
 
 

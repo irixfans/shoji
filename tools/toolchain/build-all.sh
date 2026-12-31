@@ -396,6 +396,9 @@ in_devarc() {
   sh /src/devarc/build.sh ip35 /w/out/devarc-ip35
   sh /src/devarc/build.sh ip30 /w/out/devarc-ip30
   sh /src/devarc/build.sh ip27chain /w/out/devarc-ip27chain
+  # the largest layer built for IP27: it must still fit a little-endian flash
+  FEATURES=,origin2000,kona-display sh /src/devarc/build.sh ip27chain /w/out/devarc-ip27chain-kona
+  python3 -I /src/tools/pack/ip27le.py fits /w/out/devarc-ip27chain-kona/layer-ip27.bin
   sh /src/chainload/ip27/build.sh /w/out/chainload-ip27
   sh /src/devarc/build.sh ip35chain /w/out/devarc-ip35chain
   FEATURES=,pic sh /src/devarc/build.sh ip35chain /w/out/devarc-ip35chain-pic
