@@ -2,6 +2,24 @@
 
 Cross-cutting notes: NT 4.0 MIPS facts, the toolchain, shared HAL crates, ARC and ARCS, the magnum Jazz trace and process lessons.
 
+## 2026-12-31, a crash dump to a volume of 512-byte clusters hung on five machines
+
+The fault found on a Tezro ([ip35](ip35.md), 2026-12-30), looked for on the other HALs. QEMU `sgi-origami-11.1.90-24`; the Indy and Indigo2 on iris `v2026.12.29`. [Serial lines, the pagefile's pieces and the comparison with RAM](shared/ntfs-dump-20261231.txt).
+
+- **The checks.** `indy-`, `indigo2-`, `origin200-`, `origin2000-`, `octane-` and `o2-ntfs-dump` are the `-dump` checks with D: converted to NTFS by NT's `convert.exe`, which makes 512-byte clusters. The guests have 128 or 256 MiB.
+- **With main's HALs** (`e434be5cd`) the Indy and Indigo2 stopped at 3 percent, the Origin 200, Origin 2000 and Octane at 6. Both are 8 MiB into the dump, the end of the pagefile's first piece. No restart, no `MEMORY.DMP`.
+- **Cause, as on the Tezro.** After a piece that ends inside a page the next write starts inside one. `diskdump.sys` maps the MDL's `StartVa`, which has the offset in it by then, and the HAL looked for the buffer at `StartVa` plus the offset. The HAL's own bug check inside the dump is read from the code, not seen. The three HALs (IP22, IP27, IP30) now count from `StartVa` in a dump. The host test `a_dump_counts_from_the_mdls_start_whatever_its_offset` failed on each first.
+- **After it** all five pass, one run each. The plain `-dump` checks of the five and of the two-processor Origins pass too.
+- **The O2 passes with the HAL it had.** It adds the offset only when it is given `StartVa` itself.
+- **The dumps hold the right bytes.** Guest RAM saved while the dump ran differs from `MEMORY.DMP` in 6 of 32740 pages on the Origin 200 and in 6 of 63058 on the O2. A shifted write would have changed thousands. The other four were not compared: on the Octane the comparison was run with the wrong base address and its files were gone by then.
+- **Failed attempts.**
+  1. The first checks passed with the old HALs on the Origin 200 and the Octane, and showed nothing: NT had put the new pagefile in one piece. `pageholes.exe` first made its gaps by growing and deleting files, and NTFS put each file right after itself. It now cuts the ends off many files.
+  2. The checks then waited for 100 percent. With such a pagefile NT's count stops at 99.
+  3. `origin200-dump`, `origin200-mp-dump`, `origin2000-dump` and `origin2000-mp2-dump` failed on the size of `MEMORY.DMP`, `origin200-dump` with main's HAL as well. Since `612c35ab5` NT does not get the low 128 KiB of a node, and the check files still had the old size.
+- **Not shown.** The O2's cache work for such a write. `flush_range` in `ip32/hal/src/exports.rs` takes the page from the address less `StartVa`'s page, so with the offset counted twice it writes back lines that start up to a page too late. A transfer as large as the cache sweeps all of it and is not affected. QEMU models no caches, so this is read, not run (IP32-35). Nothing on hardware.
+
+![The logon of the Origin 200's run](shared/origin200-ntfs-dump-logon-20261231.png)
+
 ## 2026-12-23, the family CDs install ioc3net on every IOC3
 
 - **Change.** The IP27 and IP35 answer files ask Setup to detect adapters, and the CD installs `netoemdh.inf` with our PCI IDs. Without that file Setup stops at "DetectAdapters value is missing or invalid". Detection gives a script adapter's INF no bus or slot (two detected adapters both got `BusNumber` 1), so one run of the INF installs an adapter for every IOC3 NT reports that has none. The IP27 answer file's stale second `[Network]` section stopped Setup with "The component you selected is already represented in the list".

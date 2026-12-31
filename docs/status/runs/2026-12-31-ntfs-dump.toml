@@ -1,0 +1,48 @@
+main = "a70a41640"  # before the branch was rebased
+qemu = "sgi-origami-11.1.90-24"
+iris = "v2026.12.29"
+
+[[run]]
+check = "origin200-ntfs-dump"
+date = 2026-12-30T23:55:04-07:00
+verdict = "pass"
+
+[[run]]
+check = "origin2000-ntfs-dump"
+date = 2026-12-30T23:33:20-07:00
+verdict = "pass"
+
+[[run]]
+check = "octane-ntfs-dump"
+date = 2026-12-30T23:26:24-07:00
+verdict = "pass"
+
+[[run]]
+check = "indy-ntfs-dump"
+date = 2026-12-30T23:27:57-07:00
+verdict = "pass"
+
+[[run]]
+check = "indigo2-ntfs-dump"
+date = 2026-12-31T00:18:17-07:00
+verdict = "pass"
+
+[[run]]
+check = "o2-ntfs-dump"
+date = 2026-12-31T00:12:20-07:00
+verdict = "pass"
+
+[[run]]
+check = "octane-dump"
+date = 2026-12-31T00:49:06-07:00
+verdict = "pass"
+
+[[run]]
+check = "indy-dump"
+date = 2026-12-31T00:40:08-07:00
+verdict = "pass"
+
+[[run]]
+check = "indigo2-dump"
+date = 2026-12-31T01:02:12-07:00
+verdict = "pass"

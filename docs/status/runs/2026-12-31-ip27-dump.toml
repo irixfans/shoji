@@ -1,0 +1,23 @@
+main = "196cccaf1"  # before the branch was rebased
+qemu = "sgi-origami-11.1.90-24"
+iris = "v2026.12.29"
+
+[[run]]
+check = "origin200-dump"
+date = 2026-12-31T01:54:28-07:00
+verdict = "pass"
+
+[[run]]
+check = "origin200-mp-dump"
+date = 2026-12-31T01:44:21-07:00
+verdict = "pass"
+
+[[run]]
+check = "origin2000-dump"
+date = 2026-12-31T01:59:54-07:00
+verdict = "pass"
+
+[[run]]
+check = "origin2000-mp2-dump"
+date = 2026-12-31T01:44:31-07:00
+verdict = "pass"
