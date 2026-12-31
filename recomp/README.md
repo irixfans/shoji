@@ -268,8 +268,9 @@ from the boot flash's uncached alias, have [a spec of their own](../docs/researc
 The reset entry is `rt/`'s (the crate's `ip27-reset` feature), with its Rust half listed at 0x1cd8
 ([spec](../docs/research/specs/spec-fw-recomp-reset-ip27.md)).
 The IP35's in `hand/ip35` are the CP0 and FP register moves by register number, the instruction cache pinning (which does
-nothing yet), the same entry under its own feature (`ip35-reset`) and Rust half
-([spec](../docs/research/specs/spec-fw-recomp-reset-ip35.md)). `tools/recomp-crate/tests/hand_ip27.rs` links and runs both.
+nothing yet), two secondary cache tag stores, the same entry under its own feature (`ip35-reset`) and Rust half
+([spec](../docs/research/specs/spec-fw-recomp-reset-ip35.md)), and the second program's copies of the fault buffer
+routines. `tools/recomp-crate/tests/hand_ip27.rs` links and runs both.
 
 The Indy's are in `hand/ip24`, with `rt/`'s reset entry (the crate's `ip24-reset` feature), which brings up the memory with
 the little-endian Indy PROM's [`mcinit.rs`](../ip22/prom/src/mcinit.rs)

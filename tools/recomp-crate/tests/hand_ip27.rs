@@ -42,6 +42,13 @@ const COPIES: &[&str] = &[
     "drop_fault_return as restorefault_c000000011c7ea3c",
 ];
 
+const IP35_COPIES: &[&str] = &[
+    "setjmp as fn_c0000000130e5af0",
+    "longjmp as fn_c0000000130e5b24",
+    "arm_fault_return as setfault_c0000000130e5b64",
+    "drop_fault_return as restorefault_c0000000130e5bcc",
+];
+
 // what the reset routines call that is translated, or not there yet; hand_ip27.py sees the calls
 const STAND_INS: &[&str] = &["init_i2c_controller", "start_node_timer", "run_prom_main", "clear_perf_counters", "monitor_main"];
 
@@ -114,7 +121,7 @@ fn check(image: &recomp_crate::images::Image, routines: &[&str], stand_ins: &[&s
         recomp_crate::generate_for(image, &d.join("units"), "{}", &d.join("crate"), &root.join("recomp/rt"), Some(&hand), None, &BTreeSet::new())
             .unwrap();
         let routines_rs = fs::read_to_string(d.join("crate/src/routines.rs")).unwrap();
-        for copy in COPIES.iter().filter(|_| name == "ip27") {
+        for copy in if name == "ip27" { COPIES } else { IP35_COPIES } {
             assert!(routines_rs.contains(&format!("::{copy};")), "{copy}");
         }
         let spec = root.join(format!("ip27/prom/targets/{order}-r10000-none.json"));
