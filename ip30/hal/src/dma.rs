@@ -28,7 +28,9 @@ pub fn map(m: &Mdl, va: u32, want: u32) -> Option<(u32, u32)> {
 /// `map` for the crash dump path, whose sense request passes an MDL that does not describe `va`: an unmapped cached
 /// address outside the MDL is mapped by the address itself. Only a dump may do this; elsewhere it would hide an overrun.
 pub fn map_crash_dump(m: &Mdl, va: u32, want: u32) -> Option<(u32, u32)> {
-    let (p, n) = map_run(m, va, want).or_else(|| unmapped_run(va, want))?;
+    // diskdump.sys passes `StartVa` plus the bytes already mapped and leaves the MDL's offset out
+    let from_start = Mdl { start_va: m.start_va.wrapping_sub(m.byte_offset), ..*m };
+    let (p, n) = map_run(&from_start, va, want).or_else(|| unmapped_run(va, want))?;
     logical(p).map(|l| (l, n))
 }
 
@@ -78,9 +80,16 @@ mod tests {
     }
 
     #[test]
-    fn a_dump_still_maps_an_address_the_mdl_covers_through_the_mdl() {
-        let m = mdl(0x8, 0x12, &[0x100]);
-        assert_eq!(map_crash_dump(&m, 0x80a3_b008, 0x12), Some((0x8010_0008, 0x12)));
+    fn a_dump_counts_from_the_mdls_start_whatever_its_offset() {
+        // the write NT made after a piece of the pagefile that ends inside a page: its MDL's StartVa has the offset in it already
+        let pages: [u32; 8] = core::array::from_fn(|i| 0x216f + i as u32);
+        let m = Mdl { start_va: 0x0208_1c00, byte_offset: 0xc00, byte_count: 0x7400, pages: &pages };
+        assert_eq!(map_crash_dump(&m, 0x0208_1c00, 0x7400), Some((0x8216_fc00, 0x7400)));
+        // a transfer in two runs
+        let m = Mdl { start_va: 0, byte_offset: 0xc00, byte_count: 0x1400, pages: &[0x100, 0x205, 0x206] };
+        assert_eq!(map_crash_dump(&m, 0, 0x1400), Some((0x8010_0c00, 0x400)));
+        assert_eq!(map_crash_dump(&m, 0x400, 0x1000), Some((0x8020_5000, 0x1000)));
+        assert_eq!(map(&m, 0, 0x1400), None, "outside a dump that is before the buffer");
     }
 
     #[test]
