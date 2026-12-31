@@ -5,3 +5,8 @@ registers = "crate::registers"
 [access64]
 read = "recomp_rt::load64"
 write = "recomp_rt::store64"
+
+# Structures a device reads by DMA, or that the flash holds; the runtime orders their bytes.
+[device_memory]
+path = "recomp_rt::bus"
+types = ["aic7880_scb", "aic7880_sg", "aic7880_scb_pointers", "aic7880_completion_queue", "gbe_tile_entry", "shdr_header"]
