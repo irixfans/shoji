@@ -1,0 +1,22 @@
+name = "o2-translated-irix"
+about = """O2 (QEMU o2, R5000 module, a big-endian module the harness sets) started from the big-endian PROM translated from SGI's PROM 4.18, which holds SGI data and so comes from `IP32_TRANSLATED_BE_IMAGE` (`tools/recomp-image/build-image ip32 --big-endian`, recomp/README.md; the recorded run's image is diagnostic: every translated routine taken as passing, those that differ from SGI's or are unchecked too), never from the repository. The check sets `console=d` and `AutoLoad=No` in a copy of the image. The command monitor sets IRIX's boot variables, sash boots `/unix` from the published O2 IRIX 6.5.30 image (IRIX_DISKS, behind a snapshot overlay) and IRIX reaches its serial login prompt."""
+run = "IP32_TRANSLATED_BE_IMAGE=.../prom.bin IRIX_DISKS=... tools/bootcheck/boot o2-translated-irix"
+
+# IRIX must come up clean: a login prompt can follow disk reads that returned the wrong data
+[[absent]]
+re = '((ALERT|PANIC): |XFS internal error).*'
+
+[[marker]]
+re = 'Running power-on diagnostics'
+
+[[marker]]
+re = 'System Maintenance Menu'
+
+[[marker]]
+re = 'Command Monitor\.'
+
+[[marker]]
+re = 'IRIX Release 6\.5 IP32'
+
+[[marker]]
+re = 'console login:'
