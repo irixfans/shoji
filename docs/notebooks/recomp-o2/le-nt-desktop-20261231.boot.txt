@@ -1,0 +1,13 @@
+dks0d1s0: volume header not valid
+Warning: unrecognized volume header type.
+Microsoft (R) Windows NT (TM) Version 4.0 (Build 1381: Service Pack 1).
+1 System Processor [1015 MB Memory] 
+macekbd: keyboard reset replies 00aafa02
+macekbd: keyboard enable replies 0000fa01
+macekbd: mouse reset replies 00aafa03
+macekbd: mouse has a wheel
+macekbd: mouse enable replies 0000fa01
+macekbd: ready
+..
+Checking file system on D:
+The type of the file system is FAT.

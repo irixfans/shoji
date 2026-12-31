@@ -56,6 +56,25 @@ Two differences from SGI remain. The big-endian image of the same units draws a 
 r35 and r36 were not used: r35's O2 units have none for 0x81003ebc, which `hooks.tsv` names, and against this tree r36
 leaves 79 routines out.
 
+## 2026-12-31: the translated little-endian PROM starts NT to the desktop
+
+Units from sgi-retools a0fb5f6 and chips 0b9cb971d521 (1429 routines), linked little-endian with `console=g` and
+`AutoLoad=Yes`, on QEMU `sgi-origami-11.1.90-24`. Check `o2-translated-desktop` passes (one run, after `o2-setup` on the
+same HAL and drivers): SGI's autoboot reports no volume header on NT's disk, Start System's `nt_start` hook enters the
+ARC layer, and NT reaches the logon dialog and the desktop. The guest's own facts read `SGI-IP32`, `MIPS-R5000`,
+`Windo2 HAL (IP32)`, build 1381 Service Pack 1 and, in winmsd, 1,048,576 KB of physical memory. Big-endian from the same
+units still matches SGI's serial output to the IRIX login. Log: [serial](recomp-o2/le-nt-desktop-20261231.boot.txt).
+
+![Windows NT desktop from the translated little-endian O2 PROM](recomp-o2/le-nt-desktop-20261231.png)
+
+What failed on the way:
+
+- The layer found no disk. `nt_start` read sector 0 with ARCS Read, and SGI's `dksc` strategy returns EIO on a disk with
+  no SGI volume header. The hook now takes the driver's unit after the open and uses its READ(10) and READ CAPACITY.
+- It still found none: the facts typed the SCSI command templates as words, so the little-endian link swapped them and
+  every command went out with opcode 0. A local retype reached the logon box; chips 0b9cb971d521 makes them bytes.
+- chips 59ac97c45db9 typed the audio component and the tune table as structures the link did not know.
+
 ## 2026-12-30: the chime plays; the little-endian PROM does not read the flash environment
 
 Units r33, facts of chips 7c8dd8e4, QEMU sgi-origami 11.1.90-24, `-trace mace_audio_write`.
