@@ -1,0 +1,14 @@
+# main plus this branch's devarc change that saves RAM when a screen never shows
+main = "1dd34f046"
+qemu = "sgi-origami-11.1.90-24"
+iris = "2311cb13d"
+
+[[run]]
+check = "origin350-setup"
+date = 2026-12-31T00:44:41-07:00
+verdict = "pass"
+
+[[run]]
+check = "origin350-mp-prom-desktop"
+date = 2026-12-31T00:49:13-07:00
+verdict = "pass"
