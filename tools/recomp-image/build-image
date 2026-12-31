@@ -2,7 +2,7 @@
 """usage: build-image ip24|ip32 [--diagnostic] [--big-endian] [--calls DIR] -w WORK [STOCK]
 
 Builds the little-endian translated Indy (ip24) or O2 (ip32) PROM from your own stock image, STOCK or $IP24PROM_PAYLOAD
-(ip24) or $IP32PROM_IMAGE (ip32), and prints its path and sha256. --big-endian builds the O2's big-endian image instead.
+(ip24) or $IP32PROM_IMAGE (ip32), and prints its path and sha256. --big-endian builds the big-endian image instead.
 SGI_RETOOLS_DIR and CHIPS_DIR, and for the O2 CRIME_DIR, are clones of sgi-retools, chips and crime that hold the
 commits in ./pins; only committed files are read from them. WORK is a new directory outside any git tree; it ends up
 holding SGI code. --calls DIR gives the check the calls sgi-record recorded from this image's boots, every *.jsonl in
@@ -81,11 +81,9 @@ def main():
     parser.add_argument("-w", "--work", required=True, type=pathlib.Path)
     parser.add_argument("--diagnostic", action="store_true",
                         help="take every unit as passing the check and trap on missing routines; the image is not a verified PROM")
-    parser.add_argument("--big-endian", action="store_true", help="the O2's big-endian image, with SGI's Start System")
+    parser.add_argument("--big-endian", action="store_true", help="the big-endian image, which starts IRIX: no NT layer")
     parser.add_argument("--calls", type=pathlib.Path, metavar="DIR", help="recorded calls for the check, every *.jsonl in DIR")
     args = parser.parse_intermixed_args()
-    if args.big_endian and args.image != "ip32":
-        parser.error("--big-endian is for ip32")
     image, pin = IMAGES[args.image], pins(args.image)
     stock = pathlib.Path(args.stock or variable(image["variable"], f"{image['what']}, or give it as an argument"))
     retools = variable("SGI_RETOOLS_DIR", "a clone of sgi-retools")

@@ -59,11 +59,11 @@ class Inputs(unittest.TestCase):
                 with unittest.mock.patch.dict(os.environ, env), self.assertRaisesRegex(SystemExit, "no sgi-retools commit is pinned"):
                     tool.main()
 
-    def test_builds_only_the_o2_big_endian(self):
+    def test_builds_either_image_big_endian(self):
         with tempfile.TemporaryDirectory() as tmp:
-            r = run("ip24", "--big-endian", "-w", f"{tmp}/w")
-            self.assertIn("--big-endian", r.stderr)
-            self.assertNotEqual(r.returncode, 0)
+            for image, name in (("ip24", "IP24PROM_PAYLOAD"), ("ip32", "IP32PROM_IMAGE")):
+                r = run(image, "--big-endian", "-w", f"{tmp}/w")
+                self.assertIn(name, r.stderr)
 
     def test_refuses_a_work_directory_holding_an_earlier_build(self):
         with tempfile.TemporaryDirectory() as tmp:

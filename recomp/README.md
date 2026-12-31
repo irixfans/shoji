@@ -8,7 +8,8 @@ tools/bootslot/bootslot tools/recomp-image/build-image ip24 --diagnostic -w DIR 
 ```
 
 It runs sgi-retools' pipeline on your own 5.3 Rev B10 image (or `IP24PROM_PAYLOAD`), links the crate with the NT ARC layer
-and prints the flash image, `DIR/ip24-translated.bin`, and its sha256. Both repositories are read at the commits in
+and prints the flash image, `DIR/ip24-translated.bin`, and its sha256. `--big-endian` prints
+`DIR/ip24-translated-be.bin` instead, with no NT layer; it starts IRIX. Both repositories are read at the commits in
 [`tools/recomp-image/pins`](../tools/recomp-image/pins), so their checkouts' state does not matter; shoji's own tree is
 used as it is. `DIR` must be new and outside any git tree, and holds SGI code. It needs git, python3, podman and the
 `localhost/shoji-toolchain` image (`tools/build image`); the first run also builds sgi-retools' images, Ghidra among them.
@@ -33,7 +34,7 @@ tools/bootslot/bootslot tools/recomp-image/build-image ip32 --diagnostic -w DIR 
 The same command for the O2, on your own 4.18 installer image (431,872 bytes, `ip32prom.image`; or `IP32PROM_IMAGE`).
 The GBE and CRIME register descriptions come from `crime`, pinned beside the other two. It prints
 `DIR/ip32-translated.bin`: little-endian, `console=g` and `AutoLoad=Yes`, with our first two stages and the NT ARC layer.
-`--big-endian` prints `DIR/ip32-translated-be.bin` instead, with the factory variables and no layer. `--diagnostic` means
+`--big-endian` prints `DIR/ip32-translated-be.bin` instead, with the factory variables and no layer; it starts IRIX. `--diagnostic` means
 what it does for the Indy, and no O2 image links without it either. `SHOJI_REPRODUCE_IMAGE=ip32` makes
 `test_reproducible` compare two O2 builds.
 

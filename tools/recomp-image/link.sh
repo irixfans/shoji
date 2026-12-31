@@ -13,14 +13,17 @@ sh /src/tools/recomp-crate/count.sh --image "$crate" --registers /w/units/rules/
 link=/w/count/tool/release/recomp-link
 export CARGO_TARGET_DIR=/w/count/target
 
+# devarc's layers and the O2's seeded boot variables only mean something little-endian
 if [ "$image" = ip24 ]; then
-  FEATURES=,newport SHOJI_NATIVE=1 sh /src/devarc/build.sh ip22chain /w/arcfw
-  exec "$link" /w/count/mipsel-r4000-none/crate /src/ip22/prom/targets/mipsel-r4000-none.json /w/link \
-    --facts /w/facts/software/firmware/ip22/generated/ip24prom-5.3revb10.bin --segment /w/in/ip24prom-5.3revb10.bin \
-    --layer /w/arcfw/layer-ip22.bin "$@"
+  if [ $order = mipsel ]; then
+    FEATURES=,newport SHOJI_NATIVE=1 sh /src/devarc/build.sh ip22chain /w/arcfw
+    set -- --layer /w/arcfw/layer-ip22.bin "$@"
+  fi
+  exec "$link" /w/count/$order-r4000-none/crate /src/ip22/prom/targets/$order-r4000-none.json /w/link \
+    --facts /w/facts/software/firmware/ip22/generated/ip24prom-5.3revb10.bin --segment /w/in/ip24prom-5.3revb10.bin "$@"
 fi
 
-# the flash's other segments are ours; devarc's layer and the boot variables only mean something little-endian
+# the flash's other segments are ours
 for c in sloader post1 version; do SHOJI_NATIVE=1 sh /src/ip32/toolchain/build.sh $c $order-r5000-none /w/rom/$c; done
 if [ $order = mipsel ]; then
   FEATURES= SHOJI_NATIVE=1 sh /src/devarc/build.sh o2prom /w/arcfw
