@@ -3,11 +3,11 @@
 ## 2026-12-31: the Indy pin moves to sgi-retools 18f126e
 
 `tools/recomp-image/pins` now names sgi-retools `18f126e`, where `sysinit` and `Halt` compile; chips stays
-`81d9b0a4b874`. `PowerDown` in the entries below is what the facts call the routine at 0xbfc005ec, which the firmware vector's Halt
-entry points at: `Halt` here is the same routine. Both Indy checks of the translated image passed once on images built from it, iris `v2026.12.29`. The
-images are diagnostic, not verified PROMs: of 1,191 units 62 differ and 118 are unchecked, all 180 taken as passing, and
-only `halt_baddata` traps. Two
-little-endian builds into separate directories gave the same bytes.
+`81d9b0a4b874`. `PowerDown` in the entries below is what the facts call the routine at 0xbfc005ec, which the firmware
+vector's Halt entry points at: `Halt` here is the same routine. Both Indy checks of the translated image passed once
+on images built from it, iris `v2026.12.29`. The images are diagnostic, not verified PROMs: of 1,191 units 62 differ
+and 118 are unchecked, all 180 taken as passing, and only `halt_baddata` traps. Two little-endian builds into separate
+directories gave the same bytes.
 
 - `indy-translated-irix`, sha256 `26e043901f080b77dec3ebfff6457fe73c981c4b79c52790fed5caf2e7841116`:
   [serial](recomp-indy/pin-18f126e-irix-20261231.boot.txt).
@@ -16,8 +16,9 @@ little-endian builds into separate directories gave the same bytes.
 
 ![the desktop](recomp-indy/pin-18f126e-desktop-20261231.png)
 
-With `AutoLoad=N`, serial or graphics console, this image stops with the fault of the entry below,
-`exception 0000000c bfc13a18 087fefec`. The PROM menu is still not reached.
+With `AutoLoad=N` the big-endian image (the sha256 above, built again) stops at `exception 0000000c bfc13a18 087fefec`,
+on a [serial](recomp-indy/menu-autoload-n-serial-20261231.boot.txt) and on a
+[graphics](recomp-indy/menu-autoload-n-graphics-20261231.boot.txt) console. The PROM menu is still not reached.
 
 ## 2026-12-31: a stored check for IRIX on the big-endian image
 
@@ -34,15 +35,15 @@ A diagnostic run, not a check, and no pin moved. Units of sgi-retools `a321c57` 
 as passing (68 differ, 109 unchecked), linked big-endian with `--trap-missing`. All compile and only `halt_baddata` traps:
 `sysinit` and `Halt` are no longer missing. With `AutoLoad=Y` this image boots IRIX to the login prompt.
 
-With `AutoLoad=N`, on a serial or a graphics console, it prints `Running power-on diagnostics...` and then
-`shoji: exception 0000000c bfc13a18 087fefec`. SGI's PROM with the same battery RAM shows its menu, answers `help`,
-`hinv`, `printenv`, `version` and `ls` at the command monitor, and boots IRIX from Start System.
+With `AutoLoad=N`, on a serial or a graphics console, it prints `Running power-on diagnostics...` and then stops with
+the fault the entry above keeps logs of from the pin's image; this run's own logs were not kept. SGI's PROM with the
+same battery RAM shows its menu, answers `help`, `hinv`, `printenv`, `version` and `ls` at the command monitor, and
+boots IRIX from Start System.
 
 The fault is a store in the unit for 0xbfc009d4 (`differs`), called from the unit for 0xbfc00828. It builds a stack
 address from its own return address, which the translation takes as 0, so the store goes to 0x087fefec instead of
 KSEG1. The unit also cannot move the stack pointer, and the unit for 0xbfc00624 takes its return address as 0 too.
-With a scratch copy of 0xbfc009d4 given the return address 0xbfc00000, the next fault is a jump to address 0
-(`exception 00000008 00000000 00000000`); its cause was not found. The menu was not reached.
+The menu was not reached.
 
 ## 2026-12-26: a missing routine's trap is reported after BEV is clear
 

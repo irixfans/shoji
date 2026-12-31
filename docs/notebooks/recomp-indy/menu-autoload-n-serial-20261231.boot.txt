@@ -1,0 +1,7 @@
+
+
+
+                         Running power-on diagnostics...
+
+
+shoji: exception 0000000c bfc13a18 087fefec
