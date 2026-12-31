@@ -65,7 +65,9 @@ const KSEG_PHYS: u32 = (1 << 29) - 1;
 /// describe `va`, so for a dump alone an unmapped address outside the MDL is its own physical address; elsewhere
 /// that would hide a driver overrunning its buffer.
 pub fn map(m: &Mdl, va: u32, want: u32, dump: bool) -> Option<Run> {
-    if let Some((phys, len)) = map_run(m, va, want) {
+    // diskdump.sys passes `StartVa` plus the bytes already mapped and leaves the MDL's offset out
+    let start_va = if dump { m.start_va.wrapping_sub(m.byte_offset) } else { m.start_va };
+    if let Some((phys, len)) = map_run(&Mdl { start_va, ..*m }, va, want) {
         return Some(Run { phys, len, how: How::Mdl });
     }
     let end = va.checked_add(want.checked_sub(1)?)?;
@@ -103,6 +105,19 @@ mod tests {
         let m = mdl(0x8, 0x12, &[0x100]);
         assert_eq!(map(&m, 0x80a3_b000, 0x12, true), Some(Run { phys: 0xa3_b000, len: 0x12, how: How::Kseg0 }));
         assert_eq!(map(&m, 0xa0a3_b000, 0x12, true), Some(Run { phys: 0xa3_b000, len: 0x12, how: How::Kseg1 }));
+    }
+
+    #[test]
+    fn a_dump_counts_from_the_mdls_start_whatever_its_offset() {
+        // the write NT made after a piece of the pagefile that ends inside a page: its MDL's StartVa has the offset in it already
+        let pages: [u32; 8] = core::array::from_fn(|i| 0x216f + i as u32);
+        let m = Mdl { start_va: 0x0208_1c00, byte_offset: 0xc00, byte_count: 0x7400, pages: &pages };
+        assert_eq!(map(&m, 0x0208_1c00, 0x7400, true), Some(Run { phys: 0x0216_fc00, len: 0x7400, how: How::Mdl }));
+        // a transfer in two runs
+        let m = Mdl { start_va: 0, byte_offset: 0xc00, byte_count: 0x1400, pages: &[0x100, 0x205, 0x206] };
+        assert_eq!(map(&m, 0, 0x1400, true), Some(Run { phys: 0x10_0c00, len: 0x400, how: How::Mdl }));
+        assert_eq!(map(&m, 0x400, 0x1000, true), Some(Run { phys: 0x20_5000, len: 0x1000, how: How::Mdl }));
+        assert_eq!(map(&m, 0, 0x1400, false), None, "outside a dump that is before the buffer");
     }
 
     #[test]
