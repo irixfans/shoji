@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
-"""usage: build-image ip24 [--diagnostic] -w WORK [STOCK]
+"""usage: build-image ip24|ip32 [--diagnostic] [--big-endian] -w WORK [STOCK]
 
-Builds the little-endian translated Indy PROM from your own stock image, STOCK or $IP24PROM_PAYLOAD, and prints its path
-and sha256. SGI_RETOOLS_DIR and CHIPS_DIR are clones of sgi-retools and chips that hold the commits in ./pins; only
-committed files are read from them. WORK is a new directory outside any git tree; it ends up holding SGI code."""
+Builds the little-endian translated Indy (ip24) or O2 (ip32) PROM from your own stock image, STOCK or $IP24PROM_PAYLOAD
+(ip24) or $IP32PROM_IMAGE (ip32), and prints its path and sha256. --big-endian builds the O2's big-endian image instead.
+SGI_RETOOLS_DIR and CHIPS_DIR, and for the O2 CRIME_DIR, are clones of sgi-retools, chips and crime that hold the
+commits in ./pins; only committed files are read from them. WORK is a new directory outside any git tree; it ends up
+holding SGI code."""
 import argparse
 import hashlib
 import json
@@ -15,11 +17,19 @@ import sys
 
 HERE = pathlib.Path(__file__).resolve().parent
 REPO = HERE.parent.parent
-STOCK_NAME = "ip24prom-5.3revb10.bin"
+# `stock` is the file name sgi-retools' image config `pipeline` reads; `registers` is the clone it takes besides chips.
+IMAGES = {
+    "ip24": {"stock": "ip24prom-5.3revb10.bin", "variable": "IP24PROM_PAYLOAD", "what": "your stock 512 KiB Indy PROM image",
+             "rev": "5.3 Rev B10", "pipeline": "ip24", "facts": "ip22", "registers": None},
+    "ip32": {"stock": "ip32prom-4.18.image", "variable": "IP32PROM_IMAGE", "what": "your stock O2 PROM 4.18 image",
+             "rev": "4.18", "pipeline": "o2", "facts": "ip32", "registers": ("CRIME_DIR", "crime")},
+}
 
 
-def pins():
-    return dict(line.split() for line in (HERE / "pins").read_text().splitlines() if line and not line.startswith("#"))
+def pins(image):
+    lines = (HERE / "pins").read_text().splitlines()
+    every = dict(line.split() for line in lines if line and not line.startswith("#"))
+    return {name.removeprefix(f"{image}-"): value for name, value in every.items() if name.startswith(f"{image}-")}
 
 
 def variable(name, what):
@@ -53,62 +63,75 @@ def sha256(path):
 
 def main():
     parser = argparse.ArgumentParser(prog="build-image", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("image", choices=["ip24"])
+    parser.add_argument("image", choices=list(IMAGES))
     parser.add_argument("stock", nargs="?")
     parser.add_argument("-w", "--work", required=True, type=pathlib.Path)
     parser.add_argument("--diagnostic", action="store_true",
                         help="take every unit as passing the check and trap on missing routines; the image is not a verified PROM")
+    parser.add_argument("--big-endian", action="store_true", help="the O2's big-endian image, with SGI's Start System")
     args = parser.parse_intermixed_args()
-    pin = pins()
-    stock = pathlib.Path(args.stock or variable("IP24PROM_PAYLOAD", "your stock 512 KiB Indy PROM image, or give it as an argument"))
+    if args.big_endian and args.image != "ip32":
+        parser.error("--big-endian is for ip32")
+    image, pin = IMAGES[args.image], pins(args.image)
+    stock = pathlib.Path(args.stock or variable(image["variable"], f"{image['what']}, or give it as an argument"))
     retools = variable("SGI_RETOOLS_DIR", "a clone of sgi-retools")
     chips = str(pathlib.Path(variable("CHIPS_DIR", "a clone of chips")).resolve())
-    if sha256(stock) != pin["ip24-stock-sha256"]:
-        sys.exit(f"build-image: {stock} has sha256 {sha256(stock)}, not the 5.3 Rev B10 image's {pin['ip24-stock-sha256']}")
-    for name, directory in (("sgi-retools", retools), ("chips", chips)):
+    clones = [("sgi-retools", retools), ("chips", chips)]
+    if image["registers"]:
+        name, repository = image["registers"]
+        clones.append((repository, str(pathlib.Path(variable(name, f"a clone of {repository}")).resolve())))
+    if sha256(stock) != pin["stock-sha256"]:
+        sys.exit(f"build-image: {stock} has sha256 {sha256(stock)}, not the {image['rev']} image's {pin['stock-sha256']}")
+    for name, directory in clones:
         if subprocess.run(["git", "-C", directory, "cat-file", "-e", pin[name] + "^{commit}"]).returncode:
             sys.exit(f"build-image: {directory} lacks {name} commit {pin[name]}; fetch it")
 
     work = new_work(args.work)
     for sub in ("in", "facts", "bin"):
         (work / sub).mkdir()
-    shutil.copyfile(stock, work / "in" / STOCK_NAME)
+    shutil.copyfile(stock, work / "in" / image["stock"])
     shutil.copytree(REPO / "recomp/rt/src", work / "in/rt")
     shutil.copyfile(REPO / "recomp/project.toml", work / "in/project.toml")
     subprocess.run(["git", "clone", "-q", "--shared", "--no-checkout", retools, work / "retools"], check=True)
     git(work / "retools", "checkout", "-q", "--detach", pin["sgi-retools"])
     (work / "retools/tools/recomp/chips.pin").write_text(pin["chips"] + "\n")
-    # run-image.sh wants a register repository besides chips; the Indy's are all in chips
-    subprocess.run(["git", "init", "-q", work / "noregisters"], check=True)
-    git(work / "noregisters", "-c", "user.name=build", "-c", "user.email=build@invalid", "commit", "-q", "--allow-empty", "-m", "empty")
+    if image["registers"]:
+        registers = f"{clones[-1][1]}@{pin[clones[-1][0]]}"
+    else:
+        # run-image.sh wants a register repository besides chips; the Indy's are all in chips
+        subprocess.run(["git", "init", "-q", work / "noregisters"], check=True)
+        git(work / "noregisters", "-c", "user.name=build", "-c", "user.email=build@invalid", "commit", "-q", "--allow-empty",
+            "-m", "empty")
+        registers = f"{work}/noregisters@HEAD"
 
     # sgi-retools calls podman itself; in a Slurm job its containers have to stay in the job
     shim = work / "bin/podman"
     shim.write_text(f'#!/bin/sh\nPATH=${{PATH#"{work}/bin:"}}; export PATH\nexec "{REPO}/tools/toolchain/engine" "$@"\n')
     shim.chmod(0o755)
     env = dict(os.environ, PATH=f"{work}/bin:{os.environ['PATH']}", RE_ENGINE="podman", CHIPS=chips, IMAGES=str(work / "in"),
-               REGISTERS=f"{work}/noregisters@HEAD", PROJECT=str(work / "in/project.toml"), RUNTIME=str(work / "in/rt/lib.rs"),
+               REGISTERS=registers, PROJECT=str(work / "in/project.toml"), RUNTIME=str(work / "in/rt/lib.rs"),
                JOBS=str(len(os.sched_getaffinity(0))), RECOMP_CACHE=str(work / "cargo"), RECOMP_ROOT=str(work))
     env.pop("CALLS", None)
-    subprocess.run([work / "retools/tools/recomp/run-image.sh", "ip24", work / "units"], env=env, check=True)
+    subprocess.run([work / "retools/tools/recomp/run-image.sh", image["pipeline"], work / "units"], env=env, check=True)
 
     results = json.loads((work / "units/out/check/results.json").read_text())
     (work / "results.json").write_text(json.dumps(statuses(results, args.diagnostic), indent=1, sort_keys=True))
-    facts = git(chips, "archive", pin["chips"], "software/firmware/ip22/generated")
+    facts = git(chips, "archive", pin["chips"], f"software/firmware/{image['facts']}/generated")
     subprocess.run(["tar", "-x", "-C", work / "facts"], input=facts, check=True)
-    subprocess.run([REPO / "tools/toolchain/ctr", work, "sh", "/src/tools/recomp-image/link.sh", *link_args(args.diagnostic)],
-                   env=env, check=True)
+    order = ["--big-endian"] if args.big_endian else []
+    subprocess.run([REPO / "tools/toolchain/ctr", work, "sh", "/src/tools/recomp-image/link.sh", args.image, *order,
+                    *link_args(args.diagnostic)], env=env, check=True)
 
-    image = work / "ip24-translated.bin"
-    shutil.copyfile(work / "link" / ("prom-with-traps.bin" if args.diagnostic else "prom.bin"), image)
-    digest = sha256(image)
-    pathlib.Path(f"{image}.sha256").write_text(f"{digest}  {image.name}\n")
+    out = work / f"{args.image}-translated{'-be' if args.big_endian else ''}.bin"
+    shutil.copyfile(work / "link" / ("prom-with-traps.bin" if args.diagnostic else "prom.bin"), out)
+    digest = sha256(out)
+    pathlib.Path(f"{out}.sha256").write_text(f"{digest}  {out.name}\n")
     if args.diagnostic:
         unproven = sum(not unit["status"].startswith("pass") for unit in results.values())
         print(f"DIAGNOSTIC image, not a verified PROM: {unproven} of {len(results)} units did not pass the check and are "
               "taken as passing; these missing routines trap:")
         print((work / "link/traps.tsv").read_text(), end="")
-    print(f"{digest}  {image}")
+    print(f"{digest}  {out}")
 
 
 if __name__ == "__main__":

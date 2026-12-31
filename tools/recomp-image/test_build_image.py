@@ -14,8 +14,8 @@ tool = importlib.util.module_from_spec(importlib.util.spec_from_loader("build_im
 loader.exec_module(tool)
 
 
-def run(*args, env=None):
-    return subprocess.run([sys.executable, HERE / "build-image", "ip24", *args], env={"PATH": "/usr/bin:/bin", **(env or {})},
+def run(image, *args, env=None):
+    return subprocess.run([sys.executable, HERE / "build-image", image, *args], env={"PATH": "/usr/bin:/bin", **(env or {})},
                           capture_output=True, text=True)
 
 
@@ -24,12 +24,15 @@ class Inputs(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             stock = pathlib.Path(tmp, "stock.bin")
             stock.write_bytes(b"x")
-            for args, env, name in [
-                ([], {}, "IP24PROM_PAYLOAD"),
-                ([str(stock)], {}, "SGI_RETOOLS_DIR"),
-                ([str(stock)], {"SGI_RETOOLS_DIR": tmp}, "CHIPS_DIR"),
+            both = {"SGI_RETOOLS_DIR": tmp, "CHIPS_DIR": tmp}
+            for image, args, env, name in [
+                ("ip24", [], {}, "IP24PROM_PAYLOAD"),
+                ("ip32", [], {}, "IP32PROM_IMAGE"),
+                ("ip32", [str(stock)], {}, "SGI_RETOOLS_DIR"),
+                ("ip32", [str(stock)], {"SGI_RETOOLS_DIR": tmp}, "CHIPS_DIR"),
+                ("ip32", [str(stock)], both, "CRIME_DIR"),
             ]:
-                r = run("-w", f"{tmp}/w", *args, env=env)
+                r = run(image, "-w", f"{tmp}/w", *args, env=env)
                 self.assertNotEqual(r.returncode, 0)
                 self.assertIn(name, r.stderr)
 
@@ -37,8 +40,16 @@ class Inputs(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             stock = pathlib.Path(tmp, "stock.bin")
             stock.write_bytes(b"x")
-            r = run("-w", f"{tmp}/w", str(stock), env={"SGI_RETOOLS_DIR": tmp, "CHIPS_DIR": tmp})
-            self.assertIn(hashlib.sha256(b"x").hexdigest(), r.stderr)
+            env = {"SGI_RETOOLS_DIR": tmp, "CHIPS_DIR": tmp, "CRIME_DIR": tmp}
+            for image in ("ip24", "ip32"):
+                r = run(image, "-w", f"{tmp}/w", str(stock), env=env)
+                self.assertIn(hashlib.sha256(b"x").hexdigest(), r.stderr)
+
+    def test_builds_only_the_o2_big_endian(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            r = run("ip24", "--big-endian", "-w", f"{tmp}/w")
+            self.assertIn("--big-endian", r.stderr)
+            self.assertNotEqual(r.returncode, 0)
 
     def test_refuses_a_work_directory_holding_an_earlier_build(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -60,10 +71,12 @@ class Diagnostic(unittest.TestCase):
 
 
 class Pins(unittest.TestCase):
-    def test_both_repositories_are_pinned_to_full_commits(self):
-        pins = tool.pins()
-        for name in ("sgi-retools", "chips"):
-            self.assertRegex(pins[name], re.compile(r"^[0-9a-f]{40}$"))
+    def test_every_repository_is_pinned_to_a_full_commit(self):
+        for image, repositories in (("ip24", ("sgi-retools", "chips")), ("ip32", ("sgi-retools", "chips", "crime"))):
+            pins = tool.pins(image)
+            for name in repositories:
+                self.assertRegex(pins[name], re.compile(r"^[0-9a-f]{40}$"))
+            self.assertRegex(pins["stock-sha256"], re.compile(r"^[0-9a-f]{64}$"))
 
 
 if __name__ == "__main__":

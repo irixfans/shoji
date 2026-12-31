@@ -348,7 +348,7 @@
 #   PROM_DUAL  (o2-prom-desktop, o2-r10000-prom-desktop) 1: the dual-order image, the big-endian and little-endian rebuilds in one flash (the little-endian CPU boots its half)
 #   IP35PROM_PAYLOAD  (origin300-prom-desktop, fuel-prom-desktop) SGI's IP35 CPU PROM 6.210 payload (promkit's ip35prom.payload.bin), seeded into the node's flash
 #   IP24_TRANSLATED_IMAGE  (indy-translated-desktop) the translated Indy flash image, from tools/recomp-image/build-image
-#   IP32_TRANSLATED_IMAGE  (o2-translated-desktop) the translated O2 flash image (recomp/README.md)
+#   IP32_TRANSLATED_IMAGE  (o2-translated-desktop) the translated O2 flash image, from tools/recomp-image/build-image
 #   IP24PROM_PAYLOAD, IP22PROM_PAYLOAD  (every Indy and Indigo2 check) the user's stock PROM image, which the one-image flash carries compressed behind the little-endian PROM
 #   IP27PROM_PAYLOAD  (STAGE=chain) SGI's CPU PROM 6.156 payload, `-bios` of the Origin 200 (promkit's ip27prom.payload.bin)
 #   IO6_PROM  (origin2000-prom-desktop, onyx2-prom-desktop, origin2000-mp2-prom-desktop) SGI's base I/O PROM, the machine's io-prom (promkit's io6prom.img)
@@ -588,10 +588,10 @@ case $check in *-blank-iso-setup) blank=1 check=${check/-blank-iso/-iso}; mkdir 
 # indy-rom-* is the Indy check named after it, started from devarc's ip22rom flash in place of the one-image flash: nothing of SGI's is on the machine
 ip22_rom="" ip22_image="" o2_image=""
 case $check in
-# o2-desktop's machine and Setup disk started from the user's translated image (recomp-link's le-g link): SGI data, never committed
+# o2-desktop's machine and Setup disk started from the user's translated image (tools/recomp-image/build-image): SGI data, never committed
 o2-translated-desktop) check=o2-desktop toml=o2-translated-desktop o2_image=${IP32_TRANSLATED_IMAGE:-}
   [ -n "$print_res" ] || [ -f "$o2_image" ] ||
-    { echo "boot: o2-translated-desktop boots the translated O2 flash image IP32_TRANSLATED_IMAGE names (recomp-link, recomp/README.md); unset or not a file" >&2; exit 2; } ;;
+    { echo "boot: o2-translated-desktop boots the translated O2 flash image IP32_TRANSLATED_IMAGE names (tools/recomp-image/build-image, recomp/README.md); unset or not a file" >&2; exit 2; } ;;
 # indy-le-prom-desktop's machine and Setup disk started from the user's translated image (recomp-link --image ip24 --layer): SGI data, never committed
 indy-translated-desktop) check=indy-le-prom-desktop toml=indy-translated-desktop ip22_image=${IP24_TRANSLATED_IMAGE:-}
   [ -n "$print_res" ] || [ -f "$ip22_image" ] ||

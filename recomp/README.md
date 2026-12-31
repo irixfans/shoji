@@ -18,6 +18,20 @@ how many and which. No image without it links today. The check runs without reco
 `SHOJI_REPRODUCE=NEWDIR python3 -m unittest test_reproducible`, in `tools/recomp-image` under `bootslot`, builds twice
 and compares.
 
+## The translated O2 PROM in one command
+
+```sh
+export SGI_RETOOLS_DIR=/path/to/sgi-retools CHIPS_DIR=/path/to/chips CRIME_DIR=/path/to/crime
+tools/bootslot/bootslot tools/recomp-image/build-image ip32 --diagnostic -w DIR /path/to/ip32prom.image
+```
+
+The same command for the O2, on your own 4.18 installer image (431,872 bytes, `ip32prom.image`; or `IP32PROM_IMAGE`).
+The GBE and CRIME register descriptions come from `crime`, pinned beside the other two. It prints
+`DIR/ip32-translated.bin`: little-endian, `console=g` and `AutoLoad=Yes`, with our first two stages and the NT ARC layer.
+`--big-endian` prints `DIR/ip32-translated-be.bin` instead, with the factory variables and no layer. `--diagnostic` means
+what it does for the Indy, and no O2 image links without it either. `SHOJI_REPRODUCE_IMAGE=ip32` makes
+`test_reproducible` compare two O2 builds.
+
 The crates the [decompile-to-Rust pipeline](../tools/recomp/README.md) generates, for the O2 PROM (IP32, R5000 to R10000) and
 the Origin CPU and base-I/O PROMs (IP27, then IP35; R10000) and the Indy PROM (IP24; R4x00, 32-bit). None is generated yet.
 
