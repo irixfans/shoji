@@ -29,6 +29,14 @@ class FrameTables(unittest.TestCase):
             with self.subTest(name):
                 self.assertNotRegex(body(SRCS / path, name), r"\$sp\b|sp_at!|spx!\((?!fp, )")
 
+    def test_the_routers_table_accessors_read_sgis_order(self):
+        """leasm.py leaves an `asm!` with placeholder operands alone unless it asks for the swap; the tables are in SGI's order."""
+        text = (SRCS / "router.rs").read_text()
+        for name in ("lws", "lwu", "sw"):
+            with self.subTest(name):
+                at = text.index(f"unsafe fn {name}(")
+                self.assertIn('"# leasm: swap"', text[at:text.index("\n}\n", at)])
+
 
 if __name__ == "__main__":
     unittest.main()

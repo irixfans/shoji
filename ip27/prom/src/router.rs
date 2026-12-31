@@ -3746,7 +3746,7 @@ pub unsafe extern "C" fn node_link_bringup(addr: u64) -> u64 {
 #[inline(always)]
 unsafe fn lwu(a: u64) -> u64 {
     let v: u64;
-    unsafe { asm!("lwu {v}, 0({a})", v = out(reg) v, a = in(reg) a, options(nostack, preserves_flags)) };
+    unsafe { asm!("# leasm: swap", "lwu {v}, 0({a})", v = out(reg) v, a = in(reg) a, options(nostack, preserves_flags)) };
     v
 }
 
@@ -3754,14 +3754,14 @@ unsafe fn lwu(a: u64) -> u64 {
 #[inline(always)]
 unsafe fn lws(a: u64) -> i64 {
     let v: i64;
-    unsafe { asm!("lw {v}, 0({a})", v = out(reg) v, a = in(reg) a, options(nostack, preserves_flags)) };
+    unsafe { asm!("# leasm: swap", "lw {v}, 0({a})", v = out(reg) v, a = in(reg) a, options(nostack, preserves_flags)) };
     v
 }
 
 /// `sw`: stores the low word of `v` without the sign-extension the compiler would add first.
 #[inline(always)]
 unsafe fn sw(a: u64, v: u64) {
-    unsafe { asm!("sw {v}, 0({a})", v = in(reg) v, a = in(reg) a, options(nostack, preserves_flags)) };
+    unsafe { asm!("# leasm: swap", "sw {v}, 0({a})", v = in(reg) v, a = in(reg) a, options(nostack, preserves_flags)) };
 }
 
 /// `addiu` of 1: the 32-bit increment, sign-extended, in one instruction.
