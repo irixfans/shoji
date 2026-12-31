@@ -1,0 +1,87 @@
+name = "o2-translated-desktop"
+about = """O2 (QEMU o2, R5000 module, little-endian CPU, 1 GiB) started from the little-endian PROM translated from SGI's PROM 4.18, which holds SGI data and so comes from `IP32_TRANSLATED_IMAGE` (`recomp-link`'s image with `console=g` and `AutoLoad=Yes`, recomp/README.md), never from the repository. SGI's own autoboot finds no volume header on NT's disk, Start System's `nt_start` hook enters the ARC layer, and NT boots the disk o2-setup made (kept and booted as Setup left it) to the logon dialog, the desktop and the guest's own System Properties and winmsd facts: `o2-desktop`'s screens and facts."""
+run = "IP32_TRANSLATED_IMAGE=.../prom.bin tools/bootcheck/boot o2-translated-desktop"
+
+# SGI's autoboot reading NT's disk before the hook; the layer's own lines go to the display
+[[marker]]
+re = 'dks0d1s0: volume header not valid'
+
+[[marker]]
+re = 'Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381'
+
+[[marker]]
+re = '1 System Processor \[1015 MB Memory\]'
+
+[[marker]]
+re = 'macekbd: ready'
+
+# the Logon Information dialog: title bar, prompt and user name; the password field is left out because its caret blinks
+# measured at 1280 x 1024 on this stack by o2-gdi-scene-8 (the same crop and hash)
+[[screen]]
+shot = "logon-dialog"
+crop = [448, 270, 384, 100]
+sha256 = "a8a992a8463d0b01e2ee49e413ce8eb0c7d9e8d398adb5f2917f3b50e9ddabe0"
+
+# the taskbar's Start button, drawn once the desktop is up
+# measured at 1280 x 1024 on this stack by o2-gdi-scene-8 (the same crop and hash)
+[[screen]]
+shot = "desktop"
+crop = [0, 997, 58, 27]
+sha256 = "9dd29190eb2986ca434ebd28df85dc8e0c327ed38a2745f28c71b8a2c5619624"
+
+# the Begin Logon box, up before Ctrl+Alt+Delete: boot waits for it
+# measured at 1280 x 1024 on this stack by o2-gdi-scene-8 (the same crop and hash)
+[begin_logon]
+crop = [575, 303, 225, 112]
+sha256 = "01c86b8cf3e3c41ff3612f57f5ce94de13a7dd500a247f2d297c819948d32fe0"
+
+# What System Properties and Windows NT Diagnostics showed, as the guest's own text (FACTS.TXT, tools/ntsetup/bench/facts.bat).
+# The machine's identifier
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\HARDWARE\DESCRIPTION\System'
+name = "Identifier"
+value = "SGI-IP32"
+
+# Processor 0's name (the stage's configuration tree names it)
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\HARDWARE\DESCRIPTION\System\CentralProcessor\0'
+name = "Identifier"
+value_re = 'MIPS-R5000'
+
+# NT counts 1 processor
+[[fact]]
+section = "set"
+re = '^NUMBER_OF_PROCESSORS=1$'
+
+# the 1 processor under HARDWARE\DESCRIPTION
+[[fact]]
+keys = 'hkey_local_machine\\hardware\\description\\system\\centralprocessor\\[0-9]+'
+count = 1
+
+# the HAL's own registration: the key it creates for its name and resources
+[[fact]]
+keys = 'hkey_local_machine\\hardware\\resourcemap\\hardware abstraction layer\\windo2 hal \(ip32\)'
+count = 1
+
+# the build, the service pack and the kernel type
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+name = "CurrentBuildNumber"
+value = "1381"
+
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+name = "CSDVersion"
+value = 'Service Pack 1'
+
+[[fact]]
+key = 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+name = "CurrentType"
+value_re = '(MIPS )?Uniprocessor Free'
+
+# the PROM's own flash writer must take every variable: a write that starts inside the part's last program cycle prints these
+[[absent]]
+re = 'NO VALID FLASH SEGMENT'
+
+[[absent]]
+re = 'Error updating environment variables in FLASH'

@@ -1376,6 +1376,31 @@ class IndyTranslatedDesktopTest(unittest.TestCase):
         self.assertIn('cp "$ip22_image" "$out/devarc/flash-ip24.bin"', self.BOOT)
 
 
+class O2TranslatedDesktopTest(unittest.TestCase):
+    """o2-translated-desktop boots the user's translated O2 image and proves what o2-desktop proves."""
+    BOOT = (HERE / "boot").read_text()
+
+    def test_it_proves_the_screens_and_guest_facts_o2_desktop_does(self):
+        check, desktop = (bc.tomllib.loads((CHECKS / f"o2-{n}.toml").read_text()) for n in ("translated-desktop", "desktop"))
+        self.assertEqual((check["screen"], check["begin_logon"], check["fact"]), (desktop["screen"], desktop["begin_logon"], desktop["fact"]))
+        res = [m["re"] for m in check["marker"]]
+        self.assertTrue(any("volume header not valid" in r for r in res), "SGI's own autoboot, reading NT's disk")
+        self.assertFalse(any("arcfw" in r for r in res), "the layer's console is the display, not the serial line")
+
+    def test_without_the_image_it_is_refused_and_sizing_still_works(self):
+        with tempfile.TemporaryDirectory() as d:
+            env = dict(PATH="/usr/bin:/bin", WORK=f"{d}/w", BUILD=d, NT_KITS=d)
+            for image in ({}, {"IP32_TRANSLATED_IMAGE": f"{d}/absent.bin"}):
+                r = subprocess.run(["bash", str(HERE / "boot"), "o2-translated-desktop"], env={**env, **image}, capture_output=True, text=True)
+                self.assertEqual(r.returncode, 2, r.stderr)
+                self.assertIn("IP32_TRANSLATED_IMAGE", r.stderr)
+            r = subprocess.run(["bash", str(HERE / "boot"), "--print-resources", "o2-translated-desktop"], env=env, capture_output=True, text=True)
+            self.assertEqual(r.returncode, 0, r.stderr)
+
+    def test_the_image_is_the_flash_the_o2_starts(self):
+        self.assertIn('cp "$o2_image" "$out/prom.bin"', self.BOOT)
+
+
 class BootResourcesTest(unittest.TestCase):
     """boot --print-resources sizes a Slurm job without any input a real run needs and without touching the work directory."""
 
@@ -5984,7 +6009,7 @@ class Ip22Ip32DispatchTest(unittest.TestCase):
         "indigo2-gdi": "indigo2-setup", "indigo2-stop": "indigo2-setup", "indigo2-audio-install": "indigo2-setup",
         "indigo2-restart": "indigo2-setup", "indigo2-gl-scene": "indigo2-setup", "indigo2-scsi2-disk": "indigo2-setup",
         "indy-poweroff": "indy-setup", "indigo2-poweroff": "indigo2-setup",
-        "o2-desktop": "o2-setup", "o2-prom-desktop": "o2-setup", "o2-audio-install": "o2-setup",
+        "o2-desktop": "o2-setup", "o2-translated-desktop": "o2-setup", "o2-prom-desktop": "o2-setup", "o2-audio-install": "o2-setup",
         "o2-gdi-scene-8": "o2-setup", "o2-stop": "o2-setup", "o2-gdi-scene-16": "o2-16-setup",
         "o2-gdi-scene-32": "o2-32-setup", "o2-gl-scene": "o2-32-setup", "o2-gl-tri": "o2-32-setup",
         "o2-net": "o2-setup", "o2-serial": "o2-setup", "o2-poweroff": "o2-setup",
