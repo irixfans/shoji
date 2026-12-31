@@ -7,6 +7,8 @@
 0xc00000001fc02f80	clear_dcache	it may not touch a stack
 0xc00000001fc02ffc	clear_scache	it may not touch a stack
 0xc00000001fc030e8	claim_dcache_lines	it returns through a register and may not touch a stack
+0xc00000001fc033dc	store_scache_tag_way	it starts in the delay slot of the routine before and writes a secondary cache tag
+0xc00000001fc03400	store_scache_tag_36	it starts in the delay slot of the routine before and writes a secondary cache tag
 0xc00000001fc03c40	get_cop0	it jumps into SGI's code by register number, which its translation does with SGI's address
 0xc00000001fc03d68	set_cop0	it jumps into SGI's code by register number, which its translation does with SGI's address
 0xc00000001fc03e90	read_fpr_by_index	it jumps into SGI's code by register number, which its translation does with SGI's address

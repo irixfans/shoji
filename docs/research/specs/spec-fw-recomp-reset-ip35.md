@@ -53,6 +53,19 @@ call it.
 - The lamp patterns, the FPU test, the agreement between processors and the cache tests are left out, as are the other
   flags SGI keeps in floating-point registers. Every processor runs the entry.
 
+## Secondary cache tag stores (0x33dc, 0x3400)
+
+Two entries of the PROM's table of cache routines. Each begins in the delay slot of the return before it, so no unit
+starts there. Both do one secondary index store tag, from TagLo and TagHi; ECC is left as found. No stack.
+
+| Offset | Takes | TagLo | TagHi | Line |
+|---|---|---|---|---|
+| 0x33dc | an index address, two tag words, a way | the first word | the second word | the address, way 1 if the way is not zero |
+| 0x3400 | an index, a 36-bit tag | bits 31:0 | bits 35:32 | the index plus 0xa800000000000000; its bit 0 is the way |
+
+[`store_scache_tag_way`](../../../recomp/hand/ip35/r_c00000001fc033dc.rs) and
+[`store_scache_tag_36`](../../../recomp/hand/ip35/r_c00000001fc03400.rs) do the same.
+
 ## CP0 and FP registers by number (0x3c40, 0x3d68, 0x3e90, 0x3fb8)
 
 Four routines take a register number, 0 to 31, and move that register with a 64-bit move. SGI finds its own address and

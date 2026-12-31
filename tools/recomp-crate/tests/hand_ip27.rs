@@ -70,6 +70,8 @@ const IP35_ROUTINES: &[&str] = &[
     "read_fpr_by_index",
     "set_fp_reg_by_index",
     "prom_copy_window_loop",
+    "store_scache_tag_way",
+    "store_scache_tag_36",
 ];
 
 // the pattern tables are SGI's data; hand_ip27.py puts its own there

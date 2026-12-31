@@ -182,6 +182,27 @@ class MarkDeadbeef(unittest.TestCase):
         self.assertEqual({a for _, a, _ in m.memory}, {self.CPU_NUMBER, self.COUNT})
 
 
+class StoreScacheTags(unittest.TestCase):
+    AT = BASE + 0x3000
+
+    def run_it(self, name, *args):
+        m = Fault(0, 0, 0, 0)
+        m.cp0.update({26: 9, 28: 8, 29: 7})
+        m.log = []
+        m.run(name, *args)
+        self.assertEqual((m.log, m.memory), ([], []))
+        return m.trace
+
+    def test_stores_the_two_tag_words_in_the_way_asked_for(self):
+        for way, at in ((0, self.AT), (1, self.AT + 1), (5, self.AT + 1)):
+            got = self.run_it("store_scache_tag_way", self.AT, 0x11_89ABCDEF, 0x22_76543210, way)
+            self.assertEqual(got, [(0x0B, at, 0x89ABCDEF, 0x76543210, 9)], way)
+
+    def test_splits_a_36_bit_tag_and_adds_the_index_base(self):
+        got = self.run_it("store_scache_tag_36", 0x3001, 0xF5_89ABCDEF)
+        self.assertEqual(got, [(0x0B, self.AT + 1, 0x89ABCDEF, 0x5, 9)])
+
+
 class ExceptionHandler(unittest.TestCase):
     def test_reports_the_fault_on_the_lamps(self):
         m = Fault(0x00400082, 3 << 2, 0xC00000001FC12340, 0xBAD)
