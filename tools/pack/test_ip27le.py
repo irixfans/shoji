@@ -88,11 +88,11 @@ class Ip27Le(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, "reserved for the layer"):
             ip27le.flash_image(bytes(img), LAYER)
 
-    def test_the_range_holds_the_origin_2000s_layer(self):
-        # devarc's ip27chain built with the origin2000 feature is 93,988 bytes (94,500 with its record page), 2026-12-18; the Origin 200's is 72,932
+    def test_the_range_holds_the_onyx2s_layer(self):
+        # the largest layer: devarc's ip27chain with the origin2000 and kona-display features, 2026-12-31
         img = le_image()
-        flash = ip27le.flash_image(img, bytes(93_988))
-        self.assertEqual(ip27le.check(flash, img, bytes(93_988)), [])
+        flash = ip27le.flash_image(img, bytes(100_064))
+        self.assertEqual(ip27le.check(flash, img, bytes(100_064)), [])
 
     def test_a_layer_too_big_for_its_range_is_refused(self):
         with self.assertRaisesRegex(SystemExit, "reserved range holds"):

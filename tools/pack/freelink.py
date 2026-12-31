@@ -69,7 +69,7 @@ HARD = {"vector", "reset", "cachewalk", "adjacent"}
 # gp_cpu_order: a little-endian image stores the gp table in the CPU's order, because the port's code loads it with a plain `ld`;
 # stale_check: `check` fails on an address of SGI's that our code builds for a function that moved.
 PORTS = {
-    "ip27": dict(vector_end=0x800, reset=0x800, walk=(), words=(0xDD700, 0xDD708), window=None, profile="ip27", sum_byte=None, le_reserve=(0xB2000, 0xCA000), windows={}, gp_cpu_order=True, stale_check=True),
+    "ip27": dict(vector_end=0x800, reset=0x800, walk=(), words=(0xDD700, 0xDD708), window=None, profile="ip27", sum_byte=None, le_reserve=(0xAE000, 0xCA000), windows={}, gp_cpu_order=True, stale_check=True),
     "ip35": dict(vector_end=0x420, reset=0x400, walk=(0x4980, 0x4E80, 0x4E8C), words=None, window=0x200000, profile="ip35", sum_byte=0xFF, le_reserve=None, windows={"oscredit": (0, 0x10000)}, gp_cpu_order=True, stale_check=True),
 }
 
