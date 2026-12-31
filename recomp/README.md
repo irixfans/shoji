@@ -43,7 +43,7 @@ the Origin CPU and base-I/O PROMs (IP27, then IP35; R10000) and the Indy PROM (I
 
 | Path | What |
 |---|---|
-| `rt/` | the runtime: one privileged instruction per function, the exception entry, the Origin reset entry, cache clears, fault report and fault buffers, the Indy's reset entry, the IO6's entry and vectors, the O2's stack switches and jumps, device windows, big-endian device memory through plain pointers (`bus`), the O2 routines' bus accesses and big-endian table reads. The only inline assembly under `recomp/` |
+| `rt/` | the runtime: one privileged instruction per function, the exception entry, the Origin reset entry, cache clears, fault report and fault buffers, the Indy's reset entry, the IO6's entry and vectors, the O2's stack switches and jumps, device windows, big-endian device memory through plain pointers (`bus`), the O2 routines' bus accesses and big-endian table reads, and a routine's return address. The only inline assembly under `recomp/` |
 | `hand/` | the routines written by hand, the O2's at the top, the IP27's in `ip27/`, the IP35's in `ip35/`, the IO6's in `io6/` and the Indy's in `ip24/`, each directory listing its own with their reasons in `routines.tsv` |
 | `probe/` | links every runtime function for `test_rt.py`, which reads each one's instruction and runs the exception entry in Unicorn |
 | `Cargo.toml` | the workspace of the runtime, the probe and the generated crates |
@@ -275,8 +275,8 @@ routines. `tools/recomp-crate/tests/hand_ip27.rs` links and runs both.
 
 The Indy's are in `hand/ip24`, with `rt/`'s reset entry (the crate's `ip24-reset` feature), which brings up the memory with
 the little-endian Indy PROM's [`mcinit.rs`](../ip22/prom/src/mcinit.rs)
-([spec](../docs/research/specs/spec-fw-recomp-reset-ip24.md)). The serial console, cache and EEPROM routines have
-[their own spec](../docs/research/specs/spec-fw-recomp-hand-ip24.md). `tools/recomp-crate/tests/hand_ip24.rs` links
+([spec](../docs/research/specs/spec-fw-recomp-reset-ip24.md)). The serial console, cache, EEPROM, interactive-mode entry and
+timing routines have [their own spec](../docs/research/specs/spec-fw-recomp-hand-ip24.md). `tools/recomp-crate/tests/hand_ip24.rs` links
 and runs them, and `tests/indy.rs` links a synthetic crate.
 
 Each Origin image has a `recomp_exception` that reports a fault on the lamps and stops

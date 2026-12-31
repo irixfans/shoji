@@ -4,6 +4,8 @@
 // Safety, for every function here: kernel mode, and the caller owns what the instruction changes.
 #![allow(clippy::missing_safety_doc)]
 #![feature(asm_experimental_arch)]
+// `return_address` is LLVM's, which Rust exposes no other way
+#![cfg_attr(target_pointer_width = "32", feature(link_llvm_intrinsics), allow(internal_features))]
 
 pub mod bus;
 #[cfg(all(any(feature = "ip27-reset", feature = "ip35-reset"), target_pointer_width = "64"))]
@@ -51,6 +53,19 @@ pub use window::{bus_load64, bus_read, bus_store64, bus_write, load64, read_halv
 pub use window::NodeWindow;
 
 use core::arch::asm;
+
+#[cfg(target_pointer_width = "32")]
+extern "C" {
+    #[link_name = "llvm.returnaddress"]
+    fn llvm_return_address(level: i32) -> *const u8;
+}
+
+/// Where the function this is inlined into returns to. That function must be `#[inline(never)]`.
+#[cfg(target_pointer_width = "32")]
+#[inline(always)]
+pub unsafe fn return_address() -> u32 {
+    llvm_return_address(0) as u32
+}
 
 // The registers are named because rustc otherwise hands a 32-bit operand `$at` on the 64-bit targets.
 pub unsafe fn mfc0<const REG: u8>() -> u32 {

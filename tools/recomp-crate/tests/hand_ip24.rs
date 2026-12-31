@@ -8,7 +8,7 @@ use std::fs;
 use std::path::PathBuf;
 use std::process::Command;
 
-const ROUTINES: &[&str] = &["reset_entry", "recomp_reset", "recomp_exception", "setjmp", "longjmp", "setup_serial_console", "record_cache_sizes", "size_secondary_cache", "read_cpu_eeprom", "flush_secondary_range", "play_startup_tune", "read_clock_ram", "uncache_kseg0", "init_trap_vectors", "probe_address", "map_scsi_dma", "flush_scsi_dma"];
+const ROUTINES: &[&str] = &["reset_entry", "recomp_reset", "recomp_exception", "setjmp", "longjmp", "setup_serial_console", "record_cache_sizes", "size_secondary_cache", "read_cpu_eeprom", "flush_secondary_range", "play_startup_tune", "read_clock_ram", "uncache_kseg0", "init_trap_vectors", "probe_address", "map_scsi_dma", "flush_scsi_dma", "wipe_prom_ram", "set_prom_stack", "enter_interactive_mode", "caller_address", "counter_delay"];
 
 // the translated routines the hand-written ones call; hand_ip24.py sees the calls
 const STAND_INS: &[&str] = &[
@@ -29,6 +29,13 @@ const STAND_INS: &[&str] = &[
     "print_message",
     "write_back_dcache",
     "prom_panic",
+    "reset_hpc3_channels",
+    "size_memory_banks",
+    "pulse_gio_reset",
+    "arm_power_switch",
+    "prom_monitor",
+    "close_devices",
+    "write_back_whole_dcache",
 ];
 
 // SGI's big-endian addresses for MC registers and HPC3 byte, halfword and word registers, one of them a parameter
@@ -56,8 +63,8 @@ const UNITS: [(u32, &str); 10] = [
     (0xbfc3_e884, "#[no_mangle]\n#[inline(never)]\npub unsafe extern \"C\" fn fn_bfc3e884() {\n    core::ptr::write_volatile(0xa0000010usize as *mut u32, 1);\n}\n"),
     (0xbfc3_fd30, "extern \"C\" {\n    fn fn_bfc3e884();\n}\n#[no_mangle]\npub unsafe extern \"C\" fn autoboot() -> u32 {\n    fn_bfc3e884();\n    core::ptr::read_volatile(0xa0000010usize as *const u32)\n}\n"),
     // the two paths that build SGI's memory list, the routine they end it with, and its split
-    (0xbfc0_2470, "extern \"C\" {\n    fn fn_bfc02808();\n}\n#[no_mangle]\npub unsafe extern \"C\" fn fn_bfc02470() {\n    fn_bfc02808();\n}\n"),
-    (0xbfc0_276c, "extern \"C\" {\n    fn fn_bfc02808();\n}\n#[no_mangle]\npub unsafe extern \"C\" fn fn_bfc0276c() {\n    fn_bfc02808();\n}\n"),
+    (0xbfc0_2470, "extern \"C\" {\n    fn fn_bfc02808();\n}\n#[no_mangle]\n#[inline(never)]\npub unsafe extern \"C\" fn fn_bfc02470(_mode: i32) {\n    fn_bfc02808();\n}\n"),
+    (0xbfc0_276c, "extern \"C\" {\n    fn fn_bfc02808();\n}\n#[no_mangle]\n#[inline(never)]\npub unsafe extern \"C\" fn fn_bfc0276c() {\n    fn_bfc02808();\n}\n"),
     (0xbfc0_2808, "#[no_mangle]\n#[inline(never)]\npub unsafe extern \"C\" fn fn_bfc02808() {\n    core::ptr::write_volatile(0xa000000cusize as *mut u32, 1);\n}\n"),
     (0xbfc1_0c14, "#[no_mangle]\n#[inline(never)]\npub unsafe extern \"C\" fn md_dealloc(a0: u32, a1: i32, a2: u32) -> *mut u32 {\n    core::ptr::write_volatile(0xa0000020usize as *mut u32, a0);\n    core::ptr::write_volatile(0xa0000024usize as *mut i32, a1);\n    core::ptr::write_volatile(0xa0000028usize as *mut u32, a2);\n    core::ptr::null_mut()\n}\n"),
 ];

@@ -19,3 +19,12 @@
 0xbfc0e14c	write_back_dcache
 0xbfc10c14	split_descriptor
 0xbfc3bb74	prom_panic
+0xbfc00b58	reset_hpc3_channels
+0xbfc01a5c	size_memory_banks
+0xbfc041d4	pulse_gio_reset
+0xbfc02470	build_memory_list
+0xbfc0db98	arm_power_switch
+0xbfc02a50	prom_monitor
+0xbfc3bc1c	close_devices
+0xbfc0e278	write_back_whole_dcache
+0xbfc0276c	start_interactive

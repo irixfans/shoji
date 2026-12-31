@@ -1,6 +1,7 @@
 # Indy (IP24) PROM 5.3 Rev B10: routines written by hand
 
-What the jump buffer, address probe, serial console, cache, EEPROM, clock RAM, start-up tune and SCSI DMA routines in [`recomp/hand/ip24`](../../../recomp/hand/ip24) implement. The reset
+What the jump buffer, address probe, serial console, cache, EEPROM, clock RAM, start-up tune, SCSI DMA, interactive-mode
+entry and timing routines in [`recomp/hand/ip24`](../../../recomp/hand/ip24) implement. The reset
 entry has [its own spec](spec-fw-recomp-reset-ip24.md). Addresses are the flash window at 0xbfc00000. Behaviour is
 **established** by reading the PROM unless marked; ours run under Unicorn.
 
@@ -166,3 +167,51 @@ active-bit mask (0x28) and reads up to 512 times for the active bit (0x10) to cl
 `left` not 0 it then finds where the transfer stopped from the current descriptor on (a first descriptor no longer than
 `left` is passed over, then one for each further 4 KiB), takes `left`'s low 12 bits off that count and adds them to its
 buffer address, and records that descriptor as the one to go on from.
+
+## Entering interactive mode (0xbfc00624)
+
+The ARCS EnterInteractiveMode vector (entry 0x9fc00624), and what `startup` calls when it does not autoboot. It takes
+nothing and does not return.
+
+It looks at its return address. When that is inside the PROM (physical 0x1fc00000 up to the end of the PROM's code),
+the word 0xa87c7ad0 is 0xfeeddead (PROM RAM is set up) and the word 0xa8740dc8 is 0, it sets the stack pointer to
+0xa87ffff0, stores that at 0xa8740e40 and calls the monitor (`main`, 0xbfc02a50). When the word 0xa8740dc8 is not 0 it
+closes the open devices first (0xbfc3bc1c) and does not call the monitor yet. Both, and every caller outside the PROM
+(a loaded program), then start over: Status 0x30400000, two device resets (0xbfc00b58, 0xbfc00bd0), clear PROM RAM
+(below, which moves the stack), a GIO reset pulse (0xbfc041d4), the memory list (0xbfc02470 with 0), the power switch
+(0xbfc0db98) and the monitor. If the monitor returns: Status 0x30400000, Cause 0, stack 0xa87ffff0 less 0x1000, the
+cache sizes (0xbfc0e2c4), a data cache write-back (0xbfc0e278), the interactive set-up (0xbfc0276c) and a loop.
+
+The same body is entered with other values in s0 by the Halt, Restart and Reboot vectors (0xbfc005ec, 0xbfc00614,
+0xbfc0061c). Ours covers EnterInteractiveMode only.
+
+In our image "inside the PROM" is the flash window or the RAM the translated routines are unpacked into (physical
+0x08680000 to 0x08720000). Ours runs the clearing on a stack of its own, outside PROM RAM.
+
+## Clearing PROM RAM (0xbfc00828, on into 0xbfc009d4)
+
+With a secondary cache (Config bit 17 clear) it does Index Writeback Invalidate (secondary, CACHE op 3) on each 64
+bytes of 4 MB at 0x88000000. Without one it does the same for the primary data cache (op 1) and then the primary
+instruction cache (op 0), every 16 bytes up to each cache's size (4 KB shifted left by Config bits 8:6 and 11:9). It
+then stores zero from 0x88740000 to 0x887ffffc, does the same cache operations again, and runs on into 0xbfc009d4.
+
+0xbfc009d4 stores 0xfeeddead at 0xa87c7ad0 and the CPU's HI register (the bad memory banks the reset path found) at
+0xa87c7ad4, sets the stack pointer to physical 0x087ffff0 in the segment of its return address, stores it at
+0xa8740e40, sizes memory on a stack 0x1018 bytes lower (0xbfc01a5c) and stores the size at 0xa8740dbc. It returns with
+the stack pointer 0x1000 under the top. Ours does not move the stack (its caller does) and stores 0 for HI: our memory
+bring-up stops on bad memory. SGI's two routines use no stack; ours need one outside PROM RAM. The translated Halt and
+`notimplemented` routines call the clearing from a stack inside it, and are not covered.
+
+## Counter timing (0xbfc31490)
+
+Returns how far counter 2 of the 8254 counted down from 10000 during a 512 pass loop, run twice, the second reading
+used; a reading above 10000 starts over. The 8254 is at 0xbfbd9030 big-endian (0xbfbd98b0 when the IOC's system ID
+at 0xbfbd9858 has bit 5 set), control at +0xf and counter 2 at +0xb in bytes. It writes 0xb4 to control, 0x10 and
+0x27 to the counter, waits, writes 0x80 to latch and reads low then high; after the second pass it writes 0xb8. A read
+of CPUCTRL0 (0xbfa00004) follows each write. When the system ID has bit 5 set and bits 4:1 are below 4, it measures
+nothing and returns 0x12c if its return address is uncached (bits 31 and 29 set), else 0x14.
+
+## Caller's address (0xbfc3e230)
+
+Returns its return address. `delay_us` (0xbfc10ab8) reads the segment from it to pick the cached or uncached loop count.
+

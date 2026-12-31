@@ -309,11 +309,11 @@ class Cpu(Board):
             self.commands.append(value & 0xFF)
         super().io_write(uc, off, size, value, _)
 
-    def call(self, name, *args, alias=0xBFC00000):
+    def call(self, name, *args, alias=0xBFC00000, sp=0xA87FE000):
         uc = self.uc
         for n, v in enumerate(args):
             uc.reg_write(mc.UC_MIPS_REG_4 + n, v)
-        uc.reg_write(mc.UC_MIPS_REG_29, 0xA87FE000)
+        uc.reg_write(mc.UC_MIPS_REG_29, sp)
         back = alias | (RETURN & 0xFFFFF)
         uc.reg_write(mc.UC_MIPS_REG_31, back)
         assert self.run(alias | (self.at[name] & 0xFFFFF), back), name + " did not return"
@@ -488,6 +488,114 @@ class Probe(unittest.TestCase):
         for width in (1, 2, 4):
             self.assertEqual(self.probe(width, False), 0, width)
         self.assertEqual(self.probe(4, True), 1)
+
+
+class PromRam(unittest.TestCase):
+    """Clearing PROM RAM and the entry that starts over on a fresh stack."""
+    MARKER, NONCONS, STACK, SIZE, HI = 0x087C7AD0, 0x08740DC8, 0x08740E40, 0x08740DBC, 0x087C7AD4
+    FROM_PROM, OUTSIDE = 0xBFC7FF00, 0x88001000
+
+    def board(self, scache=1 << 20):
+        b = Cpu(scache=scache)
+        b.log = []
+
+        def stand_in(uc, pc, size, name):
+            b.log.append((name, uc.reg_read(mc.UC_MIPS_REG_29)))
+            if name == "size_memory_banks":
+                uc.reg_write(mc.UC_MIPS_REG_2, 0x10000000)
+            uc.reg_write(mc.UC_MIPS_REG_PC, uc.reg_read(mc.UC_MIPS_REG_31))
+
+        for name in ("reset_hpc3_channels", "start_audio_transmit", "size_memory_banks", "pulse_gio_reset", "fn_bfc02470",
+                     "arm_power_switch", "prom_monitor", "close_devices", "write_back_whole_dcache"):
+            b.uc.hook_add(unicorn.UC_HOOK_CODE, stand_in, name, b.at[name], b.at[name])
+        return b
+
+    def word(self, b, at):
+        return int.from_bytes(b.uc.mem_read(at, 4), ORDER)
+
+    def test_prom_ram_is_cleared_between_two_cache_write_backs(self):
+        for scache, ops in ((1 << 20, {3}), (0, {0, 1})):
+            b = self.board(scache)
+            # SGI calls it with no stack of its own: ours must be outside what it clears
+            b.call("wipe_prom_ram", sp=0x88004000)
+            for at in (0x08740000, 0x087FE000, 0x087FFFFC):
+                if at not in (self.STACK, self.SIZE):
+                    self.assertEqual(self.word(b, at), 0, hex(at))
+            self.assertEqual(self.word(b, 0x0873FFFC), UNSET)
+            self.assertEqual({op for op, _, _ in b.ops}, ops)
+            self.assertEqual((self.word(b, self.MARKER), self.word(b, self.HI)), (0xFEEDDEAD, 0))
+            # the test calls from uncached kseg1, and SGI's stack is in the caller's segment
+            self.assertEqual((self.word(b, self.STACK), self.word(b, self.SIZE)), (0xA87FFFF0, 0x10000000))
+
+    def enter(self, back, noncons=0, marker=0xFEEDDEAD):
+        b = self.board()
+        b.uc.mem_write(self.MARKER, marker.to_bytes(4, ORDER))
+        b.uc.mem_write(self.NONCONS, noncons.to_bytes(4, ORDER))
+        b.uc.reg_write(mc.UC_MIPS_REG_29, 0x88002000)
+        b.uc.reg_write(mc.UC_MIPS_REG_31, back)
+        stop = b.at["fn_bfc02808"]  # the interactive set-up reaches it
+        self.assertTrue(b.run(b.at["enter_interactive_mode"], stop, 30_000_000), b.log)
+        return b
+
+    def test_from_the_prom_the_monitor_is_entered_on_a_fresh_stack_without_clearing(self):
+        b = self.enter(self.FROM_PROM)
+        self.assertEqual(b.log[0][0], "prom_monitor")
+        # under the top by no more than our own frame
+        self.assertTrue(0xA87FFFF0 - 64 <= b.log[0][1] <= 0xA87FFFF0, hex(b.log[0][1]))
+        self.assertEqual(b.log[1][0], "reset_hpc3_channels")
+
+    def test_open_devices_are_closed_and_a_loaded_program_starts_over(self):
+        for back, noncons, first in ((self.FROM_PROM, 1, ["close_devices"]), (self.OUTSIDE, 0, [])):
+            b = self.enter(back, noncons)
+            names = [n for n, _ in b.log]
+            self.assertEqual(names[:len(first) + 3], first + ["reset_hpc3_channels", "start_audio_transmit", "size_memory_banks"])
+            self.assertEqual(names[len(first) + 3:], ["pulse_gio_reset", "fn_bfc02470", "arm_power_switch",
+                                                      "prom_monitor", "write_back_whole_dcache"])
+            # the monitor runs 0x1000 under the top, in the segment of the clearing code
+            top = self.word(b, self.STACK)
+            self.assertIn(top, (0x887FFFF0, 0xA87FFFF0))
+            self.assertTrue(top - 0x1000 - 64 <= dict(b.log)["prom_monitor"] <= top - 0x1000)
+
+    def test_the_callers_address_is_returned(self):
+        for alias in (0xBFC00000, CACHED_ALIAS):
+            self.assertEqual(Cpu().call("caller_address", alias=alias), alias | (RETURN & 0xFFFFF))
+
+
+class Counter(unittest.TestCase):
+    """8254 counter 2 timed over a delay; its byte registers are at SGI's big-endian addresses."""
+    IOC_WORD, FLIP = 0x1FBD9858, 0 if BIG else 3
+
+    def board(self, sysid, counts):
+        b, writes = Cpu(), []
+        reads = [byte for count in counts for byte in (count & 0xFF, count >> 8)]
+
+        def read(uc, off, size, _):
+            at = 0x1FBD9000 + off
+            if size == 4:
+                return sysid
+            if at == (0x1FBD903B ^ self.FLIP) or at == (0x1FBD98BB ^ self.FLIP):
+                return reads.pop(0)
+            return 0
+
+        def write(uc, off, size, value, _):
+            writes.append(((0x1FBD9000 + off) ^ self.FLIP, value & 0xFF))
+
+        b.uc.mem_unmap(0x1FBD9000, 0x1000)
+        b.uc.mmio_map(0x1FBD9000, 0x1000, read, None, write, None)
+        return b, writes, reads
+
+    def test_the_second_reading_is_taken_from_ten_thousand(self):
+        for sysid, base in ((0, 0x1FBD9030), (0x28, 0x1FBD98B0)):
+            b, writes, reads = self.board(sysid, [20000, 20000, 10001, 0x1234])
+            self.assertEqual(b.call("counter_delay"), 10000 - 0x1234)
+            self.assertEqual(reads, [])
+            pass_ = [(base + 0xF, 0xB4), (base + 0xB, 0x10), (base + 0xB, 0x27), (base + 0xF, 0x80)]
+            self.assertEqual(writes, (pass_ * 2 + [(base + 0xF, 0xB8)]) * 2)
+
+    def test_an_old_board_returns_a_constant_by_the_callers_segment(self):
+        for alias, want in ((0xBFC00000, 0x12C), (CACHED_ALIAS, 0x14)):
+            b, writes, _ = self.board(0x22, [])
+            self.assertEqual((b.call("counter_delay", alias=alias), writes), (want, []))
 
 
 class ScsiDma(unittest.TestCase):
