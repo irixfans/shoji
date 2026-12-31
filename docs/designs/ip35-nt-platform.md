@@ -197,7 +197,8 @@ loader structures below 512 MiB, all inside bank 0. KSEG0 reaches the first 512 
 Origin 300 and Fuel and half of it on the IP53 machines. Banks above 512 MiB can only be mapped through PTEs; whether
 NT 4.0 MIPS uses memory above KSEG0's reach is **unknown** and untested on any of our ports. The stand-alone stage runs from bank 0, then sizes all eight banks and
 describes them up to 4080 MiB in all, wherever they sit; from 4092 MiB on NT's own nonpaged pool sizing stops it. Past 1 GiB it leaves out
-up to 4 MiB at the top, so that a crash dump has no partial last 4 MiB, which NT's `savedump.exe` would lose.
+up to 4 MiB at the top, so that a crash dump has no partial last 4 MiB, which NT's `savedump.exe` would lose. A dump of 2 GiB or more never
+reaches `savedump.exe`, because NT's kernel refuses it (**observed**, notebook, 2026-12-30).
 
 KSEG0 cache algorithm: the stock PROM leaves Config K0 = 5, coherent exclusive on write (**observed**, flash words), and
 the kernel copies K0 into every PTE (**observed**, NT kernel). devarc writes the same value. Whether the Bedrock accepts
@@ -460,6 +461,7 @@ them), and bit 29 of a translated address selects swap, which the HAL leaves cle
 held to the 512 entries the QEMU model has, and the byte order of its table keeps the existing `set_ate` approximation. The 64-bit direct form
 is not used: the IOC3, OHCI, ICE1724 and ISP12160 are 32-bit masters. `IoMapTransfer` maps as far as the free entries go and the driver maps the rest;
 `IoFlushAdapterBuffers` (once for a whole scattered transfer, so it frees every run) and `HalFreeCommonBuffer` give the entries back, and a transfer that finds none free stops the machine with HAL code 9.
+In a crash dump the flush names no address (`diskdump.sys` passes 0 for 0 bytes), so it frees every entry mapped since the dump began.
 
 ### 4.7 Restart, RTC, environment and console
 

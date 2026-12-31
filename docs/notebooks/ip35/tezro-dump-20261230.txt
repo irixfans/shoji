@@ -1,0 +1,42 @@
+Crash dump on the Tezro (QEMU, one R16000, 4 GiB; NT 4.0 build 1381 Service Pack 1, uniprocessor kernel, D: NTFS, 4090 MB pagefile).
+
+1. The run: the STOP, the dump and the second boot, from the serial log (progress lines cut)
+
+1 System Processor [4076 MB Memory]
+STOP: c000021a {Fatal System Error}
+Beginning dump of physical memory
+Dumping physical memory to disk:   1 ... 99
+Physical memory dump complete.
+executing scsi(0)disk(1)rdisk(0)partition(1)\os\winnt40\osloader.exe
+Microsoft (R) Windows NT (TM) Version 4.0 (Build 1381: Service Pack 1).
+1 System Processor [4076 MB Memory]
+
+2. The pagefile after it, read from the disk image
+
+header        machine 0x166, processors 1, bug check 0xc000021a, 9 runs, 0xfebff pages
+                                                 page frames          not all zero
+run 1         0x000000, 0x2 pages                     2                  2
+run 2         0x000000, 0x2 pages                     2                  2
+run 3         0x000020, 0x62 pages                   98                 89
+run 4         0x000084, 0x38c pages                 908                690
+run 5         0x0004e0, 0x1fb20 pages            129824              52796
+run 6         0x020001, 0x7ffff pages            524287                  5
+run 7         0x0c0000, 0x20000 pages            131072                  0
+run 8         0x100000, 0x20000 pages            131072                  1
+run 9         0x140000, 0x1ecee pages            126190                408
+all 1043455 pages could be read
+page directories whose own entry names the frame the header gives them: 13 (frames 0x2ac to 0xdb50)
+the second start had changed the header's "DUMP" to "PAGE", which is how the kernel marks a dump it has seen
+MEMORY.DMP    none on E:, 30 minutes after the second start
+
+3. The same disk started again with only the header's page count (and the "DUMP" mark) set by hand. A breakpoint at
+   ntoskrnl+0x43d8, after the call that makes the section over the dump, reads the status it returned.
+
+pages listed  bytes with the header  status       MEMORY.DMP on E:
+0xfebff       0xfec00000             0xc0000040   none
+0x7ffff       0x80000000             0xc0000040   not looked at (stopped after a minute)
+0x7fffe       0x7ffff000             0x00000000   not looked at (stopped after a minute)
+0x7fbff       0x7fc00000             0x00000000   2143289344 bytes
+
+0xc0000040 is STATUS_SECTION_TOO_BIG. The test is at ntoskrnl+0x5e054 to +0x5e07c: a section with no file behind it is
+refused when the high half of its size is not 0 or the low half is 0x80000000 or more.

@@ -7,7 +7,8 @@ The crate has the ARC calls over a `Platform` trait that a machine implements fo
 disks and RAM. It also has:
 
 - a byte-granular disk layer with MBR partitions;
-- read-only FAT12, FAT16 and FAT32 (short names only) and a read-only ISO 9660 reader;
+- read-only FAT12, FAT16 and FAT32 (short names only) and a read-only ISO 9660 reader. There is no NTFS reader: when no FAT volume
+  holds NT, the first NTFS partition is named to `osloader`, which reads NTFS itself;
 - an ECOFF loader for ARC `Load`;
 - the configuration tree and the memory descriptor list, with ARC 1.2 numbers;
 - restart blocks for each CPU;

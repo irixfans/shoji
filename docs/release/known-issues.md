@@ -50,6 +50,7 @@
 - No sound recording, and no sound at all on the Origin 300.
 - NT gets at most 4076 MB of memory: a Tezro with 4 GiB and an Onyx 350 with 8 GiB both show that. NT 4.0 sizes its nonpaged pool from the total and stops with STOP 0x0000000A from 4092 MB on.
 - With more than 1 GiB of memory NT gets up to 4 MB less than is fitted: an Origin 350 with 2 GiB shows 2044 MB. NT's `savedump.exe` cuts off a large crash dump that does not end on a whole 4 MB, so the firmware makes it end on one.
+- A Tezro or Onyx 350 leaves no `MEMORY.DMP` after a STOP. NT 4.0 cannot copy a crash dump of 2 GiB or more out of the pagefile.
 - The Onyx 350 does not always reach the desktop. Restart.
 - A four-processor install on the Tezro or Onyx 350 has hung or stopped with STOP 0x3B. Install with `-smp 1`.
 - In the last test run the Onyx 350's VPro install left the screen black.
