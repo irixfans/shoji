@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
-"""usage: build-image ip24|ip32 [--diagnostic] [--big-endian] [--calls DIR] -w WORK [STOCK]
+"""usage: build-image ip24|ip27|io6|ip32 [--diagnostic] [--big-endian] [--calls DIR] -w WORK [STOCK]
 
 Builds the little-endian translated Indy (ip24) or O2 (ip32) PROM from your own stock image, STOCK or $IP24PROM_PAYLOAD
 (ip24) or $IP32PROM_IMAGE (ip32), and prints its path and sha256. --big-endian builds the big-endian image instead.
+The Origin's CPU PROM (ip27, from $IP27PROM_IMAGE, the media's ip27prom.img) and base I/O PROM (io6, from $IO6_PROM) are
+only built big-endian.
 SGI_RETOOLS_DIR and CHIPS_DIR, and for the O2 CRIME_DIR, are clones of sgi-retools, chips and crime that hold the
 commits in ./pins; only committed files are read from them. WORK is a new directory outside any git tree; it ends up
 holding SGI code. --calls DIR gives the check the calls sgi-record recorded from this image's boots, every *.jsonl in
@@ -26,7 +28,12 @@ IMAGES = {
              "rev": "4.18", "pipeline": "o2", "facts": "ip32", "registers": ("CRIME_DIR", "crime")},
     "ip30": {"stock": "ip30prom-4.17.bin", "variable": "IP30PROM_PAYLOAD", "what": "your stock Octane PROM 4.17 image",
              "rev": "4.17", "pipeline": "ip30", "facts": "ip30", "registers": None},
+    "ip27": {"stock": "ip27prom-6.156.img", "variable": "IP27PROM_IMAGE", "what": "your stock Origin ip27prom.img",
+             "rev": "6.156", "pipeline": "ip27", "facts": "ip27", "registers": None},
+    "io6": {"stock": "io6prom-6.156.img", "variable": "IO6_PROM", "what": "your stock base I/O io6prom.img",
+            "rev": "6.156", "pipeline": "io6", "facts": "ip27", "registers": None},
 }
+BIG_ENDIAN_ONLY = ("ip27", "io6")
 
 
 def pins(image):
@@ -66,6 +73,10 @@ def recorded_calls(directory, out):
     return [(hashlib.sha256(data).hexdigest(), path) for data, path in zip(contents, files)]
 
 
+def output_name(image, big_endian):
+    return f"{image}-translated{'-be' if big_endian or image in BIG_ENDIAN_ONLY else ''}.bin"
+
+
 def git(directory, *args):
     return subprocess.run(["git", "-C", directory, *args], check=True, stdout=subprocess.PIPE).stdout
 
@@ -84,6 +95,8 @@ def main():
     parser.add_argument("--big-endian", action="store_true", help="the big-endian image, which starts IRIX: no NT layer")
     parser.add_argument("--calls", type=pathlib.Path, metavar="DIR", help="recorded calls for the check, every *.jsonl in DIR")
     args = parser.parse_intermixed_args()
+    if args.image in BIG_ENDIAN_ONLY:
+        args.big_endian = True
     image, pin = IMAGES[args.image], pins(args.image)
     stock = pathlib.Path(args.stock or variable(image["variable"], f"{image['what']}, or give it as an argument"))
     retools = variable("SGI_RETOOLS_DIR", "a clone of sgi-retools")
@@ -112,7 +125,7 @@ def main():
     if image["registers"]:
         registers = f"{clones[-1][1]}@{pin[clones[-1][0]]}"
     else:
-        # run-image.sh wants a register repository besides chips; the Indy's are all in chips
+        # run-image.sh wants a register repository besides chips; the Indy's and the Origin's are all in chips
         subprocess.run(["git", "init", "-q", work / "noregisters"], check=True)
         git(work / "noregisters", "-c", "user.name=build", "-c", "user.email=build@invalid", "commit", "-q", "--allow-empty",
             "-m", "empty")
@@ -141,7 +154,7 @@ def main():
     subprocess.run([REPO / "tools/toolchain/ctr", work, "sh", "/src/tools/recomp-image/link.sh", args.image, *order,
                     *link_args(args.diagnostic)], env=env, check=True)
 
-    out = work / f"{args.image}-translated{'-be' if args.big_endian else ''}.bin"
+    out = work / output_name(args.image, args.big_endian)
     shutil.copyfile(work / "link" / ("prom-with-traps.bin" if args.diagnostic else "prom.bin"), out)
     digest = sha256(out)
     pathlib.Path(f"{out}.sha256").write_text(f"{digest}  {out.name}\n")

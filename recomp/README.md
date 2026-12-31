@@ -283,6 +283,17 @@ and runs them, and `tests/indy.rs` links a synthetic crate.
 Each Origin image has a `recomp_exception` that reports a fault on the lamps and stops
 ([spec](../docs/research/specs/spec-fw-recomp-exceptions-origin.md)).
 
+## The translated Origin 200/2000 PROMs
+
+```sh
+tools/bootslot/bootslot tools/recomp-image/build-image ip27 --diagnostic -w DIR /path/to/ip27prom.img
+tools/bootslot/bootslot tools/recomp-image/build-image io6 --diagnostic -w DIR /path/to/io6prom.img
+```
+
+The CPU PROM and base I/O PROM 6.156 of your own media (`usr/cpu/firmware`, or `IP27PROM_IMAGE` and `IO6_PROM`), with
+`SGI_RETOOLS_DIR` and `CHIPS_DIR` as above, big-endian only. `ip27` does not link yet: its flash program overflows.
+`io6` prints a card image for QEMU's `io-prom`.
+
 ## What a generated crate must do
 
 - Place each IP27 or IP35 routine in `.text.fn_<offset>` (`.text.k1.` at the reset-vector alias) and export it as

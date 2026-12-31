@@ -4,9 +4,16 @@ ip24-chips 81d9b0a4b87411cefdf075370d94e1a4fcc2b323
 ip32-sgi-retools a83f0c6ad6cdaffbefda2543127318e7a6cb1302
 ip32-chips 08e071f2be4d4e0bd2fdba485f125ee45e01b436
 ip32-crime f51b5a88a46930bb737d934cbd0ef0d259d996f2
+ip27-sgi-retools 1e96b3c032cffc780271784c5a37308298918a24
+ip27-chips fd9fbe2ff09a7593c68bdb3efcebc9ae2885e263
+io6-sgi-retools 1e96b3c032cffc780271784c5a37308298918a24
+io6-chips fd9fbe2ff09a7593c68bdb3efcebc9ae2885e263
 # SGI's IP24 PROM 5.3 Rev B10, the 512 KiB chip image the facts describe.
 ip24-stock-sha256 333a0b2e39bb828a28a758b6f633ae7290030129dc747297a1be68dc317b86ae
 # SGI's IP32 PROM 4.18, the 431,872 byte installer image the facts describe (ip32prom.image).
 ip32-stock-sha256 11230c353cb14fcc50ede286df228e169e32fc9e5a2206276ae29c259fafb23c
 # SGI's IP30 PROM 4.17, the 879,312 byte image the facts describe.
 ip30-stock-sha256 ee4722ca6f9b821ffadf156346c4d69bf5be71fc4b911cee75e36a1f51a49972
+# The CPU PROM and base I/O PROM 6.156 images of IRIX 6.5.30's usr/cpu/firmware.
+ip27-stock-sha256 0dbd5d5f7027e380383ce81523e1f614d58343ca82e07ec48bb4740b287eba0e
+io6-stock-sha256 024d2f28b526933e8f00d964fefdfcd9b0e873d504a43d9307099579e2b59ae9

@@ -48,6 +48,12 @@ class Inputs(unittest.TestCase):
                 r = run(image, "-w", f"{tmp}/w", str(stock), env=env)
                 self.assertIn(hashlib.sha256(b"x").hexdigest(), r.stderr)
 
+    def test_the_origin_images_are_built_from_their_own_variables(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for image, name in (("ip27", "IP27PROM_IMAGE"), ("io6", "IO6_PROM")):
+                r = run(image, "-w", f"{tmp}/w")
+                self.assertIn(name, r.stderr)
+
     def test_refuses_an_image_whose_repositories_are_not_pinned(self):
         with tempfile.TemporaryDirectory() as tmp:
             stock = pathlib.Path(tmp, "stock.bin")
@@ -103,9 +109,17 @@ class Diagnostic(unittest.TestCase):
         self.assertEqual(tool.link_args(True), ["--trap-missing"])
 
 
+class Output(unittest.TestCase):
+    def test_an_origin_image_is_named_as_big_endian_without_the_flag(self):
+        self.assertEqual(tool.output_name("ip27", False), "ip27-translated-be.bin")
+        self.assertEqual(tool.output_name("io6", True), "io6-translated-be.bin")
+        self.assertEqual(tool.output_name("ip24", False), "ip24-translated.bin")
+
+
 class Pins(unittest.TestCase):
     def test_every_repository_is_pinned_to_a_full_commit(self):
-        for image, repositories in (("ip24", ("sgi-retools", "chips")), ("ip32", ("sgi-retools", "chips", "crime"))):
+        for image, repositories in (("ip24", ("sgi-retools", "chips")), ("ip32", ("sgi-retools", "chips", "crime")),
+                                    ("ip27", ("sgi-retools", "chips")), ("io6", ("sgi-retools", "chips"))):
             pins = tool.pins(image)
             for name in repositories:
                 self.assertRegex(pins[name], re.compile(r"^[0-9a-f]{40}$"))
