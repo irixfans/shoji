@@ -2002,6 +2002,8 @@ pub unsafe extern "C" fn read_module_id_bytes(ctx: u64, out: u64) {
     const CTX: u64 = 80;
     const OUT: u64 = 88;
     const A: u64 = 96;
+    // How many failed reads the whole record may repeat.
+    let mut more_tries = 64;
     unsafe {
         sgi_frame!(128);
         wr64(fb!() + CTX, ctx);
@@ -2024,7 +2026,7 @@ pub unsafe extern "C" fn read_module_id_bytes(ctx: u64, out: u64) {
                 core::ptr::write_volatile((fb!() + 8) as *mut u64, imm!(1_000_000));
                 core::ptr::write_volatile(fb!() as *mut u64, imm!(-1));
             }
-            names::i2c_transfer(
+            let result = names::i2c_transfer(
                 rd64(fb!() + CTX),
                 (rd64(fb!() + A) >> 8 & 7 | 0x50) & 0xff,
                 fb!() + ADDR,
@@ -2035,6 +2037,11 @@ pub unsafe extern "C" fn read_module_id_bytes(ctx: u64, out: u64) {
                 fb!() + OUT7,
             );
             names::clear_perf_cnt0_bit(15);
+            // SGI stores the previous byte again here, which can set the switch that skips the I/O scan.
+            if result < 0 && more_tries > 0 {
+                more_tries -= 1;
+                continue;
+            }
             wr8(rd64(fb!() + OUT) + (rd64(fb!() + A) - 0x700), rd8(fb!() + DATA));
             wr64(fb!() + A, rd64(fb!() + A) + 1);
         }

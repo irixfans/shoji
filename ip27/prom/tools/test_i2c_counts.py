@@ -7,7 +7,8 @@ import re
 import unittest
 from pathlib import Path
 
-SRC = Path(__file__).resolve().parent.parent / "src" / "l1.rs"
+SRCS = Path(__file__).resolve().parent.parent / "src"
+SRC = SRCS / "l1.rs"
 COUNT_PLAIN_READ = re.compile(r"read_volatile\((?:tx_count|rx_count)\.as_ptr\(\)\)")
 
 
@@ -22,6 +23,13 @@ class I2cCounts(unittest.TestCase):
         self.assertEqual(COUNT_PLAIN_READ.findall(body), [])
         self.assertEqual(len(re.findall(r"rd32\(tx_count\.as_ptr\(\) as u64\)", body)), 1)
         self.assertEqual(len(re.findall(r"rd32\(rx_count\.as_ptr\(\) as u64\)", body)), 1)
+
+    def test_a_module_id_byte_is_read_again_after_a_failed_transfer(self):
+        """Without it a two-node start kept the byte before, and its bits skipped the I/O scan."""
+        body = function_body((SRCS / "nic.rs").read_text(), "read_module_id_bytes")
+        again = body.index("if result < 0")
+        self.assertLess(body.index("let result = names::i2c_transfer("), again)
+        self.assertLess(again, body.index("wr8(rd64(fb!() + OUT)"))
 
 
 if __name__ == "__main__":

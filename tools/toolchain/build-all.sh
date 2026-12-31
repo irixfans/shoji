@@ -85,7 +85,7 @@ in_tooling() {
   (cd /src/tools/pack/elite && python3 -m unittest test_cm)
   (cd /src/tools/pack/elite && python3 -m unittest test_elite)
   (cd /src/ip27/prom/tools && python3 -m unittest test_ovf_layout test_build_rs test_build_sh test_names)
-  (cd /src/ip27/prom/tools && python3 -m unittest test_hw test_boot_flash_window test_cache_self_test_tables test_vector_read_cells test_frame_tables)
+  (cd /src/ip27/prom/tools && python3 -m unittest test_hw test_boot_flash_window test_cache_self_test_tables test_vector_read_cells test_frame_tables test_i2c_counts)
   (cd /src/ip35/prom/tools && python3 -m unittest test_hw)
   (cd /src/ip35/baseio/tools && python3 -m unittest test_genpk)
   (cd /src/ip27/prom/tools && python3 -m unittest test_ostype)
