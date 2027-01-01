@@ -265,6 +265,11 @@ fn an_origin_image_is_sgis_data_our_code_and_jumps_in_the_vector_slots() {
         let pointer: [u8; 8] = prom[0x1000..0x1008].try_into().unwrap();
         let leaf = if order == "mips64" { u64::from_be_bytes(pointer) } else { u64::from_le_bytes(pointer) };
         assert!(leaf != LOAD + 0x100 && (LOAD + 0x20..LOAD + 0x140).contains(&leaf), "{leaf:#x}\n{said}");
+        let elf = fs::read(out.join("firmware-with-traps.elf")).unwrap();
+        let elf = object::File::parse(&*elf).unwrap();
+        let roots = elf.section_by_name(".recomp_keep").expect("keep the linker roots in the ELF");
+        assert!(matches!(roots.flags(), object::SectionFlags::Elf { sh_flags } if sh_flags & u64::from(object::elf::SHF_ALLOC) == 0));
+        assert!(roots.data().unwrap().as_chunks::<8>().0.contains(&pointer));
         // a pointer into `leaf`'s middle has no address of ours, and the link says it kept SGI's
         let label: [u8; 8] = prom[0x1008..0x1010].try_into().unwrap();
         let label = if order == "mips64" { u64::from_be_bytes(label) } else { u64::from_le_bytes(label) };

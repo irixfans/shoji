@@ -327,6 +327,9 @@ fn firmware_only(krate: &Path, segment: &Range<u64>, name: &str, to: &Path) -> R
     Ok(())
 }
 
+// Keep the address-taken routines live under --gc-sections without loading the pointer list into the PROM.
+const LINK_ROOTS: &str = ".recomp_keep 0 (INFO) : { KEEP(*(.recomp_keep)) }";
+
 /// Some routines are reached only by address (vectors, pointers in SGI's data), so the link must be told of them.
 fn keep_list(krate: &str, hand: &[String], pointed: &BTreeSet<String>) -> String {
     let mut declare = String::new();
@@ -362,7 +365,7 @@ fn map_sections(map: &str) -> (BTreeMap<String, u64>, u64) {
         let Some((_, section)) = input.strip_suffix(')').and_then(|i| i.rsplit_once(":(")) else { continue };
         let (Ok(size), Ok(align)) = (u64::from_str_radix(size, 16), align.parse::<u64>()) else { continue };
         let size = size.next_multiple_of(align.max(CODE_ALIGN));
-        if matches!(section, ".recomp_keep" | ".text.monitor_entry" | ".text.spill_entry") {
+        if matches!(section, ".text.monitor_entry" | ".text.spill_entry") {
             kept += size;
         } else if section.starts_with(".text.") {
             *routines.entry(section.to_string()).or_insert(0) += size;
@@ -536,11 +539,12 @@ fn script(m: &Memory, entry: &str, symbols: &[(String, u64)], traps: &[String]) 
          }} > low\n\
          .text ALIGN(16) : {{ KEEP(*(.text.{entry})) {code} }} > low\n\
          {traps}\
-         .rodata : {{ KEEP(*(.recomp_keep)) *(.rodata .rodata.*) }} > low\n\
+         .rodata : {{ *(.rodata .rodata.*) }} > low\n\
          .data : {{ {data} }} > low\n\
          .high.text : {{ recomp_high_start = .; {code} }} > high\n\
-         .high : {{ KEEP(*(.recomp_keep)) *(.rodata .rodata.*) {data} . = ALIGN(16); recomp_high_end = .; }} > high\n\
+         .high : {{ *(.rodata .rodata.*) {data} . = ALIGN(16); recomp_high_end = .; }} > high\n\
          .bss ALIGN(16) (NOLOAD) : {{ *(.bss .bss.* .sbss .sbss.* COMMON) }} > high\n\
+         {LINK_ROOTS}\n\
          /DISCARD/ : {{ *(.reginfo .MIPS.abiflags .pdr .gnu.attributes .mdebug.* .comment .eh_frame) }}\n\
          }}\n\
          recomp_bss_end = ADDR(.bss) + SIZEOF(.bss);\n\
@@ -646,9 +650,10 @@ fn flat_script(load: u64, data_end: u64, symbols: &[(String, u64)]) -> String {
         "SECTIONS {{\n\
          . = {load:#x};\n\
          .text : {{ *(.text .text.*) }}\n\
-         .rodata : {{ KEEP(*(.recomp_keep)) *(.rodata .rodata.*) }}\n\
+         .rodata : {{ *(.rodata .rodata.*) }}\n\
          .data : {{ *(.data .data.* .got .got.* .sdata .sdata.*) }}\n\
          .bss ALIGN(16) (NOLOAD) : {{ *(.bss .bss.* .sbss .sbss.* COMMON) }}\n\
+         {LINK_ROOTS}\n\
          /DISCARD/ : {{ *(.reginfo .MIPS.abiflags .MIPS.options .pdr .gnu.attributes .mdebug.* .comment .eh_frame) }}\n\
          }}\n\
          recomp_image_end = {data_end:#x};\n\
@@ -700,9 +705,8 @@ fn flat_image_script(
         let rest = if fallback { "*(.text .text.*)" } else { "" };
         sections += &format!(".code{i} : {{ {first}{listed}{rest} }} > code{i}\n");
         // apart from the code, so that the release 2 scan reads instructions only
-        let keep = if i == 0 { "KEEP(*(.recomp_keep)) " } else { "" };
         let data = if fallback { "*(.rodata .rodata.* .data .data.* .got .got.* .sdata .sdata.*)" } else { "" };
-        constants += &format!(".data{i} : {{ {keep}{data} }} > code{i}\n");
+        constants += &format!(".data{i} : {{ {data} }} > code{i}\n");
     }
     sections += &constants;
     for (at, links, name) in slots {
@@ -733,7 +737,7 @@ fn flat_image_script(
     let after = match spill {
         true => format!(
             ".spill_text : AT({:#x}) ALIGN(16) {{ LONG(1) *(.text .text.*) }} > bss\n\
-             .spill_data : {{ KEEP(*(.recomp_keep)) *(.rodata .rodata.* .data .data.* .got .got.* .sdata .sdata.*) }} > bss\n\
+             .spill_data : {{ *(.rodata .rodata.* .data .data.* .got .got.* .sdata .sdata.*) }} > bss\n\
              {after}recomp_spill_load = LOADADDR(.spill_text);\nrecomp_spill_start = ADDR(.spill_text);\nrecomp_spill_end = .;\n",
             data_end.next_multiple_of(16)
         ),
@@ -745,6 +749,7 @@ fn flat_image_script(
         "MEMORY {{ {memory}}}\nSECTIONS {{\n{sections}\
          .bss {bss_at} (NOLOAD) : {{ *(.bss .bss.* .sbss .sbss.* COMMON) }} > bss\n\
          {after}\
+         {LINK_ROOTS}\n\
          /DISCARD/ : {{ *(.reginfo .MIPS.abiflags .MIPS.options .pdr .gnu.attributes .mdebug.* .comment .eh_frame) }}\n\
          }}\n\
          recomp_image_end = {data_end:#x};\nrecomp_high_start = {data_end:#x};\nrecomp_high_end = {data_end:#x};\n\
@@ -1542,9 +1547,9 @@ unsafe fn read() {
         let map = [line("20", ".text.small"), line("60", ".text.big"), line("44", ".text.middle"), line("10", ".text.tiny"),
                    line("18", ".recomp_keep"), line("1c", ".text.monitor_entry"), line("8", ".text.spill_entry"), line("100", ".rodata.x")].concat();
         let (routines, kept) = map_sections(&map);
-        assert_eq!(kept, 0x40);
+        assert_eq!(kept, 0x28);
         // 0x44 bytes take 0x48 at 8-byte alignment; lld alone would stop at the first that does not fit
-        assert_eq!(pack(&[0..0xc0 - kept, 0..0x68], &routines), [vec!["big".to_string(), "small".into()], vec!["middle".into(), "tiny".into()]]
+        assert_eq!(pack(&[0..0xc0 - kept, 0..0x68], &routines), [vec!["big".to_string(), "small".into(), "tiny".into()], vec!["middle".into()]]
             .map(|r| r.iter().map(|n| format!(".text.{n}")).collect::<Vec<_>>()));
     }
 }
