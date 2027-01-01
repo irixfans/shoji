@@ -56,6 +56,7 @@ pub unsafe extern "C" fn translated_hook() {
     fn table_low() -> u32;
     fn table_high() -> u32;
     fn flush_caller();
+    fn scache_init_tag(address: i32);
 }
 #[no_mangle]
 pub unsafe extern "C" fn dispatch_interrupts() {
@@ -64,6 +65,7 @@ pub unsafe extern "C" fn dispatch_interrupts() {
         jumps();
         core::ptr::write_volatile(0x8020_0014 as *mut u32, table_low() + table_high());
         flush_caller();
+        scache_init_tag(0);
     }
     core::ptr::write_volatile(0x8020_000c as *mut u32, recomp_rt::mfc0::<12>());
     core::ptr::write_volatile(0x8106_1a40 as *mut u32, 0x1111);
@@ -121,6 +123,7 @@ pub unsafe extern "C" fn copy_cache_ops(count: i32) {
     (0x8100_5500, "#[no_mangle]\npub unsafe extern \"C\" fn dcache_tag_match() {}\n"),
     (0x8100_5700, "#[no_mangle]\npub unsafe extern \"C\" fn cache_tag_match_sc() {}\n"),
     (0x8100_5800, "#[no_mangle]\npub unsafe extern \"C\" fn cache_op_noop() {}\n"),
+    (0x8100_6728, "#[no_mangle]\npub unsafe extern \"C\" fn dcache_init_tag(a: i32) {\n    core::ptr::write_volatile(0x8020_0600 as *mut i32, a);\n}\n"),
     (0x8100_6a4c, "#[no_mangle]\npub unsafe extern \"C\" fn icache_invalidate_aliases(_a: u32) {}\n"),
     (0x8100_6aac, "#[no_mangle]\npub unsafe extern \"C\" fn dcache_flush_aliases(_a: u32) {}\n"),
     (0x8100_6e24, "#[no_mangle]\npub unsafe extern \"C\" fn dcache_holds_addr(_a: u32) -> i32 {\n    0\n}\n"),

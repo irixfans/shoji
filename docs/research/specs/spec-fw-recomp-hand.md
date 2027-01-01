@@ -2,7 +2,8 @@
 
 What [`recomp/hand`](../../../recomp/hand) implements, from reading the 4.18 firmware segment. **Established** by reading
 unless marked. The entry, the cache fill and the exception frame were also run beside SGI's routines under Unicorn, big-endian,
-as were the write-buffer drain, both cache set-ups, the secondary cache set-up and the four whole-cache invalidations.
+as were the write-buffer drain, both cache set-ups, the secondary cache set-up, the four whole-cache invalidations and the secondary-cache
+tag set-up.
 
 ## Entry (0x81000000)
 
@@ -84,6 +85,17 @@ address (`(a << 3) >> 15 << 8 | 0x48`).
 
 **Divergence.** SGI ANDs the address with whatever the caller left in `$9`, where the code around it computes the line
 mask and never uses it. Compiled callers leave nothing predictable there, so ours uses the line mask.
+
+## Secondary-cache tag set-up (0x81006830, R10000)
+
+Takes an address. It sets the primary data tag for that address (0x81006728), then does cache operation 0x03 at the
+address plus 1 and at the address (bit 0 picks the way), sets TagHi to 0x80000000 and TagLo to
+`physical address >> 18 << 13 | 0xc00 | address & 0x3000`, and does operation 0x0b at the address. It uses the address
+again after the call, in the register that passed it. The R10000 set-up (0x810062b0) puts its address in the word at
+0x810600d4, and only the cache table listing (0x81004230) reads that word.
+
+**Divergence.** SGI's routine stores `ra` a second time where it should load it, so it returns to the instruction after its
+own call and repeats for ever, 0xb0 bytes further up the stack each time. Ours returns.
 
 ## Whole-cache invalidation (0x810058a0, 0x81005a40, 0x81006518, 0x81006d78)
 

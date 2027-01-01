@@ -10,6 +10,7 @@
 0x81005cc0	cache_init_with_sc	it passes the next call the argument the previous one left in its register
 0x81006518	cache_flush_by_index	it invalidates the R10000's caches while running from its uncached alias
 0x81006640	icache_fill_block	it fills an instruction-cache line while running from its uncached alias
+0x81006830	scache_init_tag	it uses its argument after a call, in the register that passed it, and returns to itself for ever
 0x81006b0c	init_caches	it clears the secondary cache's tags while running from its uncached alias
 0x81006d78	flush_all_caches	it invalidates the primary caches while running from its uncached alias
 0x810163a0	call_on_fresh_stack	it moves the stack pointer around a call

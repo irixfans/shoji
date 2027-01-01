@@ -306,6 +306,17 @@ class CacheFlush(unittest.TestCase):
             self.assertEqual(got[1:], primary + rest)
 
 
+class SecondaryTag(unittest.TestCase):
+    def test_marks_the_primary_line_and_both_secondary_ways_of_its_own_address_and_returns(self):
+        uc, address = machine(), 0x80345660
+        seen = trace(uc)
+        call(uc, "scache_init_tag", address)
+        self.assertEqual(words(uc, 0x80200600), address)
+        lo = (address & 0x1FFFFFFF) >> 18 << 13 | 0xC00 | address & 0x3000
+        want = [("cache", 0x03, address + 1), ("cache", 0x03, address), ("tag", 29, 0x80000000), ("tag", 28, lo), ("cache", 0x0B, address)]
+        self.assertEqual([s[:-1] for s in seen], want)
+
+
 class SecondaryInit(unittest.TestCase):
     GLOBALS = (0x8106004C, 0x8106005C, 0x81072130, 0x81060038)
 
