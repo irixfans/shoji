@@ -94,12 +94,12 @@ Items by stream and status. Generated from the tables of this directory.
 | [firmware](firmware.md) | 57 | 0 | 24 | 3 | 1 | 1 | 11 | 5 | 102 |
 | [graphics](graphics.md) | 47 | 6 | 1 | 2 | 4 | 0 | 9 | 4 | 73 |
 | [ip22](ip22.md) | 17 | 1 | 1 | 0 | 0 | 2 | 8 | 1 | 30 |
-| [ip27](ip27.md) | 37 | 1 | 1 | 1 | 0 | 0 | 4 | 1 | 45 |
+| [ip27](ip27.md) | 37 | 1 | 2 | 1 | 0 | 0 | 4 | 1 | 46 |
 | [ip30](ip30.md) | 23 | 2 | 0 | 0 | 0 | 1 | 4 | 1 | 31 |
 | [ip32](ip32.md) | 23 | 2 | 0 | 0 | 0 | 4 | 4 | 2 | 35 |
 | [ip35](ip35.md) | 66 | 1 | 0 | 0 | 1 | 0 | 2 | 5 | 75 |
 | this page (TOOL) | 5 | 0 | 1 | 2 | 0 | 0 | 0 | 0 | 8 |
-| **all** | **275** | **13** | **28** | **8** | **6** | **8** | **42** | **19** | **399** |
+| **all** | **275** | **13** | **29** | **8** | **6** | **8** | **42** | **19** | **400** |
 
 Code items (`needs_code`) by size. S is under a day, M is several files in one crate or directory, L is a new subsystem.
 
@@ -108,12 +108,12 @@ Code items (`needs_code`) by size. S is under a day, M is several files in one c
 | [firmware](firmware.md) | 8 | 5 | 11 | 24 |
 | [graphics](graphics.md) | 0 | 0 | 1 | 1 |
 | [ip22](ip22.md) | 0 | 0 | 1 | 1 |
-| [ip27](ip27.md) | 0 | 0 | 0 | 0 |
+| [ip27](ip27.md) | 1 | 0 | 0 | 1 |
 | [ip30](ip30.md) | 0 | 0 | 0 | 0 |
 | [ip32](ip32.md) | 0 | 0 | 0 | 0 |
 | [ip35](ip35.md) | 0 | 0 | 0 | 0 |
 | this page (TOOL) | 0 | 1 | 0 | 1 |
-| **all** | **8** | **6** | **13** | **27** |
+| **all** | **9** | **6** | **13** | **28** |
 
 ## Guest-run sweep
 
