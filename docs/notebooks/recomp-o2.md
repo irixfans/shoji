@@ -1,5 +1,9 @@
 # O2 PROM from the decompile-to-Rust pipeline
 
+## 2026-12-31: every routine in the O2 image exists, 49 still fail the check
+
+sgi-retools 1e96b3c, chips 53286ffc, init_caches by hand: no trap stubs; of 1,432 units 1,368 pass, 39 differ, 25 are unchecked; `o2-translated-desktop` passed (QEMU 11.1.90-24), IRIX was not booted.
+
 ## 2026-12-31: a stored check for IRIX on the big-endian image
 
 `o2-translated-irix` passed once, QEMU `sgi-origami-11.1.90-24`. The image is `build-image ip32 --big-endian --diagnostic`,
