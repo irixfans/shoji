@@ -1,4 +1,4 @@
-import glob, os, shutil, subprocess, tempfile, time, unittest
+import glob, os, shutil, signal, subprocess, tempfile, time, unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 BOOTSLOT = os.path.join(HERE, "bootslot")
@@ -72,20 +72,74 @@ class BootslotLocalTest(unittest.TestCase):
             with open(log) as f:
                 self.assertEqual(f.read().split(), ["0", "1", "2", "3", "4"])
 
+    def queue(self):
+        """One slot, and a `sleep` on PATH that logs the shell calling it: a waiter sleeps once per poll."""
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.d = tmp.name
+        self.polls = os.path.join(self.d, "polls")
+        write(os.path.join(self.d, "bin", "sleep"), '#!/bin/sh\necho $PPID >>"$POLLS"\nexec %s "$@"\n' % shutil.which("sleep"))
+        self.env = dict(os.environ, BOOTSLOTS="1", BOOTSLOT_DIR=self.d, POLLS=self.polls, PATH=os.path.join(self.d, "bin") + ":" + os.environ["PATH"])
+
+    def start(self, *cmd, **kw):
+        p = subprocess.Popen(list(cmd), env=self.env, text=True, **kw)
+        self.addCleanup(p.communicate)
+        self.addCleanup(p.kill)
+        return p
+
+    def hold_the_slot(self):
+        p = self.start(BOOTSLOT, "sh", "-c", "echo held; read x", stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+        self.assertEqual(p.stdout.readline(), "held\n")
+        return p
+
+    def within_polls(self, pid, done):
+        """Wait for done(), failing if the waiter polls again and again without it: a loaded host only slows each poll."""
+        def count():
+            if not os.path.exists(self.polls):
+                return 0
+            with open(self.polls) as f:
+                return f.read().split().count(str(pid))
+        before = count()
+        while not done():
+            self.assertLessEqual(count() - before, 3, "the waiter is still polling")
+            time.sleep(0.01)
+
     def test_killed_waiter_does_not_stall_those_behind(self):
-        with tempfile.TemporaryDirectory() as d:
-            env = dict(os.environ, BOOTSLOTS="1", BOOTSLOT_DIR=d)
-            bs = os.path.join(HERE, "bootslot")
-            holder = subprocess.Popen([bs, "sleep", "3"], env=env)
-            time.sleep(0.5)
-            doomed = subprocess.Popen([bs, "true"], env=env)
-            time.sleep(0.5)
-            behind = subprocess.Popen([bs, "true"], env=env)
-            time.sleep(0.5)
-            doomed.kill()
-            doomed.wait()
-            self.assertEqual(holder.wait(), 0)
-            self.assertEqual(behind.wait(timeout=15), 0)
+        self.queue()
+        holder = self.hold_the_slot()
+        doomed = self.start(BOOTSLOT, "true")
+        wait_arrival(doomed, self.d, "", "")
+        behind = self.start(BOOTSLOT, "true")
+        wait_arrival(behind, self.d, "", "")
+        doomed.kill()
+        doomed.wait()
+        holder.communicate("\n")
+        self.within_polls(behind.pid, lambda: behind.poll() is not None)
+        self.assertEqual(behind.returncode, 0)
+
+    def test_a_waiter_whose_ticket_is_gone_gives_up(self):
+        self.queue()
+        self.hold_the_slot()
+        waiter = self.start(BOOTSLOT, "true", stderr=subprocess.PIPE)
+        wait_arrival(waiter, self.d, "", "")
+        shutil.rmtree(os.path.join(self.d, "queue"))
+        self.within_polls(waiter.pid, lambda: waiter.poll() is not None)
+        self.assertEqual(waiter.returncode, 1)
+        self.assertIn("queue ticket", waiter.stderr.read())
+
+    def test_a_waiter_whose_caller_dies_leaves_the_queue(self):
+        self.queue()
+        self.hold_the_slot()
+        caller = self.start("sh", "-c", '"$0" echo ran & echo $!; wait', BOOTSLOT, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        pid = int(caller.stdout.readline())
+        self.addCleanup(lambda: os.path.exists(f"/proc/{pid}") and os.kill(pid, signal.SIGKILL))
+        ticket = os.path.join(self.d, "queue", f"*-{pid}")
+        while not glob.glob(ticket):
+            time.sleep(0.01)
+        caller.kill()
+        caller.wait()
+        self.within_polls(pid, lambda: not os.path.exists(f"/proc/{pid}"))
+        self.assertEqual((caller.stdout.read(), glob.glob(ticket)), ("", []))
 
 
 class BootslotSlurmTest(unittest.TestCase):

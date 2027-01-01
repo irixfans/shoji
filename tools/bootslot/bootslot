@@ -10,7 +10,7 @@
 #   BOOTSLOT_PARTITION, BOOTSLOT_QOS  name the Slurm partition and QOS to submit to; unset, the cluster's defaults apply.
 #   The job is pinned to this host: the scratch disk is local to it.
 #   Inside a job the command just runs. Without srun (CI), or with BOOTSLOT_LOCAL=1, the command waits for one of BOOTSLOTS
-#   (default 3) host-wide flock slots instead.
+#   (default 3) host-wide flock slots instead. A waiter gives up when the process that started it exits.
 [ $# -gt 0 ] || { echo "usage: bootslot COMMAND [ARGS...]" >&2; exit 2; }
 if [ -z "${BOOTSLOT_LOCAL:-}" ]; then
   if [ -n "${SLURM_JOB_ID:-}" ]; then exec "$@"; fi
@@ -62,6 +62,9 @@ printf -v ticket '%s/queue/%015d-%d' "$d" "${up/./}" "$$"
 trap 'rm -f "$ticket"' EXIT
 trap 'exit 143' HUP INT TERM
 while :; do
+  # A waiter nobody waits for must not loop for good, or run its command later and take a slot.
+  [ -e "$ticket" ] || { echo "bootslot: queue ticket $ticket is gone, giving up" >&2; exit 1; }
+  [ "$PPID" -le 1 ] || [ -e "/proc/$PPID" ] || { echo "bootslot: the caller exited, giving up" >&2; exit 1; }
   head=
   for t in "$d"/queue/*; do
     if kill -0 "${t##*-}" 2>/dev/null; then head=$t; break; fi
