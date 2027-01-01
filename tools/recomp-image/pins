@@ -8,6 +8,8 @@ ip27-sgi-retools 1e96b3c032cffc780271784c5a37308298918a24
 ip27-chips fd9fbe2ff09a7593c68bdb3efcebc9ae2885e263
 io6-sgi-retools c01da369e985ef69b2067763824ab64d2ad0c03b
 io6-chips 416f2efda98a9fb31d9a4c43c316e986b6724185
+ip30-sgi-retools a83f0c6ad6cdaffbefda2543127318e7a6cb1302
+ip30-chips f49bc8105733a85c2a64556e3cb9f00b912cb451
 ip35-sgi-retools 1e96b3c032cffc780271784c5a37308298918a24
 ip35-chips fd9fbe2ff09a7593c68bdb3efcebc9ae2885e263
 # SGI's IP24 PROM 5.3 Rev B10, the 512 KiB chip image the facts describe.

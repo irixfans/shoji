@@ -23,8 +23,10 @@ pub struct Image {
     pub targets: [&'static str; 2],
     /// A second address SGI's code runs at, standing for the load address: uncached, cached, or the reset-vector window.
     pub alias: Option<u64>,
-    /// The bytes of one pointer.
+    /// The bytes of the ABI's addresses.
     pub width: u64,
+    /// The bytes of one pointer in SGI's data.
+    pub pointer: u64,
     /// The load address, when the facts give none.
     pub load: Option<u64>,
     /// Where our `.bss` goes, when not above the RAM the facts record.
@@ -51,6 +53,7 @@ pub const O2: Image = Image {
     targets: ["ip32/targets/mips-r5000-none.json", "ip32/targets/mipsel-r5000-none.json"],
     alias: Some(0xa100_0000),
     width: 4,
+    pointer: 4,
     load: None,
     bss: None,
     ram: None,
@@ -74,6 +77,7 @@ pub const IP27: Image = Image {
     targets: ORIGIN_TARGETS,
     alias: Some(0xffff_ffff_bfc0_0000),
     width: 8,
+    pointer: 8,
     load: None,
     bss: None,
     ram: None,
@@ -87,6 +91,18 @@ pub const IO6: Image = Image { name: "io6", segment: "io6prom", hand: "hand/io6"
 
 pub const IP35: Image = Image { name: "ip35", segment: "ip35prom", hand: "hand/ip35", ..IP27 };
 
+/// The Octane's (IP30) 4.17 PROM: n64 code with 32-bit pointers, cached at 0x9fc00000 and entered at 0xbfc00000.
+pub const IP30: Image = Image {
+    name: "ip30",
+    segment: "image",
+    hand: "hand/ip30",
+    alias: Some(0xffff_ffff_bfc0_0000),
+    pointer: 4,
+    exceptions: 0x200,
+    exception_ram: None,
+    ..IP27
+};
+
 /// The Indy's (IP24) 5.3 PROM: flash at 0xbfc00000, the same bytes cached at 0x9fc00000, RAM from 0x08000000.
 pub const IP24: Image = Image {
     name: "ip24",
@@ -96,6 +112,7 @@ pub const IP24: Image = Image {
     targets: ["ip22/prom/targets/mips-r4000-none.json", "ip22/prom/targets/mipsel-r4000-none.json"],
     alias: Some(0x9fc0_0000),
     width: 4,
+    pointer: 4,
     load: Some(0xbfc0_0000),
     // uncached, under the lowest address SGI's PROM is recorded writing near the top of the first 8 MiB
     bss: Some(0xa872_0000..0xa873_e000),
@@ -109,8 +126,17 @@ pub const IP24: Image = Image {
 };
 
 impl Image {
+    /// An address as the crate's units name it: n64 sign-extends the facts' 32-bit ones.
+    pub fn extended(&self, a: u64) -> u64 {
+        if self.width == 8 && (0x8000_0000..=0xffff_ffff).contains(&a) {
+            a | 0xffff_ffff_0000_0000
+        } else {
+            a
+        }
+    }
+
     pub fn by_name(name: &str) -> Option<&'static Image> {
-        [&O2, &IP27, &IO6, &IP35, &IP24].into_iter().find(|i| i.name == name)
+        [&O2, &IP27, &IO6, &IP35, &IP24, &IP30].into_iter().find(|i| i.name == name)
     }
 
     /// The program a CPU PROM carries compressed and runs from RAM: its own segment, linked from the same crate.

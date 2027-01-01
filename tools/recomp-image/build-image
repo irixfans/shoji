@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""usage: build-image ip24|ip27|io6|ip32|ip35 [--diagnostic] [--big-endian] [--calls DIR] -w WORK [STOCK]
+"""usage: build-image ip24|ip27|io6|ip30|ip32|ip35 [--diagnostic] [--big-endian] [--calls DIR] -w WORK [STOCK]
 
 Builds the little-endian translated Indy (ip24) or O2 (ip32) PROM from your own stock image, STOCK or $IP24PROM_PAYLOAD
 (ip24) or $IP32PROM_IMAGE (ip32), and prints its path and sha256. --big-endian builds the big-endian image instead.
-The Origin's CPU PROM (ip27, from $IP27PROM_IMAGE, the media's ip27prom.img) and base I/O PROM (io6, from $IO6_PROM), and
-the Origin 300's CPU PROM (ip35, from $IP35PROM_IMAGE, ip35prom.img), are only built big-endian.
+The Origin's CPU PROM (ip27, from $IP27PROM_IMAGE, the media's ip27prom.img) and base I/O PROM (io6, from $IO6_PROM), the
+Origin 300's CPU PROM (ip35, from $IP35PROM_IMAGE, ip35prom.img) and the Octane's (ip30, from $IP30PROM_PAYLOAD)
+are only built big-endian.
 SGI_RETOOLS_DIR and CHIPS_DIR, and for the O2 CRIME_DIR, are clones of sgi-retools, chips and crime that hold the
 commits in ./pins; only committed files are read from them. WORK is a new directory outside any git tree; it ends up
 holding SGI code. --calls DIR gives the check the calls sgi-record recorded from this image's boots, every *.jsonl in
@@ -35,7 +36,7 @@ IMAGES = {
     "ip35": {"stock": "ip35prom-6.210.img", "variable": "IP35PROM_IMAGE", "what": "your stock IP35 PROM 6.210 image",
              "rev": "6.210", "pipeline": "ip35", "facts": "ip35", "registers": None},
 }
-BIG_ENDIAN_ONLY = ("ip27", "io6", "ip35")
+BIG_ENDIAN_ONLY = ("ip27", "io6", "ip30", "ip35")
 
 
 def pins(image):

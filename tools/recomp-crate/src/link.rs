@@ -1281,7 +1281,7 @@ fn link_program(
         let old = word.iter().enumerate().fold(0u64, |v, (i, b)| v | u64::from(*b) << (8 * if little { i } else { width - 1 - i }));
         let target = facts.pointers.iter().find(|p| p.at == *at).map(|p| p.target);
         let window = facts.pointers.iter().find(|p| p.at == *at).map_or(0, |p| p.window);
-        if target != Some((old & !uncached).wrapping_sub(window)) {
+        if target != Some(kind.extended(old & !uncached).wrapping_sub(window)) {
             return Err(format!("the word at {at:#010x} is {old:#010x}, not the pointer the facts give").into());
         }
         // a routine in RAM has no flash window: SGI's pointer through it becomes a plain cached one

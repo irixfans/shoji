@@ -134,7 +134,7 @@ class Pins(unittest.TestCase):
     def test_every_repository_is_pinned_to_a_full_commit(self):
         for image, repositories in (("ip24", ("sgi-retools", "chips")), ("ip32", ("sgi-retools", "chips", "crime")),
                                     ("ip27", ("sgi-retools", "chips")), ("io6", ("sgi-retools", "chips")),
-                                    ("ip35", ("sgi-retools", "chips"))):
+                                    ("ip30", ("sgi-retools", "chips")), ("ip35", ("sgi-retools", "chips"))):
             pins = tool.pins(image)
             for name in repositories:
                 self.assertRegex(pins[name], re.compile(r"^[0-9a-f]{40}$"))

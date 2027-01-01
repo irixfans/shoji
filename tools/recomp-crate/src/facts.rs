@@ -139,24 +139,26 @@ impl Facts {
         let code = json(prefix, "code")?;
         let labels = list(&code["functions"])?.iter().filter(|r| r["name_kind"] == "working-label");
         let labels = labels.filter_map(|r| r["name"].as_str().map(String::from)).collect();
+        let addr = |v: &Value| hex(v).map(|a| image.extended(a));
         let mut routines = Vec::new();
         let mut ends = Vec::new();
         for r in segment_rows(&code["functions"], name)? {
-            let (start, size) = (hex(&r["address"]["address"])?, hex(&r["size"])?);
+            let (start, size) = (addr(&r["address"]["address"])?, hex(&r["size"])?);
             // some rows carry no name, and an empty one is no symbol
             routines.push((start, r["name"].as_str().map_or_else(|| format!("fn_{start:08x}"), String::from)));
             ends.push(start + size);
         }
-        let address = |key: &str| row[key].as_str().map(|_| hex(&row[key])).transpose();
+        let address = |key: &str| row[key].as_str().map(|_| addr(&row[key])).transpose();
         let (load, entry) = (address("load")?.or(image.load), address("entry")?);
         // a routine pointer may name the image through its other window
         let unaliased = |a: u64| match (image.alias, load) {
             (Some(alias), Some(load)) if (alias..alias + bytes.len() as u64).contains(&a) => a - alias + load,
             _ => a,
         };
+        let entry = entry.map(unaliased);
         let (mut data, mut code_regions, mut zero_end) = (Vec::new(), Vec::new(), 0);
         for r in list(&row["regions"])? {
-            let (at, len) = (hex(&r["address"])?, hex(&r["length"])?);
+            let (at, len) = (addr(&r["address"])?, hex(&r["length"])?);
             match r["kind"].as_str() {
                 Some("readonly" | "data") => {
                     let offset = hex(&r["offset"])? as usize;
@@ -171,8 +173,8 @@ impl Facts {
         }
         let (mut vectors, mut links) = (Vec::new(), BTreeSet::new());
         for v in code["vectors"].as_array().into_iter().flatten().filter(|v| v["address"]["segment"] == name) {
-            let at = hex(&v["address"]["address"])?;
-            vectors.push((at, hex(&v["target"])?));
+            let at = addr(&v["address"]["address"])?;
+            vectors.push((at, addr(&v["target"])?));
             if load.and_then(|l| bytes.get(at.wrapping_sub(l) as usize)).is_some_and(|b| b >> 2 == 3) {
                 links.insert(at);
             }
@@ -180,7 +182,7 @@ impl Facts {
         let span = load.map(|l| l..l + ORIGIN_SPAN);
         let mut ram_end = 0;
         for m in code["memory"].as_array().into_iter().flatten().filter(|m| m["segment"] == name) {
-            let high = hex(&m["high"])?;
+            let high = addr(&m["high"])?;
             if span.as_ref().is_some_and(|s| s.contains(&high)) {
                 ram_end = ram_end.max(high);
             }
@@ -201,7 +203,7 @@ impl Facts {
         let mut covered = BTreeSet::new();
         let mut bss_end = data_end.max(zero_end);
         for r in segment_rows(&code["data"], name)?.chain(segment_rows(&code["objects"], name)?) {
-            let start = hex(&r["address"]["address"])?;
+            let start = addr(&r["address"]["address"])?;
             let end = start + r["size"].as_str().map_or(Ok(1), |_| hex(&r["size"]))?;
             covered.extend((start..end).filter(|a| in_data(*a)));
             if start < limit {
@@ -211,20 +213,20 @@ impl Facts {
 
         let mut rows = Vec::new();
         for r in segment_rows(&code["data"], name)? {
-            let at = hex(&r["address"]["address"])?;
+            let at = addr(&r["address"]["address"])?;
             // an untyped row says nothing about byte order
             if let Some(ty) = r["type"].as_str().filter(|_| in_data(at)) {
                 rows.push(Row { at, size: hex(&r["size"])?, ty: ty.to_string(), accessed: r["accessed"] == true });
             }
         }
 
-        let width = image.width;
+        let width = image.pointer;
         let (mut pointers, mut words, mut into_routines) = (Vec::new(), Vec::new(), 0);
         for p in list(&json(prefix, "pointers")?)? {
             if p["segment"] != name {
                 continue;
             }
-            let (at, target) = (hex(&p["address"])?, hex(&p["target"])?);
+            let (at, target) = (addr(&p["address"])?, addr(&p["target"])?);
             let routine = p["target_kind"] == "routine";
             if p["width"] != width || !in_data(at) || !in_data(at + width - 1) {
                 // a routine pointer must be rewritten, so one outside the data is an error
@@ -244,7 +246,7 @@ impl Facts {
                 at,
                 target: start,
                 window: target.wrapping_sub(start),
-                at_start: hex(&p["target_row"])? == start,
+                at_start: addr(&p["target_row"])? == start,
                 sure,
                 why: p["why"].as_str().unwrap_or_default().to_string(),
             });
@@ -267,5 +269,35 @@ mod tests {
         // the Indy's unpacked code and `.bss`, and a `.bss` grown into SGI's data
         assert_eq!(written(&IP24_WRITTEN, &(0x0868_0000..0x0873_e000)), None);
         assert_eq!(written(&IP24_WRITTEN, &(0x0872_0000..0x0874_1000)), Some("SGI's PROM's data and stack"));
+    }
+
+    // chips gives the Octane's addresses in 32 bits; its n64 units and their names are sign-extended
+    #[test]
+    fn an_n64_image_with_32_bit_facts_is_read_sign_extended() {
+        let d = std::env::temp_dir().join(format!("recomp-ip30-facts-{}", std::process::id()));
+        fs::create_dir_all(&d).unwrap();
+        let mut bytes = vec![0x08, 0, 0, 0];
+        bytes.resize(0x20, 0);
+        bytes[0x18..0x1c].copy_from_slice(&0x9fc0_0008u32.to_be_bytes());
+        fs::write(d.join("s"), &bytes).unwrap();
+        let sha: String = Sha256::digest(&bytes).iter().map(|b| format!("{b:02x}")).collect();
+        let prom = format!(
+            r#"{{"segments":[{{"name":"image","sha256":"{sha}","load":"0x9fc00000","entry":"0xbfc00000","regions":[
+            {{"kind":"vectors","address":"0x9fc00000","length":"0x8","offset":"0x0"}},
+            {{"kind":"data","address":"0x9fc00018","length":"0x8","offset":"0x18"}}]}}]}}"#
+        );
+        fs::write(d.join("i.prom.json"), prom).unwrap();
+        let code = r#"{"functions":[{"address":{"segment":"image","address":"0x9fc00008"},"size":"0x8","name":"f"}],
+            "data":[],"objects":[],"vectors":[{"address":{"segment":"image","address":"0x9fc00000"},"target":"0x9fc00008"}]}"#;
+        fs::write(d.join("i.code.json"), code).unwrap();
+        let pointers = r#"[{"segment":"image","address":"0x9fc00018","target":"0x9fc00008","target_row":"0x9fc00008",
+            "target_kind":"routine","width":4,"sure":true}]"#;
+        fs::write(d.join("i.pointers.json"), pointers).unwrap();
+        let facts = Facts::read(&d.join("i"), &d.join("s"), &crate::images::IP30).unwrap();
+        fs::remove_dir_all(&d).unwrap();
+        assert_eq!((facts.load, facts.entry), (Some(0xffff_ffff_9fc0_0000), Some(0xffff_ffff_9fc0_0000)));
+        assert_eq!(facts.routines[0].0, 0xffff_ffff_9fc0_0008);
+        assert_eq!(facts.vectors, [(0xffff_ffff_9fc0_0000, 0xffff_ffff_9fc0_0008)]);
+        assert_eq!((facts.pointers[0].target, facts.pointers[0].window, facts.width), (0xffff_ffff_9fc0_0008, 0, 4));
     }
 }

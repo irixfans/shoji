@@ -1,4 +1,4 @@
-//! `recomp-data --image o2|ip27|io6|ip35|ip24 --facts IMAGE --segment FILE OUT`: SGI's data in little-endian order.
+//! `recomp-data --image o2|ip27|io6|ip35|ip24|ip30 --facts IMAGE --segment FILE OUT`: SGI's data in little-endian order.
 //! recomp/README.md says what OUT holds.
 
 use recomp_crate::images::Image;
@@ -17,7 +17,7 @@ fn main() -> ExitCode {
     let image = option(&mut args, "--image").and_then(|n| Image::by_name(n.to_str()?));
     let (facts, segment) = (option(&mut args, "--facts"), option(&mut args, "--segment"));
     let (Some(image), Some(facts), Some(segment), [out]) = (image, facts, segment, args.as_slice()) else {
-        eprintln!("usage: recomp-data --image o2|ip27|io6|ip35|ip24 --facts IMAGE --segment FILE OUT");
+        eprintln!("usage: recomp-data --image o2|ip27|io6|ip35|ip24|ip30 --facts IMAGE --segment FILE OUT");
         return ExitCode::from(2);
     };
     match recomp_crate::data::write(image, &facts, &segment, out.as_ref()) {

@@ -1,4 +1,4 @@
-//! `recomp-crate [--image o2|ip27|io6|ip35|ip24] [--registers FILE] UNITS RESULTS.json OUT [SKIP]`: FILE is the rewrite rules' `registers.rs`; SKIP
+//! `recomp-crate [--image o2|ip27|io6|ip35|ip24|ip30] [--registers FILE] UNITS RESULTS.json OUT [SKIP]`: FILE is the rewrite rules' `registers.rs`; SKIP
 //! lists addresses to leave out, one hex address a line.
 //!
 //! `recomp-crate check [--strict] CRATE CLIPPY.json`: counts what the crate's lint and clippy find.
@@ -15,7 +15,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut image = &O2;
     if args.first().is_some_and(|a| a.as_os_str() == "--image") && args.len() > 1 {
         let name = args.drain(..2).nth(1).ok_or("no image")?;
-        image = name.to_str().and_then(Image::by_name).ok_or("--image is o2, ip27, io6, ip35 or ip24")?;
+        image = name.to_str().and_then(Image::by_name).ok_or("--image is o2, ip27, io6, ip35, ip24 or ip30")?;
     }
     let mut registers = None;
     if args.first().is_some_and(|a| a.as_os_str() == "--registers") && args.len() > 1 {
