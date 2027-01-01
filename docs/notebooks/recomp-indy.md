@@ -417,3 +417,7 @@ The PROM's System Maintenance menu was not reached, so Start System from it is u
 0xbfc20e84 passes the check with this sgi-retools. With `AutoLoad=N` in battery RAM, serial or graphics console, the
 PROM stops on the trap for `sysinit_bfc00624` (`shoji: exception 00000024 bfc094e8 bf46a07c`). With `AutoLoad=Y` and a
 graphics console, Escapes sent during "Starting up the system..." did not stop NT from starting; why was not found.
+
+## 2026-12-31: the menu comes up with AutoLoad=N
+
+With sgi-retools `c67454d` and chips `81d9b0a4b874` the big-endian image draws the menu and command monitor like SGI's (serial and graphics, iris); little-endian works on serial, but its graphics menu lacks the background, icons and monitor text. `indy-translated-irix` and `indy-translated-desktop` pass.
