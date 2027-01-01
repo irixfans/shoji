@@ -1,5 +1,76 @@
 # Origin PROMs from the decompile-to-Rust pipeline
 
+## 2027-01-01: our IO6 and IP27 monitors boot IRIX
+
+All images here are diagnostic: failing units taken as passing, missing routines as traps. No proof of a working PROM.
+Both monitors are started by SGI's flash program 6.156. QEMU `bd78d032e02e`, two processors, 256 MB, serial only, so
+no screenshots. The disk is the published IRIX 6.5.30 disk for the IP27, opened as a snapshot.
+
+| Image | Machine | Gets to |
+|---|---|---|
+| `build-image io6 --diagnostic` (`ee35fad1633c...`; sgi-retools `41f5503`, chips `47e37f9e2251`) | `origin2000-deskside,nodes=1,baseio-preset=io6g` | IRIX console login |
+| the IP27's monitor in SGI's flash (`66aae1334fc4...`; sgi-retools `caf07c4`, chips `2368d677e407`) | `origin200` | IRIX console login |
+| the IP27's own flash program, same units | none | does not link: 17,832 bytes too long |
+| the IP35, units of sgi-retools `fe1b4b4` with chips `510c8a86ca04`, this entry's hand-written routines and the `%s` replacement of the entry below (`1899a673b4e9...`) | `origin300` | the menu, `hinv`, `exit` back to the menu. Start System stays silent, as below |
+
+Units of the IO6 made at the second row's pins, the ones in the repository now, are the same and link to the same image.
+All three images that link reach the menu with the diagnostics passed, and on the first two Start System does this:
+
+```
+Option? 1
+
+
+                           Starting up the system...
+
+IRIX Release 6.5 IP27 Version 07202013 System V - 64 Bit
+...
+The system is coming up.
+...
+ip27-6530 console login:
+```
+
+A second run of the IP27 image, with a breakpoint in our monitor's entry code at an address where SGI's has none, stopped
+there.
+
+### The checks
+
+| Image | Units | Pass | Match as far as the original runs | Differ | Not checkable |
+|---|---|---|---|---|---|
+| IO6, at the first row's pins | 1735 | 1628 | 18 | 49 | 40 |
+| IP27, both programs | 3124 | 2883 | 26 | 148 | 67 |
+
+No run used calls recorded from SGI's PROM, so routines that only those had checked count as not checkable now. That is
+all 11 the IO6 loses against an earlier check, which passed 1641 of 1773, and it gains 23. The IP27 loses two that way
+against sgi-retools `8a8a882` with chips `85a1c075d6d6` (2904 of 3173), and a third, 0xc00000001fc38fe0, whose `printf`
+has lost its second argument. Its text is the same as before, so the fault is older than the check that finds it. It
+gains 26. The facts folded 27 passing switch cases of the IP27 and 9 of the IO6 into the routines they belong to.
+
+### What was wrong on the way
+
+The first IO6 image with the newer facts took a TLB refill at address 0x22 after `NVRAM checksum is incorrect:
+reinitializing.` The facts had split the routine at 0xc000000011c6f5c8 at its switch cases, so the cases lost its
+registers. chips `47e37f9e2251` keeps them together.
+
+Review of the hand-written routines found two more, which no boot here had shown:
+
+- SGI's monitor sends ARCS exits to its command loop if a magic number matches. The comparison is between a
+  zero-extended and a sign-extended word and never does, so they restart into the menu. Ours went to the command loop.
+- The routine that sets another node's module number maps the memory of the node that launched it. Ours mapped the
+  processor's own. With one node the two are the same.
+
+Start System had failed [before](#2026-12-31-our-io6-monitor-reaches-the-menu-irix-does-not-start-yet) with an address
+error on a second stack. The call that switches stacks was the first suspect, and is
+[written by hand](../research/specs/spec-fw-recomp-entry-io6.md) now. It was not the cause: a control image with the
+translated routine in its place also boots IRIX. Which of the newer facts, the newer translator and the other
+hand-written routines fixed it was not isolated.
+
+### Open
+
+- The IP27's flash program does not fit. Older units were 5,204 bytes over, without the gzip decoder
+  (0xc00000001fc2a220) and 0xc00000001fc28290, which had no units then.
+- A launch from another node, a little-endian image and real hardware are untested.
+- IRIX from the IP35 image is still silent.
+
 ## 2027-01-01: our IP35 PROM reaches the menu, with one lost argument worked around
 
 All images here are diagnostic: failing units taken as passing, missing routines as traps. No proof of a working PROM.

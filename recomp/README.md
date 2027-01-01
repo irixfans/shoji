@@ -180,8 +180,8 @@ container's lengths and sums. A stream longer than SGI's is refused. Facts witho
 Ours compresses shorter than SGI's, and the flash program's code and constants that SGI's code regions cannot hold go on
 into the bytes it leaves, which the PROM sums with the rest and runs from flash. The `ip27`, `ip35` and `ip24` crates are
 built with LLVM's wider delay-slot search, which saves room; `io6` and the O2 are not.
-No translated Origin image boots an operating system yet. Builds so far are diagnostic (`--trap-missing`), and a routine
-nothing translated reports its own trap; [the notebook](../docs/notebooks/recomp-origin.md) records how far each got. A
+The IO6's and the IP27's base I/O monitors boot IRIX to the console login in the emulator, started by SGI's flash
+program. Builds so far are diagnostic (`--trap-missing`), and a routine nothing translated reports its own trap; [the notebook](../docs/notebooks/recomp-origin.md) records how far each got. A
 little-endian
 image also needs `tools/pack/ip27le.py`, which has not been tried on one.
 
@@ -296,7 +296,8 @@ tools/bootslot/bootslot tools/recomp-image/build-image io6 --diagnostic -w DIR /
 ```
 
 The CPU PROM and base I/O PROM 6.156 of your own media (`usr/cpu/firmware`, or `IP27PROM_IMAGE` and `IO6_PROM`), with
-`SGI_RETOOLS_DIR` and `CHIPS_DIR` as above, big-endian only. `ip27` does not link yet: its flash program overflows.
+`SGI_RETOOLS_DIR` and `CHIPS_DIR` as above, big-endian only. `ip27` does not link: its flash program is 17,832 bytes too long. Its
+monitor does, and `DIR/link/second/segment.bin` is SGI's flash with that monitor in it, a `-bios` for QEMU's `origin200`.
 `io6` prints a card image for QEMU's `io-prom`.
 
 ## The translated Origin 300 PROM in one command

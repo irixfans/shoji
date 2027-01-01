@@ -2,8 +2,9 @@
 
 What [`recomp/hand/ip27`](../../../recomp/hand/ip27) implements, from reading the 6.156 PROM's code. **Established** by
 reading, and each routine's cache operations and tag register writes were compared with the shipped bytes under Unicorn
-over an emulated cache. Nothing has run on an R10000 or on QEMU. Addresses are offsets from the load address
-0xc00000001fc00000.
+over an emulated cache. In diagnostic images on QEMU the second program boots and the first has run as far
+as its banner, which does not reach the wait for a launch. Nothing has run on an R10000. Addresses are offsets from the
+load address 0xc00000001fc00000.
 
 ## Why these, and not the rest
 
