@@ -1,5 +1,5 @@
 name = "indigo2-desktop-384m-3banks"
-about = """`indigo2-desktop-384m` with three banks of 128 MiB, so the PROM places a 128 MiB bank in the low window after banks 0 and 1. Needs an iris that leaves a size the PROM has parked in MEMCFG1 alone; v2026.12.29 reads bank 2 as 64 MiB, 320 MiB in all."""
+about = """`indigo2-desktop-384m` with three banks of 128 MiB, so the PROM places a 128 MiB bank in the low window after banks 0 and 1. Needs an iris that leaves a size the PROM has parked in MEMCFG1 alone; v2026.12.29, before the fix, reads bank 2 as 64 MiB, 320 MiB in all."""
 run = "IRIS=.../iris-dir tools/bootcheck/boot indigo2-desktop-384m-3banks"
 
 # the markers follow the console's order: the PROM's own lines, then the layer's
