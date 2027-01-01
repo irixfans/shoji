@@ -289,6 +289,9 @@ fn keep_list(krate: &str, hand: &[String], pointed: &BTreeSet<String>) -> String
     )
 }
 
+// The next n64 routine may need eight-byte alignment even after a byte-aligned assembly section.
+const CODE_ALIGN: u64 = 8;
+
 /// Aligned sizes of the movable routines and the total space already spoken for in the first region.
 fn map_sections(map: &str) -> (BTreeMap<String, u64>, u64) {
     let (mut routines, mut kept) = (BTreeMap::new(), 0);
@@ -297,7 +300,7 @@ fn map_sections(map: &str) -> (BTreeMap<String, u64>, u64) {
         let [_, _, size, align, input] = f[..] else { continue };
         let Some((_, section)) = input.strip_suffix(')').and_then(|i| i.rsplit_once(":(")) else { continue };
         let (Ok(size), Ok(align)) = (u64::from_str_radix(size, 16), align.parse::<u64>()) else { continue };
-        let size = size.next_multiple_of(align.max(1));
+        let size = size.next_multiple_of(align.max(CODE_ALIGN));
         if matches!(section, ".recomp_keep" | ".text.monitor_entry" | ".text.spill_entry") {
             kept += size;
         } else if section.starts_with(".text.") {
@@ -308,8 +311,8 @@ fn map_sections(map: &str) -> (BTreeMap<String, u64>, u64) {
 }
 
 /// First fit, largest first: lld alone moves everything after the first routine that overflows a region to the next one.
-fn pack(room: &[u64], routines: &BTreeMap<String, u64>) -> Vec<Vec<String>> {
-    let mut room = room.to_vec();
+fn pack(regions: &[Range<u64>], routines: &BTreeMap<String, u64>) -> Vec<Vec<String>> {
+    let mut room: Vec<_> = regions.iter().map(|r| r.end.saturating_sub(r.start.next_multiple_of(CODE_ALIGN))).collect();
     let mut placed = vec![Vec::new(); room.len()];
     let mut order: Vec<(&String, &u64)> = routines.iter().collect();
     order.sort_by_key(|(name, size)| (std::cmp::Reverse(**size), *name));
@@ -631,12 +634,14 @@ fn flat_image_script(
         // the entry copies the rest up, so it is never among the rest itself
         let first = if i == 0 { "*(.text.monitor_entry .text.spill_entry) " } else { "" };
         let listed: String = placed.get(i).into_iter().flatten().map(|n| format!("*({n}) ")).collect();
-        // An early wildcard lets lld charge later routines' alignment padding against this region.
-        let rest = if placed.is_empty() || i + 1 == regions.len() { "*(.text .text.*)" } else { "" };
+        // Early wildcards let lld evict assigned routines for later code or constants.
+        let fallback = placed.is_empty() || i + 1 == regions.len();
+        let rest = if fallback { "*(.text .text.*)" } else { "" };
         sections += &format!(".code{i} : {{ {first}{listed}{rest} }} > code{i}\n");
         // apart from the code, so that the release 2 scan reads instructions only
         let keep = if i == 0 { "KEEP(*(.recomp_keep)) " } else { "" };
-        constants += &format!(".data{i} : {{ {keep}*(.rodata .rodata.* .data .data.* .got .got.* .sdata .sdata.*) }} > code{i}\n");
+        let data = if fallback { "*(.rodata .rodata.* .data .data.* .got .got.* .sdata .sdata.*)" } else { "" };
+        constants += &format!(".data{i} : {{ {keep}{data} }} > code{i}\n");
     }
     sections += &constants;
     for (at, links, name) in slots {
@@ -1231,9 +1236,9 @@ fn link_program(
                 run(lld().args(["--gc-sections", "--enable-non-contiguous-regions", "--no-check-sections", "-T"]).arg(&probe)
                     .arg("-Map").arg(&map).arg("-o").arg(out.join("probe.elf")).arg(&all))?;
                 let (routines, kept) = map_sections(&fs::read_to_string(&map)?);
-                let room: Vec<u64> = code.iter().enumerate().map(|(i, r)| {
-                    let start = slots.iter().filter(|s| s.0 == r.start).map(|_| 8).next().unwrap_or(0);
-                    (r.end - r.start - start).saturating_sub(if i == 0 { kept.next_multiple_of(16) } else { 0 })
+                let room: Vec<_> = code.iter().enumerate().map(|(i, r)| {
+                    let slot = if slots.iter().any(|s| s.0 == r.start) { 8 } else { 0 };
+                    r.start + slot..r.end.saturating_sub(if i == 0 { kept.next_multiple_of(16) } else { 0 })
                 }).collect();
                 placed = pack(&room, &routines);
                 fs::remove_file(out.join("probe.elf"))?;
@@ -1402,7 +1407,7 @@ mod tests {
         let sizes = [("a", 0xc0), ("b", 0x80), ("c", 0x40), ("x", 0x40), ("y", 0x40), ("z", 0x40)];
         let routines = BTreeMap::from(sizes.map(|(n, s)| (format!(".text.{n}"), s)));
         let regions = [0x1000..0x1100, 0x2000..0x2300];
-        let placed = pack(&[0x100, 0x300], &routines);
+        let placed = pack(&regions, &routines);
         let script = flat_image_script(&regions, &[], None, 0x10000..0x11000, false, false, 0x3000, &[], &["missing".into()], None, &placed);
         fs::write(d.join("t.ld"), script).unwrap();
         let sysroot = String::from_utf8(run(Command::new("rustc").args(["--print", "sysroot"])).unwrap()).unwrap();
@@ -1441,6 +1446,16 @@ mod tests {
     }
 
     #[test]
+    fn packing_counts_padding_before_code_and_after_assembly() {
+        let (routines, _) = map_sections("0 0 1a4 1 all.o:(.text.exception_entry)\n0 0 8 8 all.o:(.text.next)\n");
+        for start in [0x513c, 0x5140] {
+            let placed = pack(&[start..0x52ec, 0x6000..0x6100], &routines);
+            assert_eq!(placed[0], [".text.exception_entry"]);
+            assert_eq!(placed[1], [".text.next"]);
+        }
+    }
+
+    #[test]
     fn packs_the_largest_routines_first_into_the_first_region_with_room() {
         let line = |size: &str, name: &str| format!("c000 c000 {size} 8         /w/all.o:({name})\n");
         let map = [line("20", ".text.small"), line("60", ".text.big"), line("44", ".text.middle"), line("10", ".text.tiny"),
@@ -1448,7 +1463,7 @@ mod tests {
         let (routines, kept) = map_sections(&map);
         assert_eq!(kept, 0x40);
         // 0x44 bytes take 0x48 at 8-byte alignment; lld alone would stop at the first that does not fit
-        assert_eq!(pack(&[0xc0 - kept, 0x68], &routines), [vec!["big".to_string(), "small".into()], vec!["middle".into(), "tiny".into()]]
+        assert_eq!(pack(&[0..0xc0 - kept, 0..0x68], &routines), [vec!["big".to_string(), "small".into()], vec!["middle".into(), "tiny".into()]]
             .map(|r| r.iter().map(|n| format!(".text.{n}")).collect::<Vec<_>>()));
     }
 }
