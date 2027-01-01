@@ -12,22 +12,30 @@ pub unsafe extern "C" fn wipe_prom_ram() {
         let config = recomp_rt::mfc0::<16>();
         // Index Writeback Invalidate: the secondary cache, or the two primaries
         if config & 0x2_0000 == 0 {
-            for line in (0x8800_0000..0x8840_0000_u32).step_by(64) {
-                recomp_rt::cache::<0x03>(line as usize);
+            let mut line = 0x8800_0000;
+            while line < 0x8840_0000 {
+                recomp_rt::cache::<0x03>(line);
+                line += 64;
             }
         } else {
-            for line in (0..0x1000_u32 << (config >> 6 & 7)).step_by(16) {
-                recomp_rt::cache::<0x01>((0x8800_0000 | line) as usize);
+            let mut line = 0x8800_0000;
+            while line < 0x8800_0000 + (0x1000 << (config >> 6 & 7)) {
+                recomp_rt::cache::<0x01>(line);
+                line += 16;
             }
-            for line in (0..0x1000_u32 << (config >> 9 & 7)).step_by(16) {
-                recomp_rt::cache::<0x00>((0x8800_0000 | line) as usize);
+            line = 0x8800_0000;
+            while line < 0x8800_0000 + (0x1000 << (config >> 9 & 7)) {
+                recomp_rt::cache::<0x00>(line);
+                line += 16;
             }
         }
     }
 
     write_back_caches();
-    for line in (0x8874_0000..0x8880_0000_u32).step_by(4) {
-        core::ptr::write_volatile(line as *mut u32, 0);
+    let mut word = 0x8874_0000_u32;
+    while word < 0x8880_0000 {
+        core::ptr::write_volatile(word as *mut u32, 0);
+        word += 4;
     }
     write_back_caches();
     set_prom_stack();

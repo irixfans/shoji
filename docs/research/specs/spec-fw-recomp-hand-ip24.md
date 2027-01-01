@@ -182,8 +182,9 @@ closes the open devices first (0xbfc3bc1c) and does not call the monitor yet. Bo
 (0xbfc0db98) and the monitor. If the monitor returns: Status 0x30400000, Cause 0, stack 0xa87ffff0 less 0x1000, the
 cache sizes (0xbfc0e2c4), a data cache write-back (0xbfc0e278), the interactive set-up (0xbfc0276c) and a loop.
 
-The same body is entered with other values in s0 by the Halt, Restart and Reboot vectors (0xbfc005ec, 0xbfc00614,
-0xbfc0061c). Ours covers EnterInteractiveMode only.
+The same body, from the Status write, is entered with other values in s0 by the Halt (0xbfc005ec, 1), Restart (3) and
+Reboot (4) vectors; Halt shows its dialog (0xbfc025d4) where the others call the monitor, then goes on the same way.
+Ours covers EnterInteractiveMode and Halt.
 
 In our image "inside the PROM" is the flash window or the RAM the translated routines are unpacked into (physical
 0x08680000 to 0x08720000). Ours runs the clearing on a stack of its own, outside PROM RAM.
@@ -199,8 +200,8 @@ then stores zero from 0x88740000 to 0x887ffffc, does the same cache operations a
 0xa87c7ad4, sets the stack pointer to physical 0x087ffff0 in the segment of its return address, stores it at
 0xa8740e40, sizes memory on a stack 0x1018 bytes lower (0xbfc01a5c) and stores the size at 0xa8740dbc. It returns with
 the stack pointer 0x1000 under the top. Ours does not move the stack (its caller does) and stores 0 for HI: our memory
-bring-up stops on bad memory. SGI's two routines use no stack; ours need one outside PROM RAM. The translated Halt and
-`notimplemented` routines call the clearing from a stack inside it, and are not covered.
+bring-up stops on bad memory. SGI's two routines use no stack; ours need one outside PROM RAM. The translated
+`notimplemented` routine calls the clearing from a stack inside it, and is not covered.
 
 ## Counter timing (0xbfc31490)
 

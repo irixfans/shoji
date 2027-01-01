@@ -506,7 +506,7 @@ class PromRam(unittest.TestCase):
             uc.reg_write(mc.UC_MIPS_REG_PC, uc.reg_read(mc.UC_MIPS_REG_31))
 
         for name in ("reset_hpc3_channels", "start_audio_transmit", "size_memory_banks", "pulse_gio_reset", "fn_bfc02470",
-                     "arm_power_switch", "prom_monitor", "close_devices", "write_back_whole_dcache"):
+                     "arm_power_switch", "prom_monitor", "close_devices", "show_halt", "write_back_whole_dcache"):
             b.uc.hook_add(unicorn.UC_HOOK_CODE, stand_in, name, b.at[name], b.at[name])
         return b
 
@@ -555,6 +555,13 @@ class PromRam(unittest.TestCase):
             top = self.word(b, self.STACK)
             self.assertIn(top, (0x887FFFF0, 0xA87FFFF0))
             self.assertTrue(top - 0x1000 - 64 <= dict(b.log)["prom_monitor"] <= top - 0x1000)
+
+    def test_halt_starts_over_and_says_so_instead_of_entering_the_monitor(self):
+        b = self.board()
+        b.uc.reg_write(mc.UC_MIPS_REG_29, 0x88002000)
+        self.assertTrue(b.run(b.at["halt_system"], b.at["fn_bfc02808"], 30_000_000), b.log)
+        self.assertEqual([n for n, _ in b.log], ["reset_hpc3_channels", "start_audio_transmit", "size_memory_banks", "pulse_gio_reset",
+                                                 "fn_bfc02470", "arm_power_switch", "show_halt", "write_back_whole_dcache"])
 
     def test_the_callers_address_is_returned(self):
         for alias in (0xBFC00000, CACHED_ALIAS):

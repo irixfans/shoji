@@ -28,3 +28,4 @@
 0xbfc3bc1c	close_devices
 0xbfc0e278	write_back_whole_dcache
 0xbfc0276c	start_interactive
+0xbfc025d4	show_halt

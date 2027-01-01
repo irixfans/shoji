@@ -16,7 +16,9 @@
 0xbfc30fc0	probe_address	its translation drops the probing load
 0xbfc2feac	flush_scsi_dma	its translation stores a descriptor halfword, which is another half for a little-endian CPU
 0xbfc30088	map_scsi_dma	its translation stores descriptor bytes and halfwords, which sit elsewhere for a little-endian CPU
+0xbfc005ec	halt_system	its translation is a second copy of the start-over that clears the stack it runs on
 0xbfc00624	enter_interactive_mode	it reads its return address and moves the stack pointer
+0xbfc006b8	start_over	it moves the stack pointer: the body the Halt and EnterInteractiveMode entries share
 0xbfc00828	wipe_prom_ram	it clears the RAM its caller's stack is in and runs on into the next routine
 0xbfc009d4	set_prom_stack	it builds the stack pointer from its return address
 0xbfc31490	counter_delay	it reads its return address

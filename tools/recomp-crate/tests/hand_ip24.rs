@@ -8,7 +8,7 @@ use std::fs;
 use std::path::PathBuf;
 use std::process::Command;
 
-const ROUTINES: &[&str] = &["reset_entry", "recomp_reset", "recomp_exception", "setjmp", "longjmp", "setup_serial_console", "record_cache_sizes", "size_secondary_cache", "read_cpu_eeprom", "flush_secondary_range", "play_startup_tune", "read_clock_ram", "uncache_kseg0", "init_trap_vectors", "probe_address", "map_scsi_dma", "flush_scsi_dma", "wipe_prom_ram", "set_prom_stack", "enter_interactive_mode", "caller_address", "counter_delay"];
+const ROUTINES: &[&str] = &["reset_entry", "recomp_reset", "recomp_exception", "setjmp", "longjmp", "setup_serial_console", "record_cache_sizes", "size_secondary_cache", "read_cpu_eeprom", "flush_secondary_range", "play_startup_tune", "read_clock_ram", "uncache_kseg0", "init_trap_vectors", "probe_address", "map_scsi_dma", "flush_scsi_dma", "wipe_prom_ram", "set_prom_stack", "enter_interactive_mode", "halt_system", "start_over", "caller_address", "counter_delay"];
 
 // the translated routines the hand-written ones call; hand_ip24.py sees the calls
 const STAND_INS: &[&str] = &[
@@ -35,6 +35,7 @@ const STAND_INS: &[&str] = &[
     "arm_power_switch",
     "prom_monitor",
     "close_devices",
+    "show_halt",
     "write_back_whole_dcache",
 ];
 
