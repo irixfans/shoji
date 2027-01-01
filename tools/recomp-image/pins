@@ -1,5 +1,5 @@
 # The commits tools/recomp-image/build-image builds from, per image. The units and the link read the same chips facts.
-ip24-sgi-retools 18f126ee4c03790ef1bd85d5b5004da29b436044
+ip24-sgi-retools c67454d0c7c8d331be9a7df8c14630718677916b
 ip24-chips 81d9b0a4b87411cefdf075370d94e1a4fcc2b323
 ip32-sgi-retools 1e96b3c032cffc780271784c5a37308298918a24
 ip32-chips 53286ffc8a509f4e977d4300638d86f3967c8e4c
