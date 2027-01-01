@@ -521,6 +521,9 @@ fn a_cpu_proms_second_program_is_linked_and_compressed_into_it() {
         let j = word(&elf, "mips64", 0x140);
         let at = (j as usize & 0x3ff_ffff) * 4 - (SECOND as usize & 0xfff_ffff);
         assert!(j >> 26 == 2 && (0x148..0x800).contains(&at), "{j:#x}\n{said}");
+        let entry = symbol(&out.join("second"), "recomp_spill_entry");
+        assert_eq!(entry, SECOND + 0x148);
+        assert_eq!(SECOND + at as u64, entry);
         let prom = fs::read(out.join("prom-with-traps.bin")).unwrap();
         assert_eq!((prom.len(), sum(&prom) as u8), (0x4000, 0x5a), "{said}");
     }

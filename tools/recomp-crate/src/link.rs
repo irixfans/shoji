@@ -389,6 +389,23 @@ fn pack(regions: &[Range<u64>], routines: &BTreeMap<String, u64>) -> Vec<Vec<Str
     placed
 }
 
+fn monitor_order(bytes: &[u8]) -> Result<Vec<String>, Box<dyn Error>> {
+    let obj = object::File::parse(bytes)?;
+    let mut code = Vec::new();
+    for s in obj.sections() {
+        let name = s.name()?;
+        if !name.starts_with(".text.") || matches!(name, ".text.monitor_entry" | ".text.spill_entry") {
+            continue;
+        }
+        if name.bytes().all(|b| b.is_ascii_alphanumeric() || b"_.$".contains(&b)) {
+            // Ignore the stack adjustment so similar bodies share the 32 KiB DEFLATE window.
+            code.push((s.data()?.get(4..).unwrap_or_default(), name));
+        }
+    }
+    code.sort_by_key(|s| s.0);
+    Ok(code.into_iter().map(|(_, name)| name.to_string()).collect())
+}
+
 fn run(cmd: &mut Command) -> Result<Vec<u8>, Box<dyn Error>> {
     let out = cmd.stderr(Stdio::inherit()).output()?;
     if !out.status.success() {
@@ -1314,6 +1331,8 @@ fn link_program(
                 }).collect();
                 placed = pack(&room, &routines);
                 fs::remove_file(out.join("probe.elf"))?;
+            } else if kind.segment == "ip27prom-elf" && code.len() == 1 {
+                placed.push(monitor_order(&fs::read(&all)?)?);
             }
             script(&code, &placed)
         }
