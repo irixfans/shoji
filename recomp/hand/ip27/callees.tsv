@@ -16,6 +16,4 @@
 0xc000000011c7b79c	sn_reboot
 0xc000000011c6f4f0	sn_menu
 0xc000000011c7bf04	sn_soft_init
-0xc000000011c7e034	sn_cache_geometry
 0xc000000011c7e18c	sn_flush_scache
-0xc000000011c6f694	sn_command_loop

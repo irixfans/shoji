@@ -7,7 +7,7 @@ extern "C" {
 /// gets it without a restart.
 ///
 /// # Safety
-/// `exit` is 0 to 4 and `caller` is the address EnterInteractiveMode returns to.
+/// `exit` is 0 to 4, or 6 to start over, and `caller` is the address EnterInteractiveMode returns to.
 #[no_mangle]
 pub unsafe extern "C" fn recomp_arc_exit(exit: u64, caller: u64) -> ! {
     const ENTER: u64 = 4;

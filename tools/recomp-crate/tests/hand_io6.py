@@ -155,17 +155,14 @@ class Entry(unittest.TestCase):
             self.assertEqual(bytes(m.uc.mem_read(vector, 32)), bytes(m.uc.mem_read(SYM["vector_stub"] & 0x1FFFFFFF, 32)))
 
 
-CALLEES = ("halt_message", "power_down", "restart", "reboot", "menu", "soft_init", "cache_geometry", "flush_scache", "command_loop")
+CALLEES = ("halt_message", "power_down", "restart", "reboot", "menu", "soft_init")
 FLAG = {"io6": 0x11EC7B78, "ip27": 0x11EBFEC8, "ip35": 0x13971D00}[IMAGE]
 INSIDE, OUTSIDE = VA + 0x82C50, 0xA800000000300000
 
 
 class Exits(unittest.TestCase):
-    def leave(self, name, caller=OUTSIDE, magic=0xFEEDDEAD, flag=0, calls=12, stop=None, lose_magic=None):
-        """Calls `name` and returns the monitor and what it called, with the stack pointer each call came with.
-
-        `stop` ends the run at the first call of that routine; `lose_magic` zeroes the magic the first time it runs.
-        """
+    def leave(self, name, caller=OUTSIDE, magic=0xFEEDDEAD, flag=0, calls=5):
+        """Calls `name` and returns the monitor and what it called first, with the stack pointer each call came with."""
         m = Monitor(0)
         if FLAG & ~0xFFFF != SAVED & ~0xFFFF:
             m.uc.mem_map(FLAG & ~0xFFFF, 0x10000)
@@ -175,7 +172,6 @@ class Exits(unittest.TestCase):
         # whether CU1 was set at each dmtc1 $f1: Status starts with it clear, and hardware would fault
         m.fpu, m.at = [], None
         seen = []
-        lost = []
         at = {SYM["sn_" + n] & 0x1FFFFFFF: n for n in CALLEES}
 
         def watch(uc, pc, *_):
@@ -188,64 +184,56 @@ class Exits(unittest.TestCase):
             if callee is None or again:
                 return
             seen.append((callee, m.reg(29), m.reg(4)))
-            if callee == lose_magic and not lost:
-                lost.append(uc.mem_write(MAGIC, bytes(4)))
-            if callee == stop:
+            if len(seen) == calls:
                 uc.emu_stop()
 
         m.uc.hook_add(unicorn.UC_HOOK_CODE, watch)
         m.put(29, CALLER)
         m.put(31, caller)
         m.uc.emu_start(SYM[name], 0, count=100_000)
-        return m, seen[:calls]
+        return m, seen
 
     def on_stack(self, sp, top):
         """A callee's stack pointer lies one small frame under the stack its caller was moved to."""
         self.assertTrue(0 <= (top - sp) & M64 < 0x100, (hex(sp), hex(top & M64)))
 
     def test_the_monitor_calling_its_own_menu_starts_nothing_over(self):
-        m, seen = self.leave("arc_enter_interactive_mode", caller=INSIDE, stop="menu")
+        m, seen = self.leave("arc_enter_interactive_mode", caller=INSIDE, calls=1)
         self.assertEqual([s[0] for s in seen], ["menu"])
         self.on_stack(seen[0][1], TOP)
         self.assertEqual(m.word(SAVED), TOP & M64)
 
     def test_a_program_entering_the_menu_gets_a_restarted_monitor(self):
         for caller, magic, flag in ((OUTSIDE, 0xFEEDDEAD, 0), (INSIDE, 0, 0), (INSIDE, 0xFEEDDEAD, 1)):
-            m, seen = self.leave("arc_enter_interactive_mode", caller, magic, flag)
+            m, seen = self.leave("arc_enter_interactive_mode", caller, magic, flag, calls=3)
             self.assertEqual([s[0] for s in seen],
-                             ["soft_init", "menu", "cache_geometry", "flush_scache", "command_loop"])
+                             ["soft_init", "menu", "soft_init"])
             self.on_stack(seen[0][1], TOP - 4128)
             self.assertEqual(seen[0][2], 0)
             self.assertEqual(bytes(m.uc.mem_read(0x200000 + 3, 16)), bytes(16))
             self.assertEqual(m.word(MAGIC, 4), 0xFEEDDEAD)
-            self.assertEqual((m.cp0[12], m.cp0[13]), (0x24400080, 0))
-            self.assertEqual(m.fpu, [True])
+            # the restart set Status, then cleared BEV when it took the vectors
+            self.assertEqual((m.cp0[12], m.cp0[13]), (0x24000080, 0))
+            self.assertEqual(m.fpu, [True, True])
             self.assertEqual(m.uc.reg_read(mc.UC_MIPS_REG_F1), 0)
 
     def test_the_menu_returning_to_its_own_caller_restarts_the_monitor(self):
         _, seen = self.leave("arc_enter_interactive_mode", caller=INSIDE)
         self.assertEqual([s[0] for s in seen],
-                         ["menu", "soft_init", "menu", "cache_geometry", "flush_scache", "command_loop"])
+                         ["menu", "soft_init", "menu", "soft_init", "menu"])
 
-    def test_each_other_way_out_restarts_the_monitor_then_acts(self):
+    def test_each_other_way_out_restarts_the_monitor_acts_then_restarts_into_the_menu(self):
         for name, action in (("arc_halt", "halt_message"), ("arc_power_down", "power_down"), ("arc_restart", "restart"),
                              ("arc_reboot", "reboot")):
             m, seen = self.leave(name)
             self.assertEqual([s[0] for s in seen],
-                             ["soft_init", action, "cache_geometry", "flush_scache", "command_loop"])
+                             ["soft_init", action, "soft_init", "menu", "menu"])
 
     def test_init_starts_the_monitor_over(self):
         m, seen = self.leave("arc_init", magic=0)
         self.assertEqual([s[0] for s in seen],
-                         ["soft_init", "menu", "menu", "soft_init", "menu", "cache_geometry", "flush_scache", "command_loop"])
+                         ["soft_init", "menu", "menu", "soft_init", "menu"])
         self.on_stack(seen[0][1], TOP - 4128)
-
-    def test_an_action_that_loses_the_magic_ends_in_the_menu_of_a_restarted_monitor(self):
-        for name, action in (("arc_halt", "halt_message"), ("arc_reboot", "reboot")):
-            m, seen = self.leave(name, lose_magic=action)
-            self.assertEqual([s[0] for s in seen], ["soft_init", action, "soft_init", "menu", "menu", "soft_init",
-                                                    "menu", "cache_geometry", "flush_scache", "command_loop"])
-            self.assertEqual(m.word(MAGIC, 4), 0xFEEDDEAD)
 
 
 class FreshStack(unittest.TestCase):

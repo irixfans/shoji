@@ -8,12 +8,9 @@ extern "C" {
     fn sn_reboot();
     fn sn_menu();
     fn sn_soft_init(argument: i64);
-    fn sn_cache_geometry();
-    fn sn_flush_scache();
-    fn sn_command_loop();
 }
 
-/// Restarts the monitor, does what was asked and, if that returns, ends in the command loop.
+/// Restarts the monitor, does what was asked and, if that returns, starts over into the menu.
 ///
 /// # Safety
 /// Only `recomp_arc_exit` and itself may call it, on a stack inside the image.
@@ -23,7 +20,6 @@ pub unsafe extern "C" fn recomp_arc_run(exit: u64) {
     const MENU: u64 = 5;
     const AGAIN: u64 = 6;
     const STATUS: u32 = 0x2440_0080;
-    const RESTART_MAGIC: usize = 0xc000_0000_11f4_cb30;
     const SAVED_STACK: usize = 0xc000_0000_11eb_f948;
     let top = monitor_stack_top() as u64;
     if exit == MENU {
@@ -47,14 +43,6 @@ pub unsafe extern "C" fn recomp_arc_run(exit: u64) {
     }
     recomp_rt::mtc0::<12>(STATUS);
     recomp_rt::mtc0::<13>(0);
-    if core::ptr::read_volatile(RESTART_MAGIC as *const u32) != 0xfeed_dead {
-        recomp_rt::run_on_stack(top - 4128, recomp_arc_run, AGAIN);
-    }
-    core::ptr::write_volatile(SAVED_STACK as *mut u64, top);
-    sn_cache_geometry();
-    sn_flush_scache();
-    sn_command_loop();
-    loop {
-        recomp_rt::nop();
-    }
+    // SGI's looks for the restart magic here, by a comparison that never holds
+    recomp_rt::run_on_stack(top - 4128, recomp_arc_run, AGAIN)
 }

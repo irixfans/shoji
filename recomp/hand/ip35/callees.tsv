@@ -14,6 +14,4 @@
 0xc0000000130e1cc0	sn_reboot
 0xc0000000130d4b5c	sn_menu
 0xc0000000130e21a8	sn_soft_init
-0xc0000000130e52c4	sn_cache_geometry
 0xc0000000130e541c	sn_flush_scache
-0xc0000000130d4d5c	sn_command_loop

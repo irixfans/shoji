@@ -13,7 +13,7 @@ const ROUTINES: &[&str] = &["monitor_entry", "recomp_monitor_stack", "recomp_mon
 const EXITS: &[&str] =
     &["arc_halt", "arc_power_down", "arc_restart", "arc_reboot", "arc_enter_interactive_mode", "recomp_arc_exit", "recomp_arc_run", "arc_init", "recomp_monitor_clear"];
 const CALLEES: &[&str] =
-    &["sn_halt_message", "sn_power_down", "sn_restart", "sn_reboot", "sn_menu", "sn_soft_init", "sn_cache_geometry", "sn_flush_scache", "sn_command_loop"];
+    &["sn_halt_message", "sn_power_down", "sn_restart", "sn_reboot", "sn_menu", "sn_soft_init", "sn_flush_scache"];
 
 // the translated routines they call; hand_io6.py sees the calls
 const STAND_INS: &str = "#[no_mangle]
@@ -33,12 +33,9 @@ pub unsafe extern \"C\" fn monitor_main(argument: u64) -> ! {
 }
 ";
 
-// each writes its own number, so no two share an address; the command loop never returns
+// each writes its own number, so no two share an address
 const CALLED: &str = "unsafe fn called(n: u64) {
     core::ptr::write_volatile(0xffffffff80610000u64 as *mut u64, n);
-    if n == 8 {
-        loop {}
-    }
 }
 ";
 

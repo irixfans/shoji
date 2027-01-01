@@ -69,9 +69,7 @@ const STAND_INS: &[&str] = &[
     "sn_reboot",
     "sn_menu",
     "sn_soft_init",
-    "sn_cache_geometry",
     "sn_flush_scache",
-    "sn_command_loop",
 ];
 
 const IP35_ROUTINES: &[&str] = &[
@@ -117,9 +115,7 @@ const IP35_STAND_INS: &[&str] = &[
     "sn_reboot",
     "sn_menu",
     "sn_soft_init",
-    "sn_cache_geometry",
     "sn_flush_scache",
-    "sn_command_loop",
 ];
 
 // the pattern tables are SGI's data; hand_ip27.py puts its own there
