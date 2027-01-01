@@ -412,7 +412,8 @@ pub unsafe extern "C" fn i2c_transfer(
         };
         let address = write_address(slave);
         wr64(c + S0, address);
-        let deadline = start.wrapping_add(timeout);
+        // The bus wait may take all of SGI's single timeout, and a STOP inside a byte then keeps the bus busy for good.
+        let deadline = start.wrapping_add(timeout).wrapping_add(timeout);
         wr64(c + S1, START);
         let result = (|| {
             address_acked(c, deadline)?;

@@ -31,6 +31,11 @@ class I2cCounts(unittest.TestCase):
         self.assertLess(body.index("let result = names::i2c_transfer("), again)
         self.assertLess(again, body.index("wr8(rd64(fb!() + OUT)"))
 
+    def test_a_late_grant_leaves_a_transfer_its_full_time(self):
+        """With SGI's single timeout a late grant put the STOP inside a byte, and the bus stayed busy for good."""
+        body = function_body((SRCS / "i2c.rs").read_text(), "i2c_transfer")
+        self.assertIn("let deadline = start.wrapping_add(timeout).wrapping_add(timeout);", body)
+
 
 if __name__ == "__main__":
     unittest.main()
