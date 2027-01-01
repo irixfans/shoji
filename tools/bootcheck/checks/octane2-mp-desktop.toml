@@ -1,5 +1,5 @@
 name = "octane2-mp-desktop"
-about = """Boots the disk octane2-vga-mp-setup made (ip30/setup-vga-mp-octane2: the computer id SGI_IP30_MP installs the multiprocessor kernel) and kept, as Setup left it. Octane2 (QEMU octane2, -smp 2, with the emulator-only bank wrap and a little-endian restart: R12000s, 256 MiB of which HEART's registers leave 255 MiB), NT's multiprocessor kernel (NTKRNLMP as ntoskrnl.exe), the disk read through the first onboard ISP1040 and booted by ql10wnt, bochsvga.sys on QEMU's VGA card in the onboard Bridge's slot 5 (a fixture), ioc3kbd.sys on the IOC3's keyboard port. Both processors run the stage from the reset vector, the one whose HEART processor ID is not 0 parks on its restart block, and our HAL releases it through HalStartNextProcessor and reaches it with HEART IPI bits 46 and 47. NT Workstation starts two. Ctrl+Alt+Delete and Return reach the desktop, the facts file shows MIPS-R12000 and MIPS Multiprocessor Free with CPU 0 and CPU 1. The crops are the Octane's (the same VGA geometry) and matched on the first run of this check, 2026-12-18. mptest.exe, started by the bench INF's Run value from D:\\BENCH.BAT ten seconds after logon, pins a thread to each processor in turn for three seconds, reads each processor's own user time and interrupt count from the kernel (NtQuerySystemInformation, SystemProcessorPerformanceInformation) around it and has an unpinned thread recompute the same blocks; the host waits for its last line in D:\\MPTEST.TXT. A pinned thread whose time shows on its own processor says that processor's clock tick reaches the kernel; a nonzero interrupt count on both processors in each window says both take interrupts, not that device interrupts spread (the HAL gives every device vector affinity 1, so they all go to processor 0). Passes show the stage, the HAL and the model agreeing on two started processors that run work, not what a dual-processor board does."""
+about = """Boots the disk octane2-vga-mp-setup made (ip30/setup-vga-mp-octane2: the computer id SGI_IP30_MP installs the multiprocessor kernel) and kept, as Setup left it. Octane2 (QEMU octane2, -smp 2, with the emulator-only bank wrap and a little-endian restart: R12000s, 256 MiB of which HEART's registers leave 255 MiB), NT's multiprocessor kernel (NTKRNLMP as ntoskrnl.exe), the disk read through the first onboard ISP1040 and booted by ql10wnt, stock vga.sys on a Cirrus CL-GD5446 card (QEMU's cirrus-vga) in the onboard Bridge's slot 5 (a fixture), ioc3kbd.sys on the IOC3's keyboard port. Both processors run the stage from the reset vector, the one whose HEART processor ID is not 0 parks on its restart block, and our HAL releases it through HalStartNextProcessor and reaches it with HEART IPI bits 46 and 47. NT Workstation starts two. Ctrl+Alt+Delete and Return reach the desktop, the facts file shows MIPS-R12000 and MIPS Multiprocessor Free with CPU 0 and CPU 1. The crops are the Octane's (the same card and mode). mptest.exe, started by the bench INF's Run value from D:\\BENCH.BAT ten seconds after logon, pins a thread to each processor in turn for three seconds, reads each processor's own user time and interrupt count from the kernel (NtQuerySystemInformation, SystemProcessorPerformanceInformation) around it and has an unpinned thread recompute the same blocks; the host waits for its last line in D:\\MPTEST.TXT. A pinned thread whose time shows on its own processor says that processor's clock tick reaches the kernel; a nonzero interrupt count on both processors in each window says both take interrupts, not that device interrupts spread (the HAL gives every device vector affinity 1, so they all go to processor 0). Passes show the stage, the HAL and the model agreeing on two started processors that run work, not what a dual-processor board does."""
 run = "tools/bootcheck/boot octane2-mp-desktop"
 
 [[marker]]
@@ -35,19 +35,19 @@ re = 'ioc3kbd: ready'
 # the Logon Information dialog: title bar, prompt and user name; the password field is left out because its caret blinks
 [[screen]]
 shot = "logon-dialog"
-crop = [208, 128, 384, 100]
-sha256 = "692e111f634c65d09756e8e62c01c075065c08d35816468c06e7484e1a9314db"
+crop = [128, 90, 385, 100]
+sha256 = "3c5d8361c289191c686795e315b61c2d53501e453d8e06947f1aaeb6be94da9c"
 
 # the taskbar's Start button, drawn once the desktop is up
 [[screen]]
 shot = "desktop"
-crop = [0, 572, 58, 28]
-sha256 = "232697a25424cfe697671de9299fdcf3fed99a1cfc219acfec1abfbe691c36df"
+crop = [0, 452, 58, 28]
+sha256 = "1c52c4c0c3e44327f5daafacf1457892ed2164d3d9040bec8109c771360df930"
 
 # the Begin Logon box, up before Ctrl+Alt+Delete: boot waits for it
 [begin_logon]
-crop = [236, 160, 326, 120]
-sha256 = "ade5cf00b09a91860c14dadae0c317e16b86ff715ce7bb2289f8392a8ec369d2"
+crop = [160, 125, 320, 110]
+sha256 = "e3c5d1fc2b670a651b33f8b6cd7041f5a32e4f2f22df46966f1d7b4d4926e721"
 
 # mptest.exe's lines in D:\MPTEST.TXT, read after the facts: the script waits for the last one
 [wait_file]

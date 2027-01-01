@@ -1,5 +1,5 @@
 name = "octane-audio"
-about = """Octane (QEMU octane with the emulator-only bank wrap and a little-endian restart), uniprocessor kernel, the disk octane-vga-setup made (the answer set's rad1/unattend.inf installs rad1.sys and rad1.dll, as the Multimedia applet's Add button would), read through the first onboard ISP1040 and booted by ql10wnt, bochsvga.sys on QEMU's VGA card in the onboard Bridge's slot 5 (a fixture), ioc3kbd.sys on the IOC3's keyboard port, and rad1.sys on the onboard RAD1 (Bridge device 3, board 12) with QEMU's wav audiodev (`-audiodev wav,...` with `-global sgi-rad1-octane.audiodev=...`, since the machine sets none). NT's mplay32 plays a two-second 48 kHz 16-bit stereo WAV from D: through winmm, rad1.dll and rad1.sys: a click, then 1 kHz on the left and 2 kHz on the right. The host compares the captured samples with the source: the click's alignment, the frames after it, each channel's gain and tone, then a volume pass and a recording of the wave-in input. INSTALL_DISK=the disk octane-audio-install left boots that one instead."""
+about = """Octane (QEMU octane with the emulator-only bank wrap and a little-endian restart), uniprocessor kernel, the disk octane-vga-setup made (the answer set's rad1/unattend.inf installs rad1.sys and rad1.dll, as the Multimedia applet's Add button would), read through the first onboard ISP1040 and booted by ql10wnt, stock vga.sys on a Cirrus CL-GD5446 card (QEMU's cirrus-vga) in the onboard Bridge's slot 5 (a fixture), ioc3kbd.sys on the IOC3's keyboard port, and rad1.sys on the onboard RAD1 (Bridge device 3, board 12) with QEMU's wav audiodev (`-audiodev wav,...` with `-global sgi-rad1-octane.audiodev=...`, since the machine sets none). NT's mplay32 plays a two-second 48 kHz 16-bit stereo WAV from D: through winmm, rad1.dll and rad1.sys: a click, then 1 kHz on the left and 2 kHz on the right. The host compares the captured samples with the source: the click's alignment, the frames after it, each channel's gain and tone, then a volume pass and a recording of the wave-in input. INSTALL_DISK=the disk octane-audio-install left boots that one instead."""
 run = "tools/bootcheck/boot octane-audio"
 
 [[marker]]
@@ -41,19 +41,19 @@ re = 'ioc3kbd: ready'
 # the Logon Information dialog: title bar, prompt and user name; the password field is left out because its caret blinks
 [[screen]]
 shot = "logon-dialog"
-crop = [208, 128, 384, 100]
-sha256 = "692e111f634c65d09756e8e62c01c075065c08d35816468c06e7484e1a9314db"
+crop = [128, 90, 385, 100]
+sha256 = "3c5d8361c289191c686795e315b61c2d53501e453d8e06947f1aaeb6be94da9c"
 
 # the taskbar's Start button, drawn once the desktop is up
 [[screen]]
 shot = "desktop"
-crop = [0, 572, 58, 28]
-sha256 = "232697a25424cfe697671de9299fdcf3fed99a1cfc219acfec1abfbe691c36df"
+crop = [0, 452, 58, 28]
+sha256 = "1c52c4c0c3e44327f5daafacf1457892ed2164d3d9040bec8109c771360df930"
 
 # the Begin Logon box, up before Ctrl+Alt+Delete: boot waits for it
 [begin_logon]
-crop = [236, 160, 326, 120]
-sha256 = "ade5cf00b09a91860c14dadae0c317e16b86ff715ce7bb2289f8392a8ec369d2"
+crop = [160, 125, 320, 110]
+sha256 = "e3c5d1fc2b670a651b33f8b6cd7041f5a32e4f2f22df46966f1d7b4d4926e721"
 
 # the signal and what the capture must show of it. QEMU's RAD1 plays the frames it reads unchanged (the first run measured gain 1.0000, no offset,
 # a residual of 1.5e-5), so the bounds are tight; the O2's codec model interpolates and needs wider ones

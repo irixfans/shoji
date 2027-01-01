@@ -1,5 +1,5 @@
 name = "octane-logon"
-about = """Octane (QEMU octane with the emulator-only bank wrap and a little-endian restart), uniprocessor kernel, the disk octane-setup made, read through the first onboard ISP1040 and booted by ql10wnt on HEART's interrupts, bochsvga.sys (an emulated-device driver) on QEMU's VGA card in the onboard Bridge's slot 5 (a fixture: an Octane's display is a graphics board, or a PCI module card). The kernel starts Win32 and shows the Begin Logon screen at 800x600x16. On the Setup-made disk no Service Control Manager box covers it (the Jazz-made disk showed one for drivers whose hardware this machine does not describe), so the crops are the Begin Logon window's title bar and prompt (its hand icon animates, so it is left out)."""
+about = """Octane (QEMU octane with the emulator-only bank wrap and a little-endian restart), uniprocessor kernel, the disk octane-setup made, read through the first onboard ISP1040 and booted by ql10wnt on HEART's interrupts, stock vga.sys on QEMU's cirrus-vga card in the onboard Bridge's slot 5 (a fixture: an Octane's display is a graphics board, or a PCI module card). The kernel starts Win32 and shows the Begin Logon screen at 640x480 in 16 colours. On the Setup-made disk no Service Control Manager box covers it (the Jazz-made disk showed one for drivers whose hardware this machine does not describe), so the crops are the Begin Logon window's title bar and prompt (its hand icon animates, so it is left out)."""
 run = "tools/bootcheck/boot octane-logon"
 
 [[marker]]
@@ -21,10 +21,10 @@ re = '1 System Processor \['
 # window's hand icon animates, so the crops leave the icon out (the whole window's hash is the animation's frame at that second).
 [[screen]]
 shot = "logon"
-crop = [236, 160, 326, 24]
-sha256 = "84326fd1cbc4b500763cd780be2e5c28bf2ba39a98ea9b927ce50a52ba86c3dd"
+crop = [156, 120, 328, 24]
+sha256 = "9039767dfb4e63fb3394b3bfb5a44bdfb52449863cf50322e067764a3e4b7e95"
 
 [[screen]]
 shot = "logon"
-crop = [340, 205, 170, 40]
-sha256 = "07b365dedb6a0d7afdaebc45873f47d7bca7d7049f77ceeaf81ca5197d1caeb2"
+crop = [260, 170, 170, 30]
+sha256 = "444b38b8a4a0b3773a9a22a65720503e6677d86bb43ffde7b28b3bbf4429c81e"

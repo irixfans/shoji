@@ -13,10 +13,6 @@ NoWaitAfterTextMode = 1
 NoWaitAfterGuiMode = 1
 ComputerType = "SGI Octane2 (IP30)", OEM
 
-; text mode draws on the card with the stock driver its S3 node names; this OEM entry is what the installed system runs
-[DisplayDrivers]
-"QEMU Bochs VGA (emulated device)" = OEM
-
 [UserData]
 FullName = "Probe"
 OrgName = "Probe"
@@ -28,7 +24,6 @@ TimeZone = "(GMT) Greenwich Mean Time; Dublin, Edinburgh, London"
 OemSkipWelcome = 1
 OEMBlankAdminPassword = 1
 
-; 800 x 600 at 16 bits is bochsvga.sys's first mode
 [Display]
 ConfigureAtLogon = 0
 BitsPerPel = 16

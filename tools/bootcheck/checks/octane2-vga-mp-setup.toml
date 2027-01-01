@@ -1,6 +1,6 @@
-# The desktop crop equals octane2-vga-setup's (QEMU cf00f64c5de, 800 x 600 VGA) and matched on the first run of this check, 2026-12-18.
+# the crops are origin200-setup's: stock vga.sys at 640 x 480
 name = "octane2-vga-mp-setup"
-about = """Octane2 on two processors (QEMU octane2, -smp 2, with the emulator-only bank wrap and a little-endian restart: R12000s, 256 MiB of which HEART's registers leave 255 MiB; QEMU's VGA card in the onboard Bridge's slot 5 is the display, a fixture) running NT 4.0 Setup itself through devarc, unattended. Both processors run the stage; the one whose HEART processor ID is not 0 parks on its restart block. The stage finds no NT system on the disk and starts setupldr from the CD; text mode loads our HAL as the OEM HAL under SGI_IP30_MP (ip30/setup-vga-mp-octane2, which differs from the Octane's ip30/setup-vga-mp only in its ComputerType, "SGI Octane2 (IP30) Multiprocessor"), whose id ends in _mp so Setup installs the multiprocessor kernel (NTKRNLMP as ntoskrnl.exe), then copies the files and writes the boot variables; the guest restarts for GUI mode, restarts again and boots the installed system to the logon dialog with two processors. octane2-mp-desktop boots the disk this check makes."""
+about = """Octane2 on two processors (QEMU octane2, -smp 2, with the emulator-only bank wrap and a little-endian restart: R12000s, 256 MiB of which HEART's registers leave 255 MiB; a Cirrus CL-GD5446 card (QEMU's cirrus-vga) in the onboard Bridge's slot 5 is the display, a fixture) running NT 4.0 Setup itself through devarc, unattended. Both processors run the stage; the one whose HEART processor ID is not 0 parks on its restart block. The stage finds no NT system on the disk and starts setupldr from the CD; text mode loads our HAL as the OEM HAL under SGI_IP30_MP (ip30/setup-vga-mp-octane2, which differs from the Octane's ip30/setup-vga-mp only in its ComputerType, "SGI Octane2 (IP30) Multiprocessor"), whose id ends in _mp so Setup installs the multiprocessor kernel (NTKRNLMP as ntoskrnl.exe), then copies the files and writes the boot variables; the guest restarts for GUI mode, restarts again and boots the installed system to the logon dialog with two processors. octane2-mp-desktop boots the disk this check makes."""
 run = "tools/bootcheck/boot octane2-vga-mp-setup"
 
 # NoWaitAfterGuiMode and the autologon INF in the OEM tree take the keys the install used to need: the key log must show none
@@ -52,8 +52,8 @@ re = 'ioc3kbd: ready'
 
 [[screen]]
 shot = "desktop"
-crop = [0, 572, 58, 28]
-sha256 = "232697a25424cfe697671de9299fdcf3fed99a1cfc219acfec1abfbe691c36df"
+crop = [0, 452, 58, 28]
+sha256 = "1c52c4c0c3e44327f5daafacf1457892ed2164d3d9040bec8109c771360df930"
 
 # What System Properties and Windows NT Diagnostics showed, as the guest's own text (FACTS.TXT, tools/ntsetup/bench/facts.bat).
 # The machine's identifier

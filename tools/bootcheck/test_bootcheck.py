@@ -3447,9 +3447,9 @@ PROFTEST: done\r
         self.assertIn("nt_snapshot=", self.BOOT[j:j + 700])
         self.assertIn('DEVARC_UNTIL_LOG="Physical memory dump complete"', self.BOOT[j:j + 1000])
 
-    def test_the_profile_bar_sits_above_an_800_by_600_taskbar_where_proftest_draws_it(self):
+    def test_the_profile_bar_sits_above_a_640_by_480_taskbar_where_proftest_draws_it(self):
         # proftest.exe fills the 100 by 10 bar at the screen's width less 124 and height less 39
-        self.assertIn('bar="676+561+100+10+', self.BOOT)
+        self.assertIn('bar="516+441+100+10+', self.BOOT)
         self.assertIn("GetDeviceCaps(hdc, 8) - 124, GetDeviceCaps(hdc, 10) - 39", (HERE.parent.parent / "drivers" / "proftest" / "src" / "lib.rs").read_text())
 
 
@@ -5013,19 +5013,8 @@ class SetupProfileTest(unittest.TestCase):
                 self.assertEqual((p["port"], p["board"], p["machine"], p["nfeatures"], int(p["ssmp"]), p["smem"], p["isp"], p["scsi"], p["card"], p["stage"]),
                                  ("ip27", "ip27", machine, features, smp, mem, "", "bus=scsi.0", card, stage))
 
-    def test_no_origin_check_shrinks_the_vga_cards_frame_buffer_to_fit_a_device_window(self):
-        # the HAL places the card's 16 MiB BAR0 through a Hub big window, as it does the RAD4's BAR2
-        for n, line in enumerate(self.BOOT.splitlines(), 1):
-            if "-device VGA" in line and ("port=ip27" in line or "addr=5" in line and "bus=" not in line):
-                self.assertNotIn("vgamem_mb", line, f"boot:{n}")
-
-    def test_no_octane_check_shrinks_the_vga_cards_frame_buffer_either(self):
-        # the Octane HAL maps the card's 16 MiB BAR0 through a wired page (ip30/hal/src/bigbar.rs)
-        lines = [n for n, line in enumerate(self.BOOT.splitlines(), 1) if "-device VGA,bus=pci," in line]
-        self.assertGreaterEqual(len(lines), 8)
-        for n, line in enumerate(self.BOOT.splitlines(), 1):
-            if "-device VGA,bus=pci," in line:
-                self.assertNotIn("vgamem_mb", line, f"boot:{n}")
+    def test_no_check_uses_qemus_emulator_only_vga_card(self):
+        self.assertNotRegex(self.BOOT, r"-device VGA\b")
 
     def test_the_origin_300_checks_read_the_stage_features_from_the_environment(self):
         for check in ("origin300-setup", "origin300-server-setup"):
@@ -7247,12 +7236,12 @@ class Ip35Ip30SetupWiringTest(unittest.TestCase):
         self.assertEqual(b["card"], "-vga none -device sgi-odyssey,slot=widget-11,product=v12")
         self.assertIn('qemu_extra="-device sgi-mgras,slot=widget-11,product=si"', self.BOOT)
         self.assertIn('qemu_extra="-device sgi-odyssey,slot=widget-11,product=v12"', self.BOOT)
-        fixture = "-vga none -device VGA,bus=pci,addr=5,romfile="
+        fixture = "-vga none -device cirrus-vga,bus=pci,addr=5,romfile="
         for check, machine, smem, ssmp in (("octane-vga-setup", "octane", "128M", "1"), ("octane2-vga-setup", "octane2", "256M", "1"), ("octane-vga-mp-setup", "octane", "128M", "2"),
                                            ("octane2-vga-mp-setup", "octane2", "256M", "2")):
             p = self.profile(check)
             self.assertEqual((p["machine"], p["smem"], p["ssmp"], p["nfeatures"], p["card"], p["stage"]), (machine, smem, ssmp, "", fixture, "ip30"), check)
-        self.assertIn("qemu_extra=\"-device VGA,bus=pci,addr=5,romfile=\"", self.BOOT)
+        self.assertIn("qemu_extra=\"-device cirrus-vga,bus=pci,addr=5,romfile=\"", self.BOOT)
 
     def test_an_octane_setup_run_gets_a_writable_boot_flash_for_the_boot_variables_and_no_other_board_does(self):
         branch = re.search(r"^case \$check in origin200-setup\|.*?^esac\n", self.BOOT, re.S | re.M).group(0)
@@ -7289,7 +7278,7 @@ class Ip35Ip30SetupWiringTest(unittest.TestCase):
     def test_the_octane_prom_desktop_boots_octane_desktops_disk_from_a_flash_the_prom_and_the_chain_layer_make(self):
         port, machine, mem, serial, extra = self.octane_profile("octane-prom-desktop")
         self.assertEqual((port, machine, mem, serial), ("ip30", "octane", "128M", ""))
-        self.assertIn("-device VGA,bus=pci,addr=5,romfile=", extra)
+        self.assertIn("-device cirrus-vga,bus=pci,addr=5,romfile=", extra)
         for needle in ("devarc/build.sh ip30chain", "ip30/prom/build.sh --order le", '"$repo/ip30/prom/tools/mkflash.py" "$out/prom/ip30prom-le.elf" "$out/devarc-chain/layer-ip30.bin" "$out/devarc/flash-ip30.bin"'):
             self.assertIn(needle, self.BOOT)
         desk = tomllib.loads((CHECKS / "octane-desktop.toml").read_text())
@@ -7301,7 +7290,7 @@ class Ip35Ip30SetupWiringTest(unittest.TestCase):
     def test_the_octane2_prom_desktop_boots_octane2_desktops_disk_through_the_octane_prom_route(self):
         port, machine, mem, serial, extra = self.octane_profile("octane2-prom-desktop")
         self.assertEqual((port, machine, mem, serial), ("ip30", "octane2", "256M", ""))
-        self.assertIn("-device VGA,bus=pci,addr=5,romfile=", extra)
+        self.assertIn("-device cirrus-vga,bus=pci,addr=5,romfile=", extra)
         self.assertNotRegex(self.BOOT, r"(?m)^octane2-prom-desktop\) .* prom=1$")  # the PROM route is every Octane check's default
         desk = tomllib.loads((CHECKS / "octane2-desktop.toml").read_text())
         prom = tomllib.loads((CHECKS / "octane2-prom-desktop.toml").read_text())
@@ -7319,7 +7308,7 @@ class Ip35Ip30SetupWiringTest(unittest.TestCase):
     def test_the_octane_stop_check_boots_octane_desktops_machine_and_ends_on_the_hals_stop_line(self):
         port, machine, mem, serial, extra = self.octane_profile("octane-stop")
         self.assertEqual((port, machine, mem, serial), ("ip30", "octane", "128M", ""))
-        self.assertIn("-device VGA,bus=pci,addr=5,romfile=", extra)
+        self.assertIn("-device cirrus-vga,bus=pci,addr=5,romfile=", extra)
         self.assertRegex(self.BOOT, r"(?m)^  octane-stop\)\n.*\n    secs=\$\{SECS:-1800\}\n    export DEVARC_UNTIL_LOG='STOP: c000021a' DEVARC_QUIT=1 ;;$")
         desk = tomllib.loads((CHECKS / "octane-desktop.toml").read_text())
         stop = tomllib.loads((CHECKS / "octane-stop.toml").read_text())
@@ -7333,7 +7322,7 @@ class Ip35Ip30SetupWiringTest(unittest.TestCase):
         self.assertEqual((port, machine, mem, serial), ("ip30", "octane", "128M", "net"))
         self.assertIn("-nic tap,id=n0,ifname=tap0,script=,downscript=", extra)
         self.assertIn("filter-dump,id=fd,netdev=n0,file=/o/net.pcap", extra)
-        self.assertIn("-device VGA,bus=pci,addr=5,romfile=", extra)
+        self.assertIn("-device cirrus-vga,bus=pci,addr=5,romfile=", extra)
         self.assertIn('"$here/netns" python3 "$repo/devarc/run-qemu.py" ip30', self.BOOT)
         # the answer sets use 198.51.100.x, which NT's TCP/IP setup accepts
         self.assertIn('\n  net=198.51.100; ', self.BOOT)

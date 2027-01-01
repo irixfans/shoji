@@ -1,6 +1,6 @@
-# The desktop crop equals octane-desktop's on the earlier Jazz-made disk (QEMU cf00f64c5de, 800 x 600 VGA, 2026-12-11) and matched on a second run.
+# the crops are origin200-setup's: stock vga.sys at 640 x 480
 name = "octane-vga-setup"
-about = """Octane (QEMU octane with the emulator-only bank wrap and a little-endian restart) running NT 4.0 Setup itself through devarc, unattended, on one processor. The first onboard ISP1040 holds the disk and the CD, and QEMU's VGA card in the onboard Bridge's slot 5 is the display (a fixture), which the stage names S3 for stock vga.sys. The stage finds no NT system on the disk and starts setupldr from the CD; text mode loads our HAL as the OEM HAL (SGI_IP30 in ip30/setup-vga; the _MP id is in the same set and an answer file naming it installs the multiprocessor kernel), our ioc3kbd.sys, which the CD's TXTSETUP.SIF maps to the keyboard and pointer nodes the stage names SGI-IOC3-KEYB and SGI-IOC3M, copies the files and writes the boot variables; the guest restarts for GUI mode, restarts again and boots the installed system to the logon dialog."""
+about = """Octane (QEMU octane with the emulator-only bank wrap and a little-endian restart) running NT 4.0 Setup itself through devarc, unattended, on one processor. The first onboard ISP1040 holds the disk and the CD, and a Cirrus CL-GD5446 card (QEMU's cirrus-vga) in the onboard Bridge's slot 5 is the display (a fixture), which the stage names S3 for stock vga.sys. The stage finds no NT system on the disk and starts setupldr from the CD; text mode loads our HAL as the OEM HAL (SGI_IP30 in ip30/setup-vga; the _MP id is in the same set and an answer file naming it installs the multiprocessor kernel), our ioc3kbd.sys, which the CD's TXTSETUP.SIF maps to the keyboard and pointer nodes the stage names SGI-IOC3-KEYB and SGI-IOC3M, copies the files and writes the boot variables; the guest restarts for GUI mode, restarts again and boots the installed system to the logon dialog."""
 run = "tools/bootcheck/boot octane-vga-setup"
 
 # NoWaitAfterGuiMode and the autologon INF in the OEM tree take the keys the install used to need: the key log must show none
@@ -59,8 +59,8 @@ re = 'ioc3kbd: ready'
 
 [[screen]]
 shot = "desktop"
-crop = [0, 572, 58, 28]
-sha256 = "232697a25424cfe697671de9299fdcf3fed99a1cfc219acfec1abfbe691c36df"
+crop = [0, 452, 58, 28]
+sha256 = "1c52c4c0c3e44327f5daafacf1457892ed2164d3d9040bec8109c771360df930"
 
 # What System Properties and Windows NT Diagnostics showed, as the guest's own text (FACTS.TXT, tools/ntsetup/bench/facts.bat).
 # The machine's identifier

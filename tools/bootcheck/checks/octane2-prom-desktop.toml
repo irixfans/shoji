@@ -1,5 +1,5 @@
 name = "octane2-prom-desktop"
-about = """Octane2 reached through the little-endian Octane PROM rebuild (ip30/prom, feature nt-handover), as octane-prom-desktop reaches the Octane: the PROM's reset path wraps HEART's four bank descriptors, brings up the Bridge and the IOC3 console, writes the saved-data record from the descriptors and enters devarc's ip30chain layer, which starts NT as octane2-desktop does (same disk, octane2-vga-setup's; QEMU's VGA card in the Bridge's slot 5; R12000 and 256 MiB). The PROM reads HEART's descriptors and processor number, not the processor's revision, so what this check settles is that the model's R12000 machine presents the same bank descriptors (256 MiB). Passed on 2026-12-18 (QEMU cf00f64c5de), the screen crops being octane2-desktop's, which are octane-desktop's. The little-endian restart is QEMU's x-cpu-byte-order, not what a real module does. Needs QEMU with x-heart-bank-wrap and the Octane byte-order restart."""
+about = """Octane2 reached through the little-endian Octane PROM rebuild (ip30/prom, feature nt-handover), as octane-prom-desktop reaches the Octane: the PROM's reset path wraps HEART's four bank descriptors, brings up the Bridge and the IOC3 console, writes the saved-data record from the descriptors and enters devarc's ip30chain layer, which starts NT as octane2-desktop does (same disk, octane2-vga-setup's; a Cirrus CL-GD5446 card (QEMU's cirrus-vga) in the Bridge's slot 5; R12000 and 256 MiB). The PROM reads HEART's descriptors and processor number, not the processor's revision, so what this check settles is that the model's R12000 machine presents the same bank descriptors (256 MiB). Passed on 2026-12-18 (QEMU cf00f64c5de), the screen crops being octane2-desktop's, which are octane-desktop's. The little-endian restart is QEMU's x-cpu-byte-order, not what a real module does. Needs QEMU with x-heart-bank-wrap and the Octane byte-order restart."""
 run = "tools/bootcheck/boot octane2-prom-desktop"
 
 [[marker]]
@@ -29,19 +29,19 @@ re = 'ioc3kbd: ready'
 # the Logon Information dialog: title bar, prompt and user name; the password field is left out because its caret blinks
 [[screen]]
 shot = "logon-dialog"
-crop = [208, 128, 384, 100]
-sha256 = "692e111f634c65d09756e8e62c01c075065c08d35816468c06e7484e1a9314db"
+crop = [128, 90, 385, 100]
+sha256 = "3c5d8361c289191c686795e315b61c2d53501e453d8e06947f1aaeb6be94da9c"
 
 # the taskbar's Start button, drawn once the desktop is up
 [[screen]]
 shot = "desktop"
-crop = [0, 572, 58, 28]
-sha256 = "232697a25424cfe697671de9299fdcf3fed99a1cfc219acfec1abfbe691c36df"
+crop = [0, 452, 58, 28]
+sha256 = "1c52c4c0c3e44327f5daafacf1457892ed2164d3d9040bec8109c771360df930"
 
 # the Begin Logon box, up before Ctrl+Alt+Delete: boot waits for it
 [begin_logon]
-crop = [236, 160, 326, 120]
-sha256 = "ade5cf00b09a91860c14dadae0c317e16b86ff715ce7bb2289f8392a8ec369d2"
+crop = [160, 125, 320, 110]
+sha256 = "e3c5d1fc2b670a651b33f8b6cd7041f5a32e4f2f22df46966f1d7b4d4926e721"
 
 # What System Properties and Windows NT Diagnostics showed, as the guest's own text (FACTS.TXT, tools/ntsetup/bench/facts.bat).
 # The machine's identifier

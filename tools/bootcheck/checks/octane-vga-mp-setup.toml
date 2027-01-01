@@ -1,6 +1,6 @@
-# The desktop crop equals octane-vga-setup's (QEMU cf00f64c5de, 800 x 600 VGA, 2026-12-11). One recording run: no second run has repeated it.
+# the crops are origin200-setup's: stock vga.sys at 640 x 480
 name = "octane-vga-mp-setup"
-about = """Octane on two processors (QEMU octane, -smp 2, with the emulator-only bank wrap and a little-endian restart; QEMU's VGA card in the onboard Bridge's slot 5 is the display, a fixture) running NT 4.0 Setup itself through devarc, unattended. Both processors run the stage; the one whose HEART processor ID is not 0 parks on its restart block. The stage finds no NT system on the disk and starts setupldr from the CD; text mode loads our HAL as the OEM HAL under SGI_IP30_MP (ip30/setup-vga-mp), whose id ends in _mp so Setup installs the multiprocessor kernel (NTKRNLMP as ntoskrnl.exe), then copies the files and writes the boot variables; the guest restarts for GUI mode, restarts again and boots the installed system to the logon dialog with two processors. octane-mp-desktop boots the disk this check makes. Never run: no screen crops."""
+about = """Octane on two processors (QEMU octane, -smp 2, with the emulator-only bank wrap and a little-endian restart; a Cirrus CL-GD5446 card (QEMU's cirrus-vga) in the onboard Bridge's slot 5 is the display, a fixture) running NT 4.0 Setup itself through devarc, unattended. Both processors run the stage; the one whose HEART processor ID is not 0 parks on its restart block. The stage finds no NT system on the disk and starts setupldr from the CD; text mode loads our HAL as the OEM HAL under SGI_IP30_MP (ip30/setup-vga-mp), whose id ends in _mp so Setup installs the multiprocessor kernel (NTKRNLMP as ntoskrnl.exe), then copies the files and writes the boot variables; the guest restarts for GUI mode, restarts again and boots the installed system to the logon dialog with two processors. octane-mp-desktop boots the disk this check makes. Never run: no screen crops."""
 run = "tools/bootcheck/boot octane-vga-mp-setup"
 
 # NoWaitAfterGuiMode and the autologon INF in the OEM tree take the keys the install used to need: the key log must show none
@@ -59,8 +59,8 @@ re = 'ioc3kbd: ready'
 
 [[screen]]
 shot = "desktop"
-crop = [0, 572, 58, 28]
-sha256 = "232697a25424cfe697671de9299fdcf3fed99a1cfc219acfec1abfbe691c36df"
+crop = [0, 452, 58, 28]
+sha256 = "1c52c4c0c3e44327f5daafacf1457892ed2164d3d9040bec8109c771360df930"
 
 # What System Properties and Windows NT Diagnostics showed, as the guest's own text (FACTS.TXT, tools/ntsetup/bench/facts.bat).
 # The machine's identifier

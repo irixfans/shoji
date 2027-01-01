@@ -1,7 +1,7 @@
 """Host test for the Octane's Setup answer sets: `python3 -m unittest test_setup` in this directory.
 
 Six sets share the HAL, `ioc3kbd` and the net, serial and audio drivers and differ in the display (the Octane's IMPACT board, the Octane2's VPro board,
-QEMU's VGA fixture, under each product name) and in the kernel (the multiprocessor id, under each product name). Checks the files agree with each other and with the names the stage's configuration tree
+the cirrus-vga fixture, under each product name) and in the kernel (the multiprocessor id, under each product name). Checks the files agree with each other and with the names the stage's configuration tree
 reports (devarc/src/ip30.rs), which is what Setup reads. tools/ntsetup/mkoem lint and build check the rest."""
 import configparser
 import pathlib
@@ -133,21 +133,15 @@ class AnswerSet(unittest.TestCase):
             self.assertEqual(list(winnt["DisplayDrivers"].items()), [('"%s"' % t["Display"][opt].strip('"'), "OEM")], "the answer file picks the OEM entry")
             self.assertEqual({k: winnt["Display"][k] for k in ("BitsPerPel", "XResolution", "YResolution")}, {"BitsPerPel": "32", "XResolution": "1280", "YResolution": "1024"}, "the board's one mode")
 
-    def test_the_vga_sets_install_the_card_as_the_emulated_device_bochsvga_with_the_fixtures_mode(self):
+    def test_the_vga_sets_leave_the_card_to_the_cds_own_vga(self):
         for d, head in SETS.items():
             if head:
                 continue
             t = ini(d, "txtsetup.oem")
-            self.assertEqual(t["Display"], {"BOCHSVGA": '"QEMU Bochs VGA (emulated device)"'}, d)
-            self.assertEqual(t["Defaults"]["display"], "BOCHSVGA", d)
-            # text mode stops with "Illegal or missing file types" unless the entry has both a driver and a dll type (observed on a guest)
-            self.assertEqual(t["Files.display.BOCHSVGA"], {"driver": "d1, bochsvga.sys, bochsvga", "dll": "d1, bochsvga.sys"}, "on the family's one disk")
-            self.assertEqual(list(t["Disks"]), ["d1"], d)
-            self.assertIn('"Device0", InstalledDisplayDrivers, REG_MULTI_SZ, "framebuf"', (IP30 / d / "txtsetup.oem").read_text(), d)
-            self.assertEqual(list(ini(d, "winnt.sif")["DisplayDrivers"].items()), [('"QEMU Bochs VGA (emulated device)"', "OEM")], d)
-            f = {x["dest"]: x for x in manifest(d)["file"]}["$OEM$/TEXTMODE/BOCHSVGA.SYS"]
-            self.assertEqual((f["source"], f["installed"]), ("build:bochsvga.sys", ["D:/WINNT/system32/drivers/bochsvga.sys"]), d)
-            self.assertEqual(ini(d, "winnt.sif")["Display"]["XResolution"], "800", d)
+            self.assertNotIn("Display", t, d)
+            self.assertNotIn("display", t["Defaults"], d)
+            self.assertNotIn("DisplayDrivers", ini(d, "winnt.sif"), d)
+            self.assertFalse([x for x in manifest(d)["file"] if "BOCHSVGA" in x["dest"].upper()], d)
 
     def test_the_vga_sets_that_differ_only_in_product_name_agree_in_everything_else(self):
         for one, two in (("setup-vga", "setup-vga-octane2"), ("setup-vga-mp", "setup-vga-mp-octane2")):

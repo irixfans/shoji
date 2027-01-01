@@ -1,26 +1,12 @@
-; OEM set for text-mode Setup on the Octane with QEMU's VGA card as the display (a fixture): the HAL and the display miniport for that card (an emulated device). Setup names each by winnt.sif.
+; OEM set for text-mode Setup on the Octane with a cirrus-vga card as the display (a fixture, drawn by the CD's vga.sys): the HAL. Setup names it by winnt.sif.
 [Disks]
 d1 = "SGI Windows NT Drivers", \octant.tag, \
 
 [Defaults]
 computer = SGI_IP30
-display = BOCHSVGA
 
 [Computer]
 SGI_IP30 = "SGI Octane (IP30)", SGI_IP30
 
 [Files.computer.SGI_IP30]
 hal = d1, octant.dll
-
-[Display]
-BOCHSVGA = "QEMU Bochs VGA (emulated device)"
-
-[Files.display.BOCHSVGA]
-driver = d1, bochsvga.sys, bochsvga
-; text mode rejects a display entry with no dll type (observed). The card's real DLL is the CD's framebuf.dll, which no OEM disk may carry, so this copy of the miniport only satisfies the check
-dll = d1, bochsvga.sys
-
-; the miniport maps the card and the CD's own framebuf.dll draws into it. Text mode makes no Device0 key, and without it Win32 stops at DISPLAY_DRIVER.DLL
-[Config.BOCHSVGA]
-value = "Device0", InstalledDisplayDrivers, REG_MULTI_SZ, "framebuf"
-value = "Device0", VgaCompatible, REG_DWORD, 0

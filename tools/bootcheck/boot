@@ -16,7 +16,7 @@
 #          o2-blank-iso-setup, indy-blank-iso-setup, indigo2-newport-blank-iso-setup, indigo2-express-blank-iso-setup, indigo2-impact-blank-iso-setup, origin200-blank-iso-setup, origin300-blank-iso-setup, origin350-blank-iso-setup, tezro-blank-iso-setup, onyx350-blank-iso-setup (the same CD on a blank disk: arcinst and Setup's screens answered by key, ending at the desktop),
 #          origin2000-impact-blank-iso-setup, onyx2-blank-iso-setup, fuel-vpro-blank-iso-setup, tezro-vpro-blank-iso-setup, onyx350-vpro-blank-iso-setup, onyx350-kona-blank-iso-setup, rad4-blank-iso-setup (the same on the family's display board with no VGA card: the board's miniport is the one Setup detects and draws the desktop)
 #          octane-stop (octane-desktop's machine with stopdesk.exe from the bench INF's Run value: a minute after logon the hard error bug-checks and the HAL's STOP text must reach the console)
-#          octane-logon (the Octane booting from its onboard ISP1040 through HEART's interrupts to the logon screen on QEMU's VGA card)
+#          octane-logon (the Octane booting from its onboard ISP1040 through HEART's interrupts to the logon screen on QEMU's cirrus-vga card)
 #          octane-desktop (the same with ioc3kbd.sys: Ctrl+Alt+Delete and Return reach the desktop)
 #          octane-prom-desktop (octane-desktop with the screens and markers recorded on the PROM route, which every Octane check takes: the little-endian Octane PROM rebuild (ip30/prom, nt-handover) and devarc's ip30chain layer, which ip30/prom/tools/mkflash.py puts in one flash)
 #          octane2-desktop (the Octane2, an R12000 and 256 MiB, the same way)
@@ -96,7 +96,7 @@
 #          origin2000-mp2-dump (origin2000-dump on origin2000-mp2-desktop's two nodes, 128 MiB each: the dump's transfers from node 1's RAM, above the direct map, go through the Bridge's entries the HAL reserves for the dump; the disk is origin2000-rad4km-mp2-setup's made with the dump INF)
 #          origin200-profile (origin200-dump's machine and disk with proftest.exe in place of stopdesk.exe in BENCH.BAT: after logon the program profiles its own busy loop on ProfileTime and writes
 #          the hits to D:\proftest.txt, which must be nonzero, and none after the stop; a white bar says it is done, and the host then reads the file from the kept disk; needs BUILD/tests/proftest.exe)
-#          octane-dump, octane-profile (the same two on the Octane: octane-desktop's machine, octane-dump on a Setup disk made with bench/dumpon.inf (octane-vga-setup's answer set), the bar of octane-profile at 676, 561 on the 800 x 600 screen)
+#          octane-dump, octane-profile (the same two on the Octane: octane-desktop's machine, octane-dump on a Setup disk made with bench/dumpon.inf (octane-vga-setup's answer set), the bar of octane-profile at 516, 441 on the 640 x 480 screen)
 #          o2-dump, o2-profile (the same two on the O2: o2-prom-desktop's machine and disk, o2-dump on o2-setup's answer set made with bench/dumpon.inf (a disk of its own); the O2 has all 1 GiB of RAM, so the dump is that and the 4 KiB header, and o2-dump makes a 3 GiB disk to hold it; the
 #          bar of o2-profile at 1156, 985 on the 1280 x 1024 screen; both close the first-logon Welcome box by key, since Explorer starts the Run value only after it)
 #          o2-highmem (o2-profile with highmem.exe in place of proftest.exe: uncached reads into 640 MiB, compared; needs BUILD/tests/highmem.exe)
@@ -263,7 +263,7 @@
 #          fuel-vpro-setup (fuel-setup with the V12 as the only display, from ip35/setup-fuel-vpro: odsy.sys and odsy.dll as the OEM display entry under the family's tag file sindows.tag, odsygl.dll as its OpenGL driver)
 #          octane-setup, octane2-setup (NT Setup on the Octane from ip30/setup and the Octane2 from ip30/setup-octane2, on the first onboard ISP1040, one processor, each under its own graphics: the Octane's IMPACT SI
 #                board (QEMU's sgi-mgras at widget 11) and the Octane2's V12 (sgi-odyssey at widget 11), installed as OEM display entries mgras.sys and odsy.sys)
-#          octane-vga-setup, octane2-vga-setup, octane-vga-mp-setup, octane2-vga-mp-setup (the same Setup with QEMU's VGA card in the Bridge's slot 5 as the display, a fixture, installed as the OEM display entry bochsvga.sys, from ip30/setup-vga (the Octane2's
+#          octane-vga-setup, octane2-vga-setup, octane-vga-mp-setup, octane2-vga-mp-setup (the same Setup with QEMU's cirrus-vga card in the Bridge's slot 5 as the display, a fixture, driven by the CD's vga.sys, from ip30/setup-vga (the Octane2's
 #                is ip30/setup-vga-octane2, which differs only in its ComputerType, "SGI Octane2 (IP30)"); the last two on two processors from ip30/setup-vga-mp and ip30/setup-vga-mp-octane2, whose computer id ends in _mp so Setup installs the
 #                multiprocessor kernel)
 #          Boot a disk Setup made (see ip35_ip30_setup_for): origin300-desktop and origin300-os-type (origin300-setup), origin350-mp-prom-desktop (origin350-setup), origin350-mp-prom-desktop-server
@@ -1079,7 +1079,7 @@ setup_profile() {
     port=ip35 board=ip35 machine=fuel,nodes=1 nfeatures=",fuel" ssmp=1 smem=512M
     card="-vga none -device cirrus-vga,bus=head-e.0,addr=2,romfile= -drive if=none,id=d1,file=@ISPDISK@,format=raw,snapshot=on -device qlogic-isp1040,bus=head-e.0,addr=1,id=isp1 -device scsi-hd,bus=isp1.0,scsi-id=1,drive=d1" ;;
   # the Octane's first onboard ISP1040 (scsi.0) holds the disk and the CD. The default display is the machine's own graphics, the one its impact and vpro checks boot (the stage
-  # starts the board and names it); the -vga-setup checks put QEMU's VGA card in the onboard Bridge's slot 5 instead, a fixture no Octane has
+  # starts the board and names it); the -vga-setup checks put QEMU's cirrus-vga card in the onboard Bridge's slot 5 instead, a fixture no Octane has
   # the Fuel with a DM8 option board in head E device 1, the first free slot (device 2 is the bench VGA card), so the first boot's command list installs ice1724.sys for it. QEMU's null audio
   # backend keeps the Setup run off the host's sound. Its answer set is fuel-setup's plus the audio driver.
   fuel-audio-setup)
@@ -1091,10 +1091,10 @@ setup_profile() {
     card="-vga none -device cirrus-vga,bus=head-e.0,addr=2,romfile= -device usb-kbd -device usb-mouse" ;;
   octane-setup) port=ip30 board=ip30 machine=octane nfeatures=",impact" ssmp=1 smem=128M card="-vga none -device sgi-mgras,slot=widget-11,product=si" ;;
   octane2-setup) port=ip30 board=ip30 machine=octane2 nfeatures=",vpro" ssmp=1 smem=256M card="-vga none -device sgi-odyssey,slot=widget-11,product=v12" ;;
-  octane-vga-setup) port=ip30 board=ip30 machine=octane ssmp=1 smem=128M card="-vga none -device VGA,bus=pci,addr=5,romfile=" ;;
-  octane2-vga-setup) port=ip30 board=ip30 machine=octane2 ssmp=1 smem=256M card="-vga none -device VGA,bus=pci,addr=5,romfile=" ;;
-  octane-vga-mp-setup) port=ip30 board=ip30 machine=octane ssmp=2 smem=128M card="-vga none -device VGA,bus=pci,addr=5,romfile=" ;;
-  octane2-vga-mp-setup) port=ip30 board=ip30 machine=octane2 ssmp=2 smem=256M card="-vga none -device VGA,bus=pci,addr=5,romfile=" ;;
+  octane-vga-setup) port=ip30 board=ip30 machine=octane ssmp=1 smem=128M card="-vga none -device cirrus-vga,bus=pci,addr=5,romfile=" ;;
+  octane2-vga-setup) port=ip30 board=ip30 machine=octane2 ssmp=1 smem=256M card="-vga none -device cirrus-vga,bus=pci,addr=5,romfile=" ;;
+  octane-vga-mp-setup) port=ip30 board=ip30 machine=octane ssmp=2 smem=128M card="-vga none -device cirrus-vga,bus=pci,addr=5,romfile=" ;;
+  octane2-vga-mp-setup) port=ip30 board=ip30 machine=octane2 ssmp=2 smem=256M card="-vga none -device cirrus-vga,bus=pci,addr=5,romfile=" ;;
   o2-setup|o2-16-setup|o2-32-setup|o2-server-setup)
     port=ip32 board=o2 machine=o2 ssmp=1 smem="" isp="-drive if=none,id=d0,format=raw -device scsi-hd,bus=aic0.0,scsi-id=1,drive=d0" scsi="-device scsi-cd,bus=aic0.0,scsi-id=4,drive=c0"
     card="" extra="${BOOT_QEMU_EXTRA-}" ;;
@@ -2277,30 +2277,30 @@ origin200-serial) port=ip27 features=",bridge-le,display5"; qemu_extra="-device 
 origin2000-serial) port=ip27 features=",bridge-le,display5,origin2000"; qemu_extra="-device cirrus-vga,romfile=,addr=5"; serial=peer secs=${SECS:-4000}
   machine=origin2000-deskside,nodes=1,baseio-preset=io6g ;;
 octane-stop) port=ip30 machine=octane mem=128M secs=${SECS:-1800} display=1 desktop=1
-  qemu_extra="-device VGA,bus=pci,addr=5,romfile=" ;;
+  qemu_extra="-device cirrus-vga,bus=pci,addr=5,romfile=" ;;
 octane-logon) port=ip30 machine=octane mem=128M secs=${SECS:-440} display=1
-  qemu_extra="-device VGA,bus=pci,addr=5,romfile=" ;;
+  qemu_extra="-device cirrus-vga,bus=pci,addr=5,romfile=" ;;
 octane-desktop) port=ip30 machine=octane mem=128M secs=${SECS:-900} display=1 desktop=1
-  qemu_extra="-device VGA,bus=pci,addr=5,romfile=" ;;
+  qemu_extra="-device cirrus-vga,bus=pci,addr=5,romfile=" ;;
 # octane-desktop's machine and facts, with the PROM's own markers and screens (every Octane check starts from the PROM now)
 octane-prom-desktop) port=ip30 machine=octane mem=128M secs=${SECS:-900} display=1 desktop=1
-  qemu_extra="-device VGA,bus=pci,addr=5,romfile=" ;;
+  qemu_extra="-device cirrus-vga,bus=pci,addr=5,romfile=" ;;
 # the PROM route with 512 MiB: two 256 MiB HEART banks on the Octane (bank 1 is the physical range from 256 MiB up, under the widget windows) and one 512 MiB bank on the Octane2
 octane-prom-memory) port=ip30 machine=octane,bank0-size=268435456,bank1-size=268435456 mem=512M secs=${SECS:-900} display=1 desktop=1
-  qemu_extra="-device VGA,bus=pci,addr=5,romfile=" ;;
+  qemu_extra="-device cirrus-vga,bus=pci,addr=5,romfile=" ;;
 octane2-prom-memory) port=ip30 machine=octane2 mem=512M secs=${SECS:-900} display=1 desktop=1
-  qemu_extra="-device VGA,bus=pci,addr=5,romfile=" ;;
+  qemu_extra="-device cirrus-vga,bus=pci,addr=5,romfile=" ;;
 # both processors run the stage; our HAL starts the second; the disk is octane-vga-mp-setup's, which installs the multiprocessor kernel (SGI_IP30_MP)
 octane-mp-desktop) port=ip30 machine=octane mem=128M secs=${SECS:-900} display=1 desktop=1 mp=1 smp=${SMP:-2}
-  qemu_extra="-device VGA,bus=pci,addr=5,romfile=" ;;
+  qemu_extra="-device cirrus-vga,bus=pci,addr=5,romfile=" ;;
 octane2-desktop) port=ip30 machine=octane2 mem=256M secs=${SECS:-900} display=1 desktop=1
-  qemu_extra="-device VGA,bus=pci,addr=5,romfile=" ;;
+  qemu_extra="-device cirrus-vga,bus=pci,addr=5,romfile=" ;;
 # the Octane2 behind the little-endian Octane PROM rebuild, as octane-prom-desktop: the reset path wraps the R12000 machine's HEART banks
 octane2-prom-desktop) port=ip30 machine=octane2 mem=256M secs=${SECS:-900} display=1 desktop=1
-  qemu_extra="-device VGA,bus=pci,addr=5,romfile=" ;;
+  qemu_extra="-device cirrus-vga,bus=pci,addr=5,romfile=" ;;
 # the Octane2 on two processors, as octane-mp-desktop; the disk is octane2-vga-mp-setup's
 octane2-mp-desktop) port=ip30 machine=octane2 mem=256M secs=${SECS:-900} display=1 desktop=1 mp=1 smp=${SMP:-2}
-  qemu_extra="-device VGA,bus=pci,addr=5,romfile=" ;;
+  qemu_extra="-device cirrus-vga,bus=pci,addr=5,romfile=" ;;
 octane2-vpro-desktop|octane2-vpro-gdi-scene|octane2-vpro-gl-scene|octane2-vpro-stop|octane2-vpro-stop-cut) port=ip30 machine=octane2 mem=256M secs=${SECS:-1800} display=1 desktop=1 vpro=1
   qemu_extra="-device sgi-odyssey,slot=widget-11,product=v12" ;;
 octane-impact-desktop|octane-impact-gdi-scene|octane-impact-gl-scene|octane-impact-stop|octane-impact-stop-cut) port=ip30 machine=octane mem=128M secs=${SECS:-1800} display=1 desktop=1 impact=1
@@ -2310,22 +2310,22 @@ octane-impact-ssi-desktop) port=ip30 machine=octane mem=128M secs=${SECS:-1800} 
 octane-impact-mxi-desktop) port=ip30 machine=octane mem=128M secs=${SECS:-1800} display=1 desktop=1 impact=1
   qemu_extra="-device sgi-mgras,slot=widget-11,product=mxi" ;;
 octane-audio) port=ip30 machine=octane mem=128M secs=${SECS:-2400} display=1 desktop=1 audio=1
-  qemu_extra="-device VGA,bus=pci,addr=5,romfile=" ;;
+  qemu_extra="-device cirrus-vga,bus=pci,addr=5,romfile=" ;;
 octane-audio-install) port=ip30 machine=octane mem=128M secs=${SECS:-2400} display=1 desktop=1 audio=1 install=1
-  qemu_extra="-device VGA,bus=pci,addr=5,romfile=" ;;
+  qemu_extra="-device cirrus-vga,bus=pci,addr=5,romfile=" ;;
 octane2-audio) port=ip30 machine=octane2 mem=256M secs=${SECS:-2400} display=1 desktop=1 audio=1
-  qemu_extra="-device VGA,bus=pci,addr=5,romfile=" ;;
+  qemu_extra="-device cirrus-vga,bus=pci,addr=5,romfile=" ;;
 octane2-audio-install) port=ip30 machine=octane2 mem=256M secs=${SECS:-2400} display=1 desktop=1 audio=1 install=1
-  qemu_extra="-device VGA,bus=pci,addr=5,romfile=" ;;
+  qemu_extra="-device cirrus-vga,bus=pci,addr=5,romfile=" ;;
 # the machine's own Ethernet (the IOC3's) on a tap device, and the IOC3's port B on a host socket
 octane-net) port=ip30 machine=octane mem=128M secs=${SECS:-2400} serial=net
-  qemu_extra="-device VGA,bus=pci,addr=5,romfile= -nic tap,id=n0,ifname=tap0,script=,downscript= -object filter-dump,id=fd,netdev=n0,file=$out/net.pcap" ;;
+  qemu_extra="-device cirrus-vga,bus=pci,addr=5,romfile= -nic tap,id=n0,ifname=tap0,script=,downscript= -object filter-dump,id=fd,netdev=n0,file=$out/net.pcap" ;;
 octane-serial) port=ip30 machine=octane mem=128M secs=${SECS:-4000} serial=peer
-  qemu_extra="-device VGA,bus=pci,addr=5,romfile=" ;;
+  qemu_extra="-device cirrus-vga,bus=pci,addr=5,romfile=" ;;
 octane2-net) port=ip30 machine=octane2 mem=256M secs=${SECS:-2400} serial=net
-  qemu_extra="-device VGA,bus=pci,addr=5,romfile= -nic tap,id=n0,ifname=tap0,script=,downscript= -object filter-dump,id=fd,netdev=n0,file=$out/net.pcap" ;;
+  qemu_extra="-device cirrus-vga,bus=pci,addr=5,romfile= -nic tap,id=n0,ifname=tap0,script=,downscript= -object filter-dump,id=fd,netdev=n0,file=$out/net.pcap" ;;
 octane2-serial) port=ip30 machine=octane2 mem=256M secs=${SECS:-4000} serial=peer
-  qemu_extra="-device VGA,bus=pci,addr=5,romfile=" ;;
+  qemu_extra="-device cirrus-vga,bus=pci,addr=5,romfile=" ;;
 origin300-usb) port=ip35 machine=origin300 smp=2 mem=512M secs=${SECS:-900} display=1 usb=1 mp=1
   qemu_extra="-device cirrus-vga,bus=head-e.0,addr=2,romfile= -device usb-kbd -device usb-mouse" ;;
 origin300-mp-logon) port=ip35 machine=origin300 smp=2 mem=512M secs=${SECS:-440} display=1 kbd=1 mp=1
@@ -3136,7 +3136,7 @@ elif [ $port = ip30 ] && [ -n "${desktop:-}" ]; then
     secs=${SECS:-3000} nt_snapshot=
     shots="120:$out/logon.ppm,151@$(gate logon-dialog):$out/logon-dialog.ppm"
     shotargs="--shot logon-dialog=$out/logon-dialog.ppm"
-    bar="676+561+100+10+$(python3 -c 'import hashlib;print(hashlib.sha256(b"\xff"*3000).hexdigest())')"
+    bar="516+441+100+10+$(python3 -c 'import hashlib;print(hashlib.sha256(b"\xff"*3000).hexdigest())')"
     DEVARC_SCRIPT="gate $bar $secs|wait 15"; export DEVARC_SCRIPT DEVARC_QUIT=1
   fi
   if [ -n "$restart_check" ]; then
