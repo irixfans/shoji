@@ -196,6 +196,8 @@ fn firmware_only(krate: &Path, segment: &Range<u64>, name: &str, to: &Path) -> R
     let by_name: BTreeMap<&str, (&str, &str)> = lines.iter().map(|(dir, addr, name)| (*name, (*dir, *addr))).collect();
     let inside = |addr: &str| u64::from_str_radix(addr, 16).is_ok_and(|a| segment.contains(&a));
     let mut todo: Vec<(&str, &str)> = lines.iter().filter(|(_, a, _)| inside(a)).map(|(d, a, _)| (*d, *a)).collect();
+    // the runtime calls the handler by name, so a second program needs it though no routine of its segment does
+    todo.extend(by_name.get("recomp_exception"));
     let mut kept = BTreeSet::new();
     while let Some((dir, addr)) = todo.pop() {
         if kept.insert(addr) {
@@ -1414,6 +1416,22 @@ mod tests {
         let landed = [at("a"), at("b"), at("c")];
         fs::remove_dir_all(&d).unwrap();
         assert!(regions[0].contains(&landed[0]) && regions[1].contains(&landed[1]) && regions[0].contains(&landed[2]), "{landed:x?}");
+    }
+
+    #[test]
+    fn a_second_program_takes_the_exception_handler_from_the_flash_programs_segment() {
+        let d = std::env::temp_dir().join(format!("recomp-handler-{}", std::process::id()));
+        let (from, to) = (d.join("crate"), d.join("firmware"));
+        fs::create_dir_all(from.join("src/g")).unwrap();
+        fs::write(from.join("Cargo.toml"), "").unwrap();
+        fs::write(from.join("src/routines.rs"), "pub use crate::g::r_1000::recomp_exception;\npub use crate::g::r_2000::other;\n").unwrap();
+        for m in ["r_1000", "r_2000"] {
+            fs::write(from.join(format!("src/g/{m}.rs")), "").unwrap();
+        }
+        firmware_only(&from, &(0x3000..0x4000), "x-elf", &to).unwrap();
+        let (handler, other) = (to.join("src/g/r_1000.rs").exists(), to.join("src/g/r_2000.rs").exists());
+        fs::remove_dir_all(&d).unwrap();
+        assert!(handler && !other);
     }
 
     #[test]
