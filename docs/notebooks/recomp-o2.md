@@ -1,5 +1,26 @@
 # O2 PROM from the decompile-to-Rust pipeline
 
+## 2027-01-01: why 34 linked units fail the check
+
+Same commits as the entry below. Each failing unit that the image links was traced to a cause, by changing the unit or
+the check where that settles it.
+
+| Cause | Routines |
+|---|---|
+| The check (20): made-up results or arguments no caller passes, its instruction limit, endings it does not know, one misplaced recorded value | 0x810000e0, 0x810053d4, 0x8100bb3c, 0x8100c3a0, 0x8100dfc4, 0x8100f324, 0x81014588, 0x81016a90, 0x81017dd0, 0x8101ed84, 0x8101ef3c, 0x810222d8, 0x8103e0d4, 0x8104101c, 0x81041028, 0x81045028, 0x81045644, 0x81046b4c, 0x81046f90, 0x81048400 |
+| The translator (8): extra call arguments, text that is written or indexed in place, a dropped device read, a lost return value or return address, a division that panics | 0x81007220, 0x8100aec8, 0x810090a4, 0x810312ac, 0x81041830, 0x8104103c, 0x8104512c, 0x810481a0 |
+| The facts (4): a byte pointer typed as a byte, a split string, a missing parameter, a return value that is not one | 0x81010fb8, 0x810147e8, 0x81023c04, 0x810299b0 |
+| Written by hand now (2) | 0x81006830, 0x810482b0 |
+
+0x81010fb8 passes alone but its caller cuts the pointer to a byte, so the image stores to a wrong address.
+
+The entry below says both byte orders give the same result, but both builds check the units big-endian. Checked
+little-endian for the first time, before the link step's byte-order changes, 190 of 1,428 do not pass and 139 of those pass
+big-endian. That does not say how the linked little-endian code behaves.
+
+With the two routines by hand, diagnostic images: `o2-translated-desktop` (little-endian) and `o2-translated-irix`
+(big-endian) passed once each (QEMU 11.1.90-24).
+
 ## 2026-12-31: 51 units still fail the check, and both byte orders boot
 
 sgi-retools a83f0c6, chips 08e071f2be4d, `get_ra` and `read_sp` by hand: no trap stubs; of 1,428 units 1,377 pass, 30 differ, 21 are unchecked, the same in both byte orders. `o2-translated-desktop` and `o2-translated-irix` passed (QEMU 11.1.90-24).
