@@ -295,10 +295,10 @@ fn run(cmd: &mut Command) -> Result<Vec<u8>, Box<dyn Error>> {
     Ok(out.stdout)
 }
 
-/// The CPU PROMs' flash programs are short of room: let the code generator look further to fill delay slots.
+/// The CPU PROMs' and the big-endian Indy's flash programs are short of room: let the code generator look further to fill delay slots.
 fn codegen_flags(image: &Prom) -> &'static [&'static str] {
     match image.name {
-        "ip27" | "ip35" => &["-Cllvm-args=-disable-mips-df-forward-search=false", "-Cllvm-args=-disable-mips-df-succbb-search=false"],
+        "ip24" | "ip27" | "ip35" => &["-Cllvm-args=-disable-mips-df-forward-search=false", "-Cllvm-args=-disable-mips-df-succbb-search=false"],
         _ => &[],
     }
 }
