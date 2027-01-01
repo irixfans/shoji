@@ -145,6 +145,8 @@ class StagedSet(unittest.TestCase):
         used |= {f"{n}.exe" for n in re.findall(r"(?:\breport=|\$\{report:-)(\w+)", boot)}
         used |= {f"{d}-bench.{e}" for d in re.findall(r"bench_display=(\w+)", boot) for e in ("sys", "dll")}
         used |= {f for pair in re.findall(r"install_check \w+ (\S+\.sys) (\S+\.dll)", boot) for f in pair}
+        # the Display applet probe installs its driver from BUILD too; the one it builds itself is not staged
+        used |= set(re.findall(r'mcopy .*"\$BUILD/drivers/([\w-]+\.sys)"', (repo / "tools/ntsetup/probes/behaviour").read_text()))
         self.assertEqual(sorted(used - staged), [], "installed by a check, not staged")
         self.assertEqual(sorted(staged - used), [], "staged, installed by no check")
 
