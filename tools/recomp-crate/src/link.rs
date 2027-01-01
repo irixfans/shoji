@@ -635,7 +635,9 @@ fn flat_image_script(
         // the entry copies the rest up, so it is never among the rest itself
         let first = if i == 0 { "*(.text.monitor_entry .text.spill_entry) " } else { "" };
         let listed: String = placed.get(i).into_iter().flatten().map(|n| format!("*({n}) ")).collect();
-        sections += &format!(".code{i} : {{ {first}{listed}*(.text .text.*) }} > code{i}\n");
+        // An early wildcard lets lld charge later routines' alignment padding against this region.
+        let rest = if placed.is_empty() || i + 1 == regions.len() { "*(.text .text.*)" } else { "" };
+        sections += &format!(".code{i} : {{ {first}{listed}{rest} }} > code{i}\n");
         // apart from the code, so that the release 2 scan reads instructions only
         let keep = if i == 0 { "KEEP(*(.recomp_keep)) " } else { "" };
         constants += &format!(".data{i} : {{ {keep}*(.rodata .rodata.* .data .data.* .got .got.* .sdata .sdata.*) }} > code{i}\n");
@@ -1391,20 +1393,21 @@ fn link_program(
 mod tests {
     use super::*;
 
-    // code0's catch-all matches every routine, ahead of the later regions' own lists
     #[test]
     fn routines_land_in_the_region_they_were_packed_into() {
         let d = std::env::temp_dir().join(format!("recomp-packed-{}", std::process::id()));
         fs::create_dir_all(&d).unwrap();
-        // b first, which lld alone would put in the first region
-        let asm = [("b", 0x80), ("a", 0xc0), ("c", 0x40)]
-            .map(|(n, size)| format!(".section .text.{n},\\\"ax\\\"\\n.globl {n}\\n{n}: .zero {size}\\n"));
-        fs::write(d.join("t.rs"), format!("core::arch::global_asm!(\"{}\");", asm.concat())).unwrap();
+        // The leading aligned routines belong in the second region. Their padding must not evict c.
+        let asm = [("x", 8), ("y", 8), ("z", 8), ("b", 0x80), ("a", 0xc0), ("c", 0x40)]
+            .map(|(n, size)| format!(".section .text.{n},\\\"ax\\\"\\n.balign {}\\n.globl {n}\\n{n}: .zero {size}\\n", if size == 8 { 64 } else { 8 }));
+        let extra = ".text\\n.globl plain\\nplain: .zero 8\\n.section .text.extra,\\\"ax\\\"\\n.globl extra\\nextra: .zero 8\\n";
+        fs::write(d.join("t.rs"), format!("core::arch::global_asm!(\"{}{extra}\");", asm.concat())).unwrap();
         run(Command::new("rustc").args(["--crate-type=lib", "--emit=obj", "-o"]).arg(d.join("t.o")).arg(d.join("t.rs"))).unwrap();
-        let routines = BTreeMap::from([("a", 0xc0), ("b", 0x80), ("c", 0x40)].map(|(n, s)| (format!(".text.{n}"), s)));
-        let regions = [0x1000..0x1100, 0x2000..0x2100];
-        let placed = pack(&[0x100, 0x100], &routines);
-        let script = flat_image_script(&regions, &[], None, 0x10000..0x11000, false, false, 0x3000, &[], &[], None, &placed);
+        let sizes = [("a", 0xc0), ("b", 0x80), ("c", 0x40), ("x", 0x40), ("y", 0x40), ("z", 0x40)];
+        let routines = BTreeMap::from(sizes.map(|(n, s)| (format!(".text.{n}"), s)));
+        let regions = [0x1000..0x1100, 0x2000..0x2300];
+        let placed = pack(&[0x100, 0x300], &routines);
+        let script = flat_image_script(&regions, &[], None, 0x10000..0x11000, false, false, 0x3000, &[], &["missing".into()], None, &placed);
         fs::write(d.join("t.ld"), script).unwrap();
         let sysroot = String::from_utf8(run(Command::new("rustc").args(["--print", "sysroot"])).unwrap()).unwrap();
         let lld = Path::new(sysroot.trim()).join("lib/rustlib/x86_64-unknown-linux-gnu/bin/rust-lld");
@@ -1413,9 +1416,9 @@ mod tests {
         let bytes = fs::read(d.join("t.elf")).unwrap();
         let obj = object::File::parse(&*bytes).unwrap();
         let at = |name: &str| obj.symbols().find(|s| s.name() == Ok(name)).unwrap().address();
-        let landed = [at("a"), at("b"), at("c")];
+        let landed = ["a", "b", "c", "x", "y", "z", "plain", "extra", "missing"].map(at);
         fs::remove_dir_all(&d).unwrap();
-        assert!(regions[0].contains(&landed[0]) && regions[1].contains(&landed[1]) && regions[0].contains(&landed[2]), "{landed:x?}");
+        assert!(landed.iter().zip([0, 1, 0, 1, 1, 1, 1, 1, 1]).all(|(address, i)| regions[i].contains(address)), "{landed:x?}");
     }
 
     #[test]
