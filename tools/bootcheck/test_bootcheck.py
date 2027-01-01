@@ -5553,13 +5553,13 @@ class Ip27DispatchTest(unittest.TestCase):
 
 class SetupDiskCacheTest(unittest.TestCase):
     """setup_disk run on its own, with Setup stubbed: a new key's disk replaces the check's older ones and the copy is made under the lock."""
-    FUNCS = boot_funcs("setup_disk")
+    FUNCS = boot_funcs("setup_prune", "setup_disk")
 
-    def run_setup_disk(self, root, work, dest):
+    def run_setup_disk(self, root, work, dest, status=0):
         here = work / "here"
         (here / "checks").mkdir(parents=True, exist_ok=True)
         (here / "checks/rad4-setup.toml").write_text("")
-        (here / "boot").write_text('#!/bin/bash\nmkdir -p "$WORK/boot/$1/media"; echo setup >"$WORK/boot/$1/media/disk.raw"\n')
+        (here / "boot").write_text('#!/bin/bash\nmkdir -p "$WORK/boot/$1/media"; echo setup >"$WORK/boot/$1/media/disk.raw"\n' f"exit {status}\n")
         (here / "boot").chmod(0o755)
         pre = (f'set -u\nrepo={HERE.parent.parent} here={here} WORK={work} SETUP_DISKS={root}\nexport WORK\n'
                'setup_inputs() { echo "inputs for $1"; }\nsetup_emulator() { :; }\nsetup_profile() { :; }\n'
@@ -5588,6 +5588,27 @@ class SetupDiskCacheTest(unittest.TestCase):
             self.assertEqual(sorted(p.name for p in root.iterdir() if not p.name.startswith(".")), sorted([*keep, *new]))
             self.assertEqual((d / "out/disk/big.img").read_text(), "setup\n")
             self.assertTrue((d / "out/disk/provenance.toml").is_file())
+
+    def test_a_passed_setup_run_drops_its_media_and_build_and_a_failed_one_keeps_them(self):
+        for status in (0, 1):
+            with self.subTest(status=status), tempfile.TemporaryDirectory() as d:
+                d = pathlib.Path(d)
+                out = d / "boot/rad4-setup"
+                (out / "devarc/target").mkdir(parents=True)
+                (out / "serial.log").write_text("log")
+                r = self.run_setup_disk(d / "setup-disks", d, d / "out/disk", status)
+                self.assertEqual(r.returncode, status, r.stderr)
+                self.assertEqual([(out / p).exists() for p in ("media", "devarc/target", "serial.log")], [status == 1, status == 1, True])
+
+    def test_a_run_in_place_prunes_unless_its_disk_still_has_a_reader(self):
+        # the Origin, O2 and Indy Setup branches, each past its last assertion
+        self.assertEqual((HERE / "boot").read_text().count('  setup_prune "$out"\n  exit'), 3)
+        for reader in ("", "SETUP_INNER", "RELEASE_DISK"):
+            with self.subTest(reader), tempfile.TemporaryDirectory() as d:
+                (pathlib.Path(d) / "media").mkdir()
+                env = {"PATH": "/usr/bin:/bin", **({reader: "1"} if reader else {})}
+                subprocess.run(["bash", "-c", "set -eu\n" + boot_funcs("setup_prune") + f"setup_prune {d}\n"], env=env, check=True)
+                self.assertEqual((pathlib.Path(d) / "media").exists(), bool(reader))
 
     def start_setup_disk(self, work, root, tag, dest):
         """setup_disk of rad4-setup whose inputs say TAG (so TAG is its key) and whose stubbed Setup waits for work/go-TAG."""

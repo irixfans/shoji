@@ -1232,6 +1232,8 @@ setup_inspect() {
   mkdir -p "$WORK/ctr-$1/home" "$2"
   CTR_MOUNTS="-v $WORK/boot/$1:/s:ro -v $2:/i" env -u TMPDIR "$repo/tools/toolchain/ctr" "$WORK/ctr-$1" python3 -I /src/tools/ntsetup/setupcache inspect /s/media/disk.raw /i "${manifests[@]}"
 }
+# A passed run's install media and devarc build (0.8 GiB) have no more readers, but for setup_disk (SETUP_INNER) and `release disk`.
+setup_prune() { [ -n "${SETUP_INNER:-}${RELEASE_DISK:-}" ] || rm -rf "$1/media" "$1/devarc/target" "$1/devarc-chain/target"; }
 # `setup_disk [--rebuild] SETUP_CHECK HAL [DEST]` prints the path of the cached disk a desktop check copies, running the Setup check only for a new key or --rebuild.
 # A disk the cache cannot vouch for (setupcache verify) is refused; sets $setup_disk_path and exports BOOTCHECK_PROVENANCE for `bootcheck verify`.
 # With DEST, copies the disk to DEST/big.img under the key's lock, which a prune respects. Setup runs of one check share $WORK/boot/CHECK, so they also take the
@@ -1276,6 +1278,7 @@ setup_disk() {
       || { mv "$dir.part" "$dir"; exec {setup_lock}>&-; echo "boot: $1's disk was not recorded (see $dir/provenance.toml)" >&2; return 1; }
     rm -rf "$dir.part/inspect" "$dir.part/inputs.txt"
     mv "$dir.part" "$dir" || { exec {setup_lock}>&-; return 1; }
+    setup_prune "$WORK/boot/$1"
     # sweep the whole cache, not just this check: a variant nobody rebuilds would otherwise keep its old disks forever
     python3 -I "$tool" prune "$root" "$dir" >&2 || echo "boot: pruning $root failed; the new disk is kept" >&2
     SETUP_REBUILD=0
@@ -1738,6 +1741,7 @@ case $check in origin200-setup|origin200-mp-setup|rad4-setup|onyx2-setup|origin2
   if [[ $check = *-iso-setup ]]; then
     for d in $(iso_displays "$check"); do ctr sh /src/tools/ntsetup/checkdisplay /o/media/disk.raw ${d//:/ } || exit 1; done
   fi
+  setup_prune "$out"
   exit ;;
 esac
 
@@ -1797,6 +1801,7 @@ case $check in o2-setup|o2-iso-setup|o2-16-setup|o2-32-setup|o2-server-setup)
     [ ! -f "$repo/$oemset/installed.toml" ] || ctr python3 /src/tools/ntsetup/checkinstall /o/media/disk.raw "/src/$oemset/installed.toml" /o/media/oem/manifest.toml \
       $([ ! -f "$here/installed/$check.toml" ] || echo "/src/tools/bootcheck/installed/$check.toml") || exit 1
   fi
+  setup_prune "$out"
   exit ;;
 esac
 
@@ -2202,6 +2207,7 @@ if [ $check = indy-setup ] || [ $check = indy-iso-setup ] || [ $check = indigo2-
     for d in $(iso_displays "$check"); do [ "${d%%:*}" = "$display" ] || ctr sh /src/tools/ntsetup/checkdisplay /o/media/disk.raw ${d//:/ } || exit 1; done
   fi
   [ -z "$blank" ] || ctr python3 /src/tools/ntsetup/checkinstall /o/media/disk.raw "/src/tools/bootcheck/installed/$toml.toml" /o/media/oem/manifest.toml || exit 1
+  setup_prune "$out"
   exit
 fi
 
