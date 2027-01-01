@@ -317,6 +317,18 @@ class SecondaryTag(unittest.TestCase):
         self.assertEqual([s[:-1] for s in seen], want)
 
 
+class Division(unittest.TestCase):
+    def test_truncates_the_quotient_and_keeps_the_remainder_below_the_divisor(self):
+        top = (1 << 53) - 1
+        for a, b in ((0x18000, 0x10000), (0x1FFFF, 0x10000), (0x30000, 0x10000), (0xFFFF, 0x10000), (top, 0x10000),
+                     (top, top), (top - 1, top), (top + 1, 0x10001), (0x123456789ABCD, 0xFEDCBA98), (0x123456789ABCD, 0x1FEDCBA98)):
+            uc = machine()
+            poke(uc, 0x80400010, b >> 32, b & 0xFFFFFFFF)
+            call(uc, "udivmod64_fp", 0x80200000, 0x80200008, a >> 32, a & 0xFFFFFFFF)
+            q, r = (h << 32 | l for h, l in (words(uc, at, 2) for at in (0x80200000, 0x80200008)))
+            self.assertEqual((q, r), divmod(a, b), (hex(a), hex(b)))
+
+
 class SecondaryInit(unittest.TestCase):
     GLOBALS = (0x8106004C, 0x8106005C, 0x81072130, 0x81060038)
 

@@ -22,3 +22,4 @@
 0x810464fc	longjmp	it returns from another function's call
 0x8104100c	get_ra	it returns its caller's return address
 0x81041014	read_sp	it returns its caller's stack pointer
+0x810482b0	udivmod64_fp	it sets the FPU to round toward zero, which Rust cannot

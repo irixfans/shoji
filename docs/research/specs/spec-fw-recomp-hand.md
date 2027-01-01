@@ -2,8 +2,8 @@
 
 What [`recomp/hand`](../../../recomp/hand) implements, from reading the 4.18 firmware segment. **Established** by reading
 unless marked. The entry, the cache fill and the exception frame were also run beside SGI's routines under Unicorn, big-endian,
-as were the write-buffer drain, both cache set-ups, the secondary cache set-up, the four whole-cache invalidations and the secondary-cache
-tag set-up.
+as were the write-buffer drain, both cache set-ups, the secondary cache set-up, the four whole-cache invalidations, the
+secondary-cache tag set-up and the 64-bit division.
 
 ## Entry (0x81000000)
 
@@ -185,6 +185,17 @@ clear, the secondary size 512 KB shifted left by bits 21:20 goes to 0x81060038 a
 No argument. 0x8104100c returns the address its call returns to (`ra`); 0x81041014 returns its caller's stack pointer.
 Each is the return with the register move in its delay slot. Nothing in the firmware segment calls either or holds its
 address.
+
+## 64-bit division of numbers up to 2^53 (0x810482b0)
+
+Arguments: where the quotient goes, where the remainder goes, the dividend and the divisor, each number as its high and
+low words. The four 64-bit division routines call it when the divisor is at least 0x10000 and neither number is above
+2^53. SGI divides in double precision with the FPU set to round toward zero; its other path is for numbers that do not
+fit a double, which the callers never pass. A translation without the rounding mode rounds to nearest: 0x18000 / 0x10000
+gives 2. Ours divides in integers.
+
+**Divergence.** SGI's code writes each double as two single registers, which needs Status.FR clear. The PROM runs with it
+set, and then, under Unicorn, SGI's 0x18000 / 0x10000 gives 0. With it clear SGI's results and ours are the same.
 
 ## Loads that need no hand-written routine
 

@@ -57,6 +57,7 @@ pub unsafe extern "C" fn translated_hook() {
     fn table_high() -> u32;
     fn flush_caller();
     fn scache_init_tag(address: i32);
+    fn udivmod64_fp(q: *mut core::ffi::c_void, r: *mut core::ffi::c_void, a: i32, b: u32, c: i32, d: u32);
 }
 #[no_mangle]
 pub unsafe extern "C" fn dispatch_interrupts() {
@@ -66,6 +67,7 @@ pub unsafe extern "C" fn dispatch_interrupts() {
         core::ptr::write_volatile(0x8020_0014 as *mut u32, table_low() + table_high());
         flush_caller();
         scache_init_tag(0);
+        udivmod64_fp(0x8020_0000 as *mut _, 0x8020_0000 as *mut _, 0, 0, 0, 1);
     }
     core::ptr::write_volatile(0x8020_000c as *mut u32, recomp_rt::mfc0::<12>());
     core::ptr::write_volatile(0x8106_1a40 as *mut u32, 0x1111);
