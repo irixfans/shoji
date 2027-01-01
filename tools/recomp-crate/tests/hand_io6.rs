@@ -8,7 +8,7 @@ use std::fs;
 use std::path::PathBuf;
 use std::process::Command;
 
-const ROUTINES: &[&str] = &["monitor_entry", "recomp_monitor_stack", "recomp_monitor_map", "recomp_monitor_start", "recomp_exception"];
+const ROUTINES: &[&str] = &["monitor_entry", "recomp_monitor_stack", "recomp_monitor_map", "recomp_monitor_start", "recomp_exception", "call_on_fresh_stack"];
 // the ways out of the monitor, and the translated routines they call
 const EXITS: &[&str] =
     &["arc_halt", "arc_power_down", "arc_restart", "arc_reboot", "arc_enter_interactive_mode", "recomp_arc_exit", "recomp_arc_run", "arc_init", "recomp_monitor_clear"];

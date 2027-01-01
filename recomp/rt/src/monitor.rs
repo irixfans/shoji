@@ -46,6 +46,10 @@ extern "C" {
     /// Calls `run(argument)` with the stack pointer at `top`; `run` does not return.
     #[link_name = "recomp_run_on_stack"]
     pub fn run_on_stack(top: u64, run: unsafe extern "C" fn(u64), argument: u64) -> !;
+    /// Calls `function(x, y, z, function)` with the stack 64 bytes under `top`, or under the current one when `top` is 0,
+    /// and returns what it returns.
+    #[link_name = "recomp_call_on_stack"]
+    pub fn call_on_stack(x: i64, y: i64, z: i64, function: i64, top: u64) -> i64;
 }
 
 global_asm!(
@@ -69,6 +73,22 @@ global_asm!(
     "move $25, $5",
     "jr $25",
     "move $4, $6",
+    ".globl recomp_call_on_stack",
+    "recomp_call_on_stack:",
+    "daddiu $29, $29, -16",
+    "sd $31, 8($29)",
+    "bnez $8, 1f",
+    "move $25, $7",
+    "move $8, $29",
+    "1:",
+    "sd $29, -32($8)",
+    "daddiu $8, $8, -64",
+    "jalr $25",
+    "move $29, $8",
+    "ld $29, 32($29)",
+    "ld $31, 8($29)",
+    "jr $31",
+    "daddiu $29, $29, 16",
     ".set pop",
     ".popsection",
 );

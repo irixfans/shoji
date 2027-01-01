@@ -45,3 +45,4 @@
 0xc000000013000454	recomp_arc_run	the tail's second half, on the new stack
 0xc00000001300051c	arc_init	it moves the stack pointer
 0xc000000013000558	recomp_monitor_clear	it clears RAM and replaces the exception vectors
+0xc0000000130e51e0	call_on_fresh_stack	it moves the stack pointer around a call

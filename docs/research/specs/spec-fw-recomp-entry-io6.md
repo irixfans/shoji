@@ -64,6 +64,15 @@ Where ours differs:
   top less 4128.
 - SGI's `init` command enters at 0x614, step 6, at the stack's top; ours starts step 6 at top less 4128.
 
+## Starting a program on its own stack (0x83a30)
+
+What Execute ends in, for the program it loaded. Five arguments: three for the program, its entry, and a stack top (0:
+the current stack). It calls 0x83c6c to write back and invalidate the secondary cache, keeps its stack pointer 32 bytes
+under the top, and calls the entry with the stack 64 bytes under the top and the entry's own address as the fourth
+argument. Then it takes its stack pointer back from there and returns the program's value. Ours does the same.
+
+The IP27's is at 0x7df50 and the IP35's at 0xe51e0, each with its own flush routine.
+
 ## The IP27's and IP35's second programs
 
 The base I/O monitor a CPU PROM carries has the same entry, from reading the offsets below in 6.156's and 6.210's

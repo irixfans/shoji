@@ -1,4 +1,5 @@
 """Run by hand_io6.rs on the linked image (ELF, ORDER, IMAGE): a monitor's entry against its spec."""
+import itertools
 import os
 import struct
 import sys
@@ -245,6 +246,39 @@ class Exits(unittest.TestCase):
             self.assertEqual([s[0] for s in seen], ["soft_init", action, "soft_init", "menu", "menu", "soft_init",
                                                     "menu", "cache_geometry", "flush_scache", "command_loop"])
             self.assertEqual(m.word(MAGIC, 4), 0xFEEDDEAD)
+
+
+class FreshStack(unittest.TestCase):
+    """The program it starts is at 0x680000: it overwrites the registers a call may, and returns 0x77."""
+
+    PROGRAM, TOP = 0xFFFFFFFF80680000, 0xFFFFFFFF80678000
+
+    def call(self, top):
+        m = Monitor(0)
+        m.uc.mem_write(0x680000, struct.pack(E + "5I", 0x24080BAD, 0x24190BAD, 0x24070BAD, 0x03E00008, 0x24020077))
+        flush, seen = SYM["sn_flush_scache"] & 0x1FFFFFFF, []
+
+        def watch(_uc, pc, *_):
+            if pc & 0x1FFFFFFF == flush:
+                seen.append("flush")
+            elif pc & M64 == self.PROGRAM:
+                seen.append([m.reg(n) for n in (4, 5, 6, 7, 29)])
+
+        m.uc.hook_add(unicorn.UC_HOOK_CODE, watch)
+        for n, v in {4: 1, 5: 2 << 32, 6: 3, 7: self.PROGRAM, 8: top, 16: 0x16, 29: CALLER, 31: 0x4000}.items():
+            m.put(n, v)
+        m.uc.emu_start(SYM["call_on_fresh_stack"], 0x4000, count=10_000)
+        self.assertEqual([m.reg(n) for n in (2, 16, 29)], [0x77, 0x16, CALLER])
+        # Unicorn reports an instruction again when it retries it after filling the TLB
+        return [e for e, _ in itertools.groupby(seen)]
+
+    def test_flushes_then_calls_the_program_on_the_stack_it_is_given(self):
+        self.assertEqual(self.call(self.TOP), ["flush", [1, 2 << 32, 3, self.PROGRAM, self.TOP - 64]])
+
+    def test_stays_on_the_current_stack_without_one(self):
+        flush, (*arguments, sp) = self.call(0)
+        self.assertEqual((flush, arguments), ("flush", [1, 2 << 32, 3, self.PROGRAM]))
+        self.assertTrue(64 <= CALLER - sp < 0x100, hex(sp))
 
 
 @unittest.skipUnless(IMAGE == "io6", "the CPU PROMs' handlers are hand_ip27.py's")

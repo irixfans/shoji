@@ -262,8 +262,9 @@ the RAM banks from 0x08000000, where SGI's PROM puts them, to physical 0 and ent
 The monitors' entry is `rt/`'s too (the crate's `monitor-entry` feature), for the IO6 and for the IP27's and IP35's
 second programs, with its Rust halves in each image's directory
 ([spec](../docs/research/specs/spec-fw-recomp-entry-io6.md)); `tools/recomp-crate/tests/hand_io6.rs` links and runs
-them. Each monitor's ARCS Halt, PowerDown, Restart, Reboot and EnterInteractiveMode, and its `init`
-command, are in the same directories, and the same test runs them over stand-ins.
+them. Each monitor's ARCS Halt, PowerDown, Restart, Reboot and EnterInteractiveMode, its `init`
+command and the call that starts a loaded program on its own stack are in the same directories, and the same
+test runs them over stand-ins.
 
 The IP27's are in `hand/ip27`, with [their own spec](../docs/research/specs/spec-fw-recomp-hand-ip27.md):
 the cache clears, self-tests, the cache-as-RAM fill, the register dump, CP0 and FP registers by number, the loop the
