@@ -38,10 +38,10 @@
 #          the capture is compared with the source as o2-audio does)
 #          octane-net (octane-desktop with ioc3net.sys on the onboard IOC3's Ethernet, on a tap device in a private network namespace: NT's ping and the host's ping each get ten replies, as origin350-net)
 #          octane-serial (octane-desktop with ioc3ser.sys as COM1, the IOC3's port B, on a host socket: NT's own mode and copy move a 4 KiB pattern file both ways at 9600 and 115200 baud, as origin2000-serial)
-#          onyx2-desktop (the one-node Onyx2 rack (QEMU onyx2, onyx2-rack topology, with its InfiniteReality pipe fitted by default in XIO slot 3) with QEMU's VGA card in the BaseIO's slot 5 as the
+#          onyx2-desktop (the one-node Onyx2 rack (QEMU onyx2, onyx2-rack topology, with its InfiniteReality pipe fitted by default in XIO slot 3) with QEMU's cirrus-vga card in the BaseIO's slot 5 as the
 #          display, the stand-in: the stage finds the pipe and leaves it unclaimed, the HAL leaves its widget out of the search for the Hub's, and NT reaches the desktop on the VGA card exactly as origin2000-mp2-desktop does)
 #          onyx2-mp-desktop (onyx2-desktop's machine with two processors on its one node, on the disk origin2000-mp2-setup made: NT's multiprocessor kernel starts both and the banner and the facts give 2 processors and 128 MB)
-#          onyx2-net, onyx2-serial (origin2000-net and origin2000-serial on onyx2-desktop's machine and the disk origin2000-setup made: the Onyx2's BaseIO-G IOC3 under ioc3net.sys and ioc3ser.sys, QEMU's VGA card as the stand-in display)
+#          onyx2-net, onyx2-serial (origin2000-net and origin2000-serial on onyx2-desktop's machine and the disk origin2000-setup made: the Onyx2's BaseIO-G IOC3 under ioc3net.sys and ioc3ser.sys, QEMU's cirrus-vga card as the stand-in display)
 #          onyx2-audio-install, onyx2-audio (origin2000-audio-install and origin2000-audio on that machine: the MediaIO's RAD1 under rad1.sys, installed through the Multimedia applet; onyx2-audio is refused without INSTALL_DISK)
 #          onyx2-kona-desktop (the same machine with no VGA card: the stage describes the pipe in the display node, kona.sys attaches to it and kona.dll draws NT's logon screen and desktop through its command FIFO;
 #          needs BUILD/drivers/kona.sys and kona.dll; KONA_DLL=kona-punt installs kona-punt.dll as kona.dll, the draw-everything-from-the-mirror reference)
@@ -225,10 +225,10 @@
 #          little-endian half; iris leaves the MC's banks empty at reset, the PROM brings the controller up, reads its settings from the 93CS56 and sets up Newport's video from that cold start)
 #          indigo2-os-type (indigo2-le-prom-desktop started big-endian: the 93CS56 seeded with os_type nt and EEROM word 0 at 0x7fff, so SGI's Rev E half boots the nt program from the volume header, which flips the CPU to the little-endian PROM)
 #          indigo2-return (indigo2-le-prom-desktop and back: os_type.exe irix /y from the Run value, the little-endian PROM flips word 0 back, SGI's half boots the published IRIX image (IRIX_DISKS, SCSI id 1) to login: on the serial console)
-#          (origin200-desktop has a PsiTech RAD4 in slot 5 under rad4.sys at 1280 x 1024 x 32, the Origin 2000 desktops a RAD4-KM in the carrier or an IMPACT board; the other Origin checks use QEMU's VGA)
+#          (origin200-desktop has a PsiTech RAD4 in slot 5 under rad4.sys at 1280 x 1024 x 32, the Origin 2000 desktops a RAD4-KM in the carrier or an IMPACT board; the other Origin checks use QEMU's cirrus-vga)
 #          origin200-net (the Origin 200 on the disk origin200-setup made, whose answer set binds ioc3net.sys to TCP/IP at 198.51.100.2/24 and installs ioc3ser.sys as COM1, on a tap device in a
 #          private network namespace: ping both ways, 10 echoes each, the guest's output on COM1; not run)
-#          origin2000-net (origin200-net's test on the one-node Origin 2000 and the disk origin2000-setup made: the BaseIO-G's IOC3 under ioc3net.sys and ioc3ser.sys, QEMU's VGA card in the BaseIO's slot 5; not run)
+#          origin2000-net (origin200-net's test on the one-node Origin 2000 and the disk origin2000-setup made: the BaseIO-G's IOC3 under ioc3net.sys and ioc3ser.sys, QEMU's cirrus-vga card in the BaseIO's slot 5; not run)
 #          origin2000-mp2-net (origin2000-net on two nodes and the disk origin2000-mp2-setup made, NT's multiprocessor kernel: the BaseIO's interrupts reach the Hub of node 0 while the second node's processor runs; not run)
 #          origin200-serial (the Origin 200 on origin200-setup's disk with ioc3ser.sys: a pattern file, put on D: by the run, moved over COM1 both ways, by NT's mode and copy; not run)
 #          origin2000-serial (the one-node Origin 2000 the same way on origin2000-setup's disk, on the BaseIO-G's IOC3: port B is COM1; SERIAL.BAT runs from the bench INF's Run value; not run)
@@ -236,7 +236,7 @@
 #          Multimedia applet's Add button installs it, and the host reads the registry and files back from the disk image; not run)
 #          Refused unless INSTALL_DISK is an audio-install check's disk/big.img with its provenance.toml beside it (see ip27_setup_for): origin200-audio, origin2000-audio, origin2000-audio-bus1.
 #          origin200-audio and origin2000-audio boot through SGI's PROM (STAGE=devarc: the bring-up stage), and AUDIO_CD=1 boots the family CD's disk instead.
-#          rad4-setup (origin200-setup with a RAD4 as the display instead of QEMU's VGA, from ip27/setup-rad4, at 1280 x 1024 x 32)
+#          rad4-setup (origin200-setup with a RAD4 as the display instead of QEMU's cirrus-vga, from ip27/setup-rad4, at 1280 x 1024 x 32)
 #          origin200-setup, origin200-mp-setup, origin2000-setup, origin2000-mp2-setup (NT Setup itself on the Origin 200 and on the one-node and two-node Origin 2000, unattended: text mode,
 #          GUI mode and the first boot of what it installed to the desktop and the facts stage, from the little-endian PROM; needs no
 #          INSTALLED, and takes its own CD copy and disk from tools/ntsetup/prepare)
@@ -1001,7 +1001,7 @@ tezro_usb_card() {
 # The o2 and indy lines only describe what their branches start with strings of their own.
 setup_profile() {
   set -- "${1/-iso-setup/-setup}"
-  local port=ip27 board=ip27 machine=origin200 nfeatures="" ssmp=1 smem=128M isp="" scsi="bus=scsi.0" card="-device VGA,romfile=,addr=5" extra="" stage
+  local port=ip27 board=ip27 machine=origin200 nfeatures="" ssmp=1 smem=128M isp="" scsi="bus=scsi.0" card="-device cirrus-vga,romfile=,addr=5" extra="" stage
   local km_card="-device sgi-pci-carrier,slot=io2,id=io2 -device psitech-rad4,bus=io2.0,addr=0,product=rad4-km"
   local nec_card="-device nec-ehci,bus=pic-pic-head-0.0,addr=2.2,multifunction=on,id=ehci -device nec-ohci,bus=pic-pic-head-0.0,addr=2.0,multifunction=on,masterbus=ehci.0,firstport=0 -device nec-ohci,bus=pic-pic-head-0.0,addr=2.1,multifunction=on,masterbus=ehci.0,firstport=2"
   case $1 in
@@ -1301,7 +1301,7 @@ ip27_setup_for() {
   case $1 in
   origin200-desktop|origin200-prom-desktop|origin200-le-prom-desktop|origin200-gdi-scene|origin200-rad4-modes|origin200-stop) want=rad4-setup ;;
   origin200-mp-desktop|origin200-mp-prom-desktop|origin200-mp-le-prom-desktop) want=origin200-mp-setup ;;
-  # onyx2-desktop runs on QEMU's VGA card in the BaseIO's slot 5, the card origin2000-setup installed
+  # onyx2-desktop runs on QEMU's cirrus-vga card in the BaseIO's slot 5, the card origin2000-setup installed
   onyx2-desktop|onyx2-prom-desktop|onyx2-le-prom-desktop) want=origin2000-setup ;;
   # the same card on the disk origin2000-mp2-setup made, which installs NT's multiprocessor kernel
   onyx2-mp-desktop) want=origin2000-mp2-setup ;;
@@ -1315,7 +1315,7 @@ ip27_setup_for() {
   origin2000-mp2-desktop|origin2000-mp2-prom-desktop|origin2000-mp2-le-prom-desktop|origin2000-mp4-desktop) want=origin2000-rad4km-mp2-setup ;;
   origin2000-mp4-server-desktop|origin2000-3node-server-desktop|origin2000-4node-server-desktop) want=origin2000-rad4km-mp2-server-setup ;;
   origin2000-impact-desktop|origin2000-impact-gdi-scene|origin2000-impact-gl-scene|origin2000-impact-stop|origin2000-impact-stop-cut) want=origin2000-impact-setup ;;
-  # the net and serial checks run on the disk of the Setup check made under the display they boot with: QEMU's VGA card, which ioc3net and ioc3ser were installed beside
+  # the net and serial checks run on the disk of the Setup check made under the display they boot with: QEMU's cirrus-vga card, which ioc3net and ioc3ser were installed beside
   origin200-net|origin200-serial|origin200-audio-install) want=origin200-setup ;;
   origin2000-net|origin2000-serial) want=origin2000-setup ;;
   origin2000-mp2-net) want=origin2000-mp2-setup ;;
@@ -2224,24 +2224,24 @@ case $check in
 origin200-desktop|origin200-server-desktop|origin200-prom-desktop|origin200-le-prom-desktop|origin200-gdi-scene|origin200-rad4-modes|origin200-stop) port=ip27 features=",bridge-le,display5"; qemu_extra="-device psitech-rad4,addr=5"; display=rad4 ;;
 origin2000-prom-desktop|origin2000-le-prom-desktop) : "${IO6_PROM:?}"; port=ip27 features=",bridge-le,display5,origin2000"; qemu_extra="$o2k_rad4km"; display=rad4 wired=6
   machine=origin2000-deskside,nodes=1,baseio-preset=io6g,io-prom=$IO6_PROM ;;
-origin200-mp-desktop|origin200-mp-prom-desktop|origin200-mp-le-prom-desktop) port=ip27 features=",bridge-le,display5"; qemu_extra="-device VGA,romfile=,addr=5"; mp=1 smp=2 ;;
+origin200-mp-desktop|origin200-mp-prom-desktop|origin200-mp-le-prom-desktop) port=ip27 features=",bridge-le,display5"; qemu_extra="-device cirrus-vga,romfile=,addr=5"; mp=1 smp=2 ;;
 origin2000-desktop|origin2000-server-desktop|origin2000-rad4-gdi-scene|origin2000-rad4-modes|origin2000-rad4-stop) port=ip27 features=",bridge-le,display5,origin2000"; qemu_extra="$o2k_rad4km"; display=rad4 wired=6
   machine=origin2000-deskside,nodes=1,baseio-preset=io6g ;;
 # the Onyx2 rack, one node: the BaseIO-G in IO1 as the Origin 2000's, and the InfiniteReality pipe in IO3 (widget 15) that the machine always fits
-onyx2-desktop) port=ip27 features=",bridge-le,display5,origin2000"; qemu_extra="-device VGA,romfile=,addr=5 -device sgi-kona,slot=io3,product=ir3"; display=""
+onyx2-desktop) port=ip27 features=",bridge-le,display5,origin2000"; qemu_extra="-device cirrus-vga,romfile=,addr=5 -device sgi-kona,slot=io3,product=ir3"; display=""
   machine=onyx2-rack,nodes=1 ;;
-onyx2-mp-desktop) port=ip27 features=",bridge-le,display5,origin2000"; qemu_extra="-device VGA,romfile=,addr=5 -device sgi-kona,slot=io3,product=ir3"; display=""
+onyx2-mp-desktop) port=ip27 features=",bridge-le,display5,origin2000"; qemu_extra="-device cirrus-vga,romfile=,addr=5 -device sgi-kona,slot=io3,product=ir3"; display=""
   machine=onyx2-rack,nodes=1 mp=1 smp=2 ;;
 # onyx2-desktop through SGI's stock PROM: the Onyx2's BaseIO-G carries the base I/O PROM image as the Origin 2000's does
-onyx2-prom-desktop|onyx2-le-prom-desktop) : "${IO6_PROM:?}"; port=ip27 features=",bridge-le,display5,origin2000"; qemu_extra="-device VGA,romfile=,addr=5 -device sgi-kona,slot=io3,product=ir3"; display=""
+onyx2-prom-desktop|onyx2-le-prom-desktop) : "${IO6_PROM:?}"; port=ip27 features=",bridge-le,display5,origin2000"; qemu_extra="-device cirrus-vga,romfile=,addr=5 -device sgi-kona,slot=io3,product=ir3"; display=""
   machine=onyx2-rack,nodes=1,io-prom=$IO6_PROM ;;
 # the Origin 2000's net and serial wiring on the Onyx2's machine
-onyx2-net) port=ip27 features=",bridge-le,display5,origin2000"; qemu_extra="-device VGA,romfile=,addr=5 -device sgi-kona,slot=io3,product=ir3 -nic tap,id=n0,ifname=tap0,script=,downscript= -object filter-dump,id=fd,netdev=n0,file=$out/net.pcap"; serial=net secs=${SECS:-1500}
+onyx2-net) port=ip27 features=",bridge-le,display5,origin2000"; qemu_extra="-device cirrus-vga,romfile=,addr=5 -device sgi-kona,slot=io3,product=ir3 -nic tap,id=n0,ifname=tap0,script=,downscript= -object filter-dump,id=fd,netdev=n0,file=$out/net.pcap"; serial=net secs=${SECS:-1500}
   machine=onyx2-rack,nodes=1 ;;
-onyx2-serial) port=ip27 features=",bridge-le,display5,origin2000"; qemu_extra="-device VGA,romfile=,addr=5 -device sgi-kona,slot=io3,product=ir3"; serial=peer secs=${SECS:-4000}
+onyx2-serial) port=ip27 features=",bridge-le,display5,origin2000"; qemu_extra="-device cirrus-vga,romfile=,addr=5 -device sgi-kona,slot=io3,product=ir3"; serial=peer secs=${SECS:-4000}
   machine=onyx2-rack,nodes=1 ;;
 # the MediaIO's RAD1 (device 7) comes with the Onyx2's BaseIO-G, as with the Origin 2000's
-onyx2-audio|onyx2-audio-install) port=ip27 features=",bridge-le,display5,origin2000"; qemu_extra="-device VGA,romfile=,addr=5 -device sgi-kona,slot=io3,product=ir3"; audio=1 secs=${SECS:-2400}
+onyx2-audio|onyx2-audio-install) port=ip27 features=",bridge-le,display5,origin2000"; qemu_extra="-device cirrus-vga,romfile=,addr=5 -device sgi-kona,slot=io3,product=ir3"; audio=1 secs=${SECS:-2400}
   audio_global=sgi-rad1-audio.audiodev=snd0 audio_script=origin2000-audio-rec machine=onyx2-rack,nodes=1 ;;
 onyx2-kona-desktop|onyx2-server-desktop|onyx2-kona-gdi-scene|onyx2-kona-gl-scene|onyx2-kona-stop) port=ip27 features=",bridge-le,display5,origin2000,kona-display"; qemu_extra="-device sgi-kona,slot=io3,product=ir3"; display=kona
   machine=onyx2-rack,nodes=1 ;;
@@ -2254,7 +2254,7 @@ origin2000-audio|origin2000-audio-install) port=ip27 features=",bridge-le,displa
 # io6 has no PS/2 port, so the carrier's sgi-ioc3 (device 2) supplies the keyboard
 origin2000-audio-bus1) port=ip27 features=",bridge-le,display5,origin2000"; qemu_extra="$o2k_rad4km -device sgi-rad1-pci,bus=io2.0,addr=1 -device sgi-ioc3,bus=io2.0,addr=2,subsystem-id=0xffff,id=cad"; display=rad4 wired=6 audio=1 secs=${SECS:-2400}
   audio_global="sgi-rad1-pci.aes-audiodev=snd0 -global sgi-rad1-pci.aes-input-rate=44100" audio_script=origin2000-audio-bus1 machine=origin2000-deskside,nodes=1 ;;
-origin200-audio|origin200-audio-install) port=ip27 features=",bridge-le,display5"; qemu_extra="-device VGA,romfile=,addr=5 -device sgi-rad1-pci,addr=4"; audio=1 secs=${SECS:-2400}
+origin200-audio|origin200-audio-install) port=ip27 features=",bridge-le,display5"; qemu_extra="-device cirrus-vga,romfile=,addr=5 -device sgi-rad1-pci,addr=4"; audio=1 secs=${SECS:-2400}
   audio_global="sgi-rad1-pci.aes-audiodev=snd0 -global sgi-rad1-pci.aes-input-rate=44100" audio_script=origin2000-audio-rec machine=origin200 ;;
 origin2000-mp2-desktop) port=ip27 features=",bridge-le,display5,origin2000"; qemu_extra="$o2k_rad4km"; display=rad4 wired=6
   machine=origin2000-deskside,nodes=2,baseio-preset=io6g mp=1 smp=2 mem=256M ;;
@@ -2268,13 +2268,13 @@ origin2000-4node-server-desktop) port=ip27 features=",bridge-le,display5,origin2
   machine=origin2000-deskside,nodes=4,baseio-preset=io6g mp=1 smp=4 mem=512M ;;
 origin2000-mp2-prom-desktop|origin2000-mp2-le-prom-desktop) : "${IO6_PROM:?}"; port=ip27 features=",bridge-le,display5,origin2000"; qemu_extra="$o2k_rad4km"; display=rad4 wired=6
   machine=origin2000-deskside,nodes=2,baseio-preset=io6g,io-prom=$IO6_PROM mp=1 smp=2 mem=256M ;;
-origin200-net) port=ip27 features=",bridge-le,display5"; qemu_extra="-device VGA,romfile=,addr=5 -nic tap,id=n0,ifname=tap0,script=,downscript= -object filter-dump,id=fd,netdev=n0,file=$out/net.pcap"; serial=net secs=${SECS:-1500} ;;
-origin2000-net) port=ip27 features=",bridge-le,display5,origin2000"; qemu_extra="-device VGA,romfile=,addr=5 -nic tap,id=n0,ifname=tap0,script=,downscript= -object filter-dump,id=fd,netdev=n0,file=$out/net.pcap"; serial=net secs=${SECS:-1500}
+origin200-net) port=ip27 features=",bridge-le,display5"; qemu_extra="-device cirrus-vga,romfile=,addr=5 -nic tap,id=n0,ifname=tap0,script=,downscript= -object filter-dump,id=fd,netdev=n0,file=$out/net.pcap"; serial=net secs=${SECS:-1500} ;;
+origin2000-net) port=ip27 features=",bridge-le,display5,origin2000"; qemu_extra="-device cirrus-vga,romfile=,addr=5 -nic tap,id=n0,ifname=tap0,script=,downscript= -object filter-dump,id=fd,netdev=n0,file=$out/net.pcap"; serial=net secs=${SECS:-1500}
   machine=origin2000-deskside,nodes=1,baseio-preset=io6g ;;
-origin2000-mp2-net) port=ip27 features=",bridge-le,display5,origin2000"; qemu_extra="-device VGA,romfile=,addr=5 -nic tap,id=n0,ifname=tap0,script=,downscript= -object filter-dump,id=fd,netdev=n0,file=$out/net.pcap"; serial=net secs=${SECS:-1500}
+origin2000-mp2-net) port=ip27 features=",bridge-le,display5,origin2000"; qemu_extra="-device cirrus-vga,romfile=,addr=5 -nic tap,id=n0,ifname=tap0,script=,downscript= -object filter-dump,id=fd,netdev=n0,file=$out/net.pcap"; serial=net secs=${SECS:-1500}
   machine=origin2000-deskside,nodes=2,baseio-preset=io6g smp=2 mem=256M ;;
-origin200-serial) port=ip27 features=",bridge-le,display5"; qemu_extra="-device VGA,romfile=,addr=5"; serial=1 secs=${SECS:-1500} ;;
-origin2000-serial) port=ip27 features=",bridge-le,display5,origin2000"; qemu_extra="-device VGA,romfile=,addr=5"; serial=peer secs=${SECS:-4000}
+origin200-serial) port=ip27 features=",bridge-le,display5"; qemu_extra="-device cirrus-vga,romfile=,addr=5"; serial=1 secs=${SECS:-1500} ;;
+origin2000-serial) port=ip27 features=",bridge-le,display5,origin2000"; qemu_extra="-device cirrus-vga,romfile=,addr=5"; serial=peer secs=${SECS:-4000}
   machine=origin2000-deskside,nodes=1,baseio-preset=io6g ;;
 octane-stop) port=ip30 machine=octane mem=128M secs=${SECS:-1800} display=1 desktop=1
   qemu_extra="-device VGA,bus=pci,addr=5,romfile=" ;;
@@ -3297,10 +3297,10 @@ elif [ $port = ip27 ]; then
     export DEVARC_UNTIL_LOG="Physical memory dump complete" DEVARC_QUIT=1 DISK_SNAPSHOT=off STOP_AFTER=${DUMP_AFTER:-600}
   fi
   if [ -n "$profile_check" ]; then
-    # logs on, then proftest.exe writes D:\proftest.txt and draws stopdesk.exe's white bar (the screen's width less 124, height less 39: 800 x 600 on the VGA card's
+    # logs on, then proftest.exe writes D:\proftest.txt and draws stopdesk.exe's white bar (the screen's width less 124, height less 39: 640 x 480 on the cirrus-vga card's
     # two-processor check, the RAD4's 1280 x 1024 otherwise); the run ends a little after it shows, and the disk is kept to read the file from it
     secs=${SECS:-3000}
-    bar_at=1156+985; [ $toml != origin200-mp-profile ] || bar_at=676+561
+    bar_at=1156+985; [ $toml != origin200-mp-profile ] || bar_at=516+441
     bar="$bar_at+100+10+$(python3 -c 'import hashlib;print(hashlib.sha256(b"\xff"*3000).hexdigest())')"
     DEVARC_SCRIPT="gate $bar $secs|wait 15"; export DEVARC_SCRIPT DEVARC_QUIT=1 DISK_SNAPSHOT=off
     shotargs="--shot logon-dialog=$out/logon-dialog.ppm"

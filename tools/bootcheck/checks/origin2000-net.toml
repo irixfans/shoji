@@ -1,5 +1,5 @@
 name = "origin2000-net"
-about = """The one-node Origin 2000 (QEMU origin2000, deskside topology, io6g BaseIO), uniprocessor kernel, booting the disk origin2000-setup made (ip27/setup-vga), kept and booted as Setup left it. QEMU's VGA card is in the BaseIO's slot 5. The answer set's [Network] section bound ioc3net.sys to TCP/IP at 198.51.100.2/24 (gateway 198.51.100.1; the adapter takes the machine's own address) and cmdlines.txt installed ioc3ser.sys as COM1 on the IOC3's port B. The machine's Ethernet is on a tap device in a private network namespace whose side is 198.51.100.1. NT's ping sends ten echoes to the host with its output redirected to COM1 (NT 4.0's ping prints a line per reply and no summary, so the check wants ten reply lines); the host pings the guest ten times. Not run: no Setup disk of this machine has booted since the answer set gained the network and serial drivers, and the keys are timed from the run's start."""
+about = """The one-node Origin 2000 (QEMU origin2000, deskside topology, io6g BaseIO), uniprocessor kernel, booting the disk origin2000-setup made (ip27/setup-vga), kept and booted as Setup left it. a Cirrus CL-GD5446 card (QEMU's cirrus-vga) is in the BaseIO's slot 5. The answer set's [Network] section bound ioc3net.sys to TCP/IP at 198.51.100.2/24 (gateway 198.51.100.1; the adapter takes the machine's own address) and cmdlines.txt installed ioc3ser.sys as COM1 on the IOC3's port B. The machine's Ethernet is on a tap device in a private network namespace whose side is 198.51.100.1. NT's ping sends ten echoes to the host with its output redirected to COM1 (NT 4.0's ping prints a line per reply and no summary, so the check wants ten reply lines); the host pings the guest ten times. Not run: no Setup disk of this machine has booted since the answer set gained the network and serial drivers, and the keys are timed from the run's start."""
 run = "tools/bootcheck/boot origin2000-net"   # no INSTALLED: the first run makes the disk through origin2000-setup
 
 [[marker]]
@@ -21,5 +21,5 @@ re = '10 packets transmitted, 10 received, 0% packet loss'
 
 # the Begin Logon box, up before Ctrl+Alt+Delete: the script's clock starts when it shows
 [begin_logon]
-crop = [236, 160, 326, 120]
-sha256 = "ade5cf00b09a91860c14dadae0c317e16b86ff715ce7bb2289f8392a8ec369d2"
+crop = [160, 125, 320, 110]
+sha256 = "e3c5d1fc2b670a651b33f8b6cd7041f5a32e4f2f22df46966f1d7b4d4926e721"

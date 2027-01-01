@@ -1,5 +1,5 @@
 name = "origin200-mp-prom-desktop"
-about = """Origin 200 on two processors (QEMU origin200, NT's multiprocessor kernel) reached through SGI's stock PROM 6.156 and the chain loader, as origin200-prom-desktop: the shim installs the dual-order boot block and clears the mode word's bit 15, and both processors come up little-endian. QEMU's VGA card is the display (bochsvga.sys, 800 x 600) and the disk is the one origin200-mp-setup made, kept and booted as Setup left it, as origin200-mp-desktop. The screen crops are origin200-mp-setup's, taken at 800 x 600."""
+about = """Origin 200 on two processors (QEMU origin200, NT's multiprocessor kernel) reached through SGI's stock PROM 6.156 and the chain loader, as origin200-prom-desktop: the shim installs the dual-order boot block and clears the mode word's bit 15, and both processors come up little-endian. a Cirrus CL-GD5446 card is the display (stock vga.sys, 640 x 480) and the disk is the one origin200-mp-setup made, kept and booted as Setup left it, as origin200-mp-desktop. The screen crops are origin200-mp-setup's, at 640 x 480."""
 run = "IP27PROM_PAYLOAD=.../ip27prom.payload.bin tools/bootcheck/boot origin200-mp-prom-desktop"
 
 [[marker]]
@@ -41,19 +41,19 @@ re = 'ioc3kbd: ready'
 # the Logon Information dialog, after Ctrl+Alt+Delete: title bar, prompt and user name (the password caret blinks)
 [[screen]]
 shot = "logon-dialog"
-crop = [208, 128, 384, 100]
-sha256 = "692e111f634c65d09756e8e62c01c075065c08d35816468c06e7484e1a9314db"
+crop = [128, 90, 385, 100]
+sha256 = "3c5d8361c289191c686795e315b61c2d53501e453d8e06947f1aaeb6be94da9c"
 
 # the taskbar's Start button, drawn once the blank Administrator password has been accepted and the shell is up
 [[screen]]
 shot = "desktop"
-crop = [0, 572, 58, 28]
-sha256 = "232697a25424cfe697671de9299fdcf3fed99a1cfc219acfec1abfbe691c36df"
+crop = [0, 452, 58, 28]
+sha256 = "1c52c4c0c3e44327f5daafacf1457892ed2164d3d9040bec8109c771360df930"
 
 # the Begin Logon box, up before Ctrl+Alt+Delete: the run waits for it
 [begin_logon]
-crop = [236, 160, 326, 120]
-sha256 = "ade5cf00b09a91860c14dadae0c317e16b86ff715ce7bb2289f8392a8ec369d2"
+crop = [160, 125, 320, 110]
+sha256 = "e3c5d1fc2b670a651b33f8b6cd7041f5a32e4f2f22df46966f1d7b4d4926e721"
 
 # What System Properties and Windows NT Diagnostics showed, as the guest's own text (FACTS.TXT, tools/ntsetup/bench/facts.bat).
 # The machine's identifier

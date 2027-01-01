@@ -98,7 +98,7 @@ class GateTest(unittest.TestCase):
     def test_the_begin_logon_box_is_a_gate_too(self):
         check = HERE / "checks" / "origin200-mp-desktop.toml"
         got = subprocess.run([sys.executable, str(HERE / "bootcheck"), "gate", str(check), "begin-logon"], capture_output=True, text=True, check=True).stdout
-        self.assertEqual(got.split("+")[:4], ["236", "160", "326", "120"])
+        self.assertEqual(got.split("+")[:4], ["160", "125", "320", "110"])
 
 
 class VerifyTest(unittest.TestCase):
@@ -3314,7 +3314,7 @@ PROFTEST: done\r
     def test_boot_wires_the_two_processor_profile_to_the_two_processor_desktop_with_its_own_bar(self):
         text = (HERE / "boot").read_text()
         self.assertIn("origin200-mp-profile) check=origin200-mp-desktop; profile_check=1", text)
-        self.assertIn("bar_at=1156+985; [ $toml != origin200-mp-profile ] || bar_at=676+561", text)
+        self.assertIn("bar_at=1156+985; [ $toml != origin200-mp-profile ] || bar_at=516+441", text)
 
 
 class Ip22ProfileFloorTest(unittest.TestCase):
@@ -4186,8 +4186,7 @@ class Origin350MpTest(unittest.TestCase):
                                  capture_output=True, text=True, check=True).stdout.split()
             self.assertEqual(out, [f"/r/{src}", src], name)
 
-    def test_the_origin_2000_server_setup_check_takes_the_800_by_600_screens_of_the_vga_set(self):
-        # setup-vga-server asks bochsvga.sys for its first mode like setup-vga: crops taken at 640 x 480 match no screen and the run waits out its budget
+    def test_the_origin_2000_server_setup_check_takes_the_screens_of_the_vga_set(self):
         c, e = (bc.tomllib.loads((HERE / "checks" / f"{n}.toml").read_text()) for n in ("origin2000-server-setup", "origin2000-setup"))
         self.assertEqual(c["screen"], e["screen"])
         self.assertEqual(c["begin_logon"], e["begin_logon"])
@@ -4861,7 +4860,7 @@ class SetupInputsOnTheRepoTest(unittest.TestCase):
             # and its Setup installs the machine's Ethernet adapter, which the plain answer sets do not all do
             t["marker"] = [m for m in t.get("marker", []) if "Setup is loading files" not in m["re"] and "System Processor" not in m["re"] and m["re"] != "bcm570x: up"]
             t.pop("fact", None)
-            # the plain Origin 2000 and two-processor checks draw on the bench's OEM bochsvga at 800 x 600; the family CD has none, so its screens' crops and hashes are the Origin 200's.
+            # the family CD's screens' crops and hashes are the Origin 200's.
             # The family's answer file asks the RAD4 for 800 x 600 where the plain RAD4 check's asks 1280 x 1024
             if name in ("origin2000-iso-setup", "origin2000-setup", "origin2000-mp2-iso-setup", "origin2000-mp2-setup", "origin200-mp-iso-setup", "origin200-mp-setup", "rad4-iso-setup", "rad4-setup", "origin2000-rad4km-iso-setup", "origin2000-rad4km-setup"):
                 strip = lambda e: {x: y for x, y in e.items() if x not in ("crop", "sha256")}
@@ -4989,7 +4988,7 @@ class SetupProfileTest(unittest.TestCase):
         return dict(l.split("=", 1) for l in out.splitlines())
 
     def test_the_origin_200_and_2000_checks(self):
-        vga = "-device VGA,romfile=,addr=5"
+        vga = "-device cirrus-vga,romfile=,addr=5"
         o2k = "origin2000-deskside,nodes=%d,baseio-preset=io6g"
         km = "-device sgi-pci-carrier,slot=io2,id=io2 -device psitech-rad4,bus=io2.0,addr=0,product=rad4-km"
         want = {
@@ -5341,9 +5340,8 @@ class Origin200MpSetupTest(unittest.TestCase):
         name = "SGI Origin 200 (IP27) Multiprocessor"
         self.assertIn(f'SGI_IP27_MP = "{name}", SGI_IP27_MP', oem)
         self.assertIn(f'ComputerType = "{name}", OEM', sif)
-        # QEMU's VGA card is the display, under bochsvga.sys and no other display file
-        self.assertEqual(oem.count("[Files.display"), 1)
-        self.assertIn("[Files.display.BOCHSVGA]", oem)
+        # the cirrus-vga card takes the CD's own vga.sys: no OEM display entry
+        self.assertNotIn("[Files.display", oem)
 
     def test_proof_and_gate_print(self):
         p = self.run_bootcheck("proof", str(self.CHECK), "/o/shot", "--disk", "/o/disk.raw")
@@ -8500,7 +8498,7 @@ class OnyxChecksTest(unittest.TestCase):
         self.assertIn("io-prom=$IO6_PROM", line)
         self.assertIn("machine=onyx2-rack,nodes=1", line)
         self.assertIn("-device sgi-kona,slot=io3,product=ir3", line)
-        self.assertIn("-device VGA,romfile=,addr=5", line)
+        self.assertIn("-device cirrus-vga,romfile=,addr=5", line)
         # every list that names the chain loader's checks names it, and the stage is built with the Origin 2000's feature
         for pattern in (r"(?m)^case \$check in [^\n]*onyx2-prom-desktop[^\n]*\) stage=chain ;; esac$", r'case \$check in [^\n]*onyx2-prom-desktop[^\n]*\) ;; \*\) echo "boot: STAGE=chain',
                         r'case \$check in origin2000\*\|onyx2-prom-desktop\) nfeatures=",origin2000"'):
@@ -8525,7 +8523,7 @@ class OnyxChecksTest(unittest.TestCase):
     def test_boot_runs_it_on_one_onyx2_node_with_two_processors_and_the_vga_stand_in(self):
         boot = (HERE / "boot").read_text()
         line = re.search(r"(?m)^onyx2-mp-desktop\) .*\n.*$", boot).group(0)
-        self.assertIn("-device VGA,romfile=,addr=5", line)
+        self.assertIn("-device cirrus-vga,romfile=,addr=5", line)
         self.assertIn("machine=onyx2-rack,nodes=1", line)
         self.assertIn("smp=2", line)
         self.assertRegex(boot, r"origin2000\*\|onyx2-desktop\|onyx2-mp-desktop\|[^)]*\) nfeatures=")
@@ -8550,7 +8548,7 @@ class OnyxIoc3ChecksTest(unittest.TestCase):
             with self.subTest(name):
                 machine, extra, *_ = self.fixture(name)
                 self.assertEqual(machine, "onyx2-rack,nodes=1")
-                self.assertIn("-device VGA,romfile=,addr=5", extra)
+                self.assertIn("-device cirrus-vga,romfile=,addr=5", extra)
                 self.assertIn("-device sgi-kona,slot=io3,product=ir3", extra)
 
     def test_net_has_the_tap_and_the_capture_serial_has_the_peer_and_audio_has_the_wav_device(self):

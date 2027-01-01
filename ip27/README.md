@@ -13,7 +13,7 @@ the target-only helpers) and `crates/nt-bindings` (DDK structures, generated at 
 chips are crates of their own: `crates/mmio` (every device access through the KX window, CACHE
 operation and coprocessor 0 access, as a trait with a hardware and a recording implementation),
 `crates/hub`, `crates/bridge`, `crates/xbow` and `crates/ioc3` (register maps and the byte-order rule
-for each), and `crates/ps2` for the scan-code table `ioc3kbd.sys` uses. The keyboard driver is `drivers/ioc3kbd`; `drivers/bochsvga` is the emulated-device display driver for QEMU's VGA card, not a product driver.
+for each), and `crates/ps2` for the scan-code table `ioc3kbd.sys` uses. The keyboard driver is `drivers/ioc3kbd`; `drivers/bochsvga` is the display driver for QEMU's emulator-only `VGA` card, not a product driver and not used by any boot check.
 
 ## Build and test
 
@@ -43,10 +43,9 @@ The calendar clock is read at the model's byte lanes (address XOR 3, as the IOC3
 (the IP27 machines' OpenBSD base; the model's cell is 56 for 2026), through `m48t35::Lanes`; whether a real IOC3 does the same is unknown.
 Setting the clock writes only its eight bytes: the leap-cycle marker IRIX keeps at NVRAM 0x3883 (value 1 or 2, never touched by the PROMs) is left alone because which year takes which value is unknown.
 Not run: the cache-error vector (QEMU models no caches).
-A PCI display needs a card: QEMU's `VGA` in option slot 5 (devarc feature `display5`). Stock
-`vga.sys` probes the legacy VGA ports and never sets a mode here, and without a card its first port
-read is a bus error; `drivers/bochsvga` is `bochsvga.sys`, an emulated-device miniport for the card's linear frame buffer under
-stock `framebuf.dll`. `MmMapVideoDisplay` fills wired entry 3 itself, which is
+A PCI display needs a card: the checks with no SGI board use QEMU's `cirrus-vga` in option slot 5 (devarc feature `display5`)
+under the CD's `vga.sys`. That driver probes the legacy VGA ports, and without a card its first port
+read is a bus error. `MmMapVideoDisplay` fills wired entry 3 itself, which is
 why the HAL's entry is 4. `HalTranslateBusAddress` returns a pointer into that page with address space 1 for memory and port
 addresses alike, which `scsiport`, `videoprt` and `ndis` use without calling `MmMapIoSpace`; the HAL patches no NT code
 (`hal/src/wired.rs`, design 4.3). Our own drivers test the address space (`originkbd.sys`).
@@ -63,8 +62,8 @@ itself in `HalInitializeProcessor`.
 Unattended Setup (`ip27/setup*`, run by the `*-setup` checks of `tools/bootcheck`) builds the ISP1040 disk with this HAL and
 `ql10wnt.sys` as a boot-start driver, and `guest/run.sh` starts devarc (`ip27`, with feature
 `bridge-le` for QEMU's Bridge little-endian mode) on QEMU's Origin 200 from a disk directory. The `[[driver]]` tables of the setup
-directory install the display miniport (`bochsvga.sys`) and the input driver (`ioc3kbd.sys`); keys and mouse go in with
-`DEVARC_INPUT="SECONDS:sendkey ctrl-alt-delete|..."`, and `QEMU_EXTRA="-device VGA,romfile=,addr=5"` with
+directory install the input driver (`ioc3kbd.sys`); keys and mouse go in with
+`DEVARC_INPUT="SECONDS:sendkey ctrl-alt-delete|..."`, and `QEMU_EXTRA="-device cirrus-vga,romfile=,addr=5"` with
 devarc feature `display5` provides the card; the logon screen appears after about 200 s on the earlier hand-built disk. With a HAL built with
 `FEATURES=trace,tick-log` the console shows the banner, the HAL's bus calls, a `tick` line per
 clock interrupt and, with the display drivers removed (`novideo`), STOP `c0000143` for the missing

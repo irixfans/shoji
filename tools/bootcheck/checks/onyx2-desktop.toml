@@ -1,5 +1,5 @@
 name = "onyx2-desktop"
-about = """One-node Onyx2 (QEMU onyx2, rack topology, one node) with the InfiniteReality pipe the machine always fits in XIO slot 3 (widget 15) and QEMU's VGA card in the BaseIO's slot 5 as the display: the stand-in. The stage finds the pipe, attaches to it (lane rule, map RAM test) and leaves it unclaimed; the HAL leaves its widget out of the search for the Hub's port; NT boots the disk origin2000-setup made, as Setup left it (the key covers this HAL and ioc3kbd.sys), on one processor (the banner must say 128 MB Memory) to the logon screen and desktop under bochsvga.sys, 800 x 600 as that Setup left it. The pipe draws nothing. The screen hashes are origin2000-setup's, taken from the same VGA Setup. No INSTALLED: the first run makes the disk through origin2000-setup, later runs reuse it."""
+about = """One-node Onyx2 (QEMU onyx2, rack topology, one node) with the InfiniteReality pipe the machine always fits in XIO slot 3 (widget 15) and a Cirrus CL-GD5446 card (QEMU's cirrus-vga) in the BaseIO's slot 5 as the display: the stand-in. The stage finds the pipe, attaches to it (lane rule, map RAM test) and leaves it unclaimed; the HAL leaves its widget out of the search for the Hub's port; NT boots the disk origin2000-setup made, as Setup left it (the key covers this HAL and ioc3kbd.sys), on one processor (the banner must say 128 MB Memory) to the logon screen and desktop under stock vga.sys, 640 x 480. The pipe draws nothing. The screen hashes are origin2000-setup's, taken from the same Setup. No INSTALLED: the first run makes the disk through origin2000-setup, later runs reuse it."""
 run = "tools/bootcheck/boot onyx2-desktop"
 
 # The Caps Lock pair at the desktop must reach the keyboard as the LED command and its mask, on (4) then off (0): QEMU's PS/2 keyboard logs each
@@ -38,19 +38,19 @@ re = 'ioc3kbd: ready'
 # the Logon Information dialog, after Ctrl+Alt+Delete: title bar, prompt and user name (the password caret blinks)
 [[screen]]
 shot = "logon-dialog"
-crop = [208, 128, 384, 100]
-sha256 = "692e111f634c65d09756e8e62c01c075065c08d35816468c06e7484e1a9314db"
+crop = [128, 90, 385, 100]
+sha256 = "3c5d8361c289191c686795e315b61c2d53501e453d8e06947f1aaeb6be94da9c"
 
 # the taskbar's Start button, drawn once the blank Administrator password has been accepted and the shell is up
 [[screen]]
 shot = "desktop"
-crop = [0, 572, 58, 28]
-sha256 = "232697a25424cfe697671de9299fdcf3fed99a1cfc219acfec1abfbe691c36df"
+crop = [0, 452, 58, 28]
+sha256 = "1c52c4c0c3e44327f5daafacf1457892ed2164d3d9040bec8109c771360df930"
 
 # the Begin Logon box, up before Ctrl+Alt+Delete: the run waits for it
 [begin_logon]
-crop = [236, 160, 326, 120]
-sha256 = "ade5cf00b09a91860c14dadae0c317e16b86ff715ce7bb2289f8392a8ec369d2"
+crop = [160, 125, 320, 110]
+sha256 = "e3c5d1fc2b670a651b33f8b6cd7041f5a32e4f2f22df46966f1d7b4d4926e721"
 
 # What System Properties and Windows NT Diagnostics showed, as the guest's own text (FACTS.TXT, tools/ntsetup/bench/facts.bat).
 # The machine's identifier

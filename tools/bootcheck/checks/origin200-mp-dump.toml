@@ -1,5 +1,5 @@
 name = "origin200-mp-dump"
-about = """Origin 200 on two processors (QEMU origin200, `origin200-mp-desktop`'s machine, NT's multiprocessor kernel and QEMU's VGA card) on the disk `origin200-mp-setup` makes with bench/dumpon.inf, which switches the crash dump and the automatic restart on; no hive is edited. stopdesk.exe (no `ack`) is started by the bench INF's Run value. A minute after logon the program raises a hard error and the kernel bug-checks (STOP c000021a) on a two-processor system; the kernel writes the dump to the pagefile through the disk dump driver, which takes map registers from the HAL's HalAllocateCrashDumpRegisters and maps them with IoMapTransfer. The HAL takes no lock on that path, because a stopped processor may hold one for good. NT restarts, and on the second boot the session manager copies the pagefile to MEMORY.DMP in the system root. The run keeps the disk: the host reads MEMORY.DMP's directory entry (the size of RAM plus the 4 KiB header) and the header's signature, machine type, processor count (2) and bug check code from it. The 128 MiB sit on node 0, inside the direct map, so every transfer takes it; the translation entries are reached only with RAM on a second node (origin2000-mp2-dump)."""
+about = """Origin 200 on two processors (QEMU origin200, `origin200-mp-desktop`'s machine, NT's multiprocessor kernel and a Cirrus CL-GD5446 card (QEMU's cirrus-vga)) on the disk `origin200-mp-setup` makes with bench/dumpon.inf, which switches the crash dump and the automatic restart on; no hive is edited. stopdesk.exe (no `ack`) is started by the bench INF's Run value. A minute after logon the program raises a hard error and the kernel bug-checks (STOP c000021a) on a two-processor system; the kernel writes the dump to the pagefile through the disk dump driver, which takes map registers from the HAL's HalAllocateCrashDumpRegisters and maps them with IoMapTransfer. The HAL takes no lock on that path, because a stopped processor may hold one for good. NT restarts, and on the second boot the session manager copies the pagefile to MEMORY.DMP in the system root. The run keeps the disk: the host reads MEMORY.DMP's directory entry (the size of RAM plus the 4 KiB header) and the header's signature, machine type, processor count (2) and bug check code from it. The 128 MiB sit on node 0, inside the direct map, so every transfer takes it; the translation entries are reached only with RAM on a second node (origin2000-mp2-dump)."""
 run = "tools/bootcheck/boot origin200-mp-dump"
 
 [[marker]]
@@ -40,16 +40,16 @@ re = 'Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381'
 [[marker]]
 re = '2 System Processors \[[^]]*\] MultiProcessor Kernel'
 
-# the Logon Information dialog of the first boot: title bar, prompt and user name (the password caret blinks); origin2000-setup's crop at 800 x 600
+# the Logon Information dialog of the first boot: title bar, prompt and user name (the password caret blinks); origin2000-setup's crop at 640 x 480
 [[screen]]
 shot = "logon-dialog"
-crop = [208, 128, 384, 100]
-sha256 = "692e111f634c65d09756e8e62c01c075065c08d35816468c06e7484e1a9314db"
+crop = [128, 90, 385, 100]
+sha256 = "3c5d8361c289191c686795e315b61c2d53501e453d8e06947f1aaeb6be94da9c"
 
 # the Begin Logon box, up before Ctrl+Alt+Delete: boot waits for it
 [begin_logon]
-crop = [236, 160, 326, 120]
-sha256 = "ade5cf00b09a91860c14dadae0c317e16b86ff715ce7bb2289f8392a8ec369d2"
+crop = [160, 125, 320, 110]
+sha256 = "e3c5d1fc2b670a651b33f8b6cd7041f5a32e4f2f22df46966f1d7b4d4926e721"
 
 # MEMORY.DMP, read from the kept disk: the directory entry ((32681 pages and the 4 KiB header) x 4 KiB), then the header's
 # signature "PAGEDUMP", its machine type (0x166, MIPS R4000), processor count (2) and bug check code (0xc000021a), all little-endian

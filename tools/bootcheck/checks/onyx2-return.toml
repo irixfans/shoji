@@ -1,5 +1,5 @@
 name = "onyx2-return"
-about = """IRIX still boots by the user's variables after NT has run on a one-node Onyx2: `onyx2-prom-desktop`'s machine, Setup disk and route, with origin200-return's steps. The variables are set at the monitor of SGI's base I/O PROM on the BaseIO-G. NT must read its own `SYSTEMPARTITION` and `OSLOADER` back, `bootcheck nvram` must find the user's five boot fields under a valid checksum, and a second QEMU of the same machine on that Timekeeper file, with SGI's PROM in a fresh node flash (an approximation: nothing on this route puts the boot block's sector back), must bring the published IRIX image (`ip27-uber-b5fa25dc`) to its login prompt from `Start System` alone. The InfiniteReality pipe stays in XIO slot 3 for IRIX; QEMU's VGA card is not fitted."""
+about = """IRIX still boots by the user's variables after NT has run on a one-node Onyx2: `onyx2-prom-desktop`'s machine, Setup disk and route, with origin200-return's steps. The variables are set at the monitor of SGI's base I/O PROM on the BaseIO-G. NT must read its own `SYSTEMPARTITION` and `OSLOADER` back, `bootcheck nvram` must find the user's five boot fields under a valid checksum, and a second QEMU of the same machine on that Timekeeper file, with SGI's PROM in a fresh node flash (an approximation: nothing on this route puts the boot block's sector back), must bring the published IRIX image (`ip27-uber-b5fa25dc`) to its login prompt from `Start System` alone. The InfiniteReality pipe stays in XIO slot 3 for IRIX; no display card beside the pipe is fitted."""
 run = "IP27PROM_PAYLOAD=.../ip27prom.payload.bin IO6_PROM=.../io6prom.img QEMU=.../qemu-system-mips64 IRIX_DISKS=.../dir tools/bootcheck/boot onyx2-return"
 
 [[marker]]
@@ -37,14 +37,14 @@ re = 'var SYSTEMPARTITION is scsi\(0\)disk\(1\)rdisk\(0\)partition\(1\)\s+var OS
 # measured by onyx2-prom-desktop (the same crops and hashes)
 [[screen]]
 shot = "logon-dialog"
-crop = [208, 128, 384, 100]
-sha256 = "692e111f634c65d09756e8e62c01c075065c08d35816468c06e7484e1a9314db"
+crop = [128, 90, 385, 100]
+sha256 = "3c5d8361c289191c686795e315b61c2d53501e453d8e06947f1aaeb6be94da9c"
 
 [[screen]]
 shot = "desktop"
-crop = [0, 572, 58, 28]
-sha256 = "232697a25424cfe697671de9299fdcf3fed99a1cfc219acfec1abfbe691c36df"
+crop = [0, 452, 58, 28]
+sha256 = "1c52c4c0c3e44327f5daafacf1457892ed2164d3d9040bec8109c771360df930"
 
 [begin_logon]
-crop = [236, 160, 326, 120]
-sha256 = "ade5cf00b09a91860c14dadae0c317e16b86ff715ce7bb2289f8392a8ec369d2"
+crop = [160, 125, 320, 110]
+sha256 = "e3c5d1fc2b670a651b33f8b6cd7041f5a32e4f2f22df46966f1d7b4d4926e721"
