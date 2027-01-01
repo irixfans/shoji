@@ -15,6 +15,11 @@ main routine (0x81000370) with both arguments, and again whenever it returns. It
 SGI's data ends at 0x8105ffe0, and ours clears from there too. It skips what the link loaded above SGI's zero-initialised
 data ([recomp](../../../recomp/README.md)).
 
+## PROM restart (0x81000820)
+
+No argument. Calls the flash's first instruction (0xbfc00000) with 7 and 0. Nothing in the firmware segment calls it or
+holds its address.
+
 ## Boot action (0x81000848)
 
 Takes a number from 0 to 7 and jumps through a table of eight addresses in its own code; a larger number returns. The

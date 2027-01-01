@@ -98,6 +98,15 @@ class Entry(unittest.TestCase):
             self.assertEqual((get(uc, 4), get(uc, 5), get(uc, 29)), (7, 9, 0xA13FC000))
 
 
+class Restart(unittest.TestCase):
+    def test_goes_to_the_flash_with_seven(self):
+        uc = machine()
+        put(uc, 29, 0x80400000)
+        uc.emu_start(ext(SYM["restart_prom"]), ext(0xBFC00000), count=100)
+        self.assertEqual(uc.reg_read(mc.UC_MIPS_REG_PC) & 0xFFFFFFFF, 0xBFC00000)
+        self.assertEqual((get(uc, 4), get(uc, 5)), (7, 0))
+
+
 class CacheFill(unittest.TestCase):
     def test_builds_the_line_and_its_tag_from_the_uncached_alias(self):
         uc = machine()
