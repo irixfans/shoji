@@ -10,6 +10,10 @@
 0xc00000001fc03aac	invalidate_scache	the check cannot run it, and it may not touch a stack
 0xc00000001fc03b10	claim_dcache_lines	it returns through a register and may not touch a stack
 0xc00000001fc0296c	recomp_exception	every exception vector ends here; the runtime calls it by this name
+0xc00000001fc0411c	read_cop0_by_number	it jumps into SGI's code by register number, which its translation does with SGI's address
+0xc00000001fc04244	write_cop0_by_number	it jumps into SGI's code by register number, which its translation does with SGI's address
+0xc00000001fc0436c	read_fpr_by_index	it jumps into SGI's code by register number, which its translation does with SGI's address
+0xc00000001fc04494	set_fp_reg_by_index	it jumps into SGI's code by register number, which its translation does with SGI's address
 0xc00000001fc0472c	save_gpr_context	it stores its caller's registers as they are
 0xc00000001fc057f0	write_window_entry	it writes from the uncached alias, which its translation drops
 0xc00000001fc05840	read_entry_hi	it reads from the uncached alias, which its translation drops

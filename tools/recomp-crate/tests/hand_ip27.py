@@ -603,6 +603,56 @@ class Remap(Machine):
             test.assertTrue(0xFFFFFFFFA0000000 <= pc < 0xFFFFFFFFC0000000, hex(pc))
 
 
+class ByNumber(Machine):
+    """CP0 and FP registers that each hold their own number, above bit 32 too."""
+
+    def __init__(self):
+        super().__init__()
+        self.cp0 = {n: 0xA5 << 32 | n for n in range(32)}
+        self.fpr = {n: 0x5A << 32 | n for n in range(32)}
+        self.load(ELF)
+
+    def step(self, uc, pc, size, user):
+        w = struct.unpack(E + "I", bytes(uc.mem_read(pc & 0x1FFFFFFF, 4)))[0]
+        # the 64-bit moves only: a 32-bit one would lose the upper half
+        op, rt, rd = w >> 21, w >> 16 & 31, w >> 11 & 31
+        regs = {0x201: self.cp0, 0x205: self.cp0, 0x221: self.fpr, 0x225: self.fpr}.get(op)
+        if regs is None:
+            return
+        if op & 4:
+            regs[rd] = self.reg(rt)
+        else:
+            self.put(rt, regs[rd])
+        uc.reg_write(mc.UC_MIPS_REG_PC, pc + 4)
+
+
+class RegistersByNumber:
+    def read(self, name, high):
+        for n in range(32):
+            self.assertEqual(ByNumber().run(name, n), high << 32 | n, n)
+
+    def write(self, name, file):
+        for n in range(33):
+            m = ByNumber()
+            want = dict(getattr(m, file))
+            if n < 32:
+                want[n] = 0xC3 << 32 | 7
+            m.run(name, n, 0xC3 << 32 | 7)
+            self.assertEqual(getattr(m, file), want, n)
+
+    def test_reads_the_register_its_argument_numbers(self):
+        self.read(self.COP0[0], 0xA5)
+        self.read("read_fpr_by_index", 0x5A)
+
+    def test_writes_only_the_register_its_argument_numbers(self):
+        self.write(self.COP0[1], "cp0")
+        self.write("set_fp_reg_by_index", "fpr")
+
+
+class Ip27RegistersByNumber(RegistersByNumber, unittest.TestCase):
+    COP0 = "read_cop0_by_number", "write_cop0_by_number"
+
+
 class TlbRoutines:
     """The routines that use the TLB from the uncached alias; SHIFT is where a node number goes in a physical address."""
 

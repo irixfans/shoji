@@ -125,3 +125,8 @@ translated like any other.
 The hand-written code reads the pattern tables natively, as translated code does. The facts type only some of the
 table words, and the link reverses only typed ones, so a little-endian image needs all 60 words at 0x74b00 to 0x74bf0
 typed before these tests can pass.
+
+## CP0 and FP registers by number (0x411c, 0x4244, 0x436c, 0x4494)
+
+[The IP35's four routines](spec-fw-recomp-reset-ip35.md#cp0-and-fp-registers-by-number-0x3c40-0x3d68-0x3e90-0x3fb8), in
+the same order: read CP0, write CP0, read floating point, write floating point. Ours are the same.

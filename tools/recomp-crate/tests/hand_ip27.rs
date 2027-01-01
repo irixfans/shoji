@@ -32,6 +32,10 @@ const ROUTINES: &[&str] = &[
     "arm_fault_return",
     "drop_fault_return",
     "save_gpr_context",
+    "read_cop0_by_number",
+    "write_cop0_by_number",
+    "read_fpr_by_index",
+    "set_fp_reg_by_index",
 ];
 
 // the second program's copies, by the names its translated units declare

@@ -6,7 +6,7 @@ import unittest
 import unicorn
 from unicorn import mips_const as mc
 
-from hand_ip27 import BASE, E, ELF, Fault, M32, Machine, Reset, TlbRoutines, symbols, ways
+from hand_ip27 import BASE, ByNumber, E, ELF, Fault, M32, Machine, RegistersByNumber, Reset, TlbRoutines, symbols, ways
 
 HUB, LED, MODE = Fault.HUB, 0x108, 0x18000064
 LAMPS = 0x100000C0
@@ -43,59 +43,8 @@ class Reset35(Reset):
         return self.uc.reg_read(mc.UC_MIPS_REG_PC) == SYM["run_prom_main"]
 
 
-class ByNumber(Machine):
-    """CP0 and FP registers that each hold their own number, above bit 32 too."""
-
-    def __init__(self):
-        super().__init__()
-        self.cp0 = {n: 0xA5 << 32 | n for n in range(32)}
-        self.fpr = {n: 0x5A << 32 | n for n in range(32)}
-        self.load(ELF)
-
-    def step(self, uc, pc, size, user):
-        w = struct.unpack(E + "I", bytes(uc.mem_read(pc & 0x1FFFFFFF, 4)))[0]
-        # the 64-bit moves only: a 32-bit one would lose the upper half
-        op, rt, rd = w >> 21, w >> 16 & 31, w >> 11 & 31
-        regs = {0x201: self.cp0, 0x205: self.cp0, 0x221: self.fpr, 0x225: self.fpr}.get(op)
-        if regs is None:
-            return
-        if op & 4:
-            regs[rd] = self.reg(rt)
-        else:
-            self.put(rt, regs[rd])
-        uc.reg_write(mc.UC_MIPS_REG_PC, pc + 4)
-
-
-class GetCop0(unittest.TestCase):
-    def test_reads_the_register_its_argument_numbers(self):
-        for n in range(32):
-            self.assertEqual(ByNumber().run("get_cop0", n), 0xA5 << 32 | n, n)
-
-
-class SetCop0(unittest.TestCase):
-    def test_writes_only_the_register_its_argument_numbers(self):
-        for n in range(33):
-            m = ByNumber()
-            want = dict(m.cp0)
-            if n < 32:
-                want[n] = 0xC3 << 32 | 7
-            m.run("set_cop0", n, 0xC3 << 32 | 7)
-            self.assertEqual(m.cp0, want, n)
-
-
-class FpRegisterByNumber(unittest.TestCase):
-    def test_reads_the_register_its_argument_numbers(self):
-        for n in range(32):
-            self.assertEqual(ByNumber().run("read_fpr_by_index", n), 0x5A << 32 | n, n)
-
-    def test_writes_only_the_register_its_argument_numbers(self):
-        for n in range(33):
-            m = ByNumber()
-            want = dict(m.fpr)
-            if n < 32:
-                want[n] = 0xC3 << 32 | 7
-            m.run("set_fp_reg_by_index", n, 0xC3 << 32 | 7)
-            self.assertEqual(m.fpr, want, n)
+class Ip35RegistersByNumber(RegistersByNumber, unittest.TestCase):
+    COP0 = "get_cop0", "set_cop0"
 
 
 class CopyWindowLoop(unittest.TestCase):
