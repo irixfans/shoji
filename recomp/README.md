@@ -204,10 +204,11 @@ word's bytes reversed; linking one needs chips' facts from commit 81d9b0a4b874 o
 ([notebook](../docs/notebooks/recomp-indy.md)).
 
 A little-endian Indy image does not fit with its code in place. Its translated routines, but those a vector slot jumps
-to, are linked at 0x88680000 and carried LZ4 high-compressed in the flash's free code bytes; the runtime's
-`packed::unpack` puts them there before `recomp_reset` calls any. A `jal` cannot leave its 256 MB, so this link is built
-with long calls. The link prints the largest free run left, and `reserve_image` (in `hand/ip24/hooks.tsv`) splits
-0x08680000 to 0x08740000 off the PROM's memory list as FirmwarePermanent. A big-endian image runs from the flash.
+to, and `counter_delay`, which times the loop one of them runs, are linked at 0x88680000 and carried LZ4 high-compressed
+in the flash's free code bytes; the runtime's `packed::unpack` puts them there before `recomp_reset` calls any. A `jal`
+cannot leave its 256 MB, so this link is built with long calls. The link prints the largest free run left, and
+`reserve_image` (in `hand/ip24/hooks.tsv`) splits 0x08680000 to 0x08740000 off the PROM's memory list as
+FirmwarePermanent. A big-endian image runs from the flash.
 
 | Where in RAM (physical) | What | Why it is ours to use |
 |---|---|---|

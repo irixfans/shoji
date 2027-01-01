@@ -15,6 +15,7 @@ const MAIN_AT: u32 = LOAD + 0x400;
 const START: u32 = LOAD + 0x440;
 const LEAF_AT: u32 = LOAD + 0x500;
 const HANDLER_AT: u32 = LOAD + 0x600;
+const DELAY_AT: u32 = LOAD + 0x700;
 // where SGI's data starts and the segment ends: the reset path's memory set-up needs the room
 const DATA: u32 = 0x6000;
 const BYTES: u32 = 0x8000;
@@ -24,13 +25,14 @@ const RAM: u32 = 0x8868_0000;
 // names SGI's RAM, and its image's data through the cached window
 const ENTRY: &str = r#"extern "C" {
     fn leaf(a0: u32) -> u32;
+    fn counter_delay() -> u32;
     static mut g_a8740000: u32;
     static g_9fc06010: u32;
 }
 #[no_mangle]
 pub unsafe extern "C" fn start() {
     let v = core::ptr::read_volatile(core::ptr::addr_of!(g_9fc06010));
-    core::ptr::write_volatile(core::ptr::addr_of_mut!(g_a8740000), leaf(v));
+    core::ptr::write_volatile(core::ptr::addr_of_mut!(g_a8740000), leaf(v) + counter_delay());
 }
 "#;
 
@@ -65,6 +67,13 @@ pub unsafe extern "C" fn recomp_exception(_frame: &mut recomp_rt::Frame) {
 }
 "#;
 
+const DELAY: &str = r#"#[no_mangle]
+#[inline(never)]
+pub unsafe extern "C" fn counter_delay() -> u32 {
+    core::ptr::read_volatile(0xbfbd_9858u32 as *const u32)
+}
+"#;
+
 /// Vector slots, code, then data holding a pointer to `leaf` through the cached window.
 fn facts(d: &Path) {
     let mut seg = vec![0u8; BYTES as usize];
@@ -82,7 +91,7 @@ fn facts(d: &Path) {
     fs::write(d.join("facts.prom.json"), prom).unwrap();
     let at = |a: u32| format!(r#""address": {{"segment": "image", "address": "{a:#x}"}}"#);
     let functions: Vec<String> =
-        [RESET_AT, MAIN_AT, START, LEAF_AT, HANDLER_AT].iter().map(|a| format!(r#"{{{}, "size": "0x40"}}"#, at(*a))).collect();
+        [RESET_AT, MAIN_AT, START, LEAF_AT, HANDLER_AT, DELAY_AT].iter().map(|a| format!(r#"{{{}, "size": "0x40"}}"#, at(*a))).collect();
     let vectors: Vec<String> = [(0, RESET_AT), (0x380, HANDLER_AT)]
         .iter()
         .map(|(slot, t)| format!(r#"{{{}, "size": "0x8", "target": "{t:#x}"}}"#, at(LOAD + slot)))
@@ -110,7 +119,7 @@ fn an_indy_crate_links_into_a_flat_image_in_both_byte_orders() {
             fs::write(d.join(format!("units/r_{addr:08x}.rs")), text).unwrap();
             results.push(format!(r#""{addr:#x}": {{"status": "pass"}}"#));
         }
-        let hand = [(RESET_AT, "reset_entry", "pub use recomp_rt::reset_entry;\n"), (MAIN_AT, "recomp_reset", MAIN), (HANDLER_AT, "recomp_exception", HANDLER)];
+        let hand = [(RESET_AT, "reset_entry", "pub use recomp_rt::reset_entry;\n"), (MAIN_AT, "recomp_reset", MAIN), (HANDLER_AT, "recomp_exception", HANDLER), (DELAY_AT, "counter_delay", DELAY)];
         let list: String = hand.iter().map(|(at, name, _)| format!("{at:#x}\t{name}\ttest\n")).collect();
         fs::write(d.join("hand/routines.tsv"), list).unwrap();
         fs::write(d.join("hand/callees.tsv"), format!("{START:#x}\tstart\n")).unwrap();
@@ -164,6 +173,8 @@ fn an_indy_crate_links_into_a_flat_image_in_both_byte_orders() {
         } else {
             assert_eq!(leaf, symbol("leaf"), "{said}");
             assert!((RAM..RAM + at("len")).contains(&leaf) && (RAM..RAM + at("len")).contains(&symbol("start")), "{said}");
+            // timed beside the loop it calibrates, in the same memory
+            assert!((RAM..RAM + at("len")).contains(&symbol("counter_delay")), "{said}");
             assert_eq!(at("to"), RAM);
             let from = (at("block") - LOAD) as usize;
             let code = lz4_flex::block::decompress(&cpu[from..from + at("packed") as usize], at("len") as usize).unwrap();

@@ -222,7 +222,9 @@ nothing and returns 0x12c if its return address is uncached (bits 31 and 29 set)
 
 `delay_us` (0xbfc10ab8) turns the count into the time one pass takes and takes that off the delay once a pass of its own
 loop, so a pass of the two loops has to cost the same. SGI's are both a branch and its delay slot. Ours are both a
-subtraction and a branch with an empty delay slot, as the compiler writes them.
+subtraction and a branch with an empty delay slot, as the compiler writes them. They also have to run from the same
+memory: SGI's calls stay in their caller's segment, and a little-endian image, whose translated code is in cached RAM,
+has this routine there too.
 
 ## Caller's address (0xbfc3e230)
 

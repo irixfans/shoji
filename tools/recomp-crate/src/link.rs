@@ -1064,7 +1064,9 @@ fn link_program(
 
     let package = kind.krate();
     // a vector slot's `j` cannot leave the flash, so what it names stays
-    let ram_routines: Vec<&String> = translated.iter().filter(|n| !slots.iter().any(|s| s.2 == **n)).collect();
+    let mut ram_routines: Vec<&String> = translated.iter().filter(|n| !slots.iter().any(|s| s.2 == **n)).collect();
+    // times the loop its translated caller runs, which costs far more from the uncached flash
+    ram_routines.extend(hand.iter().filter(|n| *n == "counter_delay"));
     let ram = packed_at.as_ref().map(|at| (at, ram_routines.as_slice()));
     let mut flags = vec!["-Zlocation-detail=none"];
     flags.extend(codegen_flags(kind));
