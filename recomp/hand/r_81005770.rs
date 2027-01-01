@@ -9,7 +9,7 @@ extern "C" {
 /// # Safety
 /// Start-up code on an O2 only: it sets up the caches underneath its caller.
 #[no_mangle]
-pub unsafe extern "C" fn cache_init_maybe_sc() {
+pub unsafe extern "C" fn cache_init_maybe_sc(_unread: i32) {
     use core::ptr::{read_volatile, write_volatile};
 
     let word = |address: u32| address as *mut u32;

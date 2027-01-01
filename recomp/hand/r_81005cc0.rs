@@ -9,7 +9,7 @@ extern "C" {
 /// # Safety
 /// Start-up code on an O2 only: it sets up the caches underneath its caller.
 #[no_mangle]
-pub unsafe extern "C" fn cache_init_with_sc() {
+pub unsafe extern "C" fn cache_init_with_sc(_unread: i32) {
     use core::ptr::write_volatile;
 
     // the decoder leaves its argument alone, and the secondary cache set-up takes the same word

@@ -161,7 +161,8 @@ bridge). The values are unused; the reads are the effect, since each waits for t
 
 Both read Config and pass it to the primary cache decoder (0x81005b14), which records sizes and line sizes in RAM and
 leaves its argument register as it found it. Both then use that word again: the set-ups depend on it, though the calling
-convention does not promise it. Both preserve `at`, `a0` and `t0` to `t2` for their caller; compiled callers do not need that.
+convention does not promise it. Their caller leaves 0x8106003c in the argument register, which neither reads. Both
+preserve `at`, `a0` and `t0` to `t2` for their caller; compiled callers do not need that.
 
 The R5000 set-up stores half the data and instruction cache sizes (0x81060034, 0x81060030) at 0x81060060 and 0x81060064.
 When Config bit 17 (no secondary cache) is clear and bits 21:20 are 0 to 2, the secondary size 512 KB shifted left by
@@ -174,14 +175,15 @@ and installs 0x81005a40 at 0x810600f0, 0x81005d48 at 0x810600f4 and 1 at 0x81060
 
 ## Cache set-up, RM7000 (0x81006b0c)
 
-No argument. Passes Config to the primary cache decoder (0x81005b14) and stores a quarter of the data cache's size
-(0x81060034) at 0x8106006c. From its uncached alias: TagHi and TagLo 0, Config bit 3 (secondary cache) set, index store
-tag (0x0b) on the 256 KB of lines at 0x80000000 in steps of 32, then bit 3 cleared. Back in cached space it clears bit 12
-(tertiary cache) and reads Config again: with bit 31 clear, 0x40000 goes to 0x81060040 and 32 to 0x81060050; with bit 17
-clear, the secondary size 512 KB shifted left by bits 21:20 goes to 0x81060038 and 0x8106003c, its line size 32 to
-0x8106004c, 31 to 0x8106005c and 0x81072130, and 0 to 0x81060070. It then copies 20 cache routine pointers into place
-(0x81005c8c), fills the 10 words at 0x810600c8 with the empty routine (0x81005e20), and installs 0x81006a4c at
-0x81060078, 0x81006aac at 0x810600a0, 0x81006d78 at 0x810600f0 and 0x81006e24 at 0x810600f4.
+No argument that it reads; the caller leaves 0x8106003c there, as for the two above. Passes Config to the primary cache
+decoder (0x81005b14) and stores a quarter of the data cache's size (0x81060034) at 0x8106006c. From its uncached alias:
+TagHi and TagLo 0, Config bit 3 (secondary cache) set, index store tag (0x0b) on the 256 KB of lines at 0x80000000 in
+steps of 32, then bit 3 cleared. Back in cached space it clears bit 12 (tertiary cache) and reads Config again: with bit
+31 clear, 0x40000 goes to 0x81060040 and 32 to 0x81060050; with bit 17 clear, the secondary size 512 KB shifted left by
+bits 21:20 goes to 0x81060038 and 0x8106003c, its line size 32 to 0x8106004c, 31 to 0x8106005c and 0x81072130, and 0 to
+0x81060070. It then copies 20 cache routine pointers into place (0x81005c8c), fills the 10 words at 0x810600c8 with the
+empty routine (0x81005e20), and installs 0x81006a4c at 0x81060078, 0x81006aac at 0x810600a0, 0x81006d78 at 0x810600f0
+and 0x81006e24 at 0x810600f4.
 
 **Unrun.** No test bench has an RM7000, so this one is checked against its reading only.
 

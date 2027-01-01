@@ -138,6 +138,21 @@ pub unsafe extern "C" fn action_caller(action: u32) {
     run_boot_action(action);
 }
 "#),
+    // one of the cache set-ups, whose callers pass what they leave in the argument register
+    (0x8100_40c0, r#"extern "C" {
+    fn cache_init_with_sc(arg0: i32);
+    fn cache_init_maybe_sc(arg0: i32);
+    fn init_caches(arg0: i32);
+}
+#[no_mangle]
+pub unsafe extern "C" fn cache_caller(kind: i32) {
+    match kind {
+        4 => cache_init_with_sc(0),
+        35 => cache_init_maybe_sc(0),
+        _ => init_caches(0),
+    }
+}
+"#),
     // and one of the stack switch
     (0x8100_0380, r#"extern "C" {
     fn call_on_fresh_stack(a: u32, b: u32, c: u32, f: Option<unsafe extern "C" fn() -> i32>, top: *mut u8) -> i32;
