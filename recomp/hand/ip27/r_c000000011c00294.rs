@@ -11,7 +11,7 @@ extern "C" {
 /// Only the runtime's `monitor_entry` may call it, on the monitor's stack, which lies inside the image.
 #[no_mangle]
 pub unsafe extern "C" fn recomp_monitor_start(argument: u64, top: u64) {
-    const RESTART_MAGIC: usize = 0xc000_0000_11f5_cb30;
+    const RESTART_MAGIC: usize = 0xc000_0000_11f4_cb30;
     const SAVED_STACK: usize = 0xc000_0000_11eb_f948;
     clear_perf_counters();
     let start = core::ptr::addr_of!(recomp_image_end) as usize;

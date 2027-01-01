@@ -1,3 +1,7 @@
+extern "C" {
+    fn monitor_stack_top() -> i64;
+}
+
 /// Lights a lamp, maps the monitor's 24 megabytes over node memory, sets the local alias size and returns the top of
 /// the monitor's stack. SGI's returns through the mapped alias of its caller; ours just returns.
 ///
@@ -29,6 +33,8 @@ pub unsafe extern "C" fn recomp_monitor_map(_node: u64) -> u64 {
         low += 0x2_0000;
     }
     recomp_rt::dmtc0::<10>(0);
+    // asked for before the write: left in the call's delay slot, the write faults under Unicorn
+    let top = monitor_stack_top() as u64;
     core::ptr::write_volatile((BEDROCK + 0x28) as usize as *mut u64, 2u64.to_be());
-    0xc000_0000_1312_f068
+    top
 }

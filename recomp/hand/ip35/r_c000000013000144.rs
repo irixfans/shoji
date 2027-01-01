@@ -5,5 +5,5 @@
 #[no_mangle]
 pub unsafe extern "C" fn recomp_monitor_stack() -> u64 {
     let id = core::ptr::read_volatile(0x9200_0000_0160_0000u64 as usize as *const u64);
-    0xa800_0000_0312_f060 + ((u64::from_be(id) & 0xff_0000_0000) << 1)
+    0xa800_0000_0311_f060 + ((u64::from_be(id) & 0xff_0000_0000) << 1)
 }

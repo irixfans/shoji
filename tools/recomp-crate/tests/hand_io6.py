@@ -17,13 +17,15 @@ IMAGE = os.environ["IMAGE"]
 # where each monitor is mapped from and to, one entry's span, its page mask, node shift and what a restart reads
 VA, PA, STEP, MASK, SHIFT, MAGIC, SAVED = {
     "io6": (0xC000000011C00000, 0x01C00000, 0x200000, 0x1FFFFF, 32, 0x11F54A70, 0x11EC75F8),
-    "ip27": (0xC000000011C00000, 0x01C00000, 0x200000, 0x1FFFFF, 32, 0x11F5CB30, 0x11EBF948),
+    "ip27": (0xC000000011C00000, 0x01C00000, 0x200000, 0x1FFFFF, 32, 0x11F4CB30, 0x11EBF948),
     "ip35": (0xC000000013000000, 0x03000000, 0x800000, 0x7FFFFF, 33, 0x13A7A460, 0x13970B80),
 }[IMAGE]
 # the node number as each monitor's Hub or Bedrock reports it, and the physical page its temporary stack is in
-# the IO6's stack top is a stand-in's; the others return their own
-TOP = {"io6": 0xFFFFFFFF80480000, "ip27": 0xC000000011CB13A0, "ip35": 0xC00000001312F068}[IMAGE]
-NODE_AT, NODE, STACK = 0x1600000, {"ip35": 1 << 32}.get(IMAGE, 1 << 8), PA + (0x120000 if IMAGE == "ip35" else 0xB0000)
+# the stack top is a stand-in's
+TOP = 0xFFFFFFFF80480000
+NODE_AT, NODE = 0x1600000, 1 << 32 if IMAGE == "ip35" else 1 << 8
+# the top SGI's routine gives, which the temporary stack is the node memory alias of
+STACK = {"io6": 0x11CA7478, "ip27": 0x11CA13A0, "ip35": 0x1311F068}[IMAGE] - (VA & 0x1FFFFFFF) + PA
 
 
 class Monitor(Machine):
@@ -35,7 +37,7 @@ class Monitor(Machine):
         self.uc.hook_add(unicorn.UC_HOOK_TLB_FILL, self.translate)
         self.uc.mem_map(0x800000, 0x1800000)
         self.uc.mem_map(0x10000000, 0x10000)
-        for page in {p & ~0xFFFF for p in (MAGIC, SAVED, STACK, *([] if IMAGE == "io6" else [(TOP & 0x1FFFFFFF) - 0x2000, TOP & 0x1FFFFFFF])) if not 0x800000 <= p < 0x2000000}:
+        for page in {p & ~0xFFFF for p in (MAGIC, SAVED, STACK) if not 0x800000 <= p < 0x2000000}:
             self.uc.mem_map(page, 0x10000)
         self.cp0.update({n: 0 for n in (0, 2, 3, 5, 10, 13, 21)})
         # BEV, as the CPU PROM leaves it
@@ -123,6 +125,13 @@ class Entry(unittest.TestCase):
     def test_uses_the_other_lamps_when_the_flash_says_so(self):
         log = Monitor(1).boot()
         self.assertEqual([e[1:] for e in log if e[0] == "hub"][:2], [(0xA200A0, 0x55), (0xA200C0, 0xAA)])
+
+    def test_starts_on_the_node_memory_under_the_stack(self):
+        m = Monitor(0)
+        m.put(29, CALLER)
+        m.put(31, 0x4000)
+        m.uc.emu_start(SYM["recomp_monitor_stack"], 0x4000)
+        self.assertEqual(m.reg(2), 0xA800000000000000 + (1 << SHIFT) + (STACK & ~15))
 
     def test_zeroes_from_the_image_end_and_keeps_what_a_restart_reads(self):
         m = Monitor(0)

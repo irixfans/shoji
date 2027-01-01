@@ -50,7 +50,7 @@ const IP35_COPIES: &[&str] = &[
 ];
 
 // what the reset routines call that is translated, or not there yet; hand_ip27.py sees the calls
-const STAND_INS: &[&str] = &["init_i2c_controller", "start_node_timer", "run_prom_main", "clear_perf_counters", "monitor_main"];
+const STAND_INS: &[&str] = &["init_i2c_controller", "start_node_timer", "run_prom_main", "clear_perf_counters", "monitor_stack_top", "monitor_main"];
 
 const IP35_ROUTINES: &[&str] = &[
     "clear_icache",
@@ -106,7 +106,7 @@ fn the_ip27_hand_written_routines_behave_in_both_byte_orders() {
 
 #[test]
 fn the_ip35_hand_written_routines_behave_in_both_byte_orders() {
-    check(&recomp_crate::images::IP35, IP35_ROUTINES, &["start_node_timer", "run_prom_main", "clear_perf_counters", "monitor_main"]);
+    check(&recomp_crate::images::IP35, IP35_ROUTINES, &["start_node_timer", "run_prom_main", "clear_perf_counters", "monitor_stack_top", "monitor_main"]);
 }
 
 fn check(image: &recomp_crate::images::Image, routines: &[&str], stand_ins: &[&str]) {
