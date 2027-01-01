@@ -266,12 +266,14 @@ them. The IO6's and IP35's ARCS Halt, PowerDown, Restart, Reboot and EnterIntera
 `hand/ip35` with it, and the same test runs them over stand-ins.
 
 The IP27's are in `hand/ip27`, with [their own spec](../docs/research/specs/spec-fw-recomp-hand-ip27.md):
-the cache clears, self-tests, the cache-as-RAM fill, the register dump and both programs' fault buffers. The IP27's and IP35's TLB routines, which run part of the way
-from the boot flash's uncached alias, have [a spec of their own](../docs/research/specs/spec-fw-recomp-hand-tlb.md).
+the cache clears, self-tests, the cache-as-RAM fill, the register dump and both programs' fault buffers. The IP27's and
+IP35's TLB routines, which run part of the way from the boot flash's uncached alias, have
+[a spec of their own](../docs/research/specs/spec-fw-recomp-hand-tlb.md).
 The reset entry is `rt/`'s (the crate's `ip27-reset` feature), with its Rust half listed at 0x1cd8
 ([spec](../docs/research/specs/spec-fw-recomp-reset-ip27.md)).
 The IP35's in `hand/ip35` are the CP0 and FP register moves by register number, the instruction cache pinning (which does
-nothing yet), two secondary cache tag stores, the same entry under its own feature (`ip35-reset`) and Rust half
+nothing yet), two secondary cache tag stores, the loop the other processors wait for a launch in, the same entry under
+its own feature (`ip35-reset`) and Rust half
 ([spec](../docs/research/specs/spec-fw-recomp-reset-ip35.md)), and the second program's copies of the fault buffer
 routines. `tools/recomp-crate/tests/hand_ip27.rs` links and runs both.
 
@@ -304,7 +306,8 @@ tools/bootslot/bootslot tools/recomp-image/build-image ip35 --diagnostic -w DIR 
 
 The same command for the IP35 CPU PROM, on your own 6.210 `ip35prom.img` (or `IP35PROM_IMAGE`). It prints
 `DIR/ip35-translated-be.bin`, big-endian only, and lists the traps of the flash program and of the second program. The
-check alone takes about four hours on 16 processors, and it has not yet completed end to end at the pinned commits.
+whole build took 80 minutes on 16 processors at the pinned commits. The PROM it prints stops before it loads the second
+program, and [the notebook](../docs/notebooks/recomp-origin.md) has what each boot needs.
 
 ## The Octane's (IP30) PROM
 

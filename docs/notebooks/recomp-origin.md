@@ -1,5 +1,82 @@
 # Origin PROMs from the decompile-to-Rust pipeline
 
+## 2027-01-01: our IP35 PROM reaches the menu, with one lost argument worked around
+
+All images here are diagnostic: failing units taken as passing, missing routines as traps. No proof of a working PROM.
+QEMU `bd78d032e02e`, `-M origin300 -smp 2 -m 512M`, serial only, so no screenshots.
+
+`build-image ip35 --diagnostic` completes now, per-routine check included (sgi-retools `61adca0`, chips `e3d12ee900ee`,
+80 minutes). Of 4520 units 4125 pass, 259 differ, 97 cannot be checked and 39 match as far as the original runs. Nine
+missing routines trap in the flash program and eight in the second. The second program's stream takes 566,147 of the
+656,023 bytes SGI's has. Against the check of sgi-retools `7e04a4c` with the old facts, 53 units are gained and two
+lost: 0xc0000000130211d4 (a return value) and 0xc00000001fc43194 (an argument of a failure message). The flash probe at
+0xc00000001fc132f0, which read its registers in another order, passes.
+
+### What each boot does
+
+| Image | Gets to |
+|---|---|
+| `build-image`'s (`500e4ac57fc4...`) | `becoming partition master`. In an earlier link the second processor faulted there in `strlen`, on the lost argument |
+| the same, with the `%s` of `Local %s entering slave loop` replaced in the image (`3958e9f4fd9d...`) | the System Maintenance Menu, all diagnostics passed, both processors, the disk found. The command monitor answers `hinv`; the first disk read faults |
+| that, linked with the routine pointers the facts call unsure taken as sure (`2d83c4e9a849...`) | Start System loads the IRIX kernel from disk and both processors run it. It prints nothing and waits in a loop. SGI's PROM on the same machine and disk reaches the login prompt |
+
+Review then changed the second processor's wait loop and the resets' FrameMask. A relink from the same units with the
+same replacement (`a2b99a5ab7ad...`), booted without a disk, still reaches the menu with both processors. The IRIX start
+was not repeated with it.
+
+The second one's serial console:
+
+```
+No other nodes present; becoming partition master
+\Local LL entering slave loop
+Loading BASEIO prom .......................		DONE
+
+BASEIO PROM Monitor SGI Version 6.210  built 02:30:38 PM Aug 26, 2004 (BE64)
+2 CPUs on 1 nodes found.
+...
+Walking SCSI Adapter 0, (pci id 1)
+1+ Device Vendor Product: QEMU QEMU HARDDISK
+...
+DIAG RESULTS:
+         ALL DIAGS PASSED.
+**** End System Configuration and Diagnostics Summary ****
+
+
+System Maintenance Menu
+
+1) Start System
+...
+Option? 5
+Command Monitor.  Type "exit" to return to the menu.
+>> hinv
+System  SGI-IP35
+2 500 MHz IP35 Processors
+```
+
+### What stopped it, in order
+
+1. The monitor's stack top was 64 KB too high, in data, on the IP35 and the IP27: the constant was read from a
+   load-and-add pair without the borrow. This was not what failed the SCSI tests, as first guessed.
+2. The monitor's ARCS exits had no unit that could work. They are [written by
+   hand](../research/specs/spec-fw-recomp-entry-io6.md#the-arcs-ways-out), and our monitor under SGI's CPU PROM got to the
+   menu, with the SCSI memory and DMA tests failing.
+3. The second processor trapped in vector slot 0x10. Its [wait for a
+   launch](../research/specs/spec-fw-recomp-reset-ip35.md#waiting-for-a-launch-vector-slot-0x10-at-0x14b4-and-0x4474) is
+   written by hand. At the size setting the image is built with, a first version with a Rust loop around the whole wait
+   saved registers on the stack it must not have; it now starts again by a jump.
+4. The QLogic register write at 0xc000000013092d1c had lost its fourth argument and wrote 0 to every register, because
+   its switch cases were listed as another routine. Putting the argument back by hand in a scratch image passed the
+   tests; the pinned sgi-retools does it.
+
+### Open
+
+- `printf` at 0xc00000001fc61aec loses its second argument, a translation fault. It is all that keeps the image
+  `build-image` prints from the menu.
+- The pointer at 0xc00000001313aa50, the disk driver's strategy routine, is marked unsure in the facts, so the link
+  leaves SGI's address in it.
+- IRIX is silent after it loads. What it waits for is not known.
+- The debug monitor's entry and eight other flash routines still trap.
+
 ## 2026-12-31: the IP35 flash program loads the monitor as far as gunzip's tables
 
 Diagnostic boots, no proof of a working PROM. Units of sgi-retools `1e96b3c` with chips `fd9fbe2ff09a`, every unit taken
