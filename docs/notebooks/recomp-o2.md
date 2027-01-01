@@ -1,5 +1,27 @@
 # O2 PROM from the decompile-to-Rust pipeline
 
+## 2027-01-01: the fixed translator, six linked units still fail the check
+
+sgi-retools 7904d11fb5b8, chips 85a1c075d6d6, with the bench's recorded calls. Of 1,430 units 1,405 pass, 15 differ and
+10 are unchecked, against 1,377, 30 and 21 of 1,428 before. Nine of the 25 that do not pass are written by hand. Of the
+firmware's translated units, 0x81007220, 0x8100bb3c, 0x81010fb8, 0x810147e8, 0x81016a90 and 0x8103a76c do not pass and
+are linked. 0x8103a76c (`panic`) passed before. Its translation is the same; the check now sees that the third panic
+does not store its count before it spins.
+
+Both images are diagnostic: the 25 units that do not pass are taken as passing. No routine is missing or traps. The
+check runs the units big-endian in both builds, so the little-endian routines are not yet checked at these commits.
+
+The first link failed. The unit for 0x81000820 calls the flash's first instruction by the name of SGI's first stage,
+which brought that stage in without its data, and the three hand-written cache set-ups lacked the argument their caller
+now passes. The first is now written by hand and the others take it.
+
+The images of an earlier commit, sgi-retools 7d9ba8809da8, passed 1,389 units and failed both boot checks: each took a
+bad read in `dk_dispatch`, because `Open` no longer passed the second argument, set before a switch. Behind that the
+little-endian image hung in the startup tune. Our crate builder had stopped moving partial reads for a little-endian
+CPU, so every audio codec register was written as 0. The check saw neither fault.
+
+The images of 7904d11fb5b8 have not been booted yet.
+
 ## 2027-01-01: why 34 linked units fail the check
 
 Same commits as the entry below. Each failing unit that the image links was traced to a cause, by changing the unit or
