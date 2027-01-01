@@ -82,3 +82,17 @@ second programs. The same `monitor_entry` runs it, over `recomp/hand/ip27` and `
 | Main routine | 0x7cd2c | 0xe40d4 |
 
 The offset 0x28 write is 2 in both.
+
+The IP35's has the [ARCS ways out](#the-arcs-ways-out) too, from reading 0x260 to 0x668: the same steps and the same
+differences in ours, over `recomp/hand/ip35`. The IP27's are not written.
+
+| | IP35 6.210 |
+|---|---|
+| Halt, PowerDown, Restart, Reboot, EnterInteractiveMode slots | 0x260, 0x26c, 0x278, 0x284, 0x290 |
+| Shared tail, step 7 | 0x390, 0x454 |
+| The word that has to be zero for the short way | 0xc000000013971d00 |
+| The monitor's own code, for ours | the 24 megabytes it is mapped at |
+| Soft initialisation | 0xe21a8 |
+| Actions: Halt, PowerDown, Restart, Reboot, menu | 0xd4f68, 0xd4eec, 0xd4df4, 0xe1cc0, 0xd4b5c |
+| Cache sizes, secondary cache flush, command loop | 0xe52c4, 0xe541c, 0xd4d5c |
+| The `init` command's entry, step 6 | 0x51c, which ours has |

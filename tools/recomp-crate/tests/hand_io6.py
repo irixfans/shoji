@@ -155,11 +155,11 @@ class Entry(unittest.TestCase):
 
 
 CALLEES = ("halt_message", "power_down", "restart", "reboot", "menu", "soft_init", "cache_geometry", "flush_scache", "command_loop")
-FLAG = 0x11EC7B78
+FLAG = 0x13971D00 if IMAGE == "ip35" else 0x11EC7B78
 INSIDE, OUTSIDE = VA + 0x82C50, 0xA800000000300000
 
 
-@unittest.skipUnless(IMAGE == "io6", "only the base I/O monitor's ways out are here")
+@unittest.skipIf(IMAGE == "ip27", "its ways out are not written")
 class Exits(unittest.TestCase):
     def leave(self, name, caller=OUTSIDE, magic=0xFEEDDEAD, flag=0, calls=12, stop=None, lose_magic=None):
         """Calls `name` and returns the monitor and what it called, with the stack pointer each call came with.
@@ -173,7 +173,7 @@ class Exits(unittest.TestCase):
         m.uc.mem_write(FLAG, struct.pack(E + "I", flag))
         m.uc.reg_write(mc.UC_MIPS_REG_F1, 0x1234)
         # whether CU1 was set at each dmtc1 $f1: Status starts with it clear, and hardware would fault
-        m.fpu = []
+        m.fpu, m.at = [], None
         seen = []
         lost = []
         at = {SYM["sn_" + n] & 0x1FFFFFFF: n for n in CALLEES}
@@ -183,7 +183,9 @@ class Exits(unittest.TestCase):
             if w >> 26 == 0x11 and w >> 21 & 31 == 5 and w >> 11 & 31 == 1:
                 m.fpu.append(bool(m.cp0[12] & 1 << 29))
             callee = at.get(pc & 0x1FFFFFFF)
-            if callee is None:
+            # Unicorn reports an instruction again when it retries it after filling the TLB
+            again, m.at = m.at == pc, pc
+            if callee is None or again:
                 return
             seen.append((callee, m.reg(29), m.reg(4)))
             if callee == lose_magic and not lost:
@@ -231,6 +233,13 @@ class Exits(unittest.TestCase):
             m, seen = self.leave(name)
             self.assertEqual([s[0] for s in seen],
                              ["soft_init", action, "cache_geometry", "flush_scache", "command_loop"])
+
+    @unittest.skipUnless(IMAGE == "ip35", "the IO6's has no routine")
+    def test_init_starts_the_monitor_over(self):
+        m, seen = self.leave("arc_init", magic=0)
+        self.assertEqual([s[0] for s in seen],
+                         ["soft_init", "menu", "menu", "soft_init", "menu", "cache_geometry", "flush_scache", "command_loop"])
+        self.on_stack(seen[0][1], TOP - 4128)
 
     def test_an_action_that_loses_the_magic_ends_in_the_menu_of_a_restarted_monitor(self):
         for name, action in (("arc_halt", "halt_message"), ("arc_reboot", "reboot")):

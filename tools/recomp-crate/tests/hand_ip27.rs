@@ -81,6 +81,24 @@ const IP35_ROUTINES: &[&str] = &[
     "store_scache_tag_36",
 ];
 
+const IP35_STAND_INS: &[&str] = &[
+    "start_node_timer",
+    "run_prom_main",
+    "clear_perf_counters",
+    "monitor_stack_top",
+    "monitor_main",
+    // the monitor's ways out, which hand_io6.rs runs, call the rest
+    "sn_halt_message",
+    "sn_power_down",
+    "sn_restart",
+    "sn_reboot",
+    "sn_menu",
+    "sn_soft_init",
+    "sn_cache_geometry",
+    "sn_flush_scache",
+    "sn_command_loop",
+];
+
 // the pattern tables are SGI's data; hand_ip27.py puts its own there
 const SCRIPT: &str = "ENTRY(clear_icache)
 SECTIONS {
@@ -106,7 +124,7 @@ fn the_ip27_hand_written_routines_behave_in_both_byte_orders() {
 
 #[test]
 fn the_ip35_hand_written_routines_behave_in_both_byte_orders() {
-    check(&recomp_crate::images::IP35, IP35_ROUTINES, &["start_node_timer", "run_prom_main", "clear_perf_counters", "monitor_stack_top", "monitor_main"]);
+    check(&recomp_crate::images::IP35, IP35_ROUTINES, IP35_STAND_INS);
 }
 
 fn check(image: &recomp_crate::images::Image, routines: &[&str], stand_ins: &[&str]) {

@@ -8,3 +8,12 @@
 0xc0000000130e40d4	monitor_main
 0xc0000000130e5b64	setfault
 0xc0000000130e5bcc	restorefault
+0xc0000000130d4f68	sn_halt_message
+0xc0000000130d4eec	sn_power_down
+0xc0000000130d4df4	sn_restart
+0xc0000000130e1cc0	sn_reboot
+0xc0000000130d4b5c	sn_menu
+0xc0000000130e21a8	sn_soft_init
+0xc0000000130e52c4	sn_cache_geometry
+0xc0000000130e541c	sn_flush_scache
+0xc0000000130d4d5c	sn_command_loop

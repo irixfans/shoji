@@ -53,7 +53,7 @@ global_asm!(
     ".set push",
     ".set noreorder",
     ".globl arc_enter_interactive_mode",
-    // weak: the CPU PROMs' monitors have no such routine
+    // weak: the IP27's monitor has no such routine
     ".weak recomp_arc_exit",
     "arc_enter_interactive_mode:",
     "dla $25, recomp_arc_exit",
