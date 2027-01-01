@@ -183,7 +183,7 @@ title = "O2"
 command = '''
 qemu-system-mips64 \
   -M o2,rom-image=firmware/rebuilt-prom/prom.bin,rom-size=524288,rom-offset=0,rom-pad-byte=238,rom-at29c040a-protection=disabled,rom-at29c040a-lower-lock=unlocked,rom-at29c040a-upper-lock=unlocked,emu-id=42,processor=r5000-200mhz-1mb,password-clear-input=0 \
-  -cpu R5000,x-r5000-ec=3,x-r5000-ep=5,big-endian=off -m 1G -accel tcg,thread=single -icount shift=4,sleep=on \
+  -cpu R5000,x-r5000-ec=3,x-r5000-ep=5,big-endian=off -object memory-backend-memfd,id=ram,size=1G -machine memory-backend=ram -accel tcg,thread=single -icount shift=4,sleep=on \
   -drive if=none,id=d0,file={chd},format=chd -device scsi-hd,bus=aic0.0,scsi-id=1,drive=d0 \
   -serial stdio'''
 build_env = {BOOT_QEMU_EXTRA = "-icount shift=4,sleep=on"}
@@ -194,7 +194,7 @@ family = "ip27"
 title = "Origin 200"
 setup = "rad4"
 command = '''
-qemu-system-mips64 -M origin200 -m 128M -smp 1 -bios firmware/devarc/flash-origin200.bin -S \
+qemu-system-mips64 -M origin200 -object memory-backend-memfd,id=ram,size=128M -machine memory-backend=ram -smp 1 -bios firmware/devarc/flash-origin200.bin -S \
   -drive if=none,id=d0,file={chd},format=chd -device scsi-hd,bus=scsi.0,scsi-id=1,drive=d0 \
   -device psitech-rad4,addr=5 -monitor stdio'''
 monitor = ["qom-set /machine x-cpu-byte-order little", "cont"]
@@ -205,7 +205,7 @@ family = "ip27"
 title = "Origin 2000"
 setup = "origin2000-rad4km"
 command = '''
-qemu-system-mips64 -M origin2000-deskside,nodes=1,baseio-preset=io6g -m 128M -smp 1 -bios firmware/devarc/flash-origin2000.bin -S \
+qemu-system-mips64 -M origin2000-deskside,nodes=1,baseio-preset=io6g -object memory-backend-memfd,id=ram,size=128M -machine memory-backend=ram -smp 1 -bios firmware/devarc/flash-origin2000.bin -S \
   -drive if=none,id=d0,file={chd},format=chd -device scsi-hd,bus=scsi.0,scsi-id=1,drive=d0 \
   -device sgi-pci-carrier,slot=io2,id=io2 -device psitech-rad4,bus=io2.0,addr=0,product=rad4-km -monitor stdio'''
 monitor = ["qom-set /machine x-cpu-byte-order little", "cont"]
@@ -215,7 +215,7 @@ id = "origin300"
 family = "ip35"
 title = "Origin 300"
 command = '''
-qemu-system-mips64 -M origin300 -cpu R14000 -m 512M -smp 2 -bios firmware/devarc/flash-origin300.bin -S \
+qemu-system-mips64 -M origin300 -cpu R14000 -object memory-backend-memfd,id=ram,size=512M -machine memory-backend=ram -smp 2 -bios firmware/devarc/flash-origin300.bin -S \
   -device qlogic-isp1040,bus=head-e.0,addr=1,id=isp0 \
   -drive if=none,id=d0,file={chd},format=chd -device scsi-hd,bus=isp0.0,scsi-id=1,drive=d0 \
   -device cirrus-vga,bus=head-e.0,addr=2,romfile= -device usb-kbd -device usb-mouse -monitor stdio'''
@@ -227,7 +227,7 @@ family = "ip35"
 title = "Fuel"
 setup = "fuel-vpro"
 command = '''
-qemu-system-mips64 -M fuel,nodes=1 -cpu R14000 -m 512M -smp 1 -bios firmware/devarc/flash-fuel.bin -S \
+qemu-system-mips64 -M fuel,nodes=1 -cpu R14000 -object memory-backend-memfd,id=ram,size=512M -machine memory-backend=ram -smp 1 -bios firmware/devarc/flash-fuel.bin -S \
   -drive if=none,id=d0,file={chd},format=chd -device scsi-hd,bus=scsi.0,scsi-id=1,drive=d0 \
   -device sgi-odyssey,slot=widget-13,product=v12 -monitor stdio'''
 monitor = ["qom-set /machine x-cpu-byte-order little", "cont"]
@@ -237,7 +237,7 @@ id = "origin350"
 family = "ip35"
 title = "Origin 350"
 command = '''
-qemu-system-mips64 -M origin350,nodes=1,nvram0=n,nvram0-clock=c -cpu R16000 -m 2G -smp 4 -bios firmware/devarc/flash-origin350-tezro-onyx350.bin -S \
+qemu-system-mips64 -M origin350,nodes=1,nvram0=n,nvram0-clock=c -cpu R16000 -object memory-backend-memfd,id=ram,size=2G -machine memory-backend=ram -smp 4 -bios firmware/devarc/flash-origin350-tezro-onyx350.bin -S \
   -drive if=none,id=d0,file={chd},format=chd -device scsi-hd,bus=scsi.0,scsi-id=1,drive=d0 \
   -device cirrus-vga,bus=pic-pic-head-0.0,addr=2,romfile= -monitor stdio \
   -blockdev driver=file,filename=firmware/devarc/nvram0.raw,node-name=n -blockdev driver=file,filename=firmware/devarc/nvram0-clock.raw,node-name=c'''
@@ -249,7 +249,7 @@ family = "ip35"
 title = "Tezro"
 setup = "tezro-vpro"
 command = '''
-qemu-system-mips64 -M tezro,nodes=1,nvram0=n,nvram0-clock=c -cpu R16000 -m 4G -smp 4 -bios firmware/devarc/flash-origin350-tezro-onyx350.bin -S \
+qemu-system-mips64 -M tezro,nodes=1,nvram0=n,nvram0-clock=c -cpu R16000 -object memory-backend-memfd,id=ram,size=4G -machine memory-backend=ram -smp 4 -bios firmware/devarc/flash-origin350-tezro-onyx350.bin -S \
   -drive if=none,id=d0,file={chd},format=chd -device scsi-hd,bus=scsi.0,scsi-id=1,drive=d0 \
   -device sgi-odyssey,slot=widget-12,product=v12 -monitor stdio \
   -blockdev driver=file,filename=firmware/devarc/nvram0.raw,node-name=n -blockdev driver=file,filename=firmware/devarc/nvram0-clock.raw,node-name=c'''
@@ -261,7 +261,7 @@ family = "ip35"
 title = "Onyx 350"
 setup = "onyx350-kona"
 command = '''
-qemu-system-mips64 -M onyx350,nodes=1,nvram0=n,nvram0-clock=c -cpu R16000 -m 8G -smp 4 -bios firmware/devarc/flash-origin350-tezro-onyx350.bin -S \
+qemu-system-mips64 -M onyx350,nodes=1,nvram0=n,nvram0-clock=c -cpu R16000 -object memory-backend-memfd,id=ram,size=8G -machine memory-backend=ram -smp 4 -bios firmware/devarc/flash-origin350-tezro-onyx350.bin -S \
   -drive if=none,id=d0,file={chd},format=chd -device scsi-hd,bus=scsi.0,scsi-id=1,drive=d0 \
   -device sgi-kona,slot=widget-10,product=ir4 -monitor stdio \
   -blockdev driver=file,filename=firmware/devarc/nvram0.raw,node-name=n -blockdev driver=file,filename=firmware/devarc/nvram0-clock.raw,node-name=c'''

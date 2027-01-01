@@ -80,13 +80,31 @@ class Guides(unittest.TestCase):
         for id, title in (("fuel", "Fuel"), ("origin350", "Origin 350"), ("tezro", "Tezro"), ("onyx350", "Onyx 350")):
             with self.subTest(id):
                 row = next(l for l in guide.splitlines() if l.startswith(f"| {title} | `"))
-                _, machine, cpus, firmware, display = [c.strip().strip("`") for c in row.strip("|").split("|")]
+                _, machine, cpus, memory, firmware, display = [c.strip().strip("`") for c in row.strip("|").split("|")]
                 command = self.disk(id)["command"]
                 argv = shlex.split(command.format(chd="x.chd"))
                 self.assertEqual(argv[argv.index("-M") + 1].split(",nvram0=")[0], machine)
-                self.assertIn(cpus, command)
+                for word in ("-cpu " + argv[argv.index("-cpu") + 1], "-smp " + argv[argv.index("-smp") + 1]):
+                    self.assertIn(word, cpus)
+                self.assertIn(f",size={memory} ", command)
                 self.assertIn(f"-bios firmware/devarc/{firmware}", command)
                 self.assertIn(display, command)
+
+
+class GuestMemory(unittest.TestCase):
+    """QEMU asks for huge pages on the memory `-m` gives it, and NT on two processors then stops more often; a memfd takes none."""
+
+    def test_every_qemu_command_takes_guest_memory_from_a_memfd(self):
+        cfg = release.load_config()
+        commands = [d["command"] for d in cfg["disk"]]
+        for name in release.user_pages(cfg):
+            commands += re.findall(r"```(?:sh)?\n(.*?)```", (REPO / "docs/release" / name).read_text(), re.S)
+        commands = [c for c in commands if "qemu-system-mips64" in c]
+        self.assertGreater(len(commands), 8)
+        for command in commands:
+            with self.subTest(command=command):
+                self.assertNotIn(" -m ", flat(command))
+                self.assertRegex(flat(command), r"-object memory-backend-memfd,id=ram,size=\d+[MG] -machine memory-backend=ram ")
 
 
 class Arguments(unittest.TestCase):

@@ -31,6 +31,10 @@ The disk holds Microsoft's Windows NT 4.0 Workstation. At the logon screen, clic
 as Administrator with no password; the computer name is `PROBE`. If your desktop takes Ctrl+Alt+Del for itself, type `sendkey ctrl-alt-delete` at QEMU's
 `(qemu)` prompt instead. Do not connect it to a network you care about.
 
+The QEMU commands give the guest its memory with `-object memory-backend-memfd` instead of `-m`, so that Linux keeps it off transparent huge
+pages, with which Windows NT on two processors stops more often. To change the memory size, change `size=`. This works where
+`/sys/kernel/mm/transparent_hugepage/shmem_enabled` shows `[never]`, the usual default, or `[deny]`; any other setting gives the guest huge pages again.
+
 While it runs, the emulator keeps your changes in a second file beside the disk, `DISK.chd.diff.chd`. To stop, shut NT down, then type
 `quit` at the `(qemu)` prompt and wait: QEMU folds the changes into the disk, which takes about a minute and shows a percentage. Killing it
 instead leaves the disk unchanged and the extra files beside it. Stopping iris with Ctrl+C also leaves the disk unchanged and keeps the `.diff.chd` file.
@@ -47,7 +51,7 @@ echo 'devices = []' > iris.toml
 ```
 qemu-system-mips64 \
   -M o2,rom-image=firmware/rebuilt-prom/prom.bin,rom-size=524288,rom-offset=0,rom-pad-byte=238,rom-at29c040a-protection=disabled,rom-at29c040a-lower-lock=unlocked,rom-at29c040a-upper-lock=unlocked,emu-id=42,processor=r5000-200mhz-1mb,password-clear-input=0 \
-  -cpu R5000,x-r5000-ec=3,x-r5000-ep=5,big-endian=off -m 1G -accel tcg,thread=single -icount shift=4,sleep=on \
+  -cpu R5000,x-r5000-ec=3,x-r5000-ep=5,big-endian=off -object memory-backend-memfd,id=ram,size=1G -machine memory-backend=ram -accel tcg,thread=single -icount shift=4,sleep=on \
   -drive if=none,id=d0,file=shoji-VERSION-nt4-o2.chd,format=chd -device scsi-hd,bus=aic0.0,scsi-id=1,drive=d0 \
   -serial stdio
 ```
@@ -58,7 +62,7 @@ can fail.
 ### Origin 200 and 2000
 
 ```
-qemu-system-mips64 -M origin200 -m 128M -smp 1 -bios firmware/devarc/flash-origin200.bin -S \
+qemu-system-mips64 -M origin200 -object memory-backend-memfd,id=ram,size=128M -machine memory-backend=ram -smp 1 -bios firmware/devarc/flash-origin200.bin -S \
   -drive if=none,id=d0,file=shoji-VERSION-nt4-origin200.chd,format=chd -device scsi-hd,bus=scsi.0,scsi-id=1,drive=d0 \
   -device psitech-rad4,addr=5 -monitor stdio
 ```
@@ -77,7 +81,7 @@ Then [set the byte order](#set-the-byte-order).
 These commands are for the Origin 300:
 
 ```
-qemu-system-mips64 -M origin300 -cpu R14000 -m 512M -smp 2 -bios firmware/devarc/flash-origin300.bin -S \
+qemu-system-mips64 -M origin300 -cpu R14000 -object memory-backend-memfd,id=ram,size=512M -machine memory-backend=ram -smp 2 -bios firmware/devarc/flash-origin300.bin -S \
   -device qlogic-isp1040,bus=head-e.0,addr=1,id=isp0 \
   -drive if=none,id=d0,file=shoji-VERSION-nt4-origin300.chd,format=chd -device scsi-hd,bus=isp0.0,scsi-id=1,drive=d0 \
   -device cirrus-vga,bus=head-e.0,addr=2,romfile= -device usb-kbd -device usb-mouse -monitor stdio
@@ -86,12 +90,12 @@ qemu-system-mips64 -M origin300 -cpu R14000 -m 512M -smp 2 -bios firmware/devarc
 For the other four, change these settings, put the disk on `bus=scsi.0` with `scsi-id=1`, and leave out the `qlogic-isp1040` card and the USB
 keyboard and mouse.
 
-| Machine | `-M` | CPU and memory | Firmware in `firmware/devarc/` | Display |
-|---|---|---|---|---|
-| Fuel | `fuel,nodes=1` | `-cpu R14000 -m 512M -smp 1` | `flash-fuel.bin` | `-device sgi-odyssey,slot=widget-13,product=v12` |
-| Origin 350 | `origin350,nodes=1` | `-cpu R16000 -m 2G -smp 4` | `flash-origin350-tezro-onyx350.bin` | `-device cirrus-vga,bus=pic-pic-head-0.0,addr=2,romfile=` |
-| Tezro | `tezro,nodes=1` | `-cpu R16000 -m 4G -smp 4` | `flash-origin350-tezro-onyx350.bin` | `-device sgi-odyssey,slot=widget-12,product=v12` |
-| Onyx 350 | `onyx350,nodes=1` | `-cpu R16000 -m 8G -smp 4` | `flash-origin350-tezro-onyx350.bin` | `-device sgi-kona,slot=widget-10,product=ir4` |
+| Machine | `-M` | CPU | Memory, the `size=` | Firmware in `firmware/devarc/` | Display |
+|---|---|---|---|---|---|
+| Fuel | `fuel,nodes=1` | `-cpu R14000 -smp 1` | `512M` | `flash-fuel.bin` | `-device sgi-odyssey,slot=widget-13,product=v12` |
+| Origin 350 | `origin350,nodes=1` | `-cpu R16000 -smp 4` | `2G` | `flash-origin350-tezro-onyx350.bin` | `-device cirrus-vga,bus=pic-pic-head-0.0,addr=2,romfile=` |
+| Tezro | `tezro,nodes=1` | `-cpu R16000 -smp 4` | `4G` | `flash-origin350-tezro-onyx350.bin` | `-device sgi-odyssey,slot=widget-12,product=v12` |
+| Onyx 350 | `onyx350,nodes=1` | `-cpu R16000 -smp 4` | `8G` | `flash-origin350-tezro-onyx350.bin` | `-device sgi-kona,slot=widget-10,product=ir4` |
 
 The Origin 350, Tezro and Onyx 350 also need clock storage. Add `,nvram0=n,nvram0-clock=c` to `-M`, and:
 

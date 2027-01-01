@@ -1,0 +1,122 @@
+Boots of the Origin 350, Tezro and Onyx 350 disks built for 0.1.4, 2027-01-01. memfd: the install guide's command; m: the same with -m.
+logon, desktop: seconds from QEMU's start to Ctrl+Alt+Del and to the desktop. huge: peak AnonHugePages+ShmemPmdMapped of the guest's memory, MiB.
+origin350 1 memfd ok logon=33.0 desktop=45.1 huge=0
+origin350 1 m ok logon=29.6 desktop=49.9 huge=1672
+origin350 2 memfd ok logon=33.3 desktop=48.4 huge=0
+origin350 2 m STOP code-off-screen 8-frames logon=- desktop=- huge=74
+origin350 3 memfd ok logon=30.5 desktop=45.6 huge=0
+origin350 3 m ok logon=35.8 desktop=57.3 huge=1112
+origin350 4 memfd ok logon=32.8 desktop=44.9 huge=0
+origin350 4 m ok logon=163.9 desktop=179.0 huge=940
+origin350 5 memfd ok logon=37.3 desktop=52.4 huge=0
+origin350 5 m STOP code-off-screen 8-frames logon=- desktop=- huge=194
+origin350 6 memfd ok logon=33.0 desktop=51.2 huge=0
+origin350 6 m ok logon=53.5 desktop=86.9 huge=474
+origin350 7 memfd ok logon=48.9 desktop=73.2 huge=0
+origin350 7 m STOP code-off-screen 8-frames logon=- desktop=- huge=126
+origin350 8 memfd ok logon=41.5 desktop=53.6 huge=0
+origin350 8 m ok logon=133.4 desktop=154.5 huge=82
+origin350 9 memfd ok logon=42.3 desktop=60.5 huge=0
+origin350 9 m ok logon=122.1 desktop=134.2 huge=116
+origin350 10 memfd ok logon=46.5 desktop=64.6 huge=0
+origin350 10 m ok logon=86.6 desktop=126.2 huge=70
+origin350 11 memfd ok logon=30.5 desktop=45.6 huge=0
+origin350 11 m ok logon=139.4 desktop=157.5 huge=60
+origin350 12 memfd ok logon=39.4 desktop=60.6 huge=0
+origin350 12 m ok logon=105.2 desktop=129.5 huge=2
+origin350 13 memfd ok logon=46.8 desktop=67.9 huge=0
+origin350 13 m STOP code-off-screen 8-frames logon=- desktop=- huge=14
+origin350 14 memfd ok logon=47.9 desktop=69.1 huge=0
+origin350 14 m STOP code-off-screen 8-frames logon=- desktop=- huge=86
+origin350 15 memfd ok logon=45.2 desktop=57.3 huge=0
+origin350 15 m ok logon=82.7 desktop=104.6 huge=312
+origin350 16 memfd ok logon=34.3 desktop=46.4 huge=0
+origin350 16 m STOP code-off-screen 8-frames logon=- desktop=- huge=712
+origin350 17 memfd ok logon=44.0 desktop=62.1 huge=0
+origin350 17 m ok logon=69.2 desktop=84.9 huge=292
+origin350 18 memfd ok logon=29.6 desktop=44.7 huge=0
+origin350 18 m ok logon=57.6 desktop=79.2 huge=496
+origin350 19 memfd ok logon=35.0 desktop=47.1 huge=0
+origin350 19 m STOP code-off-screen 3-frames logon=- desktop=- huge=1088
+origin350 20 memfd ok logon=32.9 desktop=45.1 huge=0
+origin350 20 m ok logon=50.0 desktop=80.3 huge=696
+tezro 1 memfd ok logon=45.6 desktop=60.8 huge=0
+tezro 1 m STOP 0x0000003B logon=- desktop=- huge=236
+tezro 2 memfd ok logon=31.6 desktop=43.8 huge=0
+tezro 2 m ok logon=98.3 desktop=172.3 huge=1014
+tezro 3 memfd ok logon=39.5 desktop=55.0 huge=0
+tezro 3 m ok logon=115.7 desktop=152.6 huge=772
+tezro 4 memfd ok logon=55.0 desktop=73.3 huge=0
+tezro 4 m ok logon=123.8 desktop=237.9 huge=1888
+tezro 5 memfd STOP 0x0000000A logon=66.4 desktop=- huge=0
+tezro 5 m STOP 0x0000003B logon=- desktop=- huge=154
+tezro 6 memfd ok logon=57.1 desktop=69.5 huge=0
+tezro 6 m STOP 0x0000003B logon=- desktop=- huge=142
+tezro 7 memfd ok logon=37.3 desktop=55.9 huge=0
+tezro 7 m ok logon=85.2 desktop=149.3 huge=118
+tezro 8 memfd ok logon=49.6 desktop=68.1 huge=0
+tezro 8 m STOP 0x0000003B logon=- desktop=- huge=46
+tezro 9 memfd ok logon=34.0 desktop=49.4 huge=0
+tezro 9 m ok logon=110.4 desktop=164.4 huge=162
+tezro 10 memfd ok logon=64.1 desktop=82.7 huge=0
+tezro 10 m ok logon=99.9 desktop=134.1 huge=90
+tezro 11 memfd ok logon=36.5 desktop=55.0 huge=0
+tezro 11 m STOP 0x0000003B logon=- desktop=- huge=38
+tezro 12 memfd ok logon=59.2 desktop=87.1 huge=0
+tezro 12 m ok logon=78.2 desktop=112.3 huge=24
+tezro 13 memfd ok logon=57.6 desktop=88.4 huge=0
+tezro 13 m ok logon=106.5 desktop=186.5 huge=8
+tezro 14 memfd ok logon=49.6 desktop=80.2 huge=0
+tezro 14 m ok logon=57.2 desktop=97.4 huge=76
+tezro 15 memfd ok logon=101.1 desktop=138.3 huge=0
+tezro 15 m ok logon=135.1 desktop=201.3 huge=90
+tezro 16 memfd ok logon=74.1 desktop=89.5 huge=0
+tezro 16 m ok logon=101.5 desktop=194.9 huge=76
+tezro 17 memfd ok logon=45.0 desktop=66.7 huge=0
+tezro 17 m ok logon=273.5 desktop=291.9 huge=24
+tezro 18 memfd ok logon=56.6 desktop=78.2 huge=0
+tezro 18 m ok logon=128.3 desktop=206.4 huge=74
+tezro 19 memfd ok logon=37.9 desktop=53.2 huge=0
+tezro 19 m ok logon=72.3 desktop=130.0 huge=2070
+tezro 20 memfd ok logon=45.3 desktop=60.6 huge=0
+tezro 20 m ok logon=65.8 desktop=84.4 huge=1096
+onyx350 1 memfd ok logon=43.0 desktop=55.2 huge=0
+onyx350 1 m ok logon=54.3 desktop=96.8 huge=842
+onyx350 2 memfd ok logon=39.7 desktop=51.9 huge=0
+onyx350 2 m ok logon=54.1 desktop=134.3 huge=1114
+onyx350 3 memfd ok logon=35.2 desktop=56.7 huge=0
+onyx350 3 m STOP 0x0000003B logon=- desktop=- huge=582
+onyx350 4 memfd ok logon=39.3 desktop=54.5 huge=0
+onyx350 4 m ok logon=48.0 desktop=81.9 huge=778
+onyx350 5 memfd ok logon=41.0 desktop=56.4 huge=0
+onyx350 5 m ok logon=121.5 desktop=143.1 huge=92
+onyx350 6 memfd ok logon=45.0 desktop=60.6 huge=0
+onyx350 6 m ok logon=90.5 desktop=116.0 huge=28
+onyx350 7 memfd ok logon=78.9 desktop=94.4 huge=0
+onyx350 7 m ok logon=188.0 desktop=271.4 huge=28
+onyx350 8 memfd ok logon=61.5 desktop=197.0 huge=0
+onyx350 8 m ok logon=64.9 desktop=101.9 huge=714
+onyx350 9 memfd ok logon=45.7 desktop=67.3 huge=0
+onyx350 9 m ok logon=51.4 desktop=82.4 huge=240
+onyx350 10 memfd ok logon=36.8 desktop=55.2 huge=0
+onyx350 10 m ok logon=241.5 desktop=340.4 huge=24
+onyx350 11 memfd ok logon=57.9 desktop=76.5 huge=0
+onyx350 11 m STOP 0x0000003B logon=- desktop=- huge=14
+onyx350 12 memfd ok logon=42.7 desktop=58.1 huge=0
+onyx350 12 m STOP 0x0000003B logon=- desktop=- huge=52
+onyx350 13 memfd ok logon=54.5 desktop=69.8 huge=0
+onyx350 13 m ok logon=54.6 desktop=79.2 huge=158
+onyx350 14 memfd ok logon=35.9 desktop=48.1 huge=0
+onyx350 14 m ok logon=66.8 desktop=112.9 huge=698
+onyx350 15 memfd ok logon=45.7 desktop=61.3 huge=0
+onyx350 15 m ok logon=75.8 desktop=115.5 huge=372
+onyx350 16 memfd ok logon=42.7 desktop=55.0 huge=0
+onyx350 16 m ok logon=73.9 desktop=98.9 huge=324
+onyx350 17 memfd STOP 0x0000000A logon=45.7 desktop=- huge=0
+onyx350 17 m ok logon=58.0 desktop=100.8 huge=254
+onyx350 18 memfd ok logon=57.7 desktop=73.1 huge=0
+onyx350 18 m ok logon=107.9 desktop=144.8 huge=214
+onyx350 19 memfd ok logon=40.3 desktop=52.5 huge=0
+onyx350 19 m ok logon=60.9 desktop=101.3 huge=120
+onyx350 20 memfd ok logon=45.6 desktop=57.9 huge=0
+onyx350 20 m ok logon=144.1 desktop=190.3 huge=58

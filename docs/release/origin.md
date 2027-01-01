@@ -20,7 +20,7 @@ Network, serial and crash dumps were tested with the bring-up firmware. Sound wa
 | Machine | `-M` | Also |
 |---|---|---|
 | Origin 200, two processors | `origin200` | `-smp 2` |
-| Origin 2000, two nodes | `origin2000-deskside,nodes=2,baseio-preset=io6g` | `-smp 2 -m 256M`, `flash-origin2000.bin` |
+| Origin 2000, two nodes | `origin2000-deskside,nodes=2,baseio-preset=io6g` | `-smp 2`, `size=256M`, `flash-origin2000.bin` |
 
 ## Other firmware
 
@@ -39,7 +39,7 @@ Download [ip27prom-6.156.img](https://origami-dist.irix.fans/prom/ip27prom-6.156
 1. Start QEMU with SGI's PROM and the loader's boot disk, `boot-origin200.img` or `boot-origin2000.img`:
 
    ```
-   qemu-system-mips64 -M origin200 -m 128M -smp 1 -bios ip27prom-6.156.img \
+   qemu-system-mips64 -M origin200 -object memory-backend-memfd,id=ram,size=128M -machine memory-backend=ram -smp 1 -bios ip27prom-6.156.img \
      -drive if=none,id=d0,file=nt.raw,format=raw -device scsi-hd,bus=scsi.0,scsi-id=1,drive=d0 \
      -drive if=none,id=b0,file=firmware/chain-loader/boot-origin200.img,format=raw,snapshot=on -device scsi-hd,bus=scsi.0,scsi-id=2,drive=b0 \
      -device psitech-rad4,addr=5 -serial stdio
