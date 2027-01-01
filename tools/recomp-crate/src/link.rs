@@ -289,7 +289,7 @@ fn keep_list(krate: &str, hand: &[String], pointed: &BTreeSet<String>) -> String
     )
 }
 
-/// The input sections a link map lists, by name, with their sizes rounded to their alignment; and `.recomp_keep`'s size.
+/// Aligned sizes of the movable routines and the total space already spoken for in the first region.
 fn map_sections(map: &str) -> (BTreeMap<String, u64>, u64) {
     let (mut routines, mut kept) = (BTreeMap::new(), 0);
     for line in map.lines() {
@@ -298,7 +298,7 @@ fn map_sections(map: &str) -> (BTreeMap<String, u64>, u64) {
         let Some((_, section)) = input.strip_suffix(')').and_then(|i| i.rsplit_once(":(")) else { continue };
         let (Ok(size), Ok(align)) = (u64::from_str_radix(size, 16), align.parse::<u64>()) else { continue };
         let size = size.next_multiple_of(align.max(1));
-        if section == ".recomp_keep" {
+        if matches!(section, ".recomp_keep" | ".text.monitor_entry" | ".text.spill_entry") {
             kept += size;
         } else if section.starts_with(".text.") {
             *routines.entry(section.to_string()).or_insert(0) += size;
@@ -314,10 +314,6 @@ fn pack(room: &[u64], routines: &BTreeMap<String, u64>) -> Vec<Vec<String>> {
     let mut order: Vec<(&String, &u64)> = routines.iter().collect();
     order.sort_by_key(|(name, size)| (std::cmp::Reverse(**size), *name));
     for (name, size) in order {
-        // the entry is listed ahead of them all
-        if [".text.monitor_entry", ".text.spill_entry"].contains(&name.as_str()) {
-            continue;
-        }
         if let Some(i) = room.iter().position(|r| r >= size) {
             room[i] -= size;
             placed[i].push(name.clone());
@@ -1448,11 +1444,11 @@ mod tests {
     fn packs_the_largest_routines_first_into_the_first_region_with_room() {
         let line = |size: &str, name: &str| format!("c000 c000 {size} 8         /w/all.o:({name})\n");
         let map = [line("20", ".text.small"), line("60", ".text.big"), line("44", ".text.middle"), line("10", ".text.tiny"),
-                   line("18", ".recomp_keep"), line("100", ".rodata.x")].concat();
+                   line("18", ".recomp_keep"), line("1c", ".text.monitor_entry"), line("8", ".text.spill_entry"), line("100", ".rodata.x")].concat();
         let (routines, kept) = map_sections(&map);
-        assert_eq!(kept, 0x18);
+        assert_eq!(kept, 0x40);
         // 0x44 bytes take 0x48 at 8-byte alignment; lld alone would stop at the first that does not fit
-        assert_eq!(pack(&[0x80, 0x68], &routines), [vec!["big".to_string(), "small".into()], vec!["middle".into(), "tiny".into()]]
+        assert_eq!(pack(&[0xc0 - kept, 0x68], &routines), [vec!["big".to_string(), "small".into()], vec!["middle".into(), "tiny".into()]]
             .map(|r| r.iter().map(|n| format!(".text.{n}")).collect::<Vec<_>>()));
     }
 }
