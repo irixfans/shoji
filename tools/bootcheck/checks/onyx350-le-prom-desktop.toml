@@ -1,5 +1,5 @@
 name = "onyx350-le-prom-desktop"
-about = """Onyx 350: `onyx350-prom-desktop`'s machine, disk, screens and markers reached through our little-endian CPU PROM (ip35/prom, os-type and nt-handover, laid out by tools/pack/ip35le.py with the layer for this board in its slot) instead of the chain loader's boot block and stage. SGI's stock PROM 6.210 runs once, for the shim's `reflashcommit`, which writes the whole code area and clears the mode word's bit 15 in one run; the reset that ends it starts the processor little-endian on our PROM, which hands over to the layer itself, so no stage runs from the flash tail. First reached the desktop on 2026-12-20. The markers and screens are `onyx350-prom-desktop`'s with its three shim lines replaced by the one `reflashcommit` prints."""
+about = """Onyx 350 with the InfiniteReality4 pipe (widget 10) as the only display, on the disk, screens and facts of `onyx350-kona-prom-desktop`, reached through our PROM: the release's rebuilt-PROM route. SGI's stock PROM 6.210 runs once, for the shim's `reflashcommit`, which writes our little-endian CPU PROM (ip35/prom, os-type and nt-handover, with the release's layer for this board in its slot) over the whole code area; the reset that ends it starts the processor little-endian on our PROM, which hands over to the layer. The PROM moves its console to a board it finds, so a first run with none fitted sets `console` to d and `AutoLoad` to No. A pass shows the stage, HAL and driver agree with the model, not what the hardware does."""
 run = "IP35PROM_PAYLOAD=.../ip35prom.payload.bin QEMU=.../qemu-system-mips64 tools/bootcheck/boot onyx350-le-prom-desktop"
 
 [[marker]]
@@ -30,10 +30,10 @@ re = 'PIC head 0 device 3: 1077:1216 class 010000'
 re = 'PIC head 0 device 4: 14e4:1645 class 020000'
 
 [[marker]]
-re = 'PIC head 1 device 2: 1013:00b8 class 030000'
+re = 'scsi\(0\) target 1: QEMU    QEMU HARDDISK'
 
 [[marker]]
-re = 'scsi\(0\) target 2: .* 8 MiB, 512-byte blocks'
+re = 'InfiniteReality4 pipe at widget 10: crossbar word 0x[0-9a-f]{8}, [34] credits, revision [0-9]+, lane rule [A-Za-z0-9]+, SYS_END (true|false), [0-9]+ map RAM entries, board kind 6'
 
 [[marker]]
 re = "class 0 type 0 key 0 flags 0x0 cfg 124 id 'SGI-IP35_mp'"
@@ -78,22 +78,25 @@ re = 'ioc4kbd: mouse reset replies 00aafa03'
 [[marker]]
 re = 'ioc4kbd: ready'
 
-# the Logon Information dialog, reached by Ctrl+Alt+Delete typed on the IOC3's PS/2 keyboard
+[[marker]]
+re = 'kona\.sys: pipe at widget 10 attached, 1280x1024x32'
+
+# the Logon Information dialog, reached by Ctrl+Alt+Delete typed on the IOC4's PS/2 keyboard
 [[screen]]
 shot = "logon-dialog"
-crop = [128, 88, 384, 100]
-sha256 = "6335e6b32be23a3a4383a684867002d965cc3516e84744b2a92f2a778c016a58"
+crop = [448, 268, 384, 100]
+sha256 = "bb2a62d51cde972a71fbc79cc7b9c908a56f31ba2b8169fbc3ad6938762d211a"
 
 # the taskbar's Start button, drawn once Enter has logged on
 [[screen]]
 shot = "desktop"
-crop = [0, 452, 58, 28]
-sha256 = "1c52c4c0c3e44327f5daafacf1457892ed2164d3d9040bec8109c771360df930"
+crop = [0, 996, 58, 28]
+sha256 = "395b7826dfa144fd467ef764dd1e36fbeb36130690a04df00bcfeb1937749cdf"
 
 # the Begin Logon box, up before Ctrl+Alt+Delete: boot waits for it
 [begin_logon]
-crop = [156, 120, 326, 110]
-sha256 = "589e0d7deb1e8fb658aa70a5e1e81855914f7241427411e33eefc7e9b9f46523"
+crop = [480, 302, 320, 116]
+sha256 = "54e9ac4a3617d203b62ddc1d7cb05288e8b787cd382e1269156878be158c0890"
 
 # What System Properties and Windows NT Diagnostics showed, as the guest's own text (FACTS.TXT, tools/ntsetup/bench/facts.bat).
 # The machine's identifier

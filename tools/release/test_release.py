@@ -370,6 +370,17 @@ class Packaging(unittest.TestCase):
         self.assertIn("--iris-dir", r.stderr)
 
 
+class ShippedLayers(unittest.TestCase):
+    def test_the_ip35_layers_are_built_as_release_toml_says_and_as_the_boot_checks_build_them(self):
+        cfg = tomllib.loads((HERE / "release.toml").read_text())
+        want = {c["id"]: c["features"] for c in cfg["chain"] if c["family"] == "ip35"}
+        built = dict(re.findall(r'(?m)^layer ip35 (\S+) "([^"]*)"$', (HERE / "build-firmware").read_text()))
+        self.assertEqual(built, want)
+        boot = (REPO / "tools/bootcheck/boot").read_text()
+        self.assertIn(f'nfeatures="{want["fuel"]}"', boot)
+        self.assertIn(f'FEATURES="{want["origin350-tezro-onyx350"]}$(', boot)
+
+
 class Claims(unittest.TestCase):
     """Each row of claims.toml names a check that exists and a record that mentions it; the user guides hold no check names."""
 

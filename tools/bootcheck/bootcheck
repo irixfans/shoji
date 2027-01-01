@@ -1445,8 +1445,8 @@ NETADDR_OVERRIDE_MARK = "# netaddr-override"
 RTC_PIN = re.compile(r"-rtc\s+base=")
 
 
-# The IP35 family's Setup disks boot the stock VGA at 640 x 480; the graphics-board checks (vpro, kona) draw larger screens
-SCREEN_640_CHECK = re.compile(r"^(origin300|origin350|onyx350|tezro|fuel)-(?!.*(?:vpro|kona))")
+# The IP35 family's Setup disks boot the stock VGA at 640 x 480; the graphics-board checks (vpro, kona, and these machines' little-endian PROM desktops) draw larger screens
+SCREEN_640_CHECK = re.compile(r"^(?!(?:fuel|tezro|onyx350)-le-prom-desktop)(origin300|origin350|onyx350|tezro|fuel)-(?!.*(?:vpro|kona))")
 # The Indy and the Indigo2 on Newport run at 1280 x 1024; the Express and IMPACT boards of the Indigo2 do not
 SCREEN_1280_CHECK = re.compile(r"^(indy|indigo2(?!-(?:express|impact)))-")
 # (crop, sha256) of every Begin Logon gate hashed on a 640 x 480 logon frame (the 2026-12-18 fuel-head-e-isp and origin350-prom-boot runs)

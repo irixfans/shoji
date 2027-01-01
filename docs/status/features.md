@@ -227,7 +227,7 @@ On QEMU's `fuel`, one processor. Details: [Fuel page](ip35-fuel.md).
 
 | Feature | State | Check and last pass, or the gap | Last run |
 |---|---|---|---|
-| Firmware path | works | SGI's stock PROM 6.210 plus the chain loader. `fuel-prom-desktop` passed 2026-12-19. `fuel-le-prom-desktop` (the rebuilt PROM alone) fails at the PROM's wait. Whether a real Fuel's flash takes the same two writes is not shown | pass 2 of 2 (2026-12-31) |
+| Firmware path | works | SGI's stock PROM 6.210 plus the chain loader. `fuel-prom-desktop` passed 2026-12-19. `fuel-le-prom-desktop` (the rebuilt PROM alone, VPro) passed once 2026-12-31. Whether a real Fuel's flash takes the same two writes is not shown | pass 2 of 2 (2026-12-31) |
 | Processors | works | One R14000, `1 System Processor [256 MB Memory]`. `fuel-prom-desktop` 2026-12-02. No multiprocessor run | pass 1 of 1 (2026-12-27) |
 | Memory | partial | NT sees 256 MB of the model's 512 MiB: the stage describes one bank. `fuel-prom-desktop` 2026-12-02 | pass 1 of 1 (2026-12-27) |
 | Disk controller and driver | works | Onboard ISP12160, our `ql12160.sys`. `fuel-prom-desktop` 2026-12-02. Second disk, bus reset not run. On QEMU `0e2174a57e9` an ISP1040 in head E never completed a command (no head E interrupts). QEMU `8d5905327e1` wires head E's interrupts for devices 1 and 2 (an approximation: the board's wiring is unknown, `ip35.rst`), yet four runs of a branch's check (`fuel-intx`, not on `main`) still got no command through and the trace shows no interrupt from head E's widget; cause not found (evidence `fuel-intx-20261206`) | pass 1 of 1 (2026-12-27) |
@@ -251,7 +251,7 @@ On QEMU's `origin350`: four processors, IO9 base I/O, PIC. Details: [Origin 350 
 
 | Feature | State | Check and last pass, or the gap | Last run |
 |---|---|---|---|
-| Firmware path | works | SGI's stock PROM 6.210 plus the chain loader. `origin350-prom-desktop` and `origin350-mp-prom-desktop` passed 2026-12-19. `origin350-le-prom-desktop` fails. Rebuilt CPU PROM not on the path | pass 3 of 3 (2026-12-31) |
+| Firmware path | works | SGI's stock PROM 6.210 plus the chain loader. `origin350-prom-desktop` and `origin350-mp-prom-desktop` passed 2026-12-19. `origin350-le-prom-desktop` (the rebuilt PROM alone) passed 2026-12-31 | pass 3 of 3 (2026-12-31) |
 | Processors | works | NT Server on four: `origin350-mp-prom-desktop-server` 2026-12-30, `4 System Processors [2048 MB Memory] MultiProcessor Kernel`, `ProductType = ServerNT`. Workstation on two (its licence limit): `origin350-mp-prom-desktop` 2026-12-03. One processor: `origin350-prom-desktop` 2026-12-03. winmsd lists four CPUs under the uniprocessor kernel. What the stock PROM leaves in the other restart blocks is unknown. The Server check failed on 2026-12-02 because its screen crops were recorded for the stock VGA driver's 640 x 480 while the refreshed disk now ran `originfb` at 800 x 600 (inferred from the hive and the order of changes; the old disk is gone). Re-recorded and passing 2026-12-03 | pass 3 of 3 (2026-12-31) |
 | Memory | no current run <!-- partial --> | 262,144 KB of the model's 2 GiB (one bank described) | no current run |
 | Disk controller and driver | no current run <!-- works --> | ISP12160, `ql12160.sys`, system read from bus 0. Same checks | no current run |
@@ -275,7 +275,7 @@ On QEMU's `tezro`: the one-PIC, one-processor board and the two-PIC board. Detai
 
 | Feature | State | Check and last pass, or the gap | Last run |
 |---|---|---|---|
-| Firmware path | works | SGI's stock PROM 6.210 plus the chain loader and stage. `tezro-prom-desktop` passed 2026-12-19; `tezro-mp-prom-desktop` 2026-12-18; `tezro-two-pic-desktop` passed 2026-12-19 in one run and failed in the next (cause not confirmed). `tezro-le-prom-desktop` fails | pass 3 of 4 (2026-12-31) |
+| Firmware path | works | SGI's stock PROM 6.210 plus the chain loader and stage. `tezro-prom-desktop` passed 2026-12-19; `tezro-mp-prom-desktop` 2026-12-18; `tezro-two-pic-desktop` passed 2026-12-19 in one run and failed in the next (cause not confirmed). `tezro-le-prom-desktop` (the rebuilt PROM alone, VPro) passed once 2026-12-31 | pass 3 of 4 (2026-12-31) |
 | Processors | no current run <!-- partial --> | One R14000 (the model fits an R16000) on the uniprocessor kernel on both boards, and the multiprocessor kernel in `tezro-mp-prom-desktop` 2026-12-18. The two-PIC board starts four processors in QEMU. What the PROM leaves in the other restart blocks is unknown | no current run |
 | Memory | no current run <!-- partial --> | 262,144 KB of the model's 4 GiB (one bank described); no Tezro note checks it | no current run |
 | Disk controller and driver | works | ISP12160, `ql12160.sys`. `tezro-prom-desktop` 2026-11-28 | pass 1 of 1 (2026-12-30) |
@@ -299,7 +299,7 @@ On QEMU's `onyx350` (four R16000, 8 GiB). The model is a test bench, not evidenc
 
 | Feature | State | Check and last pass, or the gap | Last run |
 |---|---|---|---|
-| Firmware path | partial | SGI's stock PROM 6.210 plus the chain loader. `onyx350-prom-desktop` passed 2026-12-19 in one run and failed in the next (cause not confirmed); it also passed 2026-12-18. `onyx350-le-prom-desktop` fails. The stage reads the Bedrock's widget from its widget control register and printed `0xb` on the model's Onyx 350 (`onyx350-return`, 2026-12-18); a published PROM trace of a graphics module, whose Onyx 350 identity is inferred, prints "HUB at 0x0 attached as widget 0xb" (observed). The captured PROM is 6.211 | pass 3 of 3 (2026-12-31) |
+| Firmware path | partial | SGI's stock PROM 6.210 plus the chain loader. `onyx350-prom-desktop` passed 2026-12-19 in one run and failed in the next (cause not confirmed); it also passed 2026-12-18. `onyx350-le-prom-desktop` (the rebuilt PROM alone, InfiniteReality4) passed once 2026-12-31. The stage reads the Bedrock's widget from its widget control register and printed `0xb` on the model's Onyx 350 (`onyx350-return`, 2026-12-18); a published PROM trace of a graphics module, whose Onyx 350 identity is inferred, prints "HUB at 0x0 attached as widget 0xb" (observed). The captured PROM is 6.211 | pass 3 of 3 (2026-12-31) |
 | Processors | no current run <!-- partial --> | One processor on the uniprocessor kernel (winmsd lists four). Four not run | no current run |
 | Memory | no current run <!-- partial --> | 262,144 KB of the model's 8 GiB | no current run |
 | Disk controller and driver | works | The same ISP12160 and `ql12160.sys`: `onyx350-prom-desktop` 2026-12-03 and 2026-12-18 | pass 1 of 1 (2026-12-31) |

@@ -30,8 +30,8 @@ layer() { # PORT ID FEATURES
 layer ip27 origin200 ""
 layer ip27 origin2000 ",origin2000"
 layer ip35 origin300 ""
-layer ip35 fuel ",fuel"
-layer ip35 origin350-tezro-onyx350 ",pic"
+layer ip35 fuel ",fuel,vpro"
+layer ip35 origin350-tezro-onyx350 ",pic,vpro,kona-display"
 
 pack="$repo/tools/pack/ip22dual.py"
 step indy-layer ctr env SHOJI_NATIVE=1 FEATURES=",newport" sh /src/devarc/build.sh ip22chain /o/indy-layer

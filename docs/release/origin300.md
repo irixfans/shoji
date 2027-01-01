@@ -24,17 +24,17 @@ The [install steps](install.md) use our bring-up firmware (`devarc`). Two other 
 | Firmware | Tested |
 |---|---|
 | SGI's PROM and our chain loader | Setup on the Origin 300 |
-| Rebuilt PROM, a tech preview | One run to the desktop on each machine |
+| Rebuilt PROM, a tech preview | One run to the desktop on each machine, with its SGI display board where it has one |
 
-The SGI boards do not work on these two routes. Use these in place of the display device
-in [the install table](install.md#origin-300-family):
+The rebuilt PROM drives the same display boards as the install steps: keep the display device from
+[the install table](install.md#origin-300-family). The chain loader route is not tested with the SGI boards; use these in their place:
 
-| Machine | Display |
+| Machine | Display on the chain loader route |
 |---|---|
 | Tezro | `-device cirrus-vga,bus=pic-pic-xio-f-head-1.0,addr=2,romfile=` |
 | Onyx 350 | `-device cirrus-vga,bus=pic-pic-head-1.0,addr=2,romfile=` |
 
-The Fuel has no supported display on these routes.
+The Fuel has no tested display on the chain loader route.
 
 Download [ip35prom-6.210.img](https://origami-dist.irix.fans/prom/ip35prom-6.210.img) and make the machine's flash and settings store from
 it once, naming your machine as QEMU lists it (`--machine help`):
@@ -65,8 +65,9 @@ The loader disk is `firmware/chain-loader/boot-origin300.img`, `boot-fuel.img` o
 ### Rebuilt PROM
 
 The loader disk is `firmware/rebuilt-prom/boot-origin300.img`, `boot-fuel.img` or `boot-origin350-tezro-onyx350.img`. For this route, take
-the settings store from the release in place of the one you made: `filename=firmware/rebuilt-prom/nvram0.raw`. It selects NT. If SGI's PROM
-first says it cannot boot, press a key.
+the settings store from the release in place of the one you made: `filename=firmware/rebuilt-prom/nvram0.raw`. It selects NT. With it and the SGI
+display board fitted, SGI's PROM menu came up on the serial line on the Fuel, Tezro and Onyx 350; `reflashcommit` from this store has not been
+run with a board. If SGI's PROM first says it cannot boot, press a key.
 
 Run `boot -f dksc(0,2,8)shim reflashcommit`. This writes our PROM over SGI's in `state/node0-flash.raw`, and the machine restarts from it. Then
 [install](install.md#install-from-your-own-cd).

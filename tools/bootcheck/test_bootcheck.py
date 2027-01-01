@@ -6982,7 +6982,7 @@ class Ip35Ip30SetupWiringTest(unittest.TestCase):
         self.assertEqual(self.shell(("setup_src",), "setup_src onyx350-usb-setup"), "ip35/setup-onyx350-usb")
         self.assertIn("-device usb-kbd -device usb-mouse", p["card"], "the stage describes the card, and nothing is plugged into it unless the machine is given a keyboard and a mouse")
         self.assertNotIn("usb-input", self.profile("onyx350-up-setup")["nfeatures"])
-        self.assertIn('FEATURES=",pic$([ $check != onyx350-usb ] && [ $check != origin350-usb ] && [ $check != tezro-usb ] || echo ,usb-input)${kona_prom:+,kona-display}"', self.BOOT)
+        self.assertIn('FEATURES=",pic,vpro,kona-display$([ $check != onyx350-usb ] && [ $check != origin350-usb ] && [ $check != tezro-usb ] || echo ,usb-input)"', self.BOOT)
 
     def test_the_origin_350_usb_card_is_the_nec_card_at_head_0_device_2_ehci_first_and_the_vga_moves_to_head_1(self):
         card = ("-device nec-ehci,bus=pic-pic-head-0.0,addr=2.2,multifunction=on,id=ehci "
@@ -7132,7 +7132,7 @@ class Ip35Ip30SetupWiringTest(unittest.TestCase):
     def test_the_fuel_usb_check_is_the_prom_desktop_check_on_the_usb_disk_with_the_usb_stage_and_devices_and_no_mouse_steps(self):
         self.assertIn("case $check in fuel-usb) check=fuel-prom-desktop; usb_fuel=1 ;; esac", self.BOOT)
         self.assertIn('[ -z "$usb_fuel" ] || qemu_extra="$qemu_extra -device usb-kbd -device usb-mouse"', self.BOOT)
-        self.assertIn('[ -z "$usb_fuel" ] || nfeatures=",fuel,usb-input"', self.BOOT)
+        self.assertIn('[ -z "$usb_fuel" ] || nfeatures="$nfeatures,usb-input"', self.BOOT)
         # kbd=1 is what empties the mouse steps
         self.assertRegex(self.BOOT, r"fuel-prom-desktop\) port=ip35 machine=fuel,[^\n]* kbd=1\n")
 
@@ -8724,7 +8724,7 @@ class FuelVproPromCheckTest(unittest.TestCase):
     def test_the_run_fits_only_the_v12_builds_the_stage_for_it_and_binds_a_store_the_prom_set_console_d_in(self):
         boot = self.BOOT
         self.assertIn('[ -z "$vpro_prom" ] || qemu_extra="-device sgi-odyssey,slot=widget-13,product=v12"', boot)
-        self.assertIn('[ -z "$vpro_prom" ] || nfeatures=",fuel,vpro"', boot)
+        self.assertIn('[ $check != fuel-prom-desktop ] || nfeatures=",fuel,vpro"', boot)
         # a first PROM run on a new store, with no V12 so that its menu is on the serial line, sets console through the PROM's own monitor
         self.assertIn("send:setenv console d", boot)
         # with console=d the Fuel's default AutoLoad=Yes would boot past the menu the V12 run types at
@@ -8754,20 +8754,20 @@ class Onyx350KonaPromCheckTest(unittest.TestCase):
     def test_the_run_binds_a_store_the_prom_set_console_d_in_and_fits_the_pipe_alone(self):
         self.assertIn("onyx350-kona-prom-desktop) check=onyx350-prom-desktop; kona_prom=1", self.BOOT)
         self.assertIn('want=onyx350-up-setup; [ -z "${kona_prom:-}" ] || want=onyx350-kona-up-setup ;;', self.BOOT)
-        first = self.BOOT.split('if [ -n "$kona_prom" ]; then')[1].split("\n  fi\n")[0]
+        first = self.BOOT.split('if [ -n "$kona_prom$vpro_prom" ]; then')[1].split("\n  fi\n")[0]
         # the store goes back to the directory the check's run binds, and is read back; AutoLoad=Y would boot past the menu that run types at
         for text in ("DEVARC_NVRAM=$out/stores DEVARC_NVRAM_KEEP=1", "send:setenv console d", "send:setenv AutoLoad No", 'if="$out/stores/nvram0.raw" bs=1 skip=15 count=1'):
             self.assertIn(text, first)
         self.assertIn("/-device sgi-kona,slot=widget-10,product=ir4}", self.BOOT)
-        self.assertIn("${kona_prom:+,kona-display}", self.BOOT)
+        self.assertIn('FEATURES=",pic,vpro,kona-display', self.BOOT)
 
 
 class Ip35LittleEndianPromChecksTest(unittest.TestCase):
     """The IP35 little-endian PROM is written by one shim run, `reflashcommit`, because QEMU rewrites the board record when it creates the machine."""
     BOOT = (HERE / "boot").read_text()
     TWINS = {
-        "origin300-le-prom-desktop": "origin300-prom-desktop", "fuel-le-prom-desktop": "fuel-prom-desktop", "origin350-le-prom-desktop": "origin350-prom-desktop",
-        "tezro-le-prom-desktop": "tezro-prom-desktop", "onyx350-le-prom-desktop": "onyx350-prom-desktop",
+        "origin300-le-prom-desktop": "origin300-prom-desktop", "fuel-le-prom-desktop": "fuel-vpro-prom-desktop", "origin350-le-prom-desktop": "origin350-prom-desktop",
+        "onyx350-le-prom-desktop": "onyx350-kona-prom-desktop",
     }
 
     def check(self, name):
@@ -8777,7 +8777,7 @@ class Ip35LittleEndianPromChecksTest(unittest.TestCase):
         for mine, twin in self.TWINS.items():
             with self.subTest(mine):
                 c, base = self.check(mine), self.check(twin)
-                self.assertIn(f"{mine}) check={twin}; le_ip35=1", self.BOOT)
+                self.assertIn(f"{mine}) check={twin.replace('-vpro', '').replace('-kona', '')}; le_ip35=1", self.BOOT)
                 pick = lambda x: ({s["shot"]: (s["crop"], s["sha256"]) for s in x["screen"]}, x.get("begin_logon"), x.get("fact"), x.get("click"), x.get("keys"), x.get("blob"))
                 self.assertEqual(pick(c), pick(base))
                 res = [m["re"] for m in base["marker"]]
@@ -8790,6 +8790,14 @@ class Ip35LittleEndianPromChecksTest(unittest.TestCase):
                 self.assertIn('vectors: the PROM.s words back, BEV on', [m["re"] for m in c["marker"]])
                 self.assertEqual([m["re"] for m in c["marker"] if m["re"] != 'vectors: the PROM.s words back, BEV on'], ["shim: code area rewritten with the full image; mode word bit 15 cleared"] + disk)
                 self.assertIn(f"boot {mine}", c["run"])
+
+    def test_the_tezro_takes_the_v12_desktops_screens_and_lines(self):
+        c, v12 = self.check("tezro-le-prom-desktop"), self.check("tezro-vpro-desktop")
+        self.assertIn("tezro-le-prom-desktop) check=tezro-prom-desktop; le_ip35=1 vpro_prom=1", self.BOOT)
+        for table in ("screen", "begin_logon"):
+            self.assertEqual(c[table], v12[table], table)
+        self.assertLessEqual({m["re"] for m in v12["marker"] if m["re"].startswith("VPro:")}, {m["re"] for m in c["marker"]})
+        self.assertIn("boot tezro-le-prom-desktop", c["run"])
 
     def test_the_route_writes_the_image_and_commits_it_in_one_shim_run_with_no_install_between(self):
         self.assertIn('[ -z "$le_ip35" ] || prelude="expect:Option?;send:5;sleep:3;send:boot -f $boot reflashcommit"', self.BOOT)

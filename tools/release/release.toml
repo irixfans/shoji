@@ -136,13 +136,13 @@ files = ["shim", "nt", "layer", "stock0"]
 id = "fuel"
 family = "ip35"
 port = "ip35"
-features = ",fuel"
+features = ",fuel,vpro"
 files = ["shim", "nt", "layer", "stock0"]
 [[chain]]
 id = "origin350-tezro-onyx350"
 family = "ip35"
 port = "ip35"
-features = ",pic"
+features = ",pic,vpro,kona-display"
 files = ["shim", "nt", "layer", "stock0"]
 
 # Third-party licence texts that travel with every archive: the binaries link code under these.

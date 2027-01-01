@@ -1,5 +1,5 @@
 name = "tezro-le-prom-desktop"
-about = """Tezro: `tezro-prom-desktop`'s machine, disk, screens and markers reached through our little-endian CPU PROM (ip35/prom, os-type and nt-handover, laid out by tools/pack/ip35le.py with the layer for this board in its slot) instead of the chain loader's boot block and stage. SGI's stock PROM 6.210 runs once, for the shim's `reflashcommit`, which writes the whole code area and clears the mode word's bit 15 in one run; the reset that ends it starts the processor little-endian on our PROM, which hands over to the layer itself, so no stage runs from the flash tail. First reached the desktop on 2026-12-20. The markers and screens are `tezro-prom-desktop`'s with its three shim lines replaced by the one `reflashcommit` prints."""
+about = """Tezro (four processors, NT's uniprocessor kernel) with a V12 (widget 12) as the only display, on the disk tezro-vpro-up-setup made, reached through our PROM: the release's rebuilt-PROM route. SGI's stock PROM 6.210 runs once, for the shim's `reflashcommit`, which writes our little-endian CPU PROM (ip35/prom, os-type and nt-handover, with the release's layer for this board in its slot) over the whole code area; the reset that ends it starts the processor little-endian on our PROM, which hands over to the layer. The PROM moves its console to a board it finds, so a first run with none fitted sets `console` to d and `AutoLoad` to No. The screens are `tezro-vpro-desktop`'s. A pass shows the stage, HAL and driver agree with the model, not what the hardware does."""
 run = "IP35PROM_PAYLOAD=.../ip35prom.payload.bin QEMU=.../qemu-system-mips64 tools/bootcheck/boot tezro-le-prom-desktop"
 
 [[marker]]
@@ -33,7 +33,13 @@ re = 'PIC head 0 device 4: 14e4:1645 class 020000'
 re = 'scsi\(0\) target 2: .* 8 MiB, 512-byte blocks'
 
 [[marker]]
-re = "class 0 type 0 key 0 flags 0x0 cfg 76 id 'SGI-IP35'"
+re = 'VPro: rev 10, 128 MB, lane [A-Za-z0-9]+; started without microcode or timing tables'
+
+[[marker]]
+re = 'VPro: interrupt levels \[10, 11, 12, 13, 14\] on the Bedrock, widget [0-9]+; the HAL maps level 11 \(vector 0x2b\)'
+
+[[marker]]
+re = "class 0 type 0 key 0 flags 0x0 cfg 100 id 'SGI-IP35_mp'"
 
 [[marker]]
 re = "class 3 type 12 key 0 flags 0x0 cfg 0 id 'IOC4'"
@@ -51,9 +57,9 @@ re = 'Sindows HAL \(IP35\): Bedrock 0x[0-9a-f]+, PIC 0x3d102049 at widget 15, na
 [[marker]]
 re = 'Microsoft \(R\) Windows NT \(TM\) Version 4\.0 \(Build 1381'
 
-# NT's own count: 4080 of the model's 4096 MB, all the firmware describes, less the 248 KiB the PROM keeps
+# NT's own count: 4080 of the model's 4096 MB, less what the PROM keeps and the board's text frame
 [[marker]]
-re = '1 System Processor \[4079 MB Memory\]'
+re = '1 System Processor \[4071 MB Memory\]'
 
 [[marker]]
 re = 'ioc4ser: IOC4 at bus address'
@@ -76,42 +82,29 @@ re = 'ioc4kbd: mouse reset replies 00aafa03'
 [[marker]]
 re = 'ioc4kbd: ready'
 
-# the Logon Information dialog, reached by Ctrl+Alt+Delete typed on the IOC3's PS/2 keyboard
+# the Logon Information dialog: title bar, prompt and user name; the password field is left out because its caret blinks
 [[screen]]
 shot = "logon-dialog"
-crop = [128, 88, 384, 100]
-sha256 = "6335e6b32be23a3a4383a684867002d965cc3516e84744b2a92f2a778c016a58"
+crop = [448, 268, 384, 100]
+sha256 = "bb2a62d51cde972a71fbc79cc7b9c908a56f31ba2b8169fbc3ad6938762d211a"
 
-# the taskbar's Start button, drawn once Enter has logged on
+# the taskbar's Start button, drawn once the desktop is up
 [[screen]]
 shot = "desktop"
-crop = [0, 452, 58, 28]
-sha256 = "1c52c4c0c3e44327f5daafacf1457892ed2164d3d9040bec8109c771360df930"
+crop = [0, 996, 58, 28]
+sha256 = "395b7826dfa144fd467ef764dd1e36fbeb36130690a04df00bcfeb1937749cdf"
 
-# the Begin Logon box, up before Ctrl+Alt+Delete: boot waits for it
+# the Begin Logon box's prompt line, up before Ctrl+Alt+Delete: boot waits for it (the hand beside it is animated)
 [begin_logon]
-crop = [156, 120, 326, 110]
-sha256 = "589e0d7deb1e8fb658aa70a5e1e81855914f7241427411e33eefc7e9b9f46523"
-
-# The PS/2 mouse, as origin200-prom-desktop moves it, on this 640 x 480 console: no move over 100 counts but the first, which parks the pointer in the top
-# left corner; NT doubles a packet over 6 counts, so 10 counts right and 233 down put it on the Start button. The Setup disk keeps the Welcome box off, so
-# the Start menu opening is the click's proof. The last move starts above the taskbar, whose strip the screen test leaves out for the clock.
-[click]
-after = "desktop"
-moves = [[-600, -600], [10, 0], [0, 100], [0, 100], [0, 33]]
-
-# the Start menu opens above the button
-[[differs]]
-a = "next-tip-before"
-b = "next-tip-after"
-crop = [0, 330, 150, 110]
+crop = [580, 356, 170, 18]
+sha256 = "e3cb32fb52096af79a7a3010c490bb63736c7de5afc36d156b130f5c5da21a1e"
 
 # What System Properties and Windows NT Diagnostics showed, as the guest's own text (FACTS.TXT, tools/ntsetup/bench/facts.bat).
 # The machine's identifier
 [[fact]]
 key = 'HKEY_LOCAL_MACHINE\HARDWARE\DESCRIPTION\System'
 name = "Identifier"
-value = "SGI-IP35"
+value = "SGI-IP35_mp"
 
 # Processor 0's name (the stage's configuration tree names it)
 [[fact]]
@@ -124,10 +117,10 @@ value_re = 'MIPS-R1[46]000'
 section = "set"
 re = '^NUMBER_OF_PROCESSORS=1$'
 
-# the 1 processor under HARDWARE\DESCRIPTION
+# the four processors under HARDWARE\DESCRIPTION
 [[fact]]
 keys = 'hkey_local_machine\\hardware\\description\\system\\centralprocessor\\[0-9]+'
-count = 1
+count = 4
 
 # the build, the service pack and the kernel type
 [[fact]]

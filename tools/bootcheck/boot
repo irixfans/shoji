@@ -704,22 +704,20 @@ irix_args="" irix_id=1 irix_root=""
 # the kernel's root is the PROM's root variable, dks0d1s0 by default, which on the Fuel is the NT disk
 case $toml in fuel-return|origin350-return|onyx350-return|tezro-return) irix_id=3; irix_root="send:setenv root dks0d3s0;sleep:2;" ;; esac
 [ -z "$return_check" ] || [ -n "$print_res" ] || irix_args=$(irix_drive ip35 irix0 scsi.0 $irix_id) || exit 2
-# the *-le-prom-desktop checks are their twins' disk and screens reached from our little-endian PROM instead of SGI's: SGI's PROM runs once, for the shim's
-# `reflashcommit`, which writes the whole image and clears the mode word's bit 15 in one run (a reset between would start the processor big-endian on it)
-le_ip35=""
+# *-le-prom-desktop: a *-prom-desktop reached through our PROM, written by the shim's one `reflashcommit` (a reset between would start big-endian on it).
+# A machine with SGI graphics takes its board here (vpro_prom, kona_prom: below)
+le_ip35="" vpro_prom="" kona_prom=""
 case $check in
 origin300-le-prom-desktop) check=origin300-prom-desktop; le_ip35=1 ;;
-fuel-le-prom-desktop) check=fuel-prom-desktop; le_ip35=1 ;;
+fuel-le-prom-desktop) check=fuel-prom-desktop; le_ip35=1 vpro_prom=1 ;;
 origin350-le-prom-desktop) check=origin350-prom-desktop; le_ip35=1 ;;
-tezro-le-prom-desktop) check=tezro-prom-desktop; le_ip35=1 ;;
-onyx350-le-prom-desktop) check=onyx350-prom-desktop; le_ip35=1 ;;
+tezro-le-prom-desktop) check=tezro-prom-desktop; le_ip35=1 vpro_prom=1 ;;
+onyx350-le-prom-desktop) check=onyx350-prom-desktop; le_ip35=1 kona_prom=1 ;;
 esac
 # fuel-vpro-prom-desktop is fuel-prom-desktop with the V12 as its only display, on the disk fuel-vpro-setup made. With a display fitted the stock PROM's `console`
 # row (NVRAM offset 0x0f) defaults to g and moves its menu to the graphics console, so the run first sets it to d in the PROM's own store, the serial line the prelude drives
-vpro_prom=""
 case $check in fuel-vpro-prom-desktop) check=fuel-prom-desktop; vpro_prom=1 ;; esac
 # the same on the Onyx 350 with the InfiniteReality4 pipe
-kona_prom=""
 case $check in onyx350-kona-prom-desktop) check=onyx350-prom-desktop; kona_prom=1 ;; esac
 # fuel-head-e-isp is fuel-prom-desktop with the option card and the disk behind it that fuel-isp-setup installed for
 isp_card=""
@@ -1457,7 +1455,7 @@ ip35_ip30_setup_for() {
   origin300-audio) want=origin300-iso-setup ;;
   fuel-usb) want=fuel-usb-setup ;;
   origin350-prom-desktop|origin350-prom-boot|origin350-net|origin350-serial) want=origin350-up-setup ;;
-  tezro-prom-desktop|tezro-two-pic-desktop|tezro-net|tezro-serial) want=tezro-up-setup ;;
+  tezro-prom-desktop|tezro-two-pic-desktop|tezro-net|tezro-serial) want=tezro-up-setup; [ -z "${vpro_prom:-}" ] || want=tezro-vpro-up-setup ;;
   tezro-mp-prom-desktop) want=tezro-server-setup ;;
   onyx350-prom-desktop|onyx350-net|onyx350-serial) want=onyx350-up-setup; [ -z "${kona_prom:-}" ] || want=onyx350-kona-up-setup ;;
   # the pipe is the display, so the disk is the one Setup made with kona.sys and kona.dll installed
@@ -1988,15 +1986,14 @@ case $check in origin350-prom-stage|origin350-prom-boot|origin350-prom-desktop|o
   case $check in tezro-prom-desktop|tezro-net|tezro-serial) machine=tezro,nodes=1 smp=1 mem=4G vgabus=pic-pic-xio-f-head-0.0 ;; esac
   # the two-PIC board: widget 15's PIC is "xio-f", and its head 0 has devices 1 to 4 taken (IOC4, TI PCI2050 at 2, ISP12160, BCM5701), so the Cirrus card goes in head 1's free device 2; NT's uniprocessor kernel runs on one of the topology's four CPUs
   case $check in tezro-two-pic-desktop|tezro-mp-prom-desktop|tezro-usb|tezro-audio) machine=tezro,nodes=1 smp=4 mem=4G vgabus=pic-pic-xio-f-head-1.0 ;; esac
+  [ $check != tezro-prom-desktop ] || [ -z "$vpro_prom" ] || smp=4
   [ -z "$print_res" ] || print_resources $smp $mem
   init=$(machine_init)
   rm -rf "$out/stores"
   "$init" --machine $machine --boot-prom "$IP35PROM_PAYLOAD" "$out/stores" >"$out/init.log" 2>&1 \
     || { tail -5 "$out/init.log"; exit 1; }
-  # as the Origin 300's and the Fuel's: os_type nt in a valid table, or our little-endian PROM takes the way back to IRIX
-  [ -z "$le_ip35" ] || "$here/bootcheck" nvram-seed "$out/stores/nvram0.raw" --os-type nt
-  if [ -n "$kona_prom" ]; then
-    # the PROM moves its console to a pipe it finds: a first run with no pipe sets console=d in the Timekeeper store, which NVRAM_KEEP hands to the check's run
+  if [ -n "$kona_prom$vpro_prom" ]; then
+    # the PROM moves its console to a board it finds: a first run with none fitted sets console=d in the Timekeeper store, which NVRAM_KEEP hands to the check's run
     # a log left by an earlier run would answer the prelude before the PROM does
     rm -f "$out/prom-init.log"
     DEVARC_NVRAM=$out/stores DEVARC_NVRAM_KEEP=1 DEVARC_PRELUDE='expect:Option?;send:5;expect:>> ;send:setenv console d;expect:>> #2;send:setenv AutoLoad No;expect:>> #3;send:printenv console;expect:>> #4' \
@@ -2004,7 +2001,10 @@ case $check in origin350-prom-stage|origin350-prom-boot|origin350-prom-desktop|o
       python3 "$repo/devarc/run-qemu.py" ip35prom "$QEMU" "$out/stores/node0-flash.raw" - "$out/prom-init.log" 600 R16000
     [ "$(dd if="$out/stores/nvram0.raw" bs=1 skip=15 count=1 2>/dev/null)" = d ] || { echo "boot: the PROM's first run left the console row of $out/stores/nvram0.raw unset (see $out/prom-init.log)" >&2; exit 1; }
   fi
-  ctr env SHOJI_NATIVE=1 FEATURES=",pic$([ $check != onyx350-usb ] && [ $check != origin350-usb ] && [ $check != tezro-usb ] || echo ,usb-input)${kona_prom:+,kona-display}" sh /src/devarc/build.sh ip35chain /o/devarc >"$out/devarc-build.log" 2>&1 \
+  # as the Origin 300's and the Fuel's: os_type nt in a valid table, or our little-endian PROM takes the way back to IRIX
+  [ -z "$le_ip35" ] || "$here/bootcheck" nvram-seed "$out/stores/nvram0.raw" --os-type nt
+  # the release's layer features (tools/release/release.toml)
+  ctr env SHOJI_NATIVE=1 FEATURES=",pic,vpro,kona-display$([ $check != onyx350-usb ] && [ $check != origin350-usb ] && [ $check != tezro-usb ] || echo ,usb-input)" sh /src/devarc/build.sh ip35chain /o/devarc >"$out/devarc-build.log" 2>&1 \
     || { tail -20 "$out/devarc-build.log"; exit 1; }
   ctr env SHOJI_NATIVE=1 sh /src/chainload/ip35/build.sh /o/chain >"$out/chain-build.log" 2>&1 \
     || { tail -20 "$out/chain-build.log"; exit 1; }
@@ -2032,6 +2032,7 @@ case $check in origin350-prom-stage|origin350-prom-boot|origin350-prom-desktop|o
     # QEMU's Cirrus CL-GD5446 is the headless console, a bench display in device 2 of $vgabus's head, where the IO9's second connector is (inferred)
     nt_disk="-drive if=none,id=d0,file=$out/disk/big.img,format=raw$nt_snapshot -device scsi-hd,bus=scsi.0,scsi-id=1,drive=d0 -device cirrus-vga,bus=$vgabus,addr=2,romfile= $usb_card"
     [ -z "$kona_prom" ] || nt_disk="${nt_disk/-device cirrus-vga,bus=$vgabus,addr=2,romfile=/-device sgi-kona,slot=widget-10,product=ir4}"
+    [ -z "$vpro_prom" ] || nt_disk="${nt_disk/-device cirrus-vga,bus=$vgabus,addr=2,romfile=/-device sgi-odyssey,slot=widget-12,product=v12}"
     [ -z "$dump_disk" ] || nt_disk="$nt_disk -drive if=none,id=dmp,file=$out/dump.img,format=raw -device scsi-hd,bus=scsi.0,scsi-id=3,drive=dmp"
     stop=2
     [ $check != origin350-prom-boot ] || { shots="5@$("$here/bootcheck" gate "$here/checks/$toml.toml" logon):$out/logon.ppm"; shotargs="--shot logon=$out/logon.ppm"; }
@@ -2449,7 +2450,7 @@ elif [ $stage = chain ]; then
   head -c 65536 /dev/zero >"$out/stock0.bin"
   if [ $check = origin300-prom-desktop ] || [ $check = fuel-prom-desktop ]; then
     : "${IP35PROM_PAYLOAD:?}"
-    nfeatures=""; [ $check != fuel-prom-desktop ] || nfeatures=",fuel"; [ -z "$usb_fuel" ] || nfeatures=",fuel,usb-input"; [ -z "$vpro_prom" ] || nfeatures=",fuel,vpro"
+    nfeatures=""; [ $check != fuel-prom-desktop ] || nfeatures=",fuel,vpro"; [ -z "$usb_fuel" ] || nfeatures="$nfeatures,usb-input"
     ctr env SHOJI_NATIVE=1 FEATURES="$nfeatures" sh /src/devarc/build.sh ip35chain /o/devarc >"$out/devarc-build.log" 2>&1 \
       || { tail -20 "$out/devarc-build.log"; exit 1; }
     ctr env SHOJI_NATIVE=1 sh /src/chainload/ip35/build.sh /o/chain >"$out/chain-build.log" 2>&1 \
@@ -2921,7 +2922,7 @@ elif [ $port = ip35 ] && { [ -n "${usb:-}" ] || [ -n "$audio_ip35" ] || [ $stage
     "$init" --machine "$machine" --boot-prom "$IP35PROM_PAYLOAD" "$out/stores" >"$out/init.log" 2>&1 || { tail -5 "$out/init.log"; exit 1; }
     rm -f "$out/prom-init.log"
     DEVARC_NVRAM=$out/stores DEVARC_NVRAM_KEEP=1 DEVARC_PRELUDE='expect:Option?;send:5;expect:>> ;send:setenv console d;expect:>> #2;send:printenv AutoLoad;expect:>> #3;send:setenv AutoLoad No;expect:>> #4;send:printenv console;expect:>> #5' DEVARC_MACHINE=$machine DEVARC_MEM=$mem DEVARC_SMP=$smp DEVARC_STOP_AFTER=2 DEVARC_QUIT=1 \
-      DEVARC_QEMU_ARGS="-vga none -device VGA,bus=head-e.0,addr=2,romfile=,vgamem_mb=1" \
+      DEVARC_QEMU_ARGS="-vga none" \
       python3 "$repo/devarc/run-qemu.py" ip35prom "$QEMU" "$out/node-flash.raw" - "$out/prom-init.log" 600
     [ "$(dd if="$out/stores/nvram0.raw" bs=1 skip=15 count=1 2>/dev/null)" = d ] || { echo "boot: the PROM's first run left the console row of $out/stores/nvram0.raw unset (see $out/prom-init.log)" >&2; exit 1; }
   fi
@@ -2959,14 +2960,15 @@ elif [ $port = ip35 ] && { [ -n "${usb:-}" ] || [ -n "$audio_ip35" ] || [ $stage
   [ -z "$serial_ip35" ] || nt_disk="$nt_disk -chardev socket,id=sb,path=$out/b.sock,server=on,wait=off -trace sgi_ioc3_serial_write,file=$out/trace.txt"
   # the IO9 board starts only with its Timekeeper stores
   nvram=""
-  if [ ${check#onyx350-kona-} != $check ] || [ ${check#tezro-vpro-} != $check ] || [ -n "$le_ip35" ]; then
+  # the V12 run keeps the store its first run wrote
+  if [ ${check#onyx350-kona-} != $check ] || [ ${check#tezro-vpro-} != $check ] || { [ -n "$le_ip35" ] && [ -z "$vpro_prom" ]; }; then
     rm -rf "$out/stores"
     "$(machine_init)" --machine "$machine" --boot-prom "${IP35PROM_PAYLOAD:?}" "$out/stores" >"$out/init.log" 2>&1 \
       || { tail -5 "$out/init.log"; exit 1; }
     nvram=$out/stores
-    # our little-endian PROM takes the way back to IRIX unless os_type is nt; the table must be valid, or SGI's PROM, which runs first, clears the byte with it
-    [ -z "$le_ip35" ] || "$here/bootcheck" nvram-seed "$out/stores/nvram0.raw" --os-type nt
   fi
+  # our little-endian PROM takes the way back to IRIX unless os_type is nt; the table must be valid, or SGI's PROM, which runs first, clears the byte with it
+  [ -z "$le_ip35" ] || "$here/bootcheck" nvram-seed "$out/stores/nvram0.raw" --os-type nt
   usb_trace_start
   DEVARC_NVRAM=${vpro_prom:+$out/stores}$nvram DEVARC_PRELUDE=$prelude DEVARC_MACHINE=$machine DEVARC_MEM=$mem DEVARC_SMP=$smp DEVARC_SHOTS=$shots DEVARC_INPUT=$keys DEVARC_SEQ=$seq DEVARC_STOP_AFTER=${scene_stop:-2} \
     DEVARC_QEMU_ARGS="$nt_disk $shim_disk ${qemu_extra:-}" \

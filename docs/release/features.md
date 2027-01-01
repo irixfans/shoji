@@ -78,7 +78,7 @@ Two processors. The display is a VGA card. No sound.
 
 ## Fuel
 
-VPro has no drawing or OpenGL check; install, desktop and graphics use VPro as the only display, the other checks a VGA card. Sound needs a DM8.
+VPro has no drawing or OpenGL check; install, desktop and graphics use VPro as the only display, as does the rebuilt PROM's desktop check; the other checks a VGA card. Sound needs a DM8.
 
 | Feature | State | Check | Notes |
 |---|---|---|---|
@@ -103,7 +103,7 @@ The display is a VGA card. Sound needs a DM8.
 
 ## Tezro
 
-Install, desktop and graphics use VPro as the only display. The other checks use a VGA card.
+Install, desktop, graphics and the rebuilt PROM's desktop check use VPro as the only display. The other checks use a VGA card.
 
 | Feature | State | Check | Notes |
 |---|---|---|---|
@@ -116,7 +116,7 @@ Install, desktop and graphics use VPro as the only display. The other checks use
 
 ## Onyx 350
 
-Install, desktop and graphics use InfiniteReality4 as the only display; drawing and OpenGL on it are untested. The other checks use a VGA card.
+Install, desktop, graphics and the rebuilt PROM's desktop check use InfiniteReality4 as the only display; drawing and OpenGL on it are untested. The other checks use a VGA card.
 
 | Feature | State | Check | Notes |
 |---|---|---|---|
