@@ -102,3 +102,50 @@ global_asm!(
     ".popsection",
     ".purgem claim_stack",
 );
+
+// A processor waiting for a launch may touch no stack, so only jumps lead into and out of its loop. They keep to the
+// 256 MB it runs in: the slot is called at the flash's uncached address, which needs no TLB entry.
+#[cfg(feature = "ip35-reset")]
+global_asm!(
+    ".pushsection .text.slave_entry, \"ax\", @progbits",
+    ".set push",
+    ".set noreorder",
+    ".globl slave_entry",
+    "slave_entry:",
+    "jal recomp_slave_reset",
+    "nop",
+    "j recomp_slave_loop",
+    "nop",
+    ".globl recomp_launch",
+    "recomp_launch:",
+    "move $29, $6",
+    "move $28, $7",
+    "move $25, $4",
+    "jalr $25",
+    "move $4, $5",
+    "j recomp_slave_loop",
+    "nop",
+    ".set pop",
+    ".popsection",
+);
+
+#[cfg(feature = "ip35-reset")]
+extern "C" {
+    /// Vector slot 0x10: clears the processor and waits for a launch.
+    pub fn slave_entry() -> !;
+}
+
+/// Calls `run(argument)` with those stack and global pointers, then goes back to waiting for a launch.
+#[cfg(feature = "ip35-reset")]
+#[inline(always)]
+pub unsafe fn launch(run: u64, argument: u64, stack: u64, global: u64) -> ! {
+    // a call would save the return address on the stack this does not have
+    core::arch::asm!("j recomp_launch", in("$4") run, in("$5") argument, in("$6") stack, in("$7") global, options(noreturn))
+}
+
+/// Starts the wait for a launch again.
+#[cfg(feature = "ip35-reset")]
+#[inline(always)]
+pub unsafe fn wait_for_launch() -> ! {
+    core::arch::asm!("j recomp_slave_loop", options(noreturn))
+}

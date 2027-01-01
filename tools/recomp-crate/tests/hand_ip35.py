@@ -137,6 +137,142 @@ class ResetEntry(unittest.TestCase):
         self.assertEqual([e[1] for e in log if e[0] == "lamps"][-1], 0xB4)
 
 
+class Launch(unittest.TestCase):
+    """The loop a processor waits in: node 3's memory is at 0x700000 here, its records at 0x10000 with a stride of 0x100."""
+
+    NODE, SLICE, RECORD = 3, 1, 0x710100
+    MAGIC, FN, ARGUMENT, SP, GP = 0xADDBEAD2ADDBEAD3, 0xFFFFFFFF80500000, 0x77, 0xFFFFFFFF80480000, 0x1234
+    PENDING = HUB + 0x98
+
+    class Waiting(Fault):
+        """Unlike Fault's, its processor is slice 1, and node memory is apart from the image."""
+
+        def translate(self, _uc, address, _kind, entry, _):
+            if address >> 56 != 0x96:
+                return super().translate(_uc, address, _kind, entry, _)
+            entry.paddr = 0x700000 + (address & 0xFF000)
+            entry.perms = unicorn.UC_PROT_ALL
+            return address >> 33 & 0x7F == Launch.NODE
+
+        def step(self, uc, pc, size, user):
+            w = struct.unpack(E + "I", bytes(uc.mem_read(pc & 0x1FFFFFFF, 4)))[0]
+            if w == 0x42000002:
+                self.tlb.append(tuple(self.cp0[n] for n in (0, 5, 10, 2, 3)))
+            elif w >> 21 == 0x205:
+                # dmtc0 keeps all 64 bits
+                self.cp0[w >> 11 & 31] = self.reg(w >> 16 & 31)
+            else:
+                return super().step(uc, pc, size, user)
+            uc.reg_write(mc.UC_MIPS_REG_PC, pc + 4)
+
+    def machine(self):
+        m = self.Waiting(0, 0, 0, 0)
+        m.cp0.update({n: 9 for n in (0, 2, 3, 4, 5, 6, 10, 11, 18, 19, 20, 21)})
+        m.uc.hook_add(unicorn.UC_HOOK_MEM_READ, self.registers)
+        m.uc.mem_write(0x702008, struct.pack(E + "Q", 0x10000))
+        m.uc.mem_write(0x702028, struct.pack(E + "Q", 0x100))
+        m.uc.mem_write(self.RECORD, b"\xee" * 88)
+        for n in (29, 28):
+            m.put(n, 0xBAD0000000000000)
+        m.polls, m.tlb, m.pending = 0, [], 3
+        m.fill = lambda: None
+        self.m = m
+        return m
+
+    def registers(self, uc, _kind, at, _size, _value, _):
+        at &= 0x1FFFFFFF
+        if at == HUB + 0x20:
+            uc.mem_write(at, struct.pack(">Q", self.SLICE))
+        elif at == HUB + 0x160:
+            uc.mem_write(at, struct.pack(">Q", 0xFF80 << 32 | self.NODE << 32))
+        elif at == self.PENDING:
+            self.m.polls += 1
+            if self.m.polls == self.m.pending:
+                self.m.fill()
+                uc.mem_write(at, struct.pack(">Q", 1 << 11))
+
+    def record(self, m, **change):
+        words = dict(magic=self.MAGIC, launched=1, fn=self.FN, check=self.FN ^ 0xFFFFFFFFFFFFFFFF, argument=self.ARGUMENT,
+                     sp=self.SP, gp=self.GP)
+        words.update(change)
+        m.uc.mem_write(self.RECORD, struct.pack(E + "7Q", *words.values()))
+
+    def words(self, m, n=11):
+        return list(struct.unpack(E + f"{n}Q", bytes(m.uc.mem_read(self.RECORD, 8 * n))))
+
+    def go(self, m, name="recomp_slave_loop", count=3_000_000):
+        m.uc.emu_start(SYM[name], self.FN, count=count)
+        return m.uc.reg_read(mc.UC_MIPS_REG_PC) & 0xFFFFFFFFFFFFFFFF == self.FN
+
+    def assert_stackless(self, m):
+        # its own record is all it writes in RAM
+        self.assertEqual({a for w, a, _ in m.memory if w and a < 0x800000} - set(range(self.RECORD, self.RECORD + 80)), set())
+
+    def lamps(self, m):
+        return [v for at, v in m.log if at == LAMPS + 8 * self.SLICE]
+
+    def test_offers_a_record_then_calls_what_it_names_on_its_stack(self):
+        m = self.machine()
+        offered = []
+        m.fill = lambda: (offered.append(self.words(m)), self.record(m))
+        self.assertTrue(self.go(m))
+        self.assertEqual(offered, [[self.MAGIC, *[0] * 9, 0xEEEEEEEEEEEEEEEE]])
+        self.assertEqual([m.reg(n) for n in (4, 28, 29)], [self.ARGUMENT, self.GP, self.SP])
+        self.assertEqual(self.words(m, 4)[3], 0)
+        self.assertEqual(self.lamps(m), [0x45, 0x46, 0x47])
+        self.assertEqual([v for at, v in m.log if at == HUB + 0x90], [11])
+        self.assert_stackless(m)
+
+    def test_finds_its_record_again_when_the_routine_returns(self):
+        m = self.machine()
+        m.fill = lambda: self.record(m)
+        self.assertTrue(self.go(m))
+        m.pending = 0
+        m.uc.mem_write(0x702008, struct.pack(E + "Q", 0x12000))
+        m.uc.mem_write(self.PENDING, bytes(8))
+        m.uc.emu_start(m.reg(31), 0, count=2000)
+        self.assertEqual(struct.unpack(E + "2Q", bytes(m.uc.mem_read(self.RECORD + 0x2000, 16))), (self.MAGIC, 0))
+        self.assertEqual(self.lamps(m)[3:], [0x45])
+
+    def test_takes_no_record_that_is_not_whole(self):
+        for change in ({"magic": 1}, {"launched": 0}, {"check": 5}):
+            m = self.machine()
+
+            def fill():
+                m.pending = 0
+                self.record(m, **change)
+                m.uc.hook_add(unicorn.UC_HOOK_MEM_WRITE, lambda uc, _k, at, *_: uc.mem_write(self.PENDING, bytes(8))
+                              if at & 0x1FFFFFFF == HUB + 0x90 else None)
+
+            m.fill = fill
+            self.assertFalse(self.go(m, count=3000), change)
+            self.assertEqual(self.lamps(m), [0x45, 0x46, 0x45], change)
+            self.assertEqual(self.words(m, 2), [self.MAGIC, 0], change)
+
+    def test_takes_a_filled_record_whose_interrupt_never_came(self):
+        m = self.machine()
+        m.pending = 0
+        m.uc.hook_add(unicorn.UC_HOOK_MEM_READ, lambda *_: m.polls == 25_000 and self.record(m))
+        self.assertTrue(self.go(m))
+        self.assertEqual(m.polls, 40_000)
+        # the lamps blink while it waits
+        self.assertEqual(self.lamps(m), [0x45, 0, 0x46, 0x47])
+
+    def test_the_slot_clears_the_processor_and_maps_the_flash_first(self):
+        m = self.machine()
+        m.fill = lambda: self.record(m)
+        for n in range(8):
+            m.uc.reg_write(mc.UC_MIPS_REG_F0 + n, 0x1111)
+        self.assertTrue(self.go(m, "slave_entry"))
+        self.assertEqual(m.cp0[12], 0x24400080)
+        self.assertEqual([m.cp0[n] for n in (4, 6, 11, 13, 18, 19, 20, 21, 26)], [0] * 9)
+        self.assertEqual([m.uc.reg_read(mc.UC_MIPS_REG_F0 + n) for n in range(8)], [0] * 8)
+        self.assertEqual(sorted(e[0] for e in m.tlb[:-1]), list(range(64)))
+        self.assertTrue(all(e[3:] == (0, 0) for e in m.tlb[:-1]))
+        self.assertEqual(m.tlb[-1], (62, 0x1FE000, 0xC00000001FC00001, 0x7F0012, 0x7F4012))
+        self.assert_stackless(m)
+
+
 class MarkDeadbeef(unittest.TestCase):
     CPU_NUMBER, COUNT, TICKS = 0x01000020, 0x01030100, 3_750_000
 

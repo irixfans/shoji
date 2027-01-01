@@ -59,6 +59,7 @@ const IP35_ROUTINES: &[&str] = &[
     "claim_dcache_lines",
     "reset_entry",
     "recomp_reset",
+    "slave_entry",
     "recomp_exception",
     "write_window_entry",
     "map_window_flash",
@@ -144,15 +145,6 @@ fn check(image: &recomp_crate::images::Image, routines: &[&str], stand_ins: &[&s
         }
         let spec = root.join(format!("ip27/prom/targets/{order}-r10000-none.json"));
         assert_eq!(clippy::hand_findings(&d.join("crate"), &spec, &d.join("clippy")), []);
-        fs::write(
-            d.join("image/Cargo.toml"),
-            format!(
-                "[package]\nname = \"image\"\nversion = \"0.0.0\"\nedition = \"2021\"\n\n\
-                 [dependencies]\nrecomp-{name} = {{ path = \"../crate\" }}\n\n[workspace]\n\n\
-                 [profile.release]\npanic = \"abort\"\nopt-level = \"s\"\n"
-            ),
-        )
-        .unwrap();
         let keep: String = routines.iter().map(|r| format!("    Address({krate}::routines::{r} as *const ()),\n")).collect();
         // each stores its own number, or the linker folds them into one
         let stand_ins: String = stand_ins.iter().enumerate().map(|(i, n)| format!("#[no_mangle]\npub unsafe extern \"C\" fn {n}() {{\n    core::ptr::write_volatile(0xffffffff80600000u64 as *mut usize, {i});\n}}\n")).collect();
@@ -167,23 +159,38 @@ fn check(image: &recomp_crate::images::Image, routines: &[&str], stand_ins: &[&s
         )
         .unwrap();
         fs::write(d.join("link.ld"), SCRIPT).unwrap();
-        let o = Command::new("cargo")
-            .args(["rustc", "--release", "--target"])
-            .arg(root.join(format!("ip27/prom/targets/{order}-r10000-none.json")))
-            .args(["-Zbuild-std=core,compiler_builtins", "-Zjson-target-spec", "--"])
-            .arg(format!("-Clink-arg=-T{}", d.join("link.ld").display()))
-            .current_dir(d.join("image"))
-            .env("CARGO_TARGET_DIR", d.join("target"))
-            .output()
+        // recomp-link builds at "z", where the loop that waits for a launch must need no stack either; Unicorn faults on
+        // what "z" makes of the rest, a page's first store in a delay slot
+        let builds: &[(&str, &[&str])] = if name == "ip35" { &[("s", &[]), ("z", &["Launch"])] } else { &[("s", &[])] };
+        for (opt, only) in builds {
+            fs::write(
+                d.join("image/Cargo.toml"),
+                format!(
+                    "[package]\nname = \"image\"\nversion = \"0.0.0\"\nedition = \"2021\"\n\n\
+                     [dependencies]\nrecomp-{name} = {{ path = \"../crate\" }}\n\n[workspace]\n\n\
+                     [profile.release]\npanic = \"abort\"\ncodegen-units = 1\nopt-level = \"{opt}\"\n"
+                ),
+            )
             .unwrap();
-        assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
-        let o = Command::new("python3")
-            .arg(tests.join(format!("hand_{name}.py")))
-            .env("ELF", d.join(format!("target/{order}-r10000-none/release/image")))
-            .env("ORDER", order)
-            .env("PYTHONDONTWRITEBYTECODE", "1")
-            .output()
-            .unwrap();
-        assert!(o.status.success(), "{order}: {}", String::from_utf8_lossy(&o.stderr));
+            let o = Command::new("cargo")
+                .args(["rustc", "--release", "--target"])
+                .arg(root.join(format!("ip27/prom/targets/{order}-r10000-none.json")))
+                .args(["-Zbuild-std=core,compiler_builtins", "-Zjson-target-spec", "--"])
+                .arg(format!("-Clink-arg=-T{}", d.join("link.ld").display()))
+                .current_dir(d.join("image"))
+                .env("CARGO_TARGET_DIR", d.join("target"))
+                .output()
+                .unwrap();
+            assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+            let o = Command::new("python3")
+                .arg(tests.join(format!("hand_{name}.py")))
+                .args(*only)
+                .env("ELF", d.join(format!("target/{order}-r10000-none/release/image")))
+                .env("ORDER", order)
+                .env("PYTHONDONTWRITEBYTECODE", "1")
+                .output()
+                .unwrap();
+            assert!(o.status.success(), "{order}, opt-level {opt}: {}", String::from_utf8_lossy(&o.stderr));
+        }
     }
 }

@@ -1,5 +1,7 @@
 # address	name	why it is written by hand
 0xc00000001fc00400	reset_entry	it runs without a stack until it has made one
+0xc00000001fc014b4	slave_entry	it clears every register and may not touch a stack
+0xc00000001fc014bc	recomp_slave_reset	the entry's Rust half
 0xc00000001fc01580	recomp_reset	the reset routine's Rust half; replaces the CPU init, which clears every register
 0xc00000001fc020d0	recomp_exception	every exception vector ends here; the runtime calls it by this name
 0xc00000001fc029a4	cache_init_mark_deadbeef	its translation does not build, and it works the secondary cache by index
@@ -13,6 +15,7 @@
 0xc00000001fc03d68	set_cop0	it jumps into SGI's code by register number, which its translation does with SGI's address
 0xc00000001fc03e90	read_fpr_by_index	it jumps into SGI's code by register number, which its translation does with SGI's address
 0xc00000001fc03fb8	set_fp_reg_by_index	it jumps into SGI's code by register number, which its translation does with SGI's address
+0xc00000001fc04474	recomp_slave_loop	it may not touch a stack, and moves to the one a launch record gives
 0xc00000001fc04980	prom_copy_window_loop	it fills the instruction cache by hand and returns into another alias of its caller
 0xc00000001fc05b30	write_window_entry	it writes from the uncached alias, which its translation drops
 0xc00000001fc05b80	read_entry_hi	it reads from the uncached alias, which its translation drops

@@ -53,6 +53,45 @@ call it.
 - The lamp patterns, the FPU test, the agreement between processors and the cache tests are left out, as are the other
   flags SGI keeps in floating-point registers. Every processor runs the entry.
 
+## Waiting for a launch (vector slot 0x10, at 0x14b4, and 0x4474)
+
+The main routine sends every processor but the first here, through the uncached slot at 0xffffffffbfc00010. No
+arguments, and it does not return. SGI's touches no stack until the launch record gives one: the cache-as-RAM stack the
+processor came with is in the way of RAM the first processor is bringing up. The slot's routine:
+
+1. Status = 0x24400080. Clear the general and floating-point registers, the TLB, and Cause, WatchLo, WatchHi, Wired,
+   ECC, EntryLo0, EntryLo1, Context, Compare and XContext. Test a floating-point register, stopping with code 0x81.
+2. Map the flash (FrameMask 0, then TLB entry 62, as at reset) and go to 0x4474, still at the uncached address.
+
+The loop at 0x4474 finds its launch record, again each time it starts at step 1. N is bits 38:32 of offset 0x160, the slice is offset 0x20, and a node's
+memory is uncached at 0x9600000000000000 + N x 2^33. The doublewords at 0x2008 and 0x2028 of it are the offset in that
+memory of the node's records and the bytes from one slice's to the next's. A record:
+
+| Offset | What |
+|---|---|
+| 0 | 0xaddbead2addbead3, written by the waiting processor |
+| 8 | not zero once the record is filled |
+| 0x10, 0x18 | the routine and its complement |
+| 0x20 | the routine's argument |
+| 0x28, 0x30 | its stack pointer and global pointer |
+
+1. Clear interrupt 10 + (slice and 1) by writing that number to offset 0x90, then SYNC. Write the first doubleword
+   and zero the nine after it. Lamp code 0x45, lamps only.
+2. Wait for that interrupt's bit in offset 0x98. Every 20,000 reads, go on without it if the doubleword at 8 is not zero;
+   otherwise change the lamps, from 0x45 to 0 or back.
+3. Code 0x46. Start again at 1 if the first doubleword has changed or the one at 8 is zero.
+4. Read the routine and its complement and zero the complement in the record. Start again if they do not match.
+5. Code 0x47. Load both pointers, zero or not, and call the routine with its argument. When it returns, code 0x48 and
+   start again at 1 on the stack it left.
+
+At step 2 SGI also looks at interrupts 14 and 16 plus the slice's low bit: with both set and the kernel's word for this
+processor reading 3 it enters the PROM's debug monitor.
+
+`slave_entry` in `recomp/rt`, [`recomp_slave_reset`](../../../recomp/hand/ip35/r_c00000001fc014bc.rs) and
+[`recomp_slave_loop`](../../../recomp/hand/ip35/r_c00000001fc04474.rs) do this on no stack. Ours clears only the
+floating-point registers the PROM keeps state in ($f0 to $f7), leaves the general registers, skips the register test and
+code 0x48, and does not answer the kernel's request, since the debug monitor's entry is not written.
+
 ## Secondary cache tag stores (0x33dc, 0x3400)
 
 Two entries of the PROM's table of cache routines. Each begins in the delay slot of the return before it, so no unit

@@ -411,7 +411,7 @@ class Fault(Machine):
     def __init__(self, status, cause, epc, bad_vaddr, error_epc=0):
         super().__init__()
         self.uc.ctl_set_tlb_mode(unicorn.UC_TLB_VIRTUAL)
-        self.uc.hook_add(unicorn.UC_HOOK_TLB_FILL, Reset.translate.__get__(self))
+        self.uc.hook_add(unicorn.UC_HOOK_TLB_FILL, self.translate)
         self.uc.mem_map(0x800000, 0x1800000)
         for at in (0x10000000, 0x18000000, 0x30000000):
             self.uc.mem_map(at, 0x10000)
@@ -422,6 +422,8 @@ class Fault(Machine):
         self.uc.hook_add(unicorn.UC_HOOK_MEM_READ, lambda uc, _k, at, *_: at & 0x1FFFFFFF == self.HUB + NUMBER
                          and uc.mem_write(self.HUB + NUMBER, bytes(8)))
         self.load(ELF)
+
+    translate = Reset.translate
 
     def step(self, uc, pc, size, user):
         w = struct.unpack(E + "I", bytes(uc.mem_read(pc & 0x1FFFFFFF, 4)))[0]
