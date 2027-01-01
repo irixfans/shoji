@@ -118,6 +118,7 @@ class ResetEntry(unittest.TestCase):
         tlb = [e[1:] for e in log if e[0] == "tlbwi"]
         self.assertEqual(len(tlb), 65)
         self.assertEqual(tlb[-1], (62, 0x1FE000, 0xC00000001FC00001, 0x7F0012, 0x7F4012))
+        self.assertEqual(m.cp0[21], 0)
         # the hook runs twice for an instruction whose page Unicorn had to translate first
         calls = [c for c, _ in itertools.groupby(e[1] for e in log if e[0] == "call")]
         self.assertEqual(calls, ["claim_dcache_lines", "start_node_timer", "claim_dcache_lines"])

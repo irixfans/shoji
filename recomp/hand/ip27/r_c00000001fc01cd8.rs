@@ -64,6 +64,7 @@ pub unsafe extern "C" fn recomp_reset(phase: u64, first: u64, second: u64) -> u6
     }
     recomp_rt::mtc0::<5>(0x1f_e000);
     recomp_rt::mtc0::<6>(0);
+    recomp_rt::mtc0::<21>(0);
     recomp_rt::dmtc0::<10>(0xc000_0000_1fc0_0001);
     recomp_rt::dmtc0::<2>(0x7f_0012);
     recomp_rt::dmtc0::<3>(0x7f_4012);

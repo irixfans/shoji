@@ -355,7 +355,7 @@ class Reset(Machine):
         self.uc.hook_add(unicorn.UC_HOOK_TLB_FILL, self.translate)
         self.uc.mem_map(0x800000, 0x1000000)
         self.uc.mem_map(self.FLASH, 0x10000)
-        self.cp0.update({n: 0 for n in (0, 2, 3, 5, 6, 10, 17)})
+        self.cp0.update({n: 0 for n in (0, 2, 3, 5, 6, 10, 17)} | {21: 9})
         self.log = []
         # the smallest caches Config can name
         self.uc.mem_write(self.FLASH + 0x64, struct.pack(">I", 0))
@@ -673,6 +673,7 @@ class ResetEntry(unittest.TestCase):
         tlb = [e[1:] for e in log if e[0] == "tlbwi"]
         self.assertEqual(len(tlb), 65)
         self.assertEqual(tlb[-1], (62, 0x1FE000, 0xC00000001FC00001, 0x7F0012, 0x7F4012))
+        self.assertEqual(m.cp0[21], 0)
         self.assertTrue(all(e[3] == 0 and e[4] == 0 for e in tlb[:-1]))
         calls = [e[1] for e in log if e[0] == "call"]
         self.assertEqual(calls, ["claim_dcache_lines", "init_i2c_controller", "start_node_timer", "test_icache_arrays",
