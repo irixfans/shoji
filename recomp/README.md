@@ -39,12 +39,12 @@ what it does for the Indy, and no O2 image links without it either. `SHOJI_REPRO
 `test_reproducible` compare two O2 builds.
 
 The crates the [decompile-to-Rust pipeline](../tools/recomp/README.md) generates, for the O2 PROM (IP32, R5000 to R10000) and
-the Origin CPU and base-I/O PROMs (IP27, then IP35; R10000) and the Indy PROM (IP24; R4x00, 32-bit). None is generated yet.
+the Origin CPU and base-I/O PROMs (IP27, then IP35; R10000), the Indy PROM (IP24; R4x00, 32-bit) and the Octane PROM (IP30; R10000). None is generated yet.
 
 | Path | What |
 |---|---|
 | `rt/` | the runtime: one privileged instruction per function, the exception entry, the Origin reset entry, cache clears, fault report and fault buffers, the Indy's reset entry, the IO6's entry and vectors, the O2's stack switches, jumps and stack pointer read, device windows, big-endian device memory through plain pointers (`bus`), the O2 routines' bus accesses and big-endian table reads, and a routine's return address. The only inline assembly under `recomp/` |
-| `hand/` | the routines written by hand, the O2's at the top, the IP27's in `ip27/`, the IP35's in `ip35/`, the IO6's in `io6/` and the Indy's in `ip24/`, each directory listing its own with their reasons in `routines.tsv` |
+| `hand/` | the routines written by hand, the O2's at the top, the IP27's in `ip27/`, the IP35's in `ip35/`, the IO6's in `io6/`, the Indy's in `ip24/` and the Octane's in `ip30/`, each directory listing its own with their reasons in `routines.tsv` |
 | `probe/` | links every runtime function for `test_rt.py`, which reads each one's instruction and runs the exception entry in Unicorn |
 | `Cargo.toml` | the workspace of the runtime, the probe and the generated crates |
 | `build.sh` | builds the probe for both byte orders of MIPS IV o32 and n64 and runs the test |
@@ -53,7 +53,7 @@ Build and test with `tools/build recomp`. The step also runs [`tools/recomp-lint
 which fails on `asm!` outside `rt/`, a register name, an address used as a name or a function pointer, a call through a fixed address, or a `goto` state machine. The step also runs clippy with warnings as errors, on the lint and on the runtime for each target.
 
 [`tools/recomp-crate`](../tools/recomp-crate) assembles translated routines (one `r_<addr>.rs` each) that pass the
-per-routine check into one PROM's crate (`--image o2`, the default, `ip27`, `io6`, `ip35` or `ip24`), outside any checkout because they are decompiled SGI code. A callee in the set is
+per-routine check into one PROM's crate (`--image o2`, the default, `ip27`, `io6`, `ip35`, `ip24` or `ip30`), outside any checkout because they are decompiled SGI code. A callee in the set is
 imported, so rustc checks the caller against its definition; `report.tsv` lists the rest and any signatures that make a different call, or disagreeing
 types. `--registers FILE` takes the `registers.rs` that `sgi-rulesgen` writes beside its `rules.toml`, as
 `crate::registers`; units the rewrite rules changed need it. In the toolchain image,
@@ -305,6 +305,20 @@ tools/bootslot/bootslot tools/recomp-image/build-image ip35 --diagnostic -w DIR 
 The same command for the IP35 CPU PROM, on your own 6.210 `ip35prom.img` (or `IP35PROM_IMAGE`). It prints
 `DIR/ip35-translated-be.bin`, big-endian only, and lists the traps of the flash program and of the second program. The
 check alone takes about four hours on 16 processors, and it has not yet completed end to end at the pinned commits.
+
+## The Octane's (IP30) PROM
+
+```sh
+tools/bootslot/bootslot tools/recomp-image/build-image ip30 --diagnostic -w DIR /path/to/ip30prom-4.17.bin
+```
+
+The image is big-endian only, and `IP30PROM_PAYLOAD` may name SGI's image in place of the argument. It prints
+`DIR/ip30-translated-be.bin`, with no NT layer. No image boots yet
+([notebook](../docs/notebooks/recomp-octane.md)). The crate is `recomp-crate --image ip30`: n64 code, 32-bit pointers
+in SGI's data, linked where SGI's was at 0x9fc00000 and entered through 0xbfc00000. The reset entry
+(`rt/`, the crate's `ip30-reset` feature) sizes the memory with no stack and goes on to SGI's main start-up
+([spec](../docs/research/specs/spec-fw-recomp-reset-ip30.md)). `tools/recomp-crate/tests/ip30_memory.rs` runs the bank
+sizing over a model, and `tests/hand_ip30.rs` runs the linked reset with no stack under Unicorn at every opt level.
 
 ## What a generated crate must do
 

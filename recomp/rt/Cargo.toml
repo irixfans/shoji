@@ -14,6 +14,8 @@ ip27-reset = []
 ip35-reset = []
 # the Indy's reset entry, which brings the memory up first
 ip24-reset = []
+# the Octane's reset entry, which brings the memory up first
+ip30-reset = []
 # an Origin monitor's entry, which names the routines an IO6, IP27 or IP35 crate gives it
 monitor-entry = []
 

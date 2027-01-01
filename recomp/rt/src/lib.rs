@@ -27,6 +27,8 @@ mod reset;
 mod reset_ip24;
 #[cfg(all(feature = "ip24-reset", target_pointer_width = "32"))]
 pub mod packed;
+#[cfg(all(feature = "ip30-reset", target_pointer_width = "64"))]
+mod reset_ip30;
 #[cfg(target_pointer_width = "64")]
 mod sn;
 mod window;
@@ -44,6 +46,8 @@ pub use monitor::{arc_enter_interactive_mode, install_vectors, monitor_entry, ru
 pub use reset::reset_entry;
 #[cfg(all(feature = "ip24-reset", target_pointer_width = "32"))]
 pub use reset_ip24::reset_entry;
+#[cfg(all(feature = "ip30-reset", target_pointer_width = "64"))]
+pub use reset_ip30::reset_entry;
 #[cfg(target_pointer_width = "32")]
 pub use o32::{call_on_stack, longjmp, read_sp, restore_fp, run_on_stack, save_fp, setjmp};
 pub use window::{be_read16, be_read32, be_read64, be_read8, Window};

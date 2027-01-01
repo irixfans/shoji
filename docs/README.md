@@ -53,5 +53,6 @@
   - [origint.md](notebooks/origint.md): Origin 200 and 2000 (IP27)
   - [ip35.md](notebooks/ip35.md): Origin 300 (IP35)
   - [octane.md](notebooks/octane.md): Octane and Octane2 (IP30), emulator only
+  - [recomp-octane.md](notebooks/recomp-octane.md): the translated Octane PROM
   - [prom.md](notebooks/prom.md): the PROM-to-Rust pipeline
   - [shared.md](notebooks/shared.md): NT 4.0 MIPS facts, the toolchain, ARC and ARCS

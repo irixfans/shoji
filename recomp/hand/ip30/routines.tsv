@@ -1,0 +1,5 @@
+# address	name	why it is written by hand
+0xffffffff9fc003c0	reset_entry	it runs without a stack until the memory is up
+0xffffffff9fc304e8	recomp_reset	the reset path's Rust half; SGI's runs with no stack and sizes the memory, which the runtime does before it
+0xffffffff9fc8e47c	setjmp	the call returns twice
+0xffffffff9fc8e4b8	longjmp	it returns from another function's call; its translation is empty

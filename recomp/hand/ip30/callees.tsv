@@ -1,0 +1,4 @@
+# address	our name for a translated routine that hand-written ones call
+0xffffffff9fc327ec	main_startup
+0xffffffff9fc35f80	bring_up_console
+0xffffffff9fc581c4	set_up_clock

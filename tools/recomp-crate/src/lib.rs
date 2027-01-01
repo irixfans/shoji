@@ -1029,6 +1029,7 @@ pub fn generate_for(
     let reset = match image.name {
         _ if !listed("reset_entry") => None,
         "ip24" => Some("ip24-reset"),
+        "ip30" => Some("ip30-reset"),
         "ip35" => Some("ip35-reset"),
         _ => Some("ip27-reset"),
     };
