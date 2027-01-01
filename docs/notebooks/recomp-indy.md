@@ -420,4 +420,4 @@ graphics console, Escapes sent during "Starting up the system..." did not stop N
 
 ## 2026-12-31: the menu comes up with AutoLoad=N
 
-With sgi-retools `c67454d` and chips `81d9b0a4b874` the big-endian image draws the menu and command monitor like SGI's (serial and graphics, iris); little-endian works on serial, but its graphics menu lacks the background, icons and monitor text. `indy-translated-irix` and `indy-translated-desktop` pass.
+With sgi-retools `c67454d` and chips `81d9b0a4b874` the big-endian image draws the menu and command monitor like SGI's (serial and graphics, iris); little-endian works on serial, but its graphics menu lacks the background, icons and monitor text. `indy-translated-irix` and `indy-translated-desktop` pass. Both images are diagnostic: 109 of 1191 units are taken as passing and `halt_baddata` traps.
