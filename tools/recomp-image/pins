@@ -1,8 +1,8 @@
 # The commits tools/recomp-image/build-image builds from, per image. The units and the link read the same chips facts.
 ip24-sgi-retools c67454d0c7c8d331be9a7df8c14630718677916b
 ip24-chips 81d9b0a4b87411cefdf075370d94e1a4fcc2b323
-ip32-sgi-retools 1e96b3c032cffc780271784c5a37308298918a24
-ip32-chips 53286ffc8a509f4e977d4300638d86f3967c8e4c
+ip32-sgi-retools a83f0c6ad6cdaffbefda2543127318e7a6cb1302
+ip32-chips 08e071f2be4d4e0bd2fdba485f125ee45e01b436
 ip32-crime f51b5a88a46930bb737d934cbd0ef0d259d996f2
 # SGI's IP24 PROM 5.3 Rev B10, the 512 KiB chip image the facts describe.
 ip24-stock-sha256 333a0b2e39bb828a28a758b6f633ae7290030129dc747297a1be68dc317b86ae

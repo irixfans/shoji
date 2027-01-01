@@ -1,5 +1,9 @@
 # O2 PROM from the decompile-to-Rust pipeline
 
+## 2026-12-31: 51 units still fail the check, and both byte orders boot
+
+sgi-retools a83f0c6, chips 08e071f2be4d, `get_ra` and `read_sp` by hand: no trap stubs; of 1,428 units 1,377 pass, 30 differ, 21 are unchecked, the same in both byte orders. `o2-translated-desktop` and `o2-translated-irix` passed (QEMU 11.1.90-24).
+
 ## 2026-12-31: every routine in the O2 image exists, 49 still fail the check
 
 sgi-retools 1e96b3c, chips 53286ffc, init_caches by hand: no trap stubs; of 1,432 units 1,368 pass, 39 differ, 25 are unchecked; `o2-translated-desktop` passed (QEMU 11.1.90-24), IRIX was not booted.
