@@ -263,6 +263,25 @@ pub unsafe extern "C" fn other() {
 }
 
 #[test]
+fn a_stub_the_unit_assembles_is_not_missing() {
+    let entry = r#"#![feature(asm_experimental_arch)]
+extern "C" {
+    fn start_null_call();
+}
+#[no_mangle]
+pub unsafe extern "C" fn start() {
+    core::mem::transmute::<usize, unsafe extern "C" fn()>(match core::ptr::read_volatile(0x80002000 as *const usize) {
+        0 => start_null_call as usize,
+        word => word,
+    })();
+}
+::core::arch::global_asm!(".pushsection .text.start_null_call,\"ax\",@progbits\n.globl start_null_call\n.hidden start_null_call\nstart_null_call:\n jr $0\n.popsection");
+"#;
+    let (_, ok, said) = run("nullcall", "mips", &[(0x8100_0000, entry)]);
+    assert!(ok && said.contains("unresolved: 0 code, 0 data"), "{said}");
+}
+
+#[test]
 fn no_entry_routine_writes_nothing() {
     let (out, ok, said) = run("noentry", "mips", &[(0x8100_1000, LEAF)]);
     assert!(!ok && said.contains("no routine for the entry address 0x81000000"), "{said}");

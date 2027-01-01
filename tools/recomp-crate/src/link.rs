@@ -44,6 +44,8 @@ pub struct Options {
 #[derive(Default)]
 struct Source {
     declared: BTreeMap<String, usize>,
+    /// Names a unit's own assembly defines: its stub for a call through a null pointer.
+    assembled: BTreeSet<String>,
     constants: BTreeMap<u64, usize>,
     /// The bits of a constant that are an address: the O2's are 32.
     mask: u64,
@@ -57,6 +59,14 @@ struct Source {
 impl<'a> Visit<'a> for Source {
     fn visit_foreign_item_fn(&mut self, f: &'a syn::ForeignItemFn) {
         *self.declared.entry(f.sig.ident.to_string()).or_insert(0) += 1;
+    }
+
+    fn visit_macro(&mut self, m: &'a syn::Macro) {
+        if m.path.segments.last().is_some_and(|s| s.ident == "global_asm") {
+            if let Ok(text) = m.parse_body::<syn::LitStr>() {
+                self.assembled.extend(text.value().lines().filter_map(|l| l.trim().strip_prefix(".globl ")).map(String::from));
+            }
+        }
     }
 
     fn visit_foreign_item_static(&mut self, s: &'a syn::ForeignItemStatic) {
@@ -1146,7 +1156,7 @@ fn link_program(
     // a declared name is a routine nobody translated, even one a library happens to have (memcpy)
     let mut missing = undefined(&all)?;
     // a name the crate has a routine for was declared to be linked by symbol
-    missing.extend(source.declared.keys().filter(|d| !names.values().any(|n| n == *d)).cloned());
+    missing.extend(source.declared.keys().filter(|d| !names.values().any(|n| n == *d) && !source.assembled.contains(*d)).cloned());
     missing.retain(|n| !crate::PROVIDED.contains(&n.as_str()));
     // translated code knows the handler's address by the facts' name, and means the entry that SGI's code had there
     let handler = names.iter().find(|(_, n)| *n == "recomp_exception").and_then(|(a, _)| sgi_names.get(a));
