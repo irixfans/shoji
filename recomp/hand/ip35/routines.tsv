@@ -36,6 +36,7 @@
 0xc000000013000144	recomp_monitor_stack	the entry needs a stack before its mapping exists
 0xc000000013000294	recomp_monitor_start	the entry's second half; SGI's clears by bounds that leave out our .bss
 0xc000000013000754	recomp_monitor_map	it writes the TLB and returns through the mapping
+0xc0000000130001b8	recomp_monitor_enter	the entry's first half, before its mapping exists
 0xc000000013000260	arc_halt	it passes its action in a register the shared tail reads
 0xc00000001300026c	arc_power_down	it passes its action in a register the shared tail reads
 0xc000000013000278	arc_restart	it passes its action in a register the shared tail reads

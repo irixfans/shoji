@@ -31,8 +31,8 @@ copied to; its own addresses are 0xc000000011c00000 up, which only its mapping a
   mapped addresses, then steps 5 to 8.
 - The zeroing runs through the mapping, not the cacheable physical alias, and reaches the end of our `.bss`, which the
   link puts above SGI's.
-- Entry 0x854 called again (from the paths that reload the monitor) is our routine too, and returns where it was
-  called from: the jump to the mapped alias is the entry's.
+- 0x854, also called by the routines launched on other processors, returns where it was called from: the jump to the
+  mapped alias is the entry's.
 
 ## The ARCS ways out
 
@@ -74,6 +74,16 @@ under the top, and calls the entry with the stack 64 bytes under the top and the
 argument. Then it takes its stack pointer back from there and returns the program's value. Ours does the same.
 
 The IP27's is at 0x7df50 and the IP35's at 0xe51e0, each with its own flush routine.
+
+## Setting another node's module number (0x9d0)
+
+0x7ce24 launches it through the CPU PROM, which enters it at its physical address on the launch's stack. Its first
+argument is the launching node's number, and the global pointer is the module number. It maps the monitor in the
+launching node's memory (0x854), zeroes the global pointer, calls 0x754a0 with the module number and jumps to the
+PROM's uncached vector slot 0x10 (0xffffffffbfc00010), where the processor waits for the next launch. Ours leaves the
+global pointer alone, since our code never reads it, and stays at the physical address after the mapping. The IP27's,
+also at 0x9d0, calls 0x6f9c0. The command that changes a module number and the renumbering at start use it; the first
+prints an error about the module number if it fails.
 
 ## The IP27's and IP35's second programs
 

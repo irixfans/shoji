@@ -21,7 +21,7 @@ global_asm!(
     "jal recomp_monitor_stack",
     "nop",
     "move $29, $2",
-    "jal recomp_monitor_map",
+    "jal recomp_monitor_enter",
     "nop",
     "dla $25, 1f",
     "jr $25",
@@ -92,6 +92,14 @@ global_asm!(
     ".set pop",
     ".popsection",
 );
+
+/// The global pointer, which a launch uses to pass an argument and our code leaves alone.
+#[inline(always)]
+pub fn read_global() -> u64 {
+    let value: u64;
+    unsafe { asm!("move {0}, $28", out(reg) value, options(nomem, nostack)) };
+    value
+}
 
 // The words copied to each low-memory vector: the handler is in another segment, out of a `j`'s reach.
 global_asm!(

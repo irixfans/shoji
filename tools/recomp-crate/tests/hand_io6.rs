@@ -8,12 +8,14 @@ use std::fs;
 use std::path::PathBuf;
 use std::process::Command;
 
-const ROUTINES: &[&str] = &["monitor_entry", "recomp_monitor_stack", "recomp_monitor_map", "recomp_monitor_start", "recomp_exception", "call_on_fresh_stack"];
+const ROUTINES: &[&str] = &["monitor_entry", "recomp_monitor_stack", "recomp_monitor_map", "recomp_monitor_enter", "recomp_monitor_start", "recomp_exception", "call_on_fresh_stack"];
 // the ways out of the monitor, and the translated routines they call
 const EXITS: &[&str] =
     &["arc_halt", "arc_power_down", "arc_restart", "arc_reboot", "arc_enter_interactive_mode", "recomp_arc_exit", "recomp_arc_run", "arc_init", "recomp_monitor_clear"];
 const CALLEES: &[&str] =
     &["sn_halt_message", "sn_power_down", "sn_restart", "sn_reboot", "sn_menu", "sn_soft_init", "sn_flush_scache"];
+// an entry launched on another processor, in the IO6 and the IP27
+const LAUNCHED: &str = "launched_set_module";
 
 // the translated routines they call; hand_io6.py sees the calls
 const STAND_INS: &str = "#[no_mangle]
@@ -106,7 +108,7 @@ fn check(image: &recomp_crate::images::Image) {
         let mut listed = String::new();
         for line in fs::read_to_string(sgi.join("routines.tsv")).unwrap().lines() {
             let f: Vec<&str> = line.split('\t').collect();
-            if f.len() > 1 && (ROUTINES.contains(&f[1]) || EXITS.contains(&f[1])) {
+            if f.len() > 1 && (ROUTINES.contains(&f[1]) || EXITS.contains(&f[1]) || f[1] == LAUNCHED) {
                 listed += &format!("{line}\n");
                 let file = format!("r_{}.rs", &f[0][2..]);
                 fs::copy(sgi.join(&file), hand.join(&file)).unwrap();
@@ -136,6 +138,10 @@ fn check(image: &recomp_crate::images::Image) {
         let mut routines = ROUTINES.to_vec();
         let mut stand_ins = STAND_INS.to_string();
         routines.extend(EXITS);
+        if image.name != "ip35" {
+            routines.push(LAUNCHED);
+            stand_ins += "#[no_mangle]\npub unsafe extern \"C\" fn set_own_module() {\n    called(9);\n}\n";
+        }
         for (n, name) in CALLEES.iter().enumerate() {
             stand_ins += &format!(
                 "#[no_mangle]\npub unsafe extern \"C\" fn {name}() {{\n    called({n});\n}}\n"

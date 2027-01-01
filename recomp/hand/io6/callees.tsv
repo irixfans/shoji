@@ -12,3 +12,4 @@
 0xc000000011c74fd0	sn_menu
 0xc000000011c819ec	sn_soft_init
 0xc000000011c83c6c	sn_flush_scache
+0xc000000011c754a0	set_own_module

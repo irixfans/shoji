@@ -103,15 +103,17 @@ class Monitor(Machine):
         return int.from_bytes(self.uc.mem_read(at, size), "little" if E == "<" else "big")
 
 
+def mapping(node):
+    low = (((node << SHIFT | PA) >> 6) & 0x3FFFFFFC0) | 0x2F
+    page = STEP // 2 >> 6
+    return [(59 - n, MASK, VA + n * STEP, low + 2 * n * page, low + (2 * n + 1) * page) for n in range(3)]
+
+
 class Entry(unittest.TestCase):
     def test_maps_the_monitor_then_runs_it_at_its_addresses(self):
         m = Monitor(0)
         log = m.boot()
-        low = (((1 << SHIFT | PA) >> 6) & 0x3FFFFFFC0) | 0x2F
-        page = STEP // 2 >> 6
-        tlb = [e[1:] for e in log if e[0] == "tlbwi"]
-        self.assertEqual(tlb, [(59 - n, MASK, VA + n * STEP, low + 2 * n * page, low + (2 * n + 1) * page)
-                               for n in range(3)])
+        self.assertEqual([e[1:] for e in log if e[0] == "tlbwi"], mapping(1))
         # nothing runs at a linked address before the mapping is written
         self.assertGreater(log.index(("mapped",)), max(n for n, e in enumerate(log) if e[0] == "tlbwi"))
         hub = [e[1:] for e in log if e[0] == "hub"]
@@ -121,6 +123,11 @@ class Entry(unittest.TestCase):
             self.assertEqual(bytes(m.uc.mem_read(0x100000C8, 8)), (0x55).to_bytes(8, "big"))
         self.assertEqual(m.word(SEEN), ARGUMENT)
         self.assertEqual(m.caller_stack, [])
+
+    def test_maps_the_node_it_is_given(self):
+        m = Monitor(0)
+        m.run("recomp_monitor_map", 3)
+        self.assertEqual([e[1:] for e in m.log if e[0] != "mapped"], mapping(3))
 
     @unittest.skipIf(IMAGE == "ip35", "one set of lamps")
     def test_uses_the_other_lamps_when_the_flash_says_so(self):
@@ -267,6 +274,23 @@ class FreshStack(unittest.TestCase):
         flush, (*arguments, sp) = self.call(0)
         self.assertEqual((flush, arguments), ("flush", [1, 2 << 32, 3, self.PROGRAM]))
         self.assertTrue(64 <= CALLER - sp < 0x100, hex(sp))
+
+
+@unittest.skipIf(IMAGE == "ip35", "its monitor launches no such entry")
+class LaunchedSetModule(unittest.TestCase):
+    def test_passes_its_global_pointer_on_once_the_monitor_is_mapped_then_waits_for_a_launch(self):
+        m, seen = Monitor(0), []
+        callee = SYM["set_own_module"] & 0x1FFFFFFF
+        m.uc.hook_add(unicorn.UC_HOOK_CODE, lambda _uc, pc, *_: pc & 0x1FFFFFFF == callee and seen.append(
+            (m.reg(4), len(m.log))))
+        for n, v in {4: 3, 28: ARGUMENT, 29: CALLER, 31: 0x4000}.items():
+            m.put(n, v)
+        # launched at the physical alias, before the mapping exists
+        m.uc.emu_start(SYM["launched_set_module"] | 0x20000000, 0xFFFFFFFFBFC00010, count=10_000)
+        self.assertEqual(m.uc.reg_read(mc.UC_MIPS_REG_PC) & M64, 0xFFFFFFFFBFC00010)
+        self.assertEqual([e for e, _ in itertools.groupby(seen)], [(ARGUMENT, 3)])
+        # the launching node's memory, and nothing of this node's Hub
+        self.assertEqual([e[1:] for e in m.log if e[0] != "mapped"], mapping(3))
 
 
 @unittest.skipUnless(IMAGE == "io6", "the CPU PROMs' handlers are hand_ip27.py's")

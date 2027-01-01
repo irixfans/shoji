@@ -70,6 +70,7 @@ const STAND_INS: &[&str] = &[
     "sn_menu",
     "sn_soft_init",
     "sn_flush_scache",
+    "set_own_module",
 ];
 
 const IP35_ROUTINES: &[&str] = &[

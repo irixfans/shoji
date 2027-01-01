@@ -1,7 +1,8 @@
 # address	name	why it is written by hand
 0xc000000011c00140	monitor_entry	it runs before its mapping exists and moves to a stack of its own
 0xc000000011c00294	recomp_monitor_start	the entry's second half; SGI's clears by bounds that leave out our .bss
-0xc000000011c00854	recomp_monitor_map	it writes the TLB and, on the entry path, returns to another address
+0xc000000011c00854	recomp_monitor_map	it writes the TLB and returns through the mapping
+0xc000000011c00268	recomp_monitor_enter	the entry's first half, before its mapping exists
 0xc000000011c00000	recomp_exception	every exception ends here; the address is the image's header, not a routine
 0xc000000011c84440	setjmp	the call returns twice
 0xc000000011c84474	longjmp	it returns from another function's call
@@ -18,3 +19,4 @@
 0xc000000011c00650	recomp_monitor_clear	it clears RAM and replaces the exception vectors
 0xc000000011c00614	arc_init	it moves the stack pointer
 0xc000000011c83a30	call_on_fresh_stack	it moves the stack pointer around a call
+0xc000000011c009d0	launched_set_module	its argument comes in the global pointer, which its translation drops

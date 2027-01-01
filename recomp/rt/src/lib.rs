@@ -41,7 +41,7 @@ pub use fault::{arm_fault_return, longjmp, return_from_fault, save_gpr_context, 
 #[cfg(target_pointer_width = "64")]
 pub use sn::report_fault;
 #[cfg(all(feature = "monitor-entry", target_pointer_width = "64"))]
-pub use monitor::{arc_enter_interactive_mode, call_on_stack, install_vectors, monitor_entry, run_on_stack};
+pub use monitor::{arc_enter_interactive_mode, call_on_stack, install_vectors, monitor_entry, read_global, run_on_stack};
 #[cfg(all(any(feature = "ip27-reset", feature = "ip35-reset"), target_pointer_width = "64"))]
 pub use reset::{launch, reset_entry, slave_entry, wait_for_launch};
 #[cfg(all(feature = "ip24-reset", target_pointer_width = "32"))]
