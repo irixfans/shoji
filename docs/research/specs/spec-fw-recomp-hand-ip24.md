@@ -212,6 +212,10 @@ at 0xbfbd9858 has bit 5 set), control at +0xf and counter 2 at +0xb in bytes. It
 of CPUCTRL0 (0xbfa00004) follows each write. When the system ID has bit 5 set and bits 4:1 are below 4, it measures
 nothing and returns 0x12c if its return address is uncached (bits 31 and 29 set), else 0x14.
 
+`delay_us` (0xbfc10ab8) turns the count into the time one pass takes and takes that off the delay once a pass of its own
+loop, so a pass of the two loops has to cost the same. SGI's are both a branch and its delay slot. Ours are both a
+subtraction and a branch with an empty delay slot, as the compiler writes them.
+
 ## Caller's address (0xbfc3e230)
 
 Returns its return address. `delay_us` (0xbfc10ab8) reads the segment from it to pick the cached or uncached loop count.

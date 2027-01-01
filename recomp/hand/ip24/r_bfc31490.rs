@@ -33,9 +33,12 @@ pub unsafe extern "C" fn counter_delay() -> u32 {
             put(control, 0xb4);
             put(counter, 0x10);
             put(counter, 0x27);
-            for _ in 0..0x201 {
-                recomp_rt::nop();
+            // passes of the loop `delay_us` runs on this count, or its delays are off by the difference in cost
+            let (mut left, pass) = (0x201, core::hint::black_box(1));
+            while left > 0 {
+                left -= pass;
             }
+            core::hint::black_box(left);
             put(control, 0x80);
             let low = read_volatile(counter);
             count = u32::from(low) | u32::from(read_volatile(counter)) << 8;

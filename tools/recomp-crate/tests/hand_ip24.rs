@@ -58,12 +58,28 @@ pub unsafe extern "C" fn poke_devices(a0: *mut u32) {
 }
 "#;
 
+// the loop `delay_us` ends in, as the translator writes it, with the count the calibration gave
+const DELAY: &str = r#"#[no_mangle]
+pub unsafe extern "C" fn delay_loop(mut a0: i32, a1: i32) -> i32 {
+    let mut next = a0 - a1;
+    loop {
+        let last = next;
+        if !(0 < a0) {
+            return last;
+        }
+        next = last - a1;
+        a0 = last;
+    }
+}
+"#;
+
 // translated units with the translator's types: two callees, a caller of hand-written routines, and SGI's device accesses
-const UNITS: [(u32, &str); 10] = [
+const UNITS: [(u32, &str); 11] = [
     (0xbfc0_28e4, "extern \"C\" {\n    fn fn_bfc110b0(a0: i32, a1: i32, a2: *mut u8) -> *mut u32;\n    fn fn_bfc0e590(a0: i32, a1: i32);\n    fn fn_bfc42030(a0: *mut core::ffi::c_void) -> u32;\n    fn fn_bfc42064(a0: *mut core::ffi::c_void, a1: i32);\n}\n#[no_mangle]\npub unsafe extern \"C\" fn fn_bfc028e4(a0: i32) -> u32 {\n    fn_bfc0e590(a0, a0);\n    let buf = a0 as usize as *mut core::ffi::c_void;\n    if fn_bfc42030(buf) as i32 != 0 {\n        fn_bfc42064(buf, 1);\n    }\n    fn_bfc110b0(a0, a0, core::ptr::null_mut()) as u32\n}\n"),
     (0xbfc0_28c4, "#[no_mangle]\n#[inline(never)]\npub unsafe extern \"C\" fn read_nvram_string(a0: u32, a1: u32) -> u32 {\n    core::ptr::write_volatile(0xa0000004usize as *mut u32, a0 + a1);\n    0\n}\n"),
     (0xbfc4_2710, "#[no_mangle]\n#[inline(never)]\npub unsafe extern \"C\" fn parse_number(a0: *mut u8, a1: *mut core::ffi::c_void) -> *mut u8 {\n    core::ptr::write_volatile(0xa0000008usize as *mut *mut core::ffi::c_void, a1);\n    a0\n}\n"),
     (0xbfc4_2720, DEVICES),
+    (0xbfc4_2730, DELAY),
     // Start System's autoboot, which draws its message and then makes the call the NT hook follows
     (0xbfc3_e884, "#[no_mangle]\n#[inline(never)]\npub unsafe extern \"C\" fn fn_bfc3e884() {\n    core::ptr::write_volatile(0xa0000010usize as *mut u32, 1);\n}\n"),
     (0xbfc3_fd30, "extern \"C\" {\n    fn fn_bfc3e884();\n}\n#[no_mangle]\npub unsafe extern \"C\" fn autoboot() -> u32 {\n    fn_bfc3e884();\n    core::ptr::read_volatile(0xa0000010usize as *const u32)\n}\n"),
@@ -111,7 +127,7 @@ fn the_indys_hand_written_routines_behave_in_both_byte_orders() {
              [profile.release]\npanic = \"abort\"\nopt-level = \"s\"\n",
         )
         .unwrap();
-        let keep: String = ROUTINES.iter().chain(&["poke_devices", "autoboot", "fn_bfc02470"]).map(|r| format!("    Address(recomp_ip24::routines::{r} as *const ()),\n")).collect();
+        let keep: String = ROUTINES.iter().chain(&["poke_devices", "delay_loop", "autoboot", "fn_bfc02470"]).map(|r| format!("    Address(recomp_ip24::routines::{r} as *const ()),\n")).collect();
         // each stores its own number, or the linker folds them into one; above the RAM vectors
         let stand_ins: String = STAND_INS.iter().enumerate().map(|(i, n)| format!("#[no_mangle]\npub unsafe extern \"C\" fn {n}() {{\n    core::ptr::write_volatile(0xa0001800u32 as *mut u32, {i});\n}}\n")).collect();
         fs::write(
@@ -121,7 +137,7 @@ fn the_indys_hand_written_routines_behave_in_both_byte_orders() {
                  #[repr(transparent)]\nstruct Address(*const ());\nunsafe impl Sync for Address {{}}\n\
                  #[used]\n#[link_section = \".keep\"]\nstatic KEEP: [Address; {}] = [\n{keep}    Address(exception_entry as *const ()),\n];\n\
                  extern \"C\" {{\n    fn exception_entry();\n}}\n{stand_ins}",
-                ROUTINES.len() + 4
+                ROUTINES.len() + 5
             ),
         )
         .unwrap();

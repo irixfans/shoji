@@ -601,6 +601,21 @@ class Counter(unittest.TestCase):
             pass_ = [(base + 0xF, 0xB4), (base + 0xB, 0x10), (base + 0xB, 0x27), (base + 0xF, 0x80)]
             self.assertEqual(writes, (pass_ * 2 + [(base + 0xF, 0xB8)]) * 2)
 
+    def test_a_pass_costs_what_a_pass_of_the_delay_it_calibrates_costs(self):
+        b, writes, _ = self.board(0, [0x1234, 0x1234])
+        # instructions run since the last timer write, kept at the latch that ends each wait
+        ran, waits = [0], []
+        b.uc.hook_add(unicorn.UC_HOOK_CODE, lambda *a: ran.__setitem__(0, ran[0] + 1))
+        latch = lambda uc, kind, at, size, value, _: (waits.append(ran[0]) if value & 0xFF == 0x80 else None, ran.__setitem__(0, 0))
+        b.uc.hook_add(unicorn.UC_HOOK_MEM_WRITE, latch, None, 0x1FBD9000, 0x1FBD9FFF)
+        b.call("counter_delay")
+        cost = []
+        for passes in (1, 513):
+            ran[0] = 0
+            b.call("delay_loop", passes, 1)
+            cost.append(ran[0])
+        self.assertEqual([w // 513 for w in waits], [(cost[1] - cost[0]) // 512] * 2)
+
     def test_an_old_board_returns_a_constant_by_the_callers_segment(self):
         for alias, want in ((0xBFC00000, 0x12C), (CACHED_ALIAS, 0x14)):
             b, writes, _ = self.board(0x22, [])
