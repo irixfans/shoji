@@ -1997,6 +1997,8 @@ case $check in origin350-prom-stage|origin350-prom-boot|origin350-prom-desktop|o
   [ -z "$le_ip35" ] || "$here/bootcheck" nvram-seed "$out/stores/nvram0.raw" --os-type nt
   if [ -n "$kona_prom" ]; then
     # the PROM moves its console to a pipe it finds: a first run with no pipe sets console=d in the Timekeeper store, which NVRAM_KEEP hands to the check's run
+    # a log left by an earlier run would answer the prelude before the PROM does
+    rm -f "$out/prom-init.log"
     DEVARC_NVRAM=$out/stores DEVARC_NVRAM_KEEP=1 DEVARC_PRELUDE='expect:Option?;send:5;expect:>> ;send:setenv console d;expect:>> #2;send:setenv AutoLoad No;expect:>> #3;send:printenv console;expect:>> #4' \
       DEVARC_MACHINE=$machine DEVARC_MEM=$mem DEVARC_SMP=$smp DEVARC_STOP_AFTER=2 DEVARC_QUIT=1 \
       python3 "$repo/devarc/run-qemu.py" ip35prom "$QEMU" "$out/stores/node0-flash.raw" - "$out/prom-init.log" 600 R16000
@@ -2917,6 +2919,7 @@ elif [ $port = ip35 ] && { [ -n "${usb:-}" ] || [ -n "$audio_ip35" ] || [ $stage
     init=$(machine_init)
     rm -rf "$out/stores"
     "$init" --machine "$machine" --boot-prom "$IP35PROM_PAYLOAD" "$out/stores" >"$out/init.log" 2>&1 || { tail -5 "$out/init.log"; exit 1; }
+    rm -f "$out/prom-init.log"
     DEVARC_NVRAM=$out/stores DEVARC_NVRAM_KEEP=1 DEVARC_PRELUDE='expect:Option?;send:5;expect:>> ;send:setenv console d;expect:>> #2;send:printenv AutoLoad;expect:>> #3;send:setenv AutoLoad No;expect:>> #4;send:printenv console;expect:>> #5' DEVARC_MACHINE=$machine DEVARC_MEM=$mem DEVARC_SMP=$smp DEVARC_STOP_AFTER=2 DEVARC_QUIT=1 \
       DEVARC_QEMU_ARGS="-vga none -device VGA,bus=head-e.0,addr=2,romfile=,vgamem_mb=1" \
       python3 "$repo/devarc/run-qemu.py" ip35prom "$QEMU" "$out/node-flash.raw" - "$out/prom-init.log" 600
