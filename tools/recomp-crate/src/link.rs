@@ -12,6 +12,7 @@ use std::fs;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use syn::spanned::Spanned;
 use syn::visit::{self, Visit};
 
 /// The uncached alias of a cached (KSEG0) address.
@@ -46,6 +47,9 @@ struct Source {
     declared: BTreeMap<String, usize>,
     /// Names a unit's own assembly defines: its stub for a call through a null pointer.
     assembled: BTreeSet<String>,
+    globals: BTreeMap<String, Range<usize>>,
+    addresses: BTreeMap<String, Vec<Range<usize>>>,
+    folded: usize,
     constants: BTreeMap<u64, usize>,
     /// The bits of a constant that are an address: the O2's are 32.
     mask: u64,
@@ -71,6 +75,22 @@ impl<'a> Visit<'a> for Source {
 
     fn visit_foreign_item_static(&mut self, s: &'a syn::ForeignItemStatic) {
         *self.declared.entry(s.ident.to_string()).or_insert(0) += 1;
+        if s.attrs.is_empty() && matches!(s.mutability, syn::StaticMutability::Mut(_)) && crate::is_type(&s.ty, &["u8"]) {
+            self.globals.insert(s.ident.to_string(), s.span().byte_range());
+        }
+    }
+
+    fn visit_expr_cast(&mut self, c: &'a syn::ExprCast) {
+        if let syn::Expr::Macro(m) = &*c.expr {
+            let path = &m.mac.path;
+            if c.attrs.is_empty() && crate::is_type(&c.ty, &["usize"]) && path.leading_colon.is_some()
+                && path.segments.iter().map(|s| &s.ident).eq(["core", "ptr", "addr_of_mut"]) {
+                if let Ok(id) = m.mac.parse_body::<syn::Ident>() {
+                    self.addresses.entry(id.to_string()).or_default().push(c.span().byte_range());
+                }
+            }
+        }
+        visit::visit_expr_cast(self, c);
     }
 
     fn visit_path(&mut self, p: &'a syn::Path) {
@@ -106,14 +126,45 @@ impl<'a> Visit<'a> for Source {
     }
 }
 
-fn read_source(dir: &Path, out: &mut Source) -> Result<(), Box<dyn Error>> {
+// The original declarations still drive the link checks. Only erase one when we can replace every use.
+fn fold_data(text: &mut String, source: &Source, fixed: &dyn Fn(u64) -> bool) -> usize {
+    let mut edits = Vec::new();
+    let mut count = 0;
+    for (name, sites) in &source.addresses {
+        let Some(decl) = source.globals.get(name) else { continue };
+        let Some(a) = data_address(name).filter(|&a| fixed(a)) else { continue };
+        if text.matches(name).count() != 1 + sites.len() {
+            continue;
+        }
+        edits.push((decl, String::new()));
+        edits.extend(sites.iter().map(|at| (at, format!("{a:#x}usize"))));
+        count += sites.len();
+    }
+    edits.sort_by_key(|(at, _)| at.start);
+    for (range, to) in edits.into_iter().rev() {
+        text.replace_range(range.clone(), &to);
+    }
+    count
+}
+
+fn prepare_source(dir: &Path, out: &mut Source, fixed: &dyn Fn(u64) -> bool) -> Result<(), Box<dyn Error>> {
     for entry in fs::read_dir(dir)? {
         let path = entry?.path();
         if path.is_dir() {
-            read_source(&path, out)?;
+            prepare_source(&path, out, fixed)?;
         } else if path.extension().is_some_and(|e| e == "rs") {
-            let file = syn::parse_file(&fs::read_to_string(&path)?).map_err(|e| format!("{}: {e}", path.display()))?;
+            let mut text = fs::read_to_string(&path)?;
+            let file = syn::parse_file(&text).map_err(|e| format!("{}: {e}", path.display()))?;
             out.visit_file(&file);
+            if dir.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with("g_")) {
+                let folded = fold_data(&mut text, out, fixed);
+                if folded > 0 {
+                    out.folded += folded;
+                    fs::write(&path, text)?;
+                }
+            }
+            out.globals.clear();
+            out.addresses.clear();
             for v in std::mem::take(&mut out.file) {
                 *out.constants.entry(v).or_insert(0) += 1;
             }
@@ -1017,7 +1068,12 @@ fn link_program(
     }
     let mask = u64::MAX >> (64 - 8 * kind.width);
     let mut source = Source { mask, ..Source::default() };
-    read_source(&krate.join("src"), &mut source)?;
+    let sgi = low_end..facts.bss_end;
+    let fixed_data = |a: u64| sgi.contains(&a) && !is_code(a);
+    prepare_source(&krate.join("src"), &mut source, &|a| kind.name == "ip27" && fixed_data(a))?;
+    if kind.name == "ip27" {
+        println!("fixed data addresses folded: {}", source.folded);
+    }
     let aliased = |v: u64| kind.alias.is_some_and(|a| v.checked_sub(a).is_some_and(|off| is_code(load.wrapping_add(off))));
     let names = names(&krate)?;
     let (translated, hand) = routines(&krate)?;
@@ -1161,8 +1217,6 @@ fn link_program(
     // translated code knows the handler's address by the facts' name, and means the entry that SGI's code had there
     let handler = names.iter().find(|(_, n)| *n == "recomp_exception").and_then(|(a, _)| sgi_names.get(a));
     let entry_name = handler.filter(|n| missing.remove(**n)).copied();
-    // SGI's data is where SGI had it, so its address is all a routine needs
-    let sgi = low_end..facts.bss_end;
     let mut symbols: Vec<(String, u64)> = Vec::new();
     // SGI's data through its uncached alias; the reset-vector window names only code
     let uncached = |a: u64| kind.layout == Layout::O2 && sgi.contains(&a.wrapping_sub(UNCACHED));
@@ -1174,7 +1228,7 @@ fn link_program(
         };
         // the O2's RAM below the PROM, where SGI's code keeps the frame buffer's tile list
         let below = |a: u64| kind.layout == Layout::O2 && (0x8000_0000 + UNCACHED..load + UNCACHED).contains(&a);
-        let at = data_address(n).filter(|a| (sgi.contains(a) && !is_code(*a)) || uncached(*a) || flat(*a) || below(*a));
+        let at = data_address(n).filter(|a| fixed_data(*a) || uncached(*a) || flat(*a) || below(*a));
         symbols.extend(at.map(|a| (n.clone(), a)));
         at.is_none()
     });
@@ -1403,6 +1457,23 @@ fn link_program(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn folding_leaves_mixed_uses_and_renamed_symbols_to_the_linker() {
+        let mut text = r#"extern "C" {
+    static mut g_1234: u8;
+    #[link_name = "other"] static mut g_5678: u8;
+}
+unsafe fn read() {
+    let _ = ::core::ptr::addr_of_mut!(g_1234) as usize;
+    let _ = ::core::ptr::addr_of_mut!(g_5678) as usize;
+    let _ = ::core::ptr::read_volatile(&raw const g_1234);
+}"#.to_string();
+        let mut source = Source::default();
+        source.visit_file(&syn::parse_file(&text).unwrap());
+        assert_eq!(source.addresses.len(), 2);
+        assert_eq!(fold_data(&mut text, &source, &|_| true), 0);
+    }
 
     #[test]
     fn routines_land_in_the_region_they_were_packed_into() {

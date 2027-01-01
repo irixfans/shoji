@@ -171,6 +171,45 @@ fn an_origin_crate_is_linked_and_measured_in_both_byte_orders() {
 }
 
 #[test]
+fn ip27_folds_the_data_address_and_refuses_a_code_address() {
+    use object::ObjectSymbol;
+    let entry = r#"extern "C" { static mut g_c00000001fc01000: u8; }
+#[no_mangle]
+pub unsafe extern "C" fn start() -> usize {
+    ::core::ptr::addr_of_mut!(g_c00000001fc01000) as usize
+}
+"#;
+    for order in ["mips64", "mips64el"] {
+        let link = |text| build(&IP27, order, &["--trap-missing", "--trace-devices"], text, Some(("handler", HANDLER)));
+        let (out, ok, said) = link(entry);
+        assert!(ok && said.contains("fixed data addresses folded: 1"), "{order}: {said}");
+        assert!(!said.contains("static `g_c00000001fc01000` is never used"), "{order}: {said}");
+        let bytes = fs::read(out.join("all.o")).unwrap();
+        let obj = object::File::parse(&*bytes).unwrap();
+        assert!(!obj.symbols().any(|s| s.is_undefined() && s.name() == Ok("g_c00000001fc01000")));
+        let check = r#"
+import sys, unicorn
+from unicorn import mips_const as mc
+endian = unicorn.UC_MODE_BIG_ENDIAN if sys.argv[3] == 'mips64' else unicorn.UC_MODE_LITTLE_ENDIAN
+u = unicorn.Uc(unicorn.UC_ARCH_MIPS, unicorn.UC_MODE_MIPS64 | endian)
+u.mem_map(0x1fc00000, 0x2000)
+u.mem_write(0x1fc00000, open(sys.argv[1], 'rb').read())
+start = 0xffffffffbfc00000 + int(sys.argv[2])
+stop = 0xffffffffbfc01ffc
+u.reg_write(mc.UC_MIPS_REG_31, stop)
+u.emu_start(start, stop, count=100)
+assert u.reg_read(mc.UC_MIPS_REG_PC) == stop
+assert u.reg_read(mc.UC_MIPS_REG_2) == 0xc00000001fc01000
+"#;
+        let o = Command::new("python3").args(["-I", "-c", check]).arg(out.join("prom-with-traps.bin"))
+            .arg((symbol(&out, "start") - LOAD).to_string()).arg(order).output().unwrap();
+        assert!(o.status.success(), "{order}: {}", String::from_utf8_lossy(&o.stderr));
+        let (_, ok, said) = link(&entry.replace("1fc01000", "1fc00100"));
+        assert!(!ok && said.contains("missing\tdata\tg_c00000001fc00100") && said.contains("no image written"), "{order}: {said}");
+    }
+}
+
+#[test]
 fn an_origin_image_with_missing_routines_is_refused() {
     for image in [&IP27, &IP35] {
         let (out, ok, said) = run(image, "mips64", &[]);
