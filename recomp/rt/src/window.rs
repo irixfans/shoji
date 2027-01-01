@@ -129,7 +129,7 @@ fn on_device(address: usize) -> bool {
 }
 
 /// Where a little-endian Indy reaches the register SGI's big-endian code addressed. Its values are unchanged; the MC's
-/// words answer four bytes lower, and the HPC3's bytes and halfwords sit in the other lane.
+/// words answer four bytes lower, and bytes and halfwords in the GIO slots and the HPC3 sit in the other lane.
 #[cfg(target_pointer_width = "32")]
 #[inline(always)]
 fn bus_address<T>(p: *const T) -> *const T {
@@ -140,7 +140,7 @@ fn bus_address<T>(p: *const T) -> *const T {
     }
     let flip = match (address & 0x1fff_ffff, size) {
         (0x1fa0_0000..0x1fa2_0000, 4) => 4,
-        (0x1fb0_0000..0x1fc0_0000, 1 | 2) => 4 - size,
+        (0x1f00_0000..0x1fa0_0000 | 0x1fb0_0000..0x1fc0_0000, 1 | 2) => 4 - size,
         _ => 0,
     };
     (address ^ flip) as *const T

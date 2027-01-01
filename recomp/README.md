@@ -110,8 +110,8 @@ CRIME and the flash (0xb4000000 to 0xbfc00000, but not MACE's PCI I/O window at 
 register as SGI's big-endian CPU did, at the same address and width. RAM and the flash are read as they are.
 
 An Indy (`ip24`) crate's accesses go the same way, with the other rule. Its registers hold the same values in either
-order, so a little-endian CPU changes the address: an MC word is four bytes lower, and an HPC3 byte or halfword is in the
-other lane of its word (chips `platforms/ip22/reset-byte-order.md`, section 6). GIO slots are left alone. SGI sets the
+order, so a little-endian CPU changes the address: an MC word is four bytes lower, and a byte or halfword in a GIO slot or
+the HPC3 is in the other lane of its word (chips `platforms/ip22/reset-byte-order.md`, section 6). SGI sets the
 HPC3 up for big-endian DMA, so a little-endian store also keeps bit 1 set in `GIO_MISC` (descriptor order) and the two
 SCSI channels' control registers (data order; chips `devices/hpc3/byte-order.md`). Ethernet and audio are not covered.
 

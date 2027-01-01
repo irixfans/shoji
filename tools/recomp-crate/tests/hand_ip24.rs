@@ -51,6 +51,10 @@ pub unsafe extern "C" fn poke_devices(a0: *mut u32) {
     ::core::ptr::write_volatile(0xbfbb0004usize as *mut u32, 0x1);
     ::core::ptr::write_volatile(0xbfb91004usize as *mut u32, 0x10);
     ::core::ptr::write_volatile(0xbfb93004usize as *mut u32, 0x40);
+    // a GIO slot's registers: Newport's display bus data
+    ::core::ptr::write_volatile(0xbf0f0243usize as *mut u8, 0x77);
+    ::core::ptr::write_volatile(0xbf0f0242usize as *mut u16, 0x1d01);
+    ::core::ptr::write_volatile(0xbf0f0240usize as *mut u32, 0x2468ace0);
 }
 "#;
 

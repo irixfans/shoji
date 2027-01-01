@@ -164,7 +164,8 @@ class Indy(unittest.TestCase):
 class Devices(unittest.TestCase):
     def test_sgis_addresses_reach_the_register_in_the_cpu_s_byte_order(self):
         b, stores = Cpu(), []
-        for base in (MC, HPC, 0x1FB91000, 0x1FB93000, 0x1FBD9000):
+        b.uc.mem_map(0x1F0F0000, 0x1000)
+        for base in (MC, HPC, 0x1FB91000, 0x1FB93000, 0x1FBD9000, 0x1F0F0000):
             b.uc.hook_add(unicorn.UC_HOOK_MEM_WRITE, lambda uc, kind, at, size, value, _: stores.append((at, size, value)),
                           None, base, base + 0xFFF)
         b.call("poke_devices", 0xBFA000FC)
@@ -177,6 +178,7 @@ class Devices(unittest.TestCase):
         # a little-endian CPU's DMA descriptors (GIO_MISC bit 1) and SCSI data (channel bit 1) are in its own order
         order = 0 if BIG else 2
         want += [(0x1FBB0004, 4, 0x1 | order), (0x1FB91004, 4, 0x10 | order), (0x1FB93004, 4, 0x40 | order)]
+        want += [(0x1F0F0243 ^ (0 if BIG else 3), 1, 0x77), (0x1F0F0242 ^ (0 if BIG else 2), 2, 0x1D01), (0x1F0F0240, 4, 0x2468ACE0)]
         self.assertEqual(stores, want)
 
 
