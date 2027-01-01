@@ -473,13 +473,15 @@ p = arg0;\n    \
 
 #[test]
 fn a_piece_of_a_scalar_is_found_at_the_other_end_on_a_little_endian_cpu() {
-    let unit = "#[no_mangle]\npub unsafe extern \"C\" fn low(mut arg1: u32) -> u16 {\n    \
-::core::ptr::read_volatile((&raw mut arg1 as *mut i8).offset(2i32 as isize) as *mut u16)\n}\n";
-    let (out, _) = run("piece", &[(0x8100_0100, "pass", unit)], &[]);
-    let text = fs::read_to_string(out.join("src/g_8100/r_81000100.rs")).unwrap();
-    assert!(text.contains(".offset(if cfg!(target_endian = \"little\") { 0 } else { 2 }) as *mut u16"), "{text}");
-    let (ok, err) = check(&out);
-    assert!(ok, "{err}");
+    for method in ["offset", "wrapping_offset"] {
+        let unit = format!("#[no_mangle]\npub unsafe extern \"C\" fn low(mut arg1: u32) -> u16 {{\n    \
+::core::ptr::read_volatile((&raw mut arg1 as *mut i8).{method}(2i32 as isize) as *mut u16)\n}}\n");
+        let (out, _) = run(&format!("piece-{method}"), &[(0x8100_0100, "pass", &unit)], &[]);
+        let text = fs::read_to_string(out.join("src/g_8100/r_81000100.rs")).unwrap();
+        assert!(text.contains(&format!(".{method}(if cfg!(target_endian = \"little\") {{ 0 }} else {{ 2 }}) as *mut u16")), "{text}");
+        let (ok, err) = check(&out);
+        assert!(ok, "{err}");
+    }
 }
 
 #[test]
@@ -515,11 +517,13 @@ fn a_word_the_decompiler_stores_as_bytes_keeps_its_value_on_a_little_endian_cpu(
         format!("#[no_mangle]\npub unsafe extern \"C\" fn {name}(mut p: *mut {ty}) {{\n{body}}}\n")
     };
     let word = stores("count", "u8", [0, 0, 0, 3]);
+    let wrapping = stores("total", "u8", [0, 0, 0, 3]).replace("offset", "wrapping_offset");
     let bytes = stores("name", "u8", [83, 71, 73, 0]);
     let words = stores("table", "u32", [0, 0, 0, 3]);
-    let (out, _) = run("split-word", &[(0x8100_0100, "pass", &word), (0x8100_0200, "pass", &bytes), (0x8100_0300, "pass", &words)], &[]);
+    let (out, _) = run("split-word", &[(0x8100_0100, "pass", &word), (0x8100_0200, "pass", &bytes), (0x8100_0300, "pass", &words), (0x8100_0400, "pass", &wrapping)], &[]);
     let read = |a: &str| fs::read_to_string(out.join(format!("src/g_8100/r_{a}.rs"))).unwrap();
     assert!(read("81000100").contains("p.offset(if cfg!(target_endian = \"little\") { 11 } else { 8 }), 0)"), "{}", read("81000100"));
     assert!(read("81000100").contains("p.offset(if cfg!(target_endian = \"little\") { 8 } else { 11 }), 3)"), "{}", read("81000100"));
+    assert!(read("81000400").contains("p.wrapping_offset(if cfg!(target_endian = \"little\") { 8 } else { 11 }), 3)"), "{}", read("81000400"));
     assert!(!read("81000200").contains("cfg!") && !read("81000300").contains("cfg!"));
 }

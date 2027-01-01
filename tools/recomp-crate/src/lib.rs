@@ -607,13 +607,18 @@ struct Pieces<'w> {
     at: Vec<(Range<usize>, String, String)>,
 }
 
+/// The translator has written pointer arithmetic both ways.
+fn offsets(m: &syn::ExprMethodCall) -> bool {
+    m.method == "offset" || m.method == "wrapping_offset"
+}
+
 /// `base.offset(n)` and the constant a statement stores there.
 fn byte_store(s: &syn::Stmt) -> Option<(String, &syn::Expr, u64, u64)> {
     let syn::Stmt::Expr(syn::Expr::Call(call), _) = s else { return None };
     let syn::Expr::Path(f) = &*call.func else { return None };
     let (Some(syn::Expr::MethodCall(m)), Some(value)) = (call.args.first(), call.args.get(1)) else { return None };
     let store = &f.path.segments.last()?.ident;
-    if (store != "write_volatile" && store != "bus_write") || m.method != "offset" {
+    if (store != "write_volatile" && store != "bus_write") || !offsets(m) {
         return None;
     }
     let offset = m.args.first()?;
@@ -672,7 +677,7 @@ impl<'a> syn::visit::Visit<'a> for Pieces<'_> {
                 },
                 _ => None,
             };
-            if let (true, Some(&whole), Some(size), Some(arg)) = (m.method == "offset", whole, width(&to.elem), m.args.first()) {
+            if let (true, Some(&whole), Some(size), Some(arg)) = (offsets(m), whole, width(&to.elem), m.args.first()) {
                 if let Some(big) = constant(arg).filter(|big| big + size <= whole) {
                     self.at.push((arg.span().byte_range(), big.to_string(), (whole - size - big).to_string()));
                 }
