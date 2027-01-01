@@ -97,6 +97,20 @@ the high one. After the tag store (0x09), ECC and TagLo are 0 and the eight word
 
 SGI's routine returns through a register, which is its compiler-free way of having no stack; ours is an ordinary call.
 
+## Waiting for a launch (vector slot 0x10, at 0x1c0c, and 0x4884)
+
+As [the IP35's](spec-fw-recomp-reset-ip35.md#waiting-for-a-launch-vector-slot-0x10-at-0x14b4-and-0x4474): the same
+register clearing, the same flash entry, the same launch record and steps, and the same things left out of ours. What
+differs:
+
+- N is bits 15:8 of the Hub's 0x9200000001600000, and a node's memory is uncached at 0x9600000000000000 + N x 2^32.
+- The slice is 0 or 1. Only slice 1 adds the bytes at 0x2028 of the node's memory.
+- The interrupt is 10 + slice.
+- The lamps are at offset 0x220050 + 8 x slice, or 0x220080 + 32 x slice when the flash word at 0x90 is not zero.
+- SGI's slot routine also writes progress codes 1 and 2 to the Hub's 0x9200000100000108 + 8 x slice and to the lamps.
+  Ours does not.
+- SGI's loop runs at the mapped address and looks for no request to enter the debug monitor. Ours runs uncached.
+
 ## Register dump (0x472c)
 
 Takes a buffer and stores each general register in the doubleword at eight times its number: 1 to 3 and 5 to 31.

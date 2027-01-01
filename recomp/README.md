@@ -266,7 +266,8 @@ them. Each monitor's ARCS Halt, PowerDown, Restart, Reboot and EnterInteractiveM
 command, are in the same directories, and the same test runs them over stand-ins.
 
 The IP27's are in `hand/ip27`, with [their own spec](../docs/research/specs/spec-fw-recomp-hand-ip27.md):
-the cache clears, self-tests, the cache-as-RAM fill, the register dump and both programs' fault buffers. The IP27's and
+the cache clears, self-tests, the cache-as-RAM fill, the register dump, CP0 and FP registers by number, the loop the
+other processors wait for a launch in and both programs' fault buffers. The IP27's and
 IP35's TLB routines, which run part of the way from the boot flash's uncached alias, have
 [a spec of their own](../docs/research/specs/spec-fw-recomp-hand-tlb.md).
 The reset entry is `rt/`'s (the crate's `ip27-reset` feature), with its Rust half listed at 0x1cd8

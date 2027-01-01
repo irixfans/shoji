@@ -1,5 +1,7 @@
 # address	name	why it is written by hand
 0xc00000001fc00800	reset_entry	it runs without a stack until it has made one
+0xc00000001fc01c0c	slave_entry	it clears every register and may not touch a stack
+0xc00000001fc01c14	recomp_slave_reset	the entry's Rust half
 0xc00000001fc01cd8	recomp_reset	the reset routine's Rust half; replaces the CPU and Hub init, which clears every register
 0xc00000001fc030d4	test_icache_arrays	its translation drops tag register writes, and the check cannot run it
 0xc00000001fc032b0	test_dcache_arrays	its translation drops a tag register write and does not build
@@ -15,6 +17,7 @@
 0xc00000001fc0436c	read_fpr_by_index	it jumps into SGI's code by register number, which its translation does with SGI's address
 0xc00000001fc04494	set_fp_reg_by_index	it jumps into SGI's code by register number, which its translation does with SGI's address
 0xc00000001fc0472c	save_gpr_context	it stores its caller's registers as they are
+0xc00000001fc04884	recomp_slave_loop	it may not touch a stack, and moves to the one a launch record gives
 0xc00000001fc057f0	write_window_entry	it writes from the uncached alias, which its translation drops
 0xc00000001fc05840	read_entry_hi	it reads from the uncached alias, which its translation drops
 0xc00000001fc05884	read_entry_lo	it reads from the uncached alias, which its translation drops

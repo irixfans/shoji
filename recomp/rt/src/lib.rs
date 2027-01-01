@@ -43,9 +43,7 @@ pub use sn::report_fault;
 #[cfg(all(feature = "monitor-entry", target_pointer_width = "64"))]
 pub use monitor::{arc_enter_interactive_mode, install_vectors, monitor_entry, run_on_stack};
 #[cfg(all(any(feature = "ip27-reset", feature = "ip35-reset"), target_pointer_width = "64"))]
-pub use reset::reset_entry;
-#[cfg(all(feature = "ip35-reset", target_pointer_width = "64"))]
-pub use reset::{launch, slave_entry, wait_for_launch};
+pub use reset::{launch, reset_entry, slave_entry, wait_for_launch};
 #[cfg(all(feature = "ip24-reset", target_pointer_width = "32"))]
 pub use reset_ip24::reset_entry;
 #[cfg(all(feature = "ip30-reset", target_pointer_width = "64"))]

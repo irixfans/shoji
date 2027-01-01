@@ -19,6 +19,7 @@ const ROUTINES: &[&str] = &[
     "claim_dcache_lines",
     "reset_entry",
     "recomp_reset",
+    "slave_entry",
     "recomp_exception",
     "write_window_entry",
     "map_window_flash",
@@ -182,7 +183,7 @@ fn check(image: &recomp_crate::images::Image, routines: &[&str], stand_ins: &[&s
         fs::write(d.join("link.ld"), SCRIPT).unwrap();
         // recomp-link builds at "z", where the loop that waits for a launch must need no stack either; Unicorn faults on
         // what "z" makes of the rest, a page's first store in a delay slot
-        let builds: &[(&str, &[&str])] = if name == "ip35" { &[("s", &[]), ("z", &["Launch"])] } else { &[("s", &[])] };
+        let builds: [(&str, &[&str]); 2] = [("s", &[]), ("z", &["-k", "Launch"])];
         for (opt, only) in builds {
             fs::write(
                 d.join("image/Cargo.toml"),
@@ -205,7 +206,7 @@ fn check(image: &recomp_crate::images::Image, routines: &[&str], stand_ins: &[&s
             assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
             let o = Command::new("python3")
                 .arg(tests.join(format!("hand_{name}.py")))
-                .args(*only)
+                .args(only)
                 .env("ELF", d.join(format!("target/{order}-r10000-none/release/image")))
                 .env("ORDER", order)
                 .env("PYTHONDONTWRITEBYTECODE", "1")
