@@ -421,3 +421,41 @@ graphics console, Escapes sent during "Starting up the system..." did not stop N
 ## 2026-12-31: the menu comes up with AutoLoad=N
 
 With sgi-retools `c67454d` and chips `81d9b0a4b874` the big-endian image draws the menu and command monitor like SGI's (serial and graphics, iris); little-endian works on serial, but its graphics menu lacks the background, icons and monitor text. `indy-translated-irix` and `indy-translated-desktop` pass. Both images are diagnostic: 109 of 1191 units are taken as passing and `halt_baddata` traps.
+
+## 2026-12-31: the little-endian menu's colours, and the delays
+
+Built from the same pins (sgi-retools `c67454d`, chips `81d9b0a4b874`), run on iris `v2026.12.31`. Every image here is a
+diagnostic image, not a verified PROM: 112 of 1,191 units are taken as passing and `halt_baddata` traps.
+
+Fixed:
+
+- The runtime moved a little-endian CPU's byte and halfword accesses to the other lane in the HPC3 but not in the GIO
+  slots, so Newport's colour map indexes were lost. The little-endian menu now has its background and the icons' frames
+  and colours. 7,125 pixels still differ from SGI's: the icons' shapes have their 16-pixel halves swapped, because the
+  facts type the bitmaps as words, and the yellow company line is garbled, whose table is not identified.
+- `counter_delay` took four instructions a pass against three in `delay_us`, so a big-endian image's delays ran about a
+  quarter short. Both are now three. In a little-endian image it also ran from the uncached flash while `delay_us` ran
+  from cached RAM; it is now linked beside it. No boot showed either, and nothing was timed on hardware.
+
+Checks:
+
+- `indy-translated-irix`, sha256 `685fddf855a6b617e0e88371935df207ff9b89cbc1032dc1ddc2c101929e4411`: ok,
+  [serial](recomp-indy/gio-lanes-irix-20261231.boot.txt).
+- `indy-translated-desktop`, sha256 `a449cd98724c5e2c1c655b6ddf7c3829c3214c5b12e8a200a1e5a484f5e4d537`: ok,
+  [serial](recomp-indy/gio-lanes-desktop-20261231.boot.txt).
+
+![the desktop](recomp-indy/gio-lanes-desktop-20261231.png)
+
+With `AutoLoad=N`, Start System from the serial menu boots IRIX on the big-endian image with the same console text as
+SGI's. On the little-endian one it enters the NT layer, which stopped at `nothing to boot`, as the disk was IRIX's.
+
+Open:
+
+- The mouse cursor is missing in both byte orders. `Ng1RegisterInit` (0xbfc18f10) reads the VC2's display control after
+  it has left read mode, where SGI's reads it before. With that one read moved in a throwaway big-endian image the cursor
+  followed the mouse, but it still did not show until the first movement.
+- `init` at the command monitor stops in an exception in both byte orders; SGI's goes back to the menu. The facts have no
+  pointer for its entry, 0xbfc007ec.
+- The firmware vector's PowerDown, Restart, Reboot and EnterInteractiveMode entries still hold SGI's addresses. The
+  pinned facts are unsure of the last and have no pointer for the others. Not called in a boot.
+- The CP0 Count calibration for older boards (0xbfc31594) lost both reads of Count in translation and returns 0.
