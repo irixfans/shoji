@@ -405,8 +405,9 @@ class CacheSetup(unittest.TestCase):
             self.assertEqual([words(uc, at) for at in self.SC], [0] * 5)
 
     def test_the_rm7000_invalidates_its_secondary_tags_uncached_then_installs_its_routines(self):
-        # SC (bit 31) clear: a secondary cache is there; bits 21:20 give its size. TE (bit 12) is on at entry.
-        for config, size in ((0x00101000, 0x100000), (0x80021000, 0)):
+        # Bit 31 clear: the on-chip secondary cache. Bit 17 clear: the external one, sized by bits 21:20. TE (bit 12) is on.
+        for config, on_chip, size in ((0x00101000, True, 0x100000), (0x80101000, False, 0x100000),
+                                      (0x00121000, True, 0), (0x80121000, False, 0)):
             uc = machine()
             state, seen = [config], []
 
@@ -422,6 +423,7 @@ class CacheSetup(unittest.TestCase):
 
             uc.hook_add(unicorn.UC_HOOK_CODE, step)
             tags = trace(uc)
+            poke(uc, 0x81060070, 1)
             call(uc, "init_caches", count=200000)
             self.assertEqual([s for s in seen], [("config", config | 8, 5), ("config", config & ~8, 5),
                                                  ("config", config & ~0x1008, 4)])
@@ -430,7 +432,8 @@ class CacheSetup(unittest.TestCase):
             self.assertEqual(lines, [("cache", 0x0B, a, 5) for a in range(0x80000000, 0x80040000, 32)])
             self.assertEqual(words(uc, 0x80200208), 20)
             self.assertEqual(words(uc, 0x8106006C), 0x1000)
-            self.assertEqual([words(uc, at) for at in (0x81060040, 0x81060050)], [0x40000, 32] if size else [0, 0])
+            self.assertEqual([words(uc, at) for at in (0x81060040, 0x81060050)], [0x40000, 32] if on_chip else [0, 0])
+            self.assertEqual(words(uc, 0x81060070), 0 if size else 1)
             self.assertEqual([words(uc, at) for at in self.SC], [size, size, 32, 31, 31] if size else [0] * 5)
             self.assertEqual(words(uc, 0x810600C8, 10), [SYM["cache_op_noop"]] * 10)
             self.assertEqual(
