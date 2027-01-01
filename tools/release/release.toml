@@ -192,20 +192,22 @@ build_env = {BOOT_QEMU_EXTRA = "-icount shift=4,sleep=on"}
 id = "origin200"
 family = "ip27"
 title = "Origin 200"
+setup = "rad4"
 command = '''
 qemu-system-mips64 -M origin200 -m 128M -smp 1 -bios firmware/devarc/flash-origin200.bin -S \
   -drive if=none,id=d0,file={chd},format=chd -device scsi-hd,bus=scsi.0,scsi-id=1,drive=d0 \
-  -device VGA,romfile=,addr=5 -monitor stdio'''
+  -device psitech-rad4,addr=5 -monitor stdio'''
 monitor = ["qom-set /machine x-cpu-byte-order little", "cont"]
 
 [[disk]]
 id = "origin2000"
 family = "ip27"
 title = "Origin 2000"
+setup = "origin2000-rad4km"
 command = '''
 qemu-system-mips64 -M origin2000-deskside,nodes=1,baseio-preset=io6g -m 128M -smp 1 -bios firmware/devarc/flash-origin2000.bin -S \
   -drive if=none,id=d0,file={chd},format=chd -device scsi-hd,bus=scsi.0,scsi-id=1,drive=d0 \
-  -device VGA,romfile=,addr=5 -monitor stdio'''
+  -device sgi-pci-carrier,slot=io2,id=io2 -device psitech-rad4,bus=io2.0,addr=0,product=rad4-km -monitor stdio'''
 monitor = ["qom-set /machine x-cpu-byte-order little", "cont"]
 
 [[disk]]
@@ -223,10 +225,11 @@ monitor = ["qom-set /machine x-cpu-byte-order little", "cont"]
 id = "fuel"
 family = "ip35"
 title = "Fuel"
+setup = "fuel-vpro"
 command = '''
 qemu-system-mips64 -M fuel,nodes=1 -cpu R14000 -m 512M -smp 1 -bios firmware/devarc/flash-fuel.bin -S \
   -drive if=none,id=d0,file={chd},format=chd -device scsi-hd,bus=scsi.0,scsi-id=1,drive=d0 \
-  -vga none -device VGA,bus=head-e.0,addr=2,romfile=,vgamem_mb=1 -monitor stdio'''
+  -device sgi-odyssey,slot=widget-13,product=v12 -monitor stdio'''
 monitor = ["qom-set /machine x-cpu-byte-order little", "cont"]
 
 [[disk]]
@@ -244,10 +247,11 @@ monitor = ["qom-set /machine x-cpu-byte-order little", "cont"]
 id = "tezro"
 family = "ip35"
 title = "Tezro"
+setup = "tezro-vpro"
 command = '''
 qemu-system-mips64 -M tezro,nodes=1,nvram0=n,nvram0-clock=c -cpu R16000 -m 4G -smp 4 -bios firmware/devarc/flash-origin350-tezro-onyx350.bin -S \
   -drive if=none,id=d0,file={chd},format=chd -device scsi-hd,bus=scsi.0,scsi-id=1,drive=d0 \
-  -device cirrus-vga,bus=pic-pic-xio-f-head-1.0,addr=2,romfile= -monitor stdio \
+  -device sgi-odyssey,slot=widget-12,product=v12 -monitor stdio \
   -blockdev driver=file,filename=firmware/devarc/nvram0.raw,node-name=n -blockdev driver=file,filename=firmware/devarc/nvram0-clock.raw,node-name=c'''
 monitor = ["qom-set /machine x-cpu-byte-order little", "cont"]
 
@@ -255,9 +259,10 @@ monitor = ["qom-set /machine x-cpu-byte-order little", "cont"]
 id = "onyx350"
 family = "ip35"
 title = "Onyx 350"
+setup = "onyx350-kona"
 command = '''
 qemu-system-mips64 -M onyx350,nodes=1,nvram0=n,nvram0-clock=c -cpu R16000 -m 8G -smp 4 -bios firmware/devarc/flash-origin350-tezro-onyx350.bin -S \
   -drive if=none,id=d0,file={chd},format=chd -device scsi-hd,bus=scsi.0,scsi-id=1,drive=d0 \
-  -device cirrus-vga,bus=pic-pic-head-1.0,addr=2,romfile= -monitor stdio \
+  -device sgi-kona,slot=widget-10,product=ir4 -monitor stdio \
   -blockdev driver=file,filename=firmware/devarc/nvram0.raw,node-name=n -blockdev driver=file,filename=firmware/devarc/nvram0-clock.raw,node-name=c'''
 monitor = ["qom-set /machine x-cpu-byte-order little", "cont"]

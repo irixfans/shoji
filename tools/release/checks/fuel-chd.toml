@@ -1,17 +1,17 @@
 name = "fuel-chd"
-about = """The ready-made Fuel disk: a copy of the release CHD booted on QEMU with the command its install guide gives, to the Logon Information dialog and, with the blank Administrator password, the desktop. The crops are fuel-prom-desktop's."""
+about = """The ready-made Fuel disk: a copy of the release CHD booted on QEMU with the command its install guide gives, to the Logon Information dialog and, with the blank Administrator password, the desktop. The crops are fuel-vpro-desktop's."""
 run = "tools/release/release check-disk fuel DIR/shoji-VERSION-nt4-fuel.chd --version VERSION --firmware-dir FW --out OUT"
 
 [begin_logon]
-crop = [160, 125, 320, 110]
-sha256 = "e3c5d1fc2b670a651b33f8b6cd7041f5a32e4f2f22df46966f1d7b4d4926e721"
+crop = [580, 356, 170, 18]
+sha256 = "e3cb32fb52096af79a7a3010c490bb63736c7de5afc36d156b130f5c5da21a1e"
 
 [[screen]]
 shot = "logon-dialog"
-crop = [128, 90, 385, 100]
-sha256 = "3c5d8361c289191c686795e315b61c2d53501e453d8e06947f1aaeb6be94da9c"
+crop = [448, 268, 384, 100]
+sha256 = "bb2a62d51cde972a71fbc79cc7b9c908a56f31ba2b8169fbc3ad6938762d211a"
 
 [[screen]]
 shot = "desktop"
-crop = [0, 452, 58, 28]
-sha256 = "1c52c4c0c3e44327f5daafacf1457892ed2164d3d9040bec8109c771360df930"
+crop = [0, 996, 58, 28]
+sha256 = "395b7826dfa144fd467ef764dd1e36fbeb36130690a04df00bcfeb1937749cdf"

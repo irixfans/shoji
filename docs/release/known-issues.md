@@ -10,7 +10,7 @@
 - An attended install does not detect the network adapter. Press Start Search, then Select from list, and pick the SGI adapter.
 - The ready-made disks and unattended installs have no Administrator password. Set one before you connect them to a network.
 - NT Server is not supported.
-- The ready-made disk commands have been followed by hand, from the published downloads, on the Indy, Origin 200 and Origin 300 only.
+- The ready-made disk commands have been followed by hand, from the published downloads, on the Indy and Origin 300 only.
 
 ## Indy
 
@@ -55,5 +55,6 @@
 - The Onyx 350 does not always reach the desktop. Restart.
 - A four-processor install on the Tezro or Onyx 350 has hung or stopped with STOP 0x3B. Install with `-smp 1`.
 - In the last test run the Onyx 350's VPro install left the screen black.
+- No drawing or OpenGL test has run on the Onyx 350's InfiniteReality4.
 - The rebuilt PROM route has passed only from the test script.
 - After an unattended install only the onboard Ethernet port uses DHCP. Set up a second adapter in the Network applet.

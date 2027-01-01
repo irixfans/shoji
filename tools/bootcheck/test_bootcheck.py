@@ -4770,12 +4770,12 @@ class SetupInputsOnTheRepoTest(unittest.TestCase):
     CHECKS += ["octane-setup", "octane2-setup", "octane-vga-setup", "octane2-vga-setup", "octane-vga-mp-setup", "octane2-vga-mp-setup", "indigo2-express-setup"]
     ISO = {"indy-iso-setup": "indy-setup", "indigo2-iso-setup": "indigo2-setup", "o2-iso-setup": "o2-setup", "origin200-iso-setup": "origin200-setup", "origin2000-iso-setup": "origin2000-setup",
            "origin300-iso-setup": "origin300-setup", "fuel-iso-setup": "fuel-setup", "origin350-iso-setup": "origin350-setup", "tezro-iso-setup": "tezro-setup", "onyx350-iso-setup": "onyx350-setup",
-           "origin200-mp-iso-setup": "origin200-mp-setup", "rad4-iso-setup": "rad4-setup", "origin2000-mp2-iso-setup": "origin2000-mp2-setup", "origin2000-impact-iso-setup": "origin2000-impact-setup",
+           "origin200-mp-iso-setup": "origin200-mp-setup", "rad4-iso-setup": "rad4-setup", "origin2000-rad4km-iso-setup": "origin2000-rad4km-setup", "origin2000-mp2-iso-setup": "origin2000-mp2-setup", "origin2000-impact-iso-setup": "origin2000-impact-setup",
            "onyx2-iso-setup": "onyx2-setup", "fuel-vpro-iso-setup": "fuel-vpro-setup", "tezro-vpro-iso-setup": "tezro-vpro-up-setup", "onyx350-vpro-iso-setup": "onyx350-vpro-up-setup",
            "onyx350-kona-iso-setup": "onyx350-kona-up-setup"}
     FAMILY = {"indy-iso-setup": "ip22", "indigo2-iso-setup": "ip22", "o2-iso-setup": "ip32", "origin200-iso-setup": "ip27", "origin2000-iso-setup": "ip27",
               "origin300-iso-setup": "ip35", "fuel-iso-setup": "ip35", "origin350-iso-setup": "ip35", "tezro-iso-setup": "ip35", "onyx350-iso-setup": "ip35",
-              "origin200-mp-iso-setup": "ip27", "rad4-iso-setup": "ip27", "origin2000-mp2-iso-setup": "ip27", "origin2000-impact-iso-setup": "ip27", "onyx2-iso-setup": "ip27",
+              "origin200-mp-iso-setup": "ip27", "rad4-iso-setup": "ip27", "origin2000-rad4km-iso-setup": "ip27", "origin2000-mp2-iso-setup": "ip27", "origin2000-impact-iso-setup": "ip27", "onyx2-iso-setup": "ip27",
               "fuel-vpro-iso-setup": "ip35", "tezro-vpro-iso-setup": "ip35", "onyx350-vpro-iso-setup": "ip35", "onyx350-kona-iso-setup": "ip35"}
     # a board beside the bench VGA card has no plain Setup check of its own
     CHECKS += list(ISO)
@@ -4850,7 +4850,7 @@ class SetupInputsOnTheRepoTest(unittest.TestCase):
             t.pop("fact", None)
             # the plain Origin 2000 and two-processor checks draw on the bench's OEM bochsvga at 800 x 600; the family CD has none, so its screens' crops and hashes are the Origin 200's.
             # The family's answer file asks the RAD4 for 800 x 600 where the plain RAD4 check's asks 1280 x 1024
-            if name in ("origin2000-iso-setup", "origin2000-setup", "origin2000-mp2-iso-setup", "origin2000-mp2-setup", "origin200-mp-iso-setup", "origin200-mp-setup", "rad4-iso-setup", "rad4-setup"):
+            if name in ("origin2000-iso-setup", "origin2000-setup", "origin2000-mp2-iso-setup", "origin2000-mp2-setup", "origin200-mp-iso-setup", "origin200-mp-setup", "rad4-iso-setup", "rad4-setup", "origin2000-rad4km-iso-setup", "origin2000-rad4km-setup"):
                 strip = lambda e: {x: y for x, y in e.items() if x not in ("crop", "sha256")}
                 t = {k: [strip(e) for e in v] if isinstance(v, list) and v and isinstance(v[0], dict) else strip(v) if isinstance(v, dict) else v for k, v in t.items()}
             # the Onyx2's plain answer file logs on by itself; the family's has Setup's keys pressed

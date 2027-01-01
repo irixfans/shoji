@@ -36,8 +36,8 @@ One processor. Drawing is the PsiTech RAD4 as a plain framebuffer, with NT's sof
 
 | Feature | State | Check | Notes |
 |---|---|---|---|
-| Install | works | `origin200-iso-setup` | passed 2026-12-25 |
-| Desktop | works | `origin200-chd` | passed 2026-12-25 |
+| Install | works | `rad4-iso-setup` | passed 2026-12-31 |
+| Desktop | works | `origin200-chd` | passed 2026-12-31 |
 | Network | works | `origin200-net` | passed 2026-12-25 |
 | Serial | works | `origin200-serial` | passed 2026-12-25 |
 | Audio | works | `origin200-audio` | passed 2026-12-25 |
@@ -49,8 +49,8 @@ One node. Drawing is the RAD4-KM as a plain framebuffer, with NT's software Open
 
 | Feature | State | Check | Notes |
 |---|---|---|---|
-| Install | works | `origin2000-iso-setup` | passed 2026-12-25 |
-| Desktop | works | `origin2000-chd` | passed 2026-12-25 |
+| Install | works | `origin2000-rad4km-iso-setup` | passed 2026-12-31 |
+| Desktop | works | `origin2000-chd` | passed 2026-12-31 |
 | Network | works | `origin2000-net` | passed 2026-12-25 |
 | Serial | works | `origin2000-serial` | passed 2026-12-25 |
 | Audio | works | `origin2000-audio` | passed 2026-12-25 |
@@ -78,12 +78,12 @@ Two processors. The display is a VGA card. No sound.
 
 ## Fuel
 
-VPro has no drawing or OpenGL check; the graphics row is an install with VPro as the only display. Sound needs a DM8.
+VPro has no drawing or OpenGL check; install, desktop and graphics use VPro as the only display, the other checks a VGA card. Sound needs a DM8.
 
 | Feature | State | Check | Notes |
 |---|---|---|---|
-| Install | works | `fuel-iso-setup` | passed 2026-12-25 |
-| Desktop | works | `fuel-chd` | passed 2026-12-25 |
+| Install | works | `fuel-vpro-iso-setup` | passed 2026-12-31 |
+| Desktop | works | `fuel-chd` | passed 2026-12-31 |
 | Network | works | `fuel-net` | passed 2026-12-25 |
 | Serial | works | `fuel-serial` | passed 2026-12-25 |
 | Audio | works | `fuel-audio` | passed 2026-12-25 |
@@ -103,12 +103,12 @@ The display is a VGA card. Sound needs a DM8.
 
 ## Tezro
 
-VPro graphics is not shown: its row failed. The other checks use a VGA card.
+Install, desktop and graphics use VPro as the only display. The other checks use a VGA card.
 
 | Feature | State | Check | Notes |
 |---|---|---|---|
-| Install | works | `tezro-iso-setup` | passed 2026-12-25 |
-| Desktop | works | `tezro-chd` | passed 2026-12-25 |
+| Install | works | `tezro-vpro-iso-setup` | passed 2026-12-31 |
+| Desktop | works | `tezro-chd` | passed 2026-12-31 |
 | Network | works | `tezro-net` | passed 2026-12-25 |
 | Serial | works | `tezro-serial` | passed 2026-12-26 |
 | Audio | works | `tezro-audio` | passed 2026-12-27 on QEMU 11.1.90-21; recording is not claimed |
@@ -116,12 +116,12 @@ VPro graphics is not shown: its row failed. The other checks use a VGA card.
 
 ## Onyx 350
 
-The graphics row is an install with the InfiniteReality pipe. The other checks use a VGA card.
+Install, desktop and graphics use InfiniteReality4 as the only display; drawing and OpenGL on it are untested. The other checks use a VGA card.
 
 | Feature | State | Check | Notes |
 |---|---|---|---|
-| Install | works | `onyx350-iso-setup` | passed 2026-12-25 |
-| Desktop | works | `onyx350-chd` | passed 2026-12-26 |
+| Install | works | `onyx350-kona-iso-setup` | passed 2026-12-31 |
+| Desktop | works | `onyx350-chd` | passed 2026-12-31 |
 | Network | works | `onyx350-net` | passed 2026-12-26 |
 | Serial | works | `onyx350-serial` | passed 2026-12-26 |
 | Graphics | works | `onyx350-kona-iso-setup` | passed 2026-12-25 |

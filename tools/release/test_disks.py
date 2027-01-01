@@ -47,7 +47,7 @@ class Names(unittest.TestCase):
     def test_setup_check_and_boot_check_exist_for_each_machine(self):
         for d in release.load_config()["disk"]:
             with self.subTest(d["id"]):
-                self.assertTrue((REPO / f"tools/bootcheck/checks/{d['id']}-iso-setup.toml").is_file(), d["id"])
+                self.assertTrue((REPO / f"tools/bootcheck/checks/{d.get('setup', d['id'])}-iso-setup.toml").is_file(), d["id"])
                 self.assertTrue((REPO / f"tools/release/checks/{d['id']}-chd.toml").is_file(), d["id"])
 
 

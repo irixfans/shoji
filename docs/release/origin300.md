@@ -3,7 +3,8 @@
 Origin 300, Fuel, Origin 350, Tezro and Onyx 350 (IP35) on QEMU. [Install](install.md) says how to run them, and
 [known issues](known-issues.md#origin-300-family) what is broken.
 
-The display is a VGA card. The emulated machines have no SGI graphics by default.
+The Fuel and Tezro show their VPro and the Onyx 350 its InfiniteReality. The Origin 300 and 350 have no SGI graphics
+and take a Cirrus card.
 
 ## What works
 
@@ -24,6 +25,16 @@ The [install steps](install.md) use our bring-up firmware (`devarc`). Two other 
 |---|---|
 | SGI's PROM and our chain loader | Setup on the Origin 300 |
 | Rebuilt PROM, a tech preview | One run to the desktop on each machine |
+
+The SGI boards do not work on these two routes. Use these in place of the display device
+in [the install table](install.md#origin-300-family):
+
+| Machine | Display |
+|---|---|
+| Tezro | `-device cirrus-vga,bus=pic-pic-xio-f-head-1.0,addr=2,romfile=` |
+| Onyx 350 | `-device cirrus-vga,bus=pic-pic-head-1.0,addr=2,romfile=` |
+
+The Fuel has no supported display on these routes.
 
 Download [ip35prom-6.210.img](https://origami-dist.irix.fans/prom/ip35prom-6.210.img) and make the machine's flash and settings store from
 it once, naming your machine as QEMU lists it (`--machine help`):

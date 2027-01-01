@@ -50,8 +50,8 @@ dev() { # BOARD FEATURES NAME
 dev ip27 "" ip27
 dev ip27 ",origin2000" ip27-origin2000
 dev ip35 "" ip35
-dev ip35 ",fuel" ip35-fuel
-dev ip35 ",pic" ip35-pic
+dev ip35 ",fuel,vpro" ip35-fuel
+dev ip35 ",pic,vpro,kona-display" ip35-pic
 dev o2 "" o2
 step devarc-indy ctr env SHOJI_NATIVE=1 FEATURES=",newport" sh /src/devarc/build.sh ip22rom /o/devarc-indy
 cp "$work/devarc-indy/flash-ip22rom.bin" "$out/devarc/flash-indy.bin"

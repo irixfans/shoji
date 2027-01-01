@@ -9,7 +9,7 @@ SGI Origin 200 and Origin 2000 (IP27) on QEMU. [Install](install.md) says how to
 - Disk, keyboard and mouse
 - Network (tested with ping only) and serial
 - Sound playback and volume, with a RAD1 or the PCI Digital Audio Board
-- A VGA card or a RAD4 board as the display (no 3D acceleration)
+- The RAD4 (Origin 200) or RAD4-KM (Origin 2000) as the display (no 3D acceleration)
 - IMPACT on the Origin 2000 and InfiniteReality on the Onyx2: Windows installs and reaches the desktop
 - Crash dumps on the Origin 200
 
@@ -42,10 +42,10 @@ Download [ip27prom-6.156.img](https://origami-dist.irix.fans/prom/ip27prom-6.156
    qemu-system-mips64 -M origin200 -m 128M -smp 1 -bios ip27prom-6.156.img \
      -drive if=none,id=d0,file=nt.raw,format=raw -device scsi-hd,bus=scsi.0,scsi-id=1,drive=d0 \
      -drive if=none,id=b0,file=firmware/chain-loader/boot-origin200.img,format=raw,snapshot=on -device scsi-hd,bus=scsi.0,scsi-id=2,drive=b0 \
-     -device VGA,romfile=,addr=5 -serial stdio
+     -device psitech-rad4,addr=5 -serial stdio
    ```
 
-   For an Origin 2000, add `,io-prom=io6prom-6.156.img` to its `-M`.
+   For an Origin 2000, add `,io-prom=io6prom-6.156.img` to its `-M`, and give the RAD4-KM as [the install steps](install.md#origin-200-and-2000) do.
 2. At the PROM menu choose 5, Enter Command Monitor, and run `boot -f dksc(0,2,8)shim install`. The machine resets.
 3. Choose 5 again and run `boot -f dksc(0,2,8)shim commit`. NT starts. On a two-node Origin 2000, add ` 2` to both commands.
 

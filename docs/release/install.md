@@ -60,10 +60,16 @@ can fail.
 ```
 qemu-system-mips64 -M origin200 -m 128M -smp 1 -bios firmware/devarc/flash-origin200.bin -S \
   -drive if=none,id=d0,file=shoji-VERSION-nt4-origin200.chd,format=chd -device scsi-hd,bus=scsi.0,scsi-id=1,drive=d0 \
-  -device VGA,romfile=,addr=5 -monitor stdio
+  -device psitech-rad4,addr=5 -monitor stdio
 ```
 
-For an Origin 2000, use its disk, `flash-origin2000.bin`, and `-M origin2000-deskside,nodes=1,baseio-preset=io6g`.
+For an Origin 2000, use its disk, `flash-origin2000.bin`, `-M origin2000-deskside,nodes=1,baseio-preset=io6g`, and in place of the
+`psitech-rad4` device the RAD4-KM in its PCI carrier:
+
+```
+-device sgi-pci-carrier,slot=io2,id=io2 -device psitech-rad4,bus=io2.0,addr=0,product=rad4-km
+```
+
 Then [set the byte order](#set-the-byte-order).
 
 ### Origin 300 family
@@ -82,10 +88,10 @@ keyboard and mouse.
 
 | Machine | `-M` | CPU and memory | Firmware in `firmware/devarc/` | Display |
 |---|---|---|---|---|
-| Fuel | `fuel,nodes=1` | `-cpu R14000 -m 512M -smp 1` | `flash-fuel.bin` | `-vga none -device VGA,bus=head-e.0,addr=2,romfile=,vgamem_mb=1` |
+| Fuel | `fuel,nodes=1` | `-cpu R14000 -m 512M -smp 1` | `flash-fuel.bin` | `-device sgi-odyssey,slot=widget-13,product=v12` |
 | Origin 350 | `origin350,nodes=1` | `-cpu R16000 -m 2G -smp 4` | `flash-origin350-tezro-onyx350.bin` | `-device cirrus-vga,bus=pic-pic-head-0.0,addr=2,romfile=` |
-| Tezro | `tezro,nodes=1` | `-cpu R16000 -m 4G -smp 4` | `flash-origin350-tezro-onyx350.bin` | `-device cirrus-vga,bus=pic-pic-xio-f-head-1.0,addr=2,romfile=` |
-| Onyx 350 | `onyx350,nodes=1` | `-cpu R16000 -m 8G -smp 4` | `flash-origin350-tezro-onyx350.bin` | `-device cirrus-vga,bus=pic-pic-head-1.0,addr=2,romfile=` |
+| Tezro | `tezro,nodes=1` | `-cpu R16000 -m 4G -smp 4` | `flash-origin350-tezro-onyx350.bin` | `-device sgi-odyssey,slot=widget-12,product=v12` |
+| Onyx 350 | `onyx350,nodes=1` | `-cpu R16000 -m 8G -smp 4` | `flash-origin350-tezro-onyx350.bin` | `-device sgi-kona,slot=widget-10,product=ir4` |
 
 The Origin 350, Tezro and Onyx 350 also need clock storage. Add `,nvram0=n,nvram0-clock=c` to `-M`, and:
 

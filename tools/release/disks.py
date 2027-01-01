@@ -73,7 +73,7 @@ def make_disk(cfg, a):
     if not a.build_dir:
         (work / "stage").mkdir(exist_ok=True)
         subprocess.run([str(REPO / "tools/bootcheck/stage-build"), str(work / "stage"), str(build)], check=True)
-    check = f"{disk['id']}-iso-setup"
+    check = f"{disk.get('setup', disk['id'])}-iso-setup"
     env = setup_env(disk, work, nt_cd, build, os.environ)
     env.setdefault("SECS", "7200")
     r = subprocess.run([str(REPO / "tools/bootcheck/boot"), check], env=env)
