@@ -127,7 +127,7 @@
 #          tezro-vpro-desktop, tezro-vpro-gdi-scene, tezro-vpro-stop (the Fuel's three V12 checks on tezro-vpro-up-setup's machine and disk, the V12 at widget 12)
 #          fuel-vpro-stop-cut (fuel-vpro-stop with odsy-cut.dll, as octane2-vpro-stop-cut)
 #          fuel-vpro-stop (fuel-vpro-desktop with stopdesk.exe from the Run key (with ack): the hard error bug-checks and the HAL's STOP screen, drawn on the V12 through its command FIFO by odsy's text head, must replace the desktop)
-#          fuel-prom-desktop (the Fuel (IP34): one processor, 512 MiB, the disk on the onboard ISP12160 under ql12160.sys, QEMU's VGA in head E, the keyboard on the IOC3's PS/2 port;
+#          fuel-prom-desktop (the Fuel (IP34): one processor, 512 MiB, the disk on the onboard ISP12160 under ql12160.sys, QEMU's cirrus-vga in head E, the keyboard on the IOC3's PS/2 port;
 #          reached through SGI's stock IP35 PROM 6.210 and the chain loader)
 #          fuel-isp-setup (fuel-setup with an ISP1040 option card in head E device 1 and a 16 MiB FAT disk (volume FUELISP) behind it, from ip35/setup-fuel-isp: text mode finds the card as QL10WNT and installs the CD's own ql10wnt.sys beside ql12160.sys)
 #          origin300-net, fuel-net (origin300-prom-desktop and fuel-prom-desktop with the IOC3's Ethernet under ioc3net.sys on a tap device in a private network namespace: NT's ping to the host, 32 and 1400 bytes, and the host's ping of the guest, as origin350-net; the station address is the one the stage read from the L1; needs QEMU to give the IOC3 the -nic backend, unknown)
@@ -151,7 +151,7 @@
 #          tezro-prom-desktop (the one-processor Tezro, QEMU `tezro`, with the Origin 350's stage and drivers; needs QEMU commit `533beeb4c28` and INSTALLED)
 #          origin350-mp-prom-desktop (origin350-prom-desktop on NT's multiprocessor kernel, which origin350-setup installed, and the stage's and HAL's four processors; its [[fact]] tables assert two processors)
 #          origin350-prom-stage, origin350-prom-boot, origin350-prom-desktop (the Origin 350 through the stock PROM and the chain loader: the stage's console and disk read, then NT's uniprocessor kernel
-#          with our HAL on the PIC, ql12160.sys and bochsvga.sys on QEMU's VGA, to the Begin Logon screen, and with ioc4kbd.sys on to the desktop and the facts file; needs QEMU commit `533beeb4c28`, and INSTALLED for the boot and desktop checks)
+#          with our HAL on the PIC, ql12160.sys and vga.sys on QEMU's cirrus-vga, to the Begin Logon screen, and with ioc4kbd.sys on to the desktop and the facts file; needs QEMU commit `533beeb4c28`, and INSTALLED for the boot and desktop checks)
 #          tezro-net, tezro-serial, onyx350-net, onyx350-serial (origin350-net and origin350-serial on the one-processor Tezro and the Onyx 350, from tezro-up-setup's and onyx350-up-setup's disks)
 #          origin350-serial (the Origin 350 as origin350-prom-desktop, plus a command window: NT's own mode and copy move a 4 KiB pattern file over COM1, the IOC4's UART 1 on a host socket,
 #          to the host and from it at 9600 and 115200 baud, and fc and the host compare the copies; needs QEMU commit `533beeb4c28` and INSTALLED)
@@ -259,7 +259,7 @@
 #          onyx350-usb-setup (onyx350-setup on one processor with the stage built with usb-input: the NEC USB card at head 0 device 2 is the keyboard and pointer, usbohci.sys and usbehci.sys from ip35/setup-onyx350-usb)
 #          origin350-usb-setup (origin350-up-setup with an optional NEC USB card at head 0 device 2, given as nec-ehci and nec-ohci devices, the stage built with usb-input and QEMU's usb-kbd and usb-mouse as the input; usbohci.sys from ip35/setup-origin350-usb)
 #          origin350-setup, origin350-server-setup, tezro-setup, tezro-server-setup, onyx350-setup, onyx350-server-setup, fuel-setup (NT Setup on the PIC boards and the Fuel the same way, from the
-#                board's own ISP12160 under ql12160.sys from the CD's TXTSETUP.SIF, with a bench Cirrus CL-GD5446 card (the Fuel's is QEMU's VGA); the Server ones from the Server CD; the stage runs from the reset vector, and whether QEMU's IO9 machines start so is unknown)
+#                board's own ISP12160 under ql12160.sys from the CD's TXTSETUP.SIF, with a bench Cirrus CL-GD5446 card (the Fuel's too); the Server ones from the Server CD; the stage runs from the reset vector, and whether QEMU's IO9 machines start so is unknown)
 #          fuel-vpro-setup (fuel-setup with the V12 as the only display, from ip35/setup-fuel-vpro: odsy.sys and odsy.dll as the OEM display entry under the family's tag file sindows.tag, odsygl.dll as its OpenGL driver)
 #          octane-setup, octane2-setup (NT Setup on the Octane from ip30/setup and the Octane2 from ip30/setup-octane2, on the first onboard ISP1040, one processor, each under its own graphics: the Octane's IMPACT SI
 #                board (QEMU's sgi-mgras at widget 11) and the Octane2's V12 (sgi-odyssey at widget 11), installed as OEM display entries mgras.sys and odsy.sys)
@@ -1072,23 +1072,23 @@ setup_profile() {
     port=ip35 board=ip35 machine=fuel,nodes=1 nfeatures=",fuel,vpro" ssmp=1 smem=512M card="-device sgi-odyssey,slot=widget-13,product=v12" ;;
   # -vga none: any other -vga makes the Fuel fit its default VPro
   fuel-setup)
-    port=ip35 board=ip35 machine=fuel,nodes=1 nfeatures=",fuel" ssmp=1 smem=512M card="-vga none -device VGA,bus=head-e.0,addr=2,romfile=,vgamem_mb=1" ;;
+    port=ip35 board=ip35 machine=fuel,nodes=1 nfeatures=",fuel" ssmp=1 smem=512M card="-vga none -device cirrus-vga,bus=head-e.0,addr=2,romfile=" ;;
   # the Fuel with an ISP1040 option card in head E device 1 and a FAT disk (volume FUELISP) behind it, so Setup finds the card as QL10WNT and installs the CD's own ql10wnt.sys for it;
   # @ISPDISK@ is the disk's path, which the Setup branch fills in. Its answer set is fuel-setup's.
   fuel-isp-setup)
     port=ip35 board=ip35 machine=fuel,nodes=1 nfeatures=",fuel" ssmp=1 smem=512M
-    card="-vga none -device VGA,bus=head-e.0,addr=2,romfile=,vgamem_mb=1 -drive if=none,id=d1,file=@ISPDISK@,format=raw,snapshot=on -device qlogic-isp1040,bus=head-e.0,addr=1,id=isp1 -device scsi-hd,bus=isp1.0,scsi-id=1,drive=d1" ;;
+    card="-vga none -device cirrus-vga,bus=head-e.0,addr=2,romfile= -drive if=none,id=d1,file=@ISPDISK@,format=raw,snapshot=on -device qlogic-isp1040,bus=head-e.0,addr=1,id=isp1 -device scsi-hd,bus=isp1.0,scsi-id=1,drive=d1" ;;
   # the Octane's first onboard ISP1040 (scsi.0) holds the disk and the CD. The default display is the machine's own graphics, the one its impact and vpro checks boot (the stage
   # starts the board and names it); the -vga-setup checks put QEMU's VGA card in the onboard Bridge's slot 5 instead, a fixture no Octane has
   # the Fuel with a DM8 option board in head E device 1, the first free slot (device 2 is the bench VGA card), so the first boot's command list installs ice1724.sys for it. QEMU's null audio
   # backend keeps the Setup run off the host's sound. Its answer set is fuel-setup's plus the audio driver.
   fuel-audio-setup)
     port=ip35 board=ip35 machine=fuel,nodes=1 nfeatures=",fuel" ssmp=1 smem=512M
-    card="-vga none -device VGA,bus=head-e.0,addr=2,romfile=,vgamem_mb=1 -audiodev none,id=snd0 -device sgi-dm8,bus=head-e.0,addr=1,audiodev=snd0" ;;
+    card="-vga none -device cirrus-vga,bus=head-e.0,addr=2,romfile= -audiodev none,id=snd0 -device sgi-dm8,bus=head-e.0,addr=1,audiodev=snd0" ;;
   # the Fuel with the OpenHCI controller at head F device 5 as the keyboard and pointer (QEMU's usb-kbd and usb-mouse): the stage describes it and lists no IOC3 PS/2 pair
   fuel-usb-setup)
     port=ip35 board=ip35 machine=fuel,nodes=1 nfeatures=",fuel,usb-input" ssmp=1 smem=512M
-    card="-vga none -device VGA,bus=head-e.0,addr=2,romfile=,vgamem_mb=1 -device usb-kbd -device usb-mouse" ;;
+    card="-vga none -device cirrus-vga,bus=head-e.0,addr=2,romfile= -device usb-kbd -device usb-mouse" ;;
   octane-setup) port=ip30 board=ip30 machine=octane nfeatures=",impact" ssmp=1 smem=128M card="-vga none -device sgi-mgras,slot=widget-11,product=si" ;;
   octane2-setup) port=ip30 board=ip30 machine=octane2 nfeatures=",vpro" ssmp=1 smem=256M card="-vga none -device sgi-odyssey,slot=widget-11,product=v12" ;;
   octane-vga-setup) port=ip30 board=ip30 machine=octane ssmp=1 smem=128M card="-vga none -device VGA,bus=pci,addr=5,romfile=" ;;
@@ -2350,7 +2350,7 @@ onyx350-kona-desktop|onyx350-kona-stop) port=ip35 machine=onyx350,nodes=1 smp=4 
   qemu_extra="-device sgi-kona,slot=widget-10,product=ir4" ;;
 fuel-prom-desktop) port=ip35 machine=fuel,nodes=1 smp=1 mem=512M secs=${SECS:-1500} display=1 kbd=1
   # -vga none: any other -vga makes the Fuel fit its default VPro, whose graphics console takes the PROM's menu off the serial line
-  qemu_extra="-vga none -device VGA,bus=head-e.0,addr=2,romfile=,vgamem_mb=1"
+  qemu_extra="-vga none -device cirrus-vga,bus=head-e.0,addr=2,romfile="
   # the DM8 option board in head E device 1; its audiodev is the wav recorder the chain branch adds
   [ -z "$audio_ip35" ] || qemu_extra="$qemu_extra -device sgi-dm8,bus=head-e.0,addr=1,audiodev=snd0"
   # the keyboard and pointer on the Fuel's OpenHCI controller; kbd=1 keeps the mouse steps off, as the Setup disk shows no Welcome box to click

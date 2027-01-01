@@ -145,9 +145,9 @@ for n in $(seq 1 $snaps); do
 done
 trap 'for p in "${pids[@]}"; do kill $p 2>/dev/null || :; done' EXIT
 
-# the stop, as boot origin300-setup has it: the ISP1040 in head E's first slot holds the disk (id 1) and the CD (id 4), a Cad Duo the second, QEMU's VGA the third
+# the stop, as boot origin300-setup has it: the ISP1040 in head E's first slot holds the disk (id 1) and the CD (id 4), a Cad Duo the second, a cirrus-vga the third
 DEVARC_MACHINE=origin300 DEVARC_MEM=512M DEVARC_SMP=2 DEVARC_SHOTS=$shots DEVARC_INPUT=$inputs DEVARC_STOP_AFTER=5 DEVARC_QUIT=1 \
-  DEVARC_QEMU_ARGS="-device qlogic-isp1040,bus=head-e.0,addr=1,id=isp0 -drive if=none,id=d0,file=$out/media/disk.raw,format=raw -device scsi-hd,bus=isp0.0,scsi-id=1,drive=d0 $cdargs -device sgi-ioc3,bus=head-e.0,addr=2,id=cad -device VGA,bus=head-e.0,addr=3,romfile=,vgamem_mb=1" \
+  DEVARC_QEMU_ARGS="-device qlogic-isp1040,bus=head-e.0,addr=1,id=isp0 -drive if=none,id=d0,file=$out/media/disk.raw,format=raw -device scsi-hd,bus=isp0.0,scsi-id=1,drive=d0 $cdargs -device sgi-ioc3,bus=head-e.0,addr=2,id=cad -device cirrus-vga,bus=head-e.0,addr=3,romfile=" \
   python3 "$repo/devarc/run-qemu.py" ip35 "$QEMU" "$out/devarc/flash-ip35.bin" - "$out/serial.log" $secs || echo "probe: run-qemu exited $?" >>"$out/probe.log"
 # shellcheck disable=SC2086
 "$bc/bootcheck" verify "$toml" --log "$out/serial.log" $shotargs | tee "$out/verify.txt" || :

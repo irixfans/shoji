@@ -7104,8 +7104,8 @@ class Ip35Ip30SetupWiringTest(unittest.TestCase):
     def test_the_fuel_has_one_processor_and_a_vga_card_with_no_other_display(self):
         p = self.profile("fuel-setup")
         self.assertEqual((p["machine"], p["nfeatures"], p["ssmp"], p["smem"], p["scsi"], p["stage"]), ("fuel,nodes=1", ",fuel", "1", "512M", "bus=scsi.0", "ip35,fuel"))
-        self.assertEqual(p["card"], "-vga none -device VGA,bus=head-e.0,addr=2,romfile=,vgamem_mb=1")
-        self.assertIn("-vga none -device VGA,bus=head-e.0,addr=2,romfile=,vgamem_mb=1", self.BOOT.split("fuel-prom-desktop) port=ip35")[1])
+        self.assertEqual(p["card"], "-vga none -device cirrus-vga,bus=head-e.0,addr=2,romfile=")
+        self.assertIn("-vga none -device cirrus-vga,bus=head-e.0,addr=2,romfile=", self.BOOT.split("fuel-prom-desktop) port=ip35")[1])
 
     def test_the_fuels_isp_setup_adds_an_isp1040_card_and_its_disk_to_the_fuel_setup_and_installs_from_the_same_answer_set(self):
         p = self.profile("fuel-isp-setup")
