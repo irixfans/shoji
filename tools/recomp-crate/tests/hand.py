@@ -442,6 +442,12 @@ class CacheSetup(unittest.TestCase):
             )
 
 
+class Registers(unittest.TestCase):
+    def test_get_ra_and_read_sp_return_the_registers_the_caller_left(self):
+        for name, want in (("get_ra", 0x80500000), ("recomp_read_sp", 0x80400000)):
+            self.assertEqual(call(machine(), name), want, name)
+
+
 class Vectors(unittest.TestCase):
     def test_the_four_vectors_jump_to_the_runtime_s_entry_and_the_caches_are_brought_up_to_date(self):
         uc = machine()

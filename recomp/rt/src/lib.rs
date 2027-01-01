@@ -45,7 +45,7 @@ pub use reset::reset_entry;
 #[cfg(all(feature = "ip24-reset", target_pointer_width = "32"))]
 pub use reset_ip24::reset_entry;
 #[cfg(target_pointer_width = "32")]
-pub use o32::{call_on_stack, longjmp, restore_fp, run_on_stack, save_fp, setjmp};
+pub use o32::{call_on_stack, longjmp, read_sp, restore_fp, run_on_stack, save_fp, setjmp};
 pub use window::{be_read16, be_read32, be_read64, be_read8, Window};
 #[cfg(target_pointer_width = "32")]
 pub use window::{bus_load64, bus_read, bus_store64, bus_write, load64, read_halves, store64};

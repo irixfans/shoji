@@ -43,7 +43,7 @@ the Origin CPU and base-I/O PROMs (IP27, then IP35; R10000) and the Indy PROM (I
 
 | Path | What |
 |---|---|
-| `rt/` | the runtime: one privileged instruction per function, the exception entry, the Origin reset entry, cache clears, fault report and fault buffers, the Indy's reset entry, the IO6's entry and vectors, the O2's stack switches and jumps, device windows, big-endian device memory through plain pointers (`bus`), the O2 routines' bus accesses and big-endian table reads, and a routine's return address. The only inline assembly under `recomp/` |
+| `rt/` | the runtime: one privileged instruction per function, the exception entry, the Origin reset entry, cache clears, fault report and fault buffers, the Indy's reset entry, the IO6's entry and vectors, the O2's stack switches, jumps and stack pointer read, device windows, big-endian device memory through plain pointers (`bus`), the O2 routines' bus accesses and big-endian table reads, and a routine's return address. The only inline assembly under `recomp/` |
 | `hand/` | the routines written by hand, the O2's at the top, the IP27's in `ip27/`, the IP35's in `ip35/`, the IO6's in `io6/` and the Indy's in `ip24/`, each directory listing its own with their reasons in `routines.tsv` |
 | `probe/` | links every runtime function for `test_rt.py`, which reads each one's instruction and runs the exception entry in Unicorn |
 | `Cargo.toml` | the workspace of the runtime, the probe and the generated crates |

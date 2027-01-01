@@ -1,4 +1,5 @@
-//! The O2 firmware's stack switches and jumps. Rust cannot move the stack pointer or return twice.
+//! The O2 firmware's stack switches, jumps and stack pointer read. Rust cannot name the stack pointer, move it or
+//! return twice.
 
 use core::arch::{asm, global_asm};
 
@@ -19,7 +20,23 @@ extern "C" {
     /// is 0, and returns what it returns.
     #[link_name = "recomp_call_on_stack"]
     pub fn call_on_stack(x: i32, y: i32, z: i32, function: i32, top: u32) -> i32;
+    /// The caller's stack pointer.
+    #[link_name = "recomp_read_sp"]
+    pub fn read_sp() -> u32;
 }
+
+// assembled outside any Rust function, so that no prologue or inlining changes what it reads
+global_asm!(
+    ".pushsection .text.recomp_read_sp, \"ax\", @progbits",
+    ".set push",
+    ".set noreorder",
+    ".globl recomp_read_sp",
+    "recomp_read_sp:",
+    "jr $31",
+    "move $2, $29",
+    ".set pop",
+    ".popsection",
+);
 
 // Buffer words: ra, sp, fp, s0 to s7; the O2's adds fp again and t9.
 global_asm!(

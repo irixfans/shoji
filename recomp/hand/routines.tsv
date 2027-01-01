@@ -19,3 +19,5 @@
 0x810242b8	init_trap_vectors	it writes the exception vectors, which SGI copies out of its own code
 0x810464c0	setjmp	the call returns twice
 0x810464fc	longjmp	it returns from another function's call
+0x8104100c	get_ra	it returns its caller's return address
+0x81041014	read_sp	it returns its caller's stack pointer

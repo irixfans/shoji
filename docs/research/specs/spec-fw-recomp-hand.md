@@ -168,6 +168,12 @@ clear, the secondary size 512 KB shifted left by bits 21:20 goes to 0x81060038 a
 
 **Unrun.** No test bench has an RM7000, so this one is checked against its reading only.
 
+## Register reads (0x8104100c, 0x81041014)
+
+No argument. 0x8104100c returns the address its call returns to (`ra`); 0x81041014 returns its caller's stack pointer.
+Each is the return with the register move in its delay slot. Nothing in the firmware segment calls either or holds its
+address.
+
 ## Loads that need no hand-written routine
 
 The other loads into register 0 in this image are a header word inside the entry routine (0x81000040), one read of a RAM
