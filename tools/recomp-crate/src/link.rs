@@ -1190,6 +1190,9 @@ fn link_program(
     let ram = packed_at.as_ref().map(|at| (at, ram_routines.as_slice()));
     let mut flags = vec!["-Zlocation-detail=none"];
     flags.extend(codegen_flags(kind));
+    if kind.name == "ip27" {
+        flags.extend(["-Cllvm-args=-enable-gvn-hoist", "-Cllvm-args=-enable-gvn-sink"]);
+    }
     if options.trace_devices {
         flags.push("--cfg recomp_trace");
     }

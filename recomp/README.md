@@ -180,7 +180,8 @@ traps and hand-written entry, and puts it into the flash compressed with zopfli 
 container's lengths and sums. A stream longer than SGI's is refused. Facts without the split keep SGI's program.
 Ours compresses shorter than SGI's, and the flash program's code and constants that SGI's code regions cannot hold go on
 into the bytes it leaves, which the PROM sums with the rest and runs from flash. The `ip27`, `ip35` and `ip24` crates are
-built with LLVM's wider delay-slot search, which saves room; `io6` and the O2 are not.
+built with LLVM's wider delay-slot search, which saves room; `io6` and the O2 are not. `ip27` also folds fixed SGI data
+addresses before code generation and enables LLVM's GVN hoist and sink passes.
 The IO6's and the IP27's base I/O monitors boot IRIX to the console login in the emulator, started by SGI's flash
 program. Builds so far are diagnostic (`--trap-missing`), and a routine nothing translated reports its own trap; [the notebook](../docs/notebooks/recomp-origin.md) records how far each got. A
 little-endian

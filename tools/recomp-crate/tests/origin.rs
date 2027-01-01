@@ -243,6 +243,9 @@ fn only_the_cpu_proms_search_further_for_delay_slot_instructions() {
             let flag = format!("-disable-mips-df-{search}-search=false");
             assert_eq!(records.contains(&flag), wanted, "{} {flag}", image.name);
         }
+        for flag in ["-enable-gvn-hoist", "-enable-gvn-sink"] {
+            assert_eq!(records.contains(flag), image.name == "ip27", "{} {flag}", image.name);
+        }
     }
 }
 
