@@ -8,3 +8,11 @@
 0xc000000011c844b4	arm_fault_return	it arms a buffer and then returns twice
 0xc000000011c8451c	drop_fault_return	its write to the register that holds the fault buffer is the effect
 0xc000000011c00144	recomp_monitor_stack	the entry needs a stack before its mapping exists
+0xc000000011c00358	arc_halt	its facts row holds only a jump into the shared tail
+0xc000000011c00364	arc_power_down	its facts row holds only a jump into the shared tail
+0xc000000011c00370	arc_restart	its facts row holds only a jump into the shared tail
+0xc000000011c0037c	arc_reboot	its facts row holds only a jump into the shared tail
+0xc000000011c00388	arc_enter_interactive_mode	it reads its return address
+0xc000000011c00488	recomp_arc_exit	the shared tail moves the stack pointer
+0xc000000011c0054c	recomp_arc_run	the tail's second half, on the new stack
+0xc000000011c00650	recomp_monitor_clear	it clears RAM and replaces the exception vectors

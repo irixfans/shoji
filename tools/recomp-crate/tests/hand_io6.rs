@@ -9,6 +9,11 @@ use std::path::PathBuf;
 use std::process::Command;
 
 const ROUTINES: &[&str] = &["monitor_entry", "recomp_monitor_stack", "recomp_monitor_map", "recomp_monitor_start", "recomp_exception"];
+// the IO6's ways out of the monitor, and the translated routines they call
+const EXITS: &[&str] =
+    &["arc_halt", "arc_power_down", "arc_restart", "arc_reboot", "arc_enter_interactive_mode", "recomp_arc_exit", "recomp_arc_run", "recomp_monitor_clear"];
+const CALLEES: &[&str] =
+    &["sn_halt_message", "sn_power_down", "sn_restart", "sn_reboot", "sn_menu", "sn_soft_init", "sn_cache_geometry", "sn_flush_scache", "sn_command_loop"];
 
 // the translated routines they call; hand_io6.py sees the calls
 const STAND_INS: &str = "#[no_mangle]
@@ -25,6 +30,15 @@ pub unsafe extern \"C\" fn clear_perf_counters() {}
 pub unsafe extern \"C\" fn monitor_main(argument: u64) -> ! {
     core::ptr::write_volatile(0xffffffff80600000u64 as *mut u64, argument);
     loop {}
+}
+";
+
+// each writes its own number, so no two share an address; the command loop never returns
+const CALLED: &str = "unsafe fn called(n: u64) {
+    core::ptr::write_volatile(0xffffffff80610000u64 as *mut u64, n);
+    if n == 8 {
+        loop {}
+    }
 }
 ";
 
@@ -122,14 +136,25 @@ fn check(image: &recomp_crate::images::Image) {
         )
         .unwrap();
         let lib = image.krate().replace('-', "_");
-        let keep: String = ROUTINES.iter().map(|r| format!("    Address({lib}::routines::{r} as *const ()),\n")).collect();
+        let mut routines = ROUTINES.to_vec();
+        let mut stand_ins = STAND_INS.to_string();
+        if io6 {
+            routines.extend(EXITS);
+            for (n, name) in CALLEES.iter().enumerate() {
+                stand_ins += &format!(
+                    "#[no_mangle]\npub unsafe extern \"C\" fn {name}() {{\n    called({n});\n}}\n"
+                );
+            }
+            stand_ins += CALLED;
+        }
+        let keep: String = routines.iter().map(|r| format!("    Address({lib}::routines::{r} as *const ()),\n")).collect();
         fs::write(
             d.join("image/src/main.rs"),
             format!(
                 "#![no_std]\n#![no_main]\n#[panic_handler]\nfn panic(_: &core::panic::PanicInfo) -> ! {{\n    loop {{}}\n}}\n\
                  #[repr(transparent)]\nstruct Address(*const ());\nunsafe impl Sync for Address {{}}\n\
-                 #[used]\n#[link_section = \".keep\"]\nstatic KEEP: [Address; {}] = [\n{keep}];\n{STAND_INS}",
-                ROUTINES.len()
+                 #[used]\n#[link_section = \".keep\"]\nstatic KEEP: [Address; {}] = [\n{keep}];\n{stand_ins}",
+                routines.len()
             ),
         )
         .unwrap();

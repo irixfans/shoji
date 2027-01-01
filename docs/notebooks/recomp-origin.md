@@ -38,6 +38,59 @@ A 000 001c01: *** EPC: 0xc000000013a947d0 (0xc000000013a947d0)
 A 000 001c01: *** Press ENTER to continue.
 ```
 
+## 2026-12-31: our IO6 monitor reaches the menu; IRIX does not start yet
+
+IO6 6.156 built by `build-image io6 --diagnostic` (sgi-retools `c01da36`, chips `416f2efda`, 163 of 1783 units taken
+as passing, four missing routines as traps), image `5de24db50873...`, started by SGI's CPU PROM 6.156 on QEMU
+`bd78d032e02e`, `-M origin2000-deskside,nodes=1,baseio-preset=io6g -smp 2 -m 256M`, serial only, so no screenshots.
+
+The trap every earlier boot ended in was EnterInteractiveMode: a breakpoint on it showed the return address 0x5c into
+the translated routine, whose reads of its return address, stack pointer and Status the translator drops. The
+[ARCS ways out](../research/specs/spec-fw-recomp-entry-io6.md#the-arcs-ways-out) are written by hand now. Serial, after
+the diagnostics pass:
+
+```
+System Maintenance Menu
+
+1) Start System
+2) Install System Software
+3) Run Diagnostics
+4) Recover System
+5) Enter Command Monitor
+
+Option? 5
+Command Monitor.  Type "exit" to return to the menu.
+>> version
+BASEIO PROM Monitor SGI Version 6.156  built 11:26:28 AM Nov 18, 2003 (BE64)
+>> hinv
+System  SGI-IP27
+2 180 MHz IP27 Processors
+Main memory size: 256 Mbytes
+Integral SCSI controller 0
+Integral SCSI controller 1
+Integral Fast Ethernet
+IOC3 serial port
+Integral Fast Ethernet
+IOC3 serial port
+    CDROM: unit 2 on SCSI Controller 0, (cdrom(0,2,7))
+>> exit
+```
+
+and the menu again. Halt, PowerDown, Restart and Reboot have run only under Unicorn.
+
+Start System with the published IP27 IRIX disk (SCSI id 1) does not get to IRIX; SGI's IO6 reaches
+`console login:` with the same disk and command. Ours ends in
+
+```
+                           Starting up the system...
+1A 000: *** General Exception on node 0
+```
+
+QEMU's trace: Invoke is entered twice, first on the monitor's stack, where the load list's head (0xc000000011ec7b80)
+reads 0xc000000011cebb70, then on a stack at 0xa8000000012ff220 with the head reading 0xc000000011ca63e8, and the
+second takes an address error at 0xc000000011ca65fc walking it. Read after the crash, the head is 0xc000000011cebb70
+again. Not explained.
+
 ## 2026-12-31: the IP35 flash program stops at the cache tests; our monitor reaches the inventory
 
 Units of sgi-retools `0700831` with their check results (3926 of 4672 pass), linked with chips `4bb02eb7550c`

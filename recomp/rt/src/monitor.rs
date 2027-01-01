@@ -39,6 +39,42 @@ global_asm!(
     ".popsection",
 );
 
+extern "C" {
+    /// The ARCS EnterInteractiveMode vector slot: its Rust half needs the address it was called from. It never returns;
+    /// the type is the one SGI's callers cast it to.
+    pub fn arc_enter_interactive_mode() -> i64;
+    /// Calls `run(argument)` with the stack pointer at `top`; `run` does not return.
+    #[link_name = "recomp_run_on_stack"]
+    pub fn run_on_stack(top: u64, run: unsafe extern "C" fn(u64), argument: u64) -> !;
+}
+
+global_asm!(
+    ".pushsection .text.arc_enter_interactive_mode, \"ax\", @progbits",
+    ".set push",
+    ".set noreorder",
+    ".globl arc_enter_interactive_mode",
+    // weak: the CPU PROMs' monitors have no such routine
+    ".weak recomp_arc_exit",
+    "arc_enter_interactive_mode:",
+    "dla $25, recomp_arc_exit",
+    "move $5, $31",
+    "jr $25",
+    "li $4, 4",
+    ".set pop",
+    ".popsection",
+    ".pushsection .text.recomp_run_on_stack, \"ax\", @progbits",
+    ".set push",
+    ".set noreorder",
+    ".globl recomp_run_on_stack",
+    "recomp_run_on_stack:",
+    "move $29, $4",
+    "move $25, $5",
+    "jr $25",
+    "move $4, $6",
+    ".set pop",
+    ".popsection",
+);
+
 // The words copied to each low-memory vector: the handler is in another segment, out of a `j`'s reach.
 global_asm!(
     ".pushsection .text.vector_stub, \"ax\", @progbits",

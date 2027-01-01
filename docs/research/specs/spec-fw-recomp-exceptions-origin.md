@@ -33,7 +33,7 @@ No console: the Hub's junk-bus UART is not fitted everywhere, and reading its st
 | Image | Vectors |
 |---|---|
 | IP27, IP35 | the image's own vector slots from offset 0x100 up, at the boot exception vectors. The slots below are the PROM's jump table and keep their routines |
-| IO6 | the monitor runs under the CPU PROM's boot vectors, so `recomp_monitor_start` puts a jump to `exception_entry` at 0x80000000, +0x80, +0x100 and +0x180 and clears Status.BEV |
+| IO6 | the monitor runs under the CPU PROM's boot vectors, so `recomp_monitor_clear`, at the entry and at each restart, puts a jump to `exception_entry` at 0x80000000, +0x80, +0x100 and +0x180 and clears Status.BEV. Ours hold only until soft initialisation (`sn_soft_init`) sets Status.BEV again |
 
 A CPU PROM's `.bss` is in its flash window, so the link puts the saved registers and the handler's stack at
 0xa800000000104000, in the data cache lines above the boot stack. A fault before they are claimed, or during the IP27's

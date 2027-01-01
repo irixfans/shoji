@@ -1,7 +1,7 @@
 # IO6 monitor 6.156: the entry of the decompile-to-Rust pipeline
 
-What `recomp_rt::monitor_entry` and the three Rust routines in [`recomp/hand/io6`](../../../recomp/hand/io6) implement, from
-reading the 6.156 monitor's entry (offset 0x140) and the routines it calls at 0x650, 0x7b4, 0x854 and 0x843ac.
+What `recomp_rt::monitor_entry` and the hand-written Rust routines in [`recomp/hand/io6`](../../../recomp/hand/io6)
+implement, from reading the 6.156 monitor's entry (offset 0x140) and the routines it calls at 0x650, 0x7b4, 0x854 and 0x843ac.
 Checked under Unicorn in both byte orders; see the notebook for what has run on QEMU. Hub registers are offsets from
 0x9200000001000000, plus the node number in bits 32 up.
 
@@ -33,6 +33,36 @@ copied to; its own addresses are 0xc000000011c00000 up, which only its mapping a
   link puts above SGI's.
 - Entry 0x854 called again (from the paths that reload the monitor) is our routine too, and returns where it was
   called from: the jump to the mapped alias is the entry's.
+
+## The ARCS ways out
+
+The firmware vector's Halt, PowerDown, Restart, Reboot and EnterInteractiveMode slots are at 0x358, 0x364, 0x370,
+0x37c and 0x388. None returns. From reading 0x358 to 0x650.
+
+EnterInteractiveMode first looks for a short way. When the address it would return to is the monitor's own code, the
+restart magic (0xc000000011f54a70) is 0xfeeddead and the word at 0xc000000011ec7b78 is zero, it sets sp to the stack's
+top, keeps that at 0xc000000011ec75f8 and calls the menu (0x74fd0). If the menu returns, or any condition fails, it goes
+on as the other four do, with the menu as its action.
+
+| Step | What |
+|---|---|
+| 1 | Status = 0x24400080 |
+| 2 | 0x650, the entry's step 7: clear, keep the magic and the stack pointer, sp = top less 4128 |
+| 3 | soft initialisation (0x819ec) with argument 0 |
+| 4 | the action: Halt 0x75380, PowerDown 0x75300, Restart 0x7520c, Reboot 0x81284, EnterInteractiveMode the menu |
+| 5 | if the action returns: Status as step 1, Cause = 0 |
+| 6 | magic gone: steps 1 to 3, the menu, then EnterInteractiveMode as from the monitor's own code |
+| 7 | otherwise sp = top, keep it, read the cache sizes (0x83b14), flush the secondary cache (0x83c6c), run the command loop (0x75174) |
+
+Where ours differs:
+
+- "The monitor's own code" is the six megabytes it is mapped at, since some of ours is linked above `.bss`.
+- Finding the stack pushes a frame on the caller's stack.
+- Step 2 also disarms the fault buffer and takes the exception vectors, as the entry does. Those vectors hold only
+  until soft initialisation, step 3, sets Status.BEV again.
+- Step 7 keeps top as the saved stack pointer but does not move to it: it stays on the stack the restart is on, under
+  top less 4128.
+- SGI's `init` command enters at 0x614, step 6, and the facts list no routine there: ours has no such entry yet.
 
 ## The IP27's and IP35's second programs
 

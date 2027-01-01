@@ -5,3 +5,12 @@
 0xc000000011c843ac	node_id
 0xc000000011c844b4	setfault
 0xc000000011c8451c	restorefault
+0xc000000011c75380	sn_halt_message
+0xc000000011c75300	sn_power_down
+0xc000000011c7520c	sn_restart
+0xc000000011c81284	sn_reboot
+0xc000000011c74fd0	sn_menu
+0xc000000011c819ec	sn_soft_init
+0xc000000011c83b14	sn_cache_geometry
+0xc000000011c83c6c	sn_flush_scache
+0xc000000011c75174	sn_command_loop

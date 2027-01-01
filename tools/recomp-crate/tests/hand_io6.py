@@ -9,6 +9,7 @@ from unicorn import mips_const as mc
 
 from hand_ip27 import ELF, E, Fault, Machine, symbols
 
+M64 = 0xFFFFFFFFFFFFFFFF
 HUB, IMAGE_END, BSS_END = 0x01000000, 0xFFFFFFFF80200003, 0xFFFFFFFF80201000
 CALLER = 0xFFFFFFFF80488000
 SEEN, ARGUMENT = 0x600000, 0x1234567890
@@ -36,7 +37,7 @@ class Monitor(Machine):
         self.uc.mem_map(0x10000000, 0x10000)
         for page in {p & ~0xFFFF for p in (MAGIC, SAVED, STACK, *([] if IMAGE == "io6" else [(TOP & 0x1FFFFFFF) - 0x2000, TOP & 0x1FFFFFFF])) if not 0x800000 <= p < 0x2000000}:
             self.uc.mem_map(page, 0x10000)
-        self.cp0.update({n: 0 for n in (0, 2, 3, 5, 10, 21)})
+        self.cp0.update({n: 0 for n in (0, 2, 3, 5, 10, 13, 21)})
         # BEV, as the CPU PROM leaves it
         self.cp0[12] = 0x00400080
         # its entry writes $f1: CU1 and FR
@@ -142,6 +143,92 @@ class Entry(unittest.TestCase):
         self.assertEqual(m.cp0[12], 0x80)
         for vector in (0, 0x80, 0x100, 0x180):
             self.assertEqual(bytes(m.uc.mem_read(vector, 32)), bytes(m.uc.mem_read(SYM["vector_stub"] & 0x1FFFFFFF, 32)))
+
+
+CALLEES = ("halt_message", "power_down", "restart", "reboot", "menu", "soft_init", "cache_geometry", "flush_scache", "command_loop")
+FLAG = 0x11EC7B78
+INSIDE, OUTSIDE = VA + 0x82C50, 0xA800000000300000
+
+
+@unittest.skipUnless(IMAGE == "io6", "only the base I/O monitor's ways out are here")
+class Exits(unittest.TestCase):
+    def leave(self, name, caller=OUTSIDE, magic=0xFEEDDEAD, flag=0, calls=12, stop=None, lose_magic=None):
+        """Calls `name` and returns the monitor and what it called, with the stack pointer each call came with.
+
+        `stop` ends the run at the first call of that routine; `lose_magic` zeroes the magic the first time it runs.
+        """
+        m = Monitor(0)
+        if FLAG & ~0xFFFF != SAVED & ~0xFFFF:
+            m.uc.mem_map(FLAG & ~0xFFFF, 0x10000)
+        m.uc.mem_write(MAGIC, struct.pack(E + "I", magic))
+        m.uc.mem_write(FLAG, struct.pack(E + "I", flag))
+        m.uc.reg_write(mc.UC_MIPS_REG_F1, 0x1234)
+        # whether CU1 was set at each dmtc1 $f1: Status starts with it clear, and hardware would fault
+        m.fpu = []
+        seen = []
+        lost = []
+        at = {SYM["sn_" + n] & 0x1FFFFFFF: n for n in CALLEES}
+
+        def watch(uc, pc, *_):
+            w = m.word(pc & 0x1FFFFFFF, 4)
+            if w >> 26 == 0x11 and w >> 21 & 31 == 5 and w >> 11 & 31 == 1:
+                m.fpu.append(bool(m.cp0[12] & 1 << 29))
+            callee = at.get(pc & 0x1FFFFFFF)
+            if callee is None:
+                return
+            seen.append((callee, m.reg(29), m.reg(4)))
+            if callee == lose_magic and not lost:
+                lost.append(uc.mem_write(MAGIC, bytes(4)))
+            if callee == stop:
+                uc.emu_stop()
+
+        m.uc.hook_add(unicorn.UC_HOOK_CODE, watch)
+        m.put(29, CALLER)
+        m.put(31, caller)
+        m.uc.emu_start(SYM[name], 0, count=100_000)
+        return m, seen[:calls]
+
+    def on_stack(self, sp, top):
+        """A callee's stack pointer lies one small frame under the stack its caller was moved to."""
+        self.assertTrue(0 <= (top - sp) & M64 < 0x100, (hex(sp), hex(top & M64)))
+
+    def test_the_monitor_calling_its_own_menu_starts_nothing_over(self):
+        m, seen = self.leave("arc_enter_interactive_mode", caller=INSIDE, stop="menu")
+        self.assertEqual([s[0] for s in seen], ["menu"])
+        self.on_stack(seen[0][1], TOP)
+        self.assertEqual(m.word(SAVED), TOP & M64)
+
+    def test_a_program_entering_the_menu_gets_a_restarted_monitor(self):
+        for caller, magic, flag in ((OUTSIDE, 0xFEEDDEAD, 0), (INSIDE, 0, 0), (INSIDE, 0xFEEDDEAD, 1)):
+            m, seen = self.leave("arc_enter_interactive_mode", caller, magic, flag)
+            self.assertEqual([s[0] for s in seen],
+                             ["soft_init", "menu", "cache_geometry", "flush_scache", "command_loop"])
+            self.on_stack(seen[0][1], TOP - 4128)
+            self.assertEqual(seen[0][2], 0)
+            self.assertEqual(bytes(m.uc.mem_read(0x200000 + 3, 16)), bytes(16))
+            self.assertEqual(m.word(MAGIC, 4), 0xFEEDDEAD)
+            self.assertEqual((m.cp0[12], m.cp0[13]), (0x24400080, 0))
+            self.assertEqual(m.fpu, [True])
+            self.assertEqual(m.uc.reg_read(mc.UC_MIPS_REG_F1), 0)
+
+    def test_the_menu_returning_to_its_own_caller_restarts_the_monitor(self):
+        _, seen = self.leave("arc_enter_interactive_mode", caller=INSIDE)
+        self.assertEqual([s[0] for s in seen],
+                         ["menu", "soft_init", "menu", "cache_geometry", "flush_scache", "command_loop"])
+
+    def test_each_other_way_out_restarts_the_monitor_then_acts(self):
+        for name, action in (("arc_halt", "halt_message"), ("arc_power_down", "power_down"), ("arc_restart", "restart"),
+                             ("arc_reboot", "reboot")):
+            m, seen = self.leave(name)
+            self.assertEqual([s[0] for s in seen],
+                             ["soft_init", action, "cache_geometry", "flush_scache", "command_loop"])
+
+    def test_an_action_that_loses_the_magic_ends_in_the_menu_of_a_restarted_monitor(self):
+        for name, action in (("arc_halt", "halt_message"), ("arc_reboot", "reboot")):
+            m, seen = self.leave(name, lose_magic=action)
+            self.assertEqual([s[0] for s in seen], ["soft_init", action, "soft_init", "menu", "menu", "soft_init",
+                                                    "menu", "cache_geometry", "flush_scache", "command_loop"])
+            self.assertEqual(m.word(MAGIC, 4), 0xFEEDDEAD)
 
 
 @unittest.skipUnless(IMAGE == "io6", "the CPU PROMs' handlers are hand_ip27.py's")
