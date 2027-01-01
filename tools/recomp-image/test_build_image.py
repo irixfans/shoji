@@ -31,6 +31,7 @@ class Inputs(unittest.TestCase):
                 ("ip24", [], {}, "IP24PROM_PAYLOAD"),
                 ("ip32", [], {}, "IP32PROM_IMAGE"),
                 ("ip30", [], {}, "IP30PROM_PAYLOAD"),
+                ("ip35", [], {}, "IP35PROM_IMAGE"),
                 ("ip32", [str(stock)], {}, "SGI_RETOOLS_DIR"),
                 ("ip32", [str(stock)], {"SGI_RETOOLS_DIR": tmp}, "CHIPS_DIR"),
                 ("ip32", [str(stock)], both, "CRIME_DIR"),
@@ -44,7 +45,7 @@ class Inputs(unittest.TestCase):
             stock = pathlib.Path(tmp, "stock.bin")
             stock.write_bytes(b"x")
             env = {"SGI_RETOOLS_DIR": tmp, "CHIPS_DIR": tmp, "CRIME_DIR": tmp}
-            for image in ("ip24", "ip32", "ip30"):
+            for image in ("ip24", "ip32", "ip30", "ip35"):
                 r = run(image, "-w", f"{tmp}/w", str(stock), env=env)
                 self.assertIn(hashlib.sha256(b"x").hexdigest(), r.stderr)
 
@@ -115,11 +116,25 @@ class Output(unittest.TestCase):
         self.assertEqual(tool.output_name("io6", True), "io6-translated-be.bin")
         self.assertEqual(tool.output_name("ip24", False), "ip24-translated.bin")
 
+    def test_the_origin_300_image_is_big_endian_only(self):
+        self.assertEqual(tool.output_name("ip32", True), "ip32-translated-be.bin")
+        self.assertEqual(tool.output_name("ip35", False), "ip35-translated-be.bin")
+
+    def test_lists_the_traps_of_both_programs(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            link = pathlib.Path(tmp)
+            (link / "traps.tsv").write_text("0\t0x1\ta\n")
+            self.assertEqual(tool.traps(link), "0\t0x1\ta\n")
+            (link / "second").mkdir()
+            (link / "second/traps.tsv").write_text("0\t0x2\tb\n")
+            self.assertEqual(tool.traps(link), "0\t0x1\ta\nsecond program:\n0\t0x2\tb\n")
+
 
 class Pins(unittest.TestCase):
     def test_every_repository_is_pinned_to_a_full_commit(self):
         for image, repositories in (("ip24", ("sgi-retools", "chips")), ("ip32", ("sgi-retools", "chips", "crime")),
-                                    ("ip27", ("sgi-retools", "chips")), ("io6", ("sgi-retools", "chips"))):
+                                    ("ip27", ("sgi-retools", "chips")), ("io6", ("sgi-retools", "chips")),
+                                    ("ip35", ("sgi-retools", "chips"))):
             pins = tool.pins(image)
             for name in repositories:
                 self.assertRegex(pins[name], re.compile(r"^[0-9a-f]{40}$"))

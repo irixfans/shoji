@@ -180,9 +180,9 @@ container's lengths and sums. A stream longer than SGI's is refused. Facts witho
 Ours compresses shorter than SGI's, and the flash program's code and constants that SGI's code regions cannot hold go on
 into the bytes it leaves, which the PROM sums with the rest and runs from flash. The `ip27`, `ip35` and `ip24` crates are
 built with LLVM's wider delay-slot search, which saves room; `io6` and the O2 are not.
-No Origin image boots yet. Under QEMU a `--trap-missing` CPU PROM runs its reset entry as far as
-`start_node_timer`, and a base I/O monitor started by SGI's CPU PROM maps itself, clears its RAM and stops at its
-main routine; each reports that trap itself. A little-endian
+No translated Origin image boots an operating system yet. Builds so far are diagnostic (`--trap-missing`), and a routine
+nothing translated reports its own trap; [the notebook](../docs/notebooks/recomp-origin.md) records how far each got. A
+little-endian
 image also needs `tools/pack/ip27le.py`, which has not been tried on one.
 
 The Indy's crate (`ip24`) links the same way:
@@ -293,6 +293,17 @@ tools/bootslot/bootslot tools/recomp-image/build-image io6 --diagnostic -w DIR /
 The CPU PROM and base I/O PROM 6.156 of your own media (`usr/cpu/firmware`, or `IP27PROM_IMAGE` and `IO6_PROM`), with
 `SGI_RETOOLS_DIR` and `CHIPS_DIR` as above, big-endian only. `ip27` does not link yet: its flash program overflows.
 `io6` prints a card image for QEMU's `io-prom`.
+
+## The translated Origin 300 PROM in one command
+
+```sh
+export SGI_RETOOLS_DIR=/path/to/sgi-retools CHIPS_DIR=/path/to/chips
+tools/bootslot/bootslot tools/recomp-image/build-image ip35 --diagnostic -w DIR /path/to/ip35prom.img
+```
+
+The same command for the IP35 CPU PROM, on your own 6.210 `ip35prom.img` (or `IP35PROM_IMAGE`). It prints
+`DIR/ip35-translated-be.bin`, big-endian only, and lists the traps of the flash program and of the second program. The
+check alone takes about four hours on 16 processors, and it has not yet completed end to end at the pinned commits.
 
 ## What a generated crate must do
 

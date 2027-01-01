@@ -1,5 +1,5 @@
 #!/bin/sh
-# usage: link.sh ip24|ip27|io6|ip32 [--big-endian] [--trap-missing]   In the toolchain image with build-image's work directory at /w.
+# usage: link.sh ip24|ip27|io6|ip32|ip35 [--big-endian] [--trap-missing]   In the toolchain image with build-image's work directory at /w.
 set -eu
 image=$1
 shift
@@ -8,7 +8,7 @@ if [ "${1:-}" = --big-endian ]; then
   order=mips
   shift
 fi
-case $image in ip24 | ip27 | io6) crate=$image ;; ip32) crate=o2 ;; *) echo "link.sh: ip24, ip27, io6 or ip32" >&2; exit 2 ;; esac
+case $image in ip24 | ip27 | io6 | ip35) crate=$image ;; ip32) crate=o2 ;; *) echo "link.sh: ip24, ip27, io6, ip32 or ip35" >&2; exit 2 ;; esac
 sh /src/tools/recomp-crate/count.sh --image "$crate" --registers /w/units/rules/registers.rs /w/units/out/rust /w/results.json /w/count
 link=/w/count/tool/release/recomp-link
 export CARGO_TARGET_DIR=/w/count/target
@@ -26,9 +26,13 @@ fi
 if [ "$image" != ip32 ]; then
   [ $order = mips ] || { echo "link.sh: $image is only built big-endian" >&2; exit 2; }
   # the base I/O monitor's segment is compressed in its card image, the CPU PROM's is the flash itself
-  case $image in ip27) segment=ip27prom ;; io6) segment=io6prom ;; esac
+  case $image in
+  ip27) segment=ip27prom facts=ip27/generated/ip27prom-6.156.img ;;
+  io6) segment=io6prom facts=ip27/generated/io6prom-6.156.img ;;
+  ip35) segment=ip35prom facts=ip35/generated/ip35prom-6.210.img ;;
+  esac
   "$link" /w/count/mips64-r10000-none/crate /src/ip27/prom/targets/mips64-r10000-none.json /w/link \
-    --facts /w/facts/software/firmware/ip27/generated/$image"prom-6.156.img" \
+    --facts /w/facts/software/firmware/$facts \
     --segment /w/units/base/unpack/segments/$segment.bin "$@"
   if [ "$image" = io6 ]; then
     for mark in "" -with-traps; do

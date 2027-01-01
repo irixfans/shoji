@@ -1,5 +1,43 @@
 # Origin PROMs from the decompile-to-Rust pipeline
 
+## 2026-12-31: the IP35 flash program loads the monitor as far as gunzip's tables
+
+Diagnostic boots, no proof of a working PROM. Units of sgi-retools `1e96b3c` with chips `fd9fbe2ff09a`, every unit taken
+as passing. `build-image ip35` has not completed end to end with the real per-routine check at these pins. A link of
+those units traps 20 missing routines in the flash program, `huft_build` among them, and 15 in the second program.
+QEMU `bd78d032e02e`, `-M origin300`, serial only, so no screenshots.
+
+Our flash program (an earlier link, whose trap list was not kept) breaks at `Loading BASEIO prom`, read as the trap for
+`huft_build` (no unit):
+
+```
+No other nodes present; becoming partition master
+\Local (null) entering slave loop
+Loading BASEIO prom .......................
+```
+
+Our monitor (the link with 15 traps) under SGI's CPU PROM reaches the diagnostics summary, with the SCSI memory and DMA
+tests failing, and traps in `fn_c000000013000390` (not written yet):
+
+```
+Loading BASEIO prom .......................		DONE
+
+BASEIO PROM Monitor SGI Version 6.210  built 02:30:38 PM Aug 26, 2004 (BE64)
+2 CPUs on 1 nodes found.
+...
+**** System Configuration and Diagnostics Summary ****
+...
+DIAG RESULTS:
+         /hw/module/001c01/xtalk/15: SCSI failed diag
+                 Reason: pci id 1 Failed SCSI memory test.
+                 Reason: pci id 1 Failed SCSI DMA test.
+**** End System Configuration and Diagnostics Summary ****
+A 000 001c01:
+A 000 001c01: *** General Exception on node 0
+A 000 001c01: *** EPC: 0xc000000013a947d0 (0xc000000013a947d0)
+A 000 001c01: *** Press ENTER to continue.
+```
+
 ## 2026-12-31: the IP35 flash program stops at the cache tests; our monitor reaches the inventory
 
 Units of sgi-retools `0700831` with their check results (3926 of 4672 pass), linked with chips `4bb02eb7550c`

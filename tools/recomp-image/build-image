@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""usage: build-image ip24|ip27|io6|ip32 [--diagnostic] [--big-endian] [--calls DIR] -w WORK [STOCK]
+"""usage: build-image ip24|ip27|io6|ip32|ip35 [--diagnostic] [--big-endian] [--calls DIR] -w WORK [STOCK]
 
 Builds the little-endian translated Indy (ip24) or O2 (ip32) PROM from your own stock image, STOCK or $IP24PROM_PAYLOAD
 (ip24) or $IP32PROM_IMAGE (ip32), and prints its path and sha256. --big-endian builds the big-endian image instead.
-The Origin's CPU PROM (ip27, from $IP27PROM_IMAGE, the media's ip27prom.img) and base I/O PROM (io6, from $IO6_PROM) are
-only built big-endian.
+The Origin's CPU PROM (ip27, from $IP27PROM_IMAGE, the media's ip27prom.img) and base I/O PROM (io6, from $IO6_PROM), and
+the Origin 300's CPU PROM (ip35, from $IP35PROM_IMAGE, ip35prom.img), are only built big-endian.
 SGI_RETOOLS_DIR and CHIPS_DIR, and for the O2 CRIME_DIR, are clones of sgi-retools, chips and crime that hold the
 commits in ./pins; only committed files are read from them. WORK is a new directory outside any git tree; it ends up
 holding SGI code. --calls DIR gives the check the calls sgi-record recorded from this image's boots, every *.jsonl in
@@ -32,8 +32,10 @@ IMAGES = {
              "rev": "6.156", "pipeline": "ip27", "facts": "ip27", "registers": None},
     "io6": {"stock": "io6prom-6.156.img", "variable": "IO6_PROM", "what": "your stock base I/O io6prom.img",
             "rev": "6.156", "pipeline": "io6", "facts": "ip27", "registers": None},
+    "ip35": {"stock": "ip35prom-6.210.img", "variable": "IP35PROM_IMAGE", "what": "your stock IP35 PROM 6.210 image",
+             "rev": "6.210", "pipeline": "ip35", "facts": "ip35", "registers": None},
 }
-BIG_ENDIAN_ONLY = ("ip27", "io6")
+BIG_ENDIAN_ONLY = ("ip27", "io6", "ip35")
 
 
 def pins(image):
@@ -75,6 +77,12 @@ def recorded_calls(directory, out):
 
 def output_name(image, big_endian):
     return f"{image}-translated{'-be' if big_endian or image in BIG_ENDIAN_ONLY else ''}.bin"
+
+
+def traps(link):
+    """The missing routines' traps; an Origin CPU PROM's second program has its own list."""
+    second = link / "second/traps.tsv"
+    return (link / "traps.tsv").read_text() + (f"second program:\n{second.read_text()}" if second.exists() else "")
 
 
 def git(directory, *args):
@@ -162,7 +170,7 @@ def main():
         unproven = sum(not unit["status"].startswith("pass") for unit in results.values())
         print(f"DIAGNOSTIC image, not a verified PROM: {unproven} of {len(results)} units did not pass the check and are "
               "taken as passing; these missing routines trap:")
-        print((work / "link/traps.tsv").read_text(), end="")
+        print(traps(work / "link"), end="")
     for calls_digest, path in used:
         print(f"recorded calls: {calls_digest}  {path}")
     if not used:
