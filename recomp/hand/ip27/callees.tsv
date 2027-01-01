@@ -10,3 +10,12 @@
 0xc000000011c002b0	clear_perf_counters
 0xc000000011c007b4	monitor_stack_top
 0xc000000011c7cd2c	monitor_main
+0xc000000011c6f8a0	sn_halt_message
+0xc000000011c6f824	sn_power_down
+0xc000000011c6f72c	sn_restart
+0xc000000011c7b79c	sn_reboot
+0xc000000011c6f4f0	sn_menu
+0xc000000011c7bf04	sn_soft_init
+0xc000000011c7e034	sn_cache_geometry
+0xc000000011c7e18c	sn_flush_scache
+0xc000000011c6f694	sn_command_loop

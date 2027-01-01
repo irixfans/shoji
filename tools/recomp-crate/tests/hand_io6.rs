@@ -9,9 +9,9 @@ use std::path::PathBuf;
 use std::process::Command;
 
 const ROUTINES: &[&str] = &["monitor_entry", "recomp_monitor_stack", "recomp_monitor_map", "recomp_monitor_start", "recomp_exception"];
-// the IO6's and IP35's ways out of the monitor, and the translated routines they call
+// the ways out of the monitor, and the translated routines they call
 const EXITS: &[&str] =
-    &["arc_halt", "arc_power_down", "arc_restart", "arc_reboot", "arc_enter_interactive_mode", "recomp_arc_exit", "recomp_arc_run", "recomp_monitor_clear"];
+    &["arc_halt", "arc_power_down", "arc_restart", "arc_reboot", "arc_enter_interactive_mode", "recomp_arc_exit", "recomp_arc_run", "arc_init", "recomp_monitor_clear"];
 const CALLEES: &[&str] =
     &["sn_halt_message", "sn_power_down", "sn_restart", "sn_reboot", "sn_menu", "sn_soft_init", "sn_cache_geometry", "sn_flush_scache", "sn_command_loop"];
 
@@ -94,7 +94,6 @@ fn the_ip35_monitors_entry_behaves_in_both_byte_orders() {
 
 fn check(image: &recomp_crate::images::Image) {
     let io6 = image.name == "io6";
-    let exits = image.name != "ip27";
     let tests = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests");
     let root = tests.join("../../..");
     for order in ["mips64", "mips64el"] {
@@ -110,7 +109,7 @@ fn check(image: &recomp_crate::images::Image) {
         let mut listed = String::new();
         for line in fs::read_to_string(sgi.join("routines.tsv")).unwrap().lines() {
             let f: Vec<&str> = line.split('\t').collect();
-            if f.len() > 1 && (ROUTINES.contains(&f[1]) || EXITS.contains(&f[1]) || f[1] == "arc_init") {
+            if f.len() > 1 && (ROUTINES.contains(&f[1]) || EXITS.contains(&f[1])) {
                 listed += &format!("{line}\n");
                 let file = format!("r_{}.rs", &f[0][2..]);
                 fs::copy(sgi.join(&file), hand.join(&file)).unwrap();
@@ -139,18 +138,13 @@ fn check(image: &recomp_crate::images::Image) {
         let lib = image.krate().replace('-', "_");
         let mut routines = ROUTINES.to_vec();
         let mut stand_ins = STAND_INS.to_string();
-        if image.name == "ip35" {
-            routines.push("arc_init");
+        routines.extend(EXITS);
+        for (n, name) in CALLEES.iter().enumerate() {
+            stand_ins += &format!(
+                "#[no_mangle]\npub unsafe extern \"C\" fn {name}() {{\n    called({n});\n}}\n"
+            );
         }
-        if exits {
-            routines.extend(EXITS);
-            for (n, name) in CALLEES.iter().enumerate() {
-                stand_ins += &format!(
-                    "#[no_mangle]\npub unsafe extern \"C\" fn {name}() {{\n    called({n});\n}}\n"
-                );
-            }
-            stand_ins += CALLED;
-        }
+        stand_ins += CALLED;
         let keep: String = routines.iter().map(|r| format!("    Address({lib}::routines::{r} as *const ()),\n")).collect();
         fs::write(
             d.join("image/src/main.rs"),

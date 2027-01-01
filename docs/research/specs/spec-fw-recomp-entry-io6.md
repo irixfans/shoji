@@ -62,7 +62,7 @@ Where ours differs:
   until soft initialisation, step 3, sets Status.BEV again.
 - Step 7 keeps top as the saved stack pointer but does not move to it: it stays on the stack the restart is on, under
   top less 4128.
-- SGI's `init` command enters at 0x614, step 6, and the facts list no routine there: ours has no such entry yet.
+- SGI's `init` command enters at 0x614, step 6, at the stack's top; ours starts step 6 at top less 4128.
 
 ## The IP27's and IP35's second programs
 
@@ -83,16 +83,16 @@ second programs. The same `monitor_entry` runs it, over `recomp/hand/ip27` and `
 
 The offset 0x28 write is 2 in both.
 
-The IP35's has the [ARCS ways out](#the-arcs-ways-out) too, from reading 0x260 to 0x668: the same steps and the same
-differences in ours, over `recomp/hand/ip35`. The IP27's are not written.
+Both have the [ARCS ways out](#the-arcs-ways-out) too, from reading 0x358 to 0x760 in the IP27's and 0x260 to 0x668 in
+the IP35's: the same steps, and the same differences in ours.
 
-| | IP35 6.210 |
-|---|---|
-| Halt, PowerDown, Restart, Reboot, EnterInteractiveMode slots | 0x260, 0x26c, 0x278, 0x284, 0x290 |
-| Shared tail, step 7 | 0x390, 0x454 |
-| The word that has to be zero for the short way | 0xc000000013971d00 |
-| The monitor's own code, for ours | the 24 megabytes it is mapped at |
-| Soft initialisation | 0xe21a8 |
-| Actions: Halt, PowerDown, Restart, Reboot, menu | 0xd4f68, 0xd4eec, 0xd4df4, 0xe1cc0, 0xd4b5c |
-| Cache sizes, secondary cache flush, command loop | 0xe52c4, 0xe541c, 0xd4d5c |
-| The `init` command's entry, step 6 | 0x51c, which ours has |
+| | IP27 6.156 | IP35 6.210 |
+|---|---|---|
+| Halt, PowerDown, Restart, Reboot, EnterInteractiveMode slots | as the IO6's | 0x260, 0x26c, 0x278, 0x284, 0x290 |
+| Shared tail, step 7 | 0x488, 0x54c | 0x390, 0x454 |
+| The word that has to be zero for the short way | 0xc000000011ebfec8 | 0xc000000013971d00 |
+| The monitor's own code, for ours | six megabytes, as the IO6's | the 24 megabytes it is mapped at |
+| Soft initialisation | 0x7bf04 | 0xe21a8 |
+| Actions: Halt, PowerDown, Restart, Reboot, menu | 0x6f8a0, 0x6f824, 0x6f72c, 0x7b79c, 0x6f4f0 | 0xd4f68, 0xd4eec, 0xd4df4, 0xe1cc0, 0xd4b5c |
+| Cache sizes, secondary cache flush, command loop | 0x7e034, 0x7e18c, 0x6f694 | 0xe52c4, 0xe541c, 0xd4d5c |
+| The `init` command's entry, step 6 | 0x614 | 0x51c |

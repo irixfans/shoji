@@ -54,7 +54,24 @@ const IP35_COPIES: &[&str] = &[
 ];
 
 // what the reset routines call that is translated, or not there yet; hand_ip27.py sees the calls
-const STAND_INS: &[&str] = &["init_i2c_controller", "start_node_timer", "run_prom_main", "clear_perf_counters", "monitor_stack_top", "monitor_main"];
+const STAND_INS: &[&str] = &[
+    "init_i2c_controller",
+    "start_node_timer",
+    "run_prom_main",
+    "clear_perf_counters",
+    "monitor_stack_top",
+    "monitor_main",
+    // the monitor's ways out, which hand_io6.rs runs, call the rest
+    "sn_halt_message",
+    "sn_power_down",
+    "sn_restart",
+    "sn_reboot",
+    "sn_menu",
+    "sn_soft_init",
+    "sn_cache_geometry",
+    "sn_flush_scache",
+    "sn_command_loop",
+];
 
 const IP35_ROUTINES: &[&str] = &[
     "clear_icache",

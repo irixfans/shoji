@@ -155,11 +155,10 @@ class Entry(unittest.TestCase):
 
 
 CALLEES = ("halt_message", "power_down", "restart", "reboot", "menu", "soft_init", "cache_geometry", "flush_scache", "command_loop")
-FLAG = 0x13971D00 if IMAGE == "ip35" else 0x11EC7B78
+FLAG = {"io6": 0x11EC7B78, "ip27": 0x11EBFEC8, "ip35": 0x13971D00}[IMAGE]
 INSIDE, OUTSIDE = VA + 0x82C50, 0xA800000000300000
 
 
-@unittest.skipIf(IMAGE == "ip27", "its ways out are not written")
 class Exits(unittest.TestCase):
     def leave(self, name, caller=OUTSIDE, magic=0xFEEDDEAD, flag=0, calls=12, stop=None, lose_magic=None):
         """Calls `name` and returns the monitor and what it called, with the stack pointer each call came with.
@@ -234,7 +233,6 @@ class Exits(unittest.TestCase):
             self.assertEqual([s[0] for s in seen],
                              ["soft_init", action, "cache_geometry", "flush_scache", "command_loop"])
 
-    @unittest.skipUnless(IMAGE == "ip35", "the IO6's has no routine")
     def test_init_starts_the_monitor_over(self):
         m, seen = self.leave("arc_init", magic=0)
         self.assertEqual([s[0] for s in seen],

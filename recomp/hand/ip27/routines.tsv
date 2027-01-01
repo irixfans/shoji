@@ -34,3 +34,12 @@
 0xc000000011c00144	recomp_monitor_stack	the entry needs a stack before its mapping exists
 0xc000000011c00294	recomp_monitor_start	the entry's second half; SGI's clears by bounds that leave out our .bss
 0xc000000011c00854	recomp_monitor_map	it writes the TLB and returns through the mapping
+0xc000000011c00358	arc_halt	its facts row holds only a jump into the shared tail
+0xc000000011c00364	arc_power_down	its facts row holds only a jump into the shared tail
+0xc000000011c00370	arc_restart	its facts row holds only a jump into the shared tail
+0xc000000011c0037c	arc_reboot	its facts row holds only a jump into the shared tail
+0xc000000011c00388	arc_enter_interactive_mode	it reads its return address
+0xc000000011c00488	recomp_arc_exit	the shared tail moves the stack pointer
+0xc000000011c0054c	recomp_arc_run	the tail's second half, on the new stack
+0xc000000011c00650	recomp_monitor_clear	it clears RAM and replaces the exception vectors
+0xc000000011c00614	arc_init	it moves the stack pointer
