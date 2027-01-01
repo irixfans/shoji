@@ -200,8 +200,16 @@ then stores zero from 0x88740000 to 0x887ffffc, does the same cache operations a
 0xa87c7ad4, sets the stack pointer to physical 0x087ffff0 in the segment of its return address, stores it at
 0xa8740e40, sizes memory on a stack 0x1018 bytes lower (0xbfc01a5c) and stores the size at 0xa8740dbc. It returns with
 the stack pointer 0x1000 under the top. Ours does not move the stack (its caller does) and stores 0 for HI: our memory
-bring-up stops on bad memory. SGI's two routines use no stack; ours need one outside PROM RAM. The translated
-`notimplemented` routine calls the clearing from a stack inside it, and is not covered.
+bring-up stops on bad memory. SGI's two routines use no stack; ours need one outside PROM RAM.
+
+The default of the PROM's vector slots, `notimplemented` (0xbfc007c4), stays translated. It prints its message and calls
+0xbfc00624, which does not return. SGI's first jumps to the address in the frame pointer when that is not zero; the
+translation drops the jump.
+
+The code after that call is an entry of its own, 0xbfc007ec: it clears PROM RAM (0xbfc00828), sets the software up
+(0xbfc02470) and runs the menu (0xbfc02a50). SGI enters it from 0xbfc0078c when the marker is gone, and the monitor's
+`init` command names it. We have no routine for it. The pinned facts have no pointer for the command's entry either, so
+`init` in a translated image jumps to SGI's address, where our image has other code, and stops in an exception.
 
 ## Counter timing (0xbfc31490)
 
