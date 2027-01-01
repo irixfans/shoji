@@ -34,10 +34,10 @@ LAYOUTS = {
     "ip22/setup": ["WINDY.DLL", "WD33C93.SYS", "NEWPORT.SYS", "NEWPORT.DLL"],
     "ip30/setup": ["OCTANT.DLL", "MGRAS.SYS", "MGRAS.DLL"],
     "ip32/setup": ["WINDO2.DLL", "CRIME.SYS", "CRIME.DLL"],
-    "ip27/setup": ["ORIGINT.DLL"], "ip27/setup-vga": ["ORIGINT.DLL", "BOCHSVGA.SYS"], "ip27/setup-vga-mp": ["ORIGINT.DLL", "BOCHSVGA.SYS"], "ip27/setup-mp": ["ORIGINT.DLL"],
+    "ip27/setup": ["ORIGINT.DLL"], "ip27/setup-vga": ["ORIGINT.DLL"], "ip27/setup-vga-mp": ["ORIGINT.DLL"], "ip27/setup-mp": ["ORIGINT.DLL"],
     "ip27/setup-rad4": ["ORIGINT.DLL", "RAD4.SYS", "RAD4DISP.DLL"], "ip27/setup-onyx2": ["ORIGINT.DLL", "KONA.SYS", "KONA.DLL"],
     "ip27/setup-onyx2-server": ["ORIGINT.DLL", "KONA.SYS", "KONA.DLL"],
-    "ip27/setup-server": ["ORIGINT.DLL"], "ip27/setup-vga-server": ["ORIGINT.DLL", "BOCHSVGA.SYS"], "ip27/setup-mp-server": ["ORIGINT.DLL"],
+    "ip27/setup-server": ["ORIGINT.DLL"], "ip27/setup-vga-server": ["ORIGINT.DLL"], "ip27/setup-mp-server": ["ORIGINT.DLL"],
     "ip35/setup": ["SINDOWS.DLL"], "ip35/setup-server": ["SINDOWS.DLL"],
 }
 NET = ["$OEM$/NET/IOC3NET/IOC3NET.SYS", "$OEM$/NET/IOC3NET/OEMSETUP.INF"]
