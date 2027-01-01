@@ -8,3 +8,5 @@ AddReg = Welcome.AddReg
 
 [Welcome.AddReg]
 HKCU,"Software\Microsoft\Windows\CurrentVersion\Explorer\Tips","Show",0x00010001,0
+; Else userinit starts control.exe beside Explorer at every logon, and two processors can lose NT's image-mapping race there (STOP 0xA).
+HKLM,"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon","controlbuild",0,""

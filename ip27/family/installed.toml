@@ -12,6 +12,13 @@ start = 4
 drive = "D"
 path = "/WINNT/system32/drivers/i8042prt.sys"
 
+# inf/welcome.inf ran: userinit starts no control.exe beside Explorer
+[[value]]
+hive = "software"
+key = "\\Microsoft\\Windows NT\\CurrentVersion\\Winlogon"
+name = "controlbuild"
+expect = ""
+
 # Setup deletes its local source when it finishes
 [[absent]]
 drive = "D"

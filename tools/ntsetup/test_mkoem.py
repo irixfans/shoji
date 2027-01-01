@@ -809,6 +809,16 @@ class WelcomeOff(unittest.TestCase):
             self.assertIn('Explorer\\Tips","Show",0x00010001,0', (d / "inf/welcome.inf").read_text(), n)
 
 
+class NoControlPanelBuildAtLogon(unittest.TestCase):
+    """userinit starts `control /Build` beside Explorer at every logon unless Winlogon's controlbuild is empty; the pair can lose NT's image-mapping race (D-0040)."""
+
+    def test_the_multiprocessor_families_ship_and_run_an_inf_that_empties_controlbuild(self):
+        for d in ("ip27/family", "ip30/family", "ip35/family"):
+            self.assertIn({"dest": "$OEM$/WELCOME.INF", "source": "inf/welcome.inf"}, mkoem.load(REPO / d)[1]["file"], d)
+            self.assertIn("128 .\\WELCOME.INF", (REPO / d / "cmdlines.txt").read_text(), d)
+            self.assertIn('CurrentVersion\\Winlogon","controlbuild",0,""', (REPO / d / "inf/welcome.inf").read_text(), d)
+
+
 class IcdRegistered(unittest.TestCase):
     """The IMPACT trees install the OpenGL ICD and register it under the display driver's name, as the O2's tree does for crime."""
 
