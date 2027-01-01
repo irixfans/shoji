@@ -40,7 +40,8 @@ if [ -z "${BOOTSLOT_LOCAL:-}" ]; then
       echo "${id%%;*}"; exit 0
     fi
     # srun runs as a child so a kill of this command (an agent's turn ending) leaves a line in the log, not an empty file.
-    srun --quiet "${queue[@]}" -w "$(hostname -s)" -c "${BOOTSLOT_CPUS:-$cpus}" --mem="${BOOTSLOT_MEM:-$mem}" \
+    # -n 1: a second task would run the command twice at once, over the same files.
+    srun --quiet -n 1 "${queue[@]}" -w "$(hostname -s)" -c "${BOOTSLOT_CPUS:-$cpus}" --mem="${BOOTSLOT_MEM:-$mem}" \
       -t "${BOOTSLOT_TIME:-04:00:00}" -J "${name:0:40}" "$@" <&0 &
     job=$!
     gone() {

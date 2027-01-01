@@ -2,10 +2,12 @@ import glob, os, shutil, subprocess, tempfile, time, unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 BOOTSLOT = os.path.join(HERE, "bootslot")
-# a stand-in for srun that records its arguments, skips the options bootslot gives it and runs the command
+# a stand-in for srun that records its arguments, skips the options bootslot gives it and runs the command once per task
 FAKE_SRUN = """#!/bin/bash
 printf '%s\\n' "$@" >"$SRUN_LOG"
-while [ $# -gt 0 ]; do case $1 in --quiet|--qos=*|--mem=*) shift ;; -p|-w|-c|-t|-J) shift 2 ;; *) break ;; esac; done
+n=${SLURM_NTASKS-1}
+while [ $# -gt 0 ]; do case $1 in --quiet|--qos=*|--mem=*) shift ;; -n) n=$2; shift 2 ;; -p|-w|-c|-t|-J) shift 2 ;; *) break ;; esac; done
+for ((i = 1; i < n; i++)); do "$@"; done
 exec "$@"
 """
 # a stand-in for sbatch that records its arguments and the batch script it reads from stdin, and prints a job id
@@ -16,7 +18,8 @@ echo "${JOB_ID-4242}"
 """
 QOS = "example-qos"
 HOST = subprocess.check_output(["hostname", "-s"], text=True).strip()
-OPTIONS = ["--quiet", "-w", HOST]
+OPTIONS = ["-w", HOST]
+SRUN = ["--quiet", "-n", "1"] + OPTIONS
 
 
 def write(path, text):
@@ -115,51 +118,55 @@ class BootslotSlurmTest(unittest.TestCase):
     def test_a_command_runs_as_a_job_with_default_size_and_its_status(self):
         r = self.run_bootslot("sh", "-c", "echo hi; exit 7")
         self.assertEqual((r.returncode, r.stdout), (7, "hi\n"))
-        self.assertEqual(self.srun_argv(), OPTIONS + ["-c", "8", "--mem=16G", "-t", "04:00:00", "-J", "sh", "sh", "-c", "echo hi; exit 7"])
+        self.assertEqual(self.srun_argv(), SRUN + ["-c", "8", "--mem=16G", "-t", "04:00:00", "-J", "sh", "sh", "-c", "echo hi; exit 7"])
+
+    def test_an_inherited_task_count_does_not_run_the_command_twice(self):
+        r = self.run_bootslot("echo", "ran", SLURM_NTASKS="2")
+        self.assertEqual((r.returncode, r.stdout), (0, "ran\n"))
 
     def test_a_boot_is_sized_by_the_guest_it_starts(self):
         r = self.run_bootslot(self.boot, "--video", "origin350-prom-desktop")
         self.assertEqual((r.returncode, r.stdout), (0, "ran --video origin350-prom-desktop\n"))
         # 4 guest processors + 2 host threads, 2048 MiB of RAM + 4 GiB
-        self.assertEqual(self.srun_argv(), OPTIONS + ["-c", "6", "--mem=6G", "-t", "04:00:00", "-J", "boot-origin350-prom-desktop", self.boot, "--video", "origin350-prom-desktop"])
+        self.assertEqual(self.srun_argv(), SRUN + ["-c", "6", "--mem=6G", "-t", "04:00:00", "-J", "boot-origin350-prom-desktop", self.boot, "--video", "origin350-prom-desktop"])
 
     def test_guest_ram_rounds_up_to_whole_gigabytes(self):
         self.run_bootslot(self.boot, "origin200-desktop", SIZE="1 128")
-        self.assertEqual(self.srun_argv()[3:7], ["-c", "3", "--mem=5G", "-t"])
+        self.assertEqual(self.srun_argv()[5:9], ["-c", "3", "--mem=5G", "-t"])
         self.run_bootslot(self.boot, "origin200-desktop", SIZE="2 1025")
-        self.assertEqual(self.srun_argv()[3:7], ["-c", "4", "--mem=6G", "-t"])
+        self.assertEqual(self.srun_argv()[5:9], ["-c", "4", "--mem=6G", "-t"])
 
     def test_a_boot_that_cannot_be_sized_still_runs_with_the_default_size(self):
         for size, rc in (("", "2"), ("not a size", "0")):
             r = self.run_bootslot(self.boot, "origin200-audio", SIZE=size, SIZE_RC=rc)
             self.assertEqual((r.returncode, r.stdout), (0, "ran origin200-audio\n"))
-            self.assertEqual(self.srun_argv()[3:7], ["-c", "8", "--mem=16G", "-t"])
+            self.assertEqual(self.srun_argv()[5:9], ["-c", "8", "--mem=16G", "-t"])
 
     def test_a_landing_build_gets_a_big_job(self):
         build = os.path.join(self.d, "tools", "build")
         write(build, "#!/bin/sh\necho built \"$@\"\n")
         r = self.run_bootslot(build, "-w", "bw", "tooling")
         self.assertEqual((r.returncode, r.stdout), (0, "built -w bw tooling\n"))
-        self.assertEqual(self.srun_argv(), OPTIONS + ["-c", "16", "--mem=16G", "-t", "04:00:00", "-J", "build", build, "-w", "bw", "tooling"])
+        self.assertEqual(self.srun_argv(), SRUN + ["-c", "16", "--mem=16G", "-t", "04:00:00", "-J", "build", build, "-w", "bw", "tooling"])
 
     def test_script_runners_are_named_after_the_script(self):
         write(os.path.join(self.d, "devarc", "build.sh"), "#!/bin/sh\n")
         self.run_bootslot("sh", os.path.join(self.d, "devarc", "build.sh"), "o2prom")
-        self.assertEqual(self.srun_argv()[9], "build.sh")
+        self.assertEqual(self.srun_argv()[11], "build.sh")
 
     def test_the_size_and_time_can_be_set(self):
         self.run_bootslot(self.boot, "x", BOOTSLOT_CPUS="12", BOOTSLOT_MEM="30G", BOOTSLOT_TIME="01:30:00")
-        self.assertEqual(self.srun_argv()[3:9], ["-c", "12", "--mem=30G", "-t", "01:30:00", "-J"])
+        self.assertEqual(self.srun_argv()[5:11], ["-c", "12", "--mem=30G", "-t", "01:30:00", "-J"])
 
     def test_the_partition_and_qos_are_passed_only_when_named(self):
         self.run_bootslot("true", BOOTSLOT_PARTITION="example-partition", BOOTSLOT_QOS=QOS)
-        self.assertEqual(self.srun_argv()[:6], ["--quiet", "-p", "example-partition", "--qos=" + QOS, "-w", HOST])
+        self.assertEqual(self.srun_argv()[:8], ["--quiet", "-n", "1", "-p", "example-partition", "--qos=" + QOS, "-w", HOST])
         self.detach("true", BOOTSLOT_PARTITION="example-partition", BOOTSLOT_QOS=QOS)
         self.assertEqual(self.sbatch_argv()[:5], ["--parsable", "-p", "example-partition", "--qos=" + QOS, "-w"])
         self.run_bootslot("true", BOOTSLOT_PARTITION="example-partition")
-        self.assertEqual(self.srun_argv()[:4], ["--quiet", "-p", "example-partition", "-w"])
+        self.assertEqual(self.srun_argv()[:6], ["--quiet", "-n", "1", "-p", "example-partition", "-w"])
         self.run_bootslot("true")
-        self.assertEqual(self.srun_argv()[:2], ["--quiet", "-w"])
+        self.assertEqual(self.srun_argv()[:4], ["--quiet", "-n", "1", "-w"])
 
     def test_inside_a_job_the_command_runs_directly(self):
         r = self.run_bootslot("sh", "-c", "echo $SLURM_JOB_ID", SLURM_JOB_ID="77")
@@ -197,7 +204,7 @@ class BootslotSlurmTest(unittest.TestCase):
         r = self.detach("sh", "-c", "echo hi")
         self.assertEqual((r.returncode, r.stdout, r.stderr), (0, "4242\n", ""))
         self.assertFalse(os.path.exists(self.log))
-        self.assertEqual(self.sbatch_argv(), ["--parsable"] + OPTIONS[1:] + ["-c", "8", "--mem=16G", "-t", "04:00:00", "-J", "sh",
+        self.assertEqual(self.sbatch_argv(), ["--parsable"] + OPTIONS + ["-c", "8", "--mem=16G", "-t", "04:00:00", "-J", "sh",
                          "--chdir=" + os.getcwd(), "--export=ALL", "-o", self.job_log])
 
     def test_detach_prints_the_job_id_without_the_cluster_name(self):
