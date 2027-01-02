@@ -1,119 +1,119 @@
 {
-  "version": "0.1.3",
+  "version": "0.1.4",
   "disks": [
     {
       "machine": "Indy",
       "name": "shoji-VERSION-nt4-indy.chd",
-      "url": "https://origami-dist.irix.fans/shoji/0.1.3/shoji-0.1.3-nt4-indy.chd",
-      "size": 106450041,
-      "sha256": "618d30d90855afcd52e9d4454b3194023fcc6f319ed1e850e296062f57bc92cd"
+      "url": "https://origami-dist.irix.fans/shoji/0.1.4/shoji-0.1.4-nt4-indy.chd",
+      "size": 106502670,
+      "sha256": "5033eb76ab668095014a39e8adcd44595a5ed6fa9cc540962166b1ca02c71550"
     },
     {
       "machine": "O2",
       "name": "shoji-VERSION-nt4-o2.chd",
-      "url": "https://origami-dist.irix.fans/shoji/0.1.3/shoji-0.1.3-nt4-o2.chd",
-      "size": 106178937,
-      "sha256": "b12e31aa3ae5a54dfe5444b5619b480b3c37cdfc312ea5d973a07ac1896fd664"
+      "url": "https://origami-dist.irix.fans/shoji/0.1.4/shoji-0.1.4-nt4-o2.chd",
+      "size": 106173044,
+      "sha256": "d7ded1da83d057e4248aecbbd5bcc2bc26c6a3caf5745d56557969bce91097a8"
     },
     {
       "machine": "Origin 200",
       "name": "shoji-VERSION-nt4-origin200.chd",
-      "url": "https://origami-dist.irix.fans/shoji/0.1.3/shoji-0.1.3-nt4-origin200.chd",
-      "size": 106446654,
-      "sha256": "6e37f383dc25f21d39f944747106767bfd276fd348fee10d00b20a86c14ea2bc"
+      "url": "https://origami-dist.irix.fans/shoji/0.1.4/shoji-0.1.4-nt4-origin200.chd",
+      "size": 106415300,
+      "sha256": "b317be1f60d02387aac45279e33d7001afdee36a9c97898137b022e99e5ef7fe"
     },
     {
       "machine": "Origin 2000",
       "name": "shoji-VERSION-nt4-origin2000.chd",
-      "url": "https://origami-dist.irix.fans/shoji/0.1.3/shoji-0.1.3-nt4-origin2000.chd",
-      "size": 106449785,
-      "sha256": "cc44a5219ef3f4f62e76d64a2f562b7318190476ff2d9afbed93f8a9f0655c8a"
+      "url": "https://origami-dist.irix.fans/shoji/0.1.4/shoji-0.1.4-nt4-origin2000.chd",
+      "size": 106419828,
+      "sha256": "b8712983b69f7cb0008d6c40e5d4930ab81e95546b2f9a4323790fe4d638f787"
     },
     {
       "machine": "Origin 300",
       "name": "shoji-VERSION-nt4-origin300.chd",
-      "url": "https://origami-dist.irix.fans/shoji/0.1.3/shoji-0.1.3-nt4-origin300.chd",
-      "size": 106586938,
-      "sha256": "6237a4632cba0e867859417d75f653a2371a1c8e49ccabec978a01133090494c"
+      "url": "https://origami-dist.irix.fans/shoji/0.1.4/shoji-0.1.4-nt4-origin300.chd",
+      "size": 106557856,
+      "sha256": "39d2b16cc2c16270286a2989921a1ba186c871f40232c29b7df272fb385b2133"
     },
     {
       "machine": "Fuel",
       "name": "shoji-VERSION-nt4-fuel.chd",
-      "url": "https://origami-dist.irix.fans/shoji/0.1.3/shoji-0.1.3-nt4-fuel.chd",
-      "size": 106561891,
-      "sha256": "732b84cebbaaac9ea2cbf17f6dda1930ed9d055212fc1bb1129b6c4d0daaccb9"
+      "url": "https://origami-dist.irix.fans/shoji/0.1.4/shoji-0.1.4-nt4-fuel.chd",
+      "size": 106609697,
+      "sha256": "877fbce3947b301245751cf8044fbff99ade756dbcf4e136d746a27207ebff72"
     },
     {
       "machine": "Origin 350",
       "name": "shoji-VERSION-nt4-origin350.chd",
-      "url": "https://origami-dist.irix.fans/shoji/0.1.3/shoji-0.1.3-nt4-origin350.chd",
-      "size": 106584819,
-      "sha256": "9ee47669e60ceb6fe8c2f535104a4b3e5872601c85e8b8b23c51053c0cac3093"
+      "url": "https://origami-dist.irix.fans/shoji/0.1.4/shoji-0.1.4-nt4-origin350.chd",
+      "size": 106600224,
+      "sha256": "120dc0afba9143671ef6a8d943555e7d9c351b86e4119a48dd27d57041b2cdfb"
     },
     {
       "machine": "Tezro",
       "name": "shoji-VERSION-nt4-tezro.chd",
-      "url": "https://origami-dist.irix.fans/shoji/0.1.3/shoji-0.1.3-nt4-tezro.chd",
-      "size": 106593919,
-      "sha256": "ae756b25f254fd834e26bfd928ec451bc8c95ecea17ca0f62165e211b8b7b221"
+      "url": "https://origami-dist.irix.fans/shoji/0.1.4/shoji-0.1.4-nt4-tezro.chd",
+      "size": 106605153,
+      "sha256": "8f84d73f184d6992fccce61f10dd6ef805f213ee8a6249768e0cd6c651b47ee4"
     },
     {
       "machine": "Onyx 350",
       "name": "shoji-VERSION-nt4-onyx350.chd",
-      "url": "https://origami-dist.irix.fans/shoji/0.1.3/shoji-0.1.3-nt4-onyx350.chd",
-      "size": 106562511,
-      "sha256": "73c86951504c12ebd61e355645319181c315823e04c8833ee68317130097e529"
+      "url": "https://origami-dist.irix.fans/shoji/0.1.4/shoji-0.1.4-nt4-onyx350.chd",
+      "size": 106605283,
+      "sha256": "d4727f28d99494e611cccf52585f7fae5501ac9eaaa8ec3a1699c9fa4c725bf8"
     }
   ],
   "archives": [
     {
       "name": "shoji-VERSION-ip22.tar.gz",
       "what": "Indy",
-      "url": "https://github.com/irixfans/shoji/releases/download/0.1.3/shoji-0.1.3-ip22.tar.gz",
-      "size": 1580088,
-      "sha256": "34e6af9176862302590f9fb9abe4bc803b545fceae05c760763892ea00a32c76"
+      "url": "https://github.com/irixfans/shoji/releases/download/0.1.4/shoji-0.1.4-ip22.tar.gz",
+      "size": 1584090,
+      "sha256": "3c1de039a3114698e7a03599ed4336bc63235f01fe29123481597a210adcf8e2"
     },
     {
       "name": "shoji-VERSION-ip32.tar.gz",
       "what": "O2",
-      "url": "https://github.com/irixfans/shoji/releases/download/0.1.3/shoji-0.1.3-ip32.tar.gz",
-      "size": 1221228,
-      "sha256": "f34c05904e84f63c8708783ccd9d9eca09e767a48b44ef615fd01e68cc2e8185"
+      "url": "https://github.com/irixfans/shoji/releases/download/0.1.4/shoji-0.1.4-ip32.tar.gz",
+      "size": 1224206,
+      "sha256": "c0c55f9d8e7a9ecb09aef886f8ed17c9c587d950355485adfa9d2791e1385cde"
     },
     {
       "name": "shoji-VERSION-ip27.tar.gz",
       "what": "Origin 200 and 2000",
-      "url": "https://github.com/irixfans/shoji/releases/download/0.1.3/shoji-0.1.3-ip27.tar.gz",
-      "size": 1878992,
-      "sha256": "ebecf734443259f025d0974bb82e0b55fec100fe3443de159bd4113bff8f894f"
+      "url": "https://github.com/irixfans/shoji/releases/download/0.1.4/shoji-0.1.4-ip27.tar.gz",
+      "size": 1883916,
+      "sha256": "a184fc89e9105bc192d92eb0f6ba0a24bd8324225ee2298597975c499a6a9566"
     },
     {
       "name": "shoji-VERSION-ip35.tar.gz",
       "what": "Origin 300 family",
-      "url": "https://github.com/irixfans/shoji/releases/download/0.1.3/shoji-0.1.3-ip35.tar.gz",
-      "size": 3453354,
-      "sha256": "f4243ad9c1bb1eb89f8814561cbfd1a06d8626f8279cc016e771b046b19a5fe4"
+      "url": "https://github.com/irixfans/shoji/releases/download/0.1.4/shoji-0.1.4-ip35.tar.gz",
+      "size": 3510412,
+      "sha256": "feab2241225e89dab77cd7b513f40cc51fc149b43393aa0cc2b0423f508795a2"
     },
     {
       "name": "shoji-VERSION-iris-linux-x86_64.tar.gz",
       "what": "iris emulator for the Indy",
-      "url": "https://github.com/irixfans/shoji/releases/download/0.1.3/shoji-0.1.3-iris-linux-x86_64.tar.gz",
-      "size": 14155781,
-      "sha256": "561573840010222dc69dc08aa3cbf027b4d0b6ee48261eb95bd5337a8d141c43"
+      "url": "https://github.com/irixfans/shoji/releases/download/0.1.4/shoji-0.1.4-iris-linux-x86_64.tar.gz",
+      "size": 14154409,
+      "sha256": "6df32dae7cc35347fd6e8c8a8ad9c0f8e93d7c586c341e457650ec6cbdf99a4b"
     },
     {
       "name": "shoji-VERSION-source.tar.gz",
       "what": "Source",
-      "url": "https://github.com/irixfans/shoji/releases/download/0.1.3/shoji-0.1.3-source.tar.gz",
-      "size": 27222472,
-      "sha256": "1a03c9acf86e03802e8bd1789c4837b4e989aa68bc16774a2d6f34c919bcae7c"
+      "url": "https://github.com/irixfans/shoji/releases/download/0.1.4/shoji-0.1.4-source.tar.gz",
+      "size": 27779339,
+      "sha256": "51de4416b314fa26f1ab155071737987609da003d69785678b249a60de5cd71d"
     },
     {
       "name": "SHA256SUMS",
       "what": "Checksums",
-      "url": "https://github.com/irixfans/shoji/releases/download/0.1.3/SHA256SUMS",
+      "url": "https://github.com/irixfans/shoji/releases/download/0.1.4/SHA256SUMS",
       "size": 555,
-      "sha256": "f87c8f32edca0fdc121e84d16793a5de79cf362157684cf2058f2d4f79ecd897"
+      "sha256": "02969f5f758096daae8032d342eb5b13ea1a8dd4f9e8bc5c927acb5cc90ae311"
     }
   ],
   "proms": [
