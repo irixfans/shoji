@@ -41,6 +41,14 @@ class LaunchCapture(unittest.TestCase):
         self.assertEqual(self.sent, ["info registers -a", "xp /4wx 0x1000", "xp /128wx 0x2000"])
         self.assertIn("== xp /128wx 0x2000", (self.log.parent / "serial.log.launch").read_text())
 
+    def test_a_log_qemu_has_not_created_yet_is_not_an_error(self):
+        self.log.unlink()
+        run_qemu.check_launch("mon")
+        run_qemu.STOP_WATCH.update(log=str(self.log), pos=0)
+        self.addCleanup(run_qemu.STOP_WATCH.clear)
+        run_qemu.check_stop("mon")
+        self.assertEqual(self.sent, [])
+
     def test_the_idle_wait_looks_for_the_line(self):
         self.write(LINE)
         run_qemu.idle("mon", "o2", 0.1)

@@ -297,7 +297,8 @@ def ram_bytes(spec):
 def check_stop(mon):
     """If DEVARC_STOP_DUMP is set and the console has printed a bug check since the last look, save the RAM and stop the run."""
     w = STOP_WATCH
-    if not w:
+    # a loaded host can get here before QEMU has created the log
+    if not w or not os.path.exists(w["log"]):
         return
     with open(w["log"], "rb") as f:
         f.seek(max(w["pos"] - len(STOP_TEXT), 0))
@@ -342,7 +343,8 @@ def check_launch(mon):
     """When the HAL gives up on a parked processor, appends every processor's registers, the SPB and the restart blocks to the
     log's .launch file: the failure is rare and the next boot overwrites all of it. xp prints little-endian words byte-swapped."""
     w = LAUNCH_WATCH
-    if not w:
+    # a loaded host can get here before QEMU has created the log
+    if not w or not os.path.exists(w["log"]):
         return
     with open(w["log"], "rb") as f:
         f.seek(max(w["pos"] - len(LAUNCH_TEXT) + 1, 0))
