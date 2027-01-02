@@ -543,3 +543,17 @@ Each entry is one run or one fix, oldest first. Times are the evidence folders' 
   Express window hash.
 - Not run: the board's own OpenGL path, microcode download, two engines or two boards, hardware.
 - Boot log: [scene](windy/indigo2-impact-gl-scene-20270102.boot.txt). Screen: [scene](windy/indigo2-impact-gl-scene-20270102.png).
+
+## 2027-01-02, byte-lane probe on Indigo2 IMPACT
+
+- The HAL and `mgras.sys` now find the board's byte-lane rule themselves (`gio::probe_lane`). `indigo2-impact-blank-iso-setup`,
+  `indigo2-impact-setup`, `-gdi-scene`, `-gl-scene` and `-stop` passed once each on iris `v2026.12.31`, the last three on that Setup's disk. The HAL
+  printed `IMPACT byte-lane rule: Through` on every NT start, and at the STOP screen it probed again after the driver had used the board.
+- iris keeps the privileged flag set and clear registers as a pair on one flag word, reads that word at either address and decodes words at their own
+  address. So the runs show the probe works under the little-endian-bit rule. The fixed-lane rule, a board that changes rule when it is configured,
+  one whose loads and stores differ, and the refusal have host tests only.
+- The driver's store count in the GDI scene is unchanged, 11,655,420.
+- An earlier build of the day passed Setup and the GDI scene too. It probed once after both configuration words and did not check loads on their own.
+- Not run: two engines or two boards, hardware. No real board has run either rule.
+- Boot logs: [scene](windy/indigo2-impact-lane-probe-gdi-scene-20270102.boot.txt), [STOP](windy/indigo2-impact-lane-probe-stop-20270102.boot.txt).
+  Screens: [scene](windy/indigo2-impact-lane-probe-gdi-scene-20270102.png), [STOP](windy/indigo2-impact-lane-probe-stop-20270102.png).

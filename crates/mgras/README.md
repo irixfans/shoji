@@ -29,7 +29,7 @@ word at `0x020200` was not checked.
 `Host` picks the register layout: an XIO widget (Octane, Origin; HQ4) or an Indigo2 GIO64 slot (HQ3). The display node's version 2 block
 carries it (`Config::words_host`; a version 1 block is an XIO board); `Config::indigo2` names a board at `0x1f000000` or `0x1f400000`.
 On a GIO board the crate sends each packet as two 32-bit stores (header at `0x70080`, payload at `0x70084`, as the PROM does), reads the
-FIFO level as the low seven bits of `0x70004`, idles on `0x70000` and `0x70104`, and recognises the board by the GIO product word at `+0`.
+FIFO level as the low seven bits of `0x70004`, idles on `0x70000` and `0x70104`, and recognises the board by the GIO product word at `+0` or `+4`.
 
 `gio::bring_up` starts a GIO board from cold for a 1280 x 1024 60 Hz frame with the writes SGI's PROM makes (gr4
 `indigo2-host-startup.md`, `default-video-bringup.md`) and the raster back end's cold start as SGI's kernel does it (gr4
@@ -42,12 +42,19 @@ Tested only on iris's model (`indigo2-impact-blank-iso-setup`, `indigo2-impact-s
 
 - The raster back end's cold start has run on iris's model only, which needs none of it. The model's RDRAMs read back clean at
   any drive current, so the calibration's choice is untested; two branches of the sync are hand-read in gr4.
-- **Not supported on hardware:** whether HQ3 follows the GIO bus's little-endian bit or keeps a big-endian host's lanes is unknown
-  (gr4 `devices/hq3/byte-order.md`). The GIO64 specification (section 4.2.1) allows either. The crate assumes the first, while
-  leaving the board's `host_big_endian` bit set; under the second every word access needs the other half of the doubleword. iris
-  ignores the board's endian bits, so a passing boot check says nothing about this.
+- **Byte lanes are probed.** Whether HQ3 follows the GIO bus's little-endian bit (words at their own address) or keeps a big-endian
+  host's lanes (words in the other half of the doubleword) is unknown (gr4 `devices/hq3/byte-order.md`), and the GIO64 specification
+  (section 4.2.1) allows either. `gio::probe_lane` sets a flag through the privileged flag set register (`0x50008`) and clears it
+  through the clear register (`0x5000c`) under each rule. The wrong rule swaps the two, so only the right one reads set, then clear.
+  It then writes the two command FIFO marks (`0x50020`, `0x50024`) and reads them back, since loads may not take the route stores do.
+  It runs after the slot reset and again after each of the two configuration words, whose big-endian bits have an unknown effect. The
+  HAL's head and the miniport each probe, and refuse a board if neither rule or both pass or the marks read back wrong. No real board
+  has run either rule; the probe rests on the set and clear roles gr4 rates as inferred. iris models the first rule only.
+- **What the probe does not test.** It makes 32-bit accesses to host-interface registers only. That a byte or halfword sits at the other
+  end of its word under the first rule, and that the display-bus windows (`0x60000` up) follow the rule the host interface does while
+  the GIO word's `display_bus_big_endian` bit is set, are assumptions.
 - The PROM's endian bits in the GIO configuration word are left set; their effect is unknown.
-- The GIO microcode load is refused.
+- The GIO microcode load is refused and not supported (the kernel's steps are in gr4 `software/kernel/microcode-download.md`).
 
 A GIO board's FIFO and display-bus waits have no deadline, as SGI's have none: a board that stops draining hangs the caller there.
 

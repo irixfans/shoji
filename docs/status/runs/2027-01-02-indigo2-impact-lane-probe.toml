@@ -1,0 +1,28 @@
+main = "fdd41286d"
+qemu = "sgi-origami-11.1.90-24"
+iris = "v2026.12.31"
+
+[[run]]
+check = "indigo2-impact-setup"
+date = 2027-01-02T05:04:07-07:00
+verdict = "pass"
+
+[[run]]
+check = "indigo2-impact-blank-iso-setup"
+date = 2027-01-02T05:08:50-07:00
+verdict = "pass"
+
+[[run]]
+check = "indigo2-impact-gl-scene"
+date = 2027-01-02T05:09:36-07:00
+verdict = "pass"
+
+[[run]]
+check = "indigo2-impact-stop"
+date = 2027-01-02T05:10:19-07:00
+verdict = "pass"
+
+[[run]]
+check = "indigo2-impact-gdi-scene"
+date = 2027-01-02T05:11:47-07:00
+verdict = "pass"

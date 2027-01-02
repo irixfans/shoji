@@ -14,7 +14,7 @@ The O2 is not worked on for this preview. It ships only the routes that pass in 
 
 It ships as initial, roughly working versions, followed by incremental releases. The tech preview has a lower bar than later releases. What works on each machine is in [the feature table](features.md), and every result in it comes from an emulator.
 
-The Indigo2 is not a release family. Our PROM stages the Express board's console files from the flash, so its Newport and Express boards install on a blank disk like the Indy's. Its IMPACT board installs on iris only and is not supported on hardware ([gap GFX-IM-01](../status/gaps/graphics.md)), and its Express graphics checks other than the blank-disk install are still off.
+The Indigo2 is not a release family. Our PROM stages the Express board's console files from the flash, so its Newport and Express boards install on a blank disk like the Indy's. Its IMPACT board installs on iris only. On hardware the driver probes the board's byte-lane rule at start-up; no real board has run either rule, and the probe rests on register roles that are inferred ([gap GFX-IM-01](../status/gaps/graphics.md)). Microcode download to that board is not supported (GFX-IM-13; gr4 `software/kernel/microcode-download.md` has the steps), so OpenGL is drawn by the CPU. Its Express graphics checks other than the blank-disk install are still off.
 
 Release archives are per IP family, not per machine.
 
