@@ -1,0 +1,13 @@
+main = "28a0848b8"
+qemu = "sgi-origami-11.1.90-24"
+iris = "v2026.12.31"
+
+[[run]]
+check = "indigo2-impact-setup"
+date = 2027-01-02T00:17:57-07:00
+verdict = "pass"
+
+[[run]]
+check = "indigo2-impact-gl-scene"
+date = 2027-01-02T00:36:19-07:00
+verdict = "pass"

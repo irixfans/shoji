@@ -38,7 +38,7 @@ is the text console over it. The video timing tables are not
 in the tree: the firmware copies them from the user's IP22 5.3 Rev E PROM image in flash into a version 4 display node
 (`Config::words_timing`), after checking their digest.
 
-Tested only on iris's model (`indigo2-impact-blank-iso-setup`, `indigo2-impact-setup`, `-gdi-scene`, `-stop`). Not done or not known, any of which may leave a real board dark or wrong:
+Tested only on iris's model (`indigo2-impact-blank-iso-setup`, `indigo2-impact-setup`, `-gdi-scene`, `-gl-scene`, `-stop`). Not done or not known, any of which may leave a real board dark or wrong:
 
 - The raster back end's cold start has run on iris's model only, which needs none of it. The model's RDRAMs read back clean at
   any drive current, so the calibration's choice is untested; two branches of the sync are hand-read in gr4.

@@ -532,3 +532,14 @@ Each entry is one run or one fix, oldest first. Times are the evidence folders' 
 - Boot logs: [Setup](windy/indigo2-impact-setup-20270101.boot.txt), [scene](windy/indigo2-impact-gdi-scene-20270101.boot.txt),
   [STOP](windy/indigo2-impact-stop-20270101.boot.txt). Screens: [desktop](windy/indigo2-impact-desktop-20270101.png),
   [scene](windy/indigo2-impact-gdi-scene-20270101.png), [STOP](windy/indigo2-impact-stop-20270101.png).
+
+## 2027-01-02, OpenGL scene on Indigo2 IMPACT
+
+- `indigo2-impact-gl-scene` passed twice on iris `v2026.12.31` with a Solid IMPACT, on the disk `indigo2-impact-setup` made again in the first of
+  those runs. `mgrasgl.dll` draws on the CPU and the board draws solid fills; no microcode is loaded.
+- The frame and window hashes are the Origin 2000 and Octane IMPACT ones, and the span counts also the Express check's. The store counts are 18,924
+  and 14,208, twice the Origin 2000's 9,462 and 7,104, as a GIO packet is two 32-bit stores.
+- `bootcheck verify` on the first run's outputs failed each of three altered copies of the check: the Origin's store count, a wrong frame hash and the
+  Express window hash.
+- Not run: the board's own OpenGL path, microcode download, two engines or two boards, hardware.
+- Boot log: [scene](windy/indigo2-impact-gl-scene-20270102.boot.txt). Screen: [scene](windy/indigo2-impact-gl-scene-20270102.png).
